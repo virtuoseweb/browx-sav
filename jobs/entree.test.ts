@@ -8,7 +8,7 @@ import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
   analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes,
-  estAdresseBrowX, etatFuturlog, formulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
+  estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
 
@@ -306,8 +306,8 @@ describe('commandeLue : valeurs prudentes', () => {
   });
 
   it('colisage : âge minimal depuis la première vue colisée, âge maximal au seul passage du changement', () => {
-    const e30 = expedition({ codeEtat: 30 }, { codeEtat: 30, dateExpedition: null });
-    const colisee = { commande: '#15400', etat: 30, colise: true };
+    const e30 = expedition({ codeEtat: 30 }, { codeEtat: 35, etat: 'Colisé', dateExpedition: null });
+    const colisee = { commande: '#15400', etat: 35, colise: true };
     const premiere = { ancienne: null, nouvelle: fusionnerObservation(null, colisee, MAINTENANT) };
     const c1 = commandeLue(lectures({ expeditions: [e30], observation: premiere, shopify: shopify({ statutExpedition: 'UNFULFILLED' }) }));
     assert.equal(c1.colise, true);
@@ -329,20 +329,41 @@ describe('commandeLue : valeurs prudentes', () => {
   it('état Futurlog : minimum des colis, annulée prioritaire', () => {
     const deux = expedition({ codeEtat: 40 }, {});
     deux.colis.push({ ...deux.colis[0]!, codeEtat: 90 });
-    assert.deepEqual(etatFuturlog([deux]), { etat: 40, etatsColis: [40, 90], colise: false }); // ShippingDate posée : plus colisée
+    assert.deepEqual(etatFuturlog([deux]), { etat: 40, etatsColis: [40, 90], etatBrut: 40, colise: false }); // ShippingDate posée : plus colisée
     assert.equal(etatFuturlog([expedition({ codeEtat: 6 })])!.etat, 6);
     assert.equal(etatFuturlog([expedition({ codeEtat: 25, colis: [] })])!.colise, false);
   });
 
   it('constat 16 : colisé = n° de suivi sur chaque colis et aucune ShippingDate', () => {
-    const colisee = expedition({ codeEtat: 30 }, { codeEtat: 30, dateExpedition: null });
+    const colisee = expedition({ codeEtat: 30 }, { codeEtat: 35, dateExpedition: null });
     assert.equal(etatFuturlog([colisee])!.colise, true);
-    assert.equal(etatFuturlog([expedition({ codeEtat: 30 }, { codeEtat: 30, numeroSuivi: null, dateExpedition: null })])!.colise, false);
+    assert.equal(etatFuturlog([expedition({ codeEtat: 30 }, { codeEtat: 35, numeroSuivi: null, dateExpedition: null })])!.colise, false);
     // Deux colis : le premier enlevé hier (ShippingDate), le second colisé ; état minimal 30 mais pas « colisée en attente ».
     const deux = expedition({ codeEtat: 30 }, { codeEtat: 40, dateExpedition: '2026-11-09' });
-    deux.colis.push({ ...deux.colis[0]!, codeEtat: 30, dateExpedition: null });
-    assert.deepEqual(etatFuturlog([deux]), { etat: 30, etatsColis: [40, 30], colise: false });
+    deux.colis.push({ ...deux.colis[0]!, codeEtat: 35, dateExpedition: null });
+    assert.deepEqual(etatFuturlog([deux]), { etat: 30, etatsColis: [40, 30], etatBrut: 35, colise: false });
     assert.equal(autreCommande(shopify(), [deux], MAINTENANT).colise, false);
+  });
+
+  // Relevé GetShipments du 2026-11-10 : les colis ont leur propre échelle (35 Colisé, 50 Prise en charge par le transporteur).
+  it('échelle des colis : 35 se lit 30, 50 se lit 55, tout autre code reste brut ; l\'observation garde le code brut', () => {
+    const preparee = expedition({ codeEtat: 30, etat: 'Préparée' }, { codeEtat: 35, etat: 'Colisé', dateExpedition: null });
+    assert.deepEqual(etatFuturlog([preparee]), { etat: 30, etatsColis: [30], etatBrut: 35, colise: true });
+    const prise = expedition({ codeEtat: 55, etat: 'En acheminement' }, { codeEtat: 50, etat: 'Prise en charge par le transporteur' });
+    assert.deepEqual(etatFuturlog([prise]), { etat: 55, etatsColis: [55], etatBrut: 50, colise: false });
+    assert.equal(vueDeExpeditions('#15400', [prise])!.etat, 50);
+    assert.deepEqual(etatFuturlog([expedition({}, { codeEtat: 0, etat: '' })])!.etatsColis, [0]);
+    const c = commandeLue(lectures({ expeditions: [preparee], shopify: shopify({ statutExpedition: 'UNFULFILLED' }) }));
+    assert.deepEqual([c.etat, c.etatsColis, c.colise], [30, [30], true]);
+  });
+
+  it('commande préparée, colis 35 : le routeur ne sort plus en C15 (state_code_inconnu)', () => {
+    const f = retenu(fil(msg({})));
+    const preparee = expedition({ codeEtat: 30 }, { codeEtat: 35, dateExpedition: null });
+    const commandes = { '#15400': commandeLue(lectures({ expeditions: [preparee], shopify: shopify({ statutExpedition: 'UNFULFILLED' }) })) };
+    assert.notEqual(router(construireEntree({ ...base(f), A: suivi, B: suivi, commandes })).motif, 'state_code_inconnu');
+    const zero = { '#15400': commandeLue(lectures({ expeditions: [expedition({}, { codeEtat: 0 })] })) };
+    assert.equal(router(construireEntree({ ...base(f), A: suivi, B: suivi, commandes: zero })).motif, 'state_code_inconnu');
   });
 
   it('autre commande inconnue de Futurlog : état 1 (plausible et lu pour l\'urgence)', () => {

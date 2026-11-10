@@ -307,10 +307,18 @@ export function deuxJoursOuvresAvant(maintenant: Date): Date {
 // --- Futurlog ---
 
 export interface EtatFuturlog {
-  etat: number; // état minimal des colis, sinon celui de la commande ; 6 = annulée
-  etatsColis: number[];
+  etat: number; // état minimal des colis, sinon celui de la commande ; 6 = annulée (échelle des commandes)
+  etatsColis: number[]; // échelle des commandes (ETAT_DU_COLIS)
+  etatBrut: number; // même minimum en codes Futurlog bruts : l'observation date chaque changement réel (immobileJO)
   colise: boolean;
 }
+
+// Les colis ont leur propre échelle (relevé GetShipments du 2026-11-10, 60 jours) : 35 Colisé, 40 Expédiée, 50 Prise en
+// charge par le transporteur, 55, 60, 70, 90. Table fermée vers l'échelle des commandes (GetStates) que lit le routeur :
+// 35 est la commande 30 colisée ; 50 se lit 55, le sens prudent (55 exige la preuve du transporteur, R14 b). Tout autre code
+// (0 relevé sur deux colis) reste brut et sort en C15.
+const ETAT_DU_COLIS: Readonly<Record<number, number>> = { 35: 30, 50: 55 };
+const versEtatCommande = (code: number): number => ETAT_DU_COLIS[code] ?? code;
 
 // Une seule expédition lisible par n° : deux entrées (reliquat, recouvrement) ne disent pas laquelle fait foi (question 19).
 export function etatFuturlog(expeditions: ExpeditionFuturlog[] | undefined): EtatFuturlog | null {
@@ -318,10 +326,13 @@ export function etatFuturlog(expeditions: ExpeditionFuturlog[] | undefined): Eta
   const e = expeditions[0]!;
   const codes = e.colis.map((c) => c.codeEtat);
   if (e.codeEtat === null || codes.some((c) => c === null)) return null;
-  const etatsColis = codes as number[];
+  const bruts = codes as number[];
+  const etatsColis = bruts.map(versEtatCommande);
+  const sansColis = e.codeEtat === 6 || bruts.length === 0;
   return {
-    etat: e.codeEtat === 6 || etatsColis.length === 0 ? e.codeEtat : Math.min(...etatsColis),
+    etat: sansColis ? e.codeEtat : Math.min(...etatsColis),
     etatsColis,
+    etatBrut: sansColis ? e.codeEtat : Math.min(...bruts),
     // Colisé (routage.md §3.1, flux-ou-est-mon-colis.md A2) : au moins un colis, chaque colis porte son n° de suivi et
     // aucun n'a encore de ShippingDate (la date se pose à l'enlèvement).
     colise: e.colis.length > 0 && e.colis.every((c) => c.numeroSuivi !== null && c.dateExpedition === null),
@@ -330,7 +341,7 @@ export function etatFuturlog(expeditions: ExpeditionFuturlog[] | undefined): Eta
 
 export function vueDeExpeditions(numero: string, expeditions: ExpeditionFuturlog[] | undefined): VueColis | null {
   const e = etatFuturlog(expeditions);
-  return e === null ? null : { commande: numero, etat: e.etat, colise: e.colise };
+  return e === null ? null : { commande: numero, etat: e.etatBrut, colise: e.colise };
 }
 
 // Somme des ParcelLines de tous les colis comparée aux OrderLines, par code produit ; null si une liste n'est pas lue.

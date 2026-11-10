@@ -156,6 +156,11 @@ sans effet) : **toutes les méthodes passent le contrôle de droit** (plus aucun
 | `CreateNewExpectedReturn`, `CreateNewOrder` | `E_UNKNOWN_ERROR` sur une donnée invalide | droit passé ; comportement réel à confirmer par un premier appel valide |
 | `CreateSupportRequest` puis `ReplySupportRequest` | ticket de test n° 105169 créé le 2026-10-29 (accord de Simon), réponse ajoutée | **confirmées** : ticket et réponse visibles dans MyFuturLog > Service client, statut « En cours », catégorie « Autres » |
 
+Échelle des **colis** (`Parcels[].StateCode`, relevé `GetShipments` du 2026-11-10 sur 60 jours, 3 346 commandes) : 35 Colisé (70),
+40 Expédiée (22), 50 Prise en charge par le transporteur (73), 55 (2), 60 (113), 70 (76), 90 (2 960), 0 sans libellé (2). Elle
+diffère de celle des commandes : `jobs/entree.ts` (`ETAT_DU_COLIS`) lit 35 comme 30 et 50 comme 55 (sens prudent, décision prise
+seul le 2026-11-10, à confirmer par Simon) ; tout autre code sort en C15. Sans cette table, une commande « Préparée » sortait
+toujours en `state_code_inconnu` et la ligne A2 (T1) était inatteignable. L'observation (`immobileJO`) garde le code brut.
 Référence `GetStates` : 1 Reçue informatiquement, 25 En préparation, 30 Préparée, 40 Expédiée, 55 En acheminement, 60 En cours de
 livraison, 70 Disponible au point de retrait, 80 En dédouanement, 90 Livrée, 6 Annulée. `GetCarriers` : 30 codes, dont MRE Mondial
 Relay, CPS/CPA Colis Privé sans/avec signature, CHR/C2S/CHS Chronopost, COL/CEX/CAC Colissimo, UPS, GLD GLS, DHL, DPC/DPD.
