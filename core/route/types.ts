@@ -112,7 +112,7 @@ export type Exclusion =
 
 export interface Expediteur {
   adresseBrowX: boolean; // R11 b : boîte SAV ou liste versionnée des adresses Brow.X
-  authentifie: boolean; // R13 a : dmarc=pass ou DKIM aligné (formulaire : sans objet)
+  authentifie: boolean; // R13 a : dmarc=pass sur chaque message de l'unité (formulaire : message authentifié pour shopify.com)
   replyToDifferent: boolean; // R13 a : Reply-To présent et différent du From
   nomAffichage: string | null; // nom d'affichage du From (R13 d)
 }

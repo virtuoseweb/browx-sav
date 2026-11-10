@@ -564,7 +564,9 @@ const JETON_OUTLOOK = /^(?:gte|gt|lte|lt|mso|vml|ie|\d+(?:\.\d+)?)$/i;
 function interieurOutlook(d: string): string | null {
   const m = CONDITIONNEL.exec(d);
   if (!m) return null;
-  const jetons = m[1]!.split(/[\s()|&]+/).filter(Boolean);
+  // « & » exclu : « mso & IE » n'est vrai dans aucun client (Outlook n'est pas IE), son texte n'est affiché nulle part.
+  if (m[1]!.includes('&')) return null;
+  const jetons = m[1]!.split(/[\s()|]+/).filter(Boolean);
   return jetons.every((j) => JETON_OUTLOOK.test(j)) && jetons.some((j) => /^(?:mso|vml)$/i.test(j)) ? m[2]! : null;
 }
 // Commentaires révélés (« <!--[if !mso]><!--> », « <!--<![endif]--> ») et conditionnels Word (« <![if !supportLists]> »).

@@ -358,9 +358,10 @@ et T4 reste bloqué (§5.1).
   DKIM aligné sur le domaine du `From` (question 21 mesurée le 2026-11-10 : l'en-tête de `mx.google.com` est présent sur 150 messages
   reçus sur 150, `dmarc=pass` sur 149 ; mise en œuvre `authentifieParGoogle`, `jobs/entree.ts` : premier en-tête seul, un seul résultat
   DMARC « pass » pour ce domaine ou son domaine organisationnel, chaîne entre guillemets suspecte refusée ; la voie DKIM seule n'est pas
-  retenue, DMARC la couvre). Pour le formulaire, le message lui-même doit être authentifié pour `shopify.com`. Un `Reply-To` présent et
-  différent du `From` rend l'identité non confirmée. La règle ne vise pas le formulaire : son expéditeur est `shopify.com` et l'identité vient
-  du `Reply-To`, qui est aussi le destinataire. Toute réponse va à l'adresse qui a servi à confirmer l'identité, jamais à un `Reply-To` tiers.
+  retenue, DMARC la couvre). Chaque message de l'unité doit être authentifié et venir du même demandeur, sinon l'identité n'est pas
+  confirmée. Un `Reply-To` présent et différent du `From` rend l'identité non confirmée. Formulaire : l'alignement sur le `From` ne s'applique
+  pas (son expéditeur est `shopify.com`, l'identité vient du `Reply-To`, qui est aussi le destinataire), mais le message lui-même doit être
+  authentifié pour `shopify.com`. Toute réponse va à l'adresse qui a servi à confirmer l'identité, jamais à un `Reply-To` tiers.
 - **b.** Un fil non authentifié ne gagne jamais l'élection de R11 e.
 - **c. Corroboration.** Identité non confirmée (e-mail différent de celui de la commande) : exception, sauf corroboration indépendante, c'est-à-dire
   champ « Nom » ou signature égal au prénom ou à la raison sociale Shopify, ou domaine non webmail de l'expéditeur égal à celui de la
@@ -1226,7 +1227,7 @@ Aucun des 80 scénarios (40 par revue) n'est infondé dans son principe : chacun
 | i | Scénario 73, correctifs « étiquette Gmail "dossier clos" » et « étiquette "ticket Futurlog ouvert" » | Ils ajoutent une étape à l'équipe. Le défaut sûr est l'humain pendant 60 jours, sans étiquette (R11 f) : un client qui revient après un traitement manuel reçoit un humain |
 | j | Scénario 50, option « inclure le message d'origine dans l'unité classée » | Elle contredit R1 (l'unité est faite des messages non répondus) et reclassifie un texte déjà traité. Retenu : lecture lexicale sans reclassification (R3) pour les états de n° et de pièces. Seule dérogation, bornée à `EN_ATTENTE_PRECISION` (R1) : sans le message d'origine, la réponse à T9 n'aurait aucune intention citable |
 | k | Scénario 67, ligne « ne pas envoyer si quelqu'un a déjà répondu » en tête du brouillon | Le corps doit rester le modèle au caractère près (C12). L'avertissement vit dans la fiche et l'étiquette « réponse préparée » |
-| l | Scénario 78, règle DMARC appliquée aux formulaires | L'expéditeur d'un formulaire est `shopify.com` et l'identité vient du `Reply-To`, qui est aussi le destinataire : la règle ne vaut que pour l'e-mail libre (R13 a) |
+| l | Scénario 78, règle DMARC appliquée aux formulaires | L'expéditeur d'un formulaire est `shopify.com` et l'identité vient du `Reply-To`, qui est aussi le destinataire : la règle d'alignement sur le `From` ne vaut que pour l'e-mail libre. Révisé le 2026-11-10 : le message du formulaire doit lui-même être authentifié pour `shopify.com`, sinon n'importe qui forgerait un « formulaire » (R13 a) |
 | m | Scénario 58, « le premier message d'un fil n'est jamais clos », sans exception | Un « Merci » en réponse à une notification Shopify est un premier message légitime. Exception pour l'objet de notification sans marqueur (R12 b) ; volume mesuré en M1 |
 | n | Scénario 59, usage du n° trouvé par l'extracteur large | Il peut être un fragment de téléphone ou de référence : il ne sert jamais à agir, il interdit T6 et envoie en exception (R5) |
 | o | Scénario 75, relecture de toute la fenêtre de 60 jours à chaque décision | Seule la relecture d'une commande qui va agir est requise, avec une fenêtre qui la contient (R14 a) ; le coût de ≈ 3 700 lignes se mesure |

@@ -319,6 +319,13 @@ describe('R13 a : authentification par l\'en-tête de Gmail', () => {
     assert.equal(f.expediteur.authentifie, true);
     assert.equal(formulaire('pirate.test').expediteur.authentifie, false);
   });
+  it('chaque message de l\'unité : un second message usurpé ou d\'un autre demandeur retire l\'authentification', () => {
+    const m1 = avecAR(AR_GMAIL('exemple.test'));
+    assert.equal(retenu(fil(m1, avecAR(AR_GMAIL('exemple.test')))).expediteur.authentifie, true);
+    assert.equal(retenu(fil(m1, avecAR(AR_GMAIL('exemple.test', 'fail')))).expediteur.authentifie, false);
+    assert.equal(retenu(fil(m1, msg({}))).expediteur.authentifie, false);
+    assert.equal(retenu(fil(m1, avecAR(AR_GMAIL('pirate.test'), 'x@pirate.test'))).expediteur.authentifie, false);
+  });
 });
 
 describe('commandeLue : valeurs prudentes', () => {

@@ -33,8 +33,9 @@
 //                               n'a aucun autre message client
 // expediteur.adresseBrowX       false : un message d'une adresse Brow.X, ou au libellé SENT, compte comme message de l'équipe,
 //                               jamais dans l'unité (R11 b)
-// expediteur.authentifie        R13 a, authentifieParGoogle sur le premier message de l'unité : e-mail libre, domaine du From ;
-//                               formulaire, shopify.com (l'identité vient alors du Reply-To, qui est aussi le destinataire)
+// expediteur.authentifie        R13 a, authentifieParGoogle sur chaque message de l'unité, tous du même demandeur : e-mail libre,
+//                               domaine du From ; formulaire, shopify.com (l'identité vient alors du Reply-To, qui est aussi le
+//                               destinataire). Un message usurpé ou d'un autre demandeur dans l'unité : non authentifié
 // expediteur.replyToDifferent   e-mail libre : Reply-To présent et différent du From ; formulaire : false (le Reply-To est l'identité)
 // expediteur.nomAffichage       nom du From d'un e-mail libre ; null pour un formulaire (expéditeur shopify.com)
 // fil.etat                      HUMAIN si l'équipe a écrit dans le fil, avant ou après l'unité (§2 étape 2 : en ombre, tout message
@@ -202,7 +203,11 @@ export function analyserFil(fil: FilGmail, boite: string): AnalyseFil {
   const exclusion: Exclusion | null = /\[spam\]/i.test(premier.objet)
     ? 'spam'
     : brute !== null && EXCLUSIONS_TRANSMISES.includes(brute) ? (brute as Exclusion) : null;
-  const demandeur = (formulaire ? premier.repondreA?.adresse ?? '' : premier.de.adresse).toLowerCase();
+  const demandeurDe = (m: MessageGmail): string => (estFormulaire(m) ? m.repondreA?.adresse ?? '' : m.de.adresse).toLowerCase();
+  const demandeur = demandeurDe(premier);
+  // R13 a sur chaque message de l'unité : tous lus sous la même identité, chacun authentifié pour son propre domaine.
+  const authentifie = demandeur !== '' && unite.every((m) =>
+    demandeurDe(m) === demandeur && authentifieParGoogle(m, estFormulaire(m) ? 'shopify.com' : domaineDe(m.de.adresse)));
   return {
     type: 'retenu',
     fil: {
@@ -221,7 +226,7 @@ export function analyserFil(fil: FilGmail, boite: string): AnalyseFil {
       demandeur,
       expediteur: {
         adresseBrowX: false,
-        authentifie: authentifieParGoogle(premier, formulaire ? 'shopify.com' : domaineDe(premier.de.adresse)),
+        authentifie,
         replyToDifferent: !formulaire && premier.repondreA !== null && premier.repondreA.adresse !== premier.de.adresse,
         nomAffichage: formulaire ? null : premier.de.nom || null,
       },

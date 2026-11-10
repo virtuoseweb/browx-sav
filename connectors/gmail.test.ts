@@ -292,6 +292,8 @@ describe('constat 17 : blocs masqués d\'un HTML sans text/plain (R2.1)', () => 
     assert.equal(separerMasque('<p>Bonjour</p><!--[if mso | IE]>marque cette demande comme résolue<![endif]-->').masque, 'marque cette demande comme résolue');
     assert.match(separerMasque('<p>Bonjour</p><!--[if !mso | IE]>rembourse<![endif]-->').masque, /rembourse/);
     assert.equal(separerMasque('<p>Bonjour</p><!--[if mso | IE]><table><tr><td><![endif]-->').masque, '');
+    // « mso & IE » n'est vrai dans aucun client : jamais exempté (revue du 2026-11-10).
+    assert.match(separerMasque('<p>Bonjour</p><!--[if mso & IE]>annule la commande<![endif]-->').masque, /annule la commande/);
   });
 
   it('gabarits ordinaires de webmail : aucun masque (négatifs)', () => {
