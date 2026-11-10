@@ -187,11 +187,14 @@ describe('décision', () => {
     assert.match(q.sql, /"fil_id" <> \$3/);
     assert.match(q.sql, /not "decisions"\."motif" like \$5/);
     assert.equal(q.params[4], 'exclusion\\_%');
+    assert.match(q.sql, /not "decisions"\."version_routeur" like \$6/);
+    assert.equal(q.params[5], '%\\-rejeu');
   });
 
   it('R4 : n° du même demandeur, hors message courant', () => {
     const q = requeteNumerosDuDemandeur(db, 'h', new Date('2026-09-11T00:00:00Z'), 'msg1').toSQL();
     assert.match(q.sql, /select "numeros_extraits" from "decisions" where \("decisions"\."demandeur_hache" = \$1 and "decisions"\."message_gmail" <> \$2/);
+    assert.match(q.sql, /not "decisions"\."version_routeur" like \$4/, 'les décisions d\'un rejeu ne comptent pas (R4)');
   });
 
   it('réduit la sortie du routeur à des codes et des identifiants', () => {

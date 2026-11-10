@@ -135,7 +135,10 @@ export const intentionsAction = pgTable('intentions_action', {
 export const STATUTS_BROUILLON = ['cree', 'variable_manquante', 'erreur', 'supprime', 'envoye'] as const;
 export type StatutBrouillon = (typeof STATUTS_BROUILLON)[number];
 
-// Un brouillon Gmail créé (ou tenté) pour une décision. `detail` : code court, jamais de texte client ni de message d'API.
+// Un brouillon Gmail créé (ou tenté) pour une décision. `detail` : code court, jamais de texte client ni de message d'API
+// (hors_fil ; deja_absent ; envoi_possible : statut envoye sur un indice, message SENT postérieur à cree_le, retouché ou sans ligne
+// de test, à vérifier à la main ; acquitte ; creation_… et creation_verifiee). jobs/nettoyer.ts ne mémorise pas l'id du message
+// retenu : il exclut ceux que l'empreinte d'une autre ligne rattache, et ceux déjà retenus pendant le même nettoyage.
 // `empreinte` : HMAC-SHA256 à clé du corps du brouillon normalisé (connectors/gmail-brouillons.ts, empreinteTexte ; la clé
 // SAV_CLE_HACHAGE n'est jamais en base, un sha256 nu laisserait retrouver le prénom par dictionnaire), écrite avant drafts.create,
 // jamais le texte ; preuve de propriété exigée avant drafts.delete. Null si rien n'a été rendu.

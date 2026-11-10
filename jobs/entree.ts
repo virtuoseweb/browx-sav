@@ -230,6 +230,23 @@ export function analyserFil(fil: FilGmail, boite: string): AnalyseFil {
   };
 }
 
+// Rejeu (jobs/passage.ts --rejeu) : le fil tel qu'au moment du message de la cliente, coupé avant le premier message de
+// l'équipe (deLEquipe : adresse Brow.X ou SENT) postérieur à une demande. Une demande est un message hors équipe qui n'est ni
+// un rebond ni une réponse automatique : une réponse automatique suivie d'un message de l'équipe ne coupe pas, sinon la vraie
+// demande serait perdue ; une notification non plus, s'il reste un message client. Les messages de l'équipe qui ouvrent le fil restent (contexte). Sans réponse : fil inchangé. Nos
+// brouillons de test sont retirés avant (sansNosBrouillons) ; un brouillon de l'équipe coupe comme un message de l'équipe.
+export const SUFFIXE_REJEU = '-rejeu'; // version des décisions d'un rejeu (jobs/passage.ts, jobs/rapport.ts)
+
+export function couperAvantReponse(fil: FilGmail, boite: string): FilGmail {
+  const ms = fil.messages;
+  // Même choix qu'analyserFil : une notification, une liste ou un message Futurlog n'est la demande qu'à défaut d'autre message.
+  const candidat = (m: MessageGmail): boolean => !deLEquipe(m, boite) && !estRebond(m) && !estReponseAutomatique(m);
+  const vraie = ms.findIndex((m) => candidat(m) && exclusionDuMessage(m) === null);
+  const demande = vraie >= 0 ? vraie : ms.findIndex(candidat);
+  const reponse = demande < 0 ? -1 : ms.findIndex((m, i) => i > demande && deLEquipe(m, boite));
+  return reponse < 0 ? fil : { ...fil, messages: ms.slice(0, reponse) };
+}
+
 // Texte envoyé à A et B : l'unité classée, messages séparés par une ligne vide (une preuve reste une sous-chaîne d'un message).
 export const texteUnite = (f: FilAnalyse): string => f.messages.map((m) => m.texte).join('\n\n');
 

@@ -602,7 +602,7 @@ Une pièce jointe, un signal de R8 et toute garde du §4 point 4 restent bloquan
 | `ecriture_ambigue_jamais_de_renvoi`, `ecriture_futurlog_ambigue`, `t1_apres_enlevement`, `brouillon_t1_a_16h`, `brouillon_t1_hors_11h` | e | Écriture ambiguë (§6) ou cadence de T1 (C2, C14, mode b). |
 | `lecture_impossible` (hors routeur, `jobs/passage.ts`) | e | Lecture en échec à plusieurs passages de suite (§2 étape 6) : aucune donnée pour router. |
 | `intention_sans_ligne` | e | Branche par défaut du code : un défaut de code si elle sort. |
-| `consigne_ia`, `texte_masque` | f | Consigne à l'IA ou texte masqué (R2.1). Absente de la liste, l'injection reste une exception, **à confirmer par Simon**. |
+| `consigne_ia`, `texte_masque` | f | Consigne à l'IA ou texte masqué (R2.1). Absente de la liste, l'injection reste une exception, **à confirmer par Simon**. La détection du texte masqué lit l'arbre HTML WHATWG (parse5) ; elle est une défense en profondeur, ses limites connues sont listées dans `connectors/gmail.ts` (separerMasque). Les caractères invisibles (étiquettes Unicode, rafale de caractères de format) sont retirés et lèvent `texte_masque`, en text/plain aussi. |
 
 Hors de la table : une **demande de remboursement** n'a aucun motif propre. Aucune intention « remboursement » n'existe : un « remboursez-moi » simple tombe en `retractation` (T3) (`tasks/todo.md`, défaut 2). C'est une limite connue, à traiter dans un autre lot. Sorties sans exception : `aucune_action` (`exclusion_*`, `doublon_rattache`, `brouillon_caduc_deja_repondu`, `ecriture_confirmee_jamais_de_renvoi`, `t1_report_jour_non_ouvre`) et `CLOS` (`cloture_formule`, `sans_demande_clos`, en exception aujourd'hui, R12 d).
 

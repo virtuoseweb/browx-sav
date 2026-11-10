@@ -24,6 +24,7 @@ import type { TeamLabel, TemplateBody } from '../eval/team-label.ts';
 import { erreurCourte, ouvrir } from '../store/db.ts';
 import { brouillons, decisions, passages, ticketsSimules, ticketsTest } from '../store/schema.ts';
 import { rendreTicketSimule } from './brouillons.ts';
+import { SUFFIXE_REJEU, estAdresseBrowX } from './entree.ts';
 
 export interface DonneesRapport {
   passage: { id: number; mode: string; debut: Date; fin: Date | null; statut: string; comptes: Record<string, number> | null };
@@ -46,7 +47,8 @@ export interface DonneesRapport {
 
 // --- Comparaison avec l'équipe ---
 
-// Réponses de l'équipe postérieures au message décidé : envoyées depuis la boîte (adresse ou libellé SENT), hors brouillons
+// Réponses de l'équipe postérieures au message décidé : envoyées depuis la boîte ou son domaine (estAdresseBrowX, même règle
+// que la coupe du rejeu) ou au libellé SENT, hors brouillons
 // (les nôtres comme ceux de l'équipe) : un brouillon n'est pas une réponse, ni un brouillon de test envoyé par erreur (ligne de
 // test en tête, jobs/nettoyer.ts le marque envoye). null si le message décidé n'est plus dans le fil relu : sans sa date, rien
 // ne sépare les réponses antérieures des postérieures.
@@ -56,7 +58,7 @@ export function repliquesEquipe(fil: FilGmail, messageGmail: string, boite: stri
   if (decide === undefined) return null;
   return propre.messages
     .filter((m) => m.date > decide.date && !m.labelIds.includes('DRAFT') && !m.texte.startsWith(LIGNE_TEST)
-      && (m.de.adresse === boite.toLowerCase() || m.labelIds.includes('SENT')))
+      && (estAdresseBrowX(m.de.adresse, boite) || m.labelIds.includes('SENT')))
     .map((m) => m.texte);
 }
 
@@ -119,8 +121,15 @@ export function construireRapport(d: DonneesRapport): string {
   const ideales = compte(d.decisions, (x) => x.route);
   const aujourdhui = compte(d.decisions, (x) => x.routeAujourdhui);
   const routes = [...new Set([...ideales.keys(), ...aujourdhui.keys()])].sort();
+  const rejeu = p.comptes?.rejeu === 1
+    ? `rejeu sur ${p.comptes.jours ?? '?'} jours : chaque fil est coupé avant la première réponse de l'équipe et décidé comme au message ` +
+      'de la cliente, comparé à cette seule réponse. Futurlog et Shopify sont lus le jour du passage : l\'état du colis est celui ' +
+      'd\'aujourd\'hui, pas celui du jour du message.'
+    : 'rejeu : non.';
   const lignes: string[] = [
     `# Rapport du passage ${p.id} (${p.mode})`,
+    '',
+    `Mode ${p.mode}, ${rejeu}`,
     '',
     `Début ${p.debut.toISOString()}, fin ${p.fin?.toISOString() ?? '—'}, statut ${p.statut}. Données client possibles : ce fichier reste dans data/.`,
     '',
@@ -239,13 +248,15 @@ export async function collecterRapport(id: number, depot: DepotRapport, l: Lectu
   const simules = await depot.ticketsSimules(id);
   const tests = await depot.ticketsTest();
 
-  // Chaque fil est relu une fois ; la comparaison vaut par décision (réponses postérieures à son message).
+  // Chaque fil est relu une fois ; la comparaison vaut par décision (réponses postérieures à son message). Décision de rejeu
+  // (version -rejeu) : la seule première réponse, celle à laquelle le fil a été coupé ; les suivantes répondent à d'autres messages.
   const filsLus = new Map<string, Promise<FilGmail>>();
   const equipe: DonneesRapport['equipe'] = new Map();
   for (const x of lesDecisions) {
     if (!filsLus.has(x.filId)) filsLus.set(x.filId, l.lireFil(x.filId));
     try {
-      const repliques = repliquesEquipe(await filsLus.get(x.filId)!, x.messageGmail, l.boite);
+      const toutes = repliquesEquipe(await filsLus.get(x.filId)!, x.messageGmail, l.boite);
+      const repliques = toutes !== null && x.versionRouteur.endsWith(SUFFIXE_REJEU) ? toutes.slice(0, 1) : toutes;
       equipe.set(x.id, repliques === null
         ? { label: 'illisible', comparaison: 'message décidé absent du fil relu' }
         : comparerEquipe(repliques, fichierDecision(x, lesBrouillons.find((b) => b.decisionId === x.id))));

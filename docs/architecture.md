@@ -198,8 +198,43 @@ texte commence par la ligne de test et son empreinte égale celle de la créatio
 en LF, espaces de fin de ligne retirés, blancs de tête et de fin retirés, NFC (Gmail peut rendre du CRLF, `decoderMessage` retire les
 blancs extrêmes). Toute autre retouche, même d'une ligne, fait refuser la suppression (`brouillon_etranger`, aucun DELETE).
 
-Procédure d'un essai :
-1. `node --env-file=.env jobs/passage.ts --mode brouillon` (après `store/migrer.ts` sur une base neuve).
+### Rejeu (`--rejeu <jours>`, 2026-11-10)
+
+Un passage ordinaire sur des fils déjà traités décide surtout `fil_humain` (35 fils sur 50 au premier essai réel) : l'équipe a
+répondu, aucun modèle n'est choisi. Le rejeu décide chaque fil comme au moment du message de la cliente, puis le rapport le compare à
+ce que l'équipe a répondu. `--rejeu N` (N de 1 à 30), avec `--mode brouillon` ou `--mode ombre`, lancé à la main seulement :
+`GITHUB_EVENT_NAME=schedule` le refuse, et le workflow manuel ne le propose pas.
+
+- Liste `in:inbox` des N derniers jours (sans curseur), au plus 60 fils (`choisirFils` : les plus anciens si le plafond est atteint,
+  donc les plus récents manquent avec un N large).
+- Chaque fil, sans nos brouillons de test, est coupé par `couperAvantReponse` (`jobs/entree.ts`) : messages gardés jusqu'au dernier
+  message client qui précède le premier message de l'équipe (adresse ou domaine de la boîte, ou libellé SENT, brouillon de l'équipe
+  compris) postérieur à une demande ; une réponse automatique ou un rebond n'est pas une demande. Les messages de l'équipe qui ouvrent
+  le fil restent (le fil reste alors HUMAIN). Fil sans réponse : inchangé.
+- Aucune lecture ni écriture de l'état stocké : ni `fils.etat` ni `echecs` (un fil illisible compte `erreur_lecture`, jamais
+  `lecture_impossible`), pas de `deja_decide`, ni R4 (n° connus du demandeur) ni R11 f (cas enregistrés) lus en base ; seuls les fils
+  du passage nourrissent R4, R11 f et les doublons. `observations_colis` est lu et écrit comme d'habitude : c'est l'observation réelle
+  du jour.
+- Décisions enregistrées avec la version `<version>-rejeu` (pas de conflit d'unicité avec un passage ordinaire du même message) ;
+  `passages.comptes` porte `rejeu: 1` et `jours`. Aucun curseur écrit (`clotureDuPassage`).
+- Mode brouillon : le brouillon est posé dans le fil réel, il s'affiche donc après les réponses de l'équipe (voulu).
+- Rapport : la décision de rejeu est comparée à la seule première réponse de l'équipe après le message décidé ; l'en-tête donne le
+  mode, le rejeu, les jours et la limite des lectures du jour.
+
+Limites :
+- `maintenant` reste l'instant réel : Futurlog et Shopify sont lus le jour du passage. L'état du colis, l'immobilité, les
+  remboursements et retours sont ceux d'aujourd'hui, pas ceux du jour du message.
+- R4 et R11 f ne voient pas les décisions antérieures au message en base, et portent sur toute la fenêtre du rejeu : deux fils à trois
+  semaines d'écart se traitent comme un même passage (exceptions en plus, `commande_deja_traitee`, doublons).
+- Les décisions `-rejeu` restent en base : `numerosDuDemandeur` et `requeteAutreCas` (`store/db.ts`) ne filtrent pas la version, les
+  passages ordinaires suivants les lisent en R4 et R11 f. Un rejeu peut créer la ligne `fils` d'un fil jamais vu (état NOUVEAU, sans
+  dernier message), sans effet sur sa décision ordinaire.
+- Relancer le même rejeu sans nettoyer réécrit la décision (même message, même version), la rattache au nouveau passage et repose
+  les brouillons.
+
+Procédure d'un essai sur des données réelles :
+1. `node --env-file=.env jobs/passage.ts --mode brouillon --rejeu N --force` (après `store/migrer.ts` sur une base neuve ; `--force`
+   hors créneau). Sans `--rejeu`, le même passage décide les fils comme le cron.
 2. `node --env-file=.env jobs/rapport.ts --passage <id>` : écrit `data/rapports/rapport-passage-<id>.md` (ignoré par git ; peut
    contenir des n° de commande et de suivi) : totaux, routes, motifs, coûts, tableau par décision (brouillon, tickets simulés, réponse
    de l'équipe comparée au modèle), tickets simulés re-rendus, tickets de test. Lectures seulement.
@@ -207,13 +242,15 @@ Procédure d'un essai :
 4. `node --env-file=.env jobs/nettoyer.ts` : vérifie d'abord par `users.getProfile` que le jeton est celui de `SAV_MAILBOX` (sinon arrêt
    sans DELETE ni mise à jour), supprime chaque brouillon `cree` après la preuve de propriété et le marque `supprime`. Un brouillon déjà
    absent fait relire son fil d'origine, puis son fil réel (`fil_gmail_cree`, s'il diffère : brouillon `hors_fil`), puis les fils
-   trouvés par une recherche dans toute la boîte (`in:sent "<ligne de test>"`, une fois par nettoyage). Un message SENT qui commence
-   par la ligne de test prouve un envoi (statut `envoye`, journal explicite, à signaler à Simon) s'il est dans l'un de ses deux fils,
-   ou, trouvé par la recherche ailleurs, si l'empreinte (HMAC) de son texte égale celle de la ligne : un autre brouillon de test
-   envoyé, même acquitté, ne lui est pas attribué. Sinon, un message SENT de ses deux fils daté (`internalDate`) après `cree_le`, sans
-   libellé DRAFT, est un envoi possible : brouillon retouché (ligne de test retirée, destinataire changé) puis envoyé, ou réponse de
-   l'équipe, que rien ne distingue ; statut `envoye`, détail `envoi_possible`, journal « envoi possible : vérifier à la main que ce
-   n'est pas notre brouillon ». Sinon `deja_absent`. Une recherche ou une relecture en échec compte un échec et garde la ligne.
+   trouvés par une recherche dans toute la boîte (`in:sent "<ligne de test>"`, une fois par nettoyage). Preuve d'un envoi (statut
+   `envoye`, journal explicite, à signaler à Simon) : un message SENT qui commence par la ligne de test et dont l'empreinte (HMAC du
+   texte) égale celle de la ligne, dans ses deux fils s'il est daté (`internalDate`) après `cree_le`, ou dans un fil trouvé par la
+   recherche. Envoi possible (statut `envoye`, détail `envoi_possible`, journal « envoi possible : vérifier à la main que ce n'est pas
+   notre brouillon ») : un message SENT à ligne de test postérieur à `cree_le` d'une autre empreinte (brouillon retouché), dans ses
+   fils ou un fil trouvé ; à défaut, un message SENT de ses fils postérieur à `cree_le` (ligne de test retirée ; une réponse de l'équipe
+   ne s'en distingue pas). Un message rattaché à une autre ligne (son empreinte, ou retenu comme preuve exacte pour une autre ligne de
+   ce nettoyage) ne compte jamais ; un envoi possible peut alerter plusieurs lignes, c'est le sens sûr. Sinon `deja_absent`. Une
+   recherche ou une relecture en échec compte un échec et garde la ligne.
 5. `node --env-file=.env jobs/nettoyer.ts --verifier` : compte les lignes restantes, celles encore présentes dans Gmail, les créations
    sans résultat connu et les envois non acquittés. Sortie 0 seulement si tout est nul. Deux commandes, base seule (ni Gmail ni clé),
    soldent ce qui compte :

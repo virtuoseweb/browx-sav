@@ -1,10 +1,14 @@
-// Connecteur Gmail en lecture seule : aucune méthode d'écriture, aucune dépendance.
+// Connecteur Gmail en lecture seule : aucune méthode d'écriture ; seule dépendance, parse5 (arbre HTML WHATWG).
+import { parse, parseFragment } from 'parse5';
+import type { DefaultTreeAdapterTypes } from 'parse5';
 // Les pièces jointes sont détectées dans l'arbre MIME mais jamais téléchargées.
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
-export const reessais = { max: 6, attenteBaseMs: 500 };
+// attenteQuotaMs : un refus de quota (« Units per minute per user ») se lève à la minute suivante ; le repli exponentiel seul
+// (≈ 31 s en tout) ne la couvre pas (passage réel du 2026-11-10).
+export const reessais = { max: 6, attenteBaseMs: 500, attenteQuotaMs: 61_000 };
 
 export class ErreurGmail extends Error {
   statut: number;
@@ -99,15 +103,16 @@ async function lire(url: string, token: string): Promise<unknown> {
     }
     if (res) {
       if (res.ok) return res.json();
-      let retenter = res.status === 429 || res.status >= 500;
-      if (res.status === 403) retenter = estLimiteDeDebit(await res.clone().json().catch(() => null));
+      const corps = res.status === 403 || res.status === 429 ? await res.clone().json().catch(() => null) : null;
+      const quota = (res.status === 403 || res.status === 429) && estLimiteDeDebit(corps);
+      const retenter = res.status === 429 || res.status >= 500 || quota;
       if (!retenter || tentative >= reessais.max) {
         const code = codeErreur(await res.json().catch(() => null));
         throw new ErreurGmail(res.status, `Gmail HTTP ${res.status} (${code})`, code);
       }
       const apres = delaiRetryAfter(res.headers.get('retry-after'));
-      if (apres !== null) {
-        await attendre(apres);
+      if (apres !== null || quota) {
+        await attendre(Math.max(apres ?? 0, quota ? reessais.attenteQuotaMs : 0));
         continue;
       }
     }
@@ -182,267 +187,530 @@ function enteteDePartie(p: BrutPartie, nom: string): string {
   return p.headers?.find((h) => h.name.toLowerCase() === nom)?.value ?? '';
 }
 
+// Étiquette latine sur des octets UTF-8 : le formulaire de contact Shopify annonce iso-8859-1 et écrit en UTF-8 (passage réel du
+// 2026-11-10 : « NumÃ©ro », tous les formulaires non conformes). Des octets UTF-8 valides sont presque toujours de l'UTF-8 :
+// on les lit ainsi, et l'étiquette ne sert qu'à défaut.
+const LATIN = /^(?:iso-?8859-1|latin-?1|l1|windows-1252|cp1252|us-ascii|ascii)$/i;
+
+function decoderSelonEtiquette(octets: Uint8Array, charset: string): string {
+  if (LATIN.test(charset)) {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(octets);
+    } catch {
+      // vrai latin-1 : suite à l'étiquette
+    }
+  }
+  return new TextDecoder(charset).decode(octets);
+}
+
 function decoderOctets(donnees: string, contentType: string): string {
   const octets = Buffer.from(donnees, 'base64url');
   const charset = /charset="?([\w:.\-]+)"?/i.exec(contentType)?.[1] ?? 'utf-8';
   try {
-    return new TextDecoder(charset).decode(octets);
+    return decoderSelonEtiquette(octets, charset);
   } catch {
     return octets.toString('utf8');
   }
 }
 
-const ENTITES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', laquo: '«', raquo: '»', euro: '€' };
+// ---------- texte rendu et texte masqué (R2.1), sur l'arbre WHATWG de parse5 ----------
+// parse5 suit le standard comme le navigateur : fermantes tolérées (« </style > »), attributs contenant « < » ou « > »,
+// guillemet non fermé, contenu déplacé hors d'un <table>, textarea, xmp et title en texte brut, commentaires factices,
+// « /> » sur un élément non vide. Les scripts sont réputés désactivés (client de messagerie) : <noscript> est rendu.
 
-export function htmlVersTexte(html: string): string {
-  let t = html.replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ');
-  let avant: string;
-  do {
-    avant = t;
-    t = t.replace(/<blockquote[\s\S]*?<\/blockquote>/gi, '\n');
-  } while (t !== avant);
-  t = t
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|tr|h[1-6]|table|ul|ol)>/gi, '\n')
-    .replace(/<\/(td|th)>/gi, '\t')
-    .replace(/<\/(span|a|b|i|u|em|strong|font|small|label|code|sub|sup)>/gi, ' ')
-    .replace(/<li[^>]*>/gi, '\n- ')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(Number(d)))
-    .replace(/&([a-z]+);/gi, (m, n: string) => ENTITES[n.toLowerCase()] ?? m);
-  return t
+type Noeud = DefaultTreeAdapterTypes.Node;
+type Element = DefaultTreeAdapterTypes.Element;
+const OPTIONS = { scriptingEnabled: false };
+
+const normaliser = (t: string): string =>
+  t
     .replace(/ /g, ' ')
     .split('\n')
     .map((l) => l.replace(/[ \t]+/g, ' ').trim())
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+// Texte d'un fragment non rendu (commentaire, contenu brut d'iframe, fin avalée) : balises retirées, entités décodées.
+function texteBrut(s: string): string {
+  const sans = s.replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ').replace(/<[^>]*>?/g, ' ');
+  return normaliser(parseFragment(sans, OPTIONS).childNodes.map((n) => ('value' in n ? n.value : '')).join(''));
 }
 
-// R2.1 : blocs que le destinataire ne voit pas. Commentaires (hors commentaires conditionnels Outlook, qu'Outlook affiche ;
-// fin « --> » ou « --!> », à défaut la fin du texte) et éléments masqués, contenu imbriqué compris jusqu'à leur balise
-// fermante (à défaut, jusqu'à la fin ; les balises sont comptées hors commentaires et hors valeurs d'attribut, « /> »
-// ne ferme que les éléments vides). Les attributs sont lus un par un, comme un navigateur (nom exact, premier doublon
-// gagnant, valeurs entre guillemets jamais fouillées) : un « style= » dans la valeur d'un autre attribut n'est pas un
-// style. Une balise jamais terminée (guillemet ouvert) avale le reste du texte : il va au masque. La valeur style est
-// lue après décodage des entités HTML, retrait des commentaires CSS et décodage des échappements CSS. Masque complet :
-// display:none, color:transparent, opacity nulle, height, max-height, width ou max-width nulle avec overflow:hidden,
-// attribut hidden, éléments template et title. Masque séparable : taille de police nulle (font-size ou raccourci font,
-// mise en page hybride des e-mails) et visibility:hidden ou collapse ; les descendants qui rétablissent tout (taille
-// absolue non nulle : px, pt, rem ou mot-clé ; visibility:visible) et ont du texte restent visibles, le reste du texte
-// est masqué (une taille relative, em ou %, reste nulle). Un bloc <style> dont une règle masque (mêmes tests, règle par
-// règle) masque un texte qu'on ne sait pas attribuer : un marqueur entre dans le masque (lecture prudente, texte_masque).
-// script, style et head sont ensuite retirés. Un bloc sans texte une fois converti (aperçu vide, espacement) ne compte
-// pas. Non lus : couleur du fond ou proche de celle du fond, position hors écran, transform, clip, taille de 1px.
-const ZERO = String.raw`0*\.?0+`;
-const FIN_DECL = String.raw`\s*(?:!important\s*)?(?:[;}]|$)`;
-const CACHE = /display\s*:\s*none/i;
-const INVISIBLE = /visibility\s*:\s*(?:hidden|collapse)/i;
-// font-size nulle, ou taille nulle dans le raccourci font (« font:0/0 a », « font:bold 0px Arial »).
-const TAILLE_NULLE = new RegExp(
-  String.raw`font-size\s*:\s*${ZERO}[a-z%]*${FIN_DECL}|(?:^|[;\s{])font\s*:[^;}]*?(?<![\w.\/#%-])${ZERO}[a-z%]*(?=\s*\/|\s)`, 'i');
-const TAILLE_RENDUE = /font-size\s*:\s*(?:(?=[\d.]*[1-9])(?:\d+\.?\d*|\.\d+)(?:px|pt|rem)\b|(?:x{1,2}-)?small\b|medium\b|(?:x{1,3}-)?large\b)/i;
-const VISIBLE_RENDU = /visibility\s*:\s*visible/i;
-// Noms de propriété ancrés : ni background-color ni line-height, min-height, min-width ou border-width.
-const TRANSPARENT = /(?:^|[;\s{])color\s*:\s*transparent\b/i;
-const OPACITE_NULLE = new RegExp(String.raw`(?:^|[;\s{])opacity\s*:\s*${ZERO}%?${FIN_DECL}`, 'i');
-const DIMENSION_NULLE = new RegExp(String.raw`(?:^|[;\s{])(?:max-)?(?:height|width)\s*:\s*${ZERO}[a-z%]*${FIN_DECL}`, 'i');
-const DEBORDE_CACHE = /(?:^|[;\s{])overflow(?:-[xy])?\s*:\s*(?:hidden|clip)\b/i;
-const BLOC_STYLE = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
-const MARQUEUR_STYLE = 'règle de style masquante';
-const VIDES = new Set(['img', 'br', 'hr', 'input', 'meta', 'link', 'wbr', 'col', 'area', 'source', 'base', 'embed', 'param', 'track']);
-const MASQUES_PAR_NATURE = new Set(['template', 'title']);
-// Masques séparables : ce qui les déclenche, ce qui les lève chez un descendant.
-const SEPARABLES = [{ detecte: TAILLE_NULLE, retablit: TAILLE_RENDUE }, { detecte: INVISIBLE, retablit: VISIBLE_RENDU }];
-type Separable = (typeof SEPARABLES)[number];
-
-// Entités qu'un navigateur décode dans une valeur d'attribut et qui forment de l'ASCII utile au CSS (noms sensibles à la casse).
-const ENTITES_ATTRIBUT: Record<string, string> = {
-  colon: ':', semi: ';', excl: '!', num: '#', percnt: '%', lpar: '(', rpar: ')', ast: '*', midast: '*', plus: '+', comma: ',',
-  period: '.', sol: '/', bsol: '\\', equals: '=', quest: '?', commat: '@', lowbar: '_', UnderBar: '_', Tab: '\t', NewLine: '\n',
-  quot: '"', QUOT: '"', apos: "'", amp: '&', AMP: '&', lt: '<', LT: '<', gt: '>', GT: '>', lsqb: '[', lbrack: '[', rsqb: ']',
-  rbrack: ']', lcub: '{', lbrace: '{', rcub: '}', rbrace: '}', verbar: '|', vert: '|', VerticalLine: '|', grave: '`', Hat: '^',
-  dollar: '$',
-};
+// ----- valeurs CSS -----
 const point = (n: number): string => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '�');
-const decoderEntitesAttribut = (v: string): string =>
-  v
-    .replace(/&#x([0-9a-f]+);?/gi, (_m, h: string) => point(parseInt(h, 16)))
-    .replace(/&#(\d+);?/g, (_m, d: string) => point(Number(d)))
-    .replace(/&([a-z]+);/gi, (m, n: string) => ENTITES_ATTRIBUT[n] ?? m);
-// Commentaires CSS retirés (séparateurs de jetons ; non fermé : jusqu'à la fin), puis échappements CSS décodés.
+// Un caractère échappé hors lettre, chiffre, « - », « _ » et non-ASCII ne joue jamais un rôle de syntaxe : U+FFFD rend la
+// valeur invalide (« 12px\9 » est invalide dans Chrome, « \6e one » vaut « none »).
+const echappe = (c: string): string => (/^[\w-]$|^[^\x00-\x7f]$/.test(c) ? c : '�');
+// Commentaires CSS retirés (non fermé : jusqu'à la fin), échappements décodés, minuscules.
 const normaliserCss = (css: string): string =>
   css
     .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ')
-    .replace(/\\([0-9a-f]{1,6})\s?/gi, (_m, h: string) => point(parseInt(h, 16)))
-    .replace(/\\([^\n0-9a-f])/gi, '$1');
-const masqueParStyle = (s: string): boolean =>
-  CACHE.test(s) || TRANSPARENT.test(s) || OPACITE_NULLE.test(s) || (DIMENSION_NULLE.test(s) && DEBORDE_CACHE.test(s));
+    .replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|([^\n0-9a-f]))/gi, (_m, h: string | undefined, c: string | undefined) =>
+      echappe(h ? point(parseInt(h, 16)) : c!))
+    .toLowerCase();
 
-interface Ouvrante {
-  nom: string;
-  index: number;
-  balise: string; // balise ouvrante entière (non terminée : tout le reste du texte)
-  attributs: Map<string, string>; // noms en minuscules ; attribut booléen = ''
-  nonTerminee: boolean; // court jusqu'à la fin du texte (guillemet ouvert) : un navigateur avale tout le reste
-}
-
-const NOM_BALISE = /<([a-z][a-z0-9]*)\b/iy;
-const FERMANTE = /<\/([a-z][a-z0-9]*)\b[^>]*>?/iy;
-const BLANCS = /[\s/]*/y;
-const ATTRIBUT = /([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"?|'([^']*)'?|([^\s>]*)))?/y;
-const FIN_COMMENTAIRE = /--!?>/g;
-
-// Balise ouvrante de nom n en t[debut], lue attribut par attribut.
-function lireOuvrante(t: string, debut: number, n: RegExpExecArray): Ouvrante {
-  const attributs = new Map<string, string>();
-  const nom = n[1]!.toLowerCase();
-  let i = debut + n[0].length;
-  for (;;) {
-    BLANCS.lastIndex = i;
-    i += BLANCS.exec(t)![0].length;
-    if (i >= t.length) return { nom, index: debut, balise: t.slice(debut), attributs, nonTerminee: true };
-    if (t[i] === '>') return { nom, index: debut, balise: t.slice(debut, i + 1), attributs, nonTerminee: false };
-    ATTRIBUT.lastIndex = i;
-    const a = ATTRIBUT.exec(t)!;
-    const cle = a[1]!.toLowerCase();
-    if (!attributs.has(cle)) attributs.set(cle, a[2] ?? a[3] ?? a[4] ?? '');
-    i += a[0].length;
-  }
-}
-
-// Fin d'un commentaire ouvert en t[i] (« <!-- ») : « <!--> », « <!---> », « --> » ou « --!> » ; à défaut, la fin du texte.
-function finCommentaire(t: string, i: number): number {
-  if (t.startsWith('<!-->', i)) return i + 5;
-  if (t.startsWith('<!--->', i)) return i + 6;
-  FIN_COMMENTAIRE.lastIndex = i + 4;
-  const f = FIN_COMMENTAIRE.exec(t);
-  return f ? f.index + f[0].length : t.length;
-}
-
-// Prochaine balise ouvrante à partir de depuis, balise par balise (jamais dans une valeur d'attribut).
-function prochaine(t: string, depuis: number): Ouvrante | null {
-  for (let i = t.indexOf('<', depuis); i !== -1; i = t.indexOf('<', i + 1)) {
-    NOM_BALISE.lastIndex = i;
-    const n = NOM_BALISE.exec(t);
-    if (n) return lireOuvrante(t, i, n);
-  }
-  return null;
-}
-
-const styleDe = (o: Ouvrante): string => normaliserCss(decoderEntitesAttribut(o.attributs.get('style') ?? ''));
-function masqueComplet(o: Ouvrante): boolean {
-  return o.attributs.has('hidden') || MASQUES_PAR_NATURE.has(o.nom) || masqueParStyle(styleDe(o));
-}
-const separables = (o: Ouvrante): Separable[] => SEPARABLES.filter((m) => m.detecte.test(styleDe(o)));
-
-// Contenu d'un élément ouvert par o jusqu'à sa balise fermante de même nom ; à défaut, jusqu'à la fin. Lecture balise par
-// balise : commentaires sautés, balises lues attribut par attribut (une fermante dans une valeur ne compte pas).
-function etendue(t: string, o: Ouvrante): { apres: number; fin: number; finBalise: number } {
-  const apres = o.index + o.balise.length;
-  if (VIDES.has(o.nom)) return { apres, fin: apres, finBalise: apres };
-  let profondeur = 1;
-  for (let i = t.indexOf('<', apres); i !== -1; ) {
-    if (t.startsWith('<!--', i)) {
-      i = t.indexOf('<', finCommentaire(t, i));
-      continue;
+// Découpe sur « ; » hors chaînes et parenthèses.
+function decouper(css: string): string[] {
+  const parts: string[] = [];
+  let debut = 0;
+  let profondeur = 0;
+  let guillemet = '';
+  for (let i = 0; i < css.length; i++) {
+    const c = css[i]!;
+    if (guillemet) {
+      if (c === guillemet) guillemet = '';
+    } else if (c === '"' || c === "'") guillemet = c;
+    else if (c === '(') profondeur++;
+    else if (c === ')') profondeur = Math.max(0, profondeur - 1);
+    else if (c === ';' && profondeur === 0) {
+      parts.push(css.slice(debut, i));
+      debut = i + 1;
     }
-    FERMANTE.lastIndex = i;
-    const f = FERMANTE.exec(t);
-    if (f) {
-      if (f[1]!.toLowerCase() === o.nom && --profondeur === 0) return { apres, fin: i, finBalise: i + f[0].length };
-      i = t.indexOf('<', i + f[0].length);
-      continue;
-    }
-    NOM_BALISE.lastIndex = i;
-    const n = NOM_BALISE.exec(t);
-    if (!n) {
-      i = t.indexOf('<', i + 1);
-      continue;
-    }
-    const b = lireOuvrante(t, i, n);
-    if (b.nonTerminee) break;
-    if (b.nom === o.nom) profondeur++;
-    i = t.indexOf('<', i + b.balise.length);
   }
-  return { apres, fin: t.length, finBalise: t.length };
+  parts.push(css.slice(debut));
+  return parts;
 }
 
-// Conteneur à masque séparable (actifs) : descendants gardés tels quels, ceux qui lèvent tous les actifs et ont du texte
-// (visibles), ceux à masque complet, et ceux à masque séparable propre qui lèvent tous les actifs (traités ensuite par la
-// boucle) ; un descendant à masque séparable qui n'en lève qu'une partie reste masqué en entier (lecture prudente). Le
-// reste est le texte direct, masqué (une balise non terminée y verse tout le reste).
-function separer(contenu: string, actifs: Separable[]): { direct: string; gardes: string[] } {
-  const gardes: string[] = [];
-  let direct = '';
-  let curseur = 0;
-  for (let o = prochaine(contenu, 0); o && !o.nonTerminee; o = prochaine(contenu, curseur)) {
-    const apres = o.index + o.balise.length;
-    const style = styleDe(o);
-    const complet = masqueComplet(o);
-    const leve = actifs.every((m) => m.retablit.test(style));
-    const propres = separables(o).length > 0;
-    // etendue seulement quand il le faut : elle parcourt jusqu'à la fermante (quadratique sur des balises non fermées).
-    const e = complet || propres || leve ? etendue(contenu, o) : null;
-    const garde = complet || (e !== null && leve && (propres || htmlVersTexte(contenu.slice(e.apres, e.fin)) !== ''));
-    if (e === null || (!garde && !propres)) {
-      direct += contenu.slice(curseur, apres);
-      curseur = apres;
-      continue;
-    }
-    direct += `${contenu.slice(curseur, o.index)} `;
-    if (garde) gardes.push(contenu.slice(o.index, e.finBalise));
-    else direct += `${contenu.slice(o.index, e.finBalise)} `;
-    curseur = e.finBalise;
+const GLOBAL = /^(?:inherit|initial|unset|revert|revert-layer)$/;
+const HERITE = /^(?:inherit|unset|revert|revert-layer)$/;
+// calc, min, max, clamp, env, attr, var non résolue : valeur numérique non calculée ici, lue comme masquante (lecture prudente).
+const PRUDENT = /\b(?:calc|min|max|clamp|var|env|attr)\(/;
+const NOMBRE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([a-z%]*)$/;
+const lireNombre = (v: string): { n: number; unite: string } | null => {
+  const m = NOMBRE.exec(v);
+  return m ? { n: Number(m[1]), unite: m[2]! } : null;
+};
+const ABSOLUES = new Set(['px', 'pt', 'pc', 'in', 'cm', 'mm', 'q', 'rem', 'rex', 'rch', 'rcap', 'ric', 'rlh', 'vw', 'vh', 'vmin', 'vmax',
+  'vi', 'vb', 'svw', 'svh', 'lvw', 'lvh', 'dvw', 'dvh', 'cqw', 'cqh', 'cqi', 'cqb', 'cqmin', 'cqmax']);
+const RELATIVES = new Set(['em', 'ex', 'ch', 'cap', 'ic', 'lh', '%']);
+const unite = (u: string): boolean => ABSOLUES.has(u) || RELATIVES.has(u);
+
+// Taille de police : nulle, absolue non nulle (rétablit le texte sous un ancêtre nul), ou héritée (relative : nulle sous nul).
+type Taille = 'nulle' | 'absolue' | 'heritee';
+function lireTaille(v: string): Taille | undefined {
+  if (PRUDENT.test(v)) return 'nulle';
+  if (/^(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|initial)$/.test(v)) return 'absolue';
+  if (/^(?:smaller|larger)$/.test(v) || HERITE.test(v)) return 'heritee';
+  const x = lireNombre(v);
+  if (!x || x.n < 0) return undefined;
+  if (x.n === 0) return x.unite === '' || unite(x.unite) ? 'nulle' : undefined;
+  return ABSOLUES.has(x.unite) ? 'absolue' : RELATIVES.has(x.unite) ? 'heritee' : undefined;
+}
+// Raccourci font : la taille est le premier jeton lisible comme taille (style, variante, graisse avant), puis la famille.
+function tailleDuRaccourci(v: string): Taille | undefined {
+  if (PRUDENT.test(v)) return 'nulle';
+  if (/^(?:caption|icon|menu|message-box|small-caption|status-bar)$/.test(v)) return 'absolue';
+  if (GLOBAL.test(v)) return lireTaille(v);
+  const jetons = v.split(/\s+/);
+  for (let i = 0; i < jetons.length; i++) {
+    const t = jetons[i]!.split('/')[0]!;
+    if (t === '' || GLOBAL.test(t)) continue;
+    const taille = lireTaille(t);
+    if (taille !== undefined) return i < jetons.length - 1 || taille === 'nulle' ? taille : undefined;
   }
-  return { direct: direct + contenu.slice(curseur), gardes };
+  return undefined;
+}
+
+function lireAlpha(v: string): number | 'heritee' | undefined {
+  if (PRUDENT.test(v)) return 0;
+  if (v === 'inherit') return 'heritee';
+  if (GLOBAL.test(v)) return 1;
+  const x = lireNombre(v);
+  if (!x || (x.unite !== '' && x.unite !== '%')) return undefined;
+  return Math.min(1, Math.max(0, x.unite === '%' ? x.n / 100 : x.n));
+}
+function lireFiltre(v: string): number | undefined {
+  if (v === 'none' || GLOBAL.test(v)) return 1;
+  let produit = 1;
+  for (const m of v.matchAll(/(?:^|[^\w-])opacity\(([^)]*)\)/g)) {
+    const a = m[1]!.trim();
+    const x = a === '' ? 1 : lireAlpha(a);
+    if (typeof x === 'number') produit *= x;
+  }
+  return PRUDENT.test(v) && /opacity\(/.test(v) ? 0 : produit;
+}
+
+const DISPLAY = new Set(('none block inline inline-block flex inline-flex grid inline-grid flow-root flow contents list-item table ' +
+  'inline-table table-row table-cell table-column table-column-group table-row-group table-header-group table-footer-group ' +
+  'table-caption ruby ruby-base ruby-text ruby-base-container ruby-text-container run-in math -webkit-box -webkit-inline-box ' +
+  '-webkit-flex -webkit-inline-flex -ms-flexbox -ms-inline-flexbox').split(' '));
+function lireDisplay(v: string): boolean | undefined {
+  if (GLOBAL.test(v)) return false;
+  const mots = v.split(/\s+/);
+  if (mots.length > 3 || !mots.every((m) => DISPLAY.has(m)) || (mots.length > 1 && mots.includes('none'))) return undefined;
+  return v === 'none';
+}
+const lireVisibilite = (v: string): 'visible' | 'cachee' | 'heritee' | undefined =>
+  v === 'visible' || v === 'initial' ? 'visible' : v === 'hidden' || v === 'collapse' ? 'cachee'
+    : HERITE.test(v) ? 'heritee' : undefined;
+
+const COULEURS = new Set(('aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood ' +
+  'cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey ' +
+  'darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey ' +
+  'darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ' +
+  'ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen ' +
+  'lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen ' +
+  'lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue ' +
+  'mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream ' +
+  'mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise ' +
+  'palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon ' +
+  'sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato ' +
+  'turquoise violet wheat white whitesmoke yellow yellowgreen canvas canvastext linktext visitedtext activetext buttonface buttontext ' +
+  'buttonborder field fieldtext highlight highlighttext selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext ' +
+  'activeborder activecaption appworkspace background buttonhighlight buttonshadow captiontext inactiveborder inactivecaption ' +
+  'inactivecaptiontext infobackground infotext menu menutext scrollbar threeddarkshadow threedface threedhighlight threedlightshadow ' +
+  'threedshadow window windowframe windowtext').split(' '));
+// Couleur du texte : transparente (alpha ≤ 0,05 compris), visible, ou héritée ; un nom inconnu est invalide.
+function lireCouleur(v: string): 'transparente' | 'visible' | 'heritee' | undefined {
+  if (v === 'transparent') return 'transparente';
+  if (v === 'currentcolor' || HERITE.test(v)) return 'heritee';
+  if (v === 'initial' || COULEURS.has(v)) return 'visible';
+  const hex = /^#([0-9a-f]+)$/.exec(v)?.[1];
+  if (hex !== undefined) {
+    if (hex.length === 3 || hex.length === 6) return 'visible';
+    if (hex.length === 4 || hex.length === 8) return parseInt(hex.slice(hex.length === 4 ? 3 : 6), 16) <= (hex.length === 4 ? 0 : 12) ? 'transparente' : 'visible';
+    return undefined;
+  }
+  const f = /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\((.*)\)$/.exec(v)?.[1];
+  if (f === undefined) return undefined;
+  const virgules = f.split(',');
+  const alpha = f.includes('/') ? f.slice(f.lastIndexOf('/') + 1) : virgules.length === 4 ? virgules[3]! : null;
+  if (alpha === null) return 'visible';
+  const a = lireAlpha(alpha.trim());
+  return typeof a === 'number' && a <= 0.05 ? 'transparente' : 'visible';
+}
+
+function lireDimensionNulle(v: string): boolean | undefined {
+  if (PRUDENT.test(v)) return true;
+  if (GLOBAL.test(v) || /^(?:auto|none|min-content|max-content|fit-content|stretch|-webkit-fill-available|-moz-available)$/.test(v)) return false;
+  const x = lireNombre(v);
+  if (!x || x.n < 0 || (x.unite !== '' && !unite(x.unite))) return undefined;
+  return x.n === 0;
+}
+const DEBORDS = /^(?:visible|hidden|clip|scroll|auto|overlay|-moz-hidden-unscrollable|inherit|initial|unset|revert|revert-layer)$/;
+function lireDebordCache(v: string): boolean | undefined {
+  const mots = v.split(/\s+/);
+  if (mots.length > 2 || !mots.every((m) => DEBORDS.test(m))) return undefined;
+  return mots.some((m) => /^(?:hidden|clip|scroll|auto|overlay|-moz-hidden-unscrollable)$/.test(m));
+}
+const PX: Record<string, number> = { px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 96 / 2.54, mm: 9.6 / 2.54, q: 2.4 / 2.54, em: 16, rem: 16, ex: 8, ch: 8, vw: 10, vh: 10 };
+function lireRetrait(v: string): number | undefined {
+  if (PRUDENT.test(v)) return v.includes('-') ? -Infinity : 0;
+  if (GLOBAL.test(v)) return 0;
+  const x = lireNombre(v.split(/\s+/)[0]!);
+  if (!x) return undefined;
+  if (x.n === 0) return 0;
+  if (x.unite === '%') return x.n <= -100 ? -Infinity : 0;
+  const f = PX[x.unite];
+  return f === undefined ? undefined : x.n * f;
+}
+
+// Propriété lue, valeur interprétée (undefined : déclaration invalide, ignorée). « font » alimente font-size.
+const LECTEURS: Record<string, [string, (v: string) => unknown]> = {
+  display: ['display', lireDisplay],
+  visibility: ['visibility', lireVisibilite],
+  'content-visibility': ['content-visibility', (v) => (v === 'hidden' ? true : /^(?:visible|auto)$/.test(v) || GLOBAL.test(v) ? false : undefined)],
+  opacity: ['opacity', lireAlpha],
+  filter: ['filter', lireFiltre],
+  'font-size': ['font-size', lireTaille],
+  font: ['font-size', tailleDuRaccourci],
+  color: ['color', lireCouleur],
+  height: ['height', lireDimensionNulle],
+  'max-height': ['max-height', lireDimensionNulle],
+  width: ['width', lireDimensionNulle],
+  'max-width': ['max-width', lireDimensionNulle],
+  overflow: ['overflow', lireDebordCache],
+  'overflow-x': ['overflow-x', lireDebordCache],
+  'overflow-y': ['overflow-y', lireDebordCache],
+  'clip-path': ['clip-path', (v) => !/^(?:none|initial|unset|inherit|revert|revert-layer)$/.test(v)],
+  'text-indent': ['text-indent', lireRetrait],
+};
+
+interface Declaration { valeur: unknown; important: boolean; rang: number }
+// Déclarations d'un style : nom ancré (ni préfixe « - » ni propriété « -- »), dernière déclaration valide gagnante, une
+// déclaration !important n'étant remplacée que par une autre !important.
+function declarations(css: string): Map<string, Declaration> {
+  const d = new Map<string, Declaration>();
+  let rang = 0;
+  for (const brute of decouper(css)) {
+    const i = brute.indexOf(':');
+    if (i < 0) continue;
+    const lecteur = LECTEURS[brute.slice(0, i).trim()];
+    if (!lecteur) continue;
+    let valeur = brute.slice(i + 1).trim();
+    const important = /!\s*important$/.exec(valeur);
+    if (important) valeur = valeur.slice(0, important.index).trim();
+    const lu = valeur === '' ? undefined : lecteur[1](valeur.replace(/\s+/g, ' '));
+    if (lu === undefined || (d.get(lecteur[0])?.important && !important)) continue;
+    d.set(lecteur[0], { valeur: lu, important: important !== null, rang: rang++ });
+  }
+  return d;
+}
+
+// ----- état hérité le long de l'arbre -----
+interface Etat {
+  cache: boolean; // masque que nul descendant ne lève : display:none, hidden, nature, opacité, dimension nulle, clip-path, retrait
+  tailleNulle: boolean; // séparable : une taille absolue non nulle le lève
+  invisible: boolean; // séparable : visibility:visible le lève
+  transparent: boolean; // séparable : une couleur visible le lève
+  opacite: number; // produit des opacités (et filtres) des ancêtres
+  opacitePropre: number;
+  citation: boolean; // dans un blockquote : ni visible ni masque
+  variables: ReadonlyMap<string, string> | null; // propriétés personnalisées (--x), héritées
+}
+const RACINE: Etat = {
+  cache: false, tailleNulle: false, invisible: false, transparent: false, opacite: 1, opacitePropre: 1, citation: false, variables: null,
+};
+const estMasque = (e: Etat): boolean => e.cache || e.tailleNulle || e.invisible || e.transparent;
+
+function appliquer(d: Map<string, Declaration>, p: Etat): Etat {
+  const v = (nom: string): unknown => d.get(nom)?.valeur;
+  const alpha = v('opacity');
+  const propre = alpha === 'heritee' ? p.opacitePropre : typeof alpha === 'number' ? alpha : 1;
+  const opacite = p.opacite * propre * ((v('filter') as number | undefined) ?? 1);
+  let debordX = false;
+  let debordY = false;
+  for (const [nom, decl] of ['overflow', 'overflow-x', 'overflow-y'].map((n) => [n, d.get(n)] as const).sort((a, b) => (a[1]?.rang ?? -1) - (b[1]?.rang ?? -1))) {
+    if (!decl) continue;
+    if (nom !== 'overflow-y') debordX = decl.valeur as boolean;
+    if (nom !== 'overflow-x') debordY = decl.valeur as boolean;
+  }
+  const dimensionNulle = ['height', 'max-height', 'width', 'max-width'].some((n) => v(n) === true);
+  const retrait = v('text-indent') as number | undefined;
+  const taille = v('font-size') as Taille | undefined;
+  const visibilite = v('visibility');
+  const couleur = v('color');
+  return {
+    cache: p.cache || v('display') === true || v('content-visibility') === true || opacite <= 0.05 || (dimensionNulle && (debordX || debordY)) ||
+      v('clip-path') === true || (retrait !== undefined && retrait <= -999),
+    tailleNulle: taille === 'nulle' ? true : taille === 'absolue' ? false : p.tailleNulle,
+    invisible: visibilite === 'cachee' ? true : visibilite === 'visible' ? false : p.invisible,
+    transparent: couleur === 'transparente' ? true : couleur === 'visible' ? false : p.transparent,
+    opacite,
+    opacitePropre: propre,
+    citation: p.citation,
+    variables: p.variables,
+  };
+}
+
+// var() résolue comme Chrome : propriétés personnalisées du style et des ancêtres ; sans valeur ni repli, « unset » (hérité
+// pour color, visibility et font-size, valeur initiale sinon). Une var() imbriquée trop profond reste : lecture prudente.
+const VAR = /var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g;
+const remplacerVariables = (css: string, vars: ReadonlyMap<string, string> | null): string => {
+  for (let i = 0; i < 4 && css.includes('var('); i++) css = css.replace(VAR, (_m, nom: string, repli?: string) => vars?.get(nom) ?? repli?.trim() ?? 'unset');
+  return css;
+};
+function variablesDe(css: string, parent: ReadonlyMap<string, string> | null): ReadonlyMap<string, string> | null {
+  let vars: Map<string, string> | null = null;
+  for (const brute of decouper(css)) {
+    const m = /^\s*(--[\w-]+)\s*:([\s\S]*)$/.exec(brute);
+    if (!m) continue;
+    vars ??= new Map(parent ?? []);
+    vars.set(m[1]!, m[2]!.replace(/!\s*important\s*$/, '').trim());
+  }
+  return vars ?? parent;
 }
 
 // Règle de style masquante dans une feuille : chaque segment entre accolades (corps de règle, @media compris) est lu seul.
 const feuilleMasquante = (css: string): boolean =>
-  normaliserCss(css).split(/[{}]/).some((r) => masqueParStyle(r) || SEPARABLES.some((m) => m.detecte.test(r)));
+  normaliserCss(css).replace(/<!--|-->/g, ' ').split(/[{}]/).some((r) => estMasque(appliquer(declarations(r), RACINE)));
 
-export function separerMasque(html: string): { visible: string; masque: string } {
-  const masques: string[] = [];
-  for (const b of html.matchAll(BLOC_STYLE)) {
-    if (feuilleMasquante(b[1]!)) {
-      masques.push(MARQUEUR_STYLE);
-      break;
-    }
+const attribut = (el: Element, nom: string): string | undefined => el.attrs.find((a) => a.name === nom)?.value;
+const SVG = 'http://www.w3.org/2000/svg';
+// Jamais rendus : leur texte va au masque (title hors head ; audio et video : le contenu de repli n'est pas affiché).
+const PAR_NATURE = new Set(['template', 'title', 'datalist', 'iframe', 'noembed', 'noframes', 'rp', 'audio', 'video']);
+const BRUTS = new Set(['iframe', 'noembed', 'noframes']); // contenu en texte brut : balises à retirer
+const cacheParNature = (el: Element): boolean =>
+  PAR_NATURE.has(el.tagName) || el.attrs.some((a) => a.name === 'hidden') || (el.tagName === 'dialog' && attribut(el, 'open') === undefined) ||
+  (el.namespaceURI === SVG && (el.tagName === 'desc' || el.tagName === 'metadata'));
+
+function etatDe(el: Element, p: Etat): Etat {
+  const style = attribut(el, 'style');
+  let e = p;
+  if (style !== undefined) {
+    const css = normaliserCss(style);
+    const variables = variablesDe(css, p.variables);
+    e = { ...appliquer(declarations(remplacerVariables(css, variables)), p), variables };
   }
-  let t = html.replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ');
-  t = t.replace(/<!--(?!\[if|>|->|<!\[endif)([\s\S]*?)(?:--!?>|$)/g, (_m, c: string) => (masques.push(c), ' '));
-  for (let o = prochaine(t, 0); o; ) {
-    const debut = o.index;
-    if (o.nonTerminee) {
-      masques.push(t.slice(debut));
-      t = t.slice(0, debut);
-      break;
-    }
-    const actifs = separables(o);
-    if (!masqueComplet(o) && actifs.length === 0) {
-      o = prochaine(t, debut + o.balise.length);
-      continue;
-    }
-    const { apres, fin, finBalise } = etendue(t, o);
-    if (masqueComplet(o)) {
-      masques.push(t.slice(apres, fin));
-      t = `${t.slice(0, debut)} ${t.slice(finBalise)}`;
-      o = prochaine(t, debut);
-      continue;
-    }
-    const { direct, gardes } = separer(t.slice(apres, fin), actifs);
-    if (htmlVersTexte(direct) === '') {
-      o = prochaine(t, apres); // rien de masqué en propre (mise en page hybride) : les descendants restent cherchés
-      continue;
-    }
-    masques.push(direct);
-    t = `${t.slice(0, debut)} ${gardes.join(' ')} ${t.slice(finBalise)}`;
-    o = prochaine(t, debut);
-  }
-  return { visible: htmlVersTexte(t), masque: masques.map(htmlVersTexte).filter((x) => x !== '').join('\n') };
+  return cacheParNature(el) ? { ...e, cache: true } : e;
 }
+
+const enfantsElements = (el: Element): Element[] => el.childNodes.filter((n): n is Element => 'tagName' in n);
+// Enfants d'un select en liste déroulante ou d'un details fermé qui ne sont pas affichés.
+function nonAffiches(el: Element): Set<Noeud> | null {
+  if (el.tagName === 'details' && attribut(el, 'open') === undefined) {
+    const resume = enfantsElements(el).find((e) => e.tagName === 'summary');
+    return new Set(el.childNodes.filter((n) => n !== resume));
+  }
+  if (el.tagName !== 'select' || attribut(el, 'multiple') !== undefined || Number(attribut(el, 'size') ?? 1) > 1) return null;
+  const options = enfantsElements(el).flatMap((e) => (e.tagName === 'optgroup' ? enfantsElements(e) : [e])).filter((e) => e.tagName === 'option');
+  const choisie = options.filter((o) => attribut(o, 'selected') !== undefined).at(-1) ?? options.find((o) => attribut(o, 'disabled') === undefined) ?? options[0];
+  const caches = new Set<Noeud>();
+  for (const n of el.childNodes) {
+    if ('tagName' in n && n.tagName === 'optgroup') for (const o of n.childNodes) if (o !== choisie) caches.add(o);
+    if (n !== choisie && !('tagName' in n && n.tagName === 'optgroup')) caches.add(n);
+  }
+  return caches;
+}
+
+// ----- commentaires -----
+// mso et vml : conditionnels d'Outlook bureau (une signature avec image porte « [if gte vml 1] »).
+const MSO = /^\[if (?:(?:gte|lt|lte|gt) )?(?:mso|vml)(?: \d+)?\]>([\s\S]*)<!\[endif\]$/i;
+// Commentaires révélés (« <!--[if !mso]><!--> », « <!--<![endif]--> ») et conditionnels Word (« <![if !supportLists]> »).
+const REVELE = /^(?:\[if [^\]]*\](?:><!)?|<!\[endif\]|\[endif\])$/i;
+const MARQUEURS_LOGICIEL = new Set(['startfragment', 'endfragment', 'originating message', 'converted from text/rtf format']);
+const mots = (t: string): number => t.split(/\s+/).filter((m) => /\p{L}/u.test(m)).length;
+// Texte d'un commentaire qui va au masque ('' sinon) : exemptés, sauf phrase de plus de 4 mots, les conditionnels Outlook, les
+// commentaires révélés, les marqueurs de logiciel connus et les commentaires sans lettre.
+function texteCommentaire(donnee: string): string {
+  const d = donnee.trim();
+  const mso = MSO.exec(d);
+  const texte = texteBrut(mso ? mso[1]! : d);
+  const exempte = mso !== null || REVELE.test(d) || MARQUEURS_LOGICIEL.has(d.toLowerCase()) || !/\p{L}/u.test(texte);
+  return !exempte || mots(texte) > 4 ? texte : '';
+}
+
+// ----- rendu -----
+const FIN_LIGNE = new Set(['p', 'div', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'ul', 'ol', 'hr', 'pre', 'center', 'section',
+  'article', 'header', 'footer', 'dl', 'dt', 'dd', 'address', 'figure', 'form', 'main', 'nav', 'aside', 'caption', 'fieldset', 'details', 'summary']);
+const FIN_ESPACE = new Set(['span', 'a', 'b', 'i', 'u', 'em', 'strong', 'font', 'small', 'label', 'code', 'sub', 'sup', 'option', 'rt']);
+const apres = (tag: string): string => (FIN_LIGNE.has(tag) ? '\n' : tag === 'td' || tag === 'th' ? '\t' : FIN_ESPACE.has(tag) ? ' ' : '');
+
+// Puits : -2 rien (head, citation), -1 texte visible, n ≥ 0 bloc masqué n.
+interface Tache { noeud: Noeud; etat: Etat; puits: number; force: boolean }
+interface Sortie { puits: number; texte: string }
+
+function analyser(html: string): { visible: string; masque: string } {
+  let queue = false;
+  const doc = parse(html, { ...OPTIONS, onParseError: (e) => void (e.code === 'eof-in-tag' && (queue = true)) });
+  const visible: string[] = [];
+  const blocs: string[][] = [];
+  const commentaires: string[] = [];
+  let marqueur = false;
+  const ecrire = (puits: number, t: string): void => {
+    if (t === '') return;
+    if (puits === -1) visible.push(t);
+    else if (puits >= 0) blocs[puits]!.push(t);
+  };
+  const nouveauBloc = (): number => blocs.push([]) - 1;
+  const pile: (Tache | Sortie)[] = [{ noeud: doc, etat: RACINE, puits: -1, force: false }];
+  const empiler = (enfants: Noeud[], etat: Etat, puits: number, forces: Set<Noeud> | null): void => {
+    for (let i = enfants.length - 1; i >= 0; i--) pile.push({ noeud: enfants[i]!, etat, puits, force: forces?.has(enfants[i]!) ?? false });
+  };
+  for (let t = pile.pop(); t; t = pile.pop()) {
+    if ('texte' in t) {
+      ecrire(t.puits, t.texte);
+      continue;
+    }
+    let { etat, puits } = t;
+    const n = t.noeud;
+    if (t.force && !etat.cache) {
+      if (puits === -1) {
+        ecrire(-1, ' ');
+        puits = nouveauBloc();
+      }
+      etat = { ...etat, cache: true };
+    }
+    if (n.nodeName === '#text') {
+      const parent = 'parentNode' in n && n.parentNode && 'tagName' in n.parentNode ? n.parentNode.tagName : '';
+      ecrire(puits, BRUTS.has(parent) ? texteBrut((n as DefaultTreeAdapterTypes.TextNode).value) : (n as DefaultTreeAdapterTypes.TextNode).value);
+      continue;
+    }
+    if (n.nodeName === '#comment') {
+      if (puits !== -2) {
+        const c = texteCommentaire((n as DefaultTreeAdapterTypes.CommentNode).data);
+        if (c !== '') commentaires.push(c);
+      }
+      continue;
+    }
+    if (!('tagName' in n)) {
+      if ('childNodes' in n) empiler(n.childNodes, etat, puits, null);
+      continue;
+    }
+    const tag = n.tagName;
+    if (tag === 'script') {
+      ecrire(puits, ' ');
+      continue;
+    }
+    if (tag === 'style') {
+      // Une feuille s'applique où qu'elle soit (head, bloc masqué), sauf dans une citation.
+      if (!marqueur && !etat.citation && feuilleMasquante(n.childNodes.map((c) => ('value' in c ? c.value : '')).join(''))) marqueur = true;
+      ecrire(puits, ' ');
+      continue;
+    }
+    if (tag === 'head') {
+      empiler(n.childNodes, etat, -2, null);
+      continue;
+    }
+    if (tag === 'blockquote') {
+      ecrire(puits, '\n');
+      empiler(n.childNodes, { ...etat, citation: true }, -2, null);
+      continue;
+    }
+    const e = etatDe(n, etat);
+    let p = puits;
+    if (puits !== -2) {
+      if (!estMasque(etat) && estMasque(e) && puits === -1) {
+        ecrire(-1, ' ');
+        p = nouveauBloc();
+      } else if (estMasque(etat) && !estMasque(e)) {
+        p = -1;
+        pile.push({ puits, texte: ' ' });
+      }
+    }
+    if (tag === 'br') ecrire(p, '\n');
+    else if (tag === 'li') ecrire(p, '\n- ');
+    pile.push({ puits: p, texte: apres(tag) });
+    const enfants = tag === 'template' ? (n as DefaultTreeAdapterTypes.Template).content.childNodes : n.childNodes;
+    empiler(enfants, e, p, nonAffiches(n));
+  }
+  const masques = [marqueur ? MARQUEUR_STYLE : '', ...commentaires, ...blocs.map((b) => normaliser(b.join('')))];
+  if (queue) masques.push(texteBrut(html.slice(finDuDernierJeton(html))));
+  return { visible: normaliser(visible.join('')), masque: masques.filter((x) => x !== '').join('\n') };
+}
+
+// Balise ouvrante jamais terminée (guillemet ouvert jusqu'à la fin) : le navigateur l'avale avec tout le reste. Ce reste
+// commence après le dernier jeton dont l'arbre garde la position ; il va au masque.
+function finDuDernierJeton(html: string): number {
+  const doc = parse(html, { ...OPTIONS, sourceCodeLocationInfo: true });
+  let fin = 0;
+  const pile: Noeud[] = [doc];
+  for (let n = pile.pop(); n; n = pile.pop()) {
+    const loc = 'sourceCodeLocation' in n ? n.sourceCodeLocation : undefined;
+    if (loc) {
+      if ('tagName' in n) {
+        const l = loc as DefaultTreeAdapterTypes.Element['sourceCodeLocation'];
+        fin = Math.max(fin, l?.startTag?.endOffset ?? 0, l?.endTag?.endOffset ?? 0);
+      } else fin = Math.max(fin, loc.endOffset);
+    }
+    if ('content' in n && n.content) pile.push(n.content);
+    if ('childNodes' in n) for (const c of n.childNodes) pile.push(c);
+  }
+  return fin;
+}
+
+const MARQUEUR_STYLE = 'règle de style masquante';
+
+// Texte rendu : citations (blockquote) retirées, éléments non rendus et blocs masqués absents.
+export const htmlVersTexte = (html: string): string => analyser(html).visible;
+
+// R2.1 : texte que le destinataire ne voit pas, hors citation. Masque complet (aucun descendant ne le lève) : display:none,
+// attribut hidden, éléments jamais rendus (template, title hors head, datalist, dialog fermé, audio, video, iframe, noembed,
+// noframes, rp, svg desc et metadata, options non choisies d'un select, contenu d'un details fermé), opacité cumulée ≤ 0,05
+// (opacity, filter:opacity), height, max-height, width ou max-width nulle avec overflow non visible, clip-path,
+// text-indent ≤ -999px, content-visibility:hidden. Masques séparables, levés par un descendant : taille de police nulle
+// (une taille absolue non nulle la lève, une taille relative reste nulle), visibility:hidden ou collapse (visibility:visible),
+// color:transparent (une couleur visible). Commentaires porteurs de texte (texteCommentaire). Une feuille <style> dont une règle
+// masque verse un marqueur (classe non résolue, lecture prudente) ; script, style et head ne vont jamais au masque.
+// Défense en profondeur seulement (A et B rendent un schéma fermé, le routeur décide, seuls les modèles Brow.X partent) : imiter
+// le rendu d'un navigateur n'a pas de fin. Limites connues, non lues (revues rv8 et rv9, 2026-11-10) : couleur proche du fond,
+// position hors écran, transform, clip, taille de 1px, sélecteurs des feuilles, mso-hide, var() à plusieurs niveaux, chaîne CSS
+// coupée par un saut de ligne ou url() mal formé, feuille placée dans une citation, popover, label d'option, shadow DOM, repli de
+// meter, progress et object, attributs SVG, -webkit-text-fill-color, light-dark() et color-mix(), rem sous html nul, unités de
+// conteneur, propriétés logiques (block-size…), contain, mask, line-clamp, <link> et @import de feuilles. Au-delà de HTML_MAX,
+// rien n'est analysé : lecture prudente (decoderMessage).
+export const separerMasque = (html: string): { visible: string; masque: string } => analyser(html);
 
 interface Collecte {
   plain: string[];
@@ -481,7 +749,7 @@ export function decoderMotsEncodes(valeur: string): string {
           enc.toLowerCase() === 'b'
             ? Buffer.from(texte, 'base64')
             : Buffer.from(texte.replace(/_/g, ' ').replace(/=([0-9A-Fa-f]{2})/g, (_x, h: string) => String.fromCharCode(parseInt(h, 16))), 'latin1');
-        return new TextDecoder(charset).decode(octets);
+        return decoderSelonEtiquette(octets, charset);
       } catch {
         return m;
       }
@@ -517,6 +785,23 @@ export function analyserAdresse(valeur: string): AdresseMail {
 
 export const analyserAdresses = (valeur: string): AdresseMail[] => decouperAdresses(valeur).map(analyserAdresse);
 
+export const HTML_MAX = 200_000;
+
+// Caractères qu'aucun client n'affiche mais qu'un modèle de langue lit : étiquettes Unicode (U+E0000 à U+E007F, le vecteur
+// d'injection invisible) et caractères de format (\p{Cf}), hors ZWJ et ZWNJ (émojis composés, écritures). Tous sont retirés ;
+// seuls les étiquettes, ou plus de CF_MAX autres caractères de format, sont signalés : les webmails glissent couramment
+// U+200B, U+00AD ou des marques de direction dans un message ordinaire.
+const ETIQUETTES = /[\u{E0000}-\u{E007F}]/gu;
+const FORMAT = /(?![\u200C\u200D])\p{Cf}/gu;
+const CF_MAX = 10;
+
+function retirerInvisibles(texte: string): { texte: string; invisibles: boolean } {
+  const etiquettes = texte.match(ETIQUETTES)?.length ?? 0;
+  const sansEtiquettes = texte.replace(ETIQUETTES, '');
+  const format = sansEtiquettes.replace(/^\uFEFF/, '').match(FORMAT)?.length ?? 0;
+  return { texte: sansEtiquettes.replace(FORMAT, ''), invisibles: etiquettes > 0 || format > CF_MAX };
+}
+
 export function decoderMessage(brut: BrutMessage): MessageGmail {
   const payload = brut.payload ?? {};
   const entetes: Record<string, string> = {};
@@ -526,8 +811,12 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
   }
   const c: Collecte = { plain: [], html: [], pieces: false };
   parcourir(payload, c);
-  const plain = c.plain.join('\n').trim();
-  const html = plain ? null : separerMasque(c.html.join('\n'));
+  const { texte: plain, invisibles: invisiblesPlain } = retirerInvisibles(c.plain.join('\n').trim());
+  const brutHtml = c.html.join('\n');
+  // Au-delà de HTML_MAX, parse5 peut coûter des dizaines de secondes (balises jamais fermées) : lecture prudente, sans analyse.
+  const html = plain ? null : brutHtml.length > HTML_MAX ? { visible: '', masque: 'html trop long pour être lu' } : separerMasque(brutHtml);
+  const visibleHtml = html === null ? null : retirerInvisibles(html.visible);
+  const invisibles = invisiblesPlain || (visibleHtml?.invisibles ?? false);
   return {
     id: brut.id,
     labelIds: brut.labelIds ?? [],
@@ -537,8 +826,9 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     repondreA: entetes['reply-to'] ? analyserAdresse(entetes['reply-to']) : null,
     a: entetes.to ? analyserAdresses(entetes.to) : [],
     objet: decoderMotsEncodes(entetes.subject ?? ''),
-    texte: html === null ? plain : html.visible,
-    texteMasque: html === null ? '' : html.masque,
+    texte: visibleHtml === null ? plain : visibleHtml.texte,
+    // Un caractère invisible (étiquette Unicode, format) est retiré du texte et signalé : c'est un masque, en text/plain aussi.
+    texteMasque: [html?.masque ?? '', invisibles ? 'caractères invisibles retirés' : ''].filter(Boolean).join('\n'),
     piecesJointes: c.pieces,
   };
 }

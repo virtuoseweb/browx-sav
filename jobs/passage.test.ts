@@ -14,9 +14,11 @@ import { fusionnerObservation, hacherDemandeur } from '../store/db.ts';
 import type { DecisionEntree, EtatDuFil } from '../store/db.ts';
 import type { PaireObservation } from './entree.ts';
 import {
-  ECHECS_MAX, ErreurArret, FICHIERS_DECISIFS, PLAFOND_FILS, VARIABLES, choisirFils, creneauParis, estArret, executerPassage, lireConfig,
-  fichiersDeVersion, lireMode, resumeMarkdown, versionDuRouteur,
+  ECHECS_MAX, ErreurArret, FICHIERS_DECISIFS, PLAFOND_FILS, VARIABLES, choisirFils, clotureDuPassage, creneauParis, estArret, executerPassage,
+  lireConfig, fichiersDeVersion, lireMode, lireRejeu, resumeMarkdown, versionDuRouteur,
 } from './passage.ts';
+import { creerApresDecision } from './brouillons.ts';
+import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
 import type { ContexteDecision, Sources, Stockage } from './passage.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins'; // lue à l'appel de hacherDemandeur
@@ -179,7 +181,7 @@ interface Faux {
   sources: Sources;
   stockage: Stockage;
   appels: { classif: number; noms: string[]; requetes: string[]; lus: string[]; etats: [string, EtatFil][]; connus: string[] };
-  enregistres: { d: DecisionEntree; etat: EtatFil }[];
+  enregistres: { d: DecisionEntree; etat: EtatFil | null }[];
   echecs: Map<string, number>;
   journal: string[];
 }
@@ -546,6 +548,131 @@ describe('executerPassage', () => {
     assert.equal(client.commande!.numero, '#15400');
     assert.equal(client.expeditions[0]!.numero, '#15400');
     assert.equal(vus[0]!.commande, null);
+  });
+});
+
+describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
+  it('--rejeu <jours>, de 1 à 30, jamais au cron planifié', () => {
+    assert.equal(lireRejeu([], {}), null);
+    assert.equal(lireRejeu(['--mode', 'brouillon', '--rejeu', '3', '--force'], {}), 3);
+    assert.equal(lireRejeu(['--rejeu=30'], {}), 30);
+    for (const v of ['0', '31', '2.5', 'x', '-1']) assert.throws(() => lireRejeu(['--rejeu', v], {}), /^Error: rejeu : /, v);
+    assert.throws(() => lireRejeu(['--rejeu'], {}), /^Error: rejeu : /);
+    assert.throws(() => lireRejeu(['--rejeu', '3'], { GITHUB_EVENT_NAME: 'schedule' }), /rejeu : refusé au cron planifié/);
+    assert.equal(lireRejeu([], { GITHUB_EVENT_NAME: 'schedule' }), null);
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    assert.match(source, /const notre = [^\n]*rejeu/, 'message d\'erreur du rejeu affiché tel quel');
+    const main = source.slice(source.indexOf('async function main('));
+    assert.ok(main.indexOf('lireRejeu(') > 0 && main.indexOf('lireRejeu(') < main.indexOf('ouvrir('), 'option lue avant la base');
+    assert.match(main, /let comptes[^\n]*= rejeu === null \? \{\} : \{ rejeu: 1, jours: rejeu \}/, 'comptes marqués même si le passage lève');
+    assert.match(main, /clorePassage\(base\.db, passageId, clotureDuPassage\(bilan, rejeu\)\)/);
+    assert.match(main, /executerPassage\([^;]*rejeu,/);
+    assert.match(source, /if \(etat !== null\) await ecrireEtatFil\(/, 'stockage réel : état du fil non écrit en rejeu');
+  });
+
+  it('clôture : en rejeu, aucun curseur écrit ; sinon le curseur Gmail du bilan', () => {
+    const bilan = { reussi: true, curseur: '2026-11-10T10:00:00.000Z', comptes: { decisions: 1 } };
+    assert.deepEqual(clotureDuPassage(bilan, null), { statut: 'reussi', comptes: { decisions: 1 }, curseurs: { gmail: '2026-11-10T10:00:00.000Z' } });
+    assert.deepEqual(clotureDuPassage(bilan, 3), { statut: 'reussi', comptes: { decisions: 1 } });
+    assert.deepEqual(clotureDuPassage({ ...bilan, reussi: false }, null), { statut: 'echec', comptes: { decisions: 1 }, erreur: 'lecture_partielle' });
+  });
+
+  const nonRecu: SortieClassifieur = { ...suivi, intention: 'livre_non_recu', numero: null, passages: ['indiqué livré mais je n\'ai rien reçu'] };
+  const repondu: FilGmail = {
+    id: 'repondu',
+    messages: [
+      { ...msg({ id: 'c1', texte: 'Bonjour, indiqué livré mais je n\'ai rien reçu.' }), entetes: { 'message-id': '<c1@exemple.test>' } },
+      msg({ id: 'e1', de: BOITE, date: '2026-11-10T08:00:00Z', texte: 'Bonjour, nous regardons avec le transporteur.' }),
+    ],
+  };
+
+  // Aucune lecture ni écriture de l'état du fil, des échecs, de R4 ni de R11 f en base : chaque appel lève.
+  function sansEtat(f: Faux): string[] {
+    const interdits: string[] = [];
+    const interdit = (nom: string) => async (): Promise<never> => {
+      interdits.push(nom);
+      throw new Error(`lecture d'état interdite : ${nom}`);
+    };
+    Object.assign(f.stockage, {
+      etatDuFil: interdit('etatDuFil'), ecrireEtat: interdit('ecrireEtat'), compterEchec: interdit('compterEchec'),
+      numerosDuDemandeur: interdit('numerosDuDemandeur'), autreCasSurCommande: interdit('autreCasSurCommande'),
+    });
+    return interdits;
+  }
+
+  function brouillonsFaux(fils: Record<string, FilGmail>) {
+    const demandes: DemandeBrouillon[] = [];
+    const lignes: { statut: string; detail?: string | null }[] = [];
+    const apres = creerApresDecision({
+      journal: () => {},
+      depot: {
+        ajouterBrouillon: async (l) => lignes.push({ statut: l.statut!, detail: l.detail }),
+        majBrouillon: async (id, maj) => {
+          lignes[id - 1] = { statut: maj.statut, detail: maj.detail };
+        },
+        ticketSimule: async () => {},
+      },
+      outils: {
+        lireFil: async (id) => fils[id]!, // le fil réel, réponse de l'équipe comprise
+        creer: async (d) => {
+          demandes.push(d);
+          return { id: `brouillon-${demandes.length}`, threadId: d.filId };
+        },
+      },
+    });
+    return { demandes, lignes, apres };
+  }
+
+  it('fil où l\'équipe avait répondu : décidé avant la réponse, version -rejeu, état du fil non écrit, brouillon posé dans le fil réel', async () => {
+    const temoin = faux({ repondu }, { classifier: () => ok(nonRecu) });
+    temoin.sources.commandesDuClient = async () => [];
+    const bt = brouillonsFaux({ repondu });
+    await executerPassage(temoin.sources, temoin.stockage, parametres(temoin, { mode: 'brouillon', apresDecision: bt.apres }));
+    assert.deepEqual(temoin.enregistres.map((e) => [e.d.sortie.motif, e.d.sortie.codeMessage, e.etat]), [['fil_humain', null, 'HUMAIN']], 'témoin : sans rejeu');
+    assert.equal(bt.demandes.length, 0);
+
+    const illisible = 'illisible';
+    const f = faux({ repondu, [illisible]: { id: illisible, messages: [] } }, {
+      classifier: () => ok(nonRecu),
+      lireFil: async (id) => {
+        if (id === illisible) throw new ErreurGmail(500, 'Gmail HTTP 500', 'backendError');
+        return repondu;
+      },
+    });
+    f.sources.commandesDuClient = async () => [];
+    const interdits = sansEtat(f);
+    const b = brouillonsFaux({ repondu });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { mode: 'brouillon', apresDecision: b.apres, rejeu: 3 }));
+    assert.deepEqual(interdits, []);
+    assert.deepEqual(f.appels.requetes, [`in:inbox after:${(MAINTENANT.getTime() - 3 * 86_400_000) / 1000}`], 'les 3 derniers jours, sans curseur');
+    assert.deepEqual(f.enregistres.map((e) => [e.d.filId, e.d.messageGmail, e.d.versionRouteur, e.d.sortie.codeMessage, e.etat]),
+      [['repondu', 'c1', 'routeur-test-rejeu', 'T6', null]]);
+    assert.equal(bilan.comptes.rejeu, 1);
+    assert.equal(bilan.comptes.jours, 3);
+    assert.equal(bilan.comptes.erreur_lecture, 1, 'fil illisible : compté, aucun échec écrit, aucune exception lecture_impossible');
+    assert.equal(bilan.reussi, false);
+    assert.deepEqual(b.demandes.map((d) => [d.filId, d.messageIdClient, d.code]), [['repondu', '<c1@exemple.test>', 'T6']]);
+    assert.deepEqual(b.lignes.map((l) => l.statut), ['cree']);
+  });
+
+  it('fil sans réponse de l\'équipe : même décision qu\'un passage ordinaire, à la version près', async () => {
+    const seul: FilGmail = { id: 'seul', messages: [repondu.messages[0]!] };
+    const ordinaire = faux({ seul }, { classifier: () => ok(nonRecu) });
+    ordinaire.sources.commandesDuClient = async () => [];
+    await executerPassage(ordinaire.sources, ordinaire.stockage, parametres(ordinaire));
+    const f = faux({ seul }, { classifier: () => ok(nonRecu) });
+    f.sources.commandesDuClient = async () => [];
+    sansEtat(f);
+    await executerPassage(f.sources, f.stockage, parametres(f, { rejeu: 1 }));
+    assert.deepEqual(f.enregistres[0]!.d.sortie, ordinaire.enregistres[0]!.d.sortie);
+    assert.equal(f.enregistres[0]!.d.versionRouteur, 'routeur-test-rejeu');
+    // Un fil qui cite un n° : la commande est lue sans R11 f en base.
+    const cite = faux({ client: { id: 'client', messages: [msg({ id: 'c1' })] } });
+    const interdits = sansEtat(cite);
+    await executerPassage(cite.sources, cite.stockage, parametres(cite, { rejeu: 1 }));
+    assert.deepEqual(interdits, []);
+    assert.deepEqual(cite.appels.noms, ['#15400']);
+    assert.equal(cite.enregistres.length, 1);
   });
 });
 

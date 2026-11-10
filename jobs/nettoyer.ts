@@ -5,11 +5,13 @@
 // du corps égale à celle de la création), puis le marque supprimé. Un brouillon refusé ou en panne garde sa ligne.
 // Brouillon déjà absent : son fil d'origine (fil_id) puis son fil réel (fil_gmail_cree, différent si hors_fil) sont relus ; faute
 // d'envoi, toute la boîte est cherchée (in:sent, ligne de test entre guillemets, une recherche par nettoyage) et les fils trouvés
-// relus. Un message SENT qui commence par la ligne de test prouve un envoi (statut envoye, journal explicite) : dans ses deux fils,
-// ou dans un fil trouvé par la recherche si son empreinte (HMAC du texte) égale celle de la ligne, pour qu'un autre brouillon de
-// test envoyé, même acquitté, ne soit pas attribué à celle-ci. Sinon, un message SENT de ses fils daté après cree_le est un envoi
-// possible (brouillon retouché, ligne de test retirée, puis envoyé ; une réponse de l'équipe ne s'en distingue pas) : statut
-// envoye, détail envoi_possible, à vérifier à la main. Sinon deja_absent.
+// relus. Un message SENT qui commence par la ligne de test et dont l'empreinte (HMAC du texte) égale celle de la ligne prouve un
+// envoi (statut envoye, journal explicite) : dans ses deux fils s'il est daté après cree_le, ou dans un fil trouvé par la recherche.
+// Sinon envoi possible (statut envoye, détail envoi_possible, à vérifier à la main) : un message SENT à ligne de test daté après
+// cree_le, d'une autre empreinte (brouillon retouché puis envoyé), dans ses fils ou un fil trouvé ; à défaut, un message SENT de
+// ses fils daté après cree_le (ligne de test retirée ; une réponse de l'équipe ne s'en distingue pas). Un message rattaché à une
+// autre ligne (son empreinte, tous statuts, ou retenu comme preuve exacte pour une autre ligne de ce nettoyage) ne compte jamais ;
+// un envoi possible peut alerter plusieurs lignes (sens sûr). Sinon deja_absent.
 // Une recherche ou une relecture en échec compte un échec et garde la ligne (jamais deja_absent).
 // Un envoi, prouvé ou possible, reste compté (sortie 1, ici et dans --verifier) jusqu'à `--acquitter <id>`, après vérification et
 // signalement à Simon : detail 'acquitte', statut envoye inchangé. --verifier ne supprime rien : il compte ce qui reste.
@@ -39,6 +41,9 @@ export interface LigneNettoyage {
 
 export interface DepotNettoyage {
   aSupprimer(): Promise<LigneNettoyage[]>;
+  // Empreintes de toutes les lignes, tous statuts. Facultatif (faux dépôts des sondes) : absent, aucun message n'est rattaché à
+  // une autre ligne par son empreinte, ce qui ajoute des envois possibles et n'en retire jamais.
+  empreintes?(): Promise<{ id: number; empreinte: string | null }[]>;
   marquer(id: number, statut: 'supprime' | 'envoye', detail: string | null): Promise<void>; // supprime : supprime_le horodaté
   sansResultat(): Promise<number>; // lignes « creation_… » sans id Gmail, hors creation_verifiee : brouillon peut-être créé
   envoyesNonAcquittes(): Promise<number[]>; // ids des lignes envoye dont detail n'est pas 'acquitte', croissants
@@ -78,9 +83,11 @@ async function exigerBoite(g: GmailNettoyage): Promise<void> {
   }
 }
 
-const estEnvoye = (m: FilGmail['messages'][number]): boolean => m.labelIds.includes('SENT') && !m.labelIds.includes('DRAFT');
+type Message = FilGmail['messages'][number];
+const estEnvoye = (m: Message): boolean => m.labelIds.includes('SENT') && !m.labelIds.includes('DRAFT');
 // Un brouillon disparu a pu être envoyé (clic sur « Envoyer ») : il est alors dans son fil, libellé SENT, ligne de test en tête.
-const envoisDeTest = (fil: FilGmail) => fil.messages.filter((m) => estEnvoye(m) && m.texte.startsWith(LIGNE_TEST));
+const deTest = (m: Message): boolean => estEnvoye(m) && m.texte.startsWith(LIGNE_TEST);
+type Envoi = { preuve: boolean; ou: string; message: string; retouche: boolean };
 
 export async function nettoyer(
   depot: DepotNettoyage, g: GmailNettoyage, journal: (ligne: string) => void = console.log,
@@ -94,42 +101,59 @@ export async function nettoyer(
     return filsLus.get(id)!;
   };
   let recherche: Promise<string[]> | null = null;
+  const empreintes = (await depot.empreintes?.()) ?? [];
+  const retenus = new Map<string, number>(); // id de message Gmail → ligne à qui ce nettoyage l'a attribué
   const nomFil = (l: LigneNettoyage, id: string): string => (id === l.filId ? `fil ${hacherId(id)}` : `fil réel ${hacherId(id)}, hors du fil d'origine`);
-  // Envoi d'un brouillon absent. Preuve : message SENT à ligne de test dans son fil ou son fil réel (hors_fil), ou ailleurs dans la
-  // boîte (recherche in:sent) avec l'empreinte de la ligne : un autre brouillon de test envoyé, même acquitté, ne lui est pas attribué.
-  // Sinon envoi possible : un message SENT de ses fils daté après cree_le (brouillon retouché, ligne de test retirée, puis envoyé ;
-  // une réponse de l'équipe ne s'en distingue pas, d'où la vérification à la main). null : aucun envoi.
-  async function envoi(l: LigneNettoyage): Promise<{ preuve: boolean; ou: string } | null> {
-    const siens = [...new Set([l.filId, l.filGmailCree].filter((id): id is string => typeof id === 'string'))];
-    for (const id of siens) {
-      if (envoisDeTest(await lire(id)).length > 0) return { preuve: true, ou: nomFil(l, id) };
-    }
-    recherche ??= g.chercherEnvoyes();
-    for (const id of await recherche) {
-      if (siens.includes(id)) continue; // déjà relus ci-dessus
-      if (envoisDeTest(await lire(id)).some((m) => l.empreinte !== null && empreinteTexte(m.texte) === l.empreinte)) {
-        return { preuve: true, ou: `fil ${hacherId(id)} trouvé par la recherche in:sent de toute la boîte, même empreinte` };
+  const nomTrouve = (id: string): string => `fil ${hacherId(id)} trouvé par la recherche in:sent de toute la boîte`;
+  // Envoi d'un brouillon absent. Preuve : message SENT à ligne de test d'empreinte égale, dans son fil ou son fil réel (hors_fil)
+  // s'il est postérieur à cree_le, ou ailleurs dans la boîte (recherche in:sent). Sinon envoi possible, à vérifier à la main : SENT à
+  // ligne de test postérieur d'une autre empreinte (brouillon retouché), puis SENT postérieur de ses fils (ligne de test retirée).
+  // Un message rattaché à une autre ligne (empreinte, ou retenu plus tôt dans ce nettoyage) ne compte pas. null : aucun envoi.
+  async function envoi(l: LigneNettoyage): Promise<Envoi | null> {
+    const apres = (m: Message): boolean => m.date > l.creeLe.getTime();
+    const sien = (m: Message): boolean => l.empreinte !== null && empreinteTexte(m.texte) === l.empreinte;
+    const ailleurs = (m: Message): boolean => {
+      const r = retenus.get(m.id);
+      if (r !== undefined && r !== l.id) return true;
+      const e = empreinteTexte(m.texte);
+      return empreintes.some((x) => x.id !== l.id && x.empreinte === e);
+    };
+    const chercher = async (ids: string[], nom: (id: string) => string, ok: (m: Message) => boolean, preuve: boolean, retouche: boolean) => {
+      for (const id of ids) {
+        const m = (await lire(id)).messages.find(ok);
+        if (m !== undefined) return { preuve, ou: nom(id), message: m.id, retouche };
       }
-    }
-    for (const id of siens) {
-      if ((await lire(id)).messages.some((m) => estEnvoye(m) && m.date > l.creeLe.getTime())) return { preuve: false, ou: nomFil(l, id) };
-    }
-    return null;
+      return null;
+    };
+    const siens = [...new Set([l.filId, l.filGmailCree].filter((id): id is string => typeof id === 'string'))];
+    const parSiens = (id: string): string => nomFil(l, id);
+    const prouve = await chercher(siens, parSiens, (m) => deTest(m) && apres(m) && sien(m), true, false);
+    if (prouve !== null) return prouve;
+    recherche ??= g.chercherEnvoyes();
+    const trouves = (await recherche).filter((id) => !siens.includes(id)); // ses fils sont déjà relus ci-dessus
+    return await chercher(trouves, (id) => `${nomTrouve(id)}, même empreinte`, (m) => deTest(m) && sien(m), true, false)
+      ?? await chercher(siens, parSiens, (m) => deTest(m) && apres(m) && !ailleurs(m), false, true)
+      ?? await chercher(trouves, nomTrouve, (m) => deTest(m) && apres(m) && !ailleurs(m), false, true)
+      ?? await chercher(siens, parSiens, (m) => estEnvoye(m) && apres(m) && !ailleurs(m), false, false);
   }
   for (const l of await depot.aSupprimer()) {
     try {
-      let trouve: { preuve: boolean; ou: string } | null;
+      let trouve: Envoi | null;
       if ((await g.supprimer(l.brouillonGmailId, l.empreinte)) === 'supprime') {
         await depot.marquer(l.id, 'supprime', null);
         b.supprimes++;
       } else if ((trouve = await envoi(l)) !== null) {
         await depot.marquer(l.id, 'envoye', trouve.preuve ? null : 'envoi_possible');
+        // Seule une preuve exacte réserve le message : un envoi possible peut alerter plusieurs lignes (sens sûr), sinon la ligne
+        // vraiment envoyée, traitée après, serait soldée deja_absent (cas X5).
+        if (trouve.preuve) retenus.set(trouve.message, l.id);
         b.envoyes++;
         journal(trouve.preuve
           ? `ligne ${l.id} : brouillon de test ENVOYÉ depuis la boîte (${trouve.ou}, message SENT qui commence par la ligne de test) : ` +
             `à signaler à Simon, vérifier le destinataire dans les messages envoyés, puis --acquitter ${l.id}`
           : `ligne ${l.id} : envoi possible : vérifier à la main que ce n'est pas notre brouillon (${trouve.ou}, message SENT postérieur à la ` +
-            `création, sans la ligne de test) ; si c'en est un, le signaler à Simon ; puis --acquitter ${l.id}`);
+            `création, ${trouve.retouche ? 'qui commence par la ligne de test, empreinte différente : brouillon retouché' : 'sans la ligne de test'}) ; ` +
+            `si c'en est un, le signaler à Simon ; puis --acquitter ${l.id}`);
       } else {
         await depot.marquer(l.id, 'supprime', 'deja_absent');
         b.dejaAbsents++;
@@ -181,9 +205,9 @@ export async function solder(depot: DepotNettoyage, id: number): Promise<void> {
 
 const USAGE = 'usage : node --env-file=.env jobs/nettoyer.ts [--verifier | --acquitter <id> | --solder <id>]';
 
-// Id de ligne après `option` ; null si l'option manque. --acquitter et --solder s'excluent.
+// Id de ligne après `option` ; null si l'option manque. --verifier, --acquitter et --solder s'excluent.
 function lireId(argv: string[], option: '--acquitter' | '--solder'): number | null {
-  if (argv.includes('--acquitter') && argv.includes('--solder')) throw new Error(USAGE);
+  if (['--verifier', '--acquitter', '--solder'].filter((o) => argv.includes(o)).length > 1) throw new Error(USAGE);
   const i = argv.indexOf(option);
   if (i < 0) return null;
   const v = argv[i + 1];
@@ -229,6 +253,11 @@ export function requeteSolder(db: Pick<Db, 'update'>, id: number) {
     .returning({ id: brouillons.id });
 }
 
+// Empreintes de toutes les lignes, tous statuts : un envoi qu'elles rattachent à une autre ligne n'est pas attribué à celle-ci.
+export function requeteEmpreintes(db: Pick<Db, 'select'>) {
+  return db.select({ id: brouillons.id, empreinte: brouillons.empreinte }).from(brouillons).where(isNotNull(brouillons.empreinte));
+}
+
 const idsSansResultat = async (db: Db): Promise<number[]> => (await requeteSansResultat(db).orderBy(brouillons.id)).map((l) => l.id);
 
 function depotReel(db: Db): DepotNettoyage {
@@ -242,6 +271,7 @@ function depotReel(db: Db): DepotNettoyage {
         .orderBy(brouillons.id);
       return lignes.map((l) => ({ ...l, brouillonGmailId: l.brouillonGmailId! }));
     },
+    empreintes: () => requeteEmpreintes(db),
     async marquer(id, statut, detail) {
       await db.update(brouillons)
         .set({ statut, ...(statut === 'supprime' ? { supprimeLe: sqlBrut`now()` } : {}), ...(detail === null ? {} : { detail }) })

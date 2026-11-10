@@ -153,6 +153,7 @@ test('getThread réessaie sur 429 et 503 puis réussit ; échec sans fuite de co
   const vrai = globalThis.fetch;
   const avant = { ...reessais };
   reessais.attenteBaseMs = 1;
+  reessais.attenteQuotaMs = 1;
   let appels = 0;
   globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     assert.equal(init?.method, 'GET');
@@ -307,6 +308,7 @@ async function avecFetch<T>(f: typeof fetch, corps: () => Promise<T>): Promise<T
   const vrai = globalThis.fetch;
   const avant = { ...reessais };
   reessais.attenteBaseMs = 1;
+  reessais.attenteQuotaMs = 1;
   reessais.max = 2;
   globalThis.fetch = f;
   try {

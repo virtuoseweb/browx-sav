@@ -7,8 +7,8 @@ import { router } from '../core/route.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
-  analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, deuxJoursOuvresAvant, ecartLignes, estAdresseBrowX,
-  etatFuturlog, formulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
+  analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes,
+  estAdresseBrowX, etatFuturlog, formulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
 
@@ -463,5 +463,73 @@ describe('construireEntree : Entree prudente', () => {
   it('A et B absents : exception classification_absente', () => {
     const f = retenu(fil(msg({})));
     assert.equal(router(construireEntree(base(f))).motif, 'classification_absente');
+  });
+});
+
+describe('couperAvantReponse : rejeu, le fil tel qu\'au message de la cliente', () => {
+  const ids = (f: FilGmail): string[] => couperAvantReponse(f, BOITE).messages.map((m) => m.id);
+  const h = (heure: number): string => `2026-11-09T${String(heure).padStart(2, '0')}:00:00Z`;
+
+  it('fil sans réponse de l\'équipe : inchangé', () => {
+    const f = fil(msg({ id: 'c1', date: h(8) }), msg({ id: 'c2', date: h(9) }));
+    assert.deepEqual(couperAvantReponse(f, BOITE), f);
+  });
+
+  it('réponse unique : coupé avant elle, le fil n\'est plus HUMAIN et décide le dernier message client', () => {
+    const f = fil(msg({ id: 'c1', date: h(8) }), msg({ id: 'c2', date: h(9) }), msg({ id: 'e1', de: BOITE, date: h(10) }));
+    assert.deepEqual(ids(f), ['c1', 'c2']);
+    assert.equal(couperAvantReponse(f, BOITE).id, 'fil-1');
+    const a = retenu(couperAvantReponse(f, BOITE));
+    assert.equal(a.humain, false);
+    assert.equal(a.dernierMessage, 'c2');
+    assert.equal(retenu(f).humain, true, 'témoin : sans coupe, HUMAIN');
+  });
+
+  it('plusieurs allers-retours : coupé à la première réponse de l\'équipe', () => {
+    const f = fil(
+      msg({ id: 'c1', date: h(8) }), msg({ id: 'e1', de: BOITE, date: h(9) }), msg({ id: 'c2', date: h(10) }),
+      msg({ id: 'e2', de: 'commercial@browx.example', date: h(11) }), msg({ id: 'c3', date: h(12) }),
+    );
+    assert.deepEqual(ids(f), ['c1']);
+  });
+
+  it('fil ouvert par l\'équipe : messages initiaux gardés, coupé au premier message de l\'équipe après la cliente', () => {
+    const f = fil(
+      msg({ id: 'e0', de: BOITE, date: h(7) }), msg({ id: 'c1', date: h(8) }), msg({ id: 'c2', date: h(9) }),
+      msg({ id: 'e1', de: BOITE, date: h(10) }), msg({ id: 'c3', date: h(11) }),
+    );
+    assert.deepEqual(ids(f), ['e0', 'c1', 'c2']);
+    assert.equal(retenu(couperAvantReponse(f, BOITE)).dernierMessage, 'c2');
+  });
+
+  it('SENT d\'un alias hors domaine : message de l\'équipe, coupe', () => {
+    const f = fil(msg({ id: 'c1', date: h(8) }), msg({ id: 'e1', de: 'equipe@alias-browx.test', labelIds: ['SENT'], date: h(9) }), msg({ id: 'c2', date: h(10) }));
+    assert.deepEqual(ids(f), ['c1']);
+  });
+
+  it('une réponse automatique ou un rebond ne déclenche pas la coupe : la vraie demande reste', () => {
+    const f = fil(
+      msg({ id: 'e0', de: BOITE, date: h(7) }), msg({ id: 'auto', entetes: { 'auto-submitted': 'auto-replied' }, date: h(8) }),
+      msg({ id: 'e1', de: BOITE, date: h(9) }), msg({ id: 'c1', date: h(10) }), msg({ id: 'e2', de: BOITE, date: h(11) }),
+    );
+    assert.deepEqual(ids(f), ['e0', 'auto', 'e1', 'c1']);
+    assert.equal(retenu(couperAvantReponse(f, BOITE)).dernierMessage, 'c1');
+    const rebond = fil(msg({ id: 'r1', de: 'mailer-daemon@googlemail.com', objet: 'Undeliverable: Ma commande', date: h(8) }), msg({ id: 'e1', de: BOITE, date: h(9) }));
+    assert.deepEqual(couperAvantReponse(rebond, BOITE), rebond);
+  });
+
+  it('une notification, une liste ou un message Futurlog ne déclenche pas la coupe : le message de la cliente reste', () => {
+    for (const n of [
+      msg({ id: 'n1', de: 'mailer@shopify.com', date: h(7) }),
+      msg({ id: 'n1', de: 'noreply@futurlog.fr', date: h(7) }),
+      msg({ id: 'n1', de: 'lettre@exemple.test', entetes: { 'list-unsubscribe': '<mailto:x@exemple.test>' }, date: h(7) }),
+    ]) {
+      const f = fil(n, msg({ id: 'e1', de: BOITE, labelIds: ['SENT'], date: h(8) }), msg({ id: 'c1', date: h(9) }));
+      assert.deepEqual(ids(f), ['n1', 'e1', 'c1'], n.de);
+      assert.equal(retenu(couperAvantReponse(f, BOITE)).dernierMessage, 'c1');
+    }
+    // Fil fait seulement d'une notification puis d'une réponse : la notification reste la demande (repli d'analyserFil).
+    const seule = fil(msg({ id: 'n1', de: 'mailer@shopify.com', date: h(7) }), msg({ id: 'e1', de: BOITE, date: h(8) }));
+    assert.deepEqual(ids(seule), ['n1']);
   });
 });

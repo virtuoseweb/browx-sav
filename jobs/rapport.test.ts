@@ -68,6 +68,17 @@ describe('rapport de passage', () => {
     assert.ok(md.includes(`${bas.toFixed(4)} $`) && md.includes(`${haut.toFixed(4)} $`));
   });
 
+  it('en tête : mode et rejeu ; en rejeu, jours et limite des lectures du jour', () => {
+    const md = construireRapport(donnees());
+    assert.match(md, /^Mode brouillon, rejeu : non\.$/m);
+    const r = donnees();
+    r.passage.comptes = { decisions: 2, rejeu: 1, jours: 3 };
+    const rejeu = construireRapport(r);
+    assert.match(rejeu, /^Mode brouillon, rejeu sur 3 jours : chaque fil est coupé avant la première réponse de l'équipe/m);
+    assert.match(rejeu, /Futurlog et Shopify sont lus le jour du passage : l'état du colis est celui d'aujourd'hui, pas celui du jour du message\./);
+    assert.ok(rejeu.indexOf('rejeu sur 3 jours') < rejeu.indexOf('## Totaux'));
+  });
+
   it('réponses de l\'équipe : après le message décidé, sans nos brouillons de test ni les brouillons', () => {
     const fil: FilGmail = {
       id: 'f1',
@@ -238,6 +249,28 @@ describe('rapport de bout en bout (faux dépôt, faux Gmail, fausses expédition
     assert.match(md, /### F3 · #15400 \(décision 1\)\n\nNon rendu : variable_manquante:[a-z_,]+\n\nPièces du dossier à joindre sans les ouvrir : 2/);
     assert.match(md, /\| 555 \| F1 \| #15401 \| 2026-11-10T10:00:00\.000Z \| 2026-11-10T10:00:00\.000Z \| fermeture_demandee \|/);
     assert.match(md, /Tokens d'entrée 12000, de sortie 600\./);
+  });
+
+  it('rejeu : la comparaison prend la seule première réponse de l\'équipe après le message décidé, domaine de la boîte compris', async () => {
+    const s = scenario();
+    const reclamation = rendreMessage('T2', { prenom: 'Camille', numero_commande: '#15400' }).corps;
+    const allerRetour: FilGmail = {
+      id: 'f2',
+      messages: [
+        message('m2', 1, 'cliente@client.test', ['INBOX'], 'Où est mon colis ?'),
+        message('r2a', 2, 'collegue@boite.test', ['INBOX'], 'Bien noté, je regarde.'), // adresse du domaine, sans SENT
+        message('c2', 3, 'cliente@client.test', ['INBOX'], 'Merci'),
+        message('r2b', 4, BOITE, ['SENT'], reclamation),
+      ],
+    };
+    const lireFil = s.lectures.lireFil;
+    s.lectures.lireFil = async (id) => (id === 'f2' ? allerRetour : lireFil(id));
+    const lignes = await s.depot.decisions(7);
+    const ordinaire = lignes[1]!;
+    s.depot.decisions = async () => [ordinaire, { ...ordinaire, id: 8, versionRouteur: 'v-test-rejeu', codeMessage: 'T2', modele: 'client-reclamation-en-cours' }];
+    const d = await collecterRapport(7, s.depot, s.lectures);
+    assert.equal(d.equipe.get(2)!.label, 'reclamation-en-cours', 'témoin : passage ordinaire, toutes les réponses postérieures');
+    assert.deepEqual(d.equipe.get(8), { label: 'reponse_libre', comparaison: 'réponse libre' });
   });
 
   it('passage introuvable : erreur sans autre lecture', async () => {

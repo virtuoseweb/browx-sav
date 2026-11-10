@@ -250,12 +250,16 @@ export async function enregistrerDecision(db: Db, d: DecisionEntree): Promise<nu
 
 // R11 f : un autre fil a une décision sur ce n° depuis `depuis`, quelle que soit l'étape de sortie (n° extraits), ou l'a
 // retenu (lignes antérieures aux n° extraits). Une exclusion (notification de commande, liste) n'est pas un cas.
+// Les décisions d'un rejeu (version suffixée « -rejeu », jobs/entree.ts) sont des essais : elles ne comptent ni en R4 ni en R11 f.
+const REJEU = '%\\-rejeu';
+
 export function requeteAutreCas(db: Pick<Db, 'select'>, filId: string, numero: string, depuis: Date) {
   return db.select({ id: decisions.id }).from(decisions).where(and(
     or(eq(decisions.numeroRetenu, numero), sqlBrut`${numero} = any(${decisions.numerosExtraits})`),
     ne(decisions.filId, filId),
     gt(decisions.decideLe, depuis),
     not(like(decisions.motif, 'exclusion\\_%')),
+    not(like(decisions.versionRouteur, REJEU)),
   )).limit(1);
 }
 
@@ -270,6 +274,7 @@ export function requeteNumerosDuDemandeur(db: Pick<Db, 'select'>, hache: string,
     eq(decisions.demandeurHache, hache),
     ne(decisions.messageGmail, saufMessage),
     gt(decisions.decideLe, depuis),
+    not(like(decisions.versionRouteur, REJEU)),
   ));
 }
 
