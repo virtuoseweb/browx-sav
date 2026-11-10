@@ -8,7 +8,7 @@ import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
   analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes,
-  estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
+  authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
 
@@ -261,6 +261,64 @@ const MAINTENANT = new Date('2026-11-10T10:00:00Z'); // mardi 11 h à Paris
 const lectures = (p: Partial<LecturesCommande> = {}): LecturesCommande => ({
   numero: '#15400', shopify: shopify(), expeditions: [expedition()], observation: null, demandeur: CLIENTE, autresLues: true,
   casEnregistre: false, maintenant: MAINTENANT, ...p,
+});
+
+// R13 a : en-têtes de la forme posée par Gmail (relevé du 2026-11-10), domaines fictifs.
+const AR_GMAIL = (domaine: string, dmarc = 'pass'): string =>
+  `mx.google.com;\r\n       dkim=pass header.i=@${domaine} header.s=s1 header.b=AbCdEf12;\r\n       spf=pass (google.com: domain of ` +
+  `cliente@${domaine} designates 192.0.2.10 as permitted sender) smtp.mailfrom=cliente@${domaine};\r\n       ` +
+  `dmarc=${dmarc} (p=NONE sp=NONE dis=NONE) header.from=${domaine}`;
+const avecAR = (ar: string, de = 'cliente@exemple.test'): MessageGmail => msg({ de, entetes: { 'authentication-results': ar } });
+
+describe('R13 a : authentification par l\'en-tête de Gmail', () => {
+  it('dmarc=pass sur le domaine du From : authentifié ; casse ignorée', () => {
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('exemple.test')), 'exemple.test'), true);
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('Exemple.TEST').replace('mx.google.com', 'MX.Google.com')), 'exemple.test'), true);
+  });
+  it('échecs : dmarc fail, none, autre domaine, aucun en-tête, domaine vide ; sous-domaine du From', () => {
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('exemple.test', 'fail')), 'exemple.test'), false);
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('exemple.test', 'none')), 'exemple.test'), false);
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('autre.test')), 'exemple.test'), false);
+    // header.from est le domaine organisationnel d'un From en sous-domaine : accepté ; l'inverse, ou un suffixe partiel, non.
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('exemple.test')), 'mail.exemple.test'), true);
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('mail.exemple.test')), 'exemple.test'), false);
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('ple.test')), 'exemple.test'), false);
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('test')), 'exemple.test'), false);
+    assert.equal(authentifieParGoogle(msg({}), 'exemple.test'), false);
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('exemple.test')), ''), false);
+  });
+  it('chaînes entre guillemets : signature DKIM et rebond acceptés, espace, parenthèse ou point-virgule refusés', () => {
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('exemple.test').replace('header.b=AbCdEf12', 'header.b="Ab+C/d=="')), 'exemple.test'), true);
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('exemple.test').replace('smtp.mailfrom=cliente@', 'smtp.mailfrom="cli ente"@')), 'exemple.test'), false);
+    // Rebond d'un envoi en masse : « = » dans l'enveloppe, Gmail la met entre guillemets.
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('exemple.test').replace('smtp.mailfrom=cliente@exemple.test', 'smtp.mailfrom="bounces+123-ab=exemple.test@envoi.test"')), 'exemple.test'), true);
+    assert.equal(authentifieParGoogle(avecAR(AR_GMAIL('exemple.test').replace('header.b=AbCdEf12', 'header.b="Ab;C)"')), 'exemple.test'), false);
+  });
+  it('DKIM seul, sans résultat DMARC : non authentifié (seul DMARC fait foi)', () => {
+    assert.equal(authentifieParGoogle(avecAR('mx.google.com; dkim=pass header.i=@exemple.test header.s=s1'), 'exemple.test'), false);
+  });
+  it('usurpations : autre serveur, deux résultats DMARC, guillemet ou parenthèse dans l\'enveloppe', () => {
+    assert.equal(authentifieParGoogle(avecAR('relais.exemple; dmarc=pass header.from=exemple.test'), 'exemple.test'), false);
+    assert.equal(authentifieParGoogle(avecAR(`${AR_GMAIL('pirate.test', 'fail')}; dmarc=pass header.from=exemple.test`), 'exemple.test'), false);
+    const enveloppe = 'mx.google.com; spf=pass (google.com: domain of "a) ; dmarc=pass header.from=exemple.test ; (b"@pirate.test ' +
+      'designates 192.0.2.10 as permitted sender) smtp.mailfrom=pirate.test; dmarc=fail header.from=exemple.test';
+    assert.equal(authentifieParGoogle(avecAR(enveloppe), 'exemple.test'), false);
+    assert.equal(authentifieParGoogle(avecAR(enveloppe.replace(/"/g, '')), 'exemple.test'), false); // parenthèse orpheline ou deux DMARC
+    assert.equal(authentifieParGoogle(avecAR('mx.google.com; dmarc=pass (commentaire ; dmarc=pass header.from=exemple.test) header.from=pirate.test'), 'exemple.test'), false);
+  });
+  it('construction du fil : e-mail libre sur le domaine du From, formulaire sur shopify.com', () => {
+    const libre = retenu(fil(avecAR(AR_GMAIL('exemple.test'))));
+    assert.equal(libre.expediteur.authentifie, true);
+    assert.equal(retenu(fil(avecAR(AR_GMAIL('autre.test')))).expediteur.authentifie, false);
+    const formulaire = (domaine: string) => retenu(fil(msg({
+      de: 'mailer@shopify.com', objet: 'Nouveau message de client le 09/11/2026', repondreA: { nom: '', adresse: CLIENTE },
+      texte: `Nom:\nAda Fictive\nE-mail: ${CLIENTE}\nMessage: Où est mon colis 15400 ?`, entetes: { 'authentication-results': AR_GMAIL(domaine) },
+    })));
+    const f = formulaire('shopify.com');
+    assert.equal(f.canal, 'formulaire');
+    assert.equal(f.expediteur.authentifie, true);
+    assert.equal(formulaire('pirate.test').expediteur.authentifie, false);
+  });
 });
 
 describe('commandeLue : valeurs prudentes', () => {

@@ -49,6 +49,8 @@ export interface FilGmail {
 const ENTETES_UTILES = new Set([
   'from', 'to', 'cc', 'reply-to', 'subject', 'date', 'message-id', 'auto-submitted', 'x-autoreply', 'x-autorespond',
   'precedence', 'list-unsubscribe', 'return-path', 'bcc',
+  // R13 a : seule la première occurrence est gardée, celle que Gmail place en tête (jobs/entree.ts, authentifieParGoogle).
+  'authentication-results',
 ]);
 
 const attendre = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));

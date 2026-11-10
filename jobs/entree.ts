@@ -33,7 +33,8 @@
 //                               n'a aucun autre message client
 // expediteur.adresseBrowX       false : un message d'une adresse Brow.X, ou au libellé SENT, compte comme message de l'équipe,
 //                               jamais dans l'unité (R11 b)
-// expediteur.authentifie        false (prudent) : Authentication-Results n'est pas lu (R13 a, question 21) ; aucune voie 1 d'identité
+// expediteur.authentifie        R13 a, authentifieParGoogle sur le premier message de l'unité : e-mail libre, domaine du From ;
+//                               formulaire, shopify.com (l'identité vient alors du Reply-To, qui est aussi le destinataire)
 // expediteur.replyToDifferent   e-mail libre : Reply-To présent et différent du From ; formulaire : false (le Reply-To est l'identité)
 // expediteur.nomAffichage       nom du From d'un e-mail libre ; null pour un formulaire (expéditeur shopify.com)
 // fil.etat                      HUMAIN si l'équipe a écrit dans le fil, avant ou après l'unité (§2 étape 2 : en ombre, tout message
@@ -220,7 +221,7 @@ export function analyserFil(fil: FilGmail, boite: string): AnalyseFil {
       demandeur,
       expediteur: {
         adresseBrowX: false,
-        authentifie: false,
+        authentifie: authentifieParGoogle(premier, formulaire ? 'shopify.com' : domaineDe(premier.de.adresse)),
         replyToDifferent: !formulaire && premier.repondreA !== null && premier.repondreA.adresse !== premier.de.adresse,
         nomAffichage: formulaire ? null : premier.de.nom || null,
       },
@@ -228,6 +229,36 @@ export function analyserFil(fil: FilGmail, boite: string): AnalyseFil {
       messagesSortants: equipe.slice(0, c).filter(Boolean).length,
     },
   };
+}
+
+// R13 a (question 21 mesurée le 2026-11-10 : 150 messages reçus sur 150 portent l'en-tête de mx.google.com, dmarc=pass sur 149).
+// Seul le premier Authentication-Results compte : Gmail le place en tête, au-dessus de tout en-tête écrit par l'expéditeur, et
+// connectors/gmail.ts n'en garde que la première occurrence. Il doit venir de mx.google.com et porter un seul résultat DMARC,
+// « pass », dont header.from est ce domaine ou son domaine organisationnel (Gmail écrit header.from=entreprise.fr pour un From
+// en mail.entreprise.fr ; l'alignement, DMARC le contrôle lui-même par SPF ou DKIM). L'inverse ne vaut pas. L'adresse d'enveloppe,
+// choisie par l'expéditeur, est recopiée dans le commentaire SPF : entre guillemets, elle pourrait refermer ce commentaire et y
+// glisser un faux « dmarc=pass », ce qui demande une parenthèse, un point-virgule ou une espace. Gmail met entre guillemets une
+// signature DKIM qui porte « + » ou « / » (header.b) et une enveloppe qui porte « = » (rebonds des envois en masse, Shopify
+// compris) : une chaîne entre guillemets sans aucun de ces caractères est neutralisée, tout autre guillemet ou barre oblique
+// inverse refuse l'authentification. Deux résultats DMARC la refusent aussi. Reste ouvert un nom HELO fantaisiste dans
+// smtp.helo, hors commentaire, que Gmail devrait refuser (non mesuré).
+const SERVEUR_GOOGLE = 'mx.google.com';
+const domaineDe = (adresse: string): string => adresse.slice(adresse.lastIndexOf('@') + 1).toLowerCase();
+
+export function authentifieParGoogle(m: MessageGmail, domaine: string): boolean {
+  let ar = m.entetes['authentication-results'] ?? '';
+  const d = domaine.trim().toLowerCase();
+  ar = ar.replace(/"[^"\\()\s;]*"/g, 'valeur');
+  if (ar === '' || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(d) || /["\\]/.test(ar)) return false;
+  for (let avant = ''; avant !== ar; ) [avant, ar] = [ar, ar.replace(/\([^()]*\)/g, ' ')]; // commentaires, imbriqués compris
+  if (/[()]/.test(ar)) return false; // parenthèse orpheline : lecture incertaine
+  const [serveur, ...resultats] = ar.split(';').map((r) => r.trim());
+  if (serveur?.toLowerCase() !== SERVEUR_GOOGLE) return false;
+  const dmarc = resultats.filter((r) => /^dmarc\s*=/i.test(r));
+  if (dmarc.length !== 1) return false;
+  const [, verdict, from] = /^dmarc\s*=\s*(\w+)(?:\s+.*?)?(?:^|\s)header\.from=([^\s]+)/i.exec(dmarc[0]!) ?? [];
+  const f = from?.toLowerCase() ?? '';
+  return verdict?.toLowerCase() === 'pass' && f.includes('.') && (f === d || d.endsWith(`.${f}`));
 }
 
 // Rejeu (jobs/passage.ts --rejeu) : le fil tel qu'au moment du message de la cliente, coupé avant le premier message de

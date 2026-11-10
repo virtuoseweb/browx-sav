@@ -355,7 +355,10 @@ et T4 reste bloqué (§5.1).
 **R13. Identité, prénom, destinataire.**
 
 - **a. Authenticité.** Pour un e-mail libre, « e-mail identique » (C7) vaut seulement si `Authentication-Results` porte `dmarc=pass` ou un
-  DKIM aligné sur le domaine du `From` **[à vérifier : l'en-tête est-il présent dans la boîte SAV, §10 question 21]**. Un `Reply-To` présent et
+  DKIM aligné sur le domaine du `From` (question 21 mesurée le 2026-11-10 : l'en-tête de `mx.google.com` est présent sur 150 messages
+  reçus sur 150, `dmarc=pass` sur 149 ; mise en œuvre `authentifieParGoogle`, `jobs/entree.ts` : premier en-tête seul, un seul résultat
+  DMARC « pass » pour ce domaine ou son domaine organisationnel, chaîne entre guillemets suspecte refusée ; la voie DKIM seule n'est pas
+  retenue, DMARC la couvre). Pour le formulaire, le message lui-même doit être authentifié pour `shopify.com`. Un `Reply-To` présent et
   différent du `From` rend l'identité non confirmée. La règle ne vise pas le formulaire : son expéditeur est `shopify.com` et l'identité vient
   du `Reply-To`, qui est aussi le destinataire. Toute réponse va à l'adresse qui a servi à confirmer l'identité, jamais à un `Reply-To` tiers.
 - **b.** Un fil non authentifié ne gagne jamais l'élection de R11 e.
@@ -1096,7 +1099,7 @@ Messages à Brow.X : une seule question à la fois, phrases courtes (`AGENTS.md`
 | 18 | Aligner `flux-retractation.md` §4 (ligne « `retractation`, aucune commande identifiable » du tableau, où « aucune commande identifiable » mène encore à la variante sans n°, alors que sans n° c'est T9 `numero_commande` ou une exception urgente) sur le §4 de ce document (la variante sans n° est conservée pour « identité non confirmée avec n° présent », §4), et `flux-retractation.md` §5 (ligne `{prenom}`, repli sur le champ « Nom ») sur le §4 bis.1 | Simon, Brow.X | T3, prénom |
 | 19 | Colis partiel légitime ? `ParcelLines` par colis ou par commande ? (`GetShipments` des commandes « incomplètes ») | Simon (lecture) | §3.1, plusieurs colis, T4 |
 | 20 | Dictionnaire français de référence pour la tolérance aux fautes (licence, mots du lexique à exclure de la correction) | Simon | §2.1 |
-| 21 | `Authentication-Results` (DMARC, DKIM) est-il présent dans les messages de la boîte SAV ? | Simon (lecture) | R13 a |
+| 21 | `Authentication-Results` (DMARC, DKIM) est-il présent dans les messages de la boîte SAV ? **Oui (mesure du 2026-11-10, 150 sur 150, R13 a)** | Simon (lecture) | R13 a |
 | 22 | Liste des adresses et domaines Brow.X (équipe, commerciales, direction). Brow.X écrit « On ne répond pas au client seulement via cette adresse email : info@browxprofessionnel.com » (2026-11-10, point 15), ce qui dit au sens littéral que l'équipe répond aussi depuis d'autres adresses : lesquelles ? | Brow.X | R11 b, C4 |
 | 23 | ~~Fermetures annuelles, ponts, demi-journées~~ : close pour les envois, Brow.X accepte les envois pendant congés, jours fériés et ponts (2026-11-10, point 14). Reste : une réponse d'absence Gmail est-elle active ? Week-end : question 33 | Brow.X | R15 b |
 | 24 | Variante de `client-livre-non-recu-verifications` sans le bloc des vérifications (voisins, boîte aux lettres, bureau de poste) | Brow.X | T7 |
