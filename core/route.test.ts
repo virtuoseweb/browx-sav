@@ -402,8 +402,8 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
   {
     id: 'r028',
     raison:
-      'A et B lisent suivi_colis (aucun « livré » dans « je n\'ai rien reçu ») : T6 exige livre_non_recu chez les deux, T9 est bloquée par le veto non-réception ; la spec donne exception, le fixture attend T6',
-    section: '§4 (n° absent), §5.3 T6 et T9',
+      'A et B lisent suivi_colis (aucun « livré » dans « je n\'ai rien reçu ») : T6 exige livre_non_recu chez les deux ; depuis le point 9 (2026-11-10), la non-réception ne bloque plus T9, qui part (variante numero_commande) ; le fixture attend T6',
+    section: '§4 (n° absent, point 7), §5.3 T6 et T9',
   },
 ];
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
@@ -700,19 +700,23 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
     assert.equal(s.modele, 'client-retractation-retour');
   });
 
-  it('concordance : A et B divergent sur l\'intention : exception, jamais une route', () => {
+  // Point 9 (Simon, 2026-11-10) : une divergence dont une lecture est joignable après T9 mène à T9 (bloc « point 9 » plus bas) ;
+  // sans lecture joignable, elle reste une exception.
+  it('concordance : A et B divergent sans lecture joignable après T9 : exception, jamais une route', () => {
     const s = avec('r054', (e) => {
-      e.B = { ...e.B!, intention: 'suivi_colis' };
+      e.A = { ...e.A!, intention: 'facture' };
+      e.B = { ...e.B!, intention: 'autre_sav' };
     });
     assert.equal(s.route, 'exception');
     assert.equal(s.motif, 'divergence_ab');
   });
 
-  it('concordance : A et B divergent sur le n° : exception', () => {
+  it('concordance : A et B divergent sur le n° : exception, jamais T9', () => {
     const s = avec('r054', (e) => {
       e.B = { ...e.B!, numero: '#18861' };
     });
     assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'divergence_numero_ab');
   });
 
   it('R5 : le n° du schéma diffère de celui du code : exception', () => {
@@ -880,11 +884,14 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
 });
 
 describe('routeur : T9 (demande de précision ouverte), jouée seule à partir de r156', () => {
-  it('A et B déclarent des manques différents : exception', () => {
+  // Point 9 : le modèle est unique, le manque une donnée interne ; deux manques différents restent un message pas clair.
+  it('A et B déclarent des manques différents : T9, variante objet_de_la_demande', () => {
     const s = avec('r156', (e) => {
       e.B = { ...e.B!, precisionRequise: { manque: 'produit_concerne' } };
     });
-    assert.equal(s.route, 'exception');
+    assert.equal(s.codeMessage, 'T9');
+    assert.equal(s.variante, 'objet_de_la_demande');
+    assert.equal(s.routeAujourdhui, 'exception');
   });
 
   it('une seule T9 par fil', () => {
@@ -1046,13 +1053,15 @@ describe('revue : A = B livre_non_recu avec precision_requise (§2 étape 5, §4
 });
 
 describe('revue : T9 hors de ses conditions (§4, §5.2 C6, C11, R4)', () => {
-  it('un seul des deux retient livre_non_recu avec le manque numero_commande : exception, jamais T9', () => {
+  // Point 9 : T6 parle de non-réception et ne vaut que si A et B retiennent livre_non_recu ; un seul des deux : le service
+  // n'est pas sûr, T9 demande le n° (variante numero_commande).
+  it('un seul des deux retient livre_non_recu avec le manque numero_commande : T9 numero_commande, jamais T6', () => {
     const s = avec('r156', (e) => {
       e.A = { ...e.A!, intention: 'livre_non_recu', precisionRequise: { manque: 'numero_commande' } };
       e.B = { ...e.B!, intention: 'suivi_colis', precisionRequise: { manque: 'numero_commande' } };
     });
-    assert.equal(s.route, 'exception');
-    assert.notEqual(s.codeMessage, 'T9');
+    assert.equal(s.codeMessage, 'T9');
+    assert.equal(s.variante, 'numero_commande');
   });
   it('fil T9 doublon non élu : rattaché sans réponse (étape 6 bis)', () => {
     const s = avec('r156', (e) => {
@@ -1105,6 +1114,137 @@ describe('revue : après T9, jamais T4, T6 ni T7 (C11, seconde demande)', () => 
   });
   it('la reprise permise (T3 après T9, r170) reste ouverte', () => {
     assert.equal(router(entreeDe('r170').entree).codeMessage, 'T3');
+  });
+});
+
+// Point 9 (Simon, 2026-11-10) : « quand il n'est pas sûr, il demande une précision ». Un test par motif déplacé vers T9
+// (docs/routage.md §4 point 7), chacun rouge avant le changement, puis les gardes qui restent bloquantes.
+describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () => {
+  const t9 = (s: Sortie, variante: string): void => {
+    assert.equal(s.route, 'modele_brow_x', s.motif);
+    assert.equal(s.codeMessage, 'T9', s.motif);
+    assert.equal(s.modele, 'client-demande-precision');
+    assert.equal(s.variante, variante);
+    assert.equal(s.routeAujourdhui, 'exception'); // T9 reste en ombre (§8.2)
+    assert.equal(s.urgente, false);
+  };
+  it('divergence_ab : A et B divergent, une lecture joignable (retractation) : T9', () => {
+    t9(avec('r054', (e) => { e.B = { ...e.B!, intention: 'suivi_colis' }; }), 'objet_de_la_demande');
+  });
+  it('divergence_ab : même intention, sous-types différents : T9', () => {
+    t9(avec('r054', (e) => { e.B = { ...e.B!, sousType: 'echange' }; }), 'objet_de_la_demande');
+  });
+  it('precision_divergente : un seul classifieur déclare un manque (r159) : T9', () => {
+    t9(router(entreeDe('r159').entree), 'objet_de_la_demande');
+  });
+  it('precision_divergente : le manque déclaré devient la variante', () => {
+    t9(
+      avec('r054', (e) => {
+        e.A = { ...e.A!, precisionRequise: { manque: 'numero_commande' } };
+      }),
+      'numero_commande',
+    );
+  });
+  it('manques_differents : deux manques déclarés (r160) : T9', () => {
+    t9(router(entreeDe('r160').entree), 'objet_de_la_demande');
+  });
+  it('categorie_incompatible : catégorie Partenariat avec un suivi (r148) : T9', () => {
+    t9(router(entreeDe('r148').entree), 'objet_de_la_demande');
+  });
+  it('numero_absent : suivi_colis sans n° : T9 numero_commande', () => {
+    const s = avec('r064', (e) => {
+      texte(e, 'Bonjour, je vous ai écrit via le site, ma commande est-elle bien partie ? Merci, Nadia', ['ma commande est-elle bien partie']);
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, numero: null };
+    });
+    t9(s, 'numero_commande');
+  });
+  it('numero_absent : retractation sans n° ni indice d\'urgence : T9 numero_commande', () => {
+    const s = avec('r054', (e) => {
+      texte(e, "Bonjour, j'ai commandé le mauvais coffret et je souhaiterais l'échanger. Il est encore sous blister, jamais ouvert.");
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, numero: null };
+    });
+    t9(s, 'numero_commande');
+  });
+  it('veto_autoErreur : « je me suis trompée » dans un suivi : T9', () => {
+    const s = avec('r064', (e) =>
+      texte(e, 'Bonjour, je me suis trompée, ma commande #15644 est-elle bien partie ? Merci, Nadia', ['ma commande #15644 est-elle bien partie']),
+    );
+    t9(s, 'objet_de_la_demande');
+  });
+  it('veto_nonReception : « pas reçu » dans une rétractation : T9', () => {
+    const s = avec('r054', (e) =>
+      texte(e, "Bonjour, je n'ai pas reçu le coffret et je souhaiterais l'échanger. Commande #18860.", ['le coffret et je souhaiterais l\'échanger']),
+    );
+    t9(s, 'objet_de_la_demande');
+  });
+
+  // Gardes inchangées : santé, défaut, envoi erroné, livré non reçu, urgence, n° divergents, aucune lecture joignable.
+  it('veto admis mais santé présente : exception veto_sante urgente, jamais T9', () => {
+    const s = avec('r064', (e) =>
+      texte(e, "Bonjour, je me suis trompée, j'ai une réaction allergique, ma commande #15644 est-elle bien partie ?", ['ma commande #15644 est-elle bien partie']),
+    );
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'veto_sante');
+    assert.equal(s.urgente, true);
+  });
+  it('deux manques déclarés et signal santé (r161) : exception veto_sante urgente, en tête des gardes de T9', () => {
+    const s = router(entreeDe('r161').entree);
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'veto_sante');
+    assert.equal(s.urgente, true);
+  });
+  it('deux familles du §2.1, même admises (auto-erreur et non-réception) : message mixte, exception veto_t9', () => {
+    const s = avec('r064', (e) =>
+      texte(e, "Bonjour, je me suis trompée et je n'ai pas reçu ma commande #15644, est-elle bien partie ?", ['ma commande #15644, est-elle bien partie']),
+    );
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'veto_t9');
+  });
+  it('veto_defaut : la reprise ne peut pas le lever, exception', () => {
+    const s = avec('r064', (e) =>
+      texte(e, 'Bonjour, le coffret est cassé, ma commande #15644 est-elle bien partie ?', ['ma commande #15644 est-elle bien partie']),
+    );
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'veto_defaut');
+  });
+  it('divergence joignable et commande à l\'état 1 non colisée : exception urgente, jamais T9 (R9)', () => {
+    const s = avec('r054', (e) => {
+      e.B = { ...e.B!, intention: 'suivi_colis' };
+      e.autresCommandes = [{ numero: '#90100', etat: 1, colise: false, creeeIlYaJours: 1, expedieeIlYaJours: null, livreeIlYaJours: null }];
+    });
+    assert.equal(s.route, 'exception');
+    assert.equal(s.urgente, true);
+    assert.equal(s.motif, 'urgence_prime_sur_precision');
+  });
+  it('divergence joignable dans un fil où le service a déjà écrit : exception, jamais T9', () => {
+    const s = avec('r054', (e) => {
+      e.B = { ...e.B!, intention: 'suivi_colis' };
+      e.fil.messagesSortants = 1;
+    });
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 't9_pas_premier_envoi');
+  });
+  it('A = B livre_non_recu, un seul déclare un manque : exception (T6 et T7 interdits après T9, C11)', () => {
+    const s = avec('r168', (e) => {
+      e.B = { ...e.B!, precisionRequise: null };
+    });
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'precision_divergente');
+  });
+  it('erreur_preparation sans n° : exception numero_absent (T4 interdit après T9, C11)', () => {
+    const s = avec('r139', (e) => {
+      texte(e, e.messages[0]!.texte.replace(/#?\s?\d{5}/g, ''));
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, numero: null };
+      e.numerosConnusBase = [];
+    });
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'numero_absent');
+    assert.notEqual(s.codeMessage, 'T9');
+  });
+  it('erreur_preparation avec auto-erreur et non-réception, deux familles admises : message mixte, exception veto_autoErreur', () => {
+    const s = avec('r139', (e) => texte(e, `${e.messages[0]!.texte} Je me suis trompée, je n'ai pas reçu le reste.`));
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'veto_autoErreur');
   });
 });
 
@@ -1622,9 +1762,10 @@ describe('revue : sonde de brouillage, passages valides (la décision ne tient p
 // Vert pour une mauvaise raison : la comparaison de contrat ne lit ni le motif ni la règle. Test : la section citée
 // (§x.y, Rn, Cn) doit figurer dans la règle que le routeur a appliquée, sauf pour la liste figée ci-dessous : scénarios que la
 // route attendue atteint par un autre chemin que celui du fixture (à relire avec Simon, sans modifier le fixture).
+// r002, r028 et r161 en sortent le 2026-11-10 (point 9) : urgence, T9 et santé relèvent désormais du §4 qu'ils citent.
 const REGLES_DIVERGENTES = [
-  'r002', 'r003', 'r008', 'r020', 'r022', 'r023', 'r028', 'r051', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068', 'r075',
-  'r076', 'r092', 'r111', 'r129', 'r142', 'r144', 'r158', 'r161', 'r170',
+  'r003', 'r008', 'r020', 'r022', 'r023', 'r051', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068', 'r075',
+  'r076', 'r092', 'r111', 'r129', 'r142', 'r144', 'r158', 'r170',
 ];
 const SECTIONS = /§\s?\d+(?:\.\d+)?|\bR\d+(?:\.\d+)?[a-z]?\b|\bC\d+\b/g;
 const sections = (r: string): string[] => [...r.matchAll(SECTIONS)].map((m) => m[0].replace(/\s/g, ''));

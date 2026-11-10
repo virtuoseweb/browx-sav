@@ -1,0 +1,58 @@
+# Passage du service en mode ombre, deux fois par jour ouvré : 11 h et 16 h, heure de Paris.
+# Le cron de GitHub est en UTC : deux crons par créneau (9 h et 10 h, 14 h et 15 h UTC) couvrent l'heure d'hiver et l'heure
+# d'été ; jobs/passage.ts ne garde que celui qui tombe à 11 h ou à 16 h à Paris. La planification peut être retardée par GitHub.
+# Journaux : comptes, routes, motifs et identifiants hachés seulement (lisibles par tous si le dépôt est public).
+name: Passage en ombre
+
+on:
+  schedule:
+    - cron: '7 9,10,14,15 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Passer outre le filtre horaire (11 h et 16 h, heure de Paris)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Un seul passage à la fois ; celui qui tourne n'est jamais annulé (le verrou en base double cette garde).
+concurrency:
+  group: passage
+  cancel-in-progress: false
+
+jobs:
+  passage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '25.9.0'
+          cache: npm
+      - run: npm ci
+      - name: Migrations
+        run: node store/migrer.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: Passage
+        run: node jobs/passage.ts
+        env:
+          PASSAGE_FORCE: ${{ inputs.force == true }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FUTURLOG_API_BASE_URL: ${{ secrets.FUTURLOG_API_BASE_URL }}
+          FUTURLOG_MERCHANT_CODE: ${{ secrets.FUTURLOG_MERCHANT_CODE }}
+          FUTURLOG_LOGIN: ${{ secrets.FUTURLOG_LOGIN }}
+          FUTURLOG_API_KEY: ${{ secrets.FUTURLOG_API_KEY }}
+          SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SHOPIFY_STORE_HANDLE: ${{ secrets.SHOPIFY_STORE_HANDLE }}
+          SHOPIFY_ADMIN_API_TOKEN: ${{ secrets.SHOPIFY_ADMIN_API_TOKEN }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}

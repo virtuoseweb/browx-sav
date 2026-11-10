@@ -1,7 +1,8 @@
 // Routeur déterministe de Brow.X (docs/routage.md §2 à §5). Fonction pure : aucun I/O, aucune horloge implicite
 // (l'instant est `entree.contexte.maintenant`). Le classifieur ne décide pas : il produit des données ; la route
 // vient du code, des vetos, des signaux, de la concordance A = B, des données réelles, de la table du §3, de
-// l'information manquante du §4 et de la checklist du §5. Toute incertitude devient une exception, jamais une action.
+// l'information manquante du §4 et de la checklist du §5. Toute incertitude devient une exception, jamais une action, sauf
+// le doute que la demande de précision T9 peut lever (point 9, Simon, 2026-11-10 : §4 point 7).
 import {
   ENLEVEMENT_AU_PLUS_TARD_MIN,
   memeJourParis,
@@ -36,6 +37,7 @@ import type {
   Route,
   Signal,
   Sortie,
+  Manque,
   SortieClassifieur,
 } from './route/types.ts';
 
@@ -70,6 +72,11 @@ const BLOQUE_PAR: Record<'suivi' | 'T3' | 'T4' | 'T6' | 'T7', readonly Signal[]>
   T6: ['colis_recu_sans_contenu', 'autre_commande', 'sante'],
   T7: ['colis_recu_sans_contenu', 'verifications_deja_faites', 'autre_commande', 'evenement_transporteur', 'sante'],
 };
+
+// Point 9 (§4 point 7) : un doute ne mène à T9 que si la reprise peut aboutir. C11 interdit T4, T6 et T7 après T9 :
+// seules ces intentions restent joignables, et seules leurs familles propres du §2.1 peuvent être levées par la reprise.
+const JOIGNABLES_APRES_T9: readonly Intention[] = ['suivi_colis', 'retractation'];
+const FAMILLES_ADMISES_T9: readonly string[] = ['autoErreur', 'nonReception'];
 
 // Libellés de catégorie du formulaire : jeu fermé, casse normalisée (§2 étape 1, §3.2).
 const COMPATIBLES_NORMALISES = new Map(Object.entries(COMPATIBLES).map(([k, v]) => [plier(k), v] as const));
@@ -201,12 +208,14 @@ export function router(e: Entree): Sortie {
   const livreNonRecu = familles.nonReception && familles.livre;
   // Familles du §2.1 hors « livré » (simple mot) et hors marqueurs de demande (qui ne visent que sans_demande).
   const famillesActives = diag.familles.filter((f) => f !== 'livre' && f !== 'demande');
-  const t9Candidat =
+  const deuxManques =
     e.A !== null &&
     e.B !== null &&
     e.A.precisionRequise !== null &&
     e.B.precisionRequise !== null &&
     !(e.A.intention === 'livre_non_recu' && e.B.intention === 'livre_non_recu');
+  // Candidat T9 : deux manques déclarés, ou doute enregistré plus bas (point 9) ; la lecture d'urgence de R9 tourne pour tous.
+  let t9Candidat = deuxManques;
 
   // --- R9 : urgence calculée hors de la décision ---
   function urgenceR9(forcerLecture: boolean): boolean {
@@ -426,7 +435,8 @@ export function router(e: Entree): Sortie {
   let sousType: string | null = null;
   let articlesCites: string[] = [];
   let passagesAB: string[] = [];
-  let manqueT9: string | null = null;
+  let manqueT9: Manque | null = null;
+  let doute: string | null = null; // motif d'origine d'une T9 née d'un doute (point 9), pour la règle de la sortie
   if (repriseFlux4) {
     intention = 'livre_non_recu';
   } else {
@@ -442,25 +452,34 @@ export function router(e: Entree): Sortie {
     // A = B = détecteur ; en deçà de 4 mots, le détecteur ne tranche pas et seul le français passe.
     const langueAttendue = langue === 'indetermine' ? 'fr' : langue;
     if (A.langue !== langueAttendue || B.langue !== langueAttendue) return exception('langue_non_concordante', '§2 étape 1');
-    if ((A.precisionRequise === null) !== (B.precisionRequise === null)) return exception('precision_divergente', '§4 T9 (1)');
-    const t9 = t9Candidat;
-    if (t9) {
-      if (A.precisionRequise!.manque !== B.precisionRequise!.manque) return exception('manques_differents', '§4 T9 (1)');
-      manqueT9 = A.precisionRequise!.manque;
-      // « T6 prime dès que A et B retiennent livre_non_recu (un seul des deux : exception) » (§4 ligne n° absent).
-      if (manqueT9 === 'numero_commande' && (A.intention === 'livre_non_recu') !== (B.intention === 'livre_non_recu'))
-        return exception('livre_non_recu_un_seul', '§4 ligne n° absent');
+    // Point 9 (§4 point 7) : un doute sur la lecture (A ≠ B, un seul manque déclaré) mène à T9 si une lecture est joignable
+    // après T9 ; sinon il reste une exception. Le bloc T9 plus bas garde les contrôles du §4 point 4.
+    const joignable = JOIGNABLES_APRES_T9.includes(A.intention) || JOIGNABLES_APRES_T9.includes(B.intention);
+    const unSeulManque = A.precisionRequise ?? B.precisionRequise;
+    if ((A.precisionRequise === null) !== (B.precisionRequise === null)) {
+      if (!joignable) return exception('precision_divergente', '§4 point 7');
+      manqueT9 = unSeulManque!.manque;
+      doute = 'precision_divergente';
+    } else if (deuxManques) {
+      // Modèle unique (Brow.X, 2026-11-10, point 2) : deux manques différents restent un message pas clair. T6 parle de
+      // non-réception et ne vaut que si A et B retiennent livre_non_recu : un seul des deux, T9 demande le n°.
+      manqueT9 = A.precisionRequise!.manque === B.precisionRequise!.manque ? A.precisionRequise!.manque : 'objet_de_la_demande';
     } else {
-      if (A.intention !== B.intention || A.sousType !== B.sousType) return exception('divergence_ab', '§2 étape 5');
-      // A et B retiennent livre_non_recu avec un manque déclaré (precision_requise, §2 étape 5) : mêmes manques exigés ;
-      // « T6 prime » ne vise que `numero_commande` (§4) ; tout autre manque relève de T9, bloquée par le veto non-réception.
-      if (A.precisionRequise !== null) {
-        if (A.precisionRequise.manque !== B.precisionRequise!.manque) return exception('manques_differents', '§4 point 1');
-        if (A.precisionRequise.manque !== 'numero_commande') return exception('veto_t9', '§5.3 T9 veto non-réception');
+      if (A.intention !== B.intention || A.sousType !== B.sousType) {
+        if (!joignable) return exception('divergence_ab', '§2 étape 5, §4 point 7');
+        manqueT9 = 'objet_de_la_demande';
+        doute = 'divergence_ab';
+      } else if (A.precisionRequise !== null) {
+        // A et B retiennent livre_non_recu avec un manque déclaré (precision_requise, §2 étape 5) : mêmes manques exigés ;
+        // « T6 prime » ne vise que `numero_commande` (§4) ; tout autre manque mènerait à T9, dont la reprise ne joint ni T6 ni T7 (C11).
+        if (A.precisionRequise.manque !== B.precisionRequise!.manque) return exception('manques_differents_livre_non_recu', '§4 point 1');
+        if (A.precisionRequise.manque !== 'numero_commande') return exception('veto_t9_livre_non_recu', '§5.3 T9, C11');
       }
     }
+    const t9 = manqueT9 !== null;
+    t9Candidat = t9;
     if ((A.numero === null) !== (B.numero === null) || (A.numero !== null && chiffres(A.numero) !== chiffres(B.numero!)))
-      return exception('divergence_ab', '§2 étape 5');
+      return exception('divergence_numero_ab', '§2 étape 5');
     intention = A.intention;
     sousType = A.sousType;
     articlesCites = [...A.articlesCites, ...B.articlesCites];
@@ -469,7 +488,12 @@ export function router(e: Entree): Sortie {
     if (e.canal === 'formulaire' && e.categorie !== null && !t9) {
       const compat = COMPATIBLES_NORMALISES.get(plier(e.categorie));
       if (compat === undefined) return exception('categorie_inconnue', '§2 étape 1, §3.2 jeu fermé');
-      if (compat !== 'toutes' && !compat.includes(intention)) return exception('categorie_incompatible', '§3.2');
+      if (compat !== 'toutes' && !compat.includes(intention)) {
+        if (!joignable) return exception('categorie_incompatible', '§3.2');
+        manqueT9 = 'objet_de_la_demande';
+        doute = 'categorie_incompatible';
+        t9Candidat = true;
+      }
     }
   }
 
@@ -512,27 +536,7 @@ export function router(e: Entree): Sortie {
     return exception('relance_apres_envoi', 'R4, §2 étape 6 bis');
 
   // --- T9 : demande de précision ouverte (§4, §5.3) ---
-  if (manqueT9 !== null) {
-    diag.etape = 't9';
-    // C6 : T9 est exempt de C6, mais « n° introuvable » (étape 3) reste une exception.
-    if (numeroRetenu !== null && e.commandes[numeroRetenu] === undefined) return exception('numero_introuvable', 'C6, §2 étape 3');
-    if (e.fil.modeleDejaEnvoye === 'T9') return exception('seconde_t9_interdite', '§4 point 5');
-    if (e.fil.messagesSortants > 0) return exception('t9_pas_premier_envoi', '§5.3 T9');
-    if (famillesActives.length > 0 || signauxEffectifs().size > 0) return exception('veto_t9', '§5.3 T9');
-    if (nonAncres.length > 0) return exception('numero_probable_non_ancre', 'R5');
-    if (urgenceR9(false)) return exception('urgence_prime_sur_precision', '§4 point 4, R9');
-    const urgentIndice = [e.A!.intention, e.B!.intention].some(
-      (i) => i === 'annulation' || i === 'modification' || (i === 'retractation' && L.indiceTemporel),
-    );
-    if (urgentIndice) return exception('urgence_prime_sur_precision', '§4 point 4', { lecture: true });
-    return avecEnvoi({
-      route: 'modele_brow_x',
-      codeMessage: 'T9',
-      motif: 't9_precision',
-      regle: '§4 T9, §5.3 T9',
-      variante: manqueT9,
-    });
-  }
+  if (manqueT9 !== null) return demanderPrecision(manqueT9);
 
   const aucuneIntentionAction: readonly Intention[] = [
     'produit_defectueux', 'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
@@ -563,7 +567,14 @@ export function router(e: Entree): Sortie {
     erreur_preparation: ['envoiErrone'],
   };
   const etrangeres = familleEtrangere(familles, propres[intention] ?? [], livreNonRecu);
-  if (etrangeres.length > 0) return exception(`veto_${etrangeres[0]}`, '§2.1');
+  if (etrangeres.length > 0) {
+    // Point 9 : une seule famille, propre à une intention joignable après T9, est un doute (T9) ; toute autre famille, ou
+    // plusieurs familles (message mixte, §2.1), reste un veto.
+    const bloquante = etrangeres.find((f) => !FAMILLES_ADMISES_T9.includes(f));
+    if (bloquante !== undefined || etrangeres.length > 1) return exception(`veto_${bloquante ?? etrangeres[0]}`, '§2.1');
+    doute = `veto_${etrangeres[0]}`;
+    return demanderPrecision('objet_de_la_demande');
+  }
   const signaux = signauxEffectifs();
   const flux = intention === 'suivi_colis' ? 'suivi' : intention === 'retractation' ? 'T3' : intention === 'erreur_preparation' ? 'T4' : null;
   const bloqueurs = flux !== null ? BLOQUE_PAR[flux] : [...BLOQUE_PAR.T6, ...BLOQUE_PAR.T7];
@@ -581,7 +592,12 @@ export function router(e: Entree): Sortie {
     if (e.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE') return exception('t6_deja_envoye', '§5.3 T6');
     return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T6', motif: 'e_mail_a_numero_absent', regle: '§4 e-mail A, T6' });
   }
-  if (numeroRetenu === null) return exception('numero_absent', '§4 ligne n° absent');
+  if (numeroRetenu === null) {
+    // Point 9 : le n° manque et la route en a besoin ; T9 le demande si la reprise peut aboutir (T4 est interdit après T9).
+    if (!JOIGNABLES_APRES_T9.includes(intention)) return exception('numero_absent', '§4 ligne n° absent, C11');
+    doute = 'numero_absent';
+    return demanderPrecision('numero_commande');
+  }
 
   // --- Lecture de la commande ---
   diag.etape = 'donnees';
@@ -698,7 +714,8 @@ export function router(e: Entree): Sortie {
       if (etat === 90) {
         if (cmd.etatsColis.length !== 1 || cmd.carrierCode === null || !CARRIER_CONNU.test(cmd.carrierCode))
           return exception('a_verifier_colis_multiples_ou_code_inconnu', '§3.1 livré non reçu 90');
-        // Point 10 (Brow.X, 2026-11-10) : pas de T7 pour Mondial Relay ; un ticket Futurlog ouvre la réclamation (humain, point 9).
+        // Point 10 (Brow.X, 2026-11-10) : pas de T7 pour Mondial Relay ; un ticket Futurlog ouvre la réclamation. Décidé au
+        // point 9 (Simon, 2026-11-10) : le livré non reçu, Mondial Relay compris, reste à l'équipe.
         if (cmd.carrierCode.startsWith('MRE'))
           return exception('livre_non_recu_mondial_relay', '§3.1 livré non reçu 90 Mondial Relay (Brow.X, 2026-11-10)');
         // Point 16 sans réponse : le formulaire DPD joint à T7 a une adresse de retour vide.
@@ -754,6 +771,35 @@ export function router(e: Entree): Sortie {
     }
     default:
       return exception('intention_sans_ligne', '§3.1 règle générale');
+  }
+
+  // --- T9 : contrôles du §4 point 4 et du §5.3, pour deux manques déclarés comme pour un doute du point 9 ---
+  function demanderPrecision(manque: Manque): Sortie {
+    diag.etape = 't9';
+    t9Candidat = true; // R9 : la lecture d'urgence tourne pour tout candidat T9
+    // C6 : T9 est exempt de C6, mais « n° introuvable » (étape 3) reste une exception.
+    if (numeroRetenu !== null && e.commandes[numeroRetenu] === undefined) return exception('numero_introuvable', 'C6, §2 étape 3');
+    if (e.fil.modeleDejaEnvoye === 'T9') return exception('seconde_t9_interdite', '§4 point 5');
+    if (e.fil.messagesSortants > 0) return exception('t9_pas_premier_envoi', '§5.3 T9');
+    // Vetos du §2.1 et signaux de R8 : la santé d'abord (liste du point 9), puis seules les familles que la reprise peut
+    // lever passent (point 9) ; livré non reçu, non.
+    if (familles.sante || signauxEffectifs().has('sante')) return exception('veto_sante', '§4 point 4, §5.3 T9');
+    const bloquantes = famillesActives.filter((f) => !FAMILLES_ADMISES_T9.includes(f));
+    if (bloquantes.length > 0 || famillesActives.length > 1 || livreNonRecu || signauxEffectifs().size > 0)
+      return exception('veto_t9', '§5.3 T9');
+    if (nonAncres.length > 0) return exception('numero_probable_non_ancre', 'R5');
+    if (urgenceR9(false)) return exception('urgence_prime_sur_precision', '§4 point 4, R9');
+    const urgentIndice = [e.A?.intention, e.B?.intention].some(
+      (i) => i === 'annulation' || i === 'modification' || (i === 'retractation' && L.indiceTemporel),
+    );
+    if (urgentIndice) return exception('urgence_prime_sur_precision', '§4 point 4', { lecture: true });
+    return avecEnvoi({
+      route: 'modele_brow_x',
+      codeMessage: 'T9',
+      motif: 't9_precision',
+      regle: doute === null ? '§4 T9, §5.3 T9' : `§4 point 7 (${doute}), §5.3 T9`,
+      variante: manque,
+    });
   }
 
   // --- Ligne C : ticket Futurlog puis modèle de réclamation ---

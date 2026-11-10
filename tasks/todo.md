@@ -13,11 +13,14 @@
 - [ ] Simon : demander à Brow.X un accord écrit pour une étude de cas publique (`docs/etude-de-cas-et-certification.md` §3).
 - [ ] Simon : poser les 4 questions au programme partenaires et vérifier les prérequis de l'examen sur la page officielle.
 
-- [ ] Simon : accord de traitement des données (RGPD) avec Brow.X, l'agence étant sous-traitant ; confirmer l'exécution (deux passages par jour, GitHub Actions + Neon Free Francfort proposés, `architecture.md` §2 et §5) avant création des comptes .
+- [x] Exécution confirmée par Simon (2026-11-10) : dépôt GitHub privé `virtuoseweb/browx-sav` (Actions, 14 secrets posés ; privé et non
+  public : journaux lisibles par tous et planification coupée après 60 jours sans activité sur un dépôt public), Neon projet dédié
+  `browx-sav` (Francfort, base `sav`), distinct de Waimia OS. Accord de traitement : signé à la livraison (Simon, 2026-11-10), Brow.X
+  a donné les accès.
 - [x] Page contact lue et e-mails réels du formulaire analysés (`formulaire-contact.md`).
 
 - [ ] Poser les questions de `docs/00-cadrage.md` à Brow.X (priorité : droits support de la clé Futurlog, seuil colis immobile, politique « perdu », file d'exceptions).
-- [ ] Créer les accès et renseigner `.env` (voir `.env.example`).
+- [x] Accès renseignés dans `.env` : Gmail info@ (envoi compris), utilisateur API Futurlog dédié info@, clé Claude, Shopify, Neon.
 
 ## Ensuite (jalons détaillés dans `docs/livrables-et-jalons.md`)
 

@@ -1,6 +1,6 @@
 # Architecture · note de décision
 
-Statut : proposé, à valider par Simon. Dernière mise à jour : 2026-11-10 (fermetures de Brow.X, remboursement). Cadence de deux passages par jour : 2026-10-29.
+Statut : exécution décidée par Simon le 2026-11-10 (GitHub Actions, dépôt privé `virtuoseweb/browx-sav` ; Neon, projet dédié `browx-sav`, Francfort). Dernière mise à jour : 2026-11-10. Cadence de deux passages par jour : 2026-10-29.
 Objectif double : faire fonctionner le SAV de Brow.X de bout en bout, et produire une étude de cas réelle en production, réutilisable pour les prochains projets et les rendez-vous de prospection.
 
 ## 1. Exigences qui décident

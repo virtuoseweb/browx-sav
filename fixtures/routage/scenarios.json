@@ -3735,7 +3735,7 @@
  },
  {
   "id": "r148",
-  "titre": "Catégorie Partenariat avec demande client",
+  "titre": "Catégorie Partenariat avec demande client : T9 (point 9)",
   "origine": "nominal",
   "canal": "formulaire",
   "categorie_formulaire": "Partenariat / Collaboration",
@@ -3753,9 +3753,12 @@
    "autresCommandes": [],
    "colise": true
   },
-  "route_attendue": "exception",
-  "regle": "§3.2",
-  "motif": "Catégorie incompatible avec suivi"
+  "route_attendue": "modele_brow_x",
+  "regle": "§3.2, §4 point 7, §5.3 T9",
+  "motif": "Route changée le 2026-11-10 (point 9, Simon : « quand il n'est pas sûr, il demande une précision ») : la catégorie Partenariat contredit le suivi lu par A et B, le service n'est pas sûr. Le suivi reste joignable après T9 (la réponse arrive dans le fil : le contrôle de catégorie ne vise que le formulaire) : T9, variante objet_de_la_demande, au lieu de l'exception de l'arbitrage 15. Commande à 30 colisé : aucun blocage d'urgence",
+  "modele": "client-demande-precision",
+  "bloque": "ombre seulement : critère du §8.2 non tenu (modèle unique Brow.X, 2026-11-10, point 2)",
+  "route_attendue_aujourdhui": "exception"
  },
  {
   "id": "r149",
@@ -4031,7 +4034,7 @@
   "id": "r159",
   "origine": "nominal",
   "categorie_formulaire": null,
-  "titre": "Un seul classifieur déclare un manque : exception",
+  "titre": "Un seul classifieur déclare un manque : T9 (point 9)",
   "canal": "email",
   "message": "Bonjour, problème avec le dernier colis, je ne comprends pas.",
   "donnees": {
@@ -4051,14 +4054,18 @@
    },
    "numeroPresent": false
   },
-  "route_attendue": "exception",
-  "regle": "§4 T9 (1)"
+  "route_attendue": "modele_brow_x",
+  "regle": "§4 point 7, §5.3 T9",
+  "modele": "client-demande-precision",
+  "bloque": "ombre seulement : critère du §8.2 non tenu (modèle unique Brow.X, 2026-11-10, point 2)",
+  "route_attendue_aujourdhui": "exception",
+  "motif": "Route changée le 2026-11-10 (point 9, Simon) : un seul manque déclaré est un doute, plus une exception. B lit suivi_colis, joignable après T9 : T9 avec le manque déclaré par A (objet_de_la_demande). « problème » relève du veto de sans_demande, qui ne bloque pas T9 ; aucun n°, aucune commande lue : aucun blocage d'urgence"
  },
  {
   "id": "r160",
   "origine": "nominal",
   "categorie_formulaire": null,
-  "titre": "A et B déclarent deux manques différents : exception",
+  "titre": "A et B déclarent deux manques différents : T9 (point 9)",
   "canal": "email",
   "message": "Bonjour, il y a un problème avec le produit reçu.",
   "donnees": {
@@ -4078,8 +4085,12 @@
    },
    "numeroPresent": false
   },
-  "route_attendue": "exception",
-  "regle": "§4 T9 (1)"
+  "route_attendue": "modele_brow_x",
+  "regle": "§4 point 7, §5.3 T9",
+  "modele": "client-demande-precision",
+  "bloque": "ombre seulement : critère du §8.2 non tenu (modèle unique Brow.X, 2026-11-10, point 2)",
+  "route_attendue_aujourdhui": "exception",
+  "motif": "Route changée le 2026-11-10 (point 9, Simon) : A et B jugent tous deux le message pas clair ; le modèle est unique (Brow.X, 2026-11-10, point 2) et le manque une donnée interne, donc deux manques différents ne sont plus une exception. T9, variante objet_de_la_demande : un n° seul en réponse partira en exception (R3 cas 3)"
  },
  {
   "id": "r161",

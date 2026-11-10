@@ -1,0 +1,174 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+import {
+  deverrouiller, erreurCourte, fusionnerObservation, ligneDecision, normaliserUrl, requeteDecision, verrouiller,
+} from './db.ts';
+import type { Observation } from './db.ts';
+import { DOSSIER_MIGRATIONS } from './migrer.ts';
+import { ETATS_FIL, observationsColis } from './schema.ts';
+import type { Sortie } from '../core/route/types.ts';
+
+// postgres() est paresseux : aucune socket ne s'ouvre sans requête. On ne fait que lire le SQL construit.
+const db = drizzle({ client: postgres('postgres://x@127.0.0.1:1/x') });
+
+const sortie: Sortie = {
+  route: 'modele_brow_x',
+  routeAujourdhui: 'modele_brow_x',
+  modele: 'client-colisee-en-attente',
+  codeMessage: 'T1',
+  actions: [],
+  urgente: false,
+  motif: 'colisee_en_attente',
+  regle: '§4 ligne A2',
+  prenom: 'Camille',
+  variante: null,
+  envoiAuPlusTot: null,
+  diagnostic: {
+    etape: 'x', sansClassifieur: false, numerosStricts: ['#15400'], numeroRetenu: '#15400',
+    numeroFaible: false, familles: [], signaux: [], identiteConfirmee: true,
+  },
+};
+
+describe('connexion', () => {
+  it('refuse l\'hôte pooleur, qui casserait le verrou de session', () => {
+    assert.throws(() => normaliserUrl('postgresql://u:p@ep-x-pooler.eu-central-1.aws.neon.tech/sav?sslmode=require'), /directe/);
+  });
+
+  it('retire channel_binding et garde sslmode', () => {
+    const url = normaliserUrl('postgresql://u:p@ep-x.eu-central-1.aws.neon.tech/sav?sslmode=require&channel_binding=require');
+    assert.ok(!url.includes('channel_binding'));
+    assert.ok(url.includes('sslmode=require'));
+  });
+
+  it('refuse une URL illisible ou d\'un autre schéma sans l\'afficher', () => {
+    assert.throws(() => normaliserUrl(''), /DATABASE_URL/);
+    assert.throws(() => normaliserUrl('http://secret@example.com/x'), (e: Error) => !e.message.includes('secret'));
+  });
+});
+
+describe('verrou', () => {
+  const faux = (ok: unknown) => async () => [{ ok }];
+
+  it('refuse de démarrer si un autre passage tient le verrou', async () => {
+    assert.equal(await verrouiller(faux(false)), false);
+    assert.equal(await verrouiller(faux(true)), true);
+  });
+
+  it('interroge pg_try_advisory_lock puis pg_advisory_unlock', async () => {
+    const vus: string[] = [];
+    const espion = async (chaines: TemplateStringsArray) => (vus.push(chaines.join('?')), [{ ok: true }]);
+    await verrouiller(espion);
+    await deverrouiller(espion);
+    assert.match(vus[0], /pg_try_advisory_lock\(hashtext\(\?\)\)/);
+    assert.match(vus[1], /pg_advisory_unlock\(hashtext\(\?\)\)/);
+  });
+});
+
+describe('erreur courte', () => {
+  it('ne reprend jamais le message', () => {
+    const e = new Error('Bonjour je suis Camille Dupont, ma commande');
+    assert.equal(erreurCourte(e), 'Error');
+  });
+
+  it('garde le nom et le code sûr', () => {
+    class ErreurGmail extends Error { code = 'rate_limit'; }
+    assert.equal(erreurCourte(new ErreurGmail('texte libre')), 'Error:rate_limit');
+  });
+
+  it('écarte un code ou une chaîne non sûrs, et reste borné', () => {
+    assert.equal(erreurCourte('texte du client avec espaces'), 'erreur');
+    assert.equal(erreurCourte({ name: 'E', code: 'a b' }), 'E');
+    assert.equal(erreurCourte(null), 'erreur');
+    assert.ok(erreurCourte({ name: 'N'.repeat(500), code: 'x'.repeat(500) }).length <= 200);
+  });
+});
+
+describe('observations de colis', () => {
+  const t = (jour: number) => new Date(Date.UTC(2026, 10, jour, 9));
+
+  it('première vue : tout part de cet instant, colisé seulement s\'il l\'est', () => {
+    const o = fusionnerObservation(null, { commande: '#15400', etat: 30, colise: true }, t(2));
+    assert.deepEqual([o.premiereVue, o.etatDepuis, o.coliseDepuis], [t(2), t(2), t(2)]);
+    assert.equal(fusionnerObservation(null, { commande: '#1', etat: 25, colise: false }, t(2)).coliseDepuis, null);
+  });
+
+  it('même état : seule la dernière vue avance', () => {
+    const a = fusionnerObservation(null, { commande: '#15400', etat: 40, colise: true }, t(2));
+    const b = fusionnerObservation(a, { commande: '#15400', etat: 40, colise: true }, t(5));
+    assert.deepEqual([b.premiereVue, b.etatDepuis, b.coliseDepuis, b.derniereVue], [t(2), t(2), t(2), t(5)]);
+  });
+
+  it('changement d\'état : immobileJO repart, l\'âge de colisage est conservé', () => {
+    const a = fusionnerObservation(null, { commande: '#15400', etat: 30, colise: true }, t(2));
+    const b = fusionnerObservation(a, { commande: '#15400', etat: 40, colise: true }, t(4));
+    assert.deepEqual([b.etatDepuis, b.coliseDepuis, b.premiereVue], [t(4), t(2), t(2)]);
+  });
+
+  it('colis qui cesse d\'être colisé puis l\'est de nouveau : l\'âge repart', () => {
+    let o: Observation | null = fusionnerObservation(null, { commande: '#1', etat: 30, colise: true }, t(2));
+    o = fusionnerObservation(o, { commande: '#1', etat: 25, colise: false }, t(3));
+    assert.equal(o.coliseDepuis, null);
+    o = fusionnerObservation(o, { commande: '#1', etat: 30, colise: true }, t(4));
+    assert.deepEqual(o.coliseDepuis, t(4));
+  });
+
+  it('l\'upsert remplace tout sauf la clé', () => {
+    const o = fusionnerObservation(null, { commande: '#15400', etat: 30, colise: true }, t(2));
+    const { commande: _c, ...set } = o;
+    const q = db.insert(observationsColis).values(o).onConflictDoUpdate({ target: observationsColis.commande, set }).toSQL();
+    assert.match(q.sql, /on conflict \("commande"\) do update set/);
+    assert.ok(q.sql.includes('"etat_depuis" = $'));
+  });
+});
+
+describe('décision', () => {
+  const entree = {
+    passageId: 7, filId: 'fil1', messageGmail: 'msg1', versionRouteur: 'v1', sortie,
+    A: { intention: 'suivi_colis', langue: 'fr' } as never, B: null, tokens: { entree: 3000, sortie: 300 },
+  };
+
+  it('réduit la sortie du routeur à des codes et des identifiants', () => {
+    const l = ligneDecision(entree);
+    assert.equal(l.numeroRetenu, '#15400');
+    assert.equal(l.langue, 'fr');
+    assert.equal(l.intentionA, 'suivi_colis');
+    assert.equal(l.intentionB, null);
+    assert.equal(l.tokensEntree, 3000);
+    assert.ok(!('prenom' in l), 'le prénom du client ne va pas en base');
+    assert.ok(!Object.values(l).includes('Camille'));
+  });
+
+  it('upsert idempotent sur (message Gmail, version du routeur)', () => {
+    const q = requeteDecision(db, ligneDecision(entree)).toSQL();
+    assert.match(q.sql, /on conflict \("message_gmail","version_routeur"\) do update set/);
+    assert.ok(!/do update set[^]*"message_gmail" = /.test(q.sql), 'la clé de conflit n\'est pas réécrite');
+    assert.ok(q.sql.includes('"route" = $'));
+  });
+});
+
+describe('migrations', () => {
+  const sqlInit = readFileSync(`${DOSSIER_MIGRATIONS}0000_init.sql`, 'utf8');
+
+  it('portent les unicités de l\'écriture avant appel et du rejeu', () => {
+    assert.match(sqlInit, /CONSTRAINT "decisions_message_version" UNIQUE\("message_gmail","version_routeur"\)/);
+    assert.match(sqlInit, /CONSTRAINT "intentions_commande_type" UNIQUE\("commande","type"\)/);
+  });
+
+  it('la contrainte d\'état de fil couvre exactement ETATS_FIL', () => {
+    const [, liste] = /CONSTRAINT "fils_etat" CHECK \("fils"\."etat" in \(([^)]*)\)\)/.exec(sqlInit) ?? [];
+    assert.deepEqual(liste.split(', ').map((v) => v.slice(1, -1)), [...ETATS_FIL]);
+  });
+
+  it('le journal référence les fichiers présents', () => {
+    const journal = JSON.parse(readFileSync(`${DOSSIER_MIGRATIONS}meta/_journal.json`, 'utf8'));
+    const fichiers = readdirSync(DOSSIER_MIGRATIONS).filter((f) => f.endsWith('.sql'));
+    assert.deepEqual(journal.entries.map((e: { tag: string }) => `${e.tag}.sql`), fichiers.sort());
+  });
+
+  it('n\'écrivent aucune colonne de texte client', () => {
+    assert.doesNotMatch(sqlInit, /"(texte|corps|body|nom|email|adresse|message_texte)"/);
+  });
+});
