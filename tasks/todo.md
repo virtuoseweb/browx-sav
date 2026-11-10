@@ -45,7 +45,7 @@
 - [ ] Tester l'hypothèse `numColis = suivi + code postal` sur d'autres colis, si la page publique est nécessaire.
 - [x] 2026-11-10 : ticket de test Futurlog 106613 (libellé TEST, sur #14967), accord de Simon. Création et relance prouvées ; l'API ne
   ferme ni ne lit un ticket et MyFuturLog ne change pas le statut côté marchand : fermeture demandée dans le fil, toujours « En cours »
-  à 20 h, non confirmée.
+  à 19 h 20, non confirmée (le 105169, demandé de même, est fermé par Futurlog depuis le 3 novembre).
 - [x] 2026-11-10 : rejeu (passages 6 et 7, brouillons à la boîte SAV puis effacés, `nettoyer --verifier` = 0) et simulation sur commandes
   réelles (un cas par état, message synthétique, vrais classifieurs, sans écriture ; détail dans `data/simulations/`).
   Rapport : `eval/reports/essais-2026-11-10.md`. Passage 8 en ombre sur GitHub Actions réussi, cron planifié actif. Défauts corrigés :
