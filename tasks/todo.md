@@ -43,7 +43,19 @@
 
 - [x] 2026-10-28 : sondes en lecture faites (Futurlog `GetShipments` et `GetReturns`, Gmail, Shopify). #15356 : Colis Privé expédié le 12/10, toujours en 40 « Expédiée » le 28/10.
 - [ ] Tester l'hypothèse `numColis = suivi + code postal` sur d'autres colis, si la page publique est nécessaire.
-- [ ] Un ticket de test Futurlog, libellé comme tel, avec l'accord explicite de Simon (ou environnement de test).
+- [x] 2026-11-10 : ticket de test Futurlog 106613 (libellé TEST, sur #14967), accord de Simon. Création et relance prouvées ; l'API ne
+  ferme ni ne lit un ticket et MyFuturLog ne change pas le statut côté marchand : fermeture demandée dans le fil, toujours « En cours »
+  à 20 h, non confirmée.
+- [x] 2026-11-10 : rejeu (passages 6 et 7, brouillons à la boîte SAV puis effacés, `nettoyer --verifier` = 0) et simulation sur commandes
+  réelles (un cas par état, message synthétique, vrais classifieurs, sans écriture ; détail dans `data/simulations/`). Défauts corrigés :
+  MJML et conditionnels Outlook composés, libellés traduits du formulaire, TikTok en notification, échelle propre des colis Futurlog
+  (35 → 30, 50 → 55), R13 a (Authentication-Results, chaque message de l'unité). Simulation : T1 (fr, es), T7 (CPR, UPS), T3 et F1 rendus
+  sans variable vide ; 55, 60 en `historique_insuffisant`, 70 en `point_relais_modele_a_ecrire`, C en T2 bloqué (exception aujourd'hui).
+  Limites : le rejeu ne prouve pas le flux 1 (Futurlog est lu aujourd'hui, A2 exige une observation antérieure) ; `comparerEquipe` ne
+  donne aucun signal (l'équipe réécrit ses réponses) ; « n° #14371 » dans T7 (question 14).
+- [ ] Décision de Simon : `sous_type` est une chaîne libre exigée par la concordance, 4 divergences sur 44 décisions classées par passage
+  (`produit_manquant` contre `article_manquant`) ; fermer la liste ou ne comparer que les sous-types que le routeur lit.
+- [ ] Flux 1 en direct : un passage en ombre (`workflow_dispatch`) hors des heures de l'équipe, puis relecture du passage en base.
 - [ ] Rassembler des e-mails passés anonymisés, fixer les critères de mise en service, mesurer (rejeu puis ombre).
 - [ ] Construire le service (règles en code, liste fermée d'actions, limites de débit, interrupteur, journal, file d'exceptions), puis autonomie sur le cas C.
 

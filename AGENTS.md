@@ -59,3 +59,4 @@ Une leçon nouvelle tient ici en une ligne (20 au plus) ; la retirer dès qu'un 
 - Messages pour Brow.X : une seule question à la fois, phrases courtes, sans détail technique (demande de Cindy, 2026-10-29).
 - L'API Futurlog crée et relance des tickets mais ne les lit pas et n'a pas de webhook : la base locale est la source de vérité des tickets ouverts.
 - Lexiques : une alternative `a|b` vaut pour un seul jeton (« does not|do not work » est faux) ; les lexiques étrangers s'appliquent à tout message, donc aucune entrée ne doit être un mot français une fois repliée (« pain », « blister », « dont », « leer* » → « l'erreur »).
+- Gmail : le quota « Units per minute » renvoie des erreurs qu'une sonde peut décoder comme messages ; réessayer et compter les échecs avant de conclure.
