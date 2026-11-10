@@ -1,0 +1,79 @@
+# Livrables, jalons et ajout de nouveaux flux
+
+Statut : proposé. Dernière mise à jour : 2026-11-10.
+
+## 1. Besoin et réponse
+
+Besoin de Brow.X : que les demandes « où est mon colis » (puis les autres) soient traitées sans que l'équipe y passe du temps.
+Réponse : un service en production qui lit la boîte SAV, décide par règles, ouvre le ticket Futurlog, répond au client et relance, avec
+un filet de sécurité (exceptions, interrupteur, journal) et une mesure du temps gagné.
+
+## 2. Livrables
+
+| # | Livrable | Contenu | Preuve de livraison |
+| --- | --- | --- | --- |
+| L1 | Service en production | traite le flux « Où est mon colis » de bout en bout, hébergé, surveillé | cas réels traités seuls, relus dans le journal |
+| L2 | Boîte SAV configurée | étiquettes `SAV/…`, accès dédié, modèles d'e-mail validés | boîte utilisable sans toucher au code |
+| L3 | Mode d'emploi court (1 à 2 pages) | interrupteur d'arrêt, que faire d'un cas en exceptions, lecture du récapitulatif | Brow.X l'applique sans nous |
+| L4 | Récapitulatif quotidien | cas traités, tickets ouverts, exceptions | reçu chaque jour |
+| L5 | Rapport de mesure à J+30 | volume, temps avant/après, taux d'exceptions, relances client, coût IA ; base de l'étude de cas | chiffres relevés dans le journal |
+| L6 | Dépôt, documentation, accord de traitement des données | code, spec, runbook, liste des sous-traitants | passation possible |
+| L7 | Recommandations formulaire | `formulaire-contact.md` ; modifications du thème seulement avec accord | page ou modèle d'e-mail modifié, sur copie du thème |
+
+## 3. Jalons, chacun avec sa preuve
+
+| Jalon | Contenu | Preuve | Écriture externe |
+| --- | --- | --- | --- |
+| M0. Accès et cadre | accord de traitement des données ; accès restreints créés ; `.env` | sondes possibles | aucune |
+| M1. Sondes et données | lecture Shopify (#15356), `GetShipments`, Gmail ; e-mails passés anonymisés ; volume par catégorie sur 2 à 3 mois | réponses réelles lues ; tableau des volumes | aucune |
+| M2. Cœur et rejeu | `core`, connecteurs en lecture, rejeu sur l'historique | précision chiffrée par cas | aucune |
+| M3. Mode ombre | analyse en direct sans rien envoyer, comparée à l'action de l'équipe | écart mesuré, seuil de mise en service atteint | aucune |
+| M4. Autonomie, cas C | ticket Futurlog + modèle « réclamation en cours », débit limité ; un ticket de test avec ton accord | ticket réel créé, e-mail dans le bon fil, un seul ticket par commande | ticket, e-mail |
+| M5. Autres cas et relance | B, G, H, A, D, E ; relance J+4/5 ; récapitulatif quotidien | relances exécutées, exceptions notifiées | idem |
+| M6. Mesure | rapport J+30, sélection d'un extrait anonymisé pour l'étude de cas | L5 | aucune |
+
+Piste parallèle (formulaire) : ne bloque aucun jalon.
+
+## 4. Un seul flux d'abord, puis les autres
+
+Chaque flux est un **scénario** dans `core/`, composé de :
+1. une intention reconnue par l'étape LLM (par exemple `suivi_colis`) ;
+2. les données requises (commande, expédition, politique) ;
+3. une table de décision en code ;
+4. une liste fermée d'actions et des modèles d'e-mail ;
+5. des exemples de test anonymisés et un seuil de mise en service.
+
+Ajouter un flux = ajouter un scénario, ses exemples, son seuil, puis passer par rejeu et ombre avant l'autonomie. Une intention inconnue va toujours
+en exceptions : le système n'invente pas de flux.
+
+Ordre fixé par Brow.X (décision transmise par Simon le 2026-10-29) : 1. « Où est mon colis » ; 2. rétractation avec retour produits
+(`flux-retractation.md`) ; 3. erreur de produit dans une commande (`flux-erreur-produit.md`) ; 4. commande non reçue déclarée livrée (`flux-livre-non-recu.md`). Les suivants seront indiqués par Brow.X. Pistes et contraintes :
+
+| Flux | Particularité |
+| --- | --- |
+| Rétractation avec retour produits | réponse par modèle et portail de retour, aucune écriture externe hors e-mail ; spec `flux-retractation.md` |
+| Erreur de produit (mauvais produit, quantité, manquant, conditionnement) | demande de justificatifs, ticket Futurlog et relance automatiques ; validation des preuves et solution par Brow.X (renvoi par commande Shopify, remboursement) ; spec `flux-erreur-produit.md` |
+| Commande non reçue déclarée livrée | e-mails A et B (attestation selon le transporteur) automatiques ; validation des justificatifs par Brow.X, puis ticket Futurlog ; relance au 4e jour ouvré ; décision et solution par Brow.X ; spec `flux-livre-non-recu.md` |
+| Produit défectueux ou abîmé | à venir ; photo du client (vision), politique de renvoi |
+| Remboursement | forte part de politique commerciale ; le service ne rembourse jamais (Brow.X, 2026-11-10) : la demande va à l'équipe, traitement manuel |
+| Question sur un produit | réponse uniquement à partir du catalogue et de la FAQ, sinon exceptions ; risque de texte libre |
+| Partenariat / collaboration | accusé de réception et notification à Brow.X, sans réponse sur le fond |
+| Autre demande | exceptions |
+
+## 5. Code ou application ?
+
+Du **code** : un service TypeScript sans interface. Pas d'application pour l'équipe en V1 : le récapitulatif quotidien et les étiquettes Gmail suffisent.
+Un tableau de bord en lecture seule (cas, exceptions, interrupteur d'arrêt, mesures) deviendra utile pour l'étude de cas et la confiance du client ; il se greffe
+sur la même base plus tard.
+Décision de Simon (2026-10-28) : plus tard, un **cockpit SAV complet** pour l'équipe. Une vue par client et par dossier qui réunit
+l'e-mail, la commande Shopify, l'expédition et les retours Futurlog, l'historique des cas et des gestes, et les actions en un clic (répondre,
+réexpédier, rembourser, ouvrir un ticket). Objectif : ne plus jongler entre Gmail, MyFuturLog et les écrans Shopify. Conçu **après** le
+mode ombre, à partir des cas réellement observés et du temps mesuré par cas.
+
+Conséquences dès maintenant, sans écrire d'interface :
+- La base du service est déjà le point qui réunit Gmail, Shopify et Futurlog. Son modèle doit être celui d'un **dossier** (client,
+  commande, expédition, fils d'e-mails, actions, décisions), pas seulement un journal technique, pour que le cockpit se greffe dessus.
+- Toute action du cockpit passe par la même liste fermée d'actions et le même journal que l'automate : un humain et le service
+  agissent par le même chemin.
+- Faire ou adopter : **faire** (décision de Simon, 2026-10-28). Cockpit maison qui connaît Futurlog, réutilisable pour d'autres
+  clients de l'agence ; pas d'outil de SAV du marché (Gorgias, Richpanel…).

@@ -1,0 +1,94 @@
+# Suivi · Brow.X SAV
+
+## En cours
+
+- [x] 2026-10-28 : Gmail opérationnel. Refresh token obtenu pour `info@browxprofessionnel.com` (portée `gmail.modify` seule, rafraîchissement testé, lecture réelle réussie). Constats : cette boîte reçoit les e-mails du formulaire (expéditeur shopify.com, objet « Nouveau message de client le … », variantes it/es/en), étiquettes existantes dont `Futurlog` et `COLIS À PROBLEME`, plus de 1 500 messages reçus en 90 jours (tous types). Format du formulaire et catégories relevés le 2026-10-28 (`formulaire-contact.md`).
+- [x] 2026-10-29 : droits Futurlog ouverts et vérifiés (toutes les méthodes passent, `docs/capacites-sav.md` §6). `CreateSupportRequest` et `ReplySupportRequest` confirmées par le ticket de test 105169 (à faire clôturer par Futurlog). Clé Claude valide (organisation à confirmer).
+- [ ] Source de suivi : Futurlog donne les états transporteur (`docs/capacites-sav.md` §1) ; 17TRACK seulement en repli. Vérifier Simple Invoice (avoir automatique).
+- [x] 2026-10-29 : réexpédition (erreur de produit) : Brow.X crée la commande de remplacement dans Shopify, après validation humaine des preuves (`flux-erreur-produit.md` §3).
+- [x] 2026-10-29 : horaires Futurlog : préparation de 21 h la veille à 15 h, enlèvement après 16 h. Règle d'annulation selon l'état Futurlog notée (`capacites-sav.md`).
+- [ ] Mesurer la correspondance des états d'annulation de Brow.X avec `GetStates` (« préparée » sans colis « Colisé » existe-t-il dans l'API ?) avant de coder la règle.
+- [x] 2026-10-29 : le ticket Futurlog (erreur de produit) part dès la validation humaine des preuves, sans seconde action (Simon).
+
+- [ ] Simon : demander à Brow.X un accord écrit pour une étude de cas publique (`docs/etude-de-cas-et-certification.md` §3).
+- [ ] Simon : poser les 4 questions au programme partenaires et vérifier les prérequis de l'examen sur la page officielle.
+
+- [ ] Simon : accord de traitement des données (RGPD) avec Brow.X, l'agence étant sous-traitant ; confirmer l'exécution (deux passages par jour, GitHub Actions + Neon Free Francfort proposés, `architecture.md` §2 et §5) avant création des comptes .
+- [x] Page contact lue et e-mails réels du formulaire analysés (`formulaire-contact.md`).
+
+- [ ] Poser les questions de `docs/00-cadrage.md` à Brow.X (priorité : droits support de la clé Futurlog, seuil colis immobile, politique « perdu », file d'exceptions).
+- [ ] Créer les accès et renseigner `.env` (voir `.env.example`).
+
+## Ensuite (jalons détaillés dans `docs/livrables-et-jalons.md`)
+
+- [ ] Avant toute mutation Shopify : boutique de développement dans l'organisation Brow.X, vérifier `orderCreate` avec le jeton `client_credentials` et la transmission par Primiweb d'une commande à 0 €.
+- [x] 2026-11-06 : M1 mesurée, rapport `eval/reports/m1-volumes.md`. 1829 fils actifs sur 90 jours, 742 gardés (164 formulaires, 578 e-mails), contrôle de fuite à 0 après filet d'anonymisation (4 % des mots masqués en moyenne). Classification Haiku 5.5 (0,07 $) et Sonnet 5.5 (1,05 $), 0 exception, concordance entre les deux 84,9 %.
+  Lecture : les 4 flux couvrent ≈ 33 % des fils (suivi 16 à 18 %, erreur de préparation 11 %, livré non reçu 3,5 %, rétractation 2 %). Premier poste : `autre_sav` (22 à 27 %), puis `point_relais` (8 à 11 %), `modification` (9 à 11 %), `hors_perimetre` (8 à 11 %).
+  Écarts principaux entre modèles : `hors_perimetre`/`autre_sav` (27), `point_relais`/`modification` (15), `point_relais`/`suivi_colis` (11) : définitions à préciser dans `core/intents.ts` avant l'ombre.
+  Volume : 713 fils ouverts dans la fenêtre, ≈ 11 par jour ouvré (médiane 7 par jour calendaire, maximum 19 ; lundi : médiane 10, maximum 16), contre « ≈ 20 tickets/jour » d'`AGENTS.md` (qui compte sans doute aussi les relances). Base du plafond C14 du routage.
+  Réponses de l'équipe (1294, agrégats) : 1057 recouvrent moins de 10 % d'un modèle de `templates/`, 6 seulement plus de 50 %. Entre elles, seules 108 forment des groupes de 5 quasi-doublons ou plus (9 groupes, Jaccard des trigrammes ≥ 0,25). L'équipe réécrit donc presque chaque réponse, ou se sert de modèles absents du dépôt. Suite : demander à Brow.X sa bibliothèque de réponses types (elle comblerait aussi les cas A, B, E, G, H du flux 1) ; la concordance avec l'équipe relève de l'étiquetage humain de M2.
+  Demandes de précision (Myriam, 2026-11-06 : « les demandes ne sont pas toujours claires » ; question au client pour confirmer le routage : « ça peut être une idée », à tester pour l'améliorer). Mesure par mots-clés sur les premières réponses de l'équipe (approximative) : précision demandée dans 135 fils sur 676 (20 %), photos 101, n° de commande 27 ; 32 % des premières réponses demandent quelque chose. Le désaccord Haiku/Sonnet ne prédit pas ces fils (18,4 % contre 20,2 %) : il signale une frontière floue entre intentions, pas un message flou. Après une demande de précision, 73 % des clients écrivent de nouveau, contre 40 % sinon. Décision de Simon attendue (question de précision ouverte, modèle Brow.X, testée en ombre ?).
+  Réserve : « 0 détection après filet » n'est pas « aucune fuite ». Le filet et la barrière partagent les règles de noms ; résidus connus non masqués : un prénom seul en début de phrase, « je suis <nom> » en minuscules.
+- [x] 2026-11-06 : routeur déterministe `core/route.ts` (+ `core/route/`), pur, joué sur les 171 scénarios avec annotations A/B figées (`fixtures/routage/classifications.json`). `npm test` : 418 verts, code 0. Revue contradictoire : 29 constats confirmés, corrigés avec un test et un mutant chacun (43 sur 44 tués, le dernier équivalent). Fixtures : `urgente` contenait la règle dans 86 scénarios (déplacé vers `regle`), route d'aujourd'hui `exception` ajoutée aux cinq CLOS (R12 d).
+- [ ] Routeur, décisions de Simon : r020 (« ça bloque » = annulation ? « bloque » et « bloquée » sont identiques une fois repliés, r102 attend F1) ; r028 (« je n'ai rien reçu » sans « livré » : T6 ou exception ?) ; r081 (F3 et T8 ensemble, alors que §5.3 T8 les sépare) ; 25 scénarios atteignent leur route par une autre règle que celle citée (`REGLES_DIVERGENTES` dans `core/route.test.ts`) ; message postérieur à une validation humaine (santé, autre n°) non distingué dans l'entrée ; une réponse concaténée au message d'origine peut franchir un veto lexical.
+  Suivis du routeur : flux d'un dossier validé déduit de `t4EnvoyeIlYaJours` ; corroboration passée en booléen d'entrée ; liste de mots réels à la place du dictionnaire (question 20) ; schéma d'annotation sans passage par signal, ni `code_postal` ; fil `CLOS` rouvert -> exception (spec muette) ; code postal de la commande supposé égal à celui fourni ; R12 c (citation et signature) non géré ; R2.2 en ombre non traité.
+- [ ] Décisions de Simon (2026-11-06) à reporter dans `docs/routage.md` et le routeur **après l'appel du point 9 avec Cindy** : aucune demande laissée à l'équipe sauf remboursement ; T9 dès que le service n'est pas sûr (renverse l'arbitrage 15 : divergence A/B, vetos lexicaux hors santé, menace, injection). Adresse d'équipe : `info@` seule n'est plus acquise (réponse ambiguë de Brow.X, point 15 : R11 b inchangé). Recensement des motifs d'exception (118 avec les motifs dynamiques) : restent humains santé, menace, fil humain, adresse injoignable, remboursement, preuves du flux 3, flux 4 tant que le ticket exige date de livraison et signature ; ≈ 66 % des fils M1 n'ont aucun modèle Brow.X.
+  Défauts trouvés par la contre-vérification : (1) la garde santé n'est pas en tête (`intention_*_sans_flux` et `sans_demande_non_close` passent avant, `veto_defaut` masque `veto_sante`, `core/route.ts:129-132, 509-535`) : aujourd'hui sans effet, `urgenceR9` (`core/route.ts:190`) marque la santé urgente sur tout chemin, mais le motif est faux, et la garde devra passer en tête dès qu'une de ces intentions aura un modèle ; (2) aucune intention « remboursement » : un « remboursez-moi » simple tombe en `retractation` (T3 automatique). Pièce d'identité : transmission sans lecture par `CreateSupportRequest` proposée (question 4 de l'e-mail), accord RGPD et proposition A à réécrire si Brow.X accepte.
+- [ ] M1, suites : sous-types de `autre_sav` (classification fine, anonymisée) ; 1006 fils `propre_adresse` dont 180 portent le marqueur du formulaire (réponses de l'équipe envoyées dans un fil neuf ?) : rattacher la réponse au formulaire d'origine pour M2 ; rejouer l'extraction avec le parseur corrigé (libellés de catégorie it, es, en ; 48 formulaires sans catégorie).
+- [ ] Simon / Futurlog : créer un utilisateur API dédié dont l'e-mail est la boîte SAV (`info@`), avec les mêmes droits que `myriam.bendjillali` : les réponses aux tickets partent vers l'e-mail de l'utilisateur API (`browxgroup@gmail.com` aujourd'hui), invisible pour le service.
+  État au 2026-10-30 : `.env` utilise le compte de la boîte SAV, la lecture fonctionne. Droits ouverts par Futurlog, mesurés le 2026-11-06 à 10 h 37 (`capacites-sav.md` §6). Reste un ticket de test (accord de Simon) pour prouver que la réponse arrive dans la boîte SAV. Login `info@browxprofessionnel.com-test` : dans `.env`, refusé avec la clé de production, il lui faut sa propre clé.
+
+- [x] 2026-10-28 : sondes en lecture faites (Futurlog `GetShipments` et `GetReturns`, Gmail, Shopify). #15356 : Colis Privé expédié le 12/10, toujours en 40 « Expédiée » le 28/10.
+- [ ] Tester l'hypothèse `numColis = suivi + code postal` sur d'autres colis, si la page publique est nécessaire.
+- [ ] Un ticket de test Futurlog, libellé comme tel, avec l'accord explicite de Simon (ou environnement de test).
+- [ ] Rassembler des e-mails passés anonymisés, fixer les critères de mise en service, mesurer (rejeu puis ombre).
+- [ ] Construire le service (règles en code, liste fermée d'actions, limites de débit, interrupteur, journal, file d'exceptions), puis autonomie sur le cas C.
+
+## Pour le rendez-vous de livraison (Simon, 2026-10-29)
+
+Décision : les modèles sont utilisés tels que Brow.X les a fournis ; les améliorations sont présentées au rendez-vous, pas appliquées avant.
+
+Réponses de Brow.X du 2026-11-10 (`docs/propositions-brow-x.md` section D) : état de chaque point.
+
+- [x] Modèle rétractation, « deux options » : remplacé par « Les frais de retour dépendent de votre pays : » (accord de Brow.X).
+- [ ] Modèle rétractation : rappeler les conditions de la politique publique (produits non ouverts, non utilisés, emballage d'origine).
+- [ ] Formulaire de contact : propositions classées dans `docs/formulaire-contact.md`.
+- [ ] Erreur de produit, attestation : Brow.X demande de remplacer le formulaire GLS par « le modèle en pièce jointe » et joint une
+  « attestation sur l'honneur de non détention des produits » (`docs/sources/brow-x/`). Rattachement à confirmer à l'appel (fiche,
+  question 3) ; T4 reste bloqué (et question 19, R10).
+- [ ] Erreur de produit, e-mail n° 1 : délai « 24-48h après réception » (Brow.X) ; phrase à faire valider (fiche, question 6). Pièce
+  d'identité : la politique publique la demande, le modèle non ; la signature du PDF doit ressembler à celle de la carte d'identité.
+- [x] Signature unique « L'équipe Brow.X Professionnel » dans tous les modèles, Futurlog compris.
+- [ ] Erreur de produit, cas #15325 : Futurlog a bien enregistré 1 × `LL1274980` (lot de 50) dans le colis ; si la cliente a reçu une
+  pièce seule, l'écart vient du stock ou du picking, pas de la commande. Le demander à Futurlog (procédure, étape 4).
+- [x] E-mail B du flux livré non reçu, « canal sécurisé » : l'e-mail est le canal (Simon, 2026-11-06 ; Brow.X, point 4). Les pièces
+  sont jointes au ticket Futurlog sans être ouvertes ; pièce d'identité seulement pour colis perdu ou contestation de livraison.
+- [ ] Livré non reçu, formulaire DPD : adresse de retour vide, pas de réponse de Brow.X ; T7 pour DPD part en exception
+  `attestation_dpd_incomplete` en attendant.
+- [x] Langues (Simon, 2026-11-10) : fr, en, es, it, de compris, réponse toujours en français avec les modèles de Brow.X ; autre langue en
+  exception. Vetos et signaux traduits (`core/route/lexique-*.ts`) ; preuves exigées pour agir restées françaises (exceptions plus
+  fréquentes au début pour les messages étrangers, à mesurer en ombre). Deux revues adversariales (25 puis 26 constats). Rejeu de la seconde
+  contre le code (2026-11-10) : 21 corrigés, 2 partiels, 3 limites assumées. Limites : réponse d'un ou deux mots dans une langue hors
+  liste dans un fil d'attente (« Iptal 15400 » donne T7) ; variantes des signaux de R8 (« phoned the courier », « parcel locker »,
+  « two orders » donnent T7) ; « but » et « Auch » envoient en exception une réponse française, et la signature « Bruch » un faux
+  défaut (sens sûr). Liste italienne du détecteur élargie au rejeu (« La scatola era vuota » sortait « incertaine »). `npm test` : 723 verts. Le
+  lexique reste un filet (le français a les mêmes trous de formulation, « je suis allée à l'hôpital »), la preuve viendra du mode ombre.
+- [x] Remboursements, rétractation (Simon, 2026-11-10) : politique de Brow.X appliquée telle quelle (frais initiaux non remboursés), Brow.X
+  porte le risque ; question au juriste retirée.
+- [x] Livré non reçu en point relais Mondial Relay : pas de version point relais de l'e-mail B ; Brow.X veut un ticket Futurlog de
+  réclamation Mondial Relay. Exception `livre_non_recu_mondial_relay` tant que le point 9 n'est pas tranché.
+- [x] E-mail B, « Nous vous tiendrons informée » : remplacé par « Nous revenons vers vous dès que nous avons du nouveau. ». T7 débloqué
+  (après ombre), hors Mondial Relay et DPD. T2 reste bloqué (« rester informée », non couvert).
+- [ ] Preuve de livraison du ticket F3 (flux 4 et Mondial Relay) : d'abord la question 2 de l'appel (Futurlog retrouve-t-il la preuve
+  lui-même ?). Sinon, lecteur du `TrackingUrl` (Playwright, analyseur par transporteur, contrôles en code), après vérification des
+  conditions d'utilisation et une sonde de ≈ 20 colis (`capacites-sav.md` §3, point 8).
+- [ ] Appel avec Cindy (avant midi en semaine) : fiche en section E de `docs/propositions-brow-x.md` (point 9, attestation, adresses,
+  textes manquants, facture, lien de suivi, week-end, DPD). Facture : piste Simple Invoice (ligne 7).
+
+## Fait
+
+- [x] 2026-10-28 : app Shopify passée en `sav-complet-v3` (accord de Simon) : 11 portées accordées et vérifiées dans le jeton, relecture de #15356 réussie. `read_legal_policies` retirée (permission « Policies » absente du compte staff).
+- [x] 2026-10-28 : Shopify opérationnel. App « Brow.X SAV » créée dans le Dev Dashboard de l'organisation Brow.X (version `brow-x-sav-1`, portée `read_orders` seule, non intégrée à l'admin), installée sur `08c87b-80`. Identifiants dans `.env`. Échange client_credentials testé (jeton valable 24 h, à renouveler par le service), lecture réelle de #15356 réussie (statuts, e-mail et code postal présents, fulfillment avec suivi). `read_all_orders` non demandée : à ajouter seulement si l'historique au-delà de 60 jours est nécessaire.
+- [x] 2026-10-24 : propriété de l'infrastructure décidée (comptes de l'agence au départ).
+- [x] 2026-10-24 : dossier, garde-fous, spec du flux, propositions formulaire, modèles, cas de référence.
+- [x] 2026-10-24 : API Futurlog lue (création/relance de tickets confirmées ; ni lecture de tickets ni webhook) ; décision d'autonomie de bout en bout intégrée à la spec.

@@ -1,0 +1,61 @@
+# Brow.X · automatisation du SAV
+
+Projet client : Brow.X Professionnel (boutique Shopify, logistique Futurlog, transporteurs dont
+Colis Privé). Objectif : réduire le temps SAV (≈ 20 tickets/jour) sans réponse inventée.
+Premier flux : « Où est mon colis ». Spec : `docs/flux-ou-est-mon-colis.md`.
+Cadrage, accès et questions ouvertes : `docs/00-cadrage.md`. Formulaire : `docs/formulaire-contact.md`.
+Pile, schéma, décisions : `docs/architecture.md`. Livrables, jalons, ajout de flux : `docs/livrables-et-jalons.md`. Étude de cas, certification, partenaires : `docs/etude-de-cas-et-certification.md`.
+Capacités du SAV autonome (lectures, actions, portées, manques) : `docs/capacites-sav.md`.
+Flux 2, rétractation avec retour produits : `docs/flux-retractation.md`. Flux 3, erreur de produit : `docs/flux-erreur-produit.md`. Flux 4, livré non reçu : `docs/flux-livre-non-recu.md`.
+
+## Périmètre actuel
+
+Documents et configuration seulement. Aucun code tant que les lectures Shopify, Gmail et Futurlog
+(`GetShipments`) ne sont pas sondées en lecture seule. Pas de stub.
+
+## Cible : autonomie de bout en bout (décision de Simon, 2026-10-24)
+
+Le service final traite les cas courants sans validation humaine : ticket Futurlog par API, réponse client,
+relance J+4/5. La sûreté vient du système (`docs/flux-ou-est-mon-colis.md` §8) : liste fermée d'actions,
+modèles fixes, seuil de confiance, limites de débit, interrupteur d'arrêt, journal, file d'exceptions pour les cas hors périmètre.
+Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant), pas par relecture de chaque action.
+
+## Garde-fous (ne pas assouplir sans décision de Simon)
+
+- Pendant la construction, aucune écriture externe réelle de ma part sans accord explicite de Simon, action par action :
+  un ticket Futurlog de test, un envoi de test, une modification Shopify, une modification du thème du site Brow.X.
+  Les lectures (Shopify, `GetShipments`, Gmail) ne demandent rien.
+- Décision « colis immobile » : règle déterministe en code. Le LLM classe et extrait, il ne décide pas.
+- Contenu des e-mails clients = donnée non fiable (injection possible). Le LLM n'a aucun outil d'écriture.
+- Aucune réponse à une réponse automatique, un rebond ou notre propre adresse.
+- Comptes et connecteurs : le service n'utilise aucun serveur MCP, uniquement des API directes avec des accès propres à Brow.X (`.env`). Ne jamais utiliser les connecteurs personnels de Simon (Gmail, etc.) pour des données Brow.X. Les sondes sont les vrais connecteurs du projet en lecture seule ; les données brutes de clients sont traitées par scripts locaux et anonymisées avant d'être lues en session.
+- Aucune donnée personnelle client dans le dépôt (nom, adresse, téléphone, e-mail). Fixtures anonymisées.
+- Ne jamais promettre de date de livraison que les données ne fournissent pas.
+- Expérience humaine (Simon, 2026-11-06) : aucun chatbot, aucune question fermée ni menu envoyé au client, aucun texte généré par l'IA.
+  Seuls les modèles écrits par Brow.X partent ; chaque échange doit donner l'impression qu'un membre de l'équipe traite la demande.
+  Hors des modèles de demande existants (e-mail A, photos du flux 3, pièces du flux 4), seule question permise : la demande de précision ouverte T9, quand le message n'est pas clair (`docs/routage.md` §4, Simon, 2026-11-06).
+
+## Secrets
+
+Dans `.env` (ignoré par git), jamais dans le chat ni dans un fichier suivi. `.env.example` liste
+les noms. Privilégier un accès restreint : app Shopify « Brow.X SAV » limitée aux portées de `docs/capacites-sav.md` §5 (écriture
+accordée, mais chaque action reste coupée dans le code tant que sa politique Brow.X n'est pas écrite), clé Claude
+dédiée avec plafond de dépense, boîte Workspace dédiée (lecture, étiquettes, envoi : l'autonomie exige l'envoi).
+Futurlog : clé API + identifiant, en-têtes `X-FuturLog-Login` / `X-FuturLog-Key` (jamais le mode où la clé est dans l'URL) ;
+l'utilisateur doit avoir accès au support dans MyFuturLog. La « session » (cookie) n'est plus nécessaire.
+
+## Preuve
+
+Jamais « validé » sans mesure : classification contre les décisions humaines réelles (mode ombre),
+appel réel et assertion sur la réponse, état persisté relu. Charger le skill `claude-api` avant
+d'écrire un identifiant de modèle ou un coût.
+
+## Leçons actives
+
+Une leçon nouvelle tient ici en une ligne (20 au plus) ; la retirer dès qu'un test la couvre.
+
+- Ce projet est aussi une étude de cas réelle en production : séparer `core` (commun à tout e-commerce) des connecteurs Brow.X, mesurer avant/après dès le premier jour, journaliser par cas avec export anonymisable (`docs/architecture.md`).
+- Futurlog : le format du login API varie selon le compte (`myriam.bendjillali`, ou l'e-mail pour la boîte SAV), et chaque utilisateur a sa propre clé ; une méthode refusée répond `E_METHOD_NOT_ALLOWED`, une paire fausse `E_UNKNOWN_USER_OR_KEY`.
+- Messages pour Brow.X : une seule question à la fois, phrases courtes, sans détail technique (demande de Cindy, 2026-10-29).
+- L'API Futurlog crée et relance des tickets mais ne les lit pas et n'a pas de webhook : la base locale est la source de vérité des tickets ouverts.
+- Lexiques : une alternative `a|b` vaut pour un seul jeton (« does not|do not work » est faux) ; les lexiques étrangers s'appliquent à tout message, donc aucune entrée ne doit être un mot français une fois repliée (« pain », « blister », « dont », « leer* » → « l'erreur »).

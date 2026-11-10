@@ -1,0 +1,78 @@
+# Registre des activités de traitement, côté sous-traitant (article 30.2 du RGPD)
+
+**Projet à faire relire par un juriste avant signature.** Fiche tenue par l'Agence pour le compte du responsable de traitement ci-dessous. Dernière mise à jour : 2026-11-10 (pièces jointes et pièce d'identité, Brow.X, 2026-11-10, point 4). **À valider par Brow.X.** Les champs entre crochets sont à compléter. Rattachée à `docs/rgpd/accord-sous-traitance.md`, dont elle reprend les articles et l'annexe 1.
+
+## 1. Sous-traitant et responsable de traitement (art. 30.2.a)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Sous-traitant | [raison sociale de l'agence Waimia], SIREN [SIREN], [adresse], contact : [nom ou fonction, e-mail] |
+| Représentant du sous-traitant dans l'Union | sans objet : établi en France [à confirmer] |
+| Délégué à la protection des données | [désigné, coordonnées / non désigné] |
+| Responsable de traitement | Brow.X Professionnel, [raison sociale exacte], SIREN [SIREN], [adresse], contact : [nom ou fonction, e-mail] |
+| Délégué du responsable de traitement | [coordonnées / non désigné] |
+| Accord applicable | accord de sous-traitance du [date de signature] ; contrat de référence [référence] |
+
+## 2. Fiche de traitement : service après-vente automatisé de Brow.X (art. 30.2.b)
+
+| Rubrique | Contenu |
+| --- | --- |
+| Traitement | service automatisé de service après-vente : lecture des demandes, classification et extraction par un modèle d'IA, contrôle d'identité et décision par règles en code, réponse par modèle, ticket logistique, relance, récapitulatif |
+| Flux couverts | 1. « Où est mon colis » ; 2. rétractation avec retour ; 3. erreur de produit ; 4. livré non reçu (`docs/flux-*.md`) |
+| Finalité | traiter les demandes de service après-vente de Brow.X sans réponse inventée ; mesurer le service (volume, temps, cas résolus seuls, exceptions, coût) |
+| Opérations effectuées pour le compte du responsable | collecte par lecture de la boîte SAV, enregistrement, organisation, consultation, utilisation, communication par transmission (réponse au client, ticket Futurlog), conservation, effacement |
+| Personnes concernées | clients professionnels de Brow.X et leurs interlocuteurs, y compris entrepreneurs individuels ; équipe SAV de Brow.X |
+| Catégories de données | identité et contact ; adresse et code postal de livraison ; commande et livraison (n° de commande, transporteur, n° et état de suivi) ; contenu des messages ; dossiers de réclamation (références) ; données techniques (identifiants de message, `LogId`) |
+| Pièces jointes | photos et attestations signées : archivées dans Gmail ; jointes au ticket Futurlog par le Service, en mémoire de la machine d'exécution seulement, pendant la création du ticket ; au flux 4 (livré non reçu), sans être ouvertes (Brow.X, 2026-11-10, point 4) ; au flux 3, jointes après validation humaine du dossier (étape 3 bis, `docs/flux-erreur-produit.md`) ; jamais dans la base, le dépôt, les journaux ni le modèle d'IA |
+| Pièce d'identité (exception) | demandée seulement en cas de colis perdu ou de contestation de livraison (contestation : e-mail B du flux 4, modèle de Brow.X envoyé par le Service ; colis perdu : [canal de la demande, à confirmer]) ; pour une contestation, jointe au ticket par le Service comme les autres pièces du flux 4 (en mémoire seulement, sans être ouverte, jamais transmise au modèle d'IA) ; colis perdu : [à confirmer] ; une pièce reçue après la création du ticket est versée par un humain ; supprimée de Gmail, corbeille comprise, une fois transmise et le dossier clos [règle du point 4 de Brow.X (2026-11-10), qui remplace la proposition A ; à valider par Brow.X] |
+| Période couverte | depuis le 2026-10-28 (première sonde en lecture seule) : sondes en lecture, anonymisation locale, mesure M1 prévue (accord, articles 2 et 3) |
+| Données sensibles (art. 9) | aucune recherchée ; message en contenant : file d'exceptions |
+| Décision automatisée | aucune décision à effet juridique ou significatif sans humain : pas de refus automatique, pas de jugement seul d'une photo ou d'une pièce |
+| Destinataires | Brow.X ; sous-traitants ultérieurs listés au paragraphe 4 ; prestataires de Brow.X : Futurlog (tickets), Google Workspace (messages), Shopify (commandes) |
+| Instruments | service TypeScript exécuté par tâche planifiée deux fois par jour (11 h et 16 h, heure de Paris, du lundi au vendredi) ; base Postgres ; poste local de l'Agence pendant la construction (rejeu, mode ombre) |
+| Durées de conservation | voir l'article 9 de l'accord. Règles déjà écrites : base limitée à des références, aucune pièce jointe. Autres durées : **à valider** (dossier clos [12] mois, journal par cas [12] mois, journaux d'exécution [7] jours, texte intégral des messages [aucun ou 90 jours]) |
+| Fin de contrat | restitution de l'export de la base puis suppression sous [30] jours, attestation écrite (article 11 de l'accord) |
+
+## 3. Transferts hors Union européenne (art. 30.2.c)
+
+Garanties documentées dans `docs/rgpd/sources.md` (lecture du 2026-11-06). Aucune dérogation de l'article 49 n'est utilisée.
+
+| Destinataire | Pays | Garantie | Remarque |
+| --- | --- | --- | --- |
+| Anthropic (Anthropic Ireland, Limited / Anthropic, PBC) | États-Unis (stockage au repos) ; inférence « global » ou « us » | clauses contractuelles types, module 2 ou 3 | Data Privacy Framework : non trouvé, ne pas le citer ; choix de l'inférence à consigner. Concerne l'API (service et mesure M1) ; l'outil d'assistance, s'il reçoit des textes non démontrés anonymes, relève d'un régime à confirmer (accord, annexe 1.5) |
+| GitHub, Inc. [si retenu] | États-Unis ; région des machines d'exécution non trouvée. Données en mémoire : messages, commandes, expéditions, et **photos, attestations et pièce d'identité reçues du client, jointes pendant la création du ticket (sans être ouvertes au flux 4 ; pièce d'identité jamais ouverte)** | auto-certification Data Privacy Framework et/ou clauses contractuelles types, module 2 ou 3 | seulement avec un plan couvert par l'addendum de GitHub (pas l'offre gratuite) |
+| Neon, LLC / Databricks, Inc. [si retenu] | base à Francfort ; accès possibles depuis les États-Unis | clauses contractuelles types, module 2 ou 3 ; Data Privacy Framework (Databricks, Inc. et Neon, LLC) | applicabilité de l'addendum à l'offre gratuite à confirmer |
+
+Évaluation d'impact du transfert (TIA) : [réalisée le ... / à réaliser avant la mise en service].
+
+## 4. Sous-traitants ultérieurs (information complémentaire)
+
+| Sous-traitant ultérieur | Rôle | Statut au 2026-11-06 |
+| --- | --- | --- |
+| Anthropic | classification et extraction | retenu ; condition : clé dans l'organisation de l'Agence |
+| GitHub | exécution planifiée | proposé ; condition : plan couvert et conditions d'usage des machines hébergées |
+| Neon (Databricks) | base de données, région Francfort | proposé ; condition : offre couverte par l'addendum |
+| Agrégateur de suivi (17TRACK ou Ship24) | repli éventuel pour le suivi de colis | **prévu, exclu tant qu'il n'est pas déclaré** (accord, annexe 1.6) |
+
+Google Workspace, Shopify et Futurlog sont des prestataires de Brow.X, pas de l'Agence : ils relèvent du registre de Brow.X.
+
+## 5. Mesures de sécurité (art. 30.2.d, renvoi à l'art. 32.1)
+
+Description générale ; le détail est à l'article 7 de l'accord.
+
+- **Minimisation et anonymisation** : le modèle d'IA ne reçoit ni pièce jointe ni pièce d'identité ; pendant la construction, aucune donnée brute n'est lue en session avant anonymisation ; tant que son irréversibilité n'est pas démontrée, les textes obtenus sont traités comme pseudonymisés, donc personnels (accord, article 7) ; aucune donnée personnelle dans le dépôt, les jeux de test ou les journaux d'exécution.
+- **Contrôle d'accès** : accès délégués et révocables par Brow.X (Shopify, Futurlog, Gmail) aux portées minimales ; clé d'IA dédiée avec plafond de dépense ; secrets chiffrés, jamais dans le dépôt ni dans les conversations ; aucun connecteur personnel ni serveur MCP en production.
+- **Chiffrement** : en transit (HTTPS) ; au repos : Neon et Anthropic (voir `docs/rgpd/sources.md`), GitHub non trouvé [à confirmer] ; disque du poste local [chiffré : à confirmer].
+- **Isolation** : un projet de base par client ; clé unique d'intention d'écriture pour éviter les doublons.
+- **Maîtrise du système** : liste fermée d'actions, modèles de messages fixes, seuil de confiance, limites de débit, interrupteur d'arrêt testé, file d'exceptions, jamais de réponse à une réponse automatique ou à une adresse propre.
+- **Traçabilité** : journal par cas, récapitulatif quotidien, alerte immédiate sur tout échec d'authentification ou de passage.
+- **Procédure de violation** : notification à Brow.X sous 48 heures à compter de la connaissance par l'Agence.
+- **Essais** : jeux fictifs ou anonymisés ; aucune écriture externe de test sans accord explicite de Brow.X ; mutations d'abord sur une boutique de développement.
+
+## 6. Historique
+
+| Date | Modification | Par |
+| --- | --- | --- |
+| 2026-11-06 | création du projet de fiche | [nom] |
+| 2026-11-06 | corrections de revue : période couverte, pièces jointes et pièce d'identité, agrégateur, chiffrement, anonymisation | [nom] |
+| 2026-11-10 | pièces jointes et pièce d'identité : le Service peut les joindre au ticket Futurlog en mémoire seulement, sans les ouvrir au flux 4, la pièce d'identité n'étant jamais ouverte ; pièce d'identité demandée seulement en cas de colis perdu ou de contestation de livraison (Brow.X, 2026-11-10, point 4) | [nom] |

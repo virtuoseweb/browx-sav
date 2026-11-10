@@ -1,0 +1,112 @@
+# Flux « Erreur de produit dans une commande » · spécification
+
+Statut : brouillon. Procédure de Brow.X reçue par Simon le 2026-10-19 (« Workflow SAV – erreur de produit dans une commande »),
+transmise le 2026-10-29 avec le modèle d'attestation. Troisième flux dans l'ordre de Brow.X.
+Mêmes garde-fous que `flux-ou-est-mon-colis.md` §8. La procédure décrit un humain (« Simon ») ; cette spec dit, étape par étape,
+ce que le service fait seul et ce qui reste en exceptions.
+
+## 1. Périmètre
+
+| Sous-type | Exemple | Dans ce flux |
+| --- | --- | --- |
+| `mauvais_produit` | article reçu différent de l'article commandé | oui |
+| `quantite` | lot de 50 commandé, 1 pièce reçue | oui |
+| `produit_manquant` | article facturé absent du colis | oui |
+| `conditionnement` | conditionnement reçu différent de l'attendu | oui |
+| produit défectueux, abîmé, cassé | — | non : exceptions (flux à venir) |
+| client qui s'est trompé en commandant | — | non : flux rétractation |
+
+Règle de Brow.X : l'erreur de préparation reste une hypothèse tant que l'analyse n'est pas confirmée. Le service ne l'affirme jamais.
+
+## 2. Ce que disent les données (cas de référence #15325, lu le 2026-10-29, lecture seule)
+
+- Shopify : ligne `LL1274980`, variante « 50 », quantité 1. Le produit a deux variantes : « 50 » (`LL1274980`) et « 100 » (`CR1017602`).
+- Futurlog `GetShipments` : `OrderLines` et `ParcelLines` portent tous deux `LL1274980` × 1 ; commande « Livrée ».
+- Futurlog `GetProductInfo` : libellé « … Extensions de Cils 50 », code-barres marchand `3760448450177`, 173 en stock.
+
+Conséquences :
+1. **L'unité Futurlog est le lot.** `LL1274980` × 1 = un lot de 50. La quantité à réexpédier se lit directement dans la commande
+   (1 × `LL1274980`), sans calcul « 49 pièces » : la règle de conditionnement de la procédure est couverte par les données.
+2. **Les données ne prouvent pas une erreur de picking** quand la ligne figure dans `ParcelLines` : seules les preuves du client comptent.
+3. **Une ligne commandée absente de `ParcelLines`** prouve en revanche un manque côté préparation, avant toute photo.
+4. Le code-barres attendu est connu (`GetProductInfo`) : il figure sur la fiche de validation, l'humain le compare à la photo du code-barres reçu.
+
+## 3. Étapes et autonomie
+
+| Étape de la procédure | Service | Condition |
+| --- | --- | --- |
+| 1. Analyser la demande | classification du sous-type ; lecture Shopify (lignes, SKU, variante) et Futurlog (`OrderLines`, `ParcelLines`, `GetProductInfo`) | identité confirmée (`flux-ou-est-mon-colis.md` §5), sinon exceptions |
+| 2. Demander les justificatifs | e-mail n° 1 avec l'attestation jointe | premier message **sans** pièce jointe. Avec pièces jointes : directement à la validation humaine (étape 3 bis), qui juge ce qui manque |
+| 3. Constituer le dossier | rattachement des pièces reçues au dossier ; préparation de la fiche de validation : photos, code-barres attendu (`GetProductInfo`), lignes commandées et expédiées | jamais de troisième demande automatique |
+| **3 bis. Valider les preuves** | **humain** (Brow.X, 2026-10-29) : vérifie photos, code-barres et autres pièces, puis valide ou refuse | refus : réponse humaine au client (exceptions) ; le service ne juge jamais une photo seul |
+| 4. Contacter Futurlog | ticket `CreateSupportRequest` avec le texte du modèle n° 2, pièces jointes, commande liée | dossier validé par l'humain ; une seule fois par (commande, motif) |
+| 4 bis. Informer le client | e-mail n° 4 | juste après la création du ticket |
+| 5. Suivre et relancer Futurlog | relance `ReplySupportRequest` avec le modèle n° 3 | délai « convenu » non chiffré par Brow.X : J+4/5 ouvrés par défaut, **à confirmer** |
+| 6 à 8. Solution, e-mails n° 5 et 6, clôture | exceptions | les modèles contiennent `[DÉTAIL DE LA SOLUTION]` en texte libre et engagent Brow.X (renvoi, remboursement) : interdit sans liste fermée de solutions (§8 du flux 1) |
+
+Le service prépare le dossier pour les étapes 6 à 8 (lignes commandées et expédiées, preuves, réponse de Futurlog) afin que l'humain
+n'ait qu'à décider.
+
+**Commande de renvoi** (réponse de Brow.X, 2026-10-29) : après l'accord de Futurlog, Brow.X crée la commande de remplacement
+**dans Shopify** ; elle part seule chez Futurlog par Primiweb (`capacites-sav.md` §1). Pas de commande `BIS`. Le service n'écrit
+aucune commande ; il fournit dans le dossier ce qu'il faut pour la saisir : référence et quantité manquantes lues dans la commande
+d'origine (unité Futurlog = le lot, §2), n° de commande d'origine (l'adresse s'y lit, le service ne la recopie pas).
+Le ticket Futurlog et l'e-mail n° 4 partent dès la validation humaine (3 bis), sans seconde action (décision de Simon, 2026-10-29).
+
+## 4. États du dossier
+
+`justificatifs_demandes` → `justificatifs_recus` → `a_valider` (humain) → `ticket_ouvert` → `relance` → `solution_recue` (humain :
+commande Shopify de remplacement ou remboursement, e-mail n° 5 ou 6) → `clos`. Refus à la validation : `refuse` (humain) → `clos`.
+
+Contrairement aux flux 1 et 2, la réponse du client avec ses photos est l'étape attendue : elle fait avancer le dossier au lieu de
+partir en exceptions. Brow.X ne prévoit pas de relance du client qui n'envoie rien : aucune relance n'est faite (point ouvert).
+
+## 5. Contraintes techniques
+
+- **Pièces jointes Futurlog** : `CreateSupportRequest` accepte 3 fichiers de 5 Mo au plus ; `ReplySupportRequest` n'en accepte pas.
+  Jusqu'à 5 pièces sont demandées : elles sont regroupées à la création (par exemple photos et attestation dans un seul PDF).
+- **Message du client** recopié dans le ticket : `Message` limité à 10 000 caractères, tronqué avec mention si besoin.
+- **Dédoublonnage** : clé (n° de commande, motif), pas le seul n° de commande, car une commande peut avoir un ticket « où est le colis »
+  et un ticket « erreur de préparation ».
+- **Réponses de Futurlog** : elles partent vers l'e-mail de l'utilisateur API (`capacites-sav.md` §6). Les étapes 5 à 8 dépendent
+  donc de l'utilisateur API dédié dont l'e-mail est la boîte SAV.
+- **Canal** : la procédure parle d'e-mails à Futurlog ; le service passe par les tickets API, avec le même texte.
+
+## 6. Données personnelles
+
+Photos, attestation signée et, le cas échéant, pièce d'identité : jamais dans le dépôt, les fixtures ou les journaux. Elles transitent
+de Gmail vers le ticket Futurlog ; Gmail reste l'archive. La base ne garde que des références (id de message, n° de ticket).
+Pièce d'identité : Brow.X ne la demande que pour un colis perdu ou une contestation de livraison (point 4, 2026-11-10). La politique publique
+la demande avec l'attestation (le modèle n° 1 ne la mentionne pas) : à aligner avec Brow.X avant la mise en service. La signature du PDF
+de Brow.X doit ressembler à celle de la carte d'identité (question 3 de la fiche d'appel, section E de `propositions-brow-x.md`).
+
+## 7. Délais
+
+Brow.X (point 12, 2026-11-10) : la réclamation se fait « 24-48h après réception du colis ». Ce délai remplace les 24 h notées jusqu'ici
+(la politique publique lue le 2026-10-29 dit 24 h : à aligner par Brow.X). Le service ne refuse rien automatiquement : il note le délai
+dans le dossier ; un refus est une décision de Brow.X. Aucune phrase n'est fournie pour le dire au client : l'ajout au modèle n° 1
+attend un texte validé par Brow.X.
+
+## 8. Modèles
+
+- Client : `templates/client-erreur-produit-justificatifs.fr.md` (n° 1), `client-erreur-produit-prise-en-charge.fr.md` (n° 4),
+  `client-erreur-produit-reexpedition.fr.md` (n° 5), `client-erreur-produit-resolution.fr.md` (n° 6).
+- Futurlog : `templates/futurlog-erreur-preparation.md` (n° 2), `futurlog-erreur-preparation-relance.md` (n° 3).
+- Pièce jointe : `templates/pieces-jointes/attestation-honneur-gls.docx` (fournie par Brow.X, vierge, noms d'auteur retirés des métadonnées).
+  **Remplacement demandé (point 3, Brow.X, 2026-11-10)** : « Remplacer par le modèle en pièce jointe ». Le formulaire GLS est retiré du
+  flux 3 dans le principe. Brow.X a joint `docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf`, « Attestation sur
+  l'honneur de non détention des produits » (« ne pas avoir reçu les produits de la commande », liste référence et quantité, signature
+  « quasiment identique à celle de la carte d'identité »). C'est un document source, pas une pièce envoyable. **Rattachement à confirmer** :
+  ce PDF, ou notre `attestation-non-conformite-commande.pdf` (« le produit reçu n'est pas celui commandé », proposition B). Le texte de
+  ce PDF est celui d'une non-réception, pas d'une erreur de produit. Le modèle n° 1 (T4) reste bloqué : confirmation de l'attestation et
+  question 19 (R10) de `routage.md`.
+
+Signature (point 5, Brow.X, 2026-11-10) : « L'équipe Brow.X Professionnel » pour tous les e-mails, y compris les modèles n° 1, 4, 5 et 6
+(« Le service client » jusqu'au 2026-11-10). Futurlog : même signature.
+
+Textes utilisés tels que fournis (décision de Simon, 2026-10-29). Améliorations notées pour le rendez-vous de livraison (`tasks/todo.md`).
+
+## 9. Mesures
+
+Précision du sous-type contre les décisions de l'équipe ; part des dossiers complets au premier envoi ; délai de réponse de Futurlog ;
+issue (renvoi, remboursement, refus) ; références récurrentes (signal demandé par Brow.X : erreurs répétées sur une même référence).

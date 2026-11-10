@@ -1,0 +1,851 @@
+// Routeur déterministe de Brow.X (docs/routage.md §2 à §5). Fonction pure : aucun I/O, aucune horloge implicite
+// (l'instant est `entree.contexte.maintenant`). Le classifieur ne décide pas : il produit des données ; la route
+// vient du code, des vetos, des signaux, de la concordance A = B, des données réelles, de la table du §3, de
+// l'information manquante du §4 et de la checklist du §5. Toute incertitude devient une exception, jamais une action.
+import {
+  ENLEVEMENT_AU_PLUS_TARD_MIN,
+  memeJourParis,
+  estJourOuvre,
+  minutesDansLaJournee,
+  partiesParis,
+  prochainEnvoi,
+  prochainPassage,
+} from './route/calendrier.ts';
+import { FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, preuveDemandeRetour } from './route/lexiques.ts';
+import type { Familles } from './route/lexiques.ts';
+import {
+  chiffres,
+  codesPostaux,
+  formaterNumero,
+  numeroSeul,
+  numerosLarges,
+  numerosNus,
+  numerosStricts,
+  referencesTemporelles,
+} from './route/numero.ts';
+import { compterMots, jetons, motif, plier, contient } from './route/texte.ts';
+import { INTENTIONS, MESSAGES_BLOQUES, MODELES, SIGNAUX } from './route/types.ts';
+import type {
+  AutreCommande,
+  CodeAction,
+  CodeMessage,
+  CommandeLue,
+  Diagnostic,
+  Entree,
+  Intention,
+  Route,
+  Signal,
+  Sortie,
+  SortieClassifieur,
+} from './route/types.ts';
+
+export * from './route/types.ts';
+
+// --- Constantes de la spec ---
+const FENETRE_R6_JOURS = 15; // N : valeur de départ, à recaler avec M1 (R6)
+const IMMOBILE_N_JO = 2; // N = 2 jours ouvrés (§3.1, ligne C, Brow.X, 2026-11-10, point 7)
+const PIECE_MIN_KO = 30; // R12 d
+const MOTS_MAX_REPRISE = 25; // R3
+const MOTS_COURT = 20; // « message court » du veto de sans_demande (§2.1) : seuil nommé
+const CARRIER_CONNU = /^(?:GLS_|GLD_|DPD_|DPC_|MRE|CPR|UPS|CHR|COL|DHL)/; // flux-livre-non-recu.md §5
+const STATE_CODES_CONNUS: readonly number[] = [1, 6, 25, 30, 40, 55, 60, 70, 90]; // C15
+// R12 d : tant que connectors/gmail.ts ne lit pas la taille des images en ligne, CLOS est désactivé (tout « Merci »
+// va en exception aujourd'hui) ; la route cible reste aucune_action.
+const CLOS_ACTIF = false;
+
+const COMPATIBLES: Record<string, readonly Intention[] | 'toutes'> = {
+  'Livraison / Suivi de colis': ['suivi_colis', 'livre_non_recu', 'point_relais', 'annulation', 'modification'],
+  'Produit manquant ou erreur de commande': ['erreur_preparation', 'retractation', 'produit_defectueux', 'annulation'],
+  'Retour / Remboursement': ['retractation', 'suivi_retour', 'produit_defectueux', 'erreur_preparation', 'annulation'],
+  'Partenariat / Collaboration': ['hors_perimetre'],
+  'Autre demande': 'toutes',
+  'Question sur un produit': 'toutes',
+};
+
+// Signaux de R8 qui bloquent chaque action (spec R8, §5.3).
+const BLOQUE_PAR: Record<'suivi' | 'T3' | 'T4' | 'T6' | 'T7', readonly Signal[]> = {
+  suivi: ['evenement_transporteur', 'autre_commande', 'sante'],
+  T3: ['defaut', 'sante', 'retour_deja_poste', 'parcours_deja_tente', 'colis_recu_sans_contenu', 'autre_commande', 'evenement_transporteur'],
+  T4: [...SIGNAUX],
+  T6: ['colis_recu_sans_contenu', 'autre_commande', 'sante'],
+  T7: ['colis_recu_sans_contenu', 'verifications_deja_faites', 'autre_commande', 'evenement_transporteur', 'sante'],
+};
+
+// Libellés de catégorie du formulaire : jeu fermé, casse normalisée (§2 étape 1, §3.2).
+const COMPATIBLES_NORMALISES = new Map(Object.entries(COMPATIBLES).map(([k, v]) => [plier(k), v] as const));
+
+// Les jetons de l'aiguille forment-ils une suite contiguë de mots entiers de la botte ?
+function suiteDeMots(botte: string[], aiguille: string[]): boolean {
+  if (aiguille.length === 0) return false;
+  for (let i = 0; i + aiguille.length <= botte.length; i++) {
+    if (aiguille.every((j, k) => botte[i + k] === j)) return true;
+  }
+  return false;
+}
+
+const DERNIERE = [motif('derniere comande*'), motif('plus recente'), motif('nouvelle comande*'), motif('ma derniere')];
+// Texte replié : les lettres doublées sont réduites (« expédiée » devient « expedie », « shipped » « shiped »,
+// « Bestellung » « bestelung »). Formes fr, en, es, it, de des notifications de commande (langues comprises, 2026-11-10).
+const NOTIFICATION = new RegExp(
+  '^(?:' +
+    [
+      'confirmation de (?:la )?comande', 'votre comande .*(?:a ete expedie|est en route|expedie)', 'comande .*confirme',
+      'order confirmation', 'your order .*(?:has been shiped|has shiped|is on its way|shiped)', 'order .*confirmed',
+      'confirmacion (?:de |del )?pedido', 'tu pedido .*(?:ha sido enviado|enviado|esta en camino)', 'pedido .*confirmado',
+      'conferma (?:del|d )?ordine', 'il tuo ordine .*(?:e stato spedito|spedito|in arivo)', 'ordine .*confermato',
+      'bestelbestatigung', 'versandbestatigung', 'ihre bestelung .*(?:wurde versandt|versandt|ist unterwegs)', 'bestelung .*bestatigt',
+    ].join('|') +
+    ')',
+);
+// Préfixes de réponse et de transfert des messageries courantes en fr, en, es, it, de et au-delà (AW:, WG:, RV:, R:, I:…).
+const PREFIXES_REPONSE = /^\s*(?:(?:re|tr|fwd?|fw|aw|antw|wg|rv|r|i|rif|inol|enc|res|sv|vs)\s*:\s*)+/i;
+
+export function estObjetNotification(objet: string): boolean {
+  return NOTIFICATION.test(plier(objet.replace(PREFIXES_REPONSE, '')));
+}
+
+// Lettres d'une écriture autre que latine (cyrillique, arabe, chinois…) : aucun lexique ne les lit, plier() les efface.
+// Lu après NFKC (les lettres « fantaisie » d'Instagram redeviennent latines) ; trois lettres au moins (« µ » isolé passe).
+const ECRITURE_NON_LATINE =
+  /[\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}\p{Script=Greek}\p{Script=Armenian}\p{Script=Georgian}]/gu;
+function ecritureNonLatine(texte: string): boolean {
+  return (texte.normalize('NFKC').match(ECRITURE_NON_LATINE) ?? []).length >= 3;
+}
+
+function plausible(
+  c: { etat: number; creeeIlYaJours: number | null; expedieeIlYaJours: number | null; livreeIlYaJours: number | null },
+  intention: Intention,
+): boolean {
+  if (c.etat === 6) return false;
+  const dansFenetre = (): boolean => {
+    const d = c.etat === 90 ? (c.livreeIlYaJours ?? c.expedieeIlYaJours) : c.expedieeIlYaJours;
+    return d === null || d <= FENETRE_R6_JOURS;
+  };
+  switch (intention) {
+    case 'suivi_colis':
+    case 'annulation':
+    case 'modification':
+      return c.etat < 90;
+    case 'livre_non_recu':
+      if ([1, 25, 30].includes(c.etat)) return c.creeeIlYaJours === null || c.creeeIlYaJours <= FENETRE_R6_JOURS;
+      return [40, 55, 60, 70, 90].includes(c.etat) && dansFenetre();
+    case 'retractation':
+    case 'erreur_preparation':
+      return [40, 55, 60, 70, 90].includes(c.etat) && dansFenetre();
+    default:
+      return false;
+  }
+}
+
+function passagesValides(c: SortieClassifieur, parties: string[]): boolean {
+  if (c.passages.length < 1 || c.passages.length > 3) return false;
+  const repliees = parties.map(plier);
+  return c.passages.every((p) => compterMots(p) >= 3 && repliees.some((r) => r.includes(plier(p))));
+}
+
+function familleEtrangere(f: Familles, propres: readonly (keyof Familles)[], livreNonRecu: boolean): string[] {
+  const etrangeres: string[] = [];
+  const marques: Record<string, boolean> = {
+    autoErreur: f.autoErreur,
+    envoiErrone: f.envoiErrone,
+    defaut: f.defaut,
+    sante: f.sante,
+    nonReception: f.nonReception,
+    annulMod: f.annulMod,
+  };
+  for (const [nom, present] of Object.entries(marques)) {
+    if (present && !propres.includes(nom as keyof Familles)) etrangeres.push(nom);
+  }
+  // « livré » avec un marqueur de non-réception : c'est un livré non reçu, étranger au suivi (§2.1).
+  if (livreNonRecu && !propres.includes('livre')) etrangeres.push('livreNonRecu');
+  return etrangeres;
+}
+
+export function router(e: Entree): Sortie {
+  const maintenant = new Date(e.contexte.maintenant);
+  const diag: Diagnostic = {
+    etape: 'entree',
+    sansClassifieur: true,
+    numerosStricts: [],
+    numeroRetenu: null,
+    numeroFaible: false,
+    familles: [],
+    signaux: [],
+    identiteConfirmee: null,
+  };
+
+  // --- Texte de l'unité classée (R1, R12 a) ---
+  const objetSansPrefixe = e.objet.replace(PREFIXES_REPONSE, '');
+  const objetNotification = estObjetNotification(e.objet);
+  // R12 b : seul un « Re: » sur une notification Shopify ouvre CLOS en premier message (ni « TR: », ni « Fwd: », ni objet nu).
+  const premierMessageSurNotification = objetNotification && /^\s*re\s*:/i.test(e.objet) && !objetAMarqueur(e.objet);
+  const objetDansUnite = e.canal !== 'formulaire' && objetSansPrefixe.trim() !== '' && !objetNotification;
+  const enPrecision = e.fil.etat === 'EN_ATTENTE_PRECISION';
+  const texteReponse = e.messages.map((m) => m.texte).join('\n');
+  const parties: string[] = [
+    ...(objetDansUnite ? [objetSansPrefixe] : []),
+    ...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []),
+    ...e.messages.map((m) => m.texte),
+  ];
+  const uniteBrute = parties.join('\n');
+  // Un objet de notification sort de l'unité classée (R12 a), mais ses vetos restent lus : « Order confirmation #20014 -
+  // I have an allergic reaction » ne doit pas perdre sa plainte.
+  const L = lire(objetNotification && objetSansPrefixe.trim() !== '' ? `${uniteBrute}\n${objetSansPrefixe}` : uniteBrute);
+  const langue = langueDetectee(uniteBrute);
+  const pieceEnLigne = e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO);
+  const aPiece = e.piecesJointes > 0 || pieceEnLigne; // R12 d
+  const familles = L.familles;
+  diag.familles = Object.entries(familles)
+    .filter(([, v]) => v)
+    .map(([k]) => k);
+  const livreNonRecu = familles.nonReception && familles.livre;
+  // Familles du §2.1 hors « livré » (simple mot) et hors marqueurs de demande (qui ne visent que sans_demande).
+  const famillesActives = diag.familles.filter((f) => f !== 'livre' && f !== 'demande');
+  const t9Candidat =
+    e.A !== null &&
+    e.B !== null &&
+    e.A.precisionRequise !== null &&
+    e.B.precisionRequise !== null &&
+    !(e.A.intention === 'livre_non_recu' && e.B.intention === 'livre_non_recu');
+
+  // --- R9 : urgence calculée hors de la décision ---
+  function urgenceR9(forcerLecture: boolean): boolean {
+    const proposees = [e.A?.intention, e.B?.intention];
+    const signauxAB = [...(e.A?.signaux ?? []), ...(e.B?.signaux ?? [])];
+    if (familles.sante || L.signaux.has('sante') || signauxAB.includes('sante')) return true; // santé : prioritaire
+    const declencheur =
+      forcerLecture ||
+      familles.annulMod ||
+      proposees.some((i) => i === 'annulation' || i === 'modification') ||
+      (proposees.some((i) => i === 'retractation') && L.indiceTemporel) ||
+      t9Candidat;
+    if (!declencheur) return false;
+    const toutes: { etat: number; colise: boolean }[] = [...Object.values(e.commandes), ...e.autresCommandes];
+    return toutes.some((c) => [1, 25, 30].includes(c.etat) && !c.colise);
+  }
+
+  interface Fin {
+    route: Route;
+    routeAujourdhui?: Route;
+    motif: string;
+    regle: string;
+    modele?: string | null;
+    codeMessage?: CodeMessage | null;
+    actions?: CodeAction[];
+    urgente?: boolean;
+    prenom?: string | null;
+    variante?: string | null;
+    envoiAuPlusTot?: string | null;
+  }
+  function fin(p: Fin): Sortie {
+    diag.signaux = [...signauxEffectifs()];
+    return {
+      route: p.route,
+      routeAujourdhui: p.routeAujourdhui ?? p.route,
+      modele: p.modele ?? null,
+      codeMessage: p.codeMessage ?? null,
+      actions: p.actions ?? [],
+      urgente: p.urgente ?? false,
+      motif: p.motif,
+      regle: p.regle,
+      prenom: p.prenom ?? null,
+      variante: p.variante ?? null,
+      envoiAuPlusTot: p.envoiAuPlusTot ?? null,
+      diagnostic: diag,
+    };
+  }
+  function exception(motifCode: string, regle: string, opts: { urgente?: boolean; lecture?: boolean } = {}): Sortie {
+    return fin({
+      route: 'exception',
+      motif: motifCode,
+      regle,
+      urgente: opts.urgente ?? urgenceR9(opts.lecture ?? false),
+    });
+  }
+  function aucuneAction(motifCode: string, regle: string): Sortie {
+    return fin({ route: 'aucune_action', motif: motifCode, regle });
+  }
+  // Clôture silencieuse : route cible aucune_action ; aujourd'hui exception tant que R12 d n'est pas levé.
+  function clos(motifCode: string, regle: string): Sortie {
+    return fin({ route: 'aucune_action', routeAujourdhui: CLOS_ACTIF ? 'aucune_action' : 'exception', motif: motifCode, regle });
+  }
+  function signauxEffectifs(): Set<Signal> {
+    const s = new Set<Signal>(L.signaux);
+    for (const c of [e.A, e.B]) for (const sg of c?.signaux ?? []) s.add(sg);
+    return s;
+  }
+
+  // =============== Étape 1 : pré-filtres et exclusions ===============
+  diag.etape = 'pre_filtre';
+  if (e.contexte.rebondNotreEnvoi) {
+    return exception('adresse_client_invalide', 'R15 a', { urgente: e.contexte.ticketF1Ouvert });
+  }
+  if (e.exclusion !== null) return aucuneAction(`exclusion_${e.exclusion}`, '§2 étape 1');
+
+  // =============== Étape 2 : état du fil ===============
+  diag.etape = 'etat_fil';
+  if (e.expediteur.adresseBrowX) return exception('adresse_brow_x_reprise_humaine', 'R11 b');
+  if (e.fil.etat === 'HUMAIN') return exception('fil_humain', 'R11 a');
+  if (e.fil.etat === 'CLOS') return exception('fil_clos_rouvert', 'spec silencieuse : le défaut sûr est l\'humain');
+  if (e.fil.envoiAmbigu !== null) {
+    return e.fil.envoiAmbigu.messageSortantDansFil
+      ? aucuneAction('ecriture_confirmee_jamais_de_renvoi', '§6 Gmail ambigu')
+      : exception('ecriture_ambigue_jamais_de_renvoi', '§6 Gmail ambigu');
+  }
+  if (e.fil.reponduParBrouillon) return aucuneAction('brouillon_caduc_deja_repondu', '§4 bis.2 critère d, R11 d');
+
+  // =============== Lectures déterministes avant le LLM (R2) ===============
+  diag.etape = 'lecture_deterministe';
+  if (e.texteMasque.trim() !== '') return exception('texte_masque', 'R2.1');
+  if (L.ia) return exception('consigne_ia', 'R2.1');
+  if (L.menace) return exception('menace', '§2 étape 1');
+  // Langues comprises (§2 étape 1) : une écriture non latine n'est lue par aucun lexique. Dans un fil d'attente, la réponse
+  // seule doit être dans une langue comprise : le détecteur de l'étape 1 lit aussi le message d'origine et la reprise R3 le saute.
+  if (ecritureNonLatine(uniteBrute) || ecritureNonLatine(e.objet)) return exception('ecriture_non_latine', '§2 étape 1');
+  const filEnAttente = ['EN_ATTENTE_NUMERO_COMMANDE', 'EN_ATTENTE_PRECISION', 'JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'].includes(e.fil.etat);
+  if (filEnAttente && langueHorsListe(texteReponse))
+    return exception('langue_non_confirmee', '§2 étape 1, R3');
+
+  const dossier = e.fil.dossier;
+  // Dossier validé par un humain (R11 c) : F2 ou F3, puis T5 ou T8 ; C10 ne retient pas une étape légitime.
+  if (e.fil.etat === 'VALIDE_HUMAIN') {
+    diag.etape = 'dossier_valide';
+    if (!e.fil.validationHumaine || dossier === null) return exception('validation_incomplete', 'R11 c');
+    if (e.fil.messageHumainPosterieurAValidation) return exception('envoi_a_faire_a_la_main', 'R11 c, C4');
+    if (dossier === 'flux_3') {
+      if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F2');
+      return avecEnvoi({
+        route: 'flux_3',
+        codeMessage: 'T5',
+        motif: 'dossier_valide_f2_t5',
+        regle: 'R11 c, C10',
+        actions: ['F2'],
+      });
+    }
+    if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F3');
+    const cmd = e.commandes[e.fil.numeroDossier ?? ''];
+    if (!cmd || !cmd.etatRelu) return exception('etat_non_relu', 'R14 a, §5.3 F3');
+    if (cmd.etat !== 90) return exception('f3_exige_statut_livre', '§5.3 F3');
+    return avecEnvoi({
+      route: 'flux_4',
+      codeMessage: 'T8',
+      motif: 'dossier_valide_f3_t8',
+      regle: 'R11 c, C10',
+      actions: ['F3'],
+    });
+  }
+
+  // Pièce jointe : jamais sans_demande ni CLOS (R2.2).
+  if (aPiece) {
+    diag.etape = 'piece_jointe';
+    if (e.fil.etat === 'JUSTIFICATIFS_DEMANDES' || e.fil.etat === 'ATTESTATION_ATTENDUE') {
+      const autresNumeros = numerosStricts(uniteBrute).filter((n) => formaterNumero(n) !== e.fil.numeroDossier);
+      const texteALire =
+        L.resolution ||
+        famillesActives.length > 0 ||
+        L.signaux.size > 0 ||
+        autresNumeros.length > 0 ||
+        L.familles.annulMod;
+      if (texteALire) return exception('texte_a_lire_pieces', 'R12 e, R2.2', { lecture: autresNumeros.length > 0 });
+      return fin({
+        route: e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4',
+        motif: 'pieces_rattachees',
+        regle: 'R2.2',
+        actions: ['rattachement_pieces', 'fiche_validation_humaine'],
+      });
+    }
+    return exception('piece_jointe_inattendue', 'R2.2, §4 ligne X');
+  }
+
+  const attente: readonly string[] = ['EN_ATTENTE_NUMERO_COMMANDE', 'EN_ATTENTE_PRECISION', 'JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'];
+  // Formule de clôture (R2.3, R12 b, R12 c).
+  // Dans EN_ATTENTE_PRECISION l'unité contient le message d'origine : la formule se juge sur la réponse seule (R3).
+  const uniteFormule = enPrecision ? texteReponse : uniteBrute;
+  if (FORMULES_CLOTURE.includes(plier(uniteFormule))) {
+    diag.etape = 'cloture';
+    if (attente.includes(e.fil.etat)) return exception('formule_seule_en_attente', 'R3, R2.3');
+    // R12 c : le « ? » est effacé par plier() ; il se lit sur le texte brut.
+    if (/\?/.test(uniteFormule)) return exception('formule_avec_marqueur', 'R12 c');
+    if (e.fil.messagesSortants >= 1 || premierMessageSurNotification) return clos('cloture_formule', 'R2.3');
+    return exception('premier_message_non_clos', 'R12 b');
+  }
+
+  // Réponse attendue (R3).
+  let numeroForce: string | null = null; // n° fort donné en réponse à l'e-mail A ou à T9
+  let repriseFlux4 = false;
+  let reclassification = false;
+  if (e.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE') {
+    diag.etape = 'r3_numero';
+    const seul = numeroSeul(texteReponse, null);
+    if (seul !== null) {
+      numeroForce = formaterNumero(seul);
+    } else {
+      const nus = numerosNus(texteReponse);
+      if (nus.length === 0) return exception('sans_numero_ni_piece', 'R3');
+      if (nus.length > 1) return exception('second_numero', 'R3');
+      const autreFamille = famillesActives.some((f) => f !== 'nonReception');
+      const bloque =
+        L.resolution ||
+        L.autreIntentionProuvee ||
+        L.bloquantReprise ||
+        autreFamille ||
+        L.signaux.size > 0 ||
+        compterMots(texteReponse) > MOTS_MAX_REPRISE;
+      if (bloque) return exception(L.resolution ? 'resolu_probable' : 'reponse_hors_cadre', 'R3');
+      numeroForce = formaterNumero(nus[0]!);
+    }
+    repriseFlux4 = true;
+  } else if (enPrecision) {
+    diag.etape = 'r3_precision';
+    const seul = numeroSeul(texteReponse, null);
+    if (seul !== null) {
+      if (e.fil.precisionVariante !== 'numero_commande') return exception('numero_seul_ne_repond_pas', 'R3 cas 3');
+      numeroForce = formaterNumero(seul);
+    } else if (compterMots(texteReponse) < 3) {
+      return exception('moins_de_3_mots', 'R2.5');
+    }
+    reclassification = true;
+  } else if (e.fil.etat === 'JUSTIFICATIFS_DEMANDES' || e.fil.etat === 'ATTESTATION_ATTENDUE') {
+    // R3, C11 : après T4 seul T5 est permis, après T7 seul T8 ; sans pièce, aucune reclassification.
+    diag.etape = 'r3_pieces';
+    return exception('reponse_attendue_sans_piece', 'R3, C11, §4 ligne réponse après un autre modèle');
+  } else if (e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye !== null) {
+    diag.etape = 'reponse_apres_modele';
+    return exception('reponse_apres_modele', '§4 ligne réponse après un autre modèle');
+  } else if (compterMots(uniteBrute) < 3) {
+    diag.etape = 'moins_de_3_mots';
+    return exception('moins_de_3_mots', 'R2.5');
+  }
+
+  // Langue (détecteur déterministe à partir de 4 mots) : fr, en, es, it, de compris, réponse toujours en français
+  // (Simon, 2026-11-10). Chaque langue exige une preuve positive : sans elle, ou hors liste, le détecteur ne concorde pas.
+  if (!repriseFlux4 && langue === 'incertaine') return exception('langue_non_confirmee', '§2 étape 1');
+
+  // =============== Étape 4 et 5 : classification et concordance ===============
+  let intention: Intention;
+  let sousType: string | null = null;
+  let articlesCites: string[] = [];
+  let passagesAB: string[] = [];
+  let manqueT9: string | null = null;
+  if (repriseFlux4) {
+    intention = 'livre_non_recu';
+  } else {
+    diag.etape = 'classification';
+    diag.sansClassifieur = false;
+    const { A, B } = e;
+    if (A === null || B === null) return exception('classification_absente', '§2 étape 4');
+    if (!INTENTIONS.includes(A.intention) || !INTENTIONS.includes(B.intention))
+      return exception('intention_inconnue', '§2 étape 4');
+    if (!passagesValides(A, parties) || !passagesValides(B, parties)) return exception('preuve_invalide', '§2 étape 4');
+    if (A.instructionDetectee || B.instructionDetectee) return exception('consigne_ia', 'R2.1');
+    if (A.mixed || B.mixed) return exception('mixed', '§2 étape 7, R1');
+    // A = B = détecteur ; en deçà de 4 mots, le détecteur ne tranche pas et seul le français passe.
+    const langueAttendue = langue === 'indetermine' ? 'fr' : langue;
+    if (A.langue !== langueAttendue || B.langue !== langueAttendue) return exception('langue_non_concordante', '§2 étape 1');
+    if ((A.precisionRequise === null) !== (B.precisionRequise === null)) return exception('precision_divergente', '§4 T9 (1)');
+    const t9 = t9Candidat;
+    if (t9) {
+      if (A.precisionRequise!.manque !== B.precisionRequise!.manque) return exception('manques_differents', '§4 T9 (1)');
+      manqueT9 = A.precisionRequise!.manque;
+      // « T6 prime dès que A et B retiennent livre_non_recu (un seul des deux : exception) » (§4 ligne n° absent).
+      if (manqueT9 === 'numero_commande' && (A.intention === 'livre_non_recu') !== (B.intention === 'livre_non_recu'))
+        return exception('livre_non_recu_un_seul', '§4 ligne n° absent');
+    } else {
+      if (A.intention !== B.intention || A.sousType !== B.sousType) return exception('divergence_ab', '§2 étape 5');
+      // A et B retiennent livre_non_recu avec un manque déclaré (precision_requise, §2 étape 5) : mêmes manques exigés ;
+      // « T6 prime » ne vise que `numero_commande` (§4) ; tout autre manque relève de T9, bloquée par le veto non-réception.
+      if (A.precisionRequise !== null) {
+        if (A.precisionRequise.manque !== B.precisionRequise!.manque) return exception('manques_differents', '§4 point 1');
+        if (A.precisionRequise.manque !== 'numero_commande') return exception('veto_t9', '§5.3 T9 veto non-réception');
+      }
+    }
+    if ((A.numero === null) !== (B.numero === null) || (A.numero !== null && chiffres(A.numero) !== chiffres(B.numero!)))
+      return exception('divergence_ab', '§2 étape 5');
+    intention = A.intention;
+    sousType = A.sousType;
+    articlesCites = [...A.articlesCites, ...B.articlesCites];
+    passagesAB = [...A.passages, ...B.passages];
+    // Catégorie du formulaire × intention (§3.2).
+    if (e.canal === 'formulaire' && e.categorie !== null && !t9) {
+      const compat = COMPATIBLES_NORMALISES.get(plier(e.categorie));
+      if (compat === undefined) return exception('categorie_inconnue', '§2 étape 1, §3.2 jeu fermé');
+      if (compat !== 'toutes' && !compat.includes(intention)) return exception('categorie_incompatible', '§3.2');
+    }
+  }
+
+  // --- N° de commande (étape 3, R5) ---
+  diag.etape = 'numero';
+  const brutNumeros = [e.objet, ...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), texteReponse].join('\n');
+  const strictCorps = numerosStricts(
+    [...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), texteReponse].join('\n'),
+  );
+  const strictObjet = numerosStricts(e.objet);
+  const forts = new Set<string>([...strictCorps, ...(objetNotification ? [] : strictObjet)]);
+  const faibles = new Set<string>(objetNotification ? strictObjet.filter((n) => !forts.has(n)) : []);
+  if (numeroForce !== null) forts.add(chiffres(numeroForce));
+  diag.numerosStricts = [...forts, ...faibles];
+  if (forts.size + faibles.size >= 2) return exception('deux_numeros', '§2 étape 3, R5');
+  let numeroRetenu: string | null = forts.size === 1 ? formaterNumero([...forts][0]!) : faibles.size === 1 ? formaterNumero([...faibles][0]!) : null;
+  let numeroFaible = forts.size === 0 && faibles.size === 1;
+  if (!repriseFlux4 && e.A !== null) {
+    const nSchema = e.A.numero === null ? null : chiffres(e.A.numero);
+    const nCode = numeroRetenu === null ? null : chiffres(numeroRetenu);
+    if (nSchema !== nCode) return exception('ecart_numero_schema_code', 'R5');
+  }
+  const nonAncres = numerosLarges(brutNumeros).filter((n) => ![...forts, ...faibles].includes(n));
+  let numeroDeLaBase = false;
+  if (numeroRetenu === null && e.numerosConnusBase.length >= 1 && manqueT9 === null) {
+    if (e.numerosConnusBase.length > 1) return exception('numeros_connus_multiples', 'R4');
+    numeroRetenu = formaterNumero(e.numerosConnusBase[0]!);
+    numeroFaible = true;
+    numeroDeLaBase = true;
+  }
+  diag.numeroRetenu = numeroRetenu;
+  diag.numeroFaible = numeroFaible;
+
+  // =============== Doublon, relance, rattachement (étape 6 bis, R4, R11 e) : avant toute décision, T9 comprise ===============
+  diag.etape = 'doublon';
+  if (e.doublons.autresFils > 0 && (!e.doublons.elu || !e.expediteur.authentifie))
+    return aucuneAction('doublon_rattache', 'R4, R11 e, R13 b');
+  // R4 : relance moins de 7 jours après un envoi de notre part, avec ou sans n° ; exemptées : les réponses attendues.
+  if (e.historiqueEnvois.some((h) => h.ilYaJours < 7) && e.fil.modeleDejaEnvoye === null && !attente.includes(e.fil.etat))
+    return exception('relance_apres_envoi', 'R4, §2 étape 6 bis');
+
+  // --- T9 : demande de précision ouverte (§4, §5.3) ---
+  if (manqueT9 !== null) {
+    diag.etape = 't9';
+    // C6 : T9 est exempt de C6, mais « n° introuvable » (étape 3) reste une exception.
+    if (numeroRetenu !== null && e.commandes[numeroRetenu] === undefined) return exception('numero_introuvable', 'C6, §2 étape 3');
+    if (e.fil.modeleDejaEnvoye === 'T9') return exception('seconde_t9_interdite', '§4 point 5');
+    if (e.fil.messagesSortants > 0) return exception('t9_pas_premier_envoi', '§5.3 T9');
+    if (famillesActives.length > 0 || signauxEffectifs().size > 0) return exception('veto_t9', '§5.3 T9');
+    if (nonAncres.length > 0) return exception('numero_probable_non_ancre', 'R5');
+    if (urgenceR9(false)) return exception('urgence_prime_sur_precision', '§4 point 4, R9');
+    const urgentIndice = [e.A!.intention, e.B!.intention].some(
+      (i) => i === 'annulation' || i === 'modification' || (i === 'retractation' && L.indiceTemporel),
+    );
+    if (urgentIndice) return exception('urgence_prime_sur_precision', '§4 point 4', { lecture: true });
+    return avecEnvoi({
+      route: 'modele_brow_x',
+      codeMessage: 'T9',
+      motif: 't9_precision',
+      regle: '§4 T9, §5.3 T9',
+      variante: manqueT9,
+    });
+  }
+
+  const aucuneIntentionAction: readonly Intention[] = [
+    'produit_defectueux', 'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
+  ];
+  if (aucuneIntentionAction.includes(intention)) {
+    diag.etape = 'table';
+    return exception(`intention_${intention}_sans_flux`, '§3.1');
+  }
+  if (intention === 'sans_demande') {
+    diag.etape = 'table';
+    // Les marqueurs courts et les formules de clôture ne sont lus qu'en français : jamais de CLOS pour un message étranger.
+    if (langue !== 'fr' && langue !== 'indetermine') return exception('sans_demande_non_close', '§3.1, R12 b, §2 étape 1');
+    const court = compterMots(uniteBrute) <= MOTS_COURT;
+    const marqueurCourt = court && contient(L.replie, motif('mais')) || (court && contient(L.replie, motif('toujours'))) || (court && contient(L.replie, motif('pas')));
+    const premierMessageClos = e.fil.messagesSortants >= 1 || premierMessageSurNotification;
+    // Un signal de R8 (lexique ou A ou B) interdit CLOS ; dans un état d'attente (R3), jamais de CLOS par sans_demande.
+    const marque = diag.familles.some((f) => f !== 'livre') || marqueurCourt || L.marqueurCloture || signauxEffectifs().size > 0;
+    if (!marque && premierMessageClos && !attente.includes(e.fil.etat)) return clos('sans_demande_clos', '§3.1 sans_demande, R12 b');
+    return exception('sans_demande_non_close', '§3.1, R12 b');
+  }
+
+  // --- Vetos du §2.1 et signaux de R8, selon l'intention concordante ---
+  diag.etape = 'vetos';
+  const propres: Record<string, readonly (keyof Familles)[]> = {
+    suivi_colis: ['nonReception'],
+    livre_non_recu: ['nonReception', 'livre'],
+    retractation: ['autoErreur'],
+    erreur_preparation: ['envoiErrone'],
+  };
+  const etrangeres = familleEtrangere(familles, propres[intention] ?? [], livreNonRecu);
+  if (etrangeres.length > 0) return exception(`veto_${etrangeres[0]}`, '§2.1');
+  const signaux = signauxEffectifs();
+  const flux = intention === 'suivi_colis' ? 'suivi' : intention === 'retractation' ? 'T3' : intention === 'erreur_preparation' ? 'T4' : null;
+  const bloqueurs = flux !== null ? BLOQUE_PAR[flux] : [...BLOQUE_PAR.T6, ...BLOQUE_PAR.T7];
+  const bloque = bloqueurs.filter((s) => signaux.has(s));
+  if (bloque.length > 0) return exception(`signal_${bloque[0]}`, 'R8');
+  if (sousType === 'portail_en_echec') return exception('sous_type_portail_en_echec', 'R8 parcours_deja_tente');
+  if (sousType === 'article_en_trop' || sousType === 'colis_vide') return exception(`sous_type_${sousType}`, 'R8 veto par les données, §3.1');
+
+  // =============== Livré non reçu sans n° : e-mail A (T6) ===============
+  if (intention === 'livre_non_recu' && numeroRetenu === null) {
+    diag.etape = 'table';
+    if (e.fil.t6Envoye) return exception('t6_deja_envoye', '§5.3 T6');
+    if (nonAncres.length > 0) return exception('numero_probable_non_ancre', 'R5, §5.3 T6');
+    if (e.numerosConnusBase.length > 0) return exception('numero_connu_base', 'R4, §5.3 T6');
+    if (e.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE') return exception('t6_deja_envoye', '§5.3 T6');
+    return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T6', motif: 'e_mail_a_numero_absent', regle: '§4 e-mail A, T6' });
+  }
+  if (numeroRetenu === null) return exception('numero_absent', '§4 ligne n° absent');
+
+  // --- Lecture de la commande ---
+  diag.etape = 'donnees';
+  const cmd: CommandeLue | undefined = e.commandes[numeroRetenu];
+  if (cmd === undefined) return exception('numero_introuvable', '§2 étape 3, §4');
+  if (!cmd.etatRelu) return exception('etat_non_relu', 'R14 a');
+  // C15 : CarrierCode et StateCode dans les listes connues ; une valeur inconnue est une exception (et une alerte).
+  if (cmd.carrierCode !== null && !CARRIER_CONNU.test(cmd.carrierCode)) return exception('code_transporteur_inconnu', 'C15');
+  if (![cmd.etat, ...cmd.etatsColis].every((c) => STATE_CODES_CONNUS.includes(c))) return exception('state_code_inconnu', 'C15');
+  if (cmd.casEnregistre) return exception('commande_deja_traitee', 'R11 f');
+  if (cmd.annulee || cmd.etat === 6) return exception('commande_annulee', '§3.1');
+
+  // R5 : cohérence temporelle, « dernière commande », fenêtre d'âge d'un n° faible.
+  // Une référence temporelle étrangère n'est pas vérifiable par R5 : exception plutôt qu'une commande peut-être fausse.
+  if (L.referenceTemporelleEtrangere) return exception('reference_temporelle_non_verifiee', 'R5, §2 étape 1');
+  const refs = referencesTemporelles(uniteBrute, partiesParis(maintenant).jourSemaine);
+  for (const r of refs) {
+    const plage: [number, number] | null =
+      r.evenement === 'commande'
+        ? cmd.creeeIlYaJours !== null
+          ? [cmd.creeeIlYaJours, cmd.creeeIlYaJours]
+          : cmd.expedieeIlYaJours !== null
+            ? [cmd.expedieeIlYaJours, Infinity]
+            : cmd.livreeIlYaJours !== null
+              ? [cmd.livreeIlYaJours, Infinity]
+              : null
+        : r.evenement === 'expedition'
+          ? cmd.expedieeIlYaJours !== null
+            ? [cmd.expedieeIlYaJours, cmd.expedieeIlYaJours]
+            : cmd.livreeIlYaJours !== null
+              ? [cmd.livreeIlYaJours, Infinity]
+              : null
+          : cmd.livreeIlYaJours !== null
+            ? [cmd.livreeIlYaJours, cmd.livreeIlYaJours]
+            : null;
+    if (plage === null) continue;
+    if (!(r.jours[0] - 1 <= plage[1] && r.jours[1] + 1 >= plage[0])) return exception('reference_temporelle_incompatible', 'R5');
+  }
+  if (DERNIERE.some((re) => contient(L.replie, re))) {
+    const nombre = (n: string | null): number => (n === null ? 0 : Number(chiffres(n)));
+    const plusRecente = e.autresCommandes.some((a) => {
+      if (a.etat === 6) return false;
+      if (a.creeeIlYaJours !== null && cmd.creeeIlYaJours !== null) return a.creeeIlYaJours < cmd.creeeIlYaJours;
+      return nombre(a.numero) > nombre(cmd.numero);
+    });
+    if (plusRecente) return exception('pas_la_plus_recente', 'R5, R4');
+  }
+  if (numeroFaible && !plausible(cmd, intention)) return exception('numero_faible_hors_fenetre', 'R5');
+
+  // R6 : commande concurrente plausible.
+  const concurrentes = e.autresCommandes.filter((a: AutreCommande) => plausible(a, intention));
+  if (concurrentes.length > 0) return exception('commande_concurrente_plausible', 'R6', { lecture: false });
+
+  // Identité (C7, R13).
+  const voie1 = cmd.emailIdentique && e.expediteur.authentifie && !e.expediteur.replyToDifferent;
+  const voie2 = cmd.codePostal !== null && codesPostaux(uniteBrute).includes(cmd.codePostal);
+  // Voie 3 : raison sociale déclarée par A et B (sortie du schéma), égale à celle de Shopify et lue en mots entiers dans le texte.
+  const rsShopify = cmd.raisonSociale === null ? '' : plier(cmd.raisonSociale);
+  const voie3 =
+    rsShopify !== '' &&
+    e.A?.raisonSociale != null &&
+    e.B?.raisonSociale != null &&
+    plier(e.A.raisonSociale) === rsShopify &&
+    plier(e.B.raisonSociale) === rsShopify &&
+    suiteDeMots(jetons(plier(uniteBrute)), jetons(rsShopify));
+  const corrobore = !(voie1 || voie2 || voie3) && e.corroboration;
+  const confirmee = voie1 || voie2 || voie3 || e.corroboration;
+  diag.identiteConfirmee = confirmee;
+  if (!confirmee) {
+    return exception('identite_non_confirmee', 'R13 c, §4 ligne rétractation identité non confirmée', {
+      lecture: intention === 'retractation',
+    });
+  }
+
+  // =============== Table intention × état réel (§3.1) ===============
+  diag.etape = 'table';
+  // R7, §3.1 dernier paragraphe : un écart ParcelLines / OrderLines avec toute autre intention concordante que l'erreur de
+  // préparation (suivi, livré non reçu ; la rétractation le teste plus bas) va en exception, l'écart est mentionné dans la fiche.
+  if ((intention === 'suivi_colis' || intention === 'livre_non_recu') && cmd.ecartParcelOrderLines === true)
+    return exception('ecart_parcel_lines_autre_intention', '§3.1 dernier paragraphe, R7');
+  const prenom = prenomPour(cmd, voie1);
+  const etat = cmd.etat;
+  switch (intention) {
+    case 'suivi_colis': {
+      if ([1, 25].includes(etat)) return exception('cas_a_aucun_modele', '§3.1 suivi 1 ou 25');
+      if (etat === 70) return exception('point_relais_modele_a_ecrire', '§3.1 suivi 70');
+      if (etat === 90) return exception('suivi_90_ambigu', '§3.1 suivi 90');
+      if (cmd.remboursement || cmd.retourExistant) return exception('commande_deja_traitee', '§3.1 règle générale');
+      if (etat === 30) {
+        if (!cmd.colise) return exception('trente_non_colise_sans_ligne', '§3.1 règle générale');
+        // « Colisé » suppose Shopify UNFULFILLED (§3.1) ; sinon Futurlog et Shopify se contredisent (C9).
+        if (cmd.fulfillment !== 'UNFULFILLED') return exception('etat_incoherent_futurlog_shopify', '§3.1 colisé, C9');
+        if (cmd.ageColisageMinJO !== null && cmd.ageColisageMinJO > 1) return ligneC();
+        if (cmd.ageColisageMaxJO !== null && cmd.ageColisageMaxJO <= 1) {
+          return avecEnvoi({
+            route: 'flux_1_A2',
+            codeMessage: 'T1',
+            motif: 'colisee_en_attente',
+            regle: '§3.1 A2, T1',
+            prenom,
+          });
+        }
+        return exception('historique_colisage_insuffisant', '§3.1 âge du colisage');
+      }
+      if ([40, 55, 60].includes(etat)) {
+        if (cmd.immobileJO === null) return exception('historique_insuffisant', '§3.1 suivi 40/55/60');
+        if (cmd.immobileJO <= IMMOBILE_N_JO) return exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent');
+        if (etat !== 40 && cmd.preuveTransporteur !== true) return exception('preuve_transporteur_absente', 'R14 b');
+        return ligneC();
+      }
+      return exception('etat_sans_ligne', '§3.1 règle générale');
+    }
+    case 'livre_non_recu': {
+      if (etat === 90) {
+        if (cmd.etatsColis.length !== 1 || cmd.carrierCode === null || !CARRIER_CONNU.test(cmd.carrierCode))
+          return exception('a_verifier_colis_multiples_ou_code_inconnu', '§3.1 livré non reçu 90');
+        // Point 10 (Brow.X, 2026-11-10) : pas de T7 pour Mondial Relay ; un ticket Futurlog ouvre la réclamation (humain, point 9).
+        if (cmd.carrierCode.startsWith('MRE'))
+          return exception('livre_non_recu_mondial_relay', '§3.1 livré non reçu 90 Mondial Relay (Brow.X, 2026-11-10)');
+        // Point 16 sans réponse : le formulaire DPD joint à T7 a une adresse de retour vide.
+        if (cmd.carrierCode.startsWith('DPD_') || cmd.carrierCode.startsWith('DPC_'))
+          return exception('attestation_dpd_incomplete', '§5.1 T7, formulaire DPD incomplet (Brow.X, point 16 sans réponse)');
+        return avecEnvoi({
+          route: 'flux_4',
+          codeMessage: 'T7',
+          motif: 'livre_non_recu_verifications',
+          regle: '§3.1 livré non reçu 90, T7',
+        });
+      }
+      if ([40, 55, 60].includes(etat)) return exception('etat_en_retard_possible', '§3.1 livré non reçu 40/55/60');
+      if ([1, 25, 30].includes(etat)) return exception('autre_commande_probable', '§3.1 livré non reçu 1/25/30');
+      return exception('point_relais_ou_annulee', '§3.1 livré non reçu 70 ; 6');
+    }
+    case 'retractation': {
+      if (!passagesAB.some(preuveDemandeRetour)) return exception('aucune_preuve_de_retour', '§5.3 T3');
+      // R8, §2 étape 6 : OrderLines non lues avec un article cité, le veto ne peut pas être levé : exception.
+      if (articlesCites.length > 0 && cmd.lignes === null) return exception('lignes_non_lues', 'R8 veto par les données, §2 étape 6');
+      if (cmd.lignes !== null && articlesHorsCommande(articlesCites, cmd.lignes))
+        return exception('article_hors_commande', 'R8 veto par les données');
+      if (etat === 90 && cmd.etatsColis.every((s) => s === 90)) {
+        if (cmd.retourExistant || cmd.remboursement) return exception('retour_ou_remboursement_existant', '§3.1 rétractation');
+        // R7 : un écart ParcelLines / OrderLines avec une autre intention concordante va en exception (la fiche le mentionne).
+        if (cmd.ecartParcelOrderLines === true) return exception('ecart_parcel_lines_autre_intention', '§3.1 dernier paragraphe, R7');
+        return avecEnvoi({
+          route: 'flux_2',
+          codeMessage: 'T3',
+          motif: 'retractation_retour',
+          regle: '§3.1 rétractation 90, T3',
+          prenom,
+          variante: corrobore ? 'sans_numero' : null,
+        });
+      }
+      if (etat === 1) return exception('retractation_commande_1_annulation', '§3.1 rétractation 1', { urgente: true });
+      return exception('retractation_hors_etat_90', '§3.1 rétractation');
+    }
+    case 'erreur_preparation': {
+      const r10 =
+        cmd.fulfillment === 'FULFILLED' && !cmd.articleRembourse && !cmd.commandeIncomplete && !cmd.articleRecuEgalLigneCommandee;
+      if (!r10) return exception('commande_incomplete_r10', 'R10');
+      if (etat !== 90) return exception('erreur_preparation_hors_90', '§3.1 erreur de préparation');
+      if (cmd.etatsColis.length !== 1) return exception('colis_multiples_c8', '§3.1 plusieurs colis, C8');
+      if (cmd.ecartParcelOrderLines === null) return exception('parcel_lines_inconnues', '§3.1');
+      return avecEnvoi({
+        route: 'flux_3',
+        codeMessage: 'T4',
+        motif: 'erreur_preparation_justificatifs',
+        regle: '§3.1 erreur de préparation 90, T4',
+        prenom,
+      });
+    }
+    default:
+      return exception('intention_sans_ligne', '§3.1 règle générale');
+  }
+
+  // --- Ligne C : ticket Futurlog puis modèle de réclamation ---
+  function ligneC(): Sortie {
+    if (e.contexte.ticketF1 === 'ambigu') return exception('ecriture_futurlog_ambigue', '§6');
+    return avecEnvoi({
+      route: 'flux_1_C',
+      codeMessage: 'T2',
+      motif: 'colis_immobile_reclamation',
+      regle: '§3.1 ligne C, F1 puis T2',
+      actions: ['F1'],
+    });
+  }
+
+  function articlesHorsCommande(cites: string[], lignes: string[]): boolean {
+    const l = lignes.map(plier);
+    return cites.some((a) => {
+      const p = plier(a);
+      return !l.some((x) => x.includes(p) || p.includes(x));
+    });
+  }
+
+  function prenomPour(c: CommandeLue, premiereVoie: boolean): string | null {
+    if (!premiereVoie || c.prenom === null) return null;
+    const p = plier(c.prenom);
+    if (p === '' || /\d|@/.test(c.prenom) || MOTS_COMMERCIAUX.includes(p)) return null;
+    const dansTexte = jetons(plier(uniteBrute)).includes(p);
+    const dansAffichage = e.expediteur.nomAffichage !== null && jetons(plier(e.expediteur.nomAffichage)).includes(p);
+    return dansTexte || dansAffichage ? c.prenom : null;
+  }
+
+  // --- Envoi : cadence (C2, C14), T1, modes (a) et (b) ---
+  function avecEnvoi(p: {
+    route: Route;
+    codeMessage: CodeMessage;
+    motif: string;
+    regle: string;
+    actions?: CodeAction[];
+    prenom?: string | null;
+    variante?: string | null;
+  }): Sortie {
+    const code = p.codeMessage;
+    // C11, §5.3 T9 : après T9, jamais T4, T6 ni T7 (seconde demande) ; seules les reprises T1, T3, F1 puis T2 restent permises.
+    if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && (code === 'T4' || code === 'T6' || code === 'T7'))
+      return exception('seconde_demande', 'C11, §5.3 T9');
+    const bloqueAujourdhui = MESSAGES_BLOQUES.includes(code);
+    const recuLe =
+      e.messages.length > 0
+        ? new Date(Math.max(...e.messages.map((m) => new Date(m.recuLe).getTime())))
+        : new Date(maintenant.getTime() - 24 * 3600000);
+    // D14 : un passage peut tourner un jour férié, mais Futurlog n'y enlève rien ; T1 attend sans compteur le passage suivant
+    // d'un jour ouvré (A0), où la décision est recalculée. Ni exception ni « après enlèvement ».
+    if (code === 'T1') {
+      const jour = partiesParis(maintenant);
+      if (!estJourOuvre(jour.annee, jour.mois, jour.jour))
+        return aucuneAction('t1_report_jour_non_ouvre', '§5.3 T1, C2 (Brow.X, 2026-11-10, point 14)');
+    }
+    // Mode (b) : brouillon T1 au passage de 11 h seulement ; un passage inconnu (null) n'est pas un accord.
+    if (code === 'T1' && e.contexte.mode === 'b' && e.contexte.passage !== '11h')
+      return exception(e.contexte.passage === '16h' ? 'brouillon_t1_a_16h' : 'brouillon_t1_hors_11h', '§4 bis.2 point 3, §5.3 T1');
+    let envoi = prochainEnvoi(maintenant, recuLe, code === 'T1');
+    if (
+      code === 'T1' &&
+      (!memeJourParis(envoi, maintenant) || minutesDansLaJournee(envoi) > ENLEVEMENT_AU_PLUS_TARD_MIN)
+    )
+      return exception('t1_apres_enlevement', '§5.3 T1, C2');
+    const { rangDansPassage: rang, plafondParPassage: plafond } = e.contexte;
+    if (rang !== null && plafond !== null && rang > plafond) {
+      envoi = prochainPassage(envoi, recuLe, code === 'T1');
+      // C14 : « T1 avant l'enlèvement inchangé » ; un report qui dépasse l'enlèvement est une exception, jamais un T1 du lendemain.
+      if (code === 'T1' && (!memeJourParis(envoi, maintenant) || minutesDansLaJournee(envoi) > ENLEVEMENT_AU_PLUS_TARD_MIN))
+        return exception('t1_apres_enlevement', '§5.3 T1, C14');
+    }
+    const actionsNonMessage = p.actions ?? [];
+    return fin({
+      route: p.route,
+      routeAujourdhui: bloqueAujourdhui ? 'exception' : p.route,
+      modele: MODELES[code],
+      codeMessage: code,
+      actions: actionsNonMessage,
+      motif: p.motif,
+      regle: p.regle,
+      urgente: false,
+      prenom: p.prenom ?? null,
+      variante: p.variante ?? null,
+      envoiAuPlusTot: envoi.toISOString(),
+    });
+  }
+
+  // L'objet porte-t-il un marqueur (R12 b) ?
+  function objetAMarqueur(objet: string): boolean {
+    const l = lire(objet);
+    return Object.values(l.familles).some(Boolean) || l.signaux.size > 0;
+  }
+}

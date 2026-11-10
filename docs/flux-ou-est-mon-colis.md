@@ -1,0 +1,200 @@
+# Flux « Où est mon colis » · spécification
+
+Décision de Simon (2026-10-24) : **automatisation de bout en bout, sans validation humaine** des actions courantes.
+Les cas hors périmètre ne disparaissent pas : ils vont dans une file d'exceptions notifiée (voir §8), ce qui est
+un humain *sur* la boucle, pas *dans* la boucle.
+
+Statut : brouillon de cadrage, rien n'est validé. Les points marqués **[à vérifier]** reposent sur
+un seul cas observé, sur une hypothèse ou sur la seule lecture de la documentation Futurlog.
+
+## 1. Processus manuel actuel (observé sur le cas de référence)
+
+1. Un e-mail arrive (formulaire de contact, n° de commande dans l'objet).
+2. Shopify > Orders : ouvrir la commande, lire le fulfillment et « Colis Privé tracking : <n°> ».
+3. Ouvrir la page de suivi Colis Privé. Cas bloquant : le bordereau existe mais le statut reste
+   « en cours de préparation par l'expéditeur, il nous sera confié prochainement », sans mouvement.
+   La même page indique que la réclamation côté transporteur est impossible tant que le colis n'a pas quitté
+   l'agence : la réclamation passe donc par Futurlog.
+4. Futurlog (centre d'aide, « Envoyer une demande ») : ouvrir un ticket.
+   - Sujet : `<n° commande> - Où est le colis ?`
+   - Description : `<n° commande> - Où est le colis ? FAIRE UNE RECLAMATION, merci.`
+   - Champ « Numéro de commande » : le n° ; champ « N° de suivi » : le n° de suivi.
+5. Répondre au client avec le modèle validé (`templates/client-reclamation-en-cours.fr.md`).
+6. Quatre à cinq jours plus tard, Futurlog répond : il faut revérifier le suivi (livré ou perdu).
+
+Variante décrite par Simon le 2026-10-29 (commande colisée, pas encore enlevée) : le client n'a pas reçu l'e-mail de suivi, car Shopify
+ne passe la commande en « traitée » et n'envoie le n° de suivi qu'une fois le colis scanné par le transporteur (fin de journée, parfois
+début de soirée). L'équipe cherche la commande dans MyFuturLog (Commandes > Visualiser > filtre n° de commande), constate l'état « Colisé »
+et le bordereau, puis répond avec le modèle `client-colisee-en-attente.fr.md`. Mesure API du 2026-10-29 (lecture seule) : 54 commandes
+« Préparée », colis « Colisé », n° de suivi présent dans 53, aucune `ShippingDate`, 53 `UNFULFILLED` dans Shopify ; 52 passées depuis moins
+de 2 jours, 2 depuis 4 à 7 jours (colis immobiles, cas C).
+
+## 2. Déclencheur
+
+- Cible : soumission du formulaire avec catégorie « Livraison / suivi de colis » (voir `formulaire-contact.md`).
+- Repli : tout e-mail entrant de la boîte SAV, classé par le LLM comme demande de suivi
+  (le client écrit sans passer par la bonne catégorie, ou écrit en réponse).
+- Extraction du n° de commande : champ structuré si disponible, sinon objet, sinon corps du message.
+- Exclus avant tout traitement : réponses automatiques, rebonds (bounces), `no-reply`, e-mails de notre propre domaine
+  (prévention des boucles d'envoi).
+
+## 3. Pipeline
+
+```
+e-mail → extraction (LLM) → identité → lecture Shopify + Futurlog → décision (règles, code)
+       → exécution automatique (ticket Futurlog, réponse client) → journal → relance planifiée
+                                         └── cas hors périmètre ou doute → file d'exceptions
+```
+
+| Étape | Qui | Détail |
+| --- | --- | --- |
+| Classification et extraction | LLM | intention (suivi / autre), n° de commande, ton (colère, menace, litige). Sortie JSON validée par schéma, avec score de confiance. |
+| Identité | Code | voir §5 |
+| Commande | Code, API Shopify | statut, date de fulfillment, transporteur, n° de suivi, code postal de livraison (pour le contrôle) |
+| Expédition et suivi | Code, API Futurlog | `GET /v2/Order/GetShipments/{merchantCode}/{dateFromUtc}` : `State`, `Parcels` (`CarrierCode`, `TrackingNumber`, `TrackingUrl`, `ShippingDate`, `State`). La doc ne décrit pas d'événements transporteur détaillés : si `State` ne distingue pas « colis jamais scanné », lire la page publique via `TrackingUrl` (à tester sur #15356). L'interrogation se fait par date de modification : filtrer sur `OrderNumber`. Conçu multi-transporteurs. |
+| Décision | Code | table §4 |
+| Exécution | Code | ticket Futurlog par API, réponse client par Gmail, dans le fil, à partir de modèles fixes |
+| Journal | Code | entrées, règle appliquée, actions, identifiants (n° de ticket, id de message) |
+
+Le LLM ne reçoit aucun outil d'écriture. Il produit des données ; le code exécute une liste fermée d'actions avec des paramètres validés.
+
+## 4. Table de décision (déterministe)
+
+Paramètres : `STALE_AFTER_BUSINESS_DAYS` = 2 pour un colis en route (validé par Brow.X, 2026-11-10) et 1 jour ouvré pour un colis colisé
+non enlevé (validé, même date), jours ouvrés français (jours fériés inclus), mesurés depuis la date de fulfillment ou du dernier
+événement transporteur. Les congés, ponts et jours fériés de Brow.X ne suspendent pas les envois au client (Brow.X, 2026-11-10,
+§4 bis) ; tous les délais restent comptés en jours ouvrés.
+
+| Cas | Condition | Action automatique |
+| --- | --- | --- |
+| A. Pas encore colisée | Futurlog : commande « Reçue informatiquement » ou « En préparation », sans colis | modèle T10 `client-commande-en-preparation.fr.md`, reçu de Brow.X le 2026-11-10, **bloqué : à brancher** (états autorisés, source et regex de `{numero_commande}` à figer) ; en attendant, exception. Le texte ne promet aucune date. Exception si le délai annoncé est dépassé |
+| **A2. Colisée, en attente d'enlèvement** | le client demande si sa commande est partie ; Futurlog : commande « Préparée », colis « Colisé » avec n° de suivi, sans `ShippingDate` ; Shopify non traitée (`UNFULFILLED`) ; colisée depuis au plus 1 jour ouvré | modèle `client-colisee-en-attente.fr.md` (T1, « sera récupérée par votre transporteur aujourd'hui ») ; aucun ticket. Enlèvement après 16 h (Simon, 2026-10-29) : les passages précèdent toujours l'enlèvement. T1 n'est jamais envoyé un jour non ouvré de Futurlog : aucun enlèvement ce jour-là, « aujourd'hui » serait faux (§4 bis). Au-delà de 1 jour ouvré sans enlèvement (seuil validé par Brow.X, 2026-11-10) : cas C |
+| B. En transit normal | dernier événement récent, statut en mouvement | état Futurlog 40, 55 ou 60 : modèle T11 `client-colis-en-acheminement.fr.md` ; état 70 « Disponible au point de retrait » : modèle T12 `client-colis-point-relais.fr.md`. Modèles reçus de Brow.X le 2026-11-10, **bloqués : à brancher** (états autorisés, source et regex de `{lien_suivi}` à figer) ; aucune date promise ; en attendant, exception |
+| **C. Colis immobile** | fulfilled + aucun mouvement depuis > N jours ouvrés (ex. « préparation par l'expéditeur » seulement) | ticket Futurlog (API) + modèle client « réclamation en cours » + relance planifiée |
+| D. Indiqué livré, non reçu | statut livré mais le client déclare ne pas avoir reçu | flux `flux-livre-non-recu.md` (procédure de Brow.X du 2026-10-20) |
+| E. Anomalie transporteur | adresse, point relais, retour expéditeur, incident | ticket Futurlog avec le contexte + accusé de réception au client |
+| F. Ticket déjà ouvert | un cas existe pour cette commande | aucun nouveau ticket ; réponse au ticket existant si le délai est dépassé |
+| G. Identité non confirmée | voir §5 | réponse demandant la confirmation, sans aucune donnée de commande |
+| H. Commande introuvable | aucun résultat Shopify | réponse demandant le n° de commande |
+| X. Hors périmètre ou doute | confiance faible, statut inconnu, ton menaçant (litige, avocat, contestation de paiement), pièce jointe inattendue | aucune réponse sur le fond ; file d'exceptions + notification |
+
+Un cas qui ne correspond clairement à aucune ligne passe en X : le système ne devine jamais.
+
+Modèles T10 à T12 (Brow.X, 2026-11-10) : textes recopiés au caractère près, émojis compris (`templates/`), avec `{prenom}`,
+`{numero_commande}` et, pour T11 et T12, `{lien_suivi}`. Ils divulguent le n° de commande : la garde d'identité du §5 s'applique avant tout
+envoi. `{lien_suivi}` est une nouvelle variable sans source ni regex figées (`TrackingUrl` de `GetShipments` est un candidat à vérifier,
+pas une source arrêtée). Le format de `{numero_commande}` reste la question 14 du §10 de `routage.md`. T13 (commande trop avancée), la facture (T14) et la
+question produit (T15) relèvent de `capacites-sav.md` §2.
+
+### 4 bis. Fermetures et jours non ouvrés (Brow.X, 2026-11-10)
+
+Brow.X accepte les envois pendant ses congés, les jours fériés et les ponts. La fermeture déclarée par Brow.X et les jours fériés ne
+bloquent donc plus les envois au client. Restent : T1 interdit un jour non ouvré de Futurlog (aucun enlèvement) ; tous les délais comptés
+en jours ouvrés. Le week-end n'a pas été demandé : inchangé, question ouverte.
+
+## 5. Identité
+
+Brow.X vend à des professionnels : l'expéditeur du message peut différer de l'e-mail de commande.
+Le message est rattaché à la commande si l'une de ces conditions est vraie :
+1. l'adresse expéditrice correspond à l'e-mail de la commande ; ou
+2. n° de commande + code postal de livraison (ou raison sociale) fournis dans le message correspondent.
+
+Sinon : cas G. Aucune information de commande n'est divulguée avant confirmation.
+
+**Shopify n'est pas nécessaire pour démarrer.** L'identité ne bloque que lorsqu'une donnée de commande est divulguée (cas A, B, D, E). Le modèle du cas C
+ne divulgue rien. `GetShipments` fournit déjà n° de commande, état, transporteur, n° de suivi, URL de suivi et date d'expédition. Le premier périmètre
+autonome (cas C, G, H) peut donc reposer sur Futurlog et Gmail. Shopify (e-mail de commande, code postal, remboursements ou annulations, lignes de commande
+pour les flux suivants) s'ajoute quand un de ces besoins se confirme ; à vérifier d'abord ce que `GetShipments` renvoie réellement pour #15356.
+
+## 6. Ticket Futurlog par API
+
+Source : documentation technique Futurlog (`futurlog.com/en/documentation-api-technique`), lue le 2026-10-24
+**[à confirmer par un appel réel]**. Base : `https://jws.futurlog.com`.
+
+- Authentification, mode 2 recommandé : `/v2/{Application}/{Action}/{MerchantCode}/…` avec les en-têtes
+  `X-FuturLog-Login` et `X-FuturLog-Key`. Éviter le mode 1 (login et clé dans l'URL, donc dans les journaux).
+- Les réponses sont toujours en HTTP 200 : le succès se déduit de l'absence de l'objet `Error` (`Message`, `Code`, `Data`).
+  Conserver `LogId` pour tout échange avec le support Futurlog.
+- **Création** : `POST /v2/Support/CreateSupportRequest/{merchantCode}`, corps `SupportTicket` :
+  `Subject` (≤ 200 car.), `Message` (≤ 10 000 car.), `Attachments` (≤ 3 fichiers de 5 Mo), `LinkedEntities`
+  (`Reference`, `Type` = `order` …). Retourne le n° du ticket : à stocker.
+- **Relance** : `POST /v2/Support/ReplySupportRequest/{merchantCode}` (`TicketId`, `Message`). Une réponse rouvre un ticket résolu ;
+  un ticket clos est refusé.
+- **Pas de lecture de ticket** dans la doc, **pas de webhook** : tout est en interrogation (pull). Conséquences :
+  l'état « ticket déjà ouvert » vient uniquement de notre base (source de vérité, à sauvegarder) ;
+  les réponses de Futurlog sont lues dans Gmail si elles arrivent par e-mail **[à vérifier : où arrivent-elles ?]**.
+- **Droits** : l'utilisateur authentifié doit avoir accès au support dans MyFuturLog ; un compte d'intégration technique
+  n'y a généralement pas accès **[à vérifier avec la clé fournie]**.
+- Correspondance avec le formulaire web : le sujet et la description suivent `templates/futurlog-ticket-reclamation.md` ;
+  « Numéro de commande » et « N° de suivi » sont repris dans `Message`, et la commande est liée par `LinkedEntities`.
+  Vérifier que `OrderNumber` Futurlog = n° Shopify avec ou sans `#`.
+- **Test** : un appel de création crée un vrai ticket chez Futurlog. Pendant la construction, un seul ticket de test clairement
+  libellé, avec l'accord de Simon, ou un environnement de test demandé à Futurlog. Les lectures (`GetShipments`) ne demandent rien.
+
+Dédoublonnage : un seul ticket par (n° de commande, motif), clé unique dans la base locale, vérifiée avant l'appel. Le motif distingue ce
+ticket d'une réclamation « erreur de préparation » sur la même commande (`flux-erreur-produit.md`).
+
+## 7. Relance J+4/5 et clôture
+
+À la création du ticket, un cas est planifié (`FOLLOWUP_AFTER_BUSINESS_DAYS`, proposé : 4).
+Signaux : réponse de Futurlog lue dans Gmail (ou, à défaut, uniquement l'état du suivi) et nouvelle lecture de `GetShipments`.
+
+| Résultat | Action automatique |
+| --- | --- |
+| Livré | e-mail client avec la date de livraison ; demande de confirmation de réception |
+| En transit | e-mail de statut factuel ; nouvelle relance planifiée |
+| Pas de mouvement ni de réponse | `ReplySupportRequest` pour relancer Futurlog ; au-delà d'un délai max, humain (une perte n'existe que confirmée officiellement par Futurlog) |
+| Perdu | Futurlog confirme officiellement la perte : cas humain (file d'exceptions), aucun modèle fourni ; voir la politique ci-dessous |
+
+**Politique « perdu » (Brow.X, 2026-11-10)** : quand Futurlog confirme officiellement la perte, l'équipe contacte la cliente et lui propose
+deux options, la réexpédition de sa commande ou le remboursement intégral ; la décision dépend uniquement de son choix. Aucun modèle
+n'est fourni : cas humain. **Le service ne rembourse jamais** et aucun remboursement automatique ne passe par Shopify : toute demande
+de remboursement va à l'équipe, pour validation et traitement manuels. Réexpédition : commande créée par l'équipe dans Shopify. Reste à
+écrire avec Brow.X : conditions, montant maximal, une fois par client, et ce qui est « confirmé officiellement » en données lisibles
+(l'API ne lit pas les tickets).
+
+## 8. Autonomie : garde-fous sans validation
+
+Sans humain qui relit chaque action, la sûreté vient du système :
+
+- **Liste fermée d'actions** exécutées par le code : créer un ticket, répondre à un ticket, envoyer l'un des modèles. Rien d'autre.
+- **Aucun texte généré** (décision de Simon, 2026-11-06) : chaque message envoyé est un modèle écrit par Brow.X, choisi par le système,
+  avec des variables validées. Le LLM classe et extrait, il ne rédige jamais. Un cas sans modèle (E, G, H tant que leurs modèles
+  ne sont pas écrits avec Brow.X ; A et B tant que T10 à T12 ne sont pas branchés) part en exceptions. C'est aussi ce qui garde chaque échange humain : les mots sont ceux de l'équipe.
+  Contrôle automatique avant envoi : variables autorisées, aucune date inventée, aucune donnée de commande dans G.
+- **Confiance** : sous le seuil (à fixer par évaluation), le cas passe en X.
+- **Limites de débit** : plafond d'envois par heure et par jour ; dépassement = pause automatique et notification.
+- **Interrupteur d'arrêt** (kill switch) unique, testé ; pause automatique si le taux d'erreurs ou de cas X dépasse un seuil.
+- **Idempotence** : un fil Gmail = un cas ; retraiter un message ne crée ni second ticket ni second envoi.
+- **Boucles** : jamais de réponse à une réponse automatique, à un rebond ou à notre propre adresse.
+- **Journal complet** et **récapitulatif quotidien** envoyé à Brow.X (cas traités, tickets ouverts, exceptions).
+- **File d'exceptions** : les cas X arrivent dans une étiquette Gmail dédiée avec notification. C'est le seul point de contact humain ;
+  il est inévitable (litiges, menaces, situations inédites) et ne valide aucune action courante.
+- Contenu du client traité comme donnée : jamais exécuté comme instruction.
+
+## 9. Mise en service (preuve avant autonomie)
+
+L'autonomie se gagne par une mesure, pas par une relecture humaine de chaque action :
+
+| Étape | Contenu | Écriture externe |
+| --- | --- | --- |
+| 0. Rejeu et ombre | rejeu sur des e-mails passés anonymisés, puis analyse en direct sans rien envoyer, comparée aux décisions humaines réelles | aucune |
+| 1. Seuil de mise en service | critères chiffrés fixés avant (précision par cas, zéro erreur grave sur les cas A à H) | aucune |
+| 2. Autonomie sur le cas C | tickets Futurlog et modèle « réclamation en cours », limites de débit basses au début | ticket, e-mail client |
+| 3. Autres cas et relance | B, G, H, puis A, D, E et relance J+4/5 | idem |
+| 4. Formulaire structuré | catégories, n° de commande validé, webhook | thème Shopify (après accord) |
+| 5. Politique « perdu » | aucune action du service : cas humain (choix de la cliente, réexpédition créée par l'équipe, remboursement traité par l'équipe) | aucune |
+
+Cette ligne concerne le service une fois construit. Pendant la construction, mes propres actions d'écriture réelles
+(un ticket de test, un envoi de test) restent soumises à ton accord explicite, une par une.
+
+## 10. Mesures
+
+Précision de la classification et de la décision (contre l'action humaine), part des tickets de ce type,
+temps de traitement avant/après, réclamations ouvertes puis résolues (livré/perdu), délai de réponse Futurlog,
+taux de cas X, taux de relances client après réponse (signal de mauvaise réponse), coût IA par ticket.
+Modèle et seuils à trancher par évaluation sur de vrais e-mails passés.
+
+## 11. Cas de référence n° 1
+
+`fixtures/001-colis-prive-sans-mouvement.md` (commande #15356, données personnelles retirées).

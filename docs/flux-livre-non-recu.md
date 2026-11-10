@@ -1,0 +1,120 @@
+# Flux « Commande non reçue déclarée livrée » · spécification
+
+Statut : brouillon. Procédure de Brow.X « Litiges de livraison », version consolidée du 2026-10-20 (elle reprend celle du 19 octobre
+et y ajoute le choix de l'attestation, la relance Futurlog et le contrôle du suivi), transmise par Simon le 2026-10-29 avec la précision
+de Myriam : les attestations sur l'honneur diffèrent d'un transporteur à l'autre. Quatrième flux. Remplace le cas D de
+`flux-ou-est-mon-colis.md`. Mêmes garde-fous que ce flux, §8.
+
+Réponses de Brow.X du 2026-11-10 (`propositions-brow-x.md` §D, numéros de nos points) appliquées ici : pièces transmises sans lecture
+(point 4), signature (point 5), « informée » (point 6), Mondial Relay (point 10). Dépendance : ce qui reste à l'équipe, dont la date de
+livraison et la signature du ticket, attend l'appel entre Simon et Cindy (point 9, rien n'est tranché ici).
+
+## 1. Périmètre
+
+| Message | Dans ce flux |
+| --- | --- |
+| « indiqué livré mais rien reçu », « livré avec signature mais je n'ai rien signé », « remis à quelqu'un d'autre » | oui, avec ou sans signature |
+| colis en transit, en retard | non : `flux-ou-est-mon-colis.md` (cas B, C) |
+| colis disponible en point relais (état 70, pas « Livré ») | non : `flux-ou-est-mon-colis.md` cas B, modèle T12 (bloqué : à brancher) |
+| colis Mondial Relay (`MRE`) indiqué livré mais non reçu | oui, mais sans e-mail B : exception humaine, motif `livre_non_recu_mondial_relay` (§3, étape 4) |
+| retour expéditeur | non : exceptions |
+| message ambigu, colère, menace, langue hors de fr, en, es, it, de | exceptions |
+
+Principes de Brow.X repris tels quels : jamais de ticket sans commande fiable, statut « Livré » vérifié et justificatifs ; un dossier par
+commande et incident, lié au fil Gmail ; jamais d'annonce de ticket, de remboursement ou de réexpédition avant qu'ils soient effectifs ;
+un refus du transporteur n'éteint pas les droits de la cliente (examen humain).
+
+## 2. Ce que disent les données (lecture seule, 2026-10-29)
+
+- `GetShipments` sur 30 jours : 1 758 commandes. Colis par transporteur : Mondial Relay `MRE_24R` 1 085 (62 %, livraison en point relais),
+  Colis Privé `CPR_72A` 188, UPS 164, Chronopost 142 (`CHR_18P`, `CHR_13P`, `CHR_RTE`, `CHR_AER`), Colissimo 98, GLS 28 (`GLS_DEU` 27,
+  `GLS_DFR` 1), DHL 26, `ENL_COL` 3. **Aucun DPD.** L'attestation générique couvre les transporteurs hors GLS, DPD et Mondial Relay ; Mondial Relay (62 %) n'a plus
+d'e-mail B (point 10 de Brow.X, 2026-11-10, §3 étape 4), donc ce flux n'automatise plus la majorité des colis.
+- 2 commandes à plusieurs colis en 30 jours.
+- Champs d'un colis : `CarrierCode`, `TrackingNumber`, `TrackingUrl`, `State`, `StateCode` (90 = Livrée), `ShippingDate`. **Ni date de
+  livraison ni information de signature.**
+- Shopify : le suivi d'une commande vient de Futurlog (même transporteur, même n°). `deliveredAt` n'est rempli que pour UPS (1 sur
+  7 transporteurs testés) ; Shopify nomme DHL « TRANSPORT ». Le code transporteur se lit donc dans Futurlog.
+
+## 3. Étapes et autonomie
+
+| Étape de la procédure | Service | Condition |
+| --- | --- | --- |
+| 1. Détecter | classification `livre_non_recu` | sinon autre flux ou exceptions |
+| 2. N° de commande | n° lu dans le message ou le fil ; à défaut, proposition à valider en ombre : l'e-mail de l'expéditeur correspond à une seule commande livrée sur 30 jours (lecture de « avec certitude ») | sinon e-mail A, `EN_ATTENTE_NUMERO_COMMANDE`, une seule fois par fil. N° erroné ou introuvable après l'e-mail A : `A_VERIFIER`, jamais de second e-mail A |
+| 3. Vérifier le suivi | `GetShipments` : un seul colis, `StateCode` 90 ; Shopify : la commande existe et correspond au client | identité selon `flux-ou-est-mon-colis.md` §5, sinon exceptions. Plusieurs colis, code inconnu ou données contradictoires : humain (`A_VERIFIER`). Autre état : table du §1 |
+| 4. Choisir l'attestation | table du §5 | modèle absent ou transporteur incertain : envoi bloqué, humain. **DPD (`DPD_*`, `DPC_*`)** : exception `attestation_dpd_incomplete` tant que Brow.X n'a pas envoyé le formulaire complet (point 16), comme le fait le routeur. **Mondial Relay (`CarrierCode` `MRE_*`)** : pas d'e-mail B ni de version point relais (Brow.X ne la veut pas, point 10, 2026-11-10). Brow.X attend un ticket Futurlog qui ouvre une réclamation auprès de Mondial Relay. Tant que le point 9 (date de livraison et signature du ticket) n'est pas tranché, ce cas est une exception humaine, motif `livre_non_recu_mondial_relay` ; le texte du ticket n'est pas écrit |
+| 5. E-mail B | modèle (T7) avec l'attestation choisie, `DOCUMENTS_DEMANDES` | une seule fois par dossier, même si le client réécrit. T7 devient actif après ombre pour les transporteurs connus autres que Mondial Relay ; la note « bloquant pour la mise en service » est levée (l'e-mail est le canal : décision de Simon du 2026-11-06, confirmée par Brow.X au point 4, 2026-11-10) |
+| 6. Contrôler les justificatifs | **humain** : fiche de validation (présence des pièces reçues, lien de suivi, date de livraison et signature à saisir si l'API ne les donne pas), puis valide, demande ce qui manque ou clôt. Ce que l'humain valide encore à cette étape (date, signature) dépend du point 9, en attente | aucune pièce jointe n'est ouverte ni lue, ni par le LLM ni par une personne (point 4, 2026-11-10) ; colis retrouvé : clôture sans ticket |
+| 7. Ticket Futurlog | `CreateSupportRequest` dès la validation, pièces jointes sans ouverture (`Attachments`, 3 fichiers de 5 Mo au plus), `TICKET_FUTURLOG_OUVERT` | une seule fois par (commande, motif). Si Futurlog répond que les documents sont incomplets : intervention humaine. Plus de 3 pièces ou plus de 5 Mo : humain, sans fusion (fusionner obligerait à ouvrir les fichiers). Format d'envoi des pièces non testé (ticket de test à autoriser par Simon) |
+| 8. Relance | §6 | — |
+| 9. Décision | réponse de Futurlog lue par l'humain : favorable et validée → e-mail C envoyé par le service ; refusée, contestée ou ambiguë → humain | jamais de refus automatique au client |
+| 10. Clôture | humain, après remboursement ou réexpédition effectifs. Réexpédition : Brow.X crée la commande de remplacement dans Shopify, comme au flux 3 (Simon, 2026-10-29) ; le service n'écrit aucune commande | — |
+
+La validation humaine de l'étape 6 découle des données, pas d'un choix : le ticket exige la date de livraison et la signature, que l'API
+ne donne pas (date dans Shopify pour UPS seulement, signature jamais, §2) ; la procédure demande des validations humaines et interdit de
+passer les pièces d'identité à une IA. Comme au flux 3, le ticket part dès la validation, sans seconde action.
+Pièce d'identité (point 4, Brow.X, 2026-11-10) : demandée seulement en cas de colis perdu ou de contestation de livraison.
+La procédure ne prévoit aucun e-mail au client à l'ouverture du ticket : le service n'en envoie pas. La demande de pièces manquantes
+n'a pas de modèle : elle reste humaine.
+
+## 4. États (noms de Brow.X)
+
+`EN_ATTENTE_NUMERO_COMMANDE` → `SUIVI_A_VERIFIER` → `DOCUMENTS_DEMANDES` → (`DOCUMENTS_INCOMPLETS`) → `TICKET_FUTURLOG_OUVERT` →
+`EN_ATTENTE_TRANSPORTEUR` → (`RELANCE_FUTURLOG_EFFECTUEE`) → `INDEMNISATION_ACCEPTEE` ou `INDEMNISATION_REFUSEE` → `CLOTURE`.
+`A_VERIFIER` : toute étape bloquée (humain).
+
+Champs du dossier : commande, fil Gmail, transporteur, n° et lien de suivi, statut constaté avec date et heure de vérification, attestation
+envoyée (nom et version), ticket et date d'ouverture, accusé automatique, réponse de fond, date de relance, décision, validation, résolution,
+date de clôture. Aucune donnée personnelle au-delà de ce que la base garde déjà (références, pas de pièces).
+
+## 5. Choix de l'attestation
+
+| `CarrierCode` | Pièce jointe (`templates/pieces-jointes/`) |
+| --- | --- |
+| `GLS_*`, `GLD_*` (nom de GLS dans `GetCarriers`) | `attestation-non-reception-gls.pdf` |
+| `DPD_*`, `DPC_*` | `attestation-non-reception-dpd.pdf`, tant que Brow.X n'a pas envoyé le formulaire complet (point 16) : exception `attestation_dpd_incomplete`, aucun envoi |
+| `MRE_*` (Mondial Relay) | aucune : pas d'e-mail B, exception humaine `livre_non_recu_mondial_relay` (§3, étape 4) |
+| autre code connu (`CPR`, `UPS`, `CHR`, `COL`, `DHL`) | `attestation-non-reception-generique.pdf` |
+| code inconnu (`ENL_COL`…), absent, ou plusieurs colis | aucune : envoi bloqué, humain |
+
+Jamais l'attestation générique pour DPD ou GLS, jamais un formulaire DPD ou GLS pour un autre transporteur. Les trois fichiers sont les
+annexes A, B et C de la procédure, extraits tels quels (métadonnées vidées). L'annexe B est le même formulaire GLS que celui joint au flux 3, que Brow.X retire du flux 3 dans le principe (`flux-erreur-produit.md` §8, point 3).
+
+## 6. Relance Futurlog
+
+Règle de Brow.X : au 4e jour ouvré après l'ouverture (jours fériés français exclus), sans réponse de fond (l'accusé automatique ne compte
+pas), une relance dans le ticket existant (`ReplySupportRequest`, modèle `futurlog-livre-non-recu-relance.md`) ; annulée si Futurlog a
+répondu ; si rien ne suit, alerte à l'équipe.
+
+**Dépendance** : l'API ne lit pas les tickets et les réponses partent vers l'e-mail de l'utilisateur API (`capacites-sav.md` §6). Tant
+que l'utilisateur API dédié n'a pas la boîte SAV pour e-mail, le service ne voit ni l'accusé ni la réponse : au 4e jour ouvré, il alerte
+l'humain au lieu de relancer à l'aveugle. Le format de l'accusé automatique est à relever sur un premier ticket réel. Délai de l'alerte
+après la relance : non fixé par Brow.X, 4 jours ouvrés par défaut.
+
+## 7. Données personnelles
+
+Attestations signées et pièces d'identité : jamais dans le dépôt, les journaux ni le LLM (règle de Brow.X pour les pièces d'identité,
+étendue à toute pièce jointe). Elles restent dans Gmail et ne partent que vers le ticket Futurlog, jointes sans être ouvertes : personne
+ne les lit, ni l'IA ni l'équipe (point 4, Brow.X, 2026-11-10). L'accord RGPD (`rgpd/accord-sous-traitance.md`) en tient compte depuis le 2026-11-10, à valider par Brow.X.
+
+## 8. Modèles
+
+- Client : `templates/client-livre-non-recu-numero.fr.md` (A), `client-livre-non-recu-verifications.fr.md` (B),
+  `client-livre-non-recu-litige-accepte.fr.md` (C).
+- Futurlog : `templates/futurlog-livre-non-recu.md` (ticket), `futurlog-livre-non-recu-relance.md` (relance).
+- Attestations : §5.
+
+Textes utilisés tels que fournis (décision de Simon, 2026-10-29). Points pour le rendez-vous de livraison : `tasks/todo.md`.
+Signature de tous les e-mails, clients et Futurlog : « L'équipe Brow.X Professionnel » (point 5, Brow.X, 2026-11-10). T7 : « Nous revenons
+vers vous dès que nous avons du nouveau. » remplace « Nous vous tiendrons informée. » (point 6) ; « via le canal sécurisé indiqué » reste.
+
+**Langues (Simon, 2026-11-10)** : messages compris en français, anglais, espagnol, italien et allemand ; e-mails A et B toujours en
+français (modèles de Brow.X). Autre langue : exception (§1).
+
+## 9. Tests de recette (liste de Brow.X)
+
+N° absent ou erroné ; livraison avec ou sans signature ; DPD, GLS, autres transporteurs ; Mondial Relay (exception humaine, aucun e-mail B) ;
+documents jugés incomplets par Futurlog (humain) ; plusieurs colis ; attestation manquante ; colis
+retrouvé ; échec API ; accusé automatique seul ; relance au 4e jour ouvré ; réponse avant relance ; indemnisation acceptée ou refusée.
+Rejeu sur les e-mails passés, puis mode ombre, comme les autres flux.

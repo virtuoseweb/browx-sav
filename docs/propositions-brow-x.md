@@ -1,0 +1,389 @@
+# Propositions à soumettre à Brow.X
+
+Statut : brouillon du 2026-11-06. Deux points bloquent la mise en service d'un e-mail client chacun (`tasks/todo.md`, section « Pour le rendez-vous de livraison »).
+Un message par proposition, une seule question par message (`AGENTS.md`, leçons actives).
+
+## A. Pièce d'identité (flux 4, e-mail B)
+
+**Problème.** L'e-mail B demande une copie de pièce d'identité « via le canal sécurisé indiqué » (`templates/client-livre-non-recu-verifications.fr.md:24`).
+Aucun canal n'existe : les clientes l'enverraient par e-mail, et le service lit cette boîte.
+
+**Recommandation.** Option qui n'ajoute ni sous-traitant ni interface.
+
+1. Ne jamais la demander d'avance. Elle n'est demandée que si Futurlog ou le transporteur l'exige pour son enquête.
+2. Une personne de l'équipe Brow.X la demande, dans le fil de la cliente. Jamais le service. Le ticket Futurlog existe alors déjà.
+3. Méthode : réponse dans le fil, vers la boîte SAV dédiée (déjà en place). Le versement à Futurlog se fait par un canal à confirmer (MyFuturLog ou réponse à
+   l'e-mail de Futurlog) : `ReplySupportRequest` n'accepte aucune pièce jointe (`flux-erreur-produit.md` §5), donc le ticket ouvert par l'API ne suffit pas.
+   Cybermalveillance conseille de marquer la copie en inscrivant par-dessus le motif, la date et le destinataire, et cite le service
+   https://filigrane.beta.gouv.fr (https://www.cybermalveillance.gouv.fr/tous-nos-contenus/fiches-reflexes/usurpation-identite-que-faire).
+   Proposition sans source : demander aussi de masquer les zones inutiles à l'enquête.
+4. Jamais transmise au LLM. Le message qui la contient est traité par l'humain, la pièce jointe n'est ni lue ni extraite.
+5. Conservation : exception à la règle « Gmail reste l'archive » (`flux-erreur-produit.md` §6, `flux-livre-non-recu.md` §7). La personne qui l'a demandée
+   la supprime de Gmail, corbeille comprise, une fois transmise à Futurlog et le dossier clos, puis note « pièce reçue le …, transmise le … » (dans la base,
+   à défaut dans le journal du dossier). Même règle si une cliente l'envoie sans qu'on la lui demande. Aucune durée n'est citée d'une source officielle :
+   celle-ci est une règle de prudence proposée, à valider.
+
+**Phrase de remplacement de la puce** (le reste de l'e-mail B est inchangé). La puce actuelle est sous « Si le colis reste introuvable, merci de nous transmettre : »
+et se lit de travers dans la liste. La puce « Une copie recto verso d’une pièce d’identité… » est supprimée et la phrase est placée seule, après la dernière puce (celle de l'attestation) :
+
+```
+Inutile de nous envoyer une pièce d’identité pour le moment : si le transporteur en exige une, un membre de notre équipe vous la demandera personnellement.
+```
+
+**Limites.** Un e-mail n'est pas un canal confidentiel : le risque reste faible parce que la demande est rare et décidée par une personne.
+Non confirmé :
+- le canal de versement de la pièce à Futurlog (MyFuturLog ou réponse à son e-mail) ;
+- Futurlog et les transporteurs acceptent-ils une copie marquée ? Le guide de France Travail signale que certains organismes peuvent refuser un document filigrané
+  s'il gêne la lisibilité ou le QR code (https://www.francetravail.fr/candidat/soyez-vigilants/filigrane-facile--un-nouveau-ser.html) ;
+- l'accès à la boîte SAV (personnes nommées, validation en deux étapes) ;
+- le repérage d'une pièce envoyée sans demande : non résolu. Piste à valider, non écrite : traiter toute pièce jointe d'image ou de PDF reçue dans ce flux comme une exception.
+
+**Options écartées.**
+
+- Dépôt chez un prestataire (espace de partage sécurisé) : un sous-traitant de plus à déclarer, un compte et un coût, pour un cas rare.
+  La suppression resterait à faire à la main.
+- Page de dépôt maison : une interface, exclue en V1 (`architecture.md` §2), hébergée hors Vercel Hobby (usage commercial exclu), avec une maintenance
+  de sécurité disproportionnée pour des données sensibles.
+
+**Hors service tant que Brow.X n'a pas validé.** L'e-mail B du flux 4 n'est pas envoyé par le service.
+
+**Message à Brow.X**
+
+```
+Bonjour Cindy,
+
+Pour un colis indiqué livré mais non reçu, nous proposons de ne plus demander la pièce d'identité dans l'e-mail de vérifications.
+Nous la demanderions seulement si Futurlog ou le transporteur l'exige.
+Une personne de votre équipe la demanderait alors à la cliente, par e-mail.
+Elle serait supprimée dès qu'elle est transmise et le dossier clos.
+
+À la place de la demande, l'e-mail se terminerait par : « Inutile de nous envoyer une pièce d’identité pour le moment : si le transporteur en exige une, un membre de notre équipe vous la demandera personnellement. »
+
+Êtes-vous d'accord ?
+```
+
+## B. Attestation du flux 3 (erreur de produit)
+
+**Problème.** L'e-mail n° 1 joint le formulaire GLS de non-réception de colis (`attestation-honneur-gls.docx`) : la cliente y déclare ne pas avoir reçu son colis,
+alors qu'elle l'a reçu, et il engage envers GLS France sous l'article 441-7 du code pénal. Le transporteur est souvent un autre que GLS.
+
+**Recommandation.** Remplacer par une attestation de non-conformité de commande : produit reçu différent, quantité ou conditionnement incorrect, article manquant.
+Champs : nom, n° de commande, date de réception, produit commandé, produit reçu ou manquant, déclaration, engagement à conserver le produit reçu jusqu'à la décision,
+« Fait à / Le / Signature ». Aucune menace pénale ni nom de transporteur ; pied de page « Modèle à valider par Brow.X ».
+Fichiers : `templates/pieces-jointes/attestation-non-conformite-commande.md` (source) et `.pdf` (A4, même mise en forme que l'annexe C, sans nom d'auteur).
+
+Après validation, il restera à changer le libellé de l'e-mail n° 1 (« attestation sur l'honneur de non-détention du produit », `templates/client-erreur-produit-justificatifs.fr.md:23`)
+et la note de ce modèle, qui renvoie au `.docx` GLS. Ces fichiers ne sont pas modifiés ici.
+
+**Limites.** Brow.X voudra peut-être une mention de sanction pour la valeur de la déclaration : décision à lui laisser. La politique publique exige aussi une copie de pièce
+d'identité avec l'attestation et une réclamation sous 24 h (`tasks/todo.md`) : hors de cette proposition.
+
+**Hors service tant que Brow.X n'a pas validé.** L'e-mail n° 1 du flux 3 n'est pas envoyé par le service.
+
+**Message à Brow.X**
+
+```
+Bonjour Cindy,
+
+Le formulaire joint pour les erreurs de produit est celui de GLS pour un colis non reçu.
+Il ne convient pas : la cliente a bien reçu son colis.
+
+Nous avons préparé une attestation adaptée, en pièce jointe.
+Elle déclare que la commande n'est pas conforme et que la cliente garde le produit reçu.
+Elle ne contient aucune menace de sanction.
+
+Pouvez-vous valider cette attestation ?
+```
+
+## C. Questions pour la suite (2026-11-06)
+
+Décisions de Simon (2026-11-06) :
+- la liste part en un seul e-mail, en remplacement des messages A et B et de la règle « une question par message » pour cette fois ;
+- pièce d'identité : Brow.X considère l'e-mail comme le canal sécurisé ; « canal sécurisé » sert à rassurer ;
+- aucune demande laissée à l'équipe, sauf les demandes de remboursement ; quand le service n'est pas sûr de la route, il pose la
+  demande de précision ouverte T9 (à reporter dans `docs/routage.md`, qui réserve encore T9 au message pas clair, arbitrage 15) ;
+- une seule adresse d'équipe : le support client `info@browxprofessionnel.com` (remis en cause par sa réponse 15, section D) ;
+- l'e-mail est écrit à la première personne (« je ») et vouvoie Cindy.
+
+Question 4 : transmission sans lecture des pièces par `CreateSupportRequest` (`Attachments`, 3 fichiers de 5 Mo au plus,
+`docs/flux-ou-est-mon-colis.md:105`), format d'envoi non testé ; elle remplace la proposition A (« le service ne transmet pas la
+pièce ») si Brow.X accepte, et l'accord RGPD (`docs/rgpd/accord-sous-traitance.md`) est à réécrire en conséquence.
+Joindre `templates/pieces-jointes/attestation-non-conformite-commande.pdf` (question 3).
+
+Bonjour Cindy,
+
+J'avance sur le service client automatique. Pour la suite, j'ai besoin de vos réponses sur les points ci-dessous. Pour chacun : le problème en une phrase, puis ce que j'ai besoin de savoir. Une réponse courte suffit.
+
+**1. Vos réponses types**
+- Problème : en relisant les réponses de l'équipe sur trois mois, presque chacune est écrite à la main, différemment à chaque fois. Le service n'envoie que vos textes : sans réponse type, la demande revient à l'équipe. C'est le cas aujourd'hui d'environ deux messages sur trois.
+- Ce que j'ai besoin de savoir : pouvez-vous m'envoyer les réponses types que l'équipe utilise, même si elle les adapte ? Si vous n'en avez pas, une réponse pour ces cas suffit : commande en préparation, colis en route, colis au point relais, commande trop tard pour être annulée ou modifiée, demande de facture, question sur un produit.
+
+**2. Quand une demande n'est pas claire**
+- Problème : quand le service n'est pas sûr de comprendre la demande, il demande une précision au client, une seule fois, avec vos mots, jamais avec un questionnaire.
+- Ce que j'ai besoin de savoir : la phrase que l'équipe utilise quand le client ne dit pas ce qui ne va pas, quand il parle d'un produit sans dire lequel, et quand il ne donne pas son numéro de commande.
+
+**3. Attestation pour une erreur de produit**
+- Problème : quand une cliente reçoit le mauvais produit, l'e-mail lui fait signer le formulaire GLS « je n'ai pas reçu mon colis ». C'est faux puisqu'elle l'a reçu, et le colis vient souvent d'un autre transporteur.
+- Ce que j'ai besoin de savoir : acceptez-vous de le remplacer par l'attestation jointe (« le produit reçu n'est pas celui commandé ») ?
+
+**4. Pièce d'identité (colis indiqué livré mais non reçu)**
+- Problème : l'e-mail demande la pièce d'identité « via le canal sécurisé indiqué », mais aucun canal n'est indiqué. Je propose que la cliente réponde simplement à l'e-mail. Le service joint alors ses documents au ticket Futurlog, sans les ouvrir : personne ne les lit, ni l'IA ni l'équipe.
+- Ce que j'ai besoin de savoir : cela vous convient-il ? Et dans quels cas le transporteur exige-t-il vraiment la pièce d'identité ?
+
+**5. Signature**
+- Problème : les e-mails sont signés de trois façons : « L'équipe Brow.X Professionnel », « L'équipe service client » et « Le service client ».
+- Ce que j'ai besoin de savoir : quelle signature mettre en bas de tous les e-mails ?
+
+**6. « informée »**
+- Problème : deux e-mails disent « nous vous tiendrons informée », au féminin, alors que certains clients sont des hommes.
+- Ce que j'ai besoin de savoir : puis-je écrire « nous revenons vers vous dès que nous avons du nouveau » ?
+
+**7. Délai avant de réclamer à Futurlog**
+- Problème : il faut une règle claire pour décider qu'un colis est bloqué.
+- Ce que j'ai besoin de savoir : ces délais vous conviennent-ils ? 2 jours ouvrés sans mouvement pour un colis en route, 1 jour ouvré pour un colis prêt mais pas encore enlevé.
+
+**8. Colis perdu**
+- Problème : quand Futurlog confirme qu'un colis est perdu, il faut savoir quoi proposer au client. Le remboursement reste traité par l'équipe.
+- Ce que j'ai besoin de savoir : quand renvoyer la commande, et quand la rembourser ?
+
+**9. Ce qui reste à l'équipe**
+- Problème : le service traite les demandes lui-même et, quand il n'est pas sûr, il demande une précision au client (point 2). Seules les demandes de remboursement restent à l'équipe, plus quelques cas où une personne doit décider :
+  - une réaction à un produit (irritation, allergie) ;
+  - une menace juridique (avocat, litige, opposition bancaire) ;
+  - une conversation que l'équipe a déjà reprise ;
+  - un client dont l'adresse e-mail ne fonctionne plus ;
+  - les photos d'une erreur de produit, à vérifier avant tout renvoi ;
+  - un colis livré non reçu, car votre modèle de ticket demande la date de livraison et la signature, que le service ne peut pas lire automatiquement.
+- Ce que j'ai besoin de savoir : cette liste vous convient-elle ? Pour le colis livré non reçu, puis-je ouvrir le ticket sans la date et la signature quand le service ne les a pas ?
+
+**10. Point relais**
+- Problème : l'e-mail « livré mais non reçu » demande de vérifier chez les voisins et dans la boîte aux lettres, alors que 62 % des colis sont livrés en point relais.
+- Ce que j'ai besoin de savoir : voulez-vous une version de cet e-mail pour les points relais ?
+
+**11. Langues**
+- Problème : environ un message sur six n'est pas en français (anglais, espagnol, puis italien et allemand), et presque tous les colis GLS partent en Allemagne. Vos e-mails n'existent qu'en français.
+- Ce que j'ai besoin de savoir : pouvez-vous me donner vos e-mails en anglais et en espagnol, et en allemand pour l'Allemagne ? Sinon, le service répond-il en français ?
+
+**12. Délai de 24 h pour une erreur de produit**
+- Problème : votre politique demande une réclamation sous 24 h, mais l'e-mail ne le dit pas au client.
+- Ce que j'ai besoin de savoir : faut-il l'ajouter ?
+
+**13. Rétractation d'un colis encore en route**
+- Problème : une cliente veut parfois renvoyer une commande qu'elle n'a pas encore reçue.
+- Ce que j'ai besoin de savoir : faut-il lui dire de ne pas aller chercher le colis, pour qu'il revienne tout seul ?
+
+**14. Fermetures**
+- Problème : le service ne doit pas annoncer de délais pendant que l'équipe est fermée.
+- Ce que j'ai besoin de savoir : vos dates de congés et de ponts prévues.
+
+**15. Adresse de l'équipe**
+- Problème : le service ne doit jamais répondre automatiquement à l'équipe. Je retiens une seule adresse : info@browxprofessionnel.com.
+- Ce que j'ai besoin de savoir : l'équipe répond-elle aux clients uniquement depuis cette adresse ?
+
+**16. Formulaire DPD**
+- Problème : dans le formulaire DPD fourni, l'adresse de retour est restée vide.
+- Ce que j'ai besoin de savoir : pouvez-vous m'envoyer la version complète ?
+
+**17. « deux options »**
+- Problème : l'e-mail de retour annonce « deux options », puis donne trois tarifs selon le pays.
+- Ce que j'ai besoin de savoir : puis-je écrire « Les frais de retour dépendent de votre pays : » ?
+
+Merci beaucoup,
+Simon
+
+## D. Réponses de Brow.X (Cindy, reçues le 2026-11-10)
+
+Texte transmis par Simon, conservé tel quel (typographie et émojis compris), sauf les questions recopiées qui sont retirées. Les
+numéros de Cindy suivent l'e-mail à 18 points : son 15 est notre 14, et ainsi de suite. Pièce jointe de sa réponse :
+`docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf`, « Attestation sur l'honneur de non détention des
+produits » (coordonnées d'exemple et `XXX` surlignés, signature « quasiment identique à celle de la carte d'identité »). C'est un
+document source, pas une pièce envoyable. **Rattachement à confirmer** : son texte (« ne pas avoir reçu les produits de la commande »)
+est celui d'une non-réception ; « le modèle en pièce jointe » du point 3 peut désigner ce PDF ou notre
+`attestation-non-conformite-commande.pdf`.
+
+**1. Réponses types**
+
+1. Commande en cours de préparation :
+
+```
+Bonjour [Prénom],
+
+Merci pour votre commande et votre confiance ! 💗
+
+Votre commande n° [Numéro] est actuellement en cours de préparation par notre équipe logistique.
+
+Vous recevrez très prochainement un email contenant votre numéro de suivi dès son expédition.
+
+Belle journée à vous !
+
+L'équipe Brow.X Professionnel ✨
+```
+
+2. Colis en cours d'acheminement :
+
+```
+Bonjour [Prénom],
+
+Bonne nouvelle ! 💗
+
+Votre commande n° [Numéro] a bien été préparée et remise au transporteur. Elle est actuellement en cours d'acheminement vers sa destination.
+
+Vous pouvez suivre son évolution ici : [Lien de suivi].
+
+Nous vous souhaitons une belle réception et vous remercions encore pour votre confiance !
+
+L'équipe Brow.X Professionnel ✨
+```
+
+3. Colis disponible au point relais :
+
+```
+Bonjour [Prénom],
+
+Bonne nouvelle ! Votre commande n° [Numéro] est disponible dans votre point relais. 📦
+
+Nous vous invitons à la récupérer dès que possible, en respectant le délai de garde indiqué par le transporteur.
+
+Vous pouvez consulter les informations de retrait ici : [Lien de suivi].
+
+Merci pour votre confiance et belle découverte de vos produits !
+
+L'équipe Brow.X Professionnel ✨
+```
+
+4. Commande trop avancée pour être annulée ou modifiée :
+
+```
+Bonjour [Prénom],
+
+Merci pour votre message ! 💗
+
+Votre commande n° [Numéro] étant déjà à un stade avancé de préparation ou d'expédition, nous ne sommes malheureusement plus en mesure de l'annuler ou de la modifier.
+
+Merci pour votre compréhension et votre confiance.
+
+L'équipe Brow.X Professionnel ✨
+```
+
+5. Demande de facture :
+
+```
+Bonjour [Prénom],
+
+Merci pour votre message ! 💗
+
+Vous trouverez en pièce jointe la facture correspondant à votre commande n° [Numéro].
+
+Nous restons à votre disposition si vous avez besoin d'informations complémentaires.
+
+Belle journée à vous !
+
+L'équipe Brow.X Professionnel ✨
+```
+
+6. Question concernant un produit :
+
+```
+Bonjour [Prénom],
+
+Merci pour l'intérêt que vous portez à nos produits et à notre boutique Brow.X Professionnel ! 💗
+
+Notre équipe reviendra vers vous dès que possible afin de répondre à votre demande et de vous apporter toutes les informations nécessaires.
+
+En attendant, n'hésitez pas à consulter notre blog Brow.X Professionnel, où vous retrouverez de nombreux conseils, nos nouveautés, des recommandations ainsi que des informations sur les spécificités et l'utilisation de nos produits selon vos prestations.
+
+Merci pour votre patience et votre confiance !
+
+Belle journée à vous ✨
+
+L'équipe Brow.X Professionnel
+```
+
+**2. Demande pas claire**
+
+```
+Bonjour [Prénom]
+Merci pour votre message !
+Afin de mieux vous aider, pourriez-vous préciser votre demande et nous indiquer le produit concerné ou votre numéro de commande, si nécessaire ?
+Merci pour votre retour !
+L'équipe Brow.X Professionnel
+```
+
+**3. Attestation pour une erreur de produit** : « Remplacer par le modèle en pièce jointe. »
+
+**4. Pièce d'identité** : « C'est okay pour nous, dans le cas ou futurlog nous fait un retour comme quoi les documents de sont pas
+complets il y aura une intervention humaine. Demande de la pièce identité dans les suivants : Colis perdu(s) // Contestation de
+livraison »
+
+**5. Signature** : « L'équipe Brow.X Professionnel »
+
+**6. « informée »** : « Yes " nous revenons vers vous dès que nous avons du nouveau » »
+
+**7. Délais avant réclamation** : « Okay. 2 jours ouvrés sans mouvement pour un colis en route, 1 jour ouvré pour un colis prêt mais
+pas encore enlevé. »
+
+**8. Colis perdu** : « Lorsque Futurlog confirme officiellement la perte d'un colis, nous devons contacter la cliente pour lui
+proposer deux options : la réexpédition de sa commande dans les meilleurs délais ; le remboursement intégral de sa commande. La
+décision dépend uniquement du choix de la cliente. Important : Aucun remboursement ne doit être effectué automatiquement via Shopify.
+Toute demande de remboursement doit être transmise à notre équipe pour validation et traitement manuel. »
+
+**9. Ce qui reste à l'équipe** : « A valider avec toi par téléphone. je suis dispo jusqu'à midi en semaine. »
+
+**10. Point relais** : « Non pas nécessaire. Un ticket doit être fait à futur blog pour ouvrir une réclamation à mondial relay. »
+(« futur blog » : Futurlog.)
+
+**11. Langues** : « L'agent IA doit être capable de comprendre et d'analyser les messages des clientes en français, anglais, espagnol
+et italien. Cependant, toutes les réponses doivent être générées en français, quelle que soit la langue utilisée par la cliente, afin
+de faciliter le suivi des conversations et des dossiers SAV par notre équipe. C'est possible ? »
+
+**12. Délai pour une erreur de produit** : « 24-48h après réception du colis »
+
+**13. Rétractation d'un colis encore en route** : « En cas de rétractation d'une commande déjà expédiée, la procédure dépend du
+transporteur : Mondial Relay : La cliente doit laisser son colis au point relais sans le récupérer afin qu'il nous soit
+automatiquement retourné. Autres transporteurs : La cliente peut refuser la livraison ou retourner son colis via notre portail de
+retour. Les frais de retour sont à sa charge. Remboursement : Le remboursement sera effectué uniquement après réception du colis dans
+notre entrepôt et vérification de son état. Les frais d'expédition initiaux ne sont pas remboursés, le service de livraison ayant
+déjà été effectué, sous réserve des dispositions légales applicables. Important : Aucun remboursement automatique via Shopify. Le
+traitement doit être effectué par notre équipe. »
+
+**14. Fermetures** (son 15) : « On peut générer les emails même IA meme pendant les congés/ jours fériés / ponts »
+
+**15. Adresse de l'équipe** (son 16) : « On ne répond pas au client seulement via cette adresse email: info@browxprofessionnel.com. »
+
+**16. Formulaire DPD** (son 17) : pas de réponse.
+
+**17. « deux options »** (son 18) : « Je reviens vers toi. Oui, les frais de retour dépendent du pays de livraison : France : 5,99 € ;
+Union européenne (hors France) : 7,99 € ; International (hors UE) : 25 €. Ces frais sont à la charge de la cliente et seront déduits
+du montant du remboursement. »
+
+## E. Fiche d'appel avec Cindy (point 9, avant midi en semaine)
+
+Ce que ses réponses laissent ouvert, dans l'ordre d'importance. Une réponse courte par point suffit.
+
+1. **Ce qui reste à l'équipe.** La liste du point 9, plus trois cas apparus dans ses réponses : la question sur un produit (son modèle
+   6 dit « Notre équipe reviendra vers vous »), le colis perdu (la cliente choisit réexpédition ou remboursement) et la rétractation
+   d'un colis déjà expédié. Ces cas restent-ils à l'équipe ?
+2. **Colis livré non reçu.** « Futurlog accepte-t-il un ticket "livré non reçu" sans date ni signature, en retrouvant lui-même la
+   preuve de livraison auprès du transporteur ? » Même question pour le ticket de réclamation Mondial Relay (point 10).
+   - Oui : le ticket part seul (n° de commande, n° de suivi, transporteur, pièces de la cliente) ; ce cas sort de la liste de l'équipe,
+     qui garde seulement les réponses de Futurlog (« documents incomplets », point 4).
+   - Non : le cas reste à l'équipe, qui saisit date et signature avant l'envoi, en attendant un lecteur du lien de suivi
+     (`capacites-sav.md` §3, point 8).
+   Pour Mondial Relay, le ticket demande-t-il aussi l'attestation et la pièce d'identité ?
+3. **Attestation jointe.** Le modèle « non détention des produits » sert-il à l'erreur de produit (point 3) ou au colis non reçu ?
+   Sa signature doit ressembler à celle de la carte d'identité : faut-il alors la pièce d'identité pour une erreur de produit ?
+4. **Adresses de l'équipe.** L'équipe répond-elle aux clients depuis d'autres adresses que info@browxprofessionnel.com ? Lesquelles ?
+5. **Délai d'erreur de produit.** Phrase à ajouter à l'e-mail : « Merci de nous signaler toute erreur dans les 24 à 48 h suivant la
+   réception de votre colis. » Cela vous convient-il ?
+6. **Textes manquants.** Colis perdu (réexpédition ou remboursement) et rétractation d'un colis en route : m'envoyez-vous le texte de
+   l'e-mail, ou l'équipe répond-elle elle-même ?
+7. **Réclamation en cours.** « afin de rester informée de toute évolution » devient-il « afin de suivre toute évolution de la
+   livraison » ?
+8. **Facture.** Où l'équipe récupère-t-elle la facture PDF d'une commande ?
+9. **Lien de suivi.** Le lien des modèles « en route » et « point relais » est-il celui du transporteur, ou celui de l'e-mail
+   d'expédition Shopify ?
+10. **Week-end.** Le service peut-il aussi envoyer le samedi et le dimanche ?
+11. **Formulaire DPD.** La version complète, avec l'adresse de retour.
+
+Pour information, sans question : le service comprend aussi l'allemand (colis GLS vers l'Allemagne) et répond toujours en français
+avec vos modèles ; la politique de remboursement s'applique telle que vous l'avez écrite (Simon, 2026-11-10).
