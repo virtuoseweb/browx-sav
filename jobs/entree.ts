@@ -17,18 +17,22 @@
 // contexte.ticketF1Ouvert       false : aucun ticket en ombre
 // canal                         formulaire si le premier message de l'unité vient du formulaire Shopify ; reponse_dans_fil si
 //                               l'équipe a écrit avant l'unité ; sinon email
-// categorie                     champ catégorie du formulaire (eval/extract.ts, parserFormulaire), sinon null
+// categorie                     champ catégorie du formulaire (eval/extract.ts, parserFormulaire), sinon null. Un libellé inconnu,
+//                               ou le format actuel (champ n° présent) sans catégorie, donne formulaireNonConforme : jobs/passage.ts
+//                               en fait l'exception formulaire_non_conforme sans router (le type Exclusion mène au silence)
 // objet                         objet du premier message de l'unité ; '' pour un formulaire (R12 a : objet de formulaire exclu)
-// messages                      unité classée (R1) : messages du client après le dernier message de l'équipe qui les précède,
-//                               historique cité et signature retirés ; pour un formulaire, champ n° de commande puis message
-// texteMasque                   '' : NON LU. Dérogation à la règle : connectors/gmail.ts ne garde pas le HTML quand un text/plain
-//                               existe, et la valeur prudente (non vide) enverrait chaque fil en exception texte_masque, sans
-//                               rien mesurer. La consigne à l'IA reste lue par le lexique et par instruction_detectee de A et B.
-//                               À lever avant l'autonomie (R2.1).
+// messages                      unité classée (R1) : messages du client après le dernier message de l'équipe qui les précède, hors
+//                               notifications, listes et messages Futurlog s'il en reste un autre (eval/extract.ts, exclusionDuMessage) ;
+//                               seule une citation finale est retirée (retirerCitationFinale), jamais la signature (R12 c : un « PS »
+//                               reste lu) ; pour un formulaire, champ n° de commande puis message
+// texteMasque                   blocs masqués du HTML des messages de l'unité sans text/plain (connectors/gmail.ts) ; un message
+//                               avec text/plain n'en a pas : le connecteur ne garde pas son HTML (limite, R2.1)
 // piecesJointes                 messages de l'unité qui portent une pièce (connectors/gmail.ts)
 // imagesEnLigneKo               [] : taille non lue ; le routeur désactive CLOS pour cette raison (R12 d, CLOS_ACTIF)
-// exclusion                     [SPAM] dans l'objet, puis eval/extract.ts (futurlog, notification, liste de diffusion)
-// expediteur.adresseBrowX       false : un message d'une adresse Brow.X compte comme message de l'équipe, jamais dans l'unité (R11 b)
+// exclusion                     [SPAM] dans l'objet, puis eval/extract.ts (futurlog, notification, liste de diffusion) quand le fil
+//                               n'a aucun autre message client
+// expediteur.adresseBrowX       false : un message d'une adresse Brow.X, ou au libellé SENT, compte comme message de l'équipe,
+//                               jamais dans l'unité (R11 b)
 // expediteur.authentifie        false (prudent) : Authentication-Results n'est pas lu (R13 a, question 21) ; aucune voie 1 d'identité
 // expediteur.replyToDifferent   e-mail libre : Reply-To présent et différent du From ; formulaire : false (le Reply-To est l'identité)
 // expediteur.nomAffichage       nom du From d'un e-mail libre ; null pour un formulaire (expéditeur shopify.com)
@@ -39,18 +43,20 @@
 // A, B                          sorties des classifieurs ; null si en échec (exception classification_absente)
 // commandes                     n° cités : Shopify par nom et Futurlog relu dans le passage (commandeLue, table plus bas)
 // autresCommandes               Shopify, même e-mail sur 60 jours, état Futurlog du passage (autreCommande)
-// numerosConnusBase             [] : la base ne garde pas l'adresse du demandeur (minimisation) ; R4 non lu, limite de l'ombre
+// numerosConnusBase             n° extraits des décisions du même demandeur (haché) sur 60 jours, et des autres fils du même
+//                               demandeur dans le passage (R4) ; lus par jobs/passage.ts
 // historiqueEnvois              [] : aucun envoi automatique en ombre
-// doublons                      fils du même demandeur et de même intention A dans le passage (R4, R11 e), calculerDoublons
+// doublons                      fils du même demandeur, du même n° (ou sans n°) et de même intention A dans le passage (R4, R11 e),
+//                               calculerDoublons ; aucun tant que l'expéditeur n'est pas authentifié (le routeur rattacherait en silence)
 // corroboration                 false (prudent) : R13 c non lu
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
-import { normaliserEspaces, stripQuoted, stripSignature } from '../core/anonymize.ts';
+import { normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
 import type {
-  AutreCommande, Canal, CommandeLue, Entree, Exclusion, Expediteur, Message, SortieClassifieur,
+  AutreCommande, Canal, CommandeLue, Entree, Exclusion, Expediteur, Message, Sortie, SortieClassifieur,
 } from '../core/route/types.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, exclusionDuMessage, parserFormulaire } from '../eval/extract.ts';
 import type { Observation, VueColis } from '../store/db.ts';
@@ -72,6 +78,9 @@ export function estAdresseBrowX(adresse: string, boite: string): boolean {
   return a === b || (!WEBMAILS.has(domaine(b)) && domaine(a) === domaine(b));
 }
 
+// Message de l'équipe : adresse Brow.X, ou envoyé depuis la boîte (libellé SENT), alias d'un autre domaine compris.
+const deLEquipe = (m: MessageGmail, boite: string): boolean => estAdresseBrowX(m.de.adresse, boite) || m.labelIds.includes('SENT');
+
 // --- Analyse du fil ---
 
 export type Ecart = 'vide' | 'propre_adresse' | 'rebond' | 'reponse_automatique';
@@ -84,9 +93,11 @@ export interface FilAnalyse {
   categorie: string | null;
   objet: string;
   messages: Message[];
+  texteMasque: string;
   piecesJointes: number;
   exclusion: Exclusion | null;
   formulaireIllisible: boolean;
+  formulaireNonConforme: boolean;
   demandeur: string; // Reply-To du formulaire, From sinon (R4) ; en mémoire seulement, jamais journalisé
   expediteur: Expediteur;
   humain: boolean;
@@ -95,15 +106,70 @@ export interface FilAnalyse {
 
 export type AnalyseFil = { type: 'ecarte'; raison: Ecart } | { type: 'retenu'; fil: FilAnalyse };
 
-const nettoyer = (brut: string): string => stripSignature(stripQuoted(normaliserEspaces(brut)));
+// --- Citation finale (R12 c) ---
+
+const citee = (l: string): boolean => /^\s*>/.test(l);
+const assembler = (lignes: string[]): string =>
+  lignes.map((l) => l.replace(/[ \t]+$/g, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
+// Seule une citation finale sort du message : un suffixe que stripQuoted (core/anonymize.ts) efface en entier (en-tête
+// « a écrit », « De : … Envoyé : », « Original message », ou lignes « > »), et où, après la première ligne « > », toute ligne
+// non vide est citée. Un en-tête sans « > » (Outlook) vaut jusqu'à la fin, comme avant. Un texte non cité écrit après une
+// citation reste dans le message, la citation avec lui ; la signature n'est jamais retirée (« PS : annulez-la » reste lu).
+// stripQuoted lit au plus six lignes après un en-tête : une fenêtre de sept lignes dit si une ligne en ouvre un.
+export function retirerCitationFinale(texte: string): string {
+  const lignes = texte.replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lignes.length; i++) {
+    const l = lignes[i]!;
+    if (l.trim() === '' || (!citee(l) && stripQuoted(lignes.slice(i, i + 7).join('\n')) !== '')) continue;
+    const suffixe = lignes.slice(i);
+    if (stripQuoted(suffixe.join('\n')) !== '') continue;
+    const premiere = suffixe.findIndex(citee);
+    if (premiere >= 0 && suffixe.slice(premiere).some((x) => x.trim() !== '' && !citee(x))) continue;
+    return assembler(lignes.slice(0, i));
+  }
+  return assembler(lignes);
+}
+
+const nettoyer = (brut: string): string => retirerCitationFinale(normaliserEspaces(brut));
+
+// --- Contrat du formulaire (§2 étape 1, V1) ---
+
+const LIBELLE = /^\s*([^:\n]{1,60}):\s*(.*)$/; // forme d'une ligne « libellé : » de parserFormulaire (eval/extract.ts)
+
+// Champ d'une ligne « libellé : », lu par parserFormulaire lui-même (sa table de libellés est privée à eval/) avec une sonde :
+// un libellé inconnu est versé dans le champ précédent (le nom « a ») ; le libellé message absorbe la suite (plus d'e-mail).
+function champSonde(ligne: string): 'message' | 'commande' | 'categorie' | 'connu' | null {
+  const r = parserFormulaire(`Nom: a\n${ligne} x\nE-mail: e\nMessage: m`);
+  if (r === null) return 'message';
+  if (r.nom !== null && r.nom.startsWith('a\n')) return null;
+  if (r.commande !== null) return 'commande';
+  return r.categorie !== null ? 'categorie' : 'connu';
+}
+
+// Non conforme : une ligne « libellé : » inconnue avant le message (parserFormulaire la fusionnerait dans le champ précédent,
+// jusqu'à la recopier dans l'unité), ou le format actuel (champ n° de commande présent) sans catégorie. Les anciens formulaires
+// et les formulaires étrangers n'ont ni n° ni catégorie (docs/formulaire-contact.md) : ils restent conformes.
+export function formulaireNonConforme(corps: string): boolean {
+  let commande = false;
+  for (const ligne of corps.replace(/\r\n?/g, '\n').split('\n')) {
+    if (!LIBELLE.test(ligne)) continue;
+    const champ = champSonde(ligne);
+    if (champ === null) return true;
+    if (champ === 'message') break;
+    if (champ === 'commande') commande = true;
+  }
+  return commande && !parserFormulaire(corps)?.categorie;
+}
 
 // Texte d'un message de l'unité. Formulaire : le champ n° est remis devant le message pour que le routeur et A et B le lisent
 // (le routeur ne lit le n° que dans le texte). Formulaire illisible : texte vide, jamais le corps brut (nom, téléphone).
-function texteDuMessage(m: MessageGmail): { texte: string; illisible: boolean } {
-  if (!estFormulaire(m)) return { texte: nettoyer(m.texte), illisible: false };
+function texteDuMessage(m: MessageGmail): { texte: string; illisible: boolean; nonConforme: boolean } {
+  if (!estFormulaire(m)) return { texte: nettoyer(m.texte), illisible: false, nonConforme: false };
   const f = parserFormulaire(m.texte);
-  if (!f) return { texte: '', illisible: true };
-  return { texte: nettoyer(`${f.commande ? `Commande : ${f.commande}\n` : ''}${f.message}`), illisible: false };
+  if (!f) return { texte: '', illisible: true, nonConforme: false };
+  const texte = nettoyer(`${f.commande ? `Commande : ${f.commande}\n` : ''}${f.message}`);
+  return { texte, illisible: false, nonConforme: formulaireNonConforme(m.texte) };
 }
 
 const EXCLUSIONS_TRANSMISES: readonly string[] = ['futurlog', 'notification', 'liste_diffusion'];
@@ -111,10 +177,13 @@ const EXCLUSIONS_TRANSMISES: readonly string[] = ['futurlog', 'notification', 'l
 export function analyserFil(fil: FilGmail, boite: string): AnalyseFil {
   const ms = fil.messages;
   if (ms.length === 0) return { type: 'ecarte', raison: 'vide' };
-  const equipe = ms.map((m) => estAdresseBrowX(m.de.adresse, boite));
+  const equipe = ms.map((m) => deLEquipe(m, boite));
   if (equipe.every(Boolean)) return { type: 'ecarte', raison: 'propre_adresse' };
-  // Rebonds et réponses automatiques ne sont pas des demandes : ils ne forment jamais l'unité.
-  const clients = ms.map((m, i) => !equipe[i] && !estRebond(m) && !estReponseAutomatique(m));
+  // Rebonds et réponses automatiques ne sont pas des demandes : ils ne forment jamais l'unité. Notifications, listes et
+  // messages Futurlog non plus, tant qu'il reste un autre message client ; sinon le fil est jugé sur eux (exclusion).
+  const candidats = ms.map((m, i) => !equipe[i] && !estRebond(m) && !estReponseAutomatique(m));
+  const demandes = candidats.map((x, i) => x && exclusionDuMessage(ms[i]!) === null);
+  const clients = demandes.includes(true) ? demandes : candidats;
   const c = clients.lastIndexOf(true);
   if (c < 0) return { type: 'ecarte', raison: ms.some((m, i) => !equipe[i] && estRebond(m)) ? 'rebond' : 'reponse_automatique' };
   // R1 : messages du client postérieurs au dernier message de l'équipe qui précède le dernier message du client. Une réponse
@@ -141,9 +210,11 @@ export function analyserFil(fil: FilGmail, boite: string): AnalyseFil {
       categorie,
       objet,
       messages: unite.map((m, k) => ({ texte: textes[k]!.texte, recuLe: new Date(m.date).toISOString() })),
+      texteMasque: unite.map((m) => m.texteMasque).filter(Boolean).join('\n'),
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
       exclusion,
       formulaireIllisible: textes.some((x) => x.illisible),
+      formulaireNonConforme: textes.some((x) => x.nonConforme),
       demandeur,
       expediteur: {
         adresseBrowX: false,
@@ -232,8 +303,9 @@ export function etatFuturlog(expeditions: ExpeditionFuturlog[] | undefined): Eta
   return {
     etat: e.codeEtat === 6 || etatsColis.length === 0 ? e.codeEtat : Math.min(...etatsColis),
     etatsColis,
-    // Colisé (flux-ou-est-mon-colis.md, A2) : au moins un colis, et chaque colis porte déjà son n° de suivi.
-    colise: e.colis.length > 0 && e.colis.every((c) => c.numeroSuivi !== null),
+    // Colisé (routage.md §3.1, flux-ou-est-mon-colis.md A2) : au moins un colis, chaque colis porte son n° de suivi et
+    // aucun n'a encore de ShippingDate (la date se pose à l'enlèvement).
+    colise: e.colis.length > 0 && e.colis.every((c) => c.numeroSuivi !== null && c.dateExpedition === null),
   };
 }
 
@@ -295,7 +367,7 @@ export interface LecturesCommande {
 // numero                     n° cité, normalisé
 // etat, etatsColis           Futurlog relu dans le passage (etatFuturlog) ; 0 si illisible, avec etatRelu = false
 // carrierCode                CarrierCode commun à tous les colis, sinon null
-// colise                     Futurlog : au moins un colis, tous avec n° de suivi
+// colise                     Futurlog : au moins un colis, tous avec n° de suivi et sans ShippingDate
 // ageColisageMinJO           jours ouvrés depuis la première vue colisée (borne basse vraie) ; null si non colisée
 // ageColisageMaxJO           jours ouvrés depuis la dernière vue non colisée, connue au seul passage qui voit le colisage ;
 //                            sinon null (historique_colisage_insuffisant) : la base ne garde pas la dernière vue non colisée
@@ -315,7 +387,7 @@ export interface LecturesCommande {
 // annulee                    Shopify cancelledAt, ou état Futurlog 6
 // commandeIncomplete         true (prudent) : « incomplète ou stock insuffisant » non lu (R10)
 // articleRecuEgalLigneCommandee  true (prudent) : l'article reçu n'est pas extrait par A et B (R10)
-// casEnregistre              lu en base (R11 f)
+// casEnregistre              lu en base sur les n° extraits des autres fils (R11 f), ou n° cité par un autre fil du passage
 // emailIdentique             e-mail de la commande égal à l'adresse du demandeur
 export function commandeLue(l: LecturesCommande): CommandeLue {
   const exp = l.expeditions?.length === 1 ? l.expeditions[0]! : null;
@@ -384,19 +456,25 @@ export function autreCommande(s: CommandeShopify, expeditions: ExpeditionFuturlo
 export interface CandidatDoublon {
   filId: string;
   demandeur: string;
+  numero: string | null; // n° de A normalisé ('#15400') : le routeur exige qu'il soit le n° retenu ; null = absence de n°
   intention: string | null; // intention de A ; null (A en échec) : jamais groupé
+  authentifie: boolean; // R13 a ; faux : jamais groupé
   recuLe: number;
 }
 
-// Même demandeur et même intention dans le passage : l'élu est le plus récent par dernier message (à égalité, l'id le plus grand).
+// Clé du doublon (R11 e, routage.md définition) : demandeur, n° ou absence, intention A. null : jamais groupé. Un expéditeur
+// non authentifié n'est pas groupé : le routeur rattacherait l'élu en silence (aucune_action) au lieu d'une exception.
+export const cleDoublon = (c: CandidatDoublon): string | null =>
+  c.demandeur === '' || c.intention === null || !c.authentifie ? null : JSON.stringify([c.demandeur, c.numero, c.intention]);
+
+// Même clé dans le passage : l'élu est le plus récent par dernier message (à égalité, l'id le plus grand).
 export function calculerDoublons(candidats: CandidatDoublon[]): Map<string, Entree['doublons']> {
   const sortie = new Map<string, Entree['doublons']>();
   for (const c of candidats) {
-    const groupe = candidats.filter(
-      (o) => c.demandeur !== '' && c.intention !== null && o.demandeur === c.demandeur && o.intention === c.intention,
-    );
+    const cle = cleDoublon(c);
+    const groupe = cle === null ? [c] : candidats.filter((o) => cleDoublon(o) === cle);
     const elu = groupe.reduce((a, b) => (b.recuLe > a.recuLe || (b.recuLe === a.recuLe && b.filId > a.filId) ? b : a), c);
-    sortie.set(c.filId, { autresFils: Math.max(0, groupe.length - 1), elu: elu.filId === c.filId });
+    sortie.set(c.filId, { autresFils: groupe.length - 1, elu: elu.filId === c.filId });
   }
   return sortie;
 }
@@ -413,6 +491,7 @@ export interface ParametresEntree {
   commandes: Record<string, CommandeLue>;
   autresCommandes: AutreCommande[];
   doublons: Entree['doublons'];
+  numerosConnusBase: string[];
 }
 
 export function construireEntree(p: ParametresEntree): Entree {
@@ -433,7 +512,7 @@ export function construireEntree(p: ParametresEntree): Entree {
     categorie: f.categorie,
     objet: f.objet,
     messages: f.messages,
-    texteMasque: '',
+    texteMasque: f.texteMasque,
     piecesJointes: f.piecesJointes,
     imagesEnLigneKo: [],
     exclusion: f.exclusion,
@@ -457,9 +536,22 @@ export function construireEntree(p: ParametresEntree): Entree {
     B: p.B,
     commandes: p.commandes,
     autresCommandes: p.autresCommandes,
-    numerosConnusBase: [],
+    numerosConnusBase: p.numerosConnusBase,
     historiqueEnvois: [],
     doublons: p.doublons,
     corroboration: false,
+  };
+}
+
+// Exception décidée par le passage sans le routeur (lecture en échec répétée, formulaire non conforme) : même forme qu'une
+// sortie du routeur, aucune action, aucun message.
+export function exceptionHorsRouteur(motif: string, regle: string): Sortie {
+  return {
+    route: 'exception', routeAujourdhui: 'exception', modele: null, codeMessage: null, actions: [], urgente: false, motif, regle,
+    prenom: null, variante: null, envoiAuPlusTot: null,
+    diagnostic: {
+      etape: 'passage', sansClassifieur: true, numerosStricts: [], numeroRetenu: null, numeroFaible: false, familles: [], signaux: [],
+      identiteConfirmee: null,
+    },
   };
 }

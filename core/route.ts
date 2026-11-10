@@ -456,16 +456,30 @@ export function router(e: Entree): Sortie {
     // après T9 ; sinon il reste une exception. Le bloc T9 plus bas garde les contrôles du §4 point 4.
     const joignable = JOIGNABLES_APRES_T9.includes(A.intention) || JOIGNABLES_APRES_T9.includes(B.intention);
     const unSeulManque = A.precisionRequise ?? B.precisionRequise;
+    // Une lecture livre_non_recu dans une divergence reste à l'équipe (liste du point 9), quels que soient les manques : si elle
+    // est juste, la reprise mène à T6 ou T7, interdits après T9 (C11).
+    if (A.intention !== B.intention && (A.intention === 'livre_non_recu' || B.intention === 'livre_non_recu'))
+      return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
     if ((A.precisionRequise === null) !== (B.precisionRequise === null)) {
       if (!joignable) return exception('precision_divergente', '§4 point 7');
       manqueT9 = unSeulManque!.manque;
       doute = 'precision_divergente';
     } else if (deuxManques) {
-      // Modèle unique (Brow.X, 2026-11-10, point 2) : deux manques différents restent un message pas clair. T6 parle de
-      // non-réception et ne vaut que si A et B retiennent livre_non_recu : un seul des deux, T9 demande le n°.
-      manqueT9 = A.precisionRequise!.manque === B.precisionRequise!.manque ? A.precisionRequise!.manque : 'objet_de_la_demande';
+      // Modèle unique (Brow.X, 2026-11-10, point 2) : le même manque déclaré par A et B est un message pas clair. T6 parle de
+      // non-réception et ne vaut que si A et B retiennent livre_non_recu ; un seul des deux est sorti plus haut.
+      if (A.precisionRequise!.manque === B.precisionRequise!.manque) {
+        manqueT9 = A.precisionRequise!.manque;
+      } else {
+        // Deux manques différents : même critère que les autres doutes, une lecture joignable après T9.
+        if (!joignable) return exception('manques_differents', '§4 point 7');
+        manqueT9 = 'objet_de_la_demande';
+        doute = 'manques_differents';
+      }
     } else {
       if (A.intention !== B.intention || A.sousType !== B.sousType) {
+        // A = B livre_non_recu, sous-types différents : même motif que la divergence d'intention plus haut.
+        if (A.intention === 'livre_non_recu')
+          return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
         if (!joignable) return exception('divergence_ab', '§2 étape 5, §4 point 7');
         manqueT9 = 'objet_de_la_demande';
         doute = 'divergence_ab';
@@ -485,10 +499,11 @@ export function router(e: Entree): Sortie {
     articlesCites = [...A.articlesCites, ...B.articlesCites];
     passagesAB = [...A.passages, ...B.passages];
     // Catégorie du formulaire × intention (§3.2).
-    if (e.canal === 'formulaire' && e.categorie !== null && !t9) {
+    // Un libellé hors du jeu fermé est une entrée hors contrat, même quand T9 est candidate ; seule l'incompatibilité est un doute.
+    if (e.canal === 'formulaire' && e.categorie !== null) {
       const compat = COMPATIBLES_NORMALISES.get(plier(e.categorie));
       if (compat === undefined) return exception('categorie_inconnue', '§2 étape 1, §3.2 jeu fermé');
-      if (compat !== 'toutes' && !compat.includes(intention)) {
+      if (!t9 && compat !== 'toutes' && !compat.includes(intention)) {
         if (!joignable) return exception('categorie_incompatible', '§3.2');
         manqueT9 = 'objet_de_la_demande';
         doute = 'categorie_incompatible';
@@ -572,6 +587,8 @@ export function router(e: Entree): Sortie {
     // plusieurs familles (message mixte, §2.1), reste un veto.
     const bloquante = etrangeres.find((f) => !FAMILLES_ADMISES_T9.includes(f));
     if (bloquante !== undefined || etrangeres.length > 1) return exception(`veto_${bloquante ?? etrangeres[0]}`, '§2.1');
+    // L'unité reclassée garde le message d'origine : la reprise relirait la même intention, sans flux après T9 (C11).
+    if (!JOIGNABLES_APRES_T9.includes(intention)) return exception(`veto_${etrangeres[0]}`, '§2.1, C11');
     doute = `veto_${etrangeres[0]}`;
     return demanderPrecision('objet_de_la_demande');
   }
@@ -779,11 +796,19 @@ export function router(e: Entree): Sortie {
     t9Candidat = true; // R9 : la lecture d'urgence tourne pour tout candidat T9
     // C6 : T9 est exempt de C6, mais « n° introuvable » (étape 3) reste une exception.
     if (numeroRetenu !== null && e.commandes[numeroRetenu] === undefined) return exception('numero_introuvable', 'C6, §2 étape 3');
+    // §4 bis.1 « Information déjà donnée » : jamais demander un n° que le message donne.
+    if (manque === 'numero_commande' && numeroRetenu !== null) return exception('precision_numero_deja_donne', '§4 bis.1, §4 point 7');
     if (e.fil.modeleDejaEnvoye === 'T9') return exception('seconde_t9_interdite', '§4 point 5');
     if (e.fil.messagesSortants > 0) return exception('t9_pas_premier_envoi', '§5.3 T9');
     // Vetos du §2.1 et signaux de R8 : la santé d'abord (liste du point 9), puis seules les familles que la reprise peut
     // lever passent (point 9) ; livré non reçu, non.
     if (familles.sante || signauxEffectifs().has('sante')) return exception('veto_sante', '§4 point 4, §5.3 T9');
+    // Sous-types de R8, lus chez A et chez B (en divergence, un seul peut le porter) : le lexique peut manquer le signal.
+    const sousTypeR8 = [e.A?.sousType, e.B?.sousType].find(
+      (st) => st === 'portail_en_echec' || st === 'article_en_trop' || st === 'colis_vide',
+    );
+    if (sousTypeR8 === 'portail_en_echec') return exception('sous_type_portail_en_echec', 'R8 parcours_deja_tente, §5.3 T9');
+    if (sousTypeR8 !== undefined) return exception(`sous_type_${sousTypeR8}`, 'R8 veto par les données, §5.3 T9');
     const bloquantes = famillesActives.filter((f) => !FAMILLES_ADMISES_T9.includes(f));
     if (bloquantes.length > 0 || famillesActives.length > 1 || livreNonRecu || signauxEffectifs().size > 0)
       return exception('veto_t9', '§5.3 T9');

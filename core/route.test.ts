@@ -1053,15 +1053,17 @@ describe('revue : A = B livre_non_recu avec precision_requise (§2 étape 5, §4
 });
 
 describe('revue : T9 hors de ses conditions (§4, §5.2 C6, C11, R4)', () => {
-  // Point 9 : T6 parle de non-réception et ne vaut que si A et B retiennent livre_non_recu ; un seul des deux : le service
-  // n'est pas sûr, T9 demande le n° (variante numero_commande).
-  it('un seul des deux retient livre_non_recu avec le manque numero_commande : T9 numero_commande, jamais T6', () => {
+  // T6 parle de non-réception et ne vaut que si A et B retiennent livre_non_recu ; un seul des deux : le livré non reçu reste
+  // à l'équipe (liste du point 9, revue du 2026-11-10), T6 et T7 étant interdits après T9 (C11).
+  it('un seul des deux retient livre_non_recu avec le manque numero_commande : exception divergence_livre_non_recu, ni T6 ni T9', () => {
     const s = avec('r156', (e) => {
-      e.A = { ...e.A!, intention: 'livre_non_recu', precisionRequise: { manque: 'numero_commande' } };
-      e.B = { ...e.B!, intention: 'suivi_colis', precisionRequise: { manque: 'numero_commande' } };
+      texte(e, "Bonjour, j'ai un souci avec ma commande. Merci de revenir vers moi.", ["j'ai un souci avec ma commande"]);
+      e.A = { ...e.A!, intention: 'livre_non_recu', numero: null, precisionRequise: { manque: 'numero_commande' } };
+      e.B = { ...e.B!, intention: 'suivi_colis', numero: null, precisionRequise: { manque: 'numero_commande' } };
     });
-    assert.equal(s.codeMessage, 'T9');
-    assert.equal(s.variante, 'numero_commande');
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'divergence_livre_non_recu');
+    assert.equal(s.codeMessage, null);
   });
   it('fil T9 doublon non élu : rattaché sans réponse (étape 6 bis)', () => {
     const s = avec('r156', (e) => {
@@ -1140,13 +1142,17 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
   it('precision_divergente : le manque déclaré devient la variante', () => {
     t9(
       avec('r054', (e) => {
-        e.A = { ...e.A!, precisionRequise: { manque: 'numero_commande' } };
+        e.A = { ...e.A!, precisionRequise: { manque: 'produit_concerne' } };
       }),
-      'numero_commande',
+      'produit_concerne',
     );
   });
-  it('manques_differents : deux manques déclarés (r160) : T9', () => {
-    t9(router(entreeDe('r160').entree), 'objet_de_la_demande');
+  it('manques_differents : deux manques déclarés, une lecture joignable (r160, B suivi_colis) : T9, la règle nomme le doute', () => {
+    const s = avec('r160', (e) => {
+      e.B = { ...e.B!, intention: 'suivi_colis' };
+    });
+    t9(s, 'objet_de_la_demande');
+    assert.match(s.regle, /manques_differents/);
   });
   it('categorie_incompatible : catégorie Partenariat avec un suivi (r148) : T9', () => {
     t9(router(entreeDe('r148').entree), 'objet_de_la_demande');
@@ -1245,6 +1251,148 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
     const s = avec('r139', (e) => texte(e, `${e.messages[0]!.texte} Je me suis trompée, je n'ai pas reçu le reste.`));
     assert.equal(s.route, 'exception');
     assert.equal(s.motif, 'veto_autoErreur');
+  });
+});
+
+// Revue du point 9 (constats 1 à 7) : un doute ne mène à T9 que si la reprise peut aboutir (§4 point 7, table du §4.1).
+describe('revue du point 9 : doutes sans reprise possible, jamais T9', () => {
+  const exceptionSansT9 = (s: Sortie, motifAttendu: string): void => {
+    assert.equal(s.route, 'exception', `${s.motif} (${s.regle})`);
+    assert.equal(s.motif, motifAttendu);
+    assert.equal(s.codeMessage, null);
+  };
+  // Constat 1 : veto admis (une seule famille), mais intention concordante hors JOIGNABLES_APRES_T9.
+  it('erreur_preparation avec la non-réception seule : exception veto_nonReception (T4 interdit après T9)', () => {
+    const s = avec('r139', (e) =>
+      texte(e, "Bonjour, je n'ai pas reçu le lot de 50 commandé, commande #20043", ['reçu le lot de 50 commandé']),
+    );
+    assert.deepEqual(s.diagnostic.familles, ['nonReception']);
+    exceptionSansT9(s, 'veto_nonReception');
+  });
+  it('livre_non_recu avec l\'auto-erreur seule : exception veto_autoErreur (T6 et T7 interdits après T9)', () => {
+    const s = avec('r054', (e) => {
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, intention: 'livre_non_recu' };
+    });
+    assert.deepEqual(s.diagnostic.familles, ['autoErreur']);
+    exceptionSansT9(s, 'veto_autoErreur');
+  });
+  // Constat 2 : un sous-type de R8, porté par A ou par B, bloque T9 comme dans la table.
+  it('veto admis et sous-type portail_en_echec (A = B) : exception sous_type_portail_en_echec', () => {
+    const s = avec('r054', (e) => {
+      texte(e, "Bonjour, je n'ai pas reçu le coffret et je souhaiterais l'échanger. Commande #18860.", ['le coffret et je souhaiterais l\'échanger']);
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, sousType: 'portail_en_echec' };
+    });
+    exceptionSansT9(s, 'sous_type_portail_en_echec');
+  });
+  for (const sousType of ['portail_en_echec', 'colis_vide', 'article_en_trop']) {
+    it(`divergence joignable, sous-type ${sousType} chez A seul : exception sous_type_${sousType}`, () => {
+      const s = avec('r054', (e) => {
+        e.A = { ...e.A!, sousType };
+        e.B = { ...e.B!, intention: 'suivi_colis' };
+      });
+      exceptionSansT9(s, `sous_type_${sousType}`);
+    });
+  }
+  it('divergence joignable, sous-type colis_vide chez B seul : exception sous_type_colis_vide', () => {
+    const s = avec('r054', (e) => {
+      e.B = { ...e.B!, intention: 'suivi_colis', sousType: 'colis_vide' };
+    });
+    exceptionSansT9(s, 'sous_type_colis_vide');
+  });
+  // Constat 3 : deux manques différents, même critère que les autres doutes.
+  it('deux manques différents sans lecture joignable (r160, A = B autre_sav) : exception manques_differents', () => {
+    exceptionSansT9(router(entreeDe('r160').entree), 'manques_differents');
+  });
+  for (const [a, b] of [['facture', 'hors_perimetre'], ['erreur_preparation', 'produit_defectueux']] as const) {
+    it(`deux manques différents, A ${a} et B ${b} : exception manques_differents`, () => {
+      const s = avec('r160', (e) => {
+        e.A = { ...e.A!, intention: a };
+        e.B = { ...e.B!, intention: b };
+      });
+      exceptionSansT9(s, 'manques_differents');
+    });
+  }
+  // Constat 4 : jamais demander un n° déjà donné.
+  it('manque numero_commande déclaré alors que le n° est retenu (r064) : exception precision_numero_deja_donne', () => {
+    const s = avec('r064', (e) => {
+      e.A = { ...e.A!, precisionRequise: { manque: 'numero_commande' } };
+    });
+    assert.equal(s.diagnostic.numeroRetenu, '#15644');
+    exceptionSansT9(s, 'precision_numero_deja_donne');
+  });
+  it('deux manques numero_commande alors que le n° est retenu (r156) : exception precision_numero_deja_donne', () => {
+    const s = avec('r156', (e) => {
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, precisionRequise: { manque: 'numero_commande' } };
+    });
+    exceptionSansT9(s, 'precision_numero_deja_donne');
+  });
+  // Constat 6 : un libellé hors du jeu fermé reste une exception, même si T9 est candidate.
+  it('catégorie inconnue avec une divergence joignable (r148) : exception categorie_inconnue', () => {
+    const s = avec('r148', (e) => {
+      e.categorie = 'Catégorie nouvelle';
+      e.B = { ...e.B!, intention: 'retractation' };
+    });
+    exceptionSansT9(s, 'categorie_inconnue');
+  });
+  it('catégorie inconnue avec deux manques déclarés : exception categorie_inconnue', () => {
+    const s = avec('r148', (e) => {
+      e.categorie = 'Catégorie nouvelle';
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, precisionRequise: { manque: 'objet_de_la_demande' } };
+    });
+    exceptionSansT9(s, 'categorie_inconnue');
+  });
+  // Constat 7 : une lecture livre_non_recu dans une divergence reste à l'équipe (liste du point 9).
+  for (const [a, b] of [['suivi_colis', 'livre_non_recu'], ['livre_non_recu', 'suivi_colis']] as const) {
+    it(`divergence A ${a} / B ${b} : exception divergence_livre_non_recu`, () => {
+      const s = avec('r064', (e) => {
+        e.A = { ...e.A!, intention: a };
+        e.B = { ...e.B!, intention: b };
+      });
+      exceptionSansT9(s, 'divergence_livre_non_recu');
+    });
+  }
+  it('un seul manque déclaré, A livre_non_recu et B suivi_colis (r064) : exception divergence_livre_non_recu', () => {
+    const s = avec('r064', (e) => {
+      e.A = { ...e.A!, intention: 'livre_non_recu', precisionRequise: { manque: 'objet_de_la_demande' } };
+      e.B = { ...e.B!, intention: 'suivi_colis', precisionRequise: null };
+    });
+    exceptionSansT9(s, 'divergence_livre_non_recu');
+  });
+  it('A = B livre_non_recu, sous-types différents : exception divergence_livre_non_recu', () => {
+    const s = avec('r064', (e) => {
+      e.A = { ...e.A!, intention: 'livre_non_recu', sousType: 'colis_vide' };
+      e.B = { ...e.B!, intention: 'livre_non_recu' };
+    });
+    exceptionSansT9(s, 'divergence_livre_non_recu');
+  });
+  it('même manque chez A et B, A livre_non_recu et B suivi_colis (r156) : exception divergence_livre_non_recu', () => {
+    const s = avec('r156', (e) => {
+      e.A = { ...e.A!, intention: 'livre_non_recu' };
+      e.B = { ...e.B!, intention: 'suivi_colis' };
+    });
+    exceptionSansT9(s, 'divergence_livre_non_recu');
+  });
+});
+
+// La table fermée du §4.1 classe chaque motif d'exception que le routeur peut émettre (constat de la revue du point 9).
+describe('docs/routage.md §4.1 : chaque motif d\'exception littéral du routeur est classé', () => {
+  const source = readFileSync(new URL('./route.ts', import.meta.url), 'utf8');
+  const doc = readFileSync(new URL('../docs/routage.md', import.meta.url), 'utf8');
+  // Premier argument de chaque appel exception(...) : un littéral, ou un ternaire de littéraux (la valeur comparée, après
+  // « === », n'est pas un motif) ; les gabarits entre accents graves sont développés à la main dans la table.
+  const motifs = new Set<string>();
+  for (const m of source.matchAll(/\bexception\(([^,`]*?),/g))
+    for (const l of m[1]!.matchAll(/(?<!=\s*)'([a-z0-9_]+)'/g)) motifs.add(l[1]!);
+  const debut = doc.indexOf('### 4.1');
+  const section = doc.slice(debut, doc.indexOf('## 4 bis', debut));
+  it('sonde de vide : l\'extraction trouve les motifs témoins, la section existe', () => {
+    assert.ok(debut >= 0 && section.length > 1000);
+    for (const t of ['menace', 'precision_numero_deja_donne', 'resolu_probable', 'reponse_hors_cadre', 'brouillon_t1_a_16h'])
+      assert.ok(motifs.has(t), t);
+    assert.ok(motifs.size > 90, String(motifs.size));
+  });
+  it('chaque motif littéral figure dans la table du §4.1', () => {
+    assert.deepEqual([...motifs].filter((m) => !section.includes(`\`${m}\``)), []);
   });
 });
 

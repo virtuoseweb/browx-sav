@@ -1,4 +1,6 @@
-# Passage du service en mode ombre, deux fois par jour ouvré : 11 h et 16 h, heure de Paris.
+# Passage du service, deux fois par jour ouvré : 11 h et 16 h, heure de Paris. Le cron planifié est toujours en mode ombre ;
+# le lancement manuel choisit ombre ou brouillon. Les migrations tournent dans jobs/passage.ts, après le filtre horaire, le verrou
+# et l'interrupteur d'arrêt (une base neuve s'installe par `node store/migrer.ts`).
 # Le cron de GitHub est en UTC : deux crons par créneau (9 h et 10 h, 14 h et 15 h UTC) couvrent l'heure d'hiver et l'heure
 # d'été ; jobs/passage.ts ne garde que celui qui tombe à 11 h ou à 16 h à Paris. La planification peut être retardée par GitHub.
 # Journaux : comptes, routes, motifs et identifiants hachés seulement (lisibles par tous si le dépôt est public).
@@ -13,6 +15,13 @@ on:
         description: Passer outre le filtre horaire (11 h et 16 h, heure de Paris)
         type: boolean
         default: false
+      mode:
+        description: Mode du passage (brouillon ne crée encore aucun brouillon)
+        type: choice
+        options:
+          - ombre
+          - brouillon
+        default: ombre
 
 permissions:
   contents: read
@@ -33,14 +42,11 @@ jobs:
           node-version: '25.9.0'
           cache: npm
       - run: npm ci
-      - name: Migrations
-        run: node store/migrer.ts
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Passage
         run: node jobs/passage.ts
         env:
           PASSAGE_FORCE: ${{ inputs.force == true }}
+          PASSAGE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'ombre' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FUTURLOG_API_BASE_URL: ${{ secrets.FUTURLOG_API_BASE_URL }}
           FUTURLOG_MERCHANT_CODE: ${{ secrets.FUTURLOG_MERCHANT_CODE }}
@@ -52,7 +58,6 @@ jobs:
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           SHOPIFY_STORE_HANDLE: ${{ secrets.SHOPIFY_STORE_HANDLE }}
-          SHOPIFY_ADMIN_API_TOKEN: ${{ secrets.SHOPIFY_ADMIN_API_TOKEN }}
           SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
           SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
           SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}

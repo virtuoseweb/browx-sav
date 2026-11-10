@@ -1,0 +1,216 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PLAFOND_BROUILLONS, creerApresDecision, rendreTicketSimule } from './brouillons.ts';
+import type { DepotBrouillons, OutilsBrouillons } from './brouillons.ts';
+import type { ContexteDecision } from './passage.ts';
+import type { CommandeLue, Entree, Sortie } from '../core/route/types.ts';
+import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
+import { ErreurGmail } from '../connectors/gmail.ts';
+import type { FilGmail } from '../connectors/gmail.ts';
+import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
+
+// Données fictives seulement ; aucun appel réseau ni base : dépôt et outils sont des faux.
+const sortie = (extra: Partial<Sortie> = {}): Sortie => ({
+  route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', modele: 'client-colisee-en-attente', codeMessage: 'T1', actions: [], urgente: false,
+  motif: 'colisee_en_attente', regle: '§3.1 A2, T1', prenom: 'Camille', variante: null, envoiAuPlusTot: null,
+  diagnostic: {
+    etape: 'x', sansClassifieur: false, numerosStricts: ['#15400'], numeroRetenu: '#15400', numeroFaible: false, familles: [], signaux: [],
+    identiteConfirmee: true,
+  },
+  ...extra,
+});
+const contexte = (extra: Partial<ContexteDecision> = {}): ContexteDecision => ({
+  passageId: 1, mode: 'brouillon', filId: 'f1', messageGmail: 'm2', decisionId: 10, entree: null, sortie: sortie(), commande: null,
+  expeditions: [], ...extra,
+});
+const commande = (carrierCode: string, colis = 1): CommandeLue => ({ carrierCode, etatsColis: Array(colis).fill(90) }) as unknown as CommandeLue;
+const expedition = (numeroSuivi: string | null, transporteur = 'CPR_72A'): ExpeditionFuturlog => ({
+  numero: '#15400', etat: null, codeEtat: 40, lignesCommande: null,
+  colis: [{ transporteur, numeroSuivi, urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }],
+});
+const fil: FilGmail = {
+  id: 'f1',
+  messages: [{
+    id: 'm2', labelIds: ['INBOX'], date: 1, entetes: { 'message-id': '<abc@client.test>' }, de: { nom: '', adresse: 'cliente@client.test' },
+    repondreA: null, a: [], objet: 'Où est ma commande', texte: 'Où est ma commande #15400 ?', piecesJointes: false,
+  }],
+};
+
+function faux(o: { lireFil?: () => Promise<FilGmail>; creer?: (d: DemandeBrouillon) => Promise<{ id: string; threadId: string | null }> } = {}) {
+  const journal: string[] = [];
+  const lignes: Record<string, unknown>[] = [];
+  const demandes: DemandeBrouillon[] = [];
+  const tickets: Record<string, unknown>[] = [];
+  const depot: DepotBrouillons = {
+    async ajouterBrouillon(l) {
+      lignes.push({ ...l });
+      journal.push(`ajout:${l.statut}:${l.detail ?? ''}`);
+      return lignes.length;
+    },
+    async majBrouillon(id, maj) {
+      Object.assign(lignes[id - 1]!, maj);
+      journal.push(`maj:${maj.statut}`);
+    },
+    async ticketSimule(l) {
+      tickets.push({ ...l });
+    },
+  };
+  let n = 0;
+  const outils: OutilsBrouillons = {
+    lireFil: o.lireFil ?? (async () => fil),
+    async creer(d) {
+      journal.push('creer');
+      demandes.push(d);
+      return o.creer ? o.creer(d) : { id: `d${++n}`, threadId: d.filId };
+    },
+  };
+  return { depot, outils, journal, lignes, demandes, tickets };
+}
+
+describe('mode brouillon : un brouillon par décision qui porte un modèle', () => {
+  it('T1 : ligne écrite avant drafts.create, puis complétée ; brouillon dans le fil, sur le Message-ID du client', async () => {
+    const f = faux();
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte());
+    assert.deepEqual(f.journal, ['ajout:erreur:creation_en_cours', 'creer', 'maj:cree']);
+    assert.deepEqual(f.lignes[0], {
+      passageId: 1, decisionId: 10, filId: 'f1', messageGmail: 'm2', codeMessage: 'T1', modele: 'client-colisee-en-attente.fr.md',
+      statut: 'cree', detail: null, brouillonGmailId: 'd1',
+    });
+    const d = f.demandes[0]!;
+    assert.equal(d.messageIdClient, '<abc@client.test>');
+    assert.equal(d.objetOrigine, 'Où est ma commande');
+    assert.equal(d.filId, 'f1');
+    assert.match(d.texte, /^Bonjour Camille,\n\nMerci pour votre message\./);
+    assert.deepEqual(d.pieces, []);
+  });
+
+  it('route bloquée aujourd\'hui (T2) : brouillon quand même, et ticket F1 simulé rendu sans appel Futurlog', async () => {
+    const f = faux();
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({
+      sortie: sortie({ route: 'flux_1_C', routeAujourdhui: 'exception', codeMessage: 'T2', modele: 'client-reclamation-en-cours', actions: ['F1'], prenom: null }),
+      expeditions: [expedition('SUIVI1')],
+    }));
+    assert.equal(f.lignes[0]!.statut, 'cree');
+    assert.match(f.demandes[0]!.texte, /^Bonjour,\n\nMerci pour votre message\.\n\nNous sommes actuellement en contact/);
+    assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F1', commande: '#15400', modele: 'futurlog-ticket-reclamation.md', pieces: 0 }]);
+  });
+
+  it('T9 sans prénom : variable manquante enregistrée, ni lecture du fil ni brouillon', async () => {
+    let lu = false;
+    const f = faux({ lireFil: async () => { lu = true; return fil; } });
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({ sortie: sortie({ codeMessage: 'T9', prenom: null }) }));
+    assert.deepEqual(f.journal, ['ajout:variable_manquante:variable_manquante:prenom']);
+    assert.equal(lu, false);
+  });
+
+  it('T7 : pièce choisie par transporteur et lue (empreinte vérifiée) ; Mondial Relay refusé sans brouillon', async () => {
+    const f = faux();
+    const apres = creerApresDecision({ depot: f.depot, outils: f.outils });
+    const t7 = sortie({ route: 'flux_4', codeMessage: 'T7', modele: 'client-livre-non-recu-verifications', prenom: null });
+    await apres(contexte({ sortie: t7, commande: commande('GLS_DEU') }));
+    assert.deepEqual(f.demandes[0]!.pieces.map((p) => p.nom), ['attestation-non-reception-gls.pdf']);
+    assert.equal(Buffer.from(f.demandes[0]!.pieces[0]!.contenu.subarray(0, 4)).toString('latin1'), '%PDF');
+    await apres(contexte({ sortie: t7, commande: commande('MRE_24R') }));
+    assert.deepEqual(f.lignes[1], {
+      passageId: 1, decisionId: 10, filId: 'f1', messageGmail: 'm2', codeMessage: 'T7', modele: 'client-livre-non-recu-verifications.fr.md',
+      statut: 'erreur', detail: 'piece_refusee:livre_non_recu_mondial_relay',
+    });
+    assert.equal(f.demandes.length, 1);
+  });
+
+  it(`plafond par passage (${PLAFOND_BROUILLONS}) : au-delà, une ligne sans appel Gmail`, async () => {
+    assert.equal(PLAFOND_BROUILLONS, 80);
+    const f = faux();
+    const apres = creerApresDecision({ depot: f.depot, outils: f.outils, plafond: 1 });
+    await apres(contexte());
+    await apres(contexte({ decisionId: 11 }));
+    assert.equal(f.demandes.length, 1);
+    assert.deepEqual([f.lignes[1]!.statut, f.lignes[1]!.detail], ['erreur', 'plafond_atteint']);
+  });
+
+  it('message client absent du fil relu, ou sans Message-ID : aucune création', async () => {
+    const f = faux({ lireFil: async () => ({ id: 'f1', messages: [{ ...fil.messages[0]!, entetes: {} }] }) });
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte());
+    assert.deepEqual(f.journal, ['ajout:erreur:message_introuvable']);
+  });
+
+  it('création en échec : 5xx ou coupure = issue ambiguë, 4xx = refus sûr ; refus d\'accès (401, 403) : arrêt propagé', async () => {
+    const f = faux({ creer: async () => { throw new ErreurGmail(500, 'x', 'backendError'); } });
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte());
+    assert.deepEqual([f.lignes[0]!.statut, f.lignes[0]!.detail], ['erreur', 'creation_ambigue:backendError']);
+    const q = faux({ creer: async () => { throw new ErreurGmail(400, 'x', 'invalidArgument'); } });
+    await creerApresDecision({ depot: q.depot, outils: q.outils })(contexte());
+    assert.equal(q.lignes[0]!.detail, 'gmail:invalidArgument');
+    const r = faux({ creer: async () => { throw new ErreurGmail(0, 'x', 'creation_ambigue'); } });
+    await creerApresDecision({ depot: r.depot, outils: r.outils })(contexte());
+    assert.equal(r.lignes[0]!.detail, 'creation_ambigue:creation_ambigue');
+    const g = faux({ creer: async () => { throw new ErreurGmail(403, 'x', 'insufficientPermissions'); } });
+    await assert.rejects(creerApresDecision({ depot: g.depot, outils: g.outils })(contexte()), (e: ErreurGmail) => e.statut === 403);
+    assert.equal(g.lignes[0]!.detail, 'gmail:insufficientPermissions');
+  });
+
+  it('relecture du fil en échec : raison enregistrée, aucune création', async () => {
+    const f = faux({ lireFil: async () => { throw new ErreurGmail(500, 'x', 'backendError'); } });
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte());
+    assert.deepEqual(f.journal, ['ajout:erreur:lecture_fil:backendError']);
+  });
+
+  it('brouillon rangé par Gmail hors du fil d\'origine : créé, marqué hors_fil', async () => {
+    const f = faux({ creer: async () => ({ id: 'd7', threadId: 'autre' }) });
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte());
+    assert.deepEqual([f.lignes[0]!.statut, f.lignes[0]!.detail, f.lignes[0]!.brouillonGmailId], ['cree', 'hors_fil', 'd7']);
+  });
+
+  it('mode ombre, ou décision sans modèle ni ticket : rien', async () => {
+    const f = faux();
+    const apres = creerApresDecision({ depot: f.depot, outils: f.outils });
+    await apres(contexte({ mode: 'ombre' }));
+    await apres(contexte({ sortie: sortie({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, modele: null }) }));
+    assert.deepEqual([f.journal, f.tickets], [[], []]);
+  });
+});
+
+describe('tickets simulés', () => {
+  it('F3 d\'un dossier validé : n° du dossier, pièces de l\'unité comptées, modèle null tant que date et signature manquent', async () => {
+    const f = faux();
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({
+      sortie: sortie({
+        route: 'flux_4', codeMessage: 'T8', modele: 'client-livre-non-recu-litige-accepte', actions: ['F3'], prenom: null,
+        diagnostic: { ...sortie().diagnostic, numeroRetenu: null },
+      }),
+      entree: { fil: { numeroDossier: '#15400' }, piecesJointes: 2 } as unknown as Entree,
+      expeditions: [expedition('SUIVI1', 'GLS_DEU')],
+    }));
+    assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F3', commande: '#15400', modele: null, pieces: 2 }]);
+    assert.equal(f.lignes[0]!.statut, 'cree');
+  });
+
+  it('rendreTicketSimule : F1 rendu avec le n° de suivi du colis unique ; sans colis unique, variable manquante', () => {
+    const r = rendreTicketSimule('F1', '#15400', [expedition('SUIVI1')]);
+    assert.ok('rendu' in r);
+    assert.match(r.rendu.corps, /N° de suivi : SUIVI1$/);
+    assert.deepEqual(rendreTicketSimule('F1', '#15400', []), { erreur: 'variable_manquante:numero_suivi' });
+    assert.deepEqual(rendreTicketSimule('F2', '#15400', []), {
+      erreur: 'variable_manquante:sku,produit_et_quantite_commandes,produit_et_quantite_recus,quantite,message_client',
+    });
+  });
+});
+
+describe('isolement', () => {
+  it('brouillons.ts n\'importe des connecteurs que drafts.create et des lectures ; aucun envoi, aucun Futurlog en écriture', () => {
+    const source = readFileSync(new URL('./brouillons.ts', import.meta.url), 'utf8');
+    const permis = new Set(['creerBrouillon', 'sansNosBrouillons', 'DemandeBrouillon', 'ErreurGmail', 'accessToken', 'getThread', 'FilGmail', 'ExpeditionFuturlog']);
+    const imports = [...source.matchAll(/import (?:type )?\{([^}]*)\} from '\.\.\/connectors\/[a-z-]+\.ts'/g)];
+    assert.ok(imports.length > 0);
+    for (const m of imports) for (const nom of m[1]!.split(',').map((x) => x.trim()).filter(Boolean)) assert.ok(permis.has(nom), nom);
+    assert.doesNotMatch(source, /\bfetch\(|\/send|supprimerBrouillon|futurlog-support/);
+  });
+
+  it('passage.ts ne branche les brouillons qu\'en mode brouillon, et relit les fils sans nos brouillons de test', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const main = source.slice(source.indexOf('async function main('));
+    assert.match(main, /mode === 'brouillon' \? await brouillonsReels\(/);
+    assert.match(source, /lireFil: \(id\) => getThread\(gmail, id\)\.then\(sansNosBrouillons\)/);
+  });
+});

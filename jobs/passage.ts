@@ -1,17 +1,21 @@
-// Un passage du service en mode ombre : `node jobs/passage.ts [--force]` (variables dans l'environnement, voir VARIABLES).
+// Un passage du service : `node jobs/passage.ts [--force] [--mode ombre|brouillon]` (variables dans l'environnement, voir VARIABLES).
 // Lit Gmail, Futurlog et Shopify, classe (A et B), route (core/route.ts) et enregistre la décision en base. Rien ne part :
-// ce module n'importe aucune fonction d'écriture externe, et les connecteurs n'en ont pas (lecture seule par construction).
+// ce module n'importe des connecteurs que des lectures. En mode ombre, rien n'est écrit dehors. En mode brouillon (manuel,
+// jamais le cron), jobs/brouillons.ts pose après chaque décision un brouillon Gmail adressé à la boîte SAV elle-même et
+// enregistre les tickets Futurlog simulés, sans appel Futurlog ; aucun envoi.
+// L'absence d'écriture tient au code, pas aux accès : le jeton Shopify et le refresh token Gmail ont des portées d'écriture.
 // Journaux : comptes, routes, motifs du routeur et identifiants hachés seulement ; jamais de texte client, d'e-mail ni de nom.
 // Code de sortie : 0 passage réussi ou rien à faire (hors créneau, verrou tenu, interrupteur) ; 1 configuration, système ou
 // lecture en échec.
 import { createHash } from 'node:crypto';
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
-import { and, eq, gt, inArray, ne, sql as sqlBrut } from 'drizzle-orm';
+import { inArray, sql as sqlBrut } from 'drizzle-orm';
 import { classifieurA, classifieurB } from '../core/classifieurs.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, UsageClassifieur } from '../core/classifieurs.ts';
 import { router } from '../core/route.ts';
 import { partiesParis } from '../core/route/calendrier.ts';
-import type { AutreCommande, CommandeLue, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
+import { formaterNumero } from '../core/route/numero.ts';
+import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ErreurGmail, accessToken, getThread, listThreadIds } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { ErreurAuthFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
@@ -21,27 +25,32 @@ import type { CommandeShopify } from '../connectors/shopify.ts';
 import { createClient } from '../eval/classify-run.ts';
 import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
-  clorePassage, deverrouiller, demarrerPassage, enregistrerDecision, ecrireEtatFil, erreurCourte, etatDuFil, fusionnerObservation,
-  lireCurseur, lireInterrupteur, ouvrir, verrouiller,
+  clorePassage, compterEchec, deverrouiller, demarrerPassage, enregistrerDecision, ecrireEtatFil, erreurCourte, etatDuFil,
+  fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, numerosDuDemandeur, ouvrir, requeteAutreCas, verrouiller,
 } from '../store/db.ts';
-import type { Db, DecisionEntree, Observation, VueColis } from '../store/db.ts';
-import { decisions, observationsColis } from '../store/schema.ts';
+import type { Db, DecisionEntree, EtatDuFil, Observation, VueColis } from '../store/db.ts';
+import { appliquerMigrations } from '../store/migrer.ts';
+import { MODES_PASSAGE, observationsColis } from '../store/schema.ts';
+import type { ModePassage } from '../store/schema.ts';
 import {
-  analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, deuxJoursOuvresAvant, numerosCites, texteUnite,
-  vueDeExpeditions,
+  analyserFil, autreCommande, calculerDoublons, cleDoublon, commandeLue, construireEntree, deuxJoursOuvresAvant, exceptionHorsRouteur,
+  numerosCites, texteUnite, vueDeExpeditions,
 } from './entree.ts';
-import type { FilAnalyse, PaireObservation } from './entree.ts';
+import type { CandidatDoublon, FilAnalyse, PaireObservation } from './entree.ts';
+import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
 
 export const PLAFOND_FILS = 60; // fils lus par passage : borne le coût des classifieurs (≈ 11 fils par jour ouvré en M1)
 export const CONCURRENCE = 3;
+// Passages de suite en échec pour un même fil avant l'exception lecture_impossible : le fil cesse alors de bloquer le curseur.
+export const ECHECS_MAX = 3;
 const RECOUVREMENT_MS = 3_600_000; // le curseur Gmail repart une heure plus tôt (indexation tardive) ; les décisions sont dédoublonnées
 const JOUR_MS = 86_400_000;
 const CLE_CURSEUR = 'gmail';
 
 // --- Configuration ---
 
-// Noms de .env.example utilisés par le passage, plus DATABASE_URL. SHOPIFY_ADMIN_API_TOKEN n'est pas lu : le jeton vient
-// de client_credentials (connectors/shopify.ts). Les réglages (section 5) ne servent pas au passage.
+// Noms de .env.example utilisés par le passage, plus DATABASE_URL. SHOPIFY_ADMIN_API_TOKEN n'est pas lu (le jeton vient
+// de client_credentials, connectors/shopify.ts) : le workflow ne le passe pas. Les réglages (section 5) ne servent pas au passage.
 export const VARIABLES = [
   'DATABASE_URL', 'FUTURLOG_API_BASE_URL', 'FUTURLOG_MERCHANT_CODE', 'FUTURLOG_LOGIN', 'FUTURLOG_API_KEY', 'SAV_MAILBOX',
   'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'ANTHROPIC_API_KEY', 'SHOPIFY_STORE_HANDLE',
@@ -56,6 +65,16 @@ export function lireConfig(env: Record<string, string | undefined>): Config {
   return Object.fromEntries(VARIABLES.map((k) => [k, env[k]!.trim()])) as Config;
 }
 
+// Mode du passage : `--mode x`, `--mode=x` ou PASSAGE_MODE (entrée du workflow manuel) ; ombre par défaut. Le cron planifié
+// est toujours en ombre, quoi que disent les autres sources.
+export function lireMode(argv: string[], env: Record<string, string | undefined>): ModePassage {
+  if (env.GITHUB_EVENT_NAME === 'schedule') return 'ombre';
+  const i = argv.indexOf('--mode');
+  const valeur = (i >= 0 ? argv[i + 1] : argv.find((a) => a.startsWith('--mode='))?.slice(7)) ?? env.PASSAGE_MODE ?? 'ombre';
+  if (!(MODES_PASSAGE as readonly string[]).includes(valeur)) throw new Error('mode inconnu (ombre ou brouillon)');
+  return valeur as ModePassage;
+}
+
 // --- Créneau de Paris ---
 
 // Le cron GitHub est en UTC : deux crons par créneau (9 h et 10 h, 14 h et 15 h UTC) ; seul celui qui tombe à 11 h ou à 16 h
@@ -68,11 +87,17 @@ export function creneauParis(instant: Date): '11h' | '16h' | null {
 
 // --- Version du routeur ---
 
-// Empreinte des fichiers qui décident (routeur, lexiques, prompts, construction de l'entrée) : une décision rejouée avec un
-// autre code n'écrase pas l'ancienne (store/schema.ts, unicité message et version).
+// Empreinte des fichiers qui décident : routeur et lexiques, prompts et appel des classifieurs, décodage Gmail, extraction
+// (formulaire, exclusions), retrait des citations, construction de l'entrée et passage (cas enregistrés, n° connus). Une
+// décision rejouée avec un autre code n'écrase pas l'ancienne (store/schema.ts, unicité message et version).
+export const FICHIERS_DECISIFS = [
+  'core/route.ts', 'core/classifieurs.ts', 'core/classify.ts', 'core/anonymize.ts', 'eval/extract.ts', 'connectors/gmail.ts',
+  'jobs/entree.ts', 'jobs/passage.ts',
+];
+
 export function versionDuRouteur(racine: URL = new URL('../', import.meta.url)): string {
   const fichiers = [
-    'core/route.ts', 'core/classifieurs.ts', 'jobs/entree.ts',
+    ...FICHIERS_DECISIFS,
     ...readdirSync(new URL('core/route/', racine)).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).sort().map((f) => `core/route/${f}`),
   ];
   const h = createHash('sha256');
@@ -93,10 +118,26 @@ export interface Sources {
 }
 
 export interface Stockage {
-  dernierMessageDecide(filId: string): Promise<string | null>;
-  autreCasSurCommande(filId: string, numero: string, depuis: Date): Promise<boolean>;
+  etatDuFil(filId: string): Promise<EtatDuFil | null>;
+  ecrireEtat(filId: string, etat: EtatFil, dernierMessage: string): Promise<void>;
+  compterEchec(filId: string): Promise<number>; // nouveau total des échecs de suite du fil
+  numerosDuDemandeur(hache: string, depuis: Date, saufMessage: string): Promise<string[]>; // R4
+  autreCasSurCommande(filId: string, numero: string, depuis: Date): Promise<boolean>; // R11 f
   observer(vues: VueColis[], instant: Date): Promise<Map<string, PaireObservation>>;
-  enregistrer(d: DecisionEntree, etat: EtatFil): Promise<void>;
+  enregistrer(d: DecisionEntree, etat: EtatFil): Promise<number>; // id de la décision ; remet les échecs du fil à 0
+}
+
+// Point d'extension appelé après chaque décision enregistrée ; implémenté pour le mode brouillon par jobs/brouillons.ts.
+export interface ContexteDecision {
+  passageId: number;
+  mode: ModePassage;
+  filId: string;
+  messageGmail: string;
+  decisionId: number;
+  entree: Entree | null; // null : exception décidée sans le routeur (lecture_impossible, formulaire_non_conforme)
+  sortie: Sortie;
+  commande: CommandeLue | null; // commande du n° retenu, telle que lue dans le passage
+  expeditions: ExpeditionFuturlog[]; // entrées Futurlog du n° retenu dans la relecture du passage
 }
 
 // Arrêt du passage : authentification ou droit refusés par un système, ou erreur fatale d'un classifieur (clé, modèle).
@@ -129,6 +170,8 @@ export interface ParametresPassage {
   passageId: number;
   passage: '11h' | '16h' | null;
   versionRouteur: string;
+  mode?: ModePassage; // ombre par défaut
+  apresDecision?: (c: ContexteDecision) => Promise<void>;
   plafond?: number;
   concurrence?: number;
   journal?: (ligne: string) => void;
@@ -142,10 +185,11 @@ export interface BilanExecution {
 
 type Prepare =
   | { type: 'ignore'; compte: string }
-  | { type: 'decide'; f: FilAnalyse; sortie: Sortie; rang: number }
+  | { type: 'echec'; id: string; f: FilAnalyse | null }
+  | { type: 'decide'; f: FilAnalyse; sortie: Sortie; entree: Entree | null }
   | {
       type: 'classe'; f: FilAnalyse; rang: number; A: SortieClassifieur | null; B: SortieClassifieur | null;
-      tokens: { entree: number; sortie: number }; lectures: Lectures;
+      tokens: { entree: number; sortie: number }; lectures: Lectures; connus: string[];
     };
 
 interface Lectures {
@@ -166,6 +210,7 @@ export function choisirFils(ids: string[], plafond: number): { retenus: string[]
 
 export async function executerPassage(sources: Sources, stockage: Stockage, p: ParametresPassage): Promise<BilanExecution> {
   const { maintenant } = p;
+  const fenetre = new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS); // 60 jours : R4, R6, R11 f, R14 a
   const journal = p.journal ?? console.log;
   const comptes: Record<string, number> = {};
   const compter = (cle: string, n = 1): void => {
@@ -174,7 +219,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
 
   // Futurlog relu sur la fenêtre des autres commandes (60 jours) : contient toute commande citée de moins de 60 jours (R14 a).
   // Chaque commande lue est observée, pour dater les changements d'état (immobilité, colisage) d'un passage à l'autre.
-  const expeditions = await sources.lireExpeditions(new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS));
+  const expeditions = await sources.lireExpeditions(fenetre);
   const index = indexerParNumero(expeditions);
   const vues = [...index].map(([n, liste]) => vueDeExpeditions(n, liste)).filter((v): v is VueColis => v !== null);
   const observations = await stockage.observer(vues, maintenant);
@@ -209,7 +254,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         if (!estDonneeShopify(e)) throw e;
       }
       if (s === null) continue; // introuvable : le routeur sort en exception numero_introuvable s'il retient ce n°
-      const casEnregistre = await stockage.autreCasSurCommande(f.filId, numero, new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS));
+      const casEnregistre = await stockage.autreCasSurCommande(f.filId, numero, fenetre);
       commandes[numero] = commandeLue({
         numero, shopify: s, expeditions: index.get(numero), observation: observations.get(numero) ?? null, demandeur: f.demandeur,
         autresLues, casEnregistre, maintenant,
@@ -223,19 +268,34 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   let arrete = false; // après un arrêt, les autres fils en cours ne lancent plus aucune lecture
   async function preparer(id: string, rang: number): Promise<Prepare> {
     if (arrete) return { type: 'ignore', compte: 'non_lu_apres_arret' };
+    let f: FilAnalyse | null = null;
     try {
       const fil = await sources.lireFil(id);
       for (const m of fil.messages) dernierLu = Math.max(dernierLu, m.date);
       const a = analyserFil(fil, p.boite);
       if (a.type === 'ecarte') return { type: 'ignore', compte: `ecarte_${a.raison}` };
-      const f = a.fil;
-      if ((await stockage.dernierMessageDecide(f.filId)) === f.dernierMessage) return { type: 'ignore', compte: 'deja_decide' };
+      f = a.fil;
+      const stocke = await stockage.etatDuFil(f.filId);
+      if (stocke?.dernierMessage === f.dernierMessage) {
+        // L'équipe a répondu après la décision (même dernier message client) : le fil devient HUMAIN.
+        if (f.humain && stocke.etat !== 'HUMAIN') await stockage.ecrireEtat(f.filId, 'HUMAIN', f.dernierMessage);
+        return { type: 'ignore', compte: 'deja_decide' };
+      }
       if (f.formulaireIllisible) compter('formulaire_illisible');
-      let lectures = await lire(f, numerosCites(f, null, null), null);
-      const base = { fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres };
+      // Libellé inconnu ou catégorie absente (§2 étape 1, V1) : exception avant toute lecture, sans classifieur.
+      if (f.formulaireNonConforme) return { type: 'decide', f, sortie: exceptionHorsRouteur('formulaire_non_conforme', '§2 étape 1, V1'), entree: null };
+      const hache = hacherDemandeur(f.demandeur);
+      const connus = hache === null ? [] : await stockage.numerosDuDemandeur(hache, fenetre, f.dernierMessage);
+      // R4 : un seul n° connu devient le n° retenu d'un fil qui n'en cite pas (core/route.ts) ; il est lu. Plusieurs : exception.
+      const cites = numerosCites(f, null, null);
+      let lectures = await lire(f, connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites, null);
+      const base = {
+        fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, numerosConnusBase: connus,
+      };
       // Premier routage sans classifieur : exclusion, fil humain, texte trop court… décident avant A et B, sans coût.
-      const sans = router(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true } }));
-      if (sans.diagnostic.sansClassifieur) return { type: 'decide', f, sortie: sans, rang };
+      const entreeSans = construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true } });
+      const sans = router(entreeSans);
+      if (sans.diagnostic.sansClassifieur) return { type: 'decide', f, sortie: sans, entree: entreeSans };
       const texte = texteUnite(f);
       const [rA, rB] = await Promise.all([
         sources.classifierA({ objet: f.objet, texte }),
@@ -253,38 +313,45 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         entree: entrants(rA.usage) + entrants(rB.usage),
         sortie: rA.usage.outputTokens + rB.usage.outputTokens,
       };
-      return { type: 'classe', f, rang, A, B, tokens, lectures };
+      return { type: 'classe', f, rang, A, B, tokens, lectures, connus };
     } catch (e) {
       if (estArret(e)) {
         arrete = true;
         throw e;
       }
       journal(`fil ${hacherId(id)} : lecture en échec (${cleErreurLecture(e)})`);
-      return { type: 'ignore', compte: 'erreur_lecture' };
+      return { type: 'echec', id, f };
     }
   }
 
   const prepares = await mapLimite(retenus.map((id, i) => ({ id, rang: i + 1 })), p.concurrence ?? CONCURRENCE, (x) => preparer(x.id, x.rang));
   const classes = prepares.filter((x): x is Extract<Prepare, { type: 'classe' }> => x.type === 'classe');
-  const doublons = calculerDoublons(classes.map((x) => ({ filId: x.f.filId, demandeur: x.f.demandeur, intention: x.A?.intention ?? null, recuLe: x.f.recuLe })));
+  const candidats = new Map<string, CandidatDoublon>(classes.map((x) => [x.f.filId, {
+    filId: x.f.filId, demandeur: x.f.demandeur, numero: x.A?.numero ? formaterNumero(x.A.numero) : null, intention: x.A?.intention ?? null,
+    authentifie: x.f.expediteur.authentifie, recuLe: x.f.recuLe,
+  }]));
+  const doublons = calculerDoublons([...candidats.values()]);
+  // R11 f et R4 dans le passage : les décisions du passage ne sont écrites qu'après toutes les lectures. Un n° cité par un
+  // autre fil du passage (hors exclusion, hors doublon du même groupe) est un cas enregistré ; s'il vient du même demandeur,
+  // c'est aussi un n° connu.
+  const citations = prepares.flatMap((x) =>
+    x.type === 'classe' ? [{ f: x.f, cle: cleDoublon(candidats.get(x.f.filId)!), numeros: numerosCites(x.f, x.A, x.B) }]
+    : x.type === 'decide' && !x.sortie.motif.startsWith('exclusion_') ? [{ f: x.f, cle: null, numeros: numerosCites(x.f, null, null) }]
+    : []);
 
-  for (const x of prepares) {
-    if (x.type === 'ignore') {
-      compter(x.compte);
-      continue;
-    }
-    const sortie = x.type === 'decide'
-      ? x.sortie
-      : router(construireEntree({
-          fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes: x.lectures.commandes,
-          autresCommandes: x.lectures.autres, doublons: doublons.get(x.f.filId)!,
-        }));
-    const A = x.type === 'classe' ? x.A : null;
-    const B = x.type === 'classe' ? x.B : null;
-    const tokens = x.type === 'classe' ? x.tokens : null;
-    await stockage.enregistrer(
-      { passageId: p.passageId, filId: x.f.filId, messageGmail: x.f.dernierMessage, versionRouteur: p.versionRouteur, sortie, A, B, tokens },
-      x.f.humain ? 'HUMAIN' : 'NOUVEAU',
+  // Une seule décision par fil : enregistrée, comptée, journalisée, puis passée au point d'extension.
+  async function decider(
+    id: string, f: FilAnalyse | null, sortie: Sortie, entree: Entree | null, A: SortieClassifieur | null, B: SortieClassifieur | null,
+    tokens: { entree: number; sortie: number } | null,
+  ): Promise<void> {
+    const messageGmail = f?.dernierMessage ?? `fil:${id}`; // fil illisible : id du message inconnu, clé de remplacement
+    const numerosExtraits = f === null ? [] : [...new Set([...sortie.diagnostic.numerosStricts.map(formaterNumero), ...numerosCites(f, A, B)])].sort();
+    const decisionId = await stockage.enregistrer(
+      {
+        passageId: p.passageId, filId: id, messageGmail, versionRouteur: p.versionRouteur, sortie, A, B, tokens,
+        demandeurHache: f === null ? null : hacherDemandeur(f.demandeur), numerosExtraits,
+      },
+      f?.humain ? 'HUMAIN' : 'NOUVEAU',
     );
     compter('decisions');
     compter(`route_${sortie.route}`);
@@ -293,9 +360,68 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       compter('tokens_entree', tokens.entree);
       compter('tokens_sortie', tokens.sortie);
     }
-    journal(`fil ${hacherId(x.f.filId)} : ${sortie.route} (${sortie.motif})`);
+    journal(`fil ${hacherId(id)} : ${sortie.route} (${sortie.motif})`);
+    if (!p.apresDecision) return;
+    const numero = sortie.diagnostic.numeroRetenu;
+    try {
+      await p.apresDecision({
+        passageId: p.passageId, mode: p.mode ?? 'ombre', filId: id, messageGmail, decisionId, entree, sortie,
+        commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : index.get(numero) ?? [],
+      });
+    } catch (e) {
+      if (estArret(e)) throw e;
+      // La décision est enregistrée : un rejeu ne rappellerait pas l'extension (deja_decide), le curseur avance quand même.
+      compter('apres_decision_en_echec');
+      journal(`fil ${hacherId(id)} : après décision en échec (${cleErreurLecture(e)})`);
+    }
   }
 
+  // Échec de lecture ou de routage : le fil bloque le curseur, sauf au ECHECS_MAX-ième passage de suite, où il devient
+  // l'exception lecture_impossible (l'équipe le reprend) et sort du calcul de réussite.
+  async function echouer(id: string, f: FilAnalyse | null): Promise<void> {
+    if ((await stockage.compterEchec(id)) < ECHECS_MAX) {
+      compter('erreur_lecture');
+      return;
+    }
+    compter('lecture_impossible');
+    await decider(id, f, exceptionHorsRouteur('lecture_impossible', `§2 étape 6 : ${ECHECS_MAX} passages en échec de suite`), null, null, null, null);
+  }
+
+  for (const x of prepares) {
+    if (x.type === 'ignore') {
+      compter(x.compte);
+      continue;
+    }
+    if (x.type === 'echec') {
+      await echouer(x.id, x.f);
+      continue;
+    }
+    if (x.type === 'decide') {
+      await decider(x.f.filId, x.f, x.sortie, x.entree, null, null, null);
+      continue;
+    }
+    let entree: Entree;
+    let sortie: Sortie;
+    try {
+      const cle = cleDoublon(candidats.get(x.f.filId)!);
+      const autres = citations.filter((o) => o.f.filId !== x.f.filId && (cle === null || o.cle !== cle));
+      const commandes = Object.fromEntries(Object.entries(x.lectures.commandes).map(([n, c]) =>
+        [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]));
+      const duDemandeur = x.f.demandeur === '' ? [] : autres.filter((o) => o.f.demandeur === x.f.demandeur).flatMap((o) => o.numeros);
+      entree = construireEntree({
+        fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres,
+        doublons: doublons.get(x.f.filId)!, numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(),
+      });
+      sortie = router(entree);
+    } catch (e) {
+      journal(`fil ${hacherId(x.f.filId)} : routage en échec (${cleErreurLecture(e)})`);
+      await echouer(x.f.filId, x.f);
+      continue;
+    }
+    await decider(x.f.filId, x.f, sortie, entree, x.A, x.B, x.tokens);
+  }
+
+  // lecture_impossible n'empêche pas la réussite : le fil est décidé (exception), le curseur peut avancer.
   const reussi = !comptes.erreur_lecture && !comptes.classification_reportee;
   // Plafond atteint : le curseur s'arrête au dernier message lu ; sinon il prend l'instant du passage, d'avant la liste.
   const curseur = plafondAtteint && dernierLu > 0 ? new Date(dernierLu).toISOString() : maintenant.toISOString();
@@ -325,13 +451,12 @@ export function resumeMarkdown(comptes: Record<string, number>, statut: string):
 
 function stockageReel(db: Db): Stockage {
   return {
-    async dernierMessageDecide(filId) {
-      return (await etatDuFil(db, filId))?.dernierMessage ?? null;
-    },
+    etatDuFil: (filId) => etatDuFil(db, filId),
+    ecrireEtat: (filId, etat, dernierMessage) => ecrireEtatFil(db, filId, etat, dernierMessage),
+    compterEchec: (filId) => compterEchec(db, filId),
+    numerosDuDemandeur: (hache, depuis, saufMessage) => numerosDuDemandeur(db, hache, depuis, saufMessage),
     async autreCasSurCommande(filId, numero, depuis) {
-      const lignes = await db.select({ id: decisions.id }).from(decisions)
-        .where(and(eq(decisions.numeroRetenu, numero), ne(decisions.filId, filId), gt(decisions.decideLe, depuis))).limit(1);
-      return lignes.length > 0;
+      return (await requeteAutreCas(db, filId, numero, depuis)).length > 0;
     },
     // Lecture groupée puis upsert groupé : store/db.ts observe une commande à la fois, trop lent pour ≈ 3 700 commandes.
     // La fusion est celle de store/db.ts (fusionnerObservation).
@@ -359,8 +484,9 @@ function stockageReel(db: Db): Stockage {
       return paires;
     },
     async enregistrer(d, etat) {
-      await enregistrerDecision(db, d);
+      const id = await enregistrerDecision(db, d);
       await ecrireEtatFil(db, d.filId, etat, d.messageGmail);
+      return id;
     },
   };
 }
@@ -373,7 +499,8 @@ async function sourcesReelles(c: Config): Promise<Sources> {
   const claude = createClient(c.ANTHROPIC_API_KEY);
   return {
     listerFils: (q) => listThreadIds(gmail, q),
-    lireFil: (id) => getThread(gmail, id),
+    // Nos brouillons de test (DRAFT, ligne de test) ne sont ni l'équipe ni la cliente : sans ce filtre, le fil passerait HUMAIN.
+    lireFil: (id) => getThread(gmail, id).then(sansNosBrouillons),
     lireExpeditions: (depuis) => lireExpeditions(futurlog, depuis),
     commandeParNom: (nom) => commandeParNom(shopify, jeton, nom),
     commandesDuClient: (email, maintenant) => commandesDuClient(shopify, jeton, email, maintenant),
@@ -395,6 +522,7 @@ function ecrireResume(texte: string): void {
 async function main(argv: string[]): Promise<number> {
   const maintenant = new Date();
   const config = lireConfig(process.env);
+  const mode = lireMode(argv, process.env);
   const force = argv.includes('--force') || process.env.PASSAGE_FORCE === 'true';
   const passage = creneauParis(maintenant);
   if (passage === null && !force) {
@@ -413,13 +541,19 @@ async function main(argv: string[]): Promise<number> {
         ecrireResume("## Passage en ombre : interrupteur d'arrêt actif\n");
         return 0;
       }
-      const passageId = await demarrerPassage(base.db);
+      // Migrations seulement quand le passage tourne, sur la connexion qui tient le verrou. Base neuve : l'interrupteur se lit
+      // dans une table de la première migration, appliquée à l'installation par store/migrer.ts.
+      await appliquerMigrations(base.db);
+      const passageId = await demarrerPassage(base.db, mode);
       let comptes: Record<string, number> = {};
       try {
         const curseur = await lireCurseur(base.db, CLE_CURSEUR);
         const sources = await sourcesReelles(config);
+        const apresDecision = mode === 'brouillon' ? await brouillonsReels(base.db, {
+          boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
+        }) : undefined;
         const bilan = await executerPassage(sources, stockageReel(base.db), {
-          boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur: versionDuRouteur(),
+          boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur: versionDuRouteur(), mode, apresDecision,
         });
         comptes = bilan.comptes;
         await clorePassage(base.db, passageId, bilan.reussi
@@ -450,7 +584,8 @@ if (import.meta.main) {
     },
     (e: unknown) => {
       // Message de nos propres erreurs (configuration) ou code court : jamais le texte d'une réponse d'API.
-      console.error(`Erreur : ${e instanceof Error && e.message.startsWith('variables manquantes') ? e.message : erreurCourte(e)}`);
+      const notre = e instanceof Error && /^(variables manquantes|mode inconnu)/.test(e.message);
+      console.error(`Erreur : ${notre ? (e as Error).message : erreurCourte(e)}`);
       process.exitCode = 1;
     },
   );

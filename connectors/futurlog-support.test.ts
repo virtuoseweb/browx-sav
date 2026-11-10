@@ -1,0 +1,114 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { creerTicket, repondreTicket } from './futurlog-support.ts';
+import { ErreurAuthFuturlog, ErreurFuturlog } from './futurlog.ts';
+import type { ConfigFuturlog } from './futurlog.ts';
+
+// Valeurs fictives : aucune donnée réelle, aucun appel réseau.
+const CLE = 'cle-fictive-9f8e7d6c';
+const LOGIN = 'login.fictif@exemple.test';
+
+interface Appel {
+  url: string;
+  init: RequestInit;
+}
+function fauxFetch(reponses: Array<Response | Error>): { fetch: typeof fetch; appels: Appel[] } {
+  const appels: Appel[] = [];
+  const f = (async (url: string | URL | Request, init?: RequestInit) => {
+    appels.push({ url: String(url), init: init ?? {} });
+    const r = reponses[Math.min(appels.length - 1, reponses.length - 1)]!;
+    if (r instanceof Error) throw r;
+    return r.clone();
+  }) as typeof fetch;
+  return { fetch: f, appels };
+}
+const json = (corps: unknown, statut = 200): Response => new Response(JSON.stringify(corps), { status: statut });
+const config = (f: typeof fetch): ConfigFuturlog => ({ baseUrl: 'https://jws.exemple.test/', merchantCode: 'BRW', login: LOGIN, apiKey: CLE, fetch: f });
+const demande = { sujet: 'Sujet', message: 'Message', commande: '#15400', pieces: [] };
+
+describe('CreateSupportRequest', () => {
+  it('POST /v2/Support/CreateSupportRequest/{merchant}, en-têtes de login, commande liée sans #, pièces en base64', async () => {
+    const { fetch, appels } = fauxFetch([json({ Data: 123456, LogId: 77 })]);
+    const r = await creerTicket(config(fetch), { ...demande, pieces: [{ nom: 'attestation.pdf', contenu: new Uint8Array([1, 2, 3]) }] });
+    assert.deepEqual(r, { ticket: '123456', logId: 77 });
+    const a = appels[0]!;
+    assert.equal(a.url, 'https://jws.exemple.test/v2/Support/CreateSupportRequest/BRW');
+    assert.equal(a.init.method, 'POST');
+    const h = a.init.headers as Record<string, string>;
+    assert.equal(h['X-FuturLog-Login'], LOGIN);
+    assert.equal(h['X-FuturLog-Key'], CLE);
+    assert.ok(!a.url.includes(CLE) && !a.url.includes(LOGIN));
+    assert.deepEqual(JSON.parse(String(a.init.body)), {
+      Subject: 'Sujet', Message: 'Message',
+      Attachments: [{ FileName: 'attestation.pdf', ContentBase64: 'AQID' }],
+      LinkedEntities: [{ Reference: '15400', Type: 'order' }],
+    });
+  });
+
+  it('n° de ticket en chaîne de chiffres accepté ; Data absente : issue ambiguë, jamais de rejeu', async () => {
+    assert.equal((await creerTicket(config(fauxFetch([json({ Data: '42', LogId: 1 })]).fetch), demande)).ticket, '42');
+    const { fetch, appels } = fauxFetch([json({ LogId: 9 })]);
+    await assert.rejects(creerTicket(config(fetch), demande), (e: ErreurFuturlog) => e.code === 'ticket_ambigu' && e.logId === 9);
+    assert.equal(appels.length, 1);
+  });
+
+  it('erreur métier en HTTP 200 : code et LogId gardés ; identifiants refusés : arrêt', async () => {
+    await assert.rejects(creerTicket(config(fauxFetch([json({ Error: { Code: 'E_SUPPORT_NOT_ACTIVATED', Message: 'texte libre' }, LogId: 5 })]).fetch), demande),
+      (e: ErreurFuturlog) => e.code === 'E_SUPPORT_NOT_ACTIVATED' && e.logId === 5 && !e.message.includes('texte libre'));
+    await assert.rejects(creerTicket(config(fauxFetch([json({ Error: { Code: 'E_UNKNOWN_USER_OR_KEY' }, LogId: 6 })]).fetch), demande),
+      (e: unknown) => e instanceof ErreurAuthFuturlog);
+  });
+
+  it('coupure réseau ou 5xx : aucun réessai (deux appels créent deux tickets), issue ambiguë', async () => {
+    const { fetch, appels } = fauxFetch([new Error('coupure')]);
+    await assert.rejects(creerTicket(config(fetch), demande), (e: ErreurFuturlog) => e.code === 'ticket_ambigu');
+    assert.equal(appels.length, 1);
+    const cinq = fauxFetch([json({}, 502)]);
+    await assert.rejects(creerTicket(config(cinq.fetch), demande), (e: ErreurFuturlog) => e.code === 'ticket_ambigu');
+    assert.equal(cinq.appels.length, 1);
+  });
+
+  it('bornes contrôlées avant l\'appel : sujet 200, message 10 000, 3 pièces de 5 Mo, types png jpg pdf csv txt', async () => {
+    const { fetch, appels } = fauxFetch([json({ Data: 1 })]);
+    const p = (nom: string, taille = 1) => ({ nom, contenu: new Uint8Array(taille) });
+    const refus: [Partial<typeof demande> & { pieces?: ReturnType<typeof p>[] }, string][] = [
+      [{ sujet: 'x'.repeat(201) }, 'sujet_trop_long'], [{ sujet: ' ' }, 'sujet_vide'], [{ message: 'x'.repeat(10_001) }, 'message_trop_long'],
+      [{ pieces: [p('a.pdf'), p('b.pdf'), p('c.pdf'), p('d.pdf')] }, 'pieces_trop_nombreuses'],
+      [{ pieces: [p('a.pdf', 5 * 1024 * 1024 + 1)] }, 'piece_trop_lourde'], [{ pieces: [p('a.docx')] }, 'piece_type_refuse'],
+      [{ commande: '15400' }, 'commande_invalide'],
+    ];
+    for (const [d, code] of refus) await assert.rejects(creerTicket(config(fetch), { ...demande, ...d }), (e: ErreurFuturlog) => e.code === code, code);
+    assert.equal(appels.length, 0);
+  });
+});
+
+describe('ReplySupportRequest', () => {
+  it('POST /v2/Support/ReplySupportRequest/{merchant} { TicketId, Message } ; Data vrai = succès', async () => {
+    const { fetch, appels } = fauxFetch([json({ Data: true, LogId: 8 })]);
+    assert.deepEqual(await repondreTicket(config(fetch), '123456', 'Merci de le fermer.'), { logId: 8 });
+    assert.equal(appels[0]!.url, 'https://jws.exemple.test/v2/Support/ReplySupportRequest/BRW');
+    assert.deepEqual(JSON.parse(String(appels[0]!.init.body)), { TicketId: 123456, Message: 'Merci de le fermer.' });
+  });
+
+  it('Data faux, ticket clos ou n° illisible : refus', async () => {
+    await assert.rejects(repondreTicket(config(fauxFetch([json({ Data: false })]).fetch), '1', 'm'), (e: ErreurFuturlog) => e.code === 'reponse_refusee');
+    await assert.rejects(repondreTicket(config(fauxFetch([json({ Error: { Code: 'E_UNKNOWN_SUPPORT_REQUEST' } })]).fetch), '1', 'm'),
+      (e: ErreurFuturlog) => e.code === 'E_UNKNOWN_SUPPORT_REQUEST');
+    await assert.rejects(repondreTicket(config(fauxFetch([json({ Data: true })]).fetch), 'abc', 'm'), (e: ErreurFuturlog) => e.code === 'ticket_invalide');
+  });
+});
+
+describe('isolement des écritures Futurlog', () => {
+  it('ni le passage ni les brouillons n\'importent ce module ; il n\'appelle que les deux méthodes du support', () => {
+    for (const f of ['../jobs/passage.ts', '../jobs/brouillons.ts']) {
+      const source = readFileSync(new URL(f, import.meta.url), 'utf8');
+      assert.doesNotMatch(source, /futurlog-support|CreateSupportRequest|ReplySupportRequest/, f);
+    }
+    const source = readFileSync(new URL('./futurlog-support.ts', import.meta.url), 'utf8');
+    assert.equal([...source.matchAll(/\/v2\//g)].length, 1);
+    assert.match(source, /\/v2\/Support\/\$\{methode\}\//);
+    const methodes = [...source.matchAll(/ecrire\(config, '([A-Za-z]+)'/g)].map((m) => m[1]);
+    assert.deepEqual(methodes.sort(), ['CreateSupportRequest', 'ReplySupportRequest']);
+  });
+});

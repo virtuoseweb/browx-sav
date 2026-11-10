@@ -30,7 +30,10 @@ export interface MessageGmail {
   repondreA: AdresseMail | null;
   a: AdresseMail[];
   objet: string;
-  texte: string; // corps brut en mémoire seulement (text/plain, sinon text/html converti)
+  texte: string; // corps brut en mémoire seulement (text/plain, sinon text/html converti, blocs masqués retirés)
+  // Texte des blocs masqués du HTML quand il n'y a pas de text/plain (separerMasque) ; '' sinon. Optionnel : les fixtures
+  // antérieures n'en ont pas.
+  texteMasque?: string;
   piecesJointes: boolean;
 }
 
@@ -217,6 +220,62 @@ export function htmlVersTexte(html: string): string {
     .trim();
 }
 
+// R2.1 : blocs que le destinataire ne voit pas. Commentaires (hors commentaires conditionnels Outlook, qu'Outlook affiche)
+// et éléments au style display:none, visibility:hidden ou font-size:0, contenu imbriqué compris jusqu'à leur balise fermante
+// (à défaut, jusqu'à la fin). script, style et head sont retirés d'abord (CSS commentée). Un bloc sans texte une fois
+// converti (aperçu vide, espacement) ne compte pas. Un conteneur à font-size:0 dont un descendant remet une taille (mise en
+// page hybride des e-mails), ou à visibility:hidden dont un descendant redevient visible, n'est pas masqué.
+// Non lus : opacity, couleur du fond, hauteur nulle, attribut hidden.
+const CACHE = /display\s*:\s*none/i;
+const INVISIBLE = /visibility\s*:\s*hidden/i;
+const TAILLE_NULLE = /font-size\s*:\s*0+(?:\.0*)?[a-z%]*\s*(?:!important\s*)?(?:;|$)/i;
+const TAILLE_RENDUE = /font-size\s*:\s*0*(?:[1-9]|\.0*[1-9])/i;
+const VISIBLE_RENDU = /visibility\s*:\s*visible/i;
+const STYLE_MASQUE = new RegExp([CACHE, INVISIBLE, TAILLE_NULLE].map((r) => r.source).join('|'), 'i');
+const OUVRANTE_MASQUEE = /<([a-z][a-z0-9]*)\b[^>]*?\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/gi;
+const VIDES = new Set(['img', 'br', 'hr', 'input', 'meta', 'link', 'wbr', 'col', 'area', 'source']);
+
+export function separerMasque(html: string): { visible: string; masque: string } {
+  const masques: string[] = [];
+  let t = html.replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ');
+  t = t.replace(/<!--(?!\[if|>|<!\[endif)([\s\S]*?)-->/g, (_m, c: string) => (masques.push(c), ' '));
+  for (let depuis = 0; ; ) {
+    const o = [...t.matchAll(OUVRANTE_MASQUEE)].find((x) => x.index! >= depuis && STYLE_MASQUE.test(x[2] ?? x[3] ?? ''));
+    if (!o) break;
+    const nom = o[1]!.toLowerCase();
+    const debut = o.index!;
+    const apres = debut + o[0].length;
+    let fin = apres;
+    let finBalise = apres;
+    if (!VIDES.has(nom) && !o[0].endsWith('/>')) {
+      const balises = new RegExp(`<(/?)${nom}\\b[^>]*>`, 'gi');
+      balises.lastIndex = apres;
+      let profondeur = 1;
+      fin = t.length;
+      finBalise = t.length;
+      for (let b = balises.exec(t); b; b = balises.exec(t)) {
+        profondeur += b[1] ? -1 : b[0].endsWith('/>') ? 0 : 1;
+        if (profondeur === 0) {
+          fin = b.index;
+          finBalise = b.index + b[0].length;
+          break;
+        }
+      }
+    }
+    const style = o[2] ?? o[3] ?? '';
+    const contenu = t.slice(apres, fin);
+    const rendu = !CACHE.test(style) && (INVISIBLE.test(style) ? VISIBLE_RENDU.test(contenu) : TAILLE_RENDUE.test(contenu));
+    if (rendu) {
+      depuis = apres; // conteneur rendu : ses descendants masqués restent cherchés
+      continue;
+    }
+    masques.push(contenu);
+    t = `${t.slice(0, debut)} ${t.slice(finBalise)}`;
+    depuis = debut;
+  }
+  return { visible: htmlVersTexte(t), masque: masques.map(htmlVersTexte).filter((x) => x !== '').join('\n') };
+}
+
 interface Collecte {
   plain: string[];
   html: string[];
@@ -300,7 +359,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
   const c: Collecte = { plain: [], html: [], pieces: false };
   parcourir(payload, c);
   const plain = c.plain.join('\n').trim();
-  const texte = plain || htmlVersTexte(c.html.join('\n'));
+  const html = plain ? null : separerMasque(c.html.join('\n'));
   return {
     id: brut.id,
     labelIds: brut.labelIds ?? [],
@@ -310,7 +369,8 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     repondreA: entetes['reply-to'] ? analyserAdresse(entetes['reply-to']) : null,
     a: entetes.to ? analyserAdresses(entetes.to) : [],
     objet: decoderMotsEncodes(entetes.subject ?? ''),
-    texte,
+    texte: html === null ? plain : html.visible,
+    texteMasque: html === null ? '' : html.masque,
     piecesJointes: c.pieces,
   };
 }

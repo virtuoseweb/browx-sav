@@ -19,6 +19,10 @@ export const ETATS_FIL = [
 export const STATUTS_PASSAGE = ['en_cours', 'reussi', 'echec'] as const;
 export type StatutPassage = (typeof STATUTS_PASSAGE)[number];
 
+// ombre : rien n'est créé ; brouillon : le lot suivant créera des brouillons Gmail relus par l'équipe, jamais envoyés seuls.
+export const MODES_PASSAGE = ['ombre', 'brouillon'] as const;
+export type ModePassage = (typeof MODES_PASSAGE)[number];
+
 const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
 
 // Un passage = une exécution planifiée (11 h ou 16 h) ou manuelle. `erreur` : code court, jamais le message brut.
@@ -27,12 +31,13 @@ export const passages = pgTable('passages', {
   debut: instant('debut').notNull().defaultNow(),
   fin: instant('fin'),
   statut: text('statut').$type<StatutPassage>().notNull().default('en_cours'),
-  mode: text('mode').notNull().default('ombre'),
+  mode: text('mode').$type<ModePassage>().notNull().default('ombre'),
   comptes: jsonb('comptes').$type<Record<string, number>>(),
   erreur: text('erreur'),
 }, (t) => [
   check('passages_statut', sql`${t.statut} in (${liste(STATUTS_PASSAGE)})`),
   check('passages_erreur_courte', sql`char_length(${t.erreur}) <= 200`),
+  check('passages_mode', sql`${t.mode} in (${liste(MODES_PASSAGE)})`),
 ]);
 
 // Dernier instant (ISO) lu par source (« gmail », « futurlog ») lors d'un passage réussi.
@@ -53,6 +58,7 @@ export const fils = pgTable('fils', {
   id: text('id').primaryKey(), // identifiant de fil Gmail
   etat: text('etat').$type<EtatFil>().notNull().default('NOUVEAU'),
   dernierMessage: text('dernier_message'), // identifiant du dernier message Gmail traité
+  echecs: integer('echecs').notNull().default(0), // passages de suite où le fil n'a pu être lu ou routé (remis à 0 par une décision)
   vuLe: instant('vu_le').notNull().defaultNow(),
   majLe: instant('maj_le').notNull().defaultNow(),
 }, (t) => [
@@ -60,7 +66,8 @@ export const fils = pgTable('fils', {
 ]);
 
 // Une décision du routeur par (message Gmail, version du routeur) : le rejeu du même message avec la même version
-// remplace la ligne au lieu de la dupliquer.
+// remplace la ligne au lieu de la dupliquer. `demandeurHache` : sha256 de l'adresse du demandeur (store/db.ts, hacherDemandeur),
+// jamais l'adresse ; `numerosExtraits` : n° lus dans le fil ('#15400'), quelle que soit l'étape de sortie (R4, R11 f).
 export const decisions = pgTable('decisions', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   passageId: integer('passage_id').notNull().references(() => passages.id),
@@ -75,6 +82,11 @@ export const decisions = pgTable('decisions', {
   regle: text('regle').notNull(),
   urgente: boolean('urgente').notNull(),
   numeroRetenu: text('numero_retenu'),
+  numerosExtraits: text('numeros_extraits').array().notNull().default(sql`'{}'::text[]`),
+  demandeurHache: text('demandeur_hache'),
+  variante: text('variante'),
+  modele: text('modele'),
+  prenomPresent: boolean('prenom_present').notNull().default(false), // le prénom lui-même ne va jamais en base
   langue: text('langue'),
   intentionA: text('intention_a'),
   intentionB: text('intention_b'),
@@ -85,6 +97,7 @@ export const decisions = pgTable('decisions', {
   unique('decisions_message_version').on(t.messageGmail, t.versionRouteur),
   index('decisions_fil').on(t.filId),
   index('decisions_passage').on(t.passageId),
+  index('decisions_demandeur').on(t.demandeurHache),
 ]);
 
 // Une ligne par commande. `etatDepuis` : première vue de l'état courant (donne immobileJO) ;
@@ -111,4 +124,53 @@ export const intentionsAction = pgTable('intentions_action', {
   resultatLe: instant('resultat_le'),
 }, (t) => [
   unique('intentions_commande_type').on(t.commande, t.type),
+]);
+
+// Tables du lot brouillons (préparées ici, aucun code ne les écrit encore). Aucun texte client : identifiants, codes, dates.
+export const STATUTS_BROUILLON = ['cree', 'variable_manquante', 'erreur', 'supprime'] as const;
+export type StatutBrouillon = (typeof STATUTS_BROUILLON)[number];
+
+// Un brouillon Gmail créé (ou tenté) pour une décision. `detail` : code court, jamais de texte client ni de message d'API.
+export const brouillons = pgTable('brouillons', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  passageId: integer('passage_id').notNull().references(() => passages.id),
+  decisionId: integer('decision_id').notNull().references(() => decisions.id),
+  filId: text('fil_id').notNull().references(() => fils.id),
+  messageGmail: text('message_gmail').notNull(),
+  codeMessage: text('code_message').$type<CodeMessage>().notNull(),
+  modele: text('modele').notNull(),
+  brouillonGmailId: text('brouillon_gmail_id').unique('brouillons_gmail_id'), // null sauf statut cree ou supprime
+  statut: text('statut').$type<StatutBrouillon>().notNull(),
+  detail: text('detail'),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  supprimeLe: instant('supprime_le'),
+}, (t) => [
+  check('brouillons_statut', sql`${t.statut} in (${liste(STATUTS_BROUILLON)})`),
+  check('brouillons_detail_court', sql`char_length(${t.detail}) <= 200`),
+  index('brouillons_decision').on(t.decisionId),
+]);
+
+// Ticket Futurlog qu'aurait ouvert le service (mode ombre ou brouillon) : rien n'est écrit chez Futurlog.
+export const ticketsSimules = pgTable('tickets_simules', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  passageId: integer('passage_id').notNull().references(() => passages.id),
+  decisionId: integer('decision_id').notNull().references(() => decisions.id),
+  codeAction: text('code_action').$type<CodeAction>().notNull(),
+  commande: text('commande').notNull(), // '#15400'
+  modele: text('modele'),
+  pieces: integer('pieces').notNull().default(0),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+});
+
+// Tickets Futurlog de test ouverts à la main avec l'accord de Simon, action par action : suivi de la réponse constatée.
+export const ticketsTest = pgTable('tickets_test', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  ticketFuturlog: text('ticket_futurlog').notNull().unique('tickets_test_ticket'),
+  codeAction: text('code_action').$type<CodeAction>().notNull(),
+  commande: text('commande').notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  reponseEnvoyeeLe: instant('reponse_envoyee_le'),
+  statutConstate: text('statut_constate'), // code court
+}, (t) => [
+  check('tickets_test_statut_court', sql`char_length(${t.statutConstate}) <= 200`),
 ]);

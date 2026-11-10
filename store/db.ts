@@ -1,12 +1,13 @@
 // Accès à la base du service (Postgres, Neon). DATABASE_URL est lue par l'appelant, jamais ici.
 // Aucun texte client ne transite : seulement des identifiants, des codes, des dates et des états.
-import { and, eq, sql as sqlBrut } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, eq, gt, ne, not, like, or, sql as sqlBrut } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import type { EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { curseurs, decisions, fils, observationsColis, parametres, passages } from './schema.ts';
-import type { StatutPassage } from './schema.ts';
+import type { ModePassage, StatutPassage } from './schema.ts';
 
 export type Db = PostgresJsDatabase;
 
@@ -62,7 +63,7 @@ export async function deverrouiller(sql: Requete): Promise<boolean> {
 // --- Passages et curseurs ---
 
 // Appelée après `verrouiller` : tout passage resté « en_cours » est mort (le verrou le prouve) et passe en échec.
-export async function demarrerPassage(db: Db, mode = 'ombre'): Promise<number> {
+export async function demarrerPassage(db: Db, mode: ModePassage = 'ombre'): Promise<number> {
   return db.transaction(async (tx) => {
     await tx.update(passages).set({ statut: 'echec', fin: sqlBrut`now()`, erreur: 'interrompu' }).where(eq(passages.statut, 'en_cours'));
     const [ligne] = await tx.insert(passages).values({ mode }).returning({ id: passages.id });
@@ -149,12 +150,32 @@ export async function etatDuFil(db: Db, filId: string): Promise<EtatDuFil | null
   return ligne ?? null;
 }
 
+// Une décision ou un état écrit remet le compteur d'échecs à 0 : il ne compte que les passages en échec de suite.
 export async function ecrireEtatFil(db: Db, filId: string, etat: EtatFil, dernierMessage: string | null): Promise<void> {
-  await db.insert(fils).values({ id: filId, etat, dernierMessage })
-    .onConflictDoUpdate({ target: fils.id, set: { etat, dernierMessage, majLe: sqlBrut`now()` } });
+  await db.insert(fils).values({ id: filId, etat, dernierMessage, echecs: 0 })
+    .onConflictDoUpdate({ target: fils.id, set: { etat, dernierMessage, echecs: 0, majLe: sqlBrut`now()` } });
+}
+
+// Requête seule (le test lit son SQL) : ajoute un échec au fil, créé s'il manque, et rend le nouveau total.
+export function requeteEchec(db: Pick<Db, 'insert'>, filId: string) {
+  return db.insert(fils).values({ id: filId, echecs: 1 })
+    .onConflictDoUpdate({ target: fils.id, set: { echecs: sqlBrut`${fils.echecs} + 1`, majLe: sqlBrut`now()` } })
+    .returning({ echecs: fils.echecs });
+}
+
+export async function compterEchec(db: Db, filId: string): Promise<number> {
+  const [ligne] = await requeteEchec(db, filId);
+  return ligne.echecs;
 }
 
 // --- Décisions ---
+
+// Identité du demandeur en base (R4, R11 f) : sha256 de l'adresse en minuscules, préfixée ; jamais l'adresse elle-même.
+// Adresse vide (formulaire sans Reply-To) : null, pour que tous les fils sans demandeur ne deviennent pas un même client.
+export function hacherDemandeur(adresse: string): string | null {
+  const a = adresse.trim().toLowerCase();
+  return a === '' ? null : createHash('sha256').update(`browx-sav:${a}`).digest('hex');
+}
 
 export interface DecisionEntree {
   passageId: number;
@@ -165,6 +186,8 @@ export interface DecisionEntree {
   A: SortieClassifieur | null;
   B: SortieClassifieur | null;
   tokens: { entree: number; sortie: number } | null;
+  demandeurHache: string | null;
+  numerosExtraits: string[]; // '#15400', déjà normalisés par l'appelant
 }
 
 export function ligneDecision(d: DecisionEntree): typeof decisions.$inferInsert {
@@ -181,6 +204,11 @@ export function ligneDecision(d: DecisionEntree): typeof decisions.$inferInsert 
     regle: d.sortie.regle,
     urgente: d.sortie.urgente,
     numeroRetenu: d.sortie.diagnostic.numeroRetenu,
+    numerosExtraits: d.numerosExtraits,
+    demandeurHache: d.demandeurHache,
+    variante: d.sortie.variante,
+    modele: d.sortie.modele,
+    prenomPresent: d.sortie.prenom !== null,
     langue: d.A?.langue ?? d.B?.langue ?? null,
     intentionA: d.A?.intention ?? null,
     intentionB: d.B?.intention ?? null,
@@ -199,12 +227,38 @@ export function requeteDecision(db: Pick<Db, 'insert'>, ligne: typeof decisions.
 }
 
 // Idempotent : le même message rejoué avec la même version du routeur remplace sa décision. Le fil est créé
-// s'il manque (état NOUVEAU), pour que la clé étrangère tienne sans ordre imposé à l'appelant.
-export async function enregistrerDecision(db: Db, d: DecisionEntree): Promise<void> {
-  await db.transaction(async (tx) => {
+// s'il manque (état NOUVEAU), pour que la clé étrangère tienne sans ordre imposé à l'appelant. Rend l'id de la décision.
+export async function enregistrerDecision(db: Db, d: DecisionEntree): Promise<number> {
+  return db.transaction(async (tx) => {
     await tx.insert(fils).values({ id: d.filId }).onConflictDoNothing();
-    await requeteDecision(tx, ligneDecision(d));
+    const [ligne] = await requeteDecision(tx, ligneDecision(d)).returning({ id: decisions.id });
+    return ligne.id;
   });
+}
+
+// R11 f : un autre fil a une décision sur ce n° depuis `depuis`, quelle que soit l'étape de sortie (n° extraits), ou l'a
+// retenu (lignes antérieures aux n° extraits). Une exclusion (notification de commande, liste) n'est pas un cas.
+export function requeteAutreCas(db: Pick<Db, 'select'>, filId: string, numero: string, depuis: Date) {
+  return db.select({ id: decisions.id }).from(decisions).where(and(
+    or(eq(decisions.numeroRetenu, numero), sqlBrut`${numero} = any(${decisions.numerosExtraits})`),
+    ne(decisions.filId, filId),
+    gt(decisions.decideLe, depuis),
+    not(like(decisions.motif, 'exclusion\\_%')),
+  )).limit(1);
+}
+
+// R4 : n° déjà donnés par ce demandeur depuis `depuis`, hors décision du message courant (un rejeu ne se cite pas lui-même).
+export async function numerosDuDemandeur(db: Db, hache: string, depuis: Date, saufMessage: string): Promise<string[]> {
+  const lignes = await requeteNumerosDuDemandeur(db, hache, depuis, saufMessage);
+  return [...new Set(lignes.flatMap((l) => l.numeros))].sort();
+}
+
+export function requeteNumerosDuDemandeur(db: Pick<Db, 'select'>, hache: string, depuis: Date, saufMessage: string) {
+  return db.select({ numeros: decisions.numerosExtraits }).from(decisions).where(and(
+    eq(decisions.demandeurHache, hache),
+    ne(decisions.messageGmail, saufMessage),
+    gt(decisions.decideLe, depuis),
+  ));
 }
 
 // --- Observations de colis ---

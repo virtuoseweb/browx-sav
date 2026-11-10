@@ -1,14 +1,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import {
-  deverrouiller, erreurCourte, fusionnerObservation, ligneDecision, normaliserUrl, requeteDecision, verrouiller,
+  deverrouiller, erreurCourte, fusionnerObservation, hacherDemandeur, ligneDecision, normaliserUrl, requeteAutreCas, requeteDecision,
+  requeteEchec, requeteNumerosDuDemandeur, verrouiller,
 } from './db.ts';
 import type { Observation } from './db.ts';
-import { DOSSIER_MIGRATIONS } from './migrer.ts';
-import { ETATS_FIL, observationsColis } from './schema.ts';
+import { DOSSIER_MIGRATIONS, migrerEnSortie } from './migrer.ts';
+import { ETATS_FIL, MODES_PASSAGE, STATUTS_BROUILLON, brouillons, observationsColis, ticketsSimules, ticketsTest } from './schema.ts';
 import type { Sortie } from '../core/route/types.ts';
 
 // postgres() est paresseux : aucune socket ne s'ouvre sans requête. On ne fait que lire le SQL construit.
@@ -128,7 +130,38 @@ describe('décision', () => {
   const entree = {
     passageId: 7, filId: 'fil1', messageGmail: 'msg1', versionRouteur: 'v1', sortie,
     A: { intention: 'suivi_colis', langue: 'fr' } as never, B: null, tokens: { entree: 3000, sortie: 300 },
+    demandeurHache: hacherDemandeur('Cliente@Exemple.test'), numerosExtraits: ['#15400', '#15401'],
   };
+
+  it('garde le haché du demandeur, les n° extraits, la variante, le modèle et la présence du prénom, jamais le prénom', () => {
+    const l = ligneDecision(entree);
+    assert.deepEqual(l.numerosExtraits, ['#15400', '#15401']);
+    assert.match(l.demandeurHache!, /^[0-9a-f]{64}$/);
+    assert.equal(l.modele, 'client-colisee-en-attente');
+    assert.equal(l.variante, null);
+    assert.equal(l.prenomPresent, true);
+    assert.equal(ligneDecision({ ...entree, sortie: { ...sortie, prenom: null } }).prenomPresent, false);
+  });
+
+  it('haché du demandeur : préfixé, insensible à la casse, null pour une adresse vide', () => {
+    assert.equal(hacherDemandeur(' Cliente@Exemple.test '), hacherDemandeur('cliente@exemple.test'));
+    assert.notEqual(hacherDemandeur('cliente@exemple.test'), hacherDemandeur('autre@exemple.test'));
+    assert.equal(hacherDemandeur('cliente@exemple.test'), createHash('sha256').update('browx-sav:cliente@exemple.test').digest('hex'));
+    assert.equal(hacherDemandeur(''), null);
+  });
+
+  it('R11 f : cherche le n° dans les n° extraits ou retenus des autres fils, hors exclusions', () => {
+    const q = requeteAutreCas(db, 'fil1', '#15400', new Date('2026-09-11T00:00:00Z')).toSQL();
+    assert.match(q.sql, /"numero_retenu" = \$1 or \$2 = any\("decisions"\."numeros_extraits"\)/);
+    assert.match(q.sql, /"fil_id" <> \$3/);
+    assert.match(q.sql, /not "decisions"\."motif" like \$5/);
+    assert.equal(q.params[4], 'exclusion\\_%');
+  });
+
+  it('R4 : n° du même demandeur, hors message courant', () => {
+    const q = requeteNumerosDuDemandeur(db, 'h', new Date('2026-09-11T00:00:00Z'), 'msg1').toSQL();
+    assert.match(q.sql, /select "numeros_extraits" from "decisions" where \("decisions"\."demandeur_hache" = \$1 and "decisions"\."message_gmail" <> \$2/);
+  });
 
   it('réduit la sortie du routeur à des codes et des identifiants', () => {
     const l = ligneDecision(entree);
@@ -149,8 +182,44 @@ describe('décision', () => {
   });
 });
 
+describe('fils : compteur d\'échecs', () => {
+  it('ajoute un échec, crée le fil s\'il manque, rend le total', () => {
+    const q = requeteEchec(db, 'fil1').toSQL();
+    assert.match(q.sql, /on conflict \("id"\) do update set "echecs" = "fils"\."echecs" \+ 1/);
+    assert.match(q.sql, /returning "echecs"/);
+  });
+});
+
+describe('migrer.ts', () => {
+  // URL refusée avant toute socket (schéma http) : aucun appel réseau.
+  it('erreur : code 1 et nom court seulement, jamais l\'URL ni la pile', async () => {
+    const lignes: string[] = [];
+    const code = await migrerEnSortie('http://role:secret@hote.example/base', (l) => lignes.push(l));
+    assert.equal(code, 1);
+    assert.deepEqual(lignes, ['migrations en échec : Error']);
+  });
+});
+
 describe('migrations', () => {
   const sqlInit = readFileSync(`${DOSSIER_MIGRATIONS}0000_init.sql`, 'utf8');
+  const toutes = readdirSync(DOSSIER_MIGRATIONS).filter((f) => f.endsWith('.sql')).map((f) => readFileSync(`${DOSSIER_MIGRATIONS}${f}`, 'utf8')).join('\n');
+  const sql1 = readFileSync(`${DOSSIER_MIGRATIONS}0001_brouillons_et_r4.sql`, 'utf8');
+
+  it('0001 : purement additive (aucune suppression ni renommage)', () => {
+    assert.doesNotMatch(sql1, /\b(DROP|RENAME)\b/i);
+    assert.match(sql1, /ADD COLUMN "echecs" integer DEFAULT 0 NOT NULL/);
+    assert.match(sql1, /ADD COLUMN "numeros_extraits" text\[\] DEFAULT '\{\}'::text\[\] NOT NULL/);
+    assert.match(sql1, /ADD COLUMN "prenom_present" boolean DEFAULT false NOT NULL/);
+    assert.match(sql1, /CONSTRAINT "brouillons_gmail_id" UNIQUE\("brouillon_gmail_id"\)/);
+    assert.match(sql1, /CONSTRAINT "tickets_test_ticket" UNIQUE\("ticket_futurlog"\)/);
+  });
+
+  it('les contraintes de statut de brouillon et de mode de passage couvrent les listes du schéma', () => {
+    const valeurs = (nom: string) => (new RegExp(`CONSTRAINT "${nom}" CHECK \\([^)]*in \\(([^)]*)\\)\\)`).exec(sql1)?.[1] ?? '').split(', ').map((v) => v.slice(1, -1));
+    assert.deepEqual(valeurs('brouillons_statut'), [...STATUTS_BROUILLON]);
+    assert.deepEqual(valeurs('passages_mode'), [...MODES_PASSAGE]);
+    assert.ok(brouillons && ticketsSimules && ticketsTest);
+  });
 
   it('portent les unicités de l\'écriture avant appel et du rejeu', () => {
     assert.match(sqlInit, /CONSTRAINT "decisions_message_version" UNIQUE\("message_gmail","version_routeur"\)/);
@@ -169,6 +238,6 @@ describe('migrations', () => {
   });
 
   it('n\'écrivent aucune colonne de texte client', () => {
-    assert.doesNotMatch(sqlInit, /"(texte|corps|body|nom|email|adresse|message_texte)"/);
+    assert.doesNotMatch(toutes, /"(texte|corps|body|nom|email|adresse|message_texte|prenom|objet|demandeur)"/);
   });
 });

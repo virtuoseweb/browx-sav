@@ -3755,7 +3755,7 @@
   },
   "route_attendue": "modele_brow_x",
   "regle": "§3.2, §4 point 7, §5.3 T9",
-  "motif": "Route changée le 2026-11-10 (point 9, Simon : « quand il n'est pas sûr, il demande une précision ») : la catégorie Partenariat contredit le suivi lu par A et B, le service n'est pas sûr. Le suivi reste joignable après T9 (la réponse arrive dans le fil : le contrôle de catégorie ne vise que le formulaire) : T9, variante objet_de_la_demande, au lieu de l'exception de l'arbitrage 15. Commande à 30 colisé : aucun blocage d'urgence",
+  "motif": "Route changée le 2026-11-10 (point 9, Simon : « quand il n'est pas sûr, il demande une précision ») : la catégorie Partenariat contredit le suivi lu par A et B, le service n'est pas sûr. Le suivi reste joignable après T9 (la réponse arrive dans le fil : le contrôle de catégorie ne vise que le formulaire) : T9, variante objet_de_la_demande, au lieu de l'exception de l'arbitrage 15. Commande à 30 colisé : aucun blocage d'urgence. Message clair gardé en T9, décision du point 9 (Simon, 2026-11-10) : catégorie incohérente = doute du point 7, hors de la strate « message clair » du §8.2",
   "modele": "client-demande-precision",
   "bloque": "ombre seulement : critère du §8.2 non tenu (modèle unique Brow.X, 2026-11-10, point 2)",
   "route_attendue_aujourdhui": "exception"
@@ -4065,7 +4065,7 @@
   "id": "r160",
   "origine": "nominal",
   "categorie_formulaire": null,
-  "titre": "A et B déclarent deux manques différents : T9 (point 9)",
+  "titre": "A et B déclarent deux manques différents, aucune lecture joignable : exception (point 9)",
   "canal": "email",
   "message": "Bonjour, il y a un problème avec le produit reçu.",
   "donnees": {
@@ -4085,12 +4085,9 @@
    },
    "numeroPresent": false
   },
-  "route_attendue": "modele_brow_x",
-  "regle": "§4 point 7, §5.3 T9",
-  "modele": "client-demande-precision",
-  "bloque": "ombre seulement : critère du §8.2 non tenu (modèle unique Brow.X, 2026-11-10, point 2)",
-  "route_attendue_aujourdhui": "exception",
-  "motif": "Route changée le 2026-11-10 (point 9, Simon) : A et B jugent tous deux le message pas clair ; le modèle est unique (Brow.X, 2026-11-10, point 2) et le manque une donnée interne, donc deux manques différents ne sont plus une exception. T9, variante objet_de_la_demande : un n° seul en réponse partira en exception (R3 cas 3)"
+  "route_attendue": "exception",
+  "regle": "§4 point 7, table du §4.1",
+  "motif": "Route changée le 2026-11-10 (point 9, Simon), puis revue du même jour : deux manques différents suivent le même critère que les autres doutes du point 7. A et B lisent autre_sav, une intention sans flux : la reprise après T9 ne peut pas aboutir, donc exception manques_differents, jamais T9. Avec une lecture suivi_colis ou retractation, T9 variante objet_de_la_demande"
  },
  {
   "id": "r161",
