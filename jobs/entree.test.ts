@@ -371,20 +371,37 @@ describe('calculerDoublons', () => {
   });
 
   it('constat 13 : deux commandes distinctes ne sont pas des doublons ; sans n°, groupées entre elles', () => {
-    const d = calculerDoublons([c('a', { numero: '#15400' }), c('b', { numero: '#15500', recuLe: 2 }), c('x', { numero: null }), c('y', { numero: null, recuLe: 3 })]);
+    const d = calculerDoublons([c('a', { numero: '#15400' }), c('b', { numero: '#15500', recuLe: 2 })]);
     assert.deepEqual(d.get('a'), { autresFils: 0, elu: true });
     assert.deepEqual(d.get('b'), { autresFils: 0, elu: true });
-    assert.deepEqual(d.get('x'), { autresFils: 1, elu: false });
-    assert.deepEqual(d.get('y'), { autresFils: 1, elu: true });
+    const x = calculerDoublons([c('x', { numero: null }), c('y', { numero: null, recuLe: 3 })]);
+    assert.deepEqual(x.get('x'), { autresFils: 1, elu: false });
+    assert.deepEqual(x.get('y'), { autresFils: 1, elu: true });
   });
 
-  it('constat 13 : expéditeur non authentifié, aucun doublon marqué ; le routeur sort en exception, jamais en silence', () => {
+  it('constat 13 : une absence de n° vaut tout n° du même demandeur et de la même intention ; un seul élu par groupe', () => {
+    const d = calculerDoublons([c('a', { numero: '#15400' }), c('n', { numero: null, recuLe: 2 }), c('b', { numero: '#15500', recuLe: 3 })]);
+    assert.deepEqual([...d.values()].map((v) => v.autresFils), [2, 2, 2]);
+    assert.deepEqual([...d].filter(([, v]) => v.elu).map(([id]) => id), ['b']);
+    // Autre demandeur ou autre intention : hors du groupe.
+    const e = calculerDoublons([c('a', { numero: null }), c('b', { demandeur: 'autre@exemple.test' }), c('r', { intention: 'retractation' })]);
+    assert.deepEqual([...e.values()].map((v) => v.autresFils), [0, 0, 0]);
+  });
+
+  it('constat 13 : groupé sans tenir compte de l\'authentification (le passage en fait l\'exception doublon_non_authentifie)', () => {
     const d = calculerDoublons([c('a', { authentifie: false }), c('b', { authentifie: false, recuLe: 2 })]);
-    assert.deepEqual(d.get('a'), { autresFils: 0, elu: true });
-    assert.deepEqual(d.get('b'), { autresFils: 0, elu: true });
-    const f = retenu(fil(msg({})));
-    const s = router(construireEntree({ ...base(f), A: suivi, B: suivi, commandes: { '#15400': commandeLue(lectures()) }, doublons: d.get('a')! }));
-    assert.equal(s.route, 'exception');
+    assert.deepEqual(d.get('a'), { autresFils: 1, elu: false });
+    assert.deepEqual(d.get('b'), { autresFils: 1, elu: true });
+  });
+
+  it('R11 e, R13 b : groupe mixte, l\'élu est le fil authentifié le plus récent, même devant un non authentifié plus récent', () => {
+    // Sonde unit4 : un fil non authentifié sans n°, plus récent, ne prend pas l'élection au fil authentifié.
+    const d = calculerDoublons([c('reel', { authentifie: true }), c('usurpe', { numero: null, authentifie: false, recuLe: 2 })]);
+    assert.deepEqual(d.get('reel'), { autresFils: 1, elu: true });
+    assert.deepEqual(d.get('usurpe'), { autresFils: 1, elu: false });
+    // Deux authentifiés et un non authentifié plus récent : le plus récent des authentifiés.
+    const e = calculerDoublons([c('a1', { recuLe: 1 }), c('a2', { recuLe: 2 }), c('n', { numero: null, authentifie: false, recuLe: 3 })]);
+    assert.deepEqual([...e].filter(([, v]) => v.elu).map(([id]) => id), ['a2']);
   });
 });
 

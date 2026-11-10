@@ -1,6 +1,7 @@
 // Rendu des modèles Brow.X (templates/) : le texte du bloc de code au caractère près, variables {x} remplacées (C12).
-// Rien n'est inventé : une variable absente est une erreur variable_manquante ; seul repli, « Bonjour, » pour la ligne exacte
-// « Bonjour {prenom}, » (§4 bis.1, T1, flux-retractation.md §5). Pièces jointes : fichiers vierges de templates/pieces-jointes/,
+// Rien n'est inventé : une variable absente est une erreur variable_manquante ; seul repli, la ligne de salutation exacte
+// « Bonjour {prenom}, » ou « Bonjour {prenom} » devient « Bonjour, » ou « Bonjour » (§4 bis.1, R13 d, docs/routage.md §10
+// question 40, flux-retractation.md §5) ; un {prenom} ailleurs reste exigé. Pièces jointes : fichiers vierges de templates/pieces-jointes/,
 // empreinte vérifiée à la lecture (C13). Aucun envoi ici : le rendu est une donnée.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -127,7 +128,7 @@ const LIBRES = new Set(['message_client']); // texte de la cliente cité dans un
 
 // Remplit ensemble l'objet et le corps : les variables manquantes ou invalides sont toutes nommées, dans l'ordre du texte.
 function remplir(gabarits: string[], vars: Variables): string[] {
-  const textes = gabarits.map((g) => (absente(vars.prenom) ? g.replace(/^Bonjour \{prenom\},$/m, 'Bonjour,') : g));
+  const textes = gabarits.map((g) => (absente(vars.prenom) ? g.replace(/^Bonjour \{prenom\}(,?)$/m, 'Bonjour$1') : g));
   const noms = [...new Set(textes.flatMap((t) => [...t.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]!)))];
   const manquantes = noms.filter((n) => absente(vars[n]));
   if (manquantes.length > 0) throw new ErreurModele('variable_manquante', manquantes);

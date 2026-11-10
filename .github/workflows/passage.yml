@@ -4,7 +4,7 @@
 # Le cron de GitHub est en UTC : deux crons par créneau (9 h et 10 h, 14 h et 15 h UTC) couvrent l'heure d'hiver et l'heure
 # d'été ; jobs/passage.ts ne garde que celui qui tombe à 11 h ou à 16 h à Paris. La planification peut être retardée par GitHub.
 # Journaux : comptes, routes, motifs et identifiants hachés seulement (lisibles par tous si le dépôt est public).
-name: Passage en ombre
+name: Passage du service
 
 on:
   schedule:
@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       mode:
-        description: Mode du passage (brouillon ne crée encore aucun brouillon)
+        description: 'Mode du passage (brouillon : crée des brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs/nettoyer.ts)'
         type: choice
         options:
           - ombre
@@ -61,3 +61,4 @@ jobs:
           SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
           SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
           SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
+          SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}

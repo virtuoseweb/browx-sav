@@ -9,10 +9,12 @@ CREATE TABLE "brouillons" (
 	"brouillon_gmail_id" text,
 	"statut" text NOT NULL,
 	"detail" text,
+	"empreinte" text,
+	"fil_gmail_cree" text,
 	"cree_le" timestamp with time zone DEFAULT now() NOT NULL,
 	"supprime_le" timestamp with time zone,
 	CONSTRAINT "brouillons_gmail_id" UNIQUE("brouillon_gmail_id"),
-	CONSTRAINT "brouillons_statut" CHECK ("brouillons"."statut" in ('cree', 'variable_manquante', 'erreur', 'supprime')),
+	CONSTRAINT "brouillons_statut" CHECK ("brouillons"."statut" in ('cree', 'variable_manquante', 'erreur', 'supprime', 'envoye')),
 	CONSTRAINT "brouillons_detail_court" CHECK (char_length("brouillons"."detail") <= 200)
 );
 --> statement-breakpoint

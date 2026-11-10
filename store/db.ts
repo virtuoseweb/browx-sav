@@ -1,10 +1,10 @@
 // Accès à la base du service (Postgres, Neon). DATABASE_URL est lue par l'appelant, jamais ici.
 // Aucun texte client ne transite : seulement des identifiants, des codes, des dates et des états.
-import { createHash } from 'node:crypto';
 import { and, eq, gt, ne, not, like, or, sql as sqlBrut } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { hmac } from '../core/hachage.ts';
 import type { EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { curseurs, decisions, fils, observationsColis, parametres, passages } from './schema.ts';
 import type { ModePassage, StatutPassage } from './schema.ts';
@@ -58,6 +58,17 @@ export async function verrouiller(sql: Requete): Promise<boolean> {
 export async function deverrouiller(sql: Requete): Promise<boolean> {
   const [ligne] = await sql`select pg_advisory_unlock(hashtext(${CLE_VERROU})) as ok`;
   return ligne?.ok === true;
+}
+
+// --- Tables exigées ---
+
+// Les CLI manuels (jobs/nettoyer.ts, jobs/ticket-essai.ts) ne migrent pas : ils vérifient que leurs tables existent, sinon
+// s'arrêtent sur la commande à lancer. Seuls store/migrer.ts et le passage planifié appliquent les migrations.
+export async function exigerTables(sql: Requete, noms: string[]): Promise<void> {
+  // Un seul paramètre texte (noms sans virgule) : aucune dépendance à la sérialisation des tableaux de postgres.js.
+  const [ligne] = await sql`select coalesce(array_agg(n), '{}') as absentes from unnest(string_to_array(${noms.join(',')}, ',')) as n where to_regclass('public.' || n) is null`;
+  const absentes = (ligne?.absentes ?? []) as string[];
+  if (absentes.length > 0) throw new Error(`tables absentes : ${absentes.join(', ')} ; lancer node --env-file=.env store/migrer.ts`);
 }
 
 // --- Passages et curseurs ---
@@ -170,11 +181,12 @@ export async function compterEchec(db: Db, filId: string): Promise<number> {
 
 // --- Décisions ---
 
-// Identité du demandeur en base (R4, R11 f) : sha256 de l'adresse en minuscules, préfixée ; jamais l'adresse elle-même.
+// Identité du demandeur en base (R4, R11 f) : HMAC-SHA256 à clé (core/hachage.ts, SAV_CLE_HACHAGE) de l'adresse en minuscules ;
+// jamais l'adresse elle-même, et pas un sha256 nu qu'un dictionnaire d'adresses retrouverait. La clé n'est exigée qu'à l'appel.
 // Adresse vide (formulaire sans Reply-To) : null, pour que tous les fils sans demandeur ne deviennent pas un même client.
 export function hacherDemandeur(adresse: string): string | null {
   const a = adresse.trim().toLowerCase();
-  return a === '' ? null : createHash('sha256').update(`browx-sav:${a}`).digest('hex');
+  return a === '' ? null : hmac(a);
 }
 
 export interface DecisionEntree {

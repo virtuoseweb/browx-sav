@@ -1,15 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import {
-  deverrouiller, erreurCourte, fusionnerObservation, hacherDemandeur, ligneDecision, normaliserUrl, requeteAutreCas, requeteDecision,
+  deverrouiller, erreurCourte, exigerTables, fusionnerObservation, hacherDemandeur, ligneDecision, normaliserUrl, requeteAutreCas, requeteDecision,
   requeteEchec, requeteNumerosDuDemandeur, verrouiller,
 } from './db.ts';
 import type { Observation } from './db.ts';
 import { DOSSIER_MIGRATIONS, migrerEnSortie } from './migrer.ts';
+
+const CLE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
+process.env.SAV_CLE_HACHAGE = CLE; // clé fictive : hacherDemandeur l'exige à l'appel
 import { ETATS_FIL, MODES_PASSAGE, STATUTS_BROUILLON, brouillons, observationsColis, ticketsSimules, ticketsTest } from './schema.ts';
 import type { Sortie } from '../core/route/types.ts';
 
@@ -66,6 +69,22 @@ describe('verrou', () => {
     await deverrouiller(espion);
     assert.match(vus[0], /pg_try_advisory_lock\(hashtext\(\?\)\)/);
     assert.match(vus[1], /pg_advisory_unlock\(hashtext\(\?\)\)/);
+  });
+});
+
+describe('tables exigées (les CLI ne migrent pas)', () => {
+  it('interroge to_regclass par table ; rien ne manque : aucune erreur', async () => {
+    const vus: [string, unknown[]][] = [];
+    const espion = async (chaines: TemplateStringsArray, ...valeurs: unknown[]) => (vus.push([chaines.join('?'), valeurs]), [{ absentes: [] }]);
+    await exigerTables(espion, ['brouillons', 'tickets_test']);
+    assert.match(vus[0]![0], /to_regclass/);
+    assert.deepEqual(vus[0]![1], ['brouillons,tickets_test']);
+  });
+
+  it('table absente : erreur qui la nomme et donne la commande de migration', async () => {
+    const faux = async () => [{ absentes: ['tickets_test'] }];
+    await assert.rejects(exigerTables(faux, ['brouillons', 'tickets_test']),
+      (e: Error) => e.message === 'tables absentes : tickets_test ; lancer node --env-file=.env store/migrer.ts');
   });
 });
 
@@ -143,11 +162,23 @@ describe('décision', () => {
     assert.equal(ligneDecision({ ...entree, sortie: { ...sortie, prenom: null } }).prenomPresent, false);
   });
 
-  it('haché du demandeur : préfixé, insensible à la casse, null pour une adresse vide', () => {
+  it('haché du demandeur : HMAC à clé (SAV_CLE_HACHAGE), insensible à la casse, null pour une adresse vide', () => {
     assert.equal(hacherDemandeur(' Cliente@Exemple.test '), hacherDemandeur('cliente@exemple.test'));
     assert.notEqual(hacherDemandeur('cliente@exemple.test'), hacherDemandeur('autre@exemple.test'));
-    assert.equal(hacherDemandeur('cliente@exemple.test'), createHash('sha256').update('browx-sav:cliente@exemple.test').digest('hex'));
+    assert.equal(hacherDemandeur('cliente@exemple.test'), createHmac('sha256', CLE).update('cliente@exemple.test').digest('hex'));
+    // L'ancien sha256 au préfixe public se retrouvait par dictionnaire d'adresses : il ne doit plus sortir.
+    assert.notEqual(hacherDemandeur('cliente@exemple.test'), createHash('sha256').update('browx-sav:cliente@exemple.test').digest('hex'));
     assert.equal(hacherDemandeur(''), null);
+  });
+
+  it('haché du demandeur sans clé : erreur à l\'appel, jamais l\'adresse dans le message', () => {
+    const avant = process.env.SAV_CLE_HACHAGE;
+    delete process.env.SAV_CLE_HACHAGE;
+    try {
+      assert.throws(() => hacherDemandeur('cliente@exemple.test'), (e: Error) => /^SAV_CLE_HACHAGE absente/.test(e.message) && !e.message.includes('cliente'));
+    } finally {
+      process.env.SAV_CLE_HACHAGE = avant;
+    }
   });
 
   it('R11 f : cherche le n° dans les n° extraits ou retenus des autres fils, hors exclusions', () => {
@@ -212,6 +243,8 @@ describe('migrations', () => {
     assert.match(sql1, /ADD COLUMN "prenom_present" boolean DEFAULT false NOT NULL/);
     assert.match(sql1, /CONSTRAINT "brouillons_gmail_id" UNIQUE\("brouillon_gmail_id"\)/);
     assert.match(sql1, /CONSTRAINT "tickets_test_ticket" UNIQUE\("ticket_futurlog"\)/);
+    assert.match(sql1, /"empreinte" text,/); // HMAC à clé du corps du brouillon, jamais le texte
+    assert.match(sql1, /"fil_gmail_cree" text,/); // fil où Gmail a rangé le brouillon, nullable
   });
 
   it('les contraintes de statut de brouillon et de mode de passage couvrent les listes du schéma', () => {

@@ -19,7 +19,8 @@ export const ETATS_FIL = [
 export const STATUTS_PASSAGE = ['en_cours', 'reussi', 'echec'] as const;
 export type StatutPassage = (typeof STATUTS_PASSAGE)[number];
 
-// ombre : rien n'est créé ; brouillon : le lot suivant créera des brouillons Gmail relus par l'équipe, jamais envoyés seuls.
+// ombre : rien n'est créé ; brouillon : brouillons Gmail adressés à la boîte SAV seule, relus par l'équipe, jamais envoyés
+// (jobs/brouillons.ts), et tickets Futurlog seulement simulés (tickets_simules).
 export const MODES_PASSAGE = ['ombre', 'brouillon'] as const;
 export type ModePassage = (typeof MODES_PASSAGE)[number];
 
@@ -66,8 +67,8 @@ export const fils = pgTable('fils', {
 ]);
 
 // Une décision du routeur par (message Gmail, version du routeur) : le rejeu du même message avec la même version
-// remplace la ligne au lieu de la dupliquer. `demandeurHache` : sha256 de l'adresse du demandeur (store/db.ts, hacherDemandeur),
-// jamais l'adresse ; `numerosExtraits` : n° lus dans le fil ('#15400'), quelle que soit l'étape de sortie (R4, R11 f).
+// remplace la ligne au lieu de la dupliquer. `demandeurHache` : HMAC à clé de l'adresse du demandeur
+// (store/db.ts, hacherDemandeur ; la clé SAV_CLE_HACHAGE n'est jamais en base), jamais l'adresse ; `numerosExtraits` : n° lus dans le fil ('#15400'), quelle que soit l'étape de sortie (R4, R11 f).
 export const decisions = pgTable('decisions', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   passageId: integer('passage_id').notNull().references(() => passages.id),
@@ -112,7 +113,8 @@ export const observationsColis = pgTable('observations_colis', {
   coliseDepuis: instant('colise_depuis'),
 });
 
-// Écriture avant appel (docs/architecture.md §8). Vide en ombre : aucun code ne l'écrit encore.
+// Écriture avant appel (docs/architecture.md §8). Seul écrivain aujourd'hui : jobs/ticket-essai.ts (type « ticket_test_F1 »,
+// une ligne par commande et type) ; le passage ne l'écrit pas (aucune action réelle en ombre ni en brouillon).
 // `resultat` null après `creeLe` = intention sans résultat connu : le cas passe en exceptions, il n'est pas rejoué.
 export const intentionsAction = pgTable('intentions_action', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
@@ -126,11 +128,19 @@ export const intentionsAction = pgTable('intentions_action', {
   unique('intentions_commande_type').on(t.commande, t.type),
 ]);
 
-// Tables du lot brouillons (préparées ici, aucun code ne les écrit encore). Aucun texte client : identifiants, codes, dates.
-export const STATUTS_BROUILLON = ['cree', 'variable_manquante', 'erreur', 'supprime'] as const;
+// Tables du mode brouillon, écrites par jobs/brouillons.ts (brouillons, tickets_simules), jobs/nettoyer.ts (brouillons) et
+// jobs/ticket-essai.ts (tickets_test). Aucun texte client : identifiants, codes, empreintes, dates.
+// envoye : brouillon disparu de Gmail et retrouvé envoyé (jobs/nettoyer.ts) ; incident, jamais supprimé, compté jusqu'à son
+// acquittement (`detail` 'acquitte', posé par `jobs/nettoyer.ts --acquitter <id>`, statut inchangé).
+export const STATUTS_BROUILLON = ['cree', 'variable_manquante', 'erreur', 'supprime', 'envoye'] as const;
 export type StatutBrouillon = (typeof STATUTS_BROUILLON)[number];
 
 // Un brouillon Gmail créé (ou tenté) pour une décision. `detail` : code court, jamais de texte client ni de message d'API.
+// `empreinte` : HMAC-SHA256 à clé du corps du brouillon normalisé (connectors/gmail-brouillons.ts, empreinteTexte ; la clé
+// SAV_CLE_HACHAGE n'est jamais en base, un sha256 nu laisserait retrouver le prénom par dictionnaire), écrite avant drafts.create,
+// jamais le texte ; preuve de propriété exigée avant drafts.delete. Null si rien n'a été rendu.
+// `filGmailCree` : fil où Gmail a rangé le brouillon (threadId rendu par drafts.create), null si inconnu ; diffère de `filId`
+// quand `detail` vaut 'hors_fil' : jobs/nettoyer.ts y cherche aussi un envoi.
 export const brouillons = pgTable('brouillons', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   passageId: integer('passage_id').notNull().references(() => passages.id),
@@ -142,6 +152,8 @@ export const brouillons = pgTable('brouillons', {
   brouillonGmailId: text('brouillon_gmail_id').unique('brouillons_gmail_id'), // null sauf statut cree ou supprime
   statut: text('statut').$type<StatutBrouillon>().notNull(),
   detail: text('detail'),
+  empreinte: text('empreinte'),
+  filGmailCree: text('fil_gmail_cree'),
   creeLe: instant('cree_le').notNull().defaultNow(),
   supprimeLe: instant('supprime_le'),
 }, (t) => [
@@ -150,7 +162,8 @@ export const brouillons = pgTable('brouillons', {
   index('brouillons_decision').on(t.decisionId),
 ]);
 
-// Ticket Futurlog qu'aurait ouvert le service (mode ombre ou brouillon) : rien n'est écrit chez Futurlog.
+// Ticket Futurlog qu'aurait ouvert le service, écrit en mode brouillon (jobs/brouillons.ts) : rien n'est écrit chez Futurlog.
+// `modele` null : rendu impossible (variable manquante) ; jobs/rapport.ts re-rend le ticket et en donne la raison.
 export const ticketsSimules = pgTable('tickets_simules', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   passageId: integer('passage_id').notNull().references(() => passages.id),
@@ -162,7 +175,8 @@ export const ticketsSimules = pgTable('tickets_simules', {
   creeLe: instant('cree_le').notNull().defaultNow(),
 });
 
-// Tickets Futurlog de test ouverts à la main avec l'accord de Simon, action par action : suivi de la réponse constatée.
+// Tickets Futurlog de test ouverts à la main par jobs/ticket-essai.ts, avec l'accord de Simon ticket par ticket : suivi de la
+// demande de fermeture (statut_constate : fermeture_demandee ou reponse_en_echec:<code>).
 export const ticketsTest = pgTable('tickets_test', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   ticketFuturlog: text('ticket_futurlog').notNull().unique('tickets_test_ticket'),

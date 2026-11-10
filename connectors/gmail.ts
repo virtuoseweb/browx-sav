@@ -44,7 +44,7 @@ export interface FilGmail {
 
 const ENTETES_UTILES = new Set([
   'from', 'to', 'cc', 'reply-to', 'subject', 'date', 'message-id', 'auto-submitted', 'x-autoreply', 'x-autorespond',
-  'precedence', 'list-unsubscribe', 'return-path',
+  'precedence', 'list-unsubscribe', 'return-path', 'bcc',
 ]);
 
 const attendre = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -220,58 +220,226 @@ export function htmlVersTexte(html: string): string {
     .trim();
 }
 
-// R2.1 : blocs que le destinataire ne voit pas. Commentaires (hors commentaires conditionnels Outlook, qu'Outlook affiche)
-// et éléments au style display:none, visibility:hidden ou font-size:0, contenu imbriqué compris jusqu'à leur balise fermante
-// (à défaut, jusqu'à la fin). script, style et head sont retirés d'abord (CSS commentée). Un bloc sans texte une fois
-// converti (aperçu vide, espacement) ne compte pas. Un conteneur à font-size:0 dont un descendant remet une taille (mise en
-// page hybride des e-mails), ou à visibility:hidden dont un descendant redevient visible, n'est pas masqué.
-// Non lus : opacity, couleur du fond, hauteur nulle, attribut hidden.
+// R2.1 : blocs que le destinataire ne voit pas. Commentaires (hors commentaires conditionnels Outlook, qu'Outlook affiche ;
+// fin « --> » ou « --!> », à défaut la fin du texte) et éléments masqués, contenu imbriqué compris jusqu'à leur balise
+// fermante (à défaut, jusqu'à la fin ; les balises sont comptées hors commentaires et hors valeurs d'attribut, « /> »
+// ne ferme que les éléments vides). Les attributs sont lus un par un, comme un navigateur (nom exact, premier doublon
+// gagnant, valeurs entre guillemets jamais fouillées) : un « style= » dans la valeur d'un autre attribut n'est pas un
+// style. Une balise jamais terminée (guillemet ouvert) avale le reste du texte : il va au masque. La valeur style est
+// lue après décodage des entités HTML, retrait des commentaires CSS et décodage des échappements CSS. Masque complet :
+// display:none, color:transparent, opacity nulle, height, max-height, width ou max-width nulle avec overflow:hidden,
+// attribut hidden, éléments template et title. Masque séparable : taille de police nulle (font-size ou raccourci font,
+// mise en page hybride des e-mails) et visibility:hidden ou collapse ; les descendants qui rétablissent tout (taille
+// absolue non nulle : px, pt, rem ou mot-clé ; visibility:visible) et ont du texte restent visibles, le reste du texte
+// est masqué (une taille relative, em ou %, reste nulle). Un bloc <style> dont une règle masque (mêmes tests, règle par
+// règle) masque un texte qu'on ne sait pas attribuer : un marqueur entre dans le masque (lecture prudente, texte_masque).
+// script, style et head sont ensuite retirés. Un bloc sans texte une fois converti (aperçu vide, espacement) ne compte
+// pas. Non lus : couleur du fond ou proche de celle du fond, position hors écran, transform, clip, taille de 1px.
+const ZERO = String.raw`0*\.?0+`;
+const FIN_DECL = String.raw`\s*(?:!important\s*)?(?:[;}]|$)`;
 const CACHE = /display\s*:\s*none/i;
-const INVISIBLE = /visibility\s*:\s*hidden/i;
-const TAILLE_NULLE = /font-size\s*:\s*0+(?:\.0*)?[a-z%]*\s*(?:!important\s*)?(?:;|$)/i;
-const TAILLE_RENDUE = /font-size\s*:\s*0*(?:[1-9]|\.0*[1-9])/i;
+const INVISIBLE = /visibility\s*:\s*(?:hidden|collapse)/i;
+// font-size nulle, ou taille nulle dans le raccourci font (« font:0/0 a », « font:bold 0px Arial »).
+const TAILLE_NULLE = new RegExp(
+  String.raw`font-size\s*:\s*${ZERO}[a-z%]*${FIN_DECL}|(?:^|[;\s{])font\s*:[^;}]*?(?<![\w.\/#%-])${ZERO}[a-z%]*(?=\s*\/|\s)`, 'i');
+const TAILLE_RENDUE = /font-size\s*:\s*(?:(?=[\d.]*[1-9])(?:\d+\.?\d*|\.\d+)(?:px|pt|rem)\b|(?:x{1,2}-)?small\b|medium\b|(?:x{1,3}-)?large\b)/i;
 const VISIBLE_RENDU = /visibility\s*:\s*visible/i;
-const STYLE_MASQUE = new RegExp([CACHE, INVISIBLE, TAILLE_NULLE].map((r) => r.source).join('|'), 'i');
-const OUVRANTE_MASQUEE = /<([a-z][a-z0-9]*)\b[^>]*?\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>/gi;
-const VIDES = new Set(['img', 'br', 'hr', 'input', 'meta', 'link', 'wbr', 'col', 'area', 'source']);
+// Noms de propriété ancrés : ni background-color ni line-height, min-height, min-width ou border-width.
+const TRANSPARENT = /(?:^|[;\s{])color\s*:\s*transparent\b/i;
+const OPACITE_NULLE = new RegExp(String.raw`(?:^|[;\s{])opacity\s*:\s*${ZERO}%?${FIN_DECL}`, 'i');
+const DIMENSION_NULLE = new RegExp(String.raw`(?:^|[;\s{])(?:max-)?(?:height|width)\s*:\s*${ZERO}[a-z%]*${FIN_DECL}`, 'i');
+const DEBORDE_CACHE = /(?:^|[;\s{])overflow(?:-[xy])?\s*:\s*(?:hidden|clip)\b/i;
+const BLOC_STYLE = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+const MARQUEUR_STYLE = 'règle de style masquante';
+const VIDES = new Set(['img', 'br', 'hr', 'input', 'meta', 'link', 'wbr', 'col', 'area', 'source', 'base', 'embed', 'param', 'track']);
+const MASQUES_PAR_NATURE = new Set(['template', 'title']);
+// Masques séparables : ce qui les déclenche, ce qui les lève chez un descendant.
+const SEPARABLES = [{ detecte: TAILLE_NULLE, retablit: TAILLE_RENDUE }, { detecte: INVISIBLE, retablit: VISIBLE_RENDU }];
+type Separable = (typeof SEPARABLES)[number];
+
+// Entités qu'un navigateur décode dans une valeur d'attribut et qui forment de l'ASCII utile au CSS (noms sensibles à la casse).
+const ENTITES_ATTRIBUT: Record<string, string> = {
+  colon: ':', semi: ';', excl: '!', num: '#', percnt: '%', lpar: '(', rpar: ')', ast: '*', midast: '*', plus: '+', comma: ',',
+  period: '.', sol: '/', bsol: '\\', equals: '=', quest: '?', commat: '@', lowbar: '_', UnderBar: '_', Tab: '\t', NewLine: '\n',
+  quot: '"', QUOT: '"', apos: "'", amp: '&', AMP: '&', lt: '<', LT: '<', gt: '>', GT: '>', lsqb: '[', lbrack: '[', rsqb: ']',
+  rbrack: ']', lcub: '{', lbrace: '{', rcub: '}', rbrace: '}', verbar: '|', vert: '|', VerticalLine: '|', grave: '`', Hat: '^',
+  dollar: '$',
+};
+const point = (n: number): string => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '�');
+const decoderEntitesAttribut = (v: string): string =>
+  v
+    .replace(/&#x([0-9a-f]+);?/gi, (_m, h: string) => point(parseInt(h, 16)))
+    .replace(/&#(\d+);?/g, (_m, d: string) => point(Number(d)))
+    .replace(/&([a-z]+);/gi, (m, n: string) => ENTITES_ATTRIBUT[n] ?? m);
+// Commentaires CSS retirés (séparateurs de jetons ; non fermé : jusqu'à la fin), puis échappements CSS décodés.
+const normaliserCss = (css: string): string =>
+  css
+    .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ')
+    .replace(/\\([0-9a-f]{1,6})\s?/gi, (_m, h: string) => point(parseInt(h, 16)))
+    .replace(/\\([^\n0-9a-f])/gi, '$1');
+const masqueParStyle = (s: string): boolean =>
+  CACHE.test(s) || TRANSPARENT.test(s) || OPACITE_NULLE.test(s) || (DIMENSION_NULLE.test(s) && DEBORDE_CACHE.test(s));
+
+interface Ouvrante {
+  nom: string;
+  index: number;
+  balise: string; // balise ouvrante entière (non terminée : tout le reste du texte)
+  attributs: Map<string, string>; // noms en minuscules ; attribut booléen = ''
+  nonTerminee: boolean; // court jusqu'à la fin du texte (guillemet ouvert) : un navigateur avale tout le reste
+}
+
+const NOM_BALISE = /<([a-z][a-z0-9]*)\b/iy;
+const FERMANTE = /<\/([a-z][a-z0-9]*)\b[^>]*>?/iy;
+const BLANCS = /[\s/]*/y;
+const ATTRIBUT = /([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"?|'([^']*)'?|([^\s>]*)))?/y;
+const FIN_COMMENTAIRE = /--!?>/g;
+
+// Balise ouvrante de nom n en t[debut], lue attribut par attribut.
+function lireOuvrante(t: string, debut: number, n: RegExpExecArray): Ouvrante {
+  const attributs = new Map<string, string>();
+  const nom = n[1]!.toLowerCase();
+  let i = debut + n[0].length;
+  for (;;) {
+    BLANCS.lastIndex = i;
+    i += BLANCS.exec(t)![0].length;
+    if (i >= t.length) return { nom, index: debut, balise: t.slice(debut), attributs, nonTerminee: true };
+    if (t[i] === '>') return { nom, index: debut, balise: t.slice(debut, i + 1), attributs, nonTerminee: false };
+    ATTRIBUT.lastIndex = i;
+    const a = ATTRIBUT.exec(t)!;
+    const cle = a[1]!.toLowerCase();
+    if (!attributs.has(cle)) attributs.set(cle, a[2] ?? a[3] ?? a[4] ?? '');
+    i += a[0].length;
+  }
+}
+
+// Fin d'un commentaire ouvert en t[i] (« <!-- ») : « <!--> », « <!---> », « --> » ou « --!> » ; à défaut, la fin du texte.
+function finCommentaire(t: string, i: number): number {
+  if (t.startsWith('<!-->', i)) return i + 5;
+  if (t.startsWith('<!--->', i)) return i + 6;
+  FIN_COMMENTAIRE.lastIndex = i + 4;
+  const f = FIN_COMMENTAIRE.exec(t);
+  return f ? f.index + f[0].length : t.length;
+}
+
+// Prochaine balise ouvrante à partir de depuis, balise par balise (jamais dans une valeur d'attribut).
+function prochaine(t: string, depuis: number): Ouvrante | null {
+  for (let i = t.indexOf('<', depuis); i !== -1; i = t.indexOf('<', i + 1)) {
+    NOM_BALISE.lastIndex = i;
+    const n = NOM_BALISE.exec(t);
+    if (n) return lireOuvrante(t, i, n);
+  }
+  return null;
+}
+
+const styleDe = (o: Ouvrante): string => normaliserCss(decoderEntitesAttribut(o.attributs.get('style') ?? ''));
+function masqueComplet(o: Ouvrante): boolean {
+  return o.attributs.has('hidden') || MASQUES_PAR_NATURE.has(o.nom) || masqueParStyle(styleDe(o));
+}
+const separables = (o: Ouvrante): Separable[] => SEPARABLES.filter((m) => m.detecte.test(styleDe(o)));
+
+// Contenu d'un élément ouvert par o jusqu'à sa balise fermante de même nom ; à défaut, jusqu'à la fin. Lecture balise par
+// balise : commentaires sautés, balises lues attribut par attribut (une fermante dans une valeur ne compte pas).
+function etendue(t: string, o: Ouvrante): { apres: number; fin: number; finBalise: number } {
+  const apres = o.index + o.balise.length;
+  if (VIDES.has(o.nom)) return { apres, fin: apres, finBalise: apres };
+  let profondeur = 1;
+  for (let i = t.indexOf('<', apres); i !== -1; ) {
+    if (t.startsWith('<!--', i)) {
+      i = t.indexOf('<', finCommentaire(t, i));
+      continue;
+    }
+    FERMANTE.lastIndex = i;
+    const f = FERMANTE.exec(t);
+    if (f) {
+      if (f[1]!.toLowerCase() === o.nom && --profondeur === 0) return { apres, fin: i, finBalise: i + f[0].length };
+      i = t.indexOf('<', i + f[0].length);
+      continue;
+    }
+    NOM_BALISE.lastIndex = i;
+    const n = NOM_BALISE.exec(t);
+    if (!n) {
+      i = t.indexOf('<', i + 1);
+      continue;
+    }
+    const b = lireOuvrante(t, i, n);
+    if (b.nonTerminee) break;
+    if (b.nom === o.nom) profondeur++;
+    i = t.indexOf('<', i + b.balise.length);
+  }
+  return { apres, fin: t.length, finBalise: t.length };
+}
+
+// Conteneur à masque séparable (actifs) : descendants gardés tels quels, ceux qui lèvent tous les actifs et ont du texte
+// (visibles), ceux à masque complet, et ceux à masque séparable propre qui lèvent tous les actifs (traités ensuite par la
+// boucle) ; un descendant à masque séparable qui n'en lève qu'une partie reste masqué en entier (lecture prudente). Le
+// reste est le texte direct, masqué (une balise non terminée y verse tout le reste).
+function separer(contenu: string, actifs: Separable[]): { direct: string; gardes: string[] } {
+  const gardes: string[] = [];
+  let direct = '';
+  let curseur = 0;
+  for (let o = prochaine(contenu, 0); o && !o.nonTerminee; o = prochaine(contenu, curseur)) {
+    const apres = o.index + o.balise.length;
+    const style = styleDe(o);
+    const complet = masqueComplet(o);
+    const leve = actifs.every((m) => m.retablit.test(style));
+    const propres = separables(o).length > 0;
+    // etendue seulement quand il le faut : elle parcourt jusqu'à la fermante (quadratique sur des balises non fermées).
+    const e = complet || propres || leve ? etendue(contenu, o) : null;
+    const garde = complet || (e !== null && leve && (propres || htmlVersTexte(contenu.slice(e.apres, e.fin)) !== ''));
+    if (e === null || (!garde && !propres)) {
+      direct += contenu.slice(curseur, apres);
+      curseur = apres;
+      continue;
+    }
+    direct += `${contenu.slice(curseur, o.index)} `;
+    if (garde) gardes.push(contenu.slice(o.index, e.finBalise));
+    else direct += `${contenu.slice(o.index, e.finBalise)} `;
+    curseur = e.finBalise;
+  }
+  return { direct: direct + contenu.slice(curseur), gardes };
+}
+
+// Règle de style masquante dans une feuille : chaque segment entre accolades (corps de règle, @media compris) est lu seul.
+const feuilleMasquante = (css: string): boolean =>
+  normaliserCss(css).split(/[{}]/).some((r) => masqueParStyle(r) || SEPARABLES.some((m) => m.detecte.test(r)));
 
 export function separerMasque(html: string): { visible: string; masque: string } {
   const masques: string[] = [];
-  let t = html.replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ');
-  t = t.replace(/<!--(?!\[if|>|<!\[endif)([\s\S]*?)-->/g, (_m, c: string) => (masques.push(c), ' '));
-  for (let depuis = 0; ; ) {
-    const o = [...t.matchAll(OUVRANTE_MASQUEE)].find((x) => x.index! >= depuis && STYLE_MASQUE.test(x[2] ?? x[3] ?? ''));
-    if (!o) break;
-    const nom = o[1]!.toLowerCase();
-    const debut = o.index!;
-    const apres = debut + o[0].length;
-    let fin = apres;
-    let finBalise = apres;
-    if (!VIDES.has(nom) && !o[0].endsWith('/>')) {
-      const balises = new RegExp(`<(/?)${nom}\\b[^>]*>`, 'gi');
-      balises.lastIndex = apres;
-      let profondeur = 1;
-      fin = t.length;
-      finBalise = t.length;
-      for (let b = balises.exec(t); b; b = balises.exec(t)) {
-        profondeur += b[1] ? -1 : b[0].endsWith('/>') ? 0 : 1;
-        if (profondeur === 0) {
-          fin = b.index;
-          finBalise = b.index + b[0].length;
-          break;
-        }
-      }
+  for (const b of html.matchAll(BLOC_STYLE)) {
+    if (feuilleMasquante(b[1]!)) {
+      masques.push(MARQUEUR_STYLE);
+      break;
     }
-    const style = o[2] ?? o[3] ?? '';
-    const contenu = t.slice(apres, fin);
-    const rendu = !CACHE.test(style) && (INVISIBLE.test(style) ? VISIBLE_RENDU.test(contenu) : TAILLE_RENDUE.test(contenu));
-    if (rendu) {
-      depuis = apres; // conteneur rendu : ses descendants masqués restent cherchés
+  }
+  let t = html.replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ');
+  t = t.replace(/<!--(?!\[if|>|->|<!\[endif)([\s\S]*?)(?:--!?>|$)/g, (_m, c: string) => (masques.push(c), ' '));
+  for (let o = prochaine(t, 0); o; ) {
+    const debut = o.index;
+    if (o.nonTerminee) {
+      masques.push(t.slice(debut));
+      t = t.slice(0, debut);
+      break;
+    }
+    const actifs = separables(o);
+    if (!masqueComplet(o) && actifs.length === 0) {
+      o = prochaine(t, debut + o.balise.length);
       continue;
     }
-    masques.push(contenu);
-    t = `${t.slice(0, debut)} ${t.slice(finBalise)}`;
-    depuis = debut;
+    const { apres, fin, finBalise } = etendue(t, o);
+    if (masqueComplet(o)) {
+      masques.push(t.slice(apres, fin));
+      t = `${t.slice(0, debut)} ${t.slice(finBalise)}`;
+      o = prochaine(t, debut);
+      continue;
+    }
+    const { direct, gardes } = separer(t.slice(apres, fin), actifs);
+    if (htmlVersTexte(direct) === '') {
+      o = prochaine(t, apres); // rien de masqué en propre (mise en page hybride) : les descendants restent cherchés
+      continue;
+    }
+    masques.push(direct);
+    t = `${t.slice(0, debut)} ${gardes.join(' ')} ${t.slice(finBalise)}`;
+    o = prochaine(t, debut);
   }
   return { visible: htmlVersTexte(t), masque: masques.map(htmlVersTexte).filter((x) => x !== '').join('\n') };
 }

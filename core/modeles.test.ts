@@ -48,9 +48,28 @@ describe('modèles clients T1 à T9 (§5.1, C12)', () => {
     assert.match(rendreMessage('T1', { prenom: '  ' }).corps, /^Bonjour,\n/);
   });
 
-  it('T9 : « Bonjour {prenom} » sans virgule n\'a aucun repli prévu, un prénom absent est une variable manquante', () => {
+  it('T9 : « Bonjour {prenom} » sans virgule, repli « Bonjour » sans prénom (question 40)', () => {
     assert.match(rendreMessage('T9', { prenom: 'Camille' }).corps, /^Bonjour Camille\nMerci pour votre message !/);
-    assert.throws(() => rendreMessage('T9', { prenom: null }), erreur('variable_manquante', ['prenom']));
+    assert.match(rendreMessage('T9', { prenom: null }).corps, /^Bonjour\nMerci pour votre message !/);
+    assert.match(rendreMessage('T9', { prenom: '  ' }).corps, /^Bonjour\nMerci pour votre message !/);
+  });
+
+  it('repli sans prénom pour la ligne de salutation de tout modèle, avec ou sans virgule ; « {prenom} » ailleurs reste exigé', () => {
+    const codes: CodeMessage[] = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9'];
+    for (const code of codes) {
+      const r = rendreMessage(code, { prenom: null, numero_commande: '#15400', transporteur: 'CPR_72A', colis: 1 });
+      assert.match(r.corps, /^Bonjour,?\n/, code);
+      assert.doesNotMatch(r.corps, /\{|Bonjour \n|Bonjour ,/, code);
+    }
+    const dossier = mkdtempSync(join(tmpdir(), 'modeles-'));
+    try {
+      cpSync(new URL('./', DOSSIER_MODELES), dossier, { recursive: true });
+      const f = join(dossier, fichierMessage('T9'));
+      writeFileSync(f, readFileSync(f, 'utf8').replace('Merci pour votre message !', 'Merci {prenom} pour votre message !'));
+      assert.throws(() => rendreMessage('T9', { prenom: null }, pathToFileURL(`${dossier}/`)), erreur('variable_manquante', ['prenom']));
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
   });
 
   it('T3 : n° au format #NNNNN, lien du portail constant ; variante sans n° tirée du fichier', () => {

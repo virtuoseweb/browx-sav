@@ -5,12 +5,13 @@
 // (tickets_simules) : aucun appel Futurlog, ce module n'importe pas le connecteur du support.
 // La ligne `brouillons` est écrite avant drafts.create puis complétée (C16) : jobs/nettoyer.ts ne connaît que la base ;
 // une création sans résultat connu garde un détail « creation_… » et un id null.
-// Base : identifiants, codes et noms de fichiers seulement ; le texte rendu ne va qu'au brouillon. Journal : id de fil haché.
+// Base : identifiants, codes, noms de fichiers et empreinte du corps (HMAC à clé) seulement ; le texte rendu ne va qu'au brouillon.
+// Journal : id de fil haché.
 import { eq } from 'drizzle-orm';
 import { CODES_TICKET, ErreurModele, FICHIERS_TICKETS, fichierMessage, lirePiece, rendreMessage, rendreTicket } from '../core/modeles.ts';
 import type { CodeTicket, Rendu, VariablesMessage } from '../core/modeles.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
-import { creerBrouillon, sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
+import { corpsDuBrouillon, creerBrouillon, empreinteTexte, sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
 import { ErreurGmail, accessToken, getThread } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
@@ -31,6 +32,7 @@ export type LigneBrouillon = typeof brouillons.$inferInsert;
 export interface MajBrouillon {
   statut: StatutBrouillon;
   brouillonGmailId?: string | null;
+  filGmailCree?: string | null;
   detail?: string | null;
 }
 
@@ -114,13 +116,19 @@ export function creerApresDecision(o: {
       await sans('erreur', 'message_introuvable');
       return;
     }
-    const id = await sans('erreur', 'creation_en_cours'); // reste ainsi si la création n'a pas de résultat connu
+    // Reste ainsi si la création n'a pas de résultat connu. L'empreinte du corps (jamais le texte) part avec la ligne :
+    // jobs/nettoyer.ts l'exige avant toute suppression.
+    const empreinte = empreinteTexte(corpsDuBrouillon(code, rendu.fichier, rendu.corps));
+    const id = await o.depot.ajouterBrouillon({ ...base, statut: 'erreur', detail: 'creation_en_cours', empreinte });
     appels++;
     try {
       const r = await o.outils.creer({
         filId: c.filId, messageIdClient: messageId, objetOrigine: message.objet, code, fichier: rendu.fichier, texte: rendu.corps, pieces,
       });
-      await o.depot.majBrouillon(id, { statut: 'cree', brouillonGmailId: r.id, detail: r.threadId === c.filId ? null : 'hors_fil' });
+      // Fil réel du brouillon gardé : un brouillon hors_fil envoyé ne se retrouve que là (jobs/nettoyer.ts).
+      await o.depot.majBrouillon(id, {
+        statut: 'cree', brouillonGmailId: r.id, filGmailCree: r.threadId, detail: r.threadId === c.filId ? null : 'hors_fil',
+      });
     } catch (e) {
       // Coupure, réponse sans id, 5xx ou erreur inconnue : le brouillon existe peut-être (creation_ambigue, compté par
       // jobs/nettoyer.ts). Un 4xx ou un refus avant l'appel est sûr : aucun brouillon.

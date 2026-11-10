@@ -1,15 +1,18 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
-  LIGNE_TEST, construireMime, corpsDuBrouillon, creerBrouillon, estANous, objetDeReponse, reessaisBrouillons, sansNosBrouillons,
-  supprimerBrouillon,
+  LIGNE_TEST, construireMime, normaliserTexte, corpsDuBrouillon, creerBrouillon, empreinteTexte, estANous, lireProfil, objetDeReponse, reessaisBrouillons,
+  sansNosBrouillons, supprimerBrouillon,
 } from './gmail-brouillons.ts';
 import type { ConfigBrouillons, DemandeBrouillon } from './gmail-brouillons.ts';
 import { ErreurGmail, decoderMessage, decoderMotsEncodes } from './gmail.ts';
 import type { FilGmail, MessageGmail } from './gmail.ts';
 
-// Adresses fictives seulement.
+// Adresses et clé fictives seulement. La clé est posée avant le calcul d'EMPREINTE ci-dessous (empreinteTexte l'exige à l'appel).
+const CLE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
+process.env.SAV_CLE_HACHAGE = CLE;
 const BOITE = 'sav@boite.test';
 const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64url');
 
@@ -45,17 +48,23 @@ const json = (corps: unknown, statut = 200): Response =>
   new Response(statut === 204 ? null : JSON.stringify(corps), { status: statut, headers: { 'content-type': 'application/json' } });
 const config = (f: typeof fetch): ConfigBrouillons => ({ token: 'jeton-fictif', boite: BOITE, fetch: f });
 
-const brouillonLu = (to: string, texte: string, cc?: string) => ({
+const brouillonLu = (to: string, texte: string, cc?: string, bcc?: string) => ({
   id: 'd1',
   message: {
     id: 'm9', threadId: 'f1', labelIds: ['DRAFT'],
     payload: {
       mimeType: 'text/plain',
-      headers: [{ name: 'From', value: BOITE }, { name: 'To', value: to }, ...(cc ? [{ name: 'Cc', value: cc }] : [])],
+      headers: [
+        { name: 'From', value: BOITE }, { name: 'To', value: to }, ...(cc ? [{ name: 'Cc', value: cc }] : []),
+        ...(bcc ? [{ name: 'Bcc', value: bcc }] : []),
+      ],
       body: { data: b64(texte) },
     },
   },
 });
+// Corps d'un brouillon du service et son empreinte, telle qu'enregistrée à la création.
+const CORPS = corpsDuBrouillon('T1', 'client-colisee-en-attente.fr.md', 'Bonjour,\n\nMerci pour votre message.');
+const EMPREINTE = empreinteTexte(CORPS);
 
 beforeEach(() => {
   reessaisBrouillons.attenteBaseMs = 0;
@@ -114,6 +123,12 @@ describe('drafts.create, drafts.get, drafts.delete', () => {
     assert.match(Buffer.from(corps.message.raw, 'base64url').toString('utf8'), new RegExp(`\\r\\nTo: ${BOITE}\\r\\n`));
   });
 
+  it('création : 2xx au corps illisible = issue ambiguë (creation_ambigue), aucun réessai', async () => {
+    const { fetch, appels } = fauxFetch([new Response('pas du json', { status: 200 })]);
+    await assert.rejects(creerBrouillon(config(fetch), demande()), (e: ErreurGmail) => e.code === 'creation_ambigue');
+    assert.equal(appels.length, 1);
+  });
+
   it('création en échec (500) : aucun réessai, un 5xx peut déjà avoir créé le brouillon', async () => {
     const { fetch, appels } = fauxFetch([json({ error: { status: 'INTERNAL' } }, 500)]);
     await assert.rejects(creerBrouillon(config(fetch), demande()), (e: ErreurGmail) => e.statut === 500);
@@ -121,40 +136,83 @@ describe('drafts.create, drafts.get, drafts.delete', () => {
   });
 
   it('suppression : relit le brouillon (format full) et ne supprime que le nôtre', async () => {
-    const { fetch, appels } = fauxFetch([json(brouillonLu(BOITE, `${LIGNE_TEST}\nRéponse prévue…`)), json(null, 204)]);
-    assert.equal(await supprimerBrouillon(config(fetch), 'd1'), 'supprime');
+    const { fetch, appels } = fauxFetch([json(brouillonLu(BOITE, CORPS)), json(null, 204)]);
+    assert.equal(await supprimerBrouillon(config(fetch), 'd1', EMPREINTE), 'supprime');
     assert.deepEqual(appels.map((a) => [a.init.method, a.url]), [
       ['GET', 'https://gmail.googleapis.com/gmail/v1/users/me/drafts/d1?format=full'],
       ['DELETE', 'https://gmail.googleapis.com/gmail/v1/users/me/drafts/d1'],
     ]);
   });
 
-  for (const [cas, lu] of [
-    ['adressé à une cliente', brouillonLu('cliente@client.test', `${LIGNE_TEST}\n…`)],
-    ['boîte et une copie', brouillonLu(BOITE, `${LIGNE_TEST}\n…`, 'cliente@client.test')],
-    ['sans la ligne de test', brouillonLu(BOITE, 'Bonjour,\n…')],
+  it('suppression : texte relu en CRLF, espaces de fin de ligne en plus : même empreinte, supprimé', async () => {
+    const relu = `${CORPS.replace(/\n/g, '  \r\n')}\r\n`;
+    assert.notEqual(relu, CORPS);
+    const { fetch, appels } = fauxFetch([json(brouillonLu(BOITE, relu)), json(null, 204)]);
+    assert.equal(await supprimerBrouillon(config(fetch), 'd1', EMPREINTE), 'supprime');
+    assert.deepEqual(appels.map((a) => a.init.method), ['GET', 'DELETE']);
+  });
+
+  for (const [cas, lu, empreinte] of [
+    ['adressé à une cliente', brouillonLu('cliente@client.test', CORPS), EMPREINTE],
+    ['boîte et une copie', brouillonLu(BOITE, CORPS, 'cliente@client.test'), EMPREINTE],
+    ['boîte et une copie cachée (Bcc)', brouillonLu(BOITE, CORPS, undefined, 'cliente@client.test'), EMPREINTE],
+    ['sans la ligne de test', brouillonLu(BOITE, 'Bonjour,\n…'), empreinteTexte('Bonjour,\n…')],
+    ['avec une ligne ajoutée après la création', brouillonLu(BOITE, `${CORPS}\nVotre remboursement est accordé.`), EMPREINTE],
+    ['sans empreinte enregistrée', brouillonLu(BOITE, CORPS), null],
   ] as const) {
     it(`suppression refusée, aucun DELETE : brouillon ${cas}`, async () => {
       const { fetch, appels } = fauxFetch([json(lu), json(null, 204)]);
-      await assert.rejects(supprimerBrouillon(config(fetch), 'd1'), (e: ErreurGmail) => e.code === 'brouillon_etranger');
+      await assert.rejects(supprimerBrouillon(config(fetch), 'd1', empreinte), (e: ErreurGmail) => e.code === 'brouillon_etranger');
       assert.deepEqual(appels.map((a) => a.init.method), ['GET']);
     });
   }
 
   it('brouillon déjà absent (404) : rien à supprimer, aucun DELETE', async () => {
     const { fetch, appels } = fauxFetch([json({ error: { status: 'NOT_FOUND' } }, 404)]);
-    assert.equal(await supprimerBrouillon(config(fetch), 'd1'), 'absent');
+    assert.equal(await supprimerBrouillon(config(fetch), 'd1', EMPREINTE), 'absent');
     assert.equal(appels.length, 1);
   });
 });
 
+describe('profil du jeton', () => {
+  it('users.getProfile : GET users/me/profile, adresse en minuscules ; réponse sans adresse : refus', async () => {
+    const { fetch, appels } = fauxFetch([json({ emailAddress: 'SAV@Boite.test', messagesTotal: 3 })]);
+    assert.equal(await lireProfil(config(fetch)), BOITE);
+    assert.deepEqual(appels.map((a) => [a.init.method, a.url]), [['GET', 'https://gmail.googleapis.com/gmail/v1/users/me/profile']]);
+    const vide = fauxFetch([json({})]);
+    await assert.rejects(lireProfil(config(vide.fetch)), (e: ErreurGmail) => e.code === 'forme_inattendue');
+  });
+});
+
 describe('aucun envoi possible', () => {
-  it('le source n\'appelle que drafts (create, get, delete) : ni messages/send, ni drafts/send, ni /send', () => {
+  it('le source n\'appelle que drafts (create, get, delete) et profile : ni messages/send, ni drafts/send, ni /send', () => {
     const source = readFileSync(new URL('./gmail-brouillons.ts', import.meta.url), 'utf8');
     assert.doesNotMatch(source, /messages\/send|drafts\/send|\/send\b/);
     const chemins = [...source.matchAll(/`\$\{API\}\/([^`?]*)/g)].map((m) => m[1]);
     assert.ok(chemins.length > 0);
-    for (const c of chemins) assert.match(c!, /^drafts(\/\$\{encodeURIComponent\(id\)\})?$/, c);
+    for (const c of chemins) assert.match(c!, /^(drafts(\/\$\{encodeURIComponent\(id\)\})?|profile)$/, c);
+  });
+});
+
+describe('empreinte du corps', () => {
+  it('HMAC-SHA256 à clé du texte normalisé, jamais un sha256 nu (le prénom du corps se retrouverait par dictionnaire)', () => {
+    assert.equal(EMPREINTE, createHmac('sha256', CLE).update(normaliserTexte(CORPS), 'utf8').digest('hex'));
+    assert.notEqual(EMPREINTE, createHash('sha256').update(normaliserTexte(CORPS), 'utf8').digest('hex'));
+    process.env.SAV_CLE_HACHAGE = `${CLE}-autre`;
+    try {
+      assert.notEqual(empreinteTexte(CORPS), EMPREINTE); // sans la clé, le dictionnaire ne retrouve rien
+    } finally {
+      process.env.SAV_CLE_HACHAGE = CLE;
+    }
+  });
+
+  it('texte normalisé : fins de ligne, espaces de fin de ligne et blancs extrêmes ignorés, rien d\'autre', () => {
+    assert.match(EMPREINTE, /^[0-9a-f]{64}$/);
+    assert.equal(empreinteTexte(`\r\n${CORPS.replace(/\n/g, ' \t\r\n')}\n\n`), EMPREINTE);
+    assert.equal(empreinteTexte(CORPS.normalize('NFD')), EMPREINTE);
+    assert.notEqual(empreinteTexte(CORPS.replace('Merci', 'merci')), EMPREINTE);
+    assert.notEqual(empreinteTexte(CORPS.replace('Bonjour,', 'Bonjour ,')), EMPREINTE);
+    assert.notEqual(empreinteTexte(`${CORPS}\n.`), EMPREINTE);
   });
 });
 
@@ -168,6 +226,6 @@ describe('sansNosBrouillons', () => {
       messages: [m('a', ['INBOX'], 'Où est mon colis ?'), m('b', ['DRAFT'], `${LIGNE_TEST}\n…`), m('c', ['DRAFT'], 'Bonjour, brouillon de l\'équipe')],
     };
     assert.deepEqual(sansNosBrouillons(fil).messages.map((x) => x.id), ['a', 'c']);
-    assert.equal(estANous(BOITE, fil.messages[1]!), false); // sans destinataire : pas à nous
+    assert.equal(estANous(BOITE, fil.messages[1]!, empreinteTexte(fil.messages[1]!.texte)), false); // sans destinataire : pas à nous
   });
 });

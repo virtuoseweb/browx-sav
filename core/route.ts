@@ -77,6 +77,15 @@ const BLOQUE_PAR: Record<'suivi' | 'T3' | 'T4' | 'T6' | 'T7', readonly Signal[]>
 // seules ces intentions restent joignables, et seules leurs familles propres du §2.1 peuvent être levées par la reprise.
 const JOIGNABLES_APRES_T9: readonly Intention[] = ['suivi_colis', 'retractation'];
 const FAMILLES_ADMISES_T9: readonly string[] = ['autoErreur', 'nonReception'];
+// Constat 7 généralisé : dans une divergence, chaque lecture doit être joignable après T9 ou sans flux. Une lecture sans
+// flux, si elle est juste, mène après la reprise à l'équipe sans contradiction ; produit_defectueux non : un défaut est une
+// plainte que l'équipe lit sans question préalable (sondes PA1b, PA2). erreur_preparation mènerait à T4, interdit (C11).
+const SANS_FLUX_ADMIS_T9: readonly Intention[] = [
+  'annulation', 'modification', 'facture', 'point_relais', 'autre_sav', 'hors_perimetre', 'sans_demande', 'suivi_retour',
+];
+// Lecture admise face à une T9 : joignable après T9 ou sans flux admise. Vaut pour les divergences (divergence_non_joignable)
+// comme pour A = B (t9_reprise_impossible, §4 bis.1 « Question inutile »).
+const admiseT9 = (i: Intention): boolean => JOIGNABLES_APRES_T9.includes(i) || SANS_FLUX_ADMIS_T9.includes(i);
 
 // Libellés de catégorie du formulaire : jeu fermé, casse normalisée (§2 étape 1, §3.2).
 const COMPATIBLES_NORMALISES = new Map(Object.entries(COMPATIBLES).map(([k, v]) => [plier(k), v] as const));
@@ -323,12 +332,14 @@ export function router(e: Entree): Sortie {
     if (e.fil.messageHumainPosterieurAValidation) return exception('envoi_a_faire_a_la_main', 'R11 c, C4');
     if (dossier === 'flux_3') {
       if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F2');
+      const cmdDossier = e.commandes[e.fil.numeroDossier ?? ''];
       return avecEnvoi({
         route: 'flux_3',
         codeMessage: 'T5',
         motif: 'dossier_valide_f2_t5',
         regle: 'R11 c, C10',
         actions: ['F2'],
+        prenom: cmdDossier === undefined ? null : prenomPour(cmdDossier, premiereVoie(cmdDossier)),
       });
     }
     if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F3');
@@ -341,6 +352,7 @@ export function router(e: Entree): Sortie {
       motif: 'dossier_valide_f3_t8',
       regle: 'R11 c, C10',
       actions: ['F3'],
+      prenom: prenomPour(cmd, premiereVoie(cmd)),
     });
   }
 
@@ -460,6 +472,11 @@ export function router(e: Entree): Sortie {
     // est juste, la reprise mène à T6 ou T7, interdits après T9 (C11).
     if (A.intention !== B.intention && (A.intention === 'livre_non_recu' || B.intention === 'livre_non_recu'))
       return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
+    // Constat 7 généralisé : ne vise que les divergences qui mèneraient à T9 (une lecture joignable, ou le même manque
+    // déclaré) ; sans lecture joignable, les motifs plus bas restent. Ancien candidat T9 : la lecture d'urgence de R9 tourne.
+    const memeManque = deuxManques && A.precisionRequise!.manque === B.precisionRequise!.manque;
+    if (A.intention !== B.intention && (joignable || memeManque) && !(admiseT9(A.intention) && admiseT9(B.intention)))
+      return exception('divergence_non_joignable', '§2 étape 5, §4 point 7, C11', { lecture: true });
     if ((A.precisionRequise === null) !== (B.precisionRequise === null)) {
       if (!joignable) return exception('precision_divergente', '§4 point 7');
       manqueT9 = unSeulManque!.manque;
@@ -669,7 +686,7 @@ export function router(e: Entree): Sortie {
   if (concurrentes.length > 0) return exception('commande_concurrente_plausible', 'R6', { lecture: false });
 
   // Identité (C7, R13).
-  const voie1 = cmd.emailIdentique && e.expediteur.authentifie && !e.expediteur.replyToDifferent;
+  const voie1 = premiereVoie(cmd);
   const voie2 = cmd.codePostal !== null && codesPostaux(uniteBrute).includes(cmd.codePostal);
   // Voie 3 : raison sociale déclarée par A et B (sortie du schéma), égale à celle de Shopify et lue en mots entiers dans le texte.
   const rsShopify = cmd.raisonSociale === null ? '' : plier(cmd.raisonSociale);
@@ -797,7 +814,12 @@ export function router(e: Entree): Sortie {
     // C6 : T9 est exempt de C6, mais « n° introuvable » (étape 3) reste une exception.
     if (numeroRetenu !== null && e.commandes[numeroRetenu] === undefined) return exception('numero_introuvable', 'C6, §2 étape 3');
     // §4 bis.1 « Information déjà donnée » : jamais demander un n° que le message donne.
-    if (manque === 'numero_commande' && numeroRetenu !== null) return exception('precision_numero_deja_donne', '§4 bis.1, §4 point 7');
+    // Le manque du n° compte qu'il soit déclaré par A, par B ou par le doute numero_absent ; un n° connu en base pour ce
+    // demandeur (R4) est aussi une information déjà donnée.
+    const numeroDemande =
+      manque === 'numero_commande' || [e.A?.precisionRequise?.manque, e.B?.precisionRequise?.manque].includes('numero_commande');
+    if (numeroDemande && numeroRetenu !== null) return exception('precision_numero_deja_donne', '§4 bis.1, §4 point 7');
+    if (numeroDemande && e.numerosConnusBase.length > 0) return exception('precision_numero_deja_donne', 'R4, §4 bis.1');
     if (e.fil.modeleDejaEnvoye === 'T9') return exception('seconde_t9_interdite', '§4 point 5');
     if (e.fil.messagesSortants > 0) return exception('t9_pas_premier_envoi', '§5.3 T9');
     // Vetos du §2.1 et signaux de R8 : la santé d'abord (liste du point 9), puis seules les familles que la reprise peut
@@ -818,12 +840,20 @@ export function router(e: Entree): Sortie {
       (i) => i === 'annulation' || i === 'modification' || (i === 'retractation' && L.indiceTemporel),
     );
     if (urgentIndice) return exception('urgence_prime_sur_precision', '§4 point 4', { lecture: true });
+    // §4 bis.1 « Question inutile » : jamais face à une lecture erreur_preparation, produit_defectueux ou livre_non_recu, avec
+    // ou sans divergence (sonde PE : A = B, même manque). La reprise mènerait à T4, T6 ou T7, interdits après T9 (C11), ou à un
+    // défaut que l'équipe lit sans question. Les divergences sortent plus haut (divergence_non_joignable) ; dernier contrôle,
+    // il ne remplace aucun autre motif.
+    if ([e.A, e.B].some((c) => c !== null && !admiseT9(c.intention)))
+      return exception('t9_reprise_impossible', '§4 point 7, §4 bis.1, C11');
+    const cmdT9 = numeroRetenu === null ? undefined : e.commandes[numeroRetenu];
     return avecEnvoi({
       route: 'modele_brow_x',
       codeMessage: 'T9',
       motif: 't9_precision',
       regle: doute === null ? '§4 T9, §5.3 T9' : `§4 point 7 (${doute}), §5.3 T9`,
       variante: manque,
+      prenom: cmdT9 === undefined ? null : prenomPour(cmdT9, premiereVoie(cmdT9)),
     });
   }
 
@@ -847,8 +877,13 @@ export function router(e: Entree): Sortie {
     });
   }
 
-  function prenomPour(c: CommandeLue, premiereVoie: boolean): string | null {
-    if (!premiereVoie || c.prenom === null) return null;
+  // Première voie d'identité (C7, R13) : même e-mail, expéditeur authentifié, sans Reply-To différent.
+  function premiereVoie(c: CommandeLue): boolean {
+    return c.emailIdentique && e.expediteur.authentifie && !e.expediteur.replyToDifferent;
+  }
+
+  function prenomPour(c: CommandeLue, voie1: boolean): string | null {
+    if (!voie1 || c.prenom === null) return null;
     const p = plier(c.prenom);
     if (p === '' || /\d|@/.test(c.prenom) || MOTS_COMMERCIAUX.includes(p)) return null;
     const dansTexte = jetons(plier(uniteBrute)).includes(p);

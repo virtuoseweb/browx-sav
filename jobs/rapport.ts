@@ -9,12 +9,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { asc, eq } from 'drizzle-orm';
 import { MODELE_A, MODELE_B } from '../core/classifieurs.ts';
-import { DOSSIER_MODELES } from '../core/modeles.ts';
+import { DOSSIER_MODELES, fichierMessage } from '../core/modeles.ts';
 import type { CodeTicket } from '../core/modeles.ts';
+import type { CodeMessage } from '../core/route/types.ts';
 import { accessToken, getThread } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
-import { sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
+import { LIGNE_TEST, sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
 import { indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
+import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { FENETRE_JOURS } from '../connectors/shopify.ts';
 import { PRICES } from '../eval/classify-run.ts';
 import { familyOfFile, labelThread, loadTemplates } from '../eval/team-label.ts';
@@ -30,24 +32,31 @@ export interface DonneesRapport {
     intentionA: string | null; intentionB: string | null; tokensEntree: number | null; tokensSortie: number | null; numeroRetenu: string | null;
     actions: string[];
   }[];
-  brouillons: { decisionId: number; codeMessage: string; modele: string; statut: string; detail: string | null; brouillonGmailId: string | null }[];
+  brouillons: {
+    id: number; decisionId: number; codeMessage: string; modele: string; statut: string; detail: string | null; brouillonGmailId: string | null;
+    filGmailCree: string | null; // fil où Gmail a rangé le brouillon ; diffère du fil de la décision si hors_fil
+  }[];
   tickets: {
     decisionId: number; codeAction: string; commande: string; modele: string | null; pieces: number;
     rendu: { objet: string | null; corps: string } | { erreur: string };
   }[];
-  equipe: Map<string, { label: TeamLabel | 'illisible'; comparaison: string }>; // par fil
+  equipe: Map<number, { label: TeamLabel | 'illisible'; comparaison: string }>; // par décision : réponses postérieures à son message
   ticketsTest: { ticketFuturlog: string; codeAction: string; commande: string; creeLe: Date; reponseEnvoyeeLe: Date | null; statutConstate: string | null }[];
 }
 
 // --- Comparaison avec l'équipe ---
 
 // Réponses de l'équipe postérieures au message décidé : envoyées depuis la boîte (adresse ou libellé SENT), hors brouillons
-// (les nôtres comme ceux de l'équipe) : un brouillon n'est pas une réponse.
-export function repliquesEquipe(fil: FilGmail, messageGmail: string, boite: string): string[] {
+// (les nôtres comme ceux de l'équipe) : un brouillon n'est pas une réponse, ni un brouillon de test envoyé par erreur (ligne de
+// test en tête, jobs/nettoyer.ts le marque envoye). null si le message décidé n'est plus dans le fil relu : sans sa date, rien
+// ne sépare les réponses antérieures des postérieures.
+export function repliquesEquipe(fil: FilGmail, messageGmail: string, boite: string): string[] | null {
   const propre = sansNosBrouillons(fil);
-  const depuis = propre.messages.find((m) => m.id === messageGmail)?.date ?? 0;
+  const decide = propre.messages.find((m) => m.id === messageGmail);
+  if (decide === undefined) return null;
   return propre.messages
-    .filter((m) => m.date > depuis && !m.labelIds.includes('DRAFT') && (m.de.adresse === boite.toLowerCase() || m.labelIds.includes('SENT')))
+    .filter((m) => m.date > decide.date && !m.labelIds.includes('DRAFT') && !m.texte.startsWith(LIGNE_TEST)
+      && (m.de.adresse === boite.toLowerCase() || m.labelIds.includes('SENT')))
     .map((m) => m.texte);
 }
 
@@ -85,11 +94,22 @@ function compte<T>(liste: T[], cle: (x: T) => string): Map<string, number> {
   return new Map([...m].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-function etatBrouillon(b: DonneesRapport['brouillons'][number] | undefined): string {
+// envoye : incident, acquitté ou non (jobs/nettoyer.ts --acquitter, detail 'acquitte') ; fil réel quand Gmail a rangé le brouillon
+// ailleurs que dans le fil de la décision.
+function etatBrouillon(b: DonneesRapport['brouillons'][number] | undefined, filId: string): string {
   if (b === undefined) return '—';
-  const statut = b.statut === 'cree' ? 'créé' : b.statut === 'supprime' ? 'supprimé' : b.statut;
-  return b.detail ? `${statut} (${b.detail})` : statut;
+  const acquitte = b.statut === 'envoye' && b.detail === 'acquitte';
+  const noms: Record<string, string> = {
+    cree: 'créé', supprime: 'supprimé', envoye: `ENVOYÉ (incident, ${acquitte ? 'acquitté' : 'non acquitté'})`,
+  };
+  const statut = noms[b.statut] ?? b.statut;
+  const etat = b.detail && !acquitte ? `${statut} (${b.detail})` : statut;
+  return b.filGmailCree !== null && b.filGmailCree !== filId ? `${etat}, fil réel ${lien(b.filGmailCree)}` : etat;
 }
+
+// Fichier du modèle d'une décision : celui du brouillon, sinon celui du code du message (jamais « null.fr.md »).
+const fichierDecision = (x: { codeMessage: string | null }, b: { modele: string } | undefined): string | null =>
+  b?.modele ?? (x.codeMessage === null ? null : fichierMessage(x.codeMessage as CodeMessage));
 
 export function construireRapport(d: DonneesRapport): string {
   const p = d.passage;
@@ -143,10 +163,24 @@ export function construireRapport(d: DonneesRapport): string {
   for (const x of [...d.decisions].sort((a, b) => a.id - b.id)) {
     const b = d.brouillons.find((y) => y.decisionId === x.id);
     const tickets = d.tickets.filter((t) => t.decisionId === x.id).map((t) => t.codeAction);
-    const modele = x.codeMessage === null ? null : `${x.codeMessage} (${b?.modele ?? `${x.modele}.fr.md`})`;
-    const e = d.equipe.get(x.filId);
+    const modele = x.codeMessage === null ? null : `${x.codeMessage} (${fichierDecision(x, b)})`;
+    const e = d.equipe.get(x.id);
     lignes.push(`| ${lien(x.filId)} | ${cellule(x.intentionA)} | ${cellule(x.intentionB)} | ${x.route} / ${x.routeAujourdhui} | ${cellule(x.motif)} | ` +
-      `${cellule(modele)} | ${etatBrouillon(b)} | ${cellule(tickets.join(', '))} | ${e === undefined ? '—' : cellule(`${e.label} (${e.comparaison})`)} |`);
+      `${cellule(modele)} | ${etatBrouillon(b, x.filId)} | ${cellule(tickets.join(', '))} | ${e === undefined ? '—' : cellule(`${e.label} (${e.comparaison})`)} |`);
+  }
+  // Brouillons de test envoyés (jobs/nettoyer.ts) : comptés par le nettoyage tant qu'ils ne sont pas acquittés.
+  const envoyes = d.brouillons.filter((b) => b.statut === 'envoye').sort((a, b) => a.id - b.id);
+  lignes.push('', '## Brouillons envoyés (incidents)', '');
+  if (envoyes.length === 0) lignes.push('Aucun.');
+  else {
+    const nonAcquittes = envoyes.filter((b) => b.detail !== 'acquitte').length;
+    lignes.push('| Ligne | Décision | Fil d\'origine | Fil réel (fil_gmail_cree) | Acquitté |', '| --- | --- | --- | --- | --- |');
+    for (const b of envoyes) {
+      const filId = d.decisions.find((x) => x.id === b.decisionId)?.filId;
+      lignes.push(`| ${b.id} | ${b.decisionId} | ${filId === undefined ? '—' : lien(filId)} | ${b.filGmailCree === null ? 'inconnu' : lien(b.filGmailCree)} | ` +
+        `${b.detail === 'acquitte' ? 'oui' : 'non'} |`);
+    }
+    lignes.push('', `Envoyés non acquittés : ${nonAcquittes} (acquitter : node --env-file=.env jobs/nettoyer.ts --acquitter <id>).`);
   }
   lignes.push('', '## Tickets simulés (re-rendus)', '');
   if (d.tickets.length === 0) lignes.push('Aucun.', '');
@@ -181,6 +215,57 @@ export function lirePassage(argv: string[]): number {
   return Number(v);
 }
 
+// --- Collecte (lectures seulement, injectées) ---
+
+export interface DepotRapport {
+  passage(id: number): Promise<typeof passages.$inferSelect | null>;
+  decisions(passageId: number): Promise<(typeof decisions.$inferSelect)[]>; // par id croissant
+  brouillons(passageId: number): Promise<(typeof brouillons.$inferSelect)[]>;
+  ticketsSimules(passageId: number): Promise<(typeof ticketsSimules.$inferSelect)[]>;
+  ticketsTest(): Promise<(typeof ticketsTest.$inferSelect)[]>;
+}
+
+export interface LecturesRapport {
+  boite: string; // SAV_MAILBOX
+  lireFil(filId: string): Promise<FilGmail>;
+  expeditions(commande: string): ExpeditionFuturlog[]; // index GetShipments lu une fois
+}
+
+export async function collecterRapport(id: number, depot: DepotRapport, l: LecturesRapport): Promise<DonneesRapport> {
+  const passage = await depot.passage(id);
+  if (!passage) throw new Error(`passage ${id} introuvable`);
+  const lesDecisions = await depot.decisions(id);
+  const lesBrouillons = await depot.brouillons(id);
+  const simules = await depot.ticketsSimules(id);
+  const tests = await depot.ticketsTest();
+
+  // Chaque fil est relu une fois ; la comparaison vaut par décision (réponses postérieures à son message).
+  const filsLus = new Map<string, Promise<FilGmail>>();
+  const equipe: DonneesRapport['equipe'] = new Map();
+  for (const x of lesDecisions) {
+    if (!filsLus.has(x.filId)) filsLus.set(x.filId, l.lireFil(x.filId));
+    try {
+      const repliques = repliquesEquipe(await filsLus.get(x.filId)!, x.messageGmail, l.boite);
+      equipe.set(x.id, repliques === null
+        ? { label: 'illisible', comparaison: 'message décidé absent du fil relu' }
+        : comparerEquipe(repliques, fichierDecision(x, lesBrouillons.find((b) => b.decisionId === x.id))));
+    } catch (e) {
+      equipe.set(x.id, { label: 'illisible', comparaison: `fil illisible (${erreurCourte(e)})` });
+    }
+  }
+  return {
+    passage: { id: passage.id, mode: passage.mode, debut: passage.debut, fin: passage.fin, statut: passage.statut, comptes: passage.comptes },
+    decisions: lesDecisions,
+    brouillons: lesBrouillons,
+    tickets: simules.map((t) => {
+      const r = rendreTicketSimule(t.codeAction as CodeTicket, t.commande, l.expeditions(t.commande));
+      return { ...t, rendu: 'rendu' in r ? { objet: r.rendu.objet, corps: r.rendu.corps } : r };
+    }),
+    equipe,
+    ticketsTest: tests,
+  };
+}
+
 // --- Branchement réel (lectures seulement) ---
 
 const VARIABLES = [
@@ -193,41 +278,25 @@ async function main(argv: string[]): Promise<number> {
   const manquantes = VARIABLES.filter((k) => !process.env[k]?.trim());
   if (manquantes.length > 0) throw new Error(`variables manquantes : ${manquantes.join(', ')}`);
   const env = process.env as Record<(typeof VARIABLES)[number], string>;
+  const futurlog = { baseUrl: env.FUTURLOG_API_BASE_URL, merchantCode: env.FUTURLOG_MERCHANT_CODE, login: env.FUTURLOG_LOGIN, apiKey: env.FUTURLOG_API_KEY };
   const base = ouvrir(env.DATABASE_URL);
   try {
     const db = base.db;
-    const [passage] = await db.select().from(passages).where(eq(passages.id, id));
-    if (!passage) throw new Error(`passage ${id} introuvable`);
-    const lesDecisions = await db.select().from(decisions).where(eq(decisions.passageId, id)).orderBy(asc(decisions.id));
-    const lesBrouillons = await db.select().from(brouillons).where(eq(brouillons.passageId, id)).orderBy(asc(brouillons.id));
-    const simules = await db.select().from(ticketsSimules).where(eq(ticketsSimules.passageId, id)).orderBy(asc(ticketsSimules.id));
-    const tests = await db.select().from(ticketsTest).orderBy(asc(ticketsTest.id));
-
-    const futurlog = { baseUrl: env.FUTURLOG_API_BASE_URL, merchantCode: env.FUTURLOG_MERCHANT_CODE, login: env.FUTURLOG_LOGIN, apiKey: env.FUTURLOG_API_KEY };
+    const depot: DepotRapport = {
+      async passage(n) {
+        const [p] = await db.select().from(passages).where(eq(passages.id, n));
+        return p ?? null;
+      },
+      decisions: (n) => db.select().from(decisions).where(eq(decisions.passageId, n)).orderBy(asc(decisions.id)),
+      brouillons: (n) => db.select().from(brouillons).where(eq(brouillons.passageId, n)).orderBy(asc(brouillons.id)),
+      ticketsSimules: (n) => db.select().from(ticketsSimules).where(eq(ticketsSimules.passageId, n)).orderBy(asc(ticketsSimules.id)),
+      ticketsTest: () => db.select().from(ticketsTest).orderBy(asc(ticketsTest.id)),
+    };
     const index = indexerParNumero(await lireExpeditions(futurlog, new Date(Date.now() - FENETRE_JOURS * 86_400_000)));
     const token = await accessToken(env.GOOGLE_REFRESH_TOKEN, env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET);
-
-    const equipe: DonneesRapport['equipe'] = new Map();
-    for (const x of lesDecisions) {
-      if (equipe.has(x.filId)) continue;
-      const fichier = lesBrouillons.find((b) => b.decisionId === x.id)?.modele ?? (x.modele === null ? null : `${x.modele}.fr.md`);
-      try {
-        equipe.set(x.filId, comparerEquipe(repliquesEquipe(await getThread(token, x.filId), x.messageGmail, env.SAV_MAILBOX), fichier));
-      } catch (e) {
-        equipe.set(x.filId, { label: 'illisible', comparaison: `fil illisible (${erreurCourte(e)})` });
-      }
-    }
-    const texte = construireRapport({
-      passage: { id: passage.id, mode: passage.mode, debut: passage.debut, fin: passage.fin, statut: passage.statut, comptes: passage.comptes },
-      decisions: lesDecisions,
-      brouillons: lesBrouillons,
-      tickets: simules.map((t) => {
-        const r = rendreTicketSimule(t.codeAction as CodeTicket, t.commande, index.get(t.commande) ?? []);
-        return { ...t, rendu: 'rendu' in r ? { objet: r.rendu.objet, corps: r.rendu.corps } : r };
-      }),
-      equipe,
-      ticketsTest: tests,
-    });
+    const texte = construireRapport(await collecterRapport(id, depot, {
+      boite: env.SAV_MAILBOX, lireFil: (filId) => getThread(token, filId), expeditions: (commande) => index.get(commande) ?? [],
+    }));
     console.log(`rapport écrit : ${ecrireRapport(id, texte)}`);
     return 0;
   } finally {

@@ -1,8 +1,12 @@
 // Ticket Futurlog de test, un par appel, avec l'accord de Simon ticket par ticket (AGENTS.md, garde-fous) :
-//   node --env-file=.env jobs/ticket-essai.ts --type F1|F3 --commande '#NNNNN' [--date-livraison AAAA-MM-JJ --signature avec|sans] [--confirmer]
+//   node --env-file=.env jobs/ticket-essai.ts --type F1 --commande '#NNNNN' [--confirmer]
 // Sans --confirmer : lit Futurlog (GetShipments), affiche ce qui serait envoyé et sort, sans rien écrire.
-// Avec --confirmer : intention écrite en base (intentions_action, une par commande et type, retirée sur refus certain), CreateSupportRequest, ligne
-// tickets_test, puis ReplySupportRequest qui demande la fermeture sans traitement. Aucun réessai (deux appels, deux tickets).
+// Avec --confirmer : intention écrite en base (intentions_action, une par commande et type, retirée sur refus certain), CreateSupportRequest,
+// n° du ticket imprimé aussitôt, ligne tickets_test, puis ReplySupportRequest qui demande la fermeture sans traitement, même si
+// l'écriture en base a échoué (l'erreur remonte ensuite). Aucun réessai (deux appels, deux tickets). Ne migre pas : sans les tables
+// intentions_action et tickets_test, s'arrête sur « lancer node --env-file=.env store/migrer.ts ».
+// Seul F1 part par défaut (décision : aucun ticket F3 de test sur une commande cliente). F3 demande en plus --type-reel-autorise
+// (et --date-livraison AAAA-MM-JJ --signature avec|sans) ; F2, F4 et F5 ne sont pas pris en charge.
 // F3 joint une attestation vierge de templates/pieces-jointes, choisie par transporteur ; jamais une pièce de client.
 // Nom : « ticket-test.ts » serait lancé par `node --test` (motif *-test.ts), donc le CLI s'appelle ticket-essai.ts.
 // Date et signature de F3 ne viennent d'aucune API : elles sont saisies comme sur la fiche de validation, sans valeur par défaut.
@@ -13,14 +17,14 @@ import type { PieceTicket } from '../connectors/futurlog-support.ts';
 import { ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ConfigFuturlog, ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { FENETRE_JOURS } from '../connectors/shopify.ts';
-import { erreurCourte, ouvrir } from '../store/db.ts';
-import { appliquerMigrations } from '../store/migrer.ts';
+import { erreurCourte, exigerTables, ouvrir } from '../store/db.ts';
 import { intentionsAction, ticketsTest } from '../store/schema.ts';
 
 export const PREFIXE_SUJET = 'TEST SAV automatique · ne pas traiter · ';
 export const ENTETE_MESSAGE = 'TICKET DE TEST DU SAV AUTOMATIQUE BROW.X : NE PAS TRAITER. Merci de le fermer sans aucune action.';
 export const REPONSE_FERMETURE = 'Ticket de test du SAV automatique : merci de le fermer sans traitement.';
-const USAGE = "usage : node jobs/ticket-essai.ts --type F1|F3 --commande '#NNNNN' [--date-livraison AAAA-MM-JJ --signature avec|sans] [--confirmer]";
+const USAGE = "usage : node jobs/ticket-essai.ts --type F1 --commande '#NNNNN' [--confirmer] ; F3 : --type F3 --type-reel-autorise " +
+  '--date-livraison AAAA-MM-JJ --signature avec|sans';
 
 export type TypeTicketTest = 'F1' | 'F3';
 
@@ -41,6 +45,10 @@ export function lireArguments(argv: string[]): ArgumentsTicketTest {
   const commande = valeur('--commande');
   if (type !== 'F1' && type !== 'F3') throw new Error(`argument --type invalide ; ${USAGE}`);
   if (commande === null || !/^#\d{5}$/.test(commande)) throw new Error(`argument --commande invalide ; ${USAGE}`);
+  // Refus avant toute lecture, aperçu compris : un F3 est un vrai litige transporteur sur une commande cliente.
+  if (type === 'F3' && !argv.includes('--type-reel-autorise')) {
+    throw new Error('argument --type F3 refusé sans --type-reel-autorise : seul F1 part par défaut (aucun ticket F3 de test sur une commande cliente)');
+  }
   const dateLivraison = valeur('--date-livraison');
   const signature = valeur('--signature');
   if (type === 'F3') {
@@ -85,28 +93,48 @@ export interface DependancesTicketTest {
 }
 
 export async function executerTicketTest(
-  t: TicketPrepare, d: DependancesTicketTest,
+  t: TicketPrepare, d: DependancesTicketTest, journal: (ligne: string) => void = console.log,
 ): Promise<{ ticket: string; logId: number | null; reponse: string }> {
   if (!(await d.reserver(t.commande, t.type))) throw new Error(`ticket de test ${t.type} déjà tenté pour ${t.commande} (intentions_action)`);
+  // Écriture en base qui ne doit ni masquer l'erreur d'origine ni empêcher la suite : la première panne est gardée.
+  let panneBase: unknown = null;
+  const ecrire = async (quoi: string, f: () => Promise<void>): Promise<void> => {
+    try {
+      await f();
+    } catch (e) {
+      panneBase ??= e;
+      journal(`Écriture en base en échec (${quoi} : ${erreurCourte(e)})`);
+    }
+  };
   let cree: { ticket: string; logId: number | null };
   try {
     cree = await d.creer(t);
   } catch (e) {
     // Refus certain (erreur métier, droits, 4xx, refus avant l'appel) : aucun ticket, la commande reste utilisable une fois la
     // permission accordée. Issue inconnue (ticket_ambigu, erreur non Futurlog) : la réservation reste, jamais de rejeu.
-    if (e instanceof ErreurFuturlog && e.code !== 'ticket_ambigu') await d.liberer(t.commande, t.type);
-    else await d.resultat(t.commande, t.type, `echec:${e instanceof ErreurFuturlog ? e.code : erreurCourte(e)}`.slice(0, 200));
+    if (e instanceof ErreurFuturlog && e.code !== 'ticket_ambigu') await ecrire('liberer', () => d.liberer(t.commande, t.type));
+    else {
+      const logId = e instanceof ErreurFuturlog && e.logId !== null ? e.logId : 'absent';
+      journal(`Création du ticket ${t.type} pour ${t.commande} sans résultat connu (LogId ${logId}) : vérifier dans MyFuturLog, ne pas relancer`);
+      await ecrire('resultat', () => d.resultat(t.commande, t.type, `echec:${e instanceof ErreurFuturlog ? e.code : erreurCourte(e)}`.slice(0, 200)));
+    }
     throw e;
   }
-  await d.resultat(t.commande, t.type, `ticket:${cree.ticket}`);
-  await d.enregistrer({ ticketFuturlog: cree.ticket, codeAction: t.type, commande: t.commande });
+  // Le n° part à l'écran avant toute écriture en base : si la base tombe, le ticket reste identifiable.
+  journal(`Ticket ${cree.ticket} créé (LogId ${cree.logId ?? 'absent'})`);
+  await ecrire('resultat', () => d.resultat(t.commande, t.type, `ticket:${cree.ticket}`));
+  await ecrire('enregistrer', () => d.enregistrer({ ticketFuturlog: cree.ticket, codeAction: t.type, commande: t.commande }));
   let reponse = 'fermeture_demandee';
   try {
     await d.repondre(cree.ticket, REPONSE_FERMETURE);
   } catch (e) {
     reponse = `reponse_en_echec:${e instanceof ErreurFuturlog ? e.code : erreurCourte(e)}`.slice(0, 200);
   }
-  await d.marquer(cree.ticket, reponse);
+  await ecrire('marquer', () => d.marquer(cree.ticket, reponse));
+  if (panneBase !== null) {
+    journal(`Réponse de fermeture : ${reponse} ; ticket ${cree.ticket} à reporter à la main dans tickets_test`);
+    throw panneBase;
+  }
   return { ...cree, reponse };
 }
 
@@ -135,7 +163,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const base = ouvrir(process.env.DATABASE_URL!);
   try {
-    await appliquerMigrations(base.db);
+    await exigerTables(base.sql, ['intentions_action', 'tickets_test']);
     const type = (x: TypeTicketTest) => `ticket_test_${x}`;
     const r = await executerTicketTest(t, {
       async reserver(commande, x) {
@@ -159,7 +187,7 @@ async function main(argv: string[]): Promise<number> {
           .where(eq(ticketsTest.ticketFuturlog, ticket));
       },
     });
-    console.log(`\nTicket de test ${r.ticket} créé (LogId ${r.logId ?? 'absent'}) ; réponse de fermeture : ${r.reponse}`);
+    console.log(`Réponse de fermeture du ticket ${r.ticket} : ${r.reponse}`);
     return r.reponse === 'fermeture_demandee' ? 0 : 1;
   } finally {
     await base.fermer();
@@ -173,7 +201,7 @@ if (import.meta.main) {
     },
     (e: unknown) => {
       // Nos messages (arguments, variables, refus avant appel) ; sinon code court, LogId Futurlog s'il existe.
-      const notre = e instanceof Error && /^(usage|argument|variables manquantes|commande sans colis|ticket de test)/.test(e.message);
+      const notre = e instanceof Error && /^(usage|argument|variables manquantes|tables absentes|commande sans colis|ticket de test)/.test(e.message);
       const logId = e instanceof ErreurFuturlog && e.logId !== null ? ` (LogId ${e.logId})` : '';
       const code = e instanceof ErreurFuturlog ? `ErreurFuturlog:${e.code}` : e instanceof ErreurModele ? e.detail : erreurCourte(e);
       console.error(`Erreur : ${notre ? (e as Error).message : code}${logId}`);

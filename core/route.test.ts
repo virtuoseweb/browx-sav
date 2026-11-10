@@ -2,7 +2,7 @@
 // (annotations A/B à l'aveugle) -> construction typée de l'entrée -> router() -> comparaison à la route attendue.
 // Les fixtures route_attendue et docs/routage.md ne sont jamais modifiés par ce fichier.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   estJourOuvre,
@@ -1326,6 +1326,46 @@ describe('revue du point 9 : doutes sans reprise possible, jamais T9', () => {
     });
     exceptionSansT9(s, 'precision_numero_deja_donne');
   });
+  // Constat 4 complété (R4) : un n° connu en base pour ce demandeur est aussi une information déjà donnée.
+  const sansNumero = (e: Entree): void => {
+    texte(e, 'Bonjour, ma commande est-elle bien partie ?');
+    for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, numero: null, passages: ['ma commande est-elle bien partie'] };
+    e.numerosConnusBase = ['15644'];
+  };
+  it('un manque numero_commande déclaré, n° connu en base (R4, PA11) : exception precision_numero_deja_donne', () => {
+    const s = avec('r064', (e) => {
+      sansNumero(e);
+      e.A = { ...e.A!, precisionRequise: { manque: 'numero_commande' } };
+    });
+    exceptionSansT9(s, 'precision_numero_deja_donne');
+    assert.equal(s.regle, 'R4, §4 bis.1');
+  });
+  it('deux manques numero_commande déclarés, n° connu en base (R4) : exception precision_numero_deja_donne', () => {
+    const s = avec('r064', (e) => {
+      sansNumero(e);
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, precisionRequise: { manque: 'numero_commande' } };
+    });
+    exceptionSansT9(s, 'precision_numero_deja_donne');
+    assert.equal(s.regle, 'R4, §4 bis.1');
+  });
+  // Deux manques différents : la variante est objet_de_la_demande, mais A déclare le manque du n° ; il compte aussi.
+  const manquesNumeroEtObjet = (e: Entree): void => {
+    e.A = { ...e.A!, precisionRequise: { manque: 'numero_commande' } };
+    e.B = { ...e.B!, precisionRequise: { manque: 'objet_de_la_demande' } };
+  };
+  it('manques différents, A numero_commande, n° retenu : exception precision_numero_deja_donne', () => {
+    const s = avec('r064', manquesNumeroEtObjet);
+    exceptionSansT9(s, 'precision_numero_deja_donne');
+    assert.equal(s.regle, '§4 bis.1, §4 point 7');
+  });
+  it('manques différents, A numero_commande, n° connu en base (R4) : exception precision_numero_deja_donne', () => {
+    const s = avec('r064', (e) => {
+      sansNumero(e);
+      manquesNumeroEtObjet(e);
+    });
+    exceptionSansT9(s, 'precision_numero_deja_donne');
+    assert.equal(s.regle, 'R4, §4 bis.1');
+  });
   // Constat 6 : un libellé hors du jeu fermé reste une exception, même si T9 est candidate.
   it('catégorie inconnue avec une divergence joignable (r148) : exception categorie_inconnue', () => {
     const s = avec('r148', (e) => {
@@ -1372,6 +1412,103 @@ describe('revue du point 9 : doutes sans reprise possible, jamais T9', () => {
     });
     exceptionSansT9(s, 'divergence_livre_non_recu');
   });
+  // Constat 7 généralisé : une divergence ne mène à T9 que si chaque lecture est joignable après T9 ou sans flux
+  // (produit_defectueux excepté) ; sinon la reprise peut mener à T4, interdit après T9 (C11), ou à un défaut.
+  for (const b of ['erreur_preparation', 'produit_defectueux'] as const) {
+    it(`divergence A suivi_colis / B ${b} (PA1) : exception divergence_non_joignable`, () => {
+      const s = avec('r064', (e) => {
+        e.A = { ...e.A!, intention: 'suivi_colis' };
+        e.B = { ...e.B!, intention: b };
+      });
+      exceptionSansT9(s, 'divergence_non_joignable');
+    });
+    it(`un seul manque déclaré, A suivi_colis / B ${b} : exception divergence_non_joignable`, () => {
+      const s = avec('r064', (e) => {
+        e.A = { ...e.A!, intention: 'suivi_colis', precisionRequise: { manque: 'objet_de_la_demande' } };
+        e.B = { ...e.B!, intention: b };
+      });
+      exceptionSansT9(s, 'divergence_non_joignable');
+    });
+    it(`même manque chez A et B, A retractation / B ${b} : exception divergence_non_joignable`, () => {
+      const s = avec('r156', (e) => {
+        e.A = { ...e.A!, intention: 'retractation' };
+        e.B = { ...e.B!, intention: b };
+      });
+      exceptionSansT9(s, 'divergence_non_joignable');
+    });
+  }
+  it('même manque, A erreur_preparation / B produit_defectueux (PA2) : exception divergence_non_joignable', () => {
+    const s = avec('r160', (e) => {
+      e.A = { ...e.A!, intention: 'erreur_preparation', precisionRequise: { manque: 'produit_concerne' } };
+      e.B = { ...e.B!, intention: 'produit_defectueux', precisionRequise: { manque: 'produit_concerne' } };
+    });
+    exceptionSansT9(s, 'divergence_non_joignable');
+  });
+  // Sonde PE : sans divergence, A = B sur une intention ni joignable ni sans flux admise, même manque déclaré. La reprise
+  // mènerait à T4 (interdit après T9, C11) ou à un défaut que l'équipe lit sans question (§4 bis.1 « Question inutile »).
+  for (const i of ['erreur_preparation', 'produit_defectueux'] as const) {
+    it(`même manque, A = B ${i} (PE) : exception t9_reprise_impossible, jamais T9`, () => {
+      const s = avec('r160', (e) => {
+        for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, intention: i, precisionRequise: { manque: 'produit_concerne' } };
+      });
+      exceptionSansT9(s, 't9_reprise_impossible');
+    });
+  }
+  it('témoin : même manque, A = B suivi_colis : T9 inchangée', () => {
+    const s = avec('r160', (e) => {
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, intention: 'suivi_colis', precisionRequise: { manque: 'produit_concerne' } };
+    });
+    assert.equal(s.codeMessage, 'T9', `${s.motif} (${s.regle})`);
+  });
+  it('divergence non joignable et commande à l\'état 1 non colisée : exception urgente (R9, ancien candidat T9)', () => {
+    const s = avec('r064', (e) => {
+      e.B = { ...e.B!, intention: 'erreur_preparation' };
+      e.autresCommandes = [{ numero: '#90100', etat: 1, colise: false, creeeIlYaJours: 1, expedieeIlYaJours: null, livreeIlYaJours: null }];
+    });
+    exceptionSansT9(s, 'divergence_non_joignable');
+    assert.equal(s.urgente, true);
+  });
+  it('lecture sans flux (autre_sav) face à une lecture joignable (r156, r159) : T9 inchangée', () => {
+    for (const id of ['r156', 'r159']) assert.equal(router(entreeDe(id).entree).codeMessage, 'T9', id);
+  });
+});
+
+// Prénom (R13 d) : T9, T5 et T8 le reçoivent comme les autres modèles, par la première voie d'identité seulement.
+describe('prénom passé à T9, T5 et T8 (R13 d)', () => {
+  it('T9 née d\'une divergence joignable, commande lue, première voie : prénom de la commande', () => {
+    const s = avec('r098', (e) => { e.B = { ...e.B!, intention: 'retractation' }; });
+    assert.equal(s.codeMessage, 'T9', s.motif);
+    assert.equal(s.prenom, 'Marie');
+  });
+  it('T9 sans commande lue (r167, n° absent) : aucun prénom', () => {
+    const s = router(entreeDe('r167').entree);
+    assert.equal(s.codeMessage, 'T9');
+    assert.equal(s.prenom, null);
+  });
+  it('T9, première voie absente (e-mail différent, identité corroborée) : aucun prénom', () => {
+    const s = avec('r098', (e) => {
+      e.B = { ...e.B!, intention: 'retractation' };
+      e.commandes['#20003']!.emailIdentique = false;
+      e.corroboration = true;
+    });
+    assert.equal(s.codeMessage, 'T9', s.motif);
+    assert.equal(s.prenom, null);
+  });
+  it('T5 (dossier validé, r038) : prénom de la commande du dossier', () => {
+    const s = avec('r038', (e) => {
+      e.commandes[e.fil.numeroDossier!]!.prenom = 'Léa';
+      e.expediteur.nomAffichage = 'Léa Martin';
+    });
+    assert.equal(s.codeMessage, 'T5', s.motif);
+    assert.equal(s.prenom, 'Léa');
+  });
+  it('T8 (dossier validé, r081, signé « Léa Martin ») : prénom de la commande du dossier', () => {
+    const s = avec('r081', (e) => {
+      e.commandes[e.fil.numeroDossier!]!.prenom = 'Léa';
+    });
+    assert.equal(s.codeMessage, 'T8', s.motif);
+    assert.equal(s.prenom, 'Léa');
+  });
 });
 
 // La table fermée du §4.1 classe chaque motif d'exception que le routeur peut émettre (constat de la revue du point 9).
@@ -1383,6 +1520,12 @@ describe('docs/routage.md §4.1 : chaque motif d\'exception littéral du routeur
   const motifs = new Set<string>();
   for (const m of source.matchAll(/\bexception\(([^,`]*?),/g))
     for (const l of m[1]!.matchAll(/(?<!=\s*)'([a-z0-9_]+)'/g)) motifs.add(l[1]!);
+  // Motifs émis hors routeur : premier argument littéral de exceptionHorsRouteur(...) dans jobs/*.ts (hors tests).
+  const horsRouteur = new Set<string>();
+  for (const f of readdirSync(new URL('../jobs/', import.meta.url)).filter((n) => n.endsWith('.ts') && !n.endsWith('.test.ts'))) {
+    const code = readFileSync(new URL(`../jobs/${f}`, import.meta.url), 'utf8');
+    for (const m of code.matchAll(/\bexceptionHorsRouteur\(\s*'([a-z0-9_]+)'/g)) horsRouteur.add(m[1]!);
+  }
   const debut = doc.indexOf('### 4.1');
   const section = doc.slice(debut, doc.indexOf('## 4 bis', debut));
   it('sonde de vide : l\'extraction trouve les motifs témoins, la section existe', () => {
@@ -1393,6 +1536,10 @@ describe('docs/routage.md §4.1 : chaque motif d\'exception littéral du routeur
   });
   it('chaque motif littéral figure dans la table du §4.1', () => {
     assert.deepEqual([...motifs].filter((m) => !section.includes(`\`${m}\``)), []);
+  });
+  it('chaque motif émis hors routeur (jobs/*.ts) figure dans la table du §4.1', () => {
+    for (const t of ['lecture_impossible', 'formulaire_non_conforme', 'doublon_non_authentifie']) assert.ok(horsRouteur.has(t), t);
+    assert.deepEqual([...horsRouteur].filter((m) => !section.includes(`\`${m}\``)), []);
   });
 });
 

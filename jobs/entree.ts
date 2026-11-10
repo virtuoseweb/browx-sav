@@ -46,8 +46,10 @@
 // numerosConnusBase             n° extraits des décisions du même demandeur (haché) sur 60 jours, et des autres fils du même
 //                               demandeur dans le passage (R4) ; lus par jobs/passage.ts
 // historiqueEnvois              [] : aucun envoi automatique en ombre
-// doublons                      fils du même demandeur, du même n° (ou sans n°) et de même intention A dans le passage (R4, R11 e),
-//                               calculerDoublons ; aucun tant que l'expéditeur n'est pas authentifié (le routeur rattacherait en silence)
+// doublons                      fils du même demandeur, du même n° (une absence de n° vaut tout n°) et de même intention A dans le
+//                               passage (R4, R11 e), calculerDoublons : groupés sans l'authentification, l'élu pris parmi les
+//                               fils authentifiés s'il y en a ; jobs/passage.ts route chaque fil non authentifié d'un groupe
+//                               comme un fil seul, puis le sort en exception doublon_non_authentifie (urgence R9 gardée)
 // corroboration                 false (prudent) : R13 c non lu
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
@@ -458,22 +460,35 @@ export interface CandidatDoublon {
   demandeur: string;
   numero: string | null; // n° de A normalisé ('#15400') : le routeur exige qu'il soit le n° retenu ; null = absence de n°
   intention: string | null; // intention de A ; null (A en échec) : jamais groupé
-  authentifie: boolean; // R13 a ; faux : jamais groupé
+  authentifie: boolean; // R13 a ; non lu pour grouper, lu pour élire (calculerDoublons) et par jobs/passage.ts
   recuLe: number;
 }
 
-// Clé du doublon (R11 e, routage.md définition) : demandeur, n° ou absence, intention A. null : jamais groupé. Un expéditeur
-// non authentifié n'est pas groupé : le routeur rattacherait l'élu en silence (aucune_action) au lieu d'une exception.
-export const cleDoublon = (c: CandidatDoublon): string | null =>
-  c.demandeur === '' || c.intention === null || !c.authentifie ? null : JSON.stringify([c.demandeur, c.numero, c.intention]);
+// Groupe de doublons de chaque fil (R4, R11 e, routage.md définition du doublon) : même demandeur, même intention A, même n°,
+// une absence de n° valant tout n° du même demandeur et de la même intention. L'absence relie donc deux n° distincts : le
+// groupe est la composante entière, (demandeur, intention) dès qu'un fil n'a pas de n°. null : jamais groupé.
+export function groupesDoublons(candidats: CandidatDoublon[]): Map<string, string | null> {
+  const paire = (c: CandidatDoublon): string | null => (c.demandeur === '' || c.intention === null ? null : JSON.stringify([c.demandeur, c.intention]));
+  const sansNumero = new Set(candidats.filter((c) => c.numero === null).map(paire));
+  return new Map(candidats.map((c) => {
+    const p = paire(c);
+    return [c.filId, p === null ? null : sansNumero.has(p) ? p : JSON.stringify([c.demandeur, c.intention, c.numero])];
+  }));
+}
 
-// Même clé dans le passage : l'élu est le plus récent par dernier message (à égalité, l'id le plus grand).
+// Même groupe dans le passage : l'élu est le plus récent par dernier message (à égalité, l'id le plus grand), parmi les fils
+// authentifiés s'il y en a (R11 e, R13 b : un fil non authentifié ne gagne jamais l'élection face à un fil authentifié) ;
+// sinon parmi tout le groupe, dont jobs/passage.ts sort alors chaque fil en exception. Un seul élu par groupe : jamais deux
+// fils d'un même groupe qui agissent.
 export function calculerDoublons(candidats: CandidatDoublon[]): Map<string, Entree['doublons']> {
+  const groupes = groupesDoublons(candidats);
   const sortie = new Map<string, Entree['doublons']>();
   for (const c of candidats) {
-    const cle = cleDoublon(c);
-    const groupe = cle === null ? [c] : candidats.filter((o) => cleDoublon(o) === cle);
-    const elu = groupe.reduce((a, b) => (b.recuLe > a.recuLe || (b.recuLe === a.recuLe && b.filId > a.filId) ? b : a), c);
+    const cle = groupes.get(c.filId);
+    const groupe = cle === null ? [c] : candidats.filter((o) => groupes.get(o.filId) === cle);
+    const authentifies = groupe.filter((o) => o.authentifie);
+    const eligibles = authentifies.length > 0 ? authentifies : groupe;
+    const elu = eligibles.reduce((a, b) => (b.recuLe > a.recuLe || (b.recuLe === a.recuLe && b.filId > a.filId) ? b : a));
     sortie.set(c.filId, { autresFils: groupe.length - 1, elu: elu.filId === c.filId });
   }
   return sortie;
@@ -543,8 +558,9 @@ export function construireEntree(p: ParametresEntree): Entree {
   };
 }
 
-// Exception décidée par le passage sans le routeur (lecture en échec répétée, formulaire non conforme) : même forme qu'une
-// sortie du routeur, aucune action, aucun message.
+// Exception décidée par le passage sans le routeur (lecture en échec répétée, formulaire non conforme), ou qui remplace la
+// sortie du routeur (doublon non authentifié, urgence gardée) : même forme qu'une sortie du routeur, aucune action, aucun
+// message.
 export function exceptionHorsRouteur(motif: string, regle: string): Sortie {
   return {
     route: 'exception', routeAujourdhui: 'exception', modele: null, codeMessage: null, actions: [], urgente: false, motif, regle,

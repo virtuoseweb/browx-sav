@@ -1,10 +1,13 @@
-// Brouillons Gmail du mode brouillon (tests réels pilotés, Simon, 2026-11-10) : drafts.create, drafts.get et drafts.delete,
-// rien d'autre ; aucune fonction d'envoi. Portée : gmail.modify (ou gmail.compose).
+// Brouillons Gmail du mode brouillon (tests réels pilotés, Simon, 2026-11-10) : drafts.create, drafts.get, drafts.delete
+// et users.getProfile (lecture), rien d'autre ; aucune fonction d'envoi. Portée : gmail.modify (ou gmail.compose).
 // Sûreté par construction : le brouillon n'a qu'un destinataire, la boîte SAV elle-même (From et To), jamais l'adresse d'une
 // cliente ; il est rangé dans le fil d'origine (threadId, In-Reply-To et References sur le Message-ID du dernier message client,
 // objet « Re: <objet> », guide Gmail threads) ; son corps commence par LIGNE_TEST. Un clic sur « Envoyer » ne l'enverrait
-// qu'à la boîte. La suppression relit le brouillon et refuse tout brouillon qui n'a pas ces deux marques.
+// qu'à la boîte. La suppression relit le brouillon et refuse tout brouillon qui n'a pas ces marques, ou dont le texte relu n'a
+// plus l'empreinte enregistrée à la création (HMAC à clé du corps normalisé, brouillons.empreinte). users.getProfile sert
+// jobs/nettoyer.ts à vérifier que le jeton est bien celui de la boîte.
 import { randomBytes } from 'node:crypto';
+import { hmac } from '../core/hachage.ts';
 import { ErreurGmail, codeErreur, decoderMessage, delaiRetryAfter } from './gmail.ts';
 import type { FilGmail, MessageGmail } from './gmail.ts';
 import type { CodeMessage } from '../core/route/types.ts';
@@ -39,6 +42,17 @@ export interface DemandeBrouillon {
 
 export const corpsDuBrouillon = (code: CodeMessage, fichier: string, texte: string): string =>
   `${LIGNE_TEST}\nRéponse prévue pour la cliente de ce fil (modèle ${code}, ${fichier}) :\n\n${texte}`;
+
+// Normalisation appliquée des deux côtés de l'empreinte, au corps construit comme au texte relu par drafts.get : Gmail peut
+// rendre le texte en CRLF et toucher aux espaces de fin de ligne ; decoderMessage retire les blancs de tête et de fin ; une
+// lettre accentuée peut revenir décomposée (NFC). Tout autre changement, un mot, une ligne, une ponctuation, change l'empreinte.
+export const normaliserTexte = (t: string): string =>
+  t.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').trim().normalize('NFC');
+
+// Empreinte du corps d'un brouillon : HMAC-SHA256 à clé (core/hachage.ts, SAV_CLE_HACHAGE) du texte normalisé, seule trace du
+// texte en base (brouillons.empreinte). Le corps porte le prénom : un sha256 nu se retrouverait par dictionnaire de prénoms.
+// Même fonction à la création (jobs/brouillons.ts) et à la vérification (estANous).
+export const empreinteTexte = (t: string): string => hmac(normaliserTexte(t));
 
 // « Re: <objet d'origine> », les « Re: » de tête dédoublonnés ; aucun retour à la ligne (injection d'en-tête).
 export function objetDeReponse(objet: string): string {
@@ -122,8 +136,9 @@ async function appeler(c: ConfigBrouillons, methode: 'GET' | 'POST' | 'DELETE', 
     }
     if (res) {
       if (res.status === 204 || (res.status === 404 && methode !== 'POST')) return null;
+      // 2xx illisible : sur la création, le brouillon existe peut-être (creation_ambigue, compté par jobs/nettoyer.ts).
       if (res.ok) return res.json().catch(() => {
-        throw new ErreurGmail(res.status, 'réponse illisible', 'forme_inattendue');
+        throw new ErreurGmail(res.status, 'réponse illisible', methode === 'POST' ? 'creation_ambigue' : 'forme_inattendue');
       });
       if (!(res.status === 429 || res.status >= 500) || tentative >= max) {
         const code = codeErreur(await res.json().catch(() => null));
@@ -148,24 +163,37 @@ export async function creerBrouillon(c: ConfigBrouillons, d: DemandeBrouillon): 
   return { id: r.id, threadId: typeof r.message?.threadId === 'string' ? r.message.threadId : null };
 }
 
-// drafts.get (format full) : le message du brouillon décodé, ou null s'il n'existe plus.
+// drafts.get (format full) : le message du brouillon décodé, ou null s'il n'existe plus. L'en-tête Bcc est relu par son nom
+// dans les en-têtes bruts : estANous ne dépend pas de la liste blanche de connectors/gmail.ts.
 export async function lireBrouillon(c: ConfigBrouillons, id: string): Promise<MessageGmail | null> {
   const r = (await appeler(c, 'GET', `${API}/drafts/${encodeURIComponent(id)}?format=full`)) as { message?: unknown } | null;
   if (r === null) return null;
   if (typeof r.message !== 'object' || r.message === null) throw new ErreurGmail(200, 'brouillon illisible', 'forme_inattendue');
-  return decoderMessage(r.message as Parameters<typeof decoderMessage>[0]);
+  const brut = r.message as Parameters<typeof decoderMessage>[0];
+  const m = decoderMessage(brut);
+  const bcc = brut.payload?.headers?.find((h) => h.name.toLowerCase() === 'bcc')?.value;
+  return bcc === undefined || 'bcc' in m.entetes ? m : { ...m, entetes: { ...m.entetes, bcc } };
 }
 
-// Nos brouillons : un seul destinataire, la boîte, aucune copie, et le texte commence par la ligne de test.
-export function estANous(boite: string, m: MessageGmail): boolean {
-  return m.a.length === 1 && m.a[0]!.adresse === boite.toLowerCase() && !m.entetes.cc && m.texte.startsWith(LIGNE_TEST);
+// users.getProfile : adresse de la boîte du jeton, en minuscules.
+export async function lireProfil(c: ConfigBrouillons): Promise<string> {
+  const r = (await appeler(c, 'GET', `${API}/profile`)) as { emailAddress?: unknown } | null;
+  if (typeof r?.emailAddress !== 'string' || r.emailAddress === '') throw new ErreurGmail(200, 'profil illisible', 'forme_inattendue');
+  return r.emailAddress.trim().toLowerCase();
+}
+
+// Nos brouillons : un seul destinataire, la boîte, aucune copie ni copie cachée, un texte qui commence par la ligne de test et
+// dont l'empreinte est celle enregistrée à la création (un brouillon retouché depuis, même d'une ligne, n'est plus le nôtre).
+export function estANous(boite: string, m: MessageGmail, empreinte: string | null): boolean {
+  return m.a.length === 1 && m.a[0]!.adresse === boite.toLowerCase() && !m.entetes.cc && !m.entetes.bcc
+    && m.texte.startsWith(LIGNE_TEST) && empreinte !== null && empreinteTexte(m.texte) === empreinte;
 }
 
 // drafts.delete après relecture : 'absent' si le brouillon n'existe plus ; refus (brouillon_etranger) sans DELETE sinon.
-export async function supprimerBrouillon(c: ConfigBrouillons, id: string): Promise<'supprime' | 'absent'> {
+export async function supprimerBrouillon(c: ConfigBrouillons, id: string, empreinte: string | null): Promise<'supprime' | 'absent'> {
   const m = await lireBrouillon(c, id);
   if (m === null) return 'absent';
-  if (!estANous(c.boite, m)) throw new ErreurGmail(0, 'brouillon qui n\'est pas un brouillon de test du service', 'brouillon_etranger');
+  if (!estANous(c.boite, m, empreinte)) throw new ErreurGmail(0, 'brouillon qui n\'est pas un brouillon de test du service', 'brouillon_etranger');
   await appeler(c, 'DELETE', `${API}/drafts/${encodeURIComponent(id)}`);
   return 'supprime';
 }

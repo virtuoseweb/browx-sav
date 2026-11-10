@@ -5,12 +5,14 @@ import { PLAFOND_BROUILLONS, creerApresDecision, rendreTicketSimule } from './br
 import type { DepotBrouillons, OutilsBrouillons } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
 import type { CommandeLue, Entree, Sortie } from '../core/route/types.ts';
+import { corpsDuBrouillon, creerBrouillon, empreinteTexte } from '../connectors/gmail-brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 
-// Données fictives seulement ; aucun appel réseau ni base : dépôt et outils sont des faux.
+// Données et clé fictives seulement ; aucun appel réseau ni base : dépôt et outils sont des faux. L'empreinte (HMAC) exige la clé.
+process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const sortie = (extra: Partial<Sortie> = {}): Sortie => ({
   route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', modele: 'client-colisee-en-attente', codeMessage: 'T1', actions: [], urgente: false,
   motif: 'colisee_en_attente', regle: '§3.1 A2, T1', prenom: 'Camille', variante: null, envoiAuPlusTot: null,
@@ -73,11 +75,12 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
     const f = faux();
     await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte());
     assert.deepEqual(f.journal, ['ajout:erreur:creation_en_cours', 'creer', 'maj:cree']);
+    const d = f.demandes[0]!;
     assert.deepEqual(f.lignes[0], {
       passageId: 1, decisionId: 10, filId: 'f1', messageGmail: 'm2', codeMessage: 'T1', modele: 'client-colisee-en-attente.fr.md',
-      statut: 'cree', detail: null, brouillonGmailId: 'd1',
+      statut: 'cree', detail: null, brouillonGmailId: 'd1', filGmailCree: 'f1', empreinte: empreinteTexte(corpsDuBrouillon('T1', d.fichier, d.texte)),
     });
-    const d = f.demandes[0]!;
+    assert.match(String(f.lignes[0]!.empreinte), /^[0-9a-f]{64}$/); // une empreinte, jamais le texte
     assert.equal(d.messageIdClient, '<abc@client.test>');
     assert.equal(d.objetOrigine, 'Où est ma commande');
     assert.equal(d.filId, 'f1');
@@ -96,11 +99,12 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
     assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F1', commande: '#15400', modele: 'futurlog-ticket-reclamation.md', pieces: 0 }]);
   });
 
-  it('T9 sans prénom : variable manquante enregistrée, ni lecture du fil ni brouillon', async () => {
+  it('T3 sans n° de commande : variable manquante enregistrée, ni lecture du fil ni brouillon', async () => {
     let lu = false;
     const f = faux({ lireFil: async () => { lu = true; return fil; } });
-    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({ sortie: sortie({ codeMessage: 'T9', prenom: null }) }));
-    assert.deepEqual(f.journal, ['ajout:variable_manquante:variable_manquante:prenom']);
+    const sansNumero = sortie({ codeMessage: 'T3', diagnostic: { ...sortie().diagnostic, numeroRetenu: null } });
+    await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte({ sortie: sansNumero }));
+    assert.deepEqual(f.journal, ['ajout:variable_manquante:variable_manquante:numero_commande']);
     assert.equal(lu, false);
   });
 
@@ -150,16 +154,27 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
     assert.equal(g.lignes[0]!.detail, 'gmail:insufficientPermissions');
   });
 
+  it('création : 2xx au corps illisible (vrai connecteur, faux fetch) = creation_ambigue, empreinte gardée pour la recherche', async () => {
+    const fetch = (async () => new Response('pas du json', { status: 200 })) as typeof globalThis.fetch;
+    const f = faux({ creer: (d) => creerBrouillon({ token: 'jeton-fictif', boite: 'sav@boite.test', fetch }, d) });
+    await creerApresDecision({ depot: f.depot, outils: f.outils, journal: () => {} })(contexte());
+    assert.deepEqual([f.lignes[0]!.statut, f.lignes[0]!.detail, f.lignes[0]!.brouillonGmailId], ['erreur', 'creation_ambigue:creation_ambigue', undefined]);
+    assert.match(String(f.lignes[0]!.empreinte), /^[0-9a-f]{64}$/);
+  });
+
   it('relecture du fil en échec : raison enregistrée, aucune création', async () => {
     const f = faux({ lireFil: async () => { throw new ErreurGmail(500, 'x', 'backendError'); } });
     await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte());
     assert.deepEqual(f.journal, ['ajout:erreur:lecture_fil:backendError']);
   });
 
-  it('brouillon rangé par Gmail hors du fil d\'origine : créé, marqué hors_fil', async () => {
+  it('brouillon rangé par Gmail hors du fil d\'origine : créé, marqué hors_fil, fil réel gardé (fil_gmail_cree) pour le nettoyage', async () => {
     const f = faux({ creer: async () => ({ id: 'd7', threadId: 'autre' }) });
     await creerApresDecision({ depot: f.depot, outils: f.outils })(contexte());
-    assert.deepEqual([f.lignes[0]!.statut, f.lignes[0]!.detail, f.lignes[0]!.brouillonGmailId], ['cree', 'hors_fil', 'd7']);
+    assert.deepEqual([f.lignes[0]!.statut, f.lignes[0]!.detail, f.lignes[0]!.brouillonGmailId, f.lignes[0]!.filGmailCree], ['cree', 'hors_fil', 'd7', 'autre']);
+    const g = faux({ creer: async () => ({ id: 'd8', threadId: null }) }); // fil non rendu par drafts.create
+    await creerApresDecision({ depot: g.depot, outils: g.outils })(contexte());
+    assert.deepEqual([g.lignes[0]!.detail, g.lignes[0]!.filGmailCree], ['hors_fil', null]);
   });
 
   it('mode ombre, ou décision sans modèle ni ticket : rien', async () => {
@@ -200,7 +215,7 @@ describe('tickets simulés', () => {
 describe('isolement', () => {
   it('brouillons.ts n\'importe des connecteurs que drafts.create et des lectures ; aucun envoi, aucun Futurlog en écriture', () => {
     const source = readFileSync(new URL('./brouillons.ts', import.meta.url), 'utf8');
-    const permis = new Set(['creerBrouillon', 'sansNosBrouillons', 'DemandeBrouillon', 'ErreurGmail', 'accessToken', 'getThread', 'FilGmail', 'ExpeditionFuturlog']);
+    const permis = new Set(['creerBrouillon', 'corpsDuBrouillon', 'empreinteTexte', 'sansNosBrouillons', 'DemandeBrouillon', 'ErreurGmail', 'accessToken', 'getThread', 'FilGmail', 'ExpeditionFuturlog']);
     const imports = [...source.matchAll(/import (?:type )?\{([^}]*)\} from '\.\.\/connectors\/[a-z-]+\.ts'/g)];
     assert.ok(imports.length > 0);
     for (const m of imports) for (const nom of m[1]!.split(',').map((x) => x.trim()).filter(Boolean)) assert.ok(permis.has(nom), nom);

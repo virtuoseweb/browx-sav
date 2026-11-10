@@ -1,6 +1,6 @@
 # Architecture · note de décision
 
-Statut : exécution décidée par Simon le 2026-11-10 (GitHub Actions, dépôt privé `virtuoseweb/browx-sav` ; Neon, projet dédié `browx-sav`, Francfort). Dernière mise à jour : 2026-11-10. Cadence de deux passages par jour : 2026-10-29.
+Statut : exécution décidée par Simon le 2026-11-10 (GitHub Actions, dépôt privé `virtuoseweb/browx-sav` ; Neon, projet dédié `browx-sav`, Francfort). Dernière mise à jour : 2026-11-10 (§12 : base, mode brouillon, tickets de test). Cadence de deux passages par jour : 2026-10-29.
 Objectif double : faire fonctionner le SAV de Brow.X de bout en bout, et produire une étude de cas réelle en production, réutilisable pour les prochains projets et les rendez-vous de prospection.
 
 ## 1. Exigences qui décident
@@ -154,3 +154,85 @@ alerte immédiate (e-mail à Simon) et figure dans le récapitulatif quotidien, 
 Le statut des tickets Futurlog, visible seulement dans l'interface MyFuturLog, n'est pas lu par le service : il s'appuie sur les
 réponses reçues par e-mail (d'où l'utilisateur API dédié dont l'e-mail est la boîte SAV) ; une méthode d'API de lecture des tickets
 est à demander à Futurlog.
+
+## 12. Base, mode brouillon et tickets de test (2026-11-10)
+
+### Schéma (`store/schema.ts`, migrations `store/migrations/`)
+
+Aucun texte client en base : identifiants Gmail, n° de commande, codes, empreintes, dates et états. Migrations : `0000_init`, puis
+`0001_brouillons_et_r4`, purement additive (régénérée hors ligne avec `drizzle-kit generate` avant toute application ; dernière
+régénération le 2026-11-10 pour `brouillons.fil_gmail_cree`, seule différence avec la version précédente). Seuls
+`store/migrer.ts` (`node --env-file=.env store/migrer.ts`) et le passage planifié migrent ; les CLI manuels vérifient que leurs tables
+existent (`exigerTables`, `store/db.ts`) et sinon s'arrêtent sur la commande à lancer.
+
+| Table | Rôle | Écrite par |
+| --- | --- | --- |
+| `passages` | une exécution : statut, `mode` (ombre ou brouillon), comptes, erreur courte | `jobs/passage.ts` |
+| `curseurs`, `parametres` | dernier instant lu par source ; interrupteur d'arrêt | `jobs/passage.ts` |
+| `fils` | état du fil (machine à états), dernier message traité, `echecs` : passages de suite où le fil n'a pu être lu ou routé (remis à 0 par une décision) | `jobs/passage.ts` |
+| `decisions` | une décision par (message, version du routeur) ; colonnes ajoutées par 0001 : `numeros_extraits` (n° lus dans le fil, R4, R11 f), `demandeur_hache` (HMAC à clé de l'adresse, jamais l'adresse), `variante`, `modele`, `prenom_present` (le prénom n'est jamais stocké) | `jobs/passage.ts` |
+| `observations_colis` | dernier état Futurlog vu par commande (immobilité) | `jobs/passage.ts` |
+| `intentions_action` | écriture avant appel, une par (commande, type) | `jobs/ticket-essai.ts` seulement aujourd'hui |
+| `brouillons` | un brouillon Gmail créé ou tenté par décision : statut (`cree`, `variable_manquante`, `erreur`, `supprime`, `envoye`), `detail` court (`hors_fil`, `deja_absent`, `envoi_possible`, `acquitte`, `creation_verifiee`…), id Gmail, `fil_gmail_cree` (fil où Gmail l'a rangé, nullable), `empreinte` (HMAC à clé du corps normalisé, jamais le texte) | `jobs/brouillons.ts`, `jobs/nettoyer.ts` |
+| `tickets_simules` | ticket F1 à F5 qu'aurait ouvert le service, rendu mais jamais envoyé ; `modele` null si une variable manque | `jobs/brouillons.ts` |
+| `tickets_test` | ticket Futurlog de test réellement ouvert, suivi de la demande de fermeture | `jobs/ticket-essai.ts` |
+
+### Mode brouillon
+
+Passage manuel seulement (le cron reste en ombre) : `node --env-file=.env jobs/passage.ts --mode brouillon`, ou le lancement
+manuel du workflow avec `mode: brouillon`. Après chaque décision qui porte un modèle, `jobs/brouillons.ts` rend le modèle et pose un
+brouillon Gmail dans le fil d'origine, adressé à la boîte SAV seule (From et To), corps qui commence par la ligne de test ; jamais
+envoyé, aucune fonction d'envoi dans `connectors/gmail-brouillons.ts`. La ligne `brouillons` est écrite avant `drafts.create`, avec
+l'empreinte du corps, puis complétée ; une création sans résultat connu (coupure, 5xx, réponse 2xx illisible ou sans id) garde un
+détail `creation_…` et un id null. Les tickets de la route sont seulement simulés (`tickets_simules`). Plafond : 80 créations par passage.
+
+Empreintes à clé (`core/hachage.ts`) : `brouillons.empreinte` et `decisions.demandeur_hache` sont des HMAC-SHA256 avec la clé
+`SAV_CLE_HACHAGE` (environnement et secret du workflow, 32 caractères au moins, jamais en base ni dans un journal). Un sha256 nu se
+retrouvait par dictionnaire : le corps d'un brouillon porte le prénom, et l'adresse se devine. La clé n'est exigée qu'à l'appel
+(importer `store/db.ts` ne la demande pas). La changer invalide les empreintes en cours : `jobs/nettoyer.ts` refuserait de supprimer
+les brouillons existants (`brouillon_etranger`) et R4 ne rapprocherait plus un demandeur de ses décisions passées ; nettoyer avant
+toute rotation.
+
+Preuve de propriété avant suppression (`supprimerBrouillon`) : le brouillon relu n'a qu'un destinataire, la boîte, ni Cc ni Bcc, son
+texte commence par la ligne de test et son empreinte égale celle de la création. Normalisation identique des deux côtés : fins de ligne
+en LF, espaces de fin de ligne retirés, blancs de tête et de fin retirés, NFC (Gmail peut rendre du CRLF, `decoderMessage` retire les
+blancs extrêmes). Toute autre retouche, même d'une ligne, fait refuser la suppression (`brouillon_etranger`, aucun DELETE).
+
+Procédure d'un essai :
+1. `node --env-file=.env jobs/passage.ts --mode brouillon` (après `store/migrer.ts` sur une base neuve).
+2. `node --env-file=.env jobs/rapport.ts --passage <id>` : écrit `data/rapports/rapport-passage-<id>.md` (ignoré par git ; peut
+   contenir des n° de commande et de suivi) : totaux, routes, motifs, coûts, tableau par décision (brouillon, tickets simulés, réponse
+   de l'équipe comparée au modèle), tickets simulés re-rendus, tickets de test. Lectures seulement.
+3. L'équipe relit les brouillons dans Gmail, sans les envoyer.
+4. `node --env-file=.env jobs/nettoyer.ts` : vérifie d'abord par `users.getProfile` que le jeton est celui de `SAV_MAILBOX` (sinon arrêt
+   sans DELETE ni mise à jour), supprime chaque brouillon `cree` après la preuve de propriété et le marque `supprime`. Un brouillon déjà
+   absent fait relire son fil d'origine, puis son fil réel (`fil_gmail_cree`, s'il diffère : brouillon `hors_fil`), puis les fils
+   trouvés par une recherche dans toute la boîte (`in:sent "<ligne de test>"`, une fois par nettoyage). Un message SENT qui commence
+   par la ligne de test prouve un envoi (statut `envoye`, journal explicite, à signaler à Simon) s'il est dans l'un de ses deux fils,
+   ou, trouvé par la recherche ailleurs, si l'empreinte (HMAC) de son texte égale celle de la ligne : un autre brouillon de test
+   envoyé, même acquitté, ne lui est pas attribué. Sinon, un message SENT de ses deux fils daté (`internalDate`) après `cree_le`, sans
+   libellé DRAFT, est un envoi possible : brouillon retouché (ligne de test retirée, destinataire changé) puis envoyé, ou réponse de
+   l'équipe, que rien ne distingue ; statut `envoye`, détail `envoi_possible`, journal « envoi possible : vérifier à la main que ce
+   n'est pas notre brouillon ». Sinon `deja_absent`. Une recherche ou une relecture en échec compte un échec et garde la ligne.
+5. `node --env-file=.env jobs/nettoyer.ts --verifier` : compte les lignes restantes, celles encore présentes dans Gmail, les créations
+   sans résultat connu et les envois non acquittés. Sortie 0 seulement si tout est nul. Deux commandes, base seule (ni Gmail ni clé),
+   soldent ce qui compte :
+   - envoi prouvé ou possible, après vérification dans les messages envoyés et signalement à Simon s'il s'agit de notre brouillon :
+     `node --env-file=.env jobs/nettoyer.ts --acquitter <id>` pose `detail` `acquitte` (statut `envoye` inchangé, trace de
+     l'incident) ;
+   - création sans résultat connu (détail `creation_…`, aucun id Gmail), après recherche à la main dans les brouillons de la boîte
+     (ligne de test en tête ; un brouillon trouvé se supprime à la main) : `node --env-file=.env jobs/nettoyer.ts --solder <id>` pose
+     `detail` `creation_verifiee` (statut inchangé) ; la ligne cesse de compter.
+
+   Les sorties listent les ids à acquitter et à solder. Jusque-là, le nettoyage et `--verifier` sortent en 1. Le rapport (`jobs/rapport.ts`) liste les envois, acquittés ou non, avec le
+   fil réel ; le tableau des fils montre le détail (`envoi_possible`, `creation_…`).
+
+### CLI `jobs/ticket-essai.ts`
+
+Un ticket Futurlog de test par appel, avec l'accord de Simon ticket par ticket :
+`node --env-file=.env jobs/ticket-essai.ts --type F1 --commande '#NNNNN' [--confirmer]`. Sans `--confirmer`, aperçu seulement
+(lecture `GetShipments`, aucun écrit). Avec : intention dans `intentions_action`, `CreateSupportRequest`, n° du ticket imprimé
+aussitôt (« Ticket <n> créé (LogId …) »), ligne `tickets_test`, puis `ReplySupportRequest` qui demande la fermeture sans traitement,
+même si l'écriture en base a échoué (l'erreur remonte ensuite, sortie 1). Issue inconnue (`ticket_ambigu`) : LogId imprimé, intention
+gardée, jamais de rejeu. Seul F1 part par défaut : F3 exige `--type-reel-autorise` (décision : aucun ticket F3 de test sur une commande
+cliente) ; F2, F4 et F5 ne sont pas pris en charge.

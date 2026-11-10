@@ -15,9 +15,11 @@ import type { DecisionEntree, EtatDuFil } from '../store/db.ts';
 import type { PaireObservation } from './entree.ts';
 import {
   ECHECS_MAX, ErreurArret, FICHIERS_DECISIFS, PLAFOND_FILS, VARIABLES, choisirFils, creneauParis, estArret, executerPassage, lireConfig,
-  lireMode, resumeMarkdown, versionDuRouteur,
+  fichiersDeVersion, lireMode, resumeMarkdown, versionDuRouteur,
 } from './passage.ts';
 import type { ContexteDecision, Sources, Stockage } from './passage.ts';
+
+process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins'; // lue à l'appel de hacherDemandeur
 
 describe('creneauParis : deux crons UTC par créneau, un seul retenu', () => {
   it('heure d\'été puis heure d\'hiver (25 octobre 2026)', () => {
@@ -63,6 +65,13 @@ describe('lireConfig', () => {
   });
 
   const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
+  it('workflow : nom « Passage du service », la description du mode brouillon dit ce qu\'il fait', () => {
+    const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
+    assert.match(yml, /^name: Passage du service$/m);
+    assert.doesNotMatch(yml, /ne crée encore aucun brouillon/);
+    assert.match(yml, /description: 'Mode du passage \(brouillon : crée des brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\)'$/m);
+  });
+
   it('les noms couvrent ceux du workflow', () => {
     for (const v of VARIABLES) assert.match(yml, new RegExp(`${v}: \\$\\{\\{ secrets\\.${v} \\}\\}`), v);
   });
@@ -109,15 +118,22 @@ describe('versionDuRouteur', () => {
   });
 
   it('constat 22 : toute modification d\'un fichier qui change l\'entrée ou la classification change la version', () => {
-    for (const f of ['eval/extract.ts', 'core/anonymize.ts', 'connectors/gmail.ts', 'core/classify.ts', 'core/classifieurs.ts', 'jobs/passage.ts'])
+    for (const f of [
+      'eval/extract.ts', 'core/anonymize.ts', 'connectors/gmail.ts', 'core/classify.ts', 'core/classifieurs.ts', 'jobs/passage.ts',
+      'connectors/gmail-brouillons.ts', 'store/db.ts',
+      // Connecteurs lus pour l'entrée : commandeLue et vueDeExpeditions lisent leurs champs, indexerParNumero groupe les envois.
+      'connectors/shopify.ts', 'connectors/futurlog.ts',
+    ])
       assert.ok(FICHIERS_DECISIFS.includes(f), f);
     const racine = mkdtempSync(join(tmpdir(), 'browx-version-'));
     try {
       const source = new URL('../', import.meta.url);
-      for (const f of [...FICHIERS_DECISIFS, 'core/route/']) cpSync(new URL(f, source), join(racine, f), { recursive: true });
+      for (const d of ['core/', 'connectors/', 'eval/', 'jobs/', 'store/']) cpSync(new URL(d, source), join(racine, d), { recursive: true });
       const url = pathToFileURL(`${racine}/`);
       const avant = versionDuRouteur(url);
-      for (const f of FICHIERS_DECISIFS) {
+      // Modules importés par les fichiers décisifs : couverts par la fermeture des imports (hmac du demandeur, R4).
+      assert.ok(fichiersDeVersion(url).includes('core/hachage.ts'));
+      for (const f of [...FICHIERS_DECISIFS, 'core/hachage.ts']) {
         writeFileSync(join(racine, f), `${readFileSync(join(racine, f), 'utf8')}\n// modifié\n`);
         const apres = versionDuRouteur(url);
         assert.notEqual(apres, avant, f);
@@ -354,8 +370,21 @@ describe('executerPassage', () => {
     const d = f.enregistres.slice(n).find((e) => e.d.filId === 'client')!.d;
     assert.equal(d.sortie.route, 'exception');
     assert.equal(d.sortie.motif, 'lecture_impossible');
-    assert.equal(d.messageGmail, 'fil:client'); // id du message inconnu : clé de remplacement
+    assert.equal(d.messageGmail, 'fil:client:7'); // id du message inconnu : clé de remplacement, unique par épisode
     assert.deepEqual(d.sortie.actions, []);
+  });
+
+  it('constat 8 : au dernier échec d\'un fil illisible, un état HUMAIN stocké n\'est jamais rétrogradé', async () => {
+    const lireFil = async () => {
+      throw new ErreurGmail(500, 'Gmail HTTP 500', 'backendError');
+    };
+    const f = faux({ x: { id: 'x', messages: [] } }, { echecs: { x: ECHECS_MAX - 1 }, etats: { x: { etat: 'HUMAIN', dernierMessage: 'ancien' } }, lireFil });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.equal(bilan.reussi, true);
+    assert.deepEqual(f.enregistres.map((e) => [e.d.messageGmail, e.d.sortie.motif, e.etat]), [['fil:x:7', 'lecture_impossible', 'HUMAIN']]);
+    const neuf = faux({ x: { id: 'x', messages: [] } }, { echecs: { x: ECHECS_MAX - 1 }, lireFil });
+    await executerPassage(neuf.sources, neuf.stockage, parametres(neuf, { passageId: 8 }));
+    assert.deepEqual(neuf.enregistres.map((e) => [e.d.messageGmail, e.etat]), [['fil:x:8', 'NOUVEAU']]);
   });
 
   it('constat 8 : un routage qui lève dans la boucle finale ne fait pas échouer le passage, les autres fils sont décidés', async () => {
@@ -415,6 +444,62 @@ describe('executerPassage', () => {
   const nonRecu: SortieClassifieur = {
     ...suivi, intention: 'livre_non_recu', numero: null, passages: ['indiqué livré mais je n\'ai rien reçu'],
   };
+
+  // Deux fils du même demandeur, même intention, sans n° : groupés ; non authentifiés, ni l'un ni l'autre n'agit (R11 e).
+  for (const [nom, sortieA, texte] of [
+    ['PB1 livré non reçu', nonRecu, 'Bonjour, mon colis est indiqué livré mais je n\'ai rien reçu.'],
+    ['PB4 suivi', { ...suivi, numero: null, passages: ['où en est ma commande'] }, 'Bonjour, où en est ma commande ? Je ne la vois pas arriver.'],
+  ] as const) {
+    it(`constat 13 (${nom}) : deux fils du même demandeur sans n°, exception doublon_non_authentifie pour chacun, aucun modèle`, async () => {
+      const deux: Record<string, FilGmail> = {
+        a: { id: 'a', messages: [msg({ id: 'a1', texte, objet: 'Colis' })] },
+        b: { id: 'b', messages: [msg({ id: 'b1', texte, objet: 'Colis', date: '2026-11-10T08:00:00Z' })] },
+      };
+      const seul = faux({ a: deux.a! }, { classifier: () => ok(sortieA) });
+      seul.sources.commandesDuClient = async () => [];
+      await executerPassage(seul.sources, seul.stockage, parametres(seul));
+      assert.notEqual(seul.enregistres[0]!.d.sortie.codeMessage, null, 'témoin : seul, le fil a un modèle');
+      const f = faux(deux, { classifier: () => ok(sortieA) });
+      f.sources.commandesDuClient = async () => [];
+      const vus: ContexteDecision[] = [];
+      await executerPassage(f.sources, f.stockage, parametres(f, { apresDecision: async (c) => { vus.push(c); } }));
+      assert.deepEqual(f.enregistres.map((e) => [e.d.filId, e.d.sortie.route, e.d.sortie.motif, e.d.sortie.regle]),
+        [['a', 'exception', 'doublon_non_authentifie', 'R11 e'], ['b', 'exception', 'doublon_non_authentifie', 'R11 e']]);
+      assert.ok(f.enregistres.every((e) => e.d.sortie.modele === null && e.d.sortie.codeMessage === null && e.d.sortie.actions.length === 0));
+      assert.ok(f.enregistres.every((e) => e.d.A !== null && e.d.tokens !== null), 'A, B et coût gardés');
+      assert.ok(vus.every((c) => c.entree === null));
+    });
+  }
+  // Sondes PD1 et PG : un doublon non authentifié est routé comme un fil seul ; la sortie devient l'exception
+  // doublon_non_authentifie, mais garde l'urgence R9 du routeur (annulation à l'état 1, santé).
+  const annulation: SortieClassifieur = { ...suivi, intention: 'annulation', passages: ['annulez ma commande 15400'] };
+  for (const [nom, sortieA, texte, preparer, motifSeul] of [
+    ['PD1 annulation à l\'état 1', annulation, 'Bonjour, annulez ma commande 15400 svp, merci beaucoup.', (f: Faux) => {
+      f.sources.lireExpeditions = async () => [{ ...expedition, etat: 'En attente', codeEtat: 1, colis: [] }];
+      f.sources.commandeParNom = async (nom) => (nom === '#15400' ? { ...commande, statutExpedition: 'UNFULFILLED' } : null);
+      f.sources.commandesDuClient = async () => [{ ...commande, statutExpedition: 'UNFULFILLED' }];
+    }, 'intention_annulation_sans_flux'],
+    ['PG santé', { ...suivi, signaux: ['sante'] } as SortieClassifieur,
+      'Bonjour, où en est ma commande 15400 ? Depuis le produit j\'ai une réaction allergique, des brûlures.', () => {}, 'veto_sante'],
+  ] as const) {
+    it(`R9 (${nom}) : doublon non authentifié, exception doublon_non_authentifie urgente, aucun modèle`, async () => {
+      const deux: Record<string, FilGmail> = {
+        a: { id: 'a', messages: [msg({ id: 'a1', texte })] },
+        b: { id: 'b', messages: [msg({ id: 'b1', texte, date: '2026-11-10T08:00:00Z' })] },
+      };
+      const seul = faux({ a: deux.a! }, { classifier: () => ok(sortieA) });
+      preparer(seul);
+      await executerPassage(seul.sources, seul.stockage, parametres(seul));
+      assert.deepEqual(seul.enregistres.map((e) => [e.d.sortie.motif, e.d.sortie.urgente]), [[motifSeul, true]], 'témoin : seul, urgent');
+      const f = faux(deux, { classifier: () => ok(sortieA) });
+      preparer(f);
+      await executerPassage(f.sources, f.stockage, parametres(f));
+      assert.deepEqual(f.enregistres.map((e) => [e.d.filId, e.d.sortie.route, e.d.sortie.motif, e.d.sortie.regle, e.d.sortie.urgente]),
+        [['a', 'exception', 'doublon_non_authentifie', 'R11 e', true], ['b', 'exception', 'doublon_non_authentifie', 'R11 e', true]]);
+      assert.ok(f.enregistres.every((e) => e.d.sortie.modele === null && e.d.sortie.codeMessage === null && e.d.sortie.actions.length === 0
+        && e.d.sortie.routeAujourdhui === 'exception'));
+    });
+  }
   const sansNumero = { client: { id: 'client', messages: [msg({ id: 'c1', texte: 'Bonjour, indiqué livré mais je n\'ai rien reçu.' })] } };
 
   it('constat 18 : livré non reçu sans n°, n° déjà donné par ce demandeur : jamais T6', async () => {
@@ -470,21 +555,34 @@ describe('mode ombre par construction', () => {
     'ErreurGmail', 'accessToken', 'getThread', 'listThreadIds', 'FilGmail', 'MessageGmail', 'ErreurAuthFuturlog', 'indexerParNumero',
     'lireExpeditions', 'ExpeditionFuturlog', 'LigneFuturlog', 'ErreurAuthShopify', 'ErreurShopify', 'FENETRE_JOURS', 'commandeParNom',
     'commandesDuClient', 'obtenirJeton', 'CommandeShopify',
+    // jobs/brouillons.ts : filtre de nos brouillons de test à la lecture, et extension du mode brouillon (manuel, sans envoi).
+    'sansNosBrouillons', 'brouillonsReels',
   ]);
+  const IMPORT_CONNECTEUR = /import (?:type )?\{([^}]*)\} from '(?:\.\.\/connectors\/[a-z-]+|\.\/brouillons)\.ts'/g;
   for (const fichier of ['passage.ts', 'entree.ts']) {
     it(`${fichier} n'importe des connecteurs que des lectures, et n'appelle aucune API lui-même`, () => {
       const source = readFileSync(new URL(`./${fichier}`, import.meta.url), 'utf8');
-      const imports = [...source.matchAll(/import (?:type )?\{([^}]*)\} from '\.\.\/connectors\/[a-z]+\.ts'/g)];
+      const imports = [...source.matchAll(IMPORT_CONNECTEUR)];
       assert.ok(imports.length > 0);
       for (const m of imports) for (const nom of m[1]!.split(',').map((x) => x.trim()).filter(Boolean)) assert.ok(PERMIS.has(nom), nom);
       assert.doesNotMatch(source, /\bfetch\(|method:|messages\/send|CreateSupportRequest|mutation/i);
+      assert.doesNotMatch(source, /creerBrouillon|supprimerBrouillon|futurlog-support/);
     });
   }
+
+  it('la garde voit les connecteurs à trait d\'union et l\'extension du mode brouillon', () => {
+    const vus = (ligne: string): string[] => [...ligne.matchAll(IMPORT_CONNECTEUR)].map((m) => m[1]!.trim());
+    assert.deepEqual(vus("import { creerBrouillon } from '../connectors/gmail-brouillons.ts';"), ['creerBrouillon']);
+    assert.deepEqual(vus("import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';"), ['brouillonsReels, sansNosBrouillons']);
+    assert.ok(!PERMIS.has('creerBrouillon'));
+  });
 });
 
 describe('resumeMarkdown', () => {
   it('routes et comptes, sans autre donnée', () => {
-    const md = resumeMarkdown({ route_exception: 3, aujourdhui_exception: 4, route_modele_brow_x: 1, decisions: 4 }, 'réussi');
+    const md = resumeMarkdown({ route_exception: 3, aujourdhui_exception: 4, route_modele_brow_x: 1, decisions: 4 }, 'réussi', 'ombre');
+    assert.match(md, /^## Passage en ombre : réussi$/m);
+    assert.match(resumeMarkdown({}, 'réussi', 'brouillon'), /^## Passage en brouillon : réussi$/m);
     assert.match(md, /\| exception \| 3 \| 4 \|/);
     assert.match(md, /\| modele_brow_x \| 1 \| 0 \|/);
     assert.match(md, /\| decisions \| 4 \|/);

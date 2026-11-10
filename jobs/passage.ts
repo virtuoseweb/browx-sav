@@ -12,6 +12,7 @@ import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { inArray, sql as sqlBrut } from 'drizzle-orm';
 import { classifieurA, classifieurB } from '../core/classifieurs.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, UsageClassifieur } from '../core/classifieurs.ts';
+import { exigerCleHachage } from '../core/hachage.ts';
 import { router } from '../core/route.ts';
 import { partiesParis } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
@@ -33,7 +34,7 @@ import { appliquerMigrations } from '../store/migrer.ts';
 import { MODES_PASSAGE, observationsColis } from '../store/schema.ts';
 import type { ModePassage } from '../store/schema.ts';
 import {
-  analyserFil, autreCommande, calculerDoublons, cleDoublon, commandeLue, construireEntree, deuxJoursOuvresAvant, exceptionHorsRouteur,
+  analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, deuxJoursOuvresAvant, exceptionHorsRouteur, groupesDoublons,
   numerosCites, texteUnite, vueDeExpeditions,
 } from './entree.ts';
 import type { CandidatDoublon, FilAnalyse, PaireObservation } from './entree.ts';
@@ -54,7 +55,7 @@ const CLE_CURSEUR = 'gmail';
 export const VARIABLES = [
   'DATABASE_URL', 'FUTURLOG_API_BASE_URL', 'FUTURLOG_MERCHANT_CODE', 'FUTURLOG_LOGIN', 'FUTURLOG_API_KEY', 'SAV_MAILBOX',
   'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'ANTHROPIC_API_KEY', 'SHOPIFY_STORE_HANDLE',
-  'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_API_VERSION',
+  'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_API_VERSION', 'SAV_CLE_HACHAGE',
 ] as const;
 export type Config = Record<(typeof VARIABLES)[number], string>;
 
@@ -87,21 +88,41 @@ export function creneauParis(instant: Date): '11h' | '16h' | null {
 
 // --- Version du routeur ---
 
-// Empreinte des fichiers qui décident : routeur et lexiques, prompts et appel des classifieurs, décodage Gmail, extraction
-// (formulaire, exclusions), retrait des citations, construction de l'entrée et passage (cas enregistrés, n° connus). Une
+// Empreinte des fichiers qui décident : routeur et lexiques, prompts et appel des classifieurs, décodage Gmail et filtre de nos
+// brouillons, lectures Shopify et Futurlog (champs de la commande et des envois, regroupement par n°), extraction (formulaire,
+// exclusions), retrait des citations, construction de l'entrée, lectures en base (n° connus, cas enregistrés, observations) et
+// passage. Une
 // décision rejouée avec un autre code n'écrase pas l'ancienne (store/schema.ts, unicité message et version).
 export const FICHIERS_DECISIFS = [
   'core/route.ts', 'core/classifieurs.ts', 'core/classify.ts', 'core/anonymize.ts', 'eval/extract.ts', 'connectors/gmail.ts',
-  'jobs/entree.ts', 'jobs/passage.ts',
+  'connectors/gmail-brouillons.ts', 'connectors/shopify.ts', 'connectors/futurlog.ts', 'store/db.ts', 'jobs/entree.ts',
+  'jobs/passage.ts',
 ];
 
-export function versionDuRouteur(racine: URL = new URL('../', import.meta.url)): string {
-  const fichiers = [
+// Les fichiers décisifs sont les racines : la version couvre aussi tout module local qu'ils importent, de proche en proche
+// (core/hachage.ts, core/intents.ts…), pour qu'aucun fichier lu par une décision n'échappe à l'empreinte.
+export function fichiersDeVersion(racine: URL = new URL('../', import.meta.url)): string[] {
+  const vus = new Set<string>();
+  const aLire = [
     ...FICHIERS_DECISIFS,
-    ...readdirSync(new URL('core/route/', racine)).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).sort().map((f) => `core/route/${f}`),
+    ...readdirSync(new URL('core/route/', racine)).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => `core/route/${f}`),
   ];
+  while (aLire.length > 0) {
+    const f = aLire.pop()!;
+    if (vus.has(f)) continue;
+    vus.add(f);
+    const source = readFileSync(new URL(f, racine), 'utf8');
+    for (const m of source.matchAll(/from '(\.{1,2}\/[^']+\.ts)'/g)) {
+      const cible = new URL(m[1]!, new URL(f, racine)).href.slice(racine.href.length);
+      if (!cible.endsWith('.test.ts')) aLire.push(cible);
+    }
+  }
+  return [...vus].sort();
+}
+
+export function versionDuRouteur(racine: URL = new URL('../', import.meta.url)): string {
   const h = createHash('sha256');
-  for (const f of fichiers) h.update(f).update(readFileSync(new URL(f, racine)));
+  for (const f of fichiersDeVersion(racine)) h.update(f).update(readFileSync(new URL(f, racine)));
   return `routeur-${h.digest('hex').slice(0, 12)}`;
 }
 
@@ -134,7 +155,9 @@ export interface ContexteDecision {
   filId: string;
   messageGmail: string;
   decisionId: number;
-  entree: Entree | null; // null : exception décidée sans le routeur (lecture_impossible, formulaire_non_conforme)
+  // null : exception décidée sans le routeur (lecture_impossible, formulaire_non_conforme) ou qui remplace sa sortie
+  // (doublon_non_authentifie)
+  entree: Entree | null;
   sortie: Sortie;
   commande: CommandeLue | null; // commande du n° retenu, telle que lue dans le passage
   expeditions: ExpeditionFuturlog[]; // entrées Futurlog du n° retenu dans la relecture du passage
@@ -331,27 +354,31 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     authentifie: x.f.expediteur.authentifie, recuLe: x.f.recuLe,
   }]));
   const doublons = calculerDoublons([...candidats.values()]);
+  const groupes = groupesDoublons([...candidats.values()]);
   // R11 f et R4 dans le passage : les décisions du passage ne sont écrites qu'après toutes les lectures. Un n° cité par un
   // autre fil du passage (hors exclusion, hors doublon du même groupe) est un cas enregistré ; s'il vient du même demandeur,
   // c'est aussi un n° connu.
   const citations = prepares.flatMap((x) =>
-    x.type === 'classe' ? [{ f: x.f, cle: cleDoublon(candidats.get(x.f.filId)!), numeros: numerosCites(x.f, x.A, x.B) }]
+    x.type === 'classe' ? [{ f: x.f, cle: groupes.get(x.f.filId) ?? null, numeros: numerosCites(x.f, x.A, x.B) }]
     : x.type === 'decide' && !x.sortie.motif.startsWith('exclusion_') ? [{ f: x.f, cle: null, numeros: numerosCites(x.f, null, null) }]
     : []);
 
-  // Une seule décision par fil : enregistrée, comptée, journalisée, puis passée au point d'extension.
+  // Une seule décision par fil : enregistrée, comptée, journalisée, puis passée au point d'extension. etat : état écrit pour
+  // le fil, celui du fil lu par défaut.
   async function decider(
     id: string, f: FilAnalyse | null, sortie: Sortie, entree: Entree | null, A: SortieClassifieur | null, B: SortieClassifieur | null,
-    tokens: { entree: number; sortie: number } | null,
+    tokens: { entree: number; sortie: number } | null, etat: EtatFil = f?.humain ? 'HUMAIN' : 'NOUVEAU',
   ): Promise<void> {
-    const messageGmail = f?.dernierMessage ?? `fil:${id}`; // fil illisible : id du message inconnu, clé de remplacement
+    // Fil illisible : id du message inconnu, clé de remplacement unique par épisode (un fil de nouveau illisible plus tard
+    // n'entre pas en conflit avec l'ancienne décision).
+    const messageGmail = f?.dernierMessage ?? `fil:${id}:${p.passageId}`;
     const numerosExtraits = f === null ? [] : [...new Set([...sortie.diagnostic.numerosStricts.map(formaterNumero), ...numerosCites(f, A, B)])].sort();
     const decisionId = await stockage.enregistrer(
       {
         passageId: p.passageId, filId: id, messageGmail, versionRouteur: p.versionRouteur, sortie, A, B, tokens,
         demandeurHache: f === null ? null : hacherDemandeur(f.demandeur), numerosExtraits,
       },
-      f?.humain ? 'HUMAIN' : 'NOUVEAU',
+      etat,
     );
     compter('decisions');
     compter(`route_${sortie.route}`);
@@ -377,14 +404,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }
 
   // Échec de lecture ou de routage : le fil bloque le curseur, sauf au ECHECS_MAX-ième passage de suite, où il devient
-  // l'exception lecture_impossible (l'équipe le reprend) et sort du calcul de réussite.
+  // l'exception lecture_impossible (l'équipe le reprend) et sort du calcul de réussite. Fil illisible (f null) : son état
+  // stocké est gardé, un fil HUMAIN n'est jamais rétrogradé.
   async function echouer(id: string, f: FilAnalyse | null): Promise<void> {
     if ((await stockage.compterEchec(id)) < ECHECS_MAX) {
       compter('erreur_lecture');
       return;
     }
     compter('lecture_impossible');
-    await decider(id, f, exceptionHorsRouteur('lecture_impossible', `§2 étape 6 : ${ECHECS_MAX} passages en échec de suite`), null, null, null, null);
+    const etat = f === null ? (await stockage.etatDuFil(id))?.etat : undefined;
+    await decider(id, f, exceptionHorsRouteur('lecture_impossible', `§2 étape 6 : ${ECHECS_MAX} passages en échec de suite`), null, null, null, null, etat);
   }
 
   for (const x of prepares) {
@@ -400,22 +429,33 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       await decider(x.f.filId, x.f, x.sortie, x.entree, null, null, null);
       continue;
     }
+    // R11 e, R13 b : un fil non authentifié ne gagne jamais l'élection face à un fil authentifié (calculerDoublons) ; dans un
+    // groupe de doublons, il est routé comme un fil seul pour que l'urgence R9 soit lue (annulation à l'état 1, santé), puis sa
+    // sortie devient l'exception doublon_non_authentifie : aucun envoi, aucune action, l'urgence du routeur gardée.
+    const nonAuthentifie = doublons.get(x.f.filId)!.autresFils > 0 && !x.f.expediteur.authentifie;
     let entree: Entree;
     let sortie: Sortie;
     try {
-      const cle = cleDoublon(candidats.get(x.f.filId)!);
+      const cle = groupes.get(x.f.filId) ?? null;
       const autres = citations.filter((o) => o.f.filId !== x.f.filId && (cle === null || o.cle !== cle));
       const commandes = Object.fromEntries(Object.entries(x.lectures.commandes).map(([n, c]) =>
         [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]));
       const duDemandeur = x.f.demandeur === '' ? [] : autres.filter((o) => o.f.demandeur === x.f.demandeur).flatMap((o) => o.numeros);
       entree = construireEntree({
         fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres,
-        doublons: doublons.get(x.f.filId)!, numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(),
+        doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
+        numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(),
       });
       sortie = router(entree);
     } catch (e) {
       journal(`fil ${hacherId(x.f.filId)} : routage en échec (${cleErreurLecture(e)})`);
       await echouer(x.f.filId, x.f);
+      continue;
+    }
+    if (nonAuthentifie) {
+      compter('doublon_non_authentifie');
+      const exception = { ...exceptionHorsRouteur('doublon_non_authentifie', 'R11 e'), urgente: sortie.urgente };
+      await decider(x.f.filId, x.f, exception, null, x.A, x.B, x.tokens);
       continue;
     }
     await decider(x.f.filId, x.f, sortie, entree, x.A, x.B, x.tokens);
@@ -430,11 +470,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
 
 // --- Résumé ---
 
-export function resumeMarkdown(comptes: Record<string, number>, statut: string): string {
+export function resumeMarkdown(comptes: Record<string, number>, statut: string, mode: ModePassage): string {
   const routes = Object.entries(comptes).filter(([k]) => k.startsWith('route_')).sort();
   const autres = Object.entries(comptes).filter(([k]) => !k.startsWith('route_') && !k.startsWith('aujourdhui_')).sort();
   return [
-    `## Passage en ombre : ${statut}`,
+    `## Passage en ${mode} : ${statut}`,
     '',
     '| Route | Décisions | Aujourd\'hui |',
     '| --- | ---: | ---: |',
@@ -522,6 +562,7 @@ function ecrireResume(texte: string): void {
 async function main(argv: string[]): Promise<number> {
   const maintenant = new Date();
   const config = lireConfig(process.env);
+  exigerCleHachage(); // clé trop courte ou au modèle : arrêt avant tout appel, plutôt qu'un échec par fil
   const mode = lireMode(argv, process.env);
   const force = argv.includes('--force') || process.env.PASSAGE_FORCE === 'true';
   const passage = creneauParis(maintenant);
@@ -538,7 +579,7 @@ async function main(argv: string[]): Promise<number> {
     try {
       if (await lireInterrupteur(base.db)) {
         console.log("interrupteur d'arrêt actif : aucun passage");
-        ecrireResume("## Passage en ombre : interrupteur d'arrêt actif\n");
+        ecrireResume(`## Passage en ${mode} : interrupteur d'arrêt actif\n`);
         return 0;
       }
       // Migrations seulement quand le passage tourne, sur la connexion qui tient le verrou. Base neuve : l'interrupteur se lit
@@ -561,12 +602,12 @@ async function main(argv: string[]): Promise<number> {
           : { statut: 'echec', comptes, erreur: 'lecture_partielle' });
         console.log(`passage ${passageId} : ${bilan.reussi ? 'réussi' : 'en échec (lecture partielle, curseur inchangé)'}`);
         console.log(`comptes : ${JSON.stringify(comptes)}`);
-        ecrireResume(resumeMarkdown(comptes, bilan.reussi ? 'réussi' : 'en échec, lecture partielle'));
+        ecrireResume(resumeMarkdown(comptes, bilan.reussi ? 'réussi' : 'en échec, lecture partielle', mode));
         return bilan.reussi ? 0 : 1;
       } catch (e) {
         await clorePassage(base.db, passageId, { statut: 'echec', comptes, erreur: e });
         console.error(`passage ${passageId} en échec : ${erreurCourte(e)}`);
-        ecrireResume(resumeMarkdown(comptes, `en échec (${erreurCourte(e)})`));
+        ecrireResume(resumeMarkdown(comptes, `en échec (${erreurCourte(e)})`, mode));
         return 1;
       }
     } finally {

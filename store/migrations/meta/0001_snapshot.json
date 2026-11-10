@@ -1,5 +1,5 @@
 {
-  "id": "484f9f87-de8b-4c2c-83b9-6415b8cf3488",
+  "id": "53921f08-64aa-416e-a3e5-d128fe094db9",
   "prevId": "5937c3c8-eaa5-41fc-b50e-159c9c9fe11a",
   "version": "7",
   "dialect": "postgresql",
@@ -75,6 +75,18 @@
         },
         "detail": {
           "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fil_gmail_cree": {
+          "name": "fil_gmail_cree",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -165,7 +177,7 @@
       "checkConstraints": {
         "brouillons_statut": {
           "name": "brouillons_statut",
-          "value": "\"brouillons\".\"statut\" in ('cree', 'variable_manquante', 'erreur', 'supprime')"
+          "value": "\"brouillons\".\"statut\" in ('cree', 'variable_manquante', 'erreur', 'supprime', 'envoye')"
         },
         "brouillons_detail_court": {
           "name": "brouillons_detail_court",
