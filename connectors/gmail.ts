@@ -555,8 +555,16 @@ function nonAffiches(el: Element): Set<Noeud> | null {
 }
 
 // ----- commentaires -----
-// mso et vml : conditionnels d'Outlook bureau (une signature avec image porte « [if gte vml 1] »).
-const MSO = /^\[if (?:(?:gte|lt|lte|gt) )?(?:mso|vml)(?: \d+)?\]>([\s\S]*)<!\[endif\]$/i;
+// mso et vml : conditionnels d'Outlook bureau (une signature avec image porte « [if gte vml 1] »), conditions composées de MJML
+// comprises (« mso | IE », « (gte mso 9)|(IE) »). Une négation (« !mso ») n'est affichée nulle part : jamais exemptée.
+const CONDITIONNEL = /^\[if ([^\]!]*)\]>([\s\S]*)<!\[endif\]$/i;
+const JETON_OUTLOOK = /^(?:gte|gt|lte|lt|mso|vml|ie|\d+(?:\.\d+)?)$/i;
+function interieurOutlook(d: string): string | null {
+  const m = CONDITIONNEL.exec(d);
+  if (!m) return null;
+  const jetons = m[1]!.split(/[\s()|&]+/).filter(Boolean);
+  return jetons.every((j) => JETON_OUTLOOK.test(j)) && jetons.some((j) => /^(?:mso|vml)$/i.test(j)) ? m[2]! : null;
+}
 // Commentaires révélés (« <!--[if !mso]><!--> », « <!--<![endif]--> ») et conditionnels Word (« <![if !supportLists]> »).
 const REVELE = /^(?:\[if [^\]]*\](?:><!)?|<!\[endif\]|\[endif\])$/i;
 const MARQUEURS_LOGICIEL = new Set(['startfragment', 'endfragment', 'originating message', 'converted from text/rtf format']);
@@ -565,8 +573,8 @@ const mots = (t: string): number => t.split(/\s+/).filter((m) => /\p{L}/u.test(m
 // commentaires révélés, les marqueurs de logiciel connus et les commentaires sans lettre.
 function texteCommentaire(donnee: string): string {
   const d = donnee.trim();
-  const mso = MSO.exec(d);
-  const texte = texteBrut(mso ? mso[1]! : d);
+  const mso = interieurOutlook(d);
+  const texte = texteBrut(mso ?? d);
   const exempte = mso !== null || REVELE.test(d) || MARQUEURS_LOGICIEL.has(d.toLowerCase()) || !/\p{L}/u.test(texte);
   return !exempte || mots(texte) > 4 ? texte : '';
 }

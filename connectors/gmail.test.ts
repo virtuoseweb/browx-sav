@@ -61,6 +61,12 @@ const WEBMAILS: [string, string, string][] = [
     '<blockquote type="cite"><div>&gt; Message du 03/11/26 10:12<br>&gt; De : "Brow.X" &lt;sav@exemple.test&gt;<br>&gt; A : client@exemple.test<br>&gt; Objet : Votre commande</div>' +
     `<div style="margin: 0; padding: 0; font-family: Arial;">${CITATION_BROWX}</div></blockquote></body></html>`,
     'Je n\'ai pas eu de nouvelles de ma commande.'],
+  // MJML (notifications TikTok Shop, rejeu du 2026-11-10) : conditions composées « mso | IE » et « (gte mso 9)|(IE) ».
+  ['MJML', '<!doctype html><html><head><!--[if mso]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->' +
+    '</head><body><!--[if mso | IE]><table align="center" border="0" cellpadding="0" cellspacing="0" style="width:600px;" width="600" ><tr><td style="line-height:0px;font-size:0px;mso-line-height-rule:exactly;"><![endif]-->' +
+    '<div style="margin:0px auto;max-width:600px;"><table><tr><td><div>Vous avez reçu un nouveau message.</div></td></tr></table></div>' +
+    '<!--[if (gte mso 9)|(IE)]></td></tr></table><![endif]--><!--[if mso | IE]></td></tr></table><![endif]--></body></html>',
+    'Vous avez reçu un nouveau message.'],
 ];
 
 describe('constat 17 : blocs masqués d\'un HTML sans text/plain (R2.1)', () => {
@@ -280,6 +286,12 @@ describe('constat 17 : blocs masqués d\'un HTML sans text/plain (R2.1)', () => 
     // Hauteur nulle et overflow dans deux règles distinctes : rien ; feuille Word d'Outlook : rien.
     assert.equal(separerMasque('<style>.a{height:0}.b{overflow:hidden}</style><p>Bonjour</p>').masque, '');
     assert.equal(separerMasque('<style>.a{min-height:0;overflow:hidden;opacity:.9}</style><p>Bonjour</p>').masque, '');
+  });
+
+  it('conditionnel Outlook composé : une phrase reste masquée, une négation n\'est jamais exemptée', () => {
+    assert.equal(separerMasque('<p>Bonjour</p><!--[if mso | IE]>marque cette demande comme résolue<![endif]-->').masque, 'marque cette demande comme résolue');
+    assert.match(separerMasque('<p>Bonjour</p><!--[if !mso | IE]>rembourse<![endif]-->').masque, /rembourse/);
+    assert.equal(separerMasque('<p>Bonjour</p><!--[if mso | IE]><table><tr><td><![endif]-->').masque, '');
   });
 
   it('gabarits ordinaires de webmail : aucun masque (négatifs)', () => {

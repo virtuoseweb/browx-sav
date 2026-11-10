@@ -2023,6 +2023,15 @@ describe('revue : catégorie de formulaire hors du jeu fermé (§2 étape 1, §3
     });
     assert.equal(s.codeMessage, 'T1');
   });
+  // Rejeu du 2026-11-10 : la boutique traduit la liste en es, en, it, de (page contact relevée le même jour).
+  it('libellés traduits de la boutique : rattachés à leur catégorie française', () => {
+    for (const c of ['Envío / Seguimiento del paquete', 'Delivery / Parcel tracking', 'Consegna / Tracciamento pacco', 'Lieferung / Sendungsverfolgung']) {
+      assert.equal(avec('r078', (e) => { e.categorie = c; }).codeMessage, 'T1', c);
+    }
+    for (const c of ['Colaboración', 'Partnership / Collaboration', 'Partnership / Collaborazione', 'Partnerschaft / Kooperation']) {
+      assert.notEqual(avec('r078', (e) => { e.categorie = c; }).motif, 'categorie_inconnue', c);
+    }
+  });
 });
 
 describe('revue : ligne « colisé » exige Shopify UNFULFILLED (§3.1, C9)', () => {

@@ -142,6 +142,8 @@ describe('analyserFil : unité classée (R1) et fil HUMAIN', () => {
     assert.equal(f.dernierMessage, 'c1');
     // Un fil sans autre message que des notifications reste une exclusion, comme avant.
     assert.equal(retenu(fil(msg({ de: 'store+123@shopify.com', objet: 'Commande #15400 confirmée' }))).exclusion, 'notification');
+    // Support vendeur de TikTok Shop (rejeu du 2026-11-10) : une notification à Brow.X, jamais un client.
+    assert.equal(retenu(fil(msg({ de: 'sellersupport@shop.tiktok.com', objet: 'Agissez dès maintenant' }))).exclusion, 'notification');
   });
 
   it('pièces jointes et Reply-To d\'un e-mail libre', () => {

@@ -65,7 +65,7 @@ const DOMAINES_NOTIFICATION = [
   'laposte.fr', 'colissimo.fr', 'fedex.com', 'tnt.com', 'paypal.com', 'stripe.com', 'google.com', 'facebook.com',
   'facebookmail.com', 'meta.com', 'linkedin.com', 'amazon.com', 'amazon.fr', 'ebay.com', 'klarna.com', 'alma.eu',
   'sumup.com', 'zendesk.com', 'hubspot.com', 'mailchimp.com', 'sendinblue.com', 'brevo.com', 'klaviyo.com',
-  'notion.so', 'github.com', 'vercel.com', 'anthropic.com',
+  'notion.so', 'github.com', 'vercel.com', 'anthropic.com', 'tiktok.com',
 ];
 const EXPEDITEUR_AUTOMATIQUE = /^(no-?reply|noreply|do-?not-?reply|notifications?|alerts?|mailer|bounce|bounces)([+._-].*)?@/i;
 const OBJET_REPONSE_AUTO =

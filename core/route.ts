@@ -87,8 +87,20 @@ const SANS_FLUX_ADMIS_T9: readonly Intention[] = [
 // comme pour A = B (t9_reprise_impossible, §4 bis.1 « Question inutile »).
 const admiseT9 = (i: Intention): boolean => JOIGNABLES_APRES_T9.includes(i) || SANS_FLUX_ADMIS_T9.includes(i);
 
+// Libellés de la même liste dans les langues de la boutique (es, en, it, de), relevés sur la page contact le 2026-11-10.
+const TRADUCTIONS: Record<keyof typeof COMPATIBLES, readonly string[]> = {
+  'Livraison / Suivi de colis': ['Envío / Seguimiento del paquete', 'Delivery / Parcel tracking', 'Consegna / Tracciamento pacco', 'Lieferung / Sendungsverfolgung'],
+  'Produit manquant ou erreur de commande': ['Producto faltante o error en el pedido', 'Missing product or order error', "Prodotto mancante o errore nell'ordine", 'Fehlendes Produkt oder Bestellfehler'],
+  'Retour / Remboursement': ['Devolución / Reembolso', 'Return / Refund', 'Reso / Rimborso', 'Rücksendung / Erstattung'],
+  'Partenariat / Collaboration': ['Colaboración', 'Partnership / Collaboration', 'Partnership / Collaborazione', 'Partnerschaft / Kooperation'],
+  'Autre demande': ['Otra consulta', 'Other request', 'Altra richiesta', 'Sonstige Anfrage'],
+  'Question sur un produit': ['Pregunta sobre un producto', 'Product question', 'Domanda su un prodotto', 'Frage zu einem Produkt'],
+};
+
 // Libellés de catégorie du formulaire : jeu fermé, casse normalisée (§2 étape 1, §3.2).
-const COMPATIBLES_NORMALISES = new Map(Object.entries(COMPATIBLES).map(([k, v]) => [plier(k), v] as const));
+const COMPATIBLES_NORMALISES = new Map(
+  Object.entries(COMPATIBLES).flatMap(([k, v]) => [k, ...TRADUCTIONS[k]!].map((l) => [plier(l), v] as const)),
+);
 
 // Les jetons de l'aiguille forment-ils une suite contiguë de mots entiers de la botte ?
 function suiteDeMots(botte: string[], aiguille: string[]): boolean {
