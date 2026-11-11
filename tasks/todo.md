@@ -65,7 +65,7 @@
   intention) avant l'envoi du premier : `doublon_rattache` au dossier du premier, sans réponse ni exception (compte `doublon_planifie_rattache`) ;
   garde-fous de mise en œuvre : expéditeur authentifié, aucun signal, famille étrangère ni urgence R9, ligne non T9, pas de n° apporté à une T6 ;
   relance après envoi limitée à la même commande (autre commande = nouveau dossier), prouvée sur Postgres réel (branche jetable, rouge sur l'ancien
-  code). L'ombre ne produit ni ligne `planifie` ni envoi parti : ces règles ne s'y observent pas ; première observation réelle au mode envoi.
+  code). L'ombre ne produit ni ligne `planifie` ni envoi parti : ces règles ne s'y observent pas ; mesurées au passage en mode envoi (Simon, 2026-11-11).
 - [ ] Couverture : passage 13 (16 h 07), 7 décisions sur 7 en exception (4 fils humains, facture, autre SAV, n° divergent). Objectif de Simon :
   100 % des demandes traitées ; prioriser les intentions hors des 4 flux (M1 : `autre_sav` 22 à 27 %, `point_relais` 8 à 11 %, `modification` 9 à 11 %).
 - [x] Lecture incrémentale (1), Simon 2026-11-11 : `fils.history_id` (migration 0011) garde le historyId de la dernière lecture complète
