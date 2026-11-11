@@ -570,12 +570,17 @@ describe('limite de débit Gmail', () => {
     const { getThread, reessais } = await import('./gmail.ts');
     const avant = { ...reessais };
     const orig = globalThis.fetch;
-    const appels: number[] = [];
+    const origAttente = globalThis.setTimeout;
+    // Délais demandés, relevés au lieu d'être mesurés : une mesure par Date.now() sur 5 ms donnait parfois 4.
+    const delais: number[] = [];
     reessais.attenteBaseMs = 0;
-    reessais.attenteQuotaMs = 5;
+    reessais.attenteQuotaMs = 61_000;
+    globalThis.setTimeout = ((f: () => void, ms?: number) => {
+      delais.push(ms ?? 0);
+      return origAttente(f, 0);
+    }) as typeof setTimeout;
     let n = 0;
     globalThis.fetch = (async () => {
-      appels.push(Date.now());
       n++;
       if (n <= 2) return new Response(JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED', errors: [{ reason: 'rateLimitExceeded' }] } }), { status: 403 });
       return new Response(JSON.stringify({ id: 'f1', messages: [] }), { status: 200 });
@@ -583,10 +588,11 @@ describe('limite de débit Gmail', () => {
     try {
       const fil = await getThread('jeton', 'f1');
       assert.equal(fil.id, 'f1');
-      assert.equal(appels.length, 3);
-      assert.ok(appels[1]! - appels[0]! >= 5 && appels[2]! - appels[1]! >= 5, 'attente de quota entre les essais');
+      assert.equal(n, 3);
+      assert.deepEqual(delais, [61_000, 61_000], 'attente de quota entre les essais, sans repli exponentiel');
     } finally {
       globalThis.fetch = orig;
+      globalThis.setTimeout = origAttente;
       Object.assign(reessais, avant);
     }
   });
