@@ -500,10 +500,14 @@ describe('rv8 : texte masqué lu sur l\'arbre WHATWG (parse5)', () => {
       '<blockquote class="gmail_quote"><div style="color:#26282a">cité</div></blockquote></div>';
     const h = bloc.repeat(Math.ceil(500_000 / bloc.length));
     separerMasque(h.slice(0, 50_000));
-    const t = performance.now();
-    const r = separerMasque(h);
-    const duree = performance.now() - t;
-    assert.ok(r.visible.includes(Q));
+    // Meilleur de 3 mesures : une CI chargée a dépassé 200 ms une fois sur une mesure (211 ms) ; une dérive quadratique, elle, dure des secondes.
+    let duree = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      const r = separerMasque(h);
+      duree = Math.min(duree, performance.now() - t);
+      assert.ok(r.visible.includes(Q));
+    }
     assert.ok(duree < 200, `${duree} ms`);
   });
 });

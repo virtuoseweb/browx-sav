@@ -32,8 +32,8 @@
   - [x] C11 et seconde T9 (`modeleDejaEnvoye`) : nos Message-ID (envois prevu, envoye, ambigu) ou l'id Gmail rendu reconnaissent notre envoi,
     le fil n'est plus HUMAIN (`jobs/entree.ts`, `estNotreEnvoi`) ; tests de règle réelle dans `jobs/passage.test.ts`, chemin complet dans `jobs/actions.test.ts`.
     Reste à vérifier avec une vraie boîte que Gmail conserve notre Message-ID (`docs/routage.md` §10 question 16) ; la reconnaissance par id Gmail couvre le cas inverse.
-  - [ ] Table code de message → flux (`fluxDeDecision`, `docs/application.md` §2 phase 3) : T6 et T9 (route `modele_brow_x`) rangés par leur code,
-    T9 sous la clef `precision`. Décision à confirmer par Simon.
+  - [x] Table code de message → flux (`fluxDeDecision`, `docs/application.md` §2 phase 3) : T6 et T9 (route `modele_brow_x`) rangés par leur code,
+    T6 au flux 4, T9 sous la clef `precision` (décision de Simon, 2026-11-11).
   - [ ] R15 a, `ticketF1Ouvert` → urgente : `rebondNotreEnvoi` figé à false jusqu'à la reconnaissance des rebonds de nos envois.
 - [x] Application, phase 4 (lot 4, 2026-11-11) : table `alertes` (0006), disjoncteur automatique et CLI (`jobs/disjoncteur.ts`), veille (`jobs/veille.ts`),
   récapitulatif (`jobs/recapitulatif.ts`), `.github/workflows/veille.yml`, courrier interne par `jobs/actions.ts` seul. Conception et limites : `docs/application.md` phase 4.
@@ -55,6 +55,7 @@
   ordre `executerDusSousControle` dans `jobs/passage.ts`), relus par aucun relecteur après correction (2026-11-11). 48 mutants rejoués sur l'arbre final, tous tués.
 - [ ] Simon : un 429 de Gmail à l'envoi est traité comme un refus sûr (`echec`, jamais réessayé), alors que la leçon d'`AGENTS.md` sur le quota
   demande de réessayer : report de type A (C1) proposé. Aussi : péremption à 3 jours, exception au 3e report ; C9 (état de commande relu à l'envoi) non fait.
+- [x] Test de performance « 500 Ko de HTML » (`connectors/gmail.test.ts`) : échec en CI (211 ms) sur 066e40d ; meilleur de 3 mesures (2026-11-11).
 - [ ] Test instable `connectors/gmail.test.ts:583` (« attente de quota entre les essais ») : 1 échec sur 19 exécutions de `npm test`
   (2026-11-11), plus 1 échec non identifié (sortie non gardée). Cause probable : minuteur de 5 ms mesuré par `Date.now()` arrondi à la milliseconde, qui peut donner 4.
 
