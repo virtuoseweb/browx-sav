@@ -22,6 +22,11 @@
 - [ ] Poser les questions de `docs/00-cadrage.md` à Brow.X (priorité : droits support de la clé Futurlog, seuil colis immobile, politique « perdu », file d'exceptions).
 - [x] Accès renseignés dans `.env` : Gmail info@ (envoi compris), utilisateur API Futurlog dédié info@, clé Claude, Shopify, Neon.
 
+- [ ] Livraison sous forme d'application (Simon, 2026-11-11) : tableau de bord qui centralise Gmail, Futurlog et Shopify (la fiche
+  client Shopify tient lieu de CRM) ; lancer en manuel ou configurer l'automatique depuis l'app, par flux : horaires, textes, scénarios ;
+  voir chaque e-mail reçu, son tri et sa classification par les classifieurs, et l'orchestration du support en direct. Conception :
+  `docs/application.md`. Les briques de service (envoi réel, ticket F1 automatique, disjoncteur, récapitulatif) en sont le socle.
+
 ## Ensuite (jalons détaillés dans `docs/livrables-et-jalons.md`)
 
 - [ ] Avant toute mutation Shopify : boutique de développement dans l'organisation Brow.X, vérifier `orderCreate` avec le jeton `client_credentials` et la transmission par Primiweb d'une commande à 0 €.
