@@ -6,8 +6,9 @@
 # Le cron de GitHub est en UTC : deux crons par créneau (9 h et 10 h, 14 h et 15 h UTC) couvrent l'heure d'hiver et l'heure
 # d'été ; jobs/passage.ts ne garde que celui qui tombe à 11 h ou à 16 h à Paris. La planification peut être retardée par GitHub, ou
 # sautée : aucun cron n'a tourné du 10 au 11 novembre 2026. Le déclencheur externe (docs/application.md §6) lance donc le workflow par
-# l'API avec le mode `planifie`, qui vaut le cron (mode_cron en base, filtre horaire) ; un doublon avec le cron est sans effet (verrou,
-# fils déjà décidés). L'application lance le passage manuel par la même API (mode choisi, force).
+# l'API avec le mode `planifie`, qui vaut le cron (mode_cron en base, filtre horaire) ; un second passage planifié ne repasse pas dans un
+# créneau où un passage planifié a déjà réussi (passages.planifie ; un lancement manuel ne bloque rien), le verrou et les fils déjà décidés
+# protègent le reste. L'application lance le passage manuel par la même API (mode choisi, force).
 # Quel que soit le mode, la fin d'un passage non rejeu calcule le disjoncteur (jobs/disjoncteur.ts) et envoie les alertes en attente à
 # alertes_destinataires si alertes_actives = oui (absent = coupé) : un courrier interne, jamais à un client.
 # Journaux : comptes, routes, motifs et identifiants hachés seulement (lisibles par tous si le dépôt est public).

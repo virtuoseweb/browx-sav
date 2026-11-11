@@ -11,6 +11,7 @@ import {
 } from './disjoncteur.ts';
 import type { DepotDisjoncteur, LigneDecision, PassageLu } from './disjoncteur.ts';
 import { executerDusSousControle } from './passage.ts';
+import * as passageModule from './passage.ts';
 
 const MAINTENANT = new Date('2026-11-12T15:00:00Z');
 const H = 3_600_000;
@@ -344,16 +345,33 @@ describe('contrôle d\'avant les envois dus : critères de classification seulem
     assert.match((await controleAvantEnvoi(m.depot, MAINTENANT, () => {})).lignes[0]!, /preuves_invalides 1\/10/);
   });
 
-  it('passage.ts l\'appelle après executerPassage et AVANT le second executerDus, et le reprend dans le résumé de fin', () => {
+  it('passage.ts l\'appelle au début (debutDePassage) et après executerPassage, tous deux sous contrôle, et les reprend dans le résumé de fin', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
+    const debut = main.indexOf('await debutDePassage(');
     const executer = main.indexOf('await executerPassage(');
-    const sous = main.indexOf('await executerDusSousControle(');
-    const dus = [...main.matchAll(/await ecriture\?\.executerDus\(\)/g)].map((m) => m.index!);
-    assert.equal(dus.length, 1, 'un seul executerDus direct : celui du début');
-    assert.ok(dus[0]! < executer && executer < sous, `début ${dus[0]}, décisions ${executer}, fin sous contrôle ${sous}`);
+    const fin = main.indexOf('await executerDusSousControle(');
+    assert.equal([...main.matchAll(/await ecriture\?\.executerDus\(\)/g)].length, 0, 'aucun executerDus nu : tous les envois dus passent sous contrôle');
+    assert.ok(debut > 0 && debut < executer && executer < fin, `début ${debut}, décisions ${executer}, fin sous contrôle ${fin}`);
+    assert.match(main, /debutDePassage\(ecriture, \(\) => controleAvantEnvoi\(/);
     assert.match(main, /executerDusSousControle\(ecriture, \(\) => controleAvantEnvoi\(/);
     assert.match(main, /\.\.\.ouverturesAvantEnvoi, \.\.\.await controlesDeFin\(/);
+    assert.match(main, /ouverturesAvantEnvoi = \[\.\.\.ouverturesAvantEnvoi, \.\.\.await executerDusSousControle\(/);
+  });
+
+  it('debutDePassage : réconciliation, contrôle, puis envois dus ; contrôle en échec = aucun envoi dû ne part au début (le fail closed ne se réduit pas à un passage de retard)', async () => {
+    const ordre: string[] = [];
+    const ecriture = { reconcilier: async () => void ordre.push('reconcilier'), executerDus: async () => void ordre.push('dus') };
+    const lignes = await passageModule.debutDePassage(ecriture, async () => (ordre.push('controle'), { lignes: ['Disjoncteur ouvert : flux_1 (x)'], ok: true }), () => {});
+    assert.deepEqual(ordre, ['reconcilier', 'controle', 'dus']);
+    assert.deepEqual(lignes, ['Disjoncteur ouvert : flux_1 (x)']);
+    const echec: string[] = [];
+    const rendues = await passageModule.debutDePassage(
+      { reconcilier: async () => void echec.push('reconcilier'), executerDus: async () => void echec.push('dus') },
+      async () => ({ lignes: ['Disjoncteur : contrôle en échec'], ok: false }), () => {},
+    );
+    assert.deepEqual(echec, ['reconcilier'], 'la réconciliation passe toujours, jamais un envoi sous un contrôle aveugle');
+    assert.deepEqual(rendues, ['Disjoncteur : contrôle en échec']);
   });
 
   it('executerDusSousControle : le contrôle précède les envois dus ; contrôle en échec = aucun envoi (fail closed), lignes rendues', async () => {

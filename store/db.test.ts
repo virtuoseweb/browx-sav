@@ -5,14 +5,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import {
-  PLAFOND_ENVOIS_DEFAUT, deverrouiller, erreurCourte, exigerTables, fusionnerObservation, hacherDemandeur, interrupteurDeValeur, ligneDecision,
+  PLAFOND_ENVOIS_DEFAUT, demarrerPassage, deverrouiller, erreurCourte, exigerTables, fusionnerObservation, hacherDemandeur, interrupteurDeValeur, ligneDecision,
   normaliserUrl, plafondDeValeur, reglagesDeLignes, requeteAutreCas, requeteDecision, requeteEchec, requeteEnvoisDuFil, requeteEnvoisRecents,
   requeteModeCron, requeteModesFlux, requeteNumerosDuDemandeur, requeteReglagesAvantEcriture, requeteTicketsF1, resumerEnvoisDuFil,
   resumerTicketsF1, verrouiller, requeteAnnulerEnvoi, requeteEnvoisAReconcilier, requeteEnvoisDus, requeteIssueEnvoi, requeteIssueTicket,
-  requeteMarquerPrevu, requetePlanifierEnvoi, requeteReporterEnvoi, requeteReserverTicket,
+  requeteMarquerPrevu, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail, requetePlanifierEnvoi, requeteReporterEnvoi, requeteReserverTicket,
   FLUX, etatsDisjoncteurDeLignes, reglagesAlertesDeLignes, requeteAlerteRecente, requeteAlertesAEnvoyer, requeteDecisionsDepuis, requeteDerniereFermeture,
   requeteEcrireAlerte, requeteEcrireParametre, requeteEtatsDisjoncteur, requeteJourAlertes, requeteJourBrouillons, requeteJourEnvois, requeteJourTickets,
-  requeteJourTicketsSimules, requetePassagesDepuis, requeteReclamerAlertes, requeteReglagesAlertes, requeteRendreAlertes, estVersionRejeu,
+  requeteJourTicketsSimules, requetePassagesDepuis, requetePassagesPlanifies, requeteReclamerAlertes, requeteReglagesAlertes, requeteRendreAlertes, estVersionRejeu,
 } from './db.ts';
 import { SUFFIXE_REJEU } from '../jobs/entree.ts';
 import type { Observation } from './db.ts';
@@ -393,6 +393,40 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     assert.deepEqual(q.params, ['prevu', 'ambigu', depuis.toISOString()]);
   });
 
+  it('réconciliation des tickets : prevu seulement, avec le fil et le demandeur de la décision', () => {
+    const q = requeteTicketsAReconcilier(db).toSQL();
+    assert.match(q.sql, /inner join "decisions" on "decisions"\."id" = "tickets"\."decision_id" where "tickets"\."statut" = \$1$/);
+    assert.deepEqual(q.params, ['prevu']);
+    for (const c of ['"decisions"."fil_id"', '"decisions"."demandeur_hache"', '"tickets"."decision_id"']) assert.ok(q.sql.includes(c), c);
+  });
+
+  it('tickets cree sans e-mail : cree, d\'un autre passage, sans ligne T2 du fil depuis le ticket, sans exception à la clé du ticket', () => {
+    const q = requeteTicketsCreesSansEmail(db, 12).toSQL();
+    assert.match(q.sql, /inner join "decisions" on "decisions"\."id" = "tickets"\."decision_id" where \("tickets"\."statut" = \$1 and "tickets"\."passage_id" <> \$2 and /);
+    assert.deepEqual(q.params, ['cree', 12]);
+    assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = 'T2' and e\."cree_le" >= "tickets"\."cree_le"\)/);
+    assert.match(q.sql, /not exists \(select 1 from "decisions" x where x\."message_gmail" = 'ticket:' \|\| "tickets"\."id" \|\| ':' \|\| "tickets"\."decision_id"\)/);
+  });
+
+  it('passage planifié du créneau : passages réussis marqués planifie, depuis un instant', () => {
+    const depuis = new Date('2026-11-09T00:00:00Z');
+    const q = requetePassagesPlanifies(db, depuis).toSQL();
+    assert.match(q.sql, /from "passages" where \("passages"\."planifie" = \$1 and "passages"\."statut" = \$2 and "passages"\."debut" > \$3\)$/);
+    assert.deepEqual(q.params, [true, 'reussi', depuis.toISOString()]);
+  });
+
+  it('demarrerPassage : le passage planifié est marqué (planifie), le lancement manuel ne l\'est pas', async () => {
+    const valeurs: Record<string, unknown>[] = [];
+    const tx = {
+      update: () => ({ set: () => ({ where: async () => undefined }) }),
+      insert: () => ({ values: (v: Record<string, unknown>) => (valeurs.push(v), { returning: async () => [{ id: 1 }] }) }),
+    };
+    const faux = { transaction: async (f: (t: typeof tx) => Promise<unknown>) => f(tx) };
+    await demarrerPassage(faux as never, 'envoi', true);
+    await demarrerPassage(faux as never, 'envoi');
+    assert.deepEqual(valeurs.map((v) => v.planifie), [true, false]);
+  });
+
   it('ticket : réservation prevu avant l\'appel, reprise d\'un ticket echec seulement ; issue seulement depuis prevu', () => {
     const l = { passageId: 1, decisionId: 2, commande: '#15400', codeAction: 'F1' as const };
     const q = requeteReserverTicket(db, l).toSQL();
@@ -585,6 +619,12 @@ describe('migrations', () => {
     // Un fil qui reprend après la clôture ouvre un autre dossier : la clé du lien est le couple, jamais le fil seul.
     assert.match(sql8, /PRIMARY KEY\("dossier_id","fil_id"\)/);
     assert.doesNotMatch(sql8, /UNIQUE\("fil_id"\)/);
+  });
+
+  it('0009 : une seule colonne passages.planifie, booléen non nul faux par défaut (un lancement manuel ne bloque rien), sans DROP ni RENAME', () => {
+    const sql9 = readFileSync(`${DOSSIER_MIGRATIONS}0009_passages_planifie.sql`, 'utf8');
+    assert.equal(sql9.trim(), 'ALTER TABLE "passages" ADD COLUMN "planifie" boolean DEFAULT false NOT NULL;');
+    assert.doesNotMatch(sql9, /\b(DROP|RENAME)\b/);
   });
 
   it('portent les unicités de l\'écriture avant appel et du rejeu', () => {

@@ -77,12 +77,20 @@ export async function exigerTables(sql: Requete, noms: string[]): Promise<void> 
 // --- Passages et curseurs ---
 
 // Appelée après `verrouiller` : tout passage resté « en_cours » est mort (le verrou le prouve) et passe en échec.
-export async function demarrerPassage(db: Db, mode: ModePassage = 'ombre'): Promise<number> {
+// `planifie` : lancé par le cron ou le déclencheur externe (jamais un lancement manuel forcé) ; voir requetePassagesPlanifies.
+export async function demarrerPassage(db: Db, mode: ModePassage = 'ombre', planifie = false): Promise<number> {
   return db.transaction(async (tx) => {
     await tx.update(passages).set({ statut: 'echec', fin: sqlBrut`now()`, erreur: 'interrompu' }).where(eq(passages.statut, 'en_cours'));
-    const [ligne] = await tx.insert(passages).values({ mode }).returning({ id: passages.id });
+    const [ligne] = await tx.insert(passages).values({ mode, planifie }).returning({ id: passages.id });
     return ligne.id;
   });
+}
+
+// Passages planifiés réussis depuis `depuis` : un second passage planifié du même créneau ne repasse pas (jobs/passage.ts, creneauDejaPasse),
+// sinon plafond, reports et envois d'un créneau seraient consommés deux fois.
+export function requetePassagesPlanifies(db: Pick<Db, 'select'>, depuis: Date) {
+  return db.select({ debut: passages.debut }).from(passages)
+    .where(and(eq(passages.planifie, true), eq(passages.statut, 'reussi'), gt(passages.debut, depuis)));
 }
 
 const CODE_SUR = /^[A-Za-z0-9_:.-]{1,100}$/;
@@ -396,11 +404,15 @@ export function requeteDecision(db: Pick<Db, 'insert'>, ligne: typeof decisions.
 // Idempotent : le même message rejoué avec la même version du routeur remplace sa décision. Le fil est créé
 // s'il manque (état NOUVEAU), pour que la clé étrangère tienne sans ordre imposé à l'appelant. Rend l'id de la décision.
 export async function enregistrerDecision(db: Db, d: DecisionEntree): Promise<number> {
-  return db.transaction(async (tx) => {
-    await tx.insert(fils).values({ id: d.filId }).onConflictDoNothing();
-    const [ligne] = await requeteDecision(tx, ligneDecision(d)).returning({ id: decisions.id });
-    return ligne.id;
-  });
+  return db.transaction((tx) => ecrireDecision(tx, d));
+}
+
+// Le corps d'enregistrerDecision, sur une transaction déjà ouverte : une issue d'envoi ou de ticket et son exception partagent la leur
+// (jobs/actions.ts, depotReel) : un processus coupé entre les deux ne laisse jamais une issue sans son exception, que rien ne rattraperait.
+export async function ecrireDecision(tx: Pick<Db, 'insert'>, d: DecisionEntree): Promise<number> {
+  await tx.insert(fils).values({ id: d.filId }).onConflictDoNothing();
+  const [ligne] = await requeteDecision(tx, ligneDecision(d)).returning({ id: decisions.id });
+  return ligne.id;
 }
 
 // R11 f : un autre fil a une décision sur ce n° depuis `depuis`, quelle que soit l'étape de sortie (n° extraits), ou l'a
@@ -656,6 +668,26 @@ export function requeteIssueTicket(db: Pick<Db, 'update'>, id: number, issue: Is
     statut: issue.statut, detail: issue.detail?.slice(0, 200) ?? null, ticketFuturlog: issue.ticketFuturlog ?? null, logId: issue.logId ?? null,
     resultatLe: sqlBrut`now()`,
   }).where(and(eq(tickets.id, id), eq(tickets.statut, 'prevu')));
+}
+
+// Tickets `prevu` à réconcilier : l'appel Futurlog a peut-être eu lieu (processus coupé), personne n'a écrit son issue. Lus au début du
+// passage, sous le verrou : tout ticket `prevu` à ce moment est celui d'un passage mort. Le fil et le demandeur viennent de la décision.
+export function requeteTicketsAReconcilier(db: Pick<Db, 'select'>) {
+  return db.select({ id: tickets.id, decisionId: tickets.decisionId, filId: decisions.filId, demandeurHache: decisions.demandeurHache })
+    .from(tickets).innerJoin(decisions, eq(decisions.id, tickets.decisionId)).where(eq(tickets.statut, 'prevu'));
+}
+
+// Tickets `cree` d'un passage antérieur dont le fil n'a aucune ligne envois T2 posée depuis la création du ticket (processus coupé avant la
+// planification de l'e-mail, ou planification en échec ; une ligne reprise par une autre décision a un cree_le neuf, donc ne compte pas) et aucune exception à la clé `ticket:<id>:<décision>` (jobs/actions.ts, ticketOuvertSansEmail) : un ticket réel
+// que rien ne suit. L'exception écrite, le ticket sort de la requête.
+export function requeteTicketsCreesSansEmail(db: Pick<Db, 'select'>, passageId: number) {
+  return db.select({ id: tickets.id, decisionId: tickets.decisionId, filId: decisions.filId, demandeurHache: decisions.demandeurHache })
+    .from(tickets).innerJoin(decisions, eq(decisions.id, tickets.decisionId))
+    .where(and(
+      eq(tickets.statut, 'cree'), ne(tickets.passageId, passageId),
+      sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = 'T2' and e."cree_le" >= ${tickets.creeLe})`,
+      sqlBrut`not exists (select 1 from "decisions" x where x."message_gmail" = 'ticket:' || ${tickets.id} || ':' || ${tickets.decisionId})`,
+    ));
 }
 
 // --- Alertes, disjoncteur, récapitulatif (docs/application.md phase 4) ---

@@ -20,7 +20,7 @@ import { classifieurA, classifieurB } from '../core/classifieurs.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { router } from '../core/route.ts';
-import { partiesParis } from '../core/route/calendrier.ts';
+import { memeJourParis, partiesParis } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { ErreurGmail, accessToken, getThread, listThreadIds } from '../connectors/gmail.ts';
@@ -34,7 +34,7 @@ import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
   clorePassage, compterEchec, deverrouiller, demarrerPassage, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
-  requeteAutreCas, ticketF1, verrouiller,
+  requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
 import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { enregistrerEtRattacher } from '../store/dossiers.ts';
@@ -119,6 +119,18 @@ export function creneauParis(instant: Date): '11h' | '16h' | null {
   const p = partiesParis(instant);
   if (p.jourSemaine < 1 || p.jourSemaine > 5) return null;
   return p.heure === 11 ? '11h' : p.heure === 16 ? '16h' : null;
+}
+
+// Un passage planifié ne repasse pas dans un créneau où un passage planifié a déjà réussi (même jour de Paris, même créneau) : le
+// déclencheur externe (11 h 07) et le cron GitHub de secours se suivent dans la même heure, et le verrou seul laisse passer le second
+// dès que le premier a fini ; chaque passage remet à zéro le plafond (C14) et les reports (C1) et relance les envois après un ambigu
+// (R15 c). `debuts` : débuts des passages planifiés réussis récents. Un lancement manuel (force) ne passe pas par ici.
+// Fenêtre de lecture des passages planifiés réussis : le créneau est du jour même, deux jours couvrent tout fuseau et tout retard.
+export const debutFenetrePlanifies = (maintenant: Date): Date => new Date(maintenant.getTime() - 2 * JOUR_MS);
+
+export function creneauDejaPasse(debuts: Date[], maintenant: Date): boolean {
+  const creneau = creneauParis(maintenant);
+  return creneau !== null && debuts.some((d) => memeJourParis(d, maintenant) && creneauParis(d) === creneau);
 }
 
 // --- Version du routeur ---
@@ -584,6 +596,15 @@ export async function executerDusSousControle(
   return lignes;
 }
 
+// Début de passage : réconciliation, puis envois dus SOUS le contrôle du disjoncteur, comme ceux de la fin. Le contrôle ne lit que la base ;
+// en échec, rien ne part (les lignes restent dues) : sans lui, un contrôle durablement aveugle ne retarderait les envois que d'un passage.
+export async function debutDePassage(
+  ecriture: Pick<Ecriture, 'reconcilier' | 'executerDus'>, controle: () => Promise<{ lignes: string[]; ok: boolean }>, journal: (l: string) => void = console.log,
+): Promise<string[]> {
+  await ecriture.reconcilier();
+  return executerDusSousControle(ecriture, controle, journal);
+}
+
 // --- Résumé ---
 
 export function resumeMarkdown(comptes: Record<string, number>, statut: string, mode: ModePassage): string {
@@ -707,9 +728,16 @@ async function main(argv: string[]): Promise<number> {
       // dans une table de la première migration, appliquée à l'installation par store/migrer.ts.
       await appliquerMigrations(base.db);
       // Réglages lus après le verrou et l'interrupteur ; valeur inconnue : erreur, aucun passage (jamais un mode supposé).
+      // Planifié (cron, déclencheur externe) et non forcé : un seul passage réussi par créneau (le lancement manuel ne bloque rien).
+      const planifie = choix === 'cron' && !force;
+      if (planifie && creneauDejaPasse((await requetePassagesPlanifies(base.db, debutFenetrePlanifies(maintenant))).map((r) => r.debut), maintenant)) {
+        console.log('un passage planifié a déjà réussi dans ce créneau : aucun passage');
+        ecrireResume('## Passage planifié : déjà réussi dans ce créneau\n');
+        return 0;
+      }
       const mode = await modeDuPassage(choix, () => lireModeCron(base.db));
       const modesFlux = await lireModesFlux(base.db);
-      const passageId = await demarrerPassage(base.db, mode);
+      const passageId = await demarrerPassage(base.db, mode, planifie);
       // Rejeu : marqué dès l'ouverture, pour qu'un passage arrêté en cours (décisions -rejeu déjà en base) le porte aussi.
       let comptes: Record<string, number> = rejeu === null ? {} : { rejeu: 1, jours: rejeu };
       let ecriture: Ecriture | null = null;
@@ -734,8 +762,8 @@ async function main(argv: string[]): Promise<number> {
           futurlog: { baseUrl: config.FUTURLOG_API_BASE_URL, merchantCode: config.FUTURLOG_MERCHANT_CODE, login: config.FUTURLOG_LOGIN, apiKey: config.FUTURLOG_API_KEY },
           shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
         }, mode, { passageId, versionRouteur: versionDuRouteur() }) : null;
-        await ecriture?.reconcilier();
-        await ecriture?.executerDus();
+        // Au début, réconciliation puis envois dus sous le contrôle du disjoncteur (comme à la fin) ; lignes du contrôle reprises au résumé.
+        if (ecriture !== null) ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
         const apresDecision = brouillons === undefined && ecriture === null ? undefined : async (c: ContexteDecision) => {
           await brouillons?.(c);
           await ecriture?.apresDecision(c);
@@ -744,7 +772,7 @@ async function main(argv: string[]): Promise<number> {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur: versionDuRouteur(), mode, modesFlux, apresDecision, rejeu,
         });
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
-        if (ecriture !== null) ouverturesAvantEnvoi = await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
+        if (ecriture !== null) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
         bilan.comptes = { ...bilan.comptes, ...ecriture?.comptes };
         comptes = bilan.comptes;
         await clorePuisControler(() => clorePassage(base.db, passageId, clotureDuPassage(bilan, rejeu)), rejeu, controles, ecrireResume);

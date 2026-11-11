@@ -35,6 +35,7 @@ export const passages = pgTable('passages', {
   fin: instant('fin'),
   statut: text('statut').$type<StatutPassage>().notNull().default('en_cours'),
   mode: text('mode').$type<ModePassage>().notNull().default('ombre'),
+  planifie: boolean('planifie').notNull().default(false), // lancé par le cron ou le déclencheur externe (jamais un lancement manuel) : un seul passage planifié réussi par créneau
   comptes: jsonb('comptes').$type<Record<string, number>>(),
   erreur: text('erreur'),
 }, (t) => [

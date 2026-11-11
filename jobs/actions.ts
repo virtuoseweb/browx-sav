@@ -12,12 +12,15 @@
 //     message arrivé après la décision annule l'envoi), destinataire relu et contrôlé, prénom relu (son empreinte doit être celle de la
 //     décision) ; puis la ligne passe `prevu` (C16, avant l'appel).
 //  3. Réconciliation (reconcilier), au début du passage : un envoi `prevu` ou `ambigu` dont notre Message-ID est dans le fil devient
-//     `envoye` ; sinon il reste `ambigu` (compté comme parti, jamais renvoyé).
+//     `envoye` ; sinon il reste `ambigu` (compté comme parti, jamais renvoyé). Un ticket `prevu` (processus coupé pendant l'appel
+//     Futurlog) devient `ambigu` avec une exception urgente.
 // Le plafond vit ici, pas dans le routeur : plafondParPassage reste null dans l'Entree (jobs/entree.ts), le rang du fil n'étant pas le
 // rang d'envoi. Base : identifiants, codes, empreintes ; le prénom n'est jamais gardé, il est relu dans Shopify à l'envoi.
 // Toute issue non nominale (annulation, refus, envoi ambigu, ticket sans e-mail, ligne non replanifiée) écrit AU MOMENT MÊME une exception
-// du fil : une décision `exception` à la clé `envoi:<id>`, `ticket:<id>` ou `decision:<id>` (decisionException), sans toucher la décision
-// d'origine ni l'état du fil. Seule exception à la règle : `nouveau_message`, que le message arrivé fait revoir au passage suivant.
+// du fil : une décision `exception` à la clé `envoi:<Message-ID>`, `ticket:<id>:<décision>` ou `decision:<id>` (decisionException), sans
+// toucher la décision d'origine ni l'état du fil. Une clé par épisode : une ligne reprise garde son id mais change de Message-ID (un ticket
+// repris change de décision), donc la nouvelle exception ne remplace jamais l'ancienne. L'issue d'un envoi ou d'un ticket et son exception
+// s'écrivent dans une seule transaction. Seule exception à la règle : `nouveau_message`, que le message arrivé fait revoir au passage suivant.
 // Journal : id de fil haché, codes courts.
 // Courrier interne (4e section, diffusion) : alertes et récapitulatif vers l'équipe, par le même module, jamais vers un client.
 import { fichierMessage, lirePiece, rendreMessage, ErreurModele } from '../core/modeles.ts';
@@ -39,8 +42,8 @@ import type { ConfigShopify } from '../connectors/shopify.ts';
 import { cleErreurLecture, estFormulaire, hacherId } from '../eval/extract.ts';
 import {
   erreurCourte, fluxDeDecision, hacherDemandeur, lirePlafondEnvois, reglagesAvantEcriture, requeteAnnulerEnvoi, requeteEnvoisAReconcilier,
-  requeteEnvoisDus, requeteIssueEnvoi, requeteIssueTicket, requeteMarquerPrevu, requetePlanifierEnvoi, requeteReporterEnvoi, requeteReserverTicket,
-  enregistrerDecision, envoisDuFil, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
+  requeteEnvoisDus, requeteIssueEnvoi, requeteIssueTicket, requeteMarquerPrevu, requetePlanifierEnvoi, requeteReporterEnvoi, requeteReserverTicket, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail,
+  enregistrerDecision, ecrireDecision, envoisDuFil, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
 import type { StatutEnvoi } from '../store/schema.ts';
@@ -107,12 +110,17 @@ export interface DepotEcriture {
   nosDuFil(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
   marquerPrevu(id: number, empreinte: string): Promise<boolean>;
   annuler(id: number, detail: string): Promise<void>;
+  annulerEtException(id: number, detail: string, e: ExceptionEnvoi): Promise<void>; // une seule transaction
   reporter(id: number): Promise<number>; // report dû à C1 : rend le nombre de reports de la ligne, celui-ci compris
   exception(e: ExceptionEnvoi): Promise<void>;
   issue(id: number, issue: IssueEnvoi, depuis?: readonly StatutEnvoi[]): Promise<void>;
+  issueEtException(id: number, issue: IssueEnvoi, e: ExceptionEnvoi, depuis?: readonly StatutEnvoi[]): Promise<void>; // une seule transaction
   aReconcilier(depuis: Date): Promise<LigneAReconcilier[]>;
   reserverTicket(l: { passageId: number; decisionId: number; commande: string; codeAction: 'F1' }): Promise<number | null>;
   issueTicket(id: number, issue: IssueTicket): Promise<void>;
+  ticketsAReconcilier(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `prevu`
+  ticketsCreesSansEmail(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `cree` sans ligne envois ni exception
+  issueTicketEtException(id: number, issue: IssueTicket, e: ExceptionEnvoi): Promise<void>; // une seule transaction
 }
 
 export interface OutilsEcriture {
@@ -166,24 +174,35 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     await o.depot.exception({ regle: '§6', urgente: false, demandeurHache: null, ...e });
     compter('exception_envoi');
   }
-  // Une ligne d'envoi sans e-mail : si la décision ouvrait un ticket F1 (T2), il est déjà créé, rien ne le suit : urgente, à faire à la main.
-  const leverLigne = (l: Pick<LigneDue, 'id' | 'filId' | 'actions'> & { demandeurHache?: string | null }, motif: string, regle?: string): Promise<void> =>
-    l.actions.includes('F1')
-      ? lever({ cle: `envoi:${l.id}`, filId: l.filId, motif: 'ticket_ouvert_email_a_faire', regle: regle ?? '§6', urgente: true, demandeurHache: l.demandeurHache ?? null })
-      : lever({ cle: `envoi:${l.id}`, filId: l.filId, motif, ...(regle === undefined ? {} : { regle }), demandeurHache: l.demandeurHache ?? null });
+  // Exception d'une ligne d'envoi (une par épisode : le Message-ID change à chaque planification). Une ligne sans e-mail : si la décision
+  // ouvrait un ticket F1 (T2), il est déjà créé, rien ne le suit : urgente, à faire à la main. `parti` : l'e-mail est peut-être parti
+  // (issue ambiguë), il ne faut surtout pas le refaire à la main : ce motif reste, urgent sur une ligne F1 (le ticket est ouvert).
+  const exceptionLigne = (
+    l: Pick<LigneDue, 'id' | 'filId' | 'actions' | 'messageId'> & { demandeurHache?: string | null }, motif: string, regle?: string, parti = false,
+  ): ExceptionEnvoi => {
+    const f1 = l.actions.includes('F1');
+    const base = { cle: `envoi:${l.messageId}`, filId: l.filId, demandeurHache: l.demandeurHache ?? null, regle: regle ?? '§6' };
+    return f1 && !parti ? { ...base, motif: 'ticket_ouvert_email_a_faire', urgente: true } : { ...base, motif, urgente: f1 };
+  };
 
   // --- 1. Planification ---
 
-  // F1 d'abord (docs/routage.md §5.3 T2 + F1, §6) : ligne tickets `prevu` avant l'appel, une par commande et code ; true seulement si le
-  // ticket est créé avec un n° lisible. Ambigu : aucun e-mail, jamais de rejeu. Refus sûr : aucun e-mail.
+  // F1 d'abord (docs/routage.md §5.3 T2 + F1, §6) : ligne tickets `prevu` avant l'appel, une par commande et code ; rend l'id de la ligne
+  // seulement si le ticket est créé avec un n° lisible (sinon null). Ambigu : aucun e-mail, jamais de rejeu. Refus sûr : aucun e-mail.
   // Sans e-mail, la décision reste une route d'envoi : l'exception du fil le dit tout de suite (jamais un silence).
-  async function ticketSansEmail(c: ContexteDecision, compte: string, o2: { cle?: string; motif?: string; urgente?: boolean } = {}): Promise<false> {
+  async function ticketSansEmail(c: ContexteDecision, compte: string, o2: { cle?: string; motif?: string; urgente?: boolean } = {}): Promise<null> {
     compter(compte);
     await lever({ cle: o2.cle ?? `decision:${c.decisionId}`, filId: c.filId, motif: o2.motif ?? compte, urgente: o2.urgente ?? false, demandeurHache: c.demandeurHache });
-    return false;
+    return null;
   }
+  // Ticket créé et rien ne le suit (e-mail non replanifiable, écriture en base en échec) : urgente, à faire à la main. Une clé par épisode
+  // du ticket : un ticket `echec` repris par une autre décision a une autre clé, la première exception reste.
+  const ticketOuvertSansEmail = (c: ContexteDecision, ticket: number): Promise<void> =>
+    lever({ cle: `ticket:${ticket}:${c.decisionId}`, filId: c.filId, motif: 'ticket_ouvert_email_a_faire', urgente: true, demandeurHache: c.demandeurHache });
+  // Exception écrite au mieux avant de relancer l'erreur d'origine : si la base est coupée, l'écriture échoue aussi et seul le compte reste.
+  const auMieux = (ecrire: Promise<void>): Promise<void> => ecrire.catch(() => compter('exception_non_ecrite'));
 
-  async function ouvrirTicketF1(c: ContexteDecision, flux: string): Promise<boolean> {
+  async function ouvrirTicketF1(c: ContexteDecision, flux: string): Promise<number | null> {
     const commande = numeroDuCas(c);
     if (commande === null) return ticketSansEmail(c, 'ticket_sans_commande');
     const r = rendreTicketSimule('F1', commande, c.expeditions);
@@ -198,16 +217,26 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       // Refus sûr : rien n'est créé. Tout le reste (coupure, 5xx, réponse sans n°, erreur inconnue) : issue inconnue, jamais rejouée.
       const sur = e instanceof ErreurFuturlog && e.code !== 'ticket_ambigu';
       const detail = `${sur ? 'refus' : 'ambigu'}:${e instanceof ErreurFuturlog ? e.code : erreurCourte(e)}`.slice(0, 200);
-      await o.depot.issueTicket(id, { statut: sur ? 'echec' : 'ambigu', detail, logId: e instanceof ErreurFuturlog && e.logId !== null ? String(e.logId) : null });
+      // Issue et exception dans la même transaction : un ticket `ambigu` sans exception ne serait jamais repris. Si elle échoue, le ticket
+      // reste `prevu` et la réconciliation le reprend. Ambigu : le ticket est peut-être ouvert, urgente. Écrite avant de relancer un refus d'accès.
+      await o.depot.issueTicketEtException(id, { statut: sur ? 'echec' : 'ambigu', detail, logId: e instanceof ErreurFuturlog && e.logId !== null ? String(e.logId) : null }, {
+        cle: `ticket:${id}:${c.decisionId}`, filId: c.filId, motif: sur ? 'ticket_refuse' : 'ecriture_futurlog_ambigue', regle: '§6', urgente: !sur, demandeurHache: c.demandeurHache,
+      });
+      compter(sur ? 'ticket_echec' : 'ticket_ambigu');
+      compter('exception_envoi');
       journal(`fil ${hacherId(c.filId)} : ticket F1 sans e-mail (${detail})`);
-      // Ambigu : le ticket est peut-être ouvert, urgente. L'exception est écrite avant de relancer un refus d'accès.
-      await ticketSansEmail(c, sur ? 'ticket_echec' : 'ticket_ambigu', { cle: `ticket:${id}`, motif: sur ? 'ticket_refuse' : 'ecriture_futurlog_ambigue', urgente: !sur });
       if (arretFuturlog(e)) throw e;
-      return false;
+      return null;
     }
-    await o.depot.issueTicket(id, { statut: 'cree', ticketFuturlog: cree.ticket, logId: cree.logId === null ? null : String(cree.logId) });
+    try {
+      await o.depot.issueTicket(id, { statut: 'cree', ticketFuturlog: cree.ticket, logId: cree.logId === null ? null : String(cree.logId) });
+    } catch (e) {
+      // Le ticket existe chez Futurlog mais sa ligne reste `prevu` : l'équipe doit le savoir tout de suite (jamais un silence).
+      await auMieux(ticketOuvertSansEmail(c, id));
+      throw e;
+    }
     compter('ticket_cree');
-    return true;
+    return id;
   }
 
   async function planifier(c: ContexteDecision): Promise<void> {
@@ -231,28 +260,54 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       compter('envoi_non_planifie_rendu');
       return;
     }
-    if (s.actions.includes('F1') && !(await ouvrirTicketF1(c, flux))) return;
-    const id = await o.depot.planifier({
-      passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, codeMessage: code, modele: fichierMessage(code),
-      messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache, commande: numeroDuCas(c), auPlusTot: new Date(s.envoiAuPlusTot),
-      transporteur: c.commande?.carrierCode ?? null, colis: c.commande?.etatsColis.length ?? null,
-      prenomHache: s.prenom === null ? null : hmac(s.prenom.trim()),
-    });
+    // Fermé par défaut, avant d'écrire chez Futurlog : sans demandeur haché, l'envoi serait annulé à l'exécution (destinataire_non_verifie).
+    if (s.actions.includes('F1') && c.demandeurHache === null) {
+      await ticketSansEmail(c, 'envoi_non_planifie_demandeur', { motif: 'demandeur_non_verifie' });
+      return;
+    }
+    const ticket = s.actions.includes('F1') ? await ouvrirTicketF1(c, flux) : null;
+    if (s.actions.includes('F1') && ticket === null) return;
+    let id: number | null;
+    try {
+      id = await o.depot.planifier({
+        passageId: c.passageId, decisionId: c.decisionId, filId: c.filId, messageGmail: c.messageGmail, codeMessage: code, modele: fichierMessage(code),
+        messageId: nouveauMessageId(o.boite), demandeurHache: c.demandeurHache, commande: numeroDuCas(c), auPlusTot: new Date(s.envoiAuPlusTot),
+        transporteur: c.commande?.carrierCode ?? null, colis: c.commande?.etatsColis.length ?? null,
+        prenomHache: s.prenom === null ? null : hmac(s.prenom.trim()),
+      });
+    } catch (e) {
+      // La décision est écrite et le fil ne sera pas relu (deja_decide) : sans exception, la cliente n'aurait ni réponse ni signal.
+      await auMieux(ticket === null
+        ? lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'planification_en_echec', demandeurHache: c.demandeurHache })
+        : ticketOuvertSansEmail(c, ticket));
+      throw e;
+    }
     compter(id === null ? 'envoi_non_replanifie' : 'envoi_planifie');
-    if (id === null) await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_non_replanifie', regle: 'C10', demandeurHache: c.demandeurHache });
+    if (id !== null) return;
+    // Ligne (fil, modèle) non reprenable : aucun e-mail ne suivra. Avec un ticket F1 déjà ouvert, c'est « e-mail à faire », urgente.
+    if (ticket !== null) await ticketOuvertSansEmail(c, ticket);
+    else await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_non_replanifie', regle: 'C10', demandeurHache: c.demandeurHache });
   }
 
   // --- 2. Exécution ---
 
+  async function issueAvecException(l: Pick<LigneDue, 'id'>, issue: IssueEnvoi, e: ExceptionEnvoi, depuis?: readonly StatutEnvoi[]): Promise<void> {
+    await o.depot.issueEtException(l.id, issue, e, depuis);
+    compter('exception_envoi');
+  }
+
   async function executerUn(l: LigneDue, instant: Date): Promise<void> {
     const code = l.codeMessage;
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` (le message arrivé fait revoir le fil au passage suivant).
+    // L'annulation et son exception s'écrivent dans une seule transaction : une annulation sans exception ne serait jamais reprise.
     const annuler = async (detail: string): Promise<void> => {
-      await o.depot.annuler(l.id, detail);
+      if (detail === 'nouveau_message' && !l.actions.includes('F1')) await o.depot.annuler(l.id, detail);
+      else {
+        await o.depot.annulerEtException(l.id, detail, exceptionLigne(l, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
+        compter('exception_envoi');
+      }
       compter('envoi_annule');
       journal(`fil ${hacherId(l.filId)} : envoi ${code} annulé (${detail})`);
-      if (detail === 'nouveau_message' && !l.actions.includes('F1')) return;
-      await leverLigne(l, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`);
     };
     const flux = fluxDeDecision({ route: l.route, codeMessage: code });
     if (flux === null) return annuler('flux_inconnu');
@@ -289,7 +344,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     } catch (e) {
       return annuler(`destinataire_refuse:${e instanceof ErreurGmail ? e.code : 'inconnu'}`);
     }
-    if (l.demandeurHache !== null && hacherDemandeur(destinataire) !== l.demandeurHache) return annuler('destinataire_change');
+    // Fermé par défaut : sans demandeur haché (formulaire sans Reply-To), l'adresse du dernier message n'est comparée à aucune identité.
+    if (l.demandeurHache === null) return annuler('destinataire_non_verifie');
+    if (hacherDemandeur(destinataire) !== l.demandeurHache) return annuler('destinataire_change');
     const idClient = message.entetes['message-id']?.trim();
     if (!idClient) return annuler('message_id_client_absent');
     // Rendu : le prénom n'est pas en base, il est relu dans Shopify (le routeur l'a jugé sûr, prenom_present).
@@ -338,15 +395,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     } catch (e) {
       const sur = e instanceof ErreurGmail && e.code !== 'envoi_ambigu'; // refus de Google (4xx) ou refus avant l'appel : rien n'est parti
       const detail = `${sur ? 'refus' : 'ambigu'}:${e instanceof ErreurGmail ? e.code : erreurCourte(e)}`.slice(0, 200);
-      await o.depot.issue(l.id, { statut: sur ? 'echec' : 'ambigu', detail });
+      if (!sur) coupe = true; // partie sans réponse sûre, anomalie : plus aucun envoi dans ce passage (R15 c), le plafond n'a plus lieu de compter
+      // Issue et exception dans la même transaction : l'issue ne s'écrit jamais sans son exception (la ligne resterait `prevu`, reprise
+      // par la réconciliation). L'exception est écrite avant de relancer un refus d'accès.
+      await issueAvecException(l, { statut: sur ? 'echec' : 'ambigu', detail }, sur ? exceptionLigne(l, 'envoi_refuse') : exceptionLigne(l, 'ecriture_ambigue_jamais_de_renvoi', '§6 Gmail ambigu', true));
       journal(`fil ${hacherId(l.filId)} : envoi ${code} ${sur ? 'refusé' : 'ambigu, jamais renvoyé'} (${detail})`);
-      if (sur) compter('envoi_echec');
-      else {
-        compter('envoi_ambigu');
-        coupe = true; // partie sans réponse sûre, anomalie : plus aucun envoi dans ce passage (R15 c), le plafond n'a plus lieu de compter
-      }
-      // L'exception est écrite avant de relancer un refus d'accès.
-      await (sur ? leverLigne(l, 'envoi_refuse') : leverLigne(l, 'ecriture_ambigue_jamais_de_renvoi', '§6 Gmail ambigu'));
+      compter(sur ? 'envoi_echec' : 'envoi_ambigu');
       if (sur && arretGmail(e)) throw e;
       return;
     }
@@ -390,10 +444,25 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         compter('envoi_reconcilie');
       } else if (l.statut === 'prevu') {
         // Intention sans résultat (processus coupé) : parti peut-être, jamais renvoyé.
-        await o.depot.issue(l.id, { statut: 'ambigu', detail: 'intention_sans_resultat' }, ['prevu']);
+        await issueAvecException(l, { statut: 'ambigu', detail: 'intention_sans_resultat' }, exceptionLigne(l, 'ecriture_ambigue_jamais_de_renvoi', '§6 processus coupé', true), ['prevu']);
         compter('envoi_prevu_sans_resultat');
-        await leverLigne(l, 'ecriture_ambigue_jamais_de_renvoi', '§6 processus coupé');
       } else compter('envoi_ambigu_non_retrouve');
+    }
+    // Tickets `prevu` : le passage est mort pendant l'appel Futurlog (le verrou prouve qu'aucun autre ne tourne). Le ticket est peut-être
+    // ouvert : ambigu, jamais rejoué, exception urgente (le routeur lit déjà `ambigu` : ecriture_futurlog_ambigue au prochain message).
+    for (const t of await o.depot.ticketsAReconcilier()) {
+      await o.depot.issueTicketEtException(t.id, { statut: 'ambigu', detail: 'intention_sans_resultat' }, {
+        cle: `ticket:${t.id}:${t.decisionId}:reconcilie`, filId: t.filId, motif: 'ecriture_futurlog_ambigue', regle: '§6 processus coupé', urgente: true, demandeurHache: t.demandeurHache,
+      });
+      compter('ticket_prevu_sans_resultat');
+      compter('exception_envoi');
+    }
+    // Tickets `cree` d'un passage antérieur dont la décision n'a ni ligne envois ni exception : le processus est mort entre l'issue du
+    // ticket et la planification de son e-mail, ou l'exception du catch n'a pu s'écrire. Même clé que ticketOuvertSansEmail : une fois
+    // l'exception écrite, le ticket sort de la requête.
+    for (const t of await o.depot.ticketsCreesSansEmail()) {
+      await lever({ cle: `ticket:${t.id}:${t.decisionId}`, filId: t.filId, motif: 'ticket_ouvert_email_a_faire', regle: '§6 processus coupé', urgente: true, demandeurHache: t.demandeurHache });
+      compter('ticket_cree_sans_email');
     }
   }
 
@@ -421,6 +490,12 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async annuler(id, detail) {
       await requeteAnnulerEnvoi(db, id, detail);
     },
+    async annulerEtException(id, detail, e) {
+      await db.transaction(async (tx) => {
+        await requeteAnnulerEnvoi(tx, id, detail);
+        await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
+      });
+    },
     async reporter(id) {
       const [r] = await requeteReporterEnvoi(db, id);
       return r?.reports ?? 0;
@@ -431,7 +506,25 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async issue(id, issue, depuis) {
       await requeteIssueEnvoi(db, id, issue, depuis);
     },
+    async issueEtException(id, issue, e, depuis) {
+      await db.transaction(async (tx) => {
+        await requeteIssueEnvoi(tx, id, issue, depuis);
+        await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
+      });
+    },
     aReconcilier: (depuis) => requeteEnvoisAReconcilier(db, depuis),
+    async ticketsAReconcilier() {
+      return requeteTicketsAReconcilier(db);
+    },
+    async ticketsCreesSansEmail() {
+      return requeteTicketsCreesSansEmail(db, passageId);
+    },
+    async issueTicketEtException(id, issue, e) {
+      await db.transaction(async (tx) => {
+        await requeteIssueTicket(tx, id, issue);
+        await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
+      });
+    },
     async reserverTicket(l) {
       const [r] = await requeteReserverTicket(db, l);
       return r?.id ?? null;

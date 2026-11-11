@@ -50,8 +50,11 @@ interface TicketTest {
   detail: string | null;
   ticketFuturlog: string | null;
   logId: string | null;
+  filId?: string; // décision du ticket (réconciliation des tickets prevu)
+  decisionId?: number;
 }
 interface DecisionTest {
+  filId: string;
   route: string;
   actions: CodeAction[];
   variante: string | null;
@@ -99,7 +102,7 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
     surEnvoi: { f: async (_d, n) => ({ id: `g${n}`, threadId: null }) },
     surTicket: { f: async () => ({ ticket: '106700', logId: 9 }) },
     planifier: async (c) => {
-      decisions.set(c.decisionId, { route: c.sortie.route, actions: c.sortie.actions, variante: c.sortie.variante, prenomPresent: c.sortie.prenom !== null });
+      decisions.set(c.decisionId, { filId: c.filId, route: c.sortie.route, actions: c.sortie.actions, variante: c.sortie.variante, prenomPresent: c.sortie.prenom !== null });
       await m.ecriture.apresDecision(c);
     },
   };
@@ -151,14 +154,36 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
       const e = envois.find((x) => x.id === id);
       if (e && depuis.includes(e.statut)) Object.assign(e, { statut: issue.statut, detail: issue.detail ?? null, gmailMessageId: issue.gmailMessageId ?? null });
     },
+    // Une transaction : l'exception d'abord, l'issue seulement si elle est écrite (le dépôt réel les met dans la même transaction).
+    async issueEtException(id, issue: IssueEnvoi, e, depuis) {
+      await depot.exception(e);
+      await depot.issue(id, issue, depuis);
+    },
+    // Une transaction : l'exception d'abord, l'annulation seulement si elle est écrite.
+    async annulerEtException(id, detail, e) {
+      await depot.exception(e);
+      await depot.annuler(id, detail);
+    },
+    // Tickets `cree` dont la décision n'a aucune ligne envois ni exception à la clé du ticket (comme requeteTicketsCreesSansEmail).
+    async ticketsCreesSansEmail() {
+      return tickets.filter((t) => t.statut === 'cree' && t.decisionId !== undefined && !envois.some((e) => e.filId === t.filId && e.codeMessage === 'T2')
+        && !exceptions.some((x) => x.cle === `ticket:${t.id}:${t.decisionId}`)).map((t) => ({ id: t.id, filId: t.filId ?? 'f', decisionId: t.decisionId!, demandeurHache: null }));
+    },
+    async ticketsAReconcilier() {
+      return tickets.filter((t) => t.statut === 'prevu').map((t) => ({ id: t.id, filId: t.filId ?? 'f', decisionId: t.decisionId ?? 0, demandeurHache: null }));
+    },
+    async issueTicketEtException(id, issue: IssueTicket, e) {
+      await depot.exception(e);
+      await depot.issueTicket(id, issue);
+    },
     async aReconcilier() {
       return envois.filter((e) => e.statut === 'prevu' || e.statut === 'ambigu').map((e) => ({ id: e.id, filId: e.filId, statut: e.statut, messageId: e.messageId, actions: e.actions }));
     },
     async reserverTicket(l) {
       const t = tickets.find((x) => x.commande === l.commande && x.codeAction === l.codeAction);
       if (t && t.statut !== 'echec') return null;
-      if (t) return Object.assign(t, { statut: 'prevu', detail: null, ticketFuturlog: null, logId: null }).id;
-      tickets.push({ id: tickets.length + 1, commande: l.commande, codeAction: 'F1', statut: 'prevu', detail: null, ticketFuturlog: null, logId: null });
+      if (t) return Object.assign(t, { statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, decisionId: l.decisionId, filId: decisions.get(l.decisionId)?.filId }).id;
+      tickets.push({ id: tickets.length + 1, commande: l.commande, codeAction: 'F1', statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, decisionId: l.decisionId, filId: decisions.get(l.decisionId)?.filId });
       return tickets.length;
     },
     async issueTicket(id, issue: IssueTicket) {
@@ -898,7 +923,8 @@ describe('chemin réel : le vrai routeur décide, le planificateur planifie, l\'
 
 // --- Issues non nominales : exception du fil au moment de l'issue (constats de revue 2, 3, 4, 6) ---
 
-const exceptionDe = (w: Monde, l: { id: number }): ExceptionEnvoi | undefined => w.exceptions.find((e) => e.cle === `envoi:${l.id}`);
+// Clé par épisode : le Message-ID de la ligne est neuf à chaque planification (une ligne reprise garde son id).
+const exceptionDe = (w: Monde, l: { messageId: string }): ExceptionEnvoi | undefined => w.exceptions.find((e) => e.cle === `envoi:${l.messageId}`);
 
 describe('issue non nominale : une exception du fil au moment même, jamais un silence', () => {
   it('annulation sans envoi : t1_apres_enlevement, destinataire refusé ou changé, prénom illisible, message introuvable, rendu refusé', async () => {
@@ -975,6 +1001,51 @@ describe('issue non nominale : une exception du fil au moment même, jamais un s
     assert.equal(v.exceptions.length, 1);
   });
 
+  it('issue et exception dans la même transaction : l\'exception ne s\'écrit pas, la ligne reste prevu (jamais ambigu ou echec sans exception) ; la réconciliation la reprend', async () => {
+    for (const [nom, panne] of [
+      ['ambigu', () => { throw new TypeError('coupé'); }],
+      ['refus sûr', () => { throw new ErreurGmail(400, 'refus', 'invalidArgument'); }],
+    ] as const) {
+      const w = monde();
+      const l = await planifie(w, 'a');
+      w.surEnvoi.f = async () => panne();
+      const vraie = w.depot.exception;
+      w.depot.exception = async () => { throw new Error('base coupée'); };
+      await assert.rejects(w.ecriture.executerDus(), /base coupée/, nom);
+      assert.equal(l.statut, 'prevu', `${nom} : sans exception, l'issue n'est pas écrite`);
+      w.depot.exception = vraie;
+      w.fils.a = filClient('a');
+      await creerEcartExecution(w).reconcilier();
+      // Le refus sûr aussi : rien ne prouve plus qu'il n'est pas parti, la ligne `prevu` est lue comme une intention sans résultat.
+      assert.deepEqual([l.statut, exceptionDe(w, l)?.motif], ['ambigu', 'ecriture_ambigue_jamais_de_renvoi'], nom);
+    }
+  });
+
+  it('exception par épisode : une ligne reprise (même id) puis annulée de nouveau garde la première exception', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a', 'T6', { fil: filClient('a', [], { de: 'autre@exemple.test' }) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail], ['annule', 'destinataire_change']);
+    const premiere = l.messageId;
+    w.fils.a = filClient('a', [], { entetes: {} });
+    await w.planifier(contexte('a', sortie('T6')));
+    assert.notEqual(l.messageId, premiere);
+    await creerEcartExecution(w).executerDus();
+    assert.deepEqual([l.statut, l.detail], ['annule', 'message_id_client_absent']);
+    assert.deepEqual(w.exceptions.map((e) => e.motif).sort(), ['envoi_annule_destinataire_change', 'envoi_annule_message_id_client_absent']);
+    assert.equal(new Set(w.exceptions.map((e) => e.cle)).size, 2);
+  });
+
+  it('demandeur non haché à la décision (formulaire sans Reply-To) : le destinataire n\'est comparé à rien, l\'envoi est annulé (fermé par défaut) avec exception', async () => {
+    const w = monde();
+    w.fils.a = filClient('a', [], { de: 'autre@inconnu.test' });
+    await w.planifier(contexte('a', sortie('T6'), { demandeurHache: null }));
+    await w.ecriture.executerDus();
+    const l = w.envois[0]!;
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'destinataire_non_verifie', 0]);
+    assert.equal(exceptionDe(w, l)?.motif, 'envoi_annule_destinataire_non_verifie');
+  });
+
   it('une ligne non replanifiée (déjà échouée, même fil et même modèle) : exception envoi_non_replanifie, rien n\'est envoyé', async () => {
     const w = monde();
     const l = await planifie(w, 'a');
@@ -1002,24 +1073,41 @@ describe('issue non nominale : une exception du fil au moment même, jamais un s
 });
 
 describe('dépôt réel : exception et report écrits par les vraies requêtes', () => {
-  // Faux client : consigne les insertions et mises à jour ; chaque requête rend un id, la transaction passe son faux client.
-  function fauxDb() {
+  // Faux client : consigne les insertions et mises à jour. La transaction passe un client DISTINCT : ce qu'elle écrit est défait si elle
+  // échoue ; ce qu'on écrit sur le client lui-même (hors transaction) va dans `directs` et n'est jamais défait (comme Postgres).
+  function fauxDb(o: { insertEchoue?: unknown } = {}) {
     const ecrits: { table: unknown; valeurs: Record<string, unknown> }[] = [];
     const maj: Record<string, unknown>[] = [];
-    const tx = {
+    const directs: unknown[] = [];
+    const conflits: unknown[] = []; // tables dont l'insertion a posé onConflictDoNothing
+    const client = (ecrire: (e: { table: unknown; valeurs: Record<string, unknown> } | Record<string, unknown>) => void) => ({
       insert: (table: unknown) => ({
         values: (valeurs: Record<string, unknown>) => {
-          ecrits.push({ table, valeurs });
+          if (table === o.insertEchoue) throw new Error('base coupée');
+          ecrire({ table, valeurs });
           const fin = { returning: async () => [{ id: 1 }] };
-          return { onConflictDoNothing: async () => undefined, onConflictDoUpdate: () => fin };
+          return { onConflictDoNothing: async () => void conflits.push(table), onConflictDoUpdate: () => fin };
         },
       }),
       update: () => ({ set: (v: Record<string, unknown>) => {
-        maj.push(v);
+        ecrire(v);
         return { where: () => ({ returning: async () => [{ reports: 2 }] }) };
       } }),
+    });
+    const tx = client((e) => ('table' in e ? ecrits.push(e) : maj.push(e)));
+    const direct = client((e) => void directs.push(e));
+    // Une transaction qui échoue défait ses écritures (comme Postgres).
+    const transaction = async (f: (t: typeof tx) => Promise<unknown>) => {
+      const [e, m] = [ecrits.length, maj.length];
+      try {
+        return await f(tx);
+      } catch (err) {
+        ecrits.length = e;
+        maj.length = m;
+        throw err;
+      }
     };
-    return { db: { ...tx, transaction: async (f: (t: typeof tx) => Promise<unknown>) => f(tx) }, ecrits, maj };
+    return { db: { ...direct, transaction }, ecrits, maj, directs, conflits };
   }
 
   it('exception : une ligne decisions de route exception à la clé du fil, sans n° extrait, par enregistrerDecision', async () => {
@@ -1031,6 +1119,30 @@ describe('dépôt réel : exception et report écrits par les vraies requêtes',
       ['envoi:12', 'v1', 7, 'f', 'exception', 'exception', 'envoi_refuse', []],
     );
     assert.ok(f.ecrits.some((e) => e.table === filsTable), 'le fil existe avant la décision (clé étrangère)');
+    assert.deepEqual(f.conflits, [filsTable], 'le fil existe déjà presque toujours : onConflictDoNothing, sinon la clé primaire lève');
+  });
+
+  it('issue et exception : une seule transaction ; si la décision `exception` échoue, l\'issue de la ligne est défaite', async () => {
+    const e: ExceptionEnvoi = { cle: 'envoi:<x>', filId: 'f', motif: 'ecriture_ambigue_jamais_de_renvoi', regle: '§6', urgente: true, demandeurHache: null };
+    const bon = fauxDb();
+    await depotReel(bon.db as never, 7, 'v1').issueEtException(5, { statut: 'ambigu', detail: 'ambigu:x' }, e);
+    assert.deepEqual([bon.maj.length, bon.maj[0]!.statut, bon.ecrits.some((x) => x.table === decisionsTable)], [1, 'ambigu', true]);
+    assert.deepEqual(bon.directs, [], 'rien ne passe par le client hors transaction');
+    const bonTicket = fauxDb();
+    await depotReel(bonTicket.db as never, 7, 'v1').issueTicketEtException(3, { statut: 'ambigu' }, e);
+    assert.deepEqual([bonTicket.maj.length, bonTicket.ecrits.some((x) => x.table === decisionsTable), bonTicket.directs], [1, true, []]);
+    const bonAnnul = fauxDb();
+    await depotReel(bonAnnul.db as never, 7, 'v1').annulerEtException(5, 'destinataire_change', e);
+    assert.deepEqual([bonAnnul.maj.length, bonAnnul.maj[0]!.statut, bonAnnul.ecrits.some((x) => x.table === decisionsTable), bonAnnul.directs], [1, 'annule', true, []]);
+    const annulEchoue = fauxDb({ insertEchoue: decisionsTable });
+    await assert.rejects(depotReel(annulEchoue.db as never, 7, 'v1').annulerEtException(5, 'x', e), /base coupée/);
+    assert.equal(annulEchoue.maj.length, 0, 'l\'annulation n\'est pas écrite sans son exception');
+    const mauvais = fauxDb({ insertEchoue: decisionsTable });
+    await assert.rejects(depotReel(mauvais.db as never, 7, 'v1').issueEtException(5, { statut: 'ambigu' }, e), /base coupée/);
+    assert.equal(mauvais.maj.length, 0, 'l\'issue n\'est pas écrite sans son exception');
+    const ticket = fauxDb({ insertEchoue: decisionsTable });
+    await assert.rejects(depotReel(ticket.db as never, 7, 'v1').issueTicketEtException(3, { statut: 'ambigu' }, e), /base coupée/);
+    assert.equal(ticket.maj.length, 0);
   });
 
   it('report : le nouveau compte de la ligne rendu par la requête, zéro si la ligne n\'est plus planifie', async () => {
@@ -1051,14 +1163,16 @@ describe('tickets F1 sans e-mail : exception du fil, urgente si le ticket est pe
     w.surTicket.f = async () => {
       throw new ErreurFuturlog(200, 'refusé', 'E_UNKNOWN_ERROR', 5);
     };
-    await w.planifier(decisionF1(w, 'f1'));
-    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [['ticket:1', 'ticket_refuse', false]]);
+    const dRefus = decisionF1(w, 'f1');
+    await w.planifier(dRefus);
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [[`ticket:1:${dRefus.decisionId}`, 'ticket_refuse', false]]);
     const v = monde();
     v.surTicket.f = async () => {
       throw new ErreurFuturlog(0, 'coupé', 'ticket_ambigu');
     };
-    await v.planifier(decisionF1(v, 'f1'));
-    assert.deepEqual(v.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [['ticket:1', 'ecriture_futurlog_ambigue', true]]);
+    const dAmbigu = decisionF1(v, 'f1');
+    await v.planifier(dAmbigu);
+    assert.deepEqual(v.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [[`ticket:1:${dAmbigu.decisionId}`, 'ecriture_futurlog_ambigue', true]]);
     const dejaDecision = decisionF1(v, 'f1');
     await v.planifier(dejaDecision);
     assert.deepEqual(v.exceptions.at(-1)!.motif, 'ticket_deja_ligne');
@@ -1082,12 +1196,11 @@ describe('tickets F1 sans e-mail : exception du fil, urgente si le ticket est pe
     assert.deepEqual(v.exceptions.map((e) => e.motif), ['ticket_reglages_fermes']);
   });
 
-  it('ticket créé puis e-mail T2 jamais parti (annulé : no-reply, nouveau message ; refus certain ; ambigu) : exception urgente « ticket ouvert, e-mail à faire »', async () => {
+  it('ticket créé puis e-mail T2 jamais parti (annulé : no-reply, nouveau message ; refus certain) : exception urgente « ticket ouvert, e-mail à faire »', async () => {
     const issues: [string, (w: Monde) => void][] = [
       ['no-reply', (w) => { w.fils.f1 = filClient('f1', [], { de: 'no-reply@exemple.test' }); }],
       ['nouveau message', (w) => { w.fils.f1!.messages.push(message({ id: 'f1-c2', date: '2026-11-10T09:00:00Z' })); }],
       ['refus 400', (w) => { w.surEnvoi.f = async () => { throw new ErreurGmail(400, 'refus', 'invalidArgument'); }; }],
-      ['ambigu', (w) => { w.surEnvoi.f = async () => { throw new TypeError('coupé'); }; }],
     ];
     for (const [nom, panne] of issues) {
       const w = monde();
@@ -1096,8 +1209,167 @@ describe('tickets F1 sans e-mail : exception du fil, urgente si le ticket est pe
       panne(w);
       await w.ecriture.executerDus();
       assert.equal(w.envois[0]!.statut === 'envoye', false, nom);
-      assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [['envoi:1', 'ticket_ouvert_email_a_faire', true]], nom);
+      assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [[`envoi:${w.envois[0]!.messageId}`, 'ticket_ouvert_email_a_faire', true]], nom);
     }
+  });
+
+  it('ticket créé puis e-mail T2 PEUT-ÊTRE parti (Gmail ambigu, ou processus coupé : prevu sans résultat) : jamais « e-mail à faire », exception urgente « ne pas renvoyer »', async () => {
+    const w = monde();
+    await w.planifier(decisionF1(w, 'f1'));
+    w.surEnvoi.f = async () => { throw new TypeError('coupé'); };
+    await w.ecriture.executerDus();
+    assert.equal(w.envois[0]!.statut, 'ambigu');
+    assert.deepEqual(w.exceptions.map((e) => [e.motif, e.urgente, e.regle]), [['ecriture_ambigue_jamais_de_renvoi', true, '§6 Gmail ambigu']]);
+    assert.equal(w.ecriture.comptes.exception_envoi, 1);
+    const v = monde();
+    await v.planifier(decisionF1(v, 'f1'));
+    Object.assign(v.envois[0]!, { statut: 'prevu' });
+    const depuis: unknown[] = [];
+    const issueEtException = v.depot.issueEtException;
+    v.depot.issueEtException = (id, i, e, d) => (depuis.push(d), issueEtException(id, i, e, d));
+    await v.ecriture.reconcilier();
+    assert.equal(v.envois[0]!.statut, 'ambigu');
+    assert.deepEqual(depuis, [['prevu']], 'la réconciliation n\'écrase que la ligne encore prevu');
+    assert.equal(v.ecriture.comptes.exception_envoi, 1);
+    assert.deepEqual(v.exceptions.map((e) => [e.motif, e.urgente]), [['ecriture_ambigue_jamais_de_renvoi', true]]);
+  });
+
+  it('ticket créé, puis la planification échoue en base (apresDecision) : exception urgente « e-mail à faire » écrite, l\'erreur remonte', async () => {
+    const w = monde();
+    w.depot.planifier = async () => { throw new Error('base coupée'); };
+    const d = decisionF1(w, 'f1');
+    await assert.rejects(w.planifier(d), /base coupée/);
+    assert.equal(w.tickets[0]!.statut, 'cree');
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente, e.filId]), [[`ticket:1:${d.decisionId}`, 'ticket_ouvert_email_a_faire', true, 'f1']]);
+  });
+
+  it('ticket créé, puis son issue `cree` ne s\'écrit pas : exception urgente « e-mail à faire », l\'erreur remonte', async () => {
+    const w = monde();
+    const issue = w.depot.issueTicket;
+    w.depot.issueTicket = async (id, i) => {
+      if (i.statut === 'cree') throw new Error('base coupée');
+      return issue(id, i);
+    };
+    const d = decisionF1(w, 'f1');
+    await assert.rejects(w.planifier(d), /base coupée/);
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [[`ticket:1:${d.decisionId}`, 'ticket_ouvert_email_a_faire', true]]);
+  });
+
+  it('décision d\'envoi sans ticket dont la planification échoue en base : exception non urgente, jamais un silence', async () => {
+    const w = monde();
+    w.fils.f = filClient('f');
+    w.depot.planifier = async () => { throw new Error('base coupée'); };
+    const d = contexte('f', sortie('T6'));
+    await assert.rejects(w.planifier(d), /base coupée/);
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente, e.regle]), [[`decision:${d.decisionId}`, 'planification_en_echec', false, '§6']]);
+  });
+
+  it('accès Futurlog refusé : une seule exception (celle du ticket), pas une seconde de planification', async () => {
+    const w = monde();
+    w.surTicket.f = async () => { throw new ErreurAuthFuturlog(401, 'clé refusée', 'HTTP_401'); };
+    await assert.rejects(w.planifier(decisionF1(w, 'f1')), ErreurAuthFuturlog);
+    assert.equal(w.exceptions.length, 1);
+  });
+
+  it('ticket F1 créé mais la ligne T2 n\'est pas replanifiable (T2 déjà en echec sur le fil) : exception urgente « e-mail à faire », pas envoi_non_replanifie', async () => {
+    const w = monde();
+    w.fils.f1 = filClient('f1');
+    await w.planifier(contexte('f1', sortie('T2')));
+    w.surEnvoi.f = async () => { throw new ErreurGmail(429, 'quota', 'rateLimitExceeded'); };
+    await w.ecriture.executerDus();
+    assert.equal(w.envois[0]!.statut, 'echec');
+    w.exceptions.length = 0;
+    const d = decisionF1(w, 'f1');
+    await w.planifier(d);
+    assert.equal(w.tickets[0]!.statut, 'cree');
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [[`ticket:1:${d.decisionId}`, 'ticket_ouvert_email_a_faire', true]]);
+  });
+
+  it('ticket prevu d\'un passage coupé (appel Futurlog sans résultat) : réconciliation = ambigu et exception urgente ecriture_futurlog_ambigue, une seule fois', async () => {
+    const w = monde();
+    w.tickets.push({ id: 4, commande: '#15400', codeAction: 'F1', statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, filId: 'f1', decisionId: 9 });
+    await w.ecriture.reconcilier();
+    assert.deepEqual([w.tickets[0]!.statut, w.tickets[0]!.detail, w.ecriture.comptes.ticket_prevu_sans_resultat], ['ambigu', 'intention_sans_resultat', 1]);
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente, e.filId]), [['ticket:4:9:reconcilie', 'ecriture_futurlog_ambigue', true, 'f1']]);
+    await creerEcartExecution(w).reconcilier();
+    assert.equal(w.exceptions.length, 1);
+  });
+
+  it('ticket prevu : si l\'exception ne s\'écrit pas, le ticket reste prevu (même transaction), repris au passage suivant', async () => {
+    const w = monde();
+    w.tickets.push({ id: 4, commande: '#15400', codeAction: 'F1', statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, filId: 'f1', decisionId: 9 });
+    const vraie = w.depot.exception;
+    w.depot.exception = async () => { throw new Error('base coupée'); };
+    await assert.rejects(w.ecriture.reconcilier(), /base coupée/);
+    assert.equal(w.tickets[0]!.statut, 'prevu');
+    w.depot.exception = vraie;
+    await creerEcartExecution(w).reconcilier();
+    assert.deepEqual([w.tickets[0]!.statut, w.exceptions.length], ['ambigu', 1]);
+  });
+
+  it('annulation d\'un envoi : l\'exception s\'écrit dans la même transaction que l\'annulation ; si elle échoue, la ligne reste planifie (reprise au passage suivant)', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [], { de: 'no-reply@exemple.test' }) });
+    const vraie = w.depot.exception;
+    w.depot.exception = async () => { throw new Error('base coupée'); };
+    await assert.rejects(w.ecriture.executerDus(), /base coupée/);
+    assert.deepEqual([l.statut, l.detail], ['planifie', null]);
+    w.depot.exception = vraie;
+    await creerEcartExecution(w).executerDus();
+    assert.deepEqual([l.statut, w.exceptions.map((e) => [e.motif, e.regle])], ['annule', [['envoi_annule_destinataire_refuse:destinataire_sans_reponse', '§6']]]);
+    assert.deepEqual([w.ecriture.comptes.envoi_annule, w.ecriture.comptes.exception_envoi], [undefined, undefined], 'les compteurs sont ceux du passage qui écrit (le premier a échoué)');
+  });
+
+  it('ticket F1 en échec : l\'issue du ticket s\'écrit avec son exception ; si l\'exception échoue, le ticket reste prevu (la réconciliation le reprend)', async () => {
+    for (const [erreur, statut] of [[new ErreurFuturlog(0, 'coupé', 'ticket_ambigu'), 'ambigu'], [new ErreurFuturlog(200, 'refusé', 'E_UNKNOWN_ERROR', 5), 'echec']] as const) {
+      const w = monde();
+      w.surTicket.f = async () => { throw erreur; };
+      w.depot.exception = async () => { throw new Error('base coupée'); };
+      await assert.rejects(w.planifier(decisionF1(w, 'f1')), /base coupée/, statut);
+      assert.equal(w.tickets[0]!.statut, 'prevu', `${statut} : issue non écrite sans son exception`);
+    }
+  });
+
+  it('un ticket dont l\'issue `cree` ne s\'écrit pas puis repris par la réconciliation : deux exceptions, l\'urgente « e-mail à faire » n\'est pas écrasée', async () => {
+    const w = monde();
+    const issue = w.depot.issueTicket;
+    w.depot.issueTicket = async (id, i) => {
+      if (i.statut === 'cree') throw new Error('base coupée');
+      return issue(id, i);
+    };
+    const d = decisionF1(w, 'f1');
+    await assert.rejects(w.planifier(d), /base coupée/);
+    await creerEcartExecution(w).reconcilier();
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif]), [[`ticket:1:${d.decisionId}`, 'ticket_ouvert_email_a_faire'], [`ticket:1:${d.decisionId}:reconcilie`, 'ecriture_futurlog_ambigue']]);
+  });
+
+  it('ticket `cree` sans ligne envois ni exception (processus coupé après l\'issue, avant la planification) : exception urgente au passage suivant, une seule fois', async () => {
+    const w = monde();
+    const planifier = w.depot.planifier;
+    const exception = w.depot.exception;
+    w.depot.planifier = async () => { throw new Error('base coupée'); };
+    w.depot.exception = async () => { throw new Error('base coupée'); };
+    const d = decisionF1(w, 'f1');
+    await assert.rejects(w.planifier(d), /base coupée/);
+    assert.deepEqual([w.tickets[0]!.statut, w.exceptions.length, w.ecriture.comptes.exception_non_ecrite], ['cree', 0, 1]);
+    w.depot.planifier = planifier;
+    w.depot.exception = exception; // la base répond de nouveau
+    const suivant = creerEcartExecution(w);
+    await suivant.reconcilier();
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente, e.filId]), [[`ticket:1:${d.decisionId}`, 'ticket_ouvert_email_a_faire', true, 'f1']]);
+    assert.deepEqual([suivant.comptes.ticket_cree_sans_email, suivant.comptes.exception_envoi], [1, 1]);
+    await creerEcartExecution(w).reconcilier();
+    assert.equal(w.exceptions.length, 1, 'rien de plus au passage d\'après');
+  });
+
+  it('décision F1 sans demandeur haché : refusée à la planification, aucun ticket ouvert dehors, exception du fil', async () => {
+    const w = monde();
+    w.fils.f1 = filClient('f1');
+    const d = contexte('f1', sortie('T2', { actions: ['F1'] }), { expeditions: [expedition], demandeurHache: null });
+    await w.planifier(d);
+    assert.deepEqual([w.ticketsCrees.length, w.tickets.length, w.envois.length], [0, 0, 0]);
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [[`decision:${d.decisionId}`, 'demandeur_non_verifie', false]]);
+    assert.equal(w.ecriture.comptes.envoi_non_planifie_demandeur, 1);
   });
 });
 

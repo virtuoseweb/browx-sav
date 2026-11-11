@@ -62,6 +62,13 @@
   - [ ] Avant le 10/03/2028 : l'en-tête `X-GitHub-Api-Version: 2022-11-28` des trois tâches est déprécié, le mettre à jour.
 - [ ] Avant d'activer `envoi_actif` : revue ciblée des correctifs du chemin d'écriture (`jobs/actions.ts` : exceptions, reports, péremption ;
   ordre `executerDusSousControle` dans `jobs/passage.ts`), relus par aucun relecteur après correction (2026-11-11). 48 mutants rejoués sur l'arbre final, tous tués.
+- [ ] Décisions de Simon (2026-11-11, revue du chemin d'écriture), à appliquer dans `jobs/actions.ts` et `store/db.ts` :
+  - 429 de Gmail à l'envoi (rien n'est parti) : attente de quota (Retry-After, sinon 61 s) et nouvel essai dans le même passage, comme les lectures ;
+    toujours refusé : le passage arrête ses envois, les lignes restent `planifie` (la table `envois` est la file) et repartent au passage suivant ; alerte si une ligne attend plus d'un jour ouvré.
+  - Application, vue client (Simon) : un même client vu comme dans un CRM, tous ses dossiers et commandes réunis ; relier aussi deux adresses d'un même client par le client Shopify de la commande (phase 5).
+  - Objectif : traiter 100 % des demandes (≈ 40 par jour selon Brow.X), pas 10. Plafond par passage = frein d'urgence à 60 (`PLAFOND_ENVOIS_DEFAUT`) ; la sûreté vient du disjoncteur.
+  - Doublon (même demandeur, même commande) : un envoi `planifie` compte déjà, une seule réponse ; deux commandes restent deux dossiers.
+  - Fil qui bouge avant l'envoi : réponse automatique ignorée (l'envoi part), rebond = annulation et exception, vrai message client = annulation, traité au passage suivant.
 - [ ] Simon : un 429 de Gmail à l'envoi est traité comme un refus sûr (`echec`, jamais réessayé), alors que la leçon d'`AGENTS.md` sur le quota
   demande de réessayer : report de type A (C1) proposé. Aussi : péremption à 3 jours, exception au 3e report ; C9 (état de commande relu à l'envoi) non fait.
 - [x] Test de performance « 500 Ko de HTML » (`connectors/gmail.test.ts`) : échec en CI (211 ms) sur 066e40d ; meilleur de 3 mesures (2026-11-11).

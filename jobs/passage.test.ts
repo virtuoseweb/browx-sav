@@ -24,12 +24,38 @@ import {
   ECHECS_MAX, ErreurArret, FICHIERS_DECISIFS, PLAFOND_FILS, VARIABLES, choisirFils, clotureDuPassage, creneauParis, estArret, executerPassage,
   clorePuisControler, lireConfig, fichiersDeVersion, lireMode, lireRejeu, modeDuPassage, resumeMarkdown, versionDuRouteur,
 } from './passage.ts';
+import * as passageModule from './passage.ts';
 import { creerApresDecision } from './brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
 import type { ContexteDecision, Sources, Stockage } from './passage.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins'; // lue à l'appel de hacherDemandeur
+
+describe('passage planifié en doublon dans un même créneau (cron-job.org puis cron GitHub) : le second ne passe pas', () => {
+  const debut = (iso: string): Date => new Date(iso);
+  // Mardi 10 novembre 2026, UTC+1 : 11 h 07 Paris = 10:07Z, 16 h 07 = 15:07Z.
+  it('un passage planifié réussi du même créneau, le même jour (heure de Paris) : refus ; autre créneau, autre jour ou aucun : passage', () => {
+    const maintenant = debut('2026-11-10T10:40:00Z');
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-10T10:07:00Z')], maintenant), true);
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-10T15:07:00Z')], maintenant), false, 'le créneau de 16 h ne bloque pas celui de 11 h');
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-09T10:07:00Z')], maintenant), false, 'la veille à la même heure');
+    assert.equal(passageModule.creneauDejaPasse([], maintenant), false);
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-09T10:07:00Z'), debut('2026-11-10T10:07:00Z')], maintenant), true);
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-10T15:07:00Z')], debut('2026-11-10T15:40:00Z')), true);
+  });
+
+  it('hors créneau (13 h 40 Paris), même jour : jamais « déjà passé » (le créneau nul ne ressemble à aucun autre)', () => {
+    assert.equal(passageModule.creneauDejaPasse([debut('2026-11-10T12:30:00Z')], debut('2026-11-10T12:40:00Z')), false);
+  });
+
+  it('la lecture des passages planifiés remonte de deux jours exactement, et main s\'en sert', () => {
+    const maintenant = debut('2026-11-10T10:40:00Z');
+    assert.equal(passageModule.debutFenetrePlanifies(maintenant).toISOString(), '2026-11-08T10:40:00.000Z');
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    assert.match(source.slice(source.indexOf('async function main(')), /requetePassagesPlanifies\(base\.db, debutFenetrePlanifies\(maintenant\)\)/);
+  });
+});
 
 describe('creneauParis : deux crons UTC par créneau, un seul retenu', () => {
   it('heure d\'été puis heure d\'hiver (25 octobre 2026)', () => {
@@ -97,10 +123,13 @@ describe('lireConfig', () => {
     assert.doesNotMatch(yml, /run: node store\/migrer\.ts|name: Migrations/);
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    const ordre = ['creneauParis(', 'verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', 'modeDuPassage(choix, () => lireModeCron(base.db))', 'lireModesFlux(base.db)', 'demarrerPassage(base.db, mode)']
+    const ordre = ['creneauParis(', 'verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', 'creneauDejaPasse(', 'modeDuPassage(choix, () => lireModeCron(base.db))', 'lireModesFlux(base.db)', 'demarrerPassage(base.db, mode, planifie)']
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((a, b) => a - b), ordre);
+    // Le passage forcé à la main n'est ni refusé ni marqué planifié (il ne bloque pas le passage planifié du créneau).
+    assert.match(main, /const planifie = choix === 'cron' && !force;/);
+    assert.match(main, /if \(planifie && creneauDejaPasse\(/);
   });
 
   it('mode manuel : ombre par défaut ; brouillon ou envoi par --mode ou l\'entrée du workflow ; vide = absent ; inconnu refusé', () => {
@@ -1052,9 +1081,9 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     assert.match(main, /executerPassage\([^;]*\bmode, modesFlux, apresDecision,/);
     assert.match(main, /ecriture = mode === 'envoi' && rejeu === null \? await ecritureReelle\(/);
     assert.match(main, /if \(rejeu !== null && choix === 'envoi'\) throw new Error\('rejeu : mode envoi refusé/);
-    // Ordre : réconciliation et envois dus avant les lectures du passage, planification dans apresDecision, puis le contrôle du disjoncteur
+    // Ordre : réconciliation, contrôle et envois dus (debutDePassage) avant les lectures du passage, planification dans apresDecision, puis le contrôle du disjoncteur
     // et seulement après lui les envois dus (executerDusSousControle, jobs/disjoncteur.test.ts), avant la clôture.
-    const ordre = ['await ecriture?.reconcilier()', 'await ecriture?.executerDus()', 'await executerPassage(', 'await executerDusSousControle(ecriture, () => controleAvantEnvoi(',
+    const ordre = ['await debutDePassage(ecriture, () => controleAvantEnvoi(', 'await executerPassage(', 'await executerDusSousControle(ecriture, () => controleAvantEnvoi(',
       'bilan.comptes = {']
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
