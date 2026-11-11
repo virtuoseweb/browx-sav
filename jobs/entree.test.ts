@@ -7,7 +7,7 @@ import { router } from '../core/route.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
-  analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes,
+  SANS_ETAT_STOCKE, analyserFil, historiqueDesEnvois, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes,
   authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
@@ -503,7 +503,7 @@ const suivi: SortieClassifieur = {
 function base(f: FilAnalyse) {
   return {
     fil: f, maintenant: MAINTENANT, passage: '11h' as const, rang: 1, A: null, B: null, commandes: {}, autresCommandes: [],
-    doublons: { autresFils: 0, elu: true }, numerosConnusBase: [] as string[],
+    doublons: { autresFils: 0, elu: true }, numerosConnusBase: [] as string[], stocke: SANS_ETAT_STOCKE,
   };
 }
 
@@ -522,6 +522,27 @@ describe('construireEntree : Entree prudente', () => {
     assert.equal(e.contexte.plafondParPassage, null);
     assert.equal(e.fil.modeleDejaEnvoye, null);
     assert.equal(e.fil.envoiAmbigu, null);
+  });
+
+  it('état stocké : envois, tickets et plafond passés tels quels ; un envoi tenté du fil devient envoiAmbigu sans message constaté', () => {
+    const stocke = {
+      plafondParPassage: 10, historiqueEnvois: [{ modele: 'T1', ilYaJours: 2 }], modeleDejaEnvoye: 'T9', envoiTente: true,
+      ticketF1: 'ambigu' as const, ticketF1Ouvert: true,
+    };
+    const e = construireEntree({ ...base(retenu(fil(msg({})))), stocke });
+    assert.deepEqual([e.contexte.plafondParPassage, e.contexte.ticketF1, e.contexte.ticketF1Ouvert], [10, 'ambigu', true]);
+    assert.deepEqual(e.historiqueEnvois, [{ modele: 'T1', ilYaJours: 2 }]);
+    assert.equal(e.fil.modeleDejaEnvoye, 'T9');
+    assert.deepEqual(e.fil.envoiAmbigu, { messageSortantDansFil: false }); // prudent : exception, jamais le silence
+    assert.equal(construireEntree({ ...base(retenu(fil(msg({})))), stocke: { ...stocke, envoiTente: false } }).fil.envoiAmbigu, null);
+    assert.deepEqual(SANS_ETAT_STOCKE, {
+      plafondParPassage: null, historiqueEnvois: [], modeleDejaEnvoye: null, envoiTente: false, ticketF1: null, ticketF1Ouvert: false,
+    });
+  });
+
+  it('historique des envois : code du message, jours écoulés depuis l\'envoi (fractionnaires)', () => {
+    const le = new Date(MAINTENANT.getTime() - 6.5 * 86_400_000);
+    assert.deepEqual(historiqueDesEnvois([{ codeMessage: 'T3', statut: 'envoye', le }], MAINTENANT), [{ modele: 'T3', ilYaJours: 6.5 }]);
   });
 
   it('suivi clair, commande expédiée depuis 5 jours ouvrés : sans preuve d\'identité, exception et non réclamation', () => {

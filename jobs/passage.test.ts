@@ -10,12 +10,19 @@ import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import type { EtatFil, SortieClassifieur } from '../core/route/types.ts';
-import { fusionnerObservation, hacherDemandeur } from '../store/db.ts';
-import type { DecisionEntree, EtatDuFil } from '../store/db.ts';
+import {
+  ENVOIS_LUS, FLUX, fluxDeRoute, fusionnerObservation, hacherDemandeur, lireModeCron, modeDeValeur, modeEffectif, modesFluxDeLignes,
+  resumerEnvoisDuFil, resumerTicketsF1,
+} from '../store/db.ts';
+import { MODES_PASSAGE } from '../store/schema.ts';
+import type { ModePassage } from '../store/schema.ts';
+import { ROUTES } from '../core/route/types.ts';
+import type { StatutEnvoi, StatutTicket } from '../store/schema.ts';
+import type { DecisionEntree, Db, EtatDuFil } from '../store/db.ts';
 import type { PaireObservation } from './entree.ts';
 import {
   ECHECS_MAX, ErreurArret, FICHIERS_DECISIFS, PLAFOND_FILS, VARIABLES, choisirFils, clotureDuPassage, creneauParis, estArret, executerPassage,
-  lireConfig, fichiersDeVersion, lireMode, lireRejeu, resumeMarkdown, versionDuRouteur,
+  lireConfig, fichiersDeVersion, lireMode, lireRejeu, modeDuPassage, resumeMarkdown, versionDuRouteur,
 } from './passage.ts';
 import { creerApresDecision } from './brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
@@ -67,11 +74,11 @@ describe('lireConfig', () => {
   });
 
   const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
-  it('workflow : nom « Passage du service », la description du mode brouillon dit ce qu\'il fait', () => {
+  it('workflow : nom « Passage du service », la description du mode dit ce qu\'il fait (plafond par flux, envoi sans envoi branché)', () => {
     const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
     assert.match(yml, /^name: Passage du service$/m);
     assert.doesNotMatch(yml, /ne crée encore aucun brouillon/);
-    assert.match(yml, /description: 'Mode du passage \(brouillon : crée des brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\)'$/m);
+    assert.match(yml, /description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N \(ombre si absent\)\. brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\. envoi : aucun envoi branché encore, les flux réglés en brouillon reçoivent leurs brouillons'$/m);
   });
 
   it('les noms couvrent ceux du workflow', () => {
@@ -88,20 +95,44 @@ describe('lireConfig', () => {
     assert.doesNotMatch(yml, /run: node store\/migrer\.ts|name: Migrations/);
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    const ordre = ['creneauParis(', 'verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', 'demarrerPassage('].map((x) => main.indexOf(x));
+    const ordre = ['creneauParis(', 'verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', 'modeDuPassage(choix, () => lireModeCron(base.db))', 'lireModesFlux(base.db)', 'demarrerPassage(base.db, mode)']
+      .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((a, b) => a - b), ordre);
   });
 
-  it('mode : ombre par défaut et toujours au cron planifié ; brouillon par --mode ou l\'entrée du workflow', () => {
+  it('mode manuel : ombre par défaut ; brouillon ou envoi par --mode ou l\'entrée du workflow ; vide = absent ; inconnu refusé', () => {
     assert.equal(lireMode([], {}), 'ombre');
+    assert.equal(lireMode([], { PASSAGE_MODE: '' }), 'ombre');
     assert.equal(lireMode(['--mode', 'brouillon'], {}), 'brouillon');
     assert.equal(lireMode(['--mode=brouillon'], {}), 'brouillon');
     assert.equal(lireMode([], { PASSAGE_MODE: 'brouillon' }), 'brouillon');
-    assert.equal(lireMode(['--mode', 'brouillon'], { GITHUB_EVENT_NAME: 'schedule', PASSAGE_MODE: 'brouillon' }), 'ombre');
-    assert.throws(() => lireMode(['--mode', 'envoi'], {}), /mode inconnu/);
-    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon/);
-    assert.match(yml, /PASSAGE_MODE: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.mode \|\| 'ombre' \}\}/);
+    assert.equal(lireMode(['--mode', 'envoi'], {}), 'envoi');
+    assert.equal(lireMode([], { PASSAGE_MODE: 'envoi' }), 'envoi');
+    for (const v of ['cron', 'Envoi', 'ombre ']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu \(ombre, brouillon ou envoi\)$/, v);
+    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon\n\s+- envoi\n\s+default: ombre/);
+    // Le cron ne reçoit plus de mode du workflow : il lit mode_cron en base.
+    assert.match(yml, /PASSAGE_MODE: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.mode \|\| '' \}\}/);
+  });
+
+  it('cron : mode_cron lu en base, quoi que disent --mode et PASSAGE_MODE ; sans réglage = ombre ; manuel : aucune lecture', async () => {
+    const env = { GITHUB_EVENT_NAME: 'schedule', PASSAGE_MODE: 'envoi' };
+    assert.equal(lireMode(['--mode', 'envoi'], env), 'cron');
+    // Le vrai lecteur lireModeCron, sur une base factice qui rend la ligne mode_cron (aucune ligne : réglage absent).
+    const lus: string[] = [];
+    const base = (valeur: string | null) => () => lireModeCron({
+      select: () => ({ from: () => ({ where: async () => {
+        lus.push('mode_cron');
+        return valeur === null ? [] : [{ valeur }];
+      } }) }),
+    } as unknown as Db);
+    assert.equal(await modeDuPassage(lireMode(['--mode', 'envoi'], env), base(null)), 'ombre', 'cron sans réglage = ombre');
+    assert.equal(await modeDuPassage('cron', base('brouillon')), 'brouillon');
+    assert.equal(await modeDuPassage('cron', base('envoi')), 'envoi');
+    await assert.rejects(modeDuPassage('cron', base('oui')), /^Error: mode_cron : valeur inconnue$/);
+    assert.equal(lus.length, 4);
+    assert.equal(await modeDuPassage(lireMode(['--mode', 'brouillon'], {}), base('envoi')), 'brouillon');
+    assert.equal(lus.length, 4, 'lancement manuel : mode_cron non lu');
   });
 });
 
@@ -180,7 +211,10 @@ const expedition: ExpeditionFuturlog = {
 interface Faux {
   sources: Sources;
   stockage: Stockage;
-  appels: { classif: number; noms: string[]; requetes: string[]; lus: string[]; etats: [string, EtatFil][]; connus: string[] };
+  appels: {
+    classif: number; noms: string[]; requetes: string[]; lus: string[]; etats: [string, EtatFil][]; connus: string[];
+    recents: [string | null, string[]][]; tickets: string[][];
+  };
   enregistres: { d: DecisionEntree; etat: EtatFil | null }[];
   echecs: Map<string, number>;
   journal: string[];
@@ -193,10 +227,15 @@ interface OptionsFaux {
   lireFil?: (id: string) => Promise<FilGmail>;
   echecs?: Record<string, number>;
   connus?: string[];
+  // État stocké des envois et tickets réels : lignes du faux, filtrées comme store/db.ts (statuts lus, demandeur ou commande).
+  envois?: { filId: string; codeMessage: string; statut: StatutEnvoi; le: string; demandeurHache?: string | null; commande?: string | null }[];
+  tickets?: { commande: string; statut: StatutTicket }[];
 }
 
 function faux(fils: Record<string, FilGmail>, options: OptionsFaux = {}): Faux {
-  const appels = { classif: 0, noms: [] as string[], requetes: [] as string[], lus: [] as string[], etats: [] as [string, EtatFil][], connus: [] as string[] };
+  const appels: Faux['appels'] = { classif: 0, noms: [], requetes: [], lus: [], etats: [], connus: [], recents: [], tickets: [] };
+  const envois = (options.envois ?? []).map((e) => ({ ...e, le: new Date(e.le) }))
+    .filter((e) => (ENVOIS_LUS as readonly string[]).includes(e.statut)).sort((a, b) => b.le.getTime() - a.le.getTime());
   const enregistres: Faux['enregistres'] = [];
   const echecs = new Map(Object.entries(options.echecs ?? {}));
   const classifier = async (): Promise<ResultatClassifieur> => {
@@ -240,6 +279,15 @@ function faux(fils: Record<string, FilGmail>, options: OptionsFaux = {}): Faux {
         return options.connus ?? [];
       },
       autreCasSurCommande: async () => false,
+      envoisDuFil: async (filId) => resumerEnvoisDuFil(envois.filter((e) => e.filId === filId)),
+      envoisRecents: async (hache, commandes, depuis) => {
+        appels.recents.push([hache, commandes]);
+        return envois.filter((e) => e.le > depuis && ((hache !== null && e.demandeurHache === hache) || commandes.includes(e.commande ?? '')));
+      },
+      ticketF1: async (commandes) => {
+        appels.tickets.push(commandes);
+        return resumerTicketsF1((options.tickets ?? []).filter((t) => commandes.includes(t.commande)).map((t) => t.statut));
+      },
       observer: async (vues, instant) => new Map<string, PaireObservation>(vues.map((v) => [v.commande, { ancienne: null, nouvelle: fusionnerObservation(null, v, instant) }])),
       enregistrer: async (d, etat) => {
         enregistres.push({ d, etat });
@@ -543,8 +591,11 @@ describe('executerPassage', () => {
   it('point d\'extension : apresDecision reçoit l\'entrée, la sortie, l\'id et les données lues ; aucun effet par défaut', async () => {
     const f = faux({ humain: fils.humain!, client: fils.client! });
     const vus: ContexteDecision[] = [];
-    await executerPassage(f.sources, f.stockage, parametres(f, { mode: 'brouillon', apresDecision: async (c) => { vus.push(c); } }));
-    assert.deepEqual(vus.map((c) => [c.filId, c.decisionId, c.mode, c.sortie.motif]), [['humain', 1, 'brouillon', 'fil_humain'], ['client', 2, 'brouillon', 'commande_deja_traitee']]);
+    const tous = { flux_1: 'envoi', flux_2: 'envoi', flux_3: 'envoi', flux_4: 'envoi' } as const;
+    await executerPassage(f.sources, f.stockage, parametres(f, { mode: 'brouillon', modesFlux: tous, apresDecision: async (c) => { vus.push(c); } }));
+    // Mode transmis : le mode effectif ; route hors flux (exception) : ombre, même flux réglés au plus haut.
+    assert.deepEqual(vus.map((c) => [c.filId, c.decisionId, c.sortie.route, c.mode, c.sortie.motif]),
+      [['humain', 1, 'exception', 'ombre', 'fil_humain'], ['client', 2, 'exception', 'ombre', 'commande_deja_traitee']]);
     const client = vus[1]!;
     assert.equal(client.entree!.fil.etat, 'NOUVEAU');
     assert.equal(client.commande!.numero, '#15400');
@@ -552,6 +603,147 @@ describe('executerPassage', () => {
     assert.equal(vus[0]!.commande, null);
   });
 });
+
+describe('état stocké : envois et tickets réels lus en base (phase 1)', () => {
+  const nonRecu: SortieClassifieur = { ...suivi, intention: 'livre_non_recu', numero: null, passages: ['indiqué livré mais je n\'ai rien reçu'] };
+  const sansNumero = { client: { id: 'client', messages: [msg({ id: 'c1', texte: 'Bonjour, indiqué livré mais je n\'ai rien reçu.' })] } };
+  const ilYa = (jours: number) => new Date(MAINTENANT.getTime() - jours * 86_400_000).toISOString();
+  const AUTRE = 'gerante@salon.test';
+
+  async function decide(fils: Record<string, FilGmail>, options: OptionsFaux = {}) {
+    const f = faux(fils, { classifier: () => ok(nonRecu), ...options });
+    const vus: ContexteDecision[] = [];
+    await executerPassage(f.sources, f.stockage, parametres(f, { apresDecision: async (c) => { vus.push(c); } }));
+    return { f, vus, sorties: f.enregistres.map((e) => e.d.sortie) };
+  }
+
+  it('R4 : envoi au même demandeur il y a moins de 7 jours, dans un autre fil : relance_apres_envoi, jamais T6', async () => {
+    const temoin = await decide(sansNumero);
+    assert.equal(temoin.sorties[0]!.codeMessage, 'T6', 'témoin : sans envoi en base, T6');
+    const envoi = { filId: 'ancien', codeMessage: 'T1', le: ilYa(2), demandeurHache: hacherDemandeur(CLIENTE) };
+    for (const statut of ['envoye', 'prevu', 'ambigu'] as const) {
+      const { sorties, vus } = await decide(sansNumero, { envois: [{ ...envoi, statut }] });
+      assert.deepEqual([sorties[0]!.route, sorties[0]!.motif], ['exception', 'relance_apres_envoi'], statut);
+      assert.deepEqual(vus[0]!.entree!.historiqueEnvois.map((h) => h.modele), ['T1']);
+    }
+    // Un refus sûr (echec) n'est pas un envoi ; au-delà de 7 jours, plus de relance (le routeur tranche, la lecture couvre 60 jours).
+    assert.equal((await decide(sansNumero, { envois: [{ ...envoi, statut: 'echec' }] })).sorties[0]!.codeMessage, 'T6');
+    const vieux = await decide(sansNumero, { envois: [{ ...envoi, statut: 'envoye', le: ilYa(7.01) }] });
+    assert.equal(vieux.sorties[0]!.codeMessage, 'T6');
+    assert.ok(vieux.vus[0]!.entree!.historiqueEnvois[0]!.ilYaJours > 7);
+  });
+
+  it('doublon 7 jours par commande : envoi à un autre demandeur sur la même commande, relance_apres_envoi', async () => {
+    const fil = { client: { id: 'client', messages: [msg({ id: 'c1' })] } };
+    const temoin = faux(fil);
+    await executerPassage(temoin.sources, temoin.stockage, parametres(temoin));
+    assert.equal(temoin.enregistres[0]!.d.sortie.motif, 'identite_non_confirmee', 'témoin : sans envoi en base');
+    const f = faux(fil, { envois: [{ filId: 'autre', codeMessage: 'T3', statut: 'envoye', le: ilYa(3), demandeurHache: hacherDemandeur(AUTRE), commande: '#15400' }] });
+    await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.deepEqual([f.enregistres[0]!.d.sortie.route, f.enregistres[0]!.d.sortie.motif], ['exception', 'relance_apres_envoi']);
+    assert.deepEqual(f.appels.recents, [[hacherDemandeur(CLIENTE), ['#15400']]]);
+  });
+
+  // C11 et seconde T9 : transmission seule. Cet état (ligne envoye sans notre message dans le fil) n'existe qu'en doublure : un
+  // vrai envoi rend le fil HUMAIN avant la règle, jusqu'à la reconnaissance de nos Message-ID (phase 3, test suivant).
+  it('C11, transmission seule (état de doublure) : T9 en base sans message sortant, la reprise menant à T6 sort en seconde_demande', async () => {
+    const { sorties, vus } = await decide(sansNumero, { envois: [{ filId: 'client', codeMessage: 'T9', statut: 'envoye', le: ilYa(1) }] });
+    assert.deepEqual([sorties[0]!.route, sorties[0]!.motif], ['exception', 'seconde_demande']);
+    assert.equal(vus[0]!.entree!.fil.modeleDejaEnvoye, 'T9');
+    assert.equal(vus[0]!.entree!.fil.envoiAmbigu, null);
+  });
+
+  it('C11 en réel : notre T9 dans le fil et en base, fil_humain à l\'étape 2, sans classifieur (règle inatteignable, phase 3)', async () => {
+    const fil = { client: { id: 'client', messages: [
+      msg({ id: 'c1', date: '2026-11-09T07:00:00Z', texte: 'Bonjour, je vous écris pour ma commande.' }),
+      msg({ id: 't9', de: BOITE, date: '2026-11-09T10:00:00Z', texte: 'Bonjour, pourriez-vous nous en dire plus ?' }),
+      msg({ id: 'c2', texte: 'Bonjour, indiqué livré mais je n\'ai rien reçu.' }),
+    ] } };
+    const { f, sorties, vus } = await decide(fil, { envois: [{ filId: 'client', codeMessage: 'T9', statut: 'envoye', le: ilYa(1) }] });
+    assert.deepEqual([sorties[0]!.route, sorties[0]!.motif, sorties[0]!.codeMessage], ['exception', 'fil_humain', null]);
+    assert.equal(f.appels.classif, 0);
+    assert.deepEqual([vus[0]!.entree!.fil.etat, vus[0]!.entree!.fil.modeleDejaEnvoye], ['HUMAIN', 'T9'], 'transmis, sans effet');
+  });
+
+  it('C16 : envoi du fil à l\'issue inconnue (prevu, ambigu), exception à l\'étape 2, sans classifieur ni second envoi', async () => {
+    for (const statut of ['prevu', 'ambigu'] as const) {
+      const { f, sorties } = await decide(sansNumero, { envois: [{ filId: 'client', codeMessage: 'T6', statut, le: ilYa(1) }] });
+      assert.deepEqual([sorties[0]!.route, sorties[0]!.motif, sorties[0]!.codeMessage], ['exception', 'ecriture_ambigue_jamais_de_renvoi', null], statut);
+      assert.equal(f.appels.classif, 0);
+    }
+  });
+
+  it('ecriture_futurlog_ambigue : ticket F1 à l\'issue inconnue sur la commande, jamais F1 puis T2', async () => {
+    const authentifie = { client: { id: 'client', messages: [msg({ id: 'c1', entetes: { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' } })] } };
+    const temoin = faux(authentifie);
+    await executerPassage(temoin.sources, temoin.stockage, parametres(temoin));
+    const t = temoin.enregistres[0]!.d.sortie;
+    assert.deepEqual([t.route, t.actions, t.codeMessage], ['flux_1_C', ['F1'], 'T2'], 'témoin : sans ticket en base, ligne C');
+    for (const statut of ['prevu', 'ambigu'] as const) {
+      const vus: ContexteDecision[] = [];
+      const f = faux(authentifie, { tickets: [{ commande: '#15400', statut }] });
+      await executerPassage(f.sources, f.stockage, parametres(f, { apresDecision: async (c) => { vus.push(c); } }));
+      const s = f.enregistres[0]!.d.sortie;
+      assert.deepEqual([s.route, s.motif, s.actions], ['exception', 'ecriture_futurlog_ambigue', []], statut);
+      assert.deepEqual(f.appels.tickets, [['#15400']]);
+      assert.deepEqual([vus[0]!.entree!.contexte.ticketF1, vus[0]!.entree!.contexte.ticketF1Ouvert], ['ambigu', true]);
+    }
+  });
+
+  // ticketF1Ouvert → urgente (R15 a) non couvert : rebondNotreEnvoi reste false jusqu'à la reconnaissance de nos rebonds (phase 3).
+  it('ticketF1Ouvert, transmission seule : ticket F1 créé sur la commande, passé à l\'entrée (lu par R15 a seulement, rebond figé)', async () => {
+    const vus: ContexteDecision[] = [];
+    const f = faux({ client: { id: 'client', messages: [msg({ id: 'c1' })] } }, { tickets: [{ commande: '#15400', statut: 'cree' }, { commande: '#99999', statut: 'ambigu' }] });
+    await executerPassage(f.sources, f.stockage, parametres(f, { apresDecision: async (c) => { vus.push(c); } }));
+    assert.deepEqual([vus[0]!.entree!.contexte.ticketF1, vus[0]!.entree!.contexte.ticketF1Ouvert], ['confirme', true]);
+    const vide = faux({ client: { id: 'client', messages: [msg({ id: 'c1' })] } }, { tickets: [{ commande: '#15400', statut: 'echec' }] });
+    const vusVide: ContexteDecision[] = [];
+    await executerPassage(vide.sources, vide.stockage, parametres(vide, { apresDecision: async (c) => { vusVide.push(c); } }));
+    assert.deepEqual([vusVide[0]!.entree!.contexte.ticketF1, vusVide[0]!.entree!.contexte.ticketF1Ouvert], [null, false]);
+  });
+
+  // C14 non alimenté (phase 3) : le rang du fil compte aussi les fils écartés et déjà décidés, aucun envoi n'a lieu dans le passage.
+  it('C14 : aucun plafond passé au routeur, un fil écarté ou déjà décidé avant le T6 ne le reporte pas', async () => {
+    const seul = await decide(sansNumero);
+    assert.equal(seul.sorties[0]!.codeMessage, 'T6', 'témoin');
+    const auto = { id: 'auto', messages: [msg({ id: 'a1', entetes: { 'auto-submitted': 'auto-replied' } })] };
+    const deja = { id: 'deja', messages: [msg({ id: 'd1' })] };
+    for (const [nom, fils, options] of [
+      ['écarté', { auto, ...sansNumero }, {}],
+      ['déjà décidé', { deja, ...sansNumero }, { decide: { deja: 'd1' } }],
+    ] as const) {
+      const { sorties, vus } = await decide(fils, options);
+      assert.equal(sorties.length, 1, nom);
+      assert.equal(sorties[0]!.codeMessage, 'T6', nom);
+      assert.equal(sorties[0]!.envoiAuPlusTot, seul.sorties[0]!.envoiAuPlusTot, `${nom} : rang 2, non reporté`);
+      assert.deepEqual([vus[0]!.entree!.contexte.rangDansPassage, vus[0]!.entree!.contexte.plafondParPassage], [2, null], nom);
+    }
+  });
+});
+
+// Vrai creerApresDecision (jobs/brouillons.ts) sur un faux dépôt et un faux Gmail : le chemin réel du mode brouillon.
+function brouillonsFaux(fils: Record<string, FilGmail>) {
+  const demandes: DemandeBrouillon[] = [];
+  const lignes: { statut: string; detail?: string | null }[] = [];
+  const apres = creerApresDecision({
+    journal: () => {},
+    depot: {
+      ajouterBrouillon: async (l) => lignes.push({ statut: l.statut!, detail: l.detail }),
+      majBrouillon: async (id, maj) => {
+        lignes[id - 1] = { statut: maj.statut, detail: maj.detail };
+      },
+      ticketSimule: async () => {},
+    },
+    outils: {
+      lireFil: async (id) => fils[id]!, // le fil réel, réponse de l'équipe comprise
+      creer: async (d) => {
+        demandes.push(d);
+        return { id: `brouillon-${demandes.length}`, threadId: d.filId };
+      },
+    },
+  });
+  return { demandes, lignes, apres };
+}
 
 describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
   it('--rejeu <jours>, de 1 à 30, jamais au cron planifié', () => {
@@ -588,7 +780,8 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     ],
   };
 
-  // Aucune lecture ni écriture de l'état du fil, des échecs, de R4 ni de R11 f en base : chaque appel lève.
+  // Aucune lecture ni écriture de l'état du fil, des échecs, de R4, de R11 f, des envois ni des tickets en base :
+  // chaque appel lève.
   function sansEtat(f: Faux): string[] {
     const interdits: string[] = [];
     const interdit = (nom: string) => async (): Promise<never> => {
@@ -598,34 +791,14 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     Object.assign(f.stockage, {
       etatDuFil: interdit('etatDuFil'), ecrireEtat: interdit('ecrireEtat'), compterEchec: interdit('compterEchec'),
       numerosDuDemandeur: interdit('numerosDuDemandeur'), autreCasSurCommande: interdit('autreCasSurCommande'),
+      envoisDuFil: interdit('envoisDuFil'), envoisRecents: interdit('envoisRecents'), ticketF1: interdit('ticketF1'),
     });
     return interdits;
   }
 
-  function brouillonsFaux(fils: Record<string, FilGmail>) {
-    const demandes: DemandeBrouillon[] = [];
-    const lignes: { statut: string; detail?: string | null }[] = [];
-    const apres = creerApresDecision({
-      journal: () => {},
-      depot: {
-        ajouterBrouillon: async (l) => lignes.push({ statut: l.statut!, detail: l.detail }),
-        majBrouillon: async (id, maj) => {
-          lignes[id - 1] = { statut: maj.statut, detail: maj.detail };
-        },
-        ticketSimule: async () => {},
-      },
-      outils: {
-        lireFil: async (id) => fils[id]!, // le fil réel, réponse de l'équipe comprise
-        creer: async (d) => {
-          demandes.push(d);
-          return { id: `brouillon-${demandes.length}`, threadId: d.filId };
-        },
-      },
-    });
-    return { demandes, lignes, apres };
-  }
-
-  it('fil où l\'équipe avait répondu : décidé avant la réponse, version -rejeu, état du fil non écrit, brouillon posé dans le fil réel', async () => {
+  // T6 (e-mail A) sort sur modele_brow_x, route hors flux : aucun brouillon depuis la phase 2, même tous les flux en brouillon. Le
+  // brouillon dans le fil réel d'un flux est couvert par « mode effectif par flux » (flux_1_C).
+  it('fil où l\'équipe avait répondu : décidé avant la réponse, version -rejeu, état du fil non écrit, T6 hors flux sans brouillon', async () => {
     const temoin = faux({ repondu }, { classifier: () => ok(nonRecu) });
     temoin.sources.commandesDuClient = async () => [];
     const bt = brouillonsFaux({ repondu });
@@ -644,7 +817,8 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     f.sources.commandesDuClient = async () => [];
     const interdits = sansEtat(f);
     const b = brouillonsFaux({ repondu });
-    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { mode: 'brouillon', apresDecision: b.apres, rejeu: 3 }));
+    const tous = { flux_1: 'brouillon', flux_2: 'brouillon', flux_3: 'brouillon', flux_4: 'brouillon' } as const;
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { mode: 'brouillon', modesFlux: tous, apresDecision: b.apres, rejeu: 3 }));
     assert.deepEqual(interdits, []);
     assert.deepEqual(f.appels.requetes, [`in:inbox after:${(MAINTENANT.getTime() - 3 * 86_400_000) / 1000}`], 'les 3 derniers jours, sans curseur');
     assert.deepEqual(f.enregistres.map((e) => [e.d.filId, e.d.messageGmail, e.d.versionRouteur, e.d.sortie.codeMessage, e.etat]),
@@ -653,7 +827,24 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     assert.equal(bilan.comptes.jours, 3);
     assert.equal(bilan.comptes.erreur_lecture, 1, 'fil illisible : compté, aucun échec écrit, aucune exception lecture_impossible');
     assert.equal(bilan.reussi, false);
-    assert.deepEqual(b.demandes.map((d) => [d.filId, d.messageIdClient, d.code]), [['repondu', '<c1@exemple.test>', 'T6']]);
+    assert.equal(f.enregistres[0]!.d.sortie.route, 'modele_brow_x');
+    assert.deepEqual([b.demandes, b.lignes], [[], []], 'route hors flux : aucune action');
+  });
+
+  it('flux réglé en brouillon (mode_flux_1) : en rejeu, brouillon posé dans le fil réel, réponse de l\'équipe comprise', async () => {
+    const suiviRepondu: FilGmail = { id: 'suivi', messages: [
+      msg({ id: 'c1', entetes: { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test', 'message-id': '<c1@exemple.test>' } }),
+      msg({ id: 'e1', de: BOITE, date: '2026-11-10T08:00:00Z', texte: 'Bonjour, nous regardons avec le transporteur.' }),
+    ] };
+    const f = faux({ suivi: suiviRepondu });
+    const interdits = sansEtat(f);
+    const b = brouillonsFaux({ suivi: suiviRepondu });
+    await executerPassage(f.sources, f.stockage, parametres(f, {
+      mode: 'brouillon', modesFlux: modesFluxDeLignes([{ cle: 'mode_flux_1', valeur: 'brouillon' }]), apresDecision: b.apres, rejeu: 3,
+    }));
+    assert.deepEqual(interdits, []);
+    assert.deepEqual(f.enregistres.map((e) => [e.d.versionRouteur, e.d.sortie.route, e.d.sortie.codeMessage, e.etat]), [['routeur-test-rejeu', 'flux_1_C', 'T2', null]]);
+    assert.deepEqual(b.demandes.map((d) => [d.filId, d.messageIdClient, d.code]), [['suivi', '<c1@exemple.test>', 'T2']]);
     assert.deepEqual(b.lignes.map((l) => l.statut), ['cree']);
   });
 
@@ -675,6 +866,100 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     assert.deepEqual(interdits, []);
     assert.deepEqual(cite.appels.noms, ['#15400']);
     assert.equal(cite.enregistres.length, 1);
+  });
+});
+
+describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en base', () => {
+  const authentifie = { client: { id: 'client', messages: [msg({ id: 'c1', entetes: {
+    'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test', 'message-id': '<c1@exemple.test>',
+  } })] } };
+  const OMBRE = modesFluxDeLignes([]);
+
+  async function passe(mode: ModePassage, lignes: { cle: string; valeur: string }[]) {
+    const f = faux(authentifie);
+    const b = brouillonsFaux(authentifie);
+    const vus: ContexteDecision[] = [];
+    await executerPassage(f.sources, f.stockage, parametres(f, {
+      mode, modesFlux: modesFluxDeLignes(lignes), apresDecision: async (c) => { vus.push(c); await b.apres(c); },
+    }));
+    assert.equal(f.enregistres[0]!.d.sortie.route, 'flux_1_C');
+    return { modes: vus.map((c) => c.mode), brouillons: b.demandes.map((d) => [d.filId, d.code]) };
+  }
+
+  it('aucun réglage : flux en ombre, aucun brouillon même au plafond brouillon ou envoi', async () => {
+    assert.deepEqual(OMBRE, { flux_1: 'ombre', flux_2: 'ombre', flux_3: 'ombre', flux_4: 'ombre' });
+    for (const mode of ['brouillon', 'envoi'] as const) assert.deepEqual(await passe(mode, []), { modes: ['ombre'], brouillons: [] }, mode);
+  });
+
+  it('mode_flux_1 = brouillon : brouillon dans le fil, au plafond brouillon comme envoi ; un autre flux réglé ne compte pas', async () => {
+    const reglage = [{ cle: 'mode_flux_1', valeur: 'brouillon' }];
+    assert.deepEqual(await passe('brouillon', reglage), { modes: ['brouillon'], brouillons: [['client', 'T2']] });
+    assert.deepEqual(await passe('envoi', reglage), { modes: ['brouillon'], brouillons: [['client', 'T2']] });
+    assert.deepEqual(await passe('brouillon', [{ cle: 'mode_flux_2', valeur: 'brouillon' }]), { modes: ['ombre'], brouillons: [] });
+  });
+
+  it('plafond min() : flux en envoi sous un passage brouillon = brouillon ; sous un passage ombre = ombre ; décision bloquée aujourd\'hui = brouillon au plus', async () => {
+    const envoi = [{ cle: 'mode_flux_1', valeur: 'envoi' }];
+    assert.deepEqual(await passe('brouillon', envoi), { modes: ['brouillon'], brouillons: [['client', 'T2']] });
+    assert.deepEqual(await passe('ombre', envoi), { modes: ['ombre'], brouillons: [] });
+    // flux_1_C (T2) est bloquée aujourd'hui (routeAujourdhui exception) : plafonnée à brouillon, jamais envoi.
+    assert.deepEqual(await passe('envoi', envoi), { modes: ['brouillon'], brouillons: [['client', 'T2']] }, 'bloquée : brouillon, pas envoi');
+  });
+
+  it('modesFlux omis : tous les flux en ombre, aucun brouillon même au plafond brouillon', async () => {
+    const f = faux(authentifie);
+    const b = brouillonsFaux(authentifie);
+    const vus: ContexteDecision[] = [];
+    await executerPassage(f.sources, f.stockage, parametres(f, {
+      mode: 'brouillon', apresDecision: async (c) => { vus.push(c); await b.apres(c); },
+    }));
+    assert.deepEqual(vus.map((c) => c.mode), ['ombre']);
+    assert.deepEqual(b.demandes, []);
+  });
+
+  it('modeEffectif : table complète, route hors flux = ombre, flux absent = ombre, bloquée aujourd\'hui = brouillon au plus', () => {
+    const libre = (route: string) => ({ route, routeAujourdhui: route });
+    const bloquee = (route: string) => ({ route, routeAujourdhui: 'exception' });
+    for (const passage of MODES_PASSAGE)
+      for (const flux of MODES_PASSAGE) {
+        const rang = Math.min(MODES_PASSAGE.indexOf(passage), MODES_PASSAGE.indexOf(flux));
+        assert.equal(modeEffectif(passage, libre('flux_4'), { ...OMBRE, flux_4: flux }), MODES_PASSAGE[rang], `${passage}/${flux}`);
+        const plafonne = MODES_PASSAGE[Math.min(rang, MODES_PASSAGE.indexOf('brouillon'))];
+        assert.equal(modeEffectif(passage, bloquee('flux_4'), { ...OMBRE, flux_4: flux }), plafonne, `bloquée ${passage}/${flux}`);
+      }
+    assert.equal(modeEffectif('envoi', libre('flux_1_A2'), { ...OMBRE, flux_1: 'envoi' }), 'envoi');
+    assert.equal(modeEffectif('envoi', bloquee('flux_1_C'), { ...OMBRE, flux_1: 'envoi' }), 'brouillon');
+    assert.equal(modeEffectif('envoi', libre('flux_2'), { ...OMBRE, flux_1: 'envoi' }), 'ombre', 'le réglage d\'un flux ne vaut que pour lui');
+    for (const passage of MODES_PASSAGE) assert.equal(modeEffectif(passage, libre('flux_1_C'), {}), 'ombre', `flux absent, ${passage}`);
+    const tous = { flux_1: 'envoi', flux_2: 'envoi', flux_3: 'envoi', flux_4: 'envoi' } as const;
+    for (const route of ['modele_brow_x', 'exception', 'aucune_action']) assert.equal(modeEffectif('envoi', libre(route), tous), 'ombre', route);
+  });
+
+  it('flux d\'une route : préfixe flux_N ; FLUX couvre les flux du routeur', () => {
+    assert.deepEqual(FLUX, ['flux_1', 'flux_2', 'flux_3', 'flux_4']);
+    const attendu: Record<string, string | null> = {
+      flux_1_A2: 'flux_1', flux_1_C: 'flux_1', flux_2: 'flux_2', flux_3: 'flux_3', flux_4: 'flux_4',
+      modele_brow_x: null, exception: null, aucune_action: null,
+    };
+    assert.deepEqual(Object.keys(attendu).sort(), [...ROUTES].sort());
+    for (const [route, flux] of Object.entries(attendu)) assert.equal(fluxDeRoute(route), flux, route);
+    assert.equal(fluxDeRoute('flux_10'), 'flux_10');
+    assert.equal(fluxDeRoute('flux_1x'), null);
+  });
+
+  it('valeurs en base : absent = ombre, inconnu = erreur qui nomme la clé', () => {
+    assert.equal(modeDeValeur('mode_flux_1', null), 'ombre');
+    for (const m of MODES_PASSAGE) assert.equal(modeDeValeur('mode_flux_1', m), m);
+    for (const v of ['', 'Brouillon', 'envoi ', 'oui', 'cron'])
+      assert.throws(() => modesFluxDeLignes([{ cle: 'mode_flux_3', valeur: v }]), /^Error: mode_flux_3 : valeur inconnue$/, JSON.stringify(v));
+    assert.deepEqual(modesFluxDeLignes([{ cle: 'mode_flux_4', valeur: 'envoi' }, { cle: 'mode_flux_9', valeur: 'x' }]), { ...OMBRE, flux_4: 'envoi' });
+  });
+
+  it('main : brouillons branchés hors ombre seulement, modes des flux passés au passage', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const main = source.slice(source.indexOf('async function main('));
+    assert.match(main, /const apresDecision = mode !== 'ombre' \? await brouillonsReels\(/);
+    assert.match(main, /executerPassage\([^;]*\bmode, modesFlux, apresDecision,/);
   });
 });
 

@@ -20,8 +20,10 @@ export const STATUTS_PASSAGE = ['en_cours', 'reussi', 'echec'] as const;
 export type StatutPassage = (typeof STATUTS_PASSAGE)[number];
 
 // ombre : rien n'est créé ; brouillon : brouillons Gmail adressés à la boîte SAV seule, relus par l'équipe, jamais envoyés
-// (jobs/brouillons.ts), et tickets Futurlog seulement simulés (tickets_simules).
-export const MODES_PASSAGE = ['ombre', 'brouillon'] as const;
+// (jobs/brouillons.ts), et tickets Futurlog seulement simulés (tickets_simules) ; envoi : écritures réelles (phase 3, aucune
+// branchée encore). Ordre croissant : le mode du passage est un plafond, le mode effectif d'une décision est le plus bas du
+// passage et du flux (store/db.ts, modeEffectif).
+export const MODES_PASSAGE = ['ombre', 'brouillon', 'envoi'] as const;
 export type ModePassage = (typeof MODES_PASSAGE)[number];
 
 const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
@@ -190,4 +192,64 @@ export const ticketsTest = pgTable('tickets_test', {
   statutConstate: text('statut_constate'), // code court
 }, (t) => [
   check('tickets_test_statut_court', sql`char_length(${t.statutConstate}) <= 200`),
+]);
+
+// --- Écritures réelles (phase 1 : tables et lectures seulement ; aucun écrivain encore, docs/application.md §2) ---
+// Écriture avant appel (C16, §6) : la ligne `prevu` est posée avant l'appel, puis passe à son issue. `ambigu` : appel parti sans
+// réponse sûre, jamais rejoué. `echec` : refus sûr de l'API, rien n'est parti. `detail` : code court, jamais de texte client.
+export const STATUTS_ENVOI = ['prevu', 'envoye', 'ambigu', 'echec'] as const;
+export type StatutEnvoi = (typeof STATUTS_ENVOI)[number];
+
+// Un envoi réel d'un modèle client dans un fil Gmail. `messageGmail` : message client auquel on répond ; `messageId` : Message-ID
+// RFC choisi par nous avant l'appel (C16) ; `gmailMessageId` : id rendu par Gmail. `empreinte` : HMAC à clé du corps, comme
+// brouillons. `demandeurHache` et `commande` (n° retenu, null pour T9 sans n°) : R4 et le doublon 7 jours par (demandeur, commande).
+// Une intention par fil et modèle (C16) : un second T6 dans le même fil est refusé par la base.
+export const envois = pgTable('envois', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  passageId: integer('passage_id').notNull().references(() => passages.id),
+  decisionId: integer('decision_id').notNull().references(() => decisions.id),
+  filId: text('fil_id').notNull().references(() => fils.id),
+  messageGmail: text('message_gmail').notNull(),
+  codeMessage: text('code_message').$type<CodeMessage>().notNull(),
+  modele: text('modele').notNull(),
+  messageId: text('message_id').notNull().unique('envois_message_id'),
+  statut: text('statut').$type<StatutEnvoi>().notNull().default('prevu'),
+  detail: text('detail'),
+  gmailMessageId: text('gmail_message_id'),
+  empreinte: text('empreinte'),
+  demandeurHache: text('demandeur_hache'),
+  commande: text('commande'), // '#15400'
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  envoyeLe: instant('envoye_le'),
+}, (t) => [
+  unique('envois_fil_code').on(t.filId, t.codeMessage),
+  check('envois_statut', sql`${t.statut} in (${liste(STATUTS_ENVOI)})`),
+  check('envois_detail_court', sql`char_length(${t.detail}) <= 200`),
+  index('envois_demandeur').on(t.demandeurHache),
+  index('envois_commande').on(t.commande),
+]);
+
+export const STATUTS_TICKET = ['prevu', 'cree', 'ambigu', 'echec'] as const;
+export type StatutTicket = (typeof STATUTS_TICKET)[number];
+export const CODES_TICKET = ['F1', 'F2', 'F3', 'F4', 'F5'] as const satisfies readonly CodeAction[];
+
+// Un ticket Futurlog réel (CreateSupportRequest). Futurlog ne se relit pas : cette table est la source de vérité des tickets
+// ouverts (AGENTS.md). `ticketFuturlog` et `logId` : identifiants rendus par Futurlog. Un ticket par commande et code d'action.
+export const tickets = pgTable('tickets', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  passageId: integer('passage_id').notNull().references(() => passages.id),
+  decisionId: integer('decision_id').notNull().references(() => decisions.id),
+  commande: text('commande').notNull(), // '#15400'
+  codeAction: text('code_action').$type<CodeAction>().notNull(),
+  ticketFuturlog: text('ticket_futurlog'),
+  logId: text('log_id'),
+  statut: text('statut').$type<StatutTicket>().notNull().default('prevu'),
+  detail: text('detail'),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  resultatLe: instant('resultat_le'),
+}, (t) => [
+  unique('tickets_commande_code').on(t.commande, t.codeAction),
+  check('tickets_statut', sql`${t.statut} in (${liste(STATUTS_TICKET)})`),
+  check('tickets_code_action', sql`${t.codeAction} in (${liste(CODES_TICKET)})`),
+  check('tickets_detail_court', sql`char_length(${t.detail}) <= 200`),
 ]);

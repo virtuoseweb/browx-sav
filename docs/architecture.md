@@ -161,14 +161,15 @@ est à demander à Futurlog.
 
 Aucun texte client en base : identifiants Gmail, n° de commande, codes, empreintes, dates et états. Migrations : `0000_init`, puis
 `0001_brouillons_et_r4`, purement additive (régénérée hors ligne avec `drizzle-kit generate` avant toute application ; dernière
-régénération le 2026-11-10 pour `brouillons.fil_gmail_cree`, seule différence avec la version précédente). Seuls
+régénération le 2026-11-10 pour `brouillons.fil_gmail_cree`, seule différence avec la version précédente), `0002_envois_et_tickets`,
+additive, et `0003_mode_envoi`, qui remplace seulement la contrainte `passages_mode` (ajout de `envoi`). Seuls
 `store/migrer.ts` (`node --env-file=.env store/migrer.ts`) et le passage planifié migrent ; les CLI manuels vérifient que leurs tables
 existent (`exigerTables`, `store/db.ts`) et sinon s'arrêtent sur la commande à lancer.
 
 | Table | Rôle | Écrite par |
 | --- | --- | --- |
-| `passages` | une exécution : statut, `mode` (ombre ou brouillon), comptes, erreur courte | `jobs/passage.ts` |
-| `curseurs`, `parametres` | dernier instant lu par source ; interrupteur d'arrêt | `jobs/passage.ts` |
+| `passages` | une exécution : statut, `mode` (ombre, brouillon ou envoi depuis 0003 : plafond du passage), comptes, erreur courte | `jobs/passage.ts` |
+| `curseurs`, `parametres` | dernier instant lu par source ; réglages : `interrupteur_arret`, `plafond_envois_passage`, `mode_cron`, `mode_flux_N`, `envoi_actif`, `disjoncteur_flux_N` (phase 2 ci-dessous) | `jobs/passage.ts` (curseurs) ; réglages posés à la main ou par l'application (phase 6) |
 | `fils` | état du fil (machine à états), dernier message traité, `echecs` : passages de suite où le fil n'a pu être lu ou routé (remis à 0 par une décision) | `jobs/passage.ts` |
 | `decisions` | une décision par (message, version du routeur) ; colonnes ajoutées par 0001 : `numeros_extraits` (n° lus dans le fil, R4, R11 f), `demandeur_hache` (HMAC à clé de l'adresse, jamais l'adresse), `variante`, `modele`, `prenom_present` (le prénom n'est jamais stocké) | `jobs/passage.ts` |
 | `observations_colis` | dernier état Futurlog vu par commande (immobilité) | `jobs/passage.ts` |
@@ -177,10 +178,31 @@ existent (`exigerTables`, `store/db.ts`) et sinon s'arrêtent sur la commande à
 | `tickets_simules` | ticket F1 à F5 qu'aurait ouvert le service, rendu mais jamais envoyé ; `modele` null si une variable manque | `jobs/brouillons.ts` |
 | `tickets_test` | ticket Futurlog de test réellement ouvert, suivi de la demande de fermeture | `jobs/ticket-essai.ts` |
 
+### Réglages par flux et mode du cron (phase 2, 2026-11-11)
+
+Réglages en base (`parametres`), absents = position sûre, valeur inconnue = erreur qui nomme la clé, jamais une position supposée
+(`store/db.ts`) :
+
+| Clé | Valeurs | Absente |
+| --- | --- | --- |
+| `mode_cron` | `ombre`, `brouillon`, `envoi` : mode du passage planifié, lu après le verrou, l'interrupteur et les migrations | ombre |
+| `mode_flux_N` (`mode_flux_1` à `mode_flux_4`) | `ombre`, `brouillon`, `envoi` | ombre |
+| `envoi_actif` | `oui` (seul à ouvrir), `non` | envoi coupé |
+| `disjoncteur_flux_N` | `ouvert` (flux coupé), `ferme` | fermé |
+
+Le mode du passage (`--mode`, entrée du workflow manuel, ou `mode_cron`) est un plafond : `ombre < brouillon < envoi`. Le mode effectif
+d'une décision est le plus bas du passage et de `mode_flux_N`, N lu dans le préfixe `flux_N` de sa route (`flux_1_A2` et `flux_1_C`
+donnent `flux_1`). Route hors flux (`modele_brow_x`, `exception`, `aucune_action`) : ombre, aucune action ; T6 (e-mail A) et T9 sortent
+sur `modele_brow_x` et ne reçoivent donc plus de brouillon. Le cron n'a plus de mode imposé par le code : il suit `mode_cron`.
+`envoi_actif` et `disjoncteur_flux_N` ne sont lus aujourd'hui par aucun écrivain : `reglagesAvantEcriture(db, flux)` les relit en une
+requête avec `interrupteur_arret` et `mode_flux_N`, pour le module d'écriture de la phase 3, juste avant chaque appel. En envoi effectif,
+rien n'est écrit tant que ce module n'existe pas.
+
 ### Mode brouillon
 
-Passage manuel seulement (le cron reste en ombre) : `node --env-file=.env jobs/passage.ts --mode brouillon`, ou le lancement
-manuel du workflow avec `mode: brouillon`. Après chaque décision qui porte un modèle, `jobs/brouillons.ts` rend le modèle et pose un
+Passage manuel (`node --env-file=.env jobs/passage.ts --mode brouillon`, ou le lancement manuel du workflow avec `mode: brouillon`),
+ou cron avec `mode_cron` à brouillon. Le brouillon exige aussi `mode_flux_N` à brouillon ou envoi pour le flux de la décision : sans
+réglage, aucun brouillon. Après chaque décision qui porte un modèle et dont le mode effectif est brouillon, `jobs/brouillons.ts` rend le modèle et pose un
 brouillon Gmail dans le fil d'origine, adressé à la boîte SAV seule (From et To), corps qui commence par la ligne de test ; jamais
 envoyé, aucune fonction d'envoi dans `connectors/gmail-brouillons.ts`. La ligne `brouillons` est écrite avant `drafts.create`, avec
 l'empreinte du corps, puis complétée ; une création sans résultat connu (coupure, 5xx, réponse 2xx illisible ou sans id) garde un
@@ -202,7 +224,7 @@ blancs extrêmes). Toute autre retouche, même d'une ligne, fait refuser la supp
 
 Un passage ordinaire sur des fils déjà traités décide surtout `fil_humain` (35 fils sur 50 au premier essai réel) : l'équipe a
 répondu, aucun modèle n'est choisi. Le rejeu décide chaque fil comme au moment du message de la cliente, puis le rapport le compare à
-ce que l'équipe a répondu. `--rejeu N` (N de 1 à 30), avec `--mode brouillon` ou `--mode ombre`, lancé à la main seulement :
+ce que l'équipe a répondu. `--rejeu N` (N de 1 à 30), avec `--mode brouillon` ou `--mode ombre` (le brouillon suit `mode_flux_N`), lancé à la main seulement :
 `GITHUB_EVENT_NAME=schedule` le refuse, et le workflow manuel ne le propose pas.
 
 - Liste `in:inbox` des N derniers jours (sans curseur), au plus 60 fils (`choisirFils` : les plus anciens si le plafond est atteint,

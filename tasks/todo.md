@@ -26,6 +26,14 @@
   client Shopify tient lieu de CRM) ; lancer en manuel ou configurer l'automatique depuis l'app, par flux : horaires, textes, scénarios ;
   voir chaque e-mail reçu, son tri et sa classification par les classifieurs, et l'orchestration du support en direct. Conception :
   `docs/application.md`. Les briques de service (envoi réel, ticket F1 automatique, disjoncteur, récapitulatif) en sont le socle.
+- [ ] Application, phase 3 : limites de la phase 1 (revue du 2026-11-11), chacune figée par un test de `jobs/passage.test.ts`.
+  - [ ] C14 : plafond d'envois sur le rang d'ENVOI, T1 d'abord, brouillons exclus (R15 c). Aujourd'hui `plafondParPassage` reste
+    null : le rang du fil comptait les fils écartés et déjà décidés, et un T1 reporté devenait une exception sans brouillon.
+  - [ ] C11 et seconde T9 (`modeleDejaEnvoye`) : inatteignables tant que nos Message-ID ne sont pas reconnus (notre envoi rend le fil
+    HUMAIN à l'étape 2). Transmission seule.
+  - [ ] R15 a, `ticketF1Ouvert` → urgente : `rebondNotreEnvoi` figé à false jusqu'à la reconnaissance des rebonds de nos envois.
+- [ ] Test instable `connectors/gmail.test.ts:583` (« attente de quota entre les essais ») : 1 échec sur 19 exécutions de `npm test`
+  (2026-11-11), plus 1 échec non identifié (sortie non gardée). Cause probable : minuteur de 5 ms mesuré par `Date.now()` arrondi à la milliseconde, qui peut donner 4.
 
 ## Ensuite (jalons détaillés dans `docs/livrables-et-jalons.md`)
 

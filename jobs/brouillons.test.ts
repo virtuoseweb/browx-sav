@@ -177,10 +177,11 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
     assert.deepEqual([g.lignes[0]!.detail, g.lignes[0]!.filGmailCree], ['hors_fil', null]);
   });
 
-  it('mode ombre, ou décision sans modèle ni ticket : rien', async () => {
+  it('mode ombre ou envoi, ou décision sans modèle ni ticket : rien', async () => {
     const f = faux();
     const apres = creerApresDecision({ depot: f.depot, outils: f.outils });
     await apres(contexte({ mode: 'ombre' }));
+    await apres(contexte({ mode: 'envoi' })); // envoi effectif : aucune écriture branchée (phase 3), jamais un brouillon
     await apres(contexte({ sortie: sortie({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, modele: null }) }));
     assert.deepEqual([f.journal, f.tickets], [[], []]);
   });
@@ -222,10 +223,13 @@ describe('isolement', () => {
     assert.doesNotMatch(source, /\bfetch\(|\/send|supprimerBrouillon|futurlog-support/);
   });
 
-  it('passage.ts ne branche les brouillons qu\'en mode brouillon, et relit les fils sans nos brouillons de test', () => {
+  // Hors ombre, le passage branche les brouillons ; chaque décision ne les reçoit qu'en brouillon EFFECTIF (mode du passage et
+  // mode_flux_N, jobs/passage.test.ts « mode effectif par flux ») : creerApresDecision ne lit que ce mode.
+  it('passage.ts ne branche les brouillons qu\'hors ombre, et relit les fils sans nos brouillons de test', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    assert.match(main, /mode === 'brouillon' \? await brouillonsReels\(/);
+    assert.match(main, /mode !== 'ombre' \? await brouillonsReels\(/);
+    assert.match(source, /mode: modeEffectif\(p\.mode \?\? 'ombre', sortie, p\.modesFlux \?\? \{\}\)/);
     assert.match(source, /lireFil: \(id\) => getThread\(gmail, id\)\.then\(sansNosBrouillons\)/);
   });
 });

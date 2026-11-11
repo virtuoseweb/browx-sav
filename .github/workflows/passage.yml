@@ -1,6 +1,7 @@
-# Passage du service, deux fois par jour ouvré : 11 h et 16 h, heure de Paris. Le cron planifié est toujours en mode ombre ;
-# le lancement manuel choisit ombre ou brouillon. Les migrations tournent dans jobs/passage.ts, après le filtre horaire, le verrou
-# et l'interrupteur d'arrêt (une base neuve s'installe par `node store/migrer.ts`).
+# Passage du service, deux fois par jour ouvré : 11 h et 16 h, heure de Paris. Le cron planifié lit son mode en base (`mode_cron`,
+# ombre si absent) et ne reçoit pas PASSAGE_MODE ; le lancement manuel choisit ombre, brouillon ou envoi. Le mode du passage est un
+# plafond : chaque flux suit le plus bas du passage et de son réglage `mode_flux_N` (ombre si absent). Les migrations tournent dans
+# jobs/passage.ts, après le filtre horaire, le verrou et l'interrupteur d'arrêt (une base neuve s'installe par `node store/migrer.ts`).
 # Le cron de GitHub est en UTC : deux crons par créneau (9 h et 10 h, 14 h et 15 h UTC) couvrent l'heure d'hiver et l'heure
 # d'été ; jobs/passage.ts ne garde que celui qui tombe à 11 h ou à 16 h à Paris. La planification peut être retardée par GitHub.
 # Journaux : comptes, routes, motifs et identifiants hachés seulement (lisibles par tous si le dépôt est public).
@@ -16,11 +17,12 @@ on:
         type: boolean
         default: false
       mode:
-        description: 'Mode du passage (brouillon : crée des brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs/nettoyer.ts)'
+        description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N (ombre si absent). brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs/nettoyer.ts. envoi : aucun envoi branché encore, les flux réglés en brouillon reçoivent leurs brouillons'
         type: choice
         options:
           - ombre
           - brouillon
+          - envoi
         default: ombre
 
 permissions:
@@ -46,7 +48,7 @@ jobs:
         run: node jobs/passage.ts
         env:
           PASSAGE_FORCE: ${{ inputs.force == true }}
-          PASSAGE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'ombre' }}
+          PASSAGE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || '' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FUTURLOG_API_BASE_URL: ${{ secrets.FUTURLOG_API_BASE_URL }}
           FUTURLOG_MERCHANT_CODE: ${{ secrets.FUTURLOG_MERCHANT_CODE }}

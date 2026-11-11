@@ -5,15 +5,19 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import {
-  deverrouiller, erreurCourte, exigerTables, fusionnerObservation, hacherDemandeur, ligneDecision, normaliserUrl, requeteAutreCas, requeteDecision,
-  requeteEchec, requeteNumerosDuDemandeur, verrouiller,
+  PLAFOND_ENVOIS_DEFAUT, deverrouiller, erreurCourte, exigerTables, fusionnerObservation, hacherDemandeur, interrupteurDeValeur, ligneDecision,
+  normaliserUrl, plafondDeValeur, reglagesDeLignes, requeteAutreCas, requeteDecision, requeteEchec, requeteEnvoisDuFil, requeteEnvoisRecents,
+  requeteModeCron, requeteModesFlux, requeteNumerosDuDemandeur, requeteReglagesAvantEcriture, requeteTicketsF1, resumerEnvoisDuFil,
+  resumerTicketsF1, verrouiller,
 } from './db.ts';
 import type { Observation } from './db.ts';
 import { DOSSIER_MIGRATIONS, migrerEnSortie } from './migrer.ts';
 
 const CLE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 process.env.SAV_CLE_HACHAGE = CLE; // clé fictive : hacherDemandeur l'exige à l'appel
-import { ETATS_FIL, MODES_PASSAGE, STATUTS_BROUILLON, brouillons, observationsColis, ticketsSimules, ticketsTest } from './schema.ts';
+import {
+  CODES_TICKET, ETATS_FIL, MODES_PASSAGE, STATUTS_BROUILLON, STATUTS_ENVOI, STATUTS_TICKET, brouillons, observationsColis, ticketsSimules, ticketsTest,
+} from './schema.ts';
 import type { Sortie } from '../core/route/types.ts';
 
 // postgres() est paresseux : aucune socket ne s'ouvre sans requête. On ne fait que lire le SQL construit.
@@ -216,6 +220,109 @@ describe('décision', () => {
   });
 });
 
+describe('envois et tickets réels : lectures du passage (phase 1)', () => {
+  const t = (iso: string) => new Date(iso);
+
+  it('plafond C14 : absent = 10 (Simon, 2026-11-11), entier de 1 à 9999, toute autre valeur lève', () => {
+    assert.equal(PLAFOND_ENVOIS_DEFAUT, 10);
+    assert.equal(plafondDeValeur(null), 10);
+    assert.equal(plafondDeValeur('7'), 7);
+    assert.equal(plafondDeValeur('9999'), 9999);
+    for (const v of ['', '0', '-1', '1.5', 'abc', ' 7', '07', '10000'])
+      assert.throws(() => plafondDeValeur(v), /^Error: plafond_envois_passage : valeur invalide$/, JSON.stringify(v));
+  });
+
+  it('envois du fil : dernier envoi constaté (code du message) ; prevu ou ambigu = tenté', () => {
+    const l = (codeMessage: string, statut: 'envoye' | 'prevu' | 'ambigu', le: string) => ({ codeMessage, statut, le: t(le) });
+    assert.deepEqual(resumerEnvoisDuFil([]), { dernierEnvoye: null, tente: false });
+    assert.deepEqual(resumerEnvoisDuFil([l('T6', 'envoye', '2026-11-09'), l('T9', 'envoye', '2026-11-02')]), { dernierEnvoye: 'T6', tente: false });
+    assert.deepEqual(resumerEnvoisDuFil([l('T6', 'prevu', '2026-11-09'), l('T9', 'envoye', '2026-11-02')]), { dernierEnvoye: 'T9', tente: true });
+    assert.deepEqual(resumerEnvoisDuFil([l('T6', 'ambigu', '2026-11-09')]), { dernierEnvoye: null, tente: true });
+  });
+
+  it('envois du fil : statuts lus envoye, prevu, ambigu (jamais echec), du plus récent au plus ancien', () => {
+    const q = requeteEnvoisDuFil(db, 'fil1').toSQL();
+    assert.match(q.sql, /from "envois" where \("envois"\."fil_id" = \$1 and "envois"\."statut" in \(\$2, \$3, \$4\)\) order by coalesce\("envois"\."envoye_le", "envois"\."cree_le"\) desc$/);
+    assert.deepEqual(q.params, ['fil1', 'envoye', 'prevu', 'ambigu']);
+  });
+
+  it('R4 et doublon 7 jours : même demandeur OU même commande, statuts lus, depuis la fenêtre', () => {
+    const depuis = t('2026-09-11T00:00:00Z');
+    const q = requeteEnvoisRecents(db, 'h', ['#15400', '#15401'], depuis)!.toSQL();
+    assert.match(q.sql, /where \(\("envois"\."demandeur_hache" = \$1 or "envois"\."commande" in \(\$2, \$3\)\) and "envois"\."statut" in \(\$4, \$5, \$6\) and \("envois"\."envoye_le" > \$7 or \("envois"\."envoye_le" is null and "envois"\."cree_le" > \$8\)\)\)$/);
+    assert.deepEqual(q.params, ['h', '#15400', '#15401', 'envoye', 'prevu', 'ambigu', depuis.toISOString(), depuis.toISOString()]);
+    assert.match(requeteEnvoisRecents(db, null, ['#15400'], depuis)!.toSQL().sql, /where \("envois"\."commande" in \(\$1\) and /);
+    assert.match(requeteEnvoisRecents(db, 'h', [], depuis)!.toSQL().sql, /where \("envois"\."demandeur_hache" = \$1 and /);
+    assert.equal(requeteEnvoisRecents(db, null, [], depuis), null, 'aucun filtre : aucune requête, jamais toute la table');
+  });
+
+  it('ticket F1 : issue inconnue (prevu, ambigu) = ambigu, l\'emporte sur un ticket créé ; ouvert sauf échec', () => {
+    assert.deepEqual(resumerTicketsF1([]), { etat: null, ouvert: false });
+    assert.deepEqual(resumerTicketsF1(['echec']), { etat: null, ouvert: false });
+    assert.deepEqual(resumerTicketsF1(['cree']), { etat: 'confirme', ouvert: true });
+    assert.deepEqual(resumerTicketsF1(['prevu']), { etat: 'ambigu', ouvert: true });
+    assert.deepEqual(resumerTicketsF1(['cree', 'ambigu']), { etat: 'ambigu', ouvert: true });
+    const q = requeteTicketsF1(db, ['#15400']).toSQL();
+    assert.match(q.sql, /from "tickets" where \("tickets"\."code_action" = \$1 and "tickets"\."commande" in \(\$2\) and "tickets"\."statut" in \(\$3, \$4, \$5\)\)$/);
+    assert.deepEqual(q.params, ['F1', '#15400', 'cree', 'prevu', 'ambigu']);
+  });
+});
+
+describe('réglages par flux, mode du cron et relecture avant écriture (phase 2)', () => {
+  it('interrupteur d\'arrêt : absent ou non = pas d\'arrêt, oui = arrêt, autre valeur lève', () => {
+    assert.equal(interrupteurDeValeur(null), false);
+    assert.equal(interrupteurDeValeur('non'), false);
+    assert.equal(interrupteurDeValeur('oui'), true);
+    for (const v of ['', 'Oui', 'true', '1']) assert.throws(() => interrupteurDeValeur(v), /^Error: interrupteur_arret : valeur inconnue$/, v);
+  });
+
+  it('mode du cron : la clé mode_cron exactement, une ligne', () => {
+    const q = requeteModeCron(db).toSQL();
+    assert.match(q.sql, /^select "valeur" from "parametres" where "parametres"\."cle" = \$1$/);
+    assert.deepEqual(q.params, ['mode_cron']);
+  });
+
+  it('modes des flux : une requête par clés exactes (jamais LIKE, `_` y serait un joker)', () => {
+    const q = requeteModesFlux(db).toSQL();
+    assert.match(q.sql, /from "parametres" where "parametres"\."cle" in \(\$1, \$2, \$3, \$4\)$/);
+    assert.deepEqual(q.params, ['mode_flux_1', 'mode_flux_2', 'mode_flux_3', 'mode_flux_4']);
+    assert.doesNotMatch(q.sql, /like/i);
+  });
+
+  it('relecture avant écriture : une requête sur les quatre clés du flux ; flux inconnu refusé avant la requête', () => {
+    const q = requeteReglagesAvantEcriture(db, 'flux_4').toSQL();
+    assert.match(q.sql, /^select "cle", "valeur" from "parametres" where "parametres"\."cle" in \(\$1, \$2, \$3, \$4\)$/);
+    assert.deepEqual(q.params, ['interrupteur_arret', 'envoi_actif', 'mode_flux_4', 'disjoncteur_flux_4']);
+    for (const f of ['flux_9', 'flux_1_C', 'modele_brow_x', '']) {
+      assert.throws(() => requeteReglagesAvantEcriture(db, f), /^Error: flux inconnu$/, f);
+      assert.throws(() => reglagesDeLignes(f, []), /^Error: flux inconnu$/, f);
+    }
+  });
+
+  it('relecture avant écriture : absent = position sûre (pas d\'arrêt, envoi coupé, ombre, disjoncteur fermé)', () => {
+    assert.deepEqual(reglagesDeLignes('flux_1', []), { arret: false, envoiActif: false, modeFlux: 'ombre', disjoncteurOuvert: false });
+  });
+
+  it('relecture avant écriture : envoi_actif, seul « oui » ouvre ; disjoncteur, « ouvert » coupe le flux ; lignes d\'un autre flux ignorées', () => {
+    const l = (cle: string, valeur: string) => ({ cle, valeur });
+    assert.deepEqual(reglagesDeLignes('flux_1', [l('envoi_actif', 'oui'), l('mode_flux_1', 'envoi'), l('disjoncteur_flux_1', 'ferme')]),
+      { arret: false, envoiActif: true, modeFlux: 'envoi', disjoncteurOuvert: false });
+    assert.equal(reglagesDeLignes('flux_1', [l('envoi_actif', 'non')]).envoiActif, false);
+    assert.equal(reglagesDeLignes('flux_1', [l('disjoncteur_flux_1', 'ouvert')]).disjoncteurOuvert, true);
+    assert.equal(reglagesDeLignes('flux_1', [l('interrupteur_arret', 'oui')]).arret, true);
+    assert.deepEqual(reglagesDeLignes('flux_1', [l('mode_flux_2', 'envoi'), l('disjoncteur_flux_2', 'ouvert')]),
+      { arret: false, envoiActif: false, modeFlux: 'ombre', disjoncteurOuvert: false });
+  });
+
+  it('relecture avant écriture : toute valeur inconnue lève en nommant la clé, jamais une position supposée', () => {
+    const l = (cle: string, valeur: string) => [{ cle, valeur }];
+    for (const v of ['', 'Oui', 'true', 'ouvert']) assert.throws(() => reglagesDeLignes('flux_2', l('envoi_actif', v)), /^Error: envoi_actif : valeur inconnue$/, v);
+    for (const v of ['', 'Ouvert', 'oui', 'fermé']) assert.throws(() => reglagesDeLignes('flux_2', l('disjoncteur_flux_2', v)), /^Error: disjoncteur_flux_2 : valeur inconnue$/, v);
+    assert.throws(() => reglagesDeLignes('flux_2', l('mode_flux_2', 'auto')), /^Error: mode_flux_2 : valeur inconnue$/);
+    assert.throws(() => reglagesDeLignes('flux_2', l('interrupteur_arret', 'stop')), /^Error: interrupteur_arret : valeur inconnue$/);
+  });
+});
+
 describe('fils : compteur d\'échecs', () => {
   it('ajoute un échec, crée le fil s\'il manque, rend le total', () => {
     const q = requeteEchec(db, 'fil1').toSQL();
@@ -250,11 +357,41 @@ describe('migrations', () => {
     assert.match(sql1, /"fil_gmail_cree" text,/); // fil où Gmail a rangé le brouillon, nullable
   });
 
-  it('les contraintes de statut de brouillon et de mode de passage couvrent les listes du schéma', () => {
+  it('la contrainte de statut de brouillon couvre la liste du schéma (mode de passage : 0003)', () => {
     const valeurs = (nom: string) => (new RegExp(`CONSTRAINT "${nom}" CHECK \\([^)]*in \\(([^)]*)\\)\\)`).exec(sql1)?.[1] ?? '').split(', ').map((v) => v.slice(1, -1));
     assert.deepEqual(valeurs('brouillons_statut'), [...STATUTS_BROUILLON]);
-    assert.deepEqual(valeurs('passages_mode'), [...MODES_PASSAGE]);
     assert.ok(brouillons && ticketsSimules && ticketsTest);
+  });
+
+  const sql3 = readFileSync(`${DOSSIER_MIGRATIONS}0003_mode_envoi.sql`, 'utf8');
+  it('0003 : mode envoi, seule la contrainte passages_mode est remplacée, et elle couvre MODES_PASSAGE dans l\'ordre du plafond', () => {
+    const instructions = sql3.split('--> statement-breakpoint').map((i) => i.trim()).filter(Boolean);
+    assert.deepEqual(instructions, [
+      'ALTER TABLE "passages" DROP CONSTRAINT "passages_mode";',
+      `ALTER TABLE "passages" ADD CONSTRAINT "passages_mode" CHECK ("passages"."mode" in (${MODES_PASSAGE.map((m) => `'${m}'`).join(', ')}));`,
+    ]);
+    assert.deepEqual([...MODES_PASSAGE], ['ombre', 'brouillon', 'envoi']);
+    // Dernière définition de passages_mode, migrations lues dans l'ordre des noms (0000, 0001…) : celle de 0003.
+    const toutesDefs = [...toutes.matchAll(/ADD CONSTRAINT "passages_mode" CHECK \("passages"\."mode" in \(([^)]*)\)\)/g)];
+    assert.deepEqual(toutesDefs.at(-1)![1]!.split(', ').map((v) => v.slice(1, -1)), [...MODES_PASSAGE]);
+  });
+
+  const sql2 = readFileSync(`${DOSSIER_MIGRATIONS}0002_envois_et_tickets.sql`, 'utf8');
+  it('0002 : envois et tickets réels, purement additive', () => {
+    assert.doesNotMatch(sql2, /\b(DROP|RENAME|ALTER TABLE "(?!envois|tickets)\w+")/i);
+    assert.match(sql2, /CREATE TABLE "envois"/);
+    assert.match(sql2, /CREATE TABLE "tickets"/);
+    assert.match(sql2, /CONSTRAINT "envois_message_id" UNIQUE\("message_id"\)/);
+    assert.match(sql2, /CONSTRAINT "envois_fil_code" UNIQUE\("fil_id","code_message"\)/); // C16 : une intention par fil et modèle
+    assert.match(sql2, /CONSTRAINT "tickets_commande_code" UNIQUE\("commande","code_action"\)/);
+    assert.match(sql2, /CHECK \(char_length\("envois"\."detail"\) <= 200\)/);
+    assert.match(sql2, /CHECK \(char_length\("tickets"\."detail"\) <= 200\)/);
+    assert.match(sql2, /"empreinte" text,/); // HMAC à clé du corps, jamais le texte
+    for (const i of ['envois_demandeur', 'envois_commande']) assert.match(sql2, new RegExp(`CREATE INDEX "${i}"`));
+    const valeurs = (nom: string) => (new RegExp(`CONSTRAINT "${nom}" CHECK \\([^)]*in \\(([^)]*)\\)\\)`).exec(sql2)?.[1] ?? '').split(', ').map((v) => v.slice(1, -1));
+    assert.deepEqual(valeurs('envois_statut'), [...STATUTS_ENVOI]);
+    assert.deepEqual(valeurs('tickets_statut'), [...STATUTS_TICKET]);
+    assert.deepEqual(valeurs('tickets_code_action'), [...CODES_TICKET]);
   });
 
   it('portent les unicités de l\'écriture avant appel et du rejeu', () => {

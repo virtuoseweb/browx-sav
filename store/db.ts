@@ -1,13 +1,14 @@
 // Accès à la base du service (Postgres, Neon). DATABASE_URL est lue par l'appelant, jamais ici.
 // Aucun texte client ne transite : seulement des identifiants, des codes, des dates et des états.
-import { and, eq, gt, ne, not, like, or, sql as sqlBrut } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, ne, not, like, or, sql as sqlBrut } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { hmac } from '../core/hachage.ts';
-import type { EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
-import { curseurs, decisions, fils, observationsColis, parametres, passages } from './schema.ts';
-import type { ModePassage, StatutPassage } from './schema.ts';
+import { ROUTES } from '../core/route/types.ts';
+import type { Contexte, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
+import { MODES_PASSAGE, curseurs, decisions, envois, fils, observationsColis, parametres, passages, tickets } from './schema.ts';
+import type { ModePassage, StatutEnvoi, StatutPassage, StatutTicket } from './schema.ts';
 
 export type Db = PostgresJsDatabase;
 
@@ -134,12 +135,136 @@ const CLE_INTERRUPTEUR = 'interrupteur_arret';
 
 // Ligne absente = pas d'arrêt demandé (le mode ombre n'écrit rien dehors de toute façon). Une valeur inconnue
 // ou une lecture en échec lève : on ne suppose jamais l'état de l'interrupteur.
+export function interrupteurDeValeur(valeur: string | null): boolean {
+  if (valeur === null || valeur === 'non') return false;
+  if (valeur === 'oui') return true;
+  throw new Error(`${CLE_INTERRUPTEUR} : valeur inconnue`);
+}
+
 export async function lireInterrupteur(db: Db): Promise<boolean> {
-  const [ligne] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_INTERRUPTEUR));
-  if (!ligne) return false;
-  if (ligne.valeur === 'oui') return true;
-  if (ligne.valeur === 'non') return false;
-  throw new Error('interrupteur_arret : valeur inconnue');
+  return interrupteurDeValeur(await lireParametre(db, CLE_INTERRUPTEUR));
+}
+
+export function requeteParametre(db: Pick<Db, 'select'>, cle: string) {
+  return db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, cle));
+}
+
+async function lireParametre(db: Db, cle: string): Promise<string | null> {
+  const [ligne] = await requeteParametre(db, cle);
+  return ligne?.valeur ?? null;
+}
+
+// Plafond C14 d'envois automatiques par passage (Simon, 2026-11-11 : 10 au départ, réglable dans l'application). Ligne absente : 10 ;
+// valeur autre qu'un entier de 1 à 9999 : erreur, jamais un plafond supposé. 0 est refusé : l'arrêt passe par l'interrupteur.
+// Lu par le module d'écriture (phase 3) seulement : jobs/passage.ts ne l'alimente pas, le rang du fil n'étant pas le rang d'envoi.
+const CLE_PLAFOND_ENVOIS = 'plafond_envois_passage';
+export const PLAFOND_ENVOIS_DEFAUT = 10;
+
+export function plafondDeValeur(valeur: string | null): number {
+  if (valeur === null) return PLAFOND_ENVOIS_DEFAUT;
+  if (!/^[1-9]\d{0,3}$/.test(valeur)) throw new Error(`${CLE_PLAFOND_ENVOIS} : valeur invalide`);
+  return Number(valeur);
+}
+
+export async function lirePlafondEnvois(db: Db): Promise<number> {
+  const [ligne] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_PLAFOND_ENVOIS));
+  return plafondDeValeur(ligne?.valeur ?? null);
+}
+
+// --- Réglages par flux et mode du cron (docs/application.md phase 2) ---
+// Absent = position sûre : flux en ombre, cron en ombre, envoi coupé, disjoncteur fermé. Valeur inconnue : erreur, jamais une
+// position supposée. Clés : `mode_cron`, `envoi_actif`, `mode_<flux>` et `disjoncteur_<flux>` (`mode_flux_1`, `disjoncteur_flux_4`).
+
+// Flux d'une décision : préfixe flux_N de sa route (flux_1_A2 et flux_1_C donnent flux_1). Route hors flux (modele_brow_x,
+// exception, aucune_action) : null, donc mode effectif ombre, aucune action.
+export function fluxDeRoute(route: string): string | null {
+  return /^(flux_\d+)(?:_|$)/.exec(route)?.[1] ?? null;
+}
+
+export const FLUX = [...new Set(ROUTES.map(fluxDeRoute).filter((f) => f !== null))];
+
+export function modeDeValeur(cle: string, valeur: string | null): ModePassage {
+  if (valeur === null) return 'ombre';
+  if ((MODES_PASSAGE as readonly string[]).includes(valeur)) return valeur as ModePassage;
+  throw new Error(`${cle} : valeur inconnue`);
+}
+
+// Plafond : le plus bas du mode du passage et du mode du flux (ordre de MODES_PASSAGE) ; route idéale hors flux : ombre ; flux
+// absent de la table : ombre. Décision bloquée aujourd'hui (routeAujourdhui hors flux, ex. T2) : au plus brouillon, jamais envoi.
+export function modeEffectif(
+  passage: ModePassage, sortie: { route: string; routeAujourdhui: string }, modesFlux: Record<string, ModePassage>,
+): ModePassage {
+  const flux = fluxDeRoute(sortie.route);
+  if (flux === null) return 'ombre';
+  const plafonds = [passage, modesFlux[flux] ?? 'ombre'];
+  if (fluxDeRoute(sortie.routeAujourdhui) === null) plafonds.push('brouillon');
+  return MODES_PASSAGE[Math.min(...plafonds.map((m) => MODES_PASSAGE.indexOf(m)))]!;
+}
+
+const CLE_MODE_CRON = 'mode_cron';
+const CLE_ENVOI_ACTIF = 'envoi_actif';
+
+export function requeteModeCron(db: Pick<Db, 'select'>) {
+  return requeteParametre(db, CLE_MODE_CRON);
+}
+
+export async function lireModeCron(db: Db): Promise<ModePassage> {
+  const [ligne] = await requeteModeCron(db);
+  return modeDeValeur(CLE_MODE_CRON, ligne?.valeur ?? null);
+}
+
+// Modes de tous les flux en une requête, par clés exactes (un LIKE 'mode_flux_%' lirait `_` comme joker).
+export function requeteModesFlux(db: Pick<Db, 'select'>) {
+  return db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres)
+    .where(inArray(parametres.cle, FLUX.map((f) => `mode_${f}`)));
+}
+
+export function modesFluxDeLignes(lignes: { cle: string; valeur: string }[]): Record<string, ModePassage> {
+  const par = new Map(lignes.map((l) => [l.cle, l.valeur]));
+  return Object.fromEntries(FLUX.map((f) => [f, modeDeValeur(`mode_${f}`, par.get(`mode_${f}`) ?? null)]));
+}
+
+export async function lireModesFlux(db: Db): Promise<Record<string, ModePassage>> {
+  return modesFluxDeLignes(await requeteModesFlux(db));
+}
+
+export interface ReglagesEcriture {
+  arret: boolean; // interrupteur_arret
+  envoiActif: boolean; // envoi_actif : 'oui' seul l'ouvre
+  modeFlux: ModePassage; // mode_<flux>
+  disjoncteurOuvert: boolean; // disjoncteur_<flux> : 'ouvert' coupe le flux
+}
+
+function cleDeFlux(flux: string): string {
+  if (!FLUX.includes(flux)) throw new Error('flux inconnu');
+  return flux;
+}
+
+// Relecture juste avant chaque écriture externe (phase 3), en une requête : aucune valeur gardée d'un début de passage.
+export function requeteReglagesAvantEcriture(db: Pick<Db, 'select'>, flux: string) {
+  const f = cleDeFlux(flux);
+  return db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres)
+    .where(inArray(parametres.cle, [CLE_INTERRUPTEUR, CLE_ENVOI_ACTIF, `mode_${f}`, `disjoncteur_${f}`]));
+}
+
+
+export function reglagesDeLignes(flux: string, lignes: { cle: string; valeur: string }[]): ReglagesEcriture {
+  const f = cleDeFlux(flux);
+  const par = new Map(lignes.map((l) => [l.cle, l.valeur]));
+  const envoi = par.get(CLE_ENVOI_ACTIF) ?? null;
+  if (envoi !== null && envoi !== 'oui' && envoi !== 'non') throw new Error(`${CLE_ENVOI_ACTIF} : valeur inconnue`);
+  const disjoncteur = par.get(`disjoncteur_${f}`) ?? null;
+  if (disjoncteur !== null && disjoncteur !== 'ouvert' && disjoncteur !== 'ferme') throw new Error(`disjoncteur_${f} : valeur inconnue`);
+  return {
+    arret: interrupteurDeValeur(par.get(CLE_INTERRUPTEUR) ?? null),
+    envoiActif: envoi === 'oui',
+    modeFlux: modeDeValeur(`mode_${f}`, par.get(`mode_${f}`) ?? null),
+    disjoncteurOuvert: disjoncteur === 'ouvert',
+  };
+}
+
+export async function reglagesAvantEcriture(db: Db, flux: string): Promise<ReglagesEcriture> {
+  return reglagesDeLignes(flux, await requeteReglagesAvantEcriture(db, flux));
 }
 
 export async function ecrireInterrupteur(db: Db, arret: boolean): Promise<void> {
@@ -318,4 +443,84 @@ export async function observerColis(db: Db, vue: VueColis, instant: Date): Promi
   await db.insert(observationsColis).values(nouvelle)
     .onConflictDoUpdate({ target: observationsColis.commande, set: remplacables });
   return nouvelle;
+}
+
+// --- Envois et tickets réels : entrées du routeur (docs/application.md phase 1) ---
+
+// Seul `envoye` est un envoi constaté. `prevu` (intention écrite, issue inconnue) et `ambigu` sont des envois TENTÉS : pour le
+// routeur, ils comptent comme partis (R4, doublon 7 jours) et bloquent le fil (C16, §6), jamais un second envoi sur une issue
+// inconnue. `echec` (refus sûr, rien n'est parti) n'est pas lu.
+export const ENVOIS_LUS = ['envoye', 'prevu', 'ambigu'] as const satisfies readonly StatutEnvoi[];
+export const TICKETS_LUS = ['cree', 'prevu', 'ambigu'] as const satisfies readonly StatutTicket[];
+
+const instantEnvoi = sqlBrut<Date>`coalesce(${envois.envoyeLe}, ${envois.creeLe})`.mapWith(envois.creeLe);
+
+export interface EnvoiLu {
+  codeMessage: string;
+  statut: StatutEnvoi;
+  le: Date; // envoye_le, ou cree_le pour un envoi tenté
+}
+
+export function requeteEnvoisDuFil(db: Pick<Db, 'select'>, filId: string) {
+  return db.select({ codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi }).from(envois)
+    .where(and(eq(envois.filId, filId), inArray(envois.statut, [...ENVOIS_LUS])))
+    .orderBy(desc(instantEnvoi));
+}
+
+export interface EnvoisDuFil {
+  dernierEnvoye: string | null; // code du dernier envoi constaté (modeleDejaEnvoye : comparé à 'T9' par le routeur)
+  tente: boolean; // un envoi du fil a une issue inconnue (prevu, ambigu)
+}
+
+// Lignes triées du plus récent au plus ancien.
+export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
+  return {
+    dernierEnvoye: lignes.find((l) => l.statut === 'envoye')?.codeMessage ?? null,
+    tente: lignes.some((l) => l.statut !== 'envoye'),
+  };
+}
+
+export async function envoisDuFil(db: Db, filId: string): Promise<EnvoisDuFil> {
+  return resumerEnvoisDuFil(await requeteEnvoisDuFil(db, filId));
+}
+
+// R4 et doublon 7 jours : envois au même demandeur (haché) OU sur une des commandes, depuis `depuis`. Sans haché ni commande :
+// aucune requête (un filtre vide lirait toute la table).
+export function requeteEnvoisRecents(db: Pick<Db, 'select'>, hache: string | null, commandes: string[], depuis: Date) {
+  const qui = [...(hache === null ? [] : [eq(envois.demandeurHache, hache)]), ...(commandes.length === 0 ? [] : [inArray(envois.commande, commandes)])];
+  if (qui.length === 0) return null;
+  return db.select({ codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi }).from(envois)
+    .where(and(or(...qui), inArray(envois.statut, [...ENVOIS_LUS]), or(
+      gt(envois.envoyeLe, depuis), and(isNull(envois.envoyeLe), gt(envois.creeLe, depuis)), // coalesce, avec l'encodeur des colonnes
+    )));
+}
+
+export async function envoisRecents(db: Db, hache: string | null, commandes: string[], depuis: Date): Promise<EnvoiLu[]> {
+  const q = requeteEnvoisRecents(db, hache, commandes, depuis);
+  return q === null ? [] : await q;
+}
+
+export function requeteTicketsF1(db: Pick<Db, 'select'>, commandes: string[]) {
+  return db.select({ statut: tickets.statut }).from(tickets)
+    .where(and(eq(tickets.codeAction, 'F1'), inArray(tickets.commande, commandes), inArray(tickets.statut, [...TICKETS_LUS])));
+}
+
+export interface TicketF1 {
+  etat: Contexte['ticketF1'];
+  ouvert: boolean;
+}
+
+// Une issue inconnue (prevu, ambigu) l'emporte sur un ticket créé, sur l'ensemble des commandes lues du fil : 'ambigu' mène à
+// l'exception ecriture_futurlog_ambigue (§6). Ouvert : tout ticket non en échec, faute de fermeture connue (Futurlog ne se relit pas).
+export function resumerTicketsF1(statuts: StatutTicket[]): TicketF1 {
+  const lus = statuts.filter((s) => (TICKETS_LUS as readonly string[]).includes(s));
+  return {
+    etat: lus.some((s) => s !== 'cree') ? 'ambigu' : lus.length > 0 ? 'confirme' : null,
+    ouvert: lus.length > 0,
+  };
+}
+
+export async function ticketF1(db: Db, commandes: string[]): Promise<TicketF1> {
+  if (commandes.length === 0) return { etat: null, ouvert: false };
+  return resumerTicketsF1((await requeteTicketsF1(db, commandes)).map((l) => l.statut));
 }

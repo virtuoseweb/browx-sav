@@ -11,10 +11,16 @@
 // contexte.passage              créneau de Paris du passage ; null pour un passage forcé hors créneau (le brouillon T1 refuse null)
 // contexte.fermetureDeclaree    false : sans effet depuis D14 (R15 b)
 // contexte.rangDansPassage      rang du fil dans le passage
-// contexte.plafondParPassage    null : la valeur C14 n'est pas fixée ; le plafond de coût de jobs/passage.ts ne reporte aucun envoi
-// contexte.ticketF1             null : aucune écriture Futurlog en ombre
+// contexte.plafondParPassage    p.stocke, que jobs/passage.ts laisse à null : C14 non alimenté. Le rang du fil n'est pas le rang
+//                               d'envoi (fils écartés, déjà décidés ou en exception comptés, T1 reporté devenu exception sans
+//                               brouillon) ; le plafond plafond_envois_passage (store/db.ts) attend le module d'écriture, T1
+//                               d'abord, brouillons exclus (R15 c, phase 3)
+// contexte.ticketF1             tickets F1 des commandes lues (table tickets, store/db.ts, resumerTicketsF1) : une issue inconnue
+//                               (prevu, ambigu) sur l'une d'elles donne 'ambigu', sinon un ticket créé 'confirme', sinon null. Rejeu : null
 // contexte.rebondNotreEnvoi     false : aucun envoi en ombre, un rebond est toujours celui d'un autre et le fil est écarté avant
-// contexte.ticketF1Ouvert       false : aucun ticket en ombre
+// contexte.ticketF1Ouvert       même lecture : un ticket F1 non en échec (aucune fermeture connue). Lu seulement sous
+//                               rebondNotreEnvoi, figé à false : sans effet (aucune exception urgente R15 a) tant que nos rebonds ne
+//                               sont pas reconnus (phase 3). Rejeu : false
 // canal                         formulaire si le premier message de l'unité vient du formulaire Shopify ; reponse_dans_fil si
 //                               l'équipe a écrit avant l'unité ; sinon email
 // categorie                     champ catégorie du formulaire (eval/extract.ts, parserFormulaire), sinon null. Un libellé inconnu,
@@ -38,16 +44,24 @@
 //                               destinataire). Un message usurpé ou d'un autre demandeur dans l'unité : non authentifié
 // expediteur.replyToDifferent   e-mail libre : Reply-To présent et différent du From ; formulaire : false (le Reply-To est l'identité)
 // expediteur.nomAffichage       nom du From d'un e-mail libre ; null pour un formulaire (expéditeur shopify.com)
-// fil.etat                      HUMAIN si l'équipe a écrit dans le fil, avant ou après l'unité (§2 étape 2 : en ombre, tout message
-//                               sortant est celui d'un humain, nos envois n'existent pas) ; sinon NOUVEAU
+// fil.etat                      HUMAIN si l'équipe a écrit dans le fil, avant ou après l'unité (§2 étape 2 : tout message sortant compte
+//                               comme humain, nos propres envois de la table envois compris tant que leur Message-ID n'est pas reconnu) ;
+//                               sinon NOUVEAU
 // fil.messagesSortants          messages de l'équipe avant l'unité
-// fil (autres champs)           null ou false : aucun envoi, dossier, validation ni brouillon en ombre (valeurs vraies, pas supposées)
+// fil.modeleDejaEnvoye          code du dernier envoi constaté (statut envoye) du fil, table envois (store/db.ts, envoisDuFil). Rejeu : null.
+//                               Transmis mais sans effet : notre envoi est dans le fil, donc HUMAIN (étape 2) avant C11 et la seconde
+//                               T9, jusqu'à la reconnaissance de nos Message-ID (phase 3)
+// fil.envoiAmbigu               un envoi du fil à l'issue inconnue (prevu, ambigu) : { messageSortantDansFil: false }, prudent (exception,
+//                               jamais un second envoi ni le silence) ; le Message-ID n'est pas encore cherché dans le fil. Rejeu : null
+// fil (autres champs)           null ou false : aucun dossier, validation ni brouillon lus (valeurs vraies, pas supposées)
 // A, B                          sorties des classifieurs ; null si en échec (exception classification_absente)
 // commandes                     n° cités : Shopify par nom et Futurlog relu dans le passage (commandeLue, table plus bas)
 // autresCommandes               Shopify, même e-mail sur 60 jours, état Futurlog du passage (autreCommande)
 // numerosConnusBase             n° extraits des décisions du même demandeur (haché) sur 60 jours, et des autres fils du même
 //                               demandeur dans le passage (R4) ; lus par jobs/passage.ts
-// historiqueEnvois              [] : aucun envoi automatique en ombre
+// historiqueEnvois              envois au même demandeur (haché) OU sur une commande lue du fil, sur 60 jours, envoyés ou tentés
+//                               (store/db.ts, envoisRecents ; R4 et doublon 7 jours par (demandeur, commande)) ; modele = code du
+//                               message, ilYaJours fractionnaire depuis l'envoi (ou l'intention). Rejeu : []
 // doublons                      fils du même demandeur, du même n° (une absence de n° vaut tout n°) et de même intention A dans le
 //                               passage (R4, R11 e), calculerDoublons : groupés sans l'authentification, l'élu pris parmi les
 //                               fils authentifiés s'il y en a ; jobs/passage.ts route chaque fil non authentifié d'un groupe
@@ -60,10 +74,10 @@ import { normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
 import type {
-  AutreCommande, Canal, CommandeLue, Entree, Exclusion, Expediteur, Message, Sortie, SortieClassifieur,
+  AutreCommande, Canal, CommandeLue, Contexte, Entree, Exclusion, Expediteur, Message, Sortie, SortieClassifieur,
 } from '../core/route/types.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, exclusionDuMessage, parserFormulaire } from '../eval/extract.ts';
-import type { Observation, VueColis } from '../store/db.ts';
+import type { EnvoiLu, Observation, VueColis } from '../store/db.ts';
 
 const JOUR_MS = 86_400_000;
 const NUMEROS_MAX = 3; // au-delà de deux n°, le routeur sort déjà en exception deux_numeros : inutile de tout lire
@@ -571,6 +585,25 @@ export interface ParametresEntree {
   autresCommandes: AutreCommande[];
   doublons: Entree['doublons'];
   numerosConnusBase: string[];
+  stocke: EtatStocke;
+}
+
+// Entrées lues dans l'état stocké du service (envois et tickets réels, plafond) par jobs/passage.ts ; le rejeu ne lit pas l'état.
+export interface EtatStocke {
+  plafondParPassage: number | null;
+  historiqueEnvois: Entree['historiqueEnvois'];
+  modeleDejaEnvoye: string | null;
+  envoiTente: boolean;
+  ticketF1: Contexte['ticketF1'];
+  ticketF1Ouvert: boolean;
+}
+
+export const SANS_ETAT_STOCKE: EtatStocke = {
+  plafondParPassage: null, historiqueEnvois: [], modeleDejaEnvoye: null, envoiTente: false, ticketF1: null, ticketF1Ouvert: false,
+};
+
+export function historiqueDesEnvois(lus: EnvoiLu[], maintenant: Date): Entree['historiqueEnvois'] {
+  return lus.map((l) => ({ modele: l.codeMessage, ilYaJours: (maintenant.getTime() - l.le.getTime()) / JOUR_MS }));
 }
 
 export function construireEntree(p: ParametresEntree): Entree {
@@ -582,10 +615,10 @@ export function construireEntree(p: ParametresEntree): Entree {
       passage: p.passage,
       fermetureDeclaree: false,
       rangDansPassage: p.rang,
-      plafondParPassage: null,
-      ticketF1: null,
+      plafondParPassage: p.stocke.plafondParPassage,
+      ticketF1: p.stocke.ticketF1,
       rebondNotreEnvoi: false,
-      ticketF1Ouvert: false,
+      ticketF1Ouvert: p.stocke.ticketF1Ouvert,
     },
     canal: f.canal,
     categorie: f.categorie,
@@ -599,7 +632,7 @@ export function construireEntree(p: ParametresEntree): Entree {
     fil: {
       etat: f.humain ? 'HUMAIN' : 'NOUVEAU',
       messagesSortants: f.messagesSortants,
-      modeleDejaEnvoye: null,
+      modeleDejaEnvoye: p.stocke.modeleDejaEnvoye,
       messageOrigine: null,
       precisionVariante: null,
       numeroDossier: null,
@@ -609,14 +642,14 @@ export function construireEntree(p: ParametresEntree): Entree {
       dossierDejaTicket: false,
       t6Envoye: false,
       reponduParBrouillon: false,
-      envoiAmbigu: null,
+      envoiAmbigu: p.stocke.envoiTente ? { messageSortantDansFil: false } : null,
     },
     A: p.A,
     B: p.B,
     commandes: p.commandes,
     autresCommandes: p.autresCommandes,
     numerosConnusBase: p.numerosConnusBase,
-    historiqueEnvois: [],
+    historiqueEnvois: p.stocke.historiqueEnvois,
     doublons: p.doublons,
     corroboration: false,
   };
