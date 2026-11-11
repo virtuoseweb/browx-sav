@@ -51,6 +51,10 @@
 - [x] Application, phase 4 bis (lot 5, 2026-11-11) : dossiers (0008, `store/dossiers.ts`), rattachement par le passage hors rejeu, vue client en lecture
   (`store/vue-client.ts`). Règle, clôture à 30 jours et limites : `docs/application.md` phase 4 bis. À trancher par Simon : 30 jours, dossiers sans
   commande, reprise d'un fil après clôture, R11 f entre deux demandeurs, `doublon_non_authentifie` rattaché à l'élu. Rattachement joué sur la branche Neon d'essai (passage 11) ; l'ordre « non clos, dernier message, id » de `requeteDecision` ('fil') n'est testé que sur son texte (mode envoi seulement). Clôture par état CLOS : sans producteur tant que `CLOS_ACTIF` vaut false (l'état AUTO, lui, vient de `entree.fil.etat`).
+- [ ] Cron GitHub du passage jamais déclenché (2026-11-11) : aucun run `schedule` depuis la création de `passage.yml` (15 h 07 UTC le 10, 9 h 07 et
+  10 h 07 UTC le 11), workflow actif, sur la branche par défaut. Passage 10 lancé à la main en ombre à 12 h 38 : réussi, migrations 0002 à 0008
+  appliquées en production, 16 décisions, 16 dossiers, aucune ligne `envois` ni `tickets`. Relire le cron de 16 h ; sinon déclencheur externe
+  (`workflow_dispatch` par API, jeton limité au dépôt), qui rendrait aussi la veille indépendante (question 27).
 - [ ] Avant d'activer `envoi_actif` : revue ciblée des correctifs du chemin d'écriture (`jobs/actions.ts` : exceptions, reports, péremption ;
   ordre `executerDusSousControle` dans `jobs/passage.ts`), relus par aucun relecteur après correction (2026-11-11). 48 mutants rejoués sur l'arbre final, tous tués.
 - [ ] Simon : un 429 de Gmail à l'envoi est traité comme un refus sûr (`echec`, jamais réessayé), alors que la leçon d'`AGENTS.md` sur le quota
