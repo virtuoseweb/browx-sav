@@ -25,7 +25,7 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { compterMots, jetons, motif, plier, contient } from './route/texte.ts';
-import { INTENTIONS, MESSAGES_BLOQUES, MODELES, SIGNAUX } from './route/types.ts';
+import { INTENTIONS, MESSAGES_BLOQUES, MODELES, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -86,6 +86,12 @@ const SANS_FLUX_ADMIS_T9: readonly Intention[] = [
 // Lecture admise face à une T9 : joignable après T9 ou sans flux admise. Vaut pour les divergences (divergence_non_joignable)
 // comme pour A = B (t9_reprise_impossible, §4 bis.1 « Question inutile »).
 const admiseT9 = (i: Intention): boolean => JOIGNABLES_APRES_T9.includes(i) || SANS_FLUX_ADMIS_T9.includes(i);
+// Seuls les sous-types lus par le routeur comptent (concordance, R8) ; les autres valent null. Casse, espaces et tirets normalisés :
+// « Colis_Vide » chez un seul classifieur reste un veto, jamais une concordance silencieuse.
+const sousTypeLu = (st: string | null): string | null => {
+  const n = st?.trim().toLowerCase().replace(/[\s-]+/g, '_') ?? null;
+  return n !== null && SOUS_TYPES_LUS.includes(n) ? n : null;
+};
 
 // Libellés de la même liste dans les langues de la boutique (es, en, it, de), relevés sur la page contact le 2026-11-10.
 const TRADUCTIONS: Record<keyof typeof COMPATIBLES, readonly string[]> = {
@@ -505,8 +511,8 @@ export function router(e: Entree): Sortie {
         doute = 'manques_differents';
       }
     } else {
-      if (A.intention !== B.intention || A.sousType !== B.sousType) {
-        // A = B livre_non_recu, sous-types différents : même motif que la divergence d'intention plus haut.
+      if (A.intention !== B.intention || sousTypeLu(A.sousType) !== sousTypeLu(B.sousType)) {
+        // A = B livre_non_recu, sous-types lus différents : même motif que la divergence d'intention plus haut.
         if (A.intention === 'livre_non_recu')
           return exception('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11');
         if (!joignable) return exception('divergence_ab', '§2 étape 5, §4 point 7');
@@ -524,7 +530,7 @@ export function router(e: Entree): Sortie {
     if ((A.numero === null) !== (B.numero === null) || (A.numero !== null && chiffres(A.numero) !== chiffres(B.numero!)))
       return exception('divergence_numero_ab', '§2 étape 5');
     intention = A.intention;
-    sousType = A.sousType;
+    sousType = sousTypeLu(A.sousType);
     articlesCites = [...A.articlesCites, ...B.articlesCites];
     passagesAB = [...A.passages, ...B.passages];
     // Catégorie du formulaire × intention (§3.2).
@@ -838,9 +844,7 @@ export function router(e: Entree): Sortie {
     // lever passent (point 9) ; livré non reçu, non.
     if (familles.sante || signauxEffectifs().has('sante')) return exception('veto_sante', '§4 point 4, §5.3 T9');
     // Sous-types de R8, lus chez A et chez B (en divergence, un seul peut le porter) : le lexique peut manquer le signal.
-    const sousTypeR8 = [e.A?.sousType, e.B?.sousType].find(
-      (st) => st === 'portail_en_echec' || st === 'article_en_trop' || st === 'colis_vide',
-    );
+    const sousTypeR8 = [e.A?.sousType, e.B?.sousType].map((st) => sousTypeLu(st ?? null)).find((st) => st !== null);
     if (sousTypeR8 === 'portail_en_echec') return exception('sous_type_portail_en_echec', 'R8 parcours_deja_tente, §5.3 T9');
     if (sousTypeR8 !== undefined) return exception(`sous_type_${sousTypeR8}`, 'R8 veto par les données, §5.3 T9');
     const bloquantes = famillesActives.filter((f) => !FAMILLES_ADMISES_T9.includes(f));

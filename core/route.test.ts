@@ -809,6 +809,7 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
 
   it('D14 : la fermeture déclarée ne bloque plus l\'envoi (route et envoi inchangés)', () => {
     const base = router(entreeDe('r054').entree);
+    assert.equal(base.codeMessage, 'T3'); // route d'action : un faux doute la ferait passer en T9
     const s = avec('r054', (e) => {
       e.contexte.fermetureDeclaree = true;
     });
@@ -857,6 +858,7 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
 
   it('C14 : au-delà du plafond du passage, l\'envoi est reporté au passage suivant', () => {
     const base = router(entreeDe('r054').entree);
+    assert.equal(base.codeMessage, 'T3'); // route d'action : un faux doute la ferait passer en T9
     const report = avec('r054', (e) => {
       e.contexte.rangDansPassage = 5;
       e.contexte.plafondParPassage = 3;
@@ -1133,8 +1135,19 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
   it('divergence_ab : A et B divergent, une lecture joignable (retractation) : T9', () => {
     t9(avec('r054', (e) => { e.B = { ...e.B!, intention: 'suivi_colis' }; }), 'objet_de_la_demande');
   });
-  it('divergence_ab : même intention, sous-types différents : T9', () => {
-    t9(avec('r054', (e) => { e.B = { ...e.B!, sousType: 'echange' }; }), 'objet_de_la_demande');
+  it('divergence_ab : même intention, sous-types lus différents (colis_vide chez B seul) : exception sous_type_colis_vide', () => {
+    const s = avec('r054', (e) => { e.B = { ...e.B!, sousType: 'colis_vide' }; });
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'sous_type_colis_vide');
+  });
+  // Sous-types non lus (Simon, 2026-11-11) : chaînes libres ignorées, la route est celle d'une sortie sans sous-type.
+  it('même intention, sous-types non lus différents : même route que sans sous-type', () => {
+    const base = router(entreeDe('r054').entree);
+    assert.equal(base.codeMessage, 'T3'); // route d'action : un faux doute la ferait passer en T9
+    for (const [a, b] of [['produit_manquant', 'article_manquant'], ['echange', null], [null, 'fuite']] as const) {
+      const s = avec('r054', (e) => { e.A = { ...e.A!, sousType: a }; e.B = { ...e.B!, sousType: b }; });
+      assert.deepEqual([s.route, s.motif, s.codeMessage], [base.route, base.motif, base.codeMessage], `${a} / ${b}`);
+    }
   });
   it('precision_divergente : un seul classifieur déclare un manque (r159) : T9', () => {
     t9(router(entreeDe('r159').entree), 'objet_de_la_demande');
@@ -1298,6 +1311,29 @@ describe('revue du point 9 : doutes sans reprise possible, jamais T9', () => {
       e.B = { ...e.B!, intention: 'suivi_colis', sousType: 'colis_vide' };
     });
     exceptionSansT9(s, 'sous_type_colis_vide');
+  });
+  // Sous-types non lus dans le bloc T9 (2026-11-11) : ignorés, ils ne masquent pas un sous-type lu et ne créent aucun motif.
+  it('divergence joignable, sous-type non lu chez A et colis_vide chez B : exception sous_type_colis_vide', () => {
+    const s = avec('r054', (e) => {
+      e.A = { ...e.A!, sousType: 'echange' };
+      e.B = { ...e.B!, intention: 'suivi_colis', sousType: 'colis_vide' };
+    });
+    exceptionSansT9(s, 'sous_type_colis_vide');
+  });
+  it('doute precision_divergente (r159), sous-types non lus chez A et B : T9 comme sans sous-type', () => {
+    const base = router(entreeDe('r159').entree);
+    assert.equal(base.codeMessage, 'T9');
+    const s = avec('r159', (e) => {
+      e.A = { ...e.A!, sousType: 'echange' };
+      e.B = { ...e.B!, sousType: 'fuite' };
+    });
+    assert.deepEqual([s.route, s.motif, s.codeMessage], [base.route, base.motif, base.codeMessage]);
+  });
+  it('sous-type lu écrit autrement (« Colis_Vide », « colis vide ») chez un seul classifieur : exception sous_type_colis_vide', () => {
+    for (const variante of ['Colis_Vide', ' colis vide ', 'colis-vide']) {
+      const s = avec('r054', (e) => { e.B = { ...e.B!, sousType: variante }; });
+      assert.equal(s.motif, 'sous_type_colis_vide', variante);
+    }
   });
   // Constat 3 : deux manques différents, même critère que les autres doutes.
   it('deux manques différents sans lecture joignable (r160, A = B autre_sav) : exception manques_differents', () => {

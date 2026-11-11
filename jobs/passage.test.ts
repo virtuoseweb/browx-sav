@@ -340,6 +340,8 @@ describe('executerPassage', () => {
     const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
     assert.equal(bilan.reussi, true);
     assert.equal(f.enregistres[0]!.d.sortie.motif, 'classification_absente');
+    assert.equal(bilan.comptes.echec_classifieur_A_hors_schema, 1);
+    assert.equal(bilan.comptes.echec_classifieur_B_hors_schema, 1);
   });
 
   it('authentification refusée ou classifieur fatal : arrêt du passage', async () => {

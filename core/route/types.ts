@@ -57,6 +57,10 @@ export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'rattachement_pieces
 // T7 est débloqué par Brow.X (2026-11-10, points 4 et 6) ; son envoi reste exclu pour Mondial Relay (route.ts).
 export const MESSAGES_BLOQUES: readonly CodeMessage[] = ['T2', 'T4', 'T9'];
 
+// Sous-types que le routeur lit (R8, §3.1). La concordance du §2 étape 5 ne compare qu'eux : tout autre sous-type, chaîne libre du
+// classifieur (« produit_manquant » ou « article_manquant »), est ignoré (Simon, 2026-11-11).
+export const SOUS_TYPES_LUS: readonly string[] = ['portail_en_echec', 'article_en_trop', 'colis_vide'];
+
 export const MODELES: Record<CodeMessage, string> = {
   T1: 'client-colisee-en-attente',
   T2: 'client-reclamation-en-cours',

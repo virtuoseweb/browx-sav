@@ -54,8 +54,12 @@
   sans variable vide ; 55, 60 en `historique_insuffisant`, 70 en `point_relais_modele_a_ecrire`, C en T2 bloqué (exception aujourd'hui).
   Limites : le rejeu ne prouve pas le flux 1 (Futurlog est lu aujourd'hui, A2 exige une observation antérieure) ; `comparerEquipe` ne
   donne aucun signal (l'équipe réécrit ses réponses) ; « n° #14371 » dans T7 (question 14).
-- [ ] Décision de Simon : `sous_type` est une chaîne libre exigée par la concordance, 4 divergences sur 44 décisions classées par passage
-  (`produit_manquant` contre `article_manquant`) ; fermer la liste ou ne comparer que les sous-types que le routeur lit.
+- [x] 2026-11-11 : la concordance ne compare que les sous-types lus par le routeur (`SOUS_TYPES_LUS` : `portail_en_echec`,
+  `article_en_trop`, `colis_vide`), décision de Simon ; avant, 4 divergences sur 44 décisions classées par passage venaient de
+  synonymes libres (`produit_manquant` contre `article_manquant`). Rejeu 9 (ombre, 14 jours, 59 décisions) : divergences à intention
+  identique 3 → 1 ; l'une devient un vrai veto (`signal_colis_recu_sans_contenu`) que la divergence masquait. Le reste des écarts
+  avec le passage 7 tient à la variance des classifieurs (`preuve_invalide` 2 → 5, `mixed` 4 → 2). Deux `classification_absente`
+  (échec définitif du classifieur A) sans motif connu : compte `echec_classifieur_<A|B>_<motif>` ajouté au passage.
 - [ ] Flux 1 en direct : relire en base les passages planifiés de 11 h et 16 h (ombre) dès qu'un suivi client y est décidé.
 - [ ] Rassembler des e-mails passés anonymisés, fixer les critères de mise en service, mesurer (rejeu puis ombre).
 - [ ] Construire le service (règles en code, liste fermée d'actions, limites de débit, interrupteur, journal, file d'exceptions), puis autonomie sur le cas C.
