@@ -31,6 +31,8 @@ const msg = (p: { id: string; date?: string; texte?: string; de?: string; entete
   texte: p.texte ?? 'Bonjour, mon colis est indiqué livré mais je n\'ai rien reçu.', piecesJointes: false,
 });
 
+const AUTHENTIFIE = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+
 const nonRecu: SortieClassifieur = {
   intention: 'livre_non_recu', sousType: null, numero: null, langue: 'fr', mixed: false, precisionRequise: null, instructionDetectee: false, signaux: [],
   articlesCites: [], passages: ['indiqué livré mais je n\'ai rien reçu'], raisonSociale: null,
@@ -70,13 +72,14 @@ function monde(classif: () => SortieClassifieur) {
   const envois: Ligne[] = [];
   const exceptions: ExceptionEnvoi[] = [];
   const envoyes: DemandeEnvoi[] = [];
+  const rattachements: (string | null)[][] = []; // [fil, élu auquel le fil est rattaché] à chaque décision
   const comptes: Record<string, number> = {};
   let horloge = PASSAGE_1;
   let tickets = 0;
 
   const ok = (s: SortieClassifieur): ResultatClassifieur => ({ ok: true, modele: 'faux', sortie: s, usage });
   const sources: Sources = {
-    listerFils: async () => liste,
+    listerFils: async () => liste.map((id) => ({ id, historyId: null })),
     lireFil: async (id) => fils[id]!,
     lireExpeditions: async () => [expedition, expedition2],
     commandeParNom: async (nom) => (nom === '#15400' ? commande : nom === '#15401' ? commande2 : null),
@@ -93,15 +96,18 @@ function monde(classif: () => SortieClassifieur) {
     observer: async (vues, instant) => new Map<string, PaireObservation>(vues.map((v) => [v.commande, { ancienne: null, nouvelle: fusionnerObservation(null, v, instant) }])),
     envoisDuFil: async (filId) => resumerEnvoisDuFil(envois.filter((e) => e.filId === filId && (ENVOIS_LUS as readonly string[]).includes(e.statut))
       .map((e) => ({ codeMessage: e.codeMessage, statut: e.statut, le: horloge, messageId: e.messageId }))),
-    // Même règle que requeteEnvoisRecents (SQL prouvé dans store/db.test.ts) : planifie compte par (demandeur ET n° cité), jamais celle du fil.
+    // Même règle que requeteEnvoisRecents (SQL prouvé dans store/db.test.ts) : envoi lu = même commande citée (ou sans n°), planifie par
+    // (demandeur ET n° cité), jamais celle du fil ; l'intention A est celle de la décision de la ligne.
     envoisRecents: async (hache, commandes, _depuis, filId, citees) => envois
       .filter((e) => (ENVOIS_LUS as readonly string[]).includes(e.statut)
-        ? (hache !== null && e.demandeurHache === hache) || commandes.includes(e.commande ?? '')
+        ? (citees.length === 0 ? (hache !== null && e.demandeurHache === hache) || commandes.includes(e.commande ?? '')
+          : citees.includes(e.commande ?? '') || (hache !== null && e.demandeurHache === hache && (e.commande === null || e.commande === undefined)))
         : e.statut === 'planifie' && hache !== null && e.demandeurHache === hache && e.filId !== filId
           && (citees.length === 0 || e.commande === null || e.commande === undefined || citees.includes(e.commande)))
-      .map((e) => ({ codeMessage: e.codeMessage, statut: e.statut, le: horloge })),
+      .map((e) => ({ codeMessage: e.codeMessage, statut: e.statut, le: horloge, commande: e.commande ?? null, filId: e.filId, intention: decisions.find((d) => d.id === e.decisionId)?.A?.intention ?? null })),
     ticketF1: async () => ({ etat: null, ouvert: false }),
-    enregistrer: async (d, etat) => {
+    enregistrer: async (d, etat, rattachement) => {
+      rattachements.push([d.filId, rattachement.eluFilId]);
       decisions.push({ ...d, id: decisions.length + 1 });
       if (etat !== null) etats.set(d.filId, { etat: etat as EtatFil, dernierMessage: d.messageGmail });
       return decisions.length;
@@ -178,26 +184,29 @@ function monde(classif: () => SortieClassifieur) {
     Object.assign(comptes, bilan.comptes);
     return bilan;
   }
-  return { fils, decisions, etats, envois, exceptions, envoyes, ecriture, passer, comptes, planifie: () => envois.filter((e) => e.statut === 'planifie') };
+  return { rattachements, fils, decisions, etats, envois, exceptions, envoyes, ecriture, passer, comptes, planifie: () => envois.filter((e) => e.statut === 'planifie') };
 }
 
 describe('doublon avant le premier envoi : un envoi planifie compte comme un envoi (R4, doublon 7 jours), de bout en bout', () => {
-  it('deux fils du même demandeur, décidés dans deux passages successifs avant tout envoi : une seule ligne envoyable, le second fil sort en exception sans réponse', async () => {
+  it('A1 : deux fils du même demandeur, même intention, décidés dans deux passages successifs avant tout envoi : une seule ligne envoyable, le second fil est un doublon rattaché, sans réponse ni exception', async () => {
     const w = monde(() => nonRecu);
-    w.fils.a = { id: 'a', messages: [msg({ id: 'a1' })] };
+    w.fils.a = { id: 'a', messages: [msg({ id: 'a1', entetes: AUTHENTIFIE })] };
     await w.passer(PASSAGE_1, ['a']);
     assert.deepEqual(w.envois.map((e) => [e.filId, e.codeMessage, e.statut]), [['a', 'T6', 'planifie']], 'témoin : le premier fil planifie son modèle');
-    // Avant tout envoi, le même demandeur écrit dans un autre fil.
-    w.fils.b = { id: 'b', messages: [msg({ id: 'b1', date: '2026-11-10T09:00:00Z' })] };
+    // Avant tout envoi, le même demandeur écrit dans un autre fil (authentifié : un fil non authentifié ne rattache pas, cas suivant).
+    w.fils.b = { id: 'b', messages: [msg({ id: 'b1', date: '2026-11-10T09:00:00Z', entetes: AUTHENTIFIE })] };
     await w.passer(PASSAGE_2, ['b']);
     const b = w.decisions.find((d) => d.filId === 'b')!;
-    assert.deepEqual([b.sortie.route, b.sortie.motif, b.sortie.codeMessage], ['exception', 'relance_apres_envoi', null]);
+    assert.deepEqual([b.sortie.route, b.sortie.motif, b.sortie.codeMessage, b.sortie.actions], ['aucune_action', 'doublon_rattache', null, []]);
+    assert.deepEqual(w.rattachements.find((r) => r[0] === 'b'), ['b', 'a'], 'sans n° : rattaché au dossier du premier fil (élu), pas à un dossier neuf');
+    assert.equal(w.comptes.doublon_planifie_rattache, 1, 'la règle est comptée à part de R11 e');
+    assert.equal(w.exceptions.length, 0, 'aucune exception pour l\'équipe');
     assert.deepEqual(w.envois.map((e) => [e.filId, e.statut]), [['a', 'planifie']], 'une seule ligne envoyable pour ce demandeur');
     await w.ecriture.executerDus();
     assert.deepEqual([w.envoyes.length, w.envoyes[0]!.filId, w.envois[0]!.statut], [1, 'a', 'envoye']);
   });
 
-  it('même demandeur, même commande (T7, n° cité par les deux fils) : une seule ligne envoyable ; le second fil sort en exception relance_apres_envoi, lien avec le premier cas, sans réponse', async () => {
+  it('A1 : même demandeur, même commande (T7, n° cité par les deux fils), même intention : une seule ligne envoyable ; le second fil est un doublon rattaché, sans réponse', async () => {
     const w = monde(() => suivi);
     const texte = 'Bonjour, ma commande 15400 est indiquée livré mais je n\'ai rien reçu.';
     const entetes = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
@@ -207,10 +216,47 @@ describe('doublon avant le premier envoi : un envoi planifie compte comme un env
     w.fils.b = { id: 'b', messages: [msg({ id: 'b1', texte, entetes, date: '2026-11-10T09:00:00Z' })] };
     await w.passer(PASSAGE_2, ['b']);
     const second = w.decisions.find((d) => d.filId === 'b')!;
-    assert.deepEqual([second.sortie.route, second.sortie.motif, second.sortie.codeMessage, second.sortie.actions], ['exception', 'relance_apres_envoi', null, []]);
+    assert.deepEqual([second.sortie.route, second.sortie.motif, second.sortie.codeMessage, second.sortie.actions], ['aucune_action', 'doublon_rattache', null, []]);
     assert.deepEqual(w.envois.map((e) => [e.filId, e.statut]), [['a', 'planifie']]);
     await w.ecriture.executerDus();
     assert.deepEqual(w.envoyes.map((d) => d.filId), ['a']);
+  });
+
+  it('A1 : le second fil n\'est pas authentifié (R13 b) : jamais un doublon muet, exception relance_apres_envoi (comportement d\'avant)', async () => {
+    const w = monde(() => nonRecu);
+    w.fils.a = { id: 'a', messages: [msg({ id: 'a1', entetes: AUTHENTIFIE })] };
+    await w.passer(PASSAGE_1, ['a']);
+    w.fils.b = { id: 'b', messages: [msg({ id: 'b1', date: '2026-11-10T09:00:00Z' })] };
+    await w.passer(PASSAGE_2, ['b']);
+    const b = w.decisions.find((d) => d.filId === 'b')!;
+    assert.deepEqual([b.sortie.route, b.sortie.motif], ['exception', 'relance_apres_envoi']);
+    assert.equal(w.comptes.doublon_planifie_rattache ?? 0, 0);
+  });
+
+  it('A1 : le second fil apporte le n° que le premier demande (T6 planifie) : il n\'est pas rattaché en silence, exception relance_apres_envoi', async () => {
+    let cite: string | null = null;
+    const w = monde(() => ({ ...nonRecu, numero: cite }));
+    const entetes = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    w.fils.a = { id: 'a', messages: [msg({ id: 'a1', entetes })] };
+    await w.passer(PASSAGE_1, ['a']);
+    assert.deepEqual(w.envois.map((e) => [e.codeMessage, e.commande ?? null]), [['T6', null]], 'témoin : T6 planifie, sans n°');
+    cite = '15401';
+    w.fils.b = { id: 'b', messages: [msg({ id: 'b1', texte: 'Bonjour, ma commande 15401 est indiquée livré mais je n\'ai rien reçu.', entetes, date: '2026-11-10T09:00:00Z' })] };
+    await w.passer(PASSAGE_2, ['b']);
+    const b = w.decisions.find((d) => d.filId === 'b')!;
+    assert.deepEqual([b.sortie.route, b.sortie.motif], ['exception', 'relance_apres_envoi']);
+  });
+
+  it('A1 : un signal de santé dans le second fil : exception urgente, jamais un doublon muet', async () => {
+    let signaux: SortieClassifieur['signaux'] = [];
+    const w = monde(() => ({ ...nonRecu, signaux }));
+    w.fils.a = { id: 'a', messages: [msg({ id: 'a1', entetes: AUTHENTIFIE })] };
+    await w.passer(PASSAGE_1, ['a']);
+    signaux = ['sante'];
+    w.fils.b = { id: 'b', messages: [msg({ id: 'b1', entetes: AUTHENTIFIE, date: '2026-11-10T09:00:00Z', texte: 'Bonjour, mon colis est indiqué livré mais je n\'ai rien reçu, et j\'ai fait une réaction allergique.' })] };
+    await w.passer(PASSAGE_2, ['b']);
+    const b = w.decisions.find((d) => d.filId === 'b')!;
+    assert.deepEqual([b.sortie.route, b.sortie.motif, b.sortie.urgente], ['exception', 'relance_apres_envoi', true]);
   });
 
   it('même demandeur, deux commandes différentes (#15400 puis #15401) : deux dossiers, chaque fil reçoit sa propre réponse', async () => {
@@ -225,6 +271,52 @@ describe('doublon avant le premier envoi : un envoi planifie compte comme un env
     await w.passer(PASSAGE_2, ['b']);
     assert.deepEqual(w.decisions.map((d) => [d.filId, d.sortie.route === 'exception' ? d.sortie.motif : d.sortie.codeMessage]), [['a', 'T7'], ['b', 'T7']]);
     assert.deepEqual(w.envois.map((e) => [e.filId, e.commande, e.statut]), [['a', '#15400', 'planifie'], ['b', '#15401', 'planifie']]);
+  });
+
+  it('contre-épreuve A1 : même commande, intention différente : exception relance_apres_envoi, pas de rattachement', async () => {
+    let intention: SortieClassifieur['intention'] = 'livre_non_recu';
+    const w = monde(() => ({ ...suivi, intention }));
+    const entetes = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    const texte = 'Bonjour, ma commande 15400 est indiquée livré mais je n\'ai rien reçu.';
+    w.fils.a = { id: 'a', messages: [msg({ id: 'a1', texte, entetes })] };
+    await w.passer(PASSAGE_1, ['a']);
+    intention = 'suivi_colis';
+    w.fils.b = { id: 'b', messages: [msg({ id: 'b1', texte, entetes, date: '2026-11-10T09:00:00Z' })] };
+    await w.passer(PASSAGE_2, ['b']);
+    const b = w.decisions.find((d) => d.filId === 'b')!;
+    assert.deepEqual([b.sortie.route, b.sortie.motif], ['exception', 'relance_apres_envoi']);
+    assert.deepEqual(w.envois.map((e) => [e.filId, e.statut]), [['a', 'planifie']]);
+  });
+
+  it('contre-épreuve A1 : l\'envoi du premier fil est déjà PARTI, le client relance sur la même commande : relance_apres_envoi (pas un doublon)', async () => {
+    const w = monde(() => suivi);
+    const entetes = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    const texte = 'Bonjour, ma commande 15400 est indiquée livré mais je n\'ai rien reçu.';
+    w.fils.a = { id: 'a', messages: [msg({ id: 'a1', texte, entetes })] };
+    await w.passer(PASSAGE_1, ['a']);
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envoyes.length, w.envois[0]!.statut], [1, 'envoye'], 'témoin : la réponse est partie');
+    w.fils.b = { id: 'b', messages: [msg({ id: 'b1', texte, entetes, date: '2026-11-10T09:00:00Z' })] };
+    await w.passer(PASSAGE_2, ['b']);
+    const b = w.decisions.find((d) => d.filId === 'b')!;
+    assert.deepEqual([b.sortie.route, b.sortie.motif], ['exception', 'relance_apres_envoi']);
+  });
+
+  it('A2 : une réponse est partie sur #15400 ; le même client écrit sur #15401 : nouveau dossier, traité normalement (T7), pas une relance', async () => {
+    let cite = '15400';
+    const w = monde(() => ({ ...suivi, numero: cite }));
+    const entetes = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    const texte = (n: string): string => `Bonjour, ma commande ${n} est indiquée livré mais je n'ai rien reçu.`;
+    w.fils.a = { id: 'a', messages: [msg({ id: 'a1', texte: texte('15400'), entetes })] };
+    await w.passer(PASSAGE_1, ['a']);
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envoyes.length, w.envois[0]!.statut], [1, 'envoye'], 'témoin : la réponse sur #15400 est partie');
+    cite = '15401';
+    w.fils.b = { id: 'b', messages: [msg({ id: 'b1', texte: texte('15401'), entetes, date: '2026-11-10T09:00:00Z' })] };
+    await w.passer(PASSAGE_2, ['b']);
+    const b = w.decisions.find((d) => d.filId === 'b')!;
+    assert.deepEqual([b.sortie.route, b.sortie.codeMessage, b.sortie.motif === 'relance_apres_envoi'], ['flux_4', 'T7', false]);
+    assert.deepEqual(w.envois.map((e) => [e.filId, e.commande, e.statut]), [['a', '#15400', 'envoye'], ['b', '#15401', 'planifie']]);
   });
 
   it('une nouvelle décision du même fil avant l\'envoi remplace sa propre ligne planifie : pas une relance', async () => {

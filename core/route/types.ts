@@ -205,7 +205,7 @@ export interface Entree {
   commandes: Record<string, CommandeLue>; // lecture Shopify / Futurlog par n° ('#15400')
   autresCommandes: AutreCommande[]; // autres commandes du même client sur 60 jours (R6, R9)
   numerosConnusBase: string[]; // n° déjà donnés par ce demandeur (R4)
-  historiqueEnvois: { modele: string; ilYaJours: number }[]; // nos envois automatiques récents (R4)
+  historiqueEnvois: { modele: string; ilYaJours: number; planifie?: boolean; intention?: string | null; commande?: string | null; filId?: string }[]; // nos envois automatiques récents (R4) ; planifie : pas encore parti, avec l'intention A de sa décision
   doublons: { autresFils: number; elu: boolean };
   corroboration: boolean; // R13 c : corroboration indépendante de l'identité
 }

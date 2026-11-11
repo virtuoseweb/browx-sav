@@ -134,6 +134,9 @@ const NOTIFICATION = new RegExp(
 // Préfixes de réponse et de transfert des messageries courantes en fr, en, es, it, de et au-delà (AW:, WG:, RV:, R:, I:…).
 const PREFIXES_REPONSE = /^\s*(?:(?:re|tr|fwd?|fw|aw|antw|wg|rv|r|i|rif|inol|enc|res|sv|vs)\s*:\s*)+/i;
 
+// Règle d'un second fil rattaché à l'envoi `planifie` d'un autre fil (R4, Simon, 2026-11-11) : le passage y reconnaît le dossier à rejoindre.
+export const REGLE_DOUBLON_PLANIFIE = 'R4, R11 e (Simon, 2026-11-11)';
+
 export function estObjetNotification(objet: string): boolean {
   return NOTIFICATION.test(plier(objet.replace(PREFIXES_REPONSE, '')));
 }
@@ -577,13 +580,34 @@ export function router(e: Entree): Sortie {
   diag.numeroRetenu = numeroRetenu;
   diag.numeroFaible = numeroFaible;
 
+  // Familles propres à l'intention concordante (§2.1) : le veto du §2.1 plus bas, et le garde-fou du doublon rattaché.
+  const propres: Record<string, readonly (keyof Familles)[]> = {
+    suivi_colis: ['nonReception'],
+    livre_non_recu: ['nonReception', 'livre'],
+    retractation: ['autoErreur'],
+    erreur_preparation: ['envoiErrone'],
+  };
+
   // =============== Doublon, relance, rattachement (étape 6 bis, R4, R11 e) : avant toute décision, T9 comprise ===============
   diag.etape = 'doublon';
   if (e.doublons.autresFils > 0 && (!e.doublons.elu || !e.expediteur.authentifie))
     return aucuneAction('doublon_rattache', 'R4, R11 e, R13 b');
   // R4 : relance moins de 7 jours après un envoi de notre part, avec ou sans n° ; exemptées : les réponses attendues.
-  if (e.historiqueEnvois.some((h) => h.ilYaJours < 7) && e.fil.modeleDejaEnvoye === null && !attente.includes(e.fil.etat))
+  const recents = e.historiqueEnvois.filter((h) => h.ilYaJours < 7);
+  if (recents.length > 0 && e.fil.modeleDejaEnvoye === null && !attente.includes(e.fil.etat)) {
+    // Simon, 2026-11-11 : un envoi encore `planifie` d'un autre fil, même intention (un fil T9 n'en a pas), est un doublon rattaché, sans
+    // réponse ni exception ; un envoi déjà parti, ou une autre intention, reste une relance (exception).
+    // Garde-fous : un signal (santé comprise), une famille étrangère du §2.1 ou une urgence R9 dans CE fil gardent l'exception (personne d'autre ne lit
+    // ce fil) ; une ligne `planifie` sans n° (T6 : elle redemande le n°) alors que ce fil en apporte un n'est pas la même réponse ;
+    // un expéditeur non authentifié (R13 b) ou une ligne T9 (demande de précision, pas une réponse à ce fil clair) ne rattachent jamais en silence.
+    const apporteUnNumero = numeroRetenu !== null && !numeroDeLaBase;
+    if (
+      manqueT9 === null && e.expediteur.authentifie && recents.every((h) => h.planifie === true && h.modele !== 'T9' && h.intention === intention && !(apporteUnNumero && (h.commande ?? null) === null)) &&
+      signauxEffectifs().size === 0 && familleEtrangere(familles, propres[intention] ?? [], livreNonRecu).length === 0 && !urgenceR9(false)
+    )
+      return aucuneAction('doublon_rattache', REGLE_DOUBLON_PLANIFIE);
     return exception('relance_apres_envoi', 'R4, §2 étape 6 bis');
+  }
 
   // --- T9 : demande de précision ouverte (§4, §5.3) ---
   if (manqueT9 !== null) return demanderPrecision(manqueT9);
@@ -610,12 +634,6 @@ export function router(e: Entree): Sortie {
 
   // --- Vetos du §2.1 et signaux de R8, selon l'intention concordante ---
   diag.etape = 'vetos';
-  const propres: Record<string, readonly (keyof Familles)[]> = {
-    suivi_colis: ['nonReception'],
-    livre_non_recu: ['nonReception', 'livre'],
-    retractation: ['autoErreur'],
-    erreur_preparation: ['envoiErrone'],
-  };
   const etrangeres = familleEtrangere(familles, propres[intention] ?? [], livreNonRecu);
   if (etrangeres.length > 0) {
     // Point 9 : une seule famille, propre à une intention joignable après T9, est un doute (T9) ; toute autre famille, ou

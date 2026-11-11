@@ -78,6 +78,13 @@
       "when": 1794404313275,
       "tag": "0010_alertes_envoi_en_attente",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794413529253,
+      "tag": "0011_historique_gmail",
+      "breakpoints": true
     }
   ]
 }

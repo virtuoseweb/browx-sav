@@ -61,16 +61,18 @@
   - [x] Premier passage planifié relu (11/11) : passage 13 lancé par cron-job.org à 16 h 07 min 28 s, réussi, ombre, 8 fils, 7 décisions (toutes en exception), aucun envoi ni ticket ; veille de 16 h 20 : aucun passage manquant. Le cron GitHub ne s'est toujours pas déclenché.
   - [ ] Avant le 10/03/2028 : l'en-tête `X-GitHub-Api-Version: 2022-11-28` des trois tâches est déprécié, le mettre à jour.
 - [x] Application, décisions de Simon (2026-11-11) : stockage des messages réglable, fluidité, actions CRM, module « Marketing et pilotage » en option (`docs/application.md` §3 et §3 ter).
-- [ ] Routeur, doublons (Simon, 2026-11-11) : même demandeur, même commande, même demande, second fil avant l'envoi du premier : rattaché au
-  premier dossier sans réponse ni exception (une demande différente reste une exception) ; autre commande du même client après une réponse :
-  nouveau dossier traité normalement (aujourd'hui R4 « relance après envoi » lit « demandeur OU commande »). Mesuré en ombre.
+- [x] Routeur, doublons (Simon, 2026-11-11), fait sur la branche `doublons-lecture` : second fil (même demandeur, même commande ou sans n°, même
+  intention) avant l'envoi du premier : `doublon_rattache` au dossier du premier, sans réponse ni exception (compte `doublon_planifie_rattache`) ;
+  garde-fous de mise en œuvre : expéditeur authentifié, aucun signal, famille étrangère ni urgence R9, ligne non T9, pas de n° apporté à une T6 ;
+  relance après envoi limitée à la même commande (autre commande = nouveau dossier), prouvée sur Postgres réel (branche jetable, rouge sur l'ancien
+  code). L'ombre ne produit ni ligne `planifie` ni envoi parti : ces règles ne s'y observent pas ; première observation réelle au mode envoi.
 - [ ] Couverture : passage 13 (16 h 07), 7 décisions sur 7 en exception (4 fils humains, facture, autre SAV, n° divergent). Objectif de Simon :
   100 % des demandes traitées ; prioriser les intentions hors des 4 flux (M1 : `autre_sav` 22 à 27 %, `point_relais` 8 à 11 %, `modification` 9 à 11 %).
-- [ ] Lecture incrémentale (Simon, 2026-11-11 : ne pas relire ni payer deux fois ce qui est déjà lu). Déjà en place : liste Gmail depuis le curseur
-  (`after:`, recouvrement 1 h), classifieurs sur les seuls messages entrants non répondus (R1), aucun appel pour un fil déjà décidé, consignes
-  des classifieurs en cache (`cache_control`). À faire : (1) garder le `historyId` de chaque fil (rendu par `threads.list`) et ne plus lire un fil
-  inchangé ; (2) lecture approfondie : sur un doute (A ≠ B, précision requise), un troisième appel lit le fil complet, nos réponses comprises,
-  avant T9 ou l'exception ; mesuré d'abord en ombre (exceptions évitées, coût), comme toute règle qui décide.
+- [x] Lecture incrémentale (1), Simon 2026-11-11 : `fils.history_id` (migration 0011) garde le historyId de la dernière lecture complète
+  (`threads.get`) ; un fil listé avec le même historyId et déjà décidé n'est plus lu (compte `deja_decide_sans_lecture`, hors plafond) ; tout
+  changement (message, réponse de l'équipe, notre envoi) le fait relire ; aucun historyId écrit sur un échec ou un report. Aller-retour prouvé sur Postgres réel.
+- [ ] Lecture approfondie (2) : sur un doute (A ≠ B, précision requise), un troisième appel lit le fil complet, nos réponses comprises, avant T9 ou
+  l'exception ; mesuré d'abord en ombre (exceptions évitées, coût), comme toute règle qui décide.
 - [x] Revue ciblée du chemin d'écriture (2026-11-11) : 6 lentilles, 3 réfutateurs par constat, 13 constats confirmés ; 9 bugs corrigés (08e45cf), décisions de Simon appliquées (89d5247), 2 contrôles et 330 mutants sur copie ; intégration sur branche Neon jetable : migrations 0009 et 0010, 17 scénarios d'écriture réels sur Postgres (faux Gmail et Futurlog), veille et récapitulatif. Sur `main`, CI 1530 réussis.
 - [x] Décisions de Simon (2026-11-11, revue du chemin d'écriture), appliquées (89d5247) :
   - 429 de Gmail à l'envoi (rien n'est parti) : attente de quota (Retry-After, sinon 61 s) et nouvel essai dans le même passage, comme les lectures ;

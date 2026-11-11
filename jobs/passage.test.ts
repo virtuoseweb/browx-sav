@@ -9,7 +9,8 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
-import type { EtatFil, SortieClassifieur } from '../core/route/types.ts';
+import type { Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
+import { REGLE_DOUBLON_PLANIFIE } from '../core/route.ts';
 import {
   ENVOIS_LUS, ENVOIS_RECENTS, FLUX, FLUX_DU_CODE, fluxDeDecision, fluxDeRoute, fusionnerObservation, hacherDemandeur, lireModeCron, modeDeValeur, modeEffectif, modesFluxDeLignes,
   resumerEnvoisDuFil, resumerTicketsF1,
@@ -250,7 +251,7 @@ interface Faux {
   stockage: Stockage;
   appels: {
     classif: number; noms: string[]; requetes: string[]; lus: string[]; etats: [string, EtatFil][]; connus: string[];
-    recents: [string | null, string[]][]; citees: string[][]; tickets: string[][];
+    recents: [string | null, string[]][]; citees: string[][]; tickets: string[][]; historyIdsEcrits: [string, string | null][];
   };
   enregistres: { d: DecisionEntree; etat: EtatFil | null; rattachement: ContexteRattachement }[];
   echecs: Map<string, number>;
@@ -260,6 +261,7 @@ interface Faux {
 interface OptionsFaux {
   decide?: Record<string, string>; // fil -> dernier message déjà décidé
   etats?: Record<string, EtatDuFil>;
+  historyIds?: Record<string, string>; // fil -> historyId rendu par la liste Gmail
   classifier?: () => ResultatClassifieur;
   lireFil?: (id: string) => Promise<FilGmail>;
   echecs?: Record<string, number>;
@@ -270,7 +272,7 @@ interface OptionsFaux {
 }
 
 function faux(fils: Record<string, FilGmail>, options: OptionsFaux = {}): Faux {
-  const appels: Faux['appels'] = { classif: 0, noms: [], requetes: [], lus: [], etats: [], connus: [], recents: [], citees: [], tickets: [] };
+  const appels: Faux['appels'] = { classif: 0, noms: [], requetes: [], lus: [], etats: [], connus: [], recents: [], citees: [], tickets: [], historyIdsEcrits: [] };
   const tous = (options.envois ?? []).map((e) => ({ ...e, le: new Date(e.le) })).sort((a, b) => b.le.getTime() - a.le.getTime());
   const envois = tous.filter((e) => (ENVOIS_LUS as readonly string[]).includes(e.statut)); // le fil lui-même : jamais planifie
   const recents = tous.filter((e) => (ENVOIS_RECENTS as readonly string[]).includes(e.statut)); // R4 : planifie compte, sauf celui du fil
@@ -288,7 +290,7 @@ function faux(fils: Record<string, FilGmail>, options: OptionsFaux = {}): Faux {
     sources: {
       listerFils: async (q) => {
         appels.requetes.push(q);
-        return Object.keys(fils);
+        return Object.keys(fils).map((id) => ({ id, historyId: options.historyIds?.[id] ?? null }));
       },
       lireFil: options.lireFil ?? (async (id) => {
         appels.lus.push(id);
@@ -305,8 +307,9 @@ function faux(fils: Record<string, FilGmail>, options: OptionsFaux = {}): Faux {
     },
     stockage: {
       etatDuFil: async (filId) => options.etats?.[filId] ?? (options.decide?.[filId] ? { etat: 'NOUVEAU', dernierMessage: options.decide[filId]! } : null),
-      ecrireEtat: async (filId, etat) => {
+      ecrireEtat: async (filId, etat, _dernier, historyId) => {
         appels.etats.push([filId, etat]);
+        appels.historyIdsEcrits.push([filId, historyId]);
       },
       compterEchec: async (filId) => {
         echecs.set(filId, (echecs.get(filId) ?? 0) + 1);
@@ -500,6 +503,139 @@ describe('executerPassage', () => {
     const g = faux({ humain: fils.humain! }, { etats: { humain: { etat: 'HUMAIN', dernierMessage: 'h1' } } });
     await executerPassage(g.sources, g.stockage, parametres(g));
     assert.deepEqual(g.appels.etats, []);
+  });
+
+  it('lecture incrémentale : fil décidé dont le historyId est celui gardé : getThread jamais appelé, compté, aucun état écrit', async () => {
+    const f = faux({ client: fils.client! }, { etats: { client: { etat: 'NOUVEAU', dernierMessage: 'c1', historyId: '500' } }, historyIds: { client: '500' } });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.deepEqual(f.appels.lus, []);
+    assert.equal(bilan.comptes.deja_decide_sans_lecture, 1);
+    assert.equal(bilan.comptes.fils_listes, 1);
+    assert.equal(bilan.comptes.fils_retenus, 0);
+    assert.deepEqual([f.enregistres.length, f.appels.etats, f.appels.classif], [0, [], 0]);
+  });
+
+  it('lecture incrémentale : la réponse de l\'équipe change le historyId : le fil est relu, devient HUMAIN, le nouveau historyId est gardé', async () => {
+    const f = faux({ humain: { ...fils.humain!, historyId: '501' } }, { etats: { humain: { etat: 'NOUVEAU', dernierMessage: 'h1', historyId: '500' } }, historyIds: { humain: '501' } });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.deepEqual(f.appels.lus, ['humain']);
+    assert.equal(bilan.comptes.deja_decide, 1);
+    assert.equal(bilan.comptes.deja_decide_sans_lecture, undefined);
+    assert.deepEqual(f.appels.etats, [['humain', 'HUMAIN']]);
+    assert.deepEqual(f.appels.historyIdsEcrits, [['humain', '501']]);
+  });
+
+  it('lecture incrémentale : historyId changé sans nouveau message (notre envoi) : relu une fois, historyId gardé sans changer l\'état ; jamais gardé, absent de la liste ou sans dernier message : lu', async () => {
+    const f = faux({ client: { ...fils.client!, historyId: '502' } }, { etats: { client: { etat: 'AUTO', dernierMessage: 'c1', historyId: '500' } }, historyIds: { client: '502' } });
+    await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.deepEqual(f.appels.lus, ['client']);
+    assert.deepEqual(f.appels.etats, [['client', 'AUTO']]);
+    assert.deepEqual(f.appels.historyIdsEcrits, [['client', '502']]);
+    for (const [etat, listee] of [[{ etat: 'NOUVEAU', dernierMessage: 'c1' }, '500'], [{ etat: 'NOUVEAU', dernierMessage: 'c1', historyId: '500' }, undefined], [{ etat: 'NOUVEAU', dernierMessage: null, historyId: '500' }, '500']] as const) {
+      const g = faux({ client: fils.client! }, { etats: { client: etat as EtatDuFil }, historyIds: listee === undefined ? {} : { client: listee } });
+      await executerPassage(g.sources, g.stockage, parametres(g));
+      assert.deepEqual(g.appels.lus, ['client'], JSON.stringify([etat, listee]));
+    }
+  });
+
+  it('lecture incrémentale : fil jamais décidé (aucun état) ou rejeu : lu même avec un historyId ; la décision écrit le historyId de la lecture, le rejeu aucun', async () => {
+    const f = faux({ client: { ...fils.client!, historyId: '700' } }, { historyIds: { client: '700' } });
+    await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.deepEqual(f.appels.lus, ['client']);
+    assert.equal(f.enregistres[0]!.rattachement.historyId, '700');
+    const r = faux({ client: fils.client! }, { etats: { client: { etat: 'NOUVEAU', dernierMessage: 'c1', historyId: '700' } }, historyIds: { client: '700' } });
+    await executerPassage(r.sources, { ...r.stockage, etatDuFil: async () => { throw new Error('le rejeu ne lit pas l\'état'); } }, parametres(r, { rejeu: 3 }));
+    assert.deepEqual(r.appels.lus, ['client']);
+    assert.equal(r.enregistres[0]!.rattachement.historyId, null);
+  });
+
+  it('lecture incrémentale : le historyId gardé est celui de la lecture complète, pas celui de la liste : liste plus récente, le fil est relu au passage suivant', async () => {
+    const f = faux({ client: { ...fils.client!, historyId: '550' } }, { historyIds: { client: '600' } });
+    await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.equal(f.enregistres[0]!.rattachement.historyId, '550', 'la lecture rendait 550 ; 600 est arrivé après (la liste), le garder cacherait un message');
+    // Passage suivant : l'état écrit par le premier (dernier message et historyId), la liste rend toujours 600.
+    const etat: EtatDuFil = { etat: f.enregistres[0]!.etat!, dernierMessage: f.enregistres[0]!.d.messageGmail, historyId: f.enregistres[0]!.rattachement.historyId };
+    const g = faux({ client: { ...fils.client!, historyId: '600' } }, { etats: { client: etat }, historyIds: { client: '600' } });
+    const bilan = await executerPassage(g.sources, g.stockage, parametres(g));
+    assert.deepEqual(g.appels.lus, ['client']);
+    assert.equal(bilan.comptes.deja_decide_sans_lecture, undefined);
+    // Témoin : la lecture rend le même historyId que la liste, le fil n'est plus relu.
+    const h = faux({ client: { ...fils.client!, historyId: '600' } }, { etats: { client: { ...etat, historyId: '600' } }, historyIds: { client: '600' } });
+    await executerPassage(h.sources, h.stockage, parametres(h));
+    assert.deepEqual(h.appels.lus, []);
+  });
+
+  it('lecture incrémentale : la lecture ne rend aucun historyId : null écrit (le fil sera relu)', async () => {
+    const f = faux({ client: fils.client! }, { historyIds: { client: '800' } });
+    await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.equal(f.enregistres[0]!.rattachement.historyId, null);
+  });
+
+  it('lecture incrémentale : fil illisible (f null) : aucun historyId écrit, et au passage suivant avec le même historyId le fil est relu', async () => {
+    const f = faux({ client: fils.client! }, { historyIds: { client: '900' }, echecs: { client: 99 }, lireFil: async () => { throw new Error('lecture impossible'); } });
+    await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.equal(f.enregistres.length, 1, 'témoin : le fil illisible devient lecture_impossible');
+    assert.equal(f.enregistres[0]!.rattachement.historyId, null);
+    const etat: EtatDuFil = { etat: f.enregistres[0]!.etat!, dernierMessage: f.enregistres[0]!.d.messageGmail, historyId: f.enregistres[0]!.rattachement.historyId };
+    const g = faux({ client: fils.client! }, { etats: { client: etat }, historyIds: { client: '900' } });
+    await executerPassage(g.sources, g.stockage, parametres(g));
+    assert.deepEqual(g.appels.lus, ['client']);
+  });
+
+  it('lecture incrémentale : une erreur de stockage.etatDuFil pour un fil ne fait pas échouer le passage : le fil est lu', async () => {
+    const f = faux({ client: fils.client!, humain: fils.humain! }, { historyIds: { client: '1', humain: '2' } });
+    const stockage: Stockage = { ...f.stockage, etatDuFil: async (id) => { if (id === 'client') throw new Error('base indisponible'); return f.stockage.etatDuFil(id); } };
+    const bilan = await executerPassage(f.sources, stockage, parametres(f));
+    assert.deepEqual(f.appels.lus.sort(), ['client', 'humain']);
+    assert.equal(bilan.comptes.fils_retenus, 2);
+  });
+
+  it('lecture incrémentale : historyId null en base ET absent de la liste (null contre null) : le fil est lu, jamais pris pour inchangé', async () => {
+    const f = faux({ client: fils.client! }, { etats: { client: { etat: 'NOUVEAU', dernierMessage: 'c1', historyId: null } }, historyIds: {} });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.deepEqual(f.appels.lus, ['client']);
+    assert.equal(bilan.comptes.deja_decide_sans_lecture, undefined);
+    assert.equal(bilan.comptes.fils_retenus, 1);
+  });
+
+  it('lecture incrémentale : lecture réussie (historyId 900) puis envoisDuFil qui lève au dernier échec : lecture_impossible écrit un historyId null', async () => {
+    const f = faux({ client: { ...fils.client!, historyId: '900' } }, { historyIds: { client: '900' }, echecs: { client: ECHECS_MAX - 1 } });
+    const stockage: Stockage = { ...f.stockage, envoisDuFil: async () => { throw new Error('base indisponible'); } };
+    const bilan = await executerPassage(f.sources, stockage, parametres(f));
+    assert.deepEqual(f.appels.lus, ['client'], 'la lecture a réussi : un historyId existait');
+    assert.equal(bilan.comptes.lecture_impossible, 1);
+    assert.equal(f.enregistres.length, 1);
+    assert.equal(f.enregistres[0]!.d.sortie.motif, 'lecture_impossible');
+    assert.equal(f.enregistres[0]!.rattachement.historyId, null, 'un fil non analysé ne garde aucun historyId : il serait pris pour décidé');
+  });
+
+  it('lecture incrémentale : rejeu avec un état stocké de même historyId que la liste : le fil est lu et décidé, l\'état n\'est jamais interrogé', async () => {
+    const f = faux({ client: fils.client! }, { etats: { client: { etat: 'NOUVEAU', dernierMessage: 'c1', historyId: '700' } }, historyIds: { client: '700' } });
+    let interroge = 0;
+    const stockage: Stockage = { ...f.stockage, etatDuFil: async (id) => { interroge++; return f.stockage.etatDuFil(id); } };
+    const bilan = await executerPassage(f.sources, stockage, parametres(f, { rejeu: 3 }));
+    assert.deepEqual(f.appels.lus, ['client']);
+    assert.equal(f.enregistres.length, 1);
+    assert.equal(bilan.comptes.deja_decide_sans_lecture, undefined);
+    assert.equal(interroge, 0);
+  });
+
+  it('lecture incrémentale : fil déjà décidé relu (état 500, liste 600, lecture 550) : l\'état écrit porte 550, celui de la lecture, jamais 600', async () => {
+    const f = faux({ client: { ...fils.client!, historyId: '550' } }, { etats: { client: { etat: 'NOUVEAU', dernierMessage: 'c1', historyId: '500' } }, historyIds: { client: '600' } });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.deepEqual(f.appels.lus, ['client']);
+    assert.equal(bilan.comptes.deja_decide, 1);
+    assert.deepEqual(f.appels.historyIdsEcrits, [['client', '550']]);
+  });
+
+  it('lecture incrémentale : un fil non lu ne compte pas dans le plafond (le curseur avance sur les fils lus)', async () => {
+    const ids: Record<string, FilGmail> = {};
+    for (const [i, h] of [[3, '09'], [2, '08'], [1, '07']] as const) ids[`r${i}`] = { id: `r${i}`, messages: [msg({ id: `m${i}`, date: `2026-11-10T${h}:00:00Z` })] };
+    const f = faux(ids, { etats: { r3: { etat: 'NOUVEAU', dernierMessage: 'm3', historyId: '1' } }, historyIds: { r3: '1' } });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { plafond: 2 }));
+    assert.deepEqual(f.appels.lus.sort(), ['r1', 'r2']);
+    assert.equal(bilan.comptes.plafond_atteint, undefined, 'deux fils à lire pour un plafond de deux');
+    assert.equal(bilan.comptes.deja_decide_sans_lecture, 1);
   });
 
   it('constat 12 : chaque décision porte le demandeur haché et les n° extraits, même sortie avant l\'étape du n°', async () => {
@@ -1127,7 +1263,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
 describe('mode ombre par construction', () => {
   // Seules des fonctions de lecture des connecteurs sont importées ; obtenirJeton et accessToken échangent un jeton sans effet.
   const PERMIS = new Set([
-    'ErreurGmail', 'accessToken', 'getThread', 'listThreadIds', 'FilGmail', 'MessageGmail', 'ErreurAuthFuturlog', 'indexerParNumero',
+    'ErreurGmail', 'accessToken', 'getThread', 'listThreads', 'FilGmail', 'FilListe', 'MessageGmail', 'ErreurAuthFuturlog', 'indexerParNumero',
     'lireExpeditions', 'ExpeditionFuturlog', 'LigneFuturlog', 'ErreurAuthShopify', 'ErreurShopify', 'FENETRE_JOURS', 'commandeParNom',
     'commandesDuClient', 'obtenirJeton', 'CommandeShopify',
     // jobs/brouillons.ts : filtre de nos brouillons de test à la lecture, et extension du mode brouillon (manuel, sans envoi).
@@ -1254,5 +1390,62 @@ describe('resumeMarkdown', () => {
     assert.match(md, /\| exception \| 3 \| 4 \|/);
     assert.match(md, /\| modele_brow_x \| 1 \| 0 \|/);
     assert.match(md, /\| decisions \| 4 \|/);
+  });
+});
+
+describe('filDeLaLignePlanifiee : le dossier d\'un second fil rattaché à une ligne planifie', () => {
+  const sortie = (regle: string): Sortie => ({ regle }) as Sortie;
+  const entree = (h: Entree['historiqueEnvois']): Entree => ({ A: { intention: 'suivi_colis' }, historiqueEnvois: h }) as Entree;
+  const ligne = (p: Partial<Entree['historiqueEnvois'][number]>): Entree['historiqueEnvois'][number] =>
+    ({ modele: 'T6', ilYaJours: 0.5, planifie: true, intention: 'suivi_colis', filId: 'f', ...p });
+  const choisi = (h: Entree['historiqueEnvois']) => passageModule.filDeLaLignePlanifiee(sortie(REGLE_DOUBLON_PLANIFIE), entree(h));
+  it('deux lignes planifie d\'âges différents, fils distincts : le fil de la plus ancienne', () => {
+    const h = [
+      ligne({ ilYaJours: 0.1, filId: 'recent' }),
+      ligne({ ilYaJours: 0.5, filId: 'ancien' }),
+      ligne({ ilYaJours: 0.3, filId: 'milieu' }),
+    ];
+    assert.equal(choisi(h), 'ancien');
+    assert.equal(choisi([...h].reverse()), 'ancien', 'indépendant de l\'ordre reçu');
+  });
+  it('une sortie d\'une autre règle que le doublon planifié, ou sans entrée : null', () => {
+    const h = [ligne({ filId: 'ancien' })];
+    assert.equal(passageModule.filDeLaLignePlanifiee(sortie('R4, R11 e, R13 b'), entree(h)), null);
+    assert.equal(passageModule.filDeLaLignePlanifiee(sortie(REGLE_DOUBLON_PLANIFIE), null), null);
+  });
+  it('une ligne sans fil ou déjà partie n\'est pas retenue', () => {
+    const h = [ligne({ ilYaJours: 2, planifie: undefined, filId: undefined }), ligne({ filId: undefined })];
+    assert.equal(choisi(h), null);
+  });
+  it('même filtre que le routeur : une ligne planifie plus ancienne mais de plus de 7 jours, d\'une autre intention ou T9 n\'est jamais choisie', () => {
+    const retenue = ligne({ ilYaJours: 0.5, filId: 'bon' });
+    assert.equal(choisi([retenue, ligne({ ilYaJours: 8, filId: 'trop_vieux' })]), 'bon', 'plus de 7 jours');
+    assert.equal(choisi([retenue, ligne({ ilYaJours: 7, filId: 'sept_jours' })]), 'bon', 'exactement 7 jours : hors fenêtre');
+    assert.equal(choisi([retenue, ligne({ ilYaJours: 3, filId: 'autre_intention', intention: 'retractation' })]), 'bon', 'autre intention');
+    assert.equal(choisi([retenue, ligne({ ilYaJours: 3, filId: 'sans_intention', intention: null })]), 'bon', 'intention absente');
+    assert.equal(choisi([retenue, ligne({ ilYaJours: 3, filId: 'precision', modele: 'T9' })]), 'bon', 'ligne T9');
+  });
+});
+
+describe('sourcesReelles : le câblage réel de listerFils transmet le historyId de Gmail (fetch simulé, aucun réseau)', () => {
+  it('listerFils rend id et historyId des fils listés par threads.list', async () => {
+    const config = { ...Object.fromEntries(VARIABLES.map((k) => [k, `valeur-fictive-${k}`])), SHOPIFY_STORE_HANDLE: 'boutique-fictive' } as Parameters<typeof passageModule.sourcesReelles>[0];
+    const orig = globalThis.fetch;
+    const urls: string[] = [];
+    try {
+      globalThis.fetch = (async (entree: RequestInfo | URL) => {
+        const url = String(entree instanceof Request ? entree.url : entree);
+        urls.push(url);
+        if (url.includes('/admin/oauth/access_token')) return new Response(JSON.stringify({ access_token: 'jeton-shopify-fictif', expires_in: 3600 }), { status: 200 });
+        if (/oauth2\.googleapis\.com/.test(url)) return new Response(JSON.stringify({ access_token: 'jeton-gmail-fictif' }), { status: 200 });
+        if (url.includes('/threads?')) return new Response(JSON.stringify({ threads: [{ id: 'ta', historyId: '4242' }, { id: 'tb' }] }), { status: 200 });
+        throw new Error(`appel réseau non prévu : ${new URL(url).host}`);
+      }) as typeof fetch;
+      const sources = await passageModule.sourcesReelles(config);
+      assert.deepEqual(await sources.listerFils('in:inbox after:1'), [{ id: 'ta', historyId: '4242' }, { id: 'tb', historyId: null }]);
+      assert.ok(urls.some((u) => u.includes('/threads?') && u.includes('q=in%3Ainbox+after%3A1')));
+    } finally {
+      globalThis.fetch = orig;
+    }
   });
 });

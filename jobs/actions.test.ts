@@ -894,7 +894,7 @@ describe('chemin réel : le vrai routeur décide, le planificateur planifie, l\'
     };
     const decisionsReelles: { sortie: Sortie; filId: string; messageGmail: string }[] = [];
     const sources = {
-      listerFils: async () => ['client'], lireFil: async (id: string) => w.fils[id]!, lireExpeditions: async () => [], commandeParNom: async () => null,
+      listerFils: async () => [{ id: 'client', historyId: null }], lireFil: async (id: string) => w.fils[id]!, lireExpeditions: async () => [], commandeParNom: async () => null,
       commandesDuClient: async () => [], classifierA: classe, classifierB: classe,
     };
     const params = { boite: BOITE, maintenant: new Date('2026-11-10T10:00:00Z'), curseur: null, passageId: 7, passage: '11h' as const, versionRouteur: 'routeur-test', journal: () => {} };

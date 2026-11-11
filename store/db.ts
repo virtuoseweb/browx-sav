@@ -304,22 +304,25 @@ export async function ecrireInterrupteur(db: Db, arret: boolean): Promise<void> 
 export interface EtatDuFil {
   etat: EtatFil;
   dernierMessage: string | null;
+  historyId?: string | null; // historyId Gmail vu à la dernière lecture complète (nombre, jamais un texte) ; absent ou null : jamais vu
 }
 
 // null : fil jamais vu (l'appelant le traite comme NOUVEAU).
 export async function etatDuFil(db: Db, filId: string): Promise<EtatDuFil | null> {
-  const [ligne] = await db.select({ etat: fils.etat, dernierMessage: fils.dernierMessage }).from(fils).where(eq(fils.id, filId));
+  const [ligne] = await db.select({ etat: fils.etat, dernierMessage: fils.dernierMessage, historyId: fils.historyId }).from(fils).where(eq(fils.id, filId));
   return ligne ?? null;
 }
 
 // Une décision ou un état écrit remet le compteur d'échecs à 0 : il ne compte que les passages en échec de suite.
-export function ecrireEtatFilRequete(db: Pick<Db, 'insert'>, filId: string, etat: EtatFil, dernierMessage: string | null) {
-  return db.insert(fils).values({ id: filId, etat, dernierMessage, echecs: 0 })
-    .onConflictDoUpdate({ target: fils.id, set: { etat, dernierMessage, echecs: 0, majLe: sqlBrut`now()` } });
+// `historyId` : celui de la lecture complète du fil (threads.get), pas de la liste ; toujours écrit (null quand il manque), jamais laissé d'une
+// lecture précédente : un historyId resté avec un autre dernier message ferait sauter la relecture d'un fil changé.
+export function ecrireEtatFilRequete(db: Pick<Db, 'insert'>, filId: string, etat: EtatFil, dernierMessage: string | null, historyId: string | null = null) {
+  return db.insert(fils).values({ id: filId, etat, dernierMessage, historyId, echecs: 0 })
+    .onConflictDoUpdate({ target: fils.id, set: { etat, dernierMessage, historyId, echecs: 0, majLe: sqlBrut`now()` } });
 }
 
-export async function ecrireEtatFil(db: Db, filId: string, etat: EtatFil, dernierMessage: string | null): Promise<void> {
-  await ecrireEtatFilRequete(db, filId, etat, dernierMessage);
+export async function ecrireEtatFil(db: Db, filId: string, etat: EtatFil, dernierMessage: string | null, historyId: string | null = null): Promise<void> {
+  await ecrireEtatFilRequete(db, filId, etat, dernierMessage, historyId);
 }
 
 // Requête seule (le test lit son SQL) : ajoute un échec au fil, créé s'il manque, et rend le nouveau total.
@@ -502,6 +505,9 @@ export interface EnvoiLu {
   codeMessage: string;
   statut: StatutEnvoi;
   le: Date; // envoye_le, ou cree_le pour un envoi tenté
+  commande?: string | null; // n° de commande de la ligne (une ligne planifie sans n° redemande le n° : T6)
+  filId?: string; // fil de la ligne (le dossier d'un second fil rattaché à une ligne planifie)
+  intention?: string | null; // intention A de la décision de l'envoi (R4, doublon avant envoi) ; un nombre de codes, jamais un texte
   messageId?: string; // Message-ID choisi par nous (lu pour reconnaître nos envois dans le fil)
   gmailMessageId?: string | null; // id Gmail rendu à l'envoi (Gmail peut ne pas garder notre Message-ID, routage §10 question 16)
 }
@@ -546,15 +552,19 @@ export async function envoisDuFil(db: Db, filId: string): Promise<EnvoisDuFil> {
 export const ENVOIS_RECENTS = [...ENVOIS_LUS, 'planifie'] as const satisfies readonly StatutEnvoi[];
 
 export function requeteEnvoisRecents(db: Pick<Db, 'select'>, hache: string | null, commandes: string[], depuis: Date, filId?: string, citees: string[] = []) {
-  const qui = [...(hache === null ? [] : [eq(envois.demandeurHache, hache)]), ...(commandes.length === 0 ? [] : [inArray(envois.commande, commandes)])];
-  if (qui.length === 0) return null;
+  // Envois lus (partis ou tentés) : le fil cite un n° (Simon, 2026-11-11, A2), seule la même commande compte (celle du fil, ou un envoi
+  // sans n° du même demandeur) ; une autre commande du même client est un nouveau dossier. Sans n° cité : demandeur ou commande lue.
+  const memeCommande = citees.length === 0 ? [...(hache === null ? [] : [eq(envois.demandeurHache, hache)]), ...(commandes.length === 0 ? [] : [inArray(envois.commande, commandes)])]
+    : [inArray(envois.commande, citees), ...(hache === null ? [] : [and(eq(envois.demandeurHache, hache), isNull(envois.commande))])];
+  if (memeCommande.length === 0) return null;
   const planifiees = hache === null ? [] : [and(
     eq(envois.statut, 'planifie'), eq(envois.demandeurHache, hache),
     citees.length === 0 ? undefined : or(isNull(envois.commande), inArray(envois.commande, citees)),
     filId === undefined ? undefined : ne(envois.filId, filId),
   )];
-  return db.select({ codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi }).from(envois)
-    .where(and(or(and(or(...qui), inArray(envois.statut, [...ENVOIS_LUS])), ...planifiees), or(
+  return db.select({ codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi, intention: decisions.intentionA, commande: envois.commande, filId: envois.filId })
+    .from(envois).leftJoin(decisions, eq(decisions.id, envois.decisionId))
+    .where(and(or(and(or(...memeCommande), inArray(envois.statut, [...ENVOIS_LUS])), ...planifiees), or(
       gt(envois.envoyeLe, depuis), and(isNull(envois.envoyeLe), gt(envois.creeLe, depuis)), // coalesce, avec l'encodeur des colonnes
     )));
 }

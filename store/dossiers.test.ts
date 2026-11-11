@@ -334,6 +334,17 @@ describe('enregistrerEtRattacher : une transaction, décision puis état du fil 
     assert.ok(sans.requetes.find((r) => /^insert into "dossiers" /.test(r.sql))!.params.includes('NOUVEAU'), 'sans état transmis : celui du fil');
   });
 
+  it('lecture incrémentale : l\'état du fil écrit avec la décision porte le historyId de la lecture complète (threads.get) (toujours écrit, null sans lui)', async () => {
+    const avec = fauxPostgres(repondre);
+    await enregistrerEtRattacher(avec.db, entree, 'AUTO', { maintenant: t(1), eluFilId: null, historyId: '98765' });
+    const etat = (m: typeof avec) => m.requetes.find((r) => /^insert into "fils"/.test(r.sql) && /"history_id"/.test(r.sql) && /do update set .*"history_id" = \$/.test(r.sql));
+    assert.ok(etat(avec), 'la mise à jour de l\'état réécrit history_id');
+    assert.ok(etat(avec)!.params.includes('98765'));
+    const sans = fauxPostgres(repondre);
+    await enregistrerEtRattacher(sans.db, entree, 'AUTO', { maintenant: t(1), eluFilId: null });
+    assert.ok(etat(sans)!.params.includes(null) && !etat(sans)!.params.includes('98765'), 'sans historyId : null écrit, jamais l\'ancien gardé');
+  });
+
   it('le dossier d\'une décision déjà rattachée (rejeu du message) est lu et gardé', async () => {
     const m = fauxPostgres((sql) => {
       if (/^insert into "decisions"/.test(sql)) return [[42, 9]];

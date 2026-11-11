@@ -62,6 +62,7 @@ export const fils = pgTable('fils', {
   id: text('id').primaryKey(), // identifiant de fil Gmail
   etat: text('etat').$type<EtatFil>().notNull().default('NOUVEAU'),
   dernierMessage: text('dernier_message'), // identifiant du dernier message Gmail traité
+  historyId: text('history_id'), // historyId (nombre de Gmail) du fil à la dernière lecture complète : identique à la liste = fil inchangé, non relu (jamais un texte client)
   echecs: integer('echecs').notNull().default(0), // passages de suite où le fil n'a pu être lu ou routé (remis à 0 par une décision)
   vuLe: instant('vu_le').notNull().defaultNow(),
   majLe: instant('maj_le').notNull().defaultNow(),

@@ -266,8 +266,15 @@ describe('envois et tickets réels : lectures du passage (phase 1)', () => {
     assert.match(q.sql, /where \(\(\(\("envois"\."demandeur_hache" = \$1 or "envois"\."commande" in \(\$2, \$3\)\) and "envois"\."statut" in \(\$4, \$5, \$6\)\) or \("envois"\."statut" = \$7 and "envois"\."demandeur_hache" = \$8\)\) and \("envois"\."envoye_le" > \$9 or \("envois"\."envoye_le" is null and "envois"\."cree_le" > \$10\)\)\)$/);
     assert.deepEqual(q.params, ['h', '#15400', '#15401', 'envoye', 'prevu', 'ambigu', 'planifie', 'h', depuis.toISOString(), depuis.toISOString()]);
     const f = requeteEnvoisRecents(db, 'h', ['#15400', '#15401'], depuis, 'fil1', ['#15401'])!.toSQL();
-    assert.match(f.sql, /or \("envois"\."statut" = \$7 and "envois"\."demandeur_hache" = \$8 and \("envois"\."commande" is null or "envois"\."commande" in \(\$9\)\) and "envois"\."fil_id" <> \$10\)\)/);
-    assert.deepEqual(f.params.slice(6, 10), ['planifie', 'h', '#15401', 'fil1']);
+    // A2 (Simon, 2026-11-11) : n° cité = seule la même commande (ou un envoi sans n° du même demandeur) compte parmi les envois lus ; la commande
+    // #15400 d'un autre dossier du même client n'est plus lue.
+    assert.match(f.sql, /where \(\(\(\("envois"\."commande" in \(\$1\) or \("envois"\."demandeur_hache" = \$2 and "envois"\."commande" is null\)\) and "envois"\."statut" in \(\$3, \$4, \$5\)\) or \("envois"\."statut" = \$6 and "envois"\."demandeur_hache" = \$7 and \("envois"\."commande" is null or "envois"\."commande" in \(\$8\)\) and "envois"\."fil_id" <> \$9\)\)/);
+    assert.deepEqual(f.params.slice(0, 9), ['#15401', 'h', 'envoye', 'prevu', 'ambigu', 'planifie', 'h', '#15401', 'fil1']);
+    assert.match(f.sql, /left join "decisions" on "decisions"\."id" = "envois"\."decision_id"/, 'intention A de la décision de la ligne (doublon avant envoi)');
+    // Colonnes lues : le routeur compare l'intention, la commande ; jobs/passage.ts rattache au fil de la ligne.
+    assert.match(f.sql, /^select [^]*"envois"\."fil_id"[^]* from "envois"/, 'envois.fil_id');
+    assert.match(f.sql, /^select [^]*"envois"\."commande"[^]* from "envois"/, 'envois.commande');
+    assert.match(f.sql, /^select [^]*"decisions"\."intention_a"[^]* from "envois"/, 'decisions.intention_a');
     assert.match(requeteEnvoisRecents(db, null, ['#15400'], depuis)!.toSQL().sql, /where \(\("envois"\."commande" in \(\$1\) and "envois"\."statut" in \(\$2, \$3, \$4\)\) and /, 'sans demandeur : aucune ligne planifie');
     assert.match(requeteEnvoisRecents(db, 'h', [], depuis)!.toSQL().sql, /where \(\(\("envois"\."demandeur_hache" = \$1 and "envois"\."statut" in /);
     assert.equal(requeteEnvoisRecents(db, null, [], depuis), null, 'aucun filtre : aucune requête, jamais toute la table');
@@ -671,6 +678,22 @@ describe('migrations', () => {
   it('la contrainte d\'état de fil couvre exactement ETATS_FIL', () => {
     const [, liste] = /CONSTRAINT "fils_etat" CHECK \("fils"\."etat" in \(([^)]*)\)\)/.exec(sqlInit) ?? [];
     assert.deepEqual(liste.split(', ').map((v) => v.slice(1, -1)), [...ETATS_FIL]);
+  });
+
+  it('0011 : une seule instruction, history_id text nullable sur fils, rien d\'autre ; snapshot 0011 d\'accord (absent du 0010)', () => {
+    const sql = readFileSync(`${DOSSIER_MIGRATIONS}0011_historique_gmail.sql`, 'utf8');
+    const instructions = sql.split('--> statement-breakpoint').map((i) => i.trim()).filter((i) => i !== '');
+    assert.deepEqual(instructions, ['ALTER TABLE "fils" ADD COLUMN "history_id" text;']);
+    const colonnes = (n: string) => JSON.parse(readFileSync(`${DOSSIER_MIGRATIONS}meta/${n}_snapshot.json`, 'utf8')).tables['public.fils'].columns;
+    assert.deepEqual(colonnes('0011').history_id, { name: 'history_id', type: 'text', primaryKey: false, notNull: false });
+    assert.equal(colonnes('0010').history_id, undefined, 'la colonne naît avec 0011');
+    assert.deepEqual(Object.keys(colonnes('0011')).filter((k) => !(k in colonnes('0010'))), ['history_id']);
+  });
+
+  it('le journal : idx consécutifs et `when` strictement croissants (drizzle n\'applique pas une migration plus ancienne que la dernière jouée)', () => {
+    const { entries } = JSON.parse(readFileSync(`${DOSSIER_MIGRATIONS}meta/_journal.json`, 'utf8')) as { entries: { idx: number; when: number; tag: string }[] };
+    assert.deepEqual(entries.map((e) => e.idx), entries.map((_, i) => i));
+    for (let i = 1; i < entries.length; i++) assert.ok(entries[i]!.when > entries[i - 1]!.when, `${entries[i - 1]!.tag} puis ${entries[i]!.tag}`);
   });
 
   it('le journal référence les fichiers présents', () => {

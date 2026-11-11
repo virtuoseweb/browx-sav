@@ -1,0 +1,1 @@
+ALTER TABLE "fils" ADD COLUMN "history_id" text;

@@ -45,6 +45,12 @@ export interface MessageGmail {
 export interface FilGmail {
   id: string;
   messages: MessageGmail[];
+  historyId?: string | null; // historyId que rend la lecture complète, cohérent avec les messages lus (nombre, null s'il manque)
+}
+
+// Un historyId de Gmail est une chaîne de chiffres ; tout autre forme (nombre JSON, vide, « 12abc », « 12 34 ») n'est jamais comparable.
+function historyIdValide(v: unknown): string | null {
+  return typeof v === 'string' && /^\d+$/.test(v) ? v : null;
 }
 
 const ENTETES_UTILES = new Set([
@@ -153,20 +159,31 @@ export async function accessToken(refreshToken: string, clientId: string, client
   return corps.access_token;
 }
 
-export async function listThreadIds(token: string, query: string): Promise<string[]> {
-  const ids: string[] = [];
+// Un fil de la liste : son id et le historyId que Gmail rend avec lui (un nombre, null s'il manque). Un historyId identique à celui
+// vu à la dernière lecture complète prouve que le fil n'a pas changé (jobs/passage.ts : lecture incrémentale).
+export interface FilListe {
+  id: string;
+  historyId: string | null;
+}
+
+export async function listThreads(token: string, query: string): Promise<FilListe[]> {
+  const liste: FilListe[] = [];
   let page: string | undefined;
   do {
     const params = new URLSearchParams({ q: query, maxResults: '500' });
     if (page) params.set('pageToken', page);
     const corps = (await lire(`${API}/threads?${params}`, token)) as {
-      threads?: Array<{ id: string }>;
+      threads?: Array<{ id: string; historyId?: unknown }>;
       nextPageToken?: string;
     };
-    for (const t of corps.threads ?? []) ids.push(t.id);
+    for (const t of corps.threads ?? []) liste.push({ id: t.id, historyId: historyIdValide(t.historyId) });
     page = corps.nextPageToken;
   } while (page);
-  return ids;
+  return liste;
+}
+
+export async function listThreadIds(token: string, query: string): Promise<string[]> {
+  return (await listThreads(token, query)).map((t) => t.id);
 }
 
 // Libellés utilisateur seulement : id vers nom.
@@ -197,6 +214,7 @@ interface BrutMessage {
 }
 interface BrutFil {
   id: string;
+  historyId?: unknown;
   messages?: BrutMessage[];
 }
 
@@ -862,5 +880,5 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
 
 export function decoderFil(brut: BrutFil): FilGmail {
   const messages = (brut.messages ?? []).map(decoderMessage).sort((a, b) => a.date - b.date);
-  return { id: brut.id, messages };
+  return { id: brut.id, messages, historyId: historyIdValide(brut.historyId) };
 }

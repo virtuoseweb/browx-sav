@@ -1672,6 +1672,176 @@ describe('revue : R4, relance après un envoi de notre part (étape 6 bis, avant
       assert.equal(s.motif, 'relance_apres_envoi', id);
     }
   });
+  it('A1 (Simon, 2026-11-11) : ligne planifie de même intention, d\'un autre fil : doublon rattaché sans réponse ni exception ; témoin des contre-épreuves', () => {
+    const s = avec('r116', (e) => {
+      e.historiqueEnvois = [{ modele: 'T6', ilYaJours: 0.1, planifie: true, intention: e.A!.intention, commande: null, filId: 'premier' }];
+    });
+    assert.deepEqual([s.route, s.motif, s.urgente], ['aucune_action', 'doublon_rattache', false]);
+  });
+  it('A1 : une ligne planifie de même intention ET un envoi déjà parti : relance_apres_envoi (un envoi parti reste une relance)', () => {
+    const s = avec('r116', (e) => {
+      e.historiqueEnvois = [
+        { modele: 'T6', ilYaJours: 0.1, planifie: true, intention: e.A!.intention },
+        { modele: 'T7', ilYaJours: 2 },
+      ];
+    });
+    assert.deepEqual([s.route, s.motif], ['exception', 'relance_apres_envoi']);
+  });
+  it('A1 : un fil T9 n\'a pas d\'intention : quelle que soit l\'intention de la ligne planifie, il n\'est pas rattaché', () => {
+    for (const intention of ['autre_sav', 'suivi_colis', 'retractation', 'erreur_preparation', 'annulation', 'modification'] as const) {
+      const s = avec('r156', (e) => {
+        e.A = { ...e.A!, intention };
+        e.B = { ...e.B!, intention };
+        e.autresCommandes = [];
+        e.commandes = {};
+        e.historiqueEnvois = [{ modele: 'T6', ilYaJours: 0.1, planifie: true, intention, commande: '#99999' }]; // commande renseignée : seule la garde T9 retient
+      });
+      assert.deepEqual([s.route, s.motif], ['exception', 'relance_apres_envoi'], intention);
+    }
+  });
+  it('A1 : second fil non authentifié (R13 b) : l\'exception relance_apres_envoi est gardée, jamais un doublon muet', () => {
+    const s = avec('r116', (e) => {
+      e.expediteur.authentifie = false;
+      e.historiqueEnvois = [{ modele: 'T6', ilYaJours: 0.1, planifie: true, intention: e.A!.intention, commande: null, filId: 'premier' }];
+    });
+    assert.deepEqual([s.route, s.motif], ['exception', 'relance_apres_envoi']);
+  });
+  it('A1 : une ligne planifie dont le modèle est T9 ne vaut jamais doublon d\'un fil clair : relance_apres_envoi', () => {
+    const s = avec('r116', (e) => {
+      e.historiqueEnvois = [{ modele: 'T9', ilYaJours: 0.1, planifie: true, intention: e.A!.intention, commande: null, filId: 'premier' }];
+    });
+    assert.deepEqual([s.route, s.motif], ['exception', 'relance_apres_envoi']);
+  });
+  it('A1 : une famille étrangère du §2.1 dans le second fil (erreur de teinte, annulation) garde l\'exception', () => {
+    for (const t of ['Bonjour, mon colis est indiqué livré mais je n\'ai rien reçu, et en plus j\'ai reçu le mauvais produit, une mauvaise teinte.',
+      'Bonjour, mon colis est indiqué livré mais je n\'ai rien reçu, je souhaite annuler ma commande.']) {
+      const s = avec('r116', (e) => {
+        texte(e, t, ['mon colis est indiqué livré mais je n\'ai rien reçu']);
+        e.historiqueEnvois = [{ modele: 'T6', ilYaJours: 0.1, planifie: true, intention: e.A!.intention, commande: null, filId: 'premier' }];
+      });
+      assert.deepEqual([s.route, s.motif], ['exception', 'relance_apres_envoi'], t);
+    }
+  });
+  it('A1 : n° connu par la base seulement (aucun n° cité), ligne planifie sans n° : doublon rattaché (le n° de la base n\'est pas un n° apporté)', () => {
+    const s = avec('r116', (e) => {
+      e.numerosConnusBase = ['15400'];
+      e.historiqueEnvois = [{ modele: 'T6', ilYaJours: 0.1, planifie: true, intention: e.A!.intention, commande: null, filId: 'premier' }];
+    });
+    assert.deepEqual([s.route, s.motif], ['aucune_action', 'doublon_rattache']);
+  });
+  it('A1 : un signal R8 (défaut) dans le second fil garde l\'exception', () => {
+    const s = avec('r116', (e) => {
+      e.historiqueEnvois = [{ modele: 'T6', ilYaJours: 0.1, planifie: true, intention: e.A!.intention }];
+      e.A!.signaux = ['defaut'];
+      e.B!.signaux = ['defaut'];
+    });
+    assert.deepEqual([s.route, s.motif], ['exception', 'relance_apres_envoi']);
+  });
+  it('A1 : un signal de santé dans le second fil garde l\'exception, urgente (personne d\'autre ne lit ce fil)', () => {
+    const s = avec('r116', (e) => {
+      e.historiqueEnvois = [{ modele: 'T6', ilYaJours: 0.1, planifie: true, intention: e.A!.intention }];
+      e.A!.signaux = ['sante'];
+      e.B!.signaux = ['sante'];
+    });
+    assert.deepEqual([s.route, s.motif, s.urgente], ['exception', 'relance_apres_envoi', true]);
+  });
+  const lignePlanifie = (intention: string | null | undefined, plus: Partial<Entree['historiqueEnvois'][number]> = {}): Entree['historiqueEnvois'][number] =>
+    ({ modele: 'T6', ilYaJours: 0.1, planifie: true, intention, commande: null, filId: 'premier', ...plus });
+  const NEUTRE = 'Bonjour, pouvez-vous traiter ma demande rapidement, merci beaucoup.';
+  const PASSAGE_NEUTRE = ['traiter ma demande rapidement'];
+  it('A1 : ligne planifie d\'une AUTRE intention, texte neutre sans famille étrangère : relance_apres_envoi (garde h.intention === intention)', () => {
+    const rattache = avec('r116', (e) => {
+      e.historiqueEnvois = [lignePlanifie(e.A!.intention)];
+    });
+    assert.equal(rattache.motif, 'doublon_rattache', 'témoin : même intention');
+    const s = avec('r116', (e) => {
+      e.historiqueEnvois = [lignePlanifie('retractation')];
+    });
+    assert.deepEqual([s.route, s.motif], ['exception', 'relance_apres_envoi']);
+    const sans = avec('r116', (e) => {
+      e.historiqueEnvois = [lignePlanifie(null)];
+    });
+    assert.deepEqual([sans.route, sans.motif], ['exception', 'relance_apres_envoi'], 'intention de la ligne inconnue : jamais rattachée');
+  });
+  it('A1 : urgence R9 seule (annulation, commande à l\'état 1 ou 25 non colisée, texte neutre, aucun n°) : exception relance_apres_envoi urgente ; sans commande à risque : rattaché', () => {
+    for (const intention of ['annulation', 'modification'] as const) {
+      for (const etat of [1, 25]) {
+        const risque = avec('r116', (e) => {
+          texte(e, NEUTRE, PASSAGE_NEUTRE);
+          e.A = { ...e.A!, intention, numero: null };
+          e.B = { ...e.B!, intention, numero: null };
+          e.commandes = {};
+          e.autresCommandes = [{ numero: null, etat, colise: false, creeeIlYaJours: 1, expedieeIlYaJours: null, livreeIlYaJours: null }];
+          e.historiqueEnvois = [lignePlanifie(intention)];
+        });
+        assert.deepEqual([risque.route, risque.motif, risque.urgente], ['exception', 'relance_apres_envoi', true], `${intention} état ${etat}`);
+      }
+      const colisee = avec('r116', (e) => {
+        texte(e, NEUTRE, PASSAGE_NEUTRE);
+        e.A = { ...e.A!, intention, numero: null };
+        e.B = { ...e.B!, intention, numero: null };
+        e.commandes = {};
+        e.autresCommandes = [{ numero: null, etat: 25, colise: true, creeeIlYaJours: 1, expedieeIlYaJours: null, livreeIlYaJours: null }];
+        e.historiqueEnvois = [lignePlanifie(intention)];
+      });
+      assert.deepEqual([colisee.route, colisee.motif, colisee.urgente], ['aucune_action', 'doublon_rattache', false], `${intention} colisée : témoin`);
+    }
+  });
+  it('A1 : livré non reçu avec une commande non colisée mais sans déclencheur d\'urgence : rattaché (la lecture d\'urgence n\'est pas forcée)', () => {
+    const s = avec('r116', (e) => {
+      e.commandes = {};
+      e.autresCommandes = [{ numero: null, etat: 1, colise: false, creeeIlYaJours: 1, expedieeIlYaJours: null, livreeIlYaJours: null }];
+      e.historiqueEnvois = [lignePlanifie(e.A!.intention)];
+    });
+    assert.deepEqual([s.route, s.motif, s.urgente], ['aucune_action', 'doublon_rattache', false]);
+  });
+  it('A1 : suivi_colis dont le texte dit « indiqué livré mais rien reçu » (famille livreNonRecu, étrangère au suivi) : relance_apres_envoi', () => {
+    const s = avec('r116', (e) => {
+      e.A = { ...e.A!, intention: 'suivi_colis' };
+      e.B = { ...e.B!, intention: 'suivi_colis' };
+      e.historiqueEnvois = [lignePlanifie('suivi_colis')];
+    });
+    assert.deepEqual([s.route, s.motif], ['exception', 'relance_apres_envoi']);
+    const temoin = avec('r116', (e) => {
+      e.A = { ...e.A!, intention: 'suivi_colis' };
+      e.B = { ...e.B!, intention: 'suivi_colis' };
+      texte(e, NEUTRE, PASSAGE_NEUTRE);
+      e.historiqueEnvois = [lignePlanifie('suivi_colis')];
+    });
+    assert.deepEqual([temoin.route, temoin.motif], ['aucune_action', 'doublon_rattache'], 'témoin : texte neutre, même intention');
+  });
+  it('A1 et R4 : une réponse attendue (EN_ATTENTE_*) ou un modèle déjà envoyé dans le fil n\'est jamais une relance, même avec un envoi récent', () => {
+    for (const recent of [lignePlanifie('livre_non_recu'), { modele: 'T6', ilYaJours: 1 }]) {
+      const reponse = avec('r116', (e) => {
+        enAttente(e, 'EN_ATTENTE_NUMERO_COMMANDE', null); // la réponse « 15400 » à notre T6 : suite du dossier (R3), jamais une relance
+        texte(e, '15400');
+        e.historiqueEnvois = [recent];
+      });
+      assert.notEqual(reponse.motif, 'relance_apres_envoi', 'EN_ATTENTE_NUMERO_COMMANDE, n° seul');
+      assert.notEqual(reponse.motif, 'doublon_rattache', 'EN_ATTENTE_NUMERO_COMMANDE, n° seul');
+      const deja = avec('r116', (e) => {
+        e.fil.modeleDejaEnvoye = 'T6';
+        e.historiqueEnvois = [recent];
+      });
+      assert.notEqual(deja.motif, 'relance_apres_envoi', 'modèle déjà envoyé');
+      assert.notEqual(deja.motif, 'doublon_rattache', 'modèle déjà envoyé');
+      assert.equal(deja.motif, avec('r116', (e) => { e.fil.modeleDejaEnvoye = 'T6'; }).motif, 'la sortie est celle d\'un fil sans envoi récent');
+    }
+  });
+  it('A1 et R4 : un envoi à ilYaJours exactement 7 est hors fenêtre (ni relance, ni doublon rattaché) ; à 6,99 il compte', () => {
+    for (const ligne of [lignePlanifie('livre_non_recu', { ilYaJours: 7 }), { modele: 'T7', ilYaJours: 7 }]) {
+      const s = avec('r116', (e) => {
+        e.historiqueEnvois = [ligne];
+      });
+      assert.equal(s.codeMessage, 'T6', 'T6 inchangé');
+      assert.notEqual(s.motif, 'relance_apres_envoi');
+      assert.notEqual(s.motif, 'doublon_rattache');
+    }
+    const dedans = avec('r116', (e) => {
+      e.historiqueEnvois = [{ modele: 'T7', ilYaJours: 6.99 }];
+    });
+    assert.equal(dedans.motif, 'relance_apres_envoi');
+  });
   it('envoi vieux de 7 jours ou plus : T6 inchangé', () => {
     const s = avec('r116', (e) => {
       e.historiqueEnvois = [{ modele: 'client-livre-non-recu-numero', ilYaJours: 8 }];

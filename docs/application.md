@@ -162,3 +162,7 @@ Mise en place (Simon) :
 
 GitHub répond 204 sans corps quand le lancement est accepté. Preuve attendue : un run `workflow_dispatch` dans l'onglet Actions à
 l'heure dite, et la ligne `passages` du créneau en base.
+
+## Lecture incrémentale de Gmail
+
+Un fil listé dont le `historyId` (nombre rendu par `threads.list`) est celui gardé en base à sa dernière lecture complète, et déjà décidé, n'est pas relu : compte `deja_decide_sans_lecture`, hors plafond. Toute autre situation relit le fil comme avant (nouveau message, réponse de l'équipe, envoi de notre part, `historyId` absent, échec, plafond, rejeu) ; le `historyId` est réécrit avec chaque décision, et quand une relecture d'un fil déjà décidé rend un `historyId` différent ; jamais sur un échec ni un report, et jamais un texte client (Simon, 2026-11-11 : ne pas relire ce qui n'a pas changé).

@@ -635,7 +635,10 @@ export const SANS_ETAT_STOCKE: EtatStocke = {
 };
 
 export function historiqueDesEnvois(lus: EnvoiLu[], maintenant: Date): Entree['historiqueEnvois'] {
-  return lus.map((l) => ({ modele: l.codeMessage, ilYaJours: (maintenant.getTime() - l.le.getTime()) / JOUR_MS }));
+  return lus.map((l) => ({
+    modele: l.codeMessage, ilYaJours: (maintenant.getTime() - l.le.getTime()) / JOUR_MS,
+    ...(l.statut === 'planifie' ? { planifie: true, intention: l.intention ?? null, commande: l.commande ?? null, ...(l.filId === undefined ? {} : { filId: l.filId }) } : {}),
+  }));
 }
 
 // État d'un fil qui n'est pas HUMAIN, d'après son dernier envoi constaté. Un modèle envoyé (hors T9) : AUTO, la réponse de la cliente

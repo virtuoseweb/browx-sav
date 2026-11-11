@@ -297,6 +297,28 @@ describe('passage : stockage réel par le vrai drizzle, dossiers et rejeu', () =
   });
 });
 
+describe('lecture incrémentale : le historyId passe par le vrai drizzle (stockageReel)', () => {
+  it('etatDuFil relit la colonne history_id (sélectionnée, rendue telle quelle) ; une ligne sans historyId rend null', async () => {
+    const avec = fauxPostgres(() => [['AUTO', 'msg1', '123']]);
+    assert.deepEqual(await stockageReel(avec.db).etatDuFil('fil1'), { etat: 'AUTO', dernierMessage: 'msg1', historyId: '123' });
+    assert.match(avec.requetes[0]!.sql, /"history_id"/, 'la colonne est lue');
+    const sans = fauxPostgres(() => [['AUTO', 'msg1', null]]);
+    assert.equal((await stockageReel(sans.db).etatDuFil('fil1'))!.historyId, null);
+  });
+
+  it('ecrireEtat transmet le historyId à l\'insertion ET à la mise à jour ; sans lui, null (jamais un historyId d\'une lecture précédente)', async () => {
+    const m = fauxPostgres(() => []);
+    await stockageReel(m.db).ecrireEtat('fil1', 'AUTO', 'm1', '999');
+    const q = m.requetes.find((r) => /^insert into "fils"/.test(r.sql))!;
+    assert.match(q.sql, /"history_id"/, 'insertion');
+    assert.match(q.sql, /on conflict \("id"\) do update set .*"history_id" = \$\d+/, 'mise à jour');
+    assert.equal(q.params.filter((x) => x === '999').length, 2, 'valeur transmise aux deux côtés');
+    const n = fauxPostgres(() => []);
+    await stockageReel(n.db).ecrireEtat('fil1', 'AUTO', 'm1', null);
+    assert.ok(!n.requetes[0]!.params.includes('999'));
+  });
+});
+
 describe('envois : dépôts réels par le vrai drizzle (câblage des requêtes)', () => {
   it('veille : depotAttenteReel lit les lignes planifie, une alerte déjà écrite (ligne rendue) bloque le doublon, sinon elle est écrite', async () => {
     const lundi = '2026-11-09T09:30:00Z';

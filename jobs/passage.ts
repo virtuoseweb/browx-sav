@@ -19,12 +19,12 @@ import { inArray, sql as sqlBrut } from 'drizzle-orm';
 import { classifieurA, classifieurB } from '../core/classifieurs.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
-import { router } from '../core/route.ts';
+import { REGLE_DOUBLON_PLANIFIE, router } from '../core/route.ts';
 import { memeJourParis, partiesParis } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
-import { ErreurGmail, accessToken, getThread, listThreadIds } from '../connectors/gmail.ts';
-import type { FilGmail } from '../connectors/gmail.ts';
+import { ErreurGmail, accessToken, getThread, listThreads } from '../connectors/gmail.ts';
+import type { FilGmail, FilListe } from '../connectors/gmail.ts';
 import { ErreurAuthFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, commandeParNom, commandesDuClient, obtenirJeton } from '../connectors/shopify.ts';
@@ -177,7 +177,7 @@ export function versionDuRouteur(racine: URL = new URL('../', import.meta.url)):
 // --- Dépendances (injectées pour les tests) ---
 
 export interface Sources {
-  listerFils(requete: string): Promise<string[]>;
+  listerFils(requete: string): Promise<FilListe[]>; // id et historyId de chaque fil listé
   lireFil(id: string): Promise<FilGmail>;
   lireExpeditions(depuis: Date): Promise<ExpeditionFuturlog[]>;
   commandeParNom(nom: string): Promise<CommandeShopify | null>;
@@ -188,7 +188,7 @@ export interface Sources {
 
 export interface Stockage {
   etatDuFil(filId: string): Promise<EtatDuFil | null>;
-  ecrireEtat(filId: string, etat: EtatFil, dernierMessage: string): Promise<void>;
+  ecrireEtat(filId: string, etat: EtatFil, dernierMessage: string, historyId: string | null): Promise<void>;
   compterEchec(filId: string): Promise<number>; // nouveau total des échecs de suite du fil
   numerosDuDemandeur(hache: string, depuis: Date, saufMessage: string): Promise<string[]>; // R4
   autreCasSurCommande(filId: string, numero: string, depuis: Date): Promise<boolean>; // R11 f
@@ -283,6 +283,18 @@ interface Lectures {
 
 const entrants = (u: UsageClassifieur): number => u.inputTokens + u.cacheCreationTokens + u.cacheReadTokens;
 
+// Second fil rattaché à l'envoi `planifie` d'un autre fil (R4, Simon, 2026-11-11) : il rejoint le dossier de ce fil, comme l'élu d'un doublon
+// du même passage (la clé (demandeur, commande) ne le trouverait pas sans n°). Même filtre que le routeur (core/route.ts) : moins de 7 jours,
+// `planifie`, même intention que ce fil, jamais une T9. La plus ancienne ligne retenue fait foi.
+export function filDeLaLignePlanifiee(sortie: Sortie, entree: Entree | null): string | null {
+  if (sortie.regle !== REGLE_DOUBLON_PLANIFIE || entree === null) return null;
+  const intention = entree.A?.intention ?? null;
+  const lignes = entree.historiqueEnvois.filter(
+    (h) => h.ilYaJours < 7 && h.planifie === true && h.filId !== undefined && h.modele !== 'T9' && h.intention === intention,
+  );
+  return lignes.sort((a, b) => b.ilYaJours - a.ilYaJours)[0]?.filId ?? null;
+}
+
 // Ordre de lecture des fils : Gmail les liste du plus récent au plus ancien ; au-delà du plafond, les plus anciens passent
 // d'abord et le curseur s'arrête au dernier message lu, pour que le passage suivant reprenne les autres.
 export function choisirFils(ids: string[], plafond: number): { retenus: string[]; plafondAtteint: boolean } {
@@ -317,9 +329,32 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
 
   const depuis = rejeu !== null ? new Date(maintenant.getTime() - rejeu * JOUR_MS)
     : p.curseur !== null ? new Date(new Date(p.curseur).getTime() - RECOUVREMENT_MS) : deuxJoursOuvresAvant(maintenant);
-  const ids = await sources.listerFils(`in:inbox after:${Math.floor(depuis.getTime() / 1000)}`);
+  const listes = await sources.listerFils(`in:inbox after:${Math.floor(depuis.getTime() / 1000)}`);
+  const lusHistoryIds = new Map<string, string | null>(); // celui de la lecture complète : le seul qui est gardé
+  // Lecture incrémentale (Simon, 2026-11-11) : un fil dont le historyId de la liste est celui gardé à sa dernière lecture complète, et déjà décidé
+  // (un dernier message gardé), n'a pas changé : il n'est pas relu et ne compte pas dans le plafond (le curseur ne s'arrêterait jamais
+  // sur lui). Tout autre cas est lu comme avant : historyId absent ou différent (nouveau message, réponse de l'équipe, notre envoi),
+  // fil jamais décidé, échec ou plafond (aucun état écrit). Une erreur de lecture de l'état ne fait pas échouer le passage : le fil est lu.
+  // Le rejeu ne lit ni n'écrit l'état.
+  let ids = listes.map((l) => l.id);
+  if (rejeu === null) {
+    const aLire: string[] = [];
+    for (const l of listes) {
+      let garde: EtatDuFil | null = null;
+      if (l.historyId !== null) {
+        try {
+          garde = await stockage.etatDuFil(l.id);
+        } catch {
+          garde = null; // état illisible : le fil est lu, le passage continue
+        }
+      }
+      if (l.historyId !== null && garde !== null && garde.historyId != null && garde.historyId === l.historyId && garde.dernierMessage !== null) compter('deja_decide_sans_lecture');
+      else aLire.push(l.id);
+    }
+    ids = aLire;
+  }
   const { retenus, plafondAtteint } = choisirFils(ids, p.plafond ?? PLAFOND_FILS);
-  compter('fils_listes', ids.length);
+  compter('fils_listes', listes.length);
   compter('fils_retenus', retenus.length);
   if (plafondAtteint) compter('plafond_atteint');
   let dernierLu = 0;
@@ -362,6 +397,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     let f: FilAnalyse | null = null;
     try {
       const lu = await sources.lireFil(id);
+      lusHistoryIds.set(id, lu.historyId ?? null); // celui de la lecture complète, cohérent avec les messages lus (jamais celui de la liste)
       for (const m of lu.messages) dernierLu = Math.max(dernierLu, m.date);
       const fil = rejeu === null ? lu : couperAvantReponse(lu, p.boite);
       // Envois du fil lus avant l'analyse : un message sortant qui porte notre Message-ID n'est pas une reprise humaine (§2 étape 2).
@@ -372,7 +408,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const stocke = rejeu === null ? await stockage.etatDuFil(f.filId) : null;
       if (stocke?.dernierMessage === f.dernierMessage) {
         // L'équipe a répondu après la décision (même dernier message client) : le fil devient HUMAIN.
-        if (f.humain && stocke.etat !== 'HUMAIN') await stockage.ecrireEtat(f.filId, 'HUMAIN', f.dernierMessage);
+        // Le historyId a changé sans nouveau message client (notre envoi, une réponse automatique) : celui de la lecture est gardé pour ne plus relire.
+        const historyId = lusHistoryIds.get(id) ?? null;
+        const humain = f.humain && stocke.etat !== 'HUMAIN';
+        if (humain || (historyId !== null && stocke.historyId !== historyId)) await stockage.ecrireEtat(f.filId, humain ? 'HUMAIN' : stocke.etat, f.dernierMessage, historyId);
         return { type: 'ignore', compte: 'deja_decide' };
       }
       if (f.formulaireIllisible) compter('formulaire_illisible');
@@ -472,9 +511,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       },
       etat,
       // État du dossier : celui que le routeur a vu (AUTO après un envoi du fil), pas celui, plus pauvre, écrit pour le fil.
-      { maintenant, eluFilId: elus.get(id) ?? null, etatDossier: entree?.fil.etat ?? etatLu },
+      { maintenant, eluFilId: elus.get(id) ?? filDeLaLignePlanifiee(sortie, entree), etatDossier: entree?.fil.etat ?? etatLu, historyId: f === null || rejeu !== null ? null : lusHistoryIds.get(id) ?? null },
     );
     compter('decisions');
+    if (sortie.regle === REGLE_DOUBLON_PLANIFIE) compter('doublon_planifie_rattache'); // mesure de la règle A1 (Simon, 2026-11-11)
     compter(`route_${sortie.route}`);
     compter(`aujourdhui_${sortie.routeAujourdhui}`);
     if (tokens) {
@@ -631,7 +671,7 @@ export function resumeMarkdown(comptes: Record<string, number>, statut: string, 
 export function stockageReel(db: Db): Stockage {
   return {
     etatDuFil: (filId) => etatDuFil(db, filId),
-    ecrireEtat: (filId, etat, dernierMessage) => ecrireEtatFil(db, filId, etat, dernierMessage),
+    ecrireEtat: (filId, etat, dernierMessage, historyId) => ecrireEtatFil(db, filId, etat, dernierMessage, historyId),
     compterEchec: (filId) => compterEchec(db, filId),
     numerosDuDemandeur: (hache, depuis, saufMessage) => numerosDuDemandeur(db, hache, depuis, saufMessage),
     async autreCasSurCommande(filId, numero, depuis) {
@@ -673,14 +713,14 @@ export function stockageReel(db: Db): Stockage {
   };
 }
 
-async function sourcesReelles(c: Config): Promise<Sources> {
+export async function sourcesReelles(c: Config): Promise<Sources> {
   const gmail = await accessToken(c.GOOGLE_REFRESH_TOKEN, c.GOOGLE_CLIENT_ID, c.GOOGLE_CLIENT_SECRET);
   const shopify = { handle: c.SHOPIFY_STORE_HANDLE, clientId: c.SHOPIFY_CLIENT_ID, clientSecret: c.SHOPIFY_CLIENT_SECRET, version: c.SHOPIFY_API_VERSION };
   const { jeton } = await obtenirJeton(shopify);
   const futurlog = { baseUrl: c.FUTURLOG_API_BASE_URL, merchantCode: c.FUTURLOG_MERCHANT_CODE, login: c.FUTURLOG_LOGIN, apiKey: c.FUTURLOG_API_KEY };
   const claude = createClient(c.ANTHROPIC_API_KEY);
   return {
-    listerFils: (q) => listThreadIds(gmail, q),
+    listerFils: (q) => listThreads(gmail, q),
     // Nos brouillons de test (DRAFT, ligne de test) ne sont ni l'équipe ni la cliente : sans ce filtre, le fil passerait HUMAIN.
     lireFil: (id) => getThread(gmail, id).then(sansNosBrouillons),
     lireExpeditions: (depuis) => lireExpeditions(futurlog, depuis),

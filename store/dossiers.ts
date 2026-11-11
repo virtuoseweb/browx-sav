@@ -183,6 +183,7 @@ export interface ContexteRattachement {
   maintenant: Date;
   etatDossier?: EtatFil; // état que le routeur a vu pour le fil (AUTO après un envoi) ; absent : l'état écrit pour le fil
   eluFilId: string | null; // fil élu du groupe de doublons du passage, null si ce fil est seul ou est l'élu
+  historyId?: string | null; // historyId Gmail de la lecture complète (threads.get), gardé avec l'état du fil (lecture incrémentale) ; absent : null
 }
 
 export const evenementDeDecision = (d: DecisionEntree, decisionId: number, etat: EtatFil, eluFilId: string | null): Evenement => ({
@@ -196,7 +197,7 @@ export async function enregistrerEtRattacher(db: Db, d: DecisionEntree, etat: Et
     await tx.insert(fils).values({ id: d.filId }).onConflictDoNothing();
     // 'aucun' : le dossier de la décision n'est pas celui du fil (requeteDecision) ; l'upsert rend celui qu'un rejeu du message avait déjà.
     const [ligne] = await requeteDecision(tx, ligneDecision(d), 'aucun').returning({ id: decisions.id, dossierId: decisions.dossierId });
-    await ecrireEtatFilRequete(tx, d.filId, etat, d.messageGmail);
+    await ecrireEtatFilRequete(tx, d.filId, etat, d.messageGmail, r.historyId ?? null);
     await rattacher(depotDossiers(tx), evenementDeDecision(d, ligne!.id, r.etatDossier ?? etat, r.eluFilId), ligne!.dossierId, r.maintenant);
     return ligne!.id;
   });

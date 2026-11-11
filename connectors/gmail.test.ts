@@ -597,3 +597,44 @@ describe('limite de débit Gmail', () => {
     }
   });
 });
+
+describe('liste des fils : le historyId est gardé', () => {
+  it('getThread expose le historyId de la lecture complète (même validation numérique, null s\'il manque)', async () => {
+    const { getThread } = await import('./gmail.ts');
+    const orig = globalThis.fetch;
+    try {
+      for (const [brut, attendu] of [['456', '456'], [undefined, null], ['12abc', null], ['12 34', null], [456, null]] as const) {
+        globalThis.fetch = (async () => new Response(JSON.stringify({ id: 'f1', historyId: brut, messages: [] }), { status: 200 })) as typeof fetch;
+        assert.equal((await getThread('jeton', 'f1')).historyId, attendu, String(brut));
+      }
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+
+  it('listThreads rend id et historyId sur toutes les pages (null si absent ou non numérique) ; listThreadIds ne rend que les id', async () => {
+    const { listThreads, listThreadIds } = await import('./gmail.ts');
+    const orig = globalThis.fetch;
+    const pages = (): Response[] => [
+      new Response(JSON.stringify({ threads: [{ id: 't1', historyId: '123' }, { id: 't2' }], nextPageToken: 'p2' }), { status: 200 }),
+      new Response(JSON.stringify({ threads: [{ id: 't3', historyId: 'abc' }, { id: 't4', historyId: '9' }] }), { status: 200 }),
+    ];
+    try {
+      let file = pages();
+      globalThis.fetch = (async () => file.shift()!) as typeof fetch;
+      assert.deepEqual(await listThreads('jeton', 'in:inbox'), [
+        { id: 't1', historyId: '123' }, { id: 't2', historyId: null }, { id: 't3', historyId: null }, { id: 't4', historyId: '9' },
+      ]);
+      // Un historyId JSON numérique ou vide n'est pas celui de Gmail (des chaînes de chiffres) : null, jamais une valeur comparable.
+      file = [new Response(JSON.stringify({ threads: [{ id: 'n1', historyId: 123 }, { id: 'n2', historyId: '' }] }), { status: 200 })];
+      assert.deepEqual(await listThreads('jeton', 'in:inbox'), [{ id: 'n1', historyId: null }, { id: 'n2', historyId: null }]);
+      // Chiffres suivis de lettres ou d'une espace : refusés aussi (l'expression est ancrée des deux côtés).
+      file = [new Response(JSON.stringify({ threads: [{ id: 'm1', historyId: '12abc' }, { id: 'm2', historyId: '12 34' }] }), { status: 200 })];
+      assert.deepEqual(await listThreads('jeton', 'in:inbox'), [{ id: 'm1', historyId: null }, { id: 'm2', historyId: null }]);
+      file = pages();
+      assert.deepEqual(await listThreadIds('jeton', 'in:inbox'), ['t1', 't2', 't3', 't4']);
+    } finally {
+      globalThis.fetch = orig;
+    }
+  });
+});
