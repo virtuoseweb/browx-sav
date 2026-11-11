@@ -56,7 +56,10 @@
   appliquées en production, 16 décisions, 16 dossiers, aucune ligne `envois` ni `tickets`. Relire le cron de 16 h ; sinon déclencheur externe
   (`workflow_dispatch` par API, jeton limité au dépôt), qui rendrait aussi la veille indépendante (question 27).
   - [x] Choix de Simon : déclencheur externe. Mode `planifie` du workflow (vaut le cron) et `tache` de la veille (2026-11-11).
-  - [ ] Simon : jeton GitHub à grain fin et trois tâches cron-job.org (`docs/application.md` §6), puis relire le premier run planifié.
+  - [x] Jeton GitHub à grain fin (Actions en écriture, dépôt seul) et trois tâches cron-job.org actives : Passage 11 h 07 et 16 h 07,
+    Veille 16 h 20, Récapitulatif 17 h 45, du lundi au vendredi, Europe/Paris. Test de chacune : 204, run arrivé, bon job, « hors heure » (2026-11-11).
+  - [ ] Relire le premier passage planifié (11/11 16 h 07 : run GitHub et ligne `passages`) et la première veille (16 h 20).
+  - [ ] Avant le 10/03/2028 : l'en-tête `X-GitHub-Api-Version: 2022-11-28` des trois tâches est déprécié, le mettre à jour.
 - [ ] Avant d'activer `envoi_actif` : revue ciblée des correctifs du chemin d'écriture (`jobs/actions.ts` : exceptions, reports, péremption ;
   ordre `executerDusSousControle` dans `jobs/passage.ts`), relus par aucun relecteur après correction (2026-11-11). 48 mutants rejoués sur l'arbre final, tous tués.
 - [ ] Simon : un 429 de Gmail à l'envoi est traité comme un refus sûr (`echec`, jamais réessayé), alors que la leçon d'`AGENTS.md` sur le quota
