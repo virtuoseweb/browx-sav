@@ -1,0 +1,143 @@
+# Design de l'application
+
+Langage visuel fourni par Simon (2026-11-11, DESIGN.md « Vercel Inspired »), repris ici en jetons et adapté à une application dense :
+tableaux, chronologies, canvas. Le guide d'origine décrit une page marketing ; ses manques (survol, focus, chargement, écrans
+d'application) sont tranchés au §8. Aucun logo ni marque de tiers dans l'application : seulement ce langage.
+
+## 1. Principes
+
+- **L'encre est la marque.** `#171717` porte le texte, l'action principale et les surfaces inversées. Aucune couleur d'accent.
+- **Une action principale par écran**, en encre ; tout le reste est secondaire (blanc et filet).
+- **Rayon de 6 px dans l'application, jamais de pilule**, marqueurs et onglets compris (décision de Simon ; le guide prévoit des
+  pilules pour le marketing seulement).
+- **Graisse 600 au plus.** La voix des titres vient de l'interlettrage négatif, pas de la graisse.
+- **Mono pour la couche technique seulement** : identifiants, codes de motif, n° de commande, en-têtes de tableau, horodatages.
+- **Le dégradé multicolore n'existe qu'en grand**, sur l'écran de connexion. Jamais en icône, en marqueur ou en bandeau.
+- **Ombres empilées légères avec filet intérieur**, jamais une ombre unique et lourde.
+
+## 2. Couleurs
+
+| Jeton | Valeur | Usage |
+| --- | --- | --- |
+| `ink` | `#171717` | texte principal, bouton principal, surface inversée |
+| `on-ink` | `#ffffff` | texte sur encre |
+| `body` | `#4d4d4d` | texte secondaire, liens du menu inactifs |
+| `mute` | `#888888` | indications et texte d'appoint, jamais une information nécessaire (voir §8) |
+| `hairline` | `#ebebeb` | filets, bordures de carte, de champ, lignes de tableau |
+| `hairline-strong` | `#a1a1a1` | filet appuyé, bordure de champ au survol |
+| `canvas` | `#ffffff` | cartes, fenêtres, champs |
+| `canvas-soft` | `#fafafa` | fond de page, en-tête de tableau |
+| `canvas-soft-2` | `#f5f5f5` | survol, zone en retrait, squelette |
+| `link` | `#0070f3` | lien, information, focus |
+| `link-deep` | `#0761d1` | lien pressé ou visité |
+| `link-soft` | `#d3e5ff` | fond d'information |
+| `error` | `#ee0000` | icône et bordure d'erreur |
+| `error-deep` | `#c50000` | texte d'erreur |
+| `error-soft` | `#f7d4d6` | fond d'erreur |
+| `warning` | `#f5a623` | icône et bordure d'attention |
+| `warning-deep` | `#ab570a` | texte d'attention |
+| `warning-soft` | `#ffefcf` | fond d'attention |
+| `selection` | `#171717` sur `#f2f2f2` | sélection de texte |
+
+Dégradé de l'écran de connexion, un seul objet, ordre fixe : `#007cf0` → `#00dfd8`, `#7928ca` → `#ff0080`, `#ff4d4d` → `#f9cb28`.
+
+## 3. Typographie
+
+Polices : Geist et Geist Mono (paquet npm `geist`, licence libre), chargées par `next/font`. Repli : Inter (`"ss01", "ss02"`) et
+JetBrains Mono.
+
+| Jeton | Taille / interligne | Graisse | Interlettrage | Usage dans l'application |
+| --- | --- | --- | --- | --- |
+| `display-lg` | 32 / 40 | 600 | -1,28 px | titre de l'écran de connexion |
+| `display-md` | 24 / 32 | 600 | -0,96 px | titre de page (Client, Dossier, Flux) |
+| `display-sm` | 20 / 28 | 600 | -0,6 px | titre de section, de carte |
+| `body-md` | 16 / 24 | 400 | 0 | texte courant d'une fenêtre |
+| `body-md-strong` | 16 / 24 | 500 | 0 | valeur mise en avant (compteur) |
+| `body-sm` | 14 / 20 | 400 | -0,28 px | **défaut de l'application** : cellules, menu, champs |
+| `body-sm-strong` | 14 / 20 | 500 | -0,28 px | boutons, emphase de ligne |
+| `caption` | 12 / 16 | 400 | 0 | marqueurs, légendes |
+| `caption-mono` | 12 / 16 | 400 | 0 | en-têtes de tableau en capitales, étiquettes techniques |
+| `code` | 13 / 20 | 400 | 0 | identifiants, codes de motif, extraits |
+
+Titres en casse de phrase, sans point final dans l'application (le point final du guide reste marketing). Chiffres tabulaires
+(`font-variant-numeric: tabular-nums`) dans les tableaux et compteurs.
+
+## 4. Espacement et grille
+
+Base 4 px : `4, 8, 12, 16, 24, 32, 40, 48, 64`. Les valeurs de 96 px et plus sont marketing et ne servent pas ici.
+
+- Gouttière de page : 24 px au bureau, 16 px sur téléphone. Largeur utile maximale : 1400 px.
+- Carte : 16 px (dense) ou 24 px (fenêtre, carte de synthèse). Entre cartes : 16 px.
+- Cellule de tableau : 8 px vertical, 12 px horizontal ; ligne de 40 px.
+- Pile titre et texte serrée (8 px), écart plus large (16 à 24 px) avant les actions.
+
+## 5. Rayons
+
+| Jeton | Valeur | Usage |
+| --- | --- | --- |
+| `xs` | 4 px | marqueur, case à cocher, nœud de chronologie |
+| `sm` | 6 px | boutons, champs, menus, onglets, ligne de menu |
+| `md` | 8 px | cartes, nœuds du canvas |
+| `lg` | 12 px | fenêtre modale, carte de connexion |
+
+Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d'état de 8 px (§7).
+
+## 6. Élévation
+
+| Niveau | Ombre | Usage |
+| --- | --- | --- |
+| 0 | aucune | fond de page, surface inversée |
+| 1 | `inset 0 0 0 1px #00000014` | carte par défaut, tableau |
+| 2 | niveau 1 + `0 1px 1px #00000005, 0 2px 2px #0000000a` | carte cliquable, nœud du canvas |
+| 3 | niveau 1 + `0 2px 2px #0000000a, 0 8px 8px -8px #0000000a` | nœud sélectionné |
+| 4 | niveau 1 + `0 2px 2px #0000000a, 0 8px 16px -4px #0000000a` | menu déroulant, notification |
+| 5 | niveau 1 + `0 1px 1px #00000005, 0 8px 16px -4px #0000000a, 0 24px 32px -8px #0000000f` | fenêtre modale |
+
+## 7. Composants de l'application
+
+- **Barre du haut** : 56 px, fond `canvas`, filet bas. Nom du service à gauche, recherche au centre (adresse e-mail, n° de commande,
+  n° de ticket), état global à droite (interrupteur, mode du passage).
+- **Menu latéral** : 240 px, lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `ink` avec un indicateur d'encre de 2 px à
+  gauche, inactive en `body`.
+- **Bouton principal** : fond `ink`, texte blanc, `body-sm-strong`, hauteur 32 px (40 px dans une fenêtre), rayon 6 px.
+- **Bouton secondaire** : fond `canvas`, filet `hairline`, texte `ink`.
+- **Bouton destructif** (arrêt, ouverture d'un disjoncteur) : fond `error-deep`, texte blanc, toujours suivi d'une confirmation qui
+  nomme l'effet.
+- **Champ** : hauteur 32 px (filtres) ou 40 px (formulaires), filet `hairline`, `hairline-strong` au survol, rayon 6 px.
+- **Tableau** : en-tête `caption-mono` en capitales sur `canvas-soft`, cellules `body-sm`, filets `hairline` entre lignes, survol
+  `canvas-soft-2`, identifiants en `code`.
+- **Marqueur** : `caption`, rayon 4 px, fond pâle et texte foncé de la même famille.
+- **Pastille d'état** : cercle de 8 px devant un libellé, jamais seule (la couleur ne porte jamais l'information seule).
+- **Carte** : fond `canvas`, rayon 8 px, niveau 1 ; titre `display-sm`, valeur `body-md-strong`.
+- **Chronologie de dossier** : rail vertical `hairline`, nœuds de 4 px de rayon, horodatage en `code` `body`, un événement par
+  ligne (message reçu, classification A et B, route et motif, modèle, ticket, relance, intervention humaine).
+- **Nœud du canvas** : carte de 8 px, niveau 2, titre `body-sm-strong`, type en `caption-mono` (déclencheur, condition, action,
+  sortie), compteur en `body-md-strong` ; arêtes `hairline-strong` de 1 px, arête parcourue en `ink`.
+- **Fenêtre modale** : fond `canvas`, rayon 12 px, niveau 5, voile `#00000066`.
+- **Notification** : rayon 8 px, niveau 4, `body-sm`, en bas à droite, 5 s ; une erreur reste jusqu'à fermeture.
+- **État vide** : fond `canvas-soft`, rayon 12 px, 48 px de marge, une phrase en `body-md` et une action au plus.
+- **Écran de connexion** : seul endroit du dégradé ; carte de 12 px de rayon, titre `display-lg`, un bouton principal.
+
+### États du SAV
+
+| État | Famille | Exemple |
+| --- | --- | --- |
+| ombre | `body` sur `canvas-soft-2`, pastille `mute` | mode de flux, décision non suivie d'action |
+| brouillon | `link-deep` sur `link-soft` | mode de flux, brouillon prêt |
+| envoi, envoyé, réussi | `ink` sur `canvas-soft-2` | mode de flux, envoi parti |
+| exception, ambigu, attention | `warning-deep` sur `warning-soft` | motif d'exception, issue ambiguë |
+| échec, disjoncteur ouvert, arrêt | `error-deep` sur `error-soft` | refus, interrupteur d'arrêt |
+| annulé, clos | `body` sur `canvas-soft` | envoi annulé, dossier clos |
+
+## 8. Arbitrages (manques du guide)
+
+- **Contraste** (mesuré) : `mute` fait 3,5:1 sur blanc et ne porte jamais une information nécessaire ; `link` sur `link-soft`
+  fait 3,6:1, donc texte `link-deep` (4,5:1) sur fond pâle ; `warning` ne sert pas au texte, remplacé par `warning-deep` (4,5:1
+  sur `warning-soft`) ; texte d'erreur en `error-deep` (4,6:1 sur `error-soft`). Tout texte respecte 4,5:1.
+- **Focus** : contour de 2 px `link`, décalé de 2 px, sur tout élément actif au clavier ; jamais retiré.
+- **Survol** : fond `canvas-soft-2` ou filet `hairline-strong` ; seuls la couleur et l'opacité changent, jamais la géométrie.
+- **Chargement** : squelettes `canvas-soft-2` vers `hairline`, 1,2 s, immobiles si `prefers-reduced-motion`.
+- **Thème** : clair seulement en V1.
+- **Densité** : `body-sm` est la taille par défaut ; aucun texte d'application sous 12 px.
+- **Téléphone** : sous 600 px, le menu latéral devient un menu plein écran, les tableaux passent en cartes empilées, cibles
+  tactiles de 44 px au moins.
