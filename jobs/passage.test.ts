@@ -79,7 +79,7 @@ describe('lireConfig', () => {
     const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
     assert.match(yml, /^name: Passage du service$/m);
     assert.doesNotMatch(yml, /ne crée encore aucun brouillon/);
-    assert.match(yml, /description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N \(ombre si absent\)\. brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\. envoi : envois réels et tickets Futurlog par jobs\/actions\.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé \(un flux sans réglage reste en ombre\), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis \(AGENTS\.md\)'$/m);
+    assert.match(yml, /description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N \(ombre si absent\)\. brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\. envoi : envois réels et tickets Futurlog par jobs\/actions\.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé \(un flux sans réglage reste en ombre\), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis \(AGENTS\.md\)\. planifie : comme le cron \(mode_cron en base, filtre horaire\), pour le déclencheur externe'$/m);
     assert.doesNotMatch(yml, /aucun envoi branché encore/);
   });
 
@@ -111,10 +111,16 @@ describe('lireConfig', () => {
     assert.equal(lireMode([], { PASSAGE_MODE: 'brouillon' }), 'brouillon');
     assert.equal(lireMode(['--mode', 'envoi'], {}), 'envoi');
     assert.equal(lireMode([], { PASSAGE_MODE: 'envoi' }), 'envoi');
-    for (const v of ['cron', 'Envoi', 'ombre ']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu \(ombre, brouillon ou envoi\)$/, v);
-    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon\n\s+- envoi\n\s+default: ombre/);
+    for (const v of ['cron', 'Envoi', 'ombre ', 'Planifie']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu \(ombre, brouillon, envoi ou planifie\)$/, v);
+    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon\n\s+- envoi\n\s+- planifie\n\s+default: ombre/);
     // Le cron ne reçoit plus de mode du workflow : il lit mode_cron en base.
     assert.match(yml, /PASSAGE_MODE: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.mode \|\| '' \}\}/);
+  });
+
+  it('déclencheur externe : le mode planifie vaut le cron (mode_cron lu en base), par l\'entrée du workflow ou --mode', () => {
+    assert.equal(lireMode([], { GITHUB_EVENT_NAME: 'workflow_dispatch', PASSAGE_MODE: 'planifie' }), 'cron');
+    assert.equal(lireMode(['--mode', 'planifie'], {}), 'cron');
+    assert.equal(lireMode(['--mode=planifie'], {}), 'cron');
   });
 
   it('cron : mode_cron lu en base, quoi que disent --mode et PASSAGE_MODE ; sans réglage = ombre ; manuel : aucune lecture', async () => {
@@ -820,6 +826,8 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     for (const v of ['0', '31', '2.5', 'x', '-1']) assert.throws(() => lireRejeu(['--rejeu', v], {}), /^Error: rejeu : /, v);
     assert.throws(() => lireRejeu(['--rejeu'], {}), /^Error: rejeu : /);
     assert.throws(() => lireRejeu(['--rejeu', '3'], { GITHUB_EVENT_NAME: 'schedule' }), /rejeu : refusé au cron planifié/);
+    assert.throws(() => lireRejeu(['--rejeu', '3'], { PASSAGE_MODE: 'planifie' }), /rejeu : refusé au cron planifié/, 'déclencheur externe');
+    assert.throws(() => lireRejeu(['--rejeu', '3', '--mode', 'planifie'], {}), /rejeu : refusé au cron planifié/);
     assert.equal(lireRejeu([], { GITHUB_EVENT_NAME: 'schedule' }), null);
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     assert.match(source, /const notre = [^\n]*rejeu/, 'message d\'erreur du rejeu affiché tel quel');

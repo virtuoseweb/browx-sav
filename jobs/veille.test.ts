@@ -133,8 +133,9 @@ describe('workflow veille.yml : deux crons UTC par heure visée, un seul exécut
   it('les deux crons sont déclarés, chacun réservé à son job', () => {
     assert.ok(yml.includes(`- cron: '${CRON_VEILLE}'`));
     assert.ok(yml.includes(`- cron: '${CRON_RECAP}'`));
-    assert.match(yml, /veille:\n    if: github\.event_name == 'workflow_dispatch' \|\| github\.event\.schedule == '20 14,15 \* \* 1-5'/);
-    assert.match(yml, /recapitulatif:\n    if: github\.event_name == 'workflow_dispatch' \|\| github\.event\.schedule == '45 15,16 \* \* 1-5'/);
+    assert.match(yml, /veille:\n    if: \(github\.event_name == 'workflow_dispatch' && inputs\.tache != 'recapitulatif'\) \|\| github\.event\.schedule == '20 14,15 \* \* 1-5'/);
+    assert.match(yml, /recapitulatif:\n    if: \(github\.event_name == 'workflow_dispatch' && inputs\.tache != 'veille'\) \|\| github\.event\.schedule == '45 15,16 \* \* 1-5'/);
+    assert.match(yml, /tache:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- les deux\n\s+- veille\n\s+- recapitulatif\n\s+default: les deux/);
     assert.match(yml, /run: node jobs\/veille\.ts/);
     assert.match(yml, /run: node jobs\/recapitulatif\.ts/);
   });

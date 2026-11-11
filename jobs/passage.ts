@@ -78,15 +78,17 @@ export function lireConfig(env: Record<string, string | undefined>): Config {
   return Object.fromEntries(VARIABLES.map((k) => [k, env[k]!.trim()])) as Config;
 }
 
-// Mode du passage : `--mode x`, `--mode=x` ou PASSAGE_MODE (entrée du workflow manuel, vide = absent) ; ombre par défaut. Le cron
-// planifié ignore ces sources : 'cron', mode lu en base (`mode_cron`) par modeDuPassage, après le verrou et l'interrupteur.
+// Mode du passage : `--mode x`, `--mode=x` ou PASSAGE_MODE (entrée du workflow manuel, vide = absent) ; ombre par défaut. Le passage
+// planifié (cron GitHub, ou déclencheur externe qui lance le workflow avec le mode `planifie`) ignore ces sources : 'cron', mode lu en base
+// (`mode_cron`) par modeDuPassage, après le verrou et l'interrupteur ; il garde le filtre horaire.
 export type ChoixMode = ModePassage | 'cron';
 
 export function lireMode(argv: string[], env: Record<string, string | undefined>): ChoixMode {
   if (env.GITHUB_EVENT_NAME === 'schedule') return 'cron';
   const i = argv.indexOf('--mode');
   const valeur = (i >= 0 ? argv[i + 1] : argv.find((a) => a.startsWith('--mode='))?.slice(7)) ?? (env.PASSAGE_MODE || 'ombre');
-  if (!(MODES_PASSAGE as readonly string[]).includes(valeur)) throw new Error('mode inconnu (ombre, brouillon ou envoi)');
+  if (valeur === 'planifie') return 'cron';
+  if (!(MODES_PASSAGE as readonly string[]).includes(valeur)) throw new Error('mode inconnu (ombre, brouillon, envoi ou planifie)');
   return valeur as ModePassage;
 }
 
@@ -95,13 +97,13 @@ export async function modeDuPassage(choix: ChoixMode, lireModeCron: () => Promis
   return choix === 'cron' ? await lireModeCron() : choix;
 }
 
-// Rejeu : `--rejeu N` ou `--rejeu=N`, N jours de 1 à 30 ; null sans l'option. Refusé au cron planifié, en ombre comme en
-// brouillon : le rejeu se lance à la main.
+// Rejeu : `--rejeu N` ou `--rejeu=N`, N jours de 1 à 30 ; null sans l'option. Refusé au passage planifié (cron ou mode `planifie`),
+// en ombre comme en brouillon : le rejeu se lance à la main.
 export function lireRejeu(argv: string[], env: Record<string, string | undefined>): number | null {
   const i = argv.indexOf('--rejeu');
   const egal = argv.find((a) => a.startsWith('--rejeu='));
   if (i < 0 && egal === undefined) return null;
-  if (env.GITHUB_EVENT_NAME === 'schedule') throw new Error('rejeu : refusé au cron planifié');
+  if (lireMode(argv, env) === 'cron') throw new Error('rejeu : refusé au cron planifié');
   const valeur = i >= 0 ? argv[i + 1] : egal!.slice(8);
   if (valeur === undefined || !/^[1-9]\d?$/.test(valeur) || Number(valeur) > REJEU_MAX_JOURS) {
     throw new Error(`rejeu : nombre de jours entier de 1 à ${REJEU_MAX_JOURS} attendu`);

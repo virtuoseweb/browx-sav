@@ -108,3 +108,37 @@ composants et arbitrages : `docs/design.md`. Résumé :
 - Ouvert : destinataires des alertes et du récapitulatif (cadrage, question 4) ; Simon seul pendant la construction.
 - Ouvert : horaires configurables. Un cron fréquent les jours ouvrés lit les créneaux en base ; chaque exécution consomme des minutes
   GitHub Actions (`npm ci` compris), à vérifier sur le compte.
+
+## 6. Déclenchement (Simon, 2026-11-11)
+
+Le cron de GitHub ne s'est jamais déclenché (10 et 11 novembre) : GitHub ne garantit pas ses tâches planifiées. Deux voies, une seule
+porte d'entrée, l'API `workflow_dispatch` du dépôt :
+
+- **Planifié** : un service de cron externe (cron-job.org) lance `passage.yml` les jours ouvrés à 11 h 07 et 16 h 07, heure de Paris, avec
+  le mode `planifie` : le passage se comporte comme le cron (mode lu en base, `mode_cron`, ombre si absent ; filtre horaire ; jamais de
+  rejeu). Il lance aussi `veille.yml` à 16 h 20 (`tache` = veille) et à 17 h 45 (`tache` = recapitulatif). Le cron GitHub reste en secours ;
+  un doublon est sans effet (verrou, fils déjà décidés).
+- **Manuel, depuis l'application** (phase 6) : bouton « Lancer un passage », mode choisi (ombre, brouillon, envoi), lancé tout de suite
+  (`force`). L'appel part du serveur de l'application, jamais du navigateur. Le mode envoi n'écrit rien tant que `envoi_actif`, le mode
+  du flux et le disjoncteur ne l'autorisent pas en base ; l'application demande une confirmation et journalise qui a lancé quoi.
+
+Jeton : un jeton GitHub à grain fin, limité au dépôt `browx-sav`, permission « Actions : lecture et écriture » seule (il ne peut ni lire
+ni modifier le code). Le même jeton sert au cron externe et à l'application (variable d'environnement côté serveur). Il ne passe jamais
+par le chat ni par un fichier suivi.
+
+Mise en place (Simon) :
+
+1. GitHub, Settings, Developer settings, Fine-grained tokens, Generate new token : nom `browx-sav-declencheur`, propriétaire
+   `virtuoseweb`, Only select repositories : `browx-sav`, Repository permissions : Actions, Read and write. Copier le jeton.
+2. cron-job.org, un compte, puis trois tâches, fuseau Europe/Paris, du lundi au vendredi, méthode POST, en-têtes
+   `Authorization: Bearer <jeton>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, notification d'échec par
+   e-mail :
+
+| Tâche | Heures | URL | Corps |
+| --- | --- | --- | --- |
+| Passage | 11 h 07 et 16 h 07 | `https://api.github.com/repos/virtuoseweb/browx-sav/actions/workflows/passage.yml/dispatches` | `{"ref":"main","inputs":{"mode":"planifie"}}` |
+| Veille | 16 h 20 | `https://api.github.com/repos/virtuoseweb/browx-sav/actions/workflows/veille.yml/dispatches` | `{"ref":"main","inputs":{"tache":"veille"}}` |
+| Récapitulatif | 17 h 45 | même URL que la veille | `{"ref":"main","inputs":{"tache":"recapitulatif"}}` |
+
+GitHub répond 204 sans corps quand le lancement est accepté. Preuve attendue : un run `workflow_dispatch` dans l'onglet Actions à
+l'heure dite, et la ligne `passages` du créneau en base.

@@ -5,6 +5,8 @@
 # ou à 17 h (récapitulatif), à Paris. La planification peut être retardée par GitHub, et ce contrôle tourne sur le même planificateur que
 # le passage (R15 d demande un contrôle indépendant : question 27). Alertes et récapitulatif : toujours dans la base (table alertes) et
 # GITHUB_STEP_SUMMARY ; l'e-mail ne part que si alertes_actives = oui et alertes_destinataires est renseigné (jobs/actions.ts).
+# Déclencheur externe (docs/application.md §6) : workflow_dispatch par l'API avec `tache` = veille ou recapitulatif, à l'heure de Paris,
+# sans force ; le filtre horaire de chaque CLI reste la garde.
 # Journaux : comptes et codes seulement (lisibles par tous si le dépôt est public).
 name: Veille et récapitulatif
 
@@ -18,6 +20,14 @@ on:
         description: Passer outre le filtre horaire (16 h pour la veille, 17 h pour le récapitulatif, heure de Paris)
         type: boolean
         default: false
+      tache:
+        description: Tâche lancée à la main ou par le déclencheur externe
+        type: choice
+        options:
+          - les deux
+          - veille
+          - recapitulatif
+        default: les deux
 
 permissions:
   contents: read
@@ -29,7 +39,7 @@ concurrency:
 
 jobs:
   veille:
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '20 14,15 * * 1-5'
+    if: (github.event_name == 'workflow_dispatch' && inputs.tache != 'recapitulatif') || github.event.schedule == '20 14,15 * * 1-5'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -50,7 +60,7 @@ jobs:
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
 
   recapitulatif:
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '45 15,16 * * 1-5'
+    if: (github.event_name == 'workflow_dispatch' && inputs.tache != 'veille') || github.event.schedule == '45 15,16 * * 1-5'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
