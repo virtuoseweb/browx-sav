@@ -27,11 +27,34 @@
   voir chaque e-mail reçu, son tri et sa classification par les classifieurs, et l'orchestration du support en direct. Conception :
   `docs/application.md`. Les briques de service (envoi réel, ticket F1 automatique, disjoncteur, récapitulatif) en sont le socle.
 - [ ] Application, phase 3 : limites de la phase 1 (revue du 2026-11-11), chacune figée par un test de `jobs/passage.test.ts`.
-  - [ ] C14 : plafond d'envois sur le rang d'ENVOI, T1 d'abord, brouillons exclus (R15 c). Aujourd'hui `plafondParPassage` reste
-    null : le rang du fil comptait les fils écartés et déjà décidés, et un T1 reporté devenait une exception sans brouillon.
-  - [ ] C11 et seconde T9 (`modeleDejaEnvoye`) : inatteignables tant que nos Message-ID ne sont pas reconnus (notre envoi rend le fil
-    HUMAIN à l'étape 2). Transmission seule.
+  - [x] C14 (lot 3, 2026-11-11) : plafond d'envois sur les envois RÉELS (envoyés ou ambigus), T1 d'abord, brouillons exclus ; il vit dans
+    `jobs/actions.ts` (`executerDus`), `plafondParPassage` reste null pour le routeur. Prouvé par `jobs/actions.test.ts` (plafond, T1 d'abord, refus sûr non compté).
+  - [x] C11 et seconde T9 (`modeleDejaEnvoye`) : nos Message-ID (envois prevu, envoye, ambigu) ou l'id Gmail rendu reconnaissent notre envoi,
+    le fil n'est plus HUMAIN (`jobs/entree.ts`, `estNotreEnvoi`) ; tests de règle réelle dans `jobs/passage.test.ts`, chemin complet dans `jobs/actions.test.ts`.
+    Reste à vérifier avec une vraie boîte que Gmail conserve notre Message-ID (`docs/routage.md` §10 question 16) ; la reconnaissance par id Gmail couvre le cas inverse.
+  - [ ] Table code de message → flux (`fluxDeDecision`, `docs/application.md` §2 phase 3) : T6 et T9 (route `modele_brow_x`) rangés par leur code,
+    T9 sous la clef `precision`. Décision à confirmer par Simon.
   - [ ] R15 a, `ticketF1Ouvert` → urgente : `rebondNotreEnvoi` figé à false jusqu'à la reconnaissance des rebonds de nos envois.
+- [x] Application, phase 4 (lot 4, 2026-11-11) : table `alertes` (0006), disjoncteur automatique et CLI (`jobs/disjoncteur.ts`), veille (`jobs/veille.ts`),
+  récapitulatif (`jobs/recapitulatif.ts`), `.github/workflows/veille.yml`, courrier interne par `jobs/actions.ts` seul. Conception et limites : `docs/application.md` phase 4.
+  - [x] Migrations 0004 à 0008 jouées sur la branche Neon d'essai (2026-11-11) : `store/migrer.ts` rc 0, passage 11 en ombre rc 0 (3 décisions, 3 dossiers
+    rattachés, aucune ligne `envois` ni `tickets`), `jobs/veille.ts` et `jobs/recapitulatif.ts` rc 0 (alertes coupées). Jamais exécutées sur Postgres :
+    les requêtes du seul mode envoi (`requeteEnvoisDus`, `requeteDecision`, réconciliation), à jouer au premier passage en envoi.
+  - [ ] Simon : plancher d'échantillon des seuils du disjoncteur (aujourd'hui aucun : 2 preuves invalides sur 30 décisions ouvrent tous les flux).
+  - [ ] Simon : alertes envoyées aussi sous un passage en ombre (oui aujourd'hui, si `alertes_actives` = oui) ; âge maximal d'envoi d'une alerte (2 jours) ; panne passagère du classifieur comptée comme échec API.
+  - [ ] Récapitulatif (`jobs/recapitulatif.ts`) : exécution retardée par GitHub au-delà de 18 h (Paris) = « hors heure », rc 0, aucune ligne en base ni alerte ; la veille
+    (16 h à 17 h) a 40 min de marge et rien ne la surveille. Élargir la plage exige un marqueur du jour en base (sinon les deux crons de 15 h 45 et
+    16 h 45 UTC enverraient chacun un récapitulatif) : non fait, décision de Simon (marge, marqueur, ou contrôle indépendant du planificateur).
+  - [ ] Disjoncteur : le ticket F1 Futurlog se crée à la décision (`apresDecision`), donc avant le contrôle d'avant les envois dus (ses réglages relisent l'état précédent) ; un contrôle par décision, ou le contrôle avant `executerPassage`, reste à décider. Alertes `controle_en_echec` sans dédoublonnage (une par passage en échec). Aucun `tsc` dans le dépôt : l'interface `DepotDisjoncteur` n'est vérifiée que par les tests.
+  - [ ] Simon : rouvrir un seul flux (`--fermer N`) tant que le critère global tient sur ses 3 jours le fait se rouvrir au contrôle suivant ; seul `--fermer tous` repart de zéro (2026-11-11, fenêtre par flux).
+  - [ ] Contrôle de 11 h 20 (deux crons de plus) : un passage de 11 h manqué n'est vu aujourd'hui qu'à 16 h 20 ; contrôle indépendant du planificateur GitHub (`docs/routage.md` question 27).
+- [x] Application, phase 4 bis (lot 5, 2026-11-11) : dossiers (0008, `store/dossiers.ts`), rattachement par le passage hors rejeu, vue client en lecture
+  (`store/vue-client.ts`). Règle, clôture à 30 jours et limites : `docs/application.md` phase 4 bis. À trancher par Simon : 30 jours, dossiers sans
+  commande, reprise d'un fil après clôture, R11 f entre deux demandeurs, `doublon_non_authentifie` rattaché à l'élu. Rattachement joué sur la branche Neon d'essai (passage 11) ; l'ordre « non clos, dernier message, id » de `requeteDecision` ('fil') n'est testé que sur son texte (mode envoi seulement). Clôture par état CLOS : sans producteur tant que `CLOS_ACTIF` vaut false (l'état AUTO, lui, vient de `entree.fil.etat`).
+- [ ] Avant d'activer `envoi_actif` : revue ciblée des correctifs du chemin d'écriture (`jobs/actions.ts` : exceptions, reports, péremption ;
+  ordre `executerDusSousControle` dans `jobs/passage.ts`), relus par aucun relecteur après correction (2026-11-11). 48 mutants rejoués sur l'arbre final, tous tués.
+- [ ] Simon : un 429 de Gmail à l'envoi est traité comme un refus sûr (`echec`, jamais réessayé), alors que la leçon d'`AGENTS.md` sur le quota
+  demande de réessayer : report de type A (C1) proposé. Aussi : péremption à 3 jours, exception au 3e report ; C9 (état de commande relu à l'envoi) non fait.
 - [ ] Test instable `connectors/gmail.test.ts:583` (« attente de quota entre les essais ») : 1 échec sur 19 exécutions de `npm test`
   (2026-11-11), plus 1 échec non identifié (sortie non gardée). Cause probable : minuteur de 5 ms mesuré par `Date.now()` arrondi à la milliseconde, qui peut donner 4.
 

@@ -1,9 +1,12 @@
 # Passage du service, deux fois par jour ouvré : 11 h et 16 h, heure de Paris. Le cron planifié lit son mode en base (`mode_cron`,
 # ombre si absent) et ne reçoit pas PASSAGE_MODE ; le lancement manuel choisit ombre, brouillon ou envoi. Le mode du passage est un
-# plafond : chaque flux suit le plus bas du passage et de son réglage `mode_flux_N` (ombre si absent). Les migrations tournent dans
+# plafond : chaque flux suit le plus bas du passage et de son réglage `mode_flux_N` (ombre si absent). En mode envoi (manuel, ou
+# `mode_cron` = envoi), jobs/actions.ts planifie puis exécute les envois : relecture des réglages juste avant chaque écriture. Les migrations tournent dans
 # jobs/passage.ts, après le filtre horaire, le verrou et l'interrupteur d'arrêt (une base neuve s'installe par `node store/migrer.ts`).
 # Le cron de GitHub est en UTC : deux crons par créneau (9 h et 10 h, 14 h et 15 h UTC) couvrent l'heure d'hiver et l'heure
 # d'été ; jobs/passage.ts ne garde que celui qui tombe à 11 h ou à 16 h à Paris. La planification peut être retardée par GitHub.
+# Quel que soit le mode, la fin d'un passage non rejeu calcule le disjoncteur (jobs/disjoncteur.ts) et envoie les alertes en attente à
+# alertes_destinataires si alertes_actives = oui (absent = coupé) : un courrier interne, jamais à un client.
 # Journaux : comptes, routes, motifs et identifiants hachés seulement (lisibles par tous si le dépôt est public).
 name: Passage du service
 
@@ -17,7 +20,7 @@ on:
         type: boolean
         default: false
       mode:
-        description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N (ombre si absent). brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs/nettoyer.ts. envoi : aucun envoi branché encore, les flux réglés en brouillon reçoivent leurs brouillons'
+        description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N (ombre si absent). brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs/nettoyer.ts. envoi : envois réels et tickets Futurlog par jobs/actions.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé (un flux sans réglage reste en ombre), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis (AGENTS.md)'
         type: choice
         options:
           - ombre

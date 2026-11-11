@@ -1,0 +1,2 @@
+ALTER TABLE "alertes" DROP CONSTRAINT "alertes_type";--> statement-breakpoint
+ALTER TABLE "alertes" ADD CONSTRAINT "alertes_type" CHECK ("alertes"."type" in ('disjoncteur_ouvert', 'disjoncteur_ouvert_manuel', 'disjoncteur_ferme', 'passage_manquant', 'controle_en_echec'));

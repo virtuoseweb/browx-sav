@@ -11,10 +11,10 @@
 // contexte.passage              créneau de Paris du passage ; null pour un passage forcé hors créneau (le brouillon T1 refuse null)
 // contexte.fermetureDeclaree    false : sans effet depuis D14 (R15 b)
 // contexte.rangDansPassage      rang du fil dans le passage
-// contexte.plafondParPassage    p.stocke, que jobs/passage.ts laisse à null : C14 non alimenté. Le rang du fil n'est pas le rang
+// contexte.plafondParPassage    p.stocke, que jobs/passage.ts laisse à null, volontairement : le rang du fil n'est pas le rang
 //                               d'envoi (fils écartés, déjà décidés ou en exception comptés, T1 reporté devenu exception sans
-//                               brouillon) ; le plafond plafond_envois_passage (store/db.ts) attend le module d'écriture, T1
-//                               d'abord, brouillons exclus (R15 c, phase 3)
+//                               brouillon). C14 vit dans jobs/actions.ts, sur les envois réels du passage, T1 d'abord, brouillons
+//                               exclus (plafond_envois_passage, store/db.ts ; R15 c)
 // contexte.ticketF1             tickets F1 des commandes lues (table tickets, store/db.ts, resumerTicketsF1) : une issue inconnue
 //                               (prevu, ambigu) sur l'une d'elles donne 'ambigu', sinon un ticket créé 'confirme', sinon null. Rejeu : null
 // contexte.rebondNotreEnvoi     false : aucun envoi en ombre, un rebond est toujours celui d'un autre et le fil est écarté avant
@@ -44,15 +44,17 @@
 //                               destinataire). Un message usurpé ou d'un autre demandeur dans l'unité : non authentifié
 // expediteur.replyToDifferent   e-mail libre : Reply-To présent et différent du From ; formulaire : false (le Reply-To est l'identité)
 // expediteur.nomAffichage       nom du From d'un e-mail libre ; null pour un formulaire (expéditeur shopify.com)
-// fil.etat                      HUMAIN si l'équipe a écrit dans le fil, avant ou après l'unité (§2 étape 2 : tout message sortant compte
-//                               comme humain, nos propres envois de la table envois compris tant que leur Message-ID n'est pas reconnu) ;
-//                               sinon NOUVEAU
-// fil.messagesSortants          messages de l'équipe avant l'unité
+// fil.etat                      HUMAIN si l'équipe a écrit dans le fil, avant ou après l'unité, hors nos propres envois (§2 étape 2 : un
+//                               message sortant dont le Message-ID, ou l'id Gmail rendu, figure dans la table envois est le nôtre ;
+//                               estNotreEnvoi) ; sinon AUTO ou NOUVEAU (fil.etat, suite)
+// fil.messagesSortants          messages sortants avant l'unité, les nôtres compris (T9 premier envoi, R2.3)
+// fil.etat (suite)              AUTO dès qu'un envoi du fil, autre que T9, est constaté (etatApresEnvoi) : la réponse de la cliente est une
+//                               exception (reponse_apres_modele), jamais un nouveau cas ; t6Envoye : ce code est T6
 // fil.modeleDejaEnvoye          code du dernier envoi constaté (statut envoye) du fil, table envois (store/db.ts, envoisDuFil). Rejeu : null.
-//                               Transmis mais sans effet : notre envoi est dans le fil, donc HUMAIN (étape 2) avant C11 et la seconde
-//                               T9, jusqu'à la reconnaissance de nos Message-ID (phase 3)
-// fil.envoiAmbigu               un envoi du fil à l'issue inconnue (prevu, ambigu) : { messageSortantDansFil: false }, prudent (exception,
-//                               jamais un second envoi ni le silence) ; le Message-ID n'est pas encore cherché dans le fil. Rejeu : null
+//                               Nos envois reconnus dans le fil, C11 et la seconde T9 lisent cette valeur sur le chemin réel
+// fil.envoiAmbigu               un envoi du fil à l'issue inconnue (prevu, ambigu) : { messageSortantDansFil: false } (exception, jamais un
+//                               second envoi ni le silence) ; jobs/actions.ts a cherché notre Message-ID dans le fil au début du
+//                               passage : trouvé, l'envoi est devenu envoye ; ce qui reste n'y est pas. Rejeu : null
 // fil (autres champs)           null ou false : aucun dossier, validation ni brouillon lus (valeurs vraies, pas supposées)
 // A, B                          sorties des classifieurs ; null si en échec (exception classification_absente)
 // commandes                     n° cités : Shopify par nom et Futurlog relu dans le passage (commandeLue, table plus bas)
@@ -74,7 +76,7 @@ import { normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
 import type {
-  AutreCommande, Canal, CommandeLue, Contexte, Entree, Exclusion, Expediteur, Message, Sortie, SortieClassifieur,
+  AutreCommande, Canal, CommandeLue, Contexte, Entree, EtatFil, Exclusion, Expediteur, Message, Sortie, SortieClassifieur,
 } from '../core/route/types.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, exclusionDuMessage, parserFormulaire } from '../eval/extract.ts';
 import type { EnvoiLu, Observation, VueColis } from '../store/db.ts';
@@ -98,6 +100,26 @@ export function estAdresseBrowX(adresse: string, boite: string): boolean {
 
 // Message de l'équipe : adresse Brow.X, ou envoyé depuis la boîte (libellé SENT), alias d'un autre domaine compris.
 const deLEquipe = (m: MessageGmail, boite: string): boolean => estAdresseBrowX(m.de.adresse, boite) || m.labelIds.includes('SENT');
+
+// Nos envois (table envois : prevu, envoye, ambigu) : un message sortant dont le Message-ID, ou l'id Gmail rendu à l'envoi, y figure
+// est NOTRE envoi, pas une intervention humaine (§2 étape 2 : seul un message sortant dont le Message-ID n'est pas au journal prouve
+// qu'un humain a répondu). Gmail peut ne pas garder le Message-ID choisi (routage §10 question 16, non vérifiée) : l'id Gmail le
+// reconnaît pour un envoi constaté ; pour un envoi ambigu (sans id), seul le Message-ID.
+export interface NosEnvois {
+  messageIds: Set<string>;
+  gmailIds: Set<string>;
+}
+
+const idNormalise = (id: string): string => id.trim().toLowerCase();
+
+export const SANS_NOS_ENVOIS: NosEnvois = { messageIds: new Set(), gmailIds: new Set() };
+
+export function nosEnvois(lus: { messageIds: string[]; gmailIds: string[] } | null): NosEnvois {
+  return lus === null ? SANS_NOS_ENVOIS : { messageIds: new Set(lus.messageIds.map(idNormalise)), gmailIds: new Set(lus.gmailIds) };
+}
+
+export const estNotreEnvoi = (m: MessageGmail, nos: NosEnvois): boolean =>
+  nos.gmailIds.has(m.id) || (m.entetes['message-id'] !== undefined && nos.messageIds.has(idNormalise(m.entetes['message-id'])));
 
 // --- Analyse du fil ---
 
@@ -192,7 +214,7 @@ function texteDuMessage(m: MessageGmail): { texte: string; illisible: boolean; n
 
 const EXCLUSIONS_TRANSMISES: readonly string[] = ['futurlog', 'notification', 'liste_diffusion'];
 
-export function analyserFil(fil: FilGmail, boite: string): AnalyseFil {
+export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_NOS_ENVOIS): AnalyseFil {
   const ms = fil.messages;
   if (ms.length === 0) return { type: 'ecarte', raison: 'vide' };
   const equipe = ms.map((m) => deLEquipe(m, boite));
@@ -244,7 +266,7 @@ export function analyserFil(fil: FilGmail, boite: string): AnalyseFil {
         replyToDifferent: !formulaire && premier.repondreA !== null && premier.repondreA.adresse !== premier.de.adresse,
         nomAffichage: formulaire ? null : premier.de.nom || null,
       },
-      humain: equipe.some(Boolean),
+      humain: ms.some((m, i) => equipe[i] && !estNotreEnvoi(m, nos)), // nos propres envois ne sont pas une reprise humaine
       messagesSortants: equipe.slice(0, c).filter(Boolean).length,
     },
   };
@@ -557,19 +579,28 @@ export function groupesDoublons(candidats: CandidatDoublon[]): Map<string, strin
 // Même groupe dans le passage : l'élu est le plus récent par dernier message (à égalité, l'id le plus grand), parmi les fils
 // authentifiés s'il y en a (R11 e, R13 b : un fil non authentifié ne gagne jamais l'élection face à un fil authentifié) ;
 // sinon parmi tout le groupe, dont jobs/passage.ts sort alors chaque fil en exception. Un seul élu par groupe : jamais deux
-// fils d'un même groupe qui agissent.
-export function calculerDoublons(candidats: CandidatDoublon[]): Map<string, Entree['doublons']> {
+// fils d'un même groupe qui agissent. `taille` : fils du groupe ; `elu` : id du fil élu (le fil lui-même s'il est seul).
+function elireDansGroupes(candidats: CandidatDoublon[]): Map<string, { taille: number; elu: string }> {
   const groupes = groupesDoublons(candidats);
-  const sortie = new Map<string, Entree['doublons']>();
+  const sortie = new Map<string, { taille: number; elu: string }>();
   for (const c of candidats) {
     const cle = groupes.get(c.filId);
     const groupe = cle === null ? [c] : candidats.filter((o) => groupes.get(o.filId) === cle);
     const authentifies = groupe.filter((o) => o.authentifie);
     const eligibles = authentifies.length > 0 ? authentifies : groupe;
     const elu = eligibles.reduce((a, b) => (b.recuLe > a.recuLe || (b.recuLe === a.recuLe && b.filId > a.filId) ? b : a));
-    sortie.set(c.filId, { autresFils: groupe.length - 1, elu: elu.filId === c.filId });
+    sortie.set(c.filId, { taille: groupe.length, elu: elu.filId });
   }
   return sortie;
+}
+
+export function calculerDoublons(candidats: CandidatDoublon[]): Map<string, Entree['doublons']> {
+  return new Map([...elireDansGroupes(candidats)].map(([filId, g]) => [filId, { autresFils: g.taille - 1, elu: g.elu === filId }]));
+}
+
+// Fil élu du groupe de doublons de chaque fil qui n'est pas lui-même l'élu (dossiers : il rejoint le dossier de l'élu, store/dossiers.ts).
+export function elusDesDoublons(candidats: CandidatDoublon[]): Map<string, string> {
+  return new Map([...elireDansGroupes(candidats)].filter(([filId, g]) => g.taille > 1 && g.elu !== filId).map(([filId, g]) => [filId, g.elu]));
 }
 
 // --- Entree ---
@@ -606,6 +637,15 @@ export function historiqueDesEnvois(lus: EnvoiLu[], maintenant: Date): Entree['h
   return lus.map((l) => ({ modele: l.codeMessage, ilYaJours: (maintenant.getTime() - l.le.getTime()) / JOUR_MS }));
 }
 
+// État d'un fil qui n'est pas HUMAIN, d'après son dernier envoi constaté. Un modèle envoyé (hors T9) : AUTO, la réponse de la cliente
+// est une exception (R3, reponse_apres_modele) et non un nouveau cas, sinon un second modèle part ou la décision reste muette. T9 garde
+// ses gardes propres au routeur (reprise de la route, seconde T9 et seconde demande interdites, C11). Les états d'attente
+// (EN_ATTENTE_NUMERO_COMMANDE, JUSTIFICATIFS_DEMANDES, ATTESTATION_ATTENDUE) ne sont pas alimentés : leurs reprises mènent à des
+// actions (rattachement_pieces, fiche_validation_humaine) que jobs/actions.ts n'exécute pas ; décision de Simon.
+export function etatApresEnvoi(dernierEnvoye: string | null): EtatFil {
+  return dernierEnvoye === null || dernierEnvoye === 'T9' ? 'NOUVEAU' : 'AUTO';
+}
+
 export function construireEntree(p: ParametresEntree): Entree {
   const f = p.fil;
   return {
@@ -630,7 +670,7 @@ export function construireEntree(p: ParametresEntree): Entree {
     exclusion: f.exclusion,
     expediteur: f.expediteur,
     fil: {
-      etat: f.humain ? 'HUMAIN' : 'NOUVEAU',
+      etat: f.humain ? 'HUMAIN' : etatApresEnvoi(p.stocke.modeleDejaEnvoye),
       messagesSortants: f.messagesSortants,
       modeleDejaEnvoye: p.stocke.modeleDejaEnvoye,
       messageOrigine: null,
@@ -640,7 +680,7 @@ export function construireEntree(p: ParametresEntree): Entree {
       validationHumaine: false,
       messageHumainPosterieurAValidation: false,
       dossierDejaTicket: false,
-      t6Envoye: false,
+      t6Envoye: p.stocke.modeleDejaEnvoye === 'T6',
       reponduParBrouillon: false,
       envoiAmbigu: p.stocke.envoiTente ? { messageSortantDansFil: false } : null,
     },

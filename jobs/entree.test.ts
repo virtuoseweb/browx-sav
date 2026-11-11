@@ -7,7 +7,7 @@ import { router } from '../core/route.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
-  SANS_ETAT_STOCKE, analyserFil, historiqueDesEnvois, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes,
+  SANS_ETAT_STOCKE, analyserFil, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, etatApresEnvoi,
   authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
@@ -111,6 +111,17 @@ describe('analyserFil : unité classée (R1) et fil HUMAIN', () => {
     assert.equal(f.humain, false);
     assert.equal(construireEntree(base(f)).fil.etat, 'NOUVEAU');
     assert.equal(f.canal, 'email');
+  });
+
+  it('fil avec un envoi constaté de notre part : AUTO (T9 excepté, ses gardes sont celles du routeur), HUMAIN reste prioritaire, t6Envoye pour T6', () => {
+    const f = retenu(fil(msg({})));
+    const avec = (modeleDejaEnvoye: string | null) => construireEntree({ ...base(f), stocke: { ...SANS_ETAT_STOCKE, modeleDejaEnvoye } }).fil;
+    for (const code of ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8']) assert.equal(avec(code).etat, 'AUTO', code);
+    assert.deepEqual([avec('T9').etat, avec(null).etat], ['NOUVEAU', 'NOUVEAU']);
+    assert.deepEqual([avec('T6').t6Envoye, avec('T1').t6Envoye, avec(null).t6Envoye], [true, false, false]);
+    assert.equal(etatApresEnvoi('T6'), 'AUTO');
+    const humain = retenu(fil(msg({}), msg({ de: 'equipe@browx.example', date: 2 })));
+    assert.equal(construireEntree({ ...base(humain), stocke: { ...SANS_ETAT_STOCKE, modeleDejaEnvoye: 'T6' } }).fil.etat, 'HUMAIN');
   });
 
   it('adresse Brow.X : boîte SAV et son domaine, jamais un domaine de webmail', () => {
@@ -490,6 +501,32 @@ describe('calculerDoublons', () => {
     // Deux authentifiés et un non authentifié plus récent : le plus récent des authentifiés.
     const e = calculerDoublons([c('a1', { recuLe: 1 }), c('a2', { recuLe: 2 }), c('n', { numero: null, authentifie: false, recuLe: 3 })]);
     assert.deepEqual([...e].filter(([, v]) => v.elu).map(([id]) => id), ['a2']);
+  });
+});
+
+describe('elusDesDoublons : l\'élu de chaque fil qui n\'est pas lui-même l\'élu (dossiers)', () => {
+  const c = (filId: string, p: Partial<Parameters<typeof calculerDoublons>[0][number]> = {}) => ({
+    filId, demandeur: CLIENTE, numero: '#15400', intention: 'suivi_colis', authentifie: true, recuLe: 1, ...p,
+  });
+
+  it('un groupe : le plus récent est l\'élu ; ni l\'élu ni un fil seul n\'ont d\'entrée', () => {
+    const e = elusDesDoublons([c('a', { recuLe: 1 }), c('b', { recuLe: 2 }), c('c', { intention: 'retractation', recuLe: 3 }), c('d', { demandeur: '', recuLe: 4 })]);
+    assert.deepEqual([...e], [['a', 'b']]);
+  });
+
+  it('groupe mixte : l\'élu est l\'authentifié le plus récent, comme calculerDoublons ; sans authentifié, le plus récent du groupe', () => {
+    const e = elusDesDoublons([c('reel', { authentifie: true }), c('usurpe', { numero: null, authentifie: false, recuLe: 2 })]);
+    assert.deepEqual([...e], [['usurpe', 'reel']]);
+    const f = elusDesDoublons([c('a', { authentifie: false }), c('b', { authentifie: false, recuLe: 2 })]);
+    assert.deepEqual([...f], [['a', 'b']]);
+  });
+
+  it('cohérent avec calculerDoublons : un fil a un élu dans le dossier exactement quand le calcul dit autresFils > 0 et elu faux', () => {
+    const l = [c('a', { numero: null }), c('b', { numero: '#15500', recuLe: 3 }), c('x', { demandeur: 'autre@exemple.test', recuLe: 2 }), c('n', { numero: '#15400', recuLe: 2 })];
+    const d = calculerDoublons(l);
+    const e = elusDesDoublons(l);
+    for (const f of l) assert.equal(e.has(f.filId), d.get(f.filId)!.autresFils > 0 && !d.get(f.filId)!.elu, f.filId);
+    for (const [fil, elu] of e) assert.equal(d.get(elu)!.elu, true, `${fil} : son élu est l'élu du calcul`);
   });
 });
 

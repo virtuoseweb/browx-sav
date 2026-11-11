@@ -1,10 +1,12 @@
 // Un passage du service : `node jobs/passage.ts [--force] [--mode ombre|brouillon|envoi] [--rejeu <jours>]` (variables dans
 // l'environnement, voir VARIABLES).
-// Lit Gmail, Futurlog et Shopify, classe (A et B), route (core/route.ts) et enregistre la décision en base. Rien ne part :
-// ce module n'importe des connecteurs que des lectures. Le mode du passage (manuel, ou `mode_cron` en base pour le cron) est un
-// plafond : chaque décision suit le plus bas du passage et de `mode_<flux>` (absent = ombre ; route hors flux : ombre). En ombre,
-// rien n'est écrit dehors. En brouillon effectif, jobs/brouillons.ts pose un brouillon Gmail adressé à la boîte SAV elle-même et
-// enregistre les tickets Futurlog simulés, sans appel Futurlog. En envoi effectif, rien encore (phase 3) ; aucun envoi.
+// Lit Gmail, Futurlog et Shopify, classe (A et B), route (core/route.ts) et enregistre la décision en base. Le mode du passage
+// (manuel, ou `mode_cron` en base pour le cron) est un plafond : chaque décision suit le plus bas du passage et de `mode_<flux>`
+// (absent = ombre ; route hors flux : ombre). En ombre, rien n'est écrit chez un client ni chez Futurlog. En brouillon effectif,
+// jobs/brouillons.ts pose un brouillon Gmail adressé à la boîte SAV elle-même et enregistre les tickets Futurlog simulés, sans appel
+// Futurlog. En envoi effectif, jobs/actions.ts planifie puis envoie (jamais en rejeu). Seul courrier qui part quel que soit le mode :
+// en fin de passage non rejeu, le disjoncteur est calculé (jobs/disjoncteur.ts) et les alertes en attente sont envoyées à
+// `alertes_destinataires` par jobs/actions.ts, si `alertes_actives` = oui (absent = coupé) ; jamais à un client.
 // Rejeu (manuel, jamais le cron) : chaque fil des <jours> derniers jours est coupé avant la première réponse de l'équipe
 // (couperAvantReponse) et décidé comme au message de la cliente, sans lire ni écrire l'état stocké (lireRejeu, executerPassage).
 // L'absence d'écriture tient au code, pas aux accès : le jeton Shopify et le refresh token Gmail ont des portées d'écriture.
@@ -35,15 +37,20 @@ import {
   requeteAutreCas, ticketF1, verrouiller,
 } from '../store/db.ts';
 import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
+import { enregistrerEtRattacher } from '../store/dossiers.ts';
+import type { ContexteRattachement } from '../store/dossiers.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
 import { MODES_PASSAGE, observationsColis } from '../store/schema.ts';
 import type { ModePassage } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, numerosCites, texteUnite, vueDeExpeditions,
+  deuxJoursOuvresAvant, elusDesDoublons, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, nosEnvois, numerosCites, texteUnite, vueDeExpeditions,
 } from './entree.ts';
 import type { CandidatDoublon, EtatStocke, FilAnalyse, PaireObservation } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
+import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
+import { controleAvantEnvoi, controlesDeFin, depotDisjoncteurReel } from './disjoncteur.ts';
+import type { Ecriture } from './actions.ts';
 
 export const PLAFOND_FILS = 60; // fils lus par passage : borne le coût des classifieurs (≈ 11 fils par jour ouvré en M1)
 export const CONCURRENCE = 3;
@@ -176,8 +183,9 @@ export interface Stockage {
   envoisDuFil(filId: string): Promise<EnvoisDuFil>;
   envoisRecents(hache: string | null, commandes: string[], depuis: Date): Promise<EnvoiLu[]>;
   ticketF1(commandes: string[]): Promise<TicketF1>;
-  // id de la décision ; écrit l'état du fil et remet ses échecs à 0, sauf etat null (rejeu : état du fil non écrit)
-  enregistrer(d: DecisionEntree, etat: EtatFil | null): Promise<number>;
+  // id de la décision ; écrit l'état du fil, remet ses échecs à 0 et rattache la décision à un dossier (store/dossiers.ts), le tout dans une
+  // transaction ; sauf etat null (rejeu : ni état du fil ni dossier)
+  enregistrer(d: DecisionEntree, etat: EtatFil | null, rattachement: ContexteRattachement): Promise<number>;
 }
 
 // Point d'extension appelé après chaque décision enregistrée ; implémenté pour le mode brouillon par jobs/brouillons.ts.
@@ -187,6 +195,8 @@ export interface ContexteDecision {
   filId: string;
   messageGmail: string;
   decisionId: number;
+  rejeu: boolean; // décision d'un rejeu : jamais d'écriture dehors (jobs/actions.ts refuse)
+  demandeurHache: string | null; // hacherDemandeur du demandeur ; null : formulaire sans Reply-To, ou fil illisible
   // null : exception décidée sans le routeur (lecture_impossible, formulaire_non_conforme) ou qui remplace sa sortie
   // (doublon_non_authentifie)
   entree: Entree | null;
@@ -340,7 +350,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const lu = await sources.lireFil(id);
       for (const m of lu.messages) dernierLu = Math.max(dernierLu, m.date);
       const fil = rejeu === null ? lu : couperAvantReponse(lu, p.boite);
-      const a = analyserFil(fil, p.boite);
+      // Envois du fil lus avant l'analyse : un message sortant qui porte notre Message-ID n'est pas une reprise humaine (§2 étape 2).
+      const duFil = rejeu === null ? await stockage.envoisDuFil(id) : null;
+      const a = analyserFil(fil, p.boite, nosEnvois(duFil?.nos ?? null));
       if (a.type === 'ecarte') return { type: 'ignore', compte: `ecarte_${a.raison}` };
       f = a.fil;
       const stocke = rejeu === null ? await stockage.etatDuFil(f.filId) : null;
@@ -357,11 +369,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // R4 : un seul n° connu devient le n° retenu d'un fil qui n'en cite pas (core/route.ts) ; il est lu. Plusieurs : exception.
       const cites = numerosCites(f, null, null);
       let lectures = await lire(f, connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites, null);
-      // Envois du fil lus avant le premier routage : un envoi à l'issue inconnue décide à l'étape 2, sans classifieur (C16).
-      // C14 non alimenté (plafondParPassage null) : le rang du fil compte les fils écartés, déjà décidés ou en exception, et un
-      // T1 reporté au-delà du plafond devient une exception sans brouillon. Le plafond (store/db.ts, lirePlafondEnvois) attend
-      // le module d'écriture, qui comptera les vrais envois, T1 d'abord, brouillons exclus (docs/routage.md R15 c ; phase 3).
-      const duFil = rejeu === null ? await stockage.envoisDuFil(f.filId) : null;
+      // Un envoi à l'issue inconnue décide à l'étape 2, sans classifieur (C16).
+      // C14 non alimenté ici (plafondParPassage null, voulu) : le rang du fil compte les fils écartés, déjà décidés ou en exception, et
+      // un T1 reporté au-delà du plafond deviendrait une exception sans brouillon. Le plafond (store/db.ts, lirePlafondEnvois) vit dans
+      // jobs/actions.ts, sur les envois réels du passage, T1 d'abord, brouillons exclus (docs/routage.md R15 c).
       const avant: EtatStocke = duFil === null ? SANS_ETAT_STOCKE
         : { ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente };
       const base = {
@@ -419,6 +430,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }]));
   const doublons = calculerDoublons([...candidats.values()]);
   const groupes = groupesDoublons([...candidats.values()]);
+  // Dossiers : un doublon rejoint le dossier de l'élu de son groupe, qui doit donc être décidé avant lui (boucle de décision ci-dessous).
+  const elus = elusDesDoublons([...candidats.values()]);
   // R11 f et R4 dans le passage : les décisions du passage ne sont écrites qu'après toutes les lectures. Un n° cité par un
   // autre fil du passage (hors exclusion, hors doublon du même groupe) est un cas enregistré ; s'il vient du même demandeur,
   // c'est aussi un n° connu.
@@ -444,6 +457,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         demandeurHache: f === null ? null : hacherDemandeur(f.demandeur), numerosExtraits,
       },
       etat,
+      // État du dossier : celui que le routeur a vu (AUTO après un envoi du fil), pas celui, plus pauvre, écrit pour le fil.
+      { maintenant, eluFilId: elus.get(id) ?? null, etatDossier: entree?.fil.etat ?? etatLu },
     );
     compter('decisions');
     compter(`route_${sortie.route}`);
@@ -458,6 +473,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     try {
       await p.apresDecision({
         passageId: p.passageId, mode: modeEffectif(p.mode ?? 'ombre', sortie, p.modesFlux ?? {}), filId: id, messageGmail, decisionId, entree, sortie,
+        rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
         commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : index.get(numero) ?? [],
       });
     } catch (e) {
@@ -482,7 +498,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     await decider(id, f, exceptionHorsRouteur('lecture_impossible', `§2 étape 6 : ${ECHECS_MAX} passages en échec de suite`), null, null, null, null, etat);
   }
 
-  for (const x of prepares) {
+  // Les doublons après leur élu (stable pour le reste) : le dossier de l'élu existe quand ils le rejoignent.
+  const ordre = [...prepares.filter((x) => !(x.type === 'classe' && elus.has(x.f.filId))), ...prepares.filter((x) => x.type === 'classe' && elus.has(x.f.filId))];
+  for (const x of ordre) {
     if (x.type === 'ignore') {
       compter(x.compte);
       continue;
@@ -540,6 +558,30 @@ export function clotureDuPassage(bilan: BilanExecution, rejeu: number | null): B
   return rejeu === null ? { statut: 'reussi', comptes: bilan.comptes, curseurs: { [CLE_CURSEUR]: bilan.curseur } } : { statut: 'reussi', comptes: bilan.comptes };
 }
 
+// Clôture puis contrôles de fin (disjoncteur, alertes : jobs/disjoncteur.ts), sur les deux chemins de clôture (réussi ou en échec) :
+// la règle « 2 passages consécutifs en échec » ne se verrait jamais si seul le chemin réussi les calculait. Jamais après un rejeu.
+// `controles` ne lève pas (controlesDeFin) : le code de sortie du passage n'en dépend pas.
+export async function clorePuisControler(
+  cloturer: () => Promise<void>, rejeu: number | null, controles: () => Promise<string[]>, ecrire: (texte: string) => void,
+): Promise<void> {
+  await cloturer();
+  if (rejeu !== null) return;
+  const lignes = await controles();
+  if (lignes.length > 0) ecrire(`## Alertes\n\n${lignes.map((l) => `- ${l}`).join('\n')}\n`);
+}
+
+// Envois dus de fin de passage, APRÈS le contrôle du disjoncteur sur les décisions qui viennent d'être écrites (jobs/actions.ts relit l'état
+// avant chaque envoi : il doit déjà être ouvert). Contrôle en échec : aucun envoi, ils restent dus pour le passage suivant (jamais un envoi
+// sous un disjoncteur aveugle). Rend les lignes du contrôle pour le résumé de fin.
+export async function executerDusSousControle(
+  ecriture: Pick<Ecriture, 'executerDus'>, controle: () => Promise<{ lignes: string[]; ok: boolean }>, journal: (l: string) => void = console.log,
+): Promise<string[]> {
+  const { lignes, ok } = await controle();
+  if (ok) await ecriture.executerDus();
+  else journal('envois dus reportés au passage suivant : contrôle du disjoncteur en échec');
+  return lignes;
+}
+
 // --- Résumé ---
 
 export function resumeMarkdown(comptes: Record<string, number>, statut: string, mode: ModePassage): string {
@@ -561,7 +603,7 @@ export function resumeMarkdown(comptes: Record<string, number>, statut: string, 
 
 // --- Branchements réels ---
 
-function stockageReel(db: Db): Stockage {
+export function stockageReel(db: Db): Stockage {
   return {
     etatDuFil: (filId) => etatDuFil(db, filId),
     ecrireEtat: (filId, etat, dernierMessage) => ecrireEtatFil(db, filId, etat, dernierMessage),
@@ -598,10 +640,10 @@ function stockageReel(db: Db): Stockage {
       }
       return paires;
     },
-    async enregistrer(d, etat) {
-      const id = await enregistrerDecision(db, d);
-      if (etat !== null) await ecrireEtatFil(db, d.filId, etat, d.messageGmail);
-      return id;
+    // Rejeu (etat null) : la décision seule. Sinon décision, état du fil et dossier dans une seule transaction.
+    async enregistrer(d, etat, rattachement) {
+      if (etat === null) return enregistrerDecision(db, d);
+      return enregistrerEtRattacher(db, d, etat, rattachement);
     },
   };
 }
@@ -640,6 +682,7 @@ async function main(argv: string[]): Promise<number> {
   exigerCleHachage(); // clé trop courte ou au modèle : arrêt avant tout appel, plutôt qu'un échec par fil
   const choix = lireMode(argv, process.env);
   const rejeu = lireRejeu(argv, process.env);
+  if (rejeu !== null && choix === 'envoi') throw new Error('rejeu : mode envoi refusé (un rejeu n\'écrit jamais dehors)');
   const force = argv.includes('--force') || process.env.PASSAGE_FORCE === 'true';
   const passage = creneauParis(maintenant);
   if (passage === null && !force) {
@@ -667,25 +710,50 @@ async function main(argv: string[]): Promise<number> {
       const passageId = await demarrerPassage(base.db, mode);
       // Rejeu : marqué dès l'ouverture, pour qu'un passage arrêté en cours (décisions -rejeu déjà en base) le porte aussi.
       let comptes: Record<string, number> = rejeu === null ? {} : { rejeu: 1, jours: rejeu };
+      let ecriture: Ecriture | null = null;
+      let ouverturesAvantEnvoi: string[] = []; // lignes du contrôle d'avant les envois dus, reprises dans le résumé de fin
+      const controles = async (): Promise<string[]> => {
+        const d = diffusionReelle(base.db, {
+          boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
+        });
+        return [...ouverturesAvantEnvoi, ...await controlesDeFin(depotDisjoncteurReel(base.db), () => diffuserAlertes(d.depot, d.outils), new Date())];
+      };
       try {
         const curseur = rejeu === null ? await lireCurseur(base.db, CLE_CURSEUR) : null;
         const sources = await sourcesReelles(config);
         // Brouillon ou envoi : un flux réglé en brouillon y reçoit ses brouillons (mode effectif, executerPassage).
-        const apresDecision = mode !== 'ombre' ? await brouillonsReels(base.db, {
+        const brouillons = mode !== 'ombre' ? await brouillonsReels(base.db, {
           boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
         }) : undefined;
+        // Envoi : jobs/actions.ts, seul module d'écriture, jamais en rejeu. Au début (après verrou, interrupteur et migrations) : envois
+        // tentés réconciliés, puis envois dus ; planification à chaque décision ; envois dus de nouveau après les décisions.
+        ecriture = mode === 'envoi' && rejeu === null ? await ecritureReelle(base.db, {
+          boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
+          futurlog: { baseUrl: config.FUTURLOG_API_BASE_URL, merchantCode: config.FUTURLOG_MERCHANT_CODE, login: config.FUTURLOG_LOGIN, apiKey: config.FUTURLOG_API_KEY },
+          shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
+        }, mode, { passageId, versionRouteur: versionDuRouteur() }) : null;
+        await ecriture?.reconcilier();
+        await ecriture?.executerDus();
+        const apresDecision = brouillons === undefined && ecriture === null ? undefined : async (c: ContexteDecision) => {
+          await brouillons?.(c);
+          await ecriture?.apresDecision(c);
+        };
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur: versionDuRouteur(), mode, modesFlux, apresDecision, rejeu,
         });
+        // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
+        if (ecriture !== null) ouverturesAvantEnvoi = await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
+        bilan.comptes = { ...bilan.comptes, ...ecriture?.comptes };
         comptes = bilan.comptes;
-        await clorePassage(base.db, passageId, clotureDuPassage(bilan, rejeu));
+        await clorePuisControler(() => clorePassage(base.db, passageId, clotureDuPassage(bilan, rejeu)), rejeu, controles, ecrireResume);
         console.log(`passage ${passageId}${rejeu === null ? '' : ` (rejeu sur ${rejeu} jours, curseur inchangé)`} : ` +
           `${bilan.reussi ? 'réussi' : 'en échec (lecture partielle, curseur inchangé)'}`);
         console.log(`comptes : ${JSON.stringify(comptes)}`);
         ecrireResume(resumeMarkdown(comptes, bilan.reussi ? 'réussi' : 'en échec, lecture partielle', mode));
         return bilan.reussi ? 0 : 1;
       } catch (e) {
-        await clorePassage(base.db, passageId, { statut: 'echec', comptes, erreur: e });
+        comptes = { ...comptes, ...ecriture?.comptes };
+        await clorePuisControler(() => clorePassage(base.db, passageId, { statut: 'echec', comptes, erreur: e }), rejeu, controles, ecrireResume);
         console.error(`passage ${passageId} en échec : ${erreurCourte(e)}`);
         ecrireResume(resumeMarkdown(comptes, `en échec (${erreurCourte(e)})`, mode));
         return 1;

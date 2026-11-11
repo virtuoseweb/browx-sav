@@ -13,7 +13,7 @@ import type { FilGmail, MessageGmail } from './gmail.ts';
 import type { CodeMessage } from '../core/route/types.ts';
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const CRLF = '\r\n';
+export const CRLF = '\r\n'; // repris par connectors/gmail-envoi.ts
 
 export const LIGNE_TEST = '[BROUILLON DE TEST DU SAV AUTOMATIQUE · NE PAS ENVOYER]';
 export const reessaisBrouillons = { max: 3, attenteBaseMs: 500 }; // lecture et suppression seulement, jamais la création
@@ -61,7 +61,7 @@ export function objetDeReponse(objet: string): string {
 }
 
 // RFC 2047 : mots encodés en base64, chacun de 45 octets au plus, sans couper un caractère.
-function encoderEntete(valeur: string): string {
+export function encoderEntete(valeur: string): string {
   if (/^[\x20-\x7e]*$/.test(valeur)) return valeur;
   const mots: string[] = [];
   let courant = '';
@@ -76,8 +76,8 @@ function encoderEntete(valeur: string): string {
   return mots.map((m) => `=?UTF-8?B?${Buffer.from(m, 'utf8').toString('base64')}?=`).join(`${CRLF} `);
 }
 
-const base64Lignes = (octets: Uint8Array): string => Buffer.from(octets).toString('base64').replace(/.{1,76}/g, (l) => `${l}${CRLF}`);
-const nomSur = (nom: string): string => nom.replace(/[^A-Za-z0-9._-]/g, '_');
+export const base64Lignes = (octets: Uint8Array): string => Buffer.from(octets).toString('base64').replace(/.{1,76}/g, (l) => `${l}${CRLF}`);
+export const nomSur = (nom: string): string => nom.replace(/[^A-Za-z0-9._-]/g, '_');
 
 // Message RFC 2822 du brouillon. Les adresses ne viennent que de `boite` : la demande n'a aucun champ destinataire.
 export function construireMime(boite: string, d: DemandeBrouillon, frontiere = `sav-${randomBytes(12).toString('hex')}`): string {

@@ -1,0 +1,203 @@
+// Dossiers (docs/application.md §3, phase 4 bis) : le cas de support d'un client, rattaché par le passage à chaque décision
+// (hors rejeu), dans la transaction de la décision. Aucune lecture ni écriture hors de la base, aucun texte client : un demandeur
+// haché, un n° de commande, une clé de flux, un état, des dates.
+//
+// Règle de rattachement (choisirDossier, dans cet ordre) :
+//  1. la décision (même message, même version) a déjà son dossier : elle le garde (un rejeu de la décision n'ouvre rien) ;
+//  2. le fil est déjà dans un dossier non clos : il y reste (un fil clos par un nouveau message CLOS y reste aussi, un « merci »
+//     n'ouvre pas de dossier) ;
+//  3. le fil est un doublon (doublon_rattache, doublon_non_authentifie) : il rejoint le dossier de l'élu de son groupe ;
+//  4. même demandeur + même commande + même flux, dossier non clos : ce dossier ; un flux inconnu (null, d'un côté ou de l'autre)
+//     s'accorde à tout flux, et le flux exact l'emporte (R11 f, commande_deja_traitee, y trouve le dossier de la commande) ;
+//  5. sinon un nouveau dossier.
+// Demandeur ou commande inconnus (null) : jamais de fusion par clé (comme R4 : sans demandeur, les fils ne forment pas un client).
+// Dossier courant d'un fil (dossierCourant) : un dossier non clos d'abord (un fil n'est jamais « oublié » dans un dossier ouvert parce qu'un
+// autre, clos, a un id plus grand), puis le dernier message le plus récent, puis le plus grand id.
+// Clôture : un fil à l'état CLOS clôt son dossier (sans producteur aujourd'hui : CLOS_ACTIF de core/route.ts vaut false, le passage ne
+// transmet jamais CLOS) ; un dossier sans message depuis JOURS_CLOTURE_DOSSIER jours est clos au
+// rattachement suivant (cloreInactifs). Un fil qui reprend après la clôture de son dossier en ouvre un autre.
+import { and, eq, isNull, lte, sql as sqlBrut } from 'drizzle-orm';
+import type { EtatFil } from '../core/route/types.ts';
+import { ecrireEtatFilRequete, fluxDeDecision, ligneDecision, requeteDecision } from './db.ts';
+import type { Db, DecisionEntree } from './db.ts';
+import { decisions, dossiers, dossiersFils, fils } from './schema.ts';
+
+export const JOURS_CLOTURE_DOSSIER = 30; // à trancher par Simon
+const JOUR_MS = 86_400_000;
+
+export interface DossierLu {
+  id: number;
+  demandeurHache: string | null;
+  commande: string | null;
+  flux: string | null;
+  etat: EtatFil;
+  ouvertLe: Date;
+  majLe: Date;
+  closLe: Date | null;
+}
+
+// Ce que le rattachement sait d'une décision : jamais un texte, seulement le haché, le n° retenu, le flux et l'état du fil.
+export interface Evenement {
+  filId: string;
+  decisionId: number;
+  demandeurHache: string | null;
+  commande: string | null; // '#15400' : n° retenu du routeur
+  flux: string | null; // fluxDeDecision
+  etat: EtatFil;
+  eluFilId: string | null; // fil élu du groupe de doublons, quand ce fil n'est pas l'élu
+}
+
+export function estClos(d: DossierLu, maintenant: Date): boolean {
+  return d.closLe !== null || d.majLe.getTime() <= maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS;
+}
+
+// Dossier courant d'un fil parmi tous ceux où il est lié : règle unique du rattachement ; requeteDecision (store/db.ts) la redit en SQL.
+export function dossierCourant(duFil: DossierLu[], maintenant: Date): DossierLu | null {
+  const ouvert = (d: DossierLu): number => (estClos(d, maintenant) ? 1 : 0);
+  return [...duFil].sort((a, b) => ouvert(a) - ouvert(b) || b.majLe.getTime() - a.majLe.getTime() || b.id - a.id)[0] ?? null;
+}
+
+// Flux inconnu d'un côté ou de l'autre : compatible ; sinon identiques.
+export const fluxCompatible = (a: string | null, b: string | null): boolean => a === null || b === null || a === b;
+
+export interface ContexteChoix {
+  deLaDecision: DossierLu | null;
+  courantDuFil: DossierLu | null; // dossierCourant du fil
+  dossierElu: DossierLu | null; // dossier courant du fil élu, si ce fil est un doublon
+  memeDemandeur: DossierLu[]; // dossiers du même demandeur et de la même commande (le tri ci-dessous les départage)
+}
+
+export type Choix = { type: 'decision' | 'fil' | 'elu' | 'cle'; dossier: DossierLu } | { type: 'nouveau' };
+
+export function choisirDossier(c: ContexteChoix, e: Evenement, maintenant: Date): Choix {
+  if (c.deLaDecision) return { type: 'decision', dossier: c.deLaDecision };
+  if (c.courantDuFil && (!estClos(c.courantDuFil, maintenant) || e.etat === 'CLOS')) return { type: 'fil', dossier: c.courantDuFil };
+  if (c.dossierElu) return { type: 'elu', dossier: c.dossierElu };
+  if (e.demandeurHache !== null && e.commande !== null) {
+    const exact = (d: DossierLu): number => (d.flux !== null && d.flux === e.flux ? 0 : 1);
+    const candidats = c.memeDemandeur
+      .filter((d) => d.demandeurHache === e.demandeurHache && d.commande === e.commande && !estClos(d, maintenant) && fluxCompatible(d.flux, e.flux))
+      .sort((a, b) => exact(a) - exact(b) || b.majLe.getTime() - a.majLe.getTime() || b.id - a.id);
+    if (candidats[0]) return { type: 'cle', dossier: candidats[0] };
+  }
+  return { type: 'nouveau' };
+}
+
+// Exécuteur de la base, injecté pour que la règle se prouve sans Postgres (store/dossiers.test.ts) ; depotDossiers est le vrai.
+export interface DepotDossiers {
+  cloreInactifs(maintenant: Date): Promise<void>;
+  lire(id: number): Promise<DossierLu | null>;
+  dossiersDuFil(filId: string): Promise<DossierLu[]>; // tous les dossiers liés au fil, sans ordre : le choix est dossierCourant
+  memeDemandeur(hache: string, commande: string): Promise<DossierLu[]>;
+  creer(e: Evenement, maintenant: Date): Promise<number>;
+  mettreAJour(id: number, valeurs: { etat?: EtatFil; majLe?: Date; commande?: string | null; flux?: string | null; closLe?: Date | null }): Promise<void>;
+  lier(dossierId: number, filId: string): Promise<void>;
+  attribuer(decisionId: number, dossierId: number): Promise<void>;
+}
+
+export async function rattacher(depot: DepotDossiers, e: Evenement, dossierDeLaDecision: number | null, maintenant: Date): Promise<{ dossierId: number; type: Choix['type'] }> {
+  await depot.cloreInactifs(maintenant);
+  const contexte: ContexteChoix = {
+    deLaDecision: dossierDeLaDecision === null ? null : await depot.lire(dossierDeLaDecision),
+    courantDuFil: dossierCourant(await depot.dossiersDuFil(e.filId), maintenant),
+    dossierElu: e.eluFilId === null ? null : dossierCourant(await depot.dossiersDuFil(e.eluFilId), maintenant),
+    memeDemandeur: e.demandeurHache === null || e.commande === null ? [] : await depot.memeDemandeur(e.demandeurHache, e.commande),
+  };
+  const choix = choisirDossier(contexte, e, maintenant);
+  let dossierId: number;
+  if (choix.type === 'nouveau') {
+    dossierId = await depot.creer(e, maintenant);
+  } else {
+    const d = choix.dossier;
+    dossierId = d.id;
+    if (choix.type === 'decision') {
+      await depot.mettreAJour(d.id, { commande: d.commande ?? e.commande, flux: d.flux ?? e.flux }); // rejeu : ni état ni date
+    } else if (choix.type === 'elu') {
+      await depot.mettreAJour(d.id, { majLe: maintenant }); // un doublon est un message de plus, il ne change ni l'état ni la clôture
+    } else {
+      await depot.mettreAJour(d.id, {
+        etat: e.etat, majLe: maintenant, commande: d.commande ?? e.commande, flux: d.flux ?? e.flux,
+        closLe: e.etat === 'CLOS' ? d.closLe ?? maintenant : d.closLe,
+      });
+    }
+  }
+  await depot.lier(dossierId, e.filId);
+  await depot.attribuer(e.decisionId, dossierId);
+  return { dossierId, type: choix.type };
+}
+
+// --- Exécuteur réel ---
+
+type Ex = Pick<Db, 'select' | 'insert' | 'update'>;
+
+const colonnes = {
+  id: dossiers.id, demandeurHache: dossiers.demandeurHache, commande: dossiers.commande, flux: dossiers.flux, etat: dossiers.etat,
+  ouvertLe: dossiers.ouvertLe, majLe: dossiers.majLe, closLe: dossiers.closLe,
+};
+
+export function requeteCloreInactifs(db: Pick<Db, 'update'>, maintenant: Date) {
+  const limite = new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
+  // Comparaison par les colonnes (jamais une Date interpolée dans du SQL brut) ; la clôture est datée de l'échéance, pas de la découverte.
+  return db.update(dossiers).set({ closLe: sqlBrut`${dossiers.majLe} + make_interval(days => ${JOURS_CLOTURE_DOSSIER})` })
+    .where(and(isNull(dossiers.closLe), lte(dossiers.majLe, limite)));
+}
+
+export function requeteDossiersDuFil(db: Pick<Db, 'select'>, filId: string) {
+  return db.select(colonnes).from(dossiersFils).innerJoin(dossiers, eq(dossiers.id, dossiersFils.dossierId)).where(eq(dossiersFils.filId, filId));
+}
+
+export function requeteMemeDemandeur(db: Pick<Db, 'select'>, hache: string, commande: string) {
+  return db.select(colonnes).from(dossiers).where(and(eq(dossiers.demandeurHache, hache), eq(dossiers.commande, commande), isNull(dossiers.closLe)));
+}
+
+export function depotDossiers(db: Ex): DepotDossiers {
+  return {
+    async cloreInactifs(maintenant) {
+      await requeteCloreInactifs(db, maintenant);
+    },
+    async lire(id) {
+      return (await db.select(colonnes).from(dossiers).where(eq(dossiers.id, id)))[0] ?? null;
+    },
+    dossiersDuFil: (filId) => requeteDossiersDuFil(db, filId),
+    memeDemandeur: (hache, commande) => requeteMemeDemandeur(db, hache, commande),
+    async creer(e, maintenant) {
+      const [ligne] = await db.insert(dossiers).values({
+        demandeurHache: e.demandeurHache, commande: e.commande, flux: e.flux, etat: e.etat, ouvertLe: maintenant, majLe: maintenant,
+        closLe: e.etat === 'CLOS' ? maintenant : null,
+      }).returning({ id: dossiers.id });
+      return ligne!.id;
+    },
+    async mettreAJour(id, valeurs) {
+      await db.update(dossiers).set(valeurs).where(eq(dossiers.id, id));
+    },
+    async lier(dossierId, filId) {
+      await db.insert(dossiersFils).values({ dossierId, filId }).onConflictDoNothing();
+    },
+    async attribuer(decisionId, dossierId) {
+      await db.update(decisions).set({ dossierId }).where(eq(decisions.id, decisionId));
+    },
+  };
+}
+
+export interface ContexteRattachement {
+  maintenant: Date;
+  etatDossier?: EtatFil; // état que le routeur a vu pour le fil (AUTO après un envoi) ; absent : l'état écrit pour le fil
+  eluFilId: string | null; // fil élu du groupe de doublons du passage, null si ce fil est seul ou est l'élu
+}
+
+export const evenementDeDecision = (d: DecisionEntree, decisionId: number, etat: EtatFil, eluFilId: string | null): Evenement => ({
+  filId: d.filId, decisionId, demandeurHache: d.demandeurHache, commande: d.sortie.diagnostic.numeroRetenu, flux: fluxDeDecision(d.sortie), etat, eluFilId,
+});
+
+// Décision, état du fil, dossier et liens dans UNE transaction : jamais une décision sans dossier (le fil décidé n'est pas relu au
+// passage suivant, un dossier manquant ne se rattraperait pas). Pas pour un rejeu (jamais de dossier, ni d'état de fil).
+export async function enregistrerEtRattacher(db: Db, d: DecisionEntree, etat: EtatFil, r: ContexteRattachement): Promise<number> {
+  return db.transaction(async (tx) => {
+    await tx.insert(fils).values({ id: d.filId }).onConflictDoNothing();
+    // 'aucun' : le dossier de la décision n'est pas celui du fil (requeteDecision) ; l'upsert rend celui qu'un rejeu du message avait déjà.
+    const [ligne] = await requeteDecision(tx, ligneDecision(d), 'aucun').returning({ id: decisions.id, dossierId: decisions.dossierId });
+    await ecrireEtatFilRequete(tx, d.filId, etat, d.messageGmail);
+    await rattacher(depotDossiers(tx), evenementDeDecision(d, ligne!.id, r.etatDossier ?? etat, r.eluFilId), ligne!.dossierId, r.maintenant);
+    return ligne!.id;
+  });
+}

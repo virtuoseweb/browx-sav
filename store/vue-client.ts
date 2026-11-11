@@ -1,0 +1,235 @@
+// Vue client de l'application (docs/application.md §3) : lectures seules de la base, aucun appel externe (ni Gmail, ni Shopify, ni
+// Futurlog : l'application y lit le texte et la fiche au moment de l'affichage). Un client = l'empreinte HMAC de son adresse
+// (hacherDemandeur) ; ses dossiers (store/dossiers.ts) portent leurs décisions, envois, brouillons et tickets. Aucun texte client ici :
+// des identifiants, des codes, des comptes, des dates.
+//
+// Les fonctions publiques prennent un LecteurClient (injecté : les tests le remplacent par une base en mémoire) ; lecteurSql(db) est le vrai.
+// commande(n°) : dossiers qui citent le n°, c'est-à-dire dont la commande est ce n°, ou dont une décision l'a retenu ou extrait
+// (R4, R11 f), ou dont un envoi ou un ticket le porte.
+import { and, asc, desc, eq, gte, inArray, isNotNull, like, lte, not, or, sql as sqlBrut } from 'drizzle-orm';
+import type { CodeAction, CodeMessage, EtatFil } from '../core/route/types.ts';
+import { formaterNumero } from '../core/route/numero.ts';
+import { hacherDemandeur } from './db.ts';
+import type { Db } from './db.ts';
+import type { DossierLu } from './dossiers.ts';
+import { alertes, brouillons, decisions, dossiers, dossiersFils, envois, tickets } from './schema.ts';
+
+// Même motif que store/db.ts (REJEU) : un rejeu n'est ni un dossier ni un cas.
+const REJEU = '%\\-rejeu';
+
+export interface LigneDecision {
+  id: number; dossierId: number; filId: string; messageGmail: string; versionRouteur: string; route: string; routeAujourdhui: string;
+  motif: string; regle: string; urgente: boolean; codeMessage: CodeMessage | null; modele: string | null; variante: string | null; langue: string | null;
+  intentionA: string | null; intentionB: string | null; numeroRetenu: string | null; numerosExtraits: string[]; decideLe: Date;
+}
+export interface LigneEnvoi {
+  id: number; dossierId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null; commande: string | null;
+  creeLe: Date; envoyeLe: Date | null;
+}
+export interface LigneBrouillon {
+  id: number; dossierId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null; creeLe: Date;
+}
+export interface LigneTicket {
+  id: number; dossierId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null; creeLe: Date;
+}
+export interface LigneAlerte {
+  id: number; type: string; flux: string | null; detail: string; creeLe: Date;
+}
+
+export interface LecteurClient {
+  dossiersDuDemandeur(hache: string): Promise<DossierLu[]>;
+  dossiersCitant(numero: string): Promise<DossierLu[]>;
+  dossierParId(id: number): Promise<DossierLu | null>;
+  filsDuDossier(id: number): Promise<string[]>;
+  decisionsDes(ids: number[]): Promise<LigneDecision[]>;
+  envoisDes(ids: number[]): Promise<LigneEnvoi[]>;
+  brouillonsDes(ids: number[]): Promise<LigneBrouillon[]>;
+  ticketsDes(ids: number[]): Promise<LigneTicket[]>;
+  alertesDuFlux(flux: string, depuis: Date, jusqua: Date | null): Promise<LigneAlerte[]>;
+}
+
+export interface DossierResume {
+  id: number;
+  commande: string | null;
+  flux: string | null;
+  dernierEtat: EtatFil;
+  ouvertLe: Date;
+  majLe: Date;
+  closLe: Date | null;
+  commandes: string[]; // commandes citées par le dossier, triées
+  decisions: number;
+  envois: number;
+  tickets: number;
+}
+
+export type ElementChronologie =
+  | { genre: 'decision'; le: Date; id: number; filId: string; messageGmail: string; intentionA: string | null; intentionB: string | null; route: string;
+    routeAujourdhui: string; motif: string; regle: string; urgente: boolean; codeMessage: CodeMessage | null; modele: string | null; langue: string | null }
+  | { genre: 'envoi'; le: Date; id: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
+  | { genre: 'brouillon'; le: Date; id: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
+  | { genre: 'ticket'; le: Date; id: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null }
+  | { genre: 'alerte'; le: Date; id: number; type: string; flux: string | null; detail: string };
+
+export interface VueDossier {
+  dossier: DossierResume;
+  fils: string[];
+  chronologie: ElementChronologie[];
+}
+
+// Adresse saisie dans la recherche → empreinte de la base : la même normalisation que le passage (minuscules, trim), parce que c'est la même
+// fonction. null : adresse vide.
+export const empreinteDeRecherche = (email: string): string | null => hacherDemandeur(email);
+
+// '#15400' ou '15400' ; autre chose : null.
+export function numeroDeRecherche(saisie: string): string | null {
+  const m = /^\s*#?\s*(\d{1,10})\s*$/.exec(saisie);
+  return m ? formaterNumero(m[1]!) : null;
+}
+
+const ORDRE_GENRE = ['decision', 'envoi', 'brouillon', 'ticket', 'alerte'] as const;
+
+// Chronologie : instant, puis genre, puis id (jamais l'ordre d'arrivée des lectures).
+export function trierChronologie(elements: ElementChronologie[]): ElementChronologie[] {
+  return [...elements].sort((a, b) => a.le.getTime() - b.le.getTime() || ORDRE_GENRE.indexOf(a.genre) - ORDRE_GENRE.indexOf(b.genre) || a.id - b.id);
+}
+
+export function resumerDossier(d: DossierLu, decs: LigneDecision[], envs: LigneEnvoi[], tcks: LigneTicket[]): DossierResume {
+  const cites = new Set<string>(d.commande === null ? [] : [d.commande]);
+  for (const x of decs) {
+    if (x.numeroRetenu !== null) cites.add(x.numeroRetenu);
+    for (const n of x.numerosExtraits) cites.add(n);
+  }
+  for (const x of envs) if (x.commande !== null) cites.add(x.commande);
+  for (const x of tcks) cites.add(x.commande);
+  return {
+    id: d.id, commande: d.commande, flux: d.flux, dernierEtat: d.etat, ouvertLe: d.ouvertLe, majLe: d.majLe, closLe: d.closLe,
+    commandes: [...cites].sort(), decisions: decs.length, envois: envs.length, tickets: tcks.length,
+  };
+}
+
+// Plus récent d'abord (dernier message, puis id).
+const parRecence = (a: DossierLu, b: DossierLu): number => b.majLe.getTime() - a.majLe.getTime() || b.id - a.id;
+
+async function resumes(l: LecteurClient, ds: DossierLu[]): Promise<DossierResume[]> {
+  if (ds.length === 0) return [];
+  const ids = ds.map((d) => d.id);
+  const [decs, envs, tcks] = await Promise.all([l.decisionsDes(ids), l.envoisDes(ids), l.ticketsDes(ids)]);
+  return [...ds].sort(parRecence).map((d) => resumerDossier(d, decs.filter((x) => x.dossierId === d.id), envs.filter((x) => x.dossierId === d.id), tcks.filter((x) => x.dossierId === d.id)));
+}
+
+// Dossiers d'un client (empreinte de son adresse), avec commandes citées, comptes et dernier état.
+export async function clientParEmpreinte(l: LecteurClient, demandeurHache: string): Promise<DossierResume[]> {
+  return resumes(l, await l.dossiersDuDemandeur(demandeurHache));
+}
+
+// Dossiers qui citent ce n° ; saisie qui n'est pas un n° : aucun.
+export async function commande(l: LecteurClient, saisie: string): Promise<DossierResume[]> {
+  const numero = numeroDeRecherche(saisie);
+  return numero === null ? [] : resumes(l, await l.dossiersCitant(numero));
+}
+
+// Chronologie d'un dossier : décisions (intentions A et B, route, motif, modèle), envois, brouillons, tickets, alertes du flux sur la durée du dossier.
+export async function dossier(l: LecteurClient, id: number): Promise<VueDossier | null> {
+  const d = await l.dossierParId(id);
+  if (d === null) return null;
+  const [decs, envs, brouillonsLus, tcks, filsDuDossier] = await Promise.all([
+    l.decisionsDes([id]), l.envoisDes([id]), l.brouillonsDes([id]), l.ticketsDes([id]), l.filsDuDossier(id),
+  ]);
+  // Approximation (les alertes n'ont ni fil ni dossier) : celles du flux du dossier, créées pendant sa vie. Une alerte globale n'en fait pas partie.
+  const alertesLiees = d.flux === null ? [] : await l.alertesDuFlux(d.flux, d.ouvertLe, d.closLe);
+  const chronologie = trierChronologie([
+    ...decs.map((x): ElementChronologie => ({
+      genre: 'decision', le: x.decideLe, id: x.id, filId: x.filId, messageGmail: x.messageGmail, intentionA: x.intentionA, intentionB: x.intentionB,
+      route: x.route, routeAujourdhui: x.routeAujourdhui, motif: x.motif, regle: x.regle, urgente: x.urgente, codeMessage: x.codeMessage, modele: x.modele, langue: x.langue,
+    })),
+    ...envs.map((x): ElementChronologie => ({ genre: 'envoi', le: x.envoyeLe ?? x.creeLe, id: x.id, filId: x.filId, codeMessage: x.codeMessage, modele: x.modele, statut: x.statut, detail: x.detail })),
+    ...brouillonsLus.map((x): ElementChronologie => ({ genre: 'brouillon', le: x.creeLe, id: x.id, filId: x.filId, codeMessage: x.codeMessage, modele: x.modele, statut: x.statut, detail: x.detail })),
+    ...tcks.map((x): ElementChronologie => ({
+      genre: 'ticket', le: x.creeLe, id: x.id, commande: x.commande, codeAction: x.codeAction, statut: x.statut, detail: x.detail, ticketFuturlog: x.ticketFuturlog,
+    })),
+    ...alertesLiees.map((x): ElementChronologie => ({ genre: 'alerte', le: x.creeLe, id: x.id, type: x.type, flux: x.flux, detail: x.detail })),
+  ]);
+  return { dossier: resumerDossier(d, decs, envs, tcks), fils: [...filsDuDossier].sort(), chronologie };
+}
+
+// --- Lecteur réel : une requête par lecture, SQL lisible par les tests (requete*) ---
+
+const colonnesDossier = {
+  id: dossiers.id, demandeurHache: dossiers.demandeurHache, commande: dossiers.commande, flux: dossiers.flux, etat: dossiers.etat,
+  ouvertLe: dossiers.ouvertLe, majLe: dossiers.majLe, closLe: dossiers.closLe,
+};
+
+export function requeteDossiersDuDemandeur(db: Pick<Db, 'select'>, hache: string) {
+  return db.select(colonnesDossier).from(dossiers).where(eq(dossiers.demandeurHache, hache)).orderBy(desc(dossiers.majLe), desc(dossiers.id));
+}
+
+export function requeteDossiersCitant(db: Pick<Db, 'select'>, numero: string) {
+  const parDecision = db.select({ id: decisions.dossierId }).from(decisions).where(and(
+    isNotNull(decisions.dossierId), not(like(decisions.versionRouteur, REJEU)),
+    or(eq(decisions.numeroRetenu, numero), sqlBrut`${numero} = any(${decisions.numerosExtraits})`),
+  ));
+  const parEnvoi = db.select({ id: envois.dossierId }).from(envois).where(and(isNotNull(envois.dossierId), eq(envois.commande, numero)));
+  const parTicket = db.select({ id: tickets.dossierId }).from(tickets).where(and(isNotNull(tickets.dossierId), eq(tickets.commande, numero)));
+  return db.select(colonnesDossier).from(dossiers).where(or(
+    eq(dossiers.commande, numero), inArray(dossiers.id, parDecision), inArray(dossiers.id, parEnvoi), inArray(dossiers.id, parTicket),
+  )).orderBy(desc(dossiers.majLe), desc(dossiers.id));
+}
+
+export function requeteDecisionsDes(db: Pick<Db, 'select'>, ids: number[]) {
+  return db.select({
+    id: decisions.id, dossierId: decisions.dossierId, filId: decisions.filId, messageGmail: decisions.messageGmail, versionRouteur: decisions.versionRouteur,
+    route: decisions.route, routeAujourdhui: decisions.routeAujourdhui, motif: decisions.motif, regle: decisions.regle, urgente: decisions.urgente,
+    codeMessage: decisions.codeMessage, modele: decisions.modele, variante: decisions.variante, langue: decisions.langue, intentionA: decisions.intentionA,
+    intentionB: decisions.intentionB, numeroRetenu: decisions.numeroRetenu, numerosExtraits: decisions.numerosExtraits, decideLe: decisions.decideLe,
+  }).from(decisions).where(and(inArray(decisions.dossierId, ids), not(like(decisions.versionRouteur, REJEU)))).orderBy(asc(decisions.decideLe), asc(decisions.id));
+}
+
+export function requeteEnvoisDes(db: Pick<Db, 'select'>, ids: number[]) {
+  return db.select({
+    id: envois.id, dossierId: envois.dossierId, filId: envois.filId, codeMessage: envois.codeMessage, modele: envois.modele, statut: envois.statut,
+    detail: envois.detail, commande: envois.commande, creeLe: envois.creeLe, envoyeLe: envois.envoyeLe,
+  }).from(envois).where(inArray(envois.dossierId, ids)).orderBy(asc(envois.creeLe), asc(envois.id));
+}
+
+// Un brouillon n'a pas de dossier : il prend celui de sa décision.
+export function requeteBrouillonsDes(db: Pick<Db, 'select'>, ids: number[]) {
+  return db.select({
+    id: brouillons.id, dossierId: decisions.dossierId, filId: brouillons.filId, codeMessage: brouillons.codeMessage, modele: brouillons.modele,
+    statut: brouillons.statut, detail: brouillons.detail, creeLe: brouillons.creeLe,
+  }).from(brouillons).innerJoin(decisions, eq(decisions.id, brouillons.decisionId)).where(inArray(decisions.dossierId, ids)).orderBy(asc(brouillons.creeLe), asc(brouillons.id));
+}
+
+export function requeteTicketsDes(db: Pick<Db, 'select'>, ids: number[]) {
+  return db.select({
+    id: tickets.id, dossierId: tickets.dossierId, commande: tickets.commande, codeAction: tickets.codeAction, statut: tickets.statut, detail: tickets.detail,
+    ticketFuturlog: tickets.ticketFuturlog, creeLe: tickets.creeLe,
+  }).from(tickets).where(inArray(tickets.dossierId, ids)).orderBy(asc(tickets.creeLe), asc(tickets.id));
+}
+
+export function requeteAlertesDuFlux(db: Pick<Db, 'select'>, flux: string, depuis: Date, jusqua: Date | null) {
+  return db.select({ id: alertes.id, type: alertes.type, flux: alertes.flux, detail: alertes.detail, creeLe: alertes.creeLe }).from(alertes)
+    .where(and(eq(alertes.flux, flux), gte(alertes.creeLe, depuis), jusqua === null ? undefined : lte(alertes.creeLe, jusqua)))
+    .orderBy(asc(alertes.creeLe), asc(alertes.id));
+}
+
+// Ligne de décision d'un dossier : `dossierId` n'est jamais null (filtré par la clause), le typage de la colonne le laisse nullable.
+const avecDossier = <T extends { dossierId: number | null }>(lignes: T[]): (T & { dossierId: number })[] => lignes.filter((l): l is T & { dossierId: number } => l.dossierId !== null);
+
+export function lecteurSql(db: Pick<Db, 'select'>): LecteurClient {
+  const vide = <T>(ids: number[], lire: () => PromiseLike<T[]>): Promise<T[]> => (ids.length === 0 ? Promise.resolve([]) : Promise.resolve(lire()));
+  return {
+    dossiersDuDemandeur: async (hache) => requeteDossiersDuDemandeur(db, hache),
+    dossiersCitant: async (numero) => requeteDossiersCitant(db, numero),
+    async dossierParId(id) {
+      return (await db.select(colonnesDossier).from(dossiers).where(eq(dossiers.id, id)))[0] ?? null;
+    },
+    async filsDuDossier(id) {
+      return (await db.select({ filId: dossiersFils.filId }).from(dossiersFils).where(eq(dossiersFils.dossierId, id))).map((l) => l.filId);
+    },
+    decisionsDes: async (ids) => avecDossier(await vide(ids, () => requeteDecisionsDes(db, ids))),
+    envoisDes: async (ids) => avecDossier(await vide(ids, () => requeteEnvoisDes(db, ids))),
+    brouillonsDes: async (ids) => avecDossier(await vide(ids, () => requeteBrouillonsDes(db, ids))),
+    ticketsDes: async (ids) => avecDossier(await vide(ids, () => requeteTicketsDes(db, ids))),
+    alertesDuFlux: async (flux, depuis, jusqua) => requeteAlertesDuFlux(db, flux, depuis, jusqua),
+  };
+}

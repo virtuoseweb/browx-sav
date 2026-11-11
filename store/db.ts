@@ -1,14 +1,16 @@
 // Accès à la base du service (Postgres, Neon). DATABASE_URL est lue par l'appelant, jamais ici.
 // Aucun texte client ne transite : seulement des identifiants, des codes, des dates et des états.
-import { and, desc, eq, gt, inArray, isNull, ne, not, like, or, sql as sqlBrut } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, not, like, or, sql as sqlBrut } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { hmac } from '../core/hachage.ts';
 import { ROUTES } from '../core/route/types.ts';
 import type { Contexte, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
-import { MODES_PASSAGE, curseurs, decisions, envois, fils, observationsColis, parametres, passages, tickets } from './schema.ts';
-import type { ModePassage, StatutEnvoi, StatutPassage, StatutTicket } from './schema.ts';
+import {
+  MODES_PASSAGE, alertes, brouillons, curseurs, decisions, envois, fils, observationsColis, parametres, passages, tickets, ticketsSimules,
+} from './schema.ts';
+import type { ModePassage, StatutEnvoi, StatutPassage, StatutTicket, TypeAlerte } from './schema.ts';
 
 export type Db = PostgresJsDatabase;
 
@@ -175,13 +177,27 @@ export async function lirePlafondEnvois(db: Db): Promise<number> {
 // Absent = position sûre : flux en ombre, cron en ombre, envoi coupé, disjoncteur fermé. Valeur inconnue : erreur, jamais une
 // position supposée. Clés : `mode_cron`, `envoi_actif`, `mode_<flux>` et `disjoncteur_<flux>` (`mode_flux_1`, `disjoncteur_flux_4`).
 
-// Flux d'une décision : préfixe flux_N de sa route (flux_1_A2 et flux_1_C donnent flux_1). Route hors flux (modele_brow_x,
-// exception, aucune_action) : null, donc mode effectif ombre, aucune action.
+// Flux d'une route : préfixe flux_N (flux_1_A2 et flux_1_C donnent flux_1). Route hors flux (modele_brow_x, exception,
+// aucune_action) : null ; fluxDeDecision lui donne un flux d'après le code du message.
 export function fluxDeRoute(route: string): string | null {
   return /^(flux_\d+)(?:_|$)/.exec(route)?.[1] ?? null;
 }
 
-export const FLUX = [...new Set(ROUTES.map(fluxDeRoute).filter((f) => f !== null))];
+// Flux d'une décision d'envoi quand sa route n'en porte pas (modele_brow_x : T6, e-mail A du flux 4 ; T9, demande de précision,
+// tous flux). DÉCISION À CONFIRMER PAR SIMON (docs/application.md §3 ter). T9 n'a pas de flux : clé 'precision' (mode_precision,
+// disjoncteur_precision), réglée à part.
+export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
+  T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision',
+};
+
+// Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.
+export function fluxDeDecision(sortie: { route: string; codeMessage?: string | null }): string | null {
+  const parRoute = fluxDeRoute(sortie.route);
+  if (parRoute !== null) return parRoute;
+  return sortie.route === 'modele_brow_x' && sortie.codeMessage ? FLUX_DU_CODE[sortie.codeMessage] ?? null : null;
+}
+
+export const FLUX = [...new Set([...ROUTES.map(fluxDeRoute).filter((f) => f !== null), ...Object.values(FLUX_DU_CODE)])];
 
 export function modeDeValeur(cle: string, valeur: string | null): ModePassage {
   if (valeur === null) return 'ombre';
@@ -189,15 +205,16 @@ export function modeDeValeur(cle: string, valeur: string | null): ModePassage {
   throw new Error(`${cle} : valeur inconnue`);
 }
 
-// Plafond : le plus bas du mode du passage et du mode du flux (ordre de MODES_PASSAGE) ; route idéale hors flux : ombre ; flux
-// absent de la table : ombre. Décision bloquée aujourd'hui (routeAujourdhui hors flux, ex. T2) : au plus brouillon, jamais envoi.
+// Plafond : le plus bas du mode du passage et du mode du flux (ordre de MODES_PASSAGE) ; décision sans flux : ombre ; flux absent
+// de la table : ombre. Décision bloquée aujourd'hui (routeAujourdhui différente de la route, ex. T2 : exception) : au plus brouillon,
+// jamais envoi.
 export function modeEffectif(
-  passage: ModePassage, sortie: { route: string; routeAujourdhui: string }, modesFlux: Record<string, ModePassage>,
+  passage: ModePassage, sortie: { route: string; routeAujourdhui: string; codeMessage?: string | null }, modesFlux: Record<string, ModePassage>,
 ): ModePassage {
-  const flux = fluxDeRoute(sortie.route);
+  const flux = fluxDeDecision(sortie);
   if (flux === null) return 'ombre';
   const plafonds = [passage, modesFlux[flux] ?? 'ombre'];
-  if (fluxDeRoute(sortie.routeAujourdhui) === null) plafonds.push('brouillon');
+  if (sortie.routeAujourdhui !== sortie.route) plafonds.push('brouillon');
   return MODES_PASSAGE[Math.min(...plafonds.map((m) => MODES_PASSAGE.indexOf(m)))]!;
 }
 
@@ -287,9 +304,13 @@ export async function etatDuFil(db: Db, filId: string): Promise<EtatDuFil | null
 }
 
 // Une décision ou un état écrit remet le compteur d'échecs à 0 : il ne compte que les passages en échec de suite.
-export async function ecrireEtatFil(db: Db, filId: string, etat: EtatFil, dernierMessage: string | null): Promise<void> {
-  await db.insert(fils).values({ id: filId, etat, dernierMessage, echecs: 0 })
+export function ecrireEtatFilRequete(db: Pick<Db, 'insert'>, filId: string, etat: EtatFil, dernierMessage: string | null) {
+  return db.insert(fils).values({ id: filId, etat, dernierMessage, echecs: 0 })
     .onConflictDoUpdate({ target: fils.id, set: { etat, dernierMessage, echecs: 0, majLe: sqlBrut`now()` } });
+}
+
+export async function ecrireEtatFil(db: Db, filId: string, etat: EtatFil, dernierMessage: string | null): Promise<void> {
+  await ecrireEtatFilRequete(db, filId, etat, dernierMessage);
 }
 
 // Requête seule (le test lit son SQL) : ajoute un échec au fil, créé s'il manque, et rend le nouveau total.
@@ -354,10 +375,19 @@ export function ligneDecision(d: DecisionEntree): typeof decisions.$inferInsert 
   };
 }
 
+// Version d'un rejeu (jobs/entree.ts, SUFFIXE_REJEU) : jamais de dossier.
+export const SUFFIXE_VERSION_REJEU = '-rejeu';
+export const estVersionRejeu = (version: string): boolean => version.endsWith(SUFFIXE_VERSION_REJEU);
+
 // Requête seule (non exécutée tant qu'on ne l'attend pas) : le test lit son SQL sans base.
-export function requeteDecision(db: Pick<Db, 'insert'>, ligne: typeof decisions.$inferInsert) {
+// `dossier` : 'fil' pose le dossier courant du fil (exceptions écrites par jobs/actions.ts : elles prennent le dossier du fil ; même règle
+// que dossierCourant de store/dossiers.ts : non clos d'abord, puis dernier message le plus récent, puis id le plus grand) ;
+// 'aucun' le laisse à son rattachement (store/dossiers.ts). Une décision de rejeu n'a jamais de dossier. Un conflit ne le réécrit pas.
+export function requeteDecision(db: Pick<Db, 'insert'>, ligne: typeof decisions.$inferInsert, dossier: 'fil' | 'aucun' = 'fil') {
   const { messageGmail: _m, versionRouteur: _v, ...remplacables } = ligne;
-  return db.insert(decisions).values(ligne).onConflictDoUpdate({
+  const dossierId = dossier === 'fil' && !estVersionRejeu(ligne.versionRouteur)
+    ? sqlBrut<number | null>`(select df."dossier_id" from "dossiers_fils" df join "dossiers" d on d."id" = df."dossier_id" where df."fil_id" = ${ligne.filId} order by (d."clos_le" is null) desc, d."maj_le" desc, d."id" desc limit 1)` : undefined;
+  return db.insert(decisions).values({ ...ligne, dossierId }).onConflictDoUpdate({
     target: [decisions.messageGmail, decisions.versionRouteur],
     set: { ...remplacables, decideLe: sqlBrut`now()` },
   });
@@ -459,10 +489,14 @@ export interface EnvoiLu {
   codeMessage: string;
   statut: StatutEnvoi;
   le: Date; // envoye_le, ou cree_le pour un envoi tenté
+  messageId?: string; // Message-ID choisi par nous (lu pour reconnaître nos envois dans le fil)
+  gmailMessageId?: string | null; // id Gmail rendu à l'envoi (Gmail peut ne pas garder notre Message-ID, routage §10 question 16)
 }
 
 export function requeteEnvoisDuFil(db: Pick<Db, 'select'>, filId: string) {
-  return db.select({ codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi }).from(envois)
+  return db.select({
+    codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi, messageId: envois.messageId, gmailMessageId: envois.gmailMessageId,
+  }).from(envois)
     .where(and(eq(envois.filId, filId), inArray(envois.statut, [...ENVOIS_LUS])))
     .orderBy(desc(instantEnvoi));
 }
@@ -470,6 +504,8 @@ export function requeteEnvoisDuFil(db: Pick<Db, 'select'>, filId: string) {
 export interface EnvoisDuFil {
   dernierEnvoye: string | null; // code du dernier envoi constaté (modeleDejaEnvoye : comparé à 'T9' par le routeur)
   tente: boolean; // un envoi du fil a une issue inconnue (prevu, ambigu)
+  // Nos envois du fil (prevu, envoye, ambigu) : un message sortant qui en porte un n'est pas une intervention humaine (§2 étape 2).
+  nos: { messageIds: string[]; gmailIds: string[] };
 }
 
 // Lignes triées du plus récent au plus ancien.
@@ -477,6 +513,10 @@ export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
   return {
     dernierEnvoye: lignes.find((l) => l.statut === 'envoye')?.codeMessage ?? null,
     tente: lignes.some((l) => l.statut !== 'envoye'),
+    nos: {
+      messageIds: lignes.flatMap((l) => (l.messageId ? [l.messageId] : [])),
+      gmailIds: lignes.flatMap((l) => (l.gmailMessageId ? [l.gmailMessageId] : [])),
+    },
   };
 }
 
@@ -523,4 +563,243 @@ export function resumerTicketsF1(statuts: StatutTicket[]): TicketF1 {
 export async function ticketF1(db: Db, commandes: string[]): Promise<TicketF1> {
   if (commandes.length === 0) return { etat: null, ouvert: false };
   return resumerTicketsF1((await requeteTicketsF1(db, commandes)).map((l) => l.statut));
+}
+
+// --- Écriture : planification, exécution et réconciliation des envois, tickets F1 (jobs/actions.ts, phase 3) ---
+// Requêtes seules (non exécutées tant qu'on ne les attend pas) : les tests lisent leur SQL sans base. Aucun texte client.
+
+export type LigneEnvoi = typeof envois.$inferInsert;
+
+// Planification : une ligne `planifie` par (fil, modèle) ; une nouvelle décision du fil ne reprend que `planifie` ou `annule`
+// (jamais prevu, envoye, ambigu ni echec : rien ne se renvoie). Rend l'id, ou rien si la ligne existante n'est pas reprenable.
+export const ENVOIS_REPRENABLES = ['planifie', 'annule'] as const satisfies readonly StatutEnvoi[];
+
+// Dossier de la décision (rattachée avant toute écriture externe) : l'envoi et le ticket le prennent d'elle, jamais d'un appelant.
+const dossierDeLaDecision = (decisionId: number) => sqlBrut<number | null>`(select "dossier_id" from "decisions" where "id" = ${decisionId})`;
+
+export function requetePlanifierEnvoi(db: Pick<Db, 'insert'>, ligne: LigneEnvoi) {
+  const { filId: _f, codeMessage: _c, ...remplacables } = ligne;
+  const dossierId = dossierDeLaDecision(ligne.decisionId);
+  return db.insert(envois).values({ ...ligne, dossierId, statut: 'planifie' }).onConflictDoUpdate({
+    target: [envois.filId, envois.codeMessage],
+    set: { ...remplacables, dossierId, statut: 'planifie', detail: null, reports: 0, creeLe: sqlBrut`now()` },
+    setWhere: inArray(envois.statut, [...ENVOIS_REPRENABLES]),
+  }).returning({ id: envois.id });
+}
+
+// Envoi dû : `planifie` échu, avec ce que l'exécution relit (décision liée : route, actions, variante, présence du prénom).
+export function requeteEnvoisDus(db: Pick<Db, 'select'>, maintenant: Date) {
+  return db.select({
+    id: envois.id, filId: envois.filId, messageGmail: envois.messageGmail, codeMessage: envois.codeMessage, modele: envois.modele,
+    messageId: envois.messageId, commande: envois.commande, demandeurHache: envois.demandeurHache, auPlusTot: envois.auPlusTot,
+    transporteur: envois.transporteur, colis: envois.colis, creeLe: envois.creeLe, reports: envois.reports, prenomHache: envois.prenomHache,
+    route: decisions.route, actions: decisions.actions, variante: decisions.variante, prenomPresent: decisions.prenomPresent,
+  }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
+    .where(and(eq(envois.statut, 'planifie'), lte(envois.auPlusTot, maintenant)));
+}
+
+// Report dû à C1 (repli A) : une de plus sur la ligne encore `planifie` ; rend le nouveau compte (aucune ligne : plus planifie).
+export function requeteReporterEnvoi(db: Pick<Db, 'update'>, id: number) {
+  return db.update(envois).set({ reports: sqlBrut`${envois.reports} + 1` }).where(and(eq(envois.id, id), eq(envois.statut, 'planifie'))).returning({ reports: envois.reports });
+}
+
+// Intention (C16) : `planifie` devient `prevu`, empreinte du corps écrite, AVANT l'appel ; rien si la ligne n'est plus `planifie`.
+export function requeteMarquerPrevu(db: Pick<Db, 'update'>, id: number, empreinte: string) {
+  return db.update(envois).set({ statut: 'prevu', empreinte }).where(and(eq(envois.id, id), eq(envois.statut, 'planifie'))).returning({ id: envois.id });
+}
+
+// Annulation sans envoi : seulement depuis `planifie`.
+export function requeteAnnulerEnvoi(db: Pick<Db, 'update'>, id: number, detail: string) {
+  return db.update(envois).set({ statut: 'annule', detail: detail.slice(0, 200) }).where(and(eq(envois.id, id), eq(envois.statut, 'planifie')));
+}
+
+export interface IssueEnvoi {
+  statut: 'envoye' | 'ambigu' | 'echec';
+  detail?: string | null;
+  gmailMessageId?: string | null;
+}
+
+// Issue d'un envoi tenté : depuis `prevu` (appel fait) ou `ambigu` (réconcilié, trouvé dans le fil). `envoye` date l'envoi.
+export function requeteIssueEnvoi(db: Pick<Db, 'update'>, id: number, issue: IssueEnvoi, depuis: readonly StatutEnvoi[] = ['prevu', 'ambigu']) {
+  return db.update(envois).set({
+    statut: issue.statut, detail: issue.detail?.slice(0, 200) ?? null, gmailMessageId: issue.gmailMessageId ?? null,
+    ...(issue.statut === 'envoye' ? { envoyeLe: sqlBrut`now()` } : {}),
+  }).where(and(eq(envois.id, id), inArray(envois.statut, [...depuis])));
+}
+
+// Envois tentés à réconcilier : `prevu` (processus coupé entre l'intention et le résultat) et `ambigu`, sur la fenêtre.
+export function requeteEnvoisAReconcilier(db: Pick<Db, 'select'>, depuis: Date) {
+  return db.select({ id: envois.id, filId: envois.filId, statut: envois.statut, messageId: envois.messageId, creeLe: envois.creeLe, actions: decisions.actions })
+    .from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
+    .where(and(inArray(envois.statut, ['prevu', 'ambigu']), gt(envois.creeLe, depuis)));
+}
+
+// Ticket : une ligne `prevu` posée avant l'appel ; un ticket `echec` (refus sûr, rien créé) est repris, tout autre statut non.
+export function requeteReserverTicket(db: Pick<Db, 'insert'>, ligne: typeof tickets.$inferInsert) {
+  const dossierId = dossierDeLaDecision(ligne.decisionId);
+  return db.insert(tickets).values({ ...ligne, dossierId, statut: 'prevu' }).onConflictDoUpdate({
+    target: [tickets.commande, tickets.codeAction],
+    set: { passageId: ligne.passageId, decisionId: ligne.decisionId, dossierId, statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, creeLe: sqlBrut`now()`, resultatLe: null },
+    setWhere: eq(tickets.statut, 'echec'),
+  }).returning({ id: tickets.id });
+}
+
+export interface IssueTicket {
+  statut: 'cree' | 'ambigu' | 'echec';
+  detail?: string | null;
+  ticketFuturlog?: string | null;
+  logId?: string | null;
+}
+
+export function requeteIssueTicket(db: Pick<Db, 'update'>, id: number, issue: IssueTicket) {
+  return db.update(tickets).set({
+    statut: issue.statut, detail: issue.detail?.slice(0, 200) ?? null, ticketFuturlog: issue.ticketFuturlog ?? null, logId: issue.logId ?? null,
+    resultatLe: sqlBrut`now()`,
+  }).where(and(eq(tickets.id, id), eq(tickets.statut, 'prevu')));
+}
+
+// --- Alertes, disjoncteur, récapitulatif (docs/application.md phase 4) ---
+// Réglages : `alertes_actives` ('oui' seul ouvre l'envoi, absent = coupé) et `alertes_destinataires` (liste d'adresses de l'équipe,
+// absent ou vide = aucun envoi). Les alertes sont écrites dans `alertes` quoi qu'il arrive ; seul l'e-mail est conditionné.
+
+export const CLE_ALERTES_ACTIVES = 'alertes_actives';
+export const CLE_ALERTES_DESTINATAIRES = 'alertes_destinataires';
+const ADRESSE_ALERTE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[a-z]{2,}$/i;
+
+export interface ReglagesAlertes {
+  actives: boolean;
+  destinataires: string[];
+}
+
+// Valeur inconnue ou adresse invalide : erreur, jamais une adresse devinée.
+export function reglagesAlertesDeLignes(lignes: { cle: string; valeur: string }[]): ReglagesAlertes {
+  const par = new Map(lignes.map((l) => [l.cle, l.valeur]));
+  const actives = par.get(CLE_ALERTES_ACTIVES) ?? null;
+  if (actives !== null && actives !== 'oui' && actives !== 'non') throw new Error(`${CLE_ALERTES_ACTIVES} : valeur inconnue`);
+  const brut = (par.get(CLE_ALERTES_DESTINATAIRES) ?? '').split(/[,;\s]+/).map((a) => a.trim().toLowerCase()).filter(Boolean);
+  if (brut.some((a) => !ADRESSE_ALERTE.test(a))) throw new Error(`${CLE_ALERTES_DESTINATAIRES} : valeur invalide`);
+  return { actives: actives === 'oui', destinataires: [...new Set(brut)] };
+}
+
+export function requeteReglagesAlertes(db: Pick<Db, 'select'>) {
+  return db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres)
+    .where(inArray(parametres.cle, [CLE_ALERTES_ACTIVES, CLE_ALERTES_DESTINATAIRES]));
+}
+
+export async function lireReglagesAlertes(db: Db): Promise<ReglagesAlertes> {
+  return reglagesAlertesDeLignes(await requeteReglagesAlertes(db));
+}
+
+export interface NouvelleAlerte {
+  type: TypeAlerte;
+  flux: string | null;
+  detail: string; // codes et comptes, jamais de donnée client
+}
+
+export function requeteEcrireAlerte(db: Pick<Db, 'insert'>, a: NouvelleAlerte) {
+  return db.insert(alertes).values({ type: a.type, flux: a.flux, detail: a.detail.slice(0, 200) }).returning({ id: alertes.id });
+}
+
+// Alerte déjà écrite depuis `depuis` pour ce type, ce flux et ce détail : un relancement ne la double pas.
+export function requeteAlerteRecente(db: Pick<Db, 'select'>, a: NouvelleAlerte, depuis: Date) {
+  return db.select({ id: alertes.id }).from(alertes).where(and(
+    eq(alertes.type, a.type), eq(alertes.detail, a.detail.slice(0, 200)), a.flux === null ? isNull(alertes.flux) : eq(alertes.flux, a.flux), gte(alertes.creeLe, depuis),
+  )).limit(1);
+}
+
+export interface AlerteLue {
+  id: number;
+  creeLe: Date;
+  type: TypeAlerte;
+  flux: string | null;
+  detail: string;
+}
+
+// À envoyer : jamais envoyée, créée depuis `depuis` (une alerte restée en base pendant que l'e-mail était coupé ne part pas des jours plus tard).
+export function requeteAlertesAEnvoyer(db: Pick<Db, 'select'>, depuis: Date) {
+  return db.select({ id: alertes.id, creeLe: alertes.creeLe, type: alertes.type, flux: alertes.flux, detail: alertes.detail }).from(alertes)
+    .where(and(isNull(alertes.envoyeeLe), gte(alertes.creeLe, depuis))).orderBy(asc(alertes.id));
+}
+
+// Intention avant l'appel : posée ici, remise à null seulement par un refus sûr (requeteRendreAlertes).
+export function requeteReclamerAlertes(db: Pick<Db, 'update'>, ids: number[]) {
+  return db.update(alertes).set({ envoyeeLe: sqlBrut`now()` }).where(and(inArray(alertes.id, ids), isNull(alertes.envoyeeLe))).returning({ id: alertes.id });
+}
+
+export function requeteRendreAlertes(db: Pick<Db, 'update'>, ids: number[]) {
+  return db.update(alertes).set({ envoyeeLe: null }).where(inArray(alertes.id, ids));
+}
+
+export function requeteEcrireParametre(db: Pick<Db, 'insert'>, cle: string, valeur: string) {
+  return db.insert(parametres).values({ cle, valeur }).onConflictDoUpdate({ target: parametres.cle, set: { valeur, majLe: sqlBrut`now()` } });
+}
+
+export type EtatDisjoncteur = 'ouvert' | 'ferme';
+
+export function requeteEtatsDisjoncteur(db: Pick<Db, 'select'>) {
+  return db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres)
+    .where(inArray(parametres.cle, FLUX.map((f) => `disjoncteur_${f}`)));
+}
+
+// Absent = fermé ; valeur inconnue : erreur (comme reglagesDeLignes).
+export function etatsDisjoncteurDeLignes(lignes: { cle: string; valeur: string }[]): Record<string, EtatDisjoncteur> {
+  const par = new Map(lignes.map((l) => [l.cle, l.valeur]));
+  return Object.fromEntries(FLUX.map((f) => {
+    const v = par.get(`disjoncteur_${f}`) ?? null;
+    if (v !== null && v !== 'ouvert' && v !== 'ferme') throw new Error(`disjoncteur_${f} : valeur inconnue`);
+    return [f, v === 'ouvert' ? 'ouvert' : 'ferme'];
+  }));
+}
+
+export async function lireEtatsDisjoncteur(db: Db): Promise<Record<string, EtatDisjoncteur>> {
+  return etatsDisjoncteurDeLignes(await requeteEtatsDisjoncteur(db));
+}
+
+// Un changement d'état et son alerte dans la même transaction : jamais un flux ouvert sans trace, jamais une trace sans effet.
+export async function changerDisjoncteur(db: Db, flux: string[], etat: EtatDisjoncteur, alertesAEcrire: NouvelleAlerte[]): Promise<void> {
+  for (const f of flux) if (!FLUX.includes(f)) throw new Error('flux inconnu');
+  await db.transaction(async (tx) => {
+    for (const f of flux) await requeteEcrireParametre(tx, `disjoncteur_${f}`, etat);
+    for (const a of alertesAEcrire) await requeteEcrireAlerte(tx, a);
+  });
+}
+
+// Dernière réouverture journalisée : la fenêtre du disjoncteur repart de là (sinon les mêmes 3 jours le refermeraient aussitôt).
+// `flux` null : la dernière réouverture GLOBALE (alerte sans flux, `--fermer tous`), seule à remettre à zéro le critère global ; une clé de flux :
+// la dernière réouverture de ce flux ou globale, celle d'un autre flux ne le concerne pas.
+export function requeteDerniereFermeture(db: Pick<Db, 'select'>, flux: string | null) {
+  return db.select({ creeLe: alertes.creeLe }).from(alertes).where(and(
+    eq(alertes.type, 'disjoncteur_ferme'), flux === null ? isNull(alertes.flux) : or(isNull(alertes.flux), eq(alertes.flux, flux)),
+  )).orderBy(desc(alertes.id)).limit(1);
+}
+
+// Décisions réelles de la fenêtre (jamais un rejeu), une ligne par décision : le calcul agrège en code (quelques dizaines de lignes).
+export function requeteDecisionsDepuis(db: Pick<Db, 'select'>, depuis: Date, jusqua?: Date) {
+  return db.select({
+    route: decisions.route, codeMessage: decisions.codeMessage, motif: decisions.motif, intentionA: decisions.intentionA, intentionB: decisions.intentionB,
+    tokensEntree: decisions.tokensEntree,
+  }).from(decisions).where(and(gte(decisions.decideLe, depuis), jusqua === undefined ? undefined : lt(decisions.decideLe, jusqua), not(like(decisions.versionRouteur, REJEU))));
+}
+
+// Passages clos ou en cours, hors rejeu (les comptes d'un rejeu portent `rejeu`), les plus récents d'abord.
+export function requetePassagesDepuis(db: Pick<Db, 'select'>, depuis: Date, limite: number) {
+  return db.select({ id: passages.id, debut: passages.debut, statut: passages.statut, comptes: passages.comptes, erreur: passages.erreur }).from(passages)
+    .where(and(gte(passages.debut, depuis), sqlBrut`${passages.comptes}->>'rejeu' is null`)).orderBy(desc(passages.id)).limit(limite);
+}
+
+// Récapitulatif d'un jour : lignes de statuts et de codes seulement, sur [debut, fin).
+export function requeteJourEnvois(db: Pick<Db, 'select'>, debut: Date, fin: Date) {
+  return db.select({ statut: envois.statut }).from(envois).where(and(gte(envois.creeLe, debut), lt(envois.creeLe, fin)));
+}
+export function requeteJourBrouillons(db: Pick<Db, 'select'>, debut: Date, fin: Date) {
+  return db.select({ statut: brouillons.statut }).from(brouillons).where(and(gte(brouillons.creeLe, debut), lt(brouillons.creeLe, fin)));
+}
+export function requeteJourTickets(db: Pick<Db, 'select'>, debut: Date, fin: Date) {
+  return db.select({ statut: tickets.statut }).from(tickets).where(and(gte(tickets.creeLe, debut), lt(tickets.creeLe, fin)));
+}
+export function requeteJourTicketsSimules(db: Pick<Db, 'select'>, debut: Date, fin: Date) {
+  return db.select({ id: ticketsSimules.id }).from(ticketsSimules).where(and(gte(ticketsSimules.creeLe, debut), lt(ticketsSimules.creeLe, fin)));
+}
+export function requeteJourAlertes(db: Pick<Db, 'select'>, debut: Date, fin: Date) {
+  return db.select({ type: alertes.type }).from(alertes).where(and(gte(alertes.creeLe, debut), lt(alertes.creeLe, fin)));
 }

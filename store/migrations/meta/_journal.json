@@ -29,6 +29,41 @@
       "when": 1794385942975,
       "tag": "0003_mode_envoi",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794387924888,
+      "tag": "0004_envois_planifies",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794389718426,
+      "tag": "0005_envois_reports_prenom",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794390551926,
+      "tag": "0006_alertes",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794392239542,
+      "tag": "0007_alertes_controle_en_echec",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794393012225,
+      "tag": "0008_dossiers",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,7 @@
 // des n° de commande, des routes, des motifs (codes), des dates et des états.
 import { sql } from 'drizzle-orm';
 import {
-  boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique,
+  boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique,
 } from 'drizzle-orm/pg-core';
 import type { CodeAction, CodeMessage, EtatFil, Route } from '../core/route/types.ts';
 
@@ -68,6 +68,36 @@ export const fils = pgTable('fils', {
   check('fils_etat', sql`${t.etat} in (${liste(ETATS_FIL)})`),
 ]);
 
+// --- Dossiers (docs/application.md §3 et phase 4 bis) : le cas de support d'un client, sur un ou plusieurs fils Gmail ---
+// `demandeurHache` : HMAC à clé de l'adresse (store/db.ts, hacherDemandeur), null quand le fil n'a pas de demandeur lisible
+// (formulaire sans Reply-To, fil illisible) : un tel dossier ne fusionne jamais par clé. `commande` et `flux` : ceux de la première
+// décision qui les connaît, null tant qu'aucun fil du dossier ne les porte. `etat` : dernier état d'un fil du dossier (EtatFil).
+// `majLe` : dernier message rattaché ; `closLe` : clôture (état CLOS, ou N jours sans message, store/dossiers.ts). Aucun texte client.
+export const dossiers = pgTable('dossiers', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  demandeurHache: text('demandeur_hache'),
+  commande: text('commande'), // '#15400'
+  flux: text('flux'), // clé de flux (`flux_1`, `precision`)
+  etat: text('etat').$type<EtatFil>().notNull().default('NOUVEAU'),
+  ouvertLe: instant('ouvert_le').notNull().defaultNow(),
+  majLe: instant('maj_le').notNull().defaultNow(),
+  closLe: instant('clos_le'),
+}, (t) => [
+  check('dossiers_etat', sql`${t.etat} in (${liste(ETATS_FIL)})`),
+  index('dossiers_demandeur').on(t.demandeurHache),
+  index('dossiers_commande').on(t.commande),
+]);
+
+// Un dossier couvre plusieurs fils (doublon_rattache, R11 f) ; un fil qui reprend après la clôture de son dossier en ouvre un autre,
+// donc `filId` seul n'est pas unique : le dossier courant d'un fil est son plus récent.
+export const dossiersFils = pgTable('dossiers_fils', {
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  filId: text('fil_id').notNull().references(() => fils.id),
+}, (t) => [
+  primaryKey({ columns: [t.dossierId, t.filId] }),
+  index('dossiers_fils_fil').on(t.filId),
+]);
+
 // Une décision du routeur par (message Gmail, version du routeur) : le rejeu du même message avec la même version
 // remplace la ligne au lieu de la dupliquer. `demandeurHache` : HMAC à clé de l'adresse du demandeur
 // (store/db.ts, hacherDemandeur ; la clé SAV_CLE_HACHAGE n'est jamais en base), jamais l'adresse ; `numerosExtraits` : n° lus dans le fil ('#15400'), quelle que soit l'étape de sortie (R4, R11 f).
@@ -95,12 +125,14 @@ export const decisions = pgTable('decisions', {
   intentionB: text('intention_b'),
   tokensEntree: integer('tokens_entree'),
   tokensSortie: integer('tokens_sortie'),
+  dossierId: integer('dossier_id').references(() => dossiers.id), // null : décision d'un rejeu, ou d'avant les dossiers
   decideLe: instant('decide_le').notNull().defaultNow(),
 }, (t) => [
   unique('decisions_message_version').on(t.messageGmail, t.versionRouteur),
   index('decisions_fil').on(t.filId),
   index('decisions_passage').on(t.passageId),
   index('decisions_demandeur').on(t.demandeurHache),
+  index('decisions_dossier').on(t.dossierId),
 ]);
 
 // Une ligne par commande. `etatDepuis` : première vue de l'état courant (donne immobileJO) ;
@@ -194,16 +226,22 @@ export const ticketsTest = pgTable('tickets_test', {
   check('tickets_test_statut_court', sql`char_length(${t.statutConstate}) <= 200`),
 ]);
 
-// --- Écritures réelles (phase 1 : tables et lectures seulement ; aucun écrivain encore, docs/application.md §2) ---
-// Écriture avant appel (C16, §6) : la ligne `prevu` est posée avant l'appel, puis passe à son issue. `ambigu` : appel parti sans
-// réponse sûre, jamais rejoué. `echec` : refus sûr de l'API, rien n'est parti. `detail` : code court, jamais de texte client.
-export const STATUTS_ENVOI = ['prevu', 'envoye', 'ambigu', 'echec'] as const;
+// --- Écritures réelles (docs/application.md §2, phase 3 : seul écrivain, jobs/actions.ts) ---
+// `planifie` : décision d'envoyer, rien d'écrit dehors (au_plus_tot). Écriture avant appel (C16, §6) : la ligne `prevu` est posée
+// avant l'appel, puis passe à son issue. `ambigu` : appel parti sans réponse sûre, jamais rejoué (réconcilié par la recherche de notre
+// Message-ID dans le fil). `echec` : refus sûr de l'API, rien n'est parti, pas de réessai. `annule` : un message est arrivé dans le fil
+// après la décision, ou l'envoi est devenu caduc (T1 après 16 h 30, destinataire refusé), rien n'est parti. `detail` : code court,
+// jamais de texte client.
+export const STATUTS_ENVOI = ['planifie', 'prevu', 'envoye', 'ambigu', 'echec', 'annule'] as const;
 export type StatutEnvoi = (typeof STATUTS_ENVOI)[number];
 
 // Un envoi réel d'un modèle client dans un fil Gmail. `messageGmail` : message client auquel on répond ; `messageId` : Message-ID
 // RFC choisi par nous avant l'appel (C16) ; `gmailMessageId` : id rendu par Gmail. `empreinte` : HMAC à clé du corps, comme
 // brouillons. `demandeurHache` et `commande` (n° retenu, null pour T9 sans n°) : R4 et le doublon 7 jours par (demandeur, commande).
-// Une intention par fil et modèle (C16) : un second T6 dans le même fil est refusé par la base.
+// Une intention par fil et modèle (C16) : un second T6 dans le même fil est refusé par la base ; seule une ligne `planifie` ou
+// `annule` est reprise par une nouvelle décision du fil (store/db.ts, requetePlanifierEnvoi). `auPlusTot` : instant de l'envoi au
+// plus tôt (sortie.envoiAuPlusTot). `transporteur` et `colis` : code CarrierCode et nombre de colis de la décision (variables de T7,
+// jamais un texte client) ; le prénom n'est pas gardé, il est relu dans Shopify à l'envoi (décision.prenom_present).
 export const envois = pgTable('envois', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   passageId: integer('passage_id').notNull().references(() => passages.id),
@@ -219,6 +257,12 @@ export const envois = pgTable('envois', {
   empreinte: text('empreinte'),
   demandeurHache: text('demandeur_hache'),
   commande: text('commande'), // '#15400'
+  auPlusTot: instant('au_plus_tot'),
+  transporteur: text('transporteur'),
+  colis: integer('colis'),
+  reports: integer('reports').notNull().default(0), // reports dus à C1 (interrupteur, envoi_actif, mode du flux, disjoncteur) : 2 au plus, puis exception
+  prenomHache: text('prenom_hache'), // HMAC du prénom jugé sûr à la décision : un prénom relu différent à l'envoi annule (jamais le prénom)
+  dossierId: integer('dossier_id').references(() => dossiers.id), // dossier de la décision (store/db.ts, requetePlanifierEnvoi)
   creeLe: instant('cree_le').notNull().defaultNow(),
   envoyeLe: instant('envoye_le'),
 }, (t) => [
@@ -227,6 +271,7 @@ export const envois = pgTable('envois', {
   check('envois_detail_court', sql`char_length(${t.detail}) <= 200`),
   index('envois_demandeur').on(t.demandeurHache),
   index('envois_commande').on(t.commande),
+  index('envois_dossier').on(t.dossierId),
 ]);
 
 export const STATUTS_TICKET = ['prevu', 'cree', 'ambigu', 'echec'] as const;
@@ -245,11 +290,37 @@ export const tickets = pgTable('tickets', {
   logId: text('log_id'),
   statut: text('statut').$type<StatutTicket>().notNull().default('prevu'),
   detail: text('detail'),
+  dossierId: integer('dossier_id').references(() => dossiers.id), // dossier de la décision (store/db.ts, requeteReserverTicket)
   creeLe: instant('cree_le').notNull().defaultNow(),
   resultatLe: instant('resultat_le'),
 }, (t) => [
   unique('tickets_commande_code').on(t.commande, t.codeAction),
+  index('tickets_dossier').on(t.dossierId),
   check('tickets_statut', sql`${t.statut} in (${liste(STATUTS_TICKET)})`),
   check('tickets_code_action', sql`${t.codeAction} in (${liste(CODES_TICKET)})`),
   check('tickets_detail_court', sql`char_length(${t.detail}) <= 200`),
+]);
+
+// --- Alertes (docs/application.md phase 4, docs/routage.md §8.3, §8.4, R15 d) ---
+// Journal des alertes : TOUTE alerte y est écrite, même quand l'e-mail est coupé (l'application lira cette table). `type` : liste
+// fermée. `flux` : clé de flux (`flux_1`, `precision`), null pour une alerte globale. `detail` : codes et comptes seulement, jamais
+// de donnée client. `envoyeeLe` : posé AVANT l'appel Gmail (jobs/actions.ts, diffuserAlertes) ; remis à null seulement sur un refus
+// sûr, jamais sur une issue ambiguë (jamais renvoyé). `acquitteeLe` : acquittement par l'équipe (application, phase 5).
+export const TYPES_ALERTE = [
+  'disjoncteur_ouvert', 'disjoncteur_ouvert_manuel', 'disjoncteur_ferme', 'passage_manquant', 'controle_en_echec',
+] as const;
+export type TypeAlerte = (typeof TYPES_ALERTE)[number];
+
+export const alertes = pgTable('alertes', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  type: text('type').$type<TypeAlerte>().notNull(),
+  flux: text('flux'),
+  detail: text('detail').notNull(),
+  envoyeeLe: instant('envoyee_le'),
+  acquitteeLe: instant('acquittee_le'),
+}, (t) => [
+  check('alertes_type', sql`${t.type} in (${liste(TYPES_ALERTE)})`),
+  check('alertes_detail_court', sql`char_length(${t.detail}) <= 200`),
+  index('alertes_cree_le').on(t.creeLe),
 ]);

@@ -1,0 +1,71 @@
+# Veille et récapitulatif du service, jours ouvrés (docs/routage.md R15 d, docs/application.md phase 4).
+#  - Veille à 16 h 20, heure de Paris : alerte si le passage de 11 h ou de 16 h n'a pas réussi (jobs/veille.ts).
+#  - Récapitulatif à 17 h 45, heure de Paris : comptes seuls du jour (jobs/recapitulatif.ts).
+# Le cron de GitHub est en UTC : deux crons par heure visée (été et hiver) ; chaque CLI ne garde que l'exécution qui tombe à 16 h (veille)
+# ou à 17 h (récapitulatif), à Paris. La planification peut être retardée par GitHub, et ce contrôle tourne sur le même planificateur que
+# le passage (R15 d demande un contrôle indépendant : question 27). Alertes et récapitulatif : toujours dans la base (table alertes) et
+# GITHUB_STEP_SUMMARY ; l'e-mail ne part que si alertes_actives = oui et alertes_destinataires est renseigné (jobs/actions.ts).
+# Journaux : comptes et codes seulement (lisibles par tous si le dépôt est public).
+name: Veille et récapitulatif
+
+on:
+  schedule:
+    - cron: '20 14,15 * * 1-5'
+    - cron: '45 15,16 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Passer outre le filtre horaire (16 h pour la veille, 17 h pour le récapitulatif, heure de Paris)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Pas de file d'attente derrière un passage : la veille lit la base, elle ne prend jamais le verrou du passage.
+concurrency:
+  group: veille
+  cancel-in-progress: false
+
+jobs:
+  veille:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '20 14,15 * * 1-5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '25.9.0'
+          cache: npm
+      - run: npm ci
+      - name: Veille du passage
+        run: node jobs/veille.ts
+        env:
+          VEILLE_FORCE: ${{ inputs.force == true }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+
+  recapitulatif:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '45 15,16 * * 1-5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '25.9.0'
+          cache: npm
+      - run: npm ci
+      - name: Récapitulatif du jour
+        run: node jobs/recapitulatif.ts
+        env:
+          VEILLE_FORCE: ${{ inputs.force == true }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}

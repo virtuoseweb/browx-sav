@@ -48,7 +48,7 @@ export interface OutilsBrouillons {
 }
 
 // N° du cas : celui retenu par le routeur, sinon celui du dossier (F2, F3 d'un dossier validé).
-const numeroDuCas = (c: ContexteDecision): string | null => c.sortie.diagnostic.numeroRetenu ?? c.entree?.fil.numeroDossier ?? null;
+export const numeroDuCas = (c: ContexteDecision): string | null => c.sortie.diagnostic.numeroRetenu ?? c.entree?.fil.numeroDossier ?? null;
 
 export function variablesMessage(c: ContexteDecision): VariablesMessage {
   return {

@@ -1,0 +1,133 @@
+// Veille du passage manquant (docs/routage.md R15 d, §6, §8.4) : `node --env-file=.env jobs/veille.ts [--force]`, lancé par
+// .github/workflows/veille.yml à 16 h 20 (Paris, jours ouvrés). Pour chaque créneau du jour (11 h, 16 h) dont l'heure de contrôle (début + 20 min)
+// est passée : aucun passage RÉUSSI démarré dans [début - 10 min, début + 2 h] = alerte `passage_manquant` (absent, non terminé ou
+// en échec ; interrupteur d'arrêt actif noté dans le détail, car un passage arrêté par l'interrupteur n'écrit aucune ligne). L'alerte est
+// écrite dans `alertes` quoi qu'il arrive, résumée dans GITHUB_STEP_SUMMARY ; l'e-mail ne part que par jobs/actions.ts (alertes_actives,
+// alertes_destinataires). Un même créneau n'alerte qu'une fois sur 12 h (relancement manuel du workflow). Aucune donnée client.
+// Code de sortie : 0 (une alerte n'est pas une panne de la veille) ; 1 configuration ou base en échec.
+// Limites : la veille tourne sur le même planificateur GitHub que le passage (R15 d demande un contrôle indépendant, question 27) ;
+// un passage de 16 h encore en cours à 16 h 20 est signalé « non terminé » comme la spec le demande (durée maximale 20 minutes).
+import { instantParis, partiesParis } from '../core/route/calendrier.ts';
+import { erreurCourte, exigerTables, lireInterrupteur, ouvrir, requeteAlerteRecente, requeteEcrireAlerte, requetePassagesDepuis } from '../store/db.ts';
+import type { Db, NouvelleAlerte } from '../store/db.ts';
+import { accesDiffusion, diffuserAlertes, diffusionReelle } from './actions.ts';
+import { ecrireResume } from './resume.ts';
+
+export const CRENEAUX_PASSAGE = [{ nom: '11h', heure: 11 }, { nom: '16h', heure: 16 }] as const;
+export const CONTROLE_APRES_MIN = 20; // 16 h 20 pour le créneau de 16 h
+export const TOLERANCE_AVANT_MIN = 10;
+export const FENETRE_CRENEAU_MIN = 120;
+export const REPETITION_ALERTE_HEURES = 12;
+const MIN_MS = 60_000;
+
+export interface Creneau {
+  nom: string;
+  debut: Date;
+}
+
+// Créneaux du jour (heure de Paris, lundi à vendredi) dont l'heure de contrôle est passée.
+export function creneauxAttendus(maintenant: Date): Creneau[] {
+  const p = partiesParis(maintenant);
+  if (p.jourSemaine < 1 || p.jourSemaine > 5) return [];
+  return CRENEAUX_PASSAGE.map((c) => ({ nom: c.nom, debut: instantParis(p.annee, p.mois, p.jour, c.heure, 0) }))
+    .filter((c) => maintenant.getTime() >= c.debut.getTime() + CONTROLE_APRES_MIN * MIN_MS);
+}
+
+export interface PassageVeille {
+  debut: Date;
+  statut: 'en_cours' | 'reussi' | 'echec';
+}
+
+// null : un passage réussi couvre le créneau. Sinon l'alerte, avec l'état du dernier passage du créneau.
+export function verifierCreneau(c: Creneau, passages: PassageVeille[], interrupteur: boolean): NouvelleAlerte | null {
+  const du = passages.filter((p) => p.debut.getTime() >= c.debut.getTime() - TOLERANCE_AVANT_MIN * MIN_MS
+    && p.debut.getTime() < c.debut.getTime() + FENETRE_CRENEAU_MIN * MIN_MS);
+  if (du.some((p) => p.statut === 'reussi')) return null;
+  const dernier = [...du].sort((a, b) => b.debut.getTime() - a.debut.getTime())[0];
+  const etat = dernier === undefined ? 'absent' : dernier.statut === 'en_cours' ? 'non termine' : 'en echec';
+  return { type: 'passage_manquant', flux: null, detail: `creneau ${c.nom} ${etat}${interrupteur ? ', interrupteur d\'arret actif' : ''}` };
+}
+
+export interface DepotVeille {
+  passagesDepuis(depuis: Date): Promise<PassageVeille[]>;
+  interrupteur(): Promise<boolean>;
+  dejaAlerte(a: NouvelleAlerte, depuis: Date): Promise<boolean>;
+  ecrire(a: NouvelleAlerte): Promise<void>;
+}
+
+// Contrôle de tous les créneaux dus ; rend les alertes écrites (jamais une déjà écrite pour ce créneau depuis 12 h).
+export async function veiller(depot: DepotVeille, maintenant: Date): Promise<NouvelleAlerte[]> {
+  const creneaux = creneauxAttendus(maintenant);
+  if (creneaux.length === 0) return [];
+  const premier = Math.min(...creneaux.map((c) => c.debut.getTime())) - TOLERANCE_AVANT_MIN * MIN_MS;
+  const passages = await depot.passagesDepuis(new Date(premier));
+  const interrupteur = await depot.interrupteur();
+  const ecrites: NouvelleAlerte[] = [];
+  for (const c of creneaux) {
+    const a = verifierCreneau(c, passages, interrupteur);
+    if (a === null) continue;
+    if (await depot.dejaAlerte(a, new Date(maintenant.getTime() - REPETITION_ALERTE_HEURES * 3_600_000))) continue;
+    await depot.ecrire(a);
+    ecrites.push(a);
+  }
+  return ecrites;
+}
+
+export function depotVeilleReel(db: Db): DepotVeille {
+  return {
+    async passagesDepuis(depuis) {
+      return (await requetePassagesDepuis(db, depuis, 50)) as PassageVeille[];
+    },
+    interrupteur: () => lireInterrupteur(db),
+    async dejaAlerte(a, depuis) {
+      return (await requeteAlerteRecente(db, a, depuis)).length > 0;
+    },
+    async ecrire(a) {
+      await requeteEcrireAlerte(db, a);
+    },
+  };
+}
+
+// Le cron GitHub est en UTC : deux crons (14 h 20 et 15 h 20 UTC), seul celui qui tombe à 16 h Paris contrôle.
+export const heureDeVeille = (maintenant: Date): boolean => partiesParis(maintenant).heure === 16;
+
+async function main(argv: string[]): Promise<number> {
+  const maintenant = new Date();
+  const force = argv.includes('--force') || process.env.VEILLE_FORCE === 'true';
+  if (!heureDeVeille(maintenant) && !force) {
+    console.log('hors heure de veille (16 h, heure de Paris) : aucun contrôle');
+    return 0;
+  }
+  if (!process.env.DATABASE_URL?.trim()) throw new Error('variables manquantes : DATABASE_URL');
+  const base = ouvrir(process.env.DATABASE_URL);
+  try {
+    await exigerTables(base.sql, ['alertes', 'passages', 'parametres']);
+    const ecrites = await veiller(depotVeilleReel(base.db), maintenant);
+    const lignes = ecrites.length === 0 ? ['Veille : aucun passage manquant.'] : ecrites.map((a) => `Passage manquant : ${a.detail}.`);
+    for (const l of lignes) console.log(l);
+    ecrireResume(`## Veille du passage\n\n${lignes.map((l) => `- ${l}`).join('\n')}\n`);
+    // Diffusion même sans nouvelle alerte : une alerte réclamée à tort ou refusée plus tôt reste à envoyer. Ne lève pas pour la veille.
+    try {
+      const d = diffusionReelle(base.db, accesDiffusion(process.env));
+      console.log(`alertes : ${await diffuserAlertes(d.depot, d.outils)}`);
+    } catch (e) {
+      console.error(`alertes : diffusion en échec (${erreurCourte(e)})`);
+    }
+    return 0;
+  } finally {
+    await base.fermer();
+  }
+}
+
+if (import.meta.main) {
+  main(process.argv.slice(2)).then(
+    (code) => {
+      process.exitCode = code;
+    },
+    (e: unknown) => {
+      const notre = e instanceof Error && /^(variables manquantes|tables absentes)/.test(e.message);
+      console.error(`Erreur : ${notre ? (e as Error).message : erreurCourte(e)}`);
+      process.exitCode = 1;
+    },
+  );
+}

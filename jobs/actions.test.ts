@@ -1,0 +1,1216 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { ErreurGmail } from '../connectors/gmail.ts';
+import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
+import { ErreurAuthFuturlog, ErreurFuturlog } from '../connectors/futurlog.ts';
+import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
+import { envoyerMessage } from '../connectors/gmail-envoi.ts';
+import type { DemandeEnvoi } from '../connectors/gmail-envoi.ts';
+import type { DemandeTicket } from '../connectors/futurlog-support.ts';
+import { rendreMessage } from '../core/modeles.ts';
+import type { CodeAction, CodeMessage, Sortie } from '../core/route/types.ts';
+import { hmac } from '../core/hachage.ts';
+import { ENVOIS_LUS, hacherDemandeur, ligneDecision, reglagesDeLignes, resumerEnvoisDuFil } from '../store/db.ts';
+import type { IssueEnvoi, IssueTicket, LigneEnvoi } from '../store/db.ts';
+import type { StatutEnvoi, StatutTicket } from '../store/schema.ts';
+import { ENVOI_PERIME_JOURS, REPORTS_MAX, creerEcriture, decisionException, depotReel, ordreEnvois, reglagesOuverts } from './actions.ts';
+import { decisions as decisionsTable, fils as filsTable } from '../store/schema.ts';
+import type { DepotEcriture, Ecriture, ExceptionEnvoi, LigneDue, OutilsEcriture } from './actions.ts';
+import type { ContexteDecision } from './passage.ts';
+
+process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
+
+// Adresses fictives seulement. Mardi 10 novembre 2026 : Paris = UTC+1, fenêtre d'envoi 10 h 30 à 17 h 30 = 09:30Z à 16:30Z.
+const BOITE = 'sav@boite.test';
+const CLIENTE = 'cliente@exemple.test';
+const PARIS_11H = new Date('2026-11-10T10:00:00Z');
+const PARIS_1631 = new Date('2026-11-10T15:31:00Z');
+const PARIS_1745 = new Date('2026-11-10T16:45:00Z');
+const AU_PLUS_TOT = '2026-11-10T09:30:00.000Z';
+
+// --- Doublures : un dépôt en mémoire qui rejoue les contraintes de store/db.ts, des outils qui consignent leurs appels ---
+
+interface LigneTest extends LigneEnvoi {
+  id: number;
+  statut: StatutEnvoi;
+  detail: string | null;
+  gmailMessageId: string | null;
+  empreinte: string | null;
+  route: string;
+  actions: CodeAction[];
+  variante: string | null;
+  prenomPresent: boolean;
+  reports: number;
+}
+interface TicketTest {
+  id: number;
+  commande: string;
+  codeAction: 'F1';
+  statut: StatutTicket;
+  detail: string | null;
+  ticketFuturlog: string | null;
+  logId: string | null;
+}
+interface DecisionTest {
+  route: string;
+  actions: CodeAction[];
+  variante: string | null;
+  prenomPresent: boolean;
+}
+
+interface Monde {
+  ecriture: Ecriture;
+  depot: DepotEcriture;
+  outils: OutilsEcriture;
+  envois: LigneTest[];
+  tickets: TicketTest[];
+  exceptions: ExceptionEnvoi[]; // une par clé (la décision `exception` est rejouable : même clé, même ligne)
+  params: Map<string, string>; // la table parametres : les réglages sont relus par le vrai reglagesDeLignes
+  appels: string[]; // ordre des appels dehors et des écritures de planification
+  envoyes: DemandeEnvoi[];
+  ticketsCrees: DemandeTicket[];
+  fils: Record<string, FilGmail>;
+  prenoms: Map<string, string | null>;
+  horloge: { now: Date; suite: Date[] }; // `suite` : instants rendus d'abord, un par appel (le temps passe pendant le passage)
+  surEnvoi: { f: (d: DemandeEnvoi, n: number) => Promise<{ id: string; threadId: string | null }> };
+  surTicket: { f: (d: DemandeTicket) => Promise<{ ticket: string; logId: number | null }> };
+  planifier(c: ContexteDecision): Promise<void>;
+  suivant(): Ecriture;
+}
+
+const REGLAGES_OUVERTS: [string, string][] = [
+  ['envoi_actif', 'oui'], ['mode_flux_1', 'envoi'], ['mode_flux_2', 'envoi'], ['mode_flux_3', 'envoi'], ['mode_flux_4', 'envoi'], ['mode_precision', 'envoi'],
+];
+
+function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'envoi'; params?: [string, string][]; maintenant?: Date } = {}): Monde {
+  const envois: LigneTest[] = [];
+  const tickets: TicketTest[] = [];
+  const exceptions: ExceptionEnvoi[] = [];
+  const decisions = new Map<number, DecisionTest>();
+  const params = new Map<string, string>(o.params ?? REGLAGES_OUVERTS);
+  const appels: string[] = [];
+  const envoyes: DemandeEnvoi[] = [];
+  const ticketsCrees: DemandeTicket[] = [];
+  const horloge = { now: o.maintenant ?? PARIS_11H, suite: [] as Date[] };
+  const m: Monde = {
+    envois, tickets, exceptions, params, appels, envoyes, ticketsCrees, fils: {}, prenoms: new Map(), horloge, ecriture: null as never,
+    suivant: () => creerEcriture({ depot: m.depot, outils: m.outils, boite: BOITE, plafond: o.plafond ?? 10, passageMode: o.passageMode ?? 'envoi', journal: () => {} }),
+    depot: null as never, outils: null as never,
+    surEnvoi: { f: async (_d, n) => ({ id: `g${n}`, threadId: null }) },
+    surTicket: { f: async () => ({ ticket: '106700', logId: 9 }) },
+    planifier: async (c) => {
+      decisions.set(c.decisionId, { route: c.sortie.route, actions: c.sortie.actions, variante: c.sortie.variante, prenomPresent: c.sortie.prenom !== null });
+      await m.ecriture.apresDecision(c);
+    },
+  };
+  let seq = 0;
+  const depot: DepotEcriture = {
+    async planifier(l) {
+      appels.push('planifier');
+      const d = decisions.get(l.decisionId)!;
+      const existante = envois.find((e) => e.filId === l.filId && e.codeMessage === l.codeMessage);
+      const champs = { ...l, route: d.route, actions: d.actions, variante: d.variante, prenomPresent: d.prenomPresent, reports: 0, detail: null, gmailMessageId: null, empreinte: null };
+      if (!existante) {
+        envois.push({ ...champs, id: ++seq, statut: 'planifie' } as LigneTest);
+        return seq;
+      }
+      if (existante.statut !== 'planifie' && existante.statut !== 'annule') return null; // prevu, envoye, ambigu, echec : jamais repris
+      Object.assign(existante, champs, { statut: 'planifie' });
+      return existante.id;
+    },
+    async dus(maintenant) {
+      return envois.filter((e) => e.statut === 'planifie' && e.auPlusTot! <= maintenant).map((e) => ({ ...e, auPlusTot: e.auPlusTot! }) as LigneDue);
+    },
+    // Le vrai reglagesDeLignes lit les lignes de la table : la doublure ne recopie aucune règle de décision.
+    reglages: async (flux) => reglagesDeLignes(flux, [...params].map(([cle, valeur]) => ({ cle, valeur }))),
+    async nosDuFil(filId) {
+      return resumerEnvoisDuFil(envois.filter((e) => e.filId === filId && (ENVOIS_LUS as readonly string[]).includes(e.statut))
+        .map((e) => ({ codeMessage: e.codeMessage, statut: e.statut, le: new Date(), messageId: e.messageId, gmailMessageId: e.gmailMessageId }))).nos;
+    },
+    async marquerPrevu(id, empreinte) {
+      const e = envois.find((x) => x.id === id);
+      if (e?.statut !== 'planifie') return false;
+      Object.assign(e, { statut: 'prevu', empreinte });
+      return true;
+    },
+    async annuler(id, detail) {
+      const e = envois.find((x) => x.id === id);
+      if (e?.statut === 'planifie') Object.assign(e, { statut: 'annule', detail });
+    },
+    async reporter(id) {
+      const e = envois.find((x) => x.id === id);
+      if (e?.statut !== 'planifie') return 0;
+      return ++e.reports;
+    },
+    async exception(e) {
+      const i = exceptions.findIndex((x) => x.cle === e.cle);
+      if (i < 0) exceptions.push(e);
+      else exceptions[i] = e;
+    },
+    async issue(id, issue: IssueEnvoi, depuis = ['prevu', 'ambigu']) {
+      const e = envois.find((x) => x.id === id);
+      if (e && depuis.includes(e.statut)) Object.assign(e, { statut: issue.statut, detail: issue.detail ?? null, gmailMessageId: issue.gmailMessageId ?? null });
+    },
+    async aReconcilier() {
+      return envois.filter((e) => e.statut === 'prevu' || e.statut === 'ambigu').map((e) => ({ id: e.id, filId: e.filId, statut: e.statut, messageId: e.messageId, actions: e.actions }));
+    },
+    async reserverTicket(l) {
+      const t = tickets.find((x) => x.commande === l.commande && x.codeAction === l.codeAction);
+      if (t && t.statut !== 'echec') return null;
+      if (t) return Object.assign(t, { statut: 'prevu', detail: null, ticketFuturlog: null, logId: null }).id;
+      tickets.push({ id: tickets.length + 1, commande: l.commande, codeAction: 'F1', statut: 'prevu', detail: null, ticketFuturlog: null, logId: null });
+      return tickets.length;
+    },
+    async issueTicket(id, issue: IssueTicket) {
+      const t = tickets.find((x) => x.id === id);
+      if (t?.statut === 'prevu') Object.assign(t, { statut: issue.statut, detail: issue.detail ?? null, ticketFuturlog: issue.ticketFuturlog ?? null, logId: issue.logId ?? null });
+    },
+  };
+  const outils: OutilsEcriture = {
+    lireFil: async (id) => {
+      appels.push('lireFil');
+      if (!m.fils[id]) throw new ErreurGmail(404, 'absent', 'notFound');
+      return m.fils[id]!;
+    },
+    async envoyer(d) {
+      // Invariants vérifiés à chaque appel réel : intention écrite avant l'appel (C16), jamais notre boîte, aucune bannière de test.
+      const ligne = envois.find((e) => e.messageId === d.messageId)!;
+      assert.equal(ligne.statut, 'prevu', 'la ligne est prevu AVANT l\'appel');
+      assert.match(ligne.empreinte ?? '', /^[0-9a-f]{64}$/);
+      assert.notEqual(d.destinataire.toLowerCase(), BOITE, 'le destinataire n\'est jamais notre boîte');
+      assert.doesNotMatch(d.texte, /TEST|BROUILLON|NE PAS ENVOYER/);
+      envoyes.push(d);
+      appels.push(`envoyer:${ligne.codeMessage}`);
+      return m.surEnvoi.f(d, envoyes.length);
+    },
+    prenom: async (commande) => m.prenoms.get(commande) ?? null,
+    async creerTicket(d) {
+      assert.equal(tickets.at(-1)?.statut, 'prevu', 'la ligne ticket est prevu AVANT l\'appel');
+      ticketsCrees.push(d);
+      appels.push('creerTicket');
+      return m.surTicket.f(d);
+    },
+    horloge: () => horloge.suite.shift() ?? horloge.now,
+  };
+  m.depot = depot;
+  m.outils = outils;
+  m.ecriture = creerEcriture({ depot, outils, boite: BOITE, plafond: o.plafond ?? 10, passageMode: o.passageMode ?? 'envoi', journal: () => {} });
+  return m;
+}
+
+const message = (p: { id: string; de?: string; date?: string; entetes?: Record<string, string>; labelIds?: string[]; repondreA?: string; objet?: string }): MessageGmail => ({
+  id: p.id, labelIds: p.labelIds ?? [], date: Date.parse(p.date ?? '2026-11-10T07:00:00Z'), entetes: p.entetes ?? { 'message-id': `<${p.id}@exemple.test>` },
+  de: { nom: 'Cliente', adresse: p.de ?? CLIENTE }, repondreA: p.repondreA ? { nom: '', adresse: p.repondreA } : null, a: [], objet: p.objet ?? 'Ma commande',
+  texte: 'Bonjour, où est ma commande ?', piecesJointes: false,
+});
+const filClient = (filId: string, plus: MessageGmail[] = [], client: Partial<Parameters<typeof message>[0]> = {}): FilGmail =>
+  ({ id: filId, messages: [message({ id: `${filId}-c1`, ...client }), ...plus] });
+
+const diagnostic = (numeroRetenu: string | null): Sortie['diagnostic'] => ({
+  etape: 'x', sansClassifieur: false, numerosStricts: [], numeroRetenu, numeroFaible: false, familles: [], signaux: [], identiteConfirmee: null,
+});
+const ROUTES: Record<string, string> = { T1: 'flux_1_A2', T2: 'flux_1_C', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'modele_brow_x', T7: 'flux_4', T8: 'flux_4', T9: 'modele_brow_x' };
+const sortie = (code: CodeMessage, p: Partial<Sortie> = {}): Sortie => ({
+  route: ROUTES[code]! as Sortie['route'], routeAujourdhui: ROUTES[code]! as Sortie['route'], modele: 'x', codeMessage: code, actions: [], urgente: false,
+  motif: 'm', regle: 'r', prenom: null, variante: null, envoiAuPlusTot: AU_PLUS_TOT, diagnostic: diagnostic(code === 'T3' || code === 'T2' ? '#15400' : null), ...p,
+});
+
+let decisionId = 0;
+const contexte = (filId: string, s: Sortie, p: Partial<ContexteDecision> = {}): ContexteDecision => ({
+  passageId: 7, mode: 'envoi', filId, messageGmail: `${filId}-c1`, decisionId: ++decisionId, rejeu: false, demandeurHache: hacherDemandeur(CLIENTE),
+  entree: null, sortie: s, commande: null, expeditions: [], ...p,
+});
+
+// Une décision d'envoi d'un fil, planifiée par le vrai planificateur, le fil client lisible.
+async function planifie(w: Monde, filId: string, code: CodeMessage = 'T6', p: { sortie?: Partial<Sortie>; fil?: FilGmail } = {}): Promise<LigneTest> {
+  w.fils[filId] = p.fil ?? filClient(filId);
+  await w.planifier(contexte(filId, sortie(code, p.sortie)));
+  return w.envois.find((e) => e.filId === filId && e.codeMessage === code)!;
+}
+
+const corpsDe = (code: CodeMessage, v: Parameters<typeof rendreMessage>[1] = {}): string => rendreMessage(code, v).corps;
+
+// --- 1. Planification ---
+
+describe('planification à la décision : une ligne planifie, rien d\'écrit dehors', () => {
+  it('mode effectif envoi, message non bloqué : ligne planifie (au_plus_tot, Message-ID du domaine de la boîte, demandeur haché), aucun appel dehors', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    assert.deepEqual([l.statut, l.codeMessage, l.filId, l.messageGmail, l.modele, l.commande], ['planifie', 'T6', 'f1', 'f1-c1', 'client-livre-non-recu-numero.fr.md', null]);
+    assert.equal(l.auPlusTot!.toISOString(), AU_PLUS_TOT);
+    assert.match(l.messageId, /^<sav-[0-9a-f-]{36}@boite\.test>$/);
+    assert.equal(l.demandeurHache, hacherDemandeur(CLIENTE));
+    assert.deepEqual(w.appels, ['planifier']);
+    assert.equal(w.envoyes.length, 0);
+    assert.equal(w.ecriture.comptes.envoi_planifie, 1);
+  });
+
+  it('T1 du flux_1 : transporteur et nombre de colis de la décision gardés (variables de T7), commande du cas', async () => {
+    const w = monde();
+    const s = sortie('T7', { diagnostic: diagnostic('#15400') });
+    w.fils.f7 = filClient('f7');
+    await w.planifier(contexte('f7', s, { commande: { carrierCode: 'CPR_STD', etatsColis: [90] } as ContexteDecision['commande'] }));
+    assert.deepEqual([w.envois[0]!.codeMessage, w.envois[0]!.commande, w.envois[0]!.transporteur, w.envois[0]!.colis], ['T7', '#15400', 'CPR_STD', 1]);
+  });
+
+  it('rien n\'est planifié : mode effectif autre qu\'envoi, décision bloquée aujourd\'hui (T2, T4, T9), code absent, route sans flux, pas d\'échéance', async () => {
+    const w = monde();
+    w.fils.f = filClient('f');
+    const essais: [string, ContexteDecision][] = [
+      ['mode brouillon', contexte('f', sortie('T6'), { mode: 'brouillon' })],
+      ['mode ombre', contexte('f', sortie('T6'), { mode: 'ombre' })],
+      ['T2 bloqué', contexte('f', sortie('T2', { routeAujourdhui: 'exception' }))],
+      ['T4 bloqué', contexte('f', sortie('T4', { routeAujourdhui: 'exception' }))],
+      ['T9 bloqué', contexte('f', sortie('T9', { routeAujourdhui: 'exception' }))],
+      ['sans code', contexte('f', sortie('T6', { codeMessage: null }))],
+      ['route exception', contexte('f', sortie('T6', { route: 'exception', routeAujourdhui: 'exception' }))],
+      ['sans échéance', contexte('f', sortie('T6', { envoiAuPlusTot: null }))],
+    ];
+    for (const [nom, c] of essais) {
+      await w.ecriture.apresDecision(c);
+      assert.deepEqual(w.envois, [], nom);
+    }
+    assert.deepEqual(w.appels, []);
+  });
+
+  it('jamais en rejeu : refus explicite, aucune ligne, aucun ticket, aucun appel', async () => {
+    const w = monde();
+    w.fils.f = filClient('f');
+    await w.ecriture.apresDecision(contexte('f', sortie('T6'), { rejeu: true }));
+    await w.ecriture.apresDecision(contexte('f', sortie('T2', { actions: ['F1'] }), { rejeu: true }));
+    assert.deepEqual([w.envois, w.tickets, w.appels], [[], [], []]);
+    assert.equal(w.ecriture.comptes.envoi_refuse_rejeu, 2);
+  });
+
+  it('rendu impossible dès la décision (variable manquante : T3 sans n°) : jamais planifié', async () => {
+    const w = monde();
+    w.fils.f = filClient('f');
+    await w.planifier(contexte('f', sortie('T3', { diagnostic: diagnostic(null) })));
+    assert.deepEqual(w.envois, []);
+    assert.equal(w.ecriture.comptes.envoi_non_planifie_rendu, 1);
+  });
+
+  it('une nouvelle décision du fil reprend une ligne planifie ou annule (nouveau Message-ID), jamais une ligne partie', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    const premier = l.messageId;
+    w.fils.f1 = filClient('f1');
+    await w.planifier(contexte('f1', sortie('T6'), { messageGmail: 'f1-c1' }));
+    assert.equal(w.envois.length, 1);
+    assert.notEqual(w.envois[0]!.messageId, premier, 'l\'ancien Message-ID n\'est jamais parti');
+    await w.ecriture.executerDus();
+    assert.equal(w.envois[0]!.statut, 'envoye');
+    await w.planifier(contexte('f1', sortie('T6')));
+    assert.equal(w.envois.length, 1);
+    assert.equal(w.envois[0]!.statut, 'envoye', 'une ligne envoyée n\'est jamais reprise');
+    assert.equal(w.ecriture.comptes.envoi_non_replanifie, 1);
+    assert.equal(w.envoyes.length, 1);
+  });
+});
+
+// --- 2. Exécution ---
+
+describe('exécution d\'un envoi dû', () => {
+  it('nominal : fil relu, destinataire relu, ligne prevu AVANT l\'appel, envoyé avec notre Message-ID, puis envoye avec l\'id Gmail', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    await w.ecriture.executerDus();
+    assert.equal(w.envoyes.length, 1);
+    const d = w.envoyes[0]!;
+    assert.deepEqual([d.filId, d.destinataire, d.messageId, d.messageIdClient, d.objetOrigine], ['f1', CLIENTE, l.messageId, '<f1-c1@exemple.test>', 'Ma commande']);
+    assert.deepEqual([l.statut, l.gmailMessageId], ['envoye', 'g1']);
+    assert.equal(l.empreinte!.length, 64);
+    assert.equal(w.ecriture.comptes.envoi_envoye, 1);
+    // Une ligne envoyée n'est plus due : un second passage de l'exécuteur ne renvoie rien.
+    await w.ecriture.executerDus();
+    assert.equal(w.envoyes.length, 1);
+  });
+
+  it('aucune bannière de test : le texte est le modèle au caractère près ; le message réellement construit n\'a que la boîte, le client et notre Message-ID', async () => {
+    const w = monde();
+    const requetes: { url: string; corps: { raw: string; threadId: string } }[] = [];
+    const fetch = (async (url: string, init: RequestInit) => {
+      requetes.push({ url, corps: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ id: 'gx', threadId: 'f1' }), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+    w.surEnvoi.f = (d) => envoyerMessage({ token: 't', boite: BOITE, fetch }, d);
+    const l = await planifie(w, 'f1');
+    await w.ecriture.executerDus();
+    assert.equal(w.envoyes[0]!.texte, corpsDe('T6'));
+    assert.equal(requetes.length, 1);
+    assert.match(requetes[0]!.url, /\/messages\/send$/);
+    const mime = Buffer.from(requetes[0]!.corps.raw, 'base64url').toString('utf8');
+    assert.match(mime, new RegExp(`^From: ${BOITE}\\r\\nTo: ${CLIENTE}\\r\\n`));
+    assert.match(mime, new RegExp(`Message-ID: ${l.messageId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\r\\n`));
+    assert.match(mime, /In-Reply-To: <f1-c1@exemple\.test>\r\nReferences: <f1-c1@exemple\.test>\r\n/);
+    assert.doesNotMatch(mime, /TEST|BROUILLON|NE PAS ENVOYER/);
+    assert.equal(requetes[0]!.corps.threadId, 'f1');
+    assert.equal(l.statut, 'envoye');
+  });
+
+  it('prénom : relu dans Shopify à l\'envoi (jamais en base) ; absent ou illisible : annulé, jamais « Bonjour, » à la place', async () => {
+    const w = monde();
+    w.prenoms.set('#15400', 'Camille');
+    const l = await planifie(w, 'f1', 'T3', { sortie: { prenom: 'Camille' } });
+    await w.ecriture.executerDus();
+    assert.equal(w.envoyes[0]!.texte, corpsDe('T3', { prenom: 'Camille', numero_commande: '#15400' }));
+    assert.equal(l.statut, 'envoye');
+    assert.ok(!JSON.stringify(w.envois).includes('Camille'), 'le prénom n\'est jamais gardé');
+    const v = monde();
+    const sans = await planifie(v, 'f2', 'T3', { sortie: { prenom: 'Camille' } });
+    await v.ecriture.executerDus();
+    assert.deepEqual([sans.statut, sans.detail, v.envoyes.length], ['annule', 'prenom_illisible', 0]);
+  });
+
+  it('C13 : le rendu refusé à l\'envoi (pièce, transporteur inconnu) annule sans rien envoyer', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1', 'T6');
+    Object.assign(l, { codeMessage: 'T7', transporteur: 'MRE_X', colis: 1, commande: '#15400', route: 'flux_4' }); // ligne dont le rendu devient impossible
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['annule', 0]);
+    assert.match(l.detail!, /^rendu:piece_refusee:livre_non_recu_mondial_relay$/);
+  });
+});
+
+describe('fenêtre d\'envoi (C2) à l\'instant même', () => {
+  it('hors fenêtre : la ligne reste planifie, sans compteur ; dans la fenêtre au passage suivant : envoyée', async () => {
+    // L'échéance du samedi est celle d'une décision du vendredi : au_plus_tot trop ancienne serait périmée (ENVOI_PERIME_JOURS).
+    for (const [nom, instant, echeance, suivant] of [['après 17 h 30', PARIS_1745, '2026-11-10T09:00:00.000Z', PARIS_11H], ['avant 10 h 30', new Date('2026-11-10T09:00:00Z'), '2026-11-10T09:00:00.000Z', PARIS_11H],
+      ['samedi', new Date('2026-11-14T10:00:00Z'), '2026-11-14T08:00:00.000Z', new Date('2026-11-16T10:00:00Z')]] as const) {
+      const w = monde({ maintenant: instant });
+      const l = await planifie(w, 'f1', 'T6', { sortie: { envoiAuPlusTot: echeance } });
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, w.envoyes.length, w.ecriture.comptes.envoi_report_fenetre], ['planifie', 0, 1], nom);
+      w.horloge.now = suivant;
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1], `${nom} : au passage suivant`);
+    }
+  });
+
+  it('l\'instant est relu juste avant l\'appel : la fenêtre se ferme pendant le passage (17 h 31 après la lecture des envois dus)', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    w.horloge.suite = [PARIS_11H, new Date('2026-11-10T16:31:00Z')]; // 1re lecture : dus ; 2e : juste avant l'intention
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['planifie', 0]);
+  });
+
+  it('message client âgé de moins de 30 minutes : attente', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [], { date: '2026-11-10T09:45:00Z' }) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['planifie', 0]);
+  });
+
+  it('T1 : jamais après 16 h 30 ni un autre jour que sa décision (annulé, pas reporté) ; avant 16 h 30 : envoyé', async () => {
+    const w = monde({ maintenant: new Date('2026-11-10T15:20:00Z') }); // 16 h 20
+    const ok = await planifie(w, 'f1', 'T1');
+    await w.ecriture.executerDus();
+    assert.deepEqual([ok.statut, w.envoyes.length], ['envoye', 1], '16 h 20');
+    for (const [nom, instant] of [['16 h 31', PARIS_1631], ['17 h 00', new Date('2026-11-10T16:00:00Z')], ['le lendemain 11 h', new Date('2026-11-12T10:00:00Z')]] as const) {
+      const v = monde({ maintenant: instant });
+      const l = await planifie(v, 'f2', 'T1');
+      await v.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, v.envoyes.length], ['annule', 't1_apres_enlevement', 0], nom);
+    }
+    // Contrôle : le même instant d'un T6 n'est pas caduc (la caducité vise T1 seul).
+    const t6 = monde({ maintenant: PARIS_1631 });
+    const l6 = await planifie(t6, 'f3', 'T6');
+    await t6.ecriture.executerDus();
+    assert.equal(l6.statut, 'envoye');
+  });
+
+  it('T1 exige un jour ouvré : mercredi 11 novembre (férié), envoi différé ; un autre message le même jour passe', async () => {
+    const ferie = new Date('2026-11-11T10:00:00Z');
+    const w = monde({ maintenant: ferie });
+    const l1 = await planifie(w, 'f1', 'T1', { sortie: { envoiAuPlusTot: '2026-11-11T09:30:00.000Z' }, fil: filClient('f1', [], { date: '2026-11-11T07:00:00Z' }) });
+    const l6 = await planifie(w, 'f6', 'T6', { sortie: { envoiAuPlusTot: '2026-11-11T09:30:00.000Z' }, fil: filClient('f6', [], { date: '2026-11-11T07:00:00Z' }) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l1.statut, l6.statut], ['planifie', 'envoye']);
+  });
+});
+
+describe('plafond par passage (C14) sur les envois réels, T1 d\'abord', () => {
+  it('ordre : T1 d\'abord, puis échéance, puis id', () => {
+    const l = (id: number, codeMessage: CodeMessage, min: number): LigneDue => ({ id, codeMessage, auPlusTot: new Date(Date.UTC(2026, 10, 10, 9, min)) }) as LigneDue;
+    assert.deepEqual(ordreEnvois([l(1, 'T6', 0), l(2, 'T3', 5), l(3, 'T1', 40), l(4, 'T1', 30), l(5, 'T6', 0)]).map((x) => x.id), [4, 3, 1, 5, 2]);
+  });
+
+  it('au plus `plafond` envois ; le reste attend (planifie), T1 d\'abord même décidé en dernier', async () => {
+    const w = monde({ plafond: 2 });
+    await planifie(w, 'a', 'T6', { sortie: { envoiAuPlusTot: '2026-11-10T09:30:00.000Z' } });
+    await planifie(w, 'b', 'T6', { sortie: { envoiAuPlusTot: '2026-11-10T09:31:00.000Z' } });
+    const t1 = await planifie(w, 'c', 'T1', { sortie: { envoiAuPlusTot: '2026-11-10T09:59:00.000Z' } });
+    await w.ecriture.executerDus();
+    assert.deepEqual(w.envois.map((e) => [e.filId, e.statut]), [['a', 'envoye'], ['b', 'planifie'], ['c', 'envoye']]);
+    assert.equal(t1.statut, 'envoye');
+    assert.equal(w.ecriture.comptes.envoi_plafond_atteint, 1);
+    // Le plafond est par passage : le second tour (après les décisions) ne le remet pas à zéro.
+    await w.ecriture.executerDus();
+    assert.equal(w.envoyes.length, 2);
+    // Au passage suivant (nouvel exécuteur sur le même état), le reste part.
+    assert.equal(w.envois[1]!.statut, 'planifie');
+  });
+
+  it('seuls les envois réels comptent : un refus sûr ne consomme pas le plafond ; un envoi ambigu coupe le passage (jamais un envoi de plus)', async () => {
+    const w = monde({ plafond: 1 });
+    await planifie(w, 'a');
+    await planifie(w, 'b');
+    w.surEnvoi.f = async (_d, n) => {
+      if (n === 1) throw new ErreurGmail(400, 'refus', 'invalidArgument');
+      return { id: `g${n}`, threadId: null };
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual(w.envois.map((e) => e.statut), ['echec', 'envoye'], 'le refus sûr n\'a pas compté');
+    // Un ambigu coupe : même avec un plafond large, la ligne suivante ne part ni dans ce passage ni dans le second appel de l'exécuteur.
+    const v = monde({ plafond: 5 });
+    await planifie(v, 'a');
+    await planifie(v, 'b');
+    v.surEnvoi.f = async () => {
+      throw new TypeError('coupé');
+    };
+    await v.ecriture.executerDus();
+    await v.ecriture.executerDus();
+    assert.deepEqual([v.envois.map((e) => e.statut), v.envoyes.length], [['ambigu', 'planifie'], 1]);
+  });
+});
+
+describe('fil relu (C4) : un message arrivé après la décision annule l\'envoi', () => {
+  it('nouveau message client : annulé, rien envoyé ; la ligne annulée est reprise par la décision suivante', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [message({ id: 'f1-c2', date: '2026-11-10T09:20:00Z' })]) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'nouveau_message', 0]);
+    assert.equal(w.ecriture.comptes.envoi_annule, 1);
+    // Nouvelle décision sur le dernier message : la ligne annulée est reprise, puis envoyée.
+    await w.planifier(contexte('f1', sortie('T6'), { messageGmail: 'f1-c2' }));
+    assert.equal(w.envois.length, 1);
+    assert.equal(w.envois[0]!.statut, 'planifie');
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envois[0]!.statut, w.envoyes.length], ['envoye', 1]);
+  });
+
+  it('message de l\'équipe ou brouillon d\'un collègue arrivé après la décision : annulé', async () => {
+    for (const plus of [
+      message({ id: 'h1', de: 'collegue@boite.test', labelIds: ['SENT'] }),
+      message({ id: 'h2', de: BOITE, labelIds: ['DRAFT'], entetes: { 'message-id': '<brouillon@boite.test>' } }),
+    ]) {
+      const w = monde();
+      const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [plus]) });
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'nouveau_message', 0], plus.id);
+    }
+  });
+
+  it('un message de nos propres envois, après le message client, ne l\'annule pas (reconnu par Message-ID dans envois)', async () => {
+    const w = monde();
+    w.prenoms.set('#15400', 'Camille');
+    const premiere = await planifie(w, 'f1', 'T6');
+    await w.ecriture.executerDus();
+    assert.equal(premiere.statut, 'envoye');
+    // Notre T6 est maintenant dans le fil, avec son Message-ID : il ne compte pas comme un message arrivé.
+    const fil = filClient('f1', [message({ id: 'g1', de: BOITE, labelIds: ['SENT'], date: '2026-11-10T08:00:00Z', entetes: { 'message-id': premiere.messageId } })]);
+    const seconde = await planifie(w, 'f1', 'T3', { sortie: { prenom: 'Camille' }, fil });
+    await w.ecriture.executerDus();
+    assert.deepEqual([seconde.statut, w.envoyes.length], ['envoye', 2]);
+    // Contre-épreuve : le même message sans le Message-ID de nos envois est un message d'équipe et annule.
+    const v = monde();
+    v.prenoms.set('#15400', 'Camille');
+    const autre = await planifie(v, 'f1', 'T3', { sortie: { prenom: 'Camille' }, fil: filClient('f1', [message({ id: 'g1', de: BOITE, labelIds: ['SENT'], date: '2026-11-10T08:00:00Z', entetes: { 'message-id': '<humain@boite.test>' } })]) });
+    await v.ecriture.executerDus();
+    assert.deepEqual([autre.statut, autre.detail], ['annule', 'nouveau_message']);
+  });
+
+  it('message client introuvable dans le fil relu : annulé', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    w.fils.f1 = { id: 'f1', messages: [message({ id: 'autre' })] };
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail], ['annule', 'message_introuvable']);
+  });
+
+  it('lecture du fil en échec : la ligne reste planifie (relue au passage suivant), les autres lignes passent ; accès refusé : arrêt', async () => {
+    const w = monde();
+    const a = await planifie(w, 'a');
+    const b = await planifie(w, 'b');
+    delete w.fils.a;
+    await w.ecriture.executerDus();
+    assert.deepEqual([a.statut, b.statut], ['planifie', 'envoye']);
+    assert.equal(w.ecriture.comptes.envoi_lecture_fil_en_echec, 1);
+    const v = monde();
+    await planifie(v, 'c');
+    v.fils = new Proxy({}, { get: () => { throw new ErreurGmail(403, 'refusé', 'forbidden'); } });
+    await assert.rejects(v.ecriture.executerDus(), (e: ErreurGmail) => e.statut === 403);
+  });
+});
+
+describe('destinataire relu dans le fil : jamais notre boîte', () => {
+  it('formulaire : Reply-To de la cliente ; e-mail libre : expéditeur', async () => {
+    const w = monde();
+    await planifie(w, 'f1', 'T6', { fil: filClient('f1', [], { de: 'mailer@shopify.com', repondreA: CLIENTE, objet: 'Nouveau message de client le 10 novembre' }) });
+    await w.ecriture.executerDus();
+    assert.equal(w.envoyes[0]!.destinataire, CLIENTE);
+  });
+
+  it('notre boîte, une adresse Brow.X, un no-reply, une adresse invalide ou un autre demandeur que la décision : annulé avant tout appel', async () => {
+    const cas: [string, Partial<Parameters<typeof message>[0]>, string][] = [
+      ['notre boîte (Reply-To de formulaire)', { de: 'mailer@shopify.com', repondreA: BOITE, objet: 'Nouveau message de client le 10 novembre' }, 'destinataire_refuse:destinataire_propre_adresse'],
+      ['notre boîte, casse', { de: 'SAV@Boite.test' }, 'destinataire_refuse:destinataire_propre_adresse'],
+      ['adresse Brow.X', { de: 'collegue@boite.test' }, 'destinataire_refuse:destinataire_propre_adresse'],
+      ['no-reply', { de: 'no-reply@exemple.test' }, 'destinataire_refuse:destinataire_sans_reponse'],
+      ['invalide', { de: 'pasuneadresse' }, 'destinataire_refuse:destinataire_invalide'],
+      ['autre demandeur', { de: 'autre@exemple.test' }, 'destinataire_change'],
+    ];
+    for (const [nom, client, detail] of cas) {
+      const w = monde();
+      const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [], client) });
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', detail, 0], nom);
+    }
+  });
+});
+
+// --- Réglages relus juste avant l'appel ---
+
+describe('réglages relus juste avant chaque appel (C1)', () => {
+  const sansEnvoi = async (w: Monde): Promise<void> => {
+    const l = await planifie(w, 'f1');
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['planifie', 0]);
+  };
+
+  it('interrupteur d\'arrêt changé entre la planification et l\'exécution : aucun envoi, plus aucune ligne essayée', async () => {
+    const w = monde();
+    await planifie(w, 'a');
+    await planifie(w, 'b');
+    w.params.set('interrupteur_arret', 'oui'); // posé après la planification
+    await w.ecriture.executerDus();
+    assert.deepEqual(w.envois.map((e) => e.statut), ['planifie', 'planifie']);
+    assert.equal(w.ecriture.comptes.envoi_report_interrupteur, 1, 'le passage s\'arrête à la première ligne');
+  });
+
+  it('interrupteur posé pendant l\'exécution : relu avant chaque ligne, la suivante ne part pas', async () => {
+    const w = monde();
+    await planifie(w, 'a');
+    await planifie(w, 'b');
+    w.surEnvoi.f = async (_d, n) => {
+      w.params.set('interrupteur_arret', 'oui'); // la première ligne part, puis l'arrêt est demandé
+      return { id: `g${n}`, threadId: null };
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual(w.envois.map((e) => e.statut), ['envoye', 'planifie']);
+  });
+
+  it('envoi_actif absent ou non : aucun envoi ; oui : envoi', async () => {
+    await sansEnvoi(monde({ params: REGLAGES_OUVERTS.filter(([c]) => c !== 'envoi_actif') }));
+    await sansEnvoi(monde({ params: [...REGLAGES_OUVERTS.filter(([c]) => c !== 'envoi_actif'), ['envoi_actif', 'non']] }));
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    await w.ecriture.executerDus();
+    assert.equal(l.statut, 'envoye');
+  });
+
+  it('disjoncteur du flux ouvert : aucun envoi pour ce flux, les autres flux partent', async () => {
+    const w = monde();
+    const t6 = await planifie(w, 'a', 'T6'); // flux_4
+    const t1 = await planifie(w, 'b', 'T1'); // flux_1
+    w.params.set('disjoncteur_flux_4', 'ouvert');
+    await w.ecriture.executerDus();
+    assert.deepEqual([t6.statut, t1.statut], ['planifie', 'envoye']);
+    assert.equal(w.ecriture.comptes.envoi_report_disjoncteur, 1);
+  });
+
+  it('mode du flux abaissé (brouillon, ombre, absent) entre-temps : aucun envoi', async () => {
+    for (const mode of ['brouillon', 'ombre', null]) {
+      const w = monde();
+      const l = await planifie(w, 'f1');
+      if (mode === null) w.params.delete('mode_flux_4');
+      else w.params.set('mode_flux_4', mode);
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, w.envoyes.length], ['planifie', 0], String(mode));
+    }
+  });
+
+  it('passage hors envoi (ombre ou brouillon) : rien n\'est exécuté, même avec tous les réglages ouverts', async () => {
+    for (const passageMode of ['ombre', 'brouillon'] as const) {
+      const w = monde({ passageMode });
+      await planifie(w, 'f1');
+      await w.ecriture.executerDus();
+      assert.deepEqual([w.envois[0]!.statut, w.envoyes.length], ['planifie', 0], passageMode);
+      assert.equal(w.ecriture.comptes.envoi_non_execute_mode, 1);
+    }
+  });
+
+  it('reglagesOuverts : les quatre conditions ensemble', () => {
+    const ok = { arret: false, envoiActif: true, modeFlux: 'envoi', disjoncteurOuvert: false } as const;
+    assert.equal(reglagesOuverts(ok), true);
+    for (const coupe of [{ arret: true }, { envoiActif: false }, { modeFlux: 'brouillon' }, { modeFlux: 'ombre' }, { disjoncteurOuvert: true }] as const)
+      assert.equal(reglagesOuverts({ ...ok, ...coupe }), false, JSON.stringify(coupe));
+  });
+});
+
+// --- Issues de l'appel (C16, §6) ---
+
+describe('issue ambiguë : jamais renvoyée, réconciliée au passage suivant', () => {
+  const ambigu = async (): Promise<never> => {
+    throw new ErreurGmail(503, 'issue inconnue', 'envoi_ambigu');
+  };
+
+  it('coupure, 5xx ou réponse illisible : ligne ambigu, comptée comme partie, plus aucun envoi dans le passage, jamais de second appel', async () => {
+    const w = monde({ plafond: 5 });
+    const a = await planifie(w, 'a');
+    const b = await planifie(w, 'b');
+    w.surEnvoi.f = ambigu;
+    await w.ecriture.executerDus();
+    assert.deepEqual([a.statut, a.detail, b.statut, w.envoyes.length], ['ambigu', 'ambigu:envoi_ambigu', 'planifie', 1]);
+    // Aucun passage suivant ne renvoie la ligne ambiguë : elle n'est plus `planifie`.
+    w.surEnvoi.f = async (_d, n) => ({ id: `g${n}`, threadId: null });
+    const suivant = creerEcartExecution(w);
+    await suivant.executerDus();
+    assert.equal(w.envoyes.filter((d) => d.filId === 'a').length, 1, 'jamais renvoyé');
+    assert.equal(b.statut, 'envoye');
+  });
+
+  it('une erreur inconnue de l\'appel est traitée comme ambiguë, jamais comme un refus sûr', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.surEnvoi.f = async () => {
+      throw new TypeError('imprévu');
+    };
+    await w.ecriture.executerDus();
+    assert.equal(l.statut, 'ambigu');
+  });
+
+  it('réconciliation : notre Message-ID trouvé dans le fil : envoye (id Gmail relevé) ; introuvable : reste ambigu, compté, jamais renvoyé', async () => {
+    const w = monde();
+    const trouve = await planifie(w, 'a');
+    const perdu = await planifie(w, 'b');
+    w.surEnvoi.f = ambigu;
+    await w.ecriture.executerDus();
+    Object.assign(perdu, { statut: 'ambigu' }); // les deux lignes sont ambiguës, comme après deux passages en panne
+    Object.assign(trouve, { statut: 'ambigu' });
+    w.fils.a = filClient('a', [message({ id: 'gA', de: BOITE, labelIds: ['SENT'], entetes: { 'message-id': trouve.messageId } })]);
+    const suivant = creerEcartExecution(w);
+    await suivant.reconcilier();
+    assert.deepEqual([trouve.statut, trouve.gmailMessageId, trouve.detail], ['envoye', 'gA', 'reconcilie']);
+    assert.deepEqual([perdu.statut, suivant.comptes.envoi_ambigu_non_retrouve], ['ambigu', 1]);
+    await suivant.executerDus();
+    assert.equal(w.envoyes.length, 1, 'rien n\'est renvoyé après la réconciliation');
+  });
+
+  it('intention sans résultat (processus coupé après prevu) : trouvé dans le fil = envoye ; sinon ambigu (parti peut-être), jamais renvoyé', async () => {
+    const w = monde();
+    const a = await planifie(w, 'a');
+    const b = await planifie(w, 'b');
+    Object.assign(a, { statut: 'prevu' });
+    Object.assign(b, { statut: 'prevu' });
+    w.fils.a = filClient('a', [message({ id: 'gA', de: BOITE, entetes: { 'message-id': a.messageId.toUpperCase() } })]);
+    const suivant = creerEcartExecution(w);
+    await suivant.reconcilier();
+    assert.deepEqual([a.statut, b.statut, b.detail], ['envoye', 'ambigu', 'intention_sans_resultat']);
+    await suivant.executerDus();
+    assert.equal(w.envoyes.length, 0);
+  });
+
+  it('un brouillon portant notre Message-ID n\'est pas un envoi', async () => {
+    const w = monde();
+    const a = await planifie(w, 'a');
+    Object.assign(a, { statut: 'ambigu' });
+    w.fils.a = filClient('a', [message({ id: 'd1', de: BOITE, labelIds: ['DRAFT'], entetes: { 'message-id': a.messageId } })]);
+    await creerEcartExecution(w).reconcilier();
+    assert.equal(a.statut, 'ambigu');
+  });
+});
+
+describe('refus certain', () => {
+  it('4xx de Google : ligne echec (code court), rien n\'est parti, jamais de réessai, les autres lignes passent', async () => {
+    const w = monde();
+    const a = await planifie(w, 'a');
+    const b = await planifie(w, 'b');
+    w.surEnvoi.f = async (_d, n) => {
+      if (n === 1) throw new ErreurGmail(400, 'invalide', 'invalidArgument');
+      return { id: `g${n}`, threadId: null };
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([a.statut, a.detail, b.statut], ['echec', 'refus:invalidArgument', 'envoye']);
+    await w.ecriture.executerDus();
+    assert.equal(w.envoyes.length, 2, 'la ligne en échec n\'est pas rejouée');
+    assert.equal(w.ecriture.comptes.envoi_echec, 1);
+  });
+
+  it('accès refusé (401, 403) : ligne echec, puis arrêt du passage (l\'erreur remonte)', async () => {
+    const w = monde();
+    const a = await planifie(w, 'a');
+    const b = await planifie(w, 'b');
+    w.surEnvoi.f = async () => {
+      throw new ErreurGmail(403, 'refusé', 'forbidden');
+    };
+    await assert.rejects(w.ecriture.executerDus(), (e: ErreurGmail) => e.statut === 403);
+    assert.deepEqual([a.statut, b.statut], ['echec', 'planifie']);
+  });
+});
+
+// --- Ticket F1 puis e-mail T2 ---
+
+describe('F1 puis T2 (faux routeur : T2 non bloqué)', () => {
+  const expedition = { numero: '#15400', etat: 'Expédiée', codeEtat: 40, lignesCommande: null, colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }] } as ExpeditionFuturlog;
+  const decisionF1 = (w: Monde, filId: string, p: Partial<ContexteDecision> = {}): ContexteDecision => {
+    w.fils[filId] ??= filClient(filId);
+    return contexte(filId, sortie('T2', { actions: ['F1'] }), { expeditions: [expedition], ...p });
+  };
+
+  it('ticket d\'abord (ligne tickets prevu avant l\'appel, n° et LogId gardés), puis e-mail T2 planifié, puis envoyé ; ni préfixe ni en-tête de test', async () => {
+    const w = monde();
+    await w.planifier(decisionF1(w, 'f1'));
+    assert.deepEqual(w.appels, ['creerTicket', 'planifier'], 'le ticket précède la planification de l\'e-mail');
+    assert.deepEqual(w.tickets.map((t) => [t.commande, t.codeAction, t.statut, t.ticketFuturlog, t.logId]), [['#15400', 'F1', 'cree', '106700', '9']]);
+    const t = w.ticketsCrees[0]!;
+    assert.deepEqual([t.commande, t.pieces], ['#15400', []]);
+    assert.match(t.sujet, /^15400 - Où est le colis \?$/);
+    assert.match(t.message, /^15400 - Où est le colis \? FAIRE UNE RECLAMATION, merci\./);
+    assert.doesNotMatch(`${t.sujet}${t.message}`, /TEST|ne pas traiter/i);
+    assert.equal(w.envois[0]!.codeMessage, 'T2');
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envois[0]!.statut, w.envoyes.length, w.envoyes[0]!.texte], ['envoye', 1, corpsDe('T2')]);
+    assert.deepEqual(w.appels.filter((a) => a !== 'lireFil'), ['creerTicket', 'planifier', 'envoyer:T2']);
+  });
+
+  it('ticket ambigu (coupure, 5xx, réponse sans n°, erreur inconnue) : aucun e-mail, jamais de rejeu du ticket par une nouvelle décision', async () => {
+    for (const erreur of [new ErreurFuturlog(0, 'coupé', 'ticket_ambigu'), new ErreurFuturlog(200, 'sans n°', 'ticket_ambigu', 12), new TypeError('imprévu')]) {
+      const w = monde();
+      w.surTicket.f = async () => {
+        throw erreur;
+      };
+      await w.planifier(decisionF1(w, 'f1'));
+      assert.deepEqual([w.tickets[0]!.statut, w.envois.length, w.ecriture.comptes.ticket_ambigu], ['ambigu', 0, 1], erreur.constructor.name);
+      // Nouveau message du fil, nouvelle décision : le ticket ne repart jamais (issue inconnue), aucun e-mail non plus.
+      await w.planifier(decisionF1(w, 'f1'));
+      assert.deepEqual([w.ticketsCrees.length, w.envois.length, w.ecriture.comptes.ticket_deja_ligne], [1, 0, 1]);
+    }
+  });
+
+  it('refus certain du ticket : aucun e-mail ; la décision suivante peut le reprendre (rien n\'a été créé) ; accès refusé : arrêt', async () => {
+    const w = monde();
+    w.surTicket.f = async () => {
+      throw new ErreurFuturlog(200, 'refusé', 'E_UNKNOWN_ERROR', 5);
+    };
+    await w.planifier(decisionF1(w, 'f1'));
+    assert.deepEqual([w.tickets[0]!.statut, w.tickets[0]!.logId, w.envois.length], ['echec', '5', 0]);
+    w.surTicket.f = async () => ({ ticket: '106701', logId: 10 });
+    await w.planifier(decisionF1(w, 'f1'));
+    assert.deepEqual([w.tickets.length, w.tickets[0]!.statut, w.tickets[0]!.ticketFuturlog, w.envois.length], [1, 'cree', '106701', 1]);
+    const v = monde();
+    v.surTicket.f = async () => {
+      throw new ErreurAuthFuturlog(401, 'clé refusée', 'HTTP_401');
+    };
+    await assert.rejects(v.planifier(decisionF1(v, 'f2')), ErreurAuthFuturlog);
+    assert.deepEqual([v.tickets[0]!.statut, v.envois.length], ['echec', 0]);
+  });
+
+  it('ticket déjà créé pour la commande : pas de second ticket ni d\'e-mail ; pas de commande, réglages fermés, rendu impossible : aucun appel', async () => {
+    const w = monde();
+    await w.planifier(decisionF1(w, 'f1'));
+    await w.planifier(decisionF1(w, 'f2'));
+    assert.deepEqual([w.ticketsCrees.length, w.envois.length, w.ecriture.comptes.ticket_deja_ligne], [1, 1, 1]);
+    const v = monde({ params: REGLAGES_OUVERTS.filter(([c]) => c !== 'envoi_actif') });
+    await v.planifier(decisionF1(v, 'f1'));
+    assert.deepEqual([v.ticketsCrees.length, v.tickets.length, v.envois.length, v.ecriture.comptes.ticket_reglages_fermes], [0, 0, 0, 1]);
+    const x = monde();
+    x.fils.f = filClient('f');
+    await x.planifier(contexte('f', sortie('T2', { actions: ['F1'], diagnostic: diagnostic(null) }), { expeditions: [expedition] }));
+    await x.planifier(contexte('f', sortie('T2', { actions: ['F1'] }), { expeditions: [] })); // commande sans colis lu : modèle sans suivi
+    assert.deepEqual([x.ticketsCrees.length, x.envois.length], [0, 0]);
+    assert.equal(x.ecriture.comptes.ticket_sans_commande, 1);
+    assert.equal(x.ecriture.comptes.ticket_rendu_impossible, 1);
+  });
+
+  it('F1 n\'est jamais ouvert hors mode envoi ni en rejeu', async () => {
+    const w = monde();
+    await w.ecriture.apresDecision(decisionF1(w, 'f1', { mode: 'brouillon' }));
+    await w.ecriture.apresDecision(decisionF1(w, 'f2', { rejeu: true }));
+    assert.deepEqual([w.ticketsCrees.length, w.tickets.length, w.envois.length], [0, 0, 0]);
+  });
+});
+
+// --- Chemin réel : routeur, planification, exécution, puis reconnaissance de nos envois ---
+
+describe('chemin réel : le vrai routeur décide, le planificateur planifie, l\'exécuteur envoie, le fil suivant n\'est pas HUMAIN', () => {
+  it('T6 décidé par le routeur sur un livré non reçu sans n° : planifié, envoyé ; sa réponse dans le fil reconnaît notre envoi', async () => {
+    const { executerPassage } = await import('./passage.ts');
+    const { fusionnerObservation } = await import('../store/db.ts');
+    const texte = 'Bonjour, indiqué livré mais je n\'ai rien reçu.';
+    const w = monde({ maintenant: new Date('2026-11-10T10:00:00Z') });
+    w.fils.client = { id: 'client', messages: [{ ...message({ id: 'c1', entetes: { 'message-id': '<c1@exemple.test>' } }), texte }] };
+    const classe = async () => ({ ok: true as const, modele: 'faux', usage: { inputTokens: 1, outputTokens: 1, cacheCreationTokens: 0, cacheReadTokens: 0 }, sortie: {
+      intention: 'livre_non_recu' as const, sousType: null, numero: null, langue: 'fr', mixed: false, precisionRequise: null, instructionDetectee: false, signaux: [],
+      articlesCites: [], passages: ['indiqué livré mais je n\'ai rien reçu'], raisonSociale: null } });
+    const stockage = {
+      etatDuFil: async () => null, ecrireEtat: async () => {}, compterEchec: async () => 1, numerosDuDemandeur: async () => [], autreCasSurCommande: async () => false,
+      envoisDuFil: async (id: string) => resumerEnvoisDuFil(w.envois.filter((e) => e.filId === id && (ENVOIS_LUS as readonly string[]).includes(e.statut))
+        .map((e) => ({ codeMessage: e.codeMessage, statut: e.statut, le: new Date('2026-11-10T10:00:00Z'), messageId: e.messageId, gmailMessageId: e.gmailMessageId }))),
+      envoisRecents: async () => [], ticketF1: async () => ({ etat: null, ouvert: false }),
+      observer: async (vues: { commande: string; etat: number; colise: boolean }[], i: Date) => new Map(vues.map((v) => [v.commande, { ancienne: null, nouvelle: fusionnerObservation(null, v, i) }])),
+      enregistrer: async (d: { sortie: Sortie; filId: string; messageGmail: string }) => {
+        decisionsReelles.push(d);
+        return ++decisionId;
+      },
+    };
+    const decisionsReelles: { sortie: Sortie; filId: string; messageGmail: string }[] = [];
+    const sources = {
+      listerFils: async () => ['client'], lireFil: async (id: string) => w.fils[id]!, lireExpeditions: async () => [], commandeParNom: async () => null,
+      commandesDuClient: async () => [], classifierA: classe, classifierB: classe,
+    };
+    const params = { boite: BOITE, maintenant: new Date('2026-11-10T10:00:00Z'), curseur: null, passageId: 7, passage: '11h' as const, versionRouteur: 'routeur-test', journal: () => {} };
+    const bilan = await executerPassage(sources as never, stockage as never, {
+      ...params, mode: 'envoi', modesFlux: { flux_1: 'ombre', flux_2: 'ombre', flux_3: 'ombre', flux_4: 'envoi', precision: 'ombre' },
+      apresDecision: async (c) => {
+        // décisions enregistrées dans la doublure : la ligne de décision existe pour la jointure de l'exécuteur
+        await w.planifier(c);
+      },
+    });
+    assert.equal(bilan.reussi, true);
+    assert.deepEqual([decisionsReelles[0]!.sortie.route, decisionsReelles[0]!.sortie.codeMessage], ['modele_brow_x', 'T6']);
+    assert.equal(w.envois.length, 1);
+    assert.equal(w.envois[0]!.statut, 'planifie');
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envois[0]!.statut, w.envoyes[0]!.destinataire, w.envoyes[0]!.texte], ['envoye', CLIENTE, corpsDe('T6')]);
+    // Notre T6 est dans le fil ; la cliente répond. Sans la reconnaissance de nos Message-ID, le fil serait HUMAIN.
+    w.fils.client.messages.push(
+      message({ id: 'notre-t6', de: BOITE, labelIds: ['SENT'], date: '2026-11-10T10:05:00Z', entetes: { 'message-id': w.envois[0]!.messageId } }),
+      { ...message({ id: 'c2', date: '2026-11-10T10:30:00Z', entetes: { 'message-id': '<c2@exemple.test>' } }), texte: 'Bonjour, toujours rien : indiqué livré mais je n\'ai rien reçu.' },
+    );
+    const vus: ContexteDecision[] = [];
+    await executerPassage(sources as never, stockage as never, { ...params, mode: 'ombre', apresDecision: async (c) => { vus.push(c); } });
+    // Notre envoi n'est pas une reprise humaine (pas HUMAIN) ; le fil est AUTO avec T6 constaté, il n'est plus NOUVEAU (constat de revue 1).
+    assert.deepEqual([vus[0]!.entree!.fil.etat, vus[0]!.entree!.fil.modeleDejaEnvoye, vus[0]!.entree!.fil.t6Envoye], ['AUTO', 'T6', true]);
+    assert.notEqual(decisionsReelles.at(-1)!.sortie.motif, 'fil_humain');
+    // Passage en mode envoi sur la réponse sans n° : le vrai routeur sort en exception, jamais un second modèle ni un envoi non replanifié.
+    const avant = w.envois.length;
+    const apres: ContexteDecision[] = [];
+    await executerPassage(sources as never, stockage as never, { ...params, maintenant: new Date('2026-11-10T15:00:00Z'), passage: '16h' as const, mode: 'envoi',
+      modesFlux: { flux_1: 'ombre', flux_2: 'ombre', flux_3: 'ombre', flux_4: 'envoi', precision: 'ombre' },
+      apresDecision: async (c) => { apres.push(c); await w.planifier(c); } });
+    const s = decisionsReelles.at(-1)!.sortie;
+    assert.deepEqual([s.route, s.motif, s.codeMessage], ['exception', 'reponse_apres_modele', null]);
+    assert.deepEqual([w.envois.length - avant, w.envois[0]!.statut, w.ecriture.comptes.envoi_non_replanifie ?? 0, w.exceptions.length], [0, 'envoye', 0, 0]);
+  });
+});
+
+// --- Issues non nominales : exception du fil au moment de l'issue (constats de revue 2, 3, 4, 6) ---
+
+const exceptionDe = (w: Monde, l: { id: number }): ExceptionEnvoi | undefined => w.exceptions.find((e) => e.cle === `envoi:${l.id}`);
+
+describe('issue non nominale : une exception du fil au moment même, jamais un silence', () => {
+  it('annulation sans envoi : t1_apres_enlevement, destinataire refusé ou changé, prénom illisible, message introuvable, rendu refusé', async () => {
+    const t1 = monde({ maintenant: PARIS_1631 });
+    const a = await planifie(t1, 'a', 'T1');
+    await t1.ecriture.executerDus();
+    assert.deepEqual([a.statut, exceptionDe(t1, a)?.motif, exceptionDe(t1, a)?.filId, exceptionDe(t1, a)?.urgente], ['annule', 't1_apres_enlevement', 'a', false]);
+    const noreply = monde();
+    const b = await planifie(noreply, 'b', 'T6', { fil: filClient('b', [], { de: 'no-reply@exemple.test' }) });
+    await noreply.ecriture.executerDus();
+    assert.equal(exceptionDe(noreply, b)?.motif, 'envoi_annule_destinataire_refuse:destinataire_sans_reponse');
+    const autre = monde();
+    const c = await planifie(autre, 'c', 'T6', { fil: filClient('c', [], { de: 'autre@exemple.test' }) });
+    await autre.ecriture.executerDus();
+    assert.equal(exceptionDe(autre, c)?.motif, 'envoi_annule_destinataire_change');
+    const sansPrenom = monde();
+    const d = await planifie(sansPrenom, 'd', 'T3', { sortie: { prenom: 'Camille' } });
+    await sansPrenom.ecriture.executerDus();
+    assert.equal(exceptionDe(sansPrenom, d)?.motif, 'envoi_annule_prenom_illisible');
+    const perdu = monde();
+    const e = await planifie(perdu, 'e', 'T6');
+    perdu.fils.e = { id: 'e', messages: [message({ id: 'autre-message' })] };
+    await perdu.ecriture.executerDus();
+    assert.equal(exceptionDe(perdu, e)?.motif, 'envoi_annule_message_introuvable');
+    const rendu = monde();
+    const f = await planifie(rendu, 'f', 'T6');
+    Object.assign(f, { codeMessage: 'T7', transporteur: 'MRE_X', colis: 1, commande: '#15400', route: 'flux_4' });
+    await rendu.ecriture.executerDus();
+    assert.match(exceptionDe(rendu, f)?.motif ?? '', /^envoi_annule_rendu:piece_refusee/);
+    // Aucune de ces exceptions n'a de n° ni d'adresse : l'exception n'alimente ni R4 ni R11 f.
+    for (const w of [t1, noreply, autre, sansPrenom, perdu, rendu]) assert.equal(w.exceptions.length, 1);
+  });
+
+  it('un nouveau message dans le fil annule sans exception : le message arrivé fait revoir le fil au passage suivant', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    w.fils.f1!.messages.push(message({ id: 'f1-c2', date: '2026-11-10T09:00:00Z' }));
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.exceptions.length], ['annule', 'nouveau_message', 0]);
+  });
+
+  it('refus certain (400) : exception envoi_refuse ; accès refusé (401) : l\'exception est écrite avant l\'arrêt', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.surEnvoi.f = async () => {
+      throw new ErreurGmail(400, 'refus', 'invalidArgument');
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, exceptionDe(w, l)?.motif, exceptionDe(w, l)?.urgente], ['echec', 'envoi_refuse', false]);
+    const v = monde();
+    const m = await planifie(v, 'b');
+    v.surEnvoi.f = async () => {
+      throw new ErreurGmail(401, 'refusé', 'authError');
+    };
+    await assert.rejects(v.ecriture.executerDus(), ErreurGmail);
+    assert.deepEqual([m.statut, exceptionDe(v, m)?.motif], ['echec', 'envoi_refuse']);
+  });
+
+  it('issue ambiguë : exception ecriture_ambigue_jamais_de_renvoi ; processus coupé (prevu sans résultat) à la réconciliation : de même, une seule fois', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.surEnvoi.f = async () => {
+      throw new TypeError('coupé');
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, exceptionDe(w, l)?.motif, exceptionDe(w, l)?.regle], ['ambigu', 'ecriture_ambigue_jamais_de_renvoi', '§6 Gmail ambigu']);
+    const v = monde();
+    const p = await planifie(v, 'p');
+    Object.assign(p, { statut: 'prevu' });
+    v.fils.p = filClient('p');
+    await v.ecriture.reconcilier();
+    assert.deepEqual([p.statut, exceptionDe(v, p)?.motif, v.exceptions.length], ['ambigu', 'ecriture_ambigue_jamais_de_renvoi', 1]);
+    await creerEcartExecution(v).reconcilier(); // ambigu non retrouvé : rien de nouveau
+    assert.equal(v.exceptions.length, 1);
+  });
+
+  it('une ligne non replanifiée (déjà échouée, même fil et même modèle) : exception envoi_non_replanifie, rien n\'est envoyé', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.surEnvoi.f = async () => {
+      throw new ErreurGmail(429, 'quota', 'rateLimitExceeded');
+    };
+    await w.ecriture.executerDus();
+    assert.equal(l.statut, 'echec');
+    const nouvelle = contexte('a', sortie('T6'));
+    await w.planifier(nouvelle);
+    assert.deepEqual([w.ecriture.comptes.envoi_non_replanifie, w.envoyes.length], [1, 1]);
+    const e = w.exceptions.find((x) => x.cle === `decision:${nouvelle.decisionId}`);
+    assert.deepEqual([e?.motif, e?.filId, e?.regle], ['envoi_non_replanifie', 'a', 'C10']);
+  });
+
+  it('exception de décision : décision `exception` à la clé de la ligne, sans n° extrait ni code de message, urgente et demandeur repris', () => {
+    const d = decisionException({ cle: 'envoi:12', filId: 'f', motif: 'envoi_refuse', regle: '§6', urgente: true, demandeurHache: 'h' }, 7, 'v1');
+    const ligne = ligneDecision(d);
+    assert.deepEqual(
+      [ligne.route, ligne.routeAujourdhui, ligne.messageGmail, ligne.versionRouteur, ligne.passageId, ligne.filId, ligne.motif, ligne.urgente, ligne.demandeurHache],
+      ['exception', 'exception', 'envoi:12', 'v1', 7, 'f', 'envoi_refuse', true, 'h'],
+    );
+    assert.deepEqual([ligne.numerosExtraits, ligne.numeroRetenu, ligne.codeMessage, ligne.actions], [[], null, null, []]);
+  });
+});
+
+describe('dépôt réel : exception et report écrits par les vraies requêtes', () => {
+  // Faux client : consigne les insertions et mises à jour ; chaque requête rend un id, la transaction passe son faux client.
+  function fauxDb() {
+    const ecrits: { table: unknown; valeurs: Record<string, unknown> }[] = [];
+    const maj: Record<string, unknown>[] = [];
+    const tx = {
+      insert: (table: unknown) => ({
+        values: (valeurs: Record<string, unknown>) => {
+          ecrits.push({ table, valeurs });
+          const fin = { returning: async () => [{ id: 1 }] };
+          return { onConflictDoNothing: async () => undefined, onConflictDoUpdate: () => fin };
+        },
+      }),
+      update: () => ({ set: (v: Record<string, unknown>) => {
+        maj.push(v);
+        return { where: () => ({ returning: async () => [{ reports: 2 }] }) };
+      } }),
+    };
+    return { db: { ...tx, transaction: async (f: (t: typeof tx) => Promise<unknown>) => f(tx) }, ecrits, maj };
+  }
+
+  it('exception : une ligne decisions de route exception à la clé du fil, sans n° extrait, par enregistrerDecision', async () => {
+    const f = fauxDb();
+    await depotReel(f.db as never, 7, 'v1').exception({ cle: 'envoi:12', filId: 'f', motif: 'envoi_refuse', regle: '§6', urgente: false, demandeurHache: null });
+    const decision = f.ecrits.find((e) => e.table === decisionsTable)!.valeurs;
+    assert.deepEqual(
+      [decision.messageGmail, decision.versionRouteur, decision.passageId, decision.filId, decision.route, decision.routeAujourdhui, decision.motif, decision.numerosExtraits],
+      ['envoi:12', 'v1', 7, 'f', 'exception', 'exception', 'envoi_refuse', []],
+    );
+    assert.ok(f.ecrits.some((e) => e.table === filsTable), 'le fil existe avant la décision (clé étrangère)');
+  });
+
+  it('report : le nouveau compte de la ligne rendu par la requête, zéro si la ligne n\'est plus planifie', async () => {
+    const f = fauxDb();
+    assert.equal(await depotReel(f.db as never, 7, 'v1').reporter(5), 2);
+  });
+});
+
+describe('tickets F1 sans e-mail : exception du fil, urgente si le ticket est peut-être ouvert', () => {
+  const expedition = { numero: '#15400', etat: 'Expédiée', codeEtat: 40, lignesCommande: null, colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }] } as ExpeditionFuturlog;
+  const decisionF1 = (w: Monde, filId: string): ContexteDecision => {
+    w.fils[filId] ??= filClient(filId);
+    return contexte(filId, sortie('T2', { actions: ['F1'] }), { expeditions: [expedition] });
+  };
+
+  it('ticket refusé : ticket_refuse ; ambigu : ecriture_futurlog_ambigue urgente ; déjà ligne : ticket_deja_ligne ; accès refusé : écrite avant l\'arrêt', async () => {
+    const w = monde();
+    w.surTicket.f = async () => {
+      throw new ErreurFuturlog(200, 'refusé', 'E_UNKNOWN_ERROR', 5);
+    };
+    await w.planifier(decisionF1(w, 'f1'));
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [['ticket:1', 'ticket_refuse', false]]);
+    const v = monde();
+    v.surTicket.f = async () => {
+      throw new ErreurFuturlog(0, 'coupé', 'ticket_ambigu');
+    };
+    await v.planifier(decisionF1(v, 'f1'));
+    assert.deepEqual(v.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [['ticket:1', 'ecriture_futurlog_ambigue', true]]);
+    const dejaDecision = decisionF1(v, 'f1');
+    await v.planifier(dejaDecision);
+    assert.deepEqual(v.exceptions.at(-1)!.motif, 'ticket_deja_ligne');
+    assert.equal(v.exceptions.at(-1)!.cle, `decision:${dejaDecision.decisionId}`);
+    const x = monde();
+    x.surTicket.f = async () => {
+      throw new ErreurAuthFuturlog(401, 'clé refusée', 'HTTP_401');
+    };
+    await assert.rejects(x.planifier(decisionF1(x, 'f2')), ErreurAuthFuturlog);
+    assert.deepEqual(x.exceptions.map((e) => e.motif), ['ticket_refuse']);
+  });
+
+  it('ticket sans commande, rendu impossible ou réglages fermés : exception, jamais un silence', async () => {
+    const x = monde();
+    x.fils.f = filClient('f');
+    await x.planifier(contexte('f', sortie('T2', { actions: ['F1'], diagnostic: diagnostic(null) }), { expeditions: [expedition] }));
+    await x.planifier(contexte('f', sortie('T2', { actions: ['F1'] }), { expeditions: [] }));
+    const v = monde({ params: REGLAGES_OUVERTS.filter(([c]) => c !== 'envoi_actif') });
+    await v.planifier(decisionF1(v, 'f1'));
+    assert.deepEqual(x.exceptions.map((e) => e.motif), ['ticket_sans_commande', 'ticket_rendu_impossible']);
+    assert.deepEqual(v.exceptions.map((e) => e.motif), ['ticket_reglages_fermes']);
+  });
+
+  it('ticket créé puis e-mail T2 jamais parti (annulé : no-reply, nouveau message ; refus certain ; ambigu) : exception urgente « ticket ouvert, e-mail à faire »', async () => {
+    const issues: [string, (w: Monde) => void][] = [
+      ['no-reply', (w) => { w.fils.f1 = filClient('f1', [], { de: 'no-reply@exemple.test' }); }],
+      ['nouveau message', (w) => { w.fils.f1!.messages.push(message({ id: 'f1-c2', date: '2026-11-10T09:00:00Z' })); }],
+      ['refus 400', (w) => { w.surEnvoi.f = async () => { throw new ErreurGmail(400, 'refus', 'invalidArgument'); }; }],
+      ['ambigu', (w) => { w.surEnvoi.f = async () => { throw new TypeError('coupé'); }; }],
+    ];
+    for (const [nom, panne] of issues) {
+      const w = monde();
+      await w.planifier(decisionF1(w, 'f1'));
+      assert.equal(w.tickets[0]!.statut, 'cree', nom);
+      panne(w);
+      await w.ecriture.executerDus();
+      assert.equal(w.envois[0]!.statut === 'envoye', false, nom);
+      assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [['envoi:1', 'ticket_ouvert_email_a_faire', true]], nom);
+    }
+  });
+});
+
+describe('reports dus à C1 (2 au plus, puis annulation et exception) et ligne périmée', () => {
+  const REPORTS = [
+    ['envoi_actif', 'envoi_inactif', (w: Monde) => w.params.delete('envoi_actif')],
+    ['mode du flux', 'mode_flux', (w: Monde) => w.params.set('mode_flux_4', 'brouillon')],
+    ['disjoncteur', 'disjoncteur', (w: Monde) => w.params.set('disjoncteur_flux_4', 'ouvert')],
+    ['interrupteur', 'interrupteur', (w: Monde) => w.params.set('interrupteur_arret', 'oui')],
+  ] as const;
+
+  it('chaque panne C1 : deux reports comptés sur la ligne, le troisième passage annule avec exception ; rouverts plus tard, rien ne part', async () => {
+    for (const [nom, raison, panne] of REPORTS) {
+      const w = monde();
+      const l = await planifie(w, 'a'); // T6 : flux_4
+      panne(w);
+      for (let i = 1; i <= REPORTS_MAX; i++) {
+        await creerEcartExecution(w).executerDus();
+        assert.deepEqual([l.statut, l.reports, w.exceptions.length], ['planifie', i, 0], `${nom} : report ${i}`);
+      }
+      const dernier = creerEcartExecution(w);
+      await dernier.executerDus();
+      assert.deepEqual([l.statut, l.detail, exceptionDe(w, l)?.motif], ['annule', `reports_${raison}`, `envoi_annule_reports_${raison}`], nom);
+      // Réglages rouverts : la ligne annulée ne part pas (c'est l'arriéré qui ne doit jamais repartir seul).
+      w.params.clear();
+      for (const [c, v] of REGLAGES_OUVERTS) w.params.set(c, v);
+      await creerEcartExecution(w).executerDus();
+      assert.equal(w.envoyes.length, 0, nom);
+    }
+  });
+
+  it('deux exécutions dans le même passage (début, puis après les décisions) : un seul report par ligne', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.params.delete('envoi_actif');
+    await w.ecriture.executerDus();
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.reports, w.exceptions.length], ['planifie', 1, 0]);
+    // Sans la garde, la ligne à 1 report en prendrait un second dans le même passage puis serait annulée au suivant.
+    const passage2 = creerEcartExecution(w);
+    await passage2.executerDus();
+    await passage2.executerDus();
+    assert.deepEqual([l.statut, l.reports], ['planifie', 2]);
+    await creerEcartExecution(w).executerDus();
+    assert.equal(l.statut, 'annule');
+  });
+
+  it('C2 (fenêtre) et C14 (plafond) ne comptent aucun report : A0, sans compteur', async () => {
+    const w = monde({ maintenant: PARIS_1745 });
+    const l = await planifie(w, 'a');
+    for (let i = 0; i < REPORTS_MAX + 2; i++) await creerEcartExecution(w).executerDus();
+    assert.deepEqual([l.statut, l.reports, w.exceptions.length], ['planifie', 0, 0]);
+    const v = monde({ plafond: 1 });
+    await planifie(v, 'a');
+    const b = await planifie(v, 'b');
+    for (let i = 0; i < REPORTS_MAX + 2; i++) await creerEcartExecution(v).executerDus();
+    assert.deepEqual([b.statut, b.reports], ['envoye', 0]);
+  });
+
+  it('replanification : une ligne annulée reprise par une nouvelle décision repart de zéro report', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.params.delete('envoi_actif');
+    await w.ecriture.executerDus();
+    assert.equal(l.reports, 1);
+    Object.assign(l, { statut: 'annule' });
+    w.params.set('envoi_actif', 'oui');
+    await w.planifier(contexte('a', sortie('T6')));
+    assert.deepEqual([l.statut, l.reports], ['planifie', 0]);
+  });
+
+  it(`ligne périmée : au plus ${ENVOI_PERIME_JOURS} jours après au_plus_tot ; au-delà, annulée avec exception (jamais un arriéré qui part des semaines plus tard)`, async () => {
+    const echeance = '2026-11-10T10:00:00.000Z';
+    const limite = Date.parse(echeance) + ENVOI_PERIME_JOURS * 86_400_000; // vendredi 13 novembre, 11 h Paris : dans la fenêtre
+    const pile = monde({ maintenant: new Date(limite) });
+    const ok = await planifie(pile, 'a', 'T6', { sortie: { envoiAuPlusTot: echeance } });
+    await pile.ecriture.executerDus();
+    assert.deepEqual([ok.statut, pile.envoyes.length], ['envoye', 1], 'à la limite exacte : encore valable');
+    const apres = monde({ maintenant: new Date(limite + 60_000) });
+    const vieux = await planifie(apres, 'a', 'T6', { sortie: { envoiAuPlusTot: echeance } });
+    await apres.ecriture.executerDus();
+    assert.deepEqual([vieux.statut, vieux.detail, apres.envoyes.length, exceptionDe(apres, vieux)?.motif], ['annule', 'envoi_perime', 0, 'envoi_annule_envoi_perime']);
+    assert.equal(apres.appels.includes('lireFil'), false, 'périmée avant toute relecture du fil');
+  });
+});
+
+describe('prénom : celui que le routeur a jugé sûr, jamais un autre relu à l\'envoi', () => {
+  it('l\'empreinte (HMAC) du prénom de la décision est gardée, jamais le prénom ; un prénom relu différent annule avec exception', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a', 'T3', { sortie: { prenom: ' Julie ' } });
+    assert.equal(l.prenomHache, hmac('Julie'), 'normalisé par trim des deux côtés');
+    assert.ok(!JSON.stringify(w.envois).includes('Julie'));
+    w.prenoms.set('#15400', 'Boutique 12 @x'); // la fiche Shopify a changé entre la décision et l'envoi
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length, exceptionDe(w, l)?.motif], ['annule', 'prenom_change', 0, 'envoi_annule_prenom_change']);
+    const v = monde();
+    const m = await planifie(v, 'b', 'T3', { sortie: { prenom: 'Julie' } });
+    v.prenoms.set('#15400', 'Julie  ');
+    await v.ecriture.executerDus();
+    assert.deepEqual([m.statut, v.envoyes.length], ['envoye', 1]);
+    assert.equal(v.envoyes[0]!.texte, corpsDe('T3', { prenom: 'Julie', numero_commande: '#15400' }));
+    const sans = monde();
+    const n = await planifie(sans, 'c', 'T6');
+    assert.equal(n.prenomHache, null, 'sans prénom jugé sûr : aucune empreinte');
+    // Un prénom attendu sans empreinte gardée (ligne d'avant la colonne) ne se vérifie pas : annulé, jamais envoyé sur parole.
+    const ancien = monde();
+    const o = await planifie(ancien, 'd', 'T3', { sortie: { prenom: 'Julie' } });
+    ancien.prenoms.set('#15400', 'Julie');
+    Object.assign(o, { prenomHache: null });
+    await ancien.ecriture.executerDus();
+    assert.deepEqual([o.statut, o.detail, ancien.envoyes.length], ['annule', 'prenom_change', 0]);
+  });
+});
+
+// Un nouveau passage sur le même état : nouvel exécuteur (compteurs et plafond remis à zéro), mêmes dépôt et outils.
+const creerEcartExecution = (w: Monde): Ecriture => w.suivant();

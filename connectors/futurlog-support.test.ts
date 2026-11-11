@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { creerTicket, repondreTicket } from './futurlog-support.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog } from './futurlog.ts';
 import type { ConfigFuturlog } from './futurlog.ts';
@@ -100,11 +100,27 @@ describe('ReplySupportRequest', () => {
 });
 
 describe('isolement des écritures Futurlog', () => {
-  it('ni le passage ni les brouillons n\'importent ce module ; il n\'appelle que les deux méthodes du support', () => {
-    for (const f of ['../jobs/passage.ts', '../jobs/brouillons.ts']) {
-      const source = readFileSync(new URL(f, import.meta.url), 'utf8');
-      assert.doesNotMatch(source, /futurlog-support|CreateSupportRequest|ReplySupportRequest/, f);
+  // Liste blanche explicite des seuls modules qui écrivent chez Futurlog : l'exécuteur du service et l'outil d'essai manuel.
+  const ECRIVAINS_FUTURLOG = ['jobs/actions.ts', 'jobs/ticket-essai.ts'];
+  it('seuls jobs/actions.ts et jobs/ticket-essai.ts importent ce module ; il n\'appelle que les deux méthodes du support', () => {
+    const racine = new URL('../', import.meta.url);
+    const sources: string[] = [];
+    // Tout dossier de premier niveau et les fichiers de la racine, sauf node_modules, .git et data (jamais lus) : un nouveau dossier de code est scanné d'office.
+    for (const e of readdirSync(racine, { withFileTypes: true })) {
+      if (!e.isDirectory()) {
+        if (/\.(?:ts|mts|cts|mjs|cjs|js)$/.test(e.name) && !/\.test\.[a-z]+$/.test(e.name)) sources.push(e.name);
+        continue;
+      }
+      if (['node_modules', '.git', 'data'].includes(e.name)) continue;
+      for (const n of readdirSync(new URL(`${e.name}/`, racine), { recursive: true, encoding: 'utf8' })) {
+        if (/\.(?:ts|mts|cts|mjs|cjs|js)$/.test(n) && !/\.test\.[a-z]+$/.test(n) && !n.includes('migrations') && !n.includes('node_modules')) sources.push(`${e.name}/${n}`);
+      }
     }
+    assert.ok(sources.includes('jobs/passage.ts') && sources.includes('jobs/brouillons.ts'), 'la garde voit les modules du service');
+    const importeurs = sources.filter((f) => /futurlog-support/.test(readFileSync(new URL(f, racine), 'utf8')) && f !== 'connectors/futurlog-support.ts');
+    assert.deepEqual(importeurs.filter((f) => !ECRIVAINS_FUTURLOG.includes(f)), []);
+    for (const f of ['jobs/passage.ts', 'jobs/brouillons.ts', 'jobs/entree.ts'])
+      assert.doesNotMatch(readFileSync(new URL(f, racine), 'utf8'), /CreateSupportRequest|ReplySupportRequest/, f);
     const source = readFileSync(new URL('./futurlog-support.ts', import.meta.url), 'utf8');
     assert.equal([...source.matchAll(/\/v2\//g)].length, 1);
     assert.match(source, /\/v2\/Support\/\$\{methode\}\//);

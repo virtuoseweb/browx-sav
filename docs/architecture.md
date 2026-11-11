@@ -177,6 +177,7 @@ existent (`exigerTables`, `store/db.ts`) et sinon s'arrêtent sur la commande à
 | `brouillons` | un brouillon Gmail créé ou tenté par décision : statut (`cree`, `variable_manquante`, `erreur`, `supprime`, `envoye`), `detail` court (`hors_fil`, `deja_absent`, `envoi_possible`, `acquitte`, `creation_verifiee`…), id Gmail, `fil_gmail_cree` (fil où Gmail l'a rangé, nullable), `empreinte` (HMAC à clé du corps normalisé, jamais le texte) | `jobs/brouillons.ts`, `jobs/nettoyer.ts` |
 | `tickets_simules` | ticket F1 à F5 qu'aurait ouvert le service, rendu mais jamais envoyé ; `modele` null si une variable manque | `jobs/brouillons.ts` |
 | `tickets_test` | ticket Futurlog de test réellement ouvert, suivi de la demande de fermeture | `jobs/ticket-essai.ts` |
+| `alertes` | journal des alertes (0006) : `type` (`disjoncteur_ouvert`, `disjoncteur_ouvert_manuel`, `disjoncteur_ferme`, `passage_manquant`, `controle_en_echec` (0007)), `flux` (null : global), `detail` court sans donnée client, `envoyee_le`, `acquittee_le` ; écrite même e-mail coupé | `jobs/disjoncteur.ts`, `jobs/veille.ts` ; `envoyee_le` par `jobs/actions.ts` |
 
 ### Réglages par flux et mode du cron (phase 2, 2026-11-11)
 
@@ -189,6 +190,8 @@ Réglages en base (`parametres`), absents = position sûre, valeur inconnue = er
 | `mode_flux_N` (`mode_flux_1` à `mode_flux_4`) | `ombre`, `brouillon`, `envoi` | ombre |
 | `envoi_actif` | `oui` (seul à ouvrir), `non` | envoi coupé |
 | `disjoncteur_flux_N` | `ouvert` (flux coupé), `ferme` | fermé |
+| `alertes_actives` | `oui` (seul à ouvrir l'e-mail d'alerte et de récapitulatif), `non` | e-mail coupé |
+| `alertes_destinataires` | liste d'adresses de l'équipe, séparées par virgule ou point-virgule | aucun envoi |
 
 Le mode du passage (`--mode`, entrée du workflow manuel, ou `mode_cron`) est un plafond : `ombre < brouillon < envoi`. Le mode effectif
 d'une décision est le plus bas du passage et de `mode_flux_N`, N lu dans le préfixe `flux_N` de sa route (`flux_1_A2` et `flux_1_C`
@@ -196,7 +199,7 @@ donnent `flux_1`). Route hors flux (`modele_brow_x`, `exception`, `aucune_action
 sur `modele_brow_x` et ne reçoivent donc plus de brouillon. Le cron n'a plus de mode imposé par le code : il suit `mode_cron`.
 `envoi_actif` et `disjoncteur_flux_N` ne sont lus aujourd'hui par aucun écrivain : `reglagesAvantEcriture(db, flux)` les relit en une
 requête avec `interrupteur_arret` et `mode_flux_N`, pour le module d'écriture de la phase 3, juste avant chaque appel. En envoi effectif,
-rien n'est écrit tant que ce module n'existe pas.
+rien n'était écrit tant que ce module n'existait pas ; `jobs/actions.ts` existe depuis le lot 3 et le disjoncteur est calculé automatiquement depuis le lot 4 (`docs/application.md`, phase 4).
 
 ### Mode brouillon
 
