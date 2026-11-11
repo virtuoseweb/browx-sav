@@ -11,7 +11,7 @@ import type { CommandeShopify } from '../connectors/shopify.ts';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import type { EtatFil, SortieClassifieur } from '../core/route/types.ts';
 import {
-  ENVOIS_LUS, FLUX, FLUX_DU_CODE, fluxDeDecision, fluxDeRoute, fusionnerObservation, hacherDemandeur, lireModeCron, modeDeValeur, modeEffectif, modesFluxDeLignes,
+  ENVOIS_LUS, ENVOIS_RECENTS, FLUX, FLUX_DU_CODE, fluxDeDecision, fluxDeRoute, fusionnerObservation, hacherDemandeur, lireModeCron, modeDeValeur, modeEffectif, modesFluxDeLignes,
   resumerEnvoisDuFil, resumerTicketsF1,
 } from '../store/db.ts';
 import { MODES_PASSAGE } from '../store/schema.ts';
@@ -250,7 +250,7 @@ interface Faux {
   stockage: Stockage;
   appels: {
     classif: number; noms: string[]; requetes: string[]; lus: string[]; etats: [string, EtatFil][]; connus: string[];
-    recents: [string | null, string[]][]; tickets: string[][];
+    recents: [string | null, string[]][]; citees: string[][]; tickets: string[][];
   };
   enregistres: { d: DecisionEntree; etat: EtatFil | null; rattachement: ContexteRattachement }[];
   echecs: Map<string, number>;
@@ -270,9 +270,10 @@ interface OptionsFaux {
 }
 
 function faux(fils: Record<string, FilGmail>, options: OptionsFaux = {}): Faux {
-  const appels: Faux['appels'] = { classif: 0, noms: [], requetes: [], lus: [], etats: [], connus: [], recents: [], tickets: [] };
-  const envois = (options.envois ?? []).map((e) => ({ ...e, le: new Date(e.le) }))
-    .filter((e) => (ENVOIS_LUS as readonly string[]).includes(e.statut)).sort((a, b) => b.le.getTime() - a.le.getTime());
+  const appels: Faux['appels'] = { classif: 0, noms: [], requetes: [], lus: [], etats: [], connus: [], recents: [], citees: [], tickets: [] };
+  const tous = (options.envois ?? []).map((e) => ({ ...e, le: new Date(e.le) })).sort((a, b) => b.le.getTime() - a.le.getTime());
+  const envois = tous.filter((e) => (ENVOIS_LUS as readonly string[]).includes(e.statut)); // le fil lui-même : jamais planifie
+  const recents = tous.filter((e) => (ENVOIS_RECENTS as readonly string[]).includes(e.statut)); // R4 : planifie compte, sauf celui du fil
   const enregistres: Faux['enregistres'] = [];
   const echecs = new Map(Object.entries(options.echecs ?? {}));
   const classifier = async (): Promise<ResultatClassifieur> => {
@@ -317,9 +318,13 @@ function faux(fils: Record<string, FilGmail>, options: OptionsFaux = {}): Faux {
       },
       autreCasSurCommande: async () => false,
       envoisDuFil: async (filId) => resumerEnvoisDuFil(envois.filter((e) => e.filId === filId)),
-      envoisRecents: async (hache, commandes, depuis) => {
+      // Même règle que requeteEnvoisRecents (SQL prouvé dans store/db.test.ts) : planifie compte par (demandeur ET n° cité), jamais celle du fil.
+      envoisRecents: async (hache, commandes, depuis, filId, citees) => {
         appels.recents.push([hache, commandes]);
-        return envois.filter((e) => e.le > depuis && ((hache !== null && e.demandeurHache === hache) || commandes.includes(e.commande ?? '')));
+        appels.citees.push(citees);
+        return recents.filter((e) => e.le > depuis && (e.statut === 'planifie'
+          ? hache !== null && e.demandeurHache === hache && e.filId !== filId && (citees.length === 0 || !e.commande || citees.includes(e.commande))
+          : (hache !== null && e.demandeurHache === hache) || commandes.includes(e.commande ?? '')));
       },
       ticketF1: async (commandes) => {
         appels.tickets.push(commandes);
@@ -693,6 +698,30 @@ describe('état stocké : envois et tickets réels lus en base (phase 1)', () =>
     assert.ok(vieux.vus[0]!.entree!.historiqueEnvois[0]!.ilYaJours > 7);
   });
 
+  it('R4 : une ligne planifie d\'un autre fil compte comme un envoi (deux fils avant le premier envoi : une seule réponse) ; celle du fil lui-même, jamais', async () => {
+    const planifie = { codeMessage: 'T1', statut: 'planifie' as const, le: ilYa(0.1), demandeurHache: hacherDemandeur(CLIENTE) };
+    const autre = await decide(sansNumero, { envois: [{ ...planifie, filId: 'ancien' }] });
+    assert.deepEqual([autre.sorties[0]!.route, autre.sorties[0]!.motif], ['exception', 'relance_apres_envoi']);
+    assert.deepEqual(autre.vus[0]!.entree!.historiqueEnvois.map((h) => h.modele), ['T1']);
+    const soi = await decide(sansNumero, { envois: [{ ...planifie, filId: 'client' }] });
+    assert.equal(soi.sorties[0]!.codeMessage, 'T6', 'sa propre ligne planifie, qu\'une nouvelle décision remplace, n\'est pas une relance');
+    assert.deepEqual(soi.vus[0]!.entree!.historiqueEnvois, []);
+  });
+
+  it('R4 : une ligne planifie du même demandeur sur une AUTRE commande que celle citée ne compte pas (deux commandes = deux dossiers) ; un envoi parti, lui, compte', async () => {
+    const citant = { client: { id: 'client', messages: [msg({ id: 'c1', texte: 'Bonjour, où en est ma commande 15400 ?' })] } };
+    const autreCommande = { filId: 'ancien', codeMessage: 'T7', le: ilYa(0.1), demandeurHache: hacherDemandeur(CLIENTE), commande: '#99999' };
+    const planifie = await decide(citant, { envois: [{ ...autreCommande, statut: 'planifie' }], classifier: () => ok(suivi) });
+    assert.notEqual(planifie.sorties[0]!.motif, 'relance_apres_envoi', 'planifie sur #99999 : le fil cite #15400');
+    assert.deepEqual(planifie.f.appels.citees, [['#15400']]);
+    const sameCommande = await decide(citant, { envois: [{ ...autreCommande, commande: '#15400', statut: 'planifie' }], classifier: () => ok(suivi) });
+    assert.equal(sameCommande.sorties[0]!.motif, 'relance_apres_envoi', 'planifie sur la même commande : relance');
+    const parti = await decide(citant, { envois: [{ ...autreCommande, statut: 'envoye' }], classifier: () => ok(suivi) });
+    assert.equal(parti.sorties[0]!.motif, 'relance_apres_envoi', 'un envoi parti compte par demandeur OU commande (inchangé)');
+    const sansNumeroLigne = await decide(citant, { envois: [{ ...autreCommande, commande: null, statut: 'planifie' }], classifier: () => ok(suivi) });
+    assert.equal(sansNumeroLigne.sorties[0]!.motif, 'relance_apres_envoi', 'ligne sans n° : une absence de n° vaut tout n°');
+  });
+
   it('dossier : l\'état transmis au rattachement est celui que le routeur a vu (AUTO après un envoi du fil), pas l\'état écrit pour le fil', async () => {
     const temoin = await decide(sansNumero);
     assert.deepEqual([temoin.f.enregistres[0]!.etat, temoin.f.enregistres[0]!.rattachement.etatDossier], ['NOUVEAU', 'NOUVEAU'], 'témoin : sans envoi');
@@ -873,6 +902,9 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     assert.deepEqual(clotureDuPassage(bilan, null), { statut: 'reussi', comptes: { decisions: 1 }, curseurs: { gmail: '2026-11-10T10:00:00.000Z' } });
     assert.deepEqual(clotureDuPassage(bilan, 3), { statut: 'reussi', comptes: { decisions: 1 } });
     assert.deepEqual(clotureDuPassage({ ...bilan, reussi: false }, null), { statut: 'echec', comptes: { decisions: 1 }, erreur: 'lecture_partielle' });
+    const nonEcrite = { ...bilan, comptes: { decisions: 1, exception_non_ecrite: 1 } };
+    assert.deepEqual(clotureDuPassage(nonEcrite, null), { statut: 'echec', comptes: nonEcrite.comptes, erreur: 'exception_non_ecrite' }, 'une exception non écrite : jamais un passage réussi, la lecture complète n\'y change rien');
+    assert.equal(clotureDuPassage({ ...nonEcrite, reussi: false }, null).erreur, 'exception_non_ecrite', 'même avec une lecture partielle : l\'erreur que la réconciliation relit');
   });
 
   const nonRecu: SortieClassifieur = { ...suivi, intention: 'livre_non_recu', numero: null, passages: ['indiqué livré mais je n\'ai rien reçu'] };

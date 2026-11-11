@@ -9,7 +9,7 @@ import {
   normaliserUrl, plafondDeValeur, reglagesDeLignes, requeteAutreCas, requeteDecision, requeteEchec, requeteEnvoisDuFil, requeteEnvoisRecents,
   requeteModeCron, requeteModesFlux, requeteNumerosDuDemandeur, requeteReglagesAvantEcriture, requeteTicketsF1, resumerEnvoisDuFil,
   resumerTicketsF1, verrouiller, requeteAnnulerEnvoi, requeteEnvoisAReconcilier, requeteEnvoisDus, requeteIssueEnvoi, requeteIssueTicket,
-  requeteMarquerPrevu, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail, requetePlanifierEnvoi, requeteReporterEnvoi, requeteReserverTicket,
+  requeteMarquerPrevu, requeteRendrePlanifie, requeteDecisionsSansLigne, requeteEnvoisEnAttente, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail, requetePlanifierEnvoi, requeteReporterEnvoi, requeteReserverTicket,
   FLUX, etatsDisjoncteurDeLignes, reglagesAlertesDeLignes, requeteAlerteRecente, requeteAlertesAEnvoyer, requeteDecisionsDepuis, requeteDerniereFermeture,
   requeteEcrireAlerte, requeteEcrireParametre, requeteEtatsDisjoncteur, requeteJourAlertes, requeteJourBrouillons, requeteJourEnvois, requeteJourTickets,
   requeteJourTicketsSimules, requetePassagesDepuis, requetePassagesPlanifies, requeteReclamerAlertes, requeteReglagesAlertes, requeteRendreAlertes, estVersionRejeu,
@@ -228,9 +228,9 @@ describe('décision', () => {
 describe('envois et tickets réels : lectures du passage (phase 1)', () => {
   const t = (iso: string) => new Date(iso);
 
-  it('plafond C14 : absent = 10 (Simon, 2026-11-11), entier de 1 à 9999, toute autre valeur lève', () => {
-    assert.equal(PLAFOND_ENVOIS_DEFAUT, 10);
-    assert.equal(plafondDeValeur(null), 10);
+  it('plafond C14 : absent = 60 (Simon, 2026-11-11), entier de 1 à 9999, toute autre valeur lève', () => {
+    assert.equal(PLAFOND_ENVOIS_DEFAUT, 60);
+    assert.equal(plafondDeValeur(null), 60);
     assert.equal(plafondDeValeur('7'), 7);
     assert.equal(plafondDeValeur('9999'), 9999);
     for (const v of ['', '0', '-1', '1.5', 'abc', ' 7', '07', '10000'])
@@ -260,13 +260,16 @@ describe('envois et tickets réels : lectures du passage (phase 1)', () => {
     assert.deepEqual(q.params, ['fil1', 'envoye', 'prevu', 'ambigu']);
   });
 
-  it('R4 et doublon 7 jours : même demandeur OU même commande, statuts lus, depuis la fenêtre', () => {
+  it('R4 et doublon 7 jours : statuts lus par demandeur OU commande ; planifie seulement par (demandeur ET n° cité ou sans n°) et jamais celle du fil lui-même', () => {
     const depuis = t('2026-09-11T00:00:00Z');
     const q = requeteEnvoisRecents(db, 'h', ['#15400', '#15401'], depuis)!.toSQL();
-    assert.match(q.sql, /where \(\("envois"\."demandeur_hache" = \$1 or "envois"\."commande" in \(\$2, \$3\)\) and "envois"\."statut" in \(\$4, \$5, \$6\) and \("envois"\."envoye_le" > \$7 or \("envois"\."envoye_le" is null and "envois"\."cree_le" > \$8\)\)\)$/);
-    assert.deepEqual(q.params, ['h', '#15400', '#15401', 'envoye', 'prevu', 'ambigu', depuis.toISOString(), depuis.toISOString()]);
-    assert.match(requeteEnvoisRecents(db, null, ['#15400'], depuis)!.toSQL().sql, /where \("envois"\."commande" in \(\$1\) and /);
-    assert.match(requeteEnvoisRecents(db, 'h', [], depuis)!.toSQL().sql, /where \("envois"\."demandeur_hache" = \$1 and /);
+    assert.match(q.sql, /where \(\(\(\("envois"\."demandeur_hache" = \$1 or "envois"\."commande" in \(\$2, \$3\)\) and "envois"\."statut" in \(\$4, \$5, \$6\)\) or \("envois"\."statut" = \$7 and "envois"\."demandeur_hache" = \$8\)\) and \("envois"\."envoye_le" > \$9 or \("envois"\."envoye_le" is null and "envois"\."cree_le" > \$10\)\)\)$/);
+    assert.deepEqual(q.params, ['h', '#15400', '#15401', 'envoye', 'prevu', 'ambigu', 'planifie', 'h', depuis.toISOString(), depuis.toISOString()]);
+    const f = requeteEnvoisRecents(db, 'h', ['#15400', '#15401'], depuis, 'fil1', ['#15401'])!.toSQL();
+    assert.match(f.sql, /or \("envois"\."statut" = \$7 and "envois"\."demandeur_hache" = \$8 and \("envois"\."commande" is null or "envois"\."commande" in \(\$9\)\) and "envois"\."fil_id" <> \$10\)\)/);
+    assert.deepEqual(f.params.slice(6, 10), ['planifie', 'h', '#15401', 'fil1']);
+    assert.match(requeteEnvoisRecents(db, null, ['#15400'], depuis)!.toSQL().sql, /where \(\("envois"\."commande" in \(\$1\) and "envois"\."statut" in \(\$2, \$3, \$4\)\) and /, 'sans demandeur : aucune ligne planifie');
+    assert.match(requeteEnvoisRecents(db, 'h', [], depuis)!.toSQL().sql, /where \(\(\("envois"\."demandeur_hache" = \$1 and "envois"\."statut" in /);
     assert.equal(requeteEnvoisRecents(db, null, [], depuis), null, 'aucun filtre : aucune requête, jamais toute la table');
   });
 
@@ -406,6 +409,29 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     assert.deepEqual(q.params, ['cree', 12]);
     assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = 'T2' and e\."cree_le" >= "tickets"\."cree_le"\)/);
     assert.match(q.sql, /not exists \(select 1 from "decisions" x where x\."message_gmail" = 'ticket:' \|\| "tickets"\."id" \|\| ':' \|\| "tickets"\."decision_id"\)/);
+  });
+
+  it('refus de débit de Google : prevu redevient planifie (empreinte effacée), seulement depuis prevu', () => {
+    const q = requeteRendrePlanifie(db, 5).toSQL();
+    assert.match(q.sql, /^update "envois" set "statut" = \$1, "empreinte" = \$2 where \("envois"\."id" = \$3 and "envois"\."statut" = \$4\) returning "id"$/);
+    assert.deepEqual(q.params, ['planifie', null, 5, 'prevu']);
+  });
+
+  it('décisions sans ligne : passage antérieur interrompu ou à exception non écrite, en mode envoi, hors rejeu, route non bloquée, sans F1, sans ligne posée depuis la décision ni exception à decision:<id>', () => {
+    const depuis = new Date('2026-09-11T00:00:00Z');
+    const q = requeteDecisionsSansLigne(db, 12, depuis).toSQL();
+    assert.match(q.sql, /inner join "passages" on "passages"\."id" = "decisions"\."passage_id" where \("passages"\."mode" = \$1 and "passages"\."statut" = \$2 and "passages"\."erreur" in \(\$3, \$4\) and "decisions"\."passage_id" <> \$5 and "decisions"\."decide_le" > \$6 and not "decisions"\."version_routeur" like \$7 and "decisions"\."route_aujourdhui" = "decisions"\."route" and /);
+    assert.deepEqual(q.params.slice(0, 6), ['envoi', 'echec', 'interrompu', 'exception_non_ecrite', 12, depuis.toISOString()], 'seulement un passage mort ou à exception non écrite : jamais une lecture partielle ordinaire');
+    assert.match(q.sql, /"decisions"\."code_message" is not null and not \("decisions"\."actions" @> '\["F1"\]'::jsonb\)/);
+    assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = "decisions"\."code_message" and e\."cree_le" >= "decisions"\."decide_le"\)/);
+    assert.match(q.sql, /not exists \(select 1 from "decisions" x where x\."message_gmail" = 'decision:' \|\| "decisions"\."id"\)/);
+  });
+
+  it('envois en attente : planifie seul, échéance antérieure à l\'instant, les plus anciens d\'abord', () => {
+    const avant = new Date('2026-11-09T16:20:00Z');
+    const q = requeteEnvoisEnAttente(db, avant).toSQL();
+    assert.match(q.sql, /where \("envois"\."statut" = \$1 and "envois"\."au_plus_tot" < \$2\) order by "envois"\."au_plus_tot" asc, "envois"\."id" asc$/);
+    assert.deepEqual(q.params, ['planifie', avant.toISOString()]);
   });
 
   it('passage planifié du créneau : passages réussis marqués planifie, depuis un instant', () => {
@@ -593,12 +619,22 @@ describe('migrations', () => {
     const instructions = sql7.split('--> statement-breakpoint').map((i) => i.trim()).filter(Boolean);
     assert.deepEqual(instructions, [
       'ALTER TABLE "alertes" DROP CONSTRAINT "alertes_type";',
+      `ALTER TABLE "alertes" ADD CONSTRAINT "alertes_type" CHECK ("alertes"."type" in ('disjoncteur_ouvert', 'disjoncteur_ouvert_manuel', 'disjoncteur_ferme', 'passage_manquant', 'controle_en_echec'));`,
+    ]);
+    assert.ok(TYPES_ALERTE.includes('controle_en_echec'));
+  });
+
+  const sql10 = readFileSync(`${DOSSIER_MIGRATIONS}0010_alertes_envoi_en_attente.sql`, 'utf8');
+  it('0010 : type d\'alerte envoi_en_attente, seule la contrainte alertes_type est remplacée, et elle couvre TYPES_ALERTE (dernière définition)', () => {
+    const instructions = sql10.split('--> statement-breakpoint').map((i) => i.trim()).filter(Boolean);
+    assert.deepEqual(instructions, [
+      'ALTER TABLE "alertes" DROP CONSTRAINT "alertes_type";',
       `ALTER TABLE "alertes" ADD CONSTRAINT "alertes_type" CHECK ("alertes"."type" in (${TYPES_ALERTE.map((m) => `'${m}'`).join(', ')}));`,
     ]);
-    // Dernière définition de alertes_type, migrations lues dans l'ordre des noms : celle de 0007.
+    // Dernière définition de alertes_type, migrations lues dans l'ordre des noms : celle de 0010.
     const defs = [...toutes.matchAll(/CONSTRAINT "alertes_type" CHECK \([^)]*in \(([^)]*)\)\)/g)];
     assert.deepEqual(defs.at(-1)![1]!.split(', ').map((v) => v.slice(1, -1)), [...TYPES_ALERTE]);
-    assert.ok(TYPES_ALERTE.includes('controle_en_echec'));
+    assert.ok(TYPES_ALERTE.includes('envoi_en_attente'));
   });
 
   const sql8 = readFileSync(`${DOSSIER_MIGRATIONS}0008_dossiers.sql`, 'utf8');

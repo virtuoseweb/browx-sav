@@ -10,17 +10,23 @@
 //     l'appel : âge de la ligne (au plus ENVOI_PERIME_JOURS après son échéance), réglages relus (arrêt, envoi_actif, mode du flux,
 //     disjoncteur : 2 reports au plus, puis annulation et exception, C1 repli A), fenêtre à l'instant même (C2), fil relu (C4 : un
 //     message arrivé après la décision annule l'envoi), destinataire relu et contrôlé, prénom relu (son empreinte doit être celle de la
-//     décision) ; puis la ligne passe `prevu` (C16, avant l'appel).
+//     décision) ; puis la ligne passe `prevu` (C16, avant l'appel). Un 429 ou une limite de débit de Google n'a rien envoyé (Simon,
+//     2026-11-11) : la ligne redevient `planifie` (aucun report C1), on attend le Retry-After (sinon l'attente de quota de
+//     connectors/gmail.ts) et on réessaie dans le même passage, REESSAIS_ENVOI_MAX attentes au plus pour tout le passage ; toujours refusé, ou limite quotidienne
+//     (pas d'attente) : le passage coupe ses envois, la ligne et les suivantes restent `planifie` pour le passage suivant (jobs/veille.ts alerte
+//     au-delà d'un jour ouvré).
 //  3. Réconciliation (reconcilier), au début du passage : un envoi `prevu` ou `ambigu` dont notre Message-ID est dans le fil devient
 //     `envoye` ; sinon il reste `ambigu` (compté comme parti, jamais renvoyé). Un ticket `prevu` (processus coupé pendant l'appel
-//     Futurlog) devient `ambigu` avec une exception urgente.
+//     Futurlog) devient `ambigu` avec une exception urgente. Une décision d'envoi effectif d'un passage en échec sans ligne ni exception
+//     (processus tué entre la décision et la planification) reçoit l'exception `decision:<id>`.
 // Le plafond vit ici, pas dans le routeur : plafondParPassage reste null dans l'Entree (jobs/entree.ts), le rang du fil n'étant pas le
 // rang d'envoi. Base : identifiants, codes, empreintes ; le prénom n'est jamais gardé, il est relu dans Shopify à l'envoi.
 // Toute issue non nominale (annulation, refus, envoi ambigu, ticket sans e-mail, ligne non replanifiée) écrit AU MOMENT MÊME une exception
 // du fil : une décision `exception` à la clé `envoi:<Message-ID>`, `ticket:<id>:<décision>` ou `decision:<id>` (decisionException), sans
 // toucher la décision d'origine ni l'état du fil. Une clé par épisode : une ligne reprise garde son id mais change de Message-ID (un ticket
 // repris change de décision), donc la nouvelle exception ne remplace jamais l'ancienne. L'issue d'un envoi ou d'un ticket et son exception
-// s'écrivent dans une seule transaction. Seule exception à la règle : `nouveau_message`, que le message arrivé fait revoir au passage suivant.
+// s'écrivent dans une seule transaction. Seules exceptions à la règle : `nouveau_message`, que le message arrivé fait revoir au passage suivant, et
+// le refus de limite de Gmail, qui laisse la ligne `planifie` (rien n'est parti, elle repart au passage suivant ; jobs/veille.ts alerte si elle attend).
 // Journal : id de fil haché, codes courts.
 // Courrier interne (4e section, diffusion) : alertes et récapitulatif vers l'équipe, par le même module, jamais vers un client.
 import { fichierMessage, lirePiece, rendreMessage, ErreurModele } from '../core/modeles.ts';
@@ -31,7 +37,7 @@ import { hmac } from '../core/hachage.ts';
 import { empreinteTexte, sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
 import { destinataireDe, envoyerCourrier, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
 import type { Courrier, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
-import { ErreurGmail, accessToken, getThread } from '../connectors/gmail.ts';
+import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket } from '../connectors/futurlog-support.ts';
@@ -39,21 +45,22 @@ import { ErreurAuthFuturlog, ErreurFuturlog } from '../connectors/futurlog.ts';
 import type { ConfigFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, commandeParNom, obtenirJeton } from '../connectors/shopify.ts';
 import type { ConfigShopify } from '../connectors/shopify.ts';
-import { cleErreurLecture, estFormulaire, hacherId } from '../eval/extract.ts';
+import { cleErreurLecture, estFormulaire, estRebond, estReponseAutomatique, hacherId } from '../eval/extract.ts';
 import {
   erreurCourte, fluxDeDecision, hacherDemandeur, lirePlafondEnvois, reglagesAvantEcriture, requeteAnnulerEnvoi, requeteEnvoisAReconcilier,
-  requeteEnvoisDus, requeteIssueEnvoi, requeteIssueTicket, requeteMarquerPrevu, requetePlanifierEnvoi, requeteReporterEnvoi, requeteReserverTicket, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail,
+  requeteEnvoisDus, requeteDecisionsSansLigne, requeteIssueEnvoi, requeteIssueTicket, requeteMarquerPrevu, requetePlanifierEnvoi, requeteRendrePlanifie, requeteReporterEnvoi, requeteReserverTicket, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail,
   enregistrerDecision, ecrireDecision, envoisDuFil, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
 import type { StatutEnvoi } from '../store/schema.ts';
-import { estAdresseBrowX, estNotreEnvoi, exceptionHorsRouteur, nosEnvois } from './entree.ts';
+import { analyserFil, estAdresseBrowX, estNotreEnvoi, exceptionHorsRouteur, nosEnvois } from './entree.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
 
 const JOUR_MS = 86_400_000;
 const FENETRE_RECONCILIATION_JOURS = 60; // comme la fenêtre de lecture des envois (R4)
 export const REPORTS_MAX = 2; // C1, repli A : « 2 fois au plus, puis exception » ; le 3e report devient une annulation et une exception
+export const REESSAIS_ENVOI_MAX = 2; // attentes (donc nouveaux essais) pour tout le passage, toutes lignes confondues : le job GitHub est tué à 20 minutes
 export const ENVOI_PERIME_JOURS = 3; // au-delà (à partir de au_plus_tot), une ligne planifie n'est plus envoyée : annulée, exception (à trancher par Simon)
 
 export interface LigneDue {
@@ -109,6 +116,7 @@ export interface DepotEcriture {
   reglages(flux: string): Promise<ReglagesEcriture>; // relus à chaque appel, jamais gardés
   nosDuFil(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
   marquerPrevu(id: number, empreinte: string): Promise<boolean>;
+  rendrePlanifie(id: number): Promise<void>; // refus certain de Google avant tout envoi : `prevu` redevient `planifie`, sans report
   annuler(id: number, detail: string): Promise<void>;
   annulerEtException(id: number, detail: string, e: ExceptionEnvoi): Promise<void>; // une seule transaction
   reporter(id: number): Promise<number>; // report dû à C1 : rend le nombre de reports de la ligne, celui-ci compris
@@ -120,6 +128,7 @@ export interface DepotEcriture {
   issueTicket(id: number, issue: IssueTicket): Promise<void>;
   ticketsAReconcilier(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `prevu`
   ticketsCreesSansEmail(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `cree` sans ligne envois ni exception
+  decisionsSansLigne(depuis: Date): Promise<{ id: number; filId: string; route: string; codeMessage: string | null; demandeurHache: string | null }[]>; // décisions d'envoi sans ligne ni exception
   issueTicketEtException(id: number, issue: IssueTicket, e: ExceptionEnvoi): Promise<void>; // une seule transaction
 }
 
@@ -129,6 +138,7 @@ export interface OutilsEcriture {
   prenom(commande: string): Promise<string | null>; // prénom Shopify de la commande (le routeur l'a déjà jugé sûr : prenom_present)
   creerTicket(d: DemandeTicket): Promise<{ ticket: string; logId: number | null }>;
   horloge(): Date; // l'instant même, jamais celui du début du passage
+  attendre(ms: number): Promise<void>; // attente d'un quota Gmail avant un nouvel essai d'envoi
 }
 
 export interface OptionsEcriture {
@@ -167,11 +177,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   };
   let reels = 0; // envois réels de ce passage (envoyes) ; un refus sûr ne compte pas, une issue ambiguë coupe le passage (`coupe`)
   let coupe = false; // interrupteur ou issue ambiguë : plus aucun envoi dans ce passage
+  let attentesQuota = 0; // attentes de quota déjà faites par ce passage (REESSAIS_ENVOI_MAX au plus, pas par ligne)
   const reportes = new Set<number>(); // lignes déjà reportées (C1) par ce passage : executerDus tourne deux fois, un seul report
+  let levees = 0; // exceptions écrites par ce module : `planifier` ne double pas celle d'une décision qui en a déjà une
 
   // Exception du fil au moment de l'issue (décision `exception`, store/db.ts enregistrerDecision) ; compte `exception_<motif>`.
   async function lever(e: Omit<ExceptionEnvoi, 'urgente' | 'demandeurHache' | 'regle'> & Partial<Pick<ExceptionEnvoi, 'urgente' | 'demandeurHache' | 'regle'>>): Promise<void> {
     await o.depot.exception({ regle: '§6', urgente: false, demandeurHache: null, ...e });
+    levees++;
     compter('exception_envoi');
   }
   // Exception d'une ligne d'envoi (une par épisode : le Message-ID change à chaque planification). Une ligne sans e-mail : si la décision
@@ -200,7 +213,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   const ticketOuvertSansEmail = (c: ContexteDecision, ticket: number): Promise<void> =>
     lever({ cle: `ticket:${ticket}:${c.decisionId}`, filId: c.filId, motif: 'ticket_ouvert_email_a_faire', urgente: true, demandeurHache: c.demandeurHache });
   // Exception écrite au mieux avant de relancer l'erreur d'origine : si la base est coupée, l'écriture échoue aussi et seul le compte reste.
-  const auMieux = (ecrire: Promise<void>): Promise<void> => ecrire.catch(() => compter('exception_non_ecrite'));
+  const auMieux = (ecrire: Promise<void>): Promise<void> => {
+    levees++; // tentée : `planifier` n'en ajoute pas une seconde pour la même décision
+    return ecrire.catch(() => compter('exception_non_ecrite'));
+  };
 
   async function ouvrirTicketF1(c: ContexteDecision, flux: string): Promise<number | null> {
     const commande = numeroDuCas(c);
@@ -224,6 +240,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       });
       compter(sur ? 'ticket_echec' : 'ticket_ambigu');
       compter('exception_envoi');
+      levees++;
       journal(`fil ${hacherId(c.filId)} : ticket F1 sans e-mail (${detail})`);
       if (arretFuturlog(e)) throw e;
       return null;
@@ -239,12 +256,24 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return id;
   }
 
+  // Toute erreur avant la ligne (réglages ou réservation du ticket illisibles, rendu, base) : la décision est écrite et le fil ne sera pas
+  // relu (deja_decide), donc sans exception la cliente n'aurait ni réponse ni signal. Écrite au mieux, puis l'erreur d'origine est relancée.
   async function planifier(c: ContexteDecision): Promise<void> {
     if (c.mode !== 'envoi') return;
     if (c.rejeu) {
       compter('envoi_refuse_rejeu'); // un rejeu relit le passé : il n'écrit jamais dehors
       return;
     }
+    const avant = levees;
+    try {
+      await planifierDecision(c);
+    } catch (e) {
+      if (levees === avant) await auMieux(lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'planification_en_echec', demandeurHache: c.demandeurHache }));
+      throw e;
+    }
+  }
+
+  async function planifierDecision(c: ContexteDecision): Promise<void> {
     const s = c.sortie;
     const code = s.codeMessage;
     // Une décision bloquée aujourd'hui (routeAujourdhui différente de la route : T2, T4, T9, liste fermée du routeur) n'est jamais envoyée ; le routeur reste seule source.
@@ -258,6 +287,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
       compter('envoi_non_planifie_rendu');
+      await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_non_planifie_rendu', demandeurHache: c.demandeurHache });
       return;
     }
     // Fermé par défaut, avant d'écrire chez Futurlog : sans demandeur haché, l'envoi serait annulé à l'exécution (destinataire_non_verifie).
@@ -322,7 +352,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       await o.depot.reporter(l.id);
       compter(`envoi_report_${raison}`);
     };
-    // Fil relu (C4) : un message client ou humain arrivé après la décision annule l'envoi ; nos envois du fil ne comptent pas.
+    // Fil relu (C4) : un message client ou humain arrivé après la décision annule l'envoi ; mêmes filtres qu'à l'analyse du fil
+    // (jobs/entree.ts, analyserFil) : nos envois et les réponses automatiques ne comptent pas, un rebond annule avec exception.
     let fil: FilGmail;
     try {
       fil = await o.outils.lireFil(l.filId);
@@ -336,7 +367,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (i < 0) return annuler('message_introuvable');
     const message = fil.messages[i]!;
     const nos = nosEnvois(await o.depot.nosDuFil(l.filId));
-    if (fil.messages.slice(i + 1).some((m) => !estNotreEnvoi(m, nos))) return annuler('nouveau_message');
+    const depuis = fil.messages.slice(i + 1).filter((m) => !estNotreEnvoi(m, nos));
+    // L'équipe d'abord, comme analyserFil (deLEquipe) : un message de l'équipe, même automatique (absence d'un collègue), rend le fil humain.
+    if (depuis.some((m) => estAdresseBrowX(m.de.adresse, o.boite) || m.labelIds.includes('SENT'))) return annuler('nouveau_message');
     // Destinataire relu dans le fil : jamais notre boîte, un no-reply ni une adresse invalide, et le même demandeur que la décision.
     let destinataire: string;
     try {
@@ -347,6 +380,14 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Fermé par défaut : sans demandeur haché (formulaire sans Reply-To), l'adresse du dernier message n'est comparée à aucune identité.
     if (l.demandeurHache === null) return annuler('destinataire_non_verifie');
     if (hacherDemandeur(destinataire) !== l.demandeurHache) return annuler('destinataire_change');
+    // Le reste, par analyserFil lui-même (réponses automatiques, notifications, Futurlog et listes écartées tant qu'un autre message client
+    // existe) : un dernier message client autre que celui décidé annule sans exception, et le passage suivant relit le fil (autre dernier
+    // message : jamais deja_decide). Un fil écarté ou illisible à l'analyse est refermé avec exception (jamais une annulation muette).
+    const analyse = analyserFil(fil, o.boite, nos);
+    if (analyse.type !== 'retenu') return annuler(`fil_${analyse.raison}`);
+    if (analyse.fil.dernierMessage !== l.messageGmail) return annuler('nouveau_message');
+    // Un rebond (il porte souvent Auto-Submitted) : annulation avec exception, le client n'aura pas de réponse. Un vrai message du client passe devant.
+    if (depuis.some((m) => estRebond(m))) return annuler('rebond');
     const idClient = message.entetes['message-id']?.trim();
     if (!idClient) return annuler('message_id_client_absent');
     // Rendu : le prénom n'est pas en base, il est relu dans Shopify (le routeur l'a jugé sûr, prenom_present).
@@ -372,7 +413,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (!(e instanceof ErreurModele)) throw e;
       return annuler(`rendu:${e.detail}`);
     }
-    // Juste avant l'appel : réglages relus, puis l'instant même (C1, C2). Rien d'autre ne sépare ces contrôles de l'intention.
+    // Juste avant l'appel : réglages relus, puis l'instant même (C1, C2). Rien d'autre ne sépare ces contrôles de l'intention. Un refus de
+    // débit de Google (rien n'est parti) reprend la ligne entière après l'attente : fil, destinataire, réglages et fenêtre relus à chaque essai.
     const r = await o.depot.reglages(flux);
     if (r.arret) {
       coupe = true;
@@ -393,6 +435,25 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         filId: l.filId, destinataire, messageId: l.messageId, messageIdClient: idClient, objetOrigine: message.objet, texte: rendu.corps, pieces,
       });
     } catch (e) {
+      // Limite de débit ou quota de Google (Simon, 2026-11-11) : refus certain, rien n'est parti. La ligne redevient planifie (ni échec ni report C1).
+      // Débit : attente puis nouvel essai, REESSAIS_ENVOI_MAX au plus ; encore refusé, ou limite quotidienne (attendre n'y change rien) :
+      // le passage coupe ses envois, la ligne et les suivantes repartent au passage suivant, les plus anciennes d'abord.
+      if (estQuotaJournalier(e) || estLimiteDeDebitEnvoi(e)) {
+        await o.depot.rendrePlanifie(l.id);
+        // Un Retry-After au-delà de l'attente de quota annonce une reprise à l'heure (limite d'envoi quotidienne de Google, en 429) : jamais attendu.
+        const attente = (e as ErreurGmail).attenteMs ?? reessais.attenteQuotaMs;
+        const quotidien = estQuotaJournalier(e) || attente > reessais.attenteQuotaMs;
+        if (quotidien || attentesQuota >= REESSAIS_ENVOI_MAX) {
+          coupe = true;
+          compter(quotidien ? 'envoi_quota_journalier' : 'envoi_quota_epuise');
+          journal(`fil ${hacherId(l.filId)} : envoi ${code} refusé par la limite de Gmail, passage coupé (${erreurCourte(e)})`);
+          return;
+        }
+        attentesQuota++;
+        compter('envoi_quota_attente');
+        await o.outils.attendre(attente);
+        return executerUn(l, instant); // tout est relu : fil, destinataire, réglages, fenêtre
+      }
       const sur = e instanceof ErreurGmail && e.code !== 'envoi_ambigu'; // refus de Google (4xx) ou refus avant l'appel : rien n'est parti
       const detail = `${sur ? 'refus' : 'ambigu'}:${e instanceof ErreurGmail ? e.code : erreurCourte(e)}`.slice(0, 200);
       if (!sur) coupe = true; // partie sans réponse sûre, anomalie : plus aucun envoi dans ce passage (R15 c), le plafond n'a plus lieu de compter
@@ -407,6 +468,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     await o.depot.issue(l.id, { statut: 'envoye', gmailMessageId: envoye.id });
     reels++;
     compter('envoi_envoye');
+    return;
   }
 
   async function executerDus(): Promise<void> {
@@ -464,6 +526,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       await lever({ cle: `ticket:${t.id}:${t.decisionId}`, filId: t.filId, motif: 'ticket_ouvert_email_a_faire', regle: '§6 processus coupé', urgente: true, demandeurHache: t.demandeurHache });
       compter('ticket_cree_sans_email');
     }
+    // Décisions d'envoi effectif d'un passage `interrompu` ou clos en échec `exception_non_ecrite` (jamais réussi : passage.ts, clotureDuPassage)
+    // sans ligne envois ni exception : le processus est mort entre la décision et sa planification, ou l'exception de `planifier` n'a pu
+    // s'écrire. Le mode du flux est relu (la décision n'en garde pas la trace) : un flux sorti de l'envoi n'a rien à envoyer. Même clé que
+    // `planifier` : l'exception écrite, la décision sort de la requête.
+    for (const d of await o.depot.decisionsSansLigne(depuis)) {
+      const flux = fluxDeDecision({ route: d.route, codeMessage: d.codeMessage });
+      if (flux === null || (await o.depot.reglages(flux)).modeFlux !== 'envoi') continue;
+      await lever({ cle: `decision:${d.id}`, filId: d.filId, motif: 'planification_interrompue', regle: '§6 processus coupé', demandeurHache: d.demandeurHache });
+      compter('decision_sans_ligne');
+    }
   }
 
   return { comptes, apresDecision: planifier, reconcilier, executerDus };
@@ -486,6 +558,9 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     },
     async marquerPrevu(id, empreinte) {
       return (await requeteMarquerPrevu(db, id, empreinte)).length > 0;
+    },
+    async rendrePlanifie(id) {
+      await requeteRendrePlanifie(db, id);
     },
     async annuler(id, detail) {
       await requeteAnnulerEnvoi(db, id, detail);
@@ -519,6 +594,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async ticketsCreesSansEmail() {
       return requeteTicketsCreesSansEmail(db, passageId);
     },
+    decisionsSansLigne: (depuis) => requeteDecisionsSansLigne(db, passageId, depuis),
     async issueTicketEtException(id, issue, e) {
       await db.transaction(async (tx) => {
         await requeteIssueTicket(tx, id, issue);
@@ -561,6 +637,7 @@ export async function ecritureReelle(
       },
       creerTicket: (d) => creerTicket(a.futurlog, d),
       horloge: () => new Date(),
+      attendre: (ms) => new Promise((r) => setTimeout(r, ms)),
     },
   });
 }
@@ -593,6 +670,7 @@ const LIBELLE_ALERTE: Readonly<Record<AlerteLue['type'], string>> = {
   disjoncteur_ferme: 'Disjoncteur refermé',
   passage_manquant: 'Passage manquant',
   controle_en_echec: 'Contrôle du disjoncteur en échec',
+  envoi_en_attente: 'Envoi en attente depuis plus d\'un jour ouvré',
 };
 
 const deuxChiffres = (n: number): string => String(n).padStart(2, '0');

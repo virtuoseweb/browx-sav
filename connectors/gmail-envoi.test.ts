@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { construireMimeCourrier, construireMimeEnvoi, destinataireDe, envoyerCourrier, envoyerMessage, nouveauMessageId, trouverEnvoi } from './gmail-envoi.ts';
 import type { ConfigEnvoi, DemandeEnvoi } from './gmail-envoi.ts';
-import { ErreurGmail } from './gmail.ts';
+import { ErreurGmail, codeErreur, estLimiteDeDebitEnvoi, estQuotaJournalier } from './gmail.ts';
 import type { FilGmail, MessageGmail } from './gmail.ts';
 
 // Adresses fictives seulement.
@@ -268,5 +268,45 @@ describe('seul envoi du projet', () => {
       "const m = await import('../connectors/gmail-envoi.ts');", 'await import(`./gmail-envoi.ts`);', "import '../connectors/gmail-envoi.ts';",
       "const m = require('./gmail-envoi');"]) assert.ok(IMPORT_ENVOI.test(l), l);
     for (const l of ['// repris par connectors/gmail-envoi.ts', "import { x } from './gmail-brouillons.ts';"]) assert.ok(!IMPORT_ENVOI.test(l), l);
+  });
+});
+
+describe('codeErreur : la limite quotidienne passe devant RESOURCE_EXHAUSTED', () => {
+  it('un corps 429 RESOURCE_EXHAUSTED qui porte aussi dailyLimitExceeded est codé dailyLimitExceeded ; sans lui, RESOURCE_EXHAUSTED', () => {
+    assert.equal(codeErreur({ error: { status: 'RESOURCE_EXHAUSTED', errors: [{ reason: 'dailyLimitExceeded' }] } }), 'dailyLimitExceeded');
+    assert.equal(codeErreur({ error: { status: 'RESOURCE_EXHAUSTED', errors: [{ reason: 'other' }] } }), 'RESOURCE_EXHAUSTED');
+  });
+});
+
+describe('envoi : refus de limite de Google, jamais de réessai dans le connecteur', () => {
+  const reponse = (statut: number, raison: string, entetes: Record<string, string> = {}): typeof fetch =>
+    (async () => new Response(JSON.stringify({ error: { errors: [{ reason: raison }] } }), { status: statut, headers: entetes })) as unknown as typeof fetch;
+  const refus = async (statut: number, raison: string, entetes: Record<string, string> = {}): Promise<ErreurGmail> => {
+    let n = 0;
+    const base = reponse(statut, raison, entetes);
+    const f = ((...a: Parameters<typeof fetch>) => (n++, base(...a))) as typeof fetch;
+    const e = await envoyerMessage({ token: 't', boite: BOITE, fetch: f }, demande()).then(() => null, (x: unknown) => x as ErreurGmail);
+    assert.equal(n, 1, 'un seul POST');
+    return e!;
+  };
+
+  it('429 : limite de débit, Retry-After lu brut (secondes, jamais borné : l\'appelant juge), code court sûr', async () => {
+    const e = await refus(429, 'rateLimitExceeded', { 'retry-after': '7' });
+    assert.deepEqual([e.statut, e.code, e.attenteMs, estLimiteDeDebitEnvoi(e), estQuotaJournalier(e)], [429, 'rateLimitExceeded', 7000, true, false]);
+    assert.equal((await refus(429, 'rateLimitExceeded', { 'retry-after': '3600' })).attenteMs, 3_600_000);
+    assert.equal((await refus(429, 'rateLimitExceeded')).attenteMs, null);
+  });
+
+  it('403 de débit (userRateLimitExceeded) : même limite ; 403 d\'accès (forbidden) : un refus d\'accès, jamais une limite ; quota quotidien : pas une limite à attendre', async () => {
+    assert.equal(estLimiteDeDebitEnvoi(await refus(403, 'userRateLimitExceeded')), true);
+    assert.equal(estLimiteDeDebitEnvoi(await refus(403, 'forbidden')), false);
+    const jour = await refus(403, 'dailyLimitExceeded');
+    assert.deepEqual([estQuotaJournalier(jour), estLimiteDeDebitEnvoi(jour)], [true, false]);
+    const jour429 = await refus(429, 'dailyLimitExceeded');
+    assert.deepEqual([estQuotaJournalier(jour429), estLimiteDeDebitEnvoi(jour429)], [true, false]);
+    const quota = await refus(429, 'quotaExceeded');
+    assert.deepEqual([estQuotaJournalier(quota), estLimiteDeDebitEnvoi(quota)], [true, false], 'quotaExceeded sans « daily » : pas une limite de débit');
+    assert.equal(estLimiteDeDebitEnvoi(await refus(400, 'invalidArgument')), false);
+    assert.equal(estLimiteDeDebitEnvoi(new Error('x')), false);
   });
 });

@@ -13,6 +13,7 @@ export const reessais = { max: 6, attenteBaseMs: 500, attenteQuotaMs: 61_000 };
 export class ErreurGmail extends Error {
   statut: number;
   code: string; // code court sûr (/^[A-Za-z_]{1,40}$/), jamais de texte libre de Google
+  attenteMs: number | null = null; // Retry-After brut de la réponse (jamais borné : au-delà de l'attente de quota, c'est une reprise à l'heure), lu à l'envoi seulement
   constructor(statut: number, message: string, code = 'inconnue') {
     super(message);
     this.statut = statut;
@@ -72,16 +73,24 @@ function raisonsErreur(corps: unknown): string[] {
 
 const estLimiteDeDebit = (corps: unknown): boolean => raisonsErreur(corps).some((r) => LIMITE_DE_DEBIT.test(r));
 
-// Code court sûr : la raison de limite de débit si elle existe, sinon la première raison sûre.
+// Limite d'envoi quotidienne de Gmail (dailyLimitExceeded, dailyLimitExceededUnreg, quotaExceeded) : attendre une minute n'y change rien.
+const QUOTA_JOURNALIER = /daily|quotaExceeded/i;
+export const estQuotaJournalier = (e: unknown): boolean => e instanceof ErreurGmail && QUOTA_JOURNALIER.test(e.code);
+// Limite de débit d'un refus certain (429, ou 403 qui porte une raison de débit) : la minute suivante la lève. Jamais le quota journalier.
+export const estLimiteDeDebitEnvoi = (e: unknown): boolean =>
+  e instanceof ErreurGmail && !estQuotaJournalier(e) && (e.statut === 429 || (e.statut === 403 && LIMITE_DE_DEBIT.test(e.code)));
+
+// Code court sûr : la raison de quota journalier, sinon de limite de débit si elle existe, sinon la première raison sûre.
 export function codeErreur(corps: unknown): string {
   const sures = raisonsErreur(corps).filter((r) => CODE_SUR.test(r));
-  return sures.find((r) => LIMITE_DE_DEBIT.test(r)) ?? sures[0] ?? 'inconnue';
+  // La limite quotidienne d'abord : un corps RESOURCE_EXHAUSTED qui porte aussi dailyLimitExceeded est une limite quotidienne.
+  return sures.find((r) => QUOTA_JOURNALIER.test(r)) ?? sures.find((r) => LIMITE_DE_DEBIT.test(r)) ?? sures[0] ?? 'inconnue';
 }
 
 export const ATTENTE_MAX_MS = 60_000;
 
-// Retry-After : secondes ou date HTTP, borné à 60 s ; null si absent ou illisible (temporisation exponentielle).
-export function delaiRetryAfter(valeur: string | null, maintenant: number = Date.now()): number | null {
+// Retry-After brut : secondes ou date HTTP, sans borne ; null si absent, illisible ou déjà passé.
+export function retryAfterBrutMs(valeur: string | null, maintenant: number = Date.now()): number | null {
   if (valeur === null || valeur.trim() === '') return null;
   const secondes = Number(valeur);
   let ms: number;
@@ -91,7 +100,13 @@ export function delaiRetryAfter(valeur: string | null, maintenant: number = Date
     if (Number.isNaN(date)) return null;
     ms = date - maintenant;
   }
-  return ms > 0 ? Math.min(ms, ATTENTE_MAX_MS) : null;
+  return ms > 0 ? ms : null;
+}
+
+// Retry-After des lectures : borné à 60 s ; null si absent ou illisible (temporisation exponentielle).
+export function delaiRetryAfter(valeur: string | null, maintenant: number = Date.now()): number | null {
+  const ms = retryAfterBrutMs(valeur, maintenant);
+  return ms === null ? null : Math.min(ms, ATTENTE_MAX_MS);
 }
 
 // GET seulement, avec attente et réessais sur 429, 5xx et limites de débit 403.

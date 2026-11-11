@@ -164,11 +164,12 @@ async function lireParametre(db: Db, cle: string): Promise<string | null> {
   return ligne?.valeur ?? null;
 }
 
-// Plafond C14 d'envois automatiques par passage (Simon, 2026-11-11 : 10 au départ, réglable dans l'application). Ligne absente : 10 ;
+// Plafond C14 d'envois automatiques par passage : frein d'urgence à 60 (Simon, 2026-11-11 : le but est de traiter 100 % des demandes, ≈ 40 par
+// jour ; réglable dans l'application, la sûreté vient du disjoncteur). Ligne absente : 60 ;
 // valeur autre qu'un entier de 1 à 9999 : erreur, jamais un plafond supposé. 0 est refusé : l'arrêt passe par l'interrupteur.
 // Lu par le module d'écriture (phase 3) seulement : jobs/passage.ts ne l'alimente pas, le rang du fil n'étant pas le rang d'envoi.
 const CLE_PLAFOND_ENVOIS = 'plafond_envois_passage';
-export const PLAFOND_ENVOIS_DEFAUT = 10;
+export const PLAFOND_ENVOIS_DEFAUT = 60;
 
 export function plafondDeValeur(valeur: string | null): number {
   if (valeur === null) return PLAFOND_ENVOIS_DEFAUT;
@@ -537,18 +538,29 @@ export async function envoisDuFil(db: Db, filId: string): Promise<EnvoisDuFil> {
 }
 
 // R4 et doublon 7 jours : envois au même demandeur (haché) OU sur une des commandes, depuis `depuis`. Sans haché ni commande :
-// aucune requête (un filtre vide lirait toute la table).
-export function requeteEnvoisRecents(db: Pick<Db, 'select'>, hache: string | null, commandes: string[], depuis: Date) {
+// aucune requête (un filtre vide lirait toute la table). Une ligne `planifie` compte aussi comme un envoi (Simon, 2026-11-11 : même
+// demandeur, même commande, deux fils avant le premier envoi = une seule réponse ; deux commandes différentes restent deux dossiers),
+// mais par (même demandeur ET même commande) seulement : sa commande est une des `citees` (n° que le fil cite lui-même), ou l'un des deux
+// côtés n'a pas de n° (une absence de n° vaut tout n°, comme calculerDoublons). Elle compte à son `cree_le`. Sauf celles du fil lui-même
+// (`filId`) : sa propre ligne, qu'une nouvelle décision du fil remplace, n'est pas une relance.
+export const ENVOIS_RECENTS = [...ENVOIS_LUS, 'planifie'] as const satisfies readonly StatutEnvoi[];
+
+export function requeteEnvoisRecents(db: Pick<Db, 'select'>, hache: string | null, commandes: string[], depuis: Date, filId?: string, citees: string[] = []) {
   const qui = [...(hache === null ? [] : [eq(envois.demandeurHache, hache)]), ...(commandes.length === 0 ? [] : [inArray(envois.commande, commandes)])];
   if (qui.length === 0) return null;
+  const planifiees = hache === null ? [] : [and(
+    eq(envois.statut, 'planifie'), eq(envois.demandeurHache, hache),
+    citees.length === 0 ? undefined : or(isNull(envois.commande), inArray(envois.commande, citees)),
+    filId === undefined ? undefined : ne(envois.filId, filId),
+  )];
   return db.select({ codeMessage: envois.codeMessage, statut: envois.statut, le: instantEnvoi }).from(envois)
-    .where(and(or(...qui), inArray(envois.statut, [...ENVOIS_LUS]), or(
+    .where(and(or(and(or(...qui), inArray(envois.statut, [...ENVOIS_LUS])), ...planifiees), or(
       gt(envois.envoyeLe, depuis), and(isNull(envois.envoyeLe), gt(envois.creeLe, depuis)), // coalesce, avec l'encodeur des colonnes
     )));
 }
 
-export async function envoisRecents(db: Db, hache: string | null, commandes: string[], depuis: Date): Promise<EnvoiLu[]> {
-  const q = requeteEnvoisRecents(db, hache, commandes, depuis);
+export async function envoisRecents(db: Db, hache: string | null, commandes: string[], depuis: Date, filId?: string, citees: string[] = []): Promise<EnvoiLu[]> {
+  const q = requeteEnvoisRecents(db, hache, commandes, depuis, filId, citees);
   return q === null ? [] : await q;
 }
 
@@ -620,6 +632,18 @@ export function requeteMarquerPrevu(db: Pick<Db, 'update'>, id: number, empreint
   return db.update(envois).set({ statut: 'prevu', empreinte }).where(and(eq(envois.id, id), eq(envois.statut, 'planifie'))).returning({ id: envois.id });
 }
 
+// Refus de Google certain avant tout envoi (429, limite de débit ou quota) : rien n'est parti, la ligne `prevu` redevient `planifie`
+// (aucun report C1 consommé) et repart au passage suivant ; rien si elle n'est plus `prevu`.
+export function requeteRendrePlanifie(db: Pick<Db, 'update'>, id: number) {
+  return db.update(envois).set({ statut: 'planifie', empreinte: null }).where(and(eq(envois.id, id), eq(envois.statut, 'prevu'))).returning({ id: envois.id });
+}
+
+// Lignes `planifie` dont l'échéance est antérieure à `avant` (jobs/veille.ts : alerte d'un envoi qui attend trop), les plus anciennes d'abord.
+export function requeteEnvoisEnAttente(db: Pick<Db, 'select'>, avant: Date) {
+  return db.select({ id: envois.id, codeMessage: envois.codeMessage, auPlusTot: envois.auPlusTot }).from(envois)
+    .where(and(eq(envois.statut, 'planifie'), lt(envois.auPlusTot, avant))).orderBy(asc(envois.auPlusTot), asc(envois.id));
+}
+
 // Annulation sans envoi : seulement depuis `planifie`.
 export function requeteAnnulerEnvoi(db: Pick<Db, 'update'>, id: number, detail: string) {
   return db.update(envois).set({ statut: 'annule', detail: detail.slice(0, 200) }).where(and(eq(envois.id, id), eq(envois.statut, 'planifie')));
@@ -644,6 +668,26 @@ export function requeteEnvoisAReconcilier(db: Pick<Db, 'select'>, depuis: Date) 
   return db.select({ id: envois.id, filId: envois.filId, statut: envois.statut, messageId: envois.messageId, creeLe: envois.creeLe, actions: decisions.actions })
     .from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
     .where(and(inArray(envois.statut, ['prevu', 'ambigu']), gt(envois.creeLe, depuis)));
+}
+
+// Décisions d'envoi effectif d'un passage antérieur mort ou dont une exception n'a pu s'écrire (hors rejeu, route non bloquée, sans F1 : le ticket a ses
+// propres requêtes) qui n'ont ni ligne `envois` posée depuis leur écriture (même fil, même modèle : une ligne reprise par une décision plus
+// récente a un cree_le neuf, donc ne compte pas pour l'ancienne) ni exception à la clé `decision:<id>` : le processus est mort entre
+// l'enregistrement de la décision et `planifier` (passage `interrompu`), ou l'écriture de l'exception de `planifier` a échoué elle aussi
+// (jobs/passage.ts clôture alors en échec `exception_non_ecrite`). Jamais un passage en échec ordinaire (lecture partielle) ni réussi : le catch
+// de `planifier` y a écrit son exception, et la table ne garde pas le mode du flux à la décision (un flux alors en ombre n'a pas de ligne, sans
+// que rien manque). Le mode courant du flux est relu par l'appelant. L'exception écrite, la décision sort de la requête.
+export const ERREURS_PASSAGE_SANS_LIGNE = ['interrompu', 'exception_non_ecrite'] as const;
+
+export function requeteDecisionsSansLigne(db: Pick<Db, 'select'>, passageId: number, depuis: Date) {
+  return db.select({ id: decisions.id, filId: decisions.filId, route: decisions.route, codeMessage: decisions.codeMessage, demandeurHache: decisions.demandeurHache })
+    .from(decisions).innerJoin(passages, eq(passages.id, decisions.passageId))
+    .where(and(
+      eq(passages.mode, 'envoi'), eq(passages.statut, 'echec'), inArray(passages.erreur, [...ERREURS_PASSAGE_SANS_LIGNE]), ne(decisions.passageId, passageId), gt(decisions.decideLe, depuis), not(like(decisions.versionRouteur, REJEU)),
+      eq(decisions.routeAujourdhui, decisions.route), sqlBrut`${decisions.codeMessage} is not null`, sqlBrut`not (${decisions.actions} @> '["F1"]'::jsonb)`,
+      sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = ${decisions.codeMessage} and e."cree_le" >= ${decisions.decideLe})`,
+      sqlBrut`not exists (select 1 from "decisions" x where x."message_gmail" = 'decision:' || ${decisions.id})`,
+    ));
 }
 
 // Ticket : une ligne `prevu` posée avant l'appel ; un ticket `echec` (refus sûr, rien créé) est repris, tout autre statut non.

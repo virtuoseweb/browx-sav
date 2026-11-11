@@ -71,6 +71,13 @@
       "when": 1794402235023,
       "tag": "0009_passages_planifie",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794404313275,
+      "tag": "0010_alertes_envoi_en_attente",
+      "breakpoints": true
     }
   ]
 }

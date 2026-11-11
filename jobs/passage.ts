@@ -195,7 +195,7 @@ export interface Stockage {
   observer(vues: VueColis[], instant: Date): Promise<Map<string, PaireObservation>>;
   // Envois et tickets réels (store/db.ts) : C11, C16 par fil ; R4 et doublon 7 jours par demandeur ou commande ; ticket F1.
   envoisDuFil(filId: string): Promise<EnvoisDuFil>;
-  envoisRecents(hache: string | null, commandes: string[], depuis: Date): Promise<EnvoiLu[]>;
+  envoisRecents(hache: string | null, commandes: string[], depuis: Date, filId: string, citees: string[]): Promise<EnvoiLu[]>; // `planifie` compte par (demandeur, n° cité), sauf la ligne du fil `filId`
   ticketF1(commandes: string[]): Promise<TicketF1>;
   // id de la décision ; écrit l'état du fil, remet ses échecs à 0 et rattache la décision à un dossier (store/dossiers.ts), le tout dans une
   // transaction ; sauf etat null (rejeu : ni état du fil ni dossier)
@@ -421,7 +421,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const numeros = [...new Set([...lectures.cites, ...connus])].sort();
         const ticket = await stockage.ticketF1(numeros);
         apres = {
-          ...avant, historiqueEnvois: historiqueDesEnvois(await stockage.envoisRecents(hache, numeros, fenetre), maintenant),
+          ...avant, historiqueEnvois: historiqueDesEnvois(await stockage.envoisRecents(hache, numeros, fenetre, f.filId, numerosCites(f, A, B)), maintenant),
           ticketF1: ticket.etat, ticketF1Ouvert: ticket.ouvert,
         };
       }
@@ -568,6 +568,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
 
 // Clôture du passage : le curseur Gmail n'avance qu'après un passage ordinaire réussi ; un rejeu n'écrit aucun curseur.
 export function clotureDuPassage(bilan: BilanExecution, rejeu: number | null): BilanPassage {
+  // Une exception d'envoi n'a pu s'écrire (jobs/actions.ts, auMieux) : le passage n'est pas réussi, la réconciliation du suivant la reprend.
+  if ((bilan.comptes.exception_non_ecrite ?? 0) > 0) return { statut: 'echec', comptes: bilan.comptes, erreur: 'exception_non_ecrite' };
   if (!bilan.reussi) return { statut: 'echec', comptes: bilan.comptes, erreur: 'lecture_partielle' };
   return rejeu === null ? { statut: 'reussi', comptes: bilan.comptes, curseurs: { [CLE_CURSEUR]: bilan.curseur } } : { statut: 'reussi', comptes: bilan.comptes };
 }
@@ -636,7 +638,7 @@ export function stockageReel(db: Db): Stockage {
       return (await requeteAutreCas(db, filId, numero, depuis)).length > 0;
     },
     envoisDuFil: (filId) => envoisDuFil(db, filId),
-    envoisRecents: (hache, commandes, depuis) => envoisRecents(db, hache, commandes, depuis),
+    envoisRecents: (hache, commandes, depuis, filId, citees) => envoisRecents(db, hache, commandes, depuis, filId, citees),
     ticketF1: (commandes) => ticketF1(db, commandes),
     // Lecture groupée puis upsert groupé : store/db.ts observe une commande à la fois, trop lent pour ≈ 3 700 commandes.
     // La fusion est celle de store/db.ts (fusionnerObservation).
@@ -775,12 +777,13 @@ async function main(argv: string[]): Promise<number> {
         if (ecriture !== null) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
         bilan.comptes = { ...bilan.comptes, ...ecriture?.comptes };
         comptes = bilan.comptes;
+        const reussi = clotureDuPassage(bilan, rejeu).statut === 'reussi';
         await clorePuisControler(() => clorePassage(base.db, passageId, clotureDuPassage(bilan, rejeu)), rejeu, controles, ecrireResume);
         console.log(`passage ${passageId}${rejeu === null ? '' : ` (rejeu sur ${rejeu} jours, curseur inchangé)`} : ` +
-          `${bilan.reussi ? 'réussi' : 'en échec (lecture partielle, curseur inchangé)'}`);
+          `${reussi ? 'réussi' : 'en échec (lecture partielle ou exception non écrite, curseur inchangé)'}`);
         console.log(`comptes : ${JSON.stringify(comptes)}`);
-        ecrireResume(resumeMarkdown(comptes, bilan.reussi ? 'réussi' : 'en échec, lecture partielle', mode));
-        return bilan.reussi ? 0 : 1;
+        ecrireResume(resumeMarkdown(comptes, reussi ? 'réussi' : 'en échec, lecture partielle ou exception non écrite', mode));
+        return reussi ? 0 : 1;
       } catch (e) {
         comptes = { ...comptes, ...ecriture?.comptes };
         await clorePuisControler(() => clorePassage(base.db, passageId, { statut: 'echec', comptes, erreur: e }), rejeu, controles, ecrireResume);

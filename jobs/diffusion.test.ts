@@ -172,6 +172,12 @@ describe('diffusion des alertes : coupée par défaut, jamais sans destinataire'
 });
 
 describe('composerAlertes', () => {
+  it('envoi_en_attente : objet nommé, flux et détail (n° de ligne et code seulement)', () => {
+    const { objet, texte } = composerAlertes([alerte(1, { type: 'envoi_en_attente', flux: 'flux_4', detail: 'ligne 42 T6 due le 2026-11-09' })]);
+    assert.equal(objet, '[SAV Brow.X] Envoi en attente depuis plus d\'un jour ouvré');
+    assert.match(texte, /Envoi en attente depuis plus d'un jour ouvré \(flux_4\) : ligne 42 T6 due le 2026-11-09/);
+  });
+
   it('une alerte : objet nommé ; date de Paris ; flux ou « tous les flux » ; aucune adresse', () => {
     const { objet, texte } = composerAlertes([alerte(1, { type: 'disjoncteur_ouvert', flux: null, detail: 'echecs_classifieur 2 passages de suite (API ou JSON invalide)' })]);
     assert.equal(objet, '[SAV Brow.X] Disjoncteur ouvert automatiquement');

@@ -8,9 +8,10 @@
 // Limites : la veille tourne sur le même planificateur GitHub que le passage (R15 d demande un contrôle indépendant, question 27) ;
 // un passage de 16 h encore en cours à 16 h 20 est signalé « non terminé » comme la spec le demande (durée maximale 20 minutes).
 import { instantParis, partiesParis } from '../core/route/calendrier.ts';
-import { erreurCourte, exigerTables, lireInterrupteur, ouvrir, requeteAlerteRecente, requeteEcrireAlerte, requetePassagesDepuis } from '../store/db.ts';
+import { FLUX_DU_CODE, erreurCourte, exigerTables, lireInterrupteur, ouvrir, requeteAlerteRecente, requeteEcrireAlerte, requeteEnvoisEnAttente, requetePassagesDepuis } from '../store/db.ts';
 import type { Db, NouvelleAlerte } from '../store/db.ts';
 import { accesDiffusion, diffuserAlertes, diffusionReelle } from './actions.ts';
+import { joursOuvresEntre } from './entree.ts';
 import { ecrireResume } from './resume.ts';
 
 export const CRENEAUX_PASSAGE = [{ nom: '11h', heure: 11 }, { nom: '16h', heure: 16 }] as const;
@@ -19,6 +20,9 @@ export const TOLERANCE_AVANT_MIN = 10;
 export const FENETRE_CRENEAU_MIN = 120;
 export const REPETITION_ALERTE_HEURES = 12;
 const MIN_MS = 60_000;
+const JOUR_MS = 86_400_000;
+export const ATTENTE_ENVOI_ALERTE_JOURS_OUVRES = 1; // une ligne planifie plus ancienne que cela (après son au_plus_tot) alerte, une fois
+const FENETRE_DOUBLON_ENVOI_JOURS = 60; // une alerte déjà écrite pour cette ligne (id, échéance) depuis lors n'est jamais doublée
 
 export interface Creneau {
   nom: string;
@@ -88,6 +92,46 @@ export function depotVeilleReel(db: Db): DepotVeille {
   };
 }
 
+// Envois en attente (Gmail refuse ou coupe les envois, jobs/actions.ts) : une ligne `planifie` plus d'un jour ouvré après son `au_plus_tot` alerte,
+// une alerte par ligne et par échéance (la ligne reprise par une décision plus récente a une échéance neuve). Codes et n° de ligne seulement.
+export interface DepotAttente {
+  enAttente(avant: Date): Promise<{ id: number; codeMessage: string; auPlusTot: Date | null }[]>;
+  dejaAlerte(a: NouvelleAlerte, depuis: Date): Promise<boolean>;
+  ecrire(a: NouvelleAlerte): Promise<void>;
+}
+
+const jourParis = (d: Date): number => {
+  const p = partiesParis(d);
+  return Date.UTC(p.annee, p.mois - 1, p.jour) / JOUR_MS;
+};
+
+export const attendDepuisUnJourOuvre = (auPlusTot: Date, maintenant: Date): boolean =>
+  maintenant.getTime() - auPlusTot.getTime() > JOUR_MS && joursOuvresEntre(jourParis(auPlusTot), maintenant) >= ATTENTE_ENVOI_ALERTE_JOURS_OUVRES;
+
+export async function veillerEnvoisEnAttente(depot: DepotAttente, maintenant: Date): Promise<NouvelleAlerte[]> {
+  const ecrites: NouvelleAlerte[] = [];
+  for (const l of await depot.enAttente(new Date(maintenant.getTime() - JOUR_MS))) {
+    if (l.auPlusTot === null || !attendDepuisUnJourOuvre(l.auPlusTot, maintenant)) continue;
+    const a: NouvelleAlerte = { type: 'envoi_en_attente', flux: FLUX_DU_CODE[l.codeMessage] ?? null, detail: `ligne ${l.id} ${l.codeMessage} due le ${l.auPlusTot.toISOString().slice(0, 10)}` };
+    if (await depot.dejaAlerte(a, new Date(maintenant.getTime() - FENETRE_DOUBLON_ENVOI_JOURS * JOUR_MS))) continue;
+    await depot.ecrire(a);
+    ecrites.push(a);
+  }
+  return ecrites;
+}
+
+export function depotAttenteReel(db: Db): DepotAttente {
+  return {
+    enAttente: (avant) => requeteEnvoisEnAttente(db, avant),
+    async dejaAlerte(a, depuis) {
+      return (await requeteAlerteRecente(db, a, depuis)).length > 0;
+    },
+    async ecrire(a) {
+      await requeteEcrireAlerte(db, a);
+    },
+  };
+}
+
 // Le cron GitHub est en UTC : deux crons (14 h 20 et 15 h 20 UTC), seul celui qui tombe à 16 h Paris contrôle.
 export const heureDeVeille = (maintenant: Date): boolean => partiesParis(maintenant).heure === 16;
 
@@ -101,9 +145,13 @@ async function main(argv: string[]): Promise<number> {
   if (!process.env.DATABASE_URL?.trim()) throw new Error('variables manquantes : DATABASE_URL');
   const base = ouvrir(process.env.DATABASE_URL);
   try {
-    await exigerTables(base.sql, ['alertes', 'passages', 'parametres']);
+    await exigerTables(base.sql, ['alertes', 'passages', 'parametres', 'envois']);
     const ecrites = await veiller(depotVeilleReel(base.db), maintenant);
-    const lignes = ecrites.length === 0 ? ['Veille : aucun passage manquant.'] : ecrites.map((a) => `Passage manquant : ${a.detail}.`);
+    const attentes = await veillerEnvoisEnAttente(depotAttenteReel(base.db), maintenant);
+    const lignes = [
+      ...(ecrites.length === 0 ? ['Veille : aucun passage manquant.'] : ecrites.map((a) => `Passage manquant : ${a.detail}.`)),
+      ...attentes.map((a) => `Envoi en attente : ${a.detail}.`),
+    ];
     for (const l of lignes) console.log(l);
     ecrireResume(`## Veille du passage\n\n${lignes.map((l) => `- ${l}`).join('\n')}\n`);
     // Diffusion même sans nouvelle alerte : une alerte réclamée à tort ou refusée plus tôt reste à envoyer. Ne lève pas pour la veille.

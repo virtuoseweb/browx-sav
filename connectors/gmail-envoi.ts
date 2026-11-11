@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import { CRLF, base64Lignes, encoderEntete, nomSur, objetDeReponse } from './gmail-brouillons.ts';
 import type { PieceBrouillon } from './gmail-brouillons.ts';
-import { ErreurGmail, codeErreur } from './gmail.ts';
+import { ErreurGmail, codeErreur, retryAfterBrutMs } from './gmail.ts';
 import type { FilGmail, MessageGmail } from './gmail.ts';
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -96,7 +96,8 @@ const AMBIGU = (message: string, statut = 0): ErreurGmail => new ErreurGmail(sta
 
 // messages.send : un seul POST, jamais de réessai (seul appel du module, partagé par les deux envois). Rend l'id Gmail et le fil. Ambigu
 // (coupure, 5xx, réponse 2xx sans id lisible) : ErreurGmail `envoi_ambigu`. Refus certain (4xx, dont 401 et 403 : arrêt du passage chez
-// l'appelant) : ErreurGmail au code de Google.
+// l'appelant) : ErreurGmail au code de Google, avec son Retry-After (`attenteMs`). Un 429 ou une limite de débit n'a rien envoyé : l'appelant
+// peut réessayer (jobs/actions.ts) ; ce module ne réessaie jamais.
 async function poster(c: ConfigEnvoi, mime: string, filId?: string): Promise<{ id: string; threadId: string | null }> {
   const raw = Buffer.from(mime, 'utf8').toString('base64url');
   const f = c.fetch ?? globalThis.fetch;
@@ -113,7 +114,9 @@ async function poster(c: ConfigEnvoi, mime: string, filId?: string): Promise<{ i
   if (res.status >= 500) throw AMBIGU(`Gmail HTTP ${res.status}, issue inconnue`, res.status);
   if (!res.ok) {
     const code = codeErreur(await res.json().catch(() => null));
-    throw new ErreurGmail(res.status, `Gmail HTTP ${res.status} (${code})`, code);
+    const e = new ErreurGmail(res.status, `Gmail HTTP ${res.status} (${code})`, code);
+    e.attenteMs = retryAfterBrutMs(res.headers.get('retry-after'));
+    throw e;
   }
   const r = (await res.json().catch(() => null)) as { id?: unknown; threadId?: unknown } | null;
   if (typeof r?.id !== 'string' || r.id === '') throw AMBIGU('réponse illisible', res.status);

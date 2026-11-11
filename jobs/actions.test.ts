@@ -10,7 +10,7 @@ import type { DemandeTicket } from '../connectors/futurlog-support.ts';
 import { rendreMessage } from '../core/modeles.ts';
 import type { CodeAction, CodeMessage, Sortie } from '../core/route/types.ts';
 import { hmac } from '../core/hachage.ts';
-import { ENVOIS_LUS, hacherDemandeur, ligneDecision, reglagesDeLignes, resumerEnvoisDuFil } from '../store/db.ts';
+import { ENVOIS_LUS, FLUX_DU_CODE, PLAFOND_ENVOIS_DEFAUT, hacherDemandeur, ligneDecision, reglagesDeLignes, resumerEnvoisDuFil } from '../store/db.ts';
 import type { IssueEnvoi, IssueTicket, LigneEnvoi } from '../store/db.ts';
 import type { StatutEnvoi, StatutTicket } from '../store/schema.ts';
 import { ENVOI_PERIME_JOURS, REPORTS_MAX, creerEcriture, decisionException, depotReel, ordreEnvois, reglagesOuverts } from './actions.ts';
@@ -74,6 +74,8 @@ interface Monde {
   ticketsCrees: DemandeTicket[];
   fils: Record<string, FilGmail>;
   prenoms: Map<string, string | null>;
+  sansLigne: { id: number; filId: string; route: string; codeMessage: string | null; demandeurHache: string | null }[]; // décisions d'envoi sans ligne ni exception (requête réelle : store/db.test.ts)
+  attentes: number[]; // durées d'attente demandées avant un nouvel essai (la doublure n'attend jamais)
   horloge: { now: Date; suite: Date[] }; // `suite` : instants rendus d'abord, un par appel (le temps passe pendant le passage)
   surEnvoi: { f: (d: DemandeEnvoi, n: number) => Promise<{ id: string; threadId: string | null }> };
   surTicket: { f: (d: DemandeTicket) => Promise<{ ticket: string; logId: number | null }> };
@@ -96,8 +98,8 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
   const ticketsCrees: DemandeTicket[] = [];
   const horloge = { now: o.maintenant ?? PARIS_11H, suite: [] as Date[] };
   const m: Monde = {
-    envois, tickets, exceptions, params, appels, envoyes, ticketsCrees, fils: {}, prenoms: new Map(), horloge, ecriture: null as never,
-    suivant: () => creerEcriture({ depot: m.depot, outils: m.outils, boite: BOITE, plafond: o.plafond ?? 10, passageMode: o.passageMode ?? 'envoi', journal: () => {} }),
+    envois, tickets, exceptions, params, appels, envoyes, ticketsCrees, fils: {}, prenoms: new Map(), horloge, ecriture: null as never, sansLigne: [], attentes: [],
+    suivant: () => creerEcriture({ depot: m.depot, outils: m.outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {} }),
     depot: null as never, outils: null as never,
     surEnvoi: { f: async (_d, n) => ({ id: `g${n}`, threadId: null }) },
     surTicket: { f: async () => ({ ticket: '106700', logId: 9 }) },
@@ -139,6 +141,13 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
     async annuler(id, detail) {
       const e = envois.find((x) => x.id === id);
       if (e?.statut === 'planifie') Object.assign(e, { statut: 'annule', detail });
+    },
+    async rendrePlanifie(id) {
+      const e = envois.find((x) => x.id === id);
+      if (e?.statut === 'prevu') Object.assign(e, { statut: 'planifie', empreinte: null });
+    },
+    async decisionsSansLigne() {
+      return m.sansLigne.filter((d) => !exceptions.some((x) => x.cle === `decision:${d.id}`));
     },
     async reporter(id) {
       const e = envois.find((x) => x.id === id);
@@ -216,10 +225,13 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
       return m.surTicket.f(d);
     },
     horloge: () => horloge.suite.shift() ?? horloge.now,
+    attendre: async (ms) => {
+      m.attentes.push(ms);
+    },
   };
   m.depot = depot;
   m.outils = outils;
-  m.ecriture = creerEcriture({ depot, outils, boite: BOITE, plafond: o.plafond ?? 10, passageMode: o.passageMode ?? 'envoi', journal: () => {} });
+  m.ecriture = creerEcriture({ depot, outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {} });
   return m;
 }
 
@@ -1050,7 +1062,7 @@ describe('issue non nominale : une exception du fil au moment même, jamais un s
     const w = monde();
     const l = await planifie(w, 'a');
     w.surEnvoi.f = async () => {
-      throw new ErreurGmail(429, 'quota', 'rateLimitExceeded');
+      throw new ErreurGmail(400, 'refus', 'invalidArgument');
     };
     await w.ecriture.executerDus();
     assert.equal(l.statut, 'echec');
@@ -1275,7 +1287,7 @@ describe('tickets F1 sans e-mail : exception du fil, urgente si le ticket est pe
     const w = monde();
     w.fils.f1 = filClient('f1');
     await w.planifier(contexte('f1', sortie('T2')));
-    w.surEnvoi.f = async () => { throw new ErreurGmail(429, 'quota', 'rateLimitExceeded'); };
+    w.surEnvoi.f = async () => { throw new ErreurGmail(400, 'refus', 'invalidArgument'); };
     await w.ecriture.executerDus();
     assert.equal(w.envois[0]!.statut, 'echec');
     w.exceptions.length = 0;
@@ -1486,3 +1498,334 @@ describe('prénom : celui que le routeur a jugé sûr, jamais un autre relu à l
 
 // Un nouveau passage sur le même état : nouvel exécuteur (compteurs et plafond remis à zéro), mêmes dépôt et outils.
 const creerEcartExecution = (w: Monde): Ecriture => w.suivant();
+
+// --- Limite de débit de Gmail à l'envoi (Simon, 2026-11-11) : rien n'est parti, nouvel essai sûr ---
+
+describe('envoi refusé par une limite de débit de Gmail : attente et nouvel essai, sinon la ligne reste planifie', () => {
+  const limite = (statut: number, code: string, attenteMs: number | null = null): ErreurGmail => Object.assign(new ErreurGmail(statut, 'quota', code), { attenteMs });
+
+  it('429 avec Retry-After : la ligne redevient planifie, attente du Retry-After, puis envoyée dans le même passage (aucun report, aucune exception)', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.surEnvoi.f = async (_d, n) => {
+      if (n === 1) throw limite(429, 'rateLimitExceeded', 7000);
+      assert.deepEqual([l.statut, l.reports, w.attentes], ['prevu', 0, [7000]], 'l\'intention est réécrite avant le nouvel appel, après l\'attente');
+      return { id: 'g2', threadId: null };
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.reports, w.envoyes.length, w.attentes, w.exceptions.length, l.gmailMessageId], ['envoye', 0, 2, [7000], 0, 'g2']);
+    assert.equal(w.ecriture.comptes.envoi_quota_attente, 1);
+    assert.equal(w.ecriture.comptes.envoi_echec, undefined);
+  });
+
+  it('sans Retry-After : l\'attente de quota de connectors/gmail.ts (réglable comme les réessais de lecture) ; 403 de débit : même traitement', async () => {
+    const { reessais } = await import('../connectors/gmail.ts');
+    const avant = reessais.attenteQuotaMs;
+    reessais.attenteQuotaMs = 4321;
+    try {
+      const w = monde();
+      const l = await planifie(w, 'a');
+      w.surEnvoi.f = async (_d, n) => {
+        if (n === 1) throw limite(403, 'userRateLimitExceeded');
+        return { id: 'g2', threadId: null };
+      };
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, w.attentes], ['envoye', [4321]]);
+    } finally {
+      reessais.attenteQuotaMs = avant;
+    }
+  });
+
+  it('chemin réel du connecteur : un 429 de Google porte son Retry-After jusqu\'à l\'attente, le nouvel essai est un second POST', async () => {
+    const w = monde();
+    const posts: number[] = [];
+    const fetch = (async () => {
+      posts.push(posts.length + 1);
+      return posts.length === 1
+        ? new Response(JSON.stringify({ error: { errors: [{ reason: 'rateLimitExceeded' }] } }), { status: 429, headers: { 'retry-after': '3' } })
+        : new Response(JSON.stringify({ id: 'gx', threadId: 'a' }), { status: 200 });
+    }) as unknown as typeof globalThis.fetch;
+    w.surEnvoi.f = (d) => envoyerMessage({ token: 't', boite: BOITE, fetch }, d);
+    const l = await planifie(w, 'a');
+    await w.ecriture.executerDus();
+    assert.deepEqual([posts.length, w.attentes, l.statut, l.gmailMessageId], [2, [3000], 'envoye', 'gx']);
+  });
+
+  it('toujours refusé après 2 nouveaux essais : le passage coupe ses envois, la ligne et les suivantes restent planifie (ni echec, ni report, ni exception) ; passage suivant : les plus anciennes d\'abord', async () => {
+    const w = monde();
+    const a = await planifie(w, 'a', 'T6', { sortie: { envoiAuPlusTot: '2026-11-10T09:00:00.000Z' } });
+    const b = await planifie(w, 'b', 'T6', { sortie: { envoiAuPlusTot: '2026-11-10T09:30:00.000Z' } });
+    w.surEnvoi.f = async () => {
+      throw limite(429, 'rateLimitExceeded', 1000);
+    };
+    await w.ecriture.executerDus();
+    await w.ecriture.executerDus(); // le second appel du passage ne retente rien
+    assert.deepEqual([a.statut, b.statut, a.reports, b.reports, w.envoyes.map((d) => d.filId), w.attentes, w.exceptions.length], ['planifie', 'planifie', 0, 0, ['a', 'a', 'a'], [1000, 1000], 0]);
+    assert.equal(w.ecriture.comptes.envoi_quota_epuise, 1);
+    assert.equal(w.ecriture.comptes.envoi_plafond_atteint, undefined);
+    // Passage suivant : exécuteur neuf, Gmail répond : a (la plus ancienne) puis b.
+    w.surEnvoi.f = async (_d, n) => ({ id: `g${n}`, threadId: null });
+    await w.suivant().executerDus();
+    assert.deepEqual([a.statut, b.statut, w.envoyes.slice(3).map((d) => d.filId)], ['envoye', 'envoye', ['a', 'b']]);
+  });
+
+  it('limite d\'envoi quotidienne (dailyLimitExceeded, 403) : aucune attente, aucun autre essai, passage coupé, la ligne reste planifie, aucune exception', async () => {
+    const w = monde();
+    const a = await planifie(w, 'a');
+    const b = await planifie(w, 'b');
+    w.surEnvoi.f = async () => {
+      throw limite(403, 'dailyLimitExceeded');
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([a.statut, b.statut, w.envoyes.length, w.attentes, w.exceptions.length], ['planifie', 'planifie', 1, [], 0]);
+    assert.equal(w.ecriture.comptes.envoi_quota_journalier, 1);
+  });
+
+  it('la fenêtre et les réglages sont relus à chaque essai : la fenêtre se ferme pendant l\'attente, la ligne reste planifie sans nouvel appel', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.horloge.suite = [PARIS_11H, PARIS_11H, PARIS_1745]; // dus, 1er essai, 2e essai après l'attente
+    w.surEnvoi.f = async () => {
+      throw limite(429, 'rateLimitExceeded', 1000);
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length, w.ecriture.comptes.envoi_report_fenetre], ['planifie', 1, 1]);
+  });
+
+  it('le fil est relu après l\'attente : un message du client arrivé pendant l\'attente annule le nouvel essai (nouveau_message), rien de plus n\'est envoyé', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.surEnvoi.f = async () => {
+      w.fils.a = filClient('a', [message({ id: 'a-c2', date: '2026-11-10T09:20:00Z' })]); // le client écrit pendant l'attente
+      throw limite(429, 'rateLimitExceeded', 1000);
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length, w.attentes], ['annule', 'nouveau_message', 1, [1000]]);
+  });
+
+  it('les réglages sont relus à chaque essai : l\'envoi coupé pendant l\'attente n\'est pas retenté (report C1, la ligne reste planifie)', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.surEnvoi.f = async () => {
+      w.params.set('envoi_actif', 'non'); // coupé entre le refus et le nouvel essai
+      throw limite(429, 'rateLimitExceeded', 1000);
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.reports, w.envoyes.length, w.ecriture.comptes.envoi_report_envoi_inactif], ['planifie', 1, 1, 1]);
+  });
+
+  it('le budget d\'attente vaut pour le passage, pas pour chaque ligne : 5 lignes, un refus sur deux, REESSAIS_ENVOI_MAX attentes au plus, puis le passage coupe', async () => {
+    const { REESSAIS_ENVOI_MAX } = await import('./actions.ts');
+    const w = monde();
+    const lignes = [];
+    for (const f of ['a', 'b', 'c', 'd', 'e']) lignes.push(await planifie(w, f));
+    let n = 0;
+    w.surEnvoi.f = async () => {
+      if (n++ % 2 === 0) throw limite(429, 'rateLimitExceeded'); // jamais de Retry-After : 61 s par attente
+      return { id: `g${n}`, threadId: null };
+    };
+    await w.ecriture.executerDus();
+    assert.equal(w.attentes.length, REESSAIS_ENVOI_MAX, 'au plus REESSAIS_ENVOI_MAX attentes dans tout le passage');
+    assert.deepEqual(lignes.map((l) => l.statut), ['envoye', 'envoye', 'planifie', 'planifie', 'planifie']);
+    assert.equal(w.ecriture.comptes.envoi_quota_epuise, 1);
+    assert.deepEqual([w.exceptions.length, lignes.map((l) => l.reports)], [0, [0, 0, 0, 0, 0]]);
+  });
+
+  it('429 dont le Retry-After dépasse l\'attente de quota (limite d\'envoi quotidienne de Google, reprise à l\'heure) : aucune attente, passage coupé, lignes planifie', async () => {
+    const w = monde();
+    const a = await planifie(w, 'a');
+    const b = await planifie(w, 'b');
+    const fetch = (async () => new Response(JSON.stringify({ error: { errors: [{ reason: 'rateLimitExceeded' }] } }), { status: 429, headers: { 'retry-after': '3600' } })) as unknown as typeof globalThis.fetch;
+    w.surEnvoi.f = (d) => envoyerMessage({ token: 't', boite: BOITE, fetch }, d);
+    await w.ecriture.executerDus();
+    assert.deepEqual([a.statut, b.statut, w.attentes, w.envoyes.length, w.exceptions.length], ['planifie', 'planifie', [], 1, 0]);
+    assert.equal(w.ecriture.comptes.envoi_quota_journalier, 1);
+  });
+
+  it('quotaExceeded sans « daily » (429 ou 403) : traité comme la limite quotidienne, aucune attente, passage coupé, ligne planifie', async () => {
+    for (const statut of [429, 403]) {
+      const w = monde();
+      const a = await planifie(w, 'a');
+      w.surEnvoi.f = async () => {
+        throw limite(statut, 'quotaExceeded');
+      };
+      await w.ecriture.executerDus();
+      assert.deepEqual([a.statut, w.attentes, w.envoyes.length, w.exceptions.length], ['planifie', [], 1, 0], String(statut));
+      assert.equal(w.ecriture.comptes.envoi_quota_journalier, 1);
+    }
+  });
+
+  it('chaque réglage est relu après l\'attente : arrêt, disjoncteur ouvert, flux repassé en ombre, T1 après 16 h 30 : aucun second envoi, la ligne reste planifie (ou t1_apres_enlevement)', async () => {
+    const cas: [string, (w: Monde) => void, CodeMessage][] = [
+      ['arret', (w) => w.params.set('interrupteur_arret', 'oui'), 'T6'],
+      ['disjoncteur', (w) => w.params.set(`disjoncteur_${FLUX_DU_CODE.T6}`, 'ouvert'), 'T6'],
+      ['mode flux', (w) => w.params.set(`mode_${FLUX_DU_CODE.T6}`, 'ombre'), 'T6'],
+    ];
+    for (const [nom, bascule, code] of cas) {
+      const w = monde();
+      const l = await planifie(w, 'a', code);
+      w.surEnvoi.f = async () => {
+        bascule(w);
+        throw limite(429, 'rateLimitExceeded', 1000);
+      };
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, w.envoyes.length], ['planifie', 1], nom);
+    }
+    const w = monde();
+    const t1 = await planifie(w, 'a', 'T1', { sortie: { envoiAuPlusTot: AU_PLUS_TOT } });
+    w.horloge.suite = [PARIS_11H, PARIS_11H, PARIS_1631]; // dus, 1er essai, 2e essai après l'attente : après 16 h 30
+    w.surEnvoi.f = async () => {
+      throw limite(429, 'rateLimitExceeded', 1000);
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([t1.statut, t1.detail, w.envoyes.length], ['annule', 't1_apres_enlevement', 1]);
+  });
+
+  it('un refus 400 reste un échec : echec, exception envoi_refuse, aucune attente (le comportement des autres refus est inchangé)', async () => {
+    const w = monde();
+    const l = await planifie(w, 'a');
+    w.surEnvoi.f = async () => {
+      throw limite(400, 'invalidArgument');
+    };
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.attentes, exceptionDe(w, l)?.motif], ['echec', [], 'envoi_refuse']);
+  });
+});
+
+// --- Fil qui bouge entre la décision et l'envoi : mêmes filtres qu'à l'analyse du fil ---
+
+describe('fil relu à l\'envoi : réponse automatique et nos messages ne comptent pas, un rebond annule avec exception, un vrai message annule sans exception', () => {
+  it('réponse automatique du client arrivée après la décision : l\'envoi part', async () => {
+    const w = monde();
+    const auto = message({ id: 'f1-auto', date: '2026-11-10T09:00:00Z', entetes: { 'message-id': '<auto@exemple.test>', 'auto-submitted': 'auto-replied' } });
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [auto]) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length, w.exceptions.length], ['envoye', 1, 0]);
+  });
+
+  it('rebond arrivé après la décision (même avec Auto-Submitted, comme un vrai rapport d\'échec) : annulé, exception envoi_annule_rebond', async () => {
+    const w = monde();
+    const rebond = message({ id: 'f1-nd', de: 'mailer-daemon@googlemail.com', date: '2026-11-10T09:00:00Z', objet: 'Delivery Status Notification (Failure)', entetes: { 'message-id': '<nd@exemple.test>', 'auto-submitted': 'auto-replied' } });
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [rebond]) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'rebond', 0]);
+    assert.deepEqual([exceptionDe(w, l)?.motif, exceptionDe(w, l)?.filId], ['envoi_annule_rebond', 'f1']);
+  });
+
+  it('message automatique d\'un collègue de l\'équipe (absence, label SENT ou adresse Brow.X) : annulé comme un message d\'équipe (le fil devient humain à l\'analyse), jamais envoyé', async () => {
+    for (const plus of [
+      message({ id: 'f1-abs', de: 'collegue@boite.test', labelIds: ['SENT'], entetes: { 'message-id': '<abs@boite.test>', 'auto-submitted': 'auto-replied' } }),
+      message({ id: 'f1-abs2', de: BOITE, entetes: { 'message-id': '<abs2@boite.test>', 'auto-submitted': 'auto-replied' } }),
+    ]) {
+      const w = monde();
+      const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [plus]) });
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'nouveau_message', 0], plus.id);
+    }
+  });
+
+  it('label SENT seul (alias hors domaine de la boîte) avec Auto-Submitted : message de l\'équipe, annulé, jamais envoyé', async () => {
+    const w = monde();
+    const plus = message({ id: 'f1-alias', de: 'alias@autre-domaine.test', labelIds: ['SENT'], entetes: { 'message-id': '<alias@autre-domaine.test>', 'auto-submitted': 'auto-replied' } });
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [plus]) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length, w.exceptions.length], ['annule', 'nouveau_message', 0, 0]);
+  });
+
+  it('notification d\'un transporteur (no-reply, sans Auto-Submitted) arrivée après la décision : même filtre qu\'analyserFil, elle ne compte pas, l\'envoi part', async () => {
+    const w = monde();
+    const notif = message({ id: 'f1-notif', de: 'no-reply@colisprive.com', date: '2026-11-10T09:00:00Z', objet: 'Votre colis arrive', entetes: { 'message-id': '<notif@colisprive.com>' } });
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [notif]) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length, w.exceptions.length], ['envoye', 1, 0]);
+  });
+
+  it('un vrai message du client avec un rebond : annulé sans exception (le fil est relu au passage suivant) ; une réponse automatique seule ne l\'annule pas', async () => {
+    const w = monde();
+    const rebond = message({ id: 'f1-nd', de: 'mailer-daemon@googlemail.com', date: '2026-11-10T08:30:00Z', objet: 'Delivery Status Notification (Failure)' });
+    const l = await planifie(w, 'f1', 'T6', { fil: filClient('f1', [rebond, message({ id: 'f1-c2', date: '2026-11-10T09:00:00Z' })]) });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.exceptions.length], ['annule', 'nouveau_message', 0]);
+  });
+});
+
+// --- Décision d'envoi sans ligne ni exception (E) ---
+
+describe('planification : une erreur avant la ligne laisse toujours une exception, puis l\'erreur d\'origine remonte', () => {
+  const expedition = { numero: '#15400', etat: 'Expédiée', codeEtat: 40, lignesCommande: null, colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }] } as ExpeditionFuturlog;
+  const decisionF1 = (w: Monde, filId: string): ContexteDecision => {
+    w.fils[filId] ??= filClient(filId);
+    return contexte(filId, sortie('T2', { actions: ['F1'] }), { expeditions: [expedition] });
+  };
+
+  it('P1 : les réglages ne se lisent pas (ouvrirTicketF1) : exception decision:<id> non urgente, aucun ticket, aucune ligne, l\'erreur remonte', async () => {
+    const w = monde();
+    w.depot.reglages = async () => {
+      throw new Error('base coupée');
+    };
+    const d = decisionF1(w, 'f1');
+    await assert.rejects(w.planifier(d), /base coupée/);
+    assert.deepEqual([w.tickets.length, w.envois.length, w.ticketsCrees.length], [0, 0, 0]);
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.filId, e.motif, e.urgente, e.demandeurHache]), [[`decision:${d.decisionId}`, 'f1', 'planification_en_echec', false, hacherDemandeur(CLIENTE)]]);
+  });
+
+  it('P2 : la réservation du ticket échoue : exception decision:<id>, aucun appel Futurlog, l\'erreur remonte', async () => {
+    const w = monde();
+    w.depot.reserverTicket = async () => {
+      throw new Error('base coupée');
+    };
+    const d = decisionF1(w, 'f1');
+    await assert.rejects(w.planifier(d), /base coupée/);
+    assert.deepEqual([w.ticketsCrees.length, w.envois.length], [0, 0]);
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif]), [[`decision:${d.decisionId}`, 'planification_en_echec']]);
+  });
+
+  it('erreur inattendue avant la ligne sur un envoi sans F1 : même exception ; si l\'écriture de l\'exception échoue, seul le compte reste et l\'erreur d\'origine remonte', async () => {
+    const w = monde();
+    w.depot.planifier = async () => {
+      throw new Error('base coupée');
+    };
+    w.fils.a = filClient('a');
+    const d = contexte('a', sortie('T6'));
+    await assert.rejects(w.planifier(d), /base coupée/);
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif]), [[`decision:${d.decisionId}`, 'planification_en_echec']], 'une seule exception : celle de planifier, pas une seconde de la couche extérieure');
+    const v = monde();
+    v.depot.planifier = async () => {
+      throw new Error('base coupée');
+    };
+    v.depot.exception = async () => {
+      throw new Error('exception impossible');
+    };
+    v.fils.a = filClient('a');
+    await assert.rejects(v.planifier(contexte('a', sortie('T6'))), /base coupée/);
+    assert.equal(v.ecriture.comptes.exception_non_ecrite, 1);
+  });
+
+  it('rendu impossible dès la décision : jamais planifié, mais plus jamais un silence (exception envoi_non_planifie_rendu)', async () => {
+    const w = monde();
+    w.fils.f = filClient('f');
+    const d = contexte('f', sortie('T3', { diagnostic: diagnostic(null) }));
+    await w.planifier(d);
+    assert.deepEqual([w.envois.length, w.exceptions.map((e) => [e.cle, e.motif, e.demandeurHache])], [0, [[`decision:${d.decisionId}`, 'envoi_non_planifie_rendu', hacherDemandeur(CLIENTE)]]]);
+  });
+});
+
+describe('réconciliation : une décision d\'envoi effectif sans ligne ni exception (processus tué avant la planification) reçoit son exception', () => {
+  it('flux encore en envoi : exception decision:<id> (une seule fois, la décision sort de la requête) ; flux sorti de l\'envoi, route sans flux : rien', async () => {
+    const w = monde();
+    w.sansLigne = [
+      { id: 41, filId: 'a', route: 'modele_brow_x', codeMessage: 'T6', demandeurHache: 'h' },
+      { id: 42, filId: 'b', route: 'flux_2', codeMessage: 'T3', demandeurHache: null },
+      { id: 43, filId: 'c', route: 'exception', codeMessage: null, demandeurHache: null },
+    ];
+    w.params.set('mode_flux_2', 'brouillon'); // T3 : flux 2 sorti de l'envoi depuis la décision
+    const premiere = w.suivant();
+    await premiere.reconcilier();
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.filId, e.motif, e.urgente, e.demandeurHache]), [['decision:41', 'a', 'planification_interrompue', false, 'h']]);
+    assert.equal(premiere.comptes.decision_sans_ligne, 1);
+    const encore = w.suivant();
+    await encore.reconcilier();
+    assert.equal(w.exceptions.length, 1, 'une fois l\'exception écrite, la décision n\'est plus remontée');
+    assert.equal(encore.comptes.decision_sans_ligne, undefined);
+  });
+});

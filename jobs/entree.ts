@@ -61,9 +61,10 @@
 // autresCommandes               Shopify, même e-mail sur 60 jours, état Futurlog du passage (autreCommande)
 // numerosConnusBase             n° extraits des décisions du même demandeur (haché) sur 60 jours, et des autres fils du même
 //                               demandeur dans le passage (R4) ; lus par jobs/passage.ts
-// historiqueEnvois              envois au même demandeur (haché) OU sur une commande lue du fil, sur 60 jours, envoyés ou tentés
+// historiqueEnvois              envois au même demandeur (haché) OU sur une commande lue du fil, sur 60 jours, envoyés, tentés ou planifiés
 //                               (store/db.ts, envoisRecents ; R4 et doublon 7 jours par (demandeur, commande)) ; modele = code du
-//                               message, ilYaJours fractionnaire depuis l'envoi (ou l'intention). Rejeu : []
+//                               message, ilYaJours fractionnaire depuis l'envoi (ou l'intention). Une ligne planifiée d'un autre fil
+//                               compte comme un envoi (Simon, 2026-11-11). Rejeu : []
 // doublons                      fils du même demandeur, du même n° (une absence de n° vaut tout n°) et de même intention A dans le
 //                               passage (R4, R11 e), calculerDoublons : groupés sans l'authentification, l'élu pris parmi les
 //                               fils authentifiés s'il y en a ; jobs/passage.ts route chaque fil non authentifié d'un groupe

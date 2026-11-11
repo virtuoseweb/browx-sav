@@ -308,7 +308,7 @@ export const tickets = pgTable('tickets', {
 // de donnée client. `envoyeeLe` : posé AVANT l'appel Gmail (jobs/actions.ts, diffuserAlertes) ; remis à null seulement sur un refus
 // sûr, jamais sur une issue ambiguë (jamais renvoyé). `acquitteeLe` : acquittement par l'équipe (application, phase 5).
 export const TYPES_ALERTE = [
-  'disjoncteur_ouvert', 'disjoncteur_ouvert_manuel', 'disjoncteur_ferme', 'passage_manquant', 'controle_en_echec',
+  'disjoncteur_ouvert', 'disjoncteur_ouvert_manuel', 'disjoncteur_ferme', 'passage_manquant', 'controle_en_echec', 'envoi_en_attente',
 ] as const;
 export type TypeAlerte = (typeof TYPES_ALERTE)[number];
 

@@ -4,11 +4,11 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import { FLUX, changerDisjoncteur } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
-import { diffuserAlertes, diffusionReelle } from './actions.ts';
+import { depotReel, diffuserAlertes, diffusionReelle } from './actions.ts';
 import { appliquerCommande, controlerDisjoncteur, controlesDeFin, depotDisjoncteurReel, lireCommande } from './disjoncteur.ts';
 import { construireRecapitulatif, depotRecapitulatifReel } from './recapitulatif.ts';
 import { stockageReel } from './passage.ts';
-import { depotVeilleReel, veiller } from './veille.ts';
+import { depotAttenteReel, depotVeilleReel, veiller, veillerEnvoisEnAttente } from './veille.ts';
 import type { Sortie } from '../core/route/types.ts';
 
 // Les dépôts réels passent par le vrai drizzle (construction des requêtes, correspondance des colonnes), seul le client postgres est
@@ -294,5 +294,38 @@ describe('passage : stockage réel par le vrai drizzle, dossiers et rejeu', () =
     assert.deepEqual(tablesEcrites(m.requetes), ['fils', 'decisions']);
     const decision = m.requetes.find((r) => /^insert into "decisions"/.test(r.sql))!;
     assert.doesNotMatch(decision.sql, /dossiers_fils/, 'même pas le dossier du fil');
+  });
+});
+
+describe('envois : dépôts réels par le vrai drizzle (câblage des requêtes)', () => {
+  it('veille : depotAttenteReel lit les lignes planifie, une alerte déjà écrite (ligne rendue) bloque le doublon, sinon elle est écrite', async () => {
+    const lundi = '2026-11-09T09:30:00Z';
+    const maintenant = new Date('2026-11-10T15:20:00Z');
+    const avecAlerte = fauxPostgres((sql) => (table(sql) === 'envois' ? [[42, 'T6', lundi]] : /^select "id" from "alertes"/.test(sql) ? [[7]] : []));
+    assert.deepEqual(await veillerEnvoisEnAttente(depotAttenteReel(avecAlerte.db), maintenant), []);
+    assert.deepEqual(ecrits(avecAlerte.requetes, 'alertes'), [], 'alerte déjà écrite : aucune seconde');
+    const sans = fauxPostgres((sql) => (table(sql) === 'envois' ? [[42, 'T6', lundi]] : []));
+    const ecrites = await veillerEnvoisEnAttente(depotAttenteReel(sans.db), maintenant);
+    assert.deepEqual(ecrites.map((a) => a.detail), ['ligne 42 T6 due le 2026-11-09']);
+    assert.deepEqual(ecrits(sans.requetes, 'alertes').map((r) => r.params), [['envoi_en_attente', 'flux_4', 'ligne 42 T6 due le 2026-11-09']]);
+    const recherche = sans.requetes.find((r) => /^select "id" from "alertes"/.test(r.sql))!;
+    assert.ok(recherche.params.some((x) => typeof x === 'string' && x === new Date(maintenant.getTime() - 60 * 86_400_000).toISOString()), 'borne de 60 jours');
+  });
+
+  it('stockageReel.envoisRecents : le fil (filId) et les n° cités atteignent la requête (sa propre ligne planifie ne compte pas)', async () => {
+    const m = fauxPostgres(() => []);
+    await stockageReel(m.db).envoisRecents('h', ['#15400', '#15401'], new Date('2026-09-11T00:00:00Z'), 'fil-propre', ['#15401']);
+    const q = m.requetes.find((r) => table(r.sql) === 'envois')!;
+    assert.match(q.sql, /"envois"\."fil_id" <> \$\d+/);
+    assert.ok(q.params.includes('fil-propre'), 'filId transmis');
+    assert.ok(q.params.filter((x) => x === '#15401').length >= 2, 'n° cité transmis (planifie par commande citée)');
+  });
+
+  it('depotReel.rendrePlanifie : l\'id de la ligne atteint la requête (prevu redevient planifie)', async () => {
+    const m = fauxPostgres(() => []);
+    await depotReel(m.db, 3, 'v').rendrePlanifie(1234);
+    const u = m.requetes.find((r) => /^update "envois"/.test(r.sql))!;
+    assert.match(u.sql, /set "statut" = \$1, "empreinte" = \$2 where \("envois"\."id" = \$3 and "envois"\."statut" = \$4\)/);
+    assert.deepEqual(u.params, ['planifie', null, 1234, 'prevu']);
   });
 });

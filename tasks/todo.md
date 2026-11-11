@@ -60,6 +60,19 @@
     Veille 16 h 20, Récapitulatif 17 h 45, du lundi au vendredi, Europe/Paris. Test de chacune : 204, run arrivé, bon job, « hors heure » (2026-11-11).
   - [ ] Relire le premier passage planifié (11/11 16 h 07 : run GitHub et ligne `passages`) et la première veille (16 h 20).
   - [ ] Avant le 10/03/2028 : l'en-tête `X-GitHub-Api-Version: 2022-11-28` des trois tâches est déprécié, le mettre à jour.
+- [ ] Application, décisions de Simon (2026-11-11), à reporter dans `docs/application.md` après le lot en cours :
+  - Stockage des messages réglable dans l'app : texte chiffré, fil reconstruit et gardé en base, durée de conservation réglable ; ou métadonnées seules.
+    Affichage fluide dès l'ouverture d'un client ou d'un dossier, sans recharger : Brow.X ne doit plus avoir besoin d'aller dans Gmail, ou presque.
+  - CRM : chaque interaction visible ; envoyer depuis l'app un message manuel hors flux ; lancer un flux à la demande, comme une campagne.
+  - Module « Marketing et pilotage », en option payante (upsell), activable ou coupé par Simon : listes tirées de l'historique des commandes et
+    clients, campagnes, tableau de bord business (ce qui marche ou non), interrogation des données pour le pilotage de Brow.X.
+  - À trancher avant ce module : base légale des envois marketing (clients professionnels, désinscription), outil d'envoi distinct de la boîte
+    SAV (délivrabilité), portées Shopify (`read_customers` déjà accordée le 2026-10-28 ; `write_customers` seulement si le module écrit des étiquettes ou segments), hébergement (Vercel Hobby exclut l'usage commercial), clé de chiffrement et purge.
+- [ ] Lecture incrémentale (Simon, 2026-11-11 : ne pas relire ni payer deux fois ce qui est déjà lu). Déjà en place : liste Gmail depuis le curseur
+  (`after:`, recouvrement 1 h), classifieurs sur les seuls messages entrants non répondus (R1), aucun appel pour un fil déjà décidé, consignes
+  des classifieurs en cache (`cache_control`). À faire : (1) garder le `historyId` de chaque fil (rendu par `threads.list`) et ne plus lire un fil
+  inchangé ; (2) lecture approfondie : sur un doute (A ≠ B, précision requise), un troisième appel lit le fil complet, nos réponses comprises,
+  avant T9 ou l'exception ; mesuré d'abord en ombre (exceptions évitées, coût), comme toute règle qui décide.
 - [ ] Avant d'activer `envoi_actif` : revue ciblée des correctifs du chemin d'écriture (`jobs/actions.ts` : exceptions, reports, péremption ;
   ordre `executerDusSousControle` dans `jobs/passage.ts`), relus par aucun relecteur après correction (2026-11-11). 48 mutants rejoués sur l'arbre final, tous tués.
 - [ ] Décisions de Simon (2026-11-11, revue du chemin d'écriture), à appliquer dans `jobs/actions.ts` et `store/db.ts` :
