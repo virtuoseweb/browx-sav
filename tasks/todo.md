@@ -58,35 +58,30 @@
   - [x] Choix de Simon : déclencheur externe. Mode `planifie` du workflow (vaut le cron) et `tache` de la veille (2026-11-11).
   - [x] Jeton GitHub à grain fin (Actions en écriture, dépôt seul) et trois tâches cron-job.org actives : Passage 11 h 07 et 16 h 07,
     Veille 16 h 20, Récapitulatif 17 h 45, du lundi au vendredi, Europe/Paris. Test de chacune : 204, run arrivé, bon job, « hors heure » (2026-11-11).
-  - [ ] Relire le premier passage planifié (11/11 16 h 07 : run GitHub et ligne `passages`) et la première veille (16 h 20).
+  - [x] Premier passage planifié relu (11/11) : passage 13 lancé par cron-job.org à 16 h 07 min 28 s, réussi, ombre, 8 fils, 7 décisions (toutes en exception), aucun envoi ni ticket ; veille de 16 h 20 : aucun passage manquant. Le cron GitHub ne s'est toujours pas déclenché.
   - [ ] Avant le 10/03/2028 : l'en-tête `X-GitHub-Api-Version: 2022-11-28` des trois tâches est déprécié, le mettre à jour.
-- [ ] Application, décisions de Simon (2026-11-11), à reporter dans `docs/application.md` après le lot en cours :
-  - Stockage des messages réglable dans l'app : texte chiffré, fil reconstruit et gardé en base, durée de conservation réglable ; ou métadonnées seules.
-    Affichage fluide dès l'ouverture d'un client ou d'un dossier, sans recharger : Brow.X ne doit plus avoir besoin d'aller dans Gmail, ou presque.
-  - CRM : chaque interaction visible ; envoyer depuis l'app un message manuel hors flux ; lancer un flux à la demande, comme une campagne.
-  - Module « Marketing et pilotage », en option payante (upsell), activable ou coupé par Simon : listes tirées de l'historique des commandes et
-    clients, campagnes, tableau de bord business (ce qui marche ou non), interrogation des données pour le pilotage de Brow.X.
-  - À trancher avant ce module : base légale des envois marketing (clients professionnels, désinscription), outil d'envoi distinct de la boîte
-    SAV (délivrabilité), portées Shopify (`read_customers` déjà accordée le 2026-10-28 ; `write_customers` seulement si le module écrit des étiquettes ou segments), hébergement (Vercel Hobby exclut l'usage commercial), clé de chiffrement et purge.
+- [x] Application, décisions de Simon (2026-11-11) : stockage des messages réglable, fluidité, actions CRM, module « Marketing et pilotage » en option (`docs/application.md` §3 et §3 ter).
+- [ ] Routeur, doublons (Simon, 2026-11-11) : même demandeur, même commande, même demande, second fil avant l'envoi du premier : rattaché au
+  premier dossier sans réponse ni exception (une demande différente reste une exception) ; autre commande du même client après une réponse :
+  nouveau dossier traité normalement (aujourd'hui R4 « relance après envoi » lit « demandeur OU commande »). Mesuré en ombre.
+- [ ] Couverture : passage 13 (16 h 07), 7 décisions sur 7 en exception (4 fils humains, facture, autre SAV, n° divergent). Objectif de Simon :
+  100 % des demandes traitées ; prioriser les intentions hors des 4 flux (M1 : `autre_sav` 22 à 27 %, `point_relais` 8 à 11 %, `modification` 9 à 11 %).
 - [ ] Lecture incrémentale (Simon, 2026-11-11 : ne pas relire ni payer deux fois ce qui est déjà lu). Déjà en place : liste Gmail depuis le curseur
   (`after:`, recouvrement 1 h), classifieurs sur les seuls messages entrants non répondus (R1), aucun appel pour un fil déjà décidé, consignes
   des classifieurs en cache (`cache_control`). À faire : (1) garder le `historyId` de chaque fil (rendu par `threads.list`) et ne plus lire un fil
   inchangé ; (2) lecture approfondie : sur un doute (A ≠ B, précision requise), un troisième appel lit le fil complet, nos réponses comprises,
   avant T9 ou l'exception ; mesuré d'abord en ombre (exceptions évitées, coût), comme toute règle qui décide.
-- [ ] Avant d'activer `envoi_actif` : revue ciblée des correctifs du chemin d'écriture (`jobs/actions.ts` : exceptions, reports, péremption ;
-  ordre `executerDusSousControle` dans `jobs/passage.ts`), relus par aucun relecteur après correction (2026-11-11). 48 mutants rejoués sur l'arbre final, tous tués.
-- [ ] Décisions de Simon (2026-11-11, revue du chemin d'écriture), à appliquer dans `jobs/actions.ts` et `store/db.ts` :
+- [x] Revue ciblée du chemin d'écriture (2026-11-11) : 6 lentilles, 3 réfutateurs par constat, 13 constats confirmés ; 9 bugs corrigés (08e45cf), décisions de Simon appliquées (89d5247), 2 contrôles et 330 mutants sur copie ; intégration sur branche Neon jetable : migrations 0009 et 0010, 17 scénarios d'écriture réels sur Postgres (faux Gmail et Futurlog), veille et récapitulatif. Sur `main`, CI 1530 réussis.
+- [x] Décisions de Simon (2026-11-11, revue du chemin d'écriture), appliquées (89d5247) :
   - 429 de Gmail à l'envoi (rien n'est parti) : attente de quota (Retry-After, sinon 61 s) et nouvel essai dans le même passage, comme les lectures ;
     toujours refusé : le passage arrête ses envois, les lignes restent `planifie` (la table `envois` est la file) et repartent au passage suivant ; alerte si une ligne attend plus d'un jour ouvré.
   - Application, vue client (Simon) : un même client vu comme dans un CRM, tous ses dossiers et commandes réunis ; relier aussi deux adresses d'un même client par le client Shopify de la commande (phase 5).
   - Objectif : traiter 100 % des demandes (≈ 40 par jour selon Brow.X), pas 10. Plafond par passage = frein d'urgence à 60 (`PLAFOND_ENVOIS_DEFAUT`) ; la sûreté vient du disjoncteur.
   - Doublon (même demandeur, même commande) : un envoi `planifie` compte déjà, une seule réponse ; deux commandes restent deux dossiers.
   - Fil qui bouge avant l'envoi : réponse automatique ignorée (l'envoi part), rebond = annulation et exception, vrai message client = annulation, traité au passage suivant.
-- [ ] Simon : un 429 de Gmail à l'envoi est traité comme un refus sûr (`echec`, jamais réessayé), alors que la leçon d'`AGENTS.md` sur le quota
-  demande de réessayer : report de type A (C1) proposé. Aussi : péremption à 3 jours, exception au 3e report ; C9 (état de commande relu à l'envoi) non fait.
+- [x] 429 de Gmail tranché par Simon (ci-dessus). Restent ouverts : péremption à 3 jours, exception au 3e report ; C9 (état de commande relu à l'envoi) non fait.
 - [x] Test de performance « 500 Ko de HTML » (`connectors/gmail.test.ts`) : échec en CI (211 ms) sur 066e40d ; meilleur de 3 mesures (2026-11-11).
-- [ ] Test instable `connectors/gmail.test.ts:583` (« attente de quota entre les essais ») : 1 échec sur 19 exécutions de `npm test`
-  (2026-11-11), plus 1 échec non identifié (sortie non gardée). Cause probable : minuteur de 5 ms mesuré par `Date.now()` arrondi à la milliseconde, qui peut donner 4.
+- [x] Test instable `connectors/gmail.test.ts:583` rendu déterministe (4045bdc), 60 exécutions sans échec. Le test de performance « 500 Ko » échoue encore sous forte charge de la machine (charge 44) : sans effet en CI.
 
 ## Ensuite (jalons détaillés dans `docs/livrables-et-jalons.md`)
 

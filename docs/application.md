@@ -73,6 +73,22 @@ historique.
 - **Commande** : état Futurlog (commande et colis), état Shopify, dossiers qui la citent.
 - **Recherche** par adresse e-mail, n° de commande ou n° de ticket. Une adresse saisie est hachée côté serveur avec la clé du service
   pour retrouver les dossiers : la base ne garde jamais l'adresse en clair.
+- **Fluidité** (Simon, 2026-11-11) : un client ou un dossier s'ouvre tout de suite, sans recharger ; Brow.X ne doit plus avoir besoin d'aller
+  dans Gmail, ou presque. Chaque interaction est visible (messages, décisions, envois, tickets, commandes).
+- **Messages en base, réglable dans l'application** (Simon, 2026-11-11) : texte chiffré, fil reconstruit et gardé, durée de conservation
+  réglable ; ou métadonnées seules (date, sens, type, classification, n° de commande). Le passage ne lit alors dans Gmail que les messages
+  nouveaux. Clé de chiffrement côté serveur, purge à l'échéance ; l'accord de traitement avec Brow.X doit couvrir ce stockage.
+- **Un client, plusieurs adresses** : deux adresses d'un même client sont reliées par le client Shopify de leurs commandes.
+- **Actions CRM** (Simon, 2026-11-11) : envoyer depuis l'application un message manuel hors flux (écrit par un membre de l'équipe, jamais
+  par l'IA) ; lancer un flux à la demande. Chaque action est journalisée (qui, quand, quoi).
+
+## 3 ter. Module « Marketing et pilotage » (option, Simon, 2026-11-11)
+
+Proposé à Brow.X en option payante ; Simon l'active ou le coupe, et coupé il disparaît de l'application. Listes tirées de l'historique des
+commandes et des clients (portée `read_customers`, déjà accordée), campagnes, tableau de bord business (ce qui marche ou non), interrogation
+des données pour le pilotage. À trancher avant de le construire : base légale des envois marketing (clients professionnels, désinscription
+à chaque envoi), outil d'envoi distinct de la boîte SAV (délivrabilité), `write_customers` seulement si le module écrit des étiquettes,
+hébergement (Vercel Hobby exclut l'usage commercial).
 
 ## 3 bis. Canvas des flux (Simon, 2026-11-11)
 
