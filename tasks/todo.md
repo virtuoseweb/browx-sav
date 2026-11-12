@@ -22,7 +22,7 @@
 - [ ] Poser les questions de `docs/00-cadrage.md` à Brow.X (priorité : droits support de la clé Futurlog, seuil colis immobile, politique « perdu », file d'exceptions).
 - [x] Accès renseignés dans `.env` : Gmail info@ (envoi compris), utilisateur API Futurlog dédié info@, clé Claude, Shopify, Neon.
 
-- [ ] Livraison sous forme d'application (Simon, 2026-11-11) : tableau de bord qui centralise Gmail, Futurlog et Shopify (la fiche
+- [x] Livraison sous forme d'application (Simon, 2026-11-11 ; construite le 2026-11-12, mise en service ci-dessous) : tableau de bord qui centralise Gmail, Futurlog et Shopify (la fiche
   client Shopify tient lieu de CRM) ; lancer en manuel ou configurer l'automatique depuis l'app, par flux : horaires, textes, scénarios ;
   voir chaque e-mail reçu, son tri et sa classification par les classifieurs, et l'orchestration du support en direct. Conception :
   `docs/application.md`. Les briques de service (envoi réel, ticket F1 automatique, disjoncteur, récapitulatif) en sont le socle.
@@ -104,7 +104,7 @@
   - Objectif : traiter 100 % des demandes (≈ 40 par jour selon Brow.X), pas 10. Plafond par passage = frein d'urgence à 60 (`PLAFOND_ENVOIS_DEFAUT`) ; la sûreté vient du disjoncteur.
   - Doublon (même demandeur, même commande) : un envoi `planifie` compte déjà, une seule réponse ; deux commandes restent deux dossiers.
   - Fil qui bouge avant l'envoi : réponse automatique ignorée (l'envoi part), rebond = annulation et exception, vrai message client = annulation, traité au passage suivant.
-- [x] 429 de Gmail tranché par Simon (ci-dessus). Restent ouverts : péremption à 3 jours, exception au 3e report ; C9 (état de commande relu à l'envoi) non fait.
+- [x] 429 de Gmail tranché par Simon (ci-dessus). Péremption à 3 jours tranchée le 2026-11-12 (gardée). Restent ouverts : exception au 3e report ; C9 (état de commande relu à l'envoi) non fait.
 - [x] Test de performance « 500 Ko de HTML » (`connectors/gmail.test.ts`) : échec en CI (211 ms) sur 066e40d ; meilleur de 3 mesures (2026-11-11).
 - [x] Test instable `connectors/gmail.test.ts:583` rendu déterministe (4045bdc), 60 exécutions sans échec. Le test de performance « 500 Ko » échoue encore sous forte charge de la machine (charge 44) : sans effet en CI.
 

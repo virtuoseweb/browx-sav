@@ -30,7 +30,7 @@ direct.
 
 Phase 3, état (lot 3, 2026-11-11) : `jobs/actions.ts` est le seul module qui écrit dehors (Gmail `messages.send` via `connectors/gmail-envoi.ts`, ticket Futurlog F1 via `connectors/futurlog-support.ts`), liste blanche vérifiée par les tests de garde.
 Trois temps : planification à la décision (ligne `envois` `planifie` avec `au_plus_tot`, jamais en rejeu, jamais pour une décision bloquée aujourd'hui), exécution des envois dus en début de passage (après verrou, interrupteur, migrations) et après les décisions, réconciliation des envois `prevu` ou `ambigu` par notre Message-ID dans le fil.
-Juste avant chaque appel : âge de la ligne (périmée au-delà de 3 jours après `au_plus_tot` : annulée, **durée à trancher par Simon**), réglages relus (interrupteur, `envoi_actif`, mode du flux, disjoncteur : 2 reports au plus sur la ligne, puis annulation et exception, C1 repli A), fil relu (Simon, 2026-11-11 : réponse automatique et notre propre message ignorés, l'envoi part ; rebond : annulation et exception ; vrai message du client : annulation sans exception, le passage suivant relit le fil), destinataire relu (jamais notre boîte), prénom relu (son empreinte doit être celle de la décision), fenêtre revérifiée à l'instant. Intention `prevu` écrite avant l'appel, issue `envoye`, `echec` (refus sûr) ou `ambigu` (jamais renvoyé).
+Juste avant chaque appel : âge de la ligne (périmée au-delà de 3 jours après `au_plus_tot` : annulée ; 3 jours gardés, tranché le 2026-11-12, comme pour un message manuel), réglages relus (interrupteur, `envoi_actif`, mode du flux, disjoncteur : 2 reports au plus sur la ligne, puis annulation et exception, C1 repli A), fil relu (Simon, 2026-11-11 : réponse automatique et notre propre message ignorés, l'envoi part ; rebond : annulation et exception ; vrai message du client : annulation sans exception, le passage suivant relit le fil), destinataire relu (jamais notre boîte), prénom relu (son empreinte doit être celle de la décision), fenêtre revérifiée à l'instant. Intention `prevu` écrite avant l'appel, issue `envoye`, `echec` (refus sûr) ou `ambigu` (jamais renvoyé).
 Plafond C14 : sur les envois réels (envoyes ; un refus sûr ne compte pas, un ambigu coupe le passage), T1 d'abord ; il vit dans `actions`, `plafondParPassage` reste null pour le routeur. Valeur par défaut : 60 (Simon, 2026-11-11, `PLAFOND_ENVOIS_DEFAUT`).
 Limite de débit de Gmail à l'envoi (Simon, 2026-11-11) : un 429 ou un 403 de débit n'a rien envoyé, donc nouvel essai sûr : la ligne `prevu` redevient `planifie` (jamais `echec`, aucun report C1), attente du `Retry-After` (sinon `reessais.attenteQuotaMs` de `connectors/gmail.ts`, 61 s), puis nouvel essai de la ligne entière (fil, destinataire, réglages et fenêtre relus) dans le même passage, 2 attentes au plus pour tout le passage (`REESSAIS_ENVOI_MAX`, jamais par ligne : le job GitHub est tué à 20 minutes). Encore refusé, ou limite quotidienne (aucune attente ; reconnaissance technique, non décidée par Simon : `dailyLimitExceeded`, `quotaExceeded`, ou un 429 dont le `Retry-After` dépasse 61 s, Google annonçant alors une reprise à l'heure) : le passage arrête ses envois comme `coupe`, la ligne et les suivantes restent `planifie` et repartent au passage suivant, les plus anciennes d'abord (la péremption de 3 jours reste). La veille (`jobs/veille.ts`, migration 0010) écrit l'alerte `envoi_en_attente` pour une ligne `planifie` en attente depuis plus d'un jour ouvré après son `au_plus_tot` : une alerte par ligne et par échéance, sans doublon.
 R4 et doublon 7 jours : un envoi `planifie` d'un autre fil compte comme un envoi, par (demandeur, commande) (`envoisRecents`, instant `cree_le`) ; sa propre ligne `planifie` ne compte pas. Une ligne `planifie` compte seulement si sa commande est une de celles que le fil cite (ou si l'un des deux côtés n'a pas de n°) ; un envoi parti compte, lui, par demandeur OU commande (inchangé). Deux fils du même demandeur sur la même commande avant le premier envoi : une seule réponse ; deux commandes différentes restent deux dossiers (Simon, 2026-11-11). Le second fil sort aujourd'hui en exception `relance_apres_envoi` pour l'équipe (règle R4 du routeur, inchangée), jamais en « doublon rattaché » sans suite : à soumettre à Simon.
@@ -301,9 +301,11 @@ conditions, niveaux, options et sorties à chaque étape.
   règles du routeur (`core/route/graphe.ts`, à écrire), reliée aux identifiants de règle et de motif que chaque décision enregistre. Un
   test vérifie que chaque motif et chaque règle du routeur ont leur nœud : le canvas ne peut pas mentir sur le code.
 - **Compteurs en direct** : combien d'e-mails sont passés par chaque nœud sur la période ; un clic ouvre la liste des dossiers concernés.
-- **Réglages éditables dans chaque nœud** : texte du modèle et ses variables (aperçu rendu), horaires des passages, délais et seuils
-  (jours ouvrés, relance), plafond d'envois, mode du flux (ombre, brouillon, envoi), activation d'une branche. Chaque réglage est validé
-  par le code et journalisé (qui, quand, avant, après).
+- **Réglages éditables** (périmètre tenu, 2026-11-12) : texte des modèles et leurs variables (page `/modeles`, aperçu rendu, versions),
+  mode de chaque flux et du passage planifié, plafond d'envois, disjoncteurs, interrupteur, alertes et leurs destinataires (page `/reglages`).
+  Chaque réglage est validé par le code et journalisé (qui, quand, avant, après). Ne sont PAS réglables dans l'application : les horaires
+  (fixes, §5), les délais et seuils (jours ouvrés, relance, seuils du disjoncteur) et l'activation d'une branche : ils restent dans le code,
+  avec leurs tests, car ce sont des garde-fous. Le canvas affiche ces réglages, il ne les édite pas.
 - **Non éditable** : les garde-fous (vetos, doublons, preuves, idempotence, fenêtre d'envoi, liste fermée d'actions). Une nouvelle
   branche ou un nouveau flux passe par le code, avec ses tests.
 
@@ -369,7 +371,7 @@ composants et arbitrages : `docs/design.md`. Résumé :
   personnel non commercial.
 - Accès : Simon et l'équipe Brow.X, connexion Google limitée à une liste d'adresses (Simon, 2026-11-11).
 - Plafond de départ : 60 envois automatiques par passage, réglable dans l'application (Simon, 2026-11-11) : le but est de traiter 100 % des demandes (≈ 40 par jour), le plafond n'est qu'un frein d'urgence.
-- Ouvert : destinataires des alertes et du récapitulatif (cadrage, question 4) ; Simon seul pendant la construction.
+- Destinataires des alertes et du récapitulatif : réglables dans `/reglages` (lot L13, admin) ; leur choix reste à Simon (cadrage, question 4), Simon seul pendant la construction.
 - Horaires (tranché le 2026-11-12, Simon : « tu tranches ») : fixes, 11 h 07 et 16 h 07 les jours ouvrés, dans le cron externe. Pas de
   créneaux réglables dans l'application : un cron fréquent coûterait des minutes GitHub Actions à chaque exécution (`npm ci` compris) pour
   un volume que deux passages couvrent ; « Lancer le passage maintenant » couvre l'urgence. Changer un horaire : `docs/livrables-et-jalons.md` §6.
@@ -490,7 +492,8 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
   `max: 1` : les lectures d'une page passent l'une après l'autre. `DATABASE_URL` côté serveur seulement. Next lit les `.env*` de
   `application/` seulement : le `.env` racine (Neon) n'est jamais chargé par l'application.
 - **Connexion** : Google, puis liste blanche `ADRESSES_AUTORISEES` (virgules, casse et espaces ignorés, vide = personne), et adresse
-  vérifiée par Google exigée. La liste est relue à chaque requête : retirer une adresse coupe la session au clic suivant. Le proxy
+  vérifiée par Google exigée. La liste est relue à chaque requête du déploiement : sur Vercel, une variable changée ne vaut qu'après un
+  redéploiement (retirer une adresse : la changer puis redéployer, `docs/livrables-et-jalons.md` §6 étape 2). Le proxy
   (`application/proxy.ts`, ex-`middleware.ts` depuis Next 16) protège tout sauf `/api/auth`, `/connexion` et les fichiers de Next. Le
   layout de l'application revérifie la session. Sources : authjs.dev/getting-started/session-management/protecting (« Next.js Proxy »)
   et nextjs.org/docs/app/guides/authentication (« Optimistic checks with Proxy »).
@@ -502,7 +505,7 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
   outside the root directory in the Build Step », vercel.com/docs/builds/configure-a-build#root-directory), mais l'installation se fait
   dans le Root Directory seul : `application/vercel.json` pose `installCommand` = `npm ci --prefix .. && npm ci` (dépendances du moteur à la
   racine, puis celles de l'application). Les fichiers de `templates/`, lus à l'exécution, sont tracés par `outputFileTracingIncludes`
-  (`next.config.ts`) : les 23 fichiers figurent dans le `.nft.json` de chaque page (build du 2026-11-12). Le dossier de travail d'une fonction
+  (`next.config.ts`) : tous les fichiers de `templates/` (28 au 2026-11-12) figurent dans le `.nft.json` de chaque page (build du 2026-11-12). Le dossier de travail d'une fonction
   Vercel n'est pas garanti : `lib/dossier-modeles.ts` retient `../templates`, sinon `templates` sous le dossier de travail. Non essayé sur
   Vercel. Variables : celles de `application/.env.example`, sans `ACCES_DEV` ni `AUTH_TRUST_HOST`.
 - **Modèles** (lot L5a) : `core/modeles.ts` situe `templates/` par `import.meta.url`, qui dans l'application est celui du bundle Turbopack
@@ -526,4 +529,4 @@ Limites (lots 0, L1, L2, L3) :
   20 s pour 60 jours). Fait au lot L3 : l'état vu par le passage est en base (page commande et dossier sous 60 ms en local) ; il a l'âge du
   dernier passage, et le lien de suivi du transporteur n'est plus affiché (non gardé). Gmail (≈ 1 s) et Shopify (0,5 à 0,8 s) se lisent en direct.
 - Le lancement d'un passage n'a pas été essayé contre GitHub : appel prouvé par un fetch simulé (en-têtes, corps, issues), parcours fait sans
-  jeton (bouton désactivé, refus `jeton_absent` côté serveur). Les horaires configurables du §5 ne sont pas faits.
+  jeton (bouton désactivé, refus `jeton_absent` côté serveur). Horaires : fixes, tranché au §5 (pas de créneaux réglables).

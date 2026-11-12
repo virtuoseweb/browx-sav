@@ -18,20 +18,22 @@ Chaque soir à 17 h 45, un récapitulatif chiffré part par e-mail aux destinata
 ## 2. Se connecter
 
 Ouvrir l'adresse de l'application et choisir « Continuer avec Google », avec votre adresse Brow.X. Seules les adresses autorisées entrent.
-Certaines actions sont réservées à l'administration : réglages, relance d'un flux, campagnes, levée d'un blocage.
+Certaines actions sont réservées à l'administration : tout ce qui peut faire partir un envoi ou rouvrir le service (activer un réglage,
+lancer un passage, relancer un flux, campagnes, lever un blocage). Arrêter le service est ouvert à toute l'équipe.
+Pour donner ou retirer un accès, demander à Simon : le retrait prend effet après une mise à jour de l'application.
 
 ## 3. Le matin : lire le tableau de bord
 
 En haut de chaque page, trois repères : **Arrêt** (le service est-il coupé ?), **Envoi réel** (les réponses partent-elles vraiment ?),
 **Mode** (ombre : le service décide sans rien envoyer ; brouillon : il prépare ; envoi : il agit).
 
-Le **Tableau de bord** répond à trois questions :
+Le **Tableau de bord** répond à trois questions, chacune dans sa carte :
 
-1. **À traiter** : les exceptions et les alertes qui attendent l'équipe. Commencer par là (§6).
-2. **Passages du jour** : les passages de 11 h et 16 h ont-ils tourné ? Un passage en échec est signalé en rouge.
-3. **Décisions du jour** : ce que le service a fait, flux par flux.
+- **À traiter** : les exceptions et les alertes qui attendent l'équipe. Commencer par là (§6).
+- **Passages du jour** : les passages de 11 h et 16 h ont-ils tourné ? Un passage en échec est signalé en rouge.
+- **Décisions du jour** : ce que le service a fait, flux par flux.
 
-Le menu de gauche donne le reste. Une pastille indique ce qui attend. La **File** liste tous les e-mails lus, avec ce que le service
+Le menu de gauche donne le reste. Une pastille rouge sur **Exceptions** compte les urgentes, une jaune sur **Alertes** celles à acquitter. La **File** liste tous les e-mails lus, avec ce que le service
 a compris et décidé pour chacun.
 
 ## 4. Lire un dossier
@@ -40,16 +42,18 @@ Un dossier regroupe tout un cas : la cliente, sa commande, ses e-mails. Il se li
 
 - **Message reçu** : ce que la cliente a écrit, avec l'heure. « Lire tout » ouvre le message entier.
 - **Classé** puis **Décision** : ce que le service a compris et ce qu'il a choisi de faire.
-- En retrait, les effets : **Réponse envoyée** (cliquer pour relire le texte parti), **Ticket Futurlog**, **Brouillon Gmail, non envoyé**.
+- En retrait, les effets : **Réponse envoyée** (cliquer pour relire le texte parti), **Ticket Futurlog**, **Brouillon** (préparé dans Gmail, non envoyé).
 - Les messages de l'équipe, les alertes et les campagnes s'insèrent à leur heure.
 
 En haut du dossier, un marqueur rouge « **À traiter : exception urgente du …** » dit qu'une demande attend l'équipe.
-À droite, le panneau **Client et commandes** montre la cliente, ses commandes Shopify et l'état du colis vu chez Futurlog.
+À droite, le panneau **Client et commandes** montre la cliente, les commandes de ce dossier et l'état du colis vu chez Futurlog.
+Toutes ses commandes sont sur sa fiche client (§7).
 
 ## 5. Agir sur un dossier
 
 - **Répondre** : écrire le message à la cliente, puis « Planifier l'envoi ». Le texte est gardé dans un brouillon Gmail de la boîte SAV.
-  Il part au passage lancé juste après, et seulement si la cliente n'a pas écrit entre-temps. Tant qu'il attend, « Annuler l'envoi » l'arrête.
+  Un passage est lancé aussitôt ; le message part dans la fenêtre d'envoi des jours ouvrés (l'écran affiche « au plus tôt le … »),
+  et seulement si la cliente n'a pas écrit entre-temps. Tant qu'il attend, « Annuler l'envoi » l'arrête.
   Un seul message en attente par fil : pour en écrire un autre, annuler d'abord le premier.
 - **Relancer le flux** (administration) : après avoir corrigé la cause d'une exception (un modèle, un réglage), le service redécide ce fil
   tout de suite. Refusé si une réponse est déjà partie ou en cours : jamais deux réponses à la même cliente.
@@ -100,7 +104,7 @@ peut arrêter ou ralentir le service ; seule l'administration peut le relancer o
 - **Envoi réel**, **Envoi manuel depuis les dossiers**, **Alertes par e-mail** : coupés tant qu'ils ne sont pas activés.
 - **Flux** : le mode de chaque flux (ombre, brouillon, envoi) et son disjoncteur. Un disjoncteur s'ouvre seul quand le service se trompe
   trop souvent ; le flux repasse alors en ombre, sans rien envoyer. Le refermer demande l'accord de Simon.
-- **Lancer le passage maintenant** : un passage hors horaire, dans le mode en vigueur.
+- **Lancer le passage maintenant** (administration) : un passage hors horaire, dans le mode en vigueur.
 
 **Modèles** montre et modifie les textes envoyés aux clientes, avec un aperçu et l'historique des versions. **Canvas** montre le chemin
 de chaque demande et combien sont passées par chaque étape ; un clic ouvre les e-mails concernés.
@@ -109,5 +113,5 @@ de chaque demande et combien sont passées par chaque étape ; un clic ouvre les
 
 - Une réponse est partie à tort, ou plusieurs exceptions étranges arrivent : **Arrêter le service**, puis prévenir Simon.
 - Un passage manque ou échoue : une alerte le signale ; prévenir Simon.
-- Une information affichée « indisponible » (Gmail, Shopify, Futurlog) : la source n'a pas répondu à temps. Recharger la page ;
+- Une information affichée « indisponible » (Gmail, Shopify, Futurlog) : la source n'a pas répondu à temps, ou le message n'existe plus dans Gmail. Recharger la page ;
   rien n'est faux, l'application n'invente jamais une donnée absente.

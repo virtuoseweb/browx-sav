@@ -1,5 +1,6 @@
 // Connexion (Auth.js v5, https://authjs.dev/getting-started/installation?framework=Next.js) : Google, limité à ADRESSES_AUTORISEES.
-// La liste est relue à chaque requête (callback `authorized` du proxy et layout) : retirer une adresse coupe sa session au clic suivant.
+// La liste est relue à chaque requête (callback `authorized` du proxy et layout) : retirer une adresse coupe sa session au clic suivant
+// du MÊME processus ; sur Vercel, une variable changée ne vaut qu'au déploiement suivant (redéployer, docs/livrables-et-jalons.md §6).
 // Accès de développement : fournisseur Credentials ajouté seulement si accesDevActif (jamais en production), soumis à la même liste.
 import NextAuth from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
