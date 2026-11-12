@@ -8,10 +8,13 @@ import type { Db } from './db.ts';
 import { rattacher } from './dossiers.ts';
 import type { DepotDossiers, DossierLu, Evenement } from './dossiers.ts';
 import {
-  clientParEmpreinte, commande, dossier, empreinteDeRecherche, lecteurSql, numeroDeRecherche, requeteAlertesDuFlux, requeteBrouillonsDes,
-  requeteDecisionsDes, requeteDossiersCitant, requeteDossiersDuDemandeur, requeteEnvoisDes, requeteTicketsDes, trierChronologie,
+  LIMITE_LISTE, clientParEmpreinte, commande, pageDeListe, dossier, empreinteDeRecherche, estOuvert, filtreDossiers, lecteurSql, listeDossiers, numeroDeRecherche,
+  rechercher, requeteAlertesDuFlux, requeteBrouillonsDes, requeteDecisionsDes, requeteDerniersClients, requeteDossiersCitant, requeteDossiersDuDemandeur,
+  requeteDossiersDuTicket, requeteEnvoisDes, requeteFluxConnus, requeteListeDossiers, requeteTicketsDes, ticketDeRecherche, trierChronologie,
 } from './vue-client.ts';
-import type { ElementChronologie, LecteurClient, LigneAlerte, LigneBrouillon, LigneDecision, LigneEnvoi, LigneTicket } from './vue-client.ts';
+import type {
+  ClientActif, ElementChronologie, FiltreDossiers, LecteurClient, LigneAlerte, LigneBrouillon, LigneDecision, LigneEnvoi, LigneTicket,
+} from './vue-client.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
@@ -72,6 +75,17 @@ class Memoire implements DepotDossiers, LecteurClient {
   async alertesDuFlux(flux: string, depuis: Date, jusqua: Date | null) {
     return this.alertes.filter((a) => a.flux === flux && a.creeLe >= depuis && (jusqua === null || a.creeLe <= jusqua));
   }
+  async dossiersDuTicket(ticket: string) {
+    const ids = new Set(this.tickets.filter((x) => x.ticketFuturlog === ticket).map((x) => x.dossierId));
+    return this.dossiers.filter((d) => ids.has(d.id));
+  }
+  // Ordre de stockage inversé, exprès : l'ordre rendu doit venir de la vue (ouvertsDabord), pas de la lecture.
+  async listeDossiers(f: FiltreDossiers, _maintenant: Date, limite: number, decalage: number) {
+    return this.dossiers.filter((d) => (f.flux === null || d.flux === f.flux) && (f.etat === null || f.etat === 'ouverts' || f.etat === 'clos' || d.etat === f.etat)).reverse()
+      .slice(decalage, decalage + limite);
+  }
+  async derniersClients(): Promise<ClientActif[]> { return []; }
+  async fluxConnus() { return [...new Set(this.dossiers.flatMap((d) => (d.flux === null ? [] : [d.flux])))].sort(); }
 
   // Une décision du passage : la ligne, puis le rattachement (comme enregistrerEtRattacher).
   async decider(o: {
@@ -246,6 +260,134 @@ describe('recherche par e-mail haché', () => {
   });
 });
 
+describe('recherche de la barre du haut : adresse, n° de commande, n° de ticket', () => {
+  async function scenario() {
+    const m = new Memoire();
+    const d1 = await m.decider({ fil: 'f1', commande: '#15400', flux: 'flux_1', le: t(0) });
+    await m.decider({ fil: 'f2', commande: '#15401', flux: 'flux_1', le: t(1) });
+    const d3 = await m.decider({ fil: 'f3', commande: '#15400', flux: 'flux_4', le: t(2), route: 'flux_4_C', motif: 'livre_non_recu' });
+    const autre = hacherDemandeur('autre@exemple.test')!;
+    const d4 = await m.decider({ fil: 'f4', commande: '#15400', flux: 'flux_1', le: t(3), hache: autre }); // même commande, autre demandeur
+    m.tickets.push({ id: 1, dossierId: d3, commande: '#15400', codeAction: 'F3', statut: 'cree', detail: null, ticketFuturlog: '106700', creeLe: t(2, 1) });
+    return { m, d1, d3, d4, autre };
+  }
+
+  // Toute écriture de console pendant `f` est capturée : la recherche ne journalise rien.
+  async function sansJournal<T>(f: () => Promise<T>): Promise<{ r: T; ecrits: string[] }> {
+    const ecrits: string[] = [];
+    const noms = ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const;
+    const avant = noms.map((n) => console[n]);
+    for (const n of noms) console[n] = (...a: unknown[]) => void ecrits.push(a.map(String).join(' '));
+    try {
+      return { r: await f(), ecrits };
+    } finally {
+      noms.forEach((n, i) => { console[n] = avant[i]!; });
+    }
+  }
+
+  it('une adresse : le client par son empreinte et ses dossiers ; ni l\'adresse ni sa partie locale dans le résultat, rien en console', async () => {
+    const { m } = await scenario();
+    const saisie = '  Cliente@EXEMPLE.test ';
+    const { r, ecrits } = await sansJournal(() => rechercher(m, saisie));
+    assert.deepEqual(r.clients, [{ empreinte: CLIENTE, dossiers: 3 }]);
+    assert.deepEqual(r.dossiers.map((d) => d.id), [3, 2, 1]);
+    assert.ok(r.dossiers.every((d) => d.client === CLIENTE));
+    assert.equal(r.commande, null);
+    assert.equal(r.ticket, null);
+    const rendu = JSON.stringify(r).toLowerCase();
+    for (const morceau of ['cliente@', 'exemple.test', '@']) assert.ok(!rendu.includes(morceau), `jamais « ${morceau} » dans le résultat`);
+    assert.deepEqual(ecrits, [], 'aucune journalisation');
+  });
+
+  it('une adresse inconnue : aucun client, aucun dossier ; une adresse vide : rien', async () => {
+    const { m } = await scenario();
+    assert.deepEqual(await rechercher(m, 'inconnue@exemple.test'), { clients: [], dossiers: [], commande: null, ticket: null });
+    assert.deepEqual(await rechercher(m, '   '), { clients: [], dossiers: [], commande: null, ticket: null });
+  });
+
+  it('un n° de commande, avec ou sans « # » : les dossiers qui la citent et leurs deux demandeurs ; pas de ticket', async () => {
+    const { m, autre } = await scenario();
+    for (const saisie of ['#15400', '15400', ' # 15400 ']) {
+      const r = await rechercher(m, saisie);
+      assert.equal(r.commande, '#15400', saisie);
+      assert.equal(r.ticket, null);
+      assert.deepEqual(r.dossiers.map((d) => d.id), [4, 3, 1], saisie);
+      assert.deepEqual(r.clients, [{ empreinte: autre, dossiers: 1 }, { empreinte: CLIENTE, dossiers: 2 }], saisie);
+    }
+  });
+
+  it('un n° de ticket Futurlog : le dossier qui le porte ; le n° reste aussi proposé comme commande, sans deviner', async () => {
+    const { m, d3 } = await scenario();
+    const r = await rechercher(m, '106700');
+    assert.equal(r.ticket, '106700');
+    assert.equal(r.commande, '#106700');
+    assert.deepEqual(r.dossiers.map((d) => d.id), [d3]);
+    const lettres = await rechercher(m, 'AB-12');
+    assert.deepEqual([lettres.commande, lettres.ticket, lettres.dossiers], [null, null, []], 'un ticket inconnu : rien');
+  });
+
+  it('un dossier trouvé par la commande et par le ticket n\'apparaît qu\'une fois', async () => {
+    const { m, d1 } = await scenario();
+    m.tickets.push({ id: 2, dossierId: d1, commande: '#15400', codeAction: 'F1', statut: 'cree', detail: null, ticketFuturlog: '15400', creeLe: t(0, 4) });
+    const r = await rechercher(m, '15400');
+    assert.equal(r.ticket, '15400');
+    assert.deepEqual(r.dossiers.map((d) => d.id), [4, 3, 1]);
+  });
+
+  it('ticketDeRecherche : lettres, chiffres et tirets, « # » facultatif', () => {
+    assert.equal(ticketDeRecherche(' #106700 '), '106700');
+    assert.equal(ticketDeRecherche('AB-12'), 'AB-12');
+    assert.equal(ticketDeRecherche('106 700'), null);
+    assert.equal(ticketDeRecherche('a@b'), null);
+    assert.equal(ticketDeRecherche(''), null);
+  });
+});
+
+describe('liste des dossiers et derniers clients', () => {
+  it('ouverts d\'abord (ni clos, ni muets depuis 30 jours), puis plus récent d\'abord, quel que soit l\'ordre de lecture', async () => {
+    const m = new Memoire();
+    const maintenant = t(60);
+    const ancien = await m.decider({ fil: 'f1', commande: '#1', flux: 'flux_1', le: t(0) }); // muet depuis 60 jours : clos
+    const clos = await m.decider({ fil: 'f2', commande: '#2', flux: 'flux_1', le: t(58), etat: 'CLOS' });
+    const ouvertAncien = await m.decider({ fil: 'f3', commande: '#3', flux: 'flux_4', le: t(40) });
+    const ouvertRecent = await m.decider({ fil: 'f4', commande: '#4', flux: 'flux_1', le: t(55) });
+    const { dossiers: liste, suivante } = await listeDossiers(m, { flux: null, etat: null }, maintenant, 1);
+    assert.deepEqual(liste.map((d) => d.id), [ouvertRecent, ouvertAncien, clos, ancien]);
+    assert.deepEqual(liste.map((d) => estOuvert(d, maintenant)), [true, true, false, false]);
+    assert.equal(suivante, false);
+    assert.deepEqual((await listeDossiers(m, { flux: 'flux_4', etat: null }, maintenant, 1)).dossiers.map((d) => d.id), [ouvertAncien]);
+    assert.equal(LIMITE_LISTE, 200);
+  });
+
+  it(`pagination : ${LIMITE_LISTE} dossiers par page, une page suivante annoncée seulement s'il en reste ; aucun dossier perdu`, async () => {
+    const m = new Memoire();
+    const ids: number[] = [];
+    const ajouter = async (i: number) => ids.push(await m.decider({ fil: `f${i}`, hache: hacherDemandeur(`c${i}@example.test`), commande: `#${i}`, flux: 'flux_1', le: t(0, i) }));
+    for (let i = 0; i < LIMITE_LISTE; i++) await ajouter(i);
+    assert.equal((await listeDossiers(m, { flux: null, etat: null }, t(60), 1)).suivante, false, 'exactement une page : pas de suivante');
+    await ajouter(LIMITE_LISTE);
+    const p1 = await listeDossiers(m, { flux: null, etat: null }, t(60), 1);
+    const p2 = await listeDossiers(m, { flux: null, etat: null }, t(60), 2);
+    assert.deepEqual([p1.dossiers.length, p1.suivante, p2.dossiers.length, p2.suivante], [LIMITE_LISTE, true, 1, false]);
+    assert.deepEqual([...p1.dossiers, ...p2.dossiers].map((d) => d.id).sort((a, b) => a - b), ids);
+    assert.deepEqual(await listeDossiers(m, { flux: null, etat: null }, t(60), 3), { dossiers: [], suivante: false });
+  });
+
+  it('pageDeListe : entier de 1 à 10 000, sinon 1', () => {
+    assert.equal(pageDeListe('2'), 2);
+    assert.equal(pageDeListe(' 15 '), 15);
+    for (const v of [undefined, '', '0', '-1', '1.5', 'deux', '10001', ['2', '3']]) assert.equal(pageDeListe(v), 1, String(v));
+  });
+
+  it('filtreDossiers : flux en forme de clé, état parmi ouverts, clos et les états du fil ; le reste n\'est pas un filtre', () => {
+    assert.deepEqual(filtreDossiers({ flux: 'flux_1', etat: 'ouverts' }), { flux: 'flux_1', etat: 'ouverts' });
+    assert.deepEqual(filtreDossiers({ flux: ' flux_4 ', etat: 'HUMAIN' }), { flux: 'flux_4', etat: 'HUMAIN' });
+    assert.deepEqual(filtreDossiers({ flux: "x' or 1=1", etat: 'humain' }), { flux: null, etat: null });
+    assert.deepEqual(filtreDossiers({ flux: ['flux_1', 'flux_4'], etat: '' }), { flux: null, etat: null });
+    assert.deepEqual(filtreDossiers({}), { flux: null, etat: null });
+  });
+});
+
 describe('chronologie d\'un dossier', () => {
   it('décisions (intentions A et B, route, motif, modèle), envois, brouillons, tickets et alertes du flux, dans l\'ordre du temps', async () => {
     const m = new Memoire();
@@ -348,8 +490,41 @@ describe('lecteur réel : requêtes de lecture seule', () => {
     assert.match(clos.sql, /"alertes"\."cree_le" >= \$2 and "alertes"\."cree_le" <= \$3\)/);
   });
 
+  it('dossiers d\'un ticket : par le n° Futurlog des tickets rattachés', () => {
+    const q = requeteDossiersDuTicket(db, '106700').toSQL();
+    assert.match(q.sql, /where "dossiers"\."id" in \(select "dossier_id" from "tickets" where \("tickets"\."dossier_id" is not null and "tickets"\."ticket_futurlog" = \$1\)\)/);
+    assert.deepEqual(q.params, ['106700']);
+  });
+
+  it('liste des dossiers : ouverts d\'abord par la règle d\'estClos (clos_le nul et message de moins de 30 jours), filtres, limite', () => {
+    const maintenant = t(60);
+    const borne = new Date(maintenant.getTime() - 30 * JOUR);
+    const sans = requeteListeDossiers(db, { flux: null, etat: null }, maintenant, 201, 400).toSQL();
+    assert.match(sans.sql, /from "dossiers" order by \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" > \$1\) desc, "dossiers"\."maj_le" desc, "dossiers"\."id" desc limit \$2 offset \$3$/);
+    assert.deepEqual(sans.params, [borne.toISOString(), 201, 400]);
+    const ouverts = requeteListeDossiers(db, { flux: 'flux_1', etat: 'ouverts' }, maintenant, 200, 0).toSQL();
+    assert.match(ouverts.sql, /where \("dossiers"\."flux" = \$1 and \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" > \$2\)\) order by/);
+    assert.deepEqual(ouverts.params.slice(0, 2), ['flux_1', borne.toISOString()]);
+    const clos = requeteListeDossiers(db, { flux: null, etat: 'clos' }, maintenant, 200, 0).toSQL();
+    assert.match(clos.sql, /where \("dossiers"\."clos_le" is not null or "dossiers"\."maj_le" <= \$1\) order by/);
+    const etat = requeteListeDossiers(db, { flux: null, etat: 'HUMAIN' }, maintenant, 200, 0).toSQL();
+    assert.match(etat.sql, /where "dossiers"\."etat" = \$1 order by/);
+    assert.equal(etat.params[0], 'HUMAIN');
+  });
+
+  it('derniers clients : par empreinte non nulle, dossiers et ouverts comptés, dernier message d\'abord', () => {
+    const maintenant = t(60);
+    const q = requeteDerniersClients(db, maintenant, 20).toSQL();
+    assert.match(q.sql, /^select "demandeur_hache", count\(\*\), count\(\*\) filter \(where \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" > \$1\)\), max\("maj_le"\) from "dossiers" where "dossiers"\."demandeur_hache" is not null group by "dossiers"\."demandeur_hache" order by max\("dossiers"\."maj_le"\) desc limit \$2$/);
+    assert.deepEqual(q.params, [new Date(maintenant.getTime() - 30 * JOUR).toISOString(), 20]);
+    assert.match(requeteFluxConnus(db).toSQL().sql, /^select "flux" from "dossiers" where "dossiers"\."flux" is not null group by "dossiers"\."flux" order by "dossiers"\."flux" asc$/);
+  });
+
   it('aucun texte client : les lectures ne sélectionnent aucune colonne d\'adresse, de nom ou de corps', () => {
-    const sqls = [requeteDossiersDuDemandeur(db, 'h'), requeteDecisionsDes(db, [1]), requeteEnvoisDes(db, [1]), requeteBrouillonsDes(db, [1]), requeteTicketsDes(db, [1])].map((q) => q.toSQL().sql);
+    const sqls = [
+      requeteDossiersDuDemandeur(db, 'h'), requeteDecisionsDes(db, [1]), requeteEnvoisDes(db, [1]), requeteBrouillonsDes(db, [1]), requeteTicketsDes(db, [1]),
+      requeteDossiersDuTicket(db, '1'), requeteListeDossiers(db, { flux: null, etat: null }, t(0), 1, 0), requeteDerniersClients(db, t(0), 1), requeteFluxConnus(db),
+    ].map((q) => q.toSQL().sql);
     for (const sql of sqls) assert.doesNotMatch(sql, /"(?:texte|corps|body|nom|email|adresse|prenom|objet|empreinte|prenom_hache)"/, sql);
   });
 

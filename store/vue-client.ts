@@ -6,13 +6,16 @@
 // Les fonctions publiques prennent un LecteurClient (injecté : les tests le remplacent par une base en mémoire) ; lecteurSql(db) est le vrai.
 // commande(n°) : dossiers qui citent le n°, c'est-à-dire dont la commande est ce n°, ou dont une décision l'a retenu ou extrait
 // (R4, R11 f), ou dont un envoi ou un ticket le porte.
-import { and, asc, desc, eq, gte, inArray, isNotNull, like, lte, not, or, sql as sqlBrut } from 'drizzle-orm';
+// rechercher(saisie) : adresse (hachée ici, jamais rendue ni journalisée), n° de commande ou n° de ticket Futurlog. listeDossiers et
+// derniersClients : la liste des dossiers (ouverts d'abord, règle d'estClos) et les clients actifs, par empreinte.
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, max, not, or, sql as sqlBrut } from 'drizzle-orm';
 import type { CodeAction, CodeMessage, EtatFil } from '../core/route/types.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import { hacherDemandeur } from './db.ts';
 import type { Db } from './db.ts';
+import { JOURS_CLOTURE_DOSSIER, estClos } from './dossiers.ts';
 import type { DossierLu } from './dossiers.ts';
-import { alertes, brouillons, decisions, dossiers, dossiersFils, envois, tickets } from './schema.ts';
+import { ETATS_FIL, alertes, brouillons, decisions, dossiers, dossiersFils, envois, tickets } from './schema.ts';
 
 // Même motif que store/db.ts (REJEU) : un rejeu n'est ni un dossier ni un cas.
 const REJEU = '%\\-rejeu';
@@ -46,10 +49,33 @@ export interface LecteurClient {
   brouillonsDes(ids: number[]): Promise<LigneBrouillon[]>;
   ticketsDes(ids: number[]): Promise<LigneTicket[]>;
   alertesDuFlux(flux: string, depuis: Date, jusqua: Date | null): Promise<LigneAlerte[]>;
+  dossiersDuTicket(ticket: string): Promise<DossierLu[]>;
+  listeDossiers(filtre: FiltreDossiers, maintenant: Date, limite: number, decalage: number): Promise<DossierLu[]>;
+  derniersClients(maintenant: Date, limite: number): Promise<ClientActif[]>;
+  fluxConnus(): Promise<string[]>;
+}
+
+// Filtre de la liste : flux exact, et état ouverts, clos ou dernier état du fil (ETATS_FIL). Valeur inconnue : pas de filtre.
+export type EtatFiltre = 'ouverts' | 'clos' | EtatFil;
+export interface FiltreDossiers { flux: string | null; etat: EtatFiltre | null }
+
+export interface ClientActif {
+  empreinte: string; // demandeur_hache, jamais l'adresse
+  dossiers: number;
+  ouverts: number;
+  dernier: Date; // dernier message, tous dossiers confondus
+}
+
+export interface ResultatRecherche {
+  clients: { empreinte: string; dossiers: number }[]; // demandeurs des dossiers trouvés, par empreinte
+  dossiers: DossierResume[];
+  commande: string | null; // '#15400' quand la saisie est un n° (la fiche commande existe même sans dossier : Shopify peut la connaître)
+  ticket: string | null; // n° de ticket Futurlog quand un ticket en base le porte
 }
 
 export interface DossierResume {
   id: number;
+  client: string | null; // empreinte du demandeur (lien vers la fiche client), jamais l'adresse
   commande: string | null;
   flux: string | null;
   dernierEtat: EtatFil;
@@ -102,7 +128,7 @@ export function resumerDossier(d: DossierLu, decs: LigneDecision[], envs: LigneE
   for (const x of envs) if (x.commande !== null) cites.add(x.commande);
   for (const x of tcks) cites.add(x.commande);
   return {
-    id: d.id, commande: d.commande, flux: d.flux, dernierEtat: d.etat, ouvertLe: d.ouvertLe, majLe: d.majLe, closLe: d.closLe,
+    id: d.id, client: d.demandeurHache, commande: d.commande, flux: d.flux, dernierEtat: d.etat, ouvertLe: d.ouvertLe, majLe: d.majLe, closLe: d.closLe,
     commandes: [...cites].sort(), decisions: decs.length, envois: envs.length, tickets: tcks.length,
   };
 }
@@ -110,11 +136,15 @@ export function resumerDossier(d: DossierLu, decs: LigneDecision[], envs: LigneE
 // Plus récent d'abord (dernier message, puis id).
 const parRecence = (a: DossierLu, b: DossierLu): number => b.majLe.getTime() - a.majLe.getTime() || b.id - a.id;
 
-async function resumes(l: LecteurClient, ds: DossierLu[]): Promise<DossierResume[]> {
+// Ouverts d'abord (même règle qu'estClos : ni clos, ni sans message depuis JOURS_CLOTURE_DOSSIER jours), puis plus récent d'abord.
+export const ouvertsDabord = (maintenant: Date) => (a: DossierLu, b: DossierLu): number =>
+  Number(estClos(a, maintenant)) - Number(estClos(b, maintenant)) || parRecence(a, b);
+
+async function resumes(l: LecteurClient, ds: DossierLu[], ordre: (a: DossierLu, b: DossierLu) => number = parRecence): Promise<DossierResume[]> {
   if (ds.length === 0) return [];
   const ids = ds.map((d) => d.id);
   const [decs, envs, tcks] = await Promise.all([l.decisionsDes(ids), l.envoisDes(ids), l.ticketsDes(ids)]);
-  return [...ds].sort(parRecence).map((d) => resumerDossier(d, decs.filter((x) => x.dossierId === d.id), envs.filter((x) => x.dossierId === d.id), tcks.filter((x) => x.dossierId === d.id)));
+  return [...ds].sort(ordre).map((d) => resumerDossier(d, decs.filter((x) => x.dossierId === d.id), envs.filter((x) => x.dossierId === d.id), tcks.filter((x) => x.dossierId === d.id)));
 }
 
 // Dossiers d'un client (empreinte de son adresse), avec commandes citées, comptes et dernier état.
@@ -126,6 +156,68 @@ export async function clientParEmpreinte(l: LecteurClient, demandeurHache: strin
 export async function commande(l: LecteurClient, saisie: string): Promise<DossierResume[]> {
   const numero = numeroDeRecherche(saisie);
   return numero === null ? [] : resumes(l, await l.dossiersCitant(numero));
+}
+
+// Ouvert à `maintenant` (resume ou dossier lu : seules closLe et majLe comptent) ; même règle qu'estClos.
+export const estOuvert = (d: Pick<DossierLu, 'closLe' | 'majLe'>, maintenant: Date): boolean => !estClos(d as DossierLu, maintenant);
+
+// N° de ticket Futurlog saisi : lettres, chiffres et tirets, « # » facultatif ; autre chose : null.
+export function ticketDeRecherche(saisie: string): string | null {
+  const m = /^\s*#?\s*([A-Za-z0-9-]{1,40})\s*$/.exec(saisie);
+  return m ? m[1]! : null;
+}
+
+// Recherche de la barre du haut. Une adresse (présence d'un « @ ») est hachée par la fonction du passage, puis oubliée : le résultat ne
+// porte que des empreintes, des n° et des comptes, jamais la saisie. Un n° cherche à la fois une commande et un ticket, sans deviner.
+// Aucune journalisation ici (un journal garderait l'adresse).
+export async function rechercher(l: LecteurClient, saisie: string): Promise<ResultatRecherche> {
+  const vide: ResultatRecherche = { clients: [], dossiers: [], commande: null, ticket: null };
+  let trouves: DossierLu[] = [];
+  let numero: string | null = null;
+  let ticket: string | null = null;
+  if (saisie.includes('@')) {
+    const empreinte = empreinteDeRecherche(saisie);
+    if (empreinte === null) return vide;
+    trouves = await l.dossiersDuDemandeur(empreinte);
+  } else {
+    numero = numeroDeRecherche(saisie);
+    const t = ticketDeRecherche(saisie);
+    const [parCommande, parTicket] = await Promise.all([numero === null ? [] : l.dossiersCitant(numero), t === null ? [] : l.dossiersDuTicket(t)]);
+    if (parTicket.length > 0) ticket = t;
+    const vus = new Set<number>();
+    trouves = [...parCommande, ...parTicket].filter((d) => !vus.has(d.id) && vus.add(d.id));
+  }
+  const dossiersTrouves = await resumes(l, trouves);
+  const parClient = new Map<string, number>();
+  for (const d of dossiersTrouves) if (d.client !== null) parClient.set(d.client, (parClient.get(d.client) ?? 0) + 1);
+  return { clients: [...parClient].map(([empreinte, n]) => ({ empreinte, dossiers: n })), dossiers: dossiersTrouves, commande: numero, ticket };
+}
+
+const ETATS_FILTRE: readonly string[] = ['ouverts', 'clos', ...ETATS_FIL];
+
+// Paramètres d'URL de la liste (?flux=…&etat=…) : valeur vide ou inconnue = pas de filtre ; le flux garde sa forme de clé.
+export function filtreDossiers(p: { flux?: string | string[]; etat?: string | string[] }): FiltreDossiers {
+  const un = (v: string | string[] | undefined): string => (typeof v === 'string' ? v.trim() : '');
+  const flux = un(p.flux);
+  const etat = un(p.etat);
+  return { flux: /^[a-z0-9_]{1,40}$/.test(flux) ? flux : null, etat: ETATS_FILTRE.includes(etat) ? (etat as EtatFiltre) : null };
+}
+
+export const LIMITE_LISTE = 200;
+const PAGE_MAX = 10_000;
+
+// Paramètre d'URL ?page=… : entier de 1 à PAGE_MAX, sinon la première page.
+export function pageDeListe(v: string | string[] | undefined): number {
+  const brut = typeof v === 'string' ? v.trim() : '';
+  const n = /^\d{1,5}$/.test(brut) ? Number(brut) : 0;
+  return n >= 1 && n <= PAGE_MAX ? n : 1;
+}
+
+// Liste des dossiers : ouverts d'abord, puis plus récent d'abord ; LIMITE_LISTE par page. Pagination par décalage (l'ordre commence
+// par une expression calculée, ouvert ou non, qui se prête mal à un curseur) ; une ligne de plus lue dit s'il reste une page suivante.
+export async function listeDossiers(l: LecteurClient, filtre: FiltreDossiers, maintenant: Date, page: number): Promise<{ dossiers: DossierResume[]; suivante: boolean }> {
+  const lus = await l.listeDossiers(filtre, maintenant, LIMITE_LISTE + 1, (page - 1) * LIMITE_LISTE);
+  return { dossiers: await resumes(l, lus.slice(0, LIMITE_LISTE), ouvertsDabord(maintenant)), suivante: lus.length > LIMITE_LISTE };
 }
 
 // Chronologie d'un dossier : décisions (intentions A et B, route, motif, modèle), envois, brouillons, tickets, alertes du flux sur la durée du dossier.
@@ -212,6 +304,41 @@ export function requeteAlertesDuFlux(db: Pick<Db, 'select'>, flux: string, depui
     .orderBy(asc(alertes.creeLe), asc(alertes.id));
 }
 
+export function requeteDossiersDuTicket(db: Pick<Db, 'select'>, ticket: string) {
+  const parTicket = db.select({ id: tickets.dossierId }).from(tickets).where(and(isNotNull(tickets.dossierId), eq(tickets.ticketFuturlog, ticket)));
+  return db.select(colonnesDossier).from(dossiers).where(inArray(dossiers.id, parTicket)).orderBy(desc(dossiers.majLe), desc(dossiers.id));
+}
+
+const JOUR_MS = 86_400_000;
+// Borne d'inactivité d'estClos : un dossier sans message depuis JOURS_CLOTURE_DOSSIER jours est clos, même sans clos_le écrit.
+const limiteOuverture = (maintenant: Date): Date => new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
+
+// Ouvert en SQL : la règle d'estClos, la date passant par l'encodage de la colonne.
+const ouvertSql = (borne: Date) => and(isNull(dossiers.closLe), gt(dossiers.majLe, borne))!;
+
+export function requeteListeDossiers(db: Pick<Db, 'select'>, f: FiltreDossiers, maintenant: Date, limite: number, decalage: number) {
+  const borne = limiteOuverture(maintenant);
+  const ouvert = ouvertSql(borne);
+  const etat = f.etat === null ? undefined
+    : f.etat === 'ouverts' ? ouvert
+    : f.etat === 'clos' ? or(isNotNull(dossiers.closLe), lte(dossiers.majLe, borne))
+    : eq(dossiers.etat, f.etat);
+  return db.select(colonnesDossier).from(dossiers).where(and(f.flux === null ? undefined : eq(dossiers.flux, f.flux), etat))
+    .orderBy(sqlBrut`${ouvert} desc`, desc(dossiers.majLe), desc(dossiers.id)).limit(limite).offset(decalage);
+}
+
+export function requeteDerniersClients(db: Pick<Db, 'select'>, maintenant: Date, limite: number) {
+  const dernier = max(dossiers.majLe);
+  return db.select({
+    empreinte: dossiers.demandeurHache, dossiers: count(), ouverts: sqlBrut<number>`count(*) filter (where ${ouvertSql(limiteOuverture(maintenant))})`.mapWith(Number),
+    dernier,
+  }).from(dossiers).where(isNotNull(dossiers.demandeurHache)).groupBy(dossiers.demandeurHache).orderBy(desc(dernier)).limit(limite);
+}
+
+export function requeteFluxConnus(db: Pick<Db, 'select'>) {
+  return db.select({ flux: dossiers.flux }).from(dossiers).where(isNotNull(dossiers.flux)).groupBy(dossiers.flux).orderBy(asc(dossiers.flux));
+}
+
 // Ligne de décision d'un dossier : `dossierId` n'est jamais null (filtré par la clause), le typage de la colonne le laisse nullable.
 const avecDossier = <T extends { dossierId: number | null }>(lignes: T[]): (T & { dossierId: number })[] => lignes.filter((l): l is T & { dossierId: number } => l.dossierId !== null);
 
@@ -231,5 +358,12 @@ export function lecteurSql(db: Pick<Db, 'select'>): LecteurClient {
     brouillonsDes: async (ids) => avecDossier(await vide(ids, () => requeteBrouillonsDes(db, ids))),
     ticketsDes: async (ids) => avecDossier(await vide(ids, () => requeteTicketsDes(db, ids))),
     alertesDuFlux: async (flux, depuis, jusqua) => requeteAlertesDuFlux(db, flux, depuis, jusqua),
+    dossiersDuTicket: async (ticket) => requeteDossiersDuTicket(db, ticket),
+    listeDossiers: async (filtre, maintenant, limite, decalage) => requeteListeDossiers(db, filtre, maintenant, limite, decalage),
+    async derniersClients(maintenant, limite) {
+      // empreinte et dernier ne sont jamais null (filtre et agrégat d'un groupe non vide) ; le typage des colonnes les laisse nullables.
+      return (await requeteDerniersClients(db, maintenant, limite)).flatMap((c) => (c.empreinte === null || c.dernier === null ? [] : [{ ...c, empreinte: c.empreinte, dernier: c.dernier }]));
+    },
+    fluxConnus: async () => (await requeteFluxConnus(db)).flatMap((l) => (l.flux === null ? [] : [l.flux])),
   };
 }

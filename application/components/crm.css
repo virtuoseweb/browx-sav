@@ -1,0 +1,117 @@
+/* Vue client (docs/application.md §3) : recherche de la barre du haut, listes, fiches, chronologie. Jetons de globals.css seulement
+   (docs/design.md) ; classes préfixées crm- pour ne rien changer aux règles globales. */
+
+/* Barre du haut : nom, recherche au centre, session à droite ; sous 600 px, la recherche passe en seconde rangée (§7, §8). */
+.coquille.crm-coquille { grid-template-rows: auto 1fr; }
+.barre-haut.crm-barre { min-height: 56px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--e-4); }
+.crm-session { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+
+.crm-recherche { position: relative; width: 100%; max-width: 560px; justify-self: center; }
+.crm-recherche-page { justify-self: start; max-width: 640px; }
+.crm-recherche-form { display: flex; gap: var(--e-2); }
+.crm-recherche-champ { height: 32px; min-width: 0; flex: 1; }
+.crm-recherche-page .crm-recherche-champ { height: 40px; }
+.crm-recherche-page .bouton { height: 40px; }
+.crm-resultats {
+  position: absolute; z-index: 20; top: calc(100% + var(--e-2)); left: 0; right: 0; max-height: min(70vh, 560px); overflow-y: auto;
+  background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-4); padding: var(--e-2); display: grid; gap: var(--e-2);
+}
+.crm-resultats-groupe { display: grid; gap: var(--e-1); }
+.crm-resultats-groupe > .caption-mono { padding: var(--e-1) var(--e-2) 0; }
+.crm-resultats ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.crm-resultats-vide { margin: 0; padding: var(--e-2); }
+.crm-resultat {
+  display: grid; gap: 2px; padding: var(--e-2); border-radius: var(--r-sm); color: var(--ink); min-height: 44px; align-content: center;
+  transition: background-color 120ms;
+}
+.crm-resultat:hover, .crm-resultat:focus-visible { background: var(--canvas-soft-2); }
+.crm-resultat:visited { color: var(--ink); }
+
+/* Texte et mise en page */
+.crm-sans-marge { margin: 0; }
+.crm-fort { font-weight: 500; }
+.crm-coupe, .crm-cadre .code, .crm-paires .code, .crm-evenement .code { overflow-wrap: anywhere; }
+.crm-invisible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.crm-titre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-3); }
+.crm-etat { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.crm-liens { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.crm-pile { display: grid; gap: var(--e-4); }
+.crm-section { display: grid; gap: var(--e-3); min-width: 0; }
+.crm-section-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-2); }
+.crm-deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--e-6); }
+
+/* Filtres de la liste : champs de 32 px (§7), une action principale. */
+.crm-filtres { display: flex; flex-wrap: wrap; align-items: end; gap: var(--e-3); }
+.crm-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--e-3); margin-top: var(--e-3); }
+.crm-filtre { display: grid; gap: var(--e-1); }
+.crm-champ-filtre { height: 32px; width: auto; min-width: 180px; }
+
+/* Paires intitulé et valeur (fiche, décision) */
+.crm-paires { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--e-3) var(--e-4); margin: 0; }
+.crm-paires div { display: grid; gap: 2px; min-width: 0; }
+.crm-paires dt { font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: uppercase; color: var(--body); }
+.crm-paires dd { margin: 0; }
+
+/* Chronologie de dossier (§7) : rail vertical hairline, nœuds de 4 px de rayon, un événement par ligne. */
+.crm-chronologie { list-style: none; margin: 0; padding: 0 0 0 var(--e-6); position: relative; display: grid; gap: var(--e-3); }
+.crm-chronologie::before { content: ''; position: absolute; left: 7px; top: 4px; bottom: 4px; width: 1px; background: var(--hairline); }
+.crm-evenement {
+  position: relative; background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); padding: var(--e-3) var(--e-4);
+  display: grid; gap: var(--e-2); min-width: 0;
+}
+.crm-noeud {
+  position: absolute; left: calc(-1 * var(--e-6) + 3px); top: 16px; width: 9px; height: 9px; border-radius: var(--r-xs);
+  background: var(--canvas); border: 1px solid var(--hairline-strong);
+}
+.crm-evenement[data-genre='decision'] .crm-noeud { background: var(--ink); border-color: var(--ink); }
+.crm-evenement[data-genre='alerte'] .crm-noeud { background: var(--warning-soft); border-color: var(--warning); }
+.crm-evenement-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-2) var(--e-3); }
+
+/* Messages Gmail : texte client affiché comme texte, retours à la ligne gardés. */
+.crm-messages { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); }
+.crm-signalements { list-style: none; margin: 0 0 var(--e-3); padding: 0; display: grid; gap: var(--e-2); }
+.crm-message-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-2) var(--e-3); }
+.crm-texte { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow-y: auto; color: var(--ink); }
+
+.crm-indisponible {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); padding: var(--e-3) var(--e-4); background: var(--canvas);
+  border-radius: var(--r-md); box-shadow: var(--o-1);
+}
+.crm-colis { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-2); }
+.crm-colis li { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-3); align-items: baseline; }
+
+/* Chargement (§8) : squelettes canvas-soft-2 vers hairline, 1,2 s ; immobiles si prefers-reduced-motion (règle globale). */
+.crm-squelette { display: grid; gap: var(--e-2); }
+.crm-squelette span { height: 40px; border-radius: var(--r-sm); background: var(--canvas-soft-2); animation: crm-pulse 1.2s ease-in-out infinite alternate; }
+.crm-squelette span:first-child { width: 40%; height: 28px; }
+@keyframes crm-pulse { from { background: var(--canvas-soft-2); } to { background: var(--hairline); } }
+
+/* Téléphone (§8) : sous 600 px, recherche en seconde rangée, tableaux en cartes empilées, cibles de 44 px. */
+@media (max-width: 600px) {
+  .coquille.crm-coquille { grid-template-rows: auto auto 1fr; }
+  .barre-haut.crm-barre { grid-template-columns: minmax(0, 1fr) auto; padding-top: var(--e-2); padding-bottom: var(--e-2); row-gap: var(--e-2); }
+  .barre-haut.crm-barre > .crm-recherche { grid-column: 1 / -1; grid-row: 2; max-width: none; }
+  .crm-session { display: none; }
+  .crm-recherche-champ, .crm-champ-filtre { height: 44px; }
+  .crm-recherche .bouton { height: 44px; }
+  .crm-filtre { flex: 1 1 140px; }
+  .crm-champ-filtre { width: 100%; min-width: 0; }
+  .crm-deux { grid-template-columns: minmax(0, 1fr); }
+
+  .crm-cadre { background: transparent; box-shadow: none; overflow: visible; }
+  .crm-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .crm-table, .crm-table tbody { display: block; }
+  .crm-table tbody { display: grid; gap: var(--e-3); }
+  .crm-table tr { display: grid; gap: var(--e-1); padding: var(--e-3) var(--e-4); background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); }
+  .crm-table tbody tr:hover { background: var(--canvas); }
+  .crm-table td {
+    display: flex; justify-content: space-between; align-items: baseline; gap: var(--e-3); height: auto; min-height: 28px; padding: 0;
+    border: 0; white-space: normal; text-align: right;
+  }
+  .crm-table td::before {
+    content: attr(data-label); flex: none; text-align: left; color: var(--body); font-family: var(--police-mono); font-size: 12px; line-height: 16px;
+    letter-spacing: 0; text-transform: uppercase;
+  }
+  .crm-table td a { min-height: 44px; display: inline-flex; align-items: center; }
+  .crm-table .crm-liens, .crm-table .crm-etat { justify-content: flex-end; }
+}

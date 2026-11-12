@@ -8,6 +8,7 @@ import {
   ErreurAuthShopify,
   ErreurShopify,
   FENETRE_JOURS,
+  ficheDeCommande,
   obtenirJeton,
   reessaisShopify,
   type ConfigShopify,
@@ -314,7 +315,41 @@ describe('lecture seule par construction', () => {
   });
   it('tout document GraphQL du source commence par « query »', () => {
     const documents = [...source.matchAll(/const REQUETE_\w+ = `([^`]*)`/g)].map((m) => m[1]!);
-    assert.equal(documents.length, 2);
+    assert.equal(documents.length, 3); // commande par nom, commandes du client, fiche de l'application
     for (const d of documents) assert.match(d, /^query\s/);
+  });
+});
+
+describe('fiche de commande (application) : commande, tags et client Shopify, lecture seule', () => {
+  it('une requête « query » par le nom, nom revérifié ; tags de la commande, nom affiché, tags et nombre de commandes du client', async () => {
+    const { fetch, appels } = fauxFetch([reponseOrders([
+      noeud({ name: '#154001' }),
+      noeud({ tags: ['pro', ' ', 'VIP'], customer: { firstName: 'Prenom-Test', displayName: 'Prenom-Test Nom-Test', tags: ['grossiste'], numberOfOrders: '12' } }),
+    ])]);
+    const f = await ficheDeCommande(config(fetch), JETON, '#15400');
+    assert.equal(appels.length, 1);
+    const corps = corpsGraphql(appels[0]!);
+    assert.match(corps.query, /^\s*query\b/);
+    assert.match(corps.query, /customer \{ displayName tags numberOfOrders \}/);
+    assert.deepEqual(corps.variables, { recherche: 'name:#15400' });
+    assert.equal(appels[0]!.init.headers && (appels[0]!.init.headers as Record<string, string>)['x-shopify-access-token'], JETON);
+    assert.equal(f!.commande.numero, '#15400');
+    assert.equal(f!.commande.statutExpedition, 'UNFULFILLED');
+    assert.deepEqual(f!.tags, ['pro', 'VIP']);
+    assert.deepEqual(f!.client, { nom: 'Prenom-Test Nom-Test', tags: ['grossiste'], commandes: 12 });
+  });
+
+  it('sans client ni tags : client null, tags vides ; aucun nom exact : null', async () => {
+    const sans = await ficheDeCommande(config(fauxFetch([reponseOrders([noeud({ customer: null })])]).fetch), JETON, '15400');
+    assert.deepEqual([sans!.tags, sans!.client], [[], null]);
+    assert.equal(await ficheDeCommande(config(fauxFetch([reponseOrders([noeud({ name: '#154001' })])]).fetch), JETON, '15400'), null);
+  });
+
+  it('un n° qui n\'a pas la forme d\'un n° : refusé avant tout appel ; un refus d\'accès : ErreurAuthShopify', async () => {
+    const { fetch, appels } = fauxFetch([reponseOrders([])]);
+    await assert.rejects(ficheDeCommande(config(fetch), JETON, '15400 OR name:*'), (e: ErreurShopify) => e.code === 'argument_invalide');
+    assert.equal(appels.length, 0);
+    const refus = fauxFetch([json({ errors: [{ message: 'x', extensions: { code: 'ACCESS_DENIED' } }] })]);
+    await assert.rejects(ficheDeCommande(config(refus.fetch), JETON, '15400'), (e: ErreurShopify) => e instanceof ErreurAuthShopify);
   });
 });
