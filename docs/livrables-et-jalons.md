@@ -62,7 +62,7 @@ Ordre fixé par Brow.X (décision transmise par Simon le 2026-10-29) : 1. « Où
 
 ## 5. Code ou application ?
 
-Du **code** : un service TypeScript sans interface. Pas d'application pour l'équipe en V1 : le récapitulatif quotidien et les étiquettes Gmail suffisent.
+Du **code** : un service TypeScript, et depuis la décision de Simon du 2026-11-11 une application de pilotage pour l'équipe (`docs/application.md`, §5) ; le récapitulatif quotidien et les étiquettes Gmail restent.
 Un tableau de bord en lecture seule (cas, exceptions, interrupteur d'arrêt, mesures) deviendra utile pour l'étude de cas et la confiance du client ; il se greffe
 sur la même base plus tard.
 Décision de Simon (2026-10-28) : plus tard, un **cockpit SAV complet** pour l'équipe. Une vue par client et par dossier qui réunit

@@ -245,18 +245,18 @@ describe('seul envoi du projet', () => {
   it('aucun autre module du dépôt n\'appelle messages/send ni n\'importe ce module hors jobs/actions.ts', () => {
     const racine = new URL('../', import.meta.url);
     const sources: string[] = [];
-    // Tout dossier de premier niveau et les fichiers de la racine, sauf node_modules, .git et data (jamais lus) : un nouveau dossier de code est scanné d'office.
+    // Tout dossier de premier niveau et les fichiers de la racine, sauf node_modules, .git et data (jamais lus) : un nouveau dossier de code est scanné d'office, hors sortie de build de Next (application/.next).
     for (const e of readdirSync(racine, { withFileTypes: true })) {
       if (!e.isDirectory()) {
-        if (/\.(?:ts|mts|cts|mjs|cjs|js)$/.test(e.name) && !/\.test\.[a-z]+$/.test(e.name)) sources.push(e.name);
+        if (/\.(?:ts|tsx|mts|cts|mjs|cjs|js|jsx)$/.test(e.name) && !/\.test\.[a-z]+$/.test(e.name)) sources.push(e.name);
         continue;
       }
       if (['node_modules', '.git', 'data'].includes(e.name)) continue;
       for (const n of readdirSync(new URL(`${e.name}/`, racine), { recursive: true, encoding: 'utf8' })) {
-        if (/\.(?:ts|mts|cts|mjs|cjs|js)$/.test(n) && !/\.test\.[a-z]+$/.test(n) && !n.includes('migrations') && !n.includes('node_modules')) sources.push(`${e.name}/${n}`);
+        if (/\.(?:ts|tsx|mts|cts|mjs|cjs|js|jsx)$/.test(n) && !/\.test\.[a-z]+$/.test(n) && !n.includes('migrations') && !n.includes('node_modules') && !/(?:^|\/)\.next\//.test(n)) sources.push(`${e.name}/${n}`);
       }
     }
-    assert.ok(sources.includes('jobs/actions.ts') && sources.includes('connectors/gmail-brouillons.ts') && sources.includes('scripts/gmail-authorize.mjs') && sources.includes('drizzle.config.ts'), 'la garde voit les modules du service, scripts/ et la racine compris');
+    assert.ok(sources.includes('jobs/actions.ts') && sources.includes('connectors/gmail-brouillons.ts') && sources.includes('scripts/gmail-authorize.mjs') && sources.includes('drizzle.config.ts') && sources.includes('application/app/(app)/page.tsx'), 'la garde voit les modules du service, scripts/, la racine et les pages de l\'application compris');
     const lu = (f: string): string => readFileSync(new URL(f, racine), 'utf8');
     assert.deepEqual(sources.filter((f) => f !== 'connectors/gmail-envoi.ts' && /messages\/send|drafts\/send|\/send\b/.test(lu(f))), []);
     // Import sous toute forme : statique (apostrophes, guillemets, accent grave, import type, import nu) ou dynamique.

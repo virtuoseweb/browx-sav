@@ -166,3 +166,50 @@ l'heure dite, et la ligne `passages` du créneau en base.
 ## Lecture incrémentale de Gmail
 
 Un fil listé dont le `historyId` (nombre rendu par `threads.list`) est celui gardé en base à sa dernière lecture complète, et déjà décidé, n'est pas relu : compte `deja_decide_sans_lecture`, hors plafond. Toute autre situation relit le fil comme avant (nouveau message, réponse de l'équipe, envoi de notre part, `historyId` absent, échec, plafond, rejeu) ; le `historyId` est réécrit avec chaque décision, et quand une relecture d'un fil déjà décidé rend un `historyId` différent ; jamais sur un échec ni un report, et jamais un texte client (Simon, 2026-11-11 : ne pas relire ce qui n'a pas changé).
+
+## 7. Application, pile et lancement (lot 0, 2026-11-12)
+
+Paquet séparé `application/` (son `package.json` et son `package-lock.json`) : Next.js 16.4.6 (App Router, Turbopack), React 19.3.1,
+TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est la version que décrit la protection par `proxy.ts` d'authjs.dev),
+`geist` 1.9.2. Rien de tout cela n'entre dans le `package.json` racine : le passage et la CI font `npm ci` à la racine seulement.
+
+- **Imports du moteur** : le code serveur importe `../store/*.ts` et `../core/*.ts` avec leur extension (`allowImportingTsExtensions`,
+  avec `noEmit` déjà posé par Next). `turbopack.root` et `outputFileTracingRoot` valent la racine du dépôt, et les deux valeurs
+  restent égales. Sources : la doc Turbopack de Next (« use `turbopack.root` when your application directly imports files outside the
+  detected root », nextjs.org/docs/app/api-reference/config/next-config-js/turbopack) et la doc `output` de Next (« Caveats »,
+  `outputFileTracingRoot` pour tracer hors du dossier). Le contrôle de types de `next build` couvre ainsi `store/db.ts`,
+  `store/schema.ts`, `store/dossiers.ts` et `core/` en mode strict : 0 erreur au lot 0.
+- **Une seule copie de drizzle-orm et de postgres** : `application/` ne les déclare pas. Ils se résolvent depuis `node_modules`
+  de la racine (`npm ls` dans `application/` : vide ; carte de source du chunk serveur : `../../../../../node_modules/drizzle-orm`
+  et `.../postgres`, soit la racine). Turbopack les embarque dans le bundle serveur, sans `serverExternalPackages` (postgres n'est pas
+  dans la liste par défaut de Next, `pg` seul y est).
+- **Lectures du tableau de bord** (`application/lib/tableau-de-bord.ts`) : écart avec « les fonctions existantes de `store/` »,
+  car `requetePassagesDepuis` ne lit pas le mode. Les deux requêtes recopient le filtre de rejeu de `store/db.ts` et la règle
+  d'`estClos` (30 jours d'inactivité). Elles peuvent dériver : à remonter dans `store/` avec leurs tests.
+- **Base** : une seule connexion par serveur, `ouvrir` de `store/db.ts`, gardée sur `globalThis` (`application/lib/base.ts`, `server-only`).
+  `max: 1` : les lectures d'une page passent l'une après l'autre. `DATABASE_URL` côté serveur seulement. Next lit les `.env*` de
+  `application/` seulement : le `.env` racine (Neon) n'est jamais chargé par l'application.
+- **Connexion** : Google, puis liste blanche `ADRESSES_AUTORISEES` (virgules, casse et espaces ignorés, vide = personne), et adresse
+  vérifiée par Google exigée. La liste est relue à chaque requête : retirer une adresse coupe la session au clic suivant. Le proxy
+  (`application/proxy.ts`, ex-`middleware.ts` depuis Next 16) protège tout sauf `/api/auth`, `/connexion` et les fichiers de Next. Le
+  layout de l'application revérifie la session. Sources : authjs.dev/getting-started/session-management/protecting (« Next.js Proxy »)
+  et nextjs.org/docs/app/guides/authentication (« Optimistic checks with Proxy »).
+- **Accès de développement** : fournisseur Credentials `dev`, présent seulement si `NODE_ENV !== 'production'` et `ACCES_DEV=oui`,
+  soumis à la même liste blanche. `next start` et Vercel posent `NODE_ENV=production` : l'accès y est refusé.
+- **Tests** : `npm test` dans `application/` (`node --test "lib/**/*.spec.ts"`). Le suffixe `.spec.ts` sort ces fichiers des motifs
+  par défaut de `node --test` : le `npm test` racine et la CI racine ne changent pas.
+- **Vercel (non déployé)** : Root Directory = `application`. Par défaut, le build voit les fichiers hors de ce dossier (« Include files
+  outside the root directory in the Build Step », vercel.com/docs/builds/configure-a-build#root-directory), mais l'installation se fait
+  dans le Root Directory seul. Commande d'installation à poser, non essayée sur Vercel : `npm ci --prefix .. && npm ci`. Variables : celles de
+  `application/.env.example`, sans `ACCES_DEV`.
+- **Option `agentRules: false`** : sans elle, `next dev` écrit un `AGENTS.md` dans `application/`.
+
+Commandes (depuis `application/`) : `npm ci`, puis `npm run dev`, `npm run build`, `npm start`, `npm test`. En local, les variables
+de `.env.example` se posent dans `application/.env.local` (ignoré par git).
+
+Limites du lot 0 :
+
+- Sur téléphone, le tableau défile dans son cadre : le passage en cartes empilées (`docs/design.md` §8) reste à faire.
+- Le menu reste une rangée défilante, pas encore un menu plein écran.
+- La barre du haut n'a pas encore la recherche ni l'état global.
+- La connexion Google n'a pas été essayée : pas d'identifiants OAuth au lot 0. Seul l'accès de développement a été parcouru.

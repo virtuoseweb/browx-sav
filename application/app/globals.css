@@ -1,0 +1,179 @@
+/* Jetons de docs/design.md, en variables CSS globales. Thème clair seulement en V1 (§8). */
+:root {
+  /* §2 Couleurs */
+  --ink: #171717;
+  --on-ink: #ffffff;
+  --body: #4d4d4d;
+  --mute: #888888;
+  --hairline: #ebebeb;
+  --hairline-strong: #a1a1a1;
+  --canvas: #ffffff;
+  --canvas-soft: #fafafa;
+  --canvas-soft-2: #f5f5f5;
+  --link: #0070f3;
+  --link-deep: #0761d1;
+  --link-soft: #d3e5ff;
+  --error: #ee0000;
+  --error-deep: #c50000;
+  --error-soft: #f7d4d6;
+  --warning: #f5a623;
+  --warning-deep: #ab570a;
+  --warning-soft: #ffefcf;
+  --selection-bg: #f2f2f2;
+  --degrade: linear-gradient(90deg, #007cf0, #00dfd8, #7928ca, #ff0080, #ff4d4d, #f9cb28);
+
+  /* §3 Typographie */
+  --police: var(--font-geist-sans), Inter, system-ui, sans-serif;
+  --police-mono: var(--font-geist-mono), 'JetBrains Mono', ui-monospace, monospace;
+
+  /* §4 Espacement, base 4 px */
+  --e-1: 4px;
+  --e-2: 8px;
+  --e-3: 12px;
+  --e-4: 16px;
+  --e-6: 24px;
+  --e-8: 32px;
+  --e-10: 40px;
+  --e-12: 48px;
+  --e-16: 64px;
+  --gouttiere: 24px;
+  --largeur-max: 1400px;
+
+  /* §5 Rayons */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+
+  /* §6 Élévation */
+  --o-1: inset 0 0 0 1px #00000014;
+  --o-2: var(--o-1), 0 1px 1px #00000005, 0 2px 2px #0000000a;
+  --o-3: var(--o-1), 0 2px 2px #0000000a, 0 8px 8px -8px #0000000a;
+  --o-4: var(--o-1), 0 2px 2px #0000000a, 0 8px 16px -4px #0000000a;
+  --o-5: var(--o-1), 0 1px 1px #00000005, 0 8px 16px -4px #0000000a, 0 24px 32px -8px #0000000f;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--canvas-soft);
+  color: var(--ink);
+  font-family: var(--police);
+  font-feature-settings: 'ss01', 'ss02';
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: -0.28px;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--selection-bg); color: var(--ink); }
+a { color: var(--link); text-decoration: none; }
+a:active, a:visited { color: var(--link-deep); }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+/* Échelle typographique (§3) */
+.display-lg { font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -1.28px; margin: 0; }
+.display-md { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.96px; margin: 0; }
+.display-sm { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.6px; margin: 0; }
+.body-md { font-size: 16px; line-height: 24px; letter-spacing: 0; }
+.body-md-strong { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: 0; }
+.caption { font-size: 12px; line-height: 16px; letter-spacing: 0; }
+.caption-mono { font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: uppercase; }
+.code { font-family: var(--police-mono); font-size: 13px; line-height: 20px; letter-spacing: 0; }
+.secondaire { color: var(--body); }
+
+/* Coquille (§7) : barre du haut 56 px, menu latéral 240 px */
+.coquille { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: 56px 1fr; min-height: 100vh; }
+.barre-haut {
+  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--e-4);
+  padding: 0 var(--gouttiere); background: var(--canvas); border-bottom: 1px solid var(--hairline);
+}
+.nom-service { font-weight: 600; letter-spacing: -0.28px; color: var(--ink); }
+.barre-droite { display: flex; align-items: center; gap: var(--e-3); color: var(--body); }
+.menu { padding: var(--e-4) var(--e-3); border-right: 1px solid var(--hairline); background: var(--canvas); }
+.menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-1); }
+.menu a {
+  position: relative; display: flex; align-items: center; height: 32px; padding: 0 var(--e-3); border-radius: var(--r-sm);
+  color: var(--body); transition: background-color 120ms, color 120ms;
+}
+.menu a:hover { background: var(--canvas-soft-2); }
+.menu a[aria-current='page'] { color: var(--ink); font-weight: 500; }
+.menu a[aria-current='page']::before {
+  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--ink);
+}
+.contenu { min-width: 0; padding: var(--e-6) var(--gouttiere); max-width: var(--largeur-max); width: 100%; display: grid; gap: var(--e-6); align-content: start; }
+.entete-page { display: grid; gap: var(--e-2); }
+
+/* Boutons (§7) */
+.bouton {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--e-2); height: 32px; padding: 0 var(--e-3);
+  border-radius: var(--r-sm); font: inherit; font-weight: 500; letter-spacing: -0.28px; cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
+}
+.bouton-principal { background: var(--ink); color: var(--on-ink); border: 1px solid var(--ink); }
+.bouton-principal:hover { background: #2e2e2e; }
+.bouton-secondaire { background: var(--canvas); color: var(--ink); border: 1px solid var(--hairline); }
+.bouton-secondaire:hover { border-color: var(--hairline-strong); }
+.bouton-grand { height: 40px; width: 100%; }
+.champ {
+  height: 40px; padding: 0 var(--e-3); border: 1px solid var(--hairline); border-radius: var(--r-sm); font: inherit;
+  background: var(--canvas); color: var(--ink); width: 100%;
+}
+.champ:hover { border-color: var(--hairline-strong); }
+
+/* Cartes (§7) */
+.cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--e-4); }
+.carte { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); padding: var(--e-4); display: grid; gap: var(--e-2); }
+.carte .valeur { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+
+/* Tableau (§7) */
+.tableau-cadre { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th {
+  text-align: left; padding: var(--e-2) var(--e-3); background: var(--canvas-soft); color: var(--body); font-weight: 400;
+  font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: uppercase;
+  border-bottom: 1px solid var(--hairline); white-space: nowrap;
+}
+td { padding: var(--e-2) var(--e-3); height: 40px; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--canvas-soft-2); }
+td.nombre, th.nombre { text-align: right; }
+
+/* Marqueurs d'état (§7, États du SAV) : rayon 4 px, fond pâle et texte foncé de la même famille */
+.marqueur { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: var(--r-xs); font-size: 12px; line-height: 16px; letter-spacing: 0; }
+.pastille { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.etat-ombre { color: var(--body); background: var(--canvas-soft-2); }
+.etat-ombre .pastille { background: var(--mute); }
+.etat-brouillon { color: var(--link-deep); background: var(--link-soft); }
+.etat-envoi { color: var(--ink); background: var(--canvas-soft-2); }
+.etat-attention { color: var(--warning-deep); background: var(--warning-soft); }
+.etat-echec { color: var(--error-deep); background: var(--error-soft); }
+.etat-clos { color: var(--body); background: var(--canvas-soft); }
+
+/* État vide (§7) */
+.etat-vide { background: var(--canvas-soft); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: var(--e-12); }
+.etat-vide p { margin: 0; font-size: 16px; line-height: 24px; letter-spacing: 0; color: var(--body); }
+
+/* Écran de connexion : seul endroit du dégradé (§1, §7) */
+.connexion { min-height: 100vh; display: grid; place-items: center; padding: var(--e-4); position: relative; overflow: hidden; }
+.connexion::before {
+  content: ''; position: absolute; inset: auto -10% -40% -10%; height: 70%; background: var(--degrade); filter: blur(120px); opacity: 0.35;
+}
+.carte-connexion {
+  position: relative; width: 100%; max-width: 400px; background: var(--canvas); border-radius: var(--r-lg); box-shadow: var(--o-5);
+  padding: var(--e-8); display: grid; gap: var(--e-6);
+}
+.carte-connexion form { display: grid; gap: var(--e-3); }
+.message-erreur { color: var(--error-deep); background: var(--error-soft); border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); margin: 0; }
+
+/* Téléphone (§8) : sous 600 px, menu en tête, tableaux défilants, cibles de 44 px */
+@media (max-width: 600px) {
+  :root { --gouttiere: 16px; }
+  .coquille { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px auto 1fr; }
+  .menu { border-right: 0; border-bottom: 1px solid var(--hairline); }
+  .menu ul { grid-auto-flow: column; overflow-x: auto; }
+  .menu a { height: 44px; white-space: nowrap; }
+  .bouton { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
