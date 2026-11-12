@@ -17,12 +17,19 @@ export function jetonDeclencheur(env: Env): string | null {
   return v === '' || v.startsWith('REMPLACER_') ? null : v;
 }
 
-// Corps de passage.yml (entrées `mode` et `force`, .github/workflows/passage.yml) : force = lancé tout de suite, hors filtre horaire.
-export function corpsDispatch(mode: string): string {
-  return JSON.stringify({ ref: 'main', inputs: { mode, force: 'true' } });
+// Relance du flux pour un fil (lot L7a) : mode `fil` et l'identifiant du fil Gmail, 16 caractères hexadécimaux (revalidé par le passage).
+export interface DemandeFil { mode: 'fil'; fil: string }
+const FIL_GMAIL = /^[0-9a-f]{16}$/;
+
+// Corps de passage.yml (entrées `mode`, `force` et, pour `fil`, `fil` ; .github/workflows/passage.yml) : force = lancé tout de suite, hors filtre horaire.
+export function corpsDispatch(demande: string | DemandeFil): string {
+  if (typeof demande === 'string') return JSON.stringify({ ref: 'main', inputs: { mode: demande, force: 'true' } });
+  return JSON.stringify({ ref: 'main', inputs: { mode: 'fil', force: 'true', fil: demande.fil } });
 }
 
-export async function lancerPassage(jeton: string, mode: string, f: typeof fetch = globalThis.fetch, delaiMs = DELAI_DISPATCH_MS): Promise<IssueLancement> {
+export async function lancerPassage(jeton: string, demande: string | DemandeFil, f: typeof fetch = globalThis.fetch, delaiMs = DELAI_DISPATCH_MS): Promise<IssueLancement> {
+  // Le mode `fil` exige son fil valide : sinon refus sûr, aucun appel (jamais une relance sans cible ni un identifiant injecté).
+  if (typeof demande === 'string' ? demande === 'fil' : !FIL_GMAIL.test(demande.fil)) return 'refus_fil_invalide';
   let res: Response;
   try {
     res = await f(URL_DISPATCH, {
@@ -30,7 +37,7 @@ export async function lancerPassage(jeton: string, mode: string, f: typeof fetch
       headers: {
         Authorization: `Bearer ${jeton}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json',
       },
-      body: corpsDispatch(mode),
+      body: corpsDispatch(demande),
       signal: AbortSignal.timeout(delaiMs),
     });
   } catch {

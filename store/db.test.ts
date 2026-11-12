@@ -779,15 +779,15 @@ describe('alertes, disjoncteur et récapitulatif (phase 4)', () => {
 
   it('décisions de la fenêtre : jamais un rejeu, colonnes de routage et de classification seulement', () => {
     const q = requeteDecisionsDepuis(db, new Date('2026-11-09T00:00:00Z')).toSQL();
-    assert.match(q.sql, /^select "route", "code_message", "motif", "intention_a", "intention_b", "tokens_entree" from "decisions" where \("decisions"\."decide_le" >= \$1 and not "decisions"\."version_routeur" like \$2\)$/);
-    assert.equal(q.params[1], '%\\-rejeu');
+    assert.match(q.sql, /^select "route", "code_message", "motif", "intention_a", "intention_b", "tokens_entree" from "decisions" where \("decisions"\."decide_le" >= \$1 and not "decisions"\."version_routeur" like \$2 and not exists \(select 1 from "decisions" as "d_plus_recente" where "d_plus_recente"\."message_gmail" = "decisions"\."message_gmail" and "d_plus_recente"\."id" > "decisions"\."id" and "d_plus_recente"\."version_routeur" not like \$3\)\)$/);
+    assert.deepEqual(q.params.slice(1), ['%\\-rejeu', '%\\-rejeu'], 'lot L7a : la plus récente décision non rejeu de chaque message (une re-décision remplace l\'origine)');
     const jour = requeteDecisionsDepuis(db, new Date('2026-11-09T00:00:00Z'), new Date('2026-11-10T00:00:00Z')).toSQL();
     assert.match(jour.sql, /"decisions"\."decide_le" < \$2 and not/);
   });
 
-  it('passages : hors rejeu et hors manuels (comptes->>rejeu, ->>manuels_seulement), les plus récents d\'abord, bornés', () => {
+  it('passages : hors rejeu, hors manuels et hors fil (comptes->>rejeu, ->>manuels_seulement, ->>fil_seulement), les plus récents d\'abord, bornés', () => {
     const q = requetePassagesDepuis(db, new Date('2026-11-09T00:00:00Z'), 6).toSQL();
-    assert.match(q.sql, /"passages"\."debut" >= \$1 and "passages"\."comptes"->>'rejeu' is null and "passages"\."comptes"->>'manuels_seulement' is null\) order by "passages"\."id" desc limit \$2$/);
+    assert.match(q.sql, /"passages"\."debut" >= \$1 and "passages"\."comptes"->>'rejeu' is null and "passages"\."comptes"->>'manuels_seulement' is null and "passages"\."comptes"->>'fil_seulement' is null\) order by "passages"\."id" desc limit \$2$/);
   });
 
   it('récapitulatif : chaque lecture du jour ne sélectionne qu\'un statut, un type ou un id, jamais une colonne client', () => {
@@ -797,7 +797,8 @@ describe('alertes, disjoncteur et récapitulatif (phase 4)', () => {
       .map((r) => r.toSQL().sql);
     assert.match(sqls[0]!, /^select "statut" from "envois" where \("envois"\."cree_le" >= \$1 and "envois"\."cree_le" < \$2\)$/);
     assert.match(sqls[4]!, /^select "type" from "alertes"/);
-    const decisions = requeteDecisionsDepuis(db, d, f).toSQL().sql;
+    // Décisions : colonnes lues seulement (le filtre de la plus récente décision compare message_gmail en base, sans le lire).
+    const decisions = requeteDecisionsDepuis(db, d, f).toSQL().sql.split(' from ')[0]!;
     for (const sql of [...sqls, decisions]) assert.doesNotMatch(sql, /demandeur|fil_id|message_gmail|numero|commande|prenom|message_id|empreinte|detail/, sql);
   });
 });

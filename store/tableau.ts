@@ -59,7 +59,8 @@ const decisionHorsRejeu = not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU
 // Un passage de rejeu porte le compte `rejeu` (jobs/passage.ts) : même filtre que requetePassagesDepuis (store/db.ts).
 const passageHorsRejeu = sql`${passages.comptes}->>'rejeu' is null`;
 // Un passage `manuels` (lancé par l'application) porte `manuels_seulement` dès son ouverture : il ne décide aucun fil, la synthèse ne le compte pas.
-const passageDuService = sql`${passages.comptes}->>'manuels_seulement' is null`;
+// Lot L7a : un passage `fil` (relance d'un seul fil) porte `fil_seulement` : il n'est pas non plus le « Dernier passage » du service.
+const passageDuService = sql`${passages.comptes}->>'manuels_seulement' is null and ${passages.comptes}->>'fil_seulement' is null`;
 
 // --- Passages ---
 

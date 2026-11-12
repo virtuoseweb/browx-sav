@@ -82,7 +82,7 @@ const JOUR_MS = 86_400_000;
 const FENETRE_RECONCILIATION_JOURS = 60; // comme la fenêtre de lecture des envois (R4)
 export const REPORTS_MAX = 2; // C1, repli A : « 2 fois au plus, puis exception » ; le 3e report devient une annulation et une exception
 export const REESSAIS_ENVOI_MAX = 2; // attentes (donc nouveaux essais) pour tout le passage, toutes lignes confondues : le job GitHub est tué à 20 minutes
-export const ENVOI_PERIME_JOURS = 3; // au-delà (à partir de au_plus_tot), une ligne planifie n'est plus envoyée : annulée, exception (à trancher par Simon)
+export const ENVOI_PERIME_JOURS = 3; // au-delà (automatique : à partir de au_plus_tot ; manuelle : de sa création), une ligne planifie n'est plus envoyée : annulée, exception (manuelle : comme l'automatique, Simon, 2026-11-12 ; automatique : durée à trancher, docs/application.md §3)
 
 export interface LigneDue {
   id: number;
@@ -136,7 +136,9 @@ export interface DepotEcriture {
   dus(maintenant: Date): Promise<LigneDue[]>;
   reglages(flux: string): Promise<ReglagesEcriture>; // relus à chaque appel, jamais gardés
   nosDuFil(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
-  manuelEnAttente?(filId: string): Promise<boolean>; // lot L6 : une ligne d'envoi manuel (brouillon_prevu, planifie, prevu) attend sur le fil ; absent : non
+  // Lot L6 : une ligne d'envoi manuel (brouillon_prevu, planifie, prevu) attend sur le fil : true ; lot L7a : seule une ligne `ambigu` (peut-être
+  // partie) : 'ambigu' ; aucune : false ; absent : non.
+  manuelEnAttente?(filId: string): Promise<boolean | 'ambigu'>;
   marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string): Promise<boolean>; // modeleEmpreinte : contenu du modèle rendu
   rendrePlanifie(id: number): Promise<void>; // refus certain de Google avant tout envoi : `prevu` redevient `planifie`, sans report
   annuler(id: number, detail: string): Promise<void>;
@@ -173,6 +175,7 @@ export interface LigneManuelle {
   empreinte: string; // HMAC à clé du texte sans la ligne marqueur
   messageId: string; // Message-ID choisi par nous, avant l'appel (C16)
   creeLe: Date;
+  filAmbigu?: boolean; // revue L7a : le fil a une autre ligne `ambigu` (ligne planifiée avant L7a) : annulée, jamais envoyée
 }
 
 export interface LigneManuelleAReconcilier {
@@ -520,8 +523,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (code === 'T1' && (!memeJourParis(maintenant, l.auPlusTot) || minutesDansLaJournee(maintenant) > ENLEVEMENT_AU_PLUS_TARD_MIN)) return annuler('t1_apres_enlevement');
     if (!envoiPermis(maintenant, new Date(message.date), code === 'T1')) return void compter('envoi_report_fenetre'); // A0, sans compteur
     // Jamais deux réponses (lot L6) : une ligne d'envoi manuel en attente sur le fil passe avant. Si elle part, ce message-ci est annulé au passage
-    // suivant (le fil est devenu humain) ; si elle est annulée ou refusée, celui-ci repart. Lu juste avant l'intention.
-    if (await o.depot.manuelEnAttente?.(l.filId)) return void compter('envoi_manuel_en_attente');
+    // suivant (le fil est devenu humain) ; si elle est annulée ou refusée, celui-ci repart. Lu juste avant l'intention. Lot L7a : une ligne `ambigu`
+    // (peut-être partie) bloque de même, jusqu'à sa réconciliation ou sa levée par l'équipe (compte distinct).
+    const manuel = await o.depot.manuelEnAttente?.(l.filId);
+    if (manuel === 'ambigu') return void compter('envoi_manuel_incertain');
+    if (manuel) return void compter('envoi_manuel_en_attente');
     // C16 : l'intention est écrite AVANT l'appel.
     if (!(await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele))) return void compter('envoi_deja_pris');
     let envoye: { id: string };
@@ -607,6 +613,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail);
       if (!c.ok && (c.raison === 'nouveau_message' || c.raison === 'reponse_deja_partie')) await annuler(c.raison);
     };
+    // Un message du même fil est d'issue incertaine (ligne `ambigu`) : jamais deux réponses ; ligne planifiée avant L7a, qui refuse désormais d'en créer.
+    if (l.filAmbigu === true) return annuler('fil_ambigu');
     // Une ligne trop ancienne ne part plus (envoi manuel coupé pendant des jours, puis rouvert) : l'équipe relit.
     if (instant.getTime() - l.creeLe.getTime() > ENVOI_PERIME_JOURS * JOUR_MS) return annuler('envoi_perime');
     if (!(await ouvert())) {
@@ -798,7 +806,8 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       return (await envoisDuFil(db, filId)).nos;
     },
     async manuelEnAttente(filId) {
-      return (await requeteManuelEnAttenteDuFil(db, filId)).length > 0;
+      const lignes = await requeteManuelEnAttenteDuFil(db, filId);
+      return lignes.some((r) => r.statut !== 'ambigu') ? true : lignes.length > 0 ? 'ambigu' : false;
     },
     async marquerPrevu(id, empreinte, modeleEmpreinte) {
       return (await requeteMarquerPrevu(db, id, empreinte, modeleEmpreinte)).length > 0;

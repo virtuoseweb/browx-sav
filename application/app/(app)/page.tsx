@@ -150,7 +150,7 @@ async function DerniersPassages() {
               <td data-libelle="Début" className="code">{dateParis(p.debut)}</td>
               <td data-libelle="Statut"><StatutPassageMarqueur statut={p.statut} /></td>
               <td data-libelle="Mode"><ModeMarqueur mode={p.mode} /></td>
-              <td data-libelle="Origine" className="secondaire">{p.comptes?.manuels_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
+              <td data-libelle="Origine" className="secondaire">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
               <td data-libelle="Fils listés" className="nombre">{compte(p.comptes, 'fils_listes')}</td>
               <td data-libelle="Décisions" className="nombre">{compte(p.comptes, 'decisions')}</td>
               <td data-libelle="Exceptions" className="nombre">{compte(p.comptes, 'aujourdhui_exception')}</td>

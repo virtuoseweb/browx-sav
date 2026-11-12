@@ -4,12 +4,13 @@
 // Une décision dont la clé n'est dans aucun nœud reste visible, « hors du graphe » : exceptions écrites par le passage
 // (formulaire_non_conforme, lecture_impossible, doublon_non_authentifie) et décisions d'une version antérieure du routeur. Les
 // exceptions de jobs/actions.ts y vont toutes, même quand leur clé est celle d'une sortie du routeur (ticket F1 ambigu, envoi Gmail
-// ambigu) : leur préfixe de clé les distingue (decisionDeLExecuteur). Les nœuds et ce reste font le total de la période.
+// ambigu) : leur préfixe de clé les distingue (decisionDeLExecuteur). Les nœuds et ce reste font le total de la période. Une re-décision
+// (relance du flux, lot L7a) remplace la décision d'origine du même message : seule la plus récente compte (decisionLaPlusRecente).
 import { and, gte, not, like, sql } from 'drizzle-orm';
 import { NOEUDS, cleDeSortie } from '../core/route/graphe.ts';
 import type { Branche, Noeud } from '../core/route/graphe.ts';
 import type { CodeMessage, Route } from '../core/route/types.ts';
-import { FLUX, fluxDeDecision } from './db.ts';
+import { FLUX, decisionLaPlusRecente, fluxDeDecision } from './db.ts';
 import type { Db } from './db.ts';
 import { decisions } from './schema.ts';
 import { MOTIF_VERSION_REJEU, decisionDeLExecuteur } from './tableau.ts';
@@ -25,13 +26,13 @@ export interface CompteSortie {
   n: number;
 }
 
-// Décisions hors rejeu depuis `depuis` (null : depuis toujours), par clé de sortie.
+// Décisions hors rejeu depuis `depuis` (null : depuis toujours), par clé de sortie ; une re-décision (lot L7a) remplace celle d'origine du même message.
 export function requeteComptesParSortie(db: Lecture, depuis: Date | null) {
   return db.select({
     route: decisions.route, codeMessage: decisions.codeMessage, motif: decisions.motif, regle: decisions.regle,
     executeur: decisionDeLExecuteur.mapWith(Boolean), n: sql<number>`count(*)`.mapWith(Number),
   }).from(decisions)
-    .where(and(not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU)), depuis === null ? undefined : gte(decisions.decideLe, depuis)))
+    .where(and(not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU)), decisionLaPlusRecente, depuis === null ? undefined : gte(decisions.decideLe, depuis)))
     .groupBy(decisions.route, decisions.codeMessage, decisions.motif, decisions.regle, decisionDeLExecuteur);
 }
 

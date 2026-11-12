@@ -47,13 +47,14 @@ export async function lancer(f: FormData): Promise<void> {
   const { db } = base();
   let id: number;
   try {
-    id = await journaliserLancement(db, { auteur: adresse, role, mode: champ(f, 'mode') });
+    // Lot L7a : toujours le passage dans le mode en vigueur (`courant`, mode_cron en base) ; aucun mode choisi par le formulaire.
+    id = await journaliserLancement(db, { auteur: adresse, role, mode: 'courant' });
   } catch (e) {
     if (!(e instanceof RefusReglage)) throw e;
     redirect(`/reglages?refus=${e.code}`);
   }
   // Intention journalisée : l'appel part une fois ; son issue (ou « ambigu ») est notée sur la même ligne.
-  const issue: IssueLancement = await lancerPassage(jeton, champ(f, 'mode'));
+  const issue: IssueLancement = await lancerPassage(jeton, 'courant');
   await noterIssueLancement(db, id, issue);
   redirect(`/reglages?lancement=${issue}`);
 }

@@ -30,7 +30,7 @@ export const TEXTE_MAX = 5000;
 export type CodeRefusManuel =
   | 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'arret_actif' | 'envoi_manuel_coupe' | 'configuration_absente' | 'dossier_inconnu'
   | 'fil_hors_dossier' | 'dossier_sans_demandeur' | 'deja_en_attente' | 'gmail_indisponible' | 'fil_refuse' | 'brouillon_non_cree' | 'ligne_changee'
-  | 'ligne_inconnue' | 'plus_annulable' | 'reponse_automatique_en_attente';
+  | 'ligne_inconnue' | 'plus_annulable' | 'reponse_automatique_en_attente' | 'envoi_manuel_incertain';
 
 export type IssueManuelle =
   | { issue: 'accepte'; id: number; departAu: number } // departAu : instant (ms) du premier envoi permis, fenêtre d'envoi comprise
@@ -56,7 +56,8 @@ export interface DepotEnvoiManuel {
   reglages(): Promise<ReglagesEnvoiManuel>;
   dossier(id: number): Promise<{ demandeurHache: string | null; fils: string[] } | null>;
   nos(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
-  enAttente(filId: string): Promise<boolean>;
+  // Ligne manuelle du fil en attente : true ; seulement `ambigu` (peut-être partie, lot L7a) : 'ambigu' ; aucune : false.
+  enAttente(filId: string): Promise<boolean | 'ambigu'>;
   autoEnAttente(filId: string): Promise<boolean>; // un envoi automatique du fil (planifie, prevu, ambigu) : jamais deux réponses
   reserver(l: LigneEnvoiManuel): Promise<number | null>; // null : une ligne est déjà en attente sur le fil (index unique)
   lier(id: number, brouillonId: string): Promise<boolean>;
@@ -101,7 +102,10 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   if (dossier === null) return refus('dossier_inconnu');
   if (!dossier.fils.includes(q.filId)) return refus('fil_hors_dossier');
   if (dossier.demandeurHache === null) return refus('dossier_sans_demandeur');
-  if (await d.enAttente(q.filId)) return refus('deja_en_attente');
+  // Lot L7a : un message manuel d'issue incertaine bloque le fil jusqu'à sa réconciliation ou sa levée (« Lever le blocage », admin).
+  const attente = await d.enAttente(q.filId);
+  if (attente === 'ambigu') return refus('envoi_manuel_incertain');
+  if (attente) return refus('deja_en_attente');
   // Jamais deux réponses : un envoi automatique planifié, prévu ou d'issue inconnue sur ce fil passe avant (ou ne se renvoie pas à la main).
   if (await d.autoEnAttente(q.filId)) return refus('reponse_automatique_en_attente');
   // Fil relu en direct dans Gmail, sans nos brouillons (un brouillon From = la boîte compterait comme l'équipe) et avec nos envois (table envois).
@@ -171,7 +175,8 @@ export function depotEnvoiManuelReel(db: Db): DepotEnvoiManuel {
       return (await envoisDuFil(db, filId)).nos;
     },
     async enAttente(filId) {
-      return (await requeteManuelEnAttenteDuFil(db, filId)).length > 0;
+      const lignes = await requeteManuelEnAttenteDuFil(db, filId);
+      return lignes.some((r) => r.statut !== 'ambigu') ? true : lignes.length > 0 ? 'ambigu' : false;
     },
     autoEnAttente: (filId) => envoiAutoEnAttenteDuFil(db, filId),
     async reserver(l) {

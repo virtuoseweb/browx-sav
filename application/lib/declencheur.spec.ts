@@ -71,4 +71,18 @@ describe('lancer un passage (workflow_dispatch)', () => {
     assert.ok(Date.now() - debut < 1000);
     assert.equal(appelsGlobaux, 0);
   });
+
+  it('lot L7a, relance d\'un fil : corps { mode: fil, force, fil } ; fil absent ou invalide = refus sûr, aucun appel', async () => {
+    const ID = '18c2a3b4d5e6f708';
+    const { fetch, appels } = simule(() => new Response(null, { status: 204 }));
+    assert.equal(await lancerPassage(JETON, { mode: 'fil', fil: ID }, fetch), 'accepte');
+    assert.deepEqual(JSON.parse(String(appels[0]!.init.body)), { ref: 'main', inputs: { mode: 'fil', force: 'true', fil: ID } });
+    assert.equal(corpsDispatch('courant'), JSON.stringify({ ref: 'main', inputs: { mode: 'courant', force: 'true' } }));
+    for (const fil of ['', '18C2A3B4D5E6F708', `${ID}0`, '18c2a3b4d5e6f70', "x', \"mode\": \"envoi"]) {
+      assert.equal(await lancerPassage(JETON, { mode: 'fil', fil }, fetch), 'refus_fil_invalide', fil);
+    }
+    assert.equal(await lancerPassage(JETON, 'fil', fetch), 'refus_fil_invalide', 'le mode fil sans fil');
+    assert.equal(appels.length, 1, 'un seul appel : celui du fil valide');
+    assert.equal(appelsGlobaux, 0);
+  });
 });

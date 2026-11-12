@@ -8,8 +8,8 @@ import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur } from '../../../lib/declencheur.ts';
 import { Marqueur, dateParis } from '../../../lib/affichage.tsx';
 import type { Famille } from '../../../lib/affichage.tsx';
-import { FLUX } from '../../../../store/db.ts';
-import { CLE_LANCEMENT, MODES_LANCEMENT, MOTIF_VERIFICATIONS, reglagesAffiches, requeteJournal, roleDe } from '../../../../store/reglages.ts';
+import { FLUX, lireModeCron } from '../../../../store/db.ts';
+import { CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_RELANCE_FIL, MOTIF_VERIFICATIONS, reglagesAffiches, requeteJournal, roleDe } from '../../../../store/reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODES_PASSAGE } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
@@ -37,7 +37,8 @@ const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
 const LIBELLES: Record<string, string> = {
   interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel (envoi_actif)', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
   alertes_actives: 'Alertes par e-mail',
-  plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé',
+  plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé', [CLE_RELANCE_FIL]: 'Flux relancé pour un fil',
+  [CLE_LEVEE_MANUEL]: 'Envoi manuel incertain levé',
 };
 const libelle = (cle: string): string => LIBELLES[cle] ?? cle.replace(/^mode_/, 'mode ').replace(/^disjoncteur_/, 'disjoncteur ');
 
@@ -58,7 +59,7 @@ function Confirmer({ effet }: { effet: string }) {
 }
 
 // Un changement vers une valeur fixe : un formulaire, sa confirmation et son bouton (destructif pour un arrêt, secondaire sinon : la seule
-// action principale de l'écran est « Lancer un passage », docs/design.md §1).
+// action principale de l'écran est « Lancer le passage maintenant », docs/design.md §1).
 function Bascule({ cle, valeur, bouton, effet, arret, reserve, role, children }: {
   cle: string; valeur: string; bouton: string; effet: string; arret: boolean; reserve: boolean; role: Role; children?: ReactNode;
 }) {
@@ -211,24 +212,24 @@ function Flux({ r, role }: { r: Record<string, ReglageAffiche>; role: Role }) {
   );
 }
 
-function Lancement({ role }: { role: Role }) {
+// Lot L7a : un seul choix, le passage dans le mode en vigueur (mode_cron en base, comme le planifié), lancé tout de suite et non planifié. Le mode
+// affiché est relu en base ; illisible, le passage s'arrêterait sans rien décider (le moteur refuse une valeur inconnue).
+function Lancement({ role, modeCron }: { role: Role; modeCron: string | null }) {
   const jeton = jetonDeclencheur(process.env) !== null;
   const raison = role !== 'admin' ? 'Réservé aux adresses d\'administration.' : !jeton ? 'Indisponible : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).' : null;
   return (
     <form action={lancer} className="carte rg-form" data-lancement={raison === null ? 'actif' : 'desactive'}>
       <p className="secondaire marge-nulle">
-        Lance passage.yml tout de suite (hors horaires). Le mode est un plafond : en envoi, rien ne part tant que envoi_actif, le mode du flux et
-        son disjoncteur ne l&apos;autorisent pas.
+        Lance passage.yml tout de suite (hors horaires), dans le mode en vigueur, celui du passage planifié. Il décide les fils nouveaux comme le
+        planifié l&apos;aurait fait. Le mode est un plafond : en envoi, rien ne part tant que envoi_actif, le mode du flux et son disjoncteur ne l&apos;autorisent pas.
+      </p>
+      <p className="marge-nulle">
+        <span className="caption-mono secondaire">Mode en vigueur (mode_cron) </span>
+        {modeCron === null ? <Marqueur famille="etat-echec">illisible en base</Marqueur> : <span className="code" data-mode-cron={modeCron}>{modeCron}</span>}
       </p>
       <fieldset className="rg-fieldset" disabled={raison !== null}>
-        <label className="rg-champ">
-          <span className="caption-mono secondaire">Mode du passage</span>
-          <select className="champ" name="mode" defaultValue="ombre">
-            {MODES_LANCEMENT.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </label>
-        <Confirmer effet="un passage démarre maintenant sur GitHub Actions, avec ce mode" />
-        <button type="submit" className="bouton bouton-principal">Lancer un passage</button>
+        <Confirmer effet={`un passage démarre maintenant sur GitHub Actions, dans le mode en vigueur${modeCron === null ? '' : ` (${modeCron})`}`} />
+        <button type="submit" className="bouton bouton-principal">Lancer le passage maintenant</button>
       </fieldset>
       {raison !== null && <p className="rg-raison marge-nulle" role="note">{raison}</p>}
     </form>
@@ -280,7 +281,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
   const session = await auth();
   const adresse = session?.user?.email ?? '';
   const role = roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN) ?? 'equipe';
-  const [r, q] = await Promise.all([reglagesAffiches(base().db), searchParams]);
+  const [r, q, modeCron] = await Promise.all([reglagesAffiches(base().db), searchParams, lireModeCron(base().db).then((m) => m as string, () => null)]);
   return (
     <>
       <header className="entete-page">
@@ -300,8 +301,8 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
         <Flux r={r} role={role} />
       </section>
       <section className="crm-section" aria-labelledby="titre-lancement">
-        <h2 id="titre-lancement" className="display-sm">Lancer un passage</h2>
-        <Lancement role={role} />
+        <h2 id="titre-lancement" className="display-sm">Lancer le passage maintenant</h2>
+        <Lancement role={role} modeCron={modeCron} />
       </section>
       <section className="crm-section" aria-labelledby="titre-journal">
         <h2 id="titre-journal" className="display-sm">Journal</h2>

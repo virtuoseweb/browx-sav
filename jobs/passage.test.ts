@@ -106,7 +106,7 @@ describe('lireConfig', () => {
     const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
     assert.match(yml, /^name: Passage du service$/m);
     assert.doesNotMatch(yml, /ne crée encore aucun brouillon/);
-    assert.match(yml, /description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N \(ombre si absent\)\. brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\. envoi : envois réels et tickets Futurlog par jobs\/actions\.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé \(un flux sans réglage reste en ombre\), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis \(AGENTS\.md\)\. planifie : comme le cron \(mode_cron en base, filtre horaire\), pour le déclencheur externe\. manuels : réconciliation et envois manuels de l''application seulement, sans lecture de fils ni décision, lancé par l''application'$/m);
+    assert.match(yml, /description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N \(ombre si absent\)\. brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\. envoi : envois réels et tickets Futurlog par jobs\/actions\.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé \(un flux sans réglage reste en ombre\), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis \(AGENTS\.md\)\. planifie : comme le cron \(mode_cron en base, filtre horaire\), pour le déclencheur externe\. manuels : réconciliation et envois manuels de l''application seulement, sans lecture de fils ni décision, lancé par l''application\. courant : le mode en vigueur \(mode_cron en base\), tout de suite, non planifié, lancé par l''application\. fil : le seul fil de l''entrée fil, décidé de nouveau dans le mode en vigueur, sans liste ni curseur, lancé par l''application'$/m);
     assert.doesNotMatch(yml, /aucun envoi branché encore/);
   });
 
@@ -124,12 +124,12 @@ describe('lireConfig', () => {
     assert.doesNotMatch(yml, /run: node store\/migrer\.ts|name: Migrations/);
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    const ordre = ['creneauParis(', 'verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', 'creneauDejaPasse(', 'modeDuPassage(choix, () => lireModeCron(base.db))', 'lireModesFlux(base.db)', 'demarrerPassage(base.db, mode, planifie)']
+    const ordre = ['creneauParis(', 'verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', 'creneauDejaPasse(', 'modeDuPassage(choix, () => lireModeCron(base.db))', 'lireModesFlux(base.db)', 'demarrerPassage(base.db, mode, planifie, plan.marqueur)']
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((a, b) => a - b), ordre);
-    // Le passage forcé à la main n'est ni refusé ni marqué planifié (il ne bloque pas le passage planifié du créneau).
-    assert.match(main, /const planifie = choix === 'cron' && !force;/);
+    // Le passage forcé à la main n'est ni refusé ni marqué planifié (il ne bloque pas le passage planifié du créneau) : cadrageDuLancement, testé à part.
+    assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, process\.env\);/);
     assert.match(main, /if \(planifie && creneauDejaPasse\(/);
   });
 
@@ -141,8 +141,8 @@ describe('lireConfig', () => {
     assert.equal(lireMode([], { PASSAGE_MODE: 'brouillon' }), 'brouillon');
     assert.equal(lireMode(['--mode', 'envoi'], {}), 'envoi');
     assert.equal(lireMode([], { PASSAGE_MODE: 'envoi' }), 'envoi');
-    for (const v of ['cron', 'Envoi', 'ombre ', 'Planifie']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu \(ombre, brouillon, envoi, planifie ou manuels\)$/, v);
-    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon\n\s+- envoi\n\s+- planifie\n\s+- manuels\n\s+default: ombre/);
+    for (const v of ['cron', 'Envoi', 'ombre ', 'Planifie', 'Courant', 'fils']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu \(ombre, brouillon, envoi, planifie, manuels, courant ou fil\)$/, v);
+    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon\n\s+- envoi\n\s+- planifie\n\s+- manuels\n\s+- courant\n\s+- fil\n\s+default: ombre/);
     // Le cron ne reçoit plus de mode du workflow : il lit mode_cron en base.
     assert.match(yml, /PASSAGE_MODE: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.mode \|\| '' \}\}/);
   });
@@ -407,7 +407,7 @@ describe('executerPassage', () => {
 
   it('envoi manuel en attente sur un fil (lot L6) : jamais décidé dans ce passage, ni classé, et le curseur ne dépasse pas son dernier message', async () => {
     const f = faux({ client: fils.client!, autre: { id: 'autre', messages: [msg({ id: 'a1', date: '2026-11-10T09:00:00Z' })] } });
-    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { filsManuels: new Set(['client']) }));
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { filsManuels: new Map([['client', 'planifie']]) }));
     assert.deepEqual(f.enregistres.map((e) => e.d.filId), ['autre']);
     assert.equal(bilan.comptes.message_manuel_en_attente, 1);
     assert.equal(f.appels.classif, 2, 'A et B pour le seul fil « autre »');
@@ -419,7 +419,7 @@ describe('executerPassage', () => {
 
   it('aucun envoi manuel en attente : fil décidé, curseur à l\'instant du passage (pas de changement de comportement)', async () => {
     const f = faux({ client: fils.client! });
-    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { filsManuels: new Set() }));
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { filsManuels: new Map() }));
     assert.deepEqual(f.enregistres.map((e) => e.d.filId), ['client']);
     assert.equal(bilan.curseur, MAINTENANT.toISOString());
     assert.equal(bilan.comptes.message_manuel_en_attente, undefined);
@@ -1044,13 +1044,17 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     assert.throws(() => lireRejeu(['--rejeu', '3', '--mode', 'planifie'], {}), /rejeu : refusé au cron planifié/);
     assert.throws(() => lireRejeu(['--rejeu', '3', '--mode', 'manuels'], {}), /rejeu : refusé au passage manuels/);
     assert.throws(() => lireRejeu(['--rejeu=3'], { PASSAGE_MODE: 'manuels' }), /rejeu : refusé au passage manuels/);
+    // Lot L7a : le passage dans le mode en vigueur et la relance d'un fil ne se rejouent jamais (courant pourrait être en envoi).
+    assert.throws(() => lireRejeu(['--rejeu', '3', '--mode', 'courant'], {}), /rejeu : refusé au passage courant/);
+    assert.throws(() => lireRejeu(['--rejeu=3'], { PASSAGE_MODE: 'fil' }), /rejeu : refusé au passage fil/);
     assert.equal(lireRejeu([], { GITHUB_EVENT_NAME: 'schedule' }), null);
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     assert.match(source, /const notre = [^\n]*rejeu/, 'message d\'erreur du rejeu affiché tel quel');
     const main = source.slice(source.indexOf('async function main('));
     assert.ok(main.indexOf('lireRejeu(') > 0 && main.indexOf('lireRejeu(') < main.indexOf('ouvrir('), 'option lue avant la base');
-    assert.match(main, /let comptes[^\n]*= rejeu === null \? \{\} : \{ rejeu: 1, jours: rejeu \}/, 'comptes marqués même si le passage lève');
-    assert.match(main, /clorePassage\(base\.db, passageId, clotureDuPassage\(bilan, rejeu\)\)/);
+    assert.match(main, /let comptes[^\n]*= rejeu === null \? \{ \.\.\.plan\.marqueur \} : \{ rejeu: 1, jours: rejeu \}/, 'comptes marqués même si le passage lève');
+    assert.match(main, /const cloture = clotureDuPassage\(bilan, rejeu, !plan\.curseur\);/);
+    assert.match(main, /clorePassage\(base\.db, passageId, cloture\)/);
     assert.match(main, /executerPassage\([^;]*rejeu,/);
     assert.match(source, /if \(etat === null\) return enregistrerDecision\(db, d\);[^]*return enregistrerEtRattacher\(db, d, etat, rattachement\)/, 'stockage réel : état du fil et dossier non écrits en rejeu');
   });
@@ -1272,10 +1276,12 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     // Lot L6 : l'objet d'écriture existe dans tout mode non rejeu (les envois manuels partent quel que soit le mode), jamais en rejeu ; les envois
     // automatiques (debutDePassage, executerDusSousControle) restent réservés au mode envoi ; hors envoi, seuls les envois manuels sont traités.
     assert.match(main, /ecriture = rejeu === null \? await ecritureReelle\(/);
-    assert.match(main, /if \(ecriture !== null && mode === 'envoi'\) ouverturesAvantEnvoi = await debutDePassage\(/);
-    assert.match(main, /else if \(ecriture !== null\) await ecriture\.traiterManuels\(\);/);
-    assert.match(main, /if \(ecriture !== null && mode === 'envoi'\) ouverturesAvantEnvoi = \[\.\.\.ouverturesAvantEnvoi, \.\.\.await executerDusSousControle\(/);
-    assert.match(main, /const filsManuels = rejeu === null \? new Set\(\(await requeteFilsManuelsEnAttente\(/);
+    // Lot L7a : les étapes viennent de planDuPassage (testé à part) : debut 'envoi' en mode envoi, 'manuels' sinon, 'rien' pour le passage fil.
+    assert.match(main, /const plan = planDuPassage\(choix, mode, rejeu\);/);
+    assert.match(main, /if \(ecriture !== null && plan\.debut === 'envoi'\) ouverturesAvantEnvoi = await debutDePassage\(/);
+    assert.match(main, /else if \(ecriture !== null && plan\.debut === 'manuels'\) await ecriture\.traiterManuels\(\);/);
+    assert.match(main, /if \(ecriture !== null && plan\.dusApres\) ouverturesAvantEnvoi = \[\.\.\.ouverturesAvantEnvoi, \.\.\.await executerDusSousControle\(/);
+    assert.match(main, /const filsManuels = rejeu === null \? filsBloques\(await requeteFilsManuelsEnAttente\(/);
     assert.match(main, /executerPassage\([^;]*\bapresDecision, rejeu, filsManuels,/);
     assert.match(main, /if \(rejeu !== null && choix === 'envoi'\) throw new Error\('rejeu : mode envoi refusé/);
     // Ordre : réconciliation, contrôle et envois dus (debutDePassage) avant les lectures du passage, planification dans apresDecision, puis le contrôle du disjoncteur
@@ -1379,8 +1385,8 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
-    assert.match(main, /const force = argv\.includes\('--force'\) \|\| process\.env\.PASSAGE_FORCE === 'true' \|\| choix === 'manuels';/);
-    assert.match(main, /const planifie = choix === 'cron' && !force;/);
+    assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, process\.env\);/);
+    assert.deepEqual(passageModule.cadrageDuLancement('manuels', [], {}), { force: true, planifie: false });
     assert.match(main, /if \(await lireInterrupteur\(base\.db\)\)/);
   });
 
@@ -1622,5 +1628,219 @@ describe('état Futurlog gardé pour l\'application (lot L3)', () => {
   it('le stockage réel garde l\'état par store/etats-futurlog.ts', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     assert.match(source.slice(source.indexOf('export function stockageReel(')), /garderEtatsFuturlog: \(lignes\) => garderEtatsFuturlog\(db, lignes\)/);
+  });
+});
+
+describe('lot L7a : passage `courant` (le mode en vigueur, lancé par l\'application)', () => {
+  const lecteur = (valeur: string | null, lus: string[]) => () => lireModeCron({
+    select: () => ({ from: () => ({ where: async () => {
+      lus.push('mode_cron');
+      return valeur === null ? [] : [{ valeur }];
+    } }) }),
+  } as unknown as Db);
+
+  it('lireMode : courant par --mode, --mode= ou PASSAGE_MODE ; le cron GitHub l\'emporte', () => {
+    assert.equal(lireMode(['--mode', 'courant'], {}), 'courant');
+    assert.equal(lireMode(['--mode=courant'], {}), 'courant');
+    assert.equal(lireMode([], { PASSAGE_MODE: 'courant' }), 'courant');
+    assert.equal(lireMode([], { GITHUB_EVENT_NAME: 'schedule', PASSAGE_MODE: 'courant' }), 'cron');
+  });
+
+  it('mode lu en base comme le cron (vrai lecteur sur base factice) : absent = ombre, brouillon, envoi ; valeur inconnue = erreur', async () => {
+    const lus: string[] = [];
+    assert.equal(await modeDuPassage('courant', lecteur(null, lus)), 'ombre');
+    assert.equal(await modeDuPassage('courant', lecteur('brouillon', lus)), 'brouillon');
+    assert.equal(await modeDuPassage('courant', lecteur('envoi', lus)), 'envoi');
+    await assert.rejects(modeDuPassage('courant', lecteur('oui', lus)), /^Error: mode_cron : valeur inconnue$/);
+    assert.equal(lus.length, 4);
+  });
+
+  it('cadrageDuLancement : courant forcé (hors filtre horaire) et jamais planifié ; le cron et `planifie` restent planifiés ; un lancement manuel ombre n\'est forcé que par --force', () => {
+    assert.deepEqual(passageModule.cadrageDuLancement('courant', [], {}), { force: true, planifie: false });
+    assert.deepEqual(passageModule.cadrageDuLancement('fil', [], {}), { force: true, planifie: false });
+    assert.deepEqual(passageModule.cadrageDuLancement('cron', [], {}), { force: false, planifie: true });
+    assert.deepEqual(passageModule.cadrageDuLancement(lireMode([], { PASSAGE_MODE: 'planifie' }), [], {}), { force: false, planifie: true });
+    assert.deepEqual(passageModule.cadrageDuLancement('ombre', [], {}), { force: false, planifie: false });
+    assert.deepEqual(passageModule.cadrageDuLancement('ombre', ['--force'], {}), { force: true, planifie: false });
+    assert.deepEqual(passageModule.cadrageDuLancement('envoi', [], { PASSAGE_FORCE: 'true' }), { force: true, planifie: false });
+  });
+
+  it('planDuPassage : courant fait le passage complet du mode lu (envois dus en envoi, envois manuels sinon) et écrit le curseur ; aucun marqueur', () => {
+    assert.deepEqual(passageModule.planDuPassage('courant', 'envoi', null), { debut: 'envoi', dusApres: true, curseur: true, marqueur: undefined });
+    assert.deepEqual(passageModule.planDuPassage('courant', 'ombre', null), { debut: 'manuels', dusApres: false, curseur: true, marqueur: undefined });
+    assert.deepEqual(passageModule.planDuPassage('cron', 'brouillon', null), { debut: 'manuels', dusApres: false, curseur: true, marqueur: undefined });
+  });
+
+  it('main : le mode lu passe par modeDuPassage (courant compris), le cadrage par cadrageDuLancement, les étapes par planDuPassage', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const main = source.slice(source.indexOf('async function main('));
+    assert.match(main, /const mode = await modeDuPassage\(choix, \(\) => lireModeCron\(base\.db\)\);/);
+    assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, process\.env\);/);
+    assert.match(main, /const passageId = await demarrerPassage\(base\.db, mode, planifie, plan\.marqueur\);/);
+    assert.match(main, /if \(passage === null && !force\)/);
+  });
+});
+
+describe('lot L7a : passage `fil` (relance du flux pour un fil)', () => {
+  const ID = '18c2a3b4d5e6f708';
+  const AUTRE = '18c2a3b4d5e6f709';
+  const filCible = (suite: MessageGmail[] = []): FilGmail => ({ id: ID, messages: [msg({ id: 'c1', entetes: { 'message-id': '<c1@client.test>' } }), ...suite] });
+  const autre: FilGmail = { id: AUTRE, messages: [msg({ id: 'o1' })] };
+  const SANS = { autos: [], manuels: [], ticketsF1: [] };
+
+  it('lireFilCible : exigé et validé en mode fil (16 caractères hexadécimaux), refusé dans tout autre mode', () => {
+    assert.equal(passageModule.lireFilCible(['--fil', ID], {}, 'fil'), ID);
+    assert.equal(passageModule.lireFilCible([`--fil=${ID}`], {}, 'fil'), ID);
+    assert.equal(passageModule.lireFilCible([], { PASSAGE_FIL: ID }, 'fil'), ID);
+    for (const v of ['18C2A3B4D5E6F708', '18c2a3b4d5e6f70', '18c2a3b4d5e6f7080', '18c2a3b4d5e6f70g', "x' OR 1=1", '']) {
+      assert.throws(() => passageModule.lireFilCible(['--fil', v], {}, 'fil'), /^Error: fil : identifiant Gmail de 16 caractères hexadécimaux attendu$/, v);
+    }
+    assert.throws(() => passageModule.lireFilCible([], {}, 'fil'), /^Error: fil : identifiant/);
+    assert.throws(() => passageModule.lireFilCible([], { PASSAGE_FIL: '' }, 'fil'), /^Error: fil : identifiant/, 'entrée vide = absente');
+    assert.equal(passageModule.lireFilCible([], { PASSAGE_FIL: '' }, 'courant'), null);
+    assert.throws(() => passageModule.lireFilCible(['--fil', ID], {}, 'courant'), /^Error: fil : réservé au mode fil$/);
+    assert.throws(() => passageModule.lireFilCible([], { PASSAGE_FIL: ID }, 'cron'), /^Error: fil : réservé au mode fil$/);
+    assert.equal(lireMode(['--mode', 'fil'], {}), 'fil');
+  });
+
+  it('modeDuPassage et planDuPassage : mode en vigueur lu en base ; ni envois manuels, ni envois dus, ni curseur ; marqueur fil_seulement à l\'ouverture', async () => {
+    assert.equal(await modeDuPassage('fil', async () => 'envoi'), 'envoi');
+    // Revue L7a : en envoi, contrôle du disjoncteur AVANT la décision (un ticket F1 peut s'ouvrir pendant le passage fil), sans envois dus.
+    assert.deepEqual(passageModule.planDuPassage('fil', 'envoi', null), { debut: 'controle', dusApres: false, curseur: false, marqueur: { fil_seulement: 1 } });
+    assert.deepEqual(passageModule.planDuPassage('fil', 'ombre', null), { debut: 'rien', dusApres: false, curseur: false, marqueur: { fil_seulement: 1 } });
+    assert.deepEqual(passageModule.planDuPassage('fil', 'brouillon', null), { debut: 'rien', dusApres: false, curseur: false, marqueur: { fil_seulement: 1 } });
+  });
+
+  it('contrôle du passage fil en envoi : ok rend les lignes ; en échec, aucune décision (erreur nommée, passage clos en échec)', async () => {
+    assert.deepEqual(await passageModule.controleAvantDecisionFil(async () => ({ lignes: ['l1'], ok: true })), ['l1']);
+    await assert.rejects(passageModule.controleAvantDecisionFil(async () => ({ lignes: [], ok: false })), /^Error: controle_disjoncteur_en_echec$/);
+    const main = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const corps = main.slice(main.indexOf('async function main('));
+    assert.match(corps, /else if \(ecriture !== null && plan\.debut === 'controle'\) ouverturesAvantEnvoi = await controleAvantDecisionFil\(\(\) => controleAvantEnvoi\(depotDisjoncteurReel\(base\.db\), new Date\(\)\)\);/);
+    assert.ok(corps.indexOf("plan.debut === 'controle'") < corps.indexOf('executerPassage('), 'contrôle avant la décision');
+  });
+
+  it('verrou du passage fil : essais bornés (le planifié peut le tenir), jamais une sortie muette ; échec au bout : code 1', async () => {
+    const reponses = [false, false, true];
+    const dodos: number[] = [];
+    assert.equal(await passageModule.verrouillerEnAttendant(async () => reponses.shift()!, 5, 30_000, async (ms) => { dodos.push(ms); }), true);
+    assert.deepEqual(dodos, [30_000, 30_000], 'pris au troisième essai');
+    let essais = 0;
+    dodos.length = 0;
+    assert.equal(await passageModule.verrouillerEnAttendant(async () => (essais++, false), 4, 10, async (ms) => { dodos.push(ms); }), false);
+    assert.deepEqual([essais, dodos.length], [4, 3]);
+    // Attente totale sous le délai du job (20 minutes, npm ci et le passage compris).
+    assert.ok(passageModule.ATTENTE_VERROU_FIL.essais * passageModule.ATTENTE_VERROU_FIL.delaiMs <= 12 * 60_000);
+    const main = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const corps = main.slice(main.indexOf('async function main('));
+    assert.match(corps, /choix === 'fil' \? await verrouillerEnAttendant\(\(\) => verrouiller\(base\.sql\), ATTENTE_VERROU_FIL\.essais, ATTENTE_VERROU_FIL\.delaiMs\) : await verrouiller\(base\.sql\)/);
+    assert.match(corps, /if \(choix === 'fil'\) \{[^}]*return 1;/);
+  });
+
+  it('re-décision : un seul fil lu, aucune liste de fils, la décision déjà prise ignorée, nouvelle décision sous la version +fil:<passage>, état du fil écrit', async () => {
+    const f = faux({ [ID]: filCible(), [AUTRE]: autre }, { decide: { [ID]: 'c1' } });
+    f.stockage.blocagesRelance = async () => SANS;
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fil: ID }));
+    assert.deepEqual(f.appels.requetes, [], 'aucune liste de fils');
+    assert.deepEqual(f.appels.lus, [ID], 'le seul fil cible est lu');
+    assert.equal(f.enregistres.length, 1);
+    assert.equal(f.enregistres[0]!.d.filId, ID);
+    assert.equal(f.enregistres[0]!.d.messageGmail, 'c1', 'même message, nouvelle décision');
+    assert.equal(f.enregistres[0]!.d.versionRouteur, 'routeur-test+fil:7');
+    assert.notEqual(f.enregistres[0]!.etat, null, 'état du fil écrit : le planifié suivant le verra déjà décidé');
+    assert.equal(bilan.comptes.fil_seulement, 1);
+    assert.equal(bilan.comptes.deja_decide, undefined);
+    assert.equal(bilan.reussi, true);
+  });
+
+  it('témoin : sans le mode fil, le même fil déjà décidé n\'est pas redécidé', async () => {
+    const f = faux({ [ID]: filCible() }, { decide: { [ID]: 'c1' } });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.equal(f.enregistres.length, 0);
+    assert.equal(bilan.comptes.deja_decide, 1);
+  });
+
+  it('clôture : aucun curseur écrit pour un passage fil ; le passage ordinaire garde le sien', async () => {
+    const f = faux({ [ID]: filCible() });
+    f.stockage.blocagesRelance = async () => SANS;
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fil: ID }));
+    const fil = clotureDuPassage(bilan, null, true);
+    assert.equal(fil.statut, 'reussi');
+    assert.equal('curseurs' in fil, false);
+    assert.equal('curseurs' in clotureDuPassage(bilan, null), true);
+  });
+
+  const refus: [string, Partial<typeof SANS>, string][] = [
+    ['envoi automatique planifié', { autos: ['planifie'] }, 'envoi_automatique_en_attente'],
+    ['envoi automatique prévu', { autos: ['prevu'] }, 'envoi_automatique_en_attente'],
+    ['envoi automatique ambigu', { autos: ['ambigu'] }, 'envoi_automatique_en_attente'],
+    ['ligne manuelle en attente', { manuels: ['planifie'] }, 'message_manuel_en_attente'],
+    ['ligne manuelle ambiguë', { manuels: ['ambigu'] }, 'message_manuel_incertain'],
+    ['ticket F1 prévu', { ticketsF1: ['prevu'] }, 'ticket_f1_en_cours'],
+    ['ticket F1 ambigu', { ticketsF1: ['ambigu'] }, 'ticket_f1_en_cours'],
+  ];
+  for (const [nom, blocages, motif] of refus) {
+    it(`jamais deux réponses : ${nom} = refus nommé, aucune décision, aucun classifieur`, async () => {
+      const f = faux({ [ID]: filCible() }, { decide: { [ID]: 'c1' } });
+      const lus: string[] = [];
+      f.stockage.blocagesRelance = async (filId) => (lus.push(filId), { ...SANS, ...blocages });
+      const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fil: ID }));
+      assert.deepEqual(lus, [ID]);
+      assert.equal(f.enregistres.length, 0);
+      assert.equal(f.appels.classif, 0);
+      assert.equal(bilan.comptes[`relance_refusee_${motif}`], 1);
+    });
+  }
+
+  it('jamais deux réponses : notre envoi déjà dans le fil après le dernier message de la cliente = refus reponse_deja_partie', async () => {
+    const notre = msg({ id: 'n1', de: BOITE, date: '2026-11-10T08:00:00Z', entetes: { 'message-id': '<n1@browx.example>' } });
+    const f = faux({ [ID]: filCible([notre]) }, {
+      decide: { [ID]: 'c1' },
+      envois: [{ filId: ID, codeMessage: 'T6', statut: 'envoye', le: '2026-11-10T08:00:00Z', messageId: '<n1@browx.example>' }],
+    });
+    f.stockage.blocagesRelance = async () => SANS;
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fil: ID }));
+    assert.equal(f.enregistres.length, 0);
+    assert.equal(bilan.comptes.relance_refusee_reponse_deja_partie, 1);
+  });
+
+  it('fermé par défaut : sans lecture des blocages (stockage incomplet), refus', async () => {
+    const f = faux({ [ID]: filCible() });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fil: ID }));
+    assert.equal(f.enregistres.length, 0);
+    assert.equal(bilan.comptes.relance_refusee_controle_absent, 1);
+  });
+
+  it('jamais avec un rejeu : la cible est ignorée et la liste reprend (main refuse déjà le rejeu en mode fil)', async () => {
+    const f = faux({ [ID]: filCible() });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fil: ID, rejeu: 3 }));
+    assert.equal(bilan.comptes.fil_seulement, undefined);
+    assert.equal(f.appels.requetes.length, 1);
+  });
+
+  it('main : la cible validée (lireFilCible) passe à executerPassage ; les étapes suivent planDuPassage ; le stockage réel lit les blocages', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const main = source.slice(source.indexOf('async function main('));
+    assert.match(main, /const filCible = lireFilCible\(argv, process\.env, choix\);/);
+    assert.match(main, /executerPassage\([^;]*\bfilsManuels, fil: filCible,/);
+    assert.match(source, /blocagesRelance: \(filId\) => lireBlocagesRelance\(db, filId\),/);
+    assert.ok(main.indexOf('lireFilCible(') < main.indexOf('ouvrir('), 'identifiant validé avant la base');
+  });
+});
+
+describe('lot L7a : ligne manuelle ambiguë, le routeur ne décide pas le fil', () => {
+  it('filsBloques : une ligne en attente l\'emporte sur une ambiguë pour nommer le compte', () => {
+    const m = passageModule.filsBloques([{ filId: 'a', statut: 'ambigu' }, { filId: 'a', statut: 'planifie' }, { filId: 'b', statut: 'ambigu' }, { filId: 'c', statut: 'prevu' }, { filId: 'c', statut: 'ambigu' }]);
+    assert.deepEqual([...m].sort(), [['a', 'planifie'], ['b', 'ambigu'], ['c', 'prevu']]);
+  });
+
+  it('fil à ligne ambiguë : sauté, compte message_manuel_incertain, curseur retenu avant lui ; l\'autre fil est décidé', async () => {
+    const client: FilGmail = { id: 'client', messages: [msg({ id: 'c1', date: '2026-11-10T07:00:00Z' })] };
+    const f = faux({ client, autre: { id: 'autre', messages: [msg({ id: 'a1', date: '2026-11-10T09:00:00Z' })] } });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { filsManuels: new Map([['client', 'ambigu']]) }));
+    assert.deepEqual(f.enregistres.map((e) => e.d.filId), ['autre']);
+    assert.equal(bilan.comptes.message_manuel_incertain, 1);
+    assert.equal(bilan.comptes.message_manuel_en_attente, undefined);
+    assert.equal(bilan.curseur, new Date(client.messages[0]!.date - 1).toISOString());
   });
 });

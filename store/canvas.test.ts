@@ -19,9 +19,9 @@ describe('compteurs par sortie', () => {
   it('requête : hors rejeu, depuis le début de la période, groupée par la clé de sortie', () => {
     const q = requeteComptesParSortie(db, new Date('2026-11-05T10:00:00Z')).toSQL();
     assert.match(q.sql, /^select "route", "code_message", "motif", "regle", (?:"decisions"\.)?"message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\):', count\(\*\) from "decisions"/);
-    assert.match(q.sql, /where \(not "decisions"\."version_routeur" like \$1 and "decisions"\."decide_le" >= \$2\)/);
+    assert.match(q.sql, /where \(not "decisions"\."version_routeur" like \$1 and not exists \(select 1 from "decisions" as "d_plus_recente" where "d_plus_recente"\."message_gmail" = "decisions"\."message_gmail" and "d_plus_recente"\."id" > "decisions"\."id" and "d_plus_recente"\."version_routeur" not like \$2\) and "decisions"\."decide_le" >= \$3\)/);
     assert.match(q.sql, /group by "decisions"\."route", "decisions"\."code_message", "decisions"\."motif", "decisions"\."regle", "decisions"\."message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\):'$/);
-    assert.deepEqual(q.params, ['%-rejeu', '2026-11-05T10:00:00.000Z']);
+    assert.deepEqual(q.params, ['%-rejeu', '%\\-rejeu', '2026-11-05T10:00:00.000Z']); // lot L7a : une re-décision remplace l'origine du même message
     assert.doesNotMatch(requeteComptesParSortie(db, null).toSQL().sql, /decide_le/, 'depuis toujours : pas de borne');
   });
 

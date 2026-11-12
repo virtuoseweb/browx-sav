@@ -44,22 +44,34 @@ describe('seul déclencheur de passage du dépôt', () => {
     assert.doesNotMatch(source, /console\.|NEXT_PUBLIC_/);
   });
 
-  it('deux appelants seulement : le bouton des réglages (mode choisi, jamais manuels) et l\'envoi manuel de l\'équipe (toujours le passage manuels, jamais ombre)', () => {
+  it('trois appelants seulement, chacun avec son mode littéral : réglages (courant), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil)', () => {
     const racine = new URL('../../', import.meta.url);
     const appelants = sources().filter((f) => f !== MODULE && /\blancerPassage\(/.test(readFileSync(new URL(f, racine), 'utf8'))).sort();
-    assert.deepEqual(appelants, ['application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/reglages/commandes-reglages.ts']);
+    assert.deepEqual(appelants, [
+      'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts', 'application/app/(app)/reglages/commandes-reglages.ts',
+    ]);
     const manuel = readFileSync(new URL(appelants[0]!, racine), 'utf8');
     assert.deepEqual([...manuel.matchAll(/lancerPassage\(([^)]*)\)/g)].map((m) => m[1]), ["jeton, 'manuels'"]);
-    const reglages = readFileSync(new URL(appelants[1]!, racine), 'utf8');
-    assert.deepEqual([...reglages.matchAll(/lancerPassage\(jeton, [^;]*;/g)].map((m) => m[0]), ["lancerPassage(jeton, champ(f, 'mode'));"]);
-    assert.doesNotMatch(reglages, /manuels/);
+    const relance = readFileSync(new URL(appelants[1]!, racine), 'utf8');
+    assert.deepEqual([...relance.matchAll(/lancerPassage\(([^;]*)\);/g)].map((m) => m[1]), ["jeton, { mode: 'fil', fil: filId }"]);
+    // Contrôles et intention AVANT l'appel : refus nommés (lib/relance-fil.ts), journal relance_fil, puis l'issue sur la même ligne.
+    const ordre = ['controlerRelance(', 'journaliserRelanceFil(', 'lancerPassage(', 'noterIssueLancement('].map((x) => relance.indexOf(x));
+    assert.ok(ordre.every((i) => i > 0), String(ordre));
+    assert.deepEqual([...ordre].sort((a, b) => a - b), ordre);
+    const reglages = readFileSync(new URL(appelants[2]!, racine), 'utf8');
+    assert.deepEqual([...reglages.matchAll(/lancerPassage\(jeton, [^;]*;/g)].map((m) => m[0]), ["lancerPassage(jeton, 'courant');"]);
+    assert.match(reglages, /journaliserLancement\(db, \{ auteur: adresse, role, mode: 'courant' \}\)/);
+    assert.doesNotMatch(reglages, /manuels|champ\(f, 'mode'\)/);
   });
 
-  it('le workflow offre le mode manuels, et le bouton des réglages ne l\'offre pas (MODES_LANCEMENT = ombre, brouillon, envoi)', () => {
+  it('le workflow offre manuels, courant et fil (entrée fil passée par l\'environnement, jamais interpolée dans run) ; le bouton des réglages n\'offre que courant', () => {
     const yml = readFileSync(new URL('.github/workflows/passage.yml', new URL('../../', import.meta.url)), 'utf8');
-    assert.match(yml, /options:\n(?:\s+- \w+\n)*\s+- manuels\n/);
+    assert.match(yml, /options:\n(?:\s+- \w+\n)*\s+- manuels\n\s+- courant\n\s+- fil\n/);
+    assert.match(yml, /^ {10}PASSAGE_FIL: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.fil \|\| '' \}\}$/m);
+    assert.doesNotMatch(yml, /run:[^\n]*inputs\./);
+    assert.match(yml, /group: \$\{\{ inputs\.mode == 'manuels' && 'passage-manuels' \|\| inputs\.mode == 'fil' && format\('passage-fil-\{0\}', inputs\.fil\) \|\| 'passage' \}\}/);
     const reglages = readFileSync(new URL('store/reglages.ts', new URL('../../', import.meta.url)), 'utf8');
-    assert.match(reglages, /export const MODES_LANCEMENT = MODES_PASSAGE;/);
+    assert.match(reglages, /export const MODES_LANCEMENT = \['courant'\] as const;/);
     const schema = readFileSync(new URL('store/schema.ts', new URL('../../', import.meta.url)), 'utf8');
     assert.match(schema, /export const MODES_PASSAGE = \['ombre', 'brouillon', 'envoi'\] as const;/);
   });
