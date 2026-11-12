@@ -78,7 +78,7 @@ export function Recherche({ variante = 'barre' }: { variante?: 'barre' | 'page' 
                 <li>
                   <Link href={lienCommande(r.commande)} onClick={fermer} className="crm-resultat">
                     <span className="code crm-fort">{r.commande}</span>
-                    <span className="secondaire">fiche commande : Shopify et Futurlog en direct</span>
+                    <span className="secondaire">fiche commande : Shopify en direct, Futurlog vu par le passage</span>
                   </Link>
                 </li>
               </ul>

@@ -1,7 +1,8 @@
 // Dossier (docs/application.md §3) : la chronologie de la base s'affiche tout de suite (décisions avec intentions A et B, route, motif,
-// modèle ; envois ; brouillons ; tickets ; alertes du flux) ; les messages du fil sont lus en direct dans Gmail, en flux (Suspense),
-// sans rien écrire en base (métadonnées seules). Pas de loading.tsx sur ce segment ni au-dessus (la liste a le sien dans le groupe
-// (liste)) : un notFound() venu après le début du flux part avec un statut 200 ; la partie base est rapide, la partie lente en Suspense.
+// modèle ; envois ; brouillons ; tickets ; alertes du flux), avec l'état Futurlog de ses commandes vu par le passage (base) ; les messages
+// du fil sont lus en direct dans Gmail, en flux (Suspense), sans rien écrire en base (métadonnées seules). Pas de loading.tsx sur ce segment
+// ni au-dessus (la liste a le sien dans le groupe (liste)) : un notFound() venu après le début du flux part avec un statut 200 ; la partie
+// base est rapide, la partie lente en Suspense.
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -11,6 +12,7 @@ import { base } from '../../../../lib/base.ts';
 import { FILS_MAX, lireFils } from '../../../../lib/lecture-directe.ts';
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
 import type { ElementChronologie } from '../../../../../store/vue-client.ts';
+import { EtatFuturlog } from '../../commandes/etat-futurlog.tsx';
 
 export const dynamic = 'force-dynamic';
 
@@ -173,6 +175,12 @@ export default async function Dossier({ params }: { params: Promise<{ id: string
           </ol>
         )}
       </Section>
+
+      {d.commandes.length > 0 && (
+        <Section titre="Futurlog" id="titre-futurlog" action={<span className="code secondaire">vu par le passage</span>}>
+          <EtatFuturlog numeros={d.commandes} />
+        </Section>
+      )}
 
       <Section titre="Messages du fil" id="titre-messages" action={<span className="code secondaire">{fils.length > FILS_MAX ? `${FILS_MAX} fils lus sur ${fils.length}` : `${fils.length} fil${fils.length > 1 ? 's' : ''}`} · Gmail</span>}>
         {fils.length === 0

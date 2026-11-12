@@ -1,17 +1,16 @@
 // Lectures en direct avec un fetch simulé : aucun appel réseau (le fetch global est remplacé par un refus pendant chaque test).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { reessais } from '../../connectors/gmail.ts';
-import { reessaisFuturlog } from '../../connectors/futurlog.ts';
 import { reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
-import { FILS_MAX, borner, lireClientShopify, lireCommandeFuturlog, lireCommandeShopify, lireFils } from './lecture-directe.ts';
+import { FILS_MAX, borner, lireClientShopify, lireCommandeShopify, lireFils } from './lecture-directe.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
 const MAINTENANT = new Date('2026-11-12T10:00:00Z');
 const ENV_SHOPIFY = { SHOPIFY_STORE_HANDLE: 'boutique-fictive', SHOPIFY_CLIENT_ID: 'id-fictif', SHOPIFY_CLIENT_SECRET: 'secret-fictif', SHOPIFY_API_VERSION: '2026-07' };
-const ENV_FUTURLOG = { FUTURLOG_API_BASE_URL: 'https://futurlog.example.test', FUTURLOG_MERCHANT_CODE: 'MARCHAND', FUTURLOG_LOGIN: 'login-fictif', FUTURLOG_API_KEY: 'cle-fictive' };
 const ENV_GMAIL = { GOOGLE_REFRESH_TOKEN: 'rt-fictif', GOOGLE_CLIENT_ID: 'id-fictif', GOOGLE_CLIENT_SECRET: 'secret-fictif' };
 
 interface Appel { url: string; init: RequestInit }
@@ -39,7 +38,6 @@ beforeEach(() => {
     throw new Error('réseau interdit dans les tests');
   }) as typeof fetch;
   reessaisShopify.max = 0;
-  reessaisFuturlog.max = 0;
   reessais.max = 0;
 });
 afterEach(() => {
@@ -54,12 +52,11 @@ const commande = (nom: string, email: string, extra: Record<string, unknown> = {
 });
 
 describe('sans variables : indisponible, aucun appel', () => {
-  it('Gmail, Shopify et Futurlog rendent non_configure sans toucher au réseau ; une valeur au modèle compte comme absente', async () => {
+  it('Gmail et Shopify rendent non_configure sans toucher au réseau ; une valeur au modèle compte comme absente', async () => {
     const r = await Promise.all([
       lireFils({}, ['f1']),
       lireClientShopify({}, 'e', ['#1'], MAINTENANT),
       lireCommandeShopify({ ...ENV_SHOPIFY, SHOPIFY_CLIENT_SECRET: 'REMPLACER_client_secret' }, '#1'),
-      lireCommandeFuturlog({ ...ENV_FUTURLOG, FUTURLOG_API_KEY: ' ' }, '#1', MAINTENANT),
     ]);
     for (const x of r) assert.deepEqual(x, { etat: 'indisponible', raison: 'non_configure', code: null });
     assert.equal(appelsGlobaux, 0);
@@ -113,27 +110,16 @@ describe('Shopify en direct', () => {
   });
 });
 
-describe('Futurlog en direct', () => {
-  it('GetShipments sur 60 jours, filtré sur le n° ; identifiants en en-têtes, jamais dans l\'URL', async () => {
-    const { fetch, appels } = simule([[/GetShipments/, () => json({ LogId: 7, Data: [
-      { OrderNumber: '15400', State: 'Expédiée', StateCode: 60, Parcels: [{ CarrierCode: 'COLP', TrackingNumber: 'TRK-FICTIF', State: 'Livré', StateCode: 90 }] },
-      { OrderNumber: '15999', State: 'Préparée', StateCode: 40 },
-    ] })]]);
-    const r = await lireCommandeFuturlog(ENV_FUTURLOG, '#15400', MAINTENANT, { fetch });
-    assert.ok(r.etat === 'ok');
-    assert.deepEqual(r.valeur.map((e) => [e.numero, e.codeEtat, e.colis.map((c) => c.numeroSuivi)]), [['#15400', 60, ['TRK-FICTIF']]]);
-    assert.equal(appels[0]!.url, 'https://futurlog.example.test/v2/Order/GetShipments/MARCHAND/2026-09-13T10:00:00');
-    assert.ok(!appels[0]!.url.includes('cle-fictive') && !appels[0]!.url.includes('login-fictif'));
-    assert.equal((appels[0]!.init.headers as Record<string, string>)['X-FuturLog-Key'], 'cle-fictive');
+describe('lecture bornée', () => {
+  it('une réponse lente : indisponible (delai), sans attendre la réponse', async () => {
+    const lent = simule([[/oauth/, () => new Promise<Response>(() => {})]]);
+    const debut = Date.now();
+    assert.deepEqual(await lireCommandeShopify(ENV_SHOPIFY, '#1', { fetch: lent.fetch, delaiMs: 50 }), { etat: 'indisponible', raison: 'delai', code: null });
+    assert.ok(Date.now() - debut < 1000);
   });
 
-  it('une erreur métier Futurlog : indisponible (refus), code sûr ; une réponse lente : indisponible (delai)', async () => {
-    const refus = simule([[/GetShipments/, () => json({ Error: { Code: 'E_UNKNOWN_USER_OR_KEY', Message: 'texte libre' }, LogId: 3 })]]);
-    assert.deepEqual(await lireCommandeFuturlog(ENV_FUTURLOG, '#1', MAINTENANT, { fetch: refus.fetch }), { etat: 'indisponible', raison: 'refus', code: 'E_UNKNOWN_USER_OR_KEY' });
-    const lent = simule([[/GetShipments/, () => new Promise<Response>(() => {})]]);
-    const debut = Date.now();
-    assert.deepEqual(await lireCommandeFuturlog(ENV_FUTURLOG, '#1', MAINTENANT, { fetch: lent.fetch, delaiMs: 50 }), { etat: 'indisponible', raison: 'delai', code: null });
-    assert.ok(Date.now() - debut < 1000);
+  it('Futurlog ne se lit plus en direct : aucun import du connecteur (état lu en base, store/etats-futurlog.ts)', () => {
+    assert.doesNotMatch(readFileSync(new URL('./lecture-directe.ts', import.meta.url), 'utf8'), /connectors\/futurlog|lireExpeditions/);
   });
 });
 

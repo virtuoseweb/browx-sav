@@ -39,6 +39,8 @@ import {
 import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
+import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
+import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
 import { MODES_PASSAGE, observationsColis } from '../store/schema.ts';
 import type { ModePassage } from '../store/schema.ts';
@@ -193,6 +195,9 @@ export interface Stockage {
   numerosDuDemandeur(hache: string, depuis: Date, saufMessage: string): Promise<string[]>; // R4
   autreCasSurCommande(filId: string, numero: string, depuis: Date): Promise<boolean>; // R11 f
   observer(vues: VueColis[], instant: Date): Promise<Map<string, PaireObservation>>;
+  // Dernier état Futurlog de chaque commande lue, pour l'application (store/etats-futurlog.ts) ; jamais en rejeu. Optionnel : un faux
+  // stockage de test sans lui n'écrit rien (stockageReel l'a toujours).
+  garderEtatsFuturlog?(lignes: LigneEtatFuturlog[]): Promise<number>;
   // Envois et tickets réels (store/db.ts) : C11, C16 par fil ; R4 et doublon 7 jours par demandeur ou commande ; ticket F1.
   envoisDuFil(filId: string): Promise<EnvoisDuFil>;
   envoisRecents(hache: string | null, commandes: string[], depuis: Date, filId: string, citees: string[]): Promise<EnvoiLu[]>; // `planifie` compte par (demandeur, n° cité), sauf la ligne du fil `filId`
@@ -326,6 +331,15 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const vues = [...index].map(([n, liste]) => vueDeExpeditions(n, liste)).filter((v): v is VueColis => v !== null);
   const observations = await stockage.observer(vues, maintenant);
   compter('commandes_futurlog', index.size);
+  // État gardé pour l'application, à partir de la même lecture (aucun appel de plus). Un échec ne fait pas échouer le passage : compté
+  // seulement (l'application montre alors l'état du passage précédent, daté). Le rejeu n'écrit rien.
+  if (rejeu === null && stockage.garderEtatsFuturlog) {
+    try {
+      await stockage.garderEtatsFuturlog(lignesEtatsFuturlog(index, maintenant));
+    } catch {
+      compter('etats_futurlog_en_echec');
+    }
+  }
 
   const depuis = rejeu !== null ? new Date(maintenant.getTime() - rejeu * JOUR_MS)
     : p.curseur !== null ? new Date(new Date(p.curseur).getTime() - RECOUVREMENT_MS) : deuxJoursOuvresAvant(maintenant);
@@ -705,6 +719,7 @@ export function stockageReel(db: Db): Stockage {
       }
       return paires;
     },
+    garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
     // Rejeu (etat null) : la décision seule. Sinon décision, état du fil et dossier dans une seule transaction.
     async enregistrer(d, etat, rattachement) {
       if (etat === null) return enregistrerDecision(db, d);

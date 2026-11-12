@@ -1,13 +1,14 @@
-// Commande (docs/application.md §3) : dossiers qui la citent, depuis la base (tout de suite) ; état Shopify et état Futurlog (commande et
-// colis) lus en direct, chacun dans sa frontière Suspense. L'URL porte le n° sans « # ».
+// Commande (docs/application.md §3) : dossiers qui la citent et état Futurlog (commande et colis, tel que le dernier passage l'a vu), depuis
+// la base (tout de suite) ; état Shopify lu en direct, dans sa frontière Suspense. L'URL porte le n° sans « # ».
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
 import { Section, SourceIndisponible, Squelette, TableDossiers, dateParis } from '../../../../components/crm.tsx';
 import { base } from '../../../../lib/base.ts';
-import { lireCommandeFuturlog, lireCommandeShopify } from '../../../../lib/lecture-directe.ts';
+import { lireCommandeShopify } from '../../../../lib/lecture-directe.ts';
 import { commande, lecteurSql, numeroDeRecherche } from '../../../../../store/vue-client.ts';
+import { EtatFuturlog } from '../etat-futurlog.tsx';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,33 +39,6 @@ async function BlocShopify({ numero }: { numero: string }) {
   );
 }
 
-async function BlocFuturlog({ numero }: { numero: string }) {
-  const lecture = await lireCommandeFuturlog(process.env, numero, new Date());
-  if (lecture.etat !== 'ok') return <SourceIndisponible source="Futurlog" lecture={lecture} />;
-  if (lecture.valeur.length === 0) return <div className="etat-vide"><p>Absente de Futurlog sur les 60 derniers jours.</p></div>;
-  return (
-    <div className="crm-pile" data-source="futurlog">
-      {lecture.valeur.map((e, i) => (
-        <div key={i} className="carte">
-          <span className="crm-liens"><span className="code crm-fort">{e.numero}</span><span>{e.etat ?? 'état inconnu'}</span><span className="code secondaire">{e.codeEtat ?? ''}</span></span>
-          {e.colis.length === 0 ? <span className="secondaire">Aucun colis.</span> : (
-            <ul className="crm-colis">
-              {e.colis.map((c, j) => (
-                <li key={j}>
-                  <span className="code">{c.transporteur ?? 'transporteur inconnu'}</span>
-                  {c.numeroSuivi && (c.urlSuivi?.startsWith('https:') ? <a href={c.urlSuivi} className="code" rel="noreferrer noopener" target="_blank">{c.numeroSuivi}</a> : <span className="code">{c.numeroSuivi}</span>)}
-                  <span>{c.etat ?? 'état inconnu'}</span>
-                  {c.dateExpedition && <span className="code secondaire">expédié le {c.dateExpedition}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default async function Commande({ params }: { params: Promise<{ numero: string }> }) {
   const numero = numeroDeRecherche(decodeURIComponent((await params).numero));
   if (numero === null) notFound();
@@ -85,8 +59,8 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
         <Section titre="Shopify" id="titre-shopify" action={<span className="code secondaire">lu en direct</span>}>
           <Suspense fallback={<Squelette lignes={4} libelle="Lecture de Shopify" />}><BlocShopify numero={numero} /></Suspense>
         </Section>
-        <Section titre="Futurlog" id="titre-futurlog" action={<span className="code secondaire">lu en direct</span>}>
-          <Suspense fallback={<Squelette lignes={4} libelle="Lecture de Futurlog" />}><BlocFuturlog numero={numero} /></Suspense>
+        <Section titre="Futurlog" id="titre-futurlog" action={<span className="code secondaire">vu par le passage</span>}>
+          <EtatFuturlog numeros={[numero]} />
         </Section>
       </div>
     </>

@@ -1,0 +1,27 @@
+/* Réglages (docs/design.md §7) : bouton destructif (arrêt, ouverture d'un disjoncteur) en error-deep, toujours après une confirmation qui
+   nomme l'effet ; formulaires empilés ; cibles de 44 px sur téléphone. */
+.rg-cartes { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.rg-flux { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--e-4); }
+.rg-flux-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-2); }
+.rg-form { display: grid; gap: var(--e-3); padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.carte.rg-form { border-top: 0; padding-top: var(--e-4); }
+.rg-fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--e-3); min-width: 0; }
+.rg-fieldset:disabled .bouton { cursor: not-allowed; opacity: 0.5; }
+.rg-fieldset:disabled .champ, .rg-fieldset:disabled .rg-case { cursor: not-allowed; color: var(--body); }
+.rg-champ { display: grid; gap: var(--e-1); }
+.rg-case { display: flex; align-items: flex-start; gap: var(--e-2); cursor: pointer; color: var(--ink); }
+.rg-case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
+.rg-destructif { background: var(--error-deep); color: var(--on-ink); border: 1px solid var(--error-deep); }
+.rg-destructif:hover { opacity: 0.88; }
+.rg-reserve { padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.rg-raison { color: var(--warning-deep); background: var(--warning-soft); border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); }
+.rg-message { margin: 0; border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); }
+.rg-form .bouton, .rg-cartes .marqueur { justify-self: start; }
+
+@media (max-width: 600px) {
+  .rg-flux, .rg-cartes { grid-template-columns: minmax(0, 1fr); }
+  .rg-case { min-height: 44px; align-items: center; }
+  .rg-case input { width: 20px; height: 20px; margin: 0; }
+  .rg-form .champ { min-height: 44px; }
+  .rg-form .bouton { justify-self: stretch; }
+}

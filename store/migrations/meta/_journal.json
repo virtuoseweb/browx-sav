@@ -85,6 +85,13 @@
       "when": 1794413529253,
       "tag": "0011_historique_gmail",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794448930351,
+      "tag": "0012_reglages_et_futurlog",
+      "breakpoints": true
     }
   ]
 }

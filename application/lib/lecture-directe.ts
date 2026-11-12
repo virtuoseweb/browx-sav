@@ -1,20 +1,18 @@
-// Lectures en direct de l'application (docs/application.md §3) : Gmail, Shopify et Futurlog lus côté serveur au moment de l'affichage,
-// par les connecteurs de lecture du moteur (connectors/gmail.ts, shopify.ts, futurlog.ts), jamais un module qui écrit. Mode « métadonnées
-// seules » : rien de ce qui est lu n'est écrit en base ; le texte des messages ne vit que le temps du rendu.
+// Lectures en direct de l'application (docs/application.md §3) : Gmail et Shopify lus côté serveur au moment de l'affichage, par les
+// connecteurs de lecture du moteur (connectors/gmail.ts, shopify.ts), jamais un module qui écrit. Mode « métadonnées seules » : rien de ce
+// qui est lu n'est écrit en base ; le texte des messages ne vit que le temps du rendu. Futurlog ne se lit plus en direct (GetShipments :
+// 5 à 20 s) : l'état vu par le passage est lu en base (store/etats-futurlog.ts, lot L3).
 //
 // Sans ses variables, une source est « indisponible » (non_configure) sans aucun appel : c'est l'état réel affiché, pas un faux.
 // Chaque lecture est bornée (DELAI_LECTURE_MS) : les réessais des connecteurs (jusqu'à une minute sur un quota Gmail) ne tiennent pas
 // une page ouverte ; au-delà, « indisponible » (delai). Pas de `server-only` ici : le fichier est testé par node --test
 // (lib/lecture-directe.spec.ts) ; seules les pages, composants serveur, l'importent.
 import { ErreurGmail, accessToken, getThread } from '../../connectors/gmail.ts';
-import { ErreurAuthFuturlog, ErreurFuturlog, lireExpeditions } from '../../connectors/futurlog.ts';
-import type { ConfigFuturlog, ExpeditionFuturlog } from '../../connectors/futurlog.ts';
-import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, commandesDuClient, ficheDeCommande, obtenirJeton } from '../../connectors/shopify.ts';
+import { ErreurAuthShopify, ErreurShopify, commandesDuClient, ficheDeCommande, obtenirJeton } from '../../connectors/shopify.ts';
 import type { CommandeShopify, ConfigShopify, FicheCommandeShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 
 export const DELAI_LECTURE_MS = 8_000;
-const JOUR_MS = 86_400_000;
 export const FILS_MAX = 10; // fils Gmail lus pour un dossier
 export const COMMANDES_MAX = 5; // commandes citées lues dans Shopify pour une fiche client
 
@@ -25,7 +23,7 @@ export type Lecture<T> = { etat: 'ok'; valeur: T } | Indisponible;
 
 export interface Options {
   delaiMs?: number;
-  fetch?: typeof fetch; // Shopify et Futurlog : injectable (tests) ; Gmail lit le fetch global
+  fetch?: typeof fetch; // Shopify : injectable (tests) ; Gmail lit le fetch global
 }
 
 // Une valeur absente, vide ou encore au modèle de .env.example (« REMPLACER_… ») : non configurée.
@@ -49,11 +47,6 @@ export function configShopify(env: Env, f?: typeof fetch): ConfigShopify | null 
   return v && { handle: v.SHOPIFY_STORE_HANDLE, clientId: v.SHOPIFY_CLIENT_ID, clientSecret: v.SHOPIFY_CLIENT_SECRET, version: v.SHOPIFY_API_VERSION, fetch: f };
 }
 
-export function configFuturlog(env: Env, f?: typeof fetch): ConfigFuturlog | null {
-  const v = toutes(env, ['FUTURLOG_API_BASE_URL', 'FUTURLOG_MERCHANT_CODE', 'FUTURLOG_LOGIN', 'FUTURLOG_API_KEY'] as const);
-  return v && { baseUrl: v.FUTURLOG_API_BASE_URL, merchantCode: v.FUTURLOG_MERCHANT_CODE, login: v.FUTURLOG_LOGIN, apiKey: v.FUTURLOG_API_KEY, fetch: f };
-}
-
 export function accesGmail(env: Env): { refreshToken: string; clientId: string; clientSecret: string } | null {
   const v = toutes(env, ['GOOGLE_REFRESH_TOKEN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'] as const);
   return v && { refreshToken: v.GOOGLE_REFRESH_TOKEN, clientId: v.GOOGLE_CLIENT_ID, clientSecret: v.GOOGLE_CLIENT_SECRET };
@@ -70,8 +63,8 @@ export async function borner<T>(lire: () => Promise<T>, delaiMs: number): Promis
   try {
     return await Promise.race([lire().then((v): Lecture<T> => ({ etat: 'ok', valeur: v })), delai]);
   } catch (e) {
-    const refus = e instanceof ErreurAuthShopify || e instanceof ErreurAuthFuturlog || (e instanceof ErreurGmail && (e.statut === 400 || e.statut === 401 || e.statut === 403));
-    const code = e instanceof ErreurShopify || e instanceof ErreurFuturlog || e instanceof ErreurGmail ? e.code : null;
+    const refus = e instanceof ErreurAuthShopify || (e instanceof ErreurGmail && (e.statut === 400 || e.statut === 401 || e.statut === 403));
+    const code = e instanceof ErreurShopify || e instanceof ErreurGmail ? e.code : null;
     return { etat: 'indisponible', raison: refus ? 'refus' : 'erreur', code };
   } finally {
     clearTimeout(minuteur);
@@ -168,14 +161,4 @@ export async function lireCommandeShopify(env: Env, numero: string, o: Options =
     const f = await ficheDeCommande(config, (await obtenirJeton(config)).jeton, numero);
     return f && { commande: sansEmail(f.commande), tags: f.tags, client: f.client };
   }, o.delaiMs ?? DELAI_LECTURE_MS);
-}
-
-// ---------- Futurlog : état de la commande et de ses colis ----------
-
-// GetShipments ne lit pas une commande seule : les commandes modifiées depuis FENETRE_JOURS jours (la fenêtre du passage), filtrées sur
-// le n°. Une commande plus ancienne n'y est pas : la page le dit.
-export async function lireCommandeFuturlog(env: Env, numero: string, maintenant: Date, o: Options = {}): Promise<Lecture<ExpeditionFuturlog[]>> {
-  const config = configFuturlog(env, o.fetch);
-  if (config === null) return nonConfigure;
-  return borner(async () => (await lireExpeditions(config, new Date(maintenant.getTime() - FENETRE_JOURS * JOUR_MS))).filter((e) => e.numero === numero), o.delaiMs ?? DELAI_LECTURE_MS);
 }

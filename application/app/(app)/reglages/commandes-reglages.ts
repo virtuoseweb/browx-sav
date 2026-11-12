@@ -1,0 +1,59 @@
+'use server';
+// Server Actions des réglages (docs/application.md §2, phase 6). Chacune relit la session et le rôle côté serveur : une action se poste
+// sans passer par la page (son identifiant suffit), donc ni le proxy ni le layout ne la protègent seuls. Les règles (valeurs, sens de
+// sûreté, confirmation, case §8.4, transaction et journal) sont dans store/reglages.ts ; ici, seulement l'appel et la redirection.
+import { redirect } from 'next/navigation';
+import { auth, autorisee } from '../../../auth.ts';
+import { base } from '../../../lib/base.ts';
+import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
+import { RefusReglage, changerReglage, journaliserLancement, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
+import type { IssueLancement, Role } from '../../../../store/reglages.ts';
+
+async function membre(): Promise<{ adresse: string; role: Role }> {
+  const session = await auth();
+  const adresse = session?.user?.email ?? '';
+  const role = roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN);
+  if (role === null) redirect('/connexion');
+  return { adresse, role };
+}
+
+const champ = (f: FormData, nom: string): string => {
+  const v = f.get(nom);
+  return typeof v === 'string' ? v : '';
+};
+
+export async function changer(f: FormData): Promise<void> {
+  const { adresse, role } = await membre();
+  const cle = champ(f, 'cle');
+  let cible: string;
+  try {
+    const issue = await changerReglage(base().db, {
+      auteur: adresse, role, cle, valeur: champ(f, 'valeur'), confirme: champ(f, 'confirme') === 'oui', verifie: champ(f, 'verifie') === 'oui',
+    });
+    cible = `/reglages?${issue.issue === 'change' ? 'fait' : 'inchange'}=${encodeURIComponent(cle)}`;
+  } catch (e) {
+    if (!(e instanceof RefusReglage)) throw e;
+    cible = `/reglages?refus=${e.code}`;
+  }
+  redirect(cible); // hors du try : redirect lève NEXT_REDIRECT
+}
+
+export async function lancer(f: FormData): Promise<void> {
+  const { adresse, role } = await membre();
+  const jeton = jetonDeclencheur(process.env);
+  if (role !== 'admin') redirect('/reglages?refus=reserve_admin');
+  if (jeton === null) redirect('/reglages?refus=jeton_absent');
+  if (champ(f, 'confirme') !== 'oui') redirect('/reglages?refus=confirmation_requise');
+  const { db } = base();
+  let id: number;
+  try {
+    id = await journaliserLancement(db, { auteur: adresse, role, mode: champ(f, 'mode') });
+  } catch (e) {
+    if (!(e instanceof RefusReglage)) throw e;
+    redirect(`/reglages?refus=${e.code}`);
+  }
+  // Intention journalisée : l'appel part une fois ; son issue (ou « ambigu ») est notée sur la même ligne.
+  const issue: IssueLancement = await lancerPassage(jeton, champ(f, 'mode'));
+  await noterIssueLancement(db, id, issue);
+  redirect(`/reglages?lancement=${issue}`);
+}

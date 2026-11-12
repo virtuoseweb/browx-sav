@@ -1,0 +1,198 @@
+// Réglages changés depuis l'application (docs/application.md §2, phase 6) : interrupteur, envoi_actif, mode et disjoncteur par flux,
+// plafond d'envois par passage, alertes_actives ; et journal des passages lancés. Les valeurs sont validées par les fonctions du moteur
+// (store/db.ts), jamais par une règle recopiée. Chaque changement écrit le réglage, son alerte (disjoncteur) et sa ligne de journal dans
+// une seule transaction. L'application ne fait qu'appeler ces fonctions, après avoir vérifié la session et le rôle.
+//
+// Sens de sûreté (règle du lot L3, à trancher par Simon) : ce qui arrête (interrupteur actif, envoi_actif ou alertes coupés, mode ombre,
+// disjoncteur ouvert, plafond baissé) est permis à toute adresse autorisée ; ce qui peut faire partir des envois (tout le reste) est réservé
+// au rôle admin (ADRESSES_ADMIN). Fermer un disjoncteur exige en plus la case « jeu d'or et 20 actions en ombre vérifiés » (docs/routage.md
+// §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
+import { desc, inArray, sql } from 'drizzle-orm';
+import {
+  FLUX, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
+  requeteEcrireParametre, requeteParametre,
+} from './db.ts';
+import type { Db, NouvelleAlerte } from './db.ts';
+import { MODES_PASSAGE, journalReglages, parametres } from './schema.ts';
+
+export type Role = 'equipe' | 'admin';
+export type Sens = 'arret' | 'depart';
+
+// Rôle d'une adresse déjà autorisée à se connecter (`autorisee` : liste blanche de l'application, application/auth.ts) : admin si elle est
+// aussi dans ADRESSES_ADMIN (même format que ADRESSES_AUTORISEES : virgules, casse et espaces ignorés ; absente ou vide = personne).
+export function roleDe(adresse: string | null | undefined, autorisee: boolean, adressesAdmin: string | undefined): Role | null {
+  if (!autorisee) return null;
+  const a = (adresse ?? '').trim().toLowerCase();
+  const admins = new Set((adressesAdmin ?? '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => x !== ''));
+  return a !== '' && admins.has(a) ? 'admin' : 'equipe';
+}
+
+export const CLES_SIMPLES = ['interrupteur_arret', 'envoi_actif', 'alertes_actives', 'plafond_envois_passage'] as const;
+export const CLES_REGLABLES: readonly string[] = [...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`)];
+export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
+export const MODES_LANCEMENT = MODES_PASSAGE; // ombre, brouillon, envoi : jamais `planifie` (réservé au déclencheur externe)
+
+export type CodeRefus =
+  | 'cle_inconnue' | 'valeur_invalide' | 'reserve_admin' | 'confirmation_requise' | 'verification_requise' | 'auteur_invalide';
+
+// Code court seulement : l'application l'affiche tel quel, jamais un message du moteur ni une valeur de la base.
+export class RefusReglage extends Error {
+  code: CodeRefus;
+  constructor(code: CodeRefus) {
+    super(`réglage refusé (${code})`);
+    this.name = 'RefusReglage';
+    this.code = code;
+  }
+}
+
+const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
+
+// Valeur effective par la fonction du moteur qui lit cette clé (absent = position sûre) ; lève sur une valeur inconnue.
+export function valeurEffective(cle: string, brute: string | null): string {
+  if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
+  if (cle === 'envoi_actif') return reglagesDeLignes(FLUX[0]!, brute === null ? [] : lignes(cle, brute)).envoiActif ? 'oui' : 'non';
+  if (cle === 'alertes_actives') return reglagesAlertesDeLignes(brute === null ? [] : lignes(cle, brute)).actives ? 'oui' : 'non';
+  if (cle === 'plafond_envois_passage') return String(plafondDeValeur(brute));
+  const flux = cle.replace(/^(mode|disjoncteur)_/, '');
+  if (cle.startsWith('mode_') && FLUX.includes(flux)) return modeDeValeur(cle, brute);
+  if (cle.startsWith('disjoncteur_') && FLUX.includes(flux)) return etatsDisjoncteurDeLignes(brute === null ? [] : lignes(cle, brute))[flux]!;
+  throw new RefusReglage('cle_inconnue');
+}
+
+// Valeur demandée : la valeur effective qu'elle donne doit être elle-même (« Oui », « 060 » ou « » sont refusés).
+export function validerReglage(cle: string, valeur: string): string {
+  if (!CLES_REGLABLES.includes(cle)) throw new RefusReglage('cle_inconnue');
+  let effective: string;
+  try {
+    effective = valeurEffective(cle, valeur);
+  } catch {
+    throw new RefusReglage('valeur_invalide');
+  }
+  if (effective !== valeur) throw new RefusReglage('valeur_invalide');
+  return valeur;
+}
+
+// Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
+export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
+  if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
+  if (cle === 'envoi_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
+  if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart';
+  if (cle.startsWith('disjoncteur_')) return apres === 'ouvert' ? 'arret' : 'depart';
+  if (cle === 'plafond_envois_passage') {
+    try {
+      return Number(apres) < plafondDeValeur(avant) ? 'arret' : 'depart';
+    } catch {
+      return 'depart';
+    }
+  }
+  throw new RefusReglage('cle_inconnue');
+}
+
+export interface DemandeReglage {
+  auteur: string; // adresse de l'équipe connectée
+  role: Role;
+  cle: string;
+  valeur: string;
+  confirme: boolean; // case de confirmation qui nomme l'effet
+  verifie: boolean; // fermeture d'un disjoncteur : jeu d'or et 20 actions en ombre vérifiés (§8.4)
+}
+
+export type IssueReglage = { issue: 'change'; avant: string | null; apres: string } | { issue: 'inchange' };
+
+const AUTEUR = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
+export const MOTIF_VERIFICATIONS = 'verifications_8_4_declarees'; // jeu d'or à 0 erreur et 20 actions en ombre (docs/routage.md §8.4)
+
+function exigerAuteur(auteur: string): string {
+  const a = auteur.trim().toLowerCase();
+  if (!AUTEUR.test(a) || a.length > 200) throw new RefusReglage('auteur_invalide');
+  return a;
+}
+
+// Alerte d'un disjoncteur changé : la fenêtre du disjoncteur automatique repart de la dernière fermeture journalisée
+// (requeteDerniereFermeture) ; sans elle, le contrôle suivant rouvrirait le flux sur les mêmes 3 jours. Aucune adresse (l'alerte part
+// par e-mail) : l'auteur est dans le journal.
+function alerteDisjoncteur(flux: string, etat: string): NouvelleAlerte {
+  return etat === 'ouvert'
+    ? { type: 'disjoncteur_ouvert_manuel', flux, detail: 'ouverture manuelle depuis l\'application (1 flux)' }
+    : { type: 'disjoncteur_ferme', flux, detail: 'reouverture depuis l\'application, jeu d\'or et 20 actions en ombre declares verifies (1 flux)' };
+}
+
+export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueReglage> {
+  const auteur = exigerAuteur(d.auteur);
+  const apres = validerReglage(d.cle, d.valeur);
+  if (!d.confirme) throw new RefusReglage('confirmation_requise');
+  return db.transaction(async (tx) => {
+    // Un changement à la fois par clé, ligne absente comprise : l'avant journalisé est bien celui que le changement remplace.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:reglage:${d.cle}`}))`);
+    const [ligne] = await requeteParametre(tx, d.cle);
+    const avant = ligne?.valeur ?? null;
+    let avantEffectif: string | null;
+    try {
+      avantEffectif = valeurEffective(d.cle, avant);
+    } catch {
+      avantEffectif = null; // valeur illisible en base : tout changement la remplace
+    }
+    if (avantEffectif === apres) return { issue: 'inchange' } as const;
+    // Une valeur illisible arrête déjà le moteur (lecture qui lève) : la remplacer, même par une position d'arrêt, peut lever cet arrêt
+    // global (mode_flux_2=« Envoi » corrigé en ombre rend les autres flux en envoi à nouveau actifs). Réservé, sauf l'interrupteur à oui.
+    const illisible = avantEffectif === null && !(d.cle === 'interrupteur_arret' && apres === 'oui');
+    if ((illisible || sensDuChangement(d.cle, avant, apres) === 'depart') && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    const fermeture = d.cle.startsWith('disjoncteur_') && apres === 'ferme';
+    if (fermeture && !d.verifie) throw new RefusReglage('verification_requise');
+    await requeteEcrireParametre(tx, d.cle, apres);
+    if (d.cle.startsWith('disjoncteur_')) await requeteEcrireAlerte(tx, alerteDisjoncteur(d.cle.slice('disjoncteur_'.length), apres));
+    await tx.insert(journalReglages).values({ auteur, cle: d.cle, avant, apres, motif: fermeture ? MOTIF_VERIFICATIONS : null });
+    return { issue: 'change', avant, apres } as const;
+  });
+}
+
+// --- Passage lancé depuis l'application (docs/application.md §6) : intention journalisée avant l'appel, issue après ---
+
+export type IssueLancement = 'accepte' | 'ambigu' | `refus_${string}`;
+const ISSUE_LANCEMENT = /^(?:accepte|ambigu|refus_[A-Za-z0-9_]{1,40})$/;
+
+export async function journaliserLancement(db: Db, d: { auteur: string; role: Role; mode: string }): Promise<number> {
+  const auteur = exigerAuteur(d.auteur);
+  if (d.role !== 'admin') throw new RefusReglage('reserve_admin');
+  if (!(MODES_LANCEMENT as readonly string[]).includes(d.mode)) throw new RefusReglage('valeur_invalide');
+  const [l] = await db.insert(journalReglages).values({ auteur, cle: CLE_LANCEMENT, avant: null, apres: d.mode, motif: 'demande' })
+    .returning({ id: journalReglages.id });
+  return l!.id;
+}
+
+// Issue de l'appel : posée une seule fois, sur la ligne encore à « demande ».
+export async function noterIssueLancement(db: Db, id: number, issue: IssueLancement): Promise<void> {
+  if (!ISSUE_LANCEMENT.test(issue)) throw new RefusReglage('valeur_invalide');
+  await db.update(journalReglages).set({ motif: issue })
+    .where(sql`${journalReglages.id} = ${id} and ${journalReglages.cle} = ${CLE_LANCEMENT} and ${journalReglages.motif} = 'demande'`);
+}
+
+// --- Lectures de la page ---
+
+export interface ReglageAffiche {
+  cle: string;
+  brute: string | null; // telle qu'en base, null = absente
+  effective: string | null; // null : valeur illisible (le moteur lève : écritures arrêtées)
+}
+
+export function requeteReglagesReglables(db: Pick<Db, 'select'>) {
+  return db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, [...CLES_REGLABLES]));
+}
+
+export async function reglagesAffiches(db: Pick<Db, 'select'>): Promise<Record<string, ReglageAffiche>> {
+  const par = new Map((await requeteReglagesReglables(db)).map((l) => [l.cle, l.valeur]));
+  return Object.fromEntries(CLES_REGLABLES.map((cle) => {
+    const brute = par.get(cle) ?? null;
+    let effective: string | null;
+    try {
+      effective = valeurEffective(cle, brute);
+    } catch {
+      effective = null;
+    }
+    return [cle, { cle, brute, effective }];
+  }));
+}
+
+export function requeteJournal(db: Pick<Db, 'select'>, limite: number) {
+  return db.select().from(journalReglages).orderBy(desc(journalReglages.id)).limit(limite);
+}

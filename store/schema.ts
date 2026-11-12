@@ -326,3 +326,44 @@ export const alertes = pgTable('alertes', {
   check('alertes_detail_court', sql`char_length(${t.detail}) <= 200`),
   index('alertes_cree_le').on(t.creeLe),
 ]);
+
+// --- Application, commandes (docs/application.md §2, phase 6) ---
+// Journal des réglages changés depuis l'application, et des passages lancés (clé `passage_lance`). `auteur` : adresse de l'équipe connectée
+// (un membre autorisé, jamais un client). `avant` null : réglage absent (position sûre). `motif` : code court (vérifications cochées, issue
+// d'un lancement), jamais un texte libre ni une donnée client.
+export const journalReglages = pgTable('journal_reglages', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  le: instant('le').notNull().defaultNow(),
+  auteur: text('auteur').notNull(),
+  cle: text('cle').notNull(),
+  avant: text('avant'),
+  apres: text('apres').notNull(),
+  motif: text('motif'),
+}, (t) => [
+  check('journal_reglages_auteur_court', sql`char_length(${t.auteur}) <= 200`),
+  check('journal_reglages_motif_court', sql`char_length(${t.motif}) <= 200`),
+  index('journal_reglages_le').on(t.le),
+]);
+
+// Dernier état Futurlog vu par le passage pour chaque commande (GetShipments, déjà lu par le passage : aucun appel de plus), lu par
+// l'application au lieu d'un appel en direct (5 à 20 s). `expeditions` : les entrées de la commande dans l'ordre reçu (un reliquat en donne
+// plusieurs, sans dire laquelle fait foi), chacune réduite à son état et à ses colis (transporteur, n° de suivi, état, date d'expédition) :
+// ni nom, ni adresse, ni lien de suivi (il porte souvent le code postal), ni lignes de produits (store/etats-futurlog.ts, entreeGardee).
+export interface ColisGarde {
+  transporteur: string | null;
+  numeroSuivi: string | null;
+  etat: string | null;
+  codeEtat: number | null;
+  dateExpedition: string | null;
+}
+export interface ExpeditionGardee {
+  etat: string | null;
+  codeEtat: number | null;
+  colis: ColisGarde[];
+}
+
+export const etatsFuturlog = pgTable('etats_futurlog', {
+  commande: text('commande').primaryKey(), // '#15400'
+  expeditions: jsonb('expeditions').$type<ExpeditionGardee[]>().notNull(),
+  vuLe: instant('vu_le').notNull(),
+});

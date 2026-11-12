@@ -1449,3 +1449,49 @@ describe('sourcesReelles : le câblage réel de listerFils transmet le historyId
     }
   });
 });
+
+describe('état Futurlog gardé pour l\'application (lot L3)', () => {
+  const fil = { client: { id: 'client', messages: [msg({ id: 'c1' })] } };
+  const avecGarde = (f: Faux, garder: Stockage['garderEtatsFuturlog']): Stockage => ({ ...f.stockage, garderEtatsFuturlog: garder });
+
+  it('passage ordinaire : chaque commande lue est gardée, datée de maintenant, sans lien de suivi ni lignes', async () => {
+    const f = faux(fil);
+    const gardees: Parameters<NonNullable<Stockage['garderEtatsFuturlog']>>[0][] = [];
+    const bilan = await executerPassage(f.sources, avecGarde(f, async (l) => {
+      gardees.push(l);
+      return l.length;
+    }), parametres(f));
+    assert.equal(gardees.length, 1, 'un seul appel par passage');
+    assert.deepEqual(gardees[0], [{
+      commande: '#15400', vuLe: MAINTENANT,
+      expeditions: [{ etat: 'Expédiée', codeEtat: 40, colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', etat: null, codeEtat: 40, dateExpedition: '2026-11-03' }] }],
+    }]);
+    assert.equal(bilan.reussi, true);
+    assert.equal(bilan.comptes.etats_futurlog_en_echec, undefined);
+  });
+
+  it('rejeu : rien n\'est gardé', async () => {
+    const f = faux(fil);
+    let appels = 0;
+    await executerPassage(f.sources, avecGarde(f, async () => {
+      appels++;
+      return 0;
+    }), parametres(f, { rejeu: 3 }));
+    assert.equal(appels, 0);
+  });
+
+  it('écriture en échec : compte d\'échec, le passage continue et réussit', async () => {
+    const f = faux(fil);
+    const bilan = await executerPassage(f.sources, avecGarde(f, async () => {
+      throw new Error('base indisponible');
+    }), parametres(f));
+    assert.equal(bilan.comptes.etats_futurlog_en_echec, 1);
+    assert.equal(bilan.reussi, true);
+    assert.equal(f.enregistres.length, 1, 'la décision du fil est prise');
+  });
+
+  it('le stockage réel garde l\'état par store/etats-futurlog.ts', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    assert.match(source.slice(source.indexOf('export function stockageReel(')), /garderEtatsFuturlog: \(lignes\) => garderEtatsFuturlog\(db, lignes\)/);
+  });
+});

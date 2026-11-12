@@ -58,6 +58,37 @@ Clôture : un fil à l'état CLOS clôt son dossier, mais cette règle n'a pas d
 Vue (`store/vue-client.ts`, lectures seules, aucun appel externe, aucune colonne de texte client) : `empreinteDeRecherche(email)` appelle `hacherDemandeur` (la normalisation du passage), `clientParEmpreinte` (dossiers, commandes citées, comptes de décisions, envois et tickets, dernier état), `dossier(id)` (chronologie : décisions avec intentions A et B, route, motif, modèle ; envois ; brouillons ; tickets ; alertes), `commande(n°)` (dossiers dont la commande est ce n°, ou dont une décision, un envoi ou un ticket le cite).
 À trancher par Simon : les 30 jours de clôture ; les dossiers sans commande (un dossier par fil, jamais fusionné) ; un fil qui reprend après la clôture ouvre un nouveau dossier ; R11 f quand le demandeur est différent (pas de fusion : seule la vue `commande(n°)` les relie) ; `doublon_non_authentifie` rattaché à l'élu. Limites : les alertes liées au dossier sont celles de son flux créées pendant sa vie (aucune alerte n'a de fil ni de dossier) ; les requêtes ont été jouées sur une base Postgres locale jetable hors dépôt, pas sur Neon.
 
+Phase 6, état (lot L3, 2026-11-12) : page `/reglages` et lancement d'un passage, sur `store/reglages.ts` (migration 0012, additive : tables
+`journal_reglages` et `etats_futurlog`).
+- Réglages modifiables : `interrupteur_arret`, `envoi_actif`, `alertes_actives`, `plafond_envois_passage`, `mode_<flux>` et `disjoncteur_<flux>`
+  (flux_1 à flux_4 et `precision`) ; `mode_cron` reste en lecture. Chaque valeur est validée par la fonction du moteur qui la lit (`store/db.ts`) ;
+  le réglage, sa ligne de journal (auteur, quand, avant, après, motif) et, pour un disjoncteur, son alerte (`disjoncteur_ouvert_manuel` ou
+  `disjoncteur_ferme`, qui fait repartir la fenêtre du disjoncteur automatique) s'écrivent dans une seule transaction, sous un verrou par clé.
+  Une valeur identique n'écrit rien.
+- **Sens de sûreté, à trancher par Simon** (règle du lot, pas une décision écrite) : ce qui arrête (interrupteur actif, `envoi_actif` ou
+  alertes coupés, mode `ombre`, disjoncteur ouvert, plafond baissé) est permis à toute adresse autorisée ; tout le reste, qui peut faire partir des
+  envois (lever l'arrêt, `envoi_actif` = oui, alertes actives, mode `brouillon` ou `envoi`, même en baissant depuis `envoi`, fermer un disjoncteur,
+  monter le plafond), est réservé aux adresses de `ADRESSES_ADMIN`. Remplacer une valeur illisible en base (qui arrête déjà le moteur) est
+  aussi réservé, même vers une position d'arrêt, car la corriger peut lever cet arrêt global ; seule exception, l'interrupteur mis à oui.
+  Toute modification demande une case de confirmation qui nomme l'effet ;
+  fermer un disjoncteur demande en plus de déclarer vérifiés le jeu d'or à 0 erreur et les 20 actions en ombre de `docs/routage.md` §8.4
+  (motif `verifications_8_4_declarees` au journal, comme `--accord-simon` de `jobs/disjoncteur.ts`). Rôle, confirmation et case sont revérifiés
+  côté serveur dans chaque Server Action (session relue).
+- Lancer un passage (`application/lib/declencheur.ts`, seul module du dépôt qui appelle `actions/workflows`, garde racine
+  `application/lib/declencheur.test.ts`) : admin seulement, mode `ombre`, `brouillon` ou `envoi` (jamais `planifie`), corps
+  `{"ref":"main","inputs":{"mode":…,"force":"true"}}`. Intention journalisée avant l'appel (`passage_lance`, motif `demande`), issue après : 204
+  `accepte`, autre 4xx `refus_HTTP_n`, 5xx, délai (10 s) ou réseau `ambigu`, jamais relancé d'office. Sans `GITHUB_JETON_DECLENCHEUR` : bouton
+  désactivé avec la raison.
+- État Futurlog : le passage garde, hors rejeu, le dernier état de chaque commande lue par `GetShipments` (aucun appel de plus), par upsert jamais
+  en arrière (`vu_le`) ; un échec d'écriture compte `etats_futurlog_en_echec` sans faire échouer le passage. Gardé : état et code de chaque entrée
+  du n° (un reliquat en donne plusieurs, toutes gardées), et par colis transporteur, n° de suivi, état, date d'expédition ; ni lien de suivi (il
+  porte souvent le code postal) ni lignes de produits.
+- Fermeture par flux seulement : comme `--fermer N` de `jobs/disjoncteur.ts`, elle ne remet pas à zéro le critère global (sa fenêtre repart
+  de la seule fermeture globale) ; tant qu'il tient sur ses 3 jours, le flux se rouvre au contrôle suivant. Fermeture globale : `jobs/disjoncteur.ts
+  --fermer tous --accord-simon`, absente de l'application (la carte du disjoncteur le dit).
+À trancher par Simon : le sens de sûreté ci-dessus et la liste `ADRESSES_ADMIN` ; un 5xx de GitHub compté ambigu ; la confirmation exigée aussi
+pour un arrêt (design §7, bouton destructif).
+
 La brique F1 reste inerte tant que le modèle T2 est bloqué (« rester informée ») : la ligne C sort en exception, et un ticket sans
 réponse à la cliente n'est pas voulu.
 
@@ -188,8 +219,15 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
   que les appeler. Exception au sens de l'application : une décision dont la route du jour vaut `exception` (les T2 bloquées et les « merci »
   comptés) ; le récapitulatif quotidien compte encore la route seule (écart à trancher).
 - **Lectures en direct** (`application/lib/lecture-directe.ts`, lot L2) : messages du fil (Gmail `threads.get`), fiche de commande et client
-  (Shopify, `ficheDeCommande`, portées `read_orders` et `read_customers`), état Futurlog, lus côté serveur à l'affichage, en Suspense, jamais
-  écrits en base (mode « métadonnées seules »). Sans leurs variables, la section affiche « indisponible ».
+  (Shopify, `ficheDeCommande`, portées `read_orders` et `read_customers`), lus côté serveur à l'affichage, en Suspense, jamais écrits en base
+  (mode « métadonnées seules »). Sans leurs variables, la section affiche « indisponible ».
+- **État Futurlog** (lot L3) : lu en base (`etats_futurlog`, `store/etats-futurlog.ts`), écrit par le passage ; la commande et le dossier
+  affichent « vu le … » et, s'il date, « pas vue par le service depuis N jours » ; une commande absente n'a pas été vue depuis le premier état
+  gardé (le passage lit les commandes modifiées sur 60 jours). Plus aucune lecture Futurlog dans l'application, plus de variable `FUTURLOG_*`.
+- **Commandes** (lot L3, phase 6) : Server Actions de `app/(app)/reglages/commandes-reglages.ts` (le nom évite la garde d'import de
+  `jobs/actions.ts`), qui relisent la session et le rôle ; règles dans `store/reglages.ts`. Variables serveur : `ADRESSES_ADMIN` (même format
+  que `ADRESSES_AUTORISEES`, vide = personne, un admin doit aussi être autorisé) et `GITHUB_JETON_DECLENCHEUR` (jeton du §6), jamais
+  `NEXT_PUBLIC_`.
 - **Base** : une seule connexion par serveur, `ouvrir` de `store/db.ts`, gardée sur `globalThis` (`application/lib/base.ts`, `server-only`).
   `max: 1` : les lectures d'une page passent l'une après l'autre. `DATABASE_URL` côté serveur seulement. Next lit les `.env*` de
   `application/` seulement : le `.env` racine (Neon) n'est jamais chargé par l'application.
@@ -211,7 +249,7 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
 Commandes (depuis `application/`) : `npm ci`, puis `npm run dev`, `npm run build`, `npm start`, `npm test`. En local, les variables
 de `.env.example` se posent dans `application/.env.local` (ignoré par git).
 
-Limites (lots 0, L1, L2) :
+Limites (lots 0, L1, L2, L3) :
 
 - Le menu reste une rangée défilante sur téléphone, pas encore un menu plein écran.
 - La connexion Google n'a pas été essayée : il faut le client OAuth de l'application (Simon). Les parcours ont été faits par l'accès de
@@ -220,5 +258,7 @@ Limites (lots 0, L1, L2) :
 - Aucun cache de jeton Gmail ou Shopify : un échange de jeton à chaque affichage.
 - L'état Futurlog et Shopify n'est pas dans la file (il l'est sur la commande et le dossier).
 - Futurlog ne se lit pas en direct : `GetShipments` liste les commandes modifiées sur une fenêtre (mesuré le 2026-11-12 : 5 s pour 3 jours,
-  20 s pour 60 jours), au-delà du délai de 8 s d'une page. À faire : le passage, qui lit déjà cette liste, garde le dernier état de chaque
-  commande en base, et l'application le lit de là. Gmail (≈ 1 s) et Shopify (0,5 à 0,8 s) se lisent en direct sans difficulté.
+  20 s pour 60 jours). Fait au lot L3 : l'état vu par le passage est en base (page commande et dossier sous 60 ms en local) ; il a l'âge du
+  dernier passage, et le lien de suivi du transporteur n'est plus affiché (non gardé). Gmail (≈ 1 s) et Shopify (0,5 à 0,8 s) se lisent en direct.
+- Le lancement d'un passage n'a pas été essayé contre GitHub : appel prouvé par un fetch simulé (en-têtes, corps, issues), parcours fait sans
+  jeton (bouton désactivé, refus `jeton_absent` côté serveur). Les horaires configurables du §5 ne sont pas faits.
