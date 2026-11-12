@@ -35,7 +35,8 @@ const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
 };
 
 const LIBELLES: Record<string, string> = {
-  interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel (envoi_actif)', alertes_actives: 'Alertes par e-mail',
+  interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel (envoi_actif)', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
+  alertes_actives: 'Alertes par e-mail',
   plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé',
 };
 const libelle = (cle: string): string => LIBELLES[cle] ?? cle.replace(/^mode_/, 'mode ').replace(/^disjoncteur_/, 'disjoncteur ');
@@ -79,6 +80,7 @@ const ouiNon = (actif: Famille, coupe: Famille, texteOui: string, texteNon: stri
 function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: Role }) {
   const arret = r.interrupteur_arret!;
   const envoi = r.envoi_actif!;
+  const manuel = r.envoi_manuel_actif!;
   const alertes = r.alertes_actives!;
   return (
     <div className="cartes rg-cartes">
@@ -103,6 +105,18 @@ function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: R
         {envoi.effective !== 'oui' && (
           <Bascule cle="envoi_actif" valeur="oui" bouton="Activer l'envoi" arret={false} reserve role={role}
             effet="les flux en mode envoi, disjoncteur fermé, écrivent réellement (e-mails aux clients, tickets Futurlog)" />
+        )}
+      </div>
+      <div className="carte" data-reglage="envoi_manuel_actif">
+        <h3 className="display-sm">{LIBELLES.envoi_manuel_actif}</h3>
+        <Valeur r={manuel} rendu={ouiNon('etat-envoi', 'etat-ombre', 'actif', 'coupé')} />
+        {manuel.effective !== 'non' && (
+          <Bascule cle="envoi_manuel_actif" valeur="non" bouton="Couper l'envoi manuel" arret reserve={false} role={role}
+            effet="plus aucun message écrit dans un dossier ne part (ceux en attente restent en attente)" />
+        )}
+        {manuel.effective !== 'oui' && (
+          <Bascule cle="envoi_manuel_actif" valeur="oui" bouton="Activer l'envoi manuel" arret={false} reserve role={role}
+            effet="un message écrit par l'équipe dans un dossier part réellement à la cliente, au passage suivant, quel que soit le mode des flux" />
         )}
       </div>
       <div className="carte" data-reglage="alertes_actives">

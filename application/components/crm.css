@@ -115,3 +115,16 @@
   .crm-table td a { min-height: 44px; display: inline-flex; align-items: center; }
   .crm-table .crm-liens, .crm-table .crm-etat { justify-content: flex-end; }
 }
+
+/* Envoi manuel (lot L6) : formulaire « Répondre », annulation dans la chronologie, messages de retour. */
+.crm-repondre { display: grid; gap: var(--e-3); }
+.crm-champ { display: grid; gap: var(--e-1); }
+.crm-zone { height: auto; min-height: 120px; padding: var(--e-3); resize: vertical; line-height: 1.5; }
+.crm-repondre .bouton { justify-self: start; }
+.crm-repondre .bouton:disabled, .crm-repondre .champ:disabled { cursor: not-allowed; opacity: 0.5; }
+.crm-form-ligne { display: inline-flex; }
+.crm-message-etat { margin: 0; border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); }
+@media (max-width: 600px) {
+  .crm-repondre .bouton, .crm-form-ligne .bouton { min-height: 44px; justify-self: stretch; }
+  .crm-repondre .champ { min-height: 44px; }
+}

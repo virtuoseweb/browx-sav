@@ -78,10 +78,12 @@ export async function exigerTables(sql: Requete, noms: string[]): Promise<void> 
 
 // Appelée après `verrouiller` : tout passage resté « en_cours » est mort (le verrou le prouve) et passe en échec.
 // `planifie` : lancé par le cron ou le déclencheur externe (jamais un lancement manuel forcé) ; voir requetePassagesPlanifies.
-export async function demarrerPassage(db: Db, mode: ModePassage = 'ombre', planifie = false): Promise<number> {
+// `comptes` : le marqueur posé dès l'ouverture (passage `manuels` : { manuels_seulement: 1 }), pour qu'un passage tué puis repris en `interrompu`
+// porte encore sa nature ; la clôture réécrit les comptes complets.
+export async function demarrerPassage(db: Db, mode: ModePassage = 'ombre', planifie = false, comptes?: Record<string, number>): Promise<number> {
   return db.transaction(async (tx) => {
     await tx.update(passages).set({ statut: 'echec', fin: sqlBrut`now()`, erreur: 'interrompu' }).where(eq(passages.statut, 'en_cours'));
-    const [ligne] = await tx.insert(passages).values({ mode, planifie }).returning({ id: passages.id });
+    const [ligne] = await tx.insert(passages).values(comptes === undefined ? { mode, planifie } : { mode, planifie, comptes }).returning({ id: passages.id });
     return ligne.id;
   });
 }
@@ -291,6 +293,37 @@ export function reglagesDeLignes(flux: string, lignes: { cle: string; valeur: st
 
 export async function reglagesAvantEcriture(db: Db, flux: string): Promise<ReglagesEcriture> {
   return reglagesDeLignes(flux, await requeteReglagesAvantEcriture(db, flux));
+}
+
+// Envoi manuel depuis l'application (lot L6) : `envoi_manuel_actif`, absent = coupé, 'oui' seul l'ouvre, autre valeur : erreur. Il ne dépend ni du
+// mode du passage, ni du mode d'un flux, ni du disjoncteur (ils plafonnent les décisions automatiques ; un message manuel est une décision
+// humaine, hors flux) ; l'interrupteur d'arrêt général s'applique.
+export const CLE_ENVOI_MANUEL = 'envoi_manuel_actif';
+
+export function envoiManuelDeValeur(valeur: string | null): boolean {
+  if (valeur === null || valeur === 'non') return false;
+  if (valeur === 'oui') return true;
+  throw new Error(`${CLE_ENVOI_MANUEL} : valeur inconnue`);
+}
+
+export interface ReglagesEnvoiManuel {
+  arret: boolean; // interrupteur_arret
+  actif: boolean; // envoi_manuel_actif
+}
+
+// Relus juste avant chaque écriture manuelle (application, puis passage), en une requête.
+export function requeteReglagesEnvoiManuel(db: Pick<Db, 'select'>) {
+  return db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres)
+    .where(inArray(parametres.cle, [CLE_INTERRUPTEUR, CLE_ENVOI_MANUEL]));
+}
+
+export function reglagesEnvoiManuelDeLignes(lignes: { cle: string; valeur: string }[]): ReglagesEnvoiManuel {
+  const par = new Map(lignes.map((l) => [l.cle, l.valeur]));
+  return { arret: interrupteurDeValeur(par.get(CLE_INTERRUPTEUR) ?? null), actif: envoiManuelDeValeur(par.get(CLE_ENVOI_MANUEL) ?? null) };
+}
+
+export async function reglagesEnvoiManuel(db: Pick<Db, 'select'>): Promise<ReglagesEnvoiManuel> {
+  return reglagesEnvoiManuelDeLignes(await requeteReglagesEnvoiManuel(db));
 }
 
 export async function ecrireInterrupteur(db: Db, arret: boolean): Promise<void> {
@@ -518,6 +551,19 @@ export function requeteEnvoisDuFil(db: Pick<Db, 'select'>, filId: string) {
   }).from(envois)
     .where(and(eq(envois.filId, filId), inArray(envois.statut, [...ENVOIS_LUS])))
     .orderBy(desc(instantEnvoi));
+}
+
+// Envoi automatique du fil pas encore réglé (planifie, prevu, ambigu) : l'application n'accepte pas de message manuel tant qu'il existe (lot L6,
+// jamais deux réponses à la même cliente : l'envoi automatique va partir, ou son issue est inconnue et ne se renvoie pas à la main).
+export const ENVOIS_AUTO_EN_ATTENTE = ['planifie', 'prevu', 'ambigu'] as const satisfies readonly StatutEnvoi[];
+
+export function requeteEnvoisAutoEnAttenteDuFil(db: Pick<Db, 'select'>, filId: string) {
+  return db.select({ id: envois.id, statut: envois.statut }).from(envois)
+    .where(and(eq(envois.filId, filId), inArray(envois.statut, [...ENVOIS_AUTO_EN_ATTENTE])));
+}
+
+export async function envoiAutoEnAttenteDuFil(db: Db, filId: string): Promise<boolean> {
+  return (await requeteEnvoisAutoEnAttenteDuFil(db, filId)).length > 0;
 }
 
 export interface EnvoisDuFil {
@@ -869,10 +915,12 @@ export function requeteDecisionsDepuis(db: Pick<Db, 'select'>, depuis: Date, jus
   }).from(decisions).where(and(gte(decisions.decideLe, depuis), jusqua === undefined ? undefined : lt(decisions.decideLe, jusqua), not(like(decisions.versionRouteur, REJEU))));
 }
 
-// Passages clos ou en cours, hors rejeu (les comptes d'un rejeu portent `rejeu`), les plus récents d'abord.
+// Passages clos ou en cours, hors rejeu (les comptes d'un rejeu portent `rejeu`) et hors passages `manuels` (compte `manuels_seulement`, posé à l'ouverture),
+// les plus récents d'abord. Un passage manuels ne lit ni ne décide aucun fil : il ne vaut ni passage du créneau (veille) ni passage sans échec
+// classifieur (disjoncteur), et doit rester hors de la fenêtre lue (PASSAGES_LUS) : le filtre est en SQL.
 export function requetePassagesDepuis(db: Pick<Db, 'select'>, depuis: Date, limite: number) {
   return db.select({ id: passages.id, debut: passages.debut, statut: passages.statut, comptes: passages.comptes, erreur: passages.erreur }).from(passages)
-    .where(and(gte(passages.debut, depuis), sqlBrut`${passages.comptes}->>'rejeu' is null`)).orderBy(desc(passages.id)).limit(limite);
+    .where(and(gte(passages.debut, depuis), sqlBrut`${passages.comptes}->>'rejeu' is null`, sqlBrut`${passages.comptes}->>'manuels_seulement' is null`)).orderBy(desc(passages.id)).limit(limite);
 }
 
 // Récapitulatif d'un jour : lignes de statuts et de codes seulement, sur [debut, fin).

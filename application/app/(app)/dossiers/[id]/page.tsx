@@ -9,10 +9,13 @@ import { Suspense } from 'react';
 import 'server-only';
 import { EtatDossier, LiensCommandes, Marqueur, Section, SourceIndisponible, Squelette, dateParis, empreinteCourte, hrefClient, hrefCommande } from '../../../../components/crm.tsx';
 import { base } from '../../../../lib/base.ts';
+import { libelleDepart } from '../../../../lib/envoi-manuel.ts';
 import { FILS_MAX, lireFils } from '../../../../lib/lecture-directe.ts';
+import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
 import type { ElementChronologie } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../../commandes/etat-futurlog.tsx';
+import { annuler, repondre } from './commandes-envoi-manuel.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,13 +26,13 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 // Statuts des envois, brouillons et tickets (store/schema.ts) vers les familles d'état de docs/design.md §7.
 const STATUTS: Record<string, string> = {
   envoye: 'etat-envoi', cree: 'etat-envoi', prevu: 'etat-ombre', planifie: 'etat-brouillon', annule: 'etat-clos', supprime: 'etat-clos',
-  ambigu: 'etat-attention', variable_manquante: 'etat-attention', echec: 'etat-echec', erreur: 'etat-echec',
+  ambigu: 'etat-attention', brouillon_prevu: 'etat-brouillon', variable_manquante: 'etat-attention', echec: 'etat-echec', erreur: 'etat-echec',
 };
 const classeStatut = (s: string): string => STATUTS[s] ?? 'etat-ombre';
 
-const GENRES: Record<ElementChronologie['genre'], string> = { decision: 'Décision', envoi: 'Envoi', brouillon: 'Brouillon', ticket: 'Ticket Futurlog', alerte: 'Alerte' };
+const GENRES: Record<ElementChronologie['genre'], string> = { decision: 'Décision', envoi: 'Envoi', brouillon: 'Brouillon', envoi_manuel: 'Envoi manuel', ticket: 'Ticket Futurlog', alerte: 'Alerte' };
 
-function Evenement({ e }: { e: ElementChronologie }) {
+function Evenement({ e, dossierId }: { e: ElementChronologie; dossierId: number }) {
   switch (e.genre) {
     case 'decision': {
       const desaccord = e.intentionA !== null && e.intentionB !== null && e.intentionA !== e.intentionB;
@@ -58,6 +61,22 @@ function Evenement({ e }: { e: ElementChronologie }) {
           <Marqueur classe={classeStatut(e.statut)}>{e.statut}</Marqueur>
           <span className="code">{e.codeMessage} · {e.modele}</span>
           {e.detail && <span className="code secondaire">{e.detail}</span>}
+        </span>
+      );
+    case 'envoi_manuel':
+      return (
+        <span className="crm-liens">
+          <Marqueur classe={classeStatut(e.statut)}>{e.statut}</Marqueur>
+          <span className="code">{e.auteur}</span>
+          {e.annulePar && <span className="code secondaire">annulé par {e.annulePar}</span>}
+          {e.detail && <span className="code secondaire">{e.detail}</span>}
+          {e.statut === 'planifie' && (
+            <form action={annuler} className="crm-form-ligne">
+              <input type="hidden" name="dossier" value={dossierId} />
+              <input type="hidden" name="id" value={e.id} />
+              <button type="submit" className="bouton bouton-secondaire">Annuler l&apos;envoi</button>
+            </form>
+          )}
         </span>
       );
     case 'ticket':
@@ -120,11 +139,67 @@ async function MessagesGmail({ fils }: { fils: string[] }) {
   );
 }
 
-export default async function Dossier({ params }: { params: Promise<{ id: string }> }) {
+const REFUS: Record<string, string> = {
+  texte_vide: 'Message vide.', texte_trop_long: 'Message trop long (5 000 caractères au plus).',
+  texte_caracteres: 'Message refusé : caractères de contrôle ou invisibles. Retaper le texte.',
+  arret_actif: 'Refusé : l\'arrêt général est actif.', envoi_manuel_coupe: 'Refusé : l\'envoi manuel est coupé (Réglages).',
+  configuration_absente: 'Refusé : la boîte SAV ou les accès Gmail ne sont pas configurés sur le serveur.',
+  dossier_inconnu: 'Refusé : dossier inconnu.', fil_hors_dossier: 'Refusé : ce fil n\'appartient pas au dossier.',
+  dossier_sans_demandeur: 'Refusé : le dossier n\'a pas de demandeur identifié.',
+  deja_en_attente: 'Refusé : un message est déjà en attente sur ce fil. L\'annuler d\'abord.',
+  gmail_indisponible: 'Refusé : Gmail n\'a pas pu être lu. Réessayer.',
+  fil_refuse: 'Refusé : le fil a changé ou n\'est plus éligible (nouveau message, rebond, réponse automatique, destinataire). Relire le fil.',
+  brouillon_non_cree: 'Le brouillon Gmail n\'a pas pu être créé : rien n\'est envoyé. Réessayer.',
+  ligne_changee: 'Refusé : la demande a changé entre-temps.', ligne_inconnue: 'Refusé : demande inconnue.',
+  plus_annulable: 'Trop tard : le passage a déjà pris ce message en charge.',
+  reponse_automatique_en_attente: 'Refusé : une réponse automatique est planifiée ou d\'issue inconnue sur ce fil. Attendre qu\'elle soit réglée.',
+};
+// Départ : jamais « dans quelques minutes » quand la fenêtre d'envoi (jours d'envoi, 10 h 30 à 17 h 30) ou l'âge du message de la cliente (30 minutes)
+// le repousse ; `depart` est calculé par l'action (departPrevu, core/route/calendrier.ts).
+const MANUEL = (depart: string | null): Record<string, string> => {
+  const quand = libelleDepart(depart);
+  const au = quand === null ? 'dès que la fenêtre d\'envoi le permet' : `au plus tôt ${quand} (heure de Paris), selon la fenêtre d'envoi`;
+  return {
+    planifie: `Message enregistré. Un passage est lancé : il l'enverra ${au}, après relecture du fil.`,
+    attente_planifie: `Message enregistré. Il partira ${au}, au prochain passage (le lancement immédiat n'a pas abouti).`,
+    annule: 'Envoi annulé.',
+  };
+};
+
+// Formulaire « Répondre » : le texte ne va jamais en base (brouillon Gmail marqué) ; le message part au prochain passage, jamais d'ici.
+function Repondre({ dossierId, fils, actif, illisible }: { dossierId: number; fils: string[]; actif: boolean; illisible: boolean }) {
+  if (fils.length === 0) return null;
+  return (
+    <Section titre="Répondre" id="titre-repondre" action={<span className="code secondaire">envoyé par le prochain passage</span>}>
+      {!actif && <p className="secondaire crm-sans-marge">{illisible ? 'Réglage illisible : voir Réglages.' : 'Envoi manuel coupé ou arrêt général actif : voir Réglages.'}</p>}
+      <form action={repondre} className="crm-repondre carte" data-envoi-manuel={actif ? 'actif' : 'coupe'}>
+        <input type="hidden" name="dossier" value={dossierId} />
+        {fils.length === 1 ? <input type="hidden" name="fil" value={fils[0]} /> : (
+          <label className="crm-champ"><span className="caption-mono secondaire">Fil</span>
+            <select name="fil" className="champ" required>{fils.map((f) => <option key={f} value={f}>{f}</option>)}</select>
+          </label>
+        )}
+        <label className="crm-champ"><span className="caption-mono secondaire">Message à la cliente</span>
+          <textarea name="texte" className="champ crm-zone" rows={6} maxLength={5000} required disabled={!actif} />
+        </label>
+        <p className="secondaire crm-sans-marge">Le texte est gardé dans un brouillon Gmail de la boîte SAV, pas dans la base. Relu avant l&apos;envoi : si la cliente ou l&apos;équipe a écrit entre-temps, il est annulé.</p>
+        <button type="submit" className="bouton bouton-principal" disabled={!actif}>Planifier l&apos;envoi</button>
+      </form>
+    </Section>
+  );
+}
+
+export default async function Dossier({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const brut = (await params).id;
   if (!/^\d{1,9}$/.test(brut)) notFound();
-  const vue = await dossier(lecteurSql(base().db), Number(brut));
+  // Réglage illisible (écriture hors de l'application) : l'envoi manuel est fermé et le dossier reste lisible ; jamais une erreur 500 sur tous les dossiers.
+  const lireReglages = reglagesEnvoiManuel(base().db).then((r) => ({ ...r, illisible: false }), () => ({ arret: false, actif: false, illisible: true }));
+  const [vue, reglages, q] = await Promise.all([dossier(lecteurSql(base().db), Number(brut)), lireReglages, searchParams]);
   if (vue === null) notFound();
+  const refus = typeof q.refus === 'string' ? q.refus : null;
+  const manuel = typeof q.manuel === 'string' ? q.manuel : null;
+  const messagesManuel = MANUEL(typeof q.depart === 'string' ? q.depart : null);
+  const manuelTexte = manuel !== null && Object.hasOwn(messagesManuel, manuel) ? messagesManuel[manuel]! : null;
   const { dossier: d, fils, chronologie } = vue;
   const maintenant = new Date();
   return (
@@ -136,6 +211,9 @@ export default async function Dossier({ params }: { params: Promise<{ id: string
           <EtatDossier d={d} maintenant={maintenant} />
         </div>
       </header>
+
+      {refus !== null && <p className="crm-message-etat etat-echec" role="alert">{Object.hasOwn(REFUS, refus) ? REFUS[refus] : 'Refusé.'}</p>}
+      {manuelTexte !== null && <p className="crm-message-etat etat-envoi" role="status">{manuelTexte}</p>}
 
       <section className="cartes" aria-label="Synthèse du dossier">
         <div className="carte">
@@ -169,7 +247,7 @@ export default async function Dossier({ params }: { params: Promise<{ id: string
                   <span className="code secondaire">{dateParis(e.le)}</span>
                   {'filId' in e && <span className="code secondaire">fil {e.filId}</span>}
                 </div>
-                <Evenement e={e} />
+                <Evenement e={e} dossierId={d.id} />
               </li>
             ))}
           </ol>
@@ -187,6 +265,8 @@ export default async function Dossier({ params }: { params: Promise<{ id: string
           ? <div className="etat-vide"><p>Aucun fil rattaché.</p></div>
           : <Suspense fallback={<Squelette lignes={4} libelle="Lecture des messages dans Gmail" />}><MessagesGmail fils={fils} /></Suspense>}
       </Section>
+
+      <Repondre dossierId={d.id} fils={fils.slice(0, FILS_MAX)} actif={reglages.actif && !reglages.arret} illisible={reglages.illisible} />
     </>
   );
 }

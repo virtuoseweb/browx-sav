@@ -1,0 +1,225 @@
+// Envoi manuel depuis l'application (docs/application.md §3, lot L6) : un message écrit par un membre de l'équipe n'est PAS envoyé par l'application.
+// Ce module (le seul de l'application qui écrit dans Gmail) : (1) garde le texte dans un brouillon Gmail du fil, adressé à la boîte SAV seule
+// et marqué (connectors/gmail-brouillons.ts, LIGNE_MANUEL), (2) enregistre l'intention en base (table envois_manuels : auteur, empreinte du texte,
+// identifiants, jamais le texte). Le module d'écriture unique (jobs/actions.ts) l'envoie au passage suivant, avec les mêmes contrôles qu'un envoi
+// automatique ; l'application ne peut ni envoyer ni demander un envoi : elle ne connaît que drafts.create et drafts.delete (liste blanche,
+// connectors/gmail-brouillons.test.ts). Aucune importation du module d'envoi ni du module d'écriture.
+// Ordre des écritures (C16) : ligne `brouillon_prevu` (intention) → drafts.create → ligne `planifie` avec l'id du brouillon. Création sûrement
+// refusée : `echec` ; ambiguë : `echec` avec `ambigu:…` (le brouillon éventuel est inoffensif : To = la boîte, filtré, jamais envoyé d'ici).
+// Pas de `server-only` ici : le fichier est testé par node --test (lib/envoi-manuel.spec.ts) ; seule la Server Action l'importe.
+import { nouveauMessageId } from '../../connectors/gmail-adresses.ts';
+import { creerBrouillonManuel, empreinteTexte, normaliserTexte, sansNosBrouillons, supprimerBrouillonManuel } from '../../connectors/gmail-brouillons.ts';
+import type { DemandeManuel } from '../../connectors/gmail-brouillons.ts';
+import { ErreurGmail, accessToken } from '../../connectors/gmail.ts';
+import type { FilGmail } from '../../connectors/gmail.ts';
+import { prochainEnvoi } from '../../core/route/calendrier.ts';
+import { nosEnvois } from '../../jobs/entree.ts';
+import { controlerFilManuel } from '../../jobs/envoi-manuel.ts';
+import { envoiAutoEnAttenteDuFil, envoisDuFil, reglagesEnvoiManuel } from '../../store/db.ts';
+import type { Db, ReglagesEnvoiManuel } from '../../store/db.ts';
+import {
+  requeteAnnulerParEquipe, requeteEchecCreationManuel, requeteEnvoiManuel, requeteLierBrouillonManuel, requeteManuelEnAttenteDuFil, requeteReserverEnvoiManuel,
+} from '../../store/envois-manuels.ts';
+import type { LigneEnvoiManuel } from '../../store/envois-manuels.ts';
+import { dossier as vueDossier, lecteurSql } from '../../store/vue-client.ts';
+import { accesGmail, boiteSav, lireFilBrut } from './lecture-directe.ts';
+import type { Lecture } from './lecture-directe.ts';
+
+export const TEXTE_MAX = 5000;
+
+export type CodeRefusManuel =
+  | 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'arret_actif' | 'envoi_manuel_coupe' | 'configuration_absente' | 'dossier_inconnu'
+  | 'fil_hors_dossier' | 'dossier_sans_demandeur' | 'deja_en_attente' | 'gmail_indisponible' | 'fil_refuse' | 'brouillon_non_cree' | 'ligne_changee'
+  | 'ligne_inconnue' | 'plus_annulable' | 'reponse_automatique_en_attente';
+
+export type IssueManuelle =
+  | { issue: 'accepte'; id: number; departAu: number } // departAu : instant (ms) du premier envoi permis, fenêtre d'envoi comprise
+  | { issue: 'refus'; code: CodeRefusManuel; detail: string | null };
+
+type Refus = { issue: 'refus'; code: CodeRefusManuel; detail: string | null };
+const refus = (code: CodeRefusManuel, detail: string | null = null): Refus => ({ issue: 'refus', code, detail });
+
+// Texte saisi : fins de ligne unifiées, normalisé comme à l'empreinte (blancs de fin de ligne et extrêmes retirés, NFC), non vide, 5 000 caractères
+// au plus, aucun caractère de contrôle (hors saut de ligne et tabulation) ni de format (hors ZWJ et ZWNJ, des émojis composés) : le décodeur de Gmail
+// (connectors/gmail.ts, retirerInvisibles) retire les autres à la relecture, l'empreinte ne tiendrait plus ; il garde ZWJ, ZWNJ, les usages privés et
+// les non attribués.
+export function validerTexte(brut: string): { ok: true; texte: string } | { ok: false; code: 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' } {
+  const unifie = brut.replace(/\r\n?/g, '\n');
+  if (/(?![\n\t])\p{Cc}|\p{Cs}|(?![\u200C\u200D])\p{Cf}/u.test(unifie)) return { ok: false, code: 'texte_caracteres' };
+  const texte = normaliserTexte(unifie);
+  if (texte === '') return { ok: false, code: 'texte_vide' };
+  if ([...texte].length > TEXTE_MAX) return { ok: false, code: 'texte_trop_long' };
+  return { ok: true, texte };
+}
+
+export interface DepotEnvoiManuel {
+  reglages(): Promise<ReglagesEnvoiManuel>;
+  dossier(id: number): Promise<{ demandeurHache: string | null; fils: string[] } | null>;
+  nos(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
+  enAttente(filId: string): Promise<boolean>;
+  autoEnAttente(filId: string): Promise<boolean>; // un envoi automatique du fil (planifie, prevu, ambigu) : jamais deux réponses
+  reserver(l: LigneEnvoiManuel): Promise<number | null>; // null : une ligne est déjà en attente sur le fil (index unique)
+  lier(id: number, brouillonId: string): Promise<boolean>;
+  echecCreation(id: number, detail: string): Promise<void>;
+  ligne(id: number): Promise<{ filId: string; dossierId: number | null; statut: string } | null>;
+  annuler(id: number, auteur: string): Promise<{ brouillonId: string | null; empreinte: string } | null>; // null : plus `planifie`
+}
+
+export interface OutilsEnvoiManuel {
+  boite: string;
+  lireFil(filId: string): Promise<Lecture<FilGmail>>;
+  creerBrouillon(d: DemandeManuel): Promise<{ id: string; threadId: string | null }>;
+  supprimerBrouillon(id: string, empreinte: string): Promise<'supprime' | 'absent'>;
+}
+
+export interface DemandeEnvoiManuel {
+  auteur: string; // adresse du membre connecté (déjà vérifiée par la Server Action)
+  dossierId: number;
+  filId: string;
+  texte: string; // saisie brute
+  maintenant?: Date; // l'instant (horloge injectable pour les tests)
+}
+
+// Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Le message ne part que
+// si la fenêtre d'envoi (C2 : jours d'envoi, 10 h 30 à 17 h 30) le permet et si le message de la cliente a 30 minutes au moins ; sinon, au
+// premier passage planifié (11 h ou 16 h) qui le permet.
+export const DELAI_PASSAGE_MS = 3 * 60_000;
+export const departPrevu = (maintenant: Date, recuLe: Date): Date => prochainEnvoi(new Date(maintenant.getTime() + DELAI_PASSAGE_MS), recuLe);
+
+export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiManuel | null, q: DemandeEnvoiManuel): Promise<IssueManuelle> {
+  const t = validerTexte(q.texte);
+  if (!t.ok) return refus(t.code);
+  // Arrêt général et réglage relus côté serveur : l'application n'écrit rien (pas même un brouillon) quand l'envoi manuel est coupé.
+  // Valeur de réglage illisible : fermé (l'envoi manuel est coupé), jamais une erreur 500.
+  const r = await d.reglages().catch(() => ({ arret: false, actif: false }));
+  if (r.arret) return refus('arret_actif');
+  if (!r.actif) return refus('envoi_manuel_coupe');
+  if (o === null) return refus('configuration_absente');
+  // Le fil posté doit appartenir au dossier (une action se poste sans passer par la page), et le dossier doit avoir un demandeur : sans lui,
+  // l'adresse du dernier message n'est comparée à aucune identité (fermé par défaut, comme executerUn).
+  const dossier = await d.dossier(q.dossierId);
+  if (dossier === null) return refus('dossier_inconnu');
+  if (!dossier.fils.includes(q.filId)) return refus('fil_hors_dossier');
+  if (dossier.demandeurHache === null) return refus('dossier_sans_demandeur');
+  if (await d.enAttente(q.filId)) return refus('deja_en_attente');
+  // Jamais deux réponses : un envoi automatique planifié, prévu ou d'issue inconnue sur ce fil passe avant (ou ne se renvoie pas à la main).
+  if (await d.autoEnAttente(q.filId)) return refus('reponse_automatique_en_attente');
+  // Fil relu en direct dans Gmail, sans nos brouillons (un brouillon From = la boîte compterait comme l'équipe) et avec nos envois (table envois).
+  const lu = await o.lireFil(q.filId);
+  if (lu.etat !== 'ok') return refus('gmail_indisponible', lu.raison);
+  const c = controlerFilManuel(sansNosBrouillons(lu.valeur), o.boite, nosEnvois(await d.nos(q.filId)), dossier.demandeurHache, null);
+  if (!c.ok) return refus('fil_refuse', c.raison);
+  const empreinte = empreinteTexte(t.texte);
+  const id = await d.reserver({
+    filId: q.filId, dossierId: q.dossierId, auteur: q.auteur, messageGmail: c.messageGmail, demandeurHache: dossier.demandeurHache, empreinte,
+    messageId: nouveauMessageId(o.boite),
+  });
+  if (id === null) return refus('deja_en_attente');
+  let brouillonId: string;
+  let rendu: { id: string; threadId: string | null };
+  try {
+    rendu = await o.creerBrouillon({ filId: q.filId, messageIdClient: c.idClient, objetOrigine: c.message.objet, texte: t.texte });
+    brouillonId = rendu.id;
+  } catch (e) {
+    // Même règle que jobs/brouillons.ts : coupure, réponse sans id, 5xx ou erreur inconnue = le brouillon existe peut-être ; un 4xx ou un refus
+    // avant l'appel est sûr.
+    const ambigu = !(e instanceof ErreurGmail) || e.code === 'creation_ambigue' || e.statut >= 500;
+    await d.echecCreation(id, `${ambigu ? 'ambigu' : 'refus'}:${e instanceof ErreurGmail ? e.code : 'inconnu'}`);
+    return refus('brouillon_non_cree', ambigu ? 'ambigu' : 'refus');
+  }
+  // Gmail a rangé le brouillon hors du fil (objet ou références non reconnus) : le passage l'annulerait ; refus tout de suite, brouillon retiré.
+  if (rendu.threadId !== null && rendu.threadId !== q.filId) {
+    await d.echecCreation(id, 'refus:brouillon_hors_fil');
+    await o.supprimerBrouillon(brouillonId, empreinte).catch(() => undefined); // inoffensif sinon : To = la boîte, filtré
+    return refus('brouillon_non_cree', 'hors_fil');
+  }
+  if (!(await d.lier(id, brouillonId))) return refus('ligne_changee');
+  return { issue: 'accepte', id, departAu: departPrevu(q.maintenant ?? new Date(), new Date(c.message.date)).getTime() };
+}
+
+export type IssueAnnulation = { issue: 'annule'; brouillonSupprime: boolean } | { issue: 'refus'; code: CodeRefusManuel; detail: string | null };
+
+// Annulation depuis l'application, tant que la ligne est `planifie` (UPDATE … WHERE statut = 'planifie' : le passage qui l'a prise la garde) ;
+// le brouillon est supprimé au mieux (relu d'abord, supprimé seulement s'il est bien le nôtre).
+export async function annulerEnvoiManuel(
+  d: DepotEnvoiManuel, o: OutilsEnvoiManuel | null, q: { auteur: string; dossierId: number; id: number },
+): Promise<IssueAnnulation> {
+  const ligne = await d.ligne(q.id);
+  if (ligne === null || ligne.dossierId !== q.dossierId) return refus('ligne_inconnue');
+  const r = await d.annuler(q.id, q.auteur);
+  if (r === null) return refus('plus_annulable');
+  let brouillonSupprime = false;
+  if (o !== null && r.brouillonId !== null) {
+    try {
+      await o.supprimerBrouillon(r.brouillonId, r.empreinte);
+      brouillonSupprime = true;
+    } catch {
+      // inoffensif : To = la boîte, filtré par sansNosBrouillons, jamais envoyé d'ici
+    }
+  }
+  return { issue: 'annule', brouillonSupprime };
+}
+
+export function depotEnvoiManuelReel(db: Db): DepotEnvoiManuel {
+  return {
+    reglages: () => reglagesEnvoiManuel(db),
+    async dossier(id) {
+      const v = await vueDossier(lecteurSql(db), id);
+      return v === null ? null : { demandeurHache: v.dossier.client, fils: v.fils };
+    },
+    async nos(filId) {
+      return (await envoisDuFil(db, filId)).nos;
+    },
+    async enAttente(filId) {
+      return (await requeteManuelEnAttenteDuFil(db, filId)).length > 0;
+    },
+    autoEnAttente: (filId) => envoiAutoEnAttenteDuFil(db, filId),
+    async reserver(l) {
+      const [r] = await requeteReserverEnvoiManuel(db, l);
+      return r?.id ?? null;
+    },
+    async lier(id, brouillonId) {
+      return (await requeteLierBrouillonManuel(db, id, brouillonId)).length > 0;
+    },
+    async echecCreation(id, detail) {
+      await requeteEchecCreationManuel(db, id, detail);
+    },
+    async ligne(id) {
+      const [r] = await requeteEnvoiManuel(db, id);
+      return r ?? null;
+    },
+    async annuler(id, auteur) {
+      const [r] = await requeteAnnulerParEquipe(db, id, auteur);
+      return r === undefined ? null : { brouillonId: r.brouillonId, empreinte: r.empreinte };
+    },
+  };
+}
+
+// Outils réels : jeton Gmail demandé à la première utilisation ; null si la boîte ou les accès manquent (refus `configuration_absente`).
+export function outilsEnvoiManuelReels(env: Record<string, string | undefined>): OutilsEnvoiManuel | null {
+  const acces = accesGmail(env);
+  const boite = boiteSav(env);
+  if (acces === null || boite === null) return null;
+  let jeton: string | null = null;
+  const config = async () => ({ token: (jeton ??= await accessToken(acces.refreshToken, acces.clientId, acces.clientSecret)), boite });
+  return {
+    boite,
+    lireFil: (id) => lireFilBrut(env, id),
+    async creerBrouillon(d) {
+      return creerBrouillonManuel(await config(), d);
+    },
+    async supprimerBrouillon(id, empreinte) {
+      return supprimerBrouillonManuel(await config(), id, empreinte);
+    },
+  };
+}
+
+// Départ annoncé à l'écran : « le 12/11 à 11 h 07 » (heure de Paris), jamais « dans quelques minutes » quand la fenêtre d'envoi ou l'âge du message de la
+// cliente repoussent le départ. `depart` vient de l'adresse de retour (nombre de ms) : une valeur invalide n'affiche rien.
+export function libelleDepart(depart: string | null): string | null {
+  if (depart === null || !/^\d{10,14}$/.test(depart)) return null;
+  const d = new Date(Number(depart));
+  if (Number.isNaN(d.getTime())) return null;
+  const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', ...o }).format(d);
+  return `le ${f({ day: '2-digit', month: '2-digit' })} à ${f({ hour: '2-digit', minute: '2-digit' }).replace(':', ' h ')}`;
+}

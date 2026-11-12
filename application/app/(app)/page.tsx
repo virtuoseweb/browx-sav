@@ -35,7 +35,7 @@ async function Synthese() {
   const depuis7 = new Date(maintenant.getTime() - 7 * JOUR_MS);
   // Une connexion (lib/base.ts) : les lectures passent l'une après l'autre, Promise.all n'y change rien mais garde le code court.
   const [duJour, [dernier], parRoute, [exceptions], [envoisLus], [alertesLues], ouverts] = await Promise.all([
-    requetePassagesEntre(db, debut, fin), requetePassages(db, null, 1), requeteDecisionsParRoute(db, debut, fin), requeteComptesExceptions(db, depuis7),
+    requetePassagesEntre(db, debut, fin, true), requetePassages(db, null, 1, true), requeteDecisionsParRoute(db, debut, fin), requeteComptesExceptions(db, depuis7),
     requeteComptesEnvois(db, debut, fin), requeteComptesAlertes(db), dossiersOuverts(db, maintenant),
   ]);
   const decisionsDuJour = parRoute.reduce((s, x) => s + x.n, 0);
@@ -150,7 +150,7 @@ async function DerniersPassages() {
               <td data-libelle="Début" className="code">{dateParis(p.debut)}</td>
               <td data-libelle="Statut"><StatutPassageMarqueur statut={p.statut} /></td>
               <td data-libelle="Mode"><ModeMarqueur mode={p.mode} /></td>
-              <td data-libelle="Origine" className="secondaire">{p.planifie ? 'planifié' : 'manuel'}</td>
+              <td data-libelle="Origine" className="secondaire">{p.comptes?.manuels_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
               <td data-libelle="Fils listés" className="nombre">{compte(p.comptes, 'fils_listes')}</td>
               <td data-libelle="Décisions" className="nombre">{compte(p.comptes, 'decisions')}</td>
               <td data-libelle="Exceptions" className="nombre">{compte(p.comptes, 'aujourdhui_exception')}</td>

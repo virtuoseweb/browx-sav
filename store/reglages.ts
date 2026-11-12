@@ -1,4 +1,4 @@
-// Réglages changés depuis l'application (docs/application.md §2, phase 6) : interrupteur, envoi_actif, mode et disjoncteur par flux,
+// Réglages changés depuis l'application (docs/application.md §2, phase 6) : interrupteur, envoi_actif, envoi_manuel_actif (L6), mode et disjoncteur par flux,
 // plafond d'envois par passage, alertes_actives ; et journal des passages lancés. Les valeurs sont validées par les fonctions du moteur
 // (store/db.ts), jamais par une règle recopiée. Chaque changement écrit le réglage, son alerte (disjoncteur) et sa ligne de journal dans
 // une seule transaction. L'application ne fait qu'appeler ces fonctions, après avoir vérifié la session et le rôle.
@@ -9,7 +9,7 @@
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
 import { desc, inArray, sql } from 'drizzle-orm';
 import {
-  FLUX, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
+  FLUX, envoiManuelDeValeur, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
   requeteEcrireParametre, requeteParametre,
 } from './db.ts';
 import type { Db, NouvelleAlerte } from './db.ts';
@@ -27,7 +27,7 @@ export function roleDe(adresse: string | null | undefined, autorisee: boolean, a
   return a !== '' && admins.has(a) ? 'admin' : 'equipe';
 }
 
-export const CLES_SIMPLES = ['interrupteur_arret', 'envoi_actif', 'alertes_actives', 'plafond_envois_passage'] as const;
+export const CLES_SIMPLES = ['interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'plafond_envois_passage'] as const;
 export const CLES_REGLABLES: readonly string[] = [...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`)];
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
 export const MODES_LANCEMENT = MODES_PASSAGE; // ombre, brouillon, envoi : jamais `planifie` (réservé au déclencheur externe)
@@ -51,6 +51,7 @@ const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
 export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
   if (cle === 'envoi_actif') return reglagesDeLignes(FLUX[0]!, brute === null ? [] : lignes(cle, brute)).envoiActif ? 'oui' : 'non';
+  if (cle === 'envoi_manuel_actif') return envoiManuelDeValeur(brute) ? 'oui' : 'non';
   if (cle === 'alertes_actives') return reglagesAlertesDeLignes(brute === null ? [] : lignes(cle, brute)).actives ? 'oui' : 'non';
   if (cle === 'plafond_envois_passage') return String(plafondDeValeur(brute));
   const flux = cle.replace(/^(mode|disjoncteur)_/, '');
@@ -75,7 +76,7 @@ export function validerReglage(cle: string, valeur: string): string {
 // Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
-  if (cle === 'envoi_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
+  if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
   if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart';
   if (cle.startsWith('disjoncteur_')) return apres === 'ouvert' ? 'arret' : 'depart';
   if (cle === 'plafond_envois_passage') {
@@ -156,6 +157,17 @@ export async function journaliserLancement(db: Db, d: { auteur: string; role: Ro
   if (d.role !== 'admin') throw new RefusReglage('reserve_admin');
   if (!(MODES_LANCEMENT as readonly string[]).includes(d.mode)) throw new RefusReglage('valeur_invalide');
   const [l] = await db.insert(journalReglages).values({ auteur, cle: CLE_LANCEMENT, avant: null, apres: d.mode, motif: 'demande' })
+    .returning({ id: journalReglages.id });
+  return l!.id;
+}
+
+// Passage lancé par l'envoi manuel d'un membre de l'équipe (lot L6) : toujours le passage `manuels` (réconciliation et envois manuels seulement : il ne
+// décide aucun fil et n'avance aucun curseur, jobs/passage.ts), donc permis à toute adresse autorisée ; `avant` = « envoi_manuel » le distingue d'un
+// lancement de l'administration, `apres` = « manuels ».
+// À trancher par Simon : le lancement par un non-admin, limité à ce mode et à ce motif.
+export async function journaliserLancementManuel(db: Db, d: { auteur: string }): Promise<number> {
+  const auteur = exigerAuteur(d.auteur);
+  const [l] = await db.insert(journalReglages).values({ auteur, cle: CLE_LANCEMENT, avant: 'envoi_manuel', apres: 'manuels', motif: 'demande' })
     .returning({ id: journalReglages.id });
   return l!.id;
 }

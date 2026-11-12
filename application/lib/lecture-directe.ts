@@ -8,6 +8,7 @@
 // une page ouverte ; au-delà, « indisponible » (delai). Pas de `server-only` ici : le fichier est testé par node --test
 // (lib/lecture-directe.spec.ts) ; seules les pages, composants serveur, l'importent.
 import { ErreurGmail, accessToken, getThread } from '../../connectors/gmail.ts';
+import type { FilGmail } from '../../connectors/gmail.ts';
 import { ErreurAuthShopify, ErreurShopify, commandesDuClient, ficheDeCommande, obtenirJeton } from '../../connectors/shopify.ts';
 import type { CommandeShopify, ConfigShopify, FicheCommandeShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
@@ -51,6 +52,9 @@ export function accesGmail(env: Env): { refreshToken: string; clientId: string; 
   const v = toutes(env, ['GOOGLE_REFRESH_TOKEN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'] as const);
   return v && { refreshToken: v.GOOGLE_REFRESH_TOKEN, clientId: v.GOOGLE_CLIENT_ID, clientSecret: v.GOOGLE_CLIENT_SECRET };
 }
+
+// Boîte SAV (adresse de l'expéditeur : celle du jeton Gmail), nécessaire à l'envoi manuel ; absente ou au modèle : null.
+export const boiteSav = (env: Env): string | null => valeur(env, 'SAV_MAILBOX');
 
 const nonConfigure: Indisponible = { etat: 'indisponible', raison: 'non_configure', code: null };
 
@@ -114,6 +118,14 @@ export async function lireFils(env: Env, filIds: string[], o: Options = {}): Pro
       nonLus: filIds.length - lus.length,
     };
   }, o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// Fil brut (en-têtes, Message-ID, Reply-To compris) pour les contrôles de l'envoi manuel (jobs/envoi-manuel.ts) : lecture seule, rien n'est gardé.
+// Lecture bornée comme les autres (jeton refusé ou fil illisible : indisponible, jamais un message d'erreur).
+export async function lireFilBrut(env: Env, filId: string, o: Options = {}): Promise<Lecture<FilGmail>> {
+  const acces = accesGmail(env);
+  if (acces === null) return nonConfigure;
+  return borner(async () => getThread(await accessToken(acces.refreshToken, acces.clientId, acces.clientSecret), filId), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 
 // ---------- Shopify : fiche client et fiche commande ----------

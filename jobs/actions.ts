@@ -1,6 +1,8 @@
 // Module d'écriture unique (docs/application.md phase 3, docs/routage.md §4 bis, C1, C2, C10, C14, C16, §6) : SEUL module autorisé à
 // écrire dehors (liste blanche, jobs/passage.test.ts) : messages.send de Gmail (connectors/gmail-envoi.ts) et CreateSupportRequest de
-// Futurlog (connectors/futurlog-support.ts). Ni le passage ni le mode brouillon n'envoient rien eux-mêmes.
+// Futurlog (connectors/futurlog-support.ts), plus drafts.delete du brouillon d'un envoi manuel une fois le message parti (connectors/
+// gmail-brouillons.ts, supprimerBrouillonManuel : un brouillon dont To est la boîte, relu avant, jamais un message). Ni le passage ni le
+// mode brouillon n'envoient rien eux-mêmes.
 // Trois temps, tous sous le verrou du passage :
 //  1. Planification, à la décision (apresDecision) : mode effectif `envoi` (store/db.ts, modeEffectif), message non bloqué, jamais en
 //     rejeu : une ligne envois `planifie` (au_plus_tot = sortie.envoiAuPlusTot), rien n'est écrit dehors. Un ticket F1 est ouvert avant
@@ -28,6 +30,14 @@
 // s'écrivent dans une seule transaction. Seules exceptions à la règle : `nouveau_message`, que le message arrivé fait revoir au passage suivant, et
 // le refus de limite de Gmail, qui laisse la ligne `planifie` (rien n'est parti, elle repart au passage suivant ; jobs/veille.ts alerte si elle attend).
 // Journal : id de fil haché, codes courts.
+// Envois manuels (lot L6, docs/application.md §3) : un message écrit dans l'application par un membre de l'équipe n'est pas envoyé par
+// l'application ; il est gardé dans un brouillon Gmail marqué (connectors/gmail-brouillons.ts, LIGNE_MANUEL) et enregistré comme intention
+// (table envois_manuels, jamais le texte). `traiterManuels`, au début de tout passage non rejeu QUEL QUE SOIT son mode, après la
+// réconciliation des envois et avant les envois automatiques : réconcilie les lignes `prevu` ou `ambigu`, clôt les lignes orphelines
+// (`brouillon_prevu` sans brouillon), puis envoie chaque ligne `planifie`, les plus anciennes d'abord, avec les mêmes contrôles qu'un envoi
+// automatique (brouillon relu, fil relu, destinataire, fenêtre C2, plafond C14 partagé) sauf ceux des décisions automatiques : mode du
+// passage, mode du flux, disjoncteur (un message manuel est une décision humaine, hors flux) ; `envoi_manuel_actif` et l'arrêt s'appliquent.
+// `prevu` avant l'appel (C16) ; jamais de renvoi d'une issue ambiguë. Exception du fil à la clé `manuel:<Message-ID>`, motifs `manuel_<raison>`.
 // Courrier interne (4e section, diffusion) : alertes et récapitulatif vers l'équipe, par le même module, jamais vers un client.
 // Modèles (lot L5a) : le contenu est relu à chaque rendu par la source `modeles` (version active en base, sinon fichier : store/modeles.ts),
 // à la planification comme juste avant l'envoi ; une version en base invalide lève ErreurModele (rendu impossible, comme un fichier
@@ -37,8 +47,9 @@ import type { Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import { hmac } from '../core/hachage.ts';
-import { empreinteTexte, sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
-import { destinataireDe, envoyerCourrier, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
+import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
+import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
+import { envoyerCourrier, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
 import type { Courrier, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
 import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
@@ -49,13 +60,19 @@ import type { ConfigFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, commandeParNom, obtenirJeton } from '../connectors/shopify.ts';
 import type { ConfigShopify } from '../connectors/shopify.ts';
 import { cleErreurLecture, estFormulaire, estRebond, estReponseAutomatique, hacherId } from '../eval/extract.ts';
+import { destinataireDe } from '../connectors/gmail-adresses.ts';
 import {
   erreurCourte, fluxDeDecision, hacherDemandeur, lirePlafondEnvois, reglagesAvantEcriture, requeteAnnulerEnvoi, requeteEnvoisAReconcilier,
   requeteEnvoisDus, requeteDecisionsSansLigne, requeteIssueEnvoi, requeteIssueTicket, requeteMarquerPrevu, requetePlanifierEnvoi, requeteRendrePlanifie, requeteReporterEnvoi, requeteReserverTicket, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail,
   enregistrerDecision, ecrireDecision, envoisDuFil, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
-import type { StatutEnvoi } from '../store/schema.ts';
+import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
+import type { IssueManuel } from '../store/envois-manuels.ts';
+import type { StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
+import { reglagesEnvoiManuel } from '../store/db.ts';
+import type { ReglagesEnvoiManuel } from '../store/db.ts';
+import { controlerFilManuel } from './envoi-manuel.ts';
 import { analyserFil, estAdresseBrowX, estNotreEnvoi, exceptionHorsRouteur, nosEnvois } from './entree.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
@@ -119,6 +136,7 @@ export interface DepotEcriture {
   dus(maintenant: Date): Promise<LigneDue[]>;
   reglages(flux: string): Promise<ReglagesEcriture>; // relus à chaque appel, jamais gardés
   nosDuFil(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
+  manuelEnAttente?(filId: string): Promise<boolean>; // lot L6 : une ligne d'envoi manuel (brouillon_prevu, planifie, prevu) attend sur le fil ; absent : non
   marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string): Promise<boolean>; // modeleEmpreinte : contenu du modèle rendu
   rendrePlanifie(id: number): Promise<void>; // refus certain de Google avant tout envoi : `prevu` redevient `planifie`, sans report
   annuler(id: number, detail: string): Promise<void>;
@@ -145,6 +163,45 @@ export interface OutilsEcriture {
   attendre(ms: number): Promise<void>; // attente d'un quota Gmail avant un nouvel essai d'envoi
 }
 
+// Ligne d'envoi manuel `planifie` (store/envois-manuels.ts) : jamais le texte, qui vit dans le brouillon `brouillonId`.
+export interface LigneManuelle {
+  id: number;
+  filId: string;
+  messageGmail: string; // message client auquel on répond, lu par l'application à l'écriture
+  demandeurHache: string; // destinataire attendu
+  brouillonId: string | null;
+  empreinte: string; // HMAC à clé du texte sans la ligne marqueur
+  messageId: string; // Message-ID choisi par nous, avant l'appel (C16)
+  creeLe: Date;
+}
+
+export interface LigneManuelleAReconcilier {
+  id: number;
+  filId: string;
+  statut: StatutEnvoiManuel;
+  messageId: string;
+  demandeurHache: string;
+}
+
+// Accès à la base pour les envois manuels ; implémenté par depotManuelReel, remplacé par un faux dans les tests.
+export interface DepotManuel {
+  reglages(): Promise<ReglagesEnvoiManuel>; // relus à chaque appel, jamais gardés
+  planifies(): Promise<LigneManuelle[]>; // `planifie`, les plus anciens d'abord
+  marquerPrevu(id: number): Promise<boolean>; // C16 : avant l'appel ; false : la ligne n'est plus `planifie` (annulée par l'équipe)
+  rendrePlanifie(id: number): Promise<void>; // refus de limite de débit : rien n'est parti
+  annulerEtException(id: number, detail: string, e: ExceptionEnvoi): Promise<void>; // une seule transaction
+  issue(id: number, issue: IssueManuel, depuis?: readonly StatutEnvoiManuel[]): Promise<void>;
+  issueEtException(id: number, issue: IssueManuel, e: ExceptionEnvoi, depuis?: readonly StatutEnvoiManuel[]): Promise<void>; // une seule transaction
+  aReconcilier(depuis: Date): Promise<LigneManuelleAReconcilier[]>; // `prevu` et `ambigu`
+  orphelins(avant: Date): Promise<{ id: number; filId: string; messageId: string; demandeurHache: string }[]>; // `brouillon_prevu` jamais liée à un brouillon
+  cloreOrpheline(id: number, e: ExceptionEnvoi): Promise<void>; // `echec` (ambigu:intention_sans_resultat) et exception, une seule transaction
+}
+
+export interface OutilsManuel {
+  lireBrouillon(id: string): Promise<BrouillonLu | null>; // drafts.get ; null : absent
+  supprimerBrouillon(id: string, empreinte: string): Promise<'supprime' | 'absent'>; // drafts.delete après relecture (gmail-brouillons.ts)
+}
+
 export interface OptionsEcriture {
   depot: DepotEcriture;
   outils: OutilsEcriture;
@@ -153,6 +210,7 @@ export interface OptionsEcriture {
   passageMode: 'ombre' | 'brouillon' | 'envoi'; // plafond du passage : sous un passage hors envoi, rien n'est exécuté
   journal?: (ligne: string) => void;
   modeles?: SourceModeles; // branchement réel : store/modeles.ts (base, sinon fichier) ; absent : fichiers seuls
+  manuel?: { depot: DepotManuel; outils: OutilsManuel }; // envois manuels (lot L6) ; absent : `traiterManuels` ne fait rien (le branchement réel le pose toujours)
 }
 
 // Mode envoi de bout en bout : arrêt coupé, envoi actif, flux en envoi, disjoncteur fermé (store/db.ts, reglagesAvantEcriture).
@@ -171,6 +229,7 @@ export interface Ecriture {
   comptes: Record<string, number>;
   apresDecision(c: ContexteDecision): Promise<void>;
   reconcilier(): Promise<void>;
+  traiterManuels(): Promise<void>; // envois manuels : tout passage non rejeu, quel que soit son mode (lot L6)
   executerDus(): Promise<void>;
 }
 
@@ -338,6 +397,26 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     compter('exception_envoi');
   }
 
+  // Limite de débit ou quota de Google (Simon, 2026-11-11) : refus certain, rien n'est parti ; la ligne redevient planifie (rendre). Un
+  // Retry-After au-delà de l'attente de quota annonce une reprise à l'heure (limite d'envoi quotidienne de Google, en 429) : jamais attendu.
+  // Rend 'reessayer' (attente faite, REESSAIS_ENVOI_MAX au plus pour tout le passage) ou 'coupe' (limite quotidienne, ou encore refusé :
+  // le passage coupe ses envois, la ligne et les suivantes repartent au passage suivant).
+  async function limiteGmail(e: unknown, filId: string, code: string, rendre: () => Promise<void>): Promise<'reessayer' | 'coupe'> {
+    await rendre();
+    const attente = (e as ErreurGmail).attenteMs ?? reessais.attenteQuotaMs;
+    const quotidien = estQuotaJournalier(e) || attente > reessais.attenteQuotaMs;
+    if (quotidien || attentesQuota >= REESSAIS_ENVOI_MAX) {
+      coupe = true;
+      compter(quotidien ? 'envoi_quota_journalier' : 'envoi_quota_epuise');
+      journal(`fil ${hacherId(filId)} : envoi ${code} refusé par la limite de Gmail, passage coupé (${erreurCourte(e)})`);
+      return 'coupe';
+    }
+    attentesQuota++;
+    compter('envoi_quota_attente');
+    await o.outils.attendre(attente);
+    return 'reessayer';
+  }
+
   async function executerUn(l: LigneDue, instant: Date): Promise<void> {
     const code = l.codeMessage;
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` (le message arrivé fait revoir le fil au passage suivant).
@@ -440,6 +519,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // T1 : jamais après 16 h 30, ni un autre jour que sa décision (l'enlèvement est passé : « aujourd'hui » serait faux).
     if (code === 'T1' && (!memeJourParis(maintenant, l.auPlusTot) || minutesDansLaJournee(maintenant) > ENLEVEMENT_AU_PLUS_TARD_MIN)) return annuler('t1_apres_enlevement');
     if (!envoiPermis(maintenant, new Date(message.date), code === 'T1')) return void compter('envoi_report_fenetre'); // A0, sans compteur
+    // Jamais deux réponses (lot L6) : une ligne d'envoi manuel en attente sur le fil passe avant. Si elle part, ce message-ci est annulé au passage
+    // suivant (le fil est devenu humain) ; si elle est annulée ou refusée, celui-ci repart. Lu juste avant l'intention.
+    if (await o.depot.manuelEnAttente?.(l.filId)) return void compter('envoi_manuel_en_attente');
     // C16 : l'intention est écrite AVANT l'appel.
     if (!(await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele))) return void compter('envoi_deja_pris');
     let envoye: { id: string };
@@ -452,19 +534,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       // Débit : attente puis nouvel essai, REESSAIS_ENVOI_MAX au plus ; encore refusé, ou limite quotidienne (attendre n'y change rien) :
       // le passage coupe ses envois, la ligne et les suivantes repartent au passage suivant, les plus anciennes d'abord.
       if (estQuotaJournalier(e) || estLimiteDeDebitEnvoi(e)) {
-        await o.depot.rendrePlanifie(l.id);
-        // Un Retry-After au-delà de l'attente de quota annonce une reprise à l'heure (limite d'envoi quotidienne de Google, en 429) : jamais attendu.
-        const attente = (e as ErreurGmail).attenteMs ?? reessais.attenteQuotaMs;
-        const quotidien = estQuotaJournalier(e) || attente > reessais.attenteQuotaMs;
-        if (quotidien || attentesQuota >= REESSAIS_ENVOI_MAX) {
-          coupe = true;
-          compter(quotidien ? 'envoi_quota_journalier' : 'envoi_quota_epuise');
-          journal(`fil ${hacherId(l.filId)} : envoi ${code} refusé par la limite de Gmail, passage coupé (${erreurCourte(e)})`);
-          return;
-        }
-        attentesQuota++;
-        compter('envoi_quota_attente');
-        await o.outils.attendre(attente);
+        if (await limiteGmail(e, l.filId, code, () => o.depot.rendrePlanifie(l.id)) === 'coupe') return;
         return executerUn(l, instant); // tout est relu : fil, destinataire, réglages, fenêtre
       }
       const sur = e instanceof ErreurGmail && e.code !== 'envoi_ambigu'; // refus de Google (4xx) ou refus avant l'appel : rien n'est parti
@@ -497,6 +567,164 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         break;
       }
       await executerUn(l, instant);
+    }
+  }
+
+  // --- 3 bis. Envois manuels (lot L6) ---
+
+  // Exception du fil d'une ligne manuelle : clé `manuel:<Message-ID>` (unique par ligne), motif court `manuel_<raison>`.
+  const exceptionManuelle = (l: Pick<LigneManuelle, 'filId' | 'messageId' | 'demandeurHache'>, raison: string, urgente = false, regle = '§6 envoi manuel'): ExceptionEnvoi =>
+    ({ cle: `manuel:${l.messageId}`, filId: l.filId, motif: `manuel_${raison.split(':')[0]}`, regle, urgente, demandeurHache: l.demandeurHache });
+
+  async function executerUnManuel(m: NonNullable<OptionsEcriture['manuel']>, l: LigneManuelle, instant: Date): Promise<void> {
+    // Annulation sans envoi : toujours avec exception (l'équipe relit, le message qu'elle a écrit ne part pas), dans une seule transaction.
+    const annuler = async (detail: string): Promise<void> => {
+      await m.depot.annulerEtException(l.id, detail, exceptionManuelle(l, detail));
+      compter('exception_envoi');
+      compter('manuel_annule');
+      journal(`fil ${hacherId(l.filId)} : envoi manuel annulé (${detail})`);
+    };
+    // Arrêt et réglage relus ; jamais le mode du passage, le mode du flux ni le disjoncteur (décisions automatiques seulement).
+    const ouvert = async (): Promise<boolean> => {
+      const r = await m.depot.reglages();
+      if (r.arret) {
+        coupe = true;
+        compter('manuel_arret');
+        return false;
+      }
+      if (!r.actif) compter('manuel_envoi_coupe');
+      return r.actif;
+    };
+    const veillerFilCoupe = async (): Promise<void> => {
+      let fil: FilGmail;
+      try {
+        fil = await o.outils.lireFil(l.filId);
+      } catch (e) {
+        if (arretGmail(e)) throw e;
+        compter('manuel_lecture_fil_en_echec');
+        return;
+      }
+      const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail);
+      if (!c.ok && (c.raison === 'nouveau_message' || c.raison === 'reponse_deja_partie')) await annuler(c.raison);
+    };
+    // Une ligne trop ancienne ne part plus (envoi manuel coupé pendant des jours, puis rouvert) : l'équipe relit.
+    if (instant.getTime() - l.creeLe.getTime() > ENVOI_PERIME_JOURS * JOUR_MS) return annuler('envoi_perime');
+    if (!(await ouvert())) {
+      // Envoi manuel COUPÉ (pas l'arrêt) : la ligne attend, mais le routeur ne décide pas ce fil tant qu'elle existe (filsManuels). Un nouveau message
+      // de la cliente ne doit donc pas rester sans signal jusqu'à la péremption : le fil est relu, et si quelque chose est arrivé, la ligne est
+      // annulée avec exception (l'équipe relit). Lecture en échec : la ligne attend.
+      if (!coupe) await veillerFilCoupe();
+      return;
+    }
+    // Le texte est relu dans le brouillon : présent, marqueur, un seul destinataire (la boîte), sans copie, rangé dans le fil, texte inchangé.
+    if (l.brouillonId === null) return annuler('brouillon_absent');
+    let brouillon: BrouillonLu | null;
+    try {
+      brouillon = await m.outils.lireBrouillon(l.brouillonId);
+    } catch (e) {
+      if (arretGmail(e)) throw e;
+      compter('manuel_lecture_brouillon_en_echec'); // reste planifie : relu au passage suivant
+      journal(`fil ${hacherId(l.filId)} : lecture du brouillon manuel en échec (${cleErreurLecture(e)})`);
+      return;
+    }
+    if (brouillon === null) return annuler('brouillon_absent');
+    const texte = texteDuManuel(brouillon);
+    if (texte === null) return annuler('brouillon_sans_marqueur');
+    if (brouillon.a.length !== 1 || brouillon.a[0]!.adresse !== o.boite.toLowerCase() || brouillon.entetes.cc || brouillon.entetes.bcc) return annuler('brouillon_destinataire');
+    if (brouillon.threadId !== l.filId) return annuler('brouillon_hors_fil');
+    if (empreinteTexte(texte) !== l.empreinte) return annuler('brouillon_modifie');
+    // Fil relu (C4), destinataire relu et même demandeur, rebond, réponse automatique : mêmes contrôles que executerUn (jobs/envoi-manuel.ts).
+    let fil: FilGmail;
+    try {
+      fil = await o.outils.lireFil(l.filId);
+    } catch (e) {
+      if (arretGmail(e)) throw e;
+      compter('manuel_lecture_fil_en_echec'); // reste planifie
+      journal(`fil ${hacherId(l.filId)} : relecture en échec (${cleErreurLecture(e)})`);
+      return;
+    }
+    const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail);
+    if (!c.ok) return annuler(c.raison);
+    // Fenêtre d'envoi (C2) à l'instant même : hors fenêtre, la ligne attend (sans compteur de report, comme A0).
+    if (!envoiPermis(o.outils.horloge(), new Date(c.message.date), false)) return void compter('manuel_report_fenetre');
+    // Juste avant l'appel : réglages relus, puis l'intention (C16) AVANT messages.send.
+    if (!(await ouvert())) return;
+    if (!(await m.depot.marquerPrevu(l.id))) return void compter('manuel_deja_pris');
+    let envoye: { id: string };
+    try {
+      envoye = await o.outils.envoyer({
+        filId: l.filId, destinataire: c.destinataire, messageId: l.messageId, messageIdClient: c.idClient, objetOrigine: c.message.objet, texte, pieces: [],
+      });
+    } catch (e) {
+      if (estQuotaJournalier(e) || estLimiteDeDebitEnvoi(e)) {
+        if (await limiteGmail(e, l.filId, 'manuel', () => m.depot.rendrePlanifie(l.id)) === 'coupe') return;
+        return executerUnManuel(m, l, instant); // tout est relu : brouillon, fil, destinataire, réglages, fenêtre
+      }
+      const sur = e instanceof ErreurGmail && e.code !== 'envoi_ambigu'; // refus de Google (4xx) ou refus avant l'appel : rien n'est parti
+      const detail = `${sur ? 'refus' : 'ambigu'}:${e instanceof ErreurGmail ? e.code : erreurCourte(e)}`.slice(0, 200);
+      if (!sur) coupe = true; // partie sans réponse sûre : plus aucun envoi dans ce passage
+      await m.depot.issueEtException(
+        l.id, { statut: sur ? 'echec' : 'ambigu', detail },
+        sur ? exceptionManuelle(l, 'envoi_refuse') : exceptionManuelle(l, 'ecriture_ambigue_jamais_de_renvoi', true, '§6 Gmail ambigu'),
+      );
+      compter('exception_envoi');
+      compter(sur ? 'manuel_echec' : 'manuel_ambigu');
+      journal(`fil ${hacherId(l.filId)} : envoi manuel ${sur ? 'refusé' : 'ambigu, jamais renvoyé'} (${detail})`);
+      if (sur && arretGmail(e)) throw e;
+      return;
+    }
+    await m.depot.issue(l.id, { statut: 'envoye', gmailMessageId: envoye.id });
+    reels++;
+    compter('manuel_envoye');
+    // Le message est parti : le brouillon n'a plus d'objet. Échec de suppression : inoffensif (To = la boîte, filtré, jamais envoyé d'ici).
+    try {
+      await m.outils.supprimerBrouillon(l.brouillonId, l.empreinte);
+      compter('manuel_brouillon_supprime');
+    } catch {
+      compter('manuel_brouillon_non_supprime');
+    }
+  }
+
+  // Réconciliation des lignes manuelles puis clôture des orphelines, puis envoi des `planifie` : au début de tout passage non rejeu.
+  async function traiterManuels(): Promise<void> {
+    const m = o.manuel;
+    if (m === undefined) return;
+    const maintenant = o.outils.horloge();
+    for (const l of await m.depot.aReconcilier(new Date(maintenant.getTime() - FENETRE_RECONCILIATION_JOURS * JOUR_MS))) {
+      let fil: FilGmail;
+      try {
+        fil = await o.outils.lireFil(l.filId);
+      } catch (e) {
+        if (arretGmail(e)) throw e;
+        compter('manuel_reconciliation_lecture_en_echec');
+        continue;
+      }
+      const trouve = trouverEnvoi(fil, l.messageId);
+      if (trouve !== null) {
+        await m.depot.issue(l.id, { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id }, ['prevu', 'ambigu']);
+        compter('manuel_reconcilie');
+      } else if (l.statut === 'prevu') {
+        // Intention sans résultat (processus coupé) : parti peut-être, jamais renvoyé.
+        await m.depot.issueEtException(l.id, { statut: 'ambigu', detail: 'intention_sans_resultat' }, exceptionManuelle(l, 'ecriture_ambigue_jamais_de_renvoi', true, '§6 processus coupé'), ['prevu']);
+        compter('exception_envoi');
+        compter('manuel_prevu_sans_resultat');
+      } else compter('manuel_ambigu_non_retrouve');
+    }
+    // `brouillon_prevu` jamais liée à un brouillon (l'application est morte entre l'intention et drafts.create) : sans cette clôture, l'index
+    // unique bloquerait le fil pour toujours. Un brouillon éventuel est inoffensif (To = la boîte, filtré, jamais envoyé).
+    for (const l of await m.depot.orphelins(new Date(maintenant.getTime() - MANUEL_ORPHELIN_MINUTES * 60_000))) {
+      await m.depot.cloreOrpheline(l.id, exceptionManuelle(l, 'creation_sans_resultat', false, '§6 processus coupé'));
+      compter('exception_envoi');
+      compter('manuel_orphelin_clos');
+    }
+    const instant = o.outils.horloge();
+    for (const l of await m.depot.planifies()) {
+      if (coupe) break;
+      if (reels >= o.plafond) {
+        compter('manuel_plafond_atteint'); // C14 partagé avec les envois automatiques : le reste attend le passage suivant
+        break;
+      }
+      await executerUnManuel(m, l, instant);
     }
   }
 
@@ -551,7 +779,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
-  return { comptes, apresDecision: planifier, reconcilier, executerDus };
+  return { comptes, apresDecision: planifier, reconcilier, traiterManuels, executerDus };
 }
 
 // --- Branchement réel ---
@@ -568,6 +796,9 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     reglages: (flux) => reglagesAvantEcriture(db, flux),
     async nosDuFil(filId) {
       return (await envoisDuFil(db, filId)).nos;
+    },
+    async manuelEnAttente(filId) {
+      return (await requeteManuelEnAttenteDuFil(db, filId)).length > 0;
     },
     async marquerPrevu(id, empreinte, modeleEmpreinte) {
       return (await requeteMarquerPrevu(db, id, empreinte, modeleEmpreinte)).length > 0;
@@ -624,6 +855,44 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
   };
 }
 
+// Envois manuels : requêtes de store/envois-manuels.ts ; issue et exception dans une seule transaction (comme depotReel).
+export function depotManuelReel(db: Db, passageId: number, versionRouteur: string): DepotManuel {
+  return {
+    reglages: () => reglagesEnvoiManuel(db),
+    async planifies() {
+      return (await requeteManuelsPlanifies(db)) as LigneManuelle[];
+    },
+    async marquerPrevu(id) {
+      return (await requeteMarquerManuelPrevu(db, id)).length > 0;
+    },
+    async rendrePlanifie(id) {
+      await requeteRendrePlanifieManuel(db, id);
+    },
+    // L'exception ne s'écrit que si la ligne a vraiment changé (UPDATE gardé par statut) : une ligne que l'équipe a annulée entre-temps ne laisse
+    // pas d'alerte sur un message retiré exprès.
+    async annulerEtException(id, detail, e) {
+      await db.transaction(async (tx) => {
+        if ((await requeteAnnulerParPassage(tx, id, detail)).length > 0) await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
+      });
+    },
+    async issue(id, issue, depuis) {
+      await requeteIssueManuel(db, id, issue, depuis);
+    },
+    async issueEtException(id, issue, e, depuis) {
+      await db.transaction(async (tx) => {
+        if ((await requeteIssueManuel(tx, id, issue, depuis)).length > 0) await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
+      });
+    },
+    aReconcilier: (depuis) => requeteManuelsAReconcilier(db, depuis),
+    orphelins: (avant) => requeteManuelsOrphelins(db, avant),
+    async cloreOrpheline(id, e) {
+      await db.transaction(async (tx) => {
+        if ((await requeteCloreOrpheline(tx, id)).length > 0) await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
+      });
+    },
+  };
+}
+
 export interface AccesEcriture {
   boite: string;
   refreshToken: string;
@@ -642,6 +911,13 @@ export async function ecritureReelle(
   return creerEcriture({
     depot: depotReel(db, passage.passageId, passage.versionRouteur), boite: a.boite, plafond: await lirePlafondEnvois(db), passageMode, journal,
     modeles: sourceModelesReelle(db),
+    manuel: {
+      depot: depotManuelReel(db, passage.passageId, passage.versionRouteur),
+      outils: {
+        lireBrouillon: (id) => lireBrouillon({ token, boite: a.boite }, id),
+        supprimerBrouillon: (id, empreinte) => supprimerBrouillonManuel({ token, boite: a.boite }, id, empreinte),
+      },
+    },
     outils: {
       lireFil: (id) => getThread(token, id).then(sansNosBrouillons),
       envoyer: (d) => envoyerMessage({ token, boite: a.boite }, d),

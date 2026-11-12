@@ -60,7 +60,7 @@ Vue (`store/vue-client.ts`, lectures seules, aucun appel externe, aucune colonne
 
 Phase 6, état (lot L3, 2026-11-12) : page `/reglages` et lancement d'un passage, sur `store/reglages.ts` (migration 0012, additive : tables
 `journal_reglages` et `etats_futurlog`).
-- Réglages modifiables : `interrupteur_arret`, `envoi_actif`, `alertes_actives`, `plafond_envois_passage`, `mode_<flux>` et `disjoncteur_<flux>`
+- Réglages modifiables : `interrupteur_arret`, `envoi_actif`, `envoi_manuel_actif` (lot L6), `alertes_actives`, `plafond_envois_passage`, `mode_<flux>` et `disjoncteur_<flux>`
   (flux_1 à flux_4 et `precision`) ; `mode_cron` reste en lecture. Chaque valeur est validée par la fonction du moteur qui la lit (`store/db.ts`) ;
   le réglage, sa ligne de journal (auteur, quand, avant, après, motif) et, pour un disjoncteur, son alerte (`disjoncteur_ouvert_manuel` ou
   `disjoncteur_ferme`, qui fait repartir la fenêtre du disjoncteur automatique) s'écrivent dans une seule transaction, sous un verrou par clé.
@@ -75,7 +75,7 @@ Phase 6, état (lot L3, 2026-11-12) : page `/reglages` et lancement d'un passage
   (motif `verifications_8_4_declarees` au journal, comme `--accord-simon` de `jobs/disjoncteur.ts`). Rôle, confirmation et case sont revérifiés
   côté serveur dans chaque Server Action (session relue).
 - Lancer un passage (`application/lib/declencheur.ts`, seul module du dépôt qui appelle `actions/workflows`, garde racine
-  `application/lib/declencheur.test.ts`) : admin seulement, mode `ombre`, `brouillon` ou `envoi` (jamais `planifie`), corps
+  `application/lib/declencheur.test.ts`) : admin seulement, mode `ombre`, `brouillon` ou `envoi` (jamais `planifie` ni `manuels`, réservé à l'envoi manuel), corps
   `{"ref":"main","inputs":{"mode":…,"force":"true"}}`. Intention journalisée avant l'appel (`passage_lance`, motif `demande`), issue après : 204
   `accepte`, autre 4xx `refus_HTTP_n`, 5xx, délai (10 s) ou réseau `ambigu`, jamais relancé d'office. Sans `GITHUB_JETON_DECLENCHEUR` : bouton
   désactivé avec la raison.
@@ -166,6 +166,44 @@ historique.
 - **Un client, plusieurs adresses** : deux adresses d'un même client sont reliées par le client Shopify de leurs commandes.
 - **Actions CRM** (Simon, 2026-11-11) : envoyer depuis l'application un message manuel hors flux (écrit par un membre de l'équipe, jamais
   par l'IA) ; lancer un flux à la demande. Chaque action est journalisée (qui, quand, quoi).
+  - **Envoi manuel, fait (lot L6, 2026-11-12, décision de Simon : « par le prochain passage »).** Le formulaire « Répondre » de la page
+    dossier n'envoie rien : l'application écrit le message dans un **brouillon Gmail marqué** du fil (To = From = la boîte SAV, jamais la
+    cliente ; première ligne `LIGNE_MANUEL`, `connectors/gmail-brouillons.ts`), enregistre l'intention dans `envois_manuels` (migration 0014 :
+    auteur, empreinte HMAC du texte, identifiants, statut ; **jamais le texte**, qui attend l'accord de traitement) et lance un passage
+    **« manuels seulement »** (mode `manuels` de `passage.yml`, `force` ; §6). Le module d'écriture unique (`jobs/actions.ts`, `traiterManuels`) envoie la ligne au début de tout passage non
+    rejeu, quel que soit son mode, avec les contrôles d'un envoi automatique : brouillon relu (marqueur, To = la boîte, fil, empreinte du
+    texte), fil relu (aucun message depuis celui auquel on répond : sinon annulé avec exception, l'équipe relit), destinataire relu et même
+    demandeur que le dossier, fenêtre d'envoi C2, plafond C14 partagé, `prevu` avant l'appel (C16), issue ambiguë jamais renvoyée. Une
+    seule ligne en attente par fil (index unique partiel). Le mode du passage, le mode du flux et le disjoncteur ne s'appliquent pas
+    (décision humaine, hors flux) ; l'interrupteur d'arrêt et le réglage `envoi_manuel_actif` (absent = coupé, ouvrir : administration,
+    couper : toute adresse autorisée) s'appliquent. Annulation depuis la page tant que la ligne est `planifie`. Le routeur ne décide pas
+    un fil qui a une ligne en attente (compte `message_manuel_en_attente`, curseur retenu pour le relire). La chronologie montre statut,
+    auteur, date, motif d'annulation. Variables : `SAV_MAILBOX` et les accès Google de l'application ; le jeton `gmail.modify` de
+    `scripts/gmail-authorize.mjs` suffit (un jeton en lecture seule fait refuser avec `brouillon_non_cree`). L'application n'appelle que la
+    lecture, `drafts.create` et `drafts.delete`, jamais `messages.send`.
+    **Passage manuels et suivi** : la ligne `passages` porte `manuels_seulement` dès son ouverture. La veille (`passage_manquant`), le
+    disjoncteur (2 passages de suite en échec classifieur) et la carte « Dernier passage » l'écartent : il ne lit ni ne décide aucun fil.
+    Le groupe de concurrence de `passage.yml` est distinct pour `manuels`, sinon GitHub remplace le run planifié en attente par le dernier
+    manuels mis en file. **À trancher par Simon** : un envoi manuel `ambigu` ne bloque ni une nouvelle demande de l'application ni le routeur
+    (contrairement à l'automatique), alors que le message peut être arrivé avec retard dans Gmail : deux réponses possibles. Il faut fixer
+    la durée du blocage et qui le lève.
+    **Jamais deux réponses à la même cliente** (relecture du lot) : l'application refuse (`reponse_automatique_en_attente`) un message sur
+    un fil qui a un envoi automatique planifié, prévu ou d'issue inconnue ; le contrôle du fil (application et passage) refuse aussi quand un
+    de NOS envois, automatiques compris, est parti après le message de la cliente (`reponse_deja_partie`, annulé avec exception au passage) ;
+    `executerUn` laisse attendre un envoi automatique tant qu'une ligne manuelle attend sur le fil (compte `envoi_manuel_en_attente`), puis
+    il est annulé (`nouveau_message`) si le message manuel est parti. Envoi manuel coupé : la ligne attend, mais le fil est relu à chaque
+    passage ; un message arrivé ou une réponse automatique partie l'annule avec exception (compte `manuel_annule`). Une exception n'est écrite que
+    si la ligne a vraiment changé (une ligne que l'équipe vient d'annuler ne laisse aucune alerte). Brouillon rangé hors du fil par Gmail : refusé
+    tout de suite, brouillon supprimé. Réglage illisible : envoi manuel fermé, la page du dossier reste lisible. Texte : ZWJ et ZWNJ (émojis
+    composés) acceptés, comme le décodeur de Gmail ; les autres caractères de contrôle ou de format sont refusés. Après l'envoi de la demande,
+    l'écran annonce l'heure de départ réelle (fenêtre d'envoi C2 et âge de 30 minutes du message de la cliente), pas « dans quelques minutes ».
+  - **Reste à faire** : « flux lancé à la demande » pour un fil précis (re-décision d'un fil) ; pièces jointes dans un message manuel ;
+    texte chiffré. **À trancher par Simon** : lancement d'un passage `manuels` par une adresse non administratrice (le lot le permet, journalisé
+    `envoi_manuel` dans `journal_reglages`) ; péremption d'une ligne manuelle (3 jours, comme les envois automatiques).
+    **Même risque, pour le bouton existant « Lancer un passage » (non corrigé ici), à trancher avant d'ouvrir un flux en envoi** : un passage
+    lancé en `ombre` ou en `brouillon` décide, donc consomme, tous les fils nouveaux de la boîte et avance le curseur ; quand `mode_cron` sera
+    `envoi`, ces fils seraient `deja_decide` au passage planifié suivant et ne recevraient jamais de réponse automatique. Sans effet tant que
+    les flux sont en ombre. Le passage lancé par « Répondre » n'a pas ce défaut : il ne décide aucun fil.
 
 ## 3 ter. Module « Marketing et pilotage » (option, Simon, 2026-11-11)
 
@@ -268,6 +306,16 @@ porte d'entrée, l'API `workflow_dispatch` du dépôt :
 - **Manuel, depuis l'application** (phase 6) : bouton « Lancer un passage », mode choisi (ombre, brouillon, envoi), lancé tout de suite
   (`force`). L'appel part du serveur de l'application, jamais du navigateur. Le mode envoi n'écrit rien tant que `envoi_actif`, le mode
   du flux et le disjoncteur ne l'autorisent pas en base ; l'application demande une confirmation et journalise qui a lancé quoi.
+  Le formulaire « Répondre » d'un dossier (lot L6, §3) lance un passage **`manuels`** (`force`), sans confirmation (le message est déjà
+  écrit) : la ligne `journal_reglages` porte `avant` = `envoi_manuel`, `apres` = `manuels`, l'auteur et l'issue de l'appel. Sans jeton, ou si
+  GitHub n'a pas accepté, le message attend le prochain passage planifié (message affiché en conséquence). Le bouton « Lancer un passage » des
+  réglages n'offre pas `manuels`.
+- **Passage `manuels`** (`node jobs/passage.ts --mode manuels`, ou l'entrée `mode` de `passage.yml`) : même verrou, même interrupteur d'arrêt,
+  mêmes migrations ; ligne `passages` en mode `ombre`, `planifie` faux, compte `manuels_seulement` = 1 ; puis réconciliation des envois tentés et
+  envois manuels (`jobs/actions.ts`, `traiterManuels`), et la clôture ordinaire (statut, disjoncteur calculé, alertes diffusées). Il ne fait rien
+  d'autre : aucune liste de fils, aucun routage ni classifieur, aucun curseur avancé, aucun état Futurlog, aucun envoi automatique dû, aucun
+  contrôle du disjoncteur avant envois (il ne protège que les envois automatiques). Hors filtre horaire, jamais en rejeu. Il laisse donc les fils
+  nouveaux de la boîte au passage planifié suivant, qui les décide dans le mode alors en vigueur.
 
 Jeton : un jeton GitHub à grain fin, limité au dépôt `browx-sav`, permission « Actions : lecture et écriture » seule (il ne peut ni lire
 ni modifier le code). Le même jeton sert au cron externe et à l'application (variable d'environnement côté serveur). Il ne passe jamais
@@ -324,6 +372,12 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
   `jobs/actions.ts`), qui relisent la session et le rôle ; règles dans `store/reglages.ts`. Variables serveur : `ADRESSES_ADMIN` (même format
   que `ADRESSES_AUTORISEES`, vide = personne, un admin doit aussi être autorisé) et `GITHUB_JETON_DECLENCHEUR` (jeton du §6), jamais
   `NEXT_PUBLIC_`.
+- **Envoi manuel** (lot L6) : `app/(app)/dossiers/[id]/commandes-envoi-manuel.ts` (Server Actions `repondre` et `annuler`, session revérifiée), règles
+  dans `application/lib/envoi-manuel.ts` (texte de 5 000 caractères au plus, sans caractère de contrôle ; arrêt et `envoi_manuel_actif` relus ;
+  fil relu en direct dans Gmail ; contrôle partagé avec le passage : `jobs/envoi-manuel.ts`). Variable en plus : `SAV_MAILBOX`, avec le jeton Google `gmail.modify`
+  déjà utilisé par le passage. Liste blanche des écritures Gmail (`connectors/gmail-brouillons.test.ts`) : `drafts.create` et `drafts.delete` depuis ce seul
+  module applicatif, `messages.send` dans `connectors/gmail-envoi.ts` importé par `jobs/actions.ts` seul. Build : sous un worktree dont
+  `node_modules` est un lien hors du dépôt, Turbopack refuse la racine ; `next build --webpack` passe.
 - **Base** : une seule connexion par serveur, `ouvrir` de `store/db.ts`, gardée sur `globalThis` (`application/lib/base.ts`, `server-only`).
   `max: 1` : les lectures d'une page passent l'une après l'autre. `DATABASE_URL` côté serveur seulement. Next lit les `.env*` de
   `application/` seulement : le `.env` racine (Neon) n'est jamais chargé par l'application.

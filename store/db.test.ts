@@ -462,6 +462,8 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     await demarrerPassage(faux as never, 'envoi', true);
     await demarrerPassage(faux as never, 'envoi');
     assert.deepEqual(valeurs.map((v) => v.planifie), [true, false]);
+    await demarrerPassage(faux as never, 'ombre', false, { manuels_seulement: 1 });
+    assert.deepEqual(valeurs.map((v) => v.comptes), [undefined, undefined, { manuels_seulement: 1 }], 'le marqueur manuels est écrit à l\'ouverture');
   });
 
   it('ticket : réservation prevu avant l\'appel, reprise d\'un ticket echec seulement ; issue seulement depuis prevu', () => {
@@ -783,9 +785,9 @@ describe('alertes, disjoncteur et récapitulatif (phase 4)', () => {
     assert.match(jour.sql, /"decisions"\."decide_le" < \$2 and not/);
   });
 
-  it('passages : hors rejeu (comptes->>rejeu), les plus récents d\'abord, bornés', () => {
+  it('passages : hors rejeu et hors manuels (comptes->>rejeu, ->>manuels_seulement), les plus récents d\'abord, bornés', () => {
     const q = requetePassagesDepuis(db, new Date('2026-11-09T00:00:00Z'), 6).toSQL();
-    assert.match(q.sql, /"passages"\."debut" >= \$1 and "passages"\."comptes"->>'rejeu' is null\) order by "passages"\."id" desc limit \$2$/);
+    assert.match(q.sql, /"passages"\."debut" >= \$1 and "passages"\."comptes"->>'rejeu' is null and "passages"\."comptes"->>'manuels_seulement' is null\) order by "passages"\."id" desc limit \$2$/);
   });
 
   it('récapitulatif : chaque lecture du jour ne sélectionne qu\'un statut, un type ou un id, jamais une colonne client', () => {

@@ -1,0 +1,55 @@
+// Contrôle du fil d'un envoi manuel (lot L6, docs/application.md §3) : une seule fonction pure, appelée par l'application AU MOMENT D'ÉCRIRE le
+// message (elle cherche le dernier message client) et par le passage (jobs/actions.ts) JUSTE AVANT l'envoi (elle vérifie que le message client
+// auquel on répond est toujours le dernier). Mêmes contrôles qu'un envoi automatique (executerUn) : message présent, aucun message de
+// l'équipe arrivé depuis (C4) ni aucun de nos envois, automatiques compris (jamais deux réponses), destinataire relu dans le fil (jamais notre boîte, un no-reply ni une adresse invalide) et même demandeur que
+// le dossier, fil retenu par analyserFil (ni rebond, ni réponse automatique, ni fil écarté), dernier message client inchangé, rebond, Message-ID.
+// Aucune lecture ni écriture : le fil est fourni, déjà filtré de nos brouillons (sansNosBrouillons) ; `nos` = nos envois du fil (store/db.ts).
+// « Fil humain » (docs/application.md §3) : un envoi manuel rend lui-même le fil humain pour le routeur ; le test est donc « aucun message de
+// l'équipe après le dernier message client » (C4), pas f.humain : l'équipe peut répondre de nouveau quand la cliente a écrit une autre fois.
+import { destinataireDe } from '../connectors/gmail-adresses.ts';
+import { ErreurGmail } from '../connectors/gmail.ts';
+import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
+import { estFormulaire, estRebond } from '../eval/extract.ts';
+import { hacherDemandeur } from '../store/db.ts';
+import { analyserFil, estAdresseBrowX, estNotreEnvoi } from './entree.ts';
+import type { NosEnvois } from './entree.ts';
+
+export type FilManuel =
+  | { ok: true; message: MessageGmail; messageGmail: string; destinataire: string; idClient: string }
+  | { ok: false; raison: string }; // code court : `fil_<écart>`, `nouveau_message`, `destinataire_refuse:<code>`, …
+
+export function controlerFilManuel(
+  fil: FilGmail, boite: string, nos: NosEnvois, demandeurHache: string | null, messageGmail: string | null,
+): FilManuel {
+  const refus = (raison: string): FilManuel => ({ ok: false, raison });
+  const analyse = analyserFil(fil, boite, nos);
+  // Écriture à l'application : le message client est celui que retient analyserFil (dernier message client de l'unité).
+  if (messageGmail === null) {
+    if (analyse.type !== 'retenu') return refus(`fil_${analyse.raison}`);
+    messageGmail = analyse.fil.dernierMessage;
+  }
+  const i = fil.messages.findIndex((m) => m.id === messageGmail);
+  if (i < 0) return refus('message_introuvable');
+  const message = fil.messages[i]!;
+  const depuis = fil.messages.slice(i + 1);
+  // Jamais deux réponses à la même cliente : un envoi de notre part après ce message, NOS ENVOIS AUTOMATIQUES COMPRIS (nosDuFil), est déjà
+  // une réponse (relecture du lot L6 : sans cela, une réponse automatique partie entre-temps laissait partir le message manuel aussi).
+  if (depuis.some((m) => estNotreEnvoi(m, nos))) return refus('reponse_deja_partie');
+  // L'équipe ensuite, comme analyserFil (deLEquipe) : un message de l'équipe, même automatique, rend le fil humain.
+  if (depuis.some((m) => estAdresseBrowX(m.de.adresse, boite) || m.labelIds.includes('SENT'))) return refus('nouveau_message');
+  let destinataire: string;
+  try {
+    destinataire = destinataireDe(message, boite, estFormulaire(message), (a) => estAdresseBrowX(a, boite));
+  } catch (e) {
+    return refus(`destinataire_refuse:${e instanceof ErreurGmail ? e.code : 'inconnu'}`);
+  }
+  // Fermé par défaut : sans demandeur haché, l'adresse du dernier message n'est comparée à aucune identité.
+  if (demandeurHache === null) return refus('destinataire_non_verifie');
+  if (hacherDemandeur(destinataire) !== demandeurHache) return refus('destinataire_change');
+  if (analyse.type !== 'retenu') return refus(`fil_${analyse.raison}`);
+  if (analyse.fil.dernierMessage !== messageGmail) return refus('nouveau_message');
+  if (depuis.some((m) => estRebond(m))) return refus('rebond');
+  const idClient = message.entetes['message-id']?.trim();
+  if (!idClient) return refus('message_id_client_absent');
+  return { ok: true, message, messageGmail, destinataire, idClient };
+}
