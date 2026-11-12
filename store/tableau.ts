@@ -1,0 +1,320 @@
+// Lectures de l'application, phase 5 (docs/application.md §2) : tableau de bord, passages, file des e-mails, exceptions, alertes.
+// Base seule, aucun appel externe, aucune écriture, aucun texte client : identifiants, codes, comptes, dates. L'application appelle ces
+// fonctions sans réécrire leurs règles ; celles du moteur viennent de store/db.ts et store/dossiers.ts (rejeu, flux d'une décision,
+// réglages, inactivité d'un dossier), jamais recopiées.
+//
+// « En exception » : la route du jour (`route_aujourdhui`) vaut `exception`, c'est-à-dire ce qui arrive aujourd'hui dans la file de
+// l'équipe. Elle comprend les exceptions du routeur (route `exception`), celles écrites par jobs/actions.ts (même route), et les
+// décisions bloquées aujourd'hui (T2 : route `flux_1_C`, route du jour `exception` ; « merci » tant que CLOS_ACTIF vaut false).
+// Le récapitulatif (jobs/recapitulatif.ts) compte, lui, la route seule : l'écart est voulu, il est suivi (docs/application.md §7).
+import { and, desc, eq, gt, gte, inArray, isNull, lt, not, like, or, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { instantParis, partiesParis } from '../core/route/calendrier.ts';
+import { ROUTES } from '../core/route/types.ts';
+import type { CodeMessage, Route } from '../core/route/types.ts';
+import {
+  FLUX, FLUX_DU_CODE, SUFFIXE_VERSION_REJEU, etatsDisjoncteurDeLignes, fluxDeDecision, interrupteurDeValeur, lireModeCron, lirePlafondEnvois,
+  modesFluxDeLignes, reglagesDeLignes, requeteEtatsDisjoncteur, requeteModesFlux, requeteReglagesAvantEcriture,
+} from './db.ts';
+import type { Db, EtatDisjoncteur } from './db.ts';
+import { estClos } from './dossiers.ts';
+import { alertes, decisions, dossiers, envois, passages } from './schema.ts';
+import type { ModePassage, StatutEnvoi, StatutPassage, TypeAlerte } from './schema.ts';
+
+type Lecture = Pick<Db, 'select'>;
+
+const JOUR_MS = 86_400_000;
+export const PAR_PAGE = 50;
+
+// --- Périodes ---
+
+// Jour de Paris de l'instant : [minuit, minuit suivant). Même calcul que jourDeParis (jobs/recapitulatif.ts), qui ne s'importe pas ici :
+// ce module importe jobs/actions.ts, le seul qui écrit dehors.
+export function jourDeParis(instant: Date): { debut: Date; fin: Date } {
+  const p = partiesParis(instant);
+  const suivant = new Date(Date.UTC(p.annee, p.mois - 1, p.jour + 1));
+  return {
+    debut: instantParis(p.annee, p.mois, p.jour, 0, 0),
+    fin: instantParis(suivant.getUTCFullYear(), suivant.getUTCMonth() + 1, suivant.getUTCDate(), 0, 0),
+  };
+}
+
+export const PERIODES = ['jour', '7j', '30j', 'tout'] as const;
+export type Periode = (typeof PERIODES)[number];
+
+// Début de la période (null : depuis toujours). « 7j » : les 7 derniers jours glissants, comme la carte du tableau de bord.
+export function debutDePeriode(periode: Periode, maintenant: Date): Date | null {
+  if (periode === 'jour') return jourDeParis(maintenant).debut;
+  if (periode === '7j') return new Date(maintenant.getTime() - 7 * JOUR_MS);
+  if (periode === '30j') return new Date(maintenant.getTime() - 30 * JOUR_MS);
+  return null;
+}
+
+// --- Rejeu : jamais un cas ni un passage du service ---
+
+// Version d'une décision de rejeu : suffixe SUFFIXE_VERSION_REJEU (store/db.ts) ; `%` et `_` du suffixe échappés pour LIKE.
+export const MOTIF_VERSION_REJEU = `%${SUFFIXE_VERSION_REJEU.replace(/[\\%_]/g, '\\$&')}`;
+const decisionHorsRejeu = not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU));
+// Un passage de rejeu porte le compte `rejeu` (jobs/passage.ts) : même filtre que requetePassagesDepuis (store/db.ts).
+const passageHorsRejeu = sql`${passages.comptes}->>'rejeu' is null`;
+
+// --- Passages ---
+
+export interface PassageLu {
+  id: number;
+  debut: Date;
+  fin: Date | null;
+  statut: StatutPassage;
+  mode: ModePassage;
+  planifie: boolean;
+  comptes: Record<string, number> | null;
+  erreur: string | null;
+}
+
+const colonnesPassage = {
+  id: passages.id, debut: passages.debut, fin: passages.fin, statut: passages.statut, mode: passages.mode, planifie: passages.planifie,
+  comptes: passages.comptes, erreur: passages.erreur,
+};
+
+// Passages hors rejeu, les plus récents d'abord, par page : `avant` est l'id du dernier passage de la page précédente (clé primaire).
+export function requetePassages(db: Lecture, avant: number | null, limite: number) {
+  return db.select(colonnesPassage).from(passages)
+    .where(and(passageHorsRejeu, avant === null ? undefined : lt(passages.id, avant))).orderBy(desc(passages.id)).limit(limite);
+}
+
+// Passages démarrés dans [debut, fin), hors rejeu.
+export function requetePassagesEntre(db: Lecture, debut: Date, fin: Date) {
+  return db.select(colonnesPassage).from(passages)
+    .where(and(passageHorsRejeu, gte(passages.debut, debut), lt(passages.debut, fin))).orderBy(desc(passages.id));
+}
+
+// Un passage par son id, rejeu compris (la page le signale : ses comptes portent `rejeu`).
+export async function passage(db: Lecture, id: number): Promise<PassageLu | null> {
+  return (await db.select(colonnesPassage).from(passages).where(eq(passages.id, id)))[0] ?? null;
+}
+
+// --- Décisions : file des e-mails, exceptions, décisions d'un passage ---
+
+// Prédicat SQL du flux d'une décision, dérivé de fluxDeDecision (store/db.ts) sur toutes les routes et tous les codes : une route dont
+// le flux est celui-là, ou une route sans flux propre (modele_brow_x) avec un code de ce flux. Aucune liste écrite à la main.
+export const CODES_MESSAGE = Object.keys(FLUX_DU_CODE) as CodeMessage[];
+export function partiesDuFlux(flux: string): { routes: Route[]; parCode: { route: Route; codes: CodeMessage[] }[] } {
+  const routes = ROUTES.filter((r) => CODES_MESSAGE.every((c) => fluxDeDecision({ route: r, codeMessage: c }) === flux) && fluxDeDecision({ route: r }) === flux);
+  const parCode = ROUTES.filter((r) => !routes.includes(r))
+    .map((r) => ({ route: r, codes: CODES_MESSAGE.filter((c) => fluxDeDecision({ route: r, codeMessage: c }) === flux) }))
+    .filter((x) => x.codes.length > 0);
+  return { routes, parCode };
+}
+
+export function conditionFlux(flux: string): SQL {
+  if (!FLUX.includes(flux)) throw new Error('flux inconnu');
+  const { routes, parCode } = partiesDuFlux(flux);
+  return or(
+    routes.length > 0 ? inArray(decisions.route, routes) : undefined,
+    ...parCode.map((x) => and(eq(decisions.route, x.route), inArray(decisions.codeMessage, x.codes))),
+  ) ?? sql`false`;
+}
+
+export const enException = eq(decisions.routeAujourdhui, 'exception');
+
+export interface FiltresFile {
+  depuis: Date | null;
+  flux: string | null; // clé de FLUX
+  route: Route | null;
+  exception: boolean; // route du jour = exception
+  urgente: boolean;
+}
+
+export const SANS_FILTRE: FiltresFile = { depuis: null, flux: null, route: null, exception: false, urgente: false };
+
+export interface LigneFile {
+  id: number;
+  passageId: number;
+  decideLe: Date;
+  filId: string;
+  intentionA: string | null;
+  intentionB: string | null;
+  route: Route;
+  routeAujourdhui: Route;
+  motif: string;
+  regle: string;
+  urgente: boolean;
+  codeMessage: CodeMessage | null;
+  modele: string | null;
+  dossierId: number | null;
+  envoi: StatutEnvoi | null; // statut du dernier envoi de la décision, s'il existe
+}
+
+// Dernier envoi de la décision, en sous-requête : une décision n'a qu'une ligne de file même si elle a plusieurs envois. Noms qualifiés
+// écrits en clair : dans une liste de colonnes, drizzle rend ${'${'}colonne} sans sa table, et "id" désignerait alors celui de l'envoi.
+const dernierEnvoi = sql<StatutEnvoi | null>`(select "envois"."statut" from "envois" where "envois"."decision_id" = "decisions"."id" order by "envois"."id" desc limit 1)`;
+
+const colonnesFile = {
+  id: decisions.id, passageId: decisions.passageId, decideLe: decisions.decideLe, filId: decisions.filId, intentionA: decisions.intentionA,
+  intentionB: decisions.intentionB, route: decisions.route, routeAujourdhui: decisions.routeAujourdhui, motif: decisions.motif, regle: decisions.regle,
+  urgente: decisions.urgente, codeMessage: decisions.codeMessage, modele: decisions.modele, dossierId: decisions.dossierId, envoi: dernierEnvoi,
+};
+
+export function conditionsFile(f: FiltresFile): SQL | undefined {
+  return and(
+    decisionHorsRejeu,
+    f.depuis === null ? undefined : gte(decisions.decideLe, f.depuis),
+    f.flux === null ? undefined : conditionFlux(f.flux),
+    f.route === null ? undefined : eq(decisions.route, f.route),
+    f.exception ? enException : undefined,
+    f.urgente ? eq(decisions.urgente, true) : undefined,
+  );
+}
+
+// Ordre des listes : decide_le décroissant, l'id ne fait que départager. Une décision redécidée (requeteDecision, store/db.ts) garde son
+// id et prend decide_le = now() : elle remonte en tête, l'id seul la laisserait au rang de sa première écriture. Le curseur est l'id de
+// la dernière ligne de la page précédente ; sa clé de tri est relue en base (decide_le à la microseconde, qu'une Date JS arrondirait à
+// la milliseconde en sautant des lignes). Un id absent rend une page vide.
+const apresLaLigne = (avant: number) =>
+  sql`(${decisions.decideLe}, ${decisions.id}) < (select "c"."decide_le", "c"."id" from "decisions" "c" where "c"."id" = ${avant})`;
+
+// File des e-mails : décisions hors rejeu, les plus récentes d'abord, par page.
+export function requeteFile(db: Lecture, f: FiltresFile, avant: number | null, limite: number) {
+  return db.select(colonnesFile).from(decisions)
+    .where(and(conditionsFile(f), avant === null ? undefined : apresLaLigne(avant))).orderBy(desc(decisions.decideLe), desc(decisions.id)).limit(limite);
+}
+
+// Exceptions (route du jour) depuis `depuis`, urgentes d'abord, puis les plus récentes ; même curseur, avec l'urgence en tête de clé.
+export function requeteExceptions(db: Lecture, depuis: Date | null, avant: number | null, limite: number) {
+  return db.select(colonnesFile).from(decisions)
+    .where(and(
+      conditionsFile({ ...SANS_FILTRE, depuis, exception: true }),
+      avant === null
+        ? undefined
+        : sql`(${decisions.urgente}, ${decisions.decideLe}, ${decisions.id}) < (select "c"."urgente", "c"."decide_le", "c"."id" from "decisions" "c" where "c"."id" = ${avant})`,
+    )).orderBy(desc(decisions.urgente), desc(decisions.decideLe), desc(decisions.id)).limit(limite);
+}
+
+// Décisions d'un passage, dans l'ordre d'écriture, rejeu compris (un passage de rejeu n'a que des décisions de rejeu), par page : un
+// rejeu de 30 jours en compte des centaines. `apres` est l'id de la dernière décision de la page précédente.
+export function requeteDecisionsDuPassage(db: Lecture, passageId: number, apres: number | null, limite: number) {
+  return db.select(colonnesFile).from(decisions)
+    .where(and(eq(decisions.passageId, passageId), apres === null ? undefined : gt(decisions.id, apres))).orderBy(decisions.id).limit(limite);
+}
+
+// Décisions de [debut, fin) par route, hors rejeu.
+export function requeteDecisionsParRoute(db: Lecture, debut: Date, fin: Date) {
+  return db.select({ route: decisions.route, n: sql<number>`count(*)`.mapWith(Number) }).from(decisions)
+    .where(and(decisionHorsRejeu, gte(decisions.decideLe, debut), lt(decisions.decideLe, fin))).groupBy(decisions.route).orderBy(decisions.route);
+}
+
+// Exceptions depuis `depuis` (même condition que requeteExceptions) : total et urgentes.
+export function requeteComptesExceptions(db: Lecture, depuis: Date) {
+  return db.select({
+    total: sql<number>`count(*)`.mapWith(Number),
+    urgentes: sql<number>`count(*) filter (where "decisions"."urgente")`.mapWith(Number),
+  }).from(decisions).where(conditionsFile({ ...SANS_FILTRE, depuis, exception: true }));
+}
+
+// --- Envois ---
+
+// Envois planifiés en attente (toutes dates : ils partiront à un prochain passage) et partis dans [debut, fin). La fenêtre est dans la
+// clause (colonnes typées), jamais une Date dans du SQL brut.
+export function requeteComptesEnvois(db: Lecture, debut: Date, fin: Date) {
+  return db.select({
+    planifies: sql<number>`count(*) filter (where "envois"."statut" = 'planifie')`.mapWith(Number),
+    partis: sql<number>`count(*) filter (where "envois"."statut" = 'envoye')`.mapWith(Number),
+  }).from(envois).where(or(eq(envois.statut, 'planifie'), and(eq(envois.statut, 'envoye'), gte(envois.envoyeLe, debut), lt(envois.envoyeLe, fin))));
+}
+
+// --- Alertes ---
+
+export interface AlerteListee {
+  id: number;
+  type: TypeAlerte;
+  flux: string | null;
+  detail: string;
+  creeLe: Date;
+  envoyeeLe: Date | null;
+  acquitteeLe: Date | null;
+}
+
+const colonnesAlerte = {
+  id: alertes.id, type: alertes.type, flux: alertes.flux, detail: alertes.detail, creeLe: alertes.creeLe, envoyeeLe: alertes.envoyeeLe, acquitteeLe: alertes.acquitteeLe,
+};
+
+// Alertes, les plus récentes d'abord, par page ; `nonAcquittees` : celles que l'équipe n'a pas acquittées.
+export function requeteAlertes(db: Lecture, nonAcquittees: boolean, avant: number | null, limite: number) {
+  return db.select(colonnesAlerte).from(alertes)
+    .where(and(nonAcquittees ? isNull(alertes.acquitteeLe) : undefined, avant === null ? undefined : lt(alertes.id, avant))).orderBy(desc(alertes.id)).limit(limite);
+}
+
+export function requeteComptesAlertes(db: Lecture) {
+  return db.select({ nonAcquittees: sql<number>`count(*)`.mapWith(Number) }).from(alertes).where(isNull(alertes.acquitteeLe));
+}
+
+// --- Dossiers ouverts ---
+
+// Ouvert : ni clos, ni inactif selon estClos (store/dossiers.ts). La clôture par inactivité n'est écrite qu'au rattachement suivant :
+// les dossiers sans `clos_le` sont relus et estClos tranche, sans redire sa règle en SQL.
+export async function dossiersOuverts(db: Lecture, maintenant: Date): Promise<number> {
+  const lignes = await db.select({
+    id: dossiers.id, demandeurHache: dossiers.demandeurHache, commande: dossiers.commande, flux: dossiers.flux, etat: dossiers.etat,
+    ouvertLe: dossiers.ouvertLe, majLe: dossiers.majLe, closLe: dossiers.closLe,
+  }).from(dossiers).where(isNull(dossiers.closLe));
+  return lignes.filter((d) => !estClos(d, maintenant)).length;
+}
+
+// --- Réglages, en lecture ---
+// Chaque réglage est calculé par la fonction du moteur (absent = position sûre). Une valeur inconnue fait échouer le moteur : elle est
+// rendue « illisible » avec son message, jamais remplacée par une position supposée, et sans cacher les autres réglages.
+
+export type Lu<T> = { valeur: T } | { illisible: string };
+
+function lu<T>(calcul: () => T): Lu<T> {
+  try {
+    return { valeur: calcul() };
+  } catch (e) {
+    return { illisible: e instanceof Error ? e.message : 'valeur illisible' };
+  }
+}
+
+async function luAsync<T>(calcul: () => Promise<T>): Promise<Lu<T>> {
+  try {
+    return { valeur: await calcul() };
+  } catch (e) {
+    return { illisible: e instanceof Error ? e.message : 'valeur illisible' };
+  }
+}
+
+// Clés lues par reglagesDeLignes (store/db.ts) ; store/tableau.test.ts vérifie que le moteur les lit bien sous ces noms.
+export const CLE_INTERRUPTEUR_LUE = 'interrupteur_arret';
+export const CLE_ENVOI_ACTIF_LUE = 'envoi_actif';
+
+export interface ReglagesLus {
+  arret: Lu<boolean>;
+  envoiActif: Lu<boolean>;
+  plafond: Lu<number>;
+  modeCron: Lu<ModePassage>;
+  flux: { flux: string; mode: Lu<ModePassage>; disjoncteur: Lu<EtatDisjoncteur> }[];
+}
+
+export function reglagesDeLignesLues(lignes: { cle: string; valeur: string }[]): Omit<ReglagesLus, 'plafond' | 'modeCron'> {
+  const seule = (cle: string) => lignes.filter((l) => l.cle === cle);
+  return {
+    arret: lu(() => interrupteurDeValeur(seule(CLE_INTERRUPTEUR_LUE)[0]?.valeur ?? null)),
+    envoiActif: lu(() => reglagesDeLignes(FLUX[0]!, seule(CLE_ENVOI_ACTIF_LUE)).envoiActif),
+    flux: FLUX.map((f) => ({
+      flux: f,
+      mode: lu(() => modesFluxDeLignes(seule(`mode_${f}`))[f]!),
+      disjoncteur: lu(() => etatsDisjoncteurDeLignes(seule(`disjoncteur_${f}`))[f]!),
+    })),
+  };
+}
+
+// Interrupteur et envoi_actif (requête des réglages avant écriture), modes et disjoncteurs de tous les flux : une seule requête.
+export function requeteReglagesLus(db: Lecture) {
+  return requeteReglagesAvantEcriture(db, FLUX[0]!).union(requeteModesFlux(db)).union(requeteEtatsDisjoncteur(db));
+}
+
+export async function reglages(db: Db): Promise<ReglagesLus> {
+  const lignes = await requeteReglagesLus(db);
+  const plafond = await luAsync(() => lirePlafondEnvois(db));
+  const modeCron = await luAsync(() => lireModeCron(db));
+  return { ...reglagesDeLignesLues(lignes), plafond, modeCron };
+}

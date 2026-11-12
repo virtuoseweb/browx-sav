@@ -80,6 +80,12 @@ a:active, a:visited { color: var(--link-deep); }
 .caption-mono { font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: uppercase; }
 .code { font-family: var(--police-mono); font-size: 13px; line-height: 20px; letter-spacing: 0; }
 .secondaire { color: var(--body); }
+.marge-nulle { margin: 0; }
+.masque { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rangee { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.section { display: grid; gap: var(--e-3); }
+.entete-section { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-4); }
+.ariane { font-size: 14px; }
 
 /* Coquille (§7) : barre du haut 56 px, menu latéral 240 px */
 .coquille { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: 56px 1fr; min-height: 100vh; }
@@ -107,10 +113,11 @@ a:active, a:visited { color: var(--link-deep); }
 .bouton {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--e-2); height: 32px; padding: 0 var(--e-3);
   border-radius: var(--r-sm); font: inherit; font-weight: 500; letter-spacing: -0.28px; cursor: pointer;
-  transition: background-color 120ms, border-color 120ms;
+  transition: background-color 120ms, border-color 120ms, opacity 120ms;
 }
 .bouton-principal { background: var(--ink); color: var(--on-ink); border: 1px solid var(--ink); }
-.bouton-principal:hover { background: #2e2e2e; }
+/* Survol (§8) : seules la couleur et l'opacité changent ; l'encre reste l'encre, éclaircie par l'opacité (texte blanc toujours au-dessus de 4,5:1). */
+.bouton-principal:hover { opacity: 0.88; }
 .bouton-secondaire { background: var(--canvas); color: var(--ink); border: 1px solid var(--hairline); }
 .bouton-secondaire:hover { border-color: var(--hairline-strong); }
 .bouton-grand { height: 40px; width: 100%; }
@@ -119,11 +126,41 @@ a:active, a:visited { color: var(--link-deep); }
   background: var(--canvas); color: var(--ink); width: 100%;
 }
 .champ:hover { border-color: var(--hairline-strong); }
+.champ-filtre { height: 32px; width: auto; min-width: 160px; }
+
+/* Filtres de liste (§7, champ de 32 px) : paramètres d'URL, une action principale (Filtrer) */
+.filtres { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--e-3); }
+.filtre { display: grid; gap: var(--e-1); }
+.filtre-case { display: inline-flex; align-items: center; gap: var(--e-2); height: 32px; cursor: pointer; }
+.filtre-case input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+
+/* Onglets (§5 : rayon 6 px, jamais de pilule) et pagination */
+.onglets { display: flex; flex-wrap: wrap; gap: var(--e-1); }
+.onglet {
+  display: inline-flex; align-items: center; height: 32px; padding: 0 var(--e-3); border-radius: var(--r-sm); color: var(--body);
+  border: 1px solid transparent; transition: background-color 120ms, border-color 120ms;
+}
+.onglet:hover { background: var(--canvas-soft-2); }
+.onglet:visited, .onglet:active { color: var(--body); }
+.onglet[aria-current='page'] { color: var(--ink); background: var(--canvas); border-color: var(--hairline); font-weight: 500; }
+.pagination { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.pagination a.bouton, .pagination a.bouton:visited { color: var(--ink); }
 
 /* Cartes (§7) */
 .cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--e-4); }
-.carte { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); padding: var(--e-4); display: grid; gap: var(--e-2); }
+.carte { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); padding: var(--e-4); display: grid; gap: var(--e-2); align-content: start; }
+/* Carte de synthèse (§4 : 24 px ; §7 : titre display-sm, valeur body-md-strong) */
+.carte-synthese { padding: var(--e-6); gap: var(--e-3); }
 .carte .valeur { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.liste-comptes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-1); }
+.liste-comptes li { display: flex; justify-content: space-between; gap: var(--e-3); font-variant-numeric: tabular-nums; }
+
+/* Réglages et comptes en lecture : libellé, valeur */
+.reglages, .comptes { margin: 0; display: grid; gap: var(--e-2) var(--e-6); grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.reglage, .compte { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); min-height: 32px; border-bottom: 1px solid var(--hairline); }
+.reglages dd, .comptes dd { margin: 0; }
+.comptes { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); padding: var(--e-2) var(--e-4); }
+.compte dd { font-weight: 500; font-variant-numeric: tabular-nums; }
 
 /* Tableau (§7) */
 .tableau-cadre { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); overflow-x: auto; }
@@ -137,9 +174,17 @@ td { padding: var(--e-2) var(--e-3); height: 40px; border-bottom: 1px solid var(
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover { background: var(--canvas-soft-2); }
 td.nombre, th.nombre { text-align: right; }
+/* Tableaux de lecture larges (file, exceptions) : une cellule peut passer à la ligne à ses espaces et traits d'union, pour que toutes les
+   colonnes tiennent dans la largeur utile ; horodatages, identifiants et nombres restent sur une ligne. */
+.empilable td, .empilable th { white-space: normal; }
+.empilable td.code, .empilable td.nombre { white-space: nowrap; }
 
 /* Marqueurs d'état (§7, États du SAV) : rayon 4 px, fond pâle et texte foncé de la même famille */
-.marqueur { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: var(--r-xs); font-size: 12px; line-height: 16px; letter-spacing: 0; }
+.marqueur {
+  display: inline-flex; align-items: center; gap: var(--e-1); padding: var(--e-1) var(--e-2); border-radius: var(--r-xs); font-size: 12px; line-height: 16px;
+  letter-spacing: 0;
+}
+.intentions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
 .pastille { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 .etat-ombre { color: var(--body); background: var(--canvas-soft-2); }
 .etat-ombre .pastille { background: var(--mute); }
@@ -148,6 +193,11 @@ td.nombre, th.nombre { text-align: right; }
 .etat-attention { color: var(--warning-deep); background: var(--warning-soft); }
 .etat-echec { color: var(--error-deep); background: var(--error-soft); }
 .etat-clos { color: var(--body); background: var(--canvas-soft); }
+
+/* Chargement (§8) : squelette canvas-soft-2 vers hairline, 1,2 s ; immobile si prefers-reduced-motion (règle plus bas) */
+.squelette-pile { display: grid; gap: var(--e-2); }
+.squelette { border-radius: var(--r-md); background: var(--canvas-soft-2); animation: squelette 1.2s ease-in-out infinite alternate; }
+@keyframes squelette { from { background: var(--canvas-soft-2); } to { background: var(--hairline); } }
 
 /* État vide (§7) */
 .etat-vide { background: var(--canvas-soft); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: var(--e-12); }
@@ -165,14 +215,35 @@ td.nombre, th.nombre { text-align: right; }
 .carte-connexion form { display: grid; gap: var(--e-3); }
 .message-erreur { color: var(--error-deep); background: var(--error-soft); border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); margin: 0; }
 
-/* Téléphone (§8) : sous 600 px, menu en tête, tableaux défilants, cibles de 44 px */
+/* Téléphone (§8) : sous 600 px, menu en tête (rangée défilante dans son cadre), tableaux en cartes empilées, cibles de 44 px */
 @media (max-width: 600px) {
   :root { --gouttiere: 16px; }
   .coquille { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px auto 1fr; }
-  .menu { border-right: 0; border-bottom: 1px solid var(--hairline); }
+  .menu { border-right: 0; border-bottom: 1px solid var(--hairline); min-width: 0; }
   .menu ul { grid-auto-flow: column; overflow-x: auto; }
   .menu a { height: 44px; white-space: nowrap; }
-  .bouton { min-height: 44px; }
+  .bouton, .onglet, .filtre-case { min-height: 44px; }
+  /* Liens des lignes empilées (#N), des cartes, des en-têtes de section et du fil d'Ariane : cible de 44 × 44 px au moins. */
+  .empilable td a, .carte a, .entete-section a, .ariane a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .champ-filtre { min-height: 44px; width: 100%; }
+  .filtre { flex: 1 1 100%; }
+
+  /* Tableau empilé : une carte par ligne, chaque cellule précédée de son libellé (data-libelle), en-tête masqué mais lu. */
+  .tableau-cadre { overflow-x: visible; }
+  table.empilable, .empilable tbody, .empilable tr, .empilable td { display: block; width: 100%; }
+  .empilable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .empilable tr { padding: var(--e-3) var(--e-4); border-bottom: 1px solid var(--hairline); }
+  .empilable tbody tr:last-child { border-bottom: 0; }
+  .empilable td, .empilable td.code, .empilable td.nombre {
+    display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; column-gap: var(--e-3); height: auto; min-height: 32px;
+    padding: var(--e-1) 0; border-bottom: 0; white-space: normal; text-align: left;
+  }
+  .empilable td > * { min-width: 0; justify-self: start; }
+  .empilable td::before {
+    content: attr(data-libelle); color: var(--body); font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0;
+    text-transform: uppercase;
+  }
+  .identifiant { overflow-wrap: anywhere; min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
