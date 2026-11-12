@@ -109,7 +109,7 @@ Phase 7, état (lot L5a, 2026-11-12) : modèles versionnés en base, page `/mode
   relisent le contenu actif au moment du rendu (`store/modeles.ts`, `sourceModelesReelle` : version active, sinon fichier). Une version en
   base que le parseur refuse lève `ErreurModele` comme un fichier invalide (brouillon `erreur`, `envoi_non_planifie_rendu`, annulation
   `rendu:` avec exception) ; une lecture en base en échec remonte : jamais de repli vers le fichier. Une version enregistrée entre la décision
-  et l'envoi part (texte actif à l'instant). `jobs/rapport.ts` re-rend encore depuis le fichier (hors du lot, suivi : rapport-modele-en-base).
+  et l'envoi part (texte actif à l'instant). `jobs/rapport.ts` re-rend les tickets simulés et compare les réponses de l'équipe sur les modèles effectifs (version active, sinon fichier), lus une fois au début du rapport ; une lecture en base qui échoue fait échouer le rapport (pas de repli vers le fichier) et la section « Modèles utilisés » donne la source de chacun (version n° et empreinte, ou fichier).
 - **Empreinte du modèle rendu** : à l'envoi, colonne additive `envois.modele_empreinte`, posée dans le même UPDATE que l'intention `prevu`
   (choix le plus simple ; une ligne rendue `planifie` par une limite de Gmail la garde jusqu'au `prevu` suivant). À la décision, par le champ
   existant `decisions.version_routeur` : `versionDuRouteur` (`jobs/passage.ts`) inclut l'empreinte des 14 modèles effectifs et des réglages
