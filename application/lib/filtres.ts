@@ -1,6 +1,7 @@
-// Paramètres d'URL des listes (file, exceptions, passages, alertes) : listes fermées seulement (période, flux, route, oui), et des ids
-// entiers. Toute autre valeur est ignorée, jamais recopiée dans un lien : aucune donnée personnelle ne peut passer par l'URL.
+// Paramètres d'URL des listes (file, exceptions, passages, alertes) : listes fermées seulement (période, flux, route, motif et règle du
+// graphe du routeur, origine=routeur, oui), et des ids entiers. Toute autre valeur est ignorée, jamais recopiée dans un lien : aucune donnée personnelle ne peut passer par l'URL.
 // Fonctions pures, testées par `npm test` dans application/ (lib/filtres.spec.ts).
+import { MOTIFS_DU_GRAPHE, REGLES_DU_GRAPHE } from '../../core/route/graphe.ts';
 import { ROUTES } from '../../core/route/types.ts';
 import type { Route } from '../../core/route/types.ts';
 import { FLUX } from '../../store/db.ts';
@@ -28,6 +29,9 @@ export interface ParametresFile {
   route: Route | null;
   exception: boolean;
   urgente: boolean;
+  motif: string | null; // nœud du canvas (core/route/graphe.ts)
+  regle: string | null;
+  routeur: boolean; // origine=routeur : sans les exceptions de l'exécuteur des envois, comme les compteurs du canvas
   avant: number | null;
 }
 
@@ -38,12 +42,15 @@ export function lireParametresFile(r: Recherche, periodeParDefaut: Periode = '7j
     route: parmi(ROUTES, seule(r.route)),
     exception: seule(r.exception) === 'oui',
     urgente: seule(r.urgente) === 'oui',
+    motif: parmi(MOTIFS_DU_GRAPHE, seule(r.motif)),
+    regle: parmi(REGLES_DU_GRAPHE, seule(r.regle)),
+    routeur: seule(r.origine) === 'routeur',
     avant: lireId(r.avant),
   };
 }
 
 export function filtresDe(p: ParametresFile, maintenant: Date): FiltresFile {
-  return { depuis: debutDePeriode(p.periode, maintenant), flux: p.flux, route: p.route, exception: p.exception, urgente: p.urgente };
+  return { depuis: debutDePeriode(p.periode, maintenant), flux: p.flux, route: p.route, exception: p.exception, urgente: p.urgente, motif: p.motif, regle: p.regle, routeur: p.routeur };
 }
 
 // Chaîne de requête des paramètres posés (valeurs déjà validées), sans le curseur sauf s'il est demandé.
@@ -54,6 +61,9 @@ export function chaineFile(p: ParametresFile, avant: number | null = null): stri
   if (p.route !== null) q.set('route', p.route);
   if (p.exception) q.set('exception', 'oui');
   if (p.urgente) q.set('urgente', 'oui');
+  if (p.motif !== null) q.set('motif', p.motif);
+  if (p.regle !== null) q.set('regle', p.regle);
+  if (p.routeur) q.set('origine', 'routeur');
   if (avant !== null) q.set('avant', String(avant));
   return q.toString();
 }

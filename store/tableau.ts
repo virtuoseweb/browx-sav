@@ -10,6 +10,7 @@
 import { and, desc, eq, gt, gte, inArray, isNull, lt, not, like, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { instantParis, partiesParis } from '../core/route/calendrier.ts';
+import { MOTIFS_DU_GRAPHE, REGLES_DU_GRAPHE } from '../core/route/graphe.ts';
 import { ROUTES } from '../core/route/types.ts';
 import type { CodeMessage, Route } from '../core/route/types.ts';
 import {
@@ -123,9 +124,18 @@ export interface FiltresFile {
   route: Route | null;
   exception: boolean; // route du jour = exception
   urgente: boolean;
+  motif?: string | null; // un motif du graphe du routeur (MOTIFS_DU_GRAPHE) : nœud du canvas
+  regle?: string | null; // une règle du graphe (REGLES_DU_GRAPHE)
+  routeur?: boolean; // décisions du routeur seulement, sans les exceptions de l'exécuteur des envois (canvas)
 }
 
-export const SANS_FILTRE: FiltresFile = { depuis: null, flux: null, route: null, exception: false, urgente: false };
+// Exceptions écrites par l'exécuteur des envois (jobs/actions.ts, decisionException) : leur clé `envoi:…`, `ticket:…` ou `decision:…`
+// tient lieu de message Gmail (un id Gmail est hexadécimal). Certaines ont la clé de sortie d'une décision du routeur (même route,
+// motif et règle) : seul ce préfixe les distingue, sans migration. Constantes, jamais une valeur reçue : texte SQL littéral.
+export const PREFIXES_EXECUTEUR = ['envoi', 'ticket', 'decision'] as const;
+export const decisionDeLExecuteur = sql<boolean>`${decisions.messageGmail} ~ ${sql.raw(`'^(${PREFIXES_EXECUTEUR.join('|')}):'`)}`;
+
+export const SANS_FILTRE: FiltresFile = { depuis: null, flux: null, route: null, exception: false, urgente: false, motif: null, regle: null, routeur: false };
 
 export interface LigneFile {
   id: number;
@@ -155,7 +165,10 @@ const colonnesFile = {
   urgente: decisions.urgente, codeMessage: decisions.codeMessage, modele: decisions.modele, dossierId: decisions.dossierId, envoi: dernierEnvoi,
 };
 
+// Motif et règle : listes fermées du graphe, comme le flux ; une autre valeur est refusée, jamais passée à la requête.
 export function conditionsFile(f: FiltresFile): SQL | undefined {
+  if (f.motif != null && !MOTIFS_DU_GRAPHE.includes(f.motif)) throw new Error('motif inconnu');
+  if (f.regle != null && !REGLES_DU_GRAPHE.includes(f.regle)) throw new Error('règle inconnue');
   return and(
     decisionHorsRejeu,
     f.depuis === null ? undefined : gte(decisions.decideLe, f.depuis),
@@ -163,6 +176,9 @@ export function conditionsFile(f: FiltresFile): SQL | undefined {
     f.route === null ? undefined : eq(decisions.route, f.route),
     f.exception ? enException : undefined,
     f.urgente ? eq(decisions.urgente, true) : undefined,
+    f.motif == null ? undefined : eq(decisions.motif, f.motif),
+    f.regle == null ? undefined : eq(decisions.regle, f.regle),
+    f.routeur === true ? not(decisionDeLExecuteur) : undefined,
   );
 }
 

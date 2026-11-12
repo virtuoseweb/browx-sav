@@ -26,7 +26,7 @@ direct.
 | 4 bis. Dossiers | Table `dossiers` : un cas de support (fil Gmail, flux, n° de commande s'il est connu, état du §2 étape 2 et R3, ouvert le, clos le), relié à ses décisions, envois et tickets ; client identifié par l'empreinte de son adresse (`demandeur_hache`), jamais par son adresse en clair | un client à deux commandes et trois dossiers reconstitué en test |
 | 5. Application, lecture | Tableau de bord : passages, file des e-mails avec classification A et B, route, motif, modèle prévu, état Futurlog et Shopify, exceptions ; essai d'intégration Next.js avec `store/` d'abord | parcours réel, captures |
 | 6. Application, commandes | Lancer un passage (`workflow_dispatch`), interrupteur, mode par flux, horaires, disjoncteur ; journal de qui a changé quoi | parcours réel et état relu en base |
-| 7. Canvas, textes et réglages | Canvas des flux généré depuis `core/route/graphe.ts` avec compteurs ; modèles versionnés en base (auteur, date), validés par le parseur de `core/modeles.ts`, aperçu rendu ; réglages par nœud journalisés ; version du routeur incluant modèles et réglages | test de couverture graphe ↔ routeur ; aperçu ; refus d'un modèle invalide |
+| 7. Canvas, textes et réglages | Canvas des flux (lecture : lot L4a, §3 bis) généré depuis `core/route/graphe.ts` avec compteurs ; modèles versionnés en base (auteur, date), validés par le parseur de `core/modeles.ts`, aperçu rendu ; réglages par nœud journalisés ; version du routeur incluant modèles et réglages | test de couverture graphe ↔ routeur ; aperçu ; refus d'un modèle invalide |
 
 Phase 3, état (lot 3, 2026-11-11) : `jobs/actions.ts` est le seul module qui écrit dehors (Gmail `messages.send` via `connectors/gmail-envoi.ts`, ticket Futurlog F1 via `connectors/futurlog-support.ts`), liste blanche vérifiée par les tests de garde.
 Trois temps : planification à la décision (ligne `envois` `planifie` avec `au_plus_tot`, jamais en rejeu, jamais pour une décision bloquée aujourd'hui), exécution des envois dus en début de passage (après verrou, interrupteur, migrations) et après les décisions, réconciliation des envois `prevu` ou `ambigu` par notre Message-ID dans le fil.
@@ -104,6 +104,48 @@ conditions, niveaux, options et sorties à chaque étape.
   par le code et journalisé (qui, quand, avant, après).
 - **Non éditable** : les garde-fous (vetos, doublons, preuves, idempotence, fenêtre d'envoi, liste fermée d'actions). Une nouvelle
   branche ou un nouveau flux passe par le code, avec ses tests.
+
+État (lot L4a, 2026-11-12), lecture seule : la page `/canvas` existe, sans édition (modèles versionnés et réglages par nœud après le lot L3).
+
+- **Graphe** : `core/route/graphe.ts`, carte sans logique de décision. 17 étapes dans l'ordre du routeur (chacune liste les valeurs de
+  `diag.etape` qu'elle couvre ; « Avant tout envoi » regroupe les contrôles d'`avecEnvoi`, communs à toute sortie d'action), 134 nœuds
+  (condition en français court), 176 sorties. Une sortie est la clé que la base garde : (route, code du message, motif, règle). La table
+  `decisions` n'a pas l'étape : une même clé émise à deux endroits du routeur (`moins_de_3_mots`, `consigne_ia`, `t6_deja_envoye`…) a un
+  seul nœud et un seul compteur, l'autre endroit est nommé (« Aussi »). Les nœuds propres à une intention portent leur branche.
+- **Test de couverture** (`core/route/graphe.test.ts`, suite racine) : lecture statique du source de `core/route.ts` et de
+  `core/route/*.ts` (hors tests et hors graphe). Chaque appel `exception`, `aucuneAction`, `clos`, `avecEnvoi` et `fin` est analysé ;
+  une valeur doit être un littéral, un ternaire de littéraux, une constante exportée du routeur (`REGLE_DOUBLON_PLANIFIE`) ou un gabarit
+  `${…}` dont le domaine est tiré du code (union `Exclusion`, `SIGNAUX`, `SOUS_TYPES_LUS`, liste `aucuneIntentionAction`, familles de
+  `familleEtrangere`, `FAMILLES_ADMISES_T9`, affectations de `doute`). Une valeur d'une autre forme ou un gabarit sans domaine fait
+  échouer le test. Hors de ces appels, des contrôles de forme font aussi échouer : une propriété `motif:`, `regle:`, `route:` ou
+  `codeMessage:` (sauf déclaration de type et relais `p.…` de `fin` et `avecEnvoi`), une sortie décomposée (`...exception(`) ou appelée
+  comme méthode, une affectation `.motif =` ou `['regle'] =`, un `Object.assign`. Les clés obtenues doivent être exactement celles du
+  graphe, dans les deux sens, et chaque `diag.etape` doit avoir son étape. Mutants : dans la suite (exception ajoutée, règle ou route
+  changée, nœud retiré, et une sortie de chaque forme ci-dessus à côté de la ligne d'origine gardée : rouge) et sur le fichier réel (une
+  exception ajoutée à `core/route.ts` : code 1, puis fichier restauré). Limites : le domaine d'un gabarit est une sur-approximation
+  possible (le test prouve qu'une valeur est permise par le code, pas qu'elle est atteignable) ; une sortie bâtie par une voie que ces
+  contrôles ne connaissent pas (propriété calculée `[cle]:`, `Reflect`, autre fonction rendant une `Sortie`) n'est vue que par la revue.
+- **Compteurs** (`store/canvas.ts`) : décisions hors rejeu depuis le début de la période (aujourd'hui à Paris, 7 ou 30 jours glissants),
+  groupées par clé de sortie. Une clé absente du graphe reste visible « hors du graphe » : exceptions du passage
+  (`formulaire_non_conforme`, `lecture_impossible`, `doublon_non_authentifie`), décisions d'une version antérieure du routeur, et toutes
+  les exceptions de `jobs/actions.ts`, y compris celles dont la clé est celle d'une sortie du routeur (ticket F1 ambigu, `§6` ; envoi
+  Gmail ambigu, `§6 Gmail ambigu`). Sans migration, leur discriminant est la clé posée en `message_gmail` par `decisionException`
+  (préfixes `envoi:`, `ticket:`, `decision:`, `PREFIXES_EXECUTEUR` de `store/tableau.ts`, relus dans `jobs/actions.ts` par un test).
+  Nœuds et reste font le total de la période, celui de la file.
+- **Clic** : un nœud ouvre `/file` filtrée sur son motif (avec sa règle quand le motif est partagé) ou sur sa règle quand elle lui est
+  propre, avec sa route quand il n'en a qu'une, et `origine=routeur` (sans les exceptions de l'exécuteur, comme les compteurs) ; chaque
+  sortie d'un nœud multiple a son lien (motif, règle et route), étiquetée par sa route quand deux sorties ont la même règle. Filtres
+  `motif` et `regle` de la file : listes fermées du graphe, refusées sinon (`store/tableau.ts`, `application/lib/filtres.ts`). Les motifs
+  hors du graphe ne sont pas filtrables. Un nœud filtré sans route ou sans règle (plusieurs sorties) peut lister une décision d'une clé
+  voisine hors du graphe : le compteur fait foi.
+- **Vues** : ensemble, ou un flux (`flux_1` à `flux_4`, `precision`). Le flux d'un nœud vient de ses sorties (`fluxDeDecision`) et de
+  sa branche, dont le flux est celui des envois de ses nœuds (aucune table écrite à la main) ; les contrôles communs sont regroupés en
+  une carte par étape. Rail : étape atteinte et arête parcourue en encre quand des décisions sortent à cette étape ou plus loin.
+- **À trancher par Simon** : le classement des nœuds en garde-fous (veto, doublon, preuve, idempotence, fenêtre, liste fermée) est une
+  lecture du code, pas une décision écrite ; le rattachement des exceptions d'une branche (ex. `preuve_transporteur_absente`) au flux de
+  cette branche dans la vue par flux.
+- **Mesures** (base locale synthétique, `next start`) : `/canvas` 0,1 à 0,56 s, 330 Ko de HTML (charge RSC comprise) ; vue d'un flux
+  84 Ko ; téléphone 390 px sans débordement, cibles de 44 px.
 
 ## 4. Style visuel (Simon, 2026-11-11)
 
