@@ -1,35 +1,168 @@
 'use client';
-// Menu latéral (docs/design.md §7) : ligne active en encre avec l'indicateur de 2 px, inactive en `body`.
+// Coquille de navigation (docs/design.md §7, §8) : barre du haut collante de 56 px, menu latéral groupé et collant avec compteurs, menu
+// plein écran au téléphone. Les parties lues en base (état du service, compteurs, recherche, compte) arrivent rendues par le serveur.
+// Pièges évités : l'attribut inert ne touche que `main` (le bouton Menu reste actif) ; pas de <dialog> ni de showModal() (sous StrictMode,
+// un close() au nettoyage rend le bouton mort) ; aucun overflow-x sur la liste (il rognerait le contour de focus) ; l'ouverture passe par
+// data-ouvert et une media query, jamais par l'attribut hidden, qu'une règle display écraserait.
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
-export const SECTIONS = [
-  { href: '/', libelle: 'Tableau de bord' },
-  { href: '/file', libelle: 'File' },
-  { href: '/exceptions', libelle: 'Exceptions' },
-  { href: '/dossiers', libelle: 'Dossiers' },
-  { href: '/clients', libelle: 'Clients' },
-  { href: '/passages', libelle: 'Passages' },
-  { href: '/alertes', libelle: 'Alertes' },
-  { href: '/reglages', libelle: 'Réglages' },
-  { href: '/canvas', libelle: 'Canvas' },
-  { href: '/modeles', libelle: 'Modèles' },
+export const GROUPES = [
+  { titre: 'Suivi', sections: [
+    { href: '/', libelle: 'Tableau de bord' },
+    { href: '/file', libelle: 'File' },
+    { href: '/exceptions', libelle: 'Exceptions', compteur: 'urgentes' },
+    { href: '/alertes', libelle: 'Alertes', compteur: 'alertes' },
+  ] },
+  { titre: 'Dossiers', sections: [
+    { href: '/dossiers', libelle: 'Dossiers' },
+    { href: '/clients', libelle: 'Clients' },
+  ] },
+  { titre: 'Moteur', sections: [
+    { href: '/passages', libelle: 'Passages' },
+    { href: '/canvas', libelle: 'Canvas' },
+    { href: '/modeles', libelle: 'Modèles' },
+    { href: '/reglages', libelle: 'Réglages' },
+  ] },
 ] as const;
 
-export function Navigation() {
+const TELEPHONE = '(max-width: 600px)';
+const estActif = (href: string, chemin: string) => (href === '/' ? chemin === '/' : chemin === href || chemin.startsWith(`${href}/`));
+
+// Panneau ouvrant (menu Compte, recherche du téléphone) : se ferme sur Échap (focus rendu au bouton) et au clic hors du cadre. Un
+// déclencheur posé hors du cadre (bouton Recherche) est ignoré ici : sinon son pointerdown fermerait, puis son clic rouvrirait.
+function useFermeture(
+  ouvert: boolean, fermer: (rendreFocus: boolean) => void, cadre: RefObject<HTMLElement | null>, declencheur?: RefObject<HTMLElement | null>,
+) {
+  useEffect(() => {
+    if (!ouvert) return;
+    const echap = (e: KeyboardEvent) => { if (e.key === 'Escape') fermer(true); };
+    const dehors = (e: PointerEvent) => {
+      const cible = e.target as Node;
+      if (declencheur?.current?.contains(cible)) return;
+      if (cadre.current && !cadre.current.contains(cible)) fermer(false);
+    };
+    document.addEventListener('keydown', echap);
+    document.addEventListener('pointerdown', dehors);
+    return () => { document.removeEventListener('keydown', echap); document.removeEventListener('pointerdown', dehors); };
+  }, [ouvert, fermer, cadre, declencheur]);
+}
+
+function MenuCompte({ email, children }: { email: string; children: ReactNode }) {
+  const [ouvert, setOuvert] = useState(false);
+  const bouton = useRef<HTMLButtonElement>(null);
+  const cadre = useRef<HTMLDivElement>(null);
   const chemin = usePathname();
+  useEffect(() => setOuvert(false), [chemin]);
+  const fermer = useRef((rendreFocus: boolean) => { setOuvert(false); if (rendreFocus) bouton.current?.focus(); }).current;
+  useFermeture(ouvert, fermer, cadre);
   return (
-    <nav className="menu" aria-label="Sections">
-      <ul>
-        {SECTIONS.map((s) => {
-          const actif = s.href === '/' ? chemin === '/' : chemin === s.href || chemin.startsWith(`${s.href}/`);
-          return (
-            <li key={s.href}>
-              <Link href={s.href} aria-current={actif ? 'page' : undefined}>{s.libelle}</Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+    <div className="barre-compte" ref={cadre}>
+      <button
+        ref={bouton} type="button" className="bouton bouton-secondaire" aria-expanded={ouvert} aria-controls="compte-panneau"
+        onClick={() => setOuvert((o) => !o)}
+      >
+        Compte
+      </button>
+      <div id="compte-panneau" className="compte-panneau" data-ouvert={ouvert}>
+        <span className="code compte-email">{email}</span>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function CoquilleNavigation({ etat, compte, email, recherche, compteurs, children }: {
+  etat: ReactNode; compte: ReactNode; email: string; recherche: ReactNode; compteurs: Record<string, ReactNode>; children: ReactNode;
+}) {
+  const chemin = usePathname();
+  const [menu, setMenu] = useState(false);
+  const [rechercheOuverte, setRechercheOuverte] = useState(false);
+  const boutonMenu = useRef<HTMLButtonElement>(null);
+  const boutonRecherche = useRef<HTMLButtonElement>(null);
+  const cadreRecherche = useRef<HTMLDivElement>(null);
+
+  // Changement de page : menu et recherche du téléphone fermés.
+  useEffect(() => { setMenu(false); setRechercheOuverte(false); }, [chemin]);
+
+  // Lien choisi dans le menu du téléphone : le lien disparaît avec le menu, le focus irait à body. Il passe à `main` (tabIndex -1, qui
+  // reste monté d'une page à l'autre) dès que le menu est fermé et `main` n'est plus inerte ; vaut aussi pour la page courante.
+  const versContenu = useRef(false);
+  useEffect(() => {
+    if (menu || !versContenu.current) return;
+    versContenu.current = false;
+    document.getElementById('contenu')?.focus({ preventScroll: true });
+  }, [menu, chemin]);
+
+  // Menu ouvert : la page ne défile plus, Échap ferme et rend le focus au bouton ; passage au bureau : fermé.
+  useEffect(() => {
+    if (!menu) return;
+    const html = document.documentElement;
+    const avant = html.style.overflow;
+    html.style.overflow = 'hidden';
+    const echap = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMenu(false); boutonMenu.current?.focus(); } };
+    const media = window.matchMedia(TELEPHONE);
+    const bureau = () => { if (!media.matches) setMenu(false); };
+    document.addEventListener('keydown', echap);
+    media.addEventListener('change', bureau);
+    return () => { html.style.overflow = avant; document.removeEventListener('keydown', echap); media.removeEventListener('change', bureau); };
+  }, [menu]);
+
+  // Recherche du téléphone : le champ prend le focus à l'ouverture.
+  useEffect(() => { if (rechercheOuverte) cadreRecherche.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus(); }, [rechercheOuverte]);
+  const fermerRecherche = useRef((rendreFocus: boolean) => { setRechercheOuverte(false); if (rendreFocus) boutonRecherche.current?.focus(); }).current;
+  useFermeture(rechercheOuverte, fermerRecherche, cadreRecherche, boutonRecherche);
+
+  return (
+    <div className="coquille">
+      <a className="evitement" href="#contenu">Aller au contenu</a>
+      <header className="barre-haut">
+        <Link href="/" className="nom-service">SAV Brow.X</Link>
+        <div className="barre-recherche" id="barre-recherche" ref={cadreRecherche} data-ouverte={rechercheOuverte}>{recherche}</div>
+        <div className="barre-droite">
+          <div className="barre-etat">{etat}</div>
+          <MenuCompte email={email}>{compte}</MenuCompte>
+          <button
+            ref={boutonRecherche} type="button" className="bouton bouton-secondaire barre-tel" aria-expanded={rechercheOuverte}
+            aria-controls="barre-recherche" onClick={() => { setMenu(false); setRechercheOuverte((o) => !o); }}
+          >
+            Recherche
+          </button>
+          <button
+            ref={boutonMenu} type="button" className="bouton bouton-secondaire barre-tel" aria-expanded={menu} aria-controls="menu-principal"
+            onClick={() => { setRechercheOuverte(false); setMenu((o) => !o); }}
+          >
+            {menu ? 'Fermer' : 'Menu'}
+          </button>
+        </div>
+      </header>
+      <div className="coquille-corps">
+        <nav className="menu" id="menu-principal" aria-label="Sections" data-ouvert={menu}>
+          <div className="menu-etat">{etat}</div>
+          {GROUPES.map((g) => (
+            <div key={g.titre} className="menu-groupe">
+              <p className="menu-groupe-titre" id={`menu-${g.titre.toLowerCase()}`}>{g.titre}</p>
+              <ul aria-labelledby={`menu-${g.titre.toLowerCase()}`}>
+                {g.sections.map((s) => (
+                  <li key={s.href}>
+                    <Link href={s.href} aria-current={estActif(s.href, chemin) ? 'page' : undefined} onClick={() => { versContenu.current = menu; setMenu(false); }}>
+                      <span>{s.libelle}</span>
+                      {'compteur' in s && compteurs[s.compteur]}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <div className="menu-compte">
+            <span className="code compte-email">{email}</span>
+            {compte}
+          </div>
+        </nav>
+        <main id="contenu" className="contenu" tabIndex={-1} inert={menu}>{children}</main>
+      </div>
+    </div>
   );
 }

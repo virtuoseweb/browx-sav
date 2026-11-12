@@ -1,27 +1,31 @@
-// Tableau de bord (phase 5) : rendu serveur, base seule, lectures de store/tableau.ts. Trois parties en flux (Suspense) : la synthèse du
-// jour, les réglages en lecture, les derniers passages ; la coquille et le titre s'affichent sans attendre la base.
+// Tableau de bord (phase 5) : rendu serveur, base seule, lectures de store/tableau.ts. Quatre cartes de mesure (docs/design.md §7 : le
+// nombre d'abord, le libellé au-dessus en body-sm) : passages, décisions du jour, à traiter, envois ; puis les derniers passages. L'état
+// des réglages est dans la barre du haut (components/etat-service.tsx). Pas de loading.tsx : posé ici, il envelopperait toutes les pages
+// de (app) et un notFound() de détail répondrait 200 ; les Suspense de la page montrent le titre et des squelettes à sa forme.
 import Link from 'next/link';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { base } from '../../lib/base.ts';
-import { EnTete, EtatVide, Marqueur, ModeMarqueur, Squelette, StatutPassageMarqueur, dateParis } from '../../lib/affichage.tsx';
-import type { Famille } from '../../lib/affichage.tsx';
 import {
-  dossiersOuverts, jourDeParis, reglages, requeteComptesAlertes, requeteComptesEnvois, requeteComptesExceptions, requeteDecisionsParRoute,
-  requetePassages, requetePassagesEntre,
+  EnTete, EtatVide, Marqueur, ModeMarqueur, SqueletteCartes, SqueletteTableau, StatutPassageMarqueur, Vide, dateParis,
+} from '../../lib/affichage.tsx';
+import { libelleReponse } from '../../lib/libelles.ts';
+import {
+  jourDeParis, requeteComptesAlertes, requeteComptesEnvois, requeteComptesExceptions, requeteDecisionsParRoute, requetePassages,
+  requetePassagesEntre,
 } from '../../../store/tableau.ts';
-import type { Lu } from '../../../store/tableau.ts';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Tableau de bord · SAV Brow.X' };
 
 const NB_PASSAGES = 10;
 const JOUR_MS = 86_400_000;
+const s = (n: number) => (n > 1 ? 's' : '');
 
 function Carte({ titre, valeur, children, mesure }: { titre: string; valeur: ReactNode; children?: ReactNode; mesure: string }) {
   return (
-    <div className="carte carte-synthese">
-      <h3 className="display-sm">{titre}</h3>
+    <div className="carte carte-synthese" data-carte={mesure}>
+      <p className="carte-libelle">{titre}</p>
       <span className="valeur" data-mesure={mesure}>{valeur}</span>
       {children}
     </div>
@@ -34,95 +38,57 @@ async function Synthese() {
   const { debut, fin } = jourDeParis(maintenant);
   const depuis7 = new Date(maintenant.getTime() - 7 * JOUR_MS);
   // Une connexion (lib/base.ts) : les lectures passent l'une après l'autre, Promise.all n'y change rien mais garde le code court.
-  const [duJour, [dernier], parRoute, [exceptions], [envoisLus], [alertesLues], ouverts] = await Promise.all([
+  const [duJour, [dernier], parRoute, [exceptions], [envoisLus], [alertesLues]] = await Promise.all([
     requetePassagesEntre(db, debut, fin, true), requetePassages(db, null, 1, true), requeteDecisionsParRoute(db, debut, fin), requeteComptesExceptions(db, depuis7),
-    requeteComptesEnvois(db, debut, fin), requeteComptesAlertes(db), dossiersOuverts(db, maintenant),
+    requeteComptesEnvois(db, debut, fin), requeteComptesAlertes(db),
   ]);
-  const decisionsDuJour = parRoute.reduce((s, x) => s + x.n, 0);
-  const parStatut = (s: string) => duJour.filter((p) => p.statut === s).length;
+  const decisionsDuJour = parRoute.reduce((t, x) => t + x.n, 0);
+  const parStatut = (st: string) => duJour.filter((p) => p.statut === st).length;
+  const nbExceptions = exceptions?.total ?? 0;
+  const urgentes = exceptions?.urgentes ?? 0;
+  const alertes = alertesLues?.nonAcquittees ?? 0;
+  const planifies = envoisLus?.planifies ?? 0;
+  const partis = envoisLus?.partis ?? 0;
   return (
-    <section className="cartes" aria-label="Synthèse">
+    <section className="cartes cartes-mesure" aria-label="Synthèse">
       <Carte titre="Passages du jour" valeur={duJour.length} mesure="passages-du-jour">
-        <span className="secondaire">{parStatut('reussi')} réussi{parStatut('reussi') > 1 ? 's' : ''}, {parStatut('echec')} en échec, {parStatut('en_cours')} en cours</span>
-      </Carte>
-      <Carte titre="Dernier passage" valeur={dernier ? dateParis(dernier.debut) : 'aucun'} mesure="dernier-passage">
-        {dernier && (
-          <span className="rangee">
-            <StatutPassageMarqueur statut={dernier.statut} /><ModeMarqueur mode={dernier.mode} />
-            <Link href={`/passages/${dernier.id}`} className="code">#{dernier.id}</Link>
-          </span>
-        )}
+        <span className="secondaire">{parStatut('reussi')} réussi{s(parStatut('reussi'))}, {parStatut('echec')} en échec, {parStatut('en_cours')} en cours</span>
+        {dernier
+          ? (
+            <span className="rangee" data-mesure="dernier-passage">
+              <Link href={`/passages/${dernier.id}`}>Dernier : {dateParis(dernier.debut)}</Link>
+              <StatutPassageMarqueur statut={dernier.statut} /><ModeMarqueur mode={dernier.mode} />
+            </span>
+          )
+          : <Vide>aucun passage</Vide>}
       </Carte>
       <Carte titre="Décisions du jour" valeur={decisionsDuJour} mesure="decisions-du-jour">
-        {parRoute.length > 0 && (
-          <ul className="liste-comptes">
-            {parRoute.map((x) => <li key={x.route}><Link href={`/file?periode=jour&route=${x.route}`} className="code">{x.route}</Link><span className="nombre">{x.n}</span></li>)}
-          </ul>
-        )}
+        {parRoute.length > 0
+          ? (
+            <ul className="liste-comptes">
+              {parRoute.map((x) => (
+                <li key={x.route}><Link href={`/file?periode=jour&route=${x.route}`} title={x.route}>{libelleReponse(x.route, null)}</Link><span className="nombre">{x.n}</span></li>
+              ))}
+            </ul>
+          )
+          : <Vide>aucune décision aujourd&apos;hui</Vide>}
       </Carte>
-      <Carte titre="Exceptions, 7 jours" valeur={exceptions?.total ?? 0} mesure="exceptions-7j">
-        <span className="rangee">
-          <Marqueur famille={(exceptions?.urgentes ?? 0) > 0 ? 'etat-echec' : 'etat-clos'}>dont {exceptions?.urgentes ?? 0} urgente{(exceptions?.urgentes ?? 0) > 1 ? 's' : ''}</Marqueur>
-          <Link href="/exceptions?periode=7j">Voir les exceptions</Link>
-        </span>
+      <Carte titre="À traiter" valeur={nbExceptions + alertes} mesure="a-traiter">
+        <ul className="liste-comptes">
+          <li>
+            <Link href="/exceptions?periode=7j">Exceptions sur 7 jours</Link>
+            <span className="nombre" data-mesure="exceptions-7j">{nbExceptions}</span>
+          </li>
+          {urgentes > 0 && <li><Marqueur famille="etat-echec">dont {urgentes} urgente{s(urgentes)}</Marqueur></li>}
+          <li>
+            <Link href="/alertes?etat=non_acquittees">Alertes non acquittées</Link>
+            <span className="nombre" data-mesure="alertes-non-acquittees">{alertes}</span>
+          </li>
+        </ul>
       </Carte>
-      <Carte titre="Envois" valeur={`${envoisLus?.planifies ?? 0} planifié${(envoisLus?.planifies ?? 0) > 1 ? 's' : ''}`} mesure="envois">
-        <span className="secondaire">{envoisLus?.partis ?? 0} parti{(envoisLus?.partis ?? 0) > 1 ? 's' : ''} aujourd&apos;hui</span>
+      <Carte titre="Envois planifiés" valeur={planifies} mesure="envois">
+        <span className="secondaire">{partis} parti{s(partis)} aujourd&apos;hui</span>
       </Carte>
-      <Carte titre="Alertes non acquittées" valeur={alertesLues?.nonAcquittees ?? 0} mesure="alertes-non-acquittees">
-        <Link href="/alertes?etat=non_acquittees">Voir les alertes</Link>
-      </Carte>
-      <Carte titre="Dossiers ouverts" valeur={ouverts} mesure="dossiers-ouverts">
-        <span className="secondaire">sans message depuis moins de 30 jours</span>
-      </Carte>
-    </section>
-  );
-}
-
-// Valeur lue par le moteur, ou « illisible » avec son message (le moteur refuserait d'écrire) : jamais une position supposée.
-function Reglage<T>({ libelle, lu, rendu }: { libelle: string; lu: Lu<T>; rendu: (v: T) => { texte: string; famille: Famille } }) {
-  const r = 'valeur' in lu ? rendu(lu.valeur) : { texte: `illisible (${lu.illisible})`, famille: 'etat-echec' as const };
-  return (
-    <div className="reglage">
-      <dt>{libelle}</dt>
-      <dd><Marqueur famille={r.famille}>{r.texte}</Marqueur></dd>
-    </div>
-  );
-}
-
-async function Reglages() {
-  const r = await reglages(base().db);
-  return (
-    <section className="carte carte-synthese" aria-labelledby="titre-reglages" data-mesure="reglages">
-      <h2 id="titre-reglages" className="display-sm">Réglages</h2>
-      <p className="secondaire marge-nulle">En lecture : un réglage absent vaut la position sûre (aucun arrêt, envoi coupé, flux en ombre, disjoncteur fermé).</p>
-      <dl className="reglages">
-        <Reglage libelle="Interrupteur d'arrêt" lu={r.arret} rendu={(v) => (v ? { texte: 'arrêt demandé', famille: 'etat-echec' } : { texte: 'aucun arrêt', famille: 'etat-envoi' })} />
-        <Reglage libelle="Envoi réel (envoi_actif)" lu={r.envoiActif} rendu={(v) => (v ? { texte: 'actif', famille: 'etat-envoi' } : { texte: 'coupé', famille: 'etat-ombre' })} />
-        <Reglage libelle="Plafond d'envois par passage" lu={r.plafond} rendu={(v) => ({ texte: String(v), famille: 'etat-ombre' })} />
-        <Reglage libelle="Mode des passages planifiés" lu={r.modeCron} rendu={(v) => ({ texte: v, famille: v === 'ombre' ? 'etat-ombre' : v === 'brouillon' ? 'etat-brouillon' : 'etat-envoi' })} />
-      </dl>
-      <div className="tableau-cadre">
-        <table className="empilable">
-          <caption className="masque">Mode et disjoncteur par flux</caption>
-          <thead><tr><th>Flux</th><th>Mode</th><th>Disjoncteur</th></tr></thead>
-          <tbody>
-            {r.flux.map((f) => (
-              <tr key={f.flux} data-flux={f.flux}>
-                <td data-libelle="Flux" className="code">{f.flux}</td>
-                <td data-libelle="Mode">
-                  {'valeur' in f.mode ? <ModeMarqueur mode={f.mode.valeur} /> : <Marqueur famille="etat-echec">illisible ({f.mode.illisible})</Marqueur>}
-                </td>
-                <td data-libelle="Disjoncteur">
-                  {'valeur' in f.disjoncteur
-                    ? <Marqueur famille={f.disjoncteur.valeur === 'ouvert' ? 'etat-echec' : 'etat-envoi'}>{f.disjoncteur.valeur === 'ouvert' ? 'ouvert' : 'fermé'}</Marqueur>
-                    : <Marqueur famille="etat-echec">illisible ({f.disjoncteur.illisible})</Marqueur>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
     </section>
   );
 }
@@ -132,10 +98,10 @@ const compte = (c: Record<string, number> | null, cle: string): number => c?.[cl
 
 async function DerniersPassages() {
   const passages = await requetePassages(base().db, null, NB_PASSAGES);
-  if (passages.length === 0) return <EtatVide>Aucun passage enregistré.</EtatVide>;
+  if (passages.length === 0) return <EtatVide variante="ligne">Aucun passage enregistré.</EtatVide>;
   return (
     <div className="tableau-cadre">
-      <table className="empilable">
+      <table className="empilable tableau-passages">
         <caption className="masque">Derniers passages</caption>
         <thead>
           <tr>
@@ -146,16 +112,16 @@ async function DerniersPassages() {
         <tbody>
           {passages.map((p) => (
             <tr key={p.id} data-passage={p.id}>
-              <td data-libelle="N°"><Link href={`/passages/${p.id}`} className="code">#{p.id}</Link></td>
-              <td data-libelle="Début" className="code">{dateParis(p.debut)}</td>
-              <td data-libelle="Statut"><StatutPassageMarqueur statut={p.statut} /></td>
-              <td data-libelle="Mode"><ModeMarqueur mode={p.mode} /></td>
-              <td data-libelle="Origine" className="secondaire">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
-              <td data-libelle="Fils listés" className="nombre">{compte(p.comptes, 'fils_listes')}</td>
-              <td data-libelle="Décisions" className="nombre">{compte(p.comptes, 'decisions')}</td>
-              <td data-libelle="Exceptions" className="nombre">{compte(p.comptes, 'aujourdhui_exception')}</td>
-              <td data-libelle="Erreurs de lecture" className="nombre">{compte(p.comptes, 'erreur_lecture')}</td>
-              <td data-libelle="Erreur" className="code">{p.erreur ?? ''}</td>
+              <td data-libelle="N°" className="tp-num"><Link href={`/passages/${p.id}`} className="code">n°&nbsp;{p.id}</Link></td>
+              <td data-libelle="Début" className="code tp-debut">{dateParis(p.debut)}</td>
+              <td data-libelle="Statut" className="tp-etat"><StatutPassageMarqueur statut={p.statut} /></td>
+              <td data-libelle="Mode" className="tp-etat"><ModeMarqueur mode={p.mode} /></td>
+              <td data-libelle="Origine" className="secondaire tp-origine">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
+              <td data-libelle="Fils listés" className="nombre tp-compte">{compte(p.comptes, 'fils_listes')}</td>
+              <td data-libelle="Décisions" className="nombre tp-compte">{compte(p.comptes, 'decisions')}</td>
+              <td data-libelle="Exceptions" className="nombre tp-compte">{compte(p.comptes, 'aujourdhui_exception')}</td>
+              <td data-libelle="Erreurs de lecture" className="nombre tp-compte">{compte(p.comptes, 'erreur_lecture')}</td>
+              <td data-libelle="Erreur" className="tp-erreur">{p.erreur ? <span className="code">{p.erreur}</span> : <Vide>aucune</Vide>}</td>
             </tr>
           ))}
         </tbody>
@@ -168,18 +134,15 @@ export default function TableauDeBord() {
   return (
     <>
       <EnTete titre="Tableau de bord" phrase="Passages, décisions, exceptions, envois et alertes du service, lus en base." />
-      <Suspense fallback={<Squelette lignes={2} hauteur={120} />}>
+      <Suspense fallback={<SqueletteCartes />}>
         <Synthese />
-      </Suspense>
-      <Suspense fallback={<Squelette lignes={1} hauteur={280} />}>
-        <Reglages />
       </Suspense>
       <section className="section" aria-labelledby="titre-passages">
         <div className="entete-section">
           <h2 id="titre-passages" className="display-sm">Derniers passages</h2>
           <Link href="/passages">Tous les passages</Link>
         </div>
-        <Suspense fallback={<Squelette />}>
+        <Suspense fallback={<SqueletteTableau />}>
           <DerniersPassages />
         </Suspense>
       </section>

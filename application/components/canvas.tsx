@@ -10,9 +10,10 @@ import { MESSAGES_BLOQUES } from '../../core/route/types.ts';
 import type { Compteurs } from '../../store/canvas.ts';
 import { fluxDeDecision } from '../../store/db.ts';
 import type { ModeleEffectif } from '../../store/modeles.ts';
-import { Marqueur } from '../lib/affichage.tsx';
+import { Marqueur, familleMode } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
 import { filtreDuNoeud, libelleSortie, lienFile } from '../lib/canvas.ts';
+import { libelleMotif, libelleReponse, minusculeInitiale } from '../lib/libelles.ts';
 import type { EtapeVue, PeriodeCanvas, Vue } from '../lib/canvas.ts';
 
 const nombre = new Intl.NumberFormat('fr-FR');
@@ -35,11 +36,11 @@ function famille(s: SortieGraphe): Famille {
   return 'etat-envoi';
 }
 
+// Sortie d'un nœud : la réponse en clair (« Modèle T1 », « Exception »), la route brute en infobulle.
 function Sortie({ s }: { s: SortieGraphe }) {
-  const route = s.route === 'aucune_action' ? 'aucune action' : s.route;
   return (
     <span className="canvas-sortie">
-      <Marqueur famille={famille(s)}>{s.code === null ? route : `${route} · ${s.code}`}</Marqueur>
+      <Marqueur famille={famille(s)} titre={s.code === null ? s.route : `${s.route} · ${s.code}`}>{libelleReponse(s.route, s.code)}</Marqueur>
       {s.code !== null && MESSAGES_BLOQUES.includes(s.code) && <Marqueur famille="etat-ombre">bloqué aujourd&apos;hui</Marqueur>}
     </span>
   );
@@ -50,7 +51,6 @@ export interface Configuration {
   modeles: ReadonlyMap<string, ModeleEffectif>;
   modes: Readonly<Record<string, string | null>>;
 }
-const FAMILLE_MODE: Record<string, Famille> = { ombre: 'etat-ombre', brouillon: 'etat-brouillon', envoi: 'etat-envoi' };
 
 function ModelesDuNoeud({ n, cfg }: { n: Noeud; cfg: Configuration }) {
   const codes = [...new Map(n.sorties.filter((s) => s.code !== null).map((s) => [s.code!, s])).values()];
@@ -68,13 +68,24 @@ function ModelesDuNoeud({ n, cfg }: { n: Noeud; cfg: Configuration }) {
             </Link>
             {flux !== null && (
               <Link className="canvas-lien caption" href="/reglages" data-flux={flux}>
-                <span className="code">{flux}</span> <Marqueur famille={mode === null || mode === undefined ? 'etat-echec' : FAMILLE_MODE[mode] ?? 'etat-ombre'}>{mode ?? 'illisible'}</Marqueur>
+                <span className="code">{flux}</span> <Marqueur famille={familleMode(mode)}>{mode ?? 'illisible'}</Marqueur>
               </Link>
             )}
           </li>
         );
       })}
     </ul>
+  );
+}
+
+// Motif d'un nœud à une sortie : la phrase au premier rang, le code au second (docs/design.md §3 : mono pour la couche technique).
+function MotifEnClair({ motif }: { motif: string }) {
+  const clair = libelleMotif(motif);
+  return (
+    <span className="canvas-motif">
+      {clair !== null && <span className="canvas-coupe">{clair}</span>}
+      <span className="code secondaire canvas-coupe">{motif}</span>
+    </span>
   );
 }
 
@@ -98,7 +109,7 @@ function NoeudCarte({ n, c, periode, cfg }: { n: Noeud; c: Compteurs; periode: P
       )}
       <Sortie s={n.sorties[0]!} />
       {n.sorties.length === 1 ? (
-        <span className="code secondaire canvas-coupe">{n.sorties[0]!.motif}</span>
+        <MotifEnClair motif={n.sorties[0]!.motif} />
       ) : (
         <SortiesMultiples n={n} c={c} periode={periode} parMotif={motifs.length > 1} />
       )}
@@ -116,14 +127,21 @@ function SortiesMultiples({ n, c, periode, parMotif }: { n: Noeud; c: Compteurs;
   const lignes = n.sorties.map((s) => ({ s, k: c.parSortie.get(cleDeSortie(s)) ?? 0 }));
   const actives = lignes.filter((l) => l.k > 0);
   const vides = lignes.filter((l) => l.k === 0);
-  const Ligne = ({ s, k }: { s: SortieGraphe; k: number }) => (
+  // Par motif : la phrase en clair (le code en infobulle), suivie de la réponse quand le motif seul ne distingue pas deux sorties.
+  const Ligne = ({ s, k }: { s: SortieGraphe; k: number }) => {
+    const code = libelleSortie(n, s, parMotif);
+    const clair = parMotif ? libelleMotif(s.motif) : null;
+    return (
     <li>
       <Link className="canvas-sortie-lien canvas-lien" href={lienFile({ motif: s.motif, regle: s.regle, route: s.route }, periode)}>
-        <span className="code canvas-coupe">{libelleSortie(n, s, parMotif)}</span>
+        {clair === null
+          ? <span className="code canvas-coupe">{code}</span>
+          : <span className="canvas-coupe" title={code}>{code.includes(' · ') ? `${clair} · ${minusculeInitiale(libelleReponse(s.route, s.code))}` : clair}</span>}
         <span className="canvas-sortie-compte">{nombre.format(k)}</span>
       </Link>
     </li>
-  );
+    );
+  };
   return (
     <div className="canvas-sorties">
       {actives.length > 0 && <ul>{actives.map((l) => <Ligne key={cleDeSortie(l.s)} {...l} />)}</ul>}
@@ -180,23 +198,41 @@ export function Canvas({ etapes, c, periode, vue, cfg }: { etapes: EtapeVue[]; c
         const total = totaux[i]!;
         const groupes = new Map<string, Noeud[]>();
         for (const n of noeuds) (groupes.get(n.branche ?? '') ?? groupes.set(n.branche ?? '', []).get(n.branche ?? '')!).push(n);
+        const titre = <h2 className="canvas-bande-titre" id={`titre-${etape.id}`}><span className="masque">Étape {rang} : </span>{etape.titre}</h2>;
+        const contenu = (
+          <>
+            {[...groupes].map(([branche, ns]) => (
+              <div key={branche || 'tronc'} className="canvas-groupe">
+                {branche !== '' && <span className="caption-mono secondaire">{LIBELLE_BRANCHE[branche as NonNullable<Noeud['branche']>]}</span>}
+                <ul className="canvas-noeuds">{ns.map((n) => <NoeudCarte key={n.id} n={n} c={c} periode={periode} cfg={cfg} />)}</ul>
+              </div>
+            ))}
+            {communs.length > 0 && <ul className="canvas-noeuds"><Communs etapeId={etape.id} noeuds={communs} c={c} periode={periode} /></ul>}
+            <span className="caption secondaire">{etape.suite ?? 'Sinon : étape suivante'}</span>
+          </>
+        );
+        const nbNoeuds = noeuds.length + (communs.length > 0 ? 1 : 0);
         return (
           <li key={etape.id} id={`etape-${etape.id}`} className={classe(i)}>
             <div className="canvas-rang caption-mono" aria-hidden="true">{rang}</div>
-            <section className="canvas-bande" aria-labelledby={`titre-${etape.id}`}>
-              <header className="canvas-bande-tete">
-                <h2 className="canvas-bande-titre" id={`titre-${etape.id}`}><span className="masque">Étape {rang} : </span>{etape.titre}</h2>
-                <span className="caption secondaire">{nombre.format(total)} sortie{total > 1 ? 's' : ''} à cette étape</span>
-              </header>
-              {[...groupes].map(([branche, ns]) => (
-                <div key={branche || 'tronc'} className="canvas-groupe">
-                  {branche !== '' && <span className="caption-mono secondaire">{LIBELLE_BRANCHE[branche as NonNullable<Noeud['branche']>]}</span>}
-                  <ul className="canvas-noeuds">{ns.map((n) => <NoeudCarte key={n.id} n={n} c={c} periode={periode} cfg={cfg} />)}</ul>
-                </div>
-              ))}
-              {communs.length > 0 && <ul className="canvas-noeuds"><Communs etapeId={etape.id} noeuds={communs} c={c} periode={periode} /></ul>}
-              <span className="caption secondaire">{etape.suite ?? 'Sinon : étape suivante'}</span>
-            </section>
+            {total === 0 ? (
+              // Étape sans sortie sur la période : repliée, le nombre de nœuds dans le résumé ; un clic la déplie.
+              <details className="canvas-bande canvas-bande-repliee" aria-labelledby={`titre-${etape.id}`}>
+                <summary className="canvas-bande-tete">
+                  {titre}
+                  <span className="caption secondaire">aucune sortie à cette étape, {nbNoeuds} nœud{nbNoeuds > 1 ? 's' : ''}</span>
+                </summary>
+                <div className="canvas-bande-corps">{contenu}</div>
+              </details>
+            ) : (
+              <section className="canvas-bande" aria-labelledby={`titre-${etape.id}`}>
+                <header className="canvas-bande-tete">
+                  {titre}
+                  <span className="caption secondaire">{nombre.format(total)} sortie{total > 1 ? 's' : ''} à cette étape</span>
+                </header>
+                {contenu}
+              </section>
+            )}
           </li>
         );
       })}

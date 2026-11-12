@@ -6,8 +6,7 @@ import { notFound } from 'next/navigation';
 import { EditeurModele } from '../../../../components/editeur-modele.tsx';
 import { base } from '../../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
-import { EnTete, Marqueur, dateParis } from '../../../../lib/affichage.tsx';
-import type { Famille } from '../../../../lib/affichage.tsx';
+import { EnTete, Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
 import { diffLignes, diffResume } from '../../../../lib/diff.ts';
 import { NOM_MODELE, detailLisible, messageRefus } from '../../../../lib/modeles.ts';
 import type { Recherche } from '../../../../lib/filtres.ts';
@@ -23,7 +22,6 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Modèle · SAV Brow.X' };
 
 const VERSIONS_MAX = 200;
-const FAMILLE_MODE: Record<string, Famille> = { ombre: 'etat-ombre', brouillon: 'etat-brouillon', envoi: 'etat-envoi' };
 const seule = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 function Diff({ avant, apres }: { avant: string; apres: string }) {
@@ -56,14 +54,13 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const rang = (i: number) => versions.length - i; // n° de la version, 1 = la première enregistrée
   return (
     <>
-      <p className="marge-nulle"><Link className="md-lien caption" href="/modeles">← Modèles</Link></p>
-      <EnTete titre={`${code} · ${NOM_MODELE[code]}`} phrase={`Fichier du dépôt : ${fichierDuModele(code)}. Seuls les modèles écrits par Brow.X partent ; aucun texte n'est rédigé automatiquement.`} />
+      <EnTete ariane={[{ href: '/modeles', libelle: 'Modèles' }]} titre={`${code} · ${NOM_MODELE[code]}`} phrase={`Fichier du dépôt : ${fichierDuModele(code)}. Seuls les modèles écrits par Brow.X partent ; aucun texte n'est rédigé automatiquement.`} />
       <div className="rangee md-etat" data-source={active === null ? 'fichier' : 'base'}>
         {active === null
           ? <Marqueur famille="etat-clos">version active : fichier du dépôt</Marqueur>
           : <Marqueur famille="etat-envoi">{`version active : ${rang(versions.indexOf(active))}, ${active.auteur}, ${dateParis(active.creeLe)}`}</Marqueur>}
         {flux !== null && (
-          <Link className="md-lien rangee" href="/reglages"><span className="code">{flux}</span><Marqueur famille={mode === null ? 'etat-echec' : FAMILLE_MODE[mode] ?? 'etat-ombre'}>{mode ?? 'mode illisible'}</Marqueur></Link>
+          <Link className="md-lien rangee" href="/reglages"><span className="code">{flux}</span><Marqueur famille={familleMode(mode)}>{mode ?? 'mode illisible'}</Marqueur></Link>
         )}
       </div>
       {refus !== undefined && <p className="rg-message md-refus marge-nulle" role="alert" data-refus={refus}>{messageRefus(refus, detailLisible(seule(r.detail)))}</p>}

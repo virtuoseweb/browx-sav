@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { PAR_PAGE, requetePassages } from '../../../../../store/tableau.ts';
 import { base } from '../../../../lib/base.ts';
-import { EnTete, EtatVide, ModeMarqueur, Pagination, StatutPassageMarqueur, dateParis } from '../../../../lib/affichage.tsx';
+import { EnTete, EtatVide, ModeMarqueur, Pagination, StatutPassageMarqueur, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { lireId } from '../../../../lib/filtres.ts';
 import type { Recherche } from '../../../../lib/filtres.ts';
 
@@ -27,7 +27,7 @@ export default async function Passages({ searchParams }: { searchParams: Promise
         <EtatVide>Aucun passage enregistré.</EtatVide>
       ) : (
         <div className="tableau-cadre">
-          <table className="empilable">
+          <table className="empilable tableau-passages">
             <caption className="masque">Passages, les plus récents d&apos;abord</caption>
             <thead>
               <tr>
@@ -38,16 +38,16 @@ export default async function Passages({ searchParams }: { searchParams: Promise
             <tbody>
               {passages.map((p) => (
                 <tr key={p.id} data-passage={p.id}>
-                  <td data-libelle="N°"><Link href={`/passages/${p.id}`} className="code">#{p.id}</Link></td>
-                  <td data-libelle="Début" className="code">{dateParis(p.debut)}</td>
-                  <td data-libelle="Durée" className="nombre">{duree(p.debut, p.fin)}</td>
-                  <td data-libelle="Statut"><StatutPassageMarqueur statut={p.statut} /></td>
-                  <td data-libelle="Mode"><ModeMarqueur mode={p.mode} /></td>
-                  <td data-libelle="Origine" className="secondaire">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
-                  <td data-libelle="Fils listés" className="nombre">{compte(p.comptes, 'fils_listes')}</td>
-                  <td data-libelle="Décisions" className="nombre">{compte(p.comptes, 'decisions')}</td>
-                  <td data-libelle="Exceptions" className="nombre">{compte(p.comptes, 'aujourdhui_exception')}</td>
-                  <td data-libelle="Erreur" className="code">{p.erreur ?? ''}</td>
+                  <td data-libelle="N°" className="tp-num"><Link href={`/passages/${p.id}`} className="code">n°&nbsp;{p.id}</Link></td>
+                  <td data-libelle="Début" className="code tp-debut">{dateParis(p.debut)}</td>
+                  <td data-libelle="Durée" className="nombre tp-duree">{duree(p.debut, p.fin)}</td>
+                  <td data-libelle="Statut" className="tp-etat"><StatutPassageMarqueur statut={p.statut} /></td>
+                  <td data-libelle="Mode" className="tp-etat"><ModeMarqueur mode={p.mode} /></td>
+                  <td data-libelle="Origine" className="secondaire tp-origine">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
+                  <td data-libelle="Fils listés" className="nombre tp-compte">{compte(p.comptes, 'fils_listes')}</td>
+                  <td data-libelle="Décisions" className="nombre tp-compte">{compte(p.comptes, 'decisions')}</td>
+                  <td data-libelle="Exceptions" className="nombre tp-compte">{compte(p.comptes, 'aujourdhui_exception')}</td>
+                  <td data-libelle="Erreur" className="tp-erreur">{p.erreur ? <span className="code">{p.erreur}</span> : <Vide>aucune</Vide>}</td>
                 </tr>
               ))}
             </tbody>

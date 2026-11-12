@@ -38,6 +38,8 @@
   --e-16: 64px;
   --gouttiere: 24px;
   --largeur-max: 1400px;
+  --hauteur-barre: 56px;
+  --largeur-menu: 240px;
 
   /* §5 Rayons */
   --r-xs: 4px;
@@ -55,6 +57,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+/* Défilement vers une ancre ou un élément qui prend le focus : jamais sous la barre collante (WCAG 2.4.11). */
+html { scroll-padding-top: var(--hauteur-barre); }
 body {
   background: var(--canvas-soft);
   color: var(--ink);
@@ -66,8 +70,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 ::selection { background: var(--selection-bg); color: var(--ink); }
-a { color: var(--link); text-decoration: none; }
-a:active, a:visited { color: var(--link-deep); }
+/* Liens de texte en link-deep (§8 : link fait 4,36:1 sur canvas-soft, link-deep 5,5:1) ; link reste la couleur du focus. Pas de règle
+   :visited globale : sa spécificité battrait les classes de lien (menu, onglets, nom du service). */
+a { color: var(--link-deep); text-decoration: none; }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
 /* Échelle typographique (§3) */
@@ -76,7 +81,8 @@ a:active, a:visited { color: var(--link-deep); }
 .display-sm { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.6px; margin: 0; }
 .body-md { font-size: 16px; line-height: 24px; letter-spacing: 0; }
 .body-md-strong { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: 0; }
-.caption { font-size: 12px; line-height: 16px; letter-spacing: 0; }
+/* Taille caption, une seule déclaration : valeurs absentes, titres de groupe du menu, compteurs, attente de l'état du service. */
+.caption, .vide, .menu-groupe-titre, .compteur, .etat-service-attente { font-size: 12px; line-height: 16px; letter-spacing: 0; }
 .caption-mono { font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: uppercase; }
 .code { font-family: var(--police-mono); font-size: 13px; line-height: 20px; letter-spacing: 0; }
 .secondaire { color: var(--body); }
@@ -85,28 +91,70 @@ a:active, a:visited { color: var(--link-deep); }
 .rangee { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
 .section { display: grid; gap: var(--e-3); }
 .entete-section { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-4); }
-.ariane { font-size: 14px; }
+.ariane ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); color: var(--body); }
+.ariane li + li::before { content: '/'; margin-right: var(--e-2); color: var(--body); }
+.vide { color: var(--body); }
 
-/* Coquille (§7) : barre du haut 56 px, menu latéral 240 px */
-.coquille { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: 56px 1fr; min-height: 100vh; }
+/* Coquille (§7) : barre du haut collante de 56 px ; menu latéral de 240 px, collant, qui défile seul. La barre est hors de la grille
+   (un élément de grille ne colle que dans sa rangée) ; le menu est aligné en haut de sa rangée (étiré, il aurait la hauteur du document). */
+.coquille { min-height: 100vh; }
+.evitement {
+  position: fixed; left: var(--e-4); top: var(--e-2); z-index: 40; padding: var(--e-2) var(--e-3); border-radius: var(--r-sm);
+  background: var(--ink); color: var(--on-ink); font-weight: 500; opacity: 0; pointer-events: none;
+}
+.evitement:focus { opacity: 1; pointer-events: auto; }
 .barre-haut {
-  grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--e-4);
-  padding: 0 var(--gouttiere); background: var(--canvas); border-bottom: 1px solid var(--hairline);
+  position: sticky; top: 0; z-index: 30; height: var(--hauteur-barre); display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: var(--e-4); padding: 0 var(--gouttiere); background: var(--canvas); border-bottom: 1px solid var(--hairline);
 }
-.nom-service { font-weight: 600; letter-spacing: -0.28px; color: var(--ink); }
+.nom-service { font-weight: 600; letter-spacing: -0.28px; color: var(--ink); white-space: nowrap; border-radius: var(--r-sm); }
+.barre-recherche { min-width: 0; display: flex; justify-content: center; }
 .barre-droite { display: flex; align-items: center; gap: var(--e-3); color: var(--body); }
-.menu { padding: var(--e-4) var(--e-3); border-right: 1px solid var(--hairline); background: var(--canvas); }
-.menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-1); }
-.menu a {
-  position: relative; display: flex; align-items: center; height: 32px; padding: 0 var(--e-3); border-radius: var(--r-sm);
-  color: var(--body); transition: background-color 120ms, color 120ms;
+/* Boutons du téléphone : deux classes, sinon `.bouton` (display: inline-flex, déclaré plus bas) les ferait réapparaître au bureau. */
+.bouton.barre-tel { display: none; }
+/* État du service (§7) : trois marqueurs qui mènent aux réglages ; seul l'arrêt actif est en famille échec. */
+.etat-service { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); border-radius: var(--r-sm); color: var(--ink); }
+.etat-service .marqueur { white-space: nowrap; transition: box-shadow 120ms; }
+.etat-service:hover .marqueur { box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+.etat-service-attente { color: var(--body); }
+/* Menu Compte : bouton secondaire de 32 px, panneau de niveau 4. */
+.barre-compte { position: relative; }
+.compte-panneau {
+  position: absolute; right: 0; top: calc(100% + var(--e-2)); z-index: 31; min-width: 240px; display: none; gap: var(--e-3); justify-items: start;
+  padding: var(--e-3); background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-4);
 }
-.menu a:hover { background: var(--canvas-soft-2); }
-.menu a[aria-current='page'] { color: var(--ink); font-weight: 500; }
-.menu a[aria-current='page']::before {
+.compte-panneau[data-ouvert='true'] { display: grid; }
+.compte-email { color: var(--body); overflow-wrap: anywhere; }
+
+.coquille-corps { display: grid; grid-template-columns: var(--largeur-menu) minmax(0, 1fr); }
+.menu {
+  position: sticky; top: var(--hauteur-barre); align-self: start; height: calc(100dvh - var(--hauteur-barre)); overflow-y: auto;
+  padding: var(--e-4) var(--e-3); border-right: 1px solid var(--hairline); background: var(--canvas); display: grid; align-content: start; gap: var(--e-4);
+}
+.menu-etat, .menu-compte { display: none; }
+.menu-compte { gap: var(--e-3); justify-items: start; padding-top: var(--e-4); border-top: 1px solid var(--hairline); }
+.menu-groupe { display: grid; gap: var(--e-1); }
+.menu-groupe-titre { margin: 0; padding: 0 var(--e-3); color: var(--body); }
+.menu ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+/* Lignes du menu bornées à .menu-groupe : `.menu a` (0,1,1) attraperait aussi le lien de l'état du service posé en tête du menu
+   entre 601 et 900 px et au téléphone (hauteur figée, marqueurs empilés sur les groupes). */
+.menu-groupe a {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--e-2); height: 32px; padding: 0 var(--e-3);
+  border-radius: var(--r-sm); color: var(--body); transition: background-color 120ms, color 120ms;
+}
+.menu-groupe a:hover { background: var(--canvas-soft-2); color: var(--ink); }
+.menu-groupe a[aria-current='page'] { color: var(--ink); font-weight: 500; }
+.menu-groupe a[aria-current='page']::before {
   content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--ink);
 }
+/* Compteur d'une ligne du menu (§7) : caption, chiffres tabulaires, famille échec (urgentes) ou attention (alertes). */
+.compteur {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 var(--e-1); border-radius: var(--r-xs);
+  font-weight: 500; font-variant-numeric: tabular-nums;
+}
 .contenu { min-width: 0; padding: var(--e-6) var(--gouttiere); max-width: var(--largeur-max); width: 100%; display: grid; gap: var(--e-6); align-content: start; }
+/* `main` reçoit le focus du lien d'évitement sans être un élément actif : pas de contour sur lui, il s'appliquerait à toute la page. */
+.contenu:focus { outline: none; }
 .entete-page { display: grid; gap: var(--e-2); }
 
 /* Boutons (§7) */
@@ -143,17 +191,29 @@ a:active, a:visited { color: var(--link-deep); }
 .onglet:hover { background: var(--canvas-soft-2); }
 .onglet:visited, .onglet:active { color: var(--body); }
 .onglet[aria-current='page'] { color: var(--ink); background: var(--canvas); border-color: var(--hairline); font-weight: 500; }
+/* Contrôle segmenté (période du canvas) : un filet autour, segments de 28 px, le segment courant en canvas-soft-2 et encre. Pas
+   d'overflow-x : il rognerait le contour de focus. */
+.segmente { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--canvas); }
+.segmente a {
+  display: inline-flex; align-items: center; height: 28px; padding: 0 var(--e-3); border-radius: var(--r-xs); color: var(--body);
+  transition: background-color 120ms, color 120ms;
+}
+.segmente a:hover { background: var(--canvas-soft-2); color: var(--ink); }
+.segmente a[aria-current='page'] { background: var(--canvas-soft-2); color: var(--ink); font-weight: 500; }
 .pagination { display: flex; flex-wrap: wrap; gap: var(--e-2); }
 .pagination a.bouton, .pagination a.bouton:visited { color: var(--ink); }
 
 /* Cartes (§7) */
 .cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--e-4); }
+/* Cartes de mesure du tableau de bord : quatre colonnes, deux au-dessous de 1100 px (une grille auto-fill laisserait une piste vide). */
+.cartes-mesure { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .carte { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); padding: var(--e-4); display: grid; gap: var(--e-2); align-content: start; }
-/* Carte de synthèse (§4 : 24 px ; §7 : titre display-sm, valeur body-md-strong) */
+/* Carte de mesure (§7) : libellé body-sm de graisse 500 en body, valeur display-md en chiffres tabulaires ; l'œil lit le nombre d'abord. */
 .carte-synthese { padding: var(--e-6); gap: var(--e-3); }
-.carte .valeur { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.carte-libelle { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.28px; color: var(--body); }
+.carte .valeur { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.96px; font-variant-numeric: tabular-nums; color: var(--ink); }
 .liste-comptes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-1); }
-.liste-comptes li { display: flex; justify-content: space-between; gap: var(--e-3); font-variant-numeric: tabular-nums; }
+.liste-comptes li { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); font-variant-numeric: tabular-nums; }
 
 /* Réglages et comptes en lecture : libellé, valeur */
 .reglages, .comptes { margin: 0; display: grid; gap: var(--e-2) var(--e-6); grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
@@ -178,11 +238,19 @@ td.nombre, th.nombre { text-align: right; }
    colonnes tiennent dans la largeur utile ; horodatages, identifiants et nombres restent sur une ligne. */
 .empilable td, .empilable th { white-space: normal; }
 .empilable td.code, .empilable td.nombre { white-space: nowrap; }
+/* Tableau des décisions (§7) : une ligne de 40 px ; le message seul peut passer à la ligne, les marqueurs restent sur une ligne. */
+.tableau-decisions .td-message { min-width: 240px; }
+.tableau-decisions .td-marque, .tableau-decisions .td-dossier { white-space: nowrap; }
+/* Les marqueurs d'une cellule restent sur une ligne : un inline-flex qui passe à la ligne annulerait le nowrap de la cellule. */
+.tableau-decisions .td-marque .intentions { flex-wrap: nowrap; }
+/* N° de fil : en `title` sur la cellule tant que la table tient sur une ligne de 40 px ; écrit en caption dans les cartes (sous 1300 px pour
+   les décisions, au téléphone partout), où il n'allonge pas la ligne. */
+.td-fil { display: none; color: var(--body); white-space: nowrap; }
 
 /* Marqueurs d'état (§7, États du SAV) : rayon 4 px, fond pâle et texte foncé de la même famille */
 .marqueur {
   display: inline-flex; align-items: center; gap: var(--e-1); padding: var(--e-1) var(--e-2); border-radius: var(--r-xs); font-size: 12px; line-height: 16px;
-  letter-spacing: 0;
+  letter-spacing: 0; white-space: nowrap;
 }
 .intentions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
 .pastille { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
@@ -199,9 +267,22 @@ td.nombre, th.nombre { text-align: right; }
 .squelette { border-radius: var(--r-md); background: var(--canvas-soft-2); animation: squelette 1.2s ease-in-out infinite alternate; }
 @keyframes squelette { from { background: var(--canvas-soft-2); } to { background: var(--hairline); } }
 
-/* État vide (§7) */
-.etat-vide { background: var(--canvas-soft); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: var(--e-12); }
+/* Squelettes calqués sur la page : cartes de mesure, filtres, tableau (en-tête puis lignes de 40 px). */
+.squelette-carte { min-height: 112px; gap: var(--e-3); }
+.squelette-carte .squelette { display: block; height: 20px; width: 50%; border-radius: var(--r-xs); }
+.squelette-carte .squelette + .squelette { height: 32px; width: 30%; }
+.squelette-filtres { height: 56px; }
+.squelette-tableau { display: grid; }
+.squelette-tete { height: 32px; border-radius: 0; }
+.squelette-ligne { height: 40px; padding: var(--e-3); border-bottom: 1px solid var(--hairline); }
+.squelette-ligne .squelette { display: block; height: 16px; border-radius: var(--r-xs); }
+
+/* États vides (§7), deux niveaux. Page : boîte canvas-soft, rayon 12 px, 48 px de marge, une phrase en body-md et une action au plus.
+   Ligne (sous-section, tableau vide) : une phrase body-sm en body dans le cadre, 16 px de marge. */
+.etat-vide { background: var(--canvas-soft); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: var(--e-12); display: grid; gap: var(--e-4); justify-items: start; }
 .etat-vide p { margin: 0; font-size: 16px; line-height: 24px; letter-spacing: 0; color: var(--body); }
+.etat-vide-ligne { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); padding: var(--e-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-3); }
+.etat-vide-ligne p { margin: 0; color: var(--body); }
 
 /* Écran de connexion : seul endroit du dégradé (§1, §7) */
 .connexion { min-height: 100vh; display: grid; place-items: center; padding: var(--e-4); position: relative; overflow: hidden; }
@@ -215,25 +296,60 @@ td.nombre, th.nombre { text-align: right; }
 .carte-connexion form { display: grid; gap: var(--e-3); }
 .message-erreur { color: var(--error-deep); background: var(--error-soft); border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); margin: 0; }
 
-/* Téléphone (§8) : sous 600 px, menu en tête (rangée défilante dans son cadre), tableaux en cartes empilées, cibles de 44 px */
+@media (max-width: 1100px) {
+  .cartes-mesure { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Entre 601 et 900 px, l'état du service quitte la barre pour le haut du menu latéral. */
+@media (max-width: 900px) {
+  .barre-etat { display: none; }
+  .menu-etat { display: block; }
+}
+
+/* Téléphone (§8) : sous 600 px, barre unique de 56 px (nom, Recherche, Menu), menu plein écran, tableaux en cartes séparées, cibles de
+   44 px. Le menu ouvert est un panneau fixe sous la barre ; main devient inerte, le bouton Menu reste actif. */
 @media (max-width: 600px) {
   :root { --gouttiere: 16px; }
-  .coquille { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px auto 1fr; }
-  .menu { border-right: 0; border-bottom: 1px solid var(--hairline); min-width: 0; }
-  .menu ul { grid-auto-flow: column; overflow-x: auto; }
-  .menu a { height: 44px; white-space: nowrap; }
+  .barre-haut { grid-template-columns: minmax(0, 1fr) auto; gap: var(--e-2); }
+  .barre-recherche { display: none; }
+  .barre-recherche[data-ouverte='true'] {
+    display: block; position: absolute; top: var(--hauteur-barre); left: 0; right: 0; padding: var(--e-3) var(--gouttiere);
+    background: var(--canvas); border-bottom: 1px solid var(--hairline); box-shadow: var(--o-4);
+  }
+  .barre-etat, .barre-compte { display: none; }
+  .barre-droite { gap: var(--e-2); }
+  .bouton.barre-tel { display: inline-flex; min-height: 44px; min-width: 44px; }
+  .coquille-corps { grid-template-columns: minmax(0, 1fr); }
+  .menu { display: none; }
+  /* align-self: stretch, pas start (règle du bureau) : un élément fixe aligné en haut prend la hauteur de son contenu, puis remonte
+     sous la barre s'il dépasse l'écran. Étiré, il occupe la place sous la barre et défile seul. */
+  .menu[data-ouvert='true'] {
+    display: grid; position: fixed; inset: var(--hauteur-barre) 0 0 0; z-index: 29; align-self: stretch; height: auto; border-right: 0;
+    padding: var(--e-4) var(--gouttiere) var(--e-8); overflow-y: auto; overscroll-behavior: contain;
+  }
+  .menu-compte { display: grid; }
+  .menu-groupe a { height: 48px; }
+  .contenu { padding: var(--e-4) var(--gouttiere) var(--e-8); gap: var(--e-4); }
+  .cartes-mesure { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--e-3); }
+  .carte-synthese { padding: var(--e-4); }
+
   .bouton, .onglet, .filtre-case { min-height: 44px; }
-  /* Liens des lignes empilées (#N), des cartes, des en-têtes de section et du fil d'Ariane : cible de 44 × 44 px au moins. */
-  .empilable td a, .carte a, .entete-section a, .ariane a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .segmente a { height: 44px; min-width: 44px; justify-content: center; }
+  /* Liens des lignes empilées, des cartes, des en-têtes de section et du fil d'Ariane : cible de 44 × 44 px au moins. */
+  .empilable td a, .carte a, .entete-section a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  /* Fil d'Ariane : cible de 44 px par le padding, sans hauteur de mise en page (la marge négative la rend) ; le h1 remonte de 24 px. */
+  .ariane a { display: inline-flex; align-items: center; min-width: 44px; padding-block: var(--e-3); margin-block: calc(-1 * var(--e-3)); }
   .champ-filtre { min-height: 44px; width: 100%; }
   .filtre { flex: 1 1 100%; }
 
-  /* Tableau empilé : une carte par ligne, chaque cellule précédée de son libellé (data-libelle), en-tête masqué mais lu. */
+  /* Tableau empilé : une carte séparée par ligne (même motif que les tableaux des dossiers), chaque cellule précédée de son libellé
+     (data-libelle), en-tête masqué mais lu. */
   .tableau-cadre { overflow-x: visible; }
+  .tableau-cadre:has(> .empilable) { background: transparent; box-shadow: none; }
   table.empilable, .empilable tbody, .empilable tr, .empilable td { display: block; width: 100%; }
+  .empilable tbody { display: grid; gap: var(--e-3); }
   .empilable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .empilable tr { padding: var(--e-3) var(--e-4); border-bottom: 1px solid var(--hairline); }
-  .empilable tbody tr:last-child { border-bottom: 0; }
+  .empilable tr { padding: var(--e-3) var(--e-4); background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); }
+  .empilable tbody tr:hover { background: var(--canvas); }
   .empilable td, .empilable td.code, .empilable td.nombre {
     display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; column-gap: var(--e-3); height: auto; min-height: 32px;
     padding: var(--e-1) 0; border-bottom: 0; white-space: normal; text-align: left;
@@ -243,7 +359,64 @@ td.nombre, th.nombre { text-align: right; }
     content: attr(data-libelle); color: var(--body); font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0;
     text-transform: uppercase;
   }
+  .empilable.tableau-decisions td.td-dossier a { min-height: 44px; }
+  .td-fil { display: inline; }
   .identifiant { overflow-wrap: anywhere; min-width: 0; }
+}
+/* Décisions sous 1300 px (portable étroit, tablette, téléphone) : six colonnes ne tiennent plus en 40 px sans rogner le cadre. Une carte
+   de trois rangées sans intitulés : date et dossier, message (fil en caption), marqueurs ; une valeur absente n'est pas écrite. Placé
+   après le bloc du téléphone pour l'emporter à spécificité égale. */
+@media (max-width: 1299px) {
+  .tableau-cadre:has(> .tableau-decisions) { background: transparent; box-shadow: none; overflow-x: visible; }
+  table.tableau-decisions { display: block; width: 100%; }
+  .tableau-decisions tbody { display: grid; gap: var(--e-3); }
+  .tableau-decisions thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .empilable.tableau-decisions tr {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); width: 100%; padding: var(--e-3) var(--e-4);
+    background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1);
+  }
+  .empilable.tableau-decisions tbody tr:hover { background: var(--canvas); }
+  .empilable.tableau-decisions td, .empilable.tableau-decisions td.code {
+    display: block; width: auto; height: auto; min-height: 0; padding: 0; border-bottom: 0; white-space: nowrap;
+  }
+  .empilable.tableau-decisions td::before { content: none; }
+  .empilable.tableau-decisions td.td-date { order: 1; flex: 1 1 auto; color: var(--body); }
+  .empilable.tableau-decisions td.td-dossier { order: 2; }
+  .empilable.tableau-decisions td.td-message { order: 3; flex: 1 1 100%; min-width: 0; font-weight: 500; white-space: normal; }
+  .empilable.tableau-decisions td.td-marque { order: 4; }
+  .empilable.tableau-decisions td:has(> .vide) { display: none; }
+  .tableau-decisions .td-fil { display: inline; font-weight: 400; }
+}
+/* Passages sous 1100 px : dix colonnes ne tiennent plus. Même carte compacte, trois rangées (n°, début et durée ; statut, mode et
+   origine ; comptes), séparées par deux sauts de flex (::before, ::after) ; les comptes gardent leur intitulé en ligne, l'erreur
+   n'apparaît que si elle existe. */
+@media (max-width: 1099px) {
+  .tableau-cadre:has(> .tableau-passages) { background: transparent; box-shadow: none; overflow-x: visible; }
+  table.tableau-passages { display: block; width: 100%; }
+  .tableau-passages tbody { display: grid; gap: var(--e-3); }
+  .tableau-passages thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .empilable.tableau-passages tr {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--e-3); width: 100%; padding: var(--e-3) var(--e-4);
+    background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1);
+  }
+  .empilable.tableau-passages tbody tr:hover { background: var(--canvas); }
+  .empilable.tableau-passages tr::before, .empilable.tableau-passages tr::after { content: ''; flex-basis: 100%; height: var(--e-1); order: 15; }
+  .empilable.tableau-passages tr::after { order: 25; }
+  .empilable.tableau-passages td, .empilable.tableau-passages td.code, .empilable.tableau-passages td.nombre {
+    display: block; width: auto; height: auto; min-height: 0; padding: 0; border-bottom: 0; white-space: nowrap; text-align: left;
+  }
+  .empilable.tableau-passages td::before { content: none; }
+  .empilable.tableau-passages .tp-num { order: 10; }
+  .empilable.tableau-passages .tp-debut { order: 11; flex: 1 1 auto; color: var(--body); }
+  .empilable.tableau-passages .tp-duree { order: 12; color: var(--body); }
+  .empilable.tableau-passages .tp-etat { order: 20; }
+  .empilable.tableau-passages .tp-origine { order: 21; }
+  .empilable.tableau-passages .tp-compte { order: 30; font-variant-numeric: tabular-nums; }
+  .empilable.tableau-passages .tp-compte::before {
+    content: attr(data-libelle) ' '; color: var(--body); font-family: var(--police); text-transform: none; font-size: inherit; line-height: inherit;
+  }
+  .empilable.tableau-passages .tp-erreur { order: 40; flex: 1 1 100%; padding-top: var(--e-1); white-space: normal; }
+  .empilable.tableau-passages td:has(> .vide) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
