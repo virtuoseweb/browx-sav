@@ -4,9 +4,10 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { collecterRapport, comparerEquipe, construireRapport, coutBornes, ecrireRapport, lirePassage, repliquesEquipe } from './rapport.ts';
-import type { DepotRapport, DonneesRapport } from './rapport.ts';
-import { rendreMessage } from '../core/modeles.ts';
+import { collecterRapport, comparerEquipe, construireRapport, coutBornes, ecrireRapport, lireModelesRapport, lirePassage, repliquesEquipe } from './rapport.ts';
+import type { DepotRapport, DonneesRapport, ModeleLu } from './rapport.ts';
+import { CODES_MODELE, empreinteModele, fichierDuModele, lireMd, rendreMessage } from '../core/modeles.ts';
+import type { CodeModele } from '../core/modeles.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { brouillons, decisions, passages, ticketsSimules, ticketsTest } from '../store/schema.ts';
@@ -44,6 +45,10 @@ const donnees = (): DonneesRapport => ({
     { decisionId: 1, codeAction: 'F3', commande: '#15400', modele: null, pieces: 2, rendu: { erreur: 'variable_manquante:date_livraison' } },
   ],
   equipe: new Map([[1, { label: 'reclamation-en-cours', comparaison: 'concorde' }]]),
+  modeles: [
+    { code: 'T2', fichier: 'client-reclamation-en-cours.fr.md', source: 'version n° 2 en base (empreinte abcdef012345)' },
+    { code: 'F1', fichier: 'futurlog-ticket-reclamation.md', source: 'fichier futurlog-ticket-reclamation.md' },
+  ],
   ticketsTest: [{ ticketFuturlog: '555', codeAction: 'F1', commande: '#15401', creeLe: new Date('2026-11-10T09:00:00Z'), reponseEnvoyeeLe: null, statutConstate: 'fermeture_demandee' }],
 });
 
@@ -62,6 +67,7 @@ describe('rapport de passage', () => {
     assert.match(md, /### F3 · #15400 \(décision 1\)\n\nNon rendu : variable_manquante:date_livraison/);
     assert.match(md, /\| 555 \| F1 \| #15401 \| 2026-11-10T09:00:00\.000Z \| — \| fermeture_demandee \|/);
     assert.match(md, /## Brouillons envoyés \(incidents\)\n\nAucun\./);
+    assert.match(md, /## Modèles utilisés\n\n\| Modèle \| Fichier \| Source \|\n\| --- \| --- \| --- \|\n\| T2 \| client-reclamation-en-cours\.fr\.md \| version n° 2 en base \(empreinte abcdef012345\) \|\n\| F1 \| futurlog-ticket-reclamation\.md \| fichier futurlog-ticket-reclamation\.md \|/);
     const { bas, haut } = coutBornes(1_000_000, 100_000);
     assert.ok(Math.abs(bas - (PRICES[MODELE_A]!.input + 0.1 * PRICES[MODELE_A]!.output)) < 1e-12);
     assert.ok(Math.abs(haut - (1.25 * PRICES[MODELE_B]!.input + 0.1 * PRICES[MODELE_B]!.output)) < 1e-12);
@@ -128,6 +134,13 @@ describe('rapport de passage', () => {
   });
 });
 
+// Modèles effectifs : tous les fichiers, sauf les remplacements {code: contenu} qui jouent une version active en base (rang 3).
+const modelesFichier = (remplace: Partial<Record<CodeModele, string>> = {}): ModeleLu[] => CODES_MODELE.map((code) => {
+  const fichier = fichierDuModele(code);
+  const contenu = remplace[code] ?? lireMd(fichier);
+  return { code, fichier, rang: remplace[code] === undefined ? null : 3, empreinte: empreinteModele(contenu), contenu };
+});
+
 // --- Bout en bout : collecte depuis un faux dépôt aux lignes complètes de la base, faux Gmail et fausses expéditions ---
 
 type Decision = typeof decisions.$inferSelect;
@@ -147,7 +160,7 @@ const brouillon = (id: number, d: Decision, statut: Brouillon['statut'], extra: 
   ...extra,
 });
 
-function scenario() {
+function scenario(modeles: () => Promise<ModeleLu[]> = async () => modelesFichier()) {
   const d = [
     decision(1, 'f1', 'm1', {
       route: 'flux_1_C', routeAujourdhui: 'exception', codeMessage: 'T2', modele: 'client-reclamation-en-cours', actions: ['F1', 'F3'],
@@ -188,6 +201,7 @@ function scenario() {
     brouillons: async (id) => (demandes.push(`brouillons:${id}`), b),
     ticketsSimules: async (id) => (demandes.push(`simules:${id}`), simules),
     ticketsTest: async () => tests,
+    modeles: async () => (demandes.push('modeles'), modeles()),
   };
   const reclamation = rendreMessage('T2', { prenom: 'Camille', numero_commande: '#15400' }).corps;
   const fils: Record<string, FilGmail> = {
@@ -226,7 +240,7 @@ describe('rapport de bout en bout (faux dépôt, faux Gmail, fausses expédition
   it('collecte puis Markdown : chaque statut de brouillon, plusieurs décisions par fil, tickets re-rendus, fils illisibles', async () => {
     const s = scenario();
     const donnees = await collecterRapport(7, s.depot, s.lectures);
-    assert.deepEqual(s.demandes, ['passage:7', 'decisions:7', 'brouillons:7', 'simules:7']);
+    assert.deepEqual(s.demandes, ['passage:7', 'modeles', 'decisions:7', 'brouillons:7', 'simules:7']); // modèles lus une fois, avant le reste
     assert.deepEqual(s.lus, ['f1', 'f2', 'f3', 'f4', 'f5', 'f6']); // un fil relu une fois, même avec deux décisions
     const md = construireRapport(donnees);
     const ligneDe = (id: number) => md.split('\n').filter((l) => l.startsWith('| [fil]'))[id - 1]!;
@@ -277,5 +291,80 @@ describe('rapport de bout en bout (faux dépôt, faux Gmail, fausses expédition
     const s = scenario();
     await assert.rejects(collecterRapport(8, s.depot, s.lectures), /^Error: passage 8 introuvable$/);
     assert.deepEqual([s.demandes, s.lus], [['passage:8'], []]);
+  });
+});
+
+describe('rapport : modèles effectifs (version active en base, sinon fichier)', () => {
+  const F1_FICHIER = lireMd(fichierDuModele('F1'));
+  const F1_BASE = F1_FICHIER.replace('Où est le colis', 'Colis introuvable (version base)');
+  const T2_FICHIER = lireMd(fichierDuModele('T2'));
+  // Texte de la réponse de l'équipe : celui de la base, que le fichier ne contient pas.
+  const T2_BASE = T2_FICHIER.replace(/## Version A[\s\S]*?## Version B/, '## Version A\n\n```\nBonjour {prenom}, nous avons bien ouvert une enquête transporteur pour la commande {numero_commande}. Nous revenons vers vous dès réception de leur retour, merci de votre patience.\n```\n\n## Version B');
+  const REPONSE_BASE = 'Bonjour Camille, nous avons bien ouvert une enquête transporteur pour la commande #15400. Nous revenons vers vous dès réception de leur retour, merci de votre patience.';
+
+  it('F1 de la base : le rendu et le tableau suivent la version active, la source est affichée', async () => {
+    assert.notEqual(F1_BASE, F1_FICHIER, 'témoin : la substitution change le modèle');
+    const s = scenario(async () => modelesFichier({ F1: F1_BASE }));
+    const d = await collecterRapport(7, s.depot, s.lectures);
+    const md = construireRapport(d);
+    assert.match(md, /### F1 · #15400 \(décision 1\)\n\nObjet : 15400 - Colis introuvable \(version base\)/);
+    assert.doesNotMatch(md, /Objet : 15400 - Où est le colis/);
+    assert.match(md, new RegExp(`\\| F1 \\| futurlog-ticket-reclamation\\.md \\| version n° 3 en base \\(empreinte ${empreinteModele(F1_BASE).slice(0, 12)}\\) \\|`));
+    assert.match(md, /\| T2 \| client-reclamation-en-cours\.fr\.md \| fichier client-reclamation-en-cours\.fr\.md \|/);
+    assert.match(md, /\| T9 \|/);
+  });
+
+  it('sans version active : le fichier, source « fichier »', async () => {
+    const s = scenario();
+    const md = construireRapport(await collecterRapport(7, s.depot, s.lectures));
+    assert.match(md, /Objet : 15400 - Où est le colis/);
+    assert.match(md, /\| F1 \| futurlog-ticket-reclamation\.md \| fichier futurlog-ticket-reclamation\.md \|/);
+    assert.doesNotMatch(md, /en base/);
+  });
+
+  it('comparaison : la réponse de l\'équipe est jugée contre le modèle de la base', async () => {
+    const reponse: FilGmail = { id: 'f1', messages: [message('m1', 1, 'cliente@client.test', ['INBOX'], 'Toujours rien'), message('r1', 5, BOITE, ['SENT'], REPONSE_BASE)] };
+    const avecFil = (s: ReturnType<typeof scenario>) => {
+      const lireFil = s.lectures.lireFil;
+      s.lectures.lireFil = async (id) => (id === 'f1' ? reponse : lireFil(id));
+      return s;
+    };
+    const base = await collecterRapport(7, avecFil(scenario(async () => modelesFichier({ T2: T2_BASE }))).depot, avecFil(scenario()).lectures);
+    assert.equal(base.equipe.get(1)!.label, 'reclamation-en-cours', 'modèle de la base : la réponse concorde');
+    assert.equal(base.equipe.get(1)!.comparaison, 'concorde');
+    const fichier = await collecterRapport(7, avecFil(scenario()).depot, avecFil(scenario()).lectures);
+    assert.equal(fichier.equipe.get(1)!.label, 'reponse_libre', 'témoin : contre le fichier, réponse libre');
+    assert.notEqual(T2_BASE, T2_FICHIER, 'témoin : la substitution change le modèle');
+  });
+
+  it('lecture des modèles en échec : le rapport échoue, sans repli vers le fichier ni autre lecture', async () => {
+    const s = scenario(async () => {
+      throw new Error('base indisponible');
+    });
+    await assert.rejects(collecterRapport(7, s.depot, s.lectures), /base indisponible/);
+    assert.deepEqual([s.demandes, s.lus], [['passage:7', 'modeles'], []]);
+  });
+
+  // Fausse base lue en SQL : versions actives avec rang, contenu actif ; select(...).from().where() terminal selon la requête.
+  const baseFactice = (actives: { code: CodeModele; id: number; contenu: string }[], panne = false) => ({
+    select: () => ({
+      from: () => ({
+        where: () => {
+          if (panne) throw new Error('lecture en échec');
+          const lignes = actives.map((a) => ({ ...a, empreinte: empreinteModele(a.contenu), auteur: 'x', creeLe: T0, n: 3 }));
+          return Object.assign(Promise.resolve(lignes), { orderBy: async () => lignes, groupBy: async () => lignes.map((l) => ({ code: l.code, n: 3 })) });
+        },
+      }),
+    }),
+  }) as unknown as Parameters<typeof lireModelesRapport>[0];
+
+  it('lireModelesRapport : version active (n° et empreinte), sinon fichier ; panne de la base : erreur', async () => {
+    const lus = await lireModelesRapport(baseFactice([{ code: 'F1', id: 9, contenu: F1_BASE }]));
+    assert.equal(lus.length, 14);
+    const f1 = lus.find((m) => m.code === 'F1')!;
+    assert.deepEqual([f1.contenu, f1.rang, f1.empreinte], [F1_BASE, 3, empreinteModele(F1_BASE)]);
+    const t2 = lus.find((m) => m.code === 'T2')!;
+    assert.deepEqual([t2.contenu, t2.rang], [T2_FICHIER, null]);
+    await assert.rejects(lireModelesRapport(baseFactice([], true)), /lecture en échec/);
   });
 });

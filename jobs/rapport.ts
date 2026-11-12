@@ -5,12 +5,16 @@
 // chaque fil, comparées aux modèles par eval/team-label.ts) et Futurlog (GetShipments, pour re-rendre les tickets simulés).
 // Le prénom n'est pas en base : les brouillons ne sont pas re-rendus (leur texte est dans Gmail). Les tickets le sont, avec les
 // données relues : le rendu peut différer de celui du passage si Futurlog a changé entre-temps.
+// Modèles : les modèles effectifs (version active en base, sinon fichier, store/modeles.ts), lus une fois au début du rapport, servent
+// au re-rendu des tickets et à la comparaison avec l'équipe ; une lecture en base qui échoue fait échouer le rapport (pas de repli
+// vers le fichier, comme le moteur). Le rapport donne la source de chaque modèle utilisé. Le contenu actuel peut différer de celui du
+// passage si un modèle a été enregistré depuis.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { asc, eq } from 'drizzle-orm';
 import { MODELE_A, MODELE_B } from '../core/classifieurs.ts';
-import { DOSSIER_MODELES, fichierMessage } from '../core/modeles.ts';
-import type { CodeTicket } from '../core/modeles.ts';
+import { CODES_MODELE, DOSSIER_MODELES, empreinteModele, fichierDuModele, fichierMessage, lireMd } from '../core/modeles.ts';
+import type { CodeModele, CodeTicket } from '../core/modeles.ts';
 import type { CodeMessage } from '../core/route/types.ts';
 import { accessToken, getThread } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
@@ -19,12 +23,21 @@ import { indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { FENETRE_JOURS } from '../connectors/shopify.ts';
 import { PRICES } from '../eval/classify-run.ts';
-import { familyOfFile, labelThread, loadTemplates } from '../eval/team-label.ts';
+import { familyOfFile, labelThread, parseTemplate } from '../eval/team-label.ts';
 import type { TeamLabel, TemplateBody } from '../eval/team-label.ts';
 import { erreurCourte, ouvrir } from '../store/db.ts';
-import { brouillons, decisions, passages, ticketsSimules, ticketsTest } from '../store/schema.ts';
+import type { Db } from '../store/db.ts';
+import { modelesEffectifs } from '../store/modeles.ts';
+import { brouillons, decisions, modelesVersions, passages, ticketsSimules, ticketsTest } from '../store/schema.ts';
 import { rendreTicketSimule } from './brouillons.ts';
 import { SUFFIXE_REJEU, estAdresseBrowX } from './entree.ts';
+
+// Modèle effectif lu au début du rapport : `rang` = n° de la version active en base (null : le fichier).
+export interface ModeleLu { code: CodeModele; fichier: string; rang: number | null; empreinte: string; contenu: string }
+export interface ModeleUtilise { code: CodeModele; fichier: string; source: string }
+
+export const sourceDuModele = (m: { fichier: string; rang: number | null; empreinte: string }): string =>
+  m.rang === null ? `fichier ${m.fichier}` : `version n° ${m.rang} en base (empreinte ${m.empreinte.slice(0, 12)})`;
 
 export interface DonneesRapport {
   passage: { id: number; mode: string; debut: Date; fin: Date | null; statut: string; comptes: Record<string, number> | null };
@@ -42,6 +55,7 @@ export interface DonneesRapport {
     rendu: { objet: string | null; corps: string } | { erreur: string };
   }[];
   equipe: Map<number, { label: TeamLabel | 'illisible'; comparaison: string }>; // par décision : réponses postérieures à son message
+  modeles: ModeleUtilise[]; // modèles utilisés par le passage, avec leur source effective
   ticketsTest: { ticketFuturlog: string; codeAction: string; commande: string; creeLe: Date; reponseEnvoyeeLe: Date | null; statutConstate: string | null }[];
 }
 
@@ -64,11 +78,17 @@ export function repliquesEquipe(fil: FilGmail, messageGmail: string, boite: stri
 
 let modeles: TemplateBody[] | null = null;
 
+// Corpus de comparaison des modèles effectifs (le contenu lu, pas le fichier).
+export const corpusDesModeles = (lus: Pick<ModeleLu, 'fichier' | 'contenu'>[]): TemplateBody[] => lus.flatMap((m) => parseTemplate(m.fichier, m.contenu));
+
 // Famille de la réponse de l'équipe (recouvrement de n-grammes avec les modèles : un indice, pas une vérité) contre celle du
-// modèle choisi par le service.
-export function comparerEquipe(repliques: string[], fichierModele: string | null): { label: TeamLabel; comparaison: string } {
-  modeles ??= loadTemplates(fileURLToPath(DOSSIER_MODELES));
-  const { label } = labelThread({ teamReplies: repliques, labels: [] }, modeles);
+// modèle choisi par le service. `corpus` : les modèles effectifs ; absent, les fichiers du dépôt.
+export function comparerEquipe(repliques: string[], fichierModele: string | null, corpus?: TemplateBody[]): { label: TeamLabel; comparaison: string } {
+  modeles ??= corpusDesModeles(CODES_MODELE.map((c) => {
+    const fichier = fichierDuModele(c);
+    return { fichier, contenu: lireMd(fichier) };
+  }));
+  const { label } = labelThread({ teamReplies: repliques, labels: [] }, corpus ?? modeles);
   if (label === 'aucune_reponse') return { label, comparaison: 'aucune réponse de l\'équipe' };
   if (label === 'reponse_libre') return { label, comparaison: 'réponse libre' };
   const attendue = fichierModele === null ? null : familyOfFile(fichierModele);
@@ -191,6 +211,9 @@ export function construireRapport(d: DonneesRapport): string {
     }
     lignes.push('', `Envoyés non acquittés : ${nonAcquittes} (acquitter : node --env-file=.env jobs/nettoyer.ts --acquitter <id>).`);
   }
+  lignes.push('', '## Modèles utilisés', '');
+  if (d.modeles.length === 0) lignes.push('Aucun.');
+  else lignes.push('| Modèle | Fichier | Source |', '| --- | --- | --- |', ...d.modeles.map((m) => `| ${m.code} | ${m.fichier} | ${cellule(m.source)} |`));
   lignes.push('', '## Tickets simulés (re-rendus)', '');
   if (d.tickets.length === 0) lignes.push('Aucun.', '');
   for (const t of d.tickets) {
@@ -232,6 +255,7 @@ export interface DepotRapport {
   brouillons(passageId: number): Promise<(typeof brouillons.$inferSelect)[]>;
   ticketsSimules(passageId: number): Promise<(typeof ticketsSimules.$inferSelect)[]>;
   ticketsTest(): Promise<(typeof ticketsTest.$inferSelect)[]>;
+  modeles(): Promise<ModeleLu[]>; // modèles effectifs (base, sinon fichier) ; une lecture en échec lève
 }
 
 export interface LecturesRapport {
@@ -243,6 +267,9 @@ export interface LecturesRapport {
 export async function collecterRapport(id: number, depot: DepotRapport, l: LecturesRapport): Promise<DonneesRapport> {
   const passage = await depot.passage(id);
   if (!passage) throw new Error(`passage ${id} introuvable`);
+  const lus = await depot.modeles(); // une fois, avant tout rendu et toute comparaison
+  const contenus = new Map(lus.map((m) => [m.code, m]));
+  const corpus = corpusDesModeles(lus);
   const lesDecisions = await depot.decisions(id);
   const lesBrouillons = await depot.brouillons(id);
   const simules = await depot.ticketsSimules(id);
@@ -259,25 +286,41 @@ export async function collecterRapport(id: number, depot: DepotRapport, l: Lectu
       const repliques = toutes !== null && x.versionRouteur.endsWith(SUFFIXE_REJEU) ? toutes.slice(0, 1) : toutes;
       equipe.set(x.id, repliques === null
         ? { label: 'illisible', comparaison: 'message décidé absent du fil relu' }
-        : comparerEquipe(repliques, fichierDecision(x, lesBrouillons.find((b) => b.decisionId === x.id))));
+        : comparerEquipe(repliques, fichierDecision(x, lesBrouillons.find((b) => b.decisionId === x.id)), corpus));
     } catch (e) {
       equipe.set(x.id, { label: 'illisible', comparaison: `fil illisible (${erreurCourte(e)})` });
     }
   }
+  const tickets = simules.map((t) => {
+    const r = rendreTicketSimule(t.codeAction as CodeTicket, t.commande, l.expeditions(t.commande), contenus.get(t.codeAction as CodeModele)?.contenu);
+    return { ...t, rendu: 'rendu' in r ? { objet: r.rendu.objet, corps: r.rendu.corps } : r };
+  });
+  const codes = new Set<string>([...lesDecisions.map((x) => x.codeMessage), ...lesBrouillons.map((b) => b.codeMessage), ...simules.map((t) => t.codeAction)].filter((c): c is string => c !== null));
   return {
     passage: { id: passage.id, mode: passage.mode, debut: passage.debut, fin: passage.fin, statut: passage.statut, comptes: passage.comptes },
     decisions: lesDecisions,
     brouillons: lesBrouillons,
-    tickets: simules.map((t) => {
-      const r = rendreTicketSimule(t.codeAction as CodeTicket, t.commande, l.expeditions(t.commande));
-      return { ...t, rendu: 'rendu' in r ? { objet: r.rendu.objet, corps: r.rendu.corps } : r };
-    }),
+    tickets,
     equipe,
+    modeles: lus.filter((m) => codes.has(m.code)).map((m) => ({ code: m.code, fichier: m.fichier, source: sourceDuModele(m) })),
     ticketsTest: tests,
   };
 }
 
 // --- Branchement réel (lectures seulement) ---
+
+// Modèles effectifs avec leur contenu : version active en base, sinon fichier. Une lecture en base qui échoue lève. Le contenu lu doit
+// porter l'empreinte annoncée (modelesEffectifs) : sinon un modèle a changé entre les deux lectures, le rapport échoue.
+export async function lireModelesRapport(db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES): Promise<ModeleLu[]> {
+  const effectifs = await modelesEffectifs(db, dossier);
+  const actifs = new Map((await db.select({ code: modelesVersions.code, contenu: modelesVersions.contenu }).from(modelesVersions)
+    .where(eq(modelesVersions.active, true))).map((v) => [v.code, v.contenu]));
+  return effectifs.map((e) => {
+    const contenu = e.version === null ? lireMd(e.fichier, dossier) : actifs.get(e.code);
+    if (contenu === undefined || empreinteModele(contenu) !== e.empreinte) throw new Error(`modèle ${e.code} modifié pendant la lecture du rapport`);
+    return { code: e.code, fichier: e.fichier, rang: e.version?.rang ?? null, empreinte: e.empreinte, contenu };
+  });
+}
 
 const VARIABLES = [
   'DATABASE_URL', 'SAV_MAILBOX', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'FUTURLOG_API_BASE_URL',
@@ -302,6 +345,7 @@ async function main(argv: string[]): Promise<number> {
       brouillons: (n) => db.select().from(brouillons).where(eq(brouillons.passageId, n)).orderBy(asc(brouillons.id)),
       ticketsSimules: (n) => db.select().from(ticketsSimules).where(eq(ticketsSimules.passageId, n)).orderBy(asc(ticketsSimules.id)),
       ticketsTest: () => db.select().from(ticketsTest).orderBy(asc(ticketsTest.id)),
+      modeles: () => lireModelesRapport(db),
     };
     const index = indexerParNumero(await lireExpeditions(futurlog, new Date(Date.now() - FENETRE_JOURS * 86_400_000)));
     const token = await accessToken(env.GOOGLE_REFRESH_TOKEN, env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET);
