@@ -184,6 +184,8 @@ export async function journaliserLancementManuel(db: Db, d: { auteur: string }):
 // après = `annule`, motif = n° de la ligne.
 export const CLE_RELANCE_FIL = 'relance_fil';
 export const CLE_LEVEE_MANUEL = 'envoi_manuel_leve';
+// Lot L9 : création d'une campagne SAV (store/campagnes.ts, CLE_CAMPAGNE) ; l'issue du lancement du passage `campagne` se pose sur cette ligne.
+export const CLE_CAMPAGNE_JOURNAL = 'campagne';
 export const empreinteFil = (filId: string): string => createHash('sha256').update(filId).digest('hex').slice(0, 16);
 const FIL_GMAIL = /^[0-9a-f]{16}$/; // même règle que jobs/relance-fil.ts (FIL_GMAIL) ; ce magasin n'importe aucun job
 
@@ -215,7 +217,7 @@ export async function leverBlocageManuel(db: Db, d: { auteur: string; role: Role
 export async function noterIssueLancement(db: Db, id: number, issue: IssueLancement): Promise<void> {
   if (!ISSUE_LANCEMENT.test(issue)) throw new RefusReglage('valeur_invalide');
   await db.update(journalReglages).set({ motif: issue })
-    .where(sql`${journalReglages.id} = ${id} and ${journalReglages.cle} in (${CLE_LANCEMENT}, ${CLE_RELANCE_FIL}) and ${journalReglages.motif} = 'demande'`);
+    .where(sql`${journalReglages.id} = ${id} and ${journalReglages.cle} in (${CLE_LANCEMENT}, ${CLE_RELANCE_FIL}, ${CLE_CAMPAGNE_JOURNAL}) and ${journalReglages.motif} = 'demande'`);
 }
 
 // --- Lectures de la page ---

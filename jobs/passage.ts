@@ -1,4 +1,4 @@
-// Un passage du service : `node jobs/passage.ts [--force] [--mode ombre|brouillon|envoi|planifie|manuels|courant|fil] [--fil <id>] [--rejeu <jours>]` (variables dans
+// Un passage du service : `node jobs/passage.ts [--force] [--mode ombre|brouillon|envoi|planifie|manuels|courant|fil|campagne] [--fil <id>] [--campagne <id>] [--rejeu <jours>]` (variables dans
 // l'environnement, voir VARIABLES).
 // Lit Gmail, Futurlog et Shopify, classe (A et B), route (core/route.ts) et enregistre la décision en base. Le mode du passage
 // (manuel, ou `mode_cron` en base pour le cron, `courant` et `fil`) est un plafond : chaque décision suit le plus bas du passage et de `mode_<flux>`
@@ -26,6 +26,9 @@
 // fil touché : ni réconciliation, ni envois manuels, ni envois dus), puis décidé de nouveau dans le mode en vigueur, son `deja_decide` ignoré, sous
 // la version `<version>+fil:<n° du passage>` (une décision de plus pour le même message, traçable). Refusé (compte `relance_refusee_<motif>`) si une
 // réponse est en cours, d'issue inconnue ou déjà partie (jobs/relance-fil.ts). L'envoi qu'il planifie part au passage suivant.
+// Mode `campagne` (lot L9, campagne SAV `relance`) : `--campagne <id>` (ou PASSAGE_CAMPAGNE), entier. Comme `fil`, mais sur les cibles de la campagne
+// encore sans issue (store/campagnes.ts), et seulement elles : même verrou (attente), interrupteur, migrations ; ligne `passages` marquée
+// `campagne_seulement` = 1 dès l'ouverture ; chaque cible relancée par le chemin de `fil` (mêmes refus), son issue écrite ; aucun curseur.
 // Code de sortie : 0 passage réussi ou rien à faire (hors créneau, verrou tenu, interrupteur) ; 1 configuration, système ou
 // lecture en échec.
 import { createHash } from 'node:crypto';
@@ -68,6 +71,7 @@ import type { CandidatDoublon, EtatStocke, FilAnalyse, PaireObservation } from '
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
 import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
+import { ID_CAMPAGNE, ecrireIssuesPassage, requeteCiblesARelancer, requeteTypeCampagne } from '../store/campagnes.ts';
 import { lireBlocagesRelance } from '../store/relance-fil.ts';
 import type { BlocagesRelance } from '../store/relance-fil.ts';
 import { FIL_GMAIL, motifRefusRelance, reponseApresDernierMessage } from './relance-fil.ts';
@@ -103,27 +107,27 @@ export function lireConfig(env: Record<string, string | undefined>): Config {
 // Mode du passage : `--mode x`, `--mode=x` ou PASSAGE_MODE (entrée du workflow manuel, vide = absent) ; ombre par défaut. Le passage
 // planifié (cron GitHub, ou déclencheur externe qui lance le workflow avec le mode `planifie`) ignore ces sources : 'cron', mode lu en base
 // (`mode_cron`) par modeDuPassage, après le verrou et l'interrupteur ; il garde le filtre horaire.
-export type ChoixMode = ModePassage | 'cron' | 'manuels' | 'courant' | 'fil';
+export type ChoixMode = ModePassage | 'cron' | 'manuels' | 'courant' | 'fil' | 'campagne';
 
 export function lireMode(argv: string[], env: Record<string, string | undefined>): ChoixMode {
   if (env.GITHUB_EVENT_NAME === 'schedule') return 'cron';
   const i = argv.indexOf('--mode');
   const valeur = (i >= 0 ? argv[i + 1] : argv.find((a) => a.startsWith('--mode='))?.slice(7)) ?? (env.PASSAGE_MODE || 'ombre');
   if (valeur === 'planifie') return 'cron';
-  if (valeur === 'manuels' || valeur === 'courant' || valeur === 'fil') return valeur;
-  if (!(MODES_PASSAGE as readonly string[]).includes(valeur)) throw new Error('mode inconnu (ombre, brouillon, envoi, planifie, manuels, courant ou fil)');
+  if (valeur === 'manuels' || valeur === 'courant' || valeur === 'fil' || valeur === 'campagne') return valeur;
+  if (!(MODES_PASSAGE as readonly string[]).includes(valeur)) throw new Error('mode inconnu (ombre, brouillon, envoi, planifie, manuels, courant, fil ou campagne)');
   return valeur as ModePassage;
 }
 
 // Cron, `courant` et `fil` : `mode_cron` en base, absent = ombre (store/db.ts, modeDeValeur) ; lancement manuel ombre, brouillon, envoi : aucune lecture.
 export async function modeDuPassage(choix: ChoixMode, lireModeCron: () => Promise<ModePassage>): Promise<ModePassage> {
-  if (choix === 'cron' || choix === 'courant' || choix === 'fil') return await lireModeCron();
+  if (choix === 'cron' || choix === 'courant' || choix === 'fil' || choix === 'campagne') return await lireModeCron();
   return choix === 'manuels' ? 'ombre' : choix; // manuels : la ligne `passages` est enregistrée en ombre
 }
 
 // Lancés par l'application (manuels, courant, fil) : tout de suite, hors filtre horaire. Planifié : le cron ou `planifie`, jamais forcé (un
 // lancement forcé ne bloque pas le créneau du planifié et n'est pas bloqué par lui). Fonction appelée par main.
-export const LANCES_PAR_APPLICATION: readonly ChoixMode[] = ['manuels', 'courant', 'fil'];
+export const LANCES_PAR_APPLICATION: readonly ChoixMode[] = ['manuels', 'courant', 'fil', 'campagne'];
 export function cadrageDuLancement(choix: ChoixMode, argv: string[], env: Record<string, string | undefined>): { force: boolean; planifie: boolean } {
   const force = argv.includes('--force') || env.PASSAGE_FORCE === 'true' || LANCES_PAR_APPLICATION.includes(choix);
   return { force, planifie: choix === 'cron' && !force };
@@ -142,6 +146,19 @@ export function lireFilCible(argv: string[], env: Record<string, string | undefi
   return valeur;
 }
 
+// Campagne du mode `campagne` (lot L9) : `--campagne x`, `--campagne=x` ou PASSAGE_CAMPAGNE (entrée du workflow, vide = absent). Exigée et entière
+// (1 à 9 chiffres, comme l'application) en mode `campagne`, refusée dans tout autre mode.
+export function lireCampagneCible(argv: string[], env: Record<string, string | undefined>, choix: ChoixMode): number | null {
+  const i = argv.indexOf('--campagne');
+  const valeur = (i >= 0 ? argv[i + 1] : argv.find((a) => a.startsWith('--campagne='))?.slice(11)) ?? (env.PASSAGE_CAMPAGNE || null);
+  if (choix !== 'campagne') {
+    if (valeur !== null) throw new Error('campagne : réservé au mode campagne');
+    return null;
+  }
+  if (valeur === null || !ID_CAMPAGNE.test(valeur)) throw new Error('campagne : identifiant entier attendu');
+  return Number(valeur);
+}
+
 // Étapes du passage selon son choix (fonction appelée par main) : `debut` au début (envois du mode envoi, ou envois manuels seuls), `dusApres` après
 // les décisions, `curseur` écrit à la clôture, `marqueur` posé sur la ligne `passages` dès son ouverture. Le passage `fil` ne touche aucun autre fil ;
 // en envoi, il contrôle d'abord le disjoncteur (`controle`, critères de classification recalculés) : sa décision peut ouvrir un ticket F1 tout de suite.
@@ -155,6 +172,7 @@ export function planDuPassage(choix: ChoixMode, mode: ModePassage, rejeu: number
   // Rejeu : aucune écriture dehors ; ses comptes (`rejeu`) sont posés par main comme avant (marqueur à l'ouverture : hors de ce lot).
   if (rejeu !== null) return { debut: 'rien', dusApres: false, curseur: false, marqueur: undefined };
   if (choix === 'fil') return { debut: mode === 'envoi' ? 'controle' : 'rien', dusApres: false, curseur: false, marqueur: { fil_seulement: 1 } };
+  if (choix === 'campagne') return { debut: mode === 'envoi' ? 'controle' : 'rien', dusApres: false, curseur: false, marqueur: { campagne_seulement: 1 } };
   return { debut: mode === 'envoi' ? 'envoi' : 'manuels', dusApres: mode === 'envoi', curseur: true, marqueur: undefined };
 }
 
@@ -166,7 +184,7 @@ export function lireRejeu(argv: string[], env: Record<string, string | undefined
   if (i < 0 && egal === undefined) return null;
   const mode = lireMode(argv, env);
   if (mode === 'cron') throw new Error('rejeu : refusé au cron planifié');
-  if (mode === 'manuels' || mode === 'courant' || mode === 'fil') throw new Error(`rejeu : refusé au passage ${mode}`);
+  if (mode === 'manuels' || mode === 'courant' || mode === 'fil' || mode === 'campagne') throw new Error(`rejeu : refusé au passage ${mode}`);
   const valeur = i >= 0 ? argv[i + 1] : egal!.slice(8);
   if (valeur === undefined || !/^[1-9]\d?$/.test(valeur) || Number(valeur) > REJEU_MAX_JOURS) {
     throw new Error(`rejeu : nombre de jours entier de 1 à ${REJEU_MAX_JOURS} attendu`);
@@ -332,6 +350,8 @@ export interface ParametresPassage {
   filsManuels?: ReadonlyMap<string, StatutEnvoiManuel>;
   // Mode `fil` (lot L7a) : ce seul fil, sans liste ni lecture incrémentale, décidé de nouveau (deja_decide ignoré) sous une version `+fil:<passageId>`.
   fil?: string | null;
+  // Mode `campagne` (lot L9) : les cibles d'une campagne `relance`, chacune par le chemin de `fil` ; le bilan porte l'issue de chaque cible.
+  fils?: readonly string[] | null;
   plafond?: number;
   concurrence?: number;
   journal?: (ligne: string) => void;
@@ -341,6 +361,7 @@ export interface BilanExecution {
   reussi: boolean; // aucun fil en échec ni reporté : le curseur peut avancer
   curseur: string;
   comptes: Record<string, number>;
+  issues?: Map<string, string>; // mode `campagne` seulement : issue de chaque cible (compte d'un fil ignoré, `decide_<route>` ; aucune sur un échec de lecture passager)
 }
 
 type Prepare =
@@ -402,14 +423,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // R11 f, ni envois ni tickets lus en base (SANS_ETAT_STOCKE) ; Futurlog, Shopify et maintenant restent ceux d'aujourd'hui
   // (docs/architecture.md §12).
   const rejeu = p.rejeu ?? null;
-  // Mode `fil` : jamais avec un rejeu (main le refuse ; ici, fermé par défaut).
-  const cible = rejeu === null ? p.fil ?? null : null;
-  const versionRouteur = rejeu !== null ? `${p.versionRouteur}${SUFFIXE_REJEU}` : cible !== null ? versionRelance(p.versionRouteur, p.passageId) : p.versionRouteur;
+  // Modes `fil` et `campagne` : jamais avec un rejeu (main le refuse ; ici, fermé par défaut). `cibles` : les seuls fils lus, sans liste.
+  const campagne = rejeu === null && p.fils != null;
+  const cibles: readonly string[] | null = rejeu !== null ? null : p.fils ?? (p.fil != null ? [p.fil] : null);
+  const issues = new Map<string, string>();
+  const versionRouteur = rejeu !== null ? `${p.versionRouteur}${SUFFIXE_REJEU}` : cibles !== null ? versionRelance(p.versionRouteur, p.passageId) : p.versionRouteur;
   if (rejeu !== null) {
     compter('rejeu');
     compter('jours', rejeu);
   }
-  if (cible !== null) compter('fil_seulement');
+  if (cibles !== null) compter(campagne ? 'campagne_seulement' : 'fil_seulement');
 
   // Futurlog relu sur la fenêtre des autres commandes (60 jours) : contient toute commande citée de moins de 60 jours (R14 a).
   // Chaque commande lue est observée, pour dater les changements d'état (immobilité, colisage) d'un passage à l'autre.
@@ -430,16 +453,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
 
   const depuis = rejeu !== null ? new Date(maintenant.getTime() - rejeu * JOUR_MS)
     : p.curseur !== null ? new Date(new Date(p.curseur).getTime() - RECOUVREMENT_MS) : deuxJoursOuvresAvant(maintenant);
-  // Mode `fil` : aucune liste ; le seul fil cible est lu.
-  const listes = cible !== null ? [] : await sources.listerFils(`in:inbox after:${Math.floor(depuis.getTime() / 1000)}`);
+  // Modes `fil` et `campagne` : aucune liste ; seuls les fils cibles sont lus.
+  const listes = cibles !== null ? [] : await sources.listerFils(`in:inbox after:${Math.floor(depuis.getTime() / 1000)}`);
   const lusHistoryIds = new Map<string, string | null>(); // celui de la lecture complète : le seul qui est gardé
   // Lecture incrémentale (Simon, 2026-11-11) : un fil dont le historyId de la liste est celui gardé à sa dernière lecture complète, et déjà décidé
   // (un dernier message gardé), n'a pas changé : il n'est pas relu et ne compte pas dans le plafond (le curseur ne s'arrêterait jamais
   // sur lui). Tout autre cas est lu comme avant : historyId absent ou différent (nouveau message, réponse de l'équipe, notre envoi),
   // fil jamais décidé, échec ou plafond (aucun état écrit). Une erreur de lecture de l'état ne fait pas échouer le passage : le fil est lu.
   // Le rejeu ne lit ni n'écrit l'état.
-  let ids = cible !== null ? [cible] : listes.map((l) => l.id);
-  if (rejeu === null && cible === null) {
+  let ids = cibles !== null ? [...cibles] : listes.map((l) => l.id);
+  if (rejeu === null && cibles === null) {
     const aLire: string[] = [];
     for (const l of listes) {
       let garde: EtatDuFil | null = null;
@@ -510,13 +533,13 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       f = a.fil;
       // Mode `fil` : jamais deux réponses. Refus nommé avant toute autre lecture (blocages en base, et notre envoi déjà dans le fil après le dernier
       // message de la cliente) ; puis la décision déjà prise sur ce message est ignorée (re-décision).
-      if (cible !== null) {
+      if (cibles !== null) {
         if (!stockage.blocagesRelance) return { type: 'ignore', compte: 'relance_refusee_controle_absent' };
         const motif = motifRefusRelance(await stockage.blocagesRelance(f.filId), reponseApresDernierMessage(lu, f.dernierMessage, nosEnvois(duFil?.nos ?? null)));
         if (motif !== null) return { type: 'ignore', compte: `relance_refusee_${motif}` };
       }
       const stocke = rejeu === null ? await stockage.etatDuFil(f.filId) : null;
-      if (cible === null && stocke?.dernierMessage === f.dernierMessage) {
+      if (cibles === null && stocke?.dernierMessage === f.dernierMessage) {
         // L'équipe a répondu après la décision (même dernier message client) : le fil devient HUMAIN.
         // Le historyId a changé sans nouveau message client (notre envoi, une réponse automatique) : celui de la lecture est gardé pour ne plus relire.
         const historyId = lusHistoryIds.get(id) ?? null;
@@ -592,6 +615,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }
 
   const prepares = await mapLimite(retenus.map((id, i) => ({ id, rang: i + 1 })), p.concurrence ?? CONCURRENCE, (x) => preparer(x.id, x.rang));
+  // Issue d'un fil ignoré : son compte (mapLimite rend les résultats dans l'ordre des fils retenus).
+  prepares.forEach((x, i) => {
+    if (x.type === 'ignore') issues.set(retenus[i]!, x.compte);
+  });
   const classes = prepares.filter((x): x is Extract<Prepare, { type: 'classe' }> => x.type === 'classe');
   const candidats = new Map<string, CandidatDoublon>(classes.map((x) => [x.f.filId, {
     filId: x.f.filId, demandeur: x.f.demandeur, numero: x.A?.numero ? formaterNumero(x.A.numero) : null, intention: x.A?.intention ?? null,
@@ -630,6 +657,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       { maintenant, eluFilId: elus.get(id) ?? filDeLaLignePlanifiee(sortie, entree), etatDossier: entree?.fil.etat ?? etatLu, historyId: f === null || rejeu !== null ? null : lusHistoryIds.get(id) ?? null },
     );
     compter('decisions');
+    issues.set(id, `decide_${sortie.route}`);
     if (sortie.regle === REGLE_DOUBLON_PLANIFIE) compter('doublon_planifie_rattache'); // mesure de la règle A1 (Simon, 2026-11-11)
     compter(`route_${sortie.route}`);
     compter(`aujourdhui_${sortie.routeAujourdhui}`);
@@ -658,6 +686,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // l'exception lecture_impossible (l'équipe le reprend) et sort du calcul de réussite. Fil illisible (f null) : son état
   // stocké est gardé, un fil HUMAIN n'est jamais rétrogradé.
   // Rejeu : aucun échec écrit, le fil compte seulement en erreur_lecture.
+  // Campagne : un échec passager ne pose AUCUNE issue ; la cible reste à relancer (prochain passage `campagne`), comme un fil ordinaire est
+  // relu tant que ECHECS_MAX n'est pas atteint. Le cas définitif (lecture_impossible) est décidé, donc son issue est `decide_exception`.
   async function echouer(id: string, f: FilAnalyse | null): Promise<void> {
     if (rejeu !== null || (await stockage.compterEchec(id)) < ECHECS_MAX) {
       compter('erreur_lecture');
@@ -720,7 +750,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // Plafond atteint : le curseur s'arrête au dernier message lu ; sinon il prend l'instant du passage, d'avant la liste.
   const normal = plafondAtteint && dernierLu > 0 ? dernierLu : maintenant.getTime();
   const curseur = new Date(Math.min(normal, plusAncienManuel - 1)).toISOString();
-  return { reussi, curseur, comptes };
+  return campagne ? { reussi, curseur, comptes, issues } : { reussi, curseur, comptes };
 }
 
 // Clôture du passage : le curseur Gmail n'avance qu'après un passage ordinaire réussi ; un rejeu ni un passage `fil` (sansCurseur) n'écrit aucun curseur.
@@ -805,7 +835,7 @@ export function clotureManuelsSeuls(comptes: Record<string, number>): BilanPassa
 
 // --- Résumé ---
 
-export function resumeMarkdown(comptes: Record<string, number>, statut: string, mode: ModePassage | 'manuels' | 'fil'): string {
+export function resumeMarkdown(comptes: Record<string, number>, statut: string, mode: ModePassage | 'manuels' | 'fil' | 'campagne'): string {
   const routes = Object.entries(comptes).filter(([k]) => k.startsWith('route_')).sort();
   const autres = Object.entries(comptes).filter(([k]) => !k.startsWith('route_') && !k.startsWith('aujourdhui_')).sort();
   return [
@@ -957,6 +987,7 @@ async function main(argv: string[]): Promise<number> {
   const choix = lireMode(argv, process.env);
   const rejeu = lireRejeu(argv, process.env);
   const filCible = lireFilCible(argv, process.env, choix);
+  const campagneCible = lireCampagneCible(argv, process.env, choix);
   if (rejeu !== null && choix === 'envoi') throw new Error('rejeu : mode envoi refusé (un rejeu n\'écrit jamais dehors)');
   // manuels, courant, fil : lancés par l'application, hors filtre horaire, jamais planifiés.
   const { force, planifie } = cadrageDuLancement(choix, argv, process.env);
@@ -967,10 +998,11 @@ async function main(argv: string[]): Promise<number> {
   }
   const base = ouvrir(config.DATABASE_URL);
   try {
-    if (!(choix === 'fil' ? await verrouillerEnAttendant(() => verrouiller(base.sql), ATTENTE_VERROU_FIL.essais, ATTENTE_VERROU_FIL.delaiMs) : await verrouiller(base.sql))) {
-      if (choix === 'fil') {
-        console.error('un autre passage tient encore le verrou après 10 minutes : fil non relancé');
-        ecrireResume('## Passage fil : verrou tenu, fil non relancé (relancer plus tard)\n');
+    const attend = choix === 'fil' || choix === 'campagne';
+    if (!(attend ? await verrouillerEnAttendant(() => verrouiller(base.sql), ATTENTE_VERROU_FIL.essais, ATTENTE_VERROU_FIL.delaiMs) : await verrouiller(base.sql))) {
+      if (attend) {
+        console.error('un autre passage tient encore le verrou après 10 minutes : rien relancé');
+        ecrireResume(choix === 'fil' ? '## Passage fil : verrou tenu, fil non relancé (relancer plus tard)\n' : '## Passage campagne : verrou tenu, rien relancé (relancer plus tard)\n');
         return 1;
       }
       console.log('un autre passage tient le verrou : aucun passage');
@@ -979,13 +1011,25 @@ async function main(argv: string[]): Promise<number> {
     try {
       if (await lireInterrupteur(base.db)) {
         console.log("interrupteur d'arrêt actif : aucun passage");
-        ecrireResume(`## Passage ${choix === 'cron' ? 'planifié' : choix === 'manuels' || choix === 'courant' || choix === 'fil' ? choix : `en ${choix}`} : interrupteur d'arrêt actif\n`);
+        ecrireResume(`## Passage ${choix === 'cron' ? 'planifié' : (LANCES_PAR_APPLICATION as readonly string[]).includes(choix) ? choix : `en ${choix}`} : interrupteur d'arrêt actif\n`);
         return 0;
       }
       // Migrations seulement quand le passage tourne, sur la connexion qui tient le verrou. Base neuve : l'interrupteur se lit
       // dans une table de la première migration, appliquée à l'installation par store/migrer.ts.
       await appliquerMigrations(base.db);
       if (choix === 'manuels') return await passageManuelsSeuls(base, config);
+      // Campagne : seules ses cibles encore sans issue (store/campagnes.ts). Inconnue ou d'un autre type : échec, aucune lecture ; rien à relancer : 0.
+      let ciblesCampagne: string[] | null = null;
+      if (campagneCible !== null) {
+        const [c] = await requeteTypeCampagne(base.db, campagneCible);
+        if (c === undefined || c.type !== 'relance') throw new Error('campagne : inconnue ou pas une relance');
+        ciblesCampagne = (await requeteCiblesARelancer(base.db, campagneCible)).map((r) => r.filId);
+        if (ciblesCampagne.length === 0) {
+          console.log(`campagne ${campagneCible} : aucune cible à relancer`);
+          ecrireResume(`## Passage campagne : aucune cible à relancer\n`);
+          return 0;
+        }
+      }
       // Réglages lus après le verrou et l'interrupteur ; valeur inconnue : erreur, aucun passage (jamais un mode supposé).
       // Planifié (cron, déclencheur externe) et non forcé : un seul passage réussi par créneau (le lancement manuel ne bloque rien).
       if (planifie && creneauDejaPasse((await requetePassagesPlanifies(base.db, debutFenetrePlanifies(maintenant))).map((r) => r.debut), maintenant)) {
@@ -1037,7 +1081,10 @@ async function main(argv: string[]): Promise<number> {
         };
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
+          fils: ciblesCampagne,
         });
+        // Campagne : l'issue de chaque cible lue, écrite avant la clôture (la campagne se clôt quand plus aucune cible n'attend).
+        if (campagneCible !== null && bilan.issues) bilan.comptes.cibles_ecrites = await ecrireIssuesPassage(base.db, campagneCible, bilan.issues);
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
         if (ecriture !== null && plan.dusApres) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
         bilan.comptes = { ...bilan.comptes, ...ecriture?.comptes };
@@ -1045,10 +1092,10 @@ async function main(argv: string[]): Promise<number> {
         const cloture = clotureDuPassage(bilan, rejeu, !plan.curseur);
         const reussi = cloture.statut === 'reussi';
         await clorePuisControler(() => clorePassage(base.db, passageId, cloture), rejeu, controles, ecrireResume);
-        console.log(`passage ${passageId}${rejeu !== null ? ` (rejeu sur ${rejeu} jours, curseur inchangé)` : filCible !== null ? ' (un fil, curseur inchangé)' : ''} : ` +
+        console.log(`passage ${passageId}${rejeu !== null ? ` (rejeu sur ${rejeu} jours, curseur inchangé)` : filCible !== null ? ' (un fil, curseur inchangé)' : campagneCible !== null ? ` (campagne ${campagneCible}, curseur inchangé)` : ''} : ` +
           `${reussi ? 'réussi' : 'en échec (lecture partielle ou exception non écrite, curseur inchangé)'}`);
         console.log(`comptes : ${JSON.stringify(comptes)}`);
-        ecrireResume(resumeMarkdown(comptes, reussi ? 'réussi' : 'en échec, lecture partielle ou exception non écrite', filCible !== null ? 'fil' : mode));
+        ecrireResume(resumeMarkdown(comptes, reussi ? 'réussi' : 'en échec, lecture partielle ou exception non écrite', filCible !== null ? 'fil' : campagneCible !== null ? 'campagne' : mode));
         return reussi ? 0 : 1;
       } catch (e) {
         comptes = { ...comptes, ...ecriture?.comptes };
@@ -1072,7 +1119,7 @@ if (import.meta.main) {
     },
     (e: unknown) => {
       // Message de nos propres erreurs (configuration) ou code court : jamais le texte d'une réponse d'API.
-      const notre = e instanceof Error && /^(variables manquantes|mode inconnu|rejeu : |fil : |[a-z_0-9]+ : valeur inconnue$)/.test(e.message);
+      const notre = e instanceof Error && /^(variables manquantes|mode inconnu|rejeu : |fil : |campagne : |[a-z_0-9]+ : valeur inconnue$)/.test(e.message);
       console.error(`Erreur : ${notre ? (e as Error).message : erreurCourte(e)}`);
       process.exitCode = 1;
     },

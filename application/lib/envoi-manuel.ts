@@ -79,6 +79,7 @@ export interface DemandeEnvoiManuel {
   filId: string;
   texte: string; // saisie brute
   maintenant?: Date; // l'instant (horloge injectable pour les tests)
+  campagneId?: number; // lot L9 : ligne née d'une campagne `message` (application/lib/campagnes.ts) ; absent : réponse depuis le dossier
 }
 
 // Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Le message ne part que
@@ -116,7 +117,7 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   const empreinte = empreinteTexte(t.texte);
   const id = await d.reserver({
     filId: q.filId, dossierId: q.dossierId, auteur: q.auteur, messageGmail: c.messageGmail, demandeurHache: dossier.demandeurHache, empreinte,
-    messageId: nouveauMessageId(o.boite),
+    messageId: nouveauMessageId(o.boite), campagneId: q.campagneId ?? null,
   });
   if (id === null) return refus('deja_en_attente');
   let brouillonId: string;

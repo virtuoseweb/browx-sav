@@ -78,7 +78,7 @@ export async function exigerTables(sql: Requete, noms: string[]): Promise<void> 
 
 // Appelée après `verrouiller` : tout passage resté « en_cours » est mort (le verrou le prouve) et passe en échec.
 // `planifie` : lancé par le cron ou le déclencheur externe (jamais un lancement manuel forcé) ; voir requetePassagesPlanifies.
-// `comptes` : le marqueur posé dès l'ouverture (passage `manuels` : { manuels_seulement: 1 } ; `fil` : { fil_seulement: 1 }), pour qu'un passage tué puis repris en `interrompu`
+// `comptes` : le marqueur posé dès l'ouverture (passage `manuels` : { manuels_seulement: 1 } ; `fil` : { fil_seulement: 1 } ; `campagne` : { campagne_seulement: 1 }), pour qu'un passage tué puis repris en `interrompu`
 // porte encore sa nature ; la clôture réécrit les comptes complets.
 export async function demarrerPassage(db: Db, mode: ModePassage = 'ombre', planifie = false, comptes?: Record<string, number>): Promise<number> {
   return db.transaction(async (tx) => {
@@ -924,11 +924,12 @@ export function requeteDecisionsDepuis(db: Pick<Db, 'select'>, depuis: Date, jus
 // Passages clos ou en cours, hors rejeu (les comptes d'un rejeu portent `rejeu`) et hors passages `manuels` (compte `manuels_seulement`, posé à l'ouverture),
 // les plus récents d'abord. Un passage manuels ne lit ni ne décide aucun fil : il ne vaut ni passage du créneau (veille) ni passage sans échec
 // classifieur (disjoncteur), et doit rester hors de la fenêtre lue (PASSAGES_LUS) : le filtre est en SQL. Lot L7a : de même pour un passage `fil`
-// (compte `fil_seulement`, posé à l'ouverture), qui ne décide qu'un fil choisi par l'équipe.
+// (compte `fil_seulement`, posé à l'ouverture), qui ne décide qu'un fil choisi par l'équipe ; lot L9 : de même pour un passage `campagne`
+// (compte `campagne_seulement`), qui ne décide que les cibles d'une campagne.
 export function requetePassagesDepuis(db: Pick<Db, 'select'>, depuis: Date, limite: number) {
   return db.select({ id: passages.id, debut: passages.debut, statut: passages.statut, comptes: passages.comptes, erreur: passages.erreur }).from(passages)
     .where(and(gte(passages.debut, depuis), sqlBrut`${passages.comptes}->>'rejeu' is null`, sqlBrut`${passages.comptes}->>'manuels_seulement' is null`,
-      sqlBrut`${passages.comptes}->>'fil_seulement' is null`)).orderBy(desc(passages.id)).limit(limite);
+      sqlBrut`${passages.comptes}->>'fil_seulement' is null`, sqlBrut`${passages.comptes}->>'campagne_seulement' is null`)).orderBy(desc(passages.id)).limit(limite);
 }
 
 // Récapitulatif d'un jour : lignes de statuts et de codes seulement, sur [debut, fin).

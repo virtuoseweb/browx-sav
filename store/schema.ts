@@ -434,6 +434,7 @@ export const envoisManuels = pgTable('envois_manuels', {
   creeLe: instant('cree_le').notNull().defaultNow(),
   envoyeLe: instant('envoye_le'),
   gmailMessageId: text('gmail_message_id'),
+  campagneId: integer('campagne_id').references(() => campagnes.id), // lot L9 : ligne née d'une campagne `message` ; null : réponse depuis le dossier
 }, (t) => [
   check('envois_manuels_statut', sql`${t.statut} in (${liste(STATUTS_ENVOI_MANUEL)})`),
   check('envois_manuels_auteur_court', sql`char_length(${t.auteur}) <= 200`),
@@ -442,4 +443,48 @@ export const envoisManuels = pgTable('envois_manuels', {
   index('envois_manuels_fil').on(t.filId),
   index('envois_manuels_statut').on(t.statut),
   uniqueIndex('envois_manuels_une_en_attente').on(t.filId).where(sql`${t.statut} in (${liste(STATUTS_MANUEL_EN_ATTENTE)})`),
+]);
+
+// --- Campagnes SAV (docs/application.md §3, lot L9) ---
+// Une campagne agit sur une sélection de dossiers existants, chacun dans SON fil avec la cliente : jamais un envoi hors fil, jamais une adresse
+// qui n'a pas écrit au SAV (le module « Marketing et pilotage », §3 ter, reste non construit). `message` : un texte de l'équipe, jamais de l'IA,
+// part dans chaque fil par le chemin de l'envoi manuel (envois_manuels.campagne_id) ; LE TEXTE NE VA JAMAIS EN BASE, seule son empreinte
+// (HMAC, la même que envois_manuels.empreinte). `relance` : le flux est relancé sur chaque fil (passage `campagne`). `criteres` : les critères
+// normalisés de la sélection (listes fermées, dates), jamais une donnée personnelle. `auteur` : adresse de l'administrateur connecté.
+export const TYPES_CAMPAGNE = ['message', 'relance'] as const;
+export type TypeCampagne = (typeof TYPES_CAMPAGNE)[number];
+export const STATUTS_CAMPAGNE = ['en_cours', 'terminee'] as const;
+export type StatutCampagne = (typeof STATUTS_CAMPAGNE)[number];
+export const CIBLES_MAX = 50;
+
+export const campagnes = pgTable('campagnes', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  type: text('type').$type<TypeCampagne>().notNull(),
+  auteur: text('auteur').notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  criteres: jsonb('criteres').$type<Record<string, string | boolean | null>>().notNull(),
+  empreinte: text('empreinte'), // `message` seulement : HMAC du texte normalisé (connectors/gmail-brouillons.ts, empreinteTexte)
+  nbCibles: integer('nb_cibles').notNull(),
+  statut: text('statut').$type<StatutCampagne>().notNull().default('en_cours'),
+}, (t) => [
+  check('campagnes_type', sql`${t.type} in (${liste(TYPES_CAMPAGNE)})`),
+  check('campagnes_statut', sql`${t.statut} in (${liste(STATUTS_CAMPAGNE)})`),
+  check('campagnes_auteur_court', sql`char_length(${t.auteur}) <= 200`),
+  check('campagnes_nb_cibles', sql`${t.nbCibles} between 1 and ${sql.raw(String(CIBLES_MAX))}`),
+  check('campagnes_empreinte', sql`(${t.type} = 'message') = (${t.empreinte} is not null) and (${t.empreinte} is null or char_length(${t.empreinte}) <= 128)`),
+  index('campagnes_cree_le').on(t.creeLe),
+]);
+
+// Une cible : un dossier et SON fil (le plus récent, store/campagnes.ts). `issue` : null tant que la cible n'est pas traitée ; sinon un code
+// court nommé (`en_cours`, `planifie`, `refus_<code>`, `decide_<route>`, `relance_refusee_<motif>`…), jamais un texte.
+export const campagnesCibles = pgTable('campagnes_cibles', {
+  campagneId: integer('campagne_id').notNull().references(() => campagnes.id),
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  filId: text('fil_id').notNull().references(() => fils.id),
+  issue: text('issue'),
+  majLe: instant('maj_le').notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.campagneId, t.filId] }),
+  check('campagnes_cibles_issue', sql`${t.issue} ~ '^[a-z0-9_:]{1,80}$'`),
+  index('campagnes_cibles_dossier').on(t.dossierId),
 ]);
