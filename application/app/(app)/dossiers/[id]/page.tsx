@@ -36,7 +36,7 @@ const STATUTS: Record<string, string> = {
 };
 const classeStatut = (s: string): string => STATUTS[s] ?? 'etat-ombre';
 
-const GENRES: Record<ElementChronologie['genre'], string> = { decision: 'Décision', envoi: 'Envoi', brouillon: 'Brouillon', envoi_manuel: 'Envoi manuel', ticket: 'Ticket Futurlog', alerte: 'Alerte' };
+const GENRES: Record<ElementChronologie['genre'], string> = { decision: 'Décision', envoi: 'Envoi', brouillon: 'Brouillon', envoi_manuel: 'Envoi manuel', ticket: 'Ticket Futurlog', alerte: 'Alerte', campagne: 'Campagne' };
 
 function Evenement({ e, dossierId, role }: { e: ElementChronologie; dossierId: number; role: Role }) {
   switch (e.genre) {
@@ -105,6 +105,16 @@ function Evenement({ e, dossierId, role }: { e: ElementChronologie; dossierId: n
           <Link href={hrefCommande(e.commande)} className="code">{e.commande}</Link>
           {e.ticketFuturlog && <span className="code">ticket {e.ticketFuturlog}</span>}
           {e.detail && <span className="code secondaire">{e.detail}</span>}
+        </span>
+      );
+    case 'campagne':
+      // Lot L9 : le dossier fait partie d'une campagne SAV (sélection de dossiers) ; l'issue de sa cible, jamais le texte.
+      return (
+        <span className="crm-liens">
+          <Link href={`/campagnes/${e.id}`} className="code crm-fort">campagne {e.id}</Link>
+          <span className="code">{e.type === 'message' ? 'message' : 'relance du flux'}</span>
+          <span className="code">{e.auteur}</span>
+          <Marqueur classe={e.issue === null || e.issue === 'en_cours' ? 'etat-brouillon' : e.issue === 'planifie' || e.issue.startsWith('decide_') || e.issue.startsWith('manuel_') ? 'etat-envoi' : 'etat-attention'}>{e.issue ?? 'à traiter'}</Marqueur>
         </span>
       );
     case 'alerte':

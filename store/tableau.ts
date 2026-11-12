@@ -60,7 +60,8 @@ const decisionHorsRejeu = not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU
 const passageHorsRejeu = sql`${passages.comptes}->>'rejeu' is null`;
 // Un passage `manuels` (lancé par l'application) porte `manuels_seulement` dès son ouverture : il ne décide aucun fil, la synthèse ne le compte pas.
 // Lot L7a : un passage `fil` (relance d'un seul fil) porte `fil_seulement` : il n'est pas non plus le « Dernier passage » du service.
-const passageDuService = sql`${passages.comptes}->>'manuels_seulement' is null and ${passages.comptes}->>'fil_seulement' is null`;
+// Lot L9 : un passage `campagne` (cibles d'une campagne `relance`) porte `campagne_seulement` : même exclusion.
+const passageDuService = sql`${passages.comptes}->>'manuels_seulement' is null and ${passages.comptes}->>'fil_seulement' is null and ${passages.comptes}->>'campagne_seulement' is null`;
 
 // --- Passages ---
 

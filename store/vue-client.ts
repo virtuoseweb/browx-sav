@@ -15,6 +15,7 @@ import { hacherDemandeur } from './db.ts';
 import type { Db } from './db.ts';
 import { JOURS_CLOTURE_DOSSIER, estClos } from './dossiers.ts';
 import type { DossierLu } from './dossiers.ts';
+import { requeteCampagnesDesDossiers } from './campagnes.ts';
 import { requeteEnvoisManuelsDes } from './envois-manuels.ts';
 import { ETATS_FIL, alertes, brouillons, decisions, dossiers, dossiersFils, envois, tickets } from './schema.ts';
 
@@ -44,6 +45,10 @@ export interface LigneEnvoiManuelLue {
 export interface LigneAlerte {
   id: number; type: string; flux: string | null; detail: string; creeLe: Date;
 }
+// Appartenance à une campagne SAV (lot L9) : la campagne, son type, son auteur, sa date, le fil visé et l'issue de la cible ; jamais le texte.
+export interface LigneCampagneDuDossier {
+  campagneId: number; dossierId: number; filId: string; type: string; auteur: string; creeLe: Date; issue: string | null;
+}
 
 export interface LecteurClient {
   dossiersDuDemandeur(hache: string): Promise<DossierLu[]>;
@@ -58,6 +63,7 @@ export interface LecteurClient {
   envoisManuelsDes(ids: number[]): Promise<LigneEnvoiManuelLue[]>;
   ticketsDes(ids: number[]): Promise<LigneTicket[]>;
   alertesDuFlux(flux: string, depuis: Date, jusqua: Date | null): Promise<LigneAlerte[]>;
+  campagnesDes?(ids: number[]): Promise<LigneCampagneDuDossier[]>; // lot L9 ; absent : aucune campagne montrée
   dossiersDuTicket(ticket: string): Promise<DossierLu[]>;
   listeDossiers(filtre: FiltreDossiers, maintenant: Date, limite: number, decalage: number): Promise<DossierLu[]>;
   derniersClients(maintenant: Date, limite: number): Promise<ClientActif[]>;
@@ -120,7 +126,8 @@ export type ElementChronologie =
   | { genre: 'brouillon'; le: Date; id: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
   | { genre: 'envoi_manuel'; le: Date; id: number; filId: string; auteur: string; statut: string; detail: string | null; annulePar: string | null }
   | { genre: 'ticket'; le: Date; id: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null }
-  | { genre: 'alerte'; le: Date; id: number; type: string; flux: string | null; detail: string };
+  | { genre: 'alerte'; le: Date; id: number; type: string; flux: string | null; detail: string }
+  | { genre: 'campagne'; le: Date; id: number; filId: string; type: string; auteur: string; issue: string | null };
 
 export interface VueDossier {
   dossier: DossierResume;
@@ -138,7 +145,7 @@ export function numeroDeRecherche(saisie: string): string | null {
   return m ? formaterNumero(m[1]!) : null;
 }
 
-const ORDRE_GENRE = ['decision', 'envoi', 'envoi_manuel', 'brouillon', 'ticket', 'alerte'] as const;
+const ORDRE_GENRE = ['decision', 'campagne', 'envoi', 'envoi_manuel', 'brouillon', 'ticket', 'alerte'] as const;
 
 // Chronologie : instant, puis genre, puis id (jamais l'ordre d'arrivée des lectures).
 export function trierChronologie(elements: ElementChronologie[]): ElementChronologie[] {
@@ -288,8 +295,9 @@ export async function listeDossiers(l: LecteurClient, filtre: FiltreDossiers, ma
 export async function dossier(l: LecteurClient, id: number): Promise<VueDossier | null> {
   const d = await l.dossierParId(id);
   if (d === null) return null;
-  const [decs, envs, brouillonsLus, manuels, tcks, filsDuDossier] = await Promise.all([
+  const [decs, envs, brouillonsLus, manuels, tcks, filsDuDossier, camps] = await Promise.all([
     l.decisionsDes([id]), l.envoisDes([id]), l.brouillonsDes([id]), l.envoisManuelsDes([id]), l.ticketsDes([id]), l.filsDuDossier(id),
+    l.campagnesDes?.([id]) ?? Promise.resolve([]),
   ]);
   // Approximation (les alertes n'ont ni fil ni dossier) : celles du flux du dossier, créées pendant sa vie. Une alerte globale n'en fait pas partie.
   const alertesLiees = d.flux === null ? [] : await l.alertesDuFlux(d.flux, d.ouvertLe, d.closLe);
@@ -307,6 +315,7 @@ export async function dossier(l: LecteurClient, id: number): Promise<VueDossier 
       genre: 'ticket', le: x.creeLe, id: x.id, commande: x.commande, codeAction: x.codeAction, statut: x.statut, detail: x.detail, ticketFuturlog: x.ticketFuturlog,
     })),
     ...alertesLiees.map((x): ElementChronologie => ({ genre: 'alerte', le: x.creeLe, id: x.id, type: x.type, flux: x.flux, detail: x.detail })),
+    ...camps.map((x): ElementChronologie => ({ genre: 'campagne', le: x.creeLe, id: x.campagneId, filId: x.filId, type: x.type, auteur: x.auteur, issue: x.issue })),
   ]);
   return { dossier: resumerDossier(d, decs, envs, tcks), fils: [...filsDuDossier].sort(), chronologie };
 }
@@ -452,6 +461,7 @@ export function lecteurSql(db: Pick<Db, 'select'>): LecteurClient {
     envoisManuelsDes: async (ids) => avecDossier(await vide(ids, () => requeteEnvoisManuelsDes(db, ids))),
     ticketsDes: async (ids) => avecDossier(await vide(ids, () => requeteTicketsDes(db, ids))),
     alertesDuFlux: async (flux, depuis, jusqua) => requeteAlertesDuFlux(db, flux, depuis, jusqua),
+    campagnesDes: async (ids) => vide(ids, () => requeteCampagnesDesDossiers(db, ids)),
     dossiersDuTicket: async (ticket) => requeteDossiersDuTicket(db, ticket),
     listeDossiers: async (filtre, maintenant, limite, decalage) => requeteListeDossiers(db, filtre, maintenant, limite, decalage),
     async derniersClients(maintenant, limite) {

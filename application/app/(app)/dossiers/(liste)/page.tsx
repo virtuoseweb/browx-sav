@@ -33,6 +33,7 @@ export default async function Dossiers({ searchParams }: { searchParams: Promise
       <header className="entete-page">
         <h1 className="display-md">Dossiers</h1>
         <p className="secondaire crm-sans-marge">Dossiers de support, ouverts d'abord. Un dossier est clos par son état ou après 30 jours sans message.</p>
+        <p className="secondaire crm-sans-marge">Agir sur une sélection de dossiers : <Link href="/campagnes">campagnes</Link>.</p>
       </header>
 
       <form className="crm-filtres" method="get" aria-label="Filtres">

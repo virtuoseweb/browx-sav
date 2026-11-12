@@ -4,6 +4,7 @@
 // Écriture externe : l'intention est journalisée avant l'appel (store/reglages.ts), l'issue après ; 204 = accepté ; tout autre statut = refus
 // sûr ; délai ou réseau = ambigu, jamais réessayé (un second clic relancerait peut-être un second passage, que le verrou en base arrête).
 // Pas de `server-only` ici : le fichier est testé par node --test (lib/declencheur.spec.ts) ; seules les Server Actions l'importent.
+import { ID_CAMPAGNE } from '../../store/campagnes.ts';
 import type { IssueLancement } from '../../store/reglages.ts';
 
 export const URL_DISPATCH = 'https://api.github.com/repos/virtuoseweb/browx-sav/actions/workflows/passage.yml/dispatches';
@@ -19,17 +20,29 @@ export function jetonDeclencheur(env: Env): string | null {
 
 // Relance du flux pour un fil (lot L7a) : mode `fil` et l'identifiant du fil Gmail, 16 caractères hexadécimaux (revalidé par le passage).
 export interface DemandeFil { mode: 'fil'; fil: string }
+// Campagne SAV `relance` (lot L9) : mode `campagne` et l'identifiant entier de la campagne (revalidé par le passage).
+export interface DemandeCampagne { mode: 'campagne'; campagne: number }
 const FIL_GMAIL = /^[0-9a-f]{16}$/;
+type Demande = string | DemandeFil | DemandeCampagne;
 
-// Corps de passage.yml (entrées `mode`, `force` et, pour `fil`, `fil` ; .github/workflows/passage.yml) : force = lancé tout de suite, hors filtre horaire.
-export function corpsDispatch(demande: string | DemandeFil): string {
+// Corps de passage.yml (entrées `mode`, `force` et, pour `fil`, `fil`, pour `campagne`, `campagne` ; .github/workflows/passage.yml) : force = lancé
+// tout de suite, hors filtre horaire.
+export function corpsDispatch(demande: Demande): string {
   if (typeof demande === 'string') return JSON.stringify({ ref: 'main', inputs: { mode: demande, force: 'true' } });
+  if (demande.mode === 'campagne') return JSON.stringify({ ref: 'main', inputs: { mode: 'campagne', force: 'true', campagne: String(demande.campagne) } });
   return JSON.stringify({ ref: 'main', inputs: { mode: 'fil', force: 'true', fil: demande.fil } });
 }
 
-export async function lancerPassage(jeton: string, demande: string | DemandeFil, f: typeof fetch = globalThis.fetch, delaiMs = DELAI_DISPATCH_MS): Promise<IssueLancement> {
-  // Le mode `fil` exige son fil valide : sinon refus sûr, aucun appel (jamais une relance sans cible ni un identifiant injecté).
-  if (typeof demande === 'string' ? demande === 'fil' : !FIL_GMAIL.test(demande.fil)) return 'refus_fil_invalide';
+// Une demande sans sa cible valide (mode `fil` ou `campagne` seul, identifiant invalide) : refus sûr, aucun appel.
+function cibleInvalide(demande: Demande): boolean {
+  if (typeof demande === 'string') return demande === 'fil' || demande === 'campagne';
+  if (demande.mode === 'campagne') return !Number.isSafeInteger(demande.campagne) || !ID_CAMPAGNE.test(String(demande.campagne));
+  return !FIL_GMAIL.test(demande.fil);
+}
+
+export async function lancerPassage(jeton: string, demande: Demande, f: typeof fetch = globalThis.fetch, delaiMs = DELAI_DISPATCH_MS): Promise<IssueLancement> {
+  // Les modes `fil` et `campagne` exigent leur cible valide : sinon refus sûr, aucun appel (jamais une relance sans cible ni un identifiant injecté).
+  if (cibleInvalide(demande)) return (typeof demande === 'string' ? demande : demande.mode) === 'campagne' ? 'refus_campagne_invalide' : 'refus_fil_invalide';
   let res: Response;
   try {
     res = await f(URL_DISPATCH, {

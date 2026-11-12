@@ -106,7 +106,7 @@ describe('lireConfig', () => {
     const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
     assert.match(yml, /^name: Passage du service$/m);
     assert.doesNotMatch(yml, /ne crée encore aucun brouillon/);
-    assert.match(yml, /description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N \(ombre si absent\)\. brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\. envoi : envois réels et tickets Futurlog par jobs\/actions\.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé \(un flux sans réglage reste en ombre\), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis \(AGENTS\.md\)\. planifie : comme le cron \(mode_cron en base, filtre horaire\), pour le déclencheur externe\. manuels : réconciliation et envois manuels de l''application seulement, sans lecture de fils ni décision, lancé par l''application\. courant : le mode en vigueur \(mode_cron en base\), tout de suite, non planifié, lancé par l''application\. fil : le seul fil de l''entrée fil, décidé de nouveau dans le mode en vigueur, sans liste ni curseur, lancé par l''application'$/m);
+    assert.match(yml, /description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N \(ombre si absent\)\. brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\. envoi : envois réels et tickets Futurlog par jobs\/actions\.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé \(un flux sans réglage reste en ombre\), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis \(AGENTS\.md\)\. planifie : comme le cron \(mode_cron en base, filtre horaire\), pour le déclencheur externe\. manuels : réconciliation et envois manuels de l''application seulement, sans lecture de fils ni décision, lancé par l''application\. courant : le mode en vigueur \(mode_cron en base\), tout de suite, non planifié, lancé par l''application\. fil : le seul fil de l''entrée fil, décidé de nouveau dans le mode en vigueur, sans liste ni curseur, lancé par l''application\. campagne : les cibles encore sans issue de la campagne de l''entrée campagne, chacune décidée de nouveau comme fil, lancé par l''application'$/m);
     assert.doesNotMatch(yml, /aucun envoi branché encore/);
   });
 
@@ -141,8 +141,8 @@ describe('lireConfig', () => {
     assert.equal(lireMode([], { PASSAGE_MODE: 'brouillon' }), 'brouillon');
     assert.equal(lireMode(['--mode', 'envoi'], {}), 'envoi');
     assert.equal(lireMode([], { PASSAGE_MODE: 'envoi' }), 'envoi');
-    for (const v of ['cron', 'Envoi', 'ombre ', 'Planifie', 'Courant', 'fils']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu \(ombre, brouillon, envoi, planifie, manuels, courant ou fil\)$/, v);
-    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon\n\s+- envoi\n\s+- planifie\n\s+- manuels\n\s+- courant\n\s+- fil\n\s+default: ombre/);
+    for (const v of ['cron', 'Envoi', 'ombre ', 'Planifie', 'Courant', 'fils']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu \(ombre, brouillon, envoi, planifie, manuels, courant, fil ou campagne\)$/, v);
+    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon\n\s+- envoi\n\s+- planifie\n\s+- manuels\n\s+- courant\n\s+- fil\n\s+- campagne\n\s+default: ombre/);
     // Le cron ne reçoit plus de mode du workflow : il lit mode_cron en base.
     assert.match(yml, /PASSAGE_MODE: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.mode \|\| '' \}\}/);
   });
@@ -1733,8 +1733,10 @@ describe('lot L7a : passage `fil` (relance du flux pour un fil)', () => {
     assert.ok(passageModule.ATTENTE_VERROU_FIL.essais * passageModule.ATTENTE_VERROU_FIL.delaiMs <= 12 * 60_000);
     const main = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const corps = main.slice(main.indexOf('async function main('));
-    assert.match(corps, /choix === 'fil' \? await verrouillerEnAttendant\(\(\) => verrouiller\(base\.sql\), ATTENTE_VERROU_FIL\.essais, ATTENTE_VERROU_FIL\.delaiMs\) : await verrouiller\(base\.sql\)/);
-    assert.match(corps, /if \(choix === 'fil'\) \{[^}]*return 1;/);
+    // Lot L9 : le passage `campagne` attend le verrou comme `fil`.
+    assert.match(corps, /const attend = choix === 'fil' \|\| choix === 'campagne';/);
+    assert.match(corps, /attend \? await verrouillerEnAttendant\(\(\) => verrouiller\(base\.sql\), ATTENTE_VERROU_FIL\.essais, ATTENTE_VERROU_FIL\.delaiMs\) : await verrouiller\(base\.sql\)/);
+    assert.match(corps, /if \(attend\) \{[^}]*return 1;/);
   });
 
   it('re-décision : un seul fil lu, aucune liste de fils, la décision déjà prise ignorée, nouvelle décision sous la version +fil:<passage>, état du fil écrit', async () => {
@@ -1825,6 +1827,109 @@ describe('lot L7a : passage `fil` (relance du flux pour un fil)', () => {
     assert.match(main, /executerPassage\([^;]*\bfilsManuels, fil: filCible,/);
     assert.match(source, /blocagesRelance: \(filId\) => lireBlocagesRelance\(db, filId\),/);
     assert.ok(main.indexOf('lireFilCible(') < main.indexOf('ouvrir('), 'identifiant validé avant la base');
+  });
+});
+
+describe('lot L9 : passage `campagne` (campagne SAV `relance` : les cibles, chacune par le chemin de `fil`)', () => {
+  const A = '18c2a3b4d5e6f701';
+  const B = '18c2a3b4d5e6f702';
+  const C = '18c2a3b4d5e6f703';
+  const HORS = '18c2a3b4d5e6f704';
+  const fil = (id: string, suite: MessageGmail[] = []): FilGmail => ({ id, messages: [msg({ id: `c-${id}`, entetes: { 'message-id': `<c-${id}@client.test>` } }), ...suite] });
+  const SANS = { autos: [], manuels: [], ticketsF1: [] };
+
+  it('lireCampagneCible : exigée et entière en mode campagne (argument, --campagne= ou PASSAGE_CAMPAGNE), refusée dans tout autre mode', () => {
+    assert.equal(passageModule.lireCampagneCible(['--campagne', '12'], {}, 'campagne'), 12);
+    assert.equal(passageModule.lireCampagneCible(['--campagne=12'], {}, 'campagne'), 12);
+    assert.equal(passageModule.lireCampagneCible([], { PASSAGE_CAMPAGNE: '7' }, 'campagne'), 7);
+    for (const v of ['0', '-1', '1.5', '01', '1e3', '1234567890', "1' OR 1=1", 'abc', '']) {
+      assert.throws(() => passageModule.lireCampagneCible(['--campagne', v], {}, 'campagne'), /^Error: campagne : identifiant entier attendu$/, v);
+    }
+    assert.throws(() => passageModule.lireCampagneCible([], { PASSAGE_CAMPAGNE: '' }, 'campagne'), /^Error: campagne : identifiant entier attendu$/, 'entrée vide = absente');
+    assert.equal(passageModule.lireCampagneCible([], { PASSAGE_CAMPAGNE: '' }, 'fil'), null);
+    assert.throws(() => passageModule.lireCampagneCible(['--campagne', '3'], {}, 'fil'), /^Error: campagne : réservé au mode campagne$/);
+    assert.throws(() => passageModule.lireCampagneCible([], { PASSAGE_CAMPAGNE: '3' }, 'cron'), /^Error: campagne : réservé au mode campagne$/);
+    assert.equal(lireMode(['--mode', 'campagne'], {}), 'campagne');
+    assert.throws(() => lireRejeu(['--mode', 'campagne', '--rejeu', '3'], {}), /^Error: rejeu : refusé au passage campagne$/);
+  });
+
+  it('mode en vigueur lu en base, lancé par l\'application (forcé, jamais planifié) ; ni envois manuels, ni envois dus, ni curseur ; marqueur campagne_seulement à l\'ouverture', async () => {
+    assert.equal(await modeDuPassage('campagne', async () => 'envoi'), 'envoi');
+    assert.deepEqual(passageModule.cadrageDuLancement('campagne', [], {}), { force: true, planifie: false });
+    assert.deepEqual(passageModule.planDuPassage('campagne', 'envoi', null), { debut: 'controle', dusApres: false, curseur: false, marqueur: { campagne_seulement: 1 } });
+    assert.deepEqual(passageModule.planDuPassage('campagne', 'ombre', null), { debut: 'rien', dusApres: false, curseur: false, marqueur: { campagne_seulement: 1 } });
+  });
+
+  it('seules les cibles sont lues (aucune liste, aucun autre fil), chacune redécidée ou refusée par la règle de `fil`, une issue par cible, aucun curseur', async () => {
+    const notre = msg({ id: 'n1', de: BOITE, date: '2026-11-10T08:00:00Z', entetes: { 'message-id': '<n1@browx.example>' } });
+    const f = faux({ [A]: fil(A), [B]: fil(B), [C]: fil(C, [notre]), [HORS]: fil(HORS) }, {
+      decide: { [A]: `c-${A}`, [B]: `c-${B}`, [C]: `c-${C}` },
+      envois: [{ filId: C, codeMessage: 'T6', statut: 'envoye', le: '2026-11-10T08:00:00Z', messageId: '<n1@browx.example>' }],
+    });
+    f.sources.listerFils = async () => { throw new Error('aucune liste en mode campagne'); };
+    const blocages: string[] = [];
+    f.stockage.blocagesRelance = async (filId) => (blocages.push(filId), filId === B ? { ...SANS, manuels: ['ambigu'] } : SANS);
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fils: [A, B, C] }));
+    assert.deepEqual([...f.appels.lus].sort(), [A, B, C], 'les cibles seules');
+    assert.deepEqual([...blocages].sort(), [A, B, C], 'règle « jamais deux réponses » rejouée pour chaque cible');
+    assert.deepEqual(f.enregistres.map((e) => [e.d.filId, e.d.versionRouteur]), [[A, 'routeur-test+fil:7']], 'seule A est redécidée');
+    const route = f.enregistres[0]!.d.sortie.route;
+    assert.deepEqual(Object.fromEntries(bilan.issues!), {
+      [A]: `decide_${route}`, [B]: 'relance_refusee_message_manuel_incertain', [C]: 'relance_refusee_reponse_deja_partie',
+    });
+    assert.equal(bilan.comptes.campagne_seulement, 1);
+    assert.equal(bilan.comptes.fil_seulement, undefined);
+    assert.equal(bilan.comptes.deja_decide, undefined);
+    const cloture = clotureDuPassage(bilan, null, !passageModule.planDuPassage('campagne', 'ombre', null).curseur);
+    assert.equal('curseurs' in cloture, false, 'aucun curseur écrit');
+  });
+
+  it('jamais deux réponses : chaque blocage refuse la cible, aucune décision ni classifieur', async () => {
+    for (const [b, motif] of [[{ autos: ['planifie'] }, 'envoi_automatique_en_attente'], [{ manuels: ['planifie'] }, 'message_manuel_en_attente'],
+      [{ ticketsF1: ['prevu'] }, 'ticket_f1_en_cours']] as const) {
+      const f = faux({ [A]: fil(A) });
+      f.stockage.blocagesRelance = async () => ({ ...SANS, ...b });
+      const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fils: [A] }));
+      assert.equal(f.enregistres.length, 0, motif);
+      assert.equal(f.appels.classif, 0, motif);
+      assert.equal(bilan.issues!.get(A), `relance_refusee_${motif}`);
+    }
+  });
+
+  it('lecture en échec passagère : AUCUNE issue (la cible reste à relancer), le passage n\'est pas réussi ; au ECHECS_MAX-ième échec, exception décidée et issue ; fermé par défaut sans lecture des blocages', async () => {
+    const f = faux({ [A]: fil(A) }, { lireFil: async () => { throw new Error('panne'); } });
+    f.stockage.blocagesRelance = async () => SANS;
+    for (let n = 1; n < ECHECS_MAX; n++) {
+      const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fils: [A] }));
+      assert.equal(bilan.issues!.has(A), false, `échec ${n} : la cible n'a pas d'issue, le prochain passage campagne la relit`);
+      assert.equal(bilan.reussi, false);
+    }
+    const definitif = await executerPassage(f.sources, f.stockage, parametres(f, { fils: [A] }));
+    assert.equal(definitif.issues!.get(A), 'decide_exception', 'lecture_impossible : décidée, issue finale');
+    const g = faux({ [A]: fil(A) });
+    const b2 = await executerPassage(g.sources, g.stockage, parametres(g, { fils: [A] }));
+    assert.equal(b2.issues!.get(A), 'relance_refusee_controle_absent');
+    assert.equal(g.enregistres.length, 0);
+  });
+
+  it('témoins : le passage `fil` et le passage ordinaire ne rendent pas d\'issues (forme du bilan inchangée)', async () => {
+    const f = faux({ [A]: fil(A) });
+    f.stockage.blocagesRelance = async () => SANS;
+    assert.equal('issues' in await executerPassage(f.sources, f.stockage, parametres(f, { fil: A })), false);
+    const g = faux({ [A]: fil(A) });
+    assert.equal('issues' in await executerPassage(g.sources, g.stockage, parametres(g)), false);
+  });
+
+  it('main : campagne validée avant la base, type relance vérifié avant toute ligne `passages`, cibles passées à executerPassage, issues écrites avant la clôture', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const main = source.slice(source.indexOf('async function main('));
+    assert.match(main, /const campagneCible = lireCampagneCible\(argv, process\.env, choix\);/);
+    assert.ok(main.indexOf('lireCampagneCible(') < main.indexOf('ouvrir('), 'identifiant validé avant la base');
+    assert.match(main, /if \(c === undefined \|\| c\.type !== 'relance'\) throw new Error\('campagne : inconnue ou pas une relance'\);/);
+    assert.ok(main.indexOf("c.type !== 'relance'") < main.indexOf('demarrerPassage('), 'campagne vérifiée avant la ligne passages');
+    assert.ok(main.indexOf('lireInterrupteur(') < main.indexOf('requeteCiblesARelancer('), 'interrupteur avant toute lecture des cibles');
+    assert.match(main, /fils: ciblesCampagne,/);
+    assert.ok(main.indexOf('ecrireIssuesPassage(') > main.indexOf('executerPassage(') && main.indexOf('ecrireIssuesPassage(') < main.indexOf('clorePuisControler(() => clorePassage(base.db, passageId, cloture)'));
   });
 });
 

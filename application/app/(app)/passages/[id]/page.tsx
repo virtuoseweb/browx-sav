@@ -57,7 +57,7 @@ export default async function Passage({ params, searchParams }: { params: Promis
         <h2 id="titre-etat" className="display-sm">État</h2>
         <span className="rangee">
           <StatutPassageMarqueur statut={p.statut} /><ModeMarqueur mode={p.mode} />
-          <Marqueur famille="etat-clos">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</Marqueur>
+          <Marqueur famille="etat-clos">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement || p.comptes?.campagne_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</Marqueur>
           {p.comptes?.rejeu !== undefined && <Marqueur famille="etat-attention">rejeu</Marqueur>}
           {p.erreur && <span className="code" data-mesure="erreur">{p.erreur}</span>}
         </span>

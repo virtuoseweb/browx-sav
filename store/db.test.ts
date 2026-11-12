@@ -787,7 +787,7 @@ describe('alertes, disjoncteur et récapitulatif (phase 4)', () => {
 
   it('passages : hors rejeu, hors manuels et hors fil (comptes->>rejeu, ->>manuels_seulement, ->>fil_seulement), les plus récents d\'abord, bornés', () => {
     const q = requetePassagesDepuis(db, new Date('2026-11-09T00:00:00Z'), 6).toSQL();
-    assert.match(q.sql, /"passages"\."debut" >= \$1 and "passages"\."comptes"->>'rejeu' is null and "passages"\."comptes"->>'manuels_seulement' is null and "passages"\."comptes"->>'fil_seulement' is null\) order by "passages"\."id" desc limit \$2$/);
+    assert.match(q.sql, /"passages"\."debut" >= \$1 and "passages"\."comptes"->>'rejeu' is null and "passages"\."comptes"->>'manuels_seulement' is null and "passages"\."comptes"->>'fil_seulement' is null and "passages"\."comptes"->>'campagne_seulement' is null\) order by "passages"\."id" desc limit \$2$/);
   });
 
   it('récapitulatif : chaque lecture du jour ne sélectionne qu\'un statut, un type ou un id, jamais une colonne client', () => {

@@ -253,6 +253,31 @@ historique.
     non rejeu d'un message compte (`decisionLaPlusRecente`, `store/db.ts`). En mode `envoi`, un ticket Futurlog (F1) peut être ouvert tout de suite,
     pendant le passage `fil`, après un contrôle du disjoncteur (contrôle en échec : aucune décision, passage en échec) ; l'e-mail qu'elle planifie
     part au passage suivant : le passage `fil` n'exécute aucun envoi dû.
+  - **Campagnes SAV sur une sélection de dossiers, fait (lot L9, Simon, 2026-11-12)**. Une campagne agit sur des dossiers EXISTANTS, chacun
+    dans son propre fil avec la cliente : jamais un envoi en masse hors fil, jamais une adresse qui n'a pas écrit au SAV. Le module §3 ter
+    (campagnes marketing) reste non construit. Pages `/campagnes` (liste, issues comptées), `/campagnes/nouvelle` (critères et aperçu),
+    `/campagnes/<id>` (cibles, issue, lien vers chaque dossier) ; la chronologie d'un dossier montre ses campagnes. Administration seulement.
+    Critères en listes fermées : flux, état (ouvert ou clos), route et motif de la dernière décision, exception, période de dernière activité
+    (`dossiers.maj_le` : décision, rattachement ou relance, pas la date du message ; jours de Paris), commande citée. Une valeur hors liste est refusée, jamais ignorée. Fil retenu : celui de la dernière décision, sinon le plus
+    récent. Exclusions affichées avec leur motif : aucun fil, demandeur inconnu, fil déjà ciblé (un fil rattaché à deux dossiers :
+    le plus récent seul), même cliente (deux dossiers d'une cliente : le plus récent seul, même s'il est bloqué), puis la règle de la relance
+    d'un fil (L7a). Au plus 50 cibles ;
+    au-delà de 100 dossiers, affiner. À la création, la sélection est recalculée par le serveur ; la case de confirmation nomme l'effet et le
+    nombre de cibles, et ce nombre est revérifié (`selection_changee`). Arrêt général refusé ; `envoi_manuel_actif` exigé pour un message.
+    Tables `campagnes` et `campagnes_cibles` (migration 0015), `envois_manuels.campagne_id` ; aucun texte en base, seulement son empreinte.
+    Journal : `journal_reglages`, clé `campagne`, avant = type, après = `<id>:<nombre de cibles>`, auteur ; une relance du passage depuis la
+    page : avant = `reprise`, après = `<id>:<cibles sans issue>`, issue de l'appel GitHub en motif.
+    Type **`message`** : texte écrit par l'équipe, jamais par l'IA, le même pour chaque cible. Une Server Action par cible, appelée en boucle
+    par le navigateur avec une barre de progression : droits refaits, empreinte du texte comparée à celle de la campagne, cible prise de façon
+    atomique, puis exactement le chemin de l'envoi manuel (L6, mêmes contrôles et mêmes refus, `campagne_id` posé). Puis UN passage `manuels`.
+    Un refus passager (arrêt, envoi manuel coupé, Gmail indisponible) arrête la boucle et libère la cible. Reprise depuis la page de la
+    campagne : texte ressaisi, vérifié contre l'empreinte ; une cible restée `en_cours` plus de 2 minutes est reprise ; une ligne manuelle déjà
+    écrite pour la cible n'est jamais doublée. La fin (`terminee`, puis le passage `manuels`) est refusée (`cibles_restantes`) tant qu'une
+    cible est à traiter ou en cours : une cible prise par un onglet fermé n'est jamais abandonnée sous une campagne close. Type **`relance`** : le passage `campagne` (§6) redécide le fil de chaque cible dans le mode en
+    vigueur, avec les contrôles de la relance d'un fil ; une issue par cible. Une cible reste sans issue si la lecture Gmail échoue de façon
+    passagère, si le lancement est incertain ou refusé, sans jeton, ou si le verrou n'est pas obtenu : la campagne reste en cours et la page
+    de la campagne offre « Relancer le passage » (admin, journalisé). **Jamais deux réponses** : les contrôles L6 et L7a s'appliquent à
+    chaque cible au moment de l'envoi ou du passage, pas seulement à l'aperçu.
   - **Reste à faire** : pièces jointes dans un message manuel ; texte chiffré. **À trancher par Simon** : lancement d'un passage `manuels` par une
     adresse non administratrice (le lot le permet, journalisé `envoi_manuel` dans `journal_reglages`).
     **Bouton « Lancer le passage maintenant » (lot L7a, corrigé)** : il lance le passage dans le mode en vigueur (`courant`, §6), plus un mode
@@ -384,6 +409,13 @@ porte d'entrée, l'API `workflow_dispatch` du dépôt :
   dans un groupe unique, GitHub remplacerait en silence une relance en attente par la suivante. Deux relances, ou une relance et le planifié,
   se rencontrent donc sur le verrou en base : le passage `fil` l'attend (essais toutes les 30 s, 10 minutes au plus), puis sort en échec
   (code 1, run rouge) s'il ne l'a pas eu. Le message « accepté » de l'application ne promet pas la décision. Jamais en rejeu.
+Mode **`campagne`** (lot L9) : `--mode campagne --campagne <id>` (entrée `campagne` de `passage.yml`, identifiant entier validé), lancé par
+l'application à la création d'une campagne `relance` (§3). Même cadre que `fil` : ligne `passages` marquée `campagne_seulement` = 1 dès
+l'INSERT, écartée de la veille, du disjoncteur et de la carte « Dernier passage » ; attente du verrou (10 minutes au plus) ; jamais en
+rejeu. Il lit les cibles sans issue de la campagne, les décide comme `fil` (même contrôle de la relance, `deja_decide` ignoré pour ces fils
+seulement), écrit une issue par cible et clôt la campagne quand plus rien ne reste. Un échec de lecture passager ne pose aucune issue : la cible est
+relue au passage `campagne` suivant (relancé depuis la page de la campagne), et devient `lecture_impossible` au troisième échec de suite. Groupe de concurrence par campagne
+(`passage-campagne-<id>`), pour la même raison que `fil`.
 
 Jeton : un jeton GitHub à grain fin, limité au dépôt `browx-sav`, permission « Actions : lecture et écriture » seule (il ne peut ni lire
 ni modifier le code). Le même jeton sert au cron externe et à l'application (variable d'environnement côté serveur). Il ne passe jamais

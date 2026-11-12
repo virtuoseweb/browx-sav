@@ -1,0 +1,137 @@
+// Nouvelle campagne SAV (lot L9, docs/application.md §3) : critères fermés en paramètres d'URL (formulaire GET), aperçu de la sélection en une
+// requête (dossiers, fil retenu, exclusions et motif), puis formulaire de création réservé à l'administration. La sélection est RECALCULÉE par
+// le serveur à la création : ce que la page affiche n'est qu'un aperçu, le nombre de la case de confirmation est revérifié.
+import Link from 'next/link';
+import { auth, autorisee } from '../../../../auth.ts';
+import { base } from '../../../../lib/base.ts';
+import { APERCU_MAX, CIBLES_MAX, apercuDe, codeCritere } from '../../../../lib/campagnes.ts';
+import type { Apercu } from '../../../../lib/campagnes.ts';
+import { Section } from '../../../../components/crm.tsx';
+import { MOTIFS_DU_GRAPHE } from '../../../../../core/route/graphe.ts';
+import { ROUTES } from '../../../../../core/route/types.ts';
+import { CRITERES_VIDES, lireApercu, validerCriteres } from '../../../../../store/campagnes.ts';
+import type { Criteres } from '../../../../../store/campagnes.ts';
+import { FLUX, reglagesEnvoiManuel } from '../../../../../store/db.ts';
+import { roleDe } from '../../../../../store/reglages.ts';
+import { FormulaireCampagne } from '../campagne-client.tsx';
+import '../../reglages/reglages.css';
+import '../campagnes.css';
+
+export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Nouvelle campagne · SAV Brow.X' };
+
+const NOMS = ['flux', 'etat', 'route', 'motif', 'exception', 'du', 'au', 'commande'] as const;
+const EXCLUSIONS: Record<string, string> = {
+  sans_fil: 'aucun fil', sans_demandeur: 'demandeur inconnu', fil_deja_cible: 'fil déjà ciblé par un dossier plus récent',
+  meme_demandeur: 'même cliente qu\'un dossier plus récent', envoi_automatique_en_attente: 'envoi automatique en attente', message_manuel_en_attente: 'envoi manuel en attente',
+  message_manuel_incertain: 'envoi manuel incertain', ticket_f1_en_cours: 'ticket F1 en cours', reponse_deja_partie: 'réponse déjà partie',
+};
+
+function Choix({ nom, libelle, valeurs, valeur }: { nom: string; libelle: string; valeurs: readonly string[]; valeur: string | null }) {
+  return (
+    <label className="crm-filtre">
+      <span className="caption-mono secondaire">{libelle}</span>
+      <select name={nom} defaultValue={valeur ?? ''} className="champ crm-champ-filtre">
+        <option value="">Tous</option>
+        {valeurs.map((v) => <option key={v} value={v}>{v}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function Jour({ nom, libelle, valeur }: { nom: string; libelle: string; valeur: string | null }) {
+  return (
+    <label className="crm-filtre">
+      <span className="caption-mono secondaire">{libelle}</span>
+      <input type="date" name={nom} defaultValue={valeur ?? ''} className="champ crm-champ-filtre" />
+    </label>
+  );
+}
+
+function TableApercu({ a }: { a: Apercu }) {
+  return (
+    <div className="tableau-cadre crm-cadre">
+      <table className="crm-table">
+        <thead><tr><th>Dossier</th><th>Flux</th><th>Fil retenu</th><th>Dernière décision</th><th>Commande</th><th>Sélection</th></tr></thead>
+        <tbody>
+          {a.lignes.map((l) => (
+            <tr key={l.dossierId} data-dossier={l.dossierId} data-exclusion={l.exclusion ?? 'cible'}>
+              <td data-label="Dossier"><Link href={`/dossiers/${l.dossierId}`} className="code crm-fort">n° {l.dossierId}</Link></td>
+              <td data-label="Flux" className="code">{l.flux ?? 'aucun'}</td>
+              <td data-label="Fil retenu" className="code">{l.filId ?? 'aucun'}{l.nbFils > 1 ? ` (sur ${l.nbFils})` : ''}</td>
+              <td data-label="Dernière décision" className="code">{l.route === null ? 'aucune' : `${l.route}${l.motif ? ` · ${l.motif}` : ''}`}</td>
+              <td data-label="Commande" className="code">{l.commande === null ? 'non' : 'oui'}</td>
+              <td data-label="Sélection">{l.exclusion === null ? <span className="code crm-fort">cible</span> : <span className="cp-exclu">exclu : {EXCLUSIONS[l.exclusion] ?? l.exclusion}</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default async function NouvelleCampagne({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const p = await searchParams;
+  const session = await auth();
+  const adresse = session?.user?.email ?? '';
+  const role = roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN) ?? 'equipe';
+  const brut = Object.fromEntries(NOMS.map((n) => [n, typeof p[n] === 'string' ? p[n] : undefined]));
+  const demande = p.voir === '1';
+  let criteres: Criteres = CRITERES_VIDES;
+  let refusCritere: string | null = null;
+  try {
+    criteres = validerCriteres(brut);
+  } catch (e) {
+    const code = codeCritere(e);
+    if (code === null) throw e;
+    refusCritere = code;
+  }
+  const { db } = base();
+  const a = demande && refusCritere === null ? apercuDe(await lireApercu(db, criteres, new Date())) : null;
+  const r = a !== null && role === 'admin' ? await reglagesEnvoiManuel(db).catch(() => ({ arret: true, actif: false })) : null;
+  const raison = a === null ? null
+    : a.trop ? `Plus de ${APERCU_MAX} dossiers : affiner les critères.`
+    : a.cibles.length > CIBLES_MAX ? `${a.cibles.length} cibles : au plus ${CIBLES_MAX} par campagne, affiner les critères.`
+    : r?.arret ? 'Arrêt général actif : aucune campagne ne se crée.'
+    : null;
+  const posees = Object.fromEntries(NOMS.flatMap((n) => (criteres[n] === null ? [] : [[n, String(criteres[n])]])));
+  return (
+    <>
+      <header className="entete-page">
+        <h1 className="display-md">Nouvelle campagne</h1>
+        <p className="secondaire crm-sans-marge">
+          Une campagne agit sur des dossiers existants, chacun dans son propre fil avec la cliente. Jamais un envoi hors fil. Au plus {CIBLES_MAX} cibles.
+        </p>
+      </header>
+
+      <form className="crm-filtres" method="get" aria-label="Critères de sélection">
+        <input type="hidden" name="voir" value="1" />
+        <Choix nom="flux" libelle="Flux" valeurs={FLUX} valeur={criteres.flux} />
+        <Choix nom="etat" libelle="État" valeurs={['ouvert', 'clos']} valeur={criteres.etat} />
+        <Choix nom="route" libelle="Dernière route" valeurs={ROUTES} valeur={criteres.route} />
+        <Choix nom="motif" libelle="Dernier motif" valeurs={MOTIFS_DU_GRAPHE} valeur={criteres.motif} />
+        <Choix nom="exception" libelle="En exception" valeurs={['oui', 'non']} valeur={criteres.exception} />
+        <Choix nom="commande" libelle="Commande citée" valeurs={['oui', 'non']} valeur={criteres.commande} />
+        <Jour nom="du" libelle="Dernière activité du" valeur={criteres.du} />
+        <Jour nom="au" libelle="au" valeur={criteres.au} />
+        <button type="submit" className="bouton bouton-principal">Voir la sélection</button>
+      </form>
+
+      {refusCritere !== null && <p className="cp-alerte" role="alert">Critère refusé ({refusCritere.replace(/^critere_/, '')}) : aucune sélection.</p>}
+
+      {a !== null && (
+        <Section titre={`${a.cibles.length} cible${a.cibles.length > 1 ? 's' : ''} sur ${a.lignes.length}${a.trop ? '+' : ''} dossier${a.lignes.length > 1 ? 's' : ''}`} id="titre-apercu">
+          {a.lignes.length === 0 ? <div className="etat-vide"><p>Aucun dossier pour ces critères.</p></div> : <TableApercu a={a} />}
+        </Section>
+      )}
+
+      {a !== null && (
+        <Section titre="Créer la campagne" id="titre-creer">
+          {role !== 'admin'
+            ? <p className="secondaire crm-sans-marge rg-reserve" data-refus="reserve_admin">Réservé aux adresses d&apos;administration : une campagne peut faire partir des envois.</p>
+            : <FormulaireCampagne criteres={posees} nombre={a.cibles.length} raison={raison} envoiManuelActif={r?.actif === true} />}
+        </Section>
+      )}
+    </>
+  );
+}
