@@ -6,7 +6,9 @@ import { ROUTES } from '../../core/route/types.ts';
 import type { Route } from '../../core/route/types.ts';
 import { FLUX } from '../../store/db.ts';
 import { PERIODES, debutDePeriode } from '../../store/tableau.ts';
-import type { FiltresFile, Periode } from '../../store/tableau.ts';
+import type { EtatExceptions, FiltresFile, Periode } from '../../store/tableau.ts';
+import { ISSUE_TRAITEMENT, REFUS_TRAITEMENT } from './libelles.ts';
+import type { Famille } from './libelles.ts';
 
 export const LIBELLE_PERIODE: Record<Periode, string> = { jour: 'aujourd\'hui', '7j': '7 derniers jours', '30j': '30 derniers jours', tout: 'depuis le début' };
 
@@ -66,4 +68,25 @@ export function chaineFile(p: ParametresFile, avant: number | null = null): stri
   if (p.routeur) q.set('origine', 'routeur');
   if (avant !== null) q.set('avant', String(avant));
   return q.toString();
+}
+
+// Onglet des exceptions : « à traiter » par défaut, « toutes » seulement sur `etat=toutes` ; toute autre valeur est ignorée.
+export function lireEtatExceptions(r: Recherche): EtatExceptions {
+  return seule(r.etat) === 'toutes' ? 'toutes' : 'a_traiter';
+}
+
+// Onglet des alertes : « non acquittées » par défaut (l'ancien `etat=non_acquittees` y mène aussi), « toutes » sur `etat=toutes`.
+export function lireEtatAlertes(r: Recherche): 'non_acquittees' | 'toutes' {
+  return seule(r.etat) === 'toutes' ? 'toutes' : 'non_acquittees';
+}
+
+// Message posé par une action (traitee, rouverte, acquittee = fait | inchange ; refus = code nommé de REFUS_TRAITEMENT) : listes fermées, jamais l'URL recopiée ; un autre code est ignoré.
+export function lireMessageTraitement(r: Recherche): { texte: string; famille: Famille } | null {
+  const refus = seule(r.refus);
+  if (refus !== undefined && Object.hasOwn(REFUS_TRAITEMENT, refus)) return { texte: REFUS_TRAITEMENT[refus]!, famille: 'etat-echec' };
+  for (const cle of ['traitee', 'rouverte', 'acquittee']) {
+    const cles = `${cle}=${seule(r[cle])}`;
+    if (Object.hasOwn(ISSUE_TRAITEMENT, cles)) return ISSUE_TRAITEMENT[cles]!;
+  }
+  return null;
 }

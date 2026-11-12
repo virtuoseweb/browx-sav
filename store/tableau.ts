@@ -19,6 +19,7 @@ import {
 } from './db.ts';
 import type { Db, EtatDisjoncteur } from './db.ts';
 import { estClos } from './dossiers.ts';
+import { STATUTS_SANS_SUITE } from './exception-suite.ts';
 import { alertes, decisions, dossiers, envois, passages } from './schema.ts';
 import type { ModePassage, StatutEnvoi, StatutPassage, TypeAlerte } from './schema.ts';
 
@@ -200,11 +201,39 @@ export function requeteFile(db: Lecture, f: FiltresFile, avant: number | null, l
     .where(and(conditionsFile(f), avant === null ? undefined : apresLaLigne(avant))).orderBy(desc(decisions.decideLe), desc(decisions.id)).limit(limite);
 }
 
+// --- Exceptions traitées (lot L11) ---
+// « Traitée » est un état de VUE : il se lit ici, jamais dans le moteur (`deja_decide`, canvas, disjoncteur, veille, récapitulatif, rapport :
+// store/traitement.test.ts le garde). Deux sources, réunies : une SUITE dérivée (un envoi ou un message manuel du dossier postérieur à la décision,
+// la règle de store/exception-suite.ts redite en SQL et comparée à elle sur la même base) et le GESTE « Marquer traitée » (table
+// exceptions_traitees, valable tant que traitee_le >= decide_le : une décision redécidée rouvre l'exception). Une décision sans dossier
+// (rejeu, ou d'avant les dossiers) n'a pas de suite dérivée. Noms qualifiés écrits en clair : voir dernierEnvoi.
+const STATUTS_SQL = sql.raw(STATUTS_SANS_SUITE.map((x) => `'${x}'`).join(', '));
+// Comparaison à la milliseconde des deux côtés (date_trunc) : la règle JS (store/exception-suite.ts) lit des Date, donc des millisecondes.
+export const suiteEnBase = sql<boolean>`(exists (select 1 from "envois" where "envois"."dossier_id" = "decisions"."dossier_id" and date_trunc('milliseconds', coalesce("envois"."envoye_le", "envois"."cree_le")) > date_trunc('milliseconds', "decisions"."decide_le") and "envois"."statut" not in (${STATUTS_SQL})) or exists (select 1 from "envois_manuels" where "envois_manuels"."dossier_id" = "decisions"."dossier_id" and date_trunc('milliseconds', coalesce("envois_manuels"."envoye_le", "envois_manuels"."cree_le")) > date_trunc('milliseconds', "decisions"."decide_le") and "envois_manuels"."statut" not in (${STATUTS_SQL})))`;
+export const marqueEnBase = sql<boolean>`exists (select 1 from "exceptions_traitees" where "exceptions_traitees"."decision_id" = "decisions"."id" and "exceptions_traitees"."traitee_le" >= "decisions"."decide_le")`;
+export const exceptionNonTraitee = sql<boolean>`(not ${suiteEnBase} and not ${marqueEnBase})`;
+
+export type EtatExceptions = 'a_traiter' | 'toutes';
+export interface LigneException extends LigneFile {
+  traiteePar: string | null; // adresse de l'équipe qui a marqué la décision traitée (valable) ; null : pas de marque
+  traiteeLe: Date | null;
+  reponseEnvoyee: boolean; // une suite dérivée existe (un envoi ou un message manuel postérieur)
+}
+const dateOuNull = (v: unknown): Date | null => (v === null || v === undefined ? null : new Date(v as string));
+const colonnesException = {
+  ...colonnesFile,
+  traiteePar: sql<string | null>`(select "exceptions_traitees"."traitee_par" from "exceptions_traitees" where "exceptions_traitees"."decision_id" = "decisions"."id" and "exceptions_traitees"."traitee_le" >= "decisions"."decide_le")`,
+  traiteeLe: sql<Date | null>`(select "exceptions_traitees"."traitee_le" from "exceptions_traitees" where "exceptions_traitees"."decision_id" = "decisions"."id" and "exceptions_traitees"."traitee_le" >= "decisions"."decide_le")`.mapWith(dateOuNull),
+  reponseEnvoyee: suiteEnBase,
+};
+
 // Exceptions (route du jour) depuis `depuis`, urgentes d'abord, puis les plus récentes ; même curseur, avec l'urgence en tête de clé.
-export function requeteExceptions(db: Lecture, depuis: Date | null, avant: number | null, limite: number) {
-  return db.select(colonnesFile).from(decisions)
+// `a_traiter` : sans les traitées (suite dérivée ou geste) ; `toutes` : avec elles, marquées par traiteePar et reponseEnvoyee.
+export function requeteExceptions(db: Lecture, depuis: Date | null, avant: number | null, limite: number, etat: EtatExceptions) {
+  return db.select(colonnesException).from(decisions)
     .where(and(
       conditionsFile({ ...SANS_FILTRE, depuis, exception: true }),
+      etat === 'a_traiter' ? exceptionNonTraitee : undefined,
       avant === null
         ? undefined
         : sql`(${decisions.urgente}, ${decisions.decideLe}, ${decisions.id}) < (select "c"."urgente", "c"."decide_le", "c"."id" from "decisions" "c" where "c"."id" = ${avant})`,
@@ -224,12 +253,13 @@ export function requeteDecisionsParRoute(db: Lecture, debut: Date, fin: Date) {
     .where(and(decisionHorsRejeu, gte(decisions.decideLe, debut), lt(decisions.decideLe, fin))).groupBy(decisions.route).orderBy(decisions.route);
 }
 
-// Exceptions depuis `depuis` (même condition que requeteExceptions) : total et urgentes.
+// Exceptions À TRAITER depuis `depuis` (même condition que requeteExceptions en `a_traiter`) : total et urgentes. Une seule définition pour la
+// pastille du menu, la carte du tableau de bord et l'onglet par défaut de /exceptions.
 export function requeteComptesExceptions(db: Lecture, depuis: Date) {
   return db.select({
     total: sql<number>`count(*)`.mapWith(Number),
     urgentes: sql<number>`count(*) filter (where "decisions"."urgente")`.mapWith(Number),
-  }).from(decisions).where(conditionsFile({ ...SANS_FILTRE, depuis, exception: true }));
+  }).from(decisions).where(and(conditionsFile({ ...SANS_FILTRE, depuis, exception: true }), exceptionNonTraitee));
 }
 
 // --- Envois ---
@@ -253,13 +283,16 @@ export interface AlerteListee {
   creeLe: Date;
   envoyeeLe: Date | null;
   acquitteeLe: Date | null;
+  acquitteePar: string | null; // adresse de l'équipe qui a acquitté (lot L11)
 }
 
 const colonnesAlerte = {
   id: alertes.id, type: alertes.type, flux: alertes.flux, detail: alertes.detail, creeLe: alertes.creeLe, envoyeeLe: alertes.envoyeeLe, acquitteeLe: alertes.acquitteeLe,
+  acquitteePar: alertes.acquitteePar,
 };
 
-// Alertes, les plus récentes d'abord, par page ; `nonAcquittees` : celles que l'équipe n'a pas acquittées.
+// Alertes, les plus récentes d'abord, par page ; `nonAcquittees` : celles que l'équipe n'a pas acquittées. Lot L11 : acquitter est un état de VUE,
+// jamais lu par jobs/ (ni la veille, ni la diffusion) : l'envoi de l'alerte, sa déduplication et le disjoncteur n'en dépendent pas.
 export function requeteAlertes(db: Lecture, nonAcquittees: boolean, avant: number | null, limite: number) {
   return db.select(colonnesAlerte).from(alertes)
     .where(and(nonAcquittees ? isNull(alertes.acquitteeLe) : undefined, avant === null ? undefined : lt(alertes.id, avant))).orderBy(desc(alertes.id)).limit(limite);

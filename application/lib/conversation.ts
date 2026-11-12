@@ -4,6 +4,7 @@
 // entre dans le tour, à son heure : le rail ne remonte jamais le temps (lib/conversation.spec.ts, monotonie). Le message de la boîte SAV qui
 // porte une réponse envoyée (automatique ou de l'équipe) est rattaché à cet envoi, jamais montré une seconde fois. Fonction pure : chaque
 // élément de la chronologie, et chaque message lu, apparaît exactement une fois.
+import { suiteApres } from '../../store/exception-suite.ts';
 import type { ElementChronologie } from '../../store/vue-client.ts';
 
 export type DecisionLue = Extract<ElementChronologie, { genre: 'decision' }>;
@@ -134,15 +135,17 @@ export function libelleMessageSeul(m: Pick<MessageLu, 'adresse' | 'brouillon'>, 
   return { noeud: 'message', libelle: 'Message sans décision' };
 }
 
-// Ce qui reste à faire (en-tête du dossier) : la dernière décision est une exception, et rien n'est parti ni prévu depuis (ni réponse
-// automatique, ni message de l'équipe, hors annulés et refusés). null : rien n'attend l'équipe de ce côté.
-export function exceptionATraiter(chronologie: ElementChronologie[]): { le: Date; urgente: boolean } | null {
-  let derniere: DecisionLue | null = null;
-  for (const e of chronologie) if (e.genre === 'decision' && (derniere === null || e.le.getTime() >= derniere.le.getTime())) derniere = e;
-  if (derniere === null || derniere.route !== 'exception') return null;
-  const d = derniere;
-  const suite = chronologie.some((e) => (e.genre === 'envoi' || e.genre === 'envoi_manuel') && e.le.getTime() > d.le.getTime() && e.statut !== 'annule' && e.statut !== 'echec');
-  return suite ? null : { le: d.le, urgente: d.urgente };
+// Ce qui reste à faire (en-tête du dossier) : CHAQUE décision du dossier dont la route du jour est l'exception (comme la liste et les compteurs,
+// store/tableau.ts : routeAujourdhui, pas route, et pas seulement la dernière décision) sans suite depuis (ni réponse automatique, ni message de
+// l'équipe, hors annulés et refusés : store/exception-suite.ts, la même règle). Dans l'ordre du temps ; [] : rien n'attend l'équipe de ce côté.
+// `id` : la décision, pour le geste « Marquer traitée » (store/traitement.ts, marque lue à part). Test d'équivalence sur base :
+// lib/exceptions-traitees.spec.ts (plusieurs décisions, exception puis aucune_action, clôture silencieuse, décision bloquée).
+export function exceptionsATraiter(chronologie: ElementChronologie[]): { id: number; le: Date; urgente: boolean }[] {
+  const effets = chronologie.flatMap((e) => (e.genre === 'envoi' || e.genre === 'envoi_manuel' ? [{ le: e.le, statut: e.statut }] : []));
+  return chronologie
+    .filter((e): e is DecisionLue => e.genre === 'decision' && e.routeAujourdhui === 'exception' && !suiteApres(e.le, effets))
+    .sort((a, b) => a.le.getTime() - b.le.getTime() || a.id - b.id)
+    .map((d) => ({ id: d.id, le: d.le, urgente: d.urgente }));
 }
 
 // Aperçu replié d'un message : sans lignes vides ni formule d'appel seule en tête (« Bonjour, »), pour que les lignes visibles portent la

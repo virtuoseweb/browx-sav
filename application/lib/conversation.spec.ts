@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { ElementChronologie } from '../../store/vue-client.ts';
-import { apercuMessage, conversation, estLong, exceptionATraiter, heuresDuRail, libelleMessageSeul } from './conversation.ts';
+import { apercuMessage, conversation, estLong, exceptionsATraiter, heuresDuRail, libelleMessageSeul } from './conversation.ts';
 import type { Entree, Etape, MessageLu, Tour } from './conversation.ts';
 
 const t = (h: number, s = 0) => new Date(Date.UTC(2026, 10, 7, h, 0, s));
@@ -130,12 +130,37 @@ describe('message sans décision', () => {
   });
 });
 
-describe('exception à traiter', () => {
-  it('dernière décision en exception sans envoi après : à traiter, urgente si la décision l\'est', () => {
-    assert.deepEqual(exceptionATraiter([dec(1, 0, 'm1'), envoi(5, 1, 1), dec(2, 5, 'm2', 'exception', true)]), { le: t(5), urgente: true });
-    assert.equal(exceptionATraiter([dec(2, 5, 'm2', 'exception'), manuel(7, 6)]), null);
-    assert.deepEqual(exceptionATraiter([dec(2, 5, 'm2', 'exception'), manuel(7, 6, 'annule')]), { le: t(5), urgente: false });
-    assert.equal(exceptionATraiter([dec(2, 5, 'm2')]), null);
+const decJour = (id: number, h: number, route: string, routeAujourdhui: string, urgente = false): ElementChronologie => ({ ...dec(id, h, `m${id}`, route, urgente), routeAujourdhui } as ElementChronologie);
+const un = (id: number, h: number, urgente = false) => ({ id, le: t(h), urgente });
+
+describe('exceptions à traiter (en-tête du dossier)', () => {
+  it('chaque décision du jour en exception sans suite : une entrée, urgente si la décision l\'est', () => {
+    assert.deepEqual(exceptionsATraiter([dec(1, 0, 'm1'), envoi(5, 1, 1), dec(2, 5, 'm2', 'exception', true)]), [un(2, 5, true)]);
+    assert.deepEqual(exceptionsATraiter([dec(2, 5, 'm2', 'exception'), manuel(7, 6)]), []);
+    assert.deepEqual(exceptionsATraiter([dec(2, 5, 'm2', 'exception'), manuel(7, 6, 'annule')]), [un(2, 5)]);
+    assert.deepEqual(exceptionsATraiter([dec(2, 5, 'm2')]), []);
+  });
+
+  it('même règle que la liste et les compteurs (store/exception-suite.ts) : strictement postérieur, hors annulé et échec, planifié compte', () => {
+    assert.deepEqual(exceptionsATraiter([dec(2, 5, 'm2', 'exception'), envoi(7, 5, 2)]), [un(2, 5)], 'même instant : pas de suite');
+    assert.deepEqual(exceptionsATraiter([dec(2, 5, 'm2', 'exception'), envoi(7, 6, 2, 'echec')]), [un(2, 5)]);
+    assert.deepEqual(exceptionsATraiter([dec(2, 5, 'm2', 'exception'), envoi(7, 6, 2, 'planifie')]), []);
+    assert.deepEqual(exceptionsATraiter([dec(2, 5, 'm2', 'exception'), manuel(7, 6, 'ambigu')]), []);
+  });
+
+  it('deux exceptions sans réponse : les deux, dans l\'ordre du temps ; une réponse entre elles ne retire que la première', () => {
+    assert.deepEqual(exceptionsATraiter([dec(2, 6, 'm2', 'exception'), dec(1, 5, 'm1', 'exception')]), [un(1, 5), un(2, 6)]);
+    assert.deepEqual(exceptionsATraiter([dec(1, 5, 'm1', 'exception'), envoi(9, 6, 1), dec(2, 7, 'm2', 'exception')]), [un(2, 7)]);
+  });
+
+  it('une exception suivie d\'une décision aucune_action (un « merci ») reste à traiter : la liste et le compte la comptent', () => {
+    assert.deepEqual(exceptionsATraiter([dec(1, 5, 'm1', 'exception'), dec(2, 6, 'm2', 'aucune_action')]), [un(1, 5)]);
+  });
+
+  it('la route du JOUR fait foi, comme la liste : une clôture silencieuse (route aucune_action, du jour exception) et une décision bloquée (T2) comptent', () => {
+    assert.deepEqual(exceptionsATraiter([decJour(1, 5, 'aucune_action', 'exception')]), [un(1, 5)]);
+    assert.deepEqual(exceptionsATraiter([decJour(1, 5, 'flux_1_C', 'exception', true)]), [un(1, 5, true)]);
+    assert.deepEqual(exceptionsATraiter([decJour(1, 5, 'exception', 'flux_1_A2')]), [], 'route du jour hors exception : pas à traiter');
   });
 });
 

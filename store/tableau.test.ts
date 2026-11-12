@@ -108,19 +108,32 @@ describe('file et exceptions', () => {
     assert.doesNotMatch(q.sql, / join /, 'aucune jointure : jamais une décision en double');
   });
 
-  it('exceptions : route du jour, urgentes d\'abord puis les plus récentes par decide_le, curseur relu en base', () => {
-    const q = requeteExceptions(db, new Date('2026-11-05T10:00:00Z'), 40, 50).toSQL();
+  it('exceptions : route du jour, urgentes d\'abord puis les plus récentes par decide_le, curseur relu en base (onglet « toutes » : sans le filtre des traitées)', () => {
+    const q = requeteExceptions(db, new Date('2026-11-05T10:00:00Z'), 40, 50, 'toutes').toSQL();
     assert.match(q.sql, /"decisions"\."route_aujourdhui" = \$3\) and \("decisions"\."urgente", "decisions"\."decide_le", "decisions"\."id"\) < \(select "c"\."urgente", "c"\."decide_le", "c"\."id" from "decisions" "c" where "c"\."id" = \$4\)\) order by "decisions"\."urgente" desc, "decisions"\."decide_le" desc, "decisions"\."id" desc limit \$5$/);
     assert.deepEqual(q.params.slice(2), ['exception', 40, 50]);
+    assert.doesNotMatch(q.sql, /not exists/, 'toutes : les traitées restent');
   });
 
-  it('le compte des exceptions a la même clause que leur liste', () => {
+  // Lot L11 : « à traiter » = ni suite dérivée (envoi ou message manuel du dossier, postérieur, hors annulé et échec), ni marque valable.
+  it('exceptions à traiter : la suite dérivée (envois et envois manuels du dossier, heure coalesce(envoye_le, cree_le), strictement postérieure, hors annulé et échec) et la marque valable', () => {
+    const q = requeteExceptions(db, null, null, 50, 'a_traiter').toSQL();
+    for (const t of ['envois', 'envois_manuels']) {
+      const re = new RegExp(`exists \\(select 1 from "${t}" where "${t}"\\."dossier_id" = "decisions"\\."dossier_id" and date_trunc\\('milliseconds', coalesce\\("${t}"\\."envoye_le", "${t}"\\."cree_le"\\)\\) > date_trunc\\('milliseconds', "decisions"\\."decide_le"\\) and "${t}"\\."statut" not in \\('annule', 'echec'\\)\\)`);
+      assert.match(q.sql, re, t);
+    }
+    assert.match(q.sql, /not exists \(select 1 from "exceptions_traitees" where "exceptions_traitees"\."decision_id" = "decisions"\."id" and "exceptions_traitees"\."traitee_le" >= "decisions"\."decide_le"\)/);
+    assert.match(q.sql, /\(select "exceptions_traitees"\."traitee_par" from "exceptions_traitees"/);
+  });
+
+  it('le compte des exceptions a la même clause que leur liste « à traiter » (pastille du menu, carte du tableau de bord, onglet par défaut)', () => {
     const depuis = new Date('2026-11-05T10:00:00Z');
     const clause = (s: string) => s.slice(s.indexOf(' from "decisions" where '));
     const compte = requeteComptesExceptions(db, depuis).toSQL();
-    const liste = requeteExceptions(db, depuis, null, 50).toSQL();
+    const liste = requeteExceptions(db, depuis, null, 50, 'a_traiter').toSQL();
     assert.equal(clause(compte.sql), clause(liste.sql).replace(/ order by .*$/, ''));
     assert.match(compte.sql, /^select count\(\*\), count\(\*\) filter \(where "decisions"\."urgente"\) from "decisions"/);
+    assert.match(compte.sql, /not exists \(select 1 from "exceptions_traitees"/);
   });
 
   it('décisions du jour par route, hors rejeu', () => {
@@ -139,7 +152,7 @@ describe('envois et alertes', () => {
 
   it('alertes : non acquittées au choix, plus récentes d\'abord, page par id ; compte des non acquittées', () => {
     const q = requeteAlertes(db, true, 9, 50).toSQL();
-    assert.match(q.sql, /^select "id", "type", "flux", "detail", "cree_le", "envoyee_le", "acquittee_le" from "alertes" where \("alertes"\."acquittee_le" is null and "alertes"\."id" < \$1\) order by "alertes"\."id" desc limit \$2$/);
+    assert.match(q.sql, /^select "id", "type", "flux", "detail", "cree_le", "envoyee_le", "acquittee_le", "acquittee_par" from "alertes" where \("alertes"\."acquittee_le" is null and "alertes"\."id" < \$1\) order by "alertes"\."id" desc limit \$2$/);
     assert.doesNotMatch(requeteAlertes(db, false, null, 50).toSQL().sql, / where /);
     assert.match(requeteComptesAlertes(db).toSQL().sql, /from "alertes" where "alertes"\."acquittee_le" is null$/);
   });

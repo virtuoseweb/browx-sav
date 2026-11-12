@@ -108,7 +108,7 @@ export type IssueReglage = { issue: 'change'; avant: string | null; apres: strin
 const AUTEUR = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
 export const MOTIF_VERIFICATIONS = 'verifications_8_4_declarees'; // jeu d'or à 0 erreur et 20 actions en ombre (docs/routage.md §8.4)
 
-function exigerAuteur(auteur: string): string {
+export function exigerAuteur(auteur: string): string {
   const a = auteur.trim().toLowerCase();
   if (!AUTEUR.test(a) || a.length > 200) throw new RefusReglage('auteur_invalide');
   return a;
