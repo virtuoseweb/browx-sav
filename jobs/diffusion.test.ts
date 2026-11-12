@@ -207,6 +207,8 @@ describe('diffusion du récapitulatif : même porte, rien n\'est réclamé', () 
 });
 
 describe('branchement réel : aucun jeton Gmail tant que l\'envoi est coupé', () => {
+  // diffusionReelle lit l'horloge réelle : une alerte datée de MAINTENANT (fixe) dépasse ALERTE_ENVOI_JOURS deux jours plus tard.
+  const recente = (): AlerteLue[] => [alerte(1, { creeLe: new Date() })];
   const ACCES = { boite: 'sav@boite.test', refreshToken: 'rt', clientId: 'id', clientSecret: 'secret' };
 
   async function avecFetch<T>(reponses: Array<Response | Error>, f: (appels: { url: string; corps: string }[]) => Promise<T>): Promise<T> {
@@ -232,7 +234,7 @@ describe('branchement réel : aucun jeton Gmail tant que l\'envoi est coupé', (
       const m = monde({ actives: false });
       assert.equal(await diffuserAlertes(m.depot, reel.outils, silence), 'coupe');
       assert.equal(appels.length, 0);
-      const o = monde();
+      const o = monde({ alertes: recente() });
       assert.equal(await diffuserAlertes(o.depot, reel.outils, silence), 'envoye');
       assert.equal(appels.length, 2);
       assert.match(appels[0]!.url, /oauth2\.googleapis\.com\/token$/);
@@ -242,12 +244,12 @@ describe('branchement réel : aucun jeton Gmail tant que l\'envoi est coupé', (
   });
 
   it('accès Gmail absents ou jeton refusé : refus sûr (rien n\'est parti), l\'alerte reste à envoyer', async () => {
-    const m = monde();
+    const m = monde({ alertes: recente() });
     const sans = diffusionReelle(null as unknown as Db, null);
     assert.equal(await diffuserAlertes(m.depot, sans.outils, silence), 'refuse');
     assert.equal(m.table[0]!.envoyeeLe, null);
     await avecFetch([json({ error: 'invalid_grant' }, 400)], async (appels) => {
-      const n = monde();
+      const n = monde({ alertes: recente() });
       assert.equal(await diffuserAlertes(n.depot, diffusionReelle(null as unknown as Db, ACCES).outils, silence), 'refuse');
       assert.equal(n.table[0]!.envoyeeLe, null);
       assert.equal(appels.length, 1); // le jeton seul : aucun POST d'envoi
