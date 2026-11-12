@@ -86,6 +86,7 @@ d'une même cliente. La page d'une commande montre son état Shopify, son colis 
 ## 8. Campagnes (administration)
 
 Une campagne écrit à plusieurs clientes à la fois, **chacune dans son propre fil**, et seulement à des clientes qui ont déjà écrit au SAV.
+Un dossier où une réponse est déjà en cours, ou vient de partir, est écarté : jamais deux réponses à la même demande.
 Ce n'est pas de l'e-mailing marketing.
 
 1. **Campagnes**, puis « Nouvelle campagne » : choisir les critères (flux, état, motif, période, commande). L'aperçu montre les dossiers
@@ -102,6 +103,8 @@ peut arrêter ou ralentir le service ; seule l'administration peut le relancer o
 - **Interrupteur d'arrêt** : « Arrêter le service » coupe tout, tout de suite (aucun e-mail, ticket ni brouillon). En cas de doute, c'est
   le premier geste, ouvert à toute l'équipe. « Lever l'arrêt » est réservé à l'administration.
 - **Envoi réel**, **Envoi manuel depuis les dossiers**, **Alertes par e-mail** : coupés tant qu'ils ne sont pas activés.
+- **Destinataires des alertes** : les adresses de l'équipe qui reçoivent les alertes et le récapitulatif du soir. Sans destinataire,
+  rien ne part. **Mode du passage planifié** : ombre, brouillon ou envoi, pour les passages de 11 h et 16 h.
 - **Flux** : le mode de chaque flux (ombre, brouillon, envoi) et son disjoncteur. Un disjoncteur s'ouvre seul quand le service se trompe
   trop souvent ; le flux repasse alors en ombre, sans rien envoyer. Le refermer demande l'accord de Simon.
 - **Lancer le passage maintenant** (administration) : un passage hors horaire, dans le mode en vigueur.

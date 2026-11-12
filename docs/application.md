@@ -61,7 +61,8 @@ Vue (`store/vue-client.ts`, lectures seules, aucun appel externe, aucune colonne
 Phase 6, état (lot L3, 2026-11-12) : page `/reglages` et lancement d'un passage, sur `store/reglages.ts` (migration 0012, additive : tables
 `journal_reglages` et `etats_futurlog`).
 - Réglages modifiables : `interrupteur_arret`, `envoi_actif`, `envoi_manuel_actif` (lot L6), `alertes_actives`, `plafond_envois_passage`, `mode_<flux>` et `disjoncteur_<flux>`
-  (flux_1 à flux_4 et `precision`) ; `mode_cron` reste en lecture. Chaque valeur est validée par la fonction du moteur qui la lit (`store/db.ts`) ;
+  (flux_1 à flux_4 et `precision`), et depuis le lot L13 `mode_cron` (« Mode du passage planifié », même sens de sûreté que `mode_<flux>`) et
+  `alertes_destinataires` (adresses de `ADRESSES_AUTORISEES` seulement, 10 au plus ; la vider est ouvert à l'équipe, la remplir est admin). Chaque valeur est validée par la fonction du moteur qui la lit (`store/db.ts`) ;
   le réglage, sa ligne de journal (auteur, quand, avant, après, motif) et, pour un disjoncteur, son alerte (`disjoncteur_ouvert_manuel` ou
   `disjoncteur_ferme`, qui fait repartir la fenêtre du disjoncteur automatique) s'écrivent dans une seule transaction, sous un verrou par clé.
   Une valeur identique n'écrit rien.
@@ -224,7 +225,14 @@ historique.
     réconciliée : seule la levée la libère. Tant qu'elle dure, le curseur de Gmail reste avant le fil bloqué : les fils plus récents sont relistés
     à chaque passage, sans être relus s'ils n'ont pas changé (lecture incrémentale). L'index unique ne couvre pas `ambigu` : la barrière d'un
     nouveau message est le contrôle de l'application (une ligne passe de `prevu`, couvert par l'index, à `ambigu`, lu par le contrôle).
-    **Jamais deux réponses à la même cliente** (relecture du lot) : l'application refuse (`reponse_automatique_en_attente`) un message sur
+    **Jamais deux réponses dans un même dossier** (lot L12, revue finale du 2026-11-12) : les contrôles ci-dessous valent pour le fil ET pour
+    ses fils frères, c'est-à-dire les autres fils du MÊME dossier (`dossiers_fils`, jamais l'empreinte du demandeur : deux commandes font deux
+    dossiers, donc deux réponses permises). Un envoi en cours (automatique `planifie`, `prevu`, `ambigu` ; ligne manuelle en attente ou `ambigu` ;
+    ticket F1 `prevu` ou `ambigu`) ou parti après le message de la cliente sur un fil frère bloque le message manuel
+    (`reponse_en_cours_autre_fil`, `reponse_deja_partie_autre_fil`), la cible d'une campagne et la relance du flux ; au passage, `executerUn`
+    annule l'automatique avec exception, et le geste humain l'emporte sur un automatique encore planifié (`executerUnManuel` ne refuse que si
+    l'autre réponse est peut-être partie). Preuve : `jobs/jamais-deux-reponses.test.ts` (sondes de la revue, vrais dépôts sur base jetable).
+    **Jamais deux réponses à la même cliente, sur un fil** (relecture du lot) : l'application refuse (`reponse_automatique_en_attente`) un message sur
     un fil qui a un envoi automatique planifié, prévu ou d'issue inconnue ; le contrôle du fil (application et passage) refuse aussi quand un
     de NOS envois, automatiques compris, est parti après le message de la cliente (`reponse_deja_partie`, annulé avec exception au passage) ;
     `executerUn` laisse attendre un envoi automatique tant qu'une ligne manuelle attend sur le fil (compte `envoi_manuel_en_attente`), puis
@@ -412,6 +420,8 @@ porte d'entrée, l'API `workflow_dispatch` du dépôt :
   dans un groupe unique, GitHub remplacerait en silence une relance en attente par la suivante. Deux relances, ou une relance et le planifié,
   se rencontrent donc sur le verrou en base : le passage `fil` l'attend (essais toutes les 30 s, 10 minutes au plus), puis sort en échec
   (code 1, run rouge) s'il ne l'a pas eu. Le message « accepté » de l'application ne promet pas la décision. Jamais en rejeu.
+  Passage planifié et `courant` (lot L12) : ils attendent aussi le verrou, 5 minutes au plus, puis sortent en échec (code 1, « verrou tenu »)
+  au lieu de finir en vert sans rien faire ; le créneau est relu après la prise du verrou (pas de second passage du cron de secours).
 Mode **`campagne`** (lot L9) : `--mode campagne --campagne <id>` (entrée `campagne` de `passage.yml`, identifiant entier validé), lancé par
 l'application à la création d'une campagne `relance` (§3). Même cadre que `fil` : ligne `passages` marquée `campagne_seulement` = 1 dès
 l'INSERT, écartée de la veille, du disjoncteur et de la carte « Dernier passage » ; attente du verrou (10 minutes au plus) ; jamais en
@@ -500,7 +510,9 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
 - **Accès de développement** : fournisseur Credentials `dev`, présent seulement si `NODE_ENV !== 'production'` et `ACCES_DEV=oui`,
   soumis à la même liste blanche. `next start` et Vercel posent `NODE_ENV=production` : l'accès y est refusé.
 - **Tests** : `npm test` dans `application/` (`node --test "lib/**/*.spec.ts"`). Le suffixe `.spec.ts` sort ces fichiers des motifs
-  par défaut de `node --test` : le `npm test` racine et la CI racine ne changent pas.
+  par défaut de `node --test` : le `npm test` racine ne les lance pas. La CI a un job `application` (lot L13, `.github/workflows/tests.yml`) :
+  `npm ci` des deux paquets, `npm test`, `tsc --noEmit` et `next build` dans `application/`, sur Node 24 (`engines.node`, version acceptée par
+  Vercel ; premier run vert le 2026-11-12, Node 24.22).
 - **Vercel (non déployé)** : Root Directory = `application`. Par défaut, le build voit les fichiers hors de ce dossier (« Include files
   outside the root directory in the Build Step », vercel.com/docs/builds/configure-a-build#root-directory), mais l'installation se fait
   dans le Root Directory seul : `application/vercel.json` pose `installCommand` = `npm ci --prefix .. && npm ci` (dépendances du moteur à la
