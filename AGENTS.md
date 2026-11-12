@@ -7,6 +7,7 @@ Cadrage, accès et questions ouvertes : `docs/00-cadrage.md`. Formulaire : `docs
 Pile, schéma, décisions : `docs/architecture.md`. Livrables, jalons, ajout de flux : `docs/livrables-et-jalons.md`. Étude de cas, certification, partenaires : `docs/etude-de-cas-et-certification.md`.
 Capacités du SAV autonome (lectures, actions, portées, manques) : `docs/capacites-sav.md`.
 Application de pilotage (conception, phases) : `docs/application.md`. Design de l'application (jetons, composants) : `docs/design.md`.
+Mode d'emploi de l'équipe Brow.X (livrable L3) : `docs/mode-emploi.md`.
 Flux 2, rétractation avec retour produits : `docs/flux-retractation.md`. Flux 3, erreur de produit : `docs/flux-erreur-produit.md`. Flux 4, livré non reçu : `docs/flux-livre-non-recu.md`.
 
 ## Périmètre actuel
