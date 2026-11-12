@@ -1,7 +1,10 @@
 /* Modèles (docs/design.md §7) : éditeur en champ mono, aperçu en carte en retrait, diff en mono avec ajouts et retraits sur fonds pâles ;
    cibles de 44 px et colonne unique sur téléphone. */
-.md-lien { color: var(--ink); text-decoration: none; }
-.md-lien:hover { text-decoration: underline; }
+/* Nom d'un modèle : lien souligné d'un filet hairline-strong (comme .canvas-lien), sinon rien ne dit qu'il s'ouvre. Le lien du flux porte
+   des marqueurs : pas de soulignement, la couleur au survol seulement. */
+.md-lien { color: var(--ink); text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 3px; border-radius: var(--r-sm); }
+.md-lien:hover { color: var(--link-deep); text-decoration-color: currentColor; }
+.md-lien.rangee { text-decoration: none; }
 .md-etat { gap: var(--e-3); }
 .md-grille { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; gap: var(--e-4); }
 .md-editeur { display: grid; gap: var(--e-3); }

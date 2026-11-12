@@ -1,0 +1,320 @@
+// Libellés en clair de l'application (docs/design.md §7, leçon « sans détail technique ») : motifs, intentions et routes du graphe du
+// routeur (core/route/graphe.ts), statuts de chaque entité avec leur famille d'état. Une seule source : lib/affichage.tsx les rend, le
+// code reste au second rang ou en `title`. Une valeur hors de ces tables (motif de l'exécuteur des envois, version antérieure du routeur)
+// s'affiche par son code : jamais un libellé deviné. Couverture vérifiée par lib/libelles.spec.ts, comme core/route/graphe.test.ts.
+import type { Intention, Route } from '../../core/route/types.ts';
+import type {
+  ModePassage, StatutBrouillon, StatutEnvoi, StatutEnvoiManuel, StatutPassage, StatutTicket, TypeAlerte,
+} from '../../store/schema.ts';
+import type { ETATS_FIL } from '../../store/schema.ts';
+
+// Familles des États du SAV (docs/design.md §7) : la couleur ne porte jamais l'information seule, le libellé est toujours écrit.
+export type Famille = 'etat-ombre' | 'etat-brouillon' | 'etat-envoi' | 'etat-attention' | 'etat-echec' | 'etat-clos';
+export interface Statut { libelle: string; famille: Famille }
+export type EtatDossier = (typeof ETATS_FIL)[number];
+
+// --- Intentions (classifieurs A et B) ---
+
+export const LIBELLE_INTENTION: Record<Intention, string> = {
+  suivi_colis: 'Suivi de colis',
+  livre_non_recu: 'Livré non reçu',
+  retractation: 'Rétractation',
+  erreur_preparation: 'Erreur de produit',
+  produit_defectueux: 'Produit défectueux',
+  annulation: 'Annulation',
+  modification: 'Modification de commande',
+  facture: 'Facture',
+  point_relais: 'Point relais',
+  autre_sav: 'Autre demande SAV',
+  hors_perimetre: 'Hors SAV',
+  sans_demande: 'Sans demande',
+  suivi_retour: 'Suivi d\'un retour',
+};
+
+// --- Routes ---
+
+export const LIBELLE_ROUTE: Record<Route, string> = {
+  flux_1_A2: 'Suivi de colis',
+  flux_1_C: 'Suivi, réclamation',
+  flux_2: 'Rétractation',
+  flux_3: 'Erreur de produit',
+  flux_4: 'Livré non reçu',
+  modele_brow_x: 'Message Brow.X',
+  exception: 'Exception',
+  aucune_action: 'Aucune action',
+};
+
+// --- Motifs du graphe ---
+
+const SIGNAL: Record<string, string> = {
+  defaut: 'Défaut signalé',
+  sante: 'Santé évoquée',
+  colis_recu_sans_contenu: 'Colis reçu sans contenu',
+  evenement_transporteur: 'Incident chez le transporteur',
+  retour_deja_poste: 'Retour déjà posté',
+  parcours_deja_tente: 'Démarches déjà tentées',
+  verifications_deja_faites: 'Vérifications déjà faites',
+  autre_commande: 'Autre commande citée',
+};
+
+const FAMILLE_ETRANGERE: Record<string, string> = {
+  autoErreur: 'erreur de produit',
+  envoiErrone: 'envoi erroné',
+  defaut: 'défaut',
+  nonReception: 'non-réception',
+  annulMod: 'annulation ou modification',
+  livreNonRecu: 'livré non reçu',
+};
+
+const MOTIFS: Record<string, string> = {
+  // Exclusions et entrées
+  adresse_client_invalide: 'Adresse du client invalide, notre envoi est revenu',
+  exclusion_reponse_automatique: 'Réponse automatique',
+  exclusion_rebond_autre: 'Message revenu non distribué',
+  exclusion_no_reply: 'Adresse qui n\'accepte pas de réponse',
+  exclusion_futurlog: 'Message de Futurlog',
+  exclusion_notification: 'Notification automatique',
+  exclusion_liste_diffusion: 'Liste de diffusion',
+  exclusion_spam: 'Message indésirable',
+  adresse_brow_x_reprise_humaine: 'Message d\'une adresse Brow.X',
+  fil_humain: 'Conversation reprise par l\'équipe',
+  fil_clos_rouvert: 'Conversation close qui se rouvre',
+  ecriture_confirmee_jamais_de_renvoi: 'Envoi incertain, notre message est bien parti',
+  ecriture_ambigue_jamais_de_renvoi: 'Envoi incertain, issue inconnue',
+  brouillon_caduc_deja_repondu: 'Déjà répondu depuis le brouillon',
+  // Sûreté du texte
+  texte_masque: 'Texte caché dans le message',
+  consigne_ia: 'Consigne adressée à une IA',
+  menace: 'Menace',
+  ecriture_non_latine: 'Écriture non latine',
+  langue_non_confirmee: 'Langue non comprise',
+  // Dossiers validés par l'équipe
+  validation_incomplete: 'Validation du dossier incomplète',
+  envoi_a_faire_a_la_main: 'Réponse à envoyer à la main',
+  dossier_deja_ticket: 'Dossier validé : ticket déjà ouvert',
+  dossier_valide_f2_t5: 'Erreur de produit validée : ticket et réponse',
+  etat_non_relu: 'État de la commande non relu',
+  f3_exige_statut_livre: 'Commande du dossier pas encore livrée',
+  dossier_valide_f3_t8: 'Livré non reçu validé : ticket et réponse',
+  texte_a_lire_pieces: 'Pièces reçues avec un texte à lire',
+  pieces_rattachees: 'Pièces rattachées pour validation',
+  piece_jointe_inattendue: 'Pièce jointe inattendue',
+  // Réponses dans une conversation
+  formule_seule_en_attente: '« Merci » seul, une réponse est attendue',
+  formule_avec_marqueur: '« Merci » avec une question',
+  cloture_formule: '« Merci » après notre réponse : close',
+  premier_message_non_clos: '« Merci » en premier message',
+  sans_numero_ni_piece: 'N° attendu, ni n° ni pièce reçus',
+  second_numero: 'Plusieurs n° de commande reçus',
+  resolu_probable: 'Le client dit que c\'est résolu',
+  reponse_hors_cadre: 'Réponse hors du cadre attendu',
+  numero_seul_ne_repond_pas: 'Un n° seul ne répond pas à la question',
+  moins_de_3_mots: 'Message trop court',
+  reponse_attendue_sans_piece: 'Pièces attendues, réponse sans pièce',
+  reponse_apres_modele: 'Réponse à un de nos messages',
+  // Classification
+  classification_absente: 'Classification manquante',
+  intention_inconnue: 'Demande hors de la liste connue',
+  preuve_invalide: 'Classification sans appui dans le message',
+  mixed: 'Message à plusieurs demandes',
+  langue_non_concordante: 'Langue du message incertaine',
+  divergence_livre_non_recu: 'Lectures en désaccord, dont livré non reçu',
+  divergence_non_joignable: 'Lectures en désaccord, client injoignable',
+  precision_divergente: 'Précision manquante incertaine',
+  manques_differents: 'Désaccord sur ce qui manque',
+  divergence_ab: 'Lectures en désaccord',
+  manques_differents_livre_non_recu: 'Livré non reçu : désaccord sur ce qui manque',
+  veto_t9_livre_non_recu: 'Livré non reçu : il manque plus que le n°',
+  divergence_numero_ab: 'N° de commande différent selon la lecture',
+  categorie_inconnue: 'Catégorie du formulaire inconnue',
+  categorie_incompatible: 'Catégorie du formulaire incompatible',
+  // N° de commande et demandeur
+  deux_numeros: 'Deux n° de commande',
+  ecart_numero_schema_code: 'N° de commande incertain',
+  numeros_connus_multiples: 'Plusieurs n° connus pour ce client',
+  doublon_rattache: 'Autre message du même client, déjà suivi',
+  relance_apres_envoi: 'Relance moins de 7 jours après notre réponse',
+  numero_introuvable: 'N° de commande introuvable',
+  precision_numero_deja_donne: 'N° déjà donné ou déjà connu',
+  // Demande de précision
+  seconde_t9_interdite: 'Précision déjà demandée une fois',
+  t9_pas_premier_envoi: 'Précision possible au premier envoi seulement',
+  veto_sante: 'Question de santé',
+  sous_type_portail_en_echec: 'Portail en échec',
+  sous_type_article_en_trop: 'Article en trop',
+  sous_type_colis_vide: 'Colis vide',
+  veto_t9: 'Demande que la précision ne peut pas lever',
+  numero_probable_non_ancre: 'N° probable, non confirmé',
+  urgence_prime_sur_precision: 'Demande urgente : annulation, modification ou délai',
+  t9_reprise_impossible: 'Précision inutile, le cas ne pourrait pas aboutir',
+  t9_precision: 'Demande de précision au client',
+  sans_demande_non_close: 'Pas de demande, message à lire',
+  sans_demande_clos: 'Pas de demande : close',
+  // Livré non reçu
+  t6_deja_envoye: 'Livré non reçu : n° déjà demandé',
+  numero_connu_base: 'Livré non reçu : n° déjà connu',
+  e_mail_a_numero_absent: 'Livré non reçu sans n° : demande du n°',
+  numero_absent: 'N° de commande absent',
+  // Commande lue
+  code_transporteur_inconnu: 'Transporteur inconnu',
+  state_code_inconnu: 'État logistique inconnu',
+  commande_deja_traitee: 'Commande déjà traitée',
+  commande_annulee: 'Commande annulée',
+  reference_temporelle_non_verifiee: 'Date citée non vérifiable',
+  reference_temporelle_incompatible: 'Date citée incompatible avec la commande',
+  pas_la_plus_recente: '« Dernière commande » : une plus récente existe',
+  numero_faible_hors_fenetre: 'N° de commande ancien',
+  commande_concurrente_plausible: 'Autre commande possible',
+  identite_non_confirmee: 'Identité du client non confirmée',
+  ecart_parcel_lines_autre_intention: 'Colis et commande ne concordent pas',
+  // Suivi de colis
+  cas_a_aucun_modele: 'Suivi sans modèle de réponse',
+  point_relais_modele_a_ecrire: 'Colis en point relais, réponse à écrire',
+  suivi_90_ambigu: 'Commande livrée, suivi demandé',
+  trente_non_colise_sans_ligne: 'Commande préparée, pas encore remise au transporteur',
+  etat_incoherent_futurlog_shopify: 'États logistique et boutique incohérents',
+  colisee_en_attente: 'Colis en attente chez le transporteur',
+  colis_immobile_reclamation: 'Colis immobile : réclamation au transporteur',
+  preuve_transporteur_absente: 'Colis immobile, sans preuve du transporteur',
+  historique_colisage_insuffisant: 'Date de remise au transporteur incertaine',
+  historique_insuffisant: 'En transit, historique insuffisant',
+  mouvement_recent_cas_b: 'En transit, mouvement récent',
+  etat_sans_ligne: 'Suivi : état de commande non prévu',
+  intention_sans_ligne: 'Demande sans traitement prévu pour cet état',
+  parcel_lines_inconnues: 'Contenu des colis inconnu',
+  ecriture_futurlog_ambigue: 'Réclamation déjà tentée, issue inconnue',
+  brouillon_t1_a_16h: 'Brouillon de suivi refusé au passage de 16 h',
+  brouillon_t1_hors_11h: 'Brouillon de suivi refusé hors du passage de 11 h',
+  t1_apres_enlevement: 'Réponse de suivi après l\'enlèvement du jour',
+  t1_report_jour_non_ouvre: 'Jour non ouvré : réponse de suivi reportée',
+  // Rétractation
+  retractation_retour: 'Rétractation, commande livrée : retour',
+  retractation_commande_1_annulation: 'Rétractation, commande pas encore préparée',
+  retractation_hors_etat_90: 'Rétractation, commande pas encore livrée',
+  aucune_preuve_de_retour: 'Rétractation sans demande de retour citée',
+  retour_ou_remboursement_existant: 'Retour ou remboursement déjà en cours',
+  // Erreur de produit
+  erreur_preparation_justificatifs: 'Erreur de produit : justificatifs demandés',
+  erreur_preparation_hors_90: 'Erreur de produit, commande pas encore livrée',
+  colis_multiples_c8: 'Erreur de produit, plusieurs colis',
+  commande_incomplete_r10: 'Erreur de produit : commande incomplète',
+  article_hors_commande: 'Article cité absent de la commande',
+  lignes_non_lues: 'Article cité, commande non relue',
+  // Livré non reçu
+  livre_non_recu_verifications: 'Livré non reçu : vérifications demandées',
+  livre_non_recu_mondial_relay: 'Livré non reçu par Mondial Relay',
+  attestation_dpd_incomplete: 'Livré non reçu : attestation DPD incomplète',
+  a_verifier_colis_multiples_ou_code_inconnu: 'Livré non reçu : plusieurs colis ou transporteur inconnu',
+  autre_commande_probable: 'Livré non reçu, commande pas encore expédiée',
+  etat_en_retard_possible: 'Livré non reçu, colis encore en transit',
+  point_relais_ou_annulee: 'Livré non reçu, point relais ou commande annulée',
+  seconde_demande: 'Deuxième demande après une précision',
+  // Familles : signal qui bloque l'action, famille de mots étrangère à l'intention, intention sans flux automatique
+  ...Object.fromEntries(Object.entries(SIGNAL).map(([k, v]) => [`signal_${k}`, v])),
+  ...Object.fromEntries(Object.entries(FAMILLE_ETRANGERE).map(([k, v]) => [`veto_${k}`, `Le message parle aussi de ${v}`])),
+  ...Object.fromEntries(
+    (['produit_defectueux', 'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification'] as const)
+      .map((i) => [`intention_${i}_sans_flux`, `${LIBELLE_INTENTION[i]}, sans traitement automatique`]),
+  ),
+};
+
+export const MOTIFS_LIBELLES: readonly string[] = Object.keys(MOTIFS);
+
+// Libellé d'un motif, ou null hors des tables (le code s'affiche alors seul).
+export const libelleMotif = (motif: string): string | null => (Object.hasOwn(MOTIFS, motif) ? MOTIFS[motif]! : null);
+export const libelleIntention = (i: string): string | null => (Object.hasOwn(LIBELLE_INTENTION, i) ? LIBELLE_INTENTION[i as Intention] : null);
+
+// Libellé repris au milieu d'une phrase (« bloqué : modèle T2 », « B : hors SAV ») : seule l'initiale baisse, les codes et les noms
+// propres gardent leurs capitales (toLowerCase donnerait « modèle t2 », « message brow.x »).
+export const minusculeInitiale = (t: string): string => (t === '' ? t : t[0]!.toLocaleLowerCase('fr-FR') + t.slice(1));
+
+// Flux d'envoi (store/db.ts FLUX) : « Flux 1 », « Précision » ; une valeur inconnue garde son code.
+export const libelleFlux = (f: string): string => (f === 'precision' ? 'Précision' : /^flux_\d+$/.test(f) ? f.replace('flux_', 'Flux ') : f);
+
+// Réponse d'une décision : le modèle quand elle en porte un (« Modèle T1 »), sinon la route en clair.
+export function libelleReponse(route: string, code: string | null): string {
+  if (code !== null) return `Modèle ${code}`;
+  return Object.hasOwn(LIBELLE_ROUTE, route) ? LIBELLE_ROUTE[route as Route] : route;
+}
+
+// --- Statuts par entité, avec leur famille (une seule table pour toute l'application) ---
+
+export const STATUT_PASSAGE: Record<StatutPassage, Statut> = {
+  reussi: { libelle: 'réussi', famille: 'etat-envoi' },
+  echec: { libelle: 'en échec', famille: 'etat-echec' },
+  en_cours: { libelle: 'en cours', famille: 'etat-attention' },
+};
+
+export const MODE_PASSAGE: Record<ModePassage, Statut> = {
+  ombre: { libelle: 'ombre', famille: 'etat-ombre' },
+  brouillon: { libelle: 'brouillon', famille: 'etat-brouillon' },
+  envoi: { libelle: 'envoi', famille: 'etat-envoi' },
+};
+
+export const STATUT_ENVOI: Record<StatutEnvoi, Statut> = {
+  planifie: { libelle: 'planifié', famille: 'etat-brouillon' },
+  prevu: { libelle: 'en cours d\'envoi', famille: 'etat-brouillon' },
+  envoye: { libelle: 'envoyé', famille: 'etat-envoi' },
+  ambigu: { libelle: 'ambigu', famille: 'etat-attention' },
+  echec: { libelle: 'refusé', famille: 'etat-echec' },
+  annule: { libelle: 'annulé', famille: 'etat-clos' },
+};
+
+export const STATUT_BROUILLON: Record<StatutBrouillon, Statut> = {
+  cree: { libelle: 'brouillon prêt', famille: 'etat-brouillon' },
+  variable_manquante: { libelle: 'variable manquante', famille: 'etat-attention' },
+  erreur: { libelle: 'en erreur', famille: 'etat-echec' },
+  supprime: { libelle: 'supprimé', famille: 'etat-clos' },
+  envoye: { libelle: 'envoyé', famille: 'etat-envoi' },
+};
+
+export const STATUT_TICKET: Record<StatutTicket, Statut> = {
+  prevu: { libelle: 'en cours de création', famille: 'etat-brouillon' },
+  cree: { libelle: 'créé', famille: 'etat-envoi' },
+  ambigu: { libelle: 'ambigu', famille: 'etat-attention' },
+  echec: { libelle: 'refusé', famille: 'etat-echec' },
+};
+
+export const STATUT_ENVOI_MANUEL: Record<StatutEnvoiManuel, Statut> = {
+  brouillon_prevu: { libelle: 'en préparation', famille: 'etat-brouillon' },
+  planifie: { libelle: 'planifié', famille: 'etat-brouillon' },
+  prevu: { libelle: 'en cours d\'envoi', famille: 'etat-brouillon' },
+  envoye: { libelle: 'envoyé', famille: 'etat-envoi' },
+  ambigu: { libelle: 'ambigu', famille: 'etat-attention' },
+  echec: { libelle: 'refusé', famille: 'etat-echec' },
+  annule: { libelle: 'annulé', famille: 'etat-clos' },
+};
+
+// État d'un dossier (état du fil) : qui le tient et ce qu'il attend.
+export const ETAT_DOSSIER: Record<EtatDossier, Statut> = {
+  NOUVEAU: { libelle: 'nouveau', famille: 'etat-ombre' },
+  AUTO: { libelle: 'pris en charge auto', famille: 'etat-envoi' },
+  HUMAIN: { libelle: 'pris par l\'équipe', famille: 'etat-brouillon' },
+  VALIDE_HUMAIN: { libelle: 'validé par l\'équipe', famille: 'etat-brouillon' },
+  EN_ATTENTE_NUMERO_COMMANDE: { libelle: 'n° de commande attendu', famille: 'etat-ombre' },
+  EN_ATTENTE_PRECISION: { libelle: 'précision attendue', famille: 'etat-ombre' },
+  JUSTIFICATIFS_DEMANDES: { libelle: 'justificatifs demandés', famille: 'etat-ombre' },
+  ATTESTATION_ATTENDUE: { libelle: 'attestation attendue', famille: 'etat-ombre' },
+  CLOS: { libelle: 'clos', famille: 'etat-clos' },
+};
+
+export const TYPE_ALERTE: Record<TypeAlerte, Statut> = {
+  disjoncteur_ouvert: { libelle: 'Disjoncteur ouvert', famille: 'etat-echec' },
+  disjoncteur_ouvert_manuel: { libelle: 'Disjoncteur ouvert à la main', famille: 'etat-echec' },
+  disjoncteur_ferme: { libelle: 'Disjoncteur refermé', famille: 'etat-envoi' },
+  passage_manquant: { libelle: 'Passage manquant', famille: 'etat-attention' },
+  controle_en_echec: { libelle: 'Contrôle en échec', famille: 'etat-echec' },
+  envoi_en_attente: { libelle: 'Envoi en attente', famille: 'etat-attention' },
+};
+
+// Tables par entité, pour les composants qui reçoivent l'entité en paramètre (chronologie d'un dossier).
+export const STATUTS = {
+  passage: STATUT_PASSAGE, envoi: STATUT_ENVOI, brouillon: STATUT_BROUILLON, ticket: STATUT_TICKET, envoiManuel: STATUT_ENVOI_MANUEL,
+  dossier: ETAT_DOSSIER, alerte: TYPE_ALERTE,
+} as const;
+
+// Statut connu de l'entité, ou le code brut en famille ombre (jamais un libellé deviné).
+export function statut(entite: keyof typeof STATUTS, valeur: string): Statut {
+  const table = STATUTS[entite] as Record<string, Statut>;
+  return Object.hasOwn(table, valeur) ? table[valeur]! : { libelle: valeur, famille: 'etat-ombre' };
+}

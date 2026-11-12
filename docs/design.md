@@ -95,27 +95,37 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
 
 ## 7. Composants de l'application
 
-- **Barre du haut** : 56 px, fond `canvas`, filet bas. Nom du service à gauche, recherche au centre (adresse e-mail, n° de commande,
-  n° de ticket), état global à droite (interrupteur, mode du passage).
-- **Menu latéral** : 240 px, lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `ink` avec un indicateur d'encre de 2 px à
-  gauche, inactive en `body`.
+- **Barre du haut** : 56 px, collante, fond `canvas`, filet bas. Nom du service à gauche, recherche au centre (adresse e-mail, n° de
+  commande, n° de ticket), à droite l'état du service (trois marqueurs : arrêt, envoi réel, mode des passages, en famille `etat-echec`
+  seulement si l'arrêt est actif, « illisible » en échec si la valeur l'est ; le tout mène aux réglages) et un menu Compte (bouton
+  secondaire, panneau de niveau 4 : adresse et déconnexion). Un lien d'évitement « Aller au contenu » la précède, visible au focus.
+  L'état et les compteurs sont lus par le layout : ils datent du dernier chargement complet de la page, pas de la navigation interne.
+- **Menu latéral** : 240 px, collant sous la barre, défile seul ; groupes à intitulé `caption` en `body`, en casse de phrase (Suivi,
+  Dossiers, Moteur) ; lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `ink` avec un indicateur d'encre de 2 px à gauche,
+  inactive en `body`. Compteur à droite de la ligne (exceptions urgentes sur 7 jours, alertes non acquittées) : `caption`, chiffres
+  tabulaires, famille `etat-echec` ou `etat-attention`, absent à zéro, « ? » en échec si la lecture échoue.
 - **Bouton principal** : fond `ink`, texte blanc, `body-sm-strong`, hauteur 32 px (40 px dans une fenêtre), rayon 6 px.
 - **Bouton secondaire** : fond `canvas`, filet `hairline`, texte `ink`.
 - **Bouton destructif** (arrêt, ouverture d'un disjoncteur) : fond `error-deep`, texte blanc, toujours suivi d'une confirmation qui
   nomme l'effet.
 - **Champ** : hauteur 32 px (filtres) ou 40 px (formulaires), filet `hairline`, `hairline-strong` au survol, rayon 6 px.
 - **Tableau** : en-tête `caption-mono` en capitales sur `canvas-soft`, cellules `body-sm`, filets `hairline` entre lignes, survol
-  `canvas-soft-2`, identifiants en `code`.
+  `canvas-soft-2`, identifiants en `code`. Un motif, une intention ou une route s'écrit en clair (`application/lib/libelles.ts`) ; son
+  code va au second rang ou en infobulle. Une valeur absente s'écrit en `caption` couleur `body`, moins appuyée que les valeurs.
 - **Marqueur** : `caption`, rayon 4 px, fond pâle et texte foncé de la même famille.
 - **Pastille d'état** : cercle de 8 px devant un libellé, jamais seule (la couleur ne porte jamais l'information seule).
-- **Carte** : fond `canvas`, rayon 8 px, niveau 1 ; titre `display-sm`, valeur `body-md-strong`.
+- **Carte** : fond `canvas`, rayon 8 px, niveau 1 ; titre `display-sm`.
+- **Carte de mesure** : libellé `body-sm` de graisse 500 couleur `body`, valeur `display-md` en chiffres tabulaires : le nombre se lit
+  avant son libellé. Quatre au plus par rangée, deux au téléphone.
 - **Chronologie de dossier** : rail vertical `hairline`, nœuds de 4 px de rayon, horodatage en `code` `body`, un événement par
   ligne (message reçu, classification A et B, route et motif, modèle, ticket, relance, intervention humaine).
 - **Nœud du canvas** : carte de 8 px, niveau 2, titre `body-sm-strong`, type en `caption-mono` (déclencheur, condition, action,
   sortie), compteur en `body-md-strong` ; arêtes `hairline-strong` de 1 px, arête parcourue en `ink`.
 - **Fenêtre modale** : fond `canvas`, rayon 12 px, niveau 5, voile `#00000066`.
 - **Notification** : rayon 8 px, niveau 4, `body-sm`, en bas à droite, 5 s ; une erreur reste jusqu'à fermeture.
-- **État vide** : fond `canvas-soft`, rayon 12 px, 48 px de marge, une phrase en `body-md` et une action au plus.
+- **État vide**, deux niveaux. Pleine page : fond `canvas-soft`, rayon 12 px, 48 px de marge, une phrase en `body-md` et une action au
+  plus. Ligne (sous-section ou tableau vide) : une phrase `body-sm` couleur `body`, 16 px de marge, dans le cadre du tableau.
+- **Contrôle segmenté** (période) : filet `hairline` autour, rayon 6 px, segment courant en `canvas-soft-2` et `ink`.
 - **Écran de connexion** : seul endroit du dégradé ; carte de 12 px de rayon, titre `display-lg`, un bouton principal.
 
 ### États du SAV
@@ -131,13 +141,17 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
 
 ## 8. Arbitrages (manques du guide)
 
-- **Contraste** (mesuré) : `mute` fait 3,5:1 sur blanc et ne porte jamais une information nécessaire ; `link` sur `link-soft`
-  fait 3,6:1, donc texte `link-deep` (4,5:1) sur fond pâle ; `warning` ne sert pas au texte, remplacé par `warning-deep` (4,5:1
+- **Contraste** (mesuré) : `mute` fait 3,5:1 sur blanc et ne porte jamais une information nécessaire ; `link` fait 4,36:1 sur
+  `canvas-soft`, donc tout lien de texte est en `link-deep` (5,5:1 sur `canvas-soft`), `link` restant la couleur du focus ; `link` sur
+  `link-soft` fait 3,6:1, donc texte `link-deep` (4,5:1) sur fond pâle ; `warning` ne sert pas au texte, remplacé par `warning-deep` (4,5:1
   sur `warning-soft`) ; texte d'erreur en `error-deep` (4,6:1 sur `error-soft`). Tout texte respecte 4,5:1.
 - **Focus** : contour de 2 px `link`, décalé de 2 px, sur tout élément actif au clavier ; jamais retiré.
 - **Survol** : fond `canvas-soft-2` ou filet `hairline-strong` ; seuls la couleur et l'opacité changent, jamais la géométrie.
-- **Chargement** : squelettes `canvas-soft-2` vers `hairline`, 1,2 s, immobiles si `prefers-reduced-motion`.
+- **Chargement** : squelettes `canvas-soft-2` vers `hairline`, 1,2 s, immobiles si `prefers-reduced-motion` ; calqués sur la page
+  (cartes, filtres, tableau) et précédés du titre de la page.
 - **Thème** : clair seulement en V1.
 - **Densité** : `body-sm` est la taille par défaut ; aucun texte d'application sous 12 px.
-- **Téléphone** : sous 600 px, le menu latéral devient un menu plein écran, les tableaux passent en cartes empilées, cibles
-  tactiles de 44 px au moins.
+- **Téléphone** : sous 600 px, une barre unique de 56 px (nom, boutons Recherche et Menu de 44 px) ; la recherche s'ouvre sous la
+  barre ; le menu devient un panneau plein écran sous la barre (état du service en tête, groupes en lignes de 48 px, compte en bas),
+  bouton « Menu » qui devient « Fermer », fermé par Échap (focus rendu au bouton) et au changement de page, `main` seul inerte. Les
+  tableaux passent en cartes séparées (une ligne, une carte), cibles tactiles de 44 px au moins.

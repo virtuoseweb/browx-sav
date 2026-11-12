@@ -6,6 +6,7 @@ import { useActionState, useEffect, useRef, useState } from 'react';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { rechercherDepuisLaBarre } from './recherche-serveur.ts';
 import type { EtatRecherche } from './recherche-serveur.ts';
+import { statut } from '../lib/libelles.ts';
 
 const INITIAL: EtatRecherche = { resultat: null, erreur: null };
 const lienCommande = (n: string): string => `/commandes/${encodeURIComponent(n.replace(/^#/, ''))}`;
@@ -14,8 +15,8 @@ function LigneDossier({ d, fermer }: { d: DossierResume; fermer: () => void }) {
   return (
     <li>
       <Link href={`/dossiers/${d.id}`} onClick={fermer} className="crm-resultat">
-        <span className="code crm-fort">Dossier n° {d.id}</span>
-        <span className="code secondaire">{[d.flux ?? 'sans flux', d.dernierEtat, ...d.commandes].join(' · ')}</span>
+        <span className="code crm-fort">Dossier n°&nbsp;{d.id}</span>
+        <span className="secondaire">{[d.flux ?? 'sans flux', statut('dossier', d.dernierEtat).libelle, ...d.commandes].join(', ')}</span>
       </Link>
     </li>
   );

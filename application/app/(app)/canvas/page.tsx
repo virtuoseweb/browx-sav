@@ -9,7 +9,8 @@ import { Canvas } from '../../../components/canvas.tsx';
 import '../../../components/canvas.css';
 import { base } from '../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
-import { EnTete, Marqueur } from '../../../lib/affichage.tsx';
+import { EnTete, Marqueur, Motif } from '../../../lib/affichage.tsx';
+import { libelleFlux, libelleReponse } from '../../../lib/libelles.ts';
 import { PERIODES_CANVAS, etapesDeLaVue } from '../../../lib/canvas.ts';
 import type { PeriodeCanvas, Vue } from '../../../lib/canvas.ts';
 import { VUES } from '../../../../store/canvas.ts';
@@ -21,7 +22,7 @@ import type { Recherche } from '../../../lib/filtres.ts';
 export const metadata = { title: 'Canvas · SAV Brow.X' };
 
 const LIBELLE_PERIODE: Record<PeriodeCanvas, string> = { jour: 'Aujourd\'hui', '7j': '7 jours', '30j': '30 jours' };
-const LIBELLE_VUE = (v: Vue) => (v === 'ensemble' ? 'Vue d\'ensemble' : v === 'precision' ? 'Précision' : v.replace('flux_', 'Flux '));
+const LIBELLE_VUE = (v: Vue) => (v === 'ensemble' ? 'Vue d\'ensemble' : libelleFlux(v));
 const seule = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const parmi = <T extends string>(liste: readonly T[], v: string | undefined, defaut: T): T => ((liste as readonly string[]).includes(v ?? '') ? (v as T) : defaut);
 
@@ -45,12 +46,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         <nav className="onglets" aria-label="Vue">
           {VUES.map((v) => <Link key={v} className="onglet" href={lien(periode, v)} aria-current={v === vue ? 'page' : undefined}>{LIBELLE_VUE(v)}</Link>)}
         </nav>
-        <nav className="onglets" aria-label="Période">
-          {PERIODES_CANVAS.map((p) => <Link key={p} className="onglet" href={lien(p, vue)} aria-current={p === periode ? 'page' : undefined}>{LIBELLE_PERIODE[p]}</Link>)}
+        <nav className="segmente" aria-label="Période">
+          {PERIODES_CANVAS.map((p) => <Link key={p} href={lien(p, vue)} aria-current={p === periode ? 'page' : undefined}>{LIBELLE_PERIODE[p]}</Link>)}
         </nav>
         <p className="canvas-legende caption secondaire">
           <span>{c.total} décision{c.total > 1 ? 's' : ''} hors rejeu, dont {horsGraphe} hors du graphe du routeur.</span>
-          <span className="canvas-garde"><Marqueur famille="etat-clos">garde-fou</Marqueur>non éditable ; un nœud de sortie mène à son modèle (<Link className="canvas-lien" href="/modeles">Modèles</Link>) et au mode de son flux (<Link className="canvas-lien" href="/reglages">Réglages</Link>).</span>
+          {/* Une seule phrase dans un span : du texte nu, enfant direct d'un inline-flex, prendrait le gap comme espace (« ( Modèles ) »). */}
+          <span className="canvas-garde">
+            <Marqueur famille="etat-clos">garde-fou</Marqueur>
+            <span>non éditable ; un nœud de sortie mène à son modèle (<Link className="canvas-lien" href="/modeles">Modèles</Link>) et au mode de son flux (<Link className="canvas-lien" href="/reglages">Réglages</Link>).</span>
+          </span>
         </p>
       </div>
       <Canvas etapes={etapesDeLaVue(vue)} c={c} periode={periode} vue={vue} cfg={cfg} />
@@ -63,13 +68,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
           <div className="tableau-cadre">
             <table className="empilable">
               <caption className="masque">Décisions hors du graphe, les plus nombreuses d&apos;abord</caption>
-              <thead><tr><th scope="col">Motif</th><th scope="col">Règle</th><th scope="col">Route</th><th scope="col" className="nombre">Décisions</th></tr></thead>
+              <thead><tr><th scope="col">Motif</th><th scope="col">Règle</th><th scope="col">Réponse</th><th scope="col" className="nombre">Décisions</th></tr></thead>
               <tbody>
                 {c.horsGraphe.map((l) => (
                   <tr key={`${l.route}|${l.codeMessage}|${l.motif}|${l.regle}`}>
-                    <td className="code" data-libelle="Motif"><span className="identifiant">{l.motif}</span></td>
+                    <td data-libelle="Motif"><span className="identifiant"><Motif motif={l.motif} regle={l.regle} /></span></td>
                     <td data-libelle="Règle"><span className="identifiant">{l.regle}</span></td>
-                    <td className="code" data-libelle="Route">{l.codeMessage === null ? l.route : `${l.route} · ${l.codeMessage}`}</td>
+                    <td data-libelle="Réponse" title={l.codeMessage === null ? l.route : `${l.route} · ${l.codeMessage}`}>{libelleReponse(l.route, l.codeMessage)}</td>
                     <td className="nombre" data-libelle="Décisions">{l.n}</td>
                   </tr>
                 ))}

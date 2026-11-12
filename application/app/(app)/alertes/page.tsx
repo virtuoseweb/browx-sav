@@ -2,18 +2,12 @@
 import Link from 'next/link';
 import { PAR_PAGE, requeteAlertes } from '../../../../store/tableau.ts';
 import { base } from '../../../lib/base.ts';
-import { EnTete, EtatVide, Marqueur, Pagination, dateParis } from '../../../lib/affichage.tsx';
-import type { Famille } from '../../../lib/affichage.tsx';
+import { EnTete, EtatVide, Marqueur, Pagination, StatutMarqueur, Vide, dateParis } from '../../../lib/affichage.tsx';
+import { TYPE_ALERTE } from '../../../lib/libelles.ts';
 import { lireId } from '../../../lib/filtres.ts';
 import type { Recherche } from '../../../lib/filtres.ts';
-import type { TypeAlerte } from '../../../../store/schema.ts';
 
 export const metadata = { title: 'Alertes · SAV Brow.X' };
-
-const FAMILLE: Record<TypeAlerte, Famille> = {
-  disjoncteur_ouvert: 'etat-echec', disjoncteur_ouvert_manuel: 'etat-echec', disjoncteur_ferme: 'etat-envoi', passage_manquant: 'etat-attention',
-  controle_en_echec: 'etat-echec', envoi_en_attente: 'etat-attention',
-};
 
 export default async function Alertes({ searchParams }: { searchParams: Promise<Recherche> }) {
   const r = await searchParams;
@@ -38,11 +32,11 @@ export default async function Alertes({ searchParams }: { searchParams: Promise<
             <tbody>
               {lignes.map((a) => (
                 <tr key={a.id} data-alerte={a.id}>
-                  <td data-libelle="Type"><Marqueur famille={FAMILLE[a.type]}>{a.type}</Marqueur></td>
-                  <td data-libelle="Flux" className="code">{a.flux ?? 'tous'}</td>
+                  <td data-libelle="Type" title={a.type}><StatutMarqueur s={TYPE_ALERTE[a.type]} /></td>
+                  <td data-libelle="Flux">{a.flux === null ? <Vide>tous</Vide> : <span className="code">{a.flux}</span>}</td>
                   <td data-libelle="Détail" className="code identifiant">{a.detail}</td>
                   <td data-libelle="Créée" className="code">{dateParis(a.creeLe)}</td>
-                  <td data-libelle="Envoyée">{a.envoyeeLe ? <span className="code">{dateParis(a.envoyeeLe)}</span> : <span className="secondaire">non envoyée</span>}</td>
+                  <td data-libelle="Envoyée">{a.envoyeeLe ? <span className="code">{dateParis(a.envoyeeLe)}</span> : <Vide>non envoyée</Vide>}</td>
                   <td data-libelle="Acquittée">{a.acquitteeLe ? <span className="code">{dateParis(a.acquitteeLe)}</span> : <Marqueur famille="etat-attention">non acquittée</Marqueur>}</td>
                 </tr>
               ))}

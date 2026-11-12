@@ -1,22 +1,19 @@
 // Modèles (docs/application.md §2, phase 7, lot L5a) : les 14 modèles écrits par Brow.X (messages T1 à T9, tickets Futurlog F1 à F5), chacun
 // avec sa version active (en base, ou le fichier de templates/ quand aucune version n'est enregistrée) et, pour un message, le mode du
-// flux qui l'envoie. Un clic ouvre l'historique et l'éditeur.
+// flux qui l'envoie. Un clic ouvre l'historique et l'éditeur. Groupe (liste) : son loading.tsx n'enveloppe pas /modeles/[code].
 import Link from 'next/link';
-import { base } from '../../../lib/base.ts';
-import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
-import { EnTete, Marqueur, dateParis } from '../../../lib/affichage.tsx';
-import type { Famille } from '../../../lib/affichage.tsx';
-import { NOM_MODELE } from '../../../lib/modeles.ts';
-import { estCodeTicket } from '../../../../core/modeles.ts';
-import { FLUX_DU_CODE } from '../../../../store/db.ts';
-import { modelesEffectifs } from '../../../../store/modeles.ts';
-import { reglagesAffiches } from '../../../../store/reglages.ts';
-import './modeles.css';
+import { base } from '../../../../lib/base.ts';
+import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
+import { EnTete, Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
+import { NOM_MODELE } from '../../../../lib/modeles.ts';
+import { estCodeTicket } from '../../../../../core/modeles.ts';
+import { FLUX_DU_CODE } from '../../../../../store/db.ts';
+import { modelesEffectifs } from '../../../../../store/modeles.ts';
+import { reglagesAffiches } from '../../../../../store/reglages.ts';
+import '../modeles.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Modèles · SAV Brow.X' };
-
-const FAMILLE_MODE: Record<string, Famille> = { ombre: 'etat-ombre', brouillon: 'etat-brouillon', envoi: 'etat-envoi' };
 
 export default async function Page() {
   const { db } = base();
@@ -46,7 +43,7 @@ export default async function Page() {
                   <td data-libelle="Flux et mode">
                     {flux === null
                       ? <span className="caption secondaire">ticket Futurlog</span>
-                      : <Link className="md-lien rangee" href="/reglages"><span className="code">{flux}</span><Marqueur famille={mode === null ? 'etat-echec' : FAMILLE_MODE[mode] ?? 'etat-ombre'}>{mode ?? 'illisible'}</Marqueur></Link>}
+                      : <Link className="md-lien rangee" href="/reglages"><span className="code">{flux}</span><Marqueur famille={familleMode(mode)}>{mode ?? 'illisible'}</Marqueur></Link>}
                   </td>
                 </tr>
               );
@@ -54,9 +51,6 @@ export default async function Page() {
           </tbody>
         </table>
       </div>
-      <p className="caption secondaire marge-nulle">
-        Toute adresse autorisée peut enregistrer une version. À trancher par Simon : activation réservée à l&apos;administration quand le flux du modèle est en envoi.
-      </p>
     </>
   );
 }

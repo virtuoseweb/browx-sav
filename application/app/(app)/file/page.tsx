@@ -8,7 +8,8 @@ import { FLUX } from '../../../../store/db.ts';
 import { PAR_PAGE, PERIODES, requeteFile } from '../../../../store/tableau.ts';
 import '../../../components/canvas.css';
 import { base } from '../../../lib/base.ts';
-import { EnTete, EtatVide, Pagination, TableauDecisions } from '../../../lib/affichage.tsx';
+import { EnTete, EtatVide, Motif, Pagination, TableauDecisions } from '../../../lib/affichage.tsx';
+import { LIBELLE_ROUTE } from '../../../lib/libelles.ts';
 import { LIBELLE_PERIODE, chaineFile, filtresDe, lireParametresFile } from '../../../lib/filtres.ts';
 import type { Recherche } from '../../../lib/filtres.ts';
 
@@ -20,12 +21,12 @@ export default async function File({ searchParams }: { searchParams: Promise<Rec
   const suivante = lignes.length === PAR_PAGE ? `/file?${chaineFile(p, lignes.at(-1)!.id)}` : null;
   return (
     <>
-      <EnTete titre="File des e-mails" phrase="Chaque e-mail décidé : classification A et B, route, motif, modèle prévu et état de l'envoi." />
+      <EnTete titre="File des e-mails" phrase="Chaque e-mail décidé : ce qu'il demande, la réponse prévue et l'état de l'envoi. Le code du motif et le fil sont en infobulle." />
       {(p.motif !== null || p.regle !== null || p.routeur) && (
         <p className="rangee marge-nulle canvas-filtre-noeud">
           <span className="caption-mono secondaire">Nœud du canvas</span>
-          {p.motif !== null && <span className="code">{p.motif}</span>}
-          {p.regle !== null && <span className="code secondaire">{p.regle}</span>}
+          {p.motif !== null && <Motif motif={p.motif} />}
+          {p.regle !== null && <span className="code secondaire" title="Règle du routeur">{p.regle}</span>}
           {p.routeur && <span className="caption secondaire">décisions du routeur seulement</span>}
           <Link href={`/file?${chaineFile({ ...p, motif: null, regle: null, routeur: false })}`}>Retirer</Link>
         </p>
@@ -51,7 +52,7 @@ export default async function File({ searchParams }: { searchParams: Promise<Rec
           <span className="caption-mono secondaire">Route</span>
           <select name="route" defaultValue={p.route ?? ''} className="champ champ-filtre">
             <option value="">toutes</option>
-            {ROUTES.map((x) => <option key={x} value={x}>{x}</option>)}
+            {ROUTES.map((x) => <option key={x} value={x}>{LIBELLE_ROUTE[x]}</option>)}
           </select>
         </label>
         <label className="filtre-case">

@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { PAR_PAGE, PERIODES, debutDePeriode, requeteExceptions } from '../../../../store/tableau.ts';
 import { base } from '../../../lib/base.ts';
-import { EnTete, EtatVide, Marqueur, Pagination, age, dateParis } from '../../../lib/affichage.tsx';
+import { EnTete, EtatVide, LienDossier, Marqueur, Motif, Pagination, age, dateParis } from '../../../lib/affichage.tsx';
+import { libelleReponse, minusculeInitiale } from '../../../lib/libelles.ts';
 import { LIBELLE_PERIODE, lireId, lireParametresFile } from '../../../lib/filtres.ts';
 import type { Recherche } from '../../../lib/filtres.ts';
 
@@ -18,7 +19,7 @@ export default async function Exceptions({ searchParams }: { searchParams: Promi
   const derniere = lignes.at(-1);
   return (
     <>
-      <EnTete titre="Exceptions" phrase="Les e-mails laissés à l'équipe, urgents d'abord, avec leur motif et leur règle. Lecture seule." />
+      <EnTete titre="Exceptions" phrase="Les e-mails laissés à l'équipe, urgents d'abord, avec la raison. Lecture seule." />
       <nav className="onglets" aria-label="Période">
         {PERIODES.map((x) => (
           <Link key={x} href={`/exceptions?periode=${x}`} className="onglet" aria-current={x === periode ? 'page' : undefined}>{LIBELLE_PERIODE[x]}</Link>
@@ -31,19 +32,22 @@ export default async function Exceptions({ searchParams }: { searchParams: Promi
           <table className="empilable">
             <caption className="masque">Exceptions, urgentes d&apos;abord</caption>
             <thead>
-              <tr><th>Urgence</th><th>Motif</th><th>Règle</th><th>Âge</th><th>Décidée le</th><th>Route</th><th>Fil</th><th>Dossier</th></tr>
+              <tr><th>Urgence</th><th>Message</th><th className="nombre">Âge</th><th>Décidée le</th><th>Dossier</th></tr>
             </thead>
             <tbody>
               {lignes.map((d) => (
                 <tr key={d.id} data-exception={d.id} data-urgente={d.urgente ? 'oui' : 'non'}>
                   <td data-libelle="Urgence">{d.urgente ? <Marqueur famille="etat-echec">urgente</Marqueur> : <Marqueur famille="etat-attention">à traiter</Marqueur>}</td>
-                  <td data-libelle="Motif" className="code">{d.motif}</td>
-                  <td data-libelle="Règle" className="secondaire">{d.regle}</td>
+                  <td data-libelle="Message" title={`fil ${d.filId}`}>
+                    <span className="intentions">
+                      <Motif motif={d.motif} regle={d.regle} />
+                      {d.route !== 'exception' && <Marqueur famille="etat-ombre" titre={d.route}>bloqué : {minusculeInitiale(libelleReponse(d.route, d.codeMessage))}</Marqueur>}
+                      <span className="caption td-fil">fil&nbsp;{d.filId}</span>
+                    </span>
+                  </td>
                   <td data-libelle="Âge" className="nombre">{age(d.decideLe, maintenant)}</td>
                   <td data-libelle="Décidée le" className="code">{dateParis(d.decideLe)}</td>
-                  <td data-libelle="Route" className="code">{d.route}</td>
-                  <td data-libelle="Fil" className="code identifiant">{d.filId}</td>
-                  <td data-libelle="Dossier">{d.dossierId === null ? <span className="secondaire">aucun</span> : <Link href={`/dossiers/${d.dossierId}`} className="code">#{d.dossierId}</Link>}</td>
+                  <td data-libelle="Dossier"><LienDossier id={d.dossierId} /></td>
                 </tr>
               ))}
             </tbody>

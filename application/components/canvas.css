@@ -38,7 +38,9 @@
 .canvas-modele { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); }
 .canvas-modele .canvas-lien { display: inline-flex; align-items: center; gap: var(--e-1); }
 .canvas-coupe { overflow-wrap: anywhere; min-width: 0; }
-.canvas-garde { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.canvas-garde { display: inline-flex; flex-wrap: nowrap; align-items: baseline; gap: var(--e-2); min-width: 0; }
+/* Le marqueur et sa phrase restent sur une rangée : c'est la phrase qui passe à la ligne, pas le flex. */
+.canvas-garde > :not(.marqueur) { flex: 1 1 auto; min-width: 0; }
 
 .canvas-sorties { display: grid; gap: var(--e-1); }
 .canvas-sorties ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -50,8 +52,20 @@
 .canvas-sorties summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; border-radius: var(--r-sm); }
 .canvas-sorties summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
-.canvas-legende { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); margin: 0; }
-.canvas-reglage { display: grid; gap: var(--e-3); }
+.canvas-legende { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); margin: 0; }
+/* Vues de flux à gauche, période en contrôle segmenté à droite (deux contrôles de rôles différents, deux styles), légende dessous. */
+.canvas-reglage { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-3); }
+.canvas-motif { display: grid; gap: 2px; min-width: 0; }
+/* Étape sans sortie sur la période : repliée dans un details, son résumé garde le titre et le nombre de nœuds. Le signe « + » est posé
+   au bord droit du résumé, hors du flux : en tête, il décalerait le titre par rapport aux étapes ouvertes ; en dernier élément du flex,
+   il passerait seul à la ligne au téléphone. */
+.canvas-bande-repliee > summary { cursor: pointer; list-style: none; border-radius: var(--r-sm); position: relative; padding-right: var(--e-6); }
+.canvas-bande-repliee > summary::-webkit-details-marker { display: none; }
+.canvas-bande-repliee > summary::after { content: '+'; position: absolute; right: 0; top: var(--e-1); width: 16px; color: var(--body); font-family: var(--police-mono); }
+.canvas-bande-repliee[open] > summary::after { content: '−'; }
+.canvas-bande-repliee > summary:hover .canvas-bande-titre { color: var(--link-deep); }
+.canvas-bande-repliee .canvas-bande-titre { color: var(--body); }
+.canvas-bande-corps { display: grid; gap: var(--e-3); padding-top: var(--e-3); }
 .canvas-filtre-noeud { gap: var(--e-2) var(--e-3); }
 
 /* Téléphone (§8) : une carte par rangée, cibles de 44 px ; rien ne déborde de la page. */
@@ -60,7 +74,7 @@
   .canvas-etape::before { left: 11px; top: 24px; }
   .canvas-rang { width: 24px; height: 24px; }
   .canvas-noeuds { grid-template-columns: minmax(0, 1fr); }
-  .canvas-noeud-titre.canvas-lien, .canvas-sortie-lien, .canvas-sorties summary, .canvas-filtre-noeud a { min-height: 44px; display: flex; align-items: center; }
+  .canvas-noeud-titre.canvas-lien, .canvas-sortie-lien, .canvas-sorties summary, .canvas-filtre-noeud a, .canvas-bande-repliee > summary { min-height: 44px; display: flex; align-items: center; }
   .canvas-modele .canvas-lien { min-height: 44px; }
   .canvas-filtre-noeud a { min-width: 44px; }
 }
