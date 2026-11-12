@@ -9,7 +9,7 @@ import { PAR_PAGE, PERIODES, requeteFile } from '../../../../store/tableau.ts';
 import '../../../components/canvas.css';
 import { base } from '../../../lib/base.ts';
 import { EnTete, EtatVide, Motif, Pagination, TableauDecisions } from '../../../lib/affichage.tsx';
-import { LIBELLE_ROUTE } from '../../../lib/libelles.ts';
+import { LIBELLE_ROUTE, libelleFlux } from '../../../lib/libelles.ts';
 import { LIBELLE_PERIODE, chaineFile, filtresDe, lireParametresFile } from '../../../lib/filtres.ts';
 import type { Recherche } from '../../../lib/filtres.ts';
 
@@ -45,7 +45,7 @@ export default async function File({ searchParams }: { searchParams: Promise<Rec
           <span className="caption-mono secondaire">Flux</span>
           <select name="flux" defaultValue={p.flux ?? ''} className="champ champ-filtre">
             <option value="">tous</option>
-            {FLUX.map((x) => <option key={x} value={x}>{x}</option>)}
+            {FLUX.map((x) => <option key={x} value={x}>{libelleFlux(x)}</option>)}
           </select>
         </label>
         <label className="filtre">

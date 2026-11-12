@@ -6,6 +6,7 @@ import type { DossierResume } from '../../store/vue-client.ts';
 import { estOuvert } from '../../store/vue-client.ts';
 import { LienDossier, StatutMarqueur, Vide, dateParis } from '../lib/affichage.tsx';
 import { OUVERTURE, libelleFlux, statut } from '../lib/libelles.ts';
+import type { NomDeClient } from '../lib/lecture-directe.ts';
 
 // Lien de fiche commande sans « # » (un « # » dans le chemin deviendrait un fragment).
 export const hrefCommande = (numero: string): string => `/commandes/${encodeURIComponent(numero.replace(/^#/, ''))}`;
@@ -50,10 +51,23 @@ export function LiensCommandes({ numeros }: { numeros: string[] }) {
   return <span className="rangee">{numeros.map((n) => <Link key={n} href={hrefCommande(n)} className="code">{n}</Link>)}</span>;
 }
 
+// Cliente d'une ligne : « Prénom Nom » (Shopify) puis son empreinte courte en lien vers la fiche par empreinte ; l'empreinte seule sans nom.
+export function Cliente({ empreinte, noms }: { empreinte: string; noms: Record<string, NomDeClient> | null }) {
+  const nom = noms?.[empreinte]?.nom ?? null;
+  return (
+    <span className="rangee rangee-serree">
+      {nom !== null && <span className="fort">{nom}</span>}
+      <Link href={hrefClient(empreinte)} className={nom !== null ? 'code secondaire' : 'code'} title={empreinte}>{empreinteCourte(empreinte)}</Link>
+    </span>
+  );
+}
+
 // Tableau des dossiers : une ligne de 40 px au bureau ; de 601 à 1099 px, une carte compacte de trois rangées (n°, état, dernier message ;
 // flux, client, commandes ; comptes) ; au téléphone, le motif commun des tableaux empilés (data-libelle donne l'intitulé de chaque cellule).
-export function TableDossiers({ dossiers, maintenant, sansClient = false, legende }: {
-  dossiers: DossierResume[]; maintenant: Date; sansClient?: boolean; legende: string;
+// `noms` (lot L13) : nom Shopify de la cliente par empreinte (lib/noms-clients.ts), affiché devant l'empreinte courte ; absent ou sans correspondance,
+// l'empreinte courte seule (Shopify indisponible, empreinte non confirmée). La fiche client Shopify ne le passe pas : l'empreinte y distingue les adresses.
+export function TableDossiers({ dossiers, maintenant, sansClient = false, legende, noms = null }: {
+  dossiers: DossierResume[]; maintenant: Date; sansClient?: boolean; legende: string; noms?: Record<string, NomDeClient> | null;
 }) {
   return (
     <div className="tableau-cadre">
@@ -72,7 +86,7 @@ export function TableDossiers({ dossiers, maintenant, sansClient = false, legend
               <td data-libelle="État" className="td-court td-etat"><EtatDossier d={d} maintenant={maintenant} /></td>
               <td data-libelle="Flux" className="td-court td-flux">{d.flux === null ? <Vide /> : <span title={d.flux}>{libelleFlux(d.flux)}</span>}</td>
               {!sansClient && (
-                <td data-libelle="Client" className="td-court td-client">{d.client === null ? <Vide>inconnu</Vide> : <Link href={hrefClient(d.client)} className="code" title={d.client}>{empreinteCourte(d.client)}</Link>}</td>
+                <td data-libelle="Client" className="td-court td-client">{d.client === null ? <Vide>inconnu</Vide> : <Cliente empreinte={d.client} noms={noms} />}</td>
               )}
               <td data-libelle="Commandes" className="td-commandes"><LiensCommandes numeros={d.commandes} /></td>
               <td data-libelle="Décisions" className="nombre td-compte">{d.decisions}</td>

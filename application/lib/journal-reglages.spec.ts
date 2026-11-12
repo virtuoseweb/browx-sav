@@ -1,7 +1,7 @@
 // Journal des réglages en phrases (node --test) : aucune cellule ne montre un code quand la clé est connue.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { phraseJournal } from './journal-reglages.ts';
+import { libelleCleJournal, libelleErreurPassage, phraseJournal } from './journal-reglages.ts';
 
 describe('journal des réglages', () => {
   it('chaque clé connue se lit en phrase, les codes restent en infobulle', () => {
@@ -18,5 +18,42 @@ describe('journal des réglages', () => {
       const p = phraseJournal(l);
       assert.ok(!/_/.test(p.changement) && !/_/.test(p.motif ?? ''), JSON.stringify(p));
     }
+  });
+
+  it('lot L13 : exception traitée, alerte acquittée et versions de modèle en phrases, empreintes à 12 caractères, jamais un code brut', () => {
+    const H1 = 'a'.repeat(12) + 'b'.repeat(52);
+    const H2 = 'c'.repeat(12) + 'd'.repeat(52);
+    assert.deepEqual(phraseJournal({ cle: 'exception_traitee', avant: 'a_traiter', apres: 'traitee', motif: 'decision 12' }), {
+      changement: 'marquée traitée', motif: 'décision n° 12', codes: 'avant : a_traiter · après : traitee · motif : decision 12' });
+    assert.equal(phraseJournal({ cle: 'exception_traitee', avant: 'traitee', apres: 'a_traiter', motif: 'decision 12' }).changement, 'rouverte : à traiter');
+    assert.deepEqual([phraseJournal({ cle: 'alerte_acquittee', avant: 'non_acquittee', apres: 'acquittee', motif: 'alerte 5' }).changement, phraseJournal({ cle: 'alerte_acquittee', avant: 'non_acquittee', apres: 'acquittee', motif: 'alerte 5' }).motif], ['acquittée', 'alerte n° 5']);
+    const m = phraseJournal({ cle: 'modele_T1', avant: H1, apres: H2, motif: null });
+    assert.equal(m.changement, `version ${'a'.repeat(12)} → ${'c'.repeat(12)}`);
+    assert.ok(!m.changement.includes(H1) && !m.changement.includes(H2));
+    assert.equal(phraseJournal({ cle: 'modele_T3', avant: H1, apres: H2, motif: 'retour_version_7' }).motif, 'retour à une version antérieure (n° 7)');
+    assert.equal(phraseJournal({ cle: 'modele_T3', avant: H1, apres: H2, motif: 'retour_fichier' }).motif, 'retour au fichier du dépôt');
+    assert.equal(libelleCleJournal('modele_T1'), 'Modèle T1 · Colis en attente chez le transporteur');
+    assert.equal(libelleCleJournal('exception_traitee'), 'Exception');
+    assert.equal(libelleCleJournal('alerte_acquittee'), 'Alerte');
+    assert.equal(libelleCleJournal('plafond_envois_passage'), null);
+    assert.equal(libelleCleJournal('modele_Z9'), 'Modèle Z9');
+  });
+
+  it('lot L13 : destinataires d\'alertes et mode du planifié : nombres et modes, aucune adresse', () => {
+    assert.equal(phraseJournal({ cle: 'alertes_destinataires', avant: null, apres: '2', motif: null }).changement, 'aucun destinataire → 2 destinataires');
+    assert.equal(phraseJournal({ cle: 'alertes_destinataires', avant: '3', apres: '0', motif: null }).changement, '3 destinataires → aucun destinataire');
+    assert.equal(phraseJournal({ cle: 'alertes_destinataires', avant: '0', apres: '1', motif: null }).changement, 'aucun destinataire → 1 destinataire');
+    assert.equal(phraseJournal({ cle: 'alertes_destinataires', avant: 'illisible', apres: '1', motif: null }).changement, 'liste illisible → 1 destinataire');
+    assert.equal(phraseJournal({ cle: 'mode_cron', avant: 'envoi', apres: 'ombre', motif: null }).changement, 'mode envoi → mode ombre');
+  });
+
+  it('lot L13 : erreur de passage en clair, le code reste à l\'appelant', () => {
+    assert.equal(libelleErreurPassage('lecture_partielle'), 'lecture partielle (curseur inchangé)');
+    assert.equal(libelleErreurPassage('exception_non_ecrite'), 'exception non écrite');
+    assert.equal(libelleErreurPassage('ErreurShopify:lecture_partielle'), 'lecture partielle (curseur inchangé)');
+    assert.equal(libelleErreurPassage('ErreurGmail:quota'), 'erreur technique');
+    assert.equal(libelleErreurPassage('TypeError'), 'erreur technique');
+    assert.equal(libelleErreurPassage('erreur'), 'erreur technique');
+    assert.equal(libelleErreurPassage('delai_depasse'), 'delai depasse');
   });
 });

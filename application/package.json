@@ -2,11 +2,15 @@
   "name": "browx-sav-application",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test \"lib/**/*.spec.ts\""
+    "test": "node --test \"lib/**/*.spec.ts\"",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "geist": "1.9.2",

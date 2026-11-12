@@ -39,3 +39,10 @@
   .rg-form .champ { min-height: 44px; }
   .rg-form .bouton { justify-self: stretch; }
 }
+
+/* Lot L13 : une seule carte (mode du passage planifié) : largeur de lecture, jamais étirée sur quatre colonnes. */
+.rg-cartes.rg-cartes-une { grid-template-columns: minmax(0, 32rem); }
+@media (max-width: 600px) { .rg-cartes.rg-cartes-une { grid-template-columns: minmax(0, 1fr); } }
+/* Lot L13 : le marqueur « aucun destinataire : aucune alerte ne partira » est long : il passe à la ligne dans une carte à deux colonnes (768 px). */
+.rg-cartes > .carte { min-width: 0; }
+.rg-cartes .marqueur { white-space: normal; overflow-wrap: anywhere; text-align: left; }

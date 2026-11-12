@@ -1,5 +1,5 @@
 // Réglages changés depuis l'application (docs/application.md §2, phase 6) : interrupteur, envoi_actif, envoi_manuel_actif (L6), mode et disjoncteur par flux,
-// plafond d'envois par passage, alertes_actives ; et journal des passages lancés. Les valeurs sont validées par les fonctions du moteur
+// plafond d'envois par passage, alertes_actives, alertes_destinataires et mode_cron (lot L13) ; et journal des passages lancés. Les valeurs sont validées par les fonctions du moteur
 // (store/db.ts), jamais par une règle recopiée. Chaque changement écrit le réglage, son alerte (disjoncteur) et sa ligne de journal dans
 // une seule transaction. L'application ne fait qu'appeler ces fonctions, après avoir vérifié la session et le rôle.
 //
@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { desc, inArray, sql } from 'drizzle-orm';
 import {
-  FLUX, envoiManuelDeValeur, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
+  CLE_ALERTES_DESTINATAIRES, FLUX, envoiManuelDeValeur, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
   requeteEcrireParametre, requeteParametre,
 } from './db.ts';
 import type { Db, NouvelleAlerte } from './db.ts';
@@ -29,7 +29,25 @@ export function roleDe(adresse: string | null | undefined, autorisee: boolean, a
   return a !== '' && admins.has(a) ? 'admin' : 'equipe';
 }
 
-export const CLES_SIMPLES = ['interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'plafond_envois_passage'] as const;
+export const CLES_SIMPLES = [
+  'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', CLE_ALERTES_DESTINATAIRES, 'plafond_envois_passage', 'mode_cron',
+] as const;
+// Lot L13 : `alertes_destinataires` = adresses d'ÉQUIPE (jamais une cliente), au plus 10, vider la liste arrête (équipe), toute autre liste ouvre (admin) ;
+// `mode_cron` = plafond du passage planifié, réglé comme `mode_<flux>` (ombre : équipe ; brouillon ou envoi : admin).
+export const MAX_DESTINATAIRES = 10;
+
+// Texte saisi (une adresse par ligne, ou séparées par virgule, point-virgule, espace) mis sous la forme canonique que lit le moteur
+// (reglagesAlertesDeLignes : minuscules, sans doublon) : adresses jointes par une virgule.
+export function destinatairesCanoniques(texte: string): string {
+  return [...new Set(texte.split(/[,;\s]+/).map((a) => a.trim().toLowerCase()).filter((a) => a !== ''))].join(',');
+}
+// Adresses d'ÉQUIPE seulement (ADRESSES_AUTORISEES, adressesAutorisees de l'application) : une adresse hors liste, une cliente collée par erreur, est refusée.
+// `valeur` est la forme canonique (minuscules) ; vider la liste reste permis.
+export function destinatairesDeLEquipe(valeur: string, equipe: ReadonlySet<string>): string {
+  if (valeur !== '' && !valeur.split(',').every((a) => equipe.has(a))) throw new RefusReglage('valeur_invalide');
+  return valeur;
+}
+const nbDestinataires = (v: string): number => (v === '' ? 0 : v.split(',').length);
 export const CLES_REGLABLES: readonly string[] = [...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`)];
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
 // Lot L7a (Simon, 2026-11-12) : le bouton de l'application ne lance que le passage dans le mode en vigueur (`courant` : mode_cron en base, comme le
@@ -59,6 +77,8 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === 'envoi_manuel_actif') return envoiManuelDeValeur(brute) ? 'oui' : 'non';
   if (cle === 'alertes_actives') return reglagesAlertesDeLignes(brute === null ? [] : lignes(cle, brute)).actives ? 'oui' : 'non';
   if (cle === 'plafond_envois_passage') return String(plafondDeValeur(brute));
+  if (cle === 'mode_cron') return modeDeValeur(cle, brute);
+  if (cle === CLE_ALERTES_DESTINATAIRES) return reglagesAlertesDeLignes(brute === null ? [] : lignes(cle, brute)).destinataires.join(',');
   const flux = cle.replace(/^(mode|disjoncteur)_/, '');
   if (cle.startsWith('mode_') && FLUX.includes(flux)) return modeDeValeur(cle, brute);
   if (cle.startsWith('disjoncteur_') && FLUX.includes(flux)) return etatsDisjoncteurDeLignes(brute === null ? [] : lignes(cle, brute))[flux]!;
@@ -75,6 +95,7 @@ export function validerReglage(cle: string, valeur: string): string {
     throw new RefusReglage('valeur_invalide');
   }
   if (effective !== valeur) throw new RefusReglage('valeur_invalide');
+  if (cle === CLE_ALERTES_DESTINATAIRES && nbDestinataires(valeur) > MAX_DESTINATAIRES) throw new RefusReglage('valeur_invalide');
   return valeur;
 }
 
@@ -82,7 +103,8 @@ export function validerReglage(cle: string, valeur: string): string {
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
-  if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart';
+  if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart'; // mode_cron compris : le plafond du planifié se baisse à ombre seulement
+  if (cle === CLE_ALERTES_DESTINATAIRES) return apres === '' ? 'arret' : 'depart'; // vider la liste : plus aucune alerte ; toute adresse ajoutée ou changée : admin
   if (cle.startsWith('disjoncteur_')) return apres === 'ouvert' ? 'arret' : 'depart';
   if (cle === 'plafond_envois_passage') {
     try {
@@ -101,6 +123,7 @@ export interface DemandeReglage {
   valeur: string;
   confirme: boolean; // case de confirmation qui nomme l'effet
   verifie: boolean; // fermeture d'un disjoncteur : jeu d'or et 20 actions en ombre vérifiés (§8.4)
+  equipe?: ReadonlySet<string>; // adresses autorisées (minuscules) : exigée pour alertes_destinataires (absente : toute adresse refusée), ignorée ailleurs
 }
 
 export type IssueReglage = { issue: 'change'; avant: string | null; apres: string } | { issue: 'inchange' };
@@ -123,9 +146,20 @@ function alerteDisjoncteur(flux: string, etat: string): NouvelleAlerte {
     : { type: 'disjoncteur_ferme', flux, detail: 'reouverture depuis l\'application, jeu d\'or et 20 actions en ombre declares verifies (1 flux)' };
 }
 
+// Nombre d'adresses au journal ; « illisible » quand la valeur en base ne se lit pas (jamais « 0 », qui dirait « aucun destinataire », ni la valeur brute).
+export const JOURNAL_ILLISIBLE = 'illisible';
+function destinatairesEnJournal(v: string): string {
+  try {
+    return String(nbDestinataires(valeurEffective(CLE_ALERTES_DESTINATAIRES, v)));
+  } catch {
+    return JOURNAL_ILLISIBLE;
+  }
+}
+
 export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueReglage> {
   const auteur = exigerAuteur(d.auteur);
   const apres = validerReglage(d.cle, d.valeur);
+  if (d.cle === CLE_ALERTES_DESTINATAIRES) destinatairesDeLEquipe(apres, d.equipe ?? new Set());
   if (!d.confirme) throw new RefusReglage('confirmation_requise');
   return db.transaction(async (tx) => {
     // Un changement à la fois par clé, ligne absente comprise : l'avant journalisé est bien celui que le changement remplace.
@@ -147,7 +181,9 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     if (fermeture && !d.verifie) throw new RefusReglage('verification_requise');
     await requeteEcrireParametre(tx, d.cle, apres);
     if (d.cle.startsWith('disjoncteur_')) await requeteEcrireAlerte(tx, alerteDisjoncteur(d.cle.slice('disjoncteur_'.length), apres));
-    await tx.insert(journalReglages).values({ auteur, cle: d.cle, avant, apres, motif: fermeture ? MOTIF_VERIFICATIONS : null });
+    // Les adresses de l'équipe ne vont pas au journal : le nombre seulement (la valeur vit dans `parametres`, lue sur la page Réglages).
+    const enJournal = (v: string | null): string | null => (d.cle === CLE_ALERTES_DESTINATAIRES && v !== null ? destinatairesEnJournal(v) : v);
+    await tx.insert(journalReglages).values({ auteur, cle: d.cle, avant: enJournal(avant), apres: enJournal(apres)!, motif: fermeture ? MOTIF_VERIFICATIONS : null });
     return { issue: 'change', avant, apres } as const;
   });
 }

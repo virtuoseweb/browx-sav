@@ -20,3 +20,33 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  # Lot L13 : l'application (application/) : tests, types et build. Node 24.x : une version que Vercel accepte (engines.node de application/package.json,
+  # https://vercel.com/docs/functions/runtimes/node-js/node-js-versions : 22.x, 24.x, 26.x) ; la 25 du job précédent n'en fait pas partie. Variables
+  # factices seulement : le build ne lit ni base ni réseau (pages dynamiques), les tests sur base sont ignorés sans SAV_TEST_DATABASE_URL.
+  application:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.x'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            application/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: application
+      - run: npm test
+        working-directory: application
+      - run: npx tsc --noEmit
+        working-directory: application
+      - run: npx next build --webpack
+        working-directory: application
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          AUTH_SECRET: secret-factice-pour-le-build-ci-0123456789
+          DATABASE_URL: postgres://ci@localhost:5432/ci
+          SAV_CLE_HACHAGE: cle-factice-pour-le-build-ci-de-32-caracteres-au-moins

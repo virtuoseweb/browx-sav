@@ -2,7 +2,7 @@
 // donnée client : une clé de flux et un état). Base seule, rendue côté serveur.
 import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
-import { TableDossiers } from '../../../../components/crm.tsx';
+import { TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EnTete, EtatVide, Section } from '../../../../lib/affichage.tsx';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { ETATS_FIL } from '../../../../../store/schema.ts';
@@ -65,7 +65,7 @@ export default async function Dossiers({ searchParams }: { searchParams: Promise
       >
         {liste.length === 0
           ? <EtatVide variante="ligne">{page === 1 ? 'Aucun dossier pour ces filtres.' : 'Aucun dossier sur cette page.'}</EtatVide>
-          : <TableDossiers dossiers={liste} maintenant={maintenant} legende="Dossiers, ouverts d'abord puis les plus récents" />}
+          : <TableDossiersNommes dossiers={liste} maintenant={maintenant} legende="Dossiers, ouverts d'abord puis les plus récents" />}
         {(page > 1 || suivante) && (
           <nav className="pagination" aria-label="Pages de la liste">
             {page > 1 && <Link className="bouton bouton-secondaire" href={hrefPage(filtre, page - 1)}>Page précédente</Link>}

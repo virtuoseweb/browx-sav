@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { PAR_PAGE, requetePassages } from '../../../../../store/tableau.ts';
 import { base } from '../../../../lib/base.ts';
 import { EnTete, EtatVide, ModeMarqueur, Pagination, StatutPassageMarqueur, Vide, dateParis } from '../../../../lib/affichage.tsx';
+import { libelleErreurPassage } from '../../../../lib/journal-reglages.ts';
 import { lireId } from '../../../../lib/filtres.ts';
 import type { Recherche } from '../../../../lib/filtres.ts';
 
@@ -47,7 +48,7 @@ export default async function Passages({ searchParams }: { searchParams: Promise
                   <td data-libelle="Fils listés" className="nombre tp-compte">{compte(p.comptes, 'fils_listes')}</td>
                   <td data-libelle="Décisions" className="nombre tp-compte">{compte(p.comptes, 'decisions')}</td>
                   <td data-libelle="Exceptions" className="nombre tp-compte">{compte(p.comptes, 'aujourdhui_exception')}</td>
-                  <td data-libelle="Erreur" className="tp-erreur">{p.erreur ? <span className="code">{p.erreur}</span> : <Vide>aucune</Vide>}</td>
+                  <td data-libelle="Erreur" className="tp-erreur">{p.erreur ? <span title={p.erreur}>{libelleErreurPassage(p.erreur)}</span> : <Vide>aucune</Vide>}</td>
                 </tr>
               ))}
             </tbody>
