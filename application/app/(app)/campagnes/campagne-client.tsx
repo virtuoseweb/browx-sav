@@ -5,6 +5,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { creer, terminer, traiterCible } from './commandes-campagne.ts';
+import { Issues } from './issues.tsx';
 
 interface Progression { faites: number; total: number; issues: Record<string, number>; arret: string | null; fin: string | null }
 
@@ -47,12 +48,12 @@ function Barre({ p, id }: { p: Progression; id: number }) {
       <div className="cp-barre" role="progressbar" aria-valuemin={0} aria-valuemax={p.total} aria-valuenow={p.faites} aria-label="Cibles traitées">
         <span style={{ width: `${pct}%` }} />
       </div>
-      <p className="code crm-sans-marge">{p.faites} / {p.total} cible{p.total > 1 ? 's' : ''} traitée{p.faites > 1 ? 's' : ''}</p>
+      <p className="code marge-nulle">{p.faites} / {p.total} cible{p.total > 1 ? 's' : ''} traitée{p.faites > 1 ? 's' : ''}</p>
       {Object.keys(p.issues).length > 0 && (
-        <ul className="cp-issues">{Object.entries(p.issues).sort().map(([k, n]) => <li key={k} className="code">{k} : {n}</li>)}</ul>
+        <Issues issues={p.issues} />
       )}
       {p.arret !== null && <p className="cp-alerte" role="alert">Traitement arrêté ({p.arret}). Les cibles restantes se reprennent depuis la page de la campagne.</p>}
-      {p.fin !== null && <p className="secondaire crm-sans-marge" role="status">{p.fin}</p>}
+      {p.fin !== null && <p className="secondaire marge-nulle" role="status">{p.fin}</p>}
       {(p.arret !== null || p.fin !== null) && <Link href={`/campagnes/${id}`} className="bouton bouton-secondaire">Voir la campagne</Link>}
     </div>
   );
@@ -92,7 +93,7 @@ export function FormulaireCampagne({ criteres, nombre, raison, envoiManuelActif 
   if (relance !== null) {
     return (
       <div className="cp-progression" data-campagne={relance.id}>
-        <p className="secondaire crm-sans-marge" role="status">
+        <p className="secondaire marge-nulle" role="status">
           Campagne {relance.id} créée. {relance.lancement === 'accepte' ? 'Passage `campagne` lancé : chaque fil sera redécidé, les issues s\'affichent sur la page de la campagne.'
             : relance.lancement === 'jeton_absent' ? 'Aucun jeton de déclenchement : relancer le passage depuis la page de la campagne une fois le jeton posé.' : `Lancement : ${relance.lancement}.`}
         </p>
@@ -103,7 +104,7 @@ export function FormulaireCampagne({ criteres, nombre, raison, envoiManuelActif 
   if (p !== null) return <Barre p={p.prog} id={p.id} />;
 
   return (
-    <form action={envoyer} className="crm-repondre carte" data-formulaire-campagne={bloque ? 'desactive' : 'actif'}>
+    <form action={envoyer} className="formulaire carte" data-formulaire-campagne={bloque ? 'desactive' : 'actif'}>
       {Object.entries(criteres).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
       <input type="hidden" name="nombre" value={nombre} />
       <fieldset className="rg-fieldset" disabled={bloque || enCours}>
@@ -112,19 +113,19 @@ export function FormulaireCampagne({ criteres, nombre, raison, envoiManuelActif 
           <label className="rg-case"><input type="radio" name="type" value="relance" checked={type === 'relance'} onChange={() => setType('relance')} /><span>Relance du flux</span></label>
         </div>
         {type === 'message' && (
-          <label className="crm-champ">
+          <label className="champ-etiquete">
             <span className="caption-mono secondaire">Texte, écrit par l&apos;équipe (le même pour chaque cliente, sans variable)</span>
             <textarea name="texte" className="champ cp-texte" rows={6} maxLength={5000} required value={texte} onChange={(e) => setTexte(e.target.value)} />
           </label>
         )}
-        {type === 'message' && !envoiManuelActif && <p className="secondaire crm-sans-marge" role="note">L&apos;envoi manuel est coupé (réglage envoi_manuel_actif).</p>}
+        {type === 'message' && !envoiManuelActif && <p className="secondaire marge-nulle" role="note">L&apos;envoi manuel est coupé (réglage <span title="envoi_manuel_actif">« Envoi manuel depuis les dossiers »</span>).</p>}
         <label className="rg-case">
           <input type="checkbox" name="confirme" value="oui" required />
           <span>Je confirme : {effet}</span>
         </label>
         <button type="submit" className="bouton bouton-principal">{type === 'message' ? `Envoyer à ${nombre} dossiers` : `Relancer ${nombre} dossiers`}</button>
       </fieldset>
-      {raison !== null && <p className="secondaire crm-sans-marge" role="note">{raison}</p>}
+      {raison !== null && <p className="secondaire marge-nulle" role="note">{raison}</p>}
       {refus !== null && <p className="cp-alerte" role="alert">Refusé : {refus}</p>}
     </form>
   );
@@ -136,8 +137,8 @@ export function ReprendreCampagne({ id, restantes }: { id: number; restantes: st
   const [p, setP] = useState<Progression | null>(null);
   if (p !== null) return <Barre p={p} id={id} />;
   return (
-    <form action={() => traiter(id, restantes, texte, setP)} className="crm-repondre carte" data-reprise={id}>
-      <label className="crm-champ">
+    <form action={() => traiter(id, restantes, texte, setP)} className="formulaire carte" data-reprise={id}>
+      <label className="champ-etiquete">
         <span className="caption-mono secondaire">Texte de la campagne, ressaisi à l&apos;identique</span>
         <textarea name="texte" className="champ cp-texte" rows={6} maxLength={5000} required value={texte} onChange={(e) => setTexte(e.target.value)} />
       </label>

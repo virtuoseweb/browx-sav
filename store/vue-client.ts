@@ -28,18 +28,19 @@ export interface LigneDecision {
   intentionA: string | null; intentionB: string | null; numeroRetenu: string | null; numerosExtraits: string[]; decideLe: Date;
 }
 export interface LigneEnvoi {
-  id: number; dossierId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null; commande: string | null;
+  id: number; dossierId: number; decisionId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null; commande: string | null;
   creeLe: Date; envoyeLe: Date | null;
 }
 export interface LigneBrouillon {
-  id: number; dossierId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null; creeLe: Date;
+  id: number; dossierId: number; decisionId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null; creeLe: Date;
 }
 export interface LigneTicket {
-  id: number; dossierId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null; creeLe: Date;
+  id: number; dossierId: number; decisionId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null; creeLe: Date;
 }
 // Envoi manuel (lot L6) : qui, quand, statut, motif d'annulation ; jamais le texte (il n'est pas en base), ni l'empreinte, ni le Message-ID.
+// `messageGmail` : id Gmail du message de la cliente auquel il répond (lot L8b, rattachement à son tour dans la conversation).
 export interface LigneEnvoiManuelLue {
-  id: number; dossierId: number; filId: string; auteur: string; statut: string; detail: string | null; annulePar: string | null;
+  id: number; dossierId: number; filId: string; messageGmail: string; auteur: string; statut: string; detail: string | null; annulePar: string | null;
   creeLe: Date; envoyeLe: Date | null;
 }
 export interface LigneAlerte {
@@ -122,10 +123,10 @@ export interface DossierResume {
 export type ElementChronologie =
   | { genre: 'decision'; le: Date; id: number; filId: string; messageGmail: string; intentionA: string | null; intentionB: string | null; route: string;
     routeAujourdhui: string; motif: string; regle: string; urgente: boolean; codeMessage: CodeMessage | null; modele: string | null; langue: string | null }
-  | { genre: 'envoi'; le: Date; id: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
-  | { genre: 'brouillon'; le: Date; id: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
-  | { genre: 'envoi_manuel'; le: Date; id: number; filId: string; auteur: string; statut: string; detail: string | null; annulePar: string | null }
-  | { genre: 'ticket'; le: Date; id: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null }
+  | { genre: 'envoi'; le: Date; id: number; decisionId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
+  | { genre: 'brouillon'; le: Date; id: number; decisionId: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
+  | { genre: 'envoi_manuel'; le: Date; id: number; filId: string; messageGmail: string; auteur: string; statut: string; detail: string | null; annulePar: string | null }
+  | { genre: 'ticket'; le: Date; id: number; decisionId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null }
   | { genre: 'alerte'; le: Date; id: number; type: string; flux: string | null; detail: string }
   | { genre: 'campagne'; le: Date; id: number; filId: string; type: string; auteur: string; issue: string | null };
 
@@ -306,13 +307,13 @@ export async function dossier(l: LecteurClient, id: number): Promise<VueDossier 
       genre: 'decision', le: x.decideLe, id: x.id, filId: x.filId, messageGmail: x.messageGmail, intentionA: x.intentionA, intentionB: x.intentionB,
       route: x.route, routeAujourdhui: x.routeAujourdhui, motif: x.motif, regle: x.regle, urgente: x.urgente, codeMessage: x.codeMessage, modele: x.modele, langue: x.langue,
     })),
-    ...envs.map((x): ElementChronologie => ({ genre: 'envoi', le: x.envoyeLe ?? x.creeLe, id: x.id, filId: x.filId, codeMessage: x.codeMessage, modele: x.modele, statut: x.statut, detail: x.detail })),
-    ...brouillonsLus.map((x): ElementChronologie => ({ genre: 'brouillon', le: x.creeLe, id: x.id, filId: x.filId, codeMessage: x.codeMessage, modele: x.modele, statut: x.statut, detail: x.detail })),
+    ...envs.map((x): ElementChronologie => ({ genre: 'envoi', le: x.envoyeLe ?? x.creeLe, id: x.id, decisionId: x.decisionId, filId: x.filId, codeMessage: x.codeMessage, modele: x.modele, statut: x.statut, detail: x.detail })),
+    ...brouillonsLus.map((x): ElementChronologie => ({ genre: 'brouillon', le: x.creeLe, id: x.id, decisionId: x.decisionId, filId: x.filId, codeMessage: x.codeMessage, modele: x.modele, statut: x.statut, detail: x.detail })),
     ...manuels.map((x): ElementChronologie => ({
-      genre: 'envoi_manuel', le: x.envoyeLe ?? x.creeLe, id: x.id, filId: x.filId, auteur: x.auteur, statut: x.statut, detail: x.detail, annulePar: x.annulePar,
+      genre: 'envoi_manuel', le: x.envoyeLe ?? x.creeLe, id: x.id, filId: x.filId, messageGmail: x.messageGmail, auteur: x.auteur, statut: x.statut, detail: x.detail, annulePar: x.annulePar,
     })),
     ...tcks.map((x): ElementChronologie => ({
-      genre: 'ticket', le: x.creeLe, id: x.id, commande: x.commande, codeAction: x.codeAction, statut: x.statut, detail: x.detail, ticketFuturlog: x.ticketFuturlog,
+      genre: 'ticket', le: x.creeLe, id: x.id, decisionId: x.decisionId, commande: x.commande, codeAction: x.codeAction, statut: x.statut, detail: x.detail, ticketFuturlog: x.ticketFuturlog,
     })),
     ...alertesLiees.map((x): ElementChronologie => ({ genre: 'alerte', le: x.creeLe, id: x.id, type: x.type, flux: x.flux, detail: x.detail })),
     ...camps.map((x): ElementChronologie => ({ genre: 'campagne', le: x.creeLe, id: x.campagneId, filId: x.filId, type: x.type, auteur: x.auteur, issue: x.issue })),
@@ -374,7 +375,7 @@ export function requeteDecisionsDes(db: Pick<Db, 'select'>, ids: number[]) {
 
 export function requeteEnvoisDes(db: Pick<Db, 'select'>, ids: number[]) {
   return db.select({
-    id: envois.id, dossierId: envois.dossierId, filId: envois.filId, codeMessage: envois.codeMessage, modele: envois.modele, statut: envois.statut,
+    id: envois.id, dossierId: envois.dossierId, decisionId: envois.decisionId, filId: envois.filId, codeMessage: envois.codeMessage, modele: envois.modele, statut: envois.statut,
     detail: envois.detail, commande: envois.commande, creeLe: envois.creeLe, envoyeLe: envois.envoyeLe,
   }).from(envois).where(inArray(envois.dossierId, ids)).orderBy(asc(envois.creeLe), asc(envois.id));
 }
@@ -382,14 +383,14 @@ export function requeteEnvoisDes(db: Pick<Db, 'select'>, ids: number[]) {
 // Un brouillon n'a pas de dossier : il prend celui de sa décision.
 export function requeteBrouillonsDes(db: Pick<Db, 'select'>, ids: number[]) {
   return db.select({
-    id: brouillons.id, dossierId: decisions.dossierId, filId: brouillons.filId, codeMessage: brouillons.codeMessage, modele: brouillons.modele,
+    id: brouillons.id, dossierId: decisions.dossierId, decisionId: brouillons.decisionId, filId: brouillons.filId, codeMessage: brouillons.codeMessage, modele: brouillons.modele,
     statut: brouillons.statut, detail: brouillons.detail, creeLe: brouillons.creeLe,
   }).from(brouillons).innerJoin(decisions, eq(decisions.id, brouillons.decisionId)).where(inArray(decisions.dossierId, ids)).orderBy(asc(brouillons.creeLe), asc(brouillons.id));
 }
 
 export function requeteTicketsDes(db: Pick<Db, 'select'>, ids: number[]) {
   return db.select({
-    id: tickets.id, dossierId: tickets.dossierId, commande: tickets.commande, codeAction: tickets.codeAction, statut: tickets.statut, detail: tickets.detail,
+    id: tickets.id, dossierId: tickets.dossierId, decisionId: tickets.decisionId, commande: tickets.commande, codeAction: tickets.codeAction, statut: tickets.statut, detail: tickets.detail,
     ticketFuturlog: tickets.ticketFuturlog, creeLe: tickets.creeLe,
   }).from(tickets).where(inArray(tickets.dossierId, ids)).orderBy(asc(tickets.creeLe), asc(tickets.id));
 }

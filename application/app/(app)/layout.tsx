@@ -11,7 +11,6 @@ import { auth, autorisee, signOut } from '../../auth.ts';
 import { Compteur, EtatService } from '../../components/etat-service.tsx';
 import { CoquilleNavigation } from '../../components/navigation.tsx';
 import { Recherche } from '../../components/recherche.tsx';
-import '../../components/crm.css';
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await auth();

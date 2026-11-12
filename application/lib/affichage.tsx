@@ -1,10 +1,12 @@
-// Éléments d'affichage partagés par les pages de lecture (docs/design.md §7) : marqueurs d'état, dates de Paris, libellés en clair,
-// tableau des décisions, pagination, états vides et squelettes. Composants serveur, aucune lecture de la base ici : les pages lisent par
-// store/tableau.ts. Les tables de libellés et de statuts vivent dans lib/libelles.ts (testées) ; ce module les rend.
+// Éléments d'affichage partagés par toutes les pages (docs/design.md §7) : marqueurs d'état, dates de Paris, libellés en clair, en-tête
+// de page, sections, tableau des décisions, pagination, états vides, squelettes et lecture en direct indisponible. Une seule source :
+// components/crm.tsx n'y ajoute que les blocs propres aux clients et aux commandes. Composants serveur, aucune lecture de la base ici. Les
+// tables de libellés et de statuts vivent dans lib/libelles.ts (testées) ; ce module les rend.
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { ModePassage, StatutEnvoi, StatutPassage } from '../../store/schema.ts';
 import type { LigneFile } from '../../store/tableau.ts';
+import type { Indisponible } from './lecture-directe.ts';
 import { MODE_PASSAGE, STATUT_ENVOI, STATUT_PASSAGE, libelleIntention, libelleMotif, libelleReponse, minusculeInitiale } from './libelles.ts';
 import type { Famille, Statut } from './libelles.ts';
 
@@ -12,7 +14,13 @@ export type { Famille, Statut } from './libelles.ts';
 export { STATUTS, STATUT_PASSAGE, statut } from './libelles.ts';
 
 const formatDate = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
-export const dateParis = (d: Date): string => formatDate.format(d);
+export const dateParis = (d: Date | number): string => formatDate.format(d);
+// Date sans heure reçue d'une source (« 2026-11-06 ») : écrite en jour français (« 06/11/2026 »), sans passer par un fuseau qui ajouterait
+// une heure ; une forme inconnue reste telle quelle.
+export const jourFrancais = (iso: string): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+};
 
 // Âge d'une ligne : minutes, heures ou jours entiers.
 export function age(d: Date, maintenant: Date): string {
@@ -131,9 +139,10 @@ export function EtatVide({ children, variante = 'page', action }: { children: Re
 }
 
 // Squelettes de chargement (docs/design.md §8), calqués sur la page : cartes de mesure, puis tableau. Immobiles si prefers-reduced-motion.
-export function Squelette({ lignes = 6, hauteur = 40 }: { lignes?: number; hauteur?: number }) {
+// `libelle` : ce qui se charge, lu par un lecteur d'écran (« Lecture de Shopify »).
+export function Squelette({ lignes = 6, hauteur = 40, libelle = 'Chargement' }: { lignes?: number; hauteur?: number; libelle?: string }) {
   return (
-    <div className="squelette-pile" aria-busy="true" aria-label="Chargement">
+    <div className="squelette-pile" aria-busy="true" aria-label={libelle}>
       {Array.from({ length: lignes }, (_, i) => <div key={i} className="squelette" style={{ height: hauteur }} />)}
     </div>
   );
@@ -147,9 +156,9 @@ export function SqueletteCartes({ cartes = 4 }: { cartes?: number }) {
   );
 }
 
-export function SqueletteTableau({ lignes = 8, filtres = false }: { lignes?: number; filtres?: boolean }) {
+export function SqueletteTableau({ lignes = 8, filtres = false, libelle = 'Chargement du tableau' }: { lignes?: number; filtres?: boolean; libelle?: string }) {
   return (
-    <div className="squelette-pile" aria-busy="true" aria-label="Chargement du tableau">
+    <div className="squelette-pile" aria-busy="true" aria-label={libelle}>
       {filtres && <div className="squelette squelette-filtres" />}
       <div className="tableau-cadre squelette-tableau">
         <div className="squelette squelette-tete" />
@@ -159,20 +168,63 @@ export function SqueletteTableau({ lignes = 8, filtres = false }: { lignes?: num
   );
 }
 
-// En-tête de page : fil d'Ariane facultatif (« Passages / n° 1 »), titre, phrase.
-export function EnTete({ titre, phrase, ariane }: { titre: string; phrase?: string; ariane?: { href: string; libelle: string }[] }) {
+// En-tête de page (docs/design.md §7), dans cet ordre : fil d'Ariane (« Dossiers / n° 1 »), titre et marqueurs d'état, actions à
+// droite, phrase facultative. Pas de sur-titre : le fil d'Ariane dit déjà où l'on est. `courant` : dernier maillon du fil quand le titre
+// n'est pas un texte simple (titre avec un code).
+export function EnTete({ titre, phrase, ariane, marqueurs, actions, courant }: {
+  titre: ReactNode; phrase?: ReactNode; ariane?: { href: string; libelle: string }[]; marqueurs?: ReactNode; actions?: ReactNode; courant?: string;
+}) {
   return (
     <header className="entete-page">
       {ariane && ariane.length > 0 && (
         <nav aria-label="Fil d'Ariane" className="ariane">
           <ol>
             {ariane.map((a) => <li key={a.href}><Link href={a.href}>{a.libelle}</Link></li>)}
-            <li aria-current="page">{titre}</li>
+            <li aria-current="page">{courant ?? titre}</li>
           </ol>
         </nav>
       )}
-      <h1 className="display-md">{titre}</h1>
+      {marqueurs || actions ? (
+        <div className="entete-ligne">
+          <div className="entete-titre">
+            <h1 className="display-md">{titre}</h1>
+            {marqueurs}
+          </div>
+          {actions && <div className="entete-actions">{actions}</div>}
+        </div>
+      ) : <h1 className="display-md">{titre}</h1>}
       {phrase && <p className="secondaire marge-nulle">{phrase}</p>}
     </header>
+  );
+}
+
+// Section d'une page : titre h2 display-sm, action ou précision à droite (« lu en direct »), contenu.
+export function Section({ titre, id, children, action }: { titre: string; id: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section className="section" aria-labelledby={id}>
+      <div className="entete-section">
+        <h2 id={id} className="display-sm">{titre}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const RAISONS: Record<Indisponible['raison'], string> = {
+  non_configure: 'variables du serveur absentes, aucune lecture faite',
+  delai: 'pas de réponse dans le délai',
+  refus: 'accès refusé',
+  erreur: 'erreur de lecture',
+};
+
+// Lecture en direct impossible (Gmail, Shopify) : dit pourquoi, avec le code court du connecteur s'il y en a un, en infobulle. Jamais une
+// donnée inventée.
+export function SourceIndisponible({ source, lecture }: { source: string; lecture: Indisponible }) {
+  return (
+    <div className="indisponible" role="status" data-source={source.toLowerCase()} data-raison={lecture.raison}>
+      <Marqueur famille="etat-attention" titre={lecture.code ?? undefined}>{source} indisponible</Marqueur>
+      <span className="secondaire">{RAISONS[lecture.raison]}</span>
+    </div>
   );
 }

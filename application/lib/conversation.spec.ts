@@ -1,0 +1,150 @@
+// Regroupement d'un dossier en conversation (node --test, lancé par `npm test` dans application/) : aucun élément perdu ni doublé, effets
+// rattachés à leur décision, un tour par message même redécidé, heures du rail jamais en recul, notre réponse rattachée à son envoi.
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import type { ElementChronologie } from '../../store/vue-client.ts';
+import { apercuMessage, conversation, estLong, exceptionATraiter, heuresDuRail, libelleMessageSeul } from './conversation.ts';
+import type { Entree, Etape, MessageLu, Tour } from './conversation.ts';
+
+const t = (h: number, s = 0) => new Date(Date.UTC(2026, 10, 7, h, 0, s));
+const dec = (id: number, h: number, messageGmail: string, route = 'flux_1_A2', urgente = false): ElementChronologie => ({
+  genre: 'decision', le: t(h), id, filId: 'f1', messageGmail, intentionA: 'suivi_colis', intentionB: 'suivi_colis', route,
+  routeAujourdhui: route, motif: 'colisee_en_attente', regle: '§4', urgente, codeMessage: 'T1', modele: 'client-colisee-en-attente', langue: 'fr',
+});
+const envoi = (id: number, h: number, decisionId: number, statut = 'envoye'): ElementChronologie => ({
+  genre: 'envoi', le: t(h), id, decisionId, filId: 'f1', codeMessage: 'T1', modele: 'client-colisee-en-attente', statut, detail: null,
+});
+const ticket = (id: number, h: number, decisionId: number): ElementChronologie => ({
+  genre: 'ticket', le: t(h), id, decisionId, commande: '#15400', codeAction: 'F1', statut: 'cree', detail: null, ticketFuturlog: '106700',
+});
+const brouillon = (id: number, h: number, decisionId: number): ElementChronologie => ({
+  genre: 'brouillon', le: t(h), id, decisionId, filId: 'f1', codeMessage: 'T7', modele: 'client-livre-non-recu', statut: 'cree', detail: null,
+});
+const alerte = (id: number, h: number): ElementChronologie => ({ genre: 'alerte', le: t(h), id, type: 'disjoncteur_ouvert', flux: 'flux_1', detail: 'x' });
+const manuel = (id: number, h: number, statut = 'planifie'): ElementChronologie => ({
+  genre: 'envoi_manuel', le: t(h), id, filId: 'f1', messageGmail: 'm2', auteur: 'equipe@example.test', statut, detail: null, annulePar: null,
+});
+const BOITE = 'sav@example.test';
+const msg = (id: string, h: number, de = 'cliente@example.test', s = 0, brouillon = false): MessageLu => ({ id, date: t(h, s).getTime(), filId: 'f1', adresse: de, brouillon });
+
+const estTour = (e: Entree<MessageLu>): e is Tour<MessageLu> => e.genre === 'tour';
+// Chaque élément de la chronologie et chaque message lu, à plat, dans l'ordre du rendu.
+function aplatir(es: Entree<MessageLu>[]): string[] {
+  const etape = (x: Etape<MessageLu>): string[] => (x.genre === 'decision' ? [`decision:${x.decision.id}`]
+    : x.genre === 'message' ? [`message:${x.message.id}`]
+    : [`${x.element.genre}:${x.element.id}`, ...(x.message ? [`message:${x.message.id}`] : [])]);
+  return es.flatMap((e) => (estTour(e) ? [...(e.message ? [`message:${e.message.id}`] : []), ...e.etapes.flatMap(etape)] : etape(e)));
+}
+const monotone = (es: Entree<MessageLu>[]) => {
+  const h = heuresDuRail(es).map((d) => d.getTime());
+  return h.every((x, i) => i === 0 || x >= h[i - 1]!);
+};
+
+describe('conversation d\'un dossier', () => {
+  const chrono = [dec(1, 0, 'm1'), envoi(5, 2, 1), ticket(2, 20, 1), dec(2, 50, 'm2'), alerte(8, 52), manuel(7, 70), brouillon(3, 71, 2)];
+
+  it('deux tours : chaque décision avec son message et ses effets ; alerte et envoi manuel dans le tour, à leur heure', () => {
+    const es = conversation(chrono, [msg('m1', -1), msg('m2', 49)]);
+    assert.deepEqual(es.map((e) => e.genre), ['tour', 'tour']);
+    assert.deepEqual(aplatir(es), ['message:m1', 'decision:1', 'envoi:5', 'ticket:2', 'message:m2', 'decision:2', 'alerte:8', 'envoi_manuel:7', 'brouillon:3']);
+  });
+
+  it('aucun élément perdu ni doublé, avec ou sans Gmail, notre réponse rattachée comptée une fois', () => {
+    const lus = [msg('m1', -1), msg('m2', 49), msg('m9', 30), msg('r1', 2, BOITE, 3)];
+    const attendu = [...chrono.map((e) => `${e.genre}:${e.id}`), 'message:m1', 'message:m2', 'message:m9', 'message:r1'].sort();
+    assert.deepEqual(aplatir(conversation(chrono, lus, BOITE)).sort(), attendu);
+    assert.deepEqual(aplatir(conversation(chrono, null)).sort(), chrono.map((e) => `${e.genre}:${e.id}`).sort());
+  });
+
+  it('un message redécidé (relance du flux) : chaque décision suivie de ses propres effets, à leur heure', () => {
+    const es = conversation([dec(1, 0, 'm1'), ticket(2, 1, 1), dec(4, 6, 'm1'), envoi(5, 7, 4)], [msg('m1', -1)]);
+    assert.equal(es.length, 1);
+    const tour = es[0]!;
+    assert.ok(estTour(tour));
+    assert.deepEqual(aplatir(es), ['message:m1', 'decision:1', 'ticket:2', 'decision:4', 'envoi:5']);
+    assert.deepEqual(tour.etapes.map((x) => (x.genre === 'decision' ? x.relance : x.genre === 'element' ? x.origine : null)), [false, null, true, null]);
+    assert.ok(monotone(es));
+  });
+
+  it('un effet de la première décision venu après la relance reste à son heure et nomme sa décision d\'origine', () => {
+    const es = conversation([dec(1, 0, 'm1'), dec(4, 6, 'm1'), envoi(5, 7, 4), ticket(2, 8, 1)], [msg('m1', -1)]);
+    assert.deepEqual(aplatir(es), ['message:m1', 'decision:1', 'decision:4', 'envoi:5', 'ticket:2']);
+    const ticketEtape = (es[0] as Tour<MessageLu>).etapes.at(-1)!;
+    assert.ok(ticketEtape.genre === 'element');
+    assert.deepEqual(ticketEtape.origine, t(0));
+    assert.ok(monotone(es));
+  });
+
+  it('un effet dont la décision n\'est pas lue (rejeu écarté) entre dans le tour qui le précède, à son heure', () => {
+    const es = conversation([dec(1, 0, 'm1'), envoi(6, 10, 99)], null);
+    assert.equal(es.length, 1);
+    const x = (es[0] as Tour<MessageLu>).etapes[1]!;
+    assert.ok(x.genre === 'element' && !x.rattache && x.element.id === 6);
+  });
+
+  it('le message reçu porte son heure Gmail ; l\'équipe qui répond dans Gmail avant la décision reste entre les deux (8 h, 9 h, 10 h)', () => {
+    const es = conversation([dec(1, 10, 'm1')], [msg('m1', 8), msg('e1', 9, BOITE)], BOITE);
+    assert.equal(es.length, 1);
+    const tour = es[0] as Tour<MessageLu>;
+    assert.deepEqual(tour.recu, t(8));
+    assert.deepEqual(aplatir(es), ['message:m1', 'message:e1', 'decision:1']);
+    assert.deepEqual(heuresDuRail(es), [t(8), t(9), t(10)]);
+  });
+
+  it('sans Gmail, le message reçu n\'a pas d\'heure : le rail commence à la décision', () => {
+    const es = conversation([dec(1, 10, 'm1')], null);
+    assert.equal((es[0] as Tour<MessageLu>).recu, null);
+    assert.deepEqual(heuresDuRail(es), [t(10)]);
+  });
+
+  it('le message de la boîte SAV est rattaché à l\'envoi le plus proche du même fil, même écrit 2 s avant l\'heure notée en base', () => {
+    const chronoEnvoi = [dec(1, 20, 'm1'), envoi(5, 22, 1), ticket(1, 43, 1), dec(2, 91, 'm3', 'exception', true)];
+    const lus = [msg('m1', 19), { ...msg('r1', 21), date: t(22).getTime() - 2000, adresse: 'SAV@example.test' }, msg('m3', 90)];
+    const es = conversation(chronoEnvoi, lus, BOITE);
+    assert.deepEqual(aplatir(es), ['message:m1', 'decision:1', 'envoi:5', 'message:r1', 'ticket:1', 'message:m3', 'decision:2']);
+    const reponse = (es[0] as Tour<MessageLu>).etapes.find((x) => x.genre === 'element' && x.element.genre === 'envoi');
+    assert.equal(reponse?.genre === 'element' ? reponse.message?.id : null, 'r1');
+    assert.ok(monotone(es));
+  });
+
+  it('un message de l\'équipe envoyé (envoi manuel) reçoit aussi son corps ; un brouillon de la boîte ne se rattache jamais', () => {
+    const c = [dec(2, 50, 'm2'), manuel(7, 70, 'envoye')];
+    const es = conversation(c, [msg('m2', 49), msg('b1', 69, BOITE, 0, true), msg('r2', 70, BOITE, 1)], BOITE);
+    assert.deepEqual(aplatir(es), ['message:m2', 'decision:2', 'message:b1', 'envoi_manuel:7', 'message:r2']);
+    const e = (es[0] as Tour<MessageLu>).etapes.find((x) => x.genre === 'element');
+    assert.equal(e?.genre === 'element' ? e.message?.id : null, 'r2');
+  });
+
+  it('heures du rail jamais en recul, sur un dossier complet', () => {
+    const c = [...chrono, envoi(9, 3, 1)];
+    assert.ok(monotone(conversation(c, [msg('m1', -1), msg('m2', 49), msg('r1', 3, BOITE), msg('x', 60, BOITE)], BOITE)));
+    assert.ok(monotone(conversation(c, null)));
+  });
+});
+
+describe('message sans décision', () => {
+  it('un brouillon de la boîte SAV n\'est jamais lu comme envoyé', () => {
+    assert.deepEqual(libelleMessageSeul({ adresse: BOITE, brouillon: true }, BOITE), { noeud: 'systeme', libelle: 'Brouillon Gmail, non envoyé' });
+    assert.equal(libelleMessageSeul({ adresse: BOITE, brouillon: false }, BOITE).noeud, 'humain');
+    assert.equal(libelleMessageSeul({ adresse: 'cliente@example.test', brouillon: false }, BOITE).noeud, 'message');
+  });
+});
+
+describe('exception à traiter', () => {
+  it('dernière décision en exception sans envoi après : à traiter, urgente si la décision l\'est', () => {
+    assert.deepEqual(exceptionATraiter([dec(1, 0, 'm1'), envoi(5, 1, 1), dec(2, 5, 'm2', 'exception', true)]), { le: t(5), urgente: true });
+    assert.equal(exceptionATraiter([dec(2, 5, 'm2', 'exception'), manuel(7, 6)]), null);
+    assert.deepEqual(exceptionATraiter([dec(2, 5, 'm2', 'exception'), manuel(7, 6, 'annule')]), { le: t(5), urgente: false });
+    assert.equal(exceptionATraiter([dec(2, 5, 'm2')]), null);
+  });
+});
+
+describe('aperçu d\'un message', () => {
+  it('sans ligne vide ni formule d\'appel en tête', () => {
+    assert.equal(apercuMessage('Bonjour,\n\nJ\'ai passé la commande 15400.\n\nPouvez-vous vérifier ?\nMerci'), 'J\'ai passé la commande 15400.\nPouvez-vous vérifier ?\nMerci');
+    assert.equal(apercuMessage('Bonjour Madame Exemple,\n\nOù est mon colis ?'), 'Où est mon colis ?');
+    assert.equal(apercuMessage('Bonjour, où est mon colis 15400 ? Il devait arriver hier.'), 'Bonjour, où est mon colis 15400 ? Il devait arriver hier.');
+    assert.equal(estLong('Bonjour,\n\na\nb\nc\nd'), false);
+    assert.equal(estLong('a\nb\nc\nd\ne'), true);
+  });
+});

@@ -1,7 +1,19 @@
 /* Réglages (docs/design.md §7) : bouton destructif (arrêt, ouverture d'un disjoncteur) en error-deep, toujours après une confirmation qui
    nomme l'effet ; formulaires empilés ; cibles de 44 px sur téléphone. */
-.rg-cartes { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.rg-cartes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rg-sous { display: grid; gap: var(--e-2); margin-top: var(--e-2); padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+/* Cinq flux : la dernière carte prend la place restante de sa rangée (jamais de trou), quel que soit le nombre de colonnes. */
 .rg-flux { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--e-4); }
+.rg-flux > :last-child:nth-child(3n + 2) { grid-column: span 2; }
+/* Quatre réglages du service sur quatre colonnes à partir de 1280 px (236 px au moins), deux en dessous. */
+@media (max-width: 1279px) {
+  .rg-cartes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1099px) {
+  .rg-flux { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rg-flux > :last-child:nth-child(3n + 2) { grid-column: auto; }
+  .rg-flux > :last-child:nth-child(2n + 1) { grid-column: span 2; }
+}
 .rg-flux-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-2); }
 .rg-form { display: grid; gap: var(--e-3); padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
 .carte.rg-form { border-top: 0; padding-top: var(--e-4); }
@@ -21,6 +33,7 @@
 
 @media (max-width: 600px) {
   .rg-flux, .rg-cartes { grid-template-columns: minmax(0, 1fr); }
+  .rg-flux > :last-child:nth-child(n) { grid-column: auto; }
   .rg-case { min-height: 44px; align-items: center; }
   .rg-case input { width: 20px; height: 20px; margin: 0; }
   .rg-form .champ { min-height: 44px; }

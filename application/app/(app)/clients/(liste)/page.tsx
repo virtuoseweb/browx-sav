@@ -4,7 +4,8 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import 'server-only';
-import { Section, SourceIndisponible, Squelette, Tags, dateParis, empreinteCourte, formaterMontant, hrefClient, hrefClientShopify, hrefCommande } from '../../../../components/crm.tsx';
+import { Tags, empreinteCourte, formaterMontant, hrefClient, hrefClientShopify, hrefCommande } from '../../../../components/crm.tsx';
+import { EnTete, EtatVide, Section, SourceIndisponible, SqueletteTableau, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { Recherche } from '../../../../components/recherche.tsx';
 import { base } from '../../../../lib/base.ts';
 import { lireClientsShopify, lireNomsClients } from '../../../../lib/lecture-directe.ts';
@@ -23,13 +24,13 @@ type Parametres = { vue?: string | string[]; apres?: string | string[] };
 const un = (v: string | string[] | undefined): string => (typeof v === 'string' ? v : '');
 
 function Dossiers({ r }: { r: ResumeClient | undefined }) {
-  if (r === undefined) return <span className="secondaire">aucun</span>;
+  if (r === undefined) return <Vide>aucun</Vide>;
   return <span className="code">{r.ouverts} ouvert{r.ouverts > 1 ? 's' : ''} / {r.dossiers}</span>;
 }
 
 function DernierDossier({ r }: { r: ResumeClient | undefined }) {
-  if (r === undefined) return <span className="secondaire">aucun</span>;
-  return <span className="crm-liens"><Link href={`/dossiers/${r.dernierDossierId}`} className="code crm-fort">n° {r.dernierDossierId}</Link><span className="code secondaire">{dateParis(r.dernier)}</span></span>;
+  if (r === undefined) return <Vide>aucun</Vide>;
+  return <span className="rangee"><Link href={`/dossiers/${r.dernierDossierId}`} className="code fort">n°&nbsp;{r.dernierDossierId}</Link><span className="code secondaire">{dateParis(r.dernier)}</span></span>;
 }
 
 async function ListeShopify({ apres }: { apres: string | null }) {
@@ -38,7 +39,7 @@ async function ListeShopify({ apres }: { apres: string | null }) {
     return (
       <>
         <SourceIndisponible source="Shopify" lecture={lecture} />
-        <p className="secondaire crm-liste-note">La liste des clients de la base reste lisible, par empreinte.</p>
+        <p className="secondaire marge-nulle">La liste des clients de la base reste lisible, par empreinte.</p>
         <ListeBase clients={await clientsBase()} noms={null} />
       </>
     );
@@ -46,12 +47,12 @@ async function ListeShopify({ apres }: { apres: string | null }) {
   const { clients, suivant } = lecture.valeur;
   const maintenant = new Date();
   const resumes = await resumeParEmpreintes(lecteurSql(base().db), clients.flatMap((c) => (c.empreinte === null ? [] : [c.empreinte])), maintenant);
-  if (clients.length === 0) return <div className="etat-vide"><p>Aucun client dans Shopify.</p></div>;
+  if (clients.length === 0) return <EtatVide variante="ligne">Aucun client dans Shopify.</EtatVide>;
   return (
     <>
-      <div className="tableau-cadre crm-cadre">
-        <table className="crm-table" data-source="shopify">
-          <caption className="crm-invisible">Clients Shopify, les plus récemment modifiés d&apos;abord</caption>
+      <div className="tableau-cadre">
+        <table className="empilable compacte" data-source="shopify">
+          <caption className="masque">Clients Shopify, les plus récemment modifiés d&apos;abord</caption>
           <thead>
             <tr>
               <th>Client</th><th className="nombre">Commandes</th><th className="nombre">Dépensé</th><th>Tags</th>
@@ -63,17 +64,17 @@ async function ListeShopify({ apres }: { apres: string | null }) {
               const r = c.empreinte === null ? undefined : resumes.get(c.empreinte);
               return (
                 <tr key={c.id} data-client={c.id}>
-                  <td data-label="Client">
-                    <span className="crm-nom"><Link href={hrefClientShopify(c.id)} className="crm-fort">{c.nom ?? 'sans nom'}</Link><span className="code">{c.id}</span></span>
+                  <td data-libelle="Client" data-rang="1" className="td-souple">
+                    <span className="rangee"><Link href={hrefClientShopify(c.id)} className="fort">{c.nom ?? 'sans nom'}</Link><span className="code secondaire">{c.id}</span></span>
                   </td>
-                  <td data-label="Commandes" className="nombre">{c.commandes ?? 'inconnu'}</td>
-                  <td data-label="Dépensé" className="nombre">{c.depense === null ? 'inconnu' : formaterMontant(c.depense.montant, c.depense.devise)}</td>
-                  <td data-label="Tags"><Tags tags={c.tags} /></td>
-                  <td data-label="Dossiers SAV"><Dossiers r={r} /></td>
-                  <td data-label="Dernier dossier"><DernierDossier r={r} /></td>
-                  <td data-label="Dernière commande">
-                    {c.derniereCommande === null ? <span className="secondaire">aucune</span>
-                      : <span className="crm-liens"><Link href={hrefCommande(c.derniereCommande.numero)} className="code">{c.derniereCommande.numero}</Link><span className="code secondaire">{dateParis(new Date(c.derniereCommande.creeeLe))}</span></span>}
+                  <td data-libelle="Commandes" data-rang="2" className="nombre">{c.commandes ?? <Vide>inconnu</Vide>}</td>
+                  <td data-libelle="Dépensé" data-rang="2" className="nombre">{c.depense === null ? <Vide>inconnu</Vide> : formaterMontant(c.depense.montant, c.depense.devise)}</td>
+                  <td data-libelle="Tags" data-rang="3"><Tags tags={c.tags} /></td>
+                  <td data-libelle="Dossiers SAV" data-rang="2" className="td-court"><Dossiers r={r} /></td>
+                  <td data-libelle="Dernier dossier" data-rang="2"><DernierDossier r={r} /></td>
+                  <td data-libelle="Dernière commande" data-rang="1">
+                    {c.derniereCommande === null ? <Vide>aucune</Vide>
+                      : <span className="rangee"><Link href={hrefCommande(c.derniereCommande.numero)} className="code">{c.derniereCommande.numero}</Link><span className="code secondaire">{dateParis(new Date(c.derniereCommande.creeeLe))}</span></span>}
                   </td>
                 </tr>
               );
@@ -82,7 +83,7 @@ async function ListeShopify({ apres }: { apres: string | null }) {
         </table>
       </div>
       {(apres !== null || suivant !== null) && (
-        <nav className="crm-pagination" aria-label="Pages de la liste">
+        <nav className="pagination" aria-label="Pages de la liste">
           {apres !== null && <Link className="bouton bouton-secondaire" href="/clients">Première page</Link>}
           {suivant !== null && <Link className="bouton bouton-secondaire" href={`/clients?apres=${encodeURIComponent(suivant)}`}>Page suivante</Link>}
         </nav>
@@ -95,25 +96,26 @@ async function ListeShopify({ apres }: { apres: string | null }) {
 const clientsBase = (): Promise<ClientActif[]> => lecteurSql(base().db).derniersClients(new Date(), NB_CLIENTS);
 
 function ListeBase({ clients, noms }: { clients: ClientActif[]; noms: Record<string, NomDeClient> | null }) {
-  if (clients.length === 0) return <div className="etat-vide"><p>Aucun client : aucun dossier n&apos;a encore de demandeur connu.</p></div>;
+  if (clients.length === 0) return <EtatVide variante="ligne">Aucun client : aucun dossier n&apos;a encore de demandeur connu.</EtatVide>;
   return (
-    <div className="tableau-cadre crm-cadre">
-      <table className="crm-table" data-source="base">
+    <div className="tableau-cadre">
+      <table className="empilable" data-source="base">
+        <caption className="masque">Clients avec au moins un dossier SAV, le dernier message d&apos;abord</caption>
         <thead><tr><th>Client</th><th className="nombre">Dossiers</th><th className="nombre">Ouverts</th><th>Dernier message</th></tr></thead>
         <tbody>
           {clients.map((c) => {
             const n = noms?.[c.empreinte];
             return (
               <tr key={c.empreinte} data-client={c.empreinte}>
-                <td data-label="Client">
-                  <span className="crm-nom">
-                    {n?.nom ? <span className="crm-fort">{n.nom}</span> : null}
-                    <Link href={hrefClient(c.empreinte)} className={n?.nom ? 'code' : 'code crm-fort'}>{empreinteCourte(c.empreinte)}</Link>
+                <td data-libelle="Client">
+                  <span className="rangee">
+                    {n?.nom ? <span className="fort">{n.nom}</span> : null}
+                    <Link href={hrefClient(c.empreinte)} className={n?.nom ? 'code secondaire' : 'code fort'} title={c.empreinte}>{empreinteCourte(c.empreinte)}</Link>
                   </span>
                 </td>
-                <td data-label="Dossiers" className="nombre">{c.dossiers}</td>
-                <td data-label="Ouverts" className="nombre">{c.ouverts}</td>
-                <td data-label="Dernier message" className="code">{dateParis(c.dernier)}</td>
+                <td data-libelle="Dossiers" className="nombre">{c.dossiers}</td>
+                <td data-libelle="Ouverts" className="nombre">{c.ouverts}</td>
+                <td data-libelle="Dernier message" className="code">{dateParis(c.dernier)}</td>
               </tr>
             );
           })}
@@ -147,12 +149,7 @@ export default async function Clients({ searchParams }: { searchParams: Promise<
   const apres = CURSEUR.test(curseur) ? curseur : null;
   return (
     <>
-      <header className="entete-page">
-        <h1 className="display-md">Clients</h1>
-        <p className="secondaire crm-sans-marge">
-          La fiche client Shopify tient lieu de CRM : nom, commandes, dossiers SAV de toutes ses adresses. La recherche part en POST ; rien de personnel n&apos;est gardé.
-        </p>
-      </header>
+      <EnTete titre="Clients" phrase="La fiche client Shopify tient lieu de CRM : nom, commandes, dossiers SAV de toutes ses adresses. Rien de personnel n'est gardé." />
       <Recherche variante="page" />
       <nav className="onglets" aria-label="Vue des clients">
         <Link href="/clients" className="onglet" aria-current={avecDossier ? undefined : 'page'}>Clients Shopify</Link>
@@ -160,11 +157,11 @@ export default async function Clients({ searchParams }: { searchParams: Promise<
       </nav>
       {avecDossier ? (
         <Section titre="Clients avec un dossier SAV" id="titre-clients">
-          <Suspense fallback={<Squelette lignes={6} libelle="Lecture des clients" />}><ListeAvecDossier /></Suspense>
+          <Suspense fallback={<SqueletteTableau lignes={6} libelle="Lecture des clients" />}><ListeAvecDossier /></Suspense>
         </Section>
       ) : (
-        <Section titre="Clients Shopify" id="titre-clients" action={<span className="code secondaire">lu en direct</span>}>
-          <Suspense key={apres ?? 'debut'} fallback={<Squelette lignes={6} libelle="Lecture de Shopify" />}><ListeShopify apres={apres} /></Suspense>
+        <Section titre="Clients Shopify" id="titre-clients" action={<span className="secondaire">lu en direct</span>}>
+          <Suspense key={apres ?? 'debut'} fallback={<SqueletteTableau lignes={6} libelle="Lecture de Shopify" />}><ListeShopify apres={apres} /></Suspense>
         </Section>
       )}
     </>

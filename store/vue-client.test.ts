@@ -34,7 +34,7 @@ class Memoire implements DepotDossiers, LecteurClient {
   tickets: LigneTicket[] = [];
   alertes: LigneAlerte[] = [];
   private suivant = 1;
-  private suivantDecision = 1;
+  suivantDecision = 1; // réglable par un test (ids de décision distincts des ids de dossier)
 
   // DepotDossiers
   async cloreInactifs(maintenant: Date) {
@@ -121,8 +121,8 @@ describe('un client à deux commandes et trois dossiers, reconstitué', () => {
     const d1 = await m.decider({ fil: 'f1', commande: '#15400', flux: 'flux_1', le: t(0) }); // suivi de #15400
     await m.decider({ fil: 'f2', commande: '#15401', flux: 'flux_1', le: t(1) }); // suivi de #15401
     const d3 = await m.decider({ fil: 'f3', commande: '#15400', flux: 'flux_4', le: t(2), route: 'flux_4_C', motif: 'livre_non_recu' }); // livré non reçu sur #15400
-    m.envois.push({ id: 1, dossierId: d1, filId: 'f1', codeMessage: 'T1', modele: 'client-colisee-en-attente', statut: 'envoye', detail: null, commande: '#15400', creeLe: t(0, 2), envoyeLe: t(0, 3) });
-    m.tickets.push({ id: 1, dossierId: d3, commande: '#15400', codeAction: 'F3', statut: 'cree', detail: null, ticketFuturlog: '106700', creeLe: t(2, 1) });
+    m.envois.push({ id: 1, dossierId: d1, decisionId: 1, filId: 'f1', codeMessage: 'T1', modele: 'client-colisee-en-attente', statut: 'envoye', detail: null, commande: '#15400', creeLe: t(0, 2), envoyeLe: t(0, 3) });
+    m.tickets.push({ id: 1, dossierId: d3, decisionId: 1, commande: '#15400', codeAction: 'F3', statut: 'cree', detail: null, ticketFuturlog: '106700', creeLe: t(2, 1) });
     return { m, d1, d3 };
   }
 
@@ -145,8 +145,8 @@ describe('un client à deux commandes et trois dossiers, reconstitué', () => {
   it('les commandes citées viennent aussi des n° extraits des décisions, des envois et des tickets, sans doublon', async () => {
     const m = new Memoire();
     const id = await m.decider({ fil: 'f1', commande: '#1', flux: 'flux_1', le: t(0), extraits: ['#1', '#2'] });
-    m.envois.push({ id: 1, dossierId: id, filId: 'f1', codeMessage: 'T1', modele: 'x', statut: 'planifie', detail: null, commande: '#3', creeLe: t(0), envoyeLe: null });
-    m.tickets.push({ id: 1, dossierId: id, commande: '#4', codeAction: 'F1', statut: 'prevu', detail: null, ticketFuturlog: null, creeLe: t(0) });
+    m.envois.push({ id: 1, dossierId: id, decisionId: 1, filId: 'f1', codeMessage: 'T1', modele: 'x', statut: 'planifie', detail: null, commande: '#3', creeLe: t(0), envoyeLe: null });
+    m.tickets.push({ id: 1, dossierId: id, decisionId: 1, commande: '#4', codeAction: 'F1', statut: 'prevu', detail: null, ticketFuturlog: null, creeLe: t(0) });
     const [d] = await clientParEmpreinte(m, CLIENTE);
     assert.deepEqual(d!.commandes, ['#1', '#2', '#3', '#4']);
   });
@@ -278,7 +278,7 @@ describe('recherche de la barre du haut : adresse, n° de commande, n° de ticke
     const d3 = await m.decider({ fil: 'f3', commande: '#15400', flux: 'flux_4', le: t(2), route: 'flux_4_C', motif: 'livre_non_recu' });
     const autre = hacherDemandeur('autre@exemple.test')!;
     const d4 = await m.decider({ fil: 'f4', commande: '#15400', flux: 'flux_1', le: t(3), hache: autre }); // même commande, autre demandeur
-    m.tickets.push({ id: 1, dossierId: d3, commande: '#15400', codeAction: 'F3', statut: 'cree', detail: null, ticketFuturlog: '106700', creeLe: t(2, 1) });
+    m.tickets.push({ id: 1, dossierId: d3, decisionId: 1, commande: '#15400', codeAction: 'F3', statut: 'cree', detail: null, ticketFuturlog: '106700', creeLe: t(2, 1) });
     return { m, d1, d3, d4, autre };
   }
 
@@ -338,7 +338,7 @@ describe('recherche de la barre du haut : adresse, n° de commande, n° de ticke
 
   it('un dossier trouvé par la commande et par le ticket n\'apparaît qu\'une fois', async () => {
     const { m, d1 } = await scenario();
-    m.tickets.push({ id: 2, dossierId: d1, commande: '#15400', codeAction: 'F1', statut: 'cree', detail: null, ticketFuturlog: '15400', creeLe: t(0, 4) });
+    m.tickets.push({ id: 2, dossierId: d1, decisionId: 1, commande: '#15400', codeAction: 'F1', statut: 'cree', detail: null, ticketFuturlog: '15400', creeLe: t(0, 4) });
     const r = await rechercher(m, '15400');
     assert.equal(r.ticket, '15400');
     assert.deepEqual(r.dossiers.map((d) => d.id), [4, 3, 1]);
@@ -401,16 +401,24 @@ describe('liste des dossiers et derniers clients', () => {
 describe('chronologie d\'un dossier', () => {
   it('décisions (intentions A et B, route, motif, modèle), envois, brouillons, tickets et alertes du flux, dans l\'ordre du temps', async () => {
     const m = new Memoire();
+    m.suivantDecision = 7; // id de décision distinct de l'id du dossier (1) : une lecture qui confondrait les deux échoue
     const id = await m.decider({ fil: 'f1', commande: '#15400', flux: 'flux_1', le: t(0), intentionA: 'suivi_colis', intentionB: 'livre_non_recu' });
-    m.envois.push({ id: 5, dossierId: id, filId: 'f1', codeMessage: 'T1', modele: 'client-colisee-en-attente', statut: 'envoye', detail: null, commande: '#15400', creeLe: t(0, 1), envoyeLe: t(1) });
-    m.brouillons.push({ id: 3, dossierId: id, filId: 'f1', codeMessage: 'T1', modele: 'client-colisee-en-attente', statut: 'cree', detail: null, creeLe: t(0, 2) });
-    m.tickets.push({ id: 2, dossierId: id, commande: '#15400', codeAction: 'F1', statut: 'cree', detail: null, ticketFuturlog: '106700', creeLe: t(0, 3) });
+    assert.equal(id, 1);
+    m.envois.push({ id: 5, dossierId: id, decisionId: 7, filId: 'f1', codeMessage: 'T1', modele: 'client-colisee-en-attente', statut: 'envoye', detail: null, commande: '#15400', creeLe: t(0, 1), envoyeLe: t(1) });
+    m.brouillons.push({ id: 3, dossierId: id, decisionId: 7, filId: 'f1', codeMessage: 'T1', modele: 'client-colisee-en-attente', statut: 'cree', detail: null, creeLe: t(0, 2) });
+    m.tickets.push({ id: 2, dossierId: id, decisionId: 7, commande: '#15400', codeAction: 'F1', statut: 'cree', detail: null, ticketFuturlog: '106700', creeLe: t(0, 3) });
     m.alertes.push({ id: 8, type: 'disjoncteur_ouvert', flux: 'flux_1', detail: 'desaccord_ab 4/6 > 25 % sur 3 j', creeLe: t(0, 4) });
     m.alertes.push({ id: 9, type: 'disjoncteur_ouvert', flux: 'flux_4', detail: 'autre flux', creeLe: t(0, 4) });
     m.alertes.push({ id: 10, type: 'passage_manquant', flux: null, detail: 'globale', creeLe: t(0, 4) });
     m.alertes.push({ id: 11, type: 'disjoncteur_ouvert', flux: 'flux_1', detail: 'avant le dossier', creeLe: t(-1) });
+    m.manuels.push({ id: 7, dossierId: id, filId: 'f1', messageGmail: 'm1', auteur: 'equipe@example.test', statut: 'annule', detail: null, annulePar: 'equipe@example.test', creeLe: t(1, 1), envoyeLe: null });
     const vue = (await dossier(m, id))!;
-    assert.deepEqual(vue.chronologie.map((e) => [e.genre, e.id]), [['decision', 1], ['brouillon', 3], ['ticket', 2], ['alerte', 8], ['envoi', 5]]);
+    assert.deepEqual(vue.chronologie.map((e) => [e.genre, e.id]), [['decision', 7], ['brouillon', 3], ['ticket', 2], ['alerte', 8], ['envoi', 5], ['envoi_manuel', 7]]);
+    // Lot L8b : chaque effet porte sa décision (tour de la conversation), l'envoi manuel le message de la cliente auquel il répond.
+    assert.deepEqual(vue.chronologie.flatMap((e) => ('decisionId' in e ? [[e.genre, e.decisionId]] : [])), [['brouillon', 7], ['ticket', 7], ['envoi', 7]]);
+    const manuel = vue.chronologie.at(-1)!;
+    assert.ok(manuel.genre === 'envoi_manuel' && manuel.messageGmail === 'm1');
+    assert.equal((vue.chronologie[0] as { messageGmail?: string }).messageGmail, 'm7');
     const decision = vue.chronologie[0]!;
     assert.ok(decision.genre === 'decision');
     assert.deepEqual([decision.intentionA, decision.intentionB, decision.route, decision.motif, decision.modele], ['suivi_colis', 'livre_non_recu', 'flux_1_A2', 'colisee_en_attente', 'client-colisee-en-attente']);
@@ -491,6 +499,15 @@ describe('lecteur réel : requêtes de lecture seule', () => {
   it('envois et tickets : par dossier', () => {
     assert.match(requeteEnvoisDes(db, [4]).toSQL().sql, /from "envois" where "envois"\."dossier_id" in \(\$1\)/);
     assert.match(requeteTicketsDes(db, [4]).toSQL().sql, /from "tickets" where "tickets"\."dossier_id" in \(\$1\)/);
+  });
+
+  it('effets et envois manuels : la décision de chaque effet et le message auquel répond l\'envoi manuel (lot L8b), lectures seules', () => {
+    assert.match(requeteEnvoisDes(db, [4]).toSQL().sql, /^select "id", "dossier_id", "decision_id", /);
+    assert.match(requeteTicketsDes(db, [4]).toSQL().sql, /^select "id", "dossier_id", "decision_id", /);
+    assert.match(requeteBrouillonsDes(db, [4]).toSQL().sql, /^select "brouillons"\."id", "decisions"\."dossier_id", "brouillons"\."decision_id", /);
+    const manuels = requeteEnvoisManuelsDes(db, [4]).toSQL().sql;
+    assert.match(manuels, /^select "id", "dossier_id", "fil_id", "message_gmail", "auteur", /);
+    assert.doesNotMatch(manuels, /empreinte|"message_id"|demandeur_hache|brouillon_id|texte/);
   });
 
   it('alertes du flux : sur la vie du dossier, borne haute seulement si le dossier est clos', () => {

@@ -5,9 +5,10 @@ import { describe, it } from 'node:test';
 import { MOTIFS_DU_GRAPHE, NOEUDS } from '../../core/route/graphe.ts';
 import type { Branche } from '../../core/route/graphe.ts';
 import { INTENTIONS, ROUTES } from '../../core/route/types.ts';
-import { ETATS_FIL, STATUTS_BROUILLON, STATUTS_ENVOI, STATUTS_ENVOI_MANUEL, STATUTS_TICKET, TYPES_ALERTE } from '../../store/schema.ts';
+import { ETATS_FIL, STATUTS_BROUILLON, STATUTS_CAMPAGNE, STATUTS_ENVOI, STATUTS_ENVOI_MANUEL, STATUTS_TICKET, TYPES_ALERTE, TYPES_CAMPAGNE } from '../../store/schema.ts';
 import {
-  LIBELLE_INTENTION, LIBELLE_ROUTE, MOTIFS_LIBELLES, STATUTS, libelleFlux, libelleIntention, libelleMotif, libelleReponse, minusculeInitiale, statut,
+  LIBELLE_INTENTION, LIBELLE_ROUTE, MOTIFS_LIBELLES, STATUTS, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleIntention, libelleMotif, libelleReponse,
+  minusculeInitiale, statut,
 } from './libelles.ts';
 
 const lisible = (t: string) => t.length > 0 && t.length <= 60 && !/[_]/.test(t) && !/\s$/.test(t) && !/\.$/.test(t);
@@ -82,7 +83,10 @@ describe('libellés du routeur', () => {
 
 describe('statuts par entité', () => {
   it('chaque valeur du schéma a son libellé et sa famille', () => {
-    const attendu = { envoi: STATUTS_ENVOI, brouillon: STATUTS_BROUILLON, ticket: STATUTS_TICKET, envoiManuel: STATUTS_ENVOI_MANUEL, dossier: ETATS_FIL, alerte: TYPES_ALERTE };
+    const attendu = {
+      envoi: STATUTS_ENVOI, brouillon: STATUTS_BROUILLON, ticket: STATUTS_TICKET, envoiManuel: STATUTS_ENVOI_MANUEL, dossier: ETATS_FIL, alerte: TYPES_ALERTE,
+      campagne: STATUTS_CAMPAGNE,
+    };
     for (const [entite, valeurs] of Object.entries(attendu)) {
       assert.deepEqual(Object.keys(STATUTS[entite as keyof typeof STATUTS]).sort(), [...valeurs].sort(), entite);
       for (const v of valeurs) assert.ok(lisible(statut(entite as keyof typeof STATUTS, v).libelle), `${entite}.${v}`);
@@ -92,5 +96,35 @@ describe('statuts par entité', () => {
   it('HUMAIN se lit « pris par l\'équipe » ; une valeur inconnue garde son code, en famille ombre', () => {
     assert.equal(statut('dossier', 'HUMAIN').libelle, 'pris par l\'équipe');
     assert.deepEqual(statut('envoi', 'inconnu'), { libelle: 'inconnu', famille: 'etat-ombre' });
+  });
+
+  it('le même code se lit selon l\'entité : « cree » est un brouillon prêt ou un ticket créé', () => {
+    assert.equal(statut('brouillon', 'cree').libelle, 'brouillon prêt');
+    assert.equal(statut('ticket', 'cree').libelle, 'créé');
+    assert.equal(statut('envoi', 'envoye').libelle, 'envoyé');
+    assert.equal(statut('envoiManuel', 'planifie').libelle, 'planifié');
+  });
+});
+
+describe('campagnes', () => {
+  it('chaque type a son libellé', () => {
+    assert.deepEqual(Object.keys(TYPE_CAMPAGNE).sort(), [...TYPES_CAMPAGNE].sort());
+    for (const t of Object.values(TYPE_CAMPAGNE)) assert.ok(lisible(t), t);
+  });
+
+  it('issue d\'une cible : connues et familles de préfixe en clair, le reste garde son code (jamais un libellé deviné)', () => {
+    assert.deepEqual(issueCampagne(null), { libelle: 'à traiter', famille: 'etat-ombre' });
+    assert.deepEqual(issueCampagne('a_traiter'), issueCampagne(null));
+    assert.deepEqual(issueCampagne('decide_exception'), { libelle: 'décidé : exception', famille: 'etat-attention' });
+    assert.deepEqual(issueCampagne('decide_flux_1_A2'), { libelle: 'décidé : suivi de colis', famille: 'etat-envoi' });
+    assert.equal(issueCampagne('relance_refusee_reponse_deja_partie').libelle, 'relance refusée');
+    assert.equal(issueCampagne('refus_arret_actif').famille, 'etat-echec');
+    assert.equal(issueCampagne('manuel_envoye').libelle, 'message envoyé');
+    // Chaque issue que produit lib/campagnes.ts (`manuel_${statut}`) a son libellé ; l'incertaine porte le nom de l'envoi manuel.
+    for (const st of STATUTS_ENVOI_MANUEL) assert.ok(lisible(issueCampagne(`manuel_${st}`).libelle), st);
+    assert.equal(issueCampagne('manuel_ambigu').libelle, statut('envoiManuel', 'ambigu').libelle);
+    assert.equal(statut('envoiManuel', 'ambigu').libelle, 'issue incertaine');
+    assert.equal(issueCampagne('manuel_envoi_refuse').libelle, 'manuel_envoi_refuse'); // motif d'exception, jamais une issue de cible
+    assert.equal(issueCampagne('toString').libelle, 'toString');
   });
 });

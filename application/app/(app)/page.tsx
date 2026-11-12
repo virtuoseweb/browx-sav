@@ -11,7 +11,7 @@ import {
 } from '../../lib/affichage.tsx';
 import { libelleReponse } from '../../lib/libelles.ts';
 import {
-  jourDeParis, requeteComptesAlertes, requeteComptesEnvois, requeteComptesExceptions, requeteDecisionsParRoute, requetePassages,
+  dossiersOuverts, jourDeParis, requeteComptesAlertes, requeteComptesEnvois, requeteComptesExceptions, requeteDecisionsParRoute, requetePassages,
   requetePassagesEntre,
 } from '../../../store/tableau.ts';
 
@@ -38,9 +38,9 @@ async function Synthese() {
   const { debut, fin } = jourDeParis(maintenant);
   const depuis7 = new Date(maintenant.getTime() - 7 * JOUR_MS);
   // Une connexion (lib/base.ts) : les lectures passent l'une après l'autre, Promise.all n'y change rien mais garde le code court.
-  const [duJour, [dernier], parRoute, [exceptions], [envoisLus], [alertesLues]] = await Promise.all([
+  const [duJour, [dernier], parRoute, [exceptions], [envoisLus], [alertesLues], ouverts] = await Promise.all([
     requetePassagesEntre(db, debut, fin, true), requetePassages(db, null, 1, true), requeteDecisionsParRoute(db, debut, fin), requeteComptesExceptions(db, depuis7),
-    requeteComptesEnvois(db, debut, fin), requeteComptesAlertes(db),
+    requeteComptesEnvois(db, debut, fin), requeteComptesAlertes(db), dossiersOuverts(db, maintenant),
   ]);
   const decisionsDuJour = parRoute.reduce((t, x) => t + x.n, 0);
   const parStatut = (st: string) => duJour.filter((p) => p.statut === st).length;
@@ -83,6 +83,11 @@ async function Synthese() {
           <li>
             <Link href="/alertes?etat=non_acquittees">Alertes non acquittées</Link>
             <span className="nombre" data-mesure="alertes-non-acquittees">{alertes}</span>
+          </li>
+          {/* Hors du total : un dossier ouvert n'est pas une exception, il attend la cliente ou le passage. */}
+          <li className="liste-comptes-separee">
+            <Link href="/dossiers?etat=ouverts">Dossiers ouverts</Link>
+            <span className="nombre" data-mesure="dossiers-ouverts">{ouverts}</span>
           </li>
         </ul>
       </Carte>

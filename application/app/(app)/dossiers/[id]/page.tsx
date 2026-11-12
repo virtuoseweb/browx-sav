@@ -1,17 +1,28 @@
-// Dossier (docs/application.md §3) : la chronologie de la base s'affiche tout de suite (décisions avec intentions A et B, route, motif,
-// modèle ; envois ; brouillons ; tickets ; alertes du flux), avec l'état Futurlog de ses commandes vu par le passage (base) ; les messages
-// du fil sont lus en direct dans Gmail, en flux (Suspense), sans rien écrire en base (métadonnées seules). Pas de loading.tsx sur ce segment
-// ni au-dessus (la liste a le sien dans le groupe (liste)) : un notFound() venu après le début du flux part avec un statut 200 ; la partie
-// base est rapide, la partie lente en Suspense.
+// Dossier (docs/application.md §3, docs/design.md §7) lu comme une conversation : un tour par message reçu (lib/conversation.ts), avec sa
+// classification A et B, sa décision et ses effets (réponse, brouillon, ticket) ; alertes du flux et actions de l'équipe (envoi manuel,
+// campagne) au rang du rail, à leur heure. Tout vient de la base et s'affiche tout de suite ; le corps des messages est lu en direct dans
+// Gmail (une lecture pour tout le dossier, sans rien écrire en base) et arrive sur son nœud, en flux (Suspense). Répondre et Relancer le
+// flux ferment la conversation, comme un fil d'e-mail ; le bouton Répondre de l'en-tête y mène. Panneau latéral : client, commandes, flux,
+// dates, état Futurlog vu par le passage. Pas de loading.tsx sur ce segment ni au-dessus (la liste a le sien dans le groupe (liste)) : un
+// notFound() venu après le début du flux partirait avec un statut 200.
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
+import type { ReactNode } from 'react';
 import 'server-only';
-import { EtatDossier, LiensCommandes, Marqueur, Section, SourceIndisponible, Squelette, dateParis, empreinteCourte, hrefClient, hrefCommande } from '../../../../components/crm.tsx';
+import { EtatDossier, LiensCommandes, empreinteCourte, hrefClient, hrefCommande } from '../../../../components/crm.tsx';
+import { PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { EnTete, EtatVide, Marqueur, Motif, Section, SourceIndisponible, Vide, dateParis } from '../../../../lib/affichage.tsx';
+import type { Famille } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
+import { conversation, exceptionATraiter, libelleMessageSeul } from '../../../../lib/conversation.ts';
+import type { DecisionLue, Effet, Entree, Etape as EtapeRail, HorsTour, Noeud, Tour } from '../../../../lib/conversation.ts';
 import { libelleDepart } from '../../../../lib/envoi-manuel.ts';
-import { FILS_MAX, lireFils } from '../../../../lib/lecture-directe.ts';
+import { FILS_MAX, boiteSav, lireFils } from '../../../../lib/lecture-directe.ts';
+import type { FilsAffiches, Indisponible, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
+import { TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleIntention, libelleReponse, minusculeInitiale, statut } from '../../../../lib/libelles.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
+import { STATUTS_MANUEL_BLOQUANT } from '../../../../../store/schema.ts';
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
 import type { ElementChronologie } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../../commandes/etat-futurlog.tsx';
@@ -29,55 +40,174 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: `Dossier ${(await params).id} · SAV Brow.X` };
 }
 
-// Statuts des envois, brouillons et tickets (store/schema.ts) vers les familles d'état de docs/design.md §7.
-const STATUTS: Record<string, string> = {
-  envoye: 'etat-envoi', cree: 'etat-envoi', prevu: 'etat-ombre', planifie: 'etat-brouillon', annule: 'etat-clos', supprime: 'etat-clos',
-  ambigu: 'etat-attention', brouillon_prevu: 'etat-brouillon', variable_manquante: 'etat-attention', echec: 'etat-echec', erreur: 'etat-echec',
-};
-const classeStatut = (s: string): string => STATUTS[s] ?? 'etat-ombre';
+// --- Rail de la conversation ---
 
-const GENRES: Record<ElementChronologie['genre'], string> = { decision: 'Décision', envoi: 'Envoi', brouillon: 'Brouillon', envoi_manuel: 'Envoi manuel', ticket: 'Ticket Futurlog', alerte: 'Alerte', campagne: 'Campagne' };
+// Heure du rail : « 07/11 18:24 » (colonne de 96 px) ; la date entière en infobulle et en attribut.
+const fmtHeure = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtJour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit' });
+const heureCourte = (le: Date): string => fmtHeure.format(le).replace(' ', ' ');
+const Heure = ({ le }: { le: Date }) => <time className="heure" dateTime={le.toISOString()} title={dateParis(le)}>{heureCourte(le)}</time>;
 
-function Evenement({ e, dossierId, role }: { e: ElementChronologie; dossierId: number; role: Role }) {
+// Message lu dans Gmail, avec le fil qui le porte (rattachement d'une réponse envoyée à son envoi).
+type MessageFil = MessageAffiche & { filId: string };
+
+// Nœud typé (docs/design.md §7) : toujours accompagné d'un libellé écrit, la forme ne porte jamais l'information seule.
+function Etape({ noeud, le, effet = false, id, children, ...data }: { noeud: Noeud; le?: Date; effet?: boolean; id?: string; children: ReactNode; [k: `data-${string}`]: string | number }) {
+  return (
+    <li className={`etape${effet ? ' etape-effet' : ''}`} data-noeud={noeud} id={id} {...data}>
+      {le ? <Heure le={le} /> : <span className="heure" aria-hidden="true" />}
+      <span className="noeud" aria-hidden="true" />
+      <div className="etape-corps">{children}</div>
+    </li>
+  );
+}
+const noeudDe = (f: Famille, sinon: Noeud): Noeud => (f === 'etat-echec' ? 'echec' : sinon);
+
+// État de la lecture Gmail, commun à tous les nœuds « message » : en attente (squelette), indisponible (marqueur), ou lue.
+type Gmail = { etat: 'attente' } | { etat: 'indisponible'; lecture: Indisponible } | { etat: 'ok'; lus: FilsAffiches; boite: string | null };
+
+function Corps({ m, nous }: { m: MessageAffiche; nous: boolean }) {
+  return (
+    <div className="carte corps-message" data-message={m.id}>
+      <div className="corps-tete">
+        <span className="fort">{nous ? 'Boîte SAV' : m.de}</span>
+        <time className="code secondaire" dateTime={new Date(m.date).toISOString()}>{dateParis(m.date)}</time>
+        {m.brouillon && <Marqueur famille="etat-brouillon">brouillon</Marqueur>}
+        {m.piecesJointes && <Marqueur famille="etat-ombre">pièce jointe</Marqueur>}
+      </div>
+      {m.objet && <span className="secondaire">{m.objet}</span>}
+      <TexteMessage texte={m.texte} id={`texte-${m.id}`} />
+    </div>
+  );
+}
+
+// Corps d'une réponse envoyée (notre message lu dans Gmail), rattaché à son envoi : replié, il ne répète pas la conversation.
+function ReponseEnvoyee({ m }: { m: MessageAffiche }) {
+  return (
+    <details className="reponse-envoyee" data-reponse={m.id}>
+      <summary><span className="fort">Réponse envoyée</span>{m.objet && <span className="secondaire"> · {m.objet}</span>}</summary>
+      <Corps m={m} nous />
+    </details>
+  );
+}
+
+// Corps d'un tour : le message s'il est lu ; sinon ce que Gmail en dit, au même endroit (jamais une section à part).
+function CorpsDuTour({ t, gmail }: { t: Tour<MessageFil>; gmail: Gmail }) {
+  if (t.message !== null) return <Corps m={t.message} nous={false} />;
+  if (gmail.etat === 'attente') return <div className="squelette corps-attente" aria-busy="true" aria-label="Lecture du message dans Gmail" />;
+  if (gmail.etat === 'indisponible') {
+    return <span className="rangee"><Marqueur famille="etat-attention" titre={gmail.lecture.code ?? undefined}>Gmail indisponible</Marqueur><span className="secondaire">corps du message non lu</span></span>;
+  }
+  const manquant = gmail.lus.manquants.find((x) => x.id === t.filId);
+  if (manquant) return <Marqueur famille="etat-attention" titre={manquant.code ?? undefined}>fil illisible dans Gmail</Marqueur>;
+  if (!gmail.lus.fils.some((f) => f.id === t.filId)) return <Vide>fil non lu : au plus {FILS_MAX} fils lus par dossier</Vide>;
+  return <Vide>message absent du fil Gmail</Vide>;
+}
+
+function Classe({ d }: { d: DecisionLue }) {
+  const nom = (i: string | null) => (i === null ? 'aucune' : minusculeInitiale(libelleIntention(i) ?? i));
+  const titre = `A : ${d.intentionA ?? 'aucune'} · B : ${d.intentionB ?? 'aucune'}`;
+  if (d.intentionA === null && d.intentionB === null) return <span><span className="fort">Classé</span> : <Vide>sans classification</Vide></span>;
+  if (d.intentionA === d.intentionB) return <span title={titre}><span className="fort">Classé</span> : {nom(d.intentionA)}, A et B d&apos;accord</span>;
+  return (
+    <span className="rangee" title={titre}>
+      <span><span className="fort">Classé</span> : A {nom(d.intentionA)}, B {nom(d.intentionB)}</span>
+      <Marqueur famille="etat-attention">A et B en désaccord</Marqueur>
+    </span>
+  );
+}
+
+// Second rang : le motif et sa règle seulement ; route, modèle et langue en infobulle.
+function Decision({ d, relance }: { d: DecisionLue; relance: boolean }) {
+  const reponse = minusculeInitiale(libelleReponse(d.route, d.codeMessage));
+  const titre = [`route ${d.route}`, d.modele && `modèle ${d.modele}`, d.langue && `langue ${d.langue}`].filter(Boolean).join(' · ');
+  return (
+    <>
+      <span className="rangee">
+        <span><span className="fort">{relance ? 'Nouvelle décision' : 'Décision'}</span> : <Motif motif={d.motif} />, {reponse}</span>
+        {d.urgente && <Marqueur famille="etat-echec">urgente</Marqueur>}
+        {d.routeAujourdhui !== d.route && <Marqueur famille="etat-attention" titre={d.routeAujourdhui}>aujourd&apos;hui : {minusculeInitiale(libelleReponse(d.routeAujourdhui, null))}</Marqueur>}
+      </span>
+      <span className="code secondaire second-rang" title={titre}>{d.motif} · {d.regle}</span>
+    </>
+  );
+}
+
+// Effet d'une décision : `origine`, l'heure de sa décision quand une relance s'est intercalée ; `message`, notre réponse lue dans Gmail.
+function EtapeEffet({ e, enTour, origine = null, message = null }: { e: Effet; enTour: boolean; origine?: Date | null; message?: MessageAffiche | null }) {
+  const suite = origine && <span className="caption secondaire">suite à la décision du {heureCourte(origine)}</span>;
+  if (e.genre === 'ticket') {
+    const s = statut('ticket', e.statut);
+    return (
+      <Etape noeud={noeudDe(s.famille, 'effet')} le={e.le} effet={enTour} data-element={`ticket-${e.id}`}>
+        <span className="rangee">
+          <span><span className="fort">Ticket Futurlog {e.codeAction}</span> : commande <Link href={hrefCommande(e.commande)} className="code">{e.commande}</Link>{e.ticketFuturlog && <>, n°&nbsp;<span className="code">{e.ticketFuturlog}</span></>}</span>
+          <Marqueur famille={s.famille} titre={e.detail ?? e.statut}>{s.libelle}</Marqueur>
+          {suite}
+        </span>
+      </Etape>
+    );
+  }
+  const s = statut(e.genre, e.statut);
+  return (
+    <Etape noeud={noeudDe(s.famille, 'effet')} le={e.le} effet={enTour} data-element={`${e.genre}-${e.id}`}>
+      <span className="rangee">
+        <span><span className="fort">{e.genre === 'envoi' ? 'Réponse' : 'Brouillon'}</span> : modèle <span title={e.modele}>{e.codeMessage}</span></span>
+        <Marqueur famille={s.famille} titre={e.detail ?? e.statut}>{s.libelle}</Marqueur>
+        {suite}
+      </span>
+      {message && <ReponseEnvoyee m={message} />}
+    </Etape>
+  );
+}
+
+// Message reçu de chaque tour : heure Gmail, ou heure de la décision quand Gmail n'est pas lu (« reçu avant »).
+type MessagesRecus = Map<string, { recu: Date | null; le: Date }>;
+
+// Actions de l'équipe, alertes, effets sans décision lue : à leur heure dans le tour. Les formulaires Annuler l'envoi et Lever le
+// blocage gardent leur action, leurs champs et leurs attributs ; seule leur place change.
+function HorsDuTour({ e, message, dossierId, role, recus }: { e: HorsTour; message: MessageAffiche | null; dossierId: number; role: Role; recus: MessagesRecus }) {
   switch (e.genre) {
-    case 'decision': {
-      const desaccord = e.intentionA !== null && e.intentionB !== null && e.intentionA !== e.intentionB;
-      return (
-        <>
-          <dl className="crm-paires">
-            <div><dt>Intention A</dt><dd className="code">{e.intentionA ?? 'aucune'}</dd></div>
-            <div><dt>Intention B</dt><dd className="code">{e.intentionB ?? 'aucune'}</dd></div>
-            <div><dt>Route</dt><dd className="code">{e.route}{e.routeAujourdhui !== e.route && <> (aujourd'hui {e.routeAujourdhui})</>}</dd></div>
-            <div><dt>Motif</dt><dd className="code">{e.motif} · {e.regle}</dd></div>
-            <div><dt>Modèle</dt><dd className="code">{e.codeMessage === null ? 'aucun' : `${e.codeMessage} · ${e.modele ?? ''}${e.langue ? ` · ${e.langue}` : ''}`}</dd></div>
-          </dl>
-          {(desaccord || e.urgente) && (
-            <span className="crm-liens">
-              {desaccord && <Marqueur classe="etat-attention">A et B en désaccord</Marqueur>}
-              {e.urgente && <Marqueur classe="etat-echec">urgente</Marqueur>}
-            </span>
-          )}
-        </>
-      );
-    }
     case 'envoi':
     case 'brouillon':
+    case 'ticket':
+      return <EtapeEffet e={e} enTour={false} message={message} />;
+    case 'alerte': {
+      const s = statut('alerte', e.type);
       return (
-        <span className="crm-liens">
-          <Marqueur classe={classeStatut(e.statut)}>{e.statut}</Marqueur>
-          <span className="code">{e.codeMessage} · {e.modele}</span>
-          {e.detail && <span className="code secondaire">{e.detail}</span>}
-        </span>
+        <Etape noeud="alerte" le={e.le} data-element={`alerte-${e.id}`}>
+          <span><span className="fort">Alerte</span> : {minusculeInitiale(s.libelle)}{e.flux && <>, {libelleFlux(e.flux)}</>}</span>
+          <span className="code secondaire second-rang">{e.detail}</span>
+        </Etape>
       );
-    case 'envoi_manuel':
+    }
+    case 'campagne': {
+      const s = issueCampagne(e.issue);
       return (
-        <span className="crm-liens">
-          <Marqueur classe={classeStatut(e.statut)}>{e.statut}</Marqueur>
-          <span className="code">{e.auteur}</span>
-          {e.annulePar && <span className="code secondaire">annulé par {e.annulePar}</span>}
-          {e.detail && <span className="code secondaire">{e.detail}</span>}
+        <Etape noeud="humain" le={e.le} data-element={`campagne-${e.id}`}>
+          <span className="rangee">
+            <span><span className="fort">Campagne <Link href={`/campagnes/${e.id}`}>n°&nbsp;{e.id}</Link></span> : {minusculeInitiale(Object.hasOwn(TYPE_CAMPAGNE, e.type) ? TYPE_CAMPAGNE[e.type as keyof typeof TYPE_CAMPAGNE] : e.type)}</span>
+            <Marqueur famille={s.famille} titre={e.issue ?? undefined}>{s.libelle}</Marqueur>
+          </span>
+          <span className="code secondaire second-rang">{e.auteur} · fil {e.filId}</span>
+        </Etape>
+      );
+    }
+    case 'envoi_manuel': {
+      const s = statut('envoiManuel', e.statut);
+      const r = recus.get(e.messageGmail);
+      const repond = r === undefined ? null : r.recu !== null ? `en réponse au message du ${heureCourte(r.recu)}` : `en réponse au message reçu avant le ${heureCourte(r.le)}`;
+      const second = [e.auteur, e.annulePar && `annulé par ${e.annulePar}`, `fil ${e.filId}`].filter(Boolean).join(' · ');
+      return (
+        <Etape noeud={noeudDe(s.famille, 'humain')} le={e.le} id={`envoi-manuel-${e.id}`} data-element={`envoi-manuel-${e.id}`}>
+          <span className="rangee">
+            <span><span className="fort">Message de l&apos;équipe</span>{repond && <> {repond}</>}</span>
+            <Marqueur famille={s.famille} titre={e.detail ? `${e.statut} : ${e.detail}` : e.statut}>{s.libelle}</Marqueur>
+          </span>
+          <span className="code secondaire second-rang">{second}</span>
+          {message && <ReponseEnvoyee m={message} />}
           {e.statut === 'planifie' && (
-            <form action={annuler} className="crm-form-ligne">
+            <form action={annuler} className="form-ligne">
               <input type="hidden" name="dossier" value={dossierId} />
               <input type="hidden" name="id" value={e.id} />
               <button type="submit" className="bouton bouton-secondaire">Annuler l&apos;envoi</button>
@@ -85,7 +215,7 @@ function Evenement({ e, dossierId, role }: { e: ElementChronologie; dossierId: n
           )}
           {/* Lot L7a : issue incertaine, le fil est bloqué (ni réponse automatique, ni nouveau message, ni relance) jusqu'à la réconciliation ou cette levée. */}
           {e.statut === 'ambigu' && (role === 'admin' ? (
-            <form action={lever} className="crm-form-ligne" data-levee={e.id}>
+            <form action={lever} className="form-ligne formulaire" data-levee={e.id}>
               <input type="hidden" name="dossier" value={dossierId} />
               <input type="hidden" name="id" value={e.id} />
               <label className="rg-case">
@@ -95,77 +225,101 @@ function Evenement({ e, dossierId, role }: { e: ElementChronologie; dossierId: n
               <button type="submit" className="bouton bouton-secondaire">Lever le blocage</button>
             </form>
           ) : <span className="secondaire">fil bloqué : levée réservée à l&apos;administration</span>)}
-        </span>
+        </Etape>
       );
-    case 'ticket':
-      return (
-        <span className="crm-liens">
-          <Marqueur classe={classeStatut(e.statut)}>{e.statut}</Marqueur>
-          <span className="code">{e.codeAction}</span>
-          <Link href={hrefCommande(e.commande)} className="code">{e.commande}</Link>
-          {e.ticketFuturlog && <span className="code">ticket {e.ticketFuturlog}</span>}
-          {e.detail && <span className="code secondaire">{e.detail}</span>}
-        </span>
-      );
-    case 'campagne':
-      // Lot L9 : le dossier fait partie d'une campagne SAV (sélection de dossiers) ; l'issue de sa cible, jamais le texte.
-      return (
-        <span className="crm-liens">
-          <Link href={`/campagnes/${e.id}`} className="code crm-fort">campagne {e.id}</Link>
-          <span className="code">{e.type === 'message' ? 'message' : 'relance du flux'}</span>
-          <span className="code">{e.auteur}</span>
-          <Marqueur classe={e.issue === null || e.issue === 'en_cours' ? 'etat-brouillon' : e.issue === 'planifie' || e.issue.startsWith('decide_') || e.issue.startsWith('manuel_') ? 'etat-envoi' : 'etat-attention'}>{e.issue ?? 'à traiter'}</Marqueur>
-        </span>
-      );
-    case 'alerte':
-      return (
-        <span className="crm-liens">
-          <Marqueur classe="etat-attention">{e.type}</Marqueur>
-          <span className="code secondaire">{e.detail}</span>
-        </span>
-      );
+    }
   }
 }
 
-// Messages du fil, lus dans Gmail au moment de l'affichage ; texte affiché comme texte (contenu client, jamais interprété).
-async function MessagesGmail({ fils }: { fils: string[] }) {
-  const lecture = await lireFils(process.env, fils);
-  if (lecture.etat !== 'ok') return <SourceIndisponible source="Gmail" lecture={lecture} />;
-  const { manquants, nonLus } = lecture.valeur;
-  const messages = lecture.valeur.fils.flatMap((f) => f.messages.map((m) => ({ ...m, fil: f.id }))).sort((a, b) => a.date - b.date);
-  // Un fil illisible (supprimé dans Gmail, erreur) est signalé à l'unité ; les messages des autres fils restent affichés.
-  const signalements = (manquants.length > 0 || nonLus > 0) && (
-    <ul className="crm-signalements" data-source="gmail-manquants">
-      {manquants.map((m) => (
-        <li key={m.id} className="crm-liens">
-          <Marqueur classe="etat-attention">fil illisible</Marqueur>
-          <span className="code secondaire">fil {m.id}{m.code && <> · {m.code}</>}</span>
-        </li>
-      ))}
-      {nonLus > 0 && <li className="secondaire">{nonLus} fil{nonLus > 1 ? 's' : ''} non lu{nonLus > 1 ? 's' : ''} : au plus {FILS_MAX} fils lus par dossier.</li>}
-    </ul>
+// Message du fil sans décision ni envoi rattaché (brouillon, message écrit dans Gmail) : à sa place dans le temps.
+function MessageSeul({ m, boite }: { m: MessageAffiche; boite: string | null }) {
+  const { noeud, libelle } = libelleMessageSeul(m, boite);
+  return (
+    <Etape noeud={noeud} le={new Date(m.date)} data-element={`message-${m.id}`}>
+      <span className="fort">{libelle}</span>
+      <Corps m={m} nous={noeud !== 'message'} />
+    </Etape>
   );
-  if (messages.length === 0) return <>{signalements}<div className="etat-vide"><p>Aucun message dans ces fils.</p></div></>;
+}
+
+function EtapeDuRail({ x, ctx }: { x: EtapeRail<MessageFil>; ctx: { gmail: Gmail; boite: string | null; dossierId: number; role: Role; recus: MessagesRecus } }) {
+  if (x.genre === 'decision') {
+    return (
+      <>
+        <Etape noeud="systeme" le={x.le} data-element={`classe-${x.decision.id}`}><Classe d={x.decision} /></Etape>
+        <Etape noeud="systeme" data-element={`decision-${x.decision.id}`}><Decision d={x.decision} relance={x.relance} /></Etape>
+      </>
+    );
+  }
+  if (x.genre === 'message') return <MessageSeul m={x.message} boite={ctx.boite} />;
+  const e = x.element;
+  if (x.rattache && (e.genre === 'envoi' || e.genre === 'brouillon' || e.genre === 'ticket')) return <EtapeEffet e={e} enTour origine={x.origine} message={x.message} />;
+  return <HorsDuTour e={e} message={x.message} dossierId={ctx.dossierId} role={ctx.role} recus={ctx.recus} />;
+}
+const cleEtape = (x: EtapeRail<MessageFil>): string => (x.genre === 'decision' ? `d-${x.decision.id}` : x.genre === 'message' ? `m-${x.message.id}` : `${x.element.genre}-${x.element.id}`);
+
+function TourDeConversation({ t, ctx }: { t: Tour<MessageFil>; ctx: Parameters<typeof EtapeDuRail>[0]['ctx'] }) {
+  return (
+    <li className="tour" data-tour={t.messageGmail}>
+      <ol className="tour-etapes">
+        <Etape noeud="message" le={t.recu ?? undefined} data-element={`message-${t.messageGmail}`}>
+          <span className="rangee"><span className="fort">Message reçu</span><span className="caption secondaire" title={`message ${t.messageGmail}`}>fil&nbsp;{t.filId}</span></span>
+          <CorpsDuTour t={t} gmail={ctx.gmail} />
+        </Etape>
+        {t.etapes.map((x) => <EtapeDuRail key={cleEtape(x)} x={x} ctx={ctx} />)}
+      </ol>
+    </li>
+  );
+}
+
+// Ce que Gmail n'a pas pu dire : source indisponible et sa raison (les tours n'en portent que le marqueur), ou fils illisibles sans tour.
+function EtatGmail({ gmail, tours }: { gmail: Gmail; tours: Tour<MessageFil>[] }) {
+  if (gmail.etat === 'indisponible') return <SourceIndisponible source="Gmail" lecture={gmail.lecture} />;
+  if (gmail.etat !== 'ok') return null;
+  const orphelins = gmail.lus.manquants.filter((x) => !tours.some((t) => t.filId === x.id));
+  if (orphelins.length === 0) return null;
+  return (
+    <p className="rangee marge-nulle" data-source="gmail-manquants">
+      <Marqueur famille="etat-attention" titre={orphelins.map((x) => x.code ?? '').filter(Boolean).join(', ') || undefined}>fil{orphelins.length > 1 ? 's' : ''} illisible{orphelins.length > 1 ? 's' : ''} dans Gmail</Marqueur>
+      <span className="code secondaire">{orphelins.map((x) => x.id).join(', ')}</span>
+    </p>
+  );
+}
+
+function Conversation({ chronologie, messages, gmail, dossierId, role }: {
+  chronologie: ElementChronologie[]; messages: MessageFil[] | null; gmail: Gmail; dossierId: number; role: Role;
+}) {
+  const boite = gmail.etat === 'ok' ? gmail.boite : null;
+  const entrees: Entree<MessageFil>[] = conversation(chronologie, messages, boite);
+  const tours = entrees.filter((e): e is Tour<MessageFil> => e.genre === 'tour');
+  const recus: MessagesRecus = new Map(tours.map((t) => [t.messageGmail, { recu: t.recu, le: t.le }]));
+  const ctx = { gmail, boite, dossierId, role, recus };
+  const nonLus = gmail.etat === 'ok' ? gmail.lus.nonLus : 0;
   return (
     <>
-    {signalements}
-    <ol className="crm-messages" data-source="gmail">
-      {messages.map((m) => (
-        <li key={m.id} className="carte crm-message">
-          <div className="crm-message-tete">
-            <span className="crm-fort">{m.de}</span>
-            <span className="code secondaire">{dateParis(m.date)}</span>
-            {m.brouillon && <Marqueur classe="etat-brouillon">brouillon</Marqueur>}
-            {m.piecesJointes && <Marqueur classe="etat-ombre">pièce jointe</Marqueur>}
-          </div>
-          <span className="secondaire">{m.objet}</span>
-          <p className="crm-texte">{m.texte}</p>
-        </li>
-      ))}
-    </ol>
+      <ol className="conversation" data-source="base" data-gmail={gmail.etat}>
+        {entrees.map((e) => (e.genre === 'tour' ? <TourDeConversation key={`t-${e.messageGmail}`} t={e} ctx={ctx} /> : <EtapeDuRail key={cleEtape(e)} x={e} ctx={ctx} />))}
+      </ol>
+      <EtatGmail gmail={gmail} tours={tours} />
+      {nonLus > 0 && <p className="secondaire marge-nulle">{nonLus} fil{nonLus > 1 ? 's' : ''} non lu{nonLus > 1 ? 's' : ''} : au plus {FILS_MAX} fils lus par dossier.</p>}
     </>
   );
 }
+
+const messagesDe = (lus: FilsAffiches): MessageFil[] => lus.fils.flatMap((f) => f.messages.map((m) => ({ ...m, filId: f.id })));
+
+// Une seule lecture Gmail pour tout le dossier, partagée par tous les nœuds ; la conversation se redessine avec les corps.
+async function ConversationGmail({ lecture, chronologie, dossierId, role }: {
+  lecture: Promise<Lecture<FilsAffiches>>; chronologie: ElementChronologie[]; dossierId: number; role: Role;
+}) {
+  const l = await lecture;
+  if (l.etat !== 'ok') return <Conversation chronologie={chronologie} messages={null} gmail={{ etat: 'indisponible', lecture: l }} dossierId={dossierId} role={role} />;
+  const boite = boiteSav(process.env)?.toLowerCase() ?? null;
+  return <Conversation chronologie={chronologie} messages={messagesDe(l.valeur)} gmail={{ etat: 'ok', lus: l.valeur, boite }} dossierId={dossierId} role={role} />;
+}
+
+
+// --- Actions de fin de conversation ---
 
 const REFUS: Record<string, string> = {
   texte_vide: 'Message vide.', texte_trop_long: 'Message trop long (5 000 caractères au plus).',
@@ -211,24 +365,41 @@ const MANUEL = (depart: string | null): Record<string, string> => {
   };
 };
 
+
 // Formulaire « Répondre » : le texte ne va jamais en base (brouillon Gmail marqué) ; le message part au prochain passage, jamais d'ici.
-function Repondre({ dossierId, fils, actif, illisible }: { dossierId: number; fils: string[]; actif: boolean; illisible: boolean }) {
+// Un fil dont un message de l'équipe attend ou est d'issue incertaine refuserait un second message (deja_en_attente, envoi_manuel_incertain) :
+// il sort du choix, et quand aucun fil ne reste, la zone de texte est fermée et renvoie à l'étape qui bloque.
+type Bloquant = { id: number; statut: string };
+function Repondre({ dossierId, fils, actif, illisible, bloques }: { dossierId: number; fils: string[]; actif: boolean; illisible: boolean; bloques: Map<string, Bloquant> }) {
   if (fils.length === 0) return null;
+  const libres = fils.filter((f) => !bloques.has(f));
+  const bloque = libres.length === 0 ? bloques.get(fils[0]!)! : null;
+  const ouvert = actif && bloque === null;
   return (
-    <Section titre="Répondre" id="titre-repondre" action={<span className="code secondaire">envoyé par le prochain passage</span>}>
-      {!actif && <p className="secondaire crm-sans-marge">{illisible ? 'Réglage illisible : voir Réglages.' : 'Envoi manuel coupé ou arrêt général actif : voir Réglages.'}</p>}
-      <form action={repondre} className="crm-repondre carte" data-envoi-manuel={actif ? 'actif' : 'coupe'}>
+    <Section titre="Répondre" id="titre-repondre" action={<span className="secondaire">envoyé par le prochain passage</span>}>
+      {!actif && <p className="secondaire marge-nulle">{illisible ? 'Réglage illisible : voir Réglages.' : 'Envoi manuel coupé ou arrêt général actif : voir Réglages.'}</p>}
+      {bloque !== null && (
+        <p className="message-etat etat-attention marge-nulle" role="note" data-bloque={bloque.id}>
+          {bloque.statut === 'ambigu'
+            ? <>Un message de l&apos;équipe est d&apos;issue incertaine sur ce fil : <a href={`#envoi-manuel-${bloque.id}`}>le vérifier, puis lever le blocage</a>.</>
+            : <>Un message attend sur ce fil : <a href={`#envoi-manuel-${bloque.id}`}>l&apos;annuler d&apos;abord</a>.</>}
+        </p>
+      )}
+      <form action={repondre} className="formulaire carte" data-envoi-manuel={ouvert ? 'actif' : 'coupe'}>
         <input type="hidden" name="dossier" value={dossierId} />
-        {fils.length === 1 ? <input type="hidden" name="fil" value={fils[0]} /> : (
-          <label className="crm-champ"><span className="caption-mono secondaire">Fil</span>
-            <select name="fil" className="champ" required>{fils.map((f) => <option key={f} value={f}>{f}</option>)}</select>
+        {(libres.length > 0 ? libres : fils).length === 1 ? <input type="hidden" name="fil" value={(libres[0] ?? fils[0])!} /> : (
+          <label className="champ-etiquete"><span className="caption-mono secondaire">Fil</span>
+            <select name="fil" className="champ" required disabled={!ouvert}>{libres.map((f) => <option key={f} value={f}>{f}</option>)}</select>
           </label>
         )}
-        <label className="crm-champ"><span className="caption-mono secondaire">Message à la cliente</span>
-          <textarea name="texte" className="champ crm-zone" rows={6} maxLength={5000} required disabled={!actif} />
+        {libres.length > 0 && libres.length < fils.length && (
+          <p className="secondaire marge-nulle">{fils.length - libres.length} fil{fils.length - libres.length > 1 ? 's' : ''} retiré{fils.length - libres.length > 1 ? 's' : ''} du choix : un message de l&apos;équipe y attend.</p>
+        )}
+        <label className="champ-etiquete"><span className="caption-mono secondaire">Message à la cliente</span>
+          <textarea id="reponse-texte" name="texte" className="champ zone" rows={6} maxLength={5000} required disabled={!ouvert} />
         </label>
-        <p className="secondaire crm-sans-marge">Le texte est gardé dans un brouillon Gmail de la boîte SAV, pas dans la base. Relu avant l&apos;envoi : si la cliente ou l&apos;équipe a écrit entre-temps, il est annulé.</p>
-        <button type="submit" className="bouton bouton-principal" disabled={!actif}>Planifier l&apos;envoi</button>
+        <p className="secondaire marge-nulle">Le texte est gardé dans un brouillon Gmail de la boîte SAV, pas dans la base. Relu avant l&apos;envoi : si la cliente ou l&apos;équipe a écrit entre-temps, il est annulé.</p>
+        <button type="submit" className="bouton bouton-principal" disabled={!ouvert}>Planifier l&apos;envoi</button>
       </form>
     </Section>
   );
@@ -241,25 +412,61 @@ function Relancer({ dossierId, fils, role }: { dossierId: number; fils: string[]
   const jeton = jetonDeclencheur(process.env) !== null;
   const raison = role !== 'admin' ? 'Réservé aux adresses d\'administration.' : !jeton ? 'Indisponible : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).' : null;
   return (
-    <Section titre="Relancer le flux" id="titre-relance" action={<span className="code secondaire">mode en vigueur</span>}>
-      <form action={relancer} className="crm-repondre carte" data-relance={raison === null ? 'actif' : 'desactive'}>
+    <Section titre="Relancer le flux" id="titre-relance" action={<span className="secondaire">mode en vigueur</span>}>
+      <form action={relancer} className="formulaire carte" data-relance={raison === null ? 'actif' : 'desactive'}>
         <input type="hidden" name="dossier" value={dossierId} />
         <fieldset className="rg-fieldset" disabled={raison !== null}>
           {fils.length === 1 ? <input type="hidden" name="fil" value={fils[0]} /> : (
-            <label className="crm-champ"><span className="caption-mono secondaire">Fil</span>
+            <label className="champ-etiquete"><span className="caption-mono secondaire">Fil</span>
               <select name="fil" className="champ" required>{fils.map((f) => <option key={f} value={f}>{f}</option>)}</select>
             </label>
           )}
-          <p className="secondaire crm-sans-marge">Refusé si une réponse est en cours, d&apos;issue incertaine ou déjà partie après le dernier message de la cliente.</p>
+          <p className="secondaire marge-nulle">Refusé si une réponse est en cours, d&apos;issue incertaine ou déjà partie après le dernier message de la cliente.</p>
           <label className="rg-case">
             <input type="checkbox" name="confirme" value="oui" required />
             <span>Je confirme : le service redécide ce fil maintenant, dans le mode en vigueur ; en envoi, un ticket Futurlog peut être ouvert tout de suite, l&apos;e-mail part au passage suivant</span>
           </label>
           <button type="submit" className="bouton bouton-secondaire">Relancer le flux</button>
         </fieldset>
-        {raison !== null && <p className="secondaire crm-sans-marge" role="note">{raison}</p>}
+        {raison !== null && <p className="secondaire marge-nulle" role="note">{raison}</p>}
       </form>
     </Section>
+  );
+}
+
+// --- Panneau latéral ---
+
+// Nom de la cliente : expéditrice du dernier message lu qui n'est pas de la boîte SAV, sur la même lecture Gmail que la conversation ;
+// l'empreinte reste le lien vers sa page (entière en infobulle).
+async function NomCliente({ lecture, client }: { lecture: Promise<Lecture<FilsAffiches>>; client: string }) {
+  const l = await lecture;
+  const boite = boiteSav(process.env)?.toLowerCase() ?? null;
+  const siens = l.etat === 'ok' ? messagesDe(l.valeur).filter((m) => !m.brouillon && m.adresse.toLowerCase() !== boite).sort((a, b) => b.date - a.date) : [];
+  const lien = <Link href={hrefClient(client)} className="code" title={client}>{empreinteCourte(client)}</Link>;
+  return siens[0] ? <span className="rangee rangee-serree"><span data-cliente>{siens[0].de}</span>{lien}</span> : lien;
+}
+
+function Panneau({ d, fils, lecture }: { d: Awaited<ReturnType<typeof dossier>> extends infer V ? (V extends { dossier: infer D } ? D : never) : never; fils: string[]; lecture: Promise<Lecture<FilsAffiches>> | null }) {
+  const resume = [d.commandes.length === 0 ? 'aucune commande' : d.commandes.join(', '), d.flux === null ? null : libelleFlux(d.flux)].filter(Boolean).join(' · ');
+  return (
+    <PanneauRepliable resume={<><span className="fort">Client et commandes</span><span className="secondaire panneau-apercu">{resume}</span></>}>
+      <dl className="paires-ligne">
+        <div><dt>Client</dt><dd>{d.client === null ? <Vide>inconnu</Vide> : lecture === null
+          ? <Link href={hrefClient(d.client)} className="code" title={d.client}>{empreinteCourte(d.client)}</Link>
+          : <Suspense fallback={<Link href={hrefClient(d.client)} className="code" title={d.client}>{empreinteCourte(d.client)}</Link>}><NomCliente lecture={lecture} client={d.client} /></Suspense>}</dd></div>
+        <div><dt>Commandes</dt><dd><LiensCommandes numeros={d.commandes} /></dd></div>
+        <div><dt>Flux</dt><dd>{d.flux === null ? <Vide /> : <span title={d.flux}>{libelleFlux(d.flux)}</span>}</dd></div>
+        <div><dt>Ouvert</dt><dd className="code">{dateParis(d.ouvertLe)}</dd></div>
+        <div><dt>Dernier message</dt><dd className="code">{dateParis(d.majLe)}</dd></div>
+        <div><dt>Fil{fils.length > 1 ? 's' : ''} Gmail</dt><dd className="code" title={fils.join(', ')}>{fils.length === 0 ? <Vide /> : fils.length === 1 ? fils[0] : `${fils.length} fils`}</dd></div>
+      </dl>
+      {d.commandes.length > 0 && (
+        <section className="panneau-section" aria-labelledby="titre-futurlog">
+          <h2 id="titre-futurlog" className="panneau-titre">Futurlog <span className="secondaire">vu par le passage</span></h2>
+          <EtatFuturlog numeros={d.commandes} />
+        </section>
+      )}
+    </PanneauRepliable>
   );
 }
 
@@ -280,74 +487,49 @@ export default async function Dossier({ params, searchParams }: { params: Promis
   const relanceTexte = relance === null ? null : Object.hasOwn(RELANCE, relance) ? RELANCE[relance]! : `Relance refusée par GitHub (${relance.replace(/^refus_/, '')}).`;
   const { dossier: d, fils, chronologie } = vue;
   const maintenant = new Date();
+  // Lecture lancée ici, attendue sous Suspense : la conversation de la base s'affiche sans l'attendre.
+  const lecture = fils.length === 0 ? null : lireFils(process.env, fils);
+  const base0 = { chronologie, dossierId: d.id, role };
+  // Ce qui reste à faire, en haut de page : une exception sans réponse depuis attend l'équipe, même si le fil a d'abord été pris en charge.
+  const aTraiter = exceptionATraiter(chronologie);
+  const bloques = new Map<string, Bloquant>();
+  for (const e of chronologie) {
+    if (e.genre === 'envoi_manuel' && (STATUTS_MANUEL_BLOQUANT as readonly string[]).includes(e.statut)) bloques.set(e.filId, { id: e.id, statut: e.statut });
+  }
   return (
     <>
-      <header className="entete-page">
-        <span className="caption-mono secondaire">Dossier</span>
-        <div className="crm-titre">
-          <h1 className="display-md">Dossier n° {d.id}</h1>
-          <EtatDossier d={d} maintenant={maintenant} />
-        </div>
-      </header>
+      <EnTete
+        ariane={[{ href: '/dossiers', libelle: 'Dossiers' }]} titre={`Dossier n°\u00a0${d.id}`}
+        marqueurs={<span className="rangee rangee-serree">
+          <EtatDossier d={d} maintenant={maintenant} libelle={aTraiter && d.dernierEtat === 'AUTO' ? 'réponse auto envoyée' : undefined} />
+          {aTraiter && <Marqueur famille={aTraiter.urgente ? 'etat-echec' : 'etat-attention'} titre={dateParis(aTraiter.le)}>
+            <span data-a-traiter>À traiter : exception{aTraiter.urgente ? ' urgente' : ''} du {fmtJour.format(aTraiter.le)}</span>
+          </Marqueur>}
+        </span>}
+        actions={fils.length > 0 && <a href="#titre-repondre" className="bouton bouton-principal">Répondre</a>}
+      />
 
-      {refus !== null && <p className="crm-message-etat etat-echec" role="alert">{Object.hasOwn(REFUS, refus) ? REFUS[refus] : 'Refusé.'}</p>}
-      {manuelTexte !== null && <p className="crm-message-etat etat-envoi" role="status">{manuelTexte}</p>}
-      {relanceTexte !== null && <p className={`crm-message-etat ${relance === 'accepte' ? 'etat-envoi' : 'etat-attention'}`} role="status">{relanceTexte}</p>}
+      {refus !== null && <p className="message-etat etat-echec" role="alert">{Object.hasOwn(REFUS, refus) ? REFUS[refus] : 'Refusé.'}</p>}
+      {manuelTexte !== null && <p className="message-etat etat-envoi" role="status">{manuelTexte}</p>}
+      {relanceTexte !== null && <p className={`message-etat ${relance === 'accepte' ? 'etat-envoi' : 'etat-attention'}`} role="status">{relanceTexte}</p>}
 
-      <section className="cartes" aria-label="Synthèse du dossier">
-        <div className="carte">
-          <span className="caption-mono secondaire">Client</span>
-          {d.client === null ? <span className="secondaire">inconnu</span> : <Link href={hrefClient(d.client)} className="code crm-fort">{empreinteCourte(d.client)}</Link>}
-        </div>
-        <div className="carte">
-          <span className="caption-mono secondaire">Commandes citées</span>
-          <LiensCommandes numeros={d.commandes} />
-        </div>
-        <div className="carte">
-          <span className="caption-mono secondaire">Flux</span>
-          <span className="code">{d.flux ?? 'aucun'}</span>
-        </div>
-        <div className="carte">
-          <span className="caption-mono secondaire">Ouvert · dernier message</span>
-          <span className="code">{dateParis(d.ouvertLe)} · {dateParis(d.majLe)}</span>
-        </div>
-      </section>
-
-      <Section titre="Chronologie" id="titre-chronologie">
-        {chronologie.length === 0 ? (
-          <div className="etat-vide"><p>Aucun événement enregistré.</p></div>
-        ) : (
-          <ol className="crm-chronologie" data-source="base">
-            {chronologie.map((e) => (
-              <li key={`${e.genre}-${e.id}`} className="crm-evenement" data-genre={e.genre}>
-                <span className="crm-noeud" aria-hidden="true" />
-                <div className="crm-evenement-tete">
-                  <span className="crm-fort">{GENRES[e.genre]}</span>
-                  <span className="code secondaire">{dateParis(e.le)}</span>
-                  {'filId' in e && <span className="code secondaire">fil {e.filId}</span>}
-                </div>
-                <Evenement e={e} dossierId={d.id} role={role} />
-              </li>
-            ))}
-          </ol>
-        )}
-      </Section>
-
-      {d.commandes.length > 0 && (
-        <Section titre="Futurlog" id="titre-futurlog" action={<span className="code secondaire">vu par le passage</span>}>
-          <EtatFuturlog numeros={d.commandes} />
-        </Section>
-      )}
-
-      <Section titre="Messages du fil" id="titre-messages" action={<span className="code secondaire">{fils.length > FILS_MAX ? `${FILS_MAX} fils lus sur ${fils.length}` : `${fils.length} fil${fils.length > 1 ? 's' : ''}`} · Gmail</span>}>
-        {fils.length === 0
-          ? <div className="etat-vide"><p>Aucun fil rattaché.</p></div>
-          : <Suspense fallback={<Squelette lignes={4} libelle="Lecture des messages dans Gmail" />}><MessagesGmail fils={fils} /></Suspense>}
-      </Section>
-
-      <Repondre dossierId={d.id} fils={fils.slice(0, FILS_MAX)} actif={reglages.actif && !reglages.arret} illisible={reglages.illisible} />
-
-      <Relancer dossierId={d.id} fils={fils} role={role} />
+      <div className="dossier">
+        <Panneau d={d} fils={fils} lecture={lecture} />
+        <section className="dossier-conversation" aria-labelledby="titre-conversation">
+          <h2 id="titre-conversation" className="masque">Conversation</h2>
+          {chronologie.length === 0 && fils.length === 0
+            ? <EtatVide variante="ligne">Aucun message ni événement enregistré pour ce dossier.</EtatVide>
+            : lecture === null
+              ? <Conversation {...base0} messages={null} gmail={{ etat: 'ok', lus: { fils: [], manquants: [], nonLus: 0 }, boite: null }} />
+              : (
+                <Suspense fallback={<Conversation {...base0} messages={null} gmail={{ etat: 'attente' }} />}>
+                  <ConversationGmail lecture={lecture} {...base0} />
+                </Suspense>
+              )}
+          <Repondre dossierId={d.id} fils={fils.slice(0, FILS_MAX)} actif={reglages.actif && !reglages.arret} illisible={reglages.illisible} bloques={bloques} />
+          <Relancer dossierId={d.id} fils={fils} role={role} />
+        </section>
+      </div>
     </>
   );
 }

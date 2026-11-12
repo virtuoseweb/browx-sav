@@ -14,8 +14,8 @@ const lienCommande = (n: string): string => `/commandes/${encodeURIComponent(n.r
 function LigneDossier({ d, fermer }: { d: DossierResume; fermer: () => void }) {
   return (
     <li>
-      <Link href={`/dossiers/${d.id}`} onClick={fermer} className="crm-resultat">
-        <span className="code crm-fort">Dossier n°&nbsp;{d.id}</span>
+      <Link href={`/dossiers/${d.id}`} onClick={fermer} className="resultat">
+        <span className="code fort">Dossier n°&nbsp;{d.id}</span>
         <span className="secondaire">{[d.flux ?? 'sans flux', statut('dossier', d.dernierEtat).libelle, ...d.commandes].join(', ')}</span>
       </Link>
     </li>
@@ -46,26 +46,26 @@ export function Recherche({ variante = 'barre' }: { variante?: 'barre' | 'page' 
   const id = `recherche-${variante}`;
 
   return (
-    <div ref={cadre} className={`crm-recherche crm-recherche-${variante}`}>
-      <form action={chercher} role="search" className="crm-recherche-form">
-        <label htmlFor={id} className="crm-invisible">Rechercher un client, une commande ou un ticket</label>
+    <div ref={cadre} className={`recherche recherche-${variante}`}>
+      <form action={chercher} role="search" className="recherche-form">
+        <label htmlFor={id} className="masque">Rechercher un client, une commande ou un ticket</label>
         <input
-          id={id} name="q" type="search" className="champ crm-recherche-champ" autoComplete="off" spellCheck={false} maxLength={200}
+          id={id} name="q" type="search" className="champ recherche-champ" autoComplete="off" spellCheck={false} maxLength={200}
           placeholder="Client, commande ou ticket" aria-describedby={ouvert ? `${id}-resultats` : undefined}
         />
         <button type="submit" className="bouton bouton-secondaire" disabled={enCours}>{enCours ? 'Recherche…' : 'Rechercher'}</button>
       </form>
       {ouvert && (
-        <div id={`${id}-resultats`} className="crm-resultats" role="region" aria-live="polite" aria-label="Résultats de la recherche">
+        <div id={`${id}-resultats`} className="resultats" role="region" aria-live="polite" aria-label="Résultats de la recherche">
           {etat.erreur && <p className="message-erreur">{etat.erreur}</p>}
           {trouves.length > 0 && (
-            <div className="crm-resultats-groupe" data-groupe="shopify">
+            <div className="resultats-groupe" data-groupe="shopify">
               <span className="caption-mono secondaire">Clients Shopify</span>
               <ul>
                 {trouves.map((c) => (
                   <li key={c.id}>
-                    <Link href={`/clients/shopify/${c.id}`} onClick={fermer} className="crm-resultat">
-                      <span className="crm-fort">{c.nom ?? 'Client sans nom'}</span>
+                    <Link href={`/clients/shopify/${c.id}`} onClick={fermer} className="resultat">
+                      <span className="fort">{c.nom ?? 'Client sans nom'}</span>
                       <span className="code secondaire">{[c.id, c.commandes === null ? null : `${c.commandes} commande${c.commandes > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</span>
                     </Link>
                   </li>
@@ -73,16 +73,16 @@ export function Recherche({ variante = 'barre' }: { variante?: 'barre' | 'page' 
               </ul>
             </div>
           )}
-          {sh?.etat === 'indisponible' && sh.raison !== 'non_configure' && <p className="secondaire crm-resultats-vide" data-source="shopify">Shopify indisponible : les clients Shopify ne sont pas cherchés.</p>}
-          {vide && <p className="secondaire crm-resultats-vide">Aucun client, dossier ni ticket trouvé.</p>}
+          {sh?.etat === 'indisponible' && sh.raison !== 'non_configure' && <p className="secondaire resultats-vide" data-source="shopify">Shopify indisponible : les clients Shopify ne sont pas cherchés.</p>}
+          {vide && <p className="secondaire resultats-vide">Aucun client, dossier ni ticket trouvé.</p>}
           {r !== null && r.clients.length > 0 && (
-            <div className="crm-resultats-groupe">
+            <div className="resultats-groupe">
               <span className="caption-mono secondaire">Clients</span>
               <ul>
                 {r.clients.map((c) => (
                   <li key={c.empreinte}>
-                    <Link href={`/clients/${c.empreinte}`} onClick={fermer} className="crm-resultat">
-                      <span className="code crm-fort">Client {c.empreinte.slice(0, 12)}</span>
+                    <Link href={`/clients/${c.empreinte}`} onClick={fermer} className="resultat">
+                      <span className="code fort">Client {c.empreinte.slice(0, 12)}</span>
                       <span className="secondaire">{c.dossiers} dossier{c.dossiers > 1 ? 's' : ''}</span>
                     </Link>
                   </li>
@@ -91,12 +91,12 @@ export function Recherche({ variante = 'barre' }: { variante?: 'barre' | 'page' 
             </div>
           )}
           {r !== null && r.commande !== null && (
-            <div className="crm-resultats-groupe">
+            <div className="resultats-groupe">
               <span className="caption-mono secondaire">Commande</span>
               <ul>
                 <li>
-                  <Link href={lienCommande(r.commande)} onClick={fermer} className="crm-resultat">
-                    <span className="code crm-fort">{r.commande}</span>
+                  <Link href={lienCommande(r.commande)} onClick={fermer} className="resultat">
+                    <span className="code fort">{r.commande}</span>
                     <span className="secondaire">fiche commande : Shopify en direct, Futurlog vu par le passage</span>
                   </Link>
                 </li>
@@ -104,7 +104,7 @@ export function Recherche({ variante = 'barre' }: { variante?: 'barre' | 'page' 
             </div>
           )}
           {r !== null && r.dossiers.length > 0 && (
-            <div className="crm-resultats-groupe">
+            <div className="resultats-groupe">
               <span className="caption-mono secondaire">Dossiers{r.ticket !== null && <> · ticket {r.ticket}</>}</span>
               <ul>{r.dossiers.map((d) => <LigneDossier key={d.id} d={d} fermer={fermer} />)}</ul>
             </div>

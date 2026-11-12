@@ -4,7 +4,7 @@
 // s'affiche par son code : jamais un libellé deviné. Couverture vérifiée par lib/libelles.spec.ts, comme core/route/graphe.test.ts.
 import type { Intention, Route } from '../../core/route/types.ts';
 import type {
-  ModePassage, StatutBrouillon, StatutEnvoi, StatutEnvoiManuel, StatutPassage, StatutTicket, TypeAlerte,
+  ModePassage, StatutBrouillon, StatutCampagne, StatutEnvoi, StatutEnvoiManuel, StatutPassage, StatutTicket, TypeAlerte, TypeCampagne,
 } from '../../store/schema.ts';
 import type { ETATS_FIL } from '../../store/schema.ts';
 
@@ -255,7 +255,7 @@ export const STATUT_ENVOI: Record<StatutEnvoi, Statut> = {
   planifie: { libelle: 'planifié', famille: 'etat-brouillon' },
   prevu: { libelle: 'en cours d\'envoi', famille: 'etat-brouillon' },
   envoye: { libelle: 'envoyé', famille: 'etat-envoi' },
-  ambigu: { libelle: 'ambigu', famille: 'etat-attention' },
+  ambigu: { libelle: 'issue incertaine', famille: 'etat-attention' },
   echec: { libelle: 'refusé', famille: 'etat-echec' },
   annule: { libelle: 'annulé', famille: 'etat-clos' },
 };
@@ -271,7 +271,7 @@ export const STATUT_BROUILLON: Record<StatutBrouillon, Statut> = {
 export const STATUT_TICKET: Record<StatutTicket, Statut> = {
   prevu: { libelle: 'en cours de création', famille: 'etat-brouillon' },
   cree: { libelle: 'créé', famille: 'etat-envoi' },
-  ambigu: { libelle: 'ambigu', famille: 'etat-attention' },
+  ambigu: { libelle: 'issue incertaine', famille: 'etat-attention' },
   echec: { libelle: 'refusé', famille: 'etat-echec' },
 };
 
@@ -280,7 +280,7 @@ export const STATUT_ENVOI_MANUEL: Record<StatutEnvoiManuel, Statut> = {
   planifie: { libelle: 'planifié', famille: 'etat-brouillon' },
   prevu: { libelle: 'en cours d\'envoi', famille: 'etat-brouillon' },
   envoye: { libelle: 'envoyé', famille: 'etat-envoi' },
-  ambigu: { libelle: 'ambigu', famille: 'etat-attention' },
+  ambigu: { libelle: 'issue incertaine', famille: 'etat-attention' },
   echec: { libelle: 'refusé', famille: 'etat-echec' },
   annule: { libelle: 'annulé', famille: 'etat-clos' },
 };
@@ -307,11 +307,62 @@ export const TYPE_ALERTE: Record<TypeAlerte, Statut> = {
   envoi_en_attente: { libelle: 'Envoi en attente', famille: 'etat-attention' },
 };
 
+// État d'expédition d'une commande Shopify (displayFulfillmentStatus, connectors/shopify.ts) : le code reste en infobulle ; un code inconnu
+// garde son code (statut()).
+export const EXPEDITION_SHOPIFY: Record<string, Statut> = {
+  FULFILLED: { libelle: 'expédiée', famille: 'etat-envoi' },
+  PARTIALLY_FULFILLED: { libelle: 'partielle', famille: 'etat-attention' },
+  UNFULFILLED: { libelle: 'non expédiée', famille: 'etat-ombre' },
+  IN_PROGRESS: { libelle: 'en préparation', famille: 'etat-brouillon' },
+  PENDING_FULFILLMENT: { libelle: 'en attente d\'expédition', famille: 'etat-brouillon' },
+  SCHEDULED: { libelle: 'programmée', famille: 'etat-brouillon' },
+  OPEN: { libelle: 'ouverte', famille: 'etat-ombre' },
+  ON_HOLD: { libelle: 'en attente', famille: 'etat-attention' },
+  REQUEST_DECLINED: { libelle: 'demande refusée', famille: 'etat-echec' },
+  RESTOCKED: { libelle: 'remise en stock', famille: 'etat-clos' },
+};
+
+// Campagnes SAV (lot L9) : type, statut, et issue d'une cible.
+export const TYPE_CAMPAGNE: Record<TypeCampagne, string> = { message: 'Message de l\'équipe', relance: 'Relance du flux' };
+export const STATUT_CAMPAGNE: Record<StatutCampagne, Statut> = {
+  en_cours: { libelle: 'en cours', famille: 'etat-brouillon' },
+  terminee: { libelle: 'terminée', famille: 'etat-envoi' },
+};
+
+// Ouvert ou clos (règle d'estClos), écrit à côté de l'état du fil.
+export const OUVERTURE: Record<'ouvert' | 'clos', Statut> = {
+  ouvert: { libelle: 'ouvert', famille: 'etat-envoi' },
+  clos: { libelle: 'clos', famille: 'etat-clos' },
+};
+
 // Tables par entité, pour les composants qui reçoivent l'entité en paramètre (chronologie d'un dossier).
 export const STATUTS = {
   passage: STATUT_PASSAGE, envoi: STATUT_ENVOI, brouillon: STATUT_BROUILLON, ticket: STATUT_TICKET, envoiManuel: STATUT_ENVOI_MANUEL,
-  dossier: ETAT_DOSSIER, alerte: TYPE_ALERTE,
+  dossier: ETAT_DOSSIER, alerte: TYPE_ALERTE, campagne: STATUT_CAMPAGNE, expeditionShopify: EXPEDITION_SHOPIFY,
 } as const;
+
+// Issue d'une cible de campagne (store/schema.ts, campagnes_cibles.issue) : code court ouvert (`decide_<route>`, `refus_<code>`,
+// `relance_refusee_<motif>`, `manuel_<statut>` pour un envoi manuel déjà né de la cible, lib/campagnes.ts). Les issues connues et les
+// familles de préfixe ont un libellé ; le reste garde son code. Les issues `manuel_<statut>` suivent la table des envois manuels : une issue
+// incertaine porte le même nom partout.
+const ISSUES_CAMPAGNE: Record<string, Statut> = {
+  en_cours: { libelle: 'en cours', famille: 'etat-brouillon' },
+  planifie: { libelle: 'message planifié', famille: 'etat-brouillon' },
+  ...Object.fromEntries(Object.entries(STATUT_ENVOI_MANUEL).map(([code, s]) => [
+    `manuel_${code}`, { libelle: code === 'ambigu' ? s.libelle : `message ${s.libelle}`, famille: s.famille },
+  ])),
+};
+export function issueCampagne(issue: string | null): Statut {
+  if (issue === null || issue === 'a_traiter') return { libelle: 'à traiter', famille: 'etat-ombre' };
+  if (Object.hasOwn(ISSUES_CAMPAGNE, issue)) return ISSUES_CAMPAGNE[issue]!;
+  if (issue.startsWith('decide_')) {
+    const route = issue.slice('decide_'.length);
+    return { libelle: `décidé : ${minusculeInitiale(libelleReponse(route, null))}`, famille: route === 'exception' ? 'etat-attention' : 'etat-envoi' };
+  }
+  if (issue.startsWith('relance_refusee_')) return { libelle: 'relance refusée', famille: 'etat-attention' };
+  if (issue.startsWith('refus_')) return { libelle: 'refusé', famille: 'etat-echec' };
+  return { libelle: issue, famille: 'etat-ombre' };
+}
 
 // Statut connu de l'entité, ou le code brut en famille ombre (jamais un libellé deviné).
 export function statut(entite: keyof typeof STATUTS, valeur: string): Statut {

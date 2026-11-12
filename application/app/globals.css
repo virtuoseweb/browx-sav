@@ -214,6 +214,8 @@ a { color: var(--link-deep); text-decoration: none; }
 .carte .valeur { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.96px; font-variant-numeric: tabular-nums; color: var(--ink); }
 .liste-comptes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-1); }
 .liste-comptes li { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); font-variant-numeric: tabular-nums; }
+/* Compte d'information sous les comptes à traiter (dossiers ouverts) : séparé par un filet, il n'entre pas dans le total de la carte. */
+.liste-comptes-separee { margin-top: var(--e-1); padding-top: var(--e-2); border-top: 1px solid var(--hairline); }
 
 /* Réglages et comptes en lecture : libellé, valeur */
 .reglages, .comptes { margin: 0; display: grid; gap: var(--e-2) var(--e-6); grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
@@ -283,6 +285,162 @@ td.nombre, th.nombre { text-align: right; }
 .etat-vide p { margin: 0; font-size: 16px; line-height: 24px; letter-spacing: 0; color: var(--body); }
 .etat-vide-ligne { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); padding: var(--e-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-3); }
 .etat-vide-ligne p { margin: 0; color: var(--body); }
+
+/* Texte et mise en page communs (clients, commandes, dossiers, campagnes) : un seul vocabulaire, plus de classes propres à une page. */
+.fort { font-weight: 500; }
+.coupe { overflow-wrap: anywhere; min-width: 0; }
+.pile { display: grid; gap: var(--e-4); }
+.deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--e-6); align-items: start; }
+.rangee-serree { gap: var(--e-1) var(--e-2); }
+.td-court { white-space: nowrap; }
+.empilable td.td-court { white-space: nowrap; }
+/* Cellule courte (état d'un dossier, n° et date) : son groupe reste sur une ligne, un flex qui passe à la ligne annulerait le nowrap
+   et doublerait la hauteur de la ligne. Les autres cellules passent à la ligne plutôt que d'élargir le tableau. Au téléphone, la carte
+   empilée le laisse passer à la ligne. */
+td.td-court .rangee { flex-wrap: nowrap; }
+.adresses, .colis { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-1); }
+.colis li { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-3); align-items: baseline; }
+
+/* En-tête de page : titre et marqueurs à gauche, actions à droite (une seule action principale). */
+.entete-ligne { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-3); }
+.entete-titre { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); min-width: 0; }
+.entete-actions { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+/* Code dans un titre (« Commande #15400 », « Client 3d01f06313f9 ») : la taille du titre, la police mono seule le distingue. */
+.entete-page h1 .code { font-size: inherit; line-height: inherit; font-weight: 500; }
+
+/* Paires intitulé et valeur, une par ligne de 32 px au moins ; plusieurs colonnes quand la largeur le permet (fiche, panneau du dossier). */
+.paires-ligne { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 var(--e-6); align-content: start; }
+.paires-ligne > div {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; column-gap: var(--e-3); min-height: 32px;
+  padding: var(--e-1) 0; border-bottom: 1px solid var(--hairline); min-width: 0;
+}
+.paires-ligne dt { font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: uppercase; color: var(--body); }
+.paires-ligne dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* Lecture en direct impossible, à la place du bloc attendu. */
+.indisponible {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); padding: var(--e-3) var(--e-4); background: var(--canvas);
+  border-radius: var(--r-md); box-shadow: var(--o-1);
+}
+
+/* Formulaires d'action (Répondre, Relancer le flux, campagne) : champs empilés, une action ; état de retour au-dessus. */
+.formulaire { display: grid; gap: var(--e-3); }
+.formulaire .bouton { justify-self: start; }
+.formulaire .bouton:disabled, .formulaire .champ:disabled { cursor: not-allowed; opacity: 0.5; }
+.champ-etiquete { display: grid; gap: var(--e-1); }
+.zone { height: auto; min-height: 120px; padding: var(--e-3); resize: vertical; line-height: 1.5; }
+.form-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.message-etat { margin: 0; border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); }
+
+/* État Futurlog vu par le passage : à plat, le parent pose le cadre. */
+.futurlog { display: grid; gap: var(--e-3); }
+.futurlog-commande { display: grid; gap: var(--e-2); min-width: 0; }
+.futurlog-commande + .futurlog-commande { padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.futurlog-expedition { display: grid; gap: var(--e-1); }
+
+/* Recherche (barre du haut et page Clients) : résultats sous le champ, lignes de 44 px. */
+.recherche { position: relative; width: 100%; max-width: 560px; justify-self: center; }
+.recherche-page { justify-self: start; max-width: 640px; }
+.recherche-form { display: flex; gap: var(--e-2); }
+.recherche-champ { height: 32px; min-width: 0; flex: 1; }
+.recherche-page .recherche-champ, .recherche-page .bouton { height: 40px; }
+.resultats {
+  position: absolute; z-index: 20; top: calc(100% + var(--e-2)); left: 0; right: 0; max-height: min(70vh, 560px); overflow-y: auto;
+  background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-4); padding: var(--e-2); display: grid; gap: var(--e-2);
+}
+.resultats-groupe { display: grid; gap: var(--e-1); }
+.resultats-groupe > .caption-mono { padding: var(--e-1) var(--e-2) 0; }
+.resultats ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.resultats-vide { margin: 0; padding: var(--e-2); }
+.resultat {
+  display: grid; gap: 2px; padding: var(--e-2); border-radius: var(--r-sm); color: var(--ink); min-height: 44px; align-content: center;
+  transition: background-color 120ms;
+}
+.resultat:hover, .resultat:focus-visible { background: var(--canvas-soft-2); }
+.resultat:visited { color: var(--ink); }
+
+/* Dossier (§7, chronologie de dossier) : la conversation à gauche, le panneau client et commandes à droite, collant, au bureau
+   (≥ 1200 px) ; en dessous, le panneau replié vient avant la conversation. */
+.dossier { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e-6); align-items: start; }
+.dossier-conversation { display: grid; gap: var(--e-6); min-width: 0; align-content: start; }
+.panneau { background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); min-width: 0; }
+.panneau-resume {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); min-height: 44px; padding: var(--e-2) var(--e-4);
+  cursor: pointer; list-style: none; border-radius: var(--r-md);
+}
+.panneau-resume::-webkit-details-marker { display: none; }
+/* Chevron dessiné : vers le bas replié, vers le haut ouvert. */
+.panneau-resume::after {
+  content: ''; width: 7px; height: 7px; margin-left: auto; border-right: 1.5px solid var(--body); border-bottom: 1.5px solid var(--body);
+  transform: translateY(-2px) rotate(45deg); transition: transform 120ms; flex: none;
+}
+.panneau[open] > .panneau-resume::after { transform: translateY(2px) rotate(-135deg); }
+.panneau-resume:hover { background: var(--canvas-soft); }
+.panneau-apercu { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panneau[open] .panneau-apercu { display: none; }
+.panneau-corps { display: grid; gap: var(--e-4); padding: 0 var(--e-4) var(--e-4); }
+.panneau .paires-ligne { grid-template-columns: minmax(0, 1fr); }
+.panneau .paires-ligne > div { grid-template-columns: 120px minmax(0, 1fr); }
+.panneau-section { display: grid; gap: var(--e-2); }
+.panneau-titre {
+  margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-2); font-size: 14px; line-height: 20px; font-weight: 500;
+  letter-spacing: -0.28px;
+}
+.panneau-titre .secondaire { font-weight: 400; }
+@media (min-width: 1200px) {
+  .dossier { grid-template-columns: minmax(0, 1fr) 320px; }
+  .dossier > .panneau {
+    grid-column: 2; grid-row: 1; position: sticky; top: calc(var(--hauteur-barre) + var(--e-4));
+    max-height: calc(100vh - var(--hauteur-barre) - var(--e-8)); overflow-y: auto; overscroll-behavior: contain;
+  }
+  .dossier > .dossier-conversation { grid-column: 1; grid-row: 1; }
+}
+
+/* Rail de la conversation : heure (96 px, mono), nœud typé sur un filet hairline continu, contenu. Une étape par ligne de 32 px au moins ;
+   les effets d'une décision sont en retrait de 16 px. Le nœud double toujours un libellé écrit. */
+.conversation, .tour-etapes { list-style: none; margin: 0; padding: 0; }
+.tour + .tour .etape:first-child, .etape + .tour .etape:first-child, .tour + .etape { padding-top: var(--e-4); }
+.etape {
+  display: grid; grid-template-columns: 96px 12px minmax(0, 1fr); column-gap: var(--e-3); align-items: start; min-height: 32px;
+  padding: var(--e-1) 0; position: relative;
+}
+.etape::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(96px + var(--e-3) + 5px); width: 1px; background: var(--hairline); }
+.conversation > .etape:first-child::before, .conversation > .tour:first-child .etape:first-child::before { top: var(--e-3); }
+.conversation > .etape:last-child::before, .conversation > .tour:last-child .etape:last-child::before { bottom: auto; height: var(--e-3); }
+.conversation > .etape:only-child::before, .conversation > .tour:only-child .etape:only-child::before { display: none; }
+.heure {
+  grid-column: 1; grid-row: 1; font-family: var(--police-mono); font-size: 12px; line-height: 20px; letter-spacing: 0; color: var(--body);
+  text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.noeud {
+  grid-column: 2; grid-row: 1; position: relative; z-index: 1; width: 8px; height: 8px; margin: 6px 0 0 1px; border-radius: var(--r-xs);
+  background: var(--canvas); border: 1px solid var(--hairline-strong); box-sizing: border-box;
+}
+.etape[data-noeud='message'] .noeud { background: var(--ink); border-color: var(--ink); }
+.etape[data-noeud='effet'] .noeud { border: 2px solid var(--ink); }
+.etape[data-noeud='humain'] .noeud { background: var(--link-deep); border-color: var(--link-deep); }
+.etape[data-noeud='alerte'] .noeud { background: var(--warning-soft); border-color: var(--warning); }
+.etape[data-noeud='echec'] .noeud { background: var(--error-deep); border-color: var(--error-deep); }
+.etape-corps { grid-column: 3; grid-row: 1; display: grid; gap: var(--e-1); min-width: 0; justify-items: start; }
+.etape-effet .etape-corps { padding-left: var(--e-4); }
+.second-rang { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
+
+/* Corps d'un message : la carte, le texte tel qu'écrit (jamais interprété) ; replié, un aperçu de quatre lignes puis « Lire tout ». */
+.corps-message { width: 100%; max-width: 72ch; margin-top: var(--e-1); padding: var(--e-3) var(--e-4); }
+.corps-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-3); }
+.corps-texte { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.corps-texte-replie { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.corps-attente { display: block; width: 100%; max-width: 72ch; height: 96px; margin-top: var(--e-1); }
+.lien-bouton {
+  justify-self: start; padding: 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--link-deep); cursor: pointer;
+  border-radius: var(--r-xs);
+}
+.lien-bouton:hover { color: var(--ink); }
+/* Réponse envoyée, rattachée à son envoi : repliée sous l'effet, le corps à l'ouverture. */
+.reponse-envoyee { width: 100%; max-width: 72ch; }
+.reponse-envoyee > summary { cursor: pointer; width: fit-content; border-radius: var(--r-xs); color: var(--link-deep); }
+.reponse-envoyee > summary:hover { color: var(--ink); }
+.reponse-envoyee > summary .fort { color: inherit; }
 
 /* Écran de connexion : seul endroit du dégradé (§1, §7) */
 .connexion { min-height: 100vh; display: grid; place-items: center; padding: var(--e-4); position: relative; overflow: hidden; }
@@ -363,6 +521,25 @@ td.nombre, th.nombre { text-align: right; }
   .td-fil { display: inline; }
   .identifiant { overflow-wrap: anywhere; min-width: 0; }
 }
+/* Téléphone, vue client et dossier : recherche et formulaires à 44 px, une colonne ; au rail, l'heure passe au-dessus du contenu. */
+@media (max-width: 600px) {
+  .recherche-champ, .recherche .bouton { height: 44px; }
+  .deux { grid-template-columns: minmax(0, 1fr); }
+  .formulaire .bouton, .form-ligne .bouton { min-height: 44px; justify-self: stretch; }
+  .form-ligne .bouton { flex: 1 1 auto; }
+  .formulaire .champ { min-height: 44px; }
+  .paires-ligne { grid-template-columns: minmax(0, 1fr); }
+  .lien-bouton { min-height: 44px; }
+  .etape { grid-template-columns: 12px minmax(0, 1fr); column-gap: var(--e-3); }
+  .etape::before { left: 5px; }
+  .noeud { grid-column: 1; grid-row: 1; }
+  .heure { grid-column: 2; grid-row: auto; text-align: left; line-height: 20px; }
+  .heure:empty { display: none; }
+  .etape-corps { grid-column: 2; grid-row: auto; }
+  .etape-effet .etape-corps, .etape-effet .heure { padding-left: var(--e-3); }
+  .corps-message { padding: var(--e-3); }
+  .empilable td.td-court .rangee { flex-wrap: wrap; }
+}
 /* Décisions sous 1300 px (portable étroit, tablette, téléphone) : six colonnes ne tiennent plus en 40 px sans rogner le cadre. Une carte
    de trois rangées sans intitulés : date et dossier, message (fil en caption), marqueurs ; une valeur absente n'est pas écrite. Placé
    après le bloc du téléphone pour l'emporter à spécificité égale. */
@@ -417,6 +594,69 @@ td.nombre, th.nombre { text-align: right; }
   }
   .empilable.tableau-passages .tp-erreur { order: 40; flex: 1 1 100%; padding-top: var(--e-1); white-space: normal; }
   .empilable.tableau-passages td:has(> .vide) { display: none; }
+}
+/* Dossiers de 601 à 1099 px : neuf colonnes ne tiennent plus en 40 px. Carte compacte de trois rangées, séparées par deux sauts de flex
+   (::before, ::after) : n°, état et dernier message ; flux, client et commandes ; comptes, chacun précédé de son intitulé en ligne. */
+@media (max-width: 1099px) {
+  .tableau-cadre:has(> .tableau-dossiers) { background: transparent; box-shadow: none; overflow-x: visible; }
+  table.tableau-dossiers { display: block; width: 100%; }
+  .tableau-dossiers tbody { display: grid; gap: var(--e-3); }
+  .tableau-dossiers thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .tableau-dossiers tr {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-4); width: 100%; padding: var(--e-3) var(--e-4);
+    background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1);
+  }
+  .tableau-dossiers tbody tr:hover { background: var(--canvas); }
+  .tableau-dossiers tr::before, .tableau-dossiers tr::after { content: ''; flex-basis: 100%; height: 0; order: 15; }
+  .tableau-dossiers tr::after { order: 25; }
+  .empilable.tableau-dossiers td, .empilable.tableau-dossiers td.code, .empilable.tableau-dossiers td.nombre {
+    display: block; width: auto; height: auto; min-height: 0; padding: 0; border-bottom: 0; white-space: nowrap; text-align: left;
+  }
+  .tableau-dossiers .td-num { order: 10; font-weight: 500; }
+  .tableau-dossiers .td-etat { order: 11; flex: 1 1 auto; }
+  .tableau-dossiers .td-maj { order: 12; color: var(--body); }
+  .tableau-dossiers .td-flux { order: 20; }
+  .tableau-dossiers .td-client { order: 21; }
+  .tableau-dossiers .td-commandes { order: 22; white-space: normal; }
+  .tableau-dossiers .td-compte { order: 30; font-variant-numeric: tabular-nums; }
+  .tableau-dossiers .td-client::before, .tableau-dossiers .td-commandes::before, .tableau-dossiers .td-compte::before {
+    content: attr(data-libelle) ' '; color: var(--body);
+  }
+  .tableau-dossiers .td-commandes > .rangee { display: inline-flex; }
+  .tableau-dossiers .td-flux:has(> .vide) { display: none; }
+}
+/* Téléphone : la même carte compacte, sans le libellé de chaque cellule du motif empilé ; l'état passe à la ligne s'il le faut. */
+@media (max-width: 600px) {
+  .tableau-dossiers td::before { content: none; }
+  .tableau-dossiers .td-client::before, .tableau-dossiers .td-commandes::before, .tableau-dossiers .td-compte::before {
+    content: attr(data-libelle) ' '; color: var(--body); font: inherit; text-transform: none;
+  }
+  .empilable.tableau-dossiers td.td-etat { white-space: normal; }
+  .tableau-dossiers .td-maj { order: 13; }
+}
+/* Autres tableaux de 601 à 1099 px : la même carte de trois rangées (data-rang : 1 sans intitulé, 2 et 3 précédées de leur intitulé). */
+@media (min-width: 601px) and (max-width: 1099px) {
+  .tableau-cadre:has(> .compacte) { background: transparent; box-shadow: none; overflow-x: visible; }
+  table.compacte { display: block; width: 100%; }
+  .compacte tbody { display: grid; gap: var(--e-3); }
+  .compacte thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .compacte tr {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-4); width: 100%; padding: var(--e-3) var(--e-4);
+    background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1);
+  }
+  .compacte tbody tr:hover { background: var(--canvas); }
+  .compacte tr::before, .compacte tr::after { content: ''; flex-basis: 100%; height: 0; order: 15; }
+  .compacte tr::after { order: 25; }
+  .empilable.compacte td, .empilable.compacte td.code, .empilable.compacte td.nombre {
+    display: block; width: auto; height: auto; min-height: 0; padding: 0; border-bottom: 0; white-space: nowrap; text-align: left;
+  }
+  .compacte td[data-rang='1'] { order: 10; }
+  .compacte td[data-rang='1']:first-child { font-weight: 500; }
+  .compacte td[data-rang='2'] { order: 20; }
+  .compacte td[data-rang='3'] { order: 30; white-space: normal; }
+  .compacte td.td-souple { flex: 1 1 auto; }
+  .compacte td[data-rang='2']::before, .compacte td[data-rang='3']::before { content: attr(data-libelle) ' '; color: var(--body); }
+  .compacte td:has(> .vide) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

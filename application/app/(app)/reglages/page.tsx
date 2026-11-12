@@ -6,10 +6,12 @@ import type { ReactNode } from 'react';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur } from '../../../lib/declencheur.ts';
-import { Marqueur, dateParis } from '../../../lib/affichage.tsx';
+import { EnTete, EtatVide, Marqueur, Section, Vide, dateParis } from '../../../lib/affichage.tsx';
+import { MODE_PASSAGE, libelleFlux } from '../../../lib/libelles.ts';
 import type { Famille } from '../../../lib/affichage.tsx';
 import { FLUX, lireModeCron } from '../../../../store/db.ts';
-import { CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_RELANCE_FIL, MOTIF_VERIFICATIONS, reglagesAffiches, requeteJournal, roleDe } from '../../../../store/reglages.ts';
+import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal, roleDe } from '../../../../store/reglages.ts';
+import { phraseJournal } from '../../../lib/journal-reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODES_PASSAGE } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
@@ -27,20 +29,28 @@ const REFUS: Record<string, string> = {
   valeur_invalide: 'Refusé : valeur invalide.',
   cle_inconnue: 'Refusé : réglage inconnu.',
   auteur_invalide: 'Refusé : adresse de session illisible.',
-  jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).',
+  jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement.',
 };
 const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
   accepte: { texte: 'Passage demandé : GitHub a accepté le lancement (le passage apparaît dans quelques secondes).', famille: 'etat-envoi' },
   ambigu: { texte: 'Issue inconnue : GitHub n\'a pas répondu à temps. Vérifier l\'onglet Actions avant de relancer.', famille: 'etat-attention' },
 };
 
+// Nom de chaque réglage en clair ; la clé technique (envoi_actif, mode_flux_1…) n'apparaît qu'en infobulle (docs/design.md §7).
 const LIBELLES: Record<string, string> = {
-  interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel (envoi_actif)', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
+  interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
   alertes_actives: 'Alertes par e-mail',
   plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé', [CLE_RELANCE_FIL]: 'Flux relancé pour un fil',
-  [CLE_LEVEE_MANUEL]: 'Envoi manuel incertain levé',
+  [CLE_LEVEE_MANUEL]: 'Levée d\'une issue incertaine', [CLE_CAMPAGNE_JOURNAL]: 'Campagne',
 };
-const libelle = (cle: string): string => LIBELLES[cle] ?? cle.replace(/^mode_/, 'mode ').replace(/^disjoncteur_/, 'disjoncteur ');
+// « le Flux 1 », « le flux Précision » : un flux nommé par son numéro garde sa majuscule, Précision se lit avec « flux ».
+const leFlux = (f: string): string => (/^flux_\d+$/.test(f) ? `le ${libelleFlux(f)}` : `le flux ${libelleFlux(f)}`);
+const duFlux = (f: string): string => leFlux(f).replace(/^le /, 'du ');
+const libelle = (cle: string): string => LIBELLES[cle]
+  ?? (cle.startsWith('mode_') ? `Mode ${duFlux(cle.slice(5))}` : cle.startsWith('disjoncteur_') ? `Disjoncteur ${duFlux(cle.slice(12))}` : cle);
+const modeEnClair = (m: string): string => (Object.hasOwn(MODE_PASSAGE, m) ? MODE_PASSAGE[m as keyof typeof MODE_PASSAGE].libelle : m);
+// Titre de carte : le nom en clair, la clé en infobulle.
+const Titre = ({ cle }: { cle: string }) => <h3 className="display-sm" title={cle}>{libelle(cle)}</h3>;
 
 function Valeur({ r, rendu }: { r: ReglageAffiche; rendu: (v: string) => { texte: string; famille: Famille } }) {
   if (r.effective === null) return <Marqueur famille="etat-echec">illisible en base : écritures arrêtées, correction réservée à l&apos;administration</Marqueur>;
@@ -86,7 +96,7 @@ function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: R
   return (
     <div className="cartes rg-cartes">
       <div className="carte" data-reglage="interrupteur_arret">
-        <h3 className="display-sm">{LIBELLES.interrupteur_arret}</h3>
+        <Titre cle="interrupteur_arret" />
         <Valeur r={arret} rendu={ouiNon('etat-echec', 'etat-envoi', 'arrêt demandé', 'aucun arrêt')} />
         {arret.effective !== 'oui' && (
           <Bascule cle="interrupteur_arret" valeur="oui" bouton="Arrêter le service" arret reserve={false} role={role}
@@ -94,11 +104,11 @@ function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: R
         )}
         {arret.effective !== 'non' && (
           <Bascule cle="interrupteur_arret" valeur="non" bouton="Lever l'arrêt" arret={false} reserve role={role}
-            effet="les écritures reprennent, selon envoi_actif, le mode de chaque flux et les disjoncteurs" />
+            effet="les écritures reprennent, selon l'envoi réel, le mode de chaque flux et les disjoncteurs" />
         )}
       </div>
       <div className="carte" data-reglage="envoi_actif">
-        <h3 className="display-sm">{LIBELLES.envoi_actif}</h3>
+        <Titre cle="envoi_actif" />
         <Valeur r={envoi} rendu={ouiNon('etat-envoi', 'etat-ombre', 'actif', 'coupé')} />
         {envoi.effective !== 'non' && (
           <Bascule cle="envoi_actif" valeur="non" bouton="Couper l'envoi" arret reserve={false} role={role} effet="plus aucun e-mail ni ticket réel ne part" />
@@ -107,9 +117,11 @@ function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: R
           <Bascule cle="envoi_actif" valeur="oui" bouton="Activer l'envoi" arret={false} reserve role={role}
             effet="les flux en mode envoi, disjoncteur fermé, écrivent réellement (e-mails aux clients, tickets Futurlog)" />
         )}
+        {/* Le plafond borne l'envoi réel : il vit dans sa carte (quatre cartes, sans rangée à trou). */}
+        <Plafond r={r.plafond_envois_passage!} role={role} />
       </div>
       <div className="carte" data-reglage="envoi_manuel_actif">
-        <h3 className="display-sm">{LIBELLES.envoi_manuel_actif}</h3>
+        <Titre cle="envoi_manuel_actif" />
         <Valeur r={manuel} rendu={ouiNon('etat-envoi', 'etat-ombre', 'actif', 'coupé')} />
         {manuel.effective !== 'non' && (
           <Bascule cle="envoi_manuel_actif" valeur="non" bouton="Couper l'envoi manuel" arret reserve={false} role={role}
@@ -121,7 +133,7 @@ function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: R
         )}
       </div>
       <div className="carte" data-reglage="alertes_actives">
-        <h3 className="display-sm">{LIBELLES.alertes_actives}</h3>
+        <Titre cle="alertes_actives" />
         <Valeur r={alertes} rendu={ouiNon('etat-envoi', 'etat-ombre', 'actives', 'coupées')} />
         {alertes.effective !== 'non' && (
           <Bascule cle="alertes_actives" valeur="non" bouton="Couper les alertes" arret reserve={false} role={role} effet="les alertes restent en base, aucun e-mail ne part" />
@@ -131,7 +143,6 @@ function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: R
             effet="les alertes partent par e-mail aux destinataires des alertes" />
         )}
       </div>
-      <Plafond r={r.plafond_envois_passage!} role={role} />
     </div>
   );
 }
@@ -139,8 +150,8 @@ function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: R
 function Plafond({ r, role }: { r: ReglageAffiche; role: Role }) {
   const actuel = r.effective === null ? null : Number(r.effective);
   return (
-    <div className="carte" data-reglage="plafond_envois_passage">
-      <h3 className="display-sm">{LIBELLES.plafond_envois_passage}</h3>
+    <div className="rg-sous" data-reglage="plafond_envois_passage">
+      <Titre cle="plafond_envois_passage" />
       <Valeur r={r} rendu={(v) => ({ texte: `${v} envois au plus`, famille: 'etat-ombre' })} />
       <form action={changer} className="rg-form" data-cle="plafond_envois_passage">
         <input type="hidden" name="cle" value="plafond_envois_passage" />
@@ -168,9 +179,9 @@ function Flux({ r, role }: { r: Record<string, ReglageAffiche>; role: Role }) {
         return (
           <div key={f} className="carte" data-flux={f}>
             <div className="rg-flux-tete">
-              <h3 className="display-sm code">{f}</h3>
+              <h3 className="display-sm" title={f}>{libelleFlux(f)}</h3>
               <span className="rangee">
-                <Valeur r={mode} rendu={(v) => ({ texte: v, famille: FAMILLE_MODE[v] ?? 'etat-ombre' })} />
+                <Valeur r={mode} rendu={(v) => ({ texte: `mode ${modeEnClair(v)}`, famille: FAMILLE_MODE[v] ?? 'etat-ombre' })} />
                 <Valeur r={disj} rendu={(v) => (v === 'ouvert' ? { texte: 'disjoncteur ouvert', famille: 'etat-echec' } : { texte: 'disjoncteur fermé', famille: 'etat-envoi' })} />
               </span>
             </div>
@@ -181,20 +192,20 @@ function Flux({ r, role }: { r: Record<string, ReglageAffiche>; role: Role }) {
                 {/* Équipe : ombre présélectionné (seul choix permis) ; l'option courante désactivée ne serait pas soumise. */}
                 <select className="champ" name="valeur" defaultValue={role === 'admin' ? (mode.effective ?? 'ombre') : 'ombre'}>
                   {MODES_PASSAGE.map((m) => (
-                    <option key={m} value={m} disabled={m !== 'ombre' && role !== 'admin'}>{m}{m !== 'ombre' && role !== 'admin' ? ' (administration)' : ''}</option>
+                    <option key={m} value={m} disabled={m !== 'ombre' && role !== 'admin'}>{modeEnClair(m)}{m !== 'ombre' && role !== 'admin' ? ' (administration)' : ''}</option>
                   ))}
                 </select>
               </label>
-              <Confirmer effet={`le mode de ${f} change (brouillon et envoi : réservés à l'administration)`} />
+              <Confirmer effet={`le mode ${duFlux(f)} change (brouillon et envoi : réservés à l'administration)`} />
               <button type="submit" className="bouton bouton-secondaire">Appliquer le mode</button>
             </form>
             {disj.effective !== 'ouvert' && (
               <Bascule cle={`disjoncteur_${f}`} valeur="ouvert" bouton="Ouvrir le disjoncteur" arret reserve={false} role={role}
-                effet={`${f} n'écrit plus rien dehors jusqu'à sa fermeture`} />
+                effet={`${leFlux(f)} n'écrit plus rien dehors jusqu'à sa fermeture`} />
             )}
             {disj.effective !== 'ferme' && (
               <Bascule cle={`disjoncteur_${f}`} valeur="ferme" bouton="Fermer le disjoncteur" arret={false} reserve role={role}
-                effet={`${f} peut de nouveau écrire dehors, selon son mode`}>
+                effet={`${leFlux(f)} peut de nouveau écrire dehors, selon son mode`}>
                 <label className="rg-case">
                   <input type="checkbox" name="verifie" value="oui" required />
                   <span>Le jeu d&apos;or passe à 0 erreur et les 20 dernières actions en ombre de ce flux ont été vérifiées (docs/routage.md §8.4).</span>
@@ -216,45 +227,47 @@ function Flux({ r, role }: { r: Record<string, ReglageAffiche>; role: Role }) {
 // affiché est relu en base ; illisible, le passage s'arrêterait sans rien décider (le moteur refuse une valeur inconnue).
 function Lancement({ role, modeCron }: { role: Role; modeCron: string | null }) {
   const jeton = jetonDeclencheur(process.env) !== null;
-  const raison = role !== 'admin' ? 'Réservé aux adresses d\'administration.' : !jeton ? 'Indisponible : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).' : null;
+  const raison = role !== 'admin' ? 'Réservé aux adresses d\'administration.' : !jeton ? 'Indisponible : le serveur n\'a pas de jeton de déclenchement.' : null;
   return (
     <form action={lancer} className="carte rg-form" data-lancement={raison === null ? 'actif' : 'desactive'}>
       <p className="secondaire marge-nulle">
-        Lance passage.yml tout de suite (hors horaires), dans le mode en vigueur, celui du passage planifié. Il décide les fils nouveaux comme le
-        planifié l&apos;aurait fait. Le mode est un plafond : en envoi, rien ne part tant que envoi_actif, le mode du flux et son disjoncteur ne l&apos;autorisent pas.
+        Lance un passage tout de suite (hors horaires), dans le mode en vigueur, celui du passage planifié. Il décide les fils nouveaux comme le
+        planifié l&apos;aurait fait. Le mode est un plafond : en envoi, rien ne part tant que l&apos;envoi réel, le mode du flux et son disjoncteur ne l&apos;autorisent pas.
       </p>
       <p className="marge-nulle">
-        <span className="caption-mono secondaire">Mode en vigueur (mode_cron) </span>
-        {modeCron === null ? <Marqueur famille="etat-echec">illisible en base</Marqueur> : <span className="code" data-mode-cron={modeCron}>{modeCron}</span>}
+        <span className="secondaire" title="mode_cron">Mode en vigueur : </span>
+        {modeCron === null ? <Marqueur famille="etat-echec">illisible en base</Marqueur> : <span className="fort" data-mode-cron={modeCron}>{modeEnClair(modeCron)}</span>}
       </p>
       <fieldset className="rg-fieldset" disabled={raison !== null}>
-        <Confirmer effet={`un passage démarre maintenant sur GitHub Actions, dans le mode en vigueur${modeCron === null ? '' : ` (${modeCron})`}`} />
+        <Confirmer effet={`un passage démarre maintenant sur GitHub Actions, dans le mode en vigueur${modeCron === null ? '' : ` (${modeEnClair(modeCron)})`}`} />
         <button type="submit" className="bouton bouton-principal">Lancer le passage maintenant</button>
       </fieldset>
-      {raison !== null && <p className="rg-raison marge-nulle" role="note">{raison}</p>}
+      {raison !== null && <p className="rg-raison marge-nulle" role="note" title={jeton ? undefined : 'GITHUB_JETON_DECLENCHEUR'}>{raison}</p>}
     </form>
   );
 }
 
 async function Journal() {
   const lignes = await requeteJournal(base().db, LIGNES_JOURNAL);
-  if (lignes.length === 0) return <div className="etat-vide"><p>Aucun changement journalisé.</p></div>;
+  if (lignes.length === 0) return <EtatVide variante="ligne">Aucun changement journalisé.</EtatVide>;
   return (
     <div className="tableau-cadre">
-      <table className="empilable">
+      <table className="empilable compacte">
         <caption className="masque">Journal des réglages et des passages lancés</caption>
-        <thead><tr><th>Quand</th><th>Qui</th><th>Réglage</th><th>Avant</th><th>Après</th><th>Motif</th></tr></thead>
+        <thead><tr><th>Quand</th><th>Qui</th><th>Réglage</th><th>Changement</th><th>Issue</th></tr></thead>
         <tbody>
-          {lignes.map((l) => (
-            <tr key={l.id} data-journal={l.id}>
-              <td data-libelle="Quand" className="code">{dateParis(l.le)}</td>
-              <td data-libelle="Qui" className="code identifiant">{l.auteur}</td>
-              <td data-libelle="Réglage">{libelle(l.cle)}</td>
-              <td data-libelle="Avant" className="code rg-coupe">{l.avant ?? <span className="secondaire">absent</span>}</td>
-              <td data-libelle="Après" className="code rg-coupe">{l.apres}</td>
-              <td data-libelle="Motif" className="code">{l.motif === MOTIF_VERIFICATIONS ? 'vérifications §8.4 déclarées' : l.motif ?? ''}</td>
-            </tr>
-          ))}
+          {lignes.map((l) => {
+            const p = phraseJournal(l);
+            return (
+              <tr key={l.id} data-journal={l.id}>
+                <td data-libelle="Quand" data-rang="1" className="code">{dateParis(l.le)}</td>
+                <td data-libelle="Qui" data-rang="2" className="code identifiant">{l.auteur}</td>
+                <td data-libelle="Réglage" data-rang="1" className="td-souple" title={l.cle}>{libelle(l.cle)}</td>
+                <td data-libelle="Changement" data-rang="3" className="rg-coupe" title={p.codes}>{p.changement}</td>
+                <td data-libelle="Issue" data-rang="2" title={l.motif ?? undefined}>{p.motif ?? <Vide />}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -284,30 +297,18 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
   const [r, q, modeCron] = await Promise.all([reglagesAffiches(base().db), searchParams, lireModeCron(base().db).then((m) => m as string, () => null)]);
   return (
     <>
-      <header className="entete-page">
-        <h1 className="display-md">Réglages</h1>
-        <p className="secondaire marge-nulle">
-          Chaque changement est relu par le moteur et journalisé. Rôle : <span className="code" data-role={role}>{role === 'admin' ? 'administration' : 'équipe'}</span>
+      <EnTete
+        titre="Réglages"
+        phrase={<>
+          Chaque changement est relu par le moteur et journalisé. Rôle : <span className="fort" data-role={role}>{role === 'admin' ? 'administration' : 'équipe'}</span>
           {role !== 'admin' && <> : vous pouvez arrêter (interrupteur, envoi, alertes, mode ombre, disjoncteur ouvert, plafond plus bas), pas relancer.</>}
-        </p>
-      </header>
+        </>}
+      />
       <Message q={q} />
-      <section className="crm-section" aria-labelledby="titre-service">
-        <h2 id="titre-service" className="display-sm">Service</h2>
-        <Interrupteurs r={r} role={role} />
-      </section>
-      <section className="crm-section" aria-labelledby="titre-flux">
-        <h2 id="titre-flux" className="display-sm">Flux</h2>
-        <Flux r={r} role={role} />
-      </section>
-      <section className="crm-section" aria-labelledby="titre-lancement">
-        <h2 id="titre-lancement" className="display-sm">Lancer le passage maintenant</h2>
-        <Lancement role={role} modeCron={modeCron} />
-      </section>
-      <section className="crm-section" aria-labelledby="titre-journal">
-        <h2 id="titre-journal" className="display-sm">Journal</h2>
-        <Journal />
-      </section>
+      <Section titre="Service" id="titre-service"><Interrupteurs r={r} role={role} /></Section>
+      <Section titre="Flux" id="titre-flux"><Flux r={r} role={role} /></Section>
+      <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement role={role} modeCron={modeCron} /></Section>
+      <Section titre="Journal" id="titre-journal"><Journal /></Section>
     </>
   );
 }
