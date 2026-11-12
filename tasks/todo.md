@@ -69,9 +69,20 @@
   intention `envois_manuels` (0014), envoyé par jobs/actions.ts avec les contrôles des envois, passage `manuels` lancé par l'application (ne décide
   aucun fil), réglage `envoi_manuel_actif` (coupé par défaut, admin pour l'ouvrir). Revue en trois lentilles puis deux, reprises ; intégration Postgres
   14/14, parcours UI sur base jetable. Non rejoué sur Gmail réel (accord de Simon requis pour un envoi de test).
-- [ ] Application, reste : flux lancé à la demande pour un fil ; texte chiffré des
-  messages (accord de traitement Brow.X) ; client OAuth Google de l'application et déploiement Vercel (accord de Simon) ; horaires ; menu
-  plein écran au téléphone ; points « à trancher par Simon » de `docs/application.md`.
+- [x] Application, lots du 2026-11-12 (décisions de Simon « tu tranches », appliquées) :
+  - L7a : bouton « Lancer le passage maintenant » = mode en vigueur (`courant`, plus de passage ombre ou brouillon qui consommerait les fils) ;
+    « Relancer le flux » d'un fil (mode `fil`, admin, jamais deux réponses) ; envoi manuel `ambigu` bloquant, levée admin journalisée ;
+    péremption de 3 jours gardée.
+  - L7b : CRM sur les clients Shopify (liste, recherche en POST, fiche, toutes les adresses d'un client réunies), cache des jetons.
+  - L8a et L8b : design (barre d'état du service, menu groupé, mobile plein écran, libellés français), dossier lu comme une conversation.
+  - L9 : campagnes SAV sur une sélection de dossiers (message ou relance, 50 au plus, chacune dans son fil, admin) ; Marketing §3 ter non construit.
+  - L10 : rapport de passage sur les modèles effectifs. L11 : exception « traitée » (dérivée ou marquée, migration 0016), alerte acquittée.
+  - Préparation Vercel (`application/vercel.json`, modèles tracés), horaires fixés (11 h 07, 16 h 07), mode d'emploi `docs/mode-emploi.md`.
+- [ ] Simon, mise en service (`docs/livrables-et-jalons.md` §6, dans l'ordre) : client OAuth Google de l'application ; projet Vercel et variables ;
+  envoi de test (accord requis) ; ouverture de l'envoi flux par flux ; accord de traitement (texte chiffré des messages) ; suppression de la
+  branche Neon `essai-ecriture-20261111` ; remise à Brow.X avec le mode d'emploi.
+- [ ] Lecture incrémentale : `deja_decide_sans_lecture` jamais observé en production (passages 14 et 15 : 0) ; 18 fils portent un historyId.
+  Aucun fil relisté inchangé depuis : à relire sur quelques passages avant de conclure.
 - [x] Application, décisions de Simon (2026-11-11) : stockage des messages réglable, fluidité, actions CRM, module « Marketing et pilotage » en option (`docs/application.md` §3 et §3 ter).
 - [x] Routeur, doublons (Simon, 2026-11-11), fait sur la branche `doublons-lecture` : second fil (même demandeur, même commande ou sans n°, même
   intention) avant l'envoi du premier : `doublon_rattache` au dossier du premier, sans réponse ni exception (compte `doublon_planifie_rattache`) ;
