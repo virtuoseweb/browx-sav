@@ -1,7 +1,72 @@
-import { AVenir } from '../../../components/a-venir.tsx';
+// Canvas des flux (docs/application.md §3 bis, phase 7, lot L4a) : structure générée depuis core/route/graphe.ts, compteurs de la période
+// lus par store/canvas.ts (décisions hors rejeu), un clic sur un nœud ouvre la file filtrée sur son motif ou sa règle. Lecture seule :
+// rien n'est éditable dans ce lot ; les garde-fous sont marqués non éditables.
+import Link from 'next/link';
+import { compteurs } from '../../../../store/canvas.ts';
+import { debutDePeriode } from '../../../../store/tableau.ts';
+import { Canvas } from '../../../components/canvas.tsx';
+import '../../../components/canvas.css';
+import { base } from '../../../lib/base.ts';
+import { EnTete, Marqueur } from '../../../lib/affichage.tsx';
+import { PERIODES_CANVAS, etapesDeLaVue } from '../../../lib/canvas.ts';
+import type { PeriodeCanvas, Vue } from '../../../lib/canvas.ts';
+import { VUES } from '../../../../store/canvas.ts';
+import type { Recherche } from '../../../lib/filtres.ts';
 
 export const metadata = { title: 'Canvas · SAV Brow.X' };
 
-export default function Page() {
-  return <AVenir titre="Canvas" phrase="Le diagramme de chaque flux, généré depuis le routeur, avec ses compteurs." />;
+const LIBELLE_PERIODE: Record<PeriodeCanvas, string> = { jour: 'Aujourd\'hui', '7j': '7 jours', '30j': '30 jours' };
+const LIBELLE_VUE = (v: Vue) => (v === 'ensemble' ? 'Vue d\'ensemble' : v === 'precision' ? 'Précision' : v.replace('flux_', 'Flux '));
+const seule = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const parmi = <T extends string>(liste: readonly T[], v: string | undefined, defaut: T): T => ((liste as readonly string[]).includes(v ?? '') ? (v as T) : defaut);
+
+export default async function Page({ searchParams }: { searchParams: Promise<Recherche> }) {
+  const r = await searchParams;
+  const periode = parmi(PERIODES_CANVAS, seule(r.periode), '7j');
+  const vue = parmi(VUES, seule(r.vue), 'ensemble');
+  const c = await compteurs(base().db, debutDePeriode(periode, new Date()));
+  const horsGraphe = c.horsGraphe.reduce((a, l) => a + l.n, 0);
+  const lien = (p: PeriodeCanvas, v: Vue) => `/canvas?vue=${v}&periode=${p}`;
+  return (
+    <>
+      <EnTete titre="Canvas des flux" phrase="Les étapes du routeur dans l'ordre, ce que chacune vérifie et où sort chaque e-mail, avec le nombre de décisions de la période." />
+      <div className="canvas-reglage">
+        <nav className="onglets" aria-label="Vue">
+          {VUES.map((v) => <Link key={v} className="onglet" href={lien(periode, v)} aria-current={v === vue ? 'page' : undefined}>{LIBELLE_VUE(v)}</Link>)}
+        </nav>
+        <nav className="onglets" aria-label="Période">
+          {PERIODES_CANVAS.map((p) => <Link key={p} className="onglet" href={lien(p, vue)} aria-current={p === periode ? 'page' : undefined}>{LIBELLE_PERIODE[p]}</Link>)}
+        </nav>
+        <p className="canvas-legende caption secondaire">
+          <span>{c.total} décision{c.total > 1 ? 's' : ''} hors rejeu, dont {horsGraphe} hors du graphe du routeur.</span>
+          <span className="canvas-garde"><Marqueur famille="etat-clos">garde-fou</Marqueur>non éditable ; les réglages par nœud viendront avec les modèles versionnés.</span>
+        </p>
+      </div>
+      <Canvas etapes={etapesDeLaVue(vue)} c={c} periode={periode} vue={vue} />
+      {c.horsGraphe.length > 0 && (
+        <section className="section" aria-labelledby="hors-graphe">
+          <div className="entete-section">
+            <h2 className="display-sm" id="hors-graphe">Hors du graphe du routeur</h2>
+          </div>
+          <p className="secondaire marge-nulle">Exceptions écrites par le passage ou par l&apos;exécuteur des envois, ou décisions d&apos;une version antérieure du routeur.</p>
+          <div className="tableau-cadre">
+            <table className="empilable">
+              <caption className="masque">Décisions hors du graphe, les plus nombreuses d&apos;abord</caption>
+              <thead><tr><th scope="col">Motif</th><th scope="col">Règle</th><th scope="col">Route</th><th scope="col" className="nombre">Décisions</th></tr></thead>
+              <tbody>
+                {c.horsGraphe.map((l) => (
+                  <tr key={`${l.route}|${l.codeMessage}|${l.motif}|${l.regle}`}>
+                    <td className="code" data-libelle="Motif"><span className="identifiant">{l.motif}</span></td>
+                    <td data-libelle="Règle"><span className="identifiant">{l.regle}</span></td>
+                    <td className="code" data-libelle="Route">{l.codeMessage === null ? l.route : `${l.route} · ${l.codeMessage}`}</td>
+                    <td className="nombre" data-libelle="Décisions">{l.n}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </>
+  );
 }

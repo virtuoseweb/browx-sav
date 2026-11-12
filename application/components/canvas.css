@@ -1,0 +1,61 @@
+/* Canvas des flux (docs/application.md §3 bis, docs/design.md §7) : une bande par étape sur un rail vertical, nœuds en cartes de 8 px,
+   niveau 2 ; arêtes (le rail) hairline-strong, arête parcourue en encre. Jetons de globals.css seulement ; classes préfixées canvas-. */
+
+.canvas { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; min-width: 0; }
+.canvas-etape { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: var(--e-4); position: relative; padding-bottom: var(--e-6); }
+/* Rail : un filet de 1 px du rang de l'étape au rang suivant ; en encre quand des décisions sortent plus loin. */
+.canvas-etape::before { content: ''; position: absolute; left: 15px; top: 32px; bottom: 0; width: 1px; background: var(--hairline-strong); }
+.canvas-etape:last-child::before { display: none; }
+.canvas-arete-parcourue::before { background: var(--ink); }
+.canvas-rang {
+  width: 32px; height: 32px; border-radius: var(--r-xs); display: grid; place-items: center; background: var(--canvas); box-shadow: var(--o-2);
+  color: var(--body); font-variant-numeric: tabular-nums; position: relative; z-index: 1;
+}
+.canvas-etape-atteinte .canvas-rang { color: var(--on-ink); background: var(--ink); box-shadow: none; }
+.canvas-bande { display: grid; gap: var(--e-3); min-width: 0; }
+.canvas-bande-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-2) var(--e-3); min-height: 32px; }
+.canvas-bande-titre { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.6px; color: var(--ink); }
+.canvas-groupe { display: grid; gap: var(--e-2); }
+
+.canvas-noeuds { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--e-3); }
+.canvas-noeud {
+  background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-2); padding: var(--e-3); display: grid; gap: var(--e-2);
+  align-content: start; min-width: 0;
+}
+.canvas-noeud-communs { background: var(--canvas-soft); }
+.canvas-noeud-tete { display: flex; align-items: baseline; justify-content: space-between; gap: var(--e-2); }
+.canvas-noeud-type { color: var(--body); }
+.canvas-compteur { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--ink); }
+.canvas-noeud:not(.canvas-noeud-parcouru) .canvas-compteur { color: var(--body); }
+.canvas-noeud-titre { font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.28px; color: var(--ink); }
+.canvas-lien, .canvas-lien:visited { color: var(--ink); border-radius: var(--r-sm); }
+.canvas-lien:hover { color: var(--link-deep); }
+.canvas-lien:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.canvas-noeud-titre.canvas-lien { text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 3px; }
+.canvas-sortie { display: inline-flex; flex-wrap: wrap; gap: var(--e-1); }
+.canvas-coupe { overflow-wrap: anywhere; min-width: 0; }
+.canvas-garde { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+
+.canvas-sorties { display: grid; gap: var(--e-1); }
+.canvas-sorties ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.canvas-sortie-lien {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--e-2); min-height: 32px; padding: 0 var(--e-2); margin: 0 calc(-1 * var(--e-2));
+}
+.canvas-sortie-lien:hover { background: var(--canvas-soft-2); color: var(--ink); }
+.canvas-sortie-compte { font-variant-numeric: tabular-nums; font-weight: 500; }
+.canvas-sorties summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; border-radius: var(--r-sm); }
+.canvas-sorties summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+.canvas-legende { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-4); margin: 0; }
+.canvas-reglage { display: grid; gap: var(--e-3); }
+.canvas-filtre-noeud { gap: var(--e-2) var(--e-3); }
+
+/* Téléphone (§8) : une carte par rangée, cibles de 44 px ; rien ne déborde de la page. */
+@media (max-width: 600px) {
+  .canvas-etape { grid-template-columns: 24px minmax(0, 1fr); column-gap: var(--e-3); }
+  .canvas-etape::before { left: 11px; top: 24px; }
+  .canvas-rang { width: 24px; height: 24px; }
+  .canvas-noeuds { grid-template-columns: minmax(0, 1fr); }
+  .canvas-noeud-titre.canvas-lien, .canvas-sortie-lien, .canvas-sorties summary, .canvas-filtre-noeud a { min-height: 44px; display: flex; align-items: center; }
+  .canvas-filtre-noeud a { min-width: 44px; }
+}

@@ -1,0 +1,444 @@
+// Carte du routeur (docs/application.md §3 bis) : étapes dans l'ordre de core/route.ts, nœuds de décision et leurs sorties, telles
+// que chaque décision les enregistre en base (decisions.route, code_message, motif, regle). Aucune logique de décision ici : le
+// routeur décide, ce fichier le décrit. core/route/graphe.test.ts relit le source du routeur et vérifie que chaque sortie qu'il peut
+// émettre a son nœud, et que chaque nœud correspond à une sortie réelle : le canvas ne peut pas mentir sur le code.
+//
+// Une sortie est la clé (route, code, motif, règle) : c'est tout ce que la base garde (decisions n'a pas l'étape). Une même clé émise
+// à deux endroits du routeur n'a donc qu'un nœud, et un seul compteur ; `aussi` nomme l'autre endroit.
+import { REGLE_DOUBLON_PLANIFIE } from '../route.ts';
+import { SIGNAUX } from './types.ts';
+import type { CodeMessage, Route } from './types.ts';
+
+export interface SortieGraphe {
+  route: Route;
+  code: CodeMessage | null;
+  motif: string;
+  regle: string;
+}
+
+// Garde-fous du §3 bis (non éditables) : vetos, doublons, preuves, idempotence, fenêtre d'envoi, liste fermée. Le classement de
+// chaque nœud dans ces familles est une lecture du code, à trancher par Simon (docs/application.md §3 bis).
+export type GardeFou = 'veto' | 'doublon' | 'preuve' | 'idempotence' | 'fenetre' | 'liste_fermee';
+
+// Branche du routeur propre à une intention (le `switch` du §3.1), à la demande de précision T9 ou à un dossier validé. Le flux d'une
+// branche se déduit des sorties d'envoi de ses nœuds (store/canvas.ts), jamais d'une table écrite à la main.
+export type Branche = 'suivi_colis' | 'livre_non_recu' | 'retractation' | 'erreur_preparation' | 't9' | 'dossier_f2' | 'dossier_f3';
+
+export interface Noeud {
+  id: string;
+  condition: string; // français court : ce que le routeur vérifie
+  sorties: readonly SortieGraphe[];
+  gardeFou?: GardeFou;
+  branche?: Branche;
+  aussi?: string; // autre endroit du routeur qui émet la même clé
+}
+
+export interface Etape {
+  id: string;
+  titre: string;
+  diag: readonly string[]; // valeurs de diag.etape posées par le routeur dans cette étape
+  noeuds: readonly Noeud[];
+  suite?: string; // ce qui suit quand aucun nœud ne sort ; absent : l'étape suivante
+}
+
+const x = (motif: string, regle: string): SortieGraphe => ({ route: 'exception', code: null, motif, regle });
+const rien = (motif: string, regle: string): SortieGraphe => ({ route: 'aucune_action', code: null, motif, regle });
+const envoi = (route: Route, code: CodeMessage | null, motif: string, regle: string): SortieGraphe => ({ route, code, motif, regle });
+
+// Familles du §2.1 que familleEtrangere peut rendre, et celles qu'une reprise après T9 peut lever (FAMILLES_ADMISES_T9).
+const FAMILLES = ['autoErreur', 'envoiErrone', 'defaut', 'sante', 'nonReception', 'annulMod', 'livreNonRecu'] as const;
+const FAMILLES_T9 = ['autoErreur', 'nonReception'] as const;
+const INTENTIONS_SANS_FLUX = [
+  'produit_defectueux', 'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
+] as const;
+const EXCLUSIONS = ['reponse_automatique', 'rebond_autre', 'no_reply', 'futurlog', 'notification', 'liste_diffusion', 'spam'] as const;
+const DOUTES_T9 = [
+  'precision_divergente', 'manques_differents', 'divergence_ab', 'categorie_incompatible', 'veto_autoErreur', 'veto_nonReception', 'numero_absent',
+] as const;
+
+export const GRAPHE: readonly Etape[] = [
+  {
+    id: 'pre_filtre',
+    titre: 'Pré-filtres',
+    diag: ['pre_filtre'],
+    noeuds: [
+      { id: 'rebond', condition: 'Rebond d\'un de nos envois', sorties: [x('adresse_client_invalide', 'R15 a')] },
+      {
+        id: 'exclusion',
+        condition: 'Réponse automatique, no-reply, Futurlog, notification, liste, spam',
+        sorties: EXCLUSIONS.map((e) => rien(`exclusion_${e}`, '§2 étape 1')),
+        gardeFou: 'liste_fermee',
+      },
+    ],
+  },
+  {
+    id: 'etat_fil',
+    titre: 'État du fil',
+    diag: ['etat_fil'],
+    noeuds: [
+      { id: 'adresse-brow-x', condition: 'Message d\'une adresse Brow.X', sorties: [x('adresse_brow_x_reprise_humaine', 'R11 b')] },
+      { id: 'fil-humain', condition: 'Fil repris par un humain', sorties: [x('fil_humain', 'R11 a')] },
+      { id: 'fil-clos', condition: 'Fil clos qui se rouvre', sorties: [x('fil_clos_rouvert', 'spec silencieuse : le défaut sûr est l\'humain')] },
+      {
+        id: 'envoi-ambigu-confirme',
+        condition: 'Envoi ambigu, notre message est dans le fil',
+        sorties: [rien('ecriture_confirmee_jamais_de_renvoi', '§6 Gmail ambigu')],
+        gardeFou: 'idempotence',
+      },
+      {
+        id: 'envoi-ambigu',
+        condition: 'Envoi ambigu, issue inconnue',
+        sorties: [x('ecriture_ambigue_jamais_de_renvoi', '§6 Gmail ambigu')],
+        gardeFou: 'idempotence',
+      },
+      {
+        id: 'brouillon-caduc',
+        condition: 'Déjà répondu depuis le brouillon',
+        sorties: [rien('brouillon_caduc_deja_repondu', '§4 bis.2 critère d, R11 d')],
+        gardeFou: 'idempotence',
+      },
+    ],
+  },
+  {
+    id: 'lecture_deterministe',
+    titre: 'Lectures avant le classifieur',
+    diag: ['lecture_deterministe'],
+    noeuds: [
+      { id: 'texte-masque', condition: 'Texte HTML masqué', sorties: [x('texte_masque', 'R2.1')], gardeFou: 'veto' },
+      {
+        id: 'consigne-ia',
+        condition: 'Consigne adressée à une IA',
+        sorties: [x('consigne_ia', 'R2.1')],
+        gardeFou: 'veto',
+        aussi: 'classification : consigne détectée par A ou B',
+      },
+      { id: 'menace', condition: 'Menace', sorties: [x('menace', '§2 étape 1')], gardeFou: 'veto' },
+      { id: 'ecriture', condition: 'Écriture non latine', sorties: [x('ecriture_non_latine', '§2 étape 1')] },
+      { id: 'langue-reponse', condition: 'Réponse d\'attente hors des langues comprises', sorties: [x('langue_non_confirmee', '§2 étape 1, R3')] },
+    ],
+  },
+  {
+    id: 'dossier_valide',
+    titre: 'Dossier validé par l\'équipe',
+    diag: ['dossier_valide'],
+    noeuds: [
+      { id: 'validation-incomplete', condition: 'Validation ou flux du dossier absents', sorties: [x('validation_incomplete', 'R11 c')] },
+      { id: 'message-apres-validation', condition: 'Message de l\'équipe après la validation', sorties: [x('envoi_a_faire_a_la_main', 'R11 c, C4')] },
+      { id: 'f2-deja-ticket', condition: 'Erreur de produit : ticket déjà ouvert', sorties: [x('dossier_deja_ticket', '§5.3 F2')], gardeFou: 'idempotence', branche: 'dossier_f2' },
+      { id: 'f2-t5', condition: 'Erreur de produit validée : ticket F2 et T5', sorties: [envoi('flux_3', 'T5', 'dossier_valide_f2_t5', 'R11 c, C10')], branche: 'dossier_f2' },
+      { id: 'f3-deja-ticket', condition: 'Livré non reçu : ticket déjà ouvert', sorties: [x('dossier_deja_ticket', '§5.3 F3')], gardeFou: 'idempotence', branche: 'dossier_f3' },
+      { id: 'f3-non-relu', condition: 'Commande du dossier non relue', sorties: [x('etat_non_relu', 'R14 a, §5.3 F3')], branche: 'dossier_f3' },
+      { id: 'f3-non-livre', condition: 'Commande du dossier pas livrée', sorties: [x('f3_exige_statut_livre', '§5.3 F3')], branche: 'dossier_f3' },
+      { id: 'f3-t8', condition: 'Livré non reçu validé : ticket F3 et T8', sorties: [envoi('flux_4', 'T8', 'dossier_valide_f3_t8', 'R11 c, C10')], branche: 'dossier_f3' },
+    ],
+  },
+  {
+    id: 'piece_jointe',
+    titre: 'Pièce jointe',
+    diag: ['piece_jointe'],
+    noeuds: [
+      { id: 'pieces-texte', condition: 'Pièces attendues, avec un texte à lire', sorties: [x('texte_a_lire_pieces', 'R12 e, R2.2')] },
+      {
+        id: 'pieces-rattachees',
+        condition: 'Pièces attendues : rattachées pour validation',
+        sorties: [envoi('flux_3', null, 'pieces_rattachees', 'R2.2'), envoi('flux_4', null, 'pieces_rattachees', 'R2.2')],
+      },
+      { id: 'piece-inattendue', condition: 'Pièce jointe inattendue', sorties: [x('piece_jointe_inattendue', 'R2.2, §4 ligne X')] },
+    ],
+  },
+  {
+    id: 'cloture',
+    titre: 'Formule de clôture',
+    diag: ['cloture'],
+    noeuds: [
+      { id: 'formule-en-attente', condition: '« Merci » seul alors qu\'on attend une réponse', sorties: [x('formule_seule_en_attente', 'R3, R2.3')] },
+      { id: 'formule-marqueur', condition: '« Merci » avec un point d\'interrogation', sorties: [x('formule_avec_marqueur', 'R12 c')] },
+      { id: 'formule-clos', condition: '« Merci » après un de nos envois : clos', sorties: [rien('cloture_formule', 'R2.3')] },
+      { id: 'formule-premier', condition: '« Merci » en premier message', sorties: [x('premier_message_non_clos', 'R12 b')] },
+    ],
+  },
+  {
+    id: 'reponse_attendue',
+    titre: 'Réponse attendue',
+    diag: ['r3_numero', 'r3_precision', 'r3_pieces', 'reponse_apres_modele', 'moins_de_3_mots'],
+    noeuds: [
+      { id: 'r3-sans-numero', condition: 'N° attendu : ni n° ni pièce', sorties: [x('sans_numero_ni_piece', 'R3')] },
+      { id: 'r3-second-numero', condition: 'N° attendu : plusieurs n°', sorties: [x('second_numero', 'R3')] },
+      { id: 'r3-resolu', condition: 'N° attendu : le client dit que c\'est résolu', sorties: [x('resolu_probable', 'R3')] },
+      { id: 'r3-hors-cadre', condition: 'N° attendu : réponse hors cadre', sorties: [x('reponse_hors_cadre', 'R3')] },
+      { id: 'r3-numero-seul', condition: 'Précision attendue : un n° seul ne répond pas', sorties: [x('numero_seul_ne_repond_pas', 'R3 cas 3')] },
+      {
+        id: 'moins-de-3-mots',
+        condition: 'Moins de 3 mots',
+        sorties: [x('moins_de_3_mots', 'R2.5')],
+        aussi: 'précision attendue : réponse de moins de 3 mots',
+      },
+      { id: 'r3-pieces', condition: 'Pièces attendues, réponse sans pièce', sorties: [x('reponse_attendue_sans_piece', 'R3, C11, §4 ligne réponse après un autre modèle')] },
+      { id: 'reponse-apres-modele', condition: 'Réponse après un de nos modèles', sorties: [x('reponse_apres_modele', '§4 ligne réponse après un autre modèle')] },
+    ],
+  },
+  {
+    id: 'classification',
+    titre: 'Classification A et B',
+    diag: ['classification'],
+    noeuds: [
+      { id: 'langue', condition: 'Langue non confirmée par le détecteur', sorties: [x('langue_non_confirmee', '§2 étape 1')] },
+      { id: 'classification-absente', condition: 'A ou B absent', sorties: [x('classification_absente', '§2 étape 4')] },
+      { id: 'intention-inconnue', condition: 'Intention hors de la liste', sorties: [x('intention_inconnue', '§2 étape 4')], gardeFou: 'liste_fermee' },
+      { id: 'preuve-invalide', condition: 'Passages cités absents du message', sorties: [x('preuve_invalide', '§2 étape 4')], gardeFou: 'preuve' },
+      { id: 'mixed', condition: 'Message mixte', sorties: [x('mixed', '§2 étape 7, R1')] },
+      { id: 'langue-ab', condition: 'Langue de A ou B différente du détecteur', sorties: [x('langue_non_concordante', '§2 étape 1')] },
+      {
+        id: 'divergence-lnr',
+        condition: 'A ≠ B avec une lecture livré non reçu',
+        sorties: [x('divergence_livre_non_recu', '§2 étape 5, §4 point 7, C11')],
+        aussi: 'A = B livré non reçu, sous-types différents',
+      },
+      { id: 'divergence-non-joignable', condition: 'A ≠ B, une lecture injoignable après T9', sorties: [x('divergence_non_joignable', '§2 étape 5, §4 point 7, C11')] },
+      { id: 'precision-divergente', condition: 'Un seul manque déclaré, rien de joignable', sorties: [x('precision_divergente', '§4 point 7')] },
+      { id: 'manques-differents', condition: 'Deux manques différents, rien de joignable', sorties: [x('manques_differents', '§4 point 7')] },
+      { id: 'divergence-ab', condition: 'A ≠ B, rien de joignable', sorties: [x('divergence_ab', '§2 étape 5, §4 point 7')] },
+      { id: 'manques-lnr', condition: 'Livré non reçu : manques différents', sorties: [x('manques_differents_livre_non_recu', '§4 point 1')] },
+      { id: 'veto-t9-lnr', condition: 'Livré non reçu : manque autre que le n°', sorties: [x('veto_t9_livre_non_recu', '§5.3 T9, C11')], gardeFou: 'veto' },
+      { id: 'divergence-numero', condition: 'N° différent entre A et B', sorties: [x('divergence_numero_ab', '§2 étape 5')] },
+      { id: 'categorie-inconnue', condition: 'Catégorie du formulaire hors liste', sorties: [x('categorie_inconnue', '§2 étape 1, §3.2 jeu fermé')], gardeFou: 'liste_fermee' },
+      { id: 'categorie-incompatible', condition: 'Catégorie incompatible, rien de joignable', sorties: [x('categorie_incompatible', '§3.2')] },
+    ],
+  },
+  {
+    id: 'numero',
+    titre: 'N° de commande',
+    diag: ['numero'],
+    noeuds: [
+      { id: 'deux-numeros', condition: 'Deux n° de commande', sorties: [x('deux_numeros', '§2 étape 3, R5')] },
+      { id: 'ecart-numero', condition: 'N° du classifieur ≠ n° lu par le code', sorties: [x('ecart_numero_schema_code', 'R5')], gardeFou: 'preuve' },
+      { id: 'numeros-base', condition: 'Plusieurs n° connus pour ce demandeur', sorties: [x('numeros_connus_multiples', 'R4')] },
+    ],
+  },
+  {
+    id: 'doublon',
+    titre: 'Doublon et relance',
+    diag: ['doublon'],
+    noeuds: [
+      { id: 'doublon-fil', condition: 'Autre fil du même demandeur', sorties: [rien('doublon_rattache', 'R4, R11 e, R13 b')], gardeFou: 'doublon' },
+      { id: 'doublon-planifie', condition: 'Même réponse déjà planifiée sur un autre fil', sorties: [rien('doublon_rattache', REGLE_DOUBLON_PLANIFIE)], gardeFou: 'doublon' },
+      { id: 'relance', condition: 'Relance moins de 7 jours après un envoi', sorties: [x('relance_apres_envoi', 'R4, §2 étape 6 bis')], gardeFou: 'doublon' },
+    ],
+  },
+  {
+    id: 't9',
+    titre: 'Demande de précision T9',
+    diag: ['t9'],
+    noeuds: [
+      { id: 't9-introuvable', condition: 'N° introuvable', sorties: [x('numero_introuvable', 'C6, §2 étape 3')], branche: 't9' },
+      {
+        id: 't9-numero-donne',
+        condition: 'N° déjà donné ou connu',
+        sorties: [x('precision_numero_deja_donne', '§4 bis.1, §4 point 7'), x('precision_numero_deja_donne', 'R4, §4 bis.1')],
+        branche: 't9',
+      },
+      { id: 't9-seconde', condition: 'T9 déjà envoyée', sorties: [x('seconde_t9_interdite', '§4 point 5')], gardeFou: 'idempotence', branche: 't9' },
+      { id: 't9-pas-premier', condition: 'Pas le premier envoi du fil', sorties: [x('t9_pas_premier_envoi', '§5.3 T9')], branche: 't9' },
+      { id: 't9-sante', condition: 'Santé', sorties: [x('veto_sante', '§4 point 4, §5.3 T9')], gardeFou: 'veto', branche: 't9' },
+      {
+        id: 't9-sous-type',
+        condition: 'Sous-type bloquant chez A ou B',
+        sorties: [
+          x('sous_type_portail_en_echec', 'R8 parcours_deja_tente, §5.3 T9'),
+          x('sous_type_article_en_trop', 'R8 veto par les données, §5.3 T9'),
+          x('sous_type_colis_vide', 'R8 veto par les données, §5.3 T9'),
+        ],
+        gardeFou: 'veto',
+        branche: 't9',
+      },
+      { id: 't9-veto', condition: 'Famille ou signal que la reprise ne lève pas', sorties: [x('veto_t9', '§5.3 T9')], gardeFou: 'veto', branche: 't9' },
+      { id: 't9-non-ancre', condition: 'N° probable non ancré', sorties: [x('numero_probable_non_ancre', 'R5')], branche: 't9' },
+      {
+        id: 't9-urgence',
+        condition: 'Urgence (annulation, modification, délai)',
+        sorties: [x('urgence_prime_sur_precision', '§4 point 4, R9'), x('urgence_prime_sur_precision', '§4 point 4')],
+        branche: 't9',
+      },
+      { id: 't9-reprise', condition: 'La reprise ne pourrait pas aboutir', sorties: [x('t9_reprise_impossible', '§4 point 7, §4 bis.1, C11')], branche: 't9' },
+      {
+        id: 't9-precision',
+        condition: 'Demande de précision ouverte',
+        sorties: [
+          envoi('modele_brow_x', 'T9', 't9_precision', '§4 T9, §5.3 T9'),
+          ...DOUTES_T9.map((d) => envoi('modele_brow_x', 'T9', 't9_precision', `§4 point 7 (${d}), §5.3 T9`)),
+        ],
+        branche: 't9',
+      },
+    ],
+  },
+  {
+    id: 'sans_flux',
+    titre: 'Intention sans flux',
+    diag: ['table'],
+    noeuds: [
+      { id: 'intention-sans-flux', condition: 'Intention sans flux automatique', sorties: INTENTIONS_SANS_FLUX.map((i) => x(`intention_${i}_sans_flux`, '§3.1')) },
+      { id: 'sans-demande-etranger', condition: 'Sans demande, message étranger', sorties: [x('sans_demande_non_close', '§3.1, R12 b, §2 étape 1')] },
+      { id: 'sans-demande-clos', condition: 'Sans demande, sans marqueur : clos', sorties: [rien('sans_demande_clos', '§3.1 sans_demande, R12 b')] },
+      { id: 'sans-demande', condition: 'Sans demande, avec un marqueur', sorties: [x('sans_demande_non_close', '§3.1, R12 b')] },
+    ],
+  },
+  {
+    id: 'vetos',
+    titre: 'Vetos et signaux',
+    diag: ['vetos'],
+    noeuds: [
+      { id: 'veto-famille', condition: 'Famille étrangère à l\'intention', sorties: FAMILLES.map((f) => x(`veto_${f}`, '§2.1')), gardeFou: 'veto' },
+      { id: 'veto-famille-c11', condition: 'Famille levable, intention injoignable après T9', sorties: FAMILLES_T9.map((f) => x(`veto_${f}`, '§2.1, C11')), gardeFou: 'veto' },
+      { id: 'signal', condition: 'Signal R8 qui bloque l\'action', sorties: SIGNAUX.map((s) => x(`signal_${s}`, 'R8')), gardeFou: 'veto' },
+      {
+        id: 'sous-type',
+        condition: 'Sous-type bloquant',
+        sorties: [
+          x('sous_type_portail_en_echec', 'R8 parcours_deja_tente'),
+          x('sous_type_article_en_trop', 'R8 veto par les données, §3.1'),
+          x('sous_type_colis_vide', 'R8 veto par les données, §3.1'),
+        ],
+        gardeFou: 'veto',
+      },
+    ],
+  },
+  {
+    id: 'sans_numero',
+    titre: 'Sans n° de commande',
+    diag: ['table'],
+    noeuds: [
+      {
+        id: 't6-deja',
+        condition: 'Livré non reçu : e-mail A déjà envoyé',
+        sorties: [x('t6_deja_envoye', '§5.3 T6')],
+        gardeFou: 'idempotence',
+        branche: 'livre_non_recu',
+        aussi: 'fil en attente du n°',
+      },
+      { id: 't6-non-ancre', condition: 'Livré non reçu : n° probable non ancré', sorties: [x('numero_probable_non_ancre', 'R5, §5.3 T6')], branche: 'livre_non_recu' },
+      { id: 't6-base', condition: 'Livré non reçu : n° connu en base', sorties: [x('numero_connu_base', 'R4, §5.3 T6')], branche: 'livre_non_recu' },
+      { id: 't6', condition: 'Livré non reçu sans n° : e-mail A', sorties: [envoi('modele_brow_x', 'T6', 'e_mail_a_numero_absent', '§4 e-mail A, T6')], branche: 'livre_non_recu' },
+      { id: 'numero-absent', condition: 'N° absent, T9 impossible', sorties: [x('numero_absent', '§4 ligne n° absent, C11')] },
+    ],
+  },
+  {
+    id: 'donnees',
+    titre: 'Commande lue',
+    diag: ['donnees'],
+    noeuds: [
+      { id: 'introuvable', condition: 'N° introuvable', sorties: [x('numero_introuvable', '§2 étape 3, §4')] },
+      { id: 'non-relu', condition: 'État de la commande non relu', sorties: [x('etat_non_relu', 'R14 a')], gardeFou: 'preuve' },
+      { id: 'transporteur-inconnu', condition: 'Code transporteur inconnu', sorties: [x('code_transporteur_inconnu', 'C15')], gardeFou: 'liste_fermee' },
+      { id: 'state-inconnu', condition: 'Code d\'état Futurlog inconnu', sorties: [x('state_code_inconnu', 'C15')], gardeFou: 'liste_fermee' },
+      { id: 'deja-traitee', condition: 'Autre cas déjà enregistré', sorties: [x('commande_deja_traitee', 'R11 f')], gardeFou: 'doublon' },
+      { id: 'annulee', condition: 'Commande annulée', sorties: [x('commande_annulee', '§3.1')] },
+      { id: 'reference-etrangere', condition: 'Date dans une langue étrangère', sorties: [x('reference_temporelle_non_verifiee', 'R5, §2 étape 1')] },
+      { id: 'reference-incompatible', condition: 'Date citée incompatible', sorties: [x('reference_temporelle_incompatible', 'R5')] },
+      { id: 'pas-la-plus-recente', condition: '« Dernière commande » : une plus récente existe', sorties: [x('pas_la_plus_recente', 'R5, R4')] },
+      { id: 'faible-hors-fenetre', condition: 'N° faible hors fenêtre', sorties: [x('numero_faible_hors_fenetre', 'R5')] },
+      { id: 'concurrente', condition: 'Autre commande plausible', sorties: [x('commande_concurrente_plausible', 'R6')] },
+      { id: 'identite', condition: 'Identité non confirmée', sorties: [x('identite_non_confirmee', 'R13 c, §4 ligne rétractation identité non confirmée')], gardeFou: 'preuve' },
+    ],
+  },
+  {
+    id: 'table',
+    titre: 'Intention × état réel',
+    diag: ['table'],
+    noeuds: [
+      {
+        id: 'ecart-lignes',
+        condition: 'Écart colis / lignes de commande',
+        sorties: [x('ecart_parcel_lines_autre_intention', '§3.1 dernier paragraphe, R7')],
+        aussi: 'rétractation, commande livrée',
+      },
+      { id: 'suivi-1-25', condition: 'Suivi, état 1 ou 25', sorties: [x('cas_a_aucun_modele', '§3.1 suivi 1 ou 25')], branche: 'suivi_colis' },
+      { id: 'suivi-70', condition: 'Suivi, en point relais', sorties: [x('point_relais_modele_a_ecrire', '§3.1 suivi 70')], branche: 'suivi_colis' },
+      { id: 'suivi-90', condition: 'Suivi, livrée', sorties: [x('suivi_90_ambigu', '§3.1 suivi 90')], branche: 'suivi_colis' },
+      { id: 'suivi-traitee', condition: 'Suivi, retour ou remboursement existant', sorties: [x('commande_deja_traitee', '§3.1 règle générale')], gardeFou: 'doublon', branche: 'suivi_colis' },
+      { id: 'suivi-30-non-colise', condition: 'Suivi, état 30 non colisé', sorties: [x('trente_non_colise_sans_ligne', '§3.1 règle générale')], branche: 'suivi_colis' },
+      { id: 'suivi-incoherent', condition: 'Colisé mais Shopify expédiée', sorties: [x('etat_incoherent_futurlog_shopify', '§3.1 colisé, C9')], branche: 'suivi_colis' },
+      { id: 'suivi-t1', condition: 'Colisée depuis un jour ouvré au plus : T1', sorties: [envoi('flux_1_A2', 'T1', 'colisee_en_attente', '§3.1 A2, T1')], branche: 'suivi_colis' },
+      { id: 'suivi-colisage', condition: 'Âge du colisage incertain', sorties: [x('historique_colisage_insuffisant', '§3.1 âge du colisage')], branche: 'suivi_colis' },
+      { id: 'suivi-historique', condition: 'En transit, historique insuffisant', sorties: [x('historique_insuffisant', '§3.1 suivi 40/55/60')], branche: 'suivi_colis' },
+      { id: 'suivi-recent', condition: 'En transit, mouvement récent', sorties: [x('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent')], branche: 'suivi_colis' },
+      { id: 'suivi-preuve', condition: 'Immobile, sans preuve du transporteur', sorties: [x('preuve_transporteur_absente', 'R14 b')], gardeFou: 'preuve', branche: 'suivi_colis' },
+      { id: 'suivi-f1-ambigu', condition: 'Ticket F1 déjà tenté, issue ambiguë', sorties: [x('ecriture_futurlog_ambigue', '§6')], gardeFou: 'idempotence', branche: 'suivi_colis' },
+      {
+        id: 'suivi-c',
+        condition: 'Colis immobile : ticket F1 puis T2',
+        sorties: [envoi('flux_1_C', 'T2', 'colis_immobile_reclamation', '§3.1 ligne C, F1 puis T2')],
+        branche: 'suivi_colis',
+      },
+      { id: 'suivi-sans-ligne', condition: 'Suivi, état sans ligne', sorties: [x('etat_sans_ligne', '§3.1 règle générale')], branche: 'suivi_colis' },
+      {
+        id: 'lnr-multiples',
+        condition: 'Livré non reçu : plusieurs colis ou code inconnu',
+        sorties: [x('a_verifier_colis_multiples_ou_code_inconnu', '§3.1 livré non reçu 90')],
+        branche: 'livre_non_recu',
+      },
+      {
+        id: 'lnr-mondial-relay',
+        condition: 'Livré non reçu : Mondial Relay',
+        sorties: [x('livre_non_recu_mondial_relay', '§3.1 livré non reçu 90 Mondial Relay (Brow.X, 2026-11-10)')],
+        branche: 'livre_non_recu',
+      },
+      {
+        id: 'lnr-dpd',
+        condition: 'Livré non reçu : DPD, formulaire incomplet',
+        sorties: [x('attestation_dpd_incomplete', '§5.1 T7, formulaire DPD incomplet (Brow.X, point 16 sans réponse)')],
+        branche: 'livre_non_recu',
+      },
+      { id: 'lnr-t7', condition: 'Livré non reçu : T7', sorties: [envoi('flux_4', 'T7', 'livre_non_recu_verifications', '§3.1 livré non reçu 90, T7')], branche: 'livre_non_recu' },
+      { id: 'lnr-transit', condition: 'Livré non reçu, encore en transit', sorties: [x('etat_en_retard_possible', '§3.1 livré non reçu 40/55/60')], branche: 'livre_non_recu' },
+      { id: 'lnr-pas-expediee', condition: 'Livré non reçu, pas encore expédiée', sorties: [x('autre_commande_probable', '§3.1 livré non reçu 1/25/30')], branche: 'livre_non_recu' },
+      { id: 'lnr-relais', condition: 'Livré non reçu, point relais ou annulée', sorties: [x('point_relais_ou_annulee', '§3.1 livré non reçu 70 ; 6')], branche: 'livre_non_recu' },
+      { id: 'retr-preuve', condition: 'Rétractation sans demande de retour citée', sorties: [x('aucune_preuve_de_retour', '§5.3 T3')], gardeFou: 'preuve', branche: 'retractation' },
+      { id: 'retr-lignes', condition: 'Article cité, lignes non lues', sorties: [x('lignes_non_lues', 'R8 veto par les données, §2 étape 6')], gardeFou: 'veto', branche: 'retractation' },
+      { id: 'retr-hors-commande', condition: 'Article cité hors de la commande', sorties: [x('article_hors_commande', 'R8 veto par les données')], gardeFou: 'veto', branche: 'retractation' },
+      { id: 'retr-existant', condition: 'Retour ou remboursement existant', sorties: [x('retour_ou_remboursement_existant', '§3.1 rétractation')], gardeFou: 'doublon', branche: 'retractation' },
+      { id: 'retr-t3', condition: 'Rétractation, commande livrée : T3', sorties: [envoi('flux_2', 'T3', 'retractation_retour', '§3.1 rétractation 90, T3')], branche: 'retractation' },
+      { id: 'retr-1', condition: 'Rétractation, commande pas préparée', sorties: [x('retractation_commande_1_annulation', '§3.1 rétractation 1')], branche: 'retractation' },
+      { id: 'retr-hors-90', condition: 'Rétractation, pas livrée', sorties: [x('retractation_hors_etat_90', '§3.1 rétractation')], branche: 'retractation' },
+      { id: 'erreur-r10', condition: 'Erreur de produit : commande incomplète', sorties: [x('commande_incomplete_r10', 'R10')], branche: 'erreur_preparation' },
+      { id: 'erreur-hors-90', condition: 'Erreur de produit, pas livrée', sorties: [x('erreur_preparation_hors_90', '§3.1 erreur de préparation')], branche: 'erreur_preparation' },
+      { id: 'erreur-colis', condition: 'Erreur de produit, plusieurs colis', sorties: [x('colis_multiples_c8', '§3.1 plusieurs colis, C8')], branche: 'erreur_preparation' },
+      { id: 'erreur-lignes', condition: 'Lignes des colis inconnues', sorties: [x('parcel_lines_inconnues', '§3.1')], branche: 'erreur_preparation' },
+      {
+        id: 'erreur-t4',
+        condition: 'Erreur de produit : demande de justificatifs T4',
+        sorties: [envoi('flux_3', 'T4', 'erreur_preparation_justificatifs', '§3.1 erreur de préparation 90, T4')],
+        branche: 'erreur_preparation',
+      },
+      { id: 'sans-ligne', condition: 'Intention sans ligne', sorties: [x('intention_sans_ligne', '§3.1 règle générale')] },
+    ],
+  },
+  {
+    id: 'cadence',
+    titre: 'Avant tout envoi',
+    diag: [],
+    suite: 'Contrôlé à chaque action, avant son envoi ; sinon l\'action part au plus tôt prévu',
+    noeuds: [
+      { id: 'seconde-demande', condition: 'Après T9 : jamais T4, T6 ni T7', sorties: [x('seconde_demande', 'C11, §5.3 T9')], gardeFou: 'idempotence' },
+      { id: 't1-ferie', condition: 'T1 un jour non ouvré : report', sorties: [rien('t1_report_jour_non_ouvre', '§5.3 T1, C2 (Brow.X, 2026-11-10, point 14)')], gardeFou: 'fenetre' },
+      { id: 't1-brouillon-16h', condition: 'Brouillon T1 au passage de 16 h', sorties: [x('brouillon_t1_a_16h', '§4 bis.2 point 3, §5.3 T1')], gardeFou: 'fenetre' },
+      { id: 't1-brouillon-hors-11h', condition: 'Brouillon T1 hors du passage de 11 h', sorties: [x('brouillon_t1_hors_11h', '§4 bis.2 point 3, §5.3 T1')], gardeFou: 'fenetre' },
+      {
+        id: 't1-enlevement',
+        condition: 'T1 après l\'enlèvement du jour',
+        sorties: [x('t1_apres_enlevement', '§5.3 T1, C2'), x('t1_apres_enlevement', '§5.3 T1, C14')],
+        gardeFou: 'fenetre',
+      },
+    ],
+  },
+];
+
+// Clé d'une sortie, la même que celle d'une ligne de decisions (route, code_message, motif, regle).
+export const cleDeSortie = (s: { route: string; code?: string | null; codeMessage?: string | null; motif: string; regle: string }): string =>
+  JSON.stringify([s.route, s.code ?? s.codeMessage ?? null, s.motif, s.regle]);
+
+export const NOEUDS: readonly (Noeud & { etape: string })[] = GRAPHE.flatMap((e) => e.noeuds.map((n) => ({ ...n, etape: e.id })));
+export const SORTIES: readonly SortieGraphe[] = NOEUDS.flatMap((n) => n.sorties);
+
+// Listes fermées des filtres de la file (/file?motif=…&regle=…) : motifs et règles que le routeur peut émettre.
+export const MOTIFS_DU_GRAPHE: readonly string[] = [...new Set(SORTIES.map((s) => s.motif))].sort();
+export const REGLES_DU_GRAPHE: readonly string[] = [...new Set(SORTIES.map((s) => s.regle))].sort();
