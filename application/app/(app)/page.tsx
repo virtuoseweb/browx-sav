@@ -76,12 +76,12 @@ async function Synthese() {
       <Carte titre="À traiter" valeur={nbExceptions + alertes} mesure="a-traiter">
         <ul className="liste-comptes">
           <li>
-            <Link href="/exceptions?periode=7j">Exceptions sur 7 jours</Link>
+            <Link href="/exceptions?periode=7j">Exceptions à traiter sur 7 jours</Link>
             <span className="nombre" data-mesure="exceptions-7j">{nbExceptions}</span>
           </li>
           {urgentes > 0 && <li><Marqueur famille="etat-echec">dont {urgentes} urgente{s(urgentes)}</Marqueur></li>}
           <li>
-            <Link href="/alertes?etat=non_acquittees">Alertes non acquittées</Link>
+            <Link href="/alertes">Alertes non acquittées</Link>
             <span className="nombre" data-mesure="alertes-non-acquittees">{alertes}</span>
           </li>
           {/* Hors du total : un dossier ouvert n'est pas une exception, il attend la cliente ou le passage. */}

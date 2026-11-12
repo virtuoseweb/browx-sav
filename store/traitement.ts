@@ -1,0 +1,103 @@
+// Traiter une exception, acquitter une alerte (lot L11, docs/application.md §3) : deux gestes de l'équipe, de simples ÉTATS DE VUE. Rien n'est
+// envoyé, aucun réglage ne change : toute adresse autorisée peut les faire (la session est relue par la Server Action, jamais ici).
+// Jamais lus par le moteur : `deja_decide`, canvas, disjoncteur, veille, récapitulatif, rapport, diffusion des alertes ignorent exceptions_traitees,
+// alertes.acquittee_le et alertes.acquittee_par (store/traitement.test.ts le garde : grep des sources, comptes du canvas et disjoncteur inchangés).
+// Acquitter une alerte de disjoncteur ou `controle_en_echec` ne rouvre ni ne ferme aucun flux : le disjoncteur reste dans Réglages, avec sa case.
+// Chaque geste écrit sa ligne de `journal_reglages` dans la même transaction, seulement si une ligne a changé (idempotent) ; ni adresse de cliente
+// ni texte : l'identifiant de la ligne, et avant/après en codes.
+import { and, eq, isNull, like, not, sql } from 'drizzle-orm';
+import type { Db } from './db.ts';
+import { RefusReglage, exigerAuteur } from './reglages.ts';
+import { alertes, decisions, exceptionsTraitees, journalReglages } from './schema.ts';
+import { MOTIF_VERSION_REJEU } from './tableau.ts';
+
+export type CodeRefusTraitement = 'auteur_invalide' | 'id_invalide' | 'pas_une_exception' | 'alerte_inconnue';
+
+// Code court seulement : l'application l'affiche tel quel (comme RefusReglage).
+export class RefusTraitement extends Error {
+  code: CodeRefusTraitement;
+  constructor(code: CodeRefusTraitement) {
+    super(`traitement refusé (${code})`);
+    this.name = 'RefusTraitement';
+    this.code = code;
+  }
+}
+
+export const CLE_EXCEPTION_TRAITEE = 'exception_traitee';
+export const CLE_ALERTE_ACQUITTEE = 'alerte_acquittee';
+
+const ID_MAX = 2_147_483_647;
+function exigerId(id: number): number {
+  if (!Number.isInteger(id) || id < 1 || id > ID_MAX) throw new RefusTraitement('id_invalide');
+  return id;
+}
+function exigerMembre(auteur: string): string {
+  try {
+    return exigerAuteur(auteur);
+  } catch (e) {
+    if (e instanceof RefusReglage) throw new RefusTraitement('auteur_invalide');
+    throw e;
+  }
+}
+
+export type IssueTraitement = 'fait' | 'inchange';
+
+// Marque l'exception traitée. Refus : id illisible ; décision absente, de rejeu ou dont la route du jour n'est pas `exception`.
+// Une marque ne vaut que si traitee_le >= decide_le : une décision redécidée (requeteDecision, store/db.ts) renouvelle decide_le et périme la marque,
+// qui reste en base. `on conflict do update ... where traitee_le < decide_le` la remplace alors ; une marque valable ne bouge pas : la deuxième marque
+// ne crée ni ligne ni journal (deux clics, ou deux membres en même temps).
+export async function marquerTraitee(db: Db, d: { auteur: string; decisionId: number }): Promise<IssueTraitement> {
+  const auteur = exigerMembre(d.auteur);
+  const id = exigerId(d.decisionId);
+  return db.transaction(async (tx) => {
+    const [cible] = await tx.select({ id: decisions.id }).from(decisions)
+      .where(and(eq(decisions.id, id), eq(decisions.routeAujourdhui, 'exception'), not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU))));
+    if (cible === undefined) throw new RefusTraitement('pas_une_exception');
+    const [ligne] = await tx.insert(exceptionsTraitees).values({ decisionId: id, traiteePar: auteur }).onConflictDoUpdate({
+      target: exceptionsTraitees.decisionId,
+      set: { traiteeLe: sql`now()`, traiteePar: auteur },
+      setWhere: sql`${exceptionsTraitees.traiteeLe} < (select "decide_le" from "decisions" where "id" = ${id})`,
+    }).returning({ id: exceptionsTraitees.decisionId });
+    if (ligne === undefined) return 'inchange';
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_EXCEPTION_TRAITEE, avant: 'a_traiter', apres: 'traitee', motif: `decision ${id}` });
+    return 'fait';
+  });
+}
+
+// Rouvre une exception marquée (supprime la marque VALABLE). Une suite dérivée (réponse envoyée) ne se rouvre pas : elle n'a pas de marque ; une marque
+// périmée (décision redécidée depuis) n'est plus visible : rien à rouvrir, ni suppression ni journal.
+export async function rouvrirException(db: Db, d: { auteur: string; decisionId: number }): Promise<IssueTraitement> {
+  const auteur = exigerMembre(d.auteur);
+  const id = exigerId(d.decisionId);
+  return db.transaction(async (tx) => {
+    const [ligne] = await tx.delete(exceptionsTraitees)
+      .where(and(eq(exceptionsTraitees.decisionId, id), sql`${exceptionsTraitees.traiteeLe} >= (select "decide_le" from "decisions" where "id" = ${id})`)).returning({ id: exceptionsTraitees.decisionId });
+    if (ligne === undefined) return 'inchange';
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_EXCEPTION_TRAITEE, avant: 'traitee', apres: 'a_traiter', motif: `decision ${id}` });
+    return 'fait';
+  });
+}
+
+// Acquitte une alerte : un seul UPDATE pose l'heure et l'adresse, seulement si elle n'est pas déjà acquittée (la première adresse reste).
+export async function acquitterAlerte(db: Db, d: { auteur: string; alerteId: number }): Promise<IssueTraitement> {
+  const auteur = exigerMembre(d.auteur);
+  const id = exigerId(d.alerteId);
+  return db.transaction(async (tx) => {
+    const [ligne] = await tx.update(alertes).set({ acquitteeLe: sql`now()`, acquitteePar: auteur }).where(and(eq(alertes.id, id), isNull(alertes.acquitteeLe))).returning({ id: alertes.id });
+    if (ligne === undefined) {
+      const [existe] = await tx.select({ id: alertes.id }).from(alertes).where(eq(alertes.id, id));
+      if (existe === undefined) throw new RefusTraitement('alerte_inconnue');
+      return 'inchange';
+    }
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_ALERTE_ACQUITTEE, avant: 'non_acquittee', apres: 'acquittee', motif: `alerte ${id}` });
+    return 'fait';
+  });
+}
+
+// Marque valable d'une décision (en-tête du dossier) : qui et quand, ou null. Valable : traitee_le >= decide_le (store/tableau.ts, marqueEnBase).
+export async function marqueDeLaDecision(db: Pick<Db, 'select'>, decisionId: number): Promise<{ par: string; le: Date } | null> {
+  const [m] = await db.select({ par: exceptionsTraitees.traiteePar, le: exceptionsTraitees.traiteeLe }).from(exceptionsTraitees)
+    .innerJoin(decisions, eq(decisions.id, exceptionsTraitees.decisionId))
+    .where(and(eq(exceptionsTraitees.decisionId, decisionId), sql`${exceptionsTraitees.traiteeLe} >= ${decisions.decideLe}`));
+  return m ?? null;
+}

@@ -1,7 +1,7 @@
 // Tests des paramètres d'URL (node --test, lancés par `npm test` dans application/).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { chaineFile, filtresDe, lireId, lireParametresFile } from './filtres.ts';
+import { chaineFile, filtresDe, lireEtatAlertes, lireEtatExceptions, lireId, lireMessageTraitement, lireParametresFile } from './filtres.ts';
 
 describe('paramètres de la file', () => {
   it('valeurs des listes fermées : lues', () => {
@@ -62,5 +62,30 @@ describe('ids', () => {
     assert.equal(lireId('42'), 42);
     for (const v of [undefined, '', '0', '-1', '1.5', '1e3', '042', '2147483648', '99999999999', 'abc']) assert.equal(lireId(v), null, String(v));
     assert.equal(lireId('2147483647'), 2_147_483_647);
+  });
+});
+
+describe('onglets et messages des gestes (lot L11)', () => {
+  it('exceptions : « à traiter » par défaut, « toutes » seulement sur etat=toutes ; alertes : « non acquittées » par défaut, l\'ancien lien y mène aussi', () => {
+    assert.equal(lireEtatExceptions({}), 'a_traiter');
+    assert.equal(lireEtatExceptions({ etat: 'toutes' }), 'toutes');
+    assert.equal(lireEtatExceptions({ etat: 'cliente@example.test' }), 'a_traiter');
+    assert.equal(lireEtatAlertes({}), 'non_acquittees');
+    assert.equal(lireEtatAlertes({ etat: 'non_acquittees' }), 'non_acquittees');
+    assert.equal(lireEtatAlertes({ etat: 'toutes' }), 'toutes');
+    assert.equal(lireEtatAlertes({ etat: ['toutes', 'x'] }), 'toutes');
+    assert.equal(lireEtatAlertes({ etat: 'autre' }), 'non_acquittees');
+  });
+
+  it('message d\'une action : liste fermée, un code inconnu ou une adresse dans l\'URL n\'écrit rien', () => {
+    assert.equal(lireMessageTraitement({ traitee: 'fait' })!.texte, 'Exception marquée traitée.');
+    assert.equal(lireMessageTraitement({ traitee: 'inchange' })!.famille, 'etat-attention');
+    assert.equal(lireMessageTraitement({ rouverte: 'fait' })!.texte, 'Exception rouverte : elle redevient à traiter.');
+    assert.equal(lireMessageTraitement({ acquittee: 'fait' })!.texte, 'Alerte acquittée.');
+    assert.deepEqual(lireMessageTraitement({ refus: 'pas_une_exception' }), { texte: 'Refusé : cette décision n\'est pas une exception à traiter.', famille: 'etat-echec' });
+    assert.equal(lireMessageTraitement({ traitee: 'cliente@example.test' }), null);
+    assert.equal(lireMessageTraitement({ refus: 'cliente@example.test' }), null);
+    assert.equal(lireMessageTraitement({ refus: 'texte_vide' }), null, 'les refus propres au dossier gardent leur paragraphe');
+    assert.equal(lireMessageTraitement({}), null);
   });
 });

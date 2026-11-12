@@ -327,9 +327,12 @@ export const alertes = pgTable('alertes', {
   detail: text('detail').notNull(),
   envoyeeLe: instant('envoyee_le'),
   acquitteeLe: instant('acquittee_le'),
+  // Lot L11 : adresse de l'équipe qui a acquitté (jamais une cliente), posée avec acquittee_le par le même UPDATE. État de vue : aucun job ne lit ces deux colonnes.
+  acquitteePar: text('acquittee_par'),
 }, (t) => [
   check('alertes_type', sql`${t.type} in (${liste(TYPES_ALERTE)})`),
   check('alertes_detail_court', sql`char_length(${t.detail}) <= 200`),
+  check('alertes_acquittee_par_court', sql`char_length(${t.acquitteePar}) <= 200`),
   index('alertes_cree_le').on(t.creeLe),
 ]);
 
@@ -349,6 +352,17 @@ export const journalReglages = pgTable('journal_reglages', {
   check('journal_reglages_auteur_court', sql`char_length(${t.auteur}) <= 200`),
   check('journal_reglages_motif_court', sql`char_length(${t.motif}) <= 200`),
   index('journal_reglages_le').on(t.le),
+]);
+
+// Lot L11 : exception « traitée » par un geste de l'équipe (réponse donnée directement dans Gmail, invisible en base). Table séparée : `decisions`
+// n'est jamais modifiée, et aucune lecture du moteur (déjà décidé, canvas, disjoncteur, veille, récapitulatif, rapport) ne la consulte. `traitee_par` :
+// adresse de l'équipe connectée. Une marque ne vaut que si traitee_le >= decide_le de sa décision (une décision redécidée rouvre l'exception).
+export const exceptionsTraitees = pgTable('exceptions_traitees', {
+  decisionId: integer('decision_id').primaryKey().references(() => decisions.id),
+  traiteeLe: instant('traitee_le').notNull().defaultNow(),
+  traiteePar: text('traitee_par').notNull(),
+}, (t) => [
+  check('exceptions_traitees_par_court', sql`char_length(${t.traiteePar}) <= 200`),
 ]);
 
 // Dernier état Futurlog vu par le passage pour chaque commande (GetShipments, déjà lu par le passage : aucun appel de plus), lu par

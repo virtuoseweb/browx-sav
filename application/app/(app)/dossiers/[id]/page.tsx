@@ -15,12 +15,12 @@ import { PanneauRepliable, TexteMessage } from '../../../../components/conversat
 import { EnTete, EtatVide, Marqueur, Motif, Section, SourceIndisponible, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
-import { conversation, exceptionATraiter, libelleMessageSeul } from '../../../../lib/conversation.ts';
+import { conversation, exceptionsATraiter, libelleMessageSeul } from '../../../../lib/conversation.ts';
 import type { DecisionLue, Effet, Entree, Etape as EtapeRail, HorsTour, Noeud, Tour } from '../../../../lib/conversation.ts';
 import { libelleDepart } from '../../../../lib/envoi-manuel.ts';
 import { FILS_MAX, boiteSav, lireFils } from '../../../../lib/lecture-directe.ts';
 import type { FilsAffiches, Indisponible, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
-import { TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleIntention, libelleReponse, minusculeInitiale, statut } from '../../../../lib/libelles.ts';
+import { REFUS_TRAITEMENT, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleIntention, libelleReponse, minusculeInitiale, statut } from '../../../../lib/libelles.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
 import { STATUTS_MANUEL_BLOQUANT } from '../../../../../store/schema.ts';
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
@@ -28,6 +28,9 @@ import type { ElementChronologie } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../../commandes/etat-futurlog.tsx';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { lever, relancer } from './commandes-relance.ts';
+import { rouvrir, traiter } from '../../exceptions/commandes-exceptions.ts';
+import { lireMessageTraitement } from '../../../../lib/filtres.ts';
+import { marqueDeLaDecision } from '../../../../../store/traitement.ts';
 import '../../reglages/reglages.css'; // case de confirmation et champ désactivé (rg-case, rg-fieldset), comme la page d'un modèle
 import { auth, autorisee } from '../../../../auth.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
@@ -491,7 +494,10 @@ export default async function Dossier({ params, searchParams }: { params: Promis
   const lecture = fils.length === 0 ? null : lireFils(process.env, fils);
   const base0 = { chronologie, dossierId: d.id, role };
   // Ce qui reste à faire, en haut de page : une exception sans réponse depuis attend l'équipe, même si le fil a d'abord été pris en charge.
-  const aTraiter = exceptionATraiter(chronologie);
+  // Toutes les exceptions du jour du dossier sans suite, comme la liste et les compteurs (lib/conversation.ts, exceptionsATraiter).
+  // Lot L11 : le geste « Marquer traitée » (table exceptions_traitees, lue à part, une marque par décision) ; la suite dérivée (réponse partie) a déjà retiré l'exception.
+  const aTraiter = await Promise.all(exceptionsATraiter(chronologie).map(async (x) => ({ ...x, marque: await marqueDeLaDecision(base().db, x.id) })));
+  const messageTraitement = lireMessageTraitement(q);
   const bloques = new Map<string, Bloquant>();
   for (const e of chronologie) {
     if (e.genre === 'envoi_manuel' && (STATUTS_MANUEL_BLOQUANT as readonly string[]).includes(e.statut)) bloques.set(e.filId, { id: e.id, statut: e.statut });
@@ -501,15 +507,28 @@ export default async function Dossier({ params, searchParams }: { params: Promis
       <EnTete
         ariane={[{ href: '/dossiers', libelle: 'Dossiers' }]} titre={`Dossier n°\u00a0${d.id}`}
         marqueurs={<span className="rangee rangee-serree">
-          <EtatDossier d={d} maintenant={maintenant} libelle={aTraiter && d.dernierEtat === 'AUTO' ? 'réponse auto envoyée' : undefined} />
-          {aTraiter && <Marqueur famille={aTraiter.urgente ? 'etat-echec' : 'etat-attention'} titre={dateParis(aTraiter.le)}>
-            <span data-a-traiter>À traiter : exception{aTraiter.urgente ? ' urgente' : ''} du {fmtJour.format(aTraiter.le)}</span>
-          </Marqueur>}
+          <EtatDossier d={d} maintenant={maintenant} libelle={aTraiter.length > 0 && d.dernierEtat === 'AUTO' ? 'réponse auto envoyée' : undefined} />
+          {aTraiter.map((x) => (
+            <span key={x.id} className="rangee rangee-serree">
+              {x.marque === null
+                ? <Marqueur famille={x.urgente ? 'etat-echec' : 'etat-attention'} titre={dateParis(x.le)}>
+                  <span data-a-traiter>À traiter : exception{x.urgente ? ' urgente' : ''} du {fmtJour.format(x.le)}</span>
+                </Marqueur>
+                : <Marqueur famille="etat-clos" titre={`traitée par ${x.marque.par} le ${dateParis(x.marque.le)}`}>
+                  <span data-traitee>Exception du {fmtJour.format(x.le)} traitée par {x.marque.par}</span>
+                </Marqueur>}
+              <form action={x.marque === null ? traiter : rouvrir} className="form-ligne">
+                <input type="hidden" name="retour" value="dossier" /><input type="hidden" name="dossier" value={d.id} /><input type="hidden" name="decision" value={x.id} />
+                <button type="submit" className="bouton bouton-secondaire" data-geste={x.marque === null ? 'traiter' : 'rouvrir'}>{x.marque === null ? 'Marquer traitée' : 'Rouvrir l\'exception'}</button>
+              </form>
+            </span>
+          ))}
         </span>}
         actions={fils.length > 0 && <a href="#titre-repondre" className="bouton bouton-principal">Répondre</a>}
       />
 
-      {refus !== null && <p className="message-etat etat-echec" role="alert">{Object.hasOwn(REFUS, refus) ? REFUS[refus] : 'Refusé.'}</p>}
+      {messageTraitement !== null && <p className={`message-etat ${messageTraitement.famille}`} role={messageTraitement.famille === 'etat-echec' ? 'alert' : 'status'}>{messageTraitement.texte}</p>}
+      {refus !== null && !Object.hasOwn(REFUS_TRAITEMENT, refus) && <p className="message-etat etat-echec" role="alert">{Object.hasOwn(REFUS, refus) ? REFUS[refus] : 'Refusé.'}</p>}
       {manuelTexte !== null && <p className="message-etat etat-envoi" role="status">{manuelTexte}</p>}
       {relanceTexte !== null && <p className={`message-etat ${relance === 'accepte' ? 'etat-envoi' : 'etat-attention'}`} role="status">{relanceTexte}</p>}
 

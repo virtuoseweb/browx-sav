@@ -369,3 +369,20 @@ export function statut(entite: keyof typeof STATUTS, valeur: string): Statut {
   const table = STATUTS[entite] as Record<string, Statut>;
   return Object.hasOwn(table, valeur) ? table[valeur]! : { libelle: valeur, famille: 'etat-ombre' };
 }
+
+// Gestes « traiter une exception » et « acquitter une alerte » (lot L11) : message d'issue (code court de l'URL, listes fermées) et refus nommés
+// (store/traitement.ts, CodeRefusTraitement). Jamais un texte recopié de l'URL.
+export const ISSUE_TRAITEMENT: Record<string, { texte: string; famille: Famille }> = {
+  'traitee=fait': { texte: 'Exception marquée traitée.', famille: 'etat-envoi' },
+  'traitee=inchange': { texte: 'Déjà traitée : rien à changer.', famille: 'etat-attention' },
+  'rouverte=fait': { texte: 'Exception rouverte : elle redevient à traiter.', famille: 'etat-envoi' },
+  'rouverte=inchange': { texte: 'Aucune marque à retirer : rien à rouvrir.', famille: 'etat-attention' },
+  'acquittee=fait': { texte: 'Alerte acquittée.', famille: 'etat-envoi' },
+  'acquittee=inchange': { texte: 'Déjà acquittée : rien à changer.', famille: 'etat-attention' },
+};
+export const REFUS_TRAITEMENT: Record<string, string> = {
+  id_invalide: 'Refusé : identifiant illisible.',
+  pas_une_exception: 'Refusé : cette décision n\'est pas une exception à traiter.',
+  alerte_inconnue: 'Refusé : alerte inconnue.',
+  auteur_invalide: 'Refusé : adresse de session illisible.',
+};

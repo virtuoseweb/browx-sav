@@ -701,6 +701,23 @@ describe('migrations', () => {
     assert.deepEqual(Object.keys(colonnes('0011')).filter((k) => !(k in colonnes('0010'))), ['history_id']);
   });
 
+  it('0016 : exceptions traitées et acquittement, purement additive : une table neuve, une colonne en plus sur alertes, rien d\'autre ; decisions intacte', () => {
+    const sql16 = readFileSync(`${DOSSIER_MIGRATIONS}0016_exceptions_traitees_et_acquittement.sql`, 'utf8');
+    assert.doesNotMatch(sql16, /\b(DROP|RENAME)\b|\b(UPDATE "|DELETE FROM|INSERT INTO)/i);
+    const instructions = sql16.split('--> statement-breakpoint').map((x) => x.trim().replace(/;$/, ''));
+    assert.deepEqual(instructions.map((x) => /^(CREATE TABLE|ALTER TABLE) "(\w+)" (ADD COLUMN|ADD CONSTRAINT|\()/.exec(x)?.slice(1, 4).join(' ')), [
+      'CREATE TABLE exceptions_traitees (', 'ALTER TABLE alertes ADD COLUMN', 'ALTER TABLE exceptions_traitees ADD CONSTRAINT', 'ALTER TABLE alertes ADD CONSTRAINT',
+    ]);
+    assert.doesNotMatch(sql16, /"decisions" (ADD|DROP|ALTER)|ALTER TABLE "decisions"/);
+    const table = /^CREATE TABLE "exceptions_traitees" \(([\s\S]*?)\n\);/m.exec(sql16)?.[1] ?? '';
+    assert.deepEqual([...table.matchAll(/^\t"(\w+)" /gm)].map((m) => m[1]), ['decision_id', 'traitee_le', 'traitee_par']);
+    assert.match(table, /"decision_id" integer PRIMARY KEY NOT NULL/);
+    assert.match(table, /"traitee_par" text NOT NULL/);
+    assert.match(sql16, /FOREIGN KEY \("decision_id"\) REFERENCES "public"\."decisions"\("id"\)/);
+    assert.match(sql16, /ALTER TABLE "alertes" ADD COLUMN "acquittee_par" text;/);
+    assert.match(sql16, /CHECK \(char_length\("alertes"\."acquittee_par"\) <= 200\)/);
+  });
+
   it('le journal : idx consécutifs et `when` strictement croissants (drizzle n\'applique pas une migration plus ancienne que la dernière jouée)', () => {
     const { entries } = JSON.parse(readFileSync(`${DOSSIER_MIGRATIONS}meta/_journal.json`, 'utf8')) as { entries: { idx: number; when: number; tag: string }[] };
     assert.deepEqual(entries.map((e) => e.idx), entries.map((_, i) => i));
@@ -743,7 +760,7 @@ describe('alertes, disjoncteur et récapitulatif (phase 4)', () => {
 
   it('une alerte : insertion plafonnée à 200, détail jamais plus long ; réglage en upsert sur la clé', () => {
     const q = requeteEcrireAlerte(db, { type: 'passage_manquant', flux: null, detail: 'x'.repeat(300) }).toSQL();
-    assert.match(q.sql, /^insert into "alertes" \("id", "cree_le", "type", "flux", "detail", "envoyee_le", "acquittee_le"\) values \(default, default, \$1, \$2, \$3, default, default\) returning "id"$/);
+    assert.match(q.sql, /^insert into "alertes" \("id", "cree_le", "type", "flux", "detail", "envoyee_le", "acquittee_le", "acquittee_par"\) values \(default, default, \$1, \$2, \$3, default, default, default\) returning "id"$/);
     assert.equal(String(q.params[2]).length, 200);
     const p = requeteEcrireParametre(db, 'disjoncteur_flux_1', 'ouvert').toSQL();
     assert.match(p.sql, /on conflict \("cle"\) do update set "valeur" = \$3, "maj_le" = now\(\)$/);
