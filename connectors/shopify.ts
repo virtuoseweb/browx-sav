@@ -245,3 +245,38 @@ export async function commandesDuClient(config: ConfigShopify, jeton: string, em
   }
   return commandes.filter((c) => c.email === adresse);
 }
+
+// ---------- fiche de l'application (lecture seule) ----------
+
+// Fiche lue par l'application au moment de l'affichage (docs/application.md §3) : la commande, ses tags et le client Shopify qui la porte
+// (nom affiché, tags, nombre de commandes). Portées read_orders et read_customers, déjà accordées. Rien n'est gardé en base.
+// Noms de champs de la documentation Admin GraphQL (Order.tags, Customer.displayName, Customer.tags, Customer.numberOfOrders),
+// pas encore vérifiés par un appel réel.
+export interface FicheCommandeShopify {
+  commande: CommandeShopify;
+  tags: string[]; // tags de la commande
+  client: { nom: string | null; tags: string[]; commandes: number | null } | null;
+}
+
+const REQUETE_FICHE = `query FicheCommande($recherche: String!) {
+  orders(first: 3, query: $recherche) { nodes { ...ChampsCommande tags customer { displayName tags numberOfOrders } } }
+}${CHAMPS}`;
+
+const tagsDe = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap((t) => (typeof t === 'string' && t.trim() !== '' ? [t.trim()] : [])) : []);
+
+export function decoderFiche(brut: unknown): FicheCommandeShopify {
+  const commande = decoderCommande(brut);
+  const b = brut as Record<string, unknown>;
+  const c = estObjet(b.customer) ? b.customer : null;
+  // numberOfOrders est un UnsignedInt64, sérialisé en chaîne.
+  const n = c === null ? null : typeof c.numberOfOrders === 'string' && /^\d{1,9}$/.test(c.numberOfOrders) ? Number(c.numberOfOrders) : null;
+  return { commande, tags: tagsDe(b.tags), client: c === null ? null : { nom: texte(c.displayName), tags: tagsDe(c.tags), commandes: n } };
+}
+
+// Même garde et même revérification du nom que commandeParNom ; null quand aucune commande ne porte exactement ce nom.
+export async function ficheDeCommande(config: ConfigShopify, jeton: string, nom: string): Promise<FicheCommandeShopify | null> {
+  const numero = normaliserNumero(nom);
+  if (numero === null || !/^#[A-Z0-9-]{1,20}$/.test(numero)) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
+  const data = await graphql(config, jeton, REQUETE_FICHE, { recherche: `name:${numero}` });
+  return noeuds(estObjet(data) ? data.orders : null).map(decoderFiche).find((f) => f.commande.numero === numero) ?? null;
+}
