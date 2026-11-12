@@ -143,7 +143,12 @@ async function lire(url: string, token: string): Promise<unknown> {
   }
 }
 
-export async function accessToken(refreshToken: string, clientId: string, clientSecret: string): Promise<string> {
+export interface JetonGmail {
+  jeton: string;
+  expiresIn: number | null; // secondes annoncées par Google (3600 en général) ; null si absent ou illisible : le cache de l'application s'en passe
+}
+
+export async function echangerJeton(refreshToken: string, clientId: string, clientSecret: string): Promise<JetonGmail> {
   const res = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -151,12 +156,17 @@ export async function accessToken(refreshToken: string, clientId: string, client
       refresh_token: refreshToken, client_id: clientId, client_secret: clientSecret, grant_type: 'refresh_token',
     }),
   });
-  const corps = (await res.json().catch(() => null)) as { access_token?: unknown } | null;
+  const corps = (await res.json().catch(() => null)) as { access_token?: unknown; expires_in?: unknown } | null;
   if (!res.ok || typeof corps?.access_token !== 'string') {
     const code = codeErreur(corps);
     throw new ErreurGmail(res.status, `Échange du jeton refusé (HTTP ${res.status}, ${code})`, code);
   }
-  return corps.access_token;
+  const duree = typeof corps.expires_in === 'number' && corps.expires_in > 0 ? corps.expires_in : null;
+  return { jeton: corps.access_token, expiresIn: duree };
+}
+
+export async function accessToken(refreshToken: string, clientId: string, clientSecret: string): Promise<string> {
+  return (await echangerJeton(refreshToken, clientId, clientSecret)).jeton;
 }
 
 // Un fil de la liste : son id et le historyId que Gmail rend avec lui (un nombre, null s'il manque). Un historyId identique à celui

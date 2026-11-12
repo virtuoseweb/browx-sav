@@ -1,5 +1,5 @@
 'use client';
-// Recherche de la barre du haut (docs/design.md §7) : adresse e-mail, n° de commande ou n° de ticket. Envoi par l'action serveur (POST),
+// Recherche de la barre du haut (docs/design.md §7) : nom, adresse e-mail, téléphone, n° de commande ou n° de ticket. Envoi par l'action serveur (POST),
 // jamais par l'URL ; les résultats s'affichent sous le champ : clients (par empreinte), dossiers, commande.
 import Link from 'next/link';
 import { useActionState, useEffect, useRef, useState } from 'react';
@@ -7,7 +7,7 @@ import type { DossierResume } from '../../store/vue-client.ts';
 import { rechercherDepuisLaBarre } from './recherche-serveur.ts';
 import type { EtatRecherche } from './recherche-serveur.ts';
 
-const INITIAL: EtatRecherche = { resultat: null, erreur: null };
+const INITIAL: EtatRecherche = { resultat: null, shopify: null, erreur: null };
 const lienCommande = (n: string): string => `/commandes/${encodeURIComponent(n.replace(/^#/, ''))}`;
 
 function LigneDossier({ d, fermer }: { d: DossierResume; fermer: () => void }) {
@@ -39,7 +39,9 @@ export function Recherche({ variante = 'barre' }: { variante?: 'barre' | 'page' 
   }, [ouvert]);
 
   const fermer = () => setOuvert(false);
-  const vide = r !== null && r.clients.length === 0 && r.dossiers.length === 0 && r.commande === null;
+  const sh = etat.shopify;
+  const trouves = sh?.etat === 'ok' ? sh.valeur : [];
+  const vide = r !== null && r.clients.length === 0 && r.dossiers.length === 0 && r.commande === null && trouves.length === 0;
   const id = `recherche-${variante}`;
 
   return (
@@ -48,13 +50,29 @@ export function Recherche({ variante = 'barre' }: { variante?: 'barre' | 'page' 
         <label htmlFor={id} className="crm-invisible">Rechercher un client, une commande ou un ticket</label>
         <input
           id={id} name="q" type="search" className="champ crm-recherche-champ" autoComplete="off" spellCheck={false} maxLength={200}
-          placeholder="Adresse e-mail, n° de commande ou de ticket" aria-describedby={ouvert ? `${id}-resultats` : undefined}
+          placeholder="Client, commande ou ticket" aria-describedby={ouvert ? `${id}-resultats` : undefined}
         />
         <button type="submit" className="bouton bouton-secondaire" disabled={enCours}>{enCours ? 'Recherche…' : 'Rechercher'}</button>
       </form>
       {ouvert && (
         <div id={`${id}-resultats`} className="crm-resultats" role="region" aria-live="polite" aria-label="Résultats de la recherche">
           {etat.erreur && <p className="message-erreur">{etat.erreur}</p>}
+          {trouves.length > 0 && (
+            <div className="crm-resultats-groupe" data-groupe="shopify">
+              <span className="caption-mono secondaire">Clients Shopify</span>
+              <ul>
+                {trouves.map((c) => (
+                  <li key={c.id}>
+                    <Link href={`/clients/shopify/${c.id}`} onClick={fermer} className="crm-resultat">
+                      <span className="crm-fort">{c.nom ?? 'Client sans nom'}</span>
+                      <span className="code secondaire">{[c.id, c.commandes === null ? null : `${c.commandes} commande${c.commandes > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {sh?.etat === 'indisponible' && sh.raison !== 'non_configure' && <p className="secondaire crm-resultats-vide" data-source="shopify">Shopify indisponible : les clients Shopify ne sont pas cherchés.</p>}
           {vide && <p className="secondaire crm-resultats-vide">Aucun client, dossier ni ticket trouvé.</p>}
           {r !== null && r.clients.length > 0 && (
             <div className="crm-resultats-groupe">

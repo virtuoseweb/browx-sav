@@ -12,6 +12,23 @@ export const dateParis = (d: Date | number): string => fmtDate.format(d);
 // Lien de fiche commande sans « # » (un « # » dans le chemin deviendrait un fragment).
 export const hrefCommande = (numero: string): string => `/commandes/${encodeURIComponent(numero.replace(/^#/, ''))}`;
 export const hrefClient = (empreinte: string): string => `/clients/${empreinte}`;
+// Fiche du client Shopify : l'identifiant numérique seul (jamais un nom ni une adresse) est permis dans l'URL.
+export const hrefClientShopify = (id: string): string => `/clients/shopify/${id}`;
+
+const fmtMontant = (devise: string) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: devise });
+// Montant dépensé (chaîne décimale de Shopify) ; devise inconnue d'Intl : le montant brut et son code.
+export function formaterMontant(montant: string, devise: string): string {
+  try {
+    return fmtMontant(devise).format(Number(montant));
+  } catch {
+    return `${montant} ${devise}`;
+  }
+}
+
+export function Tags({ tags }: { tags: string[] }) {
+  if (tags.length === 0) return <span className="secondaire">aucun</span>;
+  return <span className="crm-liens">{tags.map((t) => <span key={t} className="marqueur etat-ombre">{t}</span>)}</span>;
+}
 // Empreinte affichée : ses 12 premiers caractères suffisent à distinguer deux clients à l'œil ; le lien porte l'empreinte entière.
 export const empreinteCourte = (e: string): string => e.slice(0, 12);
 

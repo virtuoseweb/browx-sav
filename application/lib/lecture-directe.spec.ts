@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { reessais } from '../../connectors/gmail.ts';
 import { reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
-import { FILS_MAX, borner, lireClientShopify, lireCommandeShopify, lireFils } from './lecture-directe.ts';
+import {
+  FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, lireClientShopify, lireClientsShopify, lireCommandeShopify, lireFicheClient, lireFilBrut, lireFils, lireNomsClients, rechercherClientsShopify, viderJetons,
+} from './lecture-directe.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
@@ -32,6 +34,7 @@ function simule(routes: [RegExp, (a: Appel) => Response | Promise<Response>][]):
 const reseauReel = globalThis.fetch;
 let appelsGlobaux = 0;
 beforeEach(() => {
+  viderJetons();
   appelsGlobaux = 0;
   globalThis.fetch = (async () => {
     appelsGlobaux++;
@@ -46,7 +49,7 @@ afterEach(() => {
 
 const commande = (nom: string, email: string, extra: Record<string, unknown> = {}) => ({
   name: nom, email, createdAt: '2026-11-02T09:15:00Z', cancelledAt: null, displayFulfillmentStatus: 'FULFILLED',
-  totalRefundedSet: { shopMoney: { amount: '0.0' } }, customer: { firstName: 'Prenom-Test', displayName: 'Prenom-Test Nom-Test', tags: ['pro'], numberOfOrders: '3' },
+  totalRefundedSet: { shopMoney: { amount: '0.0' } }, customer: { id: 'gid://shopify/Customer/4242', firstName: 'Prenom-Test', displayName: 'Prenom-Test Nom-Test', tags: ['pro'], numberOfOrders: '3' },
   shippingAddress: { zip: '99999', company: null }, returns: { nodes: [] }, lineItems: { nodes: [{ name: 'Produit A', quantity: 1, currentQuantity: 1 }], pageInfo: { hasNextPage: false } },
   tags: ['salon'], ...extra,
 });
@@ -83,7 +86,7 @@ describe('Shopify en direct', () => {
     assert.equal(r.etat, 'ok');
     if (r.etat !== 'ok') return;
     assert.deepEqual(r.valeur.fiches.map((f) => [f.numero, f.commande?.numero, f.duClient, f.tags]), [['#15400', '#15400', true, ['salon']], ['#15401', '#15401', false, ['salon']]]);
-    assert.deepEqual(r.valeur.client, { nom: 'Prenom-Test Nom-Test', tags: ['pro'], commandes: 3 });
+    assert.deepEqual(r.valeur.client, { id: '4242', nom: 'Prenom-Test Nom-Test', tags: ['pro'], commandes: 3 });
     assert.deepEqual(r.valeur.historique?.map((c) => c.numero), ['#15400', '#15300']);
     assert.ok(!JSON.stringify(r).includes('@'), 'aucune adresse dans ce que la page reçoit');
     assert.equal(appels.length, 4, 'jeton, deux fiches, historique');
@@ -105,6 +108,7 @@ describe('Shopify en direct', () => {
     const r = await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch: ok.fetch });
     assert.ok(r.etat === 'ok' && r.valeur !== null);
     assert.deepEqual([r.valeur.commande.numero, r.valeur.tags, r.valeur.client?.nom, 'email' in r.valeur.commande], ['#15400', ['salon'], 'Prenom-Test Nom-Test', false]);
+    viderJetons(); // le jeton de la lecture précédente est gardé : on veut ici un échange refusé
     const refus = simule([[/oauth/, () => json({ error: 'invalid_client' }, 401)]]);
     assert.deepEqual(await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch: refus.fetch }), { etat: 'indisponible', raison: 'refus', code: 'invalid_client' });
   });
@@ -194,5 +198,264 @@ describe('Gmail en direct (fetch global simulé)', () => {
 describe('borner', () => {
   it('une erreur quelconque : indisponible (erreur), sans code ni message', async () => {
     assert.deepEqual(await borner(async () => { throw new Error('secret dans le message'); }, 100), { etat: 'indisponible', raison: 'erreur', code: null });
+  });
+});
+
+// ---------- cache des jetons (lot L7b) ----------
+
+describe('cache des jetons d\'accès : un échange par expiration, pas par affichage', () => {
+  const oauth = (compte: { n: number }, expires_in: number | undefined = 86399) => (): Response => { compte.n++; return json({ access_token: `jeton-${compte.n}`, ...(expires_in === undefined ? {} : { expires_in }) }); };
+  const graphqlOk = (): Response => json({ data: { orders: { nodes: [commande('#15400', 'x@example.test')] } } });
+
+  it('Shopify : trois affichages, un seul échange (avant le cache : trois) ; le jeton gardé est celui de l\'en-tête des appels suivants', async () => {
+    const compte = { n: 0 };
+    const jetonsVus: string[] = [];
+    const { fetch } = simule([[/oauth/, oauth(compte)], [/graphql/, (a) => { jetonsVus.push((a.init.headers as Record<string, string>)['x-shopify-access-token']!); return graphqlOk(); }]]);
+    for (let i = 0; i < 3; i++) assert.equal((await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch })).etat, 'ok');
+    assert.equal(compte.n, 1);
+    assert.deepEqual(jetonsVus, ['jeton-1', 'jeton-1', 'jeton-1']);
+  });
+
+  it('Gmail : trois affichages, un seul échange ; une durée absente : pas de cache (un échange par affichage, comme avant)', async () => {
+    const compte = { n: 0 };
+    const routes: [RegExp, () => Response][] = [
+      [/token$/, () => { compte.n++; return json({ access_token: `at-${compte.n}`, expires_in: 3599 }); }],
+      [/\/threads\/f1/, () => json({ id: 'f1', historyId: '1', messages: [] })],
+    ];
+    globalThis.fetch = simule(routes).fetch;
+    for (let i = 0; i < 3; i++) assert.equal((await lireFils(ENV_GMAIL, ['f1'])).etat, 'ok');
+    assert.equal(compte.n, 1);
+    viderJetons();
+    compte.n = 0;
+    routes[0] = [/token$/, () => { compte.n++; return json({ access_token: `at-${compte.n}` }); }];
+    globalThis.fetch = simule(routes).fetch;
+    for (let i = 0; i < 3; i++) await lireFils(ENV_GMAIL, ['f1']);
+    assert.equal(compte.n, 3);
+  });
+
+  it('expiration moins la marge : le jeton est renouvelé, pas avant', async () => {
+    const compte = { n: 0 };
+    const { fetch } = simule([[/oauth/, oauth(compte, 3600)], [/graphql/, graphqlOk]]);
+    let horloge = 1_000_000;
+    const o = { fetch, maintenant: () => horloge };
+    await lireCommandeShopify(ENV_SHOPIFY, '#15400', o);
+    horloge += 3600_000 - MARGE_JETON_MS - 1; // juste avant la marge
+    await lireCommandeShopify(ENV_SHOPIFY, '#15400', o);
+    assert.equal(compte.n, 1);
+    horloge += 2; // dans la marge
+    await lireCommandeShopify(ENV_SHOPIFY, '#15400', o);
+    assert.equal(compte.n, 2);
+  });
+
+  it('deux affichages simultanés : un seul échange', async () => {
+    const compte = { n: 0 };
+    const { fetch } = simule([[/oauth/, async () => { await new Promise((r) => setTimeout(r, 20)); return oauth(compte)(); }], [/graphql/, graphqlOk]]);
+    await Promise.all([lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch }), lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch }), lireFicheClient(ENV_SHOPIFY, '1', { fetch })]);
+    assert.equal(compte.n, 1);
+  });
+
+  it('refus d\'authentification avec un jeton gardé : le cache est vidé et la lecture rejouée une fois avec un jeton neuf', async () => {
+    const compte = { n: 0 };
+    let refuser = false;
+    const { fetch } = simule([
+      [/oauth/, oauth(compte)],
+      [/graphql/, (a) => (refuser && (a.init.headers as Record<string, string>)['x-shopify-access-token'] === 'jeton-1' ? json({}, 401) : graphqlOk())],
+    ]);
+    await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch });
+    refuser = true; // jeton-1 révoqué côté Shopify
+    const r = await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch });
+    assert.equal(r.etat, 'ok');
+    assert.equal(compte.n, 2, 'jeton neuf échangé');
+    await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch });
+    assert.equal(compte.n, 2, 'le jeton neuf est gardé');
+  });
+
+  it('refus persistant : indisponible (refus), cache vide, un échange à la lecture suivante ; un échange refusé ne laisse rien en cache', async () => {
+    const compte = { n: 0 };
+    const { fetch } = simule([[/oauth/, oauth(compte)], [/graphql/, () => json({}, 403)]]);
+    assert.deepEqual(await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch }), { etat: 'indisponible', raison: 'refus', code: 'HTTP_403' });
+    assert.equal(compte.n, 1, 'jeton neuf refusé : pas de rejeu');
+    await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch });
+    assert.equal(compte.n, 2, 'rien n\'était gardé');
+    // Le jeton refusé n'est pas resté en cache : une lecture qui réussit ensuite échange un jeton neuf.
+    viderJetons();
+    await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch });
+    const apres = { n: 0 };
+    const sain = simule([[/oauth/, oauth(apres)], [/graphql/, graphqlOk]]);
+    assert.equal((await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch: sain.fetch })).etat, 'ok');
+    assert.equal(apres.n, 1, 'le jeton refusé a été vidé : un échange neuf, pas le jeton gardé');
+    viderJetons(); // le jeton de la lecture saine ci-dessus est gardé
+    const refusEchange = simule([[/oauth/, () => { compte.n++; return json({ error: 'invalid_client' }, 401); }]]);
+    await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch: refusEchange.fetch });
+    await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch: refusEchange.fetch });
+    assert.equal(compte.n, 5, 'deux échanges refusés : le second échange est refait, rien de refusé n\'est gardé');
+  });
+
+  it('Gmail : un fil refusé (401) avec un jeton gardé vide le cache et rejoue avec un jeton neuf ; une erreur sans rapport (404) ne vide rien', async () => {
+    const compte = { n: 0 };
+    let revoque = false;
+    globalThis.fetch = simule([
+      [/token$/, () => { compte.n++; return json({ access_token: `at-${compte.n}`, expires_in: 3599 }); }],
+      [/\/threads\/f1/, (a) => (revoque && (a.init.headers as Record<string, string>).authorization === 'Bearer at-1' ? json({ error: { code: 401, status: 'UNAUTHENTICATED' } }, 401) : json({ id: 'f1', historyId: '1', messages: [] }))],
+      [/\/threads\/f2/, () => json({ error: { code: 404, status: 'NOT_FOUND' } }, 404)],
+    ]).fetch;
+    await lireFils(ENV_GMAIL, ['f1']);
+    revoque = true;
+    assert.equal((await lireFils(ENV_GMAIL, ['f1'])).etat, 'ok');
+    assert.equal(compte.n, 2);
+    await lireFils(ENV_GMAIL, ['f2']);
+    await lireFils(ENV_GMAIL, ['f2']);
+    assert.equal(compte.n, 2, '404 : le jeton reste gardé');
+  });
+
+  it('ACCESS_DENIED sur un champ (HTTP 200) : refus affiché, mais le jeton gardé n\'est pas vidé (un échange pour trois affichages)', async () => {
+    const compte = { n: 0 };
+    const { fetch } = simule([[/oauth/, oauth(compte)], [/graphql/, () => json({ errors: [{ message: 'x', extensions: { code: 'ACCESS_DENIED' } }], data: null })]]);
+    for (let i = 0; i < 3; i++) assert.deepEqual(await lireClientsShopify(ENV_SHOPIFY, null, { fetch }), { etat: 'indisponible', raison: 'refus', code: 'ACCESS_DENIED' });
+    assert.equal(compte.n, 1);
+  });
+
+  it('Gmail : un 400 ou un 403 sur un fil ne vide pas le jeton gardé (seul un 401 le met en cause)', async () => {
+    const compte = { n: 0 };
+    globalThis.fetch = simule([
+      [/token$/, () => { compte.n++; return json({ access_token: `at-${compte.n}`, expires_in: 3599 }); }],
+      [/\/threads\/f400/, () => json({ error: { code: 400, status: 'INVALID_ARGUMENT' } }, 400)],
+      [/\/threads\/f403/, () => json({ error: { code: 403, status: 'PERMISSION_DENIED' } }, 403)],
+    ]).fetch;
+    for (const id of ['f400', 'f403', 'f400']) assert.equal((await lireFilBrut(ENV_GMAIL, id)).etat, 'indisponible');
+    assert.equal(compte.n, 1, 'un seul échange : les erreurs de fil n\'ont pas touché au jeton');
+  });
+
+  it('jamais écrit hors de la mémoire : le module n\'écrit ni fichier ni base', () => {
+    const source = readFileSync(new URL('./lecture-directe.ts', import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /writeFile|appendFile|createWriteStream|node:fs|localStorage|\.insert\(|\.update\(|sql`/);
+  });
+});
+
+// ---------- clients Shopify (lot L7b) ----------
+
+describe('clients Shopify : liste, fiche, noms, recherche', () => {
+  const E1 = 'cliente1@example.test';
+  const E2 = 'cliente1.pro@example.test';
+  const noeudClient = (id: number, email: string | null, extra: Record<string, unknown> = {}) => ({
+    id: `gid://shopify/Customer/${id}`, displayName: `Prenom-${id} Nom-${id}`, defaultEmailAddress: email === null ? null : { emailAddress: email }, defaultPhoneNumber: { phoneNumber: '+33000000042' },
+    numberOfOrders: '2', amountSpent: { amount: '80.0', currencyCode: 'EUR' }, tags: ['pro'], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', lastOrder: null, ...extra,
+  });
+  const oauth = [/oauth/, () => json({ access_token: 'j', expires_in: 3600 })] as [RegExp, () => Response];
+
+  it('liste : un client par ligne, la jointure par empreinte de son adresse ; ni adresse, ni téléphone dans ce que la page reçoit', async () => {
+    const { fetch } = simule([oauth, [/graphql/, () => json({ data: { customers: { nodes: [noeudClient(1, 'Cliente1@Example.test'), noeudClient(2, null)], pageInfo: { hasNextPage: true, endCursor: 'cur==' } } } })]]);
+    const r = await lireClientsShopify(ENV_SHOPIFY, null, { fetch });
+    assert.ok(r.etat === 'ok');
+    assert.deepEqual(r.valeur.clients.map((c) => [c.id, c.empreinte]), [['1', hacherDemandeur(E1)], ['2', null]]);
+    assert.equal(r.valeur.suivant, 'cur==');
+    const rendu = JSON.stringify(r);
+    assert.ok(!rendu.includes('@') && !rendu.includes('+33000000042'), 'aucune adresse ni téléphone');
+  });
+
+  it('liste : refus, Shopify non configuré, délai : indisponible, jamais un faux', async () => {
+    assert.deepEqual(await lireClientsShopify({}, null), { etat: 'indisponible', raison: 'non_configure', code: null });
+    const refus = simule([[/oauth/, () => json({ error: 'invalid_client' }, 401)]]);
+    assert.deepEqual(await lireClientsShopify(ENV_SHOPIFY, null, { fetch: refus.fetch }), { etat: 'indisponible', raison: 'refus', code: 'invalid_client' });
+    const lent = simule([[/oauth/, () => new Promise<Response>(() => {})]]);
+    assert.deepEqual(await lireClientsShopify(ENV_SHOPIFY, null, { fetch: lent.fetch, delaiMs: 30 }), { etat: 'indisponible', raison: 'delai', code: null });
+  });
+
+  it('fiche : deux adresses d\'un même client (la sienne et celle d\'une commande) donnent deux empreintes ; adresses et téléphone rendus à la page, hors du client affiché', async () => {
+    const { fetch } = simule([oauth, [/graphql/, () => json({ data: { customer: { ...noeudClient(1, E1), orders: { nodes: [commande('#15400', E1), commande('#15300', E2)], pageInfo: { hasNextPage: false, endCursor: null } } } } })]]);
+    const r = await lireFicheClient(ENV_SHOPIFY, '1', { fetch });
+    assert.ok(r.etat === 'ok' && r.valeur !== null);
+    const f = r.valeur;
+    assert.deepEqual(f.empreintes, [hacherDemandeur(E1), hacherDemandeur(E2)]);
+    assert.deepEqual(f.emails, [E1, E2]);
+    assert.equal(f.telephone, '+33000000042');
+    assert.ok(!JSON.stringify([f.client, f.commandes]).includes('@'), 'ni le client ni les commandes ne portent d\'adresse');
+    assert.ok(f.commandes.every((c) => !('email' in c)));
+  });
+
+  it('fiche : un client qui compte plus de commandes que Shopify n\'en rend (fenêtre de 60 jours sans read_all_orders) : l\'écart est signalé, jamais un historique donné pour complet', async () => {
+    const reponse = (n: string, nodes: unknown[], suite = false) => simule([oauth, [/graphql/, () => json({ data: { customer: { ...noeudClient(1, E1, { numberOfOrders: n }), orders: { nodes, pageInfo: { hasNextPage: suite, endCursor: suite ? 'c==' : null } } } } })]]).fetch;
+    const lue = async (fetch: typeof globalThis.fetch) => { viderJetons(); const r = await lireFicheClient(ENV_SHOPIFY, '1', { fetch }); assert.ok(r.etat === 'ok' && r.valeur !== null); return r.valeur; };
+    assert.equal((await lue(reponse('12', []))).commandesHorsFenetre, 12, 'douze commandes, aucune lisible');
+    assert.equal((await lue(reponse('3', [commande('#15400', E1)]))).commandesHorsFenetre, 2);
+    assert.equal((await lue(reponse('1', [commande('#15400', E1)]))).commandesHorsFenetre, 0, 'tout est lu');
+    assert.equal((await lue(reponse('30', [commande('#15400', E1)], true))).commandesHorsFenetre, 0, 'plafond de lecture : l\'autre note s\'applique');
+  });
+
+  it('fiche : client inconnu → null ; Shopify indisponible → indisponible', async () => {
+    const { fetch } = simule([oauth, [/graphql/, () => json({ data: { customer: null } })]]);
+    assert.deepEqual(await lireFicheClient(ENV_SHOPIFY, '5', { fetch }), { etat: 'ok', valeur: null });
+    assert.deepEqual(await lireFicheClient({}, '5'), { etat: 'indisponible', raison: 'non_configure', code: null });
+  });
+
+  it('noms : la commande citée donne le nom seulement si l\'empreinte de son adresse est celle du client ; une commande d\'un autre : pas de nom', async () => {
+    const A = hacherDemandeur(E1)!;
+    const B = hacherDemandeur('client2@example.test')!;
+    const requetes: string[] = [];
+    const { fetch } = simule([oauth, [/graphql/, (a) => {
+      requetes.push(String((JSON.parse(String(a.init.body)) as { variables: { recherche: string } }).variables.recherche));
+      return json({ data: { orders: { nodes: [
+        { name: '#15400', email: 'Cliente1@Example.test', customer: { id: 'gid://shopify/Customer/1', displayName: 'Prenom-1 Nom-1' } },
+        { name: '#15401', email: 'tiers@example.test', customer: { id: 'gid://shopify/Customer/9', displayName: 'Tiers' } },
+      ] } } });
+    }]]);
+    const r = await lireNomsClients(ENV_SHOPIFY, [{ empreinte: A, numeros: ['#15400'] }, { empreinte: B, numeros: ['#15401', '#15400'] }], { fetch });
+    assert.ok(r.etat === 'ok');
+    assert.deepEqual(r.valeur, { [A]: { id: '1', nom: 'Prenom-1 Nom-1' } }, 'B cite #15401 mais l\'adresse de cette commande n\'est pas la sienne : pas de nom');
+    assert.equal(requetes.length, 1, 'une requête pour toute la page');
+    assert.equal(requetes[0], 'name:#15400 OR name:#15401');
+    assert.deepEqual(await lireNomsClients(ENV_SHOPIFY, [{ empreinte: A, numeros: [] }], { fetch }), { etat: 'ok', valeur: {} }, 'aucun n° : aucun appel');
+  });
+
+  it('noms : un n° cité qui n\'est pas une commande Shopify (« # », « #15400/2 ») est écarté, il ne fait pas tomber la page', async () => {
+    const A = hacherDemandeur(E1)!;
+    const requetes: string[] = [];
+    const { fetch } = simule([oauth, [/graphql/, (a) => {
+      requetes.push(String((JSON.parse(String(a.init.body)) as { variables: { recherche: string } }).variables.recherche));
+      return json({ data: { orders: { nodes: [{ name: '#15400', email: E1, customer: { id: 'gid://shopify/Customer/1', displayName: 'Prenom-1 Nom-1' } }] } } });
+    }]]);
+    const r = await lireNomsClients(ENV_SHOPIFY, [{ empreinte: A, numeros: ['#', '#15400/2', '#15400'] }], { fetch });
+    assert.deepEqual(r, { etat: 'ok', valeur: { [A]: { id: '1', nom: 'Prenom-1 Nom-1' } } });
+    assert.deepEqual(requetes, ['name:#15400']);
+    assert.deepEqual(await lireNomsClients(ENV_SHOPIFY, [{ empreinte: A, numeros: ['#'] }], { fetch }), { etat: 'ok', valeur: {} }, 'rien de valide : aucun appel');
+    assert.equal(requetes.length, 1);
+  });
+
+  it('recherche par nom : la saisie ne part que dans le corps du POST GraphQL ; aucun nom, adresse ni téléphone dans le résultat hors identifiant, nom affiché et compte', async () => {
+    const saisie = 'Prenom-1 Nom-1';
+    const { fetch, appels } = simule([oauth, [/graphql/, () => json({ data: { customers: { nodes: [noeudClient(1, E1)], pageInfo: { hasNextPage: false } } } })]]);
+    const r = await rechercherClientsShopify(ENV_SHOPIFY, saisie, { fetch });
+    assert.ok(r.etat === 'ok');
+    assert.deepEqual(r.valeur, [{ id: '1', nom: 'Prenom-1 Nom-1', commandes: 2 }]);
+    assert.ok(!JSON.stringify(r).includes('@') && !JSON.stringify(r).includes('+33'));
+    for (const a of appels) assert.ok(!a.url.includes('Prenom') && !a.url.includes(encodeURIComponent(saisie)) && !a.url.includes('?'), 'aucune saisie dans une URL');
+    const graphqlAppel = appels.find((a) => /graphql/.test(a.url))!;
+    assert.equal((JSON.parse(String(graphqlAppel.init.body)) as { variables: { recherche: string } }).variables.recherche, 'Prenom-1 Nom-1');
+  });
+
+  it('recherche par adresse, téléphone : champ visé, résultat sans la saisie ; dix chiffres sans « # » = téléphone, « #15400 » = commande', async () => {
+    const vus: string[] = [];
+    const { fetch } = simule([oauth, [/graphql/, (a) => {
+      const c = JSON.parse(String(a.init.body)) as { query: string; variables: { recherche: string } };
+      vus.push(`${/customers\(/.test(c.query) ? 'clients' : 'commandes'}:${c.variables.recherche}`);
+      return /customers\(/.test(c.query)
+        ? json({ data: { customers: { nodes: [noeudClient(1, E1)], pageInfo: { hasNextPage: false } } } })
+        : json({ data: { orders: { nodes: [{ name: '#15400', email: E1, customer: { id: 'gid://shopify/Customer/1', displayName: 'Prenom-1 Nom-1' } }] } } });
+    }]]);
+    const parAdresse = await rechercherClientsShopify(ENV_SHOPIFY, 'Cliente1@Example.test', { fetch });
+    const parTel = await rechercherClientsShopify(ENV_SHOPIFY, '0612345678', { fetch });
+    const parNumero = await rechercherClientsShopify(ENV_SHOPIFY, '#15400', { fetch });
+    assert.deepEqual(vus, ['clients:email:"cliente1@example.test"', 'clients:phone:"0612345678"', 'commandes:name:#15400']);
+    for (const r of [parAdresse, parTel, parNumero]) assert.ok(r.etat === 'ok' && !JSON.stringify(r).includes('@') && !JSON.stringify(r).includes('0612345678'));
+    assert.deepEqual(parNumero, { etat: 'ok', valeur: [{ id: '1', nom: 'Prenom-1 Nom-1', commandes: null }] });
+  });
+
+  it(`recherche : saisie vide ou sans caractère de recherche : aucun appel ; au plus ${TROUVES_MAX} résultats ; Shopify non configuré : non_configure`, async () => {
+    const { fetch, appels } = simule([oauth, [/graphql/, () => json({ data: { customers: { nodes: Array.from({ length: 25 }, (_, i) => noeudClient(i + 1, null)), pageInfo: { hasNextPage: true } } } })]]);
+    assert.deepEqual(await rechercherClientsShopify(ENV_SHOPIFY, '  *:" ', { fetch }), { etat: 'ok', valeur: [] });
+    assert.equal(appels.length, 0);
+    const r = await rechercherClientsShopify(ENV_SHOPIFY, 'dupont', { fetch });
+    assert.ok(r.etat === 'ok' && r.valeur.length === TROUVES_MAX);
+    assert.deepEqual(await rechercherClientsShopify({}, 'dupont'), { etat: 'indisponible', raison: 'non_configure', code: null });
   });
 });
