@@ -14,9 +14,9 @@ import type { Route } from '../core/route/types.ts';
 import { ENVOIS_AUTO_EN_ATTENTE, FLUX } from './db.ts';
 import type { Db } from './db.ts';
 import { JOURS_CLOTURE_DOSSIER } from './dossiers.ts';
-import { TICKETS_F1_BLOQUANTS } from './relance-fil.ts';
+import { TICKETS_F1_BLOQUANTS, sqlReponseEnCoursAutreFil } from './relance-fil.ts';
 import { MOTIF_VERSION_REJEU } from './tableau.ts';
-import { CIBLES_MAX, STATUTS_MANUEL_BLOQUANT, campagnes, campagnesCibles, envoisManuels, journalReglages } from './schema.ts';
+import { CIBLES_MAX, STATUTS_MANUEL_BLOQUANT, STATUTS_MANUEL_EN_ATTENTE, campagnes, campagnesCibles, envoisManuels, journalReglages } from './schema.ts';
 import type { StatutEnvoi, StatutEnvoiManuel, StatutTicket, TypeCampagne } from './schema.ts';
 
 export { CIBLES_MAX };
@@ -89,7 +89,7 @@ function bornesDuJour(j: string): { debut: Date; fin: Date } {
 
 // Une ligne par dossier retenu par les critères. `filId` : le fil de la dernière décision non rejeu du dossier, sinon le fil du dossier le plus
 // récemment mis à jour (fils.maj_le, puis id) ; null : dossier sans fil. Les tableaux de statuts sont les blocages du fil retenu (mêmes listes
-// que la relance d'un fil, store/relance-fil.ts) ; jamais l'empreinte du demandeur : sa présence, et `groupeDemandeur`, un numéro opaque égal
+// que la relance d'un fil, store/relance-fil.ts), `autreFil` ceux des autres fils de CE dossier (lot L12, jamais deux réponses par dossier) ; jamais l'empreinte du demandeur : sa présence, et `groupeDemandeur`, un numéro opaque égal
 // pour deux dossiers de la même cliente DANS CETTE requête (dense_rank), qui sert à n'en cibler qu'un.
 export interface LigneApercu {
   dossierId: number;
@@ -107,6 +107,9 @@ export interface LigneApercu {
   autos: StatutEnvoi[];
   manuels: StatutEnvoiManuel[];
   ticketsF1: StatutTicket[];
+  // Lot L12 : une réponse est en cours sur un autre fil du dossier de la cible (store/relance-fil.ts) ; toujours rempli par ligneApercu, optionnel
+  // pour les doublures des tests de l'application.
+  autreFil?: boolean;
 }
 
 const JOUR_MS = 86_400_000;
@@ -138,7 +141,8 @@ export function requeteApercu(c: Criteres, maintenant: Date, limite = APERCU_MAX
   array(select "e"."statut" from "envois" as "e" where "e"."fil_id" = "cible"."fil_id" and "e"."statut" in (${liste(ENVOIS_AUTO_EN_ATTENTE)})) as "autos",
   array(select "m"."statut" from "envois_manuels" as "m" where "m"."fil_id" = "cible"."fil_id" and "m"."statut" in (${liste(STATUTS_MANUEL_BLOQUANT)})) as "manuels",
   array(select "t"."statut" from "tickets" as "t" inner join "decisions" as "td" on "td"."id" = "t"."decision_id"
-    where "td"."fil_id" = "cible"."fil_id" and "t"."code_action" = 'F1' and "t"."statut" in (${liste(TICKETS_F1_BLOQUANTS)})) as "tickets_f1"
+    where "td"."fil_id" = "cible"."fil_id" and "t"."code_action" = 'F1' and "t"."statut" in (${liste(TICKETS_F1_BLOQUANTS)})) as "tickets_f1",
+  ${sqlReponseEnCoursAutreFil(sql`"cible"."fil_id"`, sql`"d"."id"`)} as "autre_fil"
 from "dossiers" as "d"
 left join lateral (select "x"."fil_id", "x"."route", "x"."motif", "x"."route_aujourdhui" from "decisions" as "x"
   where "x"."dossier_id" = "d"."id" and not "x"."version_routeur" like ${MOTIF_VERSION_REJEU} order by "x"."decide_le" desc, "x"."id" desc limit 1) as "der" on true
@@ -163,6 +167,7 @@ export function ligneApercu(r: Record<string, unknown>): LigneApercu {
     commande: (r.commande as string | null) ?? null, majLe: date(r.maj_le), closLe: r.clos_le == null ? null : date(r.clos_le),
     filId: (r.fil_id as string | null) ?? null, nbFils: Number(r.nb_fils ?? 0), groupeDemandeur: r.groupe_demandeur == null ? null : Number(r.groupe_demandeur), route: (r.route as string | null) ?? null, motif: (r.motif as string | null) ?? null,
     routeAujourdhui: (r.route_aujourdhui as string | null) ?? null, autos: tableau(r.autos), manuels: tableau(r.manuels), ticketsF1: tableau(r.tickets_f1),
+    autreFil: r.autre_fil === true || r.autre_fil === 't',
   };
 }
 
@@ -207,13 +212,41 @@ export function requeteCiblesDe(db: Pick<Db, 'select'>, id: number) {
     .from(campagnesCibles).where(eq(campagnesCibles.campagneId, id)).orderBy(asc(campagnesCibles.dossierId), asc(campagnesCibles.filId));
 }
 
-// Liste : une requête, issues comptées par campagne (objet { issue: nombre }, « a_traiter » pour une cible sans issue).
+// Liste : une requête, issues comptées par campagne (objet { issue: nombre }, « a_traiter » pour une cible sans issue). Lot L12 : pour une campagne
+// `message`, l'issue d'une cible est le sort de son message (`message_<statut>` de sa dernière ligne envois_manuels, voir issueSuivie), et `enAttente`
+// compte ses messages encore en attente d'envoi (STATUTS_MANUEL_EN_ATTENTE).
 export function requeteCampagnes(db: Pick<Db, 'select'>, limite: number) {
-  const issues = sql<Record<string, number>>`(select coalesce(jsonb_object_agg("q"."i", "q"."n"), '{}'::jsonb) from (select coalesce("cc"."issue", 'a_traiter') as "i", count(*)::int as "n"
+  const issues = sql<Record<string, number>>`(select coalesce(jsonb_object_agg("q"."i", "q"."n"), '{}'::jsonb) from (select coalesce(
+      case when "campagnes"."type" = 'message' then (select 'message_' || "mc"."statut" from "envois_manuels" as "mc"
+        where "mc"."campagne_id" = "cc"."campagne_id" and "mc"."fil_id" = "cc"."fil_id" order by "mc"."id" desc limit 1) end,
+      "cc"."issue", 'a_traiter') as "i", count(*)::int as "n"
     from "campagnes_cibles" as "cc" where "cc"."campagne_id" = "campagnes"."id" group by 1) as "q")`;
-  return db.select({ id: campagnes.id, type: campagnes.type, auteur: campagnes.auteur, creeLe: campagnes.creeLe, nbCibles: campagnes.nbCibles, statut: campagnes.statut, issues })
+  const enAttente = sql<number>`(select count(*)::int from "envois_manuels" as "ma" where "ma"."campagne_id" = "campagnes"."id" and "ma"."statut" in (${liste(STATUTS_MANUEL_EN_ATTENTE)}))`.mapWith(Number);
+  return db.select({ id: campagnes.id, type: campagnes.type, auteur: campagnes.auteur, creeLe: campagnes.creeLe, nbCibles: campagnes.nbCibles, statut: campagnes.statut, issues, enAttente })
     .from(campagnes).orderBy(desc(campagnes.id)).limit(limite);
 }
+
+// --- Suivi d'une campagne `message` (lot L12) ---
+// La cible ne garde que l'issue de sa création (`planifie` : le brouillon est prêt) ; le message part ensuite au passage. Son sort se lit dans SA
+// ligne envois_manuels (campagne_id, fil ; la plus récente) : planifié, en cours d'envoi, envoyé, annulé, en échec, d'issue incertaine.
+export function requeteManuelsDeLaCampagne(db: Pick<Db, 'select'>, id: number) {
+  return db.select({ id: envoisManuels.id, filId: envoisManuels.filId, statut: envoisManuels.statut }).from(envoisManuels)
+    .where(eq(envoisManuels.campagneId, id)).orderBy(asc(envoisManuels.id));
+}
+
+// Dernière ligne par fil (lignes triées par id).
+export function suiviDesMessages(lignes: { filId: string; statut: StatutEnvoiManuel }[]): Map<string, StatutEnvoiManuel> {
+  return new Map(lignes.map((l) => [l.filId, l.statut]));
+}
+
+// Issue affichée d'une cible : le sort de son message pour une campagne `message` (`message_<statut>`), sinon l'issue écrite.
+export function issueSuivie(type: TypeCampagne, issue: string | null, manuel: StatutEnvoiManuel | undefined): string | null {
+  return type === 'message' && manuel !== undefined ? `message_${manuel}` : issue;
+}
+
+// Messages de la campagne qui attendent encore leur envoi : tant qu'il en reste, la campagne n'est pas affichée « terminée ».
+export const messagesEnAttente = (suivi: ReadonlyMap<string, StatutEnvoiManuel>): number =>
+  [...suivi.values()].filter((s) => (STATUTS_MANUEL_EN_ATTENTE as readonly string[]).includes(s)).length;
 
 // Prise d'une cible (campagne `message`) : sans issue, ou restée `en_cours` plus de 2 minutes (onglet fermé en route). Atomique : deux onglets
 // ne traitent jamais la même cible en même temps. Rend le dossier de la cible, lu en base (jamais posté).

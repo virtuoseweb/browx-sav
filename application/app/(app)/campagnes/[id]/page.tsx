@@ -1,15 +1,17 @@
 // Une campagne SAV (lot L9) : type, auteur, critères, cibles avec leur issue et le lien vers chaque dossier. Une campagne `message`
 // interrompue se reprend ici (texte ressaisi, vérifié contre l'empreinte par le serveur), par l'administration seulement.
+// Lot L12 : pour une campagne `message`, l'issue d'une cible est le sort de son message (sa ligne envois_manuels), et « terminée » ne s'affiche que
+// quand aucun de ses messages n'attend encore son envoi.
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { ID_CAMPAGNE } from '../../../../lib/campagnes.ts';
 import { EnTete, Marqueur, Section, StatutMarqueur, Vide, dateParis } from '../../../../lib/affichage.tsx';
-import { LIBELLE_ROUTE, STATUT_CAMPAGNE, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleMotif } from '../../../../lib/libelles.ts';
+import { LIBELLE_ROUTE, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleMotif, statutCampagneAffiche } from '../../../../lib/libelles.ts';
 import type { ReactNode } from 'react';
 import { Issues } from '../issues.tsx';
-import { REPRISE_EN_COURS_MS, requeteCampagne, requeteCiblesDe } from '../../../../../store/campagnes.ts';
+import { REPRISE_EN_COURS_MS, issueSuivie, messagesEnAttente, requeteCampagne, requeteCiblesDe, requeteManuelsDeLaCampagne, suiviDesMessages } from '../../../../../store/campagnes.ts';
 import { roleDe } from '../../../../../store/reglages.ts';
 import { ReprendreCampagne } from '../campagne-client.tsx';
 import { reprendreRelance } from '../commandes-campagne.ts';
@@ -52,8 +54,10 @@ export default async function Campagne({ params, searchParams }: {
   if (!ID_CAMPAGNE.test(brut)) notFound();
   const id = Number(brut);
   const { db } = base();
-  const [[c], cibles] = await Promise.all([requeteCampagne(db, id), requeteCiblesDe(db, id)]);
+  const [[c], cibles, manuels] = await Promise.all([requeteCampagne(db, id), requeteCiblesDe(db, id), requeteManuelsDeLaCampagne(db, id)]);
   if (c === undefined) notFound();
+  const suivi = suiviDesMessages(manuels);
+  const issueDe = (x: { filId: string; issue: string | null }): string | null => issueSuivie(c.type, x.issue, suivi.get(x.filId));
   const session = await auth();
   const adresse = session?.user?.email ?? '';
   const role = roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN) ?? 'equipe';
@@ -63,13 +67,13 @@ export default async function Campagne({ params, searchParams }: {
   const criteres = Object.entries((c.criteres ?? {}) as Record<string, unknown>).filter(([, v]) => v !== null);
   const sansIssue = cibles.filter((x) => x.issue === null).length;
   const issues: Record<string, number> = {};
-  for (const x of cibles) issues[x.issue ?? 'a_traiter'] = (issues[x.issue ?? 'a_traiter'] ?? 0) + 1;
+  for (const x of cibles) issues[issueDe(x) ?? 'a_traiter'] = (issues[issueDe(x) ?? 'a_traiter'] ?? 0) + 1;
   return (
     <>
       <EnTete
         ariane={[{ href: '/campagnes', libelle: 'Campagnes' }]}
         titre={`Campagne n°\u00a0${c.id}`}
-        marqueurs={<StatutMarqueur s={STATUT_CAMPAGNE[c.statut]} />}
+        marqueurs={<StatutMarqueur s={statutCampagneAffiche(c.statut, messagesEnAttente(suivi))} />}
       />
       <dl className="paires-ligne carte" aria-label="Campagne">
         <div><dt>Type</dt><dd title={c.type}>{TYPE_CAMPAGNE[c.type]}</dd></div>
@@ -114,10 +118,10 @@ export default async function Campagne({ params, searchParams }: {
             <thead><tr><th>Dossier</th><th>Fil</th><th>Issue</th><th>Mise à jour</th></tr></thead>
             <tbody>
               {cibles.map((x) => (
-                <tr key={x.filId} data-fil={x.filId} data-issue={x.issue ?? 'a_traiter'}>
+                <tr key={x.filId} data-fil={x.filId} data-issue={issueDe(x) ?? 'a_traiter'}>
                   <td data-libelle="Dossier" data-rang="1" className="td-court"><Link href={`/dossiers/${x.dossierId}`} className="code fort">n°&nbsp;{x.dossierId}</Link></td>
                   <td data-libelle="Fil" data-rang="2" className="code">{x.filId}</td>
-                  <td data-libelle="Issue" data-rang="1" className="td-souple"><Marqueur famille={issueCampagne(x.issue).famille} titre={x.issue ?? 'a_traiter'}>{issueCampagne(x.issue).libelle}</Marqueur></td>
+                  <td data-libelle="Issue" data-rang="1" className="td-souple"><Marqueur famille={issueCampagne(issueDe(x)).famille} titre={issueDe(x) ?? 'a_traiter'}>{issueCampagne(issueDe(x)).libelle}</Marqueur></td>
                   <td data-libelle="Mise à jour" data-rang="1" className="code">{dateParis(x.majLe)}</td>
                 </tr>
               ))}

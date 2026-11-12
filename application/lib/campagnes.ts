@@ -28,12 +28,13 @@ export { CIBLES_MAX, APERCU_MAX, ID_CAMPAGNE };
 export type MotifExclusion = 'sans_fil' | 'sans_demandeur' | 'fil_deja_cible' | 'meme_demandeur' | MotifRefusRelance;
 
 // Exclusion d'un dossier de l'aperçu : pas de fil, pas de demandeur connu (aucune identité à comparer : fermé, comme L6), puis la règle de la
-// relance d'un fil sur les blocages lus en base (envoi automatique en cours, ligne manuelle en attente ou incertaine, ticket F1 en cours).
+// relance d'un fil sur les blocages lus en base (envoi automatique en cours, ligne manuelle en attente ou incertaine, ticket F1 en cours), sur le fil
+// retenu puis sur les autres fils du dossier (lot L12 : `reponse_en_cours_autre_fil`).
 // `reponse_deja_partie` exige la lecture du fil dans Gmail : refait par l'envoi manuel (L6) ou par le passage `campagne`, cible par cible.
 export function exclusionDe(l: LigneApercu): MotifExclusion | null {
   if (l.filId === null) return 'sans_fil';
   if (!l.avecDemandeur) return 'sans_demandeur';
-  return motifRefusRelance({ autos: l.autos, manuels: l.manuels, ticketsF1: l.ticketsF1 }, false);
+  return motifRefusRelance({ autos: l.autos, manuels: l.manuels, ticketsF1: l.ticketsF1, autreFil: l.autreFil }, false);
 }
 
 export interface Apercu {

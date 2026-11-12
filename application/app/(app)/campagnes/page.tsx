@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { base } from '../../../lib/base.ts';
 import { EnTete, EtatVide, Section, StatutMarqueur, dateParis } from '../../../lib/affichage.tsx';
-import { STATUT_CAMPAGNE, TYPE_CAMPAGNE } from '../../../lib/libelles.ts';
+import { TYPE_CAMPAGNE, statutCampagneAffiche } from '../../../lib/libelles.ts';
 import { Issues } from './issues.tsx';
 import { requeteCampagnes } from '../../../../store/campagnes.ts';
 import './campagnes.css';
@@ -38,7 +38,7 @@ export default async function Campagnes() {
                       <td data-libelle="Auteur" data-rang="2"><span className="code coupe">{c.auteur}</span></td>
                       <td data-libelle="Créée le" data-rang="1" className="code td-souple">{dateParis(c.creeLe)}</td>
                       <td data-libelle="Cibles" data-rang="2" className="nombre">{c.nbCibles}</td>
-                      <td data-libelle="Statut" data-rang="1" className="td-court"><StatutMarqueur s={STATUT_CAMPAGNE[c.statut]} /></td>
+                      <td data-libelle="Statut" data-rang="1" className="td-court"><StatutMarqueur s={statutCampagneAffiche(c.statut, c.enAttente)} /></td>
                       <td data-libelle="Issues" data-rang="3"><Issues issues={c.issues} /></td>
                     </tr>
                   ))}

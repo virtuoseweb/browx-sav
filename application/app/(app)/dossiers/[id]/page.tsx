@@ -22,6 +22,7 @@ import { FILS_MAX, boiteSav, lireFils } from '../../../../lib/lecture-directe.ts
 import type { FilsAffiches, Indisponible, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
 import { REFUS_TRAITEMENT, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleIntention, libelleReponse, minusculeInitiale, statut } from '../../../../lib/libelles.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
+import { reponseEnCoursAutreFil } from '../../../../../store/relance-fil.ts';
 import { STATUTS_MANUEL_BLOQUANT } from '../../../../../store/schema.ts';
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
 import type { ElementChronologie } from '../../../../../store/vue-client.ts';
@@ -349,6 +350,9 @@ const REFUS: Record<string, string> = {
   message_manuel_incertain: 'Refusé : un message manuel de ce fil est d\'issue incertaine. Vérifier dans Gmail, puis lever le blocage.',
   ticket_f1_en_cours: 'Refusé : un ticket Futurlog de ce fil est en cours ou d\'issue inconnue.',
   reponse_deja_partie: 'Refusé : notre réponse est déjà partie après le dernier message de la cliente.',
+  // Lot L12 : jamais deux réponses au niveau du dossier.
+  reponse_en_cours_autre_fil: 'Refusé : une réponse est en cours sur un autre fil de ce dossier (envoi automatique, message de l\'équipe ou ticket Futurlog). Attendre qu\'elle soit réglée.',
+  reponse_deja_partie_autre_fil: 'Refusé : une réponse est déjà partie sur un autre fil de ce dossier après le dernier message de la cliente.',
   valeur_invalide: 'Refusé : valeur invalide.', auteur_invalide: 'Refusé : adresse de session illisible.',
 };
 const RELANCE: Record<string, string> = {
@@ -371,13 +375,17 @@ const MANUEL = (depart: string | null): Record<string, string> => {
 
 // Formulaire « Répondre » : le texte ne va jamais en base (brouillon Gmail marqué) ; le message part au prochain passage, jamais d'ici.
 // Un fil dont un message de l'équipe attend ou est d'issue incertaine refuserait un second message (deja_en_attente, envoi_manuel_incertain) :
-// il sort du choix, et quand aucun fil ne reste, la zone de texte est fermée et renvoie à l'étape qui bloque.
+// il sort du choix, et quand aucun fil ne reste, la zone de texte est fermée et renvoie à l'étape qui bloque. Lot L12 : de même pour un fil dont un
+// AUTRE fil du dossier a une réponse en cours (reponse_en_cours_autre_fil, la règle du serveur : store/relance-fil.ts) ; zone fermée, raison dite.
 type Bloquant = { id: number; statut: string };
-function Repondre({ dossierId, fils, actif, illisible, bloques }: { dossierId: number; fils: string[]; actif: boolean; illisible: boolean; bloques: Map<string, Bloquant> }) {
+function Repondre({ dossierId, fils, actif, illisible, bloques, autresFils }: {
+  dossierId: number; fils: string[]; actif: boolean; illisible: boolean; bloques: Map<string, Bloquant>; autresFils: Set<string>;
+}) {
   if (fils.length === 0) return null;
-  const libres = fils.filter((f) => !bloques.has(f));
-  const bloque = libres.length === 0 ? bloques.get(fils[0]!)! : null;
-  const ouvert = actif && bloque === null;
+  const libres = fils.filter((f) => !bloques.has(f) && !autresFils.has(f));
+  const bloque = libres.length === 0 ? (fils.map((f) => bloques.get(f)).find((b) => b !== undefined) ?? null) : null;
+  const autreFil = libres.length === 0 && bloque === null;
+  const ouvert = actif && libres.length > 0;
   return (
     <Section titre="Répondre" id="titre-repondre" action={<span className="secondaire">envoyé par le prochain passage</span>}>
       {!actif && <p className="secondaire marge-nulle">{illisible ? 'Réglage illisible : voir Réglages.' : 'Envoi manuel coupé ou arrêt général actif : voir Réglages.'}</p>}
@@ -388,6 +396,12 @@ function Repondre({ dossierId, fils, actif, illisible, bloques }: { dossierId: n
             : <>Un message attend sur ce fil : <a href={`#envoi-manuel-${bloque.id}`}>l&apos;annuler d&apos;abord</a>.</>}
         </p>
       )}
+      {autreFil && (
+        <p className="message-etat etat-attention marge-nulle" role="note" data-bloque-autre-fil>
+          Une réponse est en cours sur un autre fil de ce dossier (envoi automatique, message de l&apos;équipe ou ticket Futurlog) : attendre qu&apos;elle soit
+          réglée. Jamais deux réponses à la même cliente pour un même dossier.
+        </p>
+      )}
       <form action={repondre} className="formulaire carte" data-envoi-manuel={ouvert ? 'actif' : 'coupe'}>
         <input type="hidden" name="dossier" value={dossierId} />
         {(libres.length > 0 ? libres : fils).length === 1 ? <input type="hidden" name="fil" value={(libres[0] ?? fils[0])!} /> : (
@@ -396,7 +410,7 @@ function Repondre({ dossierId, fils, actif, illisible, bloques }: { dossierId: n
           </label>
         )}
         {libres.length > 0 && libres.length < fils.length && (
-          <p className="secondaire marge-nulle">{fils.length - libres.length} fil{fils.length - libres.length > 1 ? 's' : ''} retiré{fils.length - libres.length > 1 ? 's' : ''} du choix : un message de l&apos;équipe y attend.</p>
+          <p className="secondaire marge-nulle">{fils.length - libres.length} fil{fils.length - libres.length > 1 ? 's' : ''} retiré{fils.length - libres.length > 1 ? 's' : ''} du choix : un message de l&apos;équipe y attend, ou une réponse est en cours sur un autre fil du dossier.</p>
         )}
         <label className="champ-etiquete"><span className="caption-mono secondaire">Message à la cliente</span>
           <textarea id="reponse-texte" name="texte" className="champ zone" rows={6} maxLength={5000} required disabled={!ouvert} />
@@ -502,6 +516,9 @@ export default async function Dossier({ params, searchParams }: { params: Promis
   for (const e of chronologie) {
     if (e.genre === 'envoi_manuel' && (STATUTS_MANUEL_BLOQUANT as readonly string[]).includes(e.statut)) bloques.set(e.filId, { id: e.id, statut: e.statut });
   }
+  // Lot L12 : la même lecture que le refus du serveur (preparerEnvoiManuel), fil par fil.
+  const filsReponse = fils.slice(0, FILS_MAX);
+  const autresFils = new Set((await Promise.all(filsReponse.map(async (f) => ((await reponseEnCoursAutreFil(base().db, f, d.id)) ? f : null)))).filter((f) => f !== null));
   return (
     <>
       <EnTete
@@ -545,7 +562,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                   <ConversationGmail lecture={lecture} {...base0} />
                 </Suspense>
               )}
-          <Repondre dossierId={d.id} fils={fils.slice(0, FILS_MAX)} actif={reglages.actif && !reglages.arret} illisible={reglages.illisible} bloques={bloques} />
+          <Repondre dossierId={d.id} fils={filsReponse} actif={reglages.actif && !reglages.arret} illisible={reglages.illisible} bloques={bloques} autresFils={autresFils} />
           <Relancer dossierId={d.id} fils={fils} role={role} />
         </section>
       </div>

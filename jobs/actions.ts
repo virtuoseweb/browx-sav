@@ -69,6 +69,8 @@ import {
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
 import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
 import type { IssueManuel } from '../store/envois-manuels.ts';
+import { reponseAutreFilDeLEnvoi, reponseAutreFilDuManuel } from '../store/relance-fil.ts';
+import type { MotifAutreFil, MotifAutreFilManuel } from '../store/relance-fil.ts';
 import type { StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { reglagesEnvoiManuel } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
@@ -139,6 +141,10 @@ export interface DepotEcriture {
   // Lot L6 : une ligne d'envoi manuel (brouillon_prevu, planifie, prevu) attend sur le fil : true ; lot L7a : seule une ligne `ambigu` (peut-être
   // partie) : 'ambigu' ; aucune : false ; absent : non.
   manuelEnAttente?(filId: string): Promise<boolean | 'ambigu'>;
+  // Lot L12, jamais deux réponses au niveau du dossier : réponse en cours ou partie après la décision sur un fil frère (store/relance-fil.ts,
+  // reponseAutreFilDeLEnvoi) depuis `depuis` (date du message de la cliente), et les fils frères ; null : ligne inconnue. Toujours posé par
+  // depotReel ; absent : non.
+  reponseAutreFil?(id: number, depuis: Date): Promise<{ motif: MotifAutreFil | null; fils: string[] } | null>;
   marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string): Promise<boolean>; // modeleEmpreinte : contenu du modèle rendu
   rendrePlanifie(id: number): Promise<void>; // refus certain de Google avant tout envoi : `prevu` redevient `planifie`, sans report
   annuler(id: number, detail: string): Promise<void>;
@@ -198,6 +204,8 @@ export interface DepotManuel {
   aReconcilier(depuis: Date): Promise<LigneManuelleAReconcilier[]>; // `prevu` et `ambigu`
   orphelins(avant: Date): Promise<{ id: number; filId: string; messageId: string; demandeurHache: string }[]>; // `brouillon_prevu` jamais liée à un brouillon
   cloreOrpheline(id: number, e: ExceptionEnvoi): Promise<void>; // `echec` (ambigu:intention_sans_resultat) et exception, une seule transaction
+  // Lot L12 : réponse peut-être partie sur un fil frère (store/relance-fil.ts, reponseAutreFilDuManuel). Toujours posé par depotManuelReel ; absent : non.
+  reponseAutreFil?(id: number, depuis: Date): Promise<MotifAutreFilManuel | null>;
 }
 
 export interface OutilsManuel {
@@ -528,6 +536,28 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const manuel = await o.depot.manuelEnAttente?.(l.filId);
     if (manuel === 'ambigu') return void compter('envoi_manuel_incertain');
     if (manuel) return void compter('envoi_manuel_en_attente');
+    // Lot L12, jamais deux réponses au niveau du DOSSIER (ses fils, dossiers_fils ; jamais le demandeur : deux commandes, deux dossiers, deux
+    // réponses). Un message de l'équipe en attente ou parti sur un autre fil du dossier l'emporte (le geste humain passe avant l'automatique), comme un
+    // envoi frère prévu, ambigu ou parti après le message de la cliente (revue L12 : ancre = date de ce message, jamais la décision) : annulation
+    // AVEC exception, jamais `nouveau_message` (rien ne ferait revoir ce fil). Puis les fils frères relus dans Gmail : une réponse de l'équipe tapée
+    // dans Gmail après ce message annule de même ; lecture en échec : la ligne reste planifie (relue au passage suivant).
+    const depuisClient = new Date(message.date);
+    const frere = await o.depot.reponseAutreFil?.(l.id, depuisClient);
+    if (frere?.motif) return annuler(frere.motif);
+    for (const id of frere?.fils ?? []) {
+      let autre: FilGmail;
+      try {
+        autre = await o.outils.lireFil(id);
+      } catch (e) {
+        if (arretGmail(e)) throw e;
+        compter('envoi_lecture_autre_fil_en_echec');
+        journal(`fil ${hacherId(l.filId)} : relecture d'un fil frère en échec (${cleErreurLecture(e)})`);
+        return;
+      }
+      if (autre.messages.some((m) => m.date > depuisClient.getTime() && (estAdresseBrowX(m.de.adresse, o.boite) || m.labelIds.includes('SENT')))) {
+        return annuler('reponse_deja_partie_autre_fil');
+      }
+    }
     // C16 : l'intention est écrite AVANT l'appel.
     if (!(await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele))) return void compter('envoi_deja_pris');
     let envoye: { id: string };
@@ -657,6 +687,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (!envoiPermis(o.outils.horloge(), new Date(c.message.date), false)) return void compter('manuel_report_fenetre');
     // Juste avant l'appel : réglages relus, puis l'intention (C16) AVANT messages.send.
     if (!(await ouvert())) return;
+    // Lot L12, jamais deux réponses au niveau du dossier. Le geste humain l'emporte sur un envoi automatique frère encore `planifie` : ce message part
+    // (traiterManuels passe avant executerDus) et executerUn annule ensuite l'automatique avec exception. Refus, avec exception, quand l'autre
+    // réponse est peut-être déjà partie (automatique ou manuelle frère prevu, ambigu, ou partie après le message de la cliente, c.message.date).
+    const frere = await m.depot.reponseAutreFil?.(l.id, new Date(c.message.date));
+    if (frere) return annuler(frere);
     if (!(await m.depot.marquerPrevu(l.id))) return void compter('manuel_deja_pris');
     let envoye: { id: string };
     try {
@@ -809,6 +844,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       const lignes = await requeteManuelEnAttenteDuFil(db, filId);
       return lignes.some((r) => r.statut !== 'ambigu') ? true : lignes.length > 0 ? 'ambigu' : false;
     },
+    reponseAutreFil: (id, depuis) => reponseAutreFilDeLEnvoi(db, id, depuis),
     async marquerPrevu(id, empreinte, modeleEmpreinte) {
       return (await requeteMarquerPrevu(db, id, empreinte, modeleEmpreinte)).length > 0;
     },
@@ -894,6 +930,7 @@ export function depotManuelReel(db: Db, passageId: number, versionRouteur: strin
     },
     aReconcilier: (depuis) => requeteManuelsAReconcilier(db, depuis),
     orphelins: (avant) => requeteManuelsOrphelins(db, avant),
+    reponseAutreFil: (id, depuis) => reponseAutreFilDuManuel(db, id, depuis),
     async cloreOrpheline(id, e) {
       await db.transaction(async (tx) => {
         if ((await requeteCloreOrpheline(tx, id)).length > 0) await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));

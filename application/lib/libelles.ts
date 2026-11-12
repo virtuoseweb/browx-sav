@@ -341,6 +341,24 @@ export const STATUTS = {
   dossier: ETAT_DOSSIER, alerte: TYPE_ALERTE, campagne: STATUT_CAMPAGNE, expeditionShopify: EXPEDITION_SHOPIFY,
 } as const;
 
+// Sort du message d'une cible de campagne `message` (lot L12) : planifié, envoyé, annulé, échec, incertain.
+const SUIVI_MESSAGE: Record<StatutEnvoiManuel, Statut> = {
+  brouillon_prevu: { libelle: 'message en préparation', famille: 'etat-brouillon' },
+  planifie: { libelle: 'message planifié', famille: 'etat-brouillon' },
+  prevu: { libelle: 'message en cours d\'envoi', famille: 'etat-brouillon' },
+  envoye: { libelle: 'message envoyé', famille: 'etat-envoi' },
+  annule: { libelle: 'message annulé', famille: 'etat-clos' },
+  echec: { libelle: 'message en échec', famille: 'etat-echec' },
+  ambigu: { libelle: 'message d\'issue incertaine', famille: 'etat-attention' },
+};
+
+// Statut affiché d'une campagne : « terminée » seulement quand aucun de ses messages n'attend encore son envoi (lot L12 : la campagne `message`
+// est close dès que chaque cible a son brouillon, ses messages partent ensuite au passage).
+export function statutCampagneAffiche(statut: StatutCampagne, messagesEnAttente: number): Statut {
+  if (statut === 'terminee' && messagesEnAttente > 0) return { libelle: `envois en attente (${messagesEnAttente})`, famille: 'etat-brouillon' };
+  return STATUT_CAMPAGNE[statut];
+}
+
 // Issue d'une cible de campagne (store/schema.ts, campagnes_cibles.issue) : code court ouvert (`decide_<route>`, `refus_<code>`,
 // `relance_refusee_<motif>`, `manuel_<statut>` pour un envoi manuel déjà né de la cible, lib/campagnes.ts). Les issues connues et les
 // familles de préfixe ont un libellé ; le reste garde son code. Les issues `manuel_<statut>` suivent la table des envois manuels : une issue
@@ -351,6 +369,8 @@ const ISSUES_CAMPAGNE: Record<string, Statut> = {
   ...Object.fromEntries(Object.entries(STATUT_ENVOI_MANUEL).map(([code, s]) => [
     `manuel_${code}`, { libelle: code === 'ambigu' ? s.libelle : `message ${s.libelle}`, famille: s.famille },
   ])),
+  // Lot L12 : sort du message d'une cible `message` (store/campagnes.ts, issueSuivie), lu dans sa ligne envois_manuels.
+  ...Object.fromEntries(Object.entries(SUIVI_MESSAGE).map(([code, s]) => [`message_${code}`, s])),
 };
 export function issueCampagne(issue: string | null): Statut {
   if (issue === null || issue === 'a_traiter') return { libelle: 'à traiter', famille: 'etat-ombre' };

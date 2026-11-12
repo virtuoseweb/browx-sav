@@ -54,7 +54,9 @@ describe('passage planifié en doublon dans un même créneau (cron-job.org puis
     const maintenant = debut('2026-11-10T10:40:00Z');
     assert.equal(passageModule.debutFenetrePlanifies(maintenant).toISOString(), '2026-11-08T10:40:00.000Z');
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
-    assert.match(source.slice(source.indexOf('async function main(')), /requetePassagesPlanifies\(base\.db, debutFenetrePlanifies\(maintenant\)\)/);
+    // Lot L12 : main passe par creneauDejaReussi (instant relu après le verrou), qui lit cette fenêtre.
+    assert.match(source.slice(source.indexOf('async function main(')), /if \(planifie && await creneauDejaReussi\(base\.db, new Date\(\)\)\)/);
+    assert.match(source, /return creneauDejaPasse\(\(await requetePassagesPlanifies\(db, debutFenetrePlanifies\(instant\)\)\)\.map\(\(r\) => r\.debut\), instant\);/);
   });
 });
 
@@ -124,13 +126,13 @@ describe('lireConfig', () => {
     assert.doesNotMatch(yml, /run: node store\/migrer\.ts|name: Migrations/);
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    const ordre = ['creneauParis(', 'verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', 'creneauDejaPasse(', 'modeDuPassage(choix, () => lireModeCron(base.db))', 'lireModesFlux(base.db)', 'demarrerPassage(base.db, mode, planifie, plan.marqueur)']
+    const ordre = ['creneauParis(', 'verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', 'creneauDejaReussi(', 'modeDuPassage(choix, () => lireModeCron(base.db))', 'lireModesFlux(base.db)', 'demarrerPassage(base.db, mode, planifie, plan.marqueur)']
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((a, b) => a - b), ordre);
     // Le passage forcé à la main n'est ni refusé ni marqué planifié (il ne bloque pas le passage planifié du créneau) : cadrageDuLancement, testé à part.
     assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, process\.env\);/);
-    assert.match(main, /if \(planifie && creneauDejaPasse\(/);
+    assert.match(main, /if \(planifie && await creneauDejaReussi\(/);
   });
 
   it('mode manuel : ombre par défaut ; brouillon ou envoi par --mode ou l\'entrée du workflow ; vide = absent ; inconnu refusé', () => {
@@ -1381,7 +1383,7 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
 
   it('main : le passage manuels sort après le verrou, l\'interrupteur et les migrations, avant tout réglage de mode, tout curseur et toute source ; hors filtre horaire, jamais planifié', () => {
     assert.match(main, /if \(choix === 'manuels'\) return await passageManuelsSeuls\(base, config\);/);
-    const ordre = ['verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', "if (choix === 'manuels') return await passageManuelsSeuls(", 'creneauDejaPasse(', 'modeDuPassage(choix', 'lireModesFlux(', 'lireCurseur(', 'sourcesReelles(', 'executerPassage(']
+    const ordre = ['verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', "if (choix === 'manuels') return await passageManuelsSeuls(", 'creneauDejaReussi(', 'modeDuPassage(choix', 'lireModesFlux(', 'lireCurseur(', 'sourcesReelles(', 'executerPassage(']
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
@@ -1733,10 +1735,40 @@ describe('lot L7a : passage `fil` (relance du flux pour un fil)', () => {
     assert.ok(passageModule.ATTENTE_VERROU_FIL.essais * passageModule.ATTENTE_VERROU_FIL.delaiMs <= 12 * 60_000);
     const main = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const corps = main.slice(main.indexOf('async function main('));
-    // Lot L9 : le passage `campagne` attend le verrou comme `fil`.
-    assert.match(corps, /const attend = choix === 'fil' \|\| choix === 'campagne';/);
-    assert.match(corps, /attend \? await verrouillerEnAttendant\(\(\) => verrouiller\(base\.sql\), ATTENTE_VERROU_FIL\.essais, ATTENTE_VERROU_FIL\.delaiMs\) : await verrouiller\(base\.sql\)/);
-    assert.match(corps, /if \(attend\) \{[^}]*return 1;/);
+    // Lot L9 : le passage `campagne` attend le verrou comme `fil` ; lot L12 : le planifié et `courant` aussi (borne plus courte), code 1 au bout.
+    assert.deepEqual(passageModule.attenteDuVerrou('campagne'), passageModule.ATTENTE_VERROU_FIL);
+    assert.deepEqual(passageModule.attenteDuVerrou('fil'), passageModule.ATTENTE_VERROU_FIL);
+    assert.deepEqual(passageModule.attenteDuVerrou('cron'), passageModule.ATTENTE_VERROU_PLANIFIE);
+    assert.deepEqual(passageModule.attenteDuVerrou('courant'), passageModule.ATTENTE_VERROU_PLANIFIE);
+    assert.equal(passageModule.attenteDuVerrou('manuels'), null);
+    assert.ok(passageModule.ATTENTE_VERROU_PLANIFIE.essais * passageModule.ATTENTE_VERROU_PLANIFIE.delaiMs <= 6 * 60_000, 'le passage complet doit encore tenir sous 20 minutes');
+    // main : la prise du verrou, puis le créneau relu à la prise (planifié), puis l'interrupteur, puis la garde « créneau déjà réussi ».
+    assert.match(corps, /const sansVerrou = await prendreVerrouDuPassage\(choix, \(\) => verrouiller\(base\.sql\)\);\s*if \(sansVerrou !== null\) \{[^}]*return sansVerrou\.code;/);
+    const i = (t: string) => corps.indexOf(t);
+    assert.ok(i('prendreVerrouDuPassage(') < i('creneauApresVerrou(planifie, passage, new Date())'));
+    assert.ok(i('creneauApresVerrou(') < i('lireInterrupteur(base.db)'));
+    assert.ok(i('lireInterrupteur(base.db)') < i('planifie && await creneauDejaReussi(base.db, new Date())'));
+    assert.ok(i('creneauDejaReussi(') < i('demarrerPassage('), 'aucune ligne `passages` avant la garde du créneau');
+  });
+
+  it('verrou du planifié et de `courant` (lot L12) : attente bornée puis code 1 nommé, jamais un code 0 muet ; `manuels` : un essai, code 0', async () => {
+    const dodos: number[] = [];
+    const tenu = await passageModule.prendreVerrouDuPassage('cron', async () => false, async (ms) => { dodos.push(ms); });
+    assert.equal(tenu?.code, 1);
+    assert.match(tenu!.journal, /verrou tenu/);
+    assert.match(tenu!.resume!, /Passage planifié : verrou tenu/);
+    assert.equal(dodos.length, passageModule.ATTENTE_VERROU_PLANIFIE.essais - 1);
+    assert.equal((await passageModule.prendreVerrouDuPassage('courant', async () => false, async () => {}))?.code, 1);
+    const reponses = [false, false, true];
+    assert.equal(await passageModule.prendreVerrouDuPassage('cron', async () => reponses.shift()!, async () => {}), null, 'pris au troisième essai');
+    let essais = 0;
+    assert.deepEqual(await passageModule.prendreVerrouDuPassage('manuels', async () => (essais++, false), async () => { throw new Error('jamais d\'attente'); }),
+      { code: 0, journal: 'un autre passage tient le verrou : aucun passage', resume: null });
+    assert.equal(essais, 1);
+    // Filtre horaire relu à la prise : 11 h 06 de Paris, le créneau tient ; 12 h 01, il est passé (code 1) ; un lancement forcé n'en a pas.
+    assert.equal(passageModule.creneauApresVerrou(true, '11h', new Date('2026-11-12T10:06:00Z')), null);
+    assert.equal(passageModule.creneauApresVerrou(true, '11h', new Date('2026-11-12T11:01:00Z'))?.code, 1);
+    assert.equal(passageModule.creneauApresVerrou(false, null, new Date('2026-11-12T11:01:00Z')), null);
   });
 
   it('re-décision : un seul fil lu, aucune liste de fils, la décision déjà prise ignorée, nouvelle décision sous la version +fil:<passage>, état du fil écrit', async () => {
