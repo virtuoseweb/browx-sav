@@ -40,3 +40,9 @@
   .md-editeur .rg-case { min-height: 44px; align-items: center; }
   summary { min-height: 44px; display: flex; align-items: center; }
 }
+
+/* Lot L13 : à 320 px, ni le marqueur de la version active (auteur et date, `nowrap` du marqueur), ni le chemin du fichier du dépôt, ni l'empreinte ne doivent
+   élargir la page : ils passent à la ligne. */
+.md-etat .marqueur { white-space: normal; overflow-wrap: anywhere; }
+.md-version-tete > *, .md-version .code { min-width: 0; overflow-wrap: anywhere; }
+.md-version, .md-etat, .md-grille > * { min-width: 0; }

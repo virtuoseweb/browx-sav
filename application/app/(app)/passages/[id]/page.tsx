@@ -6,6 +6,7 @@ import { Suspense } from 'react';
 import { PAR_PAGE, passage, requeteDecisionsDuPassage } from '../../../../../store/tableau.ts';
 import { base } from '../../../../lib/base.ts';
 import { EnTete, EtatVide, Marqueur, ModeMarqueur, Pagination, SqueletteTableau, StatutPassageMarqueur, TableauDecisions, dateParis } from '../../../../lib/affichage.tsx';
+import { libelleErreurPassage } from '../../../../lib/journal-reglages.ts';
 import { libelleReponse, minusculeInitiale } from '../../../../lib/libelles.ts';
 import { lireId } from '../../../../lib/filtres.ts';
 import type { Recherche } from '../../../../lib/filtres.ts';
@@ -20,6 +21,7 @@ const LIBELLES: Record<string, string> = {
   apres_decision_en_echec: 'Échecs après décision', doublon_planifie_rattache: 'Doublons rattachés à un envoi planifié',
   doublon_non_authentifie: 'Doublons non authentifiés', commandes_futurlog: 'Commandes lues dans Futurlog', classification_reportee: 'Classifications reportées',
   exception_non_ecrite: 'Exceptions non écrites', rejeu: 'Rejeu', jours: 'Jours rejoués',
+  manuels_seulement: 'Passage des messages de l\'équipe', fil_seulement: 'Passage d\'un seul fil', campagne_seulement: 'Passage d\'une campagne', cibles_ecrites: 'Cibles de campagne écrites',
 };
 
 function libelle(cle: string): { texte: string; code: string | null } {
@@ -58,7 +60,7 @@ export default async function Passage({ params, searchParams }: { params: Promis
           <StatutPassageMarqueur statut={p.statut} /><ModeMarqueur mode={p.mode} />
           <Marqueur famille="etat-clos">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement || p.comptes?.campagne_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</Marqueur>
           {p.comptes?.rejeu !== undefined && <Marqueur famille="etat-attention">rejeu</Marqueur>}
-          {p.erreur && <span className="code" data-mesure="erreur">{p.erreur}</span>}
+          {p.erreur && <Marqueur famille="etat-echec" titre={p.erreur}><span data-mesure="erreur">{libelleErreurPassage(p.erreur)}</span></Marqueur>}
         </span>
       </section>
       <section className="section" aria-labelledby="titre-comptes">

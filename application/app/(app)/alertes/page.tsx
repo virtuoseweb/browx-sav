@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { PAR_PAGE, requeteAlertes } from '../../../../store/tableau.ts';
 import { base } from '../../../lib/base.ts';
 import { EnTete, EtatVide, Marqueur, Pagination, StatutMarqueur, Vide, dateParis } from '../../../lib/affichage.tsx';
-import { TYPE_ALERTE } from '../../../lib/libelles.ts';
+import { TYPE_ALERTE, libelleFlux } from '../../../lib/libelles.ts';
 import { lireEtatAlertes, lireId, lireMessageTraitement } from '../../../lib/filtres.ts';
 import type { Recherche } from '../../../lib/filtres.ts';
 import { acquitter } from './commandes-alertes.ts';
@@ -31,14 +31,14 @@ export default async function Alertes({ searchParams }: { searchParams: Promise<
         <EtatVide>{nonAcquittees ? 'Aucune alerte en attente d\'acquittement.' : 'Aucune alerte enregistrée.'}</EtatVide>
       ) : (
         <div className="tableau-cadre">
-          <table className="empilable">
+          <table className="empilable empilable-action">
             <caption className="masque">Alertes, les plus récentes d&apos;abord</caption>
-            <thead><tr><th>Type</th><th>Flux</th><th>Détail</th><th>Créée</th><th>Envoyée</th><th>Acquittée</th><th>Action</th></tr></thead>
+            <thead><tr><th>Type</th><th>Flux</th><th>Détail</th><th>Créée</th><th>Envoyée</th><th>Acquittée</th><th className="th-action">Action</th></tr></thead>
             <tbody>
               {lignes.map((a) => (
                 <tr key={a.id} data-alerte={a.id}>
                   <td data-libelle="Type" title={a.type}><StatutMarqueur s={TYPE_ALERTE[a.type]} /></td>
-                  <td data-libelle="Flux">{a.flux === null ? <Vide>tous</Vide> : <span className="code">{a.flux}</span>}</td>
+                  <td data-libelle="Flux">{a.flux === null ? <Vide>tous</Vide> : <span title={a.flux}>{libelleFlux(a.flux)}</span>}</td>
                   <td data-libelle="Détail" className="code identifiant">{a.detail}</td>
                   <td data-libelle="Créée" className="code">{dateParis(a.creeLe)}</td>
                   <td data-libelle="Envoyée">{a.envoyeeLe ? <span className="code">{dateParis(a.envoyeeLe)}</span> : <Vide>non envoyée</Vide>}</td>
@@ -46,7 +46,7 @@ export default async function Alertes({ searchParams }: { searchParams: Promise<
                     ? <><span className="code" title={a.acquitteePar === null ? undefined : `acquittée par ${a.acquitteePar}`}>{dateParis(a.acquitteeLe)}</span>
                       {a.acquitteePar !== null && <div className="caption">par {a.acquitteePar}</div>}</>
                     : <Marqueur famille="etat-attention">non acquittée</Marqueur>}</td>
-                  <td data-libelle="Action">
+                  <td data-libelle="Action" className="td-action">
                     {a.acquitteeLe
                       ? <Vide>acquittée</Vide>
                       : (

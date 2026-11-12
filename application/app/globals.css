@@ -661,3 +661,36 @@ td.td-court .rangee { flex-wrap: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Lot L13 : tableaux à colonne Action (Alertes, Exceptions). Dès 1101 px la colonne Action reste collée à droite du cadre (le fond opaque couvre ce qui passe
+   dessous, l'ombre à gauche marque la coupure, la dernière ligne suit le coin arrondi). De 601 à 1100 px, une colonne collante masque la fin des colonnes à
+   défilement 0 (Âge lu « 1 » au lieu de « 1 h ») : le tableau s'empile alors en cartes, comme au téléphone (mêmes règles, limitées à ces tableaux). */
+@media (min-width: 1101px) {
+  .empilable .th-action, .empilable .td-action {
+    position: sticky; right: 0; z-index: 1; background: var(--canvas); box-shadow: -1px 0 0 var(--hairline);
+  }
+  .empilable .th-action { background: var(--canvas-soft); }
+  .empilable tbody tr:hover .td-action { background: var(--canvas-soft-2); }
+  .empilable tbody tr:last-child .td-action { border-bottom-right-radius: var(--r-md); }
+}
+@media (min-width: 601px) and (max-width: 1100px) {
+  .tableau-cadre:has(> .empilable-action) { background: transparent; box-shadow: none; overflow-x: visible; }
+  table.empilable-action, .empilable-action tbody, .empilable-action tr, .empilable-action td { display: block; width: 100%; }
+  .empilable-action tbody { display: grid; gap: var(--e-3); }
+  .empilable-action thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .empilable-action tr { padding: var(--e-3) var(--e-4); background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); }
+  .empilable-action tbody tr:hover { background: var(--canvas); }
+  .empilable-action td, .empilable-action td.code, .empilable-action td.nombre {
+    display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; column-gap: var(--e-3); height: auto; min-height: 32px;
+    padding: var(--e-1) 0; border-bottom: 0; white-space: normal; text-align: left;
+  }
+  .empilable-action td > * { min-width: 0; justify-self: start; }
+  .empilable-action td::before {
+    content: attr(data-libelle); color: var(--body); font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: uppercase;
+  }
+  .empilable-action td:has(> .vide) { display: none; }
+}
+/* Lot L13 : au téléphone, un marqueur long d'une carte empilée (« traitée · réponse planifiée ») passe à la ligne au lieu d'élargir la page à 320 px. */
+@media (max-width: 600px) {
+  .empilable .marqueur { white-space: normal; overflow-wrap: anywhere; }
+}

@@ -2,11 +2,13 @@
 // Server Actions des réglages (docs/application.md §2, phase 6). Chacune relit la session et le rôle côté serveur : une action se poste
 // sans passer par la page (son identifiant suffit), donc ni le proxy ni le layout ne la protègent seuls. Les règles (valeurs, sens de
 // sûreté, confirmation, case §8.4, transaction et journal) sont dans store/reglages.ts ; ici, seulement l'appel et la redirection.
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
+import { adressesAutorisees } from '../../../lib/acces.ts';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
-import { RefusReglage, changerReglage, journaliserLancement, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
+import { RefusReglage, changerReglage, destinatairesCanoniques, journaliserLancement, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
 import type { IssueLancement, Role } from '../../../../store/reglages.ts';
 
 async function membre(): Promise<{ adresse: string; role: Role }> {
@@ -27,14 +29,18 @@ export async function changer(f: FormData): Promise<void> {
   const cle = champ(f, 'cle');
   let cible: string;
   try {
+    // Destinataires des alertes : la saisie (une adresse par ligne) est mise sous la forme canonique que lit le moteur avant la validation du magasin.
+    const valeur = cle === 'alertes_destinataires' ? destinatairesCanoniques(champ(f, 'valeur')) : champ(f, 'valeur');
     const issue = await changerReglage(base().db, {
-      auteur: adresse, role, cle, valeur: champ(f, 'valeur'), confirme: champ(f, 'confirme') === 'oui', verifie: champ(f, 'verifie') === 'oui',
+      auteur: adresse, role, cle, valeur, confirme: champ(f, 'confirme') === 'oui', verifie: champ(f, 'verifie') === 'oui',
+      equipe: adressesAutorisees(process.env.ADRESSES_AUTORISEES), // alertes_destinataires : adresses de l'équipe seulement (store/reglages.ts)
     });
     cible = `/reglages?${issue.issue === 'change' ? 'fait' : 'inchange'}=${encodeURIComponent(cle)}`;
   } catch (e) {
     if (!(e instanceof RefusReglage)) throw e;
     cible = `/reglages?refus=${e.code}`;
   }
+  revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13)
   redirect(cible); // hors du try : redirect lève NEXT_REDIRECT
 }
 
@@ -56,5 +62,6 @@ export async function lancer(f: FormData): Promise<void> {
   // Intention journalisée : l'appel part une fois ; son issue (ou « ambigu ») est notée sur la même ligne.
   const issue: IssueLancement = await lancerPassage(jeton, 'courant');
   await noterIssueLancement(db, id, issue);
+  revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13)
   redirect(`/reglages?lancement=${issue}`);
 }

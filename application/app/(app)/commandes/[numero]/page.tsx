@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
-import { Tags, TableDossiers } from '../../../../components/crm.tsx';
+import { Tags } from '../../../../components/crm.tsx';
+import { TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EnTete, EtatVide, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
 import { statut } from '../../../../lib/libelles.ts';
@@ -58,7 +59,7 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
       <Section titre="Dossiers qui la citent" id="titre-dossiers">
         {dossiers.length === 0
           ? <EtatVide variante="ligne" action={<Link href="/dossiers">Voir les dossiers</Link>}>Aucun dossier ne cite cette commande.</EtatVide>
-          : <TableDossiers dossiers={dossiers} maintenant={maintenant} legende={`Dossiers qui citent la commande ${numero}`} />}
+          : <TableDossiersNommes dossiers={dossiers} maintenant={maintenant} legende={`Dossiers qui citent la commande ${numero}`} />}
       </Section>
     </>
   );

@@ -3,6 +3,7 @@
 // - « Relancer le flux » : contrôles (lib/relance-fil.ts), intention journalisée (`relance_fil`), puis passage `fil` lancé par lib/declencheur.ts ;
 //   l'issue de l'appel GitHub est notée sur la même ligne de journal. Le passage refait les contrôles avant de décider.
 // - « Lever le blocage » : un envoi manuel `ambigu` devient `annule` après vérification déclarée dans Gmail, journalisé (`envoi_manuel_leve`).
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
@@ -52,6 +53,7 @@ export async function relancer(f: FormData): Promise<void> {
   // Intention journalisée : l'appel part une fois ; son issue (ou « ambigu ») est notée sur la même ligne.
   const issue = await lancerPassage(jeton, { mode: 'fil', fil: filId });
   await noterIssueLancement(db, id, issue);
+  revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13)
   redirect(`${retour}?relance=${issue}`); // hors de tout try : redirect lève NEXT_REDIRECT
 }
 
@@ -70,5 +72,6 @@ export async function lever(f: FormData): Promise<void> {
     if (!(e instanceof RefusReglage)) throw e;
     cible = `${retour}?refus=${e.code}`;
   }
+  revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13)
   redirect(cible);
 }

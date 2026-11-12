@@ -6,7 +6,7 @@ import postgres from 'postgres';
 import { FLUX } from './db.ts';
 import type { Db } from './db.ts';
 import {
-  CLES_REGLABLES, CLE_LEVEE_MANUEL, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
+  CLES_REGLABLES, CLE_LEVEE_MANUEL, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
   journaliserRelanceFil, leverBlocageManuel, noterIssueLancement, requeteJournal, requeteReglagesReglables,
   roleDe, sensDuChangement, validerReglage, valeurEffective,
 } from './reglages.ts';
@@ -19,12 +19,31 @@ const sansBase = new Proxy({}, { get: () => () => { throw new Error('la base ne 
 const refus = (code: string) => (e: unknown) => e instanceof RefusReglage && e.code === code;
 
 describe('réglages de l\'application : clés et valeurs', () => {
-  it('clés réglables : les cinq simples (envoi_manuel_actif compris, L6), puis mode et disjoncteur de chaque flux (precision compris) ; jamais mode_cron', () => {
+  it('clés réglables : les sept simples (envoi_manuel_actif L6, alertes_destinataires et mode_cron L13), puis mode et disjoncteur de chaque flux (precision compris)', () => {
     assert.deepEqual(CLES_REGLABLES, [
-      'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'plafond_envois_passage', ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
+      'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'alertes_destinataires', 'plafond_envois_passage', 'mode_cron',
+      ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
-    assert.ok(!CLES_REGLABLES.includes('mode_cron'));
+  });
+
+  it('lot L13, mode_cron : valeur du moteur (absent = ombre, inconnue refusée) ; alertes_destinataires : forme canonique du moteur, 10 au plus', () => {
+    assert.equal(valeurEffective('mode_cron', null), 'ombre');
+    assert.equal(valeurEffective('mode_cron', 'envoi'), 'envoi');
+    assert.throws(() => valeurEffective('mode_cron', 'Envoi'));
+    for (const v of ['ombre', 'brouillon', 'envoi']) assert.equal(validerReglage('mode_cron', v), v);
+    for (const v of ['', 'Envoi', 'planifie', ' ombre']) assert.throws(() => validerReglage('mode_cron', v), refus('valeur_invalide'), v);
+    assert.equal(valeurEffective('alertes_destinataires', null), '');
+    assert.equal(validerReglage('alertes_destinataires', ''), '');
+    assert.equal(validerReglage('alertes_destinataires', 'a@equipe.test,b@equipe.test'), 'a@equipe.test,b@equipe.test');
+    for (const v of ['A@equipe.test', 'a@equipe.test;b@equipe.test', 'a@equipe.test, b@equipe.test', 'a@equipe.test,a@equipe.test', 'pas-une-adresse', 'a@b', 'a@equipe.test,', 'x <a@equipe.test>']) {
+      assert.throws(() => validerReglage('alertes_destinataires', v), refus('valeur_invalide'), v);
+    }
+    const dix = Array.from({ length: MAX_DESTINATAIRES }, (_, i) => `u${i}@equipe.test`);
+    assert.equal(validerReglage('alertes_destinataires', dix.join(',')), dix.join(','));
+    assert.throws(() => validerReglage('alertes_destinataires', [...dix, 'u10@equipe.test'].join(',')), refus('valeur_invalide'));
+    assert.equal(destinatairesCanoniques(' A@Equipe.test ;\n b@equipe.test,a@equipe.test '), 'a@equipe.test,b@equipe.test');
+    assert.equal(destinatairesCanoniques(' \n '), '');
   });
 
   it('valeur effective par les fonctions du moteur : absent = position sûre', () => {
@@ -50,7 +69,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       ['interrupteur_arret', ''], ['interrupteur_arret', 'OUI'], ['envoi_actif', ' oui'], ['plafond_envois_passage', '060'], ['plafond_envois_passage', '0'],
       ['plafond_envois_passage', '10000'], ['plafond_envois_passage', '1.5'], ['mode_flux_1', 'planifie'], ['disjoncteur_flux_1', 'ferme '],
     ] as const) assert.throws(() => validerReglage(cle, v), refus('valeur_invalide'), `${cle}=${v}`);
-    for (const cle of ['mode_cron', 'alertes_destinataires', 'mode_flux_9', 'disjoncteur_flux_', 'mode_', 'parametres']) {
+    for (const cle of ['mode_cron_2', 'alertes_destinataire', 'mode_flux_9', 'disjoncteur_flux_', 'mode_', 'parametres']) {
       assert.throws(() => validerReglage(cle, 'oui'), refus('cle_inconnue'), cle);
     }
   });
@@ -65,6 +84,9 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['alertes_actives', 'oui', 'non', 'arret'], ['alertes_actives', null, 'oui', 'depart'],
       ['plafond_envois_passage', null, '59', 'arret'], ['plafond_envois_passage', null, '61', 'depart'], ['plafond_envois_passage', '10', '9', 'arret'],
       ['plafond_envois_passage', '10', '11', 'depart'], ['plafond_envois_passage', 'illisible', '1', 'depart'],
+      ['mode_cron', 'envoi', 'ombre', 'arret'], ['mode_cron', null, 'brouillon', 'depart'], ['mode_cron', 'ombre', 'envoi', 'depart'], ['mode_cron', 'envoi', 'brouillon', 'depart'],
+      ['alertes_destinataires', 'a@equipe.test', '', 'arret'], ['alertes_destinataires', null, 'a@equipe.test', 'depart'],
+      ['alertes_destinataires', 'a@equipe.test,b@equipe.test', 'a@equipe.test', 'depart'], ['alertes_destinataires', 'a@equipe.test', 'b@equipe.test', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -80,7 +102,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
     await assert.rejects(changerReglage(sansBase, { ...d, confirme: false }), refus('confirmation_requise'));
     await assert.rejects(changerReglage(sansBase, { ...d, auteur: 'pas une adresse' }), refus('auteur_invalide'));
     await assert.rejects(changerReglage(sansBase, { ...d, valeur: 'peut-etre' }), refus('valeur_invalide'));
-    await assert.rejects(changerReglage(sansBase, { ...d, cle: 'mode_cron', valeur: 'envoi' }), refus('cle_inconnue'));
+    await assert.rejects(changerReglage(sansBase, { ...d, cle: 'mode_cron_2', valeur: 'envoi' }), refus('cle_inconnue'));
   });
 
   it('le rôle et la case §8.4 sont jugés dans la transaction, après la relecture de l\'avant sous verrou (texte du module)', () => {
@@ -113,10 +135,12 @@ function baseFactice(avant: string | null) {
 }
 
 describe('changerReglage dans la transaction : rôle et case §8.4 (comportement)', () => {
-  const d = { auteur: 'equipe@exemple.test', role: 'equipe' as const, confirme: true, verifie: true };
+  const equipe = new Set(['a@equipe.test', 'b@equipe.test', 'equipe@exemple.test']);
+  const d = { auteur: 'equipe@exemple.test', role: 'equipe' as const, confirme: true, verifie: true, equipe };
   const departs: [string, string | null, string][] = [
     ['interrupteur_arret', 'oui', 'non'], ['envoi_actif', 'non', 'oui'], ['envoi_manuel_actif', null, 'oui'], ['alertes_actives', null, 'oui'], ['plafond_envois_passage', '10', '11'],
-    ['plafond_envois_passage', null, '61'],
+    ['plafond_envois_passage', null, '61'], ['mode_cron', 'ombre', 'brouillon'], ['mode_cron', null, 'envoi'], ['mode_cron', 'envoi', 'brouillon'],
+    ['alertes_destinataires', null, 'a@equipe.test'], ['alertes_destinataires', 'a@equipe.test,b@equipe.test', 'a@equipe.test'], ['alertes_destinataires', '', 'a@equipe.test'],
   ];
   for (const f of FLUX) {
     departs.push([`mode_${f}`, null, 'brouillon'], [`mode_${f}`, 'ombre', 'envoi'], [`mode_${f}`, 'envoi', 'brouillon'], [`disjoncteur_${f}`, 'ouvert', 'ferme']);
@@ -133,7 +157,8 @@ describe('changerReglage dans la transaction : rôle et case §8.4 (comportement
   it('équipe : un arrêt est écrit avec sa ligne de journal ; admin : un départ aussi', async () => {
     for (const [cle, avant, valeur, role] of [
       ['interrupteur_arret', null, 'oui', 'equipe'], ['envoi_manuel_actif', 'oui', 'non', 'equipe'], ['mode_flux_1', 'envoi', 'ombre', 'equipe'], ['disjoncteur_flux_2', null, 'ouvert', 'equipe'],
-      ['plafond_envois_passage', null, '59', 'equipe'], ['envoi_actif', null, 'oui', 'admin'], ['envoi_manuel_actif', null, 'oui', 'admin'], ['mode_flux_3', null, 'envoi', 'admin'],
+      ['plafond_envois_passage', null, '59', 'equipe'], ['mode_cron', 'envoi', 'ombre', 'equipe'], ['mode_cron', null, 'envoi', 'admin'],
+      ['alertes_destinataires', 'a@equipe.test', '', 'equipe'], ['alertes_destinataires', null, 'a@equipe.test', 'admin'], ['envoi_actif', null, 'oui', 'admin'], ['envoi_manuel_actif', null, 'oui', 'admin'], ['mode_flux_3', null, 'envoi', 'admin'],
     ] as const) {
       const { base, insertions } = baseFactice(avant);
       assert.deepEqual(await changerReglage(base, { ...d, role, cle, valeur }), { issue: 'change', avant, apres: valeur }, cle);
@@ -155,7 +180,7 @@ describe('changerReglage dans la transaction : rôle et case §8.4 (comportement
   it('valeur illisible en base : l\'équipe ne la remplace pas, même par un arrêt (la corriger peut lever l\'arrêt global), sauf par l\'interrupteur à oui', async () => {
     for (const [cle, avant, valeur] of [
       ['mode_flux_2', 'Envoi', 'ombre'], ['envoi_actif', 'Oui', 'non'], ['envoi_manuel_actif', 'Oui', 'non'], ['alertes_actives', 'true', 'non'], ['disjoncteur_flux_1', 'oui', 'ouvert'],
-      ['plafond_envois_passage', '0', '1'], ['interrupteur_arret', 'Oui', 'non'],
+      ['plafond_envois_passage', '0', '1'], ['interrupteur_arret', 'Oui', 'non'], ['mode_cron', 'Envoi', 'ombre'], ['alertes_destinataires', 'pas-une-adresse', ''],
     ] as const) {
       const equipe = baseFactice(avant);
       await assert.rejects(changerReglage(equipe.base, { ...d, cle, valeur }), refus('reserve_admin'), `${cle} ${avant} → ${valeur}`);
@@ -164,6 +189,47 @@ describe('changerReglage dans la transaction : rôle et case §8.4 (comportement
       assert.equal((await changerReglage(admin.base, { ...d, role: 'admin', cle, valeur })).issue, 'change', `admin ${cle}`);
     }
     assert.equal((await changerReglage(baseFactice('Oui').base, { ...d, cle: 'interrupteur_arret', valeur: 'oui' })).issue, 'change');
+  });
+});
+
+describe('lot L13 : journal des destinataires d\'alertes (jamais une adresse)', () => {
+  const equipe = new Set(['a@equipe.test', 'b@equipe.test', 'c@equipe.test']);
+  const d = { auteur: 'equipe@exemple.test', cle: 'alertes_destinataires', confirme: true, verifie: false, equipe };
+  it('le journal reçoit des nombres, la valeur écrite reste la liste ; vider (équipe) journalise N → 0', async () => {
+    const ajout = baseFactice(null);
+    await changerReglage(ajout.base, { ...d, role: 'admin', valeur: 'a@equipe.test,b@equipe.test' });
+    const ligne = ajout.insertions.find((i) => i.includes('"cle":"alertes_destinataires"') && i.includes('"auteur"'))!;
+    assert.ok(ligne.includes('"apres":"2"') && !ligne.includes('"avant":"'), ligne);
+    assert.ok(!/@equipe\.test/.test(ligne), 'aucune adresse au journal');
+    assert.ok(ajout.insertions.some((i) => i.includes('a@equipe.test,b@equipe.test')), 'la liste est bien écrite dans les paramètres');
+    const vide = baseFactice('a@equipe.test,b@equipe.test,c@equipe.test');
+    await changerReglage(vide.base, { ...d, role: 'equipe', valeur: '' });
+    const l2 = vide.insertions.find((i) => i.includes('"auteur"'))!;
+    assert.ok(l2.includes('"avant":"3"') && l2.includes('"apres":"0"') && !l2.includes('@equipe.test'), l2);
+  });
+
+  it('journal : une valeur d\'avant illisible s\'écrit « illisible », jamais « 0 » (aucun destinataire) ni la valeur brute', async () => {
+    const f = baseFactice('pas-une-adresse');
+    await changerReglage(f.base, { ...d, role: 'admin', valeur: 'a@equipe.test' });
+    const l = f.insertions.find((i) => i.includes('"auteur"'))!;
+    assert.ok(l.includes('"avant":"illisible"') && l.includes('"apres":"1"') && !l.includes('pas-une-adresse'), l);
+  });
+
+  it('adresses d\'équipe seulement : une adresse hors ADRESSES_AUTORISEES (une cliente) est refusée sans écriture, par le vrai verbe, même pour l\'administration', async () => {
+    for (const valeur of ['cliente@gmail.com', 'a@equipe.test,cliente@gmail.com']) {
+      const f = baseFactice(null);
+      await assert.rejects(changerReglage(f.base, { ...d, role: 'admin', valeur }), refus('valeur_invalide'), valeur);
+      assert.deepEqual(f.insertions, [], valeur);
+    }
+    // jamais de liste d'équipe fournie : refus (fermé), sauf vider la liste
+    const sans = baseFactice(null);
+    const { equipe: _e, ...sansEquipe } = d;
+    await assert.rejects(changerReglage(sans.base, { ...sansEquipe, role: 'admin', valeur: 'a@equipe.test' }), refus('valeur_invalide'));
+    assert.deepEqual(sans.insertions, []);
+    assert.equal((await changerReglage(baseFactice('a@equipe.test').base, { ...sansEquipe, role: 'equipe', valeur: '' })).issue, 'change');
+    assert.equal(destinatairesDeLEquipe('a@equipe.test,b@equipe.test', new Set(['a@equipe.test', 'b@equipe.test'])), 'a@equipe.test,b@equipe.test');
+    assert.equal(destinatairesDeLEquipe('', new Set()), '');
+    assert.throws(() => destinatairesDeLEquipe('a@equipe.test,x@autre.test', new Set(['a@equipe.test'])), refus('valeur_invalide'));
   });
 });
 

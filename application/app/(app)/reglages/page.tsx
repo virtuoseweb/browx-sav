@@ -9,9 +9,9 @@ import { jetonDeclencheur } from '../../../lib/declencheur.ts';
 import { EnTete, EtatVide, Marqueur, Section, Vide, dateParis } from '../../../lib/affichage.tsx';
 import { MODE_PASSAGE, libelleFlux } from '../../../lib/libelles.ts';
 import type { Famille } from '../../../lib/affichage.tsx';
-import { FLUX, lireModeCron } from '../../../../store/db.ts';
+import { FLUX } from '../../../../store/db.ts';
 import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal, roleDe } from '../../../../store/reglages.ts';
-import { phraseJournal } from '../../../lib/journal-reglages.ts';
+import { libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODES_PASSAGE } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
@@ -26,7 +26,7 @@ const REFUS: Record<string, string> = {
   reserve_admin: 'Refusé : ce changement peut faire partir des envois, il est réservé aux adresses d\'administration.',
   confirmation_requise: 'Refusé : la case de confirmation n\'était pas cochée.',
   verification_requise: 'Refusé : fermer un disjoncteur demande de cocher la vérification du jeu d\'or et des 20 actions en ombre.',
-  valeur_invalide: 'Refusé : valeur invalide.',
+  valeur_invalide: 'Refusé : valeur invalide (destinataires des alertes : des adresses e-mail valides, 10 au plus).',
   cle_inconnue: 'Refusé : réglage inconnu.',
   auteur_invalide: 'Refusé : adresse de session illisible.',
   jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement.',
@@ -39,14 +39,14 @@ const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
 // Nom de chaque réglage en clair ; la clé technique (envoi_actif, mode_flux_1…) n'apparaît qu'en infobulle (docs/design.md §7).
 const LIBELLES: Record<string, string> = {
   interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
-  alertes_actives: 'Alertes par e-mail',
+  alertes_actives: 'Alertes par e-mail', alertes_destinataires: 'Destinataires des alertes', mode_cron: 'Mode du passage planifié',
   plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé', [CLE_RELANCE_FIL]: 'Flux relancé pour un fil',
   [CLE_LEVEE_MANUEL]: 'Levée d\'une issue incertaine', [CLE_CAMPAGNE_JOURNAL]: 'Campagne',
 };
 // « le Flux 1 », « le flux Précision » : un flux nommé par son numéro garde sa majuscule, Précision se lit avec « flux ».
 const leFlux = (f: string): string => (/^flux_\d+$/.test(f) ? `le ${libelleFlux(f)}` : `le flux ${libelleFlux(f)}`);
 const duFlux = (f: string): string => leFlux(f).replace(/^le /, 'du ');
-const libelle = (cle: string): string => LIBELLES[cle]
+const libelle = (cle: string): string => LIBELLES[cle] ?? libelleCleJournal(cle)
   ?? (cle.startsWith('mode_') ? `Mode ${duFlux(cle.slice(5))}` : cle.startsWith('disjoncteur_') ? `Disjoncteur ${duFlux(cle.slice(12))}` : cle);
 const modeEnClair = (m: string): string => (Object.hasOwn(MODE_PASSAGE, m) ? MODE_PASSAGE[m as keyof typeof MODE_PASSAGE].libelle : m);
 // Titre de carte : le nom en clair, la clé en infobulle.
@@ -142,7 +142,42 @@ function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: R
           <Bascule cle="alertes_actives" valeur="oui" bouton="Activer les alertes" arret={false} reserve role={role}
             effet="les alertes partent par e-mail aux destinataires des alertes" />
         )}
+        <Destinataires r={r.alertes_destinataires!} role={role} />
       </div>
+    </div>
+  );
+}
+
+// Lot L13 : liste d'adresses de l'ÉQUIPE (jamais une cliente), au plus 10 ; elle ne s'affiche que sur cette page, et seulement à l'administration (qui
+// seule peut la changer) ; l'équipe voit le nombre et peut vider la liste (plus aucune alerte). Vide, aucune alerte ne part, même actives.
+function Destinataires({ r, role }: { r: ReglageAffiche; role: Role }) {
+  const n = r.effective === null ? null : r.effective === '' ? 0 : r.effective.split(',').length;
+  return (
+    <div className="rg-sous" data-reglage="alertes_destinataires" data-destinataires={n ?? 'illisible'}>
+      <Titre cle="alertes_destinataires" />
+      {n === null
+        ? <Marqueur famille="etat-echec">illisible en base : aucune alerte ne partira, correction réservée à l&apos;administration</Marqueur>
+        : n === 0
+          ? <Marqueur famille="etat-attention">aucun destinataire : aucune alerte ne partira</Marqueur>
+          : <Marqueur famille="etat-envoi">{n} destinataire{n > 1 ? 's' : ''}</Marqueur>}
+      {role === 'admin' ? (
+        <form action={changer} className="rg-form" data-cle="alertes_destinataires">
+          <input type="hidden" name="cle" value="alertes_destinataires" />
+          <label className="rg-champ">
+            <span className="caption-mono secondaire">Adresses de l&apos;équipe, une par ligne (10 au plus)</span>
+            <textarea className="champ" name="valeur" rows={4} spellCheck={false} autoComplete="off" defaultValue={(r.effective ?? '').split(',').join('\n')} />
+          </label>
+          <Confirmer effet="les alertes partent à ces adresses de l'équipe, et à elles seules (laisser vide : aucune alerte ne part)" />
+          <button type="submit" className="bouton bouton-secondaire">Changer les destinataires</button>
+        </form>
+      ) : (
+        <>
+          {n !== null && n !== 0 && (
+            <Bascule cle="alertes_destinataires" valeur="" bouton="Vider la liste" arret reserve={false} role={role} effet="plus aucune alerte ne part par e-mail (elles restent en base)" />
+          )}
+          <p className="secondaire marge-nulle">Changer les adresses est réservé aux adresses d&apos;administration ; vider la liste est permis à toute l&apos;équipe.</p>
+        </>
+      )}
     </div>
   );
 }
@@ -223,6 +258,36 @@ function Flux({ r, role }: { r: Record<string, ReglageAffiche>; role: Role }) {
   );
 }
 
+// Lot L13 : plafond du passage planifié (mode_cron), réglé comme le mode d'un flux : ombre à toute l'équipe, brouillon et envoi à l'administration.
+// Le moteur lit ce mode à chaque passage planifié et le prend comme plafond de chaque flux (store/db.ts, modeEffectif).
+function PassagePlanifie({ r, role }: { r: ReglageAffiche; role: Role }) {
+  return (
+    <div className="cartes rg-cartes rg-cartes-une">
+      <div className="carte" data-reglage="mode_cron">
+        <Titre cle="mode_cron" />
+        <Valeur r={r} rendu={(v) => ({ texte: `mode ${modeEnClair(v)}`, famille: FAMILLE_MODE[v] ?? 'etat-ombre' })} />
+        <p className="secondaire marge-nulle">
+          Plafond de chaque passage planifié, du bouton « Lancer le passage maintenant », des relances d&apos;un fil et des campagnes : un flux ne va jamais au-delà. En envoi, rien ne part encore tant que
+          l&apos;envoi réel, le mode du flux et son disjoncteur ne l&apos;autorisent pas.
+        </p>
+        <form action={changer} className="rg-form" data-cle="mode_cron">
+          <input type="hidden" name="cle" value="mode_cron" />
+          <label className="rg-champ">
+            <span className="caption-mono secondaire">Mode du passage planifié</span>
+            <select className="champ" name="valeur" defaultValue={role === 'admin' ? (r.effective ?? 'ombre') : 'ombre'}>
+              {MODES_PASSAGE.map((m) => (
+                <option key={m} value={m} disabled={m !== 'ombre' && role !== 'admin'}>{modeEnClair(m)}{m !== 'ombre' && role !== 'admin' ? ' (administration)' : ''}</option>
+              ))}
+            </select>
+          </label>
+          <Confirmer effet="le mode des prochains passages (planifiés, lancés à la main, relances d'un fil et campagnes) change : en brouillon, ils écrivent des brouillons Gmail ; en envoi, les flux autorisés écrivent réellement (réservés à l'administration)" />
+          <button type="submit" className="bouton bouton-secondaire">Appliquer le mode</button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 // Lot L7a : un seul choix, le passage dans le mode en vigueur (mode_cron en base, comme le planifié), lancé tout de suite et non planifié. Le mode
 // affiché est relu en base ; illisible, le passage s'arrêterait sans rien décider (le moteur refuse une valeur inconnue).
 function Lancement({ role, modeCron }: { role: Role; modeCron: string | null }) {
@@ -294,7 +359,8 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
   const session = await auth();
   const adresse = session?.user?.email ?? '';
   const role = roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN) ?? 'equipe';
-  const [r, q, modeCron] = await Promise.all([reglagesAffiches(base().db), searchParams, lireModeCron(base().db).then((m) => m as string, () => null)]);
+  const [r, q] = await Promise.all([reglagesAffiches(base().db), searchParams]);
+  const modeCron = r.mode_cron!.effective; // null : illisible en base
   return (
     <>
       <EnTete
@@ -306,6 +372,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
       />
       <Message q={q} />
       <Section titre="Service" id="titre-service"><Interrupteurs r={r} role={role} /></Section>
+      <Section titre="Passage planifié" id="titre-planifie"><PassagePlanifie r={r.mode_cron!} role={role} /></Section>
       <Section titre="Flux" id="titre-flux"><Flux r={r} role={role} /></Section>
       <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement role={role} modeCron={modeCron} /></Section>
       <Section titre="Journal" id="titre-journal"><Journal /></Section>

@@ -17,6 +17,21 @@ const config: NextConfig = {
   // next dev écrit sinon un AGENTS.md dans application/ (option agentRules, node_modules/next/dist/server/config-shared.d.ts) : le
   // dépôt a déjà le sien à la racine.
   agentRules: false,
+  // Lot L13 : pas d'en-tête X-Powered-By, et des en-têtes de sûreté sur toute réponse (https://nextjs.org/docs/app/api-reference/config/next-config-js/headers,
+  // https://nextjs.org/docs/app/api-reference/config/next-config-js/poweredByHeader) : aucune page dans un cadre (clickjacking : X-Frame-Options pour les
+  // anciens navigateurs, frame-ancestors pour les autres), pas de devinette du type de contenu, le référent n'est envoyé qu'au même site.
+  poweredByHeader: false,
+  async headers() {
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'X-Frame-Options', value: 'DENY' },
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Referrer-Policy', value: 'same-origin' },
+      ],
+    }];
+  },
 };
 
 export default config;

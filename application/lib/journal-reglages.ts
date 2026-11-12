@@ -1,18 +1,35 @@
 // Ligne du journal des réglages en phrases (page Réglages) : ce qui a changé et l'issue, par clé, sans code ; les valeurs brutes restent en
 // infobulle (docs/design.md §7). Un code inconnu est écrit tel quel, jamais deviné.
 import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_RELANCE_FIL, MOTIF_VERIFICATIONS } from '../../store/reglages.ts';
+import { CLE_ALERTE_ACQUITTEE, CLE_EXCEPTION_TRAITEE } from '../../store/traitement.ts';
+import { MOTIF_RETOUR_FICHIER } from '../../store/modeles.ts';
 import { MODE_PASSAGE, STATUT_ENVOI_MANUEL, TYPE_CAMPAGNE } from './libelles.ts';
+import { NOM_MODELE } from './modeles.ts';
 
 export interface LigneJournal { cle: string; avant: string | null; apres: string; motif: string | null }
 
 const mode = (m: string): string => (Object.hasOwn(MODE_PASSAGE, m) ? MODE_PASSAGE[m as keyof typeof MODE_PASSAGE].libelle : m);
 const manuel = (s: string): string => (Object.hasOwn(STATUT_ENVOI_MANUEL, s) ? STATUT_ENVOI_MANUEL[s as keyof typeof STATUT_ENVOI_MANUEL].libelle : s);
 
+// Lot L13 : clés de journal d'autres écrans (exception traitée, alerte acquittée, version d'un modèle), jamais affichées en code. Une clé inconnue : null.
+const MODELE = /^modele_([A-Z]\d)$/;
+export function libelleCleJournal(cle: string): string | null {
+  if (cle === CLE_EXCEPTION_TRAITEE) return 'Exception';
+  if (cle === CLE_ALERTE_ACQUITTEE) return 'Alerte';
+  const code = MODELE.exec(cle)?.[1];
+  return code === undefined ? null : `Modèle ${code}${Object.hasOwn(NOM_MODELE, code) ? ` · ${NOM_MODELE[code]}` : ''}`;
+}
+
+// Empreinte de 64 caractères : les 12 premiers suffisent à l'œil ; un autre texte est rendu tel quel.
+const empreinte = (v: string): string => (/^[0-9a-f]{64}$/.test(v) ? v.slice(0, 12) : v);
+const destinataires = (v: string): string => (v === 'illisible' ? 'liste illisible' : v === '0' ? 'aucun destinataire' : v === '1' ? '1 destinataire' : /^\d+$/.test(v) ? `${v} destinataires` : v);
+
 // Valeur d'un réglage en clair.
 function valeur(cle: string, v: string): string {
   if (cle === 'interrupteur_arret') return v === 'oui' ? 'arrêt actif' : v === 'non' ? 'service en marche' : v;
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return v === 'oui' ? 'actif' : v === 'non' ? 'coupé' : v;
   if (cle === 'plafond_envois_passage') return /^\d+$/.test(v) ? `${v} envois` : v;
+  if (cle === 'alertes_destinataires') return destinataires(v); // le journal ne porte que le nombre, jamais une adresse
   if (cle.startsWith('mode_')) return `mode ${mode(v)}`;
   if (cle.startsWith('disjoncteur_')) return v === 'ouvert' ? 'ouvert' : v === 'ferme' ? 'fermé' : v;
   return v;
@@ -23,6 +40,13 @@ function issue(motif: string | null): string | null {
   if (motif === null || motif === '') return null;
   if (motif === MOTIF_VERIFICATIONS) return 'vérifications §8.4 déclarées';
   if (motif === 'demande') return 'issue non notée';
+  if (motif === MOTIF_RETOUR_FICHIER) return 'retour au fichier du dépôt';
+  const version = /^retour_version_(\d+)$/.exec(motif)?.[1];
+  if (version !== undefined) return `retour à une version antérieure (n° ${version})`;
+  const decision = /^decision (\d+)$/.exec(motif)?.[1];
+  if (decision !== undefined) return `décision n° ${decision}`;
+  const alerte = /^alerte (\d+)$/.exec(motif)?.[1];
+  if (alerte !== undefined) return `alerte n° ${alerte}`;
   if (motif === 'accepte') return 'accepté par GitHub';
   if (motif === 'ambigu') return 'issue incertaine';
   if (motif.startsWith('refus_')) return `refusé par GitHub (${motif.slice('refus_'.length).replace(/_/g, ' ')})`;
@@ -47,5 +71,30 @@ export function phraseJournal(l: LigneJournal): { changement: string; motif: str
       : `Campagne n° ${id} : ${Object.hasOwn(TYPE_CAMPAGNE, l.avant ?? '') ? TYPE_CAMPAGNE[l.avant as keyof typeof TYPE_CAMPAGNE].toLowerCase() : l.avant}${cibles}`;
     return { changement, motif: issue(l.motif), codes };
   }
-  return { changement: `${l.avant === null ? 'par défaut' : valeur(l.cle, l.avant)} → ${valeur(l.cle, l.apres)}`, motif: issue(l.motif), codes };
+  if (l.cle === CLE_EXCEPTION_TRAITEE) {
+    return { changement: l.apres === 'traitee' ? 'marquée traitée' : l.apres === 'a_traiter' ? 'rouverte : à traiter' : `${l.avant ?? ''} → ${l.apres}`, motif: issue(l.motif), codes };
+  }
+  if (l.cle === CLE_ALERTE_ACQUITTEE) {
+    return { changement: l.apres === 'acquittee' ? 'acquittée' : `${l.avant ?? ''} → ${l.apres}`, motif: issue(l.motif), codes };
+  }
+  if (MODELE.test(l.cle)) {
+    return { changement: `version ${l.avant === null ? 'du fichier' : empreinte(l.avant)} → ${empreinte(l.apres)}`, motif: issue(l.motif), codes };
+  }
+  const avant = l.avant === null ? (l.cle === 'alertes_destinataires' ? 'aucun destinataire' : 'par défaut') : valeur(l.cle, l.avant);
+  return { changement: `${avant} → ${valeur(l.cle, l.apres)}`, motif: issue(l.motif), codes };
+}
+
+// Lot L13 : erreur d'un passage (`passages.erreur`, code court de store/db.ts erreurCourte) en clair ; le code reste en infobulle chez l'appelant.
+// `Nom:code` (erreur de connecteur) se lit par son code, un nom de classe seul est une erreur technique.
+const ERREUR_PASSAGE: Record<string, string> = {
+  exception_non_ecrite: 'exception non écrite',
+  lecture_partielle: 'lecture partielle (curseur inchangé)',
+  argument_invalide: 'requête refusée par la source',
+  erreur: 'erreur technique',
+  Error: 'erreur technique',
+};
+export function libelleErreurPassage(code: string): string {
+  const nom = code.includes(':') ? code.slice(code.indexOf(':') + 1) : code;
+  if (Object.hasOwn(ERREUR_PASSAGE, nom)) return ERREUR_PASSAGE[nom]!;
+  return code.includes(':') || /^[A-Z][A-Za-z]+$/.test(code) ? 'erreur technique' : code.replace(/_/g, ' ');
 }
