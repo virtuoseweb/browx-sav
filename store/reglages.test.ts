@@ -6,7 +6,8 @@ import postgres from 'postgres';
 import { FLUX } from './db.ts';
 import type { Db } from './db.ts';
 import {
-  CLES_REGLABLES, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, journaliserLancement, journaliserLancementManuel, noterIssueLancement, requeteJournal, requeteReglagesReglables,
+  CLES_REGLABLES, CLE_LEVEE_MANUEL, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
+  journaliserRelanceFil, leverBlocageManuel, noterIssueLancement, requeteJournal, requeteReglagesReglables,
   roleDe, sensDuChangement, validerReglage, valeurEffective,
 } from './reglages.ts';
 
@@ -178,10 +179,12 @@ describe('rôle (ADRESSES_ADMIN)', () => {
 });
 
 describe('passage lancé : journal', () => {
-  it('admin seulement, modes ombre, brouillon, envoi (jamais planifie), avant toute base', async () => {
-    assert.deepEqual([...MODES_LANCEMENT], ['ombre', 'brouillon', 'envoi']);
-    await assert.rejects(journaliserLancement(sansBase, { auteur: 'equipe@exemple.test', role: 'equipe', mode: 'ombre' }), refus('reserve_admin'));
-    await assert.rejects(journaliserLancement(sansBase, { auteur: 'admin@exemple.test', role: 'admin', mode: 'planifie' }), refus('valeur_invalide'));
+  it('admin seulement, le seul mode courant (lot L7a : jamais ombre, brouillon, envoi, planifie, manuels ni fil), avant toute base', async () => {
+    assert.deepEqual([...MODES_LANCEMENT], ['courant']);
+    await assert.rejects(journaliserLancement(sansBase, { auteur: 'equipe@exemple.test', role: 'equipe', mode: 'courant' }), refus('reserve_admin'));
+    for (const mode of ['ombre', 'brouillon', 'envoi', 'planifie', 'manuels', 'fil']) {
+      await assert.rejects(journaliserLancement(sansBase, { auteur: 'admin@exemple.test', role: 'admin', mode }), refus('valeur_invalide'), mode);
+    }
     await assert.rejects(noterIssueLancement(sansBase, 1, 'refus_HTTP 401' as 'ambigu'), refus('valeur_invalide'));
   });
 
@@ -193,6 +196,26 @@ describe('passage lancé : journal', () => {
     assert.equal(await journaliserLancementManuel(fausse, { auteur: ' Membre@Exemple.test ' }), 42);
     assert.equal(lignes.length, 1);
     assert.deepEqual([lignes[0]!.auteur, lignes[0]!.avant, lignes[0]!.apres, lignes[0]!.motif], ['membre@exemple.test', 'envoi_manuel', 'manuels', 'demande']);
+  });
+
+  it('lot L7a, relance d\'un fil : admin seulement, fil de 16 caractères hexadécimaux, avant toute base ; journal avant = empreinte du fil (jamais l\'id ni une adresse), après = fil', async () => {
+    const ID = '18c2a3b4d5e6f708';
+    await assert.rejects(journaliserRelanceFil(sansBase, { auteur: 'equipe@exemple.test', role: 'equipe', filId: ID }), refus('reserve_admin'));
+    for (const filId of ['', '18C2A3B4D5E6F708', '18c2a3b4d5e6f70', `${ID}0`, 'cliente@exemple.test']) {
+      await assert.rejects(journaliserRelanceFil(sansBase, { auteur: 'admin@exemple.test', role: 'admin', filId }), refus('valeur_invalide'), filId);
+    }
+    const lignes: Record<string, unknown>[] = [];
+    const fausse = { insert: () => ({ values: (v: Record<string, unknown>) => { lignes.push(v); return { returning: async () => [{ id: 9 }] }; } }) } as unknown as Db;
+    assert.equal(await journaliserRelanceFil(fausse, { auteur: 'Admin@Exemple.test', role: 'admin', filId: ID }), 9);
+    assert.deepEqual(lignes, [{ auteur: 'admin@exemple.test', cle: CLE_RELANCE_FIL, avant: empreinteFil(ID), apres: 'fil', motif: 'demande' }]);
+    assert.match(String(lignes[0]!.avant), /^[0-9a-f]{16}$/);
+    assert.notEqual(lignes[0]!.avant, ID);
+  });
+
+  it('lot L7a, levée d\'un envoi manuel incertain : admin seulement, vérification déclarée exigée, refus avant toute base', async () => {
+    await assert.rejects(leverBlocageManuel(sansBase, { auteur: 'equipe@exemple.test', role: 'equipe', id: 1, dossierId: 1, verifie: true }), refus('reserve_admin'));
+    await assert.rejects(leverBlocageManuel(sansBase, { auteur: 'admin@exemple.test', role: 'admin', id: 1, dossierId: 1, verifie: false }), refus('verification_requise'));
+    assert.equal(CLE_LEVEE_MANUEL, 'envoi_manuel_leve');
   });
 
   it('lectures : réglages par clés exactes, journal le plus récent d\'abord', () => {

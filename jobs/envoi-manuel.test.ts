@@ -66,7 +66,9 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
   for (const p of o.lignes ?? [{}]) ajouter(p);
   const depot: DepotManuel = {
     reglages: async () => w.reglages,
-    planifies: async () => w.lignes.filter((l) => l.statut === 'planifie'),
+    // Comme requeteManuelsPlanifies : drapeau `filAmbigu` si une autre ligne du même fil est `ambigu`.
+    planifies: async () => w.lignes.filter((l) => l.statut === 'planifie')
+      .map((l) => (w.lignes.some((x) => x.filId === l.filId && x.statut === 'ambigu') ? Object.assign(l, { filAmbigu: true }) : l)),
     async marquerPrevu(id) {
       const l = w.lignes.find((x) => x.id === id);
       if (l?.statut !== 'planifie') return false;
@@ -167,6 +169,14 @@ describe('envoi manuel : le passage envoie le message de l\'équipe après relec
     assert.deepEqual([etat(w), w.lignes[0]!.detail], ['annule', 'envoi_perime']);
     assert.equal(w.exceptions[0]!.cle, `manuel:${w.lignes[0]!.messageId}`);
     assert.equal(w.exceptions[0]!.motif, 'manuel_envoi_perime');
+  });
+
+  it('revue L7a : une ligne planifie sur un fil qui a déjà une ligne ambigu (créée avant L7a) est annulée avec exception, jamais envoyée', async () => {
+    const w = monde({ lignes: [{ statut: 'ambigu' }, {}] });
+    await w.ecriture.traiterManuels();
+    assert.equal(w.envoyes.length, 0);
+    assert.deepEqual([w.lignes[0]!.statut, w.lignes[1]!.statut, w.lignes[1]!.detail], ['ambigu', 'annule', 'fil_ambigu']);
+    assert.equal(w.exceptions.find((e) => e.cle === `manuel:${w.lignes[1]!.messageId}`)?.motif, 'manuel_fil_ambigu');
   });
 
   it('arrêt général : rien n\'est envoyé, la ligne reste planifie, le passage coupe', async () => {

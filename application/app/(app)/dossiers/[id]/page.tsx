@@ -16,6 +16,12 @@ import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
 import type { ElementChronologie } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../../commandes/etat-futurlog.tsx';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
+import { lever, relancer } from './commandes-relance.ts';
+import '../../reglages/reglages.css'; // case de confirmation et champ désactivé (rg-case, rg-fieldset), comme la page d'un modèle
+import { auth, autorisee } from '../../../../auth.ts';
+import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
+import { roleDe } from '../../../../../store/reglages.ts';
+import type { Role } from '../../../../../store/reglages.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +38,7 @@ const classeStatut = (s: string): string => STATUTS[s] ?? 'etat-ombre';
 
 const GENRES: Record<ElementChronologie['genre'], string> = { decision: 'Décision', envoi: 'Envoi', brouillon: 'Brouillon', envoi_manuel: 'Envoi manuel', ticket: 'Ticket Futurlog', alerte: 'Alerte' };
 
-function Evenement({ e, dossierId }: { e: ElementChronologie; dossierId: number }) {
+function Evenement({ e, dossierId, role }: { e: ElementChronologie; dossierId: number; role: Role }) {
   switch (e.genre) {
     case 'decision': {
       const desaccord = e.intentionA !== null && e.intentionB !== null && e.intentionA !== e.intentionB;
@@ -77,6 +83,18 @@ function Evenement({ e, dossierId }: { e: ElementChronologie; dossierId: number 
               <button type="submit" className="bouton bouton-secondaire">Annuler l&apos;envoi</button>
             </form>
           )}
+          {/* Lot L7a : issue incertaine, le fil est bloqué (ni réponse automatique, ni nouveau message, ni relance) jusqu'à la réconciliation ou cette levée. */}
+          {e.statut === 'ambigu' && (role === 'admin' ? (
+            <form action={lever} className="crm-form-ligne" data-levee={e.id}>
+              <input type="hidden" name="dossier" value={dossierId} />
+              <input type="hidden" name="id" value={e.id} />
+              <label className="rg-case">
+                <input type="checkbox" name="verifie" value="oui" required />
+                <span>J&apos;ai vérifié dans Gmail que ce message n&apos;est pas parti</span>
+              </label>
+              <button type="submit" className="bouton bouton-secondaire">Lever le blocage</button>
+            </form>
+          ) : <span className="secondaire">fil bloqué : levée réservée à l&apos;administration</span>)}
         </span>
       );
     case 'ticket':
@@ -153,6 +171,22 @@ const REFUS: Record<string, string> = {
   ligne_changee: 'Refusé : la demande a changé entre-temps.', ligne_inconnue: 'Refusé : demande inconnue.',
   plus_annulable: 'Trop tard : le passage a déjà pris ce message en charge.',
   reponse_automatique_en_attente: 'Refusé : une réponse automatique est planifiée ou d\'issue inconnue sur ce fil. Attendre qu\'elle soit réglée.',
+  envoi_manuel_incertain: 'Refusé : un message manuel de ce fil est d\'issue incertaine. Vérifier dans Gmail, puis lever le blocage (administration).',
+  // Lot L7a : relance du flux et levée d'un blocage.
+  reserve_admin: 'Refusé : réservé aux adresses d\'administration.', confirmation_requise: 'Refusé : la case de confirmation n\'était pas cochée.',
+  verification_requise: 'Refusé : cocher la vérification dans Gmail.', plus_ambigu: 'Rien à lever : le message n\'est plus d\'issue incertaine.',
+  fil_invalide: 'Refusé : identifiant de fil invalide.', jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).',
+  fil_ecarte: 'Refusé : ce fil n\'est pas une demande à décider (rebond, réponse automatique, notre adresse).',
+  envoi_automatique_en_attente: 'Refusé : une réponse automatique est planifiée, prévue ou d\'issue inconnue sur ce fil.',
+  message_manuel_en_attente: 'Refusé : un message manuel attend sur ce fil.',
+  message_manuel_incertain: 'Refusé : un message manuel de ce fil est d\'issue incertaine. Vérifier dans Gmail, puis lever le blocage.',
+  ticket_f1_en_cours: 'Refusé : un ticket Futurlog de ce fil est en cours ou d\'issue inconnue.',
+  reponse_deja_partie: 'Refusé : notre réponse est déjà partie après le dernier message de la cliente.',
+  valeur_invalide: 'Refusé : valeur invalide.', auteur_invalide: 'Refusé : adresse de session illisible.',
+};
+const RELANCE: Record<string, string> = {
+  accepte: 'Flux relancé : GitHub a accepté le passage de ce fil. Il attend la fin d\'un passage en cours (10 minutes au plus), puis décide le fil. Si aucune décision n\'apparaît dans la chronologie, voir la page Passages et l\'onglet Actions.',
+  ambigu: 'Issue inconnue : GitHub n\'a pas répondu à temps. Vérifier l\'onglet Actions avant de relancer.',
 };
 // Départ : jamais « dans quelques minutes » quand la fenêtre d'envoi (jours d'envoi, 10 h 30 à 17 h 30) ou l'âge du message de la cliente (30 minutes)
 // le repousse ; `depart` est calculé par l'action (departPrevu, core/route/calendrier.ts).
@@ -163,6 +197,7 @@ const MANUEL = (depart: string | null): Record<string, string> => {
     planifie: `Message enregistré. Un passage est lancé : il l'enverra ${au}, après relecture du fil.`,
     attente_planifie: `Message enregistré. Il partira ${au}, au prochain passage (le lancement immédiat n'a pas abouti).`,
     annule: 'Envoi annulé.',
+    leve: 'Blocage levé : le message est noté non parti (journalisé). Le fil peut recevoir un nouveau message ou être relancé.',
   };
 };
 
@@ -189,17 +224,50 @@ function Repondre({ dossierId, fils, actif, illisible }: { dossierId: number; fi
   );
 }
 
+// « Relancer le flux » (lot L7a) : le service redécide ce fil dans le mode en vigueur, après correction de la cause (modèle, état, réglage).
+// Administration seulement (une re-décision peut faire partir un envoi) ; contrôles refaits côté serveur et par le passage.
+function Relancer({ dossierId, fils, role }: { dossierId: number; fils: string[]; role: Role }) {
+  if (fils.length === 0) return null;
+  const jeton = jetonDeclencheur(process.env) !== null;
+  const raison = role !== 'admin' ? 'Réservé aux adresses d\'administration.' : !jeton ? 'Indisponible : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).' : null;
+  return (
+    <Section titre="Relancer le flux" id="titre-relance" action={<span className="code secondaire">mode en vigueur</span>}>
+      <form action={relancer} className="crm-repondre carte" data-relance={raison === null ? 'actif' : 'desactive'}>
+        <input type="hidden" name="dossier" value={dossierId} />
+        <fieldset className="rg-fieldset" disabled={raison !== null}>
+          {fils.length === 1 ? <input type="hidden" name="fil" value={fils[0]} /> : (
+            <label className="crm-champ"><span className="caption-mono secondaire">Fil</span>
+              <select name="fil" className="champ" required>{fils.map((f) => <option key={f} value={f}>{f}</option>)}</select>
+            </label>
+          )}
+          <p className="secondaire crm-sans-marge">Refusé si une réponse est en cours, d&apos;issue incertaine ou déjà partie après le dernier message de la cliente.</p>
+          <label className="rg-case">
+            <input type="checkbox" name="confirme" value="oui" required />
+            <span>Je confirme : le service redécide ce fil maintenant, dans le mode en vigueur ; en envoi, un ticket Futurlog peut être ouvert tout de suite, l&apos;e-mail part au passage suivant</span>
+          </label>
+          <button type="submit" className="bouton bouton-secondaire">Relancer le flux</button>
+        </fieldset>
+        {raison !== null && <p className="secondaire crm-sans-marge" role="note">{raison}</p>}
+      </form>
+    </Section>
+  );
+}
+
 export default async function Dossier({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const brut = (await params).id;
   if (!/^\d{1,9}$/.test(brut)) notFound();
   // Réglage illisible (écriture hors de l'application) : l'envoi manuel est fermé et le dossier reste lisible ; jamais une erreur 500 sur tous les dossiers.
   const lireReglages = reglagesEnvoiManuel(base().db).then((r) => ({ ...r, illisible: false }), () => ({ arret: false, actif: false, illisible: true }));
-  const [vue, reglages, q] = await Promise.all([dossier(lecteurSql(base().db), Number(brut)), lireReglages, searchParams]);
+  const [vue, reglages, q, session] = await Promise.all([dossier(lecteurSql(base().db), Number(brut)), lireReglages, searchParams, auth()]);
+  const adresse = session?.user?.email ?? '';
+  const role: Role = roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN) ?? 'equipe';
   if (vue === null) notFound();
   const refus = typeof q.refus === 'string' ? q.refus : null;
   const manuel = typeof q.manuel === 'string' ? q.manuel : null;
   const messagesManuel = MANUEL(typeof q.depart === 'string' ? q.depart : null);
   const manuelTexte = manuel !== null && Object.hasOwn(messagesManuel, manuel) ? messagesManuel[manuel]! : null;
+  const relance = typeof q.relance === 'string' ? q.relance : null;
+  const relanceTexte = relance === null ? null : Object.hasOwn(RELANCE, relance) ? RELANCE[relance]! : `Relance refusée par GitHub (${relance.replace(/^refus_/, '')}).`;
   const { dossier: d, fils, chronologie } = vue;
   const maintenant = new Date();
   return (
@@ -214,6 +282,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
 
       {refus !== null && <p className="crm-message-etat etat-echec" role="alert">{Object.hasOwn(REFUS, refus) ? REFUS[refus] : 'Refusé.'}</p>}
       {manuelTexte !== null && <p className="crm-message-etat etat-envoi" role="status">{manuelTexte}</p>}
+      {relanceTexte !== null && <p className={`crm-message-etat ${relance === 'accepte' ? 'etat-envoi' : 'etat-attention'}`} role="status">{relanceTexte}</p>}
 
       <section className="cartes" aria-label="Synthèse du dossier">
         <div className="carte">
@@ -247,7 +316,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                   <span className="code secondaire">{dateParis(e.le)}</span>
                   {'filId' in e && <span className="code secondaire">fil {e.filId}</span>}
                 </div>
-                <Evenement e={e} dossierId={d.id} />
+                <Evenement e={e} dossierId={d.id} role={role} />
               </li>
             ))}
           </ol>
@@ -267,6 +336,8 @@ export default async function Dossier({ params, searchParams }: { params: Promis
       </Section>
 
       <Repondre dossierId={d.id} fils={fils.slice(0, FILS_MAX)} actif={reglages.actif && !reglages.arret} illisible={reglages.illisible} />
+
+      <Relancer dossierId={d.id} fils={fils} role={role} />
     </>
   );
 }

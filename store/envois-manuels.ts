@@ -4,7 +4,7 @@
 // (jobs/actions.ts : envoie au passage suivant). Requêtes seules (non exécutées tant qu'on ne les attend pas) : les tests lisent leur SQL.
 import { and, asc, eq, gt, inArray, lt, sql as sqlBrut } from 'drizzle-orm';
 import type { Db } from './db.ts';
-import { STATUTS_MANUEL_EN_ATTENTE, envoisManuels } from './schema.ts';
+import { STATUTS_MANUEL_BLOQUANT, envoisManuels } from './schema.ts';
 import type { StatutEnvoiManuel } from './schema.ts';
 
 export type LigneEnvoiManuel = typeof envoisManuels.$inferInsert;
@@ -41,10 +41,21 @@ export function requeteAnnulerParEquipe(db: Pick<Db, 'update'>, id: number, aute
     .returning({ id: envoisManuels.id, brouillonId: envoisManuels.brouillonId, empreinte: envoisManuels.empreinte });
 }
 
-// Ligne en attente d'un fil (refus d'une seconde demande, bouton d'annulation).
+// Lignes qui bloquent un fil (STATUTS_MANUEL_BLOQUANT : en attente, ou `ambigu`) : refus d'une seconde demande ou d'une relance du flux, attente d'un
+// envoi automatique (executerUn). Le statut dit lequel : `ambigu` se lève par « Lever le blocage », une ligne en attente s'annule ou part.
 export function requeteManuelEnAttenteDuFil(db: Pick<Db, 'select'>, filId: string) {
   return db.select({ id: envoisManuels.id, statut: envoisManuels.statut, auteur: envoisManuels.auteur, creeLe: envoisManuels.creeLe })
-    .from(envoisManuels).where(and(eq(envoisManuels.filId, filId), inArray(envoisManuels.statut, [...STATUTS_MANUEL_EN_ATTENTE])));
+    .from(envoisManuels).where(and(eq(envoisManuels.filId, filId), inArray(envoisManuels.statut, [...STATUTS_MANUEL_BLOQUANT])));
+}
+
+// Levée d'un blocage par l'équipe (lot L7a) : une ligne `ambigu` devient `annule`, `annule_par` = l'admin, détail nommé. Statut existant, sans
+// migration : la contrainte de statut et l'index unique ne bougent pas, et la réconciliation (`prevu`, `ambigu`) cesse d'elle-même. Rien si la
+// ligne n'est plus `ambigu` (réconciliée `envoye` entre-temps) ou n'est pas du dossier posté. L'admin a vérifié dans Gmail que le message n'est pas parti.
+export const DETAIL_LEVEE = 'leve_par_equipe_non_parti';
+export function requeteLeverManuelAmbigu(db: Pick<Db, 'update'>, id: number, dossierId: number, auteur: string) {
+  return db.update(envoisManuels).set({ statut: 'annule', detail: DETAIL_LEVEE, annulePar: auteur })
+    .where(and(eq(envoisManuels.id, id), eq(envoisManuels.dossierId, dossierId), eq(envoisManuels.statut, 'ambigu')))
+    .returning({ id: envoisManuels.id, filId: envoisManuels.filId, dossierId: envoisManuels.dossierId });
 }
 
 // Une ligne par id (annulation : le fil et le statut relus côté serveur).
@@ -68,6 +79,8 @@ export function requeteManuelsPlanifies(db: Pick<Db, 'select'>) {
   return db.select({
     id: envoisManuels.id, filId: envoisManuels.filId, messageGmail: envoisManuels.messageGmail, demandeurHache: envoisManuels.demandeurHache,
     brouillonId: envoisManuels.brouillonId, empreinte: envoisManuels.empreinte, messageId: envoisManuels.messageId, creeLe: envoisManuels.creeLe,
+    // Revue L7a : une autre ligne `ambigu` du même fil (paire créée avant L7a) : la ligne est annulée par executerUnManuel, jamais envoyée.
+    filAmbigu: sqlBrut<boolean>`exists (select 1 from "envois_manuels" as "m_ambigu" where "m_ambigu"."fil_id" = "envois_manuels"."fil_id" and "m_ambigu"."statut" = 'ambigu')`.mapWith(Boolean),
   }).from(envoisManuels).where(eq(envoisManuels.statut, 'planifie')).orderBy(asc(envoisManuels.creeLe), asc(envoisManuels.id));
 }
 
@@ -120,7 +133,8 @@ export function requeteCloreOrpheline(db: Pick<Db, 'update'>, id: number) {
     .where(and(eq(envoisManuels.id, id), eq(envoisManuels.statut, 'brouillon_prevu'))).returning({ id: envoisManuels.id });
 }
 
-// Fils qui ont une ligne en attente : le routeur ne les décide pas pendant ce passage (jamais deux réponses).
+// Fils qui ont une ligne bloquante (en attente ou `ambigu`) : le routeur ne les décide pas pendant ce passage (jamais deux réponses). Le statut
+// nomme le compte du passage (message_manuel_en_attente ou message_manuel_incertain).
 export function requeteFilsManuelsEnAttente(db: Pick<Db, 'select'>) {
-  return db.select({ filId: envoisManuels.filId }).from(envoisManuels).where(inArray(envoisManuels.statut, [...STATUTS_MANUEL_EN_ATTENTE]));
+  return db.select({ filId: envoisManuels.filId, statut: envoisManuels.statut }).from(envoisManuels).where(inArray(envoisManuels.statut, [...STATUTS_MANUEL_BLOQUANT]));
 }

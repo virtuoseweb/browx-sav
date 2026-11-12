@@ -413,6 +413,10 @@ export const modelesVersions = pgTable('modeles_versions', {
 export const STATUTS_ENVOI_MANUEL = ['brouillon_prevu', 'planifie', 'prevu', 'envoye', 'ambigu', 'echec', 'annule'] as const;
 export type StatutEnvoiManuel = (typeof STATUTS_ENVOI_MANUEL)[number];
 export const STATUTS_MANUEL_EN_ATTENTE = ['brouillon_prevu', 'planifie', 'prevu'] as const satisfies readonly StatutEnvoiManuel[];
+// Lignes qui bloquent le fil (lot L7a, Simon, 2026-11-12) : en attente, ou `ambigu` (le message est peut-être parti, avec retard). Le routeur ne
+// décide pas le fil, l'application refuse un nouveau message et la relance du flux, executerUn laisse attendre l'envoi automatique. Distinct de
+// l'index unique ci-dessous (inchangé, sans migration) : une ligne `ambigu` se lève par la réconciliation ou par l'équipe (requeteLeverManuelAmbigu).
+export const STATUTS_MANUEL_BLOQUANT = [...STATUTS_MANUEL_EN_ATTENTE, 'ambigu'] as const satisfies readonly StatutEnvoiManuel[];
 
 export const envoisManuels = pgTable('envois_manuels', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),

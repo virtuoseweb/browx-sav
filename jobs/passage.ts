@@ -1,7 +1,7 @@
-// Un passage du service : `node jobs/passage.ts [--force] [--mode ombre|brouillon|envoi|manuels] [--rejeu <jours>]` (variables dans
+// Un passage du service : `node jobs/passage.ts [--force] [--mode ombre|brouillon|envoi|planifie|manuels|courant|fil] [--fil <id>] [--rejeu <jours>]` (variables dans
 // l'environnement, voir VARIABLES).
 // Lit Gmail, Futurlog et Shopify, classe (A et B), route (core/route.ts) et enregistre la décision en base. Le mode du passage
-// (manuel, ou `mode_cron` en base pour le cron) est un plafond : chaque décision suit le plus bas du passage et de `mode_<flux>`
+// (manuel, ou `mode_cron` en base pour le cron, `courant` et `fil`) est un plafond : chaque décision suit le plus bas du passage et de `mode_<flux>`
 // (absent = ombre ; route hors flux : ombre). En ombre, rien n'est écrit chez un client ni chez Futurlog, sauf un message manuel de l'équipe
 // (lot L6) : écrit dans l'application, gardé dans un brouillon Gmail marqué, il part au début de tout passage non rejeu, quel que soit son mode
 // (jobs/actions.ts, traiterManuels) ; c'est une décision humaine, hors flux, que ni le mode ni le disjoncteur ne plafonnent. En brouillon effectif,
@@ -17,6 +17,15 @@
 // réconciliation et les envois manuels (executerManuelsSeuls) : ni liste de fils, ni routage, ni classifieur, ni curseur, ni état Futurlog, ni
 // envoi automatique. Ligne `passages` en mode ombre, compte `manuels_seulement` = 1, hors filtre horaire. Il ne décide aucun fil : les fils
 // nouveaux de la boîte restent pour le passage planifié.
+// Mode `courant` (lot L7a, bouton « Lancer le passage maintenant » de l'application) : le passage dans le mode en vigueur, lu en base comme le cron
+// (`mode_cron`, ombre si absent, plafonné flux par flux), mais forcé (hors filtre horaire, jamais bloqué par le créneau déjà réussi) et non planifié
+// (`passages.planifie` faux : il ne bloque pas le planifié suivant). Il décide les fils dans le mode où le planifié les aurait décidés : aucun fil
+// consommé en ombre puis perdu pour l'envoi.
+// Mode `fil` (lot L7a, « Relancer le flux » d'un dossier) : `--fil <id Gmail>` (ou PASSAGE_FIL), 16 caractères hexadécimaux. Même verrou, interrupteur
+// et migrations ; ligne `passages` marquée `fil_seulement` = 1 dès l'ouverture ; ce seul fil est lu (aucune liste, aucun curseur écrit, aucun autre
+// fil touché : ni réconciliation, ni envois manuels, ni envois dus), puis décidé de nouveau dans le mode en vigueur, son `deja_decide` ignoré, sous
+// la version `<version>+fil:<n° du passage>` (une décision de plus pour le même message, traçable). Refusé (compte `relance_refusee_<motif>`) si une
+// réponse est en cours, d'issue inconnue ou déjà partie (jobs/relance-fil.ts). L'envoi qu'il planifie part au passage suivant.
 // Code de sortie : 0 passage réussi ou rien à faire (hors créneau, verrou tenu, interrupteur) ; 1 configuration, système ou
 // lecture en échec.
 import { createHash } from 'node:crypto';
@@ -50,7 +59,7 @@ import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
 import { empreinteConfiguration } from '../store/modeles.ts';
 import { MODES_PASSAGE, observationsColis } from '../store/schema.ts';
-import type { ModePassage } from '../store/schema.ts';
+import type { ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
   deuxJoursOuvresAvant, elusDesDoublons, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, nosEnvois, numerosCites, texteUnite, vueDeExpeditions,
@@ -59,6 +68,9 @@ import type { CandidatDoublon, EtatStocke, FilAnalyse, PaireObservation } from '
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
 import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
+import { lireBlocagesRelance } from '../store/relance-fil.ts';
+import type { BlocagesRelance } from '../store/relance-fil.ts';
+import { FIL_GMAIL, motifRefusRelance, reponseApresDernierMessage } from './relance-fil.ts';
 import { controleAvantEnvoi, controlesDeFin, depotDisjoncteurReel } from './disjoncteur.ts';
 import type { Ecriture } from './actions.ts';
 
@@ -91,22 +103,59 @@ export function lireConfig(env: Record<string, string | undefined>): Config {
 // Mode du passage : `--mode x`, `--mode=x` ou PASSAGE_MODE (entrée du workflow manuel, vide = absent) ; ombre par défaut. Le passage
 // planifié (cron GitHub, ou déclencheur externe qui lance le workflow avec le mode `planifie`) ignore ces sources : 'cron', mode lu en base
 // (`mode_cron`) par modeDuPassage, après le verrou et l'interrupteur ; il garde le filtre horaire.
-export type ChoixMode = ModePassage | 'cron' | 'manuels';
+export type ChoixMode = ModePassage | 'cron' | 'manuels' | 'courant' | 'fil';
 
 export function lireMode(argv: string[], env: Record<string, string | undefined>): ChoixMode {
   if (env.GITHUB_EVENT_NAME === 'schedule') return 'cron';
   const i = argv.indexOf('--mode');
   const valeur = (i >= 0 ? argv[i + 1] : argv.find((a) => a.startsWith('--mode='))?.slice(7)) ?? (env.PASSAGE_MODE || 'ombre');
   if (valeur === 'planifie') return 'cron';
-  if (valeur === 'manuels') return 'manuels';
-  if (!(MODES_PASSAGE as readonly string[]).includes(valeur)) throw new Error('mode inconnu (ombre, brouillon, envoi, planifie ou manuels)');
+  if (valeur === 'manuels' || valeur === 'courant' || valeur === 'fil') return valeur;
+  if (!(MODES_PASSAGE as readonly string[]).includes(valeur)) throw new Error('mode inconnu (ombre, brouillon, envoi, planifie, manuels, courant ou fil)');
   return valeur as ModePassage;
 }
 
-// Cron : `mode_cron` en base, absent = ombre (store/db.ts, modeDeValeur) ; lancement manuel : aucune lecture.
+// Cron, `courant` et `fil` : `mode_cron` en base, absent = ombre (store/db.ts, modeDeValeur) ; lancement manuel ombre, brouillon, envoi : aucune lecture.
 export async function modeDuPassage(choix: ChoixMode, lireModeCron: () => Promise<ModePassage>): Promise<ModePassage> {
-  if (choix === 'cron') return await lireModeCron();
+  if (choix === 'cron' || choix === 'courant' || choix === 'fil') return await lireModeCron();
   return choix === 'manuels' ? 'ombre' : choix; // manuels : la ligne `passages` est enregistrée en ombre
+}
+
+// Lancés par l'application (manuels, courant, fil) : tout de suite, hors filtre horaire. Planifié : le cron ou `planifie`, jamais forcé (un
+// lancement forcé ne bloque pas le créneau du planifié et n'est pas bloqué par lui). Fonction appelée par main.
+export const LANCES_PAR_APPLICATION: readonly ChoixMode[] = ['manuels', 'courant', 'fil'];
+export function cadrageDuLancement(choix: ChoixMode, argv: string[], env: Record<string, string | undefined>): { force: boolean; planifie: boolean } {
+  const force = argv.includes('--force') || env.PASSAGE_FORCE === 'true' || LANCES_PAR_APPLICATION.includes(choix);
+  return { force, planifie: choix === 'cron' && !force };
+}
+
+// Fil du mode `fil` : `--fil x`, `--fil=x` ou PASSAGE_FIL (entrée du workflow, vide = absent). Exigé et validé en mode `fil` (16 caractères
+// hexadécimaux, comme l'application), refusé dans tout autre mode (jamais un fil choisi en silence par un autre passage).
+export function lireFilCible(argv: string[], env: Record<string, string | undefined>, choix: ChoixMode): string | null {
+  const i = argv.indexOf('--fil');
+  const valeur = (i >= 0 ? argv[i + 1] : argv.find((a) => a.startsWith('--fil='))?.slice(6)) ?? (env.PASSAGE_FIL || null);
+  if (choix !== 'fil') {
+    if (valeur !== null) throw new Error('fil : réservé au mode fil');
+    return null;
+  }
+  if (valeur === null || !FIL_GMAIL.test(valeur)) throw new Error('fil : identifiant Gmail de 16 caractères hexadécimaux attendu');
+  return valeur;
+}
+
+// Étapes du passage selon son choix (fonction appelée par main) : `debut` au début (envois du mode envoi, ou envois manuels seuls), `dusApres` après
+// les décisions, `curseur` écrit à la clôture, `marqueur` posé sur la ligne `passages` dès son ouverture. Le passage `fil` ne touche aucun autre fil ;
+// en envoi, il contrôle d'abord le disjoncteur (`controle`, critères de classification recalculés) : sa décision peut ouvrir un ticket F1 tout de suite.
+export interface PlanDuPassage {
+  debut: 'envoi' | 'manuels' | 'controle' | 'rien';
+  dusApres: boolean;
+  curseur: boolean;
+  marqueur: Record<string, number> | undefined;
+}
+export function planDuPassage(choix: ChoixMode, mode: ModePassage, rejeu: number | null): PlanDuPassage {
+  // Rejeu : aucune écriture dehors ; ses comptes (`rejeu`) sont posés par main comme avant (marqueur à l'ouverture : hors de ce lot).
+  if (rejeu !== null) return { debut: 'rien', dusApres: false, curseur: false, marqueur: undefined };
+  if (choix === 'fil') return { debut: mode === 'envoi' ? 'controle' : 'rien', dusApres: false, curseur: false, marqueur: { fil_seulement: 1 } };
+  return { debut: mode === 'envoi' ? 'envoi' : 'manuels', dusApres: mode === 'envoi', curseur: true, marqueur: undefined };
 }
 
 // Rejeu : `--rejeu N` ou `--rejeu=N`, N jours de 1 à 30 ; null sans l'option. Refusé au passage planifié (cron ou mode `planifie`),
@@ -117,7 +166,7 @@ export function lireRejeu(argv: string[], env: Record<string, string | undefined
   if (i < 0 && egal === undefined) return null;
   const mode = lireMode(argv, env);
   if (mode === 'cron') throw new Error('rejeu : refusé au cron planifié');
-  if (mode === 'manuels') throw new Error('rejeu : refusé au passage manuels');
+  if (mode === 'manuels' || mode === 'courant' || mode === 'fil') throw new Error(`rejeu : refusé au passage ${mode}`);
   const valeur = i >= 0 ? argv[i + 1] : egal!.slice(8);
   if (valeur === undefined || !/^[1-9]\d?$/.test(valeur) || Number(valeur) > REJEU_MAX_JOURS) {
     throw new Error(`rejeu : nombre de jours entier de 1 à ${REJEU_MAX_JOURS} attendu`);
@@ -218,6 +267,8 @@ export interface Stockage {
   envoisDuFil(filId: string): Promise<EnvoisDuFil>;
   envoisRecents(hache: string | null, commandes: string[], depuis: Date, filId: string, citees: string[]): Promise<EnvoiLu[]>; // `planifie` compte par (demandeur, n° cité), sauf la ligne du fil `filId`
   ticketF1(commandes: string[]): Promise<TicketF1>;
+  // Blocages « jamais deux réponses » du fil (store/relance-fil.ts), lus par le passage `fil` seulement ; absent en mode `fil` : refus (fermé par défaut).
+  blocagesRelance?(filId: string): Promise<BlocagesRelance>;
   // id de la décision ; écrit l'état du fil, remet ses échecs à 0 et rattache la décision à un dossier (store/dossiers.ts), le tout dans une
   // transaction ; sauf etat null (rejeu : ni état du fil ni dossier)
   enregistrer(d: DecisionEntree, etat: EtatFil | null, rattachement: ContexteRattachement): Promise<number>;
@@ -276,8 +327,11 @@ export interface ParametresPassage {
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
-  // annulée est relu au passage suivant, jamais perdu). Absent ou vide : aucun fil sauté (toujours absent en rejeu).
-  filsManuels?: ReadonlySet<string>;
+  // annulée est relu au passage suivant, jamais perdu). Absent ou vide : aucun fil sauté (toujours absent en rejeu). Lot L7a : la valeur est le statut
+  // de la ligne ; une ligne `ambigu` (peut-être partie) bloque aussi, compte `message_manuel_incertain` (filsBloques).
+  filsManuels?: ReadonlyMap<string, StatutEnvoiManuel>;
+  // Mode `fil` (lot L7a) : ce seul fil, sans liste ni lecture incrémentale, décidé de nouveau (deja_decide ignoré) sous une version `+fil:<passageId>`.
+  fil?: string | null;
   plafond?: number;
   concurrence?: number;
   journal?: (ligne: string) => void;
@@ -305,6 +359,16 @@ interface Lectures {
   autresLues: boolean;
   cites: string[];
 }
+
+// Fils bloqués par une ligne manuelle (requeteFilsManuelsEnAttente) : une ligne en attente l'emporte sur une ligne `ambigu` pour nommer le compte.
+export function filsBloques(lignes: readonly { filId: string; statut: StatutEnvoiManuel }[]): Map<string, StatutEnvoiManuel> {
+  const m = new Map<string, StatutEnvoiManuel>();
+  for (const l of lignes) if (!m.has(l.filId) || m.get(l.filId) === 'ambigu') m.set(l.filId, l.statut);
+  return m;
+}
+
+// Version des décisions du passage `fil` : une décision de plus pour le même message (unicité message et version), datée par son passage.
+export const versionRelance = (version: string, passageId: number): string => `${version}+fil:${passageId}`;
 
 const entrants = (u: UsageClassifieur): number => u.inputTokens + u.cacheCreationTokens + u.cacheReadTokens;
 
@@ -338,11 +402,14 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // R11 f, ni envois ni tickets lus en base (SANS_ETAT_STOCKE) ; Futurlog, Shopify et maintenant restent ceux d'aujourd'hui
   // (docs/architecture.md §12).
   const rejeu = p.rejeu ?? null;
-  const versionRouteur = rejeu === null ? p.versionRouteur : `${p.versionRouteur}${SUFFIXE_REJEU}`;
+  // Mode `fil` : jamais avec un rejeu (main le refuse ; ici, fermé par défaut).
+  const cible = rejeu === null ? p.fil ?? null : null;
+  const versionRouteur = rejeu !== null ? `${p.versionRouteur}${SUFFIXE_REJEU}` : cible !== null ? versionRelance(p.versionRouteur, p.passageId) : p.versionRouteur;
   if (rejeu !== null) {
     compter('rejeu');
     compter('jours', rejeu);
   }
+  if (cible !== null) compter('fil_seulement');
 
   // Futurlog relu sur la fenêtre des autres commandes (60 jours) : contient toute commande citée de moins de 60 jours (R14 a).
   // Chaque commande lue est observée, pour dater les changements d'état (immobilité, colisage) d'un passage à l'autre.
@@ -363,15 +430,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
 
   const depuis = rejeu !== null ? new Date(maintenant.getTime() - rejeu * JOUR_MS)
     : p.curseur !== null ? new Date(new Date(p.curseur).getTime() - RECOUVREMENT_MS) : deuxJoursOuvresAvant(maintenant);
-  const listes = await sources.listerFils(`in:inbox after:${Math.floor(depuis.getTime() / 1000)}`);
+  // Mode `fil` : aucune liste ; le seul fil cible est lu.
+  const listes = cible !== null ? [] : await sources.listerFils(`in:inbox after:${Math.floor(depuis.getTime() / 1000)}`);
   const lusHistoryIds = new Map<string, string | null>(); // celui de la lecture complète : le seul qui est gardé
   // Lecture incrémentale (Simon, 2026-11-11) : un fil dont le historyId de la liste est celui gardé à sa dernière lecture complète, et déjà décidé
   // (un dernier message gardé), n'a pas changé : il n'est pas relu et ne compte pas dans le plafond (le curseur ne s'arrêterait jamais
   // sur lui). Tout autre cas est lu comme avant : historyId absent ou différent (nouveau message, réponse de l'équipe, notre envoi),
   // fil jamais décidé, échec ou plafond (aucun état écrit). Une erreur de lecture de l'état ne fait pas échouer le passage : le fil est lu.
   // Le rejeu ne lit ni n'écrit l'état.
-  let ids = listes.map((l) => l.id);
-  if (rejeu === null) {
+  let ids = cible !== null ? [cible] : listes.map((l) => l.id);
+  if (rejeu === null && cible === null) {
     const aLire: string[] = [];
     for (const l of listes) {
       let garde: EtatDuFil | null = null;
@@ -440,8 +508,15 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const a = analyserFil(fil, p.boite, nosEnvois(duFil?.nos ?? null));
       if (a.type === 'ecarte') return { type: 'ignore', compte: `ecarte_${a.raison}` };
       f = a.fil;
+      // Mode `fil` : jamais deux réponses. Refus nommé avant toute autre lecture (blocages en base, et notre envoi déjà dans le fil après le dernier
+      // message de la cliente) ; puis la décision déjà prise sur ce message est ignorée (re-décision).
+      if (cible !== null) {
+        if (!stockage.blocagesRelance) return { type: 'ignore', compte: 'relance_refusee_controle_absent' };
+        const motif = motifRefusRelance(await stockage.blocagesRelance(f.filId), reponseApresDernierMessage(lu, f.dernierMessage, nosEnvois(duFil?.nos ?? null)));
+        if (motif !== null) return { type: 'ignore', compte: `relance_refusee_${motif}` };
+      }
       const stocke = rejeu === null ? await stockage.etatDuFil(f.filId) : null;
-      if (stocke?.dernierMessage === f.dernierMessage) {
+      if (cible === null && stocke?.dernierMessage === f.dernierMessage) {
         // L'équipe a répondu après la décision (même dernier message client) : le fil devient HUMAIN.
         // Le historyId a changé sans nouveau message client (notre envoi, une réponse automatique) : celui de la lecture est gardé pour ne plus relire.
         const historyId = lusHistoryIds.get(id) ?? null;
@@ -449,10 +524,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         if (humain || (historyId !== null && stocke.historyId !== historyId)) await stockage.ecrireEtat(f.filId, humain ? 'HUMAIN' : stocke.etat, f.dernierMessage, historyId);
         return { type: 'ignore', compte: 'deja_decide' };
       }
-      // Envoi manuel en attente sur ce fil : la décision attend (le fil sera relu, le curseur ne le dépasse pas).
-      if (p.filsManuels?.has(f.filId)) {
+      // Envoi manuel en attente sur ce fil, ou d'issue inconnue (lot L7a) : la décision attend (le fil sera relu, le curseur ne le dépasse pas).
+      const manuel = p.filsManuels?.get(f.filId);
+      if (manuel !== undefined) {
         plusAncienManuel = Math.min(plusAncienManuel, f.recuLe);
-        return { type: 'ignore', compte: 'message_manuel_en_attente' };
+        return { type: 'ignore', compte: manuel === 'ambigu' ? 'message_manuel_incertain' : 'message_manuel_en_attente' };
       }
       if (f.formulaireIllisible) compter('formulaire_illisible');
       // Libellé inconnu ou catégorie absente (§2 étape 1, V1) : exception avant toute lecture, sans classifieur.
@@ -647,12 +723,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   return { reussi, curseur, comptes };
 }
 
-// Clôture du passage : le curseur Gmail n'avance qu'après un passage ordinaire réussi ; un rejeu n'écrit aucun curseur.
-export function clotureDuPassage(bilan: BilanExecution, rejeu: number | null): BilanPassage {
+// Clôture du passage : le curseur Gmail n'avance qu'après un passage ordinaire réussi ; un rejeu ni un passage `fil` (sansCurseur) n'écrit aucun curseur.
+export function clotureDuPassage(bilan: BilanExecution, rejeu: number | null, sansCurseur = false): BilanPassage {
   // Une exception d'envoi n'a pu s'écrire (jobs/actions.ts, auMieux) : le passage n'est pas réussi, la réconciliation du suivant la reprend.
   if ((bilan.comptes.exception_non_ecrite ?? 0) > 0) return { statut: 'echec', comptes: bilan.comptes, erreur: 'exception_non_ecrite' };
   if (!bilan.reussi) return { statut: 'echec', comptes: bilan.comptes, erreur: 'lecture_partielle' };
-  return rejeu === null ? { statut: 'reussi', comptes: bilan.comptes, curseurs: { [CLE_CURSEUR]: bilan.curseur } } : { statut: 'reussi', comptes: bilan.comptes };
+  return rejeu === null && !sansCurseur ? { statut: 'reussi', comptes: bilan.comptes, curseurs: { [CLE_CURSEUR]: bilan.curseur } } : { statut: 'reussi', comptes: bilan.comptes };
 }
 
 // Clôture puis contrôles de fin (disjoncteur, alertes : jobs/disjoncteur.ts), sur les deux chemins de clôture (réussi ou en échec) :
@@ -690,6 +766,27 @@ export async function debutDePassage(
   return executerDusSousControle(ecriture, controle, journal);
 }
 
+// Passage `fil` en envoi : contrôle du disjoncteur avant la décision, sans envoi dû. Contrôle aveugle : aucune décision (même sens que les
+// envois dus reportés), le passage se clôt en échec et l'équipe relance plus tard.
+export async function controleAvantDecisionFil(controle: () => Promise<{ lignes: string[]; ok: boolean }>): Promise<string[]> {
+  const { lignes, ok } = await controle();
+  if (!ok) throw new Error('controle_disjoncteur_en_echec');
+  return lignes;
+}
+
+// Passage `fil` : le verrou peut être tenu par le planifié ou une autre relance (groupes de concurrence distincts) ; il attend par essais bornés
+// au lieu de sortir sans rien faire. 21 essais à 30 s : 10 minutes au plus, sous le délai du job (20 minutes).
+export const ATTENTE_VERROU_FIL = { essais: 21, delaiMs: 30_000 } as const;
+export async function verrouillerEnAttendant(
+  prendre: () => Promise<boolean>, essais: number, delaiMs: number, dormir: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<boolean> {
+  for (let i = 0; i < essais; i++) {
+    if (await prendre()) return true;
+    if (i < essais - 1) await dormir(delaiMs);
+  }
+  return false;
+}
+
 // --- Passage `manuels` ---
 
 // Le passage lancé par l'application : réconciliation des envois tentés, puis envois manuels. L'objet reçu ne porte que ces deux appels
@@ -708,7 +805,7 @@ export function clotureManuelsSeuls(comptes: Record<string, number>): BilanPassa
 
 // --- Résumé ---
 
-export function resumeMarkdown(comptes: Record<string, number>, statut: string, mode: ModePassage | 'manuels'): string {
+export function resumeMarkdown(comptes: Record<string, number>, statut: string, mode: ModePassage | 'manuels' | 'fil'): string {
   const routes = Object.entries(comptes).filter(([k]) => k.startsWith('route_')).sort();
   const autres = Object.entries(comptes).filter(([k]) => !k.startsWith('route_') && !k.startsWith('aujourdhui_')).sort();
   return [
@@ -765,6 +862,7 @@ export function stockageReel(db: Db): Stockage {
       return paires;
     },
     garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
+    blocagesRelance: (filId) => lireBlocagesRelance(db, filId),
     // Rejeu (etat null) : la décision seule. Sinon décision, état du fil et dossier dans une seule transaction.
     async enregistrer(d, etat, rattachement) {
       if (etat === null) return enregistrerDecision(db, d);
@@ -858,8 +956,10 @@ async function main(argv: string[]): Promise<number> {
   exigerCleHachage(); // clé trop courte ou au modèle : arrêt avant tout appel, plutôt qu'un échec par fil
   const choix = lireMode(argv, process.env);
   const rejeu = lireRejeu(argv, process.env);
+  const filCible = lireFilCible(argv, process.env, choix);
   if (rejeu !== null && choix === 'envoi') throw new Error('rejeu : mode envoi refusé (un rejeu n\'écrit jamais dehors)');
-  const force = argv.includes('--force') || process.env.PASSAGE_FORCE === 'true' || choix === 'manuels'; // manuels : lancé par l'application, hors filtre horaire
+  // manuels, courant, fil : lancés par l'application, hors filtre horaire, jamais planifiés.
+  const { force, planifie } = cadrageDuLancement(choix, argv, process.env);
   const passage = creneauParis(maintenant);
   if (passage === null && !force) {
     console.log('hors créneau (11 h et 16 h, heure de Paris, du lundi au vendredi) : aucun passage');
@@ -867,14 +967,19 @@ async function main(argv: string[]): Promise<number> {
   }
   const base = ouvrir(config.DATABASE_URL);
   try {
-    if (!(await verrouiller(base.sql))) {
+    if (!(choix === 'fil' ? await verrouillerEnAttendant(() => verrouiller(base.sql), ATTENTE_VERROU_FIL.essais, ATTENTE_VERROU_FIL.delaiMs) : await verrouiller(base.sql))) {
+      if (choix === 'fil') {
+        console.error('un autre passage tient encore le verrou après 10 minutes : fil non relancé');
+        ecrireResume('## Passage fil : verrou tenu, fil non relancé (relancer plus tard)\n');
+        return 1;
+      }
       console.log('un autre passage tient le verrou : aucun passage');
       return 0;
     }
     try {
       if (await lireInterrupteur(base.db)) {
         console.log("interrupteur d'arrêt actif : aucun passage");
-        ecrireResume(`## Passage ${choix === 'cron' ? 'planifié' : choix === 'manuels' ? 'manuels' : `en ${choix}`} : interrupteur d'arrêt actif\n`);
+        ecrireResume(`## Passage ${choix === 'cron' ? 'planifié' : choix === 'manuels' || choix === 'courant' || choix === 'fil' ? choix : `en ${choix}`} : interrupteur d'arrêt actif\n`);
         return 0;
       }
       // Migrations seulement quand le passage tourne, sur la connexion qui tient le verrou. Base neuve : l'interrupteur se lit
@@ -883,7 +988,6 @@ async function main(argv: string[]): Promise<number> {
       if (choix === 'manuels') return await passageManuelsSeuls(base, config);
       // Réglages lus après le verrou et l'interrupteur ; valeur inconnue : erreur, aucun passage (jamais un mode supposé).
       // Planifié (cron, déclencheur externe) et non forcé : un seul passage réussi par créneau (le lancement manuel ne bloque rien).
-      const planifie = choix === 'cron' && !force;
       if (planifie && creneauDejaPasse((await requetePassagesPlanifies(base.db, debutFenetrePlanifies(maintenant))).map((r) => r.debut), maintenant)) {
         console.log('un passage planifié a déjà réussi dans ce créneau : aucun passage');
         ecrireResume('## Passage planifié : déjà réussi dans ce créneau\n');
@@ -893,9 +997,10 @@ async function main(argv: string[]): Promise<number> {
       const modesFlux = await lireModesFlux(base.db);
       // Une seule version pour tout le passage, modèles et modes compris, lue après les migrations (table modeles_versions, 0013).
       const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db));
-      const passageId = await demarrerPassage(base.db, mode, planifie);
+      const plan = planDuPassage(choix, mode, rejeu);
+      const passageId = await demarrerPassage(base.db, mode, planifie, plan.marqueur);
       // Rejeu : marqué dès l'ouverture, pour qu'un passage arrêté en cours (décisions -rejeu déjà en base) le porte aussi.
-      let comptes: Record<string, number> = rejeu === null ? {} : { rejeu: 1, jours: rejeu };
+      let comptes: Record<string, number> = rejeu === null ? { ...plan.marqueur } : { rejeu: 1, jours: rejeu };
       let ecriture: Ecriture | null = null;
       let ouverturesAvantEnvoi: string[] = []; // lignes du contrôle d'avant les envois dus, reprises dans le résumé de fin
       const controles = async (): Promise<string[]> => {
@@ -905,7 +1010,7 @@ async function main(argv: string[]): Promise<number> {
         return [...ouverturesAvantEnvoi, ...await controlesDeFin(depotDisjoncteurReel(base.db), () => diffuserAlertes(d.depot, d.outils), new Date())];
       };
       try {
-        const curseur = rejeu === null ? await lireCurseur(base.db, CLE_CURSEUR) : null;
+        const curseur = plan.curseur ? await lireCurseur(base.db, CLE_CURSEUR) : null;
         const sources = await sourcesReelles(config);
         // Brouillon ou envoi : un flux réglé en brouillon y reçoit ses brouillons (mode effectif, executerPassage).
         const brouillons = mode !== 'ombre' ? await brouillonsReels(base.db, {
@@ -920,27 +1025,30 @@ async function main(argv: string[]): Promise<number> {
           shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
         }, mode, { passageId, versionRouteur }) : null;
         // Au début, sous le contrôle du disjoncteur pour les envois automatiques (comme à la fin) ; lignes du contrôle reprises au résumé.
-        if (ecriture !== null && mode === 'envoi') ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
-        else if (ecriture !== null) await ecriture.traiterManuels();
-        // Après les envois manuels : les fils qui en ont encore un en attente ne sont pas décidés dans ce passage.
-        const filsManuels = rejeu === null ? new Set((await requeteFilsManuelsEnAttente(base.db)).map((r) => r.filId)) : undefined;
+        // Passage `fil` (plan.debut = controle en envoi, rien sinon) : ni réconciliation, ni envois manuels, ni envois dus d'autres fils.
+        if (ecriture !== null && plan.debut === 'envoi') ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
+        else if (ecriture !== null && plan.debut === 'manuels') await ecriture.traiterManuels();
+        else if (ecriture !== null && plan.debut === 'controle') ouverturesAvantEnvoi = await controleAvantDecisionFil(() => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
+        // Après les envois manuels : les fils qui en ont encore un en attente, ou d'issue inconnue, ne sont pas décidés dans ce passage.
+        const filsManuels = rejeu === null ? filsBloques(await requeteFilsManuelsEnAttente(base.db)) : undefined;
         const apresDecision = brouillons === undefined && ecriture === null ? undefined : async (c: ContexteDecision) => {
           await brouillons?.(c);
           await ecriture?.apresDecision(c);
         };
         const bilan = await executerPassage(sources, stockageReel(base.db), {
-          boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels,
+          boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
         });
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
-        if (ecriture !== null && mode === 'envoi') ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
+        if (ecriture !== null && plan.dusApres) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
         bilan.comptes = { ...bilan.comptes, ...ecriture?.comptes };
         comptes = bilan.comptes;
-        const reussi = clotureDuPassage(bilan, rejeu).statut === 'reussi';
-        await clorePuisControler(() => clorePassage(base.db, passageId, clotureDuPassage(bilan, rejeu)), rejeu, controles, ecrireResume);
-        console.log(`passage ${passageId}${rejeu === null ? '' : ` (rejeu sur ${rejeu} jours, curseur inchangé)`} : ` +
+        const cloture = clotureDuPassage(bilan, rejeu, !plan.curseur);
+        const reussi = cloture.statut === 'reussi';
+        await clorePuisControler(() => clorePassage(base.db, passageId, cloture), rejeu, controles, ecrireResume);
+        console.log(`passage ${passageId}${rejeu !== null ? ` (rejeu sur ${rejeu} jours, curseur inchangé)` : filCible !== null ? ' (un fil, curseur inchangé)' : ''} : ` +
           `${reussi ? 'réussi' : 'en échec (lecture partielle ou exception non écrite, curseur inchangé)'}`);
         console.log(`comptes : ${JSON.stringify(comptes)}`);
-        ecrireResume(resumeMarkdown(comptes, reussi ? 'réussi' : 'en échec, lecture partielle ou exception non écrite', mode));
+        ecrireResume(resumeMarkdown(comptes, reussi ? 'réussi' : 'en échec, lecture partielle ou exception non écrite', filCible !== null ? 'fil' : mode));
         return reussi ? 0 : 1;
       } catch (e) {
         comptes = { ...comptes, ...ecriture?.comptes };
@@ -964,7 +1072,7 @@ if (import.meta.main) {
     },
     (e: unknown) => {
       // Message de nos propres erreurs (configuration) ou code court : jamais le texte d'une réponse d'API.
-      const notre = e instanceof Error && /^(variables manquantes|mode inconnu|rejeu : |[a-z_0-9]+ : valeur inconnue$)/.test(e.message);
+      const notre = e instanceof Error && /^(variables manquantes|mode inconnu|rejeu : |fil : |[a-z_0-9]+ : valeur inconnue$)/.test(e.message);
       console.error(`Erreur : ${notre ? (e as Error).message : erreurCourte(e)}`);
       process.exitCode = 1;
     },

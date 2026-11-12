@@ -75,8 +75,8 @@ Phase 6, état (lot L3, 2026-11-12) : page `/reglages` et lancement d'un passage
   (motif `verifications_8_4_declarees` au journal, comme `--accord-simon` de `jobs/disjoncteur.ts`). Rôle, confirmation et case sont revérifiés
   côté serveur dans chaque Server Action (session relue).
 - Lancer un passage (`application/lib/declencheur.ts`, seul module du dépôt qui appelle `actions/workflows`, garde racine
-  `application/lib/declencheur.test.ts`) : admin seulement, mode `ombre`, `brouillon` ou `envoi` (jamais `planifie` ni `manuels`, réservé à l'envoi manuel), corps
-  `{"ref":"main","inputs":{"mode":…,"force":"true"}}`. Intention journalisée avant l'appel (`passage_lance`, motif `demande`), issue après : 204
+  `application/lib/declencheur.test.ts`) : admin seulement, toujours le mode `courant` depuis le lot L7a (§6 : le mode en vigueur), corps
+  `{"ref":"main","inputs":{"mode":"courant","force":"true"}}`. Intention journalisée avant l'appel (`passage_lance`, motif `demande`), issue après : 204
   `accepte`, autre 4xx `refus_HTTP_n`, 5xx, délai (10 s) ou réseau `ambigu`, jamais relancé d'office. Sans `GITHUB_JETON_DECLENCHEUR` : bouton
   désactivé avec la raison.
 - État Futurlog : le passage garde, hors rejeu, le dernier état de chaque commande lue par `GetShipments` (aucun appel de plus), par upsert jamais
@@ -184,9 +184,19 @@ historique.
     **Passage manuels et suivi** : la ligne `passages` porte `manuels_seulement` dès son ouverture. La veille (`passage_manquant`), le
     disjoncteur (2 passages de suite en échec classifieur) et la carte « Dernier passage » l'écartent : il ne lit ni ne décide aucun fil.
     Le groupe de concurrence de `passage.yml` est distinct pour `manuels`, sinon GitHub remplace le run planifié en attente par le dernier
-    manuels mis en file. **À trancher par Simon** : un envoi manuel `ambigu` ne bloque ni une nouvelle demande de l'application ni le routeur
-    (contrairement à l'automatique), alors que le message peut être arrivé avec retard dans Gmail : deux réponses possibles. Il faut fixer
-    la durée du blocage et qui le lève.
+    manuels mis en file.
+    **Envoi manuel d'issue incertaine (lot L7a, Simon, 2026-11-12 : « tu tranches »)** : une ligne `ambigu` (le message est peut-être parti, avec
+    retard) bloque le fil comme une ligne en attente (`STATUTS_MANUEL_BLOQUANT`) : le routeur ne le décide pas (compte `message_manuel_incertain`,
+    curseur retenu pour le relire), l'application refuse un nouveau message (`envoi_manuel_incertain`) et la relance du flux, `executerUn`
+    laisse attendre l'envoi automatique (compte `envoi_manuel_incertain` ; périmé à 3 jours, il est annulé avec exception). Pas de durée :
+    le blocage dure jusqu'à sa levée. Levée par la réconciliation (notre Message-ID trouvé dans le fil : `envoye`), ou par un geste humain :
+    bouton « Lever le blocage » sur la ligne de la chronologie, administration seulement, case « J'ai vérifié dans Gmail que ce message n'est
+    pas parti » (revérifiée côté serveur). Forme retenue : le statut existant `annule`, `annule_par` = l'admin, détail
+    `leve_par_equipe_non_parti`, sans migration (la contrainte de statut et l'index unique ne bougent pas, la réconciliation s'arrête d'elle-même) ;
+    ligne de journal `envoi_manuel_leve` dans la même transaction. Une ligne `ambigu` sortie de la fenêtre de réconciliation n'est plus jamais
+    réconciliée : seule la levée la libère. Tant qu'elle dure, le curseur de Gmail reste avant le fil bloqué : les fils plus récents sont relistés
+    à chaque passage, sans être relus s'ils n'ont pas changé (lecture incrémentale). L'index unique ne couvre pas `ambigu` : la barrière d'un
+    nouveau message est le contrôle de l'application (une ligne passe de `prevu`, couvert par l'index, à `ambigu`, lu par le contrôle).
     **Jamais deux réponses à la même cliente** (relecture du lot) : l'application refuse (`reponse_automatique_en_attente`) un message sur
     un fil qui a un envoi automatique planifié, prévu ou d'issue inconnue ; le contrôle du fil (application et passage) refuse aussi quand un
     de NOS envois, automatiques compris, est parti après le message de la cliente (`reponse_deja_partie`, annulé avec exception au passage) ;
@@ -197,13 +207,30 @@ historique.
     tout de suite, brouillon supprimé. Réglage illisible : envoi manuel fermé, la page du dossier reste lisible. Texte : ZWJ et ZWNJ (émojis
     composés) acceptés, comme le décodeur de Gmail ; les autres caractères de contrôle ou de format sont refusés. Après l'envoi de la demande,
     l'écran annonce l'heure de départ réelle (fenêtre d'envoi C2 et âge de 30 minutes du message de la cliente), pas « dans quelques minutes ».
-  - **Reste à faire** : « flux lancé à la demande » pour un fil précis (re-décision d'un fil) ; pièces jointes dans un message manuel ;
-    texte chiffré. **À trancher par Simon** : lancement d'un passage `manuels` par une adresse non administratrice (le lot le permet, journalisé
-    `envoi_manuel` dans `journal_reglages`) ; péremption d'une ligne manuelle (3 jours, comme les envois automatiques).
-    **Même risque, pour le bouton existant « Lancer un passage » (non corrigé ici), à trancher avant d'ouvrir un flux en envoi** : un passage
-    lancé en `ombre` ou en `brouillon` décide, donc consomme, tous les fils nouveaux de la boîte et avance le curseur ; quand `mode_cron` sera
-    `envoi`, ces fils seraient `deja_decide` au passage planifié suivant et ne recevraient jamais de réponse automatique. Sans effet tant que
-    les flux sont en ombre. Le passage lancé par « Répondre » n'a pas ce défaut : il ne décide aucun fil.
+    **Péremption d'une ligne manuelle** (Simon, 2026-11-12) : 3 jours après sa création, comme les envois automatiques ; une ligne périmée est
+    annulée avec exception (`envoi_perime`, `jobs/actions.ts`, `executerUnManuel`).
+  - **Flux relancé à la demande pour un fil, fait (lot L7a, 2026-11-12, Simon : « tu tranches »)**. Usage : un dossier sorti en exception ou en
+    ombre ; l'équipe a corrigé la cause (modèle, état, réglage) et veut que le service redécide ce fil. Bouton « Relancer le flux » de la page
+    dossier (fil choisi s'il y en a plusieurs), administration seulement (une re-décision peut faire partir un envoi), case de confirmation qui
+    nomme l'effet. L'application contrôle d'abord (`application/lib/relance-fil.ts`) : identifiant du fil (16 caractères hexadécimaux), arrêt
+    général, fil du dossier, puis **jamais deux réponses** (`jobs/relance-fil.ts`, règle commune avec le passage) : refus nommé si le fil a un
+    envoi automatique `planifie`, `prevu` ou `ambigu` (`envoi_automatique_en_attente`), une ligne manuelle en attente (`message_manuel_en_attente`)
+    ou `ambigu` (`message_manuel_incertain`), un ticket F1 né d'une décision du fil `prevu` ou `ambigu` (`ticket_f1_en_cours`), ou un de nos
+    envois dans le fil après le dernier message de la cliente (`reponse_deja_partie`, fil relu dans Gmail). Puis l'intention est journalisée
+    (`journal_reglages`, clé `relance_fil`, avant = empreinte du fil, sha256 tronqué à 16 comme les journaux du passage, jamais une adresse ;
+    après = `fil`), le passage **`fil`** est lancé (§6), et l'issue de l'appel GitHub est notée sur la même ligne. Le passage refait les mêmes
+    contrôles avant de décider (compte `relance_refusee_<motif>`) ; les contrôles d'`executerUn` restent la dernière barrière (C4, C16).
+    Re-décision : une décision de plus pour le même message, sous la version `<version du routeur>+fil:<n° du passage>` (`decisions` est unique
+    sur message et version) ; l'état du fil est réécrit, donc le passage suivant compte `deja_decide` ; le dossier reste le même ; la décision
+    s'affiche dans la chronologie. Dans les compteurs (canvas, disjoncteur), elle remplace la décision d'origine : seule la plus récente décision
+    non rejeu d'un message compte (`decisionLaPlusRecente`, `store/db.ts`). En mode `envoi`, un ticket Futurlog (F1) peut être ouvert tout de suite,
+    pendant le passage `fil`, après un contrôle du disjoncteur (contrôle en échec : aucune décision, passage en échec) ; l'e-mail qu'elle planifie
+    part au passage suivant : le passage `fil` n'exécute aucun envoi dû.
+  - **Reste à faire** : pièces jointes dans un message manuel ; texte chiffré. **À trancher par Simon** : lancement d'un passage `manuels` par une
+    adresse non administratrice (le lot le permet, journalisé `envoi_manuel` dans `journal_reglages`).
+    **Bouton « Lancer le passage maintenant » (lot L7a, corrigé)** : il lance le passage dans le mode en vigueur (`courant`, §6), plus un mode
+    choisi. Un passage lancé en `ombre` alors que `mode_cron` serait `envoi` consommait les fils nouveaux : ils seraient restés `deja_decide`,
+    sans réponse automatique.
 
 ## 3 ter. Module « Marketing et pilotage » (option, Simon, 2026-11-11)
 
@@ -249,7 +276,7 @@ conditions, niveaux, options et sorties à chaque étape.
   possible (le test prouve qu'une valeur est permise par le code, pas qu'elle est atteignable) ; une sortie bâtie par une voie que ces
   contrôles ne connaissent pas (propriété calculée `[cle]:`, `Reflect`, autre fonction rendant une `Sortie`) n'est vue que par la revue.
 - **Compteurs** (`store/canvas.ts`) : décisions hors rejeu depuis le début de la période (aujourd'hui à Paris, 7 ou 30 jours glissants),
-  groupées par clé de sortie. Une clé absente du graphe reste visible « hors du graphe » : exceptions du passage
+  groupées par clé de sortie ; une re-décision (lot L7a) remplace celle d'origine du même message. Une clé absente du graphe reste visible « hors du graphe » : exceptions du passage
   (`formulaire_non_conforme`, `lecture_impossible`, `doublon_non_authentifie`), décisions d'une version antérieure du routeur, et toutes
   les exceptions de `jobs/actions.ts`, y compris celles dont la clé est celle d'une sortie du routeur (ticket F1 ambigu, `§6` ; envoi
   Gmail ambigu, `§6 Gmail ambigu`). Sans migration, leur discriminant est la clé posée en `message_gmail` par `decisionException`
@@ -303,19 +330,33 @@ porte d'entrée, l'API `workflow_dispatch` du dépôt :
   le mode `planifie` : le passage se comporte comme le cron (mode lu en base, `mode_cron`, ombre si absent ; filtre horaire ; jamais de
   rejeu). Il lance aussi `veille.yml` à 16 h 20 (`tache` = veille) et à 17 h 45 (`tache` = recapitulatif). Le cron GitHub reste en secours ;
   un second passage planifié ne repasse pas dans un créneau où un passage planifié a déjà réussi (colonne `passages.planifie`, même jour et même créneau de Paris), et le verrou et les fils déjà décidés protègent le reste ; un lancement manuel (force) ne bloque rien et n'est pas bloqué.
-- **Manuel, depuis l'application** (phase 6) : bouton « Lancer un passage », mode choisi (ombre, brouillon, envoi), lancé tout de suite
-  (`force`). L'appel part du serveur de l'application, jamais du navigateur. Le mode envoi n'écrit rien tant que `envoi_actif`, le mode
-  du flux et le disjoncteur ne l'autorisent pas en base ; l'application demande une confirmation et journalise qui a lancé quoi.
+- **Manuel, depuis l'application** (phase 6, lot L7a) : bouton « Lancer le passage maintenant » des réglages, qui affiche le mode en vigueur
+  (`mode_cron`) et lance le passage **`courant`** tout de suite (`force`) ; plus de choix ombre, brouillon ou envoi dans l'application (le
+  lancement à la main depuis GitHub garde ses options, pour le développement). L'appel part du serveur de l'application, jamais du navigateur.
+  Le mode envoi n'écrit rien tant que `envoi_actif`, le mode du flux et le disjoncteur ne l'autorisent pas en base ; l'application demande une
+  confirmation et journalise qui a lancé quoi (`passage_lance`, après = `courant`).
   Le formulaire « Répondre » d'un dossier (lot L6, §3) lance un passage **`manuels`** (`force`), sans confirmation (le message est déjà
   écrit) : la ligne `journal_reglages` porte `avant` = `envoi_manuel`, `apres` = `manuels`, l'auteur et l'issue de l'appel. Sans jeton, ou si
-  GitHub n'a pas accepté, le message attend le prochain passage planifié (message affiché en conséquence). Le bouton « Lancer un passage » des
-  réglages n'offre pas `manuels`.
+  GitHub n'a pas accepté, le message attend le prochain passage planifié (message affiché en conséquence). Le bouton des réglages n'offre pas
+  `manuels`. Le bouton « Relancer le flux » d'un dossier (§3) lance un passage **`fil`**.
 - **Passage `manuels`** (`node jobs/passage.ts --mode manuels`, ou l'entrée `mode` de `passage.yml`) : même verrou, même interrupteur d'arrêt,
   mêmes migrations ; ligne `passages` en mode `ombre`, `planifie` faux, compte `manuels_seulement` = 1 ; puis réconciliation des envois tentés et
   envois manuels (`jobs/actions.ts`, `traiterManuels`), et la clôture ordinaire (statut, disjoncteur calculé, alertes diffusées). Il ne fait rien
   d'autre : aucune liste de fils, aucun routage ni classifieur, aucun curseur avancé, aucun état Futurlog, aucun envoi automatique dû, aucun
   contrôle du disjoncteur avant envois (il ne protège que les envois automatiques). Hors filtre horaire, jamais en rejeu. Il laisse donc les fils
   nouveaux de la boîte au passage planifié suivant, qui les décide dans le mode alors en vigueur.
+- **Passage `courant`** (`--mode courant`, lot L7a) : le passage dans le mode en vigueur, lu en base comme le cron (`mode_cron`, ombre si absent,
+  plafonné flux par flux), mais forcé (hors filtre horaire, jamais bloqué par un créneau déjà réussi) et `passages.planifie` faux (il ne bloque pas
+  le planifié suivant). Il décide les fils, curseur compris, comme le planifié : il reste dans le groupe de concurrence `passage`. Jamais en rejeu.
+- **Passage `fil`** (`--mode fil --fil <id Gmail>`, entrées `mode` et `fil` de `passage.yml` ; `fil` passe par l'environnement, `PASSAGE_FIL`,
+  jamais interpolé dans la commande) : identifiant validé (16 caractères hexadécimaux) par l'application et par le passage ; même verrou,
+  interrupteur et migrations ; ligne `passages` marquée `fil_seulement` = 1 dès l'INSERT, écartée comme `manuels` de la veille, du disjoncteur
+  et de la carte « Dernier passage » ; origine « application » dans les listes. Il lit ce seul fil (aucune liste, aucun curseur lu ni écrit),
+  le décide dans le mode en vigueur en ignorant `deja_decide` pour ce fil seulement (§3), et ne touche aucun autre fil : ni réconciliation, ni
+  envois manuels, ni envois dus ; en envoi, contrôle du disjoncteur avant de décider. Groupe de concurrence par fil (`passage-fil-<id>`) :
+  dans un groupe unique, GitHub remplacerait en silence une relance en attente par la suivante. Deux relances, ou une relance et le planifié,
+  se rencontrent donc sur le verrou en base : le passage `fil` l'attend (essais toutes les 30 s, 10 minutes au plus), puis sort en échec
+  (code 1, run rouge) s'il ne l'a pas eu. Le message « accepté » de l'application ne promet pas la décision. Jamais en rejeu.
 
 Jeton : un jeton GitHub à grain fin, limité au dépôt `browx-sav`, permission « Actions : lecture et écriture » seule (il ne peut ni lire
 ni modifier le code). Le même jeton sert au cron externe et à l'application (variable d'environnement côté serveur). Il ne passe jamais

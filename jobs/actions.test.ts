@@ -375,6 +375,18 @@ describe('exécution d\'un envoi dû', () => {
     assert.deepEqual([w.envoyes.length, l.statut], [1, 'envoye']);
   });
 
+  it('une ligne manuelle `ambigu` (peut-être partie) bloque aussi l\'envoi automatique, compte distinct ; levée, l\'envoi repart (lot L7a)', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    let manuel: boolean | 'ambigu' = 'ambigu';
+    w.depot.manuelEnAttente = async (filId) => (filId === 'f1' ? manuel : false);
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envoyes.length, l.statut, w.ecriture.comptes.envoi_manuel_incertain, w.ecriture.comptes.envoi_manuel_en_attente], [0, 'planifie', 1, undefined]);
+    manuel = false;
+    await w.suivant().executerDus();
+    assert.deepEqual([w.envoyes.length, l.statut], [1, 'envoye']);
+  });
+
   it('aucune bannière de test : le texte est le modèle au caractère près ; le message réellement construit n\'a que la boîte, le client et notre Message-ID', async () => {
     const w = monde();
     const requetes: { url: string; corps: { raw: string; threadId: string } }[] = [];

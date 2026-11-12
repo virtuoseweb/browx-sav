@@ -43,7 +43,7 @@ export default async function Passages({ searchParams }: { searchParams: Promise
                   <td data-libelle="Durée" className="nombre">{duree(p.debut, p.fin)}</td>
                   <td data-libelle="Statut"><StatutPassageMarqueur statut={p.statut} /></td>
                   <td data-libelle="Mode"><ModeMarqueur mode={p.mode} /></td>
-                  <td data-libelle="Origine" className="secondaire">{p.comptes?.manuels_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
+                  <td data-libelle="Origine" className="secondaire">{p.comptes?.manuels_seulement || p.comptes?.fil_seulement ? 'application' : p.planifie ? 'planifié' : 'manuel'}</td>
                   <td data-libelle="Fils listés" className="nombre">{compte(p.comptes, 'fils_listes')}</td>
                   <td data-libelle="Décisions" className="nombre">{compte(p.comptes, 'decisions')}</td>
                   <td data-libelle="Exceptions" className="nombre">{compte(p.comptes, 'aujourdhui_exception')}</td>

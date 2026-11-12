@@ -79,10 +79,14 @@ describe('migration 0014 et requêtes (hors ligne)', () => {
 
   it('lectures : planifiés du plus ancien au plus récent ; réconciliation prevu et ambigu sur la fenêtre ; orphelines brouillon_prevu avant la limite', () => {
     assert.match(sqlDe(requeteManuelsPlanifies(db)), /where "envois_manuels"\."statut" = \$1 order by "envois_manuels"\."cree_le" asc, "envois_manuels"\."id" asc$/);
+    assert.match(sqlDe(requeteManuelsPlanifies(db)), /exists \(select 1 from "envois_manuels" as "m_ambigu" where "m_ambigu"\."fil_id" = "envois_manuels"\."fil_id" and "m_ambigu"\."statut" = 'ambigu'\)/, 'revue L7a : drapeau filAmbigu');
     assert.deepEqual(requeteManuelsAReconcilier(db, new Date(0)).toSQL().params.slice(0, 2), ['prevu', 'ambigu']);
     assert.deepEqual(requeteManuelsOrphelins(db, new Date(0)).toSQL().params[0], 'brouillon_prevu');
     assert.equal(MANUEL_ORPHELIN_MINUTES, 15);
-    assert.match(sqlDe(requeteFilsManuelsEnAttente(db)), /"statut" in \(\$1, \$2, \$3\)/);
+    // Lot L7a : `ambigu` bloque aussi (STATUTS_MANUEL_BLOQUANT), l'index unique reste sur les trois statuts en attente.
+    assert.match(sqlDe(requeteFilsManuelsEnAttente(db)), /"statut" in \(\$1, \$2, \$3, \$4\)/);
+    assert.deepEqual(requeteFilsManuelsEnAttente(db).toSQL().params, ['brouillon_prevu', 'planifie', 'prevu', 'ambigu']);
+    assert.deepEqual(requeteManuelEnAttenteDuFil(db, 'f1').toSQL().params, ['f1', 'brouillon_prevu', 'planifie', 'prevu', 'ambigu']);
     assert.match(sqlDe(requeteManuelEnAttenteDuFil(db, 'f1')), /"fil_id" = \$1 and "envois_manuels"\."statut" in/);
     assert.doesNotMatch(sqlDe(requeteEnvoisManuelsDes(db, [1])), /empreinte|message_id|demandeur_hache|brouillon_id/);
     assert.match(sqlDe(requeteEnvoiManuel(db, 1)), /"dossier_id"/);

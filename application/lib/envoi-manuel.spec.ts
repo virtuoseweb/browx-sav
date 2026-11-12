@@ -54,7 +54,10 @@ function depot(o: { actif?: boolean; arret?: boolean; demandeur?: string | null;
     async dossier(id) { return id === 7 ? { demandeurHache: o.demandeur === undefined ? hacherDemandeur(CLIENTE) : o.demandeur, fils: o.fils ?? ['f1'] } : null; },
     async nos() { return { messageIds: [], gmailIds: [] }; },
     async autoEnAttente() { return o.autoEnAttente ?? false; },
-    async enAttente(filId) { return lignes.some((l) => l.filId === filId && ['brouillon_prevu', 'planifie', 'prevu'].includes(l.statut)); },
+    async enAttente(filId) {
+      if (lignes.some((l) => l.filId === filId && ['brouillon_prevu', 'planifie', 'prevu'].includes(l.statut))) return true;
+      return lignes.some((l) => l.filId === filId && l.statut === 'ambigu') ? 'ambigu' : false;
+    },
     async reserver(l) {
       if (lignes.some((x) => x.filId === l.filId && ['brouillon_prevu', 'planifie', 'prevu'].includes(x.statut))) return null; // index unique partiel
       lignes.push({ id: lignes.length + 1, filId: l.filId, dossierId: l.dossierId ?? null, statut: 'brouillon_prevu', brouillonId: null, empreinte: l.empreinte, auteur: l.auteur });
@@ -138,6 +141,16 @@ describe('preparerEnvoiManuel : ordre C16 et refus', () => {
     d.lignes.push({ id: 1, filId: 'f1', dossierId: 7, statut: 'planifie', brouillonId: 'd0', empreinte: 'e', auteur: 'x' });
     assert.deepEqual(await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q), { issue: 'refus', code: 'deja_en_attente', detail: null });
     assert.ok(appels.every((a) => !/\/drafts$/.test(a.url)), 'aucun drafts.create');
+  });
+
+  it('lot L7a : un message manuel d\'issue incertaine (`ambigu`) sur le fil : refus envoi_manuel_incertain, aucun appel Gmail, rien d\'écrit ; levé (annule), le fil se libère', async () => {
+    simule(routesOk);
+    const d = depot();
+    d.lignes.push({ id: 1, filId: 'f1', dossierId: 7, statut: 'ambigu', brouillonId: 'd0', empreinte: 'e', auteur: 'x' });
+    assert.deepEqual(await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q), { issue: 'refus', code: 'envoi_manuel_incertain', detail: null });
+    assert.deepEqual([appels.length, d.lignes.length], [0, 1]);
+    d.lignes[0]!.statut = 'annule';
+    assert.equal((await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q)).issue, 'accepte');
   });
 
   it('un envoi automatique du fil est planifié, prévu ou d\'issue inconnue : refus reponse_automatique_en_attente, aucun appel Gmail, rien d\'écrit', async () => {

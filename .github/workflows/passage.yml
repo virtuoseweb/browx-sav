@@ -1,5 +1,5 @@
 # Passage du service, deux fois par jour ouvré : 11 h et 16 h, heure de Paris. Le cron planifié lit son mode en base (`mode_cron`,
-# ombre si absent) et ne reçoit pas PASSAGE_MODE ; le lancement manuel choisit ombre, brouillon, envoi ou manuels. Le mode du passage est un
+# ombre si absent) et ne reçoit pas PASSAGE_MODE ; le lancement manuel choisit ombre, brouillon, envoi, manuels, courant ou fil. Le mode du passage est un
 # plafond : chaque flux suit le plus bas du passage et de son réglage `mode_flux_N` (ombre si absent). En mode envoi (manuel, ou
 # `mode_cron` = envoi), jobs/actions.ts planifie puis exécute les envois : relecture des réglages juste avant chaque écriture. Les migrations tournent dans
 # jobs/passage.ts, après le filtre horaire, le verrou et l'interrupteur d'arrêt (une base neuve s'installe par `node store/migrer.ts`).
@@ -8,7 +8,9 @@
 # sautée : aucun cron n'a tourné du 10 au 11 novembre 2026. Le déclencheur externe (docs/application.md §6) lance donc le workflow par
 # l'API avec le mode `planifie`, qui vaut le cron (mode_cron en base, filtre horaire) ; un second passage planifié ne repasse pas dans un
 # créneau où un passage planifié a déjà réussi (passages.planifie ; un lancement manuel ne bloque rien), le verrou et les fils déjà décidés
-# protègent le reste. L'application lance le passage manuel par la même API (mode choisi, force) et, après un message de l'équipe, le mode `manuels`.
+# protègent le reste. L'application lance par la même API, toujours forcé : `courant` (bouton « Lancer le passage maintenant » : le mode en
+# vigueur, mode_cron en base, non planifié), `manuels` après un message de l'équipe, `fil` pour relancer le flux d'un seul fil (entrée `fil`).
+# Le lancement à la main depuis GitHub garde ombre, brouillon et envoi.
 # Quel que soit le mode, la fin d'un passage non rejeu calcule le disjoncteur (jobs/disjoncteur.ts) et envoie les alertes en attente à
 # alertes_destinataires si alertes_actives = oui (absent = coupé) : un courrier interne, jamais à un client.
 # Journaux : comptes, routes, motifs et identifiants hachés seulement (lisibles par tous si le dépôt est public).
@@ -24,7 +26,7 @@ on:
         type: boolean
         default: false
       mode:
-        description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N (ombre si absent). brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs/nettoyer.ts. envoi : envois réels et tickets Futurlog par jobs/actions.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé (un flux sans réglage reste en ombre), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis (AGENTS.md). planifie : comme le cron (mode_cron en base, filtre horaire), pour le déclencheur externe. manuels : réconciliation et envois manuels de l''application seulement, sans lecture de fils ni décision, lancé par l''application'
+        description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N (ombre si absent). brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs/nettoyer.ts. envoi : envois réels et tickets Futurlog par jobs/actions.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé (un flux sans réglage reste en ombre), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis (AGENTS.md). planifie : comme le cron (mode_cron en base, filtre horaire), pour le déclencheur externe. manuels : réconciliation et envois manuels de l''application seulement, sans lecture de fils ni décision, lancé par l''application. courant : le mode en vigueur (mode_cron en base), tout de suite, non planifié, lancé par l''application. fil : le seul fil de l''entrée fil, décidé de nouveau dans le mode en vigueur, sans liste ni curseur, lancé par l''application'
         type: choice
         options:
           - ombre
@@ -32,16 +34,25 @@ on:
           - envoi
           - planifie
           - manuels
+          - courant
+          - fil
         default: ombre
+      fil:
+        description: 'Mode fil seulement : identifiant du fil Gmail (16 caractères hexadécimaux), validé par le passage'
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 # Un seul passage à la fois ; celui qui tourne n'est jamais annulé (le verrou en base double cette garde). Les passages `manuels` (lancés par
 # l'application à chaque réponse) ont leur propre groupe : dans le groupe commun, GitHub remplace le run en attente par le dernier mis en file,
-# et un manuels aurait pu évincer en silence le passage planifié attendant son tour.
+# et un manuels aurait pu évincer en silence le passage planifié attendant son tour. Même raison pour `fil`, un groupe par fil : dans un groupe
+# unique, une troisième relance remplacerait en silence la deuxième en attente. Deux relances, ou une relance et le planifié, tournent donc
+# ensemble : le passage `fil` attend le verrou en base (10 minutes au plus), puis sort en échec s'il ne l'a pas. `courant` décide des fils :
+# il reste dans le groupe commun.
 concurrency:
-  group: ${{ inputs.mode == 'manuels' && 'passage-manuels' || 'passage' }}
+  group: ${{ inputs.mode == 'manuels' && 'passage-manuels' || inputs.mode == 'fil' && format('passage-fil-{0}', inputs.fil) || 'passage' }}
   cancel-in-progress: false
 
 jobs:
@@ -60,6 +71,7 @@ jobs:
         env:
           PASSAGE_FORCE: ${{ inputs.force == true }}
           PASSAGE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || '' }}
+          PASSAGE_FIL: ${{ github.event_name == 'workflow_dispatch' && inputs.fil || '' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           FUTURLOG_API_BASE_URL: ${{ secrets.FUTURLOG_API_BASE_URL }}
           FUTURLOG_MERCHANT_CODE: ${{ secrets.FUTURLOG_MERCHANT_CODE }}

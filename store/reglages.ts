@@ -7,13 +7,15 @@
 // disjoncteur ouvert, plafond baissé) est permis à toute adresse autorisée ; ce qui peut faire partir des envois (tout le reste) est réservé
 // au rôle admin (ADRESSES_ADMIN). Fermer un disjoncteur exige en plus la case « jeu d'or et 20 actions en ombre vérifiés » (docs/routage.md
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
+import { createHash } from 'node:crypto';
 import { desc, inArray, sql } from 'drizzle-orm';
 import {
   FLUX, envoiManuelDeValeur, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
   requeteEcrireParametre, requeteParametre,
 } from './db.ts';
 import type { Db, NouvelleAlerte } from './db.ts';
-import { MODES_PASSAGE, journalReglages, parametres } from './schema.ts';
+import { journalReglages, parametres } from './schema.ts';
+import { requeteLeverManuelAmbigu } from './envois-manuels.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -30,7 +32,10 @@ export function roleDe(adresse: string | null | undefined, autorisee: boolean, a
 export const CLES_SIMPLES = ['interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'plafond_envois_passage'] as const;
 export const CLES_REGLABLES: readonly string[] = [...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`)];
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
-export const MODES_LANCEMENT = MODES_PASSAGE; // ombre, brouillon, envoi : jamais `planifie` (réservé au déclencheur externe)
+// Lot L7a (Simon, 2026-11-12) : le bouton de l'application ne lance que le passage dans le mode en vigueur (`courant` : mode_cron en base, comme le
+// planifié, mais tout de suite et non planifié). Plus de choix ombre, brouillon ou envoi : un passage en ombre décidait les fils nouveaux, qui
+// n'auraient plus reçu de réponse automatique une fois l'envoi ouvert. Le lancement à la main depuis GitHub garde ses options.
+export const MODES_LANCEMENT = ['courant'] as const;
 
 export type CodeRefus =
   | 'cle_inconnue' | 'valeur_invalide' | 'reserve_admin' | 'confirmation_requise' | 'verification_requise' | 'auteur_invalide';
@@ -172,11 +177,45 @@ export async function journaliserLancementManuel(db: Db, d: { auteur: string }):
   return l!.id;
 }
 
+// --- Relance du flux pour un fil et levée d'un envoi manuel incertain (lot L7a, docs/application.md §3) : admin seulement ---
+
+// Clés de journal (jamais des réglages). `relance_fil` : avant = empreinte du fil (sha256 tronqué à 16, la même que les journaux du passage,
+// eval/extract.ts hacherId : jamais une adresse), après = `fil`, motif = issue de l'appel GitHub. `envoi_manuel_leve` : avant = `ambigu`,
+// après = `annule`, motif = n° de la ligne.
+export const CLE_RELANCE_FIL = 'relance_fil';
+export const CLE_LEVEE_MANUEL = 'envoi_manuel_leve';
+export const empreinteFil = (filId: string): string => createHash('sha256').update(filId).digest('hex').slice(0, 16);
+const FIL_GMAIL = /^[0-9a-f]{16}$/; // même règle que jobs/relance-fil.ts (FIL_GMAIL) ; ce magasin n'importe aucun job
+
+// Intention journalisée avant l'appel (comme journaliserLancement) ; l'issue est posée par noterIssueLancement sur la même ligne.
+export async function journaliserRelanceFil(db: Db, d: { auteur: string; role: Role; filId: string }): Promise<number> {
+  const auteur = exigerAuteur(d.auteur);
+  if (d.role !== 'admin') throw new RefusReglage('reserve_admin');
+  if (!FIL_GMAIL.test(d.filId)) throw new RefusReglage('valeur_invalide');
+  const [l] = await db.insert(journalReglages).values({ auteur, cle: CLE_RELANCE_FIL, avant: empreinteFil(d.filId), apres: 'fil', motif: 'demande' })
+    .returning({ id: journalReglages.id });
+  return l!.id;
+}
+
+// Levée d'un envoi manuel `ambigu` : l'admin déclare avoir vérifié dans Gmail que le message n'est pas parti. La ligne passe `annule` (annule_par,
+// détail nommé, store/envois-manuels.ts) et le journal s'écrit dans la même transaction ; rien si la ligne n'est plus `ambigu` ou n'est pas du dossier.
+export async function leverBlocageManuel(db: Db, d: { auteur: string; role: Role; id: number; dossierId: number; verifie: boolean }): Promise<'leve' | 'plus_ambigu'> {
+  const auteur = exigerAuteur(d.auteur);
+  if (d.role !== 'admin') throw new RefusReglage('reserve_admin');
+  if (!d.verifie) throw new RefusReglage('verification_requise');
+  return db.transaction(async (tx) => {
+    const [l] = await requeteLeverManuelAmbigu(tx, d.id, d.dossierId, auteur);
+    if (l === undefined) return 'plus_ambigu';
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_LEVEE_MANUEL, avant: 'ambigu', apres: 'annule', motif: `ligne ${l.id}` });
+    return 'leve';
+  });
+}
+
 // Issue de l'appel : posée une seule fois, sur la ligne encore à « demande ».
 export async function noterIssueLancement(db: Db, id: number, issue: IssueLancement): Promise<void> {
   if (!ISSUE_LANCEMENT.test(issue)) throw new RefusReglage('valeur_invalide');
   await db.update(journalReglages).set({ motif: issue })
-    .where(sql`${journalReglages.id} = ${id} and ${journalReglages.cle} = ${CLE_LANCEMENT} and ${journalReglages.motif} = 'demande'`);
+    .where(sql`${journalReglages.id} = ${id} and ${journalReglages.cle} in (${CLE_LANCEMENT}, ${CLE_RELANCE_FIL}) and ${journalReglages.motif} = 'demande'`);
 }
 
 // --- Lectures de la page ---

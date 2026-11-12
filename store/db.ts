@@ -78,7 +78,7 @@ export async function exigerTables(sql: Requete, noms: string[]): Promise<void> 
 
 // Appelée après `verrouiller` : tout passage resté « en_cours » est mort (le verrou le prouve) et passe en échec.
 // `planifie` : lancé par le cron ou le déclencheur externe (jamais un lancement manuel forcé) ; voir requetePassagesPlanifies.
-// `comptes` : le marqueur posé dès l'ouverture (passage `manuels` : { manuels_seulement: 1 }), pour qu'un passage tué puis repris en `interrompu`
+// `comptes` : le marqueur posé dès l'ouverture (passage `manuels` : { manuels_seulement: 1 } ; `fil` : { fil_seulement: 1 }), pour qu'un passage tué puis repris en `interrompu`
 // porte encore sa nature ; la clôture réécrit les comptes complets.
 export async function demarrerPassage(db: Db, mode: ModePassage = 'ombre', planifie = false, comptes?: Record<string, number>): Promise<number> {
   return db.transaction(async (tx) => {
@@ -907,20 +907,28 @@ export function requeteDerniereFermeture(db: Pick<Db, 'select'>, flux: string | 
   )).orderBy(desc(alertes.id)).limit(1);
 }
 
-// Décisions réelles de la fenêtre (jamais un rejeu), une ligne par décision : le calcul agrège en code (quelques dizaines de lignes).
+// Lot L7a : une re-décision (`+fil:<n>`, relance du flux) remplace la décision d'origine du même message dans les COMPTEURS (canvas, disjoncteur) :
+// seule compte la plus récente décision non rejeu de chaque message (id croissant ; un rejeu ne remplace rien). La file et la chronologie gardent
+// tout l'historique. Sous-requête servie par l'index unique (message_gmail, version_routeur).
+export const decisionLaPlusRecente = sqlBrut`not exists (select 1 from ${decisions} as "d_plus_recente" where "d_plus_recente"."message_gmail" = ${decisions.messageGmail} and "d_plus_recente"."id" > ${decisions.id} and "d_plus_recente"."version_routeur" not like ${REJEU})`;
+
+// Décisions réelles de la fenêtre (jamais un rejeu, la plus récente de chaque message), une ligne par décision : le calcul agrège en code.
 export function requeteDecisionsDepuis(db: Pick<Db, 'select'>, depuis: Date, jusqua?: Date) {
   return db.select({
     route: decisions.route, codeMessage: decisions.codeMessage, motif: decisions.motif, intentionA: decisions.intentionA, intentionB: decisions.intentionB,
     tokensEntree: decisions.tokensEntree,
-  }).from(decisions).where(and(gte(decisions.decideLe, depuis), jusqua === undefined ? undefined : lt(decisions.decideLe, jusqua), not(like(decisions.versionRouteur, REJEU))));
+  }).from(decisions).where(and(gte(decisions.decideLe, depuis), jusqua === undefined ? undefined : lt(decisions.decideLe, jusqua), not(like(decisions.versionRouteur, REJEU)),
+    decisionLaPlusRecente));
 }
 
 // Passages clos ou en cours, hors rejeu (les comptes d'un rejeu portent `rejeu`) et hors passages `manuels` (compte `manuels_seulement`, posé à l'ouverture),
 // les plus récents d'abord. Un passage manuels ne lit ni ne décide aucun fil : il ne vaut ni passage du créneau (veille) ni passage sans échec
-// classifieur (disjoncteur), et doit rester hors de la fenêtre lue (PASSAGES_LUS) : le filtre est en SQL.
+// classifieur (disjoncteur), et doit rester hors de la fenêtre lue (PASSAGES_LUS) : le filtre est en SQL. Lot L7a : de même pour un passage `fil`
+// (compte `fil_seulement`, posé à l'ouverture), qui ne décide qu'un fil choisi par l'équipe.
 export function requetePassagesDepuis(db: Pick<Db, 'select'>, depuis: Date, limite: number) {
   return db.select({ id: passages.id, debut: passages.debut, statut: passages.statut, comptes: passages.comptes, erreur: passages.erreur }).from(passages)
-    .where(and(gte(passages.debut, depuis), sqlBrut`${passages.comptes}->>'rejeu' is null`, sqlBrut`${passages.comptes}->>'manuels_seulement' is null`)).orderBy(desc(passages.id)).limit(limite);
+    .where(and(gte(passages.debut, depuis), sqlBrut`${passages.comptes}->>'rejeu' is null`, sqlBrut`${passages.comptes}->>'manuels_seulement' is null`,
+      sqlBrut`${passages.comptes}->>'fil_seulement' is null`)).orderBy(desc(passages.id)).limit(limite);
 }
 
 // Récapitulatif d'un jour : lignes de statuts et de codes seulement, sur [debut, fin).
