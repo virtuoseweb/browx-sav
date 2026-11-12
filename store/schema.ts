@@ -3,7 +3,7 @@
 // des n° de commande, des routes, des motifs (codes), des dates et des états.
 import { sql } from 'drizzle-orm';
 import {
-  boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique,
+  boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import type { CodeAction, CodeMessage, EtatFil, Route } from '../core/route/types.ts';
 
@@ -195,6 +195,7 @@ export const brouillons = pgTable('brouillons', {
   filGmailCree: text('fil_gmail_cree'),
   creeLe: instant('cree_le').notNull().defaultNow(),
   supprimeLe: instant('supprime_le'),
+  modeleEmpreinte: text('modele_empreinte'), // empreinte du contenu du modèle rendu (lot L5a) ; null : rien de rendu, ou ligne d'avant 0013
 }, (t) => [
   check('brouillons_statut', sql`${t.statut} in (${liste(STATUTS_BROUILLON)})`),
   check('brouillons_detail_court', sql`char_length(${t.detail}) <= 200`),
@@ -212,6 +213,7 @@ export const ticketsSimules = pgTable('tickets_simules', {
   modele: text('modele'),
   pieces: integer('pieces').notNull().default(0),
   creeLe: instant('cree_le').notNull().defaultNow(),
+  modeleEmpreinte: text('modele_empreinte'), // empreinte du contenu du modèle rendu (lot L5a) ; null : rendu impossible, ou d'avant 0013
 });
 
 // Tickets Futurlog de test ouverts à la main par jobs/ticket-essai.ts, avec l'accord de Simon ticket par ticket : suivi de la
@@ -267,6 +269,9 @@ export const envois = pgTable('envois', {
   dossierId: integer('dossier_id').references(() => dossiers.id), // dossier de la décision (store/db.ts, requetePlanifierEnvoi)
   creeLe: instant('cree_le').notNull().defaultNow(),
   envoyeLe: instant('envoye_le'),
+  // Empreinte du contenu du modèle rendu pour l'envoi (sha256 du .md, fichier ou version en base, core/modeles.ts), posée avec `prevu`
+  // (lot L5a). null : ligne d'avant 0013, ou jamais tentée.
+  modeleEmpreinte: text('modele_empreinte'),
 }, (t) => [
   unique('envois_fil_code').on(t.filId, t.codeMessage),
   check('envois_statut', sql`${t.statut} in (${liste(STATUTS_ENVOI)})`),
@@ -295,6 +300,7 @@ export const tickets = pgTable('tickets', {
   dossierId: integer('dossier_id').references(() => dossiers.id), // dossier de la décision (store/db.ts, requeteReserverTicket)
   creeLe: instant('cree_le').notNull().defaultNow(),
   resultatLe: instant('resultat_le'),
+  modeleEmpreinte: text('modele_empreinte'), // empreinte du contenu du modèle F1 rendu (lot L5a) ; null : ligne d'avant 0013
 }, (t) => [
   unique('tickets_commande_code').on(t.commande, t.codeAction),
   index('tickets_dossier').on(t.dossierId),
@@ -367,3 +373,28 @@ export const etatsFuturlog = pgTable('etats_futurlog', {
   expeditions: jsonb('expeditions').$type<ExpeditionGardee[]>().notNull(),
   vuLe: instant('vu_le').notNull(),
 });
+
+// --- Modèles versionnés (docs/application.md §2, phase 7, lot L5a) ---
+// Copie de CODES_MODELE de core/modeles.ts (messages T1 à T9, tickets F1 à F5) ; un test vérifie la concordance.
+export const CODES_MODELE_BASE = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'F1', 'F2', 'F3', 'F4', 'F5'] as const;
+
+// Une version d'un modèle écrit par Brow.X : le .md entier (même format que le fichier de templates/), validé par le parseur de
+// core/modeles.ts avant toute écriture (store/modeles.ts). `contenu` : texte d'un modèle, jamais un texte de client ni une donnée
+// personnelle (le parseur refuse adresse, téléphone et n° de commande en dur). `auteur` : adresse de l'équipe connectée. Une seule
+// version active par code (index unique partiel) ; aucune version active pour un code = le fichier de templates/ fait foi.
+export const modelesVersions = pgTable('modeles_versions', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  code: text('code').notNull(),
+  contenu: text('contenu').notNull(),
+  empreinte: text('empreinte').notNull(), // sha256 du contenu (core/modeles.ts, empreinteModele)
+  auteur: text('auteur').notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  active: boolean('active').notNull().default(false),
+}, (t) => [
+  check('modeles_versions_code', sql`${t.code} in (${liste(CODES_MODELE_BASE)})`),
+  check('modeles_versions_auteur_court', sql`char_length(${t.auteur}) <= 200`),
+  check('modeles_versions_contenu_borne', sql`char_length(${t.contenu}) between 1 and 20000`),
+  check('modeles_versions_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
+  uniqueIndex('modeles_versions_une_active').on(t.code).where(sql`${t.active}`),
+  index('modeles_versions_code').on(t.code, t.id),
+]);

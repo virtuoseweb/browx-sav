@@ -638,8 +638,9 @@ export function requeteReporterEnvoi(db: Pick<Db, 'update'>, id: number) {
 }
 
 // Intention (C16) : `planifie` devient `prevu`, empreinte du corps écrite, AVANT l'appel ; rien si la ligne n'est plus `planifie`.
-export function requeteMarquerPrevu(db: Pick<Db, 'update'>, id: number, empreinte: string) {
-  return db.update(envois).set({ statut: 'prevu', empreinte }).where(and(eq(envois.id, id), eq(envois.statut, 'planifie'))).returning({ id: envois.id });
+// `modeleEmpreinte` (lot L5a) : empreinte du contenu du modèle rendu, posée dans le même UPDATE que l'intention.
+export function requeteMarquerPrevu(db: Pick<Db, 'update'>, id: number, empreinte: string, modeleEmpreinte?: string) {
+  return db.update(envois).set({ statut: 'prevu', empreinte, ...(modeleEmpreinte === undefined ? {} : { modeleEmpreinte }) }).where(and(eq(envois.id, id), eq(envois.statut, 'planifie'))).returning({ id: envois.id });
 }
 
 // Refus de Google certain avant tout envoi (429, limite de débit ou quota) : rien n'est parti, la ligne `prevu` redevient `planifie`
@@ -701,11 +702,12 @@ export function requeteDecisionsSansLigne(db: Pick<Db, 'select'>, passageId: num
 }
 
 // Ticket : une ligne `prevu` posée avant l'appel ; un ticket `echec` (refus sûr, rien créé) est repris, tout autre statut non.
+// `modeleEmpreinte` (lot L5a) : empreinte du contenu du F1 rendu, remplacée à la reprise.
 export function requeteReserverTicket(db: Pick<Db, 'insert'>, ligne: typeof tickets.$inferInsert) {
   const dossierId = dossierDeLaDecision(ligne.decisionId);
   return db.insert(tickets).values({ ...ligne, dossierId, statut: 'prevu' }).onConflictDoUpdate({
     target: [tickets.commande, tickets.codeAction],
-    set: { passageId: ligne.passageId, decisionId: ligne.decisionId, dossierId, statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, creeLe: sqlBrut`now()`, resultatLe: null },
+    set: { passageId: ligne.passageId, decisionId: ligne.decisionId, dossierId, statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, creeLe: sqlBrut`now()`, resultatLe: null, modeleEmpreinte: ligne.modeleEmpreinte ?? null },
     setWhere: eq(tickets.statut, 'echec'),
   }).returning({ id: tickets.id });
 }

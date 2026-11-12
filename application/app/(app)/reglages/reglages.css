@@ -17,6 +17,7 @@
 .rg-raison { color: var(--warning-deep); background: var(--warning-soft); border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); }
 .rg-message { margin: 0; border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); }
 .rg-form .bouton, .rg-cartes .marqueur { justify-self: start; }
+.rg-coupe { overflow-wrap: anywhere; } /* empreintes de modèle (64 caractères) au journal : jamais de débordement sur téléphone */
 
 @media (max-width: 600px) {
   .rg-flux, .rg-cartes { grid-template-columns: minmax(0, 1fr); }

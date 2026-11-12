@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  CODES_TICKET, DOSSIER_MODELES, ErreurModele, FICHIERS_TICKETS, LIEN_PORTAIL, attestationLivreNonRecu, fichierMessage, lirePiece,
-  rendreMessage, rendreTicket,
+  CODES_MODELE, CODES_TICKET, DOSSIER_MODELES, ErreurModele, FICHIERS_TICKETS, LIEN_PORTAIL, attestationLivreNonRecu, donneesPersonnelles,
+  empreinteModele, exemplesDuCode, fichierDuModele, fichierMessage, lireMd, lirePiece, rendreExemple, rendreMessage, rendreMessageDe, rendreTicket, rendreTicketDe,
+  validerModele,
 } from './modeles.ts';
 import type { CodeMessage } from './route/types.ts';
 
@@ -170,5 +171,105 @@ describe('tickets Futurlog F1 à F5', () => {
     assert.match(rendreTicket('F2', { ...vars, message_client: 'reçu [B] au lieu de {A}' }).corps, /reçu \[B\] au lieu de \{A\}/);
     assert.throws(() => rendreTicket('F2', { ...vars, message_client: 'x'.repeat(10_000) }), erreur('texte_trop_long', ['corps']));
     assert.throws(() => rendreTicket('F2', { ...vars, message_client: 'm', sku: 'L{1}' }), erreur('variable_invalide', ['sku']));
+  });
+});
+
+describe('contenu fourni (versions en base, lot L5a) : même parseur que le fichier', () => {
+  it('le contenu du fichier rendu par rendreMessageDe ou rendreTicketDe donne le même rendu, empreinte du contenu comprise', () => {
+    const v = { prenom: 'Camille', numero_commande: '#15400', transporteur: 'CPR_72A', colis: 1 };
+    for (const code of ['T1', 'T3', 'T7', 'T9'] as const) {
+      const md = lireMd(fichierMessage(code));
+      assert.deepEqual(rendreMessageDe(code, md, v), rendreMessage(code, v), code);
+      assert.equal(rendreMessage(code, v).empreinteModele, empreinteModele(md));
+    }
+    const vt = { numero_commande: '#15400', numero_suivi: 'S1', numero_ticket: '987654' };
+    for (const code of ['F1', 'F5'] as const) assert.deepEqual(rendreTicketDe(code, lireMd(FICHIERS_TICKETS[code]), vt), rendreTicket(code, vt), code);
+  });
+
+  it('un contenu modifié est rendu tel quel, avec sa propre empreinte ; le nom de fichier reste celui du code', () => {
+    const md = lireMd(fichierMessage('T1')).replace('Merci pour votre message.', 'Merci beaucoup pour votre message.');
+    const r = rendreMessageDe('T1', md, { prenom: 'Camille' });
+    assert.match(r.corps, /^Bonjour Camille,\n\nMerci beaucoup pour votre message\./);
+    assert.equal(r.fichier, fichierMessage('T1'));
+    assert.equal(r.empreinteModele, empreinteModele(md));
+    assert.notEqual(r.empreinteModele, rendreMessage('T1', { prenom: 'Camille' }).empreinteModele);
+  });
+
+  it('les gardes du parseur valent pour un contenu fourni : bloc absent ou double, résidu, variable inconnue', () => {
+    const md = lireMd(fichierMessage('T1'));
+    assert.throws(() => rendreMessageDe('T1', md.replaceAll('```', ''), { prenom: 'C' }), erreur('modele_illisible'));
+    assert.throws(() => rendreMessageDe('T1', `${md}\n\`\`\`\nautre\n\`\`\`\n`, { prenom: 'C' }), erreur('modele_illisible'));
+    assert.throws(() => rendreMessageDe('T1', md.replace('Merci', '[Merci]'), { prenom: 'C' }), erreur('modele_illisible', ['residu']));
+    assert.throws(() => rendreMessageDe('T1', md.replace('Merci', '{inconnue} Merci'), { prenom: 'C' }), erreur('variable_manquante', ['inconnue']));
+  });
+
+  it('donnée personnelle en dur dans le texte envoyé : refusée (adresse, téléphone, n° de commande), jamais dans les variables', () => {
+    const md = lireMd(fichierMessage('T1'));
+    const cas: [string, string][] = [
+      ['écrivez à cliente@exemple.test', 'adresse_email'], ['appelez le 06 12 34 56 78', 'telephone'], ['appelez le +33 6 12 34 56 78', 'telephone'],
+      ['votre commande #15400', 'numero_commande'], ['votre commande 15400', 'numero_commande'],
+    ];
+    for (const [ajout, nom] of cas) {
+      assert.throws(() => rendreMessageDe('T1', md.replace('Merci pour votre message.', `Merci, ${ajout}.`), { prenom: 'C' }), erreur('donnee_personnelle', [nom]), ajout);
+    }
+    // Objet aussi ; la prose du .md hors du texte envoyé n'est pas jugée (F1 cite « ex. 15356 » dans ses notes).
+    const t3 = lireMd(fichierMessage('T3'));
+    assert.throws(() => rendreMessageDe('T3', t3.replace('Objet : `Modalités', 'Objet : `Commande #15400 : modalités'), { numero_commande: '#15400' }), erreur('donnee_personnelle', ['numero_commande']));
+    assert.match(lireMd(FICHIERS_TICKETS.F1), /15356/);
+    assert.ok(rendreTicket('F1', { numero_commande: '#15400', numero_suivi: 'S1' }).corps.length > 0);
+    assert.deepEqual(donneesPersonnelles('Belle journée, 14 jours, 5,99 € et 2026'), []);
+  });
+
+  it('validerModele : les 14 fichiers actuels passent ; un contenu invalide, vide ou trop long est refusé ; T3 dans ses deux variantes', () => {
+    assert.equal(CODES_MODELE.length, 14);
+    for (const code of CODES_MODELE) assert.equal(validerModele(code, lireMd(fichierDuModele(code))), lireMd(fichierDuModele(code)), code);
+    assert.throws(() => validerModele('T1', ''), erreur('texte_trop_long', ['contenu']));
+    assert.throws(() => validerModele('T1', 'x'.repeat(20_001)), erreur('texte_trop_long', ['contenu']));
+    assert.throws(() => validerModele('F2', lireMd(FICHIERS_TICKETS.F2).replace('{sku}', '{sku_inconnu}')), erreur('variable_manquante', ['sku_inconnu']));
+    // T3 sans la phrase de variante : la variante avec n° passe, la variante sans n° est refusée.
+    const t3 = lireMd(fichierMessage('T3')).replace(/^Identique, sauf.*$/m, '');
+    assert.ok(rendreExemple('T3', t3).corps.includes('#10001'));
+    assert.throws(() => validerModele('T3', t3), erreur('modele_illisible'));
+  });
+});
+
+describe('validerModele, défauts de revue L5a : prose, variables permises par code, téléphones', () => {
+  it('une adresse e-mail ou un téléphone dans la prose du .md (hors du bloc envoyé) est refusé', () => {
+    const md = lireMd(fichierMessage('T1'));
+    assert.throws(() => validerModele('T1', `Note : cliente marie.dupont@exemple.test\n\n${md}`), erreur('donnee_personnelle', ['adresse_email']));
+    assert.throws(() => validerModele('T1', `Note : rappeler le 06 12 34 56 78\n\n${md}`), erreur('donnee_personnelle', ['telephone']));
+    // N° de commande dans la prose : non jugé (les fichiers T7, F1, F2 en citent en exemple ; à trancher par Simon).
+    assert.equal(validerModele('T1', `Note : exemple 15400\n\n${md}`).length > 0, true);
+  });
+
+  it('téléphones français courants refusés dans le texte envoyé ; dates, montants et n° de règle ne déclenchent rien', () => {
+    for (const tel of ['+33 (0)6 12 34 56 78', '0033 6 12 34 56 78', '6 12 34 56 78', '+33612345678', '06.12.34.56.78', '06-12-34-56-78']) {
+      assert.deepEqual(donneesPersonnelles(`appelez le ${tel} merci`).filter((n) => n === 'telephone'), ['telephone'], tel);
+    }
+    for (const texte of ['le 2026-11-10 à 14 h', '§10 question 40, R13 d', '5,99 € pour 2 articles', 'sous 14 jours ouvrés, 3 à 5 jours']) {
+      assert.deepEqual(donneesPersonnelles(texte).filter((n) => n === 'telephone'), [], texte);
+    }
+  });
+
+  it('variables permises par code : celles du fichier de référence ; une variable que le moteur ne fournit pas pour ce code est refusée', () => {
+    // T6 sert quand le n° manque : {numero_commande} y est refusé ; F2 n'a pas {date_livraison} (variable de F3).
+    const t6 = lireMd(fichierMessage('T6')).replace(/^```\n/m, '```\nVotre commande {numero_commande}.\n');
+    assert.throws(() => validerModele('T6', t6), erreur('variable_manquante', ['numero_commande']));
+    const f2 = lireMd(FICHIERS_TICKETS.F2).replace('{sku}', '{sku} {date_livraison}');
+    assert.throws(() => validerModele('F2', f2), erreur('variable_manquante', ['date_livraison']));
+    // L'aperçu rend avec les mêmes variables : #10001 n'apparaît pas pour T6.
+    assert.doesNotMatch(rendreExemple('T6', lireMd(fichierMessage('T6'))).corps, /#10001/);
+  });
+
+  it('exemples affichés : seulement les variables permises du code', () => {
+    assert.deepEqual(exemplesDuCode('T6'), [['lien_portail', LIEN_PORTAIL]]);
+    assert.deepEqual(exemplesDuCode('T1').map(([n]) => n), ['prenom', 'lien_portail']);
+    assert.deepEqual(exemplesDuCode('F1'), [['numero_commande', '#10001'], ['numero_suivi', 'SUIVI-EXEMPLE']]);
+    assert.ok(!exemplesDuCode('F2').some(([n]) => n === 'date_livraison'));
+  });
+
+  it('un {prenom} hors de la salutation est refusé : le prénom peut toujours manquer (R13 d)', () => {
+    const t1 = lireMd(fichierMessage('T1')).replace('Merci pour votre message.', 'Merci {prenom} pour votre message.');
+    assert.throws(() => validerModele('T1', t1), erreur('variable_manquante', ['prenom']));
   });
 });

@@ -1,11 +1,15 @@
 // Canvas des flux (docs/application.md §3 bis, docs/design.md §7 « Nœud du canvas ») : une bande par étape du routeur, dans l'ordre,
 // reliées par un rail ; dans chaque bande, les nœuds (condition, sortie, compteur), groupés par branche. Composant serveur, sans
-// bibliothèque : HTML et CSS. Les compteurs viennent de store/canvas.ts, la structure de core/route/graphe.ts.
+// bibliothèque : HTML et CSS. Les compteurs viennent de store/canvas.ts, la structure de core/route/graphe.ts. Lot L5a : chaque nœud de
+// sortie qui porte un code de message affiche son modèle (version active en base, ou fichier) et le mode de son flux, avec un lien vers
+// /modeles et /reglages ; rien ne s'édite dans le canvas lui-même.
 import Link from 'next/link';
 import type { Noeud, SortieGraphe } from '../../core/route/graphe.ts';
 import { cleDeSortie } from '../../core/route/graphe.ts';
 import { MESSAGES_BLOQUES } from '../../core/route/types.ts';
 import type { Compteurs } from '../../store/canvas.ts';
+import { fluxDeDecision } from '../../store/db.ts';
+import type { ModeleEffectif } from '../../store/modeles.ts';
 import { Marqueur } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
 import { filtreDuNoeud, libelleSortie, lienFile } from '../lib/canvas.ts';
@@ -41,7 +45,40 @@ function Sortie({ s }: { s: SortieGraphe }) {
   );
 }
 
-function NoeudCarte({ n, c, periode }: { n: Noeud; c: Compteurs; periode: PeriodeCanvas }) {
+// Modèles et modes affichés sur les nœuds de sortie : version active de chaque code, mode effectif de chaque flux (null : illisible).
+export interface Configuration {
+  modeles: ReadonlyMap<string, ModeleEffectif>;
+  modes: Readonly<Record<string, string | null>>;
+}
+const FAMILLE_MODE: Record<string, Famille> = { ombre: 'etat-ombre', brouillon: 'etat-brouillon', envoi: 'etat-envoi' };
+
+function ModelesDuNoeud({ n, cfg }: { n: Noeud; cfg: Configuration }) {
+  const codes = [...new Map(n.sorties.filter((s) => s.code !== null).map((s) => [s.code!, s])).values()];
+  if (codes.length === 0) return null;
+  return (
+    <ul className="canvas-modeles">
+      {codes.map((s) => {
+        const m = cfg.modeles.get(s.code!);
+        const flux = fluxDeDecision({ route: s.route, codeMessage: s.code });
+        const mode = flux === null ? undefined : cfg.modes[flux];
+        return (
+          <li key={s.code} className="canvas-modele" data-modele={s.code}>
+            <Link className="canvas-lien caption" href={`/modeles/${s.code}`}>
+              modèle <span className="code">{s.code}</span> · {m?.version ? `version ${m.version.rang}` : 'fichier'}
+            </Link>
+            {flux !== null && (
+              <Link className="canvas-lien caption" href="/reglages" data-flux={flux}>
+                <span className="code">{flux}</span> <Marqueur famille={mode === null || mode === undefined ? 'etat-echec' : FAMILLE_MODE[mode] ?? 'etat-ombre'}>{mode ?? 'illisible'}</Marqueur>
+              </Link>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function NoeudCarte({ n, c, periode, cfg }: { n: Noeud; c: Compteurs; periode: PeriodeCanvas; cfg: Configuration }) {
   const total = c.parNoeud.get(n.id) ?? 0;
   const filtre = filtreDuNoeud(n);
   const motifs = [...new Set(n.sorties.map((s) => s.motif))];
@@ -65,6 +102,7 @@ function NoeudCarte({ n, c, periode }: { n: Noeud; c: Compteurs; periode: Period
       ) : (
         <SortiesMultiples n={n} c={c} periode={periode} parMotif={motifs.length > 1} />
       )}
+      <ModelesDuNoeud n={n} cfg={cfg} />
       {n.aussi !== undefined && <span className="caption secondaire">Aussi : {n.aussi}</span>}
       {n.gardeFou !== undefined && (
         <span className="canvas-garde"><Marqueur famille="etat-clos">garde-fou · {LIBELLE_GARDE[n.gardeFou]}</Marqueur><span className="caption secondaire">non éditable</span></span>
@@ -115,7 +153,7 @@ function Communs({ etapeId, noeuds, c, periode }: { etapeId: string; noeuds: rea
   );
 }
 
-export function Canvas({ etapes, c, periode, vue }: { etapes: EtapeVue[]; c: Compteurs; periode: PeriodeCanvas; vue: Vue }) {
+export function Canvas({ etapes, c, periode, vue, cfg }: { etapes: EtapeVue[]; c: Compteurs; periode: PeriodeCanvas; vue: Vue; cfg: Configuration }) {
   // Décisions sorties à chaque étape, puis à cette étape ou plus loin : une étape est atteinte si des décisions sortent à elle ou après,
   // l'arête vers la suivante est parcourue si des décisions sortent après (docs/design.md §7 : arête parcourue en encre).
   const totaux = etapes.map(({ noeuds, communs }) => [...noeuds, ...communs].reduce((a, n) => a + (c.parNoeud.get(n.id) ?? 0), 0));
@@ -153,7 +191,7 @@ export function Canvas({ etapes, c, periode, vue }: { etapes: EtapeVue[]; c: Com
               {[...groupes].map(([branche, ns]) => (
                 <div key={branche || 'tronc'} className="canvas-groupe">
                   {branche !== '' && <span className="caption-mono secondaire">{LIBELLE_BRANCHE[branche as NonNullable<Noeud['branche']>]}</span>}
-                  <ul className="canvas-noeuds">{ns.map((n) => <NoeudCarte key={n.id} n={n} c={c} periode={periode} />)}</ul>
+                  <ul className="canvas-noeuds">{ns.map((n) => <NoeudCarte key={n.id} n={n} c={c} periode={periode} cfg={cfg} />)}</ul>
                 </div>
               ))}
               {communs.length > 0 && <ul className="canvas-noeuds"><Communs etapeId={etape.id} noeuds={communs} c={c} periode={periode} /></ul>}

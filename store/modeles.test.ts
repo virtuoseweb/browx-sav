@@ -1,0 +1,396 @@
+// Modèles versionnés (lot L5a) : écriture (refus avant la base, transaction et journal), source du moteur (base, sinon fichier, jamais un
+// repli), empreinte de configuration de la version du routeur, migration 0013. Aucune base vive ici : requêtes lues en SQL, fausses
+// transactions ; l'unicité de la version active, l'atomicité et le verrou sont joués sur une base locale jetable, hors suite.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+import { CODES_MODELE, ErreurModele, FICHIERS_TICKETS, empreinteModele, fichierMessage, lireMd, rendreMessage } from '../core/modeles.ts';
+import type { CodeModele } from '../core/modeles.ts';
+import type { Sortie } from '../core/route/types.ts';
+import type { FilGmail } from '../connectors/gmail.ts';
+import { creerApresDecision } from '../jobs/brouillons.ts';
+import type { DepotBrouillons } from '../jobs/brouillons.ts';
+import { creerEcriture } from '../jobs/actions.ts';
+import type { DepotEcriture, OutilsEcriture } from '../jobs/actions.ts';
+import { versionDuRouteur } from '../jobs/passage.ts';
+import type { ContexteDecision } from '../jobs/passage.ts';
+import { hacherDemandeur, reglagesDeLignes } from './db.ts';
+import type { Db } from './db.ts';
+import {
+  MOTIF_ENREGISTREMENT, MOTIF_RETOUR_FICHIER, RefusModele, configurationEnTexte, contenuActif, empreinteConfiguration, enregistrerModele,
+  motifRetour, requeteHistorique, requeteVersionActive, revenirAuFichier, revenirAVersion,
+} from './modeles.ts';
+import { CODES_MODELE_BASE } from './schema.ts';
+
+process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
+
+// postgres() est paresseux : aucune socket ne s'ouvre sans requête.
+const db = drizzle({ client: postgres('postgres://x@127.0.0.1:1/x') });
+const sansBase = new Proxy({}, { get: () => () => { throw new Error('la base ne doit pas être touchée'); } }) as unknown as Db;
+const refus = (code: string, detail?: string) => (e: unknown) => e instanceof RefusModele && e.code === code && (detail === undefined || e.detail === detail);
+
+const T1 = lireMd(fichierMessage('T1'));
+const T1_MODIFIE = T1.replace('Merci pour votre message.', 'Merci beaucoup pour votre message.');
+
+// Fausse base : `active` est la version active relue (null = aucune) ; select lit cette ligne, update et insert sont notés dans l'ordre.
+function baseFactice(active: { id: number; contenu: string } | null, versions: { id: number; code: string; contenu: string }[] = []) {
+  const ecritures: string[] = [];
+  const ligneActive = active === null ? [] : [{ id: active.id, contenu: active.contenu, empreinte: empreinteModele(active.contenu) }];
+  const chaine = (lignes: unknown[]) => ({ from: () => ({ where: () => ({ limit: async () => lignes }) }) });
+  const tx = {
+    execute: async () => {
+      ecritures.push('verrou');
+      return [];
+    },
+    select: () => chaine(ligneActive),
+    update: () => ({ set: (v: unknown) => ({ where: async () => void ecritures.push(`update:${JSON.stringify(v)}`) }) }),
+    insert: () => ({
+      values: (v: Record<string, unknown>) => {
+        ecritures.push(`insert:${JSON.stringify({ ...v, contenu: v.contenu === undefined ? undefined : empreinteModele(String(v.contenu)) })}`);
+        return Object.assign(Promise.resolve([]), { returning: async () => [{ id: 42 }] });
+      },
+    }),
+  };
+  const base = {
+    transaction: async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
+    select: () => chaine(versions),
+  } as unknown as Db;
+  return { base, ecritures };
+}
+
+describe('modèles versionnés : codes et migration 0013', () => {
+  it('les codes de la table sont ceux du parseur (T1 à T9, F1 à F5)', () => {
+    assert.deepEqual([...CODES_MODELE_BASE], [...CODES_MODELE]);
+  });
+
+  it('0013 additive : une table, une colonne nullable modele_empreinte sur brouillons, envois, tickets et tickets_simules, deux index ; une seule active par code', () => {
+    const sql = readFileSync(new URL('./migrations/0013_modeles_versions.sql', import.meta.url), 'utf8');
+    const ordres = sql.split('--> statement-breakpoint').map((o) => o.trim().split(/\s+/).slice(0, 4).join(' '));
+    assert.deepEqual(ordres, [
+      'CREATE TABLE "modeles_versions" (', 'ALTER TABLE "brouillons" ADD', 'ALTER TABLE "envois" ADD', 'ALTER TABLE "tickets" ADD', 'ALTER TABLE "tickets_simules" ADD',
+      'CREATE UNIQUE INDEX "modeles_versions_une_active"', 'CREATE INDEX "modeles_versions_code" ON',
+    ]);
+    for (const t of ['brouillons', 'envois', 'tickets', 'tickets_simules']) assert.match(sql, new RegExp(`ALTER TABLE "${t}" ADD COLUMN "modele_empreinte" text;`));
+    assert.match(sql, /CREATE UNIQUE INDEX "modeles_versions_une_active" ON "modeles_versions" USING btree \("code"\) WHERE "modeles_versions"\."active";/);
+    assert.doesNotMatch(sql, /\b(DROP|DELETE|UPDATE|RENAME)\b/);
+    assert.deepEqual([...sql.matchAll(/^\t"([a-z_]+)" /gm)].map((m) => m[1]), ['id', 'code', 'contenu', 'empreinte', 'auteur', 'cree_le', 'active']);
+    for (const c of CODES_MODELE) assert.ok(sql.includes(`'${c}'`), c);
+  });
+
+  it('lectures : version active par code exact, historique le plus récent d\'abord', () => {
+    const a = requeteVersionActive(db, 'T3').toSQL();
+    assert.match(a.sql, /where \("modeles_versions"\."code" = \$1 and "modeles_versions"\."active" = \$2\) limit \$3$/);
+    assert.deepEqual(a.params, ['T3', true, 1]);
+    const h = requeteHistorique(db, 'F1', 20).toSQL();
+    assert.match(h.sql, /where "modeles_versions"\."code" = \$1 order by "modeles_versions"\."id" desc limit \$2$/);
+  });
+});
+
+describe('enregistrer une version : validée par le parseur avant la base, puis transaction et journal', () => {
+  it('refus avant toute base : code inconnu, auteur illisible, contenu que le parseur refuse (détail lisible : code et noms)', async () => {
+    const d = { auteur: 'equipe@exemple.test', code: 'T1', contenu: T1_MODIFIE, attendue: empreinteModele(T1) };
+    await assert.rejects(enregistrerModele(sansBase, { ...d, code: 'T10' }), refus('code_inconnu'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, code: 'modele_T1' }), refus('code_inconnu'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, auteur: 'pas une adresse' }), refus('auteur_invalide'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, contenu: T1.replace('Merci', '{remise} Merci') }), refus('modele_invalide', 'variable_manquante:remise'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, contenu: T1.replace('Merci', 'Écrivez à cliente@exemple.test. Merci') }), refus('modele_invalide', 'donnee_personnelle:adresse_email'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, contenu: T1.replace('Merci', 'Commande #15400. Merci') }), refus('modele_invalide', 'donnee_personnelle:numero_commande'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, contenu: T1.replaceAll('```', '') }), refus('modele_invalide', 'modele_illisible:client-colisee-en-attente.fr.md'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, contenu: '' }), refus('modele_invalide', 'texte_trop_long:contenu'));
+  });
+
+  it('première version d\'un code : verrou, nouvelle version active, journal modele_<code> avec avant = empreinte du fichier, après = la nouvelle', async () => {
+    const { base, ecritures } = baseFactice(null);
+    const r = await enregistrerModele(base, { auteur: ' Equipe@Exemple.test ', code: 'T1', contenu: T1_MODIFIE.replaceAll('\n', '\r\n'), attendue: empreinteModele(T1) });
+    assert.deepEqual(r, { issue: 'change', id: 42, avant: empreinteModele(T1), apres: empreinteModele(T1_MODIFIE) });
+    assert.deepEqual(ecritures, [
+      'verrou',
+      `insert:${JSON.stringify({ code: 'T1', contenu: empreinteModele(T1_MODIFIE), empreinte: empreinteModele(T1_MODIFIE), auteur: 'equipe@exemple.test', active: true })}`,
+      `insert:${JSON.stringify({ auteur: 'equipe@exemple.test', cle: 'modele_T1', avant: empreinteModele(T1), apres: empreinteModele(T1_MODIFIE), motif: MOTIF_ENREGISTREMENT })}`,
+    ]);
+  });
+
+  it('une version active existe : elle est désactivée avant l\'insertion de la nouvelle ; contenu identique à l\'effectif : rien n\'est écrit', async () => {
+    const { base, ecritures } = baseFactice({ id: 7, contenu: T1_MODIFIE });
+    await enregistrerModele(base, { auteur: 'equipe@exemple.test', code: 'T1', contenu: T1, attendue: empreinteModele(T1_MODIFIE) });
+    assert.equal(ecritures[1], 'update:{"active":false}');
+    assert.match(ecritures[2]!, /^insert:\{"code":"T1"/);
+    assert.match(ecritures[3]!, new RegExp(`"avant":"${empreinteModele(T1_MODIFIE)}","apres":"${empreinteModele(T1)}"`));
+    const meme = baseFactice({ id: 7, contenu: T1_MODIFIE });
+    assert.deepEqual(await enregistrerModele(meme.base, { auteur: 'equipe@exemple.test', code: 'T1', contenu: T1_MODIFIE, attendue: empreinteModele(T1_MODIFIE) }), { issue: 'inchange' });
+    assert.deepEqual(meme.ecritures, ['verrou']);
+    const fichier = baseFactice(null);
+    assert.deepEqual(await enregistrerModele(fichier.base, { auteur: 'equipe@exemple.test', code: 'T1', contenu: T1, attendue: empreinteModele(T1) }), { issue: 'inchange' });
+  });
+
+  it('retour à une version : nouvelle version au même contenu, motif retour_version_<id> ; version d\'un autre code ou inconnue : refus', async () => {
+    const { base, ecritures } = baseFactice({ id: 9, contenu: T1 }, [{ id: 3, code: 'T1', contenu: T1_MODIFIE }]);
+    assert.equal((await revenirAVersion(base, { auteur: 'equipe@exemple.test', code: 'T1', id: 3, attendue: empreinteModele(T1) })).issue, 'change');
+    assert.match(ecritures.at(-1)!, new RegExp(`"motif":"${motifRetour(3)}"`));
+    assert.match(ecritures.at(-2)!, new RegExp(`"empreinte":"${empreinteModele(T1_MODIFIE)}"`));
+    await assert.rejects(revenirAVersion(baseFactice(null, []).base, { auteur: 'equipe@exemple.test', code: 'T1', id: 4, attendue: empreinteModele(T1) }), refus('version_inconnue'));
+  });
+
+  it('retour au fichier : la version active est désactivée (aucune copie en base), journalisé ; aucune active : rien n\'est écrit', async () => {
+    // Même une copie en base identique au fichier est désactivée : le fichier refait foi, une correction future par Git atteint les clientes.
+    for (const contenu of [T1_MODIFIE, T1]) {
+      const f = baseFactice({ id: 9, contenu });
+      assert.deepEqual(await revenirAuFichier(f.base, { auteur: 'equipe@exemple.test', code: 'T1', attendue: empreinteModele(contenu) }),
+        { issue: 'fichier', avant: empreinteModele(contenu), apres: empreinteModele(T1) });
+      assert.deepEqual(f.ecritures, [
+        'verrou', 'update:{"active":false}',
+        `insert:${JSON.stringify({ auteur: 'equipe@exemple.test', cle: 'modele_T1', avant: empreinteModele(contenu), apres: empreinteModele(T1), motif: MOTIF_RETOUR_FICHIER })}`,
+      ]);
+    }
+    const sans = baseFactice(null);
+    assert.deepEqual(await revenirAuFichier(sans.base, { auteur: 'equipe@exemple.test', code: 'T1', attendue: empreinteModele(T1) }), { issue: 'inchange' });
+    assert.deepEqual(sans.ecritures, ['verrou']);
+  });
+
+  it('conflit : la version effective a changé depuis l\'ouverture de la page (empreinte attendue différente ou absente) : refus, rien n\'est écrit', async () => {
+    // B a ouvert la page sur le fichier ; A a enregistré T1_MODIFIE depuis ; B enregistre : refusé, la version de A reste active.
+    const b = baseFactice({ id: 7, contenu: T1_MODIFIE });
+    await assert.rejects(enregistrerModele(b.base, { auteur: 'b@exemple.test', code: 'T1', contenu: `${T1}\nAjout de B.\n`, attendue: empreinteModele(T1) }), refus('version_changee'));
+    assert.deepEqual(b.ecritures, ['verrou']);
+    // Contenu identique à l'active mais page périmée : le conflit passe avant « inchange ».
+    await assert.rejects(enregistrerModele(baseFactice({ id: 7, contenu: T1_MODIFIE }).base, { auteur: 'b@exemple.test', code: 'T1', contenu: T1_MODIFIE, attendue: empreinteModele(T1) }), refus('version_changee'));
+    const r = baseFactice({ id: 7, contenu: T1_MODIFIE }, [{ id: 3, code: 'T1', contenu: T1 }]);
+    await assert.rejects(revenirAVersion(r.base, { auteur: 'b@exemple.test', code: 'T1', id: 3, attendue: empreinteModele(T1) }), refus('version_changee'));
+    await assert.rejects(revenirAuFichier(r.base, { auteur: 'b@exemple.test', code: 'T1', attendue: empreinteModele(T1) }), refus('version_changee'));
+    assert.deepEqual(r.ecritures, ['verrou', 'verrou']);
+    // Empreinte absente ou mal formée (formulaire ancien) : refus avant la base.
+    for (const attendue of ['', 'abc']) {
+      await assert.rejects(enregistrerModele(sansBase, { auteur: 'b@exemple.test', code: 'T1', contenu: T1_MODIFIE, attendue }), refus('version_changee'));
+    }
+  });
+
+  it('donnée personnelle dans la prose du .md (hors du bloc) : refus avant la base, rien n\'est gardé en historique', async () => {
+    const d = { auteur: 'equipe@exemple.test', code: 'T1', attendue: empreinteModele(T1) };
+    await assert.rejects(enregistrerModele(sansBase, { ...d, contenu: `Note : cliente marie.dupont@exemple.test\n\n${T1}` }), refus('modele_invalide', 'donnee_personnelle:adresse_email'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, contenu: `Note : 0033 6 12 34 56 78\n\n${T1}` }), refus('modele_invalide', 'donnee_personnelle:telephone'));
+  });
+});
+
+// --- Source du moteur : la version active en base au moment du rendu, sinon le fichier ; jamais un repli ---
+
+const baseLecture = (lignes: { contenu: string; empreinte: string; id: number }[] | Error) => ({
+  select: () => ({ from: () => ({ where: () => ({ limit: async () => { if (lignes instanceof Error) throw lignes; return lignes; } }) }) }),
+}) as unknown as Db;
+
+describe('contenu actif : base, sinon fichier', () => {
+  it('version active en base : son contenu ; aucune : le fichier ; lecture en échec : l\'erreur, jamais le fichier', async () => {
+    assert.equal(await contenuActif(baseLecture([{ id: 1, contenu: T1_MODIFIE, empreinte: 'e' }]), 'T1'), T1_MODIFIE);
+    assert.equal(await contenuActif(baseLecture([]), 'T1'), T1);
+    assert.equal(await contenuActif(baseLecture([]), 'F1'), lireMd(FICHIERS_TICKETS.F1));
+    await assert.rejects(contenuActif(baseLecture(new Error('base coupée')), 'T1'), /base coupée/);
+  });
+});
+
+const FIL: FilGmail = {
+  id: 'f1',
+  messages: [{
+    id: 'm1', labelIds: ['INBOX'], date: Date.parse('2026-11-10T07:00:00Z'), entetes: { 'message-id': '<m1@exemple.test>' },
+    de: { nom: 'Cliente', adresse: 'cliente@exemple.test' }, repondreA: null, a: [], objet: 'Ma commande', texte: 'Bonjour, où est ma commande ?', piecesJointes: false,
+  }],
+};
+const sortieT6 = (): Sortie => ({
+  route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', modele: 'x', codeMessage: 'T6', actions: [], urgente: false, motif: 'm', regle: 'r',
+  prenom: null, variante: null, envoiAuPlusTot: '2026-11-10T09:30:00.000Z',
+  diagnostic: { etape: 'x', sansClassifieur: false, numerosStricts: [], numeroRetenu: null, numeroFaible: false, familles: [], signaux: [], identiteConfirmee: null },
+});
+const contexte = (mode: 'brouillon' | 'envoi'): ContexteDecision => ({
+  passageId: 1, mode, filId: 'f1', messageGmail: 'm1', decisionId: 10, rejeu: false, demandeurHache: hacherDemandeur('cliente@exemple.test'),
+  entree: null, sortie: sortieT6(), commande: null, expeditions: [],
+});
+const T6 = lireMd(fichierMessage('T6'));
+const T6_BASE = T6.replace(/^(Bonjour,?)$/m, '$1\n\nVersion de Brow.X en base.');
+const T6_INVALIDE = T6.replace(/^(Bonjour,?)$/m, '$1\n\n[à compléter]');
+const source = (contenus: Partial<Record<CodeModele, string | Error>>) => async (code: CodeModele): Promise<string> => {
+  const c = contenus[code];
+  if (c instanceof Error) throw c;
+  return c ?? lireMd(code.startsWith('F') ? FICHIERS_TICKETS[code as 'F1'] : fichierMessage(code as 'T1'));
+};
+
+describe('mode brouillon : le contenu actif est rendu, une version invalide n\'est jamais remplacée par le fichier', () => {
+  function brouillons(modeles?: ReturnType<typeof source>) {
+    const lignes: Record<string, unknown>[] = [];
+    const textes: string[] = [];
+    const depot: DepotBrouillons = {
+      ajouterBrouillon: async (l) => lignes.push({ ...l }),
+      majBrouillon: async (id, maj) => void Object.assign(lignes[id - 1]!, maj),
+      ticketSimule: async () => {},
+    };
+    const apres = creerApresDecision({
+      depot, journal: () => {}, modeles,
+      outils: { lireFil: async () => FIL, creer: async (d) => (textes.push(d.texte), { id: 'd1', threadId: 'f1' }) },
+    });
+    return { apres, lignes, textes };
+  }
+
+  it('version en base : son texte part au brouillon ; sans source (fichiers) : le texte du fichier', async () => {
+    assert.ok(T6_BASE.includes('Version de Brow.X en base.'));
+    const b = brouillons(source({ T6: T6_BASE }));
+    await b.apres(contexte('brouillon'));
+    assert.match(b.textes[0]!, /Version de Brow\.X en base\./);
+    // La ligne du brouillon garde l'empreinte du contenu rendu (une version changée en cours de passage reste traçable).
+    assert.equal(b.lignes[0]!.modeleEmpreinte, empreinteModele(T6_BASE));
+    const f = brouillons();
+    await f.apres(contexte('brouillon'));
+    assert.doesNotMatch(f.textes[0]!, /Version de Brow\.X en base\./);
+    assert.ok(f.textes[0]!.includes(rendreMessage('T6', {}).corps));
+    assert.equal(f.lignes[0]!.modeleEmpreinte, empreinteModele(T6));
+  });
+
+  it('ticket simulé : l\'empreinte du modèle rendu est gardée ; rendu impossible : null', async () => {
+    const simules: Record<string, unknown>[] = [];
+    const depot: DepotBrouillons = { ajouterBrouillon: async () => 1, majBrouillon: async () => {}, ticketSimule: async (l) => void simules.push({ ...l }) };
+    const F1_BASE = lireMd(FICHIERS_TICKETS.F1).replace('| Sujet | `', '| Sujet | `Brow.X : ');
+    const apres = creerApresDecision({ depot, journal: () => {}, modeles: source({ F1: F1_BASE }), outils: { lireFil: async () => FIL, creer: async () => ({ id: 'd', threadId: 'f1' }) } });
+    const c = contexte('brouillon');
+    const colis = [{ numeroSuivi: 'S1', transporteur: 'CPR_X' }];
+    const ctx = { ...c, sortie: { ...c.sortie, codeMessage: null, actions: ['F1', 'F2'] }, expeditions: [{ colis }] } as unknown as ContexteDecision;
+    ctx.sortie.diagnostic.numeroRetenu = '#15400';
+    await apres(ctx);
+    assert.deepEqual(simules.map((l) => [l.codeAction, l.modeleEmpreinte]), [['F1', empreinteModele(F1_BASE)], ['F2', null]]);
+  });
+
+  it('version en base invalide : ligne en erreur (modele_illisible:residu), aucun brouillon ; lecture en échec : l\'erreur remonte', async () => {
+    const b = brouillons(source({ T6: T6_INVALIDE }));
+    await b.apres(contexte('brouillon'));
+    assert.deepEqual(b.textes, []);
+    assert.deepEqual([b.lignes[0]!.statut, b.lignes[0]!.detail], ['erreur', 'modele_illisible:residu']);
+    const c = brouillons(source({ T6: new Error('base coupée') }));
+    await assert.rejects(c.apres(contexte('brouillon')), /base coupée/);
+    assert.deepEqual(c.textes, []);
+  });
+});
+
+describe('mode envoi : planification et envoi rendent le contenu actif à l\'instant, empreinte du modèle gardée avec prevu', () => {
+  function envoi(modeles: ReturnType<typeof source> | undefined) {
+    const lignes: Record<string, unknown>[] = [];
+    const exceptions: string[] = [];
+    const envoyes: string[] = [];
+    const tickets: Record<string, unknown>[] = [];
+    const depot = {
+      async planifier(l: Record<string, unknown>) {
+        lignes.push({ ...l, id: lignes.length + 1, statut: 'planifie', route: 'modele_brow_x', actions: [], variante: null, prenomPresent: false, reports: 0 });
+        return lignes.length;
+      },
+      dus: async () => lignes.filter((l) => l.statut === 'planifie'),
+      reglages: async (flux: string) => reglagesDeLignes(flux, [{ cle: 'envoi_actif', valeur: 'oui' }, { cle: 'mode_flux_4', valeur: 'envoi' }]),
+      nosDuFil: async () => ({ messageIds: [], gmailIds: [] }),
+      reserverTicket: async (l: Record<string, unknown>) => (tickets.push({ ...l }), tickets.length),
+      issueTicket: async () => {},
+      async marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string) {
+        Object.assign(lignes[id - 1]!, { statut: 'prevu', empreinte, modeleEmpreinte });
+        return true;
+      },
+      issue: async (id: number, issue: Record<string, unknown>) => void Object.assign(lignes[id - 1]!, issue),
+      exception: async (e: { motif: string }) => void exceptions.push(e.motif),
+      annulerEtException: async (id: number, detail: string, e: { motif: string }) => {
+        Object.assign(lignes[id - 1]!, { statut: 'annule', detail });
+        exceptions.push(e.motif);
+      },
+    } as unknown as DepotEcriture;
+    const outils: OutilsEcriture = {
+      lireFil: async () => FIL, prenom: async () => null, creerTicket: async () => ({ ticket: '1', logId: null }),
+      envoyer: async (d) => (envoyes.push(d.texte), { id: 'g1', threadId: 'f1' }), horloge: () => new Date('2026-11-10T10:00:00Z'), attendre: async () => {},
+    };
+    return { e: creerEcriture({ depot, outils, boite: 'sav@boite.test', plafond: 60, passageMode: 'envoi', journal: () => {}, modeles }), lignes, exceptions, envoyes, tickets };
+  }
+
+  it('ticket F1 réel : la réservation porte l\'empreinte du contenu F1 rendu (base ou fichier)', async () => {
+    const F1_BASE = lireMd(FICHIERS_TICKETS.F1).replace('| Sujet | `', '| Sujet | `Brow.X : ');
+    const w = envoi(source({ F1: F1_BASE }));
+    const c = contexte('envoi');
+    const ctx = { ...c, sortie: { ...c.sortie, actions: ['F1'] }, expeditions: [{ colis: [{ numeroSuivi: 'S1', transporteur: 'CPR_X' }] }] } as unknown as ContexteDecision;
+    ctx.sortie.diagnostic.numeroRetenu = '#15400';
+    await w.e.apresDecision(ctx);
+    assert.deepEqual(w.tickets.map((t) => [t.codeAction, t.modeleEmpreinte]), [['F1', empreinteModele(F1_BASE)]]);
+  });
+
+  it('version en base enregistrée après la décision : le texte actif à l\'envoi part, son empreinte est posée avec prevu', async () => {
+    const actifs: Partial<Record<CodeModele, string>> = {};
+    const w = envoi(source(actifs));
+    await w.e.apresDecision(contexte('envoi'));
+    assert.equal(w.lignes[0]!.statut, 'planifie');
+    actifs.T6 = T6_BASE; // Brow.X enregistre une version entre la décision et l'envoi
+    await w.e.executerDus();
+    assert.equal(w.envoyes.length, 1);
+    assert.match(w.envoyes[0]!, /Version de Brow\.X en base\./);
+    assert.equal(w.lignes[0]!.modeleEmpreinte, empreinteModele(T6_BASE));
+    assert.notEqual(w.lignes[0]!.modeleEmpreinte, empreinteModele(T6));
+  });
+
+  it('version en base invalide à la décision : jamais planifiée (envoi_non_planifie_rendu) ; à l\'envoi : annulée avec exception, rien ne part', async () => {
+    const a = envoi(source({ T6: T6_INVALIDE }));
+    await a.e.apresDecision(contexte('envoi'));
+    assert.deepEqual([a.lignes, a.exceptions], [[], ['envoi_non_planifie_rendu']]);
+    const actifs: Partial<Record<CodeModele, string>> = {};
+    const b = envoi(source(actifs));
+    await b.e.apresDecision(contexte('envoi'));
+    actifs.T6 = T6_INVALIDE;
+    await b.e.executerDus();
+    assert.deepEqual(b.envoyes, []);
+    assert.deepEqual([b.lignes[0]!.statut, b.lignes[0]!.detail], ['annule', 'rendu:modele_illisible:residu']);
+    assert.deepEqual(b.exceptions, ['envoi_annule_rendu:modele_illisible:residu']);
+  });
+
+  it('lecture en base en échec à l\'envoi : l\'erreur remonte, rien ne part, la ligne reste planifie (jamais le fichier)', async () => {
+    const actifs: Partial<Record<CodeModele, string | Error>> = {};
+    const w = envoi(source(actifs));
+    await w.e.apresDecision(contexte('envoi'));
+    actifs.T6 = new Error('base coupée');
+    await assert.rejects(w.e.executerDus(), /base coupée/);
+    assert.deepEqual([w.envoyes, w.lignes[0]!.statut], [[], 'planifie']);
+  });
+
+  it('branchement réel : jobs/brouillons.ts et jobs/actions.ts passent la source en base (sourceModelesReelle) à leur exécuteur', () => {
+    const b = readFileSync(new URL('../jobs/brouillons.ts', import.meta.url), 'utf8');
+    assert.match(b, /return creerApresDecision\(\{\n\s+depot: depotReel\(db\), journal, modeles: sourceModelesReelle\(db\),/);
+    const a = readFileSync(new URL('../jobs/actions.ts', import.meta.url), 'utf8');
+    assert.match(a, /return creerEcriture\(\{\n\s+depot: depotReel\(db, passage\.passageId, passage\.versionRouteur\),[^\n]*\n\s+modeles: sourceModelesReelle\(db\),/);
+    assert.match(a, /requeteMarquerPrevu\(db, id, empreinte, modeleEmpreinte\)/);
+  });
+});
+
+describe('version du routeur : modèles effectifs et réglages de mode compris', () => {
+  const modeles = (e: string): [string, string][] => CODES_MODELE.map((c) => [c, c === 'T1' ? e : `e-${c}`]);
+  const modes: [string, string][] = [['mode_flux_1', ''], ['mode_flux_2', 'envoi']];
+
+  it('un modèle ou un mode changé change l\'empreinte, donc la version ; l\'ordre ne compte pas', () => {
+    const a = configurationEnTexte(modeles('a'), modes);
+    assert.equal(configurationEnTexte([...modeles('a')].reverse(), [...modes].reverse()), a);
+    assert.notEqual(configurationEnTexte(modeles('b'), modes), a);
+    assert.notEqual(configurationEnTexte(modeles('a'), [['mode_flux_1', 'brouillon'], ['mode_flux_2', 'envoi']]), a);
+    assert.notEqual(versionDuRouteur(undefined, a), versionDuRouteur(undefined, configurationEnTexte(modeles('b'), modes)));
+    assert.notEqual(versionDuRouteur(undefined, a), versionDuRouteur());
+    assert.match(versionDuRouteur(undefined, a), /^routeur-[0-9a-f]{12}$/);
+  });
+
+  it('empreinteConfiguration lit les versions actives et les modes : aucune version = empreintes des fichiers', async () => {
+    const lectures: unknown[][] = [[], [], []];
+    let i = 0;
+    const lire = () => {
+      const lignes = lectures[i++]!;
+      const fin = Object.assign(Promise.resolve(lignes), { orderBy: async () => lignes, groupBy: async () => lignes });
+      return { from: () => ({ where: () => fin }) };
+    };
+    const base = { select: lire } as unknown as Db;
+    const attendu = configurationEnTexte(CODES_MODELE.map((c) => [c, empreinteModele(lireMd(c.startsWith('F') ? FICHIERS_TICKETS[c as 'F1'] : fichierMessage(c as 'T1')))]),
+      ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision'].map((f) => [`mode_${f}`, '']));
+    assert.equal(await empreinteConfiguration(base), attendu);
+  });
+
+  it('le passage calcule la version une seule fois, après les migrations, avec la configuration lue en base', () => {
+    const p = readFileSync(new URL('../jobs/passage.ts', import.meta.url), 'utf8');
+    const main = p.slice(p.indexOf('async function main('));
+    assert.equal((main.match(/versionDuRouteur\(/g) ?? []).length, 1);
+    assert.ok(main.indexOf('const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db));') > main.indexOf('await appliquerMigrations(base.db);'));
+  });
+});
+
+// ErreurModele reste la seule forme d'un refus du parseur (aucun autre type n'est intercepté par les exécuteurs).
+assert.ok(new ErreurModele('donnee_personnelle', ['telephone']).detail === 'donnee_personnelle:telephone');

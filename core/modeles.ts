@@ -3,12 +3,17 @@
 // « Bonjour {prenom}, » ou « Bonjour {prenom} » devient « Bonjour, » ou « Bonjour » (§4 bis.1, R13 d, docs/routage.md §10
 // question 40, flux-retractation.md §5) ; un {prenom} ailleurs reste exigé. Pièces jointes : fichiers vierges de templates/pieces-jointes/,
 // empreinte vérifiée à la lecture (C13). Aucun envoi ici : le rendu est une donnée.
+// Versions en base (docs/application.md phase 7, lot L5a) : le contenu d'un modèle (le .md entier, au format du fichier) peut venir de la
+// table modeles_versions (store/modeles.ts) ; rendreMessageDe et rendreTicketDe le rendent tel quel, par le même parseur que le fichier.
+// Le parseur refuse aussi une donnée personnelle écrite en dur dans le texte envoyé (adresse e-mail, téléphone, n° de commande).
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { MODELES } from './route/types.ts';
 import type { CodeMessage } from './route/types.ts';
 
-export const DOSSIER_MODELES = new URL('../templates/', import.meta.url);
+// Chemin construit pour que le bundler de l'application (Turbopack) ne le prenne pas pour un fichier à embarquer : dans l'application,
+// import.meta.url est celui du bundle, donc elle passe son propre dossier (application/lib/dossier-modeles.ts).
+export const DOSSIER_MODELES = new URL(['..', 'templates', ''].join('/'), import.meta.url);
 
 // Constante confirmée par Brow.X le 2026-10-29 (docs/flux-retractation.md §5).
 export const LIEN_PORTAIL = 'https://browxprofessionnel.com/pages/portail-de-retour';
@@ -27,8 +32,25 @@ export const FICHIERS_TICKETS: Record<CodeTicket, string> = {
 
 export const fichierMessage = (code: CodeMessage): string => `${MODELES[code]}.fr.md`;
 
+// Codes des modèles versionnables : messages clients T1 à T9, tickets Futurlog F1 à F5.
+export type CodeModele = CodeMessage | CodeTicket;
+export const CODES_MESSAGE: readonly CodeMessage[] = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9'];
+export const CODES_MODELE: readonly CodeModele[] = [...CODES_MESSAGE, ...CODES_TICKET];
+export const estCodeModele = (c: string): c is CodeModele => (CODES_MODELE as readonly string[]).includes(c);
+export const estCodeTicket = (c: string): c is CodeTicket => (CODES_TICKET as readonly string[]).includes(c);
+export const fichierDuModele = (code: CodeModele): string => (estCodeTicket(code) ? FICHIERS_TICKETS[code] : fichierMessage(code));
+
+// Source du contenu d'un modèle au moment du rendu : la version active en base (store/modeles.ts, sourceModelesReelle), sinon le fichier.
+// Par défaut (tests, outils hors base) : le fichier seul.
+export type SourceModeles = (code: CodeModele) => Promise<string>;
+export const sourceFichiers: SourceModeles = async (code) => lireMd(fichierDuModele(code));
+
+// Empreinte d'un contenu de modèle (sha256 du .md entier) : celle du fichier ou de la version en base, gardée avec l'envoi.
+export const empreinteModele = (contenu: string): string => createHash('sha256').update(contenu, 'utf8').digest('hex');
+
 export type CodeErreurModele =
-  | 'variable_manquante' | 'variable_invalide' | 'modele_illisible' | 'piece_refusee' | 'piece_alteree' | 'texte_trop_long';
+  | 'variable_manquante' | 'variable_invalide' | 'modele_illisible' | 'piece_refusee' | 'piece_alteree' | 'texte_trop_long'
+  | 'donnee_personnelle';
 
 // `variables` : noms des variables en cause, ou motif de refus de la pièce ; jamais une valeur.
 export class ErreurModele extends Error {
@@ -54,7 +76,8 @@ export interface PieceJointe {
 
 export interface Rendu {
   code: CodeMessage | CodeTicket;
-  fichier: string;
+  fichier: string; // nom du fichier du code, même pour une version en base
+  empreinteModele: string; // empreinte du contenu rendu (fichier ou version en base)
   objet: string | null; // null : réponse dans le fil (« Re: <objet d'origine> ») ou relance Futurlog sans champ objet
   corps: string;
   pieces: PieceJointe[];
@@ -99,7 +122,7 @@ export function lirePiece(p: PieceJointe): Buffer {
 
 // --- Lecture des modèles ---
 
-function lireMd(fichier: string, dossier: URL): string {
+export function lireMd(fichier: string, dossier: URL = DOSSIER_MODELES): string {
   try {
     return readFileSync(new URL(fichier, dossier), 'utf8');
   } catch {
@@ -126,8 +149,24 @@ const absente = (v: string | null | undefined): boolean => v === null || v === u
 const FORMATS: Record<string, RegExp> = { numero_commande: /^#\d{5}$/, order_number: /^\d{5}$/ };
 const LIBRES = new Set(['message_client']); // texte de la cliente cité dans un ticket : crochets et accolades permis
 
+// Donnée personnelle écrite en dur dans le texte envoyé (gabarits et objet, variables retirées) : un modèle est le même pour toutes les
+// clientes. N° de commande : « # » suivi d'un chiffre, ou 5 chiffres de suite (comme le récapitulatif). Téléphone : préfixe +33, 0033 (avec
+// ou sans « (0) »), 0 ou aucun, puis 9 chiffres en paires séparées ou non par espace, point ou tiret ; jamais au milieu d'un nombre plus
+// long. Adresse e-mail et téléphone sont aussi jugés sur le .md entier avant tout enregistrement (validerModele) ; le n° de commande non,
+// les notes de T7, F1 et F2 en citant en exemple (à trancher par Simon : docs/application.md §2, phase 7).
+const DONNEES_PERSONNELLES: [string, RegExp][] = [
+  ['adresse_email', /[^\s@`<>()]+@[^\s@`<>()]+\.[a-z]{2,}/i],
+  ['telephone', /(?<![\d+])(?:(?:\+|00)33[\s.-]?(?:\(0\)[\s.-]?)?|0)?[1-9](?:[\s.-]?\d{2}){4}(?!\d)/],
+  ['numero_commande', /#\s?\d|\d{5}/],
+];
+export function donneesPersonnelles(texte: string): string[] {
+  return DONNEES_PERSONNELLES.filter(([, r]) => r.test(texte)).map(([nom]) => nom);
+}
+
 // Remplit ensemble l'objet et le corps : les variables manquantes ou invalides sont toutes nommées, dans l'ordre du texte.
 function remplir(gabarits: string[], vars: Variables): string[] {
+  const enDur = [...new Set(gabarits.flatMap((g) => donneesPersonnelles(g.replace(/\{[a-z_]+\}/g, ' '))))];
+  if (enDur.length > 0) throw new ErreurModele('donnee_personnelle', enDur);
   const textes = gabarits.map((g) => (absente(vars.prenom) ? g.replace(/^Bonjour \{prenom\}(,?)$/m, 'Bonjour$1') : g));
   const noms = [...new Set(textes.flatMap((t) => [...t.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]!)))];
   const manquantes = noms.filter((n) => absente(vars[n]));
@@ -159,8 +198,12 @@ export interface VariablesMessage {
 }
 
 export function rendreMessage(code: CodeMessage, v: VariablesMessage, dossier: URL = DOSSIER_MODELES): Rendu {
+  return rendreMessageDe(code, lireMd(fichierMessage(code), dossier), v, dossier);
+}
+
+// Rendu d'un contenu fourni (fichier lu ou version en base) : fonction pure, hors du choix de la pièce jointe (chemin dans `dossier`).
+export function rendreMessageDe(code: CodeMessage, md: string, v: VariablesMessage, dossier: URL = DOSSIER_MODELES): Rendu {
   const fichier = fichierMessage(code);
-  const md = lireMd(fichier, dossier);
   let gabarit = blocUnique(md, fichier);
   const vars: Variables = { prenom: v.prenom, numero_commande: v.numero_commande, lien_portail: LIEN_PORTAIL };
   if (code === 'T3' && v.variante === 'sans_numero') {
@@ -178,7 +221,7 @@ export function rendreMessage(code: CodeMessage, v: VariablesMessage, dossier: U
   const [corps, objet = null] = remplir(brut === null ? [gabarit] : [gabarit, brut], vars);
   const pieces = code === 'T7' ? [attestationLivreNonRecu(v.transporteur ?? null, v.colis ?? 0, dossier)]
     : code === 'T4' ? [piece(ATTESTATION_T4, dossier)] : [];
-  return { code, fichier, objet, corps, pieces };
+  return { code, fichier, empreinteModele: empreinteModele(md), objet, corps, pieces };
 }
 
 // --- Tickets Futurlog ---
@@ -187,8 +230,13 @@ export function rendreMessage(code: CodeMessage, v: VariablesMessage, dossier: U
 // signature_livraison, sku, quantite, produit_et_quantite_commandes, produit_et_quantite_recus, message_client,
 // date_premiere_demande, probleme_constate, attendu, numero_ticket.
 export function rendreTicket(code: CodeTicket, vars: Variables, dossier: URL = DOSSIER_MODELES): Rendu {
+  return rendreTicketDe(code, lireMd(FICHIERS_TICKETS[code], dossier), vars);
+}
+
+// Rendu d'un contenu fourni (fichier lu ou version en base) : fonction pure.
+export function rendreTicketDe(code: CodeTicket, md: string, vars: Variables): Rendu {
   const fichier = FICHIERS_TICKETS[code];
-  const md = lireMd(fichier, dossier);
+  const empreinte = empreinteModele(md);
   if (code === 'F1') {
     // Formulaire du centre d'aide : Subject = Sujet ; Message = Description, suivie des lignes « Numéro de commande : … » et
     // « N° de suivi : … » (futurlog-ticket-reclamation.md) ; order_number sans « # ».
@@ -199,7 +247,7 @@ export function rendreTicket(code: CodeTicket, vars: Variables, dossier: URL = D
     const noms: Record<string, string> = { order_number: 'numero_commande', tracking_number: 'numero_suivi' };
     try {
       const [objet, corps] = remplir([sujet, `${description}\n\nNuméro de commande : {order_number}\nN° de suivi : {tracking_number}`], v);
-      return borner({ code, fichier, objet: objet!, corps: corps!, pieces: [] });
+      return borner({ code, fichier, empreinteModele: empreinte, objet: objet!, corps: corps!, pieces: [] });
     } catch (e) {
       if (e instanceof ErreurModele && e.code !== 'modele_illisible') throw new ErreurModele(e.code, e.variables.map((n) => noms[n] ?? n));
       throw e;
@@ -211,5 +259,72 @@ export function rendreTicket(code: CodeTicket, vars: Variables, dossier: URL = D
   const [objet, corps] = remplir([brut, gabarit], vars) as [string, string];
   // ReplySupportRequest n'a pas de champ objet : il est repris en tête du message (notes des modèles de relance).
   const relance = code === 'F4' || code === 'F5';
-  return borner({ code, fichier, objet: relance ? null : objet, corps: relance ? `${objet}\n\n${corps}` : corps, pieces: [] });
+  return borner({ code, fichier, empreinteModele: empreinte, objet: relance ? null : objet, corps: relance ? `${objet}\n\n${corps}` : corps, pieces: [] });
+}
+
+// --- Validation d'un contenu avant enregistrement (application, page /modeles) ---
+
+// Variables permises par code : celles que le fichier de référence de templates/ emploie déjà (plus {lien_portail}, constante que
+// rendreMessageDe fournit à tout message). L'aperçu et la validation ne fournissent qu'elles : une autre est refusée (variable_manquante)
+// avant tout enregistrement. T6 sert quand le n° manque : {numero_commande} y est refusé ; F2 n'a pas la date de livraison de F3. Élargir
+// une liste : à trancher par Simon. F1 : rendreTicketDe ne remplit que order_number et tracking_number, quelle que soit la liste.
+export const VARIABLES_PERMISES: Record<CodeModele, readonly string[]> = {
+  T1: ['prenom', 'lien_portail'], T2: ['lien_portail'], T3: ['prenom', 'numero_commande', 'lien_portail'],
+  T4: ['prenom', 'numero_commande', 'lien_portail'], T5: ['prenom', 'numero_commande', 'lien_portail'], T6: ['lien_portail'],
+  T7: ['numero_commande', 'lien_portail'], T8: ['numero_commande', 'lien_portail'], T9: ['prenom', 'lien_portail'],
+  F1: ['order_number', 'tracking_number'],
+  F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],
+  F3: ['numero_commande', 'numero_suivi', 'transporteur', 'date_livraison', 'signature_livraison'],
+  F4: ['numero_commande', 'sku', 'date_premiere_demande', 'probleme_constate', 'attendu'],
+  F5: ['numero_commande', 'numero_ticket'],
+};
+
+// Variables d'exemple fictives : celles de l'aperçu et de la validation. Toutes synthétiques (aucun client réel).
+export const EXEMPLE_MESSAGE: Required<VariablesMessage> = {
+  prenom: 'Camille', numero_commande: '#10001', variante: null, transporteur: 'CPR_EXEMPLE', colis: 1,
+};
+export const EXEMPLE_TICKET: Variables = {
+  numero_commande: '#10001', numero_suivi: 'SUIVI-EXEMPLE', transporteur: 'GLS_EXEMPLE', date_livraison: '2026-11-03',
+  signature_livraison: 'sans signature', sku: 'SKU-EXEMPLE', quantite: '2', produit_et_quantite_commandes: '2 × produit A',
+  produit_et_quantite_recus: '2 × produit B', message_client: 'Message fictif de la cliente.', date_premiere_demande: '2026-11-02',
+  probleme_constate: 'Produit reçu différent', attendu: 'Réexpédition du bon produit', numero_ticket: '000000',
+};
+export const TAILLE_MAX_MODELE = 20_000;
+
+// Exemples affichés pour un code : ceux de ses variables permises (F1 : n° de commande et de suivi, d'où order_number et tracking_number).
+export function exemplesDuCode(code: CodeModele): [string, string][] {
+  if (code === 'F1') return [['numero_commande', EXEMPLE_TICKET.numero_commande!], ['numero_suivi', EXEMPLE_TICKET.numero_suivi!]];
+  const tout: Variables = estCodeTicket(code) ? EXEMPLE_TICKET
+    : { prenom: EXEMPLE_MESSAGE.prenom, numero_commande: EXEMPLE_MESSAGE.numero_commande, lien_portail: LIEN_PORTAIL };
+  return VARIABLES_PERMISES[code].map((n) => [n, tout[n]!]);
+}
+
+// Rendu de l'aperçu, sur les variables d'exemple du code seulement ; T3 aussi dans sa variante sans n°. Lève ErreurModele comme à l'envoi.
+// `prenom` : false rend comme pour une cliente sans prénom sûr (R13 d).
+export function rendreExemple(code: CodeModele, md: string, variante: string | null = null, dossier: URL = DOSSIER_MODELES, prenom = true): Rendu {
+  if (estCodeTicket(code)) {
+    const permises = new Set([...VARIABLES_PERMISES[code], ...(code === 'F1' ? ['numero_commande', 'numero_suivi'] : [])]);
+    return rendreTicketDe(code, md, Object.fromEntries(Object.entries(EXEMPLE_TICKET).filter(([n]) => permises.has(n))));
+  }
+  const permises = VARIABLES_PERMISES[code];
+  return rendreMessageDe(code, md, {
+    ...EXEMPLE_MESSAGE, variante, prenom: prenom ? EXEMPLE_MESSAGE.prenom : null,
+    numero_commande: permises.includes('numero_commande') ? EXEMPLE_MESSAGE.numero_commande : null,
+  }, dossier);
+}
+
+// Contenu refusé s'il dépasse la taille permise, si le .md entier contient une adresse e-mail ou un téléphone, ou si le parseur le refuse
+// sur les variables d'exemple du code (variable hors de VARIABLES_PERMISES, bloc absent ou multiple, résidu de crochet, donnée personnelle
+// en dur, texte trop long). Un message est aussi rendu sans prénom, et T3 dans ses deux variantes. Rend le contenu.
+export function validerModele(code: CodeModele, md: string, dossier: URL = DOSSIER_MODELES): string {
+  if (md.length === 0 || md.length > TAILLE_MAX_MODELE) throw new ErreurModele('texte_trop_long', ['contenu']);
+  const prose = donneesPersonnelles(md.replace(/\{[a-z_]+\}/g, ' ')).filter((n) => n !== 'numero_commande');
+  if (prose.length > 0) throw new ErreurModele('donnee_personnelle', prose);
+  rendreExemple(code, md, null, dossier);
+  if (!estCodeTicket(code)) rendreExemple(code, md, null, dossier, false);
+  if (code === 'T3') {
+    rendreExemple(code, md, 'sans_numero', dossier);
+    rendreExemple(code, md, 'sans_numero', dossier, false);
+  }
+  return md;
 }

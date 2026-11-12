@@ -384,6 +384,10 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     const q = requeteMarquerPrevu(db, 5, 'emp').toSQL();
     assert.match(q.sql, /^update "envois" set "statut" = \$1, "empreinte" = \$2 where \("envois"\."id" = \$3 and "envois"\."statut" = \$4\) returning "id"$/);
     assert.deepEqual(q.params, ['prevu', 'emp', 5, 'planifie']);
+    // Lot L5a : l'empreinte du modèle rendu est posée dans le même UPDATE, sous la même garde « seulement depuis planifie ».
+    const m = requeteMarquerPrevu(db, 5, 'emp', 'abc').toSQL();
+    assert.match(m.sql, /^update "envois" set "statut" = \$1, "empreinte" = \$2, "modele_empreinte" = \$3 where \("envois"\."id" = \$4 and "envois"\."statut" = \$5\) returning "id"$/);
+    assert.deepEqual(m.params, ['prevu', 'emp', 'abc', 5, 'planifie']);
   });
 
   it('annulation : seulement depuis planifie ; issue : seulement depuis prevu ou ambigu, jamais depuis envoye', () => {
@@ -465,6 +469,11 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     const q = requeteReserverTicket(db, l).toSQL();
     assert.match(q.sql, /on conflict \("commande","code_action"\) do update set .* where "tickets"\."statut" = \$\d+ returning "id"$/);
     assert.equal(q.params.at(-1), 'echec');
+    // Lot L5a : l'empreinte du F1 rendu est écrite à la réservation, et remplacée à la reprise d'un ticket echec (nouveau rendu).
+    const e = requeteReserverTicket(db, { ...l, modeleEmpreinte: 'abc' }).toSQL();
+    assert.match(e.sql, /^insert into "tickets" \([^)]*"modele_empreinte"[^)]*\)/);
+    assert.match(e.sql, /do update set [^]*"modele_empreinte" = \$\d+[^]* where "tickets"\."statut"/);
+    assert.equal(e.params.filter((p) => p === 'abc').length, 2);
     const i = requeteIssueTicket(db, 3, { statut: 'cree', ticketFuturlog: '106700', logId: '9' }).toSQL();
     assert.match(i.sql, /where \("tickets"\."id" = \$\d+ and "tickets"\."statut" = \$\d+\)$/);
     assert.deepEqual(i.params.slice(-2), [3, 'prevu']);

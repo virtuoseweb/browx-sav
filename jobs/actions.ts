@@ -29,8 +29,11 @@
 // le refus de limite de Gmail, qui laisse la ligne `planifie` (rien n'est parti, elle repart au passage suivant ; jobs/veille.ts alerte si elle attend).
 // Journal : id de fil haché, codes courts.
 // Courrier interne (4e section, diffusion) : alertes et récapitulatif vers l'équipe, par le même module, jamais vers un client.
-import { fichierMessage, lirePiece, rendreMessage, ErreurModele } from '../core/modeles.ts';
-import type { Rendu } from '../core/modeles.ts';
+// Modèles (lot L5a) : le contenu est relu à chaque rendu par la source `modeles` (version active en base, sinon fichier : store/modeles.ts),
+// à la planification comme juste avant l'envoi ; une version en base invalide lève ErreurModele (rendu impossible, comme un fichier
+// invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
+import { fichierMessage, lirePiece, rendreMessageDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
+import type { Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import { hmac } from '../core/hachage.ts';
@@ -56,6 +59,7 @@ import type { StatutEnvoi } from '../store/schema.ts';
 import { analyserFil, estAdresseBrowX, estNotreEnvoi, exceptionHorsRouteur, nosEnvois } from './entree.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
+import { sourceModelesReelle } from '../store/modeles.ts';
 
 const JOUR_MS = 86_400_000;
 const FENETRE_RECONCILIATION_JOURS = 60; // comme la fenêtre de lecture des envois (R4)
@@ -115,7 +119,7 @@ export interface DepotEcriture {
   dus(maintenant: Date): Promise<LigneDue[]>;
   reglages(flux: string): Promise<ReglagesEcriture>; // relus à chaque appel, jamais gardés
   nosDuFil(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
-  marquerPrevu(id: number, empreinte: string): Promise<boolean>;
+  marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string): Promise<boolean>; // modeleEmpreinte : contenu du modèle rendu
   rendrePlanifie(id: number): Promise<void>; // refus certain de Google avant tout envoi : `prevu` redevient `planifie`, sans report
   annuler(id: number, detail: string): Promise<void>;
   annulerEtException(id: number, detail: string, e: ExceptionEnvoi): Promise<void>; // une seule transaction
@@ -124,7 +128,7 @@ export interface DepotEcriture {
   issue(id: number, issue: IssueEnvoi, depuis?: readonly StatutEnvoi[]): Promise<void>;
   issueEtException(id: number, issue: IssueEnvoi, e: ExceptionEnvoi, depuis?: readonly StatutEnvoi[]): Promise<void>; // une seule transaction
   aReconcilier(depuis: Date): Promise<LigneAReconcilier[]>;
-  reserverTicket(l: { passageId: number; decisionId: number; commande: string; codeAction: 'F1' }): Promise<number | null>;
+  reserverTicket(l: { passageId: number; decisionId: number; commande: string; codeAction: 'F1'; modeleEmpreinte: string }): Promise<number | null>; // modeleEmpreinte : contenu du F1 rendu
   issueTicket(id: number, issue: IssueTicket): Promise<void>;
   ticketsAReconcilier(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `prevu`
   ticketsCreesSansEmail(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `cree` sans ligne envois ni exception
@@ -148,6 +152,7 @@ export interface OptionsEcriture {
   plafond: number; // C14 : envois réels (envoyes ou ambigus) par passage
   passageMode: 'ombre' | 'brouillon' | 'envoi'; // plafond du passage : sous un passage hors envoi, rien n'est exécuté
   journal?: (ligne: string) => void;
+  modeles?: SourceModeles; // branchement réel : store/modeles.ts (base, sinon fichier) ; absent : fichiers seuls
 }
 
 // Mode envoi de bout en bout : arrêt coupé, envoi actif, flux en envoi, disjoncteur fermé (store/db.ts, reglagesAvantEcriture).
@@ -171,6 +176,7 @@ export interface Ecriture {
 
 export function creerEcriture(o: OptionsEcriture): Ecriture {
   const journal = o.journal ?? console.log;
+  const modeles = o.modeles ?? sourceFichiers;
   const comptes: Record<string, number> = {};
   const compter = (cle: string): void => {
     comptes[cle] = (comptes[cle] ?? 0) + 1;
@@ -221,10 +227,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   async function ouvrirTicketF1(c: ContexteDecision, flux: string): Promise<number | null> {
     const commande = numeroDuCas(c);
     if (commande === null) return ticketSansEmail(c, 'ticket_sans_commande');
-    const r = rendreTicketSimule('F1', commande, c.expeditions);
+    let r: ReturnType<typeof rendreTicketSimule>;
+    try {
+      r = rendreTicketSimule('F1', commande, c.expeditions, await modeles('F1')); // lecture en base en échec : relancée (planification_en_echec)
+    } catch (e) {
+      if (!(e instanceof ErreurModele)) throw e;
+      r = { erreur: e.detail };
+    }
     if ('erreur' in r) return ticketSansEmail(c, 'ticket_rendu_impossible');
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
-    const id = await o.depot.reserverTicket({ passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: 'F1' });
+    const id = await o.depot.reserverTicket({ passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: 'F1', modeleEmpreinte: r.rendu.empreinteModele });
     if (id === null) return ticketSansEmail(c, 'ticket_deja_ligne');
     let cree: { ticket: string; logId: number | null };
     try {
@@ -282,7 +294,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (flux === null) return;
     // Le rendu est essayé dès la décision : une variable manquante ou une pièce refusée n'est jamais planifiée.
     try {
-      const rendu = rendreMessage(code, variablesMessage(c));
+      const rendu = rendreMessageDe(code, await modeles(code), variablesMessage(c));
       rendu.pieces.forEach(lirePiece);
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
@@ -407,7 +419,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         // Le prénom relu doit être celui que le routeur a jugé sûr (R13 d : filtres chiffres, @, mots commerciaux, présence dans le texte).
         if (l.prenomHache === null || hmac(prenom.trim()) !== l.prenomHache) return annuler('prenom_change');
       }
-      rendu = rendreMessage(code, { prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0 });
+      // Contenu actif relu à l'instant (une version enregistrée depuis la décision part) ; base en échec : relancée, la ligne reste planifie.
+      rendu = rendreMessageDe(code, await modeles(code), { prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0 });
       pieces = rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) }));
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
@@ -428,7 +441,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (code === 'T1' && (!memeJourParis(maintenant, l.auPlusTot) || minutesDansLaJournee(maintenant) > ENLEVEMENT_AU_PLUS_TARD_MIN)) return annuler('t1_apres_enlevement');
     if (!envoiPermis(maintenant, new Date(message.date), code === 'T1')) return void compter('envoi_report_fenetre'); // A0, sans compteur
     // C16 : l'intention est écrite AVANT l'appel.
-    if (!(await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps)))) return void compter('envoi_deja_pris');
+    if (!(await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele))) return void compter('envoi_deja_pris');
     let envoye: { id: string };
     try {
       envoye = await o.outils.envoyer({
@@ -556,8 +569,8 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async nosDuFil(filId) {
       return (await envoisDuFil(db, filId)).nos;
     },
-    async marquerPrevu(id, empreinte) {
-      return (await requeteMarquerPrevu(db, id, empreinte)).length > 0;
+    async marquerPrevu(id, empreinte, modeleEmpreinte) {
+      return (await requeteMarquerPrevu(db, id, empreinte, modeleEmpreinte)).length > 0;
     },
     async rendrePlanifie(id) {
       await requeteRendrePlanifie(db, id);
@@ -628,6 +641,7 @@ export async function ecritureReelle(
   let jeton: string | null = null;
   return creerEcriture({
     depot: depotReel(db, passage.passageId, passage.versionRouteur), boite: a.boite, plafond: await lirePlafondEnvois(db), passageMode, journal,
+    modeles: sourceModelesReelle(db),
     outils: {
       lireFil: (id) => getThread(token, id).then(sansNosBrouillons),
       envoyer: (d) => envoyerMessage({ token, boite: a.boite }, d),

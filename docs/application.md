@@ -89,6 +89,60 @@ Phase 6, état (lot L3, 2026-11-12) : page `/reglages` et lancement d'un passage
 À trancher par Simon : le sens de sûreté ci-dessus et la liste `ADRESSES_ADMIN` ; un 5xx de GitHub compté ambigu ; la confirmation exigée aussi
 pour un arrêt (design §7, bouton destructif).
 
+Phase 7, état (lot L5a, 2026-11-12) : modèles versionnés en base, page `/modeles`, version du routeur incluant modèles et modes (migration
+0013, additive : table `modeles_versions`, colonne `modele_empreinte` sur `envois`, `brouillons`, `tickets` et `tickets_simules`).
+- **Table** `modeles_versions` : code (T1 à T9, F1 à F5, contrainte en base), contenu (le `.md` entier, au format du fichier de `templates/`),
+  empreinte (sha256 du contenu), auteur, créé le, active ; une seule active par code (index unique partiel). Aucune version active pour un
+  code : le fichier de `templates/` fait foi (position sûre, comportement d'avant inchangé).
+- **Parseur** (`core/modeles.ts`) : `rendreMessageDe` et `rendreTicketDe` rendent un contenu fourni par les mêmes règles que le fichier ;
+  le parseur refuse en plus une donnée personnelle écrite en dur dans le texte envoyé (bloc, objet, sujet et description de F1, phrase de
+  variante) : adresse e-mail, téléphone (préfixe `+33`, `0033`, `(0)`, `0` ou aucun, 9 chiffres en paires séparées ou non par espace, point
+  ou tiret), n° de commande (`#` suivi d'un chiffre ou 5 chiffres de suite, comme le récapitulatif). Avant tout enregistrement,
+  `validerModele` juge aussi le `.md` entier, prose comprise : adresse e-mail et téléphone refusés partout (rien n'entre dans l'historique,
+  gardé sans limite de durée). **À trancher par Simon : le n° de commande dans la prose du `.md`** (non jugé aujourd'hui : les notes de T7,
+  F1 et F2 citent des n° en exemple). Variables permises par code (`VARIABLES_PERMISES`) : celles de son fichier de référence, plus
+  `{lien_portail}` pour un message ; l'aperçu et la validation ne fournissent qu'elles (T6 et T9 sans `{numero_commande}`, F2 sans la date
+  de F3 ; F1 ne remplit que `order_number` et `tracking_number`). Un message est aussi validé sans prénom (R13 d : `{prenom}` hors de la ligne
+  « Bonjour {prenom}, » refusé), T3 dans ses deux variantes. **À trancher par Simon : élargir une liste de variables.** Les 14 fichiers
+  actuels passent. Sont refusés aussi : bloc absent ou double, résidu, taille (20 000 caractères).
+- **Moteur** : `jobs/brouillons.ts` (brouillon et ticket simulé) et `jobs/actions.ts` (rendu de la planification, du ticket F1 et de l'envoi)
+  relisent le contenu actif au moment du rendu (`store/modeles.ts`, `sourceModelesReelle` : version active, sinon fichier). Une version en
+  base que le parseur refuse lève `ErreurModele` comme un fichier invalide (brouillon `erreur`, `envoi_non_planifie_rendu`, annulation
+  `rendu:` avec exception) ; une lecture en base en échec remonte : jamais de repli vers le fichier. Une version enregistrée entre la décision
+  et l'envoi part (texte actif à l'instant). `jobs/rapport.ts` re-rend encore depuis le fichier (hors du lot, suivi : rapport-modele-en-base).
+- **Empreinte du modèle rendu** : à l'envoi, colonne additive `envois.modele_empreinte`, posée dans le même UPDATE que l'intention `prevu`
+  (choix le plus simple ; une ligne rendue `planifie` par une limite de Gmail la garde jusqu'au `prevu` suivant). À la décision, par le champ
+  existant `decisions.version_routeur` : `versionDuRouteur` (`jobs/passage.ts`) inclut l'empreinte des 14 modèles effectifs et des réglages
+  `mode_<flux>` (`empreinteConfiguration`), calculée une fois par passage après les migrations ; changer un modèle ou un mode change la version
+  enregistrée (`deja_decide` ne dépend pas de la version : aucun fil n'est redécidé). La version est calculée au début du passage : le texte
+  réellement rendu se lit dans `brouillons.modele_empreinte`, `tickets_simules.modele_empreinte` et `tickets.modele_empreinte` (F1 réel,
+  remplacée à la reprise d'un ticket `echec`), écrits avec la ligne.
+- **Écriture** (`store/modeles.ts`) : contenu validé avant la base, puis une transaction sous un verrou par code : empreinte effective relue
+  (base, sinon fichier) et comparée à celle que la page a vue (champ caché `attendue`) ; différente ou absente : refus `version_changee`,
+  rien d'écrit (jamais d'écrasement silencieux de la modification d'une autre personne) ; identique au contenu = rien d'écrit ; sinon
+  l'ancienne active est désactivée, la nouvelle insérée active et la ligne `journal_reglages` écrite (clé `modele_<code>`, avant et après =
+  empreintes, motif `enregistrement`, `retour_version_<id>` ou `retour_fichier`). Retour à une version antérieure en un clic : nouvelle
+  version au même contenu, revalidée et journalisée. Retour au texte du fichier : la version active est désactivée (aucune copie en base,
+  même identique au fichier), journalisée (avant = empreinte de l'active, après = celle du fichier) ; le fichier refait foi, corrections
+  futures par Git comprises.
+- **Page** `/modeles` : les 14 modèles, version active (n°, auteur, date) ou fichier, empreinte, flux et mode (lien `/reglages`).
+  `/modeles/<code>` : éditeur du `.md`, aperçu rendu par le serveur sur des variables fictives (rien n'est écrit), refus lisible, case de
+  confirmation revérifiée côté serveur, historique (auteur, date, empreinte, diff ligne à ligne avec la précédente ou le fichier), retours.
+  Server Actions de `app/(app)/modeles/commandes-modeles.ts`, session relue. Aucun appel à un LLM, aucune aide à la rédaction.
+- **Canvas** : chaque nœud de sortie qui porte un code de message affiche son modèle (n° de version ou fichier) et le mode de son flux
+  (`fluxDeDecision`), avec un lien vers `/modeles/<code>` et `/reglages` ; rien ne s'édite dans le canvas.
+- **Droits** : toute adresse autorisée enregistre une version (Brow.X écrit ses modèles). **À trancher par Simon : activation réservée à
+  l'admin quand le flux du modèle est en envoi.** À trancher aussi : la règle de donnée personnelle (5 chiffres de suite refusés, même un
+  montant ; n° de commande dans la prose) ; une version enregistrée entre la décision et l'envoi part sans nouvelle décision.
+- **Preuves** : suite racine (`core/modeles.test.ts`, `store/modeles.test.ts`, mutants : envoi ou brouillon qui ignore la base, repli
+  silencieux, donnée personnelle non jugée dans le bloc ou dans la prose, variables non restreintes par code, validation sans prénom
+  retirée, ancien motif de téléphone, conflit non contrôlé, retour au fichier sans désactivation, empreinte non posée sur l'envoi (assertion
+  `toSQL` de `requeteMarquerPrevu`), le brouillon, le ticket simulé ou le ticket F1) ; base locale jetable (enregistrements, retour,
+  journal, deux enregistrements simultanés sérialisés, seconde active refusée par l'index, mutant index retiré : accepté ; chemin réel
+  `depotReel` + source en base jusqu'à `envois.modele_empreinte`) ; parcours `next start` équipe et admin, captures bureau et téléphone.
+  Limites : rien n'a été joué sur Neon ; les fichiers de `templates/` sont lus par le serveur de l'application depuis `process.cwd()/../templates`
+  (`application/lib/dossier-modeles.ts`), non tracés pour Vercel.
+
 La brique F1 reste inerte tant que le modèle T2 est bloqué (« rester informée ») : la ligne C sort en exception, et un ticket sans
 réponse à la cliente n'est pas voulu.
 
@@ -286,6 +340,10 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
   outside the root directory in the Build Step », vercel.com/docs/builds/configure-a-build#root-directory), mais l'installation se fait
   dans le Root Directory seul. Commande d'installation à poser, non essayée sur Vercel : `npm ci --prefix .. && npm ci`. Variables : celles de
   `application/.env.example`, sans `ACCES_DEV`.
+- **Modèles** (lot L5a) : `core/modeles.ts` situe `templates/` par `import.meta.url`, qui dans l'application est celui du bundle Turbopack
+  (une URL littérale `new URL('../templates/', import.meta.url)` y casse même le build : « Module not found »). Le chemin du cœur est donc
+  construit hors de la forme analysée, et l'application passe son propre dossier (`application/lib/dossier-modeles.ts`, `process.cwd()` =
+  `application/` sous `next start`) à chaque lecture de fichier de modèle. Aucune variable nouvelle.
 - **Option `agentRules: false`** : sans elle, `next dev` écrit un `AGENTS.md` dans `application/`.
 
 Commandes (depuis `application/`) : `npm ci`, puis `npm run dev`, `npm run build`, `npm start`, `npm test`. En local, les variables

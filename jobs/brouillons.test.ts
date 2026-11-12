@@ -10,6 +10,7 @@ import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
+import { empreinteModele, lireMd } from '../core/modeles.ts';
 
 // Données et clé fictives seulement ; aucun appel réseau ni base : dépôt et outils sont des faux. L'empreinte (HMAC) exige la clé.
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
@@ -79,6 +80,7 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
     assert.deepEqual(f.lignes[0], {
       passageId: 1, decisionId: 10, filId: 'f1', messageGmail: 'm2', codeMessage: 'T1', modele: 'client-colisee-en-attente.fr.md',
       statut: 'cree', detail: null, brouillonGmailId: 'd1', filGmailCree: 'f1', empreinte: empreinteTexte(corpsDuBrouillon('T1', d.fichier, d.texte)),
+      modeleEmpreinte: empreinteModele(lireMd('client-colisee-en-attente.fr.md')), // lot L5a : contenu du modèle rendu
     });
     assert.match(String(f.lignes[0]!.empreinte), /^[0-9a-f]{64}$/); // une empreinte, jamais le texte
     assert.equal(d.messageIdClient, '<abc@client.test>');
@@ -96,7 +98,7 @@ describe('mode brouillon : un brouillon par décision qui porte un modèle', () 
     }));
     assert.equal(f.lignes[0]!.statut, 'cree');
     assert.match(f.demandes[0]!.texte, /^Bonjour,\n\nMerci pour votre message\.\n\nNous sommes actuellement en contact/);
-    assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F1', commande: '#15400', modele: 'futurlog-ticket-reclamation.md', pieces: 0 }]);
+    assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F1', commande: '#15400', modele: 'futurlog-ticket-reclamation.md', pieces: 0, modeleEmpreinte: empreinteModele(lireMd('futurlog-ticket-reclamation.md')) }]);
   });
 
   it('T3 sans n° de commande : variable manquante enregistrée, ni lecture du fil ni brouillon', async () => {
@@ -198,7 +200,7 @@ describe('tickets simulés', () => {
       entree: { fil: { numeroDossier: '#15400' }, piecesJointes: 2 } as unknown as Entree,
       expeditions: [expedition('SUIVI1', 'GLS_DEU')],
     }));
-    assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F3', commande: '#15400', modele: null, pieces: 2 }]);
+    assert.deepEqual(f.tickets, [{ passageId: 1, decisionId: 10, codeAction: 'F3', commande: '#15400', modele: null, pieces: 2, modeleEmpreinte: null }]);
     assert.equal(f.lignes[0]!.statut, 'cree');
   });
 

@@ -1,16 +1,21 @@
 // Canvas des flux (docs/application.md §3 bis, phase 7, lot L4a) : structure générée depuis core/route/graphe.ts, compteurs de la période
 // lus par store/canvas.ts (décisions hors rejeu), un clic sur un nœud ouvre la file filtrée sur son motif ou sa règle. Lecture seule :
-// rien n'est éditable dans ce lot ; les garde-fous sont marqués non éditables.
+// rien n'est éditable dans le canvas ; les garde-fous sont marqués non éditables. Lot L5a : chaque nœud de sortie porte son modèle (version
+// active) et le mode de son flux, avec un lien vers /modeles et /reglages, où se font les changements (journalisés).
 import Link from 'next/link';
 import { compteurs } from '../../../../store/canvas.ts';
 import { debutDePeriode } from '../../../../store/tableau.ts';
 import { Canvas } from '../../../components/canvas.tsx';
 import '../../../components/canvas.css';
 import { base } from '../../../lib/base.ts';
+import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
 import { EnTete, Marqueur } from '../../../lib/affichage.tsx';
 import { PERIODES_CANVAS, etapesDeLaVue } from '../../../lib/canvas.ts';
 import type { PeriodeCanvas, Vue } from '../../../lib/canvas.ts';
 import { VUES } from '../../../../store/canvas.ts';
+import { FLUX } from '../../../../store/db.ts';
+import { modelesEffectifs } from '../../../../store/modeles.ts';
+import { reglagesAffiches } from '../../../../store/reglages.ts';
 import type { Recherche } from '../../../lib/filtres.ts';
 
 export const metadata = { title: 'Canvas · SAV Brow.X' };
@@ -24,7 +29,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const r = await searchParams;
   const periode = parmi(PERIODES_CANVAS, seule(r.periode), '7j');
   const vue = parmi(VUES, seule(r.vue), 'ensemble');
-  const c = await compteurs(base().db, debutDePeriode(periode, new Date()));
+  const { db } = base();
+  const c = await compteurs(db, debutDePeriode(periode, new Date()));
+  const reglages = await reglagesAffiches(db);
+  const cfg = {
+    modeles: new Map((await modelesEffectifs(db, DOSSIER_MODELES_APP)).map((m) => [m.code as string, m])),
+    modes: Object.fromEntries(FLUX.map((f) => [f, reglages[`mode_${f}`]?.effective ?? null])),
+  };
   const horsGraphe = c.horsGraphe.reduce((a, l) => a + l.n, 0);
   const lien = (p: PeriodeCanvas, v: Vue) => `/canvas?vue=${v}&periode=${p}`;
   return (
@@ -39,10 +50,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         </nav>
         <p className="canvas-legende caption secondaire">
           <span>{c.total} décision{c.total > 1 ? 's' : ''} hors rejeu, dont {horsGraphe} hors du graphe du routeur.</span>
-          <span className="canvas-garde"><Marqueur famille="etat-clos">garde-fou</Marqueur>non éditable ; les réglages par nœud viendront avec les modèles versionnés.</span>
+          <span className="canvas-garde"><Marqueur famille="etat-clos">garde-fou</Marqueur>non éditable ; un nœud de sortie mène à son modèle (<Link className="canvas-lien" href="/modeles">Modèles</Link>) et au mode de son flux (<Link className="canvas-lien" href="/reglages">Réglages</Link>).</span>
         </p>
       </div>
-      <Canvas etapes={etapesDeLaVue(vue)} c={c} periode={periode} vue={vue} />
+      <Canvas etapes={etapesDeLaVue(vue)} c={c} periode={periode} vue={vue} cfg={cfg} />
       {c.horsGraphe.length > 0 && (
         <section className="section" aria-labelledby="hors-graphe">
           <div className="entete-section">

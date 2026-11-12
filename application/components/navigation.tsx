@@ -13,6 +13,7 @@ export const SECTIONS = [
   { href: '/alertes', libelle: 'Alertes' },
   { href: '/reglages', libelle: 'Réglages' },
   { href: '/canvas', libelle: 'Canvas' },
+  { href: '/modeles', libelle: 'Modèles' },
 ] as const;
 
 export function Navigation() {

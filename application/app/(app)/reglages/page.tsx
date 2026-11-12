@@ -235,8 +235,8 @@ async function Journal() {
               <td data-libelle="Quand" className="code">{dateParis(l.le)}</td>
               <td data-libelle="Qui" className="code identifiant">{l.auteur}</td>
               <td data-libelle="Réglage">{libelle(l.cle)}</td>
-              <td data-libelle="Avant" className="code">{l.avant ?? <span className="secondaire">absent</span>}</td>
-              <td data-libelle="Après" className="code">{l.apres}</td>
+              <td data-libelle="Avant" className="code rg-coupe">{l.avant ?? <span className="secondaire">absent</span>}</td>
+              <td data-libelle="Après" className="code rg-coupe">{l.apres}</td>
               <td data-libelle="Motif" className="code">{l.motif === MOTIF_VERIFICATIONS ? 'vérifications §8.4 déclarées' : l.motif ?? ''}</td>
             </tr>
           ))}

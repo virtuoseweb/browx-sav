@@ -42,6 +42,7 @@ import type { ContexteRattachement } from '../store/dossiers.ts';
 import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
+import { empreinteConfiguration } from '../store/modeles.ts';
 import { MODES_PASSAGE, observationsColis } from '../store/schema.ts';
 import type { ModePassage } from '../store/schema.ts';
 import {
@@ -170,9 +171,13 @@ export function fichiersDeVersion(racine: URL = new URL('../', import.meta.url))
   return [...vus].sort();
 }
 
-export function versionDuRouteur(racine: URL = new URL('../', import.meta.url)): string {
+// `configuration` (lot L5a) : empreinte des modèles effectifs (version active en base, sinon fichier) et des réglages de mode des flux
+// (store/modeles.ts, empreinteConfiguration) : changer un modèle ou un mode change la version enregistrée avec les décisions. Absente : les
+// fichiers seuls (tests, rapport).
+export function versionDuRouteur(racine: URL = new URL('../', import.meta.url), configuration?: string): string {
   const h = createHash('sha256');
   for (const f of fichiersDeVersion(racine)) h.update(f).update(readFileSync(new URL(f, racine)));
+  if (configuration !== undefined) h.update('configuration').update(configuration);
   return `routeur-${h.digest('hex').slice(0, 12)}`;
 }
 
@@ -794,6 +799,8 @@ async function main(argv: string[]): Promise<number> {
       }
       const mode = await modeDuPassage(choix, () => lireModeCron(base.db));
       const modesFlux = await lireModesFlux(base.db);
+      // Une seule version pour tout le passage, modèles et modes compris, lue après les migrations (table modeles_versions, 0013).
+      const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db));
       const passageId = await demarrerPassage(base.db, mode, planifie);
       // Rejeu : marqué dès l'ouverture, pour qu'un passage arrêté en cours (décisions -rejeu déjà en base) le porte aussi.
       let comptes: Record<string, number> = rejeu === null ? {} : { rejeu: 1, jours: rejeu };
@@ -818,7 +825,7 @@ async function main(argv: string[]): Promise<number> {
           boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
           futurlog: { baseUrl: config.FUTURLOG_API_BASE_URL, merchantCode: config.FUTURLOG_MERCHANT_CODE, login: config.FUTURLOG_LOGIN, apiKey: config.FUTURLOG_API_KEY },
           shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
-        }, mode, { passageId, versionRouteur: versionDuRouteur() }) : null;
+        }, mode, { passageId, versionRouteur }) : null;
         // Au début, réconciliation puis envois dus sous le contrôle du disjoncteur (comme à la fin) ; lignes du contrôle reprises au résumé.
         if (ecriture !== null) ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
         const apresDecision = brouillons === undefined && ecriture === null ? undefined : async (c: ContexteDecision) => {
@@ -826,7 +833,7 @@ async function main(argv: string[]): Promise<number> {
           await ecriture?.apresDecision(c);
         };
         const bilan = await executerPassage(sources, stockageReel(base.db), {
-          boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur: versionDuRouteur(), mode, modesFlux, apresDecision, rejeu,
+          boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu,
         });
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
         if (ecriture !== null) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];

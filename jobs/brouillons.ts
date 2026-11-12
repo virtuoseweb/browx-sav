@@ -7,9 +7,13 @@
 // une création sans résultat connu garde un détail « creation_… » et un id null.
 // Base : identifiants, codes, noms de fichiers et empreinte du corps (HMAC à clé) seulement ; le texte rendu ne va qu'au brouillon.
 // Journal : id de fil haché.
+// Contenu des modèles (lot L5a) : relu à chaque rendu par la source `modeles` (version active en base, sinon fichier : store/modeles.ts) ;
+// une version en base invalide lève ErreurModele comme un fichier invalide, jamais un repli vers le fichier.
 import { eq } from 'drizzle-orm';
-import { CODES_TICKET, ErreurModele, FICHIERS_TICKETS, fichierMessage, lirePiece, rendreMessage, rendreTicket } from '../core/modeles.ts';
-import type { CodeTicket, Rendu, VariablesMessage } from '../core/modeles.ts';
+import {
+  CODES_TICKET, ErreurModele, FICHIERS_TICKETS, fichierMessage, lireMd, lirePiece, rendreMessageDe, rendreTicketDe, sourceFichiers,
+} from '../core/modeles.ts';
+import type { CodeTicket, Rendu, SourceModeles, VariablesMessage } from '../core/modeles.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import { corpsDuBrouillon, creerBrouillon, empreinteTexte, sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
@@ -19,6 +23,7 @@ import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { hacherId } from '../eval/extract.ts';
 import { erreurCourte } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
+import { sourceModelesReelle } from '../store/modeles.ts';
 import { brouillons, ticketsSimules } from '../store/schema.ts';
 import type { StatutBrouillon } from '../store/schema.ts';
 import type { ContexteDecision } from './passage.ts';
@@ -62,11 +67,13 @@ export function variablesMessage(c: ContexteDecision): VariablesMessage {
 
 // Ticket rendu à partir des seules données lues : n° du cas, colis unique de la dernière entrée Futurlog. Les variables
 // saisies par l'humain (date et signature de F3, articles de F2, n° du ticket des relances) manquent : variable_manquante.
-export function rendreTicketSimule(code: CodeTicket, commande: string, expeditions: ExpeditionFuturlog[]): { rendu: Rendu } | { erreur: string } {
+// `md` : contenu actif du modèle (base ou fichier) ; absent, le fichier.
+export function rendreTicketSimule(code: CodeTicket, commande: string, expeditions: ExpeditionFuturlog[], md?: string): { rendu: Rendu } | { erreur: string } {
   const colis = expeditions.at(-1)?.colis ?? [];
   const seul = colis.length === 1 ? colis[0]! : null;
   try {
-    return { rendu: rendreTicket(code, { numero_commande: commande, numero_suivi: seul?.numeroSuivi, transporteur: seul?.transporteur }) };
+    const contenu = md ?? lireMd(FICHIERS_TICKETS[code]);
+    return { rendu: rendreTicketDe(code, contenu, { numero_commande: commande, numero_suivi: seul?.numeroSuivi, transporteur: seul?.transporteur }) };
   } catch (e) {
     if (e instanceof ErreurModele) return { erreur: e.detail };
     throw e;
@@ -80,9 +87,11 @@ export function creerApresDecision(o: {
   outils: OutilsBrouillons;
   plafond?: number;
   journal?: (ligne: string) => void;
+  modeles?: SourceModeles; // branchement réel : store/modeles.ts (base, sinon fichier) ; absent : fichiers seuls
 }): (c: ContexteDecision) => Promise<void> {
   const journal = o.journal ?? console.log;
   const plafond = o.plafond ?? PLAFOND_BROUILLONS;
+  const modeles = o.modeles ?? sourceFichiers;
   let appels = 0;
 
   async function brouillon(c: ContexteDecision, code: CodeMessage): Promise<void> {
@@ -91,7 +100,8 @@ export function creerApresDecision(o: {
     let rendu: Rendu;
     let pieces: DemandeBrouillon['pieces'];
     try {
-      rendu = rendreMessage(code, variablesMessage(c));
+      // Une lecture en base en échec lève (ce n'est pas une ErreurModele) : jamais le fichier à la place.
+      rendu = rendreMessageDe(code, await modeles(code), variablesMessage(c));
       pieces = rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) }));
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
@@ -119,7 +129,8 @@ export function creerApresDecision(o: {
     // Reste ainsi si la création n'a pas de résultat connu. L'empreinte du corps (jamais le texte) part avec la ligne :
     // jobs/nettoyer.ts l'exige avant toute suppression.
     const empreinte = empreinteTexte(corpsDuBrouillon(code, rendu.fichier, rendu.corps));
-    const id = await o.depot.ajouterBrouillon({ ...base, statut: 'erreur', detail: 'creation_en_cours', empreinte });
+    // L'empreinte du contenu du modèle rendu (base ou fichier) part aussi : quel texte a été rendu, même si une version change en cours de passage.
+    const id = await o.depot.ajouterBrouillon({ ...base, statut: 'erreur', detail: 'creation_en_cours', empreinte, modeleEmpreinte: rendu.empreinteModele });
     appels++;
     try {
       const r = await o.outils.creer({
@@ -146,11 +157,17 @@ export function creerApresDecision(o: {
       journal(`fil ${hacherId(c.filId)} : ticket ${code} simulé sans commande, non enregistré`);
       return;
     }
-    const r = rendreTicketSimule(code, commande, c.expeditions);
+    let r: ReturnType<typeof rendreTicketSimule>;
+    try {
+      r = rendreTicketSimule(code, commande, c.expeditions, await modeles(code));
+    } catch (e) {
+      if (!(e instanceof ErreurModele)) throw e; // fichier illisible : comme un rendu impossible ; base en échec : relancée
+      r = { erreur: e.detail };
+    }
     // modele null : rendu impossible (variable manquante) ; le rapport re-rend le ticket et donne la raison.
     await o.depot.ticketSimule({
       passageId: c.passageId, decisionId: c.decisionId, codeAction: code, commande, modele: 'rendu' in r ? FICHIERS_TICKETS[code] : null,
-      pieces: code === 'F2' || code === 'F3' ? c.entree?.piecesJointes ?? 0 : 0,
+      pieces: code === 'F2' || code === 'F3' ? c.entree?.piecesJointes ?? 0 : 0, modeleEmpreinte: 'rendu' in r ? r.rendu.empreinteModele : null,
     });
   }
 
@@ -184,7 +201,7 @@ export async function brouillonsReels(
   const token = await accessToken(c.refreshToken, c.clientId, c.clientSecret);
   const config = { token, boite: c.boite };
   return creerApresDecision({
-    depot: depotReel(db), journal,
+    depot: depotReel(db), journal, modeles: sourceModelesReelle(db),
     outils: { lireFil: (id) => getThread(token, id), creer: (d) => creerBrouillon(config, d) },
   });
 }

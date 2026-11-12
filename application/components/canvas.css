@@ -33,6 +33,10 @@
 .canvas-lien:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .canvas-noeud-titre.canvas-lien { text-decoration: underline; text-decoration-color: var(--hairline-strong); text-underline-offset: 3px; }
 .canvas-sortie { display: inline-flex; flex-wrap: wrap; gap: var(--e-1); }
+/* Lot L5a : modèle et mode du flux d'un nœud de sortie, liens vers /modeles et /reglages. */
+.canvas-modeles { list-style: none; margin: 0; padding: var(--e-2) 0 0; border-top: 1px solid var(--hairline); display: grid; gap: var(--e-1); }
+.canvas-modele { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); }
+.canvas-modele .canvas-lien { display: inline-flex; align-items: center; gap: var(--e-1); }
 .canvas-coupe { overflow-wrap: anywhere; min-width: 0; }
 .canvas-garde { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
 
@@ -57,5 +61,6 @@
   .canvas-rang { width: 24px; height: 24px; }
   .canvas-noeuds { grid-template-columns: minmax(0, 1fr); }
   .canvas-noeud-titre.canvas-lien, .canvas-sortie-lien, .canvas-sorties summary, .canvas-filtre-noeud a { min-height: 44px; display: flex; align-items: center; }
+  .canvas-modele .canvas-lien { min-height: 44px; }
   .canvas-filtre-noeud a { min-width: 44px; }
 }

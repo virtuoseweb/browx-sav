@@ -1,0 +1,39 @@
+/* Modèles (docs/design.md §7) : éditeur en champ mono, aperçu en carte en retrait, diff en mono avec ajouts et retraits sur fonds pâles ;
+   cibles de 44 px et colonne unique sur téléphone. */
+.md-lien { color: var(--ink); text-decoration: none; }
+.md-lien:hover { text-decoration: underline; }
+.md-etat { gap: var(--e-3); }
+.md-grille { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; gap: var(--e-4); }
+.md-editeur { display: grid; gap: var(--e-3); }
+.md-champ { display: grid; gap: var(--e-1); }
+.md-texte { height: auto; min-height: 320px; padding: var(--e-3); font-family: var(--police-mono); font-size: 13px; line-height: 20px; resize: vertical; white-space: pre; overflow-x: auto; }
+.md-boutons { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.md-apercu { display: grid; gap: var(--e-2); background: var(--canvas-soft); border-radius: var(--r-sm); box-shadow: var(--o-1); padding: var(--e-3); }
+.md-rendu { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 14px; line-height: 20px; color: var(--ink); }
+.md-erreur { color: var(--error-deep); }
+.md-refus { color: var(--error-deep); background: var(--error-soft); }
+.md-fait { color: var(--ink); background: var(--canvas-soft-2); }
+.md-enregistrer { justify-self: start; }
+.md-variables { display: grid; gap: var(--e-2); margin: 0; }
+.md-variables div { display: grid; gap: 2px; }
+.md-variables dd { margin: 0; color: var(--body); overflow-wrap: anywhere; }
+.md-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); }
+.md-version-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-2); }
+.md-version form .bouton { justify-self: start; }
+.md-diff { margin: var(--e-2) 0 0; padding: var(--e-2); background: var(--canvas-soft); border-radius: var(--r-sm); font-family: var(--police-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md-diff span { display: block; }
+.md-diff-ajoutee { background: var(--link-soft); color: var(--ink); }
+.md-diff-retiree { background: var(--error-soft); color: var(--error-deep); text-decoration: line-through; }
+.md-diff-coupure { color: var(--mute); }
+.md-diff-egale { color: var(--body); }
+
+@media (max-width: 900px) {
+  .md-grille { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .md-texte { min-height: 260px; }
+  .md-boutons .bouton, .md-enregistrer, .md-version form .bouton { width: 100%; min-height: 44px; }
+  .md-lien { display: inline-flex; align-items: center; min-height: 44px; }
+  .md-editeur .rg-case { min-height: 44px; align-items: center; }
+  summary { min-height: 44px; display: flex; align-items: center; }
+}
