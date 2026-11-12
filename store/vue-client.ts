@@ -47,6 +47,8 @@ export interface LigneAlerte {
 
 export interface LecteurClient {
   dossiersDuDemandeur(hache: string): Promise<DossierLu[]>;
+  dossiersDesDemandeurs(haches: string[]): Promise<DossierLu[]>; // plusieurs adresses d'un même client : une lecture
+  resumeParEmpreintes(empreintes: string[]): Promise<LigneResumeClient[]>; // une ligne par dossier des empreintes, commandes citées comprises
   dossiersCitant(numero: string): Promise<DossierLu[]>;
   dossierParId(id: number): Promise<DossierLu | null>;
   filsDuDossier(id: number): Promise<string[]>;
@@ -71,6 +73,22 @@ export interface ClientActif {
   dossiers: number;
   ouverts: number;
   dernier: Date; // dernier message, tous dossiers confondus
+}
+
+// Un dossier d'une empreinte, avec les commandes qu'il cite (dossier, décisions hors rejeu, envois, tickets) : la matière de resumeParEmpreintes.
+export interface LigneResumeClient {
+  empreinte: string; dossierId: number; flux: string | null; majLe: Date; closLe: Date | null; commandes: string[];
+}
+
+// Ce qu'un client a dans la base, vu d'une page de liste (CRM) : comptes, dernier dossier, flux et commandes citées. Jamais l'adresse.
+export interface ResumeClient {
+  empreinte: string;
+  dossiers: number;
+  ouverts: number;
+  dernier: Date; // dernier message, tous dossiers confondus
+  dernierDossierId: number; // dossier du dernier message
+  flux: string[]; // flux des dossiers, triés
+  commandes: string[]; // commandes citées par ses dossiers, triées
 }
 
 export interface ResultatRecherche {
@@ -158,6 +176,44 @@ async function resumes(l: LecteurClient, ds: DossierLu[], ordre: (a: DossierLu, 
 // Dossiers d'un client (empreinte de son adresse), avec commandes citées, comptes et dernier état.
 export async function clientParEmpreinte(l: LecteurClient, demandeurHache: string): Promise<DossierResume[]> {
   return resumes(l, await l.dossiersDuDemandeur(demandeurHache));
+}
+
+// Dossiers de plusieurs empreintes (toutes les adresses d'un client Shopify), mêmes résumés que clientParEmpreinte ; liste vide : aucune lecture.
+export async function clientParEmpreintes(l: LecteurClient, haches: string[]): Promise<DossierResume[]> {
+  return haches.length === 0 ? [] : resumes(l, await l.dossiersDesDemandeurs(haches));
+}
+
+// Résumé de chaque empreinte d'une page de liste : une seule lecture pour toute la page (pas une par client). Une empreinte sans dossier
+// n'a pas de ligne. Ouvert : même règle qu'estClos.
+export async function resumeParEmpreintes(l: LecteurClient, empreintes: string[], maintenant: Date): Promise<Map<string, ResumeClient>> {
+  const uniques = [...new Set(empreintes)];
+  const lignes = uniques.length === 0 ? [] : await l.resumeParEmpreintes(uniques);
+  const parClient = new Map<string, ResumeClient>();
+  const commandes = new Map<string, Set<string>>();
+  const flux = new Map<string, Set<string>>();
+  for (const x of lignes) {
+    const ouvert = estOuvert(x, maintenant);
+    let r = parClient.get(x.empreinte);
+    if (r === undefined) {
+      r = { empreinte: x.empreinte, dossiers: 0, ouverts: 0, dernier: x.majLe, dernierDossierId: x.dossierId, flux: [], commandes: [] };
+      parClient.set(x.empreinte, r);
+      commandes.set(x.empreinte, new Set());
+      flux.set(x.empreinte, new Set());
+    }
+    r.dossiers++;
+    if (ouvert) r.ouverts++;
+    if (x.majLe.getTime() > r.dernier.getTime() || (x.majLe.getTime() === r.dernier.getTime() && x.dossierId > r.dernierDossierId)) {
+      r.dernier = x.majLe;
+      r.dernierDossierId = x.dossierId;
+    }
+    if (x.flux !== null) flux.get(x.empreinte)!.add(x.flux);
+    for (const c of x.commandes) commandes.get(x.empreinte)!.add(c);
+  }
+  for (const r of parClient.values()) {
+    r.flux = [...flux.get(r.empreinte)!].sort();
+    r.commandes = [...commandes.get(r.empreinte)!].sort();
+  }
+  return parClient;
 }
 
 // Dossiers qui citent ce n° ; saisie qui n'est pas un n° : aucun.
@@ -266,6 +322,26 @@ export function requeteDossiersDuDemandeur(db: Pick<Db, 'select'>, hache: string
   return db.select(colonnesDossier).from(dossiers).where(eq(dossiers.demandeurHache, hache)).orderBy(desc(dossiers.majLe), desc(dossiers.id));
 }
 
+export function requeteDossiersDesDemandeurs(db: Pick<Db, 'select'>, haches: string[]) {
+  return db.select(colonnesDossier).from(dossiers).where(inArray(dossiers.demandeurHache, haches)).orderBy(desc(dossiers.majLe), desc(dossiers.id));
+}
+
+// Une requête pour tous les dossiers des empreintes ; les commandes citées de chaque dossier sont un sous-select corrélé (même source que
+// requeteDossiersCitant : dossier, décisions hors rejeu retenu ou extrait, envois, tickets), rendu en tableau.
+export function requeteResumeParEmpreintes(db: Pick<Db, 'select'>, empreintes: string[]) {
+  // Noms qualifiés écrits en toutes lettres : drizzle retire le préfixe de table dans un select à table unique, et « id » seul désignerait
+  // alors la table de la sous-requête (décisions, envois ou tickets) au lieu du dossier.
+  const citees = sqlBrut<string[]>`array(select c from (
+    select "dossiers"."commande" as c
+    union select "decisions"."numero_retenu" from "decisions" where "decisions"."dossier_id" = "dossiers"."id" and not "decisions"."version_routeur" like ${REJEU}
+    union select unnest("decisions"."numeros_extraits") from "decisions" where "decisions"."dossier_id" = "dossiers"."id" and not "decisions"."version_routeur" like ${REJEU}
+    union select "envois"."commande" from "envois" where "envois"."dossier_id" = "dossiers"."id"
+    union select "tickets"."commande" from "tickets" where "tickets"."dossier_id" = "dossiers"."id"
+  ) q where c is not null order by c)`;
+  return db.select({ empreinte: dossiers.demandeurHache, dossierId: dossiers.id, flux: dossiers.flux, majLe: dossiers.majLe, closLe: dossiers.closLe, commandes: citees })
+    .from(dossiers).where(inArray(dossiers.demandeurHache, empreintes)).orderBy(desc(dossiers.majLe), desc(dossiers.id));
+}
+
 export function requeteDossiersCitant(db: Pick<Db, 'select'>, numero: string) {
   const parDecision = db.select({ id: decisions.dossierId }).from(decisions).where(and(
     isNotNull(decisions.dossierId), not(like(decisions.versionRouteur, REJEU)),
@@ -357,6 +433,12 @@ export function lecteurSql(db: Pick<Db, 'select'>): LecteurClient {
   const vide = <T>(ids: number[], lire: () => PromiseLike<T[]>): Promise<T[]> => (ids.length === 0 ? Promise.resolve([]) : Promise.resolve(lire()));
   return {
     dossiersDuDemandeur: async (hache) => requeteDossiersDuDemandeur(db, hache),
+    dossiersDesDemandeurs: async (haches) => (haches.length === 0 ? [] : requeteDossiersDesDemandeurs(db, haches)),
+    // empreinte n'est jamais null (filtre inArray) ; le typage de la colonne la laisse nullable.
+    async resumeParEmpreintes(empreintes) {
+      if (empreintes.length === 0) return [];
+      return (await requeteResumeParEmpreintes(db, empreintes)).flatMap((l) => (l.empreinte === null ? [] : [{ ...l, empreinte: l.empreinte }]));
+    },
     dossiersCitant: async (numero) => requeteDossiersCitant(db, numero),
     async dossierParId(id) {
       return (await db.select(colonnesDossier).from(dossiers).where(eq(dossiers.id, id)))[0] ?? null;

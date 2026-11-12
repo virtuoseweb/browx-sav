@@ -163,7 +163,34 @@ historique.
 - **Messages en base, réglable dans l'application** (Simon, 2026-11-11) : texte chiffré, fil reconstruit et gardé, durée de conservation
   réglable ; ou métadonnées seules (date, sens, type, classification, n° de commande). Le passage ne lit alors dans Gmail que les messages
   nouveaux. Clé de chiffrement côté serveur, purge à l'échéance ; l'accord de traitement avec Brow.X doit couvrir ce stockage.
-- **Un client, plusieurs adresses** : deux adresses d'un même client sont reliées par le client Shopify de leurs commandes.
+- **Un client, plusieurs adresses, fait sur 60 jours (lot L7b, 2026-11-12).** Deux adresses d'un même client sont reliées par le client Shopify : la fiche
+  `/clients/shopify/<id>` réunit l'adresse du client et celles de ses commandes, hache chacune (`hacherDemandeur`, même normalisation que le
+  passage) et lit les dossiers de toutes ces empreintes en une requête. Une adresse n'est jamais gardée.
+  **Limite des 60 jours.** L'app n'a pas la portée `read_all_orders` : Shopify ne rend que les commandes des 60 derniers jours (doc
+  Admin GraphQL 2026-01, pas encore vérifié par un appel réel). Les adresses secondaires ne viennent donc que de ces commandes, et les
+  dossiers d'une ancienne adresse ne sont pas joints. La fiche signale l'écart (« N commandes hors de la fenêtre lisible de 60 jours »,
+  comparaison avec le nombre de commandes du client). Demander `read_all_orders` est une décision de Simon.
+- **CRM sur les clients Shopify (lot L7b, 2026-11-12, demande de Simon).** « La fiche client Shopify tient lieu de CRM. »
+  - `/clients` : les clients Shopify, du plus récemment modifié au plus ancien, 25 par page, pagination par curseur (`?apres=`, un curseur
+    de date, jamais un nom). Colonnes : nom, commandes, montant dépensé, tags, dossiers SAV (ouverts / total), dernier dossier, dernière
+    commande. Les dossiers sont joints par l'empreinte de l'adresse du client Shopify, en une seule requête pour la page
+    (`resumeParEmpreintes`). Un client Shopify n'est joint que par son adresse principale ; la fiche réunit toutes les adresses.
+  - Onglet « Avec un dossier SAV » : la liste tirée de la base (les 50 derniers clients actifs), enrichie du nom Shopify retrouvé par les
+    commandes que leurs dossiers citent, en une requête groupée. Le nom n'est affiché que si l'empreinte de l'adresse de la commande est
+    celle du client (une commande citée peut être celle d'un autre). Shopify indisponible : la liste de la base reste lisible, par empreinte.
+  - `/clients/shopify/<id>` : identité, adresses e-mail, téléphone, tags, commandes (20 plus récentes) avec l'état Shopify et l'état Futurlog
+    gardé en base, dossiers SAV de toutes ses adresses (ouverts puis clos). `/clients/<empreinte>` renvoie à cette fiche quand un client
+    Shopify est retrouvé.
+  - Limites de lecture : le téléphone n'est demandé que par la fiche (donnée client protégée : un refus ne casse pas la liste) ; la
+    recherche retire les opérateurs booléens de Shopify (« - » en tête, OR, AND, NOT) ; l'onglet « Avec un dossier SAV » lit au plus 40
+    numéros de commande par page (au-delà, les derniers clients restent sans nom) et écarte un n° cité qui n'est pas une commande Shopify.
+  - Recherche (barre et page) : nom, adresse e-mail, téléphone ou n° de commande, en POST (Server Action), comme avant. La saisie ne
+    sert que de variable GraphQL : jamais dans une URL, jamais journalisée ; le résultat ne porte que le nom affiché, l'identifiant et le
+    nombre de commandes. Seul l'identifiant numérique du client Shopify est permis dans une URL. Une recherche n'a pas de page suivante
+    (affiner la saisie : 8 résultats au plus).
+  - Données personnelles : nom, adresses, téléphone ne vivent que le temps du rendu côté serveur (mode « métadonnées seules »), rien en
+    base ni en journal. Lectures `query` seules ; portées `read_customers` et `read_orders` déjà accordées. Noms de champs de la
+    documentation Admin GraphQL 2026-01, pas encore vérifiés par un appel réel.
 - **Actions CRM** (Simon, 2026-11-11) : envoyer depuis l'application un message manuel hors flux (écrit par un membre de l'équipe, jamais
   par l'IA) ; lancer un flux à la demande. Chaque action est journalisée (qui, quand, quoi).
   - **Envoi manuel, fait (lot L6, 2026-11-12, décision de Simon : « par le prochain passage »).** Le formulaire « Répondre » de la page
@@ -406,6 +433,13 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
 - **Lectures en direct** (`application/lib/lecture-directe.ts`, lot L2) : messages du fil (Gmail `threads.get`), fiche de commande et client
   (Shopify, `ficheDeCommande`, portées `read_orders` et `read_customers`), lus côté serveur à l'affichage, en Suspense, jamais écrits en base
   (mode « métadonnées seules »). Sans leurs variables, la section affiche « indisponible ».
+  Lot L7b : liste, fiche et recherche des clients Shopify (`lireClientsShopify`, `lireFicheClient`, `lireNomsClients`,
+  `rechercherClientsShopify`), même bornage (`borner`, 8 s), même règle (source indisponible affichée telle quelle).
+  **Cache des jetons** : le jeton d'accès Shopify (24 h) et celui de Gmail (1 h) sont gardés dans la mémoire du processus (sur `globalThis` :
+  Next charge le module dans plusieurs bundles serveur), jusqu'à leur expiration moins 2 minutes. Jamais sur disque ni en base. Deux
+  affichages simultanés ne font qu'un échange. Un refus d'authentification (HTTP 401 ou 403 de Shopify, 401 de Gmail ; ni un ACCESS_DENIED GraphQL en HTTP 200, ni un 400 ou 403 de fil Gmail) vide le cache ; si le jeton venait du cache, la lecture est
+  rejouée une fois avec un jeton neuf. Mesure (faux `fetch` compté, 3 affichages Shopify et 3 Gmail) : 3 échanges Shopify et 3 Gmail avant,
+  1 et 1 après ; sur le parcours réel du lot (deux navigateurs, une trentaine de lectures), 1 échange Shopify au total.
 - **État Futurlog** (lot L3) : lu en base (`etats_futurlog`, `store/etats-futurlog.ts`), écrit par le passage ; la commande et le dossier
   affichent « vu le … » et, s'il date, « pas vue par le service depuis N jours » ; une commande absente n'a pas été vue depuis le premier état
   gardé (le passage lit les commandes modifiées sur 60 jours). Plus aucune lecture Futurlog dans l'application, plus de variable `FUTURLOG_*`.
@@ -450,7 +484,7 @@ Limites (lots 0, L1, L2, L3) :
 - La connexion Google n'a pas été essayée : il faut le client OAuth de l'application (Simon). Les parcours ont été faits par l'accès de
   développement ou une session de test, sur une base locale synthétique.
 - Une page introuvable sous `loading.tsx` répond 200 avec « noindex » (le flux a commencé avant `notFound()`).
-- Aucun cache de jeton Gmail ou Shopify : un échange de jeton à chaque affichage.
+- Le cache des jetons est par processus : sur Vercel, chaque instance serverless fait son premier échange (0,3 à 0,5 s), puis garde le jeton tant qu'elle vit.
 - L'état Futurlog et Shopify n'est pas dans la file (il l'est sur la commande et le dossier).
 - Futurlog ne se lit pas en direct : `GetShipments` liste les commandes modifiées sur une fenêtre (mesuré le 2026-11-12 : 5 s pour 3 jours,
   20 s pour 60 jours). Fait au lot L3 : l'état vu par le passage est en base (page commande et dossier sous 60 ms en local) ; il a l'âge du

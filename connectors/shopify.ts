@@ -255,12 +255,18 @@ export async function commandesDuClient(config: ConfigShopify, jeton: string, em
 export interface FicheCommandeShopify {
   commande: CommandeShopify;
   tags: string[]; // tags de la commande
-  client: { nom: string | null; tags: string[]; commandes: number | null } | null;
+  client: { id: string | null; nom: string | null; tags: string[]; commandes: number | null } | null; // id : identifiant numérique Shopify du client (fiche /clients/shopify/<id>)
 }
 
 const REQUETE_FICHE = `query FicheCommande($recherche: String!) {
-  orders(first: 3, query: $recherche) { nodes { ...ChampsCommande tags customer { displayName tags numberOfOrders } } }
+  orders(first: 3, query: $recherche) { nodes { ...ChampsCommande tags customer { id displayName tags numberOfOrders } } }
 }${CHAMPS}`;
+
+// « gid://shopify/Customer/123 » → '123' ; autre forme : null (jamais une valeur inventée).
+export const idClient = (v: unknown): string | null => {
+  const m = typeof v === 'string' ? /^gid:\/\/shopify\/Customer\/(\d{1,20})$/.exec(v) : null;
+  return m ? m[1]! : null;
+};
 
 const tagsDe = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap((t) => (typeof t === 'string' && t.trim() !== '' ? [t.trim()] : [])) : []);
 
@@ -270,7 +276,7 @@ export function decoderFiche(brut: unknown): FicheCommandeShopify {
   const c = estObjet(b.customer) ? b.customer : null;
   // numberOfOrders est un UnsignedInt64, sérialisé en chaîne.
   const n = c === null ? null : typeof c.numberOfOrders === 'string' && /^\d{1,9}$/.test(c.numberOfOrders) ? Number(c.numberOfOrders) : null;
-  return { commande, tags: tagsDe(b.tags), client: c === null ? null : { nom: texte(c.displayName), tags: tagsDe(c.tags), commandes: n } };
+  return { commande, tags: tagsDe(b.tags), client: c === null ? null : { id: idClient(c.id), nom: texte(c.displayName), tags: tagsDe(c.tags), commandes: n } };
 }
 
 // Même garde et même revérification du nom que commandeParNom ; null quand aucune commande ne porte exactement ce nom.
@@ -279,4 +285,197 @@ export async function ficheDeCommande(config: ConfigShopify, jeton: string, nom:
   if (numero === null || !/^#[A-Z0-9-]{1,20}$/.test(numero)) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
   const data = await graphql(config, jeton, REQUETE_FICHE, { recherche: `name:${numero}` });
   return noeuds(estObjet(data) ? data.orders : null).map(decoderFiche).find((f) => f.commande.numero === numero) ?? null;
+}
+
+// ---------- clients (CRM de l'application, lot L7b) : liste, fiche, recherche ----------
+// Lectures « query » seules, portées read_customers et read_orders. Noms de champs de la documentation Admin GraphQL (2026-01, lue le
+// 2026-11-12 : Customer.displayName, defaultEmailAddress, defaultPhoneNumber, numberOfOrders, amountSpent, lastOrder, tags,
+// Customer.orders), pas encore vérifiés par un appel réel. Nom, adresse e-mail et téléphone ne servent qu'au rendu : l'appelant ne les garde pas.
+
+export interface ClientShopify {
+  id: string; // identifiant numérique (le seul morceau permis dans une URL)
+  nom: string | null;
+  email: string | null; // en minuscules
+  telephone: string | null;
+  commandes: number | null;
+  depense: { montant: string; devise: string } | null;
+  tags: string[];
+  creeLe: string | null;
+  majLe: string | null;
+  derniereCommande: { numero: string; creeeLe: string } | null;
+}
+
+export interface PageClients {
+  clients: ClientShopify[];
+  suivant: string | null; // curseur de la page suivante, null en fin de liste
+}
+
+export interface FicheClientShopify {
+  client: ClientShopify;
+  emails: string[]; // adresse du client puis celles de ses commandes (un client, plusieurs adresses), minuscules, sans doublon
+  commandes: CommandeShopify[]; // de la plus récente à la plus ancienne
+  commandesNonLues: boolean; // plus anciennes que les pages lues
+}
+
+export interface ClientDeCommande {
+  numero: string;
+  email: string | null;
+  clientId: string | null;
+  nom: string | null;
+}
+
+// Le téléphone (protected customer data) n'est demandé que par la fiche : un champ refusé ne casse pas la liste ni la recherche.
+const CHAMPS_CLIENT = `
+fragment ChampsClient on Customer {
+  id
+  displayName
+  defaultEmailAddress { emailAddress }
+  numberOfOrders
+  amountSpent { amount currencyCode }
+  tags
+  createdAt
+  updatedAt
+  lastOrder { name createdAt }
+}`;
+
+export const TAILLE_PAGE_CLIENTS = 25;
+const COMMANDES_PAR_PAGE = 5; // coût demandé sous les 1000 points : 5 commandes de ChampsCommande (50 lignes, 10 retours)
+const PAGES_COMMANDES_CLIENT = 4;
+export const COMMANDES_CLIENT_MAX = COMMANDES_PAR_PAGE * PAGES_COMMANDES_CLIENT;
+export const NUMEROS_MAX = 40;
+
+const REQUETE_CLIENTS = `query ClientsDeLaBoutique($apres: String, $recherche: String, $tri: CustomerSortKeys!, $inverse: Boolean!) {
+  customers(first: ${TAILLE_PAGE_CLIENTS}, after: $apres, query: $recherche, sortKey: $tri, reverse: $inverse) {
+    nodes { ...ChampsClient }
+    pageInfo { hasNextPage endCursor }
+  }
+}${CHAMPS_CLIENT}`;
+
+const REQUETE_FICHE_CLIENT = `query FicheClient($id: ID!, $apres: String) {
+  customer(id: $id) {
+    ...ChampsClient
+    defaultPhoneNumber { phoneNumber }
+    orders(first: ${COMMANDES_PAR_PAGE}, after: $apres, sortKey: CREATED_AT, reverse: true) {
+      nodes { ...ChampsCommande }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}${CHAMPS_CLIENT}${CHAMPS}`;
+
+const REQUETE_CLIENTS_DES_COMMANDES = `query ClientsDesCommandes($recherche: String!) {
+  orders(first: ${NUMEROS_MAX}, query: $recherche) { nodes { name email customer { id displayName } } }
+}`;
+
+export function decoderClient(brut: unknown): ClientShopify {
+  if (!estObjet(brut)) throw forme();
+  const id = idClient(brut.id);
+  if (id === null) throw forme();
+  const email = estObjet(brut.defaultEmailAddress) ? texte(brut.defaultEmailAddress.emailAddress) : null;
+  const tel = estObjet(brut.defaultPhoneNumber) ? texte(brut.defaultPhoneNumber.phoneNumber) : null;
+  // numberOfOrders est un UnsignedInt64 sérialisé en chaîne ; une valeur illisible reste inconnue.
+  const n = typeof brut.numberOfOrders === 'string' && /^\d{1,9}$/.test(brut.numberOfOrders) ? Number(brut.numberOfOrders) : typeof brut.numberOfOrders === 'number' ? brut.numberOfOrders : null;
+  const montant = estObjet(brut.amountSpent) && typeof brut.amountSpent.amount === 'string' && /^\d+(\.\d+)?$/.test(brut.amountSpent.amount) ? brut.amountSpent : null;
+  const devise = montant === null ? null : codeSur(montant.currencyCode, '');
+  const derniere = estObjet(brut.lastOrder) ? brut.lastOrder : null;
+  const numero = derniere === null ? null : normaliserNumero(typeof derniere.name === 'string' ? derniere.name : '');
+  const creeeLe = derniere === null ? null : texte(derniere.createdAt);
+  return {
+    id,
+    nom: texte(brut.displayName),
+    email: email?.toLowerCase() ?? null,
+    telephone: tel,
+    commandes: n,
+    depense: montant === null || devise === '' ? null : { montant: montant.amount as string, devise: devise as string },
+    tags: tagsDe(brut.tags),
+    creeLe: texte(brut.createdAt),
+    majLe: texte(brut.updatedAt),
+    derniereCommande: numero !== null && creeeLe !== null ? { numero, creeeLe } : null,
+  };
+}
+
+const infoPage = (connexion: unknown): { suite: boolean; curseur: string | null } => {
+  const info: Record<string, unknown> = estObjet(connexion) && estObjet(connexion.pageInfo) ? connexion.pageInfo : {};
+  return { suite: info.hasNextPage === true, curseur: typeof info.endCursor === 'string' && info.endCursor !== '' ? info.endCursor : null };
+};
+
+// Curseur rendu par Shopify, rejoué tel quel : forme base64 seulement (il part dans une variable GraphQL, jamais dans la requête).
+const CURSEUR = /^[A-Za-z0-9+/=_-]{1,600}$/;
+
+// Texte saisi pour la recherche : lettres, chiffres, @ . + - _ et espaces seulement (aucune syntaxe de recherche Shopify : deux-points,
+// guillemet, étoile, parenthèse), 80 caractères au plus. Les opérateurs booléens sont retirés aussi : « - » en tête de jeton (négation),
+// OR, AND et NOT nus ; un trait d'union au milieu d'un nom reste. Une adresse ou un téléphone devient une recherche sur son champ.
+export function rechercheClients(saisie: string): string | null {
+  const net = saisie.normalize('NFKC').replace(/[^\p{L}\p{N}@.+_\- ]/gu, ' ').split(/\s+/)
+    .map((j) => j.replace(/^-+/, '')).filter((j) => j !== '' && !/^(?:OR|AND|NOT)$/.test(j)).join(' ').slice(0, 80).trim();
+  if (net === '') return null;
+  if (/^[^\s@]+@[^\s@]+$/.test(net)) return `email:"${net.toLowerCase()}"`;
+  if (/^\+?[\d ]{6,20}$/.test(net) && /\d{6}/.test(net.replace(/ /g, ''))) return `phone:"${net.replace(/ /g, '')}"`;
+  return net;
+}
+
+// Une page de clients, la plus récemment modifiée d'abord ; avec une recherche, par pertinence. Sans curseur : première page.
+export async function listerClients(config: ConfigShopify, jeton: string, o: { apres?: string | null; recherche?: string | null } = {}): Promise<PageClients> {
+  const apres = o.apres ?? null;
+  if (apres !== null && !CURSEUR.test(apres)) throw new ErreurShopify(0, 'Shopify : curseur invalide', 'argument_invalide');
+  const recherche = o.recherche ?? null;
+  const data = await graphql(config, jeton, REQUETE_CLIENTS, {
+    apres, recherche, tri: recherche === null ? 'UPDATED_AT' : 'RELEVANCE', inverse: recherche === null,
+  });
+  const clients = estObjet(data.customers) ? data.customers : null;
+  const { suite, curseur } = infoPage(clients);
+  return { clients: noeuds(clients).map(decoderClient), suivant: suite ? curseur : null };
+}
+
+// Fiche d'un client par son identifiant numérique : ses commandes (de la plus récente, COMMANDES_CLIENT_MAX au plus), ses adresses
+// e-mail (la sienne et celles de ses commandes). null : aucun client de cet identifiant.
+export async function clientParId(config: ConfigShopify, jeton: string, id: string): Promise<FicheClientShopify | null> {
+  if (!/^[1-9]\d{0,19}$/.test(id)) throw new ErreurShopify(0, 'Shopify : identifiant client invalide', 'argument_invalide');
+  let client: ClientShopify | null = null;
+  const commandes: CommandeShopify[] = [];
+  let apres: string | null = null;
+  let suite = false;
+  for (let page = 0; page < PAGES_COMMANDES_CLIENT; page++) {
+    const data = await graphql(config, jeton, REQUETE_FICHE_CLIENT, { id: `gid://shopify/Customer/${id}`, apres });
+    if (data.customer === null) return null;
+    if (!estObjet(data.customer)) throw forme();
+    client ??= decoderClient(data.customer);
+    if (client.id !== id) throw forme();
+    commandes.push(...noeuds(data.customer.orders).map(decoderCommande));
+    const info = infoPage(data.customer.orders);
+    suite = info.suite;
+    if (!suite) break;
+    if (info.curseur === null) throw forme();
+    apres = info.curseur;
+  }
+  if (client === null) return null;
+  const emails = [...new Set([client.email, ...commandes.map((c) => c.email)].filter((e): e is string => e !== null))];
+  return { client, emails, commandes, commandesNonLues: suite };
+}
+
+// Client Shopify qui porte chacune des commandes citées (nom affiché, adresse de la commande, identifiant) : une requête pour la page.
+// La recherche Shopify n'est pas une égalité stricte : chaque nom est revérifié contre la liste demandée.
+// Numéro de commande utilisable dans une recherche Shopify (normalisé), sinon null : « # » seul, un n° d'un autre système.
+export function numeroCommandeValide(n: string): string | null {
+  const num = normaliserNumero(n);
+  return num !== null && /^#[A-Z0-9-]{1,20}$/.test(num) ? num : null;
+}
+
+export async function clientsDesCommandes(config: ConfigShopify, jeton: string, numeros: string[]): Promise<ClientDeCommande[]> {
+  const voulus = new Set<string>();
+  for (const n of numeros) {
+    const num = numeroCommandeValide(n);
+    if (num === null) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
+    voulus.add(num);
+  }
+  if (voulus.size === 0) return [];
+  if (voulus.size > NUMEROS_MAX) throw new ErreurShopify(0, 'Shopify : trop de numéros de commande', 'argument_invalide');
+  const data = await graphql(config, jeton, REQUETE_CLIENTS_DES_COMMANDES, { recherche: [...voulus].map((n) => `name:${n}`).join(' OR ') });
+  return noeuds(data.orders).flatMap((o): ClientDeCommande[] => {
+    if (!estObjet(o)) throw forme();
+    const numero = normaliserNumero(typeof o.name === 'string' ? o.name : '');
+    if (numero === null) throw forme();
+    if (!voulus.has(numero)) return [];
+    const c = estObjet(o.customer) ? o.customer : null;
+    return [{ numero, email: texte(o.email)?.toLowerCase() ?? null, clientId: c === null ? null : idClient(c.id), nom: c === null ? null : texte(c.displayName) }];
+  });
 }

@@ -5,11 +5,15 @@
 // Seule cette fonction est exportée : tout export d'un fichier « use server » devient un point d'appel public.
 import { auth, autorisee } from '../auth.ts';
 import { base } from '../lib/base.ts';
+import { rechercherClientsShopify } from '../lib/lecture-directe.ts';
+import type { ClientTrouve, Lecture } from '../lib/lecture-directe.ts';
 import { lecteurSql, rechercher } from '../../store/vue-client.ts';
 import type { ResultatRecherche } from '../../store/vue-client.ts';
 
 export interface EtatRecherche {
   resultat: ResultatRecherche | null;
+  // Clients Shopify trouvés (nom, identifiant, nombre de commandes : jamais l'adresse, le téléphone ni la saisie) ; null : pas de recherche.
+  shopify: Lecture<ClientTrouve[]> | null;
   erreur: string | null;
 }
 
@@ -18,12 +22,15 @@ const SAISIE_MAX = 200;
 export async function rechercherDepuisLaBarre(_avant: EtatRecherche, donnees: FormData): Promise<EtatRecherche> {
   // Une action est un point POST joignable sans passer par la page : la session et la liste blanche sont revérifiées ici.
   const session = await auth();
-  if (!autorisee(session?.user?.email)) return { resultat: null, erreur: 'Session expirée : reconnectez-vous.' };
+  if (!autorisee(session?.user?.email)) return { resultat: null, shopify: null, erreur: 'Session expirée : reconnectez-vous.' };
   const saisie = donnees.get('q');
-  if (typeof saisie !== 'string' || saisie.trim() === '') return { resultat: null, erreur: null };
+  if (typeof saisie !== 'string' || saisie.trim() === '') return { resultat: null, shopify: null, erreur: null };
+  const recherche = saisie.slice(0, SAISIE_MAX);
   try {
-    return { resultat: await rechercher(lecteurSql(base().db), saisie.slice(0, SAISIE_MAX)), erreur: null };
+    // La base et Shopify en parallèle ; Shopify ne lève jamais (source indisponible = valeur), la base peut lever.
+    const [resultat, shopify] = await Promise.all([rechercher(lecteurSql(base().db), recherche), rechercherClientsShopify(process.env, recherche)]);
+    return { resultat, shopify, erreur: null };
   } catch {
-    return { resultat: null, erreur: 'Recherche impossible pour le moment.' };
+    return { resultat: null, shopify: null, erreur: 'Recherche impossible pour le moment.' };
   }
 }

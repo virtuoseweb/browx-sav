@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
-import { LiensCommandes, Marqueur, Section, SourceIndisponible, Squelette, TableDossiers, dateParis, hrefCommande } from '../../../../components/crm.tsx';
+import { LiensCommandes, Marqueur, Section, SourceIndisponible, Squelette, TableDossiers, dateParis, hrefClientShopify, hrefCommande } from '../../../../components/crm.tsx';
 import { base } from '../../../../lib/base.ts';
 import { lireClientShopify } from '../../../../lib/lecture-directe.ts';
 import type { CommandeAffichee } from '../../../../lib/lecture-directe.ts';
@@ -50,6 +50,7 @@ async function BlocShopify({ empreinte, numeros }: { empreinte: string; numeros:
         ) : (
           <>
             <span className="body-md-strong">{client.nom ?? 'sans nom'}</span>
+            {client.id !== null && <Link href={hrefClientShopify(client.id)} className="crm-fort" data-fiche-shopify>fiche Shopify</Link>}
             <span className="crm-liens">
               {client.commandes !== null && <span className="secondaire">{client.commandes} commande{client.commandes > 1 ? 's' : ''} en tout</span>}
               {client.tags.map((t) => <span key={t} className="marqueur etat-ombre">{t}</span>)}

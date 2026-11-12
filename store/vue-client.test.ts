@@ -10,7 +10,7 @@ import { requeteEnvoisManuelsDes } from './envois-manuels.ts';
 import type { DepotDossiers, DossierLu, Evenement } from './dossiers.ts';
 import {
   LIMITE_LISTE, clientParEmpreinte, commande, pageDeListe, dossier, empreinteDeRecherche, estOuvert, filtreDossiers, lecteurSql, listeDossiers, numeroDeRecherche,
-  rechercher, requeteAlertesDuFlux, requeteBrouillonsDes, requeteDecisionsDes, requeteDerniersClients, requeteDossiersCitant, requeteDossiersDuDemandeur,
+  rechercher, clientParEmpreintes, requeteDossiersDesDemandeurs, requeteResumeParEmpreintes, resumeParEmpreintes, requeteAlertesDuFlux, requeteBrouillonsDes, requeteDecisionsDes, requeteDerniersClients, requeteDossiersCitant, requeteDossiersDuDemandeur,
   requeteDossiersDuTicket, requeteEnvoisDes, requeteFluxConnus, requeteListeDossiers, requeteTicketsDes, ticketDeRecherche, trierChronologie,
 } from './vue-client.ts';
 import type {
@@ -58,6 +58,13 @@ class Memoire implements DepotDossiers, LecteurClient {
 
   // LecteurClient
   async dossiersDuDemandeur(hache: string) { return this.dossiers.filter((d) => d.demandeurHache === hache); }
+  async dossiersDesDemandeurs(haches: string[]) { return this.dossiers.filter((d) => d.demandeurHache !== null && haches.includes(d.demandeurHache)); }
+  async resumeParEmpreintes(empreintes: string[]) {
+    return this.dossiers.filter((d) => d.demandeurHache !== null && empreintes.includes(d.demandeurHache)).map((d) => ({
+      empreinte: d.demandeurHache!, dossierId: d.id, flux: d.flux, majLe: d.majLe, closLe: d.closLe,
+      commandes: [...new Set([d.commande, ...this.decisions.filter((x) => x.dossierId === d.id).flatMap((x) => [x.numeroRetenu, ...x.numerosExtraits])].filter((c): c is string => c !== null))].sort(),
+    }));
+  }
   async dossiersCitant(numero: string) {
     const ids = new Set([
       ...this.dossiers.filter((d) => d.commande === numero).map((d) => d.id),
@@ -560,5 +567,75 @@ describe('schéma : aucune colonne de texte client dans les dossiers', () => {
     assert.doesNotMatch(sql8, /\b(DROP|RENAME)\b/i);
     for (const table of ['decisions', 'envois', 'tickets']) assert.match(sql8, new RegExp(`ALTER TABLE "${table}" ADD COLUMN "dossier_id" integer;`));
     assert.match(sql8, /PRIMARY KEY\("dossier_id","fil_id"\)/);
+  });
+});
+
+describe('CRM : un client, plusieurs adresses (lot L7b)', () => {
+  const AUTRE = hacherDemandeur('cliente.pro@exemple.test')!;
+  const TIERS = hacherDemandeur('tiers@exemple.test')!;
+
+  async function base() {
+    const m = new Memoire();
+    const a = await m.decider({ fil: 'fa1', hache: CLIENTE, commande: '#15400', flux: 'flux_1', le: t(0) });
+    const b = await m.decider({ fil: 'fb1', hache: AUTRE, commande: '#15401', flux: 'flux_2', le: t(5), extraits: ['#15401', '#15300'] });
+    const c = await m.decider({ fil: 'fc1', hache: TIERS, commande: '#99999', flux: 'flux_1', le: t(6) });
+    return { m, a, b, c };
+  }
+
+  it('deux adresses d\'un même client Shopify réunissent leurs dossiers ; un tiers reste à part', async () => {
+    const { m, a, b, c } = await base();
+    const r = await clientParEmpreintes(m, [CLIENTE, AUTRE]);
+    assert.deepEqual(r.map((d) => d.id).sort(), [a, b].sort());
+    assert.ok(!r.some((d) => d.id === c));
+    assert.deepEqual(await clientParEmpreintes(m, []), [], 'aucune empreinte : aucun dossier');
+    const seule = await clientParEmpreintes(m, [CLIENTE]);
+    assert.deepEqual(seule.map((d) => d.id), [a], 'une seule adresse ne voit que ses dossiers (la jointure par les deux adresses est le gain)');
+  });
+
+  it('résumé par empreinte : comptes, ouverts, dernier dossier, flux et commandes citées triés ; une empreinte sans dossier n\'a pas de ligne', async () => {
+    const { m, b } = await base();
+    const maintenant = t(10);
+    const r = await resumeParEmpreintes(m, [CLIENTE, AUTRE, 'f'.repeat(64), AUTRE], maintenant);
+    assert.deepEqual([...r.keys()].sort(), [CLIENTE, AUTRE].sort());
+    assert.deepEqual(r.get(AUTRE), { empreinte: AUTRE, dossiers: 1, ouverts: 1, dernier: t(5), dernierDossierId: b, flux: ['flux_2'], commandes: ['#15300', '#15401'] });
+    // Deux dossiers d'une même adresse : le dernier dossier est celui du dernier message, quel que soit l'ordre de lecture.
+    const recent = await m.decider({ fil: 'fa2', hache: CLIENTE, commande: '#15402', flux: 'flux_4', le: t(8) });
+    const deux = (await resumeParEmpreintes(m, [CLIENTE], maintenant)).get(CLIENTE)!;
+    assert.deepEqual([deux.dossiers, deux.dernierDossierId, deux.dernier, deux.flux, deux.commandes], [2, recent, t(8), ['flux_1', 'flux_4'], ['#15400', '#15402']]);
+    const loin = await resumeParEmpreintes(m, [CLIENTE], t(100));
+    assert.equal(loin.get(CLIENTE)!.ouverts, 0, 'un dossier muet depuis plus de 30 jours est clos');
+    assert.equal(loin.get(CLIENTE)!.dossiers, 2);
+  });
+
+  it('une seule lecture pour toute une page, aucune pour une page vide', async () => {
+    const { m } = await base();
+    let lectures = 0;
+    const compte = Object.create(m, { resumeParEmpreintes: { value: (e: string[]) => { lectures++; return m.resumeParEmpreintes(e); } } }) as LecteurClient;
+    await resumeParEmpreintes(compte, [CLIENTE, AUTRE, TIERS], t(1));
+    assert.equal(lectures, 1);
+    await resumeParEmpreintes(compte, [], t(1));
+    assert.equal(lectures, 1);
+  });
+
+  it('SQL : dossiers de plusieurs empreintes en une requête ; résumé = un select corrélé des commandes citées (hors rejeu), aucune colonne de texte client', () => {
+    const db = fauxPostgres().db;
+    const q = requeteDossiersDesDemandeurs(db, [CLIENTE, AUTRE]).toSQL();
+    assert.match(q.sql, /where "dossiers"\."demandeur_hache" in \(\$1, \$2\) order by "dossiers"\."maj_le" desc, "dossiers"\."id" desc$/);
+    assert.deepEqual(q.params, [CLIENTE, AUTRE]);
+    const r = requeteResumeParEmpreintes(db, [CLIENTE, AUTRE]).toSQL();
+    assert.equal((r.sql.match(/\bselect\b/g) ?? []).length >= 6, true);
+    assert.match(r.sql, /"decisions"\."numero_retenu" from "decisions" where "decisions"\."dossier_id" = "dossiers"\."id" and not "decisions"\."version_routeur" like/);
+    assert.match(r.sql, /unnest\("decisions"\."numeros_extraits"\)/);
+    assert.match(r.sql, /"envois"\."commande" from "envois" where "envois"\."dossier_id" = "dossiers"\."id"/);
+    assert.match(r.sql, /"tickets"\."commande" from "tickets" where "tickets"\."dossier_id" = "dossiers"\."id"/);
+    assert.match(r.sql, /where "dossiers"\."demandeur_hache" in \(\$\d+, \$\d+\)/);
+    assert.doesNotMatch(r.sql, /"(?:texte|corps|body|nom|email|adresse|prenom|objet|empreinte|prenom_hache)"/);
+  });
+
+  it('lecteurSql : sans empreinte, aucune requête', async () => {
+    const m = fauxPostgres();
+    const l = lecteurSql(m.db);
+    assert.deepEqual([await l.dossiersDesDemandeurs([]), await l.resumeParEmpreintes([])], [[], []]);
+    assert.deepEqual(m.requetes, []);
   });
 });
