@@ -2,7 +2,9 @@
 // donnée client : une clé de flux et un état). Base seule, rendue côté serveur.
 import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
-import { Section, TableDossiers } from '../../../../components/crm.tsx';
+import { TableDossiers } from '../../../../components/crm.tsx';
+import { EnTete, EtatVide, Section } from '../../../../lib/affichage.tsx';
+import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { ETATS_FIL } from '../../../../../store/schema.ts';
 import { LIMITE_LISTE, filtreDossiers, lecteurSql, listeDossiers, pageDeListe } from '../../../../../store/vue-client.ts';
 import type { FiltreDossiers } from '../../../../../store/vue-client.ts';
@@ -30,27 +32,28 @@ export default async function Dossiers({ searchParams }: { searchParams: Promise
   const premier = (page - 1) * LIMITE_LISTE + 1;
   return (
     <>
-      <header className="entete-page">
-        <h1 className="display-md">Dossiers</h1>
-        <p className="secondaire crm-sans-marge">Dossiers de support, ouverts d'abord. Un dossier est clos par son état ou après 30 jours sans message.</p>
-        <p className="secondaire crm-sans-marge">Agir sur une sélection de dossiers : <Link href="/campagnes">campagnes</Link>.</p>
-      </header>
+      <EnTete
+        titre="Dossiers"
+        phrase={<>Ouverts d&apos;abord. Un dossier est clos par son état ou après 30 jours sans message. Agir sur une sélection : <Link href="/campagnes">campagnes</Link>.</>}
+      />
 
-      <form className="crm-filtres" method="get" aria-label="Filtres">
-        <label className="crm-filtre">
+      <form className="filtres" method="get" aria-label="Filtres">
+        <label className="filtre">
           <span className="caption-mono secondaire">Flux</span>
-          <select name="flux" defaultValue={filtre.flux ?? ''} className="champ crm-champ-filtre">
+          <select name="flux" defaultValue={filtre.flux ?? ''} className="champ champ-filtre">
             <option value="">Tous</option>
-            {flux.map((f) => <option key={f} value={f}>{f}</option>)}
+            {flux.map((f) => <option key={f} value={f}>{libelleFlux(f)}</option>)}
           </select>
         </label>
-        <label className="crm-filtre">
+        <label className="filtre">
           <span className="caption-mono secondaire">État</span>
-          <select name="etat" defaultValue={filtre.etat ?? ''} className="champ crm-champ-filtre">
+          <select name="etat" defaultValue={filtre.etat ?? ''} className="champ champ-filtre">
             <option value="">Tous</option>
             <option value="ouverts">Ouverts</option>
             <option value="clos">Clos</option>
-            {ETATS_FIL.map((e) => <option key={e} value={e}>{e}</option>)}
+            <optgroup label="État du fil">
+              {ETATS_FIL.map((e) => <option key={e} value={e}>{statut('dossier', e).libelle}</option>)}
+            </optgroup>
           </select>
         </label>
         <button type="submit" className="bouton bouton-principal">Filtrer</button>
@@ -61,10 +64,10 @@ export default async function Dossiers({ searchParams }: { searchParams: Promise
         id="titre-liste"
       >
         {liste.length === 0
-          ? <div className="etat-vide"><p>{page === 1 ? 'Aucun dossier pour ces filtres.' : 'Aucun dossier sur cette page.'}</p></div>
-          : <TableDossiers dossiers={liste} maintenant={maintenant} />}
+          ? <EtatVide variante="ligne">{page === 1 ? 'Aucun dossier pour ces filtres.' : 'Aucun dossier sur cette page.'}</EtatVide>
+          : <TableDossiers dossiers={liste} maintenant={maintenant} legende="Dossiers, ouverts d'abord puis les plus récents" />}
         {(page > 1 || suivante) && (
-          <nav className="crm-pagination" aria-label="Pages de la liste">
+          <nav className="pagination" aria-label="Pages de la liste">
             {page > 1 && <Link className="bouton bouton-secondaire" href={hrefPage(filtre, page - 1)}>Page précédente</Link>}
             <span className="code secondaire">page {page}</span>
             {suivante && <Link className="bouton bouton-secondaire" href={hrefPage(filtre, page + 1)}>Page suivante</Link>}

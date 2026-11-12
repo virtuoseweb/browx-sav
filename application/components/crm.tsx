@@ -1,13 +1,11 @@
-// Briques de la vue client (docs/application.md §3, docs/design.md §7) : dates, liens, marqueurs d'état, tableau des dossiers et état
-// « indisponible » d'une lecture en direct. Composants sans état, rendus côté serveur.
+// Blocs propres aux clients et aux commandes (docs/application.md §3, docs/design.md §7) : liens de fiche, montant, tags, état d'un dossier,
+// commandes citées et tableau des dossiers. Les primitives (marqueur, date, section, squelette, lecture indisponible) viennent de
+// lib/affichage.tsx, seule source ; ce module n'en redéfinit aucune. Composants sans état, rendus côté serveur.
 import Link from 'next/link';
-import type { ReactNode } from 'react';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { estOuvert } from '../../store/vue-client.ts';
-import type { Indisponible } from '../lib/lecture-directe.ts';
-
-const fmtDate = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' });
-export const dateParis = (d: Date | number): string => fmtDate.format(d);
+import { LienDossier, StatutMarqueur, Vide, dateParis } from '../lib/affichage.tsx';
+import { OUVERTURE, libelleFlux, statut } from '../lib/libelles.ts';
 
 // Lien de fiche commande sans « # » (un « # » dans le chemin deviendrait un fragment).
 export const hrefCommande = (numero: string): string => `/commandes/${encodeURIComponent(numero.replace(/^#/, ''))}`;
@@ -25,37 +23,42 @@ export function formaterMontant(montant: string, devise: string): string {
   }
 }
 
+// Tags Shopify : un marqueur ombre sans pastille chacun (une étiquette, pas un état).
 export function Tags({ tags }: { tags: string[] }) {
-  if (tags.length === 0) return <span className="secondaire">aucun</span>;
-  return <span className="crm-liens">{tags.map((t) => <span key={t} className="marqueur etat-ombre">{t}</span>)}</span>;
+  if (tags.length === 0) return <Vide />;
+  return <span className="rangee">{tags.map((t) => <span key={t} className="marqueur etat-ombre">{t}</span>)}</span>;
 }
 // Empreinte affichée : ses 12 premiers caractères suffisent à distinguer deux clients à l'œil ; le lien porte l'empreinte entière.
 export const empreinteCourte = (e: string): string => e.slice(0, 12);
 
-export function Marqueur({ classe, children }: { classe: string; children: ReactNode }) {
-  return <span className={`marqueur ${classe}`}><span className="pastille" aria-hidden="true" />{children}</span>;
-}
-
-export function EtatDossier({ d, maintenant }: { d: Pick<DossierResume, 'closLe' | 'majLe' | 'dernierEtat'>; maintenant: Date }) {
+// Ouvert ou clos (règle d'estClos), puis l'état du fil en clair (« pris par l'équipe ») ; le code de l'état en infobulle. `libelle` : autre
+// lecture du même état sur une page qui en sait plus (dossier : AUTO suivi d'une exception devient « réponse auto envoyée »).
+export function EtatDossier({ d, maintenant, libelle }: { d: Pick<DossierResume, 'closLe' | 'majLe' | 'dernierEtat'>; maintenant: Date; libelle?: string }) {
   const ouvert = estOuvert(d, maintenant);
+  const etat = { ...statut('dossier', d.dernierEtat), ...(libelle ? { libelle } : {}) };
   return (
-    <span className="crm-etat">
-      <Marqueur classe={ouvert ? 'etat-envoi' : 'etat-clos'}>{ouvert ? 'ouvert' : 'clos'}</Marqueur>
-      <span className="code secondaire">{d.dernierEtat}</span>
+    <span className="rangee rangee-serree">
+      <StatutMarqueur s={OUVERTURE[ouvert ? 'ouvert' : 'clos']} />
+      {/* Clos : l'état « clos » du fil répéterait le marqueur. */}
+      {!(d.dernierEtat === 'CLOS' && !ouvert) && <span className="secondaire" title={d.dernierEtat}>{etat.libelle}</span>}
     </span>
   );
 }
 
 export function LiensCommandes({ numeros }: { numeros: string[] }) {
-  if (numeros.length === 0) return <span className="secondaire">aucune</span>;
-  return <span className="crm-liens">{numeros.map((n) => <Link key={n} href={hrefCommande(n)} className="code">{n}</Link>)}</span>;
+  if (numeros.length === 0) return <Vide>aucune</Vide>;
+  return <span className="rangee">{numeros.map((n) => <Link key={n} href={hrefCommande(n)} className="code">{n}</Link>)}</span>;
 }
 
-// Tableau des dossiers ; sous 600 px, chaque ligne devient une carte (data-label donne l'intitulé de la cellule).
-export function TableDossiers({ dossiers, maintenant, sansClient = false }: { dossiers: DossierResume[]; maintenant: Date; sansClient?: boolean }) {
+// Tableau des dossiers : une ligne de 40 px au bureau ; de 601 à 1099 px, une carte compacte de trois rangées (n°, état, dernier message ;
+// flux, client, commandes ; comptes) ; au téléphone, le motif commun des tableaux empilés (data-libelle donne l'intitulé de chaque cellule).
+export function TableDossiers({ dossiers, maintenant, sansClient = false, legende }: {
+  dossiers: DossierResume[]; maintenant: Date; sansClient?: boolean; legende: string;
+}) {
   return (
-    <div className="tableau-cadre crm-cadre">
-      <table className="crm-table">
+    <div className="tableau-cadre">
+      <table className="empilable tableau-dossiers">
+        <caption className="masque">{legende}</caption>
         <thead>
           <tr>
             <th>Dossier</th><th>État</th><th>Flux</th>{!sansClient && <th>Client</th>}<th>Commandes</th>
@@ -65,59 +68,21 @@ export function TableDossiers({ dossiers, maintenant, sansClient = false }: { do
         <tbody>
           {dossiers.map((d) => (
             <tr key={d.id} data-dossier={d.id}>
-              <td data-label="Dossier"><Link href={`/dossiers/${d.id}`} className="code crm-fort">n° {d.id}</Link></td>
-              <td data-label="État"><EtatDossier d={d} maintenant={maintenant} /></td>
-              <td data-label="Flux" className="code">{d.flux ?? 'aucun'}</td>
+              <td data-libelle="Dossier" className="td-court td-num"><LienDossier id={d.id} /></td>
+              <td data-libelle="État" className="td-court td-etat"><EtatDossier d={d} maintenant={maintenant} /></td>
+              <td data-libelle="Flux" className="td-court td-flux">{d.flux === null ? <Vide /> : <span title={d.flux}>{libelleFlux(d.flux)}</span>}</td>
               {!sansClient && (
-                <td data-label="Client">{d.client === null ? <span className="secondaire">inconnu</span> : <Link href={hrefClient(d.client)} className="code">{empreinteCourte(d.client)}</Link>}</td>
+                <td data-libelle="Client" className="td-court td-client">{d.client === null ? <Vide>inconnu</Vide> : <Link href={hrefClient(d.client)} className="code" title={d.client}>{empreinteCourte(d.client)}</Link>}</td>
               )}
-              <td data-label="Commandes"><LiensCommandes numeros={d.commandes} /></td>
-              <td data-label="Décisions" className="nombre">{d.decisions}</td>
-              <td data-label="Envois" className="nombre">{d.envois}</td>
-              <td data-label="Tickets" className="nombre">{d.tickets}</td>
-              <td data-label="Dernier message" className="code">{dateParis(d.majLe)}</td>
+              <td data-libelle="Commandes" className="td-commandes"><LiensCommandes numeros={d.commandes} /></td>
+              <td data-libelle="Décisions" className="nombre td-compte">{d.decisions}</td>
+              <td data-libelle="Envois" className="nombre td-compte">{d.envois}</td>
+              <td data-libelle="Tickets" className="nombre td-compte">{d.tickets}</td>
+              <td data-libelle="Dernier message" className="code td-maj">{dateParis(d.majLe)}</td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
-  );
-}
-
-const RAISONS: Record<Indisponible['raison'], string> = {
-  non_configure: 'variables du serveur absentes, aucune lecture faite',
-  delai: 'pas de réponse dans le délai',
-  refus: 'accès refusé',
-  erreur: 'erreur de lecture',
-};
-
-// Lecture en direct impossible : dit pourquoi, avec le code court du connecteur s'il y en a un. Jamais une donnée inventée.
-export function SourceIndisponible({ source, lecture }: { source: string; lecture: Indisponible }) {
-  return (
-    <div className="crm-indisponible" role="status" data-source={source.toLowerCase()} data-raison={lecture.raison}>
-      <Marqueur classe="etat-attention">{source} indisponible</Marqueur>
-      <span className="secondaire">{RAISONS[lecture.raison]}{lecture.code && <> · <span className="code">{lecture.code}</span></>}</span>
-    </div>
-  );
-}
-
-// Squelette de chargement (docs/design.md §8) : immobile si prefers-reduced-motion (règle globale).
-export function Squelette({ lignes = 3, libelle }: { lignes?: number; libelle: string }) {
-  return (
-    <div className="crm-squelette" aria-busy="true" aria-label={libelle}>
-      {Array.from({ length: lignes }, (_, i) => <span key={i} />)}
-    </div>
-  );
-}
-
-export function Section({ titre, id, children, action }: { titre: string; id: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <section className="crm-section" aria-labelledby={id}>
-      <div className="crm-section-tete">
-        <h2 id={id} className="display-sm">{titre}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
   );
 }

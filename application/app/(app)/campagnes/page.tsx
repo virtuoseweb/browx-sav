@@ -2,7 +2,9 @@
 // Une campagne agit sur une sélection de dossiers existants, chacun dans son fil ; la création est réservée à l'administration.
 import Link from 'next/link';
 import { base } from '../../../lib/base.ts';
-import { Section, dateParis } from '../../../components/crm.tsx';
+import { EnTete, EtatVide, Section, StatutMarqueur, dateParis } from '../../../lib/affichage.tsx';
+import { STATUT_CAMPAGNE, TYPE_CAMPAGNE } from '../../../lib/libelles.ts';
+import { Issues } from './issues.tsx';
 import { requeteCampagnes } from '../../../../store/campagnes.ts';
 import './campagnes.css';
 
@@ -15,30 +17,29 @@ export default async function Campagnes() {
   const liste = await requeteCampagnes(base().db, LIGNES);
   return (
     <>
-      <header className="entete-page">
-        <h1 className="display-md">Campagnes</h1>
-        <p className="secondaire crm-sans-marge">
-          Un message de l&apos;équipe ou une relance du flux, sur une sélection de dossiers existants. Chaque dossier reçoit dans son propre fil, jamais deux réponses.
-        </p>
-      </header>
+      <EnTete
+        titre="Campagnes"
+        phrase="Un message de l'équipe ou une relance du flux, sur une sélection de dossiers existants. Chaque dossier reçoit dans son propre fil, jamais deux réponses."
+      />
       <Section titre={`${liste.length} campagne${liste.length > 1 ? 's' : ''}`} id="titre-campagnes"
         action={<Link href="/campagnes/nouvelle" className="bouton bouton-principal">Nouvelle campagne</Link>}>
         {liste.length === 0
-          ? <div className="etat-vide"><p>Aucune campagne.</p></div>
+          ? <EtatVide variante="ligne">Aucune campagne.</EtatVide>
           : (
-            <div className="tableau-cadre crm-cadre">
-              <table className="crm-table">
+            <div className="tableau-cadre">
+              <table className="empilable compacte">
+                <caption className="masque">Campagnes, les plus récentes d&apos;abord</caption>
                 <thead><tr><th>Campagne</th><th>Type</th><th>Auteur</th><th>Créée le</th><th className="nombre">Cibles</th><th>Statut</th><th>Issues</th></tr></thead>
                 <tbody>
                   {liste.map((c) => (
                     <tr key={c.id} data-campagne={c.id}>
-                      <td data-label="Campagne"><Link href={`/campagnes/${c.id}`} className="code crm-fort">n° {c.id}</Link></td>
-                      <td data-label="Type" className="code">{c.type}</td>
-                      <td data-label="Auteur" className="code">{c.auteur}</td>
-                      <td data-label="Créée le" className="code">{dateParis(c.creeLe)}</td>
-                      <td data-label="Cibles" className="nombre">{c.nbCibles}</td>
-                      <td data-label="Statut" className="code">{c.statut === 'terminee' ? 'terminée' : 'en cours'}</td>
-                      <td data-label="Issues" className="code">{Object.entries(c.issues).sort().map(([k, n]) => `${k} ${n}`).join(' · ')}</td>
+                      <td data-libelle="Campagne" data-rang="1" className="td-court"><Link href={`/campagnes/${c.id}`} className="code fort">n°&nbsp;{c.id}</Link></td>
+                      <td data-libelle="Type" data-rang="2" title={c.type}>{TYPE_CAMPAGNE[c.type]}</td>
+                      <td data-libelle="Auteur" data-rang="2"><span className="code coupe">{c.auteur}</span></td>
+                      <td data-libelle="Créée le" data-rang="1" className="code td-souple">{dateParis(c.creeLe)}</td>
+                      <td data-libelle="Cibles" data-rang="2" className="nombre">{c.nbCibles}</td>
+                      <td data-libelle="Statut" data-rang="1" className="td-court"><StatutMarqueur s={STATUT_CAMPAGNE[c.statut]} /></td>
+                      <td data-libelle="Issues" data-rang="3"><Issues issues={c.issues} /></td>
                     </tr>
                   ))}
                 </tbody>

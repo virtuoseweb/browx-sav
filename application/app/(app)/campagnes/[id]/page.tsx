@@ -5,7 +5,10 @@ import { notFound } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { ID_CAMPAGNE } from '../../../../lib/campagnes.ts';
-import { Section, dateParis } from '../../../../components/crm.tsx';
+import { EnTete, Marqueur, Section, StatutMarqueur, Vide, dateParis } from '../../../../lib/affichage.tsx';
+import { LIBELLE_ROUTE, STATUT_CAMPAGNE, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleMotif } from '../../../../lib/libelles.ts';
+import type { ReactNode } from 'react';
+import { Issues } from '../issues.tsx';
 import { REPRISE_EN_COURS_MS, requeteCampagne, requeteCiblesDe } from '../../../../../store/campagnes.ts';
 import { roleDe } from '../../../../../store/reglages.ts';
 import { ReprendreCampagne } from '../campagne-client.tsx';
@@ -16,6 +19,28 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Campagne · SAV Brow.X' };
 
 const CODE = /^[a-z0-9_]{1,60}$/;
+
+// Critères de la sélection en clair (flux, état, dates…) ; le code de chaque clé en infobulle.
+const NOMS_CRITERES: Record<string, string> = {
+  flux: 'Flux', etat: 'État', route: 'Dernière route', motif: 'Dernier motif', exception: 'En exception', commande: 'Commande citée', du: 'Activité du', au: 'au',
+};
+function valeurCritere(cle: string, v: string): ReactNode {
+  if (cle === 'flux') return libelleFlux(v);
+  if (cle === 'route' && Object.hasOwn(LIBELLE_ROUTE, v)) return LIBELLE_ROUTE[v as keyof typeof LIBELLE_ROUTE];
+  if (cle === 'motif') return libelleMotif(v) ?? <span className="code">{v}</span>;
+  return <span className="code">{v}</span>;
+}
+function Criteres({ criteres }: { criteres: [string, unknown][] }) {
+  return (
+    <span className="rangee">
+      {criteres.map(([k, v]) => (
+        <span key={k} title={`${k} = ${String(v)}`}>
+          <span className="secondaire">{NOMS_CRITERES[k] ?? k}</span>&nbsp;: {valeurCritere(k, String(v))}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export default async function Campagne({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -37,33 +62,40 @@ export default async function Campagne({ params, searchParams }: {
   const restantes = cibles.filter((x) => x.issue === null || (x.issue === 'en_cours' && maintenant - x.majLe.getTime() > REPRISE_EN_COURS_MS)).map((x) => x.filId);
   const criteres = Object.entries((c.criteres ?? {}) as Record<string, unknown>).filter(([, v]) => v !== null);
   const sansIssue = cibles.filter((x) => x.issue === null).length;
+  const issues: Record<string, number> = {};
+  for (const x of cibles) issues[x.issue ?? 'a_traiter'] = (issues[x.issue ?? 'a_traiter'] ?? 0) + 1;
   return (
     <>
-      <header className="entete-page">
-        <p className="caption-mono secondaire crm-sans-marge"><Link href="/campagnes">Campagnes</Link></p>
-        <h1 className="display-md">Campagne n° {c.id}</h1>
-        <p className="secondaire crm-sans-marge">
-          {c.type === 'message' ? 'Message de l\'équipe' : 'Relance du flux'} · {c.auteur} · {dateParis(c.creeLe)} · {c.nbCibles} cible{c.nbCibles > 1 ? 's' : ''} · {c.statut === 'terminee' ? 'terminée' : 'en cours'}
-        </p>
-        <p className="code secondaire crm-sans-marge">critères : {criteres.length === 0 ? 'aucun' : criteres.map(([k, v]) => `${k} = ${String(v)}`).join(' · ')}</p>
-      </header>
+      <EnTete
+        ariane={[{ href: '/campagnes', libelle: 'Campagnes' }]}
+        titre={`Campagne n°\u00a0${c.id}`}
+        marqueurs={<StatutMarqueur s={STATUT_CAMPAGNE[c.statut]} />}
+      />
+      <dl className="paires-ligne carte" aria-label="Campagne">
+        <div><dt>Type</dt><dd title={c.type}>{TYPE_CAMPAGNE[c.type]}</dd></div>
+        <div><dt>Auteur</dt><dd className="code coupe">{c.auteur}</dd></div>
+        <div><dt>Créée le</dt><dd className="code">{dateParis(c.creeLe)}</dd></div>
+        <div><dt>Cibles</dt><dd>{c.nbCibles}</dd></div>
+        <div><dt>Critères</dt><dd>{criteres.length === 0 ? <Vide /> : <Criteres criteres={criteres} />}</dd></div>
+        <div><dt>Issues</dt><dd><Issues issues={issues} /></dd></div>
+      </dl>
 
       {c.type === 'message' && c.statut === 'en_cours' && restantes.length > 0 && (
         <Section titre="Reprendre" id="titre-reprendre">
           {role === 'admin'
             ? <ReprendreCampagne id={c.id} restantes={restantes} />
-            : <p className="secondaire crm-sans-marge">Reprise réservée aux adresses d&apos;administration.</p>}
+            : <p className="secondaire marge-nulle">Reprise réservée aux adresses d&apos;administration.</p>}
         </Section>
       )}
 
       {c.type === 'relance' && c.statut === 'en_cours' && sansIssue > 0 && (
         <Section titre="Relancer le passage" id="titre-relancer">
-          <p className="secondaire crm-sans-marge">
+          <p className="secondaire marge-nulle">
             {sansIssue} cible{sansIssue > 1 ? 's' : ''} sans issue (lancement incertain ou refusé, verrou tenu, lecture Gmail en échec passager). Le passage
             « campagne » les relit seules et refait tous les contrôles avant de décider.
           </p>
-          {relance !== null && <p className="secondaire crm-sans-marge" role="status" data-relance={relance}>Lancement : {relance}.</p>}
-          {refusRelance !== null && <p className="cp-alerte" role="alert" data-refus={refusRelance}>Refusé : {refusRelance}.</p>}
+          {relance !== null && <p className="secondaire marge-nulle" role="status" data-relance={relance}>Lancement : <span className="code">{relance}</span>.</p>}
+          {refusRelance !== null && <p className="cp-alerte" role="alert" data-refus={refusRelance}>Refusé : <span className="code">{refusRelance}</span>.</p>}
           {role === 'admin'
             ? (
               <form action={reprendreRelance} data-relancer={c.id}>
@@ -71,21 +103,22 @@ export default async function Campagne({ params, searchParams }: {
                 <button type="submit" className="bouton bouton-principal">Relancer le passage</button>
               </form>
             )
-            : <p className="secondaire crm-sans-marge">Relance réservée aux adresses d&apos;administration.</p>}
+            : <p className="secondaire marge-nulle">Relance réservée aux adresses d&apos;administration.</p>}
         </Section>
       )}
 
       <Section titre="Cibles" id="titre-cibles">
-        <div className="tableau-cadre crm-cadre">
-          <table className="crm-table">
+        <div className="tableau-cadre">
+          <table className="empilable compacte">
+            <caption className="masque">Cibles de la campagne et leur issue</caption>
             <thead><tr><th>Dossier</th><th>Fil</th><th>Issue</th><th>Mise à jour</th></tr></thead>
             <tbody>
               {cibles.map((x) => (
                 <tr key={x.filId} data-fil={x.filId} data-issue={x.issue ?? 'a_traiter'}>
-                  <td data-label="Dossier"><Link href={`/dossiers/${x.dossierId}`} className="code crm-fort">n° {x.dossierId}</Link></td>
-                  <td data-label="Fil" className="code">{x.filId}</td>
-                  <td data-label="Issue" className="code">{x.issue ?? 'à traiter'}</td>
-                  <td data-label="Mise à jour" className="code">{dateParis(x.majLe)}</td>
+                  <td data-libelle="Dossier" data-rang="1" className="td-court"><Link href={`/dossiers/${x.dossierId}`} className="code fort">n°&nbsp;{x.dossierId}</Link></td>
+                  <td data-libelle="Fil" data-rang="2" className="code">{x.filId}</td>
+                  <td data-libelle="Issue" data-rang="1" className="td-souple"><Marqueur famille={issueCampagne(x.issue).famille} titre={x.issue ?? 'a_traiter'}>{issueCampagne(x.issue).libelle}</Marqueur></td>
+                  <td data-libelle="Mise à jour" data-rang="1" className="code">{dateParis(x.majLe)}</td>
                 </tr>
               ))}
             </tbody>

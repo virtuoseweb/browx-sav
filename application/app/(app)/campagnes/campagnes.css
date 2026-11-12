@@ -1,10 +1,9 @@
 /* Campagnes SAV (lot L9, docs/design.md §7) : barre de progression sobre (ink sur canvas-soft), alertes en warning, formulaires empilés ;
-   cibles de 44 px sur téléphone (classes rg-* des réglages, crm-* du CRM). */
+   cibles de 44 px sur téléphone (classes rg-* des réglages, formulaires communs de globals.css). */
 .cp-progression { display: grid; gap: var(--e-3); }
 .cp-progression .bouton { justify-self: start; }
 .cp-barre { height: 8px; border-radius: var(--r-sm); background: var(--canvas-soft-2); overflow: hidden; }
 .cp-barre span { display: block; height: 100%; background: var(--ink); }
-.cp-issues { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-4); }
 .cp-alerte { margin: 0; color: var(--warning-deep); background: var(--warning-soft); border-radius: var(--r-sm); padding: var(--e-2) var(--e-3); }
 .cp-types { display: flex; flex-wrap: wrap; gap: var(--e-4); }
 .cp-texte { width: 100%; min-height: 128px; resize: vertical; font: inherit; }

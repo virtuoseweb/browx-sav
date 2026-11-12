@@ -67,7 +67,7 @@ export function requeteEnvoiManuel(db: Pick<Db, 'select'>, id: number) {
 // Lignes d'un ensemble de dossiers, pour la chronologie : jamais le texte (qu'on ne garde pas), jamais l'empreinte ni le Message-ID.
 export function requeteEnvoisManuelsDes(db: Pick<Db, 'select'>, dossierIds: number[]) {
   return db.select({
-    id: envoisManuels.id, dossierId: envoisManuels.dossierId, filId: envoisManuels.filId, auteur: envoisManuels.auteur, statut: envoisManuels.statut,
+    id: envoisManuels.id, dossierId: envoisManuels.dossierId, filId: envoisManuels.filId, messageGmail: envoisManuels.messageGmail, auteur: envoisManuels.auteur, statut: envoisManuels.statut,
     detail: envoisManuels.detail, annulePar: envoisManuels.annulePar, creeLe: envoisManuels.creeLe, envoyeLe: envoisManuels.envoyeLe,
   }).from(envoisManuels).where(inArray(envoisManuels.dossierId, dossierIds));
 }
