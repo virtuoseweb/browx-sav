@@ -183,9 +183,13 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
   de la racine (`npm ls` dans `application/` : vide ; carte de source du chunk serveur : `../../../../../node_modules/drizzle-orm`
   et `.../postgres`, soit la racine). Turbopack les embarque dans le bundle serveur, sans `serverExternalPackages` (postgres n'est pas
   dans la liste par défaut de Next, `pg` seul y est).
-- **Lectures du tableau de bord** (`application/lib/tableau-de-bord.ts`) : écart avec « les fonctions existantes de `store/` »,
-  car `requetePassagesDepuis` ne lit pas le mode. Les deux requêtes recopient le filtre de rejeu de `store/db.ts` et la règle
-  d'`estClos` (30 jours d'inactivité). Elles peuvent dériver : à remonter dans `store/` avec leurs tests.
+- **Lectures** : toutes dans `store/` (`store/tableau.ts` pour le tableau de bord, la file, les exceptions, les passages et les alertes ;
+  `store/vue-client.ts` pour la recherche, la fiche client, le dossier et la commande), testées par la suite racine ; l'application ne fait
+  que les appeler. Exception au sens de l'application : une décision dont la route du jour vaut `exception` (les T2 bloquées et les « merci »
+  comptés) ; le récapitulatif quotidien compte encore la route seule (écart à trancher).
+- **Lectures en direct** (`application/lib/lecture-directe.ts`, lot L2) : messages du fil (Gmail `threads.get`), fiche de commande et client
+  (Shopify, `ficheDeCommande`, portées `read_orders` et `read_customers`), état Futurlog, lus côté serveur à l'affichage, en Suspense, jamais
+  écrits en base (mode « métadonnées seules »). Sans leurs variables, la section affiche « indisponible ».
 - **Base** : une seule connexion par serveur, `ouvrir` de `store/db.ts`, gardée sur `globalThis` (`application/lib/base.ts`, `server-only`).
   `max: 1` : les lectures d'une page passent l'une après l'autre. `DATABASE_URL` côté serveur seulement. Next lit les `.env*` de
   `application/` seulement : le `.env` racine (Neon) n'est jamais chargé par l'application.
@@ -207,9 +211,14 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
 Commandes (depuis `application/`) : `npm ci`, puis `npm run dev`, `npm run build`, `npm start`, `npm test`. En local, les variables
 de `.env.example` se posent dans `application/.env.local` (ignoré par git).
 
-Limites du lot 0 :
+Limites (lots 0, L1, L2) :
 
-- Sur téléphone, le tableau défile dans son cadre : le passage en cartes empilées (`docs/design.md` §8) reste à faire.
-- Le menu reste une rangée défilante, pas encore un menu plein écran.
-- La barre du haut n'a pas encore la recherche ni l'état global.
-- La connexion Google n'a pas été essayée : pas d'identifiants OAuth au lot 0. Seul l'accès de développement a été parcouru.
+- Le menu reste une rangée défilante sur téléphone, pas encore un menu plein écran.
+- La connexion Google n'a pas été essayée : il faut le client OAuth de l'application (Simon). Les parcours ont été faits par l'accès de
+  développement ou une session de test, sur une base locale synthétique.
+- Une page introuvable sous `loading.tsx` répond 200 avec « noindex » (le flux a commencé avant `notFound()`).
+- Aucun cache de jeton Gmail ou Shopify : un échange de jeton à chaque affichage.
+- L'état Futurlog et Shopify n'est pas dans la file (il l'est sur la commande et le dossier).
+- Futurlog ne se lit pas en direct : `GetShipments` liste les commandes modifiées sur une fenêtre (mesuré le 2026-11-12 : 5 s pour 3 jours,
+  20 s pour 60 jours), au-delà du délai de 8 s d'une page. À faire : le passage, qui lit déjà cette liste, garde le dernier état de chaque
+  commande en base, et l'application le lit de là. Gmail (≈ 1 s) et Shopify (0,5 à 0,8 s) se lisent en direct sans difficulté.
