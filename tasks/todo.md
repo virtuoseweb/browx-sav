@@ -60,6 +60,14 @@
     Veille 16 h 20, Récapitulatif 17 h 45, du lundi au vendredi, Europe/Paris. Test de chacune : 204, run arrivé, bon job, « hors heure » (2026-11-11).
   - [x] Premier passage planifié relu (11/11) : passage 13 lancé par cron-job.org à 16 h 07 min 28 s, réussi, ombre, 8 fils, 7 décisions (toutes en exception), aucun envoi ni ticket ; veille de 16 h 20 : aucun passage manquant. Le cron GitHub ne s'est toujours pas déclenché.
   - [ ] Avant le 10/03/2028 : l'en-tête `X-GitHub-Api-Version: 2022-11-28` des trois tâches est déprécié, le mettre à jour.
+- [x] Application, phases 5 à 7 (2026-11-12, `application/`, Next 16) : lot 0 (paquet séparé, connexion Google à liste blanche), L1 lecture
+  (tableau de bord, file, exceptions, passages, alertes), L2 vue client (recherche par empreinte, fiche, dossier, commande ; Gmail et Shopify
+  en direct), L3 commandes (réglages au sens de sûreté, admin pour tout ce qui peut faire partir un envoi, journal, lancement d'un passage ;
+  état Futurlog gardé par le passage, 0012), L4a canvas généré du routeur (test de couverture), L5a modèles versionnés (0013). Revue et reprise
+  par lot ; intégration Neon 18/18 et deux passages en ombre sur la branche jetable ; CI 1697/1697.
+- [ ] Application, reste : envoi manuel hors flux et flux lancé à la demande (mode d'exécution à trancher par Simon) ; texte chiffré des
+  messages (accord de traitement Brow.X) ; client OAuth Google de l'application et déploiement Vercel (accord de Simon) ; horaires ; menu
+  plein écran au téléphone ; points « à trancher par Simon » de `docs/application.md`.
 - [x] Application, décisions de Simon (2026-11-11) : stockage des messages réglable, fluidité, actions CRM, module « Marketing et pilotage » en option (`docs/application.md` §3 et §3 ter).
 - [x] Routeur, doublons (Simon, 2026-11-11), fait sur la branche `doublons-lecture` : second fil (même demandeur, même commande ou sans n°, même
   intention) avant l'envoi du premier : `doublon_rattache` au dossier du premier, sans réponse ni exception (compte `doublon_planifie_rattache`) ;
