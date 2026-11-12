@@ -11,6 +11,9 @@ const racineDepot = path.join(import.meta.dirname, '..');
 const config: NextConfig = {
   turbopack: { root: racineDepot },
   outputFileTracingRoot: racineDepot,
+  // Les modèles de templates/ sont lus par fichier à l'exécution (lib/dossier-modeles.ts), pas importés : le traçage ne les voit pas seul.
+  // Chemins relatifs au dossier du projet Next (https://nextjs.org/docs/app/api-reference/config/next-config-js/output, « Caveats »).
+  outputFileTracingIncludes: { '/*': ['../templates/**/*'] },
   // next dev écrit sinon un AGENTS.md dans application/ (option agentRules, node_modules/next/dist/server/config-shared.d.ts) : le
   // dépôt a déjà le sien à la racine.
   agentRules: false,

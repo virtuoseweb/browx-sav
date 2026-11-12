@@ -141,7 +141,7 @@ Phase 7, état (lot L5a, 2026-11-12) : modèles versionnés en base, page `/mode
   journal, deux enregistrements simultanés sérialisés, seconde active refusée par l'index, mutant index retiré : accepté ; chemin réel
   `depotReel` + source en base jusqu'à `envois.modele_empreinte`) ; parcours `next start` équipe et admin, captures bureau et téléphone.
   Limites : rien n'a été joué sur Neon ; les fichiers de `templates/` sont lus par le serveur de l'application depuis `process.cwd()/../templates`
-  (`application/lib/dossier-modeles.ts`), non tracés pour Vercel.
+  (`application/lib/dossier-modeles.ts`), tracés pour Vercel par `outputFileTracingIncludes` (§7).
 
 La brique F1 reste inerte tant que le modèle T2 est bloqué (« rester informée ») : la ligne C sort en exception, et un ticket sans
 réponse à la cliente n'est pas voulu.
@@ -467,8 +467,11 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
   par défaut de `node --test` : le `npm test` racine et la CI racine ne changent pas.
 - **Vercel (non déployé)** : Root Directory = `application`. Par défaut, le build voit les fichiers hors de ce dossier (« Include files
   outside the root directory in the Build Step », vercel.com/docs/builds/configure-a-build#root-directory), mais l'installation se fait
-  dans le Root Directory seul. Commande d'installation à poser, non essayée sur Vercel : `npm ci --prefix .. && npm ci`. Variables : celles de
-  `application/.env.example`, sans `ACCES_DEV`.
+  dans le Root Directory seul : `application/vercel.json` pose `installCommand` = `npm ci --prefix .. && npm ci` (dépendances du moteur à la
+  racine, puis celles de l'application). Les fichiers de `templates/`, lus à l'exécution, sont tracés par `outputFileTracingIncludes`
+  (`next.config.ts`) : les 23 fichiers figurent dans le `.nft.json` de chaque page (build du 2026-11-12). Le dossier de travail d'une fonction
+  Vercel n'est pas garanti : `lib/dossier-modeles.ts` retient `../templates`, sinon `templates` sous le dossier de travail. Non essayé sur
+  Vercel. Variables : celles de `application/.env.example`, sans `ACCES_DEV` ni `AUTH_TRUST_HOST`.
 - **Modèles** (lot L5a) : `core/modeles.ts` situe `templates/` par `import.meta.url`, qui dans l'application est celui du bundle Turbopack
   (une URL littérale `new URL('../templates/', import.meta.url)` y casse même le build : « Module not found »). Le chemin du cœur est donc
   construit hors de la forme analysée, et l'application passe son propre dossier (`application/lib/dossier-modeles.ts`, `process.cwd()` =
