@@ -398,3 +398,44 @@ export const modelesVersions = pgTable('modeles_versions', {
   uniqueIndex('modeles_versions_une_active').on(t.code).where(sql`${t.active}`),
   index('modeles_versions_code').on(t.code, t.id),
 ]);
+
+// --- Envois manuels depuis l'application (docs/application.md §3, lot L6) ---
+// Un message écrit par un membre de l'équipe n'est pas envoyé par l'application : il est enregistré comme intention, puis le module
+// d'écriture unique (jobs/actions.ts) l'envoie au passage suivant, avec les mêmes contrôles qu'un envoi automatique. LE TEXTE NE VA JAMAIS
+// EN BASE : il vit dans un brouillon Gmail du fil (To = la boîte SAV, ligne marqueur LIGNE_MANUEL, connectors/gmail-brouillons.ts) ; la
+// ligne ne garde que `brouillonId` et `empreinte` (HMAC à clé du texte sans la ligne marqueur). La ligne est le journal : qui (`auteur`),
+// quand, quoi (l'empreinte).
+// `brouillon_prevu` : intention écrite avant drafts.create (C16) ; `planifie` : brouillon créé, attend le passage ; `prevu` : posé par le
+// passage AVANT messages.send ; `envoye`, `ambigu` (parti sans réponse sûre, jamais renvoyé), `echec` (refus sûr, ou création du brouillon
+// en échec), `annule` (par l'équipe, `annule_par`, ou par le passage : un contrôle a refusé). Au plus une ligne en attente par fil.
+// `messageGmail` : message client auquel on répond, lu à l'écriture ; `demandeurHache` : destinataire attendu (HMAC, jamais l'adresse) ;
+// `messageId` : Message-ID RFC choisi par nous avant l'appel ; `detail` : code court, jamais de texte.
+export const STATUTS_ENVOI_MANUEL = ['brouillon_prevu', 'planifie', 'prevu', 'envoye', 'ambigu', 'echec', 'annule'] as const;
+export type StatutEnvoiManuel = (typeof STATUTS_ENVOI_MANUEL)[number];
+export const STATUTS_MANUEL_EN_ATTENTE = ['brouillon_prevu', 'planifie', 'prevu'] as const satisfies readonly StatutEnvoiManuel[];
+
+export const envoisManuels = pgTable('envois_manuels', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  filId: text('fil_id').notNull().references(() => fils.id),
+  dossierId: integer('dossier_id').references(() => dossiers.id),
+  auteur: text('auteur').notNull(), // adresse du membre connecté (jamais une cliente)
+  messageGmail: text('message_gmail').notNull(),
+  demandeurHache: text('demandeur_hache').notNull(),
+  brouillonId: text('brouillon_id'), // id du brouillon Gmail qui garde le texte ; null avant sa création
+  empreinte: text('empreinte').notNull(),
+  messageId: text('message_id').notNull().unique('envois_manuels_message_id'),
+  statut: text('statut').$type<StatutEnvoiManuel>().notNull().default('brouillon_prevu'),
+  detail: text('detail'),
+  annulePar: text('annule_par'),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  envoyeLe: instant('envoye_le'),
+  gmailMessageId: text('gmail_message_id'),
+}, (t) => [
+  check('envois_manuels_statut', sql`${t.statut} in (${liste(STATUTS_ENVOI_MANUEL)})`),
+  check('envois_manuels_auteur_court', sql`char_length(${t.auteur}) <= 200`),
+  check('envois_manuels_detail_court', sql`char_length(${t.detail}) <= 200`),
+  check('envois_manuels_annule_par_court', sql`char_length(${t.annulePar}) <= 200`),
+  index('envois_manuels_fil').on(t.filId),
+  index('envois_manuels_statut').on(t.statut),
+  uniqueIndex('envois_manuels_une_en_attente').on(t.filId).where(sql`${t.statut} in (${liste(STATUTS_MANUEL_EN_ATTENTE)})`),
+]);

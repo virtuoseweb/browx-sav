@@ -50,6 +50,10 @@ describe('rejeu', () => {
     assert.doesNotMatch(requetePassages(db, null, 50).toSQL().sql, /"id" </, 'première page : pas de borne');
     const j = requetePassagesEntre(db, new Date('2026-11-11T23:00:00Z'), new Date('2026-11-12T23:00:00Z')).toSQL();
     assert.match(j.sql, /where \("passages"\."comptes"->>'rejeu' is null and "passages"\."debut" >= \$1 and "passages"\."debut" < \$2\)/);
+    // Synthèse : sans les passages manuels (comptes->>manuels_seulement, posé à l'ouverture) ; la liste complète les garde.
+    assert.match(requetePassages(db, null, 1, true).toSQL().sql, /where \("passages"\."comptes"->>'rejeu' is null and "passages"\."comptes"->>'manuels_seulement' is null\)/);
+    assert.match(requetePassagesEntre(db, new Date('2026-11-11T23:00:00Z'), new Date('2026-11-12T23:00:00Z'), true).toSQL().sql, /"comptes"->>'manuels_seulement' is null and "passages"\."debut" >= /);
+    assert.doesNotMatch(requetePassages(db, null, 1).toSQL().sql, /manuels_seulement/);
   });
 
   it('décisions de la file : jamais un rejeu ; celles d\'un passage : toutes', () => {

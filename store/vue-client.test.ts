@@ -6,6 +6,7 @@ import type { EtatFil } from '../core/route/types.ts';
 import { hacherDemandeur } from './db.ts';
 import type { Db } from './db.ts';
 import { rattacher } from './dossiers.ts';
+import { requeteEnvoisManuelsDes } from './envois-manuels.ts';
 import type { DepotDossiers, DossierLu, Evenement } from './dossiers.ts';
 import {
   LIMITE_LISTE, clientParEmpreinte, commande, pageDeListe, dossier, empreinteDeRecherche, estOuvert, filtreDossiers, lecteurSql, listeDossiers, numeroDeRecherche,
@@ -13,7 +14,7 @@ import {
   requeteDossiersDuTicket, requeteEnvoisDes, requeteFluxConnus, requeteListeDossiers, requeteTicketsDes, ticketDeRecherche, trierChronologie,
 } from './vue-client.ts';
 import type {
-  ClientActif, ElementChronologie, FiltreDossiers, LecteurClient, LigneAlerte, LigneBrouillon, LigneDecision, LigneEnvoi, LigneTicket,
+  ClientActif, ElementChronologie, FiltreDossiers, LecteurClient, LigneAlerte, LigneBrouillon, LigneDecision, LigneEnvoi, LigneEnvoiManuelLue, LigneTicket,
 } from './vue-client.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
@@ -71,6 +72,8 @@ class Memoire implements DepotDossiers, LecteurClient {
   async decisionsDes(ids: number[]) { return this.decisions.filter((d) => ids.includes(d.dossierId)); }
   async envoisDes(ids: number[]) { return this.envois.filter((e) => ids.includes(e.dossierId)); }
   async brouillonsDes(ids: number[]) { return this.brouillons.filter((b) => ids.includes(b.dossierId)); }
+  manuels: LigneEnvoiManuelLue[] = [];
+  async envoisManuelsDes(ids: number[]) { return this.manuels.filter((m) => ids.includes(m.dossierId)); }
   async ticketsDes(ids: number[]) { return this.tickets.filter((x) => ids.includes(x.dossierId)); }
   async alertesDuFlux(flux: string, depuis: Date, jusqua: Date | null) {
     return this.alertes.filter((a) => a.flux === flux && a.creeLe >= depuis && (jusqua === null || a.creeLe <= jusqua));
@@ -522,7 +525,7 @@ describe('lecteur réel : requêtes de lecture seule', () => {
 
   it('aucun texte client : les lectures ne sélectionnent aucune colonne d\'adresse, de nom ou de corps', () => {
     const sqls = [
-      requeteDossiersDuDemandeur(db, 'h'), requeteDecisionsDes(db, [1]), requeteEnvoisDes(db, [1]), requeteBrouillonsDes(db, [1]), requeteTicketsDes(db, [1]),
+      requeteDossiersDuDemandeur(db, 'h'), requeteEnvoisManuelsDes(db, [1]), requeteDecisionsDes(db, [1]), requeteEnvoisDes(db, [1]), requeteBrouillonsDes(db, [1]), requeteTicketsDes(db, [1]),
       requeteDossiersDuTicket(db, '1'), requeteListeDossiers(db, { flux: null, etat: null }, t(0), 1, 0), requeteDerniersClients(db, t(0), 1), requeteFluxConnus(db),
     ].map((q) => q.toSQL().sql);
     for (const sql of sqls) assert.doesNotMatch(sql, /"(?:texte|corps|body|nom|email|adresse|prenom|objet|empreinte|prenom_hache)"/, sql);
@@ -531,7 +534,7 @@ describe('lecteur réel : requêtes de lecture seule', () => {
   it('lecteurSql : sans dossier, aucune requête ; avec, une requête par lecture, et les lignes sans dossier sont écartées', async () => {
     const m = fauxPostgres();
     const l = lecteurSql(m.db);
-    assert.deepEqual([await l.decisionsDes([]), await l.envoisDes([]), await l.brouillonsDes([]), await l.ticketsDes([])], [[], [], [], []]);
+    assert.deepEqual([await l.decisionsDes([]), await l.envoisDes([]), await l.brouillonsDes([]), await l.envoisManuelsDes([]), await l.ticketsDes([])], [[], [], [], [], []]);
     assert.deepEqual(m.requetes, [], 'pas de requête pour une liste vide');
     await l.envoisDes([3]);
     assert.equal(m.requetes.length, 1);

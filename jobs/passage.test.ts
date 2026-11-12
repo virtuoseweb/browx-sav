@@ -19,11 +19,11 @@ import { MODES_PASSAGE } from '../store/schema.ts';
 import type { ModePassage } from '../store/schema.ts';
 import { ROUTES } from '../core/route/types.ts';
 import type { StatutEnvoi, StatutTicket } from '../store/schema.ts';
-import type { DecisionEntree, Db, EtatDuFil } from '../store/db.ts';
+import type { BilanPassage, DecisionEntree, Db, EtatDuFil } from '../store/db.ts';
 import type { PaireObservation } from './entree.ts';
 import {
   ECHECS_MAX, ErreurArret, FICHIERS_DECISIFS, PLAFOND_FILS, VARIABLES, choisirFils, clotureDuPassage, creneauParis, estArret, executerPassage,
-  clorePuisControler, lireConfig, fichiersDeVersion, lireMode, lireRejeu, modeDuPassage, resumeMarkdown, versionDuRouteur,
+  clorePuisControler, clotureManuelsSeuls, executerManuelsSeuls, executerPassageManuels, lireConfig, fichiersDeVersion, lireMode, lireRejeu, modeDuPassage, resumeMarkdown, versionDuRouteur,
 } from './passage.ts';
 import * as passageModule from './passage.ts';
 import { creerApresDecision } from './brouillons.ts';
@@ -106,7 +106,7 @@ describe('lireConfig', () => {
     const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
     assert.match(yml, /^name: Passage du service$/m);
     assert.doesNotMatch(yml, /ne crée encore aucun brouillon/);
-    assert.match(yml, /description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N \(ombre si absent\)\. brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\. envoi : envois réels et tickets Futurlog par jobs\/actions\.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé \(un flux sans réglage reste en ombre\), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis \(AGENTS\.md\)\. planifie : comme le cron \(mode_cron en base, filtre horaire\), pour le déclencheur externe'$/m);
+    assert.match(yml, /description: 'Plafond du passage, appliqué flux par flux avec mode_flux_N \(ombre si absent\)\. brouillon : brouillons Gmail adressés à la boîte SAV, sans envoi ; nettoyer ensuite avec jobs\/nettoyer\.ts\. envoi : envois réels et tickets Futurlog par jobs\/actions\.ts, flux par flux, seulement si envoi_actif = oui, mode_flux_N = envoi et disjoncteur fermé \(un flux sans réglage reste en ombre\), au plus plafond_envois_passage envois ; jamais en rejeu ; accord de Simon requis \(AGENTS\.md\)\. planifie : comme le cron \(mode_cron en base, filtre horaire\), pour le déclencheur externe\. manuels : réconciliation et envois manuels de l''application seulement, sans lecture de fils ni décision, lancé par l''application'$/m);
     assert.doesNotMatch(yml, /aucun envoi branché encore/);
   });
 
@@ -141,8 +141,8 @@ describe('lireConfig', () => {
     assert.equal(lireMode([], { PASSAGE_MODE: 'brouillon' }), 'brouillon');
     assert.equal(lireMode(['--mode', 'envoi'], {}), 'envoi');
     assert.equal(lireMode([], { PASSAGE_MODE: 'envoi' }), 'envoi');
-    for (const v of ['cron', 'Envoi', 'ombre ', 'Planifie']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu \(ombre, brouillon, envoi ou planifie\)$/, v);
-    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon\n\s+- envoi\n\s+- planifie\n\s+default: ombre/);
+    for (const v of ['cron', 'Envoi', 'ombre ', 'Planifie']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu \(ombre, brouillon, envoi, planifie ou manuels\)$/, v);
+    assert.match(yml, /mode:\n\s+description: [^\n]+\n\s+type: choice\n\s+options:\n\s+- ombre\n\s+- brouillon\n\s+- envoi\n\s+- planifie\n\s+- manuels\n\s+default: ombre/);
     // Le cron ne reçoit plus de mode du workflow : il lit mode_cron en base.
     assert.match(yml, /PASSAGE_MODE: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.mode \|\| '' \}\}/);
   });
@@ -223,7 +223,7 @@ const TEXTE_CLIENT = 'Bonjour, où en est ma commande 15400 ? Je ne la vois pas 
 const MAINTENANT = new Date('2026-11-10T10:00:00Z');
 
 let n = 0;
-const msg = (p: Partial<MessageGmail> & { de?: string; date?: string }): MessageGmail => ({
+const msg = (p: Partial<Omit<MessageGmail, 'de' | 'date'>> & { de?: string; date?: string }): MessageGmail => ({
   id: p.id ?? `m${++n}`, labelIds: [], date: Date.parse(p.date ?? '2026-11-10T07:00:00Z'), entetes: p.entetes ?? {},
   de: { nom: 'Cliente Test', adresse: p.de ?? CLIENTE }, repondreA: null, a: [], objet: p.objet ?? 'Ma commande',
   texte: p.texte ?? TEXTE_CLIENT, piecesJointes: false,
@@ -403,6 +403,26 @@ describe('executerPassage', () => {
     assert.deepEqual(f.appels.lus.sort(), ['r1', 'r2']);
     assert.equal(bilan.comptes.plafond_atteint, 1);
     assert.equal(bilan.curseur, '2026-11-10T08:00:00.000Z');
+  });
+
+  it('envoi manuel en attente sur un fil (lot L6) : jamais décidé dans ce passage, ni classé, et le curseur ne dépasse pas son dernier message', async () => {
+    const f = faux({ client: fils.client!, autre: { id: 'autre', messages: [msg({ id: 'a1', date: '2026-11-10T09:00:00Z' })] } });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { filsManuels: new Set(['client']) }));
+    assert.deepEqual(f.enregistres.map((e) => e.d.filId), ['autre']);
+    assert.equal(bilan.comptes.message_manuel_en_attente, 1);
+    assert.equal(f.appels.classif, 2, 'A et B pour le seul fil « autre »');
+    assert.equal(bilan.reussi, true);
+    const recu = fils.client!.messages.at(-1)!.date;
+    assert.equal(bilan.curseur, new Date(recu - 1).toISOString(), 'le fil sauté sera relu au passage suivant');
+    assert.ok(Date.parse(bilan.curseur) < MAINTENANT.getTime());
+  });
+
+  it('aucun envoi manuel en attente : fil décidé, curseur à l\'instant du passage (pas de changement de comportement)', async () => {
+    const f = faux({ client: fils.client! });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { filsManuels: new Set() }));
+    assert.deepEqual(f.enregistres.map((e) => e.d.filId), ['client']);
+    assert.equal(bilan.curseur, MAINTENANT.toISOString());
+    assert.equal(bilan.comptes.message_manuel_en_attente, undefined);
   });
 
   it('fil illisible : passage en échec, aucune décision pour lui', async () => {
@@ -1022,6 +1042,8 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     assert.throws(() => lireRejeu(['--rejeu', '3'], { GITHUB_EVENT_NAME: 'schedule' }), /rejeu : refusé au cron planifié/);
     assert.throws(() => lireRejeu(['--rejeu', '3'], { PASSAGE_MODE: 'planifie' }), /rejeu : refusé au cron planifié/, 'déclencheur externe');
     assert.throws(() => lireRejeu(['--rejeu', '3', '--mode', 'planifie'], {}), /rejeu : refusé au cron planifié/);
+    assert.throws(() => lireRejeu(['--rejeu', '3', '--mode', 'manuels'], {}), /rejeu : refusé au passage manuels/);
+    assert.throws(() => lireRejeu(['--rejeu=3'], { PASSAGE_MODE: 'manuels' }), /rejeu : refusé au passage manuels/);
     assert.equal(lireRejeu([], { GITHUB_EVENT_NAME: 'schedule' }), null);
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     assert.match(source, /const notre = [^\n]*rejeu/, 'message d\'erreur du rejeu affiché tel quel');
@@ -1247,16 +1269,123 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     const main = source.slice(source.indexOf('async function main('));
     assert.match(main, /const brouillons = mode !== 'ombre' \? await brouillonsReels\(/);
     assert.match(main, /executerPassage\([^;]*\bmode, modesFlux, apresDecision,/);
-    assert.match(main, /ecriture = mode === 'envoi' && rejeu === null \? await ecritureReelle\(/);
+    // Lot L6 : l'objet d'écriture existe dans tout mode non rejeu (les envois manuels partent quel que soit le mode), jamais en rejeu ; les envois
+    // automatiques (debutDePassage, executerDusSousControle) restent réservés au mode envoi ; hors envoi, seuls les envois manuels sont traités.
+    assert.match(main, /ecriture = rejeu === null \? await ecritureReelle\(/);
+    assert.match(main, /if \(ecriture !== null && mode === 'envoi'\) ouverturesAvantEnvoi = await debutDePassage\(/);
+    assert.match(main, /else if \(ecriture !== null\) await ecriture\.traiterManuels\(\);/);
+    assert.match(main, /if \(ecriture !== null && mode === 'envoi'\) ouverturesAvantEnvoi = \[\.\.\.ouverturesAvantEnvoi, \.\.\.await executerDusSousControle\(/);
+    assert.match(main, /const filsManuels = rejeu === null \? new Set\(\(await requeteFilsManuelsEnAttente\(/);
+    assert.match(main, /executerPassage\([^;]*\bapresDecision, rejeu, filsManuels,/);
     assert.match(main, /if \(rejeu !== null && choix === 'envoi'\) throw new Error\('rejeu : mode envoi refusé/);
     // Ordre : réconciliation, contrôle et envois dus (debutDePassage) avant les lectures du passage, planification dans apresDecision, puis le contrôle du disjoncteur
     // et seulement après lui les envois dus (executerDusSousControle, jobs/disjoncteur.test.ts), avant la clôture.
-    const ordre = ['await debutDePassage(ecriture, () => controleAvantEnvoi(', 'await executerPassage(', 'await executerDusSousControle(ecriture, () => controleAvantEnvoi(',
+    const ordre = ['await debutDePassage(ecriture, () => controleAvantEnvoi(', 'await requeteFilsManuelsEnAttente(', 'await executerPassage(', 'await executerDusSousControle(ecriture, () => controleAvantEnvoi(',
       'bilan.comptes = {']
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
     assert.match(main, /await ecriture\?\.apresDecision\(c\)/);
+  });
+});
+
+describe('passage manuels seulement (lancé par l\'application, lot L6)', () => {
+  const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+  const main = source.slice(source.indexOf('async function main('));
+  const runner = source.slice(source.indexOf('function passageManuelsSeuls('), source.indexOf('async function main('));
+
+  it('lireMode : manuels par --mode, --mode= ou PASSAGE_MODE ; le cron GitHub l\'emporte ; jamais en rejeu', async () => {
+    assert.equal(lireMode(['--mode', 'manuels'], {}), 'manuels');
+    assert.equal(await modeDuPassage('manuels', async () => assert.fail('aucune lecture en base')), 'ombre');
+    assert.equal(lireMode(['--mode=manuels'], {}), 'manuels');
+    assert.equal(lireMode([], { PASSAGE_MODE: 'manuels' }), 'manuels');
+    assert.equal(lireMode([], { GITHUB_EVENT_NAME: 'schedule', PASSAGE_MODE: 'manuels' }), 'cron');
+    for (const v of ['Manuels', 'manuel', 'manuels ']) assert.throws(() => lireMode(['--mode', v], {}), /^Error: mode inconnu /, v);
+  });
+
+  it('executerManuelsSeuls : réconciliation puis envois manuels, et rien d\'autre (un accès à apresDecision ou executerDus lève)', async () => {
+    const ordre: string[] = [];
+    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), traiterManuels: async () => void ordre.push('traiterManuels') }, {
+      get(cible, nom) {
+        if (!(nom in cible)) throw new Error(`appel interdit : ${String(nom)}`);
+        return cible[nom as keyof typeof cible];
+      },
+    });
+    const comptes = await executerManuelsSeuls(ecriture);
+    assert.deepEqual(ordre, ['reconcilier', 'traiterManuels']);
+    assert.deepEqual(comptes, { manuels_seulement: 1, manuel_envoye: 1 });
+    assert.throws(() => (ecriture as unknown as { executerDus: unknown }).executerDus, /appel interdit : executerDus/, 'la doublure refuse bien un envoi automatique');
+  });
+
+  it('clotureManuelsSeuls : aucun curseur, réussi ; exception d\'envoi non écrite = échec', () => {
+    const ok = clotureManuelsSeuls({ manuels_seulement: 1 });
+    assert.deepEqual(ok, { statut: 'reussi', comptes: { manuels_seulement: 1 } });
+    assert.equal('curseurs' in ok, false);
+    assert.deepEqual(clotureManuelsSeuls({ manuels_seulement: 1, exception_non_ecrite: 1 }), { statut: 'echec', comptes: { manuels_seulement: 1, exception_non_ecrite: 1 }, erreur: 'exception_non_ecrite' });
+  });
+
+  it('le passage réel : ligne `passages` en ombre non planifiée, aucune liste de fils, aucun classifieur, aucun curseur, aucun état Futurlog, aucun envoi automatique', () => {
+    assert.ok(runner.length > 0);
+    assert.match(runner, /demarrerPassage\(base\.db, 'ombre', false, comptes\)/);
+    assert.match(runner, /ecritureReelle\(base\.db, \{[\s\S]*?\}, 'ombre', \{ passageId, versionRouteur: /);
+    assert.match(runner, /clorePuisControler\(\(\) => clorePassage\(base\.db, passageId, bilan\), null, controles, ecrireResume\)/);
+    assert.match(source, /export async function executerPassageManuels\([\s\S]*?const passageId = await d\.demarrer\(comptes\);[\s\S]*?comptes = await executerManuelsSeuls\(ecriture\)/);
+    assert.doesNotMatch(runner, /executerPassage\(|stockageReel\(|sourcesReelles\(|lireCurseur\(|lireModesFlux\(|lireModeCron\(|brouillonsReels\(|apresDecision|executerDus|executerDusSousControle|debutDePassage|controleAvantEnvoi|listThreads|getThread|classifieur|ecrireEtatFil|garderEtatsFuturlog|requeteFilsManuelsEnAttente|clotureDuPassage|curseurs/i);
+  });
+
+  it('executerPassageManuels (vrai enchaînement, doublures) : marqueur posé à l\'ouverture, réconciliation puis envois manuels, clôture sans curseur, aucun autre accès', async () => {
+    const ordre: string[] = [];
+    const bilans: BilanPassage[] = [];
+    const ouverts: Record<string, number>[] = [];
+    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), traiterManuels: async () => void ordre.push('traiterManuels') }, {
+      get(cible, nom) {
+        if (nom === 'then') return undefined; // la doublure traverse un await
+        if (!(nom in cible)) throw new Error(`appel interdit : ${String(nom)}`);
+        return cible[nom as keyof typeof cible];
+      },
+    });
+    const rc = await executerPassageManuels({
+      demarrer: async (c) => (ouverts.push(c), ordre.push('demarrer'), 7),
+      ouvrirEcriture: async (id) => (ordre.push(`ecriture:${id}`), ecriture),
+      clore: async (id, b) => void (ordre.push(`clore:${id}`), bilans.push(b)),
+      controles: async () => [],
+      resume: () => {},
+    });
+    assert.equal(rc, 0);
+    assert.deepEqual(ouverts, [{ manuels_seulement: 1 }], 'le marqueur est posé à l\'ouverture, avant toute lecture');
+    assert.deepEqual(ordre, ['demarrer', 'ecriture:7', 'reconcilier', 'traiterManuels', 'clore:7']);
+    assert.deepEqual(bilans, [{ statut: 'reussi', comptes: { manuels_seulement: 1, manuel_envoye: 1 } }]);
+    assert.equal('curseurs' in bilans[0]!, false);
+  });
+
+  it('executerPassageManuels : une erreur clôt en échec avec le marqueur et les comptes déjà posés ; un accès interdit de l\'écriture est une erreur, pas un envoi', async () => {
+    const bilans: BilanPassage[] = [];
+    const rc = await executerPassageManuels({
+      demarrer: async () => 3,
+      ouvrirEcriture: async () => ({ comptes: { manuel_planifie: 2 }, reconcilier: async () => { throw new Error('reseau'); }, traiterManuels: async () => {} }),
+      clore: async (_id, b) => void bilans.push(b),
+      controles: async () => [],
+      resume: () => {},
+    });
+    assert.equal(rc, 1);
+    assert.equal(bilans.length, 1);
+    assert.equal(bilans[0]!.statut, 'echec');
+    assert.deepEqual(bilans[0]!.comptes, { manuels_seulement: 1, manuel_planifie: 2 });
+  });
+
+  it('main : le passage manuels sort après le verrou, l\'interrupteur et les migrations, avant tout réglage de mode, tout curseur et toute source ; hors filtre horaire, jamais planifié', () => {
+    assert.match(main, /if \(choix === 'manuels'\) return await passageManuelsSeuls\(base, config\);/);
+    const ordre = ['verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', "if (choix === 'manuels') return await passageManuelsSeuls(", 'creneauDejaPasse(', 'modeDuPassage(choix', 'lireModesFlux(', 'lireCurseur(', 'sourcesReelles(', 'executerPassage(']
+      .map((x) => main.indexOf(x));
+    assert.ok(ordre.every((i) => i > 0), String(ordre));
+    assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
+    assert.match(main, /const force = argv\.includes\('--force'\) \|\| process\.env\.PASSAGE_FORCE === 'true' \|\| choix === 'manuels';/);
+    assert.match(main, /const planifie = choix === 'cron' && !force;/);
+    assert.match(main, /if \(await lireInterrupteur\(base\.db\)\)/);
+  });
+
+  it('resumeMarkdown : le titre dit manuels', () => {
+    assert.match(resumeMarkdown({ manuels_seulement: 1 }, 'réussi', 'manuels'), /^## Passage en manuels : réussi/);
   });
 });
 

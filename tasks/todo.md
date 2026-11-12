@@ -65,7 +65,11 @@
   en direct), L3 commandes (réglages au sens de sûreté, admin pour tout ce qui peut faire partir un envoi, journal, lancement d'un passage ;
   état Futurlog gardé par le passage, 0012), L4a canvas généré du routeur (test de couverture), L5a modèles versionnés (0013). Revue et reprise
   par lot ; intégration Neon 18/18 et deux passages en ombre sur la branche jetable ; CI 1697/1697.
-- [ ] Application, reste : envoi manuel hors flux et flux lancé à la demande (mode d'exécution à trancher par Simon) ; texte chiffré des
+- [x] Application L6, envoi manuel (Simon, 2026-11-12 : par le prochain passage) : texte gardé dans un brouillon Gmail de la boîte (jamais en base),
+  intention `envois_manuels` (0014), envoyé par jobs/actions.ts avec les contrôles des envois, passage `manuels` lancé par l'application (ne décide
+  aucun fil), réglage `envoi_manuel_actif` (coupé par défaut, admin pour l'ouvrir). Revue en trois lentilles puis deux, reprises ; intégration Postgres
+  14/14, parcours UI sur base jetable. Non rejoué sur Gmail réel (accord de Simon requis pour un envoi de test).
+- [ ] Application, reste : flux lancé à la demande pour un fil ; texte chiffré des
   messages (accord de traitement Brow.X) ; client OAuth Google de l'application et déploiement Vercel (accord de Simon) ; horaires ; menu
   plein écran au téléphone ; points « à trancher par Simon » de `docs/application.md`.
 - [x] Application, décisions de Simon (2026-11-11) : stockage des messages réglable, fluidité, actions CRM, module « Marketing et pilotage » en option (`docs/application.md` §3 et §3 ter).

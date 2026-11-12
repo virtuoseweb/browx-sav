@@ -1,8 +1,10 @@
-// Un passage du service : `node jobs/passage.ts [--force] [--mode ombre|brouillon|envoi] [--rejeu <jours>]` (variables dans
+// Un passage du service : `node jobs/passage.ts [--force] [--mode ombre|brouillon|envoi|manuels] [--rejeu <jours>]` (variables dans
 // l'environnement, voir VARIABLES).
 // Lit Gmail, Futurlog et Shopify, classe (A et B), route (core/route.ts) et enregistre la décision en base. Le mode du passage
 // (manuel, ou `mode_cron` en base pour le cron) est un plafond : chaque décision suit le plus bas du passage et de `mode_<flux>`
-// (absent = ombre ; route hors flux : ombre). En ombre, rien n'est écrit chez un client ni chez Futurlog. En brouillon effectif,
+// (absent = ombre ; route hors flux : ombre). En ombre, rien n'est écrit chez un client ni chez Futurlog, sauf un message manuel de l'équipe
+// (lot L6) : écrit dans l'application, gardé dans un brouillon Gmail marqué, il part au début de tout passage non rejeu, quel que soit son mode
+// (jobs/actions.ts, traiterManuels) ; c'est une décision humaine, hors flux, que ni le mode ni le disjoncteur ne plafonnent. En brouillon effectif,
 // jobs/brouillons.ts pose un brouillon Gmail adressé à la boîte SAV elle-même et enregistre les tickets Futurlog simulés, sans appel
 // Futurlog. En envoi effectif, jobs/actions.ts planifie puis envoie (jamais en rejeu). Seul courrier qui part quel que soit le mode :
 // en fin de passage non rejeu, le disjoncteur est calculé (jobs/disjoncteur.ts) et les alertes en attente sont envoyées à
@@ -11,6 +13,10 @@
 // (couperAvantReponse) et décidé comme au message de la cliente, sans lire ni écrire l'état stocké (lireRejeu, executerPassage).
 // L'absence d'écriture tient au code, pas aux accès : le jeton Shopify et le refresh token Gmail ont des portées d'écriture.
 // Journaux : comptes, routes, motifs du routeur et identifiants hachés seulement ; jamais de texte client, d'e-mail ni de nom.
+// Mode `manuels` (lancé par l'application après un message de l'équipe, jamais en rejeu) : même verrou, même clôture, mais rien d'autre que la
+// réconciliation et les envois manuels (executerManuelsSeuls) : ni liste de fils, ni routage, ni classifieur, ni curseur, ni état Futurlog, ni
+// envoi automatique. Ligne `passages` en mode ombre, compte `manuels_seulement` = 1, hors filtre horaire. Il ne décide aucun fil : les fils
+// nouveaux de la boîte restent pour le passage planifié.
 // Code de sortie : 0 passage réussi ou rien à faire (hors créneau, verrou tenu, interrupteur) ; 1 configuration, système ou
 // lecture en échec.
 import { createHash } from 'node:crypto';
@@ -52,6 +58,7 @@ import {
 import type { CandidatDoublon, EtatStocke, FilAnalyse, PaireObservation } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
 import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
+import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
 import { controleAvantEnvoi, controlesDeFin, depotDisjoncteurReel } from './disjoncteur.ts';
 import type { Ecriture } from './actions.ts';
 
@@ -84,20 +91,22 @@ export function lireConfig(env: Record<string, string | undefined>): Config {
 // Mode du passage : `--mode x`, `--mode=x` ou PASSAGE_MODE (entrée du workflow manuel, vide = absent) ; ombre par défaut. Le passage
 // planifié (cron GitHub, ou déclencheur externe qui lance le workflow avec le mode `planifie`) ignore ces sources : 'cron', mode lu en base
 // (`mode_cron`) par modeDuPassage, après le verrou et l'interrupteur ; il garde le filtre horaire.
-export type ChoixMode = ModePassage | 'cron';
+export type ChoixMode = ModePassage | 'cron' | 'manuels';
 
 export function lireMode(argv: string[], env: Record<string, string | undefined>): ChoixMode {
   if (env.GITHUB_EVENT_NAME === 'schedule') return 'cron';
   const i = argv.indexOf('--mode');
   const valeur = (i >= 0 ? argv[i + 1] : argv.find((a) => a.startsWith('--mode='))?.slice(7)) ?? (env.PASSAGE_MODE || 'ombre');
   if (valeur === 'planifie') return 'cron';
-  if (!(MODES_PASSAGE as readonly string[]).includes(valeur)) throw new Error('mode inconnu (ombre, brouillon, envoi ou planifie)');
+  if (valeur === 'manuels') return 'manuels';
+  if (!(MODES_PASSAGE as readonly string[]).includes(valeur)) throw new Error('mode inconnu (ombre, brouillon, envoi, planifie ou manuels)');
   return valeur as ModePassage;
 }
 
 // Cron : `mode_cron` en base, absent = ombre (store/db.ts, modeDeValeur) ; lancement manuel : aucune lecture.
 export async function modeDuPassage(choix: ChoixMode, lireModeCron: () => Promise<ModePassage>): Promise<ModePassage> {
-  return choix === 'cron' ? await lireModeCron() : choix;
+  if (choix === 'cron') return await lireModeCron();
+  return choix === 'manuels' ? 'ombre' : choix; // manuels : la ligne `passages` est enregistrée en ombre
 }
 
 // Rejeu : `--rejeu N` ou `--rejeu=N`, N jours de 1 à 30 ; null sans l'option. Refusé au passage planifié (cron ou mode `planifie`),
@@ -106,7 +115,9 @@ export function lireRejeu(argv: string[], env: Record<string, string | undefined
   const i = argv.indexOf('--rejeu');
   const egal = argv.find((a) => a.startsWith('--rejeu='));
   if (i < 0 && egal === undefined) return null;
-  if (lireMode(argv, env) === 'cron') throw new Error('rejeu : refusé au cron planifié');
+  const mode = lireMode(argv, env);
+  if (mode === 'cron') throw new Error('rejeu : refusé au cron planifié');
+  if (mode === 'manuels') throw new Error('rejeu : refusé au passage manuels');
   const valeur = i >= 0 ? argv[i + 1] : egal!.slice(8);
   if (valeur === undefined || !/^[1-9]\d?$/.test(valeur) || Number(valeur) > REJEU_MAX_JOURS) {
     throw new Error(`rejeu : nombre de jours entier de 1 à ${REJEU_MAX_JOURS} attendu`);
@@ -263,6 +274,10 @@ export interface ParametresPassage {
   modesFlux?: Record<string, ModePassage>; // mode_<flux> lus en base (lireModesFlux) ; flux absent : ombre
   rejeu?: number | null; // jours du rejeu (lireRejeu) ; null ou absent : passage ordinaire
   apresDecision?: (c: ContexteDecision) => Promise<void>;
+  // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
+  // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
+  // annulée est relu au passage suivant, jamais perdu). Absent ou vide : aucun fil sauté (toujours absent en rejeu).
+  filsManuels?: ReadonlySet<string>;
   plafond?: number;
   concurrence?: number;
   journal?: (ligne: string) => void;
@@ -377,6 +392,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   compter('fils_retenus', retenus.length);
   if (plafondAtteint) compter('plafond_atteint');
   let dernierLu = 0;
+  let plusAncienManuel = Infinity; // dernier message du plus ancien fil sauté pour un envoi manuel en attente : le curseur s'arrête avant
 
   // Historique Shopify du demandeur lu une fois par fil ; les n° ajoutés par A et B ne relisent que leurs commandes.
   async function lire(f: FilAnalyse, numeros: string[], deja: Lectures | null): Promise<Lectures> {
@@ -432,6 +448,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         const humain = f.humain && stocke.etat !== 'HUMAIN';
         if (humain || (historyId !== null && stocke.historyId !== historyId)) await stockage.ecrireEtat(f.filId, humain ? 'HUMAIN' : stocke.etat, f.dernierMessage, historyId);
         return { type: 'ignore', compte: 'deja_decide' };
+      }
+      // Envoi manuel en attente sur ce fil : la décision attend (le fil sera relu, le curseur ne le dépasse pas).
+      if (p.filsManuels?.has(f.filId)) {
+        plusAncienManuel = Math.min(plusAncienManuel, f.recuLe);
+        return { type: 'ignore', compte: 'message_manuel_en_attente' };
       }
       if (f.formulaireIllisible) compter('formulaire_illisible');
       // Libellé inconnu ou catégorie absente (§2 étape 1, V1) : exception avant toute lecture, sans classifieur.
@@ -621,7 +642,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   // lecture_impossible n'empêche pas la réussite : le fil est décidé (exception), le curseur peut avancer.
   const reussi = !comptes.erreur_lecture && !comptes.classification_reportee;
   // Plafond atteint : le curseur s'arrête au dernier message lu ; sinon il prend l'instant du passage, d'avant la liste.
-  const curseur = plafondAtteint && dernierLu > 0 ? new Date(dernierLu).toISOString() : maintenant.toISOString();
+  const normal = plafondAtteint && dernierLu > 0 ? dernierLu : maintenant.getTime();
+  const curseur = new Date(Math.min(normal, plusAncienManuel - 1)).toISOString();
   return { reussi, curseur, comptes };
 }
 
@@ -657,18 +679,36 @@ export async function executerDusSousControle(
   return lignes;
 }
 
-// Début de passage : réconciliation, puis envois dus SOUS le contrôle du disjoncteur, comme ceux de la fin. Le contrôle ne lit que la base ;
+// Début de passage d'un mode envoi : réconciliation, envois manuels (lot L6 : avant les automatiques, même plafond C14, sans le contrôle du
+// disjoncteur : ils n'en dépendent pas), puis envois dus SOUS le contrôle du disjoncteur, comme ceux de la fin. Le contrôle ne lit que la base ;
 // en échec, rien ne part (les lignes restent dues) : sans lui, un contrôle durablement aveugle ne retarderait les envois que d'un passage.
 export async function debutDePassage(
-  ecriture: Pick<Ecriture, 'reconcilier' | 'executerDus'>, controle: () => Promise<{ lignes: string[]; ok: boolean }>, journal: (l: string) => void = console.log,
+  ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'executerDus'>, controle: () => Promise<{ lignes: string[]; ok: boolean }>, journal: (l: string) => void = console.log,
 ): Promise<string[]> {
   await ecriture.reconcilier();
+  await ecriture.traiterManuels();
   return executerDusSousControle(ecriture, controle, journal);
+}
+
+// --- Passage `manuels` ---
+
+// Le passage lancé par l'application : réconciliation des envois tentés, puis envois manuels. L'objet reçu ne porte que ces deux appels
+// (et les comptes) : ni apresDecision ni executerDus, donc aucun envoi automatique. Le contrôle du disjoncteur ne s'y ajoute pas : il protège
+// les envois automatiques, un message manuel est une décision humaine (docs/application.md §3).
+export async function executerManuelsSeuls(ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'comptes'>): Promise<Record<string, number>> {
+  await ecriture.reconcilier();
+  await ecriture.traiterManuels();
+  return { manuels_seulement: 1, ...ecriture.comptes };
+}
+
+// Clôture du passage manuels : aucun curseur. Une exception d'envoi non écrite met le passage en échec, comme clotureDuPassage.
+export function clotureManuelsSeuls(comptes: Record<string, number>): BilanPassage {
+  return (comptes.exception_non_ecrite ?? 0) > 0 ? { statut: 'echec', comptes, erreur: 'exception_non_ecrite' } : { statut: 'reussi', comptes };
 }
 
 // --- Résumé ---
 
-export function resumeMarkdown(comptes: Record<string, number>, statut: string, mode: ModePassage): string {
+export function resumeMarkdown(comptes: Record<string, number>, statut: string, mode: ModePassage | 'manuels'): string {
   const routes = Object.entries(comptes).filter(([k]) => k.startsWith('route_')).sort();
   const autres = Object.entries(comptes).filter(([k]) => !k.startsWith('route_') && !k.startsWith('aujourdhui_')).sort();
   return [
@@ -761,6 +801,57 @@ function ecrireResume(texte: string): void {
   }
 }
 
+// Dépendances du passage `manuels` : tout ce qui touche la base ou Gmail passe par elles, pour que le test exerce le vrai enchaînement sur des doublures.
+export interface DepsManuels {
+  demarrer(comptes: Record<string, number>): Promise<number>;
+  ouvrirEcriture(passageId: number): Promise<Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'comptes'>>;
+  clore(passageId: number, bilan: BilanPassage, controles: () => Promise<string[]>): Promise<void>;
+  controles(): Promise<string[]>;
+  resume(texte: string): void;
+}
+
+// Passage `manuels` : la ligne `passages` porte `manuels_seulement` dès son ouverture (veille, disjoncteur et tableau l'écartent même tué en cours de route).
+// Aucune lecture de fils, de Shopify ni de Futurlog : seuls reconcilier et traiterManuels (Gmail, par jobs/actions.ts) sont atteints.
+export async function executerPassageManuels(d: DepsManuels): Promise<number> {
+  let comptes: Record<string, number> = { manuels_seulement: 1 };
+  const passageId = await d.demarrer(comptes);
+  let ecriture: Awaited<ReturnType<DepsManuels['ouvrirEcriture']>> | null = null;
+  try {
+    ecriture = await d.ouvrirEcriture(passageId);
+    comptes = await executerManuelsSeuls(ecriture);
+    const bilan = clotureManuelsSeuls(comptes);
+    await d.clore(passageId, bilan, d.controles);
+    console.log(`passage ${passageId} (manuels seulement) : ${bilan.statut === 'reussi' ? 'réussi' : 'en échec (exception non écrite)'}`);
+    console.log(`comptes : ${JSON.stringify(comptes)}`);
+    d.resume(resumeMarkdown(comptes, bilan.statut === 'reussi' ? 'réussi' : 'en échec, exception non écrite', 'manuels'));
+    return bilan.statut === 'reussi' ? 0 : 1;
+  } catch (e) {
+    comptes = { ...comptes, ...ecriture?.comptes };
+    await d.clore(passageId, { statut: 'echec', comptes, erreur: e }, d.controles);
+    console.error(`passage ${passageId} en échec : ${erreurCourte(e)}`);
+    d.resume(resumeMarkdown(comptes, `en échec (${erreurCourte(e)})`, 'manuels'));
+    return 1;
+  }
+}
+
+function passageManuelsSeuls(base: ReturnType<typeof ouvrir>, config: Config): Promise<number> {
+  const gmail = { boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET };
+  return executerPassageManuels({
+    demarrer: (comptes) => demarrerPassage(base.db, 'ombre', false, comptes),
+    ouvrirEcriture: async (passageId) => ecritureReelle(base.db, {
+      ...gmail,
+      futurlog: { baseUrl: config.FUTURLOG_API_BASE_URL, merchantCode: config.FUTURLOG_MERCHANT_CODE, login: config.FUTURLOG_LOGIN, apiKey: config.FUTURLOG_API_KEY },
+      shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
+    }, 'ombre', { passageId, versionRouteur: versionDuRouteur(undefined, await empreinteConfiguration(base.db)) }),
+    clore: (passageId, bilan, controles) => clorePuisControler(() => clorePassage(base.db, passageId, bilan), null, controles, ecrireResume),
+    controles: async () => {
+      const d = diffusionReelle(base.db, gmail);
+      return controlesDeFin(depotDisjoncteurReel(base.db), () => diffuserAlertes(d.depot, d.outils), new Date());
+    },
+    resume: ecrireResume,
+  });
+}
+
 async function main(argv: string[]): Promise<number> {
   const maintenant = new Date();
   const config = lireConfig(process.env);
@@ -768,7 +859,7 @@ async function main(argv: string[]): Promise<number> {
   const choix = lireMode(argv, process.env);
   const rejeu = lireRejeu(argv, process.env);
   if (rejeu !== null && choix === 'envoi') throw new Error('rejeu : mode envoi refusé (un rejeu n\'écrit jamais dehors)');
-  const force = argv.includes('--force') || process.env.PASSAGE_FORCE === 'true';
+  const force = argv.includes('--force') || process.env.PASSAGE_FORCE === 'true' || choix === 'manuels'; // manuels : lancé par l'application, hors filtre horaire
   const passage = creneauParis(maintenant);
   if (passage === null && !force) {
     console.log('hors créneau (11 h et 16 h, heure de Paris, du lundi au vendredi) : aucun passage');
@@ -783,12 +874,13 @@ async function main(argv: string[]): Promise<number> {
     try {
       if (await lireInterrupteur(base.db)) {
         console.log("interrupteur d'arrêt actif : aucun passage");
-        ecrireResume(`## Passage ${choix === 'cron' ? 'planifié' : `en ${choix}`} : interrupteur d'arrêt actif\n`);
+        ecrireResume(`## Passage ${choix === 'cron' ? 'planifié' : choix === 'manuels' ? 'manuels' : `en ${choix}`} : interrupteur d'arrêt actif\n`);
         return 0;
       }
       // Migrations seulement quand le passage tourne, sur la connexion qui tient le verrou. Base neuve : l'interrupteur se lit
       // dans une table de la première migration, appliquée à l'installation par store/migrer.ts.
       await appliquerMigrations(base.db);
+      if (choix === 'manuels') return await passageManuelsSeuls(base, config);
       // Réglages lus après le verrou et l'interrupteur ; valeur inconnue : erreur, aucun passage (jamais un mode supposé).
       // Planifié (cron, déclencheur externe) et non forcé : un seul passage réussi par créneau (le lancement manuel ne bloque rien).
       const planifie = choix === 'cron' && !force;
@@ -819,24 +911,28 @@ async function main(argv: string[]): Promise<number> {
         const brouillons = mode !== 'ombre' ? await brouillonsReels(base.db, {
           boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
         }) : undefined;
-        // Envoi : jobs/actions.ts, seul module d'écriture, jamais en rejeu. Au début (après verrou, interrupteur et migrations) : envois
-        // tentés réconciliés, puis envois dus ; planification à chaque décision ; envois dus de nouveau après les décisions.
-        ecriture = mode === 'envoi' && rejeu === null ? await ecritureReelle(base.db, {
+        // Jobs/actions.ts, seul module d'écriture, jamais en rejeu. Les envois MANUELS de l'application (lot L6) partent au début de tout passage non
+        // rejeu, quel que soit son mode (une décision humaine, hors flux) ; les envois automatiques seulement en mode envoi : au début, envois
+        // tentés réconciliés puis envois manuels puis envois dus ; planification à chaque décision ; envois dus de nouveau après les décisions.
+        ecriture = rejeu === null ? await ecritureReelle(base.db, {
           boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
           futurlog: { baseUrl: config.FUTURLOG_API_BASE_URL, merchantCode: config.FUTURLOG_MERCHANT_CODE, login: config.FUTURLOG_LOGIN, apiKey: config.FUTURLOG_API_KEY },
           shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
         }, mode, { passageId, versionRouteur }) : null;
-        // Au début, réconciliation puis envois dus sous le contrôle du disjoncteur (comme à la fin) ; lignes du contrôle reprises au résumé.
-        if (ecriture !== null) ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
+        // Au début, sous le contrôle du disjoncteur pour les envois automatiques (comme à la fin) ; lignes du contrôle reprises au résumé.
+        if (ecriture !== null && mode === 'envoi') ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
+        else if (ecriture !== null) await ecriture.traiterManuels();
+        // Après les envois manuels : les fils qui en ont encore un en attente ne sont pas décidés dans ce passage.
+        const filsManuels = rejeu === null ? new Set((await requeteFilsManuelsEnAttente(base.db)).map((r) => r.filId)) : undefined;
         const apresDecision = brouillons === undefined && ecriture === null ? undefined : async (c: ContexteDecision) => {
           await brouillons?.(c);
           await ecriture?.apresDecision(c);
         };
         const bilan = await executerPassage(sources, stockageReel(base.db), {
-          boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu,
+          boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels,
         });
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
-        if (ecriture !== null) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
+        if (ecriture !== null && mode === 'envoi') ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
         bilan.comptes = { ...bilan.comptes, ...ecriture?.comptes };
         comptes = bilan.comptes;
         const reussi = clotureDuPassage(bilan, rejeu).statut === 'reussi';

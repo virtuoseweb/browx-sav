@@ -359,18 +359,18 @@ describe('contrôle d\'avant les envois dus : critères de classification seulem
     assert.match(main, /ouverturesAvantEnvoi = \[\.\.\.ouverturesAvantEnvoi, \.\.\.await executerDusSousControle\(/);
   });
 
-  it('debutDePassage : réconciliation, contrôle, puis envois dus ; contrôle en échec = aucun envoi dû ne part au début (le fail closed ne se réduit pas à un passage de retard)', async () => {
+  it('debutDePassage : réconciliation, envois manuels (L6, hors disjoncteur), contrôle, puis envois dus ; contrôle en échec = aucun envoi dû ne part au début (le fail closed ne se réduit pas à un passage de retard)', async () => {
     const ordre: string[] = [];
-    const ecriture = { reconcilier: async () => void ordre.push('reconcilier'), executerDus: async () => void ordre.push('dus') };
+    const ecriture = { reconcilier: async () => void ordre.push('reconcilier'), traiterManuels: async () => void ordre.push('manuels'), executerDus: async () => void ordre.push('dus') };
     const lignes = await passageModule.debutDePassage(ecriture, async () => (ordre.push('controle'), { lignes: ['Disjoncteur ouvert : flux_1 (x)'], ok: true }), () => {});
-    assert.deepEqual(ordre, ['reconcilier', 'controle', 'dus']);
+    assert.deepEqual(ordre, ['reconcilier', 'manuels', 'controle', 'dus']);
     assert.deepEqual(lignes, ['Disjoncteur ouvert : flux_1 (x)']);
     const echec: string[] = [];
     const rendues = await passageModule.debutDePassage(
-      { reconcilier: async () => void echec.push('reconcilier'), executerDus: async () => void echec.push('dus') },
+      { reconcilier: async () => void echec.push('reconcilier'), traiterManuels: async () => void echec.push('manuels'), executerDus: async () => void echec.push('dus') },
       async () => ({ lignes: ['Disjoncteur : contrôle en échec'], ok: false }), () => {},
     );
-    assert.deepEqual(echec, ['reconcilier'], 'la réconciliation passe toujours, jamais un envoi sous un contrôle aveugle');
+    assert.deepEqual(echec, ['reconcilier', 'manuels'], 'la réconciliation et les envois manuels passent toujours (le disjoncteur ne les plafonne pas), jamais un envoi automatique sous un contrôle aveugle');
     assert.deepEqual(rendues, ['Disjoncteur : contrôle en échec']);
   });
 

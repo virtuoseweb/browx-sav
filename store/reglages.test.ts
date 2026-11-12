@@ -6,7 +6,7 @@ import postgres from 'postgres';
 import { FLUX } from './db.ts';
 import type { Db } from './db.ts';
 import {
-  CLES_REGLABLES, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, journaliserLancement, noterIssueLancement, requeteJournal, requeteReglagesReglables,
+  CLES_REGLABLES, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, journaliserLancement, journaliserLancementManuel, noterIssueLancement, requeteJournal, requeteReglagesReglables,
   roleDe, sensDuChangement, validerReglage, valeurEffective,
 } from './reglages.ts';
 
@@ -18,9 +18,9 @@ const sansBase = new Proxy({}, { get: () => () => { throw new Error('la base ne 
 const refus = (code: string) => (e: unknown) => e instanceof RefusReglage && e.code === code;
 
 describe('réglages de l\'application : clés et valeurs', () => {
-  it('clés réglables : les quatre simples, puis mode et disjoncteur de chaque flux (precision compris) ; jamais mode_cron', () => {
+  it('clés réglables : les cinq simples (envoi_manuel_actif compris, L6), puis mode et disjoncteur de chaque flux (precision compris) ; jamais mode_cron', () => {
     assert.deepEqual(CLES_REGLABLES, [
-      'interrupteur_arret', 'envoi_actif', 'alertes_actives', 'plafond_envois_passage', ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
+      'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'plafond_envois_passage', ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
     assert.ok(!CLES_REGLABLES.includes('mode_cron'));
@@ -30,17 +30,19 @@ describe('réglages de l\'application : clés et valeurs', () => {
     assert.equal(valeurEffective('interrupteur_arret', null), 'non');
     assert.equal(valeurEffective('envoi_actif', null), 'non');
     assert.equal(valeurEffective('alertes_actives', null), 'non');
+    assert.equal(valeurEffective('envoi_manuel_actif', null), 'non');
+    assert.equal(valeurEffective('envoi_manuel_actif', 'oui'), 'oui');
     assert.equal(valeurEffective('plafond_envois_passage', null), '60');
     assert.equal(valeurEffective('mode_flux_1', null), 'ombre');
     assert.equal(valeurEffective('disjoncteur_precision', null), 'ferme');
-    for (const [cle, v] of [['interrupteur_arret', 'Oui'], ['envoi_actif', 'true'], ['mode_flux_2', 'envoyer'], ['disjoncteur_flux_3', 'oui'], ['plafond_envois_passage', '0']]) {
+    for (const [cle, v] of [['interrupteur_arret', 'Oui'], ['envoi_actif', 'true'], ['envoi_manuel_actif', 'Oui'], ['mode_flux_2', 'envoyer'], ['disjoncteur_flux_3', 'oui'], ['plafond_envois_passage', '0']]) {
       assert.throws(() => valeurEffective(cle!, v!), cle);
     }
   });
 
   it('valeurs acceptées exactement ; toute autre forme refusée (valeur_invalide), clé hors liste refusée (cle_inconnue)', () => {
     for (const [cle, v] of [
-      ['interrupteur_arret', 'oui'], ['interrupteur_arret', 'non'], ['envoi_actif', 'oui'], ['alertes_actives', 'non'], ['plafond_envois_passage', '1'],
+      ['interrupteur_arret', 'oui'], ['interrupteur_arret', 'non'], ['envoi_actif', 'oui'], ['envoi_manuel_actif', 'oui'], ['envoi_manuel_actif', 'non'], ['alertes_actives', 'non'], ['plafond_envois_passage', '1'],
       ['plafond_envois_passage', '9999'], ['mode_flux_4', 'envoi'], ['mode_precision', 'brouillon'], ['disjoncteur_flux_1', 'ouvert'],
     ] as const) assert.equal(validerReglage(cle, v), v);
     for (const [cle, v] of [
@@ -58,6 +60,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
     const cas: [string, string | null, string, 'arret' | 'depart'][] = [
       ['interrupteur_arret', null, 'oui', 'arret'], ['interrupteur_arret', 'oui', 'non', 'depart'],
       ['envoi_actif', 'oui', 'non', 'arret'], ['envoi_actif', null, 'oui', 'depart'],
+      ['envoi_manuel_actif', 'oui', 'non', 'arret'], ['envoi_manuel_actif', null, 'oui', 'depart'],
       ['alertes_actives', 'oui', 'non', 'arret'], ['alertes_actives', null, 'oui', 'depart'],
       ['plafond_envois_passage', null, '59', 'arret'], ['plafond_envois_passage', null, '61', 'depart'], ['plafond_envois_passage', '10', '9', 'arret'],
       ['plafond_envois_passage', '10', '11', 'depart'], ['plafond_envois_passage', 'illisible', '1', 'depart'],
@@ -111,7 +114,7 @@ function baseFactice(avant: string | null) {
 describe('changerReglage dans la transaction : rôle et case §8.4 (comportement)', () => {
   const d = { auteur: 'equipe@exemple.test', role: 'equipe' as const, confirme: true, verifie: true };
   const departs: [string, string | null, string][] = [
-    ['interrupteur_arret', 'oui', 'non'], ['envoi_actif', 'non', 'oui'], ['alertes_actives', null, 'oui'], ['plafond_envois_passage', '10', '11'],
+    ['interrupteur_arret', 'oui', 'non'], ['envoi_actif', 'non', 'oui'], ['envoi_manuel_actif', null, 'oui'], ['alertes_actives', null, 'oui'], ['plafond_envois_passage', '10', '11'],
     ['plafond_envois_passage', null, '61'],
   ];
   for (const f of FLUX) {
@@ -128,8 +131,8 @@ describe('changerReglage dans la transaction : rôle et case §8.4 (comportement
 
   it('équipe : un arrêt est écrit avec sa ligne de journal ; admin : un départ aussi', async () => {
     for (const [cle, avant, valeur, role] of [
-      ['interrupteur_arret', null, 'oui', 'equipe'], ['mode_flux_1', 'envoi', 'ombre', 'equipe'], ['disjoncteur_flux_2', null, 'ouvert', 'equipe'],
-      ['plafond_envois_passage', null, '59', 'equipe'], ['envoi_actif', null, 'oui', 'admin'], ['mode_flux_3', null, 'envoi', 'admin'],
+      ['interrupteur_arret', null, 'oui', 'equipe'], ['envoi_manuel_actif', 'oui', 'non', 'equipe'], ['mode_flux_1', 'envoi', 'ombre', 'equipe'], ['disjoncteur_flux_2', null, 'ouvert', 'equipe'],
+      ['plafond_envois_passage', null, '59', 'equipe'], ['envoi_actif', null, 'oui', 'admin'], ['envoi_manuel_actif', null, 'oui', 'admin'], ['mode_flux_3', null, 'envoi', 'admin'],
     ] as const) {
       const { base, insertions } = baseFactice(avant);
       assert.deepEqual(await changerReglage(base, { ...d, role, cle, valeur }), { issue: 'change', avant, apres: valeur }, cle);
@@ -150,7 +153,7 @@ describe('changerReglage dans la transaction : rôle et case §8.4 (comportement
 
   it('valeur illisible en base : l\'équipe ne la remplace pas, même par un arrêt (la corriger peut lever l\'arrêt global), sauf par l\'interrupteur à oui', async () => {
     for (const [cle, avant, valeur] of [
-      ['mode_flux_2', 'Envoi', 'ombre'], ['envoi_actif', 'Oui', 'non'], ['alertes_actives', 'true', 'non'], ['disjoncteur_flux_1', 'oui', 'ouvert'],
+      ['mode_flux_2', 'Envoi', 'ombre'], ['envoi_actif', 'Oui', 'non'], ['envoi_manuel_actif', 'Oui', 'non'], ['alertes_actives', 'true', 'non'], ['disjoncteur_flux_1', 'oui', 'ouvert'],
       ['plafond_envois_passage', '0', '1'], ['interrupteur_arret', 'Oui', 'non'],
     ] as const) {
       const equipe = baseFactice(avant);
@@ -180,6 +183,16 @@ describe('passage lancé : journal', () => {
     await assert.rejects(journaliserLancement(sansBase, { auteur: 'equipe@exemple.test', role: 'equipe', mode: 'ombre' }), refus('reserve_admin'));
     await assert.rejects(journaliserLancement(sansBase, { auteur: 'admin@exemple.test', role: 'admin', mode: 'planifie' }), refus('valeur_invalide'));
     await assert.rejects(noterIssueLancement(sansBase, 1, 'refus_HTTP 401' as 'ambigu'), refus('valeur_invalide'));
+  });
+
+  it('lancement par l\'envoi manuel (lot L6) : auteur invalide refusé avant la base ; ligne journalisée avant = envoi_manuel, après = manuels, motif demande', async () => {
+    await assert.rejects(journaliserLancementManuel(sansBase, { auteur: 'pas une adresse' }), refus('auteur_invalide'));
+    await assert.rejects(journaliserLancementManuel(sansBase, { auteur: `${'a'.repeat(200)}@exemple.test` }), refus('auteur_invalide'));
+    const lignes: Record<string, unknown>[] = [];
+    const fausse = { insert: () => ({ values: (v: Record<string, unknown>) => { lignes.push(v); return { returning: async () => [{ id: 42 }] }; } }) } as unknown as Db;
+    assert.equal(await journaliserLancementManuel(fausse, { auteur: ' Membre@Exemple.test ' }), 42);
+    assert.equal(lignes.length, 1);
+    assert.deepEqual([lignes[0]!.auteur, lignes[0]!.avant, lignes[0]!.apres, lignes[0]!.motif], ['membre@exemple.test', 'envoi_manuel', 'manuels', 'demande']);
   });
 
   it('lectures : réglages par clés exactes, journal le plus récent d\'abord', () => {

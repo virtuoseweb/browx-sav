@@ -58,6 +58,8 @@ export const MOTIF_VERSION_REJEU = `%${SUFFIXE_VERSION_REJEU.replace(/[\\%_]/g, 
 const decisionHorsRejeu = not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU));
 // Un passage de rejeu porte le compte `rejeu` (jobs/passage.ts) : même filtre que requetePassagesDepuis (store/db.ts).
 const passageHorsRejeu = sql`${passages.comptes}->>'rejeu' is null`;
+// Un passage `manuels` (lancé par l'application) porte `manuels_seulement` dès son ouverture : il ne décide aucun fil, la synthèse ne le compte pas.
+const passageDuService = sql`${passages.comptes}->>'manuels_seulement' is null`;
 
 // --- Passages ---
 
@@ -78,15 +80,16 @@ const colonnesPassage = {
 };
 
 // Passages hors rejeu, les plus récents d'abord, par page : `avant` est l'id du dernier passage de la page précédente (clé primaire).
-export function requetePassages(db: Lecture, avant: number | null, limite: number) {
+// `duServiceSeulement` : sans les passages manuels (carte « Dernier passage » de la synthèse).
+export function requetePassages(db: Lecture, avant: number | null, limite: number, duServiceSeulement = false) {
   return db.select(colonnesPassage).from(passages)
-    .where(and(passageHorsRejeu, avant === null ? undefined : lt(passages.id, avant))).orderBy(desc(passages.id)).limit(limite);
+    .where(and(passageHorsRejeu, duServiceSeulement ? passageDuService : undefined, avant === null ? undefined : lt(passages.id, avant))).orderBy(desc(passages.id)).limit(limite);
 }
 
 // Passages démarrés dans [debut, fin), hors rejeu.
-export function requetePassagesEntre(db: Lecture, debut: Date, fin: Date) {
+export function requetePassagesEntre(db: Lecture, debut: Date, fin: Date, duServiceSeulement = false) {
   return db.select(colonnesPassage).from(passages)
-    .where(and(passageHorsRejeu, gte(passages.debut, debut), lt(passages.debut, fin))).orderBy(desc(passages.id));
+    .where(and(passageHorsRejeu, duServiceSeulement ? passageDuService : undefined, gte(passages.debut, debut), lt(passages.debut, fin))).orderBy(desc(passages.id));
 }
 
 // Un passage par son id, rejeu compris (la page le signale : ses comptes portent `rejeu`).
@@ -129,10 +132,10 @@ export interface FiltresFile {
   routeur?: boolean; // décisions du routeur seulement, sans les exceptions de l'exécuteur des envois (canvas)
 }
 
-// Exceptions écrites par l'exécuteur des envois (jobs/actions.ts, decisionException) : leur clé `envoi:…`, `ticket:…` ou `decision:…`
+// Exceptions écrites par l'exécuteur des envois (jobs/actions.ts, decisionException) : leur clé `envoi:…`, `ticket:…`, `decision:…` ou `manuel:…` (lot L6)
 // tient lieu de message Gmail (un id Gmail est hexadécimal). Certaines ont la clé de sortie d'une décision du routeur (même route,
 // motif et règle) : seul ce préfixe les distingue, sans migration. Constantes, jamais une valeur reçue : texte SQL littéral.
-export const PREFIXES_EXECUTEUR = ['envoi', 'ticket', 'decision'] as const;
+export const PREFIXES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel'] as const;
 export const decisionDeLExecuteur = sql<boolean>`${decisions.messageGmail} ~ ${sql.raw(`'^(${PREFIXES_EXECUTEUR.join('|')}):'`)}`;
 
 export const SANS_FILTRE: FiltresFile = { depuis: null, flux: null, route: null, exception: false, urgente: false, motif: null, regle: null, routeur: false };

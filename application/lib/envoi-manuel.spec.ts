@@ -1,0 +1,306 @@
+// Envoi manuel depuis l'application (lot L6) : faux dépôt, faux Gmail (fetch global simulé, aucun appel réseau). L'application n'envoie jamais :
+// seuls drafts.create, drafts.delete et des lectures sont appelés ; le texte n'arrive jamais au dépôt (empreinte seule).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { reessais } from '../../connectors/gmail.ts';
+import { empreinteTexte } from '../../connectors/gmail-brouillons.ts';
+import { hacherDemandeur } from '../../store/db.ts';
+import { annulerEnvoiManuel, departPrevu, libelleDepart, outilsEnvoiManuelReels, preparerEnvoiManuel, validerTexte, TEXTE_MAX } from './envoi-manuel.ts';
+import type { DepotEnvoiManuel, OutilsEnvoiManuel } from './envoi-manuel.ts';
+
+process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
+
+const BOITE = 'sav@boite.test';
+const CLIENTE = 'cliente@exemple.test';
+const TEXTE = 'Bonjour,\nVotre colis part demain.';
+const ENV = { GOOGLE_REFRESH_TOKEN: 'rt', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's', SAV_MAILBOX: BOITE };
+
+interface Appel { url: string; init: RequestInit }
+const json = (corps: unknown, statut = 200): Response => new Response(JSON.stringify(corps), { status: statut, headers: { 'content-type': 'application/json' } });
+const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64url');
+const filGmail = (extra: object[] = []) => ({
+  id: 'f1', historyId: '9', messages: [
+    { id: 'c1', labelIds: ['INBOX'], internalDate: String(Date.parse('2026-11-10T07:00:00Z')),
+      payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: `Cliente <${CLIENTE}>` }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Mon colis' }, { name: 'Message-ID', value: '<c1@exemple.test>' }], body: { data: b64('Où est mon colis ?') } } },
+    ...extra,
+  ],
+});
+
+const reseauReel = globalThis.fetch;
+let appels: Appel[] = [];
+const simule = (routes: [RegExp, (a: Appel) => Response][]): void => {
+  appels = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const a = { url: String(url), init: init ?? {} };
+    appels.push(a);
+    const r = routes.find(([m]) => m.test(a.url));
+    if (!r) throw new Error(`appel inattendu : ${a.url}`);
+    return r[1](a);
+  }) as typeof fetch;
+};
+beforeEach(() => {
+  reessais.max = 0;
+  globalThis.fetch = (async () => { throw new Error('réseau interdit dans les tests'); }) as typeof fetch;
+});
+afterEach(() => { globalThis.fetch = reseauReel; });
+
+interface Ligne { id: number; filId: string; dossierId: number | null; statut: string; brouillonId: string | null; empreinte: string; auteur: string; texteJamais?: never }
+function depot(o: { actif?: boolean; arret?: boolean; demandeur?: string | null; fils?: string[]; autoEnAttente?: boolean; reglagesIllisibles?: boolean } = {}): DepotEnvoiManuel & { lignes: Ligne[]; reglagesLus: number } {
+  const lignes: Ligne[] = [];
+  const d: DepotEnvoiManuel & { lignes: Ligne[]; reglagesLus: number } = {
+    lignes, reglagesLus: 0,
+    async reglages() { d.reglagesLus++; if (o.reglagesIllisibles) throw new Error('valeur inconnue'); return { arret: o.arret ?? false, actif: o.actif ?? true }; },
+    async dossier(id) { return id === 7 ? { demandeurHache: o.demandeur === undefined ? hacherDemandeur(CLIENTE) : o.demandeur, fils: o.fils ?? ['f1'] } : null; },
+    async nos() { return { messageIds: [], gmailIds: [] }; },
+    async autoEnAttente() { return o.autoEnAttente ?? false; },
+    async enAttente(filId) { return lignes.some((l) => l.filId === filId && ['brouillon_prevu', 'planifie', 'prevu'].includes(l.statut)); },
+    async reserver(l) {
+      if (lignes.some((x) => x.filId === l.filId && ['brouillon_prevu', 'planifie', 'prevu'].includes(x.statut))) return null; // index unique partiel
+      lignes.push({ id: lignes.length + 1, filId: l.filId, dossierId: l.dossierId ?? null, statut: 'brouillon_prevu', brouillonId: null, empreinte: l.empreinte, auteur: l.auteur });
+      return lignes.length;
+    },
+    async lier(id, brouillonId) {
+      const l = lignes.find((x) => x.id === id);
+      if (l?.statut !== 'brouillon_prevu') return false;
+      Object.assign(l, { statut: 'planifie', brouillonId });
+      return true;
+    },
+    async echecCreation(id, detail) { Object.assign(lignes.find((x) => x.id === id)!, { statut: 'echec', detail }); },
+    async ligne(id) { return lignes.find((x) => x.id === id) ?? null; },
+    async annuler(id) {
+      const l = lignes.find((x) => x.id === id);
+      if (l?.statut !== 'planifie') return null;
+      l.statut = 'annule';
+      return { brouillonId: l.brouillonId, empreinte: l.empreinte };
+    },
+  };
+  return d;
+}
+const q = { auteur: 'membre@exemple.test', dossierId: 7, filId: 'f1', texte: TEXTE };
+const routesOk: [RegExp, (a: Appel) => Response][] = [
+  [/oauth2\.googleapis\.com\/token$/, () => json({ access_token: 'at' })],
+  [/\/threads\/f1\?/, () => json(filGmail())],
+  [/\/drafts$/, () => json({ id: 'd1', message: { threadId: 'f1' } })],
+];
+
+describe('validerTexte', () => {
+  it('refuse vide, trop long, caractères de contrôle ou invisibles ; normalise les fins de ligne', () => {
+    assert.deepEqual(validerTexte('  \n '), { ok: false, code: 'texte_vide' });
+    assert.deepEqual(validerTexte('a'.repeat(TEXTE_MAX + 1)), { ok: false, code: 'texte_trop_long' });
+    assert.deepEqual(validerTexte('a'.repeat(TEXTE_MAX)).ok, true);
+    assert.deepEqual(validerTexte('bonjour\u0000'), { ok: false, code: 'texte_caracteres' });
+    assert.deepEqual(validerTexte('bon​jour'), { ok: false, code: 'texte_caracteres' });
+    assert.deepEqual(validerTexte('a\r\nb\tc  \n'), { ok: true, texte: 'a\nb\tc' });
+  });
+  it('émojis composés (ZWJ, ZWNJ) acceptés : le décodeur de Gmail les garde ; étiquettes Unicode et autres caractères de format refusés', () => {
+    assert.equal(validerTexte('Merci 👩‍💻').ok, true);
+    assert.equal(validerTexte('Bonjour ❤️‍🔥').ok, true);
+    assert.equal(validerTexte('a\u200Cb').ok, true);
+    assert.deepEqual(validerTexte('a\u{E0041}b'), { ok: false, code: 'texte_caracteres' });
+    assert.deepEqual(validerTexte('a\u202Eb'), { ok: false, code: 'texte_caracteres' });
+    assert.deepEqual(validerTexte('a\u00ADb'), { ok: false, code: 'texte_caracteres' });
+  });
+});
+
+describe('preparerEnvoiManuel : ordre C16 et refus', () => {
+  it('chemin réel (fetch simulé) : intention, drafts.create (To = la boîte, marqueur), puis planifie ; jamais d\'envoi ni le texte en base', async () => {
+    simule(routesOk);
+    const d = depot();
+    const issue = await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), { ...q, maintenant: new Date('2026-11-10T10:00:00Z') });
+    assert.deepEqual(issue, { issue: 'accepte', id: 1, departAu: Date.parse('2026-11-10T10:03:00Z') });
+    assert.deepEqual([d.lignes[0]!.statut, d.lignes[0]!.brouillonId, d.lignes[0]!.empreinte], ['planifie', 'd1', empreinteTexte(TEXTE)]);
+    assert.doesNotMatch(JSON.stringify(d.lignes), /colis part demain/);
+    const creation = appels.find((a) => a.init.method === 'POST' && /\/drafts$/.test(a.url))!;
+    const brut = Buffer.from((JSON.parse(String(creation.init.body)) as { message: { raw: string } }).message.raw, 'base64url').toString('utf8');
+    assert.match(brut, /^To: .*sav@boite\.test/m);
+    assert.doesNotMatch(brut, /cliente@exemple\.test/);
+    const corps = Buffer.from(brut.split('\r\n\r\n')[1]!.replace(/\r\n/g, ''), 'base64').toString('utf8');
+    assert.match(corps, /NE PAS ENVOYER D'ICI/);
+    assert.ok(corps.endsWith(TEXTE));
+    // Liste blanche des appels : jeton, lecture du fil, création du brouillon. Rien d'autre (aucun envoi).
+    assert.ok(appels.every((a) => /oauth2\.googleapis\.com\/token$|\/threads\/f1\?|\/drafts$/.test(a.url)), appels.map((a) => a.url).join(' '));
+  });
+
+  it('une seconde demande sur le fil est refusée tant que la première attend, sans nouvel appel Gmail', async () => {
+    simule(routesOk);
+    const d = depot();
+    await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q);
+    const avant = appels.length;
+    assert.deepEqual(await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q), { issue: 'refus', code: 'deja_en_attente', detail: null });
+    assert.equal(appels.length, avant);
+  });
+
+  it('course : la ligne en attente apparaît entre la lecture et l\'intention (index unique) : refus, aucun brouillon créé', async () => {
+    simule(routesOk);
+    const d = depot();
+    d.enAttente = async () => false;
+    d.lignes.push({ id: 1, filId: 'f1', dossierId: 7, statut: 'planifie', brouillonId: 'd0', empreinte: 'e', auteur: 'x' });
+    assert.deepEqual(await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q), { issue: 'refus', code: 'deja_en_attente', detail: null });
+    assert.ok(appels.every((a) => !/\/drafts$/.test(a.url)), 'aucun drafts.create');
+  });
+
+  it('un envoi automatique du fil est planifié, prévu ou d\'issue inconnue : refus reponse_automatique_en_attente, aucun appel Gmail, rien d\'écrit', async () => {
+    simule([]);
+    const d = depot({ autoEnAttente: true });
+    assert.deepEqual(await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q), { issue: 'refus', code: 'reponse_automatique_en_attente', detail: null });
+    assert.deepEqual([appels.length, d.lignes.length], [0, 0]);
+  });
+
+  it('réglage illisible (valeur inconnue en base) : refus envoi_manuel_coupe, jamais une exception', async () => {
+    simule([]);
+    assert.deepEqual(await preparerEnvoiManuel(depot({ reglagesIllisibles: true }), outilsEnvoiManuelReels(ENV), q), { issue: 'refus', code: 'envoi_manuel_coupe', detail: null });
+    assert.equal(appels.length, 0);
+  });
+
+  it('Gmail range le brouillon hors du fil (threadId rendu différent) : brouillon supprimé, ligne echec, refus tout de suite', async () => {
+    simule(routesOk);
+    const d = depot();
+    const supprimes: string[] = [];
+    const outils: OutilsEnvoiManuel = {
+      ...outilsEnvoiManuelReels(ENV)!, creerBrouillon: async () => ({ id: 'dX', threadId: 'autre-fil' }),
+      async supprimerBrouillon(id) { supprimes.push(id); return 'supprime'; },
+    };
+    assert.deepEqual(await preparerEnvoiManuel(d, outils, q), { issue: 'refus', code: 'brouillon_non_cree', detail: 'hors_fil' });
+    assert.deepEqual([d.lignes[0]!.statut, d.lignes[0]!.brouillonId, supprimes], ['echec', null, ['dX']]);
+    assert.match(String((d.lignes[0] as unknown as { detail: string }).detail), /brouillon_hors_fil/);
+    // Un second essai n'est pas bloqué par l'index unique : la ligne n'est plus en attente.
+    assert.equal(await d.enAttente('f1'), false);
+  });
+
+  const refus = (nom: string, d: () => DepotEnvoiManuel, code: string, plus: Partial<typeof q> = {}) =>
+    it(`refus ${code} : ${nom}, aucun appel Gmail`, async () => {
+      simule([]);
+      const issue = await preparerEnvoiManuel(d(), outilsEnvoiManuelReels(ENV), { ...q, ...plus });
+      assert.equal(issue.issue, 'refus');
+      if (issue.issue === 'refus') assert.equal(issue.code, code);
+      assert.equal(appels.length, 0);
+    });
+  refus('texte vide', () => depot(), 'texte_vide', { texte: ' ' });
+  refus('arrêt général', () => depot({ arret: true }), 'arret_actif');
+  refus('envoi manuel coupé', () => depot({ actif: false }), 'envoi_manuel_coupe');
+  refus('dossier inconnu', () => depot(), 'dossier_inconnu', { dossierId: 99 });
+  refus('fil étranger au dossier', () => depot(), 'fil_hors_dossier', { filId: 'autre' });
+  refus('dossier sans demandeur', () => depot({ demandeur: null }), 'dossier_sans_demandeur');
+  it('refus configuration_absente : accès ou boîte manquants', async () => {
+    simule([]);
+    assert.equal(outilsEnvoiManuelReels({ ...ENV, SAV_MAILBOX: undefined }), null);
+    assert.deepEqual(await preparerEnvoiManuel(depot(), null, q), { issue: 'refus', code: 'configuration_absente', detail: null });
+  });
+
+  it('demandeur du dossier différent du destinataire du fil : fil_refuse, rien n\'est écrit dans Gmail', async () => {
+    simule(routesOk);
+    const d = depot({ demandeur: hacherDemandeur('autre@exemple.test') });
+    const issue = await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q);
+    assert.deepEqual([issue.issue, issue.issue === 'refus' ? issue.code : '', issue.issue === 'refus' ? issue.detail : ''], ['refus', 'fil_refuse', 'destinataire_change']);
+    assert.equal(d.lignes.length, 0);
+    assert.ok(appels.every((a) => a.init.method !== 'POST' || /token$/.test(a.url)));
+  });
+
+  it('l\'équipe a déjà répondu dans le fil : fil_refuse (nouveau_message)', async () => {
+    simule([routesOk[0]!, [/\/threads\/f1\?/, () => json(filGmail([{
+      id: 'e1', labelIds: ['SENT'], internalDate: String(Date.parse('2026-11-10T08:00:00Z')),
+      payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: BOITE }, { name: 'Subject', value: 'Re: Mon colis' }, { name: 'Message-ID', value: '<e1@boite.test>' }], body: { data: b64('Bonjour') } },
+    }]))]]);
+    const d = depot();
+    const issue = await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q);
+    assert.deepEqual(issue, { issue: 'refus', code: 'fil_refuse', detail: 'nouveau_message' });
+    assert.equal(d.lignes.length, 0);
+  });
+
+  it('Gmail illisible : gmail_indisponible, rien d\'écrit', async () => {
+    simule([routesOk[0]!, [/\/threads\//, () => json({ error: { code: 404, message: 'x', status: 'NOT_FOUND' } }, 404)]]);
+    const d = depot();
+    const issue = await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q);
+    assert.equal(issue.issue === 'refus' && issue.code, 'gmail_indisponible');
+    assert.equal(d.lignes.length, 0);
+  });
+
+  it('création du brouillon refusée (403) : ligne echec (refus), brouillon_non_cree ; coupure : ambigu', async () => {
+    simule([routesOk[0]!, routesOk[1]!, [/\/drafts$/, () => json({ error: { code: 403, message: 'x', status: 'PERMISSION_DENIED' } }, 403)]]);
+    let d = depot();
+    assert.deepEqual(await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q), { issue: 'refus', code: 'brouillon_non_cree', detail: 'refus' });
+    assert.equal(d.lignes[0]!.statut, 'echec');
+    simule([routesOk[0]!, routesOk[1]!, [/\/drafts$/, () => json({ error: { code: 503, message: 'x', status: 'UNAVAILABLE' } }, 503)]]);
+    d = depot();
+    assert.deepEqual(await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q), { issue: 'refus', code: 'brouillon_non_cree', detail: 'ambigu' });
+    assert.match(String((d.lignes[0] as unknown as { detail: string }).detail), /^ambigu:/);
+    assert.equal(d.lignes[0]!.statut, 'echec', 'la ligne n\'est jamais planifiee : rien ne part');
+  });
+});
+
+describe('annulerEnvoiManuel', () => {
+  const outils = (supprime: string[], echec = false): OutilsEnvoiManuel => ({
+    boite: BOITE, lireFil: async () => ({ etat: 'indisponible', raison: 'erreur', code: null }), creerBrouillon: async () => ({ id: 'x', threadId: null }),
+    async supprimerBrouillon(id) { if (echec) throw new Error('boum'); supprime.push(id); return 'supprime'; },
+  });
+  it('planifie : annule, supprime le brouillon (au mieux) ; deux fois : plus_annulable', async () => {
+    simule(routesOk);
+    const d = depot();
+    await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q);
+    const supprimes: string[] = [];
+    assert.deepEqual(await annulerEnvoiManuel(d, outils(supprimes), { auteur: 'a@exemple.test', dossierId: 7, id: 1 }), { issue: 'annule', brouillonSupprime: true });
+    assert.deepEqual([d.lignes[0]!.statut, supprimes], ['annule', ['d1']]);
+    assert.deepEqual(await annulerEnvoiManuel(d, outils(supprimes), { auteur: 'a@exemple.test', dossierId: 7, id: 1 }), { issue: 'refus', code: 'plus_annulable', detail: null });
+  });
+  it('échec de suppression : la ligne reste annulée (brouillon inoffensif)', async () => {
+    simule(routesOk);
+    const d = depot();
+    await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q);
+    assert.deepEqual(await annulerEnvoiManuel(d, outils([], true), { auteur: 'a@exemple.test', dossierId: 7, id: 1 }), { issue: 'annule', brouillonSupprime: false });
+    assert.equal(d.lignes[0]!.statut, 'annule');
+  });
+  it('ligne d\'un autre dossier ou inconnue : ligne_inconnue ; prevu : plus_annulable', async () => {
+    const d = depot();
+    d.lignes.push({ id: 1, filId: 'f1', dossierId: 8, statut: 'planifie', brouillonId: 'd1', empreinte: 'e', auteur: 'x' });
+    d.lignes.push({ id: 2, filId: 'f2', dossierId: 7, statut: 'prevu', brouillonId: 'd2', empreinte: 'e', auteur: 'x' });
+    assert.equal((await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 1 })).issue, 'refus');
+    assert.deepEqual(await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 1 }), { issue: 'refus', code: 'ligne_inconnue', detail: null });
+    assert.deepEqual(await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 2 }), { issue: 'refus', code: 'plus_annulable', detail: null });
+    assert.deepEqual(await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 9 }), { issue: 'refus', code: 'ligne_inconnue', detail: null });
+  });
+});
+
+describe('départ annoncé : jamais « dans quelques minutes » hors de la fenêtre d\'envoi', () => {
+  const recu = new Date('2026-11-10T07:00:00Z'); // 8 h Paris
+  it('dans la fenêtre (10 h 30 à 17 h 30, jour d\'envoi) : dans quelques minutes ; hors fenêtre : prochain passage 11 h ou 16 h', () => {
+    assert.equal(departPrevu(new Date('2026-11-10T10:00:00Z'), recu).toISOString(), '2026-11-10T10:03:00.000Z'); // mardi 11 h 00 Paris
+    assert.equal(departPrevu(new Date('2026-11-10T17:00:00Z'), recu).toISOString(), '2026-11-11T10:00:00.000Z'); // 18 h : le lendemain 11 h
+    assert.equal(departPrevu(new Date('2026-11-13T17:00:00Z'), recu).toISOString(), '2026-11-16T10:00:00.000Z'); // vendredi 18 h : lundi 11 h
+  });
+  it('message de la cliente de moins de 30 minutes : attend au moins jusqu\'à ses 30 minutes', () => {
+    const t = departPrevu(new Date('2026-11-10T10:00:00Z'), new Date('2026-11-10T09:50:00Z')).getTime();
+    assert.ok(t - Date.parse('2026-11-10T09:50:00Z') >= 30 * 60_000, new Date(t).toISOString());
+  });
+  it('libelleDepart : heure de Paris ; valeur invalide : rien', () => {
+    assert.match(libelleDepart(String(Date.parse('2026-11-11T10:00:00Z')))!, /^le 11\/11 à 11 h 00$/);
+    assert.equal(libelleDepart('abc'), null);
+    assert.equal(libelleDepart(null), null);
+  });
+});
+
+describe('Server Actions de l\'envoi manuel (garde de source : le fichier a le \'use server\', il ne tourne pas sous node --test)', () => {
+  const source = readFileSync(new URL('../app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
+  const corps = (nom: string): string => {
+    const debut = source.indexOf(`export async function ${nom}(`);
+    assert.ok(debut >= 0, nom);
+    const suite = source.indexOf('\nexport async function ', debut + 1);
+    return source.slice(debut, suite < 0 ? undefined : suite);
+  };
+  it('chaque action exportée relit la session côté serveur avant tout le reste (une action se poste sans passer par la page)', () => {
+    const exportees = [...source.matchAll(/export async function (\w+)\(/g)].map((m) => m[1]!);
+    assert.deepEqual(exportees.sort(), ['annuler', 'repondre']);
+    for (const nom of exportees) assert.match(corps(nom), /\{\s*const auteur = await membre\(\);/, `${nom} : membre() en premier`);
+    assert.match(source, /async function membre\(\)[\s\S]*?roleDe\(adresse, autorisee\(adresse\), process\.env\.ADRESSES_ADMIN\) === null\) redirect\('\/connexion'\)/);
+  });
+  it('repondre : le lancement est journalisé AVANT l\'appel de l\'API, l\'issue après, la redirection hors de tout try', () => {
+    const c = corps('repondre');
+    const [j, l, n] = [c.indexOf('journaliserLancementManuel('), c.indexOf("lancerPassage(jeton, 'manuels')"), c.indexOf('noterIssueLancement(')];
+    assert.ok(j > 0 && l > j && n > l, `${j} ${l} ${n}`);
+    assert.ok(c.indexOf('preparerEnvoiManuel(') < j, 'les règles passent avant le journal et le lancement');
+    assert.doesNotMatch(c, /\btry\b/);
+  });
+  it('annuler : n\'appelle ni le lancement d\'un passage ni le journal', () => {
+    assert.doesNotMatch(corps('annuler'), /lancerPassage|journaliserLancement/);
+  });
+});

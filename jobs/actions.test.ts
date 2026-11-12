@@ -363,6 +363,18 @@ describe('exécution d\'un envoi dû', () => {
     assert.equal(w.envoyes.length, 1);
   });
 
+  it('une ligne d\'envoi manuel en attente sur le fil passe avant : rien n\'est envoyé, la ligne reste planifie ; réglée, l\'envoi repart (lot L6, jamais deux réponses)', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    let manuel = true;
+    w.depot.manuelEnAttente = async (filId) => manuel && filId === 'f1';
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envoyes.length, l.statut, w.ecriture.comptes.envoi_manuel_en_attente], [0, 'planifie', 1]);
+    manuel = false;
+    await w.suivant().executerDus();
+    assert.deepEqual([w.envoyes.length, l.statut], [1, 'envoye']);
+  });
+
   it('aucune bannière de test : le texte est le modèle au caractère près ; le message réellement construit n\'a que la boîte, le client et notre Message-ID', async () => {
     const w = monde();
     const requetes: { url: string; corps: { raw: string; threadId: string } }[] = [];

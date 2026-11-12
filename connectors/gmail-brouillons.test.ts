@@ -1,9 +1,9 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import {
-  LIGNE_TEST, construireMime, normaliserTexte, corpsDuBrouillon, creerBrouillon, empreinteTexte, estANous, lireProfil, objetDeReponse, reessaisBrouillons,
+  LIGNE_MANUEL, LIGNE_TEST, construireMime, construireMimeManuel, corpsDuManuel, creerBrouillonManuel, estManuel, supprimerBrouillonManuel, texteDuManuel, normaliserTexte, corpsDuBrouillon, creerBrouillon, empreinteTexte, estANous, lireProfil, objetDeReponse, reessaisBrouillons,
   sansNosBrouillons, supprimerBrouillon,
 } from './gmail-brouillons.ts';
 import type { ConfigBrouillons, DemandeBrouillon } from './gmail-brouillons.ts';
@@ -227,5 +227,130 @@ describe('sansNosBrouillons', () => {
     };
     assert.deepEqual(sansNosBrouillons(fil).messages.map((x) => x.id), ['a', 'c']);
     assert.equal(estANous(BOITE, fil.messages[1]!, empreinteTexte(fil.messages[1]!.texte)), false); // sans destinataire : pas à nous
+  });
+});
+
+// --- Messages manuels de l'équipe (lot L6) : brouillon marqué, jamais envoyé d'ici ---
+
+const TEXTE_MANUEL = 'Bonjour,\nVotre colis part demain.';
+const EMPREINTE_MANUEL = empreinteTexte(TEXTE_MANUEL);
+const demandeManuel = { filId: 'f1', messageIdClient: '<abc@client.test>', objetOrigine: 'Où est mon colis ?', texte: TEXTE_MANUEL };
+
+describe('brouillon manuel : sûreté par construction', () => {
+  it('From et To valent la boîte seule, jamais une cliente ; In-Reply-To et References sur le Message-ID du client ; objet Re: ; ligne marqueur dédiée', () => {
+    const mime = construireMimeManuel(BOITE, demandeManuel);
+    const { entetes } = lireMime(mime);
+    assert.ok(entetes.includes(`From: ${BOITE}`));
+    assert.ok(entetes.includes(`To: ${BOITE}`));
+    assert.ok(entetes.includes('In-Reply-To: <abc@client.test>') && entetes.includes('References: <abc@client.test>'));
+    assert.ok(!entetes.some((e) => /^(cc|bcc):/i.test(e)));
+    assert.ok(!entetes.some((e) => /^(?:From|To|Cc|Bcc):.*client\.test/i.test(e)), 'aucune adresse de cliente en tête');
+    assert.deepEqual(base64Parties(mime), [`${LIGNE_MANUEL}\n\n${TEXTE_MANUEL}`]);
+    assert.notEqual(LIGNE_MANUEL, LIGNE_TEST);
+    assert.equal(corpsDuManuel('x'), `${LIGNE_MANUEL}\n\nx`);
+  });
+
+  it('création : un POST drafts { raw, threadId } du fil, jamais de réessai ; réponse sans id : création ambiguë', async () => {
+    const { fetch, appels } = fauxFetch([json({ id: 'd1', message: { threadId: 'f1' } })]);
+    assert.deepEqual(await creerBrouillonManuel(config(fetch), demandeManuel), { id: 'd1', threadId: 'f1' });
+    assert.deepEqual(appels.map((a) => [a.init.method, a.url]), [['POST', 'https://gmail.googleapis.com/gmail/v1/users/me/drafts']]);
+    assert.equal((JSON.parse(String(appels[0]!.init.body)) as { message: { threadId: string } }).message.threadId, 'f1');
+    const vide = fauxFetch([json({})]);
+    await assert.rejects(creerBrouillonManuel(config(vide.fetch), demandeManuel), (e: ErreurGmail) => e.code === 'creation_ambigue');
+    const panne = fauxFetch([json({ error: { code: 503 } }, 503)]);
+    await assert.rejects(creerBrouillonManuel(config(panne.fetch), demandeManuel));
+    assert.equal(panne.appels.length, 1, 'un 5xx n\'est pas rejoué : le brouillon existe peut-être');
+  });
+
+  it('texteDuManuel rend le texte sans la ligne marqueur ; estManuel exige boîte seule, marqueur et empreinte du texte', () => {
+    const lu = (to: string, texte: string, extra: Record<string, string> = {}): MessageGmail => ({
+      ...decoderMessage({ id: 'x', labelIds: ['DRAFT'], internalDate: '1', payload: { mimeType: 'text/plain', headers: [{ name: 'To', value: to }, ...Object.entries(extra).map(([name, value]) => ({ name, value }))], body: { data: b64(texte) } } }),
+    });
+    const bon = lu(BOITE, corpsDuManuel(TEXTE_MANUEL));
+    assert.equal(texteDuManuel(bon), TEXTE_MANUEL);
+    assert.equal(estManuel(BOITE, bon, EMPREINTE_MANUEL), true);
+    assert.equal(texteDuManuel(lu(BOITE, TEXTE_MANUEL)), null);
+    assert.equal(estManuel(BOITE, lu(BOITE, TEXTE_MANUEL), EMPREINTE_MANUEL), false, 'sans marqueur');
+    assert.equal(estManuel(BOITE, lu('cliente@client.test', corpsDuManuel(TEXTE_MANUEL)), EMPREINTE_MANUEL), false, 'adressé à une cliente');
+    assert.equal(estManuel(BOITE, lu(BOITE, corpsDuManuel(`${TEXTE_MANUEL} Ajout.`)), EMPREINTE_MANUEL), false, 'texte retouché');
+    assert.equal(estManuel(BOITE, bon, null), false, 'sans empreinte enregistrée');
+    assert.equal(estManuel(BOITE, lu(BOITE, corpsDuManuel(TEXTE_MANUEL), { Cc: 'cliente@client.test' }), EMPREINTE_MANUEL), false, 'copie');
+  });
+
+  it('suppression : relue d\'abord, GET puis DELETE ; refusée sans DELETE pour un brouillon retouché ou d\'un autre genre ; absent : absent', async () => {
+    const ok = fauxFetch([json(brouillonLu(BOITE, corpsDuManuel(TEXTE_MANUEL))), json(null, 204)]);
+    assert.equal(await supprimerBrouillonManuel(config(ok.fetch), 'd1', EMPREINTE_MANUEL), 'supprime');
+    assert.deepEqual(ok.appels.map((a) => a.init.method), ['GET', 'DELETE']);
+    for (const lu of [brouillonLu(BOITE, corpsDuManuel(`${TEXTE_MANUEL} +`)), brouillonLu(BOITE, CORPS), brouillonLu('cliente@client.test', corpsDuManuel(TEXTE_MANUEL))]) {
+      const f = fauxFetch([json(lu)]);
+      await assert.rejects(supprimerBrouillonManuel(config(f.fetch), 'd1', EMPREINTE_MANUEL), (e: ErreurGmail) => e.code === 'brouillon_etranger');
+      assert.deepEqual(f.appels.map((a) => a.init.method), ['GET']);
+    }
+    const absent = fauxFetch([json(null, 404)]);
+    assert.equal(await supprimerBrouillonManuel(config(absent.fetch), 'd1', EMPREINTE_MANUEL), 'absent');
+  });
+
+  it('sansNosBrouillons retire aussi nos brouillons manuels (jamais un message de l\'équipe pour le routeur), pas ceux de l\'équipe', () => {
+    const m = (id: string, labelIds: string[], texte: string): MessageGmail => decoderMessage({ id, labelIds, internalDate: '1', payload: { mimeType: 'text/plain', headers: [], body: { data: b64(texte) } } });
+    const fil: FilGmail = { id: 'f1', messages: [m('a', ['INBOX'], 'Où est mon colis ?'), m('b', ['DRAFT'], corpsDuManuel(TEXTE_MANUEL)), m('c', ['DRAFT'], 'Brouillon de l\'équipe'), m('d', ['SENT'], corpsDuManuel('envoyé'))] };
+    assert.deepEqual(sansNosBrouillons(fil).messages.map((x) => x.id), ['a', 'c', 'd']);
+  });
+});
+
+describe('liste blanche des écritures Gmail (lot L6)', () => {
+  // Importeurs réels (hors tests, hors commentaires) de chaque nom : une nouvelle écriture hors de cette liste fait échouer la garde.
+  const racine = new URL('../', import.meta.url);
+  const sources: string[] = [];
+  for (const dossier of ['application', 'jobs', 'connectors', 'store', 'core', 'eval', 'scripts']) {
+    for (const n of readdirSync(new URL(`${dossier}/`, racine), { recursive: true, encoding: 'utf8' })) {
+      if (/\.(?:ts|tsx|mts|mjs|js)$/.test(n) && !/\.(?:test|spec)\./.test(n) && !/(?:^|\/)(?:node_modules|\.next)\//.test(n)) sources.push(`${dossier}/${n}`);
+    }
+  }
+  const code = (f: string): string => readFileSync(new URL(f, racine), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const importeurs = (motif: RegExp): string[] => sources.filter((f) => motif.test(code(f))).sort();
+
+  it('messages.send : le module d\'envoi n\'est importé que par jobs/actions.ts (et par ses propres assistants du dossier connectors)', () => {
+    assert.deepEqual(importeurs(/from\s*['"][^'"]*gmail-envoi(?:\.ts)?['"]|import\(\s*['"][^'"]*gmail-envoi/), ['jobs/actions.ts']);
+    assert.deepEqual(importeurs(/messages\/send/), ['connectors/gmail-envoi.ts']);
+  });
+
+  it('drafts.create manuel : le seul module applicatif de l\'envoi manuel ; drafts.delete manuel : ce module et jobs/actions.ts', () => {
+    assert.deepEqual(importeurs(/\bcreerBrouillonManuel\b/), ['application/lib/envoi-manuel.ts', 'connectors/gmail-brouillons.ts']);
+    assert.deepEqual(importeurs(/\bsupprimerBrouillonManuel\b/), ['application/lib/envoi-manuel.ts', 'connectors/gmail-brouillons.ts', 'jobs/actions.ts']);
+  });
+
+  // Relecture du lot L6 : les noms des variantes de test (creerBrouillon, supprimerBrouillon : ils créent et suppriment des brouillons) et tout appel
+  // d'écriture brut ne sortent pas de leurs modules. L'application n'écrit dans Gmail que par application/lib/envoi-manuel.ts.
+  it('creerBrouillon et supprimerBrouillon (variantes de test) : importés par jobs/brouillons.ts et jobs/nettoyer.ts seulement', () => {
+    // Par importation : `creerBrouillon` est aussi le nom d'un outil injecté (OutilsEnvoiManuel), jamais importé.
+    const importeDe = (nom: string): string[] => sources.filter((f) => f !== 'connectors/gmail-brouillons.ts' && [...code(f).matchAll(/import\s+(?!type\b)([^;]*?)\s+from\s*['"][^'"]*gmail-brouillons(?:\.ts)?['"]/g)]
+      .some((m) => new RegExp(`\\b${nom}\\b`).test(m[1]!))).sort();
+    assert.deepEqual(importeDe('creerBrouillon'), ['jobs/brouillons.ts']);
+    assert.deepEqual(importeDe('supprimerBrouillon'), ['jobs/nettoyer.ts']);
+  });
+
+  it('application : hors application/lib/envoi-manuel.ts, aucune importation d\'écriture de connectors/gmail-brouillons, aucun /drafts, aucun POST, DELETE, PUT ou PATCH', () => {
+    const PURES = new Set(['sansNosBrouillons', 'empreinteTexte', 'normaliserTexte']);
+    const app = sources.filter((f) => f.startsWith('application/') && f !== 'application/lib/envoi-manuel.ts');
+    const fautes: string[] = [];
+    for (const f of app) {
+      const c = code(f);
+      for (const m of c.matchAll(/import\s+(type\s+)?([^;]*?)\s+from\s*['"][^'"]*gmail-brouillons(?:\.ts)?['"]/g)) {
+        if (m[1] !== undefined) continue; // import de types seulement
+        const noms = m[2]!.replace(/[{}]/g, '').split(',').map((n) => n.trim().replace(/^type\s+/, '').split(/\s+as\s+/)[0]!).filter(Boolean);
+        for (const n of noms) if (!PURES.has(n)) fautes.push(`${f} importe ${n}`);
+      }
+      if (/gmail-brouillons['"]\s*\)|import\(\s*['"][^'"]*gmail-brouillons/.test(c)) fautes.push(`${f} importe gmail-brouillons autrement`);
+      if (/\/drafts\b/.test(c)) fautes.push(`${f} cite /drafts`);
+      // Le déclencheur de passage (API GitHub) est la seule écriture externe hors Gmail autorisée dans l'application.
+      if (f !== 'application/lib/declencheur.ts' && /method:\s*['"](?:POST|DELETE|PUT|PATCH)/i.test(c)) fautes.push(`${f} écrit par fetch`);
+    }
+    assert.deepEqual(fautes, []);
+  });
+
+  it('l\'application n\'importe ni le module d\'envoi ni le module d\'écriture ; ses fichiers n\'appellent aucun envoi', () => {
+    const app = sources.filter((f) => f.startsWith('application/'));
+    assert.ok(app.includes('application/lib/envoi-manuel.ts') && app.includes('application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts'));
+    assert.deepEqual(app.filter((f) => /gmail-envoi|jobs\/actions|messages\/send|envoyerMessage|envoyerCourrier/.test(code(f))), []);
   });
 });

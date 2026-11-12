@@ -15,6 +15,7 @@ import { hacherDemandeur } from './db.ts';
 import type { Db } from './db.ts';
 import { JOURS_CLOTURE_DOSSIER, estClos } from './dossiers.ts';
 import type { DossierLu } from './dossiers.ts';
+import { requeteEnvoisManuelsDes } from './envois-manuels.ts';
 import { ETATS_FIL, alertes, brouillons, decisions, dossiers, dossiersFils, envois, tickets } from './schema.ts';
 
 // Même motif que store/db.ts (REJEU) : un rejeu n'est ni un dossier ni un cas.
@@ -35,6 +36,11 @@ export interface LigneBrouillon {
 export interface LigneTicket {
   id: number; dossierId: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null; creeLe: Date;
 }
+// Envoi manuel (lot L6) : qui, quand, statut, motif d'annulation ; jamais le texte (il n'est pas en base), ni l'empreinte, ni le Message-ID.
+export interface LigneEnvoiManuelLue {
+  id: number; dossierId: number; filId: string; auteur: string; statut: string; detail: string | null; annulePar: string | null;
+  creeLe: Date; envoyeLe: Date | null;
+}
 export interface LigneAlerte {
   id: number; type: string; flux: string | null; detail: string; creeLe: Date;
 }
@@ -47,6 +53,7 @@ export interface LecteurClient {
   decisionsDes(ids: number[]): Promise<LigneDecision[]>;
   envoisDes(ids: number[]): Promise<LigneEnvoi[]>;
   brouillonsDes(ids: number[]): Promise<LigneBrouillon[]>;
+  envoisManuelsDes(ids: number[]): Promise<LigneEnvoiManuelLue[]>;
   ticketsDes(ids: number[]): Promise<LigneTicket[]>;
   alertesDuFlux(flux: string, depuis: Date, jusqua: Date | null): Promise<LigneAlerte[]>;
   dossiersDuTicket(ticket: string): Promise<DossierLu[]>;
@@ -93,6 +100,7 @@ export type ElementChronologie =
     routeAujourdhui: string; motif: string; regle: string; urgente: boolean; codeMessage: CodeMessage | null; modele: string | null; langue: string | null }
   | { genre: 'envoi'; le: Date; id: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
   | { genre: 'brouillon'; le: Date; id: number; filId: string; codeMessage: CodeMessage; modele: string; statut: string; detail: string | null }
+  | { genre: 'envoi_manuel'; le: Date; id: number; filId: string; auteur: string; statut: string; detail: string | null; annulePar: string | null }
   | { genre: 'ticket'; le: Date; id: number; commande: string; codeAction: CodeAction; statut: string; detail: string | null; ticketFuturlog: string | null }
   | { genre: 'alerte'; le: Date; id: number; type: string; flux: string | null; detail: string };
 
@@ -112,7 +120,7 @@ export function numeroDeRecherche(saisie: string): string | null {
   return m ? formaterNumero(m[1]!) : null;
 }
 
-const ORDRE_GENRE = ['decision', 'envoi', 'brouillon', 'ticket', 'alerte'] as const;
+const ORDRE_GENRE = ['decision', 'envoi', 'envoi_manuel', 'brouillon', 'ticket', 'alerte'] as const;
 
 // Chronologie : instant, puis genre, puis id (jamais l'ordre d'arrivée des lectures).
 export function trierChronologie(elements: ElementChronologie[]): ElementChronologie[] {
@@ -220,12 +228,12 @@ export async function listeDossiers(l: LecteurClient, filtre: FiltreDossiers, ma
   return { dossiers: await resumes(l, lus.slice(0, LIMITE_LISTE), ouvertsDabord(maintenant)), suivante: lus.length > LIMITE_LISTE };
 }
 
-// Chronologie d'un dossier : décisions (intentions A et B, route, motif, modèle), envois, brouillons, tickets, alertes du flux sur la durée du dossier.
+// Chronologie d'un dossier : décisions (intentions A et B, route, motif, modèle), envois, envois manuels (qui, quand, statut, jamais le texte), brouillons, tickets, alertes du flux sur la durée du dossier.
 export async function dossier(l: LecteurClient, id: number): Promise<VueDossier | null> {
   const d = await l.dossierParId(id);
   if (d === null) return null;
-  const [decs, envs, brouillonsLus, tcks, filsDuDossier] = await Promise.all([
-    l.decisionsDes([id]), l.envoisDes([id]), l.brouillonsDes([id]), l.ticketsDes([id]), l.filsDuDossier(id),
+  const [decs, envs, brouillonsLus, manuels, tcks, filsDuDossier] = await Promise.all([
+    l.decisionsDes([id]), l.envoisDes([id]), l.brouillonsDes([id]), l.envoisManuelsDes([id]), l.ticketsDes([id]), l.filsDuDossier(id),
   ]);
   // Approximation (les alertes n'ont ni fil ni dossier) : celles du flux du dossier, créées pendant sa vie. Une alerte globale n'en fait pas partie.
   const alertesLiees = d.flux === null ? [] : await l.alertesDuFlux(d.flux, d.ouvertLe, d.closLe);
@@ -236,6 +244,9 @@ export async function dossier(l: LecteurClient, id: number): Promise<VueDossier 
     })),
     ...envs.map((x): ElementChronologie => ({ genre: 'envoi', le: x.envoyeLe ?? x.creeLe, id: x.id, filId: x.filId, codeMessage: x.codeMessage, modele: x.modele, statut: x.statut, detail: x.detail })),
     ...brouillonsLus.map((x): ElementChronologie => ({ genre: 'brouillon', le: x.creeLe, id: x.id, filId: x.filId, codeMessage: x.codeMessage, modele: x.modele, statut: x.statut, detail: x.detail })),
+    ...manuels.map((x): ElementChronologie => ({
+      genre: 'envoi_manuel', le: x.envoyeLe ?? x.creeLe, id: x.id, filId: x.filId, auteur: x.auteur, statut: x.statut, detail: x.detail, annulePar: x.annulePar,
+    })),
     ...tcks.map((x): ElementChronologie => ({
       genre: 'ticket', le: x.creeLe, id: x.id, commande: x.commande, codeAction: x.codeAction, statut: x.statut, detail: x.detail, ticketFuturlog: x.ticketFuturlog,
     })),
@@ -356,6 +367,7 @@ export function lecteurSql(db: Pick<Db, 'select'>): LecteurClient {
     decisionsDes: async (ids) => avecDossier(await vide(ids, () => requeteDecisionsDes(db, ids))),
     envoisDes: async (ids) => avecDossier(await vide(ids, () => requeteEnvoisDes(db, ids))),
     brouillonsDes: async (ids) => avecDossier(await vide(ids, () => requeteBrouillonsDes(db, ids))),
+    envoisManuelsDes: async (ids) => avecDossier(await vide(ids, () => requeteEnvoisManuelsDes(db, ids))),
     ticketsDes: async (ids) => avecDossier(await vide(ids, () => requeteTicketsDes(db, ids))),
     alertesDuFlux: async (flux, depuis, jusqua) => requeteAlertesDuFlux(db, flux, depuis, jusqua),
     dossiersDuTicket: async (ticket) => requeteDossiersDuTicket(db, ticket),

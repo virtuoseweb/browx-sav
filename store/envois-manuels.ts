@@ -1,0 +1,126 @@
+// Envois manuels depuis l'application (docs/application.md §3, lot L6) : requêtes de la table `envois_manuels`. Le texte d'un message de l'équipe
+// n'est JAMAIS en base (il vit dans un brouillon Gmail marqué, connectors/gmail-brouillons.ts) : ici, des identifiants, des empreintes, des
+// statuts, des dates. Deux lecteurs : l'application (écrit l'intention puis lie le brouillon, annule) et le module d'écriture unique
+// (jobs/actions.ts : envoie au passage suivant). Requêtes seules (non exécutées tant qu'on ne les attend pas) : les tests lisent leur SQL.
+import { and, asc, eq, gt, inArray, lt, sql as sqlBrut } from 'drizzle-orm';
+import type { Db } from './db.ts';
+import { STATUTS_MANUEL_EN_ATTENTE, envoisManuels } from './schema.ts';
+import type { StatutEnvoiManuel } from './schema.ts';
+
+export type LigneEnvoiManuel = typeof envoisManuels.$inferInsert;
+
+// Orphelines : une ligne `brouillon_prevu` que l'application n'a jamais liée à un brouillon (processus mort entre l'intention et drafts.create).
+// Passé ce délai, le passage la clôt (`echec`, ambigu:intention_sans_resultat) : sinon l'index unique bloquerait le fil pour toujours.
+export const MANUEL_ORPHELIN_MINUTES = 15;
+
+// --- Application ---
+
+// Intention (C16) : écrite AVANT drafts.create. Rend l'id, ou rien si une ligne est déjà en attente sur le fil (index unique partiel : une
+// seule à la fois, la base tranche, jamais « lire puis insérer »).
+export function requeteReserverEnvoiManuel(db: Pick<Db, 'insert'>, l: LigneEnvoiManuel) {
+  return db.insert(envoisManuels).values({ ...l, statut: 'brouillon_prevu', brouillonId: null }).onConflictDoNothing().returning({ id: envoisManuels.id });
+}
+
+// Brouillon créé : `brouillon_prevu` devient `planifie`, avec l'id du brouillon ; rien si la ligne a changé entre-temps.
+export function requeteLierBrouillonManuel(db: Pick<Db, 'update'>, id: number, brouillonId: string) {
+  return db.update(envoisManuels).set({ statut: 'planifie', brouillonId })
+    .where(and(eq(envoisManuels.id, id), eq(envoisManuels.statut, 'brouillon_prevu'))).returning({ id: envoisManuels.id });
+}
+
+// Création du brouillon en échec : `echec`, détail court (`ambigu:…` quand le brouillon existe peut-être : inoffensif, To = la boîte, filtré).
+export function requeteEchecCreationManuel(db: Pick<Db, 'update'>, id: number, detail: string) {
+  return db.update(envoisManuels).set({ statut: 'echec', detail: detail.slice(0, 200) })
+    .where(and(eq(envoisManuels.id, id), eq(envoisManuels.statut, 'brouillon_prevu'))).returning({ id: envoisManuels.id });
+}
+
+// Annulation par l'équipe : seulement tant que la ligne est `planifie` (après `prevu`, le passage a la main). Rend l'id du brouillon et
+// l'empreinte, pour le supprimer au mieux.
+export function requeteAnnulerParEquipe(db: Pick<Db, 'update'>, id: number, auteur: string) {
+  return db.update(envoisManuels).set({ statut: 'annule', detail: 'annule_par_equipe', annulePar: auteur })
+    .where(and(eq(envoisManuels.id, id), eq(envoisManuels.statut, 'planifie')))
+    .returning({ id: envoisManuels.id, brouillonId: envoisManuels.brouillonId, empreinte: envoisManuels.empreinte });
+}
+
+// Ligne en attente d'un fil (refus d'une seconde demande, bouton d'annulation).
+export function requeteManuelEnAttenteDuFil(db: Pick<Db, 'select'>, filId: string) {
+  return db.select({ id: envoisManuels.id, statut: envoisManuels.statut, auteur: envoisManuels.auteur, creeLe: envoisManuels.creeLe })
+    .from(envoisManuels).where(and(eq(envoisManuels.filId, filId), inArray(envoisManuels.statut, [...STATUTS_MANUEL_EN_ATTENTE])));
+}
+
+// Une ligne par id (annulation : le fil et le statut relus côté serveur).
+export function requeteEnvoiManuel(db: Pick<Db, 'select'>, id: number) {
+  return db.select({ id: envoisManuels.id, filId: envoisManuels.filId, dossierId: envoisManuels.dossierId, statut: envoisManuels.statut })
+    .from(envoisManuels).where(eq(envoisManuels.id, id));
+}
+
+// Lignes d'un ensemble de dossiers, pour la chronologie : jamais le texte (qu'on ne garde pas), jamais l'empreinte ni le Message-ID.
+export function requeteEnvoisManuelsDes(db: Pick<Db, 'select'>, dossierIds: number[]) {
+  return db.select({
+    id: envoisManuels.id, dossierId: envoisManuels.dossierId, filId: envoisManuels.filId, auteur: envoisManuels.auteur, statut: envoisManuels.statut,
+    detail: envoisManuels.detail, annulePar: envoisManuels.annulePar, creeLe: envoisManuels.creeLe, envoyeLe: envoisManuels.envoyeLe,
+  }).from(envoisManuels).where(inArray(envoisManuels.dossierId, dossierIds));
+}
+
+// --- Passage (jobs/actions.ts) ---
+
+// Lignes à envoyer : `planifie`, les plus anciennes d'abord.
+export function requeteManuelsPlanifies(db: Pick<Db, 'select'>) {
+  return db.select({
+    id: envoisManuels.id, filId: envoisManuels.filId, messageGmail: envoisManuels.messageGmail, demandeurHache: envoisManuels.demandeurHache,
+    brouillonId: envoisManuels.brouillonId, empreinte: envoisManuels.empreinte, messageId: envoisManuels.messageId, creeLe: envoisManuels.creeLe,
+  }).from(envoisManuels).where(eq(envoisManuels.statut, 'planifie')).orderBy(asc(envoisManuels.creeLe), asc(envoisManuels.id));
+}
+
+// Intention (C16) : `planifie` devient `prevu` AVANT messages.send ; rien si la ligne n'est plus `planifie` (annulée entre-temps par l'équipe).
+export function requeteMarquerManuelPrevu(db: Pick<Db, 'update'>, id: number) {
+  return db.update(envoisManuels).set({ statut: 'prevu' }).where(and(eq(envoisManuels.id, id), eq(envoisManuels.statut, 'planifie'))).returning({ id: envoisManuels.id });
+}
+
+// Refus de limite de débit de Google, rien n'est parti : `prevu` redevient `planifie`.
+export function requeteRendrePlanifieManuel(db: Pick<Db, 'update'>, id: number) {
+  return db.update(envoisManuels).set({ statut: 'planifie' }).where(and(eq(envoisManuels.id, id), eq(envoisManuels.statut, 'prevu'))).returning({ id: envoisManuels.id });
+}
+
+// Annulation par le passage (un contrôle a refusé, ligne périmée) : seulement depuis `planifie`, `annule_par` reste vide (le détail dit pourquoi).
+// Rend l'id si la ligne a changé : une ligne déjà annulée (par l'équipe, entre-temps) ne produit pas d'exception.
+export function requeteAnnulerParPassage(db: Pick<Db, 'update'>, id: number, detail: string) {
+  return db.update(envoisManuels).set({ statut: 'annule', detail: detail.slice(0, 200) }).where(and(eq(envoisManuels.id, id), eq(envoisManuels.statut, 'planifie')))
+    .returning({ id: envoisManuels.id });
+}
+
+export interface IssueManuel {
+  statut: 'envoye' | 'ambigu' | 'echec';
+  detail?: string | null;
+  gmailMessageId?: string | null;
+}
+
+// Issue d'un envoi tenté : depuis `prevu` (appel fait) ou `ambigu` (réconcilié) ; `envoye` date l'envoi.
+export function requeteIssueManuel(db: Pick<Db, 'update'>, id: number, issue: IssueManuel, depuis: readonly StatutEnvoiManuel[] = ['prevu', 'ambigu']) {
+  return db.update(envoisManuels).set({
+    statut: issue.statut, detail: issue.detail?.slice(0, 200) ?? null, gmailMessageId: issue.gmailMessageId ?? null,
+    ...(issue.statut === 'envoye' ? { envoyeLe: sqlBrut`now()` } : {}),
+  }).where(and(eq(envoisManuels.id, id), inArray(envoisManuels.statut, [...depuis]))).returning({ id: envoisManuels.id });
+}
+
+// Réconciliation : `prevu` (processus coupé entre l'intention et le résultat) et `ambigu`, sur la fenêtre.
+export function requeteManuelsAReconcilier(db: Pick<Db, 'select'>, depuis: Date) {
+  return db.select({ id: envoisManuels.id, filId: envoisManuels.filId, statut: envoisManuels.statut, messageId: envoisManuels.messageId, demandeurHache: envoisManuels.demandeurHache })
+    .from(envoisManuels).where(and(inArray(envoisManuels.statut, ['prevu', 'ambigu']), gt(envoisManuels.creeLe, depuis)));
+}
+
+// Orphelines : `brouillon_prevu` créées avant `avant` (voir MANUEL_ORPHELIN_MINUTES).
+export function requeteManuelsOrphelins(db: Pick<Db, 'select'>, avant: Date) {
+  return db.select({ id: envoisManuels.id, filId: envoisManuels.filId, messageId: envoisManuels.messageId, demandeurHache: envoisManuels.demandeurHache })
+    .from(envoisManuels).where(and(eq(envoisManuels.statut, 'brouillon_prevu'), lt(envoisManuels.creeLe, avant)));
+}
+
+// Clôture d'une orpheline : `echec`, ambigu:intention_sans_resultat (un brouillon existe peut-être : inoffensif).
+export function requeteCloreOrpheline(db: Pick<Db, 'update'>, id: number) {
+  return db.update(envoisManuels).set({ statut: 'echec', detail: 'ambigu:intention_sans_resultat' })
+    .where(and(eq(envoisManuels.id, id), eq(envoisManuels.statut, 'brouillon_prevu'))).returning({ id: envoisManuels.id });
+}
+
+// Fils qui ont une ligne en attente : le routeur ne les décide pas pendant ce passage (jamais deux réponses).
+export function requeteFilsManuelsEnAttente(db: Pick<Db, 'select'>) {
+  return db.select({ filId: envoisManuels.filId }).from(envoisManuels).where(inArray(envoisManuels.statut, [...STATUTS_MANUEL_EN_ATTENTE]));
+}

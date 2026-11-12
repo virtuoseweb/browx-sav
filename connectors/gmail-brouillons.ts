@@ -16,6 +16,7 @@ const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export const CRLF = '\r\n'; // repris par connectors/gmail-envoi.ts
 
 export const LIGNE_TEST = '[BROUILLON DE TEST DU SAV AUTOMATIQUE · NE PAS ENVOYER]';
+export const LIGNE_MANUEL = '[MESSAGE DE L\'ÉQUIPE EN ATTENTE D\'ENVOI PAR LE SAV · NE PAS ENVOYER D\'ICI]';
 export const reessaisBrouillons = { max: 3, attenteBaseMs: 500 }; // lecture et suppression seulement, jamais la création
 
 export interface ConfigBrouillons {
@@ -42,6 +43,9 @@ export interface DemandeBrouillon {
 
 export const corpsDuBrouillon = (code: CodeMessage, fichier: string, texte: string): string =>
   `${LIGNE_TEST}\nRéponse prévue pour la cliente de ce fil (modèle ${code}, ${fichier}) :\n\n${texte}`;
+
+// Message manuel : la ligne marqueur, une ligne vide, puis le texte de l'équipe tel que saisi.
+export const corpsDuManuel = (texte: string): string => `${LIGNE_MANUEL}\n\n${texte}`;
 
 // Normalisation appliquée des deux côtés de l'empreinte, au corps construit comme au texte relu par drafts.get : Gmail peut
 // rendre le texte en CRLF et toucher aux espaces de fin de ligne ; decoderMessage retire les blancs de tête et de fin ; une
@@ -79,24 +83,31 @@ export function encoderEntete(valeur: string): string {
 export const base64Lignes = (octets: Uint8Array): string => Buffer.from(octets).toString('base64').replace(/.{1,76}/g, (l) => `${l}${CRLF}`);
 export const nomSur = (nom: string): string => nom.replace(/[^A-Za-z0-9._-]/g, '_');
 
-// Message RFC 2822 du brouillon. Les adresses ne viennent que de `boite` : la demande n'a aucun champ destinataire.
-export function construireMime(boite: string, d: DemandeBrouillon, frontiere = `sav-${randomBytes(12).toString('hex')}`): string {
+// En-têtes et partie texte du brouillon, communs aux deux sortes. Les adresses ne viennent que de `boite`.
+function enteteBrouillon(boite: string, messageIdClient: string, objetOrigine: string): string[] {
   if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[a-z]{2,}$/i.test(boite)) throw new ErreurGmail(0, 'boîte SAV invalide', 'boite_invalide');
-  if (!/^<[^<>\s]+>$/.test(d.messageIdClient)) throw new ErreurGmail(0, 'Message-ID du client illisible', 'message_id_invalide');
-  const tete = [
+  if (!/^<[^<>\s]+>$/.test(messageIdClient)) throw new ErreurGmail(0, 'Message-ID du client illisible', 'message_id_invalide');
+  return [
     `From: ${boite}`,
     `To: ${boite}`,
-    `Subject: ${encoderEntete(objetDeReponse(d.objetOrigine))}`,
-    `In-Reply-To: ${d.messageIdClient}`,
-    `References: ${d.messageIdClient}`,
+    `Subject: ${encoderEntete(objetDeReponse(objetOrigine))}`,
+    `In-Reply-To: ${messageIdClient}`,
+    `References: ${messageIdClient}`,
     'MIME-Version: 1.0',
   ];
-  const texte = [
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    base64Lignes(Buffer.from(corpsDuBrouillon(d.code, d.fichier, d.texte), 'utf8')),
-  ].join(CRLF);
+}
+
+const partieTexte = (corps: string): string => [
+  'Content-Type: text/plain; charset=UTF-8',
+  'Content-Transfer-Encoding: base64',
+  '',
+  base64Lignes(Buffer.from(corps, 'utf8')),
+].join(CRLF);
+
+// Message RFC 2822 du brouillon. Les adresses ne viennent que de `boite` : la demande n'a aucun champ destinataire.
+export function construireMime(boite: string, d: DemandeBrouillon, frontiere = `sav-${randomBytes(12).toString('hex')}`): string {
+  const tete = enteteBrouillon(boite, d.messageIdClient, d.objetOrigine);
+  const texte = partieTexte(corpsDuBrouillon(d.code, d.fichier, d.texte));
   if (d.pieces.length === 0) return [...tete, texte].join(CRLF);
   const parties = [
     texte,
@@ -116,6 +127,18 @@ export function construireMime(boite: string, d: DemandeBrouillon, frontiere = `
     `--${frontiere}--`,
     '',
   ].join(CRLF);
+}
+
+export interface DemandeManuel {
+  filId: string;
+  messageIdClient: string; // en-tête Message-ID du dernier message client, « <…> »
+  objetOrigine: string;
+  texte: string; // texte écrit par l'équipe, sans la ligne marqueur ; aucune pièce jointe
+}
+
+// Message RFC 2822 du brouillon manuel : From = To = la boîte, corps = LIGNE_MANUEL puis le texte. Jamais d'adresse de cliente.
+export function construireMimeManuel(boite: string, d: DemandeManuel): string {
+  return [...enteteBrouillon(boite, d.messageIdClient, d.objetOrigine), partieTexte(corpsDuManuel(d.texte))].join(CRLF);
 }
 
 const attendre = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -155,24 +178,37 @@ async function appeler(c: ConfigBrouillons, methode: 'GET' | 'POST' | 'DELETE', 
 }
 
 // drafts.create : POST users/me/drafts { message: { raw, threadId } }. `threadId` rendu : celui où Gmail a rangé le brouillon.
-export async function creerBrouillon(c: ConfigBrouillons, d: DemandeBrouillon): Promise<{ id: string; threadId: string | null }> {
-  const raw = Buffer.from(construireMime(c.boite, d), 'utf8').toString('base64url');
-  const r = (await appeler(c, 'POST', `${API}/drafts`, { message: { raw, threadId: d.filId } })) as
+async function creer(c: ConfigBrouillons, mime: string, filId: string): Promise<{ id: string; threadId: string | null }> {
+  const raw = Buffer.from(mime, 'utf8').toString('base64url');
+  const r = (await appeler(c, 'POST', `${API}/drafts`, { message: { raw, threadId: filId } })) as
     { id?: unknown; message?: { threadId?: unknown } } | null;
   if (typeof r?.id !== 'string' || r.id === '') throw new ErreurGmail(200, 'brouillon sans identifiant', 'creation_ambigue');
   return { id: r.id, threadId: typeof r.message?.threadId === 'string' ? r.message.threadId : null };
 }
 
+export const creerBrouillon = (c: ConfigBrouillons, d: DemandeBrouillon): Promise<{ id: string; threadId: string | null }> =>
+  creer(c, construireMime(c.boite, d), d.filId);
+
+// Brouillon manuel (lot L6) : création depuis le seul module applicatif de l'envoi manuel (liste blanche, gmail-brouillons.test.ts).
+export const creerBrouillonManuel = (c: ConfigBrouillons, d: DemandeManuel): Promise<{ id: string; threadId: string | null }> =>
+  creer(c, construireMimeManuel(c.boite, d), d.filId);
+
+// Message d'un brouillon relu, avec le fil où Gmail l'a rangé (threadId du brouillon : jobs/actions.ts le compare au fil de la ligne manuelle).
+export interface BrouillonLu extends MessageGmail {
+  threadId: string | null;
+}
+
 // drafts.get (format full) : le message du brouillon décodé, ou null s'il n'existe plus. L'en-tête Bcc est relu par son nom
 // dans les en-têtes bruts : estANous ne dépend pas de la liste blanche de connectors/gmail.ts.
-export async function lireBrouillon(c: ConfigBrouillons, id: string): Promise<MessageGmail | null> {
+export async function lireBrouillon(c: ConfigBrouillons, id: string): Promise<BrouillonLu | null> {
   const r = (await appeler(c, 'GET', `${API}/drafts/${encodeURIComponent(id)}?format=full`)) as { message?: unknown } | null;
   if (r === null) return null;
   if (typeof r.message !== 'object' || r.message === null) throw new ErreurGmail(200, 'brouillon illisible', 'forme_inattendue');
-  const brut = r.message as Parameters<typeof decoderMessage>[0];
+  const brut = r.message as Parameters<typeof decoderMessage>[0] & { threadId?: unknown };
   const m = decoderMessage(brut);
   const bcc = brut.payload?.headers?.find((h) => h.name.toLowerCase() === 'bcc')?.value;
-  return bcc === undefined || 'bcc' in m.entetes ? m : { ...m, entetes: { ...m.entetes, bcc } };
+  const threadId = typeof brut.threadId === 'string' ? brut.threadId : null;
+  return { ...(bcc === undefined || 'bcc' in m.entetes ? m : { ...m, entetes: { ...m.entetes, bcc } }), threadId };
 }
 
 // users.getProfile : adresse de la boîte du jeton, en minuscules.
@@ -189,17 +225,41 @@ export function estANous(boite: string, m: MessageGmail, empreinte: string | nul
     && m.texte.startsWith(LIGNE_TEST) && empreinte !== null && empreinteTexte(m.texte) === empreinte;
 }
 
+// Brouillon manuel : un seul destinataire, la boîte, aucune copie ni copie cachée, un texte qui commence par LIGNE_MANUEL. Rend le texte de
+// l'équipe (sans la ligne marqueur, normalisé), null si la ligne marqueur manque.
+export function texteDuManuel(m: MessageGmail): string | null {
+  return m.texte.startsWith(LIGNE_MANUEL) ? normaliserTexte(m.texte.slice(LIGNE_MANUEL.length)) : null;
+}
+
+// Même garde que estANous : le texte relu (sans la ligne marqueur) doit avoir l'empreinte enregistrée à l'écriture ; un brouillon retouché
+// depuis, même d'un mot, n'est plus celui qu'on a écrit et ne part pas.
+export function estManuel(boite: string, m: MessageGmail, empreinte: string | null): boolean {
+  const texte = texteDuManuel(m);
+  return m.a.length === 1 && m.a[0]!.adresse === boite.toLowerCase() && !m.entetes.cc && !m.entetes.bcc
+    && texte !== null && empreinte !== null && empreinteTexte(texte) === empreinte;
+}
+
 // drafts.delete après relecture : 'absent' si le brouillon n'existe plus ; refus (brouillon_etranger) sans DELETE sinon.
-export async function supprimerBrouillon(c: ConfigBrouillons, id: string, empreinte: string | null): Promise<'supprime' | 'absent'> {
+async function supprimerSi(c: ConfigBrouillons, id: string, nous: (m: MessageGmail) => boolean, refus: string): Promise<'supprime' | 'absent'> {
   const m = await lireBrouillon(c, id);
   if (m === null) return 'absent';
-  if (!estANous(c.boite, m, empreinte)) throw new ErreurGmail(0, 'brouillon qui n\'est pas un brouillon de test du service', 'brouillon_etranger');
+  if (!nous(m)) throw new ErreurGmail(0, refus, 'brouillon_etranger');
   await appeler(c, 'DELETE', `${API}/drafts/${encodeURIComponent(id)}`);
   return 'supprime';
 }
 
-// Fil sans nos brouillons de test (libellé DRAFT et ligne de test) : un brouillon du service n'est ni un message de l'équipe
+export const supprimerBrouillon = (c: ConfigBrouillons, id: string, empreinte: string | null): Promise<'supprime' | 'absent'> =>
+  supprimerSi(c, id, (m) => estANous(c.boite, m, empreinte), 'brouillon qui n\'est pas un brouillon de test du service');
+
+// Suppression d'un brouillon manuel : application (annulation) et jobs/actions.ts (après l'envoi), liste blanche.
+export const supprimerBrouillonManuel = (c: ConfigBrouillons, id: string, empreinte: string | null): Promise<'supprime' | 'absent'> =>
+  supprimerSi(c, id, (m) => estManuel(c.boite, m, empreinte), 'brouillon qui n\'est pas un message manuel du service');
+
+// Fil sans nos brouillons (libellé DRAFT et ligne de test ou ligne manuelle) : un brouillon du service n'est ni un message de l'équipe
 // ni un message client. Les brouillons écrits par l'équipe restent.
 export function sansNosBrouillons(fil: FilGmail): FilGmail {
-  return { ...fil, messages: fil.messages.filter((m) => !(m.labelIds.includes('DRAFT') && m.texte.startsWith(LIGNE_TEST))) };
+  return {
+    ...fil,
+    messages: fil.messages.filter((m) => !(m.labelIds.includes('DRAFT') && (m.texte.startsWith(LIGNE_TEST) || m.texte.startsWith(LIGNE_MANUEL)))),
+  };
 }
