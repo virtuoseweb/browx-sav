@@ -136,7 +136,7 @@ describe('lot L7a sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
     const passageId = (await base.sql`select max(id) as id from passages`)[0]!.id as number;
     await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut)
       values (${passageId}, ${dec!.id}, ${ID}, 'c1', 'T6', 'T6', '<e1@browx.example>', 'planifie')`;
-    assert.deepEqual(await lireBlocagesRelance(d, ID), { autos: ['planifie'], manuels: [], ticketsF1: [] });
+    assert.deepEqual(await lireBlocagesRelance(d, ID), { autos: ['planifie'], manuels: [], ticketsF1: [], autreFil: false });
     const avant = (await decisions()).length;
     const p = await passer(ID);
     assert.equal(p.bilan.comptes.relance_refusee_envoi_automatique_en_attente, 1);
@@ -147,7 +147,7 @@ describe('lot L7a sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
     await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut) values (${passageId}, ${dec!.id}, '#15400', 'F1', 'ambigu')`;
     assert.deepEqual((await lireBlocagesRelance(d, ID)).ticketsF1, ['ambigu']);
     await base.sql`update tickets set statut = 'cree' where commande = '#15400'`;
-    assert.deepEqual(await lireBlocagesRelance(d, ID), { autos: [], manuels: [], ticketsF1: [] });
+    assert.deepEqual(await lireBlocagesRelance(d, ID), { autos: [], manuels: [], ticketsF1: [], autreFil: false });
   });
 
   it('envoi manuel ambigu : bloque le routeur, l\'application et executerUn ; levée par l\'admin (journalisée, même transaction), puis le fil se libère', async () => {

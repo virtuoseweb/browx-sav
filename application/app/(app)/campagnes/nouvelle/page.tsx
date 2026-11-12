@@ -26,6 +26,7 @@ const EXCLUSIONS: Record<string, string> = {
   sans_fil: 'aucun fil', sans_demandeur: 'demandeur inconnu', fil_deja_cible: 'fil déjà ciblé par un dossier plus récent',
   meme_demandeur: 'même cliente qu\'un dossier plus récent', envoi_automatique_en_attente: 'envoi automatique en attente', message_manuel_en_attente: 'envoi manuel en attente',
   message_manuel_incertain: 'envoi manuel incertain', ticket_f1_en_cours: 'ticket F1 en cours', reponse_deja_partie: 'réponse déjà partie',
+  reponse_en_cours_autre_fil: 'réponse en cours sur un autre fil du dossier',
 };
 
 // Valeurs en clair dans les listes (la valeur envoyée reste le code) : flux, réponse, motif.

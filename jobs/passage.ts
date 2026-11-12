@@ -29,8 +29,9 @@
 // Mode `campagne` (lot L9, campagne SAV `relance`) : `--campagne <id>` (ou PASSAGE_CAMPAGNE), entier. Comme `fil`, mais sur les cibles de la campagne
 // encore sans issue (store/campagnes.ts), et seulement elles : même verrou (attente), interrupteur, migrations ; ligne `passages` marquée
 // `campagne_seulement` = 1 dès l'ouverture ; chaque cible relancée par le chemin de `fil` (mêmes refus), son issue écrite ; aucun curseur.
-// Code de sortie : 0 passage réussi ou rien à faire (hors créneau, verrou tenu, interrupteur) ; 1 configuration, système ou
-// lecture en échec.
+// Code de sortie : 0 passage réussi ou rien à faire (hors créneau, créneau déjà réussi, interrupteur, verrou tenu pour `manuels` et les lancements
+// manuels ombre, brouillon, envoi) ; 1 configuration, système ou lecture en échec, et verrou encore tenu au bout de l'attente pour le planifié,
+// `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
 import { createHash } from 'node:crypto';
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { inArray, sql as sqlBrut } from 'drizzle-orm';
@@ -817,6 +818,49 @@ export async function verrouillerEnAttendant(
   return false;
 }
 
+// Lot L12 : le passage planifié (cron, déclencheur externe) et `courant` attendent aussi le verrou (un `fil`, une `campagne` ou un `manuels` peut le
+// tenir : groupes de concurrence distincts), puis sortent en code 1, motif nommé, au lieu d'un code 0 sans ligne `passages` (créneau perdu en
+// silence). Borne plus courte que `fil` : le passage complet qui suit (classifieurs, envois) doit tenir sous le délai du job (20 minutes, npm ci
+// compris) ; 11 essais à 30 s : 5 minutes au plus. Le cron de secours, mis en file derrière le déclencheur externe dans le groupe commun, n'attend pas
+// le verrou : il démarre après la fin du premier, et la garde « créneau déjà réussi » (creneauDejaReussi, après le verrou) l'arrête.
+export const ATTENTE_VERROU_PLANIFIE = { essais: 11, delaiMs: 30_000 } as const;
+export function attenteDuVerrou(choix: ChoixMode): { essais: number; delaiMs: number } | null {
+  if (choix === 'fil' || choix === 'campagne') return ATTENTE_VERROU_FIL;
+  if (choix === 'cron' || choix === 'courant') return ATTENTE_VERROU_PLANIFIE;
+  return null; // manuels et lancements manuels ombre, brouillon, envoi : un essai
+}
+
+export type SortieAvantPassage = { code: 0 | 1; journal: string; resume: string | null };
+const RESUME_VERROU_TENU: Partial<Record<ChoixMode, string>> = {
+  fil: '## Passage fil : verrou tenu, fil non relancé (relancer plus tard)\n',
+  campagne: '## Passage campagne : verrou tenu, rien relancé (relancer plus tard)\n',
+  cron: '## Passage planifié : verrou tenu, aucun passage dans ce créneau (relancer le passage)\n',
+  courant: '## Passage courant : verrou tenu, aucun passage (relancer plus tard)\n',
+};
+
+// Prise du verrou par le passage : null si pris ; sinon la sortie (code, ligne du journal, résumé du job).
+export async function prendreVerrouDuPassage(
+  choix: ChoixMode, prendre: () => Promise<boolean>, dormir?: (ms: number) => Promise<void>,
+): Promise<SortieAvantPassage | null> {
+  const attente = attenteDuVerrou(choix);
+  if (attente === null) return (await prendre()) ? null : { code: 0, journal: 'un autre passage tient le verrou : aucun passage', resume: null };
+  if (await verrouillerEnAttendant(prendre, attente.essais, attente.delaiMs, dormir)) return null;
+  const minutes = Math.round(((attente.essais - 1) * attente.delaiMs) / 60_000);
+  return { code: 1, journal: `un autre passage tient encore le verrou après ${minutes} minutes : verrou tenu, aucun passage`, resume: RESUME_VERROU_TENU[choix] ?? null };
+}
+
+// Un planifié qui a attendu le verrou garde son filtre horaire : relu à la prise du verrou, hors de son créneau (11 h ou 16 h, heure de Paris), il ne
+// passe pas (code 1, nommé). Un lancement forcé n'a pas de filtre horaire.
+export function creneauApresVerrou(planifie: boolean, creneau: '11h' | '16h' | null, instant: Date): SortieAvantPassage | null {
+  if (!planifie || creneauParis(instant) === creneau) return null;
+  return { code: 1, journal: 'verrou obtenu après la fin du créneau : aucun passage', resume: '## Passage planifié : verrou tenu jusqu\'après le créneau, aucun passage\n' };
+}
+
+// Planifié non forcé : un passage planifié a-t-il déjà réussi dans ce créneau (lu après le verrou) ?
+export async function creneauDejaReussi(db: Pick<Db, 'select'>, instant: Date): Promise<boolean> {
+  return creneauDejaPasse((await requetePassagesPlanifies(db, debutFenetrePlanifies(instant))).map((r) => r.debut), instant);
+}
+
 // --- Passage `manuels` ---
 
 // Le passage lancé par l'application : réconciliation des envois tentés, puis envois manuels. L'objet reçu ne porte que ces deux appels
@@ -998,17 +1042,19 @@ async function main(argv: string[]): Promise<number> {
   }
   const base = ouvrir(config.DATABASE_URL);
   try {
-    const attend = choix === 'fil' || choix === 'campagne';
-    if (!(attend ? await verrouillerEnAttendant(() => verrouiller(base.sql), ATTENTE_VERROU_FIL.essais, ATTENTE_VERROU_FIL.delaiMs) : await verrouiller(base.sql))) {
-      if (attend) {
-        console.error('un autre passage tient encore le verrou après 10 minutes : rien relancé');
-        ecrireResume(choix === 'fil' ? '## Passage fil : verrou tenu, fil non relancé (relancer plus tard)\n' : '## Passage campagne : verrou tenu, rien relancé (relancer plus tard)\n');
-        return 1;
-      }
-      console.log('un autre passage tient le verrou : aucun passage');
-      return 0;
+    const sansVerrou = await prendreVerrouDuPassage(choix, () => verrouiller(base.sql));
+    if (sansVerrou !== null) {
+      (sansVerrou.code === 0 ? console.log : console.error)(sansVerrou.journal);
+      if (sansVerrou.resume !== null) ecrireResume(sansVerrou.resume);
+      return sansVerrou.code;
     }
     try {
+      const horsCreneau = creneauApresVerrou(planifie, passage, new Date());
+      if (horsCreneau !== null) {
+        console.error(horsCreneau.journal);
+        ecrireResume(horsCreneau.resume!);
+        return horsCreneau.code;
+      }
       if (await lireInterrupteur(base.db)) {
         console.log("interrupteur d'arrêt actif : aucun passage");
         ecrireResume(`## Passage ${choix === 'cron' ? 'planifié' : (LANCES_PAR_APPLICATION as readonly string[]).includes(choix) ? choix : `en ${choix}`} : interrupteur d'arrêt actif\n`);
@@ -1032,7 +1078,7 @@ async function main(argv: string[]): Promise<number> {
       }
       // Réglages lus après le verrou et l'interrupteur ; valeur inconnue : erreur, aucun passage (jamais un mode supposé).
       // Planifié (cron, déclencheur externe) et non forcé : un seul passage réussi par créneau (le lancement manuel ne bloque rien).
-      if (planifie && creneauDejaPasse((await requetePassagesPlanifies(base.db, debutFenetrePlanifies(maintenant))).map((r) => r.debut), maintenant)) {
+      if (planifie && await creneauDejaReussi(base.db, new Date())) {
         console.log('un passage planifié a déjà réussi dans ce créneau : aucun passage');
         ecrireResume('## Passage planifié : déjà réussi dans ce créneau\n');
         return 0;

@@ -5,6 +5,7 @@
 // node --test store/campagnes.test.ts, puis `dropdb l9_x`.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import postgres from 'postgres';
@@ -21,9 +22,10 @@ import { apercuDe, creerCampagne, depotCampagneReel, depotCibleReel, terminerCam
 import { depotEnvoiManuelReel, preparerEnvoiManuel } from '../application/lib/envoi-manuel.ts';
 import type { OutilsEnvoiManuel } from '../application/lib/envoi-manuel.ts';
 import {
-  APERCU_MAX, CRITERES_VIDES, RefusCritere, ecrireIssuesPassage, ligneApercu, lireApercu, requeteApercu, requeteCampagnes, requeteCiblesARelancer, requeteCiblesDe,
-  requeteEcrireIssue, requetePrendreCible, validerCriteres,
+  APERCU_MAX, CRITERES_VIDES, RefusCritere, ecrireIssuesPassage, issueSuivie, ligneApercu, lireApercu, messagesEnAttente, requeteApercu, requeteCampagnes,
+  requeteCiblesARelancer, requeteCiblesDe, requeteEcrireIssue, requeteManuelsDeLaCampagne, requetePrendreCible, suiviDesMessages, validerCriteres,
 } from './campagnes.ts';
+import { issueCampagne, statutCampagneAffiche } from '../application/lib/libelles.ts';
 import { FLUX, clorePassage, demarrerPassage, hacherDemandeur, ouvrir } from './db.ts';
 import type { Db } from './db.ts';
 import { appliquerMigrations } from './migrer.ts';
@@ -148,8 +150,12 @@ describe('lot L9 sur Postgres réel jetable', { skip: URL_BASE === undefined ? '
   const dossierDe = async (fil: string) => (await base.sql`select dossier_id from dossiers_fils where fil_id = ${fil}`)[0]!.dossier_id as number;
 
   it('migrations 0000 à 0015 : tables et contraintes (1 à 50 cibles, empreinte selon le type, issue courte)', async () => {
-    const [n] = await base.sql`select count(*)::int as n from drizzle.__drizzle_migrations`;
-    assert.equal(n!.n, 16);
+    // Lot L12 : présence des migrations attendues (0000 à 0015, lues dans le journal sur disque), jamais leur nombre : tient à la prochaine migration.
+    const journal = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { tag: string; when: number }[] };
+    const attendues = journal.entries.filter((e) => e.tag <= '0015_campagnes');
+    assert.equal(attendues.length, 16);
+    const passees = new Set((await base.sql`select created_at::text as c from drizzle.__drizzle_migrations`).map((r) => r.c as string));
+    for (const e of attendues) assert.ok(passees.has(String(e.when)), `migration ${e.tag} appliquée`);
     await assert.rejects(base.sql`insert into campagnes (type, auteur, criteres, empreinte, nb_cibles) values ('message', ${ADMIN}, '{}'::jsonb, null, 1)`, /campagnes_empreinte/);
     await assert.rejects(base.sql`insert into campagnes (type, auteur, criteres, empreinte, nb_cibles) values ('relance', ${ADMIN}, '{}'::jsonb, null, 51)`, /campagnes_nb_cibles/);
     await assert.rejects(base.sql`insert into campagnes (type, auteur, criteres, empreinte, nb_cibles) values ('relance', ${ADMIN}, '{}'::jsonb, 'e', 1)`, /campagnes_empreinte/);
@@ -294,8 +300,41 @@ describe('lot L9 sur Postgres réel jetable', { skip: URL_BASE === undefined ? '
       [['message', ADMIN, F[1], 'refus_reponse_automatique_en_attente'], ['relance', ADMIN, F[1], 'decide']]);
     const liste = await requeteCampagnes(d, 10);
     assert.equal(liste.length, 2);
-    assert.deepEqual(liste.find((c) => c.type === 'message')!.issues, { manuel_planifie: 1, refus_reponse_automatique_en_attente: 1 });
+    // Lot L12 : l'issue d'une cible `message` est le sort de son message (sa ligne envois_manuels), jamais « planifié » pour toujours.
+    assert.deepEqual(liste.find((c) => c.type === 'message')!.issues, { message_planifie: 1, refus_reponse_automatique_en_attente: 1 });
     assert.equal(hacherDemandeur(cliente(0)) !== null, true);
+  });
+
+  it('suivi d\'une campagne `message` (lot L12) : planifié, envoyé, annulé, échec, incertain lus dans envois_manuels ; « terminée » seulement sans envoi en attente', async () => {
+    const [{ id }] = await base.sql`select id from campagnes where type = 'message'` as unknown as [{ id: number }];
+    const [ligne] = await base.sql`select id, statut from envois_manuels where campagne_id = ${id} and fil_id = ${F[0]!}`;
+    assert.equal(ligne!.statut, 'planifie');
+    const lire = async () => {
+      const suivi = suiviDesMessages(await requeteManuelsDeLaCampagne(d, id));
+      const cibles = await requeteCiblesDe(d, id);
+      const c = (await requeteCampagnes(d, 10)).find((x) => x.id === id)!;
+      return { issues: cibles.map((x) => issueSuivie('message', x.issue, suivi.get(x.filId))), attente: messagesEnAttente(suivi), liste: c.enAttente, listeIssues: c.issues };
+    };
+    let r = await lire();
+    assert.deepEqual([r.issues.sort(), r.attente, r.liste], [['message_planifie', 'refus_reponse_automatique_en_attente'], 1, 1]);
+    // La campagne close (chaque cible a son issue) mais son message attend : jamais « terminée » à l'écran.
+    assert.equal(statutCampagneAffiche('terminee', r.attente).libelle, 'envois en attente (1)');
+    assert.equal(issueCampagne('message_planifie').libelle, 'message planifié');
+    try {
+      for (const [statut, libelle] of [['envoye', 'message envoyé'], ['annule', 'message annulé'], ['echec', 'message en échec'], ['ambigu', 'message d\'issue incertaine']] as const) {
+        await base.sql`update envois_manuels set statut = ${statut} where id = ${ligne!.id}`;
+        r = await lire();
+        assert.ok(r.issues.includes(`message_${statut}`), statut);
+        assert.deepEqual(r.listeIssues, { [`message_${statut}`]: 1, refus_reponse_automatique_en_attente: 1 });
+        assert.equal(issueCampagne(`message_${statut}`).libelle, libelle);
+        assert.deepEqual([r.attente, r.liste], [0, 0]);
+        assert.equal(statutCampagneAffiche('terminee', r.attente).libelle, 'terminée');
+      }
+    } finally {
+      await base.sql`update envois_manuels set statut = 'planifie' where id = ${ligne!.id}`; // la suite du fichier lit encore cette ligne en attente
+    }
+    // Une campagne `relance` garde l'issue écrite par son passage.
+    assert.equal(issueSuivie('relance', 'decide_flux_1', 'envoye'), 'decide_flux_1');
   });
 
   it('`relance` : blocage né APRÈS la sélection, posé par le verbe de L6 (preparerEnvoiManuel) ; le passage le refuse, aucune décision', async () => {
