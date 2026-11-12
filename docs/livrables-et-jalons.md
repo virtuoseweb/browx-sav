@@ -77,3 +77,34 @@ Conséquences dès maintenant, sans écrire d'interface :
   agissent par le même chemin.
 - Faire ou adopter : **faire** (décision de Simon, 2026-10-28). Cockpit maison qui connaît Futurlog, réutilisable pour d'autres
   clients de l'agence ; pas d'outil de SAV du marché (Gorgias, Richpanel…).
+
+## 6. Mise en service de l'application (2026-11-12)
+
+Tout ce qui se construit sans accord de Simon est construit et prouvé (`docs/application.md`, lots L1 à L10). Restent ses actions, dans cet
+ordre ; chacune débloque la suivante. Aucune n'est faite par Claude sans son accord explicite (AGENTS.md).
+
+1. **Client OAuth Google de l'application.** Google Cloud, projet de la boîte SAV, « Écran de consentement OAuth » : type externe, statut
+   « En test », utilisateurs de test = les adresses de l'équipe et de Simon ; portées `openid`, `email`, `profile` seulement. « Identifiants »,
+   « ID client OAuth », application Web, URI de redirection autorisée `https://<domaine>/api/auth/callback/google` (le domaine Vercel de
+   l'étape 2, puis le domaine définitif s'il change). Garder l'ID et le secret pour l'étape 2.
+2. **Projet Vercel** (Hobby, décision de Simon du 2026-11-11, usage commercial exclu par les conditions de Vercel). « Add New Project », dépôt
+   `virtuoseweb/browx-sav`, Root Directory `application` (l'installation est déjà posée par `application/vercel.json`). Variables (Production)
+   : celles de `application/.env.example`, sans `ACCES_DEV` ni `AUTH_TRUST_HOST` ; `DATABASE_URL` = l'URL directe Neon du service (jamais
+   l'hôte `-pooler`) ; `AUTH_SECRET` = `npx auth secret` ; `AUTH_GOOGLE_ID` et `AUTH_GOOGLE_SECRET` de l'étape 1 ; `SAV_CLE_HACHAGE`,
+   `SAV_MAILBOX`, `GOOGLE_*` et `SHOPIFY_*` = les mêmes valeurs que le passage (secrets GitHub) ; `GITHUB_JETON_DECLENCHEUR` = le jeton du
+   cron externe (`docs/application.md` §6) ; `ADRESSES_AUTORISEES` = l'équipe et Simon ; `ADRESSES_ADMIN` = Simon (et la responsable SAV
+   si Simon le décide). Preuve : connexion Google réussie, tableau de bord lu sur la base Neon, page `/modeles` lisible (fichiers tracés).
+3. **Envoi de test d'un message manuel** (écriture externe : accord de Simon). Simon écrit au SAV depuis sa propre adresse ; au passage
+   suivant le fil a un dossier ; Simon (admin) ouvre « Envoi manuel » dans `/reglages`, répond depuis le dossier, et lit la réponse dans sa
+   propre boîte. Preuve : ligne `envois_manuels` `envoye`, message reçu dans le bon fil, brouillon marqué supprimé.
+4. **Ouverture de l'envoi automatique, flux par flux** (accord de Simon). Critères de mise en service du flux atteints (`docs/routage.md` §8.2,
+   fixés avant ; jeu d'or et actions en ombre) ; puis dans `/reglages` : `envoi_actif` = oui, `mode_flux_1` = envoi, `mode_cron` = envoi. Le bouton « Lancer le
+   passage maintenant » lance alors le passage dans ce mode (plus de passage d'essai qui consomme des fils).
+5. **Accord de traitement avec Brow.X** pour garder le texte des messages chiffré en base (`docs/application.md` §3). Sans lui, l'application
+   reste en « métadonnées seules » : le texte se lit dans Gmail à l'affichage.
+6. **Ménage** : supprimer la branche Neon `essai-ecriture-20261111` (destructif : accord de Simon).
+7. **Remise à Brow.X** : mode d'emploi `docs/mode-emploi.md` (livrable L3), une séance de prise en main, adresses autorisées confirmées.
+
+Horaires des passages (§5 de `docs/application.md`, tranché le 2026-11-12) : fixes, 11 h 07 et 16 h 07 les jours ouvrés, posés dans cron-job.org ;
+les changer = modifier les deux tâches du cron externe (et `jobs/veille.ts`, qui contrôle ces créneaux). Pas de créneaux réglables dans
+l'application : chaque exécution GitHub coûte des minutes, et deux passages par jour suffisent au volume (≈ 20 demandes).

@@ -370,8 +370,9 @@ composants et arbitrages : `docs/design.md`. Résumé :
 - Accès : Simon et l'équipe Brow.X, connexion Google limitée à une liste d'adresses (Simon, 2026-11-11).
 - Plafond de départ : 60 envois automatiques par passage, réglable dans l'application (Simon, 2026-11-11) : le but est de traiter 100 % des demandes (≈ 40 par jour), le plafond n'est qu'un frein d'urgence.
 - Ouvert : destinataires des alertes et du récapitulatif (cadrage, question 4) ; Simon seul pendant la construction.
-- Ouvert : horaires configurables. Un cron fréquent les jours ouvrés lit les créneaux en base ; chaque exécution consomme des minutes
-  GitHub Actions (`npm ci` compris), à vérifier sur le compte.
+- Horaires (tranché le 2026-11-12, Simon : « tu tranches ») : fixes, 11 h 07 et 16 h 07 les jours ouvrés, dans le cron externe. Pas de
+  créneaux réglables dans l'application : un cron fréquent coûterait des minutes GitHub Actions à chaque exécution (`npm ci` compris) pour
+  un volume que deux passages couvrent ; « Lancer le passage maintenant » couvre l'urgence. Changer un horaire : `docs/livrables-et-jalons.md` §6.
 
 ## 6. Déclenchement (Simon, 2026-11-11)
 
