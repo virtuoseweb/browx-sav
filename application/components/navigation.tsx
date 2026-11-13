@@ -29,6 +29,8 @@ function useFermeture(
     const dehors = (e: PointerEvent) => {
       const cible = e.target as Node;
       if (declencheur?.current?.contains(cible)) return;
+      // Panneau de l'agent (lot P1, rendu en portail hors du cadre) : un clic dedans ne ferme pas la recherche du téléphone qui l'a ouvert.
+      if (cible instanceof Element && cible.closest('[data-panneau-agent]') !== null) return;
       if (cadre.current && !cadre.current.contains(cible)) fermer(false);
     };
     document.addEventListener('keydown', echap);

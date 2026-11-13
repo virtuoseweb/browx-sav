@@ -32,8 +32,8 @@ import type { CodeOutil, IssueAgent, ModeleAgent, PorteeAgent } from '../../stor
 import { decisions, dossiers, dossiersFils, enquetes, etatsFuturlog, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
 import { SEGMENTS } from '../../connectors/shopify.ts';
 import { estSurPourEquipe, texteSurPourEquipe } from './mots-equipe.ts';
-import { EXPEDITION_SHOPIFY, LIBELLES_SEGMENT } from './libelles.ts';
-import { SUJETS, transporteurEquipe } from './vocabulaire-equipe.ts';
+import { EXPEDITION_SHOPIFY } from './libelles.ts';
+import { SEGMENTS_EQUIPE, SUJETS, transporteurEquipe } from './vocabulaire-equipe.ts';
 import {
   FILS_MAX, boiteSav, lireColisImmobiles, lireCommandeShopify, lireComptesSegments, lireFils, lireVentesComparees,
 } from './lecture-directe.ts';
@@ -93,6 +93,7 @@ export interface Lu {
   luLe: Date | null;
   donnees: unknown; // ce que voit le modèle (codes, nombres, ou texte délimité pour les e-mails)
   lignes: string[]; // ce que voit l'équipe : écrit par le code, au vocabulaire de l'équipe
+  total?: number; // nombre réel compté par l'outil quand ses lignes sont plafonnées (colis : 20 n° au plus) ; absent : le nombre de lignes
 }
 
 export interface Outil {
@@ -104,7 +105,7 @@ export interface Outil {
 // ---------- actions : liste fermée de pages de l'application ----------
 
 export const ACTIONS_DEMANDE = ['voir_commande'] as const;
-export const ACTIONS_BOUTIQUE = ['voir_a_traiter', 'voir_chiffres', 'voir_clientes', 'voir_demandes'] as const;
+export const ACTIONS_BOUTIQUE = ['voir_a_traiter', 'voir_chiffres', 'voir_clientes', 'voir_demandes', 'voir_colis'] as const;
 const TOUTES_ACTIONS = [...ACTIONS_DEMANDE, ...ACTIONS_BOUTIQUE] as const;
 type CodeAction = (typeof TOUTES_ACTIONS)[number];
 
@@ -120,6 +121,8 @@ function action(code: CodeAction, ctx: { commande: string | null }): ActionAgent
     case 'voir_chiffres': return { libelle: 'Voir mes chiffres', href: '/business' };
     case 'voir_clientes': return { libelle: 'Voir les clientes', href: '/clients' };
     case 'voir_demandes': return { libelle: 'Voir les demandes', href: '/dossiers' };
+    // Lot P1 : pas encore de page « colis » ; les colis immobiles sont listés sur Aujourd'hui (repère `#colis`, components/aujourdhui.tsx).
+    case 'voir_colis': return { libelle: 'Voir les colis', href: '/#colis' };
   }
 }
 
@@ -324,20 +327,21 @@ export function outilsBoutique(c: ContexteBoutique): Outil[] {
         return {
           source: 'futurlog', luLe: v.derniereObservation,
           donnees: { nombre: v.nombre, seuil_jours: v.seuilJours, en_route: v.enRoute, jours_max: v.joursMax, commandes: v.commandes, partiel: v.partiel },
-          lignes: v.commandes.map((n) => `Commande ${n}`),
+          lignes: v.commandes.map((n) => `Commande ${n}`), total: v.nombre,
         };
       },
     },
     {
       code: 'segments',
-      description: 'Nombre de clientes de chaque groupe Shopify (acheteurs, fidèles, grands comptes, à risque, nouveaux, pros).',
+      description: 'Nombre de clientes de chaque groupe Shopify (toutes, fidèles, grands comptes, à relancer, nouvelles, pros).',
       async lire(ms) {
         const r = await lireComptesSegments(c.env, SEGMENTS, o(ms));
         if (r.etat !== 'ok') return luIndisponible('shopify', 'Shopify');
         const comptes = SEGMENTS.map((s) => ({ segment: s, clientes: r.valeur[s] ?? null }));
         return {
           source: 'shopify', luLe: c.maintenant, donnees: comptes,
-          lignes: comptes.map((x) => `${LIBELLES_SEGMENT[x.segment]?.titre ?? 'Groupe'} : ${x.clientes ?? '?'} clientes`),
+          // Titres de la page Clientes (« À relancer »), nombre illisible dit en mots.
+          lignes: comptes.map((x) => `${SEGMENTS_EQUIPE[x.segment]?.titre ?? 'Groupe'} : ${x.clientes === null ? 'nombre illisible' : `${x.clientes} cliente${x.clientes > 1 ? 's' : ''}`}`),
         };
       },
     },
@@ -510,7 +514,9 @@ export interface Bornes {
 }
 
 // Page qui liste tout ce que compte l'outil cité ; absente : pas de lien « Voir les N ».
-const VOIR_TOUT: Partial<Record<Outil['code'], string>> = { segments: '/clients', ventes: '/business', comptes_decisions: '/dossiers' };
+const VOIR_TOUT: Partial<Record<Outil['code'], string>> = {
+  segments: '/clients', ventes: '/business', comptes_decisions: '/dossiers', colis_immobiles: '/#colis',
+};
 
 // Lecture bornée par le temps restant, même si l'outil ignore son délai.
 async function lireAvant(outil: Outil, ms: number): Promise<Lu> {
@@ -663,13 +669,16 @@ function rendre(
   const cite = f.lignes_de === null ? null : resultats.get(f.lignes_de) ?? null;
   const lu = cite?.lu ?? null;
   const lignes = lu === null ? [] : lu.lignes.filter((l) => estSurPourEquipe(l));
-  const autres = Math.max(0, lignes.length - LIGNES_MAX);
+  const montrees = lignes.slice(0, LIGNES_MAX);
+  // Le total vient de l'outil (sa liste peut être plafonnée) ; jamais moins que les lignes lues.
+  const total = Math.max(lignes.length, lu?.total ?? 0);
+  const autres = total - montrees.length;
   const page = cite === null ? undefined : VOIR_TOUT[cite.code];
   return {
     phrase: f.phrase.normalize('NFKC').trim(),
-    lignes: lignes.slice(0, LIGNES_MAX),
+    lignes: montrees,
     autres,
-    voirTout: autres > 0 && page !== undefined ? { libelle: `Voir les ${lignes.length}`, href: page } : null,
+    voirTout: autres > 0 && page !== undefined ? { libelle: `Voir les ${total}`, href: page } : null,
     source: lu === null ? null : LIBELLE_SOURCE[lu.source],
     luLe: lu?.luLe?.toISOString() ?? null,
     action: f.action === null ? null : action(f.action as CodeAction, p),
