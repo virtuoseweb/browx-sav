@@ -18,7 +18,7 @@ import { empreinteConfiguration } from './modeles.ts';
 import type { Base } from './db.ts';
 import {
   CLE_OMBRE, ESPACEMENT_ESSAIS_H, ESSAIS_OMBRE_MAX, deverrouillerOmbre, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, noterEssais,
-  requeteAbandonsOmbre, requeteCiblesOmbre, requeteComptesOmbre, requeteRoutesOmbre, tableOmbrePresente, verrouillerOmbre,
+  requeteAbandonsOmbre, requeteCiblesOmbre, requeteComptesOmbre, requeteConcordance, requeteRoutesOmbre, tableOmbrePresente, verrouillerOmbre,
 } from './ombre-humain.ts';
 import type { LigneOmbre } from './ombre-humain.ts';
 import * as s from './schema.ts';
@@ -132,6 +132,9 @@ describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
     assert.equal(sortiePermise(join(tmpdir(), 'mesure.md')), true);
     assert.equal(sortiePermise(join(RACINE_DEPOT, 'data', 'mesure.md')), true);
     assert.equal(sortiePermise(join(RACINE_DEPOT, 'docs', 'mesure.md')), false);
+    assert.equal(sortiePermise(join(RACINE_DEPOT, '..x.md')), false, 'nom qui commence par « .. », dans le dépôt');
+    assert.equal(sortiePermise(join(RACINE_DEPOT.toUpperCase(), 'docs', 'mesure.md')), false, 'casse différente, même dossier sur APFS');
+    assert.equal(sortiePermise(join(RACINE_DEPOT, '..', 'voisin.md')), true);
     assert.equal(sortiePermise(join(RACINE_DEPOT, 'mesure.md')), false);
   });
 });
@@ -174,6 +177,25 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
       await base.db.insert(s.parametres).values({ cle: CLE_OMBRE, valeur: v });
       assert.equal(await lireInterrupteurOmbre(base.db), attendu, v);
     }
+  });
+
+  it('requeteConcordance : une ligne par ligne d\'ombre, treize champs de codes et d\'identifiants (ni flux, ni texte), plus anciennes d\'abord, lecture seule', async () => {
+    const a = await decision('A', 'a1', { le: ilYa(30) });
+    const b = await decision('B', 'b1', { le: ilYa(29), route: 'modele_brow_x' });
+    await ecrireOmbre(base.db, ligne(b, 'B', { intentionA: 'livre_non_recu', intentionB: 'livre_non_recu', reponseEquipeGmailId: 'rep-b', memeMessage: false, source: 'rattrapage' }));
+    await ecrireOmbre(base.db, ligne(a, 'A', { route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif: 'fil_humain', flux: null, sansClassifieur: true }));
+    const avant = await base.sql`select (select count(*) from routes_ombre) as r, (select count(*) from decisions) as d, (select count(*) from essais_ombre) as e, (select count(*) from passages) as p`;
+    const lues = await requeteConcordance(base.db);
+    assert.deepEqual(lues.map((x) => x.decisionId), [b, a], 'ordre de calcul puis identifiant');
+    assert.deepEqual(Object.keys(lues[0]!).sort(), [
+      'codeMessage', 'decisionId', 'filId', 'intentionA', 'intentionB', 'memeMessage', 'messageGmail', 'motif', 'reponseEquipeGmailId', 'route', 'sansClassifieur', 'source', 'versionOmbre',
+    ]);
+    assert.deepEqual(lues[0], {
+      decisionId: b, filId: 'B', messageGmail: 'B-1', memeMessage: false, route: 'modele_brow_x', codeMessage: 'T6', motif: 'modele', intentionA: 'livre_non_recu',
+      intentionB: 'livre_non_recu', sansClassifieur: false, reponseEquipeGmailId: 'rep-b', source: 'rattrapage', versionOmbre: 'routeur-ombre',
+    });
+    assert.deepEqual([lues[1]!.motif, lues[1]!.codeMessage, lues[1]!.sansClassifieur, lues[1]!.reponseEquipeGmailId], ['fil_humain', null, true, null]);
+    assert.deepEqual(await base.sql`select (select count(*) from routes_ombre) as r, (select count(*) from decisions) as d, (select count(*) from essais_ombre) as e, (select count(*) from passages) as p`, avant);
   });
 
   it('i. cibles : première décision du routeur du fil, fil_humain, réelle, récente, sans ligne ; ni exécuteur, ni rejeu, ni relance ; plus anciennes d\'abord, limite', async () => {

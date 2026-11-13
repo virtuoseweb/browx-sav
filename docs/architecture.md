@@ -327,6 +327,16 @@ l'écrit dans `routes_ombre` (`store/schema-ombre.ts`, hors de la version du rou
   `_sortie`, échecs compris), valorisés par `coutDesComptes` (eval/classify-run.ts, tarifs officiels) ; les passages d'avant ne
   portent que le total A+B (`tokens_entree`, `tokens_sortie`).
 
+- Juge de concordance (`core/juge-concordance.ts`, `scripts/juge-concordance.ts`) : `node --env-file=.env scripts/juge-concordance.ts --sortie data/juge.md [--max 60]`
+  (`--max` plafonne les requêtes envoyées à Claude, réessais compris, au plus 100 ; lecture seule de la base et de Gmail, aucune écriture ni migration). Pour chaque ligne d'ombre dont l'équipe a répondu, un
+  appel Sonnet 5.5 lit la vraie réponse de l'équipe et dit quel processus elle a exécuté (liste fermée) et quel besoin elle a traité ; la comparaison
+  avec la route de l'ombre se fait en code (`comparer`). Le juge est aveugle : ni la route, ni le motif, ni le code de modèle, ni A et B, ni le flux
+  n'entrent dans son prompt (test sur les paramètres envoyés). Exclus : fils déjà humains avant la demande (motif `fil_humain`) et lignes sans réponse
+  de l'équipe lisible ; les lignes `meme_message` faux restent, marquées. Un désaccord est une divergence possible, à trancher par Brow.X, jamais
+  une faute affirmée ; ce n'est pas un critère de mise en service. Limites : un seul tirage d'un modèle, aucune mesure de sa justesse (les
+  indices team-label et message Futurlog ne la remplacent pas), un code de modèle sans processus attendu connu est non comparable (T2 admet enquête ou suivi, T6 précision ou livré non reçu : à confirmer par Brow.X ; les tickets F* ne sont pas stockés par la route d'ombre),
+  le coût du juge est compté à part de celui du routeur.
+
 Ne mesure pas : la divergence grave (jugement humain de Brow.X), l'état avant la réponse de l'équipe (Gmail, Futurlog et Shopify lus au
 moment du calcul : quelques minutes après le passage pour la chaîne, plus tard pour une retentative, l'arriéré ou le rattrapage), R4 et
 R11 f, l'envoi, la variance de A et B (un seul tirage).

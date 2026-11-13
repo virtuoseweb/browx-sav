@@ -47,9 +47,10 @@ export interface Abandon {
 }
 
 // Sortie permise : hors du dépôt, ou sous data/ (ignoré par git).
+// Comparaison sans casse (APFS l'ignore) ; « .. » seul ou suivi d'un séparateur, jamais un nom qui commence par « .. » (« ..x.md »).
 export function sortiePermise(chemin: string): boolean {
-  const r = relative(RACINE_DEPOT, resolve(chemin));
-  return r.startsWith('..') || isAbsolute(r) || r.startsWith(`data${sep}`);
+  const r = relative(RACINE_DEPOT.toLowerCase(), resolve(chemin).toLowerCase());
+  return r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r) || r.startsWith(`data${sep}`);
 }
 
 const groupe = (l: LigneMesure): string => (l.route === 'flux_1_A2' ? 'flux_1_A2 (écriture externe)' : l.flux ?? 'sans_flux');

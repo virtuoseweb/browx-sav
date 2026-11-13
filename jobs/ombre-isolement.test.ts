@@ -66,7 +66,7 @@ describe('route d\'ombre : isolement', () => {
   // Compensation de la garde IA-5 (core/proposition-isolement.test.ts) : l'ombre appelle le passage en bibliothèque, sans `enquetes` (test g de
   // jobs/ombre-humain.test.ts). Hors de jobs/passage.ts, son graphe d'imports d'exécution n'atteint ni le proposeur ni sa table.
   it('graphe d\'imports de l\'ombre, arrêté à jobs/passage.ts : jamais core/proposition.ts ni store/propositions.ts', () => {
-    const graphe = grapheSansPassage(['jobs/ombre-humain.ts', 'store/ombre-humain.ts', 'store/schema-ombre.ts', 'scripts/mesure-ombre.ts']);
+    const graphe = grapheSansPassage(['jobs/ombre-humain.ts', 'store/ombre-humain.ts', 'store/schema-ombre.ts', 'scripts/mesure-ombre.ts', 'scripts/juge-concordance.ts']);
     assert.ok(graphe.has('jobs/passage.ts') && graphe.has('store/db.ts'), 'graphe réel');
     for (const c of ['core/proposition.ts', 'store/propositions.ts']) assert.ok(!graphe.has(c), `${c} atteint : ${graphe.get(c)?.join(' → ')}`);
   });

@@ -1,5 +1,5 @@
 // Route d'ombre « première lecture » : seul module d'accès aux tables routes_ombre et essais_ombre (store/schema-ombre.ts), avec jobs/ombre-humain.ts (calcul) et
-// scripts/mesure-ombre.ts (lecture). Ni l'application, ni jobs/actions.ts, ni le disjoncteur, ni le canvas ne l'importent (garde de source,
+// scripts/mesure-ombre.ts (lecture) ; scripts/juge-concordance.ts ne lit que par requeteConcordance. Ni l'application, ni jobs/actions.ts, ni le disjoncteur, ni le canvas ne l'importent (garde de source,
 // jobs/ombre-isolement.test.ts). Interrupteur `ombre_humain_active` : 'oui' exact ouvre, toute autre valeur ou l'absence coupe ; il n'est pas
 // réglable depuis l'application (absent de CLES_REGLABLES), seule l'administration le pose en base.
 import { and, asc, eq, gt, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
@@ -112,6 +112,16 @@ export function requeteRoutesOmbre(db: Lecture) {
     versionOmbre: routesOmbre.versionOmbre, decideLe: decisions.decideLe, calculeLe: routesOmbre.calculeLe,
   }).from(routesOmbre).innerJoin(decisions, eq(decisions.id, routesOmbre.decisionId))
     .orderBy(asc(routesOmbre.calculeLe), asc(routesOmbre.decisionId));
+}
+
+// Lecture pour scripts/juge-concordance.ts : codes et identifiants seulement (jamais un texte), sans le flux ; plus anciennes d'abord.
+export function requeteConcordance(db: Lecture) {
+  return db.select({
+    decisionId: routesOmbre.decisionId, filId: routesOmbre.filId, messageGmail: routesOmbre.messageGmail, memeMessage: routesOmbre.memeMessage,
+    route: routesOmbre.route, codeMessage: routesOmbre.codeMessage, motif: routesOmbre.motif, intentionA: routesOmbre.intentionA,
+    intentionB: routesOmbre.intentionB, sansClassifieur: routesOmbre.sansClassifieur, reponseEquipeGmailId: routesOmbre.reponseEquipeGmailId,
+    source: routesOmbre.source, versionOmbre: routesOmbre.versionOmbre,
+  }).from(routesOmbre).orderBy(asc(routesOmbre.calculeLe), asc(routesOmbre.decisionId));
 }
 
 // Cibles perdues, tentées sans ligne d'ombre : ESSAIS_OMBRE_MAX tentatives, ou décision sortie de la fenêtre de la chaîne avant (l'espacement de

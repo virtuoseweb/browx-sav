@@ -1,0 +1,283 @@
+// Script du juge de concordance (scripts/juge-concordance.ts) : le vrai juger() et le vrai evaluer() sur des fils synthétiques ; seuls Gmail et le client
+// Claude sont des doublures (le client capture les paramètres envoyés). Aucun réseau, aucune base.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
+import Anthropic from '@anthropic-ai/sdk';
+import { juger } from '../core/juge-concordance.ts';
+import { costUsd } from '../eval/classify-run.ts';
+import { parseTemplate } from '../eval/team-label.ts';
+import { RACINE_DEPOT } from './mesure-ombre.ts';
+import { EN_TETE, MAX_DEFAUT, evaluer, lancerJuge, lireMax, rapportJuge } from './juge-concordance.ts';
+import type { DepsJuge, LigneConcordance } from './juge-concordance.ts';
+
+const BOITE = 'sav@browx.example';
+const CLIENTE = 'cliente@exemple.test';
+const PHRASE_CLIENTE = 'zébu quantique violet';
+const PHRASE_EQUIPE = 'narval cryogénique orange';
+
+const msg = (id: string, de: string, date: string, texte: string): MessageGmail => ({
+  id, labelIds: [], date: Date.parse(date), entetes: {}, de: { nom: 'Nom Test', adresse: de }, repondreA: null, a: [], objet: `Objet ${PHRASE_CLIENTE}`, texte, piecesJointes: false,
+});
+// Fil client puis réponse de l'équipe (la demande, coupée avant la réponse, est l'unité lue par le passage).
+const fil = (id: string, reponse = `Bonjour, ${PHRASE_EQUIPE}. Cordialement.`): FilGmail => ({
+  id, messages: [msg(`${id}-c`, CLIENTE, '2026-11-10T07:00:00Z', `Bonjour, ${PHRASE_CLIENTE}, mon colis.`), msg(`${id}-e`, BOITE, '2026-11-10T08:00:00Z', reponse)],
+});
+const ligne = (id: number, p: Partial<LigneConcordance> = {}): LigneConcordance => ({
+  decisionId: id, filId: `fil${id}`, messageGmail: `fil${id}-c`, memeMessage: true, route: 'exception', codeMessage: null, motif: 'intention_autre_sav_sans_flux',
+  intentionA: 'livre_non_recu', intentionB: 'livre_non_recu', sansClassifieur: false, reponseEquipeGmailId: `fil${id}-e`, source: 'chaine', versionOmbre: 'v-ombre', ...p,
+});
+
+const USAGE = { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000 };
+function clientFaux(fiches: object[]) {
+  const params: any[] = [];
+  return { params, messages: { create: async (p: any) => {
+    params.push(p);
+    return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(fiches[Math.min(params.length - 1, fiches.length - 1)]) }], usage: USAGE };
+  } } };
+}
+const fiche = (processus: string, intention_traitee: string, confiance = 'haute') => ({ processus, intention_traitee, confiance });
+const MODELES = parseTemplate('client-colisee-en-attente.fr.md', '```\nVotre colis est actuellement en cours acheminement chez le transporteur nous revenons vers vous\n```');
+
+function deps(lignes: LigneConcordance[], fils: Record<string, FilGmail>, claude: ReturnType<typeof clientFaux>, lus: string[] = []): DepsJuge {
+  return {
+    boite: BOITE, modeles: MODELES, lignes: async () => lignes,
+    lireFil: async (id) => { lus.push(id); const f = fils[id]; if (!f) throw new Error(`secret ${PHRASE_EQUIPE}`); return f; },
+    juger: (entree) => juger(claude, entree),
+  };
+}
+
+describe('juge de concordance : exclusions et verdicts', () => {
+  it('exclut fil_humain et sans réponse (id nul ou absent du fil, sans appel) ; garde meme_message faux ; verdict en code', async () => {
+    const lus: string[] = [];
+    const claude = clientFaux([fiche('livre_non_recu_procedure', 'livre_non_recu'), fiche('suivi_info', 'suivi_colis'), fiche('livre_non_recu_procedure', 'livre_non_recu')]);
+    const lignes = [
+      ligne(1), // exception, même intention, flux existant
+      ligne(2, { route: 'modele_brow_x', codeMessage: 'T9', intentionA: 'suivi_colis', intentionB: 'suivi_colis' }), // T9 attendu demande_precision, juge suivi_info
+      ligne(3, { motif: 'fil_humain' }),
+      ligne(4, { reponseEquipeGmailId: null }),
+      ligne(5, { reponseEquipeGmailId: 'absent' }),
+      ligne(6, { memeMessage: false, route: 'modele_brow_x', codeMessage: 'T6' }),
+      ligne(7, { sansClassifieur: true, intentionA: null, intentionB: null }),
+    ];
+    const fils = Object.fromEntries([1, 2, 5, 6, 7].map((i) => [`fil${i}`, fil(`fil${i}`)]));
+    const b = await evaluer(deps(lignes, fils, claude, lus), { max: 60 });
+    assert.equal(b.lues, 7);
+    assert.equal(b.exclues.fil_ouvert_par_equipe, 1);
+    assert.equal(b.exclues.sans_reponse_equipe, 2);
+    assert.ok(!lus.includes('fil3') && !lus.includes('fil4'), 'ni Gmail ni juge pour une ligne exclue d\'avance');
+    assert.equal(b.appels, 4);
+    assert.deepEqual(b.jugees.map((x) => [x.ligne.decisionId, x.verdict, x.fluxExistant]), [
+      [1, 'meme_intention', true], [2, 'processus_different', null], [6, 'meme_processus', null], [7, 'non_comparable_sans_classifieur', null],
+    ]);
+    assert.equal(b.jugees.find((x) => x.ligne.decisionId === 6)!.ligne.memeMessage, false, 'gardée');
+    const r = rapportJuge(b);
+    assert.match(r, /\| chaine \| fil6 \| non \| modele_brow_x \| T6 \|/, 'marquée dans la table');
+    assert.match(r, /- décision 1, fil fil1,/, 'exception avec flux existant listée');
+  });
+
+  it('--max respecté : au plus N appels, la suite comptée hors_max, aucune lecture de fil au-delà', async () => {
+    const lus: string[] = [];
+    const lignes = [1, 2, 3, 4, 5].map((i) => ligne(i));
+    const fils = Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`fil${i}`, fil(`fil${i}`)]));
+    const claude = clientFaux([fiche('suivi_info', 'livre_non_recu')]);
+    const b = await evaluer(deps(lignes, fils, claude, lus), { max: 2 });
+    assert.equal(claude.params.length, 2);
+    assert.equal(b.appels, 2);
+    assert.equal(b.exclues.hors_max, 3);
+    assert.deepEqual(lus, ['fil1', 'fil2']);
+    assert.equal(lireMax([]), MAX_DEFAUT);
+    assert.equal(lireMax(['--max', '100']), 100);
+    assert.throws(() => lireMax(['--max', '101']), /refusé au-delà de 100/);
+    assert.throws(() => lireMax(['--max', 'x']), /entier positif/);
+  });
+
+  it('un fil illisible ou une demande introuvable est exclu sans appel ; la cause (qui citerait le fil) n\'est pas gardée', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'suivi_colis')]);
+    const seulEquipe: FilGmail = { id: 'fil2', messages: [msg('fil2-e', BOITE, '2026-11-10T08:00:00Z', 'Bonjour')] };
+    const b = await evaluer(deps([ligne(1), ligne(2, { reponseEquipeGmailId: 'fil2-e' })], { fil2: seulEquipe }, claude), { max: 5 });
+    assert.equal(b.exclues.fil_illisible, 1);
+    assert.equal(b.exclues.demande_introuvable, 1);
+    assert.equal(claude.params.length, 0);
+    assert.ok(!rapportJuge(b).includes(PHRASE_EQUIPE));
+  });
+
+  it('une erreur fatale (vraie AuthenticationError) arrête les appels suivants ; échec compté, usage additionné, verdict non comparable ; rc 1 par lancerJuge', async () => {
+    let appels = 0;
+    const fatale = { messages: { create: async () => { appels++; throw new Anthropic.AuthenticationError(401, {}, 'x', new Headers()); } } };
+    const mk = () => ({ ...deps([1, 2, 3].map((i) => ligne(i)), Object.fromEntries([1, 2, 3].map((i) => [`fil${i}`, fil(`fil${i}`)])), clientFaux([])), juger: (e: any, o?: any) => juger(fatale as any, e, o) });
+    const b = await evaluer(mk(), { max: 10 });
+    assert.equal(appels, 1, 'un seul appel, les suivants évités');
+    assert.equal(b.fatale, true);
+    assert.equal(b.echecs, 1);
+    assert.equal(b.exclues.arret_erreur_fatale, 2);
+    assert.equal(b.jugees.length, 1);
+    assert.equal(b.jugees[0]!.verdict, 'non_comparable_juge');
+    assert.equal(b.jugees[0]!.juge, null);
+    appels = 0;
+    const dossier = mkdtempSync(join(tmpdir(), 'juge-fatale-'));
+    try {
+      const journal: string[] = [];
+      const env = { DATABASE_URL: 'x', ANTHROPIC_API_KEY: 'x', GOOGLE_REFRESH_TOKEN: 'x', GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SAV_MAILBOX: BOITE };
+      const rc = await lancerJuge(['--sortie', join(dossier, 'r.md')], env, { ecrire: (c, t) => writeFileSync(c, t), journal: (l) => journal.push(l) }, async () => ({ deps: mk(), fermer: async () => {} }));
+      assert.equal(rc, 1);
+      assert.equal(appels, 1);
+    } finally { rmSync(dossier, { recursive: true, force: true }); }
+  });
+
+  it('--max plafonne les requêtes envoyées, réessais compris : un 429 persistant ne dépasse jamais N requêtes', async () => {
+    let requetes = 0;
+    const limite = { messages: { create: async () => { requetes++; throw new Anthropic.RateLimitError(429, {}, 'x', new Headers()); } } };
+    const lignes = [1, 2, 3].map((i) => ligne(i));
+    const fils = Object.fromEntries([1, 2, 3].map((i) => [`fil${i}`, fil(`fil${i}`)]));
+    const d = { ...deps(lignes, fils, clientFaux([])), juger: (e: any, o?: any) => juger(limite as any, e, { ...o, baseDelayMs: 0, sleep: async () => {} }) };
+    const b = await evaluer(d, { max: 2 });
+    assert.equal(requetes, 2, 'au plus N requêtes');
+    assert.equal(b.requetes, 2);
+    assert.ok(b.exclues.hors_max >= 1);
+    assert.match(rapportJuge(b), /2 requête\(s\) envoyée\(s\)/);
+  });
+
+  it('sélection des messages : la demande exclut la relance postérieure, la réponse exclut l\'historique cité, l\'identifiant visé est celui jugé', async () => {
+    const DEMANDE = 'okapi mauve initial';
+    const RELANCE = 'tapir citron relance';
+    const CITE = 'lynx rouillé cité';
+    const REP1 = 'phoque ambre premier';
+    const REP2 = 'morse indigo second';
+    const f: FilGmail = { id: 'filS', messages: [
+      msg('filS-c1', CLIENTE, '2026-11-10T07:00:00Z', `Bonjour, ${DEMANDE}.`),
+      msg('filS-e1', BOITE, '2026-11-10T08:00:00Z', `Bonjour, ${REP1}.\n\nLe 10/11/2026 à 07:00, Nom Test a écrit :\n> Bonjour, ${CITE}.\n> Merci`),
+      msg('filS-c2', CLIENTE, '2026-11-11T07:00:00Z', `Toujours rien, ${RELANCE}.`),
+      msg('filS-e2', BOITE, '2026-11-11T08:00:00Z', `Bonjour, ${REP2}.`),
+    ] };
+    const un = async (l: LigneConcordance) => {
+      const claude = clientFaux([fiche('suivi_info', 'livre_non_recu')]);
+      await evaluer(deps([l], { filS: f }, claude), { max: 5 });
+      assert.equal(claude.params.length, 1);
+      return JSON.stringify(claude.params[0].messages);
+    };
+    const base = { filId: 'filS', messageGmail: 'filS-c1' };
+    const p1 = await un(ligne(1, { ...base, memeMessage: false, reponseEquipeGmailId: 'filS-e1' }));
+    assert.ok(p1.includes(DEMANDE) && p1.includes(REP1));
+    assert.ok(!p1.includes(RELANCE), 'la relance postérieure à la réponse n\'est pas la demande');
+    assert.ok(!p1.includes(CITE), 'l\'historique cité n\'est pas la réponse de l\'équipe');
+    assert.ok(!p1.includes(REP2));
+    const p2 = await un(ligne(2, { ...base, reponseEquipeGmailId: 'filS-e2' }));
+    assert.ok(p2.includes(REP2), 'l\'identifiant visé est celui jugé');
+    assert.ok(!p2.includes(REP1) || p2.includes(REP2));
+    assert.ok(!p2.includes('<reponse_equipe>\nBonjour, ' + REP1), 'pas la première réponse de l\'équipe comme réponse');
+  });
+
+  it('indices déterministes : team-label (famille reconnue contre l\'intention traitée) et message Futurlog après la demande', async () => {
+    const f = fil('fil1', 'Votre colis est actuellement en cours acheminement chez le transporteur nous revenons vers vous');
+    f.messages.push({ ...msg('fil1-f', 'ticket@futurlog.zendesk.com', '2026-11-10T09:00:00Z', 'x'), entetes: {} });
+    const b = await evaluer(deps([ligne(1, { intentionA: 'suivi_colis', intentionB: 'suivi_colis' })], { fil1: f }, clientFaux([fiche('suivi_info', 'suivi_colis')])), { max: 5 });
+    assert.equal(b.jugees[0]!.indiceEquipe, 'colisee-en-attente');
+    assert.equal(b.jugees[0]!.indiceFuturlog, true);
+    const r = rapportJuge(b);
+    assert.match(r, /team-label .*: 1 accord\(s\) sur 1 ligne\(s\) comparable\(s\)/);
+    assert.match(r, /Futurlog .*: 0 accord\(s\) sur 1 ligne\(s\) comparable\(s\)/, 'juge suivi_info, Futurlog présent : désaccord');
+  });
+});
+
+describe('juge de concordance : aveuglement par le chemin réel', () => {
+  const lignesA = [ligne(1, { route: 'MODELE_ROUTE_QZ', codeMessage: 'T9', motif: 'MOTIF_QZ', intentionA: 'facture', intentionB: 'facture', versionOmbre: 'VERSION_QZ', source: 'SOURCE_QZ' })];
+  const lignesB = [ligne(1, { route: 'exception', codeMessage: null, motif: 'AUTRE_MOTIF', intentionA: 'point_relais', intentionB: 'point_relais', versionOmbre: 'v', source: 'chaine' })];
+
+  it('aucune valeur de la ligne n\'apparaît dans les paramètres, et deux lignes aux métadonnées différentes donnent des paramètres identiques', async () => {
+    const lancer = async (lignes: LigneConcordance[]) => {
+      const claude = clientFaux([fiche('autre', 'autre_sav')]);
+      await evaluer(deps(lignes, { fil1: fil('fil1') }, claude), { max: 5 });
+      assert.equal(claude.params.length, 1);
+      return JSON.stringify(claude.params);
+    };
+    const a = await lancer(lignesA);
+    for (const mot of ['MODELE_ROUTE_QZ', 'MOTIF_QZ', 'VERSION_QZ', 'SOURCE_QZ', 'T9', 'AUTRE_MOTIF', 'fil1-c', 'decisionId']) assert.ok(!a.includes(mot), mot);
+    assert.equal(a, await lancer(lignesB));
+    assert.ok(a.includes(PHRASE_EQUIPE) && a.includes(PHRASE_CLIENTE), 'les deux textes sont bien envoyés');
+  });
+});
+
+describe('juge de concordance : rapport', () => {
+  it('aucune phrase des fixtures (cliente, équipe) ni adresse dans le fichier, ni dans stdout ; coût calculé ; en-tête fixe', async () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'juge-'));
+    try {
+      const sortie = join(dossier, 'rapport.md');
+      const journal: string[] = [];
+      const lignes = [1, 2, 3].map((i) => ligne(i));
+      const claude = clientFaux([fiche('suivi_info', 'livre_non_recu'), fiche('indeterminable', 'indeterminable', 'basse'), fiche('livre_non_recu_procedure', 'livre_non_recu')]);
+      const d = deps(lignes, Object.fromEntries([1, 2, 3].map((i) => [`fil${i}`, fil(`fil${i}`)])), claude);
+      const env = Object.fromEntries(['DATABASE_URL', 'ANTHROPIC_API_KEY', 'GOOGLE_REFRESH_TOKEN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SAV_MAILBOX'].map((k) => [k, 'valeur-secrete-QZ']));
+      const rc = await lancerJuge(['--sortie', sortie, '--max', '10'], env, { ecrire: (c, t) => writeFileSync(c, t), journal: (l) => journal.push(l) }, async () => ({ deps: d, fermer: async () => {} }));
+      assert.equal(rc, 0);
+      const r = readFileSync(sortie, 'utf8');
+      for (const interdit of [PHRASE_CLIENTE, PHRASE_EQUIPE, 'Bonjour', CLIENTE, BOITE, 'valeur-secrete-QZ', '@']) {
+        assert.ok(!r.includes(interdit), `fichier : ${interdit}`);
+        assert.ok(!journal.join('\n').includes(interdit), `stdout : ${interdit}`);
+      }
+      assert.ok(r.includes(EN_TETE));
+      assert.ok(r.startsWith(`# Concordance de la route d'ombre selon le juge\n\n${EN_TETE}`));
+      const attendu = costUsd('claude-sonnet-5-5', { inputTokens: 3000, outputTokens: 300, cacheCreationTokens: 6000, cacheReadTokens: 9000 });
+      assert.match(r, new RegExp(`\\| 3000 \\| 6000 \\| 9000 \\| 300 \\| ${attendu.toFixed(4)} \\|`));
+      assert.match(r, /3 ligne\(s\) jugée\(s\), 3 requête\(s\)/);
+      assert.match(r, /taux d'indéterminable .*: 1 sur 3 \(33\.3 %\)/);
+      assert.match(r, /- meme_intention : 2/);
+      assert.match(r, /- non_comparable_juge : 1/);
+      assert.match(journal[0]!, /^lues=3 exclues=0 jugees=3 appels=3 requetes=3 echecs=0 comparables=2$/);
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  });
+
+  it('une valeur de la base qui ressemblerait à du texte est réduite à des caractères de code dans le rapport', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'livre_non_recu')]);
+    const l = ligne(1, { motif: 'Bonjour Jean, mon adresse | 12 rue' });
+    const r = rapportJuge(await evaluer(deps([l], { fil1: fil('fil1') }, claude), { max: 5 }));
+    assert.ok(!r.includes('Bonjour Jean') && !r.includes('12 rue'));
+  });
+});
+
+describe('juge de concordance : lancement', () => {
+  const sorties = { ecrire: () => assert.fail('rien écrit'), journal: () => assert.fail('rien affiché') };
+  const jamais = async (): Promise<never> => assert.fail('aucune source ouverte');
+
+  it('sortie refusée dans le dépôt hors data/ (docs, racine), acceptée sous data/ et hors du dépôt ; refus avant toute source', async () => {
+    const env = Object.fromEntries(['DATABASE_URL', 'ANTHROPIC_API_KEY', 'GOOGLE_REFRESH_TOKEN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SAV_MAILBOX'].map((k) => [k, 'x']));
+    for (const chemin of [join(RACINE_DEPOT, 'docs', 'r.md'), join(RACINE_DEPOT, 'r.md')]) await assert.rejects(lancerJuge(['--sortie', chemin], env, sorties, jamais), /--sortie/);
+    await assert.rejects(lancerJuge([], env, sorties, jamais), /--sortie/, '--sortie obligatoire');
+    await assert.rejects(lancerJuge(['--sortie', join(tmpdir(), 'r.md'), '--max', '101'], env, sorties, jamais), /au-delà de 100/);
+    let ouvertes = 0;
+    for (const chemin of [join(RACINE_DEPOT, 'data', 'r.md'), join(tmpdir(), 'r.md')]) {
+      await lancerJuge(['--sortie', chemin], env, { ecrire: () => {}, journal: () => {} }, async () => { ouvertes++; return { deps: deps([], {}, clientFaux([])), fermer: async () => {} }; });
+    }
+    assert.equal(ouvertes, 2);
+  });
+
+  it('variables manquantes : un message qui ne liste que leurs noms, sans aucune valeur, avant toute source', async () => {
+    await assert.rejects(
+      lancerJuge(['--sortie', join(tmpdir(), 'r.md')], { DATABASE_URL: 'postgres://secret-QZ', SAV_MAILBOX: 'REMPLACER_ICI' }, sorties, jamais),
+      (e: Error) => /^variables manquantes : ANTHROPIC_API_KEY, GOOGLE_REFRESH_TOKEN, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SAV_MAILBOX$/.test(e.message) && !/secret-QZ/.test(e.message),
+    );
+  });
+
+  it('script réel en sous-processus, sans variables : sortie 1, noms seulement sur stderr, rien sur stdout, aucun fichier écrit', () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'juge-cli-'));
+    try {
+      const sortie = join(dossier, 'r.md');
+      const r = spawnSync(process.execPath, [fileURLToPath(new URL('./juge-concordance.ts', import.meta.url)), '--sortie', sortie], { env: { PATH: process.env.PATH ?? '' }, encoding: 'utf8' });
+      assert.equal(r.status, 1);
+      assert.equal(r.stdout, '');
+      assert.match(r.stderr, /^Erreur : variables manquantes : DATABASE_URL, ANTHROPIC_API_KEY, GOOGLE_REFRESH_TOKEN, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, SAV_MAILBOX\n$/);
+      const dedans = spawnSync(process.execPath, [fileURLToPath(new URL('./juge-concordance.ts', import.meta.url)), '--sortie', join(RACINE_DEPOT, 'docs', 'r.md')], { env: { PATH: process.env.PATH ?? '' }, encoding: 'utf8' });
+      assert.equal(dedans.status, 1);
+      assert.match(dedans.stderr, /--sortie <chemin> exigé/);
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  });
+});

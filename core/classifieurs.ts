@@ -72,7 +72,8 @@ function construireSchema(ordre: readonly Intention[]) {
 type SchemaClassifieur = ReturnType<typeof construireSchema>;
 
 // Une ligne par intention (le détail est dans core/intents.ts et docs/routage.md §3), deux formulations.
-const DEFINITIONS: Record<Intention, { a: string; b: string }> = {
+// Exporté pour le juge de concordance (core/juge-concordance.ts) : même vocabulaire que le routeur, texte fixe sans donnée de ligne.
+export const DEFINITIONS: Record<Intention, { a: string; b: string }> = {
   suivi_colis: {
     a: "demande où en est la commande ou le colis, sans dire qu'il est livré",
     b: "veut des nouvelles d'un envoi en cours, en retard ou immobile",

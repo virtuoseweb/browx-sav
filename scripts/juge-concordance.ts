@@ -1,0 +1,271 @@
+// Juge de concordance (core/juge-concordance.ts ; docs/architecture.md « Route d'ombre fil_humain »).
+// `node --env-file=.env scripts/juge-concordance.ts --sortie <chemin> [--max N]` : pour chaque ligne de la route d'ombre, lit la vraie réponse de
+// l'équipe dans Gmail, demande à Claude (juge aveugle) quel processus l'équipe a exécuté, puis compare EN CODE avec la route simulée.
+// Lecture seule : base (une requête de lecture), Gmail (lecture), aucune écriture ni migration. Un seul fichier Markdown, hors du dépôt ou sous data/ ;
+// codes et identifiants Gmail seulement, jamais un texte de cliente ou de l'équipe, jamais une adresse. stdout : des compteurs seulement.
+// Ne mesure pas : ni la justesse du juge (un seul tirage d'un modèle), ni la gravité d'une divergence (jugement de Brow.X).
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { accessToken, getThread } from '../connectors/gmail.ts';
+import type { FilGmail } from '../connectors/gmail.ts';
+import { sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
+import { normaliserEspaces } from '../core/anonymize.ts';
+import { comparer, juger, MODELE_JUGE } from '../core/juge-concordance.ts';
+import type { ClassifyOptions } from '../core/classify.ts';
+import type { EntreeJuge, ResultatJuge, SortieJuge, Verdict } from '../core/juge-concordance.ts';
+import { analyserFil, couperAvantReponse, lireMailFuturlog, retirerCitationFinale, texteUnite } from '../jobs/entree.ts';
+import { costUsd, createClient, emptyUsage } from '../eval/classify-run.ts';
+import { FAMILY_INTENT, labelReply, loadTemplates } from '../eval/team-label.ts';
+import type { Family, TemplateBody } from '../eval/team-label.ts';
+import { erreurCourte, ouvrir } from '../store/db.ts';
+import { requeteConcordance } from '../store/ombre-humain.ts';
+import { RACINE_DEPOT, sortiePermise } from './mesure-ombre.ts';
+
+export const MAX_DEFAUT = 60;
+export const MAX_PLAFOND = 100;
+export const VARIABLES = ['DATABASE_URL', 'ANTHROPIC_API_KEY', 'GOOGLE_REFRESH_TOKEN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SAV_MAILBOX'] as const;
+
+export const EN_TETE = 'Concordance selon le juge, à confirmer par Brow.X ; ce n\'est pas un critère de mise en service';
+
+export interface LigneConcordance {
+  decisionId: number;
+  filId: string;
+  messageGmail: string;
+  memeMessage: boolean;
+  route: string;
+  codeMessage: string | null;
+  motif: string;
+  intentionA: string | null;
+  intentionB: string | null;
+  sansClassifieur: boolean;
+  reponseEquipeGmailId: string | null;
+  source: string;
+  versionOmbre: string;
+}
+
+export type Exclusion = 'fil_ouvert_par_equipe' | 'sans_reponse_equipe' | 'fil_illisible' | 'demande_introuvable' | 'reponse_vide' | 'hors_max' | 'arret_erreur_fatale';
+export const EXCLUSIONS: readonly Exclusion[] = [
+  'fil_ouvert_par_equipe', 'sans_reponse_equipe', 'fil_illisible', 'demande_introuvable', 'reponse_vide', 'hors_max', 'arret_erreur_fatale',
+];
+
+export interface DepsJuge {
+  boite: string;
+  lignes(): Promise<LigneConcordance[]>;
+  lireFil(id: string): Promise<FilGmail>;
+  // `options.maxAttempts` : le budget de requêtes restant, pour que les réessais ne dépassent pas --max.
+  juger(entree: EntreeJuge, options?: ClassifyOptions): Promise<ResultatJuge>;
+  modeles: readonly TemplateBody[];
+}
+
+export interface LigneJugee {
+  ligne: LigneConcordance;
+  juge: SortieJuge | null; // null : appel en échec
+  verdict: Verdict;
+  fluxExistant: boolean | null;
+  indiceEquipe: Family | 'reponse_libre';
+  indiceFuturlog: boolean;
+}
+
+export interface Bilan {
+  lues: number;
+  exclues: Record<Exclusion, number>;
+  jugees: LigneJugee[];
+  appels: number; // lignes jugées
+  requetes: number; // requêtes HTTP envoyées à Claude, réessais compris
+  echecs: number;
+  usage: ReturnType<typeof emptyUsage>;
+  fatale: boolean;
+}
+
+const MOTIF_LIGNE_HUMAINE = 'fil_humain';
+
+export async function evaluer(d: DepsJuge, o: { max: number }): Promise<Bilan> {
+  const lignes = await d.lignes();
+  const bilan: Bilan = { lues: lignes.length, exclues: Object.fromEntries(EXCLUSIONS.map((e) => [e, 0])) as Record<Exclusion, number>, jugees: [], appels: 0, requetes: 0, echecs: 0, usage: emptyUsage(), fatale: false };
+  const fils = new Map<string, Promise<FilGmail | null>>();
+  const lire = (id: string): Promise<FilGmail | null> => {
+    let p = fils.get(id);
+    if (p === undefined) { p = d.lireFil(id).then((f) => f, () => null); fils.set(id, p); } // aucune cause d'erreur gardée : elle pourrait citer le fil
+    return p;
+  };
+  for (const ligne of lignes) {
+    if (ligne.motif === MOTIF_LIGNE_HUMAINE) { bilan.exclues.fil_ouvert_par_equipe++; continue; }
+    if (ligne.reponseEquipeGmailId === null) { bilan.exclues.sans_reponse_equipe++; continue; }
+    if (bilan.fatale) { bilan.exclues.arret_erreur_fatale++; continue; }
+    if (bilan.requetes >= o.max) { bilan.exclues.hors_max++; continue; }
+    const fil = await lire(ligne.filId);
+    if (fil === null) { bilan.exclues.fil_illisible++; continue; }
+    const reponse = fil.messages.find((m) => m.id === ligne.reponseEquipeGmailId);
+    if (reponse === undefined) { bilan.exclues.sans_reponse_equipe++; continue; }
+    // La demande : l'unité coupée avant la réponse de l'équipe, extraite comme le passage (analyserFil), hors historique cité.
+    const analyse = analyserFil(couperAvantReponse(fil, d.boite), d.boite);
+    if (analyse.type === 'ecarte') { bilan.exclues.demande_introuvable++; continue; }
+    const texteReponse = retirerCitationFinale(normaliserEspaces(reponse.texte));
+    if (texteReponse === '') { bilan.exclues.reponse_vide++; continue; }
+    const demandeCliente = `${analyse.fil.objet}\n\n${texteUnite(analyse.fil)}`.trim();
+    bilan.appels++;
+    // --max plafonne les requêtes, réessais compris : la ligne ne dispose que du budget restant.
+    const r = await d.juger({ reponseEquipe: texteReponse, demandeCliente }, { maxAttempts: o.max - bilan.requetes });
+    bilan.requetes += r.requetes;
+    bilan.usage.inputTokens += r.usage.inputTokens;
+    bilan.usage.outputTokens += r.usage.outputTokens;
+    bilan.usage.cacheCreationTokens += r.usage.cacheCreationTokens;
+    bilan.usage.cacheReadTokens += r.usage.cacheReadTokens;
+    if (!r.ok) { bilan.echecs++; if (r.erreur.fatale) bilan.fatale = true; }
+    const juge = r.ok ? r.sortie : null;
+    const c = comparer(ligne, juge);
+    bilan.jugees.push({
+      ligne, juge, verdict: c.verdict, fluxExistant: c.fluxExistant,
+      indiceEquipe: labelReply(texteReponse, [...d.modeles]),
+      indiceFuturlog: fil.messages.some((m) => m.date > analyse.fil.recuLe && lireMailFuturlog(m) !== null),
+    });
+  }
+  return bilan;
+}
+
+// --- Rapport : codes et identifiants seulement ---
+
+// Toute valeur venue de la base est réduite à des caractères de code : un texte libre ne passerait pas, même par erreur.
+const code = (v: string | null): string => (v === null ? '' : v.replace(/[^A-Za-z0-9_.:+-]/g, '?').slice(0, 100));
+const compter = <T>(xs: readonly T[], cle: (x: T) => string): [string, number][] => {
+  const m = new Map<string, number>();
+  for (const x of xs) m.set(cle(x), (m.get(cle(x)) ?? 0) + 1);
+  return [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+};
+const ventiler = (xs: readonly LigneJugee[], cle: (x: LigneJugee) => string): string[] =>
+  [...new Set(xs.map(cle))].sort().map((k) => {
+    const du = xs.filter((x) => cle(x) === k);
+    return `- ${k} : ${du.length} (${compter(du, (x) => x.verdict).map(([v, n]) => `${v} ${n}`).join(', ')})`;
+  });
+
+// Accord du juge avec un indice déterministe, sur les lignes où le juge a tranché ; null d'un indice = pas de comparaison pour la ligne.
+function accord(lignes: readonly LigneJugee[], indice: (x: LigneJugee) => boolean | null): string {
+  const tranche = lignes.filter((x) => x.juge !== null && x.juge.processus !== 'indeterminable' && x.juge.intentionTraitee !== 'indeterminable');
+  const comparables = tranche.map(indice).filter((v): v is boolean => v !== null);
+  const ok = comparables.filter(Boolean).length;
+  return comparables.length === 0 ? 'aucune ligne comparable' : `${ok} accord(s) sur ${comparables.length} ligne(s) comparable(s)`;
+}
+
+export function rapportJuge(b: Bilan): string {
+  const j = b.jugees;
+  const lignes: string[] = ['# Concordance de la route d\'ombre selon le juge', '', EN_TETE, ''];
+  const exclues = EXCLUSIONS.reduce((n, e) => n + b.exclues[e], 0);
+  lignes.push('## Lignes', '', `- lues : ${b.lues}`, `- exclues : ${exclues}`, ...EXCLUSIONS.map((e) => `  - ${e} : ${b.exclues[e]}`));
+  lignes.push(`- jugées (appels du juge) : ${j.length}, dont ${b.echecs} appel(s) en échec`);
+  lignes.push(`- dont meme_message faux (ombre et réponse de l'équipe portent sur la première demande) : ${j.filter((x) => !x.ligne.memeMessage).length}`, '');
+  if (b.fatale) lignes.push('Arrêt sur une erreur fatale de l\'appel (clé, droit, modèle) : les lignes suivantes ne sont pas jugées.', '');
+
+  lignes.push('## Verdicts', '', ...compter(j, (x) => x.verdict).map(([v, n]) => `- ${v} : ${n}`));
+  if (j.length === 0) lignes.push('- aucun');
+  lignes.push('', '## Par route de l\'ombre', '', ...ventiler(j, (x) => code(x.ligne.route)));
+  lignes.push('', '## Par intention de l\'ombre', '', ...ventiler(j, (x) => code(x.ligne.intentionA) || 'aucune'));
+  const indeterminables = j.filter((x) => x.juge !== null && (x.juge.processus === 'indeterminable' || x.juge.intentionTraitee === 'indeterminable')).length;
+  const tranchables = j.filter((x) => x.juge !== null).length;
+  lignes.push('', '## Indéterminable', '', `- taux d'indéterminable (processus ou intention, sur les appels réussis) : ${tranchables === 0 ? 'non estimable' : `${indeterminables} sur ${tranchables} (${((100 * indeterminables) / tranchables).toFixed(1)} %)`}`);
+  lignes.push('- verdict « processus_different » : divergence possible, à trancher par Brow.X ; jamais affirmée grave.');
+
+  lignes.push('', '## Accord du juge avec les indices déterministes (sans modèle de langage)', '');
+  lignes.push(`- team-label (famille de modèle reconnue dans la réponse, FAMILY_INTENT, contre l'intention traitée) : ${accord(j, (x) => (x.indiceEquipe === 'reponse_libre' || x.juge === null ? null : FAMILY_INTENT[x.indiceEquipe] === x.juge.intentionTraitee))}`);
+  lignes.push(`- message Futurlog présent dans le fil après la demande (contre « enquete_transporteur ») : ${accord(j, (x) => (x.juge === null ? null : x.indiceFuturlog === (x.juge.processus === 'enquete_transporteur')))}`);
+
+  const manquees = j.filter((x) => x.fluxExistant === true);
+  lignes.push('', '## Exceptions avec flux existant (automatisation manquée ou garde à revoir)', '');
+  for (const x of manquees) lignes.push(`- décision ${x.ligne.decisionId}, fil ${code(x.ligne.filId)}, motif ${code(x.ligne.motif)}, processus ${x.juge!.processus}, intention juge ${x.juge!.intentionTraitee}, verdict ${x.verdict}`);
+  if (manquees.length === 0) lignes.push('- aucune');
+  const sans = j.filter((x) => x.ligne.route === 'exception' && x.fluxExistant === false).length;
+  lignes.push('', `Exceptions justifiées (processus hors flux existant) : ${sans}.`);
+
+  const u = b.usage;
+  lignes.push('', '## Coût du juge (compté à part du routeur)', '');
+  lignes.push(`- modèle ${MODELE_JUGE}, ${b.appels} ligne(s) jugée(s), ${b.requetes} requête(s) envoyée(s) (réessais compris, plafond --max), ${b.echecs} ligne(s) en échec`);
+  lignes.push('', '| Entrée | Écriture de cache | Lecture de cache | Sortie | Coût ($) |', '| --- | --- | --- | --- | --- |');
+  lignes.push(`| ${u.inputTokens} | ${u.cacheCreationTokens} | ${u.cacheReadTokens} | ${u.outputTokens} | ${costUsd(MODELE_JUGE, u).toFixed(4)} |`);
+
+  lignes.push('', '## Par ligne', '');
+  lignes.push('| Source | Fil | meme_message | Route | Code | Motif | Intention ombre | Processus juge | Intention juge | Confiance | Verdict | Indice team-label | Indice Futurlog |');
+  lignes.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+  for (const x of j) {
+    const l = x.ligne;
+    lignes.push(`| ${code(l.source)} | ${code(l.filId)} | ${l.memeMessage ? 'oui' : 'non'} | ${code(l.route)} | ${code(l.codeMessage)} | ${code(l.motif)} | ${code(l.intentionA)} | `
+      + `${x.juge?.processus ?? 'échec'} | ${x.juge?.intentionTraitee ?? ''} | ${x.juge?.confiance ?? ''} | ${x.verdict} | ${x.indiceEquipe} | ${x.indiceFuturlog ? 'oui' : 'non'} |`);
+  }
+  return `${lignes.join('\n')}\n`;
+}
+
+// stdout : des compteurs seulement.
+export function compteurs(b: Bilan): string {
+  return `lues=${b.lues} exclues=${EXCLUSIONS.reduce((n, e) => n + b.exclues[e], 0)} jugees=${b.jugees.length} appels=${b.appels} requetes=${b.requetes} echecs=${b.echecs} `
+    + `comparables=${b.jugees.filter((x) => !x.verdict.startsWith('non_comparable')).length}`;
+}
+
+// --- Options et lancement ---
+
+export function lireMax(argv: string[]): number {
+  const i = argv.indexOf('--max');
+  if (i < 0) return MAX_DEFAUT;
+  const v = argv[i + 1];
+  if (v === undefined || !/^\d+$/.test(v) || Number(v) < 1) throw new Error('--max : entier positif attendu');
+  if (Number(v) > MAX_PLAFOND) throw new Error(`--max refusé au-delà de ${MAX_PLAFOND}`);
+  return Number(v);
+}
+
+export function lireVariables(env: Record<string, string | undefined>): Record<(typeof VARIABLES)[number], string> {
+  const manquantes = VARIABLES.filter((k) => !env[k]?.trim() || env[k]!.trim().startsWith('REMPLACER_'));
+  if (manquantes.length > 0) throw new Error(`variables manquantes : ${manquantes.join(', ')}`);
+  return Object.fromEntries(VARIABLES.map((k) => [k, env[k]!.trim()])) as Record<(typeof VARIABLES)[number], string>;
+}
+
+export interface SortiesJuge {
+  ecrire(chemin: string, texte: string): void;
+  journal(ligne: string): void;
+}
+
+// Code de sortie. Les dépendances sont injectables ; `fabrique` crée celles du réel (base, Gmail, Claude) une fois les arguments et variables valides.
+export async function lancerJuge(
+  argv: string[], env: Record<string, string | undefined>, sorties: SortiesJuge,
+  fabrique: (v: ReturnType<typeof lireVariables>) => Promise<{ deps: DepsJuge; fermer(): Promise<void> }>,
+): Promise<number> {
+  const i = argv.indexOf('--sortie');
+  const chemin = i >= 0 ? argv[i + 1] : undefined;
+  if (!chemin || !sortiePermise(chemin)) throw new Error('--sortie <chemin> exigé, hors du dépôt ou sous data/');
+  const max = lireMax(argv);
+  const variables = lireVariables(env);
+  const { deps, fermer } = await fabrique(variables);
+  try {
+    const bilan = await evaluer(deps, { max });
+    sorties.ecrire(chemin, rapportJuge(bilan));
+    sorties.journal(compteurs(bilan));
+    return bilan.fatale ? 1 : 0;
+  } finally {
+    await fermer();
+  }
+}
+
+async function depsReelles(v: ReturnType<typeof lireVariables>): Promise<{ deps: DepsJuge; fermer(): Promise<void> }> {
+  const base = ouvrir(v.DATABASE_URL);
+  const gmail = await accessToken(v.GOOGLE_REFRESH_TOKEN, v.GOOGLE_CLIENT_ID, v.GOOGLE_CLIENT_SECRET);
+  const claude = createClient(v.ANTHROPIC_API_KEY);
+  return {
+    fermer: () => base.fermer(),
+    deps: {
+      boite: v.SAV_MAILBOX,
+      lignes: () => requeteConcordance(base.db),
+      lireFil: (id) => getThread(gmail, id).then(sansNosBrouillons),
+      juger: (entree, options) => juger(claude, entree, options),
+      modeles: loadTemplates(join(RACINE_DEPOT, 'templates')),
+    },
+  };
+}
+
+if (import.meta.main) {
+  lancerJuge(process.argv.slice(2), process.env, { ecrire: (c, t) => writeFileSync(c, t), journal: (l) => console.log(l) }, depsReelles).then(
+    (rc) => {
+      process.exitCode = rc;
+    },
+    (e: unknown) => {
+      const notre = e instanceof Error && /^(variables manquantes : |--sortie |--max)/.test(e.message);
+      console.error(`Erreur : ${notre ? (e as Error).message : erreurCourte(e)}`);
+      process.exitCode = 1;
+    },
+  );
+}
