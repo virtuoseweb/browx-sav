@@ -645,3 +645,45 @@ export const propositions = pgTable('propositions', {
   check('propositions_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
   index('propositions_dossier').on(t.dossierId),
 ]);
+
+// --- Agent interrogeable, lot IA-7 (docs/agent-ia.md, lot 7 ; docs/ux-equipe.md §5) ---
+// Copies des listes fermées de store/agent.ts et application/lib/agent-sav.ts : un test vérifie la concordance, les contraintes SQL la font
+// tenir à l'écriture. Une ligne par question qui a donné lieu à au moins un appel au modèle (agent coupé, quota atteint ou question refusée :
+// aucune ligne ; la ligne est réservée avant l'appel). Codes seulement : ni texte de question, ni texte de réponse, ni nom d'outil venu du modèle (un outil hors liste devient
+// `inconnu`). `empreinte` : HMAC à clé de la question (core/hachage.ts), jamais un sha256 nu. `jour` : jour de Paris (AAAA-MM-JJ), clé des quotas.
+export const PORTEES_AGENT = ['demande', 'boutique'] as const;
+export const MODELES_AGENT_BASE = ['claude-sonnet-5-5', 'claude-haiku-5-5'] as const;
+// `en_cours` : ligne réservée avant le premier appel (quota tenu sous verrou), complétée ensuite ; `plafond_jetons` : plafond du jour atteint en cours de question.
+export const ISSUES_AGENT = ['en_cours', 'repondu', 'filtre', 'tours_max', 'sans_reponse', 'refus', 'tronque', 'delai', 'api', 'plafond_jetons'] as const;
+export const OUTILS_AGENT_BASE = [
+  'lire_enquete', 'lire_fil', 'commande_shopify', 'etat_futurlog', 'decisions', 'colis_immobiles', 'segments', 'ventes', 'comptes_decisions',
+  'repondre', 'inconnu', 'hors_schema',
+] as const;
+
+export const agentQuestions = pgTable('agent_questions', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  auteur: text('auteur').notNull(), // adresse d'équipe connectée
+  jour: text('jour').notNull(),
+  portee: text('portee').notNull(),
+  dossierId: integer('dossier_id').references(() => dossiers.id),
+  modele: text('modele').notNull(),
+  tours: integer('tours').notNull(),
+  jetonsEntree: integer('jetons_entree').notNull().default(0),
+  jetonsSortie: integer('jetons_sortie').notNull().default(0),
+  outils: text('outils').array().notNull().default(sql`'{}'::text[]`),
+  empreinte: text('empreinte').notNull(),
+  issue: text('issue').notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+}, (t) => [
+  check('agent_questions_auteur_court', sql`char_length(${t.auteur}) <= 200`),
+  check('agent_questions_jour', sql`${t.jour} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`),
+  check('agent_questions_portee', sql`${t.portee} in (${liste(PORTEES_AGENT)})`),
+  check('agent_questions_portee_dossier', sql`(${t.portee} = 'demande') = (${t.dossierId} is not null)`),
+  check('agent_questions_modele', sql`${t.modele} in (${liste(MODELES_AGENT_BASE)})`),
+  check('agent_questions_tours', sql`${t.tours} between 0 and 6`),
+  check('agent_questions_jetons', sql`${t.jetonsEntree} >= 0 and ${t.jetonsSortie} >= 0`),
+  check('agent_questions_outils', sql`cardinality(${t.outils}) <= 40 and ${t.outils} <@ array[${liste(OUTILS_AGENT_BASE)}]::text[]`),
+  check('agent_questions_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
+  check('agent_questions_issue', sql`${t.issue} in (${liste(ISSUES_AGENT)})`),
+  index('agent_questions_jour_auteur').on(t.jour, t.auteur),
+]);
