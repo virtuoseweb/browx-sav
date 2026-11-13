@@ -1,0 +1,141 @@
+# Agent IA SAV Brow.X : conception retenue (2026-11-13)
+
+## 1. En une phrase
+
+L'agent prépare chaque dossier en exception (état de la commande, du colis et du ticket Futurlog, actions à faire), propose une réponse que l'équipe valide d'un clic, et ne laisse partir seuls que les modèles Brow.X choisis par l'IA et vérifiés par le code, après une période d'ombre mesurée.
+
+## 2. Choix technique : faut-il le Claude Agent SDK ?
+
+**Non.** Messages API directement, avec le SDK `@anthropic-ai/sdk` déjà utilisé.
+
+Pour Simon :
+- Le Claude Agent SDK est un « poste de travail » complet : il embarque Bash, lecture et écriture de fichiers, accès web. C'est l'inverse de « l'agent n'a que des outils de lecture ».
+- Managed Agents (bêta) exécute l'agent chez Anthropic, avec les e-mails clients et les secrets dans leur bac à sable. Inutile pour notre besoin.
+- Pour l'enquête et le juge, il n'y a pas d'agent du tout : le code fait les lectures (toujours les mêmes) puis un seul appel au modèle, avec une réponse structurée. Même patron que `core/classifieurs.ts`.
+- Seul « Demander à l'agent » a besoin d'une boucle d'outils, limitée à 6 tours, outils de lecture uniquement.
+
+Pour l'équipe technique :
+- Enquête et juge : `messages.parse` + `zodOutputFormat`, comme `core/classifieurs.ts`. Sonnet 5.5 : `tool_choice` forcé renvoie 400 (utiliser `auto` + `strict: true`), `thinking: disabled` renvoie 400 (effort `low`).
+- Agent interrogeable : outils dédiés, typés Zod, sans outil générique. Le `toolRunner` est présent en 1.6.0 mais sous `client.beta.messages` (bêta). Alternative défendable : boucle manuelle bornée sur l'API stable. À trancher au lot 6, avec préférence pour la boucle manuelle (moins de dépendance bêta, bornes explicites).
+- Écarts assumés au skill : modèles Haiku 5.5 et Sonnet 5.5 imposés par la tâche ; pas de `fallbacks: "default"` (un refus donne « pas de proposition »).
+- Les sorties d'outils sont des données non fiables.
+
+## 3. Les quatre briques et le suivi Futurlog
+
+### Réponse à la question de départ (suivi par e-mail)
+
+Les réponses de Futurlog arrivent **probablement** dans info@ depuis le 2026-10-30, mais ce n'est pas prouvé. Le ticket de test 106613 a déjà été créé le 2026-11-10 avec l'accord de Simon (`tasks/todo.md:132`) : la preuve peut donc exister déjà. Même si elles arrivent, le passage les exclut aujourd'hui (`exclusion_futurlog`) et aucun code ne les rattache à un dossier : on ne peut pas suivre un ticket pour l'instant. Aucun parseur de message Futurlog ne sera écrit avant d'avoir vu un vrai e-mail (format inconnu, pas de stub).
+
+### Brique 1 : l'enquête par dossier
+
+- Calculée par le **passage** (GitHub Actions), pour chaque dossier en exception, puis quand un fait change (nouveau message, état Futurlog modifié, ticket créé). Pas d'actualisation à la demande depuis Vercel (l'application n'a pas de connecteur Futurlog, `GetShipments` prend 5 à 20 s).
+- Le code construit les faits sous forme de codes et de booléens : Shopify (avec la nouvelle lecture `trackingInfo`), `etats_futurlog`, `tickets`, `decisions`. Le modèle ne fait que synthétiser, sans outil.
+- Sortie structurée : identifiants de faits choisis parmi ceux du code (jamais des faits écrits par l'IA), état et prochaine action (listes fermées), modèle conseillé, confiance.
+- Stockage : table `enquetes`, en codes seulement, avec version et date de lecture. Jamais de `TrackingUrl` (il porte le code postal).
+- Affichage : panneau latéral de la page dossier, à côté de `EtatFuturlog`, avec la date de lecture.
+
+### Brique 2 : l'IA juge des modèles
+
+- Haiku et Sonnet jugent indépendamment, comme aujourd'hui. Choix dans la liste fermée des 17 modèles `client-*`, avec une valeur « aucun modèle ne convient » qui route vers l'exception.
+- Le code vérifie avant tout envoi : matrice modèle × états Shopify et Futurlog, variables remplies par le code, aucune date issue de l'IA, « jamais deux réponses » inchangé, route déterministe prioritaire.
+- **Tout passe d'abord en ombre**, invisible. Le jeu de comparaison est `fil_humain` (70 décisions sur 10 jours, premier motif d'exception), avec la réponse humaine coupée du fil avant l'appel (sinon l'IA la recopie). Les réponses humaines sont du texte libre : Brow.X étiquette l'export anonymisé par script local. Limite à nommer.
+- Les envois manuels comptent comme humains : la colonne `origine` doit exister avant toute proposition cliquable.
+- Ouverture modèle par modèle : 0 erreur grave sur au moins 100 cas d'ombre (borne à 95 % d'environ 3 %) et accord d'au moins 90 %. À environ 7 `fil_humain` par jour, seuls les modèles fréquents y arriveront ; les autres restent des propositions cliquées.
+- Danger d'injection : les deux classifieurs lisent le même e-mail et peuvent converger sous influence. La matrice déterministe faits × modèle reste la seule porte d'entrée.
+
+### Brique 3 : la proposition de réponse (exceptions)
+
+- Réservée aux exceptions où personne n'a encore répondu (proposer sur un fil déjà repris par un humain a peu de valeur).
+- Affichée dans la colonne conversation, juste avant `<Repondre>`, préremplie et modifiable, badge « Proposition IA ». Le clic passe par l'envoi manuel existant (`commandes-envoi-manuel.ts`), qui enregistre `origine` (humain, IA telle quelle, IA modifiée).
+- Le texte libre n'est **pas stocké en base**. On stocke le choix, le gabarit (`{prenom}`, `{commande}`) et une empreinte ; le texte est régénéré à l'ouverture ou purgé après un court délai. Le prénom est relu de Shopify à l'affichage et à l'envoi, jamais stocké.
+- Signature « L'équipe Brow.X Professionnel » ajoutée par le code. Ton : une question à la fois, phrases courtes, 3 ou 4 modèles Brow.X en exemples.
+- Filtre de code, appliqué **à l'affichage et à l'envoi** (donc aussi sur un texte modifié) pour tout texte d'origine IA : dates et délais, « rembours », « avoir », « offert », « geste », montants, URL ou coordonnées, plus d'un « ? », plus de 120 mots.
+- Aucun chemin de code ne relie la proposition à un job d'envoi automatique (test statique).
+
+### Brique 4 : l'agent interrogeable (« Demander à l'agent »)
+
+- Server Action ou route authentifiée dans l'application, après le panneau d'enquête. **Seulement après décision de Simon sur la posture de l'application** : aujourd'hui elle n'a aucun LLM, aucune clé Anthropic, et ne garde aucun texte client (`lecture-directe.ts`).
+- Outils en lecture seule, typés Zod : `lire_enquete`, `lire_fil`, `commande_shopify`, `etat_futurlog`, `decisions`. Le dossier est lié côté serveur, le modèle ne passe aucun identifiant : une injection ne voit qu'un dossier.
+- Limites : 6 tours, question de 500 caractères au plus, 10 fils au plus, quota par personne et par jour. Réponse en texte brut, sans markdown ni image (anti-exfiltration).
+- Journal : jetons, outils appelés, empreinte de la question, sans texte client. Côté Vercel, ne journaliser que des codes.
+- Limite de durée des fonctions Vercel : à lire avant le lot (aucun `maxDuration` posé aujourd'hui).
+
+### Suivi Futurlog par e-mail
+
+- Rattachement par le **numéro de ticket** (`tickets.ticketFuturlog`), jamais par l'objet ni par le n° de commande. Table de rattachement : ticket, dossier, état et date du dernier message, sans corps.
+- Authentification exigée **seulement au rattachement** (égalité stricte du domaine expéditeur + `Authentication-Results` via `authentifieParGoogle`, `jobs/entree.ts:292`), pas sur l'exclusion existante (`eval/extract.ts:104`) : l'usurpation ne ferait taire que l'usurpateur, le risque naît du rattachement. Mesurer le taux de réussite sur les vrais e-mails (un envoi Futurlog sans alignement DMARC serait rejeté à tort).
+- Les messages Futurlog restent sans réponse automatique.
+- **Lecteur de `TrackingUrl` : reporté.** Futurlog suffit pour l'état (`capacites-sav.md:19`), les pages transporteur sont souvent rendues en JavaScript ou protégées, aucun échantillon ne prouve qu'un état en soit extractible, et un lecteur ajoute une surface SSRF et d'injection. Même remarque pour `trackingInfo` côté Shopify (même numéro et même URL que Futurlog) : à sonder avant d'investir. Aucun lot tant que la sonde n'a pas conclu.
+
+## 4. Garde-fous retenus
+
+1. **Aucun texte libre ne part sans clic humain.** Seuls les modèles Brow.X peuvent partir seuls, après ombre et critères chiffrés, avec accord de Simon et Brow.X.
+2. **Aucune donnée personnelle client en base hors hachage.** Pas de texte de proposition persisté ; `core/leak-check.ts` n'est qu'un détecteur de motifs, pas une garantie.
+3. **E-mails clients = données non fiables.** Délimités dans le prompt ; l'enquête et le juge n'ont aucun outil ; l'agent n'a que des outils de lecture, bornés à un dossier.
+4. **Filtres de code à l'envoi** pour tout texte d'origine IA, colonne `origine` obligatoire avant la première proposition cliquable.
+5. **Jamais de date promise** : aucune date ni délai issu de l'IA.
+6. **Posture Vercel** : pas de clé Anthropic dans l'application tant que le lot 6 n'est pas validé ; journaux Vercel en codes uniquement.
+7. **Coût** : clé dédiée à plafond global, plus quota par appel et par jour en base, avec disjoncteur. Interrupteurs `reglages` désactivés par défaut. Volume mesuré : environ 11 fils par jour ouvré (maximum 19). Coût réel inconnu : `decisions.tokens_*` n'a pas été lu (lot 1) ; l'hypothèse de `docs/architecture.md:96` (3 000 jetons en entrée, 300 en sortie) n'est pas une mesure.
+8. **Pseudonymisation** : les classifieurs actuels envoient le texte tel quel (`stripQuoted` seul). Pseudonymiser avant l'appel serait un nouveau comportement, à mesurer sur la qualité avant de l'activer.
+9. **Aucune écriture externe réelle pendant la construction.** Migration réelle seulement sur accord de Simon ; preuve sur base Neon jetable.
+10. **Déclencheur du passage** : le cron GitHub ne se déclenche pas (`passage.yml:8`), le déclencheur réel est cron-job.org. Fragilité à garder en tête pour les rafraîchissements.
+
+## 5. Lots ordonnés
+
+Note : L15 (reprise en main, envoi manuel dès que possible) est un lot distinct, en cours le 2026-11-13 ; il pose `HUMAIN` en base et le passage le lit.
+
+**Lot 0 : preuve d'arrivée des réponses Futurlog, fait le 2026-11-13**
+- Deux e-mails du ticket 106613 dans `info@`, expéditeur `futurlog.zendesk.com`, DKIM, SPF et DMARC `pass`, n° de ticket dans le corps (`docs/capacites-sav.md` §6).
+
+**Lot 1 : mesure de jetons et jeu étiqueté** (jetons mesurés le 2026-11-13 : 172 décisions classées du 10 au 12/11, en moyenne 6 144 jetons en entrée et 437 en sortie, maximum 8 140 en entrée ; reste l'export étiqueté)
+- Contenu : lire `decisions.tokens_entree` et `tokens_sortie` (coût réel par décision) ; préparer l'export anonymisé des 70 `fil_humain` pour l'étiquetage Brow.X.
+- Fichiers : script de lecture, `tasks/`. Migration : aucune. Preuve : coût réel par décision, chiffré. Dépendance : aucune.
+
+**Lot 2 : migration**
+- Contenu : tables `enquetes` (codes, drapeaux, version, date) et de rattachement des e-mails Futurlog ; colonne `origine` sur `envois_manuels` ; table de propositions limitée au choix, au gabarit et à l'empreinte.
+- Fichiers : `store/schema.ts`, `store/` (nouvelles requêtes), migration.
+- Preuve : migration sur base Neon jetable. Migration réelle sur accord de Simon. Dépendance : aucune (peut démarrer en parallèle des lots 0 et 1).
+
+**Lot 3 : enquête en codes dans le passage (inclut L15)**
+- Contenu : `core/enquete.ts`, requête Shopify `trackingInfo`, appel Sonnet en sortie structurée, rafraîchissement sur changement de fait, interrupteurs `reglages` (désactivés), budget et disjoncteur, jeu adversarial d'injection.
+- Fichiers : `core/enquete.ts`, `connectors/shopify.ts`, `jobs/passage.ts`, `core/leak-check.ts` (usage).
+- Preuve : tests unitaires, injection, état persisté vérifié sur base jetable ; aucun appel réseau réel. Dépendance : lot 2.
+
+**Lot 4 : panneau d'enquête dans la page dossier**
+- Contenu : panneau en lecture dans `Panneau` à côté de `EtatFuturlog`, avec date de lecture.
+- Fichiers : `application/app/(app)/dossiers/[id]/page.tsx`, `lib/libelles.ts`.
+- Preuve : parcours réel en local avec capture, sans envoi externe. Dépendance : lot 3.
+
+**Lot 5 : proposition de réponse en ombre puis visible, envoi en un clic**
+- Contenu : propositions en gabarits, invisibles pendant l'ombre ; puis affichage avant `<Repondre>`, filtre à l'affichage et à l'envoi, `origine` enregistrée ; réservé aux exceptions sans réponse humaine.
+- Fichiers : `core/` (proposeur et filtre), `application/lib/envoi-manuel.ts`, `commandes-envoi-manuel.ts`, page dossier.
+- Preuve : parcours réel avec capture, test statique (aucun lien proposition vers envoi automatique), tests des interdits. Dépendance : lots 2 et 3 ; accord Brow.X sur ton et interdits avant la phase visible.
+
+**Lot 6 : juge de modèles en ombre puis ouverture progressive**
+- Contenu : choix IA dans la liste fermée, matrice déterministe, comparaison aux réponses humaines étiquetées, rapport chiffré, ouverture par modèle sur critères figés avant mesure.
+- Fichiers : `core/classifieurs.ts`, `core/route.ts` (désaccord et matrice), rapport dans `tasks/`.
+- Preuve : rapport chiffré (accord, erreurs graves, n par modèle). Dépendance : lots 1, 2, 3 et étiquetage Brow.X ; accord de Simon et Brow.X pour toute ouverture.
+
+**Lot 7 : agent interrogeable**
+- Contenu : Server Action, outils de lecture, boucle bornée, journal en codes, quota.
+- Fichiers : `application/` (action, composant sous `<Relancer>`, `lecture-directe.ts`).
+- Preuve : parcours réel local, test d'injection sur un fil piégé, vérification du plafond. Dépendance : décision de Simon sur la posture Vercel, déploiement et clé dédiée plafonnée, limite de durée des fonctions lue.
+
+**Lot 8 : suivi Futurlog par e-mail**
+- Contenu : selon le lot 0 : rattachement par numéro de ticket, authentification au rattachement, état du dernier message. Parseur d'objet seulement après un vrai e-mail.
+- Fichiers : `jobs/entree.ts`, `core/route.ts`, `store/` (rattachement), `lib/libelles.ts`.
+- Preuve : test sur e-mail réel anonymisé, taux de réussite d'authentification mesuré. Dépendance : lots 0 et 2.
+
+**Lot 9 (reporté) : sonde `TrackingUrl`**
+- Contenu : sonde sur échantillon (état extractible ou non). Si oui seulement : lecteur déterministe, liste blanche de transporteurs, https, délai et taille plafonnés, URL jamais stockée, page brute jamais envoyée au LLM.
+- Dépendance : accord de Simon (appel réseau, URL portant un code postal), et de Brow.X pour la lecture des pages transporteur. Aucun lot de construction avant le résultat.
+
+## 6. Ce que Simon doit décider ou autoriser
+
+1. **Posture de l'application** : autoriser que l'app Vercel envoie des fils clients à Anthropic (clé dédiée à plafond, rétention à vérifier), ou garder l'agent interrogeable hors périmètre.
+2. **Migration réelle** sur Neon (`enquetes`, `origine`, rattachement) après la preuve sur base jetable.
+3. **Seuils d'ouverture du juge** : 0 erreur grave sur au moins 100 cas, accord d'au moins 90 %, figés avant mesure ; l'ouverture réelle de chaque modèle reste soumise à votre accord et à celui de Brow.X.
+4. **Sonde `TrackingUrl`** : accord (appel réseau, URL avec code postal) ou abandon définitif.
+5. **Accord Brow.X** à obtenir par vous : ton, signature, liste des interdits, étiquetage de l'export, mention RGPD.
+
+Aucun accord n'est requis pour le ticket de test Futurlog (déjà créé et autorisé) ni pour la recherche en lecture seule du lot 0.
