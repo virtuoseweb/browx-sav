@@ -38,7 +38,7 @@ import { inArray, sql as sqlBrut } from 'drizzle-orm';
 import { classifieurA, classifieurB } from '../core/classifieurs.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
-import { REGLE_DOUBLON_PLANIFIE, router } from '../core/route.ts';
+import { REGLE_DOUBLON_PLANIFIE, router, sousRaisons } from '../core/route.ts';
 import { memeJourParis, partiesParis } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
@@ -565,6 +565,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       }
       if (f.formulaireIllisible) compter('formulaire_illisible');
       // Libellé inconnu ou catégorie absente (§2 étape 1, V1) : exception avant toute lecture, sans classifieur.
+      if (f.formulaireNonConforme) compter(`sousraison_formulaire_non_conforme_${f.causeFormulaire ?? 'inconnue'}`);
       if (f.formulaireNonConforme) return { type: 'decide', f, sortie: exceptionHorsRouteur('formulaire_non_conforme', '§2 étape 1, V1'), entree: null };
       const hache = hacherDemandeur(f.demandeur);
       const connus = hache === null || rejeu !== null ? [] : await stockage.numerosDuDemandeur(hache, fenetre, f.dernierMessage);
@@ -674,6 +675,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     compter('decisions');
     issues.set(id, `decide_${sortie.route}`);
     if (sortie.regle === REGLE_DOUBLON_PLANIFIE) compter('doublon_planifie_rattache'); // mesure de la règle A1 (Simon, 2026-11-11)
+    // Lot IA-1 C : sous-raisons des exceptions (preuve, masque, pièce, codes fermés ; jamais de texte client).
+    if (entree !== null && sortie.route === 'exception') for (const code of sousRaisons(entree, sortie)) compter(`sousraison_${sortie.motif}_${code}`);
     compter(`route_${sortie.route}`);
     compter(`aujourdhui_${sortie.routeAujourdhui}`);
     if (tokens) {

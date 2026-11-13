@@ -174,10 +174,69 @@ function plausible(
   }
 }
 
+// Lot IA-1 D (2026-11-13) : 5 chiffres exactement (« #15 400 » compris), sinon null.
+const numeroDuSchema = (n: string | null): string | null => (n !== null && /^\d{5}$/.test(chiffres(n)) ? n : null);
+
+// Les classifieurs reçoivent l'objet brut (« Re: … ») : un préfixe de réponse n'est pas une preuve (2026-11-13). Il est retiré de la
+// citation, qui garde 3 mots au moins et reste une sous-chaîne d'une seule partie de l'unité (jamais à cheval, jamais d'ellipse).
+const sansPrefixe = (p: string): string => p.replace(PREFIXES_REPONSE, '');
+
 function passagesValides(c: SortieClassifieur, parties: string[]): boolean {
   if (c.passages.length < 1 || c.passages.length > 3) return false;
   const repliees = parties.map(plier);
-  return c.passages.every((p) => compterMots(p) >= 3 && repliees.some((r) => r.includes(plier(p))));
+  return c.passages.every((p) => {
+    const nu = sansPrefixe(p);
+    return compterMots(nu) >= 3 && repliees.some((r) => r.includes(plier(nu)));
+  });
+}
+
+// Parties de l'unité où une citation doit se trouver (R1, R12 a) : l'objet sans préfixe (hors formulaire et notification), le message
+// d'origine en attente de précision, les messages.
+function partiesDeLUnite(e: Entree, objetSansPrefixe: string, objetNotification: boolean): string[] {
+  const objetDansUnite = e.canal !== 'formulaire' && objetSansPrefixe.trim() !== '' && !objetNotification;
+  return [
+    ...(objetDansUnite ? [objetSansPrefixe] : []),
+    ...(e.fil.etat === 'EN_ATTENTE_PRECISION' && e.fil.messageOrigine ? [e.fil.messageOrigine] : []),
+    ...e.messages.map((m) => m.texte),
+  ];
+}
+
+// Sous-raison d'une preuve invalide, pour le seul compteur du passage (jamais de texte client) : code fermé.
+function sousRaisonPreuve(c: SortieClassifieur, parties: string[]): string | null {
+  if (c.passages.length < 1 || c.passages.length > 3) return 'nombre';
+  const repliees = parties.map(plier);
+  const ensemble = repliees.join(' ');
+  for (const p of c.passages) {
+    const nu = sansPrefixe(p);
+    if (compterMots(nu) >= 3 && repliees.some((r) => r.includes(plier(nu)))) continue;
+    if (nu !== p) return 'prefixe';
+    if (compterMots(nu) < 3) return 'trop_court';
+    return ensemble.includes(plier(nu)) ? 'a_cheval' : 'absente';
+  }
+  return null;
+}
+
+// Codes de sous-raison d'une exception, pour les compteurs du passage (`sousraison_<motif>_<code>`) : lus sur l'entrée, jamais écrits en base.
+export function sousRaisons(e: Entree, sortie: Sortie): string[] {
+  const codes: string[] = [];
+  if (sortie.motif === 'preuve_invalide' && e.A !== null && e.B !== null) {
+    const parties = partiesDeLUnite(e, sansPrefixe(e.objet), estObjetNotification(e.objet));
+    for (const c of [e.A, e.B]) {
+      const r = sousRaisonPreuve(c, parties);
+      if (r !== null && !codes.includes(r)) codes.push(r);
+    }
+  }
+  if (sortie.motif === 'texte_masque') {
+    const connus = ['règle de style masquante', 'html trop long pour être lu', 'caractères invisibles retirés'];
+    if (e.texteMasque.includes(connus[0]!)) codes.push('style');
+    if (e.texteMasque.includes(connus[1]!)) codes.push('html_long');
+    if (e.texteMasque.includes(connus[2]!)) codes.push('invisibles');
+    if (e.texteMasque.split('\n').some((l) => l.trim() !== '' && !connus.includes(l))) codes.push('commentaire_ou_bloc');
+  }
+  if (sortie.motif === 'piece_jointe_inattendue' || sortie.motif === 'texte_a_lire_pieces') {
+    codes.push(e.piecesJointes > 0 ? 'jointe' : 'en_ligne');
+  }
+  return codes;
 }
 
 function familleEtrangere(f: Familles, propres: readonly (keyof Familles)[], livreNonRecu: boolean): string[] {
@@ -216,14 +275,9 @@ export function router(e: Entree): Sortie {
   const objetNotification = estObjetNotification(e.objet);
   // R12 b : seul un « Re: » sur une notification Shopify ouvre CLOS en premier message (ni « TR: », ni « Fwd: », ni objet nu).
   const premierMessageSurNotification = objetNotification && /^\s*re\s*:/i.test(e.objet) && !objetAMarqueur(e.objet);
-  const objetDansUnite = e.canal !== 'formulaire' && objetSansPrefixe.trim() !== '' && !objetNotification;
   const enPrecision = e.fil.etat === 'EN_ATTENTE_PRECISION';
   const texteReponse = e.messages.map((m) => m.texte).join('\n');
-  const parties: string[] = [
-    ...(objetDansUnite ? [objetSansPrefixe] : []),
-    ...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []),
-    ...e.messages.map((m) => m.texte),
-  ];
+  const parties = partiesDeLUnite(e, objetSansPrefixe, objetNotification);
   const uniteBrute = parties.join('\n');
   // Un objet de notification sort de l'unité classée (R12 a), mais ses vetos restent lus : « Order confirmation #20014 -
   // I have an allergic reaction » ne doit pas perdre sa plainte.
@@ -530,7 +584,11 @@ export function router(e: Entree): Sortie {
     }
     const t9 = manqueT9 !== null;
     t9Candidat = t9;
-    if ((A.numero === null) !== (B.numero === null) || (A.numero !== null && chiffres(A.numero) !== chiffres(B.numero!)))
+    // Lot IA-1 D : un n° du schéma qui n'a pas 5 chiffres n'en est pas un (le classifieur peut citer un code postal, un téléphone) ;
+    // l'extracteur strict décide seul du n° d'action (R5).
+    const nA = numeroDuSchema(A.numero);
+    const nB = numeroDuSchema(B.numero);
+    if ((nA === null) !== (nB === null) || (nA !== null && chiffres(nA) !== chiffres(nB!)))
       return exception('divergence_numero_ab', '§2 étape 5');
     intention = A.intention;
     sousType = sousTypeLu(A.sousType);
@@ -565,7 +623,7 @@ export function router(e: Entree): Sortie {
   let numeroRetenu: string | null = forts.size === 1 ? formaterNumero([...forts][0]!) : faibles.size === 1 ? formaterNumero([...faibles][0]!) : null;
   let numeroFaible = forts.size === 0 && faibles.size === 1;
   if (!repriseFlux4 && e.A !== null) {
-    const nSchema = e.A.numero === null ? null : chiffres(e.A.numero);
+    const nSchema = numeroDuSchema(e.A.numero) === null ? null : chiffres(e.A.numero!);
     const nCode = numeroRetenu === null ? null : chiffres(numeroRetenu);
     if (nSchema !== nCode) return exception('ecart_numero_schema_code', 'R5');
   }

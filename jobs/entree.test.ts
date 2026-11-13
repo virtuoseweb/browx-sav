@@ -8,7 +8,7 @@ import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
   SANS_ETAT_STOCKE, analyserFil, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, etatApresEnvoi,
-  authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
+  authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
 
@@ -200,6 +200,13 @@ describe('analyserFil : formulaire Shopify', () => {
     const f = retenu(fil(form(inconnu)));
     assert.equal(f.formulaireNonConforme, true);
     assert.equal(retenu(fil(form(actuel))).formulaireNonConforme, false);
+    // IA-1 C : causes en codes fermés.
+    assert.equal(causeFormulaireNonConforme(inconnu), 'libelle_inconnu');
+    const sansCategorie = actuel.replace('Quel Est Le Sujet De Votre Demande ?:\nLivraison / Suivi de colis\n', '');
+    assert.equal(causeFormulaireNonConforme(sansCategorie), 'categorie_absente');
+    assert.equal(causeFormulaireNonConforme(actuel), null);
+    assert.equal(retenu(fil(form(sansCategorie))).causeFormulaire, 'categorie_absente');
+    assert.equal(f.causeFormulaire, 'libelle_inconnu');
   });
 
   it('formulaire illisible : jamais le corps brut, texte vide, exception', () => {
@@ -388,10 +395,40 @@ describe('commandeLue : valeurs prudentes', () => {
     const c1 = commandeLue(lectures({ expeditions: [e30], observation: premiere, shopify: shopify({ statutExpedition: 'UNFULFILLED' }) }));
     assert.equal(c1.colise, true);
     assert.equal(c1.ageColisageMinJO, 0);
-    assert.equal(c1.ageColisageMaxJO, null);
+    // Lot IA-1 B : première vue colisée, commande créée le 02/11 : la création borne l'âge (6 jours ouvrés), toujours > 1 : exception du routeur.
+    assert.equal(c1.ageColisageMaxJO, 6);
     const veille = fusionnerObservation(null, { commande: '#15400', etat: 25, colise: false }, new Date('2026-11-09T15:00:00Z'));
     const changement = { ancienne: veille, nouvelle: fusionnerObservation(veille, colisee, MAINTENANT) };
     assert.equal(commandeLue(lectures({ expeditions: [e30], observation: changement })).ageColisageMaxJO, 1);
+  });
+
+  it('colisage (IA-1 B) : la création Shopify borne l\'âge, avec ou sans observation, jamais plus que l\'âge déjà connu', () => {
+    const e30 = expedition({ codeEtat: 30 }, { codeEtat: 35, etat: 'Colisé', dateExpedition: null });
+    const colisee = { commande: '#15400', etat: 35, colise: true };
+    const jeudi = new Date('2026-11-12T10:00:00Z'); // jeudi 11 h à Paris
+    const creee = shopify({ statutExpedition: 'UNFULFILLED', creeeLe: '2026-11-11T11:00:00Z' }); // mercredi 12 h (férié) : jour ouvré suivant = jeudi
+    const veilleColisee = fusionnerObservation(null, colisee, new Date('2026-11-11T15:00:00Z'));
+    const dejaColisee = { ancienne: veilleColisee, nouvelle: fusionnerObservation(veilleColisee, colisee, jeudi) };
+    // Ancienne vue déjà colisée (aucun âge maximal avant) : la création borne.
+    const a = commandeLue(lectures({ expeditions: [e30], observation: dejaColisee, shopify: creee, maintenant: jeudi }));
+    assert.equal(a.ageColisageMaxJO, 1);
+    // Sans observation : même borne.
+    const b = commandeLue(lectures({ expeditions: [e30], observation: null, shopify: creee, maintenant: jeudi }));
+    assert.equal(b.ageColisageMaxJO, 1);
+    assert.equal(b.ageColisageMinJO, null);
+    // Commande ancienne : borne lâche, l'exception « historique insuffisant » demeure pour le routeur (âge max > 1).
+    const ancienne = commandeLue(lectures({ expeditions: [e30], observation: null, shopify: shopify({ statutExpedition: 'UNFULFILLED', creeeLe: '2026-10-20T11:00:00Z' }), maintenant: jeudi }));
+    assert.ok(ancienne.ageColisageMaxJO! > 1);
+    // Le min(borne, valeur connue) : un âge observé plus petit que la borne reste.
+    const veille = fusionnerObservation(null, { commande: '#15400', etat: 25, colise: false }, new Date('2026-11-11T15:00:00Z'));
+    const changement = { ancienne: veille, nouvelle: fusionnerObservation(veille, colisee, jeudi) };
+    const vieille = shopify({ statutExpedition: 'UNFULFILLED', creeeLe: '2026-10-20T11:00:00Z' });
+    assert.equal(commandeLue(lectures({ expeditions: [e30], observation: changement, shopify: vieille, maintenant: jeudi })).ageColisageMaxJO, 1);
+    // Date de création illisible : null comme avant ; commande non colisée : null.
+    const illisible = commandeLue(lectures({ expeditions: [e30], observation: null, shopify: shopify({ statutExpedition: 'UNFULFILLED', creeeLe: 'pas une date' }), maintenant: jeudi }));
+    assert.equal(illisible.ageColisageMaxJO, null);
+    const e25 = expedition({ codeEtat: 25 }, { codeEtat: 25, etat: 'En attente', dateExpedition: null, numeroSuivi: null });
+    assert.equal(commandeLue(lectures({ expeditions: [e25], observation: null, shopify: creee, maintenant: jeudi })).ageColisageMaxJO, null);
   });
 
   it('écart ParcelLines et OrderLines', () => {

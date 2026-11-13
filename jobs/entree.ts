@@ -141,6 +141,7 @@ export interface FilAnalyse {
   exclusion: Exclusion | null;
   formulaireIllisible: boolean;
   formulaireNonConforme: boolean;
+  causeFormulaire?: 'libelle_inconnu' | 'categorie_absente' | null; // code pour le compteur de sous-raison du passage (IA-1 C)
   demandeur: string; // Reply-To du formulaire, From sinon (R4) ; en mémoire seulement, jamais journalisé
   expediteur: Expediteur;
   humain: boolean;
@@ -194,25 +195,31 @@ function champSonde(ligne: string): 'message' | 'commande' | 'categorie' | 'conn
 // jusqu'à la recopier dans l'unité), ou le format actuel (champ n° de commande présent) sans catégorie. Les anciens formulaires
 // et les formulaires étrangers n'ont ni n° ni catégorie (docs/formulaire-contact.md) : ils restent conformes.
 export function formulaireNonConforme(corps: string): boolean {
+  return causeFormulaireNonConforme(corps) !== null;
+}
+
+// Cause d'un formulaire non conforme (code fermé, pour le compteur de sous-raison du passage) ; null : conforme.
+export function causeFormulaireNonConforme(corps: string): 'libelle_inconnu' | 'categorie_absente' | null {
   let commande = false;
   for (const ligne of corps.replace(/\r\n?/g, '\n').split('\n')) {
     if (!LIBELLE.test(ligne)) continue;
     const champ = champSonde(ligne);
-    if (champ === null) return true;
+    if (champ === null) return 'libelle_inconnu';
     if (champ === 'message') break;
     if (champ === 'commande') commande = true;
   }
-  return commande && !parserFormulaire(corps)?.categorie;
+  return commande && !parserFormulaire(corps)?.categorie ? 'categorie_absente' : null;
 }
 
 // Texte d'un message de l'unité. Formulaire : le champ n° est remis devant le message pour que le routeur et A et B le lisent
 // (le routeur ne lit le n° que dans le texte). Formulaire illisible : texte vide, jamais le corps brut (nom, téléphone).
-function texteDuMessage(m: MessageGmail): { texte: string; illisible: boolean; nonConforme: boolean } {
-  if (!estFormulaire(m)) return { texte: nettoyer(m.texte), illisible: false, nonConforme: false };
+function texteDuMessage(m: MessageGmail): { texte: string; illisible: boolean; nonConforme: boolean; cause: 'libelle_inconnu' | 'categorie_absente' | null } {
+  if (!estFormulaire(m)) return { texte: nettoyer(m.texte), illisible: false, nonConforme: false, cause: null };
   const f = parserFormulaire(m.texte);
-  if (!f) return { texte: '', illisible: true, nonConforme: false };
+  if (!f) return { texte: '', illisible: true, nonConforme: false, cause: null };
   const texte = nettoyer(`${f.commande ? `Commande : ${f.commande}\n` : ''}${f.message}`);
-  return { texte, illisible: false, nonConforme: formulaireNonConforme(m.texte) };
+  const cause = causeFormulaireNonConforme(m.texte);
+  return { texte, illisible: false, nonConforme: cause !== null, cause };
 }
 
 const EXCLUSIONS_TRANSMISES: readonly string[] = ['futurlog', 'notification', 'liste_diffusion'];
@@ -262,6 +269,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
       exclusion,
       formulaireIllisible: textes.some((x) => x.illisible),
       formulaireNonConforme: textes.some((x) => x.nonConforme),
+      causeFormulaire: textes.find((x) => x.cause !== null)?.cause ?? null,
       demandeur,
       expediteur: {
         adresseBrowX: false,
@@ -510,6 +518,15 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
   }
   if (f?.etat === 40 && shipping !== null) immobile = joursOuvresEntre(jourDe(shipping)!, l.maintenant);
   const s = l.shopify;
+  // Lot IA-1 B (2026-11-13) : une commande colisée n'a pas plus d'âge de colisage que de jours ouvrés depuis sa création Shopify,
+  // y compris à la première vue ou après un passage manqué (sans quoi « historique insuffisant »). Borne haute seulement.
+  if (f !== null && colise && s.creeeLe !== null) {
+    const creeeJour = jourDe(s.creeeLe);
+    if (creeeJour !== null) {
+      const borne = joursOuvresEntre(creeeJour, l.maintenant);
+      ageMax = ageMax === null ? borne : Math.min(ageMax, borne);
+    }
+  }
   return {
     numero: l.numero,
     etat: f?.etat ?? 0,
