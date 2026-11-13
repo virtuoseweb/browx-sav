@@ -45,6 +45,9 @@ export const QUESTION_MAX = 500;
 export const TOURS_MAX = 6;
 export const DELAI_TOTAL_MS = 60_000; // sous le maxDuration de la route (90 s, app/api/agent/route.ts), qui laisse la marge de la base et du journal
 export const DELAI_APPEL_MS = 30_000;
+// Reste minimal pour lancer une lecture : la lecture précédente est coupée par un minuteur (horloge monotone) alors que l'échéance se lit sur
+// l'horloge murale ; il peut rester 1 ou 2 ms, et une lecture aussi courte n'aboutit jamais.
+export const MARGE_LECTURE_MS = 50;
 export const MAX_TOKENS = 4096;
 export const LIGNES_MAX = 5;
 export const PHRASE_MAX = 300;
@@ -647,7 +650,7 @@ export async function interroger(
         continue;
       }
       const resteLecture = echeance - horloge();
-      if (resteLecture <= 0) return fin('delai');
+      if (resteLecture <= MARGE_LECTURE_MS) return fin('delai');
       const lu = await lireAvant(outil, resteLecture);
       const id = `r${resultats.size + 1}`;
       resultats.set(id, { code: outil.code, lu });

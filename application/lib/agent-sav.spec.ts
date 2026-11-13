@@ -10,8 +10,8 @@ import type { Base } from '../../store/db.ts';
 import * as s from '../../store/schema.ts';
 import { ISSUES_AGENT, MODELES_AGENT_BASE, OUTILS_AGENT_BASE } from '../../store/schema.ts';
 import {
-  ACTIONS_BOUTIQUE, APPELS_TOUR_MAX, FIL_CARACTERES_MAX, FIL_MESSAGES_MAX, QUESTION_MAX, REPLI, TEXTES_FIXES_AGENT, TOURS_MAX, entreesAgent, interroger,
-  outilsBoutique, phraseSure, poserQuestion, requeteSure,
+  ACTIONS_BOUTIQUE, APPELS_TOUR_MAX, FIL_CARACTERES_MAX, FIL_MESSAGES_MAX, MARGE_LECTURE_MS, QUESTION_MAX, REPLI, TEXTES_FIXES_AGENT, TOURS_MAX, entreesAgent,
+  interroger, outilsBoutique, phraseSure, poserQuestion, requeteSure,
 } from './agent-sav.ts';
 import type { ClientAgent, Outil } from './agent-sav.ts';
 import { viderJetons } from './lecture-directe.ts';
@@ -264,6 +264,16 @@ describe('boucle bornée (sans base)', () => {
     assert.ok(duree < 1500, `durée ${duree} ms`);
     assert.ok(vus.length >= 1 && vus.every((ms) => ms > 0 && ms <= 300), JSON.stringify(vus));
     assert.ok(vus.length <= 1, 'aucune lecture après l’échéance');
+  });
+
+  it('reste inférieur à MARGE_LECTURE_MS après une lecture coupée : aucune lecture de plus (horloge injectée, sans minuteur réel)', async () => {
+    const vus: number[] = [];
+    let t = 0;
+    const horloge = () => t;
+    const lente = (code: string): Outil => ({ code: code as Outil['code'], description: 'x', async lire(delaiMs: number) { vus.push(delaiMs); t += delaiMs - MARGE_LECTURE_MS + 1; return LU(['L']); } });
+    const f = faux([tour(appel('segments'), appel('ventes')), tour(repondre('Rien.'))]);
+    const r = await boucle(f.client, [lente('segments'), lente('ventes')], { delaiTotalMs: 300, horloge });
+    assert.deepEqual([r.issue, vus], ['delai', [300]], 'il reste MARGE_LECTURE_MS - 1 ms : la seconde lecture n\'est pas lancée');
   });
 
   it('dernier tour : aucune lecture après le dernier appel au modèle', async () => {
