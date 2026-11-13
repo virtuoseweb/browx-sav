@@ -119,6 +119,7 @@ Note : L15 (reprise en main, envoi manuel dès que possible) est un lot distinct
 - Preuve : rapport chiffré (accord, erreurs graves, n par modèle). Dépendance : lots 1, 2, 3 et étiquetage Brow.X ; accord de Simon et Brow.X pour toute ouverture.
 
 **Lot 7 : agent interrogeable**
+- Portée tranchée le 2026-11-13 (Simon : « l'agent IA de support SAV qui a accès à toute la donnée ») : deux portées, sur une demande (outils liés au dossier) et sur la boutique (agrégats seulement : segments, ventes, colis immobiles, comptes de décisions ; aucun texte de conversation), `docs/ux-equipe.md` §5. Boucle manuelle bornée sur l'API stable, Sonnet 5.5 par défaut, Haiku 5.5 au choix, plafonds réglables.
 - Contenu : Server Action, outils de lecture, boucle bornée, journal en codes, quota.
 - Fichiers : `application/` (action, composant sous `<Relancer>`, `lecture-directe.ts`).
 - Preuve : parcours réel local, test d'injection sur un fil piégé, vérification du plafond. Dépendance : décision de Simon sur la posture Vercel, déploiement et clé dédiée plafonnée, limite de durée des fonctions lue.
