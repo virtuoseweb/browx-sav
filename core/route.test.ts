@@ -16,7 +16,9 @@ import {
 import { langueDetectee, langueHorsListe, lire, MOTS_DETECTEUR, preuveDemandeRetour } from './route/lexiques.ts';
 import { codesPostaux, numeroSeul, numerosLarges, numerosStricts, referencesTemporelles } from './route/numero.ts';
 import { corrigerFautes, MOTS_REELS, plier } from './route/texte.ts';
-import { estObjetNotification, INTENTIONS, MANQUES, router, SIGNAUX } from './route.ts';
+import { estObjetNotification, INTENTIONS, MANQUES, router, SIGNAUX, sousRaisons } from './route.ts';
+import { commandeLue } from '../jobs/entree.ts';
+import { fusionnerObservation } from '../store/db.ts';
 import type { AutreCommande, CommandeLue, Entree, Signal, Sortie, SortieClassifieur } from './route.ts';
 
 // ---------------------------------------------------------------------------------------------------------
@@ -2336,5 +2338,122 @@ describe('T7 débloquée (Brow.X, 2026-11-10) : livré non reçu à 90', () => {
       assert.equal(s.routeAujourdhui, s.route, code);
       assert.equal(s.modele, 'client-livre-non-recu-verifications', code);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Lot IA-1 (2026-11-13) : preuves préfixées, âge du colisage borné par la création, n° du schéma à 5 chiffres
+// ---------------------------------------------------------------------------------------------------------
+describe('IA-1 A : un préfixe de réponse n\'est pas une preuve (les classifieurs reçoivent l\'objet brut)', () => {
+  const citer = (passages: string[], objet: string, texte?: string) => {
+    const copie = structuredClone(entreeDe('r064').entree);
+    copie.objet = objet;
+    if (texte !== undefined) copie.messages = [{ ...copie.messages[0]!, texte }];
+    for (const k of ['A', 'B'] as const) copie[k] = { ...copie[k]!, passages };
+    return { s: router(copie), copie };
+  };
+  const OBJET = 'ma commande est-elle bien partie';
+  it('citation préfixée de l\'objet, 3 mots ou plus après le préfixe : acceptée', () => {
+    for (const pre of ['Re: ', 'RE : ', 'TR: ', 'Fwd: ', 'AW: ', 'Re: Re: ']) {
+      const { s } = citer([`${pre}${OBJET}`], `${pre}${OBJET}`);
+      assert.notEqual(s.motif, 'preuve_invalide', pre);
+    }
+  });
+  it('citation préfixée de 2 mots après le préfixe : rejetée', () => {
+    const { s, copie } = citer(['Re: ma commande'], 'Re: ma commande ici', 'Bonjour, merci.');
+    assert.equal(s.motif, 'preuve_invalide');
+    assert.deepEqual(sousRaisons(copie, s), ['prefixe']);
+  });
+  it('citation à cheval sur l\'objet et le corps : rejetée', () => {
+    const { s, copie } = citer(['est-elle bien partie Bonjour merci'], OBJET, 'Bonjour merci beaucoup.');
+    assert.equal(s.motif, 'preuve_invalide');
+    assert.deepEqual(sousRaisons(copie, s), ['a_cheval']);
+  });
+  it('ellipse : rejetée', () => {
+    const { s } = citer(['ma commande ... bien partie'], OBJET, 'Bonjour merci beaucoup.');
+    assert.equal(s.motif, 'preuve_invalide');
+  });
+  it('citation absente : rejetée, sous-raison absente', () => {
+    const { s, copie } = citer(['une phrase jamais écrite par la cliente'], OBJET, 'Bonjour merci beaucoup.');
+    assert.equal(s.motif, 'preuve_invalide');
+    assert.deepEqual(sousRaisons(copie, s), ['absente']);
+  });
+  it('objet de notification : exclu des preuves, même préfixé', () => {
+    const { s } = citer(['Re: Votre commande a été expédiée'], 'Re: Votre commande a été expédiée', 'Bonjour merci beaucoup.');
+    assert.equal(s.motif, 'preuve_invalide');
+  });
+});
+
+describe('IA-1 D : un n° du schéma qui n\'a pas 5 chiffres n\'en est pas un', () => {
+  // Texte sans n° de commande : l'extracteur strict ne trouve rien ; seul le schéma de A et B pouvait encore décider.
+  const sansNumeroDansTexte = (a: string | null, b: string | null): Sortie =>
+    avec('r064', (e) => {
+      e.messages = [{ ...e.messages[0]!, texte: 'Bonjour, ma commande est-elle bien partie ? Merci, Nadia' }];
+      e.A = { ...e.A!, numero: a, passages: ['ma commande est-elle bien partie'] };
+      e.B = { ...e.B!, numero: b, passages: ['ma commande est-elle bien partie'] };
+    });
+  it('4 ou 6 chiffres chez A et B : ignorés, comme un n° absent (aucune exception d\'écart ni de divergence)', () => {
+    const temoin = sansNumeroDansTexte(null, null);
+    assert.notEqual(temoin.motif, 'ecart_numero_schema_code');
+    for (const [a, b] of [['1564', '1564'], ['156440', '156440'], ['1564', null], ['156440', '1564'], ['#1564', '1564']] as const) {
+      const s = sansNumeroDansTexte(a, b);
+      assert.equal(s.route, temoin.route, `${a}/${b} : ${s.motif}`);
+      assert.equal(s.motif, temoin.motif, `${a}/${b}`);
+    }
+  });
+  it('un 5 chiffres que l\'extracteur strict ne retrouve pas reste un écart schéma/code ; deux 5 chiffres divergents restent une divergence', () => {
+    assert.equal(sansNumeroDansTexte('15644', '15644').motif, 'ecart_numero_schema_code');
+    assert.equal(sansNumeroDansTexte('15644', '15645').motif, 'divergence_numero_ab');
+    assert.equal(sansNumeroDansTexte('15644', null).motif, 'divergence_numero_ab');
+  });
+  it('n° de 5 chiffres dans le texte, A à 4 chiffres : le schéma n\'est plus un n°, l\'écart avec le code demeure (prudent, inchangé)', () => {
+    const s = avec('r064', (e) => {
+      e.A = { ...e.A!, numero: '1564' };
+      e.B = { ...e.B!, numero: '1564' };
+    });
+    assert.equal(s.motif, 'ecart_numero_schema_code');
+  });
+});
+
+describe('IA-1 B : de bout en bout, commandeLue borne l\'âge du colisage par la création Shopify, puis le routeur', () => {
+  const colise = { commande: '#15644', etat: 35, colise: true };
+  const expeditionColisee = {
+    numero: '#15644', etat: 'Colisée', codeEtat: 30, lignesCommande: [{ codeProduit: 'P1', quantite: 1 }],
+    colis: [{ transporteur: 'CPR_72A', numeroSuivi: 'SUIVI1', urlSuivi: null, dateExpedition: null, etat: 'Colisé', codeEtat: 35, lignes: [{ codeProduit: 'P1', quantite: 1 }] }],
+  } as never;
+  const sortieA = (creeeLe: string, passage: '11h' | '16h', maintenant: string) => {
+    const e = structuredClone(entreeDe('r064').entree);
+    const base = Object.values(e.commandes)[0]!;
+    const cle = Object.keys(e.commandes)[0]!;
+    const vue = fusionnerObservation(null, colise, new Date('2026-11-11T15:00:00Z')); // déjà colisée la veille : pas d'âge maximal observé
+    const lue = commandeLue({
+      numero: cle,
+      shopify: {
+        numero: cle, email: 'cliente@exemple.test', creeeLe, annuleeLe: null, statutExpedition: 'UNFULFILLED', remboursement: false,
+        articleRembourse: false, statutsRetours: [], codePostal: null, raisonSociale: null, prenom: null, lignes: null,
+      },
+      expeditions: [expeditionColisee],
+      observation: { ancienne: vue, nouvelle: fusionnerObservation(vue, colise, new Date(maintenant)) },
+      demandeur: 'cliente@exemple.test', autresLues: true, casEnregistre: false, maintenant: new Date(maintenant),
+    });
+    e.commandes[cle] = { ...base, colise: lue.colise, ageColisageMinJO: lue.ageColisageMinJO, ageColisageMaxJO: lue.ageColisageMaxJO, fulfillment: lue.fulfillment };
+    e.contexte.mode = 'b';
+    e.contexte.passage = passage;
+    e.contexte.maintenant = maintenant;
+    return { s: router(e), lue };
+  };
+  it('créée le 11/11 à 12 h, maintenant le 12/11 à 11 h : âge maximal 1, T1 au passage de 11 h', () => {
+    const { s, lue } = sortieA('2026-11-11T11:00:00Z', '11h', '2026-11-12T11:00:00+01:00');
+    assert.equal(lue.ageColisageMaxJO, 1);
+    assert.equal(s.codeMessage, 'T1', `${s.motif}`);
+  });
+  it('même commande au passage de 16 h : brouillon_t1_a_16h', () => {
+    const { s } = sortieA('2026-11-11T11:00:00Z', '16h', '2026-11-12T16:00:00+01:00');
+    assert.equal(s.motif, 'brouillon_t1_a_16h');
+  });
+  it('commande ancienne : exception « historique insuffisant » (la borne ne prouve rien)', () => {
+    const { s, lue } = sortieA('2026-10-20T11:00:00Z', '11h', '2026-11-12T11:00:00+01:00');
+    assert.ok(lue.ageColisageMaxJO! > 1);
+    assert.equal(s.motif, 'historique_colisage_insuffisant');
   });
 });
