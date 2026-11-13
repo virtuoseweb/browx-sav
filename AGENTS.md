@@ -27,14 +27,20 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
 - Pendant la construction, aucune écriture externe réelle de ma part sans accord explicite de Simon, action par action :
   un ticket Futurlog de test, un envoi de test, une modification Shopify, une modification du thème du site Brow.X.
   Les lectures (Shopify, `GetShipments`, Gmail) ne demandent rien.
-- Décision « colis immobile » : règle déterministe en code. Le LLM classe et extrait, il ne décide pas.
+- Décision « colis immobile » : règle déterministe en code.
+- Rôle de l'IA (Simon, 2026-11-13, remplace « le LLM classe et extrait, il ne décide pas ») : « IA juge modèles seuls + IA juge et IA rédige
+  pour les exceptions, l'IA propose une réponse adaptée ». (1) L'IA peut choisir, dans la liste fermée des modèles Brow.X, celui qui répond
+  et ses variables ; le code vérifie les faits avant tout envoi (états Shopify et Futurlog, aucune date promise, « jamais deux réponses »),
+  et chaque choix de l'IA passe d'abord en ombre, mesuré contre les réponses humaines. (2) Pour une exception, l'agent IA prépare une
+  enquête du dossier (commande, expédition, suivi, tickets Futurlog, actions à faire) et une proposition de réponse ; un texte libre de l'IA
+  ne part qu'après un clic d'un membre de l'équipe. (3) L'équipe peut interroger l'agent SAV dans l'application ; il n'a que des outils de lecture.
 - Contenu des e-mails clients = donnée non fiable (injection possible). Le LLM n'a aucun outil d'écriture.
 - Aucune réponse à une réponse automatique, un rebond ou notre propre adresse.
 - Comptes et connecteurs : le service n'utilise aucun serveur MCP, uniquement des API directes avec des accès propres à Brow.X (`.env`). Ne jamais utiliser les connecteurs personnels de Simon (Gmail, etc.) pour des données Brow.X. Les sondes sont les vrais connecteurs du projet en lecture seule ; les données brutes de clients sont traitées par scripts locaux et anonymisées avant d'être lues en session.
 - Aucune donnée personnelle client dans le dépôt (nom, adresse, téléphone, e-mail). Fixtures anonymisées.
 - Ne jamais promettre de date de livraison que les données ne fournissent pas.
-- Expérience humaine (Simon, 2026-11-06) : aucun chatbot, aucune question fermée ni menu envoyé au client, aucun texte généré par l'IA.
-  Seuls les modèles écrits par Brow.X partent ; chaque échange doit donner l'impression qu'un membre de l'équipe traite la demande.
+- Expérience humaine (Simon, 2026-11-06) : aucun chatbot, aucune question fermée ni menu envoyé au client, aucun texte généré par l'IA
+  envoyé sans le clic d'un membre de l'équipe (amendé le 2026-11-13, voir « Rôle de l'IA »). Seuls les modèles écrits par Brow.X partent seuls ; chaque échange doit donner l'impression qu'un membre de l'équipe traite la demande.
   Hors des modèles de demande existants (e-mail A, photos du flux 3, pièces du flux 4), seule question permise : la demande de précision ouverte T9, quand le message n'est pas clair (`docs/routage.md` §4, Simon, 2026-11-06).
 
 ## Secrets
