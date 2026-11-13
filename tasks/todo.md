@@ -124,9 +124,22 @@
     job à part non lancé après annulation ; 2 couverts par construction sans test : citations croisées entre fils d'un lot, retour de version
     A puis B puis A). Workflow non validé par actionlint (absent) : à relire au premier run planifié (deux jobs, migration 0023, ombre `coupe`).
     Interrupteur `ombre_humain_active` absent, donc coupé.
-  - [ ] Simon : ouvrir `ombre_humain_active` (≈ 5 à 6 fils et ≈ 12 appels Claude par passage au plus) ; rattrapage des ≈ 50 fils anciens
-    (≤ 100 appels, `--rattrapage 30 --max 50`) ; qui juge la « divergence grave » de la feuille de revue (Brow.X) ; jamais lancée contre Neon et
-    Claude réels à ce jour.
+  - [x] Mesure sur branche Neon jetable `ombre-mesure-20261113` (2026-11-13, rattrapage, 48 fils, 78 appels) : 46 exceptions, 2 T9, aucun cas
+    résolu seul. 18 demandes sans flux (autre SAV, annulation, facture, point relais, produit défectueux...), 11 gardes, 8 lectures incertaines,
+    9 écartés avant l'IA. Les 3 `fil_humain` de l'ombre sont des fils ouverts par l'équipe (vérifié sur Gmail, forme seulement).
+  - [x] `ombre_humain_active` = oui sur main (2026-11-13 18 h 40, accord de Simon : option « Route d'ombre ») ; table créée par 0023 au passage
+    de lundi 11 h 07.
+  - [ ] Lire le passage de lundi 11 h 07 : migration 0023 appliquée, job ombre réussi avec lignes ; puis `scripts/mesure-ombre.ts` (coût exact).
+  - [x] Coût des classifieurs : jetons par modèle et par nature dans `comptes` (cc9d987) ; estimation 0,4 à 1,3 centime par demande classée,
+    1 à 4,5 $ par mois ; à recouper avec la console Anthropic (Simon) et les passages d'ombre. Tarif de lecture du cache de Sonnet corrigé (0,05 x).
+  - [x] Juge de concordance aveugle (`scripts/juge-concordance.ts`, 947ab46 puis règle « flux existant » à deux conditions) sur la branche :
+    39 comparables, 34 même intention, 3 différentes ; par le processus seul 15 sur 18 (4 sur 7 quand meme_message est vrai) ; les 2 T9 divergent
+    (l'équipe a répondu sans demander de précision) ; 8 exceptions où un flux existait (gardes à revoir). Coût du juge 0,16 $ pour 45 lignes.
+    Aucun recoupement indépendant (team-label 1 cas, aucun message Futurlog dans ces fils).
+  - [ ] Brow.X : trancher les 2 T9 et les 8 gardes ; confirmer T2 (enquête ou suivi) et T6 (précision ou procédure) dans le juge ; qui juge la
+    « divergence grave ».
+  - [ ] Simon : supprimer la branche jetable `ombre-mesure-20261113` quand le juge aura tourné sur les données de production.
+  - [ ] Suivi : dépendance d'ordre des tests (`jobs/main-fil.test.ts` échoue après `jamais-deux-reponses.test.ts` en `--test-concurrency=1`).
 - [x] R1 (2026-11-13) : une demande orientée vers une réponse, sans envoi prévu ni réponse depuis, est « À vous de répondre » (sans lire le mode).
 - [x] Décision tranchée (2026-11-13, délégation de Simon) : une demande à laquelle l'équipe a répondu directement dans Gmail (dernier message du fil
   envoyé par la boîte SAV, hors envoi du service) sort de « À vous de répondre » sans attendre « C'est réglé » ; elle reste dans les exceptions

@@ -7,7 +7,7 @@ import { INTENTIONS } from './route/types.ts';
 import {
   CONFIANCES, INTENTIONS_TRAITEES, PROCESSUS_EQUIPE, SCHEMA_JUGE, SYSTEME_JUGE, comparer, contenuJuge, juger, parametresJuge, processusAttendu,
 } from './juge-concordance.ts';
-import type { LigneComparee, SortieJuge } from './juge-concordance.ts';
+import type { IntentionTraitee, LigneComparee, ProcessusEquipe, SortieJuge } from './juge-concordance.ts';
 
 const FICHE = { processus: 'suivi_info', intention_traitee: 'suivi_colis', confiance: 'haute' };
 const USAGE = { input_tokens: 10, output_tokens: 2, cache_creation_input_tokens: 3, cache_read_input_tokens: 4 };
@@ -107,24 +107,36 @@ describe('comparer : en code', () => {
     assert.equal(comparer(ligne({ route: 'modele_brow_x', codeMessage: 'T6' }), null).verdict, 'non_comparable_juge');
   });
 
-  it('exception : même intention ou intention différente ; flux_existant vrai pour un processus de flux existant, faux sinon', () => {
+  it('exception : même intention ou intention différente ; flux_existant exige le processus du flux ET son intention ; concordance par le processus seul', () => {
     const mi = comparer(ligne(), juge({ processus: 'suivi_info' }));
-    assert.deepEqual(mi, { verdict: 'meme_intention', fluxExistant: true, processusAttendu: null });
+    assert.deepEqual(mi, { verdict: 'meme_intention', fluxExistant: true, processusAttendu: null, processusConcorde: true });
     const diff = comparer(ligne(), juge({ processus: 'facture', intentionTraitee: 'facture' }));
-    assert.deepEqual(diff, { verdict: 'intention_differente', fluxExistant: false, processusAttendu: null });
-    for (const p of ['suivi_info', 'enquete_transporteur', 'livre_non_recu_procedure', 'retour_retractation', 'justificatifs_produit'] as const) {
-      assert.equal(comparer(ligne(), juge({ processus: p })).fluxExistant, true, p);
-    }
+    assert.deepEqual(diff, { verdict: 'intention_differente', fluxExistant: false, processusAttendu: null, processusConcorde: false });
+    const flux: [ProcessusEquipe, IntentionTraitee][] = [
+      ['suivi_info', 'suivi_colis'], ['enquete_transporteur', 'suivi_colis'], ['livre_non_recu_procedure', 'livre_non_recu'],
+      ['retour_retractation', 'retractation'], ['justificatifs_produit', 'erreur_preparation'],
+    ];
+    for (const [p, i] of flux) assert.equal(comparer(ligne(), juge({ processus: p, intentionTraitee: i })).fluxExistant, true, p);
+    // Cas réels du 2026-11-13 : processus d'un flux, intention sans flux (docs/routage.md §9) : pas de flux existant.
+    const sansFlux: [ProcessusEquipe, IntentionTraitee][] = [
+      ['enquete_transporteur', 'annulation'], ['retour_retractation', 'annulation'], ['justificatifs_produit', 'produit_defectueux'], ['livre_non_recu_procedure', 'suivi_colis'],
+    ];
+    for (const [p, i] of sansFlux) assert.equal(comparer(ligne(), juge({ processus: p, intentionTraitee: i })).fluxExistant, false, `${p} / ${i}`);
     for (const p of ['renvoi_remplacement', 'remboursement', 'annulation', 'modification_commande', 'point_relais', 'facture', 'demande_precision', 'information_produit', 'redirection', 'autre'] as const) {
       assert.equal(comparer(ligne(), juge({ processus: p })).fluxExistant, false, p);
     }
     assert.equal(comparer(ligne({ intentionA: 'facture', intentionB: 'facture' }), juge({ processus: 'suivi_info' })).verdict, 'intention_differente', 'comparée à A=B, pas au processus');
+    // Concordance par le processus seul : univoque ou null.
+    assert.equal(comparer(ligne({ intentionA: 'annulation', intentionB: 'annulation' }), juge({ processus: 'annulation', intentionTraitee: 'autre_sav' })).processusConcorde, true);
+    assert.equal(comparer(ligne({ intentionA: 'annulation', intentionB: 'annulation' }), juge({ processus: 'enquete_transporteur', intentionTraitee: 'annulation' })).processusConcorde, false);
+    assert.equal(comparer(ligne(), juge({ processus: 'justificatifs_produit' })).processusConcorde, null);
+    assert.equal(comparer(ligne(), juge({ processus: 'information_produit' })).processusConcorde, null);
   });
 
   it('route vers un modèle : T9 même processus ou différent ; chaque code T1 à T9 vers ses processus admis (sorties réelles du routeur)', () => {
     const t9 = ligne({ route: 'modele_brow_x', codeMessage: 'T9' });
-    assert.deepEqual(comparer(t9, juge({ processus: 'demande_precision' })), { verdict: 'meme_processus', fluxExistant: null, processusAttendu: ['demande_precision'] });
-    assert.deepEqual(comparer(t9, juge({ processus: 'suivi_info' })), { verdict: 'processus_different', fluxExistant: null, processusAttendu: ['demande_precision'] });
+    assert.deepEqual(comparer(t9, juge({ processus: 'demande_precision' })), { verdict: 'meme_processus', fluxExistant: null, processusAttendu: ['demande_precision'], processusConcorde: null });
+    assert.deepEqual(comparer(t9, juge({ processus: 'suivi_info' })), { verdict: 'processus_different', fluxExistant: null, processusAttendu: ['demande_precision'], processusConcorde: null });
     const attendus: [string, string[]][] = [
       ['T1', ['suivi_info']], ['T2', ['enquete_transporteur', 'suivi_info']], ['T3', ['retour_retractation']], ['T4', ['justificatifs_produit']], ['T5', ['justificatifs_produit']],
       ['T6', ['demande_precision', 'livre_non_recu_procedure']], ['T7', ['livre_non_recu_procedure']], ['T8', ['livre_non_recu_procedure']], ['T9', ['demande_precision']],

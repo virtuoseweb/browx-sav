@@ -62,6 +62,7 @@ export interface LigneJugee {
   juge: SortieJuge | null; // null : appel en échec
   verdict: Verdict;
   fluxExistant: boolean | null;
+  processusConcorde: boolean | null;
   indiceEquipe: Family | 'reponse_libre';
   indiceFuturlog: boolean;
 }
@@ -115,7 +116,7 @@ export async function evaluer(d: DepsJuge, o: { max: number }): Promise<Bilan> {
     const juge = r.ok ? r.sortie : null;
     const c = comparer(ligne, juge);
     bilan.jugees.push({
-      ligne, juge, verdict: c.verdict, fluxExistant: c.fluxExistant,
+      ligne, juge, verdict: c.verdict, fluxExistant: c.fluxExistant, processusConcorde: c.processusConcorde,
       indiceEquipe: labelReply(texteReponse, [...d.modeles]),
       indiceFuturlog: fil.messages.some((m) => m.date > analyse.fil.recuLe && lireMailFuturlog(m) !== null),
     });
@@ -157,6 +158,23 @@ export function rapportJuge(b: Bilan): string {
 
   lignes.push('## Verdicts', '', ...compter(j, (x) => x.verdict).map(([v, n]) => `- ${v} : ${n}`));
   if (j.length === 0) lignes.push('- aucun');
+  // Seconde concordance : tirée du seul processus exécuté par l'équipe (INTENTION_DU_PROCESSUS), indépendante de la lecture du message de la
+  // cliente, que le juge partage avec les classifieurs. Ventilée selon meme_message.
+  const parProcessus = (filtre: (x: LigneJugee) => boolean): string => {
+    const c = j.filter((x) => filtre(x) && x.processusConcorde !== null);
+    return `${c.filter((x) => x.processusConcorde).length} sur ${c.length}`;
+  };
+  const parIntention = (filtre: (x: LigneJugee) => boolean): string => {
+    const c = j.filter((x) => filtre(x) && (x.verdict === 'meme_intention' || x.verdict === 'intention_differente'));
+    return `${c.filter((x) => x.verdict === 'meme_intention').length} sur ${c.length}`;
+  };
+  lignes.push('', '## Concordance des exceptions : intention lue par le juge, puis processus seul', '');
+  lignes.push('| Lignes | Intention traitée = intention de l\'ombre | Processus de l\'équipe (univoque) = intention de l\'ombre |', '| --- | --- | --- |');
+  for (const [nom, f] of [['toutes', () => true], ['meme_message vrai', (x: LigneJugee) => x.ligne.memeMessage], ['meme_message faux', (x: LigneJugee) => !x.ligne.memeMessage]] as const) {
+    lignes.push(`| ${nom} | ${parIntention(f)} | ${parProcessus(f)} |`);
+  }
+  lignes.push('', 'La première colonne partage la lecture du message de la cliente avec les classifieurs ; la seconde ne dépend que de ce que l\'équipe a fait,'
+    + ' et ne compte que les processus qui désignent une seule intention.');
   lignes.push('', '## Par route de l\'ombre', '', ...ventiler(j, (x) => code(x.ligne.route)));
   lignes.push('', '## Par intention de l\'ombre', '', ...ventiler(j, (x) => code(x.ligne.intentionA) || 'aucune'));
   const indeterminables = j.filter((x) => x.juge !== null && (x.juge.processus === 'indeterminable' || x.juge.intentionTraitee === 'indeterminable')).length;
@@ -166,7 +184,13 @@ export function rapportJuge(b: Bilan): string {
 
   lignes.push('', '## Accord du juge avec les indices déterministes (sans modèle de langage)', '');
   lignes.push(`- team-label (famille de modèle reconnue dans la réponse, FAMILY_INTENT, contre l'intention traitée) : ${accord(j, (x) => (x.indiceEquipe === 'reponse_libre' || x.juge === null ? null : FAMILY_INTENT[x.indiceEquipe] === x.juge.intentionTraitee))}`);
-  lignes.push(`- message Futurlog présent dans le fil après la demande (contre « enquete_transporteur ») : ${accord(j, (x) => (x.juge === null ? null : x.indiceFuturlog === (x.juge.processus === 'enquete_transporteur')))}`);
+  // Futurlog : positifs et négatifs séparés (un accord global serait porté par les fils sans message Futurlog).
+  const tranches = j.filter((x) => x.juge !== null);
+  const enquete = (xs: LigneJugee[]): number => xs.filter((x) => x.juge!.processus === 'enquete_transporteur').length;
+  const avec = tranches.filter((x) => x.indiceFuturlog);
+  const sansF = tranches.filter((x) => !x.indiceFuturlog);
+  lignes.push(`- message Futurlog dans le fil après la demande : ${avec.length} fil(s), dont ${enquete(avec)} classé(s) « enquete_transporteur » par le juge ; `
+    + `sans message Futurlog : ${sansF.length} fil(s), dont ${enquete(sansF)} classé(s) « enquete_transporteur »`);
 
   const manquees = j.filter((x) => x.fluxExistant === true);
   lignes.push('', '## Exceptions avec flux existant (automatisation manquée ou garde à revoir)', '');

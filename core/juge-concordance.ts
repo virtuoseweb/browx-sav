@@ -12,6 +12,7 @@ import type { ClassifierClient, ClassifyOptions } from './classify.ts';
 import { DEFINITIONS, MAX_TOKENS_CLASSIFIEUR, MODELE_B } from './classifieurs.ts';
 import type { ErreurClassifieur, MotifErreur, UsageClassifieur } from './classifieurs.ts';
 import { INTENTIONS } from './route/types.ts';
+import type { Intention } from './route/types.ts';
 
 export const MODELE_JUGE = MODELE_B; // Sonnet 5.5
 export const TEXTE_MAX = 6000; // caractères gardés par texte (réponse de l'équipe, demande de la cliente)
@@ -218,12 +219,25 @@ export interface Comparaison {
   // Route exception seulement : le juge voit un processus d'un flux existant (automatisation manquée ou garde à revoir) ; null sinon.
   fluxExistant: boolean | null;
   processusAttendu: readonly ProcessusEquipe[] | null; // route vers un modèle seulement : les processus admis
+  // Route exception : intention du processus seul (INTENTION_DU_PROCESSUS) égale à l'intention de l'ombre ; null si le processus n'en désigne aucune.
+  processusConcorde: boolean | null;
 }
 
-// Processus du juge qui relèvent d'un flux existant (suivi_colis, livre_non_recu, retractation, erreur_preparation).
-export const PROCESSUS_FLUX_EXISTANT: readonly ProcessusEquipe[] = [
-  'suivi_info', 'enquete_transporteur', 'livre_non_recu_procedure', 'retour_retractation', 'justificatifs_produit',
-];
+// Processus du juge qui relèvent d'un flux existant, avec l'intention de ce flux. « Flux existant » exige les deux : le processus du flux ET
+// l'intention traitée de ce flux (une annulation traitée par une enquête transporteur, un produit défectueux traité par des justificatifs :
+// aucun flux, docs/routage.md §9).
+export const FLUX_DU_PROCESSUS: Readonly<Partial<Record<ProcessusEquipe, Intention>>> = {
+  suivi_info: 'suivi_colis', enquete_transporteur: 'suivi_colis', livre_non_recu_procedure: 'livre_non_recu',
+  retour_retractation: 'retractation', justificatifs_produit: 'erreur_preparation',
+};
+export const PROCESSUS_FLUX_EXISTANT = Object.keys(FLUX_DU_PROCESSUS) as readonly ProcessusEquipe[];
+
+// Intention que le processus seul désigne sans ambiguïté : seconde concordance, tirée de ce que l'équipe a FAIT et non de la lecture du message
+// de la cliente (que le juge partage avec les classifieurs). Les autres processus (justificatifs, renvoi, remboursement, information, ...) : aucune.
+export const INTENTION_DU_PROCESSUS: Readonly<Partial<Record<ProcessusEquipe, Intention>>> = {
+  annulation: 'annulation', facture: 'facture', point_relais: 'point_relais', modification_commande: 'modification',
+  suivi_info: 'suivi_colis', enquete_transporteur: 'suivi_colis', livre_non_recu_procedure: 'livre_non_recu', retour_retractation: 'retractation',
+};
 
 // Processus que l'équipe peut exécuter quand le modèle simulé part (T1 à T9, les seuls codes que le routeur pose dans `code_message`).
 // Les tickets F* restent dans `actions` (que la route d'ombre ne stocke pas) : aucune entrée F*. Deux modèles admettent deux processus :
@@ -238,7 +252,7 @@ export function processusAttendu(code: string | null): readonly ProcessusEquipe[
   return PROCESSUS_PAR_CODE[code] ?? null;
 }
 
-const SANS = { fluxExistant: null, processusAttendu: null } as const;
+const SANS = { fluxExistant: null, processusAttendu: null, processusConcorde: null } as const;
 
 // `juge` : la sortie du juge, null si l'appel a échoué. Jamais affirmé grave : « processus_different » est une divergence possible, à trancher par Brow.X.
 export function comparer(ligne: LigneComparee, juge: SortieJuge | null): Comparaison {
@@ -248,11 +262,12 @@ export function comparer(ligne: LigneComparee, juge: SortieJuge | null): Compara
   if (ligne.route === 'exception') {
     return {
       verdict: juge.intentionTraitee === ligne.intentionA ? 'meme_intention' : 'intention_differente',
-      fluxExistant: PROCESSUS_FLUX_EXISTANT.includes(juge.processus),
+      fluxExistant: FLUX_DU_PROCESSUS[juge.processus] === juge.intentionTraitee,
       processusAttendu: null,
+      processusConcorde: INTENTION_DU_PROCESSUS[juge.processus] === undefined ? null : INTENTION_DU_PROCESSUS[juge.processus] === ligne.intentionA,
     };
   }
   const attendu = processusAttendu(ligne.codeMessage);
   if (attendu === null) return { verdict: 'non_comparable_route', ...SANS };
-  return { verdict: attendu.includes(juge.processus) ? 'meme_processus' : 'processus_different', fluxExistant: null, processusAttendu: attendu };
+  return { verdict: attendu.includes(juge.processus) ? 'meme_processus' : 'processus_different', fluxExistant: null, processusAttendu: attendu, processusConcorde: null };
 }

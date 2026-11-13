@@ -181,7 +181,8 @@ describe('juge de concordance : exclusions et verdicts', () => {
     assert.equal(b.jugees[0]!.indiceFuturlog, true);
     const r = rapportJuge(b);
     assert.match(r, /team-label .*: 1 accord\(s\) sur 1 ligne\(s\) comparable\(s\)/);
-    assert.match(r, /Futurlog .*: 0 accord\(s\) sur 1 ligne\(s\) comparable\(s\)/, 'juge suivi_info, Futurlog présent : désaccord');
+    assert.match(r, /message Futurlog dans le fil après la demande : 1 fil\(s\), dont 0 classé\(s\) « enquete_transporteur » par le juge ; sans message Futurlog : 0 fil\(s\), dont 0/);
+    assert.match(r, /\| toutes \| 1 sur 1 \| 1 sur 1 \|/, 'concordance par intention puis par processus (suivi_info -> suivi_colis)');
   });
 });
 
