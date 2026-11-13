@@ -495,12 +495,13 @@ describe('rv8 : texte masqué lu sur l\'arbre WHATWG (parse5)', () => {
     assert.equal(htmlVersTexte('<table><tr><td>Martine</td><td>Testeur</td></tr></table><ul><li>un</li><li>deux</li></ul>'), 'Martine Testeur\n\n- un\n- deux');
   });
 
-  it('performance : 500 Ko de HTML de webmail en moins de 200 ms', () => {
+  it('performance : 500 Ko de HTML de webmail en moins de 500 ms', () => {
     const bloc = `<div style="font-family:Arial;font-size:12px"><table><tr><td><p>${Q}</p><!-- c --><span style="display:none">x</span></td></tr></table>` +
       '<blockquote class="gmail_quote"><div style="color:#26282a">cité</div></blockquote></div>';
     const h = bloc.repeat(Math.ceil(500_000 / bloc.length));
     separerMasque(h.slice(0, 50_000));
-    // Meilleur de 3 mesures : une CI chargée a dépassé 200 ms une fois sur une mesure (211 ms) ; une dérive quadratique, elle, dure des secondes.
+    // Meilleur de 3 mesures, seuil 500 ms : la CI a donné 211 ms sur une mesure, puis 206 ms au meilleur de trois (2026-11-13) ; le temps
+    // normal y frôle 200 ms. Une dérive quadratique, la seule visée ici, dure des secondes.
     let duree = Infinity;
     for (let i = 0; i < 3; i++) {
       const t = performance.now();
@@ -508,7 +509,7 @@ describe('rv8 : texte masqué lu sur l\'arbre WHATWG (parse5)', () => {
       duree = Math.min(duree, performance.now() - t);
       assert.ok(r.visible.includes(Q));
     }
-    assert.ok(duree < 200, `${duree} ms`);
+    assert.ok(duree < 500, `${duree} ms`);
   });
 });
 
