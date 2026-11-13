@@ -116,6 +116,13 @@
   vers un modèle envoyé seul (3 T9 renvoyés à l'équipe). Motifs en tête : `fil_humain` 77, `intention_autre_sav_sans_flux` 35,
   `piece_jointe_inattendue` 23, `divergence_ab` 14, `precision_divergente` 13. L'ouverture flux par flux (livrables §6 étape 4) n'a donc
   aucune mesure à lire : analyser pourquoi aucun suivi de colis n'atteint un modèle avant de fixer une date.
+  - [x] Cause structurelle : une réponse de l'équipe dans Gmail passe le fil en HUMAIN, et la première décision de 50 fils est déjà `fil_humain`.
+    Route d'ombre « première lecture » construite (2026-11-13, `jobs/ombre-humain.ts`, migration 0023 additive : `routes_ombre`, `essais_ombre`),
+    contre-revue (7 constats confirmés, corrigés : mesure par version, flux attendus listés, mémoire des tentatives, lot de 1, délai de lecture,
+    5 minutes au plus). Interrupteur `ombre_humain_active` absent, donc coupé.
+  - [ ] Simon : ouvrir `ombre_humain_active` (≈ 5 à 6 fils et ≈ 12 appels Claude par passage au plus) ; rattrapage des ≈ 50 fils anciens
+    (≤ 100 appels, `--rattrapage 30 --max 50`) ; qui juge la « divergence grave » de la feuille de revue (Brow.X) ; jamais lancée contre Neon et
+    Claude réels à ce jour.
 - [x] R1 (2026-11-13) : une demande orientée vers une réponse, sans envoi prévu ni réponse depuis, est « À vous de répondre » (sans lire le mode).
 - [x] Décision tranchée (2026-11-13, délégation de Simon) : une demande à laquelle l'équipe a répondu directement dans Gmail (dernier message du fil
   envoyé par la boîte SAV, hors envoi du service) sort de « À vous de répondre » sans attendre « C'est réglé » ; elle reste dans les exceptions

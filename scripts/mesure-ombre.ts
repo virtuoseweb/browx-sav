@@ -1,0 +1,142 @@
+// Mesure de la route d'ombre « première lecture » (routes_ombre, jobs/ombre-humain.ts ; docs/architecture.md « Route d'ombre fil_humain »).
+// `DATABASE_URL=… node scripts/mesure-ombre.ts --sortie <chemin>` : lecture seule de la base, aucune écriture en base, un fichier Markdown hors du
+// dépôt ou sous data/ (ignoré par git), refusé ailleurs. Codes et identifiants Gmail seulement, jamais un texte client.
+// Sources `chaine` et `rattrapage` jamais agrégées. « Action simulée vers un modèle » : ligne qui porte un code de message (un modèle Brow.X serait
+// parti), message de l'ombre = message décidé (meme_message). Seuils de docs/routage.md (mise en service) : 100 par flux, 300 pour l'écriture
+// externe (flux_1_A2, ticket Futurlog). Borne 3/n non affichée tant qu'aucune revue n'est enregistrée (verdicts non persistés).
+// Le compte par flux porte sur la version courante de l'ombre (celle du calcul le plus récent de la source) : il repart à zéro à chaque
+// changement de version du routeur ; les autres versions sont listées comme historique. Tous les flux attendus sont listés, même à n = 0.
+import { writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
+import { FLUX, ouvrir } from '../store/db.ts';
+import { ESSAIS_OMBRE_MAX, requeteAbandonsOmbre, requeteRoutesOmbre } from '../store/ombre-humain.ts';
+
+export const RACINE_DEPOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const JOUR_MS = 86_400_000;
+export const FENETRE_DEBIT_JOURS = 10;
+export const DELAI_TARDIF_H = 24; // au-delà, la lecture de l'ombre (Gmail, Shopify, Futurlog) est loin de l'état vu par la décision réelle
+
+export const EN_TETE = 'Ne mesure pas : divergence grave (jugement humain de Brow.X), état avant la réponse de l\'équipe (lecture faite au moment du '
+  + 'calcul : en général quelques minutes après le passage pour la source chaine, plusieurs heures ou jours après pour une retentative, '
+  + 'l\'arriéré à l\'ouverture de l\'interrupteur et le rattrapage ; voir la colonne délai), R4 et R11 f, envoi, variance de A et B (un seul tirage).';
+
+// Flux attendus, listés même sans observation (le plus en retard fixe la fin de la mesure).
+export const GROUPES_ATTENDUS: readonly string[] = [...FLUX, 'flux_1_A2 (écriture externe)'];
+
+export interface LigneMesure {
+  filId: string;
+  memeMessage: boolean;
+  route: string;
+  codeMessage: string | null;
+  motif: string;
+  flux: string | null;
+  reponseEquipeGmailId: string | null;
+  reponseEquipeLe: Date | null;
+  source: string;
+  versionOmbre: string;
+  decideLe: Date;
+  calculeLe: Date;
+}
+export interface Abandon {
+  decisionId: number;
+  essais: number;
+}
+
+// Sortie permise : hors du dépôt, ou sous data/ (ignoré par git).
+export function sortiePermise(chemin: string): boolean {
+  const r = relative(RACINE_DEPOT, resolve(chemin));
+  return r.startsWith('..') || isAbsolute(r) || r.startsWith(`data${sep}`);
+}
+
+const groupe = (l: LigneMesure): string => (l.route === 'flux_1_A2' ? 'flux_1_A2 (écriture externe)' : l.flux ?? 'sans_flux');
+const seuil = (g: string): number => (g.startsWith('flux_1_A2') ? 300 : 100);
+const versModele = (l: LigneMesure): boolean => l.memeMessage && l.codeMessage !== null;
+const delaiH = (l: LigneMesure): number => (l.calculeLe.getTime() - l.decideLe.getTime()) / 3_600_000;
+const tardive = (l: LigneMesure): boolean => delaiH(l) > DELAI_TARDIF_H;
+
+function joursOuvres(depuis: Date, maintenant: Date): number {
+  let n = 0;
+  for (let t = depuis.getTime(); t < maintenant.getTime(); t += JOUR_MS) {
+    const p = partiesParis(new Date(t));
+    if (estJourOuvre(p.annee, p.mois, p.jour)) n += 1;
+  }
+  return n;
+}
+
+export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, abandons: readonly Abandon[] = []): string {
+  const sortie: string[] = ['# Route d\'ombre fil_humain : mesure', '', EN_TETE, ''];
+  sortie.push(`Cibles abandonnées (tentées ${ESSAIS_OMBRE_MAX} fois sans ligne d'ombre, hors mesure) : ${abandons.length}`, '');
+  const depuis = new Date(maintenant.getTime() - FENETRE_DEBIT_JOURS * JOUR_MS);
+  const ouvres = joursOuvres(depuis, maintenant);
+  for (const source of ['chaine', 'rattrapage']) {
+    const toutes = lignes.filter((l) => l.source === source);
+    const recente = toutes.reduce<LigneMesure | null>((a, l) => (a === null || l.calculeLe >= a.calculeLe ? l : a), null);
+    const version = recente?.versionOmbre ?? null;
+    const ls = toutes.filter((l) => l.versionOmbre === version);
+    sortie.push(`## Source ${source}, version courante ${version ?? 'aucune'} : ${ls.length} ligne(s), dont ${ls.filter((l) => !l.memeMessage).length} exclue(s) (la cliente a réécrit après la réponse)`, '');
+    sortie.push(`| Flux | Actions simulées vers un modèle (n) | dont lues > ${DELAI_TARDIF_H} h après la décision | Reste à observer | Débit (par jour ouvré, 10 j) | Durée restante (jours ouvrés) | Borne 3/n |`);
+    sortie.push('| --- | --- | --- | --- | --- | --- | --- |');
+    const observes = ls.filter(versModele).map(groupe);
+    const groupes = [...GROUPES_ATTENDUS, ...[...new Set(observes)].filter((g) => !GROUPES_ATTENDUS.includes(g)).sort()];
+    for (const g of groupes) {
+      const du = ls.filter((l) => versModele(l) && groupe(l) === g);
+      const reste = Math.max(0, seuil(g) - du.length);
+      const debit = ouvres === 0 ? 0 : du.filter((l) => l.calculeLe >= depuis).length / ouvres;
+      const duree = reste === 0 ? '0' : debit === 0 ? 'non estimable' : String(Math.ceil(reste / debit));
+      sortie.push(`| ${g} | ${du.length} | ${du.filter(tardive).length} | ${reste} | ${debit.toFixed(2)} | ${duree} | non affichée (aucune revue enregistrée) |`);
+    }
+    const anciennes = new Map<string, number>();
+    for (const l of toutes.filter((x) => x.versionOmbre !== version)) anciennes.set(l.versionOmbre, (anciennes.get(l.versionOmbre) ?? 0) + 1);
+    sortie.push('', `Versions antérieures (historique, hors compte) : ${anciennes.size === 0 ? 'aucune' : [...anciennes].map(([v, n]) => `${v} (${n})`).join(', ')}`);
+    sortie.push('', `### Motifs de l'ombre (HUMAIN levé), source ${source}, version courante, même message seulement`, '');
+    const motifs = new Map<string, number>();
+    for (const l of ls.filter((x) => x.memeMessage)) {
+      const cle = l.codeMessage !== null ? `${l.route} ${l.codeMessage} (vers un modèle)` : `${l.route} ${l.motif}`;
+      motifs.set(cle, (motifs.get(cle) ?? 0) + 1);
+    }
+    for (const [cle, n] of [...motifs].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) sortie.push(`- ${cle} : ${n}`);
+    if (motifs.size === 0) sortie.push('- aucun');
+    sortie.push('');
+  }
+  sortie.push('## Feuille de revue (verdict à remplir par Brow.X ; non persisté)', '');
+  sortie.push('| Source | Version ombre | Fil | Route de l\'ombre | Code | Délai de lecture (h) | Réponse de l\'équipe (id) | Réponse le | Verdict |');
+  sortie.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+  for (const l of lignes.filter((x) => x.memeMessage)) {
+    sortie.push(`| ${l.source} | ${l.versionOmbre} | ${l.filId} | ${l.route} | ${l.codeMessage ?? ''} | ${delaiH(l).toFixed(1)} | ${l.reponseEquipeGmailId ?? ''} | ${l.reponseEquipeLe?.toISOString() ?? ''} | |`);
+  }
+  return `${sortie.join('\n')}\n`;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const i = argv.indexOf('--sortie');
+  const chemin = i >= 0 ? argv[i + 1] : undefined;
+  if (!chemin || !sortiePermise(chemin)) {
+    console.error('Erreur : --sortie <chemin> exigé, hors du dépôt ou sous data/');
+    return 1;
+  }
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    console.error('Erreur : variables manquantes : DATABASE_URL');
+    return 1;
+  }
+  const base = ouvrir(url);
+  try {
+    const lignes = await requeteRoutesOmbre(base.db);
+    writeFileSync(chemin, rapportOmbre(lignes, new Date(), await requeteAbandonsOmbre(base.db)));
+    console.log(`${lignes.length} ligne(s) lue(s), rapport écrit`);
+    return 0;
+  } finally {
+    await base.fermer();
+  }
+}
+
+if (import.meta.main) {
+  main(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  }, () => {
+    console.error('Erreur : mesure impossible');
+    process.exitCode = 1;
+  });
+}

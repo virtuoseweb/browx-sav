@@ -59,7 +59,9 @@ const TABLE = /\bpropositions\b(?!_appels)|\bpropositionsAppels\b|propositions_a
 
 describe('lot IA-5 : isolement de la proposition en ombre', () => {
   const racinesApplication = fichiers(APPLICATION).filter((f) => !estTest(f));
-  const racinesJobs = fichiers(join(RACINE, 'jobs')).filter((f) => !estTest(f) && !f.endsWith('/passage.ts'));
+  // Route d'ombre (jobs/ombre-humain.ts) : appelle le passage en bibliothèque, en rejeu, sans `enquetes` ; exemptée par son chemin exact, compensée
+  // par la garde de graphe de jobs/ombre-isolement.test.ts et la preuve à l'exécution de jobs/ombre-humain.test.ts (aucune proposition ni enquête).
+  const racinesJobs = fichiers(join(RACINE, 'jobs')).filter((f) => !estTest(f) && !f.endsWith('/passage.ts') && relative(RACINE, f) !== 'jobs/ombre-humain.ts');
   const envoisStore = ['store/envois-manuels.ts', 'store/campagnes.ts', 'store/relance-fil.ts'].map((f) => join(RACINE, f));
 
   it('le graphe est réel : l\'application atteint bien le moteur partagé (store/enquetes.ts, core/enquete.ts) et le passage atteint le proposeur', () => {

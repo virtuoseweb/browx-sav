@@ -4,6 +4,6 @@ import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
   dialect: 'postgresql',
-  schema: './store/schema.ts',
+  schema: ['./store/schema.ts', './store/schema-ombre.ts'], // store/schema-ombre.ts : hors de la version du routeur (migration 0023)
   out: './store/migrations',
 });

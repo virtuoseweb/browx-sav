@@ -95,3 +95,26 @@ jobs:
           SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
           SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
           SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
+      # Route d'ombre fil_humain (jobs/ombre-humain.ts, docs/architecture.md) : après le passage, même job donc même groupe de concurrence. Coupée tant
+      # que ombre_humain_active ≠ oui en base (absent = coupé) : ni verrou, ni écriture, ni appel externe. Son échec ne fait jamais échouer le job.
+      - name: Ombre fil_humain
+        if: always() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant')
+        continue-on-error: true
+        timeout-minutes: 5 # tué seul au-delà : le job continue ; la ligne `passages` restée en_cours est close par le passage suivant
+        run: node jobs/ombre-humain.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FUTURLOG_API_BASE_URL: ${{ secrets.FUTURLOG_API_BASE_URL }}
+          FUTURLOG_MERCHANT_CODE: ${{ secrets.FUTURLOG_MERCHANT_CODE }}
+          FUTURLOG_LOGIN: ${{ secrets.FUTURLOG_LOGIN }}
+          FUTURLOG_API_KEY: ${{ secrets.FUTURLOG_API_KEY }}
+          SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SHOPIFY_STORE_HANDLE: ${{ secrets.SHOPIFY_STORE_HANDLE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
+          SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}

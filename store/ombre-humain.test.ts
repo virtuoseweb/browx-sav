@@ -1,0 +1,244 @@
+// Route d'ombre « première lecture » : table routes_ombre (migration 0023), sélection des cibles, écriture unique, interrupteur, isolement des
+// vues, et mesure (scripts/mesure-ombre.ts). Sans base : migration relue, concordance des listes, rapport de mesure. Sur base jetable
+// (SAV_TEST_DATABASE_URL locale, migrée par node store/migrer.ts) : le reste. Données synthétiques, tables vidées.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { eq } from 'drizzle-orm';
+import { ROUTES } from '../core/route/types.ts';
+import { controlerDisjoncteur, depotDisjoncteurReel } from '../jobs/disjoncteur.ts';
+import { MARQUEUR_OMBRE } from '../jobs/ombre-humain.ts';
+import { EN_TETE, GROUPES_ATTENDUS, RACINE_DEPOT, rapportOmbre, sortiePermise } from '../scripts/mesure-ombre.ts';
+import type { LigneMesure } from '../scripts/mesure-ombre.ts';
+import { compteurs } from './canvas.ts';
+import { ouvrir, requeteDecisionsDepuis, requetePassagesDepuis } from './db.ts';
+import type { Base } from './db.ts';
+import {
+  CLE_OMBRE, ESSAIS_OMBRE_MAX, ecrireOmbre, lireInterrupteurOmbre, noterEssais, requeteAbandonsOmbre, requeteCiblesOmbre, requeteRoutesOmbre, tableOmbrePresente,
+} from './ombre-humain.ts';
+import type { LigneOmbre } from './ombre-humain.ts';
+import * as s from './schema.ts';
+import { SOURCES_OMBRE, essaisOmbre, routesOmbre } from './schema-ombre.ts';
+import { SANS_FILTRE, requeteComptesExceptions, requeteExceptions, requeteFile, requetePassages } from './tableau.ts';
+
+const MIGRATION = readFileSync(new URL('./migrations/0023_routes_ombre.sql', import.meta.url), 'utf8');
+
+describe('migration 0023 et listes fermées', () => {
+  it('purement additive : deux tables neuves, leurs clés étrangères et un index ; rien sur decisions ni aucune autre table', () => {
+    assert.doesNotMatch(MIGRATION, /\b(DROP|RENAME)\b|\b(UPDATE "|DELETE FROM|INSERT INTO)/i);
+    const instructions = MIGRATION.split('--> statement-breakpoint').map((x) => x.trim().replace(/;$/, ''));
+    assert.deepEqual(instructions.map((x) => /^(CREATE TABLE|ALTER TABLE|CREATE INDEX) "(\w+)"/.exec(x)?.slice(1, 3).join(' ')), [
+      'CREATE TABLE essais_ombre', 'CREATE TABLE routes_ombre', 'ALTER TABLE essais_ombre', 'ALTER TABLE routes_ombre', 'ALTER TABLE routes_ombre',
+      'ALTER TABLE routes_ombre', 'CREATE INDEX routes_ombre_calcule_le',
+    ]);
+    assert.doesNotMatch(MIGRATION, /ALTER TABLE "decisions"|"decisions" (ADD|DROP|ALTER)/);
+    assert.deepEqual([...MIGRATION.matchAll(/REFERENCES "public"\."(\w+)"\("id"\) ON DELETE no action/g)].map((m) => m[1]), ['decisions', 'decisions', 'fils', 'passages']);
+    assert.match(MIGRATION, /"decision_id" integer PRIMARY KEY NOT NULL/);
+  });
+
+  it('les CHECK reprennent ROUTES (core/route/types.ts) et SOURCES_OMBRE, mot pour mot', () => {
+    const liste = (nom: string) => /CONSTRAINT "routes_ombre_(\w+)" CHECK \("routes_ombre"\."\w+" in \(([^)]*)\)\)/g;
+    const checks = Object.fromEntries([...MIGRATION.matchAll(liste(''))].map((m) => [m[1], m[2]!.split(', ').map((v) => v.slice(1, -1))]));
+    assert.deepEqual(checks.route, [...ROUTES]);
+    assert.deepEqual(checks.route_aujourdhui, [...ROUTES]);
+    assert.deepEqual(checks.source, [...SOURCES_OMBRE]);
+  });
+
+  it('l\'interrupteur n\'est pas réglable depuis l\'application (absent de CLES_REGLABLES, aucun écran)', () => {
+    const reglages = readFileSync(new URL('./reglages.ts', import.meta.url), 'utf8');
+    assert.doesNotMatch(reglages, /ombre_humain|CLE_OMBRE/);
+    assert.equal(CLE_OMBRE, 'ombre_humain_active');
+  });
+});
+
+describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
+  const ligne = (p: Partial<LigneMesure>): LigneMesure => ({
+    filId: 'f', memeMessage: true, route: 'modele_brow_x', codeMessage: 'T6', motif: 'm', flux: 'flux_4', reponseEquipeGmailId: 'e1',
+    reponseEquipeLe: new Date('2026-11-10T08:00:00Z'), source: 'chaine', versionOmbre: 'v1', decideLe: new Date('2026-11-12T09:30:00Z'),
+    calculeLe: new Date('2026-11-12T10:00:00Z'), ...p,
+  });
+  const maintenant = new Date('2026-11-13T12:00:00Z');
+  it('en-tête fixe ; chaîne et rattrapage jamais agrégés ; meme_message faux exclu ; seuil 300 pour flux_1_A2 ; débit nul = non estimable', () => {
+    const r = rapportOmbre([
+      ligne({ filId: 'a' }), ligne({ filId: 'b' }), ligne({ filId: 'c', memeMessage: false }),
+      ligne({ filId: 'd', route: 'flux_1_A2', codeMessage: 'T1', flux: 'flux_1' }),
+      ligne({ filId: 'e', route: 'exception', codeMessage: null, motif: 'intention_autre_sav_sans_flux', flux: null }),
+      ligne({ filId: 'g', source: 'rattrapage', calculeLe: new Date('2026-10-01T10:00:00Z') }),
+    ], maintenant);
+    assert.ok(r.includes(EN_TETE));
+    assert.match(r, /## Source chaine, version courante v1 : 5 ligne\(s\), dont 1 exclue\(s\)/);
+    assert.match(r, /\| flux_4 \| 2 \| 0 \| 98 \| [0-9.]+ \| \d+ \|/);
+    assert.match(r, /\| flux_1_A2 \(écriture externe\) \| 1 \| 0 \| 299 \|/);
+    assert.match(r, /## Source rattrapage, version courante v1 : 1 ligne\(s\)/);
+    assert.match(r, /\| flux_4 \| 1 \| 0 \| 99 \| 0\.00 \| non estimable \|/, 'rattrapage : sa propre ligne, hors de la fenêtre de débit');
+    assert.match(r, /- exception intention_autre_sav_sans_flux : 1/);
+    assert.doesNotMatch(r, /\| chaine \| c \|/, 'la ligne réécrite n\'entre pas dans la feuille de revue');
+    assert.match(r, /\| chaine \| v1 \| a \| modele_brow_x \| T6 \| 0\.5 \| e1 \| 2026-11-10T08:00:00\.000Z \| \|/);
+  });
+  it('version : le compte repart à zéro au changement de version (60 en v1 puis 40 en v2 : reste 60, pas 0) ; v1 listée en historique', () => {
+    const v1 = Array.from({ length: 60 }, (_, i) => ligne({ filId: `a${i}`, versionOmbre: 'v1', calculeLe: new Date('2026-11-05T10:00:00Z') }));
+    const v2 = Array.from({ length: 40 }, (_, i) => ligne({ filId: `b${i}`, versionOmbre: 'v2' }));
+    const r = rapportOmbre([...v1, ...v2], maintenant);
+    assert.match(r, /## Source chaine, version courante v2 : 40 ligne\(s\)/);
+    assert.match(r, /\| flux_4 \| 40 \| 0 \| 60 \|/);
+    assert.match(r, /Versions antérieures \(historique, hors compte\) : v1 \(60\)/);
+  });
+  it('flux attendus listés même jamais observés (n = 0, reste 100 ou 300, non estimable), sans ligne comme avec des lignes', () => {
+    for (const lignes of [[], [ligne({})]]) {
+      const r = rapportOmbre(lignes, maintenant);
+      for (const g of GROUPES_ATTENDUS) {
+        if (lignes.length === 1 && g === 'flux_4') continue;
+        const reste = g.startsWith('flux_1_A2') ? 300 : 100;
+        assert.ok(r.includes(`| ${g} | 0 | 0 | ${reste} | 0.00 | non estimable |`), `${g} (${lignes.length} ligne)`);
+      }
+    }
+    assert.ok(GROUPES_ATTENDUS.includes('flux_1') && GROUPES_ATTENDUS.includes('flux_4') && GROUPES_ATTENDUS.includes('flux_1_A2 (écriture externe)'));
+  });
+  it('délai de lecture : une ligne calculée 3 jours après la décision est comptée « lue tard » et son délai figure dans la feuille ; abandons comptés', () => {
+    const r = rapportOmbre([ligne({ filId: 't', decideLe: new Date('2026-11-09T10:00:00Z') })], maintenant, [{ decisionId: 7, essais: 3 }, { decisionId: 8, essais: 3 }]);
+    assert.match(r, /\| flux_4 \| 1 \| 1 \| 99 \|/);
+    assert.match(r, /\| chaine \| v1 \| t \| modele_brow_x \| T6 \| 72\.0 \|/);
+    assert.match(r, /Cibles abandonnées \(tentées 3 fois sans ligne d'ombre, hors mesure\) : 2/);
+  });
+  it('sortie : hors du dépôt ou sous data/ seulement', () => {
+    assert.equal(sortiePermise(join(tmpdir(), 'mesure.md')), true);
+    assert.equal(sortiePermise(join(RACINE_DEPOT, 'data', 'mesure.md')), true);
+    assert.equal(sortiePermise(join(RACINE_DEPOT, 'docs', 'mesure.md')), false);
+    assert.equal(sortiePermise(join(RACINE_DEPOT, 'mesure.md')), false);
+  });
+});
+
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+const JOUR = 86_400_000;
+const ilYa = (h: number) => new Date(Date.now() - h * 3_600_000);
+
+describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let base: Base;
+  let passageId = 0;
+  async function decision(filId: string, messageGmail: string, o: { motif?: string; version?: string; le?: Date; route?: 'exception' | 'modele_brow_x' } = {}): Promise<number> {
+    await base.db.insert(s.fils).values({ id: filId }).onConflictDoNothing();
+    const [d] = await base.db.insert(s.decisions).values({
+      passageId, filId, messageGmail, versionRouteur: o.version ?? 'routeur-reel', route: o.route ?? 'exception', routeAujourdhui: o.route ?? 'exception',
+      codeMessage: o.route === 'modele_brow_x' ? 'T6' : null, actions: [], motif: o.motif ?? 'fil_humain', regle: 'R11 a', urgente: false, decideLe: o.le ?? ilYa(1),
+    }).returning({ id: s.decisions.id });
+    return d!.id;
+  }
+  const ligne = (decisionId: number, filId: string, p: Partial<LigneOmbre> = {}): LigneOmbre => ({
+    decisionId, filId, messageGmail: `${filId}-1`, memeMessage: true, versionDecision: 'routeur-reel', versionOmbre: 'routeur-ombre', passageId,
+    route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T6', motif: 'modele', regle: 'R', flux: 'flux_4', sansClassifieur: false,
+    source: 'chaine', ...p,
+  });
+
+  before(async () => { base = ouvrir(URL_BASE!); });
+  beforeEach(async () => {
+    await base.sql`truncate passages, fils, decisions, parametres, routes_ombre, essais_ombre, alertes, exceptions_traitees restart identity cascade`;
+    const [p] = await base.db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', comptes: {} }).returning();
+    passageId = p!.id;
+  });
+  after(async () => { await base?.fermer(); });
+
+  it('table présente (migration appliquée) ; interrupteur : absent, non, OUI = coupé ; oui seul ouvre', async () => {
+    assert.equal(await tableOmbrePresente(base.db), true);
+    assert.equal(await lireInterrupteurOmbre(base.db), false);
+    for (const [v, attendu] of [['non', false], ['OUI', false], [' oui', false], ['oui', true]] as const) {
+      await base.sql`delete from parametres where cle = ${CLE_OMBRE}`;
+      await base.db.insert(s.parametres).values({ cle: CLE_OMBRE, valeur: v });
+      assert.equal(await lireInterrupteurOmbre(base.db), attendu, v);
+    }
+  });
+
+  it('i. cibles : première décision du routeur du fil, fil_humain, réelle, récente, sans ligne ; ni exécuteur, ni rejeu, ni relance ; plus anciennes d\'abord, limite', async () => {
+    const a = await decision('A', 'a1', { le: ilYa(30) });
+    await decision('B', 'b0', { motif: 'intention_autre_sav_sans_flux', le: ilYa(29) });
+    await decision('B', 'b1', { le: ilYa(28) }); // pas la première du fil
+    await decision('C', 'c1', { version: 'routeur-reel-rejeu', le: ilYa(27) }); // rejeu
+    await decision('D', 'envoi:12', { le: ilYa(26) }); // exécuteur : jamais cible, jamais « décision antérieure »
+    const d = await decision('D', 'd1', { le: ilYa(25) });
+    await decision('E', 'e0', { motif: 'intention_autre_sav_sans_flux', version: 'routeur-x-rejeu', le: ilYa(24) }); // rejeu antérieur : ne compte pas
+    const e = await decision('E', 'e1', { le: ilYa(23) });
+    await decision('F', 'f1', { version: 'routeur-reel+fil:9', le: ilYa(22) }); // relance
+    await decision('G', 'g1', { le: new Date(Date.now() - 4 * JOUR) }); // hors fenêtre
+    const h = await decision('H', 'h1', { le: ilYa(21) });
+    await ecrireOmbre(base.db, ligne(h, 'H')); // déjà calculée
+    await decision('I', 'i1', { motif: 'intention_autre_sav_sans_flux', le: ilYa(20) }); // autre motif
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 6 })).map((c) => [c.decisionId, c.filId, c.messageGmail, c.versionRouteur]),
+      [[a, 'A', 'a1', 'routeur-reel'], [d, 'D', 'd1', 'routeur-reel'], [e, 'E', 'e1', 'routeur-reel']]);
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 2 })).map((c) => c.decisionId), [a, d]);
+    assert.equal((await requeteCiblesOmbre(base.db, { jours: 5, limite: 10 })).length, 4, 'fenêtre de 5 jours : G entre');
+  });
+
+  it('i2. essais : une cible tentée cède sa place aux jamais tentées ; à ESSAIS_OMBRE_MAX elle sort des cibles et devient un abandon compté', async () => {
+    const ids = [];
+    for (let i = 0; i < 8; i += 1) ids.push(await decision(`F${i}`, `f${i}`, { le: ilYa(30 - i) }));
+    const cibles = async () => (await requeteCiblesOmbre(base.db, { jours: 3, limite: 6 })).map((c) => c.decisionId);
+    assert.deepEqual(await cibles(), ids.slice(0, 6));
+    await noterEssais(base.db, ids.slice(0, 6)); // six cibles sans issue (aucune ligne écrite)
+    assert.deepEqual(await cibles(), [ids[6], ids[7], ...ids.slice(0, 4)], 'les jamais tentées d\'abord, puis les plus anciennes');
+    for (let n = 1; n < ESSAIS_OMBRE_MAX; n += 1) await noterEssais(base.db, ids.slice(0, 2));
+    const toutes = (await requeteCiblesOmbre(base.db, { jours: 3, limite: 50 })).map((c) => c.decisionId);
+    assert.deepEqual(toutes, [ids[6], ids[7], ...ids.slice(2, 6)], 'abandonnées : plus jamais cibles, même sans limite');
+    await ecrireOmbre(base.db, ligne(ids[2]!, 'F2'));
+    for (let n = 1; n < ESSAIS_OMBRE_MAX; n += 1) await noterEssais(base.db, [ids[2]!]);
+    assert.deepEqual((await requeteAbandonsOmbre(base.db)).map((a) => [a.decisionId, a.essais]), [[ids[0], ESSAIS_OMBRE_MAX], [ids[1], ESSAIS_OMBRE_MAX]],
+      'une cible calculée n\'est jamais un abandon');
+    const [e] = await base.db.select().from(essaisOmbre).where(eq(essaisOmbre.decisionId, ids[0]!));
+    assert.ok(e!.derniereTentative.getTime() > Date.now() - 60_000);
+    await assert.rejects(base.db.insert(essaisOmbre).values({ decisionId: ids[7]!, essais: 0 }), (x: Error & { cause?: { message?: string } }) => /essais_ombre_positifs/.test(`${x.message} ${x.cause?.message ?? ''}`));
+  });
+
+  it('i3. mesure : la ligne lue porte sa version d\'ombre et la date de la décision réelle', async () => {
+    const le = ilYa(5);
+    const id = await decision('A', 'a1', { le });
+    await ecrireOmbre(base.db, ligne(id, 'A', { versionOmbre: 'routeur-v2' }));
+    const [l] = await requeteRoutesOmbre(base.db);
+    assert.deepEqual([l!.versionOmbre, l!.decideLe.toISOString()], ['routeur-v2', le.toISOString()]);
+  });
+
+  it('j. écriture unique : relancer ne réécrit jamais la ligne (premier calcul gagnant)', async () => {
+    const id = await decision('A', 'a1');
+    assert.equal(await ecrireOmbre(base.db, ligne(id, 'A')), true);
+    assert.equal(await ecrireOmbre(base.db, ligne(id, 'A', { route: 'exception', codeMessage: null, motif: 'fil_humain', memeMessage: false })), false);
+    const lignes = await base.db.select().from(routesOmbre);
+    assert.deepEqual(lignes.map((l) => [l.route, l.codeMessage, l.memeMessage]), [['modele_brow_x', 'T6', true]]);
+    assert.deepEqual((await requeteRoutesOmbre(base.db)).map((l) => [l.filId, l.source]), [['A', 'chaine']]);
+  });
+
+  it('k. contraintes : route ou source hors liste, réponse trop longue, décision absente : refusées', async () => {
+    const id = await decision('A', 'a1');
+    const refus = async (l: LigneOmbre, motif: RegExp) => {
+      await assert.rejects(base.db.insert(routesOmbre).values(l), (e: Error & { cause?: { message?: string } }) => motif.test(`${e.message} ${e.cause?.message ?? ''}`));
+    };
+    await refus(ligne(id, 'A', { route: 'inconnue' as 'exception' }), /routes_ombre_route/);
+    await refus(ligne(id, 'A', { routeAujourdhui: 'inconnue' as 'exception' }), /routes_ombre_route_aujourdhui/);
+    await refus(ligne(id, 'A', { source: 'cron' as 'chaine' }), /routes_ombre_source/);
+    await refus(ligne(id, 'A', { reponseEquipeGmailId: 'x'.repeat(101) }), /routes_ombre_reponse_courte/);
+    await refus(ligne(999_999, 'A'), /routes_ombre_decision_id_decisions_id_fk/);
+  });
+
+  it('l. vues inchangées par l\'ombre : canvas, décisions, exceptions, file, passages, disjoncteur (passages d\'ombre en échec classifieur, l\'un tué en cours)', async () => {
+    const a = await decision('A', 'a1');
+    await decision('B', 'b1', { route: 'modele_brow_x', motif: 'modele' });
+    const depuis = new Date(Date.now() - 2 * JOUR);
+    const vues = async () => JSON.stringify([
+      await compteurs(base.db, null), await requeteDecisionsDepuis(base.db, depuis), await requeteComptesExceptions(base.db, depuis),
+      await requeteExceptions(base.db, null, null, 100, 'a_traiter'), await requeteExceptions(base.db, null, null, 100, 'toutes'),
+      await requeteFile(base.db, SANS_FILTRE, null, 100), await requetePassagesDepuis(base.db, depuis, 50), await requetePassages(base.db, null, 50),
+    ]);
+    const avant = await vues();
+    const ombre = { ...MARQUEUR_OMBRE, echec_classifieur_A_api: 1 };
+    const passagesOmbre = await base.db.insert(s.passages).values([
+      { statut: 'echec', mode: 'ombre', comptes: ombre, erreur: 'ErreurArret:classifieur_api' },
+      { statut: 'echec', mode: 'ombre', comptes: ombre, erreur: 'ErreurArret:classifieur_api' },
+      { statut: 'en_cours', mode: 'ombre', comptes: { ...MARQUEUR_OMBRE } },
+    ]).returning({ id: s.passages.id });
+    await ecrireOmbre(base.db, ligne(a, 'A', { passageId: passagesOmbre[0]!.id }));
+    assert.equal(await vues(), avant);
+    assert.deepEqual(await controlerDisjoncteur(depotDisjoncteurReel(base.db), new Date()), [], 'aucune ouverture');
+    // Témoin : les mêmes passages sans le marqueur ouvrent le disjoncteur (la vérification n'est pas vide).
+    await base.sql`update passages set comptes = comptes - 'rejeu' where id = any(${passagesOmbre.map((p) => p.id)})`;
+    assert.ok((await controlerDisjoncteur(depotDisjoncteurReel(base.db), new Date())).length > 0, 'témoin sans marqueur : ouverture');
+  });
+});

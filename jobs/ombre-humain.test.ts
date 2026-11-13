@@ -1,0 +1,403 @@
+// Route d'ombre « première lecture » (jobs/ombre-humain.ts). Deux parties :
+// 1. doublures (aucune base, aucun réseau) : le vrai executerOmbre, le vrai executerPassage, les vraies sources et le vrai stockage de l'ombre ;
+//    seuls les systèmes externes (Gmail, Shopify, Futurlog, Claude) et la base sont doublés ;
+// 2. sur une vraie base Postgres jetable (SAV_TEST_DATABASE_URL locale, migrée par node store/migrer.ts) : depsReelles de bout en bout, état de
+//    toutes les tables avant et après, verrou rendu pendant le calcul, script réel en sous-processus (interrupteur coupé : rien).
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import type { ResultatClassifieur } from '../core/classifieurs.ts';
+import type { SortieClassifieur } from '../core/route/types.ts';
+import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
+import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
+import type { CommandeShopify } from '../connectors/shopify.ts';
+import { deverrouiller, ouvrir, verrouiller } from '../store/db.ts';
+import type { Base, BilanPassage, Observation } from '../store/db.ts';
+import { empreinteConfiguration } from '../store/modeles.ts';
+import type { LigneOmbre } from '../store/ombre-humain.ts';
+import * as s from '../store/schema.ts';
+import { routesOmbre } from '../store/schema-ombre.ts';
+import {
+  MARQUEUR_OMBRE, OMBRE_MAX, depsReelles, executerOmbre, lireOptionsOmbre, stockageOmbre,
+} from './ombre-humain.ts';
+import type { CibleOmbre, DepsOmbre, OptionsOmbre } from './ombre-humain.ts';
+import { versionDuRouteur } from './passage.ts';
+import type { Sources } from './passage.ts';
+
+process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
+
+const BOITE = 'sav@browx.example';
+const CLIENTE = 'cliente@exemple.test';
+const MAINTENANT = new Date('2026-11-10T10:00:00Z');
+const CHAINE: OptionsOmbre = { jours: 3, max: OMBRE_MAX, source: 'chaine' };
+
+const msg = (p: Partial<Omit<MessageGmail, 'de' | 'date'>> & { de?: string; date?: string }): MessageGmail => ({
+  id: p.id ?? 'm', labelIds: [], date: Date.parse(p.date ?? '2026-11-10T07:00:00Z'), entetes: p.entetes ?? {},
+  de: { nom: 'Cliente Test', adresse: p.de ?? CLIENTE }, repondreA: null, a: [], objet: p.objet ?? 'Ma commande',
+  texte: p.texte ?? 'Bonjour, indiqué livré mais je n\'ai rien reçu.', piecesJointes: false,
+});
+const client = (id: string, date = '2026-11-10T07:00:00Z'): MessageGmail => ({ ...msg({ id, date }), entetes: { 'message-id': `<${id}@exemple.test>` } });
+const equipe = (id: string, date = '2026-11-10T08:00:00Z'): MessageGmail => msg({ id, de: BOITE, date, texte: 'Bonjour, nous regardons avec le transporteur.' });
+// Fil client puis réponse de l'équipe : la décision réelle est fil_humain ; coupé avant la réponse, le routeur choisit T6 (modele_brow_x).
+const repondu = (id: string): FilGmail => ({ id, messages: [client(`${id}-c1`), equipe(`${id}-e1`)] });
+
+const nonRecu: SortieClassifieur = {
+  intention: 'livre_non_recu', sousType: null, numero: null, langue: 'fr', mixed: false, precisionRequise: null, instructionDetectee: false,
+  signaux: [], articlesCites: [], passages: ['indiqué livré mais je n\'ai rien reçu'], raisonSociale: null,
+};
+const usage = { inputTokens: 100, outputTokens: 20, cacheCreationTokens: 0, cacheReadTokens: 50 };
+const ok = (sortie: SortieClassifieur): ResultatClassifieur => ({ ok: true, modele: 'faux', sortie, usage });
+const echec = (drapeaux: { transitoire?: boolean; fatale?: boolean }, motif: 'api' | 'refus' = 'api'): ResultatClassifieur => ({
+  ok: false, modele: 'faux', usage, erreur: { motif, detail: 'doublure', transitoire: drapeaux.transitoire ?? false, fatale: drapeaux.fatale ?? false },
+});
+const commande: CommandeShopify = {
+  numero: '#15400', email: CLIENTE, creeeLe: '2026-11-02T10:00:00Z', annuleeLe: null, statutExpedition: 'FULFILLED', remboursement: false,
+  articleRembourse: false, statutsRetours: [], codePostal: '75001', raisonSociale: null, prenom: 'Prénom', lignes: ['Produit fictif'],
+};
+const expedition: ExpeditionFuturlog = {
+  numero: '#15400', etat: 'Expédiée', codeEtat: 40, lignesCommande: null,
+  colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }],
+};
+
+let nCible = 0;
+const cible = (filId: string, messageGmail = `${filId}-c1`): CibleOmbre => ({ decisionId: ++nCible, filId, messageGmail, versionRouteur: 'routeur-reel' });
+
+// Sources doublées, chaque méthode comptée ; `attente` : appelée au premier classifieur (test du verrou rendu).
+function sourcesFaux(fils: Record<string, FilGmail>, classifier: () => ResultatClassifieur = () => ok(nonRecu), attente?: () => Promise<void>) {
+  const appels: Record<string, number> = {};
+  const lus: string[] = [];
+  const compter = (nom: string) => { appels[nom] = (appels[nom] ?? 0) + 1; };
+  const classer = async (): Promise<ResultatClassifieur> => {
+    compter('classifier');
+    if (attente) await attente();
+    return classifier();
+  };
+  const sources: Sources = {
+    listerFils: async () => { compter('listerFils'); return Object.keys(fils).map((id) => ({ id, historyId: null })); },
+    lireFil: async (id) => { compter('lireFil'); lus.push(id); return fils[id]!; },
+    lireExpeditions: async () => { compter('lireExpeditions'); return [expedition]; },
+    commandeParNom: async (nom) => { compter('commandeParNom'); return nom === '#15400' ? commande : null; },
+    commandesDuClient: async () => { compter('commandesDuClient'); return []; },
+    classifierA: classer,
+    classifierB: classer,
+    suiviDeCommande: async () => { compter('suiviDeCommande'); return null; },
+  };
+  return { sources, appels, lus };
+}
+
+interface Faux {
+  deps: DepsOmbre;
+  ordre: string[];
+  lignes: LigneOmbre[];
+  demarres: Record<string, number>[];
+  clotures: { id: number; bilan: BilanPassage }[];
+  journal: string[];
+  essais: number[][];
+  src: ReturnType<typeof sourcesFaux>;
+}
+function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
+  classifier?: () => ResultatClassifieur; ouvert?: boolean; arret?: boolean; table?: boolean; verrou?: boolean; observations?: Observation[];
+  clore?: () => Promise<void>;
+} = {}): Faux {
+  const ordre: string[] = [];
+  const lignes: LigneOmbre[] = [];
+  const demarres: Record<string, number>[] = [];
+  const clotures: Faux['clotures'] = [];
+  const journal: string[] = [];
+  const essais: number[][] = [];
+  const src = sourcesFaux(fils, o.classifier);
+  const note = <T>(nom: string, v: T) => async (): Promise<T> => { ordre.push(nom); return v; };
+  const deps: DepsOmbre = {
+    boite: BOITE,
+    arretActif: note('arret', o.arret ?? false),
+    tablePresente: note('table', o.table ?? true),
+    ombreOuverte: note('ouvert', o.ouvert ?? true),
+    cibles: async () => { ordre.push('cibles'); return cibles; }, // ignore la limite : le plafond doit tenir dans executerOmbre
+    version: note('version', 'routeur-ombre'),
+    noterEssais: async (ids) => { ordre.push('essais'); essais.push(ids); },
+    verrouiller: note('verrouiller', o.verrou ?? true),
+    deverrouiller: note('deverrouiller', true),
+    demarrer: async (comptes) => { ordre.push('demarrer'); demarres.push(comptes); return 41; },
+    clore: async (id, bilan) => { ordre.push('clore'); clotures.push({ id, bilan }); await o.clore?.(); },
+    sources: async () => { ordre.push('sources'); return src.sources; },
+    lireObservations: async () => o.observations ?? [],
+    ecrire: async (ligne) => { lignes.push(ligne); return true; },
+    maintenant: () => MAINTENANT,
+    journal: (l) => journal.push(l),
+  };
+  return { deps, ordre, lignes, demarres, clotures, journal, essais, src };
+}
+
+describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
+  it('a. fil client puis réponse de l\'équipe : ombre = modele_brow_x T6, même message, réponse de l\'équipe relevée (id et date), version de l\'ombre sans suffixe', async () => {
+    const c = cible('a');
+    const f = faux([c], { a: repondu('a') });
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.equal(f.lignes.length, 1);
+    const l = f.lignes[0]!;
+    assert.deepEqual([l.decisionId, l.filId, l.messageGmail, l.memeMessage, l.route, l.codeMessage, l.flux], [c.decisionId, 'a', 'a-c1', true, 'modele_brow_x', 'T6', 'flux_4']);
+    assert.deepEqual([l.reponseEquipeGmailId, l.reponseEquipeLe?.toISOString()], ['a-e1', '2026-11-10T08:00:00.000Z']);
+    assert.deepEqual([l.versionDecision, l.versionOmbre, l.passageId, l.source, l.sansClassifieur], ['routeur-reel', 'routeur-ombre', 41, 'chaine', false]);
+    assert.deepEqual([l.intentionA, l.intentionB, l.tokensEntree, l.tokensSortie], ['livre_non_recu', 'livre_non_recu', 300, 40]);
+    assert.equal(r.comptes.erreur_lecture, undefined, 'aucune méthode interdite du stockage n\'a été atteinte');
+    assert.deepEqual([r.comptes.rejeu, r.comptes.ombre_humain, r.comptes.lignes_ombre], [1, 1, 1]);
+  });
+
+  it('b. l\'équipe ouvre le fil : la coupe garde HUMAIN, exception fil_humain, aucun appel de classifieur', async () => {
+    const f = faux([cible('b', 'b-c1')], { b: { id: 'b', messages: [equipe('b-e0', '2026-11-10T06:00:00Z'), client('b-c1')] } });
+    await executerOmbre(f.deps, CHAINE);
+    assert.equal(f.src.appels.classifier, undefined);
+    assert.deepEqual(f.lignes.map((l) => [l.route, l.motif, l.sansClassifieur, l.reponseEquipeGmailId, l.memeMessage]), [['exception', 'fil_humain', true, null, true]]);
+  });
+
+  it('c. la cliente réécrit après la réponse : l\'ombre décide le premier message, meme_message faux', async () => {
+    const fil: FilGmail = { id: 'c', messages: [client('c-c1'), equipe('c-e1'), client('c-c2', '2026-11-10T09:00:00Z')] };
+    const f = faux([cible('c', 'c-c2')], { c: fil });
+    await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual(f.lignes.map((l) => [l.messageGmail, l.memeMessage, l.reponseEquipeGmailId]), [['c-c1', false, 'c-e1']]);
+  });
+
+  it('d. classifieur : transitoire = aucune ligne (retenté) ; définitif = ligne classification_absente ; fatal = passage en échec, aucune ligne, sans lever', async () => {
+    const t = faux([cible('t')], { t: repondu('t') }, { classifier: () => echec({ transitoire: true }) });
+    const rt = await executerOmbre(t.deps, CHAINE);
+    assert.deepEqual([t.lignes.length, rt.comptes.classification_reportee, t.clotures[0]!.bilan.statut], [0, 1, 'echec']);
+
+    const d = faux([cible('d')], { d: repondu('d') }, { classifier: () => echec({}, 'refus') });
+    await executerOmbre(d.deps, CHAINE);
+    assert.deepEqual(d.lignes.map((l) => [l.route, l.motif, l.sansClassifieur]), [['exception', 'classification_absente', false]]);
+
+    const x = faux([cible('x')], { x: repondu('x') }, { classifier: () => echec({ fatale: true }) });
+    const rx = await executerOmbre(x.deps, CHAINE);
+    assert.equal(rx.issue, 'echec');
+    assert.equal(x.lignes.length, 0);
+    assert.equal(x.clotures.length, 1);
+    assert.equal(x.clotures[0]!.bilan.statut, 'echec');
+    assert.match(String((x.clotures[0]!.bilan.erreur as Error).name), /ErreurArret/);
+    assert.equal(x.clotures[0]!.bilan.comptes!.rejeu, 1, 'marqueur rejeu gardé à la clôture en échec');
+  });
+
+  it(`e. plafond OMBRE_MAX (${OMBRE_MAX}) : 7 cibles, les 6 plus anciennes seulement`, async () => {
+    const ids = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7'];
+    const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, repondu(id)])));
+    await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual([...f.src.lus].sort(), ids.slice(0, 6));
+    assert.equal(f.lignes.length, 6);
+    assert.equal(f.src.appels.lireExpeditions, 1, 'Futurlog lu une fois pour les six appels d\'executerPassage');
+    assert.deepEqual(f.essais, [f.lignes.map((l) => l.decisionId)], 'une tentative notée par cible retenue, une seule fois');
+    assert.deepEqual(f.ordre.slice(f.ordre.indexOf('demarrer')), ['demarrer', 'deverrouiller', 'essais', 'sources', 'clore'], 'essais notés avant le calcul');
+  });
+
+  it('e2. lot de 1 : deux fils de la même cliente, même intention, sans n° : chacun jugé seul, aucun doublon ; mêmes lignes qu\'en deux exécutions', async () => {
+    const ensemble = faux([cible('p'), cible('q')], { p: repondu('p'), q: repondu('q') });
+    await executerOmbre(ensemble.deps, CHAINE);
+    const seuls = [];
+    for (const id of ['p', 'q']) {
+      const f = faux([cible(id)], { [id]: repondu(id) });
+      await executerOmbre(f.deps, CHAINE);
+      seuls.push(...f.lignes);
+    }
+    const vue = (ls: LigneOmbre[]) => ls.map((l) => [l.filId, l.route, l.codeMessage, l.motif, l.regle]);
+    assert.deepEqual(vue(ensemble.lignes), vue(seuls));
+    assert.deepEqual(ensemble.lignes.map((l) => l.motif.startsWith('doublon')), [false, false]);
+  });
+
+  it('e3. une cible qui plante (fatal) : tentative notée quand même, passage en échec', async () => {
+    const x = faux([cible('x')], { x: repondu('x') }, { classifier: () => echec({ fatale: true }) });
+    await executerOmbre(x.deps, CHAINE);
+    assert.equal(x.essais.length, 1);
+    assert.equal(x.clotures[0]!.bilan.statut, 'echec');
+  });
+
+  it('f. interrupteur absent ou coupé, arrêt global, table absente, aucune cible, verrou tenu : aucun appel externe, aucune ligne, aucun passage', async () => {
+    const cas: [Parameters<typeof faux>[2], string, string[]][] = [
+      [{ ouvert: false }, 'coupe', ['arret', 'table', 'ouvert']],
+      [{ arret: true }, 'arret', ['arret']],
+      [{ table: false }, 'table_absente', ['arret', 'table']],
+      [{ verrou: false }, 'verrou_tenu', ['arret', 'table', 'ouvert', 'cibles', 'version', 'verrouiller']],
+    ];
+    for (const [o, issue, ordre] of cas) {
+      const f = faux([cible('a')], { a: repondu('a') }, o);
+      const r = await executerOmbre(f.deps, CHAINE);
+      assert.equal(r.issue, issue);
+      assert.deepEqual(f.ordre, ordre, issue);
+      assert.deepEqual([Object.keys(f.src.appels), f.lignes.length, f.demarres.length], [[], 0, 0], issue);
+    }
+    const vide = faux([], {});
+    assert.equal((await executerOmbre(vide.deps, CHAINE)).issue, 'aucune_cible');
+    assert.deepEqual(vide.ordre, ['arret', 'table', 'ouvert', 'cibles']);
+  });
+
+  it('g. sources : seules des lectures (aucun suivi d\'enquête) ; stockage : toute méthode hors observer et enregistrer lève, les optionnelles sont absentes', async () => {
+    const f = faux([cible('a')], { a: repondu('a') });
+    await executerOmbre(f.deps, CHAINE);
+    // listerFils de Gmail n'est jamais appelé : la liste est celle des cibles.
+    assert.deepEqual(Object.keys(f.src.appels).sort(), ['classifier', 'commandesDuClient', 'lireExpeditions', 'lireFil']);
+    const st = stockageOmbre({ lireObservations: async () => [], ecrire: async () => true }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), ecrites: { n: 0 } });
+    for (const nom of ['etatDuFil', 'ecrireEtat', 'compterEchec', 'numerosDuDemandeur', 'autreCasSurCommande', 'envoisDuFil', 'envoisRecents', 'ticketF1'] as const) {
+      await assert.rejects((st[nom] as () => Promise<unknown>)(), new RegExp(`ombre : ${nom} interdit`), nom);
+    }
+    for (const nom of ['garderEtatsFuturlog', 'ecarter', 'blocagesRelance', 'rattacherMailFuturlog', 'nosEnvoisDuFil', 'ecrireDernierAuteur', 'filsARelire'] as const) {
+      assert.equal(st[nom], undefined, nom);
+    }
+    // executerPassage reçoit le rejeu et le plafond, jamais d'extension d'écriture ni de mode `fil` : lu dans la source de l'appel.
+    const source = readFileSync(new URL('./ombre-humain.ts', import.meta.url), 'utf8');
+    const appel = source.slice(source.indexOf('await executerPassage('), source.indexOf('});', source.indexOf('await executerPassage(')));
+    assert.match(appel, /rejeu: 1,/);
+    assert.doesNotMatch(appel, /apresDecision|enquetes|filsManuels|\bfils?:/);
+  });
+
+  it('h (doublure). observer : fusion depuis l\'observation existante, rien d\'autre que la lecture', async () => {
+    const ancienne: Observation = { commande: '#15400', etat: 30, colise: true, premiereVue: new Date('2026-11-01T00:00:00Z'), derniereVue: new Date('2026-11-05T00:00:00Z'), etatDepuis: new Date('2026-11-01T00:00:00Z'), coliseDepuis: new Date('2026-11-01T00:00:00Z') };
+    const st = stockageOmbre({ lireObservations: async () => [ancienne], ecrire: async () => { throw new Error('écriture'); } }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), ecrites: { n: 0 } });
+    const p = await st.observer([{ commande: '#15400', etat: 40, colise: true }], MAINTENANT);
+    assert.deepEqual(p.get('#15400')!.ancienne, ancienne);
+    assert.deepEqual([p.get('#15400')!.nouvelle.etat, p.get('#15400')!.nouvelle.etatDepuis.toISOString()], [40, MAINTENANT.toISOString()]);
+  });
+
+  it('verrou : pris pour ouvrir la ligne `passages` (marqueur rejeu dès l\'ouverture), rendu AVANT toute lecture externe ; clôture impossible : journalisée, sans lever', async () => {
+    const f = faux([cible('a')], { a: repondu('a') }, { clore: async () => { throw new Error('passage 41 introuvable ou déjà clos'); } });
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual(f.ordre.slice(5, 10), ['verrouiller', 'demarrer', 'deverrouiller', 'essais', 'sources']);
+    assert.deepEqual(f.demarres, [{ ...MARQUEUR_OMBRE }]);
+    assert.equal(r.issue, 'fait');
+    assert.ok(f.journal.some((l) => /clôture du passage 41 impossible/.test(l)));
+  });
+
+  it('options : chaîne par défaut (3 jours, 6 fils) ; rattrapage borné, --max exigé, refusé au cron et sur GitHub', () => {
+    assert.deepEqual(lireOptionsOmbre([], {}), { jours: 3, max: 6, source: 'chaine' });
+    assert.deepEqual(lireOptionsOmbre(['--depuis-jours', '2'], {}), { jours: 2, max: 6, source: 'chaine' });
+    assert.throws(() => lireOptionsOmbre(['--depuis-jours', '4'], {}), /ombre : --depuis-jours hors bornes/);
+    assert.deepEqual(lireOptionsOmbre(['--rattrapage', '30', '--max', '3'], {}), { jours: 30, max: 3, source: 'rattrapage' });
+    assert.deepEqual(lireOptionsOmbre(['--rattrapage=10', '--max=50'], {}), { jours: 10, max: 50, source: 'rattrapage' });
+    for (const argv of [['--rattrapage', '31', '--max', '3'], ['--rattrapage', '3'], ['--rattrapage', '3', '--max', '51'], ['--rattrapage', '3', '--max', '0']]) {
+      assert.throws(() => lireOptionsOmbre(argv, {}), /ombre : /, argv.join(' '));
+    }
+    assert.throws(() => lireOptionsOmbre(['--rattrapage', '3', '--max', '3'], { GITHUB_EVENT_NAME: 'schedule' }), /rattrapage refusé/);
+    assert.throws(() => lireOptionsOmbre(['--rattrapage', '3', '--max', '3'], { GITHUB_ACTIONS: 'true' }), /rattrapage refusé/);
+  });
+});
+
+// --- Sur Postgres jetable ---
+
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+const RACINE = fileURLToPath(new URL('..', import.meta.url));
+
+describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let base: Base;
+  let passageReel = 0;
+  const ANCIENNE: Observation = { commande: '#15400', etat: 30, colise: true, premiereVue: new Date('2026-11-01T00:00:00Z'), derniereVue: new Date('2026-11-05T00:00:00Z'), etatDepuis: new Date('2026-11-01T00:00:00Z'), coliseDepuis: new Date('2026-11-01T00:00:00Z') };
+
+  // Lignes de chaque table publique (hors journal de migration), JSON trié : l'état complet hors routes_ombre et passages.
+  async function etat(sauf: string[] = []): Promise<Record<string, string>> {
+    const tables = (await base.sql`select tablename from pg_tables where schemaname = 'public' order by tablename`).map((r) => r.tablename as string);
+    const sortie: Record<string, string> = {};
+    for (const t of tables.filter((x) => !sauf.includes(x))) {
+      const lignes = await base.sql.unsafe(`select * from "${t}"`);
+      sortie[t] = JSON.stringify(lignes.map((l) => JSON.stringify(l)).sort());
+    }
+    return sortie;
+  }
+  async function decisionReelle(filId: string, messageGmail: string): Promise<number> {
+    await base.db.insert(s.fils).values({ id: filId, etat: 'HUMAIN', dernierMessage: messageGmail }).onConflictDoNothing();
+    const [d] = await base.db.insert(s.decisions).values({
+      passageId: passageReel, filId, messageGmail, versionRouteur: 'routeur-reel', route: 'exception', routeAujourdhui: 'exception', codeMessage: null,
+      actions: [], motif: 'fil_humain', regle: 'R11 a', urgente: false,
+    }).returning({ id: s.decisions.id });
+    return d!.id;
+  }
+
+  before(async () => { base = ouvrir(URL_BASE!); });
+  beforeEach(async () => {
+    await base.sql`truncate passages, fils, decisions, observations_colis, parametres, routes_ombre, essais_ombre restart identity cascade`;
+    const [p] = await base.db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', comptes: {} }).returning();
+    passageReel = p!.id;
+    await base.db.insert(s.observationsColis).values(ANCIENNE);
+  });
+  after(async () => { await base?.fermer(); });
+
+  it('a + h + g. de bout en bout : une ligne routes_ombre ; decisions, fils, observations_colis et toute autre table inchangés ; passage d\'ombre marqué rejeu', async () => {
+    const id = await decisionReelle('a', 'a-c1');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const avant = await etat(['routes_ombre', 'essais_ombre', 'passages']);
+    const src = sourcesFaux({ a: repondu('a') });
+    const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.deepEqual(await etat(['routes_ombre', 'essais_ombre', 'passages']), avant, 'aucune autre table écrite (decisions, fils, observations_colis, envois, curseurs…)');
+    assert.deepEqual((await base.sql`select decision_id, essais from essais_ombre`).map((e) => [e.decision_id, e.essais]), [[id, 1]], 'une tentative notée');
+    const [l] = await base.db.select().from(routesOmbre);
+    const version = versionDuRouteur(undefined, await empreinteConfiguration(base.db));
+    assert.deepEqual([l!.decisionId, l!.route, l!.codeMessage, l!.memeMessage, l!.versionOmbre, l!.versionDecision, l!.reponseEquipeGmailId], [id, 'modele_brow_x', 'T6', true, version, 'routeur-reel', 'a-e1']);
+    const [p] = await base.sql`select statut, comptes from passages where id = ${l!.passageId}`;
+    assert.equal(p!.statut, 'reussi');
+    assert.deepEqual([p!.comptes.rejeu, p!.comptes.ombre_humain, p!.comptes.lignes_ombre], [1, 1, 1]);
+    // Relance : déjà calculée, plus une cible ; la ligne n'est jamais réécrite.
+    const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    assert.equal(r2.issue, 'aucune_cible');
+  });
+
+  it('enquête et proposition ouvertes (enquete_active, proposition_active = oui) : l\'ombre n\'écrit aucune enquête ni proposition, seuls A et B sont appelés', async () => {
+    await decisionReelle('a', 'a-c1');
+    await base.db.insert(s.parametres).values([{ cle: 'ombre_humain_active', valeur: 'oui' }, { cle: 'enquete_active', valeur: 'oui' }, { cle: 'proposition_active', valeur: 'oui' }]);
+    const src = sourcesFaux({ a: repondu('a') });
+    const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    assert.equal(r.issue, 'fait');
+    const vides = await base.sql`select (select count(*) from propositions)::int as p, (select count(*) from propositions_appels)::int as pa, (select count(*) from enquetes)::int as e, (select count(*) from enquetes_appels)::int as ea`;
+    assert.deepEqual(vides[0], { p: 0, pa: 0, e: 0, ea: 0 });
+    assert.deepEqual([src.appels.classifier, src.appels.suiviDeCommande], [2, undefined], 'deux appels (A et B), aucun outil d\'enquête');
+    assert.equal(r.comptes.enquetes_lancees ?? 0, 0);
+  });
+
+  it('verrou rendu pendant le calcul : une autre connexion obtient le verrou du passage pendant l\'appel au classifieur', async () => {
+    await decisionReelle('a', 'a-c1');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const autre = ouvrir(URL_BASE!);
+    const pris: boolean[] = [];
+    let essaye = false; // A et B sont appelés ensemble : un seul essai
+    try {
+      const src = sourcesFaux({ a: repondu('a') }, () => ok(nonRecu), async () => {
+        if (essaye) return;
+        essaye = true;
+        const v = await verrouiller(autre.sql);
+        pris.push(v);
+        if (v) await deverrouiller(autre.sql);
+      });
+      await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    } finally {
+      await autre.fermer();
+    }
+    assert.deepEqual(pris, [true]);
+  });
+
+  it('script réel, interrupteur absent puis non : code 0, aucun appel réseau, aucune table modifiée (le passage réel reste seul juge)', () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'ombre-'));
+    const trace = join(dossier, 'fetch.txt');
+    const prechargement = join(dossier, 'sans-reseau.mjs');
+    writeFileSync(prechargement, `import { appendFileSync } from 'node:fs';\nglobalThis.fetch = async (u) => { appendFileSync(${JSON.stringify(trace)}, String(u) + '\\n'); throw new Error('réseau interdit'); };\n`);
+    const variables = ['FUTURLOG_API_BASE_URL', 'FUTURLOG_MERCHANT_CODE', 'FUTURLOG_LOGIN', 'FUTURLOG_API_KEY', 'SAV_MAILBOX', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
+      'GOOGLE_REFRESH_TOKEN', 'ANTHROPIC_API_KEY', 'SHOPIFY_STORE_HANDLE', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_API_VERSION'];
+    const env = { PATH: process.env.PATH, DATABASE_URL: URL_BASE!, SAV_CLE_HACHAGE: process.env.SAV_CLE_HACHAGE, NODE_OPTIONS: `--import ${prechargement}`, ...Object.fromEntries(variables.map((v) => [v, `fictif-${v.toLowerCase()}`])) };
+    return (async () => {
+      await decisionReelle('a', 'a-c1');
+      try {
+        for (const valeur of [null, 'non', 'OUI']) {
+          await base.sql`delete from parametres where cle = 'ombre_humain_active'`;
+          if (valeur !== null) await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur });
+          const avant = await etat();
+          const r = spawnSync(process.execPath, ['jobs/ombre-humain.ts'], { cwd: RACINE, env, encoding: 'utf8' });
+          assert.equal(r.status, 0, `${valeur} : ${r.stderr}`);
+          assert.match(r.stdout, /interrupteur ombre_humain_active coupé/);
+          assert.deepEqual(await etat(), avant, `${valeur} : aucune table modifiée`);
+          assert.equal(existsSync(trace), false, `${valeur} : aucun appel réseau`);
+        }
+      } finally {
+        rmSync(dossier, { recursive: true, force: true });
+      }
+    })();
+  });
+});

@@ -948,6 +948,8 @@ mixte ou langue ou menace, doute du classifieur, données qui ne tranchent pas, 
 
 Seuil de confiance : le plus bas niveau qui garde 0 erreur d'action sur le jeu d'or ; porte secondaire.
 
+Les fils décidés `fil_humain` (R11 a) entrent dans la ligne Ombre par la route d'ombre « première lecture » (`docs/architecture.md`, « Route d'ombre fil_humain ») : ce que le routeur aurait choisi avant la réponse de l'équipe.
+
 ### 8.3 Surveillance
 
 | Contrôle | Règle |
