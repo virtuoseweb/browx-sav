@@ -62,7 +62,11 @@ export type Source = 'texte' | 'title' | 'aria-label' | 'placeholder' | 'alt' | 
 export interface Fragment { zone: 'coquille' | 'page'; source: Source; texte: string }
 // `texteBrowX` : porteurs de `data-texte-brow-x` (lot U7). `editables` : champs éditables de la page (textarea, zone contenteditable), dont le texte n'est pas
 // lu ; `autres` : tout autre porteur (élément non éditable, ou dans la coquille), lu normalement et refusé par controleTexteBrowX.
-export interface Extraction { fragments: Fragment[]; liens: string[]; contenu: boolean; texteBrowX: { editables: number; autres: number } }
+// `texteCliente` : porteurs de `data-texte-cliente` (texte écrit par une cliente : sa conversation, l'extrait d'Aujourd'hui). Dans la page, leur texte
+// n'est pas lu (il n'est pas le vocabulaire de l'application et ne se réécrit pas) ; dans la coquille, il est lu et compté pour échouer.
+export interface Extraction {
+  fragments: Fragment[]; liens: string[]; contenu: boolean; texteBrowX: { editables: number; autres: number }; texteCliente: { page: number; coquille: number };
+}
 
 const ATTRIBUTS: readonly Source[] = ['title', 'aria-label', 'placeholder', 'alt'];
 const IGNORES = new Set(['script', 'style']);
@@ -80,6 +84,7 @@ export function extraire(html: string): Extraction {
   const liens: Array<{ href: string; o: number }> = [];
   let contenu = false;
   const texteBrowX = { editables: 0, autres: 0 };
+  const texteCliente = { page: 0, coquille: 0 };
   const racine = parse(html);
   const ordre = new Map<Noeud, number>();
   const numeroter = (n: Noeud) => { ordre.set(n, ordre.size); for (const e of enfants(n)) numeroter(e); };
@@ -131,6 +136,10 @@ export function extraire(html: string): Extraction {
       if (editable && zoneEnfants === 'page') { texteBrowX.editables += 1; return; }
       texteBrowX.autres += 1;
     }
+    if (attr('data-texte-cliente') !== undefined) {
+      if (zoneEnfants === 'page') { texteCliente.page += 1; return; }
+      texteCliente.coquille += 1;
+    }
     const href = attr('href');
     if (balise === 'a' && href !== undefined) liens.push({ href, o: courant });
     for (const e of enfants(n)) visiter(e, zoneEnfants);
@@ -144,13 +153,14 @@ export function extraire(html: string): Extraction {
     reste = [...reste.filter((d) => !suite.includes(d)), ...differes.splice(0)];
   }
   const rang = <T extends { o: number }>(a: T[]) => a.sort((x, y) => x.o - y.o);
-  return { fragments: rang(fragments).map((x) => x.f), liens: rang(liens).map((x) => x.href), contenu, texteBrowX };
+  return { fragments: rang(fragments).map((x) => x.f), liens: rang(liens).map((x) => x.href), contenu, texteBrowX, texteCliente };
 }
 
 // Lot U7 : l'exemption du texte de Brow.X ne vaut que pour un seul champ éditable, sur la page d'une réponse type. Rend la raison de l'échec, ou null.
 export const ROUTE_TEXTE_BROW_X = '/modeles/[code]';
 export function controleTexteBrowX(nom: string, e: Extraction): string | null {
   const { editables, autres } = e.texteBrowX;
+  if (e.texteCliente.coquille > 0) return `texte de cliente dans la coquille (${e.texteCliente.coquille})`;
   if (autres > 0) return `texte de Brow.X hors d'un champ éditable de la page (${autres})`;
   if (editables > 0 && nom !== ROUTE_TEXTE_BROW_X) return `texte de Brow.X ignoré hors de ${ROUTE_TEXTE_BROW_X}`;
   if (editables > 1) return `texte de Brow.X : ${editables} champs, un seul permis`;
