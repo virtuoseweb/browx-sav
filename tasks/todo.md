@@ -111,7 +111,12 @@
 - [x] Expérience équipe (`docs/ux-equipe.md`, lots U0 à U8) : U0 à U8, P1 (agent sur la barre et Aujourd'hui), D1 (enquête IA-4 et agent
   sur la page d'une demande), E1 (réponse tapée dans Gmail hors de « À vous de répondre », migration 0021) et IA-5 (proposition de réponse
   en ombre, coupée par défaut, migration 0022) fusionnés après contre-revue (2026-11-13, main 17882c3) ; migrations 0021 et 0022 appliquées sur Neon.
-- [ ] À mesurer au premier passage réel en lecture : association des fils `in:inbox` / `in:sent` par la recherche Gmail (relecture E1).
+- [ ] À confirmer sur plusieurs jours (observée au passage réel 17 du 2026-11-13 : 163 fils `in:sent` listés, 10 relus, 15 auteurs relevés, 7 réponses humaines vérifiées par en-têtes) : association des fils `in:inbox` / `in:sent` par la recherche Gmail (relecture E1).
+- [ ] Mesure en ombre des réponses types sans aucun point (2026-11-13) : sur 326 décisions réelles, 291 exceptions, 35 sans action, 0 orientée
+  vers un modèle envoyé seul (3 T9 renvoyés à l'équipe). Motifs en tête : `fil_humain` 77, `intention_autre_sav_sans_flux` 35,
+  `piece_jointe_inattendue` 23, `divergence_ab` 14, `precision_divergente` 13. L'ouverture flux par flux (livrables §6 étape 4) n'a donc
+  aucune mesure à lire : analyser pourquoi aucun suivi de colis n'atteint un modèle avant de fixer une date.
+- [x] R1 (2026-11-13) : une demande orientée vers une réponse, sans envoi prévu ni réponse depuis, est « À vous de répondre » (sans lire le mode).
 - [x] Décision tranchée (2026-11-13, délégation de Simon) : une demande à laquelle l'équipe a répondu directement dans Gmail (dernier message du fil
   envoyé par la boîte SAV, hors envoi du service) sort de « À vous de répondre » sans attendre « C'est réglé » ; elle reste dans les exceptions
   jusqu'au geste. Fait par E1 (fils.dernier_auteur, migration 0021, relecture bornée `in:sent`).
