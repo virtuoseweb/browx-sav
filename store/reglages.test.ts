@@ -23,6 +23,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
     assert.deepEqual(CLES_REGLABLES, [
       'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'alertes_destinataires', 'plafond_envois_passage', 'mode_cron',
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
+      'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -60,6 +61,20 @@ describe('réglages de l\'application : clés et valeurs', () => {
     }
   });
 
+  it('lot IA-7, agent : coupé par défaut, Sonnet 5.5 par défaut, 30 questions par personne, 1 000 000 jetons ; formes exactes seulement', () => {
+    assert.equal(valeurEffective('agent_actif', null), 'non');
+    assert.equal(valeurEffective('agent_modele', null), 'claude-sonnet-5-5');
+    assert.equal(valeurEffective('agent_questions_jour', null), '30');
+    assert.equal(valeurEffective('agent_jetons_jour', null), '1000000');
+    for (const [cle, v] of [['agent_actif', 'oui'], ['agent_actif', 'non'], ['agent_modele', 'claude-haiku-5-5'], ['agent_questions_jour', '1'], ['agent_jetons_jour', '20000000']] as const) {
+      assert.equal(validerReglage(cle, v), v);
+    }
+    for (const [cle, v] of [['agent_actif', 'Oui'], ['agent_modele', 'claude-opus-5-5'], ['agent_modele', 'claude-haiku-4-5'], ['agent_questions_jour', '030'],
+      ['agent_questions_jour', '0'], ['agent_questions_jour', '501'], ['agent_jetons_jour', '20000001'], ['agent_jetons_jour', '1e6']] as const) {
+      assert.throws(() => validerReglage(cle, v), refus('valeur_invalide'), `${cle}=${v}`);
+    }
+  });
+
   it('valeurs acceptées exactement ; toute autre forme refusée (valeur_invalide), clé hors liste refusée (cle_inconnue)', () => {
     for (const [cle, v] of [
       ['interrupteur_arret', 'oui'], ['interrupteur_arret', 'non'], ['envoi_actif', 'oui'], ['envoi_manuel_actif', 'oui'], ['envoi_manuel_actif', 'non'], ['alertes_actives', 'non'], ['plafond_envois_passage', '1'],
@@ -87,6 +102,11 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['mode_cron', 'envoi', 'ombre', 'arret'], ['mode_cron', null, 'brouillon', 'depart'], ['mode_cron', 'ombre', 'envoi', 'depart'], ['mode_cron', 'envoi', 'brouillon', 'depart'],
       ['alertes_destinataires', 'a@equipe.test', '', 'arret'], ['alertes_destinataires', null, 'a@equipe.test', 'depart'],
       ['alertes_destinataires', 'a@equipe.test,b@equipe.test', 'a@equipe.test', 'depart'], ['alertes_destinataires', 'a@equipe.test', 'b@equipe.test', 'depart'],
+      // Lot IA-7 : couper ou baisser = équipe ; ouvrir, relever, changer de modèle = admin.
+      ['agent_actif', 'oui', 'non', 'arret'], ['agent_actif', null, 'oui', 'depart'],
+      ['agent_modele', null, 'claude-haiku-5-5', 'depart'], ['agent_modele', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'depart'],
+      ['agent_questions_jour', null, '29', 'arret'], ['agent_questions_jour', null, '31', 'depart'], ['agent_questions_jour', 'x', '1', 'depart'],
+      ['agent_jetons_jour', null, '999999', 'arret'], ['agent_jetons_jour', '500000', '500001', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);

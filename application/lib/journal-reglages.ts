@@ -24,8 +24,23 @@ export function libelleCleJournal(cle: string): string | null {
 const empreinte = (v: string): string => (/^[0-9a-f]{64}$/.test(v) ? v.slice(0, 12) : v);
 const destinataires = (v: string): string => (v === 'illisible' ? 'liste illisible' : v === '0' ? 'aucun destinataire' : v === '1' ? '1 destinataire' : /^\d+$/.test(v) ? `${v} destinataires` : v);
 
+// Agent interrogeable (lot IA-7) : libellés des quatre réglages, à reprendre dans LIBELLES de la page Réglages (carte de U7). Le plafond de
+// jetons se dit « unités de texte » (« jeton » est un mot interdit pour l'équipe).
+export const LIBELLES_AGENT: Record<string, string> = {
+  agent_actif: 'Agent : ouvert ou coupé',
+  agent_modele: 'Modèle de l’agent',
+  agent_questions_jour: 'Questions à l’agent par personne et par jour',
+  agent_jetons_jour: 'Volume de texte de l’agent par jour, pour toute l’équipe',
+};
+const MODELES_AGENT: Record<string, string> = { 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' };
+const nombre = (v: string): string => new Intl.NumberFormat('fr-FR').format(Number(v));
+
 // Valeur d'un réglage en clair.
 function valeur(cle: string, v: string): string {
+  if (cle === 'agent_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
+  if (cle === 'agent_modele') return Object.hasOwn(MODELES_AGENT, v) ? MODELES_AGENT[v]! : v;
+  if (cle === 'agent_questions_jour') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
+  if (cle === 'agent_jetons_jour') return /^\d+$/.test(v) ? `${nombre(v)} unités de texte` : v;
   if (cle === 'interrupteur_arret') return v === 'oui' ? 'arrêt actif' : v === 'non' ? 'service en marche' : v;
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return v === 'oui' ? 'actif' : v === 'non' ? 'coupé' : v;
   if (cle === 'plafond_envois_passage') return /^\d+$/.test(v) ? `${v} envois` : v;

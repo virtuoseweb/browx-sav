@@ -343,7 +343,14 @@ describe('liste blanche des écritures Gmail (lot L6)', () => {
       if (/gmail-brouillons['"]\s*\)|import\(\s*['"][^'"]*gmail-brouillons/.test(c)) fautes.push(`${f} importe gmail-brouillons autrement`);
       if (/\/drafts\b/.test(c)) fautes.push(`${f} cite /drafts`);
       // Le déclencheur de passage (API GitHub) est la seule écriture externe hors Gmail autorisée dans l'application.
-      if (f !== 'application/lib/declencheur.ts' && /method:\s*['"](?:POST|DELETE|PUT|PATCH)/i.test(c)) fautes.push(`${f} écrit par fetch`);
+      // Lot IA-7 : le panneau « Demander à l'agent » poste la question à sa propre route de lecture, et à rien d'autre : un seul `fetch`, littéral
+      // vers `/api/agent` avec `method: 'POST'` dans le même appel, aucun autre `method:`, aucun alias de fetch, ni XMLHttpRequest, sendBeacon ou Request.
+      const versLAgentSeulement = f === 'application/components/demander-agent.tsx'
+        && (c.match(/\bfetch\b/g) ?? []).length === 1
+        && /fetch\(\s*'\/api\/agent'\s*,\s*\{[^}]*method:\s*'POST'/.test(c)
+        && (c.match(/method:/g) ?? []).length === 1
+        && !/XMLHttpRequest|sendBeacon|new\s+Request\b|globalThis\s*\[/.test(c);
+      if (f !== 'application/lib/declencheur.ts' && !versLAgentSeulement && /method:\s*['"](?:POST|DELETE|PUT|PATCH)/i.test(c)) fautes.push(`${f} écrit par fetch`);
     }
     assert.deepEqual(fautes, []);
   });
