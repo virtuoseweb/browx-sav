@@ -1,19 +1,34 @@
 // Fiche client (docs/application.md §3) : dossiers ouverts puis clos, commandes citées et comptes, depuis la base (tout de suite) ; bloc
 // Shopify lu en direct (nom, tags, commandes) à partir des n° cités, en flux (Suspense). L'URL porte l'empreinte, jamais l'adresse.
+//
+// Lot U5 (docs/ux-equipe.md §3.5) : rôle equipe, la page renvoie vers la fiche Shopify quand la cliente y est trouvée (307, aucun loading.tsx
+// au-dessus). La décision lit seulement le client des commandes citées (lireNomsClients, une requête, sans historique perdu avant la
+// redirection). Sinon elle s'intitule « Cliente sans compte Shopify » (commande à son adresse, sans compte), « Cliente non retrouvée dans
+// Shopify » (recherche faite, rien à son adresse) ou « Cliente » (aucune commande citée, donc aucune recherche ; ou Shopify sans réponse), et ne
+// montre que ses demandes (lib/fiche-cliente.ts `issueRecherche`). L'empreinte n'est jamais rendue pour l'équipe : ni texte, ni title, ni
+// lien. L'administration garde sa page (empreinte, comptes, commandes citées) et un lien vers la fiche.
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
 import { LiensCommandes, TableDossiers, Tags, empreinteCourte, hrefClientShopify, hrefCommande } from '../../../../components/crm.tsx';
 import { EnTete, EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
-import { lireClientShopify } from '../../../../lib/lecture-directe.ts';
+import { lireClientShopify, lireNomsClients } from '../../../../lib/lecture-directe.ts';
 import type { CommandeAffichee } from '../../../../lib/lecture-directe.ts';
 import { statut } from '../../../../lib/libelles.ts';
 import { clientParEmpreinte, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
+import type { DossierResume } from '../../../../../store/vue-client.ts';
+import { EnTeteEquipe, ListeDemandes } from '../../../../components/crm.tsx';
+import { issueRecherche, phraseDemandes } from '../../../../lib/fiche-cliente.ts';
+import { intentionsDesDossiers } from '../../../../lib/intentions-dossiers.ts';
+import { numeroCommandeValide } from '../../../../../connectors/shopify.ts';
+import { roleCourant } from '../../../../lib/role.ts';
+import { FICHE_CLIENTE, NAVIGATION, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
+import '../clientes.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Client · SAV Brow.X' };
+export const metadata = { title: 'Cliente · SAV Brow.X' };
 
 // Format de hacherDemandeur : HMAC-SHA256 en hexadécimal.
 const EMPREINTE = /^[0-9a-f]{64}$/;
@@ -82,12 +97,40 @@ async function BlocShopify({ lecture: promesse }: { lecture: LectureClient }) {
   );
 }
 
+// Vue de l'équipe : ses demandes seules, le titre dit ce que la recherche Shopify permet d'affirmer.
+async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: string; dossiers: DossierResume[]; maintenant: Date }) {
+  const commandes = [...new Set(dossiers.flatMap((d) => d.commandes))].sort();
+  const cherchee = commandes.some((n) => numeroCommandeValide(n) !== null);
+  const [lecture, intentions] = await Promise.all([
+    cherchee ? lireNomsClients(process.env, [{ empreinte, numeros: commandes }]) : Promise.resolve(null),
+    intentionsDesDossiers(dossiers.map((d) => d.id)),
+  ]);
+  const issue = issueRecherche({ cherchee, lue: lecture?.etat === 'ok', trouve: lecture?.etat === 'ok' ? lecture.valeur[empreinte] : undefined });
+  if (issue.genre === 'fiche') redirect(hrefClientShopify(issue.id));
+  const titre = issue.genre === 'sans-compte' ? PHRASES.clienteSansCompte : issue.genre === 'non-retrouvee' ? FICHE_CLIENTE.nonRetrouvee : FICHE_CLIENTE.nonCherchee;
+  const phrase = lecture !== null && lecture.etat !== 'ok' ? <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />
+    : <p className="secondaire marge-nulle">{issue.genre === 'sans-compte' ? FICHE_CLIENTE.sansComptePhrase : issue.genre === 'non-retrouvee' ? FICHE_CLIENTE.nonRetrouveePhrase : FICHE_CLIENTE.nonChercheePhrase}</p>;
+  const enCours = dossiers.filter((d) => estOuvert(d, maintenant));
+  return (
+    <>
+      <EnTeteEquipe ariane={[{ href: '/clients', libelle: NAVIGATION.clientes }]} titre={titre} courant={titre} phrase={phrase} />
+      <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
+        <div className="carte fc-carte" data-demandes={dossiers.length} data-recherche={issue.genre}>
+          <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(dossiers.length, enCours.length, null)}</p>
+          <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} />
+        </div>
+      </Section>
+    </>
+  );
+}
+
 export default async function Client({ params }: { params: Promise<{ empreinte: string }> }) {
   const empreinte = (await params).empreinte;
   if (!EMPREINTE.test(empreinte)) notFound();
   const dossiers = await clientParEmpreinte(lecteurSql(base().db), empreinte);
   if (dossiers.length === 0) notFound();
   const maintenant = new Date();
+  if (((await roleCourant()) ?? 'equipe') === 'equipe') return <VueEquipe empreinte={empreinte} dossiers={dossiers} maintenant={maintenant} />;
   const ouverts = dossiers.filter((d) => estOuvert(d, maintenant));
   const clos = dossiers.filter((d) => !estOuvert(d, maintenant));
   const commandes = [...new Set(dossiers.flatMap((d) => d.commandes))].sort();

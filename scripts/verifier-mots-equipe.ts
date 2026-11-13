@@ -56,7 +56,7 @@ export const COQUILLE = 'coquille';
 export const EN_ATTENTE: readonly string[] = [
   '/', // U3
   '/dossiers', '/dossiers/[id]', // U4
-  '/clients', '/clients/shopify/[id]', '/clients/[empreinte]', '/commandes/[numero]', // U5
+  '/clients/[empreinte]', // U5 : 307 attendu vers la fiche Shopify quand la cliente y est trouvée (le script ne suit pas encore la redirection)
   '/business', '/emails', // U6
   '/modeles', '/modeles/[code]', '/reglages', // U7
 ];
