@@ -6,7 +6,7 @@ Premier flux : « Où est mon colis ». Spec : `docs/flux-ou-est-mon-colis.md`.
 Cadrage, accès et questions ouvertes : `docs/00-cadrage.md`. Formulaire : `docs/formulaire-contact.md`.
 Pile, schéma, décisions : `docs/architecture.md`. Livrables, jalons, ajout de flux : `docs/livrables-et-jalons.md`. Étude de cas, certification, partenaires : `docs/etude-de-cas-et-certification.md`.
 Capacités du SAV autonome (lectures, actions, portées, manques) : `docs/capacites-sav.md`.
-Application de pilotage (conception, phases) : `docs/application.md`. Agent IA SAV (enquête, juge de modèles, proposition de réponse, agent interrogeable) : `docs/agent-ia.md`. Design de l'application (jetons, composants) : `docs/design.md`.
+Application de pilotage (conception, phases) : `docs/application.md`. Agent IA SAV (enquête, juge de modèles, proposition de réponse, agent interrogeable) : `docs/agent-ia.md`. Design de l'application (jetons, composants) : `docs/design.md`. Expérience de l'équipe Brow.X (Myriam, Cindy : navigation par rôle, vocabulaire, écrans, lots U0 à U8) : `docs/ux-equipe.md`.
 Mode d'emploi de l'équipe Brow.X (livrable L3) : `docs/mode-emploi.md`.
 Flux 2, rétractation avec retour produits : `docs/flux-retractation.md`. Flux 3, erreur de produit : `docs/flux-erreur-produit.md`. Flux 4, livré non reçu : `docs/flux-livre-non-recu.md`.
 

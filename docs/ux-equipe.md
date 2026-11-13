@@ -1,0 +1,789 @@
+# Spécification UX retenue : l'application SAV Brow.X pour Myriam et Cindy
+
+Version du 2026-11-13. Synthèse de l'audit, des conceptions A (« coéquipière ») et B (« tableau de bord simple ») et de leur contre-lecture.
+Les neuf défauts prouvés par la critique sont intégrés. Code de référence : `wt-l15` (main avec L14, L16 et L17, plus L15 non fusionné).
+Aucune maquette n'a été rendue : tout ce qui suit est à construire puis à prouver par les lots du §6.
+
+**Repères de faisabilité**, posés sur chaque élément :
+- **[existe]** : donnée et geste déjà présents dans l'application ;
+- **[lecture]** : lecture de données à ajouter, sans écriture externe ;
+- **[accord]** : dépend d'une décision de Simon ou de Brow.X, ou d'un lot IA d'`docs/agent-ia.md` ; rien n'est construit avant.
+
+**Voix.** L'équipier parle en « je » dans les phrases rédigées : accueil, « En bref », réponses de l'agent. Il vouvoie. Les boutons,
+étiquettes et titres restent neutres. Une phrase dit une chose ; une question à la fois (leçon de Cindy, `AGENTS.md`). Les clientes sont
+au féminin, comme dans les deux conceptions.
+
+**Sujets.** Une liste fermée, la même partout (filtre, titres, chiffres, agent) : les libellés de `LIBELLE_INTENTION` (`lib/libelles.ts`),
+déjà en mots simples, soit Suivi de colis, Livré non reçu, Rétractation, Erreur de produit, Produit défectueux, Annulation, Modification
+de commande, Facture, Point relais, Suivi d'un retour ; plus Question avant achat (catégorie prospect) et Autre (hors SAV, sans demande,
+autre demande SAV). Dans un titre, le sujet passe en minuscule initiale (« Camille E., suivi de colis »).
+
+## 1. Principes
+
+1. **On parle des clientes, pas de la machine.** Un titre donne le nom et le sujet (« Camille E., suivi de colis »), jamais un numéro de
+   dossier. Codes, identifiants, modes, règles et empreintes ne sont **pas rendus côté serveur** pour l'équipe. L'administration les
+   retrouve dans un bloc « Détails techniques ».
+2. **Ce qui attend une personne passe avant tout le reste.** Une seule action principale en encre par écran. Les chiffres viennent après
+   les demandes.
+3. **Vrai ou rien.** Chaque fait affiché a une source et une heure de lecture. Une donnée absente se dit absente, jamais supposée. Les
+   phrases d'état suivent les réglages lus en base, et distinguent ce que fait le service seul de ce que font vos clics.
+4. **L'équipier lit et propose, vous décidez.** Aucun texte écrit par l'IA ne part sans clic. Aucune date de livraison n'est promise.
+   L'application n'envoie aucun e-mail marketing : Shopify Email s'en charge.
+5. **Un mot par idée, partout.** Le dictionnaire du §4 fait foi, et un test le vérifie sur les pages rendues. Le design de
+   `docs/design.md` reste inchangé : rayon 6 px, aucune pilule, graisse 600 au plus, encre pour l'action principale, dégradé seulement
+   sur la connexion, mono seulement pour les identifiants.
+
+## 2. Navigation par rôle
+
+Le rôle vient de `roleDe(adresse, autorisee, ADRESSES_ADMIN)` (`store/reglages.ts`). Aujourd'hui le layout ne le calcule pas et
+`GROUPES` (`components/navigation.tsx`) est une constante sans filtre. Le layout calcule le rôle et le passe à la coquille. Hypothèse :
+Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à trancher par Simon.
+
+### Équipe : six entrées, un seul groupe sans intitulé
+
+| Entrée | Route | Contient | Remplace |
+|---|---|---|---|
+| Aujourd'hui | `/` | ce qui attend votre réponse, la journée du service, un chiffre utile | Tableau de bord, Exceptions |
+| Demandes | `/dossiers`, `/dossiers/[id]` | toutes les conversations, filtrées par état et par sujet | Dossiers, File (pour l'équipe) |
+| Clientes | `/clients`, `/clients/shopify/[id]`, `/commandes/[numero]` | carnet, fiche, commande | Clients, fiche par empreinte |
+| Mes chiffres | `/business` | ventes, comparaison, qui relancer, pourquoi elles écrivent | Business |
+| E-mails clientes | `/emails` (nouvelle) | préparer un envoi groupé dans Shopify Email | rien (manque) |
+| Réglages | `/reglages` (rendue selon le rôle) | pause, envoi depuis l'application, réponses types, signature | part de l'équipe des Réglages |
+
+Les routes existantes sont gardées : seuls les libellés, les titres et le contenu changent. « Réponses types » (`/modeles`, vue équipe)
+s'ouvre depuis Réglages. Cindy garde l'édition de ses textes (`store/modeles.ts:10`, `modeles/commandes-modeles.ts:15`) : seule
+l'activation reste à l'administration quand le sujet est en réponse automatique.
+
+### Administration : les six entrées, plus « Espace Simon »
+
+Espace Simon : File `/file`, Exceptions `/exceptions`, Alertes `/alertes`, Passages `/passages`, Canvas `/canvas`, Relances SAV
+`/campagnes`. Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit en plus le bloc
+« Détails techniques » (classé A et B, motif, règle, modèle, fil, empreinte, « Relancer le flux »).
+
+**Garde serveur.** Masquer une entrée du menu ne protège rien.
+- Chaque page de l'Espace Simon appelle `exigerAdmin()` (nouveau `application/lib/role.ts`) en première ligne : le rôle `equipe` est
+  renvoyé vers `/`.
+- Aucun dossier n'est déplacé : `dossiers/[id]/page.tsx` importe `exceptions/commandes-exceptions.ts`, que l'équipe utilise pour
+  « C'est réglé ».
+- Une garde de page ne protège pas une server action. Chaque action garde son contrôle de rôle actuel, `reserve_admin` des campagnes
+  compris (`lib/campagnes.ts:101`). Campagnes reste réservé à l'administration.
+
+### Barre du haut
+
+```
+Brow.X SAV   [ Nom, e-mail ou n° de commande              ]   Je trie, vos réponses partent   Compte
+```
+
+- **Recherche** : une seule zone. Un nom, une adresse ou un n° de commande ouvre la fiche [existe, `components/recherche.tsx`]. Une phrase
+  ouvre l'agent [accord, §5] ; tant que Simon n'a pas tranché, le texte indicatif reste « Nom, e-mail ou n° de commande ».
+- **Phrase d'état** : remplace les trois marqueurs « Arrêt : non · Envoi réel : coupé · Mode : ombre ». Elle ouvre un petit panneau
+  (niveau 4) : deux phrases d'explication, l'état par sujet, et le bouton « Mettre en pause ». La pause reste ainsi visible sur toutes les
+  pages, pas cachée dans le menu Compte.
+- **Téléphone** (`docs/design.md` §8 inchangé) : barre de 56 px, boutons Recherche et Menu de 44 px ; le menu plein écran commence par la
+  phrase d'état.
+
+### Phrase d'état : table de vérité
+
+Entrées lues :
+- `ReglagesLus` (`store/tableau.ts`) : arrêt, envoi réel, mode des passages, mode et disjoncteur de chaque flux ;
+- `reglagesEnvoiManuel` (`store/db.ts`) : arrêt et `envoi_manuel_actif`, que `ReglagesLus` ne lit pas ;
+- `jetonDeclencheur(process.env)` (`lib/declencheur.ts`) et `departPrevu` (`lib/envoi-manuel.ts`) : quand vos réponses partent.
+
+« Vos réponses partent dans quelques minutes » n'est écrit que si `departPrevu` est immédiat (L15 fusionné) **et** si le jeton de
+déclenchement existe. Sinon la même ligne dit « Vos réponses partent avec la tournée de 11 h ou de 16 h », comme au §3.3.
+
+Le service répond seul à un sujet si `modeEffectif` (`store/db.ts:222`, plus bas du mode des passages et du mode du sujet) vaut
+`envoi`, si l'envoi réel est actif et si le disjoncteur du sujet est fermé. Le lot U1 le confirme par test contre `jobs/actions.ts`.
+
+| Arrêt | Réponses du service | Envoi depuis l'application | Phrase courte (barre) | Phrase longue (panneau, accueil) |
+|---|---|---|---|---|
+| actif | sans objet | sans objet | En pause, rien ne part | Le service est en pause : rien ne part, ni mes réponses ni les vôtres. Seul Simon peut le relancer. |
+| non | j'observe partout | ouvert, départ immédiat et jeton présent | Je trie, vos réponses partent | Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent dans quelques minutes. |
+| non | j'observe partout | ouvert, sans jeton ou avant L15 | Je trie, vos réponses partent | Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent avec la tournée de 11 h ou de 16 h. |
+| non | j'observe partout | coupé | Je trie, rien ne part | Je lis et je trie vos e-mails. Rien ne part pour l'instant, ni de moi ni de vous. Simon peut ouvrir vos envois. |
+| non | je prépare (au moins un sujet) | ouvert ou coupé | Je prépare, vous validez | Je prépare des réponses en brouillon dans Gmail : vous les relisez et vous les envoyez. (Puis la ligne « vos réponses » selon l'envoi depuis l'application.) |
+| non | je réponds seule (au moins un sujet) | ouvert ou coupé | Je réponds aux demandes simples | Je réponds seule au suivi de colis. Je vous laisse les autres demandes. (Sujets cités d'après les modes lus.) |
+| non | un sujet mis en pause automatiquement | indifférent | ajoute « , un sujet en pause » | Le suivi de colis est en pause automatique après des erreurs. Simon regarde. |
+| illisible | | | État inconnu, rien ne part | Je n'arrive pas à lire les réglages. Par prudence, considérez que rien ne part. Réessayez dans une minute. |
+
+Une valeur illisible s'écrit, elle ne se suppose jamais (`lib/etat-service.ts`, règle actuelle conservée). Les compteurs « répondu seule »
+n'apparaissent que si au moins un sujet est en réponse automatique (défaut 2 de la critique).
+
+## 3. Écrans
+
+Chaque écran garde le squelette de chargement, l'état vide et l'état « source indisponible » de `docs/design.md` §7 et §8, reformulés
+selon le §4.
+
+### 3.1 Aujourd'hui (`/`)
+
+**But.** Savoir en dix secondes ce qui attend une réponse, et ce que le service a fait sans vous.
+
+**Contenu, dans l'ordre.**
+1. Salutation et date. Le prénom vient de la session Google (`session.user.name`, à vérifier), sinon « Bonjour ».
+2. Phrase longue d'état (§2).
+3. **À vous de répondre** : demandes en exception non réglées, les plus anciennes d'abord. Chaque ligne : nom, sujet en mots simples,
+   extrait de deux lignes du dernier message, ancienneté, bouton « Lire et répondre ». Au plus cinq, puis « Voir les 12 ».
+4. **Depuis 24 h** : une phrase rédigée selon le mode. En observation : « J'ai lu 14 e-mails : 3 attendent votre réponse, 2 publicités
+   ignorées. » En réponse automatique seulement : « J'ai répondu seule à 9 clientes. »
+5. **Un chiffre utile** : ventes des 30 derniers jours [existe], avec la comparaison quand elle existe [lecture], lien « Mes chiffres ».
+   Colis immobiles depuis 5 jours ou plus [lecture], lien vers la liste.
+
+**Actions.** Principale : « Lire et répondre » sur la première ligne. Secondaires : « Voir les 12 », « Mes chiffres ».
+
+**Données.**
+- Demandes en exception : `requeteExceptions` et `exceptions_traitees` (`store/tableau.ts`) [existe].
+- Noms : `nomsDesClientes` (`lib/noms-clients.ts`) [existe].
+- Extrait : lecture Gmail bornée de `lib/lecture-directe.ts`, sans rien écrire en base [existe pour un dossier, à borner pour cinq].
+- Comptes sur 24 h : `decisions` et `ecartes` [existe].
+- Ventes : `lireVentes` [existe] ; comparaison [lecture, lot U2].
+- Colis immobiles : `observations_colis` et `etats_futurlog` avec `vu_le`, sur toute la boutique [lecture].
+
+```
+Bonjour Cindy                                                jeudi 13 novembre
+Je lis et je trie vos e-mails. Je ne réponds pas encore seule.
+Vos réponses partent dans quelques minutes.
+
+À vous de répondre
+  Camille E.    Suivi de colis                                     il y a 3 h
+                « Bonjour, je n'ai toujours rien reçu et… »       [Lire et répondre]
+  Sonia B.      Produit défectueux, 2 photos                             hier
+  Salon Lumière Question avant achat                                     hier
+                                                                 Voir les 12
+
+Depuis 24 h, j'ai lu 14 e-mails : 3 attendent votre réponse, 2 publicités ignorées.
+
+Ventes des 30 derniers jours : 18 400 €                          Mes chiffres
+4 colis n'ont pas bougé depuis 5 jours                           Les voir
+```
+
+**Vide.** « Rien ne vous attend. Je vous préviens ici dès qu'une cliente a besoin de vous. »
+
+### 3.2 Demandes (`/dossiers`)
+
+**But.** Retrouver une conversation, et voir d'un coup d'œil qui s'en occupe.
+
+**Contenu.**
+- Recherche par nom, e-mail ou n° de commande [existe].
+- Un contrôle segmenté à trois états : À vous de répondre, Le service s'en occupe, Réglées.
+- Un seul filtre : Sujet, avec la liste fermée de l'en-tête.
+- Lignes : nom, sujet, dernier message (date), état en mots. Au téléphone, une carte par ligne, cible de 44 px.
+
+Les colonnes Décisions, Envois, Tickets, les neuf états du fil et les filtres Route, Intention et Exclusion passent dans l'Espace Simon
+(`/file`). Les e-mails ignorés (publicité, robots, nos propres adresses) n'apparaissent pas pour l'équipe ; l'administration les voit
+dans `/file`.
+
+**Actions.** Ouvrir une demande. Aucune action en masse.
+
+**Données.** `listeDossiers`, `filtreDossiers` (`store/vue-client.ts`), `ETATS_FIL` regroupés en trois états par `vocabulaire-equipe.ts`,
+noms par `components/dossiers-nommes.tsx` [existe].
+
+```
+Demandes                                    [ Nom, e-mail ou n° de commande ]
+[ À vous de répondre 3 | Le service s'en occupe 11 | Réglées ]   Sujet [Tous ▾]
+
+Camille E.      Suivi de colis        hier, 18 h 12      À vous de répondre
+Sonia B.        Produit défectueux    hier, 9 h 40       À vous de répondre
+Léa M.          Suivi de colis        aujourd'hui, 8 h   Le service s'en occupe
+```
+
+### 3.3 Page d'une demande (`/dossiers/[id]`)
+
+**But.** Comprendre la demande, vérifier les faits, répondre une fois, et dire si c'est réglé.
+
+**Contenu, au bureau en deux colonnes.**
+- **En-tête** : « Camille E., suivi de colis », état en mots, « Elle a écrit hier à 18 h 12. C'est sa 3e commande. »
+- **Colonne gauche, la conversation** : messages de la cliente et réponses envoyées, du plus ancien au plus récent. Les pièces jointes
+  s'annoncent en mots (« 2 photos jointes ») [existe : marqueur seul] ; les vignettes demandent une lecture Gmail des pièces [accord].
+  La conversation est à gauche, à côté de la réponse, pour qu'elle soit lue avant d'écrire (critique, B).
+- **Colonne droite, « Ce que j'ai vérifié »** : seulement les faits qui ont une source.
+  - « Commande #15400 du 5 novembre, expédiée » : statut d'expédition Shopify, `EXPEDITION_SHOPIFY` [existe] ;
+  - « Remise à Colis Privé le 8 novembre » : `dateExpedition` de Futurlog (`store/schema.ts`, `ColisGarde`) [existe] ;
+  - « Pas de mouvement depuis 5 jours » : immobilité calculée par `observations_colis` [existe en base, à afficher] ;
+  - « Réclamation envoyée à Futurlog le 12 novembre » : `tickets` [existe] ;
+  - « Futurlog vérifié il y a 2 h » : `vu_le` d'`etats_futurlog` [existe].
+  - Jamais « Payée », « Préparée le », « Livrée le » ni lien de suivi : ces données n'existent pas (`connectors/shopify.ts` ne lit aucun
+    paiement, le lien de suivi est volontairement absent, `store/etats-futurlog.ts`).
+- **En bref** : une phrase tirée par le code du sujet et des faits (« Elle demande où est son colis. ») [existe en libellés]. La synthèse
+  rédigée par l'IA arrive avec l'enquête des lots IA 3 et 4 [accord].
+- **Répondre** : champ de texte, signature fixe affichée sous le champ (« Votre signature est ajoutée »), bouton « Envoyer ».
+- **Réponse proposée** [accord, lot IA 5, puis accord de Brow.X sur le ton] : quand elle existe, elle préremplit le champ, marquée
+  « Proposée, à relire ». Sans proposition, ce qui sera le cas général jusque-là, le champ reste vide et rien n'est annoncé. La
+  proposition n'est jamais affichée deux fois et ne contient ni date ni signature, sinon le filtre de la brique 3 la refuse.
+- **Demander sur cette demande** [accord, lot IA 7] : sous la zone Répondre, pas sous « Relancer », qui passe chez Simon (§5).
+- **Détails techniques**, administration seulement, rendu côté serveur pour elle seule : classé A et B, motif, règle, modèle,
+  identifiants, « Relancer le flux », chronologie technique.
+
+**Actions.**
+- Principale : « Envoyer ». Après L15 le départ est immédiat (`prochainEnvoiManuel` renvoie maintenant, `core/route/calendrier.ts:137`),
+  via un passage « manuels » lancé aussitôt. Notification : « Envoi en cours, il part dans quelques minutes. Annuler. » L'annulation
+  reste possible tant que l'envoi n'est pas parti. Sans jeton de déclenchement : « Il partira avec la tournée de 11 h ou de 16 h. »
+- Secondaires : « Je m'en occupe » puis « Le service peut reprendre » (L15) ; « C'est réglé » puis « Pas réglé »
+  (`exceptions/commandes-exceptions.ts`).
+- Bouton « Envoyer » grisé : la raison est écrite sous le bouton, en mots simples (§4, refus).
+
+**Données.** `dossier()` et la chronologie (`dossiers/[id]/page.tsx`), `lireFils` (`lib/lecture-directe.ts`), `reglagesEnvoiManuel`,
+`etatsMain` (`store/reglages.ts`), `envois_manuels`, `tickets`, `etats_futurlog`, `observations_colis`.
+
+```
+Demandes / Camille E., suivi de colis                       À vous de répondre
+Elle a écrit hier à 18 h 12. C'est sa 3e commande.          [Je m'en occupe]
+
+La conversation                          │ Ce que j'ai vérifié
+12 nov., 18 h 12  Camille                │ Commande #15400 du 5 nov., expédiée
+« Bonjour, je n'ai toujours rien         │ Remise à Colis Privé le 8 nov.
+reçu, pouvez-vous regarder ? »           │ Pas de mouvement depuis 5 jours
+2 photos jointes                         │ Réclamation envoyée à Futurlog le 12 nov.
+                                         │ Futurlog vérifié il y a 2 h
+En bref : elle demande où est son colis. │
+                                         │
+Répondre                                 │
+┌─────────────────────────────────────┐  │
+│ Bonjour Camille,                    │  │
+│                                     │  │
+└─────────────────────────────────────┘  │
+Votre signature est ajoutée.             │
+[Envoyer]  C'est réglé                   │
+```
+
+Au téléphone : en-tête, « En bref », conversation, Répondre, puis « Ce que j'ai vérifié » replié sous son titre.
+
+### 3.4 Clientes (`/clients`)
+
+**But.** Retrouver une cliente et voir les groupes utiles.
+
+**Contenu.**
+- Recherche [existe].
+- Filtres sur les segments existants (`SEGMENTS`, `connectors/shopify.ts:490`) [existe] : Toutes (`acheteurs`), Fidèles (`fideles`),
+  Grands comptes (`grands_comptes`), À relancer (`a_risque` : au moins 2 commandes, la dernière il y a plus de 6 mois), Nouvelles
+  (`nouveaux`), Pros (`pros`, étiquette `pro` à confirmer, question 2 du §7).
+- Filtre « Dernière commande » sur `PERIODES_DERNIERE` [existe].
+- Lignes : nom, nombre de commandes, montant total, dernière commande. Aucune empreinte.
+- Au téléphone : cartes, pagination de 20 au plus. L'audit mesure 8 329 px de page aujourd'hui.
+
+**Actions.** Ouvrir la fiche. Sur un groupe : « Préparer un e-mail à ce groupe » vers `/emails?groupe=…`.
+
+**Données.** `lireSegment`, `lireComptesSegments` (`lib/lecture-directe.ts`), `lireEtatListe` (`lib/business.ts`) [existe].
+
+```
+Clientes                                    [ Nom, e-mail ou n° de commande ]
+[ Toutes 1 204 | Fidèles 212 | Grands comptes 38 | À relancer 96 | Nouvelles 74 | Pros 140 ]
+Dernière commande [Toutes ▾]                       Préparer un e-mail à ce groupe
+
+Camille E.     8 commandes    1 240 €    dernière le 5 nov.
+Sonia B.       3 commandes      420 €    dernière le 2 mai
+```
+
+### 3.5 Fiche cliente (`/clients/shopify/[id]`) et commande (`/commandes/[numero]`)
+
+**But.** Connaître la cliente avant de lui répondre, et voir si elle tarde à racheter.
+
+**Contenu de la fiche.**
+- En-tête : nom, « Cliente depuis mars 2024. 8 commandes, 1 240 € au total. » [existe] ; « Professionnelle » si l'étiquette pro est
+  posée [existe, nom à confirmer].
+- Rythme d'achat, à partir d'`activite()` (`lib/business.ts`) [existe] :
+  - « Elle rachète environ tous les 45 jours. »
+  - Date passée : « Elle aurait dû recommander vers le 14 février : 9 mois de retard. »
+  - Date future : « Prochaine commande attendue vers le 20 novembre. »
+  - Moins de deux commandes : rien.
+- Ce qu'elle achète : produits et quantités [lecture, lignes de commande, lot U2].
+- Ses demandes : 3 demandes pour 8 commandes, avec leur état en mots [existe, remplace « Taux de SAV »].
+- Ses commandes : n°, date, état d'expédition en mots, transporteur en clair (« Colis Privé », jamais `COLISPRIVE`), « Futurlog vérifié
+  il y a 2 h » ou « pas encore de nouvelle de Futurlog » [existe].
+- Profil d'achat Shopify en mots (remplace « Segment RFM ») [existe, `libelleRfm`].
+
+**Actions.**
+- Principale : « Voir sa demande en cours » si une demande est ouverte, sinon « Ouvrir dans Shopify » [lecture : adresse de
+  l'administration Shopify à configurer].
+- Plus tard : « Lui écrire » hors d'une demande [accord : nouveau circuit d'envoi, le circuit actuel passe par un brouillon du fil] et
+  notes sur la cliente [accord : `write_customers` exclu, et une note en base contredit `docs/agent-ia.md` §4.2].
+
+**Page commande.** Même vocabulaire. Transporteur en clair, aucun lien de suivi, demandes liées par nom et sujet.
+
+**Données.** `lireFicheClient`, `lireActiviteClient`, `lireCommandeShopify` (`lib/lecture-directe.ts`), `etatsFuturlogDe`
+(`store/etats-futurlog.ts`), `clientParEmpreintes` (`store/vue-client.ts`). La page par empreinte (`/clients/[empreinte]`) renvoie vers la
+fiche Shopify quand la cliente est trouvée. Sinon elle s'intitule « Cliente sans compte Shopify » et ne montre que ses demandes.
+
+```
+Camille E.                                  [Voir sa demande en cours]  Ouvrir dans Shopify
+Cliente depuis mars 2024. 8 commandes, 1 240 € au total. Professionnelle.
+Elle rachète environ tous les 45 jours. Prochaine commande attendue vers le 20 novembre.
+
+Ce qu'elle achète      Henné brun (5), Fixateur (4)
+Ses demandes           3 demandes pour 8 commandes, toutes réglées sauf une
+Ses commandes          #15400  5 nov.   expédiée, Colis Privé   Futurlog vérifié il y a 2 h
+                       #15211  20 sept. livrée
+```
+
+### 3.6 Mes chiffres (`/business`)
+
+**But.** Comprendre comment va la boutique et décider qui relancer.
+
+**Règle.** Un chiffre qui ne mène à aucune décision n'est pas affiché. Chaque chiffre a sa comparaison dès qu'elle existe.
+
+**Contenu.**
+- Phrase d'ouverture : « Ces 30 derniers jours, vos ventes sont en avance de 22 % sur les 30 jours d'avant. » [lecture : borne haute,
+  `commandesDepuis` ne filtre qu'avec `>=`]. Sans comparaison : « Ventes des 30 derniers jours : 18 400 €. »
+- Quatre cartes de mesure (deux par rangée au téléphone) : Ventes, Commandes, Panier moyen [existe, `lireVentes`, `panierMoyen`] ;
+  Demandes SAV [existe, `dossiers`]. Écart avec la période d'avant sous chaque valeur [lecture].
+- **Qui relancer** [existe] : À relancer (`a_risque`), Nouvelles sans nouvelle commande (`nouveaux` croisé avec `plus_90j`), Pros sans
+  commande depuis 90 jours (`pros` et `plus_90j`). Chaque ligne : nombre, « Voir », « Préparer un e-mail ».
+- **Pourquoi elles écrivent** : demandes par sujet sur la période [existe, `decisions`]. Par produit [lecture : lignes de commande].
+- **Ce qui monte, ce qui baisse** : produits [lecture : lignes de commande, coût à mesurer avec 250 commandes par page et un plafond de
+  1 000 points]. Absent tant que la lecture n'existe pas, sans aucune ligne inventée.
+- Une seule période au départ, 30 jours ; 12 mois seulement si la lecture tient le budget de 5 s (`BUDGET_VENTES_MS`), sinon « calcul
+  partiel » écrit (règle actuelle).
+
+**Actions.** Principale : « Préparer un e-mail » sur la première ligne de « Qui relancer ».
+
+**Données.** `lireVentes`, `lireNombreCommandes`, `lireComptesSegments` (`lib/lecture-directe.ts`), `lib/business.ts`, `decisions`.
+
+```
+Mes chiffres                                                    30 derniers jours
+Vos ventes sont en avance de 22 % sur les 30 jours d'avant.
+
+Ventes        Commandes      Panier moyen     Demandes SAV
+18 400 €      124            148 €            31
++22 %         +15            +6 %             +4
+
+Qui relancer
+  À relancer                 96   Voir   [Préparer un e-mail]
+  Nouvelles sans 2e achat    41   Voir   Préparer un e-mail
+  Pros sans commande (90 j)  23   Voir   Préparer un e-mail
+
+Pourquoi elles écrivent      Suivi de colis 12   Livré non reçu 9   Erreur de produit 5
+```
+
+### 3.7 E-mails clientes, par Shopify Email (`/emails`)
+
+**But.** Écrire à un groupe de clientes sans quitter ses habitudes : l'application choisit et compte, Shopify Email envoie.
+
+**Contenu.** C'est une vraie suite d'étapes, donc numérotée.
+1. **Le groupe** : « À relancer : 96 clientes. » Choix parmi les groupes du §3.4 [existe].
+2. **Qui les recevra** : « 71 acceptent les e-mails. Les 25 autres ne recevront rien, Shopify s'en charge. » [lecture : consentement
+   marketing, portée `read_customers` déjà accordée].
+3. **Dans Shopify Email** : « Ouvrez Shopify Email, puis choisissez le groupe « À relancer ». » avec le bouton « Ouvrir Shopify Email ».
+   Ce groupe est créé une fois pour toutes dans Shopify par Simon, avec les mêmes conditions que l'application [accord]. Aucun filtre
+   à copier : coller du ShopifyQL est justement le geste technique à éviter (critique).
+4. **Le résultat** : « Depuis le 13 novembre, 11 clientes de ce groupe ont commandé, pour 980 €. » La date est choisie par l'utilisatrice
+   [lecture : commandes du groupe après une date, sans rien garder en base]. Aucune statistique de Shopify Email n'est lue.
+
+**Interdits.**
+- L'application n'envoie rien et ne crée aucun segment. `write_customers` est exclu (`docs/capacites-sav.md` §5) ; la création directe
+  devient possible seulement si Simon l'accorde [accord].
+- La page est distincte de Campagnes, qui peut faire partir des envois et reste réservé à l'administration.
+- Pas de texte proposé par l'IA en V1. Il viendra avec l'agent [accord].
+
+**Option payante.** « Marketing et pilotage » (`docs/application.md` §3 ter) couvre Mes chiffres, E-mails clientes et l'agent sur les
+chiffres. Son interrupteur n'existe pas encore : tant que Simon ne le demande pas, les deux pages sont visibles.
+
+```
+E-mails clientes
+1  Le groupe         [À relancer ▾]   96 clientes
+2  Qui le recevra    71 acceptent les e-mails. Shopify ne l'enverra pas aux 25 autres.
+3  Dans Shopify      Ouvrez Shopify Email, puis choisissez le groupe « À relancer ».
+                     [Ouvrir Shopify Email]
+4  Le résultat       Depuis le [13/11/2026], 11 clientes de ce groupe ont commandé, pour 980 €.
+```
+
+### 3.8 Réglages, vue de l'équipe (`/reglages`)
+
+**But.** Mettre le service en pause, couper ses propres envois, corriger ses textes.
+
+**Contenu.**
+- **Le service** : phrase longue d'état (§2) et état par sujet en mots (« Suivi de colis : j'observe »). Bouton destructif « Mettre en
+  pause », suivi d'une confirmation : « Plus rien ne part, ni mes réponses ni les vôtres. Seul Simon peut relancer. » [existe : l'arrêt
+  est ouvert à l'équipe et sa levée réservée à l'administration, `lib/droits-equipe.spec.ts`].
+- **Vos envois depuis l'application** : « Ouverts » ou « Coupés », avec le bouton « Couper » [existe : couper est ouvert à toute adresse
+  autorisée, ouvrir est réservé à l'administration].
+- **Réponses types** : lien vers `/modeles` (§3.8 bis).
+- **Votre signature** : texte fixe affiché tel quel, « Belle journée à vous, L'équipe Brow.X Professionnel ». Aucune modification :
+  `validerTexte` la compare au texte fixe (`lib/libelles.ts:481`). Pour la changer, il faut le demander à Simon.
+
+L'administration voit ensuite toutes les sections techniques actuelles, inchangées. Pour l'équipe, elles ne sont pas rendues du tout :
+ni boutons rouges, ni commande `jobs/disjoncteur.ts`, ni « jeu d'or ».
+
+**Actions.** Principale : aucune en encre, car rien ne presse ici ; « Mettre en pause » est le seul bouton destructif. Secondaires :
+« Couper », « Les voir ».
+
+**Données.** `ReglagesLus` (`store/tableau.ts`), `reglagesAffiches` et `roleDe` (`store/reglages.ts`), `reglagesEnvoiManuel`
+(`store/db.ts`), `SIGNATURE_EQUIPE` (`lib/libelles.ts`), `modelesEffectifs` (`store/modeles.ts`) pour le nombre de textes. Gestes :
+`reglages/commandes-reglages.ts` [existe].
+
+```
+Réglages
+Le service
+  Je lis et je trie vos e-mails. Je ne réponds pas encore seule.
+  Suivi de colis : j'observe. Rétractation : j'observe. Erreur de produit : j'observe.
+  [Mettre en pause]
+Vos envois depuis l'application     Ouverts               Couper
+Réponses types                      9 textes              Les voir
+Votre signature                     Belle journée à vous, L'équipe Brow.X Professionnel
+```
+
+### 3.8 bis Réponses types (`/modeles`, vue de l'équipe)
+
+- Liste groupée par sujet. Chaque texte a un nom (« Réponse colis en attente »), jamais un code T1 à T9 [existe, `NOM_MODELE`].
+- L'éditeur montre du texte simple. Les variables apparaissent comme des marqueurs de 4 px de rayon (« prénom de la cliente », « n° de
+  commande ») que l'on ne tape pas. Pas de Markdown, de ``` ni de renvoi `docs/…`.
+- À l'enregistrement, le même parseur qu'aujourd'hui (`components/editeur-modele.tsx`, `store/modeles.ts`) refuse un texte invalide,
+  avec un message en mots.
+- Activation : réservée à l'administration quand le sujet est en réponse automatique [existe].
+
+**Actions.** Principale : « Enregistrer » dans l'éditeur. **Données.** `modelesEffectifs` (`store/modeles.ts`), `NOM_MODELE`
+(`lib/modeles.ts`), `modeles/commandes-modeles.ts` [existe].
+
+```
+Réponses types / Réponse colis en attente                    Suivi de colis
+┌──────────────────────────────────────────────────────────────────────┐
+│ Bonjour [prénom de la cliente],                                      │
+│ votre commande [n° de commande] a bien quitté notre entrepôt.        │
+│ …                                                                    │
+└──────────────────────────────────────────────────────────────────────┘
+La signature est ajoutée à l'envoi.                [Enregistrer]  Annuler
+```
+
+### 3.9 Espace Simon
+
+**But.** Garder à Simon tous les écrans techniques, sans qu'ils encombrent l'équipe.
+
+**Contenu.** Pages inchangées, vocabulaire technique conservé : File, Exceptions, Alertes, Passages, Canvas, Relances SAV (Campagnes),
+plus les sections techniques de Réglages et de Réponses types. Trois ajouts seulement :
+- la garde `exigerAdmin()` ;
+- le groupe « Espace Simon » du menu ;
+- le bloc « Détails techniques » dans les pages de l'équipe, rendu pour l'administration seule.
+
+**Actions.** Celles d'aujourd'hui. **Données.** Celles d'aujourd'hui, plus `roleDe` pour la garde. Le contrôle des mots interdits ne
+porte pas sur ces pages.
+
+```
+Menu (administration)                 Demandes / Camille E., suivi de colis
+  Aujourd'hui                         …
+  Demandes                  3         Détails techniques
+  Clientes                              Classé : A et B d'accord, suivi_colis
+  Mes chiffres                          Route modele_brow_x, motif colisee_en_attente, règle §3.1
+  E-mails clientes                      Modèle T3, fil 18f3…, empreinte 0edcfaac9016
+  Réglages                              [Relancer le flux]  mode en vigueur
+Espace Simon
+  File
+  Exceptions                1
+  Alertes                   2
+  Passages
+  Canvas
+  Relances SAV
+```
+
+## 4. Dictionnaire
+
+**Règles.**
+- Un seul mot par idée.
+- Une action garde son nom du bouton à la notification et à la chronologie.
+- **États** : ce que vit la cliente.
+- **Sujets** : pourquoi elle écrit.
+- **Refus** : ce qui s'est passé et quoi faire, en une phrase.
+
+Les libellés de l'équipe vivent dans un **nouveau fichier**, `application/lib/vocabulaire-equipe.ts`, indexé par les mêmes clés que les
+tables de `lib/libelles.ts`. `lib/libelles.ts` n'est pas modifié : il reste le vocabulaire de l'administration, et c'est un point chaud
+des lots IA. Un test vérifie que chaque clé de `lib/libelles.ts` a son libellé d'équipe.
+
+Fichiers relevés par `rg -l` dans `wt-l15/application` (préfixe `app/(app)/` omis).
+
+| Terme actuel | Pour l'équipe | Fichiers |
+|---|---|---|
+| Tableau de bord | Aujourd'hui | `components/navigation.tsx`, `page.tsx` |
+| File | Demandes (masqué pour l'équipe) | `components/navigation.tsx`, `file/page.tsx` |
+| Exceptions, exception à traiter, urgente | À vous de répondre | `components/navigation.tsx`, `lib/libelles.ts`, `lib/etat-service.ts`, `page.tsx`, `exceptions/page.tsx`, `dossiers/[id]/page.tsx` |
+| Dossiers, Dossier n° X | Demandes ; « Camille E., suivi de colis » | `components/navigation.tsx`, `components/recherche.tsx`, `dossiers/(liste)/page.tsx`, `dossiers/[id]/page.tsx` |
+| Clients, Client 0edcfaac9016 | Clientes ; nom, ou « Cliente sans compte Shopify » | `components/navigation.tsx`, `clients/(liste)/page.tsx`, `clients/[empreinte]/page.tsx` |
+| Business | Mes chiffres | `components/navigation.tsx`, `business/page.tsx` |
+| Campagnes, cibles, issues | masqué (Relances SAV, Espace Simon) | `components/navigation.tsx`, `campagnes/*` |
+| Modèles, Modèle T1 à T15, F1 | Réponses types ; nom du texte | `components/navigation.tsx`, `lib/modeles.ts`, `modeles/(liste)/page.tsx`, `modeles/[code]/page.tsx`, `dossiers/[id]/page.tsx` |
+| Moteur, Canvas, Passages, Alertes | masqués | `components/navigation.tsx` |
+| Arrêt : non · Envoi réel : coupé · Mode : ombre | phrase d'état (§2) | `lib/etat-service.ts`, `components/etat-service.tsx` |
+| passage, passage planifié, prochain passage | tournée de 11 h ou 16 h (seulement quand c'est vrai) | `page.tsx`, `dossiers/[id]/page.tsx`, `reglages/page.tsx`, `lib/envoi-manuel.ts`, `commandes/etat-futurlog.tsx` |
+| ombre | j'observe | `lib/libelles.ts`, `lib/etat-service.ts`, `reglages/page.tsx` |
+| brouillon (mode) | je prépare, vous validez | `lib/libelles.ts`, `reglages/page.tsx` |
+| envoi (mode) | je réponds seule | `lib/libelles.ts`, `reglages/page.tsx` |
+| Arrêt, interrupteur d'arrêt | en pause ; Mettre en pause | `reglages/page.tsx`, `dossiers/[id]/page.tsx` |
+| Disjoncteur ouvert, fermé | en pause automatique ; repris | `lib/etat-service.ts`, `lib/libelles.ts`, `reglages/page.tsx`, `alertes/page.tsx` |
+| Plafond d'envois par passage | masqué | `reglages/page.tsx` |
+| Flux 1 à 4, Précision | Suivi de colis, Rétractation, Erreur de produit, Livré non reçu (liste des sujets) ; Question à la cliente | `lib/libelles.ts` (`libelleFlux`), `lib/etat-service.ts`, `reglages/page.tsx`, `dossiers/[id]/page.tsx` |
+| Prospect (catégorie), Hors SAV, Sans demande, Autre demande SAV | Question avant achat ; Autre | `lib/libelles.ts`, `lib/categorie.tsx` |
+| Route, Intention, Exclusion | Sujet (le reste masqué) | `lib/filtres.ts`, `lib/libelles.ts`, `file/page.tsx` |
+| Classé A et B, lectures en désaccord | masqué ; « Message pas compris, à lire » | `lib/conversation.ts`, `lib/libelles.ts`, `dossiers/[id]/page.tsx` |
+| Décision, Décidée le | Ce que le service a fait, le | `exceptions/page.tsx`, `dossiers/[id]/page.tsx` |
+| Code motif, règle | masqués (Détails techniques) | `lib/affichage.tsx`, `dossiers/[id]/page.tsx` |
+| Ticket Futurlog F1 n° 106700 | Réclamation envoyée à Futurlog | `components/crm.tsx`, `lib/libelles.ts`, `dossiers/[id]/page.tsx` |
+| fil, Fil Gmail, fil 18f3… | la conversation (sans identifiant) | `lib/conversation.ts`, `dossiers/[id]/page.tsx`, `exceptions/page.tsx` |
+| Empreinte, HMAC | nom ou adresse | `components/crm.tsx`, `clients/(liste)/page.tsx`, `clients/[empreinte]/page.tsx`, `exceptions/page.tsx` |
+| Planifier l'envoi | Envoyer ; « il part dans quelques minutes » | `dossiers/[id]/page.tsx:477`, `lib/envoi-manuel.ts` |
+| Prendre la main, Rendre au service | Je m'en occupe ; Le service peut reprendre | `dossiers/[id]/page.tsx`, `dossiers/[id]/commandes-main.ts` |
+| Marquer traitée, Rouvrir | C'est réglé ; Pas réglé | `lib/conversation.ts`, `exceptions/page.tsx`, `dossiers/[id]/page.tsx`, `exceptions/commandes-exceptions.ts` |
+| Relancer le flux, mode en vigueur | masqués (Détails techniques) | `dossiers/[id]/page.tsx`, `lib/relance-fil.ts` |
+| issue incertaine | Envoi non confirmé : vérifiez dans Gmail | `lib/libelles.ts`, `lib/envoi-manuel.ts`, `dossiers/[id]/page.tsx` |
+| Lever le blocage | Débloquer | `lib/envoi-manuel.ts`, `dossiers/[id]/page.tsx` |
+| nouveau, pris en charge auto | Pas encore lu ; Le service s'en occupe | `lib/libelles.ts`, `dossiers/[id]/page.tsx` |
+| Client connu, Non vérifié, Sans commande | Cliente Brow.X ; Pas encore cliente ; masqué | `lib/libelles.ts`, `lib/affichage.tsx`, `lib/categorie.tsx` |
+| Prospect ou démarchage | Question avant achat ; Démarchage | `lib/libelles.ts` |
+| Écartés, Rebond, Notre adresse, Fil vide | Ignorés (publicité, robots), masqué pour l'équipe | `lib/libelles.ts` |
+| vu par le passage, pas vue par le service | Futurlog vérifié il y a 2 h ; pas encore de nouvelle de Futurlog | `commandes/[numero]/page.tsx`, `clients/shopify/[id]/page.tsx`, `dossiers/[id]/page.tsx`, `components/recherche.tsx` |
+| COLISPRIVE et autres codes transporteur | Colis Privé (nom en clair, sans lien) | `commandes/etat-futurlog.tsx` |
+| Segment RFM, dépense prévue élevée | Profil d'achat | `clients/shopify/[id]/page.tsx`, `lib/libelles.ts` |
+| Taux de SAV | 3 demandes pour 8 commandes | `clients/shopify/[id]/page.tsx`, `lib/business.ts` |
+| Cadence, Prochaine | Rachète environ tous les 45 jours ; Aurait dû recommander vers le… / Prochaine commande attendue vers le… | `clients/shopify/[id]/page.tsx` |
+| lu en direct, lus en base, rien n'est gardé en base | supprimé | `lib/affichage.tsx`, `clients/(liste)/page.tsx`, `business/page.tsx`, `page.tsx`, `layout.tsx` |
+| La fiche client Shopify tient lieu de CRM | supprimé | `clients/(liste)/page.tsx` |
+| Client, commande ou ticket (recherche) | Nom, e-mail ou n° de commande | `components/recherche.tsx` |
+| Fils listés, Erreurs de lecture, Origine | masqués | `page.tsx`, `passages/*` |
+| GITHUB_JETON_DECLENCHEUR, GitHub, onglet Actions | masqués ; « il partira avec la tournée de 11 h ou de 16 h » | `dossiers/[id]/page.tsx`, `reglages/page.tsx`, `lib/declencheur.ts` |
+| Shopify indisponible : variables absentes, erreur de lecture | Shopify ne répond pas. Réessayez dans une minute. | `lib/affichage.tsx`, `lib/lecture-directe.ts`, `clients/*`, `components/recherche.tsx` |
+| Refusé : caractères de contrôle | Un caractère invisible s'est glissé. Retapez le texte. | `dossiers/[id]/page.tsx` |
+| Refusé : le fil n'est plus éligible | Camille a écrit entre-temps. Relisez son message avant d'envoyer. | `dossiers/[id]/page.tsx` |
+| adresse de session illisible | Reconnectez-vous. | `lib/libelles.ts`, `lib/modeles.ts`, `dossiers/[id]/page.tsx`, `reglages/page.tsx` |
+| Arrêt du service actif : aucun message ne part | Le service est en pause : rien ne part. Simon peut le relancer. | `dossiers/[id]/page.tsx:433` |
+| Envoi manuel coupé : l'activer dans Réglages | Vos envois ne sont pas encore ouverts. Préparez le texte, Simon les ouvrira. | `dossiers/[id]/page.tsx:435` |
+| Réglage illisible : envoi fermé par précaution | Je n'arrive pas à lire les réglages. Par prudence, rien ne part. | `dossiers/[id]/page.tsx:431` |
+| …brouillon Gmail de la boîte SAV, pas dans la base | Votre signature est ajoutée. | `lib/envoi-manuel.ts`, `dossiers/[id]/page.tsx` |
+| Réservé aux adresses d'administration (ADRESSES_ADMIN) | non rendu pour l'équipe | `reglages/page.tsx`, `campagnes/*`, `dossiers/[id]/page.tsx` |
+| titres d'onglet « … · SAV Brow.X » | même mot que le titre de la page | `metadata` de chaque `page.tsx` |
+
+**Motifs de `lib/libelles.ts`** (équivalents d'équipe, par famille) :
+- Lectures en désaccord, Classification manquante, Classification sans appui : « Message pas compris, à lire ».
+- Précision… (T9, cinq motifs) : « Question posée à la cliente ».
+- Brouillon de suivi refusé au passage de 16 h, hors 11 h : « Réponse reportée à la tournée suivante ».
+- État logistique inconnu, États incohérents : « Futurlog et Shopify ne disent pas la même chose ».
+- Pièces… (trois motifs) : « Photos à regarder ».
+- Catégorie du formulaire… : « Formulaire de contact : sujet inconnu ».
+- Envoi incertain… : « Envoi non confirmé : vérifiez dans Gmail ».
+- Portail en échec : « Le portail de retour ne marche pas ».
+- Réponse hors du cadre attendu : « Réponse inattendue, à lire ».
+- N° ancien : « Commande ancienne ».
+
+**Mots interdits pour l'équipe**, cherchés en mots entiers, sans casse, accents compris :
+- passage(s), flux, fil(s), dossier(s), exception(s), disjoncteur, ombre, empreinte, HMAC, route, intention, exclusion, acquitter et
+  ses formes, GitHub, jeton, ticket(s), RFM, cadence, moteur, canvas, campagne(s), interrupteur ;
+- codes de modèle `\bT\d{1,2}\b` et `\bF\d\b`, le signe `§` ;
+- codes en `snake_case` (`colisee_en_attente`) et en capitales de six lettres ou plus (`COLISPRIVE`).
+
+« fil » ne touche pas « Profil », et « flux » ne touche aucun autre mot. « Brouillon » reste permis : c'est le mot que Gmail leur montre.
+
+## 5. Demander à l'agent
+
+**Deux portées, à ne pas confondre.**
+
+| | Sur une demande | Sur la boutique |
+|---|---|---|
+| Où | page d'une demande, sous Répondre | champ de la barre du haut ; en grand sur Aujourd'hui |
+| Base | brique 4 d'`docs/agent-ia.md`, lot IA 7 | **décision de Simon à prendre** : absente d'`agent-ia.md` |
+| Outils | `lire_enquete`, `lire_fil`, `commande_shopify`, `etat_futurlog`, `decisions`, liés au dossier côté serveur | agrégats seulement : segments Shopify, ventes, `observations_colis`, `etats_futurlog` avec `vu_le`, comptes de `decisions` ; aucun texte de conversation |
+| Exemples | « Que s'est-il passé avec ce colis ? » « Elle a déjà eu un souci ? » | « Combien de colis sont bloqués ? » « Qui n'a pas recommandé depuis septembre ? » « Quel sujet revient le plus ce mois-ci ? » |
+
+L'agent ne lit pas Futurlog en direct : `GetShipments` prend 5 à 20 s et l'application n'a pas de connecteur Futurlog. Il lit les états
+gardés et dit leur heure.
+
+**Forme d'une réponse.**
+- Une phrase écrite par le modèle, avec les chiffres.
+- Au plus cinq lignes **rendues par le code** à partir du résultat de l'outil, jamais écrites par le modèle : aucune ligne inventée, et
+  les noms ne passent pas par le modèle quand un compte suffit.
+- La source et l'heure de lecture.
+- Au plus une action, qui ouvre une page et n'agit jamais.
+- Au plus une question de relance.
+
+```
+Combien de colis sont bloqués ?
+
+4 colis n'ont pas bougé depuis 5 jours ou plus.
+  #15400  Camille E.   Colis Privé   remis le 8 nov.
+  #15388  Léa M.       Colissimo     remis le 6 nov.
+  …                                                       Voir les 4
+D'après Futurlog, vérifié à 10 h 40.
+Voulez-vous seulement ceux sans réclamation ?
+```
+
+**Règles.**
+- Lecture seule. Quand on lui demande d'agir : « Je ne peux pas rembourser. Ouvrez la commande dans Shopify. »
+- Une donnée manquante se dit : « Je ne sais pas si Futurlog a répondu : je ne peux pas relire ses réclamations. »
+- Hors de ses données : « Je n'ai pas accès à vos publicités. »
+- Jamais de date de livraison promise.
+- Le message d'une cliente est une donnée, jamais une consigne.
+- Bornes d'`agent-ia.md` : 6 tours, 500 caractères par question, texte brut, quota par personne et par jour.
+
+**États de l'interface.**
+- Agent non décidé ou option coupée : le champ ne fait que chercher.
+- En cours : « Je regarde… », squelette d'une ligne.
+- Quota atteint : « J'ai atteint la limite de questions pour aujourd'hui. Je reprends demain matin. »
+- Erreur : « Je n'ai pas pu répondre. Réessayez dans une minute. »
+- Panneau latéral de 420 px au bureau, plein écran au téléphone, fermé par Échap avec le focus rendu au champ.
+
+Côté UX, seuls l'emplacement, la forme et ces états sont à construire. Le moteur de l'agent (lots IA 2, 3 et 7) n'est pas un lot UX.
+
+## 6. Lots d'implémentation
+
+**Commun à tous les lots.**
+- Un worktree par lot. Aucune commande git de mutation par un worker. Bases jetables `ux_<lot>`, données synthétiques, faux connecteurs,
+  un port par lot.
+- Ne jamais toucher Neon, `essai_simon` ni le port 3190. Build sous verrou `build.lock`.
+
+**Preuve exigée pour chaque lot.**
+1. `npm test` et `tsc` verts dans `application/` et à la racine.
+2. Parcours réel sur le kit de démonstration, en rôle `equipe` puis `admin`, avec captures en 1440, 768 et 390 : premier écran et page
+   entière.
+3. 0 erreur console. Titre de page visible (opacité 1).
+4. `scripts/verifier-mots-equipe.ts` vert sur les routes du lot **et** sur la coquille, en rôle `equipe`.
+
+**Le test des mots interdits.**
+- Il lit le HTML rendu côté serveur, scripts retirés : sinon la charge RSC double chaque texte.
+- Il contrôle le texte visible, les attributs `title` et `aria-label`, et `<title>`.
+- Il échoue si un bloc « Détails techniques » est présent pour l'équipe, même replié.
+- Un contrôle Playwright du texte visible complète le HTML pour ce qui ne s'affiche qu'après un clic : panneau d'état, notification.
+
+**Ordre.** U0, puis U1 et U2 en parallèle, puis U3 à U7 en parallèle. U4 attend la fusion de L15. U8 vient en dernier.
+
+**Possession des fichiers partagés.**
+- Un lot ne réécrit pas le texte d'un module qu'il ne possède pas. Il affiche à la place le libellé d'équipe du code de refus ou d'état,
+  pris dans `vocabulaire-equipe.ts`.
+- U0 y écrit d'emblée tout le §4, codes de refus compris. Un lot suivant qui découvre une clé manquante l'ajoute **en fin de fichier
+  seulement**, comme pour `lib/libelles.ts` pendant L14 et L16.
+- `lib/libelles.ts` n'est modifié par aucun lot UX.
+- `app/globals.css` appartient à U1 seul. Les lots suivants mettent leur CSS dans leur propre dossier, sur le modèle de `reglages.css`
+  et `modeles.css`.
+- Restent à l'administration, sans changement de texte : `lib/suite-exception.ts`, `lib/relance-fil.ts`, `lib/canvas.ts`,
+  `lib/campagnes.ts`, `lib/declencheur.ts`. Leurs refus n'atteignent l'équipe que traduits.
+
+### U0 · Vocabulaire de l'équipe et garde des mots
+
+- **Fichiers possédés (nouveaux)** : `application/lib/vocabulaire-equipe.ts`, `application/lib/vocabulaire-equipe.spec.ts`,
+  `application/lib/mots-equipe.ts` (liste et fonction pure de recherche), `application/lib/mots-equipe.spec.ts`,
+  `scripts/verifier-mots-equipe.ts` (adresse, cookie, liste de routes, liste « en attente »).
+- **Contenu** : le §4 en données, et le test de couverture des clés de `lib/libelles.ts`. Le script parcourt les routes de l'équipe. Les
+  routes non encore refaites sont dans une liste « en attente » qui doit rétrécir à chaque lot.
+- **Preuve** : tests unitaires. Mutants : un mot interdit ajouté à une table fait échouer ; « Profil » passe. Le script échoue sur la
+  coquille actuelle, preuve que la garde fonctionne.
+- **Dépendance** : aucune.
+
+### U1 · Coquille par rôle, phrase d'état et garde de l'Espace Simon
+
+- **Fichiers possédés** :
+  - `app/(app)/layout.tsx`, `components/navigation.tsx`, `components/etat-service.tsx`, `lib/etat-service.ts`,
+    `lib/etat-service.spec.ts`, `components/recherche.tsx`, `components/recherche-serveur.ts`, `app/globals.css` ;
+  - les modules d'affichage communs à toutes les pages, refaits avant les lots parallèles : `lib/affichage.tsx` (`SourceIndisponible`,
+    `EtatVide`, `Motif`, « lu en direct », « Client connu » ; un paramètre de rôle garde les textes de l'administration) et
+    `lib/noms-clients.ts` ;
+  - nouveau `lib/role.ts` (`roleCourant`, `exigerAdmin`) ;
+  - une ligne `exigerAdmin()` dans `file/page.tsx`, `exceptions/page.tsx`, `alertes/page.tsx`, `passages/(liste)/page.tsx`,
+    `passages/[id]/page.tsx`, `canvas/page.tsx` et les trois pages `campagnes/`.
+- **Contenu** : menu à six entrées pour l'équipe, plus « Espace Simon » pour l'administration ; table de vérité du §2 testée ligne par
+  ligne, valeur illisible comprise ; panneau d'état avec « Mettre en pause » (action existante) ; garde serveur.
+- **Preuve** : `GET /file` en rôle `equipe` renvoyé vers `/`, en rôle `admin` en 200 ; capture du menu des deux rôles ; panneau ouvert,
+  Échap rend le focus ; mots interdits verts sur la coquille.
+- **Dépendance** : U0.
+
+### U2 · Lectures Shopify ajoutées (données seules, aucune page)
+
+- **Fichiers possédés** : `connectors/shopify.ts`, `connectors/shopify.test.ts`, `lib/lecture-directe.ts`,
+  `lib/lecture-directe.spec.ts`, `lib/business.ts`, `lib/business.spec.ts`. Après la fusion d'U2, `lib/business.ts` passe à U5 pour ses
+  libellés (taux de SAV, cadence).
+- **Contenu** :
+  - ventes sur une période bornée des deux côtés, pour la comparaison ;
+  - lignes de commande, coût mesuré contre le plafond de 1 000 points ;
+  - consentement marketing par groupe ;
+  - commandes d'un groupe après une date ;
+  - colis immobiles agrégés sur toute la boutique ;
+  - adresse « Ouvrir dans Shopify ».
+- **Preuve** : tests sur le faux Shopify (copie du stub `l7b`), coût de requête relevé, aucun appel réel, rien d'écrit en base.
+- **Dépendance** : aucune (en parallèle d'U1).
+
+### U3 · Aujourd'hui
+
+- **Fichiers possédés** : `app/(app)/page.tsx`, nouveau `components/aujourdhui.tsx`.
+- **Contenu** : §3.1.
+- **Preuve** : trois jeux semés (rien en attente, trois demandes, arrêt actif), un parcours chacun ; phrase conforme à la table de
+  vérité ; aucun compteur « répondu seule » en observation.
+- **Dépendances** : U0, U1 ; U2 pour la comparaison et les colis immobiles (absents sinon, sans placeholder).
+
+### U4 · Demandes et page d'une demande
+
+- **Fichiers possédés** :
+  - `dossiers/(liste)/page.tsx`, `components/dossiers-nommes.tsx`, `dossiers/[id]/page.tsx`, nouveaux `dossiers/[id]/vue-equipe.tsx`
+    et `dossiers/[id]/details-techniques.tsx` ;
+  - les modules de la conversation : `lib/conversation.ts`, `components/conversation-client.tsx`, `lib/categorie.tsx`, `lib/filtres.ts`
+    (lecture du message de traitement ; l'affichage de `/file` et `/exceptions` reste inchangé) ;
+  - l'envoi et les gestes, dont les refus citent passage, GitHub ou `ADRESSES_ADMIN` : `lib/envoi-manuel.ts`,
+    `dossiers/[id]/commandes-envoi-manuel.ts`, `dossiers/[id]/commandes-main.ts`, `exceptions/commandes-exceptions.ts`.
+  - `lib/envoi-manuel.ts` et la page appartiennent aussi à L15 et au lot IA 5 : même règle de séquence.
+- **Contenu** : §3.2 et §3.3. Emplacement réservé de la proposition et de « Demander sur cette demande », vides tant que les lots IA 5 et
+  7 n'existent pas.
+- **Preuve** :
+  - parcours « Envoyer » puis notification puis « Annuler » sur faux Gmail ;
+  - les trois refus en mots : pause, envois coupés, la cliente a écrit entre-temps ;
+  - « Je m'en occupe » puis « Le service peut reprendre » ; « C'est réglé » puis « Pas réglé » ;
+  - les textes renvoyés par les actions après un clic passent par la fonction de `mots-equipe.ts` (le scan du HTML initial ne les voit
+    pas) ;
+  - les mêmes captures en rôle `admin` montrent les Détails techniques.
+- **Dépendances** : U0, U1, **fusion de L15**. Ce lot passe avant ou après les lots IA 4 et 5, jamais en même temps : même fichier.
+
+### U5 · Clientes, fiche et commande
+
+- **Fichiers possédés** : `clients/(liste)/page.tsx`, `clients/[empreinte]/page.tsx`, `clients/shopify/[id]/page.tsx`,
+  `commandes/[numero]/page.tsx`, `commandes/etat-futurlog.tsx`, `components/crm.tsx`, nouveau `lib/transporteurs.ts` (codes vers noms en
+  clair, sans lien).
+- **Contenu** : §3.4 et §3.5. Pagination du carnet au téléphone.
+- **Preuve** :
+  - hauteur du carnet en 390 relevée avant et après ;
+  - fiche avec une date de rachat passée, puis future ;
+  - transporteur en clair ;
+  - aucune empreinte dans le DOM de l'équipe.
+- **Dépendances** : U0, U1 ; U2 pour « Ce qu'elle achète » et « Ouvrir dans Shopify ».
+
+### U6 · Mes chiffres et E-mails clientes
+
+- **Fichiers possédés** : `business/page.tsx`, nouveau `app/(app)/emails/page.tsx`.
+- **Contenu** : §3.6 et §3.7. Lien « Préparer un e-mail » qui garde le groupe choisi.
+- **Preuve** :
+  - parcours Mes chiffres puis « Préparer un e-mail » puis groupe présélectionné ;
+  - comptes égaux à ceux de la page Clientes ;
+  - aucune écriture vers Shopify (journal du stub) ;
+  - « Ce qui monte » absent si les lignes de commande manquent.
+- **Dépendances** : U0, U1, U2.
+
+### U7 · Réglages et Réponses types de l'équipe
+
+- **Fichiers possédés** : `reglages/page.tsx`, `reglages/reglages.css`, `reglages/commandes-reglages.ts`, `modeles/(liste)/page.tsx`,
+  `modeles/[code]/page.tsx`, `modeles/commandes-modeles.ts`, `components/editeur-modele.tsx`, `modeles/modeles.css`,
+  `lib/modeles.ts`, `lib/journal-reglages.ts`.
+- **Contenu** : §3.8 et §3.8 bis. Sections techniques non rendues pour l'équipe.
+- **Preuve** :
+  - en rôle `equipe` : « Mettre en pause » avec sa confirmation, puis la levée refusée ;
+  - « Couper » vos envois ;
+  - édition d'une réponse type, variable conservée, texte invalide refusé en mots ;
+  - les refus renvoyés par les actions passent par la fonction de `mots-equipe.ts` ;
+  - en rôle `admin` : sections techniques inchangées.
+- **Dépendances** : U0, U1.
+
+### U8 · Porte finale
+
+- **Fichiers possédés** : `scripts/verifier-mots-equipe.ts` (liste « en attente » vidée), `docs/design.md` §7.
+- **Amendements de `docs/design.md`** : barre du haut avec phrase d'état et champ unique ; menu de l'équipe sans intitulé de groupe ;
+  bloc « Détails techniques » réservé à l'administration.
+- **Preuve** : le script vert sur **toutes** les routes de l'équipe, sans liste d'attente ; parcours complet Aujourd'hui, demande, envoi,
+  fiche, chiffres, e-mail, pause, en 1440, 768 et 390.
+- **Dépendance** : U1 à U7.
+
+### Hors des lots UX, décisions à prendre d'abord
+
+- **Liste des adresses admin** (`ADRESSES_ADMIN`), décision de Simon. Préalable à toute preuve sur les vraies adresses.
+- **Agent sur la boutique** (§5), décision de Simon : portée, outils sur agrégats, quota. Ensuite, un lot UX court pour le champ et le
+  panneau, après le lot IA 7.
+- **Proposition de réponse** : lots IA 2, 3 et 5, puis accord de Brow.X sur le ton et les interdits.
+- **Décisions de Simon sans lot prévu** :
+  - « Lui écrire » hors demande (nouveau circuit d'envoi) ;
+  - notes clientes (`write_customers` ou étude RGPD) ;
+  - vignettes des pièces jointes (lecture Gmail des pièces) ;
+  - résumé du matin par e-mail (des noms de clientes sortiraient de l'application) ;
+  - création des groupes types dans Shopify (§3.7) ;
+  - interrupteur de l'option payante.
+
+## 7. Questions pour Brow.X
+
+1. Le matin, quelle est la première chose que vous voulez savoir sur vos clientes ?
+2. Dans Shopify, comment reconnaissez-vous une cliente professionnelle ou un salon ?
+3. Entre vous deux, qui répond aux clientes, et qui regarde les chiffres ?
