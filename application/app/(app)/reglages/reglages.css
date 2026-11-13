@@ -46,3 +46,51 @@
 /* Lot L13 : le marqueur « aucun destinataire : aucune alerte ne partira » est long : il passe à la ligne dans une carte à deux colonnes (768 px). */
 .rg-cartes > .carte { min-width: 0; }
 .rg-cartes .marqueur { white-space: normal; overflow-wrap: anywhere; text-align: left; }
+
+/* --- Lot U7 : vue de l'équipe (docs/ux-equipe.md §3.8). Une colonne de lecture, comme une page de réglages : la carte du service, puis une liste à
+   rangées (ce que c'est, son état en mots, un geste au plus). Aucun bouton en encre : rien ne presse ici ; « Mettre en pause » est le seul destructif. */
+.rg-equipe { display: grid; gap: var(--e-6); max-width: 760px; }
+.rg-service { padding: var(--e-6); gap: var(--e-4); }
+.rg-phrase { display: grid; gap: var(--e-2); font-size: 16px; line-height: 24px; color: var(--ink); }
+.rg-sujets { list-style: none; margin: 0; padding: 0; display: grid; }
+.rg-sujets li { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); min-height: 40px; border-top: 1px solid var(--hairline); }
+.rg-sujets li:last-child { border-bottom: 1px solid var(--hairline); }
+.rg-pied { display: grid; justify-items: start; gap: var(--e-3); padding-top: var(--e-4); border-top: 1px solid var(--hairline); }
+.rg-sujets + .rg-pied { border-top: 0; padding-top: var(--e-2); }
+
+/* Geste confirmé : le bouton ouvre la phrase qui nomme l'effet, « Oui, … » envoie ; ouvert, le bouton devient « Annuler » (secondaire). */
+.rg-geste { display: grid; gap: var(--e-3); justify-items: start; }
+.rg-geste > summary { list-style: none; cursor: pointer; user-select: none; }
+.rg-geste > summary::-webkit-details-marker { display: none; }
+.rg-geste:not([open]) .rg-geste-ouvert, .rg-geste[open] .rg-geste-ferme { display: none; }
+.rg-geste[open] > summary.bouton { background: var(--canvas); color: var(--ink); border-color: var(--hairline); opacity: 1; }
+.rg-geste[open] > summary.bouton:hover { border-color: var(--hairline-strong); }
+.rg-confirmation { display: grid; gap: var(--e-3); justify-items: start; padding: var(--e-3) var(--e-4); border-radius: var(--r-sm); background: var(--canvas-soft-2); color: var(--ink); max-width: 480px; }
+.rg-confirmation-arret { background: var(--error-soft); color: var(--error-deep); }
+
+.rg-liste { list-style: none; margin: 0; padding: 0; gap: 0; }
+.rg-rangee { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--e-4); padding: var(--e-4) var(--e-6); }
+.rg-rangee + .rg-rangee { border-top: 1px solid var(--hairline); }
+.rg-rangee-texte { display: grid; gap: var(--e-1); min-width: 0; }
+.rg-rangee-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.rg-rangee-titre { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.28px; color: var(--ink); }
+.rg-rangee-geste { display: grid; justify-items: end; max-width: 340px; }
+.rg-rangee-geste .rg-geste { justify-items: end; }
+.rg-usage { margin-top: var(--e-1); color: var(--ink); }
+.rg-signature { white-space: pre-line; color: var(--ink); background: var(--canvas-soft); border-radius: var(--r-sm); box-shadow: var(--o-1); padding: var(--e-2) var(--e-3); justify-self: start; margin-block: var(--e-1); }
+.rg-lien { color: var(--link-deep); text-decoration: underline; text-underline-offset: 3px; border-radius: var(--r-sm); }
+
+/* Administration : les réglages techniques d'avant, séparés par un filet. */
+.rg-technique { margin-top: var(--e-12); padding-top: var(--e-8); border-top: 1px solid var(--hairline); gap: var(--e-8); }
+.rg-technique-tete { display: grid; gap: var(--e-2); }
+.rg-technique-tete h2 { margin: 0; letter-spacing: -0.96px; }
+
+@media (max-width: 600px) {
+  .rg-service { padding: var(--e-4); }
+  .rg-rangee { grid-template-columns: minmax(0, 1fr); padding: var(--e-4); }
+  .rg-rangee-geste, .rg-rangee-geste .rg-geste { justify-items: stretch; max-width: none; }
+  .rg-geste > summary.bouton, .rg-confirmation .bouton, .rg-rangee-geste > .bouton { width: 100%; min-height: 44px; justify-content: center; }
+  .rg-geste, .rg-pied { justify-items: stretch; }
+  .rg-confirmation { max-width: none; }
+  .rg-lien { display: inline-flex; align-items: center; min-height: 44px; }
+}

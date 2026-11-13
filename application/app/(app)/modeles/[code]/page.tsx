@@ -1,28 +1,42 @@
-// Un modèle (docs/application.md §2, phase 7, lot L5a) : version active, éditeur avec aperçu rendu sur des variables d'exemple fictives,
-// historique des versions (auteur, date, empreinte, diff avec la précédente) et retour à une version antérieure en un clic (nouvelle version
-// au même contenu, journalisée). Le texte est validé par le parseur du moteur côté serveur avant tout enregistrement.
+// Une réponse type (docs/ux-equipe.md §3.8 bis, lot U7 ; docs/application.md §2, phase 7, lot L5a pour les détails techniques).
+// Équipe : le nom du texte, son sujet, son objet, et l'éditeur du texte envoyé, informations remplies en marqueurs (components/editeur-modele.tsx,
+// EditeurTexte) ; aucun code, aucun fichier, aucun historique, aucune adresse. Sujet réglé pour répondre seul : le texte se lit, seul Simon le
+// change (garde serveur dans commandes-modeles.ts). Les tickets Futurlog (F1 à F5) ne sont pas des réponses aux clientes : l'équipe est
+// renvoyée vers la liste. Administration : la même vue, puis les détails techniques d'avant, inchangés (version active, éditeur du fichier entier
+// avec aperçu, variables d'exemple, historique, retour à une version).
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
-import { EditeurModele } from '../../../../components/editeur-modele.tsx';
+import { notFound, redirect } from 'next/navigation';
+import { EnTeteEquipe } from '../../../../components/crm.tsx';
+import { EditeurModele, EditeurTexte, LectureSeule } from '../../../../components/editeur-modele.tsx';
 import { base } from '../../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
-import { EnTete, Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
+import { Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
 import { diffLignes, diffResume } from '../../../../lib/diff.ts';
-import { NOM_MODELE, detailLisible, messageRefus } from '../../../../lib/modeles.ts';
+import { NOM_MODELE, decouperBloc, detailLisible, estCodeEquipe, libelleVariable, messageRefus, objetDe, segmentsDe, texteReserveAdmin } from '../../../../lib/modeles.ts';
 import type { Recherche } from '../../../../lib/filtres.ts';
-import { empreinteModele, estCodeModele, estCodeTicket, exemplesDuCode, fichierDuModele, lireMd } from '../../../../../core/modeles.ts';
+import { roleCourant } from '../../../../lib/role.ts';
+import { FLUX_EQUIPE, NAVIGATION, REFUS_TEXTE_EQUIPE, REPONSES_TYPES } from '../../../../lib/vocabulaire-equipe.ts';
+import { auth } from '../../../../auth.ts';
+import { quiPourEquipe } from '../../reglages/etat-lu.ts';
+import { VARIABLES_PERMISES, empreinteModele, estCodeModele, estCodeTicket, exemplesDuCode, fichierDuModele, lireMd } from '../../../../../core/modeles.ts';
 import { FLUX_DU_CODE } from '../../../../../store/db.ts';
-import { contenuActif, requeteHistorique } from '../../../../../store/modeles.ts';
+import { contenuActif, requeteHistorique, requeteVersionsActives } from '../../../../../store/modeles.ts';
 import { reglagesAffiches } from '../../../../../store/reglages.ts';
 import { revenir } from '../commandes-modeles.ts';
 import '../modeles.css';
 import '../../reglages/reglages.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Modèle · SAV Brow.X' };
+
+// Titre d'onglet : le nom du texte, comme le titre de la page ; jamais le code.
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  return { title: `${estCodeModele(code) ? NOM_MODELE[code] : REPONSES_TYPES.titre} · SAV Brow.X` };
+}
 
 const VERSIONS_MAX = 200;
 const seule = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const jour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' });
 
 function Diff({ avant, apres }: { avant: string; apres: string }) {
   const lignes = diffResume(diffLignes(avant, apres));
@@ -36,25 +50,80 @@ function Diff({ avant, apres }: { avant: string; apres: string }) {
   );
 }
 
+// Texte de Brow.X (objet) avec ses informations remplies en marqueurs, en lecture seule.
+function TexteAvecMarqueurs({ texte }: { texte: string }) {
+  return <>{segmentsDe(texte).map((x, i) => ('variable' in x ? <span key={i} className="rt-variable">{libelleVariable(x.variable)}</span> : <span key={i}>{x.texte}</span>))}</>;
+}
+
 export default async function Page({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<Recherche> }) {
   const { code } = await params;
   if (!estCodeModele(code)) notFound();
+  const role = (await roleCourant()) ?? 'equipe';
+  if (role !== 'admin' && !estCodeEquipe(code)) redirect('/modeles');
   const r = await searchParams;
   const { db } = base();
-  const fichier = lireMd(fichierDuModele(code), DOSSIER_MODELES_APP);
-  const actif = await contenuActif(db, code, DOSSIER_MODELES_APP);
-  const versions = await requeteHistorique(db, code, VERSIONS_MAX); // la plus récente d'abord
+  // Équipe : la seule version active (qui, quand) ; l'historique n'est lu que pour les détails techniques de l'administration.
+  const [actif, actives, session] = await Promise.all([contenuActif(db, code, DOSSIER_MODELES_APP), requeteVersionsActives(db), auth()]);
+  const active = actives.find((v) => v.code === code) ?? null;
+  const attendue = empreinteModele(actif); // version effective vue par cette page : conflit refusé si elle change avant l'écriture
+  const fait = seule(r.fait);
+  const bloc = decouperBloc(actif);
+  const flux = estCodeTicket(code) ? null : FLUX_DU_CODE[code] ?? null;
+  const objet = objetDe(actif);
+  const reserve = role === 'admin' || !estCodeEquipe(code) ? null : texteReserveAdmin(await reglagesAffiches(db).catch(() => ({})), flux);
+  const retour = fait !== undefined ? (fait === 'fichier' ? REPONSES_TYPES.revenu : REPONSES_TYPES.enregistre) : seule(r.inchange) !== undefined ? REPONSES_TYPES.identique : null;
+  const editeur = estCodeEquipe(code) && bloc !== null;
+  // Informations proposées par « Ajouter » : jamais un refus prévisible. Le lien du portail seulement si le texte en a déjà un ; T3 garde un seul
+  // n° de commande (sa variante sans n° remplace cette ligne) ; le prénom, l'éditeur ne le propose que s'il manque, dans « Bonjour …, ».
+  const variables = VARIABLES_PERMISES[code].filter((v) => (v !== 'lien_portail' || (bloc?.corps ?? '').includes('{lien_portail}')) && !(code === 'T3' && v === 'numero_commande'));
+  return (
+    <>
+      {/* En-tête de U5 (components/crm.tsx) : fil de navigation nommé « Vous êtes ici » (« Fil d'Ariane » d'EnTete est un mot interdit). */}
+      <EnTeteEquipe
+        ariane={[{ href: '/reglages', libelle: NAVIGATION.reglages }, { href: '/modeles', libelle: REPONSES_TYPES.titre }]}
+        titre={NOM_MODELE[code]}
+        courant={NOM_MODELE[code]}
+        marqueurs={flux !== null && Object.hasOwn(FLUX_EQUIPE, flux) ? <Marqueur famille="etat-clos">{FLUX_EQUIPE[flux]}</Marqueur> : undefined}
+        phrase={<p className="secondaire marge-nulle">{active === null ? REPONSES_TYPES.texteOrigine : REPONSES_TYPES.modifiee(jour.format(active.creeLe), quiPourEquipe(active.auteur, session?.user?.email ?? ''))}</p>}
+      />
+      {/* Le retour d'un enregistrement vit dans l'éditeur (masqué dès une frappe ou un refus) ; ici seulement s'il n'y a pas d'éditeur. */}
+      {retour !== null && (!editeur || reserve !== null) && <p className="rg-message md-fait rt-message marge-nulle" role="status">{retour}</p>}
+
+      {editeur && (
+        <section className="carte rt-carte" aria-label={REPONSES_TYPES.champ}>
+          <div className="rt-objet">
+            <span className="rt-etiquette">{REPONSES_TYPES.objet}</span>
+            <p className="marge-nulle">{objet === null ? <span className="secondaire">{REPONSES_TYPES.objetConversation}</span> : <TexteAvecMarqueurs texte={objet} />}</p>
+          </div>
+          {reserve === null
+            ? <EditeurTexte key={attendue} code={code} corps={bloc.corps} attendue={attendue} variables={variables} retour={retour} />
+            : <LectureSeule corps={bloc.corps} raison={reserve === 'envoi' ? REFUS_TEXTE_EQUIPE.reserveAdmin : REFUS_TEXTE_EQUIPE.reserveIllisible} />}
+        </section>
+      )}
+
+      {role === 'admin' && <DetailsTechniques code={code} r={r} actif={actif} attendue={attendue} />}
+    </>
+  );
+}
+
+// Administration : le contenu d'avant le lot U7, inchangé, sous « Détails techniques ».
+async function DetailsTechniques({ code, r, actif, attendue }: { code: Parameters<typeof fichierDuModele>[0]; r: Recherche; actif: string; attendue: string }) {
+  const { db } = base();
+  const versions = await requeteHistorique(db, code, VERSIONS_MAX); // la plus récente d'abord, bornée
   const active = versions.find((v) => v.active) ?? null;
+  const fichier = lireMd(fichierDuModele(code), DOSSIER_MODELES_APP);
   const flux = estCodeTicket(code) ? null : FLUX_DU_CODE[code] ?? null;
   const mode = flux === null ? null : (await reglagesAffiches(db))[`mode_${flux}`]?.effective ?? null;
   const refus = seule(r.refus);
-  const fait = seule(r.fait);
   const exemples = exemplesDuCode(code); // variables permises pour ce code seulement (core/modeles.ts, VARIABLES_PERMISES)
-  const attendue = empreinteModele(actif); // version effective vue par cette page : conflit refusé si elle change avant l'écriture
   const rang = (i: number) => versions.length - i; // n° de la version, 1 = la première enregistrée
   return (
-    <>
-      <EnTete ariane={[{ href: '/modeles', libelle: 'Modèles' }]} titre={`${code} · ${NOM_MODELE[code]}`} phrase={`Fichier du dépôt : ${fichierDuModele(code)}. Seuls les modèles écrits par Brow.X partent ; aucun texte n'est rédigé automatiquement.`} />
+    <section className="section rt-technique" aria-labelledby="details-techniques">
+      <div className="entete-section">
+        <h2 className="display-sm" id="details-techniques">Détails techniques</h2>
+        <span className="caption secondaire"><span className="code">{code}</span> · fichier du dépôt : <span className="code">{fichierDuModele(code)}</span></span>
+      </div>
+      <p className="secondaire marge-nulle">Seuls les modèles écrits par Brow.X partent ; aucun texte n&apos;est rédigé automatiquement.</p>
       <div className="rangee md-etat" data-source={active === null ? 'fichier' : 'base'}>
         {active === null
           ? <Marqueur famille="etat-clos">version active : fichier du dépôt</Marqueur>
@@ -64,16 +133,14 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         )}
       </div>
       {refus !== undefined && <p className="rg-message md-refus marge-nulle" role="alert" data-refus={refus}>{messageRefus(refus, detailLisible(seule(r.detail)))}</p>}
-      {fait !== undefined && <p className="rg-message md-fait marge-nulle" role="status">{fait === 'fichier' ? 'Version en base désactivée : le fichier du dépôt fait foi, journalisé.' : 'Version enregistrée et active, journalisée.'}</p>}
-      {seule(r.inchange) !== undefined && <p className="rg-message md-fait marge-nulle" role="status">Texte identique à la version active : rien n&apos;a été écrit.</p>}
 
       <section className="section md-grille" aria-labelledby="editer">
         <div className="carte">
-          <h2 className="display-sm" id="editer">Modifier le texte</h2>
-          <EditeurModele key={`${code}-${active?.id ?? 'fichier'}`} code={code} contenu={actif} attendue={attendue} />
+          <h3 className="display-sm" id="editer">Modifier le fichier entier</h3>
+          <EditeurModele key={`${code}-${active?.id ?? 'fichier'}`} code={code} contenu={actif} attendue={attendue} principal={!estCodeEquipe(code)} />
         </div>
         <aside className="carte md-exemples" aria-labelledby="exemples">
-          <h2 className="display-sm" id="exemples">Variables d&apos;exemple</h2>
+          <h3 className="display-sm" id="exemples">Variables d&apos;exemple</h3>
           <p className="caption secondaire marge-nulle">Valeurs fictives de l&apos;aperçu, seules variables permises pour ce modèle. À l&apos;envoi, chaque variable vient de la commande ou du routeur ; une autre est refusée. Le prénom peut manquer : seule la ligne « Bonjour {'{prenom}'}, » le permet.</p>
           <dl className="md-variables">
             {exemples.length === 0 && <p className="caption secondaire marge-nulle">Aucune variable pour ce modèle.</p>}
@@ -84,7 +151,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
 
       <section className="section" aria-labelledby="historique">
         <div className="entete-section">
-          <h2 className="display-sm" id="historique">Historique des versions</h2>
+          <h3 className="display-sm" id="historique">Historique des versions</h3>
           <span className="caption secondaire">{versions.length} version{versions.length > 1 ? 's' : ''} en base</span>
         </div>
         <ol className="md-versions">
@@ -132,6 +199,6 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           </li>
         </ol>
       </section>
-    </>
+    </section>
   );
 }

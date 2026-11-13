@@ -57,3 +57,47 @@ describe('journal des réglages', () => {
     assert.equal(libelleErreurPassage('delai_depasse'), 'delai depasse');
   });
 });
+
+describe('lot U7 : enquête par dossier au journal', () => {
+  it('ouverte et coupée en mots, jamais oui ou non', () => {
+    assert.equal(phraseJournal({ cle: 'enquete_active', avant: null, apres: 'oui', motif: null }).changement, 'par défaut → ouverte');
+    assert.equal(phraseJournal({ cle: 'enquete_active', avant: 'oui', apres: 'non', motif: null }).changement, 'ouverte → coupée');
+  });
+});
+
+// Contre-revue U7 : Réglages et Réponses types tirent l'état de la même phrase que la barre (lib/etat-service.ts). En pause, avec des sujets
+// réglés en envoi, aucun sujet n'est dit « Je réponds seule » et la rangée des envois n'est ni « ouverts » ni « partent ».
+import { phraseEtat } from './etat-service.ts';
+import type { EntreeEtat } from './etat-service.ts';
+import { etatEnvois } from './journal-reglages.ts';
+import { FLUX } from '../../store/db.ts';
+import type { ReglagesLus } from '../../store/tableau.ts';
+
+const lus = (arret: boolean): ReglagesLus => ({
+  arret: { valeur: arret }, envoiActif: { valeur: true }, plafond: { valeur: 50 }, modeCron: { valeur: 'envoi' },
+  flux: FLUX.map((f) => ({ flux: f, mode: { valeur: 'envoi' }, disjoncteur: { valeur: 'ferme' } })),
+});
+const entree = (r: ReglagesLus | null): EntreeEtat => ({ reglages: r, envoiManuelActif: { valeur: true }, jeton: true, departImmediat: true });
+
+describe('lot U7 (contre-revue) : état des sujets et des envois, une seule source', () => {
+  it('en marche, sujets en envoi : « Je réponds seule » par sujet ; envois ouverts', () => {
+    const p = phraseEtat(entree(lus(false)));
+    assert.ok(p.sujets.length > 0 && p.sujets.every((s) => s.etat === 'repond'));
+    assert.equal(etatEnvois(p, 'oui'), 'ouverts');
+  });
+  it('en pause, sujets en envoi : aucun état de sujet (rien à dire « seule ») ; envois « en pause », coupés ou non', () => {
+    const p = phraseEtat(entree(lus(true)));
+    assert.equal(p.cas, 'pause');
+    assert.deepEqual(p.sujets, []);
+    assert.equal(p.longue.length, 1);
+    assert.equal(etatEnvois(p, 'oui'), 'pause');
+    assert.equal(etatEnvois(p, 'non'), 'pause');
+  });
+  it('illisible : rien supposé, sauf des envois lus « coupés »', () => {
+    const p = phraseEtat(entree(null));
+    assert.deepEqual(p.sujets, []);
+    assert.equal(etatEnvois(p, 'oui'), 'illisible');
+    assert.equal(etatEnvois(p, 'non'), 'coupes');
+    assert.equal(etatEnvois(phraseEtat(entree(lus(false))), null), 'illisible');
+  });
+});

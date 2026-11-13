@@ -54,7 +54,10 @@ export function destinatairesDeLEquipe(valeur: string, equipe: ReadonlySet<strin
 }
 const nbDestinataires = (v: string): number => (v === '' ? 0 : v.split(',').length);
 // Lot IA-7 : réglages de l'agent interrogeable (store/agent.ts) : coupé par défaut, ouvrir ou relever un plafond réservé à l'admin.
-export const CLES_REGLABLES: readonly string[] = [...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT];
+// Lot U7 : enquête par dossier (lot IA-2), même clé et même règle que sa lecture (store/enquetes.ts, enqueteActive : seul `oui` ouvre). Recopiée ici
+// pour ne pas charger core/enquete.ts (client Claude) dans l'application ; store/reglages.test.ts vérifie l'égalité avec CLE_INTERRUPTEUR.
+export const CLE_ENQUETE = 'enquete_active';
+export const CLES_REGLABLES: readonly string[] = [...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
 // Lot L7a (Simon, 2026-11-12) : le bouton de l'application ne lance que le passage dans le mode en vigueur (`courant` : mode_cron en base, comme le
@@ -80,6 +83,7 @@ const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
 // Valeur effective par la fonction du moteur qui lit cette clé (absent = position sûre) ; lève sur une valeur inconnue.
 export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
+  if (cle === CLE_ENQUETE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
   if (cle === 'envoi_actif') return reglagesDeLignes(FLUX[0]!, brute === null ? [] : lignes(cle, brute)).envoiActif ? 'oui' : 'non';
   if (cle === 'envoi_manuel_actif') return envoiManuelDeValeur(brute) ? 'oui' : 'non';
@@ -110,6 +114,7 @@ export function validerReglage(cle: string, valeur: string): string {
 // Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
+  if (cle === CLE_ENQUETE) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
   if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart'; // mode_cron compris : le plafond du planifié se baisse à ombre seulement
@@ -186,6 +191,8 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     // global (mode_flux_2=« Envoi » corrigé en ombre rend les autres flux en envoi à nouveau actifs). Réservé, sauf l'interrupteur à oui.
     const illisible = avantEffectif === null && !(d.cle === 'interrupteur_arret' && apres === 'oui');
     if ((illisible || sensDuChangement(d.cle, avant, apres) === 'depart') && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    // L'enquête par dossier (lot IA-2) appelle Claude : réservée à l'administration dans les deux sens (brief U7), couper compris.
+    if (d.cle === CLE_ENQUETE && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     const fermeture = d.cle.startsWith('disjoncteur_') && apres === 'ferme';
     if (fermeture && !d.verifie) throw new RefusReglage('verification_requise');
     await requeteEcrireParametre(tx, d.cle, apres);

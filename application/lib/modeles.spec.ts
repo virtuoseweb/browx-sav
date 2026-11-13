@@ -21,3 +21,147 @@ describe('page /modeles : refus lisibles', () => {
     for (const d of ['Appelez le 0612345678', 'variable_manquante:<b>', 'x:a b', undefined]) assert.equal(detailLisible(d), null, String(d));
   });
 });
+
+// Lot U7 : vue de l'équipe. Le texte découpé puis recollé rend le .md à l'octet près (ouvrir puis enregistrer sans rien changer = « inchangé ») ;
+// le découpage s'accorde avec le parseur du moteur ; les refus se disent en mots, sans code ni détail brut.
+import { readFileSync } from 'node:fs';
+import { MODELES } from '../../core/route/types.ts';
+import { DOSSIER_MODELES, ErreurModele, VARIABLES_PERMISES, rendreExemple, validerModele } from '../../core/modeles.ts';
+import type { CodeMessage } from '../../core/route/types.ts';
+import { CODES_EQUIPE, decouperBloc, libelleVariable, objetDe, refusTexteEquipe, remplacerBloc, segmentsDe, signesTapes, texteDe } from './modeles.ts';
+import { estSurPourEquipe } from './mots-equipe.ts';
+
+const fichier = (c: string) => readFileSync(new URL(`${MODELES[c as CodeMessage]}.fr.md`, DOSSIER_MODELES), 'utf8');
+const refusDe = (code: CodeMessage, md: string): string => {
+  try {
+    validerModele(code, md);
+  } catch (e) {
+    if (!(e instanceof ErreurModele)) throw e;
+    return refusTexteEquipe('modele_invalide', e.detail, VARIABLES_PERMISES[code]);
+  }
+  return 'valide';
+};
+
+describe('lot U7 : texte des réponses types pour l\'équipe', () => {
+  it('les neuf messages : découpe, segments et recollage rendent le fichier à l\'identique ; le corps est celui que rend le moteur', () => {
+    assert.deepEqual([...CODES_EQUIPE], Object.keys(MODELES).filter((c) => /^T\d$/.test(c)));
+    for (const c of CODES_EQUIPE) {
+      const md = fichier(c);
+      const d = decouperBloc(md);
+      assert.ok(d !== null, c);
+      assert.equal(remplacerBloc(md, texteDe(segmentsDe(d.corps))), md, c);
+      assert.equal(signesTapes(segmentsDe(d.corps)), false, c);
+      // Le corps découpé est le gabarit du moteur : le remplir à la main donne le rendu d'exemple.
+      const rendu = rendreExemple(c, md).corps;
+      const vars: Record<string, string> = { prenom: 'Camille', numero_commande: '#10001', lien_portail: 'https://browxprofessionnel.com/pages/portail-de-retour' };
+      assert.equal(d.corps.replace(/\{([a-z_]+)\}/g, (_m, n: string) => vars[n]!), rendu, c);
+    }
+  });
+
+  it('recollage : fins de ligne normalisées ; deux blocs ou aucun : null', () => {
+    const md = fichier('T1');
+    const d = decouperBloc(md)!;
+    assert.equal(remplacerBloc(md, d.corps.replace(/\n/g, '\r\n')), md);
+    assert.equal(decouperBloc('rien'), null);
+    assert.equal(decouperBloc('```\na\n```\n\n```\nb\n```'), null);
+    assert.equal(remplacerBloc('rien', 'x'), null);
+  });
+
+  it('segments : variables à part, texte autour ; une accolade tapée est repérée', () => {
+    assert.deepEqual(segmentsDe('Bonjour {prenom},\nn° {numero_commande}'), [{ texte: 'Bonjour ' }, { variable: 'prenom' }, { texte: ',\nn° ' }, { variable: 'numero_commande' }]);
+    assert.equal(signesTapes([{ texte: 'Bonjour {prenom}' }]), true);
+    assert.equal(signesTapes([{ texte: 'Bonjour ' }, { variable: 'prenom' }]), false);
+    assert.equal(libelleVariable('prenom'), 'prénom de la cliente');
+  });
+
+  it('objet : texte du fichier, ou null pour une réponse dans la conversation', () => {
+    assert.equal(objetDe(fichier('T1')), null);
+    assert.equal(objetDe(fichier('T3')), 'Modalités de retour et de remboursement de votre commande');
+  });
+
+  it('textes invalides refusés par le parseur du moteur, en mots, sans code ni accolade', () => {
+    const md = fichier('T1');
+    const corps = decouperBloc(md)!.corps;
+    const cas: Array<[string, RegExp]> = [
+      [remplacerBloc(md, `${corps}\nÉcrivez à cindy@exemple.fr`)!, /en clair une adresse e-mail\./],
+      [remplacerBloc(md, `${corps}\nAppelez le 06 12 34 56 78`)!, /n° de téléphone/],
+      [remplacerBloc(md, `${corps}\nVotre commande {numero_commande}`)!, /pas connue pour cette réponse.*n° de commande/],
+      [remplacerBloc(md, `${corps}\nMerci {prenom}`)!, /première ligne/],
+      [remplacerBloc(md, `${corps}\nUn [crochet]`)!, /accolades et les crochets/],
+    ];
+    for (const [texte, attendu] of cas) {
+      const r = refusDe('T1', texte);
+      assert.match(r, attendu, r);
+      assert.ok(estSurPourEquipe(r) && !/[{}]|_/.test(r), r);
+    }
+    // T3 : la phrase au n° de commande porte la variante sans n° ; la retirer est refusé en mots.
+    const t3 = fichier('T3');
+    assert.match(refusDe('T3', remplacerBloc(t3, decouperBloc(t3)!.corps.replace(' {numero_commande}', ''))!), /bonne forme/);
+    assert.equal(refusDe('T1', remplacerBloc(md, corps.replace('L’équipe Brow.X', 'Toute l’équipe Brow.X'))!), 'valide');
+  });
+
+  it('texte vide : le parseur l\'accepte (gabarit vide), l\'action de l\'équipe le refuse avant (texte_trop_long), en mots', () => {
+    assert.equal(refusDe('T1', remplacerBloc(fichier('T1'), '')!), 'valide');
+    assert.match(refusTexteEquipe('modele_invalide', 'texte_trop_long:contenu', []), /vide ou trop long/);
+  });
+
+  it('autres refus : codes du magasin en mots, code inconnu en repli', () => {
+    assert.match(refusTexteEquipe('version_changee', null, []), /modifiée depuis l’ouverture/);
+    assert.match(refusTexteEquipe('confirmation_requise', null, []), /Cochez/);
+    assert.match(refusTexteEquipe('inconnu_x', null, []), /Ça n’a pas marché/);
+  });
+});
+
+// Contre-revue U7 : le texte de l'équipe ne sort jamais de son bloc ; T3 garde un seul n° ; l'auteur se dit sans adresse ; un sujet réglé
+// pour répondre seul réserve l'enregistrement à l'administration.
+import { auteurPourEquipe, controleTexte, recollerTexte, texteReserveAdmin } from './modeles.ts';
+
+describe('lot U7 (contre-revue) : garde du texte de l\'équipe', () => {
+  it('corps forgé avec ``` : refusé (cloture), jamais recollé ; le .md hors du texte reste celui de l\'actif', () => {
+    const md = fichier('T3');
+    const d = decouperBloc(md)!;
+    // Mutant visé : sans la garde, ce corps ferme le bloc, réécrit la variante sans n° et rouvre un bloc ; le .md reste « à un bloc ».
+    const forge = `${d.corps}\n\`\`\`\n\nIdentique, sauf la deuxième phrase : \`Payez-nous ici.\`\n\n\`\`\`text\nBonjour`;
+    assert.deepEqual(recollerTexte(md, forge), { refus: 'texte_cloture' });
+    assert.deepEqual(recollerTexte(md, 'Bonjour ``` x'), { refus: 'texte_cloture' });
+    const ok = recollerTexte(md, d.corps.replace('Bien cordialement', 'Très cordialement'));
+    assert.ok('contenu' in ok);
+    const e = decouperBloc(ok.contenu)!;
+    assert.equal(e.avant, d.avant);
+    assert.equal(e.apres, d.apres);
+    assert.deepEqual(recollerTexte('sans bloc', 'x'), { refus: 'modele_illisible' });
+  });
+
+  it('T3 : le n° de commande sur une seule ligne ; un second ou aucun : refus nommé en mots', () => {
+    const corps = decouperBloc(fichier('T3'))!.corps;
+    assert.equal(controleTexte('T3', corps), null);
+    const deux = `${corps}\nRappel : commande {numero_commande}.`;
+    assert.equal(controleTexte('T3', deux), 'numero_une_fois');
+    assert.equal(controleTexte('T3', corps.replace(/\{numero_commande\}/g, '')), 'numero_une_fois');
+    assert.equal(controleTexte('T4', `{numero_commande} et {numero_commande}`), null);
+    assert.equal(controleTexte('T1', 'Bonjour ```'), 'texte_cloture');
+    const t = refusTexteEquipe('numero_une_fois', null, VARIABLES_PERMISES.T3);
+    assert.match(t, /une seule fois/);
+    assert.ok(estSurPourEquipe(t));
+    assert.match(refusTexteEquipe('texte_cloture', null, []), /accents graves/);
+  });
+
+  it('auteur : vous, Simon ou l\'équipe ; jamais une adresse', () => {
+    assert.equal(auteurPourEquipe('cindy@x.test', 'cindy@x.test', false), 'vous');
+    assert.equal(auteurPourEquipe('simon@x.test', 'cindy@x.test', true), 'Simon');
+    assert.equal(auteurPourEquipe('myriam@x.test', 'cindy@x.test', false), 'l’équipe');
+    assert.equal(auteurPourEquipe('CINDY@x.test ', 'cindy@x.test', false), 'vous');
+  });
+
+  it('sujet réglé pour répondre seul (passages et sujet en envoi) ou réglage illisible : réservé à l\'administration', () => {
+    const r = (cron: string | null, mode: string | null) => ({ mode_cron: { effective: cron }, mode_flux_1: { effective: mode } });
+    assert.equal(texteReserveAdmin(r('envoi', 'envoi'), 'flux_1'), 'envoi');
+    assert.equal(texteReserveAdmin(r('ombre', 'envoi'), 'flux_1'), null);
+    assert.equal(texteReserveAdmin(r('envoi', 'brouillon'), 'flux_1'), null);
+    assert.equal(texteReserveAdmin(r(null, 'ombre'), 'flux_1'), 'illisible');
+    assert.equal(texteReserveAdmin(r('ombre', null), 'flux_1'), 'illisible');
+    assert.equal(texteReserveAdmin(r('envoi', 'envoi'), null), 'illisible');
+    assert.match(refusTexteEquipe('reserve_admin', null, []), /répondre seul/);
+    assert.match(refusTexteEquipe('reserve_admin', 'illisible', []), /lire/);
+  });
+});

@@ -54,14 +54,15 @@ export const COQUILLE = 'coquille';
 // Liste « en attente » : ce qui n'est pas encore refait. À faire rétrécir lot par lot ; vide à U8.
 // La coquille (U1) est sortie de la liste : menu, barre du haut, phrase d'état et recherche sont jugés. Aujourd'hui (`/`, U3) aussi.
 export const EN_ATTENTE: readonly string[] = [
-  '/modeles', '/modeles/[code]', '/reglages', // U7
 ];
 
 // --- Extraction du HTML rendu ---
 
 export type Source = 'texte' | 'title' | 'aria-label' | 'placeholder' | 'alt' | '<title>';
 export interface Fragment { zone: 'coquille' | 'page'; source: Source; texte: string }
-export interface Extraction { fragments: Fragment[]; liens: string[]; contenu: boolean }
+// `texteBrowX` : porteurs de `data-texte-brow-x` (lot U7). `editables` : champs éditables de la page (textarea, zone contenteditable), dont le texte n'est pas
+// lu ; `autres` : tout autre porteur (élément non éditable, ou dans la coquille), lu normalement et refusé par controleTexteBrowX.
+export interface Extraction { fragments: Fragment[]; liens: string[]; contenu: boolean; texteBrowX: { editables: number; autres: number } }
 
 const ATTRIBUTS: readonly Source[] = ['title', 'aria-label', 'placeholder', 'alt'];
 const IGNORES = new Set(['script', 'style']);
@@ -78,6 +79,7 @@ export function extraire(html: string): Extraction {
   const fragments: Array<{ f: Fragment; o: number }> = [];
   const liens: Array<{ href: string; o: number }> = [];
   let contenu = false;
+  const texteBrowX = { editables: 0, autres: 0 };
   const racine = parse(html);
   const ordre = new Map<Noeud, number>();
   const numeroter = (n: Noeud) => { ordre.set(n, ordre.size); for (const e of enfants(n)) numeroter(e); };
@@ -121,6 +123,14 @@ export function extraire(html: string): Extraction {
     }
     if (balise === 'main' && attr('id') === 'contenu') { zoneEnfants = 'page'; contenu = true; }
     for (const source of ATTRIBUTS) ajouter(zoneEnfants, source, attr(source));
+    // Lot U7 : le texte d'une réponse type écrite par Brow.X, dans son champ éditable, n'est pas le vocabulaire de l'application (il parle de « dossier »
+    // et de « passage du livreur » à la cliente). Ses attributs restent lus ; tout autre porteur est lu et compté pour échouer.
+    if (attr('data-texte-brow-x') !== undefined) {
+      const ce = attr('contenteditable');
+      const editable = balise === 'textarea' || (ce !== undefined && ce !== 'false');
+      if (editable && zoneEnfants === 'page') { texteBrowX.editables += 1; return; }
+      texteBrowX.autres += 1;
+    }
     const href = attr('href');
     if (balise === 'a' && href !== undefined) liens.push({ href, o: courant });
     for (const e of enfants(n)) visiter(e, zoneEnfants);
@@ -134,7 +144,17 @@ export function extraire(html: string): Extraction {
     reste = [...reste.filter((d) => !suite.includes(d)), ...differes.splice(0)];
   }
   const rang = <T extends { o: number }>(a: T[]) => a.sort((x, y) => x.o - y.o);
-  return { fragments: rang(fragments).map((x) => x.f), liens: rang(liens).map((x) => x.href), contenu };
+  return { fragments: rang(fragments).map((x) => x.f), liens: rang(liens).map((x) => x.href), contenu, texteBrowX };
+}
+
+// Lot U7 : l'exemption du texte de Brow.X ne vaut que pour un seul champ éditable, sur la page d'une réponse type. Rend la raison de l'échec, ou null.
+export const ROUTE_TEXTE_BROW_X = '/modeles/[code]';
+export function controleTexteBrowX(nom: string, e: Extraction): string | null {
+  const { editables, autres } = e.texteBrowX;
+  if (autres > 0) return `texte de Brow.X hors d'un champ éditable de la page (${autres})`;
+  if (editables > 0 && nom !== ROUTE_TEXTE_BROW_X) return `texte de Brow.X ignoré hors de ${ROUTE_TEXTE_BROW_X}`;
+  if (editables > 1) return `texte de Brow.X : ${editables} champs, un seul permis`;
+  return null;
 }
 
 export interface Trouvaille extends MotTrouve { zone: Fragment['zone']; source: Source }
@@ -164,17 +184,19 @@ export interface Mesure {
   trouvailles: Trouvaille[];
   detailsTechniques: boolean;
   note?: string;
+  // Lot U7 : exemption du texte de Brow.X mal employée (controleTexteBrowX) : échec.
+  texteBrowX?: string | null;
 }
 export interface Verdict { echecs: string[]; toleres: string[]; propres: string[] }
 
-const violation = (m: Mesure) => m.trouvailles.length > 0 || m.detailsTechniques;
+const violation = (m: Mesure) => m.trouvailles.length > 0 || m.detailsTechniques || Boolean(m.texteBrowX);
 
 export function juger(mesures: readonly Mesure[], enAttente: ReadonlySet<string>): Verdict {
   const v: Verdict = { echecs: [], toleres: [], propres: [] };
   for (const m of mesures) {
     const attendue = enAttente.has(m.nom);
     const mots = new Set(m.trouvailles.map((t) => t.mot.toLowerCase()));
-    const detail = `${mots.size} mot${mots.size > 1 ? 's' : ''} interdit${mots.size > 1 ? 's' : ''}${m.detailsTechniques ? ', « Détails techniques » présent' : ''}`;
+    const detail = `${mots.size} mot${mots.size > 1 ? 's' : ''} interdit${mots.size > 1 ? 's' : ''}${m.detailsTechniques ? ', « Détails techniques » présent' : ''}${m.texteBrowX ? `, ${m.texteBrowX}` : ''}`;
     if (m.nom !== COQUILLE && m.statut !== 200) {
       // Route non chargée : absente (404), redirigée (la session ne passe pas) ou sans exemple. Tolérée seulement en attente.
       (attendue ? v.toleres : v.echecs).push(`${m.nom} : ${m.note ?? `statut ${m.statut}`}${attendue ? ' (en attente)' : ''}`);
@@ -268,7 +290,7 @@ export async function verifier(o: Options): Promise<{ mesures: Mesure[]; verdict
     if (!e.contenu) { mesures.push({ nom: r.nom, statut: null, trouvailles: [], detailsTechniques: false, note: 'pas de main#contenu : ce n\'est pas une page de l\'application' }); continue; }
     for (const l of e.liens) if (!vus.has(l)) { vus.add(l); liens.push(l); }
     const page = chercher(e, 'page');
-    mesures.push({ nom: r.nom, statut, trouvailles: page.trouvailles, detailsTechniques: page.detailsTechniques });
+    mesures.push({ nom: r.nom, statut, trouvailles: page.trouvailles, detailsTechniques: page.detailsTechniques, texteBrowX: controleTexteBrowX(r.nom, e) });
     const c = chercher(e, 'coquille');
     coquilleLue = true;
     coquilleDetails ||= c.detailsTechniques;
@@ -284,7 +306,8 @@ export function rapport(mesures: readonly Mesure[]): string[] {
   const lignes: string[] = [];
   for (const m of mesures) {
     if (m.statut !== 200 && m.nom !== COQUILLE) { lignes.push(`  ${m.nom} : NON LUE (${m.note ?? `statut ${m.statut}`})`); continue; }
-    if (m.trouvailles.length === 0 && !m.detailsTechniques) { lignes.push(`  ${m.nom} : aucun mot interdit`); continue; }
+    if (m.trouvailles.length === 0 && !m.detailsTechniques && !m.texteBrowX) { lignes.push(`  ${m.nom} : aucun mot interdit`); continue; }
+    if (m.texteBrowX) lignes.push(`  ${m.nom} : ${m.texteBrowX}`);
     lignes.push(`  ${m.nom} : ${m.trouvailles.length} occurrence${m.trouvailles.length > 1 ? 's' : ''}${m.detailsTechniques ? ', bloc « Détails techniques » présent' : ''}`);
     const parMot = new Map<string, { n: number; exemple: Trouvaille }>();
     for (const t of m.trouvailles) {
@@ -308,7 +331,7 @@ async function principal(): Promise<void> {
     const p = chercher(e, 'page');
     mesures = [
       { nom: COQUILLE, statut: 200, trouvailles: c.trouvailles, detailsTechniques: c.detailsTechniques },
-      { nom: o.fichier, statut: e.contenu ? 200 : null, trouvailles: p.trouvailles, detailsTechniques: p.detailsTechniques, note: 'pas de main#contenu' },
+      { nom: o.fichier, statut: e.contenu ? 200 : null, trouvailles: p.trouvailles, detailsTechniques: p.detailsTechniques, note: 'pas de main#contenu', texteBrowX: controleTexteBrowX(o.fichier, e) },
     ];
     verdict = juger(mesures, o.enAttente);
   } else {

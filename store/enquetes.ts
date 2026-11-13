@@ -1,6 +1,7 @@
 // Lectures et écritures de l'agent IA SAV (lot IA-2) : enquêtes par dossier (core/enquete.ts) et rattachement des e-mails Futurlog
 // (jobs/entree.ts, lireMailFuturlog). Codes seulement : aucun texte client, aucune URL, aucun nom. L'interrupteur `enquete_active` est lu
-// ici dans `parametres` (absent ou toute valeur autre que `oui` = coupé) ; il n'est pas encore réglable depuis l'application.
+// ici dans `parametres` (absent ou toute valeur autre que `oui` = coupé) ; réglable depuis Réglages par l'administration seule, pour l'ouvrir
+// comme pour le couper (store/reglages.ts, changerReglage, lot U7).
 import { and, count, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { DepotEnquete, DossierAEnqueter, SortieEnquete } from '../core/enquete.ts';
 import { CLE_INTERRUPTEUR, MODELE_ENQUETE } from '../core/enquete.ts';

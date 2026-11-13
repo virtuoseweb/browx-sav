@@ -5,7 +5,7 @@ import { EnTete, SqueletteTableau } from '../../../../lib/affichage.tsx';
 export default function Chargement() {
   return (
     <>
-      <EnTete titre="Modèles" />
+      <EnTete titre="Réponses types" />
       <SqueletteTableau lignes={14} />
     </>
   );

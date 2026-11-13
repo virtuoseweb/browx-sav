@@ -1,9 +1,12 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
-import { FLUX } from './db.ts';
+import { FLUX, ouvrir } from './db.ts';
+import type { Base } from './db.ts';
+import { CLE_INTERRUPTEUR } from '../core/enquete.ts';
+import { enqueteActive } from './enquetes.ts';
 import type { Db } from './db.ts';
 import {
   CLES_REGLABLES, CLE_LEVEE_MANUEL, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
@@ -23,7 +26,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
     assert.deepEqual(CLES_REGLABLES, [
       'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'alertes_destinataires', 'plafond_envois_passage', 'mode_cron',
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
-      'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour',
+      'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -107,6 +110,8 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['agent_modele', null, 'claude-haiku-5-5', 'depart'], ['agent_modele', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'depart'],
       ['agent_questions_jour', null, '29', 'arret'], ['agent_questions_jour', null, '31', 'depart'], ['agent_questions_jour', 'x', '1', 'depart'],
       ['agent_jetons_jour', null, '999999', 'arret'], ['agent_jetons_jour', '500000', '500001', 'depart'],
+      // Lot U7 : enquête par dossier : ouvrir = admin, couper = équipe.
+      ['enquete_active', null, 'oui', 'depart'], ['enquete_active', 'oui', 'non', 'arret'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -321,5 +326,67 @@ describe('migration 0012 : additive', () => {
     assert.deepEqual(ordres, ['CREATE TABLE "etats_futurlog"', 'CREATE TABLE "journal_reglages"', 'CREATE INDEX "journal_reglages_le"']);
     assert.doesNotMatch(sql, /\b(ALTER|DROP|DELETE|UPDATE)\b/);
     assert.deepEqual([...sql.matchAll(/^\s+"([a-z_]+)" /gm)].map((m) => m[1]), ['commande', 'expeditions', 'vu_le', 'id', 'le', 'auteur', 'cle', 'avant', 'apres', 'motif']);
+  });
+});
+
+// Lot U7 : enquête par dossier (lot IA-2, store/enquetes.ts) réglable depuis l'application, par l'administration seule, dans les deux sens (brief
+// U7 : « admin seulement ») : l'équipe ne l'ouvre ni ne la coupe. Même clé et même règle que la lecture du passage : `oui` ouvre, tout le reste
+// (absent compris) est coupé.
+describe('lot U7 : enquete_active réglable par l\'administration seule (ouvrir et couper)', () => {
+  it('même clé que core/enquete.ts ; valeurs oui et non seulement ; ouvrir = départ, couper = arrêt', () => {
+    assert.ok(CLES_REGLABLES.includes(CLE_INTERRUPTEUR));
+    assert.equal(valeurEffective('enquete_active', null), 'non');
+    assert.equal(valeurEffective('enquete_active', 'oui'), 'oui');
+    assert.equal(valeurEffective('enquete_active', 'Oui'), 'non'); // comme enqueteActive : seul `oui` ouvre
+    assert.equal(validerReglage('enquete_active', 'oui'), 'oui');
+    assert.equal(validerReglage('enquete_active', 'non'), 'non');
+    for (const v of ['Oui', '', 'true', ' oui']) assert.throws(() => validerReglage('enquete_active', v), refus('valeur_invalide'), v);
+    assert.equal(sensDuChangement('enquete_active', null, 'oui'), 'depart');
+    assert.equal(sensDuChangement('enquete_active', 'oui', 'non'), 'arret');
+  });
+
+  it('équipe : ouvrir et couper refusés sans écriture ; admin : ouvrir et couper écrivent', async () => {
+    const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false, cle: 'enquete_active' };
+    const refuse = baseFactice(null);
+    await assert.rejects(changerReglage(refuse.base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.deepEqual(refuse.insertions, []);
+    const coupeRefuse = baseFactice('oui');
+    await assert.rejects(changerReglage(coupeRefuse.base, { ...d, role: 'equipe', valeur: 'non' }), refus('reserve_admin'));
+    assert.deepEqual(coupeRefuse.insertions, []);
+    const ouvre = baseFactice(null);
+    assert.equal((await changerReglage(ouvre.base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
+    const coupe = baseFactice('oui');
+    assert.equal((await changerReglage(coupe.base, { ...d, role: 'admin', valeur: 'non' })).issue, 'change');
+  });
+});
+
+const BRUTE_U7 = process.env.SAV_TEST_DATABASE_URL;
+const URL_U7 = BRUTE_U7 && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE_U7) ? BRUTE_U7 : undefined;
+describe('lot U7 : enquete_active relu par la lecture du passage (base réelle)', { skip: URL_U7 ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let b: Base;
+  before(async () => {
+    b = ouvrir(URL_U7!);
+    await b.sql`delete from parametres where cle = 'enquete_active'`;
+    await b.sql`delete from journal_reglages where cle = 'enquete_active'`;
+  });
+  after(async () => {
+    if (b === undefined) return;
+    await b.sql`delete from parametres where cle = 'enquete_active'`;
+    await b.sql.end();
+  });
+  const d = { auteur: 'admin@exemple.test', confirme: true, verifie: false, cle: 'enquete_active' };
+
+  it('absent : coupé ; ouvert par l\'admin : enqueteActive vrai ; l\'équipe ne peut ni l\'ouvrir ni la couper ; coupé par l\'admin : faux', async () => {
+    assert.equal(await enqueteActive(b.db), false);
+    await assert.rejects(changerReglage(b.db, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.equal(await enqueteActive(b.db), false);
+    await changerReglage(b.db, { ...d, role: 'admin', valeur: 'oui' });
+    assert.equal(await enqueteActive(b.db), true);
+    await assert.rejects(changerReglage(b.db, { ...d, auteur: 'equipe@exemple.test', role: 'equipe', valeur: 'non' }), refus('reserve_admin'));
+    assert.equal(await enqueteActive(b.db), true);
+    await changerReglage(b.db, { ...d, role: 'admin', valeur: 'non' });
+    assert.equal(await enqueteActive(b.db), false);
+    const journal = await b.sql`select auteur, avant, apres from journal_reglages where cle = 'enquete_active' order by id`;
+    assert.deepEqual(journal.map((l) => [l.auteur, l.avant, l.apres]), [['admin@exemple.test', null, 'oui'], ['admin@exemple.test', 'oui', 'non']]);
   });
 });
