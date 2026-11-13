@@ -12,7 +12,7 @@ import { creerBrouillonManuel, empreinteTexte, normaliserTexte, sansNosBrouillon
 import type { DemandeManuel } from '../../connectors/gmail-brouillons.ts';
 import { ErreurGmail, accessToken } from '../../connectors/gmail.ts';
 import type { FilGmail } from '../../connectors/gmail.ts';
-import { prochainEnvoi } from '../../core/route/calendrier.ts';
+import { prochainEnvoiManuel } from '../../core/route/calendrier.ts';
 import { nosEnvois } from '../../jobs/entree.ts';
 import { controlerFilManuel } from '../../jobs/envoi-manuel.ts';
 import { relireFreres } from '../../jobs/freres-gmail.ts';
@@ -25,6 +25,7 @@ import type { LigneEnvoiManuel } from '../../store/envois-manuels.ts';
 import { lireFaitsFreres, motifFreres } from '../../store/relance-fil.ts';
 import { dossier as vueDossier, lecteurSql } from '../../store/vue-client.ts';
 import { accesGmail, boiteSav, lireFilBrut } from './lecture-directe.ts';
+import { SIGNATURE_EQUIPE } from './libelles.ts';
 import type { Indisponible, Lecture } from './lecture-directe.ts';
 
 export const TEXTE_MAX = 5000;
@@ -50,7 +51,8 @@ export function validerTexte(brut: string): { ok: true; texte: string } | { ok: 
   const unifie = brut.replace(/\r\n?/g, '\n');
   if (/(?![\n\t])\p{Cc}|\p{Cs}|(?![\u200C\u200D])\p{Cf}/u.test(unifie)) return { ok: false, code: 'texte_caracteres' };
   const texte = normaliserTexte(unifie);
-  if (texte === '') return { ok: false, code: 'texte_vide' };
+  // Lot L15 : le champ est prérempli avec la formule de fin ; un clic sans rien écrire n'envoie pas la formule seule.
+  if (texte === '' || texte === normaliserTexte(SIGNATURE_EQUIPE)) return { ok: false, code: 'texte_vide' };
   if ([...texte].length > TEXTE_MAX) return { ok: false, code: 'texte_trop_long' };
   return { ok: true, texte };
 }
@@ -89,11 +91,10 @@ export interface DemandeEnvoiManuel {
   campagneId?: number; // lot L9 : ligne née d'une campagne `message` (application/lib/campagnes.ts) ; absent : réponse depuis le dossier
 }
 
-// Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Le message ne part que
-// si la fenêtre d'envoi (C2 : jours d'envoi, 10 h 30 à 17 h 30) le permet et si le message de la cliente a 30 minutes au moins ; sinon, au
-// premier passage planifié (11 h ou 16 h) qui le permet.
+// Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Lot L15 (Simon,
+// 2026-11-13) : un message de l'équipe part dès que possible, sans fenêtre d'envoi ni âge minimal (core/route/calendrier.ts, prochainEnvoiManuel).
 export const DELAI_PASSAGE_MS = 3 * 60_000;
-export const departPrevu = (maintenant: Date, recuLe: Date): Date => prochainEnvoi(new Date(maintenant.getTime() + DELAI_PASSAGE_MS), recuLe);
+export const departPrevu = (maintenant: Date, _recuLe?: Date): Date => prochainEnvoiManuel(new Date(maintenant.getTime() + DELAI_PASSAGE_MS));
 
 export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiManuel | null, q: DemandeEnvoiManuel): Promise<IssueManuelle> {
   const t = validerTexte(q.texte);

@@ -253,13 +253,16 @@ describe('envoi manuel : le passage envoie le message de l\'équipe après relec
     w.fil = filClient([message({ id: 'r1', de: 'mailer-daemon@googlemail.com', date: '2026-11-10T08:30:00Z', entetes: { 'message-id': '<r1@x>', 'auto-submitted': 'auto-replied' } })]);
   }, 'rebond');
 
-  it('hors fenêtre d\'envoi (C2) : la ligne attend, rien n\'est envoyé, aucune exception', async () => {
-    const w = monde({ maintenant: PARIS_18H });
-    await w.ecriture.traiterManuels();
-    assert.equal(w.envoyes.length, 0);
-    assert.equal(etat(w), 'planifie');
-    assert.equal(w.exceptions.length, 0);
-    assert.equal(w.ecriture.comptes.manuel_report_fenetre, 1);
+  // Lot L15 (Simon, 2026-11-13) : le message de l'équipe part dès que possible, sans fenêtre d'envoi (C2) ni âge minimal ; l'automatique les garde (jobs/actions.test.ts).
+  it('hors fenêtre d\'envoi (18 h, et dimanche 3 h) : le message de l\'équipe part quand même, sans exception', async () => {
+    for (const [maintenant, creeLe] of [[PARIS_18H, new Date('2026-11-10T08:00:00Z')], [new Date('2026-11-15T02:00:00Z'), new Date('2026-11-15T01:00:00Z')]] as const) {
+      const w = monde({ maintenant, lignes: [{ creeLe }] });
+      await w.ecriture.traiterManuels();
+      assert.equal(w.envoyes.length, 1, maintenant.toISOString());
+      assert.equal(etat(w), 'envoye');
+      assert.equal(w.exceptions.length, 0);
+      assert.equal(w.ecriture.comptes.manuel_report_fenetre, undefined);
+    }
   });
 
   it('plafond C14 : au plus N envois, la suite attend le passage suivant', async () => {

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { reessais } from '../../connectors/gmail.ts';
 import { empreinteTexte } from '../../connectors/gmail-brouillons.ts';
 import { hacherDemandeur } from '../../store/db.ts';
+import { SIGNATURE_EQUIPE, TEXTE_PREREMPLI } from './libelles.ts';
 import { annulerEnvoiManuel, departPrevu, libelleDepart, outilsEnvoiManuelReels, preparerEnvoiManuel, validerTexte, TEXTE_MAX } from './envoi-manuel.ts';
 import type { DepotEnvoiManuel, OutilsEnvoiManuel } from './envoi-manuel.ts';
 
@@ -86,6 +87,26 @@ const routesOk: [RegExp, (a: Appel) => Response][] = [
   [/\/threads\/f1\?/, () => json(filGmail())],
   [/\/drafts$/, () => json({ id: 'd1', message: { threadId: 'f1' } })],
 ];
+
+describe('signature de l\'équipe (lot L15, Simon 2026-11-13)', () => {
+  it('formule unique : « Belle journée à vous, » puis « L’équipe Brow.X Professionnel » (apostrophe typographique, sans émoji), comme les modèles de templates/', () => {
+    assert.equal(SIGNATURE_EQUIPE, 'Belle journée à vous,\nL’équipe Brow.X Professionnel');
+    assert.doesNotMatch(SIGNATURE_EQUIPE, /\p{Extended_Pictographic}/u);
+    const modele = (nom: string) => readFileSync(new URL(`../../templates/${nom}`, import.meta.url), 'utf8');
+    assert.ok(modele('client-colisee-en-attente.fr.md').includes('Belle journée à vous,'));
+    assert.ok(modele('client-colis-en-acheminement.fr.md').includes('L’équipe Brow.X Professionnel'));
+    assert.equal(TEXTE_PREREMPLI, `\n\n${SIGNATURE_EQUIPE}`);
+  });
+  it('préremplie et modifiable : le texte et la formule passent tels quels, rien n\'est ajouté ; effacée, rien ne revient', () => {
+    assert.deepEqual(validerTexte(`Bonjour,\n\nMerci.${TEXTE_PREREMPLI}`), { ok: true, texte: `Bonjour,\n\nMerci.\n\n${SIGNATURE_EQUIPE}` });
+    assert.deepEqual(validerTexte('Merci de votre patience.'), { ok: true, texte: 'Merci de votre patience.' });
+  });
+  it('un clic sans rien écrire (formule seule, ou vide) est refusé : jamais la signature seule à la cliente', () => {
+    assert.deepEqual(validerTexte(TEXTE_PREREMPLI), { ok: false, code: 'texte_vide' });
+    assert.deepEqual(validerTexte(SIGNATURE_EQUIPE), { ok: false, code: 'texte_vide' });
+    assert.deepEqual(validerTexte(''), { ok: false, code: 'texte_vide' });
+  });
+});
 
 describe('validerTexte', () => {
   it('refuse vide, trop long, caractères de contrôle ou invisibles ; normalise les fins de ligne', () => {
@@ -274,16 +295,15 @@ describe('annulerEnvoiManuel', () => {
   });
 });
 
-describe('départ annoncé : jamais « dans quelques minutes » hors de la fenêtre d\'envoi', () => {
+describe('départ annoncé (lot L15) : un message de l\'équipe part dès que possible, hors fenêtre comprise', () => {
   const recu = new Date('2026-11-10T07:00:00Z'); // 8 h Paris
-  it('dans la fenêtre (10 h 30 à 17 h 30, jour d\'envoi) : dans quelques minutes ; hors fenêtre : prochain passage 11 h ou 16 h', () => {
-    assert.equal(departPrevu(new Date('2026-11-10T10:00:00Z'), recu).toISOString(), '2026-11-10T10:03:00.000Z'); // mardi 11 h 00 Paris
-    assert.equal(departPrevu(new Date('2026-11-10T17:00:00Z'), recu).toISOString(), '2026-11-11T10:00:00.000Z'); // 18 h : le lendemain 11 h
-    assert.equal(departPrevu(new Date('2026-11-13T17:00:00Z'), recu).toISOString(), '2026-11-16T10:00:00.000Z'); // vendredi 18 h : lundi 11 h
+  it('toujours dans quelques minutes (le lancement du passage) : 11 h, 18 h, vendredi soir', () => {
+    assert.equal(departPrevu(new Date('2026-11-10T10:00:00Z'), recu).toISOString(), '2026-11-10T10:03:00.000Z');
+    assert.equal(departPrevu(new Date('2026-11-10T17:00:00Z'), recu).toISOString(), '2026-11-10T17:03:00.000Z'); // 18 h : plus de report au lendemain
+    assert.equal(departPrevu(new Date('2026-11-13T17:00:00Z'), recu).toISOString(), '2026-11-13T17:03:00.000Z');
   });
-  it('message de la cliente de moins de 30 minutes : attend au moins jusqu\'à ses 30 minutes', () => {
-    const t = departPrevu(new Date('2026-11-10T10:00:00Z'), new Date('2026-11-10T09:50:00Z')).getTime();
-    assert.ok(t - Date.parse('2026-11-10T09:50:00Z') >= 30 * 60_000, new Date(t).toISOString());
+  it('message de la cliente de moins de 30 minutes : aucune attente (plus d\'âge minimal)', () => {
+    assert.equal(departPrevu(new Date('2026-11-10T10:00:00Z'), new Date('2026-11-10T09:50:00Z')).toISOString(), '2026-11-10T10:03:00.000Z');
   });
   it('libelleDepart : heure de Paris ; valeur invalide : rien', () => {
     assert.match(libelleDepart(String(Date.parse('2026-11-11T10:00:00Z')))!, /^le 11\/11 à 11 h 00$/);

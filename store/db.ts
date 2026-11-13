@@ -350,8 +350,14 @@ export async function etatDuFil(db: Db, filId: string): Promise<EtatDuFil | null
 // `historyId` : celui de la lecture complète du fil (threads.get), pas de la liste ; toujours écrit (null quand il manque), jamais laissé d'une
 // lecture précédente : un historyId resté avec un autre dernier message ferait sauter la relecture d'un fil changé.
 export function ecrireEtatFilRequete(db: Pick<Db, 'insert'>, filId: string, etat: EtatFil, dernierMessage: string | null, historyId: string | null = null) {
+  // Lot L15 : un fil HUMAIN n'est jamais rétrogradé par cette écriture (SQL, pas seulement le code du passage) : l'équipe a pu prendre la main depuis
+  // l'application entre la lecture de l'état par le passage et son écriture. Seule la colonne `etat` est protégée ; le dernier message et le historyId
+  // s'écrivent, sinon le fil serait redécidé à chaque passage. Le retour au service se fait par l'application (store/reglages.ts, rendreAuService).
   return db.insert(fils).values({ id: filId, etat, dernierMessage, historyId, echecs: 0 })
-    .onConflictDoUpdate({ target: fils.id, set: { etat, dernierMessage, historyId, echecs: 0, majLe: sqlBrut`now()` } });
+    .onConflictDoUpdate({
+      target: fils.id,
+      set: { etat: sqlBrut`case when ${fils.etat} = 'HUMAIN' then ${fils.etat} else excluded."etat" end`, dernierMessage, historyId, echecs: 0, majLe: sqlBrut`now()` },
+    });
 }
 
 export async function ecrireEtatFil(db: Db, filId: string, etat: EtatFil, dernierMessage: string | null, historyId: string | null = null): Promise<void> {
