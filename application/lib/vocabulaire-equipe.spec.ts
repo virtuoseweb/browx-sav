@@ -1,0 +1,234 @@
+// Couverture et propreté du vocabulaire de l'équipe (docs/ux-equipe.md §4, lot U0) : chaque clé de lib/libelles.ts affichable à l'équipe a son
+// mot d'équipe, ou est explicitement réservée à l'administration (`null` ou liste de réserve) ; aucun mot d'équipe ne contient un mot interdit.
+// Les clés viennent des SOURCES (types du routeur, schéma, catégories, tables exportées de libelles.ts), jamais du fichier d'équipe lui-même.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { INTENTIONS, ROUTES } from '../../core/route/types.ts';
+import { MOTIFS_DU_GRAPHE } from '../../core/route/graphe.ts';
+import {
+  ETATS_FIL, MODES_PASSAGE, STATUTS_BROUILLON, STATUTS_CAMPAGNE, STATUTS_ENVOI, STATUTS_ENVOI_MANUEL, STATUTS_PASSAGE, STATUTS_TICKET,
+  TYPES_ALERTE, TYPES_CAMPAGNE,
+} from '../../store/schema.ts';
+import { CATEGORIES_VUE } from '../../store/categories.ts';
+import { FLUX } from '../../store/db.ts';
+import {
+  EXPEDITION_SHOPIFY, ISSUE_TRAITEMENT, LIBELLE_CLIENT, LIBELLE_EXCLUSION, LIBELLE_INTENTION, LIBELLE_RAISON_ECART, LIBELLE_ROUTE, LIBELLES_SEGMENT,
+  MOTIFS_LIBELLES, REFUS_TRAITEMENT, libelleFlux, libelleMotif, libellePalier, libelleRfm,
+} from './libelles.ts';
+import { trouverMotsInterdits } from './mots-equipe.ts';
+import * as V from './vocabulaire-equipe.ts';
+
+const trier = (a: readonly string[]) => [...a].sort();
+const cles = (o: object) => trier(Object.keys(o));
+
+// Toutes les chaînes d'un export (tables imbriquées comprises), avec leur chemin pour nommer l'échec.
+function chaines(valeur: unknown, chemin: string, sortie: Array<[string, string]> = []): Array<[string, string]> {
+  if (typeof valeur === 'string') sortie.push([chemin, valeur]);
+  else if (Array.isArray(valeur)) valeur.forEach((v, i) => chaines(v, `${chemin}[${i}]`, sortie));
+  else if (valeur !== null && typeof valeur === 'object') for (const [k, v] of Object.entries(valeur)) chaines(v, `${chemin}.${k}`, sortie);
+  return sortie;
+}
+
+describe('couverture : chaque clé de libelles.ts affichable à l\'équipe a son mot', () => {
+  const couverture: Array<[string, readonly string[], object]> = [
+    ['intentions', INTENTIONS, V.SUJETS],
+    ['intentions (libelles.ts)', Object.keys(LIBELLE_INTENTION), V.SUJETS],
+    ['routes', ROUTES, V.ROUTES_EQUIPE],
+    ['routes (libelles.ts)', Object.keys(LIBELLE_ROUTE), V.ROUTES_EQUIPE],
+    ['flux d\'envoi', [...new Set([...FLUX, 'precision'])], V.FLUX_EQUIPE],
+    ['catégories de la vue', CATEGORIES_VUE, V.CATEGORIES_EQUIPE],
+    ['états de la demande', ETATS_FIL, V.ETATS_DEMANDE],
+    ['états de la demande, groupes', ETATS_FIL, V.GROUPE_DE_ETAT],
+    ['ouverture', ['ouvert', 'clos'], V.OUVERTURE_EQUIPE],
+    ['modes', MODES_PASSAGE, V.MODES_EQUIPE],
+    ['statuts d\'envoi', STATUTS_ENVOI, V.STATUT_ENVOI_EQUIPE],
+    ['statuts de brouillon', STATUTS_BROUILLON, V.STATUT_BROUILLON_EQUIPE],
+    ['statuts de réclamation', STATUTS_TICKET, V.STATUT_TICKET_EQUIPE],
+    ['statuts d\'envoi de l\'équipe', STATUTS_ENVOI_MANUEL, V.STATUT_ENVOI_MANUEL_EQUIPE],
+    ['statuts de passage', STATUTS_PASSAGE, V.STATUT_PASSAGE_EQUIPE],
+    ['types de campagne', TYPES_CAMPAGNE, V.TYPE_CAMPAGNE_EQUIPE],
+    ['statuts de campagne', STATUTS_CAMPAGNE, V.STATUT_CAMPAGNE_EQUIPE],
+    ['types d\'alerte', TYPES_ALERTE, V.TYPE_ALERTE_EQUIPE],
+    ['expédition Shopify', Object.keys(EXPEDITION_SHOPIFY), V.EXPEDITION_EQUIPE],
+    ['cliente', Object.keys(LIBELLE_CLIENT), V.CLIENTE_EQUIPE],
+    ['segments', Object.keys(LIBELLES_SEGMENT), V.SEGMENTS_EQUIPE],
+    ['exclusions', Object.keys(LIBELLE_EXCLUSION), V.EXCLUSIONS_EQUIPE],
+    ['raisons d\'écart', Object.keys(LIBELLE_RAISON_ECART), V.RAISONS_ECART_EQUIPE],
+    ['issues d\'un geste', Object.keys(ISSUE_TRAITEMENT), V.ISSUE_TRAITEMENT_EQUIPE],
+    ['refus du traitement d\'une demande (libelles.ts)', Object.keys(REFUS_TRAITEMENT), V.REFUS_TRAITEMENT_EQUIPE],
+  ];
+  for (const [nom, sources, equipe] of couverture) {
+    it(`${nom} : mêmes clés que la source, aucune manquante ni orpheline`, () => {
+      assert.deepEqual(cles(equipe), trier(sources));
+    });
+  }
+
+  it('RFM et palier : valeurs de l\'énumération Shopify (non énumérables par le code, liste écrite ici), chacune connue de libelles.ts', () => {
+    const rfm = ['CHAMPIONS', 'LOYAL', 'ACTIVE', 'NEW', 'PROMISING', 'NEEDS_ATTENTION', 'AT_RISK', 'ALMOST_LOST', 'PREVIOUSLY_LOYAL', 'DORMANT', 'PROSPECTS'];
+    const palier = ['HIGH', 'MEDIUM', 'LOW'];
+    for (const c of rfm) assert.notEqual(libelleRfm(c), c, `${c} inconnu de libelles.ts : liste de ce test à revoir`);
+    for (const c of palier) assert.notEqual(libellePalier(c), c, `${c} inconnu de libelles.ts : liste de ce test à revoir`);
+    assert.deepEqual(cles(V.PROFIL_ACHAT_EQUIPE), trier(rfm));
+    assert.deepEqual(cles(V.PALIER_ACHAT_EQUIPE), trier(palier));
+    assert.equal(V.profilAchatEquipe('INCONNU'), null);
+    assert.equal(V.profilAchatEquipe('toString'), null);
+    assert.equal(V.palierAchatEquipe('HIGH'), 'Devrait beaucoup acheter');
+  });
+
+  it('chaque flux a sa liste de sujets, différente du libellé d\'administration', () => {
+    for (const f of [...FLUX, 'precision']) assert.ok(V.FLUX_EQUIPE[f] !== undefined, f);
+    assert.notEqual(libelleFlux('flux_1'), V.FLUX_EQUIPE.flux_1);
+    assert.notEqual(libelleFlux('precision'), V.FLUX_EQUIPE.precision);
+  });
+});
+
+describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais les deux', () => {
+  const ecriture = ['envoi_annule_brouillon_equipe_autre_fil', 'manuel_brouillon_equipe_autre_fil'];
+  it('les motifs du graphe sont exactement ceux de libelles.ts', () => {
+    assert.deepEqual(trier(MOTIFS_LIBELLES), trier(MOTIFS_DU_GRAPHE));
+  });
+  it('MOTIFS_EQUIPE et MOTIFS_RESERVES_ADMIN partitionnent MOTIFS_LIBELLES, plus les deux motifs de l\'exécuteur', () => {
+    const equipe = Object.keys(V.MOTIFS_EQUIPE);
+    const reserves = [...V.MOTIFS_RESERVES_ADMIN];
+    assert.deepEqual(equipe.filter((k) => reserves.includes(k)), [], 'une clé ne peut pas être traduite ET réservée');
+    assert.equal(new Set(reserves).size, reserves.length, 'doublon dans la réserve');
+    assert.deepEqual(trier([...equipe, ...reserves]), trier([...MOTIFS_LIBELLES, ...ecriture]));
+  });
+  it('les deux motifs de l\'exécuteur (non exportés par libelles.ts) y sont bien connus', () => {
+    for (const m of ecriture) assert.notEqual(libelleMotif(m), null, m);
+  });
+  it('un motif traduit a son mot, un motif réservé le repli, un code inconnu rien', () => {
+    assert.equal(V.motifEquipe('divergence_ab'), 'Message pas compris, à lire');
+    assert.equal(V.motifEquipe('texte_masque'), V.PHRASES.motifALire);
+    assert.equal(V.motifEquipe('motif_invente'), null);
+    assert.equal(V.motifEquipe('toString'), null);
+  });
+
+  // Familles du §4, ancrées sur le libellé d'administration pour que le test casse si libelles.ts renomme un motif.
+  const prefixes: Array<[string, string, number]> = [
+    ['Lectures en désaccord', 'Message pas compris, à lire', 3],
+    ['Classification manquante', 'Message pas compris, à lire', 1],
+    ['Classification sans appui', 'Message pas compris, à lire', 1],
+    ['Brouillon de suivi refusé', 'Réponse reportée à la tournée suivante', 2],
+    ['Pièces', 'Photos à regarder', 3],
+    ['Catégorie du formulaire', 'Formulaire de contact : sujet inconnu', 2],
+    ['Envoi incertain', 'Envoi non confirmé : vérifiez dans Gmail', 2],
+    ['Portail en échec', 'Le portail de retour ne marche pas', 1],
+    ['Réponse hors du cadre attendu', 'Réponse inattendue, à lire', 1],
+    ['N° de commande ancien', 'Commande ancienne', 1],
+  ];
+  for (const [prefixe, mot, n] of prefixes) {
+    it(`« ${prefixe}… » (${n} motif${n > 1 ? 's' : ''}) devient « ${mot} »`, () => {
+      const motifs = MOTIFS_LIBELLES.filter((m) => libelleMotif(m)!.startsWith(prefixe));
+      assert.equal(motifs.length, n, `${prefixe} : ${motifs.join(', ')}`);
+      for (const m of motifs) assert.equal(V.MOTIFS_EQUIPE[m], mot, m);
+    });
+  }
+  it('« Précision… » (T9) : le §4 annonce cinq motifs ; quatre libellés commencent par « Précision », le cinquième est « Demande de précision au client »', () => {
+    const motifs = MOTIFS_LIBELLES.filter((m) => /^Précision/.test(libelleMotif(m)!) || libelleMotif(m) === 'Demande de précision au client');
+    assert.equal(motifs.length, 5, motifs.join(', '));
+    for (const m of motifs) assert.equal(V.MOTIFS_EQUIPE[m], 'Question posée à la cliente', m);
+    // Les refus de la précision (veto_t9, veto_t9_livre_non_recu) ne sont PAS une question posée : réservés, faute de mot dans le §4.
+    assert.equal(V.MOTIFS_EQUIPE.veto_t9, undefined);
+    assert.ok(V.MOTIFS_RESERVES_ADMIN.includes('veto_t9'));
+  });
+  it('état logistique inconnu et états incohérents disent la même chose', () => {
+    assert.equal(V.MOTIFS_EQUIPE.state_code_inconnu, 'Futurlog et Shopify ne disent pas la même chose');
+    assert.equal(V.MOTIFS_EQUIPE.etat_incoherent_futurlog_shopify, 'Futurlog et Shopify ne disent pas la même chose');
+  });
+});
+
+describe('propreté : aucun mot d\'équipe ne contient un mot interdit', () => {
+  // Les clés de réserve sont des codes d'administration, jamais rendus : seuls les mots rendus comptent.
+  const toutes = Object.entries(V)
+    .filter(([nom, v]) => typeof v !== 'function' && nom !== 'MOTIFS_RESERVES_ADMIN' && nom !== 'TRANSPORTEURS_PREFIXES')
+    .flatMap(([nom, v]) => chaines(v, nom));
+
+  it('le module expose bien du texte à vérifier', () => {
+    assert.ok(toutes.length > 200, `seulement ${toutes.length} chaînes`);
+  });
+  it('aucune chaîne du vocabulaire de l\'équipe ne contient un mot interdit', () => {
+    const fautives = toutes.map(([chemin, texte]) => ({ chemin, texte, mots: trouverMotsInterdits(texte).map((m) => m.mot) })).filter((x) => x.mots.length > 0);
+    assert.deepEqual(fautives, []);
+  });
+  it('« Profil d\'achat » reste permis', () => {
+    assert.deepEqual(trouverMotsInterdits('Profil d\'achat'), []);
+  });
+  it('typographie : pas de tiret cadratin, pas d\'espace en bout, pas d\'accolade de gabarit restée', () => {
+    for (const [chemin, texte] of toutes) {
+      assert.ok(!/[—–]/.test(texte), `${chemin} : tiret long`);
+      assert.ok(texte === texte.trim() || chemin.endsWith('sujetEnPause.courte'), `${chemin} : espace en bout`);
+      assert.ok(!/[{}]/.test(texte), `${chemin} : gabarit`);
+    }
+  });
+});
+
+describe('refus : chaque code des unions du code a son mot', () => {
+  // `satisfies` prouve la couverture à la compilation (tsc) ; ici les unions sont relues dans les SOURCES, pour que node la prouve aussi.
+  const union = (fichier: string, nom: string): string[] => {
+    const source = readFileSync(new URL(fichier, import.meta.url), 'utf8');
+    const debut = source.indexOf(`export type ${nom} =`);
+    assert.ok(debut >= 0, `${nom} introuvable dans ${fichier}`);
+    const bloc = source.slice(debut, source.indexOf(';', debut));
+    return [...bloc.matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]!);
+  };
+  const cas: Array<[string, string, object]> = [
+    ['./envoi-manuel.ts', 'CodeRefusManuel', V.REFUS_MANUEL],
+    ['../../store/reglages.ts', 'CodeRefus', V.REFUS_REGLAGE],
+    ['../../store/reglages.ts', 'CodeRefusMain', V.REFUS_MAIN],
+    ['../../store/traitement.ts', 'CodeRefusTraitement', V.REFUS_TRAITEMENT_EQUIPE],
+    ['../../store/modeles.ts', 'CodeRefusModele', V.REFUS_MODELE],
+  ];
+  for (const [fichier, nom, table] of cas) {
+    it(`${nom} : mêmes codes que la table d'équipe`, () => assert.deepEqual(cles(table), trier(union(fichier, nom))));
+  }
+  it('les refus du §4 sont écrits mot pour mot', () => {
+    assert.equal(V.REFUS_MANUEL.texte_caracteres, 'Un caractère invisible s’est glissé. Retapez le texte.');
+    assert.equal(V.REFUS_MANUEL.fil_refuse, 'La cliente a écrit entre-temps. Relisez son message avant d’envoyer.');
+    assert.equal(V.REFUS_REGLAGE.auteur_invalide, 'Reconnectez-vous.');
+    assert.equal(V.REFUS_MANUEL.arret_actif, 'Le service est en pause : rien ne part. Simon peut le relancer.');
+    assert.equal(V.REFUS_MANUEL.envoi_manuel_coupe, 'Vos envois ne sont pas encore ouverts. Préparez le texte, Simon les ouvrira.');
+  });
+});
+
+describe('dictionnaire du §4 : mots clés', () => {
+  it('navigation, états, boutons et sujets', () => {
+    assert.deepEqual(Object.values(V.NAVIGATION).slice(0, 6), ['Aujourd’hui', 'Demandes', 'Clientes', 'Mes chiffres', 'E-mails clientes', 'Réglages']);
+    assert.equal(V.RECHERCHE_INDICATIF, 'Nom, e-mail ou n° de commande');
+    assert.equal(V.MODES_EQUIPE.ombre, 'J’observe');
+    assert.equal(V.MODES_EQUIPE.brouillon, 'Je prépare, vous validez');
+    assert.equal(V.MODES_EQUIPE.envoi, 'Je réponds seule');
+    assert.equal(V.BOUTONS.jeMenOccupe, 'Je m’en occupe');
+    assert.equal(V.BOUTONS.serviceReprend, 'Le service peut reprendre');
+    assert.equal(V.BOUTONS.regle, 'C’est réglé');
+    assert.equal(V.BOUTONS.pasRegle, 'Pas réglé');
+    assert.equal(V.SUJETS.autre_sav, 'Autre');
+    assert.equal(V.SUJET_QUESTION_AVANT_ACHAT, 'Question avant achat');
+    assert.equal(V.FLUX_EQUIPE.precision, 'Question à la cliente');
+    assert.equal(V.CLIENTE_EQUIPE.connu, 'Cliente Brow.X');
+  });
+  it('les sujets de l\'équipe reprennent LIBELLE_INTENTION, sauf « Autre » pour les trois intentions hors des sujets', () => {
+    for (const i of INTENTIONS) {
+      if (['autre_sav', 'hors_perimetre', 'sans_demande'].includes(i)) assert.equal(V.SUJETS[i], 'Autre', i);
+      else assert.equal(V.SUJETS[i], LIBELLE_INTENTION[i].replaceAll('\'', '\u2019'), i);
+    }
+  });
+  it('la table de vérité de l\'état couvre les huit lignes du §2', () => {
+    assert.deepEqual(cles(V.PHRASES_ETAT), trier([
+      'pause', 'observeDepartImmediat', 'observeDepartTournee', 'observeEnvoiCoupe', 'prepare', 'repondSeule', 'sujetEnPause', 'illisible',
+    ]));
+    assert.equal(V.PHRASES_ETAT.pause.courte, 'En pause, rien ne part');
+    assert.equal(V.PHRASES_ETAT.illisible.courte, 'État inconnu, rien ne part');
+  });
+  it('transporteurs : nom en clair, jamais le code', () => {
+    assert.equal(V.transporteurEquipe('COLISPRIVE'), 'Colis Privé');
+    assert.equal(V.transporteurEquipe('MRE_24R'), 'Mondial Relay');
+    assert.equal(V.transporteurEquipe('GLS_DEU'), 'GLS');
+    assert.equal(V.transporteurEquipe('CHR_13P'), 'Chronopost');
+    assert.equal(V.transporteurEquipe('ENL_COL'), 'Transporteur inconnu');
+    assert.equal(V.transporteurEquipe(null), 'Transporteur inconnu');
+    assert.equal(V.transporteurEquipe('toString'), 'Transporteur inconnu');
+    for (const c of ['COLISPRIVE', 'MRE_24R', 'GLS_DEU', 'DPD_X', 'CPR_72A', 'UPS_ST', 'DHL_X', 'ENL_COL']) assert.deepEqual(trouverMotsInterdits(V.transporteurEquipe(c)), [], c);
+  });
+});

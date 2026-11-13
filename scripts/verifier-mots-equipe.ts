@@ -1,0 +1,292 @@
+// Garde des mots de l'équipe (docs/ux-equipe.md §6, « Le test des mots interdits », lot U0) : charge les pages de l'équipe en rôle équipe, lit le
+// HTML rendu CÔTÉ SERVEUR (scripts et styles retirés : la charge RSC doublerait chaque texte), et cherche les mots interdits (application/lib/mots-equipe.ts)
+// dans le texte visible, les attributs `title`, `aria-label`, `placeholder` et `alt`, et le `<title>`. Il échoue aussi si un bloc « Détails techniques »
+// est présent : il est réservé à l'administration, même replié.
+//
+// Deux zones, jugées à part : la COQUILLE (tout ce qui est hors de `main#contenu` : menu, barre du haut, état) et la PAGE (`main#contenu`, plus
+// le `<title>`). La liste « en attente » nomme les zones et routes pas encore refaites : leurs mots sont rapportés mais n'échouent pas. Elle doit rétrécir
+// à chaque lot (U1 la coquille, U3 `/`, U4 les demandes, U5 les clientes et la commande, U6 les chiffres et `/emails`, U7 les réglages et les réponses types ;
+// U8 la vide). Une entrée devenue propre fait ÉCHOUER le script : elle doit sortir de la liste, sinon la liste ne rétrécit jamais.
+//
+// Usage (jamais d'écriture : des GET seulement) :
+//   node scripts/verifier-mots-equipe.ts --base http://127.0.0.1:3193 --adresse equipe@example.test      (AUTH_SECRET dans l'environnement)
+//   node scripts/verifier-mots-equipe.ts --base … --cookie "authjs.session-token=…"                      (ou VERIF_COOKIE)
+//   --sans-attente            ignore la liste « en attente » : tout mot trouvé échoue (la preuve que la garde mord)
+//   --seulement /,/dossiers   ne charge que ces routes (la coquille se juge sur celles-là)
+//   --exemple '/clients/shopify/[id]=/clients/shopify/123'   chemin réel d'une route dynamique sans lien trouvé (répétable)
+//   --fichier page.html       juge un fichier HTML local (zones coquille et page), sans réseau
+// Code de sortie : 0 tout est propre ou en attente, 1 un mot interdit, un « Détails techniques », une route absente ou une entrée périmée, 2 usage.
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { parse } from 'parse5';
+import type { DefaultTreeAdapterMap } from 'parse5';
+import { trouverMotsInterdits } from '../application/lib/mots-equipe.ts';
+import type { MotTrouve } from '../application/lib/mots-equipe.ts';
+
+type Noeud = DefaultTreeAdapterMap['node'];
+
+// --- Routes de l'équipe (§2) ---
+
+export interface RouteEquipe {
+  // Nom de la route dans la liste « en attente » et dans le rapport (`/dossiers/[id]` pour une route dynamique).
+  nom: string;
+  // Route dynamique : le chemin réel est le premier lien d'une page déjà chargée qui correspond à ce motif.
+  lien?: RegExp;
+}
+
+export const ROUTES: readonly RouteEquipe[] = [
+  { nom: '/' },
+  { nom: '/dossiers' },
+  { nom: '/dossiers/[id]', lien: /^\/dossiers\/\d+$/ },
+  { nom: '/clients' },
+  { nom: '/clients/shopify/[id]', lien: /^\/clients\/shopify\/[^/?#]+$/ },
+  { nom: '/clients/[empreinte]', lien: /^\/clients\/(?!shopify(?:\/|$))[^/?#]+$/ },
+  { nom: '/commandes/[numero]', lien: /^\/commandes\/[^/?#]+$/ },
+  { nom: '/business' },
+  { nom: '/emails' },
+  { nom: '/modeles' },
+  { nom: '/modeles/[code]', lien: /^\/modeles\/[^/?#]+$/ },
+  { nom: '/reglages' },
+];
+
+export const COQUILLE = 'coquille';
+
+// Liste « en attente » : ce qui n'est pas encore refait. À faire rétrécir lot par lot ; vide à U8.
+export const EN_ATTENTE: readonly string[] = [
+  COQUILLE, // U1
+  '/', // U3
+  '/dossiers', '/dossiers/[id]', // U4
+  '/clients', '/clients/shopify/[id]', '/clients/[empreinte]', '/commandes/[numero]', // U5
+  '/business', '/emails', // U6
+  '/modeles', '/modeles/[code]', '/reglages', // U7
+];
+
+// --- Extraction du HTML rendu ---
+
+export type Source = 'texte' | 'title' | 'aria-label' | 'placeholder' | 'alt' | '<title>';
+export interface Fragment { zone: 'coquille' | 'page'; source: Source; texte: string }
+export interface Extraction { fragments: Fragment[]; liens: string[]; contenu: boolean }
+
+const ATTRIBUTS: readonly Source[] = ['title', 'aria-label', 'placeholder', 'alt'];
+const IGNORES = new Set(['script', 'style']);
+
+const enfants = (n: Noeud): Noeud[] => {
+  const c: Noeud[] = 'childNodes' in n ? [...n.childNodes] : [];
+  // Contenu d'un <template> : le HTML en flux de Next y garde les parties suspendues, qui deviennent le texte réel de la page.
+  if ('content' in n) c.push(...n.content.childNodes);
+  return c;
+};
+
+export function extraire(html: string): Extraction {
+  const fragments: Fragment[] = [];
+  const liens: string[] = [];
+  let contenu = false;
+  // Rendu en flux de Next : une partie suspendue arrive APRÈS la page, dans un `<div hidden id="S:n">` posé en fin de `<body>`, et un script la déplace à
+  // l'endroit du `<template id="B:n">` (ou `P:n`) laissé dans la page ; `n` est en hexadécimal (`B:a` après neuf parties). Les scripts étant retirés, on rattache le contenu de `S:n` à la zone de son
+  // emplacement : sans cela, tout le texte des parties suspendues de la page compterait pour la coquille, et la page paraîtrait vide.
+  const zoneDeEmplacement = new Map<string, Fragment['zone']>();
+  const ajouter = (zone: Fragment['zone'], source: Source, brut: string | undefined) => {
+    const texte = (brut ?? '').replace(/\s+/g, ' ').trim();
+    if (texte !== '') fragments.push({ zone, source, texte });
+  };
+  const visiter = (n: Noeud, zone: Fragment['zone']) => {
+    if (n.nodeName === '#text') { ajouter(zone, 'texte', (n as { value: string }).value); return; }
+    if (!('tagName' in n)) { for (const e of enfants(n)) visiter(e, zone); return; }
+    const balise = n.tagName.toLowerCase();
+    if (IGNORES.has(balise)) return;
+    const attr = (nom: string) => n.attrs.find((a) => a.name === nom)?.value;
+    if (balise === 'head') {
+      // Dans l'en-tête, seul le <title> compte (ni meta, ni link, ni feuilles de style).
+      const titre = n.childNodes.find((c) => 'tagName' in c && c.tagName === 'title');
+      if (titre) ajouter('page', '<title>', enfants(titre).map((t) => (t as { value?: string }).value ?? '').join(''));
+      return;
+    }
+    let zoneEnfants = zone;
+    const id = attr('id');
+    const numero = id === undefined ? null : /^[BPS]:([0-9a-f]+)$/.exec(id)?.[1] ?? null;
+    if (numero !== null && balise === 'template') zoneDeEmplacement.set(numero, zone);
+    if (numero !== null && balise === 'div' && id?.startsWith('S:') && attr('hidden') !== undefined) zoneEnfants = zoneDeEmplacement.get(numero) ?? zone;
+    if (balise === 'main' && attr('id') === 'contenu') { zoneEnfants = 'page'; contenu = true; }
+    for (const source of ATTRIBUTS) ajouter(zoneEnfants, source, attr(source));
+    const href = attr('href');
+    if (balise === 'a' && href !== undefined) liens.push(href);
+    for (const e of enfants(n)) visiter(e, zoneEnfants);
+  };
+  visiter(parse(html), 'coquille');
+  return { fragments, liens, contenu };
+}
+
+export interface Trouvaille extends MotTrouve { zone: Fragment['zone']; source: Source }
+
+// Le bloc « Détails techniques » : texte du titre, accents et casse ignorés. Réservé à l'administration, même replié (`<details>` fermé).
+export const DETAILS_TECHNIQUES = /details\s+techniques/;
+const sansAccent = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+export interface PageLue { trouvailles: Trouvaille[]; detailsTechniques: boolean }
+export function chercher(e: Extraction, zone: Fragment['zone']): PageLue {
+  const trouvailles: Trouvaille[] = [];
+  let detailsTechniques = false;
+  for (const f of e.fragments.filter((x) => x.zone === zone)) {
+    if (DETAILS_TECHNIQUES.test(sansAccent(f.texte))) detailsTechniques = true;
+    for (const m of trouverMotsInterdits(f.texte)) trouvailles.push({ ...m, zone, source: f.source });
+  }
+  return { trouvailles, detailsTechniques };
+}
+
+// --- Jugement ---
+
+export interface Mesure {
+  // `coquille` ou le nom d'une route.
+  nom: string;
+  // Code HTTP, ou null pour une route dynamique sans exemple, ou une redirection (statut 3xx).
+  statut: number | null;
+  trouvailles: Trouvaille[];
+  detailsTechniques: boolean;
+  note?: string;
+}
+export interface Verdict { echecs: string[]; toleres: string[]; propres: string[] }
+
+const violation = (m: Mesure) => m.trouvailles.length > 0 || m.detailsTechniques;
+
+export function juger(mesures: readonly Mesure[], enAttente: ReadonlySet<string>): Verdict {
+  const v: Verdict = { echecs: [], toleres: [], propres: [] };
+  for (const m of mesures) {
+    const attendue = enAttente.has(m.nom);
+    const mots = new Set(m.trouvailles.map((t) => t.mot.toLowerCase()));
+    const detail = `${mots.size} mot${mots.size > 1 ? 's' : ''} interdit${mots.size > 1 ? 's' : ''}${m.detailsTechniques ? ', « Détails techniques » présent' : ''}`;
+    if (m.nom !== COQUILLE && m.statut !== 200) {
+      // Route non chargée : absente (404), redirigée (la session ne passe pas) ou sans exemple. Tolérée seulement en attente.
+      (attendue ? v.toleres : v.echecs).push(`${m.nom} : ${m.note ?? `statut ${m.statut}`}${attendue ? ' (en attente)' : ''}`);
+      continue;
+    }
+    if (violation(m)) (attendue ? v.toleres : v.echecs).push(`${m.nom} : ${detail}${attendue ? ' (en attente)' : ''}`);
+    else if (attendue) v.echecs.push(`${m.nom} : propre, à retirer de la liste « en attente »`);
+    else v.propres.push(m.nom);
+  }
+  return v;
+}
+
+// --- Réseau ---
+
+export interface Options { exemples: Map<string, string>; base: string; cookie: string; enAttente: Set<string>; sansAttente: boolean; seulement: string[] | null; fichier: string | null }
+
+const valeur = (argv: string[], nom: string): string | undefined => { const i = argv.indexOf(nom); return i >= 0 ? argv[i + 1] : undefined; };
+
+function lireOptions(argv: string[], env: NodeJS.ProcessEnv): Options {
+  const val = (nom: string) => valeur(argv, nom);
+    const sansAttente = argv.includes('--sans-attente');
+  const fichier = val('--fichier') ?? null;
+  const base = (val('--base') ?? env.VERIF_BASE ?? '').replace(/\/$/, '');
+  if (fichier === null && base === '') usage('--base requis (ex. http://127.0.0.1:3193)');
+  const exemples = new Map<string, string>();
+  argv.forEach((a, i) => {
+    if (a !== '--exemple') return;
+    const [nom, chemin] = (argv[i + 1] ?? '').split('=');
+    if (nom === undefined || chemin === undefined || !chemin.startsWith('/')) usage('--exemple attend « /route/[id]=/route/123 »');
+    exemples.set(nom, chemin);
+  });
+  return {
+    exemples, base, cookie: val('--cookie') ?? env.VERIF_COOKIE ?? '', sansAttente, fichier,
+    enAttente: new Set(sansAttente ? [] : EN_ATTENTE), seulement: val('--seulement')?.split(',').map((s) => s.trim()) ?? null,
+  };
+}
+function usage(message: string): never {
+  console.error(`verifier-mots-equipe : ${message}`);
+  process.exit(2);
+}
+
+// Cookie de session d'un compte de l'équipe, forgé avec le secret de l'environnement (jamais lu dans un fichier, jamais affiché).
+async function cookieDe(adresse: string, env: NodeJS.ProcessEnv, nom: string): Promise<string> {
+  if (!env.AUTH_SECRET) usage('AUTH_SECRET absent de l\'environnement : donnez --cookie ou VERIF_COOKIE');
+  const exiger = createRequire(new URL('../application/', import.meta.url));
+  const { encode } = exiger('next-auth/jwt') as { encode: (p: { token: object; secret: string; salt: string; maxAge: number }) => Promise<string> };
+  const jeton = await encode({ token: { email: adresse, name: 'essai', sub: adresse }, secret: env.AUTH_SECRET, salt: nom, maxAge: 3600 });
+  return `${nom}=${jeton}`;
+}
+
+async function charger(base: string, chemin: string, cookie: string): Promise<{ statut: number; html: string }> {
+  const r = await fetch(base + chemin, { headers: { cookie }, redirect: 'manual' });
+  return { statut: r.status, html: r.status === 200 ? await r.text() : '' };
+}
+
+export async function verifier(o: Options): Promise<{ mesures: Mesure[]; verdict: Verdict }> {
+  const mesures: Mesure[] = [];
+  const coquille: Trouvaille[] = [];
+  let coquilleDetails = false;
+  let coquilleLue = false;
+  const liens: string[] = [];
+  const vus = new Set<string>();
+  const routes = ROUTES.filter((r) => o.seulement === null || o.seulement.includes(r.nom));
+  // Les routes fixes d'abord : leurs liens donnent les exemples des routes dynamiques.
+  for (const r of [...routes.filter((x) => !x.lien), ...routes.filter((x) => x.lien)]) {
+    let chemin = r.nom;
+    if (r.lien) {
+      const lien = o.exemples.get(r.nom) ?? liens.find((l) => r.lien!.test(l));
+      if (lien === undefined) { mesures.push({ nom: r.nom, statut: null, trouvailles: [], detailsTechniques: false, note: 'aucun exemple trouvé dans les pages chargées' }); continue; }
+      chemin = lien;
+    }
+    const { statut, html } = await charger(o.base, chemin, o.cookie);
+    if (statut !== 200) { mesures.push({ nom: r.nom, statut, trouvailles: [], detailsTechniques: false, note: statut >= 300 && statut < 400 ? 'redirigée (session refusée ?)' : undefined }); continue; }
+    const e = extraire(html);
+    if (!e.contenu) { mesures.push({ nom: r.nom, statut: null, trouvailles: [], detailsTechniques: false, note: 'pas de main#contenu : ce n\'est pas une page de l\'application' }); continue; }
+    for (const l of e.liens) if (!vus.has(l)) { vus.add(l); liens.push(l); }
+    const page = chercher(e, 'page');
+    mesures.push({ nom: r.nom, statut, trouvailles: page.trouvailles, detailsTechniques: page.detailsTechniques });
+    const c = chercher(e, 'coquille');
+    coquilleLue = true;
+    coquilleDetails ||= c.detailsTechniques;
+    for (const t of c.trouvailles) if (!coquille.some((x) => x.source === t.source && x.extrait === t.extrait && x.mot === t.mot)) coquille.push(t);
+  }
+  if (coquilleLue) mesures.unshift({ nom: COQUILLE, statut: 200, trouvailles: coquille, detailsTechniques: coquilleDetails });
+  return { mesures, verdict: juger(mesures, o.enAttente) };
+}
+
+// --- Rapport ---
+
+export function rapport(mesures: readonly Mesure[]): string[] {
+  const lignes: string[] = [];
+  for (const m of mesures) {
+    if (m.statut !== 200 && m.nom !== COQUILLE) { lignes.push(`  ${m.nom} : NON LUE (${m.note ?? `statut ${m.statut}`})`); continue; }
+    if (m.trouvailles.length === 0 && !m.detailsTechniques) { lignes.push(`  ${m.nom} : aucun mot interdit`); continue; }
+    lignes.push(`  ${m.nom} : ${m.trouvailles.length} occurrence${m.trouvailles.length > 1 ? 's' : ''}${m.detailsTechniques ? ', bloc « Détails techniques » présent' : ''}`);
+    const parMot = new Map<string, { n: number; exemple: Trouvaille }>();
+    for (const t of m.trouvailles) {
+      const cle = `${t.source}\u0000${t.mot.toLowerCase()}`;
+      const p = parMot.get(cle);
+      if (p) p.n += 1; else parMot.set(cle, { n: 1, exemple: t });
+    }
+    for (const { n, exemple } of parMot.values()) lignes.push(`      ${exemple.source} « ${exemple.mot} » x${n} : …${exemple.extrait}…`);
+  }
+  return lignes;
+}
+
+async function principal(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const o = lireOptions(argv, process.env);
+  let mesures: Mesure[];
+  let verdict: Verdict;
+  if (o.fichier !== null) {
+    const e = extraire(readFileSync(o.fichier, 'utf8'));
+    const c = chercher(e, 'coquille');
+    const p = chercher(e, 'page');
+    mesures = [
+      { nom: COQUILLE, statut: 200, trouvailles: c.trouvailles, detailsTechniques: c.detailsTechniques },
+      { nom: o.fichier, statut: e.contenu ? 200 : null, trouvailles: p.trouvailles, detailsTechniques: p.detailsTechniques, note: 'pas de main#contenu' },
+    ];
+    verdict = juger(mesures, o.enAttente);
+  } else {
+    const adresse = valeur(argv, '--adresse');
+    if (o.cookie === '') {
+      if (adresse === undefined) usage('--adresse (et AUTH_SECRET), ou --cookie, requis');
+      o.cookie = await cookieDe(adresse, process.env, valeur(argv, '--cookie-nom') ?? 'authjs.session-token');
+    }
+    ({ mesures, verdict } = await verifier(o));
+  }
+  console.log(`Mots de l'équipe${o.sansAttente ? ' (sans liste « en attente »)' : ''} :`);
+  for (const l of rapport(mesures)) console.log(l);
+  console.log(`\npropres : ${verdict.propres.length} · en attente (toléré) : ${verdict.toleres.length} · échecs : ${verdict.echecs.length}`);
+  for (const e of verdict.echecs) console.log(`ÉCHEC ${e}`);
+  process.exit(verdict.echecs.length > 0 ? 1 : 0);
+}
+
+if (import.meta.main) await principal();
