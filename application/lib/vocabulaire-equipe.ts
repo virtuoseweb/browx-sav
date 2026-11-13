@@ -1,0 +1,483 @@
+// Vocabulaire de l'équipe Brow.X (Myriam, Cindy) : le dictionnaire du §4 de docs/ux-equipe.md en données, indexé par les mêmes clés que les
+// tables de lib/libelles.ts (qui reste le vocabulaire de l'administration, non modifié). Une seule source pour les pages, les refus et les
+// notifications destinés à l'équipe ; lib/vocabulaire-equipe.spec.ts vérifie que chaque clé de libelles.ts a son mot d'équipe ou est réservée à
+// l'administration, et que aucun mot ne contient un mot interdit (lib/mots-equipe.ts).
+//
+// Règles d'écriture : un mot par idée ; une action garde son nom du bouton à la notification ; les états disent ce que vit la cliente ; les
+// refus disent ce qui s'est passé et quoi faire. Les clientes sont au féminin, l'équipier vouvoie.
+//
+// `null` : réservé à l'administration, jamais rendu à l'équipe (Détails techniques, Espace Simon). Ce n'est pas un oubli : le test de
+// couverture exige que chaque clé soit présente, avec un mot ou avec `null`.
+//
+// Lot U0 : aucun import exécutable (le module sera importé par des composants client, un import de store/ tirerait la base dans le bundle).
+// Un lot suivant qui découvre une clé manquante l'ajoute EN FIN DE FICHIER seulement, comme pour lib/libelles.ts pendant L14 et L16.
+import type { Intention, Route } from '../../core/route/types.ts';
+import type { ETATS_FIL, StatutBrouillon, StatutEnvoi, StatutEnvoiManuel, StatutPassage, StatutTicket, TypeAlerte, TypeCampagne, StatutCampagne, ModePassage } from '../../store/schema.ts';
+import type { CodeRefus as CodeRefusReglage, CodeRefusMain } from '../../store/reglages.ts';
+import type { CodeRefusModele } from '../../store/modeles.ts';
+import type { CodeRefusTraitement } from '../../store/traitement.ts';
+import type { CodeRefusManuel } from './envoi-manuel.ts';
+
+export type Mot = string | null;
+export type EtatDemande = (typeof ETATS_FIL)[number];
+
+// --- Navigation, recherche, boutons (§2, §4) ---
+
+export const NAVIGATION = {
+  aujourdhui: 'Aujourd’hui',
+  demandes: 'Demandes',
+  clientes: 'Clientes',
+  chiffres: 'Mes chiffres',
+  emails: 'E-mails clientes',
+  reglages: 'Réglages',
+  reponsesTypes: 'Réponses types',
+} as const;
+
+export const RECHERCHE_INDICATIF = 'Nom, e-mail ou n° de commande';
+
+export const BOUTONS = {
+  envoyer: 'Envoyer',
+  lireEtRepondre: 'Lire et répondre',
+  jeMenOccupe: 'Je m’en occupe',
+  serviceReprend: 'Le service peut reprendre',
+  regle: 'C’est réglé',
+  pasRegle: 'Pas réglé',
+  debloquer: 'Débloquer',
+  mettreEnPause: 'Mettre en pause',
+  annuler: 'Annuler',
+  voirSaDemande: 'Voir sa demande en cours',
+  preparerEmail: 'Préparer un e-mail',
+} as const;
+
+// --- Phrases fixes (§3, §4) ---
+
+export const PHRASES = {
+  vide: 'Rien ne vous attend. Je vous préviens ici dès qu’une cliente a besoin de vous.',
+  signature: 'Votre signature est ajoutée.',
+  tournee: 'Il partira avec la tournée de 11 h ou de 16 h.',
+  envoiNonConfirme: 'Envoi non confirmé : vérifiez dans Gmail',
+  reponseReportee: 'Réponse reportée à la tournée suivante',
+  messagePasCompris: 'Message pas compris, à lire',
+  questionALaCliente: 'Question posée à la cliente',
+  clienteSansCompte: 'Cliente sans compte Shopify',
+  futurlogAbsent: 'Pas encore de nouvelle de Futurlog',
+  decisionDuService: 'Ce que le service a fait',
+  shopifyIndisponible: 'Shopify ne répond pas. Réessayez dans une minute.',
+  reconnexion: 'Reconnectez-vous.',
+  ignores: 'Ignorés (publicité, robots)',
+  // Repli quand un motif réservé à l'administration remonte jusqu'à une page de l'équipe : jamais le code, jamais un libellé deviné.
+  motifALire: 'Demande à lire',
+  mainPrise: 'Vous avez la main : je n’écris plus à cette cliente. Ses prochains messages arrivent dans « À vous de répondre ».',
+  mainRendue: 'Le service peut reprendre : je décide de nouveau de ses prochains messages.',
+} as const;
+
+// Phrase d'état de la barre du haut et de l'accueil (§2, table de vérité). U1 choisit la ligne d'après les réglages lus ; ces textes sont la
+// donnée. `{sujets}` : U1 cite les sujets d'après les modes lus (aujourd'hui un seul sujet répond seul : le suivi de colis).
+export const PHRASES_ETAT = {
+  pause: {
+    courte: 'En pause, rien ne part',
+    longue: 'Le service est en pause : rien ne part, ni mes réponses ni les vôtres. Seul Simon peut le relancer.',
+  },
+  observeDepartImmediat: {
+    courte: 'Je trie, vos réponses partent',
+    longue: 'Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent dans quelques minutes.',
+  },
+  observeDepartTournee: {
+    courte: 'Je trie, vos réponses partent',
+    longue: 'Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent avec la tournée de 11 h ou de 16 h.',
+  },
+  observeEnvoiCoupe: {
+    courte: 'Je trie, rien ne part',
+    longue: 'Je lis et je trie vos e-mails. Rien ne part pour l’instant, ni de moi ni de vous. Simon peut ouvrir vos envois.',
+  },
+  prepare: {
+    courte: 'Je prépare, vous validez',
+    longue: 'Je prépare des réponses en brouillon dans Gmail : vous les relisez et vous les envoyez.',
+  },
+  repondSeule: {
+    courte: 'Je réponds aux demandes simples',
+    longue: 'Je réponds seule au suivi de colis. Je vous laisse les autres demandes.',
+  },
+  sujetEnPause: {
+    courte: ', un sujet en pause',
+    longue: 'Un sujet est en pause automatique après des erreurs. Simon regarde.',
+  },
+  illisible: {
+    courte: 'État inconnu, rien ne part',
+    longue: 'Je n’arrive pas à lire les réglages. Par prudence, considérez que rien ne part. Réessayez dans une minute.',
+  },
+} as const;
+
+// --- Sujets (pourquoi elle écrit) : liste fermée, la même partout ---
+
+export const SUJETS: Record<Intention, string> = {
+  suivi_colis: 'Suivi de colis',
+  livre_non_recu: 'Livré non reçu',
+  retractation: 'Rétractation',
+  erreur_preparation: 'Erreur de produit',
+  produit_defectueux: 'Produit défectueux',
+  annulation: 'Annulation',
+  modification: 'Modification de commande',
+  facture: 'Facture',
+  point_relais: 'Point relais',
+  autre_sav: 'Autre',
+  hors_perimetre: 'Autre',
+  sans_demande: 'Autre',
+  suivi_retour: 'Suivi d’un retour',
+};
+export const SUJET_QUESTION_AVANT_ACHAT = 'Question avant achat';
+
+// Route du routeur : le sujet de la réponse, jamais le nom de la route. Une route sans sujet (exception, aucune action) n'a pas de mot.
+export const ROUTES_EQUIPE: Record<Route, Mot> = {
+  flux_1_A2: 'Suivi de colis',
+  flux_1_C: 'Suivi de colis',
+  flux_2: 'Rétractation',
+  flux_3: 'Erreur de produit',
+  flux_4: 'Livré non reçu',
+  modele_brow_x: null,
+  exception: 'À vous de répondre',
+  aucune_action: null,
+};
+
+// Flux d'envoi (store/db.ts FLUX) : liste des sujets ; « Précision » devient « Question à la cliente ».
+export const FLUX_EQUIPE: Record<string, string> = {
+  flux_1: 'Suivi de colis',
+  flux_2: 'Rétractation',
+  flux_3: 'Erreur de produit',
+  flux_4: 'Livré non reçu',
+  precision: 'Question à la cliente',
+};
+
+// Catégories d'e-mail de la vue (store/categories.ts, CATEGORIES_VUE). Les e-mails ignorés ne s'affichent pas pour l'équipe : leur mot sert
+// seulement à les compter (« 2 publicités ignorées »).
+export const CATEGORIES_EQUIPE: Record<string, string> = {
+  spam: 'Ignoré (publicité, robots)',
+  automatique: 'Ignoré (publicité, robots)',
+  ecartes: 'Ignoré (publicité, robots)',
+  pris_equipe: 'Vous vous en occupez',
+  urgente: 'À vous de répondre',
+  exception: 'À vous de répondre',
+  prospect: 'Question avant achat',
+  sans_demande: 'Autre',
+  sav_autre: 'Autre',
+  sav_flux_1: 'Suivi de colis',
+  sav_flux_2: 'Rétractation',
+  sav_flux_3: 'Erreur de produit',
+  sav_flux_4: 'Livré non reçu',
+  sav_precision: 'Question à la cliente',
+};
+
+// --- États (ce que vit la cliente) ---
+
+// État du fil de la demande, en mots. Le regroupement en trois états du filtre de la page Demandes (§3.2) est GROUPES_DEMANDES.
+export const ETATS_DEMANDE: Record<EtatDemande, string> = {
+  NOUVEAU: 'Pas encore lu',
+  AUTO: 'Le service s’en occupe',
+  HUMAIN: 'Vous vous en occupez',
+  VALIDE_HUMAIN: 'Le service s’en occupe',
+  EN_ATTENTE_NUMERO_COMMANDE: 'N° de commande attendu',
+  EN_ATTENTE_PRECISION: 'Réponse de la cliente attendue',
+  JUSTIFICATIFS_DEMANDES: 'Justificatifs attendus',
+  ATTESTATION_ATTENDUE: 'Attestation attendue',
+  CLOS: 'Réglée',
+};
+export type GroupeDemandes = 'aVous' | 'service' | 'reglees';
+export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
+  aVous: 'À vous de répondre',
+  service: 'Le service s’en occupe',
+  reglees: 'Réglées',
+};
+// Groupe par défaut d'un état de fil seul ; une demande en exception non réglée passe en « À vous de répondre » quel que soit son état de fil.
+export const GROUPE_DE_ETAT: Record<EtatDemande, GroupeDemandes> = {
+  NOUVEAU: 'service',
+  AUTO: 'service',
+  HUMAIN: 'aVous',
+  VALIDE_HUMAIN: 'service',
+  EN_ATTENTE_NUMERO_COMMANDE: 'service',
+  EN_ATTENTE_PRECISION: 'service',
+  JUSTIFICATIFS_DEMANDES: 'service',
+  ATTESTATION_ATTENDUE: 'service',
+  CLOS: 'reglees',
+};
+
+export const OUVERTURE_EQUIPE: Record<'ouvert' | 'clos', string> = { ouvert: 'En cours', clos: 'Réglée' };
+
+// Mode d'un sujet : ce que fait le service.
+export const MODES_EQUIPE: Record<ModePassage, string> = {
+  ombre: 'J’observe',
+  brouillon: 'Je prépare, vous validez',
+  envoi: 'Je réponds seule',
+};
+
+// Envoi automatique, brouillon, réclamation Futurlog, message de l'équipe : l'équipe voit un sort en mots, pas un statut de table.
+export const STATUT_ENVOI_EQUIPE: Record<StatutEnvoi, string> = {
+  planifie: 'Réponse prévue',
+  prevu: 'Réponse en cours d’envoi',
+  envoye: 'Réponse envoyée',
+  ambigu: PHRASES.envoiNonConfirme,
+  echec: 'Réponse non envoyée',
+  annule: 'Réponse annulée',
+};
+export const STATUT_BROUILLON_EQUIPE: Record<StatutBrouillon, string> = {
+  cree: 'Brouillon prêt',
+  variable_manquante: 'Il manque une information',
+  erreur: 'Brouillon non créé',
+  supprime: 'Brouillon supprimé',
+  envoye: 'Envoyé',
+};
+export const STATUT_TICKET_EQUIPE: Record<StatutTicket, string> = {
+  prevu: 'Réclamation en cours d’envoi à Futurlog',
+  cree: 'Réclamation envoyée à Futurlog',
+  ambigu: 'Réclamation à vérifier chez Futurlog',
+  echec: 'Réclamation refusée par Futurlog',
+};
+export const STATUT_ENVOI_MANUEL_EQUIPE: Record<StatutEnvoiManuel, string> = {
+  brouillon_prevu: 'En préparation',
+  planifie: 'Envoi prévu',
+  prevu: 'En cours d’envoi',
+  envoye: 'Envoyé',
+  ambigu: PHRASES.envoiNonConfirme,
+  echec: 'Non envoyé',
+  annule: 'Annulé',
+};
+// Passages, campagnes : réservés à l'administration (Espace Simon).
+export const STATUT_PASSAGE_EQUIPE: Record<StatutPassage, Mot> = { reussi: null, echec: null, en_cours: null };
+export const TYPE_CAMPAGNE_EQUIPE: Record<TypeCampagne, Mot> = { message: null, relance: null };
+export const STATUT_CAMPAGNE_EQUIPE: Record<StatutCampagne, Mot> = { en_cours: null, terminee: null };
+// Alertes : l'équipe ne voit que les pauses de sujet (disjoncteur → « en pause automatique », fermé → « repris »).
+export const TYPE_ALERTE_EQUIPE: Record<TypeAlerte, Mot> = {
+  disjoncteur_ouvert: 'Un sujet est en pause automatique',
+  disjoncteur_ouvert_manuel: 'Un sujet est en pause',
+  disjoncteur_ferme: 'Un sujet est repris',
+  passage_manquant: null,
+  controle_en_echec: null,
+  envoi_en_attente: null,
+};
+// État d'expédition Shopify (displayFulfillmentStatus).
+export const EXPEDITION_EQUIPE: Record<string, string> = {
+  FULFILLED: 'expédiée',
+  PARTIALLY_FULFILLED: 'expédiée en partie',
+  UNFULFILLED: 'pas encore expédiée',
+  IN_PROGRESS: 'en préparation',
+  PENDING_FULFILLMENT: 'en attente d’expédition',
+  SCHEDULED: 'programmée',
+  OPEN: 'à expédier',
+  ON_HOLD: 'en attente',
+  REQUEST_DECLINED: 'expédition refusée',
+  RESTOCKED: 'remise en stock',
+};
+
+// Transporteurs : le nom en clair, jamais le code ni un lien de suivi. Sources : docs/flux-livre-non-recu.md §5 et l'exemple COLISPRIVE du §4.
+// Un code hors de la liste dit « Transporteur inconnu » : jamais le code, jamais un nom deviné (ENL_COL en est un).
+export const TRANSPORTEURS_EXACTS: Record<string, string> = { COLISPRIVE: 'Colis Privé' };
+export const TRANSPORTEURS_PREFIXES: ReadonlyArray<readonly [string, string]> = [
+  ['GLS_', 'GLS'], ['GLD_', 'GLS'], ['DPD_', 'DPD'], ['DPC_', 'DPD'], ['MRE', 'Mondial Relay'], ['CPR', 'Colis Privé'], ['UPS', 'UPS'],
+  ['CHR', 'Chronopost'], ['COL', 'Colissimo'], ['DHL', 'DHL'],
+];
+export const TRANSPORTEUR_INCONNU = 'Transporteur inconnu';
+export function transporteurEquipe(code: string | null): string {
+  if (code === null) return TRANSPORTEUR_INCONNU;
+  if (Object.hasOwn(TRANSPORTEURS_EXACTS, code)) return TRANSPORTEURS_EXACTS[code]!;
+  return TRANSPORTEURS_PREFIXES.find(([p]) => code.startsWith(p))?.[1] ?? TRANSPORTEUR_INCONNU;
+}
+
+// --- Clientes ---
+
+// Commandes Shopify trouvées pour l'expéditeur : connue, sans commande, non vérifiée (ne s'affiche pas).
+export const CLIENTE_EQUIPE: Record<'connu' | 'nouveau' | 'inconnu', Mot> = { connu: 'Cliente Brow.X', nouveau: 'Pas encore cliente', inconnu: null };
+
+export const SEGMENTS_EQUIPE: Record<string, { titre: string; definition: string }> = {
+  acheteurs: { titre: 'Toutes', definition: 'au moins une commande' },
+  fideles: { titre: 'Fidèles', definition: '3 commandes ou plus, dont une dans les 12 derniers mois' },
+  grands_comptes: { titre: 'Grands comptes', definition: 'montant dépensé au-dessus du seuil' },
+  a_risque: { titre: 'À relancer', definition: '2 commandes ou plus, la dernière il y a plus de 6 mois' },
+  nouveaux: { titre: 'Nouvelles', definition: 'première commande il y a moins de 90 jours' },
+  pros: { titre: 'Pros', definition: 'étiquette Shopify des professionnels' },
+};
+
+// Profil d'achat (statistics.rfmGroup et predictedSpendTier de Shopify), en mots. Ces valeurs viennent d'une énumération externe : une valeur
+// inconnue ne s'affiche pas (profilAchatEquipe renvoie null), jamais son code.
+export const PROFIL_ACHAT_EQUIPE: Record<string, string> = {
+  CHAMPIONS: 'Très bonne cliente',
+  LOYAL: 'Fidèle',
+  ACTIVE: 'Active',
+  NEW: 'Nouvelle',
+  PROMISING: 'Prometteuse',
+  NEEDS_ATTENTION: 'À ne pas oublier',
+  AT_RISK: 'À relancer',
+  ALMOST_LOST: 'Presque perdue',
+  PREVIOUSLY_LOYAL: 'Ancienne fidèle',
+  DORMANT: 'Sans commande depuis longtemps',
+  PROSPECTS: 'Pas encore cliente',
+};
+export const PALIER_ACHAT_EQUIPE: Record<string, string> = {
+  HIGH: 'Devrait beaucoup acheter',
+  MEDIUM: 'Devrait acheter normalement',
+  LOW: 'Devrait peu acheter',
+};
+export const profilAchatEquipe = (code: string): string | null => (Object.hasOwn(PROFIL_ACHAT_EQUIPE, code) ? PROFIL_ACHAT_EQUIPE[code]! : null);
+export const palierAchatEquipe = (code: string): string | null => (Object.hasOwn(PALIER_ACHAT_EQUIPE, code) ? PALIER_ACHAT_EQUIPE[code]! : null);
+
+// Exclusions du routeur et raisons d'écart avant routeur : les e-mails ignorés ne s'affichent pas pour l'équipe.
+export const EXCLUSIONS_EQUIPE: Record<string, string> = {
+  spam: 'Publicité ignorée',
+  reponse_automatique: 'Message automatique ignoré',
+  rebond_autre: 'Message automatique ignoré',
+  no_reply: 'Message automatique ignoré',
+  futurlog: 'Message automatique ignoré',
+  notification: 'Message automatique ignoré',
+  liste_diffusion: 'Publicité ignorée',
+};
+export const RAISONS_ECART_EQUIPE: Record<string, Mot> = { vide: null, propre_adresse: null, rebond: null, reponse_automatique: null };
+
+// --- Motifs (lib/libelles.ts, MOTIFS) : équivalents d'équipe par famille, d'après le §4 ---
+
+const PAS_COMPRIS = 'Message pas compris, à lire';
+const QUESTION = 'Question posée à la cliente';
+const REPORTEE = 'Réponse reportée à la tournée suivante';
+const FUTURLOG_SHOPIFY = 'Futurlog et Shopify ne disent pas la même chose';
+const PHOTOS = 'Photos à regarder';
+const FORMULAIRE = 'Formulaire de contact : sujet inconnu';
+const ENVOI = 'Envoi non confirmé : vérifiez dans Gmail';
+const BROUILLON_EQUIPE = 'Un brouillon attend dans Gmail pour cette cliente';
+
+export const MOTIFS_EQUIPE: Record<string, string> = {
+  // Lectures en désaccord, Classification manquante, Classification sans appui.
+  divergence_ab: PAS_COMPRIS, divergence_livre_non_recu: PAS_COMPRIS, divergence_non_joignable: PAS_COMPRIS,
+  classification_absente: PAS_COMPRIS, preuve_invalide: PAS_COMPRIS,
+  // Précision (T9), les cinq motifs de la demande de précision à la cliente.
+  precision_divergente: QUESTION, seconde_t9_interdite: QUESTION, t9_pas_premier_envoi: QUESTION, t9_reprise_impossible: QUESTION, t9_precision: QUESTION,
+  // Brouillon de suivi refusé au passage de 16 h, hors 11 h.
+  brouillon_t1_a_16h: REPORTEE, brouillon_t1_hors_11h: REPORTEE,
+  // État logistique inconnu, États incohérents.
+  state_code_inconnu: FUTURLOG_SHOPIFY, etat_incoherent_futurlog_shopify: FUTURLOG_SHOPIFY,
+  // Pièces (trois motifs).
+  texte_a_lire_pieces: PHOTOS, pieces_rattachees: PHOTOS, reponse_attendue_sans_piece: PHOTOS,
+  // Catégorie du formulaire (inconnue, incompatible).
+  categorie_inconnue: FORMULAIRE, categorie_incompatible: FORMULAIRE,
+  // Envoi incertain (confirmé ou non).
+  ecriture_confirmee_jamais_de_renvoi: ENVOI, ecriture_ambigue_jamais_de_renvoi: ENVOI,
+  sous_type_portail_en_echec: 'Le portail de retour ne marche pas',
+  reponse_hors_cadre: 'Réponse inattendue, à lire',
+  numero_faible_hors_fenetre: 'Commande ancienne',
+  // Motifs de l'exécuteur des envois (hors graphe) : un brouillon de l'équipe attend dans Gmail sur un autre fil du dossier.
+  envoi_annule_brouillon_equipe_autre_fil: BROUILLON_EQUIPE,
+  manuel_brouillon_equipe_autre_fil: BROUILLON_EQUIPE,
+};
+
+// Motifs sans équivalent d'équipe dans le §4 : réservés à l'administration, l'équipe voit `PHRASES.motifALire`. Liste explicite (le test de
+// couverture compare MOTIFS_EQUIPE et cette liste aux clés de libelles.ts) ; un lot qui écrit le texte d'un motif le déplace dans MOTIFS_EQUIPE.
+export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
+  'adresse_client_invalide', 'exclusion_reponse_automatique', 'exclusion_rebond_autre', 'exclusion_no_reply', 'exclusion_futurlog',
+  'exclusion_notification', 'exclusion_liste_diffusion', 'exclusion_spam', 'adresse_brow_x_reprise_humaine', 'fil_humain', 'fil_clos_rouvert',
+  'brouillon_caduc_deja_repondu', 'texte_masque', 'consigne_ia', 'menace', 'ecriture_non_latine', 'langue_non_confirmee', 'validation_incomplete',
+  'envoi_a_faire_a_la_main', 'dossier_deja_ticket', 'dossier_valide_f2_t5', 'etat_non_relu', 'f3_exige_statut_livre', 'dossier_valide_f3_t8',
+  'piece_jointe_inattendue', 'formule_seule_en_attente', 'formule_avec_marqueur', 'cloture_formule', 'premier_message_non_clos',
+  'sans_numero_ni_piece', 'second_numero', 'resolu_probable', 'numero_seul_ne_repond_pas', 'moins_de_3_mots', 'reponse_apres_modele',
+  'intention_inconnue', 'mixed', 'langue_non_concordante', 'manques_differents', 'manques_differents_livre_non_recu', 'veto_t9_livre_non_recu',
+  'divergence_numero_ab', 'deux_numeros', 'ecart_numero_schema_code', 'numeros_connus_multiples', 'doublon_rattache', 'relance_apres_envoi',
+  'numero_introuvable', 'precision_numero_deja_donne', 'veto_sante', 'sous_type_article_en_trop', 'sous_type_colis_vide', 'veto_t9',
+  'numero_probable_non_ancre', 'urgence_prime_sur_precision', 'sans_demande_non_close', 'sans_demande_clos', 't6_deja_envoye', 'numero_connu_base',
+  'e_mail_a_numero_absent', 'numero_absent', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
+  'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
+  'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'cas_a_aucun_modele', 'point_relais_modele_a_ecrire', 'suivi_90_ambigu',
+  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'colis_immobile_reclamation', 'preuve_transporteur_absente',
+  'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
+  'parcel_lines_inconnues', 'ecriture_futurlog_ambigue', 't1_apres_enlevement', 't1_report_jour_non_ouvre', 'retractation_retour',
+  'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',
+  'erreur_preparation_justificatifs', 'erreur_preparation_hors_90', 'colis_multiples_c8', 'commande_incomplete_r10', 'article_hors_commande',
+  'lignes_non_lues', 'livre_non_recu_verifications', 'livre_non_recu_mondial_relay', 'attestation_dpd_incomplete',
+  'a_verifier_colis_multiples_ou_code_inconnu', 'autre_commande_probable', 'etat_en_retard_possible', 'point_relais_ou_annulee', 'seconde_demande',
+  'signal_defaut', 'signal_sante', 'signal_colis_recu_sans_contenu', 'signal_evenement_transporteur', 'signal_retour_deja_poste',
+  'signal_parcours_deja_tente', 'signal_verifications_deja_faites', 'signal_autre_commande', 'veto_autoErreur', 'veto_envoiErrone', 'veto_defaut',
+  'veto_nonReception', 'veto_annulMod', 'veto_livreNonRecu', 'intention_produit_defectueux_sans_flux', 'intention_facture_sans_flux',
+  'intention_autre_sav_sans_flux', 'intention_hors_perimetre_sans_flux', 'intention_point_relais_sans_flux', 'intention_suivi_retour_sans_flux',
+  'intention_annulation_sans_flux', 'intention_modification_sans_flux',
+];
+
+// Mot d'équipe d'un motif : son équivalent, ou le repli générique pour un motif réservé ; `null` pour un code inconnu (jamais deviné).
+export function motifEquipe(motif: string): string | null {
+  if (Object.hasOwn(MOTIFS_EQUIPE, motif)) return MOTIFS_EQUIPE[motif]!;
+  return MOTIFS_RESERVES_ADMIN.includes(motif) ? PHRASES.motifALire : null;
+}
+
+// --- Refus : ce qui s'est passé et quoi faire, en une phrase ---
+
+const RECONNEXION = PHRASES.reconnexion;
+const RECHARGER = 'Rechargez la page.';
+const EN_PAUSE = 'Le service est en pause : rien ne part. Simon peut le relancer.';
+
+// Message de l'équipe (lib/envoi-manuel.ts, CodeRefusManuel). `satisfies` : un code ajouté à l'union sans mot ne compile pas.
+export const REFUS_MANUEL = {
+  texte_vide: 'Écrivez un message avant d’envoyer.',
+  texte_trop_long: 'Le message est trop long : 5 000 caractères au plus.',
+  texte_caracteres: 'Un caractère invisible s’est glissé. Retapez le texte.',
+  arret_actif: EN_PAUSE,
+  envoi_manuel_coupe: 'Vos envois ne sont pas encore ouverts. Préparez le texte, Simon les ouvrira.',
+  configuration_absente: 'L’envoi n’est pas encore branché. Prévenez Simon.',
+  dossier_inconnu: `Cette demande n’existe plus. ${RECHARGER}`,
+  fil_hors_dossier: `Cette conversation n’appartient pas à cette demande. ${RECHARGER}`,
+  dossier_sans_demandeur: 'Je ne sais pas à qui écrire : l’adresse de la cliente manque.',
+  deja_en_attente: 'Un message est déjà en attente pour cette cliente. Annulez-le d’abord.',
+  gmail_indisponible: 'Gmail ne répond pas. Réessayez dans une minute.',
+  fil_refuse: 'La cliente a écrit entre-temps. Relisez son message avant d’envoyer.',
+  brouillon_non_cree: 'Le brouillon n’a pas pu être créé, rien n’est envoyé. Réessayez.',
+  ligne_changee: `La demande a changé entre-temps. ${RECHARGER}`,
+  ligne_inconnue: `Cette demande n’existe plus. ${RECHARGER}`,
+  plus_annulable: 'Trop tard : l’envoi est déjà parti.',
+  reponse_automatique_en_attente: 'Une de mes réponses est en cours d’envoi. Attendez qu’elle soit partie.',
+  envoi_manuel_incertain: 'Un de vos messages n’est pas confirmé : vérifiez dans Gmail, puis prévenez Simon.',
+  reponse_en_cours_autre_fil: 'Une réponse est déjà en cours pour cette cliente. Attendez qu’elle soit partie.',
+  reponse_deja_partie_autre_fil: 'Une réponse est déjà partie pour cette cliente depuis son dernier message.',
+  brouillon_equipe_autre_fil: 'Un brouillon attend dans Gmail pour cette cliente. Envoyez-le ou supprimez-le d’abord.',
+} as const satisfies Record<CodeRefusManuel, string>;
+
+// Réglages (store/reglages.ts, CodeRefus).
+export const REFUS_REGLAGE = {
+  cle_inconnue: 'Ce réglage n’existe pas.',
+  valeur_invalide: 'Cette valeur n’est pas valable. Corrigez-la.',
+  reserve_admin: 'Seul Simon peut faire ce changement.',
+  confirmation_requise: 'Cochez la case de confirmation pour continuer.',
+  verification_requise: 'Cochez la vérification pour continuer.',
+  auteur_invalide: RECONNEXION,
+} as const satisfies Record<CodeRefusReglage, string>;
+
+// Prendre la main, rendre au service (store/reglages.ts, CodeRefusMain).
+export const REFUS_MAIN = {
+  fil_invalide: `Cette conversation est introuvable. ${RECHARGER}`,
+  fil_hors_dossier: `Cette conversation n’appartient pas à cette demande. ${RECHARGER}`,
+  fil_inconnu: `Cette conversation est introuvable. ${RECHARGER}`,
+  auteur_invalide: RECONNEXION,
+  pas_prise_par_equipe: 'Vous avez répondu dans Gmail : le service ne reprend pas cette conversation.',
+  reponse_en_cours: 'Une réponse est en cours. Attendez qu’elle soit partie avant de rendre la main au service.',
+} as const satisfies Record<CodeRefusMain, string>;
+
+// C'est réglé, Pas réglé (store/traitement.ts, CodeRefusTraitement). L'alerte est une page de l'administration.
+export const REFUS_TRAITEMENT_EQUIPE = {
+  auteur_invalide: RECONNEXION,
+  id_invalide: `Cette demande est introuvable. ${RECHARGER}`,
+  pas_une_exception: 'Cette demande n’attend pas de réponse de votre part.',
+  alerte_inconnue: null,
+} as const satisfies Record<CodeRefusTraitement, Mot>;
+
+// Réponses types (store/modeles.ts, CodeRefusModele).
+export const REFUS_MODELE = {
+  code_inconnu: 'Cette réponse type n’existe pas.',
+  auteur_invalide: RECONNEXION,
+  version_inconnue: `Cette réponse type a changé. ${RECHARGER}`,
+  modele_invalide: 'Le texte de cette réponse type n’est pas valable. Corrigez-le.',
+  version_changee: 'Cette réponse type a été modifiée depuis l’ouverture de la page. Rechargez, puis reprenez votre modification.',
+} as const satisfies Record<CodeRefusModele, string>;
+
+// Issue d'un geste (code court de l'URL, lib/libelles.ts ISSUE_TRAITEMENT). Les alertes sont à l'administration.
+export const ISSUE_TRAITEMENT_EQUIPE: Record<string, Mot> = {
+  'traitee=fait': 'C’est réglé.',
+  'traitee=inchange': 'C’était déjà réglé : rien à changer.',
+  'rouverte=fait': 'Pas réglé : la demande revient dans « À vous de répondre ».',
+  'rouverte=inchange': 'Rien à rouvrir : la demande n’était pas réglée.',
+  'acquittee=fait': null,
+  'acquittee=inchange': null,
+};
+
+// Refus d'un lot qui n'est pas listé ci-dessus (code ajouté plus tard, lecture d'un dossier d'administration) : phrase sans code.
+export const REFUS_INCONNU = 'Ça n’a pas marché. Réessayez dans une minute, puis prévenez Simon.';
