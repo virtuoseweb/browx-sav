@@ -164,13 +164,12 @@ historique.
 - **Messages en base, réglable dans l'application** (Simon, 2026-11-11) : texte chiffré, fil reconstruit et gardé, durée de conservation
   réglable ; ou métadonnées seules (date, sens, type, classification, n° de commande). Le passage ne lit alors dans Gmail que les messages
   nouveaux. Clé de chiffrement côté serveur, purge à l'échéance ; l'accord de traitement avec Brow.X doit couvrir ce stockage.
-- **Un client, plusieurs adresses, fait sur 60 jours (lot L7b, 2026-11-12).** Deux adresses d'un même client sont reliées par le client Shopify : la fiche
+- **Un client, plusieurs adresses (lot L7b, 2026-11-12 ; historique complet depuis le 2026-11-13).** Deux adresses d'un même client sont reliées par le client Shopify : la fiche
   `/clients/shopify/<id>` réunit l'adresse du client et celles de ses commandes, hache chacune (`hacherDemandeur`, même normalisation que le
   passage) et lit les dossiers de toutes ces empreintes en une requête. Une adresse n'est jamais gardée.
-  **Limite des 60 jours.** L'app n'a pas la portée `read_all_orders` : Shopify ne rend que les commandes des 60 derniers jours (doc
-  Admin GraphQL 2026-01, pas encore vérifié par un appel réel). Les adresses secondaires ne viennent donc que de ces commandes, et les
-  dossiers d'une ancienne adresse ne sont pas joints. La fiche signale l'écart (« N commandes hors de la fenêtre lisible de 60 jours »,
-  comparaison avec le nombre de commandes du client). Demander `read_all_orders` est une décision de Simon.
+  **Portée `read_all_orders` accordée (sonde du 2026-11-13) : l'historique complet est lisible ; la fenêtre de 60 jours reste une
+  décision de routage.** Les adresses secondaires viennent des commandes lues par la fiche (250 au plus, voir CRM business). La fiche
+  n'affiche plus d'écart de fenêtre.
 - **CRM sur les clients Shopify (lot L7b, 2026-11-12, demande de Simon).** « La fiche client Shopify tient lieu de CRM. »
   - `/clients` : les clients Shopify, du plus récemment modifié au plus ancien, 25 par page, pagination par curseur (`?apres=`, un curseur
     de date, jamais un nom). Colonnes : nom, commandes, montant dépensé, tags, dossiers SAV (ouverts / total), dernier dossier, dernière
@@ -192,6 +191,24 @@ historique.
   - Données personnelles : nom, adresses, téléphone ne vivent que le temps du rendu côté serveur (mode « métadonnées seules »), rien en
     base ni en journal. Lectures `query` seules ; portées `read_customers` et `read_orders` déjà accordées. Noms de champs de la
     documentation Admin GraphQL 2026-01, pas encore vérifiés par un appel réel.
+- **CRM business (lot L17, 2026-11-13).** Segments, tri, filtres et fiche chiffrée sur les clients Shopify, et page `/business`. Chiffres
+  lus en direct dans Shopify, rien n'est gardé en base.
+  - Segments (`SEGMENTS`, libellés dans `application/lib/libelles.ts`) : **Acheteurs** (au moins une commande) ; **Fidèles** (3 commandes
+    ou plus au total, dont une dans les 12 derniers mois) ; **Grands comptes** (montant dépensé de 1 000 € ou plus, `SEUIL_GRAND_COMPTE`) ;
+    **À risque** (2 commandes ou plus, aucune depuis 180 jours) ; **Nouveaux** (première commande il y a moins de 90 jours) ; **Pros**
+    (étiquette Shopify `pro`, constante `ETIQUETTE_PRO`).
+  - Mesure du 2026-11-13 sur les vraies données : Shopify accepte toutes les conditions de segment. Compteurs affichés : acheteurs
+    10 073, fidèles 1 177, grands comptes 88, à risque 829, nouveaux 2 654. Le segment Pros vaut 0 : le nom de l'étiquette Shopify des
+    professionnels est à confirmer par Brow.X.
+  - Liste : onglets par segment, compteur exact, tri par clic sur l'en-tête, filtres en haut. Sur téléphone, l'en-tête est masqué : pas de tri.
+  - Fiche (`/clients/shopify/<id>`, bloc Activité) : nombre de commandes, montant dépensé, panier moyen réel, cadence entre commandes
+    ((dernière − première) ÷ (n − 1)), jours depuis la dernière commande, taux de SAV (dossiers ÷ commandes, en %). Elle lit 250 commandes
+    au plus ; au-delà, la mention « partiel » s'affiche.
+  - Page `/business` : cartes des segments, ventes des 30 derniers jours (CA : total TTC des commandes non annulées), deux tops 10 (par
+    montant dépensé, par nombre de commandes).
+  - Limites : le tri par date de création n'a pas été sondé (lot L17) ; une condition refusée affiche « ? » pour ce seul segment.
+    « Fidèles » compte 3 commandes au total, dont une dans les 12 derniers mois, et non 3 commandes sur 12 mois. Le panier de la liste
+    est un proxy (montant dépensé ÷ commandes), celui de la fiche est réel. Le seuil de 1 000 € est à confirmer par Simon.
 - **Actions CRM** (Simon, 2026-11-11) : envoyer depuis l'application un message manuel hors flux (écrit par un membre de l'équipe, jamais
   par l'IA) ; lancer un flux à la demande. Chaque action est journalisée (qui, quand, quoi).
   - **Envoi manuel, fait (lot L6, 2026-11-12, décision de Simon : « par le prochain passage »).** Le formulaire « Répondre » de la page
@@ -227,11 +244,17 @@ historique.
     nouveau message est le contrôle de l'application (une ligne passe de `prevu`, couvert par l'index, à `ambigu`, lu par le contrôle).
     **Jamais deux réponses dans un même dossier** (lot L12, revue finale du 2026-11-12) : les contrôles ci-dessous valent pour le fil ET pour
     ses fils frères, c'est-à-dire les autres fils du MÊME dossier (`dossiers_fils`, jamais l'empreinte du demandeur : deux commandes font deux
-    dossiers, donc deux réponses permises). Un envoi en cours (automatique `planifie`, `prevu`, `ambigu` ; ligne manuelle en attente ou `ambigu` ;
-    ticket F1 `prevu` ou `ambigu`) ou parti après le message de la cliente sur un fil frère bloque le message manuel
-    (`reponse_en_cours_autre_fil`, `reponse_deja_partie_autre_fil`), la cible d'une campagne et la relance du flux ; au passage, `executerUn`
+    dossiers, donc deux réponses permises). Un envoi en cours (automatique `planifie`, `prevu`, `ambigu` ; ligne manuelle en attente ou `ambigu`) ou parti après le message de la cliente sur un fil frère bloque le message manuel
+    (`reponse_en_cours_autre_fil`, `reponse_deja_partie_autre_fil`), la cible d'une campagne et la relance du flux. Depuis le lot L14
+    (2026-11-13), un ticket F1 `prevu` ou `ambigu` ne bloque que la relance (mention gardée), pas le message manuel ; au passage, `executerUn`
     annule l'automatique avec exception, et le geste humain l'emporte sur un automatique encore planifié (`executerUnManuel` ne refuse que si
     l'autre réponse est peut-être partie). Preuve : `jobs/jamais-deux-reponses.test.ts` (sondes de la revue, vrais dépôts sur base jetable).
+    **Fils frères, lecture et levée (lot L14, 2026-11-13).** La règle du fil s'applique à chaque fil frère, en base et dans Gmail, sur
+    l'union des dossiers. Un fil frère supprimé dans Gmail (404) est compté ; il ne bloque ni l'application ni le passage. Une panne de
+    Gmail, si (`gmail_indisponible`). `envoye_le` est l'heure réelle de l'envoi. La levée par l'administration s'applique aussi à un
+    envoi automatique `ambigu`. Limites : tickets F1 sans lien symétrique entre fils frères ; relecture Gmail en 1 + N lectures, sans
+    plafond ; un envoi `ambigu` sans `dossier_id` ne se lève pas (documenté) ; une réponse tapée dans Gmail sur un fil sans ligne en base
+    n'apparaît pas dans le dossier de ce fil.
     **Jamais deux réponses à la même cliente, sur un fil** (relecture du lot) : l'application refuse (`reponse_automatique_en_attente`) un message sur
     un fil qui a un envoi automatique planifié, prévu ou d'issue inconnue ; le contrôle du fil (application et passage) refuse aussi quand un
     de NOS envois, automatiques compris, est parti après le message de la cliente (`reponse_deja_partie`, annulé avec exception au passage) ;
@@ -358,6 +381,13 @@ conditions, niveaux, options et sorties à chaque étape.
   cette branche dans la vue par flux.
 - **Mesures** (base locale synthétique, `next start`) : `/canvas` 0,1 à 0,56 s, 330 Ko de HTML (charge RSC comprise) ; vue d'un flux
   84 Ko ; téléphone 390 px sans débordement, cibles de 44 px.
+- **File, catégories (lot L16, 2026-11-13).** La File classe chaque e-mail : demande SAV par flux, prospect, sans demande, spam,
+  automatique, exception, urgente, pris par l'équipe, écartés. Les compteurs suivent les filtres. Filtres : intention, exclusion, client.
+  - Écartés : rebonds, réponses automatiques, nos propres messages ; aucune réponse n'y part (`categorieDe`, `store/categories.ts`).
+    Avec cette catégorie, les filtres de décision sont ignorés ; les écartés sont triés par identifiant.
+  - Client connu : au moins une commande Shopify pour l'expéditeur dans les 60 derniers jours (`FENETRE_JOURS`). Le champ `client_connu`
+    reste vide en rejeu et pour les décisions antérieures à la migration 0017.
+  - Pris par l'équipe : l'état courant du fil.
 
 ## 4. Style visuel (Simon, 2026-11-11)
 

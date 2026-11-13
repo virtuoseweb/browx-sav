@@ -34,7 +34,7 @@ Le **Tableau de bord** répond à trois questions, chacune dans sa carte :
 - **Décisions du jour** : ce que le service a fait, flux par flux.
 
 Le menu de gauche donne le reste. Une pastille rouge sur **Exceptions** compte les urgentes, une jaune sur **Alertes** celles à acquitter. La **File** liste tous les e-mails lus, avec ce que le service
-a compris et décidé pour chacun.
+a compris et décidé pour chacun. Nouveau le 2026-11-13 : cliquez une catégorie en tête de la File pour ne voir qu'elle. Les compteurs suivent les filtres. Écartés : rebonds, réponses automatiques, nos propres messages ; aucune réponse n'y part.
 
 ## 4. Lire un dossier
 
@@ -58,10 +58,15 @@ Toutes ses commandes sont sur sa fiche client (§7).
 - **Relancer le flux** (administration) : après avoir corrigé la cause d'une exception (un modèle, un réglage), le service redécide ce fil
   tout de suite. Refusé si une réponse est déjà partie ou en cours : jamais deux réponses à la même cliente.
 - **Lever le blocage** (administration) : un message de l'équipe dont l'envoi est incertain bloque le fil. Vérifier dans Gmail, dans les
-  messages envoyés, qu'il n'est pas parti, cocher la case, puis lever. S'il est parti, ne rien faire : le service le reconnaîtra seul.
+  messages envoyés, qu'il n'est pas parti, cocher la case, puis lever. S'il est parti, ne rien faire : le service le reconnaîtra seul. Un envoi automatique dont l'issue est incertaine se lève de la même façon.
+
+Une cliente qui écrit sur plusieurs fils d'un même dossier ne reçoit qu'une réponse à la fois : une réponse en cours ou déjà partie sur
+un fil bloque les autres fils du dossier, et l'application refuse « Planifier l'envoi » ou « Relancer le flux », avec le motif affiché.
+Un ticket Futurlog en attente bloque seulement « Relancer le flux » (nouveau le 2026-11-13).
 
 Vous pouvez aussi répondre directement dans Gmail, comme avant. Le service voit votre réponse dans le fil : il ne répond plus
-automatiquement sur ce fil, et le message suivant de la cliente vous revient en exception.
+automatiquement sur ce fil, et le message suivant de la cliente vous revient en exception. Une réponse écrite ainsi n'apparaît pas
+dans la chronologie du dossier : elle reste visible dans Gmail (nouveau le 2026-11-13).
 
 ## 6. Traiter les exceptions et les alertes
 
@@ -82,6 +87,15 @@ Les pastilles du menu et la carte « À traiter » du tableau de bord ne compten
 La barre de recherche, en haut, trouve un client Shopify par nom ou e-mail, une commande par son numéro, un ticket Futurlog.
 La page **Clients** liste les clients Shopify avec leurs dossiers SAV ouverts et clos. Une fiche client réunit toutes les adresses e-mail
 d'une même cliente. La page d'une commande montre son état Shopify, son colis chez Futurlog et tous les dossiers qui la citent.
+
+Nouveau le 2026-11-13 : la page **Clients** a un onglet par segment, avec le nombre exact de clients. Cliquez un en-tête de colonne pour
+trier, et utilisez les filtres en haut de la liste. Les segments : acheteurs (au moins une commande) ; fidèles (3 commandes ou plus, dont
+une dans les 12 derniers mois) ; grands comptes (1 000 € dépensés ou plus) ; à risque (2 commandes ou plus, aucune depuis 180 jours) ;
+nouveaux (première commande il y a moins de 90 jours) ; pros (étiquette Shopify des professionnels). L'onglet Pros affiche 0 pour
+l'instant : Brow.X doit confirmer le nom de cette étiquette dans Shopify.
+La fiche d'un client montre son activité : nombre de commandes, montant dépensé, panier moyen, délai moyen entre deux commandes, taux de SAV.
+La page **Business** montre les ventes des 30 derniers jours, les segments et les dix meilleurs clients. Ses chiffres sont lus dans
+Shopify ; la prochaine commande est une estimation.
 
 ## 8. Campagnes (administration)
 
@@ -118,3 +132,5 @@ de chaque demande et combien sont passées par chaque étape ; un clic ouvre les
 - Un passage manque ou échoue : une alerte le signale ; prévenir Simon.
 - Une information affichée « indisponible » (Gmail, Shopify, Futurlog) : la source n'a pas répondu à temps, ou le message n'existe plus dans Gmail. Recharger la page ;
   rien n'est faux, l'application n'invente jamais une donnée absente.
+- Un fil supprimé dans Gmail ne bloque rien. Si Gmail ne répond pas, l'application refuse la réponse tant que Gmail ne répond pas
+  (nouveau le 2026-11-13).
