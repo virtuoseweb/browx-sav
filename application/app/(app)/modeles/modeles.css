@@ -46,3 +46,52 @@
 .md-etat .marqueur { white-space: normal; overflow-wrap: anywhere; }
 .md-version-tete > *, .md-version .code { min-width: 0; overflow-wrap: anywhere; }
 .md-version, .md-etat, .md-grille > * { min-width: 0; }
+
+/* --- Lot U7 : réponses types de l'équipe (docs/ux-equipe.md §3.8 bis). Liste par sujet, à rangées ; éditeur en texte simple, les informations
+   remplies pour chaque cliente en marqueurs gris de 4 px de rayon, non tapables. « Enregistrer » est la seule action en encre. */
+.rt-groupes { display: grid; gap: var(--e-6); max-width: 760px; }
+.rt-groupe { display: grid; gap: var(--e-3); }
+.rt-groupe-tete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.rt-groupe-tete h2 { margin: 0; }
+.rt-liste { list-style: none; margin: 0; padding: 0; background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); overflow: hidden; }
+.rt-liste li + li { border-top: 1px solid var(--hairline); }
+.rt-ligne { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-1) var(--e-4); min-height: 48px; padding: var(--e-3) var(--e-4); color: var(--ink); text-decoration: none; }
+.rt-ligne:hover { background: var(--canvas-soft-2); }
+.rt-ligne:focus-visible { outline-offset: -2px; }
+.rt-nom { font-weight: 500; }
+
+.rt-carte { max-width: 760px; padding: var(--e-6); gap: var(--e-4); }
+.rt-message { max-width: 760px; } /* même colonne que la carte : le retour ne s'étire pas sous le vide de droite */
+.rt-etat { margin-bottom: var(--e-2); }
+/* Texte réservé à l'administration : le même champ, en lecture seule (police et rythme du texte, sans poignée). */
+.rt-texte.rt-lecture { field-sizing: content; width: 100%; resize: none; font: inherit; font-size: 16px; line-height: 26px; min-height: 0; color: var(--body); background: var(--canvas-soft); border: 0; cursor: default; }
+.rt-objet { display: grid; gap: var(--e-1); padding-bottom: var(--e-4); border-bottom: 1px solid var(--hairline); }
+.rt-etiquette { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--body); }
+.rt-editeur { display: grid; gap: var(--e-3); }
+.rt-texte {
+  min-height: 320px; padding: var(--e-4); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hairline); background: var(--canvas);
+  font-size: 16px; line-height: 26px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text;
+}
+.rt-texte:hover { box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+.rt-variable {
+  display: inline; padding: 1px 6px; border-radius: var(--r-xs); background: var(--canvas-soft-2); box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--body); font-size: 14px; line-height: 20px; white-space: nowrap; cursor: default; -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.rt-aide { margin: 0; color: var(--body); }
+.rt-ajouts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.rt-ajout {
+  font: inherit; font-size: 14px; line-height: 20px; padding: var(--e-1) var(--e-2); border: 0; border-radius: var(--r-xs); cursor: pointer;
+  background: var(--canvas-soft-2); box-shadow: inset 0 0 0 1px var(--hairline); color: var(--ink);
+}
+.rt-ajout:hover { box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+.rt-case { margin-top: var(--e-1); }
+.rt-actions { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.rt-technique { margin-top: var(--e-12); padding-top: var(--e-8); border-top: 1px solid var(--hairline); }
+
+@media (max-width: 600px) {
+  .rt-carte { padding: var(--e-4); }
+  .rt-texte { min-height: 260px; }
+  .rt-ajout { min-height: 44px; }
+  .rt-actions .bouton { flex: 1 1 100%; min-height: 44px; }
+  .rt-case { min-height: 44px; align-items: center; }
+}

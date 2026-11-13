@@ -1,24 +1,42 @@
-// Réglages (docs/application.md §2, phase 6) : lecture et modification de l'interrupteur, d'envoi_actif, des alertes, du plafond, du mode
-// et du disjoncteur de chaque flux ; lancement d'un passage ; journal de qui a changé quoi. Formulaires serveur sans JavaScript : chaque
-// changement demande une case de confirmation qui nomme l'effet (vérifiée aussi côté serveur). Ce qui arrête est proposé à toute l'équipe ;
-// ce qui peut faire partir des envois, aux adresses d'administration seulement (store/reglages.ts, à trancher par Simon).
+// Réglages (docs/ux-equipe.md §3.8, lot U7 ; docs/application.md §2, phase 6 pour les réglages techniques).
+// Équipe : quatre choses seulement, en mots. Le service (phrase d'état de la barre, état par sujet, « Mettre en pause » avec sa confirmation),
+// vos envois depuis l'application (« Couper »), l'agent (« Couper », usage du jour), les réponses types (lien) et la signature (texte fixe). Ce qui
+// rouvre (relancer le service, rouvrir les envois ou l'agent) n'est pas dessiné : une phrase dit que Simon s'en charge. Les sections techniques ne
+// sont pas rendues du tout pour l'équipe. Administration : la même vue, puis, sous « Détails techniques », les réglages d'avant inchangés (interrupteur,
+// envoi réel, alertes, plafond, modes et disjoncteurs, lancement, journal), plus l'agent (ouvrir, modèle, plafonds) et l'enquête par dossier.
+// Chaque geste passe par changer (commandes-reglages.ts → changerReglage, store/reglages.ts) : le sens de sûreté et le droit admin sont jugés par le
+// magasin, la confirmation est revérifiée côté serveur. Les retours (?fait, ?refus) se disent en mots pour l'équipe (texteSurPourEquipe).
+import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { auth, autorisee } from '../../../auth.ts';
+import { count, eq, sql } from 'drizzle-orm';
+import { auth } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur } from '../../../lib/declencheur.ts';
 import { EnTete, EtatVide, Marqueur, Section, Vide, dateParis } from '../../../lib/affichage.tsx';
-import { MODE_PASSAGE, libelleFlux } from '../../../lib/libelles.ts';
+import type { EtatSujet, PhraseEtat } from '../../../lib/etat-service.ts';
+import { MODE_PASSAGE, SIGNATURE_EQUIPE, libelleFlux } from '../../../lib/libelles.ts';
 import type { Famille } from '../../../lib/affichage.tsx';
-import { FLUX } from '../../../../store/db.ts';
-import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal, roleDe } from '../../../../store/reglages.ts';
-import { libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
+import { CODES_EQUIPE } from '../../../lib/modeles.ts';
+import { texteSurPourEquipe } from '../../../lib/mots-equipe.ts';
+import { roleCourant } from '../../../lib/role.ts';
+import {
+  BOUTONS, FAIT_REGLAGE_AUTRE, FAIT_REGLAGE_EQUIPE, INCHANGE_REGLAGE, NAVIGATION, REFUS_INCONNU, REFUS_REGLAGE, REGLAGES_EQUIPE,
+} from '../../../lib/vocabulaire-equipe.ts';
+import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
+import { FLUX, reglagesEnvoiManuel } from '../../../../store/db.ts';
+import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX, comptesDuJour, jourDeParis } from '../../../../store/agent.ts';
+import type { ComptesDuJour } from '../../../../store/agent.ts';
+import { modelesEffectifs } from '../../../../store/modeles.ts';
+import { CLE_CAMPAGNE_JOURNAL, CLE_ENQUETE, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
+import { LIBELLES_AGENT, LIBELLE_ENQUETE, MODELES_AGENT, etatEnvois, libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
-import { MODES_PASSAGE } from '../../../../store/schema.ts';
+import { MODELES_AGENT_BASE, MODES_PASSAGE, agentQuestions } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
+import { lireEtatService } from './etat-lu.ts';
 import './reglages.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Réglages · SAV Brow.X' };
+export const metadata = { title: `${NAVIGATION.reglages} · SAV Brow.X` };
 
 const LIGNES_JOURNAL = 50;
 
@@ -38,6 +56,7 @@ const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
 
 // Nom de chaque réglage en clair ; la clé technique (envoi_actif, mode_flux_1…) n'apparaît qu'en infobulle (docs/design.md §7).
 const LIBELLES: Record<string, string> = {
+  ...LIBELLES_AGENT, [CLE_ENQUETE]: LIBELLE_ENQUETE,
   interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
   alertes_actives: 'Alertes par e-mail', alertes_destinataires: 'Destinataires des alertes', mode_cron: 'Mode du passage planifié',
   plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé', [CLE_RELANCE_FIL]: 'Flux relancé pour un fil',
@@ -355,27 +374,282 @@ function Message({ q }: { q: Record<string, string | string[] | undefined> }) {
   return null;
 }
 
-export default async function Reglages({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const session = await auth();
-  const adresse = session?.user?.email ?? '';
-  const role = roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN) ?? 'equipe';
-  const [r, q] = await Promise.all([reglagesAffiches(base().db), searchParams]);
-  const modeCron = r.mode_cron!.effective; // null : illisible en base
+// --- Administration : agent interrogeable (lot IA-7) et enquête par dossier (lot IA-2), réglages réservés à l'ouverture ---
+
+function NombreAgent({ r, cle, max, unite }: { r: ReglageAffiche; cle: string; max: number; unite: string }) {
+  return (
+    <form action={changer} className="rg-form" data-cle={cle}>
+      <input type="hidden" name="cle" value={cle} />
+      <label className="rg-champ">
+        <span className="caption-mono secondaire">Nouveau plafond ({unite})</span>
+        <input className="champ" type="number" name="valeur" inputMode="numeric" min={1} max={max} required defaultValue={r.effective ?? undefined} />
+      </label>
+      <Confirmer effet="le plafond de l'agent change (le baisser arrête plus tôt, le relever permet plus de questions)" />
+      <button type="submit" className="bouton bouton-secondaire">Changer le plafond</button>
+    </form>
+  );
+}
+
+function AgentTechnique({ r, role, usage }: { r: Record<string, ReglageAffiche>; role: Role; usage: UsageAgent | null }) {
+  const actif = r.agent_actif!;
+  const modele = r.agent_modele!;
+  const jetons = r.agent_jetons_jour!;
+  const plafond = jetons.effective === null ? null : Number(jetons.effective);
+  return (
+    <div className="cartes rg-cartes" data-section="agent">
+      <div className="carte" data-reglage="agent_actif">
+        <Titre cle="agent_actif" />
+        <Valeur r={actif} rendu={ouiNon('etat-envoi', 'etat-ombre', 'ouvert', 'coupé')} />
+        {actif.effective !== 'non' && <Bascule cle="agent_actif" valeur="non" bouton="Couper l'agent" arret reserve={false} role={role} effet="l'agent ne répond plus à aucune question" />}
+        {actif.effective !== 'oui' && (
+          <Bascule cle="agent_actif" valeur="oui" bouton="Ouvrir l'agent" arret={false} reserve role={role}
+            effet="l'équipe peut poser des questions à l'agent ; chaque question appelle Claude avec la clé du projet, dans les plafonds ci-contre" />
+        )}
+      </div>
+      <div className="carte" data-reglage="agent_modele">
+        <Titre cle="agent_modele" />
+        <Valeur r={modele} rendu={(v) => ({ texte: MODELES_AGENT[v] ?? v, famille: 'etat-ombre' })} />
+        <form action={changer} className="rg-form" data-cle="agent_modele">
+          <input type="hidden" name="cle" value="agent_modele" />
+          <label className="rg-champ">
+            <span className="caption-mono secondaire">Modèle</span>
+            <select className="champ" name="valeur" defaultValue={modele.effective ?? MODELES_AGENT_BASE[0]}>
+              {MODELES_AGENT_BASE.map((m) => <option key={m} value={m}>{MODELES_AGENT[m] ?? m}</option>)}
+            </select>
+          </label>
+          <Confirmer effet="les prochaines questions utilisent ce modèle (coût et qualité changent)" />
+          <button type="submit" className="bouton bouton-secondaire">Changer de modèle</button>
+        </form>
+      </div>
+      <div className="carte" data-reglage="agent_questions_jour">
+        <Titre cle="agent_questions_jour" />
+        <Valeur r={r.agent_questions_jour!} rendu={(v) => ({ texte: `${v} par personne et par jour`, famille: 'etat-ombre' })} />
+        <NombreAgent r={r.agent_questions_jour!} cle="agent_questions_jour" max={QUESTIONS_JOUR_MAX} unite="questions" />
+      </div>
+      <div className="carte" data-reglage="agent_jetons_jour">
+        <Titre cle="agent_jetons_jour" />
+        <Valeur r={jetons} rendu={(v) => ({ texte: `${new Intl.NumberFormat('fr-FR').format(Number(v))} jetons par jour`, famille: 'etat-ombre' })} />
+        {usage !== null && plafond !== null && (
+          <p className="secondaire marge-nulle" data-usage-jetons={usage.jetonsEquipe}>
+            Aujourd&apos;hui : {new Intl.NumberFormat('fr-FR').format(usage.jetonsEquipe)} jetons comptés ({Math.min(100, Math.round((usage.jetonsEquipe / plafond) * 100))} %)
+            {usage.enCours > 0 && `, dont ${usage.enCours} question${usage.enCours > 1 ? 's' : ''} en cours au forfait`}.
+          </p>
+        )}
+        <NombreAgent r={jetons} cle="agent_jetons_jour" max={JETONS_JOUR_MAX} unite="jetons" />
+      </div>
+      <div className="carte" data-reglage={CLE_ENQUETE}>
+        <Titre cle={CLE_ENQUETE} />
+        <Valeur r={r[CLE_ENQUETE]!} rendu={ouiNon('etat-envoi', 'etat-ombre', 'ouverte', 'coupée')} />
+        <p className="secondaire marge-nulle">Enquête des exceptions dans le passage (lot IA-2), en codes seulement ; coupée par défaut, aucun appel tant qu&apos;elle l&apos;est.</p>
+        {r[CLE_ENQUETE]!.effective !== 'non' && <Bascule cle={CLE_ENQUETE} valeur="non" bouton="Couper l'enquête" arret reserve role={role} effet="le passage n'enquête plus aucun dossier" />}
+        {r[CLE_ENQUETE]!.effective !== 'oui' && (
+          <Bascule cle={CLE_ENQUETE} valeur="oui" bouton="Ouvrir l'enquête" arret={false} reserve role={role}
+            effet="le passage enquête les dossiers en exception et appelle Claude avec la clé du projet" />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// --- Équipe (§3.8) ---
+
+interface UsageAgent extends ComptesDuJour { questionsEquipe: number; enCours: number }
+
+// Lu une fois par affichage, passé à la vue de l'équipe et aux détails techniques.
+async function lireUsage(adresse: string): Promise<UsageAgent | null> {
+  try {
+    const { db } = base();
+    const jour = jourDeParis(new Date());
+    const [c, [e]] = await Promise.all([
+      comptesDuJour(db, adresse, jour),
+      db.select({ n: count(), enCours: sql<number>`count(*) filter (where ${agentQuestions.issue} = 'en_cours')::int` }).from(agentQuestions).where(eq(agentQuestions.jour, jour)),
+    ]);
+    return { ...c, questionsEquipe: e?.n ?? 0, enCours: e?.enCours ?? 0 };
+  } catch {
+    return null;
+  }
+}
+
+const FAMILLE_SUJET: Record<EtatSujet, Famille> = { observe: 'etat-ombre', prepare: 'etat-brouillon', repond: 'etat-envoi', pause: 'etat-attention' };
+
+// Confirmation d'un geste qui arrête : le bouton ouvre la phrase qui nomme l'effet, puis « Oui, … » envoie (confirme=oui, revérifié par le
+// serveur). Sans JavaScript : <details>. Ouvert, le bouton devient « Annuler » et referme.
+function GesteConfirme({ cle, bouton, oui, effet, destructif }: { cle: string; bouton: string; oui: string; effet: string; destructif: boolean }) {
+  return (
+    <details className="rg-geste" data-geste={cle}>
+      <summary className={`bouton ${destructif ? 'bouton-destructif' : 'bouton-secondaire'}`}>
+        <span className="rg-geste-ferme">{bouton}</span>
+        <span className="rg-geste-ouvert">{REGLAGES_EQUIPE.annuler}</span>
+      </summary>
+      <form action={changer} className={`rg-confirmation${destructif ? ' rg-confirmation-arret' : ''}`}>
+        <input type="hidden" name="cle" value={cle} />
+        <input type="hidden" name="valeur" value={cle === 'interrupteur_arret' ? 'oui' : 'non'} />
+        <input type="hidden" name="confirme" value="oui" />
+        <p className="marge-nulle">{effet}</p>
+        <button type="submit" className={`bouton ${destructif ? 'bouton-destructif' : 'bouton-secondaire'}`}>{oui}</button>
+      </form>
+    </details>
+  );
+}
+
+// Lien de l'administration vers le geste réservé, dans les réglages techniques de la même page.
+const VersTechnique = ({ role, ancre }: { role: Role; ancre: string }) =>
+  role === 'admin' ? <Link className="rg-lien" href={`#${ancre}`}>{REGLAGES_EQUIPE.versTechnique}</Link> : null;
+
+// Le service : la phrase de la barre, l'état par sujet, puis « Mettre en pause ». En pause, la phrase longue dit déjà tout (« Seul Simon peut le
+// relancer ») : rien d'autre en pied, sauf, pour l'administration, le lien vers le geste réservé.
+function LeService({ p, role }: { p: PhraseEtat; role: Role }) {
+  return (
+    <section className="carte rg-service" aria-labelledby="titre-le-service" data-cas={p.cas}>
+      <h2 className="display-sm" id="titre-le-service">{REGLAGES_EQUIPE.service}</h2>
+      <div className="rg-phrase">{p.longue.map((t) => <p key={t} className="marge-nulle">{t}</p>)}</div>
+      {p.sujets.length > 0 && (
+        <ul className="rg-sujets" aria-label={REGLAGES_EQUIPE.parSujet}>
+          {p.sujets.map((x) => (
+            <li key={x.flux} data-sujet={x.flux} data-etat={x.etat}>
+              <span>{x.sujet}</span>
+              <Marqueur famille={FAMILLE_SUJET[x.etat]}>{x.texte}</Marqueur>
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.arretActif
+        ? role === 'admin' && <div className="rg-pied"><VersTechnique role={role} ancre="titre-service" /></div>
+        : <div className="rg-pied"><GesteConfirme cle="interrupteur_arret" bouton={BOUTONS.mettreEnPause} oui={REGLAGES_EQUIPE.ouiPause} effet={REGLAGES_EQUIPE.confirmerPause} destructif /></div>}
+    </section>
+  );
+}
+
+// Une rangée de la liste : ce que c'est, son état en mots, puis un geste au plus.
+function Rangee({ id, titre, etat, children, geste }: { id: string; titre: string; etat?: ReactNode; children?: ReactNode; geste?: ReactNode }) {
+  return (
+    <li className="rg-rangee" data-rangee={id}>
+      <div className="rg-rangee-texte">
+        <div className="rg-rangee-tete">
+          <h3 className="rg-rangee-titre" id={`rangee-${id}`}>{titre}</h3>
+          {etat}
+        </div>
+        {children}
+      </div>
+      {geste !== undefined && geste !== null && <div className="rg-rangee-geste">{geste}</div>}
+    </li>
+  );
+}
+
+const ENVOIS: Record<'ouverts' | 'coupes' | 'pause', { marque: string; famille: Famille; phrase: string }> = {
+  ouverts: { marque: REGLAGES_EQUIPE.ouverts, famille: 'etat-envoi', phrase: REGLAGES_EQUIPE.envoisOuvertsPhrase },
+  coupes: { marque: REGLAGES_EQUIPE.coupes, famille: 'etat-ombre', phrase: REGLAGES_EQUIPE.envoisCoupesPhrase },
+  pause: { marque: REGLAGES_EQUIPE.enPause, famille: 'etat-echec', phrase: REGLAGES_EQUIPE.envoisPausePhrase },
+};
+
+async function VueEquipe({ r, role, usage }: { r: Record<string, ReglageAffiche>; role: Role; usage: UsageAgent | null }) {
+  const manuel = r.envoi_manuel_actif!.effective;
+  const agent = r.agent_actif!.effective;
+  const plafondQuestions = r.agent_questions_jour!.effective;
+  const [p, modeles] = await Promise.all([lireEtatService(), modelesEffectifs(base().db, DOSSIER_MODELES_APP).catch(() => null)]);
+  // Une seule source : la rangée des envois suit la phrase du service (en pause, rien ne part, même envois ouverts).
+  const envois = etatEnvois(p, manuel);
+  const e = envois === 'illisible' ? null : ENVOIS[envois];
+  const modifies = modeles === null ? 0 : modeles.filter((m) => (CODES_EQUIPE as readonly string[]).includes(m.code) && m.version !== null).length;
   return (
     <>
-      <EnTete
-        titre="Réglages"
-        phrase={<>
-          Chaque changement est relu par le moteur et journalisé. Rôle : <span className="fort" data-role={role}>{role === 'admin' ? 'administration' : 'équipe'}</span>
-          {role !== 'admin' && <> : vous pouvez arrêter (interrupteur, envoi, alertes, mode ombre, disjoncteur ouvert, plafond plus bas), lancer un passage, relancer un fil et prendre la main ; lever l&apos;arrêt, activer l&apos;envoi et ouvrir un mode restent à l&apos;administration.</>}
-        </>}
-      />
-      <Message q={q} />
-      <Section titre="Service" id="titre-service"><Interrupteurs r={r} role={role} /></Section>
-      <Section titre="Passage planifié" id="titre-planifie"><PassagePlanifie r={r.mode_cron!} role={role} /></Section>
-      <Section titre="Flux" id="titre-flux"><Flux r={r} role={role} /></Section>
-      <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement modeCron={modeCron} /></Section>
-      <Section titre="Journal" id="titre-journal"><Journal /></Section>
+      <LeService p={p} role={role} />
+      <ul className="carte rg-liste" aria-label={NAVIGATION.reglages}>
+        <Rangee
+          id="envois" titre={REGLAGES_EQUIPE.envois}
+          etat={e === null ? undefined : <Marqueur famille={e.famille}>{e.marque}</Marqueur>}
+          geste={manuel === 'oui'
+            ? <GesteConfirme cle="envoi_manuel_actif" bouton={REGLAGES_EQUIPE.couper} oui={REGLAGES_EQUIPE.ouiCouper} effet={REGLAGES_EQUIPE.confirmerCouperEnvois} destructif={false} />
+            : <VersTechnique role={role} ancre="titre-service" />}
+        >
+          <p className="marge-nulle secondaire" data-envois={envois}>{e === null ? REGLAGES_EQUIPE.illisible : e.phrase}</p>
+        </Rangee>
+        <Rangee
+          id="agent" titre={REGLAGES_EQUIPE.agent}
+          etat={agent === null ? undefined : <Marqueur famille={agent === 'oui' ? 'etat-envoi' : 'etat-ombre'}>{agent === 'oui' ? REGLAGES_EQUIPE.agentOuvert : REGLAGES_EQUIPE.agentCoupe}</Marqueur>}
+          geste={agent === 'oui'
+            ? <GesteConfirme cle="agent_actif" bouton={REGLAGES_EQUIPE.couper} oui={REGLAGES_EQUIPE.ouiCouper} effet={REGLAGES_EQUIPE.confirmerCouperAgent} destructif={false} />
+            : <VersTechnique role={role} ancre="titre-agent" />}
+        >
+          <p className="marge-nulle secondaire">{agent === null ? REGLAGES_EQUIPE.agentIllisible : agent === 'oui' ? REGLAGES_EQUIPE.agentOuvertPhrase : REGLAGES_EQUIPE.agentCoupePhrase}</p>
+          {usage === null
+            ? <p className="marge-nulle secondaire">{REGLAGES_EQUIPE.usageIllisible}</p>
+            : (
+              <p className="marge-nulle rg-usage" data-usage={`${usage.questionsPersonne}/${plafondQuestions ?? '?'}/${usage.questionsEquipe}`}>
+                <span className="fort">{REGLAGES_EQUIPE.usageTitre}.</span>{' '}
+                {plafondQuestions !== null && `${REGLAGES_EQUIPE.usagePersonne(usage.questionsPersonne, Number(plafondQuestions))} `}
+                {REGLAGES_EQUIPE.usageEquipe(usage.questionsEquipe)}
+              </p>
+            )}
+        </Rangee>
+        <Rangee
+          id="reponses" titre={REGLAGES_EQUIPE.reponsesTypes}
+          geste={<Link className="bouton bouton-secondaire" href="/modeles" aria-describedby="rangee-reponses">{REGLAGES_EQUIPE.lesVoir}</Link>}
+        >
+          <p className="marge-nulle secondaire">{REGLAGES_EQUIPE.textes(CODES_EQUIPE.length, modifies)}</p>
+        </Rangee>
+        <Rangee id="signature" titre={REGLAGES_EQUIPE.signature}>
+          <p className="marge-nulle rg-signature">{SIGNATURE_EQUIPE}</p>
+          <p className="marge-nulle secondaire">{REGLAGES_EQUIPE.signaturePhrase}</p>
+        </Rangee>
+      </ul>
+    </>
+  );
+}
+
+// Retour d'un geste en mots d'équipe (le nom du bouton garde son effet) ; tout texte passe la garde des mots, repli sans code.
+function MessageEquipe({ q }: { q: Record<string, string | string[] | undefined> }) {
+  const un = (k: string): string | null => (typeof q[k] === 'string' ? q[k] : null);
+  const [refus, fait, inchange] = [un('refus'), un('fait'), un('inchange')];
+  if (refus !== null) {
+    const t = Object.hasOwn(REFUS_REGLAGE, refus) ? REFUS_REGLAGE[refus as keyof typeof REFUS_REGLAGE] : REFUS_INCONNU;
+    return <p className="rg-message etat-echec" role="alert" data-refus={refus}>{texteSurPourEquipe(t, REFUS_INCONNU)}</p>;
+  }
+  if (fait !== null) {
+    const t = Object.hasOwn(FAIT_REGLAGE_EQUIPE, fait) ? FAIT_REGLAGE_EQUIPE[fait]! : FAIT_REGLAGE_AUTRE;
+    return <p className="rg-message etat-envoi" role="status" data-fait={fait}>{texteSurPourEquipe(t, FAIT_REGLAGE_AUTRE)}</p>;
+  }
+  if (inchange !== null) return <p className="rg-message etat-ombre" role="status">{INCHANGE_REGLAGE}</p>;
+  return null;
+}
+
+export default async function Reglages({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [session, role] = await Promise.all([auth(), roleCourant()]);
+  const adresse = session?.user?.email ?? '';
+  const [r, q] = await Promise.all([reglagesAffiches(base().db), searchParams]);
+  if (role !== 'admin') {
+    return (
+      <div className="rg-equipe">
+        <EnTete titre={NAVIGATION.reglages} />
+        <MessageEquipe q={q} />
+        <VueEquipe r={r} role="equipe" usage={await lireUsage(adresse)} />
+      </div>
+    );
+  }
+  const modeCron = r.mode_cron!.effective; // null : illisible en base
+  const usage = await lireUsage(adresse);
+  return (
+    <>
+      <div className="rg-equipe">
+        <EnTete titre={NAVIGATION.reglages} />
+        <Message q={q} />
+        <VueEquipe r={r} role="admin" usage={usage} />
+      </div>
+      <section className="section rg-technique" aria-labelledby="titre-details-techniques">
+        <div className="rg-technique-tete">
+          <h2 className="display-md" id="titre-details-techniques">Détails techniques</h2>
+          <p className="secondaire marge-nulle">
+            Chaque changement est relu par le moteur et journalisé. Rôle : <span className="fort" data-role={role}>administration</span>. L&apos;équipe ne voit pas
+            cette partie : elle peut arrêter (pause, envoi, agent), jamais rouvrir.
+          </p>
+        </div>
+        <Section titre="Service" id="titre-service"><Interrupteurs r={r} role={role} /></Section>
+        <Section titre="Agent IA" id="titre-agent"><AgentTechnique r={r} role={role} usage={usage} /></Section>
+        <Section titre="Passage planifié" id="titre-planifie"><PassagePlanifie r={r.mode_cron!} role={role} /></Section>
+        <Section titre="Flux" id="titre-flux"><Flux r={r} role={role} /></Section>
+        <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement modeCron={modeCron} /></Section>
+        <Section titre="Journal" id="titre-journal"><Journal /></Section>
+      </section>
     </>
   );
 }

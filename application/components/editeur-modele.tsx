@@ -1,9 +1,13 @@
 'use client';
 // Éditeur d'un modèle (page /modeles/[code]) : texte du .md entier, aperçu rendu par le serveur sur des variables d'exemple fictives
 // (parseur du moteur, rien n'est écrit), enregistrement en nouvelle version active après confirmation. Aucune aide à la rédaction.
-import { startTransition, useActionState, useState } from 'react';
-import { apercu, enregistrer } from '../app/(app)/modeles/commandes-modeles.ts';
-import type { EtatApercu } from '../app/(app)/modeles/commandes-modeles.ts';
+import { startTransition, useActionState, useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { apercu, enregistrer, enregistrerTexte } from '../app/(app)/modeles/commandes-modeles.ts';
+import type { EtatApercu, EtatTexte } from '../app/(app)/modeles/commandes-modeles.ts';
+import { controleTexte, libelleVariable, segmentsDe, signesTapes, texteDe } from '../lib/modeles.ts';
+import type { Segment } from '../lib/modeles.ts';
+import { REFUS_TEXTE_EQUIPE, REPONSES_TYPES } from '../lib/vocabulaire-equipe.ts';
 
 const VIDE: EtatApercu = { erreur: null, objet: null, corps: null, pieces: [], sansNumero: null };
 
@@ -12,7 +16,8 @@ const VIDE: EtatApercu = { erreur: null, objet: null, corps: null, pieces: [], s
 // version chargée et la saisie était perdue après « Voir l'aperçu ». Ici, l'aperçu ne soumet rien, donc ne réinitialise rien ; la case de
 // confirmation reste cochée aussi.
 // `attendue` : empreinte de la version effective au chargement ; le serveur refuse l'enregistrement si elle a changé depuis (version_changee).
-export function EditeurModele({ code, contenu, attendue }: { code: string; contenu: string; attendue: string }) {
+// `principal` : faux quand l'éditeur de l'équipe est déjà sur la page (réponses types T) : un seul bouton en encre par page.
+export function EditeurModele({ code, contenu, attendue, principal = true }: { code: string; contenu: string; attendue: string; principal?: boolean }) {
   const [etat, demanderApercu, enCours] = useActionState(apercu, VIDE);
   const [texte, setTexte] = useState(contenu);
   const voirApercu = () => {
@@ -55,7 +60,194 @@ export function EditeurModele({ code, contenu, attendue }: { code: string; conte
         <input type="checkbox" name="confirme" value="oui" required />
         <span>Je confirme : ce texte devient la version active, utilisée par les prochains brouillons et envois de ce modèle.</span>
       </label>
-      <button type="submit" className="bouton bouton-principal md-enregistrer">Enregistrer la version</button>
+      <button type="submit" className={`bouton ${principal ? 'bouton-principal' : 'bouton-secondaire'} md-enregistrer`}>Enregistrer la version</button>
     </form>
+  );
+}
+
+// --- Lot U7 : éditeur de l'équipe (docs/ux-equipe.md §3.8 bis) ---
+// Texte simple, dans une zone éditable en texte brut (contenteditable « plaintext-only » : le collage arrive sans mise en forme). Les informations
+// remplies pour chaque cliente (`{prenom}`…) sont des marqueurs non éditables : on ne les tape pas, on écrit autour, on peut en retirer ou en rajouter.
+// La zone n'est pas un enfant géré par React : son contenu initial est du HTML bâti ici (texte échappé, marqueurs) et le navigateur le modifie ; React ne
+// le réconcilie jamais (la même chaîne d'un rendu à l'autre), donc un refus rendu par l'action laisse le texte tapé en place. Annuler le recharge.
+// `data-texte-brow-x` : seul porteur de l'application (garde de lib/mots-equipe.spec.ts) ; le texte de Brow.X n'est pas le vocabulaire de l'application.
+const echapper = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const marqueur = (nom: string): string =>
+  `<span class="rt-variable" contenteditable="false" data-variable="${echapper(nom)}">${echapper(libelleVariable(nom))}</span>`;
+export const htmlDuTexte = (segments: readonly Segment[]): string => segments.map((x) => ('variable' in x ? marqueur(x.variable) : echapper(x.texte))).join('');
+
+// Lecture de la zone en segments : texte, marqueurs, retours à la ligne (« \n » du texte brut, ou <br> et blocs qu'un navigateur peut insérer).
+export function lireZone(racine: HTMLElement): Segment[] {
+  const out: Segment[] = [];
+  const texte = (t: string) => {
+    const dernier = out.at(-1);
+    if (dernier !== undefined && 'texte' in dernier) dernier.texte += t; else out.push({ texte: t });
+  };
+  const finit = () => { const d = out.at(-1); return d === undefined || ('texte' in d && d.texte.endsWith('\n')); };
+  const visiter = (n: Node) => {
+    if (n.nodeType === Node.TEXT_NODE) { texte((n as Text).data); return; }
+    if (n.nodeType !== Node.ELEMENT_NODE) return;
+    const e = n as HTMLElement;
+    if (e.dataset.variable !== undefined) { out.push({ variable: e.dataset.variable }); return; }
+    if (e.tagName === 'BR') {
+      // Le <br> final qu'un navigateur ajoute pour montrer une dernière ligne vide n'est pas un retour à la ligne de plus.
+      if (e.nextSibling === null && e.parentNode === racine && finit() && out.length > 0) return;
+      texte('\n');
+      return;
+    }
+    const bloc = e.tagName === 'DIV' || e.tagName === 'P';
+    if (bloc && !finit()) texte('\n');
+    e.childNodes.forEach(visiter);
+  };
+  racine.childNodes.forEach(visiter);
+  return out;
+}
+
+const SANS_REFUS: EtatTexte = { refus: null };
+
+// Le prénom ne va que dans la ligne « Bonjour …, » (core/modeles.ts) : « Ajouter » le pose là, et seulement s'il manque et que la ligne existe.
+// « Bonjour, » ou « Bonjour , » (marqueur retiré, l'espace reste) : la ligne qui attend le prénom.
+const BONJOUR_SANS_PRENOM = /^Bonjour[ \t\u00a0]*(,?)[ \t\u00a0]*$/m;
+const aPrenom = (texte: string) => texte.includes('{prenom}');
+
+export function EditeurTexte({ code, corps, attendue, variables, retour = null }: {
+  code: string; corps: string; attendue: string; variables: readonly string[]; retour?: string | null;
+}) {
+  const initial = useRef(htmlDuTexte(segmentsDe(corps)));
+  const zone = useRef<HTMLDivElement>(null);
+  const plage = useRef<Range | null>(null);
+  const id = useId();
+  const [refusLocal, setRefusLocal] = useState<string | null>(null);
+  const [etat, envoyer, enCours] = useActionState(async (avant: EtatTexte, f: FormData) => enregistrerTexte(avant, f), SANS_REFUS);
+  const [modifie, setModifie] = useState(false);
+  const [texteCourant, setTexteCourant] = useState(corps);
+
+  // Dernière position du curseur dans la zone : « Ajouter » y pose le marqueur, même après le clic sur le bouton.
+  useEffect(() => {
+    const noter = () => {
+      const sel = document.getSelection();
+      if (sel && sel.rangeCount > 0 && zone.current?.contains(sel.anchorNode)) plage.current = sel.getRangeAt(0).cloneRange();
+    };
+    document.addEventListener('selectionchange', noter);
+    return () => document.removeEventListener('selectionchange', noter);
+  }, []);
+
+  const changement = useCallback(() => {
+    setModifie(true);
+    setRefusLocal(null);
+    if (zone.current) setTexteCourant(texteDe(lireZone(zone.current)));
+  }, []);
+  // Variables proposées : le prénom seulement s'il manque et que « Bonjour, » l'attend ; les autres telles que la page les donne.
+  const proposees = variables.filter((v) => v !== 'prenom' || (!aPrenom(texteCourant) && BONJOUR_SANS_PRENOM.test(texteCourant)));
+
+  const ajouter = (nom: string) => {
+    const z = zone.current;
+    if (z === null) return;
+    if (nom === 'prenom') {
+      // « Bonjour, » devient « Bonjour {prenom}, » : le seul endroit où le moteur l'accepte.
+      const t = texteDe(lireZone(z)).replace(BONJOUR_SANS_PRENOM, 'Bonjour {prenom}$1');
+      z.innerHTML = htmlDuTexte(segmentsDe(t));
+      z.focus();
+      changement();
+      return;
+    }
+    const gabarit = document.createElement('template');
+    gabarit.innerHTML = marqueur(nom);
+    const m = gabarit.content.firstChild!;
+    const r = plage.current && z.contains(plage.current.startContainer) ? plage.current : (() => { const x = document.createRange(); x.selectNodeContents(z); x.collapse(false); return x; })();
+    r.deleteContents();
+    r.insertNode(m);
+    // Curseur après le marqueur, la zone garde le focus.
+    const apres = document.createRange();
+    apres.setStartAfter(m);
+    apres.collapse(true);
+    z.focus();
+    const sel = document.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(apres);
+    plage.current = apres.cloneRange();
+    changement();
+  };
+
+  const annuler = () => {
+    if (zone.current) zone.current.innerHTML = initial.current;
+    setModifie(false);
+    setRefusLocal(null);
+    setTexteCourant(corps);
+  };
+
+  const soumettre = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); // pas de réinitialisation du formulaire par React : la case reste cochée, le texte reste
+    if (zone.current === null) return;
+    const segments = lireZone(zone.current);
+    const texte = texteDe(segments);
+    const controle = controleTexte(code, texte);
+    if (controle === 'texte_cloture') { setRefusLocal(REFUS_TEXTE_EQUIPE.cloture); return; }
+    if (signesTapes(segments)) { setRefusLocal(REFUS_TEXTE_EQUIPE.signes); return; }
+    if (controle === 'numero_une_fois') { setRefusLocal(REFUS_TEXTE_EQUIPE.numeroUneFois); return; }
+    const f = new FormData(e.currentTarget);
+    f.set('corps', texte);
+    setRefusLocal(null);
+    startTransition(() => envoyer(f));
+  };
+
+  const refus = refusLocal ?? etat.refus;
+  // Retour du dernier enregistrement : seulement tant que rien n'a changé et qu'aucun refus n'est dit (jamais « Enregistré » au-dessus d'un refus).
+  const montrerRetour = retour !== null && !modifie && refus === null;
+  return (
+    <form className="rt-editeur" data-editeur-equipe={code} onSubmit={soumettre} noValidate={false}>
+      {montrerRetour && <p className="rg-message md-fait marge-nulle" role="status" data-retour="">{retour}</p>}
+      <input type="hidden" name="code" value={code} />
+      <input type="hidden" name="attendue" value={attendue} />
+      <span className="rt-etiquette" id={`${id}-etiquette`}>{REPONSES_TYPES.champ}</span>
+      <div
+        ref={zone}
+        className="rt-texte"
+        contentEditable="plaintext-only"
+        role="textbox"
+        aria-multiline="true"
+        aria-labelledby={`${id}-etiquette`}
+        aria-describedby={`${id}-aide`}
+        spellCheck
+        lang="fr"
+        data-texte-brow-x=""
+        onInput={changement}
+        dangerouslySetInnerHTML={{ __html: initial.current }}
+      />
+      <p className="rt-aide caption" id={`${id}-aide`}>{REPONSES_TYPES.aide}</p>
+      {proposees.length > 0 && (
+        <div className="rt-ajouts" role="group" aria-label={REPONSES_TYPES.ajouter}>
+          <span className="caption secondaire" aria-hidden="true">{REPONSES_TYPES.ajouter}</span>
+          {proposees.map((v) => (
+            <button key={v} type="button" className="rt-ajout" onMouseDown={(e) => e.preventDefault()} onClick={() => ajouter(v)} data-ajout={v}>
+              {libelleVariable(v)}
+            </button>
+          ))}
+        </div>
+      )}
+      {refus !== null && <p className="rg-message md-refus marge-nulle" role="alert" data-refus-equipe="">{refus}</p>}
+      <label className="case rt-case">
+        <input type="checkbox" name="confirme" value="oui" required />
+        <span>{REPONSES_TYPES.confirmer}</span>
+      </label>
+      <div className="rt-actions">
+        <button type="submit" className="bouton bouton-principal" disabled={enCours}>{enCours ? REPONSES_TYPES.enregistrement : REPONSES_TYPES.enregistrer}</button>
+        <button type="button" className="bouton bouton-secondaire" onClick={annuler} disabled={!modifie || enCours}>{REPONSES_TYPES.annuler}</button>
+      </div>
+    </form>
+  );
+}
+
+// Texte réservé à l'administration (sujet réglé pour répondre seul, ou réglage illisible) : lu dans le champ, en lecture seule (le seul porteur du
+// texte de Brow.X), informations remplies entre crochets, avec la raison. Aucun bouton d'enregistrement.
+export function LectureSeule({ corps, raison }: { corps: string; raison: string }) {
+  const id = useId();
+  const texte = segmentsDe(corps).map((x) => ('variable' in x ? `[${libelleVariable(x.variable)}]` : x.texte)).join('');
+  return (
+    <div className="rt-editeur" data-lecture-seule="">
+      <span className="rt-etiquette" id={`${id}-etiquette`}>{REPONSES_TYPES.champ}</span>
+      <textarea className="rt-texte rt-lecture" readOnly aria-labelledby={`${id}-etiquette`} rows={Math.min(30, corps.split('\n').length + 1)} data-texte-brow-x="" defaultValue={texte} />
+      <p className="rg-message md-fait marge-nulle" role="status">{raison}</p>
+    </div>
   );
 }

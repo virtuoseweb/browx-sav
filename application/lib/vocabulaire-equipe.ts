@@ -617,3 +617,101 @@ export const AUJOURDHUI = {
   reperes: 'Ventes et colis',
   journee: 'Ma journée',
 } as const;
+
+// --- Lot U7 : Réglages et Réponses types de l'équipe (docs/ux-equipe.md §3.8 et §3.8 bis ; clés ajoutées en fin de fichier) ---
+// Chaque geste garde son nom du bouton au message de retour : « Mettre en pause » → « Le service est en pause », « Couper » → « coupés ».
+const plurielU7 = (n: number) => (n > 1 ? 's' : '');
+export const REGLAGES_EQUIPE = {
+  service: 'Le service',
+  parSujet: 'Par sujet',
+  confirmerPause: 'Plus rien ne part, ni mes réponses ni les vôtres. Seul Simon peut relancer.',
+  ouiPause: 'Oui, mettre en pause',
+  annuler: 'Annuler',
+  envois: 'Vos envois depuis l’application',
+  ouverts: 'Ouverts',
+  coupes: 'Coupés',
+  enPause: 'En pause',
+  envoisPausePhrase: 'Vos réponses ne partent pas tant que le service est en pause.',
+  envoisOuvertsPhrase: 'Les réponses que vous écrivez dans une demande partent à la cliente.',
+  envoisCoupesPhrase: 'Vos réponses ne partent pas. Seul Simon peut rouvrir vos envois.',
+  couper: 'Couper',
+  ouiCouper: 'Oui, couper',
+  confirmerCouperEnvois: 'Vos prochaines réponses ne partiront plus. Celles déjà en attente restent en attente. Seul Simon peut rouvrir.',
+  agent: 'Demander à l’agent',
+  agentOuvert: 'Ouvert',
+  agentCoupe: 'Coupé',
+  // L'agent n'est encore placé dans aucune page : ne promettre que ce qui existe (contre-revue U7).
+  agentOuvertPhrase: 'Bientôt sur la page d’une demande : il répondra à vos questions, sans rien faire à votre place.',
+  agentCoupePhrase: 'Il ne répondra pas aux questions. Seul Simon peut l’ouvrir.',
+  confirmerCouperAgent: 'L’agent ne répondra pas à vos questions. Seul Simon peut le rouvrir.',
+  usageTitre: 'Aujourd’hui',
+  // Usage du jour, lu dans le journal des questions (codes seulement) : jamais « jeton », la part du volume se dit en pourcentage.
+  usagePersonne: (posees: number, plafond: number) => `Vous avez posé ${posees} question${plurielU7(posees)} sur ${plafond} permise${plurielU7(plafond)} par personne et par jour.`,
+  usageEquipe: (n: number) => (n === 0 ? 'L’équipe ne lui a encore rien demandé.' : `L’équipe lui a posé ${n} question${plurielU7(n)} en tout.`),
+  usageIllisible: 'Je n’arrive pas à lire les questions du jour.',
+  reponsesTypes: 'Réponses types',
+  textes: (n: number, modifies: number) => `${n} texte${plurielU7(n)}${modifies === 0 ? '' : `, dont ${modifies} modifié${plurielU7(modifies)}`}`,
+  lesVoir: 'Les voir',
+  signature: 'Votre signature',
+  signaturePhrase: 'Écrite d’avance au bas de chaque réponse que vous préparez dans une demande. Pour la changer, demandez à Simon.',
+  illisible: 'Je n’arrive pas à lire ce réglage. Par prudence, considérez que rien ne part.',
+  agentIllisible: 'Je n’arrive pas à lire ce réglage. Par prudence, l’agent est coupé.',
+  // Administration : où se trouve le geste réservé, dans les sections techniques de la même page.
+  versTechnique: 'Réglages techniques, plus bas',
+  techniques: 'Réglages techniques',
+} as const;
+// Retour d'un geste de la page (?fait=<clé>), dans les mots du bouton ; une autre clé : « C'est enregistré. ».
+export const FAIT_REGLAGE_EQUIPE: Record<string, string> = {
+  // La phrase du service (juste dessous) dit déjà « rien ne part, seul Simon peut le relancer » : le retour ne la répète pas.
+  interrupteur_arret: 'C’est fait.',
+  envoi_manuel_actif: 'Vos envois sont coupés. Seul Simon peut les rouvrir.',
+  agent_actif: 'L’agent est coupé. Seul Simon peut le rouvrir.',
+};
+export const FAIT_REGLAGE_AUTRE = 'C’est enregistré.';
+export const INCHANGE_REGLAGE = 'Rien à changer : c’était déjà fait.';
+
+// Réponses types (§3.8 bis) : le nom de chaque texte, jamais son code ; les informations remplies pour chaque cliente, en marqueurs.
+export const REPONSES_TYPES = {
+  titre: 'Réponses types',
+  intro: 'Les textes des réponses à vos clientes, rangés par sujet. Ouvrez-en un pour le corriger.',
+  // Tous les sujets en observation : rien ne part seul (phrase d'état, lib/etat-service.ts).
+  introObserve: 'J’observe pour l’instant : aucun de ces textes ne part seul.',
+  texteOrigine: 'Texte d’origine',
+  modifiee: (date: string, qui: string) => `Modifié le ${date} par ${qui}`,
+  objet: 'Objet de l’e-mail',
+  objetConversation: 'Réponse dans la même conversation que la cliente',
+  champ: 'Texte de la réponse',
+  aide: 'Les cases grises sont remplies pour chaque cliente. Elles ne se tapent pas : écrivez autour, ou ajoutez-en une ci-dessous.',
+  ajouter: 'Ajouter',
+  confirmer: 'Je confirme : ce texte remplace l’ancien pour les prochaines réponses.',
+  enregistrer: 'Enregistrer',
+  enregistrement: 'Enregistrement…',
+  annuler: 'Annuler',
+  enregistre: 'Enregistré. Les prochaines réponses utilisent ce texte.',
+  identique: 'Rien n’a changé : le texte est le même qu’avant.',
+  revenu: 'Le texte d’origine est revenu.',
+  parVous: 'vous',
+  parSimon: 'Simon',
+  parEquipe: 'l’équipe',
+} as const;
+// Libellé de chaque information remplie à l'envoi (variables des messages, core/modeles.ts VARIABLES_PERMISES).
+export const VARIABLES_EQUIPE: Record<string, string> = {
+  prenom: 'prénom de la cliente',
+  numero_commande: 'n° de commande',
+  lien_portail: 'lien du portail de retour',
+};
+// Refus du texte d'une réponse type, en mots : ce qui ne va pas et quoi faire (erreurs du parseur, core/modeles.ts ErreurModele).
+export const REFUS_TEXTE_EQUIPE = {
+  videOuLong: 'Le texte est vide ou trop long. Corrigez-le.',
+  donnee: (quoi: string) => `Le texte contient en clair ${quoi}. Une réponse type sert à toutes les clientes : retirez ${quoi.includes(' et ') ? 'ces données' : 'cette donnée'}.`,
+  donnees: { adresse_email: 'une adresse e-mail', telephone: 'un n° de téléphone', numero_commande: 'un n° de commande' } as Record<string, string>,
+  signes: 'Les accolades et les crochets ne peuvent pas être tapés dans le texte. Retirez-les.',
+  prenomHorsBonjour: 'Le prénom de la cliente ne peut aller que dans la première ligne, « Bonjour …, ». Déplacez-le.',
+  nonDisponible: (noms: string) => `Cette information n’est pas connue pour cette réponse : ${noms}. Retirez-la.`,
+  forme: 'Le texte n’a pas la bonne forme. Vérifiez qu’aucune case grise n’a été retirée, puis réessayez.',
+  confirmation: 'Cochez la case de confirmation pour enregistrer.',
+  cloture: 'Le texte contient trois accents graves de suite, qui ne peuvent pas être tapés. Retirez-les.',
+  numeroUneFois: 'Le n° de commande doit figurer une seule fois dans ce texte, sur sa ligne d’origine : sans n° connu, cette ligne est remplacée. Retirez le n° ajouté, ou remettez celui d’origine.',
+  reserveAdmin: 'Ce sujet est réglé pour répondre seul aux clientes : un texte modifié partirait sans relecture. Seul Simon peut le changer.',
+  reserveIllisible: 'Je n’arrive pas à lire le réglage de ce sujet. Par prudence, seul Simon peut changer ce texte pour l’instant.',
+} as const;

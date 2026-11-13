@@ -1,26 +1,98 @@
-// Modèles (docs/application.md §2, phase 7, lot L5a) : les 14 modèles écrits par Brow.X (messages T1 à T9, tickets Futurlog F1 à F5), chacun
-// avec sa version active (en base, ou le fichier de templates/ quand aucune version n'est enregistrée) et, pour un message, le mode du
-// flux qui l'envoie. Un clic ouvre l'historique et l'éditeur. Groupe (liste) : son loading.tsx n'enveloppe pas /modeles/[code].
+// Réponses types (docs/ux-equipe.md §3.8 bis, lot U7). Équipe : les neuf textes envoyés aux clientes, rangés par sujet (FLUX_DU_CODE, libellés
+// FLUX_EQUIPE), chacun par son nom, jamais son code, avec l'état du sujet en mots tiré de la phrase de la barre (reglages/etat-lu.ts : en pause
+// ou illisible, aucun état de sujet, la phrase est dite une fois en tête) et la date de sa dernière modification, sans adresse (« vous »,
+// « Simon », « l'équipe »). Administration : la même liste, puis le tableau d'avant (lot L5a : les 14 modèles, tickets Futurlog
+// compris, version active, empreinte, flux et mode), inchangé, sous « Détails techniques ». Groupe (liste) : son loading.tsx n'enveloppe pas
+// /modeles/[code].
 import Link from 'next/link';
+import { EnTeteEquipe } from '../../../../components/crm.tsx';
 import { base } from '../../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
-import { EnTete, Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
-import { NOM_MODELE } from '../../../../lib/modeles.ts';
+import { Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
+import type { Famille } from '../../../../lib/affichage.tsx';
+import type { EtatSujet, PhraseEtat } from '../../../../lib/etat-service.ts';
+import { CODES_EQUIPE, NOM_MODELE } from '../../../../lib/modeles.ts';
+import { auth } from '../../../../auth.ts';
+import { lireEtatService, quiPourEquipe } from '../../reglages/etat-lu.ts';
+import { roleCourant } from '../../../../lib/role.ts';
+import { ETAT_SUJET_EQUIPE, FLUX_EQUIPE, NAVIGATION, REPONSES_TYPES } from '../../../../lib/vocabulaire-equipe.ts';
 import { estCodeTicket } from '../../../../../core/modeles.ts';
 import { FLUX_DU_CODE } from '../../../../../store/db.ts';
 import { modelesEffectifs } from '../../../../../store/modeles.ts';
+import type { ModeleEffectif } from '../../../../../store/modeles.ts';
 import { reglagesAffiches } from '../../../../../store/reglages.ts';
 import '../modeles.css';
+import '../../reglages/reglages.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Modèles · SAV Brow.X' };
+export const metadata = { title: `${REPONSES_TYPES.titre} · SAV Brow.X` };
+
+const FAMILLE_SUJET: Record<EtatSujet, Famille> = { observe: 'etat-ombre', prepare: 'etat-brouillon', repond: 'etat-envoi', pause: 'etat-attention' };
+const jour = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' });
+
+function ListeEquipe({ modeles, p, courante }: { modeles: ModeleEffectif[]; p: PhraseEtat; courante: string }) {
+  const par = new Map(modeles.map((m) => [m.code, m]));
+  // En pause ou illisible, phraseEtat ne rend aucun sujet : aucun marqueur (jamais « Je réponds seule » pendant une pause).
+  const etats = new Map(p.sujets.map((x) => [x.flux, x.etat]));
+  const groupes = Object.keys(FLUX_EQUIPE)
+    .map((flux) => ({ flux, codes: CODES_EQUIPE.filter((c) => FLUX_DU_CODE[c] === flux) }))
+    .filter((g) => g.codes.length > 0);
+  return (
+    <div className="rt-groupes">
+      {groupes.map(({ flux, codes }) => {
+        const etat = etats.get(flux) ?? null;
+        return (
+          <section key={flux} className="rt-groupe" aria-labelledby={`sujet-${flux}`} data-sujet={flux}>
+            <div className="rt-groupe-tete">
+              <h2 className="display-sm" id={`sujet-${flux}`}>{FLUX_EQUIPE[flux]}</h2>
+              {etat !== null && <Marqueur famille={FAMILLE_SUJET[etat]}>{ETAT_SUJET_EQUIPE[etat]}</Marqueur>}
+            </div>
+            <ul className="rt-liste">
+              {codes.map((c) => {
+                const v = par.get(c)?.version ?? null;
+                return (
+                  <li key={c} data-reponse={c}>
+                    <Link className="rt-ligne" href={`/modeles/${c}`}>
+                      <span className="rt-nom">{NOM_MODELE[c]}</span>
+                      <span className="caption secondaire">{v === null ? REPONSES_TYPES.texteOrigine : REPONSES_TYPES.modifiee(jour.format(v.creeLe), quiPourEquipe(v.auteur, courante))}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 export default async function Page() {
   const { db } = base();
-  const [modeles, reglages] = [await modelesEffectifs(db, DOSSIER_MODELES_APP), await reglagesAffiches(db)];
+  const [role, session, p, modeles] = await Promise.all([roleCourant(), auth(), lireEtatService(), modelesEffectifs(db, DOSSIER_MODELES_APP)]);
+  // Pause ou illisible : la phrase du service, une fois ; tout en observation : « J'observe », rien ne part seul.
+  const etatDit = p.cas !== 'marche' ? p.longue[0] : p.sujets.every((x) => x.etat === 'observe') ? REPONSES_TYPES.introObserve : null;
   return (
     <>
-      <EnTete titre="Modèles" phrase="Les textes écrits par Brow.X, envoyés tels quels. Chaque enregistrement crée une version, journalisée ; sans version en base, le fichier du dépôt fait foi." />
+      <EnTeteEquipe ariane={[{ href: '/reglages', libelle: NAVIGATION.reglages }]} titre={REPONSES_TYPES.titre} courant={REPONSES_TYPES.titre}
+        phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>} />
+      {etatDit !== null && etatDit !== undefined && <p className={`rg-message rt-message rt-etat marge-nulle ${p.cas === 'marche' ? 'etat-ombre' : 'etat-echec'}`} data-cas={p.cas}>{etatDit}</p>}
+      <ListeEquipe modeles={modeles} p={p} courante={session?.user?.email ?? ''} />
+      {role === 'admin' && <DetailsTechniques modeles={modeles} />}
+    </>
+  );
+}
+
+async function DetailsTechniques({ modeles }: { modeles: ModeleEffectif[] }) {
+  const reglages = await reglagesAffiches(base().db);
+  return (
+    <>
+      {(
+      <section className="section rt-technique" aria-labelledby="details-techniques">
+      <div className="entete-section">
+        <h2 className="display-sm" id="details-techniques">Détails techniques</h2>
+        <span className="caption secondaire">Les 14 modèles, tickets Futurlog compris. Chaque enregistrement crée une version, journalisée ; sans version en base, le fichier du dépôt fait foi.</span>
+      </div>
       <div className="tableau-cadre">
         <table className="empilable md-liste">
           <caption className="masque">Modèles et version active</caption>
@@ -51,6 +123,8 @@ export default async function Page() {
           </tbody>
         </table>
       </div>
+      </section>
+      )}
     </>
   );
 }

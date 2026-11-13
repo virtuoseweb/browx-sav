@@ -2,7 +2,8 @@
 // Mutant attendu : une frontière de mot retirée (« fil » dans « Profil ») ou une règle de code sous `i` (« Bonjour » en capitales) fait échouer ce fichier.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { COQUILLE, DETAILS_TECHNIQUES, EN_ATTENTE, ROUTES, chercher, cibleSuivie, extraire, juger } from '../../scripts/verifier-mots-equipe.ts';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { COQUILLE, DETAILS_TECHNIQUES, EN_ATTENTE, ROUTE_TEXTE_BROW_X, ROUTES, chercher, cibleSuivie, controleTexteBrowX, extraire, juger } from '../../scripts/verifier-mots-equipe.ts';
 import type { Mesure } from '../../scripts/verifier-mots-equipe.ts';
 import { MOTS_INTERDITS, REGLES_MOTS_INTERDITS, estSurPourEquipe, texteSurPourEquipe, trouverMotsInterdits } from './mots-equipe.ts';
 
@@ -220,5 +221,56 @@ describe('verifier-mots-equipe : redirections suivies', () => {
     assert.equal(cibleSuivie(B, '/file', '/'), null);
     assert.equal(cibleSuivie(B, '/clients/abc', 'https://example.test/clients/shopify/42'), null);
     assert.equal(cibleSuivie(B, '/clients/abc', null), null);
+  });
+});
+
+// Lot U7 : les textes de Brow.X (réponses types) contiennent leurs propres mots (« dossier », « passage du livreur ») : ils ne se réécrivent pas. Le champ
+// éditable qui les porte (`data-texte-brow-x`) est ignoré, avec trois bornes : le porteur est le champ lui-même (textarea ou zone éditable), un seul
+// par page, et seulement sur /modeles/[code]. Partout ailleurs, l'attribut fait échouer la garde.
+describe('verifier-mots-equipe : texte de Brow.X dans l\'éditeur des réponses types (lot U7)', () => {
+  const editable = '<div contenteditable="plaintext-only" data-texte-brow-x="" aria-label="Texte de la réponse">Votre dossier est suivi.</div>';
+
+  it('le texte du champ éditable porteur n\'est pas lu, ses attributs et le reste de la page le sont', () => {
+    const e = extraire(AVEC_CONTENU('', `<p>Un passage</p>${editable}`));
+    assert.deepEqual(chercher(e, 'page').trouvailles.map((t) => `${t.source}:${t.mot}`), ['texte:passage']);
+    assert.deepEqual(e.texteBrowX, { editables: 1, autres: 0 });
+    const t = extraire(AVEC_CONTENU('', '<textarea data-texte-brow-x="" aria-label="le dossier">Votre dossier</textarea>'));
+    assert.deepEqual(chercher(t, 'page').trouvailles.map((x) => `${x.source}:${x.mot}`), ['aria-label:dossier']);
+  });
+
+  it('un porteur qui n\'est pas un champ éditable est lu comme le reste et compté à part', () => {
+    const e = extraire(AVEC_CONTENU('', '<p data-texte-brow-x="">Votre dossier</p><div contenteditable="false" data-texte-brow-x="">un passage</div>'));
+    assert.deepEqual(chercher(e, 'page').trouvailles.map((t) => t.mot), ['dossier', 'passage']);
+    assert.deepEqual(e.texteBrowX, { editables: 0, autres: 2 });
+    const c = extraire(AVEC_CONTENU(editable, '<p>Bonjour</p>'));
+    assert.deepEqual(c.texteBrowX, { editables: 0, autres: 1 }, 'dans la coquille : jamais exempté');
+  });
+
+  it('permis sur /modeles/[code] avec un seul champ ; ailleurs, deux champs ou un autre porteur : échec', () => {
+    const un = extraire(AVEC_CONTENU('', editable));
+    assert.equal(ROUTE_TEXTE_BROW_X, '/modeles/[code]');
+    assert.equal(controleTexteBrowX('/modeles/[code]', un), null);
+    assert.equal(controleTexteBrowX('/reglages', extraire(AVEC_CONTENU('', '<p>Bonjour</p>'))), null);
+    assert.match(controleTexteBrowX('/reglages', un) ?? '', /texte de Brow\.X/);
+    assert.match(controleTexteBrowX('/modeles/[code]', extraire(AVEC_CONTENU('', editable + editable))) ?? '', /texte de Brow\.X/);
+    assert.match(controleTexteBrowX('/modeles/[code]', extraire(AVEC_CONTENU('', '<p data-texte-brow-x="">x</p>'))) ?? '', /texte de Brow\.X/);
+    const v = juger([{ nom: '/reglages', statut: 200, trouvailles: [], detailsTechniques: false, texteBrowX: controleTexteBrowX('/reglages', un) }], new Set());
+    assert.match(v.echecs[0] ?? '', /\/reglages : .*texte de Brow\.X/);
+  });
+
+  it('garde de source : l\'attribut n\'apparaît que dans components/editeur-modele.tsx', () => {
+    const racine = new URL('../', import.meta.url);
+    const trouves: string[] = [];
+    const parcourir = (dossier: URL, rel: string) => {
+      for (const nom of readdirSync(dossier)) {
+        if (nom === 'node_modules' || nom.startsWith('.')) continue;
+        const u = new URL(nom, dossier);
+        if (statSync(u).isDirectory()) { parcourir(new URL(`${nom}/`, dossier), `${rel}${nom}/`); continue; }
+        if (!/\.(tsx?|css)$/.test(nom) || nom.endsWith('.spec.ts')) continue;
+        if (readFileSync(u, 'utf8').includes('data-texte-brow-x')) trouves.push(`${rel}${nom}`);
+      }
+    };
+    for (const d of ['app/', 'components/', 'lib/']) parcourir(new URL(d, racine), d);
+    assert.deepEqual(trouves, ['components/editeur-modele.tsx']);
   });
 });
