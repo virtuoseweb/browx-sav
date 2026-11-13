@@ -91,8 +91,8 @@ export const PHRASES_ETAT = {
     longue: 'Je lis et je trie vos e-mails. Rien ne part pour l’instant, ni de moi ni de vous. Simon peut ouvrir vos envois.',
   },
   prepare: {
-    courte: 'Je prépare, vous validez',
-    longue: 'Je prépare des réponses en brouillon dans Gmail : vous les relisez et vous les envoyez.',
+    courte: 'Je prépare pour essai',
+    longue: 'Je prépare des réponses pour essai, en brouillon dans Gmail, adressées à la boîte SAV. Elles ne partent jamais vers la cliente.',
   },
   repondSeule: {
     courte: 'Je réponds aux demandes simples',
@@ -205,7 +205,7 @@ export const OUVERTURE_EQUIPE: Record<'ouvert' | 'clos', string> = { ouvert: 'En
 // Mode d'un sujet : ce que fait le service.
 export const MODES_EQUIPE: Record<ModePassage, string> = {
   ombre: 'J’observe',
-  brouillon: 'Je prépare, vous validez',
+  brouillon: 'Je prépare pour essai, rien ne part',
   envoi: 'Je réponds seule',
 };
 
@@ -481,3 +481,52 @@ export const ISSUE_TRAITEMENT_EQUIPE: Record<string, Mot> = {
 
 // Refus d'un lot qui n'est pas listé ci-dessus (code ajouté plus tard, lecture d'un dossier d'administration) : phrase sans code.
 export const REFUS_INCONNU = 'Ça n’a pas marché. Réessayez dans une minute, puis prévenez Simon.';
+
+// --- Lot U1 : phrase d'état (clés ajoutées en fin de fichier) ---
+
+// Complément d'un sujet dans « Je réponds seule … » et « … les réponses … » : la grammaire tient pour chaque flux, « precision » compris.
+export const SUJETS_COMPLEMENT: Record<string, string> = {
+  flux_1: 'au suivi de colis',
+  flux_2: 'aux demandes de rétractation',
+  flux_3: 'aux erreurs de produit',
+  flux_4: 'aux colis livrés non reçus',
+  precision: 'aux messages à préciser',
+};
+// Phrases composées d'après les modes lus (U1, lib/etat-service.ts) : des fonctions, pas des gabarits à accolades. `sujets` : compléments joints
+// par « , » et « et » (« au suivi de colis et aux erreurs de produit ») ; lib/etat-service.spec.ts vérifie les phrases produites.
+export const PHRASES_ETAT_SUJETS = {
+  repondSeule: (sujets: string) => `Je réponds seule ${sujets}. Je vous laisse les autres demandes.`,
+  // Mode brouillon : le brouillon Gmail est adressé à la boîte SAV elle-même (connectors/gmail-brouillons.ts, To = From = boîte), jamais à la
+  // cliente ; c'est un essai à lire, pas une réponse à envoyer (lib/etat-service.spec.ts lie ce texte à cette sûreté).
+  prepareCourte: 'Je prépare des réponses d’essai',
+  prepare: (sujets: string) => `Je prépare pour essai les réponses ${sujets} : vous les voyez en brouillon dans Gmail, adressées à la boîte SAV. Elles ne partent jamais vers la cliente.`,
+  // La cause d'un sujet en pause n'est pas lue (pause automatique ou à la main) : la phrase ne l'affirme pas.
+  enPause: (sujets: string, n: number) => `Je ne réponds plus seule ${sujets} : ${n > 1 ? 'ces sujets sont' : 'ce sujet est'} en pause. Simon regarde.`,
+  courteEnPause: (n: number) => (n > 1 ? `, ${n} sujets en pause` : PHRASES_ETAT.sujetEnPause.courte),
+  vosReponsesImmediat: 'Vos réponses partent dans quelques minutes.',
+  vosReponsesTournee: 'Vos réponses partent avec la tournée de 11 h ou de 16 h.',
+  vosReponsesCoupe: 'Vos réponses ne partent pas encore : Simon peut ouvrir vos envois.',
+} as const;
+// État d'un sujet dans le panneau de la phrase d'état.
+export const ETAT_SUJET_EQUIPE = {
+  observe: 'J’observe',
+  prepare: 'Je prépare pour essai',
+  repond: 'Je réponds seule',
+  pause: 'En pause',
+} as const;
+// Panneau de la phrase d'état : titre, mise en pause (action existante, confirmation qui nomme l'effet).
+export const PANNEAU_ETAT = {
+  titreSujets: 'Par sujet',
+  confirmerPause: 'Je confirme : plus rien ne part, ni vos réponses ni les miennes.',
+} as const;
+// Lecture en direct impossible (lib/affichage.tsx, SourceIndisponible, rôle equipe) : ce qui s'est passé et quoi faire, sans code. `source` :
+// Shopify ou Gmail.
+export const SOURCE_INDISPONIBLE_EQUIPE = {
+  non_configure: (source: string) => `${source} n’est pas encore branché. Prévenez Simon.`,
+  delai: (source: string) => `${source} ne répond pas. Réessayez dans une minute.`,
+  refus: (source: string) => `${source} refuse la lecture. Prévenez Simon.`,
+  erreur: (source: string) => `${source} ne répond pas. Réessayez dans une minute.`,
+} as const;
+// Nom d'une cliente non retrouvé sans absence vérifiée : Shopify sans réponse, commande non lue ou d'une autre (lib/nom-affiche.ts). Ni
+// l'empreinte, ni « sans compte » supposé.
+export const NOM_INDISPONIBLE = 'Nom indisponible';

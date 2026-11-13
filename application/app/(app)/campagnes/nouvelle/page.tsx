@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
+import { exigerAdmin } from '../../../../lib/role.ts';
 import { APERCU_MAX, CIBLES_MAX, apercuDe, codeCritere } from '../../../../lib/campagnes.ts';
 import type { Apercu } from '../../../../lib/campagnes.ts';
 import { EnTete, EtatVide, Section, Vide } from '../../../../lib/affichage.tsx';
@@ -82,6 +83,7 @@ function TableApercu({ a }: { a: Apercu }) {
 }
 
 export default async function NouvelleCampagne({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const p = await searchParams;
   const session = await auth();
   const adresse = session?.user?.email ?? '';

@@ -52,8 +52,8 @@ export const ROUTES: readonly RouteEquipe[] = [
 export const COQUILLE = 'coquille';
 
 // Liste « en attente » : ce qui n'est pas encore refait. À faire rétrécir lot par lot ; vide à U8.
+// La coquille (U1) est sortie de la liste : menu, barre du haut, phrase d'état et recherche sont jugés.
 export const EN_ATTENTE: readonly string[] = [
-  COQUILLE, // U1
   '/', // U3
   '/dossiers', '/dossiers/[id]', // U4
   '/clients', '/clients/shopify/[id]', '/clients/[empreinte]', '/commandes/[numero]', // U5
@@ -78,18 +78,30 @@ const enfants = (n: Noeud): Noeud[] => {
 };
 
 export function extraire(html: string): Extraction {
-  const fragments: Fragment[] = [];
-  const liens: string[] = [];
+  // Fragments et liens rangés dans l'ordre du document à la fin (une partie différée, plus bas, est visitée après les autres).
+  const fragments: Array<{ f: Fragment; o: number }> = [];
+  const liens: Array<{ href: string; o: number }> = [];
   let contenu = false;
+  const racine = parse(html);
+  const ordre = new Map<Noeud, number>();
+  const numeroter = (n: Noeud) => { ordre.set(n, ordre.size); for (const e of enfants(n)) numeroter(e); };
+  numeroter(racine);
   // Rendu en flux de Next : une partie suspendue arrive APRÈS la page, dans un `<div hidden id="S:n">` posé en fin de `<body>`, et un script la déplace à
   // l'endroit du `<template id="B:n">` (ou `P:n`) laissé dans la page ; `n` est en hexadécimal (`B:a` après neuf parties). Les scripts étant retirés, on rattache le contenu de `S:n` à la zone de son
   // emplacement : sans cela, tout le texte des parties suspendues de la page compterait pour la coquille, et la page paraîtrait vide.
   const zoneDeEmplacement = new Map<string, Fragment['zone']>();
+  // Lot U1 : une partie suspendue IMBRIQUÉE (son emplacement est dans une autre partie suspendue) peut arriver avant celle qui porte son emplacement ;
+  // jugée tout de suite, elle tombait dans la zone par défaut (la coquille), au gré de l'ordre du flux. Elle est différée jusqu'à ce que son
+  // emplacement soit vu ; une partie dont l'emplacement n'apparaît jamais garde la zone de son parent, comme avant.
+  const differes: Array<{ noeud: Noeud; zone: Fragment['zone']; numero: string }> = [];
+  const forces = new Set<Noeud>();
+  let courant = 0;
   const ajouter = (zone: Fragment['zone'], source: Source, brut: string | undefined) => {
     const texte = (brut ?? '').replace(/\s+/g, ' ').trim();
-    if (texte !== '') fragments.push({ zone, source, texte });
+    if (texte !== '') fragments.push({ f: { zone, source, texte }, o: courant });
   };
   const visiter = (n: Noeud, zone: Fragment['zone']) => {
+    courant = ordre.get(n) ?? courant;
     if (n.nodeName === '#text') { ajouter(zone, 'texte', (n as { value: string }).value); return; }
     if (!('tagName' in n)) { for (const e of enfants(n)) visiter(e, zone); return; }
     const balise = n.tagName.toLowerCase();
@@ -105,15 +117,28 @@ export function extraire(html: string): Extraction {
     const id = attr('id');
     const numero = id === undefined ? null : /^[BPS]:([0-9a-f]+)$/.exec(id)?.[1] ?? null;
     if (numero !== null && balise === 'template') zoneDeEmplacement.set(numero, zone);
-    if (numero !== null && balise === 'div' && id?.startsWith('S:') && attr('hidden') !== undefined) zoneEnfants = zoneDeEmplacement.get(numero) ?? zone;
+    // Une partie suspendue dans un tableau arrive en `<table hidden><tbody id="S:n">` ou `<tr id="S:n">` (emplacement `P:n` dans le tbody) :
+    // tout élément `S:n` autre qu'un <template> se rattache, pas seulement le `<div hidden>` (lot U1, /dossiers).
+    if (numero !== null && balise !== 'template' && id?.startsWith('S:') && (balise !== 'div' || attr('hidden') !== undefined)) {
+      if (!zoneDeEmplacement.has(numero) && !forces.has(n)) { differes.push({ noeud: n, zone, numero }); return; }
+      zoneEnfants = zoneDeEmplacement.get(numero) ?? zone;
+    }
     if (balise === 'main' && attr('id') === 'contenu') { zoneEnfants = 'page'; contenu = true; }
     for (const source of ATTRIBUTS) ajouter(zoneEnfants, source, attr(source));
     const href = attr('href');
-    if (balise === 'a' && href !== undefined) liens.push(href);
+    if (balise === 'a' && href !== undefined) liens.push({ href, o: courant });
     for (const e of enfants(n)) visiter(e, zoneEnfants);
   };
-  visiter(parse(html), 'coquille');
-  return { fragments, liens, contenu };
+  visiter(racine, 'coquille');
+  for (let reste = differes.splice(0); reste.length > 0;) {
+    const prets = reste.filter((d) => zoneDeEmplacement.has(d.numero));
+    const suite = prets.length > 0 ? prets : reste; // plus aucun emplacement à venir : zone du parent
+    if (prets.length === 0) for (const d of reste) forces.add(d.noeud);
+    for (const d of suite) visiter(d.noeud, d.zone);
+    reste = [...reste.filter((d) => !suite.includes(d)), ...differes.splice(0)];
+  }
+  const rang = <T extends { o: number }>(a: T[]) => a.sort((x, y) => x.o - y.o);
+  return { fragments: rang(fragments).map((x) => x.f), liens: rang(liens).map((x) => x.href), contenu };
 }
 
 export interface Trouvaille extends MotTrouve { zone: Fragment['zone']; source: Source }

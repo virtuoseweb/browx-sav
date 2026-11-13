@@ -2,6 +2,7 @@
 // Une campagne agit sur une sélection de dossiers existants, chacun dans son fil ; la création est réservée à l'administration.
 import Link from 'next/link';
 import { base } from '../../../lib/base.ts';
+import { exigerAdmin } from '../../../lib/role.ts';
 import { EnTete, EtatVide, Section, StatutMarqueur, dateParis } from '../../../lib/affichage.tsx';
 import { TYPE_CAMPAGNE, statutCampagneAffiche } from '../../../lib/libelles.ts';
 import { Issues } from './issues.tsx';
@@ -14,6 +15,7 @@ export const metadata = { title: 'Campagnes · SAV Brow.X' };
 const LIGNES = 50;
 
 export default async function Campagnes() {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const liste = await requeteCampagnes(base().db, LIGNES);
   return (
     <>

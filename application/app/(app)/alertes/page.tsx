@@ -4,6 +4,7 @@
 import Link from 'next/link';
 import { PAR_PAGE, requeteAlertes } from '../../../../store/tableau.ts';
 import { base } from '../../../lib/base.ts';
+import { exigerAdmin } from '../../../lib/role.ts';
 import { EnTete, EtatVide, Marqueur, Pagination, StatutMarqueur, Vide, dateParis } from '../../../lib/affichage.tsx';
 import { TYPE_ALERTE, libelleFlux } from '../../../lib/libelles.ts';
 import { lireEtatAlertes, lireId, lireMessageTraitement } from '../../../lib/filtres.ts';
@@ -13,6 +14,7 @@ import { acquitter } from './commandes-alertes.ts';
 export const metadata = { title: 'Alertes · SAV Brow.X' };
 
 export default async function Alertes({ searchParams }: { searchParams: Promise<Recherche> }) {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const r = await searchParams;
   const nonAcquittees = lireEtatAlertes(r) === 'non_acquittees';
   const avant = lireId(r.avant);

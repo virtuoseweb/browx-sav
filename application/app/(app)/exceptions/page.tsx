@@ -7,6 +7,7 @@ import { PAR_PAGE, PERIODES, debutDePeriode, requeteExceptions } from '../../../
 import type { LigneException } from '../../../../store/tableau.ts';
 import { Cliente } from '../../../components/crm.tsx';
 import { base } from '../../../lib/base.ts';
+import { exigerAdmin } from '../../../lib/role.ts';
 import { clientesDesDecisions, nomsDesClientes } from '../../../lib/noms-clients.ts';
 import type { ClienteDeDecision, NomsClients } from '../../../lib/noms-clients.ts';
 import { SUITE, suitesDes } from '../../../lib/suite-exception.ts';
@@ -91,6 +92,7 @@ function Tableau({ lignes, suites, clientes, periode, etat, maintenant, noms }: 
 }
 
 export default async function Exceptions({ searchParams }: { searchParams: Promise<Recherche> }) {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const r = await searchParams;
   const { periode } = lireParametresFile(r);
   const etat = lireEtatExceptions(r);

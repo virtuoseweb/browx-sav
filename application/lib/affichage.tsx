@@ -2,6 +2,13 @@
 // de page, sections, tableau des décisions, pagination, états vides, squelettes et lecture en direct indisponible. Une seule source :
 // components/crm.tsx n'y ajoute que les blocs propres aux clients et aux commandes. Composants serveur, aucune lecture de la base ici. Les
 // tables de libellés et de statuts vivent dans lib/libelles.ts (testées) ; ce module les rend.
+//
+// Lot U1 (docs/ux-equipe.md §4) : les éléments partagés qui portent un mot technique prennent un rôle. `role="equipe"` rend le mot de l'équipe
+// (lib/vocabulaire-equipe.ts), sans code ni infobulle technique ; sans rôle, l'administration garde ses textes. Concernés : Motif,
+// SourceIndisponible, LuEnDirect, MentionCliente ; rendus des deux rôles fixés par lib/affichage.spec.ts.
+// Rôle par défaut : 'admin' (décision du lot U1, les pages des autres lots restent inchangées). Revers : une page vue par l'équipe qui omet le
+// rôle affiche les codes. Lots U3 à U7 : passer `role` explicitement à chacun de ces quatre éléments sur toute page de l'équipe (le rôle vient
+// de roleCourant(), lib/role.ts), et nommer la cliente avec nomAffiche(…, role) (lib/nom-affiche.ts).
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { ModePassage, StatutEnvoi, StatutPassage } from '../../store/schema.ts';
@@ -10,6 +17,8 @@ import type { Indisponible } from './lecture-directe.ts';
 import { MarqueurCategorie, MentionClient } from './categorie.tsx';
 import { MODE_PASSAGE, STATUT_ENVOI, STATUT_PASSAGE, libelleIntention, libelleMotif, libelleReponse, minusculeInitiale } from './libelles.ts';
 import type { Famille, Statut } from './libelles.ts';
+import type { Role } from '../../store/reglages.ts';
+import { CLIENTE_EQUIPE, PHRASES, SOURCE_INDISPONIBLE_EQUIPE, motifEquipe } from './vocabulaire-equipe.ts';
 
 export type { Famille, Statut } from './libelles.ts';
 export { STATUTS, STATUT_PASSAGE, statut } from './libelles.ts';
@@ -50,8 +59,10 @@ export const ModeMarqueur = ({ mode }: { mode: ModePassage }) => <StatutMarqueur
 // Valeur absente : écrite moins fort que les valeurs (caption, couleur body), jamais laissée vide.
 export const Vide = ({ children = 'aucun' }: { children?: ReactNode }) => <span className="vide">{children}</span>;
 
-// Motif d'une décision : la phrase en clair, le code en infobulle ; un motif hors des tables s'affiche par son code.
-export function Motif({ motif, regle }: { motif: string; regle?: string }) {
+// Motif d'une décision : la phrase en clair, le code en infobulle ; un motif hors des tables s'affiche par son code. Équipe : son mot, ou
+// « Demande à lire » pour un motif réservé ou inconnu ; jamais le code, ni en infobulle.
+export function Motif({ motif, regle, role = 'admin' }: { motif: string; regle?: string; role?: Role }) {
+  if (role === 'equipe') return <span>{motifEquipe(motif) ?? PHRASES.motifALire}</span>;
   const l = libelleMotif(motif);
   const titre = regle === undefined ? motif : `${motif} · ${regle}`;
   return l === null ? <span className="code" title={regle}>{motif}</span> : <span title={titre}>{l}</span>;
@@ -221,12 +232,30 @@ const RAISONS: Record<Indisponible['raison'], string> = {
 };
 
 // Lecture en direct impossible (Gmail, Shopify) : dit pourquoi, avec le code court du connecteur s'il y en a un, en infobulle. Jamais une
-// donnée inventée.
-export function SourceIndisponible({ source, lecture }: { source: string; lecture: Indisponible }) {
+// donnée inventée. Équipe : une phrase (ce qui s'est passé, quoi faire), sans code ni marqueur « indisponible ».
+export function SourceIndisponible({ source, lecture, role = 'admin' }: { source: string; lecture: Indisponible; role?: Role }) {
+  if (role === 'equipe') {
+    return (
+      <p className="indisponible indisponible-equipe" role="status" data-source={source.toLowerCase()} data-raison={lecture.raison}>
+        {SOURCE_INDISPONIBLE_EQUIPE[lecture.raison](source)}
+      </p>
+    );
+  }
   return (
     <div className="indisponible" role="status" data-source={source.toLowerCase()} data-raison={lecture.raison}>
       <Marqueur famille="etat-attention" titre={lecture.code ?? undefined}>{source} indisponible</Marqueur>
       <span className="secondaire">{RAISONS[lecture.raison]}</span>
     </div>
   );
+}
+
+// Précision « lu en direct » d'une section (à droite du titre) : administration seulement ; l'équipe n'a pas à savoir d'où vient la lecture.
+export const LuEnDirect = ({ role = 'admin' }: { role?: Role }) => (role === 'equipe' ? null : <span className="secondaire">lu en direct</span>);
+
+// Commandes Shopify trouvées pour l'expéditrice : « Client connu », « Sans commande », « Non vérifié » pour l'administration
+// (lib/categorie.tsx, MentionClient) ; « Cliente Brow.X », « Pas encore cliente », rien si non vérifié, pour l'équipe.
+export function MentionCliente({ connu, role = 'admin' }: { connu: boolean | null; role?: Role }) {
+  if (role !== 'equipe') return <MentionClient connu={connu} />;
+  const mot = CLIENTE_EQUIPE[connu === null ? 'inconnu' : connu ? 'connu' : 'nouveau'];
+  return mot === null ? null : <span className="caption secondaire" data-client={connu ? 'connu' : 'nouveau'}>{mot}</span>;
 }

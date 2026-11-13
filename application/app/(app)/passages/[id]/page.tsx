@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { PAR_PAGE, passage, requeteDecisionsDuPassage } from '../../../../../store/tableau.ts';
 import { base } from '../../../../lib/base.ts';
+import { exigerAdmin } from '../../../../lib/role.ts';
 import { EnTete, EtatVide, Marqueur, ModeMarqueur, Pagination, SqueletteTableau, StatutPassageMarqueur, TableauDecisions, dateParis } from '../../../../lib/affichage.tsx';
 import { libelleErreurPassage } from '../../../../lib/journal-reglages.ts';
 import { libelleReponse, minusculeInitiale } from '../../../../lib/libelles.ts';
@@ -45,6 +46,7 @@ async function DecisionsDuPassage({ id, apres }: { id: number; apres: number | n
 }
 
 export default async function Passage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Recherche> }) {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const id = lireId((await params).id);
   if (id === null) notFound();
   const apres = lireId((await searchParams).apres);

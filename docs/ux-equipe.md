@@ -101,7 +101,7 @@ Le service répond seul à un sujet si `modeEffectif` (`store/db.ts:222`, plus b
 | non | j'observe partout | ouvert, départ immédiat et jeton présent | Je trie, vos réponses partent | Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent dans quelques minutes. |
 | non | j'observe partout | ouvert, sans jeton ou avant L15 | Je trie, vos réponses partent | Je lis et je trie vos e-mails. Je ne réponds pas encore seule. Vos réponses partent avec la tournée de 11 h ou de 16 h. |
 | non | j'observe partout | coupé | Je trie, rien ne part | Je lis et je trie vos e-mails. Rien ne part pour l'instant, ni de moi ni de vous. Simon peut ouvrir vos envois. |
-| non | je prépare (au moins un sujet) | ouvert ou coupé | Je prépare, vous validez | Je prépare des réponses en brouillon dans Gmail : vous les relisez et vous les envoyez. (Puis la ligne « vos réponses » selon l'envoi depuis l'application.) |
+| non | je prépare (au moins un sujet) | ouvert ou coupé | Je prépare des réponses d'essai | Je prépare pour essai les réponses au suivi de colis : vous les voyez en brouillon dans Gmail, adressées à la boîte SAV. Elles ne partent jamais vers la cliente. (Sujets cités d'après les modes lus ; le brouillon a pour destinataire la boîte SAV elle-même, `connectors/gmail-brouillons.ts`. Puis la ligne « vos réponses » selon l'envoi depuis l'application.) |
 | non | je réponds seule (au moins un sujet) | ouvert ou coupé | Je réponds aux demandes simples | Je réponds seule au suivi de colis. Je vous laisse les autres demandes. (Sujets cités d'après les modes lus.) |
 | non | un sujet mis en pause automatiquement | indifférent | ajoute « , un sujet en pause » | Le suivi de colis est en pause automatique après des erreurs. Simon regarde. |
 | illisible | | | État inconnu, rien ne part | Je n'arrive pas à lire les réglages. Par prudence, considérez que rien ne part. Réessayez dans une minute. |
@@ -501,7 +501,7 @@ Fichiers relevés par `rg -l` dans `wt-l15/application` (préfixe `app/(app)/` o
 | Arrêt : non · Envoi réel : coupé · Mode : ombre | phrase d'état (§2) | `lib/etat-service.ts`, `components/etat-service.tsx` |
 | passage, passage planifié, prochain passage | tournée de 11 h ou 16 h (seulement quand c'est vrai) | `page.tsx`, `dossiers/[id]/page.tsx`, `reglages/page.tsx`, `lib/envoi-manuel.ts`, `commandes/etat-futurlog.tsx` |
 | ombre | j'observe | `lib/libelles.ts`, `lib/etat-service.ts`, `reglages/page.tsx` |
-| brouillon (mode) | je prépare, vous validez | `lib/libelles.ts`, `reglages/page.tsx` |
+| brouillon (mode) | je prépare pour essai, rien ne part (brouillons adressés à la boîte SAV, jamais à la cliente) | `lib/libelles.ts`, `reglages/page.tsx` |
 | envoi (mode) | je réponds seule | `lib/libelles.ts`, `reglages/page.tsx` |
 | Arrêt, interrupteur d'arrêt | en pause ; Mettre en pause | `reglages/page.tsx`, `dossiers/[id]/page.tsx` |
 | Disjoncteur ouvert, fermé | en pause automatique ; repris | `lib/etat-service.ts`, `lib/libelles.ts`, `reglages/page.tsx`, `alertes/page.tsx` |

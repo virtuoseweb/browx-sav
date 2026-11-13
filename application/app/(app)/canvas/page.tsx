@@ -8,6 +8,7 @@ import { debutDePeriode } from '../../../../store/tableau.ts';
 import { Canvas } from '../../../components/canvas.tsx';
 import '../../../components/canvas.css';
 import { base } from '../../../lib/base.ts';
+import { exigerAdmin } from '../../../lib/role.ts';
 import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
 import { EnTete, Marqueur, Motif } from '../../../lib/affichage.tsx';
 import { libelleFlux, libelleReponse } from '../../../lib/libelles.ts';
@@ -27,6 +28,7 @@ const seule = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v
 const parmi = <T extends string>(liste: readonly T[], v: string | undefined, defaut: T): T => ((liste as readonly string[]).includes(v ?? '') ? (v as T) : defaut);
 
 export default async function Page({ searchParams }: { searchParams: Promise<Recherche> }) {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const r = await searchParams;
   const periode = parmi(PERIODES_CANVAS, seule(r.periode), '7j');
   const vue = parmi(VUES, seule(r.vue), 'ensemble');

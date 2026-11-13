@@ -82,7 +82,7 @@ a { color: var(--link-deep); text-decoration: none; }
 .body-md { font-size: 16px; line-height: 24px; letter-spacing: 0; }
 .body-md-strong { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: 0; }
 /* Taille caption, une seule déclaration : valeurs absentes, titres de groupe du menu, compteurs, attente de l'état du service. */
-.caption, .vide, .menu-groupe-titre, .compteur, .etat-service-attente { font-size: 12px; line-height: 16px; letter-spacing: 0; }
+.caption, .vide, .menu-groupe-titre, .compteur, .etat-attente, .etat-sujets-titre, .resultats-titre { font-size: 12px; line-height: 16px; letter-spacing: 0; }
 .caption-mono { font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: uppercase; }
 .code { font-family: var(--police-mono); font-size: 13px; line-height: 20px; letter-spacing: 0; }
 .secondaire { color: var(--body); }
@@ -112,11 +112,44 @@ a { color: var(--link-deep); text-decoration: none; }
 .barre-droite { display: flex; align-items: center; gap: var(--e-3); color: var(--body); }
 /* Boutons du téléphone : deux classes, sinon `.bouton` (display: inline-flex, déclaré plus bas) les ferait réapparaître au bureau. */
 .bouton.barre-tel { display: none; }
-/* État du service (§7) : trois marqueurs qui mènent aux réglages ; seul l'arrêt actif est en famille échec. */
-.etat-service { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); border-radius: var(--r-sm); color: var(--ink); }
-.etat-service .marqueur { white-space: nowrap; transition: box-shadow 120ms; }
-.etat-service:hover .marqueur { box-shadow: inset 0 0 0 1px var(--hairline-strong); }
-.etat-service-attente { color: var(--body); }
+/* Phrase d'état (docs/ux-equipe.md §2, lot U1) : un bouton secondaire qui dit l'état en une phrase, pastille de la famille devant (la couleur
+   ne porte jamais l'information seule) ; il ouvre un panneau de niveau 4 sous la barre, ou en place dans le menu (601 à 900 px, téléphone).
+   Le panneau est dans le HTML, masqué par data-ouvert. */
+.etat { position: relative; }
+.etat-bouton {
+  display: inline-flex; align-items: center; gap: var(--e-2); height: 32px; padding: 0 var(--e-3); border: 1px solid var(--hairline);
+  border-radius: var(--r-sm); background: var(--canvas); color: var(--ink); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: border-color 120ms, background-color 120ms;
+}
+.etat-bouton:hover, .etat-bouton[aria-expanded='true'] { border-color: var(--hairline-strong); }
+.etat-bouton[data-famille='etat-ombre'] .pastille { background: var(--mute); }
+.etat-bouton[data-famille='etat-brouillon'] .pastille { background: var(--link); }
+.etat-bouton[data-famille='etat-envoi'] .pastille { background: var(--ink); }
+.etat-bouton[data-famille='etat-attention'] .pastille { background: var(--warning); }
+.etat-bouton[data-famille='etat-echec'] .pastille { background: var(--error); }
+.etat-bouton[data-famille='etat-echec'] { color: var(--error-deep); }
+.etat-panneau {
+  position: absolute; right: 0; top: calc(100% + var(--e-2)); z-index: 31; width: 360px; display: none; gap: var(--e-4); padding: var(--e-4);
+  background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-4); color: var(--ink); white-space: normal;
+}
+.etat-panneau[data-ouvert='true'] { display: grid; }
+.etat-longue { display: grid; gap: var(--e-2); }
+.etat-longue p { margin: 0; }
+.etat-sujets { display: grid; gap: var(--e-1); }
+.etat-sujets-titre { margin: 0; color: var(--body); }
+.etat-sujets ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.etat-sujets li {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); min-height: 32px; border-bottom: 1px solid var(--hairline);
+}
+.etat-sujets li:last-child { border-bottom: 0; }
+.etat-pause { display: grid; gap: var(--e-3); justify-items: start; padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.etat-details { display: grid; gap: var(--e-2); padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.etat-details summary { cursor: pointer; color: var(--body); border-radius: var(--r-sm); }
+.etat-details[open] { gap: var(--e-3); }
+.etat-attente { color: var(--body); }
+/* Dans le menu (601 à 900 px et téléphone) : le bouton prend la largeur, le panneau s'ouvre en place, sous lui, au niveau 1. */
+.etat-menu .etat-bouton { width: 100%; white-space: normal; text-align: left; min-height: 32px; height: auto; padding-block: var(--e-1); }
+.etat-menu .etat-panneau { position: static; width: auto; margin-top: var(--e-2); box-shadow: var(--o-1); }
 /* Menu Compte : bouton secondaire de 32 px, panneau de niveau 4. */
 .barre-compte { position: relative; }
 .compte-panneau {
@@ -169,6 +202,11 @@ a { color: var(--link-deep); text-decoration: none; }
 .bouton-secondaire { background: var(--canvas); color: var(--ink); border: 1px solid var(--hairline); }
 .bouton-secondaire:hover { border-color: var(--hairline-strong); }
 .bouton-grand { height: 40px; width: 100%; }
+/* Bouton destructif (§7 : arrêt), toujours précédé d'une case de confirmation qui nomme l'effet. */
+.bouton-destructif { background: var(--error-deep); color: var(--on-ink); border: 1px solid var(--error-deep); }
+.bouton-destructif:hover { opacity: 0.88; }
+.case { display: flex; align-items: flex-start; gap: var(--e-2); cursor: pointer; color: var(--ink); }
+.case input { width: 16px; height: 16px; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
 .champ {
   height: 40px; padding: 0 var(--e-3); border: 1px solid var(--hairline); border-radius: var(--r-sm); font: inherit;
   background: var(--canvas); color: var(--ink); width: 100%;
@@ -322,6 +360,8 @@ td.td-court .rangee { flex-wrap: nowrap; }
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); padding: var(--e-3) var(--e-4); background: var(--canvas);
   border-radius: var(--r-md); box-shadow: var(--o-1);
 }
+/* Équipe : une phrase seule, en attention (ce qui s'est passé, quoi faire). */
+.indisponible-equipe { margin: 0; color: var(--warning-deep); }
 
 /* Formulaires d'action (Répondre, Relancer le flux, campagne) : champs empilés, une action ; état de retour au-dessus. */
 .formulaire { display: grid; gap: var(--e-3); }
@@ -349,7 +389,8 @@ td.td-court .rangee { flex-wrap: nowrap; }
   background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-4); padding: var(--e-2); display: grid; gap: var(--e-2);
 }
 .resultats-groupe { display: grid; gap: var(--e-1); }
-.resultats-groupe > .caption-mono { padding: var(--e-1) var(--e-2) 0; }
+.resultats-groupe > .caption-mono, .resultats-titre { padding: var(--e-1) var(--e-2) 0; }
+.resultats-titre { color: var(--body); }
 .resultats ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .resultats-vide { margin: 0; padding: var(--e-2); }
 .resultat {
@@ -457,8 +498,9 @@ td.td-court .rangee { flex-wrap: nowrap; }
 @media (max-width: 1100px) {
   .cartes-mesure { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* Entre 601 et 900 px, l'état du service quitte la barre pour le haut du menu latéral. */
-@media (max-width: 900px) {
+/* Sous 1100 px, la phrase d'état quitte la barre pour le haut du menu latéral : dans la barre, sa phrase la plus longue (« Je réponds aux
+   demandes simples, 2 sujets en pause », 390 px) réduisait le champ de recherche à 162 px à 901 px, texte indicatif coupé. */
+@media (max-width: 1100px) {
   .barre-etat { display: none; }
   .menu-etat { display: block; }
 }
@@ -486,6 +528,10 @@ td.td-court .rangee { flex-wrap: nowrap; }
   }
   .menu-compte { display: grid; }
   .menu-groupe a { height: 48px; }
+  .etat-menu .etat-bouton { min-height: 48px; }
+  .etat-pause .bouton { min-height: 44px; }
+  .case { min-height: 44px; align-items: center; }
+  .case input { margin: 0; }
   .contenu { padding: var(--e-4) var(--gouttiere) var(--e-8); gap: var(--e-4); }
   .cartes-mesure { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--e-3); }
   .carte-synthese { padding: var(--e-4); }
