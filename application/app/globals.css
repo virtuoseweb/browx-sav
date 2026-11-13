@@ -178,7 +178,7 @@ a { color: var(--link-deep); text-decoration: none; }
 .menu-groupe a:hover { background: var(--canvas-soft-2); color: var(--ink); }
 .menu-groupe a[aria-current='page'] { color: var(--ink); font-weight: 500; }
 .menu-groupe a[aria-current='page']::before {
-  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; border-radius: 1px; background: var(--ink);
+  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--ink);
 }
 /* Compteur d'une ligne du menu (§7) : caption, chiffres tabulaires, famille échec (urgentes) ou attention (alertes). */
 .compteur {
@@ -518,6 +518,8 @@ td.td-court .rangee { flex-wrap: nowrap; }
   .barre-etat, .barre-compte { display: none; }
   .barre-droite { gap: var(--e-2); }
   .bouton.barre-tel { display: inline-flex; min-height: 44px; min-width: 44px; }
+  /* Lot U8 : le nom du service mène à Aujourd'hui, cible de 44 px comme les boutons de la barre. */
+  .nom-service { display: inline-flex; align-items: center; min-height: 44px; justify-self: start; }
   .coquille-corps { grid-template-columns: minmax(0, 1fr); }
   .menu { display: none; }
   /* align-self: stretch, pas start (règle du bureau) : un élément fixe aligné en haut prend la hauteur de son contenu, puis remonte
@@ -569,7 +571,8 @@ td.td-court .rangee { flex-wrap: nowrap; }
 }
 /* Téléphone, vue client et dossier : recherche et formulaires à 44 px, une colonne ; au rail, l'heure passe au-dessus du contenu. */
 @media (max-width: 600px) {
-  .recherche-champ, .recherche .bouton { height: 44px; }
+  /* Lot U8 : `.recherche-page .recherche-champ` (40 px, deux classes) battait cette règle d'une classe : la recherche de Clientes restait à 40 px. */
+  .recherche-champ, .recherche .bouton, .recherche-page .recherche-champ, .recherche-page .bouton { height: 44px; }
   .deux { grid-template-columns: minmax(0, 1fr); }
   .formulaire .bouton, .form-ligne .bouton { min-height: 44px; justify-self: stretch; }
   .form-ligne .bouton { flex: 1 1 auto; }

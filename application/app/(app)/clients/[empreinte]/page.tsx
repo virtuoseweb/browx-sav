@@ -19,7 +19,8 @@ import type { CommandeAffichee } from '../../../../lib/lecture-directe.ts';
 import { statut } from '../../../../lib/libelles.ts';
 import { clientParEmpreinte, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
 import type { DossierResume } from '../../../../../store/vue-client.ts';
-import { EnTeteEquipe, ListeDemandes } from '../../../../components/crm.tsx';
+import { EnTeteEquipe, ListeDemandes, demandeOuverte } from '../../../../components/crm.tsx';
+import { groupesDesDemandes } from '../../../../lib/demandes-base.ts';
 import { issueRecherche, phraseDemandes } from '../../../../lib/fiche-cliente.ts';
 import { intentionsDesDossiers } from '../../../../lib/intentions-dossiers.ts';
 import { numeroCommandeValide } from '../../../../../connectors/shopify.ts';
@@ -101,23 +102,23 @@ async function BlocShopify({ lecture: promesse }: { lecture: LectureClient }) {
 async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: string; dossiers: DossierResume[]; maintenant: Date }) {
   const commandes = [...new Set(dossiers.flatMap((d) => d.commandes))].sort();
   const cherchee = commandes.some((n) => numeroCommandeValide(n) !== null);
-  const [lecture, intentions] = await Promise.all([
+  const [lecture, intentions, groupes] = await Promise.all([
     cherchee ? lireNomsClients(process.env, [{ empreinte, numeros: commandes }]) : Promise.resolve(null),
-    intentionsDesDossiers(dossiers.map((d) => d.id)),
+    intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(base().db, dossiers.map((d) => d.id), maintenant),
   ]);
   const issue = issueRecherche({ cherchee, lue: lecture?.etat === 'ok', trouve: lecture?.etat === 'ok' ? lecture.valeur[empreinte] : undefined });
   if (issue.genre === 'fiche') redirect(hrefClientShopify(issue.id));
   const titre = issue.genre === 'sans-compte' ? PHRASES.clienteSansCompte : issue.genre === 'non-retrouvee' ? FICHE_CLIENTE.nonRetrouvee : FICHE_CLIENTE.nonCherchee;
   const phrase = lecture !== null && lecture.etat !== 'ok' ? <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />
     : <p className="secondaire marge-nulle">{issue.genre === 'sans-compte' ? FICHE_CLIENTE.sansComptePhrase : issue.genre === 'non-retrouvee' ? FICHE_CLIENTE.nonRetrouveePhrase : FICHE_CLIENTE.nonChercheePhrase}</p>;
-  const enCours = dossiers.filter((d) => estOuvert(d, maintenant));
+  const enCours = dossiers.filter((d) => demandeOuverte(d, maintenant, groupes));
   return (
     <>
       <EnTeteEquipe ariane={[{ href: '/clients', libelle: NAVIGATION.clientes }]} titre={titre} courant={titre} phrase={phrase} />
       <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
         <div className="carte fc-carte" data-demandes={dossiers.length} data-recherche={issue.genre}>
           <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(dossiers.length, enCours.length, null)}</p>
-          <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} />
+          <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} />
         </div>
       </Section>
     </>

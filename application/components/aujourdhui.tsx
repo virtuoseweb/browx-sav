@@ -19,6 +19,7 @@ import type { Lu, ReglagesLus } from '../../store/tableau.ts';
 import type { Role } from '../../store/reglages.ts';
 import { base } from '../lib/base.ts';
 import { Marqueur, SourceIndisponible, Squelette } from '../lib/affichage.tsx';
+import { ExtraitCliente } from './extrait-cliente.tsx';
 import { traiter } from '../app/(app)/exceptions/commandes-exceptions.ts';
 import {
   DEUX_POINTS, autresColis, dateDuJour, depuisQuand, extraitDeLaCliente, nomReel, phraseColis, phraseJournee, phraseRepondueSeule, phraseSansDossier,
@@ -235,8 +236,8 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
               </p>
               {extrait === undefined
                 ? <span className="squelette aj-squelette-extrait" aria-hidden="true" />
-                // Guillemets hors de la boîte tronquée : le fermant reste visible après « … ».
-                : extrait !== null && <p className="aj-extrait"><span aria-hidden="true">«{'\u202f'}</span><span className="aj-extrait-texte" data-texte-cliente="">{extrait}</span><span aria-hidden="true">{'\u202f'}»</span></p>}
+                // Fermant collé au dernier mot ; texte coupé : posé après « … » (components/extrait-cliente.tsx).
+                : extrait !== null && <ExtraitCliente texte={extrait} />}
             </div>
             <div className="aj-action">
               <time className="aj-age" dateTime={l.depuis.toISOString()}>{depuisQuand(l.depuis, maintenant)}</time>

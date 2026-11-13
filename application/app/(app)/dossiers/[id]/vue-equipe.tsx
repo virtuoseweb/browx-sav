@@ -20,6 +20,7 @@ import {
 } from '../../../../lib/demandes.ts';
 import { valeurFil } from '../../../../lib/demandes-base.ts';
 import type { EntreesVerifiees, Fait } from '../../../../lib/demandes.ts';
+import { lireActiviteClient } from '../../../../lib/lecture-directe.ts';
 import type { ClientShopify, FilsAffiches, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
 import { TEXTE_PREREMPLI } from '../../../../lib/libelles.ts';
 import { BOUTONS, DEMANDE, DEMANDES, REFUS_MAIN, REFUS_MANUEL, REPONSE_EQUIPE, REPONSE_GMAIL } from '../../../../lib/vocabulaire-equipe.ts';
@@ -97,7 +98,11 @@ async function TitreLu({ sujet, lecture, shopify, boite, demandeur, maintenant }
   const derniere = g?.etat === 'ok' ? dernierDeLaCliente(g.valeur, boite, demandeur) : null;
   const client = s?.etat === 'ok' ? s.valeur.client : null;
   const nom = nomCourt(client?.nom) ?? nomCourt(derniere?.de);
-  const phrases = [derniere && DEMANDE.aEcrit(quand(new Date(derniere.date), maintenant)), client?.commandes != null && client.commandes > 0 && DEMANDE.commandes(client.commandes)];
+  // Même compte que la fiche (lireActiviteClient, annulées retirées et dites à part) ; lecture en échec : aucun nombre plutôt qu'un autre.
+  const activite = client?.id ? await lireActiviteClient(process.env, client.id) : null;
+  const v = activite?.etat === 'ok' ? activite.valeur?.ventes ?? null : null;
+  const partiel = activite?.etat === 'ok' && activite.valeur !== null && activite.valeur.partiel;
+  const phrases = [derniere && DEMANDE.aEcrit(quand(new Date(derniere.date), maintenant)), v !== null && v.commandes > 0 && DEMANDE.commandes(v.commandes, v.annulees, partiel)];
   return <Titre nom={nom} sujet={sujet} phrase={phrases.filter(Boolean).join(' ') || null} />;
 }
 

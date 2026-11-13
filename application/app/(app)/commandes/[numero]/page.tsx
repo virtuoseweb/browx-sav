@@ -17,6 +17,8 @@ import { commande, lecteurSql, numeroDeRecherche } from '../../../../../store/vu
 import type { DossierResume } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../etat-futurlog.tsx';
 import { EnTeteEquipe, ListeDemandes, hrefClientShopify } from '../../../../components/crm.tsx';
+import type { GroupesDemandes } from '../../../../components/crm.tsx';
+import { groupesDesDemandes } from '../../../../lib/demandes-base.ts';
 import { dateCourte, dateLue, retoursEquipe } from '../../../../lib/fiche-cliente.ts';
 import { intentionsDesDossiers } from '../../../../lib/intentions-dossiers.ts';
 import type { Intentions } from '../../../../lib/intentions-dossiers.ts';
@@ -87,9 +89,9 @@ async function ExpeditionEquipe({ numero, lectureP }: { numero: string; lectureP
 }
 
 // Demandes liées, nommées « Camille Exemple, suivi de colis » dès que Shopify a répondu (lecture bornée) ; sans réponse, le sujet seul.
-async function DemandesNommees({ dossiers, maintenant, intentions }: { dossiers: DossierResume[]; maintenant: Date; intentions: Intentions }) {
+async function DemandesNommees({ dossiers, maintenant, intentions, groupes }: { dossiers: DossierResume[]; maintenant: Date; intentions: Intentions; groupes: GroupesDemandes }) {
   const noms = await nomsDesDossiers(dossiers).catch(() => null);
-  return <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} nom={(d) => nomAffiche(noms, d.client, 'equipe')} />;
+  return <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} nom={(d) => nomAffiche(noms, d.client, 'equipe')} />;
 }
 
 export default async function Commande({ params }: { params: Promise<{ numero: string }> }) {
@@ -99,7 +101,9 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
   const maintenant = new Date();
   if (((await roleCourant()) ?? 'equipe') === 'equipe') {
     const lectureP = lireCommandeShopify(process.env, numero);
-    const intentions = await intentionsDesDossiers(dossiers.map((d) => d.id));
+    const [intentions, groupes] = await Promise.all([
+      intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(base().db, dossiers.map((d) => d.id), maintenant),
+    ]);
     return (
       <>
         <EnTeteEquipe ariane={[{ href: '/clients', libelle: NAVIGATION.clientes }]} titre={<>Commande <span className="code">{numero}</span></>} courant={`Commande ${numero}`} />
@@ -114,7 +118,7 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
         <Section titre={FICHE_CLIENTE.titreDemandesLiees} id="titre-demandes">
           {dossiers.length === 0 ? <EtatVide variante="ligne">{FICHE_CLIENTE.aucuneDemandeLiee}</EtatVide> : (
             <div className="carte fc-carte">
-              <Suspense fallback={<ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} />}><DemandesNommees dossiers={dossiers} maintenant={maintenant} intentions={intentions} /></Suspense>
+              <Suspense fallback={<ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} />}><DemandesNommees dossiers={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} /></Suspense>
             </div>
           )}
         </Section>

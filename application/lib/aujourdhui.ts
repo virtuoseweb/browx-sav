@@ -3,6 +3,7 @@
 // l'heure de Paris, sujet d'une demande, extrait du dernier message de la cliente, phrases rédigées « Depuis 24 h », ventes et colis immobiles.
 // Les mots viennent de lib/vocabulaire-equipe.ts (AUJOURDHUI) ; aucun chiffre n'est supposé : une valeur absente ne produit pas de phrase.
 import { estAdresseBrowX } from '../../jobs/entree.ts';
+import { arrondiPourcent, pourcent } from './business.ts';
 import type { ComparaisonVentes } from './business.ts';
 import { AUJOURDHUI, NOM_INDISPONIBLE, PHRASES, SUJETS, SUJET_QUESTION_AVANT_ACHAT } from './vocabulaire-equipe.ts';
 
@@ -152,7 +153,6 @@ export function montant(centimes: number, devise: string): string {
   }
 }
 
-const nombre = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 
 export interface VentesAffichees { valeur: string; comparaison: string | null }
 
@@ -168,9 +168,10 @@ export function ventesAffichees(v: { commandes: number; total: number | null; de
 
 export function comparaisonVentes(c: ComparaisonVentes | null): string | null {
   if (c === null || c.total === null || !Number.isFinite(c.total)) return null;
-  if (c.total === 0) return AUJOURDHUI.ventesAutant;
-  const ecart = `${nombre.format(Math.abs(c.total))}${FINE}%`;
-  return c.total > 0 ? AUJOURDHUI.ventesPlus(ecart) : AUJOURDHUI.ventesMoins(ecart);
+  // Même arrondi et même forme que Mes chiffres (lib/business.ts `pourcent`).
+  const a = arrondiPourcent(c.total);
+  if (a === 0) return AUJOURDHUI.ventesAutant;
+  return a > 0 ? AUJOURDHUI.ventesPlus(pourcent(a)) : AUJOURDHUI.ventesMoins(pourcent(a));
 }
 
 // Colis immobiles : rien sans colis en route revu récemment (aucune mesure à dire), « aucun » quand aucun n'est immobile, sinon le compte.

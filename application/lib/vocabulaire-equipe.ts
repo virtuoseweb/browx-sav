@@ -574,6 +574,10 @@ export const EN_BREF: Record<string, string> = {
   question_avant_achat: 'Elle pose une question avant d’acheter.',
 };
 
+// Nombre de commandes d'une cliente : une seule règle pour la page d'une demande et la fiche (lib/fiche-cliente.ts `phraseCommandes`).
+// Les annulées sont retirées du nombre et dites à part : « 6 commandes…, sans celle annulée ».
+export const sansAnnulees = (n: number): string => (n === 0 ? '' : `, sans ${n === 1 ? 'celle annulée' : `les ${n} annulées`}`);
+
 // Page d'une demande.
 export const DEMANDE = {
   ongletNavigateur: (sujet: string) => `Demande, ${sujet} · SAV Brow.X`,
@@ -584,7 +588,10 @@ export const DEMANDE = {
   // « Je » : l'équipier dit pourquoi il passe la main (raison tirée du motif, §4).
   laissee: (raison: string) => `Je vous la laisse : ${raison}.`,
   aEcrit: (quand: string) => `Elle a écrit ${quand}.`,
-  commandes: (n: number) => (n === 1 ? 'C’est sa première commande chez Brow.X.' : `Elle a passé ${n} commandes chez Brow.X.`),
+  // n : commandes lues, annulées retirées ; partiel : plus de commandes que la lecture n'en a lu (« au moins »).
+  commandes: (n: number, annulees = 0, partiel = false) => (partiel
+    ? `Elle a passé au moins ${n} commande${n > 1 ? 's' : ''} chez Brow.X.`
+    : n === 1 && annulees === 0 ? 'C’est sa première commande chez Brow.X.' : `Elle a passé ${n} commande${n > 1 ? 's' : ''} chez Brow.X${sansAnnulees(annulees)}.`),
   // Conversation : messages de la cliente et nos réponses, du plus ancien au plus récent.
   conversation: 'La conversation',
   nous: 'Brow.X',
@@ -858,8 +865,8 @@ export const REGLAGES_EQUIPE = {
   agent: 'Demander à l’agent',
   agentOuvert: 'Ouvert',
   agentCoupe: 'Coupé',
-  // L'agent n'est encore placé dans aucune page : ne promettre que ce qui existe (contre-revue U7).
-  agentOuvertPhrase: 'Bientôt sur la page d’une demande : il répondra à vos questions, sans rien faire à votre place.',
+  // Ne promettre que ce qui existe (contre-revue U7) : depuis P1 et D1, l'agent est dans la barre du haut, sur Aujourd'hui et sur la page d'une demande (lot U8).
+  agentOuvertPhrase: 'Il répond à vos questions dans la barre du haut, sur Aujourd’hui et sur la page d’une demande, sans rien faire à votre place.',
   agentCoupePhrase: 'Il ne répondra pas aux questions. Seul Simon peut l’ouvrir.',
   confirmerCouperAgent: 'L’agent ne répondra pas à vos questions. Seul Simon peut le rouvrir.',
   usageTitre: 'Aujourd’hui',

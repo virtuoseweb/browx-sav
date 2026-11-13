@@ -216,6 +216,14 @@ export async function compterDemandes(db: Pick<Db, 'select'>, sujet: string | nu
   return comptes;
 }
 
+// Lot U8 : groupe (et prise) de plusieurs demandes, par les mêmes expressions que la liste : la fiche cliente et la commande disent le même état
+// que les Demandes (« À vous de répondre », « Réglée »), jamais l'état brut du fil (AUTO lu « Le service s'en occupe » pour une exception).
+export async function groupesDesDemandes(db: Pick<Db, 'select'>, ids: readonly number[], maintenant: Date): Promise<Map<number, { groupe: GroupeDemandes; prise: boolean }>> {
+  if (ids.length === 0) return new Map();
+  const lues = await db.select({ id: dossiers.id, groupe: groupeEnBase(maintenant), prise: priseEnBase }).from(dossiers).where(inArray(dossiers.id, [...ids]));
+  return new Map(lues.map((l) => [l.id, { groupe: l.groupe as GroupeDemandes, prise: Boolean(l.prise) }]));
+}
+
 // Groupe et sujet d'UNE demande (page d'une demande, titre de l'onglet), lus par les mêmes expressions que la liste. `exclue` : un e-mail ignoré,
 // absent de la liste ; sa page reste lisible (null seulement pour une demande inconnue).
 // `reponseGmailLe` (lot E1) : date de la réponse tapée dans Gmail qui compte pour le groupe (reponseGmailLeEnBase), null sinon.

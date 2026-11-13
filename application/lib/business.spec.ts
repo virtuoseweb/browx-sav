@@ -264,9 +264,11 @@ describe('U6 · cache court des lectures', () => {
 
 describe('U6 · nombres et phrases', () => {
   it('écarts signés (moins typographique), montants à l\'euro, pluriels', () => {
-    assert.equal(ecartEnMots(22, '%'), '+22 %');
-    assert.equal(ecartEnMots(-8.4, '%'), '−8 %');
-    assert.equal(ecartEnMots(0.3, '%'), '0 %');
+    assert.equal(ecartEnMots(22, '%'), '+22\u202f%');
+    assert.equal(ecartEnMots(-8.4, '%'), '−8\u202f%');
+    assert.equal(ecartEnMots(-0.8, '%'), '−1\u202f%');
+    assert.equal(ecartEnMots(2.5, '%'), '+3\u202f%');
+    assert.equal(ecartEnMots(0.3, '%'), '0\u202f%');
     assert.equal(ecartEnMots(15), '+15');
     assert.equal(ecartEnMots(0), '0');
     assert.equal(ecartEnMots(null), null);

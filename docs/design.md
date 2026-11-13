@@ -95,15 +95,35 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
 
 ## 7. Composants de l'application
 
-- **Barre du haut** : 56 px, collante, fond `canvas`, filet bas. Nom du service à gauche, recherche au centre (adresse e-mail, n° de
-  commande, n° de ticket), à droite l'état du service (trois marqueurs : arrêt, envoi réel, mode des passages, en famille `etat-echec`
-  seulement si l'arrêt est actif, « illisible » en échec si la valeur l'est ; le tout mène aux réglages) et un menu Compte (bouton
-  secondaire, panneau de niveau 4 : adresse et déconnexion). Un lien d'évitement « Aller au contenu » la précède, visible au focus.
-  L'état et les compteurs sont lus par le layout : ils datent du dernier chargement complet de la page, pas de la navigation interne.
-- **Menu latéral** : 240 px, collant sous la barre, défile seul ; groupes à intitulé `caption` en `body`, en casse de phrase (Suivi,
-  Dossiers, Moteur) ; lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `ink` avec un indicateur d'encre de 2 px à gauche,
-  inactive en `body`. Compteur à droite de la ligne (exceptions urgentes sur 7 jours, alertes non acquittées) : `caption`, chiffres
-  tabulaires, famille `etat-echec` ou `etat-attention`, absent à zéro, « ? » en échec si la lecture échoue.
+- **Barre du haut** (mesurée au lot U8) : 56 px, collante, fond `canvas`, filet bas. Trois zones : le nom du service à gauche (lien vers
+  Aujourd'hui), un **champ unique** au centre, à droite la **phrase d'état** et le menu Compte (bouton secondaire, panneau de niveau 4 :
+  adresse et déconnexion). Un lien d'évitement « Aller au contenu » la précède, visible au focus.
+  - Champ unique : 560 px au plus, 32 px, rayon 6 px. Agent ouvert, texte indicatif « Chercher une cliente ou poser une question » : une
+    saisie propose deux gestes sous le champ, « Chercher » (fiche d'une cliente ou d'une commande) et « Demander » (panneau de l'agent),
+    Entrée prenant le geste mis en avant. Agent coupé ou réglage illisible : recherche seule, texte indicatif « Nom, e-mail ou n° de commande ».
+  - Phrase d'état : un bouton secondaire de 32 px, `body-sm` de graisse 500, pastille de la famille devant ; il dit l'état en une phrase
+    (« Je trie, vos réponses partent », « En pause, rien ne part » en famille `etat-echec`) et ouvre un panneau de 360 px, rayon 8 px,
+    niveau 4 : phrase longue, état par sujet, « Mettre en pause » (case de confirmation, bouton destructif). Elle remplace les trois marqueurs
+    de l'état (arrêt, envoi réel, mode), qui ne sont plus dans la barre. Jusqu'à 900 px, elle quitte la barre pour la tête du menu, en
+    pleine largeur, et son panneau s'ouvre en place sous elle, au niveau 1 (menu visible d'emblée de 601 à 900 px, derrière « Menu » au téléphone).
+  - L'état, le champ et les compteurs sont lus par le layout : ils datent du dernier chargement complet de la page, pas de la navigation interne.
+- **Menu latéral** : 240 px, collant sous la barre, défile seul ; lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `ink`, graisse
+  500, avec un indicateur d'encre de 2 px à gauche (sans rayon), inactive en `body`. **Équipe** : six entrées (Aujourd'hui, Demandes,
+  Clientes, Mes chiffres, E-mails clientes, Réglages) en un seul groupe **sans intitulé**. **Administration** : les mêmes, puis un groupe
+  intitulé « Espace Simon » (`caption` en `body`), seul groupe titré, dont les lignes portent les compteurs : à droite de la ligne
+  (exceptions urgentes sur 7 jours, alertes non acquittées), `caption`, chiffres tabulaires, famille `etat-echec` ou `etat-attention`,
+  absent à zéro, « ? » en échec si la lecture échoue.
+- **Détails techniques** : bloc repliable (`<details>`, carte de rayon 8 px, titre « Détails techniques ») réservé à l'administration ; il
+  porte codes, motifs, règles, modèles, fils et empreintes. Il n'est jamais rendu pour l'équipe, même replié : le vérificateur des mots
+  (`scripts/verifier-mots-equipe.ts`) échoue s'il le trouve dans une page de l'équipe.
+- **Panneau de l'agent** (« Demander à l'agent ») : au bureau, panneau fixe de 420 px à droite, posé **sous la barre** (haut à 56 px, jusqu'au
+  bas de la fenêtre), fond `canvas`, sans rayon, niveau 5, non modal : la page reste utilisable ; il s'ouvre depuis le champ unique, le
+  bloc « Demander à l'agent » d'Aujourd'hui ou « Demander sur cette demande ». Au téléphone, **plein écran** (barre comprise), modal, fermé
+  par « Fermer » ou Échap. Ses réponses sont en police de texte, jamais en mono.
+- **Ce que j'ai vérifié** (page d'une demande) : colonne de droite de 340 px à partir de 1 200 px, collante sous la barre ; en dessous,
+  elle passe sous la conversation et Répondre. En tête, l'enquête en mots d'équipe : l'état en `body-md-strong` (« Colis en chemin, à confirmer »), les faits qui le fondent
+  en liste, « À faire : … », la réponse type conseillée, puis « Vérifié le … » en `caption` `body` ; un filet `hairline` la sépare des
+  lignes vérifiées, chacune avec sa source en `caption` (Shopify, Futurlog, Service). Suit « Ce que le service a fait », une chronologie.
 - **Bouton principal** : fond `ink`, texte blanc, `body-sm-strong`, hauteur 32 px (40 px dans une fenêtre), rayon 6 px.
 - **Bouton secondaire** : fond `canvas`, filet `hairline`, texte `ink`.
 - **Bouton destructif** (arrêt, ouverture d'un disjoncteur) : fond `error-deep`, texte blanc, toujours suivi d'une confirmation qui
@@ -112,6 +132,8 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
 - **Tableau** : en-tête `caption-mono` en capitales sur `canvas-soft`, cellules `body-sm`, filets `hairline` entre lignes, survol
   `canvas-soft-2`, identifiants en `code`. Un motif, une intention ou une route s'écrit en clair (`application/lib/libelles.ts`) ; son
   code va au second rang ou en infobulle. Une valeur absente s'écrit en `caption` couleur `body`, moins appuyée que les valeurs.
+  Au téléphone, une carte par ligne ; un en-tête triable n'y est jamais caché mais atteignable : il devient une rangée « Trier par » de liens
+  de 44 px en `body-sm`, au-dessus des cartes (Clientes, mesuré au lot U8).
 - **Marqueur** : `caption`, rayon 4 px, fond pâle et texte foncé de la même famille.
 - **Pastille d'état** : cercle de 8 px devant un libellé, jamais seule (la couleur ne porte jamais l'information seule).
 - **Carte** : fond `canvas`, rayon 8 px, niveau 1 ; titre `display-sm`.

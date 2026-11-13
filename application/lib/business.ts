@@ -320,11 +320,12 @@ export function cacheCourt(dureeMs: number, horloge: () => number = Date.now) {
 // --- Nombres en mots ---
 
 const fr = new Intl.NumberFormat('fr-FR');
-const signe = new Intl.NumberFormat('fr-FR', { signDisplay: 'exceptZero', maximumFractionDigits: 0 });
-// Moins typographique (U+2212) à la place du trait d'union d'Intl.
-const moins = (s: string): string => s.replace(/^-/, '−');
-
 export const nombre = (n: number): string => fr.format(n);
+
+// Écart en pour cent : une seule règle pour Aujourd'hui et Mes chiffres (même chiffre, même forme). Arrondi à l'entier, ,5 loin de zéro ;
+// « 8 % » avec l'espace fine insécable, sans signe (la phrase dit « de plus », « de moins », « avance », « retard »).
+export const arrondiPourcent = (x: number): number => (x === 0 ? 0 : Math.sign(x) * Math.round(Math.abs(x)));
+export const pourcent = (x: number): string => `${fr.format(Math.abs(arrondiPourcent(x)))}\u202f%`;
 
 // Montant en centimes, à l'euro près (« 18 400 € ») : un chiffre de pilotage, pas une facture. Devise inconnue d'Intl : montant et code.
 export function euros(centimes: number, devise: string): string {
@@ -336,8 +337,13 @@ export function euros(centimes: number, devise: string): string {
 }
 
 // Écart signé : « +22 % », « −8 % », « +15 », « 0 ». null : aucune comparaison.
-export const ecartEnMots = (ecart: number | null, unite: '%' | '' = ''): string | null =>
-  ecart === null || !Number.isFinite(ecart) ? null : `${moins(signe.format(ecart))}${unite === '%' ? ' %' : ''}`;
+// Moins typographique (U+2212). En pour cent, le chiffre de `pourcent`.
+export function ecartEnMots(ecart: number | null, unite: '%' | '' = ''): string | null {
+  if (ecart === null || !Number.isFinite(ecart)) return null;
+  const a = arrondiPourcent(ecart);
+  const s = a > 0 ? '+' : a < 0 ? '−' : '';
+  return unite === '%' ? `${s}${pourcent(a)}` : `${s}${nombre(Math.abs(a))}`;
+}
 
 export const clientes = (n: number): string => (n === 0 ? 'aucune cliente' : `${nombre(n)} cliente${n > 1 ? 's' : ''}`);
 
@@ -353,9 +359,9 @@ export function phraseVentes(courante: VentesLues, precedente: VentesLues | null
   if (c === null || c.total === null) {
     return courante.partiel ? `Ventes des 30 derniers jours : au moins ${montant}, calcul partiel.` : `Ventes des 30 derniers jours : ${montant}.`;
   }
-  const arrondi = Math.round(c.total);
+  const arrondi = arrondiPourcent(c.total);
   if (arrondi === 0) return `Ces 30 derniers jours, vos ventes sont au même niveau que les 30 jours d’avant : ${montant}.`;
-  return `Ces 30 derniers jours, vos ventes sont en ${arrondi > 0 ? 'avance' : 'retard'} de ${nombre(Math.abs(arrondi))} % sur les 30 jours d’avant.`;
+  return `Ces 30 derniers jours, vos ventes sont en ${arrondi > 0 ? 'avance' : 'retard'} de ${pourcent(arrondi)} sur les 30 jours d’avant.`;
 }
 
 // Qui recevra l'e-mail (étape 2) : les abonnées, et ce que Shopify fait des autres. Groupe vide : null (l'écran dit « groupe vide »).

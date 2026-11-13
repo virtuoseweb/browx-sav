@@ -167,8 +167,11 @@ describe('ventes et colis', () => {
   });
   it('ventes : « au moins » si partiel, commandes si le total est illisible, comparaison seulement si calculée', () => {
     const v = { commandes: 52, total: 1_840_000, devise: 'EUR', partiel: false };
-    assert.equal(ventesAffichees(v, { commandes: 4, total: 12.5, panier: 1 }).comparaison, '12,5\u202f% de plus que les 30\u00a0jours d’avant');
+    assert.equal(ventesAffichees(v, { commandes: 4, total: 12.5, panier: 1 }).comparaison, '13\u202f% de plus que les 30\u00a0jours d’avant');
     assert.equal(ventesAffichees(v, { commandes: -4, total: -8, panier: 1 }).comparaison, '8\u202f% de moins que les 30\u00a0jours d’avant');
+    // Même arrondi que Mes chiffres (« −1 % ») : 0,8 % se dit 1 %, 0,4 % se dit « autant ».
+    assert.equal(ventesAffichees(v, { commandes: -1, total: -0.8, panier: 1 }).comparaison, '1\u202f% de moins que les 30\u00a0jours d’avant');
+    assert.equal(ventesAffichees(v, { commandes: 0, total: 0.4, panier: 1 }).comparaison, AUJOURDHUI.ventesAutant);
     assert.equal(ventesAffichees(v, null).comparaison, null);
     assert.equal(comparaisonVentes({ commandes: 0, total: null, panier: null }), null);
     assert.equal(comparaisonVentes({ commandes: 0, total: 0, panier: 0 }), AUJOURDHUI.ventesAutant);
