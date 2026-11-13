@@ -1,0 +1,68 @@
+// Lot E1 : auteur du dernier message d'un fil (code fermé `fils.dernier_auteur`, store/schema.ts AUTEURS_MESSAGE) et relecture bornée des fils où
+// l'équipe a pu répondre dans Gmail. Une réponse tapée dans Gmail ne crée qu'un message SENT, sans INBOX : la liste du passage (`in:inbox after:`)
+// ne revoit pas ce fil quand le message de la cliente est plus ancien que le curseur, ou quand l'équipe l'a archivé. Le passage liste donc aussi
+// `in:sent after:` et relit au plus RELECTURE_MAX fils connus, encore ouverts, dont le historyId a changé. Lectures seules ; aucun texte ni adresse.
+// Ce code ne sert qu'au classement de l'équipe (application/lib/demandes-base.ts) : aucune décision ni aucun envoi du service n'en dépend.
+import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import type { Db } from './db.ts';
+import { JOURS_CLOTURE_DOSSIER } from './dossiers.ts';
+import { dossiers, dossiersFils, envois, envoisManuels, fils } from './schema.ts';
+import type { AuteurMessage } from './schema.ts';
+
+// Fils relus en plus de la liste, par passage, et toujours dans le plafond de lecture du passage (jobs/passage.ts).
+export const RELECTURE_MAX = 10;
+// Fenêtre de la liste `in:sent`, indépendante du curseur : un fil laissé au-delà de RELECTURE_MAX est encore listé aux passages suivants.
+export const RELECTURE_JOURS = 7;
+const JOUR_MS = 86_400_000;
+
+// Envois connus du fil, du service (`envois`) et de l'application (`envois_manuels`), tous statuts : un message du fil qui porte l'un de ces
+// identifiants (id Gmail rendu, ou Message-ID choisi avant l'appel) est un envoi connu, jamais une réponse tapée dans Gmail.
+export async function nosEnvoisDuFil(db: Pick<Db, 'select'>, filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }> {
+  const [auto, manuels] = await Promise.all([
+    db.select({ m: envois.messageId, g: envois.gmailMessageId }).from(envois).where(eq(envois.filId, filId)),
+    db.select({ m: envoisManuels.messageId, g: envoisManuels.gmailMessageId }).from(envoisManuels).where(eq(envoisManuels.filId, filId)),
+  ]);
+  const lignes = [...auto, ...manuels];
+  return { messageIds: lignes.map((l) => l.m), gmailIds: lignes.flatMap((l) => (l.g ? [l.g] : [])) };
+}
+
+// Décisions prises sans lire le fil (jobs/passage.ts : `lecture_impossible`, au ECHECS_MAX-ième échec ; son message est `fil:<id>:<passage>`
+// quand le fil n'a pas été lu du tout) : l'auteur relevé ne dit rien de ce qu'elles couvrent (application/lib/demandes-base.ts).
+export const MOTIFS_SANS_LECTURE = ['lecture_impossible'] as const;
+export const PREFIXE_MESSAGE_SANS_LECTURE = 'fil:';
+
+// Mise à jour seule, jamais une création ; `dernier_auteur_releve_le` : now() de la base, comme decisions.decide_le, écrit APRÈS les décisions
+// du passage (jobs/passage.ts) : un relevé du même passage est postérieur à ses décisions. : un fil écarté avant le routeur n'a pas de ligne `fils` et n'en reçoit pas (lot L16).
+export function requeteEcrireDernierAuteur(db: Pick<Db, 'update'>, filId: string, auteur: AuteurMessage, le: Date | null) {
+  return db.update(fils).set({ dernierAuteur: auteur, dernierMessageLe: le, dernierAuteurReleveLe: sql`now()` }).where(eq(fils.id, filId));
+}
+export async function ecrireDernierAuteur(db: Db, filId: string, auteur: AuteurMessage, le: Date | null): Promise<void> {
+  await requeteEcrireDernierAuteur(db, filId, auteur, le);
+}
+
+// Fils candidats à la relecture parmi ceux d'une liste `in:sent` : déjà décidés, rattachés à une demande ouverte (ni close, ni sans message depuis
+// JOURS_CLOTURE_DOSSIER jours) qui attend l'équipe (une exception du routeur, ou un fil HUMAIN). Lecture du moteur : aucun état de vue.
+export function requeteFilsARelire(db: Pick<Db, 'selectDistinct'>, ids: string[], maintenant: Date) {
+  return db.selectDistinct({ id: fils.id, historyId: fils.historyId, releveLe: fils.dernierAuteurReleveLe }).from(fils)
+    .innerJoin(dossiersFils, eq(dossiersFils.filId, fils.id))
+    .innerJoin(dossiers, eq(dossiers.id, dossiersFils.dossierId))
+    .where(and(
+      inArray(fils.id, ids), isNotNull(fils.dernierMessage), isNull(dossiers.closLe),
+      gt(dossiers.majLe, new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS)),
+      or(eq(fils.etat, 'HUMAIN'), sql`exists (select 1 from "decisions" "xr" where "xr"."dossier_id" = "dossiers"."id" and "xr"."route_aujourdhui" = 'exception')`),
+    ));
+}
+
+// Au plus `limite` fils dont le historyId listé diffère de celui gardé à la dernière lecture complète (un historyId absent de la liste ne se
+// compare pas : le fil n'est pas relu). Ordre stable, indépendant de la liste Gmail : jamais relevé en tête, puis l'auteur relevé le plus ancien,
+// puis l'id. Un fil relu garde le historyId lu et sort des candidats ; un fil relu illisible est relevé `inconnu` (jobs/passage.ts) et passe en
+// fin d'ordre : dix fils durablement illisibles ne bloquent jamais les suivants.
+export async function filsARelire(db: Pick<Db, 'selectDistinct'>, candidats: readonly { id: string; historyId: string | null }[], limite: number, maintenant: Date): Promise<string[]> {
+  const comparables = candidats.filter((c) => c.historyId !== null);
+  if (limite <= 0 || comparables.length === 0) return [];
+  const listes = new Map(comparables.map((c) => [c.id, c.historyId]));
+  return (await requeteFilsARelire(db, [...listes.keys()], maintenant))
+    .filter((l) => l.historyId !== listes.get(l.id))
+    .sort((a, b) => (a.releveLe?.getTime() ?? -Infinity) - (b.releveLe?.getTime() ?? -Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, limite).map((l) => l.id);
+}

@@ -22,7 +22,7 @@ import { valeurFil } from '../../../../lib/demandes-base.ts';
 import type { EntreesVerifiees, Fait } from '../../../../lib/demandes.ts';
 import type { ClientShopify, FilsAffiches, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
 import { TEXTE_PREREMPLI } from '../../../../lib/libelles.ts';
-import { BOUTONS, DEMANDE, DEMANDES, REFUS_MAIN, REFUS_MANUEL, REPONSE_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
+import { BOUTONS, DEMANDE, DEMANDES, REFUS_MAIN, REFUS_MANUEL, REPONSE_EQUIPE, REPONSE_GMAIL } from '../../../../lib/vocabulaire-equipe.ts';
 import type { GroupeDemandes } from '../../../../lib/vocabulaire-equipe.ts';
 import { estAdresseBrowX } from '../../../../../jobs/entree.ts';
 import { hacherDemandeur } from '../../../../../store/db.ts';
@@ -43,6 +43,7 @@ export interface DonneesDemande {
   fils: string[]; // fils proposés à la réponse (au plus FILS_MAX)
   chronologie: ElementChronologie[];
   groupe: GroupeDemandes;
+  reponseGmailLe: Date | null; // lot E1 : réponse tapée dans Gmail qui compte pour le groupe (lib/demandes-base.ts, faitsDeLaDemande)
   sujet: string | null; // clé de sujet (lib/demandes.ts)
   reglages: { arret: boolean; actif: boolean; illisible: boolean };
   jeton: boolean; // un passage peut être lancé tout de suite
@@ -368,9 +369,13 @@ export function VueEquipe({ x, enquete = null, demander = null }: { x: DonneesDe
   // Raison du passage de main : la décision ouverte la plus récente.
   const ouverte = [...x.aTraiter].reverse().find((a) => a.marque === null);
   const decision = ouverte === undefined ? undefined : chronologie.find((e) => e.genre === 'decision' && e.id === ouverte.id);
-  const raison = decision?.genre === 'decision' ? raisonLaissee(decision.motif) : null;
+  // Seulement quand la demande attend l'équipe : répondue (dans Gmail ou par le service), la raison du passage de main n'est plus vraie.
+  const raison = groupe === 'aVous' && decision?.genre === 'decision' ? raisonLaissee(decision.motif) : null;
   const priseParVous = x.mains.some((m) => m.priseParEquipe);
   const repondueDansGmail = !priseParVous && x.mains.length > 0 && x.mains.every((m) => m.etat === 'HUMAIN');
+  // Lot E1 : la réponse tapée dans Gmail, datée ; elle remplace la phrase générale ci-dessous (une seule ligne sur le même fait), et la reprend
+  // quand le fil est HUMAIN.
+  const reponseGmail = x.reponseGmailLe === null ? null : quand(x.reponseGmailLe, maintenant);
   const planifie = [...chronologie].reverse().find((e) => e.genre === 'envoi_manuel' && e.statut === 'planifie');
   const dernierManuel = [...chronologie].filter((e) => e.genre === 'envoi_manuel').sort((a, b) => b.le.getTime() - a.le.getTime() || b.id - a.id)[0];
   const notification = notificationDemande(x.recherche, {
@@ -401,7 +406,8 @@ export function VueEquipe({ x, enquete = null, demander = null }: { x: DonneesDe
           <GesteRegle dossierId={d.id} aTraiter={x.aTraiter} />
         </div>
         {priseParVous && <p className="caption secondaire marge-nulle dm-main" data-main-etat="prise">{DEMANDE.vousVousEnOccupez}</p>}
-        {repondueDansGmail && <p className="caption secondaire marge-nulle dm-main" data-main-etat="gmail">{REFUS_MAIN.pas_prise_par_equipe}</p>}
+        {reponseGmail !== null && <p className="caption secondaire marge-nulle dm-main" data-reponse-gmail>{repondueDansGmail ? REPONSE_GMAIL.ligneHumain(reponseGmail) : REPONSE_GMAIL.ligne(reponseGmail)}</p>}
+        {reponseGmail === null && repondueDansGmail && <p className="caption secondaire marge-nulle dm-main" data-main-etat="gmail">{REFUS_MAIN.pas_prise_par_equipe}</p>}
       </header>
 
       {notification !== null && (

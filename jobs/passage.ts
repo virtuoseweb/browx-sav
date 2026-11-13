@@ -67,9 +67,9 @@ import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
 import { empreinteConfiguration } from '../store/modeles.ts';
 import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsColis } from '../store/schema.ts';
-import type { ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
+import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
-  SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
+  SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
   deuxJoursOuvresAvant, elusDesDoublons, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, numerosCites, texteUnite,
   vueDeExpeditions,
 } from './entree.ts';
@@ -79,6 +79,7 @@ import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
 import { ID_CAMPAGNE, ecrireIssuesPassage, requeteCiblesARelancer, requeteTypeCampagne } from '../store/campagnes.ts';
 import { lireBlocagesRelance } from '../store/relance-fil.ts';
+import { RELECTURE_JOURS, RELECTURE_MAX, ecrireDernierAuteur, filsARelire, nosEnvoisDuFil } from '../store/dernier-auteur.ts';
 import type { BlocagesRelance } from '../store/relance-fil.ts';
 import { FIL_GMAIL, motifRefusRelance, reponseApresDernierMessage } from './relance-fil.ts';
 import { controleAvantEnvoi, controlesDeFin, depotDisjoncteurReel } from './disjoncteur.ts';
@@ -305,6 +306,11 @@ export interface Stockage {
   // Lot IA-2 : rattache un e-mail Futurlog lu (authentifié, n° de ticket unique dans le corps) au dossier de son ticket (store/enquetes.ts).
   // Jamais en rejeu. Optionnel : un faux stockage de test sans lui ne rattache rien.
   rattacherMailFuturlog?(m: Extract<MailFuturlog, { type: 'lu' }>): Promise<IssueRattachement>;
+  // Lot E1 (store/dernier-auteur.ts) : envois connus du fil (service et application), auteur du dernier message écrit après les décisions (mise à
+  // jour seule), et fils d'une liste `in:sent` à relire (au plus `limite`). Jamais en rejeu. Optionnels : un faux stockage sans eux n'écrit rien.
+  nosEnvoisDuFil?(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
+  ecrireDernierAuteur?(filId: string, auteur: AuteurMessage, le: Date | null): Promise<void>;
+  filsARelire?(candidats: readonly FilListe[], limite: number, maintenant: Date): Promise<string[]>;
 }
 
 // Point d'extension appelé après chaque décision enregistrée ; implémenté pour le mode brouillon par jobs/brouillons.ts.
@@ -515,10 +521,32 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
     ids = aLire;
   }
-  const { retenus, plafondAtteint } = choisirFils(ids, p.plafond ?? PLAFOND_FILS);
+  const plafond = p.plafond ?? PLAFOND_FILS;
+  const { retenus, plafondAtteint } = choisirFils(ids, plafond);
   compter('fils_listes', listes.length);
   compter('fils_retenus', retenus.length);
   if (plafondAtteint) compter('plafond_atteint');
+  // Lot E1 : une réponse tapée dans Gmail ne crée qu'un message SENT (sans INBOX) ; la liste ci-dessus ne revoit pas ce fil quand le message de la
+  // cliente est plus ancien que `depuis` ou que l'équipe a archivé le fil. Seconde liste `in:sent` sur RELECTURE_JOURS (pas depuis le curseur :
+  // un fil laissé au-delà du budget reste listé), puis relecture d'au plus RELECTURE_MAX fils connus d'une demande ouverte dont le historyId a
+  // changé, dans le plafond du passage. Ces fils passent par le chemin ordinaire (deja_decide : HUMAIN et historyId gardés) ; ils ne déplacent
+  // jamais le curseur (ni dernierLu ni plusAncienManuel) et leur lecture en échec n'est qu'un compte. Un échec de cette liste est compté, sans
+  // faire échouer le passage. Jamais en rejeu ni dans les modes `fil` et `campagne`.
+  const relus = new Set<string>();
+  const budget = Math.min(RELECTURE_MAX, plafond - retenus.length);
+  if (rejeu === null && cibles === null && stockage.filsARelire && budget > 0) {
+    try {
+      const listes2 = await sources.listerFils(`in:sent after:${Math.floor((maintenant.getTime() - RELECTURE_JOURS * JOUR_MS) / 1000)}`);
+      const dejaListes = new Set(listes.map((l) => l.id));
+      compter('fils_listes_envoyes', listes2.length);
+      for (const id of await stockage.filsARelire(listes2.filter((l) => !dejaListes.has(l.id)), budget, maintenant)) relus.add(id);
+    } catch (e) {
+      if (estArret(e)) throw e;
+      compter('relecture_en_echec');
+    }
+    if (relus.size > 0) compter('relecture_reponse_equipe', relus.size);
+  }
+  const aPreparer = [...retenus, ...relus];
   let dernierLu = 0;
   let plusAncienManuel = Infinity; // dernier message du plus ancien fil sauté pour un envoi manuel en attente : le curseur s'arrête avant
 
@@ -555,6 +583,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }
 
   let arrete = false; // après un arrêt, les autres fils en cours ne lancent plus aucune lecture
+  const auteurs = new Map<string, ReturnType<typeof auteurDuDernierMessage>>(); // lot E1 : par fil lu
   const clientsConnus = new Map<string, boolean | null>(); // lot L16 : par fil, lu par decider (absent : décision sans lecture, null)
   async function preparer(id: string, rang: number): Promise<Prepare> {
     if (arrete) return { type: 'ignore', compte: 'non_lu_apres_arret' };
@@ -562,10 +591,22 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     try {
       const lu = await sources.lireFil(id);
       lusHistoryIds.set(id, lu.historyId ?? null); // celui de la lecture complète, cohérent avec les messages lus (jamais celui de la liste)
-      for (const m of lu.messages) dernierLu = Math.max(dernierLu, m.date);
+      if (!relus.has(id)) for (const m of lu.messages) dernierLu = Math.max(dernierLu, m.date); // un fil relu ne déplace jamais le curseur
       const fil = rejeu === null ? lu : couperAvantReponse(lu, p.boite);
       // Envois du fil lus avant l'analyse : un message sortant qui porte notre Message-ID n'est pas une reprise humaine (§2 étape 2).
       const duFil = rejeu === null ? await stockage.envoisDuFil(id) : null;
+      // Lot E1 : auteur du dernier message, écrit après les décisions. Les envois manuels comptent ici comme envois connus, mais pas dans `nos`
+      // d'analyserFil (le routage reste celui d'avant). Une lecture en échec n'écrit rien : la dernière valeur connue reste.
+      if (rejeu === null && stockage.ecrireDernierAuteur && stockage.nosEnvoisDuFil) {
+        try {
+          const connus = await stockage.nosEnvoisDuFil(id);
+          const nos = nosEnvois({ messageIds: [...(duFil?.nos.messageIds ?? []), ...connus.messageIds], gmailIds: [...(duFil?.nos.gmailIds ?? []), ...connus.gmailIds] });
+          auteurs.set(id, auteurDuDernierMessage(lu, p.boite, nos));
+        } catch (e) {
+          if (estArret(e)) throw e;
+          compter('dernier_auteur_en_echec');
+        }
+      }
       const a = analyserFil(fil, p.boite, nosEnvois(duFil?.nos ?? null));
       if (a.type === 'ecarte') {
         if (rejeu === null && stockage.ecarter) {
@@ -595,7 +636,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // Envoi manuel en attente sur ce fil, ou d'issue inconnue (lot L7a) : la décision attend (le fil sera relu, le curseur ne le dépasse pas).
       const manuel = p.filsManuels?.get(f.filId);
       if (manuel !== undefined) {
-        plusAncienManuel = Math.min(plusAncienManuel, f.recuLe);
+        if (!relus.has(id)) plusAncienManuel = Math.min(plusAncienManuel, f.recuLe);
         return { type: 'ignore', compte: manuel === 'ambigu' ? 'message_manuel_incertain' : 'message_manuel_en_attente' };
       }
       if (f.formulaireIllisible) compter('formulaire_illisible');
@@ -658,14 +699,22 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         throw e;
       }
       journal(`fil ${hacherId(id)} : lecture en échec (${cleErreurLecture(e)})`);
+      // Lot E1 : relecture facultative, son échec n'est ni un échec du passage ni une décision lecture_impossible. Comme un fil listé illisible,
+      // son auteur devient inconnu (la demande revient « À vous ») ; relevé maintenant, il passe en fin d'ordre de relecture.
+      if (relus.has(id)) {
+        auteurs.set(id, { auteur: 'inconnu', le: null });
+        return { type: 'ignore', compte: 'relecture_lecture_en_echec' };
+      }
+      // Fil listé pour un nouveau message mais illisible : son auteur est inconnu dès maintenant (la demande revient « À vous »).
+      if (rejeu === null && cibles === null) auteurs.set(id, { auteur: 'inconnu', le: null });
       return { type: 'echec', id, f };
     }
   }
 
-  const prepares = await mapLimite(retenus.map((id, i) => ({ id, rang: i + 1 })), p.concurrence ?? CONCURRENCE, (x) => preparer(x.id, x.rang));
+  const prepares = await mapLimite(aPreparer.map((id, i) => ({ id, rang: i + 1 })), p.concurrence ?? CONCURRENCE, (x) => preparer(x.id, x.rang));
   // Issue d'un fil ignoré : son compte (mapLimite rend les résultats dans l'ordre des fils retenus).
   prepares.forEach((x, i) => {
-    if (x.type === 'ignore') issues.set(retenus[i]!, x.compte);
+    if (x.type === 'ignore') issues.set(aPreparer[i]!, x.compte);
   });
   const classes = prepares.filter((x): x is Extract<Prepare, { type: 'classe' }> => x.type === 'classe');
   const candidats = new Map<string, CandidatDoublon>(classes.map((x) => [x.f.filId, {
@@ -796,6 +845,19 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       continue;
     }
     await decider(x.f.filId, x.f, sortie, entree, x.A, x.B, x.tokens);
+  }
+
+  // Lot E1 : auteur du dernier message de chaque fil lu, après les décisions (la ligne `fils` d'un fil décidé dans ce passage existe alors).
+  // Mise à jour seule ; un échec est compté, sans faire échouer le passage ni retenir le curseur.
+  if (stockage.ecrireDernierAuteur) {
+    for (const [id, a] of auteurs) {
+      try {
+        await stockage.ecrireDernierAuteur(id, a.auteur, a.le);
+        compter(`dernier_auteur_${a.auteur}`);
+      } catch {
+        compter('dernier_auteur_en_echec');
+      }
+    }
   }
 
   // Lot IA-2 : rattachement des e-mails Futurlog lus (idempotent par message), puis enquête des dossiers en exception. Ni l'un ni l'autre ne
@@ -1030,6 +1092,9 @@ export function stockageReel(db: Db): Stockage {
     garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
     rattacherMailFuturlog: (m) => rattacherMailFuturlog(db, m),
     blocagesRelance: (filId) => lireBlocagesRelance(db, filId),
+    nosEnvoisDuFil: (filId) => nosEnvoisDuFil(db, filId),
+    ecrireDernierAuteur: (filId, auteur, le) => ecrireDernierAuteur(db, filId, auteur, le),
+    filsARelire: (candidats, limite, maintenant) => filsARelire(db, candidats, limite, maintenant),
     async ecarter(e) {
       await db.insert(ecartesTable).values(e).onConflictDoNothing({ target: [ecartesTable.filId, ecartesTable.messageGmail] });
     },

@@ -126,7 +126,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const autresFils = new Set(faitsParFil.filter((x) => motifFreres(x.faits, 'manuel') !== null).map((x) => x.f));
   const ambigus = [...new Set(faitsParFil.flatMap((x) => x.faits.ambigus))].filter((id) => id !== d.id).sort((a, b) => a - b);
   const x: DonneesDemande = {
-    d, fils: filsReponse, chronologie, groupe: faits.groupe, sujet: faits.sujet, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
+    d, fils: filsReponse, chronologie, groupe: faits.groupe, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {

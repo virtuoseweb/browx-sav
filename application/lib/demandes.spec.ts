@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { CLE_MAIN_PRISE, empreinteFil } from '../../store/reglages.ts';
 import { estSurPourEquipe, trouverMotsInterdits } from './mots-equipe.ts';
-import { DEMANDE, PHRASES, REFUS_INCONNU, REFUS_MAIN, REFUS_TRAITEMENT_EQUIPE } from './vocabulaire-equipe.ts';
+import { DEMANDE, PHRASES, REFUS_INCONNU, REFUS_MAIN, REFUS_TRAITEMENT_EQUIPE, REPONSE_GMAIL } from './vocabulaire-equipe.ts';
 import {
   INTENTIONS_AUTRE, SUJETS_FILTRE, VUES, actionsDuService, causeRefusEnvoi, cleFiltre, cleSujet, etatEnMots, intentionRetenue, codeRefus, enBref, ilYa, jourIso, libelleSujet, libelleVue, lireSujet, lireVue,
   ETATS_EN_ROUTE_DEMANDE, FRAICHEUR_JOURS_DEMANDE, SEUIL_IMMOBILE_DEMANDE, faitsVerifies, nomCourt, notificationDemande, quand, quandCourt, raisonLaissee, sujetAffiche, sujetDansTitre, texteRefus,
@@ -314,11 +314,24 @@ describe('requêtes de la liste : exclus, sujet du routeur, date du dernier mess
 });
 
 describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => {
-  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponseDepuis: false, envoiIncertain: false };
+  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponseDepuis: false, envoiIncertain: false, repondueDansGmail: false };
   it('un envoi d’issue inconnue garde la demande « À vous de répondre », avant toute autre règle', () => {
     assert.equal(groupeDemande({ ...rien, reponseDepuis: true }), 'service');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true }), 'aVous');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, derniereMarquee: true }), 'aVous', 'la page dit « vérifiez dans Gmail, prévenez Simon »');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, prise: true, reponseDepuis: true }), 'aVous');
+  });
+});
+
+describe('lot E1 : ligne « Vous avez répondu dans Gmail », deux variantes', () => {
+  const maintenant = new Date('2026-11-13T15:00:00Z');
+  const le = new Date('2026-11-13T09:37:00Z');
+  it('datée par quand(), sans mot interdit ; la variante du fil humain reprend la phrase du fil humain', () => {
+    const simple = REPONSE_GMAIL.ligne(quand(le, maintenant));
+    const humain = REPONSE_GMAIL.ligneHumain(quand(le, maintenant));
+    assert.equal(simple, 'Vous avez répondu dans Gmail aujourd’hui à 10 h 37.');
+    assert.equal(humain, 'Vous avez répondu dans Gmail aujourd’hui à 10 h 37 : le service ne reprend pas cette conversation.');
+    assert.ok(humain.endsWith(REFUS_MAIN.pas_prise_par_equipe.replace('Vous avez répondu dans Gmail', '')), 'même fait que REFUS_MAIN.pas_prise_par_equipe');
+    for (const t of [simple, humain]) assert.deepEqual(trouverMotsInterdits(t), [], t);
   });
 });

@@ -58,6 +58,12 @@ export const parametres = pgTable('parametres', {
   majLe: instant('maj_le').notNull().defaultNow(),
 });
 
+// Lot E1 : auteur du dernier message (hors brouillon) du fil à sa dernière lecture complète, en code fermé, jamais un texte ni une adresse.
+// `service` : un envoi connu (envois, envois_manuels) ; `equipe` : envoyé depuis la boîte (SENT, adresse Brow.X) sans être un envoi connu (une réponse
+// tapée dans Gmail) ; `cliente` : tout autre expéditeur ; `inconnu` : illisible. Sert au seul classement de l'équipe, jamais à une décision du service.
+export const AUTEURS_MESSAGE = ['cliente', 'equipe', 'service', 'inconnu'] as const;
+export type AuteurMessage = (typeof AUTEURS_MESSAGE)[number];
+
 export const fils = pgTable('fils', {
   id: text('id').primaryKey(), // identifiant de fil Gmail
   etat: text('etat').$type<EtatFil>().notNull().default('NOUVEAU'),
@@ -66,8 +72,12 @@ export const fils = pgTable('fils', {
   echecs: integer('echecs').notNull().default(0), // passages de suite où le fil n'a pu être lu ou routé (remis à 0 par une décision)
   vuLe: instant('vu_le').notNull().defaultNow(),
   majLe: instant('maj_le').notNull().defaultNow(),
+  dernierAuteur: text('dernier_auteur').$type<AuteurMessage>(), // lot E1 : null avant la première lecture qui l'écrit
+  dernierMessageLe: instant('dernier_message_le'), // lot E1 : date Gmail (internalDate) de ce dernier message
+  dernierAuteurReleveLe: instant('dernier_auteur_releve_le'), // lot E1 : instant où le passage a relevé cet auteur (après les décisions du passage)
 }, (t) => [
   check('fils_etat', sql`${t.etat} in (${liste(ETATS_FIL)})`),
+  check('fils_dernier_auteur', sql`${t.dernierAuteur} in (${liste(AUTEURS_MESSAGE)})`),
 ]);
 
 // --- Dossiers (docs/application.md §3 et phase 4 bis) : le cas de support d'un client, sur un ou plusieurs fils Gmail ---

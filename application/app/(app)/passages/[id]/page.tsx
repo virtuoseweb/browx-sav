@@ -23,6 +23,16 @@ const LIBELLES: Record<string, string> = {
   doublon_non_authentifie: 'Doublons non authentifiés', commandes_futurlog: 'Commandes lues dans Futurlog', classification_reportee: 'Classifications reportées',
   exception_non_ecrite: 'Exceptions non écrites', rejeu: 'Rejeu', jours: 'Jours rejoués',
   manuels_seulement: 'Passage des messages de l\'équipe', fil_seulement: 'Passage d\'un seul fil', campagne_seulement: 'Passage d\'une campagne', cibles_ecrites: 'Cibles de campagne écrites',
+  // Lot E1 : réponses tapées dans Gmail et auteur du dernier message de chaque fil lu.
+  fils_listes_envoyes: 'Fils listés parmi les messages envoyés',
+  relecture_reponse_equipe: 'Fils relus après une réponse de l\'équipe',
+  relecture_en_echec: 'Échecs de la liste des messages envoyés',
+  relecture_lecture_en_echec: 'Fils relus restés illisibles (sans effet)',
+  dernier_auteur_cliente: 'Fils dont le dernier message vient de la cliente',
+  dernier_auteur_equipe: 'Fils dont le dernier message est une réponse tapée dans Gmail',
+  dernier_auteur_service: 'Fils dont le dernier message est un envoi du service ou de l\'application',
+  dernier_auteur_inconnu: 'Fils dont le dernier message est illisible',
+  dernier_auteur_en_echec: 'Échecs de lecture de l\'auteur du dernier message',
 };
 
 function libelle(cle: string): { texte: string; code: string | null } {

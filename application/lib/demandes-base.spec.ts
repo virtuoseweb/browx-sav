@@ -11,7 +11,7 @@ import { CLE_MAIN_PRISE, empreinteFil } from '../../store/reglages.ts';
 import * as s from '../../store/schema.ts';
 import {
   closeEnBase, compterAVousDeRepondre, compterDemandes, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
-  envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, reponseDepuisEnBase,
+  envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase, requeteAVousAccueil,
 } from './demandes-base.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -30,10 +30,11 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const db = base.db;
     const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'brouillon', debut: h(50), fin: h(50), comptes: {} }).returning();
     let n = 0;
-    const dossier = async (nom: string, o: { flux?: string; maj?: Date; etat?: string; humain?: boolean } = {}) => {
+    const dossier = async (nom: string, o: { flux?: string; maj?: Date; etat?: string; humain?: boolean; auteur?: { qui: 'cliente' | 'equipe' | 'service'; le: Date; releve?: Date } } = {}) => {
       n += 1;
       const filId = `fil-${n}`;
-      await db.insert(s.fils).values({ id: filId, etat: o.humain ? 'HUMAIN' : 'AUTO' });
+      await db.insert(s.fils).values({ id: filId, etat: o.humain ? 'HUMAIN' : 'AUTO', dernierAuteur: o.auteur?.qui ?? null, dernierMessageLe: o.auteur?.le ?? null,
+        dernierAuteurReleveLe: o.auteur ? (o.auteur.releve ?? MAINTENANT) : null });
       const [d] = await db.insert(s.dossiers).values({ etat: (o.etat ?? 'AUTO') as 'AUTO', flux: o.flux ?? null, ouvertLe: h(48), majLe: o.maj ?? h(1) }).returning();
       await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId });
       ids[nom] = d!.id;
@@ -82,6 +83,62 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     await db.insert(s.envoisManuels).values({
       filId: am.filId, dossierId: am.id, auteur: 'equipe@example.test', messageGmail: 'm-am', demandeurHache: 'h', empreinte: 'e', messageId: '<am@example.test>', statut: 'ambigu', creeLe: h(2),
     });
+    // Lot E1 : exception, puis l'équipe a répondu dans Gmail (dernier message du fil, après la décision) : la cliente attend, « Le service s'en occupe ».
+    const rg1 = await dossier('reponseGmail', { auteur: { qui: 'equipe', le: h(2) } });
+    await decision(rg1, { message: 'm-g1', motif: 'formulaire_non_conforme', le: h(3), a: 'facture', jour: 'exception' });
+    // Réponse tapée dans Gmail AVANT que le passage lise le message (datée avant decide_le, l'heure de lecture), sur le fil de la décision : elle
+    // compte (arbitrage S2), « Le service s'en occupe ».
+    const rg2 = await dossier('reponseGmailAvant', { auteur: { qui: 'equipe', le: h(4) } });
+    await decision(rg2, { message: 'm-g2', motif: 'formulaire_non_conforme', le: h(3), a: 'facture', jour: 'exception' });
+    // Deux fils : la dernière décision est sur le fil répondu dans Gmail ; l'autre fil a un message de la cliente postérieur à la réponse (« À vous »),
+    // ou antérieur (« Le service s'en occupe »). Et une réponse sur un autre fil que celui de la dernière décision ne compte pas (« À vous »).
+    const autreFil = async (d: { id: number }, qui: 'cliente' | 'equipe' | 'service' | 'inconnu', le: Date | null) => {
+      n += 1;
+      const filId = `fil-${n}`;
+      await db.insert(s.fils).values({ id: filId, etat: 'AUTO', dernierAuteur: qui, dernierMessageLe: le, dernierAuteurReleveLe: MAINTENANT });
+      await db.insert(s.dossiersFils).values({ dossierId: d.id, filId });
+      return { id: d.id, filId };
+    };
+    for (const [nom, clienteLe] of [['autreFilClienteApres', h(2)], ['autreFilClienteAvant', h(3.5)]] as const) {
+      const d1 = await dossier(nom, { auteur: { qui: 'equipe', le: h(3) } });
+      const d2 = await autreFil(d1, 'cliente', clienteLe);
+      await decision(d2, { message: `m-${nom}-2`, motif: 'formulaire_non_conforme', le: h(5), a: 'facture', jour: 'exception' });
+      await decision(d1, { message: `m-${nom}-1`, motif: 'formulaire_non_conforme', le: h(4), a: 'facture', jour: 'exception' });
+    }
+    // Un envoi du service postérieur sur l'autre fil n'est pas un message de la cliente : la réponse Gmail compte toujours.
+    const sa = await dossier('autreFilServiceApres', { auteur: { qui: 'equipe', le: h(3) } });
+    const sa2 = await autreFil(sa, 'service', h(2));
+    await decision(sa2, { message: 'm-sa-2', motif: 'formulaire_non_conforme', le: h(5), a: 'facture', jour: 'exception' });
+    await decision(sa, { message: 'm-sa-1', motif: 'formulaire_non_conforme', le: h(4), a: 'facture', jour: 'exception' });
+    // Auteur périmé : relevé AVANT la dernière décision (aucune lecture du fil depuis) : « À vous ».
+    const rv = await dossier('auteurPerime', { auteur: { qui: 'equipe', le: h(4), releve: h(3.5) } });
+    await decision(rv, { message: 'm-rv', motif: 'formulaire_non_conforme', le: h(3), a: 'facture', jour: 'exception' });
+    // Dernière décision sans lecture du fil : motif lecture_impossible, ou message `fil:` (fil jamais lu) : « À vous », même relevé après.
+    const li = await dossier('lectureImpossible', { auteur: { qui: 'equipe', le: h(4) } });
+    await decision(li, { message: 'm-li', motif: 'lecture_impossible', le: h(3), jour: 'exception' });
+    const mf = await dossier('messageFil', { auteur: { qui: 'equipe', le: h(4) } });
+    await decision(mf, { message: 'fil:fil-x:1', motif: 'formulaire_non_conforme', le: h(3), jour: 'exception' });
+    // Un autre fil d'auteur inconnu, non daté : « À vous » (jamais une sortie sur un auteur incertain).
+    const ai = await dossier('autreFilInconnu', { auteur: { qui: 'equipe', le: h(3) } });
+    await autreFil(ai, 'inconnu', null);
+    await decision(ai, { message: 'm-ai', motif: 'formulaire_non_conforme', le: h(4), a: 'facture', jour: 'exception' });
+    const ra = await dossier('reponseAutreFil', { auteur: { qui: 'equipe', le: h(1) } });
+    await decision(ra, { message: 'm-ra-1', motif: 'formulaire_non_conforme', le: h(5), a: 'facture', jour: 'exception' });
+    const ra2 = await autreFil(ra, 'cliente', h(2.5));
+    await decision(ra2, { message: 'm-ra-2', motif: 'formulaire_non_conforme', le: h(2), a: 'facture', jour: 'exception' });
+    // Un envoi du service en dernier (code `service`) n'est pas une réponse tapée dans Gmail : la règle d'avant le lot s'applique (« À vous »).
+    const rg3 = await dossier('dernierService', { auteur: { qui: 'service', le: h(2) } });
+    await decision(rg3, { message: 'm-g3', motif: 'formulaire_non_conforme', le: h(3), a: 'facture', jour: 'exception' });
+    // Envoi d'issue inconnue puis réponse dans Gmail : l'envoi incertain garde la priorité.
+    const rg4 = await dossier('incertainPuisGmail', { auteur: { qui: 'equipe', le: h(1) } });
+    await decision(rg4, { message: 'm-g4', motif: 'formulaire_non_conforme', le: h(3), a: 'facture', jour: 'exception' });
+    await db.insert(s.envoisManuels).values({
+      filId: rg4.filId, dossierId: rg4.id, auteur: 'equipe@example.test', messageGmail: 'm-g4', demandeurHache: 'h', empreinte: 'e', messageId: '<g4@example.test>', statut: 'ambigu', creeLe: h(2),
+    });
+    // Prise par « Je m'en occupe », puis réponse tapée dans Gmail : la cliente attend, comme après une réponse de l'application.
+    const rg5 = await dossier('priseGmail', { humain: true, auteur: { qui: 'equipe', le: h(2) } });
+    await decision(rg5, { message: 'm-g5', motif: 'formulaire_non_conforme', le: h(4), a: 'suivi_colis' });
+    await db.insert(s.journalReglages).values({ auteur: 'equipe@example.test', cle: CLE_MAIN_PRISE, avant: 'AUTO', apres: 'HUMAIN', motif: `fil ${empreinteFil(rg5.filId)}` });
     // Ordinaire, traitée par le service, état du fil encore NOUVEAU.
     const sv = await dossier('service', { flux: 'flux_2', etat: 'NOUVEAU' });
     await decision(sv, { message: 'm-sv', motif: 'formulaire_non_conforme', le: h(8), a: 'suivi_colis' });
@@ -111,17 +168,41 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const lignes = await base.db.select({
       id: s.dossiers.id, groupe: groupeEnBase(MAINTENANT), exceptionEnAttente: exceptionEnAttenteEnBase, close: closeEnBase(MAINTENANT),
       derniereMarquee: derniereMarqueeEnBase, prise: priseEnBase, reponseDepuis: reponseDepuisEnBase, envoiIncertain: envoiIncertainEnBase,
+      repondueDansGmail: repondueDansGmailEnBase,
     }).from(s.dossiers).where(sql`"dossiers"."id" <> ${ids.spam!}`);
-    const attendu: Record<string, string> = { deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'service', reglee: 'reglees', service: 'service', envoiIncertain: 'aVous' };
+    const attendu: Record<string, string> = {
+      deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'service', reglee: 'reglees', service: 'service', envoiIncertain: 'aVous',
+      reponseGmail: 'service', reponseGmailAvant: 'service', dernierService: 'aVous', incertainPuisGmail: 'aVous', priseGmail: 'service',
+      autreFilClienteApres: 'aVous', autreFilClienteAvant: 'service', autreFilServiceApres: 'service', reponseAutreFil: 'aVous',
+      auteurPerime: 'aVous', lectureImpossible: 'aVous', messageFil: 'aVous', autreFilInconnu: 'aVous',
+    };
+    assert.equal(lignes.length, Object.keys(attendu).length);
     for (const l of lignes) {
       const nom = Object.entries(ids).find(([, v]) => v === l.id)![0];
       assert.equal(l.groupe, attendu[nom], `SQL : ${nom}`);
-      assert.equal(groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain) }), l.groupe, `fonction : ${nom}`);
+      assert.equal(groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail) }), l.groupe, `fonction : ${nom}`);
     }
+    // Les faits de la page : la date de la réponse Gmail, seulement quand elle compte.
+    assert.equal((await faitsDeLaDemande(base.db, ids.reponseGmail!, MAINTENANT))?.reponseGmailLe?.toISOString(), h(2).toISOString());
+    assert.equal((await faitsDeLaDemande(base.db, ids.reponseGmailAvant!, MAINTENANT))?.reponseGmailLe?.toISOString(), h(4).toISOString());
+    assert.equal((await faitsDeLaDemande(base.db, ids.autreFilClienteApres!, MAINTENANT))?.reponseGmailLe, null);
+    assert.equal((await faitsDeLaDemande(base.db, ids.dernierService!, MAINTENANT))?.reponseGmailLe, null);
     const { lignes: aVous } = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
     assert.equal(await compterAVousDeRepondre(base.db, MAINTENANT), aVous.length);
-    assert.equal(aVous.length, 5);
+    assert.equal(aVous.length, 13);
     assert.ok(aVous.some((l) => l.id === ids.envoiIncertain), 'un envoi incertain reste « À vous de répondre » : la page dit « vérifiez dans Gmail »');
+    // Accueil (contre-revue E1) : même ensemble et même compte que la liste, les plus anciennes d'abord ; une demande prise ou d'envoi incertain
+    // y est, sans exception à régler d'ici ; une demande répondue dans Gmail n'y est plus.
+    const accueil = await requeteAVousAccueil(base.db, MAINTENANT, 501);
+    assert.equal(accueil.length, await compterAVousDeRepondre(base.db, MAINTENANT));
+    assert.deepEqual(accueil.map((l) => l.dossier).sort((x, y) => x - y), aVous.map((l) => l.id).sort((x, y) => x - y));
+    for (const nom of ['envoiIncertain', 'prise', 'exception', 'deuxExceptions']) assert.ok(accueil.some((l) => l.dossier === ids[nom]), `accueil : ${nom}`);
+    for (const nom of ['reponseGmail', 'priseGmail', 'priseRepondue']) assert.ok(!accueil.some((l) => l.dossier === ids[nom]), `accueil sans : ${nom}`);
+    const ligne = (nom: string) => accueil.find((l) => l.dossier === ids[nom])!;
+    assert.equal(ligne('prise').nombre, 0);
+    assert.equal(ligne('deuxExceptions').nombre, 2);
+    assert.ok(accueil.every((l) => l.derniere !== null), 'chaque ligne a une décision à montrer');
+    for (let i = 1; i < accueil.length; i += 1) assert.ok(accueil[i - 1]!.depuis.getTime() <= accueil[i]!.depuis.getTime(), 'les plus anciennes d\'abord');
   });
 
   it('« C\'est réglé » groupé : tout ou rien dans une transaction ; une décision qui n\'est plus une exception est passée, pas un refus global', async () => {

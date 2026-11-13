@@ -934,6 +934,14 @@ export const REFUS_TEXTE_EQUIPE = {
   reserveIllisible: 'Je n’arrive pas à lire le réglage de ce sujet. Par prudence, seul Simon peut changer ce texte pour l’instant.',
 } as const;
 
+// --- Lot E1 : réponse tapée dans Gmail, page d'une demande (clés ajoutées en fin de fichier) ---
+export const REPONSE_GMAIL = {
+  // `quand` : « aujourd’hui à 10 h 20 », « hier à 18 h 12 », « le 10 nov. à 9 h 40 » (lib/demandes.ts, quand ; heure de Paris).
+  ligne: (quand: string) => `Vous avez répondu dans Gmail ${quand}.`,
+  // Fil HUMAIN (l'équipe a répondu dans Gmail, le service ne répond plus sur ce fil) : la même ligne reprend REFUS_MAIN.pas_prise_par_equipe.
+  ligneHumain: (quand: string) => `Vous avez répondu dans Gmail ${quand} : le service ne reprend pas cette conversation.`,
+} as const;
+
 // --- Lot P1 : « Demander à l'agent » sur la boutique (§2, barre du haut ; §5) ---
 // Barre du haut, agent ouvert : un seul champ. Vide, il dit ses deux usages ; dès la saisie, il montre les deux gestes, celui que fera Entrée
 // mis en avant (choisi d'après la saisie, lib/champ-unique.ts), l'autre à un clic ou une flèche. Aujourd'hui : le champ en grand et trois

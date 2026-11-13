@@ -83,7 +83,7 @@ import type {
 } from '../core/route/types.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, exclusionDuMessage, parserFormulaire } from '../eval/extract.ts';
 import type { EnvoiLu, Observation, VueColis } from '../store/db.ts';
-import type { RaisonEcart } from '../store/schema.ts';
+import type { AuteurMessage, RaisonEcart } from '../store/schema.ts';
 
 const JOUR_MS = 86_400_000;
 const NUMEROS_MAX = 3; // au-delà de deux n°, le routeur sort déjà en exception deux_numeros : inutile de tout lire
@@ -124,6 +124,28 @@ export function nosEnvois(lus: { messageIds: string[]; gmailIds: string[] } | nu
 
 export const estNotreEnvoi = (m: MessageGmail, nos: NosEnvois): boolean =>
   nos.gmailIds.has(m.id) || (m.entetes['message-id'] !== undefined && nos.messageIds.has(idNormalise(m.entetes['message-id'])));
+
+// Lot E1 : auteur du dernier message du fil lu (un code, jamais un texte), pour le seul classement de l'équipe : aucune décision du service n'en
+// dépend. Ne sont pas des messages : un brouillon (DRAFT : le texte d'un envoi manuel attend dans un brouillon de la boîte) et une réponse
+// automatique (absence) hors équipe, écartée comme dans analyserFil ; un rebond reste le dernier message (`inconnu` : la demande reste « À vous »). `nos` :
+// envois connus du fil, ceux du service ET les envois manuels de l'application (store/dernier-auteur.ts) : `service`. Un message de l'équipe
+// (deLEquipe) qui n'en est pas un est une réponse tapée dans Gmail (`equipe`) seulement s'il est adressé (To) à une cliente du fil (expéditrice
+// d'un message hors équipe, ou Reply-To d'un formulaire) ; un transfert, une note interne ou un message boîte vers boîte : `inconnu`.
+// Expéditeur illisible, date absente ou fil vide : `inconnu`. Les adresses ne sont comparées qu'en mémoire, jamais écrites.
+export function auteurDuDernierMessage(fil: FilGmail, boite: string, nos: NosEnvois): { auteur: AuteurMessage; le: Date | null } {
+  const ms = fil.messages.filter((x) => !x.labelIds.includes('DRAFT') && !(estReponseAutomatique(x) && !estRebond(x) && !deLEquipe(x, boite)));
+  const m = ms.at(-1);
+  if (m === undefined) return { auteur: 'inconnu', le: null };
+  const le = Number.isFinite(m.date) && m.date > 0 ? new Date(m.date) : null;
+  if (estNotreEnvoi(m, nos)) return { auteur: 'service', le };
+  if (deLEquipe(m, boite)) {
+    const clientes = new Set(ms.filter((x) => !deLEquipe(x, boite) && !estRebond(x))
+      .map((x) => (estFormulaire(x) ? x.repondreA?.adresse ?? '' : x.de.adresse).trim().toLowerCase()).filter((a) => a !== '' && !estAdresseBrowX(a, boite)));
+    return { auteur: m.a.some((d) => clientes.has(d.adresse.trim().toLowerCase())) ? 'equipe' : 'inconnu', le };
+  }
+  if (estRebond(m) || m.de.adresse.trim() === '' || le === null) return { auteur: 'inconnu', le };
+  return { auteur: 'cliente', le };
+}
 
 // --- Analyse du fil ---
 
