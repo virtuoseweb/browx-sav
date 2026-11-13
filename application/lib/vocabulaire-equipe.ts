@@ -963,3 +963,94 @@ export const AGENT_BOUTIQUE = {
     'Quel sujet revient le plus ce mois-ci\u202f?',
   ],
 } as const;
+
+// --- Lot D1 : « Ce que j'ai vérifié » d'après l'enquête (lot IA-4) et « Demander sur cette demande » (§3.3, §5) ---
+// L'enquête est écrite en codes (core/enquete.ts) ; lib/enquete-equipe.ts lit ces tables fermées. Un code absent d'une table n'est jamais
+// montré ; `null` : code connu, volontairement tu (déjà dit ailleurs sur la page, ou sans intérêt pour l'équipe). Table unique : le panneau
+// « Ce que j'ai vérifié » et l'outil `lire_enquete` de l'agent (lib/agent-sav.ts) la lisent tous deux par lib/enquete-equipe.ts.
+export const ENQUETE_EQUIPE = {
+  // Une ligne par état (ETATS_ENQUETE). « indetermine » se dit en phrase, jamais suivi de « à confirmer ».
+  etats: {
+    en_preparation: 'Commande en préparation',
+    expedie_en_cours: 'Colis en chemin',
+    disponible_point_retrait: 'Colis disponible en point de retrait',
+    livre: 'Colis livré',
+    annule: 'Commande annulée',
+    retour_ou_rembourse: 'Retour ou remboursement',
+    ticket_futurlog_ouvert: 'Réclamation envoyée à Futurlog',
+    en_attente_client: 'En attente de la cliente',
+    indetermine: 'Je n’ai pas pu savoir où en est sa commande',
+  },
+  // La prochaine action conseillée, en une phrase (ACTIONS_ENQUETE) ; tue quand la demande est close ou marquée réglée.
+  actions: {
+    repondre_client: 'À faire : répondre à la cliente.',
+    ouvrir_ticket_futurlog: 'À faire : ouvrir une réclamation Futurlog.',
+    relancer_futurlog: 'À faire : relancer Futurlog.',
+    attendre_futurlog: 'À faire : attendre Futurlog.',
+    attendre_transporteur: 'À faire : attendre le transporteur.',
+    verifier_commande: 'À faire : vérifier la commande.',
+    reprise_equipe: 'À faire : reprendre la demande vous-même, je n’ai pas pu trancher.',
+    aucune: 'Rien à faire pour l’instant.',
+  },
+  // Confiance sous le seuil (lib/enquete-equipe.ts, SEUIL_A_CONFIRMER) : jamais un nombre.
+  aConfirmer: 'à confirmer',
+  modele: (nom: string) => `Réponse type conseillée : ${nom}`,
+  // « Vérifié le 13/11 à 10 h 20 » : jour et heure de Paris de l'enquête.
+  verifieLe: (jour: string, heure: string) => `Vérifié le ${jour} à ${heure}`,
+  // Région de la page (lecteur d'écran) : le panneau garde son titre « Ce que j'ai vérifié ».
+  region: 'Ce que j’ai vérifié sur cette demande',
+} as const;
+
+// Faits de l'enquête, `<source>_<clé>:<valeur>` (core/enquete.ts, construireFaits). Clé, puis valeur ; les réclamations (`ticket_f1` à `ticket_f5`)
+// sont lues dans STATUT_TICKET_EQUIPE (lib/enquete-equipe.ts).
+export const ENQUETE_FAITS_EQUIPE: Record<string, Record<string, string | null>> = {
+  // Expédition Shopify en phrase complète, une par statut d'EXPEDITION_EQUIPE (clé en minuscules, comme le code du fait).
+  shopify_expedition: {
+    fulfilled: 'Commande expédiée d’après Shopify', partially_fulfilled: 'Commande expédiée en partie d’après Shopify',
+    unfulfilled: 'Commande pas encore expédiée d’après Shopify', in_progress: 'Commande en préparation d’après Shopify',
+    pending_fulfillment: 'Commande en attente d’expédition d’après Shopify', scheduled: 'Expédition programmée d’après Shopify',
+    open: 'Commande à expédier d’après Shopify', on_hold: 'Commande en attente d’après Shopify', request_declined: 'Expédition refusée d’après Shopify',
+    restocked: 'Commande remise en stock d’après Shopify',
+  },
+  shopify_commande: { connue: null, indisponible: null, introuvable: 'Commande introuvable dans Shopify', sans_numero: 'Aucun n° de commande dans sa demande' },
+  shopify_annulee: { oui: 'Commande annulée dans Shopify' },
+  shopify_suivi: { present: 'N° de suivi présent dans Shopify', absent: 'Pas de n° de suivi dans Shopify' },
+  shopify_transporteur: {
+    colissimo: 'Transporteur : Colissimo', colis_prive: 'Transporteur : Colis Privé', chronopost: 'Transporteur : Chronopost',
+    mondial_relay: 'Transporteur : Mondial Relay', ups: 'Transporteur : UPS', gls: 'Transporteur : GLS', dhl: 'Transporteur : DHL', dpd: 'Transporteur : DPD',
+    autre: null, inconnu: null,
+  },
+  // Échelle des commandes Futurlog (GetStates, docs/capacites-sav.md §6).
+  futurlog_etat: {
+    1: 'Commande reçue par Futurlog', 25: 'Commande en préparation chez Futurlog', 30: 'Commande préparée chez Futurlog',
+    40: 'Commande expédiée par Futurlog', 55: 'Colis en chemin', 60: 'Colis en cours de livraison', 70: 'Colis disponible au point de retrait',
+    80: 'Colis en dédouanement', 90: 'Colis livré d’après Futurlog', 6: 'Commande annulée chez Futurlog',
+    // Aucun état gardé : tu (sans n° de commande, ce serait faux ; avec, les lignes par commande le disent déjà).
+    inconnu: null,
+  },
+  // Échelle des colis (Parcels[].StateCode, même source) ; 0 sans libellé : tu.
+  futurlog_colis: {
+    35: 'Colis emballé chez Futurlog', 40: 'Colis expédié', 50: 'Colis pris en charge par le transporteur', 55: 'Colis en chemin',
+    60: 'Colis en cours de livraison', 70: 'Colis disponible au point de retrait', 90: 'Colis livré d’après Futurlog', 0: null, inconnu: null,
+  },
+  // Code transporteur de Futurlog (GetCarriers), réduit à son préfixe en minuscules.
+  futurlog_transporteur: {
+    mre: 'Transporteur : Mondial Relay', cpr: 'Transporteur : Colis Privé', cps: 'Transporteur : Colis Privé', cpa: 'Transporteur : Colis Privé',
+    chr: 'Transporteur : Chronopost', c2s: 'Transporteur : Chronopost', chs: 'Transporteur : Chronopost', col: 'Transporteur : Colissimo',
+    cex: 'Transporteur : Colissimo', cac: 'Transporteur : Colissimo', ups: 'Transporteur : UPS', gld: 'Transporteur : GLS', gls: 'Transporteur : GLS',
+    dhl: 'Transporteur : DHL', dpc: 'Transporteur : DPD', dpd: 'Transporteur : DPD', inconnu: null,
+  },
+  ticket_futurlog: { aucun: 'Aucune réclamation envoyée à Futurlog' },
+  // E-mails de Futurlog rattachés à la réclamation (core/futurlog-mail.ts) ; leur nombre est tu.
+  mail_futurlog_dernier: {
+    recue: 'Futurlog a accusé réception de la réclamation', mise_a_jour: 'Futurlog a répondu à la réclamation',
+    resolue: 'Futurlog dit la réclamation réglée', autre: null,
+  },
+  mail_futurlog_recus: { 1: null, 2: null, 3: null, 4: null, 5: null, 6: null, 7: null, 8: null, 9: null },
+};
+
+// « Demander sur cette demande » (§5, portée demande), sous Répondre.
+export const DEMANDER_DEMANDE = {
+  titre: 'Demander sur cette demande',
+  phrase: 'Je lis ses messages, sa commande et Futurlog, puis je vous réponds. Je ne fais rien à votre place.',
+} as const;

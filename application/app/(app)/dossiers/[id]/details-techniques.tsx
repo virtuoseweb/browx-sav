@@ -497,8 +497,9 @@ function Retours({ q, ambigus, mains }: { q: DonneesDemande['recherche']; ambigu
   );
 }
 
-export function DetailsTechniques({ x, role, mains, ambigus, relance }: {
-  x: DonneesDemande; role: Role; mains: EtatMain[]; ambigus: number[]; relance: ReactNode;
+// `enquete` (lot D1, enquete-verifiee.tsx) : la dernière enquête en codes, sous l'état du dossier.
+export function DetailsTechniques({ x, role, mains, ambigus, relance, enquete = null }: {
+  x: DonneesDemande; role: Role; mains: EtatMain[]; ambigus: number[]; relance: ReactNode; enquete?: ReactNode;
 }) {
   const { d, chronologie, maintenant } = x;
   const tous = [...new Set(chronologie.flatMap((e) => ('filId' in e ? [e.filId] : [])))];
@@ -523,6 +524,7 @@ export function DetailsTechniques({ x, role, mains, ambigus, relance }: {
         </span>
         <Retours q={x.recherche} ambigus={ambigus} mains={mains} />
         {ambigus.length > 0 && <p className="secondaire marge-nulle"><LiensAmbigus ambigus={ambigus} /></p>}
+        {enquete}
         <div className="dossier">
           <Panneau d={d} fils={tous.length > 0 ? tous : x.fils} lecture={x.lecture} />
           <section className="dossier-conversation" aria-labelledby="titre-conversation-technique">

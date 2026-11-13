@@ -29,11 +29,14 @@ import {
   completerQuestion, empreinteQuestion, jourDeParis, lireReglagesAgent, reserverQuestion,
 } from '../../store/agent.ts';
 import type { CodeOutil, IssueAgent, ModeleAgent, PorteeAgent } from '../../store/agent.ts';
-import { decisions, dossiers, dossiersFils, enquetes, etatsFuturlog, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
+import { decisions, dossiers, dossiersFils, etatsFuturlog, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
 import { SEGMENTS } from '../../connectors/shopify.ts';
 import { estSurPourEquipe, texteSurPourEquipe } from './mots-equipe.ts';
 import { EXPEDITION_SHOPIFY } from './libelles.ts';
-import { SEGMENTS_EQUIPE, SUJETS, transporteurEquipe } from './vocabulaire-equipe.ts';
+import { ENQUETE_EQUIPE, SEGMENTS_EQUIPE, SUJETS, transporteurEquipe } from './vocabulaire-equipe.ts';
+import { enqueteAffichable, enqueteEnMots, lignesAPlat, lignesEnquete } from './enquete-equipe.ts';
+import { lireEnqueteDemande } from './enquete-lue.ts';
+import { dossier as dossierVue, lecteurSql } from '../../store/vue-client.ts';
 import {
   FILS_MAX, boiteSav, lireColisImmobiles, lireCommandeShopify, lireComptesSegments, lireFils, lireVentesComparees,
 } from './lecture-directe.ts';
@@ -135,23 +138,15 @@ const jourCourt = (d: Date): string =>
 const euros = (centimes: number | null, devise: string | null): string =>
   centimes === null ? 'montant illisible' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: devise ?? 'EUR', maximumFractionDigits: 0 }).format(centimes / 100);
 
-const ETAT_ENQUETE: Record<string, string> = {
-  en_preparation: 'Commande en préparation', expedie_en_cours: 'Colis en chemin', disponible_point_retrait: 'Colis disponible en point de retrait',
-  livre: 'Colis livré', annule: 'Commande annulée', retour_ou_rembourse: 'Retour ou remboursement', ticket_futurlog_ouvert: 'Réclamation Futurlog ouverte',
-  en_attente_client: 'En attente de la cliente', indetermine: 'État incertain',
-};
-const ACTION_ENQUETE: Record<string, string> = {
-  repondre_client: 'Répondre à la cliente', ouvrir_ticket_futurlog: 'Ouvrir une réclamation Futurlog', relancer_futurlog: 'Relancer Futurlog',
-  attendre_futurlog: 'Attendre Futurlog', attendre_transporteur: 'Attendre le transporteur', verifier_commande: 'Vérifier la commande',
-  reprise_equipe: 'À reprendre par l’équipe', aucune: 'Rien à faire',
-};
+// L'enquête en mots : la table unique du panneau « Ce que j'ai vérifié » (lib/vocabulaire-equipe.ts, ENQUETE_EQUIPE, par lib/enquete-equipe.ts).
+const SANS_ENQUETE = 'Pas encore d’enquête sur cette demande.';
 const STATUT_RECLAMATION: Record<string, string> = { prevu: 'prévue', cree: 'ouverte', ambigu: 'à vérifier', echec: 'en échec' };
 
 // Textes fixes que l'équipe peut lire (garde des mots interdits, lib/agent-sav.spec.ts).
 export const TEXTES_FIXES_AGENT: readonly string[] = [
-  REPLI, ...Object.values(LIBELLE_SOURCE), ...Object.values(ETAT_ENQUETE), ...Object.values(ACTION_ENQUETE), ...Object.values(STATUT_RECLAMATION),
+  REPLI, ...Object.values(LIBELLE_SOURCE), ...Object.values(ENQUETE_EQUIPE.etats), ...Object.values(ENQUETE_EQUIPE.actions), ENQUETE_EQUIPE.aConfirmer, ...Object.values(STATUT_RECLAMATION),
   'Voir la commande', 'Voir ce qui vous attend', 'Voir mes chiffres', 'Voir les clientes', 'Voir les demandes',
-  'Pas encore d’enquête sur cette demande.', 'Plusieurs envois pour cette commande', 'Futurlog : ', 'conversation plus ancienne non lue', 'conversations plus anciennes non lues', 'conversation illisible', 'conversations illisibles', 'Aucune commande connue sur cette demande.', 'Pas encore de nouvelle de Futurlog', 'réponse de l’équipe',
+  SANS_ENQUETE, 'Plusieurs envois pour cette commande', 'Futurlog : ', 'conversation plus ancienne non lue', 'conversations plus anciennes non lues', 'conversation illisible', 'conversations illisibles', 'Aucune commande connue sur cette demande.', 'Pas encore de nouvelle de Futurlog', 'réponse de l’équipe',
   'message de la cliente', 'laissée à l’équipe', 'sans réponse', 'réponse du service', 'Gmail ne répond pas pour l’instant.', 'Shopify ne répond pas pour l’instant.',
   'La base ne répond pas pour l’instant.', 'La lecture ne répond pas pour l’instant.',
 ];
@@ -185,14 +180,21 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
   const outils: Outil[] = [
     {
       code: 'lire_enquete',
-      description: 'Dernière enquête de la demande : état de la commande et prochaine action, en codes, avec la date de lecture.',
+      description: 'Dernière enquête de la demande, si elle porte sur sa dernière décision : état de la commande et prochaine action, en codes, avec la date de lecture. a_confirmer : état incertain, à dire comme tel. demande_traitee : demande close ou réglée, aucune action à conseiller.',
       async lire() {
-        const [e] = await c.db.select({ etat: enquetes.etat, action: enquetes.prochaineAction, faits: enquetes.faits, luLe: enquetes.luLe })
-          .from(enquetes).where(eq(enquetes.dossierId, c.dossierId)).orderBy(desc(enquetes.version)).limit(1);
-        if (e === undefined) return { source: 'service', luLe: null, donnees: { enquete: null }, lignes: ['Pas encore d’enquête sur cette demande.'] };
+        // Mêmes gardes et mêmes mots que le panneau « Ce que j'ai vérifié » (lib/enquete-lue.ts, lib/enquete-equipe.ts) : interrupteur coupé ou
+        // enquête périmée (une décision plus récente) = aucune enquête ; demande close ou réglée = ni action ni réponse type.
+        const l = await lireEnqueteDemande(c.db, c.dossierId, c.maintenant);
+        const e = enqueteAffichable(l);
+        // L'agent répond sur la page de la demande : le même fait que le panneau, qui tait ceux des lignes par commande dès qu'une commande est
+        // citée par la demande (même lecture que la page, store/vue-client.ts, dossier).
+        const citees = e === null ? 0 : ((await dossierVue(lecteurSql(c.db), c.dossierId))?.dossier.commandes.length ?? 0);
+        const m = e === null ? null : enqueteEnMots(e, { traitee: l.traitee, lignesCommande: citees > 0 });
+        if (e === null || m === null) return { source: 'service', luLe: null, donnees: { enquete: null }, lignes: [SANS_ENQUETE] };
         return {
-          source: 'service', luLe: e.luLe, donnees: { etat: e.etat, prochaine_action: e.action, faits: e.faits },
-          lignes: [ETAT_ENQUETE[e.etat] ?? 'État incertain', `À faire : ${ACTION_ENQUETE[e.action] ?? 'à voir'}`],
+          source: 'service', luLe: e.luLe,
+          donnees: { etat: e.etat, a_confirmer: m.aConfirmer, demande_traitee: l.traitee, prochaine_action: l.traitee ? null : e.prochaineAction, faits: e.faits },
+          lignes: lignesAPlat(lignesEnquete(m), false),
         };
       },
     },

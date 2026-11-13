@@ -23,8 +23,12 @@ import { STATUTS_MANUEL_BLOQUANT, observationsColis } from '../../../../../store
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
 import { inArray } from 'drizzle-orm';
 import { Section } from '../../../../lib/affichage.tsx';
+import { agentBoutiqueOuvert } from '../../../../components/agent-boutique.ts';
+import { enqueteDeLaDemande } from '../../../../lib/enquete-equipe.ts';
+import { lireEnqueteDemande } from '../../../../lib/enquete-lue.ts';
 import { relancer } from './commandes-relance.ts';
 import { DetailsTechniques } from './details-techniques.tsx';
+import { DemanderSurLaDemande, EnqueteBrute, EnqueteVerifiee } from './enquete-verifiee.tsx';
 import { VueEquipe } from './vue-equipe.tsx';
 import type { Bloquant, DonneesDemande } from './vue-equipe.tsx';
 
@@ -93,7 +97,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const numeros = d.commandes.slice(0, COMMANDES_MAX);
   const shopify = d.client === null || numeros.length === 0 ? null : lireClientShopify(process.env, d.client, numeros, maintenant);
   const filsReponse = fils.slice(0, FILS_MAX);
-  const [mains, aTraiter, futurlog, observations, faitsParFil] = await Promise.all([
+  const [mains, aTraiter, futurlog, observations, faitsParFil, enqueteLue, agentActif] = await Promise.all([
     etatsMain(db, fils),
     // Toutes les exceptions du jour de la demande sans suite, avec leur marque « C'est réglé » (une par décision), lues en une requête.
     (async () => {
@@ -108,7 +112,13 @@ export default async function Demande({ params, searchParams }: { params: Promis
     // Lot L12 : la même lecture que le refus du serveur (preparerEnvoiManuel), fil par fil ; contre-revue L14 : et les dossiers qui portent un envoi
     // `ambigu` lié (autres que celui-ci), nommés dans les Détails techniques avec un lien vers leur fiche, où se fait la levée.
     Promise.all(filsReponse.map(async (f) => ({ f, faits: await lireFaitsFreres(db, f, d.id, null) }))),
+    // Lot D1 : l'enquête du passage (interrupteur, dernière version, dernière décision) ; une lecture en échec ne montre rien, jamais une 500.
+    lireEnqueteDemande(db, d.id, maintenant).catch(() => null),
+    // Lot D1 : « Demander sur cette demande », même réglage `agent_actif` que la barre du haut (lecture en échec : coupé).
+    agentBoutiqueOuvert(),
   ]);
+  // Avec un n° de commande, les lignes par commande suivent le bloc : leurs faits n'y sont pas redits.
+  const enquete = enqueteDeLaDemande(enqueteLue, numeros.length > 0);
   const bloques = new Map<string, Bloquant>();
   for (const e of chronologie) {
     if (e.genre === 'envoi_manuel' && (STATUTS_MANUEL_BLOQUANT as readonly string[]).includes(e.statut)) bloques.set(e.filId, { id: e.id, statut: e.statut });
@@ -127,11 +137,16 @@ export default async function Demande({ params, searchParams }: { params: Promis
   };
   return (
     <>
-      <VueEquipe x={x} />
+      <VueEquipe
+        x={x}
+        enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
+        demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
+      />
       {role === 'admin' && (
         <DetailsTechniques
           x={x} role={role} mains={mains} ambigus={ambigus}
           relance={<Relancer dossierId={d.id} fils={fils} retour={typeof recherche.relance === 'string' ? recherche.relance : null} />}
+          enquete={<EnqueteBrute lecture={enqueteLue} />}
         />
       )}
     </>
