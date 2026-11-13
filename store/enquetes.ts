@@ -7,7 +7,7 @@ import { CLE_INTERRUPTEUR, MODELE_ENQUETE } from '../core/enquete.ts';
 import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { requeteParametre } from './db.ts';
 import type { Db } from './db.ts';
-import { enquetes, enquetesAppels, etatsFuturlog, mailsFuturlog, tickets } from './schema.ts';
+import { enquetes, enquetesAppels, enquetesExamens, etatsFuturlog, mailsFuturlog, tickets } from './schema.ts';
 
 export async function enqueteActive(db: Db): Promise<boolean> {
   const [l] = await requeteParametre(db, CLE_INTERRUPTEUR);
@@ -16,19 +16,38 @@ export async function enqueteActive(db: Db): Promise<boolean> {
 
 // Dossiers ouverts dont la dernière décision est une exception. La marque « traitée » de l'application est un état de vue que le moteur ne lit
 // jamais (store/traitement.test.ts) : une exception traitée reste enquêtée tant que son dossier est ouvert (sans effet hors de la table enquetes).
+// Choix des `limite` dossiers (0019) : d'abord ceux dont un fait (décision, ticket, e-mail Futurlog rattaché) est plus récent que leur dernier
+// examen, ou jamais examinés, du plus anciennement examiné au plus récent ; puis tous les autres dans le même ordre : tout dossier ouvert
+// finit par être examiné, quelle que soit son ancienneté (un état Futurlog changé, sans date de changement gardée, l'est ainsi à son tour).
 export async function dossiersAEnqueter(db: Db, limite: number): Promise<DossierAEnqueter[]> {
   const lignes = await db.execute(sql`
-    select d.id as dossier_id, d.commande, x.id as decision_id, x.fil_id, x.motif, x.intention_a
-    from dossiers d
-    join lateral (
-      select id, fil_id, motif, intention_a, route, decide_le from decisions where decisions.dossier_id = d.id order by decide_le desc, id desc limit 1
-    ) x on true
-    where d.clos_le is null and x.route = 'exception'
-    order by d.maj_le desc, d.id desc
+    select * from (
+      select d.id as dossier_id, d.commande, x.id as decision_id, x.fil_id, x.motif, x.intention_a,
+        greatest(
+          x.decide_le,
+          (select max(greatest(t.cree_le, coalesce(t.resultat_le, t.cree_le))) from tickets t where t.dossier_id = d.id),
+          (select max(m.vu_le) from mails_futurlog m where m.dossier_id = d.id)
+        ) as dernier_fait_le,
+        e.examine_le, e.shopify_codes, e.shopify_lu_le,
+        a.empreinte as tentative_empreinte, a.issue as tentative_issue, a.le as tentative_le
+      from dossiers d
+      join lateral (
+        select id, fil_id, motif, intention_a, route, decide_le from decisions where decisions.dossier_id = d.id order by decide_le desc, id desc limit 1
+      ) x on true
+      left join enquetes_examens e on e.dossier_id = d.id
+      left join lateral (
+        select empreinte, issue, le from enquetes_appels where enquetes_appels.dossier_id = d.id order by le desc, id desc limit 1
+      ) a on true
+      where d.clos_le is null and x.route = 'exception'
+    ) s
+    order by (s.examine_le is null or s.dernier_fait_le > s.examine_le) desc, s.examine_le asc nulls first, s.dossier_id
     limit ${limite}`);
+  const ms = (v: unknown): number | null => (v === null || v === undefined ? null : new Date(v as string).getTime());
   return (lignes as unknown as Record<string, unknown>[]).map((l) => ({
     dossierId: Number(l.dossier_id), commande: (l.commande as string | null) ?? null, decisionId: Number(l.decision_id), filId: String(l.fil_id),
-    motif: String(l.motif), intention: (l.intention_a as string | null) ?? null,
+    motif: String(l.motif), intention: (l.intention_a as string | null) ?? null, dernierFaitLe: ms(l.dernier_fait_le),
+    shopify: Array.isArray(l.shopify_codes) && l.shopify_lu_le != null ? { codes: l.shopify_codes as string[], luLe: ms(l.shopify_lu_le)! } : null,
+    tentative: l.tentative_le == null ? null : { empreinte: (l.tentative_empreinte as string | null) ?? null, issue: String(l.tentative_issue), le: ms(l.tentative_le)! },
   }));
 }
 
@@ -62,6 +81,11 @@ export function depotEnqueteReel(db: Db): DepotEnquete {
     },
     async journaliser(a) {
       await db.insert(enquetesAppels).values(a);
+    },
+    async examiner(e) {
+      const shopify = e.shopifyCodes ? { shopifyCodes: e.shopifyCodes, shopifyLuLe: e.le } : {};
+      await db.insert(enquetesExamens).values({ dossierId: e.dossierId, examineLe: e.le, ...shopify })
+        .onConflictDoUpdate({ target: enquetesExamens.dossierId, set: { examineLe: e.le, ...shopify } });
     },
     async ecrire(e: { dossierId: number; decisionId: number; empreinte: string; sortie: SortieEnquete }) {
       // Le passage tient le verrou : une seule écriture à la fois, la version suivante se lit dans la même instruction.

@@ -5,7 +5,7 @@ import { readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import {
-  ACTIONS_ENQUETE, BUDGET_ENQUETES_MS, DELAI_APPEL_MS, ECHECS_DE_SUITE_MAX, ETATS_ENQUETE, MODELE_ENQUETE, MODELES_CONSEILLES, MOTIF_FAIT, construireFaits, contenuEnquete,
+  ACTIONS_ENQUETE, ATTENTE_APRES_ECHEC_MS, BUDGET_ENQUETES_MS, DELAI_APPEL_MS, DELAI_SHOPIFY_MS, FRAICHEUR_SHOPIFY_MS, OBJET_MAX, ECHECS_DE_SUITE_MAX, ETATS_ENQUETE, MODELE_ENQUETE, MODELES_CONSEILLES, MOTIF_FAIT, construireFaits, contenuEnquete,
   empreinteFaits, enqueterDossier, executerEnquetes,
 } from './enquete.ts';
 import type { DepotEnquete, DonneesDossier, DossierAEnqueter } from './enquete.ts';
@@ -138,22 +138,34 @@ describe('appel au modèle : sortie structurée sans outil, listes fermées', ()
   });
 });
 
-// Faux dépôt en mémoire, pour les gardes de l'orchestration (budget, disjoncteur, interrupteur, empreinte).
-function fauxDepot(o: { active?: boolean; dossiers?: number; appelsJour?: number } = {}) {
+// Faux dépôt en mémoire, pour les gardes de l'orchestration (budget, disjoncteur, interrupteur, empreinte) ; il rend, comme le dépôt réel,
+// la dernière tentative journalisée et les faits Shopify gardés par examiner. L'ordre réel des dossiers est éprouvé par store/enquetes.test.ts.
+function fauxDepot(o: { active?: boolean; dossiers?: number; appelsJour?: number; dernierFaitLe?: number | null } = {}) {
   const journal: any[] = [];
   const ecrites: any[] = [];
-  const dossiers: DossierAEnqueter[] = Array.from({ length: o.dossiers ?? 1 }, (_, i) => ({ dossierId: i + 1, commande: '#15400', decisionId: 100 + i, filId: `f${i}`, motif: 'desaccord_classifieurs', intention: null }));
+  const examens = new Map<number, { le: number; shopify?: { codes: string[]; luLe: number } }>();
+  const base = Array.from({ length: o.dossiers ?? 1 }, (_, i) => ({ dossierId: i + 1, commande: '#15400', decisionId: 100 + i, filId: `f${i}`, motif: 'desaccord_classifieurs', intention: null }));
   let lus = 0;
   const depot: DepotEnquete = {
     async active() { return o.active ?? true; },
-    async dossiersAEnqueter() { lus++; return dossiers; },
+    async dossiersAEnqueter() {
+      lus++;
+      return base.map((d): DossierAEnqueter => {
+        const t = journal.filter((j) => j.dossierId === d.dossierId).at(-1);
+        return { ...d, dernierFaitLe: o.dernierFaitLe ?? null, shopify: examens.get(d.dossierId)?.shopify ?? null, tentative: t ? { empreinte: t.empreinte, issue: t.issue, le: t.le.getTime() } : null };
+      });
+    },
     async appelsDuJour() { return (o.appelsJour ?? 0) + journal.length; },
     async donnees() { return { tickets: [], futurlog: null, mails: [] }; },
     async derniereEmpreinte(id) { return ecrites.filter((e) => e.dossierId === id).at(-1)?.empreinte ?? null; },
+    async examiner(e) {
+      const avant = examens.get(e.dossierId);
+      examens.set(e.dossierId, { le: e.le.getTime(), shopify: e.shopifyCodes ? { codes: e.shopifyCodes, luLe: e.le.getTime() } : avant?.shopify });
+    },
     async journaliser(a) { journal.push(a); },
     async ecrire(e) { ecrites.push(e); },
   };
-  return { depot, journal, ecrites, lus: () => lus };
+  return { depot, journal, ecrites, examens, lus: () => lus };
 }
 const outils = (client: any) => ({ client, suiviShopify: async () => null, message: () => null });
 const MAINTENANT = new Date('2026-11-13T10:00:00Z');
@@ -162,7 +174,8 @@ describe('orchestration : interrupteur, budget, disjoncteur, empreinte', () => {
   it('interrupteur coupé : aucun appel, aucune lecture de dossier', async () => {
     const f = fauxClaude(valide);
     const d = fauxDepot({ active: false });
-    assert.deepEqual(await executerEnquetes(d.depot, outils(f.client), { passageId: 1, maintenant: MAINTENANT }), { enquete_coupee: 1 });
+    assert.deepEqual(await executerEnquetes(d.depot, outils(f.client), { passageId: 1, maintenant: MAINTENANT }), {}, 'aucun compte : le passage reste celui d\'avant');
+    assert.equal(d.journal.length + d.ecrites.length + d.examens.size, 0);
     assert.equal(f.appels.length, 0);
     assert.equal(d.lus(), 0);
   });
@@ -252,5 +265,81 @@ describe('S7 : délai par appel et budget de temps des enquêtes', () => {
     const c2 = await executerEnquetes(fauxDepot({ dossiers: 4 }).depot, outils(m2.client), { passageId: 2, maintenant: MAINTENANT, budgetMs: 30, horloge: () => (m2.recus.length ? 2000 : 0) });
     assert.equal(m2.recus.length, 1, 'un appel, puis budget dépassé');
     assert.equal(c2.enquete_budget_temps, 1, JSON.stringify(c2));
+  });
+});
+
+describe('contre-revue : Shopify borné et gardé, échecs mémorisés, objet borné', () => {
+  const suivi = { statutExpedition: 'FULFILLED', annulee: false, expeditions: [{ statut: 'SUCCESS', suivis: [{ transporteur: 'UPS', numero: 'X1' }] }] };
+  const apres = (ms: number) => new Date(MAINTENANT.getTime() + ms);
+  it('valeurs : Shopify 8 s, gardé 6 h, échec non retenté 24 h, objet 300 caractères', () => {
+    assert.deepEqual([DELAI_SHOPIFY_MS, FRAICHEUR_SHOPIFY_MS, ATTENTE_APRES_ECHEC_MS, OBJET_MAX], [8_000, 6 * 3600_000, 24 * 3600_000, 300]);
+  });
+  it('Shopify lent sur 20 dossiers : chaque lecture coupée à son délai (signal coupé), arrêt au budget, compté, avant le 20e', async () => {
+    const f = fauxClaude(valide);
+    const signaux: AbortSignal[] = [];
+    const lent = (_n: string, signal: AbortSignal) => { signaux.push(signal); return new Promise<never>(() => {}); };
+    const debut = Date.now();
+    const c = await executerEnquetes(fauxDepot({ dossiers: 20 }).depot, { ...outils(f.client), suiviShopify: lent }, { passageId: 1, maintenant: MAINTENANT, delaiShopifyMs: 30, budgetMs: 100 });
+    assert.ok(Date.now() - debut < 1000, `budget tenu (${Date.now() - debut} ms)`);
+    assert.equal(c.enquete_budget_temps, 1, JSON.stringify(c));
+    assert.ok(signaux.length >= 2 && signaux.length < 20, String(signaux.length));
+    assert.ok(signaux.every((s) => s.aborted));
+    assert.equal(c.enquete_shopify_echec, signaux.length);
+  });
+  it('budget vérifié avant chaque lecture Shopify, branche « inchangée » comprise : aucune lecture ne part une fois le budget épuisé', async () => {
+    const f = fauxClaude(valide);
+    const d = fauxDepot({ dossiers: 20 });
+    await executerEnquetes(d.depot, { ...outils(f.client), suiviShopify: async () => suivi }, { passageId: 1, maintenant: MAINTENANT });
+    // 7 h plus tard, faits Shopify à relire, chaque lecture coûte 30 ms et rend les mêmes faits : tous les dossiers sont « inchangés ».
+    let t = 0;
+    let lectures = 0;
+    const couteux = async () => { lectures++; t += 30; return suivi; };
+    const c = await executerEnquetes(d.depot, { ...outils(f.client), suiviShopify: couteux }, { passageId: 2, maintenant: apres(7 * 3600_000), budgetMs: 100, horloge: () => t });
+    // Lectures à t = 0, 30, 60 et 90 ; à 120 le budget est épuisé : arrêt avant la cinquième.
+    assert.equal(lectures, 4, JSON.stringify(c));
+    assert.deepEqual([c.enquete_inchangee, c.enquete_budget_temps], [4, 1]);
+  });
+  it('Shopify gardé : pas de relecture avant 6 h ; relu après 6 h ou après un fait plus récent ; en échec, les faits gardés (empreinte stable)', async () => {
+    const f = fauxClaude(valide);
+    let lectures = 0;
+    const ok = async () => { lectures++; return suivi; };
+    const d = fauxDepot();
+    await executerEnquetes(d.depot, { ...outils(f.client), suiviShopify: ok }, { passageId: 1, maintenant: MAINTENANT });
+    assert.equal(lectures, 1);
+    assert.deepEqual(d.examens.get(1)!.shopify!.codes, ['shopify_commande:connue', 'shopify_expedition:fulfilled', 'shopify_suivi:present', 'shopify_transporteur:ups']);
+    const c2 = await executerEnquetes(d.depot, { ...outils(f.client), suiviShopify: ok }, { passageId: 2, maintenant: apres(3600_000) });
+    assert.equal(lectures, 1);
+    assert.deepEqual([c2.enquete_shopify_garde, c2.enquete_inchangee], [1, 1]);
+    await executerEnquetes(d.depot, { ...outils(f.client), suiviShopify: ok }, { passageId: 3, maintenant: apres(FRAICHEUR_SHOPIFY_MS + 1) });
+    assert.equal(lectures, 2, 'relu après 6 h');
+    const recent = fauxDepot({ dernierFaitLe: apres(2 * FRAICHEUR_SHOPIFY_MS).getTime() });
+    await executerEnquetes(recent.depot, { ...outils(f.client), suiviShopify: ok }, { passageId: 4, maintenant: MAINTENANT });
+    await executerEnquetes(recent.depot, { ...outils(f.client), suiviShopify: ok }, { passageId: 5, maintenant: apres(60_000) });
+    assert.equal(lectures, 4, 'fait plus récent que la lecture : relu');
+    const appels = f.appels.length;
+    const c6 = await executerEnquetes(d.depot, { ...outils(f.client), suiviShopify: async () => { throw new Error('HTTP 503'); } }, { passageId: 6, maintenant: apres(3 * FRAICHEUR_SHOPIFY_MS) });
+    assert.deepEqual([c6.enquete_shopify_echec, c6.enquete_inchangee], [1, 1], JSON.stringify(c6));
+    assert.equal(f.appels.length, appels, 'Shopify en panne : faits gardés, aucun nouvel appel');
+  });
+  it('échec mémorisé : même empreinte non retentée avant 24 h, sans ouvrir le disjoncteur ni affamer les suivants ; retentée après 24 h', async () => {
+    const f = fauxClaude((ids) => ({ ...valide(ids), etat: 'hors' }));
+    const d = fauxDepot({ dossiers: 6 });
+    const c1 = await executerEnquetes(d.depot, outils(f.client), { passageId: 1, maintenant: MAINTENANT });
+    assert.deepEqual([f.appels.length, c1.enquete_disjoncteur], [ECHECS_DE_SUITE_MAX, 1]);
+    assert.ok(d.journal.every((j) => /^[0-9a-f]{64}$/.test(j.empreinte)), 'empreinte tentée journalisée');
+    const c2 = await executerEnquetes(d.depot, outils(f.client), { passageId: 2, maintenant: apres(3600_000) });
+    assert.equal(c2.enquete_echec_recent, ECHECS_DE_SUITE_MAX, JSON.stringify(c2));
+    assert.equal(f.appels.length, 2 * ECHECS_DE_SUITE_MAX, 'les trois suivants sont tentés');
+    assert.deepEqual(d.journal.slice(ECHECS_DE_SUITE_MAX).map((j) => j.dossierId), [4, 5, 6]);
+    const c3 = await executerEnquetes(d.depot, outils(f.client), { passageId: 3, maintenant: apres(ATTENTE_APRES_ECHEC_MS + 1) });
+    assert.equal(c3.enquete_echec_recent, undefined, JSON.stringify(c3));
+    assert.deepEqual(d.journal.slice(2 * ECHECS_DE_SUITE_MAX).map((j) => j.dossierId), [1, 2, 3]);
+  });
+  it('objet de 200 000 caractères : borné à 300 avant la neutralisation', () => {
+    const objet = `<objet>${'a'.repeat(200_000)}`;
+    const c = contenuEnquete(construireFaits(donnees()), { objet, texte: 'x' });
+    const o = /<objet>([^]*?)<\/objet>/.exec(c)![1]!;
+    assert.ok(o.length <= OBJET_MAX + '[balise retirée]'.length, String(o.length));
+    assert.ok(c.length < 2000);
   });
 });

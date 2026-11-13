@@ -581,7 +581,9 @@ export const enquetes = pgTable('enquetes', {
 ]);
 
 // Journal des appels de l'enquête, une ligne par tentative (réussie ou non) : budget du jour (jour de Paris) et jetons. `issue` : code
-// court (ok, refus, tronque, vide, json_invalide, hors_liste, api), jamais un message d'API ni un texte.
+// court (ok, refus, tronque, vide, json_invalide, fait_inconnu, hors_liste, api, delai), jamais un message d'API ni un texte. `empreinte`
+// (0019) : empreinte des faits tentés ; une empreinte en échec n'est pas retentée avant 24 h ou un changement de faits. Une ligne = un appel :
+// jamais une ligne pour un dossier inchangé ou sauté (appelsDuJour les compterait).
 export const enquetesAppels = pgTable('enquetes_appels', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
@@ -590,8 +592,11 @@ export const enquetesAppels = pgTable('enquetes_appels', {
   tokensEntree: integer('tokens_entree').notNull().default(0),
   tokensSortie: integer('tokens_sortie').notNull().default(0),
   le: instant('le').notNull().defaultNow(),
+  empreinte: text('empreinte'), // 0019 ; null : ligne d'avant 0019
 }, (t) => [
   check('enquetes_appels_issue', sql`${t.issue} ~ '^[a-z_]{1,30}$'`),
+  check('enquetes_appels_empreinte', sql`${t.empreinte} is null or ${t.empreinte} ~ '^[0-9a-f]{64}$'`),
+  index('enquetes_appels_dossier').on(t.dossierId, t.le),
   index('enquetes_appels_le').on(t.le),
 ]);
 
@@ -612,8 +617,21 @@ export const mailsFuturlog = pgTable('mails_futurlog', {
   index('mails_futurlog_dossier').on(t.dossierId, t.recuLe),
 ]);
 
+// Examen d'un dossier par l'enquête (0019), une ligne par dossier : `examine_le`, dernier examen (appel, inchangé ou sauté), sert à choisir
+// les dossiers (faits plus récents que l'examen d'abord, puis le plus anciennement examiné) ; `shopify_codes`, faits Shopify codés de la
+// dernière lecture réussie (jamais un n° de suivi ni une URL) et `shopify_lu_le` : Shopify n'est relu qu'au-delà de 6 h ou après un fait plus récent.
+export const enquetesExamens = pgTable('enquetes_examens', {
+  dossierId: integer('dossier_id').primaryKey().references(() => dossiers.id),
+  examineLe: instant('examine_le').notNull(),
+  shopifyCodes: text('shopify_codes').array(),
+  shopifyLuLe: instant('shopify_lu_le'),
+}, (t) => [
+  check('enquetes_examens_shopify', sql`${t.shopifyCodes} is null or (cardinality(${t.shopifyCodes}) between 1 and 20 and array_to_string(${t.shopifyCodes}, ',') ~ '^shopify_[a-z_:0-9,]+$')`),
+]);
+
 // Proposition de réponse (lot 5, réservée) : le choix (modèle Brow.X ou texte IA), le gabarit à variables ({prenom}, {commande}) et son
-// empreinte. Jamais un texte rendu : ni prénom, ni n° en clair, ni adresse, ni URL dans le gabarit (contrainte ci-dessous).
+// empreinte. Jamais un texte rendu. La contrainte ci-dessous n'écarte que l'arobase, les URL et les suites de 5 chiffres : la base ne garantit
+// PAS l'absence de données personnelles (un nom, un téléphone espacé, une adresse passent) ; le lot 5 contrôlera le gabarit en code à l'écriture.
 export const propositions = pgTable('propositions', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   dossierId: integer('dossier_id').notNull().references(() => dossiers.id),

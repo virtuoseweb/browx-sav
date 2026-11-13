@@ -1898,7 +1898,7 @@ describe('lot IA-2 : branchements réels de l\'enquête et du suivi Futurlog', (
     const main = source.slice(source.indexOf('async function main('));
     assert.match(main, /const enquetes = \(outils: Omit<OutilsEnquete, 'client'>\) => executerEnquetes\(depotEnqueteReel\(base\.db\), \{ \.\.\.outils, client: claudeEnquete \}, \{ passageId, maintenant \}\);/);
     assert.match(main, /executerPassage\(sources, stockageReel\(base\.db\), \{[^;]*\bfils: ciblesCampagne, enquetes,\s*\}\);/);
-    assert.match(source, /suiviDeCommande: \(numero\) => suiviDeCommande\(shopify, jeton, numero\),/);
+    assert.match(source, /suiviDeCommande: \(numero, signal\) => suiviDeCommande\(shopify, jeton, numero, \{ essais: 1, signal \}\),/);
     assert.match(source, /rattacherMailFuturlog: \(m\) => rattacherMailFuturlog\(db, m\),/);
   });
   it('S7 : main lance l\'enquête APRÈS les envois dus de fin (et les manuels du début), avant la clôture ; executerPassage ne l\'appelle jamais lui-même', () => {

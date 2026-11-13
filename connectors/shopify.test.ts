@@ -688,4 +688,25 @@ describe('suivi d\'expédition de l\'enquête (lot IA-2) : transporteur et n° s
     assert.equal(appels.length, 0);
     assert.equal(await suiviDeCommande(config(fetch), JETON, '#15400'), null);
   });
+  it('lecture de l\'enquête (essais 1, signal) : une seule requête sur 503, réseau ou THROTTLED ; le signal de l\'appelant coupe la requête', async () => {
+    for (const r of [json({}, 503), new TypeError('reseau'), json({ errors: [{ message: 'x', extensions: { code: 'THROTTLED' } }] })]) {
+      const ko = fauxFetch([r]);
+      await assert.rejects(suiviDeCommande(config(ko.fetch), JETON, '#15400', { essais: 1 }));
+      assert.equal(ko.appels.length, 1);
+    }
+    const sans = fauxFetch([json({}, 503)]);
+    await assert.rejects(suiviDeCommande(config(sans.fetch), JETON, '#15400'));
+    assert.equal(sans.appels.length, reessaisShopify.max + 1, 'sans option : réessais inchangés');
+    const arret = new AbortController();
+    const vu: AbortSignal[] = [];
+    const attente = ((_u: unknown, init?: RequestInit) => {
+      vu.push(init!.signal!);
+      return new Promise((_, rejeter) => init!.signal!.addEventListener('abort', () => rejeter(new Error('coupé'))));
+    }) as unknown as typeof fetch;
+    const p = suiviDeCommande(config(attente), JETON, '#15400', { essais: 1, signal: arret.signal });
+    arret.abort();
+    await assert.rejects(p, (e: ErreurShopify) => e.code === 'reseau');
+    assert.equal(vu.length, 1);
+    assert.ok(vu[0]!.aborted);
+  });
 });

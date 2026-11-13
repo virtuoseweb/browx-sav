@@ -27,6 +27,10 @@ export const CLE_INTERRUPTEUR = 'enquete_active';
 // contre une minuterie qui ne dépend pas du client ; les enquêtes d'un passage ont un budget total. Dépassé : compté, le reste attend le passage suivant.
 export const DELAI_APPEL_MS = 45_000;
 export const BUDGET_ENQUETES_MS = 4 * 60_000;
+export const DELAI_SHOPIFY_MS = 8_000; // une lecture Shopify de l'enquête : un seul essai, 8 s au plus
+export const FRAICHEUR_SHOPIFY_MS = 6 * 3600_000; // faits Shopify gardés 6 h, sauf fait plus récent du dossier
+export const ATTENTE_APRES_ECHEC_MS = 24 * 3600_000; // une empreinte en échec n'est pas retentée avant 24 h (ou des faits changés)
+export const OBJET_MAX = 300;
 
 // Client Anthropic réduit à l'appel utilisé ; le second argument porte les options de requête du SDK (timeout, signal).
 export interface ClientEnquete {
@@ -70,7 +74,8 @@ export interface ExpeditionConnue {
 export interface DonneesDossier {
   decision: { motif: string; intention: string | null };
   // null : le dossier n'a pas de n° de commande ; 'indisponible' : lecture Shopify en échec ; 'introuvable' : aucune commande à ce nom.
-  shopify: SuiviLu | 'indisponible' | 'introuvable' | null;
+  // { codes } : faits Shopify codés d'une lecture antérieure (enquetes_examens), repris tels quels.
+  shopify: SuiviLu | 'indisponible' | 'introuvable' | { codes: readonly string[] } | null;
   futurlog: ExpeditionConnue[] | null; // null : aucun état gardé pour la commande
   tickets: { code: string; statut: string }[];
   mails: { statut: string }[]; // e-mails Futurlog rattachés, du plus récent au plus ancien
@@ -95,6 +100,7 @@ export const transporteurFuturlog = (c: string | null): string => {
   return m ? m[1]!.toLowerCase() : 'inconnu';
 };
 
+
 export function construireFaits(d: DonneesDossier): Fait[] {
   const faits = new Map<string, SourceFait>();
   const poser = (source: SourceFait, cle: string, valeur: string | number | null): void => {
@@ -105,7 +111,9 @@ export function construireFaits(d: DonneesDossier): Fait[] {
   if (d.decision.intention !== null) poser('decision', 'intention', d.decision.intention);
   if (d.shopify === null) poser('shopify', 'commande', 'sans_numero');
   else if (typeof d.shopify === 'string') poser('shopify', 'commande', d.shopify);
-  else {
+  else if ('codes' in d.shopify) {
+    for (const id of d.shopify.codes) if (id.startsWith('shopify_') && MOTIF_FAIT.test(id)) faits.set(id, 'shopify');
+  } else {
     poser('shopify', 'commande', 'connue');
     poser('shopify', 'expedition', d.shopify.statutExpedition);
     if (d.shopify.annulee) poser('shopify', 'annulee', 'oui');
@@ -131,6 +139,12 @@ export function construireFaits(d: DonneesDossier): Fait[] {
     poser('mail_futurlog', 'recus', Math.min(d.mails.length, 9));
   }
   return [...faits].map(([id, source]) => ({ id, source })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+// Faits Shopify seuls, en codes (ceux de construireFaits), gardés dans enquetes_examens pour ne pas relire Shopify à chaque passage.
+export function codesShopify(shopify: DonneesDossier['shopify']): string[] {
+  return construireFaits({ decision: { motif: 'sans_objet', intention: null }, shopify, futurlog: null, tickets: [], mails: [] })
+    .filter((f) => f.source === 'shopify').map((f) => f.id);
 }
 
 // Empreinte des faits fournis et de la décision enquêtée (un nouveau message = une nouvelle décision) ; aucune valeur datée, sinon chaque
@@ -168,7 +182,7 @@ export interface MessageClient {
 export function contenuEnquete(faits: readonly Fait[], message: MessageClient | null): string {
   const parties = [`<faits>\n${faits.map((f) => f.id).join('\n')}\n</faits>`];
   if (message !== null) {
-    parties.push(`<objet>${neutraliser(message.objet)}</objet>`);
+    parties.push(`<objet>${neutraliser(message.objet.slice(0, OBJET_MAX))}</objet>`);
     parties.push(`<message_client>\n${neutraliser(message.texte.slice(0, TEXTE_MAX))}\n</message_client>`);
   }
   return parties.join('\n');
@@ -214,22 +228,12 @@ export async function enqueterDossier(client: ClientEnquete, faits: readonly Fai
   };
   const rien = (issue: IssueEnquete, entree = 0, sortie = 0, fatale = false): ResultatEnquete => ({ issue, fatale, sortie: null, tokensEntree: entree, tokensSortie: sortie });
   let reponse: any;
-  // Délai : le SDK coupe la requête (timeout, signal) ; la course garantit l'arrêt même si le client ne l'honore pas.
-  const arret = new AbortController();
-  let minuterie: ReturnType<typeof setTimeout> | undefined;
-  const echeance = new Promise<never>((_, rejeter) => {
-    minuterie = setTimeout(() => {
-      arret.abort();
-      rejeter(new DelaiDepasse());
-    }, delaiMs);
-  });
+  // Délai : le SDK coupe la requête (timeout, signal) ; la course (borne) garantit l'arrêt même si le client ne l'honore pas.
   try {
-    reponse = await Promise.race([client.messages.create(params, { timeout: delaiMs, signal: arret.signal }), echeance]);
+    reponse = await borne((signal) => client.messages.create(params, { timeout: delaiMs, signal }), delaiMs);
   } catch (e) {
-    if (e instanceof DelaiDepasse || arret.signal.aborted || e instanceof Anthropic.APIConnectionTimeoutError) return rien('delai');
+    if (e instanceof DelaiDepasse || e instanceof Anthropic.APIConnectionTimeoutError) return rien('delai');
     return rien('api', 0, 0, isFatal(e) || !(e instanceof Anthropic.APIError));
-  } finally {
-    clearTimeout(minuterie);
   }
   const u = reponse?.usage ?? {};
   const entree = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
@@ -259,6 +263,23 @@ export async function enqueterDossier(client: ClientEnquete, faits: readonly Fai
 
 class DelaiDepasse extends Error {}
 
+// Course d'une opération contre une minuterie : à l'échéance, le signal est coupé et DelaiDepasse levée, que l'opération l'honore ou non.
+export async function borne<T>(f: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const arret = new AbortController();
+  let minuterie: ReturnType<typeof setTimeout> | undefined;
+  const echeance = new Promise<never>((_, rejeter) => {
+    minuterie = setTimeout(() => {
+      arret.abort();
+      rejeter(new DelaiDepasse());
+    }, Math.max(0, ms));
+  });
+  try {
+    return await Promise.race([f(arret.signal), echeance]);
+  } finally {
+    clearTimeout(minuterie);
+  }
+}
+
 // --- Orchestration dans le passage ---
 
 export interface DossierAEnqueter {
@@ -268,22 +289,28 @@ export interface DossierAEnqueter {
   filId: string;
   motif: string;
   intention: string | null;
+  dernierFaitLe: number | null; // ms : décision, ticket ou e-mail Futurlog rattaché le plus récent
+  shopify: { codes: string[]; luLe: number } | null; // dernière lecture Shopify réussie, codée (enquetes_examens)
+  tentative: { empreinte: string | null; issue: string; le: number } | null; // dernier appel journalisé (enquetes_appels)
 }
 
 // Lectures et écritures en base (store/enquetes.ts, depotEnqueteReel).
 export interface DepotEnquete {
   active(): Promise<boolean>;
+  // Ordre : dossiers aux faits plus récents que leur dernier examen (ou jamais examinés) d'abord, puis le plus anciennement examiné.
   dossiersAEnqueter(limite: number): Promise<DossierAEnqueter[]>;
+  // Examen du dossier (appel, inchangé ou sauté), avec les codes Shopify d'une lecture réussie s'il y en a eu une.
+  examiner(e: { dossierId: number; le: Date; shopifyCodes?: string[] }): Promise<void>;
   appelsDuJour(maintenant: Date): Promise<number>;
   donnees(d: DossierAEnqueter): Promise<Omit<DonneesDossier, 'shopify' | 'decision'>>;
   derniereEmpreinte(dossierId: number): Promise<string | null>;
-  journaliser(a: { dossierId: number; passageId: number | null; issue: IssueEnquete; tokensEntree: number; tokensSortie: number }): Promise<void>;
+  journaliser(a: { dossierId: number; passageId: number | null; issue: IssueEnquete; tokensEntree: number; tokensSortie: number; empreinte: string; le: Date }): Promise<void>;
   ecrire(e: { dossierId: number; decisionId: number; empreinte: string; sortie: SortieEnquete }): Promise<void>;
 }
 
 export interface OutilsEnquete {
   client: ClientEnquete;
-  suiviShopify?: (numero: string) => Promise<SuiviLu | null>;
+  suiviShopify?: (numero: string, signal: AbortSignal) => Promise<SuiviLu | null>;
   message: (filId: string) => MessageClient | null; // texte lu dans ce passage seulement ; jamais une relecture Gmail
 }
 
@@ -293,6 +320,7 @@ export interface OptionsEnquete {
   plafondPassage?: number;
   plafondJour?: number;
   delaiAppelMs?: number;
+  delaiShopifyMs?: number;
   budgetMs?: number;
   horloge?: () => number; // millisecondes, Date.now par défaut
 }
@@ -302,13 +330,15 @@ export async function executerEnquetes(depot: DepotEnquete, outils: OutilsEnquet
   const compter = (cle: string, n = 1): void => {
     comptes[cle] = (comptes[cle] ?? 0) + n;
   };
-  // Interrupteur coupé (ou absent) : rien n'est lu, aucun appel.
-  if (!(await depot.active())) return { enquete_coupee: 1 };
-  const plafondPassage = o.plafondPassage ?? PLAFOND_APPELS_PASSAGE;
-  const plafondJour = o.plafondJour ?? PLAFOND_APPELS_JOUR;
+  // Interrupteur coupé (ou absent) : rien n'est lu, aucun appel, aucun compte (le passage reste identique à celui d'avant l'enquête).
+  if (!(await depot.active())) return {};
   const horloge = o.horloge ?? Date.now;
   const fin = horloge() + (o.budgetMs ?? BUDGET_ENQUETES_MS);
   const delaiAppel = o.delaiAppelMs ?? DELAI_APPEL_MS;
+  const delaiShopify = o.delaiShopifyMs ?? DELAI_SHOPIFY_MS;
+  const maintenant = o.maintenant.getTime();
+  const plafondPassage = o.plafondPassage ?? PLAFOND_APPELS_PASSAGE;
+  const plafondJour = o.plafondJour ?? PLAFOND_APPELS_JOUR;
   let appelsJour = await depot.appelsDuJour(o.maintenant);
   let appels = 0;
   let echecsDeSuite = 0;
@@ -325,25 +355,50 @@ export async function executerEnquetes(depot: DepotEnquete, outils: OutilsEnquet
       compter('enquete_disjoncteur');
       break;
     }
+    // Budget de temps, vérifié avant toute lecture (Shopify comprise) : épuisé, arrêt compté ; les dossiers restants, non examinés,
+    // passent en tête au passage suivant.
+    if (horloge() >= fin) {
+      compter('enquete_budget_temps');
+      break;
+    }
+    // Shopify : faits gardés repris s'ils ont moins de 6 h et qu'aucun fait du dossier n'est plus récent ; sinon une lecture, un essai,
+    // bornée par 8 s et le reste du budget. En échec, les faits gardés (s'il y en a) plutôt qu'« indisponible » : l'empreinte ne bat pas.
     let shopify: DonneesDossier['shopify'] = null;
+    let lus: string[] | undefined;
     if (d.commande !== null) {
-      if (!outils.suiviShopify) shopify = 'indisponible';
+      const garde = d.shopify;
+      const frais = garde !== null && maintenant - garde.luLe < FRAICHEUR_SHOPIFY_MS && (d.dernierFaitLe === null || d.dernierFaitLe <= garde.luLe);
+      if (frais) {
+        shopify = { codes: garde.codes };
+        compter('enquete_shopify_garde');
+      } else if (!outils.suiviShopify) shopify = garde !== null ? { codes: garde.codes } : 'indisponible';
       else {
+        const suivi = outils.suiviShopify;
+        const commande = d.commande;
         try {
-          shopify = (await outils.suiviShopify(d.commande)) ?? 'introuvable';
+          const lu = await borne((signal) => suivi(commande, signal), Math.min(delaiShopify, fin - horloge()));
+          shopify = lu ?? 'introuvable';
+          lus = codesShopify(shopify);
         } catch {
-          shopify = 'indisponible';
+          compter('enquete_shopify_echec');
+          shopify = garde !== null ? { codes: garde.codes } : 'indisponible';
         }
       }
     }
     const faits = construireFaits({ ...await depot.donnees(d), decision: { motif: d.motif, intention: d.intention }, shopify });
     const empreinte = empreinteFaits(faits, d.decisionId);
+    await depot.examiner({ dossierId: d.dossierId, le: o.maintenant, ...(lus ? { shopifyCodes: lus } : {}) });
     if ((await depot.derniereEmpreinte(d.dossierId)) === empreinte) {
       compter('enquete_inchangee');
       continue;
     }
-    // Budget de temps : épuisé, arrêt compté et les dossiers restants (jamais marqués) sont repris au passage suivant ; sinon son reste
-    // borne aussi l'appel (un budget presque épuisé ne laisse pas partir un appel de 45 s).
+    // Même empreinte déjà tentée en échec il y a moins de 24 h : pas de nouvel appel (ni compté comme échec de suite, ni comme réussite).
+    const t = d.tentative;
+    if (t !== null && t.issue !== 'ok' && t.empreinte === empreinte && maintenant - t.le < ATTENTE_APRES_ECHEC_MS) {
+      compter('enquete_echec_recent');
+      continue;
+    }
+    // Le reste du budget borne aussi l'appel (un budget presque épuisé ne laisse pas partir un appel de 45 s).
     const reste = fin - horloge();
     if (reste <= 0) {
       compter('enquete_budget_temps');
@@ -355,7 +410,7 @@ export async function executerEnquetes(depot: DepotEnquete, outils: OutilsEnquet
     compter('enquete_appels');
     compter('enquete_tokens_entree', r.tokensEntree);
     compter('enquete_tokens_sortie', r.tokensSortie);
-    await depot.journaliser({ dossierId: d.dossierId, passageId: o.passageId, issue: r.issue, tokensEntree: r.tokensEntree, tokensSortie: r.tokensSortie });
+    await depot.journaliser({ dossierId: d.dossierId, passageId: o.passageId, issue: r.issue, tokensEntree: r.tokensEntree, tokensSortie: r.tokensSortie, empreinte, le: o.maintenant });
     if (r.sortie === null) {
       compter(`enquete_echec_${r.issue}`);
       echecsDeSuite++;

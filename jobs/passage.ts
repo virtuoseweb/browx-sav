@@ -276,8 +276,8 @@ export interface Sources {
   classifierA(e: EntreeA): Promise<ResultatClassifieur>;
   classifierB(e: EntreeB): Promise<ResultatClassifieur>;
   // Lot IA-2 : statut d'expédition et suivis d'une commande pour l'enquête (connectors/shopify.ts, suiviDeCommande). Optionnel : absent, le
-  // fait Shopify de l'enquête vaut « indisponible ».
-  suiviDeCommande?(numero: string): Promise<SuiviShopify | null>;
+  // fait Shopify de l'enquête vaut « indisponible ». Une seule requête, sans réessai, coupée par `signal` (délai de l'enquête).
+  suiviDeCommande?(numero: string, signal: AbortSignal): Promise<SuiviShopify | null>;
 }
 
 export interface Stockage {
@@ -1056,7 +1056,7 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     commandesDuClient: (email, maintenant) => commandesDuClient(shopify, jeton, email, maintenant),
     classifierA: (e) => classifieurA(claude, e),
     classifierB: (e) => classifieurB(claude, e),
-    suiviDeCommande: (numero) => suiviDeCommande(shopify, jeton, numero),
+    suiviDeCommande: (numero, signal) => suiviDeCommande(shopify, jeton, numero, { essais: 1, signal }),
   };
 }
 
