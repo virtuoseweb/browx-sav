@@ -52,9 +52,8 @@ export const ROUTES: readonly RouteEquipe[] = [
 export const COQUILLE = 'coquille';
 
 // Liste « en attente » : ce qui n'est pas encore refait. À faire rétrécir lot par lot ; vide à U8.
-// La coquille (U1) est sortie de la liste : menu, barre du haut, phrase d'état et recherche sont jugés.
+// La coquille (U1) est sortie de la liste : menu, barre du haut, phrase d'état et recherche sont jugés. Aujourd'hui (`/`, U3) aussi.
 export const EN_ATTENTE: readonly string[] = [
-  '/', // U3
   '/dossiers', '/dossiers/[id]', // U4
   '/clients', '/clients/shopify/[id]', '/clients/[empreinte]', '/commandes/[numero]', // U5
   '/business', '/emails', // U6
