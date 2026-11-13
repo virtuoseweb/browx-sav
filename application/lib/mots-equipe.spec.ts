@@ -274,3 +274,43 @@ describe('verifier-mots-equipe : texte de Brow.X dans l\'éditeur des réponses 
     assert.deepEqual(trouves, ['components/editeur-modele.tsx']);
   });
 });
+
+// Le texte écrit par une cliente (sa conversation, l'extrait d'Aujourd'hui) parle de « passage », de « dossier » ou de « ticket » : ce n'est pas le
+// vocabulaire de l'application et il ne se réécrit pas (contrôle M1 sur l'application assemblée : la porte rougissait). Le porteur
+// `data-texte-cliente` n'est pas lu dans la page ; dans la coquille, il est lu et fait échouer ; il n'apparaît que dans les composants qui
+// affichent un message de cliente.
+describe('verifier-mots-equipe : texte écrit par une cliente', () => {
+  const message = '<p data-texte-cliente="">Je n’ai pas eu d’avis de passage, mon dossier est en exception ?</p>';
+
+  it('dans la page, le texte du porteur n\'est pas lu ; le reste de la page l\'est', () => {
+    const e = extraire(AVEC_CONTENU('', `<p>Un passage</p>${message}`));
+    assert.deepEqual(chercher(e, 'page').trouvailles.map((t) => t.mot), ['passage']);
+    assert.deepEqual(e.texteCliente, { page: 1, coquille: 0 });
+    assert.equal(controleTexteBrowX('/dossiers/[id]', e), null);
+  });
+
+  it('dans la coquille, il est lu et fait échouer la route', () => {
+    const e = extraire(AVEC_CONTENU(message, '<p>Bonjour</p>'));
+    assert.deepEqual(e.texteCliente, { page: 0, coquille: 1 });
+    assert.ok(chercher(e, 'coquille').trouvailles.length > 0);
+    assert.match(controleTexteBrowX('/', e) ?? '', /texte de cliente dans la coquille/);
+  });
+
+  it('garde de source : l\'attribut n\'apparaît que dans les composants qui affichent un message de cliente', () => {
+    const permis = new Set(['components/conversation-client.tsx', 'components/aujourdhui.tsx']);
+    const racine = new URL('../', import.meta.url);
+    const trouves: string[] = [];
+    const parcourir = (dossier: URL, rel: string) => {
+      for (const nom of readdirSync(dossier)) {
+        if (nom === 'node_modules' || nom.startsWith('.')) continue;
+        const u = new URL(nom, dossier);
+        if (statSync(u).isDirectory()) { parcourir(new URL(`${nom}/`, dossier), `${rel}${nom}/`); continue; }
+        if (!/\.(tsx?|css)$/.test(nom) || nom.endsWith('.spec.ts')) continue;
+        if (readFileSync(u, 'utf8').includes('data-texte-cliente')) trouves.push(`${rel}${nom}`);
+      }
+    };
+    for (const d of ['app/', 'components/', 'lib/']) parcourir(new URL(d, racine), d);
+    assert.ok(trouves.includes('components/conversation-client.tsx'), JSON.stringify(trouves));
+    for (const f of trouves) assert.ok(permis.has(f), f);
+  });
+});

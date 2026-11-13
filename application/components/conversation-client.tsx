@@ -37,7 +37,7 @@ export function TexteMessage({ texte, id }: { texte: string; id: string }) {
   const replie = long && !entier;
   return (
     <>
-      <p id={id} className={`corps-texte${replie ? ' corps-texte-replie' : ''}`}>{replie ? apercuMessage(texte) : texte}</p>
+      <p id={id} data-texte-cliente="" className={`corps-texte${replie ? ' corps-texte-replie' : ''}`}>{replie ? apercuMessage(texte) : texte}</p>
       {long && (
         <button type="button" className="lien-bouton" aria-expanded={entier} aria-controls={id} onClick={() => setEntier(!entier)}>
           {entier ? 'Réduire' : 'Lire tout'}

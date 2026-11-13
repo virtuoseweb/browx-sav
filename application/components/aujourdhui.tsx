@@ -1,14 +1,13 @@
 // Écran Aujourd'hui (lot U3, docs/ux-equipe.md §3.1) : savoir en dix secondes ce qui attend une réponse, et ce que le service a fait sans vous.
 // Dans l'ordre : salutation et date, phrase longue d'état (même table de vérité que la barre du haut, lib/etat-service.ts), « À vous de
-// répondre » (demandes en exception non réglées, les plus anciennes d'abord, cinq au plus, sans borne de date), l'emplacement réservé de « Demander à l'agent »
-// (lot IA 7, vide ici), « Depuis 24 h » (phrase rédigée selon le mode), puis ventes et colis immobiles (lectures du lot U2).
+// répondre » (demandes en exception non réglées, les plus anciennes d'abord, cinq au plus, sans borne de date), « Demander à l'agent » en grand
+// (lot P1, portée boutique, absent si l'agent est coupé), « Depuis 24 h » (phrase rédigée selon le mode), puis ventes et colis immobiles (lectures du lot U2).
 //
 // Composant serveur. Chaque bloc a son Suspense : la page s'affiche sans attendre Gmail ni Shopify. Aucune valeur supposée : une lecture en échec
 // se dit (SourceIndisponible, rôle passé explicitement), une donnée absente ne produit pas de bloc. Mots : lib/vocabulaire-equipe.ts (AUJOURDHUI) ;
 // phrases composées et calculs purs : lib/aujourdhui.ts. Le rôle `admin` voit le même écran ; ses détails techniques sont ajoutés par la page.
 import Link from 'next/link';
 import { Suspense, cache } from 'react';
-import type { ReactNode } from 'react';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, not, sql } from 'drizzle-orm';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import { FAMILLE_INTENTION } from '../../store/categories.ts';
@@ -33,7 +32,9 @@ import type { PhraseEtat } from '../lib/etat-service.ts';
 import { boiteSav, lireColisImmobiles, lireFils, lireVentesComparees } from '../lib/lecture-directe.ts';
 import { clientesDesDecisions, nomAffiche, nomsDesClientes } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
-import { AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, motifEquipe } from '../lib/vocabulaire-equipe.ts';
+import { DemanderAgentGrand } from './demander-agent.tsx';
+import { agentBoutiqueOuvert } from './agent-boutique.ts';
+import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, motifEquipe } from '../lib/vocabulaire-equipe.ts';
 
 const JOUR_MS = 86_400_000;
 export const DEMANDES_AFFICHEES = 5;
@@ -241,7 +242,7 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
               {extrait === undefined
                 ? <span className="squelette aj-squelette-extrait" aria-hidden="true" />
                 // Guillemets hors de la boîte tronquée : le fermant reste visible après « … ».
-                : extrait !== null && <p className="aj-extrait"><span aria-hidden="true">«{'\u202f'}</span><span className="aj-extrait-texte">{extrait}</span><span aria-hidden="true">{'\u202f'}»</span></p>}
+                : extrait !== null && <p className="aj-extrait"><span aria-hidden="true">«{'\u202f'}</span><span className="aj-extrait-texte" data-texte-cliente="">{extrait}</span><span aria-hidden="true">{'\u202f'}»</span></p>}
             </div>
             <div className="aj-action">
               <time className="aj-age" dateTime={l.depuis.toISOString()}>{depuisQuand(l.depuis, maintenant)}</time>
@@ -332,7 +333,8 @@ async function Colis({ role }: { role: Role }) {
   if (phrase === null) return null;
   const autre = autresColis(c.nombre, c.commandes.length);
   return (
-    <li className="aj-repere" data-repere="colis" data-immobiles={c.nombre}>
+    // id `colis` : cible de « Voir les colis » et « Voir les N » dans les réponses de l'agent (lib/agent-sav.ts, lot P1).
+    <li id="colis" className="aj-repere" data-repere="colis" data-immobiles={c.nombre}>
       <p className="aj-repere-texte">
         <span>{phrase}</span>
         {c.derniereObservation !== null && (
@@ -355,13 +357,27 @@ async function Colis({ role }: { role: Role }) {
   );
 }
 
+// --- Demander à l'agent (lot P1, docs/ux-equipe.md §5) ---
+// Même lecture du réglage que la barre du haut (une par requête). Coupé ou illisible : aucun bloc, aucun texte qui le remplace. Sous Suspense
+// (fallback vide) : une lecture lente du réglage ne retient pas le reste d'Aujourd'hui ; le bloc vient après « À vous de répondre ».
+async function BlocAgent() {
+  if (!(await agentBoutiqueOuvert())) return null;
+  return (
+    <section className="section aj-agent" aria-labelledby="titre-agent">
+      <h2 id="titre-agent" className="display-sm">{AGENT_BOUTIQUE.titre}</h2>
+      <p className="body-md aj-agent-phrase">{AGENT_BOUTIQUE.phrase}</p>
+      <DemanderAgentGrand titreId="titre-agent" />
+    </section>
+  );
+}
+
 // --- Écran ---
 
 function SqueletteListe() {
   return <Squelette lignes={3} hauteur={88} libelle={AUJOURDHUI.titreAVous} />;
 }
 
-export function Aujourdhui({ role, prenom, maintenant, agent }: { role: Role; prenom: string | null; maintenant: Date; agent?: ReactNode }) {
+export function Aujourdhui({ role, prenom, maintenant }: { role: Role; prenom: string | null; maintenant: Date }) {
   return (
     <div className="aujourdhui">
       <header className="aj-entete">
@@ -379,8 +395,9 @@ export function Aujourdhui({ role, prenom, maintenant, agent }: { role: Role; pr
         </Suspense>
       </section>
 
-      {/* Emplacement réservé de « Demander à l'agent », portée boutique (docs/ux-equipe.md §5, lot IA 7) : rien tant que le lot n'existe pas. */}
-      {agent}
+      <Suspense fallback={null}>
+        <BlocAgent />
+      </Suspense>
 
       <Suspense fallback={null}>
         <DepuisVingtQuatreHeures />

@@ -770,3 +770,83 @@ td.td-court .rangee { flex-wrap: nowrap; }
 @media (max-width: 600px) {
   .onglets-soulignes .onglet { min-height: 44px; }
 }
+
+/* ==========================================================================================================================================
+   Champ unique et agent (lot P1, docs/ux-equipe.md §2 et §5). Toutes les classes neuves du lot, jetons existants seulement. Placé en fin de
+   feuille, après .pile, .rangee, .resultats et la media query du téléphone : à spécificité égale, ces règles l'emportent.
+   ========================================================================================================================================== */
+
+/* Panneau « Demander à l'agent » (lot IA-7, classes posées par P1 à rendu identique) : 420 px au bureau, niveau 5, posé SOUS la barre du
+   haut (comme le menu du téléphone) pour laisser visibles le champ qui l'a ouvert et la phrase d'état ; plein écran au téléphone. La borne
+   de 600 px est celle du matchMedia du composant, qui ne garde que aria-modal et l'inertie. Au bureau, z-index 29 comme le menu du
+   téléphone : sous la barre (30), dont les ouvertures (gestes, phrase d'état, Compte) passent donc devant le panneau ; au-dessus de main. */
+.agent-panneau {
+  position: fixed; top: var(--hauteur-barre); right: 0; bottom: 0; width: 420px; z-index: 29; background: var(--canvas); box-shadow: var(--o-5);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.agent-panneau-corps { display: grid; gap: var(--e-4); padding: var(--e-4); }
+.agent-panneau-tete { justify-content: space-between; }
+.agent-attente { gap: var(--e-2); }
+.agent-squelette { height: 20px; }
+.agent-reponse { gap: var(--e-3); }
+.agent-phrase { margin: 0; color: var(--ink); }
+.agent-lignes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-1); }
+.agent-action { justify-self: start; }
+.agent-relance { margin: 0; color: var(--body); }
+
+/* Champ unique de la barre du haut, agent ouvert. Sous le champ, dans le cadre des résultats (niveau 4) : vide, ses deux usages ; dès la
+   saisie, les deux gestes en lignes de 44 px, celui que fera Entrée sur canvas-soft-2 avec sa touche dessinée à droite (filet hairline,
+   rayon 4 px, caption). La saisie citée tient sur une ligne, coupée par « … » ; le détail passe dessous. Le bouton d'envoi n'existe qu'au
+   téléphone (aucune touche Entrée sur un clavier tactile) : il dit le geste mis en avant, « Chercher » ou « Demander ». */
+.champ-aide { gap: var(--e-2); padding: var(--e-3); color: var(--body); }
+.champ-aide .fort { color: var(--ink); }
+.champ-gestes { list-style: none; margin: 0; gap: 2px; }
+.champ-geste {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--e-3); min-height: 44px; padding: var(--e-2);
+  border-radius: var(--r-sm); color: var(--ink); cursor: pointer; transition: background-color 120ms;
+}
+.champ-geste[aria-selected='true'] { background: var(--canvas-soft-2); }
+.champ-geste-texte { display: grid; gap: 2px; min-width: 0; }
+.champ-geste-titre { display: flex; gap: var(--e-1); min-width: 0; white-space: nowrap; }
+.champ-geste-titre .fort { flex: none; }
+.champ-geste-saisie { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.touche {
+  font-size: 12px; line-height: 16px; letter-spacing: 0; color: var(--body); padding: 0 var(--e-1); border-radius: var(--r-xs);
+  background: var(--canvas); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.bouton.champ-envoyer { display: none; }
+.champ-envoyer > span { grid-area: 1 / 1; }
+.champ-envoyer > span[data-actif='false'] { visibility: hidden; }
+
+/* Aujourd'hui : « Demander à l'agent » en grand. Une phrase, puis un compositeur : une boîte blanche à filet, rayon d'un champ (6 px, §3),
+   qui porte la question en body-md et le bouton secondaire à droite ; le contour de focus est celui de la boîte entière (2 px link, décalé
+   de 2 px, §8). Dessous, les exemples : des boutons secondaires en texte body, qui posent la question d'un clic. */
+.aj-agent-phrase { margin: 0; color: var(--body); max-width: 65ch; }
+.agent-grand { display: grid; gap: var(--e-3); }
+.agent-compositeur {
+  display: flex; align-items: center; gap: var(--e-2); min-height: 56px; padding: var(--e-2) var(--e-2) var(--e-2) var(--e-4);
+  background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--r-sm); transition: border-color 120ms;
+}
+.agent-compositeur:hover { border-color: var(--hairline-strong); }
+.agent-compositeur:has(.agent-compositeur-champ:focus-visible) { outline: 2px solid var(--link); outline-offset: 2px; }
+.agent-compositeur-champ {
+  flex: 1; min-width: 0; height: 40px; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px;
+  line-height: 24px; letter-spacing: 0;
+}
+.agent-compositeur-champ:focus-visible { outline: none; }
+.agent-compositeur .bouton { height: 40px; flex: none; }
+.agent-exemples { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.bouton.agent-exemple { color: var(--body); font-weight: 400; }
+.bouton.agent-exemple:hover { color: var(--ink); }
+.agent-grand .bouton:disabled { cursor: not-allowed; opacity: 0.5; }
+
+/* Téléphone : panneau plein écran (modal, reste de la page inerte), touche « Entrée » retirée au profit du bouton d'envoi, cibles de 44 px. */
+@media (max-width: 600px) {
+  .agent-panneau { top: 0; left: 0; width: auto; z-index: 50; box-shadow: none; }
+  .touche { display: none; }
+  .bouton.champ-envoyer { display: inline-grid; flex: none; justify-items: center; }
+  .agent-compositeur { padding-left: var(--e-3); }
+  .agent-compositeur-champ, .agent-compositeur .bouton { height: 44px; }
+  .agent-exemples li { flex: 1 1 100%; }
+  .bouton.agent-exemple { width: 100%; justify-content: flex-start; text-align: left; height: auto; padding-block: var(--e-2); }
+}
