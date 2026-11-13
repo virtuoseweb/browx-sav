@@ -479,3 +479,269 @@ export async function clientsDesCommandes(config: ConfigShopify, jeton: string, 
     return [{ numero, email: texte(o.email)?.toLowerCase() ?? null, clientId: c === null ? null : idClient(c.id), nom: c === null ? null : texte(c.displayName) }];
   });
 }
+
+// ---------- segments de clients et ventes (CRM business, lot L17) ----------
+// Sonde en lecture du 2026-11-13 (API 2026-10) : customerSegmentMembers(first, sortKey, reverse, query en ShopifyQL de segment) rend un
+// totalCount exact ; l'id d'un membre est gid://shopify/CustomerSegmentMember/N où N est l'id du Customer ; champs lus : numberOfOrders,
+// amountSpent, lastOrderId. Nom, adresse et date de dernière commande viennent d'une seconde requête nodes(ids:) sur les Customer.
+// Le ShopifyQL n'est jamais écrit par l'appelant : requeteSegment le compose à partir de listes fermées (segment, nombres bornés,
+// périodes énumérées). Aucun texte libre n'y entre.
+
+export const SEGMENTS = ['acheteurs', 'fideles', 'grands_comptes', 'a_risque', 'nouveaux', 'pros'] as const;
+export type Segment = (typeof SEGMENTS)[number];
+
+// Seuils réglables en code. Grand compte : montant dépensé total, dans la devise de la boutique.
+export const SEUIL_GRAND_COMPTE = 1000;
+// Étiquette Shopify posée par l'équipe sur les clients professionnels (nom à confirmer par Simon).
+export const ETIQUETTE_PRO = 'pro';
+if (!/^[A-Za-z0-9 _-]{1,40}$/.test(ETIQUETTE_PRO)) throw new Error('ETIQUETTE_PRO : caractères hors liste');
+
+// Conditions de chaque segment, jointes par AND seulement. « Fidèles » est la condition sondée : 3 commandes ou plus au total, dont
+// la dernière dans les 12 derniers mois (ShopifyQL ne compte pas les commandes d'une période).
+const CONDITIONS: Record<Segment, readonly string[]> = {
+  acheteurs: ['number_of_orders >= 1'],
+  fideles: ['number_of_orders >= 3', 'last_order_date >= -365d'],
+  grands_comptes: [`amount_spent >= ${SEUIL_GRAND_COMPTE}`],
+  a_risque: ['number_of_orders >= 2', 'last_order_date < -180d'],
+  nouveaux: ['first_order_date >= -90d'],
+  pros: [`customer_tags CONTAINS '${ETIQUETTE_PRO}'`],
+};
+
+// Période de la dernière commande (filtre) : liste fermée.
+export const PERIODES_DERNIERE = {
+  moins_30j: 'last_order_date >= -30d',
+  moins_90j: 'last_order_date >= -90d',
+  moins_365j: 'last_order_date >= -365d',
+  plus_90j: 'last_order_date < -90d',
+  plus_180j: 'last_order_date < -180d',
+  plus_365j: 'last_order_date < -365d',
+} as const;
+export type PeriodeDerniere = keyof typeof PERIODES_DERNIERE;
+
+export interface FiltresSegment {
+  commandesMin?: number; // entier de 1 à 100 000
+  depenseMin?: number; // entier de 1 à 10 000 000
+  derniere?: PeriodeDerniere;
+}
+export const BORNES_FILTRES = { commandesMin: [1, 100_000], depenseMin: [1, 10_000_000] } as const;
+
+// Tri par en-tête : clé de l'application → sortKey de customerSegmentMembers.
+export const TRIS = { commandes: 'number_of_orders', depense: 'amount_spent', derniere: 'last_order_date', anciennete: 'created_at' } as const;
+export type Tri = keyof typeof TRIS;
+
+const invalide = (quoi: string): ErreurShopify => new ErreurShopify(0, `Shopify : ${quoi} hors liste`, 'argument_invalide');
+
+// ShopifyQL du segment et des filtres. Toute entrée hors liste lève (segment inconnu, clé de filtre inconnue, nombre non entier ou hors
+// bornes, période inconnue) : jamais une requête « au mieux ».
+export function requeteSegment(segment: Segment, filtres: FiltresSegment = {}): string {
+  if (typeof segment !== 'string' || !Object.hasOwn(CONDITIONS, segment)) throw invalide('segment');
+  if (typeof filtres !== 'object' || filtres === null) throw invalide('filtre');
+  const conditions = [...CONDITIONS[segment]];
+  for (const [cle, v] of Object.entries(filtres)) {
+    if (v === undefined) continue;
+    if (cle === 'commandesMin' || cle === 'depenseMin') {
+      const [min, max] = BORNES_FILTRES[cle];
+      if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw invalide('nombre');
+      conditions.push(`${cle === 'commandesMin' ? 'number_of_orders' : 'amount_spent'} >= ${v}`);
+    } else if (cle === 'derniere') {
+      if (typeof v !== 'string' || !Object.hasOwn(PERIODES_DERNIERE, v)) throw invalide('période');
+      conditions.push(PERIODES_DERNIERE[v as PeriodeDerniere]);
+    } else {
+      throw invalide('filtre');
+    }
+  }
+  return conditions.join(' AND ');
+}
+
+export interface MembreSegment {
+  id: string; // identifiant numérique du Customer
+  commandes: number | null;
+  depense: { montant: string; devise: string } | null;
+  derniereCommandeId: string | null; // identifiant numérique de la commande
+}
+export interface PageSegment { total: number; membres: MembreSegment[]; suivant: string | null }
+
+const entierShopify = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : typeof v === 'string' && /^\d{1,12}$/.test(v) ? Number(v) : null;
+
+const montantShopify = (v: unknown): { montant: string; devise: string } | null => {
+  if (!estObjet(v) || typeof v.amount !== 'string' || !/^-?\d+(\.\d+)?$/.test(v.amount)) return null;
+  const devise = codeSur(v.currencyCode, '');
+  return devise === '' ? null : { montant: v.amount, devise };
+};
+
+// Membre d'un segment : l'id doit avoir la forme sondée (CustomerSegmentMember) ; toute autre forme fait échouer la lecture.
+export function decoderMembre(brut: unknown): MembreSegment {
+  if (!estObjet(brut)) throw forme();
+  const m = typeof brut.id === 'string' ? /^gid:\/\/shopify\/CustomerSegmentMember\/(\d{1,20})$/.exec(brut.id) : null;
+  if (m === null) throw forme();
+  const derniere = typeof brut.lastOrderId === 'string' ? /^gid:\/\/shopify\/Order\/(\d{1,20})$/.exec(brut.lastOrderId) : null;
+  return { id: m[1]!, commandes: entierShopify(brut.numberOfOrders), depense: montantShopify(brut.amountSpent), derniereCommandeId: derniere ? derniere[1]! : null };
+}
+
+export const decoderTotal = (v: unknown): number => {
+  const n = entierShopify(v);
+  if (n === null) throw forme();
+  return n;
+};
+
+const REQUETE_SEGMENT = `query MembresDuSegment($requete: String!, $tri: String!, $inverse: Boolean!, $apres: String, $taille: Int!) {
+  customerSegmentMembers(first: $taille, after: $apres, query: $requete, sortKey: $tri, reverse: $inverse) {
+    totalCount
+    edges { node { id numberOfOrders amountSpent { amount currencyCode } lastOrderId } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+const REQUETE_COMPTE_SEGMENT = `query CompteDuSegment($requete: String!) {
+  customerSegmentMembers(first: 1, query: $requete) { totalCount }
+}`;
+
+export const TAILLE_SEGMENT_MAX = 50;
+
+export interface DemandeSegment { segment: Segment; filtres?: FiltresSegment; tri: Tri; inverse: boolean; apres?: string | null; taille?: number }
+
+// Une page de membres d'un segment, triée par l'une des clés de TRIS, avec le total exact du segment filtré.
+export async function membresDuSegment(config: ConfigShopify, jeton: string, d: DemandeSegment): Promise<PageSegment> {
+  const requete = requeteSegment(d.segment, d.filtres);
+  if (!Object.hasOwn(TRIS, d.tri)) throw invalide('tri');
+  const taille = d.taille ?? TAILLE_PAGE_CLIENTS;
+  if (!Number.isInteger(taille) || taille < 1 || taille > TAILLE_SEGMENT_MAX) throw invalide('taille');
+  const apres = d.apres ?? null;
+  if (apres !== null && !CURSEUR.test(apres)) throw new ErreurShopify(0, 'Shopify : curseur invalide', 'argument_invalide');
+  const data = await graphql(config, jeton, REQUETE_SEGMENT, { requete, tri: TRIS[d.tri], inverse: d.inverse === true, apres, taille });
+  const c = estObjet(data.customerSegmentMembers) ? data.customerSegmentMembers : null;
+  if (c === null || !Array.isArray(c.edges)) throw forme();
+  const membres = c.edges.map((e) => decoderMembre(estObjet(e) ? e.node : null));
+  const { suite, curseur } = infoPage(c);
+  return { total: decoderTotal(c.totalCount), membres, suivant: suite ? curseur : null };
+}
+
+// Nombre exact de clients d'un segment (une requête par segment : une condition refusée ne fait pas tomber les autres compteurs).
+export async function compterSegment(config: ConfigShopify, jeton: string, segment: Segment, filtres: FiltresSegment = {}): Promise<number> {
+  const data = await graphql(config, jeton, REQUETE_COMPTE_SEGMENT, { requete: requeteSegment(segment, filtres) });
+  const c = estObjet(data.customerSegmentMembers) ? data.customerSegmentMembers : null;
+  if (c === null) throw forme();
+  return decoderTotal(c.totalCount);
+}
+
+const REQUETE_CLIENTS_PAR_ID = `query ClientsParIdentifiant($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on Customer { ...ChampsClient } }
+}${CHAMPS_CLIENT}`;
+
+// Clients Shopify par identifiant numérique (nom, adresse, dernière commande : lus au rendu, jamais gardés). Un identifiant sans client
+// (supprimé) est absent du résultat.
+export async function clientsParIds(config: ConfigShopify, jeton: string, ids: string[]): Promise<Map<string, ClientShopify>> {
+  const uniques = [...new Set(ids)];
+  if (uniques.some((id) => !/^[1-9]\d{0,19}$/.test(id))) throw new ErreurShopify(0, 'Shopify : identifiant client invalide', 'argument_invalide');
+  if (uniques.length > TAILLE_SEGMENT_MAX) throw invalide('taille');
+  const lus = new Map<string, ClientShopify>();
+  if (uniques.length === 0) return lus;
+  const data = await graphql(config, jeton, REQUETE_CLIENTS_PAR_ID, { ids: uniques.map((id) => `gid://shopify/Customer/${id}`) });
+  if (!Array.isArray(data.nodes)) throw forme();
+  for (const n of data.nodes) {
+    if (n === null || (estObjet(n) && Object.keys(n).length === 0)) continue;
+    const c = decoderClient(n);
+    if (uniques.includes(c.id)) lus.set(c.id, c);
+  }
+  return lus;
+}
+
+// ---------- commandes légères (fiche enrichie, ventes de 30 jours) ----------
+
+export interface CommandeLegere {
+  numero: string;
+  creeeLe: string; // ISO 8601
+  annuleeLe: string | null;
+  total: { montant: string; devise: string } | null; // totalPriceSet (montant d'origine, devise de la boutique)
+}
+
+const CHAMPS_LEGERS = `
+fragment ChampsLegers on Order {
+  name
+  createdAt
+  cancelledAt
+  totalPriceSet { shopMoney { amount currencyCode } }
+}`;
+
+export function decoderCommandeLegere(brut: unknown): CommandeLegere {
+  if (!estObjet(brut)) throw forme();
+  const numero = normaliserNumero(typeof brut.name === 'string' ? brut.name : '');
+  const creeeLe = texte(brut.createdAt);
+  if (numero === null || creeeLe === null || Number.isNaN(Date.parse(creeeLe))) throw forme();
+  return { numero, creeeLe, annuleeLe: texte(brut.cancelledAt), total: estObjet(brut.totalPriceSet) ? montantShopify(brut.totalPriceSet.shopMoney) : null };
+}
+
+export const COMMANDES_LEGERES_MAX = 250;
+
+const REQUETE_HISTORIQUE = `query HistoriqueClient($id: ID!) {
+  customer(id: $id) {
+    id
+    statistics { rfmGroup predictedSpendTier }
+    orders(first: ${COMMANDES_LEGERES_MAX}, sortKey: CREATED_AT, reverse: true) {
+      nodes { ...ChampsLegers }
+      pageInfo { hasNextPage }
+    }
+  }
+}${CHAMPS_LEGERS}`;
+
+export interface HistoriqueClient {
+  rfm: string | null; // statistics.rfmGroup (code de l'énumération Shopify)
+  palier: string | null; // statistics.predictedSpendTier
+  commandes: CommandeLegere[]; // de la plus récente à la plus ancienne
+  partiel: boolean; // plus de COMMANDES_LEGERES_MAX commandes : seules les plus récentes sont lues
+}
+
+// Commandes d'un client (une requête légère, quatre champs par commande) et son segment RFM Shopify. null : aucun client de cet identifiant.
+export async function historiqueClient(config: ConfigShopify, jeton: string, id: string): Promise<HistoriqueClient | null> {
+  if (!/^[1-9]\d{0,19}$/.test(id)) throw new ErreurShopify(0, 'Shopify : identifiant client invalide', 'argument_invalide');
+  const data = await graphql(config, jeton, REQUETE_HISTORIQUE, { id: `gid://shopify/Customer/${id}` });
+  if (data.customer === null) return null;
+  if (!estObjet(data.customer) || idClient(data.customer.id) !== id) throw forme();
+  const s = estObjet(data.customer.statistics) ? data.customer.statistics : {};
+  return {
+    rfm: codeSur(s.rfmGroup, '') || null,
+    palier: codeSur(s.predictedSpendTier, '') || null,
+    commandes: noeuds(data.customer.orders).map(decoderCommandeLegere),
+    partiel: infoPage(data.customer.orders).suite,
+  };
+}
+
+const REQUETE_COMMANDES_DEPUIS = `query CommandesDepuis($recherche: String!, $apres: String) {
+  orders(first: ${COMMANDES_LEGERES_MAX}, after: $apres, query: $recherche, sortKey: CREATED_AT) {
+    nodes { ...ChampsLegers }
+    pageInfo { hasNextPage endCursor }
+  }
+}${CHAMPS_LEGERS}`;
+
+// Commandes créées depuis une date, page par page. `continuer` est consulté avant chaque page suivante (borne de temps de l'appelant) ;
+// au-delà de pagesMax ou quand il répond non, la lecture s'arrête et se dit partielle (jamais une somme donnée pour complète).
+export async function commandesDepuis(
+  config: ConfigShopify, jeton: string, depuis: Date, o: { pagesMax: number; continuer: () => boolean },
+): Promise<{ commandes: CommandeLegere[]; partiel: boolean }> {
+  if (Number.isNaN(depuis.getTime())) throw new ErreurShopify(0, 'Shopify : date invalide', 'argument_invalide');
+  const recherche = `created_at:>=${depuis.toISOString().slice(0, 19)}Z`;
+  const commandes: CommandeLegere[] = [];
+  let apres: string | null = null;
+  for (let page = 0; ; page++) {
+    const data = await graphql(config, jeton, REQUETE_COMMANDES_DEPUIS, { recherche, apres });
+    commandes.push(...noeuds(data.orders).map(decoderCommandeLegere));
+    const { suite, curseur } = infoPage(data.orders);
+    if (!suite) return { commandes, partiel: false };
+    if (curseur === null) throw forme();
+    if (page + 1 >= o.pagesMax || !o.continuer()) return { commandes, partiel: true };
+    apres = curseur;
+  }
+}
+
+const REQUETE_NOMBRE_COMMANDES = `query NombreDeCommandes {
+  ordersCount { count precision }
+}`;
+
+// Nombre de commandes de la boutique ; exact : false quand Shopify ne rend qu'un plancher (precision AT_LEAST).
+export async function compterCommandes(config: ConfigShopify, jeton: string): Promise<{ nombre: number; exact: boolean }> {
+  const data = await graphql(config, jeton, REQUETE_NOMBRE_COMMANDES, {});
+  const c = estObjet(data.ordersCount) ? data.ordersCount : null;
+  if (c === null) throw forme();
+  return { nombre: decoderTotal(c.count), exact: c.precision === 'EXACT' };
+}

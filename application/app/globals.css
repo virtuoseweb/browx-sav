@@ -694,3 +694,28 @@ td.td-court .rangee { flex-wrap: nowrap; }
 @media (max-width: 600px) {
   .empilable .marqueur { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* Lot L17, CRM business. Onglets de segments soulignés (jamais de pilule) : l'onglet courant porte un filet d'encre de 2 px sous son
+   libellé ; le compteur exact suit en caption, chiffres tabulaires. */
+.onglets-soulignes { gap: 0 var(--e-1); border-bottom: 1px solid var(--hairline); }
+.onglets-soulignes .onglet { border: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; gap: var(--e-2); box-shadow: inset 0 -2px 0 transparent; }
+.onglets-soulignes .onglet[aria-current='page'] { background: transparent; box-shadow: inset 0 -2px 0 var(--ink); }
+.onglet-compte { font-size: 12px; line-height: 16px; letter-spacing: 0; color: var(--body); font-variant-numeric: tabular-nums; }
+/* En-tête triable : le lien prend la casse de l'en-tête ; la flèche dit le sens de l'ordre courant. */
+.th-tri a, .th-tri a:visited { color: inherit; display: inline-flex; align-items: center; gap: var(--e-1); }
+.th-tri a:hover { color: var(--ink); }
+.th-tri[aria-sort] { color: var(--ink); }
+.tri-sens { min-width: 8px; }
+.total-liste { margin: 0; font-variant-numeric: tabular-nums; }
+/* Carte de mesure cliquable (niveau 2), qui mène au segment ; survol par la couleur seule. */
+.carte-lien, .carte-lien:visited { color: inherit; box-shadow: var(--o-2); transition: background-color 120ms; }
+.carte-lien:hover { background: var(--canvas-soft-2); }
+/* Lecture indisponible ou marqueur « partiel » dans une grille de cartes : sur toute la rangée, ou à la ligne. */
+.cartes > .indisponible { grid-column: 1 / -1; }
+.carte .marqueur { justify-self: start; white-space: normal; }
+/* Chronologie de la fiche client : le rail de la conversation, dans une carte. */
+.chronologie { list-style: none; margin: 0; padding: var(--e-3) var(--e-4); }
+.chronologie .heure { font-size: 12px; }
+@media (max-width: 600px) {
+  .onglets-soulignes .onglet { min-height: 44px; }
+}

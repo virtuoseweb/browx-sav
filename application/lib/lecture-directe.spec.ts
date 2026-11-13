@@ -6,7 +6,8 @@ import { reessais } from '../../connectors/gmail.ts';
 import { reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import {
-  FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, lireClientShopify, lireClientsShopify, lireCommandeShopify, lireFicheClient, lireFilBrut, lireFils, lireNomsClients, rechercherClientsShopify, viderJetons,
+  FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, lireActiviteClient, lireClientShopify, lireClientsShopify, lireCommandeShopify, lireComptesSegments, lireFicheClient, lireFilBrut,
+  lireFils, lireNomsClients, lireSegment, lireVentes, rechercherClientsShopify, viderJetons,
 } from './lecture-directe.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
@@ -373,7 +374,7 @@ describe('clients Shopify : liste, fiche, noms, recherche', () => {
     assert.ok(f.commandes.every((c) => !('email' in c)));
   });
 
-  it('fiche : un client qui compte plus de commandes que Shopify n\'en rend (fenêtre de 60 jours sans read_all_orders) : l\'écart est signalé, jamais un historique donné pour complet', async () => {
+  it('fiche : un client qui compte plus de commandes que Shopify n\'en rend : l\'écart est signalé, jamais un historique donné pour complet', async () => {
     const reponse = (n: string, nodes: unknown[], suite = false) => simule([oauth, [/graphql/, () => json({ data: { customer: { ...noeudClient(1, E1, { numberOfOrders: n }), orders: { nodes, pageInfo: { hasNextPage: suite, endCursor: suite ? 'c==' : null } } } } })]]).fetch;
     const lue = async (fetch: typeof globalThis.fetch) => { viderJetons(); const r = await lireFicheClient(ENV_SHOPIFY, '1', { fetch }); assert.ok(r.etat === 'ok' && r.valeur !== null); return r.valeur; };
     assert.equal((await lue(reponse('12', []))).commandesHorsFenetre, 12, 'douze commandes, aucune lisible');
@@ -457,5 +458,96 @@ describe('clients Shopify : liste, fiche, noms, recherche', () => {
     const r = await rechercherClientsShopify(ENV_SHOPIFY, 'dupont', { fetch });
     assert.ok(r.etat === 'ok' && r.valeur.length === TROUVES_MAX);
     assert.deepEqual(await rechercherClientsShopify({}, 'dupont'), { etat: 'indisponible', raison: 'non_configure', code: null });
+  });
+});
+
+// ---------- CRM business (lot L17) ----------
+
+describe('CRM business : segments, compteurs, fiche enrichie, ventes', () => {
+  const oauth = [/oauth/, () => json({ access_token: 'j', expires_in: 3600 })] as [RegExp, () => Response];
+  const corps = (a: Appel) => JSON.parse(String(a.init.body)) as { query: string; variables: Record<string, unknown> };
+  const op = (a: Appel) => /query (\w+)/.exec(corps(a).query)?.[1];
+  const membre = (id: number, n: string, montant: string) => ({ node: { id: `gid://shopify/CustomerSegmentMember/${id}`, numberOfOrders: n, amountSpent: { amount: montant, currencyCode: 'EUR' }, lastOrderId: null } });
+  const fiche = (id: number, email: string) => ({
+    id: `gid://shopify/Customer/${id}`, displayName: `Prenom-${id} Nom-${id}`, defaultEmailAddress: { emailAddress: email }, numberOfOrders: '9', amountSpent: { amount: '1.0', currencyCode: 'EUR' },
+    tags: [], createdAt: '2025-01-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', lastOrder: { name: '#15400', createdAt: '2026-11-02T09:15:00Z' },
+  });
+
+  it('segment : variables envoyées (ShopifyQL composé, sortKey, sens, curseur) ; ordre du segment gardé ; chiffres du segment ; nom et empreinte de la fiche ; aucune adresse rendue', async () => {
+    const { fetch, appels } = simule([oauth, [/graphql/, (a) => {
+      if (op(a) === 'MembresDuSegment') return json({ data: { customerSegmentMembers: { totalCount: 1177, edges: [membre(2, '5', '600.00'), membre(1, '3', '90.30'), membre(3, '4', '10.00')], pageInfo: { hasNextPage: true, endCursor: 'suite==' } } } });
+      return json({ data: { nodes: [fiche(1, 'Cliente1@Example.test'), fiche(2, 'deux@example.test'), null] } });
+    }]]);
+    const r = await lireSegment(ENV_SHOPIFY, { segment: 'fideles', filtres: { derniere: 'moins_90j' }, tri: 'depense', inverse: false, apres: 'avant==' }, { fetch });
+    assert.ok(r.etat === 'ok');
+    const gql = appels.filter((a) => /graphql/.test(a.url));
+    assert.deepEqual(gql.map(op), ['MembresDuSegment', 'ClientsParIdentifiant']);
+    assert.deepEqual(corps(gql[0]!).variables, { requete: 'number_of_orders >= 3 AND last_order_date >= -365d AND last_order_date >= -90d', tri: 'amount_spent', inverse: false, apres: 'avant==', taille: 25 });
+    assert.deepEqual(corps(gql[1]!).variables, { ids: ['gid://shopify/Customer/2', 'gid://shopify/Customer/1', 'gid://shopify/Customer/3'] });
+    assert.deepEqual([r.valeur.total, r.valeur.suivant], [1177, 'suite==']);
+    assert.deepEqual(r.valeur.lignes.map((l) => [l.id, l.nom, l.commandes, l.depense?.montant, l.panier]), [
+      ['2', 'Prenom-2 Nom-2', 5, '600.00', 12000], ['1', 'Prenom-1 Nom-1', 3, '90.30', 3010], ['3', null, 4, '10.00', 250],
+    ]);
+    assert.equal(r.valeur.lignes[1]!.empreinte, hacherDemandeur('cliente1@example.test'));
+    assert.ok(!JSON.stringify(r).includes('@'), 'aucune adresse dans ce que la page reçoit');
+  });
+
+  it('segment : segment vide, aucune seconde requête ; refus, non configuré : indisponible', async () => {
+    const { fetch, appels } = simule([oauth, [/graphql/, () => json({ data: { customerSegmentMembers: { totalCount: 0, edges: [], pageInfo: { hasNextPage: false, endCursor: null } } } })]]);
+    const r = await lireSegment(ENV_SHOPIFY, { segment: 'pros', tri: 'commandes', inverse: true }, { fetch });
+    assert.deepEqual(r, { etat: 'ok', valeur: { total: 0, suivant: null, lignes: [] } });
+    assert.equal(appels.filter((a) => /graphql/.test(a.url)).length, 1);
+    assert.deepEqual(await lireSegment({}, { segment: 'pros', tri: 'commandes', inverse: true }), { etat: 'indisponible', raison: 'non_configure', code: null });
+    viderJetons();
+    const refus = simule([[/oauth/, () => json({ error: 'invalid_client' }, 401)]]);
+    assert.deepEqual(await lireSegment(ENV_SHOPIFY, { segment: 'pros', tri: 'commandes', inverse: true }, { fetch: refus.fetch }), { etat: 'indisponible', raison: 'refus', code: 'invalid_client' });
+  });
+
+  it('compteurs : un par segment ; une condition refusée par Shopify donne « inconnu » pour ce segment seul, jamais 0 ; tous refusés : indisponible', async () => {
+    const vus: unknown[] = [];
+    const { fetch } = simule([oauth, [/graphql/, (a) => {
+      const q = corps(a).variables.requete as string;
+      vus.push(q);
+      if (q.startsWith('first_order_date')) return json({ errors: [{ message: 'x', extensions: { code: 'INVALID_SEGMENT' } }] });
+      return json({ data: { customerSegmentMembers: { totalCount: q.length } } });
+    }]]);
+    const r = await lireComptesSegments(ENV_SHOPIFY, ['acheteurs', 'nouveaux', 'fideles'], { fetch });
+    assert.deepEqual(r, { etat: 'ok', valeur: { acheteurs: 'number_of_orders >= 1'.length, nouveaux: null, fideles: 'number_of_orders >= 3 AND last_order_date >= -365d'.length } });
+    assert.equal(vus.length, 3);
+    viderJetons();
+    const tous = simule([oauth, [/graphql/, () => json({ errors: [{ message: 'x', extensions: { code: 'INVALID_SEGMENT' } }] })]]);
+    assert.deepEqual(await lireComptesSegments(ENV_SHOPIFY, ['acheteurs', 'nouveaux'], { fetch: tous.fetch }), { etat: 'indisponible', raison: 'erreur', code: 'INVALID_SEGMENT' });
+  });
+
+  it('fiche enrichie : RFM, commandes légères, ventes calculées sans les annulées ; client inconnu : null', async () => {
+    const legere = (name: string, createdAt: string, amount: string, cancelledAt: string | null = null) => ({ name, createdAt, cancelledAt, totalPriceSet: { shopMoney: { amount, currencyCode: 'EUR' } } });
+    const { fetch, appels } = simule([oauth, [/graphql/, () => json({ data: { customer: { id: 'gid://shopify/Customer/7', statistics: { rfmGroup: 'AT_RISK', predictedSpendTier: 'MEDIUM' }, orders: {
+      nodes: [legere('#3', '2026-11-10T00:00:00Z', '30.00'), legere('#2', '2026-10-01T00:00:00Z', '500.00', '2026-10-02T00:00:00Z'), legere('#1', '2026-09-01T00:00:00Z', '70.00')], pageInfo: { hasNextPage: false } } } } })]]);
+    const r = await lireActiviteClient(ENV_SHOPIFY, '7', { fetch });
+    assert.ok(r.etat === 'ok' && r.valeur !== null);
+    assert.deepEqual([r.valeur.rfm, r.valeur.palier, r.valeur.partiel, r.valeur.commandes.length], ['AT_RISK', 'MEDIUM', false, 3]);
+    assert.deepEqual(r.valeur.ventes, { commandes: 2, annulees: 1, total: 10000, devise: 'EUR', panier: 5000 });
+    assert.equal(op(appels.find((a) => /graphql/.test(a.url))!), 'HistoriqueClient');
+    const inconnu = simule([oauth, [/graphql/, () => json({ data: { customer: null } })]]);
+    assert.deepEqual(await lireActiviteClient(ENV_SHOPIFY, '8', { fetch: inconnu.fetch }), { etat: 'ok', valeur: null });
+  });
+
+  it('ventes de 30 jours : depuis maintenant − 30 j ; somme de toutes les pages ; borne de temps atteinte : la somme lue, marquée partielle, avant le délai de la page', async () => {
+    const page = (i: number, suite: boolean) => json({ data: { orders: { nodes: [{ name: `#${i}`, createdAt: '2026-11-01T00:00:00Z', cancelledAt: null, totalPriceSet: { shopMoney: { amount: '10.50', currencyCode: 'EUR' } } }], pageInfo: { hasNextPage: suite, endCursor: suite ? `c${i}` : null } } } });
+    let n = 0;
+    const complet = simule([oauth, [/graphql/, () => page(++n, n < 3)]]);
+    const r = await lireVentes(ENV_SHOPIFY, MAINTENANT, { fetch: complet.fetch });
+    assert.ok(r.etat === 'ok');
+    assert.deepEqual([r.valeur.commandes, r.valeur.total, r.valeur.panier, r.valeur.partiel, r.valeur.jours], [3, 3150, 1050, false, 30]);
+    assert.equal(corps(complet.appels.find((a) => /graphql/.test(a.url))!).variables.recherche, 'created_at:>=2026-10-13T10:00:00Z');
+    viderJetons();
+    let m = 0;
+    const lent = simule([oauth, [/graphql/, async () => { await new Promise((ok) => setTimeout(ok, 40)); return page(++m, true); }]]);
+    const debut = Date.now();
+    const p = await lireVentes(ENV_SHOPIFY, MAINTENANT, { fetch: lent.fetch, budgetMs: 100, delaiMs: 2_000 });
+    assert.ok(p.etat === 'ok', 'partielle, pas indisponible');
+    assert.equal(p.valeur.partiel, true);
+    assert.ok(p.valeur.commandes >= 1 && p.valeur.commandes <= 4, String(p.valeur.commandes));
+    assert.ok(Date.now() - debut < 1_000);
   });
 });

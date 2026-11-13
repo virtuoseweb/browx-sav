@@ -19,6 +19,7 @@ export const GROUPES = [
   { titre: 'Dossiers', sections: [
     { href: '/dossiers', libelle: 'Dossiers' },
     { href: '/clients', libelle: 'Clients' },
+    { href: '/business', libelle: 'Business' },
     { href: '/campagnes', libelle: 'Campagnes' },
   ] },
   { titre: 'Moteur', sections: [

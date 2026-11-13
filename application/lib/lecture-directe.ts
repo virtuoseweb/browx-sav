@@ -10,9 +10,14 @@
 import { ErreurGmail, echangerJeton, getThread } from '../../connectors/gmail.ts';
 import type { FilGmail } from '../../connectors/gmail.ts';
 import {
-  ErreurAuthShopify, ErreurShopify, NUMEROS_MAX, clientParId, clientsDesCommandes, commandesDuClient, ficheDeCommande, listerClients, numeroCommandeValide, obtenirJeton, rechercheClients,
+  ErreurAuthShopify, ErreurShopify, NUMEROS_MAX, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes, compterSegment,
+  ficheDeCommande, historiqueClient, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
-import type { ClientShopify as ClientDuConnecteur, CommandeShopify, ConfigShopify, FicheCommandeShopify } from '../../connectors/shopify.ts';
+import type {
+  ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, DemandeSegment, FicheCommandeShopify, Segment,
+} from '../../connectors/shopify.ts';
+import { enCentimes, panierMoyen, ventes } from './business.ts';
+import type { Ventes } from './business.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import { numeroDeRecherche } from '../../store/vue-client.ts';
 
@@ -285,7 +290,7 @@ export interface FicheClientAffichee {
   empreintes: string[]; // une par adresse : dossiers de TOUTES ses adresses
   commandes: CommandeAffichee[];
   commandesNonLues: boolean; // plus anciennes que le plafond de lecture (COMMANDES_CLIENT_MAX)
-  commandesHorsFenetre: number; // comptées par Shopify sur le client, non rendues (sans read_all_orders : 60 derniers jours seulement)
+  commandesHorsFenetre: number; // comptées par Shopify sur le client mais absentes de la lecture (read_all_orders est accordée : l'écart devrait rester nul)
 }
 
 export async function lireFicheClient(env: Env, id: string, o: Options = {}): Promise<Lecture<FicheClientAffichee | null>> {
@@ -353,4 +358,103 @@ export async function rechercherClientsShopify(env: Env, saisie: string, o: Opti
     }
     return (await listerClients(config, jeton, { recherche })).clients.slice(0, TROUVES_MAX).map((c) => ({ id: c.id, nom: c.nom, commandes: c.commandes }));
   }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// ---------- Shopify : CRM business (lot L17) ----------
+// Segments, compteurs, fiche enrichie et ventes de 30 jours, lus en direct (customerSegmentMembers, orders légères). Nom et adresse ne
+// servent qu'au rendu et à l'empreinte de jointure, comme la liste du lot L7b.
+
+export interface LigneSegment {
+  id: string;
+  nom: string | null; // null : client supprimé ou sans nom (la ligne reste, avec ses chiffres de segment)
+  empreinte: string | null;
+  commandes: number | null;
+  depense: { montant: string; devise: string } | null;
+  panier: number | null; // centimes : dépensé ÷ commandes (approximation par client)
+  derniereCommande: ClientDuConnecteur['derniereCommande'];
+  creeLe: string | null;
+}
+export interface PageSegmentAffichee { total: number; lignes: LigneSegment[]; suivant: string | null }
+
+// Une page d'un segment : les membres (triés, avec le total exact) puis leurs fiches Customer en une requête (nom, adresse hachée,
+// dernière commande). Deux requêtes par affichage.
+export async function lireSegment(env: Env, d: DemandeSegment, o: Options = {}): Promise<Lecture<PageSegmentAffichee>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const p = await membresDuSegment(config, jeton, d);
+    const fiches = await clientsParIds(config, jeton, p.membres.map((m) => m.id));
+    return {
+      total: p.total,
+      suivant: p.suivant,
+      lignes: p.membres.map((m) => {
+        const c = fiches.get(m.id);
+        const depense = m.depense ?? c?.depense ?? null;
+        const commandes = m.commandes ?? c?.commandes ?? null;
+        return {
+          id: m.id, nom: c?.nom ?? null, empreinte: c?.email ? hacherDemandeur(c.email) : null, commandes, depense,
+          panier: panierMoyen(depense === null ? null : enCentimes(depense.montant), commandes),
+          derniereCommande: c?.derniereCommande ?? null, creeLe: c?.creeLe ?? null,
+        };
+      }),
+    };
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// Nombre exact de clients de chaque segment, une requête chacun : un compteur en échec vaut null (affiché « ? »), jamais 0. Tous en
+// échec : la lecture est indisponible, classée sur la première erreur.
+export async function lireComptesSegments(env: Env, segments: readonly Segment[], o: Options = {}): Promise<Lecture<Partial<Record<Segment, number | null>>>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const r = await Promise.allSettled(segments.map((s) => compterSegment(config, jeton, s)));
+    const premier = r.find((x) => x.status === 'rejected');
+    if (segments.length > 0 && r.every((x) => x.status === 'rejected')) throw (premier as PromiseRejectedResult).reason;
+    // Un refus d'authentification touche le jeton : il remonte, pour que le cache soit vidé et la lecture rejouée.
+    if (premier && premier.reason instanceof ErreurAuthShopify && (premier.reason.statut === 401 || premier.reason.statut === 403)) throw premier.reason;
+    return Object.fromEntries(segments.map((s, i) => [s, r[i]!.status === 'fulfilled' ? (r[i] as PromiseFulfilledResult<number>).value : null]));
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+export interface ActiviteClient {
+  rfm: string | null;
+  palier: string | null;
+  commandes: CommandeLegere[]; // de la plus récente à la plus ancienne
+  partiel: boolean;
+  ventes: Ventes;
+}
+
+// Fiche enrichie : commandes légères du client (totalPriceSet) et segment RFM Shopify. null : aucun client de cet identifiant.
+export async function lireActiviteClient(env: Env, id: string, o: Options = {}): Promise<Lecture<ActiviteClient | null>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const h = await historiqueClient(config, jeton, id);
+    return h === null ? null : { ...h, ventes: ventes(h.commandes) };
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+export const JOURS_VENTES = 30;
+export const BUDGET_VENTES_MS = 5_000; // sous DELAI_LECTURE_MS : au-delà, la somme s'arrête et se dit partielle
+export const PAGES_VENTES_MAX = 40; // 250 commandes par page : 10 000 commandes
+
+export interface VentesPeriode extends Ventes { jours: number; partiel: boolean }
+
+// Ventes des JOURS_VENTES derniers jours : somme paginée des commandes, bornée en temps (budgetMs) et en pages. Borne atteinte :
+// partiel, la somme lue est rendue telle quelle avec la mention.
+export async function lireVentes(env: Env, maintenant: Date, o: Options & { budgetMs?: number } = {}): Promise<Lecture<VentesPeriode>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  const echeance = Date.now() + (o.budgetMs ?? BUDGET_VENTES_MS);
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const depuis = new Date(maintenant.getTime() - JOURS_VENTES * 86_400_000);
+    const r = await commandesDepuis(config, jeton, depuis, { pagesMax: PAGES_VENTES_MAX, continuer: () => Date.now() < echeance });
+    return { ...ventes(r.commandes), jours: JOURS_VENTES, partiel: r.partiel };
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+export async function lireNombreCommandes(env: Env, o: Options = {}): Promise<Lecture<{ nombre: number; exact: boolean }>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, (jeton) => compterCommandes(config, jeton)), o.delaiMs ?? DELAI_LECTURE_MS);
 }

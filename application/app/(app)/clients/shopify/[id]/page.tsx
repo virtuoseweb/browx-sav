@@ -6,11 +6,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
-import { TableDossiers, Tags, formaterMontant, hrefCommande } from '../../../../../components/crm.tsx';
+import { TableDossiers, Tags, formaterCentimes, formaterMontant, hrefCommande } from '../../../../../components/crm.tsx';
 import { EnTete, EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../../lib/affichage.tsx';
 import { base } from '../../../../../lib/base.ts';
-import { lireFicheClient } from '../../../../../lib/lecture-directe.ts';
-import { statut } from '../../../../../lib/libelles.ts';
+import { activite, tauxSav } from '../../../../../lib/business.ts';
+import { lireActiviteClient, lireFicheClient } from '../../../../../lib/lecture-directe.ts';
+import { libellePalier, libelleRfm, statut } from '../../../../../lib/libelles.ts';
+import type { DossierResume } from '../../../../../../store/vue-client.ts';
 import type { FicheClientAffichee } from '../../../../../lib/lecture-directe.ts';
 import { etatsFuturlogDe, joursDepuis } from '../../../../../../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../../../../../../store/etats-futurlog.ts';
@@ -36,7 +38,7 @@ function CelluleFuturlog({ ligne, depuis, maintenant }: { ligne: LigneEtatFuturl
 function Commandes({ f, futurlog, depuis, maintenant }: { f: FicheClientAffichee; futurlog: Map<string, LigneEtatFuturlog>; depuis: Date | null; maintenant: Date }) {
   const horsFenetre = f.commandesHorsFenetre > 0 && (
     <p className="secondaire marge-nulle" data-hors-fenetre={f.commandesHorsFenetre}>
-      {f.commandesHorsFenetre} {f.commandesHorsFenetre > 1 ? 'commandes' : 'commande'} hors de la fenêtre lisible de 60 jours. L&apos;historique est incomplet, et une adresse qui ne figure que sur des commandes plus anciennes n&apos;est pas jointe aux dossiers.
+      {f.commandesHorsFenetre} {f.commandesHorsFenetre > 1 ? 'commandes comptées' : 'commande comptée'} par Shopify sur ce client {f.commandesHorsFenetre > 1 ? 'ne sont pas rendues' : 'n\'est pas rendue'} par la lecture. L&apos;historique est incomplet, et une adresse qui ne figure que sur ces commandes n&apos;est pas jointe aux dossiers.
     </p>
   );
   if (f.commandes.length === 0) {
@@ -65,6 +67,87 @@ function Commandes({ f, futurlog, depuis, maintenant }: { f: FicheClientAffichee
       {horsFenetre}
       {f.commandesNonLues && <p className="secondaire marge-nulle">Les commandes plus anciennes ne sont pas lues : seules les {f.commandes.length} plus récentes sont affichées.</p>}
     </>
+  );
+}
+
+// Activité du client (lot L17) : commandes légères lues en direct (totalPriceSet), segment RFM de Shopify, dossiers SAV de la base.
+// Lecture à part : son échec ou sa lenteur ne cachent pas la fiche. La prochaine commande est une estimation, jamais une promesse.
+const fmtDateCourte = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' });
+const jours = (n: number): string => `${String(n).replace('.', ',')} jour${n >= 2 ? 's' : ''}`;
+
+async function Activite({ id, dossiers, maintenant }: { id: string; dossiers: DossierResume[]; maintenant: Date }) {
+  const lecture = await lireActiviteClient(process.env, id);
+  if (lecture.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={lecture} />;
+  if (lecture.valeur === null) return <EtatVide variante="ligne">Aucun client Shopify ne porte cet identifiant.</EtatVide>;
+  const { ventes: v, commandes, rfm, palier, partiel } = lecture.valeur;
+  const a = activite(commandes, maintenant);
+  const taux = tauxSav(dossiers.length, v.commandes);
+  const devise = v.devise ?? 'EUR';
+  const chronologie = [
+    ...commandes.map((c) => ({ le: new Date(c.creeeLe), cle: `c${c.numero}`, genre: 'commande' as const, c })),
+    ...dossiers.map((d) => ({ le: d.ouvertLe, cle: `d${d.id}`, genre: 'dossier' as const, d })),
+  ].sort((x, y) => y.le.getTime() - x.le.getTime());
+  return (
+    <div className="pile" data-source="shopify" data-activite={id}>
+      <div className="cartes cartes-mesure">
+        <Mesure libelle="Commandes" valeur={v.commandes} mesure="commandes">{v.annulees > 0 ? `${v.annulees} annulée${v.annulees > 1 ? 's' : ''} non comptée${v.annulees > 1 ? 's' : ''}` : null}</Mesure>
+        <Mesure libelle="Chiffre d'affaires" valeur={v.total === null ? null : formaterCentimes(v.total, devise)} mesure="ca">total des commandes</Mesure>
+        <Mesure libelle="Panier moyen" valeur={v.panier === null ? null : formaterCentimes(v.panier, devise)} mesure="panier">par commande</Mesure>
+        <Mesure libelle="Taux de SAV" valeur={taux === null ? null : `${String(taux).replace('.', ',')} %`} mesure="taux-sav">{`${dossiers.length} dossier${dossiers.length > 1 ? 's' : ''} pour ${v.commandes} commande${v.commandes > 1 ? 's' : ''}`}</Mesure>
+      </div>
+      <div className="carte">
+        <dl className="paires-ligne">
+          <div><dt>Cadence</dt><dd data-mesure="cadence">{a.cadenceJours === null ? <Vide>inconnue (moins de deux commandes)</Vide> : `une commande tous les ${jours(a.cadenceJours)} en moyenne`}</dd></div>
+          <div><dt>Dernière</dt><dd data-mesure="jours-depuis">{a.joursDepuis === null ? <Vide>aucune commande</Vide> : a.joursDepuis === 0 ? 'aujourd\'hui' : `il y a ${jours(a.joursDepuis)}`}</dd></div>
+          <div><dt>Prochaine</dt><dd data-mesure="prochaine">{a.prochaine === null ? <Vide>inconnue</Vide> : <span className="rangee rangee-serree"><span className="code">{fmtDateCourte.format(a.prochaine)}</span><span className="secondaire">estimation (dernière + cadence)</span></span>}</dd></div>
+          <div><dt>Segment RFM</dt><dd data-mesure="rfm">{rfm === null ? <Vide>non calculé par Shopify</Vide> : <span title={rfm}>{libelleRfm(rfm)}</span>}{palier !== null && <span className="secondaire" title={palier}>, {libellePalier(palier)}</span>}</dd></div>
+          <div><dt>Première</dt><dd className="code">{a.premiere === null ? <Vide>aucune</Vide> : fmtDateCourte.format(a.premiere)}</dd></div>
+        </dl>
+        {partiel && <p className="secondaire marge-nulle" data-partiel>Calculé sur les {commandes.length} commandes les plus récentes : les plus anciennes ne sont pas lues.</p>}
+      </div>
+      <section className="section" aria-labelledby="titre-chronologie">
+        <div className="entete-section">
+          <h3 id="titre-chronologie" className="display-sm">Chronologie</h3>
+          <span className="secondaire">commandes et dossiers SAV, du plus récent au plus ancien</span>
+        </div>
+        {chronologie.length === 0 ? <EtatVide variante="ligne">Ni commande ni dossier.</EtatVide> : (
+          <ol className="conversation chronologie carte" data-chronologie>
+            {chronologie.map((e) => (
+              <li key={e.cle} className="etape" data-noeud={e.genre === 'dossier' ? 'humain' : e.c.annuleeLe ? 'echec' : 'message'} data-element={e.cle}>
+                <time className="heure" dateTime={e.le.toISOString()} title={dateParis(e.le)}>{fmtDateCourte.format(e.le)}</time>
+                <span className="noeud" aria-hidden="true" />
+                <div className="etape-corps">
+                  {e.genre === 'commande' ? (
+                    <span className="rangee rangee-serree">
+                      <span className="secondaire">Commande</span>
+                      <Link href={hrefCommande(e.c.numero)} className="code fort">{e.c.numero}</Link>
+                      {e.c.total !== null && <span className="nombre">{formaterMontant(e.c.total.montant, e.c.total.devise)}</span>}
+                      {e.c.annuleeLe && <Marqueur famille="etat-clos">annulée</Marqueur>}
+                    </span>
+                  ) : (
+                    <span className="rangee rangee-serree">
+                      <span className="secondaire">Dossier SAV</span>
+                      <Link href={`/dossiers/${e.d.id}`} className="code fort">n°&nbsp;{e.d.id}</Link>
+                      <span className="secondaire">{e.d.commandes.join(', ') || 'sans commande citée'}</span>
+                    </span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Mesure({ libelle, valeur, mesure, children }: { libelle: string; valeur: string | number | null; mesure: string; children?: string | null }) {
+  return (
+    <div className="carte carte-synthese" data-carte={mesure}>
+      <p className="carte-libelle">{libelle}</p>
+      <span className="valeur" data-mesure={mesure}>{valeur ?? <Vide>inconnu</Vide>}</span>
+      {children && <span className="secondaire">{children}</span>}
+    </div>
   );
 }
 
@@ -122,6 +205,10 @@ async function Fiche({ id }: { id: string }) {
           </dl>
           {f.empreintes.length > 1 && <span className="secondaire">Les dossiers de ces {f.empreintes.length} adresses sont réunis ci-dessous.</span>}
         </div>
+      </Section>
+
+      <Section titre="Activité" id="titre-activite" action={<span className="secondaire">Shopify en direct, chiffres sur les commandes non annulées</span>}>
+        <Suspense fallback={<Squelette lignes={3} libelle="Lecture de l'activité du client" />}><Activite id={c.id} dossiers={dossiers} maintenant={maintenant} /></Suspense>
       </Section>
 
       <Section titre="Commandes" id="titre-commandes" action={<span className="secondaire">Shopify en direct, Futurlog vu par le passage</span>}>
