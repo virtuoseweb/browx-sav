@@ -91,12 +91,12 @@ Note : L15 (reprise en main, envoi manuel dès que possible) est un lot distinct
 - Contenu : lire `decisions.tokens_entree` et `tokens_sortie` (coût réel par décision) ; préparer l'export anonymisé des 70 `fil_humain` pour l'étiquetage Brow.X.
 - Fichiers : script de lecture, `tasks/`. Migration : aucune. Preuve : coût réel par décision, chiffré. Dépendance : aucune.
 
-**Lot 2 : migration**
+**Lot 2 : migration** (IA-2, 2026-11-13 : 0018 écrite et prouvée sur base jetable locale, tables `enquetes`, `enquetes_appels`, `mails_futurlog`, `propositions`, colonne `origine` ; migration réelle sur accord de Simon)
 - Contenu : tables `enquetes` (codes, drapeaux, version, date) et de rattachement des e-mails Futurlog ; colonne `origine` sur `envois_manuels` ; table de propositions limitée au choix, au gabarit et à l'empreinte.
 - Fichiers : `store/schema.ts`, `store/` (nouvelles requêtes), migration.
 - Preuve : migration sur base Neon jetable. Migration réelle sur accord de Simon. Dépendance : aucune (peut démarrer en parallèle des lots 0 et 1).
 
-**Lot 3 : enquête en codes dans le passage (inclut L15)**
+**Lot 3 : enquête en codes dans le passage (inclut L15)** (IA-2, 2026-11-13 : code et tests faits, faux client ; interrupteur `enquete_active` absent = coupé, pas encore réglable depuis l'application ; reste la mesure en ombre sur vrais dossiers. Lecture Shopify `suiviDeCommande` vérifiée par un appel réel en lecture le 2026-11-13 : 8 commandes expédiées, FULFILLED, fulfillments SUCCESS ou CANCELLED, transporteurs Chronopost, UPS, Mondial Relay, n° présent. Temps : l'enquête part après les envois dus du passage, 45 s au plus par appel, 4 min au plus par passage, le reste au passage suivant)
 - Contenu : `core/enquete.ts`, requête Shopify `trackingInfo`, appel Sonnet en sortie structurée, rafraîchissement sur changement de fait, interrupteurs `reglages` (désactivés), budget et disjoncteur, jeu adversarial d'injection.
 - Fichiers : `core/enquete.ts`, `connectors/shopify.ts`, `jobs/passage.ts`, `core/leak-check.ts` (usage).
 - Preuve : tests unitaires, injection, état persisté vérifié sur base jetable ; aucun appel réseau réel. Dépendance : lot 2.
@@ -121,7 +121,7 @@ Note : L15 (reprise en main, envoi manuel dès que possible) est un lot distinct
 - Fichiers : `application/` (action, composant sous `<Relancer>`, `lecture-directe.ts`).
 - Preuve : parcours réel local, test d'injection sur un fil piégé, vérification du plafond. Dépendance : décision de Simon sur la posture Vercel, déploiement et clé dédiée plafonnée, limite de durée des fonctions lue.
 
-**Lot 8 : suivi Futurlog par e-mail**
+**Lot 8 : suivi Futurlog par e-mail** (IA-2, 2026-11-13 : rattachement par n° de ticket fait sur e-mails synthétiques ; statut toujours `autre` faute de formules relevées ; restent le relevé des formules et le taux d'authentification sur vrais e-mails)
 - Contenu : selon le lot 0 : rattachement par numéro de ticket, authentification au rattachement, état du dernier message. Parseur d'objet seulement après un vrai e-mail.
 - Fichiers : `jobs/entree.ts`, `core/route.ts`, `store/` (rattachement), `lib/libelles.ts`.
 - Preuve : test sur e-mail réel anonymisé, taux de réussite d'authentification mesuré. Dépendance : lots 0 et 2.

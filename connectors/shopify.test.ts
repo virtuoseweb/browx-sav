@@ -2,6 +2,7 @@ import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  suiviDeCommande,
   commandeParNom,
   commandesDuClient,
   decoderCommande,
@@ -336,8 +337,9 @@ describe('lecture seule par construction', () => {
   });
   it('tout document GraphQL du source commence par « query »', () => {
     const documents = [...source.matchAll(/const REQUETE_\w+ = `([^`]*)`/g)].map((m) => m[1]!);
-    assert.equal(documents.length, 12); // commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
-    // lot L17 : membres et compte d'un segment, clients par identifiant, historique léger, commandes depuis une date, nombre de commandes
+    assert.equal(documents.length, 13); // commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
+    // lot L17 : membres et compte d'un segment, clients par identifiant, historique léger, commandes depuis une date, nombre de commandes ;
+    // lot IA-2 : suivi d'expédition de l'enquête
     for (const d of documents) assert.match(d, /^query\s/);
   });
 });
@@ -661,5 +663,29 @@ describe('commandes légères : fiche enrichie et ventes', () => {
   it('nombre de commandes : exact ou plancher', async () => {
     assert.deepEqual(await compterCommandes(config(fauxFetch([json({ data: { ordersCount: { count: 16196, precision: 'EXACT' } } })]).fetch), JETON), { nombre: 16196, exact: true });
     assert.deepEqual(await compterCommandes(config(fauxFetch([json({ data: { ordersCount: { count: 10000, precision: 'AT_LEAST' } } })]).fetch), JETON), { nombre: 10000, exact: false });
+  });
+});
+
+describe('suivi d\'expédition de l\'enquête (lot IA-2) : transporteur et n° seulement, jamais le lien', () => {
+  it('une requête « query » par le nom, sans le champ url ; nom revérifié ; décodage des suivis', async () => {
+    const suivi = (name: string) => ({
+      name, displayFulfillmentStatus: 'FULFILLED', cancelledAt: null,
+      fulfillments: [{ status: 'SUCCESS', trackingInfo: [{ company: 'Colissimo', number: '6A000', url: 'https://suivi.exemple.test/6A000?cp=75011' }] }],
+    });
+    const { fetch, appels } = fauxFetch([reponseOrders([suivi('#154001'), suivi('#15400')])]);
+    const s = await suiviDeCommande(config(fetch), JETON, '15400');
+    const corps = corpsGraphql(appels[0]!);
+    assert.match(corps.query, /^\s*query SuiviDeCommande\b/);
+    assert.match(corps.query, /trackingInfo\(first: 5\) \{ company number \}/);
+    assert.doesNotMatch(corps.query, /\burl\b/i, 'le lien de suivi n\'est jamais demandé');
+    assert.deepEqual(corps.variables, { recherche: 'name:#15400' });
+    assert.deepEqual(s, { numero: '#15400', statutExpedition: 'FULFILLED', annulee: false, expeditions: [{ statut: 'SUCCESS', suivis: [{ transporteur: 'Colissimo', numero: '6A000' }] }] });
+    assert.ok(!JSON.stringify(s).includes('http'), 'un lien rendu par erreur n\'est pas recopié');
+  });
+  it('numéro invalide : refus avant tout appel ; aucun nom exact : null', async () => {
+    const { fetch, appels } = fauxFetch([reponseOrders([])]);
+    await assert.rejects(suiviDeCommande(config(fetch), JETON, '15400 OR x'), (e: ErreurShopify) => e.code === 'argument_invalide');
+    assert.equal(appels.length, 0);
+    assert.equal(await suiviDeCommande(config(fetch), JETON, '#15400'), null);
   });
 });

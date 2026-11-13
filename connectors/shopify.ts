@@ -287,6 +287,52 @@ export async function ficheDeCommande(config: ConfigShopify, jeton: string, nom:
   return noeuds(estObjet(data) ? data.orders : null).map(decoderFiche).find((f) => f.commande.numero === numero) ?? null;
 }
 
+// ---------- suivi d'expédition de l'enquête (lot IA-2, docs/agent-ia.md brique 1) ----------
+
+// Statut d'expédition et suivis transporteur d'une commande, pour les faits de l'enquête (core/enquete.ts). Seuls le nom du transporteur
+// (`company`) et le n° (`number`) de chaque suivi sont demandés : jamais le lien de suivi, qui porte souvent le code postal. Le n° reste en
+// mémoire, réduit à « présent » par l'enquête ; rien n'est gardé en base. Noms de champs de la documentation Admin GraphQL (Order.fulfillments,
+// Fulfillment.status, Fulfillment.trackingInfo, FulfillmentTrackingInfo.company et .number), pas encore vérifiés par un appel réel.
+export interface SuiviShopify {
+  numero: string; // '#15400'
+  statutExpedition: string; // displayFulfillmentStatus brut
+  annulee: boolean;
+  expeditions: { statut: string | null; suivis: { transporteur: string | null; numero: string | null }[] }[];
+}
+
+const REQUETE_SUIVI = `query SuiviDeCommande($recherche: String!) {
+  orders(first: 3, query: $recherche) {
+    nodes { name displayFulfillmentStatus cancelledAt fulfillments(first: 10) { status trackingInfo(first: 5) { company number } } }
+  }
+}`;
+
+export function decoderSuivi(brut: unknown): SuiviShopify {
+  if (!estObjet(brut)) throw forme();
+  const numero = normaliserNumero(typeof brut.name === 'string' ? brut.name : '');
+  const statut = texte(brut.displayFulfillmentStatus);
+  if (numero === null || statut === null || !Array.isArray(brut.fulfillments)) throw forme();
+  return {
+    numero,
+    statutExpedition: statut,
+    annulee: texte(brut.cancelledAt) !== null,
+    expeditions: brut.fulfillments.map((f) => {
+      if (!estObjet(f) || !Array.isArray(f.trackingInfo)) throw forme();
+      return {
+        statut: texte(f.status),
+        suivis: f.trackingInfo.map((t) => (estObjet(t) ? { transporteur: texte(t.company), numero: texte(t.number) } : { transporteur: null, numero: null })),
+      };
+    }),
+  };
+}
+
+// Même garde et même revérification du nom que commandeParNom ; null quand aucune commande ne porte exactement ce nom.
+export async function suiviDeCommande(config: ConfigShopify, jeton: string, nom: string): Promise<SuiviShopify | null> {
+  const numero = normaliserNumero(nom);
+  if (numero === null || !/^#[A-Z0-9-]{1,20}$/.test(numero)) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
+  const data = await graphql(config, jeton, REQUETE_SUIVI, { recherche: `name:${numero}` });
+  return noeuds(estObjet(data) ? data.orders : null).map(decoderSuivi).find((s) => s.numero === numero) ?? null;
+}
+
 // ---------- clients (CRM de l'application, lot L7b) : liste, fiche, recherche ----------
 // Lectures « query » seules, portées read_customers et read_orders. Noms de champs de la documentation Admin GraphQL (2026-01, lue le
 // 2026-11-12 : Customer.displayName, defaultEmailAddress, defaultPhoneNumber, numberOfOrders, amountSpent, lastOrder, tags,

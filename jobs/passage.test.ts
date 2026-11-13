@@ -24,6 +24,7 @@ import type { PaireObservation } from './entree.ts';
 import {
   ECHECS_MAX, ErreurArret, FICHIERS_DECISIFS, PLAFOND_FILS, VARIABLES, choisirFils, clotureDuPassage, creneauParis, estArret, executerPassage,
   clorePuisControler, clotureManuelsSeuls, executerManuelsSeuls, executerPassageManuels, lireConfig, fichiersDeVersion, lireMode, lireRejeu, modeDuPassage, resumeMarkdown, versionDuRouteur,
+  enqueterApresEnvois,
 } from './passage.ts';
 import * as passageModule from './passage.ts';
 import { creerApresDecision } from './brouillons.ts';
@@ -1316,7 +1317,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     // Ordre : réconciliation, contrôle et envois dus (debutDePassage) avant les lectures du passage, planification dans apresDecision, puis le contrôle du disjoncteur
     // et seulement après lui les envois dus (executerDusSousControle, jobs/disjoncteur.test.ts), avant la clôture.
     const ordre = ['await debutDePassage(ecriture, () => controleAvantEnvoi(', 'await requeteFilsManuelsEnAttente(', 'await executerPassage(', 'await executerDusSousControle(ecriture, () => controleAvantEnvoi(',
-      'bilan.comptes = {']
+      'await enqueterApresEnvois(bilan);', 'bilan.comptes = {']
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
@@ -1430,6 +1431,8 @@ describe('mode ombre par construction', () => {
     'ErreurGmail', 'accessToken', 'getThread', 'listThreads', 'FilGmail', 'FilListe', 'MessageGmail', 'ErreurAuthFuturlog', 'indexerParNumero',
     'lireExpeditions', 'ExpeditionFuturlog', 'LigneFuturlog', 'ErreurAuthShopify', 'ErreurShopify', 'FENETRE_JOURS', 'commandeParNom',
     'commandesDuClient', 'obtenirJeton', 'CommandeShopify',
+    // Lot IA-2 : lecture du suivi d'expédition pour l'enquête (query seule, transporteur et n°, jamais le lien).
+    'suiviDeCommande', 'SuiviShopify',
     // jobs/brouillons.ts : filtre de nos brouillons de test à la lecture, et extension du mode brouillon (manuel, sans envoi).
     'sansNosBrouillons', 'brouillonsReels',
   ]);
@@ -1886,6 +1889,39 @@ describe('lot L7a : passage `fil` (relance du flux pour un fil)', () => {
     assert.match(main, /executerPassage\([^;]*\bfilsManuels, fil: filCible,/);
     assert.match(source, /blocagesRelance: \(filId\) => lireBlocagesRelance\(db, filId\),/);
     assert.ok(main.indexOf('lireFilCible(') < main.indexOf('ouvrir('), 'identifiant validé avant la base');
+  });
+});
+
+describe('lot IA-2 : branchements réels de l\'enquête et du suivi Futurlog', () => {
+  it('main passe à executerPassage l\'enquête du dépôt réel ; sourcesReelles lit le suivi Shopify ; stockageReel rattache les e-mails Futurlog', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const main = source.slice(source.indexOf('async function main('));
+    assert.match(main, /const enquetes = \(outils: Omit<OutilsEnquete, 'client'>\) => executerEnquetes\(depotEnqueteReel\(base\.db\), \{ \.\.\.outils, client: claudeEnquete \}, \{ passageId, maintenant \}\);/);
+    assert.match(main, /executerPassage\(sources, stockageReel\(base\.db\), \{[^;]*\bfils: ciblesCampagne, enquetes,\s*\}\);/);
+    assert.match(source, /suiviDeCommande: \(numero\) => suiviDeCommande\(shopify, jeton, numero\),/);
+    assert.match(source, /rattacherMailFuturlog: \(m\) => rattacherMailFuturlog\(db, m\),/);
+  });
+  it('S7 : main lance l\'enquête APRÈS les envois dus de fin (et les manuels du début), avant la clôture ; executerPassage ne l\'appelle jamais lui-même', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const main = source.slice(source.indexOf('async function main('));
+    const corps = source.slice(source.indexOf('export async function executerPassage('), source.indexOf('export function clotureDuPassage('));
+    assert.ok(!/\bp\.enquetes\(|await enquetes\(/.test(corps), 'executerPassage prépare, ne lance pas');
+    const ordre = ['await ecriture.traiterManuels();', 'await executerPassage(', 'await executerDusSousControle(ecriture, ', 'await enqueterApresEnvois(bilan);', 'clotureDuPassage(bilan'].map((x) => main.indexOf(x));
+    assert.ok(ordre.every((i) => i > 0), String(ordre));
+    assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
+    assert.equal(main.match(/enqueterApresEnvois\(/g)?.length, 1);
+  });
+  it('S7 : enqueterApresEnvois lance l\'enquête préparée une fois, cumule ses comptes ; un échec est compté sans faire échouer', async () => {
+    const bilan: any = { reussi: true, curseur: 'x', comptes: { a: 1 }, enquete: async () => ({ enquete_appels: 1 }) };
+    await enqueterApresEnvois(bilan, () => {});
+    assert.deepEqual(bilan.comptes, { a: 1, enquete_appels: 1 });
+    assert.equal(bilan.enquete, undefined);
+    await enqueterApresEnvois(bilan, () => {});
+    assert.deepEqual(bilan.comptes, { a: 1, enquete_appels: 1 });
+    const b2: any = { reussi: true, curseur: 'x', comptes: {}, enquete: async () => { throw new Error('x'); } };
+    await enqueterApresEnvois(b2, () => {});
+    assert.deepEqual(b2.comptes, { enquete_en_echec: 1 });
+    assert.equal(b2.reussi, true);
   });
 });
 
