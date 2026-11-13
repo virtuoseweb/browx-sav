@@ -27,8 +27,8 @@ import { FLUX, reglagesEnvoiManuel } from '../../../../store/db.ts';
 import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX, comptesDuJour, jourDeParis } from '../../../../store/agent.ts';
 import type { ComptesDuJour } from '../../../../store/agent.ts';
 import { modelesEffectifs } from '../../../../store/modeles.ts';
-import { CLE_CAMPAGNE_JOURNAL, CLE_ENQUETE, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
-import { LIBELLES_AGENT, LIBELLE_ENQUETE, MODELES_AGENT, etatEnvois, libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
+import { CLE_CAMPAGNE_JOURNAL, CLE_ENQUETE, CLE_LANCEMENT, CLE_PROPOSITION, CLE_LEVEE_MANUEL, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
+import { LIBELLES_AGENT, LIBELLE_ENQUETE, LIBELLE_PROPOSITION, MODELES_AGENT, etatEnvois, libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE, agentQuestions } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
@@ -56,7 +56,7 @@ const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
 
 // Nom de chaque réglage en clair ; la clé technique (envoi_actif, mode_flux_1…) n'apparaît qu'en infobulle (docs/design.md §7).
 const LIBELLES: Record<string, string> = {
-  ...LIBELLES_AGENT, [CLE_ENQUETE]: LIBELLE_ENQUETE,
+  ...LIBELLES_AGENT, [CLE_ENQUETE]: LIBELLE_ENQUETE, [CLE_PROPOSITION]: LIBELLE_PROPOSITION,
   interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
   alertes_actives: 'Alertes par e-mail', alertes_destinataires: 'Destinataires des alertes', mode_cron: 'Mode du passage planifié',
   plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé', [CLE_RELANCE_FIL]: 'Flux relancé pour un fil',
@@ -445,6 +445,16 @@ function AgentTechnique({ r, role, usage }: { r: Record<string, ReglageAffiche>;
         {r[CLE_ENQUETE]!.effective !== 'oui' && (
           <Bascule cle={CLE_ENQUETE} valeur="oui" bouton="Ouvrir l'enquête" arret={false} reserve role={role}
             effet="le passage enquête les dossiers en exception et appelle Claude avec la clé du projet" />
+        )}
+      </div>
+      <div className="carte" data-reglage={CLE_PROPOSITION}>
+        <Titre cle={CLE_PROPOSITION} />
+        <Valeur r={r[CLE_PROPOSITION]!} rendu={ouiNon('etat-envoi', 'etat-ombre', 'ouverte', 'coupée')} />
+        <p className="secondaire marge-nulle">Après l&apos;enquête, une proposition de réponse est rédigée pour mesure seulement (lot IA-5) : jamais affichée ni envoyée ; coupée par défaut, aucun appel tant qu&apos;elle l&apos;est.</p>
+        {r[CLE_PROPOSITION]!.effective !== 'non' && <Bascule cle={CLE_PROPOSITION} valeur="non" bouton="Couper la proposition" arret reserve role={role} effet="le passage ne rédige plus aucune proposition" />}
+        {r[CLE_PROPOSITION]!.effective !== 'oui' && (
+          <Bascule cle={CLE_PROPOSITION} valeur="oui" bouton="Ouvrir la proposition" arret={false} reserve role={role}
+            effet="le passage rédige en ombre une proposition pour les dossiers enquêtés et appelle Claude avec la clé du projet" />
         )}
       </div>
     </div>

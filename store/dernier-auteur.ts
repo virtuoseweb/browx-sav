@@ -2,7 +2,8 @@
 // l'équipe a pu répondre dans Gmail. Une réponse tapée dans Gmail ne crée qu'un message SENT, sans INBOX : la liste du passage (`in:inbox after:`)
 // ne revoit pas ce fil quand le message de la cliente est plus ancien que le curseur, ou quand l'équipe l'a archivé. Le passage liste donc aussi
 // `in:sent after:` et relit au plus RELECTURE_MAX fils connus, encore ouverts, dont le historyId a changé. Lectures seules ; aucun texte ni adresse.
-// Ce code ne sert qu'au classement de l'équipe (application/lib/demandes-base.ts) : aucune décision ni aucun envoi du service n'en dépend.
+// Ce code sert au classement de l'équipe (application/lib/demandes-base.ts) et, depuis le lot IA-5, à réserver la proposition en ombre aux
+// fils dont le dernier message est celui de la cliente (store/propositions.ts) : aucune décision ni aucun envoi du service n'en dépend.
 import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { JOURS_CLOTURE_DOSSIER } from './dossiers.ts';

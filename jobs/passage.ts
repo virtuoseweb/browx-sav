@@ -49,8 +49,12 @@ import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, commandeParNom, commandesDuClient, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
 import type { CommandeShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
-import type { MessageClient, OutilsEnquete } from '../core/enquete.ts';
+import type { ClientEnquete, MessageClient, OptionsEnquete, OutilsEnquete } from '../core/enquete.ts';
+import { nomsDesFormules } from '../core/anonymize.ts';
+import { executerPropositions } from '../core/proposition.ts';
+import type { OptionsProposition } from '../core/proposition.ts';
 import { depotEnqueteReel, rattacherMailFuturlog } from '../store/enquetes.ts';
+import { ajouterComptesAuPassage, depotPropositionReel } from '../store/propositions.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
 import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
@@ -379,8 +383,11 @@ export interface ParametresPassage {
   // Lot IA-2 : enquête des dossiers en exception (core/enquete.ts, executerEnquetes), jamais en rejeu ni dans les modes `fil` et `campagne`.
   // executerPassage ne l'appelle pas : il la prépare (BilanExecution.enquete) et main la lance APRÈS les envois dus (enqueterApresEnvois), pour
   // qu'un appel lent à Claude ne retarde aucun envoi. Ses comptes rejoignent ceux du passage ; son échec ne fait jamais échouer le passage.
-  enquetes?: (outils: Omit<OutilsEnquete, 'client'>) => Promise<Record<string, number>>;
+  // Lot IA-5 : `noms` = prénom et nom réels connus pour un fil lu dans ce passage (nom d'affichage, prénoms Shopify, formules du texte), en
+  // mémoire seulement, pour le filtre du proposeur (core/proposition.ts) ; jamais stockés ni envoyés au modèle.
+  enquetes?: (outils: OutilsDuPassage) => Promise<Record<string, number>>;
 }
+export type OutilsDuPassage = Omit<OutilsEnquete, 'client'> & { noms: (filId: string) => string[] };
 
 export interface BilanExecution {
   reussi: boolean; // aucun fil en échec ni reporté : le curseur peut avancer
@@ -878,9 +885,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   if (rejeu === null && cibles === null && p.enquetes) {
     // Texte du client : seulement celui des fils lus dans ce passage (aucune relecture Gmail pour l'enquête).
     const textes = new Map<string, MessageClient>();
-    for (const x of prepares) if (x.type === 'classe' || x.type === 'decide') textes.set(x.f.filId, { objet: x.f.objet, texte: texteUnite(x.f) });
+    const noms = new Map<string, string[]>();
+    for (const x of prepares) {
+      if (x.type !== 'classe' && x.type !== 'decide') continue;
+      const texte = texteUnite(x.f);
+      textes.set(x.f.filId, { objet: x.f.objet, texte });
+      const shopify = x.type === 'classe' ? [...Object.values(x.lectures.commandes), ...x.lectures.historique].map((c) => c.prenom) : [];
+      noms.set(x.f.filId, [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== ''));
+    }
     const enquetes = p.enquetes;
-    enquete = () => enquetes({ suiviShopify: sources.suiviDeCommande, message: (filId) => textes.get(filId) ?? null });
+    enquete = () => enquetes({ suiviShopify: sources.suiviDeCommande, message: (filId) => textes.get(filId) ?? null, noms: (filId) => noms.get(filId) ?? [] });
   }
 
   // lecture_impossible n'empêche pas la réussite : le fil est décidé (exception), le curseur peut avancer.
@@ -891,6 +905,58 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const bilan: BilanExecution = campagne ? { reussi, curseur, comptes, issues } : { reussi, curseur, comptes };
   if (enquete) bilan.enquete = enquete;
   return bilan;
+}
+
+// Lot IA-2 puis IA-5 : enquête des dossiers en exception (`enquetes`, lancée sous le verrou par enqueterApresEnvois), puis proposition de réponse
+// EN OMBRE pour ceux dont l'enquête est à jour dans ce passage (`proposer`, préparée par `enquetes`, lancée par main APRÈS la libération du verrou :
+// proposerApresVerrou). core/proposition.ts : interrupteur proposition_active, absent = coupé ; rien d'affiché ni d'envoyé, gabarits filtrés seulement.
+// Le branchement de main, aussi celui des tests sur base.
+export interface EnquetesDuPassage {
+  enquetes: (outils: OutilsDuPassage) => Promise<Record<string, number>>;
+  proposer: (comptes: Record<string, number>) => Promise<void>;
+}
+export function enquetesDuPassage(
+  db: Db, client: ClientEnquete, o: Omit<OptionsEnquete, 'aJour'>, proposition: Partial<Omit<OptionsProposition, 'dossiers' | 'passageId' | 'maintenant' | 'comptes'>> = {},
+): EnquetesDuPassage {
+  let pret: { outils: OutilsDuPassage; aJour: number[] } | null = null;
+  return {
+    async enquetes(outils) {
+      const aJour: number[] = [];
+      const comptes = await executerEnquetes(depotEnqueteReel(db), { suiviShopify: outils.suiviShopify, message: outils.message, client }, { ...o, aJour: (id) => aJour.push(id) });
+      pret = { outils, aJour };
+      return comptes;
+    },
+    async proposer(comptes) {
+      const p = pret;
+      pret = null;
+      if (p === null) return; // aucune enquête dans ce passage (rejeu, fil, campagne, échec avant elle)
+      await executerPropositions(depotPropositionReel(db), { client, message: p.outils.message, noms: p.outils.noms },
+        { ...proposition, passageId: o.passageId, maintenant: o.maintenant, dossiers: p.aJour, comptes });
+    },
+  };
+}
+
+// Lot IA-5 : la file des propositions, lancée par main après deverrouiller (un envoi manuel de l'équipe n'attend jamais un appel à Claude), bornée
+// dans le temps (core/proposition.ts). Ses comptes, partiels compris après une panne, rejoignent ceux du passage déjà clos ; son échec est compté
+// et journalisé, jamais levé.
+export async function proposerApresVerrou(
+  db: Db, passageId: number, suite: EnquetesDuPassage, journal: (l: string) => void = console.log,
+): Promise<Record<string, number>> {
+  const comptes: Record<string, number> = {};
+  try {
+    await suite.proposer(comptes);
+  } catch (e) {
+    comptes.proposition_en_echec = (comptes.proposition_en_echec ?? 0) + 1;
+    journal(`propositions en échec (${cleErreurLecture(e)})`);
+  }
+  if (Object.keys(comptes).length === 0) return comptes;
+  try {
+    await ajouterComptesAuPassage(db, passageId, comptes);
+    journal(`propositions : ${JSON.stringify(comptes)}`);
+  } catch (e) {
+    journal(`comptes des propositions non écrits (${cleErreurLecture(e)})`);
+  }
+  return comptes;
 }
 
 // Lot IA-2 (S7) : l'enquête préparée par executerPassage, lancée par main APRÈS les envois dus de fin (les manuels sont partis au début),
@@ -1203,6 +1269,7 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   const base = ouvrir(config.DATABASE_URL);
+  let apresVerrou: (() => Promise<unknown>) | null = null;
   try {
     const sansVerrou = await prendreVerrouDuPassage(choix, () => verrouiller(base.sql));
     if (sansVerrou !== null) {
@@ -1289,7 +1356,10 @@ async function main(argv: string[]): Promise<number> {
         };
         // Lot IA-2 : enquête des exceptions (interrupteur enquete_active, absent = coupé : aucun appel), conseil en codes seulement.
         const claudeEnquete = createClient(config.ANTHROPIC_API_KEY);
-        const enquetes = (outils: Omit<OutilsEnquete, 'client'>) => executerEnquetes(depotEnqueteReel(base.db), { ...outils, client: claudeEnquete }, { passageId, maintenant });
+        const suite = enquetesDuPassage(base.db, claudeEnquete, { passageId, maintenant });
+        const enquetes = suite.enquetes;
+        // Lot IA-5 : propositions en ombre préparées par l'enquête, lancées après deverrouiller (finally ci-dessous).
+        apresVerrou = () => proposerApresVerrou(base.db, passageId, suite);
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
           fils: ciblesCampagne, enquetes,
@@ -1321,6 +1391,8 @@ async function main(argv: string[]): Promise<number> {
       await deverrouiller(base.sql).catch(() => false);
     }
   } finally {
+    // Lot IA-5 : verrou libéré, passage clos ; jamais levé (proposerApresVerrou compte et journalise).
+    if (apresVerrou !== null) await apresVerrou();
     await base.fermer();
   }
 }
