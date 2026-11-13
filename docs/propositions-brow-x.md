@@ -384,6 +384,9 @@ Ce que ses réponses laissent ouvert, dans l'ordre d'importance. Une réponse co
    d'expédition Shopify ?
 10. **Week-end.** Le service peut-il aussi envoyer le samedi et le dimanche ?
 11. **Formulaire DPD.** La version complète, avec l'adresse de retour.
+12. **Demande de précision.** Sur des demandes réelles du 10 au 13 novembre, le service aurait demandé une précision au client deux fois ;
+   les deux fois, l'équipe a répondu directement sans rien demander. Préférez-vous que ces demandes vous reviennent, plutôt que de poser
+   la question au client ? (mesure en ombre du 2026-11-13, `tasks/todo.md`)
 
 Pour information, sans question : le service comprend aussi l'allemand (colis GLS vers l'Allemagne) et répond toujours en français
 avec vos modèles ; la politique de remboursement s'applique telle que vous l'avez écrite (Simon, 2026-11-10).
