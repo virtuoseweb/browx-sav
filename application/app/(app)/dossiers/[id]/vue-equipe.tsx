@@ -321,12 +321,14 @@ async function FaitsLus({ x }: { x: DonneesDemande }) {
   return <ListeFaits entrees={{ ...x.verifiees, shopify: fiches }} shopify={s} maintenant={x.maintenant} />;
 }
 
-function Verifie({ x }: { x: DonneesDemande }) {
+// `enquete` (lot D1, enquete-verifiee.tsx) : l'enquête en mots, en tête du panneau ; avec elle, « rien à vérifier » n'est pas dit.
+function Verifie({ x, enquete }: { x: DonneesDemande; enquete: ReactNode }) {
   const sansCommande = x.verifiees.numeros.length === 0;
   return (
     <PanneauRepliable resume={<span className="fort">{DEMANDE.verifie}</span>}>
       <div className="dm-panneau" data-verifie>
-        {sansCommande ? <p className="secondaire marge-nulle">{DEMANDE.sansCommande}</p> : (
+        {enquete}
+        {sansCommande ? (enquete === null ? <p className="secondaire marge-nulle">{DEMANDE.sansCommande}</p> : null) : (
           <Suspense fallback={<ListeFaits entrees={{ ...x.verifiees, shopify: null }} shopify={null} maintenant={x.maintenant} />}>
             <FaitsLus x={x} />
           </Suspense>
@@ -358,7 +360,8 @@ function FaitParLeService({ x }: { x: DonneesDemande }) {
 
 // --- La page ---
 
-export function VueEquipe({ x }: { x: DonneesDemande }) {
+// `enquete` et `demander` : blocs du lot D1 (enquete-verifiee.tsx), construits par la page ; null : rien de rendu.
+export function VueEquipe({ x, enquete = null, demander = null }: { x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
   const libelleSujet = sujetAffiche(sujet);
   const bref = enBref(sujet);
@@ -432,11 +435,11 @@ export function VueEquipe({ x }: { x: DonneesDemande }) {
             )}
           </section>
           <Repondre x={x} />
-          {/* Emplacement réservé à « Demander sur cette demande » (lot IA-7), sous Répondre : vide ici. */}
-          <div data-emplacement="demander" hidden />
+          {/* « Demander sur cette demande » (lot D1), sous Répondre : rendu seulement si l'agent est ouvert. */}
+          {demander}
         </div>
         <aside className="dm-cote">
-          <Verifie x={x} />
+          <Verifie x={x} enquete={enquete} />
           <FaitParLeService x={x} />
         </aside>
       </div>

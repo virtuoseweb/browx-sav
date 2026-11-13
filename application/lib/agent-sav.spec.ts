@@ -364,7 +364,7 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
 
   before(async () => {
     base = ouvrir(URL_BASE!);
-    await base.sql`truncate passages, fils, decisions, dossiers, dossiers_fils, enquetes, etats_futurlog, observations_colis, tickets, agent_questions, parametres restart identity cascade`;
+    await base.sql`truncate passages, fils, decisions, dossiers, dossiers_fils, enquetes, exceptions_traitees, etats_futurlog, observations_colis, tickets, agent_questions, parametres restart identity cascade`;
     const db = base.db;
     const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', debut: MAINTENANT, fin: MAINTENANT, comptes: {} }).returning();
     await db.insert(s.fils).values([{ id: 'fA' }, { id: 'fB' }]);
@@ -595,6 +595,49 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     assert.ok(r.etat === 'reponse');
     assert.deepEqual(r.reponse.lignes, ['Plusieurs envois pour cette commande', 'Futurlog : En préparation', 'Mondial Relay · Expédiée · remis le 10 nov.']);
     assert.ok(!JSON.stringify(r).includes('MRE_24R'));
+  });
+
+  it('lire_enquete : mêmes gardes et mêmes mots que le panneau « Ce que j’ai vérifié » (coupée, périmée, à confirmer, réglée, close)', async () => {
+    const [p] = await base.sql`select id from passages order by id limit 1`;
+    await base.sql`insert into fils (id) values ('fF')`;
+    const [df] = await base.sql`insert into dossiers (commande, etat, ouvert_le, maj_le) values ('#15555', 'HUMAIN', ${MAINTENANT.toISOString()}, ${MAINTENANT.toISOString()}) returning id`;
+    const dossierF = df!.id as number;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${dossierF}, 'fF')`;
+    const decision = async (message: string, le: Date) => (await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route,
+      route_aujourdhui, actions, motif, regle, urgente, intention_a, dossier_id, decide_le) values (${p!.id}, 'fF', ${message}, 'v-test', 'exception', 'exception',
+      '[]'::jsonb, 'exception_test', 'R0', false, 'suivi_colis', ${dossierF}, ${le.toISOString()}) returning id`)[0]!.id as number;
+    const d1 = await decision('mF1', new Date(MAINTENANT.getTime() - 3_600_000));
+    await base.sql`insert into enquetes (dossier_id, decision_id, version, faits, etat, prochaine_action, modele_conseille, confiance, empreinte, modele_ia, lu_le)
+      values (${dossierF}, ${d1}, 1, ${['futurlog_colis:55', 'ticket_f1:cree', 'shopify_suivi:present']}, 'expedie_en_cours', 'attendre_futurlog', 'T2', 82, ${'a'.repeat(64)},
+      'claude-sonnet-5-5', ${MAINTENANT.toISOString()})`;
+    const demander = async () => {
+      const f = faux([tour(appel('lire_enquete')), tour(repondre('Voici la dernière vérification.', 'r1'))]);
+      const r = await poser(f.client, { portee: 'demande', dossierId: dossierF, question: 'Où en est sa commande ?' });
+      assert.ok(r.etat === 'reponse');
+      return { lignes: r.reponse.lignes, donnees: JSON.parse((f.recus[1].messages.at(-1).content as any[])[0].content).donnees };
+    };
+    const SANS = { lignes: ['Pas encore d’enquête sur cette demande.'], donnees: { enquete: null } };
+    // Interrupteur absent (vidé avant chaque test) : coupée.
+    assert.deepEqual(await demander(), SANS, 'enquête coupée');
+    await base.sql`insert into parametres (cle, valeur) values ('enquete_active', 'oui')`;
+    // Ouverte, sur la dernière décision, confiance 82 : « à confirmer » ; le fait qui redit l'état est passé, la réclamation aussi (n° de commande
+    // connu : la page la dit déjà dans ses lignes par commande) ; mêmes lignes que le panneau, sans l'heure.
+    const ouverte = await demander();
+    assert.deepEqual(ouverte.lignes, ['Colis en chemin, à confirmer', 'N° de suivi présent dans Shopify', 'À faire : attendre Futurlog.', 'Réponse type conseillée : Réclamation en cours']);
+    assert.deepEqual([ouverte.donnees.etat, ouverte.donnees.a_confirmer, ouverte.donnees.demande_traitee, ouverte.donnees.prochaine_action], ['expedie_en_cours', true, false, 'attendre_futurlog']);
+    // Réglée (marque après la décision) : ni action ni réponse type, l'état reste.
+    await base.sql`insert into exceptions_traitees (decision_id, traitee_par, traitee_le) values (${d1}, 'equipe@exemple.test', ${MAINTENANT.toISOString()})`;
+    const reglee = await demander();
+    assert.deepEqual(reglee.lignes, ['Colis en chemin, à confirmer', 'N° de suivi présent dans Shopify']);
+    assert.deepEqual([reglee.donnees.demande_traitee, reglee.donnees.prochaine_action], [true, null]);
+    await base.sql`delete from exceptions_traitees where decision_id = ${d1}`;
+    // Close : pareil.
+    await base.sql`update dossiers set clos_le = ${MAINTENANT.toISOString()} where id = ${dossierF}`;
+    assert.deepEqual((await demander()).lignes, ['Colis en chemin, à confirmer', 'N° de suivi présent dans Shopify']);
+    await base.sql`update dossiers set clos_le = null where id = ${dossierF}`;
+    // Nouveau message après l'enquête : périmée, comme le panneau.
+    await decision('mF2', MAINTENANT);
+    assert.deepEqual(await demander(), SANS, 'enquête périmée');
   });
 
   it('lire_fil : les 10 conversations les plus récentes ; non lues et illisibles transmises et rendues', async () => {

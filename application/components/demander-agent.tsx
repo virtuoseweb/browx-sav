@@ -77,7 +77,7 @@ function Reponse({ r }: { r: ReponseRendue }) {
       <p className="body-md agent-phrase">{r.phrase}</p>
       {r.lignes.length > 0 && (
         <ul className="agent-lignes">
-          {r.lignes.map((l, i) => <li key={i} className="code">{l}</li>)}
+          {r.lignes.map((l, i) => <li key={i} className="body-md">{l}</li>)}
           {r.autres > 0 && (r.voirTout
             ? <li><Link href={r.voirTout.href} className="lien-bouton">{r.voirTout.libelle}</Link></li>
             : <li className="caption secondaire">{TEXTES_AGENT.etAutres(r.autres)}</li>)}

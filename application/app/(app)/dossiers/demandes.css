@@ -68,6 +68,29 @@
 .dm-fait[data-alerte] > span:first-child { color: var(--warning-deep); font-weight: 500; }
 .dm-cote .panneau-resume { min-height: 48px; }
 
+/* Lot D1 : l'enquête en tête de « Ce que j'ai vérifié ». L'état d'abord (la question que se pose l'équipe), les faits qui le fondent en corps
+   secondaire, l'action conseillée en encre, puis l'heure. Aucune couleur d'état : seul « à confirmer » passe en orange foncé (texte d'attention,
+   docs/design.md §8). Un filet le sépare des faits par commande qui suivent. */
+.dm-enquete { display: grid; gap: var(--e-1); min-width: 0; }
+.dm-enquete:not(:last-child) { padding-bottom: var(--e-3); border-bottom: 1px solid var(--hairline); }
+.dm-enquete p { margin: 0; }
+.dm-enquete-etat { font-size: 16px; line-height: 24px; letter-spacing: -0.32px; font-weight: 500; color: var(--ink); }
+.dm-enquete-confirmer { font-weight: 500; color: var(--warning-deep); }
+.dm-enquete-faits { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; color: var(--body); }
+.dm-enquete .dm-enquete-action { margin-top: var(--e-2); font-weight: 500; color: var(--ink); }
+.dm-enquete-modele { color: var(--body); }
+.dm-enquete .dm-enquete-heure { margin-top: var(--e-1); font-variant-numeric: tabular-nums; }
+
+/* Lot D1 : « Demander sur cette demande », sous Répondre ; un outil d'appoint : titre d'étiquette, champ pleine largeur de la colonne. */
+.dm-demander { display: grid; gap: var(--e-2); min-width: 0; }
+.dm-demander-titre { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.28px; color: var(--ink); }
+.dm-demander .recherche { justify-self: stretch; max-width: none; margin-top: var(--e-1); }
+.dm-demander .recherche-form .champ { flex: 1 1 auto; min-width: 0; height: 40px; }
+.dm-demander .recherche-form .bouton { height: 40px; flex: none; }
+@media (max-width: 600px) {
+  .dm-demander .recherche-form .champ, .dm-demander .recherche-form .bouton { height: 44px; }
+}
+
 /* Notification (docs/design.md §7) : en bas à droite, niveau 4, au-dessus du contenu mais sous la barre et ses panneaux. */
 .notification {
   position: fixed; right: var(--e-6); bottom: var(--e-6); z-index: 28; width: min(400px, calc(100vw - 2 * var(--e-4)));
