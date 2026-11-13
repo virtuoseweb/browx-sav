@@ -65,6 +65,13 @@ describe('lot U7 : enquête par dossier au journal', () => {
   });
 });
 
+describe('lot IA-5 : proposition de réponse au journal', () => {
+  it('ouverte et coupée en mots, jamais oui ou non', () => {
+    assert.equal(phraseJournal({ cle: 'proposition_active', avant: null, apres: 'oui', motif: null }).changement, 'par défaut → ouverte');
+    assert.equal(phraseJournal({ cle: 'proposition_active', avant: 'oui', apres: 'non', motif: null }).changement, 'ouverte → coupée');
+  });
+});
+
 // Contre-revue U7 : Réglages et Réponses types tirent l'état de la même phrase que la barre (lib/etat-service.ts). En pause, avec des sujets
 // réglés en envoi, aucun sujet n'est dit « Je réponds seule » et la rangée des envois n'est ni « ouverts » ni « partent ».
 import { phraseEtat } from './etat-service.ts';

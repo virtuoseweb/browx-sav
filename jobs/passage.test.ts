@@ -1896,7 +1896,12 @@ describe('lot IA-2 : branchements réels de l\'enquête et du suivi Futurlog', (
   it('main passe à executerPassage l\'enquête du dépôt réel ; sourcesReelles lit le suivi Shopify ; stockageReel rattache les e-mails Futurlog', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    assert.match(main, /const enquetes = \(outils: Omit<OutilsEnquete, 'client'>\) => executerEnquetes\(depotEnqueteReel\(base\.db\), \{ \.\.\.outils, client: claudeEnquete \}, \{ passageId, maintenant \}\);/);
+    // Lot IA-5 : main passe par enquetesDuPassage (enquête du dépôt réel, puis proposition en ombre du dépôt réel), éprouvé sur base par
+    // store/propositions.test.ts.
+    assert.match(main, /const suite = enquetesDuPassage\(base\.db, claudeEnquete, \{ passageId, maintenant \}\);\s*const enquetes = suite\.enquetes;/);
+    const compose = source.slice(source.indexOf('export function enquetesDuPassage('), source.indexOf('export async function proposerApresVerrou('));
+    assert.match(compose, /await executerEnquetes\(depotEnqueteReel\(db\), /);
+    assert.match(compose, /await executerPropositions\(depotPropositionReel\(db\), /);
     assert.match(main, /executerPassage\(sources, stockageReel\(base\.db\), \{[^;]*\bfils: ciblesCampagne, enquetes,\s*\}\);/);
     assert.match(source, /suiviDeCommande: \(numero, signal\) => suiviDeCommande\(shopify, jeton, numero, \{ essais: 1, signal \}\),/);
     assert.match(source, /rattacherMailFuturlog: \(m\) => rattacherMailFuturlog\(db, m\),/);
@@ -1910,6 +1915,17 @@ describe('lot IA-2 : branchements réels de l\'enquête et du suivi Futurlog', (
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
     assert.equal(main.match(/enqueterApresEnvois\(/g)?.length, 1);
+  });
+  it('IA-5 : main lance les propositions APRÈS la clôture et la libération du verrou, avant la fermeture de la base, une seule fois', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const main = source.slice(source.indexOf('async function main('), source.indexOf('if (import.meta.main)'));
+    assert.match(main, /apresVerrou = \(\) => proposerApresVerrou\(base\.db, passageId, suite\);/);
+    const ordre = ['await enqueterApresEnvois(bilan);', 'clorePassage(base.db, passageId, cloture)', 'await deverrouiller(base.sql)', 'if (apresVerrou !== null) await apresVerrou();', 'await base.fermer();']
+      .map((x) => main.lastIndexOf(x));
+    assert.ok(ordre.every((i) => i > 0), String(ordre));
+    assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
+    assert.equal(main.match(/proposerApresVerrou\(/g)?.length, 1);
+    assert.equal(main.match(/await apresVerrou\(\)/g)?.length, 1);
   });
   it('S7 : enqueterApresEnvois lance l\'enquête préparée une fois, cumule ses comptes ; un échec est compté sans faire échouer', async () => {
     const bilan: any = { reussi: true, curseur: 'x', comptes: { a: 1 }, enquete: async () => ({ enquete_appels: 1 }) };

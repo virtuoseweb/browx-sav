@@ -261,7 +261,7 @@ export async function enqueterDossier(client: ClientEnquete, faits: readonly Fai
   };
 }
 
-class DelaiDepasse extends Error {}
+export class DelaiDepasse extends Error {}
 
 // Course d'une opération contre une minuterie : à l'échéance, le signal est coupé et DelaiDepasse levée, que l'opération l'honore ou non.
 export async function borne<T>(f: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
@@ -323,6 +323,8 @@ export interface OptionsEnquete {
   delaiShopifyMs?: number;
   budgetMs?: number;
   horloge?: () => number; // millisecondes, Date.now par défaut
+  // Lot IA-5 : appelé pour chaque dossier dont l'enquête est à jour dans ce passage (écrite, ou inchangée) ; en mémoire seulement.
+  aJour?: (dossierId: number) => void;
 }
 
 export async function executerEnquetes(depot: DepotEnquete, outils: OutilsEnquete, o: OptionsEnquete): Promise<Record<string, number>> {
@@ -390,6 +392,7 @@ export async function executerEnquetes(depot: DepotEnquete, outils: OutilsEnquet
     await depot.examiner({ dossierId: d.dossierId, le: o.maintenant, ...(lus ? { shopifyCodes: lus } : {}) });
     if ((await depot.derniereEmpreinte(d.dossierId)) === empreinte) {
       compter('enquete_inchangee');
+      o.aJour?.(d.dossierId);
       continue;
     }
     // Même empreinte déjà tentée en échec il y a moins de 24 h : pas de nouvel appel (ni compté comme échec de suite, ni comme réussite).
@@ -423,6 +426,7 @@ export async function executerEnquetes(depot: DepotEnquete, outils: OutilsEnquet
     echecsDeSuite = 0;
     await depot.ecrire({ dossierId: d.dossierId, decisionId: d.decisionId, empreinte, sortie: r.sortie });
     compter('enquete_ecrite');
+    o.aJour?.(d.dossierId);
   }
   return comptes;
 }

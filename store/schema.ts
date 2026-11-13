@@ -654,6 +654,34 @@ export const propositions = pgTable('propositions', {
   check('propositions_gabarit', sql`${t.gabarit} is null or (char_length(${t.gabarit}) <= 2000 and ${t.gabarit} !~ '(@|https?:|www\\.|#?[0-9]{5})')`),
   check('propositions_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
   index('propositions_dossier').on(t.dossierId),
+  // Lot IA-5 (migration 0022) : une proposition au plus par dossier et empreinte (deux passages concurrents n'en écrivent qu'une).
+  uniqueIndex('propositions_dossier_empreinte').on(t.dossierId, t.empreinte),
+]);
+
+// Lot IA-5 (migration 0022) : journal des appels du proposeur (core/proposition.ts), une ligne par appel, en codes seulement : issue, règles du
+// filtre violées, jetons, empreinte. Un gabarit refusé par le filtre n'est jamais écrit (ni ici, ni dans `propositions`). Copies des listes de
+// core/proposition.ts (un test vérifie la concordance) : les contraintes les font tenir à l'écriture.
+export const ISSUES_PROPOSITION_BASE = ['ok', 'filtre', 'refus', 'tronque', 'sans_outil', 'hors_schema', 'incoherent', 'api', 'delai'] as const;
+export const REGLES_FILTRE_BASE = [
+  'vide', 'caracteres', 'variable', 'salutation', 'date_delai', 'remboursement', 'avoir', 'offert', 'geste', 'commercial', 'montant', 'url',
+  'email', 'telephone', 'adresse', 'chiffres', 'questions', 'mots', 'signature', 'nom_client', 'fuite',
+] as const;
+export const propositionsAppels = pgTable('propositions_appels', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  passageId: integer('passage_id').references(() => passages.id),
+  issue: text('issue').notNull(),
+  regles: text('regles').array().notNull().default(sql`'{}'::text[]`),
+  tokensEntree: integer('tokens_entree').notNull().default(0),
+  tokensSortie: integer('tokens_sortie').notNull().default(0),
+  empreinte: text('empreinte').notNull(),
+  le: instant('le').notNull().defaultNow(),
+}, (t) => [
+  check('propositions_appels_issue', sql`${t.issue} in (${liste(ISSUES_PROPOSITION_BASE)})`),
+  check('propositions_appels_regles', sql`${t.regles} <@ array[${liste(REGLES_FILTRE_BASE)}]::text[]`),
+  check('propositions_appels_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
+  index('propositions_appels_dossier').on(t.dossierId, t.le),
+  index('propositions_appels_le').on(t.le),
 ]);
 
 // --- Agent interrogeable, lot IA-7 (docs/agent-ia.md, lot 7 ; docs/ux-equipe.md §5) ---
