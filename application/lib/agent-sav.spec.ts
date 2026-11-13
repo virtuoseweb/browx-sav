@@ -654,7 +654,7 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     assert.ok(r.etat === 'reponse');
     assert.deepEqual([r.reponse.lignes, r.reponse.autres], [['Commande #15401', 'Commande #15402', 'Commande #15403', 'Commande #15404', 'Commande #15405'], 2], 'cinq lignes au plus, le reste compté');
     assert.equal(r.reponse.source, 'D’après Futurlog');
-    assert.deepEqual(r.reponse.action, { libelle: 'Voir ce qui vous attend', href: '/exceptions' });
+    assert.deepEqual(r.reponse.action, { libelle: 'Voir ce qui vous attend', href: '/dossiers?vue=a-vous' });
     assert.equal(r.reponse.voirTout, null, 'colis immobiles : aucune page qui les liste, « et 2 autres »');
     assert.deepEqual(f.recus[0].tools.map((t: any) => t.name), ['colis_immobiles', 'segments', 'ventes', 'comptes_decisions', 'repondre']);
     assert.deepEqual(filsLus, [], 'aucune conversation lue');
@@ -663,5 +663,15 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     const [l] = await journal();
     assert.deepEqual(l!.outils, ['colis_immobiles', 'comptes_decisions', 'segments', 'ventes', 'inconnu', 'repondre']);
     assert.equal(l!.dossier_id, null);
+  });
+});
+
+describe('agent : pages d\'action de l\'équipe', () => {
+  it('aucune action ne mène à une page de l\'Espace Simon (l\'équipe y serait renvoyée vers l\'accueil)', async () => {
+    const { pageAction } = await import('./agent-sav.ts');
+    for (const code of ['voir_commande', 'voir_a_traiter', 'voir_chiffres', 'voir_clientes', 'voir_demandes'] as const) {
+      const a = pageAction(code, '1001');
+      assert.ok(a === null || !/^\/(file|exceptions|alertes|passages|canvas|campagnes)\b/.test(a.href), `${code} : ${a?.href}`);
+    }
   });
 });

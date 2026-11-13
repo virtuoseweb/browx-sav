@@ -116,12 +116,14 @@ function action(code: CodeAction, ctx: { commande: string | null }): ActionAgent
       const n = ctx.commande?.replace(/^#/, '') ?? '';
       return /^\d{3,10}$/.test(n) ? { libelle: 'Voir la commande', href: `/commandes/${n}` } : null;
     }
-    case 'voir_a_traiter': return { libelle: 'Voir ce qui vous attend', href: '/exceptions' };
+    case 'voir_a_traiter': return { libelle: 'Voir ce qui vous attend', href: '/dossiers?vue=a-vous' }; // page de l'équipe (U4), jamais l'Espace Simon
     case 'voir_chiffres': return { libelle: 'Voir mes chiffres', href: '/business' };
     case 'voir_clientes': return { libelle: 'Voir les clientes', href: '/clients' };
     case 'voir_demandes': return { libelle: 'Voir les demandes', href: '/dossiers' };
   }
 }
+// Lecture seule des pages d'action (garde de agent-sav.spec.ts : aucune ne mène à l'Espace Simon).
+export const pageAction = (code: CodeAction, commande: string | null): ActionAgent | null => action(code, { commande });
 
 // ---------- mise en forme ----------
 
