@@ -108,13 +108,13 @@
 - [x] Test de performance « 500 Ko de HTML » (`connectors/gmail.test.ts`) : échec en CI (211 ms) sur 066e40d ; meilleur de 3 mesures (2026-11-11).
 - [x] Test instable `connectors/gmail.test.ts:583` rendu déterministe (4045bdc), 60 exécutions sans échec. Le test de performance « 500 Ko » échoue encore sous forte charge de la machine (charge 44) : sans effet en CI.
 
-- [ ] Expérience équipe (`docs/ux-equipe.md`, lots U0 à U8) : U0 à U7 fusionnés après contre-revue (2026-11-13, main ee1109b, `EN_ATTENTE` vide) ;
-  P1 (agent sur la barre et Aujourd'hui) en correction ; E1 (auteur du dernier message, réponse Gmail) en cours ; restent l'agent et l'enquête
-  sur la page d'une demande (après P1), IA-5 en ombre, U8 (porte finale).
-  Agent IA (`docs/agent-ia.md`) : IA-1, IA-2 fusionnés ; IA-7 (« Demander à l'agent ») en seconde contre-revue ; IA-4, IA-5, IA-6 à suivre.
-- [ ] Décision tranchée (2026-11-13, délégation de Simon) : une demande à laquelle l'équipe a répondu directement dans Gmail (dernier message du fil
+- [ ] Expérience équipe (`docs/ux-equipe.md`, lots U0 à U8) : U0 à U7, P1 (agent sur la barre et Aujourd'hui), D1 (enquête IA-4 et agent
+  sur la page d'une demande) et E1 (réponse tapée dans Gmail hors de « À vous de répondre », accueil sur la même référence, migration 0021
+  appliquée sur Neon) fusionnés après contre-revue (2026-11-13, main f1069e6). En cours : IA-5 (proposition en ombre, coupée par défaut)
+  et U8 (porte finale). À mesurer au premier passage réel en lecture : association des fils `in:inbox` / `in:sent` par la recherche Gmail.
+- [x] Décision tranchée (2026-11-13, délégation de Simon) : une demande à laquelle l'équipe a répondu directement dans Gmail (dernier message du fil
   envoyé par la boîte SAV, hors envoi du service) sort de « À vous de répondre » sans attendre « C'est réglé » ; elle reste dans les exceptions
-  jusqu'au geste. Moteur à faire : le passage relève l'auteur du dernier message du fil (code, sans texte) et l'écrit avec la décision.
+  jusqu'au geste. Fait par E1 (fils.dernier_auteur, migration 0021, relecture bornée `in:sent`).
 
 ## Ensuite (jalons détaillés dans `docs/livrables-et-jalons.md`)
 
