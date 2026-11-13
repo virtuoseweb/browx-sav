@@ -18,7 +18,7 @@ import { empreinteConfiguration } from './modeles.ts';
 import type { Base } from './db.ts';
 import {
   CLE_OMBRE, ESPACEMENT_ESSAIS_H, ESSAIS_OMBRE_MAX, deverrouillerOmbre, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, noterEssais,
-  requeteAbandonsOmbre, requeteCiblesOmbre, requeteRoutesOmbre, tableOmbrePresente, verrouillerOmbre,
+  requeteAbandonsOmbre, requeteCiblesOmbre, requeteComptesOmbre, requeteRoutesOmbre, tableOmbrePresente, verrouillerOmbre,
 } from './ombre-humain.ts';
 import type { LigneOmbre } from './ombre-humain.ts';
 import * as s from './schema.ts';
@@ -78,6 +78,18 @@ describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
     assert.match(r, /- exception intention_autre_sav_sans_flux : 1/);
     assert.doesNotMatch(r, /\| chaine \| c \|/, 'la ligne réécrite n\'entre pas dans la feuille de revue');
     assert.match(r, /\| chaine \| v1 \| a \| modele_brow_x \| T6 \| 1\.0 \| e1 \| 2026-11-12T09:00:00\.000Z \| \|/);
+  });
+  it('coût : jetons A et B additionnés sur les passages d\'ombre, prix par demande classée ; non mesurable sans jetons par classifieur', () => {
+    const lignes = [ligne({ filId: 'a', sansClassifieur: false }), ligne({ filId: 'b', sansClassifieur: false }), ligne({ filId: 'c', sansClassifieur: true })];
+    const r = rapportOmbre(lignes, maintenant, [], [
+      { jetons_A_entree: 1_000_000, jetons_B_sortie: 100_000, tokens_entree: 5 },
+      null,
+      { jetons_B_cache_lecture: 1_000_000, jetons_A_sortie: 0 },
+    ]);
+    assert.match(r, /\| A \| 1000000 \| 0 \| 0 \| 0 \| 0\.1000 \|/);
+    assert.match(r, /\| B \| 0 \| 0 \| 1000000 \| 100000 \| 1\.1000 \|/);
+    assert.match(r, /Total 1\.2000 \$ pour 3 passage\(s\) et 3 ligne\(s\), dont 2 classée\(s\) par A et B : 0\.60000 \$ par demande classée\./);
+    assert.match(rapportOmbre(lignes, maintenant, [], [{ tokens_entree: 5 }]), /Non mesurable : aucun passage d'ombre ne porte les jetons par classifieur\./);
   });
   it('version : le compte repart à zéro au changement de version (60 en v1 puis 40 en v2 : reste 60, pas 0) ; v1 listée en historique', () => {
     const v1 = Array.from({ length: 60 }, (_, i) => ligne({ filId: `a${i}`, versionOmbre: 'v1', calculeLe: new Date('2026-11-05T10:00:00Z') }));
@@ -241,6 +253,15 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
     await ecrireOmbre(base.db, ligne(id, 'A', { versionOmbre: 'routeur-v2' }));
     const [l] = await requeteRoutesOmbre(base.db);
     assert.deepEqual([l!.versionOmbre, l!.decideLe.toISOString()], ['routeur-v2', le.toISOString()]);
+  });
+
+  it('i4. coût : seuls les passages marqués ombre_humain sont lus, réussis ou en échec', async () => {
+    await base.db.insert(s.passages).values([
+      { statut: 'echec', mode: 'ombre', comptes: { ombre_humain: 1, jetons_A_entree: 7 } },
+      { statut: 'reussi', mode: 'ombre', comptes: { jetons_A_entree: 1000 } },
+      { statut: 'reussi', mode: 'ombre', comptes: { ombre_humain: 1, jetons_B_sortie: 3 } },
+    ]);
+    assert.deepEqual((await requeteComptesOmbre(base.db)).map((p) => p.comptes), [{ ombre_humain: 1, jetons_A_entree: 7 }, { ombre_humain: 1, jetons_B_sortie: 3 }]);
   });
 
   it('j. écriture unique : relancer ne réécrit jamais la ligne (premier calcul gagnant)', async () => {

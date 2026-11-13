@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { MAX_TOKENS, SYSTEM_PROMPT, buildUserContent, classify } from './classify.ts';
 import { INTENT_DEFINITIONS, renderIntentGuide } from './intents.ts';
 import { INTENTS } from './types.ts';
-import { PRICES, classifyAll, costUsd, createClient, dedupeLastById, doneIdsFrom, emptyUsage, readApiKey } from '../eval/classify-run.ts';
+import { PRICES, classifyAll, costUsd, coutDesComptes, createClient, dedupeLastById, doneIdsFrom, emptyUsage, readApiKey } from '../eval/classify-run.ts';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -335,6 +335,18 @@ test('coût : table de prix et ratios de cache', () => {
   assert.equal(costUsd('claude-haiku-5-5', u), 0.6);
   assert.equal(costUsd('claude-sonnet-5-5', u), 12);
   const cached = { ...emptyUsage(), cacheCreationTokens: 1_000_000, cacheReadTokens: 1_000_000 };
-  assert.ok(Math.abs(costUsd('claude-sonnet-5-5', cached) - (2 * 1.25 + 2 * 0.1)) < 1e-9);
+  assert.ok(Math.abs(costUsd('claude-sonnet-5-5', cached) - (2 * 1.25 + 2 * 0.05)) < 1e-9);
+  assert.ok(Math.abs(costUsd('claude-haiku-5-5', cached) - (0.1 * 1.25 + 0.1 * 0.1)) < 1e-9);
   assert.throws(() => costUsd('claude-inconnu', u));
+});
+
+test('coutDesComptes : A au prix de Haiku 5.5, B au prix de Sonnet 5.5, cache compris ; null sans jetons par classifieur', () => {
+  assert.equal(coutDesComptes({ tokens_entree: 1000 }), null);
+  const c = coutDesComptes({
+    jetons_A_entree: 1_000_000, jetons_A_sortie: 1_000_000, jetons_A_cache_lecture: 1_000_000,
+    jetons_B_entree: 1_000_000, jetons_B_cache_ecriture: 1_000_000, jetons_B_cache_lecture: 1_000_000, jetons_B_sortie: 1_000_000,
+  })!;
+  assert.ok(Math.abs(c.A - (0.1 + 0.5 + 0.01)) < 1e-9);
+  assert.ok(Math.abs(c.B - (2 + 2.5 + 0.1 + 10)) < 1e-9);
+  assert.ok(Math.abs(c.total - c.A - c.B) < 1e-12);
 });

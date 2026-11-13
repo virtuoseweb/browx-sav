@@ -452,6 +452,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const compter = (cle: string, n = 1): void => {
     comptes[cle] = (comptes[cle] ?? 0) + n;
   };
+  const compterJetons = (nom: 'A' | 'B', u: UsageClassifieur): void => {
+    for (const [nature, n] of [['entree', u.inputTokens], ['cache_ecriture', u.cacheCreationTokens], ['cache_lecture', u.cacheReadTokens], ['sortie', u.outputTokens]] as const) {
+      if (n > 0) compter(`jetons_${nom}_${nature}`, n);
+    }
+  };
   // Rejeu : version distincte (un passage ordinaire du même message ne la remplace pas), ni état du fil, ni échecs, ni R4 ni
   // R11 f, ni envois ni tickets lus en base (SANS_ETAT_STOCKE) ; Futurlog, Shopify et maintenant restent ceux d'aujourd'hui
   // (docs/architecture.md §12).
@@ -676,6 +681,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         sources.classifierB({ objet: f.objet, texte, categorie: f.categorie }),
       ]);
       compter('appels_classifieur', 2);
+      // Jetons facturés par classifieur (A Haiku, B Sonnet) et par nature, échecs compris : coût exact (eval/classify-run.ts coutDesComptes).
+      for (const [nom, r] of [['A', rA], ['B', rB]] as const) compterJetons(nom, r.usage);
       for (const r of [rA, rB]) if (!r.ok && r.erreur.fatale) throw new ErreurArret(`classifieur_${r.erreur.motif}`);
       // Panne passagère : aucune décision, le fil sera relu au passage suivant (le curseur n'avance pas).
       if ((!rA.ok && rA.erreur.transitoire) || (!rB.ok && rB.erreur.transitoire)) return { type: 'ignore', compte: 'classification_reportee' };

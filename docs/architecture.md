@@ -322,7 +322,10 @@ l'écrit dans `routes_ombre` (`store/schema-ombre.ts`, hors de la version du rou
   versions antérieures sont listées en historique) : actions simulées vers un modèle, dont lues plus de 24 h après la décision, reste à
   observer (100, 300 pour `flux_1_A2`), débit sur 10 jours ou depuis le premier calcul de la version courante, durée restante. Tous les flux attendus sont listés, même à 0. Cibles
   abandonnées ; motifs de l'ombre ; feuille de revue avec version et délai de lecture compté depuis la réponse de l'équipe (ou la décision,
-  si plus ancienne) (verdict de Brow.X, non persisté).
+  si plus ancienne) (verdict de Brow.X, non persisté). Coût exact des classifieurs sur les passages d'ombre : chaque passage compte depuis
+  le 2026-11-13 les jetons de A (Haiku 5.5) et de B (Sonnet 5.5) par nature (`jetons_A_entree`, `_cache_ecriture`, `_cache_lecture`,
+  `_sortie`, échecs compris), valorisés par `coutDesComptes` (eval/classify-run.ts, tarifs officiels) ; les passages d'avant ne
+  portent que le total A+B (`tokens_entree`, `tokens_sortie`).
 
 Ne mesure pas : la divergence grave (jugement humain de Brow.X), l'état avant la réponse de l'équipe (Gmail, Futurlog et Shopify lus au
 moment du calcul : quelques minutes après le passage pour la chaîne, plus tard pour une retentative, l'arriéré ou le rattrapage), R4 et

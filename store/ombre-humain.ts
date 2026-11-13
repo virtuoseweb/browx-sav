@@ -6,7 +6,7 @@ import { and, asc, eq, gt, inArray, isNull, like, lt, not, or, sql } from 'drizz
 import type { Db, Observation } from './db.ts';
 import { requeteParametre } from './db.ts';
 import { configurationEnTexte, modelesEffectifs } from './modeles.ts';
-import { decisions, observationsColis } from './schema.ts';
+import { decisions, observationsColis, passages } from './schema.ts';
 import { essaisOmbre, routesOmbre } from './schema-ombre.ts';
 import { PREFIXES_EXECUTEUR, decisionDeLExecuteur } from './tableau.ts';
 
@@ -125,4 +125,10 @@ export function requeteAbandonsOmbre(db: Lecture) {
       sql`not exists (select 1 from ${routesOmbre} where ${routesOmbre.decisionId} = ${essaisOmbre.decisionId})`,
     ))
     .orderBy(asc(essaisOmbre.decisionId));
+}
+
+// Comptes des passages d'ombre (marqueur `ombre_humain`, réussis ou non : un échec a pu consommer des jetons), pour le coût exact de
+// scripts/mesure-ombre.ts. Lecture seule de `passages`.
+export function requeteComptesOmbre(db: Lecture) {
+  return db.select({ comptes: passages.comptes }).from(passages).where(sql`${passages.comptes} ? 'ombre_humain'`).orderBy(asc(passages.id));
 }

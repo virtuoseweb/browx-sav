@@ -361,6 +361,18 @@ describe('executerPassage', () => {
     client: { id: 'client', messages: [msg({ id: 'c1' })] },
   };
 
+  it('jetons comptés par classifieur et par nature, A et B distincts, échec compris (coût exact)', async () => {
+    const f = faux({ client: fils.client! });
+    const usageB = { inputTokens: 7, outputTokens: 9, cacheCreationTokens: 3, cacheReadTokens: 0 };
+    f.sources.classifierB = async () => ({ ok: false, modele: 'faux', usage: usageB, erreur: { motif: 'json_invalide', detail: 'x', transitoire: false, fatale: false } });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    const jetons = Object.fromEntries(Object.entries(bilan.comptes).filter(([k]) => k.startsWith('jetons_')));
+    assert.deepEqual(jetons, {
+      jetons_A_entree: 100, jetons_A_cache_lecture: 50, jetons_A_sortie: 20, jetons_B_entree: 7, jetons_B_cache_ecriture: 3, jetons_B_sortie: 9,
+    });
+    assert.equal(bilan.comptes.echec_classifieur_B_json_invalide, 1);
+  });
+
   it('exclusions, fil humain sans classifieur, décision enregistrée, journal sans donnée client', async () => {
     const f = faux(fils, { decide: { deja: 'd1' } });
     const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
@@ -385,6 +397,7 @@ describe('executerPassage', () => {
       {
         commandes_futurlog: 1, fils_listes: 6, fils_retenus: 6, appels_classifieur: 2, ecarte_rebond: 1, ecarte_reponse_automatique: 1,
         ecarte_propre_adresse: 1, deja_decide: 1, decisions: 2, route_exception: 2, aujourdhui_exception: 2, tokens_entree: 300, tokens_sortie: 40,
+        jetons_A_entree: 100, jetons_A_cache_lecture: 50, jetons_A_sortie: 20, jetons_B_entree: 100, jetons_B_cache_lecture: 50, jetons_B_sortie: 20,
       },
     );
     const journal = f.journal.join('\n');

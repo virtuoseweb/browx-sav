@@ -11,7 +11,8 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import { FLUX, ouvrir } from '../store/db.ts';
-import { ESSAIS_OMBRE_MAX, OMBRE_JOURS_CHAINE, requeteAbandonsOmbre, requeteRoutesOmbre } from '../store/ombre-humain.ts';
+import { coutDesComptes } from '../eval/classify-run.ts';
+import { ESSAIS_OMBRE_MAX, OMBRE_JOURS_CHAINE, requeteAbandonsOmbre, requeteComptesOmbre, requeteRoutesOmbre } from '../store/ombre-humain.ts';
 
 export const RACINE_DEPOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const JOUR_MS = 86_400_000;
@@ -38,6 +39,7 @@ export interface LigneMesure {
   versionOmbre: string;
   decideLe: Date;
   calculeLe: Date;
+  sansClassifieur?: boolean;
 }
 export interface Abandon {
   decisionId: number;
@@ -66,8 +68,29 @@ function joursOuvres(depuis: Date, maintenant: Date): number {
   return n;
 }
 
-export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, abandons: readonly Abandon[] = []): string {
+// Coût des classifieurs sur tous les passages d'ombre (comptes additionnés ; tarifs de eval/classify-run.ts PRICES). Seul le routeur appelle Claude
+// dans l'ombre : ni enquête, ni proposition, ni juge de modèles.
+export function sectionCout(comptesPassages: readonly (Record<string, number> | null)[], lignes: readonly LigneMesure[]): string[] {
+  const somme: Record<string, number> = {};
+  for (const c of comptesPassages) for (const [k, v] of Object.entries(c ?? {})) if (/^jetons_[AB]_/.test(k)) somme[k] = (somme[k] ?? 0) + v;
+  const cout = coutDesComptes(somme);
+  const sortie = ['## Coût Claude des classifieurs (tous les passages d\'ombre)', ''];
+  if (cout === null) return [...sortie, 'Non mesurable : aucun passage d\'ombre ne porte les jetons par classifieur.', ''];
+  const classes = lignes.filter((l) => l.sansClassifieur === false).length;
+  const j = (nom: string, nature: string): number => somme[`jetons_${nom}_${nature}`] ?? 0;
+  sortie.push('| Classifieur | Entrée | Écriture de cache | Lecture de cache | Sortie | Coût ($) |', '| --- | --- | --- | --- | --- | --- |');
+  for (const nom of ['A', 'B'] as const) {
+    sortie.push(`| ${nom} | ${j(nom, 'entree')} | ${j(nom, 'cache_ecriture')} | ${j(nom, 'cache_lecture')} | ${j(nom, 'sortie')} | ${cout[nom].toFixed(4)} |`);
+  }
+  sortie.push('', `Total ${cout.total.toFixed(4)} $ pour ${comptesPassages.length} passage(s) et ${lignes.length} ligne(s), dont ${classes} classée(s) par A et B : `
+    + `${classes === 0 ? 'non estimable' : `${(cout.total / classes).toFixed(5)} $`} par demande classée.`, '');
+  return sortie;
+}
+
+export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, abandons: readonly Abandon[] = [],
+  comptesPassages: readonly (Record<string, number> | null)[] = []): string {
   const sortie: string[] = ['# Route d\'ombre fil_humain : mesure', '', EN_TETE, ''];
+  sortie.push(...sectionCout(comptesPassages, lignes));
   const parEssais = abandons.filter((a) => a.essais >= ESSAIS_OMBRE_MAX).length;
   sortie.push(`Cibles perdues (tentées sans ligne d'ombre, hors mesure) : ${abandons.length}, dont ${parEssais} après ${ESSAIS_OMBRE_MAX} tentatives et `
     + `${abandons.length - parEssais} sorties de la fenêtre de ${OMBRE_JOURS_CHAINE} jours avant (rattrapage possible)`, '');
@@ -131,7 +154,8 @@ async function main(argv: string[]): Promise<number> {
   const base = ouvrir(url);
   try {
     const lignes = await requeteRoutesOmbre(base.db);
-    writeFileSync(chemin, rapportOmbre(lignes, new Date(), await requeteAbandonsOmbre(base.db)));
+    const comptes = (await requeteComptesOmbre(base.db)).map((p) => p.comptes);
+    writeFileSync(chemin, rapportOmbre(lignes, new Date(), await requeteAbandonsOmbre(base.db), comptes));
     console.log(`${lignes.length} ligne(s) lue(s), rapport écrit`);
     return 0;
   } finally {

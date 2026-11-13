@@ -7,13 +7,15 @@ import { dirname, join } from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import { classify } from '../core/classify.ts';
+import { MODELE_A, MODELE_B } from '../core/classifieurs.ts';
 import type { ClassifierClient, MeasuredClassification } from '../core/classify.ts';
 import type { ThreadRecord } from '../core/types.ts';
 
-// Dollars par million de tokens (prompts jusqu'à 100 k tokens). Écriture de cache : 1,25 x l'entrée ; lecture : 0,1 x.
-export const PRICES: Record<string, { input: number; output: number }> = {
-  'claude-haiku-5-5': { input: 0.1, output: 0.5 },
-  'claude-sonnet-5-5': { input: 2, output: 10 },
+// Dollars par million de tokens, page officielle des tarifs (relue le 2026-11-13) ; Haiku 5.5 au prix des prompts jusqu'à 100 000 tokens.
+// Écriture de cache 5 minutes : 1,25 x l'entrée. Lecture : 0,1 x pour Haiku 5.5, 0,05 x pour Sonnet 5.5.
+export const PRICES: Record<string, { input: number; output: number; cacheWrite: number; cacheRead: number }> = {
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
 };
 
 export const CONCURRENCY = 4;
@@ -41,11 +43,26 @@ export function costUsd(model: string, usage: Usage): number {
   if (!price) throw new Error(`Modèle sans prix connu : ${model}`);
   return (
     (usage.inputTokens * price.input +
-      usage.cacheCreationTokens * price.input * 1.25 +
-      usage.cacheReadTokens * price.input * 0.1 +
+      usage.cacheCreationTokens * price.cacheWrite +
+      usage.cacheReadTokens * price.cacheRead +
       usage.outputTokens * price.output) /
     1_000_000
   );
+}
+
+// Coût exact des classifieurs d'un ou plusieurs passages (comptes additionnés), en dollars ; null si aucune clé jetons_A_* ni jetons_B_*
+// (passage d'avant ce comptage, ou aucun appel).
+export function coutDesComptes(comptes: Readonly<Record<string, number>>): { A: number; B: number; total: number } | null {
+  const cout = (nom: 'A' | 'B', modele: string): number => costUsd(modele, {
+    inputTokens: comptes[`jetons_${nom}_entree`] ?? 0,
+    cacheCreationTokens: comptes[`jetons_${nom}_cache_ecriture`] ?? 0,
+    cacheReadTokens: comptes[`jetons_${nom}_cache_lecture`] ?? 0,
+    outputTokens: comptes[`jetons_${nom}_sortie`] ?? 0,
+  });
+  if (!Object.keys(comptes).some((k) => /^jetons_[AB]_/.test(k))) return null;
+  const A = cout('A', MODELE_A);
+  const B = cout('B', MODELE_B);
+  return { A, B, total: A + B };
 }
 
 export function readJsonl<T>(path: string): T[] {

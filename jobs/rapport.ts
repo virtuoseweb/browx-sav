@@ -97,9 +97,9 @@ export function comparerEquipe(repliques: string[], fichierModele: string | null
 
 // --- Coût ---
 
-// tokens_entree et tokens_sortie additionnent A et B, cache compris (lecture à 0,1 fois l'entrée, écriture à 1,25 fois) :
-// ni la répartition ni la part du cache ne sont stockées, le coût exact n'est pas calculable. Estimations : basse, tout au prix
-// de A, entrée au prix plein ; haute, tout au prix de B, entrée à 1,25 fois (eval/classify-run.ts PRICES).
+// tokens_entree et tokens_sortie additionnent A et B, cache compris : ni la répartition ni la part du cache n'y sont. Estimations :
+// basse, tout au prix de A, entrée au prix plein ; haute, tout au prix de B, entrée à 1,25 fois (eval/classify-run.ts PRICES).
+// Passages récents : coutDesComptes (eval/classify-run.ts) donne le coût exact à partir des clés jetons_A_* et jetons_B_*.
 export function coutBornes(entree: number, sortie: number): { bas: number; haut: number } {
   const prix = (m: string, facteur: number) => (entree * PRICES[m]!.input * facteur + sortie * PRICES[m]!.output) / 1_000_000;
   return { bas: prix(MODELE_A, 1), haut: prix(MODELE_B, 1.25) };
