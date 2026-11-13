@@ -69,14 +69,14 @@ Phase 6, état (lot L3, 2026-11-12) : page `/reglages` et lancement d'un passage
 - **Sens de sûreté, à trancher par Simon** (règle du lot, pas une décision écrite) : ce qui arrête (interrupteur actif, `envoi_actif` ou
   alertes coupés, mode `ombre`, disjoncteur ouvert, plafond baissé) est permis à toute adresse autorisée ; tout le reste, qui peut faire partir des
   envois (lever l'arrêt, `envoi_actif` = oui, alertes actives, mode `brouillon` ou `envoi`, même en baissant depuis `envoi`, fermer un disjoncteur,
-  monter le plafond), est réservé aux adresses de `ADRESSES_ADMIN`. Remplacer une valeur illisible en base (qui arrête déjà le moteur) est
+  monter le plafond), est réservé aux adresses de `ADRESSES_ADMIN`. Exceptions ouvertes à toute adresse autorisée (lot L15, 2026-11-13) : relancer un flux, lancer un passage, et prendre la main ou rendre au service sur un fil ou sur tout le dossier (journalisé, la prise de main annule les réponses automatiques programmées du fil, exception « réponse annulée, fil repris »). Remplacer une valeur illisible en base (qui arrête déjà le moteur) est
   aussi réservé, même vers une position d'arrêt, car la corriger peut lever cet arrêt global ; seule exception, l'interrupteur mis à oui.
   Toute modification demande une case de confirmation qui nomme l'effet ;
   fermer un disjoncteur demande en plus de déclarer vérifiés le jeu d'or à 0 erreur et les 20 actions en ombre de `docs/routage.md` §8.4
   (motif `verifications_8_4_declarees` au journal, comme `--accord-simon` de `jobs/disjoncteur.ts`). Rôle, confirmation et case sont revérifiés
   côté serveur dans chaque Server Action (session relue).
 - Lancer un passage (`application/lib/declencheur.ts`, seul module du dépôt qui appelle `actions/workflows`, garde racine
-  `application/lib/declencheur.test.ts`) : admin seulement, toujours le mode `courant` depuis le lot L7a (§6 : le mode en vigueur), corps
+  `application/lib/declencheur.test.ts`) : ouvert à toute adresse autorisée depuis le lot L15 (2026-11-13), toujours le mode `courant` depuis le lot L7a (§6 : le mode en vigueur), corps
   `{"ref":"main","inputs":{"mode":"courant","force":"true"}}`. Intention journalisée avant l'appel (`passage_lance`, motif `demande`), issue après : 204
   `accepte`, autre 4xx `refus_HTTP_n`, 5xx, délai (10 s) ou réseau `ambigu`, jamais relancé d'office. Sans `GITHUB_JETON_DECLENCHEUR` : bouton
   désactivé avec la raison.
@@ -218,7 +218,7 @@ historique.
     **« manuels seulement »** (mode `manuels` de `passage.yml`, `force` ; §6). Le module d'écriture unique (`jobs/actions.ts`, `traiterManuels`) envoie la ligne au début de tout passage non
     rejeu, quel que soit son mode, avec les contrôles d'un envoi automatique : brouillon relu (marqueur, To = la boîte, fil, empreinte du
     texte), fil relu (aucun message depuis celui auquel on répond : sinon annulé avec exception, l'équipe relit), destinataire relu et même
-    demandeur que le dossier, fenêtre d'envoi C2, plafond C14 partagé, `prevu` avant l'appel (C16), issue ambiguë jamais renvoyée. Une
+    demandeur que le dossier, sans fenêtre horaire (lot L15 : un message de dossier part au prochain passage, week-end et jours fériés compris), plafond C14 partagé, `prevu` avant l'appel (C16), issue ambiguë jamais renvoyée. Une
     seule ligne en attente par fil (index unique partiel). Le mode du passage, le mode du flux et le disjoncteur ne s'appliquent pas
     (décision humaine, hors flux) ; l'interrupteur d'arrêt et le réglage `envoi_manuel_actif` (absent = coupé, ouvrir : administration,
     couper : toute adresse autorisée) s'appliquent. Annulation depuis la page tant que la ligne est `planifie`. Le routeur ne décide pas
@@ -264,12 +264,15 @@ historique.
     si la ligne a vraiment changé (une ligne que l'équipe vient d'annuler ne laisse aucune alerte). Brouillon rangé hors du fil par Gmail : refusé
     tout de suite, brouillon supprimé. Réglage illisible : envoi manuel fermé, la page du dossier reste lisible. Texte : ZWJ et ZWNJ (émojis
     composés) acceptés, comme le décodeur de Gmail ; les autres caractères de contrôle ou de format sont refusés. Après l'envoi de la demande,
-    l'écran annonce l'heure de départ réelle (fenêtre d'envoi C2 et âge de 30 minutes du message de la cliente), pas « dans quelques minutes ».
+    l'écran annonce l'heure de départ réelle (prochain passage, sans fenêtre horaire, pour un message de dossier ; fenêtre d'envoi C2 pour une campagne ; âge de 30 minutes du message de la cliente), pas « dans quelques minutes ».
+    **Prise de main et rendu au service (lot L15, 2026-11-13)** : un membre de l'équipe prend la main sur un fil ou sur tout le dossier, et le rend au service. Ouvert à toute adresse autorisée, journalisé. Prendre la main annule dans sa transaction les envois automatiques `planifie` et `prevu` du fil (exception `envoi_annule_fil_repris`, « réponse annulée, fil repris », version `main-prise`) ; un envoi `ambigu` reste en place, son issue étant inconnue. Rendre au service est refusé si une réponse est en cours (automatique ou manuelle) ou si l'équipe a répondu dans Gmail, avec le motif affiché.
+    **Signature et coupures (lot L15)** : le formulaire « Répondre » est prérempli avec « Belle journée à vous, » puis « L’équipe Brow.X Professionnel », modifiable. Un message réduit à la signature est refusé. Un bouton désactivé affiche la raison de la coupure (arrêt, envoi manuel coupé, réglage illisible, fil bloqué, jeton absent) ; le champ reste toujours saisissable.
+    **Catégorie (lot L15)** : la catégorie est affichée sur chaque décision du dossier.
     **Péremption d'une ligne manuelle** (Simon, 2026-11-12) : 3 jours après sa création, comme les envois automatiques ; une ligne périmée est
     annulée avec exception (`envoi_perime`, `jobs/actions.ts`, `executerUnManuel`).
   - **Flux relancé à la demande pour un fil, fait (lot L7a, 2026-11-12, Simon : « tu tranches »)**. Usage : un dossier sorti en exception ou en
     ombre ; l'équipe a corrigé la cause (modèle, état, réglage) et veut que le service redécide ce fil. Bouton « Relancer le flux » de la page
-    dossier (fil choisi s'il y en a plusieurs), administration seulement (une re-décision peut faire partir un envoi), case de confirmation qui
+    dossier (fil choisi s'il y en a plusieurs), ouvert à toute adresse autorisée depuis le lot L15 (2026-11-13) ; une re-décision peut faire partir un envoi, et les contrôles d'envoi restent la dernière barrière, case de confirmation qui
     nomme l'effet. L'application contrôle d'abord (`application/lib/relance-fil.ts`) : identifiant du fil (16 caractères hexadécimaux), arrêt
     général, fil du dossier, puis **jamais deux réponses** (`jobs/relance-fil.ts`, règle commune avec le passage) : refus nommé si le fil a un
     envoi automatique `planifie`, `prevu` ou `ambigu` (`envoi_automatique_en_attente`), une ligne manuelle en attente (`message_manuel_en_attente`)
@@ -300,14 +303,14 @@ historique.
     page : avant = `reprise`, après = `<id>:<cibles sans issue>`, issue de l'appel GitHub en motif.
     Type **`message`** : texte écrit par l'équipe, jamais par l'IA, le même pour chaque cible. Une Server Action par cible, appelée en boucle
     par le navigateur avec une barre de progression : droits refaits, empreinte du texte comparée à celle de la campagne, cible prise de façon
-    atomique, puis exactement le chemin de l'envoi manuel (L6, mêmes contrôles et mêmes refus, `campagne_id` posé). Puis UN passage `manuels`.
+    atomique, puis exactement le chemin de l'envoi manuel (L6, mêmes contrôles et mêmes refus, `campagne_id` posé). Puis UN passage `manuels`. Les campagnes gardent la fenêtre d'envoi 10 h 30 - 17 h 30 et les jours ouvrés (lot L15, 2026-11-13) ; seul le message de dossier part sans fenêtre.
     Un refus passager (arrêt, envoi manuel coupé, Gmail indisponible) arrête la boucle et libère la cible. Reprise depuis la page de la
     campagne : texte ressaisi, vérifié contre l'empreinte ; une cible restée `en_cours` plus de 2 minutes est reprise ; une ligne manuelle déjà
     écrite pour la cible n'est jamais doublée. La fin (`terminee`, puis le passage `manuels`) est refusée (`cibles_restantes`) tant qu'une
     cible est à traiter ou en cours : une cible prise par un onglet fermé n'est jamais abandonnée sous une campagne close. Type **`relance`** : le passage `campagne` (§6) redécide le fil de chaque cible dans le mode en
     vigueur, avec les contrôles de la relance d'un fil ; une issue par cible. Une cible reste sans issue si la lecture Gmail échoue de façon
     passagère, si le lancement est incertain ou refusé, sans jeton, ou si le verrou n'est pas obtenu : la campagne reste en cours et la page
-    de la campagne offre « Relancer le passage » (admin, journalisé). **Jamais deux réponses** : les contrôles L6 et L7a s'appliquent à
+    de la campagne offre « Relancer le passage » (journalisé, ouvert à toute adresse autorisée depuis le lot L15). **Jamais deux réponses** : les contrôles L6 et L7a s'appliquent à
     chaque cible au moment de l'envoi ou du passage, pas seulement à l'aperçu.
   - **Reste à faire** : pièces jointes dans un message manuel ; texte chiffré. **À trancher par Simon** : lancement d'un passage `manuels` par une
     adresse non administratrice (le lot le permet, journalisé `envoi_manuel` dans `journal_reglages`).

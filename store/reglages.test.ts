@@ -245,9 +245,12 @@ describe('rôle (ADRESSES_ADMIN)', () => {
 });
 
 describe('passage lancé : journal', () => {
-  it('admin seulement, le seul mode courant (lot L7a : jamais ombre, brouillon, envoi, planifie, manuels ni fil), avant toute base', async () => {
+  it('ouvert à l\'équipe (lot L15), le seul mode courant (lot L7a : jamais ombre, brouillon, envoi, planifie, manuels ni fil), avant toute base', async () => {
     assert.deepEqual([...MODES_LANCEMENT], ['courant']);
-    await assert.rejects(journaliserLancement(sansBase, { auteur: 'equipe@exemple.test', role: 'equipe', mode: 'courant' }), refus('reserve_admin'));
+    const lignes: Record<string, unknown>[] = [];
+    const fausse = { insert: () => ({ values: (v: Record<string, unknown>) => { lignes.push(v); return { returning: async () => [{ id: 3 }] }; } }) } as unknown as Db;
+    assert.equal(await journaliserLancement(fausse, { auteur: 'equipe@exemple.test', role: 'equipe', mode: 'courant' }), 3);
+    assert.equal(lignes[0]!.apres, 'courant');
     for (const mode of ['ombre', 'brouillon', 'envoi', 'planifie', 'manuels', 'fil']) {
       await assert.rejects(journaliserLancement(sansBase, { auteur: 'admin@exemple.test', role: 'admin', mode }), refus('valeur_invalide'), mode);
     }
@@ -264,9 +267,8 @@ describe('passage lancé : journal', () => {
     assert.deepEqual([lignes[0]!.auteur, lignes[0]!.avant, lignes[0]!.apres, lignes[0]!.motif], ['membre@exemple.test', 'envoi_manuel', 'manuels', 'demande']);
   });
 
-  it('lot L7a, relance d\'un fil : admin seulement, fil de 16 caractères hexadécimaux, avant toute base ; journal avant = empreinte du fil (jamais l\'id ni une adresse), après = fil', async () => {
+  it('lot L7a, relance d\'un fil (ouverte à l\'équipe, lot L15) : fil de 16 caractères hexadécimaux, avant toute base ; journal avant = empreinte du fil (jamais l\'id ni une adresse), après = fil', async () => {
     const ID = '18c2a3b4d5e6f708';
-    await assert.rejects(journaliserRelanceFil(sansBase, { auteur: 'equipe@exemple.test', role: 'equipe', filId: ID }), refus('reserve_admin'));
     for (const filId of ['', '18C2A3B4D5E6F708', '18c2a3b4d5e6f70', `${ID}0`, 'cliente@exemple.test']) {
       await assert.rejects(journaliserRelanceFil(sansBase, { auteur: 'admin@exemple.test', role: 'admin', filId }), refus('valeur_invalide'), filId);
     }
@@ -276,6 +278,7 @@ describe('passage lancé : journal', () => {
     assert.deepEqual(lignes, [{ auteur: 'admin@exemple.test', cle: CLE_RELANCE_FIL, avant: empreinteFil(ID), apres: 'fil', motif: 'demande' }]);
     assert.match(String(lignes[0]!.avant), /^[0-9a-f]{16}$/);
     assert.notEqual(lignes[0]!.avant, ID);
+    assert.equal(await journaliserRelanceFil(fausse, { auteur: 'equipe@exemple.test', role: 'equipe', filId: ID }), 9); // équipe : permis
   });
 
   it('lot L7a, levée d\'un envoi manuel incertain : admin seulement, vérification déclarée exigée, refus avant toute base', async () => {

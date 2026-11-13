@@ -1,5 +1,5 @@
 'use server';
-// Server Actions du lot L7a (docs/application.md §3), réservées à l'administration, session relue côté serveur :
+// Server Actions du lot L7a (docs/application.md §3), session relue côté serveur : « Relancer le flux » ouvert à l'équipe (lot L15), levées réservées à l'administration :
 // - « Relancer le flux » : contrôles (lib/relance-fil.ts), intention journalisée (`relance_fil`), puis passage `fil` lancé par lib/declencheur.ts ;
 //   l'issue de l'appel GitHub est notée sur la même ligne de journal. Le passage refait les contrôles avant de décider.
 // - « Lever le blocage » : un envoi manuel `ambigu` devient `annule` après vérification déclarée dans Gmail, journalisé (`envoi_manuel_leve`) ;

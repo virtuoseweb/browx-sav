@@ -79,6 +79,7 @@ export function requeteManuelsPlanifies(db: Pick<Db, 'select'>) {
   return db.select({
     id: envoisManuels.id, filId: envoisManuels.filId, messageGmail: envoisManuels.messageGmail, demandeurHache: envoisManuels.demandeurHache,
     brouillonId: envoisManuels.brouillonId, empreinte: envoisManuels.empreinte, messageId: envoisManuels.messageId, creeLe: envoisManuels.creeLe,
+    campagneId: envoisManuels.campagneId, // lot L15 : une ligne de campagne garde la fenêtre d'envoi, un message de dossier part dès que possible
     // Revue L7a : une autre ligne `ambigu` du même fil (paire créée avant L7a) : la ligne est annulée par executerUnManuel, jamais envoyée.
     filAmbigu: sqlBrut<boolean>`exists (select 1 from "envois_manuels" as "m_ambigu" where "m_ambigu"."fil_id" = "envois_manuels"."fil_id" and "m_ambigu"."statut" = 'ambigu')`.mapWith(Boolean),
   }).from(envoisManuels).where(eq(envoisManuels.statut, 'planifie')).orderBy(asc(envoisManuels.creeLe), asc(envoisManuels.id));

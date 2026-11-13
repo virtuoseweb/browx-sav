@@ -5,6 +5,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { creer, terminer, traiterCible } from './commandes-campagne.ts';
+import { TEXTE_PREREMPLI } from '../../../lib/libelles.ts';
 import { Issues } from './issues.tsx';
 
 interface Progression { faites: number; total: number; issues: Record<string, number>; arret: string | null; fin: string | null }
@@ -63,7 +64,7 @@ export function FormulaireCampagne({ criteres, nombre, raison, envoiManuelActif 
   criteres: Record<string, string>; nombre: number; raison: string | null; envoiManuelActif: boolean;
 }) {
   const [type, setType] = useState<'message' | 'relance'>('message');
-  const [texte, setTexte] = useState('');
+  const [texte, setTexte] = useState(TEXTE_PREREMPLI); // lot L15 : formule de fin préremplie, modifiable
   const [enCours, setEnCours] = useState(false);
   const [refus, setRefus] = useState<string | null>(null);
   const [relance, setRelance] = useState<{ id: number; lancement: string } | null>(null);

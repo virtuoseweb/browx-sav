@@ -10,7 +10,7 @@ import { EnTete, EtatVide, Marqueur, Section, Vide, dateParis } from '../../../l
 import { MODE_PASSAGE, libelleFlux } from '../../../lib/libelles.ts';
 import type { Famille } from '../../../lib/affichage.tsx';
 import { FLUX } from '../../../../store/db.ts';
-import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal, roleDe } from '../../../../store/reglages.ts';
+import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal, roleDe } from '../../../../store/reglages.ts';
 import { libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODES_PASSAGE } from '../../../../store/schema.ts';
@@ -41,7 +41,7 @@ const LIBELLES: Record<string, string> = {
   interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
   alertes_actives: 'Alertes par e-mail', alertes_destinataires: 'Destinataires des alertes', mode_cron: 'Mode du passage planifié',
   plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé', [CLE_RELANCE_FIL]: 'Flux relancé pour un fil',
-  [CLE_LEVEE_MANUEL]: 'Levée d\'une issue incertaine', [CLE_CAMPAGNE_JOURNAL]: 'Campagne',
+  [CLE_LEVEE_MANUEL]: 'Levée d\'une issue incertaine', [CLE_MAIN_PRISE]: 'Prise de main', [CLE_MAIN_RENDUE]: 'Retour au service', [CLE_CAMPAGNE_JOURNAL]: 'Campagne',
 };
 // « le Flux 1 », « le flux Précision » : un flux nommé par son numéro garde sa majuscule, Précision se lit avec « flux ».
 const leFlux = (f: string): string => (/^flux_\d+$/.test(f) ? `le ${libelleFlux(f)}` : `le flux ${libelleFlux(f)}`);
@@ -73,7 +73,7 @@ function Confirmer({ effet }: { effet: string }) {
 function Bascule({ cle, valeur, bouton, effet, arret, reserve, role, children }: {
   cle: string; valeur: string; bouton: string; effet: string; arret: boolean; reserve: boolean; role: Role; children?: ReactNode;
 }) {
-  if (reserve && role !== 'admin') return <p className="secondaire marge-nulle rg-reserve">{bouton} : réservé aux adresses d&apos;administration.</p>;
+  if (reserve && role !== 'admin') return <p className="secondaire marge-nulle rg-reserve" data-reserve={cle} title="Réservé aux adresses d'administration (ADRESSES_ADMIN)">{bouton} : réservé aux adresses d&apos;administration (ce changement peut faire partir des envois).</p>;
   return (
     <form action={changer} className="rg-form" data-cle={cle} data-valeur={valeur}>
       <input type="hidden" name="cle" value={cle} />
@@ -290,9 +290,9 @@ function PassagePlanifie({ r, role }: { r: ReglageAffiche; role: Role }) {
 
 // Lot L7a : un seul choix, le passage dans le mode en vigueur (mode_cron en base, comme le planifié), lancé tout de suite et non planifié. Le mode
 // affiché est relu en base ; illisible, le passage s'arrêterait sans rien décider (le moteur refuse une valeur inconnue).
-function Lancement({ role, modeCron }: { role: Role; modeCron: string | null }) {
+function Lancement({ modeCron }: { modeCron: string | null }) {
   const jeton = jetonDeclencheur(process.env) !== null;
-  const raison = role !== 'admin' ? 'Réservé aux adresses d\'administration.' : !jeton ? 'Indisponible : le serveur n\'a pas de jeton de déclenchement.' : null;
+  const raison = !jeton ? 'Indisponible : le serveur n\'a pas de jeton de déclenchement.' : null; // lot L15 : ouvert à l'équipe
   return (
     <form action={lancer} className="carte rg-form" data-lancement={raison === null ? 'actif' : 'desactive'}>
       <p className="secondaire marge-nulle">
@@ -367,14 +367,14 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
         titre="Réglages"
         phrase={<>
           Chaque changement est relu par le moteur et journalisé. Rôle : <span className="fort" data-role={role}>{role === 'admin' ? 'administration' : 'équipe'}</span>
-          {role !== 'admin' && <> : vous pouvez arrêter (interrupteur, envoi, alertes, mode ombre, disjoncteur ouvert, plafond plus bas), pas relancer.</>}
+          {role !== 'admin' && <> : vous pouvez arrêter (interrupteur, envoi, alertes, mode ombre, disjoncteur ouvert, plafond plus bas), lancer un passage, relancer un fil et prendre la main ; lever l&apos;arrêt, activer l&apos;envoi et ouvrir un mode restent à l&apos;administration.</>}
         </>}
       />
       <Message q={q} />
       <Section titre="Service" id="titre-service"><Interrupteurs r={r} role={role} /></Section>
       <Section titre="Passage planifié" id="titre-planifie"><PassagePlanifie r={r.mode_cron!} role={role} /></Section>
       <Section titre="Flux" id="titre-flux"><Flux r={r} role={role} /></Section>
-      <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement role={role} modeCron={modeCron} /></Section>
+      <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement modeCron={modeCron} /></Section>
       <Section titre="Journal" id="titre-journal"><Journal /></Section>
     </>
   );

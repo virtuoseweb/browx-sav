@@ -475,3 +475,8 @@ const RFM_SHOPIFY: Record<string, string> = {
 export const libelleRfm = (code: string): string => (Object.hasOwn(RFM_SHOPIFY, code) ? RFM_SHOPIFY[code]! : code);
 const PALIER_SHOPIFY: Record<string, string> = { HIGH: 'dépense prévue élevée', MEDIUM: 'dépense prévue moyenne', LOW: 'dépense prévue faible' };
 export const libellePalier = (code: string): string => (Object.hasOwn(PALIER_SHOPIFY, code) ? PALIER_SHOPIFY[code]! : code);
+
+// Lot L15 (Simon, 2026-11-13) : formule de fin du message de l'équipe (dossier et campagne), préremplie et modifiable ; si l'équipe l'efface, rien
+// n'est ajouté. Mêmes mots que les modèles de templates/ (apostrophe typographique, sans émoji). Un message réduit à cette formule est refusé.
+export const SIGNATURE_EQUIPE = 'Belle journée à vous,\nL’équipe Brow.X Professionnel';
+export const TEXTE_PREREMPLI = `\n\n${SIGNATURE_EQUIPE}`;

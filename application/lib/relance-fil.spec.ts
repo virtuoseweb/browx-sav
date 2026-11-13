@@ -53,6 +53,14 @@ function depot(o: { arret?: boolean | 'illisible'; blocages?: Partial<BlocagesRe
 const q: DemandeRelance = { role: 'admin', confirme: true, dossierId: 7, filId: ID };
 
 describe('controlerRelance', () => {
+  it('lot L15 : relance ouverte à l\'équipe (même résultat que l\'administration) ; les blocages valent pour les deux', async () => {
+    for (const role of ['equipe', 'admin'] as const) {
+      simule(filGmail());
+      assert.deepEqual(await controlerRelance(depot(), outilsEnvoiManuelReels(ENV), { ...q, role }), { ok: true }, role);
+      const r = await controlerRelance(depot({ blocages: { autos: ['planifie'] } }), outilsEnvoiManuelReels(ENV), { ...q, role });
+      assert.deepEqual(r, { ok: false, code: 'envoi_automatique_en_attente', detail: null }, role);
+    }
+  });
   it('fil relançable : ok, après lecture des blocages en base et du fil dans Gmail (lecture seule)', async () => {
     simule(filGmail());
     const d = depot();
@@ -69,7 +77,6 @@ describe('controlerRelance', () => {
       if (!issue.ok) assert.equal(issue.code, code);
       if (!gmail) assert.equal(appels.length, 0);
     });
-  refus('équipe (non admin)', {}, 'reserve_admin', { role: 'equipe' });
   refus('case non cochée', {}, 'confirmation_requise', { confirme: false });
   refus('identifiant invalide', {}, 'fil_invalide', { filId: 'cliente@exemple.test' });
   refus('arrêt général', { arret: true }, 'arret_actif');

@@ -44,7 +44,7 @@
 // invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
 import { fichierMessage, lirePiece, rendreMessageDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { Rendu, SourceModeles } from '../core/modeles.ts';
-import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
+import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import { hmac } from '../core/hachage.ts';
 import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
@@ -64,7 +64,7 @@ import { destinataireDe } from '../connectors/gmail-adresses.ts';
 import {
   erreurCourte, fluxDeDecision, hacherDemandeur, lirePlafondEnvois, reglagesAvantEcriture, requeteAnnulerEnvoi, requeteEnvoisAReconcilier,
   requeteEnvoisDus, requeteDecisionsSansLigne, requeteIssueEnvoi, requeteIssueTicket, requeteMarquerPrevu, requetePlanifierEnvoi, requeteRendrePlanifie, requeteReporterEnvoi, requeteReserverTicket, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail,
-  enregistrerDecision, ecrireDecision, envoisDuFil, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
+  enregistrerDecision, ecrireDecision, envoisDuFil, etatDuFil, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
 import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
@@ -150,6 +150,9 @@ export interface DepotEcriture {
   // Lot L12, lot L14 : faits des fils frères de la ligne (store/relance-fil.ts, faitsFreresDeLEnvoi : ids, réponses en cours, réponse partie après
   // `depuis`, date du message de la cliente) ; la règle est motifFreres. null : ligne inconnue. Toujours posé par depotReel ; absent : aucun frère.
   faitsFreres?(id: number, depuis: Date): Promise<FaitsFreres | null>;
+  // Lot L15 : état du fil relu EN BASE juste avant un ticket ou un envoi automatique (l'équipe a pu prendre la main depuis l'application, sans écrire
+  // dans Gmail) ; `HUMAIN` annule avec l'exception `envoi_annule_fil_repris`. null : fil inconnu. Toujours posé par depotReel ; absent : non lu.
+  etatFil?(filId: string): Promise<string | null>;
   marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string): Promise<boolean>; // modeleEmpreinte : contenu du modèle rendu
   rendrePlanifie(id: number): Promise<void>; // refus certain de Google avant tout envoi : `prevu` redevient `planifie`, sans report
   annuler(id: number, detail: string): Promise<void>;
@@ -186,6 +189,7 @@ export interface LigneManuelle {
   empreinte: string; // HMAC à clé du texte sans la ligne marqueur
   messageId: string; // Message-ID choisi par nous, avant l'appel (C16)
   creeLe: Date;
+  campagneId?: number | null; // lot L15 : ligne d'une campagne (envoi groupé) : garde la fenêtre et les jours ouvrés ; null ou absent : message de dossier
   filAmbigu?: boolean; // revue L7a : le fil a une autre ligne `ambigu` (ligne planifiée avant L7a) : annulée, jamais envoyée
 }
 
@@ -382,6 +386,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       await ticketSansEmail(c, 'envoi_non_planifie_demandeur', { motif: 'demandeur_non_verifie' });
       return;
     }
+    // Lot L15 : l'équipe a pris la main depuis l'application entre la décision et sa planification : ni ticket ni e-mail, exception nommée.
+    if ((await o.depot.etatFil?.(c.filId)) === 'HUMAIN') {
+      compter('envoi_annule_fil_repris');
+      await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_annule_fil_repris', demandeurHache: c.demandeurHache });
+      return;
+    }
     const ticket = s.actions.includes('F1') ? await ouvrirTicketF1(c, flux) : null;
     if (s.actions.includes('F1') && ticket === null) return;
     let id: number | null;
@@ -546,6 +556,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (!r.envoiActif) return reporter('envoi_inactif');
     if (r.modeFlux !== 'envoi') return reporter('mode_flux');
     if (r.disjoncteurOuvert) return reporter('disjoncteur');
+    // Lot L15 : état du fil relu en base, avant la fenêtre : l'équipe a pu prendre la main depuis l'application (rien dans Gmail), la ligne hors
+    // fenêtre ne doit pas attendre. Annulation avec exception `envoi_annule_fil_repris`, jamais en silence (sur une ligne F1, exceptionLigne la dit
+    // « ticket ouvert, e-mail à faire », urgente).
+    if ((await o.depot.etatFil?.(l.filId)) === 'HUMAIN') return annuler('fil_repris');
     const maintenant = o.outils.horloge();
     // T1 : jamais après 16 h 30, ni un autre jour que sa décision (l'enlèvement est passé : « aujourd'hui » serait faux).
     if (code === 'T1' && (!memeJourParis(maintenant, l.auPlusTot) || minutesDansLaJournee(maintenant) > ENLEVEMENT_AU_PLUS_TARD_MIN)) return annuler('t1_apres_enlevement');
@@ -694,8 +708,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail);
     if (!c.ok) return annuler(c.raison);
-    // Fenêtre d'envoi (C2) à l'instant même : hors fenêtre, la ligne attend (sans compteur de report, comme A0).
-    if (!envoiPermis(o.outils.horloge(), new Date(c.message.date), false)) return void compter('manuel_report_fenetre');
+    // Lot L15 (Simon, 2026-11-13) : le message qu'un membre de l'équipe écrit depuis un dossier part dès que possible, sans fenêtre d'envoi ni âge
+    // minimal (core/route/calendrier.ts, prochainEnvoiManuel). Une CAMPAGNE (envoi groupé, ligne avec campagne_id) garde la fenêtre (C2), comme
+    // avant, sans compteur de report (A0) ; l'envoi automatique garde les siens.
+    const maintenantManuel = o.outils.horloge();
+    const partiraLe = l.campagneId == null ? prochainEnvoiManuel(maintenantManuel) : null;
+    if (partiraLe === null ? !envoiPermis(maintenantManuel, new Date(c.message.date), false) : partiraLe.getTime() > maintenantManuel.getTime()) return void compter('manuel_report_fenetre');
     // Juste avant l'appel : réglages relus, puis l'intention (C16) AVANT messages.send.
     if (!(await ouvert())) return;
     // Lot L12, L14 : jamais deux réponses au niveau du dossier (principe en tête de store/relance-fil.ts ; garde `manuel_passage`). Le geste humain
@@ -863,6 +881,9 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       return lignes.some((r) => r.statut !== 'ambigu') ? true : lignes.length > 0 ? 'ambigu' : false;
     },
     faitsFreres: (id, depuis) => faitsFreresDeLEnvoi(db, id, depuis),
+    async etatFil(filId) {
+      return (await etatDuFil(db, filId))?.etat ?? null;
+    },
     async marquerPrevu(id, empreinte, modeleEmpreinte) {
       return (await requeteMarquerPrevu(db, id, empreinte, modeleEmpreinte)).length > 0;
     },

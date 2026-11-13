@@ -8,13 +8,17 @@
 // au rôle admin (ADRESSES_ADMIN). Fermer un disjoncteur exige en plus la case « jeu d'or et 20 actions en ombre vérifiés » (docs/routage.md
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
 import { createHash } from 'node:crypto';
-import { desc, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   CLE_ALERTES_DESTINATAIRES, FLUX, envoiManuelDeValeur, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
   requeteEcrireParametre, requeteLeverEnvoiAmbigu, requeteParametre,
 } from './db.ts';
 import type { Db, NouvelleAlerte } from './db.ts';
-import { journalReglages, parametres } from './schema.ts';
+import { dossiersFils, envois, fils, journalReglages, parametres } from './schema.ts';
+import { exceptionHorsRouteur } from '../jobs/entree.ts';
+import { ecrireDecision } from './db.ts';
+import type { EtatFil } from '../core/route/types.ts';
+import { lireBlocagesRelance } from './relance-fil.ts';
 import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
 
 export type Role = 'equipe' | 'admin';
@@ -193,9 +197,10 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
 export type IssueLancement = 'accepte' | 'ambigu' | `refus_${string}`;
 const ISSUE_LANCEMENT = /^(?:accepte|ambigu|refus_[A-Za-z0-9_]{1,40})$/;
 
+// Lot L15 (Simon, 2026-11-13) : lancer un passage est ouvert à toute l'équipe connectée (le rôle est vérifié par la session) ; le mode lancé reste celui
+// en vigueur (mode_cron), que seule l'administration peut ouvrir.
 export async function journaliserLancement(db: Db, d: { auteur: string; role: Role; mode: string }): Promise<number> {
   const auteur = exigerAuteur(d.auteur);
-  if (d.role !== 'admin') throw new RefusReglage('reserve_admin');
   if (!(MODES_LANCEMENT as readonly string[]).includes(d.mode)) throw new RefusReglage('valeur_invalide');
   const [l] = await db.insert(journalReglages).values({ auteur, cle: CLE_LANCEMENT, avant: null, apres: d.mode, motif: 'demande' })
     .returning({ id: journalReglages.id });
@@ -213,7 +218,7 @@ export async function journaliserLancementManuel(db: Db, d: { auteur: string }):
   return l!.id;
 }
 
-// --- Relance du flux pour un fil et levée d'un envoi manuel incertain (lot L7a, docs/application.md §3) : admin seulement ---
+// --- Relance du flux pour un fil (lot L15 : équipe) et levée d'un envoi incertain (lot L7a : admin seulement), docs/application.md §3 ---
 
 // Clés de journal (jamais des réglages). `relance_fil` : avant = empreinte du fil (sha256 tronqué à 16, la même que les journaux du passage,
 // eval/extract.ts hacherId : jamais une adresse), après = `fil`, motif = issue de l'appel GitHub. `envoi_manuel_leve` : avant = `ambigu`,
@@ -221,15 +226,18 @@ export async function journaliserLancementManuel(db: Db, d: { auteur: string }):
 export const CLE_RELANCE_FIL = 'relance_fil';
 export const CLE_LEVEE_MANUEL = 'envoi_manuel_leve';
 export const CLE_LEVEE_ENVOI = 'envoi_automatique_leve'; // lot L14 : levée d'un envoi automatique `ambigu`
+// Lot L15 : prise de main et retour au service d'un fil (journal : avant = état avant, après = état après, motif = `fil <empreinte>`).
+export const CLE_MAIN_PRISE = 'main_prise';
+export const CLE_MAIN_RENDUE = 'main_rendue';
 // Lot L9 : création d'une campagne SAV (store/campagnes.ts, CLE_CAMPAGNE) ; l'issue du lancement du passage `campagne` se pose sur cette ligne.
 export const CLE_CAMPAGNE_JOURNAL = 'campagne';
 export const empreinteFil = (filId: string): string => createHash('sha256').update(filId).digest('hex').slice(0, 16);
 const FIL_GMAIL = /^[0-9a-f]{16}$/; // même règle que jobs/relance-fil.ts (FIL_GMAIL) ; ce magasin n'importe aucun job
 
 // Intention journalisée avant l'appel (comme journaliserLancement) ; l'issue est posée par noterIssueLancement sur la même ligne.
+// Lot L15 : relancer un fil est ouvert à l'équipe (mêmes contrôles « jamais deux réponses », refaits par le passage).
 export async function journaliserRelanceFil(db: Db, d: { auteur: string; role: Role; filId: string }): Promise<number> {
   const auteur = exigerAuteur(d.auteur);
-  if (d.role !== 'admin') throw new RefusReglage('reserve_admin');
   if (!FIL_GMAIL.test(d.filId)) throw new RefusReglage('valeur_invalide');
   const [l] = await db.insert(journalReglages).values({ auteur, cle: CLE_RELANCE_FIL, avant: empreinteFil(d.filId), apres: 'fil', motif: 'demande' })
     .returning({ id: journalReglages.id });
@@ -262,6 +270,103 @@ export async function leverBlocageEnvoi(db: Db, d: { auteur: string; role: Role;
     await tx.insert(journalReglages).values({ auteur, cle: CLE_LEVEE_ENVOI, avant: 'ambigu', apres: 'annule', motif: `envoi ${l.id}` });
     return 'leve';
   });
+}
+
+// --- Prendre la main, rendre au service (lot L15, docs/application.md §3) : ouvert à l'équipe (ce qui arrête le service) ---
+
+export type CodeRefusMain = 'fil_invalide' | 'fil_hors_dossier' | 'fil_inconnu' | 'auteur_invalide' | 'pas_prise_par_equipe' | 'reponse_en_cours';
+export type IssueMain = 'pris' | 'deja_pris' | 'rendu' | 'deja_au_service';
+const motifFil = (filId: string): string => `fil ${empreinteFil(filId)}`;
+
+async function filDuDossier(tx: Pick<Db, 'select'>, filId: string, dossierId: number): Promise<boolean> {
+  const l = await tx.select({ f: dossiersFils.filId }).from(dossiersFils).where(and(eq(dossiersFils.dossierId, dossierId), eq(dossiersFils.filId, filId)));
+  return l.length > 0;
+}
+
+// L'équipe prend la main : l'état du fil devient HUMAIN (seule `etat` et `maj_le` changent : jamais le dernier message ni le historyId, sinon le fil
+// serait redécidé). Le service n'y agit plus : ses nouveaux messages sortent en exception `fil_humain`, ses envois automatiques non partis sont annulés
+// (jobs/actions.ts). État avant et après journalisés dans la même transaction, jamais un texte client.
+export async function prendreLaMain(db: Db, d: { auteur: string; filId: string; dossierId: number }): Promise<IssueMain> {
+  const auteur = exigerAuteur(d.auteur);
+  if (!FIL_GMAIL.test(d.filId)) throw new RefusMain('fil_invalide');
+  return db.transaction(async (tx) => {
+    if (!(await filDuDossier(tx, d.filId, d.dossierId))) throw new RefusMain('fil_hors_dossier');
+    const [l] = await tx.select({ etat: fils.etat }).from(fils).where(eq(fils.id, d.filId)).for('update');
+    if (l === undefined) throw new RefusMain('fil_inconnu');
+    if (l.etat === 'HUMAIN') return 'deja_pris';
+    await tx.update(fils).set({ etat: 'HUMAIN', majLe: sql`now()` }).where(eq(fils.id, d.filId));
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_MAIN_PRISE, avant: l.etat, apres: 'HUMAIN', motif: motifFil(d.filId) });
+    await annulerEnvoisDuFil(tx, d.filId);
+    return 'pris';
+  });
+}
+
+export const VERSION_MAIN_PRISE = 'main-prise';
+
+// Prise de main : les envois automatiques du fil encore `planifie` ou `prevu` (aucun appel Gmail en cours : `prevu` est posé juste avant l'appel, et
+// la ligne du fil est verrouillée ici) sont annulés dans la même transaction, chacun avec son exception `envoi_annule_fil_repris` : sans cela,
+// une ligne hors fenêtre bloquerait le message de l'équipe (`reponse_automatique_en_attente`) et le retour au service (`reponse_en_cours`). Une ligne
+// `ambigu` (peut-être partie) reste : la levée est celle de l'administrateur.
+async function annulerEnvoisDuFil(tx: Pick<Db, 'select' | 'update' | 'insert'>, filId: string): Promise<void> {
+  const lignes = await tx.update(envois).set({ statut: 'annule', detail: 'fil_repris' })
+    .where(and(eq(envois.filId, filId), inArray(envois.statut, ['planifie', 'prevu'])))
+    .returning({ passageId: envois.passageId, messageId: envois.messageId });
+  for (const e of lignes) {
+    await ecrireDecision(tx, {
+      passageId: e.passageId, filId, messageGmail: `envoi:${e.messageId}`, versionRouteur: VERSION_MAIN_PRISE,
+      sortie: exceptionHorsRouteur('envoi_annule_fil_repris', '§6'), A: null, B: null, tokens: null, demandeurHache: null, numerosExtraits: [],
+    });
+  }
+}
+
+// Dernière ligne de journal de prise ou de retour pour ce fil : `main_prise` = l'équipe tient le fil depuis l'application.
+async function dernierGeste(tx: Pick<Db, 'select'>, filId: string) {
+  const [g] = await tx.select({ cle: journalReglages.cle, avant: journalReglages.avant }).from(journalReglages)
+    .where(and(inArray(journalReglages.cle, [CLE_MAIN_PRISE, CLE_MAIN_RENDUE]), eq(journalReglages.motif, motifFil(filId)))).orderBy(desc(journalReglages.id)).limit(1);
+  return g ?? null;
+}
+
+// Rendre au service : repose l'état d'avant la prise (journal). Refusé si le fil n'a pas été pris depuis l'application (l'équipe a écrit dans Gmail :
+// le passage le reposerait HUMAIN), ou si une réponse est en cours (envoi automatique, message de l'équipe, ticket Futurlog : mêmes blocages que la
+// relance, store/relance-fil.ts, lireBlocagesRelance : la liste de motifRefusRelance de jobs/relance-fil.ts, sans la réponse déjà partie).
+export async function rendreAuService(db: Db, d: { auteur: string; filId: string; dossierId: number }): Promise<IssueMain> {
+  const auteur = exigerAuteur(d.auteur);
+  if (!FIL_GMAIL.test(d.filId)) throw new RefusMain('fil_invalide');
+  return db.transaction(async (tx) => {
+    if (!(await filDuDossier(tx, d.filId, d.dossierId))) throw new RefusMain('fil_hors_dossier');
+    const [l] = await tx.select({ etat: fils.etat }).from(fils).where(eq(fils.id, d.filId)).for('update');
+    if (l === undefined) throw new RefusMain('fil_inconnu');
+    if (l.etat !== 'HUMAIN') return 'deja_au_service';
+    const g = await dernierGeste(tx, d.filId);
+    if (g === null || g.cle !== CLE_MAIN_PRISE) throw new RefusMain('pas_prise_par_equipe');
+    const b = await lireBlocagesRelance(tx, d.filId, d.dossierId);
+    if (b.autos.length > 0 || b.manuels.length > 0 || b.ticketsF1.length > 0 || b.autreFil === true) throw new RefusMain('reponse_en_cours');
+    const avant: EtatFil = g.avant === null || g.avant === 'HUMAIN' ? 'NOUVEAU' : (g.avant as EtatFil);
+    await tx.update(fils).set({ etat: avant, majLe: sql`now()` }).where(and(eq(fils.id, d.filId), eq(fils.etat, 'HUMAIN')));
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_MAIN_RENDUE, avant: 'HUMAIN', apres: avant, motif: motifFil(d.filId) });
+    return 'rendu';
+  });
+}
+
+export class RefusMain extends Error {
+  code: CodeRefusMain;
+  constructor(code: CodeRefusMain) {
+    super(`main refusée (${code})`);
+    this.name = 'RefusMain';
+    this.code = code;
+  }
+}
+
+// Lecture de la page dossier : état de chaque fil et, pour un fil HUMAIN, si l'équipe le tient depuis l'application (prise non rendue).
+export interface EtatMain { filId: string; etat: EtatFil | null; priseParEquipe: boolean }
+export async function etatsMain(db: Pick<Db, 'select'>, filIds: string[]): Promise<EtatMain[]> {
+  if (filIds.length === 0) return [];
+  const lus = await db.select({ id: fils.id, etat: fils.etat }).from(fils).where(inArray(fils.id, filIds));
+  const etat = new Map(lus.map((x) => [x.id, x.etat]));
+  return Promise.all(filIds.map(async (filId) => {
+    const e = etat.get(filId) ?? null;
+    return { filId, etat: e, priseParEquipe: e === 'HUMAIN' && (await dernierGeste(db, filId))?.cle === CLE_MAIN_PRISE };
+  }));
 }
 
 // Issue de l'appel : posée une seule fois, sur la ligne encore à « demande ».

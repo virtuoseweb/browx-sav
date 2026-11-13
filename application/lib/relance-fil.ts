@@ -1,6 +1,6 @@
 // Relancer le flux pour un fil depuis un dossier (lot L7a, docs/application.md §3) : contrôles côté serveur AVANT de lancer le passage `fil`. Le
-// passage refait les mêmes contrôles juste avant de décider (jobs/passage.ts) ; ici, l'équipe voit le refus tout de suite, nommé. Réservé à
-// l'administration : une re-décision peut faire partir un envoi (sens de sûreté, docs/application.md phase 6). L'application ne décide rien.
+// passage refait les mêmes contrôles juste avant de décider (jobs/passage.ts) ; ici, l'équipe voit le refus tout de suite, nommé. Ouvert à l'équipe
+// (lot L15, Simon, 2026-11-13) : les contrôles « jamais deux réponses » restent les mêmes. L'application ne décide rien.
 // Pas de `server-only` ici : le fichier est testé par node --test (lib/relance-fil.spec.ts) ; seule la Server Action l'importe.
 import { sansNosBrouillons } from '../../connectors/gmail-brouillons.ts';
 import type { FilGmail } from '../../connectors/gmail.ts';
@@ -16,7 +16,7 @@ import { dossier as vueDossier, lecteurSql } from '../../store/vue-client.ts';
 import type { Lecture } from './lecture-directe.ts';
 
 export type CodeRefusRelance =
-  | 'reserve_admin' | 'confirmation_requise' | 'fil_invalide' | 'dossier_inconnu' | 'fil_hors_dossier' | 'arret_actif' | 'configuration_absente'
+  | 'confirmation_requise' | 'fil_invalide' | 'dossier_inconnu' | 'fil_hors_dossier' | 'arret_actif' | 'configuration_absente'
   | 'gmail_indisponible' | 'fil_ecarte' | MotifRefusRelance;
 
 export interface DepotRelance {
@@ -43,7 +43,6 @@ const refus = (code: CodeRefusRelance, detail: string | null = null): IssueContr
 
 // Ordre : droits et saisie, puis la base (arrêt, dossier, blocages), puis Gmail (une réponse de notre part déjà partie après le dernier message).
 export async function controlerRelance(d: DepotRelance, o: OutilsRelance | null, q: DemandeRelance): Promise<IssueControleRelance> {
-  if (q.role !== 'admin') return refus('reserve_admin');
   if (!q.confirme) return refus('confirmation_requise');
   if (!FIL_GMAIL.test(q.filId)) return refus('fil_invalide');
   if (await d.arret().catch(() => true)) return refus('arret_actif');

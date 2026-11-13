@@ -149,11 +149,11 @@ describe('jamais deux réponses au niveau du dossier (Postgres réel jetable)', 
     assert.deepEqual(await exceptions(), [`${A}:envoi_annule_reponse_deja_partie_autre_fil`]);
   });
 
-  it('passage : manuel `planifie` sur B hors fenêtre (il attend) : l\'automatique de A est annulé avec exception, jamais envoyé', async () => {
+  it('passage : manuel `planifie` sur B qui attend (envoi manuel coupé) : l\'automatique de A est annulé avec exception, jamais envoyé', async () => {
     const { passageId, dossierId } = await decor();
     await manuelDirect(B, 'b1', dossierId);
-    // Le message de B a moins de 30 minutes à l'heure du passage : le manuel attend la fenêtre ; l'automatique de A ne part pas pour autant.
-    filsGmail[B].messages[0].date = HORLOGE.getTime() - 5 * 60_000;
+    // Lot L15 : l'âge minimal et la fenêtre ne retardent plus un message de l'équipe ; c'est l'envoi manuel coupé qui le fait attendre. L'automatique de A ne part pas pour autant.
+    await base.sql`update parametres set valeur = 'non' where cle = 'envoi_manuel_actif'`;
     await passage(passageId);
     assert.deepEqual(envois, []);
     assert.deepEqual((await base.sql`select statut from envois`).map((r) => r.statut), ['annule']);

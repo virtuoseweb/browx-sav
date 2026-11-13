@@ -582,6 +582,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         if (motif !== null) return { type: 'ignore', compte: `relance_refusee_${motif}` };
       }
       const stocke = rejeu === null ? await stockage.etatDuFil(f.filId) : null;
+      // Lot L15 : l'équipe a pris la main depuis l'application (état HUMAIN en base, rien dans Gmail) : le routeur le voit comme un fil humain.
+      if (stocke?.etat === 'HUMAIN' && !f.humain) f = { ...f, humain: true };
       if (cibles === null && stocke?.dernierMessage === f.dernierMessage) {
         // L'équipe a répondu après la décision (même dernier message client) : le fil devient HUMAIN.
         // Le historyId a changé sans nouveau message client (notre envoi, une réponse automatique) : celui de la lecture est gardé pour ne plus relire.
