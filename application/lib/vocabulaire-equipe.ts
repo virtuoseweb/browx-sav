@@ -582,3 +582,38 @@ export const FICHE_CLIENTE = {
   premierePage: 'Première page',
   commandesPlusAnciennes: 'Seules ses commandes les plus récentes sont lues.',
 } as const;
+
+// --- Lot U3 : écran Aujourd'hui (clés ajoutées en fin de fichier ; phrases composées : lib/aujourdhui.ts, testées par lib/aujourdhui.spec.ts) ---
+export const AUJOURDHUI = {
+  bonjour: 'Bonjour',
+  titreAVous: 'À vous de répondre',
+  voirToutes: (n: number) => `Voir les ${n}`,
+  // Lien d'une ligne : le bouton garde son nom, la cliente est lue par le lecteur d'écran seulement (« Lire et répondre à Camille Exemple »).
+  // Nom inconnu (null : indisponible, sans compte, pas encore lu) : « à cette demande », jamais « à Nom indisponible ».
+  aCliente: (nom: string | null) => (nom === null ? ' à cette demande' : ` à ${nom}`),
+  pourCliente: (nom: string | null) => (nom === null ? ' pour cette demande' : ` pour ${nom}`),
+  // Le dernier message envoyé de la conversation vient de l'équipe, après la demande : il reste à dire « C'est réglé ».
+  reponduDansGmail: 'Vous avez répondu dans Gmail',
+  // Demandes en attente sans page (conversation rattachée à aucune demande) : l'équipe n'a aucun geste possible, elles sont dites, pas nommées.
+  // `seule` : aucune demande nommée au-dessus (ni « autre » ni « aussi »).
+  sansPage: (n: number, seule: boolean) => {
+    if (seule) return n === 1 ? 'Une demande attend Simon\u202f: il doit la régler lui-même.' : `${n} demandes attendent Simon\u202f: il doit les régler lui-même.`;
+    return n === 1 ? 'Une autre demande attend aussi\u202f: Simon doit la régler lui-même.' : `${n} autres demandes attendent aussi\u202f: Simon doit les régler lui-même.`;
+  },
+  etAutres: (n: number) => `et ${n} autre${n > 1 ? 's' : ''}`,
+  depuis24h: 'Depuis 24\u00a0h',
+  aucunEmail: 'Depuis 24\u00a0h, je n’ai reçu aucun e-mail.',
+  repondueSeuleAucune: 'Je n’ai encore répondu seule à aucune cliente.',
+  aLInstant: 'à l’instant',
+  hier: 'hier',
+  ilYa: (duree: string) => `il y a ${duree}`,
+  ventes: 'Ventes des 30 derniers jours',
+  ventesPlus: (ecart: string) => `${ecart} de plus que les 30\u00a0jours d’avant`,
+  ventesMoins: (ecart: string) => `${ecart} de moins que les 30\u00a0jours d’avant`,
+  ventesAutant: 'Autant que les 30\u00a0jours d’avant',
+  colisAucun: (enRoute: number, seuil: number) => `Aucun colis immobile depuis ${seuil}\u00a0jours, sur ${enRoute} en chemin`,
+  colisVerifie: (quand: string) => `Futurlog vérifié ${quand}`,
+  lesVoir: 'Les voir',
+  reperes: 'Ventes et colis',
+  journee: 'Ma journée',
+} as const;

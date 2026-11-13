@@ -1,13 +1,20 @@
-// Tableau de bord (phase 5) : rendu serveur, base seule, lectures de store/tableau.ts. Quatre cartes de mesure (docs/design.md §7 : le
-// nombre d'abord, le libellé au-dessus en body-sm) : passages, décisions du jour, à traiter, envois ; puis les derniers passages. L'état
-// des réglages est dans la barre du haut (components/etat-service.tsx). Pas de loading.tsx : posé ici, il envelopperait toutes les pages
-// de (app) et un notFound() de détail répondrait 200 ; les Suspense de la page montrent le titre et des squelettes à sa forme.
+// Aujourd'hui (lot U3, docs/ux-equipe.md §3.1) : premier écran de l'équipe, rendu par components/aujourdhui.tsx (ce qui attend une réponse,
+// ce que le service a fait sans vous, ventes et colis immobiles). Le rôle est lu une fois (lib/role.ts) et passé à chaque élément partagé.
+// Administration : le même écran, puis ses « Détails techniques » (l'ancien tableau de bord, phase 5 : quatre cartes de mesure et les derniers
+// passages), rendus côté serveur pour elle seule ; l'équipe n'en reçoit rien, même replié. Pas de loading.tsx : posé ici, il envelopperait toutes
+// les pages de (app) et un notFound() de détail répondrait 200 ; les Suspense de la page montrent le titre et des squelettes à sa forme.
 import Link from 'next/link';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
+import { auth } from '../../auth.ts';
+import { Aujourdhui } from '../../components/aujourdhui.tsx';
 import { base } from '../../lib/base.ts';
+import { prenomDe } from '../../lib/aujourdhui.ts';
+import { roleCourant } from '../../lib/role.ts';
+import { NAVIGATION } from '../../lib/vocabulaire-equipe.ts';
+import '../../components/aujourdhui.css';
 import {
-  EnTete, EtatVide, Marqueur, ModeMarqueur, SqueletteCartes, SqueletteTableau, StatutPassageMarqueur, Vide, dateParis,
+  EtatVide, Marqueur, ModeMarqueur, SqueletteCartes, SqueletteTableau, StatutPassageMarqueur, Vide, dateParis,
 } from '../../lib/affichage.tsx';
 import { libelleReponse } from '../../lib/libelles.ts';
 import {
@@ -16,7 +23,7 @@ import {
 } from '../../../store/tableau.ts';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Tableau de bord · SAV Brow.X' };
+export const metadata = { title: `${NAVIGATION.aujourdhui} · SAV Brow.X` };
 
 const NB_PASSAGES = 10;
 const JOUR_MS = 86_400_000;
@@ -135,22 +142,33 @@ async function DerniersPassages() {
   );
 }
 
-export default function TableauDeBord() {
+// Détails techniques de l'administration : l'ancien tableau de bord, inchangé.
+function DetailsTechniques() {
   return (
-    <>
-      <EnTete titre="Tableau de bord" phrase="Passages, décisions, exceptions, envois et alertes du service, lus en base." />
+    <section className="section aj-details" aria-labelledby="titre-details">
+      <h2 id="titre-details" className="display-sm">Détails techniques</h2>
       <Suspense fallback={<SqueletteCartes />}>
         <Synthese />
       </Suspense>
-      <section className="section" aria-labelledby="titre-passages">
-        <div className="entete-section">
-          <h2 id="titre-passages" className="display-sm">Derniers passages</h2>
-          <Link href="/passages">Tous les passages</Link>
-        </div>
-        <Suspense fallback={<SqueletteTableau />}>
-          <DerniersPassages />
-        </Suspense>
-      </section>
+      <div className="entete-section">
+        <h3 id="titre-passages" className="carte-libelle">Derniers passages</h3>
+        <Link href="/passages">Tous les passages</Link>
+      </div>
+      <Suspense fallback={<SqueletteTableau />}>
+        <DerniersPassages />
+      </Suspense>
+    </section>
+  );
+}
+
+export default async function PageAujourdhui() {
+  const [role, session] = await Promise.all([roleCourant(), auth()]);
+  // Le layout renvoie déjà vers /connexion hors liste ; null ici ne montre que l'écran de l'équipe, jamais les détails.
+  const r = role ?? 'equipe';
+  return (
+    <>
+      <Aujourdhui role={r} prenom={prenomDe(session?.user?.name)} maintenant={new Date()} />
+      {r === 'admin' && <DetailsTechniques />}
     </>
   );
 }
