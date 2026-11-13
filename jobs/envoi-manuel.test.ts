@@ -265,6 +265,31 @@ describe('envoi manuel : le passage envoie le message de l\'équipe après relec
     }
   });
 
+  // Décision de Simon (contre-revue L15) : les CAMPAGNES (envoi groupé, ligne avec campagne_id) gardent la fenêtre 10 h 30 à 17 h 30 et les jours ouvrés.
+  it('campagne : à 18 h et un dimanche, la ligne attend (planifie, compte manuel_report_fenetre, aucun envoi, aucune exception) ; en fenêtre, elle part', async () => {
+    for (const [maintenant, creeLe] of [[PARIS_18H, new Date('2026-11-10T08:00:00Z')], [new Date('2026-11-15T10:00:00Z'), new Date('2026-11-15T08:00:00Z')]] as const) {
+      const w = monde({ maintenant, lignes: [{ campagneId: 7, creeLe }] });
+      await w.ecriture.traiterManuels();
+      assert.equal(w.envoyes.length, 0, maintenant.toISOString());
+      assert.equal(etat(w), 'planifie');
+      assert.equal(w.exceptions.length, 0);
+      assert.equal(w.ecriture.comptes.manuel_report_fenetre, 1);
+    }
+    const w = monde({ maintenant: PARIS_11H, lignes: [{ campagneId: 7 }] });
+    await w.ecriture.traiterManuels();
+    assert.equal(w.envoyes.length, 1);
+    assert.equal(etat(w), 'envoye');
+  });
+
+  it('témoin : le même instant (18 h), ligne SANS campagne (message de dossier) part ; avec campagne, elle attend', async () => {
+    const dossier = monde({ maintenant: PARIS_18H, lignes: [{ campagneId: null }] });
+    await dossier.ecriture.traiterManuels();
+    assert.deepEqual([dossier.envoyes.length, etat(dossier)], [1, 'envoye']);
+    const campagne = monde({ maintenant: PARIS_18H, lignes: [{ campagneId: 7 }] });
+    await campagne.ecriture.traiterManuels();
+    assert.deepEqual([campagne.envoyes.length, etat(campagne)], [0, 'planifie']);
+  });
+
   it('plafond C14 : au plus N envois, la suite attend le passage suivant', async () => {
     const w = monde({ plafond: 1, lignes: [{}, {}, {}] });
     await w.ecriture.traiterManuels();

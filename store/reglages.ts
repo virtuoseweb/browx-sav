@@ -14,7 +14,9 @@ import {
   requeteEcrireParametre, requeteLeverEnvoiAmbigu, requeteParametre,
 } from './db.ts';
 import type { Db, NouvelleAlerte } from './db.ts';
-import { dossiersFils, fils, journalReglages, parametres } from './schema.ts';
+import { dossiersFils, envois, fils, journalReglages, parametres } from './schema.ts';
+import { exceptionHorsRouteur } from '../jobs/entree.ts';
+import { ecrireDecision } from './db.ts';
 import type { EtatFil } from '../core/route/types.ts';
 import { lireBlocagesRelance } from './relance-fil.ts';
 import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
@@ -282,7 +284,7 @@ async function filDuDossier(tx: Pick<Db, 'select'>, filId: string, dossierId: nu
 }
 
 // L'équipe prend la main : l'état du fil devient HUMAIN (seule `etat` et `maj_le` changent : jamais le dernier message ni le historyId, sinon le fil
-// serait redécidé). Le service n'y agit plus : ses nouveaux messages sortent en exception `fil_humain`, ses envois et tickets non partis sont annulés
+// serait redécidé). Le service n'y agit plus : ses nouveaux messages sortent en exception `fil_humain`, ses envois automatiques non partis sont annulés
 // (jobs/actions.ts). État avant et après journalisés dans la même transaction, jamais un texte client.
 export async function prendreLaMain(db: Db, d: { auteur: string; filId: string; dossierId: number }): Promise<IssueMain> {
   const auteur = exigerAuteur(d.auteur);
@@ -294,8 +296,27 @@ export async function prendreLaMain(db: Db, d: { auteur: string; filId: string; 
     if (l.etat === 'HUMAIN') return 'deja_pris';
     await tx.update(fils).set({ etat: 'HUMAIN', majLe: sql`now()` }).where(eq(fils.id, d.filId));
     await tx.insert(journalReglages).values({ auteur, cle: CLE_MAIN_PRISE, avant: l.etat, apres: 'HUMAIN', motif: motifFil(d.filId) });
+    await annulerEnvoisDuFil(tx, d.filId);
     return 'pris';
   });
+}
+
+export const VERSION_MAIN_PRISE = 'main-prise';
+
+// Prise de main : les envois automatiques du fil encore `planifie` ou `prevu` (aucun appel Gmail en cours : `prevu` est posé juste avant l'appel, et
+// la ligne du fil est verrouillée ici) sont annulés dans la même transaction, chacun avec son exception `envoi_annule_fil_repris` : sans cela,
+// une ligne hors fenêtre bloquerait le message de l'équipe (`reponse_automatique_en_attente`) et le retour au service (`reponse_en_cours`). Une ligne
+// `ambigu` (peut-être partie) reste : la levée est celle de l'administrateur.
+async function annulerEnvoisDuFil(tx: Pick<Db, 'select' | 'update' | 'insert'>, filId: string): Promise<void> {
+  const lignes = await tx.update(envois).set({ statut: 'annule', detail: 'fil_repris' })
+    .where(and(eq(envois.filId, filId), inArray(envois.statut, ['planifie', 'prevu'])))
+    .returning({ passageId: envois.passageId, messageId: envois.messageId });
+  for (const e of lignes) {
+    await ecrireDecision(tx, {
+      passageId: e.passageId, filId, messageGmail: `envoi:${e.messageId}`, versionRouteur: VERSION_MAIN_PRISE,
+      sortie: exceptionHorsRouteur('envoi_annule_fil_repris', '§6'), A: null, B: null, tokens: null, demandeurHache: null, numerosExtraits: [],
+    });
+  }
 }
 
 // Dernière ligne de journal de prise ou de retour pour ce fil : `main_prise` = l'équipe tient le fil depuis l'application.

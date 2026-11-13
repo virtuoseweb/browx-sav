@@ -380,7 +380,7 @@ const REFUS: Record<string, string> = {
   valeur_invalide: 'Refusé : valeur invalide.', auteur_invalide: 'Refusé : adresse de session illisible.',
 };
 const MAIN: Record<string, string> = {
-  prise: 'Vous avez la main : le service n\'agit plus sur ce fil (ses nouveaux messages arrivent en exception « pris par l\'équipe »), ses envois et tickets non partis sont annulés. Journalisé.',
+  prise: 'Vous avez la main : le service n\'agit plus sur ce fil (ses nouveaux messages arrivent en exception « pris par l\'équipe »), ses envois automatiques non partis sont annulés. Journalisé.',
   rendue: 'Fil rendu au service : il décidera de nouveau les prochains messages de la cliente. Journalisé.',
 };
 const RELANCE: Record<string, string> = {
@@ -499,7 +499,7 @@ function Main({ dossierId, mains }: { dossierId: number; mains: EtatMain[] }) {
     <Section titre="Prendre la main" id="titre-main" action={<span className="secondaire">ouvert à toute l&apos;équipe</span>}>
       <div className="formulaire carte" data-main-fils>
         <p className="secondaire marge-nulle">
-          Prise de main : le service n&apos;agit plus sur le fil, ses messages arrivent en exception et ses envois non partis sont annulés. Votre message manuel reste possible.
+          Prise de main : le service n&apos;agit plus sur le fil, ses messages arrivent en exception et ses envois automatiques non partis sont annulés. Votre message manuel reste possible.
         </p>
         {mains.map((m) => {
           const e = m.etat === null ? null : ETAT_DOSSIER[m.etat as keyof typeof ETAT_DOSSIER] ?? null;
@@ -606,7 +606,9 @@ export default async function Dossier({ params, searchParams }: { params: Promis
   const relanceTexte = relance === null ? null : Object.hasOwn(RELANCE, relance) ? RELANCE[relance]! : `Relance refusée par GitHub (${relance.replace(/^refus_/, '')}).`;
   const { dossier: d, fils, chronologie } = vue;
   const mains = await etatsMain(base().db, fils);
-  const mainTexte = typeof q.main === 'string' && Object.hasOwn(MAIN, q.main) ? MAIN[q.main]! : null;
+  // Le bandeau ne s'affiche que si l'état relu en base le confirme (jamais sur le seul ?main= : lien partagé, retour arrière, geste d'un autre).
+  const mainConfirmee = (v: string) => (v === 'prise' ? mains.some((m) => m.etat === 'HUMAIN') : v === 'rendue' ? !mains.some((m) => m.priseParEquipe) : false);
+  const mainTexte = typeof q.main === 'string' && Object.hasOwn(MAIN, q.main) && mainConfirmee(q.main) ? MAIN[q.main]! : null;
   const maintenant = new Date();
   // Lecture lancée ici, attendue sous Suspense : la conversation de la base s'affiche sans l'attendre.
   const lecture = fils.length === 0 ? null : lireFils(process.env, fils);

@@ -80,6 +80,7 @@ describe('migration 0014 et requêtes (hors ligne)', () => {
   it('lectures : planifiés du plus ancien au plus récent ; réconciliation prevu et ambigu sur la fenêtre ; orphelines brouillon_prevu avant la limite', () => {
     assert.match(sqlDe(requeteManuelsPlanifies(db)), /where "envois_manuels"\."statut" = \$1 order by "envois_manuels"\."cree_le" asc, "envois_manuels"\."id" asc$/);
     assert.match(sqlDe(requeteManuelsPlanifies(db)), /exists \(select 1 from "envois_manuels" as "m_ambigu" where "m_ambigu"\."fil_id" = "envois_manuels"\."fil_id" and "m_ambigu"\."statut" = 'ambigu'\)/, 'revue L7a : drapeau filAmbigu');
+    assert.match(sqlDe(requeteManuelsPlanifies(db)), /"cree_le", "campagne_id", exists/, 'lot L15 : la ligne dit si elle vient d\'une campagne (fenêtre d\'envoi gardée)');
     assert.deepEqual(requeteManuelsAReconcilier(db, new Date(0)).toSQL().params.slice(0, 2), ['prevu', 'ambigu']);
     assert.deepEqual(requeteManuelsOrphelins(db, new Date(0)).toSQL().params[0], 'brouillon_prevu');
     assert.equal(MANUEL_ORPHELIN_MINUTES, 15);

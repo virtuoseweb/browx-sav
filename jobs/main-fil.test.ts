@@ -7,13 +7,17 @@ import assert from 'node:assert/strict';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
+import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
+import { corpsDuManuel, empreinteTexte } from '../connectors/gmail-brouillons.ts';
+import { depotEnvoiManuelReel, preparerEnvoiManuel } from '../application/lib/envoi-manuel.ts';
+import { changerReglage, RefusReglage } from '../store/reglages.ts';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import type { Sortie } from '../core/route/types.ts';
 import { clorePassage, demarrerPassage, ecrireEtatFil, ecrireEtatFilRequete, hacherDemandeur, ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
 import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE, RefusMain, etatsMain, prendreLaMain, rendreAuService } from '../store/reglages.ts';
-import { creerEcriture, depotReel } from './actions.ts';
+import { creerEcriture, depotManuelReel, depotReel } from './actions.ts';
 import type { ContexteDecision, Sources } from './passage.ts';
 import { executerPassage, stockageReel } from './passage.ts';
 
@@ -147,7 +151,7 @@ describe('lot L15 sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
     envoiAuPlusTot: '2026-11-10T09:30:00.000Z',
     diagnostic: { etape: 'x', sansClassifieur: false, numerosStricts: [], numeroRetenu: null, numeroFaible: false, familles: [], signaux: [], identiteConfirmee: null },
   };
-  const executeur = async (passageId: number) => {
+  const executeur = async (passageId: number, horloge = new Date('2026-11-10T10:30:00Z'), brouillon: BrouillonLu | null = null) => {
     const envoyes: string[] = [];
     const ecriture = creerEcriture({
       depot: depotReel(d, passageId, 'routeur-l15'), boite: BOITE, plafond: 60, passageMode: 'envoi', journal: () => {},
@@ -156,9 +160,10 @@ describe('lot L15 sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
         envoyer: async (x) => (envoyes.push(x.messageId), { id: 'g1', threadId: null }),
         prenom: async () => null,
         creerTicket: async () => ({ ticket: '1', logId: null }),
-        horloge: () => new Date('2026-11-10T10:30:00Z'),
+        horloge: () => horloge,
         attendre: async () => {},
       },
+      manuel: { depot: depotManuelReel(d, passageId, 'routeur-l15'), outils: { lireBrouillon: async () => brouillon, supprimerBrouillon: async () => 'supprime' } },
     });
     return { ecriture, envoyes };
   };
@@ -174,15 +179,18 @@ describe('lot L15 sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
   const ouvrirReglages = () => base.sql`insert into parametres (cle, valeur) values ('envoi_actif', 'oui'), ('mode_flux_1', 'envoi'), ('mode_flux_2', 'envoi'), ('mode_flux_3', 'envoi'), ('mode_flux_4', 'envoi'), ('mode_precision', 'envoi')
     on conflict (cle) do update set valeur = excluded.valeur`;
 
-  it('exécuteur réel : l\'équipe prend la main après la planification (rien dans Gmail) ⇒ 0 messages.send, ligne annulée, exception envoi_annule_fil_repris', async () => {
+  it('exécuteur réel (garde d\'executerUn, défense en profondeur) : une ligne planifiée sur un fil HUMAIN en base (course avec la prise) ⇒ 0 messages.send, annulée, exception envoi_annule_fil_repris', async () => {
     await ouvrirReglages();
     await base.sql`delete from envois`;
     const dec = await decisionT6();
     const passageId = (await base.sql`select max(id) as id from passages`)[0]!.id as number;
-    const { ecriture, envoyes } = await executeur(passageId);
+    const { ecriture, envoyes } = await executeur(passageId, new Date('2026-11-10T22:30:00Z')); // 23 h 30 : la garde passe AVANT la fenêtre d'envoi
     await ecriture.apresDecision(contexte(dec.id as number, passageId));
     assert.equal((await base.sql`select statut from envois where fil_id = ${ID}`)[0]!.statut, 'planifie');
     assert.equal(await prendreLaMain(d, { auteur: 'membre@exemple.test', filId: ID, dossierId }), 'pris');
+    // La prise vient d'annuler la ligne (test suivant) : la course est rejouée en la remettant planifie, comme si elle était née après la prise.
+    await base.sql`update envois set statut = 'planifie', detail = null where fil_id = ${ID}`;
+    await base.sql`delete from decisions where message_gmail like 'envoi:%'`;
     assert.equal(await depotReel(d, passageId, 'v').etatFil!(ID), 'HUMAIN', 'le vrai dépôt relit l\'état en base');
     await ecriture.executerDus();
     assert.deepEqual(envoyes, [], 'aucun messages.send');
@@ -216,5 +224,72 @@ describe('lot L15 sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
     assert.equal(ecriture.comptes.envoi_annule_fil_repris, 1);
     const ex = await base.sql`select motif from decisions where message_gmail = ${`decision:${dec.id}`}`;
     assert.deepEqual(ex.map((x) => x.motif), ['envoi_annule_fil_repris']);
+  });
+
+  const TEXTE_EQUIPE = 'Bonjour,\nNous nous en occupons.\nCordialement';
+  const brouillonEquipe = (): BrouillonLu => ({
+    ...message('b9', '2026-11-10T22:00:00Z'), de: { nom: '', adresse: BOITE }, labelIds: ['DRAFT'], a: [{ nom: '', adresse: BOITE }], texte: corpsDuManuel(TEXTE_EQUIPE), threadId: ID,
+  });
+  const outilsManuel = () => ({
+    boite: BOITE, lireFil: async () => ({ etat: 'ok' as const, valeur: fil }),
+    creerBrouillon: async () => ({ id: 'b9', threadId: ID }), supprimerBrouillon: async () => 'supprime' as const,
+  });
+  const MINUIT = new Date('2026-11-10T22:30:00Z'); // 23 h 30 à Paris : hors fenêtre d'envoi automatique
+
+  it('contre-revue L15, constat 1 : 23 h 30, ligne T6 planifiée hors fenêtre ⇒ elle bloque le message de l\'équipe ; la prise de main l\'annule (exception nommée), le message part, 0 envoi automatique', async () => {
+    await base.sql`insert into parametres (cle, valeur) values ('envoi_manuel_actif', 'oui') on conflict (cle) do update set valeur = excluded.valeur`;
+    await base.sql`delete from envois`;
+    await base.sql`delete from envois_manuels`;
+    await base.sql`delete from decisions where message_gmail like 'envoi:%' or message_gmail like 'decision:%'`;
+    assert.equal(await rendreAuService(d, { auteur: 'membre@exemple.test', filId: ID, dossierId }), 'rendu');
+    const [dec] = await base.sql`select id from decisions where fil_id = ${ID} and message_gmail = 'c3' order by id limit 1`;
+    await base.sql`update decisions set route = 'modele_brow_x', route_aujourdhui = 'modele_brow_x', code_message = 'T6' where id = ${dec!.id}`;
+    const passageId = (await base.sql`select max(id) as id from passages`)[0]!.id as number;
+    const auto = await executeur(passageId, MINUIT);
+    await auto.ecriture.apresDecision(contexte(dec!.id as number, passageId));
+    await auto.ecriture.executerDus();
+    assert.deepEqual(auto.envoyes, [], 'hors fenêtre : rien ne part');
+    assert.equal((await base.sql`select statut from envois where fil_id = ${ID}`)[0]!.statut, 'planifie');
+    // Avant la prise : le message de l'équipe est refusé (l'automatique planifié passe avant).
+    const q = { auteur: 'membre@exemple.test', dossierId, filId: ID, texte: TEXTE_EQUIPE, maintenant: MINUIT };
+    assert.deepEqual(await preparerEnvoiManuel(depotEnvoiManuelReel(d), outilsManuel(), q), { issue: 'refus', code: 'reponse_automatique_en_attente', detail: null });
+    // Prise de main : la ligne est annulée dans la même transaction, avec son exception et sa trace.
+    assert.equal(await prendreLaMain(d, { auteur: 'membre@exemple.test', filId: ID, dossierId }), 'pris');
+    const [ligne] = await base.sql`select statut, detail from envois where fil_id = ${ID}`;
+    assert.deepEqual([ligne!.statut, ligne!.detail], ['annule', 'fil_repris']);
+    const ex = await base.sql`select motif, message_gmail from decisions where fil_id = ${ID} and message_gmail like 'envoi:%'`;
+    assert.deepEqual(ex.map((x) => x.motif), ['envoi_annule_fil_repris']);
+    // Le message de l'équipe est accepté, puis part au premier passage, à 23 h 30 : un seul envoi, celui de l'équipe.
+    const issue = await preparerEnvoiManuel(depotEnvoiManuelReel(d), outilsManuel(), q);
+    assert.equal(issue.issue, 'accepte');
+    const apres = await executeur(passageId, MINUIT, brouillonEquipe());
+    await apres.ecriture.traiterManuels();
+    await apres.ecriture.executerDus();
+    assert.equal(apres.envoyes.length, 1, 'le message de l\'équipe part dès que possible, même à 23 h 30');
+    assert.deepEqual((await base.sql`select statut from envois_manuels where fil_id = ${ID}`).map((x) => x.statut), ['envoye']);
+    assert.equal((await base.sql`select statut from envois where fil_id = ${ID}`)[0]!.statut, 'annule', 'jamais d\'envoi automatique');
+  });
+
+  it('une ligne `ambigu` (peut-être partie) reste à la prise de main : la levée est celle de l\'administrateur', async () => {
+    await base.sql`delete from envois`;
+    await rendreAuService(d, { auteur: 'membre@exemple.test', filId: ID, dossierId }).catch(() => undefined);
+    const [dec] = await base.sql`select id from decisions where fil_id = ${ID} and message_gmail = 'c3' order by id limit 1`;
+    const passageId = (await base.sql`select max(id) as id from passages`)[0]!.id as number;
+    await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut)
+      values (${passageId}, ${dec!.id}, ${ID}, 'c3', 'T6', 'T6', '<amb@browx.example>', 'ambigu'), (${passageId}, ${dec!.id}, ${ID}, 'c3', 'T1', 'T1', '<pla@browx.example>', 'planifie')`;
+    await prendreLaMain(d, { auteur: 'membre@exemple.test', filId: ID, dossierId });
+    const lignes = await base.sql`select message_id, statut from envois where fil_id = ${ID} order by message_id`;
+    assert.deepEqual(lignes.map((x) => [x.message_id, x.statut]), [['<amb@browx.example>', 'ambigu'], ['<pla@browx.example>', 'annule']]);
+  });
+
+  it('constat 4 : lever l\'arrêt est refusé au rôle équipe sur la vraie base (reserve_admin), le réglage et le journal ne changent pas ; l\'admin le peut', async () => {
+    await base.sql`insert into parametres (cle, valeur) values ('interrupteur_arret', 'oui') on conflict (cle) do update set valeur = excluded.valeur`;
+    const avantJournal = (await base.sql`select count(*)::int as n from journal_reglages`)[0]!.n;
+    const demande = { auteur: 'membre@exemple.test', cle: 'interrupteur_arret', valeur: 'non', confirme: true, verifie: false };
+    await assert.rejects(changerReglage(d, { ...demande, role: 'equipe' }), (e) => e instanceof RefusReglage && e.code === 'reserve_admin');
+    assert.equal((await base.sql`select valeur from parametres where cle = 'interrupteur_arret'`)[0]!.valeur, 'oui');
+    assert.equal((await base.sql`select count(*)::int as n from journal_reglages`)[0]!.n, avantJournal);
+    await changerReglage(d, { ...demande, role: 'admin' });
+    assert.equal((await base.sql`select valeur from parametres where cle = 'interrupteur_arret'`)[0]!.valeur, 'non');
   });
 });

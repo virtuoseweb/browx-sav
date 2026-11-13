@@ -189,6 +189,7 @@ export interface LigneManuelle {
   empreinte: string; // HMAC à clé du texte sans la ligne marqueur
   messageId: string; // Message-ID choisi par nous, avant l'appel (C16)
   creeLe: Date;
+  campagneId?: number | null; // lot L15 : ligne d'une campagne (envoi groupé) : garde la fenêtre et les jours ouvrés ; null ou absent : message de dossier
   filAmbigu?: boolean; // revue L7a : le fil a une autre ligne `ambigu` (ligne planifiée avant L7a) : annulée, jamais envoyée
 }
 
@@ -555,6 +556,10 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (!r.envoiActif) return reporter('envoi_inactif');
     if (r.modeFlux !== 'envoi') return reporter('mode_flux');
     if (r.disjoncteurOuvert) return reporter('disjoncteur');
+    // Lot L15 : état du fil relu en base, avant la fenêtre : l'équipe a pu prendre la main depuis l'application (rien dans Gmail), la ligne hors
+    // fenêtre ne doit pas attendre. Annulation avec exception `envoi_annule_fil_repris`, jamais en silence (sur une ligne F1, exceptionLigne la dit
+    // « ticket ouvert, e-mail à faire », urgente).
+    if ((await o.depot.etatFil?.(l.filId)) === 'HUMAIN') return annuler('fil_repris');
     const maintenant = o.outils.horloge();
     // T1 : jamais après 16 h 30, ni un autre jour que sa décision (l'enlèvement est passé : « aujourd'hui » serait faux).
     if (code === 'T1' && (!memeJourParis(maintenant, l.auPlusTot) || minutesDansLaJournee(maintenant) > ENLEVEMENT_AU_PLUS_TARD_MIN)) return annuler('t1_apres_enlevement');
@@ -578,9 +583,6 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const dansGmail = await freresDansGmail(faits?.fils ?? [], depuisClient, l.filId, 'envoi');
     if (dansGmail === 'attendre') return;
     if (dansGmail !== null) return annuler(dansGmail);
-    // Lot L15 : état du fil relu en base, au plus près de l'intention : l'équipe a pu prendre la main depuis l'application (rien dans Gmail). Annulation
-    // avec exception `envoi_annule_fil_repris`, jamais en silence (sur une ligne F1, exceptionLigne la dit « ticket ouvert, e-mail à faire », urgente).
-    if ((await o.depot.etatFil?.(l.filId)) === 'HUMAIN') return annuler('fil_repris');
     // C16 : l'intention est écrite AVANT l'appel.
     if (!(await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele))) return void compter('envoi_deja_pris');
     let envoye: { id: string };
@@ -706,9 +708,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     const c = controlerFilManuel(fil, o.boite, nosEnvois(await o.depot.nosDuFil(l.filId)), l.demandeurHache, l.messageGmail);
     if (!c.ok) return annuler(c.raison);
-    // Lot L15 (Simon, 2026-11-13) : un message de l'équipe part dès que possible, sans fenêtre d'envoi ni âge minimal (core/route/calendrier.ts,
-    // prochainEnvoiManuel) ; l'envoi automatique garde les siens.
-    if (prochainEnvoiManuel(o.outils.horloge()).getTime() > o.outils.horloge().getTime()) return void compter('manuel_report_fenetre');
+    // Lot L15 (Simon, 2026-11-13) : le message qu'un membre de l'équipe écrit depuis un dossier part dès que possible, sans fenêtre d'envoi ni âge
+    // minimal (core/route/calendrier.ts, prochainEnvoiManuel). Une CAMPAGNE (envoi groupé, ligne avec campagne_id) garde la fenêtre (C2), comme
+    // avant, sans compteur de report (A0) ; l'envoi automatique garde les siens.
+    const maintenantManuel = o.outils.horloge();
+    const partiraLe = l.campagneId == null ? prochainEnvoiManuel(maintenantManuel) : null;
+    if (partiraLe === null ? !envoiPermis(maintenantManuel, new Date(c.message.date), false) : partiraLe.getTime() > maintenantManuel.getTime()) return void compter('manuel_report_fenetre');
     // Juste avant l'appel : réglages relus, puis l'intention (C16) AVANT messages.send.
     if (!(await ouvert())) return;
     // Lot L12, L14 : jamais deux réponses au niveau du dossier (principe en tête de store/relance-fil.ts ; garde `manuel_passage`). Le geste humain
