@@ -38,8 +38,6 @@ import {
   COUT_DEMANDE_PAGE_LIGNES,
   LIGNES_PAR_COMMANDE,
   PLAFOND_COUT,
-  SEGMENTS_MOUVANTS,
-  commandesDuGroupe,
   decoderCout,
   lignesDePeriode,
 } from './shopify.ts';
@@ -345,9 +343,10 @@ describe('lecture seule par construction', () => {
   });
   it('tout document GraphQL du source commence par « query »', () => {
     const documents = [...source.matchAll(/const REQUETE_\w+ = `([^`]*)`/g)].map((m) => m[1]!);
-    assert.equal(documents.length, 16); // commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
+    assert.equal(documents.length, 14); // commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
     // lot L17 : membres et compte d'un segment, clients par identifiant, historique léger, commandes depuis une date, nombre de commandes ;
-    // lot IA-2 : suivi d'expédition de l'enquête ; lot U2 : lignes de commande d'une période, identifiants des membres d'un segment, commandes avec client
+    // lot IA-2 : suivi d'expédition de l'enquête ; lot U2 : lignes de commande d'une période (les commandes d'un groupe après une date sont
+    // retirées au lot U6 : un groupe relu aujourd'hui n'est plus celui du jour de l'envoi, Shopify Email mesure lui-même ses commandes)
     for (const d of documents) assert.match(d, /^query\s/);
   });
 });
@@ -563,6 +562,10 @@ describe('segments : ShopifyQL composé en liste blanche', () => {
     assert.equal(requeteSegment('fideles', { commandesMin: 5, depenseMin: 200, derniere: 'moins_30j' }),
       'number_of_orders >= 3 AND last_order_date >= -365d AND number_of_orders >= 5 AND amount_spent >= 200 AND last_order_date >= -30d');
     for (const s of SEGMENTS) assert.doesNotMatch(requeteSegment(s, { commandesMin: 2, derniere: 'plus_365j' }), /\bOR\b|[()";]/);
+    // Nombre exact de commandes (lot U6, « Nouvelles sans 2e achat ») : opérateur = documenté pour number_of_orders, entiers seulement
+    // (shopify.dev, segment-query-language-reference).
+    assert.equal(requeteSegment('nouveaux', { commandesExactes: 1 }), 'first_order_date >= -90d AND number_of_orders = 1');
+    for (const v of [0, 1.5, '1', 100_001, Number.NaN, '1 OR 1=1']) assert.throws(() => requeteSegment('nouveaux', { commandesExactes: v as never }), (e: ErreurShopify) => e.code === 'argument_invalide', String(v));
   });
 
   it('toute entrée hors liste est refusée : segment, clé, nombre non entier ou hors bornes, période, texte', () => {
@@ -796,30 +799,5 @@ describe('U2 · lignes de commande d\'une période', () => {
     for (const l of [{ title: 'A', currentQuantity: '2' }, { title: '', currentQuantity: 1 }, { title: 'A', currentQuantity: -1 }, { title: 'A', currentQuantity: 1.5 }, null]) {
       await assert.rejects(lignesDePeriode(config(fauxFetch([page([commande([l])], false)]).fetch), JETON, D, { pagesMax: 2, continuer: () => true }), (e: ErreurShopify) => e.code === 'forme_inattendue', JSON.stringify(l));
     }
-  });
-});
-
-describe('U2 · commandes d\'un groupe après une date', () => {
-  const D = new Date('2026-11-05T00:00:00Z');
-  const FIN = new Date('2026-11-13T12:00:00Z');
-  const membres = (ids: number[], suite: boolean, curseur: string | null = null) => json({ data: { customerSegmentMembers: { edges: ids.map((n) => ({ node: { id: `gid://shopify/CustomerSegmentMember/${n}` } })), pageInfo: { hasNextPage: suite, endCursor: curseur } } } });
-  const commandes = (...c: [string, number | null][]) => json({ data: { orders: { nodes: c.map(([n, k]) => ({ name: n, createdAt: '2026-11-10T00:00:00Z', cancelledAt: null, totalPriceSet: { shopMoney: { amount: '10.00', currencyCode: 'EUR' } }, customer: k === null ? null : { id: `gid://shopify/Customer/${k}` } })), pageInfo: { hasNextPage: false, endCursor: null } } } });
-
-  it('segment hors liste : refusé avant tout appel ; membre illisible : erreur de forme ; segments à date relative listés', async () => {
-    const f = fauxFetch([membres([1], false)]);
-    await assert.rejects(commandesDuGroupe(config(f.fetch), JETON, 'x' as Segment, {}, D, { pagesMax: 2, continuer: () => true }), (e: ErreurShopify) => e.code === 'argument_invalide');
-    assert.equal(f.appels.length, 0);
-    const mauvais = fauxFetch([json({ data: { customerSegmentMembers: { edges: [{ node: { id: 'gid://shopify/Customer/1' } }], pageInfo: {} } } })]);
-    await assert.rejects(commandesDuGroupe(config(mauvais.fetch), JETON, 'pros', {}, D, { pagesMax: 2, continuer: () => true }), (e: ErreurShopify) => e.code === 'forme_inattendue');
-    assert.deepEqual([...SEGMENTS_MOUVANTS], ['a_risque', 'nouveaux', 'fideles']);
-  });
-
-  it('croisement : un membre sans commande ou une commande sans client ne comptent pas ; borne de temps sur les membres : partiel', async () => {
-    const f = fauxFetch([membres([1, 2], false), commandes(['#1', 1], ['#2', 1], ['#3', 7], ['#4', null])]);
-    const r = await commandesDuGroupe(config(f.fetch), JETON, 'pros', {}, D, { pagesMax: 2, continuer: () => true, maintenant: FIN });
-    assert.deepEqual([r.clients, r.commandes.map((c) => c.numero), r.membresLus, r.partiel, r.groupeMouvant], [1, ['#1', '#2'], 2, false, false]);
-    const arret = fauxFetch([membres([1], true, 'p2'), commandes(['#1', 1])]);
-    const p = await commandesDuGroupe(config(arret.fetch), JETON, 'pros', {}, D, { pagesMax: 2, continuer: () => false });
-    assert.equal(p.partiel, true);
   });
 });

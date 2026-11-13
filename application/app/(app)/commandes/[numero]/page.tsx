@@ -1,5 +1,8 @@
 // Commande (docs/application.md §3) : dossiers qui la citent et état Futurlog (commande et colis, tel que le dernier passage l'a vu), depuis
 // la base (tout de suite) ; état Shopify lu en direct, dans sa frontière Suspense. L'URL porte le n° sans « # ».
+//
+// Lot U5 (docs/ux-equipe.md §3.5) : rôle equipe, même vocabulaire que la fiche. Cliente nommée avec un lien vers sa fiche, expédition en mots,
+// transporteur en clair et aucun lien de suivi, demandes liées par nom et sujet ; ni code postal, ni tags, ni code Shopify, ni empreinte.
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -11,7 +14,17 @@ import { base } from '../../../../lib/base.ts';
 import { statut } from '../../../../lib/libelles.ts';
 import { lireCommandeShopify } from '../../../../lib/lecture-directe.ts';
 import { commande, lecteurSql, numeroDeRecherche } from '../../../../../store/vue-client.ts';
+import type { DossierResume } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../etat-futurlog.tsx';
+import { EnTeteEquipe, ListeDemandes, hrefClientShopify } from '../../../../components/crm.tsx';
+import { dateCourte, dateLue, retoursEquipe } from '../../../../lib/fiche-cliente.ts';
+import { intentionsDesDossiers } from '../../../../lib/intentions-dossiers.ts';
+import type { Intentions } from '../../../../lib/intentions-dossiers.ts';
+import { nomAffiche } from '../../../../lib/nom-affiche.ts';
+import { nomsDesDossiers } from '../../../../lib/noms-clients.ts';
+import { roleCourant } from '../../../../lib/role.ts';
+import { EXPEDITION_EQUIPE, FICHE_CLIENTE, NAVIGATION, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
+import '../../clients/clientes.css';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,11 +53,74 @@ async function BlocShopify({ numero }: { numero: string }) {
   );
 }
 
+type LectureCommande = ReturnType<typeof lireCommandeShopify>;
+
+// La commande, pour l'équipe : cliente, date, expédition en mots, articles. La lecture Shopify est partagée avec l'expédition (une seule).
+async function CommandeEquipe({ lectureP }: { lectureP: LectureCommande }) {
+  const lecture = await lectureP;
+  if (lecture.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />;
+  if (lecture.valeur === null) return <EtatVide variante="ligne">Shopify ne connaît aucune commande de ce numéro.</EtatVide>;
+  const { commande: c, client } = lecture.valeur;
+  const maintenant = new Date();
+  const retour = retoursEquipe(c.statutsRetours);
+  const passee = dateLue(c.creeeLe);
+  const annulee = dateLue(c.annuleeLe);
+  return (
+    <div className="carte" data-source="shopify">
+      <dl className="paires-ligne fc-paires">
+        <div><dt>Cliente</dt><dd>{client?.id ? <Link href={hrefClientShopify(client.id)} className="fort">{client.nom ?? FICHE_CLIENTE.sansNom}</Link> : client === null ? PHRASES.clienteSansCompte : (client.nom ?? FICHE_CLIENTE.sansNom)}</dd></div>
+        <div><dt>Passée le</dt><dd>{passee === null ? <Vide>date inconnue</Vide> : dateCourte(passee, maintenant)}</dd></div>
+        <div><dt>Expédition</dt><dd>{c.annuleeLe ? `${FICHE_CLIENTE.annulee}${annulee === null ? '' : ` le ${dateCourte(annulee, maintenant)}`}` : EXPEDITION_EQUIPE[c.statutExpedition] ?? 'état inconnu'}{c.remboursement && `, ${FICHE_CLIENTE.remboursee}`}{retour && `, ${retour}`}</dd></div>
+        <div><dt>Articles</dt><dd>{c.lignes === null ? 'plus de 50 articles, non lus' : c.lignes.length === 0 ? <Vide>aucun</Vide> : <ul className="adresses">{c.lignes.map((l, i) => <li key={i}>{l}</li>)}</ul>}</dd></div>
+      </dl>
+    </div>
+  );
+}
+
+// Expédition, pour l'équipe : l'état Futurlog gardé en base, jugé par la règle unique de la fiche (lib/fiche-cliente.ts `suiviFuturlog`) avec la
+// date et l'annulation lues dans Shopify ; Shopify sans réponse : rien d'affirmé, pas d'alerte.
+async function ExpeditionEquipe({ numero, lectureP }: { numero: string; lectureP: LectureCommande }) {
+  const lecture = await lectureP;
+  const c = lecture.etat === 'ok' ? lecture.valeur?.commande ?? null : null;
+  const commandes = new Map(c === null ? [] : [[numero, { creeeLe: c.creeeLe, annuleeLe: c.annuleeLe }]]);
+  return <EtatFuturlog numeros={[numero]} role="equipe" commandes={commandes} />;
+}
+
+// Demandes liées, nommées « Camille Exemple, suivi de colis » dès que Shopify a répondu (lecture bornée) ; sans réponse, le sujet seul.
+async function DemandesNommees({ dossiers, maintenant, intentions }: { dossiers: DossierResume[]; maintenant: Date; intentions: Intentions }) {
+  const noms = await nomsDesDossiers(dossiers).catch(() => null);
+  return <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} nom={(d) => nomAffiche(noms, d.client, 'equipe')} />;
+}
+
 export default async function Commande({ params }: { params: Promise<{ numero: string }> }) {
   const numero = numeroDeRecherche(decodeURIComponent((await params).numero));
   if (numero === null) notFound();
   const dossiers = await commande(lecteurSql(base().db), numero);
   const maintenant = new Date();
+  if (((await roleCourant()) ?? 'equipe') === 'equipe') {
+    const lectureP = lireCommandeShopify(process.env, numero);
+    const intentions = await intentionsDesDossiers(dossiers.map((d) => d.id));
+    return (
+      <>
+        <EnTeteEquipe ariane={[{ href: '/clients', libelle: NAVIGATION.clientes }]} titre={<>Commande <span className="code">{numero}</span></>} courant={`Commande ${numero}`} />
+        <div className="deux">
+          <Section titre={FICHE_CLIENTE.titreCommande} id="titre-commande">
+            <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle="Lecture de la commande" />}><CommandeEquipe lectureP={lectureP} /></Suspense>
+          </Section>
+          <Section titre={FICHE_CLIENTE.titreExpedition} id="titre-expedition">
+            <div className="carte"><Suspense fallback={<Squelette lignes={2} hauteur={32} libelle="Lecture de l'expédition" />}><ExpeditionEquipe numero={numero} lectureP={lectureP} /></Suspense></div>
+          </Section>
+        </div>
+        <Section titre={FICHE_CLIENTE.titreDemandesLiees} id="titre-demandes">
+          {dossiers.length === 0 ? <EtatVide variante="ligne">{FICHE_CLIENTE.aucuneDemandeLiee}</EtatVide> : (
+            <div className="carte fc-carte">
+              <Suspense fallback={<ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} />}><DemandesNommees dossiers={dossiers} maintenant={maintenant} intentions={intentions} /></Suspense>
+            </div>
+          )}
+        </Section>
+      </>
+    );
+  }
   return (
     <>
       <EnTete ariane={[{ href: '/dossiers', libelle: 'Dossiers' }]} titre={<>Commande <span className="code">{numero}</span></>} courant={`Commande ${numero}`} />

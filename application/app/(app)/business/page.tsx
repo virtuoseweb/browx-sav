@@ -1,22 +1,242 @@
-// Business (lot L17, docs/application.md §3) : indicateurs lus en direct dans Shopify, sans historique synchronisé. Clients par segment
-// (compteur exact, lien vers la liste), commandes de la boutique, ventes des 30 derniers jours (somme paginée bornée en temps : « partiel »
-// si la borne est atteinte), dix meilleurs clients par chiffre d'affaires et par commandes. Chaque bloc a sa lecture et son Suspense :
-// une source lente ou refusée n'efface pas les autres ; jamais une donnée inventée.
+// Mes chiffres (docs/ux-equipe.md §3.6, lot U6 ; reprend Business du lot L17) : comprendre comment va la boutique et décider qui relancer.
+// Un chiffre qui ne mène à aucune décision n'est pas affiché ; chaque chiffre a sa comparaison avec les 30 jours d'avant dès qu'elle existe.
+// Lectures en direct dans Shopify (ventes des deux périodes, groupes, lignes de commande ; ventes et lignes gardées cinq minutes en mémoire),
+// demandes lues en base ; rien n'est écrit, ni en base ni dans Shopify. Chaque bloc a sa lecture et son Suspense : une source lente ou refusée n'efface pas les autres ; jamais une donnée
+// inventée. « Ce qui monte, ce qui baisse » n'est rendu que si les lignes de commande des deux périodes sont lues en entier.
+// Administration : les mêmes blocs, plus « Détails de la boutique » (segments, commandes depuis l'ouverture, meilleurs clients, coût de la
+// lecture des lignes), jamais rendu côté serveur pour l'équipe.
 import Link from 'next/link';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
+import { and, asc, eq, gte, lt, notLike } from 'drizzle-orm';
 import 'server-only';
-import { formaterCentimes, formaterMontant, formaterNombre, hrefClientShopify } from '../../../components/crm.tsx';
+import { formaterMontant, formaterNombre, hrefClientShopify } from '../../../components/crm.tsx';
 import { EnTete, EtatVide, Section, SourceIndisponible, SqueletteTableau, Vide } from '../../../lib/affichage.tsx';
-import { hrefListe, lireEtatListe } from '../../../lib/business.ts';
-import { JOURS_VENTES, lireComptesSegments, lireNombreCommandes, lireSegment, lireVentes } from '../../../lib/lecture-directe.ts';
+import { base } from '../../../lib/base.ts';
+import {
+  QUI_RELANCER, cacheCourt, clientes, compterDemandes, definitionGroupe, demandesParSujet, ecartEnMots, euros, hrefClientesDuGroupe, hrefEmails, hrefListe,
+  lireEtatListe, nombre, nomGroupe, phraseEvolution, phraseVentes,
+} from '../../../lib/business.ts';
+import type { Groupe, VentesLues } from '../../../lib/business.ts';
+import {
+  JOURS_VENTES, lireComptesSegments, lireConsentementSegment, lireNombreCommandes, lireProduitsComparees, lireSegment, lireVentesComparees,
+} from '../../../lib/lecture-directe.ts';
+import type { ConsentementSegment, Lecture, ProduitsComparees, VentesComparees } from '../../../lib/lecture-directe.ts';
 import { LIBELLES_SEGMENT } from '../../../lib/libelles.ts';
+import { roleCourant } from '../../../lib/role.ts';
+import type { Role } from '../../../lib/role.ts';
+import { BOUTONS, CHIFFRES_EQUIPE as M, EMAILS_EQUIPE } from '../../../lib/vocabulaire-equipe.ts';
 import type { Segment, Tri } from '../../../../connectors/shopify.ts';
+import { decisions, dossiers, passages } from '../../../../store/schema.ts';
+import { MOTIF_VERSION_REJEU, categorieEnBase } from '../../../../store/tableau.ts';
+import './chiffres.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Business · SAV Brow.X' };
+export const metadata = { title: 'Mes chiffres · SAV Brow.X' };
 
-const SEGMENTS_CARTES: Segment[] = ['acheteurs', 'fideles', 'grands_comptes', 'a_risque', 'nouveaux'];
+const JOUR_MS = 86_400_000;
+
+// Ventes et lignes de commande des 60 derniers jours : une lecture sert cinq minutes à tous les affichages (mémoire du processus, jamais
+// sur disque ; un échec n'est pas gardé). Les deux périodes glissent donc d'au plus cinq minutes, ce qui ne change aucune décision.
+const lectureCourte = cacheCourt(5 * 60_000);
+
+// --- Ventes : phrase d'ouverture et quatre cartes de mesure ---
+
+type Demandes = ReturnType<typeof compterDemandes>;
+
+// Dossiers ouverts sur [maintenant − 60 j, maintenant[, chacun avec la catégorie et le sujet de sa première décision hors rejeu
+// (DISTINCT ON du dossier ; categorieEnBase de la File, mêmes règles). compterDemandes écarte spams, notifications, prospects et messages
+// sans demande ; un dossier sans décision hors rejeu n'a pas de catégorie lisible et n'est pas compté. Premier passage du service : sans lui,
+// pas de comparaison avec la période d'avant.
+async function lireDemandes(maintenant: Date): Promise<Demandes | null> {
+  try {
+    const db = base().db;
+    const debut = new Date(maintenant.getTime() - 2 * JOURS_VENTES * JOUR_MS);
+    const [lignes, premier] = await Promise.all([
+      db.selectDistinctOn([decisions.dossierId], { ouvertLe: dossiers.ouvertLe, categorie: categorieEnBase, intentionA: decisions.intentionA, intentionB: decisions.intentionB })
+        .from(decisions).innerJoin(dossiers, eq(dossiers.id, decisions.dossierId))
+        .where(and(notLike(decisions.versionRouteur, MOTIF_VERSION_REJEU), gte(dossiers.ouvertLe, debut), lt(dossiers.ouvertLe, maintenant)))
+        .orderBy(decisions.dossierId, asc(decisions.decideLe), asc(decisions.id)),
+      db.select({ debut: passages.debut }).from(passages).orderBy(asc(passages.debut)).limit(1),
+    ]);
+    const demandes = lignes.map((l) => ({ ouvertLe: l.ouvertLe, categorie: l.categorie, intention: l.intentionA ?? l.intentionB }));
+    return compterDemandes(demandes, maintenant, premier[0]?.debut ?? null, JOURS_VENTES);
+  } catch {
+    return null;
+  }
+}
+
+function Mesure({ libelle, mesure, valeur, ecart, contre, partiel }: { libelle: string; mesure: string; valeur: string | null; ecart: string | null; contre: string | null; partiel?: boolean }) {
+  return (
+    <div className="carte carte-synthese" data-carte={mesure}>
+      <p className="carte-libelle">{libelle}</p>
+      <span className="valeur" data-mesure={mesure}>{valeur ?? <Vide>inconnu</Vide>}</span>
+      {partiel ? <span className="marqueur etat-attention" data-partiel>{M.partiel}</span>
+        : ecart !== null ? <p className="cf-ecart" data-ecart={mesure}><span className="cf-ecart-valeur">{ecart}</span>{contre && <span className="secondaire"> contre {contre}</span>}</p>
+          : <p className="cf-ecart secondaire">{M.sansComparaison}</p>}
+    </div>
+  );
+}
+
+function CarteDemandes({ d, role }: { d: Demandes | null; role: Role }) {
+  if (d === null) {
+    return <div className="carte carte-synthese" data-carte="demandes"><p className="carte-libelle">{M.demandes}</p><p className="secondaire marge-nulle" role="status">{role === 'equipe' ? M.demandesIllisibles : 'Base illisible : demandes non comptées.'}</p></div>;
+  }
+  const p = d.precedente;
+  return <Mesure libelle={M.demandes} mesure="demandes" valeur={nombre(d.courante)} ecart={p === null ? null : ecartEnMots(d.courante - p)} contre={p === null ? null : nombre(p)} />;
+}
+
+function CartesVentes({ c, p }: { c: VentesLues; p: VentesLues }) {
+  const comparable = !c.partiel && !p.partiel && c.devise !== null && c.devise === p.devise;
+  const montant = (v: VentesLues, x: number | null) => (x === null || v.devise === null ? null : euros(x, v.devise));
+  const ecartPct = (a: number | null, b: number | null) => (!comparable || a === null || b === null || b <= 0 ? null : ecartEnMots(((a - b) / b) * 100, '%'));
+  return (
+    <>
+      <Mesure libelle={M.ventes} mesure="ventes" valeur={montant(c, c.total)} ecart={ecartPct(c.total, p.total)} contre={montant(p, p.total)} partiel={c.partiel} />
+      <Mesure libelle={M.commandes} mesure="commandes" valeur={nombre(c.commandes)} ecart={comparable ? ecartEnMots(c.commandes - p.commandes) : null} contre={nombre(p.commandes)} partiel={c.partiel} />
+      <Mesure libelle={M.panier} mesure="panier" valeur={montant(c, c.panier)} ecart={ecartPct(c.panier, p.panier)} contre={montant(p, p.panier)} partiel={c.partiel} />
+    </>
+  );
+}
+
+async function Ouverture({ role, ventes, demandes }: { role: Role; ventes: Promise<Lecture<VentesComparees>>; demandes: Promise<Demandes | null> }) {
+  const [l, d] = await Promise.all([ventes, demandes]);
+  return (
+    <>
+      {l.etat === 'ok'
+        ? <p className="cf-ouverture" data-ouverture>{phraseVentes(l.valeur.courante, l.valeur.precedente)}</p>
+        : <SourceIndisponible source="Shopify" lecture={l} role={role} />}
+      <div className="cartes cartes-mesure">
+        {l.etat === 'ok' && <CartesVentes c={l.valeur.courante} p={l.valeur.precedente} />}
+        <CarteDemandes d={d} role={role} />
+      </div>
+    </>
+  );
+}
+
+const OuvertureAttente = () => (
+  <>
+    <div className="squelette cf-ouverture-squelette" aria-hidden="true" />
+    <div className="cartes cartes-mesure" aria-busy="true" aria-label="Lecture des ventes">
+      {Array.from({ length: 4 }, (_, i) => <div key={i} className="carte squelette-carte"><span className="squelette" /><span className="squelette" /></div>)}
+    </div>
+  </>
+);
+
+// --- Qui relancer ---
+
+function LigneGroupe({ g, c, principal, prosVides, role }: { g: Groupe; c: Lecture<ConsentementSegment>; principal: boolean; prosVides: boolean; role: Role }) {
+  return (
+    <li className="cf-groupe" data-groupe={g.cle}>
+      <div className="cf-groupe-nom">
+        <span className="fort">{nomGroupe(g)}</span>
+        <span className="secondaire">{definitionGroupe(g)}</span>
+      </div>
+      {c.etat !== 'ok' ? <div className="cf-groupe-compte"><SourceIndisponible source="Shopify" lecture={c} role={role} /></div> : c.valeur.total === 0 ? (
+        <p className="cf-groupe-compte cf-groupe-vide secondaire marge-nulle" data-compte="0">
+          {g.segment === 'pros' && prosVides ? EMAILS_EQUIPE.prosVide : `Aucune cliente dans ce groupe aujourd’hui.`}
+        </p>
+      ) : (
+        <>
+          <div className="cf-groupe-compte">
+            <span className="cf-nombre" data-compte={c.valeur.total}>{clientes(c.valeur.total)}</span>
+            <span className="secondaire">{c.valeur.abonnees === 0 ? 'aucune n’accepte les e-mails' : `${nombre(c.valeur.abonnees)} ${c.valeur.abonnees > 1 ? 'acceptent' : 'accepte'} les e-mails`}</span>
+          </div>
+          <div className="cf-groupe-actions">
+            <Link href={hrefClientesDuGroupe(g)} className="bouton bouton-secondaire" aria-label={`${M.voir} : ${nomGroupe(g)}`}>{M.voir}</Link>
+            <Link href={hrefEmails(g)} className={`bouton ${principal ? 'bouton-principal' : 'bouton-secondaire'}`} data-preparer={g.cle} aria-label={`${BOUTONS.preparerEmail} : ${nomGroupe(g)}`}>{BOUTONS.preparerEmail}</Link>
+          </div>
+        </>
+      )}
+    </li>
+  );
+}
+
+async function QuiRelancer({ role }: { role: Role }) {
+  const lectures = await Promise.all(QUI_RELANCER.map((g) => lireConsentementSegment(process.env, g.segment, g.filtres)));
+  // Pros à 0 : est-ce le groupe entier qui est vide (étiquette jamais posée) ou seulement « sans commande depuis 90 jours » ?
+  const iPros = QUI_RELANCER.findIndex((g) => g.segment === 'pros');
+  const lp = lectures[iPros];
+  let prosVides = false;
+  if (lp?.etat === 'ok' && lp.valeur.total === 0) {
+    const tous = await lireComptesSegments(process.env, ['pros']);
+    prosVides = tous.etat === 'ok' && tous.valeur.pros === 0;
+  }
+  // Une seule action principale : « Préparer un e-mail » sur la première ligne qui a des clientes.
+  const principale = lectures.findIndex((l) => l.etat === 'ok' && l.valeur.total > 0);
+  return (
+    <ul className="cf-groupes carte" aria-label={M.quiRelancer}>
+      {QUI_RELANCER.map((g, i) => <LigneGroupe key={g.cle} g={g} c={lectures[i]!} principal={i === principale} prosVides={prosVides} role={role} />)}
+    </ul>
+  );
+}
+
+// --- Pourquoi elles écrivent ---
+
+async function Pourquoi({ demandes }: { demandes: Promise<Demandes | null> }) {
+  const d = await demandes;
+  if (d === null) return <EtatVide variante="ligne">{M.demandesIllisibles}</EtatVide>;
+  const sujets = demandesParSujet(d.intentions);
+  if (sujets.length === 0) return <EtatVide variante="ligne">{M.pourquoiVide}</EtatVide>;
+  const max = Math.max(...sujets.map((s) => s.n));
+  return (
+    <ul className="cf-barres carte" aria-label={M.pourquoi}>
+      {sujets.map((s) => (
+        <li key={s.sujet} className="cf-barre" data-sujet={s.sujet}>
+          <span className="cf-barre-nom">{s.sujet}</span>
+          <span className="cf-barre-piste" aria-hidden="true"><span className="cf-barre-trait" style={{ width: `${Math.max(4, Math.round((s.n / max) * 100))}%` }} /></span>
+          <span className="cf-barre-n">{nombre(s.n)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// --- Ce qui monte, ce qui baisse ---
+
+// Rendu seulement si les lignes des deux périodes sont lues en entier et qu'au moins un produit s'est vendu : sinon rien, sans ligne inventée.
+const produitsAffichables = (l: Lecture<ProduitsComparees>): l is { etat: 'ok'; valeur: ProduitsComparees & { evolution: NonNullable<ProduitsComparees['evolution']> } } =>
+  l.etat === 'ok' && l.valeur.evolution !== null && l.valeur.courante.produits.length + l.valeur.precedente.produits.length > 0;
+
+function ListeEvolution({ titre, cle, lignes, vide }: { titre: string; cle: string; lignes: { titre: string; courante: number; precedente: number; ecart: number }[]; vide: string }) {
+  return (
+    <div className="cf-evolution" data-evolution={cle}>
+      <h3 className="cf-sous-titre">{titre}</h3>
+      {lignes.length === 0 ? <p className="secondaire marge-nulle">{vide}</p> : (
+        <ul className="cf-produits">
+          {lignes.map((p) => (
+            <li key={p.titre} className="cf-produit">
+              <span className="cf-produit-nom">{p.titre}</span>
+              <span className="cf-produit-ecart" data-ecart={p.ecart}>{phraseEvolution(p)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+async function MonteBaisse({ lecture }: { lecture: Promise<Lecture<ProduitsComparees>> }) {
+  const l = await lecture;
+  if (!produitsAffichables(l)) return null;
+  const { evolution, courante, precedente } = l.valeur;
+  return (
+    <Section titre={M.monteBaisse} id="titre-monte-baisse">
+      <div className="carte cf-monte-baisse">
+        <p className="secondaire marge-nulle">{M.monteBaissePhrase}</p>
+        <div className="cf-evolutions">
+          <ListeEvolution titre={M.monte} cle="monte" lignes={evolution.monte} vide={M.rienNeMonte} />
+          <ListeEvolution titre={M.baisse} cle="baisse" lignes={evolution.baisse} vide={M.rienNeBaisse} />
+        </div>
+        {courante.tronquees + precedente.tronquees > 0 && <p className="secondaire marge-nulle">{M.lignesTronquees}</p>}
+      </div>
+    </Section>
+  );
+}
+
+// --- Détails de la boutique (administration seulement : blocs du lot L17, coût de la lecture des lignes) ---
+
+const SEGMENTS_CARTES: Segment[] = ['acheteurs', 'fideles', 'grands_comptes', 'a_risque', 'nouveaux', 'pros'];
 const TOP = 10;
 
 function Carte({ libelle, mesure, valeur, children, href }: { libelle: string; mesure: string; valeur: string | null; children?: ReactNode; href?: string }) {
@@ -30,14 +250,11 @@ function Carte({ libelle, mesure, valeur, children, href }: { libelle: string; m
   return href ? <Link href={href} className="carte carte-synthese carte-lien" data-carte={mesure}>{corps}</Link> : <div className="carte carte-synthese" data-carte={mesure}>{corps}</div>;
 }
 
-// Cartes en attente, posées directement dans la grille des mesures (un squelette par carte attendue).
-const CartesAttente = ({ n }: { n: number }) => <>{Array.from({ length: n }, (_, i) => <div key={i} className="carte squelette-carte" aria-busy="true"><span className="squelette" /><span className="squelette" /></div>)}</>;
-
 async function CartesClients() {
   const l = await lireComptesSegments(process.env, SEGMENTS_CARTES);
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;
   return (
-    <div className="cartes cartes-mesure cartes-business">
+    <div className="cartes cartes-business">
       {SEGMENTS_CARTES.map((s) => {
         const n = l.valeur[s];
         return (
@@ -60,23 +277,28 @@ async function CarteCommandes() {
   );
 }
 
-async function CartesVentes() {
-  const l = await lireVentes(process.env, new Date());
+async function CoutLignes({ lecture }: { lecture: Promise<Lecture<ProduitsComparees>> }) {
+  const l = await lecture;
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;
-  const v = l.valeur;
-  const partiel = v.partiel ? <span className="marqueur etat-attention" data-partiel>partiel : lecture arrêtée à la borne de temps</span> : null;
+  const { cout, courante, precedente } = l.valeur;
+  const v = (x: number | null) => (x === null ? 'inconnu' : formaterNombre(x));
   return (
-    <>
-      <Carte libelle={`Commandes, ${JOURS_VENTES} derniers jours`} mesure="commandes-30j" valeur={formaterNombre(v.commandes)}>
-        <span className="secondaire">{v.annulees > 0 ? `${v.annulees} annulée${v.annulees > 1 ? 's' : ''} non comptée${v.annulees > 1 ? 's' : ''}` : 'hors commandes annulées'}</span>{partiel}
-      </Carte>
-      <Carte libelle={`Chiffre d'affaires, ${JOURS_VENTES} jours`} mesure="ca-30j" valeur={v.total === null || v.devise === null ? null : formaterCentimes(v.total, v.devise)}>
-        <span className="secondaire">total des commandes, avant remboursements</span>{partiel}
-      </Carte>
-      <Carte libelle={`Panier moyen, ${JOURS_VENTES} jours`} mesure="panier-30j" valeur={v.panier === null || v.devise === null ? null : formaterCentimes(v.panier, v.devise)}>
-        <span className="secondaire">par commande</span>{partiel}
-      </Carte>
-    </>
+    <p className="secondaire marge-nulle" data-cout-lignes>
+      Lignes de commande : {courante.commandes} et {precedente.commandes} commandes lues{courante.partiel || precedente.partiel ? ', lecture partielle (évolution non calculée)' : ''}{' · '}
+      coût demandé au plus {v(cout.demandeMax)}, réel au plus {v(cout.reelMax)}, plafond {formaterNombre(cout.plafond)}, {cout.requetes} requêtes.
+    </p>
+  );
+}
+
+// Ce que les cartes de l'équipe ne disent pas (lot L17 conservé) : commandes annulées écartées, total avant remboursements.
+async function NoteVentes({ lecture }: { lecture: Promise<Lecture<VentesComparees>> }) {
+  const l = await lecture;
+  if (l.etat !== 'ok') return null;
+  const n = (x: number) => `${x} annulée${x > 1 ? 's' : ''}`;
+  return (
+    <p className="secondaire marge-nulle" data-note-ventes>
+      Ventes : {n(l.valeur.courante.annulees)} sur 30 jours et {n(l.valeur.precedente.annulees)} sur les 30 jours d&apos;avant, non comptées ; totaux TTC avant remboursements.
+    </p>
   );
 }
 
@@ -104,19 +326,15 @@ async function Top({ tri, titre }: { tri: Tri; titre: string }) {
   );
 }
 
-export default function Business() {
+function DetailsBoutique({ produits, ventes }: { produits: Promise<Lecture<ProduitsComparees>>; ventes: Promise<Lecture<VentesComparees>> }) {
   return (
-    <>
-      <EnTete titre="Business" phrase="Clients et ventes lus en direct dans Shopify. Rien n'est gardé en base." />
-      <Section titre="Clients" id="titre-clients-business" action={<Link href="/clients">Voir la liste</Link>}>
-        <Suspense fallback={<div className="cartes cartes-mesure" aria-label="Chargement des segments"><CartesAttente n={5} /></div>}><CartesClients /></Suspense>
-      </Section>
-      <Section titre="Commandes et ventes" id="titre-ventes" action={<span className="secondaire">CA : total TTC des commandes non annulées</span>}>
-        <div className="cartes cartes-mesure">
-          <Suspense fallback={<CartesAttente n={1} />}><CarteCommandes /></Suspense>
-          <Suspense fallback={<CartesAttente n={3} />}><CartesVentes /></Suspense>
-        </div>
-      </Section>
+    <Section titre={M.administration} id="titre-details-boutique" action={<span className="secondaire">lu en direct · CA : total TTC des commandes non annulées</span>}>
+      <Suspense fallback={<SqueletteTableau lignes={2} libelle="Lecture des segments" />}><CartesClients /></Suspense>
+      <div className="cartes cartes-mesure">
+        <Suspense fallback={<div className="carte squelette-carte" aria-busy="true"><span className="squelette" /></div>}><CarteCommandes /></Suspense>
+      </div>
+      <Suspense fallback={null}><NoteVentes lecture={ventes} /></Suspense>
+      <Suspense fallback={null}><CoutLignes lecture={produits} /></Suspense>
       <div className="deux">
         <Section titre="Dix meilleurs clients par chiffre d'affaires" id="titre-top-ca">
           <Suspense fallback={<SqueletteTableau lignes={TOP} libelle="Lecture des meilleurs clients" />}><Top tri="depense" titre="Dix meilleurs clients par montant dépensé" /></Suspense>
@@ -125,6 +343,34 @@ export default function Business() {
           <Suspense fallback={<SqueletteTableau lignes={TOP} libelle="Lecture des meilleurs clients" />}><Top tri="commandes" titre="Dix meilleurs clients par nombre de commandes" /></Suspense>
         </Section>
       </div>
+    </Section>
+  );
+}
+
+// --- Page ---
+
+export default async function MesChiffres() {
+  const role: Role = (await roleCourant()) ?? 'equipe';
+  // Une lecture des lignes de commande par affichage, partagée par « Ce qui monte » et le coût (administration).
+  const produits = lectureCourte('produits', () => lireProduitsComparees(process.env, new Date()));
+  // Une lecture des demandes, partagée par la carte « Demandes SAV » et « Pourquoi elles écrivent ».
+  const demandes = lireDemandes(new Date());
+  // Une lecture des ventes des deux périodes, partagée par l'ouverture et la note de l'administration.
+  const ventes = lectureCourte('ventes', () => lireVentesComparees(process.env, new Date()));
+  return (
+    <>
+      <EnTete titre={M.titre} actions={<span className="secondaire cf-periode">{M.periode}</span>} />
+      <Suspense fallback={<OuvertureAttente />}><Ouverture role={role} ventes={ventes} demandes={demandes} /></Suspense>
+      <Section titre={M.quiRelancer} id="titre-qui-relancer" action={<span className="secondaire">{M.quiRelancerPhrase}</span>}>
+        <Suspense fallback={<SqueletteTableau lignes={3} libelle="Lecture des groupes" />}><QuiRelancer role={role} /></Suspense>
+      </Section>
+      <div className="deux cf-bas">
+        <Section titre={M.pourquoi} id="titre-pourquoi">
+          <Suspense fallback={<SqueletteTableau lignes={4} libelle="Lecture des demandes" />}><Pourquoi demandes={demandes} /></Suspense>
+        </Section>
+        <Suspense fallback={null}><MonteBaisse lecture={produits} /></Suspense>
+      </div>
+      {role === 'admin' && <DetailsBoutique produits={produits} ventes={ventes} />}
     </>
   );
 }

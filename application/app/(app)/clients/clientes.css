@@ -1,0 +1,117 @@
+/* Clientes, fiche et commande (lot U5, docs/ux-equipe.md §3.4 et §3.5 ; docs/design.md). Jetons de globals.css seulement.
+   Préfixes : `carnet` pour la liste, `fc-` pour la fiche cliente et la commande. */
+
+/* ---------- Carnet (liste des clientes) ---------- */
+.carnet-total { margin: 0; font-variant-numeric: tabular-nums; color: var(--body); }
+.carnet-total .fort { color: var(--ink); }
+.carnet td.carnet-nom { width: 40%; white-space: normal; }
+/* Tablette et bureau : le nom tient sur une ligne (ellipse au-delà de la colonne : max-width 0 la borne à sa part de 40 %), les en-têtes chiffrés
+   passent à la ligne s'il le faut ; la rangée garde la hauteur d'une ligne. */
+@media (min-width: 601px) {
+  .carnet td.carnet-nom { max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .carnet thead th { white-space: normal; }
+  .carnet td.carnet-nom a:focus-visible { outline-offset: -2px; } /* la cellule rogne : le contour reste dedans */
+}
+.carnet .carnet-unite, .carnet .carnet-prefixe { display: none; }
+.carnet-filtres .filtre > span { font-size: 14px; line-height: 20px; letter-spacing: -0.28px; color: var(--body); }
+
+/* Téléphone : une carte par cliente, toute la carte mène à sa fiche (le lien du nom s'étend à la carte), 44 px au moins. */
+@media (max-width: 600px) {
+  .tableau-cadre:has(> .carnet) { background: transparent; box-shadow: none; overflow-x: visible; }
+  table.carnet, .carnet tbody { display: grid; gap: var(--e-2); }
+  .carnet thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .carnet tr {
+    position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-3); padding: var(--e-3) var(--e-4);
+    background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); min-height: 44px;
+  }
+  .carnet tbody tr:hover { background: var(--canvas-soft-2); }
+  .carnet td, .carnet td.nombre { display: block; height: auto; padding: 0; border: 0; text-align: left; white-space: nowrap; color: var(--body); }
+  .carnet td.carnet-nom { flex: 1 1 100%; width: auto; color: var(--ink); }
+  .carnet td.carnet-nom a::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-md); }
+  .carnet .carnet-unite, .carnet .carnet-prefixe { display: inline; }
+  .carnet td:has(> .vide) { display: none; }
+}
+
+/* ---------- Fiche cliente ---------- */
+.fc-identite { display: grid; gap: var(--e-1); }
+.fc-resume { font-size: 16px; line-height: 24px; letter-spacing: 0; color: var(--ink); }
+.fc-contact { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-4); overflow-wrap: anywhere; }
+
+/* Rythme d'achat : deux phrases, puis la frise. */
+.fc-rythme { gap: var(--e-4); }
+.fc-phrases { display: grid; gap: var(--e-1); }
+.fc-phrase { font-size: 16px; line-height: 24px; letter-spacing: 0; }
+.fc-phrases .fc-phrase:first-child { font-weight: 500; }
+.fc-phrase-retard { color: var(--warning-deep); }
+
+/* Frise : un trait d'encre par commande sur un filet, la date attendue en pointillé, aujourd'hui en trait fin. En retard, l'écart entre la
+   date attendue et aujourd'hui est teinté. Étiquettes : la date attendue au-dessus, le premier mois et aujourd'hui en dessous. */
+.fc-frise { position: relative; height: 72px; }
+.fc-rail { position: absolute; left: 0; right: 0; top: 36px; height: 1px; background: var(--hairline-strong); }
+.fc-trait { position: absolute; top: 27px; width: 2px; height: 18px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.fc-attendue { position: absolute; top: 24px; height: 24px; margin-left: -1px; border-left: 2px dashed var(--ink); }
+.fc-aujourdhui { position: absolute; top: 20px; height: 32px; width: 1px; background: var(--body); }
+.fc-ecart { position: absolute; top: 32px; height: 9px; background: var(--warning-soft); }
+.fc-frise-retard .fc-attendue { border-left-color: var(--warning-deep); }
+.fc-etiquette { position: absolute; font-size: 12px; line-height: 16px; letter-spacing: 0; color: var(--body); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fc-haut { top: 0; }
+.fc-bas { top: 56px; }
+.fc-etiquette-attendue { top: 0; color: var(--ink); font-weight: 500; }
+.fc-frise-retard .fc-etiquette-attendue { color: var(--warning-deep); }
+.fc-a-centre { transform: translateX(-50%); }
+.fc-a-droite { transform: translateX(-100%); }
+
+/* Ce qu'elle achète et ses demandes : listes à filets, une ligne de 40 px au moins. */
+.fc-carte { gap: var(--e-3); }
+.fc-produits, .fc-demandes { list-style: none; margin: 0; padding: 0; display: grid; }
+.fc-produits li {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--e-3); min-height: 40px; padding: var(--e-2) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.fc-produits li:last-child { border-bottom: 0; }
+.fc-produit-nom { min-width: 0; overflow-wrap: anywhere; }
+.fc-produit-compte { color: var(--body); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fc-phrase-demandes { font-weight: 500; }
+.fc-demande { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--e-1) var(--e-3); padding: var(--e-2) 0; border-top: 1px solid var(--hairline); }
+.fc-demande:first-child { border-top: 0; }
+.fc-phrase-demandes + .fc-demandes { border-top: 1px solid var(--hairline); }
+.fc-demande-corps { display: grid; gap: 2px; min-width: 0; }
+.fc-demande-corps a, .fc-demande-corps a:visited { color: var(--ink); }
+.fc-demande-corps a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Ses commandes : tableau au bureau ; sous 1100 px, une carte de trois rangées (n°, date et montant ; expédition et transporteur ; Futurlog). */
+.fc-commandes td.fc-c-expedition, .fc-commandes td.fc-c-futurlog { white-space: normal; }
+@media (max-width: 1099px) {
+  .tableau-cadre.fc-cadre { background: transparent; box-shadow: none; overflow-x: visible; }
+  table.fc-commandes, .fc-commandes tbody { display: grid; gap: var(--e-3); }
+  .fc-commandes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .fc-commandes tr {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-3); padding: var(--e-3) var(--e-4);
+    background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1);
+  }
+  .fc-commandes tbody tr:hover { background: var(--canvas); }
+  .fc-commandes tr::before, .fc-commandes tr::after { content: ''; flex-basis: 100%; height: 0; order: 15; }
+  .fc-commandes tr::after { order: 25; }
+  .fc-commandes td, .fc-commandes td.nombre { display: block; height: auto; padding: 0; border: 0; text-align: left; white-space: nowrap; }
+  .fc-commandes .fc-c-numero { order: 10; }
+  .fc-commandes .fc-c-date { order: 11; flex: 1 1 auto; color: var(--body); }
+  .fc-commandes .fc-c-montant { order: 12; font-weight: 500; }
+  .fc-commandes .fc-c-expedition { order: 20; }
+  .fc-commandes .fc-c-transporteur { order: 21; }
+  .fc-commandes .fc-c-futurlog { order: 30; white-space: normal; }
+  .fc-commandes td:empty { display: none; }
+}
+/* Téléphone : chaque carte de commande et chaque ligne de demande est une cible entière (le lien s'étend à la carte), au lieu du lien de
+   44 px imposé à `.carte a` (globals.css), qui doublait la hauteur des lignes. */
+@media (max-width: 600px) {
+  .fc-commandes tr, .fc-demande { position: relative; min-height: 44px; }
+  .fc-carte .fc-demande-corps a.fc-lien-carte, .fc-commandes a.fc-lien-carte { display: inline; min-height: 0; min-width: 0; }
+  .fc-lien-carte::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-md); }
+  .fc-commandes tbody tr:hover, .fc-demande:hover { background: var(--canvas-soft-2); }
+  .carnet-filtres .filtre { flex: 1 1 160px; }
+  .carnet-filtres .bouton { flex: none; }
+}
+
+/* Détails techniques (administration seulement). */
+.fc-details > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.fc-details[open] > summary { margin-bottom: var(--e-3); }

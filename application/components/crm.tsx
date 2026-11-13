@@ -2,11 +2,18 @@
 // commandes citées et tableau des dossiers. Les primitives (marqueur, date, section, squelette, lecture indisponible) viennent de
 // lib/affichage.tsx, seule source ; ce module n'en redéfinit aucune. Composants sans état, rendus côté serveur.
 import Link from 'next/link';
+import type { CSSProperties, ReactNode } from 'react';
+import type { CommandeLegere } from '../../connectors/shopify.ts';
+import type { LigneEtatFuturlog } from '../../store/etats-futurlog.ts';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { estOuvert } from '../../store/vue-client.ts';
-import { LienDossier, StatutMarqueur, Vide, dateParis } from '../lib/affichage.tsx';
-import { OUVERTURE, libelleFlux, statut } from '../lib/libelles.ts';
-import type { NomDeClient } from '../lib/lecture-directe.ts';
+import { LienDossier, Marqueur, StatutMarqueur, Vide, dateParis } from '../lib/affichage.tsx';
+import { dateCourte, dateLongue, dateLue, fraicheurFuturlog, moisAnnee, retoursEquipe, sujetDemandeEquipe, suiviFuturlog } from '../lib/fiche-cliente.ts';
+import type { Achats } from '../lib/fiche-cliente.ts';
+import type { Intentions } from '../lib/intentions-dossiers.ts';
+import { OUVERTURE, libelleFlux, minusculeInitiale, statut } from '../lib/libelles.ts';
+import type { CommandeAffichee, NomDeClient } from '../lib/lecture-directe.ts';
+import { ETATS_DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, OUVERTURE_EQUIPE, PHRASES, transporteurEquipe } from '../lib/vocabulaire-equipe.ts';
 
 // Lien de fiche commande sans « # » (un « # » dans le chemin deviendrait un fragment).
 export const hrefCommande = (numero: string): string => `/commandes/${encodeURIComponent(numero.replace(/^#/, ''))}`;
@@ -104,5 +111,165 @@ export function TableDossiers({ dossiers, maintenant, sansClient = false, legend
         </tbody>
       </table>
     </div>
+  );
+}
+
+// ---------- Vue de l'équipe (lot U5, docs/ux-equipe.md §3.4 et §3.5) ----------
+// Composants rendus pour Myriam et Cindy : aucun code, aucun identifiant technique, aucune empreinte (ni texte, ni title, ni lien) ; la
+// vue de l'administration garde les composants ci-dessus, sans changement.
+
+// En-tête de page de l'équipe : même dessin qu'EnTete (lib/affichage.tsx), mais le repère de navigation s'annonce « Vous êtes ici ».
+// L'intitulé d'EnTete contient le mot « fil », interdit pour l'équipe (lib/mots-equipe.ts) ; EnTete appartient au lot U1.
+export function EnTeteEquipe({ titre, courant, ariane, marqueurs, actions, phrase }: {
+  titre: ReactNode; courant: string; ariane: { href: string; libelle: string }[]; marqueurs?: ReactNode; actions?: ReactNode; phrase?: ReactNode;
+}) {
+  return (
+    <header className="entete-page">
+      <nav aria-label="Vous êtes ici" className="ariane">
+        <ol>
+          {ariane.map((a) => <li key={a.href}><Link href={a.href}>{a.libelle}</Link></li>)}
+          <li aria-current="page">{courant}</li>
+        </ol>
+      </nav>
+      <div className="entete-ligne">
+        <div className="entete-titre">
+          <h1 className="display-md">{titre}</h1>
+          {marqueurs}
+        </div>
+        {actions && <div className="entete-actions">{actions}</div>}
+      </div>
+      {phrase}
+    </header>
+  );
+}
+
+// Sujet d'une demande, d'après le sujet de la réponse (flux), sinon l'intention classée (lib/fiche-cliente.ts) ; sans sujet connu : « Demande ».
+export const sujetDemande = (flux: string | null, intention: string | null = null): string => sujetDemandeEquipe(flux, intention);
+
+// Ses demandes : une ligne par demande, en cours d'abord puis la plus récente. `nom` (page commande) : « Camille Exemple, suivi de colis ».
+// `intentions` (lib/intentions-dossiers.ts) : le sujet d'une demande hors des quatre flux.
+export function ListeDemandes({ demandes, maintenant, nom, intentions }: {
+  demandes: DossierResume[]; maintenant: Date; nom?: (d: DossierResume) => string | null; intentions?: Intentions;
+}) {
+  const triees = [...demandes].sort((a, b) => Number(estOuvert(b, maintenant)) - Number(estOuvert(a, maintenant)) || b.majLe.getTime() - a.majLe.getTime());
+  return (
+    <ul className="fc-demandes">
+      {triees.map((d) => {
+        const ouvert = estOuvert(d, maintenant);
+        const sujet = sujetDemande(d.flux, intentions?.get(d.id) ?? null);
+        const n = nom?.(d) ?? null;
+        return (
+          <li key={d.id} className="fc-demande" data-demande-ouverte={ouvert ? 'oui' : 'non'}>
+            <Marqueur famille={ouvert ? 'etat-envoi' : 'etat-clos'}>{OUVERTURE_EQUIPE[ouvert ? 'ouvert' : 'clos']}</Marqueur>
+            <span className="fc-demande-corps">
+              <Link href={`/dossiers/${d.id}`} className="fort fc-lien-carte">{n === null ? sujet : `${n}, ${minusculeInitiale(sujet)}`}</Link>
+              <span className="secondaire">
+                {ouvert && d.dernierEtat !== 'CLOS' ? `${ETATS_DEMANDE[d.dernierEtat]}, ` : ''}ouverte le {dateCourte(d.ouvertLe, maintenant)}
+                {d.commandes.length > 0 && <>, commande{d.commandes.length > 1 ? 's' : ''} {d.commandes.join(', ')}</>}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// Ce qu'elle achète : produits comptés en commandes qui les contiennent (lib/fiche-cliente.ts `achats`), jamais en quantités.
+export function ProduitsAchetes({ a, nonLues }: { a: Achats; nonLues: boolean }) {
+  if (a.produits.length === 0) return <p className="secondaire marge-nulle">{FICHE_CLIENTE.aucunProduit}</p>;
+  return (
+    <>
+      <ol className="fc-produits">
+        {a.produits.map((p) => (
+          <li key={p.nom}>
+            <span className="fc-produit-nom">{p.nom}</span>
+            <span className="fc-produit-compte">{p.commandes === a.commandesLues && a.commandesLues > 1 ? 'à chaque commande' : `dans ${p.commandes} commande${p.commandes > 1 ? 's' : ''}`}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="caption secondaire marge-nulle">
+        {`Sur ${a.commandesLues > 1 ? `ses ${a.commandesLues} ${nonLues ? 'dernières commandes' : 'commandes'}` : 'sa commande'}${a.commandesAnnulees > 0 ? `, sans ${a.commandesAnnulees > 1 ? `les ${a.commandesAnnulees} annulées` : 'celle annulée'}` : ''}.`}
+        {a.commandesSansLignes > 0 && ` ${a.commandesSansLignes} commande${a.commandesSansLignes > 1 ? 's' : ''} trop longue${a.commandesSansLignes > 1 ? 's' : ''} pour être lue${a.commandesSansLignes > 1 ? 's' : ''}.`}
+      </p>
+    </>
+  );
+}
+
+// Frise du rythme d'achat : un trait par commande non annulée sur une ligne de temps, la date attendue en pointillé, aujourd'hui en trait fin.
+// Étiquettes : la date attendue au-dessus ; le mois de la première commande et « aujourd'hui » en dessous (le mois s'efface s'il chevaucherait).
+// En retard, l'écart entre la date attendue et aujourd'hui est teinté (famille attention). Dessin seul (aria-hidden) : les deux phrases au-dessus
+// portent l'information. Positions en pour cent de la période (première commande, puis le plus tard d'aujourd'hui et de la date attendue).
+export function FriseAchats({ commandes, prochaine, enRetard, maintenant }: { commandes: CommandeLegere[]; prochaine: Date | null; enRetard: boolean; maintenant: Date }) {
+  const dates = commandes.filter((c) => c.annuleeLe === null).map((c) => ({ c, t: Date.parse(c.creeeLe) })).filter((x) => !Number.isNaN(x.t)).sort((a, b) => a.t - b.t);
+  if (dates.length === 0) return null;
+  const debut = dates[0]!.t;
+  const fin = Math.max(maintenant.getTime(), prochaine?.getTime() ?? 0);
+  const etendue = Math.max(fin - debut, 86_400_000);
+  // 3 % de marge à chaque bout : un trait au bord ne touche pas le cadre.
+  const x = (t: number): number => 3 + ((t - debut) / etendue) * 94;
+  const pos = (t: number): CSSProperties => ({ left: `${x(t).toFixed(2)}%` });
+  // Étiquette alignée à gauche près du début, à droite près de la fin, centrée ailleurs : jamais coupée par le cadre.
+  const ancre = (t: number): string => (x(t) < 14 ? 'fc-a-gauche' : x(t) > 86 ? 'fc-a-droite' : 'fc-a-centre');
+  const tAujourdhui = maintenant.getTime();
+  return (
+    <div className={`fc-frise${enRetard ? ' fc-frise-retard' : ''}`} aria-hidden="true" data-frise={dates.length}>
+      <span className="fc-rail" />
+      {enRetard && prochaine && <span className="fc-ecart" style={{ left: `${x(prochaine.getTime()).toFixed(2)}%`, width: `${(x(tAujourdhui) - x(prochaine.getTime())).toFixed(2)}%` }} />}
+      {dates.map(({ c, t }) => <span key={c.numero} className="fc-trait" style={pos(t)} title={`Commande ${c.numero}, ${dateCourte(new Date(t), maintenant)}`} />)}
+      {prochaine && <span className="fc-attendue" style={pos(prochaine.getTime())} />}
+      <span className="fc-aujourdhui" style={pos(tAujourdhui)} />
+      <span className={`fc-etiquette fc-bas ${ancre(tAujourdhui)}`} style={pos(tAujourdhui)}>{FICHE_CLIENTE.aujourdhui}</span>
+      {x(tAujourdhui) - x(debut) > 30 && <span className={`fc-etiquette fc-bas ${ancre(debut)}`} style={pos(debut)}>{moisAnnee(new Date(debut))}</span>}
+      {prochaine && <span className={`fc-etiquette fc-bas fc-etiquette-attendue ${ancre(prochaine.getTime())}`} style={pos(prochaine.getTime())}>vers le {dateLongue(prochaine, maintenant)}</span>}
+    </div>
+  );
+}
+
+// Ses commandes : n°, date, montant, expédition en mots, transporteur en clair (jamais le code, jamais de lien de suivi), fraîcheur Futurlog.
+// Futurlog suit la règle unique de lib/fiche-cliente.ts `suiviFuturlog` (la même que la page commande) : une commande annulée ou de plus de
+// 60 jours n'attend rien (cellules vides, et une seule note sous le tableau) ; seule une commande récente non vue dit « pas encore ».
+// Au téléphone, une carte par commande (app/(app)/clients/clientes.css).
+export function CommandesCliente({ commandes, montants, futurlog, maintenant }: {
+  commandes: CommandeAffichee[]; montants: Map<string, string> | null; futurlog: Map<string, LigneEtatFuturlog>; maintenant: Date;
+}) {
+  const lignes = commandes.map((c) => ({ c, l: futurlog.get(c.numero), suivi: suiviFuturlog(c, futurlog.has(c.numero), maintenant) }));
+  const horsSuivi = lignes.some((x) => x.suivi === 'hors-suivi');
+  return (
+    <>
+      <div className="tableau-cadre fc-cadre">
+        <table className="fc-commandes">
+          <caption className="masque">Ses commandes, les plus récentes d&apos;abord</caption>
+          <thead><tr><th>Commande</th><th>Passée le</th><th className="nombre">Montant</th><th>Expédition</th><th>Transporteur</th><th>Futurlog</th></tr></thead>
+          <tbody>
+            {lignes.map(({ c, l, suivi }) => {
+              const colis = l?.expeditions.flatMap((e) => e.colis) ?? [];
+              const transporteurs = [...new Set(colis.map((x) => transporteurEquipe(x.transporteur)))];
+              const retour = retoursEquipe(c.statutsRetours);
+              const montant = montants?.get(c.numero);
+              const passee = dateLue(c.creeeLe);
+              const attendu = suivi === 'attente' || suivi === 'inconnu';
+              return (
+                <tr key={c.numero} data-commande={c.numero} data-suivi={suivi}>
+                  <td className="fc-c-numero"><Link href={hrefCommande(c.numero)} className="code fort fc-lien-carte">{c.numero}</Link></td>
+                  <td className="fc-c-date">{passee === null ? <Vide>date inconnue</Vide> : dateCourte(passee, maintenant)}</td>
+                  <td className="nombre fc-c-montant">{montants === null ? null : montant ?? <Vide>montant inconnu</Vide>}</td>
+                  <td className="fc-c-expedition">
+                    {c.annuleeLe ? <Marqueur famille="etat-clos">{FICHE_CLIENTE.annulee}</Marqueur> : <span>{EXPEDITION_EQUIPE[c.statutExpedition] ?? 'état inconnu'}</span>}
+                    {c.remboursement && <span className="secondaire">, {FICHE_CLIENTE.remboursee}</span>}
+                    {retour && <span className="secondaire">, {retour}</span>}
+                  </td>
+                  <td className="fc-c-transporteur" data-transporteur={transporteurs.join(',')}>
+                    {transporteurs.length > 0 ? transporteurs.join(', ') : suivi === 'vue' ? <Vide>{FICHE_CLIENTE.transporteurPasEncore}</Vide> : attendu ? <Vide>{FICHE_CLIENTE.transporteurInconnu}</Vide> : null}
+                  </td>
+                  <td className="fc-c-futurlog">{l ? <span className="secondaire" title={dateParis(l.vuLe)}>{fraicheurFuturlog(l.vuLe, maintenant)}</span> : attendu ? <Vide>{PHRASES.futurlogAbsent}</Vide> : null}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {horsSuivi && <p className="caption secondaire marge-nulle" data-futurlog-fenetre>{FICHE_CLIENTE.futurlogFenetre}</p>}
+    </>
   );
 }

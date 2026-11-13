@@ -590,11 +590,12 @@ export type PeriodeDerniere = keyof typeof PERIODES_DERNIERE;
 
 export interface FiltresSegment {
   commandesMin?: number; // entier de 1 à 100 000
+  commandesExactes?: number; // entier de 1 à 100 000 : number_of_orders = N (opérateur = documenté, entiers seulement ; lot U6)
   depenseMin?: number; // entier de 1 à 10 000 000
   derniere?: PeriodeDerniere;
   abonneesEmail?: true; // seulement les clientes abonnées aux e-mails marketing (email_subscription_status = 'SUBSCRIBED', valeur documentée)
 }
-export const BORNES_FILTRES = { commandesMin: [1, 100_000], depenseMin: [1, 10_000_000] } as const;
+export const BORNES_FILTRES = { commandesMin: [1, 100_000], commandesExactes: [1, 100_000], depenseMin: [1, 10_000_000] } as const;
 
 // Tri par en-tête : clé de l'application → sortKey de customerSegmentMembers.
 export const TRIS = { commandes: 'number_of_orders', depense: 'amount_spent', derniere: 'last_order_date', anciennete: 'created_at' } as const;
@@ -610,10 +611,10 @@ export function requeteSegment(segment: Segment, filtres: FiltresSegment = {}): 
   const conditions = [...CONDITIONS[segment]];
   for (const [cle, v] of Object.entries(filtres)) {
     if (v === undefined) continue;
-    if (cle === 'commandesMin' || cle === 'depenseMin') {
+    if (cle === 'commandesMin' || cle === 'commandesExactes' || cle === 'depenseMin') {
       const [min, max] = BORNES_FILTRES[cle];
       if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw invalide('nombre');
-      conditions.push(`${cle === 'commandesMin' ? 'number_of_orders' : 'amount_spent'} >= ${v}`);
+      conditions.push(cle === 'commandesExactes' ? `number_of_orders = ${v}` : `${cle === 'commandesMin' ? 'number_of_orders' : 'amount_spent'} >= ${v}`);
     } else if (cle === 'derniere') {
       if (typeof v !== 'string' || !Object.hasOwn(PERIODES_DERNIERE, v)) throw invalide('période');
       conditions.push(PERIODES_DERNIERE[v as PeriodeDerniere]);
@@ -895,89 +896,4 @@ export async function lignesDePeriode(
     if (page + 1 >= o.pagesMax || !o.continuer()) return { lignes, commandes, tronquees, partiel: true, pages: page + 1 };
     apres = curseur;
   }
-}
-
-// ---------- commandes d'un groupe après une date (écran E-mails clientes, lot U2) ----------
-// Mesurer l'effet d'une campagne sans rien garder : les membres du groupe (segment, identifiants seuls) croisés avec les commandes créées
-// depuis la date. Attention : le groupe est lu tel qu'il est AUJOURD'HUI. Un segment défini par une date relative (a_risque, nouveaux)
-// perd les clientes qui ont commandé : voir SEGMENTS_MOUVANTS.
-
-export const SEGMENTS_MOUVANTS: readonly Segment[] = ['a_risque', 'nouveaux', 'fideles'];
-export const MEMBRES_PAR_PAGE = 250;
-export const PAGES_MEMBRES_MAX = 8; // 2 000 membres au plus
-export const COMMANDES_PAR_PAGE_GROUPE = 100;
-
-const REQUETE_MEMBRES_IDS = `query IdsDuSegment($requete: String!, $apres: String) {
-  customerSegmentMembers(first: ${MEMBRES_PAR_PAGE}, after: $apres, query: $requete) {
-    edges { node { id } }
-    pageInfo { hasNextPage endCursor }
-  }
-}`;
-
-const REQUETE_COMMANDES_CLIENTS = `query CommandesAvecClient($recherche: String!, $apres: String) {
-  orders(first: ${COMMANDES_PAR_PAGE_GROUPE}, after: $apres, query: $recherche, sortKey: CREATED_AT) {
-    nodes { ...ChampsLegers customer { id } }
-    pageInfo { hasNextPage endCursor }
-  }
-}${CHAMPS_LEGERS}`;
-
-export interface CommandesDuGroupe {
-  commandes: CommandeLegere[]; // commandes depuis la date, passées par des membres du groupe
-  clients: number; // membres distincts qui ont commandé
-  membresLus: number;
-  partiel: boolean; // membres ou commandes non lus en entier : le résultat est un plancher
-  groupeMouvant: boolean;
-}
-
-export async function commandesDuGroupe(
-  config: ConfigShopify, jeton: string, segment: Segment, filtres: FiltresSegment, depuis: Date,
-  o: { pagesMax: number; continuer: () => boolean; maintenant?: Date },
-): Promise<CommandesDuGroupe> {
-  const requete = requeteSegment(segment, filtres);
-  const recherche = rechercheDepuis(depuis, o.maintenant);
-  const membres = new Set<string>();
-  let partiel = false;
-  let apres: string | null = null;
-  for (let page = 0; ; page++) {
-    const data = await graphql(config, jeton, REQUETE_MEMBRES_IDS, { requete, apres });
-    const c = estObjet(data.customerSegmentMembers) ? data.customerSegmentMembers : null;
-    if (c === null || !Array.isArray(c.edges)) throw forme();
-    for (const e of c.edges) {
-      const brut = estObjet(e) && estObjet(e.node) ? e.node.id : null;
-      const m = typeof brut === 'string' ? /^gid:\/\/shopify\/CustomerSegmentMember\/(\d{1,20})$/.exec(brut) : null;
-      if (m === null) throw forme();
-      membres.add(m[1]!);
-    }
-    const { suite, curseur } = infoPage(c);
-    if (!suite) break;
-    if (curseur === null) throw forme();
-    if (page + 1 >= PAGES_MEMBRES_MAX || !o.continuer()) {
-      partiel = true;
-      break;
-    }
-    apres = curseur;
-  }
-  const commandes: CommandeLegere[] = [];
-  const clients = new Set<string>();
-  apres = null;
-  if (membres.size > 0) {
-    for (let page = 0; ; page++) {
-      const data = await graphql(config, jeton, REQUETE_COMMANDES_CLIENTS, { recherche, apres });
-      for (const n of noeuds(data.orders)) {
-        const id = estObjet(n) && estObjet(n.customer) ? idClient(n.customer.id) : null;
-        if (id === null || !membres.has(id)) continue;
-        clients.add(id);
-        commandes.push(decoderCommandeLegere(n));
-      }
-      const { suite, curseur } = infoPage(data.orders);
-      if (!suite) break;
-      if (curseur === null) throw forme();
-      if (page + 1 >= o.pagesMax || !o.continuer()) {
-        partiel = true;
-        break;
-      }
-      apres = curseur;
-    }
-  }
-  return { commandes, clients: clients.size, membresLus: membres.size, partiel, groupeMouvant: SEGMENTS_MOUVANTS.includes(segment) };
 }

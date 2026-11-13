@@ -1,0 +1,82 @@
+/* Écran Aujourd'hui (lot U3, docs/ux-equipe.md §3.1). Jetons et classes de docs/design.md (app/globals.css) ; ce fichier n'ajoute que la mise
+   en page de l'écran. Une colonne de lecture (760 px au plus) : c'est une note du matin, pas un tableau de bord ; les lignes de texte restent
+   sous 80 caractères. Les détails techniques de l'administration, ajoutés par la page, gardent toute la largeur. */
+
+.aujourdhui { display: grid; gap: var(--e-6); max-width: 760px; min-width: 0; }
+
+/* Salutation et date : le titre de la page, la date à droite sur la même ligne (au téléphone, dessous). */
+.aj-entete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-1) var(--e-4); }
+.aj-date { margin: 0; color: var(--body); }
+
+/* Phrase longue d'état : l'équipière parle, en body-md. En pause ou illisible : un avis de la famille échec (§7, États du SAV). */
+.aj-etat { display: grid; gap: var(--e-1); margin-top: calc(var(--e-2) * -1); }
+.aj-etat p { margin: 0; color: var(--ink); max-width: 65ch; }
+.aj-etat-avis { margin-top: 0; padding: var(--e-3) var(--e-4); border-radius: var(--r-md); background: var(--error-soft); box-shadow: inset 0 0 0 1px var(--error); }
+.aj-etat-avis p { color: var(--error-deep); }
+
+/* À vous de répondre : une liste dans un cadre de carte (niveau 1), une demande par ligne, filet entre les lignes. Deux colonnes sur toutes les
+   lignes, avec ou sans extrait : à gauche qui, sujet, raison et extrait ; à droite l'ancienneté puis le bouton (mêmes bords d'une ligne à l'autre). */
+.aj-demandes { list-style: none; margin: 0; padding: 0; background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); }
+.aj-demande { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--e-6); padding: var(--e-4); }
+.aj-demande + .aj-demande { border-top: 1px solid var(--hairline); }
+.aj-demande-corps { display: grid; gap: var(--e-2); min-width: 0; }
+.aj-qui { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-3); min-width: 0; }
+.aj-nom { color: var(--ink); overflow-wrap: anywhere; }
+.aj-sujet { color: var(--body); }
+.aj-raison { align-self: center; }
+.aj-action { display: flex; flex-direction: column; align-items: flex-end; gap: var(--e-2); }
+.aj-age { color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.aj-action .bouton { white-space: nowrap; }
+.aj-regle { margin: 0; }
+/* Extrait : deux lignes du dernier message de la cliente, texte brut. Seul le texte est tronqué ; les guillemets restent hors de la boîte, le
+   fermant calé sur la dernière ligne (juste après le texte s'il est court, en fin de ligne après « … » s'il est coupé). */
+.aj-extrait {
+  margin: 0; color: var(--body); max-width: 60ch;
+  display: grid; grid-template-columns: auto minmax(0, max-content) auto; justify-content: start; align-items: start;
+}
+.aj-extrait > :last-child { align-self: end; }
+.aj-extrait-texte { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.aj-squelette-nom { display: inline-block; width: 128px; height: 16px; border-radius: var(--r-xs); vertical-align: middle; }
+.aj-squelette-extrait { display: block; width: min(100%, 420px); height: 16px; border-radius: var(--r-xs); }
+.aj-voir-toutes { margin: 0; justify-self: end; }
+.aj-sans-page { margin: 0; color: var(--body); }
+
+/* Depuis 24 h : une ou deux phrases de l'équipière, en texte courant. */
+.aj-journee { display: grid; gap: var(--e-1); }
+.aj-journee p { margin: 0; color: var(--ink); max-width: 65ch; }
+
+/* Ventes et colis : deux repères, chacun avec son lien à droite. */
+.aj-reperes { list-style: none; margin: 0; padding: 0; background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); }
+.aj-reperes:empty { display: none; }
+.aj-repere { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--e-2) var(--e-6); padding: var(--e-3) var(--e-4); }
+.aj-repere + .aj-repere { border-top: 1px solid var(--hairline); }
+.aj-repere-texte { margin: 0; display: grid; gap: var(--e-1); min-width: 0; }
+.aj-valeur { font-weight: 500; font-variant-numeric: tabular-nums; }
+.aj-repere-detail { color: var(--body); }
+.aj-repere-indisponible { display: block; }
+.aj-repere-indisponible .indisponible { padding: 0; box-shadow: none; }
+.aj-repere-lien { color: var(--link-deep); white-space: nowrap; }
+.aj-colis { display: grid; justify-items: end; gap: var(--e-2); }
+.aj-colis > summary { cursor: pointer; list-style: none; border-radius: var(--r-xs); }
+.aj-colis > summary::-webkit-details-marker { display: none; }
+.aj-colis > summary:hover { text-decoration: underline; text-underline-offset: 2px; }
+.aj-colis-autres { color: var(--body); }
+.aj-colis-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--e-1) var(--e-3); max-width: 320px; }
+
+/* Détails techniques de l'administration : séparés de l'écran de l'équipe par un filet. */
+.aj-details { padding-top: var(--e-6); border-top: 1px solid var(--hairline); gap: var(--e-4); }
+.aj-details .entete-section h3 { margin: 0; }
+
+/* Téléphone (§8) : tout en une colonne ; le bouton prend la largeur et 44 px de haut (cible tactile). */
+@media (max-width: 600px) {
+  .aj-demande { grid-template-columns: minmax(0, 1fr); row-gap: var(--e-2); }
+  .aj-action { align-items: stretch; }
+  .aj-action .bouton { width: 100%; height: 44px; }
+  .aj-voir-toutes { justify-self: stretch; }
+  .aj-voir-toutes a { display: flex; align-items: center; justify-content: center; min-height: 44px; }
+  .aj-repere { flex-direction: column; gap: 0; padding-bottom: var(--e-1); }
+  .aj-repere-lien { display: inline-flex; align-items: center; min-height: 44px; }
+  .aj-colis { justify-items: start; }
+  .aj-colis-liste { justify-content: flex-start; max-width: none; }
+  .aj-colis-liste a, .aj-colis-autres { display: inline-flex; align-items: center; min-height: 44px; }
+}

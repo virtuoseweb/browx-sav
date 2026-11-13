@@ -20,6 +20,7 @@ import { ecrireDecision } from './db.ts';
 import type { EtatFil } from '../core/route/types.ts';
 import { lireBlocagesRelance } from './relance-fil.ts';
 import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
+import { CLES_AGENT, sensAgent, valeurAgent } from './agent.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -52,7 +53,9 @@ export function destinatairesDeLEquipe(valeur: string, equipe: ReadonlySet<strin
   return valeur;
 }
 const nbDestinataires = (v: string): number => (v === '' ? 0 : v.split(',').length);
-export const CLES_REGLABLES: readonly string[] = [...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`)];
+// Lot IA-7 : réglages de l'agent interrogeable (store/agent.ts) : coupé par défaut, ouvrir ou relever un plafond réservé à l'admin.
+export const CLES_REGLABLES: readonly string[] = [...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT];
+const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
 // Lot L7a (Simon, 2026-11-12) : le bouton de l'application ne lance que le passage dans le mode en vigueur (`courant` : mode_cron en base, comme le
 // planifié, mais tout de suite et non planifié). Plus de choix ombre, brouillon ou envoi : un passage en ombre décidait les fils nouveaux, qui
@@ -76,6 +79,7 @@ const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
 
 // Valeur effective par la fonction du moteur qui lit cette clé (absent = position sûre) ; lève sur une valeur inconnue.
 export function valeurEffective(cle: string, brute: string | null): string {
+  if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
   if (cle === 'envoi_actif') return reglagesDeLignes(FLUX[0]!, brute === null ? [] : lignes(cle, brute)).envoiActif ? 'oui' : 'non';
   if (cle === 'envoi_manuel_actif') return envoiManuelDeValeur(brute) ? 'oui' : 'non';
@@ -105,6 +109,7 @@ export function validerReglage(cle: string, valeur: string): string {
 
 // Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
+  if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
   if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart'; // mode_cron compris : le plafond du planifié se baisse à ombre seulement

@@ -1,0 +1,3503 @@
+{
+  "id": "313b0afb-8b6d-430e-bf20-03a093bf0176",
+  "prevId": "d9a1cace-ab85-49d9-ba7a-48a33ae6a39b",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.agent_questions": {
+      "name": "agent_questions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "agent_questions_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "auteur": {
+          "name": "auteur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "jour": {
+          "name": "jour",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "portee": {
+          "name": "portee",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "modele": {
+          "name": "modele",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tours": {
+          "name": "tours",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "jetons_entree": {
+          "name": "jetons_entree",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "jetons_sortie": {
+          "name": "jetons_sortie",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "outils": {
+          "name": "outils",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issue": {
+          "name": "issue",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "agent_questions_jour_auteur": {
+          "name": "agent_questions_jour_auteur",
+          "columns": [
+            {
+              "expression": "jour",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "auteur",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_questions_dossier_id_dossiers_id_fk": {
+          "name": "agent_questions_dossier_id_dossiers_id_fk",
+          "tableFrom": "agent_questions",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agent_questions_auteur_court": {
+          "name": "agent_questions_auteur_court",
+          "value": "char_length(\"agent_questions\".\"auteur\") <= 200"
+        },
+        "agent_questions_jour": {
+          "name": "agent_questions_jour",
+          "value": "\"agent_questions\".\"jour\" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"
+        },
+        "agent_questions_portee": {
+          "name": "agent_questions_portee",
+          "value": "\"agent_questions\".\"portee\" in ('demande', 'boutique')"
+        },
+        "agent_questions_portee_dossier": {
+          "name": "agent_questions_portee_dossier",
+          "value": "(\"agent_questions\".\"portee\" = 'demande') = (\"agent_questions\".\"dossier_id\" is not null)"
+        },
+        "agent_questions_modele": {
+          "name": "agent_questions_modele",
+          "value": "\"agent_questions\".\"modele\" in ('claude-sonnet-5-5', 'claude-haiku-5-5')"
+        },
+        "agent_questions_tours": {
+          "name": "agent_questions_tours",
+          "value": "\"agent_questions\".\"tours\" between 0 and 6"
+        },
+        "agent_questions_jetons": {
+          "name": "agent_questions_jetons",
+          "value": "\"agent_questions\".\"jetons_entree\" >= 0 and \"agent_questions\".\"jetons_sortie\" >= 0"
+        },
+        "agent_questions_outils": {
+          "name": "agent_questions_outils",
+          "value": "cardinality(\"agent_questions\".\"outils\") <= 40 and \"agent_questions\".\"outils\" <@ array['lire_enquete', 'lire_fil', 'commande_shopify', 'etat_futurlog', 'decisions', 'colis_immobiles', 'segments', 'ventes', 'comptes_decisions', 'repondre', 'inconnu', 'hors_schema']::text[]"
+        },
+        "agent_questions_empreinte": {
+          "name": "agent_questions_empreinte",
+          "value": "\"agent_questions\".\"empreinte\" ~ '^[0-9a-f]{64}$'"
+        },
+        "agent_questions_issue": {
+          "name": "agent_questions_issue",
+          "value": "\"agent_questions\".\"issue\" in ('en_cours', 'repondu', 'filtre', 'tours_max', 'sans_reponse', 'refus', 'tronque', 'delai', 'api', 'plafond_jetons')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.alertes": {
+      "name": "alertes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "alertes_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "flux": {
+          "name": "flux",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "detail": {
+          "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "envoyee_le": {
+          "name": "envoyee_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "acquittee_le": {
+          "name": "acquittee_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "acquittee_par": {
+          "name": "acquittee_par",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "alertes_cree_le": {
+          "name": "alertes_cree_le",
+          "columns": [
+            {
+              "expression": "cree_le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "alertes_type": {
+          "name": "alertes_type",
+          "value": "\"alertes\".\"type\" in ('disjoncteur_ouvert', 'disjoncteur_ouvert_manuel', 'disjoncteur_ferme', 'passage_manquant', 'controle_en_echec', 'envoi_en_attente')"
+        },
+        "alertes_detail_court": {
+          "name": "alertes_detail_court",
+          "value": "char_length(\"alertes\".\"detail\") <= 200"
+        },
+        "alertes_acquittee_par_court": {
+          "name": "alertes_acquittee_par_court",
+          "value": "char_length(\"alertes\".\"acquittee_par\") <= 200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.brouillons": {
+      "name": "brouillons",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "brouillons_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "passage_id": {
+          "name": "passage_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision_id": {
+          "name": "decision_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fil_id": {
+          "name": "fil_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_gmail": {
+          "name": "message_gmail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_message": {
+          "name": "code_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modele": {
+          "name": "modele",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brouillon_gmail_id": {
+          "name": "brouillon_gmail_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "statut": {
+          "name": "statut",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "detail": {
+          "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fil_gmail_cree": {
+          "name": "fil_gmail_cree",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "supprime_le": {
+          "name": "supprime_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "modele_empreinte": {
+          "name": "modele_empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "brouillons_decision": {
+          "name": "brouillons_decision",
+          "columns": [
+            {
+              "expression": "decision_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "brouillons_passage_id_passages_id_fk": {
+          "name": "brouillons_passage_id_passages_id_fk",
+          "tableFrom": "brouillons",
+          "tableTo": "passages",
+          "columnsFrom": [
+            "passage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "brouillons_decision_id_decisions_id_fk": {
+          "name": "brouillons_decision_id_decisions_id_fk",
+          "tableFrom": "brouillons",
+          "tableTo": "decisions",
+          "columnsFrom": [
+            "decision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "brouillons_fil_id_fils_id_fk": {
+          "name": "brouillons_fil_id_fils_id_fk",
+          "tableFrom": "brouillons",
+          "tableTo": "fils",
+          "columnsFrom": [
+            "fil_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "brouillons_gmail_id": {
+          "name": "brouillons_gmail_id",
+          "nullsNotDistinct": false,
+          "columns": [
+            "brouillon_gmail_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "brouillons_statut": {
+          "name": "brouillons_statut",
+          "value": "\"brouillons\".\"statut\" in ('cree', 'variable_manquante', 'erreur', 'supprime', 'envoye')"
+        },
+        "brouillons_detail_court": {
+          "name": "brouillons_detail_court",
+          "value": "char_length(\"brouillons\".\"detail\") <= 200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.campagnes": {
+      "name": "campagnes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "campagnes_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "auteur": {
+          "name": "auteur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "criteres": {
+          "name": "criteres",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "nb_cibles": {
+          "name": "nb_cibles",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statut": {
+          "name": "statut",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'en_cours'"
+        }
+      },
+      "indexes": {
+        "campagnes_cree_le": {
+          "name": "campagnes_cree_le",
+          "columns": [
+            {
+              "expression": "cree_le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "campagnes_type": {
+          "name": "campagnes_type",
+          "value": "\"campagnes\".\"type\" in ('message', 'relance')"
+        },
+        "campagnes_statut": {
+          "name": "campagnes_statut",
+          "value": "\"campagnes\".\"statut\" in ('en_cours', 'terminee')"
+        },
+        "campagnes_auteur_court": {
+          "name": "campagnes_auteur_court",
+          "value": "char_length(\"campagnes\".\"auteur\") <= 200"
+        },
+        "campagnes_nb_cibles": {
+          "name": "campagnes_nb_cibles",
+          "value": "\"campagnes\".\"nb_cibles\" between 1 and 50"
+        },
+        "campagnes_empreinte": {
+          "name": "campagnes_empreinte",
+          "value": "(\"campagnes\".\"type\" = 'message') = (\"campagnes\".\"empreinte\" is not null) and (\"campagnes\".\"empreinte\" is null or char_length(\"campagnes\".\"empreinte\") <= 128)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.campagnes_cibles": {
+      "name": "campagnes_cibles",
+      "schema": "",
+      "columns": {
+        "campagne_id": {
+          "name": "campagne_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fil_id": {
+          "name": "fil_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issue": {
+          "name": "issue",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "maj_le": {
+          "name": "maj_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "campagnes_cibles_dossier": {
+          "name": "campagnes_cibles_dossier",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "campagnes_cibles_campagne_id_campagnes_id_fk": {
+          "name": "campagnes_cibles_campagne_id_campagnes_id_fk",
+          "tableFrom": "campagnes_cibles",
+          "tableTo": "campagnes",
+          "columnsFrom": [
+            "campagne_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "campagnes_cibles_dossier_id_dossiers_id_fk": {
+          "name": "campagnes_cibles_dossier_id_dossiers_id_fk",
+          "tableFrom": "campagnes_cibles",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "campagnes_cibles_fil_id_fils_id_fk": {
+          "name": "campagnes_cibles_fil_id_fils_id_fk",
+          "tableFrom": "campagnes_cibles",
+          "tableTo": "fils",
+          "columnsFrom": [
+            "fil_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "campagnes_cibles_campagne_id_fil_id_pk": {
+          "name": "campagnes_cibles_campagne_id_fil_id_pk",
+          "columns": [
+            "campagne_id",
+            "fil_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "campagnes_cibles_issue": {
+          "name": "campagnes_cibles_issue",
+          "value": "\"campagnes_cibles\".\"issue\" ~ '^[a-z0-9_:]{1,80}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.curseurs": {
+      "name": "curseurs",
+      "schema": "",
+      "columns": {
+        "cle": {
+          "name": "cle",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "valeur": {
+          "name": "valeur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "passage_id": {
+          "name": "passage_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "maj_le": {
+          "name": "maj_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "curseurs_passage_id_passages_id_fk": {
+          "name": "curseurs_passage_id_passages_id_fk",
+          "tableFrom": "curseurs",
+          "tableTo": "passages",
+          "columnsFrom": [
+            "passage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.decisions": {
+      "name": "decisions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "decisions_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "passage_id": {
+          "name": "passage_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fil_id": {
+          "name": "fil_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_gmail": {
+          "name": "message_gmail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version_routeur": {
+          "name": "version_routeur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "route": {
+          "name": "route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "route_aujourdhui": {
+          "name": "route_aujourdhui",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_message": {
+          "name": "code_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actions": {
+          "name": "actions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "motif": {
+          "name": "motif",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "regle": {
+          "name": "regle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "urgente": {
+          "name": "urgente",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "numero_retenu": {
+          "name": "numero_retenu",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "numeros_extraits": {
+          "name": "numeros_extraits",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "demandeur_hache": {
+          "name": "demandeur_hache",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "variante": {
+          "name": "variante",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "modele": {
+          "name": "modele",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prenom_present": {
+          "name": "prenom_present",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "langue": {
+          "name": "langue",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intention_a": {
+          "name": "intention_a",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intention_b": {
+          "name": "intention_b",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tokens_entree": {
+          "name": "tokens_entree",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tokens_sortie": {
+          "name": "tokens_sortie",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decide_le": {
+          "name": "decide_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "client_connu": {
+          "name": "client_connu",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "decisions_fil": {
+          "name": "decisions_fil",
+          "columns": [
+            {
+              "expression": "fil_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "decisions_passage": {
+          "name": "decisions_passage",
+          "columns": [
+            {
+              "expression": "passage_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "decisions_demandeur": {
+          "name": "decisions_demandeur",
+          "columns": [
+            {
+              "expression": "demandeur_hache",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "decisions_dossier": {
+          "name": "decisions_dossier",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "decisions_passage_id_passages_id_fk": {
+          "name": "decisions_passage_id_passages_id_fk",
+          "tableFrom": "decisions",
+          "tableTo": "passages",
+          "columnsFrom": [
+            "passage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "decisions_fil_id_fils_id_fk": {
+          "name": "decisions_fil_id_fils_id_fk",
+          "tableFrom": "decisions",
+          "tableTo": "fils",
+          "columnsFrom": [
+            "fil_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "decisions_dossier_id_dossiers_id_fk": {
+          "name": "decisions_dossier_id_dossiers_id_fk",
+          "tableFrom": "decisions",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "decisions_message_version": {
+          "name": "decisions_message_version",
+          "nullsNotDistinct": false,
+          "columns": [
+            "message_gmail",
+            "version_routeur"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.dossiers": {
+      "name": "dossiers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "dossiers_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "demandeur_hache": {
+          "name": "demandeur_hache",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "commande": {
+          "name": "commande",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "flux": {
+          "name": "flux",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "etat": {
+          "name": "etat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'NOUVEAU'"
+        },
+        "ouvert_le": {
+          "name": "ouvert_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "maj_le": {
+          "name": "maj_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "clos_le": {
+          "name": "clos_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "dossiers_demandeur": {
+          "name": "dossiers_demandeur",
+          "columns": [
+            {
+              "expression": "demandeur_hache",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "dossiers_commande": {
+          "name": "dossiers_commande",
+          "columns": [
+            {
+              "expression": "commande",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "dossiers_etat": {
+          "name": "dossiers_etat",
+          "value": "\"dossiers\".\"etat\" in ('NOUVEAU', 'AUTO', 'HUMAIN', 'CLOS', 'EN_ATTENTE_NUMERO_COMMANDE', 'JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE', 'EN_ATTENTE_PRECISION', 'VALIDE_HUMAIN')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.dossiers_fils": {
+      "name": "dossiers_fils",
+      "schema": "",
+      "columns": {
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fil_id": {
+          "name": "fil_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "dossiers_fils_fil": {
+          "name": "dossiers_fils_fil",
+          "columns": [
+            {
+              "expression": "fil_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "dossiers_fils_dossier_id_dossiers_id_fk": {
+          "name": "dossiers_fils_dossier_id_dossiers_id_fk",
+          "tableFrom": "dossiers_fils",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "dossiers_fils_fil_id_fils_id_fk": {
+          "name": "dossiers_fils_fil_id_fils_id_fk",
+          "tableFrom": "dossiers_fils",
+          "tableTo": "fils",
+          "columnsFrom": [
+            "fil_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "dossiers_fils_dossier_id_fil_id_pk": {
+          "name": "dossiers_fils_dossier_id_fil_id_pk",
+          "columns": [
+            "dossier_id",
+            "fil_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.ecartes": {
+      "name": "ecartes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "ecartes_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "passage_id": {
+          "name": "passage_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fil_id": {
+          "name": "fil_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_gmail": {
+          "name": "message_gmail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "raison": {
+          "name": "raison",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vu_le": {
+          "name": "vu_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "ecartes_vu_le": {
+          "name": "ecartes_vu_le",
+          "columns": [
+            {
+              "expression": "vu_le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "ecartes_passage_id_passages_id_fk": {
+          "name": "ecartes_passage_id_passages_id_fk",
+          "tableFrom": "ecartes",
+          "tableTo": "passages",
+          "columnsFrom": [
+            "passage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "ecartes_fil_message": {
+          "name": "ecartes_fil_message",
+          "nullsNotDistinct": false,
+          "columns": [
+            "fil_id",
+            "message_gmail"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "ecartes_raison": {
+          "name": "ecartes_raison",
+          "value": "\"ecartes\".\"raison\" in ('vide', 'propre_adresse', 'rebond', 'reponse_automatique')"
+        },
+        "ecartes_ids_courts": {
+          "name": "ecartes_ids_courts",
+          "value": "char_length(\"ecartes\".\"fil_id\") <= 100 and char_length(\"ecartes\".\"message_gmail\") <= 100"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.enquetes": {
+      "name": "enquetes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "enquetes_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision_id": {
+          "name": "decision_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "faits": {
+          "name": "faits",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "etat": {
+          "name": "etat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prochaine_action": {
+          "name": "prochaine_action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modele_conseille": {
+          "name": "modele_conseille",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "confiance": {
+          "name": "confiance",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modele_ia": {
+          "name": "modele_ia",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lu_le": {
+          "name": "lu_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "enquetes_dossier": {
+          "name": "enquetes_dossier",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "version",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "enquetes_dossier_id_dossiers_id_fk": {
+          "name": "enquetes_dossier_id_dossiers_id_fk",
+          "tableFrom": "enquetes",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "enquetes_decision_id_decisions_id_fk": {
+          "name": "enquetes_decision_id_decisions_id_fk",
+          "tableFrom": "enquetes",
+          "tableTo": "decisions",
+          "columnsFrom": [
+            "decision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "enquetes_dossier_version": {
+          "name": "enquetes_dossier_version",
+          "nullsNotDistinct": false,
+          "columns": [
+            "dossier_id",
+            "version"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "enquetes_etat": {
+          "name": "enquetes_etat",
+          "value": "\"enquetes\".\"etat\" in ('en_preparation', 'expedie_en_cours', 'disponible_point_retrait', 'livre', 'annule', 'retour_ou_rembourse', 'ticket_futurlog_ouvert', 'en_attente_client', 'indetermine')"
+        },
+        "enquetes_prochaine_action": {
+          "name": "enquetes_prochaine_action",
+          "value": "\"enquetes\".\"prochaine_action\" in ('repondre_client', 'ouvrir_ticket_futurlog', 'relancer_futurlog', 'attendre_futurlog', 'attendre_transporteur', 'verifier_commande', 'reprise_equipe', 'aucune')"
+        },
+        "enquetes_modele_conseille": {
+          "name": "enquetes_modele_conseille",
+          "value": "\"enquetes\".\"modele_conseille\" in ('T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'aucun')"
+        },
+        "enquetes_confiance": {
+          "name": "enquetes_confiance",
+          "value": "\"enquetes\".\"confiance\" between 0 and 100"
+        },
+        "enquetes_empreinte": {
+          "name": "enquetes_empreinte",
+          "value": "\"enquetes\".\"empreinte\" ~ '^[0-9a-f]{64}$'"
+        },
+        "enquetes_modele_ia": {
+          "name": "enquetes_modele_ia",
+          "value": "\"enquetes\".\"modele_ia\" ~ '^[a-z0-9-]{1,40}$'"
+        },
+        "enquetes_faits": {
+          "name": "enquetes_faits",
+          "value": "cardinality(\"enquetes\".\"faits\") between 1 and 40 and array_to_string(\"enquetes\".\"faits\", ',') ~ '^[a-z_:0-9,]+$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.enquetes_appels": {
+      "name": "enquetes_appels",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "enquetes_appels_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "passage_id": {
+          "name": "passage_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "issue": {
+          "name": "issue",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tokens_entree": {
+          "name": "tokens_entree",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "tokens_sortie": {
+          "name": "tokens_sortie",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "le": {
+          "name": "le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "enquetes_appels_dossier": {
+          "name": "enquetes_appels_dossier",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "enquetes_appels_le": {
+          "name": "enquetes_appels_le",
+          "columns": [
+            {
+              "expression": "le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "enquetes_appels_dossier_id_dossiers_id_fk": {
+          "name": "enquetes_appels_dossier_id_dossiers_id_fk",
+          "tableFrom": "enquetes_appels",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "enquetes_appels_passage_id_passages_id_fk": {
+          "name": "enquetes_appels_passage_id_passages_id_fk",
+          "tableFrom": "enquetes_appels",
+          "tableTo": "passages",
+          "columnsFrom": [
+            "passage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "enquetes_appels_issue": {
+          "name": "enquetes_appels_issue",
+          "value": "\"enquetes_appels\".\"issue\" ~ '^[a-z_]{1,30}$'"
+        },
+        "enquetes_appels_empreinte": {
+          "name": "enquetes_appels_empreinte",
+          "value": "\"enquetes_appels\".\"empreinte\" is null or \"enquetes_appels\".\"empreinte\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.enquetes_examens": {
+      "name": "enquetes_examens",
+      "schema": "",
+      "columns": {
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "examine_le": {
+          "name": "examine_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shopify_codes": {
+          "name": "shopify_codes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "shopify_lu_le": {
+          "name": "shopify_lu_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "enquetes_examens_dossier_id_dossiers_id_fk": {
+          "name": "enquetes_examens_dossier_id_dossiers_id_fk",
+          "tableFrom": "enquetes_examens",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "enquetes_examens_shopify": {
+          "name": "enquetes_examens_shopify",
+          "value": "\"enquetes_examens\".\"shopify_codes\" is null or (cardinality(\"enquetes_examens\".\"shopify_codes\") between 1 and 20 and array_to_string(\"enquetes_examens\".\"shopify_codes\", ',') ~ '^shopify_[a-z_:0-9,]+$')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.envois": {
+      "name": "envois",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "envois_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "passage_id": {
+          "name": "passage_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision_id": {
+          "name": "decision_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fil_id": {
+          "name": "fil_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_gmail": {
+          "name": "message_gmail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_message": {
+          "name": "code_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modele": {
+          "name": "modele",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statut": {
+          "name": "statut",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'prevu'"
+        },
+        "detail": {
+          "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gmail_message_id": {
+          "name": "gmail_message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "demandeur_hache": {
+          "name": "demandeur_hache",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "commande": {
+          "name": "commande",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "au_plus_tot": {
+          "name": "au_plus_tot",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "transporteur": {
+          "name": "transporteur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "colis": {
+          "name": "colis",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reports": {
+          "name": "reports",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "prenom_hache": {
+          "name": "prenom_hache",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "envoye_le": {
+          "name": "envoye_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "modele_empreinte": {
+          "name": "modele_empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "envois_demandeur": {
+          "name": "envois_demandeur",
+          "columns": [
+            {
+              "expression": "demandeur_hache",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "envois_commande": {
+          "name": "envois_commande",
+          "columns": [
+            {
+              "expression": "commande",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "envois_dossier": {
+          "name": "envois_dossier",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "envois_passage_id_passages_id_fk": {
+          "name": "envois_passage_id_passages_id_fk",
+          "tableFrom": "envois",
+          "tableTo": "passages",
+          "columnsFrom": [
+            "passage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "envois_decision_id_decisions_id_fk": {
+          "name": "envois_decision_id_decisions_id_fk",
+          "tableFrom": "envois",
+          "tableTo": "decisions",
+          "columnsFrom": [
+            "decision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "envois_fil_id_fils_id_fk": {
+          "name": "envois_fil_id_fils_id_fk",
+          "tableFrom": "envois",
+          "tableTo": "fils",
+          "columnsFrom": [
+            "fil_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "envois_dossier_id_dossiers_id_fk": {
+          "name": "envois_dossier_id_dossiers_id_fk",
+          "tableFrom": "envois",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "envois_message_id": {
+          "name": "envois_message_id",
+          "nullsNotDistinct": false,
+          "columns": [
+            "message_id"
+          ]
+        },
+        "envois_fil_code": {
+          "name": "envois_fil_code",
+          "nullsNotDistinct": false,
+          "columns": [
+            "fil_id",
+            "code_message"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "envois_statut": {
+          "name": "envois_statut",
+          "value": "\"envois\".\"statut\" in ('planifie', 'prevu', 'envoye', 'ambigu', 'echec', 'annule')"
+        },
+        "envois_detail_court": {
+          "name": "envois_detail_court",
+          "value": "char_length(\"envois\".\"detail\") <= 200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.envois_manuels": {
+      "name": "envois_manuels",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "envois_manuels_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "fil_id": {
+          "name": "fil_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "auteur": {
+          "name": "auteur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_gmail": {
+          "name": "message_gmail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "demandeur_hache": {
+          "name": "demandeur_hache",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "brouillon_id": {
+          "name": "brouillon_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_id": {
+          "name": "message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statut": {
+          "name": "statut",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'brouillon_prevu'"
+        },
+        "detail": {
+          "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "annule_par": {
+          "name": "annule_par",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "envoye_le": {
+          "name": "envoye_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gmail_message_id": {
+          "name": "gmail_message_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "campagne_id": {
+          "name": "campagne_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origine": {
+          "name": "origine",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'humain'"
+        }
+      },
+      "indexes": {
+        "envois_manuels_fil": {
+          "name": "envois_manuels_fil",
+          "columns": [
+            {
+              "expression": "fil_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "envois_manuels_statut": {
+          "name": "envois_manuels_statut",
+          "columns": [
+            {
+              "expression": "statut",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "envois_manuels_une_en_attente": {
+          "name": "envois_manuels_une_en_attente",
+          "columns": [
+            {
+              "expression": "fil_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"envois_manuels\".\"statut\" in ('brouillon_prevu', 'planifie', 'prevu')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "envois_manuels_fil_id_fils_id_fk": {
+          "name": "envois_manuels_fil_id_fils_id_fk",
+          "tableFrom": "envois_manuels",
+          "tableTo": "fils",
+          "columnsFrom": [
+            "fil_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "envois_manuels_dossier_id_dossiers_id_fk": {
+          "name": "envois_manuels_dossier_id_dossiers_id_fk",
+          "tableFrom": "envois_manuels",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "envois_manuels_campagne_id_campagnes_id_fk": {
+          "name": "envois_manuels_campagne_id_campagnes_id_fk",
+          "tableFrom": "envois_manuels",
+          "tableTo": "campagnes",
+          "columnsFrom": [
+            "campagne_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "envois_manuels_message_id": {
+          "name": "envois_manuels_message_id",
+          "nullsNotDistinct": false,
+          "columns": [
+            "message_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "envois_manuels_origine": {
+          "name": "envois_manuels_origine",
+          "value": "\"envois_manuels\".\"origine\" in ('humain', 'ia_telle_quelle', 'ia_modifiee')"
+        },
+        "envois_manuels_statut": {
+          "name": "envois_manuels_statut",
+          "value": "\"envois_manuels\".\"statut\" in ('brouillon_prevu', 'planifie', 'prevu', 'envoye', 'ambigu', 'echec', 'annule')"
+        },
+        "envois_manuels_auteur_court": {
+          "name": "envois_manuels_auteur_court",
+          "value": "char_length(\"envois_manuels\".\"auteur\") <= 200"
+        },
+        "envois_manuels_detail_court": {
+          "name": "envois_manuels_detail_court",
+          "value": "char_length(\"envois_manuels\".\"detail\") <= 200"
+        },
+        "envois_manuels_annule_par_court": {
+          "name": "envois_manuels_annule_par_court",
+          "value": "char_length(\"envois_manuels\".\"annule_par\") <= 200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.etats_futurlog": {
+      "name": "etats_futurlog",
+      "schema": "",
+      "columns": {
+        "commande": {
+          "name": "commande",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "expeditions": {
+          "name": "expeditions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vu_le": {
+          "name": "vu_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.exceptions_traitees": {
+      "name": "exceptions_traitees",
+      "schema": "",
+      "columns": {
+        "decision_id": {
+          "name": "decision_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "traitee_le": {
+          "name": "traitee_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "traitee_par": {
+          "name": "traitee_par",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "exceptions_traitees_decision_id_decisions_id_fk": {
+          "name": "exceptions_traitees_decision_id_decisions_id_fk",
+          "tableFrom": "exceptions_traitees",
+          "tableTo": "decisions",
+          "columnsFrom": [
+            "decision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "exceptions_traitees_par_court": {
+          "name": "exceptions_traitees_par_court",
+          "value": "char_length(\"exceptions_traitees\".\"traitee_par\") <= 200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.fils": {
+      "name": "fils",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "etat": {
+          "name": "etat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'NOUVEAU'"
+        },
+        "dernier_message": {
+          "name": "dernier_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "history_id": {
+          "name": "history_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "echecs": {
+          "name": "echecs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "vu_le": {
+          "name": "vu_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "maj_le": {
+          "name": "maj_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "fils_etat": {
+          "name": "fils_etat",
+          "value": "\"fils\".\"etat\" in ('NOUVEAU', 'AUTO', 'HUMAIN', 'CLOS', 'EN_ATTENTE_NUMERO_COMMANDE', 'JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE', 'EN_ATTENTE_PRECISION', 'VALIDE_HUMAIN')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.intentions_action": {
+      "name": "intentions_action",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "intentions_action_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "commande": {
+          "name": "commande",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "passage_id": {
+          "name": "passage_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "resultat": {
+          "name": "resultat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resultat_le": {
+          "name": "resultat_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "intentions_action_passage_id_passages_id_fk": {
+          "name": "intentions_action_passage_id_passages_id_fk",
+          "tableFrom": "intentions_action",
+          "tableTo": "passages",
+          "columnsFrom": [
+            "passage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "intentions_commande_type": {
+          "name": "intentions_commande_type",
+          "nullsNotDistinct": false,
+          "columns": [
+            "commande",
+            "type"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.journal_reglages": {
+      "name": "journal_reglages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "journal_reglages_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "le": {
+          "name": "le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "auteur": {
+          "name": "auteur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cle": {
+          "name": "cle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "avant": {
+          "name": "avant",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "apres": {
+          "name": "apres",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "motif": {
+          "name": "motif",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "journal_reglages_le": {
+          "name": "journal_reglages_le",
+          "columns": [
+            {
+              "expression": "le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "journal_reglages_auteur_court": {
+          "name": "journal_reglages_auteur_court",
+          "value": "char_length(\"journal_reglages\".\"auteur\") <= 200"
+        },
+        "journal_reglages_motif_court": {
+          "name": "journal_reglages_motif_court",
+          "value": "char_length(\"journal_reglages\".\"motif\") <= 200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.mails_futurlog": {
+      "name": "mails_futurlog",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "mails_futurlog_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "ticket_futurlog": {
+          "name": "ticket_futurlog",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "statut": {
+          "name": "statut",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recu_le": {
+          "name": "recu_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_gmail": {
+          "name": "message_gmail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vu_le": {
+          "name": "vu_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "mails_futurlog_dossier": {
+          "name": "mails_futurlog_dossier",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recu_le",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mails_futurlog_dossier_id_dossiers_id_fk": {
+          "name": "mails_futurlog_dossier_id_dossiers_id_fk",
+          "tableFrom": "mails_futurlog",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "mails_futurlog_message": {
+          "name": "mails_futurlog_message",
+          "nullsNotDistinct": false,
+          "columns": [
+            "message_gmail"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "mails_futurlog_statut": {
+          "name": "mails_futurlog_statut",
+          "value": "\"mails_futurlog\".\"statut\" in ('recue', 'mise_a_jour', 'resolue', 'autre')"
+        },
+        "mails_futurlog_ticket": {
+          "name": "mails_futurlog_ticket",
+          "value": "\"mails_futurlog\".\"ticket_futurlog\" ~ '^[0-9]{5,8}$'"
+        },
+        "mails_futurlog_message_court": {
+          "name": "mails_futurlog_message_court",
+          "value": "char_length(\"mails_futurlog\".\"message_gmail\") <= 100"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.modeles_versions": {
+      "name": "modeles_versions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "modeles_versions_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contenu": {
+          "name": "contenu",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "auteur": {
+          "name": "auteur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        }
+      },
+      "indexes": {
+        "modeles_versions_une_active": {
+          "name": "modeles_versions_une_active",
+          "columns": [
+            {
+              "expression": "code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"modeles_versions\".\"active\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "modeles_versions_code": {
+          "name": "modeles_versions_code",
+          "columns": [
+            {
+              "expression": "code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "modeles_versions_code": {
+          "name": "modeles_versions_code",
+          "value": "\"modeles_versions\".\"code\" in ('T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'F1', 'F2', 'F3', 'F4', 'F5')"
+        },
+        "modeles_versions_auteur_court": {
+          "name": "modeles_versions_auteur_court",
+          "value": "char_length(\"modeles_versions\".\"auteur\") <= 200"
+        },
+        "modeles_versions_contenu_borne": {
+          "name": "modeles_versions_contenu_borne",
+          "value": "char_length(\"modeles_versions\".\"contenu\") between 1 and 20000"
+        },
+        "modeles_versions_empreinte": {
+          "name": "modeles_versions_empreinte",
+          "value": "\"modeles_versions\".\"empreinte\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.observations_colis": {
+      "name": "observations_colis",
+      "schema": "",
+      "columns": {
+        "commande": {
+          "name": "commande",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "etat": {
+          "name": "etat",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "colise": {
+          "name": "colise",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "premiere_vue": {
+          "name": "premiere_vue",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "derniere_vue": {
+          "name": "derniere_vue",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "etat_depuis": {
+          "name": "etat_depuis",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "colise_depuis": {
+          "name": "colise_depuis",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.parametres": {
+      "name": "parametres",
+      "schema": "",
+      "columns": {
+        "cle": {
+          "name": "cle",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "valeur": {
+          "name": "valeur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "maj_le": {
+          "name": "maj_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.passages": {
+      "name": "passages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "passages_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "debut": {
+          "name": "debut",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "fin": {
+          "name": "fin",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "statut": {
+          "name": "statut",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'en_cours'"
+        },
+        "mode": {
+          "name": "mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ombre'"
+        },
+        "planifie": {
+          "name": "planifie",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "comptes": {
+          "name": "comptes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "erreur": {
+          "name": "erreur",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "passages_statut": {
+          "name": "passages_statut",
+          "value": "\"passages\".\"statut\" in ('en_cours', 'reussi', 'echec')"
+        },
+        "passages_erreur_courte": {
+          "name": "passages_erreur_courte",
+          "value": "char_length(\"passages\".\"erreur\") <= 200"
+        },
+        "passages_mode": {
+          "name": "passages_mode",
+          "value": "\"passages\".\"mode\" in ('ombre', 'brouillon', 'envoi')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.propositions": {
+      "name": "propositions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "propositions_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "choix": {
+          "name": "choix",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gabarit": {
+          "name": "gabarit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "empreinte": {
+          "name": "empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "propositions_dossier": {
+          "name": "propositions_dossier",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "propositions_dossier_id_dossiers_id_fk": {
+          "name": "propositions_dossier_id_dossiers_id_fk",
+          "tableFrom": "propositions",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "propositions_choix": {
+          "name": "propositions_choix",
+          "value": "\"propositions\".\"choix\" in ('T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'texte_ia')"
+        },
+        "propositions_gabarit": {
+          "name": "propositions_gabarit",
+          "value": "\"propositions\".\"gabarit\" is null or (char_length(\"propositions\".\"gabarit\") <= 2000 and \"propositions\".\"gabarit\" !~ '(@|https?:|www\\.|#?[0-9]{5})')"
+        },
+        "propositions_empreinte": {
+          "name": "propositions_empreinte",
+          "value": "\"propositions\".\"empreinte\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tickets": {
+      "name": "tickets",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "tickets_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "passage_id": {
+          "name": "passage_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision_id": {
+          "name": "decision_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "commande": {
+          "name": "commande",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_action": {
+          "name": "code_action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ticket_futurlog": {
+          "name": "ticket_futurlog",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "log_id": {
+          "name": "log_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "statut": {
+          "name": "statut",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'prevu'"
+        },
+        "detail": {
+          "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "resultat_le": {
+          "name": "resultat_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "modele_empreinte": {
+          "name": "modele_empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "tickets_dossier": {
+          "name": "tickets_dossier",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "tickets_passage_id_passages_id_fk": {
+          "name": "tickets_passage_id_passages_id_fk",
+          "tableFrom": "tickets",
+          "tableTo": "passages",
+          "columnsFrom": [
+            "passage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tickets_decision_id_decisions_id_fk": {
+          "name": "tickets_decision_id_decisions_id_fk",
+          "tableFrom": "tickets",
+          "tableTo": "decisions",
+          "columnsFrom": [
+            "decision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tickets_dossier_id_dossiers_id_fk": {
+          "name": "tickets_dossier_id_dossiers_id_fk",
+          "tableFrom": "tickets",
+          "tableTo": "dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tickets_commande_code": {
+          "name": "tickets_commande_code",
+          "nullsNotDistinct": false,
+          "columns": [
+            "commande",
+            "code_action"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "tickets_statut": {
+          "name": "tickets_statut",
+          "value": "\"tickets\".\"statut\" in ('prevu', 'cree', 'ambigu', 'echec')"
+        },
+        "tickets_code_action": {
+          "name": "tickets_code_action",
+          "value": "\"tickets\".\"code_action\" in ('F1', 'F2', 'F3', 'F4', 'F5')"
+        },
+        "tickets_detail_court": {
+          "name": "tickets_detail_court",
+          "value": "char_length(\"tickets\".\"detail\") <= 200"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tickets_simules": {
+      "name": "tickets_simules",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "tickets_simules_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "passage_id": {
+          "name": "passage_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision_id": {
+          "name": "decision_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_action": {
+          "name": "code_action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "commande": {
+          "name": "commande",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modele": {
+          "name": "modele",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pieces": {
+          "name": "pieces",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "modele_empreinte": {
+          "name": "modele_empreinte",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "tickets_simules_passage_id_passages_id_fk": {
+          "name": "tickets_simules_passage_id_passages_id_fk",
+          "tableFrom": "tickets_simules",
+          "tableTo": "passages",
+          "columnsFrom": [
+            "passage_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "tickets_simules_decision_id_decisions_id_fk": {
+          "name": "tickets_simules_decision_id_decisions_id_fk",
+          "tableFrom": "tickets_simules",
+          "tableTo": "decisions",
+          "columnsFrom": [
+            "decision_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.tickets_test": {
+      "name": "tickets_test",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "tickets_test_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "ticket_futurlog": {
+          "name": "ticket_futurlog",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_action": {
+          "name": "code_action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "commande": {
+          "name": "commande",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cree_le": {
+          "name": "cree_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "reponse_envoyee_le": {
+          "name": "reponse_envoyee_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "statut_constate": {
+          "name": "statut_constate",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tickets_test_ticket": {
+          "name": "tickets_test_ticket",
+          "nullsNotDistinct": false,
+          "columns": [
+            "ticket_futurlog"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "tickets_test_statut_court": {
+          "name": "tickets_test_statut_court",
+          "value": "char_length(\"tickets_test\".\"statut_constate\") <= 200"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

@@ -2,6 +2,11 @@
 // customerSegmentMembers, total exact, tri par en-tête, filtres en liste blanche dans l'URL, pagination par curseur), avec leurs dossiers
 // SAV joints par l'empreinte de leur adresse ; vue « avec un dossier SAV » tirée de la base, enrichie du nom Shopify. Shopify indisponible :
 // la liste de la base reste lisible, par empreinte. Nom et adresse ne vivent que le temps du rendu ; la recherche reste en POST.
+//
+// Lot U5 (docs/ux-equipe.md §3.4) : rôle equipe, le carnet. Groupes (segments) en mots d'équipe, filtre « Dernière commande », lignes nom,
+// commandes, montant total, dernière commande ; aucune empreinte, aucun identifiant ; ni la vue « avec un dossier SAV » (faite d'empreintes)
+// ni la lecture de secours par la base. 20 clientes par page à toutes les largeurs (le serveur ignore la largeur de l'écran) ; au téléphone,
+// une carte par cliente (clientes.css). « Préparer un e-mail à ce groupe » n'apparaît qu'avec la page E-mails clientes (EMAILS_PRETE, lot U6).
 import Link from 'next/link';
 import { Suspense } from 'react';
 import 'server-only';
@@ -14,15 +19,22 @@ import type { EtatListe } from '../../../../lib/business.ts';
 import { lireComptesSegments, lireNomsClients, lireSegment } from '../../../../lib/lecture-directe.ts';
 import type { NomDeClient } from '../../../../lib/lecture-directe.ts';
 import { LIBELLES_SEGMENT } from '../../../../lib/libelles.ts';
+import { EMAILS_PRETE, roleCourant } from '../../../../lib/role.ts';
+import type { Role } from '../../../../lib/role.ts';
+import { BOUTONS, FICHE_CLIENTE, SEGMENTS_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
+import { dateCourte } from '../../../../lib/fiche-cliente.ts';
+import '../clientes.css';
 import { PERIODES_DERNIERE, SEGMENTS, SEUIL_GRAND_COMPTE } from '../../../../../connectors/shopify.ts';
 import type { Segment, Tri } from '../../../../../connectors/shopify.ts';
 import { lecteurSql, resumeParEmpreintes } from '../../../../../store/vue-client.ts';
 import type { ClientActif, ResumeClient } from '../../../../../store/vue-client.ts';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Clients · SAV Brow.X' };
+export const metadata = { title: 'Clientes · SAV Brow.X' };
 
 const NB_CLIENTS = 50;
+// Taille d'une page du carnet (§3.4 : 20 au plus au téléphone ; la même à toutes les largeurs).
+const PAR_PAGE = 20;
 
 type Parametres = Record<string, string | string[] | undefined>;
 
@@ -37,26 +49,96 @@ function Dossiers({ r }: { r: ResumeClient | undefined }) {
 }
 
 // Onglets de segments, soulignés, avec le compteur exact de chaque segment (sans les filtres) ; « ? » si ce compteur n'a pas été lu.
-function Onglets({ etat, comptes }: { etat: EtatListe | null; comptes: Partial<Record<Segment, number | null>> | null }) {
+// Équipe : les groupes en mots d'équipe (Toutes, Fidèles, À relancer…), sans la vue par empreinte.
+function Onglets({ etat, comptes, role }: { etat: EtatListe | null; comptes: Partial<Record<Segment, number | null>> | null; role: Role }) {
+  const libelles = role === 'equipe' ? SEGMENTS_EQUIPE : LIBELLES_SEGMENT;
   return (
-    <nav className="onglets onglets-soulignes" aria-label="Segments de clients">
+    <nav className="onglets onglets-soulignes" aria-label={role === 'equipe' ? 'Groupes de clientes' : 'Segments de clients'}>
       {SEGMENTS.map((s) => {
         const n = comptes?.[s];
         return (
-          <Link key={s} href={hrefListe({ ...(etat ?? lireEtatListe({})), segment: s, apres: null })} className="onglet" aria-current={etat?.segment === s ? 'page' : undefined} data-segment={s} title={LIBELLES_SEGMENT[s]?.definition}>
-            {LIBELLES_SEGMENT[s]?.titre ?? s}
+          <Link key={s} href={hrefListe({ ...(etat ?? lireEtatListe({})), segment: s, apres: null })} className="onglet" aria-current={etat?.segment === s ? 'page' : undefined} data-segment={s} title={libelles[s]?.definition}>
+            {libelles[s]?.titre ?? s}
             {comptes !== null && <span className="onglet-compte" data-compte={s}>{n === null || n === undefined ? '?' : formaterNombre(n)}</span>}
           </Link>
         );
       })}
-      <Link href="/clients?vue=sav" className="onglet" aria-current={etat === null ? 'page' : undefined}>Avec un dossier SAV</Link>
+      {role === 'admin' && <Link href="/clients?vue=sav" className="onglet" aria-current={etat === null ? 'page' : undefined}>Avec un dossier SAV</Link>}
     </nav>
   );
 }
 
-async function OngletsComptes({ etat }: { etat: EtatListe | null }) {
+async function OngletsComptes({ etat, role }: { etat: EtatListe | null; role: Role }) {
   const l = await lireComptesSegments(process.env, SEGMENTS);
-  return <Onglets etat={etat} comptes={l.etat === 'ok' ? l.valeur : Object.fromEntries(SEGMENTS.map((s) => [s, null]))} />;
+  return <Onglets etat={etat} role={role} comptes={l.etat === 'ok' ? l.valeur : Object.fromEntries(SEGMENTS.map((s) => [s, null]))} />;
+}
+
+// Filtre de l'équipe : la dernière commande seulement (§3.4), en GET ; groupe et tri gardés en champs cachés.
+function FiltreEquipe({ etat }: { etat: EtatListe }) {
+  const f = etat.filtres;
+  return (
+    <form className="filtres carnet-filtres" method="get" action="/clients" aria-label="Filtrer le carnet">
+      {etat.segment !== 'acheteurs' && <input type="hidden" name="segment" value={etat.segment} />}
+      {etat.tri !== 'depense' && <input type="hidden" name="tri" value={etat.tri} />}
+      {!etat.inverse && <input type="hidden" name="sens" value="asc" />}
+      {/* « Nouvelles sans 2e achat » (U6, `cnb`) : gardé au renvoi du formulaire, dit en clair, retirable. */}
+      {f.commandesExactes !== undefined && <input type="hidden" name="cnb" value={f.commandesExactes} />}
+      {f.commandesExactes !== undefined && (
+        <p className="filtre caption" data-filtre="cnb">{FICHE_CLIENTE.commandesExactes(f.commandesExactes)}{' '}
+          <Link href={hrefListe({ ...etat, filtres: { ...f, commandesExactes: undefined }, apres: null })}>{FICHE_CLIENTE.retirerFiltre}</Link></p>
+      )}
+      <label className="filtre"><span>{FICHE_CLIENTE.derniereCommande}</span>
+        <select className="champ champ-filtre" name="derniere" defaultValue={f.derniere ?? ''}>
+          <option value="">{FICHE_CLIENTE.toutes}</option>
+          {Object.entries(PERIODES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select></label>
+      <button type="submit" className="bouton bouton-secondaire">{FICHE_CLIENTE.filtrer}</button>
+    </form>
+  );
+}
+
+// Carnet de l'équipe : une ligne par cliente (nom, commandes, montant total, dernière commande), triable par en-tête ; au téléphone, une carte.
+async function Carnet({ etat }: { etat: EtatListe }) {
+  const lecture = await lireSegment(process.env, { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres, taille: PAR_PAGE });
+  if (lecture.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />;
+  const { lignes, suivant, total } = lecture.valeur;
+  const maintenant = new Date();
+  const titre = <p className="carnet-total" data-total={total}><span className="fort">{formaterNombre(total)}</span> cliente{total > 1 ? 's' : ''}</p>;
+  if (lignes.length === 0) return <>{titre}<EtatVide variante="ligne">{FICHE_CLIENTE.aucuneCliente}</EtatVide></>;
+  return (
+    <>
+      {titre}
+      <div className="tableau-cadre">
+        <table className="carnet" data-source="shopify" data-segment={etat.segment}>
+          <caption className="masque">Clientes du groupe {SEGMENTS_EQUIPE[etat.segment]?.titre}, triées par en-tête</caption>
+          <thead>
+            <tr>
+              <th>Cliente</th>
+              <EnTeteTri etat={etat} tri="commandes">Commandes</EnTeteTri>
+              <EnTeteTri etat={etat} tri="depense">Montant total</EnTeteTri>
+              <EnTeteTri etat={etat} tri="derniere">Dernière commande</EnTeteTri>
+            </tr>
+          </thead>
+          <tbody>
+            {lignes.map((c) => (
+              <tr key={c.id} data-cliente>
+                <td className="carnet-nom"><Link href={hrefClientShopify(c.id)} className="fort">{c.nom ?? FICHE_CLIENTE.sansNom}</Link></td>
+                <td className="nombre" data-valeur="commandes">{c.commandes === null ? <Vide>inconnu</Vide> : <>{c.commandes}<span className="carnet-unite"> commande{c.commandes > 1 ? 's' : ''}</span></>}</td>
+                <td className="nombre" data-valeur="depense">{c.depense === null ? <Vide>inconnu</Vide> : formaterMontant(c.depense.montant, c.depense.devise)}</td>
+                <td className="nombre">{c.derniereCommande === null ? <Vide>aucune</Vide> : <><span className="carnet-prefixe">dernière le </span>{dateCourte(new Date(c.derniereCommande.creeeLe), maintenant)}</>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {(etat.apres !== null || suivant !== null) && (
+        <nav className="pagination" aria-label="Pages du carnet">
+          {etat.apres !== null && <Link className="bouton bouton-secondaire" href={hrefListe({ ...etat, apres: null })}>{FICHE_CLIENTE.premierePage}</Link>}
+          {suivant !== null && <Link className="bouton bouton-secondaire" href={hrefListe({ ...etat, apres: suivant })}>{FICHE_CLIENTE.pageSuivante}</Link>}
+        </nav>
+      )}
+    </>
+  );
 }
 
 // Filtres en GET (nombres et périodes seulement, aucun texte libre) ; segment et tri gardés en champs cachés.
@@ -212,14 +294,33 @@ async function ListeAvecDossier() {
 
 export default async function Clients({ searchParams }: { searchParams: Promise<Parametres> }) {
   const p = await searchParams;
+  const role = (await roleCourant()) ?? 'equipe';
+  if (role === 'equipe') {
+    const etat = lireEtatListe(p);
+    const groupe = SEGMENTS_EQUIPE[etat.segment];
+    return (
+      <>
+        <EnTete titre={FICHE_CLIENTE.titreCarnet} />
+        <Recherche variante="page" />
+        <Suspense fallback={<Onglets etat={etat} comptes={null} role={role} />}><OngletsComptes etat={etat} role={role} /></Suspense>
+        <Section titre={groupe?.titre ?? FICHE_CLIENTE.titreCarnet} id="titre-clientes" action={<span className="secondaire">{groupe?.definition}{etat.segment === 'grands_comptes' ? ` (${formaterNombre(SEUIL_GRAND_COMPTE)} €)` : ''}</span>}>
+          <div className="entete-ligne">
+            <FiltreEquipe etat={etat} />
+            {EMAILS_PRETE && <Link className="bouton bouton-secondaire" href={`/emails?groupe=${etat.segment}`}>{BOUTONS.preparerEmail}</Link>}
+          </div>
+          <Suspense key={hrefListe(etat)} fallback={<SqueletteTableau lignes={8} libelle="Lecture du carnet" />}><Carnet etat={etat} /></Suspense>
+        </Section>
+      </>
+    );
+  }
   const avecDossier = p.vue === 'sav';
   const etat = avecDossier ? null : lireEtatListe(p);
   const libelle = etat === null ? null : LIBELLES_SEGMENT[etat.segment];
   return (
     <>
-      <EnTete titre="Clients" phrase="La fiche client Shopify tient lieu de CRM : segments, commandes, dossiers SAV de toutes ses adresses. Rien de personnel n'est gardé." />
+      <EnTete titre="Clientes" phrase="La fiche client Shopify tient lieu de CRM : segments, commandes, dossiers SAV de toutes ses adresses. Rien de personnel n'est gardé." />
       <Recherche variante="page" />
-      <Suspense fallback={<Onglets etat={etat} comptes={null} />}><OngletsComptes etat={etat} /></Suspense>
+      <Suspense fallback={<Onglets etat={etat} comptes={null} role={role} />}><OngletsComptes etat={etat} role={role} /></Suspense>
       {etat === null ? (
         <Section titre="Clients avec un dossier SAV" id="titre-clients">
           <Suspense fallback={<SqueletteTableau lignes={6} libelle="Lecture des clients" />}><ListeAvecDossier /></Suspense>

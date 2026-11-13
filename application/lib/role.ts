@@ -70,7 +70,7 @@ export interface GroupeMenu { titre: string | null; entrees: readonly EntreeMenu
 
 // E-mails clientes (/emails) n'existe qu'avec le lot U6 : l'entrée reste masquée jusque-là, car un lien vers une page absente contredit
 // « vrai ou rien » (§1). U6 passe cette constante à true en même temps qu'il crée la page.
-export const EMAILS_PRETE = false;
+export const EMAILS_PRETE = true;
 
 const EQUIPE: readonly EntreeMenu[] = [
   { href: '/', libelle: NAVIGATION.aujourdhui },

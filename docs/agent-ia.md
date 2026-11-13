@@ -54,11 +54,11 @@ Les réponses de Futurlog arrivent **probablement** dans info@ depuis le 2026-10
 
 ### Brique 4 : l'agent interrogeable (« Demander à l'agent »)
 
-- Server Action ou route authentifiée dans l'application, après le panneau d'enquête. **Seulement après décision de Simon sur la posture de l'application** : aujourd'hui elle n'a aucun LLM, aucune clé Anthropic, et ne garde aucun texte client (`lecture-directe.ts`).
+- Route POST authentifiée dans l'application (`app/api/agent/route.ts`), après le panneau d'enquête. Posture décidée par Simon le 2026-11-13 (§6) : clé Claude du service, plafonds réglables ; l'application ne garde toujours aucun texte client (journal en codes).
 - Outils en lecture seule, typés Zod : `lire_enquete`, `lire_fil`, `commande_shopify`, `etat_futurlog`, `decisions`. Le dossier est lié côté serveur, le modèle ne passe aucun identifiant : une injection ne voit qu'un dossier.
 - Limites : 6 tours, question de 500 caractères au plus, 10 fils au plus, quota par personne et par jour. Réponse en texte brut, sans markdown ni image (anti-exfiltration).
 - Journal : jetons, outils appelés, empreinte de la question, sans texte client. Côté Vercel, ne journaliser que des codes.
-- Limite de durée des fonctions Vercel : à lire avant le lot (aucun `maxDuration` posé aujourd'hui).
+- Limite de durée des fonctions Vercel : lue le 2026-11-13 (300 s par défaut avec Fluid compute) ; la route POST `app/api/agent/route.ts` pose `maxDuration` 90 (boucle bornée à 60 s, plus la base et le journal).
 
 ### Suivi Futurlog par e-mail
 
@@ -118,10 +118,10 @@ Note : L15 (reprise en main, envoi manuel dès que possible) est un lot distinct
 - Fichiers : `core/classifieurs.ts`, `core/route.ts` (désaccord et matrice), rapport dans `tasks/`.
 - Preuve : rapport chiffré (accord, erreurs graves, n par modèle). Dépendance : lots 1, 2, 3 et étiquetage Brow.X ; accord de Simon et Brow.X pour toute ouverture.
 
-**Lot 7 : agent interrogeable**
+**Lot 7 : agent interrogeable** (IA-7, 2026-11-13, deux contre-revues corrigées : fait sur faux client et base jetable, aucun appel réel. `application/lib/agent-sav.ts` (boucle bornée : 6 tours, aucune lecture au dernier, 5 appels par tour, une lecture par outil et par question, échéance de 60 s vérifiée avant chaque lecture, plafond de jetons suivi en cours de question ; `lire_fil` sur les 10 conversations les plus récentes, non lues et illisibles signalées, messages et caractères bornés ; Futurlog par expédition, reliquat signalé ; phrase filtrée après NFKC : URL, domaine, IPv4, adresse, téléphone, caractères invisibles, promesse de livraison sauf passé composé), route POST `app/api/agent/route.ts` et `lib/route-agent.ts` (401, 403, 413, 400, `maxDuration` 90), composant `components/demander-agent.tsx` placé nulle part, table `agent_questions` (migration 0020 ; ligne `en_cours` réservée sous verrou d'équipe puis de personne, comptée au forfait d'une question pleine dans le plafond d'équipe, close en `api` après 90 s), réglages `agent_*` coupés par défaut, libellés dans `lib/journal-reglages.ts`. Preuves : `agent-sav.spec.ts` (POST appelé pour de vrai, concurrence de cinq personnes sur cinq connexions, injection, 40 appels dans un tour), 73 mutants tués sur 74 (le survivant retire le verrou de personne, redondant sous le verrou d'équipe), captures 1440 et 390 des sept états par la vraie route. Restent : placement par U1, U3, U4 ; carte Réglages de l'agent par U7 (reprendre `LIBELLES_AGENT`) ; classes du panneau dans `globals.css` ; migration 0020 avant tout déploiement ; premier parcours avec la vraie clé ; forfait d'entrée par tour (40 000) estimé, à recaler sur les jetons mesurés)
 - Portée tranchée le 2026-11-13 (Simon : « l'agent IA de support SAV qui a accès à toute la donnée ») : deux portées, sur une demande (outils liés au dossier) et sur la boutique (agrégats seulement : segments, ventes, colis immobiles, comptes de décisions ; aucun texte de conversation), `docs/ux-equipe.md` §5. Boucle manuelle bornée sur l'API stable, Sonnet 5.5 par défaut, Haiku 5.5 au choix, plafonds réglables.
-- Contenu : Server Action, outils de lecture, boucle bornée, journal en codes, quota.
-- Fichiers : `application/` (action, composant sous `<Relancer>`, `lecture-directe.ts`).
+- Contenu : route POST authentifiée (`app/api/agent/route.ts`, logique dans `lib/route-agent.ts` ; pas une Server Action, que Next distribue une à une par client), outils de lecture, boucle bornée, journal en codes, quotas.
+- Fichiers : `application/` (route, `lib/route-agent.ts`, `lib/agent-sav.ts`, composant `components/demander-agent.tsx`, `lecture-directe.ts`), `store/agent.ts`.
 - Preuve : parcours réel local, test d'injection sur un fil piégé, vérification du plafond. Dépendance : décision de Simon sur la posture Vercel, déploiement et clé dédiée plafonnée, limite de durée des fonctions lue.
 
 **Lot 8 : suivi Futurlog par e-mail** (IA-2, 2026-11-13 : rattachement par n° de ticket fait sur e-mails synthétiques ; statut toujours `autre` faute de formules relevées ; restent le relevé des formules et le taux d'authentification sur vrais e-mails. Assumé : le rattachement est actif dès la migration, même enquête coupée ; il n'écrit que dans `mails_futurlog` et n'envoie rien)

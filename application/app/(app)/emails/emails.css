@@ -1,0 +1,40 @@
+/* E-mails clientes (docs/ux-equipe.md §3.7, lot U6), jetons de docs/design.md. Quatre étapes, une vraie suite : un rail vertical (filet
+   hairline) relie les numéros, posés dans un carré de 24 px au rayon 4 (nœud de chronologie, §7). Une étape en attente garde son titre en
+   encre et son explication en body : rien n'est grisé au point de devenir illisible. Une seule action principale : « Ouvrir Shopify Email ». */
+
+.carte.em-etapes { list-style: none; margin: 0; padding: var(--e-6); gap: 0; max-width: 880px; }
+.em-etape { position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--e-4); padding-bottom: var(--e-8); }
+.em-etape:last-child { padding-bottom: 0; }
+/* Rail : du bas du numéro au haut du numéro suivant. */
+.em-etape:not(:last-child)::before {
+  content: ''; position: absolute; left: 11.5px; top: 32px; bottom: 8px; width: 1px; background: var(--hairline);
+}
+.em-numero {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--r-xs);
+  background: var(--ink); color: var(--on-ink); font-size: 12px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums;
+}
+.em-etape[data-etat='attente'] .em-numero { background: var(--canvas); color: var(--body); box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+.em-corps { display: grid; gap: var(--e-3); min-width: 0; padding-top: 2px; }
+.em-titre { margin: 0; font-size: 16px; line-height: 20px; font-weight: 600; letter-spacing: -0.32px; color: var(--ink); }
+
+.em-choix { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--e-2); }
+.em-champ { display: grid; gap: var(--e-1); flex: 0 1 320px; min-width: 0; }
+.em-choix .bouton { height: 40px; }
+
+.em-phrase { margin: 0; max-width: 64ch; font-size: 16px; line-height: 24px; color: var(--ink); text-wrap: pretty; }
+.em-phrase-forte { font-weight: 500; }
+.em-action { margin: 0; }
+.em-action .bouton { height: 40px; padding: 0 var(--e-4); }
+.em-lien { font-size: 14px; line-height: 20px; }
+.em-refus { color: var(--warning-deep); }
+.em-squelette { height: 24px; width: min(420px, 100%); border-radius: var(--r-xs); }
+
+@media (max-width: 600px) {
+  .carte.em-etapes { padding: var(--e-4); }
+  .em-etape { gap: var(--e-3); padding-bottom: var(--e-6); }
+  .em-champ { flex: 1 1 100%; }
+  .em-choix .bouton, .em-action .bouton { width: 100%; min-height: 44px; }
+  /* Cibles de 44 px au téléphone (comme reglages.css) : le choix du groupe et le lien vers les rapports. */
+  .em-choix .champ { min-height: 44px; }
+  .em-lien { display: inline-flex; align-items: center; min-height: 44px; }
+}

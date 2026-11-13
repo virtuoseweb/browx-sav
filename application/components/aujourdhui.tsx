@@ -1,0 +1,399 @@
+// Écran Aujourd'hui (lot U3, docs/ux-equipe.md §3.1) : savoir en dix secondes ce qui attend une réponse, et ce que le service a fait sans vous.
+// Dans l'ordre : salutation et date, phrase longue d'état (même table de vérité que la barre du haut, lib/etat-service.ts), « À vous de
+// répondre » (demandes en exception non réglées, les plus anciennes d'abord, cinq au plus, sans borne de date), l'emplacement réservé de « Demander à l'agent »
+// (lot IA 7, vide ici), « Depuis 24 h » (phrase rédigée selon le mode), puis ventes et colis immobiles (lectures du lot U2).
+//
+// Composant serveur. Chaque bloc a son Suspense : la page s'affiche sans attendre Gmail ni Shopify. Aucune valeur supposée : une lecture en échec
+// se dit (SourceIndisponible, rôle passé explicitement), une donnée absente ne produit pas de bloc. Mots : lib/vocabulaire-equipe.ts (AUJOURDHUI) ;
+// phrases composées et calculs purs : lib/aujourdhui.ts. Le rôle `admin` voit le même écran ; ses détails techniques sont ajoutés par la page.
+import Link from 'next/link';
+import { Suspense, cache } from 'react';
+import type { ReactNode } from 'react';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, not, sql } from 'drizzle-orm';
+import { reglagesEnvoiManuel } from '../../store/db.ts';
+import { FAMILLE_INTENTION } from '../../store/categories.ts';
+import { decisions, ecartes, envois } from '../../store/schema.ts';
+import {
+  SANS_FILTRE, categorieEnBase, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, reglages,
+} from '../../store/tableau.ts';
+import type { Lu, ReglagesLus } from '../../store/tableau.ts';
+import type { Role } from '../../store/reglages.ts';
+import { base } from '../lib/base.ts';
+import { Marqueur, SourceIndisponible, Squelette } from '../lib/affichage.tsx';
+import { traiter } from '../app/(app)/exceptions/commandes-exceptions.ts';
+import {
+  DEUX_POINTS, autresColis, dateDuJour, depuisQuand, extraitDeLaCliente, nomReel, phraseColis, phraseJournee, phraseRepondueSeule, phraseSansDossier,
+  reponduDansGmail, salutation, sujetDe, ventesAffichees,
+} from '../lib/aujourdhui.ts';
+import type { MessageLu } from '../lib/aujourdhui.ts';
+import { jetonDeclencheur } from '../lib/declencheur.ts';
+import { DELAI_PASSAGE_MS, departPrevu } from '../lib/envoi-manuel.ts';
+import { phraseEtat } from '../lib/etat-service.ts';
+import type { PhraseEtat } from '../lib/etat-service.ts';
+import { boiteSav, lireColisImmobiles, lireFils, lireVentesComparees } from '../lib/lecture-directe.ts';
+import { clientesDesDecisions, nomAffiche, nomsDesClientes } from '../lib/noms-clients.ts';
+import type { NomsClients } from '../lib/noms-clients.ts';
+import { AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, motifEquipe } from '../lib/vocabulaire-equipe.ts';
+
+const JOUR_MS = 86_400_000;
+export const DEMANDES_AFFICHEES = 5;
+// Demandes comptées au plus pour « Voir les N » : au-delà, le lien ne donne pas de nombre plutôt qu'un nombre faux.
+export const DEMANDES_COMPTEES_MAX = 500;
+
+// --- État du service : les mêmes lectures et la même fonction que la barre du haut (components/etat-service.tsx) ---
+// Lecture en cache pour la requête (phrase du jour et « Depuis 24 h ») ; la barre du haut a son propre cache, non exporté (lot U1) : les
+// réglages sont donc lus deux fois par affichage. Exporter le lecteur de components/etat-service.tsx supprimerait la seconde lecture.
+
+const lireEtat = cache(async (): Promise<PhraseEtat> => {
+  const { db } = base();
+  const [r, manuel] = await Promise.all([
+    reglages(db).catch((): ReglagesLus | null => null),
+    reglagesEnvoiManuel(db).then((m): Lu<boolean> => ({ valeur: m.actif }), (e: unknown): Lu<boolean> => ({ illisible: e instanceof Error ? e.message : 'illisible' })),
+  ]);
+  const maintenant = new Date();
+  return phraseEtat({
+    reglages: r, envoiManuelActif: manuel, jeton: jetonDeclencheur(process.env) !== null,
+    departImmediat: departPrevu(maintenant).getTime() - maintenant.getTime() <= DELAI_PASSAGE_MS,
+  });
+});
+
+async function PhraseDuJour() {
+  const p = await lireEtat();
+  // En pause ou réglages illisibles : la phrase devient un avis (famille échec) ; sinon c'est l'équipière qui parle, en texte courant.
+  const avis = p.cas !== 'marche';
+  return (
+    <div className={avis ? 'aj-etat aj-etat-avis' : 'aj-etat'} data-cas={p.cas} role={avis ? 'status' : undefined}>
+      {p.longue.map((t) => <p key={t} className="body-md">{t}</p>)}
+    </div>
+  );
+}
+
+// --- À vous de répondre ---
+
+interface Demande {
+  dossier: number;
+  depuis: Date; // décision d'exception non réglée la plus ancienne de la demande : depuis quand elle attend
+  derniere: number; // exception à montrer : la plus récente du routeur, sinon celle de l'exécuteur des envois
+  nombre: number; // exceptions non réglées de la demande : « C'est réglé » d'ici n'en règle qu'une, il n'est proposé que pour une seule
+}
+interface LigneDemande {
+  depuis: Date;
+  decision: number; // l'exception : raison, geste « C'est réglé »
+  source: number; // décision qui dit le sujet et la cliente : l'exception, ou la dernière décision du routeur du dossier (exception de l'exécuteur)
+  dossier: number;
+  fil: string;
+  nombre: number;
+  sujet: string;
+  raison: string | null;
+}
+
+const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
+
+// Demandes en attente : une par dossier, les plus anciennes d'abord, sans borne de date (une cliente sans réponse ne disparaît jamais en
+// silence). Une exception sans dossier (conversation rattachée à aucune demande : requeteDecision, store/db.ts) n'a ni page ni suite possible
+// pour l'équipe : comptée à part (une par conversation) et dite en mots, jamais nommée ni comptée dans « Voir les N ».
+async function demandesEnAttente(): Promise<{ demandes: Demande[]; plus: boolean; sansPage: number }> {
+  const { db } = base();
+  const enAttente = and(conditionsFile({ ...SANS_FILTRE, exception: true }), exceptionNonTraitee);
+  const [lignes, [sans]] = await Promise.all([
+    db.select({
+      dossier: sql<number>`${decisions.dossierId}`.mapWith(Number),
+      depuis: sql<Date>`min(${decisions.decideLe})`.mapWith(enDate),
+      derniere: sql<number>`(array_agg(${decisions.id} order by ${decisionDeLExecuteur} asc, ${decisions.decideLe} desc, ${decisions.id} desc))[1]`.mapWith(Number),
+      nombre: sql<number>`count(*)`.mapWith(Number),
+    }).from(decisions)
+      .where(and(enAttente, isNotNull(decisions.dossierId)))
+      .groupBy(decisions.dossierId).orderBy(sql`2 asc`, sql`1 asc`).limit(DEMANDES_COMPTEES_MAX + 1),
+    db.select({ n: sql<number>`count(distinct ${decisions.filId})`.mapWith(Number) }).from(decisions).where(and(enAttente, isNull(decisions.dossierId))),
+  ]);
+  return { demandes: lignes.slice(0, DEMANDES_COMPTEES_MAX), plus: lignes.length > DEMANDES_COMPTEES_MAX, sansPage: sans?.n ?? 0 };
+}
+
+async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
+  if (demandes.length === 0) return [];
+  const { db } = base();
+  const lues = await db.select({
+    id: decisions.id, fil: decisions.filId, a: decisions.intentionA, b: decisions.intentionB, motif: decisions.motif,
+    executeur: sql<boolean>`${decisionDeLExecuteur}`,
+  }).from(decisions).where(inArray(decisions.id, demandes.map((d) => d.derniere)));
+  const par = new Map(lues.map((l) => [l.id, l]));
+  // Exception de l'exécuteur des envois (envoi:, ticket:, decision:, manuel:) : ni lecture A/B, ni n° de commande, parfois ni empreinte. Le sujet
+  // et la cliente viennent de la dernière décision du routeur du même dossier (hors rejeu) ; aucune : l'exception elle-même.
+  const aRelire = demandes.filter((d) => par.get(d.derniere)?.executeur === true).map((d) => d.dossier);
+  const routeur = aRelire.length === 0 ? [] : await db.selectDistinctOn([decisions.dossierId], {
+    id: decisions.id, dossier: decisions.dossierId, a: decisions.intentionA, b: decisions.intentionB,
+  }).from(decisions)
+    .where(and(conditionsFile({ ...SANS_FILTRE, routeur: true }), inArray(decisions.dossierId, aRelire)))
+    .orderBy(decisions.dossierId, desc(decisions.decideLe), desc(decisions.id));
+  const parDossier = new Map(routeur.map((r) => [r.dossier, r]));
+  return demandes.flatMap((d) => {
+    const l = par.get(d.derniere);
+    if (l === undefined) return [];
+    const source = (l.executeur ? parDossier.get(d.dossier) : undefined) ?? { id: l.id, a: l.a, b: l.b };
+    const raison = motifEquipe(l.motif);
+    return [{
+      depuis: d.depuis, decision: l.id, source: source.id, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
+      sujet: sujetDe(source.a, source.b, FAMILLE_INTENTION),
+      // La raison générique (« Demande à lire ») n'apprend rien de plus que la ligne elle-même : tue.
+      raison: raison === null || raison === PHRASES.motifALire ? null : raison,
+    }];
+  });
+}
+
+function SansPage({ n, role, seule }: { n: number; role: Role; seule: boolean }) {
+  if (n === 0) return null;
+  // L'administration a un geste (Exceptions, toutes périodes) ; l'équipe, aucun : la phrase le dit, sans mot de code.
+  if (role === 'admin') {
+    return (
+      <p className="aj-sans-page" data-sans-page={n}>
+        {n} exception{n > 1 ? 's' : ''} sans dossier en attente{DEUX_POINTS}<Link href="/exceptions?periode=tout">{n > 1 ? 'les' : 'la'} régler dans Exceptions</Link>
+      </p>
+    );
+  }
+  return <p className="aj-sans-page" data-sans-page={n}>{phraseSansDossier(n, seule)}</p>;
+}
+
+async function AVousDeRepondre({ role }: { role: Role }) {
+  const { demandes, plus, sansPage } = await demandesEnAttente();
+  if (demandes.length === 0) {
+    // Rien pour l'équipe ; une demande sans page attend Simon : l'état vide reste vrai (« Rien ne vous attend »), la phrase suit.
+    return (
+      <>
+        <div className="etat-vide-ligne aj-vide" data-vide="a-vous"><p className="body-md">{PHRASES.vide}</p></div>
+        <SansPage n={sansPage} role={role} seule />
+      </>
+    );
+  }
+  const lignes = await lignesDe(demandes.slice(0, DEMANDES_AFFICHEES));
+  const maintenant = new Date();
+  const total = demandes.length;
+  return (
+    <>
+      <Suspense fallback={<ListeDemandes lignes={lignes} maintenant={maintenant} role={role} noms={undefined} fils={undefined} />}>
+        <ListeNommee lignes={lignes} maintenant={maintenant} role={role} />
+      </Suspense>
+      {(total > DEMANDES_AFFICHEES || plus) && (
+        <p className="aj-voir-toutes">
+          {/* Demandes (lot U4) : le filtre « À vous de répondre » de la liste (vue=a-vous) ; au-delà de 500, pas de nombre plutôt qu'un faux. */}
+          <Link href="/dossiers?vue=a-vous" data-total={plus ? `${total}+` : total}>{plus ? NAVIGATION.demandes : AUJOURDHUI.voirToutes(total)}</Link>
+        </p>
+      )}
+      <SansPage n={sansPage} role={role} seule={false} />
+    </>
+  );
+}
+
+interface FilLu { extrait: string | null; messages: MessageLu[] }
+
+// Noms (Shopify) et conversations (Gmail), lus en même temps après le premier rendu ; chacun en échec se dit sans masquer l'autre.
+async function ListeNommee({ lignes, maintenant, role }: { lignes: LigneDemande[]; maintenant: Date; role: Role }) {
+  const [noms, lus] = await Promise.all([
+    clientesDesDecisions(lignes.map((l) => l.source)).then(async (c) => ({ c, n: await nomsDesClientes(c) })).catch(() => null),
+    lireFils(process.env, [...new Set(lignes.map((l) => l.fil))]),
+  ]);
+  const boite = boiteSav(process.env);
+  const fils = lus.etat === 'ok'
+    ? new Map(lus.valeur.fils.map((f): [string, FilLu] => [f.id, { extrait: extraitDeLaCliente(f.messages, boite), messages: f.messages }]))
+    : null;
+  return (
+    <>
+      <ListeDemandes
+        lignes={lignes} maintenant={maintenant} role={role} boite={boite}
+        noms={noms === null ? null : { noms: noms.n, empreinte: (id) => noms.c.get(id)?.empreinte ?? null }}
+        fils={fils}
+      />
+      {lus.etat !== 'ok' && <SourceIndisponible source="Gmail" lecture={lus} role={role} />}
+    </>
+  );
+}
+
+// `noms` / `fils` : undefined pendant la lecture (squelette), null si la source n'a pas répondu.
+function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
+  lignes: LigneDemande[]; maintenant: Date; role: Role; boite?: string | null;
+  noms: { noms: NomsClients; empreinte: (decision: number) => string | null } | null | undefined;
+  fils: Map<string, FilLu> | null | undefined;
+}) {
+  const vues = lignes.map((l) => {
+    const fil = fils === undefined ? undefined : fils?.get(l.fil) ?? null;
+    return {
+      l,
+      nom: noms === undefined ? null : nomAffiche(noms?.noms ?? null, noms?.empreinte(l.source) ?? null, role),
+      extrait: fil === undefined ? undefined : fil?.extrait ?? null,
+      repondu: fil != null && reponduDansGmail(fil.messages, boite, l.depuis),
+    };
+  });
+  // Une seule action en encre par écran : la première demande à laquelle il reste à répondre ; les autres en bouton secondaire.
+  const encre = vues.findIndex((v) => !v.repondu);
+  return (
+    <ol className="aj-demandes">
+      {vues.map(({ l, nom, extrait, repondu }, i) => {
+        const lu = nomReel(nom);
+        return (
+          <li key={l.decision} className="aj-demande" data-demande={l.dossier} data-repondu={repondu ? 'oui' : undefined}>
+            <div className="aj-demande-corps">
+              <p className="aj-qui">
+                {nom === null ? <span className="squelette aj-squelette-nom" aria-hidden="true" /> : <span className="fort aj-nom">{nom}</span>}
+                <span className="aj-sujet">{l.sujet}</span>
+                {repondu
+                  ? <span className="aj-raison"><Marqueur famille="etat-envoi">{AUJOURDHUI.reponduDansGmail}</Marqueur></span>
+                  : l.raison !== null && <span className="aj-raison"><Marqueur famille="etat-attention">{l.raison}</Marqueur></span>}
+              </p>
+              {extrait === undefined
+                ? <span className="squelette aj-squelette-extrait" aria-hidden="true" />
+                // Guillemets hors de la boîte tronquée : le fermant reste visible après « … ».
+                : extrait !== null && <p className="aj-extrait"><span aria-hidden="true">«{'\u202f'}</span><span className="aj-extrait-texte">{extrait}</span><span aria-hidden="true">{'\u202f'}»</span></p>}
+            </div>
+            <div className="aj-action">
+              <time className="aj-age" dateTime={l.depuis.toISOString()}>{depuisQuand(l.depuis, maintenant)}</time>
+              {repondu && l.nombre === 1
+                ? (
+                  // Geste existant (exceptions/commandes-exceptions.ts, traiter) : une exception marquée, retour sur la page de la demande.
+                  <form action={traiter} className="aj-regle">
+                    <input type="hidden" name="retour" value="dossier" /><input type="hidden" name="dossier" value={l.dossier} /><input type="hidden" name="decision" value={l.decision} />
+                    <button type="submit" className="bouton bouton-secondaire" data-geste="traiter">{BOUTONS.regle}<span className="masque">{AUJOURDHUI.pourCliente(lu)}</span></button>
+                  </form>
+                )
+                : (
+                  <Link href={`/dossiers/${l.dossier}`} className={`bouton ${i === encre ? 'bouton-principal' : 'bouton-secondaire'}`}>
+                    {BOUTONS.lireEtRepondre}<span className="masque">{AUJOURDHUI.aCliente(lu)}</span>
+                  </Link>
+                )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// --- Depuis 24 h ---
+
+const RAISONS_ROBOTS = ['rebond', 'reponse_automatique'] as const; // écartés de robots ; « vide » et « propre_adresse » ne sont pas des e-mails reçus
+
+async function compterJournee(maintenant: Date) {
+  const { db } = base();
+  const depuis = new Date(maintenant.getTime() - JOUR_MS);
+  const [[d], [e], [r]] = [
+    await db.select({
+      lus: sql<number>`count(*)`.mapWith(Number),
+      ignores: sql<number>`count(*) filter (where ${categorieEnBase} in ('spam', 'automatique'))`.mapWith(Number),
+    }).from(decisions).where(and(conditionsFile({ ...SANS_FILTRE, depuis }), not(decisionDeLExecuteur))),
+    await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(ecartes)
+      .where(and(gte(ecartes.vuLe, depuis), inArray(ecartes.raison, [...RAISONS_ROBOTS]))),
+    // Clientes à qui le service a répondu seul : une par adresse (empreinte), sinon par demande.
+    await db.select({ n: sql<number>`count(distinct coalesce(${envois.demandeurHache}, 'd' || ${envois.dossierId}::text, 'e' || ${envois.id}::text))`.mapWith(Number) })
+      .from(envois).where(and(eq(envois.statut, 'envoye'), gte(envois.envoyeLe, depuis))),
+  ];
+  const robots = e?.n ?? 0;
+  return {
+    journee: { lus: (d?.lus ?? 0) + robots, ignores: (d?.ignores ?? 0) + robots },
+    repondues: r?.n ?? 0,
+  };
+}
+
+async function DepuisVingtQuatreHeures() {
+  const [etat, c] = await Promise.all([lireEtat(), compterJournee(new Date())]);
+  const phrase = phraseJournee(c.journee);
+  // « Répondu seule » : seulement si au moins un sujet est en réponse automatique (docs/ux-equipe.md §2) ; en observation, aucun compteur.
+  const repond = etat.sujets.some((s) => s.etat === 'repond');
+  const seule = repond ? phraseRepondueSeule(c.repondues) : null;
+  if (phrase === null && seule === null) return null;
+  return (
+    <section className="aj-journee" aria-label={AUJOURDHUI.journee} data-repond={repond ? 'oui' : 'non'}>
+      {phrase !== null && <p data-phrase="journee">{phrase}</p>}
+      {seule !== null && <p data-phrase="repondue-seule">{seule}</p>}
+    </section>
+  );
+}
+
+// --- Ventes et colis immobiles ---
+
+async function Ventes({ role }: { role: Role }) {
+  const l = await lireVentesComparees(process.env, new Date());
+  if (l.etat !== 'ok') return <li className="aj-repere aj-repere-indisponible"><SourceIndisponible source="Shopify" lecture={l} role={role} /></li>;
+  const v = ventesAffichees(l.valeur.courante, l.valeur.comparaison);
+  return (
+    <li className="aj-repere" data-repere="ventes">
+      <p className="aj-repere-texte">
+        <span>{AUJOURDHUI.ventes}{DEUX_POINTS}<span className="aj-valeur">{v.valeur}</span></span>
+        {v.comparaison !== null && <span className="aj-repere-detail">{v.comparaison}</span>}
+      </p>
+      <Link href="/business" className="aj-repere-lien">{NAVIGATION.chiffres}</Link>
+    </li>
+  );
+}
+
+async function Colis({ role }: { role: Role }) {
+  const maintenant = new Date();
+  const l = await lireColisImmobiles(base().db, maintenant);
+  if (l.etat !== 'ok') return <li className="aj-repere aj-repere-indisponible"><SourceIndisponible source="Le suivi des colis" lecture={l} role={role} /></li>;
+  const c = l.valeur;
+  const phrase = phraseColis(c);
+  if (phrase === null) return null;
+  const autre = autresColis(c.nombre, c.commandes.length);
+  return (
+    <li className="aj-repere" data-repere="colis" data-immobiles={c.nombre}>
+      <p className="aj-repere-texte">
+        <span>{phrase}</span>
+        {c.derniereObservation !== null && (
+          <span className="aj-repere-detail">{AUJOURDHUI.colisVerifie(depuisQuand(c.derniereObservation, maintenant))}</span>
+        )}
+      </p>
+      {c.commandes.length > 0 && (
+        // Pas encore de page « colis immobiles » : les n° de commande, chacun vers sa fiche.
+        <details className="aj-colis">
+          <summary className="aj-repere-lien">{AUJOURDHUI.lesVoir}</summary>
+          <ul className="aj-colis-liste">
+            {c.commandes.map((n) => (
+              <li key={n}><Link href={`/commandes/${encodeURIComponent(n.replace(/^#/, ''))}`} className="code">{n}</Link></li>
+            ))}
+            {autre !== null && <li className="aj-colis-autres">{autre}</li>}
+          </ul>
+        </details>
+      )}
+    </li>
+  );
+}
+
+// --- Écran ---
+
+function SqueletteListe() {
+  return <Squelette lignes={3} hauteur={88} libelle={AUJOURDHUI.titreAVous} />;
+}
+
+export function Aujourdhui({ role, prenom, maintenant, agent }: { role: Role; prenom: string | null; maintenant: Date; agent?: ReactNode }) {
+  return (
+    <div className="aujourdhui">
+      <header className="aj-entete">
+        <h1 className="display-md">{salutation(prenom)}</h1>
+        <p className="aj-date"><time dateTime={maintenant.toISOString()}>{dateDuJour(maintenant)}</time></p>
+      </header>
+      <Suspense fallback={<Squelette lignes={2} hauteur={20} libelle="État du service" />}>
+        <PhraseDuJour />
+      </Suspense>
+
+      <section className="section aj-a-vous" aria-labelledby="titre-a-vous">
+        <h2 id="titre-a-vous" className="display-sm">{AUJOURDHUI.titreAVous}</h2>
+        <Suspense fallback={<SqueletteListe />}>
+          <AVousDeRepondre role={role} />
+        </Suspense>
+      </section>
+
+      {/* Emplacement réservé de « Demander à l'agent », portée boutique (docs/ux-equipe.md §5, lot IA 7) : rien tant que le lot n'existe pas. */}
+      {agent}
+
+      <Suspense fallback={null}>
+        <DepuisVingtQuatreHeures />
+      </Suspense>
+
+      <ul className="aj-reperes" aria-label={AUJOURDHUI.reperes}>
+        <Suspense fallback={<li className="aj-repere"><span className="squelette aj-squelette-extrait" aria-hidden="true" /></li>}>
+          <Ventes role={role} />
+        </Suspense>
+        <Suspense fallback={null}>
+          <Colis role={role} />
+        </Suspense>
+      </ul>
+    </div>
+  );
+}

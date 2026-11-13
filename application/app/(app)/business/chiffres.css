@@ -1,0 +1,57 @@
+/* Mes chiffres (docs/ux-equipe.md §3.6, lot U6), jetons de docs/design.md. La phrase d'ouverture parle comme une équipière : elle porte la
+   voix de la page (20/28, interlettrage négatif, graisse 400). Les écarts se lisent au signe, jamais à la couleur seule (§1 : aucune couleur
+   d'accent). Une seule action principale : « Préparer un e-mail » sur la première ligne de « Qui relancer » qui a des clientes. */
+
+.cf-periode { font-size: 14px; line-height: 20px; }
+.cf-ouverture { margin: 0; max-width: 60ch; font-size: 20px; line-height: 28px; letter-spacing: -0.6px; color: var(--ink); text-wrap: pretty; }
+.cf-ouverture-squelette { height: 28px; width: min(560px, 100%); border-radius: var(--r-xs); }
+
+.cf-ecart { margin: 0; font-size: 14px; line-height: 20px; letter-spacing: -0.28px; font-variant-numeric: tabular-nums; }
+.cf-ecart-valeur { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* Qui relancer : une carte, une ligne par groupe (nom et définition, compte, actions), filets entre les lignes. */
+.carte.cf-groupes { list-style: none; margin: 0; padding: 0; gap: 0; }
+.cf-groupe {
+  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; align-items: center; gap: var(--e-2) var(--e-6);
+  padding: var(--e-4) var(--e-6); border-top: 1px solid var(--hairline);
+}
+.cf-groupe:first-child { border-top: 0; }
+.cf-groupe-nom, .cf-groupe-compte { display: grid; gap: 2px; min-width: 0; }
+.cf-nombre { font-size: 16px; line-height: 24px; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cf-groupe-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--e-2); }
+/* Groupe vide : la phrase prend la place du compte et des actions. */
+.cf-groupe-vide { grid-column: 2 / -1; max-width: 60ch; }
+
+/* Pourquoi elles écrivent : sujet, trait proportionnel (encre sur piste pâle), nombre. Le nombre écrit porte l'information ; le trait aide l'œil. */
+.carte.cf-barres { list-style: none; margin: 0; padding: var(--e-4) var(--e-6); gap: var(--e-3); max-width: 880px; }
+.cf-barre { display: grid; grid-template-columns: minmax(120px, 11rem) minmax(0, 1fr) 3ch; align-items: center; gap: var(--e-3); }
+.cf-barre-nom { min-width: 0; color: var(--ink); }
+.cf-barre-piste { height: 6px; border-radius: var(--r-xs); background: var(--canvas-soft-2); overflow: hidden; }
+.cf-barre-trait { display: block; height: 100%; border-radius: var(--r-xs); background: var(--ink); }
+.cf-barre-n { text-align: right; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* Ce qui monte, ce qui baisse : deux listes côte à côte dans une carte, empilées sous 600 px. */
+.carte.cf-monte-baisse { padding: var(--e-4) var(--e-6); gap: var(--e-4); }
+.cf-evolutions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e-6); }
+.cf-evolution { display: grid; gap: var(--e-2); align-content: start; }
+.cf-sous-titre { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.28px; color: var(--body); }
+.cf-produits { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-2); }
+.cf-produit { display: grid; gap: 2px; }
+.cf-produit-nom { color: var(--ink); }
+.cf-produit-ecart { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1100px) {
+  .cf-groupe { grid-template-columns: minmax(0, 1fr) auto; }
+  .cf-groupe-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .cf-groupe-vide { grid-column: 1 / -1; }
+}
+
+@media (max-width: 600px) {
+  .cf-ouverture { font-size: 18px; line-height: 26px; letter-spacing: -0.45px; }
+  .cf-groupe { grid-template-columns: minmax(0, 1fr); padding: var(--e-4); }
+  .cf-groupe-actions .bouton { flex: 1 1 0; }
+  .carte.cf-barres, .carte.cf-monte-baisse { padding: var(--e-4); }
+  .cf-barre { grid-template-columns: minmax(0, 1fr) 3ch; }
+  .cf-barre-piste { grid-column: 1 / -1; grid-row: 2; }
+  .cf-evolutions { grid-template-columns: minmax(0, 1fr); gap: var(--e-4); }
+}

@@ -52,11 +52,8 @@ export const ROUTES: readonly RouteEquipe[] = [
 export const COQUILLE = 'coquille';
 
 // Liste « en attente » : ce qui n'est pas encore refait. À faire rétrécir lot par lot ; vide à U8.
-// La coquille (U1) est sortie de la liste : menu, barre du haut, phrase d'état et recherche sont jugés.
+// La coquille (U1) est sortie de la liste : menu, barre du haut, phrase d'état et recherche sont jugés. Aujourd'hui (`/`, U3) aussi.
 export const EN_ATTENTE: readonly string[] = [
-  '/', // U3
-  '/clients', '/clients/shopify/[id]', '/clients/[empreinte]', '/commandes/[numero]', // U5
-  '/business', '/emails', // U6
   '/modeles', '/modeles/[code]', '/reglages', // U7
 ];
 
@@ -228,9 +225,25 @@ async function cookieDe(adresse: string, env: NodeJS.ProcessEnv, nom: string): P
   return `${nom}=${jeton}`;
 }
 
+// Une redirection vers une autre page du site (307 de /clients/[empreinte] vers la fiche Shopify, §3.5) est suivie, trois fois au plus, et la
+// page d'arrivée est jugée. Une redirection vers la connexion, vers l'accueil depuis une autre route (garde de rôle) ou hors du site reste un statut 3xx.
+export function cibleSuivie(base: string, chemin: string, location: string | null): string | null {
+  if (location === null) return null;
+  let u: URL;
+  try { u = new URL(location, base + chemin); } catch { return null; }
+  if (u.origin !== new URL(base).origin) return null;
+  if (u.pathname.startsWith('/connexion') || (u.pathname === '/' && chemin !== '/')) return null;
+  return u.pathname + u.search;
+}
+
 async function charger(base: string, chemin: string, cookie: string): Promise<{ statut: number; html: string }> {
-  const r = await fetch(base + chemin, { headers: { cookie }, redirect: 'manual' });
-  return { statut: r.status, html: r.status === 200 ? await r.text() : '' };
+  let courant = chemin;
+  for (let saut = 0; ; saut++) {
+    const r = await fetch(base + courant, { headers: { cookie }, redirect: 'manual' });
+    const suivant = r.status >= 300 && r.status < 400 && saut < 3 ? cibleSuivie(base, courant, r.headers.get('location')) : null;
+    if (suivant === null) return { statut: r.status, html: r.status === 200 ? await r.text() : '' };
+    courant = suivant;
+  }
 }
 
 export async function verifier(o: Options): Promise<{ mesures: Mesure[]; verdict: Verdict }> {

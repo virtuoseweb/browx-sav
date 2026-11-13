@@ -2,7 +2,7 @@
 // Mutant attendu : une frontière de mot retirée (« fil » dans « Profil ») ou une règle de code sous `i` (« Bonjour » en capitales) fait échouer ce fichier.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { COQUILLE, DETAILS_TECHNIQUES, EN_ATTENTE, ROUTES, chercher, extraire, juger } from '../../scripts/verifier-mots-equipe.ts';
+import { COQUILLE, DETAILS_TECHNIQUES, EN_ATTENTE, ROUTES, chercher, cibleSuivie, extraire, juger } from '../../scripts/verifier-mots-equipe.ts';
 import type { Mesure } from '../../scripts/verifier-mots-equipe.ts';
 import { MOTS_INTERDITS, REGLES_MOTS_INTERDITS, estSurPourEquipe, texteSurPourEquipe, trouverMotsInterdits } from './mots-equipe.ts';
 
@@ -206,5 +206,19 @@ describe('jugement avec la liste « en attente »', () => {
     const noms = new Set([COQUILLE, ...ROUTES.map((r) => r.nom)]);
     assert.deepEqual(EN_ATTENTE.filter((n) => !noms.has(n)), []);
     assert.equal(new Set(EN_ATTENTE).size, EN_ATTENTE.length);
+  });
+});
+
+describe('verifier-mots-equipe : redirections suivies', () => {
+  const B = 'http://127.0.0.1:3195';
+  it('suit une redirection vers une autre page du site (307 de /clients/[empreinte] vers la fiche Shopify)', () => {
+    assert.equal(cibleSuivie(B, '/clients/abc', '/clients/shopify/42'), '/clients/shopify/42');
+    assert.equal(cibleSuivie(B, '/clients/abc', `${B}/clients/shopify/42?x=1`), '/clients/shopify/42?x=1');
+  });
+  it('ne suit ni la connexion, ni la garde de rôle vers l\'accueil, ni un autre site, ni une absence de Location', () => {
+    assert.equal(cibleSuivie(B, '/clients/abc', '/connexion?suite=/clients/abc'), null);
+    assert.equal(cibleSuivie(B, '/file', '/'), null);
+    assert.equal(cibleSuivie(B, '/clients/abc', 'https://example.test/clients/shopify/42'), null);
+    assert.equal(cibleSuivie(B, '/clients/abc', null), null);
   });
 });

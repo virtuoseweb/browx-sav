@@ -643,3 +643,161 @@ export const DEMANDE = {
   // Administration seulement (rendu côté serveur pour elle seule).
   detailsTechniques: 'Détails techniques',
 } as const;
+
+// --- Clientes, fiche et commande (lot U5, docs/ux-equipe.md §3.4 et §3.5) ---
+// Titres et phrases fixes ; les phrases composées (rythme, demandes, Futurlog) sont dans lib/fiche-cliente.ts.
+export const FICHE_CLIENTE = {
+  titreCarnet: 'Clientes',
+  titreRythme: 'Rythme d’achat',
+  titreAchats: 'Ce qu’elle achète',
+  titreDemandes: 'Ses demandes',
+  titreCommandes: 'Ses commandes',
+  titreCommande: 'La commande',
+  titreExpedition: 'Expédition',
+  titreDemandesLiees: 'Demandes liées',
+  professionnelle: 'Professionnelle',
+  ouvrirShopify: 'Ouvrir dans Shopify',
+  rachatTousLes: 'Elle rachète environ tous les',
+  rachatChaqueJour: 'Elle rachète presque chaque jour.',
+  auraitDu: 'Elle aurait dû recommander vers le',
+  attendue: 'Prochaine commande attendue vers le',
+  unSeulAchat: 'Une seule commande : pas encore de rythme d’achat.',
+  aucunAchat: 'Aucune commande pour l’instant.',
+  aujourdhui: 'aujourd’hui',
+  aucuneDemande: 'Aucune demande depuis que je lis vos e-mails.',
+  aucuneDemandeLiee: 'Aucune demande ne cite cette commande.',
+  aucunProduit: 'Aucun produit lu sur ses commandes.',
+  futurlogVerifie: 'Futurlog vérifié',
+  retourEnCours: 'retour en cours',
+  retourTermine: 'retour terminé',
+  retourRefuse: 'retour refusé',
+  retourAnnule: 'retour annulé',
+  remboursee: 'remboursée',
+  annulee: 'annulée',
+  transporteurPasEncore: 'pas encore remise au transporteur',
+  transporteurInconnu: 'transporteur pas encore connu',
+  futurlogFenetre: 'Futurlog ne suit que les commandes des 60 derniers jours.',
+  futurlogTropAncienne: 'Commande de plus de 60 jours : Futurlog ne la suit plus.',
+  futurlogAnnulee: 'Commande annulée : rien à expédier.',
+  sansRythme: 'Ses commandes sont trop rapprochées pour en tirer un rythme.',
+  selonCompte: 'selon son compte Shopify',
+  nonCherchee: 'Cliente',
+  nonChercheePhrase: 'Aucune commande citée dans ses messages : je ne peux pas la retrouver dans Shopify.',
+  sansNom: 'Cliente sans nom',
+  nonRetrouvee: 'Cliente non retrouvée dans Shopify',
+  nonRetrouveePhrase: 'Aucune commande citée dans ses messages n’est à son adresse dans Shopify.',
+  sansComptePhrase: 'Elle a commandé sans créer de compte : je n’ai que ses demandes.',
+  aucuneCliente: 'Aucune cliente dans ce groupe avec ce filtre.',
+  derniereCommande: 'Dernière commande',
+  toutes: 'toutes',
+  filtrer: 'Filtrer',
+  pageSuivante: 'Page suivante',
+  premierePage: 'Première page',
+  commandesPlusAnciennes: 'Seules ses commandes les plus récentes sont lues.',
+  commandesExactes: (n: number) => (n === 1 ? 'Seulement celles qui ont commandé une seule fois.' : `Seulement celles qui ont commandé ${n} fois.`),
+  retirerFiltre: 'Retirer',
+} as const;
+
+// --- Lot U3 : écran Aujourd'hui (clés ajoutées en fin de fichier ; phrases composées : lib/aujourdhui.ts, testées par lib/aujourdhui.spec.ts) ---
+export const AUJOURDHUI = {
+  bonjour: 'Bonjour',
+  titreAVous: 'À vous de répondre',
+  voirToutes: (n: number) => `Voir les ${n}`,
+  // Lien d'une ligne : le bouton garde son nom, la cliente est lue par le lecteur d'écran seulement (« Lire et répondre à Camille Exemple »).
+  // Nom inconnu (null : indisponible, sans compte, pas encore lu) : « à cette demande », jamais « à Nom indisponible ».
+  aCliente: (nom: string | null) => (nom === null ? ' à cette demande' : ` à ${nom}`),
+  pourCliente: (nom: string | null) => (nom === null ? ' pour cette demande' : ` pour ${nom}`),
+  // Le dernier message envoyé de la conversation vient de l'équipe, après la demande : il reste à dire « C'est réglé ».
+  reponduDansGmail: 'Vous avez répondu dans Gmail',
+  // Demandes en attente sans page (conversation rattachée à aucune demande) : l'équipe n'a aucun geste possible, elles sont dites, pas nommées.
+  // `seule` : aucune demande nommée au-dessus (ni « autre » ni « aussi »).
+  sansPage: (n: number, seule: boolean) => {
+    if (seule) return n === 1 ? 'Une demande attend Simon\u202f: il doit la régler lui-même.' : `${n} demandes attendent Simon\u202f: il doit les régler lui-même.`;
+    return n === 1 ? 'Une autre demande attend aussi\u202f: Simon doit la régler lui-même.' : `${n} autres demandes attendent aussi\u202f: Simon doit les régler lui-même.`;
+  },
+  etAutres: (n: number) => `et ${n} autre${n > 1 ? 's' : ''}`,
+  depuis24h: 'Depuis 24\u00a0h',
+  aucunEmail: 'Depuis 24\u00a0h, je n’ai reçu aucun e-mail.',
+  repondueSeuleAucune: 'Je n’ai encore répondu seule à aucune cliente.',
+  aLInstant: 'à l’instant',
+  hier: 'hier',
+  ilYa: (duree: string) => `il y a ${duree}`,
+  ventes: 'Ventes des 30 derniers jours',
+  ventesPlus: (ecart: string) => `${ecart} de plus que les 30\u00a0jours d’avant`,
+  ventesMoins: (ecart: string) => `${ecart} de moins que les 30\u00a0jours d’avant`,
+  ventesAutant: 'Autant que les 30\u00a0jours d’avant',
+  colisAucun: (enRoute: number, seuil: number) => `Aucun colis immobile depuis ${seuil}\u00a0jours, sur ${enRoute} en chemin`,
+  colisVerifie: (quand: string) => `Futurlog vérifié ${quand}`,
+  lesVoir: 'Les voir',
+  reperes: 'Ventes et colis',
+  journee: 'Ma journée',
+} as const;
+
+// --- Lot U6 : Mes chiffres (§3.6) et E-mails clientes (§3.7) ---
+// Phrases fixes des deux écrans ; les phrases à nombres sont composées par lib/business.ts (fonctions testées, mêmes règles).
+
+// Suite du nom d'un groupe filtré par sa dernière commande (« Pros sans commande depuis 90 jours »).
+export const DERNIERE_COMMANDE_GROUPE: Record<string, string> = {
+  moins_30j: 'qui ont commandé ces 30 derniers jours',
+  moins_90j: 'qui ont commandé ces 90 derniers jours',
+  moins_365j: 'qui ont commandé ces 12 derniers mois',
+  plus_90j: 'sans commande depuis 90 jours',
+  plus_180j: 'sans commande depuis 6 mois',
+  plus_365j: 'sans commande depuis un an',
+};
+
+// Groupe restreint à une seule commande (« Nouvelles sans 2e achat ») : suite du nom, et ce que la définition ajoute.
+export const GROUPE_UNE_COMMANDE = { nom: 'sans 2e achat', definition: 'une seule commande' } as const;
+
+export const CHIFFRES_EQUIPE = {
+  titre: 'Mes chiffres',
+  periode: '30 derniers jours',
+  ventes: 'Ventes',
+  commandes: 'Commandes',
+  panier: 'Panier moyen',
+  demandes: 'Demandes SAV',
+  quiRelancer: 'Qui relancer',
+  quiRelancerPhrase: 'Les groupes à qui un e-mail peut redonner envie de commander.',
+  voir: 'Voir',
+  pourquoi: 'Pourquoi elles écrivent',
+  pourquoiVide: 'Aucune demande ces 30 derniers jours.',
+  monte: 'Ce qui monte',
+  baisse: 'Ce qui baisse',
+  monteBaisse: 'Ce qui monte, ce qui baisse',
+  monteBaissePhrase: 'Unités vendues ces 30 jours, contre les 30 jours d’avant.',
+  rienNeMonte: 'Aucun produit ne se vend mieux que pendant les 30 jours d’avant.',
+  rienNeBaisse: 'Aucun produit ne se vend moins bien que pendant les 30 jours d’avant.',
+  lignesTronquees: 'Certaines grandes commandes ne sont lues qu’en partie : ces quantités sont un minimum.',
+  partiel: 'calcul partiel',
+  sansComparaison: 'pas de comparaison possible',
+  demandesIllisibles: 'Je n’arrive pas à lire les demandes. Réessayez dans une minute.',
+  administration: 'Détails de la boutique',
+} as const;
+
+export const EMAILS_EQUIPE = {
+  titre: 'E-mails clientes',
+  phrase: 'Je choisis le groupe et je compte les clientes. Shopify Email envoie, et gère les désinscriptions.',
+  etapeGroupe: 'Le groupe',
+  etapeQui: 'Qui le recevra',
+  etapeShopify: 'Dans Shopify',
+  etapeResultat: 'Le résultat',
+  choisirGroupe: 'Choisir ce groupe',
+  groupe: 'Groupe',
+  optionVide: 'Choisir un groupe',
+  sansGroupe: 'Choisissez d’abord le groupe à qui écrire.',
+  groupeVide: 'Ce groupe est vide aujourd’hui : il n’y a personne à qui écrire.',
+  prosVide: 'Aucune cliente n’a l’étiquette pro dans Shopify. Dites à Simon quelle étiquette vous utilisez.',
+  groupeHorsListe: 'Ce groupe n’est pas dans la liste. Choisissez-en un ci-dessus.',
+  ouvrirShopifyEmail: 'Ouvrir Shopify Email',
+  groupeAbsentShopify: 'S’il n’apparaît pas dans la liste, Simon le crée dans Shopify : une fois suffit.',
+  adresseAbsente: 'L’adresse de votre boutique Shopify n’est pas encore réglée. Prévenez Simon.',
+  personneNAccepte: 'Personne dans ce groupe n’accepte les e-mails : Shopify n’enverrait rien.',
+  resultatShopify: 'Shopify Email compte lui-même les commandes passées après votre e-mail. Ouvrez l’e-mail envoyé dans Shopify Email pour voir son rapport : les chiffres peuvent mettre 24 heures à arriver.',
+  voirRapports: 'Voir les rapports dans Shopify Email',
+  rienNePart: 'Rien ne part d’ici : l’envoi se fait dans Shopify Email.',
+  rienTantQueVide: 'Rien à faire ici tant que le groupe est vide.',
+  apercuQui: 'Je compte celles qui acceptent les e-mails.',
+  apercuShopify: 'Vous écrivez et envoyez l’e-mail dans Shopify Email.',
+  apercuResultat: 'Shopify Email compte les commandes passées après votre e-mail.',
+  nouvelOnglet: '(s’ouvre dans un nouvel onglet)',
+} as const;
