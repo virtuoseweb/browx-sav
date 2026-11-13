@@ -55,7 +55,6 @@ export const COQUILLE = 'coquille';
 // La coquille (U1) est sortie de la liste : menu, barre du haut, phrase d'état et recherche sont jugés.
 export const EN_ATTENTE: readonly string[] = [
   '/', // U3
-  '/dossiers', '/dossiers/[id]', // U4
   '/clients', '/clients/shopify/[id]', '/clients/[empreinte]', '/commandes/[numero]', // U5
   '/business', '/emails', // U6
   '/modeles', '/modeles/[code]', '/reglages', // U7

@@ -5,7 +5,8 @@
 // l'hydratation, dans sa propre colonne, sans déplacer la conversation. Une fois ouvert ou fermé à la main, il garde ce choix.
 // TexteMessage : corps d'un message ; replié, un aperçu sans lignes vides ni formule d'appel (lib/conversation.ts), quatre lignes puis
 // « Lire tout » ; déplié, le texte entier tel qu'écrit.
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { apercuMessage, estLong } from '../lib/conversation.ts';
 
@@ -42,5 +43,72 @@ export function TexteMessage({ texte, id }: { texte: string; id: string }) {
         </button>
       )}
     </>
+  );
+}
+
+// --- Lot U4 : page d'une demande vue par l'équipe ---
+
+// Notification (docs/design.md §7) : en bas à droite, niveau 4. Une information se ferme seule après 5 s ; une erreur, ou une notification qui porte
+// un geste (« Annuler »), reste jusqu'à « Fermer ». Fermée, elle retire ses paramètres de l'adresse : un rechargement ne la remontre pas.
+// Placée tôt dans le DOM (après l'en-tête) : le geste est atteint au clavier avant le reste de la page.
+// Un geste de la page revient sur la même route (redirection d'une action serveur) : l'arbre est réconcilié, pas remonté. La notification est donc
+// clée sur les paramètres de l'adresse : un nouveau retour (même texte qu'avant) la remonte ouverte, avec son minuteur. Adresse sans paramètre
+// (fermée, ou retirée après 5 s) : rien, même si la page rendue avant porte encore le texte.
+const DUREE_NOTIFICATION_MS = 5_000;
+type ProprietesNotification = { texte: string; erreur?: boolean; action?: ReactNode; fermer: string };
+export function Notification(p: ProprietesNotification) {
+  const cle = useSearchParams().toString();
+  if (cle === '') return null;
+  return <NotificationOuverte key={cle} {...p} />;
+}
+function NotificationOuverte({ texte, erreur = false, action, fermer }: ProprietesNotification) {
+  const [ouverte, setOuverte] = useState(true);
+  const garder = erreur || action !== undefined;
+  useEffect(() => {
+    if (!ouverte) {
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+      return;
+    }
+    if (garder) return;
+    const t = window.setTimeout(() => setOuverte(false), DUREE_NOTIFICATION_MS);
+    return () => window.clearTimeout(t);
+  }, [ouverte, garder]);
+  if (!ouverte) return null;
+  return (
+    <div className={`notification${erreur ? ' notification-erreur' : ''}`} role={erreur ? 'alert' : 'status'} data-notification={erreur ? 'erreur' : 'info'}>
+      <p className="notification-texte">{texte}</p>
+      <div className="notification-gestes">
+        {action}
+        <button type="button" className="bouton bouton-secondaire" onClick={() => setOuverte(false)}>{fermer}</button>
+      </div>
+    </div>
+  );
+}
+
+// Champ de la réponse : le texte saisi n'est jamais envoyé ailleurs qu'au formulaire. Si l'envoi est refusé (la page revient avec `refus=`), le
+// texte tapé revient dans le champ au lieu d'être perdu : il est gardé le temps de l'aller-retour dans la session du navigateur (sessionStorage,
+// jamais en base ni dans l'adresse), puis effacé.
+export function ChampReponse({ cle, id, nom, etiquette, defaut, max, decrit }: {
+  cle: string; id: string; nom: string; etiquette: string; defaut: string; max: number; decrit?: string;
+}) {
+  const champ = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const zone = champ.current;
+    if (zone === null) return;
+    const refuse = new URLSearchParams(window.location.search).has('refus');
+    try {
+      const garde = window.sessionStorage.getItem(cle);
+      if (refuse && garde !== null) zone.value = garde;
+      window.sessionStorage.removeItem(cle);
+    } catch { /* stockage indisponible : rien à rendre */ }
+    const garder = () => { try { window.sessionStorage.setItem(cle, zone.value); } catch { /* stockage plein ou refusé */ } };
+    zone.form?.addEventListener('submit', garder);
+    return () => zone.form?.removeEventListener('submit', garder);
+  }, [cle]);
+  return (
+    <label className="champ-etiquete" htmlFor={id}>
+      <span className="dm-etiquette">{etiquette}</span>
+      <textarea ref={champ} id={id} name={nom} className="champ zone dm-zone" rows={8} maxLength={max} required defaultValue={defaut} aria-describedby={decrit} />
+    </label>
   );
 }

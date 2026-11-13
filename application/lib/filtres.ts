@@ -9,6 +9,7 @@ import { FLUX } from '../../store/db.ts';
 import { CLIENTS, PERIODES, debutDePeriode } from '../../store/tableau.ts';
 import type { Client, EtatExceptions, FiltresFile, Periode } from '../../store/tableau.ts';
 import { ISSUE_TRAITEMENT, REFUS_TRAITEMENT } from './libelles.ts';
+import { ISSUE_TRAITEMENT_EQUIPE, REFUS_TRAITEMENT_EQUIPE } from './vocabulaire-equipe.ts';
 import type { Famille } from './libelles.ts';
 
 export const LIBELLE_PERIODE: Record<Periode, string> = { jour: 'aujourd\'hui', '7j': '7 derniers jours', '30j': '30 derniers jours', tout: 'depuis le début' };
@@ -105,6 +106,23 @@ export function lireMessageTraitement(r: Recherche): { texte: string; famille: F
   for (const cle of ['traitee', 'rouverte', 'acquittee']) {
     const cles = `${cle}=${seule(r[cle])}`;
     if (Object.hasOwn(ISSUE_TRAITEMENT, cles)) return ISSUE_TRAITEMENT[cles]!;
+  }
+  return null;
+}
+
+// Lot U4 : le même message de traitement, dans les mots de l'équipe (lib/vocabulaire-equipe.ts : ISSUE_TRAITEMENT_EQUIPE, REFUS_TRAITEMENT_EQUIPE).
+// Mêmes listes fermées que lireMessageTraitement (qui reste celle de /exceptions et des alertes) ; un code réservé à l'administration (null) ou
+// inconnu n'affiche rien.
+export function lireMessageTraitementEquipe(r: Recherche): { texte: string; famille: Famille } | null {
+  const refus = seule(r.refus);
+  if (refus !== undefined && Object.hasOwn(REFUS_TRAITEMENT_EQUIPE, refus)) {
+    const texte = REFUS_TRAITEMENT_EQUIPE[refus as keyof typeof REFUS_TRAITEMENT_EQUIPE];
+    return texte === null ? null : { texte, famille: 'etat-echec' };
+  }
+  for (const cle of ['traitee', 'rouverte']) {
+    const cles = `${cle}=${seule(r[cle])}`;
+    const texte = Object.hasOwn(ISSUE_TRAITEMENT_EQUIPE, cles) ? ISSUE_TRAITEMENT_EQUIPE[cles] : null;
+    if (texte != null) return { texte, famille: ISSUE_TRAITEMENT[cles]!.famille };
   }
   return null;
 }

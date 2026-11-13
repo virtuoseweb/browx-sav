@@ -530,3 +530,116 @@ export const SOURCE_INDISPONIBLE_EQUIPE = {
 // Nom d'une cliente non retrouvé sans absence vérifiée : Shopify sans réponse, commande non lue ou d'une autre (lib/nom-affiche.ts). Ni
 // l'empreinte, ni « sans compte » supposé.
 export const NOM_INDISPONIBLE = 'Nom indisponible';
+
+// --- Lot U4 : Demandes et page d'une demande (docs/ux-equipe.md §3.2, §3.3), clés ajoutées en fin de fichier ---
+
+// Liste des demandes : contrôle segmenté (paramètre d'URL `vue`, défaut « a-vous » : ce qui attend une personne passe avant), filtre Sujet.
+export const DEMANDES = {
+  titre: 'Demandes',
+  ongletNavigateur: 'Demandes · SAV Brow.X',
+  vues: 'Afficher les demandes',
+  sujet: 'Sujet',
+  tousSujets: 'Tous les sujets',
+  afficher: 'Afficher',
+  legende: 'Demandes, les plus récentes d’abord',
+  chargement: 'Chargement des demandes',
+  vide: {
+    aVous: 'Aucune demande n’attend votre réponse.',
+    service: 'Aucune demande en cours chez le service.',
+    reglees: 'Aucune demande réglée pour l’instant.',
+  },
+  videSujet: 'Aucune demande sur ce sujet ici.',
+  pagePrecedente: 'Page précédente',
+  pageSuivante: 'Page suivante',
+  pagination: 'Pages de la liste',
+  page: (n: number) => `Page ${n}`,
+  nomEnCours: 'Recherche du nom',
+} as const;
+
+// Sujet d'une demande, sans sujet lu (aucune lecture de message) : le même mot que la liste fermée.
+export const SUJET_AUTRE = SUJETS.autre_sav;
+
+// « En bref » (§3.3) : une phrase tirée du sujet, jamais rédigée par l'IA. Sujet « Autre » : pas de phrase (rien d'inventé).
+export const EN_BREF: Record<string, string> = {
+  suivi_colis: 'Elle demande où est son colis.',
+  livre_non_recu: 'Son colis est indiqué livré, mais elle ne l’a pas reçu.',
+  retractation: 'Elle veut renvoyer sa commande.',
+  erreur_preparation: 'Elle a reçu un produit qui n’est pas le bon.',
+  produit_defectueux: 'Elle signale un produit abîmé ou qui ne marche pas.',
+  annulation: 'Elle veut annuler sa commande.',
+  modification: 'Elle veut modifier sa commande.',
+  facture: 'Elle demande une facture.',
+  point_relais: 'Elle a une question sur son point relais.',
+  suivi_retour: 'Elle demande où en est son retour.',
+  question_avant_achat: 'Elle pose une question avant d’acheter.',
+};
+
+// Page d'une demande.
+export const DEMANDE = {
+  ongletNavigateur: (sujet: string) => `Demande, ${sujet} · SAV Brow.X`,
+  ici: 'Vous êtes ici',
+  titreSansNom: (sujet: string) => `Demande, ${sujet}`,
+  enBref: 'En bref',
+  // « Je » : l'équipier dit pourquoi il passe la main (raison tirée du motif, §4).
+  laissee: (raison: string) => `Je vous la laisse : ${raison}.`,
+  aEcrit: (quand: string) => `Elle a écrit ${quand}.`,
+  commandes: (n: number) => (n === 1 ? 'C’est sa première commande chez Brow.X.' : `Elle a passé ${n} commandes chez Brow.X.`),
+  // Conversation : messages de la cliente et nos réponses, du plus ancien au plus récent.
+  conversation: 'La conversation',
+  nous: 'Brow.X',
+  cliente: 'La cliente',
+  parService: 'réponse du service',
+  parVous: 'réponse de l’équipe',
+  dansGmail: 'écrite dans Gmail',
+  pieceJointe: 'Pièce jointe',
+  texteNonLu: (quand: string) => `Message reçu ${quand}. Gmail ne l’a pas encore donné à lire.`,
+  conversationVide: 'Aucun message pour l’instant.',
+  conversationsNonLues: (n: number) => `${n} autre${n > 1 ? 's' : ''} conversation${n > 1 ? 's' : ''} non affichée${n > 1 ? 's' : ''}.`,
+  // Ce que j'ai vérifié : seulement les faits qui ont une source.
+  verifie: 'Ce que j’ai vérifié',
+  commande: (numero: string, jour: string, etat: string) => `Commande ${numero} du ${jour}, ${etat}`,
+  commandeSansEtat: (numero: string, jour: string) => `Commande ${numero} du ${jour}`,
+  annulee: 'annulée',
+  commandeAutreAdresse: (numero: string) => `La commande ${numero} n’est pas à son adresse e-mail`,
+  commandeIntrouvable: (numero: string) => `Commande ${numero} introuvable dans Shopify`,
+  remise: (transporteur: string, jour: string) => `Remise à ${transporteur} le ${jour}`,
+  remiseSansNom: (jour: string) => `Remise au transporteur le ${jour}`,
+  immobile: (jours: number) => `Pas de mouvement depuis ${jours} jours`,
+  mouvement: (jours: number) => (jours === 0 ? 'Dernier mouvement aujourd’hui' : `Dernier mouvement il y a ${jours} jour${jours > 1 ? 's' : ''}`),
+  ticket: (etat: string, jour: string) => `${etat} le ${jour}`,
+  futurlogVu: (quand: string) => `Futurlog vérifié ${quand}`,
+  sourceShopify: 'Shopify, lu à l’instant',
+  sourceFuturlog: 'Futurlog',
+  sourceService: 'Service',
+  sansCommande: 'Elle n’a cité aucune commande : rien à vérifier pour l’instant.',
+  // Ce que le service a fait.
+  fait: PHRASES.decisionDuService,
+  lu: 'Message lu et trié',
+  laisseePourVous: 'Laissée pour vous',
+  laisseePourVousRaison: (raison: string) => `Laissée pour vous : ${raison}`,
+  reponseEquipe: (etat: string) => `Réponse de l’équipe : ${etat}`,
+  marqueeReglee: 'Marquée réglée',
+  rienFait: 'Rien pour l’instant.',
+  // Répondre.
+  repondre: 'Répondre',
+  champ: 'Votre réponse',
+  signature: 'Votre signature est déjà écrite en bas du message.',
+  departImmediat: 'Elle part dans quelques minutes. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
+  departTournee: `${PHRASES.tournee} Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.`,
+  repondreA: 'Répondre à',
+  sonMessage: (quand: string) => `Son message ${quand}`,
+  enAttente: 'Votre réponse part dans quelques minutes.',
+  enAttenteTournee: 'Votre réponse partira avec la tournée de 11 h ou de 16 h.',
+  incertain: `${PHRASES.envoiNonConfirme}. Prévenez Simon avant de répondre de nouveau.`,
+  reglagesIllisibles: 'Je n’arrive pas à lire les réglages. Par prudence, rien ne part.',
+  // Prise de main (§3.3, secondaires).
+  vousVousEnOccupez: 'Vous vous en occupez : je n’écris plus à cette cliente.',
+  // Notifications (une action garde son nom du bouton à la notification).
+  envoiEnCours: 'Envoi en cours, il part dans quelques minutes.',
+  envoiEnCoursTournee: `Envoi en cours. ${PHRASES.tournee}`,
+  envoiAnnule: 'Envoi annulé.',
+  fermer: 'Fermer',
+  notification: 'Notification',
+  // Administration seulement (rendu côté serveur pour elle seule).
+  detailsTechniques: 'Détails techniques',
+} as const;

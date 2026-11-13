@@ -173,3 +173,24 @@ describe('aperçu d\'un message', () => {
     assert.equal(estLong('a\nb\nc\nd\ne'), true);
   });
 });
+
+// Lot U4 : la conversation de l'équipe, sans décision ni identifiant.
+import { messagesEquipe } from './conversation.ts';
+describe('messagesEquipe (lot U4)', () => {
+  const manuelEnvoye = (id: number, h: number): ElementChronologie => ({ ...(manuel(id, h, 'envoye') as Extract<ElementChronologie, { genre: 'envoi_manuel' }>) });
+  it('cliente et nous, dans l\'ordre du temps ; un brouillon n\'est pas un message', () => {
+    const r = messagesEquipe([], [msg('m2', 10), msg('m1', 8), msg('b1', 9, BOITE, 0, true)], BOITE);
+    assert.deepEqual(r.map((x) => x.message.id), ['m1', 'm2']);
+    assert.ok(r.every((x) => x.auteur.de === 'cliente'));
+  });
+  it('notre message est rattaché à l\'envoi du service, à celui de l\'équipe, sinon écrit dans Gmail ; un envoi ne sert qu\'une fois', () => {
+    const chrono = [dec(1, 8, 'm1'), envoi(2, 9, 1), manuelEnvoye(3, 12)];
+    const r = messagesEquipe(chrono, [msg('m1', 8), msg('n1', 9, BOITE, 20), msg('n2', 12, BOITE, 5), msg('n3', 12, BOITE, 30)], BOITE);
+    assert.deepEqual(r.map((x) => [x.message.id, x.auteur.de === 'nous' ? x.auteur.par : 'cliente']), [['m1', 'cliente'], ['n1', 'service'], ['n2', 'equipe'], ['n3', 'gmail']]);
+  });
+  it('un envoi non parti (planifié, annulé) ou d\'un autre fil ne rattache rien', () => {
+    const autre = { ...(envoi(2, 9, 1) as Extract<ElementChronologie, { genre: 'envoi' }>), filId: 'f2' };
+    const r = messagesEquipe([envoi(1, 9, 1, 'planifie'), autre], [msg('n1', 9, BOITE)], BOITE);
+    assert.deepEqual(r.map((x) => x.auteur), [{ de: 'nous', par: 'gmail' }]);
+  });
+});

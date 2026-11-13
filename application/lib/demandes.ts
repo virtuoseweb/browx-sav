@@ -1,0 +1,277 @@
+// Demandes de l'équipe (lot U4, docs/ux-equipe.md §3.2 et §3.3) : fonctions pures, sans base ni réseau, testées par lib/demandes.spec.ts.
+// La liste et la page d'une demande lisent la base (lib/demandes-base.ts, la page) puis passent les valeurs lues ici : vue du contrôle
+// segmenté, sujet, nom court de la cliente, dates à l'heure de Paris, phrase « En bref », raison du passage de main. Les mots viennent de
+// lib/vocabulaire-equipe.ts ; une valeur absente ne produit pas de phrase (rien de supposé).
+import {
+  DEMANDE, EN_BREF, EXPEDITION_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
+  STATUT_BROUILLON_EQUIPE, STATUT_ENVOI_EQUIPE, STATUT_ENVOI_MANUEL_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, motifEquipe, transporteurEquipe,
+} from './vocabulaire-equipe.ts';
+import type { ExpeditionGardee } from '../../store/schema.ts';
+import type { ElementChronologie } from '../../store/vue-client.ts';
+import { lireMessageTraitementEquipe } from './filtres.ts';
+import { texteSurPourEquipe } from './mots-equipe.ts';
+import type { GroupeDemandes } from './vocabulaire-equipe.ts';
+
+type Recherche = Record<string, string | string[] | undefined>;
+const seule = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
+
+// --- Vue (contrôle segmenté) : `?vue=a-vous|service|reglees`, défaut « a-vous » ---
+
+export const VUES = ['a-vous', 'service', 'reglees'] as const;
+export type Vue = (typeof VUES)[number];
+export const GROUPE_DE_VUE: Record<Vue, GroupeDemandes> = { 'a-vous': 'aVous', service: 'service', reglees: 'reglees' };
+export const VUE_DE_GROUPE: Record<GroupeDemandes, Vue> = { aVous: 'a-vous', service: 'service', reglees: 'reglees' };
+export const VUE_PAR_DEFAUT: Vue = 'a-vous';
+export const libelleVue = (v: Vue): string => GROUPES_DEMANDES[GROUPE_DE_VUE[v]];
+
+export function lireVue(r: Recherche): Vue {
+  const v = seule(r.vue);
+  return (VUES as readonly string[]).includes(v ?? '') ? (v as Vue) : VUE_PAR_DEFAUT;
+}
+
+// --- Sujet : la liste fermée de l'en-tête (§ « Sujets ») ---
+
+// Clé de sujet : une intention (Intention), `question_avant_achat` (famille prospect) ou `autre`. Les intentions qui disent « Autre » (autre
+// SAV, hors périmètre sans accord, sans demande) se réunissent sous `autre` pour le filtre.
+export const SUJET_QUESTION = 'question_avant_achat';
+export const SUJET_AUTRE_CLE = 'autre';
+// Ordre du filtre : celui de la liste de l'en-tête.
+export const SUJETS_FILTRE: readonly string[] = [
+  'suivi_colis', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification', 'facture',
+  'point_relais', 'suivi_retour', SUJET_QUESTION, SUJET_AUTRE_CLE,
+];
+// Intentions rangées sous « Autre » (leur mot d'équipe est « Autre »).
+export const INTENTIONS_AUTRE: readonly string[] = Object.entries(SUJETS).filter(([, mot]) => mot === SUJET_AUTRE).map(([i]) => i);
+
+export function lireSujet(r: Recherche): string | null {
+  const s = seule(r.sujet);
+  return SUJETS_FILTRE.includes(s ?? '') ? s! : null;
+}
+
+export function libelleSujet(cle: string): string {
+  if (cle === SUJET_QUESTION) return SUJET_QUESTION_AVANT_ACHAT;
+  if (cle === SUJET_AUTRE_CLE) return SUJET_AUTRE;
+  return Object.hasOwn(SUJETS, cle) ? SUJETS[cle as keyof typeof SUJETS] : SUJET_AUTRE;
+}
+
+// Sujet lu d'une décision (intentions A et B), même règle que la colonne SQL de lib/demandes-base.ts (sujetEnBase) : hors périmètre des deux
+// lectures, ou de la seule présente, donne « Question avant achat » ; sinon l'intention A, à défaut B. Sans lecture : le sujet du flux du
+// dossier (FLUX_SUJET), sinon rien (« Autre »). Rend une clé (intention, `question_avant_achat`) ou null.
+export const FLUX_SUJET: Readonly<Record<string, string>> = { flux_1: 'suivi_colis', flux_2: 'retractation', flux_3: 'erreur_preparation', flux_4: 'livre_non_recu' };
+export function cleSujet(a: string | null, b: string | null, flux: string | null = null): string | null {
+  if ((a === 'hors_perimetre' && (b === null || b === 'hors_perimetre')) || (a === null && b === 'hors_perimetre')) return SUJET_QUESTION;
+  return a ?? b ?? (flux !== null && Object.hasOwn(FLUX_SUJET, flux) ? FLUX_SUJET[flux]! : null);
+}
+export const sujetAffiche = (cle: string | null): string => libelleSujet(cle ?? SUJET_AUTRE_CLE);
+// Clé du filtre d'une clé de sujet : « Autre » réunit les intentions sans sujet propre et l'absence de sujet.
+export const cleFiltre = (cle: string | null): string => (cle === null || INTENTIONS_AUTRE.includes(cle) || !SUJETS_FILTRE.includes(cle) ? SUJET_AUTRE_CLE : cle);
+// Sujet en minuscule initiale, dans un titre (« Camille E., suivi de colis »).
+export const sujetDansTitre = (sujet: string): string => sujet.charAt(0).toLocaleLowerCase('fr-FR') + sujet.slice(1);
+
+export function enBref(cle: string | null): string | null {
+  return cle !== null && Object.hasOwn(EN_BREF, cle) ? EN_BREF[cle]! : null;
+}
+
+// Raison du passage de main, en minuscule initiale (« Je vous la laisse : photos à regarder. ») : le mot d'équipe du motif ; rien pour un motif
+// inconnu ou générique (« Demande à lire » n'apprend rien de plus que la ligne elle-même).
+export function raisonLaissee(motif: string): string | null {
+  const m = motifEquipe(motif);
+  if (m === null || m === PHRASES.motifALire) return null;
+  return DEMANDE.laissee(m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1));
+}
+
+// --- Nom court : « Camille Exemple » → « Camille E. » ; un nom d'un seul mot reste entier ; une adresse n'est jamais un nom ---
+
+export function nomCourt(nom: string | null | undefined): string | null {
+  const t = (nom ?? '').trim().replace(/^["']|["']$/g, '').trim();
+  if (t === '' || t.includes('@')) return null;
+  const mots = t.split(/\s+/);
+  if (mots.length === 1) return mots[0]!;
+  // Un nom de salon ou d'institut (« Salon Lumière ») se lit mieux entier : plus de deux mots ou une majuscule de raison sociale, on garde.
+  if (/^(salon|institut|spa|studio|atelier|beauty|maison)$/i.test(mots[0]!)) return t;
+  const dernier = mots[mots.length - 1]!;
+  return `${mots[0]} ${dernier.charAt(0).toLocaleUpperCase('fr-FR')}.`;
+}
+
+// --- Dates, à l'heure de Paris ---
+
+const FUSEAU = 'Europe/Paris';
+const fmtCle = new Intl.DateTimeFormat('en-CA', { timeZone: FUSEAU, year: 'numeric', month: '2-digit', day: '2-digit' });
+const fmtHeure = new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, hour: '2-digit', minute: '2-digit' });
+const fmtJour = new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, day: 'numeric', month: 'long' });
+const fmtJourCourt = new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, day: 'numeric', month: 'short' });
+const fmtAnnee = new Intl.DateTimeFormat('fr-FR', { timeZone: FUSEAU, year: 'numeric' });
+
+function jourParis(d: Date): number {
+  const [a, m, j] = fmtCle.format(d).split('-').map(Number);
+  return Math.round(Date.UTC(a!, m! - 1, j!) / 86_400_000);
+}
+// « 18 h 12 », « 8 h 05 »
+export const heure = (d: Date): string => fmtHeure.format(d).replace(':', ' h ').replace(/^0(\d)/, '$1');
+// « 2 novembre » ; une autre année : « 2 novembre 2025 »
+export function jour(d: Date, maintenant: Date): string {
+  const j = fmtJour.format(d);
+  return fmtAnnee.format(d) === fmtAnnee.format(maintenant) ? j : `${j} ${fmtAnnee.format(d)}`;
+}
+// Date d'une source sans heure (« 2026-11-08 ») : le jour, sans passer par un fuseau. null pour une forme inconnue.
+export function jourIso(iso: string | null, maintenant: Date): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  if (m === null) return null;
+  return jour(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12)), maintenant);
+}
+
+// Phrase : « aujourd'hui à 8 h 05 », « hier à 18 h 12 », « le 10 novembre à 9 h 40 ».
+export function quand(d: Date, maintenant: Date): string {
+  const ecart = jourParis(maintenant) - jourParis(d);
+  if (ecart === 0) return `aujourd’hui à ${heure(d)}`;
+  if (ecart === 1) return `hier à ${heure(d)}`;
+  return `le ${jour(d, maintenant)} à ${heure(d)}`;
+}
+// Ligne de liste : « aujourd'hui, 8 h 05 », « hier, 18 h 12 », « 10 nov., 9 h 40 ».
+export function quandCourt(d: Date, maintenant: Date): string {
+  const ecart = jourParis(maintenant) - jourParis(d);
+  if (ecart === 0) return `aujourd’hui, ${heure(d)}`;
+  if (ecart === 1) return `hier, ${heure(d)}`;
+  const j = fmtJourCourt.format(d);
+  return fmtAnnee.format(d) === fmtAnnee.format(maintenant) ? `${j}, ${heure(d)}` : `${j} ${fmtAnnee.format(d)}`;
+}
+// « à l'instant », « il y a 25 min », « il y a 2 h », « il y a 3 jours »
+export function ilYa(d: Date, maintenant: Date): string {
+  const min = Math.max(0, Math.floor((maintenant.getTime() - d.getTime()) / 60_000));
+  if (min < 1) return 'à l’instant';
+  if (min < 60) return `il y a ${min} min`;
+  if (min < 48 * 60) return `il y a ${Math.floor(min / 60)} h`;
+  return `il y a ${Math.floor(min / 1440)} jours`;
+}
+// Jours calendaires entiers écoulés (0 le jour même).
+export const joursEcoules = (d: Date, maintenant: Date): number => Math.max(0, Math.floor((maintenant.getTime() - d.getTime()) / 86_400_000));
+
+// --- Refus et retours des gestes : codes de l'URL, listes fermées ---
+
+// `main_<code>` (commandes-main.ts) : le code du magasin sans son préfixe.
+export const codeRefus = (refus: string): string => refus.replace(/^main_/, '');
+
+// Refus d'un geste de la page (envoi, prise de main, réglé), dans les mots de l'équipe. `main_<code>` : prise de main seulement. Un code d'une autre
+// action (relance, levée : administration) ou inconnu donne la phrase générique ; toute phrase passe par la garde des mots interdits.
+const parmi = (table: Readonly<Record<string, string | null>>, code: string): string | null => (Object.hasOwn(table, code) ? table[code] ?? null : null);
+export function texteRefus(refus: string): string {
+  const texte = refus.startsWith('main_')
+    ? parmi(REFUS_MAIN, codeRefus(refus))
+    : parmi(REFUS_TRAITEMENT_EQUIPE, refus) ?? parmi(REFUS_MANUEL, refus) ?? parmi(REFUS_REGLAGE, refus);
+  return texteSurPourEquipe(texte ?? REFUS_INCONNU, REFUS_INCONNU);
+}
+
+// Notification de la page d'une demande après un geste (paramètres d'URL posés par les actions). Rien n'est affirmé sur la seule adresse : « Envoi
+// en cours » exige un envoi `planifie` relu en base (son id porte « Annuler », jamais un id de l'URL) ; « Vous avez la main » et « Le service peut
+// reprendre » exigent l'état relu. Un lien partagé ou un retour arrière ne remontre donc pas un faux succès.
+export interface FaitsNotification { planifie: number | null; mainPrise: boolean; mainRendue: boolean }
+export interface NotificationDemande { texte: string; erreur: boolean; annuler: number | null }
+export function notificationDemande(r: Recherche, f: FaitsNotification): NotificationDemande | null {
+  const sure = (texte: string, erreur = false, annuler: number | null = null): NotificationDemande => ({ texte: texteSurPourEquipe(texte, REFUS_INCONNU), erreur, annuler });
+  const refus = seule(r.refus);
+  if (refus !== undefined && refus !== '') return sure(texteRefus(refus), true);
+  const manuel = seule(r.manuel);
+  if (manuel === 'planifie' || manuel === 'attente_planifie') {
+    if (f.planifie === null) return null;
+    return sure(manuel === 'planifie' ? DEMANDE.envoiEnCours : DEMANDE.envoiEnCoursTournee, false, f.planifie);
+  }
+  if (manuel === 'annule') return sure(DEMANDE.envoiAnnule);
+  const main = seule(r.main);
+  if (main === 'prise' && f.mainPrise) return sure(PHRASES.mainPrise);
+  if (main === 'rendue' && f.mainRendue) return sure(PHRASES.mainRendue);
+  const traitement = lireMessageTraitementEquipe(r);
+  return traitement === null ? null : sure(traitement.texte, traitement.famille === 'etat-echec');
+}
+
+// --- « Ce que j'ai vérifié » (§3.3) : seulement les faits qui ont une source, commande par commande citée ---
+
+// Mêmes bornes que les colis immobiles de l'accueil (lib/lecture-directe.ts, colisImmobiles) : états en route 40, 55, 60 ; une observation que le
+// service n'a pas revue depuis 3 jours ne dit plus rien ; immobile à partir de 5 jours. Recopiées ici pour garder ce fichier sans base : la
+// concordance est vérifiée par lib/demandes.spec.ts.
+export const ETATS_EN_ROUTE_DEMANDE: readonly number[] = [40, 55, 60];
+export const FRAICHEUR_JOURS_DEMANDE = 3;
+export const SEUIL_IMMOBILE_DEMANDE = 5;
+
+export type SourceFait = 'shopify' | 'futurlog' | 'service';
+export interface Fait { texte: string; source: SourceFait; alerte?: boolean }
+export interface FaitsCommande { commande: string; faits: Fait[] }
+export interface EntreesVerifiees {
+  numeros: string[];
+  // null : Shopify non lu (indisponible, ou demande sans cliente identifiée) ; la page le dit à part.
+  shopify: { numero: string; commande: { creeeLe: string; annuleeLe: string | null; statutExpedition: string } | null; duClient: boolean }[] | null;
+  futurlog: { commande: string; expeditions: ExpeditionGardee[]; vuLe: Date }[];
+  observations: { commande: string; etat: number; etatDepuis: Date; derniereVue: Date }[];
+  tickets: { commande: string; statut: string; le: Date }[];
+}
+
+export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsCommande[] {
+  return e.numeros.map((numero) => {
+    const faits: Fait[] = [];
+    const fiche = e.shopify?.find((f) => f.numero === numero);
+    if (fiche !== undefined) {
+      if (fiche.commande === null) return { commande: numero, faits: [{ texte: DEMANDE.commandeIntrouvable(numero), source: 'shopify' as const, alerte: true }] };
+      // La commande d'une autre adresse : rien d'autre n'en est dit (ce n'est pas la sienne).
+      if (!fiche.duClient) return { commande: numero, faits: [{ texte: DEMANDE.commandeAutreAdresse(numero), source: 'shopify' as const, alerte: true }] };
+      const c = fiche.commande;
+      const le = jourIso(c.creeeLe, maintenant);
+      const etat = c.annuleeLe !== null ? DEMANDE.annulee : Object.hasOwn(EXPEDITION_EQUIPE, c.statutExpedition) ? EXPEDITION_EQUIPE[c.statutExpedition]! : null;
+      if (le !== null) faits.push({ texte: etat === null ? DEMANDE.commandeSansEtat(numero, le) : DEMANDE.commande(numero, le, etat), source: 'shopify' });
+    }
+    const f = e.futurlog.find((x) => x.commande === numero);
+    const dates: number[] = [];
+    if (f !== undefined) {
+      const vues = new Set<string>();
+      for (const c of f.expeditions.flatMap((x) => x.colis)) {
+        const j = jourIso(c.dateExpedition, maintenant);
+        if (j === null) continue;
+        dates.push(Date.parse(c.dateExpedition!));
+        const nom = transporteurEquipe(c.transporteur);
+        const texte = nom === TRANSPORTEUR_INCONNU ? DEMANDE.remiseSansNom(j) : DEMANDE.remise(nom, j);
+        if (!vues.has(texte)) { vues.add(texte); faits.push({ texte, source: 'futurlog' }); }
+      }
+    }
+    const o = e.observations.find((x) => x.commande === numero);
+    if (o !== undefined && ETATS_EN_ROUTE_DEMANDE.includes(o.etat) && o.derniereVue.getTime() >= maintenant.getTime() - FRAICHEUR_JOURS_DEMANDE * 86_400_000) {
+      const valides = dates.filter((t) => !Number.isNaN(t));
+      const depuis = o.etat === 40 && valides.length > 0 ? new Date(Math.max(...valides)) : o.etatDepuis;
+      const j = joursEcoules(depuis, maintenant);
+      faits.push(j >= SEUIL_IMMOBILE_DEMANDE ? { texte: DEMANDE.immobile(j), source: 'futurlog', alerte: true } : { texte: DEMANDE.mouvement(j), source: 'futurlog' });
+    }
+    for (const t of e.tickets.filter((x) => x.commande === numero).sort((a, b) => a.le.getTime() - b.le.getTime())) {
+      const etat = Object.hasOwn(STATUT_TICKET_EQUIPE, t.statut) ? STATUT_TICKET_EQUIPE[t.statut as keyof typeof STATUT_TICKET_EQUIPE] : null;
+      if (etat !== null) faits.push({ texte: DEMANDE.ticket(etat, jour(t.le, maintenant)), source: 'service', alerte: t.statut === 'echec' || t.statut === 'ambigu' });
+    }
+    faits.push(f === undefined ? { texte: PHRASES.futurlogAbsent, source: 'futurlog' } : { texte: DEMANDE.futurlogVu(ilYa(f.vuLe, maintenant)), source: 'futurlog' });
+    return { commande: numero, faits };
+  });
+}
+
+// --- « Ce que le service a fait » : la chronologie en mots, du plus ancien au plus récent ---
+// Lecture et tri du message, demande laissée à l'équipe (avec sa raison quand le motif en a une), réponses, brouillons d'essai, réponses de l'équipe,
+// marque « C'est réglé ». Les réclamations Futurlog sont dans « Ce que j'ai vérifié » ; alertes et opérations groupées restent à l'administration.
+export interface ActionService { texte: string; le: Date; alerte: boolean }
+export function actionsDuService(chronologie: ElementChronologie[], marques: { le: Date }[]): ActionService[] {
+  const mot = <T extends string>(table: Record<T, string>, statut: string): string | null => (Object.hasOwn(table, statut) ? table[statut as T] : null);
+  const actions: ActionService[] = [];
+  for (const e of chronologie) {
+    let texte: string | null = null;
+    let alerte = false;
+    if (e.genre === 'decision') {
+      if (e.routeAujourdhui === 'exception') {
+        const m = motifEquipe(e.motif);
+        texte = m === null || m === PHRASES.motifALire ? DEMANDE.laisseePourVous : DEMANDE.laisseePourVousRaison(m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1));
+      } else texte = DEMANDE.lu;
+    } else if (e.genre === 'envoi') {
+      texte = mot(STATUT_ENVOI_EQUIPE, e.statut);
+      alerte = e.statut === 'ambigu' || e.statut === 'echec';
+    } else if (e.genre === 'brouillon') texte = mot(STATUT_BROUILLON_EQUIPE, e.statut);
+    else if (e.genre === 'envoi_manuel') {
+      const etat = mot(STATUT_ENVOI_MANUEL_EQUIPE, e.statut);
+      texte = etat === null ? null : DEMANDE.reponseEquipe(etat.charAt(0).toLocaleLowerCase('fr-FR') + etat.slice(1));
+      alerte = e.statut === 'ambigu' || e.statut === 'echec';
+    }
+    if (texte !== null) actions.push({ texte, le: e.le, alerte });
+  }
+  for (const m of marques) actions.push({ texte: DEMANDE.marqueeReglee, le: m.le, alerte: false });
+  return actions.sort((a, b) => a.le.getTime() - b.le.getTime());
+}

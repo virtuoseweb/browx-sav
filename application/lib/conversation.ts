@@ -161,3 +161,28 @@ export const estLong = (texte: string): boolean => {
   const a = apercuMessage(texte);
   return a.length > 240 || a.split('\n').length > 4;
 };
+
+// --- Lot U4 : la conversation vue par l'équipe (docs/ux-equipe.md §3.3) ---
+// Messages de la cliente et nos réponses, du plus ancien au plus récent, sans décision, classification ni identifiant. Un brouillon n'est pas
+// un message (il n'est pas parti) ; notre message est rattaché, par la même règle que `conversation`, à l'envoi du service (`envoi`) ou de
+// l'équipe (`envoi_manuel`) le plus proche sur le même fil ; sans envoi, il a été écrit dans Gmail. Chaque message lu apparaît une fois.
+export type AuteurMessage = { de: 'cliente' } | { de: 'nous'; par: 'service' | 'equipe' | 'gmail' };
+export interface MessageDeLaConversation<M> { message: M; auteur: AuteurMessage }
+
+export function messagesEquipe<M extends MessageLu>(chronologie: ElementChronologie[], messages: M[], boite: string | null): MessageDeLaConversation<M>[] {
+  const envoyes = chronologie.filter((e): e is Extract<HorsTour, { genre: 'envoi' | 'envoi_manuel' }> =>
+    (e.genre === 'envoi' || e.genre === 'envoi_manuel') && e.statut === 'envoye');
+  const pris = new Set<string>();
+  return [...messages].filter((m) => !m.brouillon).sort((a, b) => a.date - b.date).map((m) => {
+    const nous = boite !== null && m.adresse.toLowerCase() === boite;
+    if (!nous) return { message: m, auteur: { de: 'cliente' } };
+    let choisi: (typeof envoyes)[number] | null = null;
+    for (const e of envoyes) {
+      const ecart = Math.abs(e.le.getTime() - m.date);
+      if (e.filId !== m.filId || pris.has(cle(e)) || ecart > FENETRE_RATTACHEMENT_MS) continue;
+      if (choisi === null || ecart < Math.abs(choisi.le.getTime() - m.date)) choisi = e;
+    }
+    if (choisi !== null) pris.add(cle(choisi));
+    return { message: m, auteur: { de: 'nous', par: choisi === null ? 'gmail' : choisi.genre === 'envoi' ? 'service' : 'equipe' } };
+  });
+}

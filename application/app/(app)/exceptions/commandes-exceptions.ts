@@ -10,6 +10,8 @@ import { base } from '../../../lib/base.ts';
 import { lireId, lireParametresFile } from '../../../lib/filtres.ts';
 import { RefusTraitement, marquerTraitee, rouvrirException } from '../../../../store/traitement.ts';
 
+const DECISIONS_MAX = 50; // décisions d'une même demande postées d'un geste
+
 async function membre(): Promise<string> {
   const session = await auth();
   const adresse = session?.user?.email ?? '';
@@ -31,14 +33,17 @@ function retour(f: FormData, message: string): string {
   return `/exceptions?periode=${periode}${etat}&${message}`;
 }
 
+// Lot U4 : la page d'une demande pose TOUTES ses décisions en attente (champ `decision` répété) : « C'est réglé » règle la demande, pas une seule de
+// ses décisions. Chaque id est validé ; un id invalide refuse tout, avant toute écriture. L'issue rendue est « fait » dès qu'une décision a changé.
 async function geste(f: FormData, agir: typeof marquerTraitee, cle: 'traitee' | 'rouverte'): Promise<void> {
   const auteur = await membre();
-  const decisionId = lireId(champ(f, 'decision'));
+  const ids = f.getAll('decision').map((v) => lireId(typeof v === 'string' ? v : undefined));
   let cible: string;
-  if (decisionId === null) cible = retour(f, 'refus=id_invalide');
+  if (ids.length === 0 || ids.length > DECISIONS_MAX || ids.some((id) => id === null)) cible = retour(f, 'refus=id_invalide');
   else {
     try {
-      const issue = await agir(base().db, { auteur, decisionId });
+      let issue: Awaited<ReturnType<typeof agir>> = 'inchange';
+      for (const decisionId of ids as number[]) if ((await agir(base().db, { auteur, decisionId })) === 'fait') issue = 'fait';
       revalidatePath('/', 'layout'); // la pastille du menu et les cartes se relisent (le layout ne se rend pas de nouveau à la redirection)
       cible = retour(f, `${cle}=${issue}`);
     } catch (e) {

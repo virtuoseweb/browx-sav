@@ -1,0 +1,135 @@
+/* Demandes et page d'une demande (lot U4, docs/ux-equipe.md §3.2, §3.3 ; docs/design.md). Jetons de globals.css seulement : espacements
+   --e-*, rayons --r-*, ombres --o-*, couleurs nommées. Préfixe dm- ; la notification (§7, niveau 4) est propre à ce lot. */
+
+/* --- Page d'une demande --- */
+.dm { display: grid; gap: var(--e-6); min-width: 0; }
+.dm-entete { display: grid; gap: var(--e-3); }
+.dm-entete .ariane { margin-bottom: calc(-1 * var(--e-1)); }
+.dm-titre-bloc { display: grid; gap: var(--e-1); min-width: 0; }
+.dm-titre { overflow-wrap: anywhere; }
+.dm-phrase { margin: 0; min-height: 20px; }
+.dm-squelette-phrase { display: inline-block; width: 280px; max-width: 100%; height: 14px; border-radius: var(--r-xs); vertical-align: middle; }
+.dm-entete-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.dm-entete-gestes .marqueur { margin-right: var(--e-2); }
+.dm-main { color: var(--body); }
+
+.dm-colonnes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e-6); align-items: start; }
+.dm-principal { display: grid; gap: var(--e-8); min-width: 0; align-content: start; }
+.dm-cote { display: grid; gap: var(--e-4); min-width: 0; align-content: start; }
+@media (min-width: 1200px) {
+  .dm-colonnes { grid-template-columns: minmax(0, 1fr) 340px; gap: var(--e-8); }
+  .dm-cote { position: sticky; top: calc(var(--hauteur-barre) + var(--e-4)); }
+}
+
+/* Étiquette d'un champ ou d'un court bloc : 13 px, graisse 500, corps (pas de capitales, pas de mono : ce n'est pas un identifiant). */
+.dm-etiquette { margin: 0; font-size: 13px; line-height: 20px; font-weight: 500; letter-spacing: -0.13px; color: var(--body); }
+
+/* En bref : une phrase, sur un fond doux, filet d'encre à gauche (une ombre intérieure : un bord ne rogne pas le rayon). */
+.dm-bref {
+  display: grid; gap: var(--e-1); padding: var(--e-3) var(--e-4); border-radius: var(--r-md); background: var(--canvas);
+  box-shadow: var(--o-1), inset 2px 0 0 var(--ink);
+}
+.dm-bref p { font-size: 16px; line-height: 24px; letter-spacing: -0.32px; }
+.dm-bref .secondaire { font-size: 14px; line-height: 20px; letter-spacing: -0.28px; }
+
+/* La conversation : la cliente en carte blanche, nos réponses en retrait, sur fond doux. */
+.dm-messages { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); }
+.dm-message { display: grid; gap: var(--e-2); padding: var(--e-4); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); min-width: 0; }
+.dm-message[data-auteur='nous'] { background: var(--canvas-soft-2); box-shadow: none; margin-left: var(--e-8); }
+.dm-message-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-2); }
+.dm-message-heure { margin-left: auto; font-variant-numeric: tabular-nums; }
+.dm-sans-corps { margin: 0; }
+.dm-squelette-message { height: 96px; }
+.dm-squelette-court { height: 64px; margin-left: var(--e-8); }
+@media (max-width: 600px) {
+  .dm-message[data-auteur='nous'], .dm-squelette-court { margin-left: var(--e-4); }
+  .dm-message-heure { margin-left: 0; flex-basis: 100%; }
+}
+
+/* Répondre : le champ dans une carte, « Envoyer » seul à l'encre, la raison d'un bouton grisé écrite dessous. */
+.dm-repondre { gap: var(--e-4); }
+.dm-formulaire { padding: var(--e-4); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-2); gap: var(--e-4); }
+.dm-zone { min-height: 176px; font-size: 14px; line-height: 22px; }
+.dm-envoyer { display: grid; gap: var(--e-2); justify-items: start; }
+.dm-envoyer .bouton { min-width: 112px; }
+.dm-raison { color: var(--warning-deep); }
+.dm-attente {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-3); padding: var(--e-3) var(--e-4);
+  border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1), inset 2px 0 0 var(--link);
+}
+.dm-attente p { margin: 0; }
+
+/* Colonne de droite : un fait par ligne, sa source en légende ; un fait qui alerte en orange foncé. */
+.dm-panneau { display: grid; gap: var(--e-4); }
+.dm-faits { list-style: none; margin: 0; padding: 0; display: grid; }
+.dm-faits + .dm-faits { padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
+.dm-fait { display: grid; gap: 2px; padding: var(--e-2) 0; }
+.dm-fait + .dm-fait { border-top: 1px solid var(--hairline); }
+.dm-fait[data-alerte] > span:first-child { color: var(--warning-deep); font-weight: 500; }
+.dm-cote .panneau-resume { min-height: 48px; }
+
+/* Notification (docs/design.md §7) : en bas à droite, niveau 4, au-dessus du contenu mais sous la barre et ses panneaux. */
+.notification {
+  position: fixed; right: var(--e-6); bottom: var(--e-6); z-index: 28; width: min(400px, calc(100vw - 2 * var(--e-4)));
+  display: grid; gap: var(--e-3); padding: var(--e-4); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-4);
+}
+.notification-erreur { box-shadow: var(--o-4), inset 2px 0 0 var(--error-deep); }
+.notification-texte { margin: 0; color: var(--ink); }
+.notification-gestes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--e-2); }
+@media (max-width: 600px) {
+  .notification { right: var(--e-4); left: var(--e-4); bottom: var(--e-4); width: auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notification { animation: dm-entree 160ms ease-out; }
+}
+@keyframes dm-entree { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* Détails techniques (administration) : replié sous la page, filet en haut. */
+.dm-details { border-top: 1px solid var(--hairline); padding-top: var(--e-4); }
+.dm-details-resume {
+  list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); min-height: 44px; cursor: pointer; border-radius: var(--r-sm); color: var(--body);
+}
+.dm-details-resume::-webkit-details-marker { display: none; }
+.dm-details-resume::before {
+  content: ''; width: 6px; height: 6px; margin: 0 var(--e-1); border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); transition: transform 120ms; flex: none;
+}
+.dm-details[open] > .dm-details-resume::before { transform: rotate(45deg); }
+.dm-details-resume:hover { color: var(--ink); }
+.dm-details-corps { display: grid; gap: var(--e-6); padding-top: var(--e-4); }
+
+/* --- Liste des demandes --- */
+.dm-liste-outils { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-3); }
+.dm-sujet, .dm-sujet-champ { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.dm-compte { margin-left: var(--e-2); color: var(--body); font-size: 12px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.segmente a[aria-current='page'] .dm-compte { color: var(--ink); }
+.dm-lignes { list-style: none; margin: 0; padding: 0; border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); }
+.dm-ligne + .dm-ligne { border-top: 1px solid var(--hairline); }
+.dm-ligne a {
+  display: grid; grid-template-columns: minmax(140px, 1.2fr) minmax(140px, 1.4fr) minmax(120px, 1fr) minmax(160px, auto); align-items: center;
+  gap: var(--e-4); min-height: 48px; padding: var(--e-2) var(--e-4); color: var(--ink); transition: background-color 120ms;
+}
+.dm-ligne a:visited { color: var(--ink); }
+.dm-ligne a:hover { background: var(--canvas-soft); }
+.dm-ligne:first-child a { border-radius: var(--r-md) var(--r-md) 0 0; }
+.dm-ligne:last-child a { border-radius: 0 0 var(--r-md) var(--r-md); }
+.dm-ligne:only-child a { border-radius: var(--r-md); }
+.dm-ligne-nom { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-ligne-sujet { color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-ligne-quand { color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dm-ligne-etat { justify-self: end; }
+.dm-squelette-nom { display: inline-block; width: 96px; height: 14px; border-radius: var(--r-xs); vertical-align: middle; }
+/* Sous 1100 px (tablette, téléphone) : la colonne de contenu ne tient plus quatre colonnes ; une carte de deux rangées par demande. */
+@media (max-width: 1099px) {
+  .dm-ligne a { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'nom quand' 'sujet etat'; gap: var(--e-1) var(--e-3); min-height: 64px; padding: var(--e-3) var(--e-4); }
+  .dm-ligne-nom { grid-area: nom; }
+  .dm-ligne-sujet { grid-area: sujet; }
+  .dm-ligne-quand { grid-area: quand; justify-self: end; font-size: 12px; line-height: 16px; }
+  .dm-ligne-etat { grid-area: etat; }
+}
+@media (max-width: 600px) {
+  .dm-liste-outils { align-items: stretch; }
+  .dm-sujet { width: 100%; }
+  .dm-sujet-champ { flex: 1 1 200px; }
+  .dm-sujet .champ { flex: 1 1 160px; min-height: 44px; }
+}
