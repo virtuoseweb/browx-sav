@@ -10,7 +10,7 @@ import type { Base } from '../../store/db.ts';
 import { CLE_MAIN_PRISE, empreinteFil } from '../../store/reglages.ts';
 import * as s from '../../store/schema.ts';
 import {
-  closeEnBase, compterAVousDeRepondre, compterDemandes, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
+  closeEnBase, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
   envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase, requeteAVousAccueil,
 } from './demandes-base.ts';
 
@@ -40,7 +40,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       ids[nom] = d!.id;
       return { id: d!.id, filId };
     };
-    const decision = async (d: { id: number; filId: string }, o: { message: string; motif: string; le: Date; a?: string | null; jour?: 'exception' | 'aucune_action' }) => {
+    const decision = async (d: { id: number; filId: string }, o: { message: string; motif: string; le: Date; a?: string | null; jour?: typeof s.decisions.$inferInsert['route'] }) => {
       const [x] = await db.insert(s.decisions).values({
         passageId: p!.id, filId: d.filId, messageGmail: o.message, versionRouteur: 'v-test', route: o.jour ?? 'aucune_action', routeAujourdhui: o.jour ?? 'aucune_action',
         codeMessage: null, actions: [], motif: o.motif, regle: '§test', urgente: false, intentionA: o.a ?? null, dossierId: d.id, decideLe: o.le,
@@ -139,6 +139,41 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const rg5 = await dossier('priseGmail', { humain: true, auteur: { qui: 'equipe', le: h(2) } });
     await decision(rg5, { message: 'm-g5', motif: 'formulaire_non_conforme', le: h(4), a: 'suivi_colis' });
     await db.insert(s.journalReglages).values({ auteur: 'equipe@example.test', cle: CLE_MAIN_PRISE, avant: 'AUTO', apres: 'HUMAIN', motif: `fil ${empreinteFil(rg5.filId)}` });
+    // Lot R1 : le routeur a orienté la demande vers une réponse (route_aujourdhui = flux_* ou modele_brow_x, ni exception ni aucune_action).
+    // En mode envoi la ligne envois `planifie` naît juste après la décision (jobs/actions.ts planifier) ; en ombre ou brouillon, aucune ligne.
+    const envoi = async (d: { id: number; filId: string }, decisionId: number, nom: string, statut: 'planifie' | 'annule' | 'echec', cree: Date) => {
+      await db.insert(s.envois).values({ passageId: p!.id, decisionId, filId: d.filId, messageGmail: `m-${nom}`, codeMessage: 'T1' as never, modele: 'm.md', messageId: `<${nom}@example.test>`, statut, dossierId: d.id, creeLe: cree });
+    };
+    const brow = await dossier('r1Brow');
+    await decision(brow, { message: 'm-r1b', motif: 'suivi_reconnu', le: h(3), a: 'suivi_colis', jour: 'modele_brow_x' });
+    const flux = await dossier('r1Flux');
+    await decision(flux, { message: 'm-r1f', motif: 'suivi_reconnu', le: h(3), a: 'suivi_colis', jour: 'flux_1_A2' });
+    const pl = await dossier('r1Planifie');
+    await envoi(pl, await decision(pl, { message: 'm-r1p', motif: 'suivi_reconnu', le: h(3), a: 'suivi_colis', jour: 'flux_1_A2' }), 'r1p', 'planifie', h(2.9));
+    const an = await dossier('r1Annule');
+    await envoi(an, await decision(an, { message: 'm-r1a', motif: 'suivi_reconnu', le: h(3), a: 'suivi_colis', jour: 'flux_1_A2' }), 'r1a', 'annule', h(2.9));
+    const ec = await dossier('r1Echec');
+    await envoi(ec, await decision(ec, { message: 'm-r1e', motif: 'suivi_reconnu', le: h(3), a: 'suivi_colis', jour: 'flux_1_A2' }), 'r1e', 'echec', h(2.9));
+    // Un envoi planifié AVANT la décision (celle d'un message plus ancien) n'est pas la réponse à la dernière.
+    const vi = await dossier('r1Vieux');
+    const dvi = await decision(vi, { message: 'm-r1v', motif: 'suivi_reconnu', le: h(3), a: 'suivi_colis', jour: 'flux_1_A2' });
+    await envoi(vi, dvi, 'r1v', 'planifie', h(4));
+    // Réponse manuelle de l'application après la décision : la cliente attend.
+    const rm = await dossier('r1Manuelle');
+    await decision(rm, { message: 'm-r1m', motif: 'suivi_reconnu', le: h(3), a: 'suivi_colis', jour: 'modele_brow_x' });
+    await db.insert(s.envoisManuels).values({
+      filId: rm.filId, dossierId: rm.id, auteur: 'equipe@example.test', messageGmail: 'm-r1m', demandeurHache: 'h', empreinte: 'e', messageId: '<r1m@example.test>', statut: 'envoye', creeLe: h(2), envoyeLe: h(2),
+    });
+    // Réponse tapée dans Gmail après la décision (auteur equipe relevé après) : la cliente attend.
+    const rgm = await dossier('r1Gmail', { auteur: { qui: 'equipe', le: h(2) } });
+    await decision(rgm, { message: 'm-r1g', motif: 'suivi_reconnu', le: h(3), a: 'suivi_colis', jour: 'flux_1_A2' });
+    // Close depuis plus de 30 jours : Réglées passe avant.
+    const cl = await dossier('r1Close', { maj: h(31 * 24) });
+    await decision(cl, { message: 'm-r1c', motif: 'suivi_reconnu', le: h(31 * 24), a: 'suivi_colis', jour: 'flux_1_A2' });
+    // Redécidée : seule la dernière décision du routeur compte (ici aucune_action) ; une exception de l'exécuteur n'est pas une décision du routeur.
+    const rd = await dossier('r1Redecide');
+    await decision(rd, { message: 'm-r1d1', motif: 'suivi_reconnu', le: h(5), a: 'suivi_colis', jour: 'flux_1_A2' });
+    await decision(rd, { message: 'm-r1d2', motif: 'formulaire_non_conforme', le: h(4), a: 'suivi_colis' });
     // Ordinaire, traitée par le service, état du fil encore NOUVEAU.
     const sv = await dossier('service', { flux: 'flux_2', etat: 'NOUVEAU' });
     await decision(sv, { message: 'm-sv', motif: 'formulaire_non_conforme', le: h(8), a: 'suivi_colis' });
@@ -168,19 +203,21 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const lignes = await base.db.select({
       id: s.dossiers.id, groupe: groupeEnBase(MAINTENANT), exceptionEnAttente: exceptionEnAttenteEnBase, close: closeEnBase(MAINTENANT),
       derniereMarquee: derniereMarqueeEnBase, prise: priseEnBase, reponseDepuis: reponseDepuisEnBase, envoiIncertain: envoiIncertainEnBase,
-      repondueDansGmail: repondueDansGmailEnBase,
+      repondueDansGmail: repondueDansGmailEnBase, reponsePrevueEnAttente: reponsePrevueEnAttenteEnBase,
     }).from(s.dossiers).where(sql`"dossiers"."id" <> ${ids.spam!}`);
     const attendu: Record<string, string> = {
       deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'service', reglee: 'reglees', service: 'service', envoiIncertain: 'aVous',
       reponseGmail: 'service', reponseGmailAvant: 'service', dernierService: 'aVous', incertainPuisGmail: 'aVous', priseGmail: 'service',
       autreFilClienteApres: 'aVous', autreFilClienteAvant: 'service', autreFilServiceApres: 'service', reponseAutreFil: 'aVous',
       auteurPerime: 'aVous', lectureImpossible: 'aVous', messageFil: 'aVous', autreFilInconnu: 'aVous',
+      r1Brow: 'aVous', r1Flux: 'aVous', r1Planifie: 'service', r1Annule: 'aVous', r1Echec: 'aVous', r1Vieux: 'aVous', r1Manuelle: 'service', r1Gmail: 'service',
+      r1Close: 'reglees', r1Redecide: 'service',
     };
     assert.equal(lignes.length, Object.keys(attendu).length);
     for (const l of lignes) {
       const nom = Object.entries(ids).find(([, v]) => v === l.id)![0];
       assert.equal(l.groupe, attendu[nom], `SQL : ${nom}`);
-      assert.equal(groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail) }), l.groupe, `fonction : ${nom}`);
+      assert.equal(groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail), reponsePrevueEnAttente: Boolean(l.reponsePrevueEnAttente) }), l.groupe, `fonction : ${nom}`);
     }
     // Les faits de la page : la date de la réponse Gmail, seulement quand elle compte.
     assert.equal((await faitsDeLaDemande(base.db, ids.reponseGmail!, MAINTENANT))?.reponseGmailLe?.toISOString(), h(2).toISOString());
@@ -189,7 +226,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal((await faitsDeLaDemande(base.db, ids.dernierService!, MAINTENANT))?.reponseGmailLe, null);
     const { lignes: aVous } = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
     assert.equal(await compterAVousDeRepondre(base.db, MAINTENANT), aVous.length);
-    assert.equal(aVous.length, 13);
+    assert.equal(aVous.length, 18);
     assert.ok(aVous.some((l) => l.id === ids.envoiIncertain), 'un envoi incertain reste « À vous de répondre » : la page dit « vérifiez dans Gmail »');
     // Accueil (contre-revue E1) : même ensemble et même compte que la liste, les plus anciennes d'abord ; une demande prise ou d'envoi incertain
     // y est, sans exception à régler d'ici ; une demande répondue dans Gmail n'y est plus.
@@ -198,6 +235,10 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.deepEqual(accueil.map((l) => l.dossier).sort((x, y) => x - y), aVous.map((l) => l.id).sort((x, y) => x - y));
     for (const nom of ['envoiIncertain', 'prise', 'exception', 'deuxExceptions']) assert.ok(accueil.some((l) => l.dossier === ids[nom]), `accueil : ${nom}`);
     for (const nom of ['reponseGmail', 'priseGmail', 'priseRepondue']) assert.ok(!accueil.some((l) => l.dossier === ids[nom]), `accueil sans : ${nom}`);
+    // Lot R1 : une réponse prévue sans suite est listée à l'accueil, sans exception à régler (nombre 0 : « Lire et répondre ») ; planifiée, répondue ou close : absente.
+    for (const nom of ['r1Brow', 'r1Flux', 'r1Annule', 'r1Echec', 'r1Vieux']) { assert.ok(accueil.some((l) => l.dossier === ids[nom]), `accueil : ${nom}`); assert.equal(accueil.find((l) => l.dossier === ids[nom])!.nombre, 0, nom); }
+    for (const nom of ['r1Planifie', 'r1Manuelle', 'r1Gmail', 'r1Close', 'r1Redecide']) assert.ok(!accueil.some((l) => l.dossier === ids[nom]), `accueil sans : ${nom}`);
+    assert.equal((await faitsDeLaDemande(base.db, ids.r1Brow!, MAINTENANT))?.groupe, 'aVous');
     const ligne = (nom: string) => accueil.find((l) => l.dossier === ids[nom])!;
     assert.equal(ligne('prise').nombre, 0);
     assert.equal(ligne('deuxExceptions').nombre, 2);

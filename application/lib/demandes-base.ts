@@ -9,10 +9,13 @@
 //      cliente) ;
 //   2. Réglées : demande close (clos_le, ou sans message depuis JOURS_CLOTURE_DOSSIER jours, la règle d'estClos), ou dont la dernière décision
 //      a été marquée « C'est réglé » sans rien de nouveau depuis ;
-//   3. À vous de répondre : un fil pris par « Je m'en occupe » (fils.etat HUMAIN et dernier geste du journal `main_prise`, comme etatsMain), tant
+//   3. À vous de répondre : un fil pris par « Je m'en occupe » (fils.etat HUMAIN et dernier geste du journal `main_prise`, comme etatsMain), OU
+//      une réponse prévue qui n'a pas de suite (lot R1, reponsePrevueEnAttente : la dernière décision du routeur a route_aujourdhui hors
+//      exception/aucune_action, donc une réponse est attendue ; en mode envoi la ligne envois `planifie` naît dans le même passage que la décision,
+//      jobs/passage.ts apresDecision -> jobs/actions.ts planifier, et compte comme reponseDepuis ; en ombre ou brouillon rien ne part), tant
 //      qu'aucune réponse n'est partie, prévue ou tapée dans Gmail depuis le dernier message lu (une réponse de l'équipe, d'où qu'elle parte, met
-//      la demande en attente de la cliente) ; un fil HUMAIN parce que l'équipe a répondu dans Gmail n'attend rien d'elle tant que la cliente
-//      n'a pas récrit ;
+//      la demande en attente de la cliente ; un envoi annulé ou en échec n'en est pas une) ; un fil HUMAIN parce que l'équipe a répondu dans Gmail
+//      n'attend rien d'elle tant que la cliente n'a pas récrit ; le mode du flux n'est jamais lu ici ;
 //   4. Le service s'en occupe : le reste.
 // Les e-mails ignorés (toutes les décisions de la demande sont des exclusions du routeur : publicité, robots, notifications) ne sont ni listés ni
 // comptés ; leur page reste ouverte (faitsDeLaDemande les signale, l'administration les lit).
@@ -110,14 +113,19 @@ const reponseGmailSql = (colonne: string) => `(select ${colonne} from "decisions
 export const repondueDansGmailEnBase = sql.raw(`exists ${reponseGmailSql('1')}`) as SQL<boolean>;
 export const reponseGmailLeEnBase = sql.raw(reponseGmailSql('"fg"."dernier_message_le"')) as SQL<Date | null>;
 
-// Le même ordre, en fonction : pour une page qui a déjà lu ces sept faits, et pour la concordance (lib/demandes-base.spec.ts).
+// Lot R1 : le routeur a orienté la demande vers une réponse (la dernière décision du routeur, même définition que ci-dessus, a route_aujourdhui
+// hors exception et aucune_action : flux_*, modele_brow_x). Ne dit pas si la réponse partira : cela se lit dans reponseDepuisEnBase.
+export const reponsePrevueEnAttenteEnBase = sql.raw(`exists (select 1 from "decisions" "dp" where "dp"."id" = ${derniereDecisionRouteurSql}
+  and "dp"."route_aujourdhui" not in ('exception', 'aucune_action'))`) as SQL<boolean>;
+
+// Le même ordre, en fonction : pour une page qui a déjà lu ces huit faits, et pour la concordance (lib/demandes-base.spec.ts).
 export interface FaitsGroupe {
-  envoiIncertain: boolean; exceptionEnAttente: boolean; close: boolean; derniereMarquee: boolean; prise: boolean; reponseDepuis: boolean; repondueDansGmail: boolean;
+  envoiIncertain: boolean; exceptionEnAttente: boolean; close: boolean; derniereMarquee: boolean; prise: boolean; reponsePrevueEnAttente: boolean; reponseDepuis: boolean; repondueDansGmail: boolean;
 }
 export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
   if (f.envoiIncertain || (f.exceptionEnAttente && !f.repondueDansGmail)) return 'aVous';
   if (f.close || f.derniereMarquee) return 'reglees';
-  if (f.prise && !f.reponseDepuis && !f.repondueDansGmail) return 'aVous';
+  if ((f.prise || f.reponsePrevueEnAttente) && !f.reponseDepuis && !f.repondueDansGmail) return 'aVous';
   return 'service';
 }
 export const estAVousDeRepondre = (f: FaitsGroupe): boolean => groupeDemande(f) === 'aVous';
@@ -125,7 +133,7 @@ export const estAVousDeRepondre = (f: FaitsGroupe): boolean => groupeDemande(f) 
 export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case
   when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase}) then 'aVous'
   when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'
-  when ${priseEnBase} and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} then 'aVous'
+  when (${priseEnBase} or ${reponsePrevueEnAttenteEnBase}) and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} then 'aVous'
   else 'service' end)`;
 
 // « À vous de répondre », la référence : une demande listée (pas un e-mail ignoré) dont le groupe est aVous ; la liste de l'accueil

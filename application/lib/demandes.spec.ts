@@ -314,12 +314,20 @@ describe('requêtes de la liste : exclus, sujet du routeur, date du dernier mess
 });
 
 describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => {
-  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponseDepuis: false, envoiIncertain: false, repondueDansGmail: false };
+  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponsePrevueEnAttente: false, reponseDepuis: false, envoiIncertain: false, repondueDansGmail: false };
   it('un envoi d’issue inconnue garde la demande « À vous de répondre », avant toute autre règle', () => {
     assert.equal(groupeDemande({ ...rien, reponseDepuis: true }), 'service');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true }), 'aVous');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, derniereMarquee: true }), 'aVous', 'la page dit « vérifiez dans Gmail, prévenez Simon »');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, prise: true, reponseDepuis: true }), 'aVous');
+  });
+  it('lot R1 : une réponse prévue sans suite attend l’équipe ; envoyée ou prévue, tapée dans Gmail ou close, elle n’attend plus', () => {
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true }), 'aVous');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, reponseDepuis: true }), 'service');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, repondueDansGmail: true }), 'service');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, close: true }), 'reglees');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, derniereMarquee: true }), 'reglees');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, envoiIncertain: true, reponseDepuis: true }), 'aVous');
   });
 });
 
