@@ -456,3 +456,22 @@ export const LIBELLE_EXCLUSION: Record<string, string> = {
 export const LIBELLE_RAISON_ECART: Record<string, string> = {
   vide: 'Fil vide', propre_adresse: 'Notre adresse', rebond: 'Rebond', reponse_automatique: 'Réponse automatique',
 };
+
+// CRM business (lot L17) : segments de la liste des clients et segment RFM de Shopify (statistics.rfmGroup, énumération CustomerRfmGroup ;
+// predictedSpendTier, énumération CustomerPredictedSpendTier ; documentation Admin GraphQL). Une valeur inconnue garde son code, jamais
+// un libellé deviné.
+export const LIBELLES_SEGMENT: Record<string, { titre: string; definition: string }> = {
+  acheteurs: { titre: 'Acheteurs', definition: 'au moins une commande' },
+  fideles: { titre: 'Fidèles', definition: '3 commandes ou plus, dont une dans les 12 derniers mois' },
+  grands_comptes: { titre: 'Grands comptes', definition: 'montant dépensé au-dessus du seuil' },
+  a_risque: { titre: 'À risque', definition: '2 commandes ou plus, aucune depuis 180 jours' },
+  nouveaux: { titre: 'Nouveaux', definition: 'première commande il y a moins de 90 jours' },
+  pros: { titre: 'Pros', definition: 'étiquette Shopify des professionnels' },
+};
+const RFM_SHOPIFY: Record<string, string> = {
+  CHAMPIONS: 'champions', LOYAL: 'fidèles', ACTIVE: 'actifs', NEW: 'nouveaux', PROMISING: 'prometteurs', NEEDS_ATTENTION: 'à surveiller',
+  AT_RISK: 'à risque', ALMOST_LOST: 'presque perdus', PREVIOUSLY_LOYAL: 'anciennement fidèles', DORMANT: 'endormis', PROSPECTS: 'prospects',
+};
+export const libelleRfm = (code: string): string => (Object.hasOwn(RFM_SHOPIFY, code) ? RFM_SHOPIFY[code]! : code);
+const PALIER_SHOPIFY: Record<string, string> = { HIGH: 'dépense prévue élevée', MEDIUM: 'dépense prévue moyenne', LOW: 'dépense prévue faible' };
+export const libellePalier = (code: string): string => (Object.hasOwn(PALIER_SHOPIFY, code) ? PALIER_SHOPIFY[code]! : code);

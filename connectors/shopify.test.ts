@@ -20,6 +20,19 @@ import {
   obtenirJeton,
   reessaisShopify,
   type ConfigShopify,
+  ETIQUETTE_PRO,
+  SEGMENTS,
+  SEUIL_GRAND_COMPTE,
+  clientsParIds,
+  commandesDepuis,
+  compterCommandes,
+  compterSegment,
+  decoderMembre,
+  historiqueClient,
+  membresDuSegment,
+  requeteSegment,
+  type FiltresSegment,
+  type Segment,
 } from './shopify.ts';
 
 // Valeurs fictives : aucune donnée réelle.
@@ -323,7 +336,8 @@ describe('lecture seule par construction', () => {
   });
   it('tout document GraphQL du source commence par « query »', () => {
     const documents = [...source.matchAll(/const REQUETE_\w+ = `([^`]*)`/g)].map((m) => m[1]!);
-    assert.equal(documents.length, 6); // commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes
+    assert.equal(documents.length, 12); // commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
+    // lot L17 : membres et compte d'un segment, clients par identifiant, historique léger, commandes depuis une date, nombre de commandes
     for (const d of documents) assert.match(d, /^query\s/);
   });
 });
@@ -520,5 +534,132 @@ describe('client de chaque commande citée', () => {
     await assert.rejects(clientsDesCommandes(config(fetch), JETON, ['15400 OR name:*']), (e: ErreurShopify) => e.code === 'argument_invalide');
     await assert.rejects(clientsDesCommandes(config(fetch), JETON, Array.from({ length: NUMEROS_MAX + 1 }, (_, i) => `#${i + 1}`)), (e: ErreurShopify) => e.code === 'argument_invalide');
     assert.equal(appels.length, 0);
+  });
+});
+
+// ---------- segments, commandes légères (lot L17) ----------
+
+describe('segments : ShopifyQL composé en liste blanche', () => {
+  it('chaque segment a sa condition fixe ; les filtres s\'ajoutent par AND, jamais OR ni parenthèse', () => {
+    const attendu: Record<Segment, string> = {
+      acheteurs: 'number_of_orders >= 1',
+      fideles: 'number_of_orders >= 3 AND last_order_date >= -365d',
+      grands_comptes: `amount_spent >= ${SEUIL_GRAND_COMPTE}`,
+      a_risque: 'number_of_orders >= 2 AND last_order_date < -180d',
+      nouveaux: 'first_order_date >= -90d',
+      pros: `customer_tags CONTAINS '${ETIQUETTE_PRO}'`,
+    };
+    assert.deepEqual(Object.fromEntries(SEGMENTS.map((s) => [s, requeteSegment(s)])), attendu);
+    assert.equal(requeteSegment('fideles', { commandesMin: 5, depenseMin: 200, derniere: 'moins_30j' }),
+      'number_of_orders >= 3 AND last_order_date >= -365d AND number_of_orders >= 5 AND amount_spent >= 200 AND last_order_date >= -30d');
+    for (const s of SEGMENTS) assert.doesNotMatch(requeteSegment(s, { commandesMin: 2, derniere: 'plus_365j' }), /\bOR\b|[()";]/);
+  });
+
+  it('toute entrée hors liste est refusée : segment, clé, nombre non entier ou hors bornes, période, texte', () => {
+    const refus: [unknown, unknown][] = [
+      ['tous', {}], ["acheteurs' OR 1=1", {}], ['__proto__', {}], ['constructor', {}],
+      ['acheteurs', { commandesMin: 0 }], ['acheteurs', { commandesMin: 2.5 }], ['acheteurs', { commandesMin: '3' }], ['acheteurs', { commandesMin: 100_001 }],
+      ['acheteurs', { depenseMin: -1 }], ['acheteurs', { depenseMin: Number.NaN }], ['acheteurs', { depenseMin: '1 OR customer_tags CONTAINS x' }],
+      ['acheteurs', { derniere: 'last_order_date >= -1d' }], ['acheteurs', { derniere: 'toString' }], ['acheteurs', { nom: 'Dupont' }],
+      ['acheteurs', { tag: 'pro' }], ['acheteurs', null],
+    ];
+    for (const [s, f] of refus) {
+      assert.throws(() => requeteSegment(s as Segment, f as FiltresSegment), (e: ErreurShopify) => e.code === 'argument_invalide', JSON.stringify([s, f]));
+    }
+  });
+});
+
+describe('membres d\'un segment : décodage et variables', () => {
+  const membre = (id: number, extra: Record<string, unknown> = {}) => ({
+    id: `gid://shopify/CustomerSegmentMember/${id}`, numberOfOrders: '4', amountSpent: { amount: '310.40', currencyCode: 'EUR' }, lastOrderId: 'gid://shopify/Order/77', ...extra,
+  });
+  const reponse = (membres: unknown[], total: unknown = 1177, page = { hasNextPage: true, endCursor: 'c1==' }) =>
+    json({ data: { customerSegmentMembers: { totalCount: total, edges: membres.map((node) => ({ node })), pageInfo: page } } });
+
+  it('décodeur : id de membre = id du client ; chiffres en chaîne ou en nombre ; dernière commande en identifiant numérique', () => {
+    assert.deepEqual(decoderMembre(membre(1001)), { id: '1001', commandes: 4, depense: { montant: '310.40', devise: 'EUR' }, derniereCommandeId: '77' });
+    assert.deepEqual(decoderMembre(membre(5, { numberOfOrders: 7, amountSpent: null, lastOrderId: null })), { id: '5', commandes: 7, depense: null, derniereCommandeId: null });
+    for (const id of ['gid://shopify/Customer/1001', 'gid://shopify/CustomerSegmentMember/', 'gid://shopify/CustomerSegmentMember/12x', '1001', null]) {
+      assert.throws(() => decoderMembre(membre(1, { id })), (e: ErreurShopify) => e.code === 'forme_inattendue', String(id));
+    }
+  });
+
+  it('page : ShopifyQL, sortKey, sens, taille et curseur partent en variables ; total exact et curseur suivant rendus', async () => {
+    const { fetch, appels } = fauxFetch([reponse([membre(1001), membre(1002)])]);
+    const p = await membresDuSegment(config(fetch), JETON, { segment: 'fideles', filtres: { depenseMin: 500 }, tri: 'commandes', inverse: true, apres: 'c0==' });
+    const corps = corpsGraphql(appels[0]!);
+    assert.match(corps.query, /^\s*query MembresDuSegment\b/);
+    assert.match(corps.query, /customerSegmentMembers\(first: \$taille, after: \$apres, query: \$requete, sortKey: \$tri, reverse: \$inverse\)/);
+    assert.deepEqual(corps.variables, { requete: 'number_of_orders >= 3 AND last_order_date >= -365d AND amount_spent >= 500', tri: 'number_of_orders', inverse: true, apres: 'c0==', taille: 25 });
+    assert.deepEqual([p.total, p.membres.map((m) => m.id), p.suivant], [1177, ['1001', '1002'], 'c1==']);
+    const fin = await membresDuSegment(config(fauxFetch([reponse([], '0', { hasNextPage: false, endCursor: 'x' })]).fetch), JETON, { segment: 'pros', tri: 'anciennete', inverse: false });
+    assert.deepEqual([fin.total, fin.suivant], [0, null]);
+  });
+
+  it('tri, taille et curseur hors liste : refusés avant tout appel ; total ou membre illisible : erreur de forme', async () => {
+    const { fetch, appels } = fauxFetch([reponse([])]);
+    await assert.rejects(membresDuSegment(config(fetch), JETON, { segment: 'acheteurs', tri: 'nom' as never, inverse: true }), (e: ErreurShopify) => e.code === 'argument_invalide');
+    await assert.rejects(membresDuSegment(config(fetch), JETON, { segment: 'acheteurs', tri: 'depense', inverse: true, taille: 51 }), (e: ErreurShopify) => e.code === 'argument_invalide');
+    await assert.rejects(membresDuSegment(config(fetch), JETON, { segment: 'acheteurs', tri: 'depense', inverse: true, apres: 'a b' }), (e: ErreurShopify) => e.code === 'argument_invalide');
+    assert.equal(appels.length, 0);
+    await assert.rejects(membresDuSegment(config(fauxFetch([reponse([membre(1)], null)]).fetch), JETON, { segment: 'acheteurs', tri: 'depense', inverse: true }), (e: ErreurShopify) => e.code === 'forme_inattendue');
+    await assert.rejects(membresDuSegment(config(fauxFetch([json({ data: { customerSegmentMembers: null } })]).fetch), JETON, { segment: 'acheteurs', tri: 'depense', inverse: true }), (e: ErreurShopify) => e.code === 'forme_inattendue');
+  });
+
+  it('compteur : first 1, ShopifyQL en variable, totalCount seul', async () => {
+    const { fetch, appels } = fauxFetch([json({ data: { customerSegmentMembers: { totalCount: 10073 } } })]);
+    assert.equal(await compterSegment(config(fetch), JETON, 'acheteurs'), 10073);
+    const corps = corpsGraphql(appels[0]!);
+    assert.match(corps.query, /customerSegmentMembers\(first: 1, query: \$requete\) \{ totalCount \}/);
+    assert.deepEqual(corps.variables, { requete: 'number_of_orders >= 1' });
+  });
+
+  it('fiches par identifiant : nodes(ids:) sur des Customer ; un nœud nul (client supprimé) est absent ; identifiant hostile refusé', async () => {
+    const { fetch, appels } = fauxFetch([json({ data: { nodes: [client(), null, {}] } })]);
+    const m = await clientsParIds(config(fetch), JETON, ['1001', '1002', '1001']);
+    assert.deepEqual([...m.keys()], ['1001']);
+    assert.deepEqual(corpsGraphql(appels[0]!).variables, { ids: ['gid://shopify/Customer/1001', 'gid://shopify/Customer/1002'] });
+    assert.match(corpsGraphql(appels[0]!).query, /nodes\(ids: \$ids\) \{ \.\.\. on Customer \{ \.\.\.ChampsClient \} \}/);
+    await assert.rejects(clientsParIds(config(fetch), JETON, ['1 OR 2']), (e: ErreurShopify) => e.code === 'argument_invalide');
+    assert.deepEqual(await clientsParIds(config(fetch), JETON, []), new Map());
+    assert.equal(appels.length, 1);
+  });
+});
+
+describe('commandes légères : fiche enrichie et ventes', () => {
+  const legere = (name: string, createdAt: string, amount = '50.00', cancelledAt: string | null = null) => ({ name, createdAt, cancelledAt, totalPriceSet: { shopMoney: { amount, currencyCode: 'EUR' } } });
+
+  it('historique : quatre champs par commande, 250 au plus, RFM Shopify ; la requête ne lit ni lignes, ni adresse, ni e-mail', async () => {
+    const { fetch, appels } = fauxFetch([json({ data: { customer: { id: gid(1001), statistics: { rfmGroup: 'LOYAL', predictedSpendTier: 'HIGH' }, orders: { nodes: [legere('#15400', '2026-11-02T09:15:00Z')], pageInfo: { hasNextPage: true } } } } })]);
+    const h = await historiqueClient(config(fetch), JETON, '1001');
+    assert.deepEqual(h, { rfm: 'LOYAL', palier: 'HIGH', commandes: [{ numero: '#15400', creeeLe: '2026-11-02T09:15:00Z', annuleeLe: null, total: { montant: '50.00', devise: 'EUR' } }], partiel: true });
+    const q = corpsGraphql(appels[0]!).query;
+    assert.match(q, /orders\(first: 250, sortKey: CREATED_AT, reverse: true\)/);
+    assert.match(q, /fragment ChampsLegers on Order \{\s*name\s*createdAt\s*cancelledAt\s*totalPriceSet \{ shopMoney \{ amount currencyCode \} \}\s*\}/);
+    assert.doesNotMatch(q, /lineItems|email|shippingAddress|ChampsCommande/);
+    assert.deepEqual(corpsGraphql(appels[0]!).variables, { id: 'gid://shopify/Customer/1001' });
+    assert.equal(await historiqueClient(config(fauxFetch([json({ data: { customer: null } })]).fetch), JETON, '5'), null);
+    await assert.rejects(historiqueClient(config(fetch), JETON, '0'), (e: ErreurShopify) => e.code === 'argument_invalide');
+  });
+
+  it('commandes depuis une date : pages jusqu\'à la fin ; borne de pages ou de temps atteinte : partiel', async () => {
+    const page = (suite: boolean, n: string) => json({ data: { orders: { nodes: [legere(n, '2026-11-02T09:15:00Z')], pageInfo: { hasNextPage: suite, endCursor: suite ? `c${n}` : null } } } });
+    const tout = fauxFetch([page(true, '#1'), page(true, '#2'), page(false, '#3')]);
+    const r = await commandesDepuis(config(tout.fetch), JETON, new Date('2026-10-14T12:00:00Z'), { pagesMax: 10, continuer: () => true });
+    assert.deepEqual([r.commandes.map((c) => c.numero), r.partiel], [['#1', '#2', '#3'], false]);
+    assert.deepEqual(tout.appels.map((a) => corpsGraphql(a).variables), [
+      { recherche: 'created_at:>=2026-10-14T12:00:00Z', apres: null }, { recherche: 'created_at:>=2026-10-14T12:00:00Z', apres: 'c#1' }, { recherche: 'created_at:>=2026-10-14T12:00:00Z', apres: 'c#2' },
+    ]);
+    const pages = fauxFetch([page(true, '#1'), page(true, '#2'), page(false, '#3')]);
+    assert.deepEqual((await commandesDepuis(config(pages.fetch), JETON, new Date('2026-10-14T00:00:00Z'), { pagesMax: 2, continuer: () => true })).partiel, true);
+    assert.equal(pages.appels.length, 2);
+    const temps = fauxFetch([page(true, '#1'), page(false, '#2')]);
+    const t = await commandesDepuis(config(temps.fetch), JETON, new Date('2026-10-14T00:00:00Z'), { pagesMax: 10, continuer: () => false });
+    assert.deepEqual([t.commandes.length, t.partiel, temps.appels.length], [1, true, 1]);
+  });
+
+  it('nombre de commandes : exact ou plancher', async () => {
+    assert.deepEqual(await compterCommandes(config(fauxFetch([json({ data: { ordersCount: { count: 16196, precision: 'EXACT' } } })]).fetch), JETON), { nombre: 16196, exact: true });
+    assert.deepEqual(await compterCommandes(config(fauxFetch([json({ data: { ordersCount: { count: 10000, precision: 'AT_LEAST' } } })]).fetch), JETON), { nombre: 10000, exact: false });
   });
 });

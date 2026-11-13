@@ -24,6 +24,12 @@ export function formaterMontant(montant: string, devise: string): string {
   }
 }
 
+// Montant en centimes (calculs du lot L17) ; devise inconnue : null rendu par l'appelant.
+export const formaterCentimes = (centimes: number, devise: string): string => formaterMontant((centimes / 100).toFixed(2), devise);
+const fmtNombre = new Intl.NumberFormat('fr-FR');
+// Compte en chiffres français (« 1 177 »).
+export const formaterNombre = (n: number): string => fmtNombre.format(n);
+
 // Tags Shopify : un marqueur ombre sans pastille chacun (une étiquette, pas un état).
 export function Tags({ tags }: { tags: string[] }) {
   if (tags.length === 0) return <Vide />;
