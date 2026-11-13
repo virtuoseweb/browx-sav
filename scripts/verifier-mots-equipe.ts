@@ -57,7 +57,6 @@ export const EN_ATTENTE: readonly string[] = [
   '/', // U3
   '/dossiers', '/dossiers/[id]', // U4
   '/clients', '/clients/shopify/[id]', '/clients/[empreinte]', '/commandes/[numero]', // U5
-  '/business', '/emails', // U6
   '/modeles', '/modeles/[code]', '/reglages', // U7
 ];
 

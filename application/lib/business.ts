@@ -3,6 +3,7 @@
 // base : testé par lib/business.spec.ts. Montants calculés en centimes (jamais en flottants additionnés).
 import { BORNES_FILTRES, PERIODES_DERNIERE, SEGMENTS, TRIS } from '../../connectors/shopify.ts';
 import type { CommandeLegere, FiltresSegment, LigneVendue, PeriodeDerniere, Segment, Tri } from '../../connectors/shopify.ts';
+import { DERNIERE_COMMANDE_GROUPE, GROUPE_UNE_COMMANDE, SEGMENTS_EQUIPE, SUJETS } from './vocabulaire-equipe.ts';
 
 const JOUR_MS = 86_400_000;
 
@@ -104,8 +105,10 @@ export function lireEtatListe(p: Parametres): EtatListe {
   const derniere = un(p.derniere);
   const filtres: FiltresSegment = {};
   const cmin = entier(un(p.cmin), BORNES_FILTRES.commandesMin);
+  const cnb = entier(un(p.cnb), BORNES_FILTRES.commandesExactes);
   const dmin = entier(un(p.dmin), BORNES_FILTRES.depenseMin);
   if (cmin !== undefined) filtres.commandesMin = cmin;
+  if (cnb !== undefined) filtres.commandesExactes = cnb;
   if (dmin !== undefined) filtres.depenseMin = dmin;
   if (Object.hasOwn(PERIODES_DERNIERE, derniere)) filtres.derniere = derniere as PeriodeDerniere;
   const curseur = un(p.apres);
@@ -126,6 +129,7 @@ export function hrefListe(e: EtatListe): string {
   if (e.tri !== TRI_DEFAUT) q.set('tri', e.tri);
   if (!e.inverse) q.set('sens', 'asc');
   if (e.filtres.commandesMin !== undefined) q.set('cmin', String(e.filtres.commandesMin));
+  if (e.filtres.commandesExactes !== undefined) q.set('cnb', String(e.filtres.commandesExactes));
   if (e.filtres.depenseMin !== undefined) q.set('dmin', String(e.filtres.depenseMin));
   if (e.filtres.derniere !== undefined) q.set('derniere', e.filtres.derniere);
   if (e.apres !== null) q.set('apres', e.apres);
@@ -225,4 +229,154 @@ export function adresseShopify(handle: string, cible: CibleShopify): string | nu
     default:
       return null;
   }
+}
+
+// ---------- Mes chiffres et E-mails clientes, vue de l'équipe (lot U6, docs/ux-equipe.md §3.6 et §3.7) ----------
+// Groupes, lecture des paramètres de /emails, comptes des demandes, phrases à nombres, cache court des lectures. Fonctions pures (le cache
+// mis à part, qui ne garde qu'en mémoire) : aucune lecture, aucun envoi, rien n'est écrit dans Shopify (l'envoi se fait dans Shopify Email).
+// Phrases fixes : lib/vocabulaire-equipe.ts (CHIFFRES_EQUIPE, EMAILS_EQUIPE).
+
+// Un groupe de clientes : un segment de la liste fermée et ses filtres, sous une clé (« pros:plus_90j »). Mêmes conditions que la page
+// Clientes (`/clients?segment=…&derniere=…&cnb=…`) : les comptes sont égaux par construction.
+export interface Groupe { cle: string; segment: Segment; filtres: FiltresSegment }
+const groupe = (segment: Segment, filtres: FiltresSegment = {}, suffixe = ''): Groupe => ({ cle: suffixe === '' ? segment : `${segment}:${suffixe}`, segment, filtres });
+
+// Nouvelles sans 2e achat (§3.6) : première commande il y a moins de 90 jours et une seule commande. `number_of_orders = 1` est documenté
+// (opérateur =, entiers seulement : shopify.dev, segment-query-language-reference). Le croisement de la spec (`nouveaux` et `plus_90j`)
+// est vide par construction : une première commande de moins de 90 jours ne peut pas être une dernière de plus de 90 jours.
+const NOUVELLES_SANS_2E_ACHAT = groupe('nouveaux', { commandesExactes: 1 }, 'une_commande');
+const PROS_SANS_COMMANDE_90J = groupe('pros', { derniere: 'plus_90j' }, 'plus_90j');
+
+// Groupes proposés sur /emails : ceux de la page Clientes, puis ceux de « Qui relancer » qui n'y sont pas. La liste est fermée : l'écran ne
+// compte jamais un groupe que le choix de l'étape 1 ne pourrait pas montrer.
+export const GROUPES_EMAIL: readonly Groupe[] = [...SEGMENTS.map((s) => groupe(s)), NOUVELLES_SANS_2E_ACHAT, PROS_SANS_COMMANDE_90J];
+export const QUI_RELANCER: readonly Groupe[] = [GROUPES_EMAIL.find((g) => g.cle === 'a_risque')!, NOUVELLES_SANS_2E_ACHAT, PROS_SANS_COMMANDE_90J];
+
+// Paramètres de /emails : `groupe` est une clé de GROUPES_EMAIL (« pros:plus_90j » venu du formulaire), ou un segment suivi de `derniere`
+// (anciens liens « ?groupe=pros&derniere=plus_90j »). Absent : null. Hors liste : null aussi, et groupeRefuse le dit pour que l'écran l'écrive ;
+// jamais un groupe voisin ni « Toutes » par défaut.
+export function lireGroupe(p: Parametres): Groupe | null {
+  const v = p.groupe;
+  if (typeof v !== 'string' || v === '') return null;
+  const derniere = un(p.derniere);
+  const cle = derniere === '' ? v : `${v}:${derniere}`;
+  return GROUPES_EMAIL.find((g) => g.cle === cle) ?? null;
+}
+export const groupeRefuse = (p: Parametres): boolean => p.groupe !== undefined && p.groupe !== '' && lireGroupe(p) === null;
+
+export const hrefEmails = (g: Groupe): string => `/emails?${new URLSearchParams({ groupe: g.cle }).toString()}`;
+export const hrefClientesDuGroupe = (g: Groupe): string => hrefListe({ ...lireEtatListe({}), segment: g.segment, filtres: g.filtres });
+
+// Nom du groupe pour l'équipe : « À relancer », « Nouvelles sans 2e achat », « Pros sans commande depuis 90 jours ».
+export function nomGroupe(g: Groupe): string {
+  const titre = SEGMENTS_EQUIPE[g.segment]?.titre ?? g.segment;
+  if (g.filtres.commandesExactes === 1) return `${titre} ${GROUPE_UNE_COMMANDE.nom}`;
+  return g.filtres.derniere === undefined ? titre : `${titre} ${DERNIERE_COMMANDE_GROUPE[g.filtres.derniere] ?? ''}`.trim();
+}
+
+// Définition affichée à côté du nom : celle du segment, et « une seule commande » quand le groupe l'ajoute.
+export function definitionGroupe(g: Groupe): string {
+  const d = SEGMENTS_EQUIPE[g.segment]?.definition ?? '';
+  return g.filtres.commandesExactes === 1 ? `${d}, ${GROUPE_UNE_COMMANDE.definition}` : d;
+}
+
+// --- Demandes SAV de la période ---
+
+// Une demande par dossier ouvert, catégorie et sujet de sa première décision hors rejeu (store/tableau.ts, categorieEnBase).
+export interface LigneDemande { ouvertLe: Date; categorie: string; intention: string | null }
+// Pas des demandes SAV : spams, notifications et listes (automatique), prospects, messages sans demande.
+export const CATEGORIES_HORS_DEMANDE: readonly string[] = ['spam', 'automatique', 'prospect', 'sans_demande'];
+
+// Demandes des `jours` derniers jours et des `jours` d'avant. La période d'avant n'est comparée que si le service tournait déjà à son début
+// (premier passage au plus tard ce jour-là) : sinon `precedente` vaut null, l'écran dit « pas de comparaison possible ».
+export function compterDemandes(lignes: readonly LigneDemande[], maintenant: Date, premierPassage: Date | null, jours = 30): { courante: number; precedente: number | null; intentions: (string | null)[] } {
+  const fin = maintenant.getTime();
+  const milieu = fin - jours * JOUR_MS;
+  const debut = fin - 2 * jours * JOUR_MS;
+  const sav = lignes.filter((l) => !CATEGORIES_HORS_DEMANDE.includes(l.categorie) && l.ouvertLe.getTime() >= debut && l.ouvertLe.getTime() < fin);
+  const courantes = sav.filter((l) => l.ouvertLe.getTime() >= milieu);
+  const comparable = premierPassage !== null && premierPassage.getTime() <= debut;
+  return { courante: courantes.length, precedente: comparable ? sav.length - courantes.length : null, intentions: courantes.map((l) => l.intention) };
+}
+
+// --- Cache court des lectures de Mes chiffres ---
+
+// Une lecture réussie sert `dureeMs` (mémoire du processus, jamais sur disque) ; un échec ou une exception ne sont pas gardés ; deux appels
+// simultanés partagent la même lecture. La clé est choisie par l'appelant : jamais une variable d'environnement ni un jeton.
+export function cacheCourt(dureeMs: number, horloge: () => number = Date.now) {
+  const memoire = new Map<string, { jusqua: number; valeur: Promise<{ etat: string }> }>();
+  return <T extends { etat: string }>(cle: string, lire: () => Promise<T>): Promise<T> => {
+    const t = horloge();
+    const e = memoire.get(cle);
+    if (e !== undefined && e.jusqua > t) return e.valeur as Promise<T>;
+    const valeur = lire();
+    memoire.set(cle, { jusqua: t + dureeMs, valeur });
+    const oublier = (): void => { if (memoire.get(cle)?.valeur === valeur) memoire.delete(cle); };
+    valeur.then((l) => { if (l.etat !== 'ok') oublier(); }, oublier);
+    return valeur;
+  };
+}
+
+// --- Nombres en mots ---
+
+const fr = new Intl.NumberFormat('fr-FR');
+const signe = new Intl.NumberFormat('fr-FR', { signDisplay: 'exceptZero', maximumFractionDigits: 0 });
+// Moins typographique (U+2212) à la place du trait d'union d'Intl.
+const moins = (s: string): string => s.replace(/^-/, '−');
+
+export const nombre = (n: number): string => fr.format(n);
+
+// Montant en centimes, à l'euro près (« 18 400 € ») : un chiffre de pilotage, pas une facture. Devise inconnue d'Intl : montant et code.
+export function euros(centimes: number, devise: string): string {
+  try {
+    return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: devise, maximumFractionDigits: 0 }).format(Math.round(centimes / 100));
+  } catch {
+    return `${fr.format(Math.round(centimes / 100))} ${devise}`;
+  }
+}
+
+// Écart signé : « +22 % », « −8 % », « +15 », « 0 ». null : aucune comparaison.
+export const ecartEnMots = (ecart: number | null, unite: '%' | '' = ''): string | null =>
+  ecart === null || !Number.isFinite(ecart) ? null : `${moins(signe.format(ecart))}${unite === '%' ? ' %' : ''}`;
+
+export const clientes = (n: number): string => (n === 0 ? 'aucune cliente' : `${nombre(n)} cliente${n > 1 ? 's' : ''}`);
+
+// Ce qui monte, ce qui baisse : les deux quantités, puis l'écart entre parenthèses (« 8 vendus, contre 15 (−7) »).
+export const phraseEvolution = (e: { courante: number; precedente: number; ecart: number }): string =>
+  `${nombre(e.courante)} vendu${e.courante > 1 ? 's' : ''}, contre ${nombre(e.precedente)} (${ecartEnMots(e.ecart)})`;
+
+// Phrase d'ouverture de Mes chiffres. Une période partielle ou deux devises : pas de comparaison, la somme seule (« au moins » si partielle).
+export function phraseVentes(courante: VentesLues, precedente: VentesLues | null): string {
+  if (courante.total === null || courante.devise === null) return 'Je n’arrive pas à additionner les ventes de ces 30 jours : une commande a un montant illisible ou une autre devise.';
+  const c = precedente === null ? null : comparerVentes(courante, precedente);
+  const montant = euros(courante.total, courante.devise);
+  if (c === null || c.total === null) {
+    return courante.partiel ? `Ventes des 30 derniers jours : au moins ${montant}, calcul partiel.` : `Ventes des 30 derniers jours : ${montant}.`;
+  }
+  const arrondi = Math.round(c.total);
+  if (arrondi === 0) return `Ces 30 derniers jours, vos ventes sont au même niveau que les 30 jours d’avant : ${montant}.`;
+  return `Ces 30 derniers jours, vos ventes sont en ${arrondi > 0 ? 'avance' : 'retard'} de ${nombre(Math.abs(arrondi))} % sur les 30 jours d’avant.`;
+}
+
+// Qui recevra l'e-mail (étape 2) : les abonnées, et ce que Shopify fait des autres. Groupe vide : null (l'écran dit « groupe vide »).
+export function phraseConsentement(c: { total: number; abonnees: number; nonAbonnees: number }): string | null {
+  if (c.total === 0) return null;
+  if (c.abonnees === 0) return c.total === 1 ? 'Elle n’accepte pas les e-mails : Shopify n’enverrait rien.' : `Aucune des ${nombre(c.total)} n’accepte les e-mails : Shopify n’enverrait rien.`;
+  if (c.nonAbonnees === 0) return c.total === 1 ? 'Elle accepte les e-mails.' : `Les ${nombre(c.total)} acceptent les e-mails.`;
+  const oui = `${nombre(c.abonnees)} ${c.abonnees > 1 ? 'acceptent' : 'accepte'} les e-mails.`;
+  const non = c.nonAbonnees === 1 ? 'Shopify ne l’enverra pas à la cliente qui les refuse.' : `Shopify ne l’enverra pas aux ${nombre(c.nonAbonnees)} autres.`;
+  return `${oui} ${non}`;
+}
+
+// Pourquoi elles écrivent : demandes par sujet (liste fermée de vocabulaire-equipe.ts, SUJETS). Intention absente ou hors liste : « Autre ».
+// Les plus fréquents d'abord, « Autre » toujours en dernier.
+export function demandesParSujet(intentions: readonly (string | null)[]): { sujet: string; n: number }[] {
+  const AUTRE = 'Autre';
+  const par = new Map<string, number>();
+  for (const i of intentions) {
+    const sujet = i !== null && Object.hasOwn(SUJETS, i) ? SUJETS[i as keyof typeof SUJETS] : AUTRE;
+    par.set(sujet, (par.get(sujet) ?? 0) + 1);
+  }
+  return [...par.entries()].map(([sujet, n]) => ({ sujet, n }))
+    .sort((a, b) => Number(a.sujet === AUTRE) - Number(b.sujet === AUTRE) || b.n - a.n || a.sujet.localeCompare(b.sujet, 'fr'));
 }

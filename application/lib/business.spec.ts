@@ -158,3 +158,157 @@ describe('U2 · adresse « Ouvrir dans Shopify »', () => {
     assert.equal(adresseShopify(undefined as never, { type: 'shopify_email' }), null);
   });
 });
+
+// ---------- Lot U6 : Mes chiffres et E-mails clientes ----------
+import {
+  GROUPES_EMAIL, QUI_RELANCER, cacheCourt, clientes, compterDemandes, demandesParSujet, ecartEnMots, euros, groupeRefuse, hrefClientesDuGroupe, hrefEmails,
+  lireGroupe, nomGroupe, phraseConsentement, phraseEvolution, phraseVentes,
+} from './business.ts';
+import type { LigneDemande } from './business.ts';
+import { estSurPourEquipe } from './mots-equipe.ts';
+
+const vl = (total: number | null, commandes: number, partiel = false, devise: string | null = 'EUR'): VentesLues =>
+  ({ commandes, annulees: 0, total, devise, panier: total === null || commandes === 0 ? null : Math.round(total / commandes), partiel });
+const propre = (t: string) => assert.ok(estSurPourEquipe(t), `mot interdit : ${t}`);
+const sansEspacesFines = (t: string) => t.replace(/[\u202f\u00a0]/g, ' ');
+const parCle = (cle: string) => GROUPES_EMAIL.find((g) => g.cle === cle)!;
+
+describe('U6 · groupes de /emails', () => {
+  it('lireGroupe : seulement une clé de la liste ; absent : null sans refus ; hors liste : null et refus dit en mots', () => {
+    assert.equal(lireGroupe({ groupe: 'a_risque' }), parCle('a_risque'));
+    assert.equal(lireGroupe({ groupe: 'pros', derniere: 'plus_90j' }), parCle('pros:plus_90j'));
+    assert.equal(lireGroupe({ groupe: 'pros:plus_90j' }), parCle('pros:plus_90j'));
+    assert.deepEqual(parCle('nouveaux:une_commande').filtres, { commandesExactes: 1 });
+    for (const g of GROUPES_EMAIL) assert.equal(lireGroupe(Object.fromEntries(new URL(hrefEmails(g), 'http://x').searchParams)), g, g.cle);
+    // Un couple segment-période hors de la liste n'est plus reconstruit : le select ne pourrait pas le montrer.
+    for (const p of [
+      { groupe: 'fideles:plus_90j' }, { groupe: 'fideles', derniere: 'plus_90j' }, { groupe: 'pros', derniere: 'plus_2j' }, { groupe: 'pros:plus_2j' },
+      { groupe: 'pros:plus_90j:x' }, { groupe: 'tous' }, { groupe: ['a_risque', 'pros'] }, { groupe: 'a_risque OR 1' }, { groupe: 'nouveaux:une_commande', derniere: 'plus_90j' },
+    ]) {
+      assert.equal(lireGroupe(p), null, JSON.stringify(p));
+      assert.equal(groupeRefuse(p), true, JSON.stringify(p));
+    }
+    for (const p of [{}, { groupe: '' }, { segment: 'a_risque' }]) {
+      assert.equal(lireGroupe(p), null, JSON.stringify(p));
+      assert.equal(groupeRefuse(p), false, JSON.stringify(p));
+    }
+    assert.equal(groupeRefuse({ groupe: 'a_risque' }), false);
+  });
+
+  it('Nouvelles sans 2e achat : Nouvelles et exactement une commande, même condition pour le compte et pour la liste Clientes', () => {
+    const g = parCle('nouveaux:une_commande');
+    assert.equal(requeteSegment(g.segment, g.filtres), 'first_order_date >= -90d AND number_of_orders = 1');
+    assert.equal(hrefClientesDuGroupe(g), '/clients?segment=nouveaux&cnb=1');
+    const e = lireEtatListe(Object.fromEntries(new URL(hrefClientesDuGroupe(g), 'http://x').searchParams));
+    assert.deepEqual([e.segment, e.filtres], ['nouveaux', { commandesExactes: 1 }]);
+    for (const cnb of ['0', 'x', '1 OR 2', '100001']) assert.deepEqual(lireEtatListe({ cnb }).filtres, {}, cnb);
+    assert.equal(hrefClientesDuGroupe(parCle('pros:plus_90j')), '/clients?segment=pros&derniere=plus_90j');
+    assert.equal(hrefClientesDuGroupe(parCle('a_risque')), '/clients?segment=a_risque');
+  });
+
+  it('Qui relancer : À relancer, Nouvelles sans 2e achat, Pros sans commande depuis 90 jours ; noms sans mot interdit, clés uniques', () => {
+    assert.deepEqual(QUI_RELANCER.map((g) => g.cle), ['a_risque', 'nouveaux:une_commande', 'pros:plus_90j']);
+    assert.deepEqual(QUI_RELANCER.map(nomGroupe), ['À relancer', 'Nouvelles sans 2e achat', 'Pros sans commande depuis 90 jours']);
+    for (const g of QUI_RELANCER) assert.ok(GROUPES_EMAIL.includes(g), g.cle);
+    for (const g of GROUPES_EMAIL) propre(nomGroupe(g));
+    assert.equal(new Set(GROUPES_EMAIL.map((g) => g.cle)).size, GROUPES_EMAIL.length);
+  });
+});
+
+describe('U6 · demandes de la période', () => {
+  const jour = (j: number) => new Date(MAINTENANT.getTime() - j * 86_400_000);
+  const l = (j: number, categorie: string, intention: string | null = 'suivi_colis'): LigneDemande => ({ ouvertLe: jour(j), categorie, intention });
+  const lignes = [
+    l(1, 'sav_flux_1'), l(2, 'urgente', 'livre_non_recu'), l(3, 'pris_equipe', null), l(4, 'spam', null), l(5, 'automatique', null), l(6, 'prospect', 'hors_perimetre'),
+    l(7, 'sans_demande', 'sans_demande'), l(8, 'exception'), l(40, 'sav_autre'), l(41, 'spam'), l(42, 'automatique'), l(43, 'sav_flux_1'),
+  ];
+
+  it('spams, notifications, prospects et messages sans demande ne sont pas des demandes SAV', () => {
+    const d = compterDemandes(lignes, MAINTENANT, jour(365));
+    assert.equal(d.courante, 4);
+    assert.equal(d.precedente, 2);
+    assert.deepEqual(d.intentions, ['suivi_colis', 'livre_non_recu', null, 'suivi_colis']);
+  });
+
+  it('période d\'avant non couverte par le service (premier passage après son début, ou aucun) : pas de comparaison', () => {
+    assert.equal(compterDemandes(lignes, MAINTENANT, jour(45)).precedente, null);
+    assert.equal(compterDemandes(lignes, MAINTENANT, null).precedente, null);
+    assert.equal(compterDemandes(lignes, MAINTENANT, jour(60)).precedente, 2);
+    assert.equal(compterDemandes([], MAINTENANT, jour(365)).precedente, 0);
+  });
+});
+
+describe('U6 · cache court des lectures', () => {
+  it('une lecture réussie sert cinq minutes ; un échec n\'est pas gardé ; deux appels simultanés : une lecture', async () => {
+    let t = 0;
+    let n = 0;
+    const cache = cacheCourt(5 * 60_000, () => t);
+    const ok = async () => { n++; return { etat: 'ok' as const, valeur: n }; };
+    const [a, b] = await Promise.all([cache('ventes', ok), cache('ventes', ok)]);
+    assert.deepEqual([a, b, n], [{ etat: 'ok', valeur: 1 }, { etat: 'ok', valeur: 1 }, 1]);
+    t = 299_999;
+    assert.deepEqual(await cache('ventes', ok), { etat: 'ok', valeur: 1 });
+    t = 300_000;
+    assert.deepEqual(await cache('ventes', ok), { etat: 'ok', valeur: 2 });
+    assert.deepEqual(await cache('produits', ok), { etat: 'ok', valeur: 3 });
+    const panne = async () => { n++; return { etat: 'indisponible' as const, raison: 'erreur' as const }; };
+    await cache('autre', panne);
+    await cache('autre', panne);
+    assert.equal(n, 5);
+    const leve = async (): Promise<{ etat: 'ok'; valeur: number }> => { n++; throw new Error('x'); };
+    await assert.rejects(cache('leve', leve));
+    await assert.rejects(cache('leve', leve));
+    assert.equal(n, 7);
+  });
+});
+
+describe('U6 · nombres et phrases', () => {
+  it('écarts signés (moins typographique), montants à l\'euro, pluriels', () => {
+    assert.equal(ecartEnMots(22, '%'), '+22 %');
+    assert.equal(ecartEnMots(-8.4, '%'), '−8 %');
+    assert.equal(ecartEnMots(0.3, '%'), '0 %');
+    assert.equal(ecartEnMots(15), '+15');
+    assert.equal(ecartEnMots(0), '0');
+    assert.equal(ecartEnMots(null), null);
+    assert.equal(sansEspacesFines(euros(1_840_050, 'EUR')), '18 401 €');
+    assert.equal(euros(500, 'XXX1'), '5 XXX1');
+    assert.deepEqual([clientes(0), clientes(1), clientes(96)], ['aucune cliente', '1 cliente', '96 clientes']);
+  });
+
+  it('phraseEvolution : quantités puis écart entre parenthèses, jamais collés', () => {
+    const e = (courante: number, precedente: number) => ({ cle: 'x', titre: 'X', courante, precedente, ecart: courante - precedente });
+    assert.equal(phraseEvolution(e(8, 15)), '8 vendus, contre 15 (−7)');
+    assert.equal(phraseEvolution(e(0, 6)), '0 vendu, contre 6 (−6)');
+    assert.equal(phraseEvolution(e(1, 0)), '1 vendu, contre 0 (+1)');
+    assert.equal(sansEspacesFines(phraseEvolution(e(1200, 1000))), '1 200 vendus, contre 1 000 (+200)');
+  });
+
+  it('phraseVentes : avance, retard, même niveau ; sans comparaison (partielle, période d\'avant vide, deux devises) : la somme seule', () => {
+    assert.equal(sansEspacesFines(phraseVentes(vl(1_840_000, 124), vl(1_508_200, 109))), 'Ces 30 derniers jours, vos ventes sont en avance de 22 % sur les 30 jours d’avant.');
+    assert.equal(sansEspacesFines(phraseVentes(vl(920_000, 50), vl(1_000_000, 60))), 'Ces 30 derniers jours, vos ventes sont en retard de 8 % sur les 30 jours d’avant.');
+    assert.equal(sansEspacesFines(phraseVentes(vl(1_000_400, 50), vl(1_000_000, 60))), 'Ces 30 derniers jours, vos ventes sont au même niveau que les 30 jours d’avant : 10 004 €.');
+    assert.equal(sansEspacesFines(phraseVentes(vl(1_840_000, 124, true), vl(1_000_000, 60))), 'Ventes des 30 derniers jours : au moins 18 400 €, calcul partiel.');
+    assert.equal(sansEspacesFines(phraseVentes(vl(1_840_000, 124), vl(0, 0))), 'Ventes des 30 derniers jours : 18 400 €.');
+    assert.equal(sansEspacesFines(phraseVentes(vl(1_840_000, 124), null)), 'Ventes des 30 derniers jours : 18 400 €.');
+    assert.equal(sansEspacesFines(phraseVentes(vl(1_840_000, 124), vl(1_000_000, 60, false, 'USD'))), 'Ventes des 30 derniers jours : 18 400 €.');
+    assert.match(phraseVentes(vl(null, 3, false, null), vl(1, 1)), /^Je n’arrive pas/);
+    for (const t of [phraseVentes(vl(1, 1), vl(2, 2)), phraseVentes(vl(null, 1, false, null), null)]) propre(t);
+  });
+
+  it('phraseConsentement : 0, 1, toutes, aucune, mélange ; groupe vide : null', () => {
+    assert.equal(phraseConsentement({ total: 0, abonnees: 0, nonAbonnees: 0 }), null);
+    assert.equal(phraseConsentement({ total: 96, abonnees: 71, nonAbonnees: 25 }), '71 acceptent les e-mails. Shopify ne l’enverra pas aux 25 autres.');
+    assert.equal(phraseConsentement({ total: 2, abonnees: 1, nonAbonnees: 1 }), '1 accepte les e-mails. Shopify ne l’enverra pas à la cliente qui les refuse.');
+    assert.equal(phraseConsentement({ total: 12, abonnees: 12, nonAbonnees: 0 }), 'Les 12 acceptent les e-mails.');
+    assert.equal(phraseConsentement({ total: 1, abonnees: 1, nonAbonnees: 0 }), 'Elle accepte les e-mails.');
+    assert.equal(phraseConsentement({ total: 5, abonnees: 0, nonAbonnees: 5 }), 'Aucune des 5 n’accepte les e-mails : Shopify n’enverrait rien.');
+    assert.equal(phraseConsentement({ total: 1, abonnees: 0, nonAbonnees: 1 }), 'Elle n’accepte pas les e-mails : Shopify n’enverrait rien.');
+  });
+
+  it('demandesParSujet : sujets de l\'équipe, regroupés, Autre en dernier ; intention absente ou inconnue : Autre', () => {
+    assert.deepEqual(demandesParSujet(['suivi_colis', 'livre_non_recu', 'suivi_colis', 'hors_perimetre', null, 'inconnue', 'sans_demande', 'facture']), [
+      { sujet: 'Suivi de colis', n: 2 }, { sujet: 'Facture', n: 1 }, { sujet: 'Livré non reçu', n: 1 }, { sujet: 'Autre', n: 4 },
+    ]);
+    assert.deepEqual(demandesParSujet([]), []);
+  });
+});

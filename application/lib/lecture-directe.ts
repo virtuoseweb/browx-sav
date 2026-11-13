@@ -10,7 +10,7 @@
 import { ErreurGmail, echangerJeton, getThread } from '../../connectors/gmail.ts';
 import type { FilGmail } from '../../connectors/gmail.ts';
 import {
-  ErreurAuthShopify, ErreurShopify, NUMEROS_MAX, PLAFOND_COUT, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, commandesDuGroupe, compterCommandes,
+  ErreurAuthShopify, ErreurShopify, NUMEROS_MAX, PLAFOND_COUT, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
   compterSegment, ficheDeCommande, historiqueClient, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
 import type {
@@ -470,7 +470,6 @@ export async function lireNombreCommandes(env: Env, o: Options = {}): Promise<Le
 // inventée ni une somme partielle donnée pour complète.
 
 const JOUR_MS = 86_400_000;
-const horsListe = (quoi: string): ErreurShopify => new ErreurShopify(0, `Shopify : ${quoi} invalide`, 'argument_invalide');
 
 export interface VentesComparees {
   courante: VentesPeriode; // [maintenant − 30 j, maintenant[
@@ -545,26 +544,6 @@ export async function lireConsentementSegment(env: Env, segment: Segment, filtre
     const [total, abonnees] = await Promise.all([compterSegment(config, jeton, segment, base), compterSegment(config, jeton, segment, { ...base, abonneesEmail: true })]);
     if (abonnees > total) throw new ErreurShopify(200, 'Shopify : réponse illisible (forme inattendue)', 'forme_inattendue');
     return { total, abonnees, nonAbonnees: total - abonnees };
-  }), o.delaiMs ?? DELAI_LECTURE_MS);
-}
-
-export const JOURS_GROUPE_MAX = 365;
-export interface CommandesGroupe extends Ventes { clients: number; membresLus: number; partiel: boolean; groupeMouvant: boolean }
-
-// Commandes passées par un groupe de clientes depuis une date (effet d'une campagne), sans rien garder. Le groupe est lu tel qu'il est
-// aujourd'hui : `groupeMouvant` signale un segment à date relative (a_risque, nouveaux, fideles) dont les clientes qui ont commandé sont déjà
-// sorties, donc un résultat sous-estimé que l'écran doit dire. Date : dans les 365 derniers jours, avant maintenant.
-export async function lireCommandesDuGroupe(
-  env: Env, segment: Segment, filtres: FiltresSegment, depuis: Date, maintenant: Date, o: Options & { budgetMs?: number } = {},
-): Promise<Lecture<CommandesGroupe>> {
-  const config = configShopify(env, o.fetch);
-  if (config === null) return nonConfigure;
-  const echeance = Date.now() + (o.budgetMs ?? BUDGET_VENTES_MS);
-  return borner(() => avecJetonShopify(config, o, async (jeton) => {
-    const t = depuis.getTime();
-    if (Number.isNaN(t) || t >= maintenant.getTime() || t < maintenant.getTime() - JOURS_GROUPE_MAX * JOUR_MS) throw horsListe('date');
-    const r = await commandesDuGroupe(config, jeton, segment, filtres, depuis, { pagesMax: PAGES_VENTES_MAX, continuer: () => Date.now() < echeance, maintenant });
-    return { ...ventes(r.commandes), clients: r.clients, membresLus: r.membresLus, partiel: r.partiel, groupeMouvant: r.groupeMouvant };
   }), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 
