@@ -26,7 +26,7 @@ import { JOURS_CLOTURE_DOSSIER } from '../../store/dossiers.ts';
 import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE, empreinteFil } from '../../store/reglages.ts';
 import { MOTIFS_SANS_LECTURE, PREFIXE_MESSAGE_SANS_LECTURE } from '../../store/dernier-auteur.ts';
 import { decisions, dossiers, exceptionsTraitees } from '../../store/schema.ts';
-import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, SANS_FILTRE, conditionsFile, exceptionNonTraitee, marqueEnBase } from '../../store/tableau.ts';
+import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, SANS_FILTRE, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, marqueEnBase } from '../../store/tableau.ts';
 import { FAMILLE_INTENTION } from '../../store/categories.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
 import { SUJETS } from './vocabulaire-equipe.ts';
@@ -128,11 +128,30 @@ export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<Group
   when ${priseEnBase} and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} then 'aVous'
   else 'service' end)`;
 
-// « À vous de répondre », la référence : une demande listée (pas un e-mail ignoré) dont le groupe est aVous. À brancher sur l'accueil (U3).
+// « À vous de répondre », la référence : une demande listée (pas un e-mail ignoré) dont le groupe est aVous ; la liste de l'accueil
+// (requeteAVousAccueil), son « Voir les N » et /dossiers?vue=a-vous lisent ce même ensemble.
 export const aVousDeRepondreEnBase = (maintenant: Date): SQL<boolean> => sql<boolean>`(not ${exclueEnBase} and ${groupeEnBase(maintenant)} = 'aVous')`;
 export async function compterAVousDeRepondre(db: Pick<Db, 'select'>, maintenant: Date): Promise<number> {
   const [l] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).where(aVousDeRepondreEnBase(maintenant));
   return l?.n ?? 0;
+}
+
+// Accueil (components/aujourdhui.tsx, contre-revue E1) : les demandes « À vous de répondre » de la référence, les plus anciennes d'abord, une ligne
+// par demande. `depuis` : la plus ancienne exception en attente, sinon le dernier message lu (recuLeEnBase) ; `derniere` : l'exception à montrer
+// (celle du routeur d'abord, la plus récente), sinon la dernière décision du routeur, sinon la dernière décision ; `nombre` : exceptions en
+// attente (0 pour une demande prise ou d'envoi incertain sans exception : aucun geste « C'est réglé » d'ici).
+const enAttenteSql = sql`${decisions.dossierId} = ${DOSSIER} and ${conditionsFile({ ...SANS_FILTRE, exception: true })} and ${exceptionNonTraitee}`;
+const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
+export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, limite: number) {
+  return db.select({
+    dossier: dossiers.id,
+    depuis: sql<Date>`coalesce((select min(${decisions.decideLe}) from ${decisions} where ${enAttenteSql}), ${recuLeEnBase})`.mapWith(enDate),
+    derniere: sql<number | null>`coalesce(
+      (select (array_agg(${decisions.id} order by ${decisionDeLExecuteur} asc, ${decisions.decideLe} desc, ${decisions.id} desc))[1] from ${decisions} where ${enAttenteSql}),
+      ${sql.raw(derniereDecisionRouteurSql)},
+      (select max("dz"."id") from "decisions" "dz" where "dz"."dossier_id" = "dossiers"."id"))`.mapWith((v) => (v === null ? null : Number(v))),
+    nombre: sql<number>`(select count(*) from ${decisions} where ${enAttenteSql})`.mapWith(Number),
+  }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(sql`2 asc`, sql`1 asc`).limit(limite);
 }
 
 // Sujet (règle partagée avec la fiche cliente, lib/demandes.ts cleSujet) : le flux de la réponse d'abord ; sinon l'intention retenue de la

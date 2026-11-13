@@ -79,7 +79,7 @@ import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
 import { ID_CAMPAGNE, ecrireIssuesPassage, requeteCiblesARelancer, requeteTypeCampagne } from '../store/campagnes.ts';
 import { lireBlocagesRelance } from '../store/relance-fil.ts';
-import { RELECTURE_MAX, ecrireDernierAuteur, filsARelire, nosEnvoisDuFil } from '../store/dernier-auteur.ts';
+import { RELECTURE_JOURS, RELECTURE_MAX, ecrireDernierAuteur, filsARelire, nosEnvoisDuFil } from '../store/dernier-auteur.ts';
 import type { BlocagesRelance } from '../store/relance-fil.ts';
 import { FIL_GMAIL, motifRefusRelance, reponseApresDernierMessage } from './relance-fil.ts';
 import { controleAvantEnvoi, controlesDeFin, depotDisjoncteurReel } from './disjoncteur.ts';
@@ -527,15 +527,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   compter('fils_retenus', retenus.length);
   if (plafondAtteint) compter('plafond_atteint');
   // Lot E1 : une réponse tapée dans Gmail ne crée qu'un message SENT (sans INBOX) ; la liste ci-dessus ne revoit pas ce fil quand le message de la
-  // cliente est plus ancien que `depuis` ou que l'équipe a archivé le fil. Seconde liste `in:sent` (une lecture), puis relecture d'au plus
-  // RELECTURE_MAX fils connus d'une demande ouverte dont le historyId a changé, dans le plafond du passage. Ces fils passent par le chemin
-  // ordinaire (deja_decide : HUMAIN et historyId gardés) et ne déplacent jamais le curseur : il ne lit dernierLu que plafond atteint, et alors le
-  // budget est nul. Un échec de cette liste est compté, sans faire échouer le passage. Jamais en rejeu ni dans les modes `fil` et `campagne`.
+  // cliente est plus ancien que `depuis` ou que l'équipe a archivé le fil. Seconde liste `in:sent` sur RELECTURE_JOURS (pas depuis le curseur :
+  // un fil laissé au-delà du budget reste listé), puis relecture d'au plus RELECTURE_MAX fils connus d'une demande ouverte dont le historyId a
+  // changé, dans le plafond du passage. Ces fils passent par le chemin ordinaire (deja_decide : HUMAIN et historyId gardés) ; ils ne déplacent
+  // jamais le curseur (ni dernierLu ni plusAncienManuel) et leur lecture en échec n'est qu'un compte. Un échec de cette liste est compté, sans
+  // faire échouer le passage. Jamais en rejeu ni dans les modes `fil` et `campagne`.
   const relus = new Set<string>();
   const budget = Math.min(RELECTURE_MAX, plafond - retenus.length);
   if (rejeu === null && cibles === null && stockage.filsARelire && budget > 0) {
     try {
-      const listes2 = await sources.listerFils(`in:sent after:${Math.floor(depuis.getTime() / 1000)}`);
+      const listes2 = await sources.listerFils(`in:sent after:${Math.floor((maintenant.getTime() - RELECTURE_JOURS * JOUR_MS) / 1000)}`);
       const dejaListes = new Set(listes.map((l) => l.id));
       compter('fils_listes_envoyes', listes2.length);
       for (const id of await stockage.filsARelire(listes2.filter((l) => !dejaListes.has(l.id)), budget, maintenant)) relus.add(id);
@@ -590,7 +591,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     try {
       const lu = await sources.lireFil(id);
       lusHistoryIds.set(id, lu.historyId ?? null); // celui de la lecture complète, cohérent avec les messages lus (jamais celui de la liste)
-      for (const m of lu.messages) dernierLu = Math.max(dernierLu, m.date);
+      if (!relus.has(id)) for (const m of lu.messages) dernierLu = Math.max(dernierLu, m.date); // un fil relu ne déplace jamais le curseur
       const fil = rejeu === null ? lu : couperAvantReponse(lu, p.boite);
       // Envois du fil lus avant l'analyse : un message sortant qui porte notre Message-ID n'est pas une reprise humaine (§2 étape 2).
       const duFil = rejeu === null ? await stockage.envoisDuFil(id) : null;
@@ -635,7 +636,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // Envoi manuel en attente sur ce fil, ou d'issue inconnue (lot L7a) : la décision attend (le fil sera relu, le curseur ne le dépasse pas).
       const manuel = p.filsManuels?.get(f.filId);
       if (manuel !== undefined) {
-        plusAncienManuel = Math.min(plusAncienManuel, f.recuLe);
+        if (!relus.has(id)) plusAncienManuel = Math.min(plusAncienManuel, f.recuLe);
         return { type: 'ignore', compte: manuel === 'ambigu' ? 'message_manuel_incertain' : 'message_manuel_en_attente' };
       }
       if (f.formulaireIllisible) compter('formulaire_illisible');
@@ -698,6 +699,14 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         throw e;
       }
       journal(`fil ${hacherId(id)} : lecture en échec (${cleErreurLecture(e)})`);
+      // Lot E1 : relecture facultative, son échec n'est ni un échec du passage ni une décision lecture_impossible. Comme un fil listé illisible,
+      // son auteur devient inconnu (la demande revient « À vous ») ; relevé maintenant, il passe en fin d'ordre de relecture.
+      if (relus.has(id)) {
+        auteurs.set(id, { auteur: 'inconnu', le: null });
+        return { type: 'ignore', compte: 'relecture_lecture_en_echec' };
+      }
+      // Fil listé pour un nouveau message mais illisible : son auteur est inconnu dès maintenant (la demande revient « À vous »).
+      if (rejeu === null && cibles === null) auteurs.set(id, { auteur: 'inconnu', le: null });
       return { type: 'echec', id, f };
     }
   }

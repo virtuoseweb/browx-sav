@@ -11,6 +11,8 @@ import type { AuteurMessage } from './schema.ts';
 
 // Fils relus en plus de la liste, par passage, et toujours dans le plafond de lecture du passage (jobs/passage.ts).
 export const RELECTURE_MAX = 10;
+// Fenêtre de la liste `in:sent`, indépendante du curseur : un fil laissé au-delà de RELECTURE_MAX est encore listé aux passages suivants.
+export const RELECTURE_JOURS = 7;
 const JOUR_MS = 86_400_000;
 
 // Envois connus du fil, du service (`envois`) et de l'application (`envois_manuels`), tous statuts : un message du fil qui porte l'un de ces
@@ -41,7 +43,7 @@ export async function ecrireDernierAuteur(db: Db, filId: string, auteur: AuteurM
 // Fils candidats à la relecture parmi ceux d'une liste `in:sent` : déjà décidés, rattachés à une demande ouverte (ni close, ni sans message depuis
 // JOURS_CLOTURE_DOSSIER jours) qui attend l'équipe (une exception du routeur, ou un fil HUMAIN). Lecture du moteur : aucun état de vue.
 export function requeteFilsARelire(db: Pick<Db, 'selectDistinct'>, ids: string[], maintenant: Date) {
-  return db.selectDistinct({ id: fils.id, historyId: fils.historyId }).from(fils)
+  return db.selectDistinct({ id: fils.id, historyId: fils.historyId, releveLe: fils.dernierAuteurReleveLe }).from(fils)
     .innerJoin(dossiersFils, eq(dossiersFils.filId, fils.id))
     .innerJoin(dossiers, eq(dossiers.id, dossiersFils.dossierId))
     .where(and(
@@ -51,16 +53,16 @@ export function requeteFilsARelire(db: Pick<Db, 'selectDistinct'>, ids: string[]
     ));
 }
 
-// Au plus `limite` fils, dans l'ordre de la liste, dont le historyId listé diffère de celui gardé à la dernière lecture complète (un historyId
-// absent de la liste ne se compare pas : le fil n'est pas relu).
+// Au plus `limite` fils dont le historyId listé diffère de celui gardé à la dernière lecture complète (un historyId absent de la liste ne se
+// compare pas : le fil n'est pas relu). Ordre stable, indépendant de la liste Gmail : jamais relevé en tête, puis l'auteur relevé le plus ancien,
+// puis l'id. Un fil relu garde le historyId lu et sort des candidats ; un fil relu illisible est relevé `inconnu` (jobs/passage.ts) et passe en
+// fin d'ordre : dix fils durablement illisibles ne bloquent jamais les suivants.
 export async function filsARelire(db: Pick<Db, 'selectDistinct'>, candidats: readonly { id: string; historyId: string | null }[], limite: number, maintenant: Date): Promise<string[]> {
   const comparables = candidats.filter((c) => c.historyId !== null);
   if (limite <= 0 || comparables.length === 0) return [];
-  const gardes = new Map((await requeteFilsARelire(db, [...new Set(comparables.map((c) => c.id))], maintenant)).map((l) => [l.id, l.historyId]));
-  const retenus: string[] = [];
-  for (const c of comparables) {
-    if (retenus.length >= limite) break;
-    if (gardes.has(c.id) && gardes.get(c.id) !== c.historyId && !retenus.includes(c.id)) retenus.push(c.id);
-  }
-  return retenus;
+  const listes = new Map(comparables.map((c) => [c.id, c.historyId]));
+  return (await requeteFilsARelire(db, [...listes.keys()], maintenant))
+    .filter((l) => l.historyId !== listes.get(l.id))
+    .sort((a, b) => (a.releveLe?.getTime() ?? -Infinity) - (b.releveLe?.getTime() ?? -Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, limite).map((l) => l.id);
 }

@@ -11,7 +11,7 @@ import { CLE_MAIN_PRISE, empreinteFil } from '../../store/reglages.ts';
 import * as s from '../../store/schema.ts';
 import {
   closeEnBase, compterAVousDeRepondre, compterDemandes, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
-  envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase,
+  envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase, requeteAVousAccueil,
 } from './demandes-base.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -191,6 +191,18 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal(await compterAVousDeRepondre(base.db, MAINTENANT), aVous.length);
     assert.equal(aVous.length, 13);
     assert.ok(aVous.some((l) => l.id === ids.envoiIncertain), 'un envoi incertain reste « À vous de répondre » : la page dit « vérifiez dans Gmail »');
+    // Accueil (contre-revue E1) : même ensemble et même compte que la liste, les plus anciennes d'abord ; une demande prise ou d'envoi incertain
+    // y est, sans exception à régler d'ici ; une demande répondue dans Gmail n'y est plus.
+    const accueil = await requeteAVousAccueil(base.db, MAINTENANT, 501);
+    assert.equal(accueil.length, await compterAVousDeRepondre(base.db, MAINTENANT));
+    assert.deepEqual(accueil.map((l) => l.dossier).sort((x, y) => x - y), aVous.map((l) => l.id).sort((x, y) => x - y));
+    for (const nom of ['envoiIncertain', 'prise', 'exception', 'deuxExceptions']) assert.ok(accueil.some((l) => l.dossier === ids[nom]), `accueil : ${nom}`);
+    for (const nom of ['reponseGmail', 'priseGmail', 'priseRepondue']) assert.ok(!accueil.some((l) => l.dossier === ids[nom]), `accueil sans : ${nom}`);
+    const ligne = (nom: string) => accueil.find((l) => l.dossier === ids[nom])!;
+    assert.equal(ligne('prise').nombre, 0);
+    assert.equal(ligne('deuxExceptions').nombre, 2);
+    assert.ok(accueil.every((l) => l.derniere !== null), 'chaque ligne a une décision à montrer');
+    for (let i = 1; i < accueil.length; i += 1) assert.ok(accueil[i - 1]!.depuis.getTime() <= accueil[i]!.depuis.getTime(), 'les plus anciennes d\'abord');
   });
 
   it('« C\'est réglé » groupé : tout ou rien dans une transaction ; une décision qui n\'est plus une exception est passée, pas un refus global', async () => {

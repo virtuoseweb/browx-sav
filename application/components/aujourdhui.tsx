@@ -8,7 +8,7 @@
 // phrases composées et calculs purs : lib/aujourdhui.ts. Le rôle `admin` voit le même écran ; ses détails techniques sont ajoutés par la page.
 import Link from 'next/link';
 import { Suspense, cache } from 'react';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, not, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import { FAMILLE_INTENTION } from '../../store/categories.ts';
 import { decisions, ecartes, envois } from '../../store/schema.ts';
@@ -33,6 +33,7 @@ import { boiteSav, lireColisImmobiles, lireFils, lireVentesComparees } from '../
 import { clientesDesDecisions, nomAffiche, nomsDesClientes } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
 import { DemanderAgentGrand } from './demander-agent.tsx';
+import { requeteAVousAccueil } from '../lib/demandes-base.ts';
 import { agentBoutiqueOuvert } from './agent-boutique.ts';
 import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, motifEquipe } from '../lib/vocabulaire-equipe.ts';
 
@@ -73,9 +74,9 @@ async function PhraseDuJour() {
 
 interface Demande {
   dossier: number;
-  depuis: Date; // décision d'exception non réglée la plus ancienne de la demande : depuis quand elle attend
-  derniere: number; // exception à montrer : la plus récente du routeur, sinon celle de l'exécuteur des envois
-  nombre: number; // exceptions non réglées de la demande : « C'est réglé » d'ici n'en règle qu'une, il n'est proposé que pour une seule
+  depuis: Date; // décision d'exception non réglée la plus ancienne de la demande, sinon le dernier message lu : depuis quand elle attend
+  derniere: number | null; // exception à montrer (la plus récente du routeur, sinon celle de l'exécuteur), sinon la dernière décision
+  nombre: number; // exceptions non réglées : « C'est réglé » d'ici n'en règle qu'une, il n'est proposé que pour une seule (jamais pour 0)
 }
 interface LigneDemande {
   depuis: Date;
@@ -88,23 +89,15 @@ interface LigneDemande {
   raison: string | null;
 }
 
-const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
-
-// Demandes en attente : une par dossier, les plus anciennes d'abord, sans borne de date (une cliente sans réponse ne disparaît jamais en
-// silence). Une exception sans dossier (conversation rattachée à aucune demande : requeteDecision, store/db.ts) n'a ni page ni suite possible
+// Demandes en attente : l'ensemble « À vous de répondre » de la référence (lib/demandes-base.ts, requeteAVousAccueil : même ensemble et même
+// compte que /dossiers?vue=a-vous), une ligne par demande, les plus anciennes d'abord, sans borne de date (une cliente sans réponse ne
+// disparaît jamais en silence). Une exception sans dossier (conversation rattachée à aucune demande : requeteDecision, store/db.ts) n'a ni page ni suite possible
 // pour l'équipe : comptée à part (une par conversation) et dite en mots, jamais nommée ni comptée dans « Voir les N ».
 async function demandesEnAttente(): Promise<{ demandes: Demande[]; plus: boolean; sansPage: number }> {
   const { db } = base();
   const enAttente = and(conditionsFile({ ...SANS_FILTRE, exception: true }), exceptionNonTraitee);
   const [lignes, [sans]] = await Promise.all([
-    db.select({
-      dossier: sql<number>`${decisions.dossierId}`.mapWith(Number),
-      depuis: sql<Date>`min(${decisions.decideLe})`.mapWith(enDate),
-      derniere: sql<number>`(array_agg(${decisions.id} order by ${decisionDeLExecuteur} asc, ${decisions.decideLe} desc, ${decisions.id} desc))[1]`.mapWith(Number),
-      nombre: sql<number>`count(*)`.mapWith(Number),
-    }).from(decisions)
-      .where(and(enAttente, isNotNull(decisions.dossierId)))
-      .groupBy(decisions.dossierId).orderBy(sql`2 asc`, sql`1 asc`).limit(DEMANDES_COMPTEES_MAX + 1),
+    requeteAVousAccueil(db, new Date(), DEMANDES_COMPTEES_MAX + 1),
     db.select({ n: sql<number>`count(distinct ${decisions.filId})`.mapWith(Number) }).from(decisions).where(and(enAttente, isNull(decisions.dossierId))),
   ]);
   return { demandes: lignes.slice(0, DEMANDES_COMPTEES_MAX), plus: lignes.length > DEMANDES_COMPTEES_MAX, sansPage: sans?.n ?? 0 };
@@ -116,11 +109,11 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
   const lues = await db.select({
     id: decisions.id, fil: decisions.filId, a: decisions.intentionA, b: decisions.intentionB, motif: decisions.motif,
     executeur: sql<boolean>`${decisionDeLExecuteur}`,
-  }).from(decisions).where(inArray(decisions.id, demandes.map((d) => d.derniere)));
+  }).from(decisions).where(inArray(decisions.id, demandes.flatMap((d) => (d.derniere === null ? [] : [d.derniere]))));
   const par = new Map(lues.map((l) => [l.id, l]));
   // Exception de l'exécuteur des envois (envoi:, ticket:, decision:, manuel:) : ni lecture A/B, ni n° de commande, parfois ni empreinte. Le sujet
   // et la cliente viennent de la dernière décision du routeur du même dossier (hors rejeu) ; aucune : l'exception elle-même.
-  const aRelire = demandes.filter((d) => par.get(d.derniere)?.executeur === true).map((d) => d.dossier);
+  const aRelire = demandes.filter((d) => d.derniere !== null && par.get(d.derniere)?.executeur === true).map((d) => d.dossier);
   const routeur = aRelire.length === 0 ? [] : await db.selectDistinctOn([decisions.dossierId], {
     id: decisions.id, dossier: decisions.dossierId, a: decisions.intentionA, b: decisions.intentionB,
   }).from(decisions)
@@ -128,7 +121,7 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     .orderBy(decisions.dossierId, desc(decisions.decideLe), desc(decisions.id));
   const parDossier = new Map(routeur.map((r) => [r.dossier, r]));
   return demandes.flatMap((d) => {
-    const l = par.get(d.derniere);
+    const l = d.derniere === null ? undefined : par.get(d.derniere);
     if (l === undefined) return [];
     const source = (l.executeur ? parDossier.get(d.dossier) : undefined) ?? { id: l.id, a: l.a, b: l.b };
     const raison = motifEquipe(l.motif);
@@ -136,7 +129,8 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
       depuis: d.depuis, decision: l.id, source: source.id, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
       sujet: sujetDe(source.a, source.b, FAMILLE_INTENTION),
       // La raison générique (« Demande à lire ») n'apprend rien de plus que la ligne elle-même : tue.
-      raison: raison === null || raison === PHRASES.motifALire ? null : raison,
+      // Sans exception en attente (prise, envoi incertain), le motif de la dernière décision n'est pas une raison d'attendre.
+      raison: d.nombre === 0 || raison === null || raison === PHRASES.motifALire ? null : raison,
     }];
   });
 }

@@ -27,6 +27,7 @@ const LIBELLES: Record<string, string> = {
   fils_listes_envoyes: 'Fils listés parmi les messages envoyés',
   relecture_reponse_equipe: 'Fils relus après une réponse de l\'équipe',
   relecture_en_echec: 'Échecs de la liste des messages envoyés',
+  relecture_lecture_en_echec: 'Fils relus restés illisibles (sans effet)',
   dernier_auteur_cliente: 'Fils dont le dernier message vient de la cliente',
   dernier_auteur_equipe: 'Fils dont le dernier message est une réponse tapée dans Gmail',
   dernier_auteur_service: 'Fils dont le dernier message est un envoi du service ou de l\'application',
