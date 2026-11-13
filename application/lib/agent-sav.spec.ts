@@ -11,7 +11,7 @@ import * as s from '../../store/schema.ts';
 import { ISSUES_AGENT, MODELES_AGENT_BASE, OUTILS_AGENT_BASE } from '../../store/schema.ts';
 import {
   ACTIONS_BOUTIQUE, APPELS_TOUR_MAX, FIL_CARACTERES_MAX, FIL_MESSAGES_MAX, QUESTION_MAX, REPLI, TEXTES_FIXES_AGENT, TOURS_MAX, entreesAgent, interroger,
-  phraseSure, poserQuestion, requeteSure,
+  outilsBoutique, phraseSure, poserQuestion, requeteSure,
 } from './agent-sav.ts';
 import type { ClientAgent, Outil } from './agent-sav.ts';
 import { viderJetons } from './lecture-directe.ts';
@@ -312,7 +312,45 @@ describe('boucle bornée (sans base)', () => {
     const a = await boucle(faux([tour(appel('comptes_decisions')), tour(repondre('Huit sujets.', 'r1', 'voir_clientes'))]).client, [outilFactice('comptes_decisions', [], huit)]);
     assert.deepEqual([a.reponse?.autres, a.reponse?.voirTout], [3, { libelle: 'Voir les 8', href: '/dossiers' }]);
     const b = await boucle(faux([tour(appel('colis_immobiles')), tour(repondre('Huit colis.', 'r1', 'voir_chiffres'))]).client, [outilFactice('colis_immobiles', [], huit)]);
-    assert.deepEqual([b.reponse?.autres, b.reponse?.voirTout], [3, null]);
+    assert.deepEqual([b.reponse?.autres, b.reponse?.voirTout], [3, { libelle: 'Voir les 8', href: '/#colis' }]);
+    const c = await boucle(faux([tour(appel('decisions')), tour(repondre('Huit décisions.', 'r1'))]).client, [outilFactice('decisions', [], huit)]);
+    assert.deepEqual([c.reponse?.autres, c.reponse?.voirTout], [3, null], 'outil sans page : « et 3 autres »');
+  });
+
+  it('groupes de clientes : titres de la page Clientes (« À relancer »), nombre illisible dit en mots, singulier accordé', async () => {
+    viderJetons();
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      const json = (c: unknown) => new Response(JSON.stringify(c), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (/oauth\/access_token$/.test(u)) return json({ access_token: 'jeton-fictif', expires_in: 86399 });
+      if (/graphql/.test(u)) {
+        const q = JSON.parse(String(init?.body)).variables.requete as string;
+        if (q.startsWith('first_order_date')) return json({ errors: [{ message: 'x', extensions: { code: 'INVALID_SEGMENT' } }] });
+        return json({ data: { customerSegmentMembers: { totalCount: q.includes('last_order_date < -180d') ? 12 : q.includes('>= 3') ? 1 : 40 } } });
+      }
+      throw new Error(`appel inattendu : ${u}`);
+    }) as typeof fetch;
+    try {
+      const env = { SHOPIFY_STORE_HANDLE: 'boutique-fictive', SHOPIFY_CLIENT_ID: 'id-fictif', SHOPIFY_CLIENT_SECRET: 'secret-fictif', SHOPIFY_API_VERSION: '2026-07' };
+      const segments = outilsBoutique({ db: null as never, env, maintenant: MAINTENANT }).find((o) => o.code === 'segments')!;
+      assert.doesNotMatch(segments.description, /risque/);
+      const lu = await segments.lire(5000);
+      assert.ok(lu.lignes.includes('À relancer : 12 clientes'), lu.lignes.join(' | '));
+      assert.ok(lu.lignes.includes('Fidèles : 1 cliente'), lu.lignes.join(' | '));
+      assert.ok(lu.lignes.includes('Nouvelles : nombre illisible'), lu.lignes.join(' | '));
+      for (const l of lu.lignes) { assert.doesNotMatch(l, /\?|risque/i, l); assert.ok(estSurPourEquipe(l), l); }
+    } finally {
+      globalThis.fetch = reseauReel;
+      viderJetons();
+    }
+  });
+
+  it('« et N autres » et « Voir les N » comptés sur le total de l’outil, pas sur sa liste plafonnée', async () => {
+    const vingt = Array.from({ length: 20 }, (_, i) => `Commande #${15400 + i}`);
+    const colis: Outil = { code: 'colis_immobiles', description: 'x', async lire() { return { ...LU(vingt), total: 37 }; } };
+    const r = await boucle(faux([tour(appel('colis_immobiles')), tour(repondre('37 colis.', 'r1', 'voir_colis'))]).client, [colis]);
+    assert.deepEqual([r.reponse?.lignes.length, r.reponse?.autres, r.reponse?.voirTout], [5, 32, { libelle: 'Voir les 37', href: '/#colis' }]);
+    assert.deepEqual(r.reponse?.action, { libelle: 'Voir les colis', href: '/#colis' });
   });
 });
 
@@ -655,7 +693,7 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     assert.deepEqual([r.reponse.lignes, r.reponse.autres], [['Commande #15401', 'Commande #15402', 'Commande #15403', 'Commande #15404', 'Commande #15405'], 2], 'cinq lignes au plus, le reste compté');
     assert.equal(r.reponse.source, 'D’après Futurlog');
     assert.deepEqual(r.reponse.action, { libelle: 'Voir ce qui vous attend', href: '/dossiers?vue=a-vous' });
-    assert.equal(r.reponse.voirTout, null, 'colis immobiles : aucune page qui les liste, « et 2 autres »');
+    assert.deepEqual(r.reponse.voirTout, { libelle: 'Voir les 7', href: '/#colis' }, 'colis immobiles : listés sur Aujourd’hui, total de l’outil');
     assert.deepEqual(f.recus[0].tools.map((t: any) => t.name), ['colis_immobiles', 'segments', 'ventes', 'comptes_decisions', 'repondre']);
     assert.deepEqual(filsLus, [], 'aucune conversation lue');
     const envoye = JSON.stringify(f.recus);

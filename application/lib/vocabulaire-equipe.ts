@@ -933,3 +933,33 @@ export const REFUS_TEXTE_EQUIPE = {
   reserveAdmin: 'Ce sujet est réglé pour répondre seul aux clientes : un texte modifié partirait sans relecture. Seul Simon peut le changer.',
   reserveIllisible: 'Je n’arrive pas à lire le réglage de ce sujet. Par prudence, seul Simon peut changer ce texte pour l’instant.',
 } as const;
+
+// --- Lot P1 : « Demander à l'agent » sur la boutique (§2, barre du haut ; §5) ---
+// Barre du haut, agent ouvert : un seul champ. Vide, il dit ses deux usages ; dès la saisie, il montre les deux gestes, celui que fera Entrée
+// mis en avant (choisi d'après la saisie, lib/champ-unique.ts), l'autre à un clic ou une flèche. Aujourd'hui : le champ en grand et trois
+// exemples, chacun servi par une lecture de la portée boutique (colis immobiles, groupes de clientes, comptes par sujet).
+export const AGENT_BOUTIQUE = {
+  indicatif: 'Chercher une cliente ou poser une question',
+  etiquette: 'Chercher une cliente ou demander à l’agent',
+  chercher: 'Chercher',
+  chercherAide: 'un nom, un e-mail ou un n°\u00a0de commande',
+  chercherDetail: 'Clientes, commandes et demandes',
+  demander: 'Demander à l’agent',
+  demanderAide: 'une question sur la boutique, par exemple «\u00a0Combien de colis sont bloqués\u202f?\u00a0»',
+  demanderDetail: 'Une réponse avec les chiffres de la boutique',
+  entree: 'Entrée',
+  gestes: 'Chercher ou demander',
+  // Un seul verbe pour la recherche, partout (bouton, attente, étiquette) : « Chercher ».
+  chercherEtiquette: 'Chercher une cliente ou une commande',
+  chercherEnCours: 'Je cherche…',
+  titre: 'Demander à l’agent',
+  phrase: 'Posez votre question comme à une collègue. Je réponds avec les chiffres de la boutique\u00a0: colis, ventes, clientes et demandes.',
+  champ: 'Votre question pour l’agent',
+  indicatifGrand: 'Écrivez votre question',
+  exemplesTitre: 'Exemples de questions',
+  exemples: [
+    'Combien de colis sont bloqués\u202f?',
+    'Combien de clientes sont à relancer\u202f?',
+    'Quel sujet revient le plus ce mois-ci\u202f?',
+  ],
+} as const;

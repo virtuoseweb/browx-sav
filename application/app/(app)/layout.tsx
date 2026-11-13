@@ -5,6 +5,9 @@
 // de groupe, l'administration les mêmes plus « Espace Simon » et ses compteurs. Masquer une entrée ne protège rien : chaque page de l'Espace
 // Simon appelle exigerAdmin(). L'état et les compteurs sont lus en base sous Suspense : la coquille s'affiche sans les attendre. Un layout ne
 // se rend pas de nouveau à la navigation interne : ils datent du dernier chargement complet de la page (docs/design.md §7).
+// Lot P1 (docs/ux-equipe.md §2, §5) : agent ouvert, le champ de la barre cherche une cliente ou pose une question à l'agent (portée boutique) ;
+// coupé ou illisible, il ne fait que chercher. Le réglage est lu une fois par requête (components/agent-boutique.ts, partagé avec Aujourd'hui),
+// sous Suspense : le repli est la recherche seule, la coquille ne l'attend pas.
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
@@ -12,9 +15,14 @@ import { auth, signOut } from '../../auth.ts';
 import { Compteur, EtatService } from '../../components/etat-service.tsx';
 import { CoquilleNavigation } from '../../components/navigation.tsx';
 import { Recherche } from '../../components/recherche.tsx';
+import { agentBoutiqueOuvert } from '../../components/agent-boutique.ts';
 import { menuDe, roleCourant } from '../../lib/role.ts';
 
 const attente = <span className="etat-attente" aria-busy="true">État du service…</span>;
+
+async function ChampBarre() {
+  return <Recherche agent={await agentBoutiqueOuvert()} />;
+}
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const role = await roleCourant();
@@ -29,7 +37,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <CoquilleNavigation
       etat={<Suspense fallback={attente}><EtatService variante="barre" role={role} /></Suspense>}
       etatMenu={<Suspense fallback={attente}><EtatService variante="menu" role={role} /></Suspense>}
-      compte={compte} email={session?.user?.email ?? ''} recherche={<Recherche />} menu={menuDe(role)}
+      compte={compte} email={session?.user?.email ?? ''} recherche={<Suspense fallback={<Recherche />}><ChampBarre /></Suspense>} menu={menuDe(role)}
       compteurs={role === 'admin' ? {
         urgentes: <Suspense fallback={null}><Compteur de="urgentes" /></Suspense>,
         alertes: <Suspense fallback={null}><Compteur de="alertes" /></Suspense>,
