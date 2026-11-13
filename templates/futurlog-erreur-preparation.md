@@ -36,11 +36,11 @@ Merci par avance pour votre retour rapide, vos vérifications et votre aide dans
 
 Bien cordialement,
 
-L'équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel
 ```
 
 ## Notes
 
 Canal : `CreateSupportRequest` (objet = `Subject`, texte = `Message` ≤ 10 000 car., commande dans `LinkedEntities`, 3 pièces jointes de 5 Mo au plus).
 `{produit_et_quantite_commandes}` vient de Shopify et de `OrderLines` ; `{quantite}` en unités Futurlog (1 × `LL1274980` = un lot de 50) ; `{produit_et_quantite_recus}` vient du client.
-Signature : « L'équipe Brow.X Professionnel » (Brow.X, 2026-11-10, point 5, D1).
+Signature : « L’équipe Brow.X Professionnel » (Brow.X, 2026-11-10, point 5, D1).

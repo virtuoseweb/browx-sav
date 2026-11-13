@@ -15,7 +15,7 @@ Votre commande a été colisée et sera récupérée par votre transporteur aujo
 Merci pour votre commande et votre confiance.
 
 Belle journée à vous,
-L'équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel
 ```
 
 ## Variables

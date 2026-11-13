@@ -15,7 +15,7 @@ Nous restons à votre disposition si vous avez besoin d'informations complément
 
 Belle journée à vous !
 
-L'équipe Brow.X Professionnel ✨
+L’équipe Brow.X Professionnel
 ```
 
 ## Variables

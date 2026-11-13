@@ -34,7 +34,7 @@ Nous vous remercions pour votre compréhension et restons à votre disposition p
 
 Bien cordialement,
 
-L'équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel
 ```
 
 ## Variante sans n° de commande

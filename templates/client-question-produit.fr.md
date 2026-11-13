@@ -17,7 +17,7 @@ Merci pour votre patience et votre confiance !
 
 Belle journée à vous ✨
 
-L'équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel
 ```
 
 ## Variables

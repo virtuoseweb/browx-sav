@@ -20,7 +20,7 @@ Dans l’attente de votre retour,
 
 Bien cordialement,
 
-L'équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel
 ```
 
 ## Notes

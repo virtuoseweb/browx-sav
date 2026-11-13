@@ -22,7 +22,7 @@ Nous vous remercions sincèrement pour votre patience, votre compréhension et v
 À très bientôt,
 
 Bien cordialement,
-L'équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel
 ```
 
 ## Version B · variante neutre (à valider)

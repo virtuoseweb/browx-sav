@@ -9,7 +9,7 @@ Bonjour {prenom}
 Merci pour votre message !
 Afin de mieux vous aider, pourriez-vous préciser votre demande et nous indiquer le produit concerné ou votre numéro de commande, si nécessaire ?
 Merci pour votre retour !
-L'équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel
 ```
 
 ## Variables

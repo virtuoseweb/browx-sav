@@ -15,7 +15,7 @@ Vous pouvez consulter les informations de retrait ici : {lien_suivi}.
 
 Merci pour votre confiance et belle découverte de vos produits !
 
-L'équipe Brow.X Professionnel ✨
+L’équipe Brow.X Professionnel
 ```
 
 ## Variables

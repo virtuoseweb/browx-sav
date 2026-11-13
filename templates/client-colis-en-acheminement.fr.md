@@ -15,7 +15,7 @@ Vous pouvez suivre son évolution ici : {lien_suivi}.
 
 Nous vous souhaitons une belle réception et vous remercions encore pour votre confiance !
 
-L'équipe Brow.X Professionnel ✨
+L’équipe Brow.X Professionnel
 ```
 
 ## Variables

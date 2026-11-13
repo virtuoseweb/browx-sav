@@ -13,7 +13,7 @@ Votre commande n° {numero_commande} étant déjà à un stade avancé de prépa
 
 Merci pour votre compréhension et votre confiance.
 
-L'équipe Brow.X Professionnel ✨
+L’équipe Brow.X Professionnel
 ```
 
 ## Variables

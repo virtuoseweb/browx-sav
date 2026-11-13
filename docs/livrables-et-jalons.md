@@ -1,6 +1,6 @@
 # Livrables, jalons et ajout de nouveaux flux
 
-Statut : proposé. Dernière mise à jour : 2026-11-12 (§6, mise en service de l'application).
+Statut : proposé. Dernière mise à jour : 2026-11-13 (§6, client OAuth dans le projet Brow.X).
 
 ## 1. Besoin et réponse
 
@@ -83,19 +83,25 @@ Conséquences dès maintenant, sans écrire d'interface :
 Tout ce qui se construit sans accord de Simon est construit et prouvé (`docs/application.md`, lots L1 à L13). Restent ses actions, dans cet
 ordre ; chacune débloque la suivante. Aucune n'est faite par Claude sans son accord explicite (AGENTS.md).
 
-1. **Client OAuth Google de l'application, dans un projet Google Cloud DISTINCT de celui de la boîte SAV.** Ne jamais changer l'audience
-   du projet de la boîte SAV (« Interne ») : l'audience vaut pour tout le projet, et en « Externe, En test » le jeton Gmail du passage
-   (`gmail.modify`) expirerait 7 jours après chaque consentement (`docs/00-cadrage.md`, `docs/architecture.md`). Nouveau projet (ex.
-   « browx-sav-connexion ») : « Écran de consentement OAuth », type externe, statut « En test », utilisateurs de test = les adresses de
-   l'équipe et de Simon ; portées `openid`, `email`, `profile` seulement (exemptées de l'expiration de 7 jours ; Auth.js ne garde aucun jeton
-   Google). « Identifiants », « ID client OAuth », application Web, URI de redirection autorisée `https://<domaine>/api/auth/callback/google`
-   (le domaine Vercel de l'étape 2, puis le domaine définitif s'il change). Garder l'ID et le secret pour l'étape 2.
+1. **Client OAuth Google de l'application, dans le projet Brow.X existant « automation-ia-et-sav »** (choix de Simon, 2026-11-13).
+   Se connecter à Google Cloud avec le compte Brow.X qui a créé ce projet (`info@`), « Identifiants », « Créer des identifiants »,
+   « ID client OAuth », type « Application Web », URI de redirection autorisée `https://<domaine>/api/auth/callback/google` (le domaine
+   Vercel de l'étape 2, puis le domaine définitif s'il change). Garder l'ID et le secret pour l'étape 2. **Ne rien changer à l'écran de
+   consentement** : il reste « Interne » (l'audience vaut pour tout le projet ; en « Externe, En test », le jeton Gmail du passage expirerait
+   en 7 jours). Conséquence d'« Interne » : seuls les comptes Google Workspace de Brow.X (`@browxprofessionnel.com`) peuvent se connecter,
+   aucune adresse extérieure (pas l'adresse personnelle de Simon). Un compte partagé (`info@`) fonctionne, mais le journal ne distingue
+   alors pas qui a fait quoi, et tous ses utilisateurs ont les droits d'administration s'il est dans `ADRESSES_ADMIN` : des comptes
+   nominatifs Brow.X sont préférables quand ils existent. Variante, seulement si une adresse extérieure doit entrer : un projet Google Cloud
+   distinct, écran « Externe, En test », utilisateurs de test listés, portées `openid`, `email`, `profile` seulement.
+   **Fait le 2026-11-13** : client « sav-application-connexion » (Application Web), URI de redirection `http://localhost:3190/api/auth/callback/google`
+   pour l'essai local ; identifiants dans `.env` (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`). Connexion Google réussie par Simon avec `info@` sur
+   l'application locale branchée sur la base Neon (2026-11-13). Reste : ajouter l'URI du domaine Vercel à l'étape 2.
 2. **Projet Vercel** (Hobby, décision de Simon du 2026-11-11, usage commercial exclu par les conditions de Vercel). « Add New Project », dépôt
    `virtuoseweb/browx-sav`, Root Directory `application` (l'installation est déjà posée par `application/vercel.json`). Variables (Production)
    : celles de `application/.env.example`, sans `ACCES_DEV` ni `AUTH_TRUST_HOST` ; `DATABASE_URL` = l'URL directe Neon du service (jamais
    l'hôte `-pooler`) ; `AUTH_SECRET` = `npx auth secret` ; `AUTH_GOOGLE_ID` et `AUTH_GOOGLE_SECRET` de l'étape 1 ; `SAV_CLE_HACHAGE`,
    `SAV_MAILBOX`, `GOOGLE_*` et `SHOPIFY_*` = les mêmes valeurs que le passage (secrets GitHub) ; `GITHUB_JETON_DECLENCHEUR` = le jeton du
-   cron externe (`docs/application.md` §6) ; `ADRESSES_AUTORISEES` = l'équipe et Simon ; `ADRESSES_ADMIN` = Simon (et la responsable SAV
+   cron externe (`docs/application.md` §6) ; `ADRESSES_AUTORISEES` = les comptes Brow.X de l'équipe (`info@` compris) ; `ADRESSES_ADMIN` = le compte Brow.X de l'administration (et la responsable SAV
    si Simon le décide). Avant la preuve, vérifier que la base Neon porte toutes les migrations (l'application ne migre pas ; le passage le
    fait à chaque créneau) : sinon `node --env-file=.env store/migrer.ts`. Preuve : connexion Google réussie, tableau de bord lu sur la base
    Neon, page `/modeles` lisible (fichiers tracés).

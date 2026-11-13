@@ -15,7 +15,7 @@ Vous recevrez très prochainement un email contenant votre numéro de suivi dès
 
 Belle journée à vous !
 
-L'équipe Brow.X Professionnel ✨
+L’équipe Brow.X Professionnel
 ```
 
 ## Variables
