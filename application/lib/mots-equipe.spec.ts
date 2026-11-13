@@ -119,6 +119,33 @@ describe('extraction du HTML rendu', () => {
     assert.deepEqual(mots('page'), ['dossier', 'passage', 'ticket']);
   });
 
+  // Lot U1 (/dossiers) : parties suspendues d'un tableau, partie imbriquée arrivée avant son emplacement, ordre du document.
+  it('partie suspendue d\'un tableau : <tbody id="S:n"> et <tr id="S:n"> se rattachent à la zone de leur emplacement P:n', () => {
+    const e = extraire(`<html><head><title>x</title></head><body><header><span>Accueil</span></header>
+      <main id="contenu"><table><tbody><template id="P:4"></template></tbody></table><table><tbody><template id="P:5"></template></tbody></table></main>
+      <table hidden><tbody id="S:4"><tr><td>Le dossier</td></tr></tbody></table><table hidden><tr id="S:5"><td>un passage</td></tr></table></body></html>`);
+    assert.deepEqual(chercher(e, 'coquille').trouvailles.map((t) => t.mot), [], 'rien du tableau ne compte pour la coquille');
+    assert.deepEqual(chercher(e, 'page').trouvailles.map((t) => t.mot), ['dossier', 'passage']);
+  });
+
+  it('partie imbriquée arrivée AVANT la partie qui porte son emplacement : rattachée à la zone de cet emplacement, pas à la coquille', () => {
+    const e = extraire(`<html><head><title>x</title></head><body><header><template id="B:1"></template></header>
+      <main id="contenu"><template id="B:2"></template></main>
+      <div hidden id="S:7"><p>le dossier</p></div>
+      <div hidden id="S:2"><section><p>un passage</p><template id="B:7"></template></section></div>
+      <div hidden id="S:1"><span>le jeton</span></div></body></html>`);
+    assert.deepEqual(chercher(e, 'coquille').trouvailles.map((t) => t.mot), ['jeton']);
+    assert.deepEqual(chercher(e, 'page').trouvailles.map((t) => t.mot), ['dossier', 'passage']);
+  });
+
+  it('fragments et liens rendus dans l\'ordre du document, même quand une partie est jugée en différé', () => {
+    const e = extraire(`<html><head><title>x</title></head><body><main id="contenu"><template id="B:2"></template><p>premier</p></main>
+      <div hidden id="S:7"><p>deuxième</p><a href="/a">lien a</a></div>
+      <div hidden id="S:2"><p>troisième</p><template id="B:7"></template><a href="/b">lien b</a></div></body></html>`);
+    assert.deepEqual(e.fragments.filter((f) => f.zone === 'page' && f.source === 'texte').map((f) => f.texte), ['premier', 'deuxième', 'lien a', 'troisième', 'lien b']);
+    assert.deepEqual(e.liens, ['/a', '/b']);
+  });
+
   it('les numéros du rendu en flux sont en hexadécimal : B:a / S:a (onzième partie) se rattachent aussi', () => {
     const e = extraire(`<html><head><title>x</title></head><body><header><template id="B:a"></template></header><main id="contenu"><template id="B:1f"></template></main>
       <div hidden id="S:a"><span>le jeton</span></div><div hidden id="S:1f"><p>un ticket</p></div></body></html>`);

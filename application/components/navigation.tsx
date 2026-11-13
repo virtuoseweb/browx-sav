@@ -9,38 +9,23 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
-export const GROUPES = [
-  { titre: 'Suivi', sections: [
-    { href: '/', libelle: 'Tableau de bord' },
-    { href: '/file', libelle: 'File' },
-    { href: '/exceptions', libelle: 'Exceptions', compteur: 'urgentes' },
-    { href: '/alertes', libelle: 'Alertes', compteur: 'alertes' },
-  ] },
-  { titre: 'Dossiers', sections: [
-    { href: '/dossiers', libelle: 'Dossiers' },
-    { href: '/clients', libelle: 'Clients' },
-    { href: '/business', libelle: 'Business' },
-    { href: '/campagnes', libelle: 'Campagnes' },
-  ] },
-  { titre: 'Moteur', sections: [
-    { href: '/passages', libelle: 'Passages' },
-    { href: '/canvas', libelle: 'Canvas' },
-    { href: '/modeles', libelle: 'Modèles' },
-    { href: '/reglages', libelle: 'Réglages' },
-  ] },
-] as const;
+// Menu par rôle : calculé côté serveur (lib/role.ts, menuDe) et reçu en données ; ce module client n'importe pas lib/role.ts (store, base).
+export interface EntreeMenu { href: string; libelle: string; compteur?: 'urgentes' | 'alertes'; aussi?: readonly string[] }
+export interface GroupeMenu { titre: string | null; entrees: readonly EntreeMenu[] }
 
 const TELEPHONE = '(max-width: 600px)';
-const estActif = (href: string, chemin: string) => (href === '/' ? chemin === '/' : chemin === href || chemin.startsWith(`${href}/`));
+const sous = (href: string, chemin: string) => (href === '/' ? chemin === '/' : chemin === href || chemin.startsWith(`${href}/`));
+const estActif = (e: EntreeMenu, chemin: string) => sous(e.href, chemin) || (e.aussi ?? []).some((h) => sous(h, chemin));
 
 // Panneau ouvrant (menu Compte, recherche du téléphone) : se ferme sur Échap (focus rendu au bouton) et au clic hors du cadre. Un
 // déclencheur posé hors du cadre (bouton Recherche) est ignoré ici : sinon son pointerdown fermerait, puis son clic rouvrirait.
 function useFermeture(
   ouvert: boolean, fermer: (rendreFocus: boolean) => void, cadre: RefObject<HTMLElement | null>, declencheur?: RefObject<HTMLElement | null>,
+  echapDocument = true,
 ) {
   useEffect(() => {
     if (!ouvert) return;
-    const echap = (e: KeyboardEvent) => { if (e.key === 'Escape') fermer(true); };
+    const echap = (e: KeyboardEvent) => { if (e.key === 'Escape' && echapDocument) fermer(true); };
     const dehors = (e: PointerEvent) => {
       const cible = e.target as Node;
       if (declencheur?.current?.contains(cible)) return;
@@ -49,7 +34,41 @@ function useFermeture(
     document.addEventListener('keydown', echap);
     document.addEventListener('pointerdown', dehors);
     return () => { document.removeEventListener('keydown', echap); document.removeEventListener('pointerdown', dehors); };
-  }, [ouvert, fermer, cadre, declencheur]);
+  }, [ouvert, fermer, cadre, declencheur, echapDocument]);
+}
+
+// Phrase d'état (docs/ux-equipe.md §2) : un bouton qui dit l'état en une phrase et ouvre un petit panneau non modal (niveau 4 dans la barre,
+// en place dans le menu) : explication, état par sujet, « Mettre en pause ». Le contenu arrive rendu par le serveur et reste dans le HTML,
+// masqué par data-ouvert (jamais par hidden). Échap pressé dans le panneau le ferme et rend le focus au bouton, sans fermer le menu du
+// téléphone : l'événement s'arrête au cadre. Une seconde Échap ferme le menu.
+export function PanneauEtat({ id, courte, famille, variante, children }: {
+  id: string; courte: string; famille: string; variante: 'barre' | 'menu'; children: ReactNode;
+}) {
+  const [ouvert, setOuvert] = useState(false);
+  const bouton = useRef<HTMLButtonElement>(null);
+  const cadre = useRef<HTMLDivElement>(null);
+  const chemin = usePathname();
+  useEffect(() => setOuvert(false), [chemin]);
+  const fermer = useRef((rendreFocus: boolean) => { setOuvert(false); if (rendreFocus) bouton.current?.focus(); }).current;
+  // Au bureau, Échap pressée hors du cadre ferme aussi ; dans le menu, elle revient au menu (qui se ferme).
+  useFermeture(ouvert, fermer, cadre, undefined, variante === 'barre');
+  return (
+    <div
+      className={`etat etat-${variante}`} ref={cadre}
+      // La racine React de Next est le document : stopPropagation n'arrête pas les autres écouteurs du document, stopImmediatePropagation si
+      // (celui de React est posé avant eux, à l'hydratation).
+      onKeyDown={(e) => { if (e.key === 'Escape' && ouvert) { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); fermer(true); } }}
+    >
+      <button
+        ref={bouton} type="button" className="etat-bouton" data-famille={famille} aria-expanded={ouvert} aria-controls={id}
+        onClick={() => setOuvert((o) => !o)}
+      >
+        <span className="pastille" aria-hidden="true" />
+        <span>{courte}</span>
+      </button>
+      <div id={id} className="etat-panneau" data-ouvert={ouvert}>{children}</div>
+    </div>
+  );
 }
 
 function MenuCompte({ email, children }: { email: string; children: ReactNode }) {
@@ -76,8 +95,10 @@ function MenuCompte({ email, children }: { email: string; children: ReactNode })
   );
 }
 
-export function CoquilleNavigation({ etat, compte, email, recherche, compteurs, children }: {
-  etat: ReactNode; compte: ReactNode; email: string; recherche: ReactNode; compteurs: Record<string, ReactNode>; children: ReactNode;
+// `etat` : la phrase d'état de la barre ; `etatMenu` : la même, rendue pour le menu (ids distincts). `menu` : groupes du rôle (lib/role.ts).
+export function CoquilleNavigation({ etat, etatMenu, compte, email, recherche, compteurs, menu: groupes, children }: {
+  etat: ReactNode; etatMenu: ReactNode; compte: ReactNode; email: string; recherche: ReactNode; compteurs: Record<string, ReactNode>;
+  menu: readonly GroupeMenu[]; children: ReactNode;
 }) {
   const chemin = usePathname();
   const [menu, setMenu] = useState(false);
@@ -142,22 +163,25 @@ export function CoquilleNavigation({ etat, compte, email, recherche, compteurs, 
       </header>
       <div className="coquille-corps">
         <nav className="menu" id="menu-principal" aria-label="Sections" data-ouvert={menu}>
-          <div className="menu-etat">{etat}</div>
-          {GROUPES.map((g) => (
-            <div key={g.titre} className="menu-groupe">
-              <p className="menu-groupe-titre" id={`menu-${g.titre.toLowerCase()}`}>{g.titre}</p>
-              <ul aria-labelledby={`menu-${g.titre.toLowerCase()}`}>
-                {g.sections.map((s) => (
-                  <li key={s.href}>
-                    <Link href={s.href} aria-current={estActif(s.href, chemin) ? 'page' : undefined} onClick={() => { versContenu.current = menu; setMenu(false); }}>
-                      <span>{s.libelle}</span>
-                      {'compteur' in s && compteurs[s.compteur]}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          <div className="menu-etat">{etatMenu}</div>
+          {groupes.map((g, i) => {
+            const idTitre = g.titre === null ? undefined : `menu-groupe-${i}`;
+            return (
+              <div key={g.titre ?? i} className="menu-groupe" data-groupe={g.titre === null ? 'commun' : 'espace'}>
+                {g.titre !== null && <p className="menu-groupe-titre" id={idTitre}>{g.titre}</p>}
+                <ul aria-labelledby={idTitre}>
+                  {g.entrees.map((s) => (
+                    <li key={s.href}>
+                      <Link href={s.href} aria-current={estActif(s, chemin) ? 'page' : undefined} onClick={() => { versContenu.current = menu; setMenu(false); }}>
+                        <span>{s.libelle}</span>
+                        {s.compteur !== undefined && compteurs[s.compteur]}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
           <div className="menu-compte">
             <span className="code compte-email">{email}</span>
             {compte}

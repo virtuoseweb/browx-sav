@@ -8,9 +8,9 @@ import { decisions } from '../../store/schema.ts';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { base } from './base.ts';
 import { lireNomsClients } from './lecture-directe.ts';
-import type { NomDeClient } from './lecture-directe.ts';
 
-export type NomsClients = Record<string, NomDeClient> | null;
+export type { NomsClients } from './nom-affiche.ts';
+import type { NomsClients } from './nom-affiche.ts';
 
 type Citation = { empreinte: string; numeros: string[] };
 
@@ -46,3 +46,6 @@ export async function clientesDesDecisions(ids: number[]): Promise<Map<number, C
 }
 
 export const nomsDesClientes = (clientes: Map<number, ClienteDeDecision>): Promise<NomsClients> => noms(regrouper([...clientes.values()].map((c) => ({ empreinte: c.empreinte, numeros: c.numeros }))));
+
+// Nom affiché d'une cliente (lot U1) : lib/nom-affiche.ts (fonction pure, testée), réexportée ici pour les pages.
+export { nomAffiche } from './nom-affiche.ts';

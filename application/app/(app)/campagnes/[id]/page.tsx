@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
+import { exigerAdmin } from '../../../../lib/role.ts';
 import { ID_CAMPAGNE } from '../../../../lib/campagnes.ts';
 import { EnTete, Marqueur, Section, StatutMarqueur, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { LIBELLE_ROUTE, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleMotif, statutCampagneAffiche } from '../../../../lib/libelles.ts';
@@ -47,6 +48,7 @@ function Criteres({ criteres }: { criteres: [string, unknown][] }) {
 export default async function Campagne({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const { id: brut } = await params;
   const q = await searchParams;
   const relance = typeof q.relance === 'string' && CODE.test(q.relance) ? q.relance : null;

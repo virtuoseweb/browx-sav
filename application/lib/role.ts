@@ -1,0 +1,101 @@
+// Rôle de la personne connectée et garde de l'Espace Simon (docs/ux-equipe.md §2, lot U1). Le rôle vient de roleDe (store/reglages.ts) : admin
+// si l'adresse autorisée est aussi dans ADRESSES_ADMIN, sinon equipe ; null hors liste blanche.
+//
+// Masquer une entrée du menu ne protège rien : chaque page de l'Espace Simon appelle `await exigerAdmin()` en première instruction (garde de
+// source : lib/role.spec.ts). Le rôle equipe est renvoyé vers `/`, une session hors liste vers `/connexion`. Une garde de page ne protège pas
+// une server action : chaque action garde son propre contrôle de rôle.
+//
+// Session et redirection sont des dépendances : `auth.ts` (next-auth) et `next/navigation` ne se chargent pas sous node --test. Les vraies
+// sont importées à l'appel, côté serveur seulement.
+import { cache } from 'react';
+import { roleDe } from '../../store/reglages.ts';
+import type { Role } from '../../store/reglages.ts';
+import { NAVIGATION } from './vocabulaire-equipe.ts';
+
+export type { Role } from '../../store/reglages.ts';
+
+export interface DependancesRole {
+  adresse: () => Promise<string | null | undefined>;
+  autorisee: (adresse: string | null | undefined) => boolean;
+  adressesAdmin: () => string | undefined;
+  rediriger: (cible: string) => never;
+}
+
+async function dependancesReelles(): Promise<DependancesRole> {
+  const [{ auth, autorisee }, { redirect }] = await Promise.all([import('../auth.ts'), import('next/navigation')]);
+  return {
+    adresse: async () => (await auth())?.user?.email,
+    autorisee,
+    adressesAdmin: () => process.env.ADRESSES_ADMIN,
+    rediriger: (cible) => redirect(cible),
+  };
+}
+
+export async function roleAvec(d: DependancesRole): Promise<Role | null> {
+  const adresse = (await d.adresse()) ?? '';
+  return roleDe(adresse, d.autorisee(adresse), d.adressesAdmin());
+}
+
+// Où renvoyer une personne qui ouvre une page de l'Espace Simon : null si elle y a droit.
+export function destinationAdmin(role: Role | null): '/connexion' | '/' | null {
+  if (role === null) return '/connexion';
+  return role === 'admin' ? null : '/';
+}
+
+export async function exigerAdminAvec(d: DependancesRole): Promise<void> {
+  const cible = destinationAdmin(await roleAvec(d));
+  if (cible !== null) d.rediriger(cible);
+}
+
+// Une lecture par requête : le layout, la recherche et la page demandent le même rôle.
+export const roleCourant = cache(async (): Promise<Role | null> => roleAvec(await dependancesReelles()));
+
+export async function exigerAdmin(): Promise<void> {
+  const d = await dependancesReelles();
+  const cible = destinationAdmin(await roleCourant());
+  if (cible !== null) d.rediriger(cible);
+}
+
+// --- Menu par rôle (docs/ux-equipe.md §2) ---
+
+export interface EntreeMenu {
+  href: string;
+  libelle: string;
+  // Compteur de la ligne (administration seulement : exceptions urgentes, alertes non acquittées).
+  compteur?: 'urgentes' | 'alertes';
+  // Autres débuts de chemin où la ligne est active (Clientes sur une commande, Réglages sur les réponses types).
+  aussi?: readonly string[];
+}
+export interface GroupeMenu { titre: string | null; entrees: readonly EntreeMenu[] }
+
+// E-mails clientes (/emails) n'existe qu'avec le lot U6 : l'entrée reste masquée jusque-là, car un lien vers une page absente contredit
+// « vrai ou rien » (§1). U6 passe cette constante à true en même temps qu'il crée la page.
+export const EMAILS_PRETE = false;
+
+const EQUIPE: readonly EntreeMenu[] = [
+  { href: '/', libelle: NAVIGATION.aujourdhui },
+  { href: '/dossiers', libelle: NAVIGATION.demandes },
+  { href: '/clients', libelle: NAVIGATION.clientes, aussi: ['/commandes'] },
+  { href: '/business', libelle: NAVIGATION.chiffres },
+  ...(EMAILS_PRETE ? [{ href: '/emails', libelle: NAVIGATION.emails }] : []),
+  { href: '/reglages', libelle: NAVIGATION.reglages, aussi: ['/modeles'] },
+];
+
+// Espace Simon : pages de l'administration, vocabulaire technique conservé, chacune gardée par exigerAdmin().
+export const ESPACE_SIMON: GroupeMenu = {
+  titre: 'Espace Simon',
+  entrees: [
+    { href: '/file', libelle: 'File' },
+    { href: '/exceptions', libelle: 'Exceptions', compteur: 'urgentes' },
+    { href: '/alertes', libelle: 'Alertes', compteur: 'alertes' },
+    { href: '/passages', libelle: 'Passages' },
+    { href: '/canvas', libelle: 'Canvas' },
+    { href: '/campagnes', libelle: 'Relances SAV' },
+  ],
+};
+
+// Équipe : un seul groupe, sans intitulé. Administration : le même, puis l'Espace Simon.
+export function menuDe(role: Role): GroupeMenu[] {
+  const commun: GroupeMenu = { titre: null, entrees: EQUIPE };
+  return role === 'admin' ? [commun, ESPACE_SIMON] : [commun];
+}

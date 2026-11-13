@@ -1,9 +1,14 @@
 // État du service et compteurs du menu, en données pures (rendus par components/etat-service.tsx, testés par lib/etat-service.spec.ts).
 // Une valeur illisible s'écrit « illisible » en famille échec, jamais une position supposée ; seul l'arrêt actif, un disjoncteur ouvert
 // ou une lecture en échec prennent la famille échec. Le store n'est importé qu'en type : le module se charge sans base.
+//
+// Deux lectures du même état : `phraseEtat` (lot U1, docs/ux-equipe.md §2, table de vérité) pour la barre du haut de tous les rôles, et
+// `marquesEtat` (marqueurs techniques : arrêt, envoi réel, mode, disjoncteurs) pour les « Détails techniques » de l'administration.
+import type { ModePassage } from '../../store/schema.ts';
 import type { Lu, ReglagesLus } from '../../store/tableau.ts';
 import { MODE_PASSAGE, libelleFlux } from './libelles.ts';
 import type { Famille } from './libelles.ts';
+import { ETAT_SUJET_EQUIPE, FLUX_EQUIPE, PHRASES_ETAT, PHRASES_ETAT_SUJETS, SUJETS_COMPLEMENT } from './vocabulaire-equipe.ts';
 
 export interface Marque { cle: string; nom: string; texte: string; famille: Famille; detail?: string }
 
@@ -37,4 +42,98 @@ export function compteurAffiche(c: Compteurs, de: 'urgentes' | 'alertes'): { tex
   return de === 'urgentes'
     ? { texte: String(n), libelle: `${n} exception${s} urgente${s} sur 7 jours`, famille: 'etat-echec' }
     : { texte: String(n), libelle: `${n} alerte${s} non acquittée${s}`, famille: 'etat-attention' };
+}
+
+// --- Phrase d'état (lot U1, table de vérité du §2) ---
+
+// Ordre des modes, du plus bas au plus haut (store/schema.ts, MODES_PASSAGE) : recopié ici, le module ne charge pas le schéma (drizzle).
+// lib/etat-service.spec.ts vérifie l'égalité avec MODES_PASSAGE et avec modeEffectif (store/db.ts).
+const RANG_MODE: readonly ModePassage[] = ['ombre', 'brouillon', 'envoi'];
+
+export type EtatSujet = keyof typeof ETAT_SUJET_EQUIPE;
+export interface SujetLu { flux: string; sujet: string; etat: EtatSujet; texte: string }
+
+export interface EntreeEtat {
+  // Réglages du service (store/tableau.ts, reglages) ; null : la lecture a échoué.
+  reglages: ReglagesLus | null;
+  // `envoi_manuel_actif` (store/db.ts, reglagesEnvoiManuel), que ReglagesLus ne lit pas ; illisible si la lecture a levé.
+  envoiManuelActif: Lu<boolean>;
+  // Jeton de déclenchement présent (lib/declencheur.ts, jetonDeclencheur) et départ immédiat d'un message de l'équipe (lib/envoi-manuel.ts,
+  // departPrevu, L15) : « dans quelques minutes » seulement si les deux sont vrais, sinon la tournée de 11 h ou de 16 h.
+  jeton: boolean;
+  departImmediat: boolean;
+}
+
+export type CasEtat = 'illisible' | 'pause' | 'marche';
+export interface PhraseEtat {
+  cas: CasEtat;
+  courte: string;
+  longue: string[];
+  famille: Famille;
+  sujets: SujetLu[];
+  // L'arrêt est lu « actif » : le bouton « Mettre en pause » ne s'affiche pas.
+  arretActif: boolean;
+}
+
+// Mode effectif d'un sujet : le plus bas du mode des passages planifiés et du mode du sujet (store/db.ts, modeEffectif, pour une décision libre).
+export const modeDuSujet = (cron: ModePassage, sujet: ModePassage): ModePassage => RANG_MODE[Math.min(RANG_MODE.indexOf(cron), RANG_MODE.indexOf(sujet))]!;
+
+// État d'un sujet, d'après les réglages lus (jobs/actions.ts, reglagesOuverts : le service répond seul si le mode effectif est `envoi`, l'envoi
+// réel actif et le disjoncteur fermé). Un disjoncteur ouvert ne met en pause que ce que le service enverrait seul : envoi réel coupé, le sujet
+// observe (rien ne partirait, disjoncteur ou non) ; en brouillon il ne change rien.
+export function etatDuSujet(cron: ModePassage, sujet: ModePassage, envoiActif: boolean, disjoncteur: 'ouvert' | 'ferme'): EtatSujet {
+  const mode = modeDuSujet(cron, sujet);
+  if (mode === 'brouillon') return 'prepare';
+  if (mode !== 'envoi' || !envoiActif) return 'observe';
+  return disjoncteur === 'ouvert' ? 'pause' : 'repond';
+}
+
+// « au suivi de colis », « au suivi de colis et aux demandes de rétractation », « a, b et c ».
+export function listeSujets(flux: readonly string[]): string {
+  const c = flux.map((f) => SUJETS_COMPLEMENT[f] ?? 'aux autres demandes');
+  return c.length <= 1 ? (c[0] ?? '') : `${c.slice(0, -1).join(', ')} et ${c.at(-1)}`;
+}
+
+const ILLISIBLE: Omit<PhraseEtat, 'arretActif'> = {
+  cas: 'illisible', courte: PHRASES_ETAT.illisible.courte, longue: [PHRASES_ETAT.illisible.longue], famille: 'etat-echec', sujets: [],
+};
+
+export function phraseEtat(e: EntreeEtat): PhraseEtat {
+  const r = e.reglages;
+  // Arrêt lu « actif » : pause, même si une autre valeur est illisible (rien ne part, c'est vrai).
+  if (r !== null && 'valeur' in r.arret && r.arret.valeur) {
+    return { cas: 'pause', courte: PHRASES_ETAT.pause.courte, longue: [PHRASES_ETAT.pause.longue], famille: 'etat-echec', sujets: [], arretActif: true };
+  }
+  // Toute valeur nécessaire illisible : la ligne illisible, jamais une position supposée.
+  if (r === null || !('valeur' in r.arret) || !('valeur' in r.envoiActif) || !('valeur' in r.modeCron) || !('valeur' in e.envoiManuelActif)
+    || r.flux.some((f) => !('valeur' in f.mode) || !('valeur' in f.disjoncteur))) return { ...ILLISIBLE, arretActif: false };
+  const cron = r.modeCron.valeur;
+  const envoiActif = r.envoiActif.valeur;
+  const sujets: SujetLu[] = r.flux.map((f) => {
+    const etat = etatDuSujet(cron, (f.mode as { valeur: ModePassage }).valeur, envoiActif, (f.disjoncteur as { valeur: 'ouvert' | 'ferme' }).valeur);
+    return { flux: f.flux, sujet: FLUX_EQUIPE[f.flux] ?? 'Autre', etat, texte: ETAT_SUJET_EQUIPE[etat] };
+  });
+  const de = (etat: EtatSujet) => sujets.filter((s) => s.etat === etat).map((s) => s.flux);
+  const [repond, prepare, pause] = [de('repond'), de('prepare'), de('pause')];
+  const manuel = e.envoiManuelActif.valeur;
+  const immediat = e.jeton && e.departImmediat;
+
+  const observe = !manuel ? PHRASES_ETAT.observeEnvoiCoupe : immediat ? PHRASES_ETAT.observeDepartImmediat : PHRASES_ETAT.observeDepartTournee;
+  // J'observe partout, aucun sujet en pause : les trois lignes de la table, mot pour mot.
+  if (repond.length === 0 && prepare.length === 0 && pause.length === 0) {
+    return { cas: 'marche', courte: observe.courte, longue: [observe.longue], famille: 'etat-ombre', sujets, arretActif: false };
+  }
+  let courte = repond.length > 0 ? PHRASES_ETAT.repondSeule.courte : prepare.length > 0 ? PHRASES_ETAT_SUJETS.prepareCourte : observe.courte;
+  let famille: Famille = repond.length > 0 ? 'etat-envoi' : prepare.length > 0 ? 'etat-brouillon' : 'etat-ombre';
+  const longue: string[] = [];
+  if (repond.length > 0) longue.push(PHRASES_ETAT_SUJETS.repondSeule(listeSujets(repond)));
+  if (prepare.length > 0) longue.push(PHRASES_ETAT_SUJETS.prepare(listeSujets(prepare)));
+  if (pause.length > 0) {
+    // Ajout de la table : « , un sujet en pause » à la phrase courte, famille attention.
+    courte += PHRASES_ETAT_SUJETS.courteEnPause(pause.length);
+    famille = 'etat-attention';
+    longue.push(PHRASES_ETAT_SUJETS.enPause(listeSujets(pause), pause.length));
+  }
+  longue.push(!manuel ? PHRASES_ETAT_SUJETS.vosReponsesCoupe : immediat ? PHRASES_ETAT_SUJETS.vosReponsesImmediat : PHRASES_ETAT_SUJETS.vosReponsesTournee);
+  return { cas: 'marche', courte, longue, famille, sujets, arretActif: false };
 }

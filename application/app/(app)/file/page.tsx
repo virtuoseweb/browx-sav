@@ -11,6 +11,7 @@ import { FLUX } from '../../../../store/db.ts';
 import { CLIENTS, PAR_PAGE, PERIODES, requeteCompteEcartes, requeteComptesCategories, requeteEcartes, requeteFile } from '../../../../store/tableau.ts';
 import '../../../components/canvas.css';
 import { base } from '../../../lib/base.ts';
+import { exigerAdmin } from '../../../lib/role.ts';
 import { EnTete, EtatVide, Motif, Pagination, TableauDecisions, dateParis } from '../../../lib/affichage.tsx';
 import { LIBELLE_CLIENT, LIBELLE_EXCLUSION, LIBELLE_RAISON_ECART, LIBELLE_ROUTE, categorieAffichee, libelleFlux, libelleIntention } from '../../../lib/libelles.ts';
 import { LIBELLE_PERIODE, chaineFile, filtresDe, lireParametresFile } from '../../../lib/filtres.ts';
@@ -19,6 +20,7 @@ import type { ParametresFile, Recherche } from '../../../lib/filtres.ts';
 export const metadata = { title: 'File des e-mails · SAV Brow.X' };
 
 export default async function File({ searchParams }: { searchParams: Promise<Recherche> }) {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const p = lireParametresFile(await searchParams);
   const { db } = base();
   const filtres = filtresDe(p, new Date());

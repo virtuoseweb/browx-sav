@@ -197,7 +197,7 @@ describe('dictionnaire du §4 : mots clés', () => {
     assert.deepEqual(Object.values(V.NAVIGATION).slice(0, 6), ['Aujourd’hui', 'Demandes', 'Clientes', 'Mes chiffres', 'E-mails clientes', 'Réglages']);
     assert.equal(V.RECHERCHE_INDICATIF, 'Nom, e-mail ou n° de commande');
     assert.equal(V.MODES_EQUIPE.ombre, 'J’observe');
-    assert.equal(V.MODES_EQUIPE.brouillon, 'Je prépare, vous validez');
+    assert.equal(V.MODES_EQUIPE.brouillon, 'Je prépare pour essai, rien ne part');
     assert.equal(V.MODES_EQUIPE.envoi, 'Je réponds seule');
     assert.equal(V.BOUTONS.jeMenOccupe, 'Je m’en occupe');
     assert.equal(V.BOUTONS.serviceReprend, 'Le service peut reprendre');

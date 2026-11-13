@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { PAR_PAGE, requetePassages } from '../../../../../store/tableau.ts';
 import { base } from '../../../../lib/base.ts';
+import { exigerAdmin } from '../../../../lib/role.ts';
 import { EnTete, EtatVide, ModeMarqueur, Pagination, StatutPassageMarqueur, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { libelleErreurPassage } from '../../../../lib/journal-reglages.ts';
 import { lireId } from '../../../../lib/filtres.ts';
@@ -19,6 +20,7 @@ function duree(debut: Date, fin: Date | null): string {
 }
 
 export default async function Passages({ searchParams }: { searchParams: Promise<Recherche> }) {
+  await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   const avant = lireId((await searchParams).avant);
   const passages = await requetePassages(base().db, avant, PAR_PAGE);
   return (

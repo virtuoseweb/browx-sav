@@ -1,0 +1,107 @@
+// Rendu par rôle des éléments partagés de lib/affichage.tsx (lot U1) : Motif, SourceIndisponible, LuEnDirect, MentionCliente. Équipe : son mot,
+// sans code, sans empreinte, sans infobulle technique ; administration (rôle par défaut) : le balisage d'avant U1, à l'identique.
+// node --test ne lit pas le JSX : un crochet de chargement (module.registerHooks) transpile les .tsx avec typescript (jsx react-jsx) au
+// moment de l'import ; le rendu passe par react-dom/server, sans navigateur.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { describe, it } from 'node:test';
+import { createElement } from 'react';
+import type { ComponentType } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ts from 'typescript';
+import { trouverMotsInterdits } from './mots-equipe.ts';
+import { libelleMotif } from './libelles.ts';
+import { CLIENTE_EQUIPE, PHRASES, SOURCE_INDISPONIBLE_EQUIPE, motifEquipe } from './vocabulaire-equipe.ts';
+import type { Indisponible } from './lecture-directe.ts';
+
+registerHooks({
+  resolve: (specifier, context, nextResolve) => nextResolve(specifier === 'next/link' ? 'next/link.js' : specifier, context),
+  load: (url, context, nextLoad) => {
+    if (!url.startsWith('file:') || !url.endsWith('.tsx')) return nextLoad(url, context);
+    const source = readFileSync(fileURLToPath(url), 'utf8');
+    const { outputText } = ts.transpileModule(source, {
+      fileName: fileURLToPath(url),
+      compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    return { format: 'module', source: outputText, shortCircuit: true };
+  },
+});
+
+type Composants = {
+  Motif: ComponentType<{ motif: string; regle?: string; role?: 'admin' | 'equipe' }>;
+  SourceIndisponible: ComponentType<{ source: string; lecture: Indisponible; role?: 'admin' | 'equipe' }>;
+  LuEnDirect: ComponentType<{ role?: 'admin' | 'equipe' }>;
+  MentionCliente: ComponentType<{ connu: boolean | null; role?: 'admin' | 'equipe' }>;
+};
+const A = await import(new URL('./affichage.tsx', import.meta.url).href) as Composants;
+const { MentionClient } = await import(new URL('./categorie.tsx', import.meta.url).href) as { MentionClient: ComponentType<{ connu: boolean | null }> };
+const rendre = <P extends object>(C: ComponentType<P>, p: P): string => renderToStaticMarkup(createElement(C, p));
+// Texte visible et attributs d'un balisage, pour le balayage des mots de l'équipe.
+const texte = (html: string) => html.replace(/<[^>]*>/g, ' ');
+
+// Équipe : aucun title, aucune classe code, aucun des codes passés, aucun mot interdit.
+function propreEquipe(html: string, codes: string[]) {
+  assert.doesNotMatch(html, /\stitle=/, html);
+  assert.doesNotMatch(html, /class="[^"]*\bcode\b/, html);
+  for (const c of codes) assert.ok(!html.includes(c), `${c} dans ${html}`);
+  assert.deepEqual(trouverMotsInterdits(texte(html)), [], html);
+}
+
+describe('Motif', () => {
+  it('équipe : son mot, ou « Demande à lire » pour un motif réservé ou inconnu ; jamais le code ni la règle', () => {
+    const connu = 'divergence_ab';
+    assert.equal(rendre(A.Motif, { motif: connu, regle: 'R12', role: 'equipe' }), `<span>${motifEquipe(connu)}</span>`);
+    assert.equal(rendre(A.Motif, { motif: 'motif_inconnu_x', regle: 'R12', role: 'equipe' }), `<span>${PHRASES.motifALire}</span>`);
+    assert.equal(rendre(A.Motif, { motif: 'exclusion_spam', role: 'equipe' }), `<span>${PHRASES.motifALire}</span>`);
+    for (const m of [connu, 'motif_inconnu_x', 'exclusion_spam']) propreEquipe(rendre(A.Motif, { motif: m, regle: 'R12', role: 'equipe' }), [m, 'R12']);
+  });
+  it('administration (défaut) : libellé et code en infobulle ; motif hors table par son code ; identique sans rôle', () => {
+    const l = libelleMotif('divergence_ab')!;
+    assert.equal(rendre(A.Motif, { motif: 'divergence_ab', regle: 'R12' }), `<span title="divergence_ab · R12">${l}</span>`);
+    assert.equal(rendre(A.Motif, { motif: 'divergence_ab' }), `<span title="divergence_ab">${l}</span>`);
+    assert.equal(rendre(A.Motif, { motif: 'motif_inconnu_x', regle: 'R12' }), '<span class="code" title="R12">motif_inconnu_x</span>');
+    assert.equal(rendre(A.Motif, { motif: 'divergence_ab', regle: 'R12', role: 'admin' }), rendre(A.Motif, { motif: 'divergence_ab', regle: 'R12' }));
+  });
+});
+
+describe('SourceIndisponible', () => {
+  const refus: Indisponible = { etat: 'indisponible', raison: 'refus', code: 'shopify_401', statut: 401 };
+  it('équipe : une phrase (ce qui s\'est passé, quoi faire), sans code, sans marqueur, sans infobulle, pour chaque raison', () => {
+    for (const raison of ['non_configure', 'delai', 'refus', 'erreur'] as const) {
+      const html = rendre(A.SourceIndisponible, { source: 'Shopify', lecture: { ...refus, raison }, role: 'equipe' });
+      assert.equal(html, `<p class="indisponible indisponible-equipe" role="status" data-source="shopify" data-raison="${raison}">${SOURCE_INDISPONIBLE_EQUIPE[raison]('Shopify')}</p>`);
+      propreEquipe(html, ['shopify_401', '401', 'marqueur']);
+    }
+  });
+  it('administration (défaut) : marqueur « Shopify indisponible », code en infobulle, raison technique, à l\'identique', () => {
+    assert.equal(rendre(A.SourceIndisponible, { source: 'Shopify', lecture: refus }),
+      '<div class="indisponible" role="status" data-source="shopify" data-raison="refus"><span class="marqueur etat-attention" title="shopify_401">'
+      + '<span class="pastille" aria-hidden="true"></span>Shopify indisponible</span><span class="secondaire">accès refusé</span></div>');
+    assert.equal(rendre(A.SourceIndisponible, { source: 'Shopify', lecture: refus, role: 'admin' }), rendre(A.SourceIndisponible, { source: 'Shopify', lecture: refus }));
+  });
+});
+
+describe('LuEnDirect', () => {
+  it('équipe : rien ; administration (défaut) : « lu en direct »', () => {
+    assert.equal(rendre(A.LuEnDirect, { role: 'equipe' }), '');
+    assert.equal(rendre(A.LuEnDirect, {}), '<span class="secondaire">lu en direct</span>');
+    assert.equal(rendre(A.LuEnDirect, { role: 'admin' }), rendre(A.LuEnDirect, {}));
+  });
+});
+
+describe('MentionCliente', () => {
+  it('équipe : « Cliente Brow.X », « Pas encore cliente », rien si non vérifié', () => {
+    assert.equal(rendre(A.MentionCliente, { connu: true, role: 'equipe' }), `<span class="caption secondaire" data-client="connu">${CLIENTE_EQUIPE.connu}</span>`);
+    assert.equal(rendre(A.MentionCliente, { connu: false, role: 'equipe' }), `<span class="caption secondaire" data-client="nouveau">${CLIENTE_EQUIPE.nouveau}</span>`);
+    assert.equal(rendre(A.MentionCliente, { connu: null, role: 'equipe' }), '');
+    for (const connu of [true, false]) propreEquipe(rendre(A.MentionCliente, { connu, role: 'equipe' }), []);
+  });
+  it('administration (défaut) : le rendu de MentionClient (lib/categorie.tsx), à l\'identique', () => {
+    for (const connu of [true, false, null]) {
+      assert.equal(rendre(A.MentionCliente, { connu }), rendre(MentionClient, { connu }));
+      assert.equal(rendre(A.MentionCliente, { connu, role: 'admin' }), rendre(MentionClient, { connu }));
+    }
+  });
+});
