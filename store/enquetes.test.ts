@@ -75,7 +75,7 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     await sql`insert into dossiers_fils (dossier_id, fil_id) values (${d!.id}, ${D0})`;
     const [x] = await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, intention_a)
       values (${p!.id}, ${D0}, 'd0m', 'v', 'exception', 'exception', '[]'::jsonb, 'colis_immobile', 'x', false, ${d!.id}, 'suivi_colis') returning id`;
-    await sql`insert into tickets (passage_id, decision_id, commande, code_action, ticket_futurlog, statut, dossier_id) values (${p!.id}, ${x!.id}, '#14967', 'F1', '106613', 'cree', ${d!.id})`;
+    await sql`insert into tickets (passage_id, decision_id, commande, code_action, ticket_futurlog, statut, dossier_id, cree_le) values (${p!.id}, ${x!.id}, '#14967', 'F1', '106613', 'cree', ${d!.id}, ${new Date(HORLOGE.getTime() - 2 * 3600_000).toISOString()}::timestamptz)`;
     await sql`insert into etats_futurlog (commande, expeditions, vu_le) values ('#14967', ${JSON.stringify([{ etat: 'Expédiée', codeEtat: 40, colis: [{ transporteur: 'COL_EXP', numeroSuivi: SUIVI, etat: 'x', codeEtat: 50, dateExpedition: '2026-11-04' }] }])}::jsonb, now())`;
     return { dossier0: d!.id as number };
   }
