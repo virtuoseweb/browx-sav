@@ -83,7 +83,7 @@ import type {
 } from '../core/route/types.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, exclusionDuMessage, parserFormulaire } from '../eval/extract.ts';
 import type { EnvoiLu, Observation, VueColis } from '../store/db.ts';
-import type { RaisonEcart } from '../store/schema.ts';
+import type { AuteurMessage, RaisonEcart } from '../store/schema.ts';
 
 const JOUR_MS = 86_400_000;
 const NUMEROS_MAX = 3; // au-delà de deux n°, le routeur sort déjà en exception deux_numeros : inutile de tout lire
@@ -124,6 +124,20 @@ export function nosEnvois(lus: { messageIds: string[]; gmailIds: string[] } | nu
 
 export const estNotreEnvoi = (m: MessageGmail, nos: NosEnvois): boolean =>
   nos.gmailIds.has(m.id) || (m.entetes['message-id'] !== undefined && nos.messageIds.has(idNormalise(m.entetes['message-id'])));
+
+// Lot E1 : auteur du dernier message du fil lu (un code, jamais un texte), pour le seul classement de l'équipe : aucune décision du service n'en
+// dépend. Un brouillon (DRAFT) n'est pas un message : le texte d'un envoi manuel attend dans un brouillon de la boîte. `nos` : envois connus du
+// fil, ceux du service ET les envois manuels de l'application (store/dernier-auteur.ts) ; un message sortant qui n'en est pas un est une
+// réponse tapée dans Gmail (`equipe`, la règle de deLEquipe). Expéditeur illisible (ni adresse ni SENT), date absente ou fil vide : `inconnu`.
+export function auteurDuDernierMessage(fil: FilGmail, boite: string, nos: NosEnvois): { auteur: AuteurMessage; le: Date | null } {
+  const m = fil.messages.filter((x) => !x.labelIds.includes('DRAFT')).at(-1);
+  if (m === undefined) return { auteur: 'inconnu', le: null };
+  const le = Number.isFinite(m.date) && m.date > 0 ? new Date(m.date) : null;
+  if (estNotreEnvoi(m, nos)) return { auteur: 'service', le };
+  if (deLEquipe(m, boite)) return { auteur: 'equipe', le };
+  if (m.de.adresse.trim() === '' || le === null) return { auteur: 'inconnu', le };
+  return { auteur: 'cliente', le };
+}
 
 // --- Analyse du fil ---
 

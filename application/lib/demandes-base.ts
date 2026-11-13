@@ -3,13 +3,16 @@
 // d'une demande lit son groupe par la même expression (faitsDeLaDemande) : une seule définition.
 //
 // Priorité du groupe (la première qui s'applique) :
-//   1. À vous de répondre : une décision « à vous » du jour sans suite ni marque (la même condition que l'écran Aujourd'hui et que /exceptions :
-//      conditionsFile avec exception, et exceptionNonTraitee de store/tableau.ts) ;
+//   1. À vous de répondre : un envoi d'issue inconnue ; ou une décision « à vous » du jour sans suite ni marque (la même condition que l'écran
+//      Aujourd'hui et que /exceptions : conditionsFile avec exception, et exceptionNonTraitee de store/tableau.ts), sauf si l'équipe a répondu
+//      dans Gmail sur le fil de cette décision (lot E1, repondueDansGmailEnBase : la demande reste dans /exceptions jusqu'au geste, mais attend la
+//      cliente) ;
 //   2. Réglées : demande close (clos_le, ou sans message depuis JOURS_CLOTURE_DOSSIER jours, la règle d'estClos), ou dont la dernière décision
 //      a été marquée « C'est réglé » sans rien de nouveau depuis ;
 //   3. À vous de répondre : un fil pris par « Je m'en occupe » (fils.etat HUMAIN et dernier geste du journal `main_prise`, comme etatsMain), tant
-//      qu'aucune réponse n'est partie ou prévue depuis le dernier message lu (sinon la demande attend la cliente, rien à répondre) ; un fil HUMAIN
-//      parce que l'équipe a répondu dans Gmail n'attend rien d'elle tant que la cliente n'a pas récrit ;
+//      qu'aucune réponse n'est partie, prévue ou tapée dans Gmail depuis le dernier message lu (une réponse de l'équipe, d'où qu'elle parte, met
+//      la demande en attente de la cliente) ; un fil HUMAIN parce que l'équipe a répondu dans Gmail n'attend rien d'elle tant que la cliente
+//      n'a pas récrit ;
 //   4. Le service s'en occupe : le reste.
 // Les e-mails ignorés (toutes les décisions de la demande sont des exclusions du routeur : publicité, robots, notifications) ne sont ni listés ni
 // comptés ; leur page reste ouverte (faitsDeLaDemande les signale, l'administration les lit).
@@ -21,6 +24,7 @@ import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
 import { JOURS_CLOTURE_DOSSIER } from '../../store/dossiers.ts';
 import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE, empreinteFil } from '../../store/reglages.ts';
+import { MOTIFS_SANS_LECTURE, PREFIXE_MESSAGE_SANS_LECTURE } from '../../store/dernier-auteur.ts';
 import { decisions, dossiers, exceptionsTraitees } from '../../store/schema.ts';
 import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, SANS_FILTRE, conditionsFile, exceptionNonTraitee, marqueEnBase } from '../../store/tableau.ts';
 import { FAMILLE_INTENTION } from '../../store/categories.ts';
@@ -86,20 +90,42 @@ export const reponseDepuisEnBase = sql.raw(`(exists (select 1 from "envois" "re"
 export const envoiIncertainEnBase = sql.raw(`(exists (select 1 from "envois" "ri" where "ri"."dossier_id" = "dossiers"."id" and "ri"."statut" = 'ambigu')
   or exists (select 1 from "envois_manuels" "rmi" where "rmi"."dossier_id" = "dossiers"."id" and "rmi"."statut" = 'ambigu'))`) as SQL<boolean>;
 
-// Le même ordre, en fonction : pour une page qui a déjà lu ces six faits, et pour la concordance (lib/demandes-base.spec.ts).
-export interface FaitsGroupe { envoiIncertain: boolean; exceptionEnAttente: boolean; close: boolean; derniereMarquee: boolean; prise: boolean; reponseDepuis: boolean }
+// Lot E1 : l'équipe a répondu dans Gmail. La dernière décision du routeur de la demande (son dernier message lu) a LU son fil (aucun motif de
+// MOTIFS_SANS_LECTURE, aucun message `fil:`), et l'auteur du dernier message de ce fil, relevé par le passage APRÈS cette décision ou dans le même
+// passage (`dernier_auteur_releve_le` >= `decide_le`, deux now() de la base), est un message de la boîte SAV qui n'est pas un envoi connu : il
+// suit le dernier message de la cliente sur ce fil, sans comparer à decide_le (heure de lecture, pas de réception). Un auteur périmé (relevé avant
+// la décision), `inconnu` ou absent ne fait jamais sortir une demande. La date ne sert que contre les AUTRES fils de la demande : un autre fil
+// dont le dernier message est de la cliente (ou d'auteur inconnu) et postérieur à cette réponse, ou non daté, la rend de nouveau « À vous ».
+// Une réponse de l'équipe, d'où qu'elle parte (application ou Gmail), met la demande en attente de la cliente. Sans décision du routeur : faux.
+// `reponseGmailLeEnBase` : la date de cette réponse, null sinon ; même condition.
+const derniereDecisionRouteurSql = `(select "dl"."id" from "decisions" "dl" where "dl"."dossier_id" = "dossiers"."id" and ${routeurSql('dl')}
+  order by "dl"."decide_le" desc, "dl"."id" desc limit 1)`;
+const reponseGmailSql = (colonne: string) => `(select ${colonne} from "decisions" "dg" join "fils" "fg" on "fg"."id" = "dg"."fil_id"
+  where "dg"."id" = ${derniereDecisionRouteurSql} and "dg"."motif" not in (${MOTIFS_SANS_LECTURE.map(texte).join(', ')})
+    and "dg"."message_gmail" not like ${texte(`${PREFIXE_MESSAGE_SANS_LECTURE}%`)}
+    and "fg"."dernier_auteur" = 'equipe' and "fg"."dernier_auteur_releve_le" >= "dg"."decide_le"
+  and not exists (select 1 from "dossiers_fils" "dfa" join "fils" "fa" on "fa"."id" = "dfa"."fil_id" where "dfa"."dossier_id" = "dossiers"."id"
+    and "fa"."id" <> "fg"."id" and "fa"."dernier_auteur" in ('cliente', 'inconnu')
+    and ("fa"."dernier_message_le" is null or "fg"."dernier_message_le" is null or "fa"."dernier_message_le" > "fg"."dernier_message_le")))`;
+export const repondueDansGmailEnBase = sql.raw(`exists ${reponseGmailSql('1')}`) as SQL<boolean>;
+export const reponseGmailLeEnBase = sql.raw(reponseGmailSql('"fg"."dernier_message_le"')) as SQL<Date | null>;
+
+// Le même ordre, en fonction : pour une page qui a déjà lu ces sept faits, et pour la concordance (lib/demandes-base.spec.ts).
+export interface FaitsGroupe {
+  envoiIncertain: boolean; exceptionEnAttente: boolean; close: boolean; derniereMarquee: boolean; prise: boolean; reponseDepuis: boolean; repondueDansGmail: boolean;
+}
 export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
-  if (f.envoiIncertain || f.exceptionEnAttente) return 'aVous';
+  if (f.envoiIncertain || (f.exceptionEnAttente && !f.repondueDansGmail)) return 'aVous';
   if (f.close || f.derniereMarquee) return 'reglees';
-  if (f.prise && !f.reponseDepuis) return 'aVous';
+  if (f.prise && !f.reponseDepuis && !f.repondueDansGmail) return 'aVous';
   return 'service';
 }
 export const estAVousDeRepondre = (f: FaitsGroupe): boolean => groupeDemande(f) === 'aVous';
 
 export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case
-  when ${envoiIncertainEnBase} or ${exceptionEnAttenteEnBase} then 'aVous'
+  when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase}) then 'aVous'
   when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'
-  when ${priseEnBase} and not ${reponseDepuisEnBase} then 'aVous'
+  when ${priseEnBase} and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} then 'aVous'
   else 'service' end)`;
 
 // « À vous de répondre », la référence : une demande listée (pas un e-mail ignoré) dont le groupe est aVous. À brancher sur l'accueil (U3).
@@ -173,9 +199,11 @@ export async function compterDemandes(db: Pick<Db, 'select'>, sujet: string | nu
 
 // Groupe et sujet d'UNE demande (page d'une demande, titre de l'onglet), lus par les mêmes expressions que la liste. `exclue` : un e-mail ignoré,
 // absent de la liste ; sa page reste lisible (null seulement pour une demande inconnue).
-export async function faitsDeLaDemande(db: Pick<Db, 'select'>, id: number, maintenant: Date): Promise<{ groupe: GroupeDemandes; sujet: string | null; exclue: boolean } | null> {
-  const [l] = await db.select({ groupe: groupeEnBase(maintenant), sujet: sujetEnBase, exclue: exclueEnBase }).from(dossiers).where(eq(dossiers.id, id));
-  return l === undefined ? null : { groupe: l.groupe as GroupeDemandes, sujet: l.sujet, exclue: Boolean(l.exclue) };
+// `reponseGmailLe` (lot E1) : date de la réponse tapée dans Gmail qui compte pour le groupe (reponseGmailLeEnBase), null sinon.
+export async function faitsDeLaDemande(db: Pick<Db, 'select'>, id: number, maintenant: Date): Promise<{ groupe: GroupeDemandes; sujet: string | null; exclue: boolean; reponseGmailLe: Date | null } | null> {
+  const [l] = await db.select({ groupe: groupeEnBase(maintenant), sujet: sujetEnBase, exclue: exclueEnBase, reponseGmailLe: reponseGmailLeEnBase }).from(dossiers).where(eq(dossiers.id, id));
+  const le = l?.reponseGmailLe ?? null;
+  return l === undefined ? null : { groupe: l.groupe as GroupeDemandes, sujet: l.sujet, exclue: Boolean(l.exclue), reponseGmailLe: le === null ? null : le instanceof Date ? le : new Date(String(le)) };
 }
 
 // Marques « C'est réglé » valables de plusieurs décisions, en une requête (même règle que store/traitement.ts, marqueDeLaDecision).

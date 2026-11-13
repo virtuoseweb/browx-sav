@@ -933,3 +933,9 @@ export const REFUS_TEXTE_EQUIPE = {
   reserveAdmin: 'Ce sujet est réglé pour répondre seul aux clientes : un texte modifié partirait sans relecture. Seul Simon peut le changer.',
   reserveIllisible: 'Je n’arrive pas à lire le réglage de ce sujet. Par prudence, seul Simon peut changer ce texte pour l’instant.',
 } as const;
+
+// --- Lot E1 : réponse tapée dans Gmail, page d'une demande (clés ajoutées en fin de fichier) ---
+export const REPONSE_GMAIL = {
+  // `quand` : « le 13/11 à 10 h 20 », heure de Paris (lib/envoi-manuel.ts, libelleDepart).
+  ligne: (quand: string) => `Vous avez répondu dans Gmail ${quand}.`,
+} as const;

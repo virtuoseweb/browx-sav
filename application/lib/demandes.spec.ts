@@ -314,7 +314,7 @@ describe('requêtes de la liste : exclus, sujet du routeur, date du dernier mess
 });
 
 describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => {
-  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponseDepuis: false, envoiIncertain: false };
+  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponseDepuis: false, envoiIncertain: false, repondueDansGmail: false };
   it('un envoi d’issue inconnue garde la demande « À vous de répondre », avant toute autre règle', () => {
     assert.equal(groupeDemande({ ...rien, reponseDepuis: true }), 'service');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true }), 'aVous');
