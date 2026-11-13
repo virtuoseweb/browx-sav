@@ -128,3 +128,16 @@ describe('campagnes', () => {
     assert.equal(issueCampagne('toString').libelle, 'toString');
   });
 });
+
+// Lot L16 : chaque catégorie de la vue (décisions et écartés), chaque exclusion et chaque raison d'écart a un libellé lisible, jamais son code.
+import { CATEGORIES_VUE, EXCLUSIONS as EXCLUSIONS_L16 } from '../../store/categories.ts';
+import { RAISONS_ECART } from '../../store/schema.ts';
+import { LIBELLE_EXCLUSION, LIBELLE_RAISON_ECART, categorieAffichee } from './libelles.ts';
+describe('catégories de la File (lot L16)', () => {
+  it('chaque catégorie, exclusion et raison d\'écart a un libellé', () => {
+    for (const c of CATEGORIES_VUE) assert.notEqual(categorieAffichee(c).libelle, c, c);
+    for (const e of EXCLUSIONS_L16) assert.ok(LIBELLE_EXCLUSION[e], e);
+    for (const r of RAISONS_ECART) assert.ok(LIBELLE_RAISON_ECART[r], r);
+    assert.deepEqual(categorieAffichee('inconnue'), { libelle: 'inconnue', famille: 'etat-ombre' }, 'code brut, jamais un libellé deviné');
+  });
+});

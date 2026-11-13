@@ -120,6 +120,13 @@
       "when": 1794516468789,
       "tag": "0016_exceptions_traitees_et_acquittement",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794545381389,
+      "tag": "0017_ecartes_et_client_connu",
+      "breakpoints": true
     }
   ]
 }

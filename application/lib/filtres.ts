@@ -2,11 +2,12 @@
 // graphe du routeur, origine=routeur, oui), et des ids entiers. Toute autre valeur est ignorée, jamais recopiée dans un lien : aucune donnée personnelle ne peut passer par l'URL.
 // Fonctions pures, testées par `npm test` dans application/ (lib/filtres.spec.ts).
 import { MOTIFS_DU_GRAPHE, REGLES_DU_GRAPHE } from '../../core/route/graphe.ts';
-import { ROUTES } from '../../core/route/types.ts';
-import type { Route } from '../../core/route/types.ts';
+import { INTENTIONS, ROUTES } from '../../core/route/types.ts';
+import type { Exclusion, Intention, Route } from '../../core/route/types.ts';
+import { CATEGORIES_VUE, CATEGORIE_ECARTES, EXCLUSIONS } from '../../store/categories.ts';
 import { FLUX } from '../../store/db.ts';
-import { PERIODES, debutDePeriode } from '../../store/tableau.ts';
-import type { EtatExceptions, FiltresFile, Periode } from '../../store/tableau.ts';
+import { CLIENTS, PERIODES, debutDePeriode } from '../../store/tableau.ts';
+import type { Client, EtatExceptions, FiltresFile, Periode } from '../../store/tableau.ts';
 import { ISSUE_TRAITEMENT, REFUS_TRAITEMENT } from './libelles.ts';
 import type { Famille } from './libelles.ts';
 
@@ -34,6 +35,11 @@ export interface ParametresFile {
   motif: string | null; // nœud du canvas (core/route/graphe.ts)
   regle: string | null;
   routeur: boolean; // origine=routeur : sans les exceptions de l'exécuteur des envois, comme les compteurs du canvas
+  // Lot L16 : catégorie (store/categories.ts, CATEGORIES_VUE, `ecartes` compris), intention, exclusion, client ; listes fermées.
+  categorie: string | null;
+  intention: Intention | null;
+  exclusion: Exclusion | null;
+  client: Client | null;
   avant: number | null;
 }
 
@@ -47,12 +53,20 @@ export function lireParametresFile(r: Recherche, periodeParDefaut: Periode = '7j
     motif: parmi(MOTIFS_DU_GRAPHE, seule(r.motif)),
     regle: parmi(REGLES_DU_GRAPHE, seule(r.regle)),
     routeur: seule(r.origine) === 'routeur',
+    categorie: parmi(CATEGORIES_VUE, seule(r.categorie)),
+    intention: parmi(INTENTIONS, seule(r.intention)),
+    exclusion: parmi(EXCLUSIONS, seule(r.exclusion)),
+    client: parmi(CLIENTS, seule(r.client)),
     avant: lireId(r.avant),
   };
 }
 
 export function filtresDe(p: ParametresFile, maintenant: Date): FiltresFile {
-  return { depuis: debutDePeriode(p.periode, maintenant), flux: p.flux, route: p.route, exception: p.exception, urgente: p.urgente, motif: p.motif, regle: p.regle, routeur: p.routeur };
+  return {
+    depuis: debutDePeriode(p.periode, maintenant), flux: p.flux, route: p.route, exception: p.exception, urgente: p.urgente, motif: p.motif, regle: p.regle, routeur: p.routeur,
+    // `ecartes` n'est pas une catégorie de décision : la page lit alors requeteEcartes, jamais requeteFile.
+    categorie: p.categorie === CATEGORIE_ECARTES ? null : p.categorie, intention: p.intention, exclusion: p.exclusion, client: p.client,
+  };
 }
 
 // Chaîne de requête des paramètres posés (valeurs déjà validées), sans le curseur sauf s'il est demandé.
@@ -66,6 +80,10 @@ export function chaineFile(p: ParametresFile, avant: number | null = null): stri
   if (p.motif !== null) q.set('motif', p.motif);
   if (p.regle !== null) q.set('regle', p.regle);
   if (p.routeur) q.set('origine', 'routeur');
+  if (p.categorie !== null) q.set('categorie', p.categorie);
+  if (p.intention !== null) q.set('intention', p.intention);
+  if (p.exclusion !== null) q.set('exclusion', p.exclusion);
+  if (p.client !== null) q.set('client', p.client);
   if (avant !== null) q.set('avant', String(avant));
   return q.toString();
 }
