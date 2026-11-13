@@ -133,6 +133,7 @@ Note : L15 (reprise en main, envoi manuel dès que possible) est un lot distinct
 ## 6. Ce que Simon doit décider ou autoriser
 
 1. **Posture de l'application** : autoriser que l'app Vercel envoie des fils clients à Anthropic (clé dédiée à plafond, rétention à vérifier), ou garder l'agent interrogeable hors périmètre.
+   **Décidé par Simon le 2026-11-13** : « oui pour la clé avec celle qu'on a avec sonnet ou haiku et un plafond […] configurable ». L'application utilise la clé Claude existante du service ; modèle Sonnet 5.5 par défaut, Haiku 5.5 au choix ; plafond quotidien (questions et jetons) réglable par l'administration dans Réglages. Le plafond de dépense de la clé elle-même se règle dans la console Anthropic (Simon).
 2. **Migration réelle** sur Neon (`enquetes`, `origine`, rattachement) après la preuve sur base jetable.
 3. **Seuils d'ouverture du juge** : 0 erreur grave sur au moins 100 cas, accord d'au moins 90 %, figés avant mesure ; l'ouverture réelle de chaque modèle reste soumise à votre accord et à celui de Brow.X.
 4. **Sonde `TrackingUrl`** : accord (appel réseau, URL avec code postal) ou abandon définitif.
