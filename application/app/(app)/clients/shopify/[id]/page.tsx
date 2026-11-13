@@ -1,27 +1,47 @@
-// Fiche client Shopify (docs/application.md §3, lot L7b) : le CRM. Identité, adresses e-mail, téléphone et tags lus dans Shopify au moment
-// de l'affichage ; commandes avec l'état Shopify et l'état Futurlog gardé en base ; dossiers SAV de TOUTES les adresses du client, joints
-// par l'empreinte de chacune (un client, plusieurs adresses). L'URL ne porte que l'identifiant numérique ; nom, adresses et téléphone ne
-// vivent que le temps du rendu, rien n'en est gardé.
+// Fiche cliente (docs/ux-equipe.md §3.5, lot U5 ; à l'origine docs/application.md §3, lots L7b et L17). Qui elle est, ce qu'elle achète, ses
+// demandes, son rythme d'achat et ses commandes, d'un coup d'œil. Identité, adresses, téléphone et tags lus dans Shopify au moment de
+// l'affichage ; commandes légères (montants, rythme) lues à côté ; demandes de TOUTES ses adresses, jointes par l'empreinte de chacune ; état
+// Futurlog gardé en base. L'URL ne porte que l'identifiant numérique ; nom, adresses et téléphone ne vivent que le temps du rendu.
+//
+// Deux lectures Shopify lancées ensemble : la fiche (identité, commandes) attendue pour l'en-tête ; l'activité (montants, rythme, RFM) dans
+// ses propres frontières Suspense, pour que sa lenteur ou son échec ne cachent ni l'en-tête, ni les demandes, ni la liste des commandes.
+//
+// Rôle equipe : aucun identifiant, aucune empreinte, aucun code. Rôle admin : la même vue, puis « Détails techniques » (identifiant, tags,
+// mesures, cadence exacte, segment RFM, chronologie, commandes avec retours et remboursement, dossiers avec décisions, envois et tickets).
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
-import { TableDossiers, Tags, formaterCentimes, formaterMontant, hrefCommande } from '../../../../../components/crm.tsx';
-import { EnTete, EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../../lib/affichage.tsx';
+import {
+  CommandesCliente, EnTeteEquipe, FriseAchats, ListeDemandes, ProduitsAchetes, TableDossiers, Tags, formaterCentimes, formaterMontant, hrefCommande,
+} from '../../../../../components/crm.tsx';
+import { EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../../lib/affichage.tsx';
 import { base } from '../../../../../lib/base.ts';
-import { activite, tauxSav } from '../../../../../lib/business.ts';
+import { activite, adresseShopify, tauxSav } from '../../../../../lib/business.ts';
+import type { Activite } from '../../../../../lib/business.ts';
+import { achats, clienteDepuis, demandeEnCours, estPro, moisAnnee, phraseCommandes, phraseDemandes, phraseSansRythme, rythmeAchat } from '../../../../../lib/fiche-cliente.ts';
+import { intentionsDesDossiers } from '../../../../../lib/intentions-dossiers.ts';
 import { lireActiviteClient, lireFicheClient } from '../../../../../lib/lecture-directe.ts';
+import type { ActiviteClient, FicheClientAffichee, Lecture } from '../../../../../lib/lecture-directe.ts';
+import type { CommandeLegere } from '../../../../../../connectors/shopify.ts';
 import { libellePalier, libelleRfm, statut } from '../../../../../lib/libelles.ts';
+import { roleCourant } from '../../../../../lib/role.ts';
+import type { Role } from '../../../../../lib/role.ts';
+import { BOUTONS, FICHE_CLIENTE, NAVIGATION, palierAchatEquipe, profilAchatEquipe } from '../../../../../lib/vocabulaire-equipe.ts';
+import { ETIQUETTE_PRO } from '../../../../../../connectors/shopify.ts';
 import type { DossierResume } from '../../../../../../store/vue-client.ts';
-import type { FicheClientAffichee } from '../../../../../lib/lecture-directe.ts';
 import { etatsFuturlogDe, joursDepuis } from '../../../../../../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../../../../../../store/etats-futurlog.ts';
 import { clientParEmpreintes, estOuvert, lecteurSql } from '../../../../../../store/vue-client.ts';
+import '../../clientes.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Client Shopify · SAV Brow.X' };
+export const metadata = { title: 'Cliente · SAV Brow.X' };
 
 const ID_CLIENT = /^[1-9]\d{0,19}$/;
+const ARIANE = [{ href: '/clients', libelle: NAVIGATION.clientes }];
+
+// ---------- Détails techniques (administration seulement, jamais rendus pour l'équipe) ----------
 
 function CelluleFuturlog({ ligne, depuis, maintenant }: { ligne: LigneEtatFuturlog | undefined; depuis: Date | null; maintenant: Date }) {
   if (ligne === undefined) return <Vide>{depuis === null ? 'rien gardé' : 'pas vue par le service'}</Vide>;
@@ -35,191 +55,264 @@ function CelluleFuturlog({ ligne, depuis, maintenant }: { ligne: LigneEtatFuturl
   );
 }
 
-function Commandes({ f, futurlog, depuis, maintenant }: { f: FicheClientAffichee; futurlog: Map<string, LigneEtatFuturlog>; depuis: Date | null; maintenant: Date }) {
-  const horsFenetre = f.commandesHorsFenetre > 0 && (
-    <p className="secondaire marge-nulle" data-hors-fenetre={f.commandesHorsFenetre}>
-      {f.commandesHorsFenetre} {f.commandesHorsFenetre > 1 ? 'commandes comptées' : 'commande comptée'} par Shopify sur ce client {f.commandesHorsFenetre > 1 ? 'ne sont pas rendues' : 'n\'est pas rendue'} par la lecture. L&apos;historique est incomplet, et une adresse qui ne figure que sur ces commandes n&apos;est pas jointe aux dossiers.
-    </p>
-  );
-  if (f.commandes.length === 0) {
-    return f.commandesHorsFenetre > 0 ? <>{horsFenetre}</> : <EtatVide variante="ligne">Aucune commande pour ce client.</EtatVide>;
-  }
+function CommandesTechniques({ f, futurlog, depuis, maintenant }: { f: FicheClientAffichee; futurlog: Map<string, LigneEtatFuturlog>; depuis: Date | null; maintenant: Date }) {
+  if (f.commandes.length === 0) return null;
   return (
-    <>
-      <div className="tableau-cadre">
-        <table className="empilable compacte">
-          <caption className="masque">Commandes du client, les plus récentes d&apos;abord</caption>
-          <thead><tr><th>Commande</th><th>Créée</th><th>Shopify</th><th>Remboursement</th><th>Retours</th><th>Futurlog</th></tr></thead>
-          <tbody>
-            {f.commandes.map((c) => (
-              <tr key={c.numero} data-commande={c.numero}>
-                <td data-libelle="Commande" data-rang="1"><Link href={hrefCommande(c.numero)} className="code fort">{c.numero}</Link></td>
-                <td data-libelle="Créée" data-rang="1" className="code td-souple">{dateParis(new Date(c.creeeLe))}</td>
-                <td data-libelle="Shopify" data-rang="1">{c.annuleeLe ? 'annulée' : <span title={c.statutExpedition}>{statut('expeditionShopify', c.statutExpedition).libelle}</span>}</td>
-                <td data-libelle="Remboursement" data-rang="2">{c.remboursement ? 'oui' : 'non'}</td>
-                <td data-libelle="Retours" data-rang="2" className="code">{c.statutsRetours.join(', ') || <Vide />}</td>
-                <td data-libelle="Futurlog" data-rang="3"><CelluleFuturlog ligne={futurlog.get(c.numero)} depuis={depuis} maintenant={maintenant} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {horsFenetre}
-      {f.commandesNonLues && <p className="secondaire marge-nulle">Les commandes plus anciennes ne sont pas lues : seules les {f.commandes.length} plus récentes sont affichées.</p>}
-    </>
+    <div className="tableau-cadre">
+      <table className="empilable compacte">
+        <caption className="masque">Commandes du client, codes Shopify et Futurlog</caption>
+        <thead><tr><th>Commande</th><th>Créée</th><th>Shopify</th><th>Remboursement</th><th>Retours</th><th>Futurlog</th></tr></thead>
+        <tbody>
+          {f.commandes.map((c) => (
+            <tr key={c.numero}>
+              <td data-libelle="Commande" data-rang="1"><Link href={hrefCommande(c.numero)} className="code fort">{c.numero}</Link></td>
+              <td data-libelle="Créée" data-rang="1" className="code td-souple">{dateParis(new Date(c.creeeLe))}</td>
+              <td data-libelle="Shopify" data-rang="1">{c.annuleeLe ? 'annulée' : <span title={c.statutExpedition}>{statut('expeditionShopify', c.statutExpedition).libelle}</span>}</td>
+              <td data-libelle="Remboursement" data-rang="2">{c.remboursement ? 'oui' : 'non'}</td>
+              <td data-libelle="Retours" data-rang="2" className="code">{c.statutsRetours.join(', ') || <Vide />}</td>
+              <td data-libelle="Futurlog" data-rang="3"><CelluleFuturlog ligne={futurlog.get(c.numero)} depuis={depuis} maintenant={maintenant} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-// Activité du client (lot L17) : commandes légères lues en direct (totalPriceSet), segment RFM de Shopify, dossiers SAV de la base.
-// Lecture à part : son échec ou sa lenteur ne cachent pas la fiche. La prochaine commande est une estimation, jamais une promesse.
 const fmtDateCourte = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' });
 const jours = (n: number): string => `${String(n).replace('.', ',')} jour${n >= 2 ? 's' : ''}`;
 
-async function Activite({ id, dossiers, maintenant }: { id: string; dossiers: DossierResume[]; maintenant: Date }) {
-  const lecture = await lireActiviteClient(process.env, id);
-  if (lecture.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={lecture} />;
-  if (lecture.valeur === null) return <EtatVide variante="ligne">Aucun client Shopify ne porte cet identifiant.</EtatVide>;
-  const { ventes: v, commandes, rfm, palier, partiel } = lecture.valeur;
-  const a = activite(commandes, maintenant);
-  const taux = tauxSav(dossiers.length, v.commandes);
-  const devise = v.devise ?? 'EUR';
-  const chronologie = [
-    ...commandes.map((c) => ({ le: new Date(c.creeeLe), cle: `c${c.numero}`, genre: 'commande' as const, c })),
+// Chronologie (administration) : commandes lues et dossiers SAV, du plus récent au plus ancien, comme la fiche d'avant le lot U5.
+function Chronologie({ commandes, dossiers }: { commandes: CommandeLegere[]; dossiers: DossierResume[] }) {
+  const elements = [
+    ...commandes.flatMap((c) => { const t = Date.parse(c.creeeLe); return Number.isNaN(t) ? [] : [{ le: new Date(t), cle: `c${c.numero}`, genre: 'commande' as const, c }]; }),
     ...dossiers.map((d) => ({ le: d.ouvertLe, cle: `d${d.id}`, genre: 'dossier' as const, d })),
   ].sort((x, y) => y.le.getTime() - x.le.getTime());
   return (
-    <div className="pile" data-source="shopify" data-activite={id}>
-      <div className="cartes cartes-mesure">
-        <Mesure libelle="Commandes" valeur={v.commandes} mesure="commandes">{v.annulees > 0 ? `${v.annulees} annulée${v.annulees > 1 ? 's' : ''} non comptée${v.annulees > 1 ? 's' : ''}` : null}</Mesure>
-        <Mesure libelle="Chiffre d'affaires" valeur={v.total === null ? null : formaterCentimes(v.total, devise)} mesure="ca">total des commandes</Mesure>
-        <Mesure libelle="Panier moyen" valeur={v.panier === null ? null : formaterCentimes(v.panier, devise)} mesure="panier">par commande</Mesure>
-        <Mesure libelle="Taux de SAV" valeur={taux === null ? null : `${String(taux).replace('.', ',')} %`} mesure="taux-sav">{`${dossiers.length} dossier${dossiers.length > 1 ? 's' : ''} pour ${v.commandes} commande${v.commandes > 1 ? 's' : ''}`}</Mesure>
+    <section className="section" aria-labelledby="titre-chronologie">
+      <div className="entete-section">
+        <h3 id="titre-chronologie" className="display-sm">Chronologie</h3>
+        <span className="secondaire">commandes et dossiers SAV, du plus récent au plus ancien</span>
       </div>
-      <div className="carte">
-        <dl className="paires-ligne">
-          <div><dt>Cadence</dt><dd data-mesure="cadence">{a.cadenceJours === null ? <Vide>inconnue (moins de deux commandes)</Vide> : `une commande tous les ${jours(a.cadenceJours)} en moyenne`}</dd></div>
-          <div><dt>Dernière</dt><dd data-mesure="jours-depuis">{a.joursDepuis === null ? <Vide>aucune commande</Vide> : a.joursDepuis === 0 ? 'aujourd\'hui' : `il y a ${jours(a.joursDepuis)}`}</dd></div>
-          <div><dt>Prochaine</dt><dd data-mesure="prochaine">{a.prochaine === null ? <Vide>inconnue</Vide> : <span className="rangee rangee-serree"><span className="code">{fmtDateCourte.format(a.prochaine)}</span><span className="secondaire">estimation (dernière + cadence)</span></span>}</dd></div>
-          <div><dt>Segment RFM</dt><dd data-mesure="rfm">{rfm === null ? <Vide>non calculé par Shopify</Vide> : <span title={rfm}>{libelleRfm(rfm)}</span>}{palier !== null && <span className="secondaire" title={palier}>, {libellePalier(palier)}</span>}</dd></div>
-          <div><dt>Première</dt><dd className="code">{a.premiere === null ? <Vide>aucune</Vide> : fmtDateCourte.format(a.premiere)}</dd></div>
-        </dl>
-        {partiel && <p className="secondaire marge-nulle" data-partiel>Calculé sur les {commandes.length} commandes les plus récentes : les plus anciennes ne sont pas lues.</p>}
-      </div>
-      <section className="section" aria-labelledby="titre-chronologie">
-        <div className="entete-section">
-          <h3 id="titre-chronologie" className="display-sm">Chronologie</h3>
-          <span className="secondaire">commandes et dossiers SAV, du plus récent au plus ancien</span>
-        </div>
-        {chronologie.length === 0 ? <EtatVide variante="ligne">Ni commande ni dossier.</EtatVide> : (
-          <ol className="conversation chronologie carte" data-chronologie>
-            {chronologie.map((e) => (
-              <li key={e.cle} className="etape" data-noeud={e.genre === 'dossier' ? 'humain' : e.c.annuleeLe ? 'echec' : 'message'} data-element={e.cle}>
-                <time className="heure" dateTime={e.le.toISOString()} title={dateParis(e.le)}>{fmtDateCourte.format(e.le)}</time>
-                <span className="noeud" aria-hidden="true" />
-                <div className="etape-corps">
-                  {e.genre === 'commande' ? (
-                    <span className="rangee rangee-serree">
-                      <span className="secondaire">Commande</span>
-                      <Link href={hrefCommande(e.c.numero)} className="code fort">{e.c.numero}</Link>
-                      {e.c.total !== null && <span className="nombre">{formaterMontant(e.c.total.montant, e.c.total.devise)}</span>}
-                      {e.c.annuleeLe && <Marqueur famille="etat-clos">annulée</Marqueur>}
-                    </span>
-                  ) : (
-                    <span className="rangee rangee-serree">
-                      <span className="secondaire">Dossier SAV</span>
-                      <Link href={`/dossiers/${e.d.id}`} className="code fort">n°&nbsp;{e.d.id}</Link>
-                      <span className="secondaire">{e.d.commandes.join(', ') || 'sans commande citée'}</span>
-                    </span>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-    </div>
+      {elements.length === 0 ? <EtatVide variante="ligne">Ni commande ni dossier.</EtatVide> : (
+        <ol className="conversation chronologie carte" data-chronologie>
+          {elements.map((e) => (
+            <li key={e.cle} className="etape" data-noeud={e.genre === 'dossier' ? 'humain' : e.c.annuleeLe ? 'echec' : 'message'} data-element={e.cle}>
+              <time className="heure" dateTime={e.le.toISOString()} title={dateParis(e.le)}>{fmtDateCourte.format(e.le)}</time>
+              <span className="noeud" aria-hidden="true" />
+              <div className="etape-corps">
+                {e.genre === 'commande' ? (
+                  <span className="rangee rangee-serree">
+                    <span className="secondaire">Commande</span>
+                    <Link href={hrefCommande(e.c.numero)} className="code fort">{e.c.numero}</Link>
+                    {e.c.total !== null && <span className="nombre">{formaterMontant(e.c.total.montant, e.c.total.devise)}</span>}
+                    {e.c.annuleeLe && <Marqueur famille="etat-clos">annulée</Marqueur>}
+                  </span>
+                ) : (
+                  <span className="rangee rangee-serree">
+                    <span className="secondaire">Dossier SAV</span>
+                    <Link href={`/dossiers/${e.d.id}`} className="code fort">n°&nbsp;{e.d.id}</Link>
+                    <span className="secondaire">{e.d.commandes.join(', ') || 'sans commande citée'}</span>
+                  </span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
-function Mesure({ libelle, valeur, mesure, children }: { libelle: string; valeur: string | number | null; mesure: string; children?: string | null }) {
+function DetailsTechniques({ f, activiteLue, a, dossiers, futurlog, depuis, maintenant }: {
+  f: FicheClientAffichee; activiteLue: Lecture<ActiviteClient | null>; a: Activite | null; dossiers: DossierResume[]; futurlog: Map<string, LigneEtatFuturlog>;
+  depuis: Date | null; maintenant: Date;
+}) {
+  const c = f.client;
+  const v = activiteLue.etat === 'ok' ? activiteLue.valeur : null;
+  const taux = v === null ? null : tauxSav(dossiers.length, v.ventes.commandes);
+  const ouverts = dossiers.filter((d) => estOuvert(d, maintenant));
+  const clos = dossiers.filter((d) => !estOuvert(d, maintenant));
   return (
-    <div className="carte carte-synthese" data-carte={mesure}>
-      <p className="carte-libelle">{libelle}</p>
-      <span className="valeur" data-mesure={mesure}>{valeur ?? <Vide>inconnu</Vide>}</span>
-      {children && <span className="secondaire">{children}</span>}
+    <details className="carte fc-details" data-details-techniques>
+      <summary className="fort">Détails techniques</summary>
+      <div className="pile">
+        <dl className="paires-ligne">
+          <div><dt>Identifiant</dt><dd className="code">{c.id}</dd></div>
+          <div><dt>Tags</dt><dd><Tags tags={c.tags} /></dd></div>
+          <div><dt>Client depuis</dt><dd className="code">{c.creeLe === null ? <Vide>inconnu</Vide> : dateParis(new Date(c.creeLe))}</dd></div>
+          <div><dt>Empreintes</dt><dd>{f.empreintes.length} adresse{f.empreintes.length > 1 ? 's' : ''} jointe{f.empreintes.length > 1 ? 's' : ''} aux dossiers</dd></div>
+          <div><dt>Panier moyen</dt><dd>{v?.ventes.panier == null ? <Vide>inconnu</Vide> : formaterCentimes(v.ventes.panier, v.ventes.devise ?? 'EUR')}</dd></div>
+          <div><dt>Taux de SAV</dt><dd>{taux === null ? <Vide>inconnu</Vide> : `${String(taux).replace('.', ',')} % (${dossiers.length} dossier${dossiers.length > 1 ? 's' : ''})`}</dd></div>
+          <div><dt>Cadence</dt><dd>{a?.cadenceJours == null ? <Vide>inconnue</Vide> : `${jours(a.cadenceJours)}, prochaine le ${fmtDateCourte.format(a.prochaine!)}`}</dd></div>
+          <div><dt>Segment RFM</dt><dd>{v?.rfm == null ? <Vide>non calculé</Vide> : <span className="code">{v.rfm}</span>}{v?.rfm != null && ` (${libelleRfm(v.rfm)})`}{v?.palier != null && <span className="secondaire">, {libellePalier(v.palier)}</span>}</dd></div>
+          <div><dt>Annulées</dt><dd>{v === null ? <Vide>inconnu</Vide> : `${v.ventes.annulees} non comptée${v.ventes.annulees > 1 ? 's' : ''}`}</dd></div>
+          <div><dt>Première</dt><dd className="code">{a?.premiere == null ? <Vide>aucune</Vide> : fmtDateCourte.format(a.premiere)}</dd></div>
+          <div><dt>Dernière</dt><dd className="code">{a?.derniere == null ? <Vide>aucune</Vide> : fmtDateCourte.format(a.derniere)}</dd></div>
+        </dl>
+        {v?.partiel && <p className="secondaire marge-nulle" data-partiel>Activité calculée sur les {v.commandes.length} commandes les plus récentes.</p>}
+        {activiteLue.etat !== 'ok' && <SourceIndisponible source="Shopify" lecture={activiteLue} />}
+        {f.commandesHorsFenetre > 0 && <p className="secondaire marge-nulle" data-hors-fenetre={f.commandesHorsFenetre}>{f.commandesHorsFenetre} commande(s) comptée(s) par Shopify absente(s) de la lecture : historique incomplet.</p>}
+        {f.commandesNonLues && <p className="secondaire marge-nulle">Commandes plus anciennes non lues : seules les {f.commandes.length} plus récentes sont affichées.</p>}
+        <CommandesTechniques f={f} futurlog={futurlog} depuis={depuis} maintenant={maintenant} />
+        <Chronologie commandes={v?.commandes ?? []} dossiers={dossiers} />
+        {ouverts.length > 0 && <TableDossiers dossiers={ouverts} maintenant={maintenant} sansClient legende="Dossiers SAV ouverts du client" />}
+        {clos.length > 0 && <TableDossiers dossiers={clos} maintenant={maintenant} sansClient legende="Dossiers SAV clos du client" />}
+      </div>
+    </details>
+  );
+}
+
+// ---------- Vue de la fiche, commune aux deux rôles ----------
+
+type LectureActivite = Promise<Lecture<ActiviteClient | null>>;
+const activiteDe = (lue: Lecture<ActiviteClient | null>, maintenant: Date): Activite | null =>
+  lue.etat === 'ok' && lue.valeur !== null ? activite(lue.valeur.commandes, maintenant) : null;
+
+// Nombre de commandes et montant de l'en-tête, sur la même base (lib/fiche-cliente.ts `phraseCommandes`) : les commandes lues, annulées
+// retirées des deux ; sans lecture, les compteurs du compte Shopify, dits comme tels.
+async function ResumeCommandes({ activiteP, compte }: { activiteP: LectureActivite; compte: FicheClientAffichee['client'] }) {
+  const lue = await activiteP;
+  const v = lue.etat === 'ok' ? lue.valeur : null;
+  const texte = v !== null
+    ? phraseCommandes({ source: 'lues', nb: v.ventes.commandes, montant: v.ventes.total === null ? null : formaterCentimes(v.ventes.total, v.ventes.devise ?? 'EUR'), annulees: v.ventes.annulees, partiel: v.partiel })
+    : phraseCommandes({ source: 'compte', nb: compte.commandes, montant: compte.depense === null ? null : formaterMontant(compte.depense.montant, compte.depense.devise), annulees: 0, partiel: false });
+  return texte === null ? null : <span data-commandes-base={v !== null ? 'lues' : 'compte'}>{texte}</span>;
+}
+
+async function Rythme({ activiteP, maintenant, role }: { activiteP: LectureActivite; maintenant: Date; role: Role }) {
+  const lue = await activiteP;
+  if (lue.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={lue} role={role} />;
+  const v = lue.valeur;
+  const commandes = v?.commandes ?? [];
+  const a = activiteDe(lue, maintenant);
+  const r = a === null ? null : rythmeAchat(a, maintenant);
+  const nb = commandes.filter((c) => c.annuleeLe === null).length;
+  // Profil d'achat Shopify en mots (« fidèle, devrait acheter normalement ») ; une valeur hors liste ne s'écrit pas.
+  const profil = [v?.rfm == null ? null : profilAchatEquipe(v.rfm), v?.palier == null ? null : palierAchatEquipe(v.palier)].filter((x) => x !== null).join(', ').toLocaleLowerCase('fr') || null;
+  return (
+    <div className="carte carte-synthese fc-rythme" data-rythme={r === null ? 'aucun' : r.enRetard ? 'retard' : 'a-venir'}>
+      {r === null ? (
+        <p className="fc-phrase marge-nulle" data-commandes-reelles={nb}>{phraseSansRythme(nb)}</p>
+      ) : (
+        <div className="fc-phrases">
+          <p className="fc-phrase marge-nulle" data-mesure="cadence">{r.cadence}</p>
+          <p className={`fc-phrase marge-nulle${r.enRetard ? ' fc-phrase-retard' : ''}`} data-mesure="prochaine">{r.prochaine}</p>
+        </div>
+      )}
+      {nb > 0 && <FriseAchats commandes={commandes} prochaine={r === null ? null : a!.prochaine} enRetard={r?.enRetard ?? false} maintenant={maintenant} />}
+      {profil && <p className="secondaire marge-nulle" data-mesure="profil">Profil d&apos;achat selon Shopify : {profil}.</p>}
     </div>
   );
 }
 
-// En-tête tant que le nom n'est pas lu (ou si Shopify ne répond pas) : même fil d'Ariane, l'identifiant à la place du nom.
-function TeteAttente({ id }: { id: string }) {
-  return <EnTete ariane={[{ href: '/clients', libelle: 'Clients' }]} titre={<>Client Shopify <span className="code">{id}</span></>} courant={`Client Shopify ${id}`} />;
+// Ses commandes : rendues tout de suite (fiche lue), montants ajoutés quand l'activité arrive (fallback sans montants).
+async function CommandesLues({ activiteP, f, futurlog, maintenant }: { activiteP: LectureActivite; f: FicheClientAffichee; futurlog: Map<string, LigneEtatFuturlog>; maintenant: Date }) {
+  const lue = await activiteP;
+  const v = lue.etat === 'ok' ? lue.valeur : null;
+  const montants = new Map((v?.commandes ?? []).flatMap((x) => (x.total === null ? [] : [[x.numero, formaterMontant(x.total.montant, x.total.devise)] as const])));
+  return <CommandesCliente commandes={f.commandes} montants={montants} futurlog={futurlog} maintenant={maintenant} />;
 }
 
-async function Fiche({ id }: { id: string }) {
+async function DetailsLus(p: { activiteP: LectureActivite; f: FicheClientAffichee; dossiers: DossierResume[]; futurlog: Map<string, LigneEtatFuturlog>; depuis: Date | null; maintenant: Date }) {
+  const lue = await p.activiteP;
+  return <DetailsTechniques f={p.f} activiteLue={lue} a={activiteDe(lue, p.maintenant)} dossiers={p.dossiers} futurlog={p.futurlog} depuis={p.depuis} maintenant={p.maintenant} />;
+}
+
+// En-tête tant que la fiche n'est pas lue (ou si Shopify ne répond pas) : l'équipe voit « Cliente », l'administration l'identifiant.
+function TeteAttente({ id, role }: { id: string; role: Role }) {
+  if (role === 'equipe') return <EnTeteEquipe ariane={ARIANE} titre="Cliente" courant="Cliente" />;
+  return <EnTeteEquipe ariane={ARIANE} titre={<>Cliente Shopify <span className="code">{id}</span></>} courant={`Cliente Shopify ${id}`} />;
+}
+
+async function Fiche({ id, role }: { id: string; role: Role }) {
+  // Les deux lectures partent ensemble ; seule la fiche est attendue ici (borner ne rejette jamais : une promesse non attendue ne fuit pas).
+  const activiteP = lireActiviteClient(process.env, id);
   const lecture = await lireFicheClient(process.env, id);
-  if (lecture.etat !== 'ok') return <><TeteAttente id={id} /><SourceIndisponible source="Shopify" lecture={lecture} /></>;
+  if (lecture.etat !== 'ok') return <><TeteAttente id={id} role={role} /><SourceIndisponible source="Shopify" lecture={lecture} role={role} /></>;
   const f = lecture.valeur;
-  if (f === null) return <><TeteAttente id={id} /><EtatVide action={<Link href="/clients">Voir les clients</Link>}>Aucun client Shopify ne porte cet identifiant.</EtatVide></>;
+  if (f === null) return <><TeteAttente id={id} role={role} /><EtatVide action={<Link href="/clients">Voir les clientes</Link>}>Aucune cliente Shopify ne porte ce numéro.</EtatVide></>;
   const maintenant = new Date();
   const db = base().db;
   const [dossiers, etats] = await Promise.all([
     clientParEmpreintes(lecteurSql(db), f.empreintes),
     etatsFuturlogDe(db, f.commandes.map((c) => c.numero)),
   ]);
-  const ouverts = dossiers.filter((d) => estOuvert(d, maintenant));
-  const clos = dossiers.filter((d) => !estOuvert(d, maintenant));
+  const intentions = await intentionsDesDossiers(dossiers.map((d) => d.id));
+  const enCours = dossiers.filter((d) => estOuvert(d, maintenant));
   const futurlog = new Map(etats.lignes.map((l) => [l.commande, l]));
   const c = f.client;
+  const nom = c.nom ?? FICHE_CLIENTE.sansNom;
+  const pro = estPro(c.tags, ETIQUETTE_PRO);
+  // Création du compte ou plus ancienne commande affichée (annulées comprises) : jamais après une commande de la page.
+  const depuis = clienteDepuis(c.creeLe, f.commandes);
+  const shopify = adresseShopify(process.env.SHOPIFY_STORE_HANDLE ?? '', { type: 'cliente', id: c.id });
+  const demande = demandeEnCours(enCours);
+  // Une seule action en encre : la demande en cours si elle existe, sinon Shopify.
+  const actions = (
+    <>
+      {demande && <Link href={`/dossiers/${demande.id}`} className="bouton bouton-principal" data-action="demande">{BOUTONS.voirSaDemande}</Link>}
+      {shopify && <a href={shopify} target="_blank" rel="noopener noreferrer" className={`bouton ${demande ? 'bouton-secondaire' : 'bouton-principal'}`} data-action="shopify">{FICHE_CLIENTE.ouvrirShopify}</a>}
+    </>
+  );
+  const a2 = achats(f.commandes);
+  const tableauSansMontants = <CommandesCliente commandes={f.commandes} montants={null} futurlog={futurlog} maintenant={maintenant} />;
   return (
     <>
-      <EnTete
-        ariane={[{ href: '/clients', libelle: 'Clients' }]}
-        titre={<span className="coupe">{c.nom ?? 'Client sans nom'}</span>}
-        courant={c.nom ?? 'Client sans nom'}
-        marqueurs={<>
-          <span className="code secondaire" title="Identifiant Shopify">{c.id}</span>
-          <Marqueur famille={ouverts.length > 0 ? 'etat-envoi' : 'etat-clos'}>{ouverts.length} dossier{ouverts.length > 1 ? 's' : ''} ouvert{ouverts.length > 1 ? 's' : ''}</Marqueur>
-        </>}
+      <EnTeteEquipe
+        ariane={ARIANE}
+        titre={<span className="coupe">{nom}</span>}
+        courant={nom}
+        marqueurs={pro ? <span className="marqueur etat-ombre" data-pro>{FICHE_CLIENTE.professionnelle}</span> : undefined}
+        actions={actions}
+        phrase={
+          <div className="fc-identite">
+            <p className="fc-resume marge-nulle" data-resume>
+              {depuis && <span data-depuis={depuis.toISOString().slice(0, 10)}>Cliente depuis {moisAnnee(depuis)}. </span>}
+              <Suspense fallback={null}><ResumeCommandes activiteP={activiteP} compte={c} /></Suspense>
+            </p>
+            {(f.emails.length > 0 || f.telephone) && (
+              <p className="fc-contact secondaire marge-nulle">
+                {f.emails.map((e, i) => <span key={e} data-adresse={i}>{e}</span>)}
+                {f.telephone && <span>{f.telephone}</span>}
+              </p>
+            )}
+          </div>
+        }
       />
 
-      <Section titre="Identité" id="titre-identite" action={<span className="secondaire">lu en direct</span>}>
-        <div className="carte" data-source="shopify">
-          <dl className="paires-ligne">
-            <div><dt>Commandes</dt><dd>{c.commandes ?? <Vide>inconnu</Vide>}</dd></div>
-            <div><dt>Dépensé</dt><dd>{c.depense === null ? <Vide>inconnu</Vide> : formaterMontant(c.depense.montant, c.depense.devise)}</dd></div>
-            <div><dt>Dossiers SAV</dt><dd>{ouverts.length} ouvert{ouverts.length > 1 ? 's' : ''}, {clos.length} clos</dd></div>
-            <div>
-              <dt>{f.emails.length > 1 ? 'Adresses e-mail' : 'Adresse e-mail'}</dt>
-              <dd>
-                {f.emails.length === 0 ? <Vide>aucune</Vide> : (
-                  <ul className="adresses">
-                    {f.emails.map((e, i) => <li key={e} className="code" data-adresse={i}>{e}</li>)}
-                  </ul>
-                )}
-              </dd>
-            </div>
-            <div><dt>Téléphone</dt><dd className="code">{f.telephone ?? <Vide>inconnu</Vide>}</dd></div>
-            <div><dt>Tags</dt><dd><Tags tags={c.tags} /></dd></div>
-            <div><dt>Client depuis</dt><dd className="code">{c.creeLe === null ? <Vide>inconnu</Vide> : dateParis(new Date(c.creeLe))}</dd></div>
-          </dl>
-          {f.empreintes.length > 1 && <span className="secondaire">Les dossiers de ces {f.empreintes.length} adresses sont réunis ci-dessous.</span>}
-        </div>
+      <Section titre={FICHE_CLIENTE.titreRythme} id="titre-rythme">
+        <Suspense fallback={<Squelette lignes={3} hauteur={24} libelle="Lecture de ses achats" />}><Rythme activiteP={activiteP} maintenant={maintenant} role={role} /></Suspense>
       </Section>
 
-      <Section titre="Activité" id="titre-activite" action={<span className="secondaire">Shopify en direct, chiffres sur les commandes non annulées</span>}>
-        <Suspense fallback={<Squelette lignes={3} libelle="Lecture de l'activité du client" />}><Activite id={c.id} dossiers={dossiers} maintenant={maintenant} /></Suspense>
+      <div className="deux">
+        <Section titre={FICHE_CLIENTE.titreAchats} id="titre-achats">
+          <div className="carte fc-carte">
+            {f.commandes.length === 0 ? <p className="secondaire marge-nulle">{FICHE_CLIENTE.aucunAchat}</p> : <ProduitsAchetes a={a2} nonLues={f.commandesNonLues} />}
+          </div>
+        </Section>
+        <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
+          <div className="carte fc-carte" data-demandes={dossiers.length}>
+            <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(dossiers.length, enCours.length, f.commandesNonLues ? null : f.commandes.filter((x) => x.annuleeLe === null).length)}</p>
+            {dossiers.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} />}
+          </div>
+        </Section>
+      </div>
+
+      <Section titre={FICHE_CLIENTE.titreCommandes} id="titre-commandes">
+        {f.commandes.length === 0 ? <EtatVide variante="ligne">{FICHE_CLIENTE.aucunAchat}</EtatVide> : (
+          <>
+            <Suspense fallback={tableauSansMontants}><CommandesLues activiteP={activiteP} f={f} futurlog={futurlog} maintenant={maintenant} /></Suspense>
+            {f.commandesNonLues && <p className="caption secondaire marge-nulle">{FICHE_CLIENTE.commandesPlusAnciennes}</p>}
+          </>
+        )}
       </Section>
 
-      <Section titre="Commandes" id="titre-commandes" action={<span className="secondaire">Shopify en direct, Futurlog vu par le passage</span>}>
-        <Commandes f={f} futurlog={futurlog} depuis={etats.depuis} maintenant={maintenant} />
-      </Section>
-      <Section titre="Dossiers SAV ouverts" id="titre-ouverts">
-        {ouverts.length === 0 ? <EtatVide variante="ligne">Aucun dossier ouvert.</EtatVide> : <TableDossiers dossiers={ouverts} maintenant={maintenant} legende="Dossiers SAV ouverts du client" />}
-      </Section>
-      <Section titre="Dossiers SAV clos" id="titre-clos">
-        {clos.length === 0 ? <EtatVide variante="ligne">Aucun dossier clos.</EtatVide> : <TableDossiers dossiers={clos} maintenant={maintenant} legende="Dossiers SAV clos du client" />}
-      </Section>
+      {role === 'admin' && (
+        <Suspense fallback={<Squelette lignes={2} hauteur={32} libelle="Lecture des détails techniques" />}>
+          <DetailsLus activiteP={activiteP} f={f} dossiers={dossiers} futurlog={futurlog} depuis={etats.depuis} maintenant={maintenant} />
+        </Suspense>
+      )}
     </>
   );
 }
@@ -227,9 +320,10 @@ async function Fiche({ id }: { id: string }) {
 export default async function ClientShopify({ params }: { params: Promise<{ id: string }> }) {
   const id = (await params).id;
   if (!ID_CLIENT.test(id)) notFound();
+  const role = (await roleCourant()) ?? 'equipe';
   return (
-    <Suspense fallback={<><TeteAttente id={id} /><Squelette lignes={6} libelle="Lecture de la fiche client Shopify" /></>}>
-      <Fiche id={id} />
+    <Suspense fallback={<><TeteAttente id={id} role={role} /><Squelette lignes={6} libelle="Lecture de la fiche" /></>}>
+      <Fiche id={id} role={role} />
     </Suspense>
   );
 }
