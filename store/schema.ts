@@ -435,6 +435,10 @@ export const STATUTS_MANUEL_EN_ATTENTE = ['brouillon_prevu', 'planifie', 'prevu'
 // l'index unique ci-dessous (inchangé, sans migration) : une ligne `ambigu` se lève par la réconciliation ou par l'équipe (requeteLeverManuelAmbigu).
 export const STATUTS_MANUEL_BLOQUANT = [...STATUTS_MANUEL_EN_ATTENTE, 'ambigu'] as const satisfies readonly StatutEnvoiManuel[];
 
+// Lot IA-2 : origine du texte d'un envoi manuel ; `ia_telle_quelle` et `ia_modifiee` réservées au lot 5.
+export const ORIGINES_ENVOI_MANUEL = ['humain', 'ia_telle_quelle', 'ia_modifiee'] as const; // ia_* réservées au lot 5
+export type OrigineEnvoiManuel = (typeof ORIGINES_ENVOI_MANUEL)[number];
+
 export const envoisManuels = pgTable('envois_manuels', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   filId: text('fil_id').notNull().references(() => fils.id),
@@ -452,7 +456,10 @@ export const envoisManuels = pgTable('envois_manuels', {
   envoyeLe: instant('envoye_le'),
   gmailMessageId: text('gmail_message_id'),
   campagneId: integer('campagne_id').references(() => campagnes.id), // lot L9 : ligne née d'une campagne `message` ; null : réponse depuis le dossier
+  // Lot IA-2 : auteur du texte. `humain` par défaut (tout envoi d'aujourd'hui) ; `ia_telle_quelle` et `ia_modifiee` réservées au lot 5.
+  origine: text('origine').$type<OrigineEnvoiManuel>().notNull().default('humain'),
 }, (t) => [
+  check('envois_manuels_origine', sql`${t.origine} in (${liste(ORIGINES_ENVOI_MANUEL)})`),
   check('envois_manuels_statut', sql`${t.statut} in (${liste(STATUTS_ENVOI_MANUEL)})`),
   check('envois_manuels_auteur_court', sql`char_length(${t.auteur}) <= 200`),
   check('envois_manuels_detail_court', sql`char_length(${t.detail}) <= 200`),
@@ -526,4 +533,115 @@ export const ecartes = pgTable('ecartes', {
   check('ecartes_raison', sql`${t.raison} in (${liste(RAISONS_ECART)})`),
   check('ecartes_ids_courts', sql`char_length(${t.filId}) <= 100 and char_length(${t.messageGmail}) <= 100`),
   index('ecartes_vu_le').on(t.vuLe),
+]);
+
+// --- Agent IA SAV, lot IA-2 (docs/agent-ia.md, lots 2, 3 et 8) ---
+// Copies des listes fermées de core/enquete.ts et core/futurlog-mail.ts (le schéma est lu par l'application, qui n'embarque pas le SDK
+// Anthropic) ; un test vérifie la concordance, les contraintes SQL la font tenir à l'écriture.
+export const ETATS_ENQUETE_BASE = [
+  'en_preparation', 'expedie_en_cours', 'disponible_point_retrait', 'livre', 'annule', 'retour_ou_rembourse', 'ticket_futurlog_ouvert',
+  'en_attente_client', 'indetermine',
+] as const;
+export const ACTIONS_ENQUETE_BASE = [
+  'repondre_client', 'ouvrir_ticket_futurlog', 'relancer_futurlog', 'attendre_futurlog', 'attendre_transporteur', 'verifier_commande',
+  'reprise_equipe', 'aucune',
+] as const;
+export const MODELES_CONSEILLES_BASE = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'aucun'] as const;
+export const STATUTS_MAIL_FUTURLOG = ['recue', 'mise_a_jour', 'resolue', 'autre'] as const;
+export type StatutMailFuturlog = (typeof STATUTS_MAIL_FUTURLOG)[number];
+// Un fait est un code fermé (source:valeur), jamais un texte : ni nom, ni adresse, ni n° de suivi, ni URL.
+export const MOTIF_FAIT = '^[a-z][a-z0-9_]{0,39}:[a-z0-9_]{1,40}$';
+
+// Enquête d'un dossier en exception (core/enquete.ts) : une ligne par enquête valide, version croissante par dossier. Codes seulement :
+// `faits` = identifiants retenus par le modèle parmi ceux construits par le code, `empreinte` = sha256 des faits fournis (une empreinte
+// inchangée = aucun nouvel appel). `confiance` en pour cent. Aucun texte client, aucune URL de suivi, aucun nom.
+export const enquetes = pgTable('enquetes', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  version: integer('version').notNull(),
+  decisionId: integer('decision_id').notNull().references(() => decisions.id), // décision d'exception enquêtée
+  faits: text('faits').array().notNull(),
+  etat: text('etat').notNull(),
+  prochaineAction: text('prochaine_action').notNull(),
+  modeleConseille: text('modele_conseille').notNull(),
+  confiance: integer('confiance').notNull(),
+  empreinte: text('empreinte').notNull(),
+  modeleIa: text('modele_ia').notNull(),
+  luLe: instant('lu_le').notNull().defaultNow(),
+}, (t) => [
+  unique('enquetes_dossier_version').on(t.dossierId, t.version),
+  check('enquetes_etat', sql`${t.etat} in (${liste(ETATS_ENQUETE_BASE)})`),
+  check('enquetes_prochaine_action', sql`${t.prochaineAction} in (${liste(ACTIONS_ENQUETE_BASE)})`),
+  check('enquetes_modele_conseille', sql`${t.modeleConseille} in (${liste(MODELES_CONSEILLES_BASE)})`),
+  check('enquetes_confiance', sql`${t.confiance} between 0 and 100`),
+  check('enquetes_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
+  check('enquetes_modele_ia', sql`${t.modeleIa} ~ '^[a-z0-9-]{1,40}$'`),
+  check('enquetes_faits', sql`cardinality(${t.faits}) between 1 and 40 and array_to_string(${t.faits}, ',') ~ '^[a-z_:0-9,]+$'`),
+  index('enquetes_dossier').on(t.dossierId, t.version),
+]);
+
+// Journal des appels de l'enquête, une ligne par tentative (réussie ou non) : budget du jour (jour de Paris) et jetons. `issue` : code
+// court (ok, refus, tronque, vide, json_invalide, fait_inconnu, hors_liste, api, delai), jamais un message d'API ni un texte. `empreinte`
+// (0019) : empreinte des faits tentés ; une empreinte en échec n'est pas retentée avant 24 h ou un changement de faits. Une ligne = un appel :
+// jamais une ligne pour un dossier inchangé ou sauté (appelsDuJour les compterait).
+export const enquetesAppels = pgTable('enquetes_appels', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  passageId: integer('passage_id').references(() => passages.id),
+  issue: text('issue').notNull(),
+  tokensEntree: integer('tokens_entree').notNull().default(0),
+  tokensSortie: integer('tokens_sortie').notNull().default(0),
+  le: instant('le').notNull().defaultNow(),
+  empreinte: text('empreinte'), // 0019 ; null : ligne d'avant 0019
+}, (t) => [
+  check('enquetes_appels_issue', sql`${t.issue} ~ '^[a-z_]{1,30}$'`),
+  check('enquetes_appels_empreinte', sql`${t.empreinte} is null or ${t.empreinte} ~ '^[0-9a-f]{64}$'`),
+  index('enquetes_appels_dossier').on(t.dossierId, t.le),
+  index('enquetes_appels_le').on(t.le),
+]);
+
+// E-mail Futurlog (futurlog.zendesk.com) rattaché au dossier de son ticket (jobs/entree.ts, lireMailFuturlog) : authentifié, n° de ticket
+// du corps connu dans `tickets`. Aucun corps, aucun objet, aucune adresse : le n°, le dossier, le statut en code, la date et l'id Gmail.
+export const mailsFuturlog = pgTable('mails_futurlog', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  ticketFuturlog: text('ticket_futurlog').notNull(),
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  statut: text('statut').$type<StatutMailFuturlog>().notNull(),
+  recuLe: instant('recu_le').notNull(),
+  messageGmail: text('message_gmail').notNull().unique('mails_futurlog_message'),
+  vuLe: instant('vu_le').notNull().defaultNow(),
+}, (t) => [
+  check('mails_futurlog_statut', sql`${t.statut} in (${liste(STATUTS_MAIL_FUTURLOG)})`),
+  check('mails_futurlog_ticket', sql`${t.ticketFuturlog} ~ '^[0-9]{5,8}$'`),
+  check('mails_futurlog_message_court', sql`char_length(${t.messageGmail}) <= 100`),
+  index('mails_futurlog_dossier').on(t.dossierId, t.recuLe),
+]);
+
+// Examen d'un dossier par l'enquête (0019), une ligne par dossier : `examine_le`, dernier examen (appel, inchangé ou sauté), sert à choisir
+// les dossiers (faits plus récents que l'examen d'abord, puis le plus anciennement examiné) ; `shopify_codes`, faits Shopify codés de la
+// dernière lecture réussie (jamais un n° de suivi ni une URL) et `shopify_lu_le` : Shopify n'est relu qu'au-delà de 6 h ou après un fait plus récent.
+export const enquetesExamens = pgTable('enquetes_examens', {
+  dossierId: integer('dossier_id').primaryKey().references(() => dossiers.id),
+  examineLe: instant('examine_le').notNull(),
+  shopifyCodes: text('shopify_codes').array(),
+  shopifyLuLe: instant('shopify_lu_le'),
+}, (t) => [
+  check('enquetes_examens_shopify', sql`${t.shopifyCodes} is null or (cardinality(${t.shopifyCodes}) between 1 and 20 and array_to_string(${t.shopifyCodes}, ',') ~ '^shopify_[a-z_:0-9,]+$')`),
+]);
+
+// Proposition de réponse (lot 5, réservée) : le choix (modèle Brow.X ou texte IA), le gabarit à variables ({prenom}, {commande}) et son
+// empreinte. Jamais un texte rendu. La contrainte ci-dessous n'écarte que l'arobase, les URL et les suites de 5 chiffres : la base ne garantit
+// PAS l'absence de données personnelles (un nom, un téléphone espacé, une adresse passent) ; le lot 5 contrôlera le gabarit en code à l'écriture.
+export const propositions = pgTable('propositions', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  choix: text('choix').notNull(),
+  gabarit: text('gabarit'),
+  empreinte: text('empreinte').notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+}, (t) => [
+  check('propositions_choix', sql`${t.choix} in (${liste([...MODELES_CONSEILLES_BASE.filter((m) => m !== 'aucun'), 'texte_ia'])})`),
+  check('propositions_gabarit', sql`${t.gabarit} is null or (char_length(${t.gabarit}) <= 2000 and ${t.gabarit} !~ '(@|https?:|www\\.|#?[0-9]{5})')`),
+  check('propositions_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),
+  index('propositions_dossier').on(t.dossierId),
 ]);

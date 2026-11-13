@@ -68,19 +68,29 @@ function urlBoutique(config: ConfigShopify, chemin: string): string {
   return `https://${config.handle}.myshopify.com${chemin}`;
 }
 
+// Options d'une lecture bornée (lot IA-2, enquête) : `essais` (1 = aucun réessai, ni réseau, ni 429/5xx, ni THROTTLED) et `signal` de
+// l'appelant, combiné au délai propre de chaque requête. Absentes : comportement inchangé (réessais de reessaisShopify).
+export interface LectureBornee {
+  essais?: number;
+  signal?: AbortSignal;
+}
+const reessaisMax = (o: LectureBornee): number => (o.essais === undefined ? reessaisShopify.max : Math.max(0, o.essais - 1));
+
 // Envoi avec réessais sur erreur réseau, 429 et 5xx (Retry-After respecté, borné à 60 s) ; le reste est rendu à l'appelant.
-async function envoyer(config: ConfigShopify, url: string, init: RequestInit): Promise<{ statut: number; corps: unknown }> {
+async function envoyer(config: ConfigShopify, url: string, init: RequestInit, o: LectureBornee = {}): Promise<{ statut: number; corps: unknown }> {
   const appeler = config.fetch ?? globalThis.fetch;
+  const max = reessaisMax(o);
   for (let tentative = 0; ; tentative++) {
     let res: Response | null = null;
     try {
-      res = await appeler(url, { ...init, signal: AbortSignal.timeout(DELAI_MAX_APPEL_MS) });
+      const delai = AbortSignal.timeout(DELAI_MAX_APPEL_MS);
+      res = await appeler(url, { ...init, signal: o.signal ? AbortSignal.any([delai, o.signal]) : delai });
     } catch {
-      if (tentative >= reessaisShopify.max) throw new ErreurShopify(0, 'Shopify : réseau indisponible', 'reseau');
+      if (tentative >= max || o.signal?.aborted) throw new ErreurShopify(0, 'Shopify : réseau indisponible', 'reseau');
     }
     if (res) {
       if (res.status !== 429 && res.status < 500) return { statut: res.status, corps: await res.json().catch(() => null) };
-      if (tentative >= reessaisShopify.max) throw new ErreurShopify(res.status, `Shopify HTTP ${res.status}`, `HTTP_${res.status}`);
+      if (tentative >= max) throw new ErreurShopify(res.status, `Shopify HTTP ${res.status}`, `HTTP_${res.status}`);
       const apres = delaiRetryAfter(res.headers.get('retry-after'));
       if (apres !== null) {
         await attendre(apres);
@@ -139,7 +149,7 @@ const REQUETE_DU_CLIENT = `query CommandesDuClient($recherche: String!, $apres: 
   }
 }${CHAMPS}`;
 
-async function graphql(config: ConfigShopify, jeton: string, requete: string, variables: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function graphql(config: ConfigShopify, jeton: string, requete: string, variables: Record<string, unknown>, o: LectureBornee = {}): Promise<Record<string, unknown>> {
   if (!/^\d{4}-\d{2}$/.test(config.version)) throw new ErreurShopify(0, 'Shopify : version d\'API invalide', 'config_invalide');
   const url = urlBoutique(config, `/admin/api/${config.version}/graphql.json`);
   for (let tentative = 0; ; tentative++) {
@@ -147,14 +157,14 @@ async function graphql(config: ConfigShopify, jeton: string, requete: string, va
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json', 'x-shopify-access-token': jeton },
       body: JSON.stringify({ query: requete, variables }),
-    });
+    }, o);
     if (statut === 401 || statut === 403) throw new ErreurAuthShopify(statut, `Shopify HTTP ${statut}`, `HTTP_${statut}`);
     if (statut < 200 || statut >= 300) throw new ErreurShopify(statut, `Shopify HTTP ${statut}`, `HTTP_${statut}`);
     if (!estObjet(corps)) throw forme(statut);
     // Les erreurs GraphQL arrivent en HTTP 200, parfois avec des données partielles : toute entrée « errors » fait échouer la lecture.
     if (corps.errors !== undefined && corps.errors !== null) {
       const codes = (Array.isArray(corps.errors) ? corps.errors : []).map((e) => (estObjet(e) && estObjet(e.extensions) ? codeSur(e.extensions.code, '') : ''));
-      if (codes.includes('THROTTLED') && tentative < reessaisShopify.max) {
+      if (codes.includes('THROTTLED') && tentative < reessaisMax(o)) {
         await attendre(reessaisShopify.attenteBaseMs * 2 ** (tentative + 1)); // Shopify conseille une seconde au moins
         continue;
       }
@@ -285,6 +295,53 @@ export async function ficheDeCommande(config: ConfigShopify, jeton: string, nom:
   if (numero === null || !/^#[A-Z0-9-]{1,20}$/.test(numero)) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
   const data = await graphql(config, jeton, REQUETE_FICHE, { recherche: `name:${numero}` });
   return noeuds(estObjet(data) ? data.orders : null).map(decoderFiche).find((f) => f.commande.numero === numero) ?? null;
+}
+
+// ---------- suivi d'expédition de l'enquête (lot IA-2, docs/agent-ia.md brique 1) ----------
+
+// Statut d'expédition et suivis transporteur d'une commande, pour les faits de l'enquête (core/enquete.ts). Seuls le nom du transporteur
+// (`company`) et le n° (`number`) de chaque suivi sont demandés : jamais le lien de suivi, qui porte souvent le code postal. Le n° reste en
+// mémoire, réduit à « présent » par l'enquête ; rien n'est gardé en base. Noms de champs de la documentation Admin GraphQL (Order.fulfillments,
+// Fulfillment.status, Fulfillment.trackingInfo, FulfillmentTrackingInfo.company et .number), pas encore vérifiés par un appel réel.
+export interface SuiviShopify {
+  numero: string; // '#15400'
+  statutExpedition: string; // displayFulfillmentStatus brut
+  annulee: boolean;
+  expeditions: { statut: string | null; suivis: { transporteur: string | null; numero: string | null }[] }[];
+}
+
+const REQUETE_SUIVI = `query SuiviDeCommande($recherche: String!) {
+  orders(first: 3, query: $recherche) {
+    nodes { name displayFulfillmentStatus cancelledAt fulfillments(first: 10) { status trackingInfo(first: 5) { company number } } }
+  }
+}`;
+
+export function decoderSuivi(brut: unknown): SuiviShopify {
+  if (!estObjet(brut)) throw forme();
+  const numero = normaliserNumero(typeof brut.name === 'string' ? brut.name : '');
+  const statut = texte(brut.displayFulfillmentStatus);
+  if (numero === null || statut === null || !Array.isArray(brut.fulfillments)) throw forme();
+  return {
+    numero,
+    statutExpedition: statut,
+    annulee: texte(brut.cancelledAt) !== null,
+    expeditions: brut.fulfillments.map((f) => {
+      if (!estObjet(f) || !Array.isArray(f.trackingInfo)) throw forme();
+      return {
+        statut: texte(f.status),
+        suivis: f.trackingInfo.map((t) => (estObjet(t) ? { transporteur: texte(t.company), numero: texte(t.number) } : { transporteur: null, numero: null })),
+      };
+    }),
+  };
+}
+
+// Même garde et même revérification du nom que commandeParNom ; null quand aucune commande ne porte exactement ce nom. L'enquête l'appelle
+// avec un seul essai et son signal (jobs/passage.ts, sourcesReelles).
+export async function suiviDeCommande(config: ConfigShopify, jeton: string, nom: string, o: LectureBornee = {}): Promise<SuiviShopify | null> {
+  const numero = normaliserNumero(nom);
+  if (numero === null || !/^#[A-Z0-9-]{1,20}$/.test(numero)) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
+  const data = await graphql(config, jeton, REQUETE_SUIVI, { recherche: `name:${numero}` }, o);
+  return noeuds(estObjet(data) ? data.orders : null).map(decoderSuivi).find((s) => s.numero === numero) ?? null;
 }
 
 // ---------- clients (CRM de l'application, lot L7b) : liste, fiche, recherche ----------

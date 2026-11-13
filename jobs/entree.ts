@@ -74,6 +74,8 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
+import { lireCorpsFuturlog } from '../core/futurlog-mail.ts';
+import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import { chiffres, formaterNumero, numerosStricts } from '../core/route/numero.ts';
 import type {
@@ -311,6 +313,25 @@ export function authentifieParGoogle(m: MessageGmail, domaine: string): boolean 
   const [, verdict, from] = /^dmarc\s*=\s*(\w+)(?:\s+.*?)?(?:^|\s)header\.from=([^\s]+)/i.exec(dmarc[0]!) ?? [];
   const f = from?.toLowerCase() ?? '';
   return verdict?.toLowerCase() === 'pass' && f.includes('.') && (f === d || d.endsWith(`.${f}`));
+}
+
+// --- Suivi des tickets Futurlog par e-mail (lot IA-2, docs/agent-ia.md lot 8) ---
+// L'e-mail reste exclu de toute réponse client (exclusionDuMessage, inchangée) ; il n'est lu ici que pour être rattaché au dossier de son
+// ticket. Exigés au rattachement seulement : domaine de l'expéditeur strictement égal à DOMAINE_FUTURLOG (un sous-domaine voisin ne compte
+// pas), authentification Google (R13 a) pour ce domaine, marqueur Zendesk et un seul n° de ticket dans le corps (core/futurlog-mail.ts).
+// Le n° doit encore être connu en base (store/enquetes.ts) : un inconnu est écarté et compté, jamais rattaché.
+export const DOMAINE_FUTURLOG = 'futurlog.zendesk.com';
+
+export type MailFuturlog =
+  | { type: 'lu'; ticket: string; statut: StatutMailFuturlog; messageGmail: string; recuLe: number }
+  | { type: 'ecarte'; raison: 'non_authentifie' | 'sans_marqueur' | 'sans_ticket' | 'ticket_ambigu' };
+
+// null : le message ne vient pas du domaine Futurlog (il n'est pas un e-mail de suivi de ticket).
+export function lireMailFuturlog(m: MessageGmail): MailFuturlog | null {
+  if (domaineDe(m.de.adresse) !== DOMAINE_FUTURLOG) return null;
+  if (!authentifieParGoogle(m, DOMAINE_FUTURLOG)) return { type: 'ecarte', raison: 'non_authentifie' };
+  const l = lireCorpsFuturlog(m.texte);
+  return l.type === 'ecarte' ? l : { type: 'lu', ticket: l.ticket, statut: l.statut, messageGmail: m.id, recuLe: m.date };
 }
 
 // Rejeu (jobs/passage.ts --rejeu) : le fil tel qu'au moment du message de la cliente, coupé avant le premier message de

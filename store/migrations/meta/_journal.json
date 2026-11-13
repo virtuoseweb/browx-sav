@@ -127,6 +127,20 @@
       "when": 1794545381389,
       "tag": "0017_ecartes_et_client_connu",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1794548038202,
+      "tag": "0018_agent_ia_enquetes",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1794550625608,
+      "tag": "0019_agent_ia_examens",
+      "breakpoints": true
     }
   ]
 }

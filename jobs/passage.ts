@@ -46,8 +46,12 @@ import { ErreurGmail, accessToken, getThread, listThreads } from '../connectors/
 import type { FilGmail, FilListe } from '../connectors/gmail.ts';
 import { ErreurAuthFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
-import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, commandeParNom, commandesDuClient, obtenirJeton } from '../connectors/shopify.ts';
-import type { CommandeShopify } from '../connectors/shopify.ts';
+import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, commandeParNom, commandesDuClient, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
+import type { CommandeShopify, SuiviShopify } from '../connectors/shopify.ts';
+import { executerEnquetes } from '../core/enquete.ts';
+import type { MessageClient, OutilsEnquete } from '../core/enquete.ts';
+import { depotEnqueteReel, rattacherMailFuturlog } from '../store/enquetes.ts';
+import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
 import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
@@ -66,9 +70,10 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, nosEnvois, numerosCites, texteUnite, vueDeExpeditions,
+  deuxJoursOuvresAvant, elusDesDoublons, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, numerosCites, texteUnite,
+  vueDeExpeditions,
 } from './entree.ts';
-import type { CandidatDoublon, Ecart, EtatStocke, FilAnalyse, PaireObservation } from './entree.ts';
+import type { CandidatDoublon, Ecart, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
 import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
@@ -270,6 +275,9 @@ export interface Sources {
   commandesDuClient(email: string, maintenant: Date): Promise<CommandeShopify[]>;
   classifierA(e: EntreeA): Promise<ResultatClassifieur>;
   classifierB(e: EntreeB): Promise<ResultatClassifieur>;
+  // Lot IA-2 : statut d'expédition et suivis d'une commande pour l'enquête (connectors/shopify.ts, suiviDeCommande). Optionnel : absent, le
+  // fait Shopify de l'enquête vaut « indisponible ». Une seule requête, sans réessai, coupée par `signal` (délai de l'enquête).
+  suiviDeCommande?(numero: string, signal: AbortSignal): Promise<SuiviShopify | null>;
 }
 
 export interface Stockage {
@@ -294,6 +302,9 @@ export interface Stockage {
   // id de la décision ; écrit l'état du fil, remet ses échecs à 0 et rattache la décision à un dossier (store/dossiers.ts), le tout dans une
   // transaction ; sauf etat null (rejeu : ni état du fil ni dossier)
   enregistrer(d: DecisionEntree, etat: EtatFil | null, rattachement: ContexteRattachement): Promise<number>;
+  // Lot IA-2 : rattache un e-mail Futurlog lu (authentifié, n° de ticket unique dans le corps) au dossier de son ticket (store/enquetes.ts).
+  // Jamais en rejeu. Optionnel : un faux stockage de test sans lui ne rattache rien.
+  rattacherMailFuturlog?(m: Extract<MailFuturlog, { type: 'lu' }>): Promise<IssueRattachement>;
 }
 
 // Point d'extension appelé après chaque décision enregistrée ; implémenté pour le mode brouillon par jobs/brouillons.ts.
@@ -359,6 +370,10 @@ export interface ParametresPassage {
   plafond?: number;
   concurrence?: number;
   journal?: (ligne: string) => void;
+  // Lot IA-2 : enquête des dossiers en exception (core/enquete.ts, executerEnquetes), jamais en rejeu ni dans les modes `fil` et `campagne`.
+  // executerPassage ne l'appelle pas : il la prépare (BilanExecution.enquete) et main la lance APRÈS les envois dus (enqueterApresEnvois), pour
+  // qu'un appel lent à Claude ne retarde aucun envoi. Ses comptes rejoignent ceux du passage ; son échec ne fait jamais échouer le passage.
+  enquetes?: (outils: Omit<OutilsEnquete, 'client'>) => Promise<Record<string, number>>;
 }
 
 export interface BilanExecution {
@@ -366,6 +381,7 @@ export interface BilanExecution {
   curseur: string;
   comptes: Record<string, number>;
   issues?: Map<string, string>; // mode `campagne` seulement : issue de chaque cible (compte d'un fil ignoré, `decide_<route>` ; aucune sur un échec de lecture passager)
+  enquete?: () => Promise<Record<string, number>>; // lot IA-2 : enquête préparée, lancée par enqueterApresEnvois après les envois
 }
 
 type Prepare =
@@ -437,6 +453,23 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     compter('jours', rejeu);
   }
   if (cibles !== null) compter(campagne ? 'campagne_seulement' : 'fil_seulement');
+  // Lot IA-2 : e-mails Futurlog vus à la lecture des fils (avant toute analyse : un e-mail Zendesk marqué réponse automatique est écarté
+  // par analyserFil), rattachés après les décisions. Jamais en rejeu. Le fil lui-même suit son chemin habituel (exclusion, jamais de réponse).
+  const mailsFuturlog = new Map<string, MailFuturlog>();
+  if (rejeu === null) {
+    const lireOrigine = sources.lireFil;
+    sources = {
+      ...sources,
+      async lireFil(id: string) {
+        const lu = await lireOrigine(id);
+        for (const m of lu.messages) {
+          const x = lireMailFuturlog(m);
+          if (x !== null) mailsFuturlog.set(m.id, x);
+        }
+        return lu;
+      },
+    };
+  }
 
   // Futurlog relu sur la fenêtre des autres commandes (60 jours) : contient toute commande citée de moins de 60 jours (R14 a).
   // Chaque commande lue est observée, pour dater les changements d'état (immobilité, colisage) d'un passage à l'autre.
@@ -765,12 +798,52 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     await decider(x.f.filId, x.f, sortie, entree, x.A, x.B, x.tokens);
   }
 
+  // Lot IA-2 : rattachement des e-mails Futurlog lus (idempotent par message), puis enquête des dossiers en exception. Ni l'un ni l'autre ne
+  // fait échouer le passage ni ne retient le curseur : leurs issues sont comptées.
+  for (const m of mailsFuturlog.values()) {
+    if (m.type === 'ecarte') {
+      compter(`mail_futurlog_ecarte_${m.raison}`);
+      continue;
+    }
+    if (!stockage.rattacherMailFuturlog) continue;
+    try {
+      compter(`mail_futurlog_${await stockage.rattacherMailFuturlog(m)}`);
+    } catch {
+      compter('mail_futurlog_en_echec');
+    }
+  }
+  let enquete: BilanExecution['enquete'];
+  if (rejeu === null && cibles === null && p.enquetes) {
+    // Texte du client : seulement celui des fils lus dans ce passage (aucune relecture Gmail pour l'enquête).
+    const textes = new Map<string, MessageClient>();
+    for (const x of prepares) if (x.type === 'classe' || x.type === 'decide') textes.set(x.f.filId, { objet: x.f.objet, texte: texteUnite(x.f) });
+    const enquetes = p.enquetes;
+    enquete = () => enquetes({ suiviShopify: sources.suiviDeCommande, message: (filId) => textes.get(filId) ?? null });
+  }
+
   // lecture_impossible n'empêche pas la réussite : le fil est décidé (exception), le curseur peut avancer.
   const reussi = !comptes.erreur_lecture && !comptes.classification_reportee;
   // Plafond atteint : le curseur s'arrête au dernier message lu ; sinon il prend l'instant du passage, d'avant la liste.
   const normal = plafondAtteint && dernierLu > 0 ? dernierLu : maintenant.getTime();
   const curseur = new Date(Math.min(normal, plusAncienManuel - 1)).toISOString();
-  return campagne ? { reussi, curseur, comptes, issues } : { reussi, curseur, comptes };
+  const bilan: BilanExecution = campagne ? { reussi, curseur, comptes, issues } : { reussi, curseur, comptes };
+  if (enquete) bilan.enquete = enquete;
+  return bilan;
+}
+
+// Lot IA-2 (S7) : l'enquête préparée par executerPassage, lancée par main APRÈS les envois dus de fin (les manuels sont partis au début),
+// bornée dans le temps (core/enquete.ts : délai par appel, budget du passage). Ses comptes rejoignent le bilan ; son échec est compté.
+export async function enqueterApresEnvois(bilan: BilanExecution, journal: (l: string) => void = console.log): Promise<void> {
+  const enquete = bilan.enquete;
+  delete bilan.enquete;
+  if (enquete) {
+    try {
+      for (const [cle, n] of Object.entries(await enquete())) bilan.comptes[cle] = (bilan.comptes[cle] ?? 0) + n;
+    } catch (e) {
+      bilan.comptes.enquete_en_echec = (bilan.comptes.enquete_en_echec ?? 0) + 1;
+      journal(`enquêtes en échec (${cleErreurLecture(e)})`);
+    }
+  }
 }
 
 // Clôture du passage : le curseur Gmail n'avance qu'après un passage ordinaire réussi ; un rejeu ni un passage `fil` (sansCurseur) n'écrit aucun curseur.
@@ -955,6 +1028,7 @@ export function stockageReel(db: Db): Stockage {
       return paires;
     },
     garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
+    rattacherMailFuturlog: (m) => rattacherMailFuturlog(db, m),
     blocagesRelance: (filId) => lireBlocagesRelance(db, filId),
     async ecarter(e) {
       await db.insert(ecartesTable).values(e).onConflictDoNothing({ target: [ecartesTable.filId, ecartesTable.messageGmail] });
@@ -982,6 +1056,7 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     commandesDuClient: (email, maintenant) => commandesDuClient(shopify, jeton, email, maintenant),
     classifierA: (e) => classifieurA(claude, e),
     classifierB: (e) => classifieurB(claude, e),
+    suiviDeCommande: (numero, signal) => suiviDeCommande(shopify, jeton, numero, { essais: 1, signal }),
   };
 }
 
@@ -1147,14 +1222,19 @@ async function main(argv: string[]): Promise<number> {
           await brouillons?.(c);
           await ecriture?.apresDecision(c);
         };
+        // Lot IA-2 : enquête des exceptions (interrupteur enquete_active, absent = coupé : aucun appel), conseil en codes seulement.
+        const claudeEnquete = createClient(config.ANTHROPIC_API_KEY);
+        const enquetes = (outils: Omit<OutilsEnquete, 'client'>) => executerEnquetes(depotEnqueteReel(base.db), { ...outils, client: claudeEnquete }, { passageId, maintenant });
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
-          fils: ciblesCampagne,
+          fils: ciblesCampagne, enquetes,
         });
         // Campagne : l'issue de chaque cible lue, écrite avant la clôture (la campagne se clôt quand plus aucune cible n'attend).
         if (campagneCible !== null && bilan.issues) bilan.comptes.cibles_ecrites = await ecrireIssuesPassage(base.db, campagneCible, bilan.issues);
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
         if (ecriture !== null && plan.dusApres) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
+        // Lot IA-2 (S7) : l'enquête préparée, APRÈS ces envois (et les manuels du début) : un appel lent à Claude ne retarde aucun envoi.
+        await enqueterApresEnvois(bilan);
         bilan.comptes = { ...bilan.comptes, ...ecriture?.comptes };
         comptes = bilan.comptes;
         const cloture = clotureDuPassage(bilan, rejeu, !plan.curseur);
