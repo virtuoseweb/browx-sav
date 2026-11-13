@@ -100,7 +100,7 @@ ordre ; chacune débloque la suivante. Aucune n'est faite par Claude sans son ac
    `virtuoseweb/browx-sav`, Root Directory `application` (l'installation est déjà posée par `application/vercel.json`). Variables (Production)
    : celles de `application/.env.example`, sans `ACCES_DEV` ni `AUTH_TRUST_HOST` ; `DATABASE_URL` = l'URL directe Neon du service (jamais
    l'hôte `-pooler`) ; `AUTH_SECRET` = `npx auth secret` ; `AUTH_GOOGLE_ID` et `AUTH_GOOGLE_SECRET` de l'étape 1 ; `SAV_CLE_HACHAGE`,
-   `SAV_MAILBOX`, `GOOGLE_*` et `SHOPIFY_*` = les mêmes valeurs que le passage (secrets GitHub) ; `GITHUB_JETON_DECLENCHEUR` = le jeton du
+   `SAV_MAILBOX`, `GOOGLE_*`, `SHOPIFY_*` et `ANTHROPIC_API_KEY` (agent interrogeable, coupé tant que l'administration ne l'ouvre pas) = les mêmes valeurs que le passage (secrets GitHub) ; `GITHUB_JETON_DECLENCHEUR` = le jeton du
    cron externe (`docs/application.md` §6) ; `ADRESSES_AUTORISEES` = les comptes Brow.X de l'équipe (`info@` compris) ; `ADRESSES_ADMIN` = le compte Brow.X de l'administration (et la responsable SAV
    si Simon le décide). Avant la preuve, vérifier que la base Neon porte toutes les migrations (l'application ne migre pas ; le passage le
    fait à chaque créneau) : sinon `node --env-file=.env store/migrer.ts`. Preuve : connexion Google réussie, tableau de bord lu sur la base
