@@ -296,27 +296,33 @@ Pour chaque fil dont c'est la PREMIÈRE décision du routeur (ni exécuteur `env
 `+fil:`), décidée depuis moins de 3 jours, l'ombre recalcule la route sur le fil coupé avant la réponse de l'équipe (`couperAvantReponse`) et
 l'écrit dans `routes_ombre` (`store/schema-ombre.ts`, hors de la version du routeur), une ligne par décision, jamais réécrite.
 
-- Pas `Ombre fil_humain` de `.github/workflows/passage.yml`, après le passage (cron, `planifie`, `courant`), `continue-on-error`,
-  5 minutes au plus (tué seul au-delà ; la ligne `passages` restée `en_cours` est close par le passage suivant).
+- Job `ombre` de `.github/workflows/passage.yml`, après le job du passage dans le même run (cron, `planifie`, `courant` ; jamais après une
+  annulation), `continue-on-error`, pas `Ombre fil_humain` limité à 5 minutes (tué au-delà ; la ligne `passages` restée `en_cours` est
+  close par le passage suivant). Les 20 minutes du passage restent les siennes.
   Interrupteur `ombre_humain_active` en base : `oui` exact ouvre, absent ou toute autre valeur coupe ; posé par l'administration seule
-  (absent des réglages de l'application). Coupé, ou arrêt global, ou table absente : ni verrou, ni écriture, ni appel externe.
+  (absent des réglages de l'application). Coupé, ou arrêt global, ou table absente : ni verrou, ni écriture, ni appel externe. Ouvert : un
+  verrou propre à l'ombre (clé distincte de celle du passage) est tenu tout le calcul, une seconde exécution (rattrapage local) sort sans rien.
 - `executerPassage` en rejeu, sans extension d'écriture : le stockage n'offre que `observer` (lecture seule de `observations_colis`) et
   `enregistrer` (`routes_ombre`) ; toute autre méthode lève. Aucune ligne `decisions`, aucun état de fil, curseur, envoi, brouillon ni
   ticket. Ligne `passages` marquée `rejeu`, `ombre_humain` dès l'ouverture (vues, veille et disjoncteur l'écartent). Verrou du passage
   tenu le seul temps d'ouvrir cette ligne : le calcul ne retarde aucun passage `manuels`, `fil` ou `campagne`.
 - Au plus 6 fils par exécution (≈ 2 appels de classifieur par fil, 0 quand le routeur sort sans classifieur), un appel d'`executerPassage`
   par fil (lot de 1 : doublons et citations croisées ne dépendent jamais de la composition du lot), Futurlog lu une fois par exécution.
-- Tentatives (`essais_ombre`, même migration) : chaque cible retenue compte une tentative avant le calcul. Les cibles jamais tentées passent
+- Tentatives (`essais_ombre`, même migration) : une tentative est comptée juste avant le calcul de chaque cible (une cible jamais atteinte ne
+  compte rien), au plus une par 12 heures (une panne globale ou le cron doublé n'en brûlent pas plusieurs). Les cibles jamais tentées passent
   d'abord ; une cible sans issue (fil illisible, classification reportée, plantage) cède sa place, et sort des cibles à 3 tentatives
   (abandon compté par la mesure). Échec définitif du classifieur : ligne `classification_absente`. Erreur fatale : passage en échec.
+- Version de l'ombre : fichiers décisifs et modèles effectifs, sans les réglages `mode_<flux>` (l'ombre calcule sans mode : ouvrir un flux
+  ne remet pas la mesure à zéro).
 - `meme_message` faux : la cliente a réécrit après la réponse de l'équipe, l'ombre a décidé un autre message ; à exclure de la mesure.
 - Rattrapage des fils plus anciens : `node --env-file=.env jobs/ombre-humain.ts --rattrapage <jours ≤ 30> --max <fils ≤ 50>`, source
   `rattrapage`, refusé au cron et sur GitHub, jamais lancé sans accord de Simon.
 - Mesure : `node --env-file=.env scripts/mesure-ombre.ts --sortie data/mesure-ombre.md` (lecture seule) : par flux et par source (jamais
   agrégées), pour la version courante de l'ombre seulement (le compte repart à zéro à chaque changement de version du routeur ; les
   versions antérieures sont listées en historique) : actions simulées vers un modèle, dont lues plus de 24 h après la décision, reste à
-  observer (100, 300 pour `flux_1_A2`), débit sur 10 jours, durée restante. Tous les flux attendus sont listés, même à 0. Cibles
-  abandonnées ; motifs de l'ombre ; feuille de revue avec version et délai de lecture (verdict de Brow.X, non persisté).
+  observer (100, 300 pour `flux_1_A2`), débit sur 10 jours ou depuis le premier calcul de la version courante, durée restante. Tous les flux attendus sont listés, même à 0. Cibles
+  abandonnées ; motifs de l'ombre ; feuille de revue avec version et délai de lecture compté depuis la réponse de l'équipe (ou la décision,
+  si plus ancienne) (verdict de Brow.X, non persisté).
 
 Ne mesure pas : la divergence grave (jugement humain de Brow.X), l'état avant la réponse de l'équipe (Gmail, Futurlog et Shopify lus au
 moment du calcul : quelques minutes après le passage pour la chaîne, plus tard pour une retentative, l'arriéré ou le rattrapage), R4 et

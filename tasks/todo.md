@@ -119,7 +119,9 @@
   - [x] Cause structurelle : une réponse de l'équipe dans Gmail passe le fil en HUMAIN, et la première décision de 50 fils est déjà `fil_humain`.
     Route d'ombre « première lecture » construite (2026-11-13, `jobs/ombre-humain.ts`, migration 0023 additive : `routes_ombre`, `essais_ombre`),
     contre-revue (7 constats confirmés, corrigés : mesure par version, flux attendus listés, mémoire des tentatives, lot de 1, délai de lecture,
-    5 minutes au plus). Interrupteur `ombre_humain_active` absent, donc coupé.
+    5 minutes au plus), puis contre-vérification des correctifs (18 défauts confirmés, corrigés : tentative par cible et espacée de 12 h, version
+    sans les modes, débit par version, délai depuis la réponse, verrou propre à l'ombre, job à part non lancé après annulation, tests ajoutés).
+    Interrupteur `ombre_humain_active` absent, donc coupé.
   - [ ] Simon : ouvrir `ombre_humain_active` (≈ 5 à 6 fils et ≈ 12 appels Claude par passage au plus) ; rattrapage des ≈ 50 fils anciens
     (≤ 100 appels, `--rattrapage 30 --max 50`) ; qui juge la « divergence grave » de la feuille de revue (Brow.X) ; jamais lancée contre Neon et
     Claude réels à ce jour.

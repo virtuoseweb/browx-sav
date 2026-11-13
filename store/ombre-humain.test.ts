@@ -13,10 +13,12 @@ import { MARQUEUR_OMBRE } from '../jobs/ombre-humain.ts';
 import { EN_TETE, GROUPES_ATTENDUS, RACINE_DEPOT, rapportOmbre, sortiePermise } from '../scripts/mesure-ombre.ts';
 import type { LigneMesure } from '../scripts/mesure-ombre.ts';
 import { compteurs } from './canvas.ts';
-import { ouvrir, requeteDecisionsDepuis, requetePassagesDepuis } from './db.ts';
+import { deverrouiller, ouvrir, requeteDecisionsDepuis, requetePassagesDepuis, verrouiller } from './db.ts';
+import { empreinteConfiguration } from './modeles.ts';
 import type { Base } from './db.ts';
 import {
-  CLE_OMBRE, ESSAIS_OMBRE_MAX, ecrireOmbre, lireInterrupteurOmbre, noterEssais, requeteAbandonsOmbre, requeteCiblesOmbre, requeteRoutesOmbre, tableOmbrePresente,
+  CLE_OMBRE, ESPACEMENT_ESSAIS_H, ESSAIS_OMBRE_MAX, deverrouillerOmbre, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, noterEssais,
+  requeteAbandonsOmbre, requeteCiblesOmbre, requeteRoutesOmbre, tableOmbrePresente, verrouillerOmbre,
 } from './ombre-humain.ts';
 import type { LigneOmbre } from './ombre-humain.ts';
 import * as s from './schema.ts';
@@ -56,7 +58,7 @@ describe('migration 0023 et listes fermées', () => {
 describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
   const ligne = (p: Partial<LigneMesure>): LigneMesure => ({
     filId: 'f', memeMessage: true, route: 'modele_brow_x', codeMessage: 'T6', motif: 'm', flux: 'flux_4', reponseEquipeGmailId: 'e1',
-    reponseEquipeLe: new Date('2026-11-10T08:00:00Z'), source: 'chaine', versionOmbre: 'v1', decideLe: new Date('2026-11-12T09:30:00Z'),
+    reponseEquipeLe: new Date('2026-11-12T09:00:00Z'), source: 'chaine', versionOmbre: 'v1', decideLe: new Date('2026-11-12T09:30:00Z'),
     calculeLe: new Date('2026-11-12T10:00:00Z'), ...p,
   });
   const maintenant = new Date('2026-11-13T12:00:00Z');
@@ -75,7 +77,7 @@ describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
     assert.match(r, /\| flux_4 \| 1 \| 0 \| 99 \| 0\.00 \| non estimable \|/, 'rattrapage : sa propre ligne, hors de la fenêtre de débit');
     assert.match(r, /- exception intention_autre_sav_sans_flux : 1/);
     assert.doesNotMatch(r, /\| chaine \| c \|/, 'la ligne réécrite n\'entre pas dans la feuille de revue');
-    assert.match(r, /\| chaine \| v1 \| a \| modele_brow_x \| T6 \| 0\.5 \| e1 \| 2026-11-10T08:00:00\.000Z \| \|/);
+    assert.match(r, /\| chaine \| v1 \| a \| modele_brow_x \| T6 \| 1\.0 \| e1 \| 2026-11-12T09:00:00\.000Z \| \|/);
   });
   it('version : le compte repart à zéro au changement de version (60 en v1 puis 40 en v2 : reste 60, pas 0) ; v1 listée en historique', () => {
     const v1 = Array.from({ length: 60 }, (_, i) => ligne({ filId: `a${i}`, versionOmbre: 'v1', calculeLe: new Date('2026-11-05T10:00:00Z') }));
@@ -85,9 +87,17 @@ describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
     assert.match(r, /\| flux_4 \| 40 \| 0 \| 60 \|/);
     assert.match(r, /Versions antérieures \(historique, hors compte\) : v1 \(60\)/);
   });
+  it('débit après changement de version : compté depuis le premier calcul de la version courante, pas sur dix jours', () => {
+    const v1 = Array.from({ length: 30 }, (_, i) => ligne({ filId: `a${i}`, versionOmbre: 'v1', calculeLe: new Date('2026-11-05T10:00:00Z') }));
+    const v2 = Array.from({ length: 6 }, (_, i) => ligne({ filId: `b${i}`, versionOmbre: 'v2', calculeLe: new Date('2026-11-12T10:00:00Z') }));
+    const r = rapportOmbre([...v1, ...v2], maintenant); // jeudi 12 puis vendredi 13 : 2 jours ouvrés
+    assert.match(r, /Débit compté depuis le 2026-11-12 \(2 jour\(s\) ouvré\(s\)\)/);
+    assert.match(r, /\| flux_4 \| 6 \| 0 \| 94 \| 3\.00 \| 32 \|/);
+  });
   it('flux attendus listés même jamais observés (n = 0, reste 100 ou 300, non estimable), sans ligne comme avec des lignes', () => {
     for (const lignes of [[], [ligne({})]]) {
-      const r = rapportOmbre(lignes, maintenant);
+      const tout = rapportOmbre(lignes, maintenant);
+      const r = tout.slice(tout.indexOf('## Source chaine'), tout.indexOf('## Source rattrapage')); // section non vide quand une ligne existe
       for (const g of GROUPES_ATTENDUS) {
         if (lignes.length === 1 && g === 'flux_4') continue;
         const reste = g.startsWith('flux_1_A2') ? 300 : 100;
@@ -101,6 +111,9 @@ describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
     assert.match(r, /\| flux_4 \| 1 \| 1 \| 99 \|/);
     assert.match(r, /\| chaine \| v1 \| t \| modele_brow_x \| T6 \| 72\.0 \|/);
     assert.match(r, /Cibles abandonnées \(tentées 3 fois sans ligne d'ombre, hors mesure\) : 2/);
+    const avant = rapportOmbre([ligne({ filId: 'w', reponseEquipeLe: new Date('2026-11-10T09:00:00Z') })], maintenant);
+    assert.match(avant, /\| flux_4 \| 1 \| 1 \| 99 \|/, 'décision récente mais équipe ayant répondu 2 jours plus tôt : lue tard');
+    assert.match(avant, /\| chaine \| v1 \| w \| modele_brow_x \| T6 \| 49\.0 \|/);
   });
   it('sortie : hors du dépôt ou sous data/ seulement', () => {
     assert.equal(sortiePermise(join(tmpdir(), 'mesure.md')), true);
@@ -170,23 +183,50 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
     assert.equal((await requeteCiblesOmbre(base.db, { jours: 5, limite: 10 })).length, 4, 'fenêtre de 5 jours : G entre');
   });
 
-  it('i2. essais : une cible tentée cède sa place aux jamais tentées ; à ESSAIS_OMBRE_MAX elle sort des cibles et devient un abandon compté', async () => {
-    const ids = [];
+  it('i2. essais : espacés de 12 h ; une cible tentée cède sa place aux jamais tentées ; à ESSAIS_OMBRE_MAX elle sort des cibles, abandon compté', async () => {
+    const ids: number[] = [];
     for (let i = 0; i < 8; i += 1) ids.push(await decision(`F${i}`, `f${i}`, { le: ilYa(30 - i) }));
-    const cibles = async () => (await requeteCiblesOmbre(base.db, { jours: 3, limite: 6 })).map((c) => c.decisionId);
+    const cibles = async (limite = 6) => (await requeteCiblesOmbre(base.db, { jours: 3, limite })).map((c) => c.decisionId);
+    const vieillir = async (h: number) => { await base.sql`update essais_ombre set derniere_tentative = derniere_tentative - make_interval(hours => ${h}::int)`; };
     assert.deepEqual(await cibles(), ids.slice(0, 6));
     await noterEssais(base.db, ids.slice(0, 6)); // six cibles sans issue (aucune ligne écrite)
-    assert.deepEqual(await cibles(), [ids[6], ids[7], ...ids.slice(0, 4)], 'les jamais tentées d\'abord, puis les plus anciennes');
-    for (let n = 1; n < ESSAIS_OMBRE_MAX; n += 1) await noterEssais(base.db, ids.slice(0, 2));
-    const toutes = (await requeteCiblesOmbre(base.db, { jours: 3, limite: 50 })).map((c) => c.decisionId);
-    assert.deepEqual(toutes, [ids[6], ids[7], ...ids.slice(2, 6)], 'abandonnées : plus jamais cibles, même sans limite');
+    assert.deepEqual(await cibles(), [ids[6], ids[7]], 'tentées il y a moins de 12 h : écartées (panne globale, cron doublé)');
+    await vieillir(ESPACEMENT_ESSAIS_H - 1);
+    assert.deepEqual(await cibles(), [ids[6], ids[7]], '11 h : toujours écartées');
+    await vieillir(2);
+    assert.deepEqual(await cibles(), [ids[6], ids[7], ...ids.slice(0, 4)], 'au-delà de 12 h : les jamais tentées d\'abord, puis les plus anciennes');
+    for (let n = 1; n < ESSAIS_OMBRE_MAX; n += 1) { await noterEssais(base.db, ids.slice(0, 2)); await vieillir(13); }
+    assert.deepEqual(await cibles(50), [ids[6], ids[7], ...ids.slice(2, 6)], 'abandonnées : plus jamais cibles, même sans limite');
     await ecrireOmbre(base.db, ligne(ids[2]!, 'F2'));
     for (let n = 1; n < ESSAIS_OMBRE_MAX; n += 1) await noterEssais(base.db, [ids[2]!]);
     assert.deepEqual((await requeteAbandonsOmbre(base.db)).map((a) => [a.decisionId, a.essais]), [[ids[0], ESSAIS_OMBRE_MAX], [ids[1], ESSAIS_OMBRE_MAX]],
       'une cible calculée n\'est jamais un abandon');
-    const [e] = await base.db.select().from(essaisOmbre).where(eq(essaisOmbre.decisionId, ids[0]!));
-    assert.ok(e!.derniereTentative.getTime() > Date.now() - 60_000);
+    await noterEssais(base.db, [ids[3]!]);
+    const [e] = await base.db.select().from(essaisOmbre).where(eq(essaisOmbre.decisionId, ids[3]!));
+    assert.deepEqual([e!.essais, e!.derniereTentative.getTime() > Date.now() - 60_000], [2, true], 'derniere_tentative remise à maintenant');
     await assert.rejects(base.db.insert(essaisOmbre).values({ decisionId: ids[7]!, essais: 0 }), (x: Error & { cause?: { message?: string } }) => /essais_ombre_positifs/.test(`${x.message} ${x.cause?.message ?? ''}`));
+  });
+
+  it('i2b. verrou de l\'ombre : une seconde exécution (autre connexion) ne le prend pas ; il ne bloque pas le verrou du passage', async () => {
+    const autre = ouvrir(URL_BASE!);
+    try {
+      assert.equal(await verrouillerOmbre(base.db), true);
+      assert.equal(await verrouillerOmbre(autre.db), false);
+      assert.equal(await verrouiller(autre.sql), true, 'clé distincte de celle du passage');
+      await deverrouiller(autre.sql);
+      assert.equal(await deverrouillerOmbre(base.db), true);
+      assert.equal(await verrouillerOmbre(autre.db), true);
+      await deverrouillerOmbre(autre.db);
+    } finally {
+      await autre.fermer();
+    }
+  });
+
+  it('i2c. version de l\'ombre : indépendante des réglages mode_<flux> (le passage réel, lui, en dépend)', async () => {
+    const [ombre, reel] = [await empreinteOmbre(base.db), await empreinteConfiguration(base.db)];
+    await base.db.insert(s.parametres).values({ cle: 'mode_flux_4', valeur: 'brouillon' });
+    assert.equal(await empreinteOmbre(base.db), ombre);
+    assert.notEqual(await empreinteConfiguration(base.db), reel);
   });
 
   it('i3. mesure : la ligne lue porte sa version d\'ombre et la date de la décision réelle', async () => {

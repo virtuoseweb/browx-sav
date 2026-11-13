@@ -53,7 +53,8 @@ export function sortiePermise(chemin: string): boolean {
 const groupe = (l: LigneMesure): string => (l.route === 'flux_1_A2' ? 'flux_1_A2 (écriture externe)' : l.flux ?? 'sans_flux');
 const seuil = (g: string): number => (g.startsWith('flux_1_A2') ? 300 : 100);
 const versModele = (l: LigneMesure): boolean => l.memeMessage && l.codeMessage !== null;
-const delaiH = (l: LigneMesure): number => (l.calculeLe.getTime() - l.decideLe.getTime()) / 3_600_000;
+// Délai depuis le plus ancien repère : la réponse de l'équipe (l'état visé est celui d'avant elle) ou, à défaut, la décision réelle.
+const delaiH = (l: LigneMesure): number => (l.calculeLe.getTime() - Math.min(l.decideLe.getTime(), l.reponseEquipeLe?.getTime() ?? Infinity)) / 3_600_000;
 const tardive = (l: LigneMesure): boolean => delaiH(l) > DELAI_TARDIF_H;
 
 function joursOuvres(depuis: Date, maintenant: Date): number {
@@ -68,25 +69,29 @@ function joursOuvres(depuis: Date, maintenant: Date): number {
 export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, abandons: readonly Abandon[] = []): string {
   const sortie: string[] = ['# Route d\'ombre fil_humain : mesure', '', EN_TETE, ''];
   sortie.push(`Cibles abandonnées (tentées ${ESSAIS_OMBRE_MAX} fois sans ligne d'ombre, hors mesure) : ${abandons.length}`, '');
-  const depuis = new Date(maintenant.getTime() - FENETRE_DEBIT_JOURS * JOUR_MS);
-  const ouvres = joursOuvres(depuis, maintenant);
+  const fenetre = new Date(maintenant.getTime() - FENETRE_DEBIT_JOURS * JOUR_MS);
   for (const source of ['chaine', 'rattrapage']) {
     const toutes = lignes.filter((l) => l.source === source);
     const recente = toutes.reduce<LigneMesure | null>((a, l) => (a === null || l.calculeLe >= a.calculeLe ? l : a), null);
     const version = recente?.versionOmbre ?? null;
     const ls = toutes.filter((l) => l.versionOmbre === version);
+    // Débit sur la version courante seulement : depuis son premier calcul quand il est dans la fenêtre de 10 jours.
+    const premiere = ls.reduce<number>((m, l) => Math.min(m, l.calculeLe.getTime()), Infinity);
+    const depuis = new Date(Math.max(fenetre.getTime(), Number.isFinite(premiere) ? premiere : fenetre.getTime()));
+    const ouvres = Math.max(1, joursOuvres(depuis, maintenant));
     sortie.push(`## Source ${source}, version courante ${version ?? 'aucune'} : ${ls.length} ligne(s), dont ${ls.filter((l) => !l.memeMessage).length} exclue(s) (la cliente a réécrit après la réponse)`, '');
-    sortie.push(`| Flux | Actions simulées vers un modèle (n) | dont lues > ${DELAI_TARDIF_H} h après la décision | Reste à observer | Débit (par jour ouvré, 10 j) | Durée restante (jours ouvrés) | Borne 3/n |`);
+    sortie.push(`| Flux | Actions simulées vers un modèle (n) | dont lues > ${DELAI_TARDIF_H} h après la réponse de l'équipe | Reste à observer | Débit (par jour ouvré, 10 j) | Durée restante (jours ouvrés) | Borne 3/n |`);
     sortie.push('| --- | --- | --- | --- | --- | --- | --- |');
     const observes = ls.filter(versModele).map(groupe);
     const groupes = [...GROUPES_ATTENDUS, ...[...new Set(observes)].filter((g) => !GROUPES_ATTENDUS.includes(g)).sort()];
     for (const g of groupes) {
       const du = ls.filter((l) => versModele(l) && groupe(l) === g);
       const reste = Math.max(0, seuil(g) - du.length);
-      const debit = ouvres === 0 ? 0 : du.filter((l) => l.calculeLe >= depuis).length / ouvres;
+      const debit = du.filter((l) => l.calculeLe >= depuis).length / ouvres;
       const duree = reste === 0 ? '0' : debit === 0 ? 'non estimable' : String(Math.ceil(reste / debit));
       sortie.push(`| ${g} | ${du.length} | ${du.filter(tardive).length} | ${reste} | ${debit.toFixed(2)} | ${duree} | non affichée (aucune revue enregistrée) |`);
     }
+    sortie.push('', `Débit compté depuis le ${depuis.toISOString().slice(0, 10)} (${ouvres} jour(s) ouvré(s)).`);
     const anciennes = new Map<string, number>();
     for (const l of toutes.filter((x) => x.versionOmbre !== version)) anciennes.set(l.versionOmbre, (anciennes.get(l.versionOmbre) ?? 0) + 1);
     sortie.push('', `Versions antérieures (historique, hors compte) : ${anciennes.size === 0 ? 'aucune' : [...anciennes].map(([v, n]) => `${v} (${n})`).join(', ')}`);
@@ -101,7 +106,7 @@ export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, a
     sortie.push('');
   }
   sortie.push('## Feuille de revue (verdict à remplir par Brow.X ; non persisté)', '');
-  sortie.push('| Source | Version ombre | Fil | Route de l\'ombre | Code | Délai de lecture (h) | Réponse de l\'équipe (id) | Réponse le | Verdict |');
+  sortie.push('| Source | Version ombre | Fil | Route de l\'ombre | Code | Délai de lecture depuis la réponse de l\'équipe (h) | Réponse de l\'équipe (id) | Réponse le | Verdict |');
   sortie.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const l of lignes.filter((x) => x.memeMessage)) {
     sortie.push(`| ${l.source} | ${l.versionOmbre} | ${l.filId} | ${l.route} | ${l.codeMessage ?? ''} | ${delaiH(l).toFixed(1)} | ${l.reponseEquipeGmailId ?? ''} | ${l.reponseEquipeLe?.toISOString() ?? ''} | |`);

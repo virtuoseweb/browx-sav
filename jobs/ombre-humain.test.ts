@@ -17,7 +17,7 @@ import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { deverrouiller, ouvrir, verrouiller } from '../store/db.ts';
 import type { Base, BilanPassage, Observation } from '../store/db.ts';
-import { empreinteConfiguration } from '../store/modeles.ts';
+import { empreinteOmbre } from '../store/ombre-humain.ts';
 import type { LigneOmbre } from '../store/ombre-humain.ts';
 import * as s from '../store/schema.ts';
 import { routesOmbre } from '../store/schema-ombre.ts';
@@ -100,7 +100,7 @@ interface Faux {
   src: ReturnType<typeof sourcesFaux>;
 }
 function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
-  classifier?: () => ResultatClassifieur; ouvert?: boolean; arret?: boolean; table?: boolean; verrou?: boolean; observations?: Observation[];
+  classifier?: () => ResultatClassifieur; ouvert?: boolean; arret?: boolean; table?: boolean; verrou?: boolean; verrouOmbre?: boolean; observations?: Observation[];
   clore?: () => Promise<void>;
 } = {}): Faux {
   const ordre: string[] = [];
@@ -119,6 +119,8 @@ function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
     cibles: async () => { ordre.push('cibles'); return cibles; }, // ignore la limite : le plafond doit tenir dans executerOmbre
     version: note('version', 'routeur-ombre'),
     noterEssais: async (ids) => { ordre.push('essais'); essais.push(ids); },
+    verrouillerOmbre: note('verrouOmbre', o.verrouOmbre ?? true),
+    deverrouillerOmbre: note('deverrouOmbre', true),
     verrouiller: note('verrouiller', o.verrou ?? true),
     deverrouiller: note('deverrouiller', true),
     demarrer: async (comptes) => { ordre.push('demarrer'); demarres.push(comptes); return 41; },
@@ -188,8 +190,16 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     assert.deepEqual([...f.src.lus].sort(), ids.slice(0, 6));
     assert.equal(f.lignes.length, 6);
     assert.equal(f.src.appels.lireExpeditions, 1, 'Futurlog lu une fois pour les six appels d\'executerPassage');
-    assert.deepEqual(f.essais, [f.lignes.map((l) => l.decisionId)], 'une tentative notée par cible retenue, une seule fois');
-    assert.deepEqual(f.ordre.slice(f.ordre.indexOf('demarrer')), ['demarrer', 'deverrouiller', 'essais', 'sources', 'clore'], 'essais notés avant le calcul');
+    assert.deepEqual(f.essais, f.lignes.map((l) => [l.decisionId]), 'une tentative par cible, notée juste avant son calcul');
+    assert.deepEqual(f.ordre.slice(f.ordre.indexOf('demarrer')), ['demarrer', 'deverrouiller', 'sources', ...Array(6).fill('essais'), 'clore', 'deverrouOmbre']);
+  });
+
+  it('e1. comptes du passage d\'ombre : cumulés sur les six appels (décisions, appels, tokens), sauf la lecture Futurlog unique (gardée une fois)', async () => {
+    const ids = ['k1', 'k2', 'k3', 'k4', 'k5', 'k6'];
+    const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, repondu(id)])));
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual([r.comptes.decisions, r.comptes.appels_classifieur, r.comptes.tokens_entree, r.comptes.commandes_futurlog, r.comptes.lignes_ombre, r.comptes.rejeu, r.comptes.jours],
+      [6, 12, 6 * 300, 1, 6, 1, 1]);
   });
 
   it('e2. lot de 1 : deux fils de la même cliente, même intention, sans n° : chacun jugé seul, aucun doublon ; mêmes lignes qu\'en deux exécutions', async () => {
@@ -206,11 +216,15 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     assert.deepEqual(ensemble.lignes.map((l) => l.motif.startsWith('doublon')), [false, false]);
   });
 
-  it('e3. une cible qui plante (fatal) : tentative notée quand même, passage en échec', async () => {
-    const x = faux([cible('x')], { x: repondu('x') }, { classifier: () => echec({ fatale: true }) });
+  it('e3. erreur fatale à la deuxième cible : la première calculée, la deuxième comptée, la troisième jamais atteinte ne perd aucune tentative', async () => {
+    let n = 0;
+    const [c1, c2, c3] = [cible('x1'), cible('x2'), cible('x3')];
+    const x = faux([c1, c2, c3], { x1: repondu('x1'), x2: repondu('x2'), x3: repondu('x3') }, { classifier: () => (++n > 2 ? echec({ fatale: true }) : ok(nonRecu)) });
     await executerOmbre(x.deps, CHAINE);
-    assert.equal(x.essais.length, 1);
+    assert.deepEqual(x.essais, [[c1.decisionId], [c2.decisionId]]);
+    assert.deepEqual(x.lignes.map((l) => l.decisionId), [c1.decisionId]);
     assert.equal(x.clotures[0]!.bilan.statut, 'echec');
+    assert.equal(x.ordre.at(-1), 'deverrouOmbre', 'verrou de l\'ombre rendu même après l\'échec');
   });
 
   it('f. interrupteur absent ou coupé, arrêt global, table absente, aucune cible, verrou tenu : aucun appel externe, aucune ligne, aucun passage', async () => {
@@ -218,7 +232,8 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
       [{ ouvert: false }, 'coupe', ['arret', 'table', 'ouvert']],
       [{ arret: true }, 'arret', ['arret']],
       [{ table: false }, 'table_absente', ['arret', 'table']],
-      [{ verrou: false }, 'verrou_tenu', ['arret', 'table', 'ouvert', 'cibles', 'version', 'verrouiller']],
+      [{ verrouOmbre: false }, 'ombre_en_cours', ['arret', 'table', 'ouvert', 'verrouOmbre']],
+      [{ verrou: false }, 'verrou_tenu', ['arret', 'table', 'ouvert', 'verrouOmbre', 'cibles', 'version', 'verrouiller', 'deverrouOmbre']],
     ];
     for (const [o, issue, ordre] of cas) {
       const f = faux([cible('a')], { a: repondu('a') }, o);
@@ -229,7 +244,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     }
     const vide = faux([], {});
     assert.equal((await executerOmbre(vide.deps, CHAINE)).issue, 'aucune_cible');
-    assert.deepEqual(vide.ordre, ['arret', 'table', 'ouvert', 'cibles']);
+    assert.deepEqual(vide.ordre, ['arret', 'table', 'ouvert', 'verrouOmbre', 'cibles', 'deverrouOmbre']);
   });
 
   it('g. sources : seules des lectures (aucun suivi d\'enquête) ; stockage : toute méthode hors observer et enregistrer lève, les optionnelles sont absentes', async () => {
@@ -262,10 +277,25 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
   it('verrou : pris pour ouvrir la ligne `passages` (marqueur rejeu dès l\'ouverture), rendu AVANT toute lecture externe ; clôture impossible : journalisée, sans lever', async () => {
     const f = faux([cible('a')], { a: repondu('a') }, { clore: async () => { throw new Error('passage 41 introuvable ou déjà clos'); } });
     const r = await executerOmbre(f.deps, CHAINE);
-    assert.deepEqual(f.ordre.slice(5, 10), ['verrouiller', 'demarrer', 'deverrouiller', 'essais', 'sources']);
+    assert.deepEqual(f.ordre.slice(6, 11), ['verrouiller', 'demarrer', 'deverrouiller', 'sources', 'essais']);
     assert.deepEqual(f.demarres, [{ ...MARQUEUR_OMBRE }]);
     assert.equal(r.issue, 'fait');
     assert.ok(f.journal.some((l) => /clôture du passage 41 impossible/.test(l)));
+  });
+
+  it('workflow : job « ombre » à part, après le passage, jamais après une annulation, délai propre, son échec ne fait pas échouer le run', () => {
+    const yml = readFileSync(new URL('../.github/workflows/passage.yml', import.meta.url), 'utf8');
+    const job = yml.slice(yml.indexOf('\n  ombre:\n'));
+    assert.ok(job.length > 1, 'job ombre présent');
+    for (const ligne of [
+      '    needs: passage',
+      "    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant') }}",
+      '    timeout-minutes: 10', '    continue-on-error: true', '      - name: Ombre fil_humain', '        run: node jobs/ombre-humain.ts',
+    ]) assert.ok(job.split('\n').includes(ligne), ligne);
+    assert.match(job, /- name: Ombre fil_humain\n {8}timeout-minutes: 5 /);
+    const passage = yml.slice(yml.indexOf('\n  passage:\n'), yml.indexOf('\n  ombre:\n'));
+    assert.match(passage, /\n {4}timeout-minutes: 20\n/, 'le passage garde ses 20 minutes');
+    assert.doesNotMatch(passage, /run: node jobs\/ombre-humain/, 'l\'ombre n\'est plus une étape du job du passage');
   });
 
   it('options : chaîne par défaut (3 jours, 6 fils) ; rattrapage borné, --max exigé, refusé au cron et sur GitHub', () => {
@@ -331,7 +361,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     assert.deepEqual(await etat(['routes_ombre', 'essais_ombre', 'passages']), avant, 'aucune autre table écrite (decisions, fils, observations_colis, envois, curseurs…)');
     assert.deepEqual((await base.sql`select decision_id, essais from essais_ombre`).map((e) => [e.decision_id, e.essais]), [[id, 1]], 'une tentative notée');
     const [l] = await base.db.select().from(routesOmbre);
-    const version = versionDuRouteur(undefined, await empreinteConfiguration(base.db));
+    const version = versionDuRouteur(undefined, await empreinteOmbre(base.db));
     assert.deepEqual([l!.decisionId, l!.route, l!.codeMessage, l!.memeMessage, l!.versionOmbre, l!.versionDecision, l!.reponseEquipeGmailId], [id, 'modele_brow_x', 'T6', true, version, 'routeur-reel', 'a-e1']);
     const [p] = await base.sql`select statut, comptes from passages where id = ${l!.passageId}`;
     assert.equal(p!.statut, 'reussi');

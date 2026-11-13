@@ -5,6 +5,7 @@
 import { and, asc, eq, gt, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import type { Db, Observation } from './db.ts';
 import { requeteParametre } from './db.ts';
+import { configurationEnTexte, modelesEffectifs } from './modeles.ts';
 import { decisions, observationsColis } from './schema.ts';
 import { essaisOmbre, routesOmbre } from './schema-ombre.ts';
 import { PREFIXES_EXECUTEUR, decisionDeLExecuteur } from './tableau.ts';
@@ -34,9 +35,31 @@ const sansLigneOmbre = sql`not exists (select 1 from ${routesOmbre} where ${rout
 
 // Au-delà, une cible sans issue n'est plus retentée (abandonnée, comptée par scripts/mesure-ombre.ts).
 export const ESSAIS_OMBRE_MAX = 3;
+// Écart minimal entre deux tentatives d'une même cible : une panne globale (Claude, Gmail) ou les déclenchements doublés du cron ne brûlent au plus
+// qu'une tentative par demi-journée ; trois tentatives couvrent donc au moins un jour et demi de la fenêtre de 3 jours.
+export const ESPACEMENT_ESSAIS_H = 12;
+
+// Version de l'ombre : fichiers décisifs et modèles effectifs, SANS les réglages mode_<flux> (l'ombre calcule sans mode : ouvrir un flux ne change
+// pas la route simulée et ne doit pas remettre la mesure à zéro). Le passage réel garde empreinteConfiguration (modèles et modes).
+export async function empreinteOmbre(db: Pick<Db, 'select'>): Promise<string> {
+  return configurationEnTexte((await modelesEffectifs(db)).map((m) => [m.code, m.empreinte]), []);
+}
+
+// Verrou propre à l'ombre (clé distincte de celle du passage, jamais pris par un passage) : deux exécutions de l'ombre (chaîne et rattrapage
+// local) ne lisent jamais les mêmes cibles ensemble. Tenu tout le calcul, sur la connexion unique de `ouvrir` ; libéré si la connexion meurt.
+const CLE_VERROU_OMBRE = 'browx-sav:ombre';
+export async function verrouillerOmbre(db: Pick<Db, 'execute'>): Promise<boolean> {
+  const lignes = await db.execute(sql`select pg_try_advisory_lock(hashtext(${CLE_VERROU_OMBRE})) as ok`);
+  return (lignes as unknown as { ok: boolean }[])[0]?.ok === true;
+}
+export async function deverrouillerOmbre(db: Pick<Db, 'execute'>): Promise<boolean> {
+  const lignes = await db.execute(sql`select pg_advisory_unlock(hashtext(${CLE_VERROU_OMBRE})) as ok`);
+  return (lignes as unknown as { ok: boolean }[])[0]?.ok === true;
+}
 
 // Cibles : décisions réelles exception/fil_humain de moins de `jours` jours, PREMIÈRE décision du routeur de leur fil, sans ligne d'ombre, tentées
-// moins de ESSAIS_OMBRE_MAX fois ; les moins tentées d'abord (une cible sans issue cède sa place), puis les plus anciennes, au plus `limite`.
+// moins de ESSAIS_OMBRE_MAX fois et pas depuis ESPACEMENT_ESSAIS_H heures ; les moins tentées d'abord (une cible sans issue cède sa place), puis
+// les plus anciennes, au plus `limite`.
 export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: number }) {
   return db.select({ decisionId: decisions.id, filId: decisions.filId, messageGmail: decisions.messageGmail, versionRouteur: decisions.versionRouteur })
     .from(decisions)
@@ -46,12 +69,14 @@ export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: numb
       not(like(decisions.versionRouteur, '%-rejeu')), not(like(decisions.versionRouteur, '%+fil:%')),
       gt(decisions.decideLe, sql`now() - make_interval(days => ${o.jours}::int)`),
       premiereDuFil, sansLigneOmbre, or(isNull(essaisOmbre.essais), lt(essaisOmbre.essais, ESSAIS_OMBRE_MAX)),
+      or(isNull(essaisOmbre.derniereTentative), lt(essaisOmbre.derniereTentative, sql`now() - make_interval(hours => ${ESPACEMENT_ESSAIS_H}::int)`)),
     ))
     .orderBy(sql`coalesce(${essaisOmbre.essais}, 0)`, asc(decisions.decideLe), asc(decisions.id))
     .limit(o.limite);
 }
 
-// Une tentative de plus pour chaque cible retenue, avant le calcul : un plantage compte aussi.
+// Une tentative de plus pour chaque cible donnée, juste avant son calcul (jobs/ombre-humain.ts) : un plantage pendant son calcul compte aussi, une
+// cible jamais atteinte (boucle coupée plus tôt) ne compte rien.
 export async function noterEssais(db: Pick<Db, 'insert'>, decisionIds: readonly number[]): Promise<void> {
   if (decisionIds.length === 0) return;
   await db.insert(essaisOmbre).values(decisionIds.map((decisionId) => ({ decisionId, essais: 1 })))

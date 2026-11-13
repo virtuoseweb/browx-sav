@@ -12,8 +12,10 @@ import {
   clorePassage, demarrerPassage, deverrouiller, erreurCourte, fluxDeDecision, fusionnerObservation, lireInterrupteur, ouvrir, verrouiller,
 } from '../store/db.ts';
 import type { Base, BilanPassage, Observation } from '../store/db.ts';
-import { empreinteConfiguration } from '../store/modeles.ts';
-import { ecrireOmbre, lireInterrupteurOmbre, lireObservations, noterEssais, requeteCiblesOmbre, tableOmbrePresente } from '../store/ombre-humain.ts';
+import {
+  deverrouillerOmbre, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, lireObservations, noterEssais, requeteCiblesOmbre, tableOmbrePresente,
+  verrouillerOmbre,
+} from '../store/ombre-humain.ts';
 import type { LigneOmbre } from '../store/ombre-humain.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
 import { couperAvantReponse } from './entree.ts';
@@ -26,6 +28,7 @@ export const OMBRE_JOURS = 3; // fenêtre de la chaîne : un échec passager est
 export const RATTRAPAGE_MAX_JOURS = 30;
 export const RATTRAPAGE_MAX_FILS = 50; // ≤ 100 appels de classifieur
 export const MARQUEUR_OMBRE = { rejeu: 1, jours: 1, ombre_humain: 1 } as const;
+const ETATS_UNIQUES = new Set(['commandes_futurlog', 'etats_futurlog_en_echec']);
 
 export interface CibleOmbre {
   decisionId: number;
@@ -147,6 +150,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   cibles(o: { jours: number; limite: number }): Promise<CibleOmbre[]>;
   version(): Promise<string>;
   noterEssais(decisionIds: number[]): Promise<void>;
+  verrouillerOmbre(): Promise<boolean>;
+  deverrouillerOmbre(): Promise<boolean>;
   verrouiller(): Promise<boolean>;
   deverrouiller(): Promise<boolean>;
   demarrer(comptes: Record<string, number>): Promise<number>;
@@ -156,7 +161,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   journal(ligne: string): void;
 }
 export interface IssueOmbre {
-  issue: 'arret' | 'table_absente' | 'coupe' | 'aucune_cible' | 'verrou_tenu' | 'fait' | 'echec';
+  issue: 'arret' | 'table_absente' | 'coupe' | 'ombre_en_cours' | 'aucune_cible' | 'verrou_tenu' | 'fait' | 'echec';
   passageId: number | null;
   comptes: Record<string, number>;
 }
@@ -170,6 +175,15 @@ export async function executerOmbre(d: DepsOmbre, o: OptionsOmbre): Promise<Issu
   if (await d.arretActif()) return sortie('arret', "interrupteur d'arrêt actif, rien");
   if (!(await d.tablePresente())) return sortie('table_absente', 'table routes_ombre absente (migration 0023 pas encore appliquée), rien');
   if (!(await d.ombreOuverte())) return sortie('coupe', 'interrupteur ombre_humain_active coupé, rien');
+  if (!(await d.verrouillerOmbre())) return sortie('ombre_en_cours', 'une autre exécution de l\'ombre est en cours, rien');
+  try {
+    return await executerOmbreVerrouillee(d, o, sortie);
+  } finally {
+    await d.deverrouillerOmbre().catch(() => false);
+  }
+}
+
+async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (issue: IssueOmbre['issue'], journal: string) => IssueOmbre): Promise<IssueOmbre> {
   const cibles = (await d.cibles({ jours: o.jours, limite: o.max })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   const versionOmbre = await d.version();
@@ -186,18 +200,19 @@ export async function executerOmbre(d: DepsOmbre, o: OptionsOmbre): Promise<Issu
   const comptes: Record<string, number> = {};
   let bilan: BilanPassage;
   try {
-    await d.noterEssais(cibles.map((c) => c.decisionId)); // avant le calcul : un plantage compte aussi comme une tentative
     const maintenant = d.maintenant();
     const base = lectureFuturlogUnique(await d.sources());
     const stockage = stockageOmbre(d, { cibles, versionOmbre, source: o.source, reponses, ecrites });
     let reussi = true;
     for (const cible of cibles) {
+      await d.noterEssais([cible.decisionId]); // juste avant son calcul : un plantage la compte, une cible jamais atteinte ne compte rien
       const r = await executerPassage(sourcesOmbre(base, [cible], d.boite, reponses), stockage, {
         boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
         modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal,
       });
       reussi &&= r.reussi;
-      for (const [cle, n] of Object.entries(r.comptes)) comptes[cle] = (comptes[cle] ?? 0) + n;
+      // Comptes cumulés, sauf les valeurs d'état de la lecture Futurlog unique (même lecture à chaque appel) : gardées une fois.
+      for (const [cle, n] of Object.entries(r.comptes)) comptes[cle] = ETATS_UNIQUES.has(cle) ? Math.max(comptes[cle] ?? 0, n) : (comptes[cle] ?? 0) + n;
     }
     bilan = { statut: reussi ? 'reussi' : 'echec', comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n } };
   } catch (e) {
@@ -223,8 +238,10 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     tablePresente: () => tableOmbrePresente(db),
     ombreOuverte: () => lireInterrupteurOmbre(db),
     cibles: (o) => requeteCiblesOmbre(db, o),
-    version: async () => versionDuRouteur(undefined, await empreinteConfiguration(db)),
+    version: async () => versionDuRouteur(undefined, await empreinteOmbre(db)),
     noterEssais: (ids) => noterEssais(db, ids),
+    verrouillerOmbre: () => verrouillerOmbre(db),
+    deverrouillerOmbre: () => deverrouillerOmbre(db),
     verrouiller: () => verrouiller(sql),
     deverrouiller: () => deverrouiller(sql),
     demarrer: (comptes) => demarrerPassage(db, 'ombre', false, comptes),
