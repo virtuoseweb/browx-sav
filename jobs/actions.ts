@@ -69,18 +69,24 @@ import {
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
 import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
 import type { IssueManuel } from '../store/envois-manuels.ts';
-import { reponseAutreFilDeLEnvoi, reponseAutreFilDuManuel } from '../store/relance-fil.ts';
-import type { MotifAutreFil, MotifAutreFilManuel } from '../store/relance-fil.ts';
+import { faitsFreresDeLEnvoi, faitsFreresDuManuel, motifFreres } from '../store/relance-fil.ts';
+import type { FaitsFreres } from '../store/relance-fil.ts';
 import type { StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { reglagesEnvoiManuel } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel } from './envoi-manuel.ts';
+import { relireFreres } from './freres-gmail.ts';
+import type { SigneFrere } from './freres-gmail.ts';
 import { analyserFil, estAdresseBrowX, estNotreEnvoi, exceptionHorsRouteur, nosEnvois } from './entree.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
 import { sourceModelesReelle } from '../store/modeles.ts';
 
 const JOUR_MS = 86_400_000;
+// Lot L14 (constat CR2) : une ligne réconciliée est datée de l'heure RÉELLE du message retrouvé dans Gmail (internalDate), jamais de l'instant de la
+// réconciliation (sinon une réponse partie à 8 h 05, réconciliée à 14 h, bloquerait à tort une cliente qui a récrit à 8 h 20). Date absente
+// (internalDate manquant : 0 au décodage) : undefined, la base prend now() (comme avant).
+export const heureReelle = (date: number): Date | undefined => (Number.isFinite(date) && date > 0 ? new Date(date) : undefined);
 const FENETRE_RECONCILIATION_JOURS = 60; // comme la fenêtre de lecture des envois (R4)
 export const REPORTS_MAX = 2; // C1, repli A : « 2 fois au plus, puis exception » ; le 3e report devient une annulation et une exception
 export const REESSAIS_ENVOI_MAX = 2; // attentes (donc nouveaux essais) pour tout le passage, toutes lignes confondues : le job GitHub est tué à 20 minutes
@@ -141,10 +147,9 @@ export interface DepotEcriture {
   // Lot L6 : une ligne d'envoi manuel (brouillon_prevu, planifie, prevu) attend sur le fil : true ; lot L7a : seule une ligne `ambigu` (peut-être
   // partie) : 'ambigu' ; aucune : false ; absent : non.
   manuelEnAttente?(filId: string): Promise<boolean | 'ambigu'>;
-  // Lot L12, jamais deux réponses au niveau du dossier : réponse en cours ou partie après la décision sur un fil frère (store/relance-fil.ts,
-  // reponseAutreFilDeLEnvoi) depuis `depuis` (date du message de la cliente), et les fils frères ; null : ligne inconnue. Toujours posé par
-  // depotReel ; absent : non.
-  reponseAutreFil?(id: number, depuis: Date): Promise<{ motif: MotifAutreFil | null; fils: string[] } | null>;
+  // Lot L12, lot L14 : faits des fils frères de la ligne (store/relance-fil.ts, faitsFreresDeLEnvoi : ids, réponses en cours, réponse partie après
+  // `depuis`, date du message de la cliente) ; la règle est motifFreres. null : ligne inconnue. Toujours posé par depotReel ; absent : aucun frère.
+  faitsFreres?(id: number, depuis: Date): Promise<FaitsFreres | null>;
   marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string): Promise<boolean>; // modeleEmpreinte : contenu du modèle rendu
   rendrePlanifie(id: number): Promise<void>; // refus certain de Google avant tout envoi : `prevu` redevient `planifie`, sans report
   annuler(id: number, detail: string): Promise<void>;
@@ -204,8 +209,8 @@ export interface DepotManuel {
   aReconcilier(depuis: Date): Promise<LigneManuelleAReconcilier[]>; // `prevu` et `ambigu`
   orphelins(avant: Date): Promise<{ id: number; filId: string; messageId: string; demandeurHache: string }[]>; // `brouillon_prevu` jamais liée à un brouillon
   cloreOrpheline(id: number, e: ExceptionEnvoi): Promise<void>; // `echec` (ambigu:intention_sans_resultat) et exception, une seule transaction
-  // Lot L12 : réponse peut-être partie sur un fil frère (store/relance-fil.ts, reponseAutreFilDuManuel). Toujours posé par depotManuelReel ; absent : non.
-  reponseAutreFil?(id: number, depuis: Date): Promise<MotifAutreFilManuel | null>;
+  // Lot L12, lot L14 : faits des fils frères de la ligne (store/relance-fil.ts, faitsFreresDuManuel). Toujours posé par depotManuelReel ; absent : aucun frère.
+  faitsFreres?(id: number, depuis: Date): Promise<FaitsFreres | null>;
 }
 
 export interface OutilsManuel {
@@ -428,6 +433,21 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return 'reessayer';
   }
 
+  // Frères relus dans Gmail (jobs/freres-gmail.ts) : rend le signe trouvé (ou null), ou 'attendre' si une lecture a échoué (la ligne attend ;
+  // refus d'accès : levé). Un frère introuvable (404) est compté (`autre_fil_introuvable`) et journalisé, jamais attendu.
+  async function freresDansGmail(fils: readonly string[], depuis: Date, filId: string, prefixe: 'envoi' | 'manuel'): Promise<SigneFrere | null | 'attendre'> {
+    const r = await relireFreres(fils, depuis.getTime(), o.boite, (id) => o.outils.lireFil(id));
+    for (let i = 0; i < r.introuvables; i++) compter('autre_fil_introuvable');
+    if (r.introuvables > 0) journal(`fil ${hacherId(filId)} : ${r.introuvables} fil(s) frère(s) introuvable(s) dans Gmail (404), ignoré(s)`);
+    if (r.issue === 'echec') {
+      if (arretGmail(r.erreur)) throw r.erreur;
+      compter(`${prefixe}_lecture_autre_fil_en_echec`);
+      journal(`fil ${hacherId(filId)} : relecture d'un fil frère en échec (${cleErreurLecture(r.erreur)})`);
+      return 'attendre';
+    }
+    return r.signe;
+  }
+
   async function executerUn(l: LigneDue, instant: Date): Promise<void> {
     const code = l.codeMessage;
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` (le message arrivé fait revoir le fil au passage suivant).
@@ -536,28 +556,19 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const manuel = await o.depot.manuelEnAttente?.(l.filId);
     if (manuel === 'ambigu') return void compter('envoi_manuel_incertain');
     if (manuel) return void compter('envoi_manuel_en_attente');
-    // Lot L12, jamais deux réponses au niveau du DOSSIER (ses fils, dossiers_fils ; jamais le demandeur : deux commandes, deux dossiers, deux
-    // réponses). Un message de l'équipe en attente ou parti sur un autre fil du dossier l'emporte (le geste humain passe avant l'automatique), comme un
-    // envoi frère prévu, ambigu ou parti après le message de la cliente (revue L12 : ancre = date de ce message, jamais la décision) : annulation
-    // AVEC exception, jamais `nouveau_message` (rien ne ferait revoir ce fil). Puis les fils frères relus dans Gmail : une réponse de l'équipe tapée
-    // dans Gmail après ce message annule de même ; lecture en échec : la ligne reste planifie (relue au passage suivant).
+    // Lot L12, L14 : jamais deux réponses au niveau du DOSSIER (principe en tête de store/relance-fil.ts ; garde `automatique`). Un message de
+    // l'équipe en attente ou parti sur un fil frère l'emporte (le geste humain passe avant l'automatique), comme un envoi frère prévu, ambigu ou
+    // parti après le message de la cliente (ancre = date de ce message, jamais la décision) : annulation AVEC exception, jamais `nouveau_message`
+    // (rien ne ferait revoir ce fil). Puis les frères relus dans Gmail (jobs/freres-gmail.ts) : une réponse de l'équipe tapée dans Gmail après ce
+    // message annule de même, un brouillon de l'équipe aussi (motif distinct) ; un frère supprimé dans Gmail (404) ne compte pas (compte
+    // `autre_fil_introuvable`) ; autre lecture en échec : la ligne reste planifie (relue au passage suivant).
     const depuisClient = new Date(message.date);
-    const frere = await o.depot.reponseAutreFil?.(l.id, depuisClient);
-    if (frere?.motif) return annuler(frere.motif);
-    for (const id of frere?.fils ?? []) {
-      let autre: FilGmail;
-      try {
-        autre = await o.outils.lireFil(id);
-      } catch (e) {
-        if (arretGmail(e)) throw e;
-        compter('envoi_lecture_autre_fil_en_echec');
-        journal(`fil ${hacherId(l.filId)} : relecture d'un fil frère en échec (${cleErreurLecture(e)})`);
-        return;
-      }
-      if (autre.messages.some((m) => m.date > depuisClient.getTime() && (estAdresseBrowX(m.de.adresse, o.boite) || m.labelIds.includes('SENT')))) {
-        return annuler('reponse_deja_partie_autre_fil');
-      }
-    }
+    const faits = await o.depot.faitsFreres?.(l.id, depuisClient);
+    const motifFrere = faits ? motifFreres(faits, 'automatique') : null;
+    if (motifFrere !== null) return annuler(motifFrere);
+    const dansGmail = await freresDansGmail(faits?.fils ?? [], depuisClient, l.filId, 'envoi');
+    if (dansGmail === 'attendre') return;
+    if (dansGmail !== null) return annuler(dansGmail);
     // C16 : l'intention est écrite AVANT l'appel.
     if (!(await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele))) return void compter('envoi_deja_pris');
     let envoye: { id: string };
@@ -687,11 +698,18 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (!envoiPermis(o.outils.horloge(), new Date(c.message.date), false)) return void compter('manuel_report_fenetre');
     // Juste avant l'appel : réglages relus, puis l'intention (C16) AVANT messages.send.
     if (!(await ouvert())) return;
-    // Lot L12, jamais deux réponses au niveau du dossier. Le geste humain l'emporte sur un envoi automatique frère encore `planifie` : ce message part
-    // (traiterManuels passe avant executerDus) et executerUn annule ensuite l'automatique avec exception. Refus, avec exception, quand l'autre
-    // réponse est peut-être déjà partie (automatique ou manuelle frère prevu, ambigu, ou partie après le message de la cliente, c.message.date).
-    const frere = await m.depot.reponseAutreFil?.(l.id, new Date(c.message.date));
-    if (frere) return annuler(frere);
+    // Lot L12, L14 : jamais deux réponses au niveau du dossier (principe en tête de store/relance-fil.ts ; garde `manuel_passage`). Le geste humain
+    // l'emporte sur un envoi automatique frère encore `planifie` : ce message part (traiterManuels passe avant executerDus) et executerUn annule
+    // ensuite l'automatique avec exception. Refus, avec exception, quand l'autre réponse est peut-être déjà partie (automatique ou manuelle frère
+    // prevu, ambigu, ou partie après le message de la cliente, c.message.date). Puis, VRAIE DERNIÈRE BARRIÈRE (du temps passe entre la demande et
+    // l'envoi), les frères relus dans Gmail : une réponse de l'équipe tapée dans Gmail, ou son brouillon, annule ; lecture en échec : la ligne attend.
+    const depuisClient = new Date(c.message.date);
+    const faits = await m.depot.faitsFreres?.(l.id, depuisClient);
+    const motifFrere = faits ? motifFreres(faits, 'manuel_passage') : null;
+    if (motifFrere !== null) return annuler(motifFrere);
+    const dansGmail = await freresDansGmail(faits?.fils ?? [], depuisClient, l.filId, 'manuel');
+    if (dansGmail === 'attendre') return;
+    if (dansGmail !== null) return annuler(dansGmail);
     if (!(await m.depot.marquerPrevu(l.id))) return void compter('manuel_deja_pris');
     let envoye: { id: string };
     try {
@@ -744,7 +762,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       }
       const trouve = trouverEnvoi(fil, l.messageId);
       if (trouve !== null) {
-        await m.depot.issue(l.id, { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id }, ['prevu', 'ambigu']);
+        await m.depot.issue(l.id, { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id, envoyeLe: heureReelle(trouve.date) }, ['prevu', 'ambigu']);
         compter('manuel_reconcilie');
       } else if (l.statut === 'prevu') {
         // Intention sans résultat (processus coupé) : parti peut-être, jamais renvoyé.
@@ -786,7 +804,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       }
       const trouve = trouverEnvoi(fil, l.messageId);
       if (trouve !== null) {
-        await o.depot.issue(l.id, { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id }, ['prevu', 'ambigu']);
+        await o.depot.issue(l.id, { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id, envoyeLe: heureReelle(trouve.date) }, ['prevu', 'ambigu']);
         compter('envoi_reconcilie');
       } else if (l.statut === 'prevu') {
         // Intention sans résultat (processus coupé) : parti peut-être, jamais renvoyé.
@@ -844,7 +862,7 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       const lignes = await requeteManuelEnAttenteDuFil(db, filId);
       return lignes.some((r) => r.statut !== 'ambigu') ? true : lignes.length > 0 ? 'ambigu' : false;
     },
-    reponseAutreFil: (id, depuis) => reponseAutreFilDeLEnvoi(db, id, depuis),
+    faitsFreres: (id, depuis) => faitsFreresDeLEnvoi(db, id, depuis),
     async marquerPrevu(id, empreinte, modeleEmpreinte) {
       return (await requeteMarquerPrevu(db, id, empreinte, modeleEmpreinte)).length > 0;
     },
@@ -930,7 +948,7 @@ export function depotManuelReel(db: Db, passageId: number, versionRouteur: strin
     },
     aReconcilier: (depuis) => requeteManuelsAReconcilier(db, depuis),
     orphelins: (avant) => requeteManuelsOrphelins(db, avant),
-    reponseAutreFil: (id, depuis) => reponseAutreFilDuManuel(db, id, depuis),
+    faitsFreres: (id, depuis) => faitsFreresDuManuel(db, id, depuis),
     async cloreOrpheline(id, e) {
       await db.transaction(async (tx) => {
         if ((await requeteCloreOrpheline(tx, id)).length > 0) await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));

@@ -220,8 +220,16 @@ const MOTIFS: Record<string, string> = {
 
 export const MOTIFS_LIBELLES: readonly string[] = Object.keys(MOTIFS);
 
+// Motifs de l'exécuteur des envois (jobs/actions.ts : `envoi_annule_<détail>`, `manuel_<raison>`), hors du graphe du routeur : table à part, écrite
+// motif par motif (jamais deviné). Lot L14 : un brouillon de l'équipe dans Gmail sur un autre fil du dossier (réponse en préparation).
+const MOTIFS_ECRITURE: Record<string, string> = {
+  envoi_annule_brouillon_equipe_autre_fil: 'Réponse annulée : brouillon de l\'équipe sur un autre fil',
+  manuel_brouillon_equipe_autre_fil: 'Message annulé : brouillon de l\'équipe sur un autre fil',
+};
+
 // Libellé d'un motif, ou null hors des tables (le code s'affiche alors seul).
-export const libelleMotif = (motif: string): string | null => (Object.hasOwn(MOTIFS, motif) ? MOTIFS[motif]! : null);
+export const libelleMotif = (motif: string): string | null =>
+  (Object.hasOwn(MOTIFS, motif) ? MOTIFS[motif]! : Object.hasOwn(MOTIFS_ECRITURE, motif) ? MOTIFS_ECRITURE[motif]! : null);
 export const libelleIntention = (i: string): string | null => (Object.hasOwn(LIBELLE_INTENTION, i) ? LIBELLE_INTENTION[i as Intention] : null);
 
 // Libellé repris au milieu d'une phrase (« bloqué : modèle T2 », « B : hors SAV ») : seule l'initiale baisse, les codes et les noms

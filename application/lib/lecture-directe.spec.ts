@@ -172,7 +172,7 @@ describe('Gmail en direct (fetch global simulé)', () => {
       [/token$/, () => json({ access_token: 'at-fictif' })],
       [/\/threads\//, () => json({ error: { code: 403, status: 'PERMISSION_DENIED' } }, 403)],
     ]).fetch;
-    assert.deepEqual(await lireFils(ENV_GMAIL, ['f1', 'f2']), { etat: 'indisponible', raison: 'refus', code: 'PERMISSION_DENIED' });
+    assert.deepEqual(await lireFils(ENV_GMAIL, ['f1', 'f2']), { etat: 'indisponible', raison: 'refus', code: 'PERMISSION_DENIED', statut: 403 });
   });
 
   it(`au plus ${FILS_MAX} fils lus ; les suivants sont comptés comme non lus`, async () => {
@@ -191,7 +191,7 @@ describe('Gmail en direct (fetch global simulé)', () => {
 
   it('jeton refusé par Google : indisponible (refus)', async () => {
     globalThis.fetch = simule([[/token$/, () => json({ error: 'invalid_grant' }, 400)]]).fetch;
-    assert.deepEqual(await lireFils(ENV_GMAIL, ['f1']), { etat: 'indisponible', raison: 'refus', code: 'invalid_grant' });
+    assert.deepEqual(await lireFils(ENV_GMAIL, ['f1']), { etat: 'indisponible', raison: 'refus', code: 'invalid_grant', statut: 400 });
   });
 });
 

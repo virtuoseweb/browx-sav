@@ -22,7 +22,7 @@ export type CodeRefusRelance =
 export interface DepotRelance {
   arret(): Promise<boolean>; // interrupteur d'arrêt : le passage ne tournerait pas ; illisible = arrêt
   fils(dossierId: number): Promise<string[] | null>; // fils du dossier ; null : dossier inconnu
-  blocages(filId: string): Promise<BlocagesRelance>;
+  blocages(filId: string, dossierId: number): Promise<BlocagesRelance>; // lot L14 : frères du dossier de la demande ET du dossier courant du fil
   nos(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
 }
 
@@ -50,7 +50,7 @@ export async function controlerRelance(d: DepotRelance, o: OutilsRelance | null,
   const fils = await d.fils(q.dossierId);
   if (fils === null) return refus('dossier_inconnu');
   if (!fils.includes(q.filId)) return refus('fil_hors_dossier');
-  const b = await d.blocages(q.filId);
+  const b = await d.blocages(q.filId, q.dossierId);
   const enBase = motifRefusRelance(b, false);
   if (enBase !== null) return refus(enBase);
   if (o === null) return refus('configuration_absente');
@@ -71,7 +71,7 @@ export function depotRelanceReel(db: Db): DepotRelance {
       const v = await vueDossier(lecteurSql(db), id);
       return v === null ? null : v.fils;
     },
-    blocages: (filId) => lireBlocagesRelance(db, filId),
+    blocages: (filId, dossierId) => lireBlocagesRelance(db, filId, dossierId),
     async nos(filId) {
       return (await envoisDuFil(db, filId)).nos;
     },

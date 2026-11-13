@@ -1,0 +1,564 @@
+// Lot L14 : « jamais deux réponses » dans un dossier, sans blocage à tort (contre-revue de L12 : sondes S1 à S4, CR1 à CR5). Principe : la règle
+// du dossier est la règle du fil appliquée à chaque fil frère, en base ET dans Gmail (store/relance-fil.ts, en tête). Les DEUX côtés : refus
+// attendus (une seconde réponse évitée) et acceptations attendues (aucun blocage à tort), plus des témoins. Vrais dépôts, vraie base jetable
+// (SAV_TEST_DATABASE_URL), vrai module d'écriture, vraie application ; seuls Gmail et Shopify sont simulés (aucun appel réel). Sans la variable : ignoré.
+// Les API du lot sont importées dans chaque test : sur le code d'avant le lot, chaque cas rougit seul au lieu de faire échouer le chargement.
+import { after, before, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
+
+const { ouvrir, hacherDemandeur } = await import('../store/db.ts');
+const { decoderFil, decoderMessage, ErreurGmail } = await import('../connectors/gmail.ts');
+const { LIGNE_MANUEL, LIGNE_TEST, empreinteTexte, sansNosBrouillons } = await import('../connectors/gmail-brouillons.ts');
+const { nouveauMessageId } = await import('../connectors/gmail-adresses.ts');
+const { preparerEnvoiManuel, depotEnvoiManuelReel } = await import('../application/lib/envoi-manuel.ts');
+const { controlerRelance, depotRelanceReel } = await import('../application/lib/relance-fil.ts');
+const { requeteReserverEnvoiManuel, requeteLierBrouillonManuel } = await import('../store/envois-manuels.ts');
+const { creerEcriture, depotReel, depotManuelReel } = await import('./actions.ts');
+
+const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
+const BOITE = 'sav@boite.test';
+const CLIENTE = 'cliente@exemple.test';
+const A = 'aaaaaaaaaaaaaaaa', B = 'bbbbbbbbbbbbbbbb', C = 'cccccccccccccccc';
+const TEXTE = 'Bonjour,\nNous revenons vers vous pour votre retour.';
+const HORLOGE = new Date('2026-11-12T13:00:00Z'); // jeudi 14 h, heure de Paris : dans la fenêtre d'envoi
+const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64url');
+const msgClient = (id: string, quand: string, objet: string, texte: string) => ({
+  id, labelIds: ['INBOX'], internalDate: String(Date.parse(quand)),
+  payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: `Cliente <${CLIENTE}>` }, { name: 'To', value: BOITE }, { name: 'Subject', value: objet }, { name: 'Message-ID', value: `<${id}@exemple.test>` }], body: { data: b64(texte) } },
+});
+
+describe('lot L14 : jamais deux réponses par dossier, sans blocage à tort', { skip: URL_BASE === undefined ? 'SAV_TEST_DATABASE_URL absente : base jetable requise' : false }, () => {
+  let base: ReturnType<typeof ouvrir>;
+  let H: string;
+  let filsGmail: Record<string, any>;
+  let brouillons: Record<string, any>;
+  let envois: { fil: string; destinataire: string }[];
+  let journaux: string[] = [];
+
+  before(async () => {
+    base = ouvrir(URL_BASE!);
+    H = hacherDemandeur(CLIENTE)!;
+  });
+  after(async () => {
+    await base?.fermer();
+  });
+
+  beforeEach(async () => {
+    filsGmail = {
+      [A]: decoderFil({ id: A, historyId: '1', messages: [msgClient('a1', '2026-11-12T08:00:00Z', 'Commande 15400', 'Bonjour, je veux retourner ma commande #15400, comment faire ?')] }),
+      [B]: decoderFil({ id: B, historyId: '1', messages: [msgClient('b1', '2026-11-12T08:20:00Z', 'Retour 15400', 'Je relance : comment retourner la commande #15400 ?')] }),
+      [C]: decoderFil({ id: C, historyId: '1', messages: [msgClient('c1', '2026-11-12T08:30:00Z', 'Commande 15401', 'Et pour ma commande #15401, comment la retourner ?')] }),
+    };
+    brouillons = {};
+    envois = [];
+    journaux = [];
+    await base.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, dossiers, dossiers_fils, parametres, campagnes, campagnes_cibles, journal_reglages restart identity cascade`;
+    await base.sql`insert into parametres (cle, valeur) values ('envoi_manuel_actif', 'oui'), ('envoi_actif', 'oui'), ('mode_flux_2', 'envoi')`;
+  });
+
+  // Décor de la revue : un dossier (#15400), A et B ; A porte une décision T3 et son envoi automatique (statut au choix, `planifie` par défaut).
+  async function decor(o: { autoA?: 'planifie' | 'prevu' | 'ambigu' | null } = {}) {
+    const sql = base.sql;
+    const [p] = await sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
+    const [d] = await sql`insert into dossiers (demandeur_hache, flux, commande) values (${H}, 'flux_2', '#15400') returning id`;
+    await sql`insert into fils (id, etat, dernier_message) values (${A}, 'AUTO', 'a1'), (${B}, 'NOUVEAU', 'b1')`;
+    await sql`insert into dossiers_fils (dossier_id, fil_id) values (${d!.id}, ${A}), (${d!.id}, ${B})`;
+    const [da] = await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, code_message, dossier_id, demandeur_hache, decide_le)
+      values (${p!.id}, ${A}, 'a1', 'v', 'flux_2', 'flux_2', '[]'::jsonb, 'retractation', 'x', false, 'T3', ${d!.id}, ${H}, now() - interval '1 hour') returning id`;
+    await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, demandeur_hache, decide_le)
+      values (${p!.id}, ${B}, 'b1', 'v', 'aucune_action', 'aucune_action', '[]'::jsonb, 'doublon_rattache', 'R4, R11 e (Simon, 2026-11-11)', false, ${d!.id}, ${H}, now() - interval '59 minutes')`;
+    const statut = o.autoA === undefined ? 'planifie' : o.autoA;
+    if (statut !== null) {
+      await sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot)
+        values (${p!.id}, ${da!.id}, ${d!.id}, ${A}, 'a1', 'T3', 'x', '<auto-a@boite.test>', ${statut}, ${H}, '#15400', '2026-11-12T10:00:00Z')`;
+    }
+    return { passageId: p!.id as number, dossierId: d!.id as number, decisionA: da!.id as number };
+  }
+
+  // S1 : A lié à un ancien dossier CLOS D1 et à son dossier courant D2 ; B, nouveau fil de la même commande, dans D2 ; l'automatique de B est
+  // parti à 11 h (après a1, 8 h). Une réponse « depuis la fiche D1 » sur A ne doit pas ignorer B.
+  async function decorS1() {
+    const sql = base.sql;
+    const [p] = await sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
+    const [d1] = await sql`insert into dossiers (demandeur_hache, flux, commande, clos_le, maj_le, ouvert_le) values (${H}, 'flux_2', '#15400', '2026-10-01T00:00:00Z', '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z') returning id`;
+    const [d2] = await sql`insert into dossiers (demandeur_hache, flux, commande) values (${H}, 'flux_2', '#15400') returning id`;
+    await sql`insert into fils (id, etat, dernier_message) values (${A}, 'NOUVEAU', 'a1'), (${B}, 'AUTO', 'b1')`;
+    await sql`insert into dossiers_fils (dossier_id, fil_id) values (${d1!.id}, ${A}), (${d2!.id}, ${A}), (${d2!.id}, ${B})`;
+    const [db2] = await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, code_message, dossier_id, demandeur_hache, decide_le)
+      values (${p!.id}, ${B}, 'b1', 'v', 'flux_2', 'flux_2', '[]'::jsonb, 'retractation', 'x', false, 'T3', ${d2!.id}, ${H}, '2026-11-12T10:00:00Z') returning id`;
+    await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, demandeur_hache, decide_le)
+      values (${p!.id}, ${A}, 'a1', 'v', 'aucune_action', 'aucune_action', '[]'::jsonb, 'doublon_rattache', 'x', false, ${d2!.id}, ${H}, '2026-11-12T10:00:01Z')`;
+    await sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot, envoye_le, gmail_message_id)
+      values (${p!.id}, ${db2!.id}, ${d2!.id}, ${B}, 'b1', 'T3', 'x', '<auto-b@boite.test>', 'envoye', ${H}, '#15400', '2026-11-12T10:00:00Z', '2026-11-12T11:00:00Z', 'envb')`;
+    sortant(B, 'envb', '2026-11-12T11:00:00Z', '<auto-b@boite.test>');
+    return { passageId: p!.id as number, d1: d1!.id as number, d2: d2!.id as number };
+  }
+
+  // Un message SORTANT de l'équipe dans un fil (réponse tapée dans Gmail, ou notre envoi retrouvé par son Message-ID).
+  function sortant(fil: string, id: string, quand: string, messageId: string, labels = ['SENT']) {
+    const f = filsGmail[fil];
+    f.messages.push({ ...f.messages[0], id, labelIds: labels, de: { nom: 'SAV', adresse: BOITE }, a: [{ nom: '', adresse: CLIENTE }], texte: 'Bonjour, voici la procédure.', entetes: { 'message-id': messageId }, date: Date.parse(quand) });
+  }
+
+  const outilsApp = (echec: Record<string, true> = {}) => ({
+    boite: BOITE,
+    async lireFil(id: string) { return echec[id] ? { etat: 'indisponible' as const, raison: 'erreur' as const, code: 'backendError' } : { etat: 'ok' as const, valeur: filsGmail[id] }; },
+    async creerBrouillon(q: any) {
+      const b = decoderMessage({ id: `d-${q.filId}`, labelIds: ['DRAFT'], internalDate: String(HORLOGE.getTime()),
+        payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: BOITE }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Re: retour' }], body: { data: b64(`${LIGNE_MANUEL}\n${q.texte}`) } } });
+      (b as any).threadId = q.filId;
+      brouillons[`d-${q.filId}`] = b;
+      filsGmail[q.filId].messages.push(b); // le brouillon marqué est dans le fil, comme dans Gmail (filtré par sansNosBrouillons)
+      return { id: `d-${q.filId}`, threadId: q.filId };
+    },
+    async supprimerBrouillon() { return 'supprime' as const; },
+  });
+  const manuelApp = (dossierId: number, filId: string, outils: any = outilsApp()) =>
+    preparerEnvoiManuel(depotEnvoiManuelReel(base.db), outils, { auteur: 'equipe@browx.test', dossierId, filId, texte: TEXTE, maintenant: HORLOGE });
+
+  // Ligne manuelle `planifie` écrite directement (ligne d'avant le lot, ou deux onglets) : la dernière barrière est le passage.
+  async function manuelDirect(filId: string, messageGmail: string, dossierId: number | null, messageId = nouveauMessageId(BOITE)) {
+    const [r] = await requeteReserverEnvoiManuel(base.db, { filId, dossierId, auteur: 'equipe@browx.test', messageGmail, demandeurHache: H, empreinte: empreinteTexte(TEXTE), messageId, campagneId: null } as any);
+    await outilsApp().creerBrouillon({ filId, texte: TEXTE });
+    await requeteLierBrouillonManuel(base.db, r!.id, `d-${filId}`);
+    return r!.id as number;
+  }
+
+  // Écriture réelle ; lecture de fil comme en production (sansNosBrouillons, jobs/actions.ts, ecritureReelle) ; horloge et échecs réglables.
+  function ecriture(passageId: number, o: { horloge?: Date; echec?: Record<string, Error> } = {}) {
+    const h = o.horloge ?? HORLOGE;
+    return creerEcriture({
+      depot: depotReel(base.db, passageId, 'v'), boite: BOITE, plafond: 60, passageMode: 'envoi', journal: (l: string) => journaux.push(l),
+      manuel: { depot: depotManuelReel(base.db, passageId, 'v'), outils: { async lireBrouillon(id: string) { return brouillons[id] ?? null; }, async supprimerBrouillon() { return 'supprime' as const; } } },
+      outils: {
+        async lireFil(id: string) { if (o.echec?.[id]) throw o.echec[id]; return sansNosBrouillons(structuredClone(filsGmail[id])); },
+        async envoyer(q: any) {
+          envois.push({ fil: q.filId, destinataire: q.destinataire });
+          sortant(q.filId, `env${envois.length}`, h.toISOString(), q.messageId);
+          return { id: `env${envois.length}`, threadId: q.filId };
+        },
+        async prenom() { return null; },
+        async creerTicket() { throw new Error('aucun ticket attendu'); },
+        horloge: () => h,
+        async attendre() {},
+      },
+    });
+  }
+  async function passage(passageId: number, o: { horloge?: Date; echec?: Record<string, Error> } = {}) {
+    const e = ecriture(passageId, o);
+    await e.reconcilier();
+    await e.traiterManuels();
+    await e.executerDus();
+    return e.comptes;
+  }
+  const exceptions = async () => (await base.sql`select fil_id, motif from decisions where route = 'exception' order by id`).map((r) => `${r.fil_id}:${r.motif}`);
+  // Décision T3 et envoi automatique `planifie` sur B (même dossier que A), pour le dernier message de B.
+  async function autoSurB(passageId: number, dossierId: number) {
+    const [db] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, code_message, dossier_id, demandeur_hache, decide_le)
+      values (${passageId}, ${B}, 'b1', 'v2', 'flux_2', 'flux_2', '[]'::jsonb, 'retractation', 'x', false, 'T3', ${dossierId}, ${H}, now()) returning id`;
+    await base.sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot)
+      values (${passageId}, ${db!.id}, ${dossierId}, ${B}, 'b1', 'T3', 'x', '<auto-b@boite.test>', 'planifie', ${H}, '#15400', '2026-11-12T12:00:00Z')`;
+  }
+
+  // ===================== Refus attendus =====================
+
+  it('S1 application : réponse sur A depuis la fiche du dossier clos D1, l\'automatique de B (D2, dossier courant de A) est parti après a1 : refusée', async () => {
+    const { d1, d2 } = await decorS1();
+    assert.deepEqual(await manuelApp(d2, A), { issue: 'refus', code: 'reponse_deja_partie_autre_fil', detail: null }, 'témoin : depuis D2');
+    assert.deepEqual(await manuelApp(d1, A), { issue: 'refus', code: 'reponse_deja_partie_autre_fil', detail: null }, 'depuis D1 : frères de D2 compris');
+  });
+
+  it('S1 passage : ligne manuelle de A rattachée au dossier clos D1 : annulée avec exception (frères du dossier courant D2 compris), rien ne part', async () => {
+    const { passageId, d1 } = await decorS1();
+    await manuelDirect(A, 'a1', d1);
+    await ecriture(passageId).traiterManuels();
+    assert.deepEqual(envois, []);
+    assert.deepEqual(await exceptions(), [`${A}:manuel_reponse_deja_partie_autre_fil`]);
+  });
+
+  it('S1 relance : relancer B depuis le dossier clos D1 qui le relie à A (automatique `planifie` dans D2) : refusée ; depuis D3, permise', async () => {
+    const sql = base.sql;
+    const [p] = await sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
+    const [d1] = await sql`insert into dossiers (demandeur_hache, flux, commande, clos_le, maj_le, ouvert_le) values (${H}, 'flux_2', '#15300', '2026-10-01T00:00:00Z', '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z') returning id`;
+    const [d2] = await sql`insert into dossiers (demandeur_hache, flux, commande) values (${H}, 'flux_2', '#15400') returning id`;
+    const [d3] = await sql`insert into dossiers (demandeur_hache, flux, commande) values (${H}, 'flux_2', '#15600') returning id`;
+    await sql`insert into fils (id, etat, dernier_message) values (${A}, 'AUTO', 'a1'), (${B}, 'NOUVEAU', 'b1')`;
+    await sql`insert into dossiers_fils (dossier_id, fil_id) values (${d1!.id}, ${A}), (${d1!.id}, ${B}), (${d2!.id}, ${A}), (${d3!.id}, ${B})`;
+    const [da] = await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, code_message, dossier_id, demandeur_hache, decide_le)
+      values (${p!.id}, ${A}, 'a1', 'v', 'flux_2', 'flux_2', '[]'::jsonb, 'retractation', 'x', false, 'T3', ${d2!.id}, ${H}, '2026-11-12T10:00:00Z') returning id`;
+    await sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot)
+      values (${p!.id}, ${da!.id}, ${d2!.id}, ${A}, 'a1', 'T3', 'x', '<auto-a@boite.test>', 'planifie', ${H}, '#15400', '2026-11-12T10:00:00Z')`;
+    const lire = { boite: BOITE, lireFil: async (id: string) => ({ etat: 'ok' as const, valeur: filsGmail[id] }) };
+    assert.deepEqual(await controlerRelance(depotRelanceReel(base.db), lire, { role: 'admin', confirme: true, dossierId: d1!.id, filId: B }), { ok: false, code: 'reponse_en_cours_autre_fil', detail: null });
+    assert.deepEqual(await controlerRelance(depotRelanceReel(base.db), lire, { role: 'admin', confirme: true, dossierId: d3!.id, filId: B }), { ok: true });
+  });
+
+  it('S2 application : l\'équipe a répondu dans Gmail sur A (11 h, aucune trace en base), puis message manuel sur B : refusé, nommé', async () => {
+    const { dossierId } = await decor({ autoA: null });
+    sortant(A, 'equipeA', '2026-11-12T11:00:00Z', '<equipe-a@boite.test>');
+    assert.deepEqual(await manuelApp(dossierId, B), { issue: 'refus', code: 'reponse_deja_partie_autre_fil', detail: null });
+    assert.equal((await base.sql`select count(*)::int as n from envois_manuels`)[0]!.n, 0, 'aucune ligne écrite');
+  });
+
+  it('S2 témoin : réponse de l\'équipe dans Gmail sur A AVANT le message de B (8 h 10 < 8 h 20) : le message manuel sur B est accepté', async () => {
+    const { dossierId } = await decor({ autoA: null });
+    sortant(A, 'equipeA', '2026-11-12T08:10:00Z', '<equipe-a@boite.test>');
+    assert.equal((await manuelApp(dossierId, B)).issue, 'accepte');
+  });
+
+  it('S3 passage : manuel sur B planifié (accepté), puis l\'équipe répond dans Gmail sur A : annulé avec exception avant l\'intention, rien ne part', async () => {
+    const { passageId, dossierId } = await decor({ autoA: null });
+    assert.equal((await manuelApp(dossierId, B)).issue, 'accepte');
+    sortant(A, 'equipeA', '2026-11-12T11:00:00Z', '<equipe-a@boite.test>');
+    await ecriture(passageId).traiterManuels();
+    assert.deepEqual(envois, []);
+    assert.deepEqual(await exceptions(), [`${B}:manuel_reponse_deja_partie_autre_fil`]);
+    assert.deepEqual((await base.sql`select statut from envois_manuels`).map((r) => r.statut), ['annule']);
+  });
+
+  it('S3 lecture du frère en échec (5xx) : la ligne manuelle reste planifie, rien ne part, compte nommé', async () => {
+    const { passageId, dossierId } = await decor({ autoA: null });
+    assert.equal((await manuelApp(dossierId, B)).issue, 'accepte');
+    const e = ecriture(passageId, { echec: { [A]: new ErreurGmail(503, 'indisponible', 'backendError') } });
+    await e.traiterManuels();
+    assert.deepEqual(envois, []);
+    assert.equal(e.comptes.manuel_lecture_autre_fil_en_echec, 1, JSON.stringify(e.comptes));
+    assert.deepEqual((await base.sql`select statut from envois_manuels`).map((r) => r.statut), ['planifie']);
+  });
+
+  it('S4 ordre du passage : un fil humain jamais décidé n\'est pas rattaché au dossier (obstacle nommé, voir le rapport L14)', { todo: 'fil_humain décidé sans n° retenu : nouveau dossier, B n\'est jamais un frère de A' }, () => {});
+
+  it('CR2 date POSTÉRIEURE : automatique de A `ambigu`, réellement parti à 9 h (après b1, 8 h 20), réconcilié : l\'automatique de B est annulé', async () => {
+    const { passageId, dossierId } = await decor({ autoA: 'ambigu' });
+    sortant(A, 'enva', '2026-11-12T09:00:00Z', '<auto-a@boite.test>');
+    await autoSurB(passageId, dossierId);
+    await passage(passageId);
+    assert.deepEqual(envois, []);
+    assert.deepEqual(await exceptions(), [`${B}:envoi_annule_reponse_deja_partie_autre_fil`]);
+  });
+
+  it('CR2 manuel, date POSTÉRIEURE : message manuel de A `ambigu`, parti à 9 h, réconcilié : envoye_le = 9 h ; l\'automatique de B est annulé', async () => {
+    const { passageId, dossierId } = await decor({ autoA: null });
+    const id = await manuelDirect(A, 'a1', dossierId, '<manuel-a@boite.test>');
+    await base.sql`update envois_manuels set statut = 'ambigu' where id = ${id}`;
+    sortant(A, 'envm', '2026-11-12T09:00:00Z', '<manuel-a@boite.test>');
+    await autoSurB(passageId, dossierId);
+    await passage(passageId);
+    assert.equal(new Date((await base.sql`select envoye_le from envois_manuels where id = ${id}`)[0]!.envoye_le).toISOString(), '2026-11-12T09:00:00.000Z');
+    assert.deepEqual(envois, []);
+    assert.deepEqual(await exceptions(), [`${B}:envoi_annule_reponse_deja_partie_autre_fil`]);
+  });
+
+  // ===================== Acceptations attendues =====================
+
+  it('CR1 : automatique de A `ambigu` jamais retrouvé : la réconciliation ne le lève pas ; levée par l\'admin (vérifiée, journalisée), puis manuel sur B accepté', async () => {
+    const { leverBlocageEnvoi, CLE_LEVEE_ENVOI } = await import('../store/reglages.ts');
+    const { passageId, dossierId } = await decor({ autoA: 'ambigu' });
+    await base.sql`update envois set cree_le = '2026-11-11T10:00:00Z', au_plus_tot = '2026-11-11T10:00:00Z' where fil_id = ${A}`;
+    const e = ecriture(passageId);
+    await e.reconcilier();
+    assert.equal(e.comptes.envoi_ambigu_non_retrouve, 1);
+    assert.equal((await manuelApp(dossierId, B)).issue, 'refus', 'avant la levée : bloqué (ce qui bloque A bloque B)');
+    const [l] = await base.sql`select id from envois where fil_id = ${A}`;
+    await assert.rejects(leverBlocageEnvoi(base.db, { auteur: 'equipe@browx.test', role: 'equipe', id: l!.id, dossierId, verifie: true }), /reserve_admin/);
+    await assert.rejects(leverBlocageEnvoi(base.db, { auteur: 'admin@browx.test', role: 'admin', id: l!.id, dossierId, verifie: false }), /verification_requise/);
+    assert.equal(await leverBlocageEnvoi(base.db, { auteur: 'admin@browx.test', role: 'admin', id: l!.id, dossierId: dossierId + 1, verifie: true }), 'plus_ambigu', 'autre dossier');
+    assert.equal(await leverBlocageEnvoi(base.db, { auteur: 'admin@browx.test', role: 'admin', id: l!.id, dossierId, verifie: true }), 'leve');
+    assert.deepEqual((await base.sql`select statut, detail from envois where id = ${l!.id}`).map((r) => `${r.statut}:${r.detail}`), ['annule:leve_par_equipe_non_parti']);
+    assert.deepEqual((await base.sql`select auteur, cle, avant, apres, motif from journal_reglages`).map((r) => [r.auteur, r.cle, r.avant, r.apres, r.motif]),
+      [['admin@browx.test', CLE_LEVEE_ENVOI, 'ambigu', 'annule', `envoi ${l!.id}`]]);
+    assert.equal(await leverBlocageEnvoi(base.db, { auteur: 'admin@browx.test', role: 'admin', id: l!.id, dossierId, verifie: true }), 'plus_ambigu', 'une seule fois');
+    const r = await manuelApp(dossierId, B);
+    assert.equal(r.issue, 'accepte', JSON.stringify(r));
+  });
+
+  it('CR1b : ticket F1 de A `ambigu` (Futurlog ne se relit pas), la cliente écrit sur B : message manuel sur B accepté (F1 ne bloque pas un manuel sur son fil)', async () => {
+    const { passageId, dossierId, decisionA } = await decor({ autoA: null });
+    await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut, dossier_id, cree_le) values (${passageId}, ${decisionA}, '#15400', 'F1', 'ambigu', ${dossierId}, '2026-10-23T09:00:00Z')`;
+    const r = await manuelApp(dossierId, B);
+    assert.equal(r.issue, 'accepte', JSON.stringify(r));
+  });
+
+  it('CR1b relance : le même ticket F1 ambigu refuse la relance de B (il refuse la relance de son propre fil)', async () => {
+    const { passageId, dossierId, decisionA } = await decor({ autoA: null });
+    await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut, dossier_id, cree_le) values (${passageId}, ${decisionA}, '#15400', 'F1', 'ambigu', ${dossierId}, '2026-10-23T09:00:00Z')`;
+    const lire = { boite: BOITE, lireFil: async (id: string) => ({ etat: 'ok' as const, valeur: filsGmail[id] }) };
+    assert.deepEqual(await controlerRelance(depotRelanceReel(base.db), lire, { role: 'admin', confirme: true, dossierId, filId: A }), { ok: false, code: 'ticket_f1_en_cours', detail: null });
+    assert.deepEqual(await controlerRelance(depotRelanceReel(base.db), lire, { role: 'admin', confirme: true, dossierId, filId: B }), { ok: false, code: 'reponse_en_cours_autre_fil', detail: null });
+  });
+
+  it('CR1c témoin du fil lui-même : ticket F1 de A `ambigu`, message manuel sur A accepté', async () => {
+    const { passageId, dossierId, decisionA } = await decor({ autoA: null });
+    await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut, dossier_id, cree_le) values (${passageId}, ${decisionA}, '#15400', 'F1', 'ambigu', ${dossierId}, '2026-10-23T09:00:00Z')`;
+    assert.equal((await manuelApp(dossierId, A)).issue, 'accepte');
+  });
+
+  it('CR2 date ANTÉRIEURE : automatique de A `ambigu`, réellement parti à 8 h 05 (avant b1, 8 h 20), réconcilié : envoye_le = 8 h 05, B part', async () => {
+    const { passageId, dossierId } = await decor({ autoA: 'ambigu' });
+    await base.sql`update envois set cree_le = '2026-11-12T08:04:00Z' where fil_id = ${A}`;
+    sortant(A, 'enva', '2026-11-12T08:05:00Z', '<auto-a@boite.test>');
+    await autoSurB(passageId, dossierId);
+    await passage(passageId);
+    assert.equal(new Date((await base.sql`select envoye_le from envois where fil_id = ${A}`)[0]!.envoye_le).toISOString(), '2026-11-12T08:05:00.000Z');
+    assert.deepEqual(envois.map((e) => e.fil), [B], 'la cliente a écrit B après notre réponse sur A : B doit partir');
+    assert.deepEqual(await exceptions(), []);
+  });
+
+  it('CR2 manuel, date ANTÉRIEURE : message manuel de A `ambigu`, parti à 8 h 05, réconcilié : envoye_le = 8 h 05, B part', async () => {
+    const { passageId, dossierId } = await decor({ autoA: null });
+    const id = await manuelDirect(A, 'a1', dossierId, '<manuel-a@boite.test>');
+    await base.sql`update envois_manuels set statut = 'ambigu' where id = ${id}`;
+    sortant(A, 'envm', '2026-11-12T08:05:00Z', '<manuel-a@boite.test>');
+    await autoSurB(passageId, dossierId);
+    await passage(passageId);
+    assert.equal(new Date((await base.sql`select envoye_le from envois_manuels where id = ${id}`)[0]!.envoye_le).toISOString(), '2026-11-12T08:05:00.000Z');
+    assert.deepEqual(envois.map((e) => e.fil), [B]);
+  });
+
+  it('CR2 date absente (internalDate manquant) : la réconciliation date de l\'instant (now()), jamais 1970', async () => {
+    const { heureReelle } = await import('./actions.ts');
+    assert.equal(heureReelle(0), undefined);
+    assert.equal(heureReelle(Number.NaN), undefined);
+    assert.equal(heureReelle(Date.parse('2026-11-12T08:05:00Z'))?.toISOString(), '2026-11-12T08:05:00.000Z');
+    const { passageId } = await decor({ autoA: 'ambigu' });
+    sortant(A, 'enva', '2026-11-12T08:05:00Z', '<auto-a@boite.test>');
+    filsGmail[A].messages.at(-1).date = 0;
+    await ecriture(passageId).reconcilier();
+    const [r] = await base.sql`select statut, envoye_le > now() - interval '1 hour' as recent from envois where fil_id = ${A}`;
+    assert.deepEqual([r!.statut, r!.recent], ['envoye', true]);
+  });
+
+  it('CR3 fil frère B supprimé dans Gmail (404) : l\'automatique de A part (B ne compte pas), compte autre_fil_introuvable, journal ; 5xx : A attend', async () => {
+    const { passageId } = await decor();
+    const c5 = await passage(passageId, { echec: { [B]: new ErreurGmail(503, 'indisponible', 'backendError') } });
+    assert.equal(envois.length, 0, '5xx : la ligne attend');
+    assert.equal(c5.envoi_lecture_autre_fil_en_echec, 1);
+    const c = await passage(passageId, { echec: { [B]: new ErreurGmail(404, 'absent', 'notFound') } });
+    assert.deepEqual(envois.map((e) => e.fil), [A], JSON.stringify(c));
+    assert.equal(c.autre_fil_introuvable, 1);
+    assert.ok(journaux.some((l) => /introuvable/.test(l)), JSON.stringify(journaux));
+    assert.deepEqual(await exceptions(), []);
+  });
+
+  it('CR4a brouillon de l\'équipe (non envoyé) sur B après a1 : l\'automatique de A est annulé, motif distinct (brouillon), libellé français', async () => {
+    const { libelleMotif } = await import('../application/lib/libelles.ts');
+    const { passageId } = await decor();
+    sortant(B, 'brouillon-equipe', '2026-11-12T09:00:00Z', '', ['DRAFT']);
+    await passage(passageId);
+    assert.deepEqual(envois, []);
+    assert.deepEqual(await exceptions(), [`${A}:envoi_annule_brouillon_equipe_autre_fil`]);
+    assert.match(libelleMotif('envoi_annule_brouillon_equipe_autre_fil') ?? '', /brouillon/i);
+  });
+
+  it('CR4a application : brouillon de l\'équipe sur A, message manuel sur B : refusé (réponse en préparation)', async () => {
+    const { dossierId } = await decor({ autoA: null });
+    sortant(A, 'brouillon-equipe', '2026-11-12T09:00:00Z', '', ['DRAFT']);
+    assert.deepEqual(await manuelApp(dossierId, B), { issue: 'refus', code: 'brouillon_equipe_autre_fil', detail: null });
+  });
+
+  // ===================== Témoins (verts avant et après) =====================
+
+  it('CR4b brouillon de test (LIGNE_TEST) sur B : filtré, l\'automatique de A part', async () => {
+    const { passageId } = await decor();
+    const f = filsGmail[B];
+    f.messages.push({ ...f.messages[0], id: 'brouillon-test', labelIds: ['DRAFT'], de: { nom: 'SAV', adresse: BOITE }, texte: `${LIGNE_TEST}\nBonjour`, entetes: {}, date: Date.parse('2026-11-12T09:00:00Z') });
+    await passage(passageId);
+    assert.deepEqual(envois.map((e) => e.fil), [A]);
+  });
+
+  it('CR2t : envoi de A déjà `envoye`, envoye_le = 8 h 05, avant b1 : B part', async () => {
+    const { passageId, dossierId, decisionA } = await decor({ autoA: null });
+    await base.sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot, envoye_le, cree_le, gmail_message_id)
+      values (${passageId}, ${decisionA}, ${dossierId}, ${A}, 'a1', 'T3', 'x', '<auto-a@boite.test>', 'envoye', ${H}, '#15400', '2026-11-12T08:00:00Z', '2026-11-12T08:05:00Z', '2026-11-12T08:04:00Z', 'enva')`;
+    sortant(A, 'enva', '2026-11-12T08:05:00Z', '<auto-a@boite.test>');
+    await autoSurB(passageId, dossierId);
+    await passage(passageId);
+    assert.deepEqual(envois.map((e) => e.fil), [B]);
+  });
+
+  it('CR5 : la cliente récrit sur B après notre réponse de A (la veille) : l\'automatique de B part', async () => {
+    const { passageId, dossierId, decisionA } = await decor({ autoA: null });
+    await base.sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot, envoye_le, gmail_message_id)
+      values (${passageId}, ${decisionA}, ${dossierId}, ${A}, 'a1', 'T3', 'x', '<auto-a@boite.test>', 'envoye', ${H}, '#15400', '2026-11-11T09:00:00Z', '2026-11-11T10:00:00Z', 'enva')`;
+    filsGmail[A].messages[0].date = Date.parse('2026-11-11T08:00:00Z');
+    sortant(A, 'enva', '2026-11-11T10:00:00Z', '<auto-a@boite.test>');
+    await autoSurB(passageId, dossierId);
+    await passage(passageId);
+    assert.deepEqual(envois.map((e) => e.fil), [B]);
+  });
+
+  it('P1 : l\'automatique de A est parti à 11 h, après le message de B (8 h 20) : le message manuel sur B est refusé ; la cliente récrit à 12 h : accepté', async () => {
+    const { passageId, dossierId, decisionA } = await decor({ autoA: null });
+    await base.sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot, envoye_le, gmail_message_id)
+      values (${passageId}, ${decisionA}, ${dossierId}, ${A}, 'a1', 'T3', 'x', '<auto-a@boite.test>', 'envoye', ${H}, '#15400', '2026-11-12T10:00:00Z', '2026-11-12T11:00:00Z', 'enva')`;
+    sortant(A, 'enva', '2026-11-12T11:00:00Z', '<auto-a@boite.test>');
+    assert.deepEqual(await manuelApp(dossierId, B), { issue: 'refus', code: 'reponse_deja_partie_autre_fil', detail: null });
+    filsGmail[B].messages.push(decoderFil({ id: B, historyId: '2', messages: [msgClient('b2', '2026-11-12T12:00:00Z', 'Re: Retour 15400', 'Toujours rien, pouvez-vous me répondre ?')] }).messages[0]);
+    assert.equal((await manuelApp(dossierId, B)).issue, 'accepte');
+  });
+
+  it('deux commandes, deux dossiers, même cliente : C (autre dossier) n\'est jamais un frère ; deux réponses permises', async () => {
+    const { passageId } = await decor();
+    const [d2] = await base.sql`insert into dossiers (demandeur_hache, flux, commande) values (${H}, 'flux_2', '#15401') returning id`;
+    await base.sql`insert into fils (id, etat, dernier_message) values (${C}, 'NOUVEAU', 'c1')`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d2!.id}, ${C})`;
+    await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, demandeur_hache, decide_le)
+      values (${passageId}, ${C}, 'c1', 'v', 'aucune_action', 'aucune_action', '[]'::jsonb, 'retractation', 'x', false, ${d2!.id}, ${H}, now() - interval '50 minutes')`;
+    sortant(A, 'equipeA', '2026-11-12T11:00:00Z', '<equipe-a@boite.test>'); // l'équipe a répondu sur A (autre dossier) : C n'en est pas bloqué
+    assert.equal((await manuelApp(d2!.id, C)).issue, 'accepte');
+  });
+  // ===================== Contre-revue de L14 =====================
+
+  // Lecture d'un fil par le VRAI `borner` de l'application (lireFilBrut l'utilise), avec l'erreur du connecteur (ErreurGmail) ou un délai.
+  const outilsPannes = (pannes: Record<string, () => Promise<never>>) => {
+    const o = outilsApp();
+    const lire = o.lireFil;
+    return { ...o, async lireFil(id: string) {
+      const { borner } = await import('../application/lib/lecture-directe.ts');
+      return pannes[id] ? borner(pannes[id]!, 50) : lire(id);
+    } };
+  };
+  const p404 = () => Promise.reject(new ErreurGmail(404, 'Requested entity was not found.', 'notFound'));
+  const p503 = () => Promise.reject(new ErreurGmail(503, 'Backend Error', 'backendError'));
+  const pDelai = () => new Promise<never>(() => {});
+
+  it('CR-A1 application : frère B supprimé dans Gmail (404) : le message manuel sur A est accepté ; 503, délai, ou A lui-même en 404 : gmail_indisponible', async () => {
+    const { dossierId } = await decor({ autoA: null });
+    assert.deepEqual(await manuelApp(dossierId, A, outilsPannes({ [B]: p503 })), { issue: 'refus', code: 'gmail_indisponible', detail: 'erreur' }, 'témoin : 5xx');
+    assert.deepEqual(await manuelApp(dossierId, A, outilsPannes({ [B]: pDelai })), { issue: 'refus', code: 'gmail_indisponible', detail: 'delai' }, 'témoin : délai');
+    assert.deepEqual(await manuelApp(dossierId, A, outilsPannes({ [A]: p404 })), { issue: 'refus', code: 'gmail_indisponible', detail: 'erreur' }, 'témoin : le fil visé en 404');
+    assert.equal((await manuelApp(dossierId, A, outilsPannes({ [B]: p404 }))).issue, 'accepte');
+  });
+
+  it('CR-A2 campagne `message` : la 1re cible a un frère en 404, elle est traitée et la seconde aussi (aucun gel)', async () => {
+    const { traiterCibleMessage, depotCibleReel } = await import('../application/lib/campagnes.ts');
+    const { creerCampagneEnBase, CRITERES_VIDES } = await import('../store/campagnes.ts');
+    const { passageId, dossierId } = await decor({ autoA: null });
+    const [d2] = await base.sql`insert into dossiers (demandeur_hache, flux, commande) values (${H}, 'flux_2', '#15401') returning id`;
+    await base.sql`insert into fils (id, etat, dernier_message) values (${C}, 'NOUVEAU', 'c1')`;
+    await base.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d2!.id}, ${C})`;
+    await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, demandeur_hache, decide_le)
+      values (${passageId}, ${C}, 'c1', 'v', 'aucune_action', 'aucune_action', '[]'::jsonb, 'retractation', 'x', false, ${d2!.id}, ${H}, now() - interval '50 minutes')`;
+    const { id: cid } = await creerCampagneEnBase(base.db, { type: 'message', auteur: 'admin@browx.test', criteres: CRITERES_VIDES, empreinte: empreinteTexte(TEXTE),
+      cibles: [{ dossierId, filId: A }, { dossierId: d2!.id, filId: C }] });
+    const outils = outilsPannes({ [B]: p404 });
+    // Boucle du navigateur (campagne-client.tsx) : s'arrête sur une interruption ; rejouée trois fois (reprises).
+    for (let tour = 0; tour < 3; tour++) {
+      const restantes = (await base.sql`select fil_id from campagnes_cibles where campagne_id = ${cid} and issue is null order by dossier_id, fil_id`).map((r) => r.fil_id as string);
+      for (const f of restantes) {
+        const r = await traiterCibleMessage(depotCibleReel(base.db), depotEnvoiManuelReel(base.db), outils, { role: 'admin', auteur: 'admin@browx.test', campagneId: cid, filId: f, texte: TEXTE, maintenant: HORLOGE });
+        if (!r.ok && r.code === 'interrompue') break;
+      }
+    }
+    assert.deepEqual((await base.sql`select fil_id, issue from campagnes_cibles where campagne_id = ${cid} order by fil_id`).map((r) => `${r.fil_id}:${r.issue}`), [`${A}:planifie`, `${C}:planifie`]);
+  });
+
+  // ASYM (contre-revue) : en octobre, la cliente écrit sur A (a0) et B (b1) ; D1 {A, B} clos le 1er novembre. Le 12, elle récrit sur A (a1) :
+  // nouveau dossier D2 {A}, décision T3. B voit A (frère par D1), A ne voyait pas B : le lien doit être symétrique (lignes portées par D1).
+  async function decorAsym() {
+    const sql = base.sql;
+    filsGmail[B].messages[0].date = Date.parse('2026-10-02T08:20:00Z');
+    const [p] = await sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
+    const [d1] = await sql`insert into dossiers (demandeur_hache, flux, commande, clos_le, maj_le, ouvert_le) values (${H}, 'flux_2', '#15400', '2026-11-01T08:20:00Z', '2026-10-02T08:20:00Z', '2026-10-01T08:00:00Z') returning id`;
+    await sql`insert into fils (id, etat, dernier_message) values (${A}, 'AUTO', 'a1'), (${B}, 'NOUVEAU', 'b1')`;
+    await sql`insert into dossiers_fils (dossier_id, fil_id) values (${d1!.id}, ${A}), (${d1!.id}, ${B})`;
+    await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, demandeur_hache, decide_le)
+      values (${p!.id}, ${A}, 'a0', 'v', 'aucune_action', 'aucune_action', '[]'::jsonb, 'retractation', 'x', false, ${d1!.id}, ${H}, '2026-10-01T08:05:00Z'),
+             (${p!.id}, ${B}, 'b1', 'v', 'aucune_action', 'aucune_action', '[]'::jsonb, 'retractation', 'x', false, ${d1!.id}, ${H}, '2026-10-02T08:25:00Z')`;
+    const [d2] = await sql`insert into dossiers (demandeur_hache, flux, commande) values (${H}, 'flux_2', '#15400') returning id`;
+    await sql`insert into dossiers_fils (dossier_id, fil_id) values (${d2!.id}, ${A})`;
+    const [da] = await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, code_message, dossier_id, demandeur_hache, decide_le)
+      values (${p!.id}, ${A}, 'a1', 'v', 'flux_2', 'flux_2', '[]'::jsonb, 'retractation', 'x', false, 'T3', ${d2!.id}, ${H}, '2026-11-12T08:05:00Z') returning id`;
+    return { passageId: p!.id as number, d1: d1!.id as number, d2: d2!.id as number, decisionA: da!.id as number };
+  }
+  async function autoSurA(passageId: number, dossierId: number, decisionId: number, statut = 'planifie') {
+    await base.sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot)
+      values (${passageId}, ${decisionId}, ${dossierId}, ${A}, 'a1', 'T3', 'x', '<auto-a@boite.test>', ${statut}, ${H}, '#15400', '2026-11-12T09:00:00Z')`;
+  }
+
+  it('CR-S1 application, deux manuels : B depuis la fiche D1 accepté, puis A depuis D2 refusé (la ligne de B, portée par D1, est vue depuis A)', async () => {
+    const { d1, d2 } = await decorAsym();
+    assert.equal((await manuelApp(d1, B)).issue, 'accepte');
+    assert.deepEqual(await manuelApp(d2, A), { issue: 'refus', code: 'reponse_en_cours_autre_fil', detail: null });
+  });
+
+  it('CR-S2 passage (ASYM2) : manuel de B depuis D1, puis automatique de A dans D2 : une seule réponse part', async () => {
+    const { passageId, d1, d2, decisionA } = await decorAsym();
+    assert.equal((await manuelApp(d1, B)).issue, 'accepte');
+    await autoSurA(passageId, d2, decisionA);
+    await passage(passageId);
+    assert.deepEqual(envois.map((e) => e.fil), [B]);
+  });
+
+  it('CR-S3 passage, deux manuels écrits directement (B depuis D1, A depuis D2) : une seule réponse part', async () => {
+    const { passageId, d1, d2 } = await decorAsym();
+    await manuelDirect(B, 'b1', d1);
+    await manuelDirect(A, 'a1', d2);
+    await passage(passageId);
+    assert.equal(envois.length, 1);
+  });
+
+  it('CR-S4 aperçu de campagne : le dossier D2 (cible A) est exclu tant que le manuel de B (porté par D1) attend', async () => {
+    const { lireApercu, CRITERES_VIDES } = await import('../store/campagnes.ts');
+    const { exclusionDe } = await import('../application/lib/campagnes.ts');
+    const { d1, d2 } = await decorAsym();
+    const avant = (await lireApercu(base.db, CRITERES_VIDES, HORLOGE)).find((l) => l.dossierId === d2);
+    assert.equal(avant && exclusionDe(avant), null, 'témoin : rien en cours');
+    await manuelDirect(B, 'b1', d1);
+    const l = (await lireApercu(base.db, CRITERES_VIDES, HORLOGE)).find((x) => x.dossierId === d2);
+    assert.equal(l?.filId, A);
+    assert.equal(exclusionDe(l!), 'reponse_en_cours_autre_fil');
+  });
+
+  it('CR-S5 témoins : l\'automatique de A seul (D2) part ; le manuel de A seul depuis D2 part (ses propres lignes ne sont pas des frères)', async () => {
+    const { lireFaitsFreres } = await import('../store/relance-fil.ts');
+    const { passageId, d2, decisionA } = await decorAsym();
+    await autoSurA(passageId, d2, decisionA);
+    const f = await lireFaitsFreres(base.db, A, d2, new Date('2026-11-12T08:00:00Z'));
+    assert.deepEqual([f.fils, f.autos], [[], []], 'la ligne de A (portée par D2, qui contient A) n\'est pas une ligne liée de A');
+    await passage(passageId);
+    assert.deepEqual(envois.map((e) => e.fil), [A]);
+  });
+
+  it('CR-S7 réponse liée partie, connue de la seule base (B supprimé dans Gmail, 404) : le message sur A depuis D2 est refusé', async () => {
+    const { passageId, d1, d2 } = await decorAsym();
+    const id = await manuelDirect(B, 'b1', d1);
+    await base.sql`update envois_manuels set statut = 'envoye', envoye_le = '2026-11-12T11:00:00Z' where id = ${id}`;
+    const outils = outilsPannes({ [B]: p404 });
+    assert.deepEqual(await manuelApp(d2, A, outils), { issue: 'refus', code: 'reponse_deja_partie_autre_fil', detail: null }, 'manuel de B parti');
+    await base.sql`update envois_manuels set statut = 'annule', envoye_le = null where id = ${id}`;
+    assert.equal((await manuelApp(d2, A, outils)).issue, 'accepte', 'témoin : rien de parti');
+    await base.sql`delete from envois_manuels where fil_id = ${A}`;
+    const [db] = await base.sql`select id from decisions where fil_id = ${B}`;
+    await base.sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot, envoye_le, gmail_message_id)
+      values (${passageId}, ${db!.id}, ${d1}, ${B}, 'b1', 'T3', 'x', '<auto-b@boite.test>', 'envoye', ${H}, '#15400', '2026-11-12T09:00:00Z', '2026-11-12T11:00:00Z', 'envb')`;
+    assert.deepEqual(await manuelApp(d2, A, outils), { issue: 'refus', code: 'reponse_deja_partie_autre_fil', detail: null }, 'automatique de B parti');
+  });
+
+  it('CR-S6 témoin : le manuel de A seul, écrit depuis D1 (dossier clos qui le contient), part', async () => {
+    const { passageId, d1 } = await decorAsym();
+    await manuelDirect(A, 'a1', d1);
+    await passage(passageId);
+    assert.deepEqual(envois.map((e) => e.fil), [A]);
+  });
+
+  it('CR-D1 envoi `ambigu` porté par un autre dossier : les faits des frères nomment ce dossier (lien de levée sur la fiche)', async () => {
+    const { lireFaitsFreres } = await import('../store/relance-fil.ts');
+    const { d1, d2 } = await decorAsym();
+    const id = await manuelDirect(B, 'b1', d1);
+    await base.sql`update envois_manuels set statut = 'ambigu' where id = ${id}`;
+    const f = await lireFaitsFreres(base.db, A, d2, null);
+    assert.deepEqual((f as any).ambigus, [d1]);
+    assert.ok(f.fils.includes(B), 'B relu dans Gmail depuis A');
+    // Envoi AUTOMATIQUE ambigu de B sans dossier_id (ligne d'avant L5) : le dossier vient de sa décision (D1).
+    await base.sql`update envois_manuels set statut = 'annule' where id = ${id}`;
+    assert.deepEqual((await lireFaitsFreres(base.db, A, d2, null) as any).ambigus, [], 'témoin : plus rien d\'ambigu');
+    const [db] = await base.sql`select id, passage_id from decisions where fil_id = ${B}`;
+    await base.sql`insert into envois (passage_id, decision_id, dossier_id, fil_id, message_gmail, code_message, modele, message_id, statut, demandeur_hache, commande, au_plus_tot)
+      values (${db!.passage_id}, ${db!.id}, null, ${B}, 'b1', 'T3', 'x', '<auto-b@boite.test>', 'ambigu', ${H}, '#15400', '2026-11-12T09:00:00Z')`;
+    const g = await lireFaitsFreres(base.db, A, d2, null);
+    assert.deepEqual([(g as any).ambigus, g.autos], [[d1], ['ambigu']]);
+  });
+});

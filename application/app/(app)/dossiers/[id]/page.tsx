@@ -22,13 +22,13 @@ import { FILS_MAX, boiteSav, lireFils } from '../../../../lib/lecture-directe.ts
 import type { FilsAffiches, Indisponible, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
 import { REFUS_TRAITEMENT, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleIntention, libelleReponse, minusculeInitiale, statut } from '../../../../lib/libelles.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
-import { reponseEnCoursAutreFil } from '../../../../../store/relance-fil.ts';
+import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
 import { STATUTS_MANUEL_BLOQUANT } from '../../../../../store/schema.ts';
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
 import type { ElementChronologie } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../../commandes/etat-futurlog.tsx';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
-import { lever, relancer } from './commandes-relance.ts';
+import { lever, leverEnvoi, relancer } from './commandes-relance.ts';
 import { rouvrir, traiter } from '../../exceptions/commandes-exceptions.ts';
 import { lireMessageTraitement } from '../../../../lib/filtres.ts';
 import { marqueDeLaDecision } from '../../../../../store/traitement.ts';
@@ -138,7 +138,7 @@ function Decision({ d, relance }: { d: DecisionLue; relance: boolean }) {
 }
 
 // Effet d'une décision : `origine`, l'heure de sa décision quand une relance s'est intercalée ; `message`, notre réponse lue dans Gmail.
-function EtapeEffet({ e, enTour, origine = null, message = null }: { e: Effet; enTour: boolean; origine?: Date | null; message?: MessageAffiche | null }) {
+function EtapeEffet({ e, enTour, origine = null, message = null, levee }: { e: Effet; enTour: boolean; origine?: Date | null; message?: MessageAffiche | null; levee: { dossierId: number; role: Role } }) {
   const suite = origine && <span className="caption secondaire">suite à la décision du {heureCourte(origine)}</span>;
   if (e.genre === 'ticket') {
     const s = statut('ticket', e.statut);
@@ -161,6 +161,18 @@ function EtapeEffet({ e, enTour, origine = null, message = null }: { e: Effet; e
         {suite}
       </span>
       {message && <ReponseEnvoyee m={message} />}
+      {/* Lot L14 : réponse automatique d'issue incertaine (jamais retrouvée par la réconciliation) : le fil et ses frères sont bloqués jusqu'à cette levée. */}
+      {e.genre === 'envoi' && e.statut === 'ambigu' && (levee.role === 'admin' ? (
+        <form action={leverEnvoi} className="form-ligne formulaire" data-levee-envoi={e.id}>
+          <input type="hidden" name="dossier" value={levee.dossierId} />
+          <input type="hidden" name="id" value={e.id} />
+          <label className="rg-case">
+            <input type="checkbox" name="verifie" value="oui" required />
+            <span>J&apos;ai vérifié dans Gmail, dans les messages envoyés, que cette réponse n&apos;est pas partie</span>
+          </label>
+          <button type="submit" className="bouton bouton-secondaire">Lever le blocage</button>
+        </form>
+      ) : <span className="secondaire">fil bloqué : levée réservée à l&apos;administration</span>)}
     </Etape>
   );
 }
@@ -175,7 +187,7 @@ function HorsDuTour({ e, message, dossierId, role, recus }: { e: HorsTour; messa
     case 'envoi':
     case 'brouillon':
     case 'ticket':
-      return <EtapeEffet e={e} enTour={false} message={message} />;
+      return <EtapeEffet e={e} enTour={false} message={message} levee={{ dossierId, role }} />;
     case 'alerte': {
       const s = statut('alerte', e.type);
       return (
@@ -257,7 +269,7 @@ function EtapeDuRail({ x, ctx }: { x: EtapeRail<MessageFil>; ctx: { gmail: Gmail
   }
   if (x.genre === 'message') return <MessageSeul m={x.message} boite={ctx.boite} />;
   const e = x.element;
-  if (x.rattache && (e.genre === 'envoi' || e.genre === 'brouillon' || e.genre === 'ticket')) return <EtapeEffet e={e} enTour origine={x.origine} message={x.message} />;
+  if (x.rattache && (e.genre === 'envoi' || e.genre === 'brouillon' || e.genre === 'ticket')) return <EtapeEffet e={e} enTour origine={x.origine} message={x.message} levee={{ dossierId: ctx.dossierId, role: ctx.role }} />;
   return <HorsDuTour e={e} message={x.message} dossierId={ctx.dossierId} role={ctx.role} recus={ctx.recus} />;
 }
 const cleEtape = (x: EtapeRail<MessageFil>): string => (x.genre === 'decision' ? `d-${x.decision.id}` : x.genre === 'message' ? `m-${x.message.id}` : `${x.element.genre}-${x.element.id}`);
@@ -351,8 +363,12 @@ const REFUS: Record<string, string> = {
   ticket_f1_en_cours: 'Refusé : un ticket Futurlog de ce fil est en cours ou d\'issue inconnue.',
   reponse_deja_partie: 'Refusé : notre réponse est déjà partie après le dernier message de la cliente.',
   // Lot L12 : jamais deux réponses au niveau du dossier.
-  reponse_en_cours_autre_fil: 'Refusé : une réponse est en cours sur un autre fil de ce dossier (envoi automatique, message de l\'équipe ou ticket Futurlog). Attendre qu\'elle soit réglée.',
+  // Contre-revue L14 : le texte suit la garde. Message manuel : un ticket F1 ne bloque pas ; relance du flux (clé à part, commandes-relance.ts) : il bloque.
+  reponse_en_cours_autre_fil: 'Refusé : une réponse est en cours sur un autre fil de ce dossier (envoi automatique ou message de l\'équipe). Attendre qu\'elle soit réglée.',
+  relance_reponse_en_cours_autre_fil: 'Refusé : une réponse est en cours sur un autre fil de ce dossier (envoi automatique, message de l\'équipe ou ticket Futurlog). Attendre qu\'elle soit réglée.',
   reponse_deja_partie_autre_fil: 'Refusé : une réponse est déjà partie sur un autre fil de ce dossier après le dernier message de la cliente.',
+  // Lot L14 : réponse de l'équipe en préparation dans Gmail sur un autre fil du dossier.
+  brouillon_equipe_autre_fil: 'Refusé : un brouillon de l\'équipe attend dans Gmail sur un autre fil de ce dossier. L\'envoyer ou le supprimer d\'abord.',
   valeur_invalide: 'Refusé : valeur invalide.', auteur_invalide: 'Refusé : adresse de session illisible.',
 };
 const RELANCE: Record<string, string> = {
@@ -369,6 +385,7 @@ const MANUEL = (depart: string | null): Record<string, string> => {
     attente_planifie: `Message enregistré. Il partira ${au}, au prochain passage (le lancement immédiat n'a pas abouti).`,
     annule: 'Envoi annulé.',
     leve: 'Blocage levé : le message est noté non parti (journalisé). Le fil peut recevoir un nouveau message ou être relancé.',
+    leve_envoi: 'Blocage levé : la réponse automatique est notée non partie (journalisé). Le dossier peut recevoir une réponse.',
   };
 };
 
@@ -378,8 +395,18 @@ const MANUEL = (depart: string | null): Record<string, string> => {
 // il sort du choix, et quand aucun fil ne reste, la zone de texte est fermée et renvoie à l'étape qui bloque. Lot L12 : de même pour un fil dont un
 // AUTRE fil du dossier a une réponse en cours (reponse_en_cours_autre_fil, la règle du serveur : store/relance-fil.ts) ; zone fermée, raison dite.
 type Bloquant = { id: number; statut: string };
-function Repondre({ dossierId, fils, actif, illisible, bloques, autresFils }: {
-  dossierId: number; fils: string[]; actif: boolean; illisible: boolean; bloques: Map<string, Bloquant>; autresFils: Set<string>;
+
+// Contre-revue L14 : un envoi d'issue incertaine (`ambigu`) porté par un AUTRE dossier bloque ce fil ; la levée se fait sur la fiche de ce dossier.
+function LiensAmbigus({ ambigus }: { ambigus: number[] }) {
+  return (
+    <span data-dossiers-ambigus={ambigus.join(' ')}>
+      Envoi d&apos;issue incertaine sur {ambigus.length > 1 ? 'les dossiers' : 'le dossier'}{' '}
+      {ambigus.map((id, i) => <span key={id}>{i > 0 && ', '}<Link href={`/dossiers/${id}`}>n°&nbsp;{id}</Link></span>)} : le vérifier, puis lever le blocage depuis sa fiche.
+    </span>
+  );
+}
+function Repondre({ dossierId, fils, actif, illisible, bloques, autresFils, ambigus }: {
+  dossierId: number; fils: string[]; actif: boolean; illisible: boolean; bloques: Map<string, Bloquant>; autresFils: Set<string>; ambigus: number[];
 }) {
   if (fils.length === 0) return null;
   const libres = fils.filter((f) => !bloques.has(f) && !autresFils.has(f));
@@ -398,8 +425,9 @@ function Repondre({ dossierId, fils, actif, illisible, bloques, autresFils }: {
       )}
       {autreFil && (
         <p className="message-etat etat-attention marge-nulle" role="note" data-bloque-autre-fil>
-          Une réponse est en cours sur un autre fil de ce dossier (envoi automatique, message de l&apos;équipe ou ticket Futurlog) : attendre qu&apos;elle soit
+          Une réponse est en cours sur un autre fil de ce dossier (envoi automatique ou message de l&apos;équipe) : attendre qu&apos;elle soit
           réglée. Jamais deux réponses à la même cliente pour un même dossier.
+          {ambigus.length > 0 && <> <LiensAmbigus ambigus={ambigus} /></>}
         </p>
       )}
       <form action={repondre} className="formulaire carte" data-envoi-manuel={ouvert ? 'actif' : 'coupe'}>
@@ -516,9 +544,12 @@ export default async function Dossier({ params, searchParams }: { params: Promis
   for (const e of chronologie) {
     if (e.genre === 'envoi_manuel' && (STATUTS_MANUEL_BLOQUANT as readonly string[]).includes(e.statut)) bloques.set(e.filId, { id: e.id, statut: e.statut });
   }
-  // Lot L12 : la même lecture que le refus du serveur (preparerEnvoiManuel), fil par fil.
+  // Lot L12 : la même lecture que le refus du serveur (preparerEnvoiManuel), fil par fil. Contre-revue L14 : et les dossiers qui portent un envoi
+  // `ambigu` lié (autres que celui-ci), nommés avec un lien vers leur fiche, où se fait la levée.
   const filsReponse = fils.slice(0, FILS_MAX);
-  const autresFils = new Set((await Promise.all(filsReponse.map(async (f) => ((await reponseEnCoursAutreFil(base().db, f, d.id)) ? f : null)))).filter((f) => f !== null));
+  const faitsParFil = await Promise.all(filsReponse.map(async (f) => ({ f, faits: await lireFaitsFreres(base().db, f, d.id, null) })));
+  const autresFils = new Set(faitsParFil.filter((x) => motifFreres(x.faits, 'manuel') !== null).map((x) => x.f));
+  const ambigus = [...new Set(faitsParFil.flatMap((x) => x.faits.ambigus))].filter((id) => id !== d.id).sort((a, b) => a - b);
   return (
     <>
       <EnTete
@@ -545,7 +576,12 @@ export default async function Dossier({ params, searchParams }: { params: Promis
       />
 
       {messageTraitement !== null && <p className={`message-etat ${messageTraitement.famille}`} role={messageTraitement.famille === 'etat-echec' ? 'alert' : 'status'}>{messageTraitement.texte}</p>}
-      {refus !== null && !Object.hasOwn(REFUS_TRAITEMENT, refus) && <p className="message-etat etat-echec" role="alert">{Object.hasOwn(REFUS, refus) ? REFUS[refus] : 'Refusé.'}</p>}
+      {refus !== null && !Object.hasOwn(REFUS_TRAITEMENT, refus) && (
+        <p className="message-etat etat-echec" role="alert">
+          {Object.hasOwn(REFUS, refus) ? REFUS[refus] : 'Refusé.'}
+          {/reponse_en_cours_autre_fil$/.test(refus) && ambigus.length > 0 && <> <LiensAmbigus ambigus={ambigus} /></>}
+        </p>
+      )}
       {manuelTexte !== null && <p className="message-etat etat-envoi" role="status">{manuelTexte}</p>}
       {relanceTexte !== null && <p className={`message-etat ${relance === 'accepte' ? 'etat-envoi' : 'etat-attention'}`} role="status">{relanceTexte}</p>}
 
@@ -562,7 +598,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                   <ConversationGmail lecture={lecture} {...base0} />
                 </Suspense>
               )}
-          <Repondre dossierId={d.id} fils={filsReponse} actif={reglages.actif && !reglages.arret} illisible={reglages.illisible} bloques={bloques} autresFils={autresFils} />
+          <Repondre dossierId={d.id} fils={filsReponse} actif={reglages.actif && !reglages.arret} illisible={reglages.illisible} bloques={bloques} autresFils={autresFils} ambigus={ambigus} />
           <Relancer dossierId={d.id} fils={fils} role={role} />
         </section>
       </div>

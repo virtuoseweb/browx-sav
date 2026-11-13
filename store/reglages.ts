@@ -11,11 +11,11 @@ import { createHash } from 'node:crypto';
 import { desc, inArray, sql } from 'drizzle-orm';
 import {
   CLE_ALERTES_DESTINATAIRES, FLUX, envoiManuelDeValeur, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur, plafondDeValeur, reglagesAlertesDeLignes, reglagesDeLignes, requeteEcrireAlerte,
-  requeteEcrireParametre, requeteParametre,
+  requeteEcrireParametre, requeteLeverEnvoiAmbigu, requeteParametre,
 } from './db.ts';
 import type { Db, NouvelleAlerte } from './db.ts';
 import { journalReglages, parametres } from './schema.ts';
-import { requeteLeverManuelAmbigu } from './envois-manuels.ts';
+import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -220,6 +220,7 @@ export async function journaliserLancementManuel(db: Db, d: { auteur: string }):
 // après = `annule`, motif = n° de la ligne.
 export const CLE_RELANCE_FIL = 'relance_fil';
 export const CLE_LEVEE_MANUEL = 'envoi_manuel_leve';
+export const CLE_LEVEE_ENVOI = 'envoi_automatique_leve'; // lot L14 : levée d'un envoi automatique `ambigu`
 // Lot L9 : création d'une campagne SAV (store/campagnes.ts, CLE_CAMPAGNE) ; l'issue du lancement du passage `campagne` se pose sur cette ligne.
 export const CLE_CAMPAGNE_JOURNAL = 'campagne';
 export const empreinteFil = (filId: string): string => createHash('sha256').update(filId).digest('hex').slice(0, 16);
@@ -245,6 +246,20 @@ export async function leverBlocageManuel(db: Db, d: { auteur: string; role: Role
     const [l] = await requeteLeverManuelAmbigu(tx, d.id, d.dossierId, auteur);
     if (l === undefined) return 'plus_ambigu';
     await tx.insert(journalReglages).values({ auteur, cle: CLE_LEVEE_MANUEL, avant: 'ambigu', apres: 'annule', motif: `ligne ${l.id}` });
+    return 'leve';
+  });
+}
+
+// Levée d'un envoi AUTOMATIQUE `ambigu` (lot L14), sur le modèle exact de leverBlocageManuel : admin, case de vérification dans Gmail (messages
+// envoyés), ligne `annule` (store/db.ts, requeteLeverEnvoiAmbigu) et journal (`envoi_automatique_leve`) dans la même transaction.
+export async function leverBlocageEnvoi(db: Db, d: { auteur: string; role: Role; id: number; dossierId: number; verifie: boolean }): Promise<'leve' | 'plus_ambigu'> {
+  const auteur = exigerAuteur(d.auteur);
+  if (d.role !== 'admin') throw new RefusReglage('reserve_admin');
+  if (!d.verifie) throw new RefusReglage('verification_requise');
+  return db.transaction(async (tx) => {
+    const [l] = await requeteLeverEnvoiAmbigu(tx, d.id, d.dossierId, DETAIL_LEVEE);
+    if (l === undefined) return 'plus_ambigu';
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_LEVEE_ENVOI, avant: 'ambigu', apres: 'annule', motif: `envoi ${l.id}` });
     return 'leve';
   });
 }
