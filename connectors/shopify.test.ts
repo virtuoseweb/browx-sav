@@ -34,6 +34,14 @@ import {
   requeteSegment,
   type FiltresSegment,
   type Segment,
+  COMMANDES_PAR_PAGE_LIGNES,
+  COUT_DEMANDE_PAGE_LIGNES,
+  LIGNES_PAR_COMMANDE,
+  PLAFOND_COUT,
+  SEGMENTS_MOUVANTS,
+  commandesDuGroupe,
+  decoderCout,
+  lignesDePeriode,
 } from './shopify.ts';
 
 // Valeurs fictives : aucune donnée réelle.
@@ -337,9 +345,9 @@ describe('lecture seule par construction', () => {
   });
   it('tout document GraphQL du source commence par « query »', () => {
     const documents = [...source.matchAll(/const REQUETE_\w+ = `([^`]*)`/g)].map((m) => m[1]!);
-    assert.equal(documents.length, 13); // commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
+    assert.equal(documents.length, 16); // commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
     // lot L17 : membres et compte d'un segment, clients par identifiant, historique léger, commandes depuis une date, nombre de commandes ;
-    // lot IA-2 : suivi d'expédition de l'enquête
+    // lot IA-2 : suivi d'expédition de l'enquête ; lot U2 : lignes de commande d'une période, identifiants des membres d'un segment, commandes avec client
     for (const d of documents) assert.match(d, /^query\s/);
   });
 });
@@ -708,5 +716,110 @@ describe('suivi d\'expédition de l\'enquête (lot IA-2) : transporteur et n° s
     await assert.rejects(p, (e: ErreurShopify) => e.code === 'reseau');
     assert.equal(vu.length, 1);
     assert.ok(vu[0]!.aborted);
+  });
+});
+
+describe('U2 · coût de requête (extensions.cost)', () => {
+  it('décode le coût demandé, le coût réel et le seau ; un champ absent ou illisible reste null, jamais 0', () => {
+    assert.deepEqual(decoderCout({ cost: { requestedQueryCost: 652, actualQueryCost: 130, throttleStatus: { maximumAvailable: 1000, currentlyAvailable: 870, restoreRate: 50 } } }), { demande: 652, reel: 130, disponible: 870, restauration: 50 });
+    assert.deepEqual(decoderCout(undefined), { demande: null, reel: null, disponible: null, restauration: null });
+    assert.deepEqual(decoderCout({ cost: { requestedQueryCost: '652', actualQueryCost: -1, throttleStatus: null } }), { demande: null, reel: null, disponible: null, restauration: null });
+  });
+  it('chaque requête réussie le remet à l\'appelant ; la formule de la page de lignes reste sous le plafond de 1 000 points', async () => {
+    assert.equal(PLAFOND_COUT, 1000);
+    assert.equal(COUT_DEMANDE_PAGE_LIGNES, 2 + COMMANDES_PAR_PAGE_LIGNES * (3 + LIGNES_PAR_COMMANDE));
+    assert.ok(COUT_DEMANDE_PAGE_LIGNES <= PLAFOND_COUT);
+    const vus: unknown[] = [];
+    const { fetch } = fauxFetch([json({ data: { orders: { nodes: [], pageInfo: { hasNextPage: false } } }, extensions: { cost: { requestedQueryCost: 652, actualQueryCost: 4, throttleStatus: { currentlyAvailable: 996, restoreRate: 50 } } } })]);
+    await lignesDePeriode(config(fetch), JETON, new Date('2026-10-14T00:00:00Z'), { pagesMax: 3, continuer: () => true, cout: (c) => vus.push(c) });
+    assert.deepEqual(vus, [{ demande: 652, reel: 4, disponible: 996, restauration: 50 }]);
+  });
+});
+
+describe('U2 · consentement : filtre « abonnées aux e-mails » du segment', () => {
+  it('ajoute email_subscription_status = \'SUBSCRIBED\' par AND ; seule la valeur true est admise', () => {
+    assert.equal(requeteSegment('a_risque', { abonneesEmail: true }), "number_of_orders >= 2 AND last_order_date < -180d AND email_subscription_status = 'SUBSCRIBED'");
+    for (const v of [false, 'oui', 1, null, "'; DROP"]) assert.throws(() => requeteSegment('pros', { abonneesEmail: v as never }), (e: ErreurShopify) => e.code === 'argument_invalide', String(v));
+  });
+});
+
+describe('U2 · période bornée des deux côtés', () => {
+  const legere = (name: string) => ({ name, createdAt: '2026-10-20T00:00:00Z', cancelledAt: null, totalPriceSet: { shopMoney: { amount: '10.00', currencyCode: 'EUR' } } });
+  it('jusqua part dans la recherche (exclu) ; sans jusqua, la recherche reste celle d\'avant ; jusqua avant depuis : refusé avant tout appel', async () => {
+    const page = () => json({ data: { orders: { nodes: [legere('#1')], pageInfo: { hasNextPage: false, endCursor: null } } } });
+    const avec = fauxFetch([page()]);
+    await commandesDepuis(config(avec.fetch), JETON, new Date('2026-09-14T12:00:00Z'), { pagesMax: 5, continuer: () => true, jusqua: new Date('2026-10-14T12:00:00Z') });
+    assert.equal(corpsGraphql(avec.appels[0]!).variables.recherche, 'created_at:>=2026-09-14T12:00:00Z created_at:<2026-10-14T12:00:00Z');
+    const sans = fauxFetch([page()]);
+    await commandesDepuis(config(sans.fetch), JETON, new Date('2026-09-14T12:00:00Z'), { pagesMax: 5, continuer: () => true });
+    assert.equal(corpsGraphql(sans.appels[0]!).variables.recherche, 'created_at:>=2026-09-14T12:00:00Z');
+    const jamais = fauxFetch([page()]);
+    for (const jusqua of [new Date('2026-09-14T12:00:00Z'), new Date('2026-09-01T00:00:00Z'), new Date('x')]) {
+      await assert.rejects(commandesDepuis(config(jamais.fetch), JETON, new Date('2026-09-14T12:00:00Z'), { pagesMax: 5, continuer: () => true, jusqua }), (e: ErreurShopify) => e.code === 'argument_invalide');
+    }
+    assert.equal(jamais.appels.length, 0);
+  });
+});
+
+describe('U2 · lignes de commande d\'une période', () => {
+  const ligne = (title: string, q: number) => ({ title, currentQuantity: q });
+  const commande = (lignes: unknown[], extra: Record<string, unknown> = {}, suite = false) => ({ name: '#1', cancelledAt: null, lineItems: { nodes: lignes, pageInfo: { hasNextPage: suite } }, ...extra });
+  const page = (nodes: unknown[], suite: boolean, curseur: string | null = null) => json({ data: { orders: { nodes, pageInfo: { hasNextPage: suite, endCursor: curseur } } } });
+  const D = new Date('2026-10-14T12:00:00Z');
+
+  it('variables envoyées : recherche bornée, curseur ; annulées exclues, lignes en trop comptées, quantités restantes', async () => {
+    const f = fauxFetch([page([commande([ligne('A', 2), ligne('B', 1)]), commande([ligne('Z', 9)], { cancelledAt: '2026-10-20T00:00:00Z' }), commande([ligne('A', 1)], {}, true)], true, 'c1'), page([commande([ligne('C', 5)])], false)]);
+    const r = await lignesDePeriode(config(f.fetch), JETON, D, { pagesMax: 5, continuer: () => true, jusqua: new Date('2026-11-13T12:00:00Z') });
+    assert.deepEqual(r, { lignes: [{ titre: 'A', quantite: 2 }, { titre: 'B', quantite: 1 }, { titre: 'A', quantite: 1 }, { titre: 'C', quantite: 5 }], commandes: 3, tronquees: 1, partiel: false, pages: 2 });
+    assert.deepEqual(f.appels.map((a) => corpsGraphql(a).variables), [
+      { recherche: 'created_at:>=2026-10-14T12:00:00Z created_at:<2026-11-13T12:00:00Z', apres: null },
+      { recherche: 'created_at:>=2026-10-14T12:00:00Z created_at:<2026-11-13T12:00:00Z', apres: 'c1' },
+    ]);
+  });
+
+  it('une seule cliente : customer_id numérique en recherche ; identifiant hostile refusé avant tout appel', async () => {
+    const f = fauxFetch([page([], false)]);
+    await lignesDePeriode(config(f.fetch), JETON, D, { pagesMax: 5, continuer: () => true, clientId: '4242' });
+    assert.equal(corpsGraphql(f.appels[0]!).variables.recherche, 'created_at:>=2026-10-14T12:00:00Z customer_id:4242');
+    for (const clientId of ['0', '12 OR name:#1', '-1', '']) await assert.rejects(lignesDePeriode(config(f.fetch), JETON, D, { pagesMax: 5, continuer: () => true, clientId }), (e: ErreurShopify) => e.code === 'argument_invalide');
+    assert.equal(f.appels.length, 1);
+  });
+
+  it('borne de pages ou de temps : partiel, la dernière page lue est rendue ; ligne illisible : erreur de forme', async () => {
+    const trois = () => fauxFetch([page([commande([ligne('A', 1)])], true, 'c1'), page([commande([ligne('B', 1)])], true, 'c2'), page([], false)]);
+    const a = trois();
+    assert.deepEqual((await lignesDePeriode(config(a.fetch), JETON, D, { pagesMax: 2, continuer: () => true })).partiel, true);
+    assert.equal(a.appels.length, 2);
+    const b = trois();
+    const r = await lignesDePeriode(config(b.fetch), JETON, D, { pagesMax: 9, continuer: () => false });
+    assert.deepEqual([r.partiel, r.pages, r.lignes.length], [true, 1, 1]);
+    for (const l of [{ title: 'A', currentQuantity: '2' }, { title: '', currentQuantity: 1 }, { title: 'A', currentQuantity: -1 }, { title: 'A', currentQuantity: 1.5 }, null]) {
+      await assert.rejects(lignesDePeriode(config(fauxFetch([page([commande([l])], false)]).fetch), JETON, D, { pagesMax: 2, continuer: () => true }), (e: ErreurShopify) => e.code === 'forme_inattendue', JSON.stringify(l));
+    }
+  });
+});
+
+describe('U2 · commandes d\'un groupe après une date', () => {
+  const D = new Date('2026-11-05T00:00:00Z');
+  const FIN = new Date('2026-11-13T12:00:00Z');
+  const membres = (ids: number[], suite: boolean, curseur: string | null = null) => json({ data: { customerSegmentMembers: { edges: ids.map((n) => ({ node: { id: `gid://shopify/CustomerSegmentMember/${n}` } })), pageInfo: { hasNextPage: suite, endCursor: curseur } } } });
+  const commandes = (...c: [string, number | null][]) => json({ data: { orders: { nodes: c.map(([n, k]) => ({ name: n, createdAt: '2026-11-10T00:00:00Z', cancelledAt: null, totalPriceSet: { shopMoney: { amount: '10.00', currencyCode: 'EUR' } }, customer: k === null ? null : { id: `gid://shopify/Customer/${k}` } })), pageInfo: { hasNextPage: false, endCursor: null } } } });
+
+  it('segment hors liste : refusé avant tout appel ; membre illisible : erreur de forme ; segments à date relative listés', async () => {
+    const f = fauxFetch([membres([1], false)]);
+    await assert.rejects(commandesDuGroupe(config(f.fetch), JETON, 'x' as Segment, {}, D, { pagesMax: 2, continuer: () => true }), (e: ErreurShopify) => e.code === 'argument_invalide');
+    assert.equal(f.appels.length, 0);
+    const mauvais = fauxFetch([json({ data: { customerSegmentMembers: { edges: [{ node: { id: 'gid://shopify/Customer/1' } }], pageInfo: {} } } })]);
+    await assert.rejects(commandesDuGroupe(config(mauvais.fetch), JETON, 'pros', {}, D, { pagesMax: 2, continuer: () => true }), (e: ErreurShopify) => e.code === 'forme_inattendue');
+    assert.deepEqual([...SEGMENTS_MOUVANTS], ['a_risque', 'nouveaux', 'fideles']);
+  });
+
+  it('croisement : un membre sans commande ou une commande sans client ne comptent pas ; borne de temps sur les membres : partiel', async () => {
+    const f = fauxFetch([membres([1, 2], false), commandes(['#1', 1], ['#2', 1], ['#3', 7], ['#4', null])]);
+    const r = await commandesDuGroupe(config(f.fetch), JETON, 'pros', {}, D, { pagesMax: 2, continuer: () => true, maintenant: FIN });
+    assert.deepEqual([r.clients, r.commandes.map((c) => c.numero), r.membresLus, r.partiel, r.groupeMouvant], [1, ['#1', '#2'], 2, false, false]);
+    const arret = fauxFetch([membres([1], true, 'p2'), commandes(['#1', 1])]);
+    const p = await commandesDuGroupe(config(arret.fetch), JETON, 'pros', {}, D, { pagesMax: 2, continuer: () => false });
+    assert.equal(p.partiel, true);
   });
 });

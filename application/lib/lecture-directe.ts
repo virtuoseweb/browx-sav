@@ -10,14 +10,18 @@
 import { ErreurGmail, echangerJeton, getThread } from '../../connectors/gmail.ts';
 import type { FilGmail } from '../../connectors/gmail.ts';
 import {
-  ErreurAuthShopify, ErreurShopify, NUMEROS_MAX, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes, compterSegment,
-  ficheDeCommande, historiqueClient, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
+  ErreurAuthShopify, ErreurShopify, NUMEROS_MAX, PLAFOND_COUT, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, commandesDuGroupe, compterCommandes,
+  compterSegment, ficheDeCommande, historiqueClient, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
 import type {
-  ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, DemandeSegment, FicheCommandeShopify, Segment,
+  ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, Segment,
 } from '../../connectors/shopify.ts';
-import { enCentimes, panierMoyen, ventes } from './business.ts';
-import type { Ventes } from './business.ts';
+import { comparerVentes, enCentimes, evolutionProduits, panierMoyen, produitsVendus, ventes } from './business.ts';
+import type { ComparaisonVentes, EvolutionProduit, ProduitVendu, Ventes } from './business.ts';
+import { and, asc, eq, gte, inArray } from 'drizzle-orm';
+import type { Db } from '../../store/db.ts';
+import { etatsFuturlog, observationsColis } from '../../store/schema.ts';
+import type { ExpeditionGardee } from '../../store/schema.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import { numeroDeRecherche } from '../../store/vue-client.ts';
 
@@ -459,4 +463,169 @@ export async function lireNombreCommandes(env: Env, o: Options = {}): Promise<Le
   const config = configShopify(env, o.fetch);
   if (config === null) return nonConfigure;
   return borner(() => avecJetonShopify(config, o, (jeton) => compterCommandes(config, jeton)), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// ---------- lectures ajoutées pour les écrans de l'équipe (lot U2) : en direct, rien n'est écrit en base ----------
+// Chacune est bornée (délai, pages) et dit « partiel » quand une borne est atteinte, « indisponible » en cas d'échec : jamais une valeur
+// inventée ni une somme partielle donnée pour complète.
+
+const JOUR_MS = 86_400_000;
+const horsListe = (quoi: string): ErreurShopify => new ErreurShopify(0, `Shopify : ${quoi} invalide`, 'argument_invalide');
+
+export interface VentesComparees {
+  courante: VentesPeriode; // [maintenant − 30 j, maintenant[
+  precedente: VentesPeriode; // [maintenant − 60 j, maintenant − 30 j[ : les deux périodes ne se recouvrent pas
+  comparaison: ComparaisonVentes | null; // null : une période partielle, deux devises ou un total illisible
+}
+
+// Ventes des 30 derniers jours et des 30 jours d'avant, bornées des deux côtés. Budget de temps commun aux deux lectures.
+export async function lireVentesComparees(env: Env, maintenant: Date, o: Options & { budgetMs?: number } = {}): Promise<Lecture<VentesComparees>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  const echeance = Date.now() + (o.budgetMs ?? BUDGET_VENTES_MS);
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const fin = maintenant.getTime();
+    const lire = async (depuis: number, jusqua: number): Promise<VentesPeriode> => {
+      const r = await commandesDepuis(config, jeton, new Date(depuis), { pagesMax: PAGES_VENTES_MAX, continuer: () => Date.now() < echeance, jusqua: new Date(jusqua) });
+      return { ...ventes(r.commandes), jours: JOURS_VENTES, partiel: r.partiel };
+    };
+    const courante = await lire(fin - JOURS_VENTES * JOUR_MS, fin);
+    const precedente = await lire(fin - 2 * JOURS_VENTES * JOUR_MS, fin - JOURS_VENTES * JOUR_MS);
+    return { courante, precedente, comparaison: comparerVentes(courante, precedente) };
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+export const PRODUITS_AFFICHES = 10;
+export interface ProduitsPeriode { produits: ProduitVendu[]; commandes: number; tronquees: number; partiel: boolean }
+export interface CoutLecture { plafond: number; demandeMax: number | null; reelMax: number | null; disponibleMin: number | null; requetes: number }
+export interface ProduitsComparees {
+  courante: ProduitsPeriode;
+  precedente: ProduitsPeriode;
+  evolution: { monte: EvolutionProduit[]; baisse: EvolutionProduit[] } | null; // null : une période partielle, rien n'est comparé
+  cout: CoutLecture; // mesuré sur extensions.cost de chaque requête
+}
+
+// Produits les plus vendus des 30 derniers jours et ce qui monte ou baisse contre les 30 jours d'avant (lignes de commande).
+// `tronquees` : commandes de plus de LIGNES_PAR_COMMANDE lignes, dont les lignes en trop ne sont pas lues (le classement est alors un plancher).
+export async function lireProduitsComparees(env: Env, maintenant: Date, o: Options & { budgetMs?: number } = {}): Promise<Lecture<ProduitsComparees>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  const echeance = Date.now() + (o.budgetMs ?? BUDGET_VENTES_MS);
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const cout: CoutLecture = { plafond: PLAFOND_COUT, demandeMax: null, reelMax: null, disponibleMin: null, requetes: 0 };
+    const mesurer = (c: CoutRequete): void => {
+      cout.requetes++;
+      const max = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
+      cout.demandeMax = max(cout.demandeMax, c.demande);
+      cout.reelMax = max(cout.reelMax, c.reel);
+      if (c.disponible !== null) cout.disponibleMin = cout.disponibleMin === null ? c.disponible : Math.min(cout.disponibleMin, c.disponible);
+    };
+    const fin = maintenant.getTime();
+    const lire = async (depuis: number, jusqua: number): Promise<{ brut: ProduitVendu[]; p: ProduitsPeriode }> => {
+      const r = await lignesDePeriode(config, jeton, new Date(depuis), { pagesMax: PAGES_VENTES_MAX, continuer: () => Date.now() < echeance, jusqua: new Date(jusqua), cout: mesurer });
+      const brut = produitsVendus(r.lignes);
+      return { brut, p: { produits: brut.slice(0, PRODUITS_AFFICHES), commandes: r.commandes, tronquees: r.tronquees, partiel: r.partiel } };
+    };
+    const c = await lire(fin - JOURS_VENTES * JOUR_MS, fin);
+    const p = await lire(fin - 2 * JOURS_VENTES * JOUR_MS, fin - JOURS_VENTES * JOUR_MS);
+    const comparable = !c.p.partiel && !p.p.partiel;
+    return { courante: c.p, precedente: p.p, evolution: comparable ? evolutionProduits(c.brut, p.brut) : null, cout };
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+export interface ConsentementSegment { total: number; abonnees: number; nonAbonnees: number }
+
+// Clientes d'un groupe qui acceptent les e-mails marketing : deux comptes exacts du même segment (total, puis abonnées). Un des deux en
+// échec : indisponible (jamais un compte seul présenté comme le tout) ; abonnées > total : réponse incohérente, erreur de forme.
+export async function lireConsentementSegment(env: Env, segment: Segment, filtres: FiltresSegment = {}, o: Options = {}): Promise<Lecture<ConsentementSegment>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const { abonneesEmail: _ignore, ...base } = filtres;
+    const [total, abonnees] = await Promise.all([compterSegment(config, jeton, segment, base), compterSegment(config, jeton, segment, { ...base, abonneesEmail: true })]);
+    if (abonnees > total) throw new ErreurShopify(200, 'Shopify : réponse illisible (forme inattendue)', 'forme_inattendue');
+    return { total, abonnees, nonAbonnees: total - abonnees };
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+export const JOURS_GROUPE_MAX = 365;
+export interface CommandesGroupe extends Ventes { clients: number; membresLus: number; partiel: boolean; groupeMouvant: boolean }
+
+// Commandes passées par un groupe de clientes depuis une date (effet d'une campagne), sans rien garder. Le groupe est lu tel qu'il est
+// aujourd'hui : `groupeMouvant` signale un segment à date relative (a_risque, nouveaux, fideles) dont les clientes qui ont commandé sont déjà
+// sorties, donc un résultat sous-estimé que l'écran doit dire. Date : dans les 365 derniers jours, avant maintenant.
+export async function lireCommandesDuGroupe(
+  env: Env, segment: Segment, filtres: FiltresSegment, depuis: Date, maintenant: Date, o: Options & { budgetMs?: number } = {},
+): Promise<Lecture<CommandesGroupe>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  const echeance = Date.now() + (o.budgetMs ?? BUDGET_VENTES_MS);
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const t = depuis.getTime();
+    if (Number.isNaN(t) || t >= maintenant.getTime() || t < maintenant.getTime() - JOURS_GROUPE_MAX * JOUR_MS) throw horsListe('date');
+    const r = await commandesDuGroupe(config, jeton, segment, filtres, depuis, { pagesMax: PAGES_VENTES_MAX, continuer: () => Date.now() < echeance, maintenant });
+    return { ...ventes(r.commandes), clients: r.clients, membresLus: r.membresLus, partiel: r.partiel, groupeMouvant: r.groupeMouvant };
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// ---------- colis immobiles, toute la boutique (base : observations_colis et etats_futurlog, lecture seule) ----------
+// Aucun nom ni adresse : des n° de commande, des états et des dates. États en route : 40 (expédié), 55 et 60 (suivi, immobilité du §3.1 de
+// docs/flux-ou-est-mon-colis.md). Jours calendaires, ce que l'écran annonce (« depuis 5 jours ») ; le routeur compte en jours ouvrés pour ses
+// décisions, ce décompte-ci n'en décide aucune. État 40 : depuis la date d'expédition la plus récente quand l'état Futurlog gardé la porte,
+// sinon depuis la première vue de l'état (borne basse : le décompte peut sous-estimer, jamais sur-estimer).
+// Une ligne d'observation que le passage ne revoit plus (commande sortie de la fenêtre de 60 jours) garde son dernier état pour toujours :
+// seules les lignes revues dans les FRAICHEUR_OBSERVATION_JOURS derniers jours comptent, sinon des colis livrés depuis longtemps
+// passeraient pour immobiles.
+
+export const ETATS_EN_ROUTE = [40, 55, 60] as const;
+export const SEUIL_IMMOBILE_JOURS = 5;
+export const FRAICHEUR_OBSERVATION_JOURS = 3;
+export const COLIS_LUS_MAX = 5_000;
+export const COMMANDES_LISTEES_MAX = 20;
+
+export interface ColisEnRoute { commande: string; etat: number; etatDepuis: Date; derniereVue: Date; expeditions: ExpeditionGardee[] | null }
+
+export function requeteColisEnRoute(db: Pick<Db, 'select'>, maintenant: Date) {
+  const frais = new Date(maintenant.getTime() - FRAICHEUR_OBSERVATION_JOURS * JOUR_MS);
+  return db.select({
+    commande: observationsColis.commande, etat: observationsColis.etat, etatDepuis: observationsColis.etatDepuis, derniereVue: observationsColis.derniereVue, expeditions: etatsFuturlog.expeditions,
+  }).from(observationsColis).leftJoin(etatsFuturlog, eq(etatsFuturlog.commande, observationsColis.commande))
+    .where(and(inArray(observationsColis.etat, [...ETATS_EN_ROUTE]), gte(observationsColis.derniereVue, frais)))
+    .orderBy(asc(observationsColis.etatDepuis), asc(observationsColis.commande)).limit(COLIS_LUS_MAX + 1);
+}
+
+export interface ColisImmobiles {
+  nombre: number; // colis en route immobiles depuis seuilJours ou plus
+  seuilJours: number;
+  enRoute: number; // colis en route revus récemment, immobiles ou non
+  joursMax: number | null; // le plus ancien
+  commandes: string[]; // les plus anciens d'abord, COMMANDES_LISTEES_MAX au plus
+  derniereObservation: Date | null; // dernière vue du passage parmi les lignes lues : fraîcheur de la mesure
+  partiel: boolean; // plus de COLIS_LUS_MAX lignes : les plus anciennes seulement
+}
+
+const jourCalendaire = (d: Date, maintenant: Date): number => Math.max(0, Math.floor((maintenant.getTime() - d.getTime()) / JOUR_MS));
+
+export function colisImmobiles(lignes: ColisEnRoute[], maintenant: Date, seuilJours = SEUIL_IMMOBILE_JOURS): ColisImmobiles {
+  const partiel = lignes.length > COLIS_LUS_MAX;
+  const lues = partiel ? lignes.slice(0, COLIS_LUS_MAX) : lignes;
+  const ages = lues.map((l) => {
+    let depuis = l.etatDepuis;
+    if (l.etat === 40 && l.expeditions !== null) {
+      const dates = l.expeditions.flatMap((e) => e.colis.map((c) => (c.dateExpedition === null ? NaN : Date.parse(c.dateExpedition)))).filter((t) => !Number.isNaN(t));
+      if (dates.length > 0) depuis = new Date(Math.max(...dates));
+    }
+    return { commande: l.commande, jours: jourCalendaire(depuis, maintenant) };
+  });
+  const immobiles = ages.filter((a) => a.jours >= seuilJours).sort((a, b) => b.jours - a.jours || a.commande.localeCompare(b.commande));
+  return {
+    nombre: immobiles.length, seuilJours, enRoute: lues.length, joursMax: immobiles[0]?.jours ?? null,
+    commandes: immobiles.slice(0, COMMANDES_LISTEES_MAX).map((a) => a.commande),
+    derniereObservation: lues.length === 0 ? null : new Date(Math.max(...lues.map((l) => l.derniereVue.getTime()))), partiel,
+  };
+}
+
+// Lecture bornée comme les autres : un échec de base devient « indisponible » (erreur, code null), jamais un zéro.
+export async function lireColisImmobiles(db: Pick<Db, 'select'>, maintenant: Date, o: Options & { seuilJours?: number } = {}): Promise<Lecture<ColisImmobiles>> {
+  return borner(async () => colisImmobiles(await requeteColisEnRoute(db, maintenant), maintenant, o.seuilJours), o.delaiMs ?? DELAI_LECTURE_MS);
 }

@@ -73,6 +73,18 @@ function urlBoutique(config: ConfigShopify, chemin: string): string {
 export interface LectureBornee {
   essais?: number;
   signal?: AbortSignal;
+  cout?: (c: CoutRequete) => void; // reçoit le coût de chaque requête réussie (extensions.cost), pour le mesurer contre le plafond
+}
+
+// Coût d'une requête GraphQL (extensions.cost de la réponse) : points demandés, points réellement consommés, seau restant. Un champ
+// absent ou illisible reste null, jamais 0. Plafond Shopify : 1 000 points demandés par requête (au-delà : MAX_COST_EXCEEDED).
+export const PLAFOND_COUT = 1000;
+export interface CoutRequete { demande: number | null; reel: number | null; disponible: number | null; restauration: number | null }
+const nombreFini = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+export function decoderCout(extensions: unknown): CoutRequete {
+  const c = estObjet(extensions) && estObjet(extensions.cost) ? extensions.cost : {};
+  const t = estObjet(c.throttleStatus) ? c.throttleStatus : {};
+  return { demande: nombreFini(c.requestedQueryCost), reel: nombreFini(c.actualQueryCost), disponible: nombreFini(t.currentlyAvailable), restauration: nombreFini(t.restoreRate) };
 }
 const reessaisMax = (o: LectureBornee): number => (o.essais === undefined ? reessaisShopify.max : Math.max(0, o.essais - 1));
 
@@ -173,6 +185,7 @@ async function graphql(config: ConfigShopify, jeton: string, requete: string, va
       throw new classe(statut, `Shopify : requête refusée (${code})`, code);
     }
     if (!estObjet(corps.data)) throw forme(statut);
+    o.cout?.(decoderCout(corps.extensions));
     return corps.data;
   }
 }
@@ -579,6 +592,7 @@ export interface FiltresSegment {
   commandesMin?: number; // entier de 1 à 100 000
   depenseMin?: number; // entier de 1 à 10 000 000
   derniere?: PeriodeDerniere;
+  abonneesEmail?: true; // seulement les clientes abonnées aux e-mails marketing (email_subscription_status = 'SUBSCRIBED', valeur documentée)
 }
 export const BORNES_FILTRES = { commandesMin: [1, 100_000], depenseMin: [1, 10_000_000] } as const;
 
@@ -603,6 +617,9 @@ export function requeteSegment(segment: Segment, filtres: FiltresSegment = {}): 
     } else if (cle === 'derniere') {
       if (typeof v !== 'string' || !Object.hasOwn(PERIODES_DERNIERE, v)) throw invalide('période');
       conditions.push(PERIODES_DERNIERE[v as PeriodeDerniere]);
+    } else if (cle === 'abonneesEmail') {
+      if (v !== true) throw invalide('filtre');
+      conditions.push("email_subscription_status = 'SUBSCRIBED'");
     } else {
       throw invalide('filtre');
     }
@@ -764,6 +781,16 @@ export async function historiqueClient(config: ConfigShopify, jeton: string, id:
   };
 }
 
+// Période créée depuis `depuis` (inclus) et, si donnée, avant `jusqua` (exclu) : deux périodes qui se suivent ne se recouvrent jamais.
+// Dates ISO à la seconde, jamais un texte libre.
+function rechercheDepuis(depuis: Date, jusqua?: Date): string {
+  if (Number.isNaN(depuis.getTime()) || (jusqua !== undefined && (Number.isNaN(jusqua.getTime()) || jusqua.getTime() <= depuis.getTime()))) {
+    throw new ErreurShopify(0, 'Shopify : date invalide', 'argument_invalide');
+  }
+  const iso = (d: Date): string => `${d.toISOString().slice(0, 19)}Z`;
+  return jusqua === undefined ? `created_at:>=${iso(depuis)}` : `created_at:>=${iso(depuis)} created_at:<${iso(jusqua)}`;
+}
+
 const REQUETE_COMMANDES_DEPUIS = `query CommandesDepuis($recherche: String!, $apres: String) {
   orders(first: ${COMMANDES_LEGERES_MAX}, after: $apres, query: $recherche, sortKey: CREATED_AT) {
     nodes { ...ChampsLegers }
@@ -774,10 +801,9 @@ const REQUETE_COMMANDES_DEPUIS = `query CommandesDepuis($recherche: String!, $ap
 // Commandes créées depuis une date, page par page. `continuer` est consulté avant chaque page suivante (borne de temps de l'appelant) ;
 // au-delà de pagesMax ou quand il répond non, la lecture s'arrête et se dit partielle (jamais une somme donnée pour complète).
 export async function commandesDepuis(
-  config: ConfigShopify, jeton: string, depuis: Date, o: { pagesMax: number; continuer: () => boolean },
+  config: ConfigShopify, jeton: string, depuis: Date, o: { pagesMax: number; continuer: () => boolean; jusqua?: Date },
 ): Promise<{ commandes: CommandeLegere[]; partiel: boolean }> {
-  if (Number.isNaN(depuis.getTime())) throw new ErreurShopify(0, 'Shopify : date invalide', 'argument_invalide');
-  const recherche = `created_at:>=${depuis.toISOString().slice(0, 19)}Z`;
+  const recherche = rechercheDepuis(depuis, o.jusqua);
   const commandes: CommandeLegere[] = [];
   let apres: string | null = null;
   for (let page = 0; ; page++) {
@@ -801,4 +827,157 @@ export async function compterCommandes(config: ConfigShopify, jeton: string): Pr
   const c = estObjet(data.ordersCount) ? data.ordersCount : null;
   if (c === null) throw forme();
   return { nombre: decoderTotal(c.count), exact: c.precision === 'EXACT' };
+}
+
+// ---------- lignes de commande d'une période (écran Mes chiffres, lot U2) ----------
+// Lecture « query » seule, portée read_orders. Seuls le nom du produit, son identifiant et la quantité sont demandés : ni adresse e-mail,
+// ni client, ni adresse. Noms de champs de la documentation Admin GraphQL (Order.lineItems, LineItem.title, .currentQuantity), pas encore
+// vérifiés par un appel réel. Le produit est identifié par son titre : un champ objet (product { id }) coûte un point par ligne et ferait
+// passer une page de 50 commandes au-dessus du plafond. Coût demandé d'une page (règle Shopify : un objet 1, une connexion 2 + first × nœud)
+// = 2 + COMMANDES_PAR_PAGE_LIGNES × (1 + 2 + LIGNES_PAR_COMMANDE), sous le plafond de 1 000 points ; le coût réel est lu dans
+// extensions.cost (LectureBornee.cout).
+
+export const COMMANDES_PAR_PAGE_LIGNES = 50;
+export const LIGNES_PAR_COMMANDE = 10;
+export const COUT_DEMANDE_PAGE_LIGNES = 2 + COMMANDES_PAR_PAGE_LIGNES * (3 + LIGNES_PAR_COMMANDE);
+if (COUT_DEMANDE_PAGE_LIGNES > PLAFOND_COUT) throw new Error('lignes de commande : coût demandé au-dessus du plafond');
+
+export interface LigneVendue {
+  titre: string; // titre du produit (sans la variante)
+  quantite: number; // currentQuantity : unités restantes après modification de la commande
+}
+
+const REQUETE_LIGNES_PERIODE = `query LignesDePeriode($recherche: String!, $apres: String) {
+  orders(first: ${COMMANDES_PAR_PAGE_LIGNES}, after: $apres, query: $recherche, sortKey: CREATED_AT) {
+    nodes { name cancelledAt lineItems(first: ${LIGNES_PAR_COMMANDE}) { nodes { title currentQuantity } pageInfo { hasNextPage } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export interface LignesPeriode {
+  lignes: LigneVendue[]; // commandes annulées exclues
+  commandes: number; // non annulées
+  tronquees: number; // commandes de plus de LIGNES_PAR_COMMANDE lignes : leurs lignes en trop ne sont pas lues
+  partiel: boolean; // borne de pages ou de temps atteinte
+  pages: number;
+}
+
+// Lignes des commandes d'une période [depuis, jusqua[, éventuellement d'une seule cliente (identifiant numérique, filtre customer_id).
+export async function lignesDePeriode(
+  config: ConfigShopify, jeton: string, depuis: Date, o: { pagesMax: number; continuer: () => boolean; jusqua?: Date; clientId?: string; cout?: (c: CoutRequete) => void },
+): Promise<LignesPeriode> {
+  let recherche = rechercheDepuis(depuis, o.jusqua);
+  if (o.clientId !== undefined) {
+    if (!/^[1-9]\d{0,19}$/.test(o.clientId)) throw new ErreurShopify(0, 'Shopify : identifiant client invalide', 'argument_invalide');
+    recherche += ` customer_id:${o.clientId}`;
+  }
+  const lignes: LigneVendue[] = [];
+  let commandes = 0;
+  let tronquees = 0;
+  let apres: string | null = null;
+  for (let page = 0; ; page++) {
+    const data = await graphql(config, jeton, REQUETE_LIGNES_PERIODE, { recherche, apres }, { cout: o.cout });
+    for (const c of noeuds(data.orders)) {
+      if (!estObjet(c) || !estObjet(c.lineItems)) throw forme();
+      if (texte(c.cancelledAt) !== null) continue;
+      commandes++;
+      if (estObjet(c.lineItems.pageInfo) && c.lineItems.pageInfo.hasNextPage === true) tronquees++;
+      for (const l of noeuds(c.lineItems)) {
+        const titre = estObjet(l) ? texte(l.title) : null;
+        const q = estObjet(l) ? l.currentQuantity : null;
+        if (!estObjet(l) || titre === null || typeof q !== 'number' || !Number.isSafeInteger(q) || q < 0) throw forme();
+        lignes.push({ titre, quantite: q });
+      }
+    }
+    const { suite, curseur } = infoPage(data.orders);
+    if (!suite) return { lignes, commandes, tronquees, partiel: false, pages: page + 1 };
+    if (curseur === null) throw forme();
+    if (page + 1 >= o.pagesMax || !o.continuer()) return { lignes, commandes, tronquees, partiel: true, pages: page + 1 };
+    apres = curseur;
+  }
+}
+
+// ---------- commandes d'un groupe après une date (écran E-mails clientes, lot U2) ----------
+// Mesurer l'effet d'une campagne sans rien garder : les membres du groupe (segment, identifiants seuls) croisés avec les commandes créées
+// depuis la date. Attention : le groupe est lu tel qu'il est AUJOURD'HUI. Un segment défini par une date relative (a_risque, nouveaux)
+// perd les clientes qui ont commandé : voir SEGMENTS_MOUVANTS.
+
+export const SEGMENTS_MOUVANTS: readonly Segment[] = ['a_risque', 'nouveaux', 'fideles'];
+export const MEMBRES_PAR_PAGE = 250;
+export const PAGES_MEMBRES_MAX = 8; // 2 000 membres au plus
+export const COMMANDES_PAR_PAGE_GROUPE = 100;
+
+const REQUETE_MEMBRES_IDS = `query IdsDuSegment($requete: String!, $apres: String) {
+  customerSegmentMembers(first: ${MEMBRES_PAR_PAGE}, after: $apres, query: $requete) {
+    edges { node { id } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+const REQUETE_COMMANDES_CLIENTS = `query CommandesAvecClient($recherche: String!, $apres: String) {
+  orders(first: ${COMMANDES_PAR_PAGE_GROUPE}, after: $apres, query: $recherche, sortKey: CREATED_AT) {
+    nodes { ...ChampsLegers customer { id } }
+    pageInfo { hasNextPage endCursor }
+  }
+}${CHAMPS_LEGERS}`;
+
+export interface CommandesDuGroupe {
+  commandes: CommandeLegere[]; // commandes depuis la date, passées par des membres du groupe
+  clients: number; // membres distincts qui ont commandé
+  membresLus: number;
+  partiel: boolean; // membres ou commandes non lus en entier : le résultat est un plancher
+  groupeMouvant: boolean;
+}
+
+export async function commandesDuGroupe(
+  config: ConfigShopify, jeton: string, segment: Segment, filtres: FiltresSegment, depuis: Date,
+  o: { pagesMax: number; continuer: () => boolean; maintenant?: Date },
+): Promise<CommandesDuGroupe> {
+  const requete = requeteSegment(segment, filtres);
+  const recherche = rechercheDepuis(depuis, o.maintenant);
+  const membres = new Set<string>();
+  let partiel = false;
+  let apres: string | null = null;
+  for (let page = 0; ; page++) {
+    const data = await graphql(config, jeton, REQUETE_MEMBRES_IDS, { requete, apres });
+    const c = estObjet(data.customerSegmentMembers) ? data.customerSegmentMembers : null;
+    if (c === null || !Array.isArray(c.edges)) throw forme();
+    for (const e of c.edges) {
+      const brut = estObjet(e) && estObjet(e.node) ? e.node.id : null;
+      const m = typeof brut === 'string' ? /^gid:\/\/shopify\/CustomerSegmentMember\/(\d{1,20})$/.exec(brut) : null;
+      if (m === null) throw forme();
+      membres.add(m[1]!);
+    }
+    const { suite, curseur } = infoPage(c);
+    if (!suite) break;
+    if (curseur === null) throw forme();
+    if (page + 1 >= PAGES_MEMBRES_MAX || !o.continuer()) {
+      partiel = true;
+      break;
+    }
+    apres = curseur;
+  }
+  const commandes: CommandeLegere[] = [];
+  const clients = new Set<string>();
+  apres = null;
+  if (membres.size > 0) {
+    for (let page = 0; ; page++) {
+      const data = await graphql(config, jeton, REQUETE_COMMANDES_CLIENTS, { recherche, apres });
+      for (const n of noeuds(data.orders)) {
+        const id = estObjet(n) && estObjet(n.customer) ? idClient(n.customer.id) : null;
+        if (id === null || !membres.has(id)) continue;
+        clients.add(id);
+        commandes.push(decoderCommandeLegere(n));
+      }
+      const { suite, curseur } = infoPage(data.orders);
+      if (!suite) break;
+      if (curseur === null) throw forme();
+      if (page + 1 >= o.pagesMax || !o.continuer()) {
+        partiel = true;
+        break;
+      }
+      apres = curseur;
+    }
+  }
+  return { commandes, clients: clients.size, membresLus: membres.size, partiel, groupeMouvant: SEGMENTS_MOUVANTS.includes(segment) };
 }

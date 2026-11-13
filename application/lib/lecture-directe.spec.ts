@@ -6,9 +6,17 @@ import { reessais } from '../../connectors/gmail.ts';
 import { reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import {
-  FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, lireActiviteClient, lireClientShopify, lireClientsShopify, lireCommandeShopify, lireComptesSegments, lireFicheClient, lireFilBrut,
-  lireFils, lireNomsClients, lireSegment, lireVentes, rechercherClientsShopify, viderJetons,
+  FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, colisImmobiles, lireActiviteClient, lireClientShopify, lireClientsShopify, lireColisImmobiles, lireCommandeShopify, lireCommandesDuGroupe,
+  lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNomsClients, lireProduitsComparees, lireSegment, lireVentes, lireVentesComparees,
+  rechercherClientsShopify, requeteColisEnRoute, viderJetons,
 } from './lecture-directe.ts';
+import type { ColisEnRoute } from './lecture-directe.ts';
+import { COUT_DEMANDE_PAGE_LIGNES } from '../../connectors/shopify.ts';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import * as schemaBase from '../../store/schema.ts';
+import { ouvrir } from '../../store/db.ts';
+import type { Base } from '../../store/db.ts';
+import { after, before } from 'node:test';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
@@ -549,5 +557,343 @@ describe('CRM business : segments, compteurs, fiche enrichie, ventes', () => {
     assert.equal(p.valeur.partiel, true);
     assert.ok(p.valeur.commandes >= 1 && p.valeur.commandes <= 4, String(p.valeur.commandes));
     assert.ok(Date.now() - debut < 1_000);
+  });
+});
+
+// ============ lot U2 : lectures ajoutées pour les écrans de l'équipe ============
+
+// ---- faux Shopify du lot U2 : coût demandé calculé comme Shopify, plafond de 1 000 points (copie de scratchpad/u2/faux-shopify.ts) ----
+// Faux Shopify du lot U2 (copie étendue des stubs l7b et l17) : aucune connexion, données synthétiques. Ajout : le coût demandé de chaque
+// requête est calculé comme Shopify le fait (scalaire 0, objet 1, connexion 2 + first × nœud ; nodes, edges, node, pageInfo traversés sans
+// coût propre), renvoyé dans extensions.cost, et une requête au-dessus de 1 000 points est refusée en HTTP 200 avec le code MAX_COST_EXCEEDED.
+// Le coût réel (actualQueryCost) est pris égal au coût demandé : Shopify rend le coût réel plus bas, à sonder sur la vraie boutique.
+interface Noeud { nom: string; first: number | string | null; enfants: Noeud[] | null; spread: string | null; enLigne: boolean }
+
+function lire(jetons: string[]): { fragments: Map<string, Noeud[]>; racine: Noeud[] } {
+  let i = 0;
+  const fragments = new Map<string, Noeud[]>();
+  const saut = (ouvre: string, ferme: string): string[] => {
+    const prises: string[] = [];
+    let n = 0;
+    do {
+      const t = jetons[i++]!;
+      if (t === ouvre) n++;
+      else if (t === ferme) n--;
+      prises.push(t);
+    } while (n > 0);
+    return prises;
+  };
+  const selection = (): Noeud[] => {
+    i++; // {
+    const r: Noeud[] = [];
+    while (jetons[i] !== '}') {
+      if (jetons[i] === '...') {
+        i++;
+        if (jetons[i] === 'on') { i += 2; r.push({ nom: '', first: null, enfants: selection(), spread: null, enLigne: true }); } else r.push({ nom: '', first: null, enfants: null, spread: jetons[i++]!, enLigne: false });
+        continue;
+      }
+      const nom = jetons[i++]!;
+      let first: number | string | null = null;
+      if (jetons[i] === '(') {
+        const args = saut('(', ')');
+        const k = args.indexOf('first');
+        if (k >= 0) first = /^\d+$/.test(args[k + 2]!) ? Number(args[k + 2]) : args[k + 3]!;
+      }
+      r.push({ nom, first, enfants: jetons[i] === '{' ? selection() : null, spread: null, enLigne: false });
+    }
+    i++; // }
+    return r;
+  };
+  let racine: Noeud[] = [];
+  while (i < jetons.length) {
+    const t = jetons[i++]!;
+    if (t === 'fragment') { const nom = jetons[i++]!; i += 2; fragments.set(nom, selection()); } else if (t === 'query') {
+      while (jetons[i] !== '{') { if (jetons[i] === '(') saut('(', ')'); else i++; }
+      racine = selection();
+    }
+  }
+  return { fragments, racine };
+}
+
+function coutDemande(query: string, variables: Record<string, unknown>): number {
+  const { fragments, racine } = lire(query.match(/\.\.\.|\$?[A-Za-z_]\w*|\d+|[^\s]/g) ?? []);
+  const LIBRES = new Set(['nodes', 'edges', 'node', 'pageInfo']);
+  const somme = (ns: Noeud[]): number => ns.reduce((t, n) => t + cout(n), 0);
+  const cout = (n: Noeud): number => {
+    if (n.spread !== null) return somme(fragments.get(n.spread) ?? []);
+    if (n.enfants === null) return 0;
+    if (n.enLigne || LIBRES.has(n.nom)) return somme(n.enfants);
+    if (n.first !== null) {
+      const taille = typeof n.first === 'number' ? n.first : Number(variables[n.first.slice(1)]);
+      const noeuds = n.enfants.filter((e) => e.nom === 'nodes' || e.nom === 'edges');
+      return 2 + taille * noeuds.reduce((t, e) => t + (e.nom === 'edges' ? (e.enfants ?? []).filter((x) => x.nom === 'node').reduce((u, x) => u + 1 + somme(x.enfants ?? []), 0) : 1 + somme(e.enfants ?? [])), 0);
+    }
+    return 1 + somme(n.enfants);
+  };
+  return somme(racine);
+}
+
+const reponseAvecCout = (query: string, variables: Record<string, unknown>, data: unknown): Response => {
+  const demande = coutDemande(query, variables);
+  const entetes = { 'content-type': 'application/json' };
+  if (demande > 1000) {
+    return new Response(JSON.stringify({ errors: [{ message: `Query cost is ${demande}, which exceeds the single query max cost limit (1000)`, extensions: { code: 'MAX_COST_EXCEEDED', cost: demande, maxCost: 1000 } }] }), { status: 200, headers: entetes });
+  }
+  return new Response(JSON.stringify({ data, extensions: { cost: { requestedQueryCost: demande, actualQueryCost: demande, throttleStatus: { maximumAvailable: 1000, currentlyAvailable: 1000 - demande, restoreRate: 50 } } } }), { status: 200, headers: entetes });
+};
+
+const jetonU2: [RegExp, () => Response] = [/oauth/, () => json({ access_token: 'jeton-u2', expires_in: 86399 })];
+const lireCorps = (a: Appel) => JSON.parse(String(a.init.body)) as { query: string; variables: Record<string, string | number | null> };
+const nomOp = (a: Appel): string => /query (\w+)/.exec(lireCorps(a).query)![1]!;
+const graphqlU2 = (appels: (q: { op: string; v: Record<string, string | number | null> }) => unknown): [RegExp, (a: Appel) => Response] => [/graphql/, (a) => {
+  const c = lireCorps(a);
+  return reponseAvecCout(c.query, c.variables, appels({ op: nomOp(a), v: c.variables }));
+}];
+const appelsGraphql = (appels: Appel[]): Appel[] => appels.filter((a) => /graphql/.test(a.url));
+const legereU2 = (name: string, createdAt: string, amount: string, extra: Record<string, unknown> = {}) => ({ name, createdAt, cancelledAt: null, totalPriceSet: { shopMoney: { amount, currencyCode: 'EUR' } }, ...extra });
+const NOW = new Date('2026-11-13T12:00:00Z');
+
+describe('U2 · ventes des 30 jours et des 30 jours d\'avant, bornées des deux côtés', () => {
+  const route = () => graphqlU2(({ v }) => {
+    const r = String(v.recherche);
+    const nodes = r.includes('<2026-10-14T12:00:00Z') ? [legereU2('#1', '2026-10-01T00:00:00Z', '100.00'), legereU2('#2', '2026-10-02T00:00:00Z', '100.00')] : [legereU2('#3', '2026-11-01T00:00:00Z', '150.00'), legereU2('#4', '2026-11-02T00:00:00Z', '150.00'), legereU2('#5', '2026-11-03T00:00:00Z', '60.00', { cancelledAt: '2026-11-04T00:00:00Z' })];
+    return { orders: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } };
+  });
+
+  it('deux requêtes : [maintenant − 30 j, maintenant[ puis [maintenant − 60 j, maintenant − 30 j[, sans recouvrement ; écarts calculés', async () => {
+    const { fetch, appels } = simule([jetonU2, route()]);
+    const r = await lireVentesComparees(ENV_SHOPIFY, NOW, { fetch });
+    assert.ok(r.etat === 'ok');
+    assert.deepEqual(appelsGraphql(appels).map((a) => lireCorps(a).variables.recherche), [
+      'created_at:>=2026-10-14T12:00:00Z created_at:<2026-11-13T12:00:00Z',
+      'created_at:>=2026-09-14T12:00:00Z created_at:<2026-10-14T12:00:00Z',
+    ]);
+    assert.deepEqual([r.valeur.courante.total, r.valeur.courante.commandes, r.valeur.courante.annulees, r.valeur.precedente.total, r.valeur.precedente.commandes], [30000, 2, 1, 20000, 2]);
+    assert.deepEqual(r.valeur.comparaison, { commandes: 0, total: 50, panier: 50 });
+  });
+
+  it('une période partielle : les sommes lues sont rendues, la comparaison est null (jamais un écart faux)', async () => {
+    let n = 0;
+    const lent = simule([jetonU2, [/graphql/, async (a) => {
+      await new Promise((ok) => setTimeout(ok, 40));
+      const c = lireCorps(a);
+      return reponseAvecCout(c.query, c.variables, { orders: { nodes: [legereU2(`#${++n}`, '2026-11-01T00:00:00Z', '10.00')], pageInfo: { hasNextPage: true, endCursor: `c${n}` } } });
+    }]]);
+    const r = await lireVentesComparees(ENV_SHOPIFY, NOW, { fetch: lent.fetch, budgetMs: 60, delaiMs: 5_000 });
+    assert.ok(r.etat === 'ok');
+    assert.equal(r.valeur.courante.partiel, true);
+    assert.equal(r.valeur.comparaison, null);
+  });
+
+  it('échec : indisponible (refus, erreur), jamais une valeur ; sans variables : non_configure sans appel', async () => {
+    const refus = simule([jetonU2, [/graphql/, () => json({}, 403)]]);
+    assert.deepEqual(await lireVentesComparees(ENV_SHOPIFY, NOW, { fetch: refus.fetch }), { etat: 'indisponible', raison: 'refus', code: 'HTTP_403' });
+    viderJetons();
+    const panne = simule([jetonU2, [/graphql/, () => json({}, 500)]]);
+    assert.deepEqual(await lireVentesComparees(ENV_SHOPIFY, NOW, { fetch: panne.fetch }), { etat: 'indisponible', raison: 'erreur', code: 'HTTP_500' });
+    assert.deepEqual(await lireVentesComparees({}, NOW), { etat: 'indisponible', raison: 'non_configure', code: null });
+    assert.equal(appelsGlobaux, 0);
+  });
+});
+
+describe('U2 · produits vendus, ce qui monte et ce qui baisse, coût mesuré contre le plafond', () => {
+  const ligne = (title: string, q: number) => ({ title, currentQuantity: q });
+  const commande = (lignes: unknown[], extra: Record<string, unknown> = {}) => ({ name: '#1', cancelledAt: null, lineItems: { nodes: lignes, pageInfo: { hasNextPage: false } }, ...extra });
+  const route = () => graphqlU2(({ v }) => ({
+    orders: {
+      nodes: String(v.recherche).includes('<2026-10-14T12:00:00Z')
+        ? [commande([ligne('Henné brun', 4), ligne('Fixateur', 6)]), commande([ligne('Henné blond', 2)])]
+        : [commande([ligne('Henné brun', 9), ligne('Fixateur', 2)]), commande([ligne('henné brun ', 1), ligne('Pinceau', 3)]), commande([ligne('Annulé', 99)], { cancelledAt: '2026-11-05T00:00:00Z' })],
+      pageInfo: { hasNextPage: false, endCursor: null },
+    },
+  }));
+
+  it('titres regroupés (casse et espaces), annulées exclues ; monte et baisse en unités ; coût demandé relevé sous le plafond', async () => {
+    const { fetch, appels } = simule([jetonU2, route()]);
+    const r = await lireProduitsComparees(ENV_SHOPIFY, NOW, { fetch });
+    assert.ok(r.etat === 'ok');
+    assert.deepEqual(r.valeur.courante.produits.map((p) => [p.titre, p.quantite]), [['Henné brun', 10], ['Pinceau', 3], ['Fixateur', 2]]);
+    assert.equal(r.valeur.courante.commandes, 2);
+    assert.deepEqual(r.valeur.evolution!.monte.map((e) => [e.titre, e.ecart]), [['Henné brun', 6], ['Pinceau', 3]]);
+    assert.deepEqual(r.valeur.evolution!.baisse.map((e) => [e.titre, e.ecart]), [['Fixateur', -4], ['Henné blond', -2]]);
+    // Coût : mesuré sur extensions.cost, égal à la formule du connecteur, sous le plafond de 1 000 points.
+    assert.deepEqual(r.valeur.cout, { plafond: 1000, demandeMax: COUT_DEMANDE_PAGE_LIGNES, reelMax: COUT_DEMANDE_PAGE_LIGNES, disponibleMin: 1000 - COUT_DEMANDE_PAGE_LIGNES, requetes: 2 });
+    assert.ok(COUT_DEMANDE_PAGE_LIGNES <= 1000);
+    const q = lireCorps(appelsGraphql(appels)[0]!).query;
+    assert.equal(coutDemande(q, {}), COUT_DEMANDE_PAGE_LIGNES, 'la formule du connecteur est celle du document envoyé');
+    assert.match(q, /orders\(first: 50,/);
+    assert.match(q, /lineItems\(first: 10\)/);
+    assert.doesNotMatch(q, /email|customer|shippingAddress|phone/i, 'aucune donnée de cliente demandée');
+  });
+
+  it('250 commandes par page : refusé par le plafond (MAX_COST_EXCEEDED), la lecture devient indisponible', async () => {
+    assert.ok(coutDemande('query X { orders(first: 250) { nodes { name lineItems(first: 10) { nodes { title currentQuantity } } } } }', {}) > 1000);
+    const { fetch } = simule([jetonU2, [/graphql/, (a) => {
+      const c = lireCorps(a);
+      return reponseAvecCout(c.query.replace(/orders\(first: 50,/, 'orders(first: 250,'), c.variables, {});
+    }]]);
+    assert.deepEqual(await lireProduitsComparees(ENV_SHOPIFY, NOW, { fetch }), { etat: 'indisponible', raison: 'erreur', code: 'MAX_COST_EXCEEDED' });
+  });
+
+  it('une période partielle : évolution null ; commandes de plus de 10 lignes comptées « tronquées »', async () => {
+    let n = 0;
+    const lent = simule([jetonU2, [/graphql/, async (a) => {
+      await new Promise((ok) => setTimeout(ok, 40));
+      const c = lireCorps(a);
+      return reponseAvecCout(c.query, c.variables, { orders: { nodes: [commande([ligne('A', 1)], { lineItems: { nodes: [ligne('A', 1)], pageInfo: { hasNextPage: true } } })], pageInfo: { hasNextPage: true, endCursor: `c${++n}` } } });
+    }]]);
+    const r = await lireProduitsComparees(ENV_SHOPIFY, NOW, { fetch: lent.fetch, budgetMs: 60, delaiMs: 5_000 });
+    assert.ok(r.etat === 'ok');
+    assert.equal(r.valeur.courante.partiel, true);
+    assert.equal(r.valeur.evolution, null);
+    assert.ok(r.valeur.courante.tronquees >= 1);
+  });
+
+  it('ligne illisible : erreur de forme, jamais une quantité inventée', async () => {
+    const { fetch } = simule([jetonU2, graphqlU2(() => ({ orders: { nodes: [commande([{ title: 'A', currentQuantity: 'beaucoup' }])], pageInfo: { hasNextPage: false } } }))]);
+    assert.deepEqual(await lireProduitsComparees(ENV_SHOPIFY, NOW, { fetch }), { etat: 'indisponible', raison: 'erreur', code: 'forme_inattendue' });
+  });
+});
+
+describe('U2 · consentement marketing d\'un groupe', () => {
+  const route = (abonnees: number, total = 96) => graphqlU2(({ v }) => ({ customerSegmentMembers: { totalCount: String(v.requete).includes("email_subscription_status = 'SUBSCRIBED'") ? abonnees : total } }));
+
+  it('deux comptes exacts du même segment : tous, puis abonnées aux e-mails ; le ShopifyQL part en variable, composé en liste blanche', async () => {
+    const { fetch, appels } = simule([jetonU2, route(71)]);
+    const r = await lireConsentementSegment(ENV_SHOPIFY, 'a_risque', { derniere: 'plus_180j' }, { fetch });
+    assert.deepEqual(r, { etat: 'ok', valeur: { total: 96, abonnees: 71, nonAbonnees: 25 } });
+    const requetes = appelsGraphql(appels).map((a) => lireCorps(a).variables.requete);
+    assert.deepEqual(requetes.sort(), [
+      'number_of_orders >= 2 AND last_order_date < -180d AND last_order_date < -180d',
+      "number_of_orders >= 2 AND last_order_date < -180d AND last_order_date < -180d AND email_subscription_status = 'SUBSCRIBED'",
+    ].sort());
+  });
+
+  it('un compte en échec : indisponible (pas de total seul) ; plus d\'abonnées que de clientes : erreur de forme ; segment hors liste : refusé avant tout appel graphql', async () => {
+    const un = simule([jetonU2, graphqlU2(({ v }) => { if (String(v.requete).includes('SUBSCRIBED')) throw new Error('x'); return { customerSegmentMembers: { totalCount: 5 } }; })]);
+    assert.equal((await lireConsentementSegment(ENV_SHOPIFY, 'pros', {}, { fetch: un.fetch })).etat, 'indisponible');
+    viderJetons();
+    const trop = simule([jetonU2, route(120, 96)]);
+    assert.deepEqual(await lireConsentementSegment(ENV_SHOPIFY, 'pros', {}, { fetch: trop.fetch }), { etat: 'indisponible', raison: 'erreur', code: 'forme_inattendue' });
+    viderJetons();
+    const hors = simule([jetonU2, route(1)]);
+    assert.deepEqual(await lireConsentementSegment(ENV_SHOPIFY, 'tous' as never, {}, { fetch: hors.fetch }), { etat: 'indisponible', raison: 'erreur', code: 'argument_invalide' });
+    assert.equal(appelsGraphql(hors.appels).length, 0);
+  });
+});
+
+describe('U2 · commandes d\'un groupe après une date', () => {
+  const membre = (n: number) => ({ node: { id: `gid://shopify/CustomerSegmentMember/${n}` } });
+  const avecClient = (name: string, client: number | null, amount: string, extra: Record<string, unknown> = {}) => ({ ...legereU2(name, '2026-11-10T00:00:00Z', amount, extra), customer: client === null ? null : { id: `gid://shopify/Customer/${client}` } });
+  const route = () => graphqlU2(({ op, v }) => {
+    if (op === 'IdsDuSegment') return v.apres === null ? { customerSegmentMembers: { edges: [membre(1), membre(2)], pageInfo: { hasNextPage: true, endCursor: 'p2' } } } : { customerSegmentMembers: { edges: [membre(3)], pageInfo: { hasNextPage: false, endCursor: null } } };
+    return { orders: { nodes: [avecClient('#10', 1, '100.00'), avecClient('#11', 1, '50.00'), avecClient('#12', 9, '999.00'), avecClient('#13', 3, '30.50'), avecClient('#14', null, '5.00'), avecClient('#15', 2, '70.00', { cancelledAt: '2026-11-11T00:00:00Z' })], pageInfo: { hasNextPage: false, endCursor: null } } };
+  });
+  const DEPUIS = new Date('2026-11-05T00:00:00Z');
+
+  it('membres du segment (identifiants seuls, deux pages) croisés avec les commandes depuis la date : seules les commandes des membres comptent ; annulées exclues du montant', async () => {
+    const { fetch, appels } = simule([jetonU2, route()]);
+    const r = await lireCommandesDuGroupe(ENV_SHOPIFY, 'grands_comptes', {}, DEPUIS, NOW, { fetch });
+    assert.ok(r.etat === 'ok');
+    assert.deepEqual([r.valeur.clients, r.valeur.commandes, r.valeur.total, r.valeur.devise, r.valeur.annulees, r.valeur.membresLus, r.valeur.partiel, r.valeur.groupeMouvant], [3, 3, 18050, 'EUR', 1, 3, false, false]);
+    const g = appelsGraphql(appels);
+    assert.deepEqual(g.map(nomOp), ['IdsDuSegment', 'IdsDuSegment', 'CommandesAvecClient']);
+    assert.deepEqual(g.map((a) => lireCorps(a).variables), [
+      { requete: 'amount_spent >= 1000', apres: null }, { requete: 'amount_spent >= 1000', apres: 'p2' },
+      { recherche: 'created_at:>=2026-11-05T00:00:00Z created_at:<2026-11-13T12:00:00Z', apres: null },
+    ]);
+    assert.doesNotMatch(lireCorps(g[2]!).query, /email|firstName|displayName|phone/i);
+  });
+
+  it('segment à date relative : « groupe mouvant » signalé ; bornes de pages : partiel ; date hors bornes : refusée', async () => {
+    const mouvant = simule([jetonU2, route()]);
+    const r = await lireCommandesDuGroupe(ENV_SHOPIFY, 'a_risque', {}, DEPUIS, NOW, { fetch: mouvant.fetch });
+    assert.ok(r.etat === 'ok' && r.valeur.groupeMouvant === true);
+    viderJetons();
+    const borne = simule([jetonU2, route()]);
+    const p = await lireCommandesDuGroupe(ENV_SHOPIFY, 'pros', {}, DEPUIS, NOW, { fetch: borne.fetch, budgetMs: 0 });
+    assert.ok(p.etat === 'ok' && p.valeur.partiel === true && p.valeur.membresLus === 2, 'budget épuisé : la page 2 des membres n\'est pas lue');
+    viderJetons();
+    for (const depuis of [new Date('2026-11-14T00:00:00Z'), new Date('2025-01-01T00:00:00Z'), new Date('x')]) {
+      const hors = simule([jetonU2, route()]);
+      assert.deepEqual(await lireCommandesDuGroupe(ENV_SHOPIFY, 'pros', {}, depuis, NOW, { fetch: hors.fetch }), { etat: 'indisponible', raison: 'erreur', code: 'argument_invalide' });
+      assert.equal(appelsGraphql(hors.appels).length, 0);
+      viderJetons();
+    }
+  });
+
+  it('groupe sans membre : aucune requête de commandes ; échec : indisponible', async () => {
+    const vide = simule([jetonU2, graphqlU2(() => ({ customerSegmentMembers: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } }))]);
+    const r = await lireCommandesDuGroupe(ENV_SHOPIFY, 'pros', {}, DEPUIS, NOW, { fetch: vide.fetch });
+    assert.ok(r.etat === 'ok' && r.valeur.clients === 0 && r.valeur.commandes === 0);
+    assert.equal(appelsGraphql(vide.appels).length, 1);
+    viderJetons();
+    const panne = simule([jetonU2, [/graphql/, () => json({}, 500)]]);
+    assert.equal((await lireCommandesDuGroupe(ENV_SHOPIFY, 'pros', {}, DEPUIS, NOW, { fetch: panne.fetch })).etat, 'indisponible');
+  });
+});
+
+describe('U2 · colis immobiles sur toute la boutique (base, lecture seule)', () => {
+  const J = 86_400_000;
+  const il = (jours: number): Date => new Date(NOW.getTime() - jours * J);
+  const ligne = (commande: string, etat: number, depuis: number, vue = 0, expeditions: ColisEnRoute['expeditions'] = null): ColisEnRoute => ({ commande, etat, etatDepuis: il(depuis), derniereVue: il(vue), expeditions });
+  const exp = (date: string | null) => [{ etat: 'Expédiée', codeEtat: 40, colis: [{ transporteur: 'COL_EXP', numeroSuivi: 'X', etat: 'x', codeEtat: 50, dateExpedition: date }] }];
+
+  it('immobile = jours depuis l\'état (55, 60) ou depuis la date d\'expédition (40, quand elle est gardée) ; seuil 5 j inclus ; les plus anciens d\'abord', () => {
+    const r = colisImmobiles([
+      ligne('#1', 40, 2, 0, exp('2026-11-01')), // état vu hier mais expédié il y a 12 j : immobile 12 j
+      ligne('#2', 55, 5), ligne('#3', 60, 4), ligne('#4', 40, 9, 0, exp(null)), ligne('#5', 40, 1, 0, exp('2026-11-12')),
+    ], NOW);
+    assert.deepEqual([r.nombre, r.enRoute, r.joursMax, r.commandes, r.seuilJours, r.partiel], [3, 5, 12, ['#1', '#4', '#2'], 5, false]);
+    assert.deepEqual(colisImmobiles([], NOW), { nombre: 0, seuilJours: 5, enRoute: 0, joursMax: null, commandes: [], derniereObservation: null, partiel: false });
+  });
+
+  it('plus de 5 000 lignes : partiel ; fraîcheur de la mesure rendue', () => {
+    const beaucoup = Array.from({ length: 5001 }, (_, i) => ligne(`#${i}`, 55, 10, 1));
+    const r = colisImmobiles(beaucoup, NOW);
+    assert.deepEqual([r.partiel, r.enRoute, r.nombre, r.commandes.length, r.derniereObservation?.toISOString()], [true, 5000, 5000, 20, il(1).toISOString()]);
+  });
+
+  it('la requête : états 40, 55, 60 seulement, lignes revues dans les 3 derniers jours, jointure sur l\'état Futurlog gardé, lecture seule', () => {
+    const db = drizzle.mock({ schema: schemaBase });
+    const q = requeteColisEnRoute(db, NOW).toSQL();
+    assert.match(q.sql, /^select "observations_colis"\."commande", "observations_colis"\."etat", "observations_colis"\."etat_depuis", "observations_colis"\."derniere_vue", "etats_futurlog"\."expeditions" from "observations_colis" left join "etats_futurlog" on/);
+    assert.match(q.sql, /"observations_colis"\."etat" in \(\$1, \$2, \$3\) and "observations_colis"\."derniere_vue" >= \$4/);
+    assert.match(q.sql, /limit \$5$/);
+    assert.deepEqual(q.params.slice(0, 3), [40, 55, 60]);
+    assert.equal(new Date(String(q.params[3])).toISOString(), il(3).toISOString());
+    assert.equal(q.params[4], 5001);
+    assert.doesNotMatch(q.sql, /insert|update|delete/i);
+  });
+
+  it('échec de la base : indisponible (jamais zéro) ; délai : indisponible', async () => {
+    const casse = { select: () => { throw new Error('base coupée'); } } as never;
+    assert.deepEqual(await lireColisImmobiles(casse, NOW), { etat: 'indisponible', raison: 'erreur', code: null });
+    const muette = { select: () => ({ from: () => ({ leftJoin: () => ({ where: () => ({ orderBy: () => ({ limit: () => new Promise(() => {}) }) }) }) }) }) } as never;
+    assert.deepEqual(await lireColisImmobiles(muette, NOW, { delaiMs: 30 }), { etat: 'indisponible', raison: 'delai', code: null });
+  });
+});
+
+// Même lecture contre une vraie base Postgres : jouée seulement quand SAV_TEST_DATABASE_URL pointe une base locale jetable déjà migrée.
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+describe('U2 · colis immobiles sur une vraie base', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let base: Base;
+  const il = (jours: number): Date => new Date(NOW.getTime() - jours * 86_400_000);
+  before(async () => {
+    base = ouvrir(URL_BASE!);
+    await base.sql`truncate observations_colis, etats_futurlog`;
+    const obs = (commande: string, etat: number, depuis: number, vue: number) => ({ commande, etat, colise: true, premiereVue: il(30), derniereVue: il(vue), etatDepuis: il(depuis), coliseDepuis: il(30) });
+    await base.db.insert(schemaBase.observationsColis).values([
+      obs('#1', 40, 2, 0), obs('#2', 55, 6, 1), obs('#3', 60, 4, 0), obs('#4', 90, 20, 0), obs('#5', 55, 40, 20), obs('#6', 40, 8, 0),
+    ]);
+    await base.db.insert(schemaBase.etatsFuturlog).values({ commande: '#1', vuLe: il(0), expeditions: [{ etat: 'Expédiée', codeEtat: 40, colis: [{ transporteur: 'COL_EXP', numeroSuivi: 'X', etat: 'x', codeEtat: 50, dateExpedition: '2026-11-01' }] }] });
+  });
+  after(async () => { await base.fermer(); });
+
+  it('#1 (expédié il y a 12 j), #2 (55, 6 j), #6 (40 sans date, 8 j) immobiles ; #3 trop récent, #4 livré, #5 plus revu depuis 20 j : absents', async () => {
+    const r = await lireColisImmobiles(base.db, NOW);
+    assert.ok(r.etat === 'ok');
+    assert.deepEqual([r.valeur.nombre, r.valeur.enRoute, r.valeur.commandes, r.valeur.joursMax], [3, 4, ['#1', '#6', '#2'], 12]);
   });
 });

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { requeteSegment } from '../../connectors/shopify.ts';
 import type { CommandeLegere } from '../../connectors/shopify.ts';
-import { activite, enCentimes, hrefListe, lireEtatListe, panierMoyen, tauxSav, ventes } from './business.ts';
+import { activite, adresseShopify, comparerVentes, ecartPourcent, enCentimes, evolutionProduits, hrefListe, lireEtatListe, panierMoyen, produitsVendus, tauxSav, ventes } from './business.ts';
+import type { VentesLues } from './business.ts';
 
 const cmd = (numero: string, creeeLe: string, montant: string | null, annulee = false, devise = 'EUR'): CommandeLegere => ({
   numero, creeeLe, annuleeLe: annulee ? creeeLe : null, total: montant === null ? null : { montant, devise },
@@ -87,5 +88,73 @@ describe('paramètres de la liste : liste blanche, rien d\'autre n\'atteint le S
     assert.equal(href, '/clients?segment=a_risque&tri=derniere&cmin=4&derniere=plus_365j');
     assert.deepEqual(lireEtatListe(Object.fromEntries(new URL(href, 'http://x').searchParams)), e);
     assert.equal(hrefListe(lireEtatListe({})), '/clients');
+  });
+});
+
+describe('U2 · comparaison de deux périodes', () => {
+  const v = (total: number | null, commandes: number, partiel = false, devise: string | null = 'EUR'): VentesLues => ({ commandes, annulees: 0, total, devise, panier: total === null || commandes === 0 ? null : Math.round(total / commandes), partiel });
+
+  it('écart en pour cent, une décimale ; période d\'avant nulle, négative ou inconnue : null', () => {
+    assert.equal(ecartPourcent(18400, 15082), 22);
+    assert.equal(ecartPourcent(100, 300), -66.7);
+    assert.equal(ecartPourcent(5, 0), null);
+    assert.equal(ecartPourcent(5, null), null);
+    assert.equal(ecartPourcent(null, 5), null);
+    assert.equal(ecartPourcent(0, 100), -100);
+    assert.equal(ecartPourcent(Number.NaN, 100), null);
+  });
+
+  it('comparerVentes : écarts des commandes (en nombre), du total et du panier (en %)', () => {
+    assert.deepEqual(comparerVentes(v(18400, 124), v(15082, 108)), { commandes: 16, total: 22, panier: 5.7 });
+  });
+
+  it('jamais comparée : une période partielle, deux devises, un total illisible, une période d\'avant sans vente', () => {
+    assert.equal(comparerVentes(v(18400, 124, true), v(15082, 108)), null);
+    assert.equal(comparerVentes(v(18400, 124), v(15082, 108, true)), null);
+    assert.equal(comparerVentes(v(18400, 124), v(15082, 108, false, 'USD')), null);
+    assert.equal(comparerVentes(v(null, 124, false, null), v(15082, 108)), null);
+    assert.deepEqual(comparerVentes(v(100, 2), v(0, 0)), { commandes: 2, total: null, panier: null });
+  });
+});
+
+describe('U2 · produits vendus et évolution', () => {
+  it('quantités par titre (casse et espaces ignorés), les plus vendus d\'abord, puis par titre ; quantité nulle écartée', () => {
+    assert.deepEqual(produitsVendus([{ titre: 'Henné brun', quantite: 2 }, { titre: ' henné brun', quantite: 3 }, { titre: 'Fixateur', quantite: 5 }, { titre: 'Alpha', quantite: 5 }, { titre: 'Vide', quantite: 0 }]).map((p) => [p.titre, p.quantite]),
+      [['Alpha', 5], ['Fixateur', 5], ['Henné brun', 5]]);
+  });
+
+  it('monte et baisse : produit absent d\'une période compté 0 ; égalité ignorée ; limite appliquée', () => {
+    const c = produitsVendus([{ titre: 'A', quantite: 10 }, { titre: 'B', quantite: 5 }, { titre: 'N', quantite: 4 }, { titre: 'Stable', quantite: 3 }]);
+    const p = produitsVendus([{ titre: 'A', quantite: 4 }, { titre: 'B', quantite: 9 }, { titre: 'Disparu', quantite: 7 }, { titre: 'Stable', quantite: 3 }]);
+    const e = evolutionProduits(c, p);
+    assert.deepEqual(e.monte.map((x) => [x.titre, x.courante, x.precedente, x.ecart]), [['A', 10, 4, 6], ['N', 4, 0, 4]]);
+    assert.deepEqual(e.baisse.map((x) => [x.titre, x.ecart]), [['Disparu', -7], ['B', -4]]);
+    assert.deepEqual(evolutionProduits(c, p, 1).monte.map((x) => x.titre), ['A']);
+    assert.deepEqual(evolutionProduits([], []), { monte: [], baisse: [] });
+  });
+});
+
+describe('U2 · adresse « Ouvrir dans Shopify »', () => {
+  const H = 'boutique-fictive';
+  it('commande, cliente, segment, Shopify Email : identifiants numériques et handle seulement', () => {
+    assert.equal(adresseShopify(H, { type: 'commande', id: '6012345678' }), 'https://admin.shopify.com/store/boutique-fictive/orders/6012345678');
+    assert.equal(adresseShopify(H, { type: 'commande_numero', numero: '#15400' }), 'https://admin.shopify.com/store/boutique-fictive/orders?query=15400');
+    assert.equal(adresseShopify(H, { type: 'commande_numero', numero: '15400' }), 'https://admin.shopify.com/store/boutique-fictive/orders?query=15400');
+    assert.equal(adresseShopify(H, { type: 'cliente', id: '1001' }), 'https://admin.shopify.com/store/boutique-fictive/customers/1001');
+    assert.equal(adresseShopify(H, { type: 'segment' }), 'https://admin.shopify.com/store/boutique-fictive/customers');
+    assert.equal(adresseShopify(H, { type: 'segment', id: '77' }), 'https://admin.shopify.com/store/boutique-fictive/customers?segment_id=77');
+    assert.equal(adresseShopify(H, { type: 'shopify_email' }), 'https://admin.shopify.com/store/boutique-fictive/apps/shopify-email');
+  });
+
+  it('entrée hors forme : null, jamais une adresse « au mieux » (handle, identifiant, numéro, type)', () => {
+    for (const h of ['', 'a b', 'x/../y', 'boutique.myshopify.com', '-x', 'a'.repeat(62), 'x?y']) assert.equal(adresseShopify(h, { type: 'shopify_email' }), null, h);
+    for (const id of ['', '0', '012', '1/2', 'abc', '1?x=2', '9'.repeat(21), '-5']) {
+      assert.equal(adresseShopify(H, { type: 'commande', id }), null, id);
+      assert.equal(adresseShopify(H, { type: 'cliente', id }), null, id);
+      assert.equal(adresseShopify(H, { type: 'segment', id }), null, id);
+    }
+    for (const numero of ['', '#', '#abc', '#1 2', '#1&x=2', '##1', '1234567890123']) assert.equal(adresseShopify(H, { type: 'commande_numero', numero }), null, numero);
+    assert.equal(adresseShopify(H, { type: 'autre' } as never), null);
+    assert.equal(adresseShopify(undefined as never, { type: 'shopify_email' }), null);
   });
 });

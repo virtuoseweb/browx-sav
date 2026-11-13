@@ -2,7 +2,7 @@
 // ventes d'une période) et lecture des paramètres de la liste des clients (segment, tri, filtres) en liste blanche. Aucun appel, aucune
 // base : testé par lib/business.spec.ts. Montants calculés en centimes (jamais en flottants additionnés).
 import { BORNES_FILTRES, PERIODES_DERNIERE, SEGMENTS, TRIS } from '../../connectors/shopify.ts';
-import type { CommandeLegere, FiltresSegment, PeriodeDerniere, Segment, Tri } from '../../connectors/shopify.ts';
+import type { CommandeLegere, FiltresSegment, LigneVendue, PeriodeDerniere, Segment, Tri } from '../../connectors/shopify.ts';
 
 const JOUR_MS = 86_400_000;
 
@@ -131,4 +131,98 @@ export function hrefListe(e: EtatListe): string {
   if (e.apres !== null) q.set('apres', e.apres);
   const s = q.toString();
   return s === '' ? '/clients' : `/clients?${s}`;
+}
+
+// ---------- comparaison de deux périodes (lot U2) ----------
+
+// Écart en pour cent, une décimale ; période d'avant nulle ou inconnue : null (jamais « +∞ % » ni un chiffre inventé).
+export function ecartPourcent(courant: number | null, precedent: number | null): number | null {
+  if (courant === null || precedent === null || !Number.isFinite(courant) || !Number.isFinite(precedent) || precedent <= 0) return null;
+  return Math.round(((courant - precedent) / precedent) * 1000) / 10;
+}
+
+export type VentesLues = Ventes & { partiel: boolean };
+export interface ComparaisonVentes {
+  commandes: number; // écart en nombre de commandes
+  total: number | null; // pour cent
+  panier: number | null; // pour cent
+}
+
+// null : comparaison impossible (une période partielle, deux devises, un total illisible). Une somme partielle n'est jamais comparée à une
+// somme complète : l'écart serait faux sans que rien ne le dise.
+export function comparerVentes(courante: VentesLues, precedente: VentesLues): ComparaisonVentes | null {
+  if (courante.partiel || precedente.partiel) return null;
+  if (courante.total === null || precedente.total === null || courante.devise !== precedente.devise) return null;
+  return { commandes: courante.commandes - precedente.commandes, total: ecartPourcent(courante.total, precedente.total), panier: ecartPourcent(courante.panier, precedente.panier) };
+}
+
+// ---------- produits vendus (lignes de commande, lot U2) ----------
+
+export interface ProduitVendu { cle: string; titre: string; quantite: number }
+
+// Quantités par produit (titre, casse et espaces de bordure ignorés), les plus vendus d'abord, puis par titre.
+export function produitsVendus(lignes: LigneVendue[]): ProduitVendu[] {
+  const par = new Map<string, ProduitVendu>();
+  for (const l of lignes) {
+    const cle = l.titre.trim().toLowerCase();
+    const p = par.get(cle);
+    if (p) p.quantite += l.quantite;
+    else par.set(cle, { cle, titre: l.titre, quantite: l.quantite });
+  }
+  return [...par.values()].filter((p) => p.quantite > 0).sort((a, b) => b.quantite - a.quantite || a.titre.localeCompare(b.titre, 'fr'));
+}
+
+export interface EvolutionProduit { cle: string; titre: string; courante: number; precedente: number; ecart: number }
+
+// Ce qui monte et ce qui baisse, en unités, entre deux périodes. Un produit absent d'une période y compte 0.
+export function evolutionProduits(courants: ProduitVendu[], precedents: ProduitVendu[], limite = 5): { monte: EvolutionProduit[]; baisse: EvolutionProduit[] } {
+  const tous = new Map<string, EvolutionProduit>();
+  for (const p of precedents) tous.set(p.cle, { cle: p.cle, titre: p.titre, courante: 0, precedente: p.quantite, ecart: 0 });
+  for (const p of courants) {
+    const e = tous.get(p.cle);
+    if (e) e.courante = p.quantite;
+    else tous.set(p.cle, { cle: p.cle, titre: p.titre, courante: p.quantite, precedente: 0, ecart: 0 });
+  }
+  const liste = [...tous.values()].map((e) => ({ ...e, ecart: e.courante - e.precedente })).filter((e) => e.ecart !== 0);
+  const ordre = (a: EvolutionProduit, b: EvolutionProduit): number => a.titre.localeCompare(b.titre, 'fr');
+  return {
+    monte: liste.filter((e) => e.ecart > 0).sort((a, b) => b.ecart - a.ecart || ordre(a, b)).slice(0, limite),
+    baisse: liste.filter((e) => e.ecart < 0).sort((a, b) => a.ecart - b.ecart || ordre(a, b)).slice(0, limite),
+  };
+}
+
+// ---------- adresse « Ouvrir dans Shopify » (lot U2) ----------
+// Fonction pure : handle de la boutique (SHOPIFY_STORE_HANDLE) et identifiants numériques seulement. Aucune donnée de cliente dans l'adresse
+// (ni nom, ni e-mail) ; un identifiant ou un handle hors forme donne null, jamais une adresse « au mieux ». Chemins de l'administration
+// pas encore vérifiés dans un navigateur connecté.
+export type CibleShopify =
+  | { type: 'commande'; id: string } // identifiant numérique de la commande
+  | { type: 'commande_numero'; numero: string } // '#15400'
+  | { type: 'cliente'; id: string }
+  | { type: 'segment'; id?: string } // identifiant numérique du segment créé dans Shopify ; absent : liste des clientes
+  | { type: 'shopify_email' };
+
+const HANDLE = /^[a-z0-9][a-z0-9-]{0,60}$/i;
+const ID_NUMERIQUE = /^[1-9]\d{0,19}$/;
+
+export function adresseShopify(handle: string, cible: CibleShopify): string | null {
+  if (typeof handle !== 'string' || !HANDLE.test(handle)) return null;
+  const base = `https://admin.shopify.com/store/${handle}`;
+  switch (cible.type) {
+    case 'commande':
+      return ID_NUMERIQUE.test(cible.id) ? `${base}/orders/${cible.id}` : null;
+    case 'commande_numero': {
+      const m = /^#?(\d{1,12})$/.exec(typeof cible.numero === 'string' ? cible.numero.trim() : '');
+      return m ? `${base}/orders?query=${m[1]}` : null;
+    }
+    case 'cliente':
+      return ID_NUMERIQUE.test(cible.id) ? `${base}/customers/${cible.id}` : null;
+    case 'segment':
+      if (cible.id === undefined) return `${base}/customers`;
+      return ID_NUMERIQUE.test(cible.id) ? `${base}/customers?segment_id=${cible.id}` : null;
+    case 'shopify_email':
+      return `${base}/apps/shopify-email`;
+    default:
+      return null;
+  }
 }
