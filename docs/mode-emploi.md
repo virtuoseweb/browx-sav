@@ -18,8 +18,9 @@ Chaque soir à 17 h 45, un récapitulatif chiffré part par e-mail aux destinata
 ## 2. Se connecter
 
 Ouvrir l'adresse de l'application et choisir « Continuer avec Google », avec votre adresse Brow.X. Seules les adresses autorisées entrent.
-Certaines actions sont réservées à l'administration : tout ce qui peut faire partir un envoi ou rouvrir le service (activer un réglage,
-lancer un passage, relancer un flux, campagnes, lever un blocage). Arrêter le service est ouvert à toute l'équipe.
+Certaines actions sont réservées à l'administration : régler le service pour qu'il envoie vraiment (envoi réel, modes d'envoi), lever un arrêt
+ou un blocage, et les campagnes. Relancer un flux, lancer un passage, prendre la main sur un dossier et le rendre au service sont ouverts à
+toute l'équipe, comme arrêter le service.
 Pour donner ou retirer un accès, demander à Simon : le retrait prend effet après une mise à jour de l'application.
 
 ## 3. Le matin : lire le tableau de bord
@@ -41,7 +42,7 @@ a compris et décidé pour chacun. Nouveau le 2026-11-13 : cliquez une catégori
 Un dossier regroupe tout un cas : la cliente, sa commande, ses e-mails. Il se lit de haut en bas, comme une conversation :
 
 - **Message reçu** : ce que la cliente a écrit, avec l'heure. « Lire tout » ouvre le message entier.
-- **Classé** puis **Décision** : ce que le service a compris et ce qu'il a choisi de faire.
+- **Classé** puis **Décision** : ce que le service a compris et ce qu'il a choisi de faire. Chaque décision affiche sa catégorie.
 - En retrait, les effets : **Réponse envoyée** (cliquer pour relire le texte parti), **Ticket Futurlog**, **Brouillon** (préparé dans Gmail, non envoyé).
 - Les messages de l'équipe, les alertes et les campagnes s'insèrent à leur heure.
 
@@ -52,11 +53,18 @@ Toutes ses commandes sont sur sa fiche client (§7).
 ## 5. Agir sur un dossier
 
 - **Répondre** : écrire le message à la cliente, puis « Planifier l'envoi ». Le texte est gardé dans un brouillon Gmail de la boîte SAV.
-  Un passage est lancé aussitôt ; le message part dans la fenêtre d'envoi des jours ouvrés (l'écran affiche « au plus tôt le … »),
-  et seulement si la cliente n'a pas écrit entre-temps. Tant qu'il attend, « Annuler l'envoi » l'arrête.
+  Un passage est lancé aussitôt ; le message part au passage suivant, sans attendre d'horaire, week-end et jours fériés compris
+  (l'écran indique quand), et seulement si la cliente n'a pas écrit entre-temps. Tant qu'il attend, « Annuler l'envoi » l'arrête.
   Un seul message en attente par fil : pour en écrire un autre, annuler d'abord le premier.
-- **Relancer le flux** (administration) : après avoir corrigé la cause d'une exception (un modèle, un réglage), le service redécide ce fil
+  La signature « Belle journée à vous, » puis « L’équipe Brow.X Professionnel » est déjà écrite ; vous pouvez la modifier. Un message réduit
+  à la signature est refusé. Si le bouton est grisé, la raison s'affiche dessus (arrêt du service, envoi manuel coupé, fil bloqué, etc.) ;
+  le champ reste ouvert pour préparer votre message.
+- **Relancer le flux** : après avoir corrigé la cause d'une exception (un modèle, un réglage), le service redécide ce fil
   tout de suite. Refusé si une réponse est déjà partie ou en cours : jamais deux réponses à la même cliente.
+- **Prendre la main** sur un fil ou sur tout le dossier : le service ne répond plus à ce fil. Les réponses automatiques programmées
+  sont annulées ; elles apparaissent comme une exception « réponse annulée, fil repris ». Ce geste est journalisé.
+- **Rendre au service** : le service reprend le fil. Refusé si une réponse est en cours, ou si l'équipe a déjà répondu dans Gmail ;
+  le motif s'affiche.
 - **Lever le blocage** (administration) : un message de l'équipe dont l'envoi est incertain bloque le fil. Vérifier dans Gmail, dans les
   messages envoyés, qu'il n'est pas parti, cocher la case, puis lever. S'il est parti, ne rien faire : le service le reconnaîtra seul. Un envoi automatique dont l'issue est incertaine se lève de la même façon.
 
@@ -100,6 +108,7 @@ Shopify ; la prochaine commande est une estimation.
 ## 8. Campagnes (administration)
 
 Une campagne écrit à plusieurs clientes à la fois, **chacune dans son propre fil**, et seulement à des clientes qui ont déjà écrit au SAV.
+Ses envois partent entre 10 h 30 et 17 h 30, les jours ouvrés seulement.
 Un dossier où une réponse est déjà en cours, ou vient de partir, est écarté : jamais deux réponses à la même demande.
 Ce n'est pas de l'e-mailing marketing.
 
@@ -121,7 +130,7 @@ peut arrêter ou ralentir le service ; seule l'administration peut le relancer o
   rien ne part. **Mode du passage planifié** : ombre, brouillon ou envoi, pour les passages de 11 h et 16 h.
 - **Flux** : le mode de chaque flux (ombre, brouillon, envoi) et son disjoncteur. Un disjoncteur s'ouvre seul quand le service se trompe
   trop souvent ; le flux repasse alors en ombre, sans rien envoyer. Le refermer demande l'accord de Simon.
-- **Lancer le passage maintenant** (administration) : un passage hors horaire, dans le mode en vigueur.
+- **Lancer le passage maintenant** : un passage hors horaire, dans le mode en vigueur.
 
 **Modèles** montre et modifie les textes envoyés aux clientes, avec un aperçu et l'historique des versions. **Canvas** montre le chemin
 de chaque demande et combien sont passées par chaque étape ; un clic ouvre les e-mails concernés.
