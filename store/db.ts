@@ -710,14 +710,26 @@ export interface IssueEnvoi {
   statut: 'envoye' | 'ambigu' | 'echec';
   detail?: string | null;
   gmailMessageId?: string | null;
+  envoyeLe?: Date; // lot L14 : heure réelle d'un envoi réconcilié (internalDate du message retrouvé) ; absente : now()
 }
 
 // Issue d'un envoi tenté : depuis `prevu` (appel fait) ou `ambigu` (réconcilié, trouvé dans le fil). `envoye` date l'envoi.
 export function requeteIssueEnvoi(db: Pick<Db, 'update'>, id: number, issue: IssueEnvoi, depuis: readonly StatutEnvoi[] = ['prevu', 'ambigu']) {
   return db.update(envois).set({
     statut: issue.statut, detail: issue.detail?.slice(0, 200) ?? null, gmailMessageId: issue.gmailMessageId ?? null,
-    ...(issue.statut === 'envoye' ? { envoyeLe: sqlBrut`now()` } : {}),
+    ...(issue.statut === 'envoye' ? { envoyeLe: issue.envoyeLe ?? sqlBrut`now()` } : {}),
   }).where(and(eq(envois.id, id), inArray(envois.statut, [...depuis])));
+}
+
+// Lot L14 (constat CR1) : levée d'un envoi automatique `ambigu` par l'administration. La réconciliation ne le sort jamais d'`ambigu` quand le
+// message reste introuvable (compte envoi_ambigu_non_retrouve, puis plus relu du tout après la fenêtre de 60 jours) : sans levée, le fil et ses
+// frères resteraient bloqués pour toujours. L'admin déclare avoir vérifié dans Gmail (messages envoyés) qu'il n'est pas parti : la ligne passe
+// `annule` (statut existant, sans migration ; reprenable par une décision suivante, ENVOIS_REPRENABLES), détail nommé (`detail`, celui de la
+// levée d'un message manuel). Rien si la ligne n'est plus `ambigu` (réconciliée entre-temps) ou n'est pas du dossier posté. Journal :
+// store/reglages.ts, leverBlocageEnvoi, même transaction.
+export function requeteLeverEnvoiAmbigu(db: Pick<Db, 'update'>, id: number, dossierId: number, detail: string) {
+  return db.update(envois).set({ statut: 'annule', detail })
+    .where(and(eq(envois.id, id), eq(envois.dossierId, dossierId), eq(envois.statut, 'ambigu'))).returning({ id: envois.id, filId: envois.filId });
 }
 
 // Envois tentés à réconcilier : `prevu` (processus coupé entre l'intention et le résultat) et `ambigu`, sur la fenêtre.

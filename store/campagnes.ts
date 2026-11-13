@@ -14,7 +14,7 @@ import type { Route } from '../core/route/types.ts';
 import { ENVOIS_AUTO_EN_ATTENTE, FLUX } from './db.ts';
 import type { Db } from './db.ts';
 import { JOURS_CLOTURE_DOSSIER } from './dossiers.ts';
-import { TICKETS_F1_BLOQUANTS, sqlReponseEnCoursAutreFil } from './relance-fil.ts';
+import { TICKETS_F1_BLOQUANTS, faitsDe, motifFreres, sqlFaitsFreres } from './relance-fil.ts';
 import { MOTIF_VERSION_REJEU } from './tableau.ts';
 import { CIBLES_MAX, STATUTS_MANUEL_BLOQUANT, STATUTS_MANUEL_EN_ATTENTE, campagnes, campagnesCibles, envoisManuels, journalReglages } from './schema.ts';
 import type { StatutEnvoi, StatutEnvoiManuel, StatutTicket, TypeCampagne } from './schema.ts';
@@ -142,7 +142,7 @@ export function requeteApercu(c: Criteres, maintenant: Date, limite = APERCU_MAX
   array(select "m"."statut" from "envois_manuels" as "m" where "m"."fil_id" = "cible"."fil_id" and "m"."statut" in (${liste(STATUTS_MANUEL_BLOQUANT)})) as "manuels",
   array(select "t"."statut" from "tickets" as "t" inner join "decisions" as "td" on "td"."id" = "t"."decision_id"
     where "td"."fil_id" = "cible"."fil_id" and "t"."code_action" = 'F1' and "t"."statut" in (${liste(TICKETS_F1_BLOQUANTS)})) as "tickets_f1",
-  ${sqlReponseEnCoursAutreFil(sql`"cible"."fil_id"`, sql`"d"."id"`)} as "autre_fil"
+  ${sqlFaitsFreres(sql`"cible"."fil_id"`, sql`"d"."id"`, null)}
 from "dossiers" as "d"
 left join lateral (select "x"."fil_id", "x"."route", "x"."motif", "x"."route_aujourdhui" from "decisions" as "x"
   where "x"."dossier_id" = "d"."id" and not "x"."version_routeur" like ${MOTIF_VERSION_REJEU} order by "x"."decide_le" desc, "x"."id" desc limit 1) as "der" on true
@@ -167,7 +167,8 @@ export function ligneApercu(r: Record<string, unknown>): LigneApercu {
     commande: (r.commande as string | null) ?? null, majLe: date(r.maj_le), closLe: r.clos_le == null ? null : date(r.clos_le),
     filId: (r.fil_id as string | null) ?? null, nbFils: Number(r.nb_fils ?? 0), groupeDemandeur: r.groupe_demandeur == null ? null : Number(r.groupe_demandeur), route: (r.route as string | null) ?? null, motif: (r.motif as string | null) ?? null,
     routeAujourdhui: (r.route_aujourdhui as string | null) ?? null, autos: tableau(r.autos), manuels: tableau(r.manuels), ticketsF1: tableau(r.tickets_f1),
-    autreFil: r.autre_fil === true || r.autre_fil === 't',
+    // Lot L14 : la règle du dossier, garde `relance` (store/relance-fil.ts) : frères du dossier de la ligne ET du dossier courant du fil cible.
+    autreFil: motifFreres(faitsDe(r), 'relance') !== null,
   };
 }
 

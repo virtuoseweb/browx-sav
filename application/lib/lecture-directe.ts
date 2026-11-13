@@ -22,7 +22,9 @@ export const COMMANDES_MAX = 5; // commandes citées lues dans Shopify pour une 
 
 type Env = Record<string, string | undefined>;
 
-export type Indisponible = { etat: 'indisponible'; raison: 'non_configure' | 'delai' | 'refus' | 'erreur'; code: string | null };
+// `statut` : statut HTTP d'une erreur Gmail (ErreurGmail), seulement quand il existe ; un 404 (fil supprimé) se reconnaît ainsi, jamais par son code
+// texte (lot L14, contre-revue : un fil frère supprimé n'est pas une panne, application/lib/envoi-manuel.ts).
+export type Indisponible = { etat: 'indisponible'; raison: 'non_configure' | 'delai' | 'refus' | 'erreur'; code: string | null; statut?: number };
 export type Lecture<T> = { etat: 'ok'; valeur: T } | Indisponible;
 
 export interface Options {
@@ -142,7 +144,7 @@ export async function borner<T>(lire: () => Promise<T>, delaiMs: number): Promis
   } catch (e) {
     const refus = e instanceof ErreurAuthShopify || (e instanceof ErreurGmail && (e.statut === 400 || e.statut === 401 || e.statut === 403));
     const code = e instanceof ErreurShopify || e instanceof ErreurGmail ? e.code : null;
-    return { etat: 'indisponible', raison: refus ? 'refus' : 'erreur', code };
+    return { etat: 'indisponible', raison: refus ? 'refus' : 'erreur', code, ...(e instanceof ErreurGmail ? { statut: e.statut } : {}) };
   } finally {
     clearTimeout(minuteur);
   }

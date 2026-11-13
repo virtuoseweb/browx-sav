@@ -15,16 +15,17 @@ import type { FilGmail } from '../../connectors/gmail.ts';
 import { prochainEnvoi } from '../../core/route/calendrier.ts';
 import { nosEnvois } from '../../jobs/entree.ts';
 import { controlerFilManuel } from '../../jobs/envoi-manuel.ts';
+import { relireFreres } from '../../jobs/freres-gmail.ts';
 import { envoiAutoEnAttenteDuFil, envoisDuFil, reglagesEnvoiManuel } from '../../store/db.ts';
 import type { Db, ReglagesEnvoiManuel } from '../../store/db.ts';
 import {
   requeteAnnulerParEquipe, requeteEchecCreationManuel, requeteEnvoiManuel, requeteLierBrouillonManuel, requeteManuelEnAttenteDuFil, requeteReserverEnvoiManuel,
 } from '../../store/envois-manuels.ts';
 import type { LigneEnvoiManuel } from '../../store/envois-manuels.ts';
-import { reponseEnCoursAutreFil, reponsePartieAutreFil } from '../../store/relance-fil.ts';
+import { lireFaitsFreres, motifFreres } from '../../store/relance-fil.ts';
 import { dossier as vueDossier, lecteurSql } from '../../store/vue-client.ts';
 import { accesGmail, boiteSav, lireFilBrut } from './lecture-directe.ts';
-import type { Lecture } from './lecture-directe.ts';
+import type { Indisponible, Lecture } from './lecture-directe.ts';
 
 export const TEXTE_MAX = 5000;
 
@@ -32,7 +33,7 @@ export type CodeRefusManuel =
   | 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'arret_actif' | 'envoi_manuel_coupe' | 'configuration_absente' | 'dossier_inconnu'
   | 'fil_hors_dossier' | 'dossier_sans_demandeur' | 'deja_en_attente' | 'gmail_indisponible' | 'fil_refuse' | 'brouillon_non_cree' | 'ligne_changee'
   | 'ligne_inconnue' | 'plus_annulable' | 'reponse_automatique_en_attente' | 'envoi_manuel_incertain' | 'reponse_en_cours_autre_fil'
-  | 'reponse_deja_partie_autre_fil';
+  | 'reponse_deja_partie_autre_fil' | 'brouillon_equipe_autre_fil';
 
 export type IssueManuelle =
   | { issue: 'accepte'; id: number; departAu: number } // departAu : instant (ms) du premier envoi permis, fenêtre d'envoi comprise
@@ -61,12 +62,10 @@ export interface DepotEnvoiManuel {
   // Ligne manuelle du fil en attente : true ; seulement `ambigu` (peut-être partie, lot L7a) : 'ambigu' ; aucune : false.
   enAttente(filId: string): Promise<boolean | 'ambigu'>;
   autoEnAttente(filId: string): Promise<boolean>; // un envoi automatique du fil (planifie, prevu, ambigu) : jamais deux réponses
-  // Lot L12 : une réponse est en cours sur un AUTRE fil du dossier (store/relance-fil.ts, sqlReponseEnCoursAutreFil). Toujours posé par
-  // depotEnvoiManuelReel ; optionnel pour les doublures des tests. Fils frères : ceux du dossier de la demande, jamais tous les dossiers du fil.
-  autreFilEnCours?(filId: string, dossierId: number): Promise<boolean>;
-  // Revue L12, P1 : une réponse (automatique ou manuelle) est PARTIE sur un autre fil du dossier après le message de la cliente (`depuis`). Mêmes
-  // conditions de pose.
-  autreFilParti?(filId: string, dossierId: number, depuis: Date): Promise<boolean>;
+  // Lot L12, L14 : règle du dossier, garde `manuel` (store/relance-fil.ts, principe en tête). Frères : ceux du dossier de la demande ET du dossier
+  // courant du fil. `depuis` null : seulement ce qui est en cours ; sinon aussi une réponse partie après le message de la cliente. Rend le motif
+  // et les frères (relus ensuite dans Gmail). Toujours posé par depotEnvoiManuelReel ; optionnel pour les doublures des tests.
+  autreFil?(filId: string, dossierId: number, depuis: Date | null): Promise<{ motif: 'reponse_en_cours_autre_fil' | 'reponse_deja_partie_autre_fil' | null; fils: string[] }>;
   reserver(l: LigneEnvoiManuel): Promise<number | null>; // null : une ligne est déjà en attente sur le fil (index unique)
   lier(id: number, brouillonId: string): Promise<boolean>;
   echecCreation(id: number, detail: string): Promise<void>;
@@ -119,7 +118,8 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   if (await d.autoEnAttente(q.filId)) return refus('reponse_automatique_en_attente');
   // Lot L12 : jamais deux réponses au niveau du DOSSIER (ses fils, dossiers_fils ; jamais le demandeur : deux commandes, deux dossiers, deux
   // réponses). Envoi automatique planifié, prévu ou ambigu, message manuel en attente ou ambigu, ticket F1 prévu ou ambigu sur un autre fil : refus.
-  if (await d.autreFilEnCours?.(q.filId, q.dossierId)) return refus('reponse_en_cours_autre_fil');
+  const enCours = await d.autreFil?.(q.filId, q.dossierId, null);
+  if (enCours?.motif) return refus(enCours.motif);
   // Fil relu en direct dans Gmail, sans nos brouillons (un brouillon From = la boîte compterait comme l'équipe) et avec nos envois (table envois).
   const lu = await o.lireFil(q.filId);
   if (lu.etat !== 'ok') return refus('gmail_indisponible', lu.raison);
@@ -127,7 +127,20 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   if (!c.ok) return refus('fil_refuse', c.raison);
   // Revue L12, P1 : la règle de controlerFilManuel (`reponse_deja_partie`) portée au dossier. Une réponse partie sur un autre fil du dossier APRÈS
   // le message de la cliente auquel on répond : refus (une cliente qui récrit ensuite a de nouveau droit à une réponse).
-  if (await d.autreFilParti?.(q.filId, q.dossierId, new Date(c.message.date))) return refus('reponse_deja_partie_autre_fil');
+  const parti = await d.autreFil?.(q.filId, q.dossierId, new Date(c.message.date));
+  if (parti?.motif) return refus(parti.motif);
+  // Lot L14 (S2) : les frères relus dans Gmail, sans nos brouillons, par la règle du passage (jobs/freres-gmail.ts, relireFreres) : une réponse
+  // de l'équipe tapée dans Gmail après ce message, ou son brouillon, refuse. Un frère supprimé dans Gmail (404, statut porté par borner) n'est
+  // pas une panne : aucun signe, comme au passage (contre-revue L14 : sinon le dossier et toute campagne qui le contient restent bloqués pour
+  // toujours). 429, 5xx, délai, accès : refus `gmail_indisponible`. Le fil visé lui-même reste strict (plus haut). Confort : la dernière
+  // barrière est le passage (executerUnManuel).
+  const relu = await relireFreres(parti?.fils ?? [], c.message.date, o.boite, async (id) => {
+    const frere = await o.lireFil(id);
+    if (frere.etat === 'ok') return sansNosBrouillons(frere.valeur);
+    throw frere;
+  }, (e) => (e as Partial<Indisponible> | null)?.statut === 404);
+  if (relu.issue === 'echec') return refus('gmail_indisponible', (relu.erreur as Partial<Indisponible> | null)?.raison ?? 'erreur');
+  if (relu.signe !== null) return refus(relu.signe);
   const empreinte = empreinteTexte(t.texte);
   const id = await d.reserver({
     filId: q.filId, dossierId: q.dossierId, auteur: q.auteur, messageGmail: c.messageGmail, demandeurHache: dossier.demandeurHache, empreinte,
@@ -194,8 +207,11 @@ export function depotEnvoiManuelReel(db: Db): DepotEnvoiManuel {
       return lignes.some((r) => r.statut !== 'ambigu') ? true : lignes.length > 0 ? 'ambigu' : false;
     },
     autoEnAttente: (filId) => envoiAutoEnAttenteDuFil(db, filId),
-    autreFilEnCours: (filId, dossierId) => reponseEnCoursAutreFil(db, filId, dossierId),
-    autreFilParti: (filId, dossierId, depuis) => reponsePartieAutreFil(db, filId, dossierId, depuis),
+    async autreFil(filId, dossierId, depuis) {
+      const f = await lireFaitsFreres(db, filId, dossierId, depuis);
+      const motif = motifFreres(f, 'manuel');
+      return { motif: motif === 'reponse_en_cours_autre_fil' || motif === 'reponse_deja_partie_autre_fil' ? motif : null, fils: f.fils };
+    },
     async reserver(l) {
       const [r] = await requeteReserverEnvoiManuel(db, l);
       return r?.id ?? null;

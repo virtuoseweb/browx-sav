@@ -105,13 +105,14 @@ export interface IssueManuel {
   statut: 'envoye' | 'ambigu' | 'echec';
   detail?: string | null;
   gmailMessageId?: string | null;
+  envoyeLe?: Date; // lot L14 : heure réelle d'un envoi réconcilié (internalDate du message retrouvé) ; absente : now()
 }
 
 // Issue d'un envoi tenté : depuis `prevu` (appel fait) ou `ambigu` (réconcilié) ; `envoye` date l'envoi.
 export function requeteIssueManuel(db: Pick<Db, 'update'>, id: number, issue: IssueManuel, depuis: readonly StatutEnvoiManuel[] = ['prevu', 'ambigu']) {
   return db.update(envoisManuels).set({
     statut: issue.statut, detail: issue.detail?.slice(0, 200) ?? null, gmailMessageId: issue.gmailMessageId ?? null,
-    ...(issue.statut === 'envoye' ? { envoyeLe: sqlBrut`now()` } : {}),
+    ...(issue.statut === 'envoye' ? { envoyeLe: issue.envoyeLe ?? sqlBrut`now()` } : {}),
   }).where(and(eq(envoisManuels.id, id), inArray(envoisManuels.statut, [...depuis]))).returning({ id: envoisManuels.id });
 }
 
