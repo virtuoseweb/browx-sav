@@ -233,24 +233,26 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     assert.equal(suivant.comptes.relecture_reponse_equipe, 1, JSON.stringify(suivant.comptes));
     assert.equal(Object.values(await auteurs()).filter((a) => a === 'equipe').length, n);
   });
-  it('constats 3 et 4 : boîte vers boîte et transfert « inconnu », absence de la cliente ignorée, rebond « inconnu »', async () => {
+  it('constats 3 et 4 : boîte vers boîte et transfert « inconnu », absence de la cliente ignorée, rebond « inconnu », répondeur de la boîte ignoré', async () => {
     const t0 = Date.now() - 2 * 3_600_000;
-    for (const n of ['j', 'k', 'l', 'm', 'n']) gmail[n] = [cliente(`${n}1`, t0, n)];
+    for (const n of ['j', 'k', 'l', 'm', 'n', 'o']) gmail[n] = [cliente(`${n}1`, t0, n)];
     const p1 = await passer(null);
-    assert.equal(p1.comptes.decisions, 5, JSON.stringify(p1.comptes));
+    assert.equal(p1.comptes.decisions, 6, JSON.stringify(p1.comptes));
     const d0 = Math.ceil(Number((await base.sql`select extract(epoch from max(decide_le)) * 1000 as m from decisions`)[0]!.m));
     gmail.j!.push(equipe('j2', d0 + 5, 'j', `SAV <${BOITE}>`)); // boîte vers boîte (note interne)
     gmail.k!.push(equipe('k2', d0 + 5, 'k', 'Transporteur <tiers@example.test>')); // transfert à un tiers
     for (const n of ['l', 'm', 'n']) gmail[n]!.push(equipe(`${n}2`, d0 + 5, n));
     // (l) : l'absence de la cliente répond à la réponse Gmail ; (m) : la réponse rebondit.
     gmail.l!.push(message('l3', 'Cliente l <cliente-l@example.test>', ['INBOX'], d0 + 10, 'Je suis absente jusqu\'au 20.', 'Absence', BOITE, [{ name: 'Auto-Submitted', value: 'auto-replied' }]));
+    // (o) : répondeur de la boîte SAV (absence Workspace), adressé à la cliente : pas une réponse de l'équipe, la demande reste « À vous ».
+    gmail.o!.push(message('o2', `SAV <${BOITE}>`, ['SENT'], d0 + 5, 'Nous sommes absents jusqu\'au 20.', 'Réponse automatique', 'Cliente o <cliente-o@example.test>', [{ name: 'Auto-Submitted', value: 'auto-replied' }]));
     gmail.m!.push(message('m3', 'Mail Delivery Subsystem <mailer-daemon@example.test>', ['INBOX'], d0 + 10, 'Message non remis.', 'Delivery Status Notification (Failure)'));
     await pause(30);
     const p2 = await passer(p1.curseur);
     assert.equal(p2.reussi, true, JSON.stringify(p2.comptes));
-    assert.deepEqual(await auteurs(), { j: 'inconnu', k: 'inconnu', l: 'equipe', m: 'inconnu', n: 'equipe' });
-    assert.deepEqual(await groupes(), { j: 'aVous', k: 'aVous', l: 'service', m: 'aVous', n: 'service' });
-    assert.equal(await demandes.compterAVousDeRepondre(base.db, new Date()), 3);
+    assert.deepEqual(await auteurs(), { j: 'inconnu', k: 'inconnu', l: 'equipe', m: 'inconnu', n: 'equipe', o: 'cliente' });
+    assert.deepEqual(await groupes(), { j: 'aVous', k: 'aVous', l: 'service', m: 'aVous', n: 'service', o: 'aVous' });
+    assert.equal(await demandes.compterAVousDeRepondre(base.db, new Date()), 4);
   });
 
   it('constat 5 : relecture facultative, une lecture en échec n\'est qu\'un compte, et un fil relu ne retient jamais le curseur', async () => {
