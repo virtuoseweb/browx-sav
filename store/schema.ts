@@ -129,6 +129,9 @@ export const decisions = pgTable('decisions', {
   tokensSortie: integer('tokens_sortie'),
   dossierId: integer('dossier_id').references(() => dossiers.id), // null : décision d'un rejeu, ou d'avant les dossiers
   decideLe: instant('decide_le').notNull().defaultNow(),
+  // Lot L16 : le demandeur a des commandes Shopify (fenêtre de connectors/shopify.ts, FENETRE_JOURS), lues par le passage pour le routeur.
+  // null : Shopify indisponible, demandeur illisible, décision sans lecture (formulaire non conforme, lecture impossible) ou rejeu.
+  clientConnu: boolean('client_connu'),
 }, (t) => [
   unique('decisions_message_version').on(t.messageGmail, t.versionRouteur),
   index('decisions_fil').on(t.filId),
@@ -501,4 +504,26 @@ export const campagnesCibles = pgTable('campagnes_cibles', {
   primaryKey({ columns: [t.campagneId, t.filId] }),
   check('campagnes_cibles_issue', sql`${t.issue} ~ '^[a-z0-9_:]{1,80}$'`),
   index('campagnes_cibles_dossier').on(t.dossierId),
+]);
+
+// --- E-mails écartés (lot L16) : fils que le passage n'envoie pas au routeur (jobs/entree.ts, analyserFil) ---
+// Une ligne par (fil, dernier message) vu écarté, pour que la File les montre ; JAMAIS une décision (un fil marqué décidé ne serait plus
+// traité). Aucun corps, aucune adresse : l'identifiant Gmail du fil et du message, la raison (liste fermée) et l'instant. Pas de clé vers
+// `fils` : un fil seulement écarté n'y a pas de ligne. `message_gmail` vaut MESSAGE_FIL_VIDE pour un fil sans message.
+export const RAISONS_ECART = ['vide', 'propre_adresse', 'rebond', 'reponse_automatique'] as const;
+export type RaisonEcart = (typeof RAISONS_ECART)[number];
+export const MESSAGE_FIL_VIDE = 'aucun';
+
+export const ecartes = pgTable('ecartes', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  passageId: integer('passage_id').notNull().references(() => passages.id),
+  filId: text('fil_id').notNull(),
+  messageGmail: text('message_gmail').notNull(),
+  raison: text('raison').$type<RaisonEcart>().notNull(),
+  vuLe: instant('vu_le').notNull().defaultNow(),
+}, (t) => [
+  unique('ecartes_fil_message').on(t.filId, t.messageGmail),
+  check('ecartes_raison', sql`${t.raison} in (${liste(RAISONS_ECART)})`),
+  check('ecartes_ids_courts', sql`char_length(${t.filId}) <= 100 and char_length(${t.messageGmail}) <= 100`),
+  index('ecartes_vu_le').on(t.vuLe),
 ]);

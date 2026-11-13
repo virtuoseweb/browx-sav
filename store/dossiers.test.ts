@@ -300,8 +300,14 @@ describe('enregistrerEtRattacher : une transaction, décision puis état du fil 
     const ecrits = m.requetes.filter((r) => /^(insert|update)/.test(r.sql));
     assert.ok(ecrits.every((r) => r.transaction), 'tout dans la transaction');
     assert.deepEqual(ecrits.map((r) => /^(?:insert into|update) "(\w+)"/.exec(r.sql)![1]),
-      ['fils', 'decisions', 'fils', 'dossiers', 'dossiers', 'dossiers_fils', 'decisions'],
-      'fil, décision, état du fil, clôture des inactifs, dossier, lien, dossier de la décision');
+      ['fils', 'decisions', 'decisions', 'fils', 'dossiers', 'dossiers', 'dossiers_fils', 'decisions'],
+      'fil, décision, client connu (lot L16), état du fil, clôture des inactifs, dossier, lien, dossier de la décision');
+    // Lot L16 : client_connu écrit sur la décision dans la même transaction, null quand le passage ne le transmet pas.
+    assert.match(ecrits[2]!.sql, /^update "decisions" set "client_connu" = \$1 where "decisions"\."id" = \$2$/);
+    assert.deepEqual(ecrits[2]!.params, [null, 42]);
+    const avec = fauxPostgres(repondre);
+    await enregistrerEtRattacher(avec.db, entree, 'AUTO', { maintenant: t(1), eluFilId: null, clientConnu: false });
+    assert.deepEqual(avec.requetes.find((r) => /^update "decisions" set "client_connu"/.test(r.sql))!.params, [false, 42]);
     const decision = ecrits[1]!;
     assert.doesNotMatch(decision.sql, /dossiers_fils/, 'le dossier ne vient pas du fil : il vient du rattachement');
     assert.match(decision.sql, /returning "id", "dossier_id"$/);

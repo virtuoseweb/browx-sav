@@ -694,3 +694,8 @@ td.td-court .rangee { flex-wrap: nowrap; }
 @media (max-width: 600px) {
   .empilable .marqueur { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* Puces des catégories de la File (lot L16) : des onglets (§5, rayon 6 px, jamais de pilule), le compte en chiffres tabulaires, graisse 500. */
+.categories .onglet { gap: var(--e-2); }
+.compte-categorie { color: var(--body); font-size: 12px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.categories .onglet[aria-current='page'] .compte-categorie { color: var(--ink); }

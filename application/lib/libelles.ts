@@ -414,3 +414,45 @@ export const REFUS_TRAITEMENT: Record<string, string> = {
   alerte_inconnue: 'Refusé : alerte inconnue.',
   auteur_invalide: 'Refusé : adresse de session illisible.',
 };
+
+// --- Catégories de la File (lot L16, store/categories.ts) ---
+// Étiquette de vue de chaque e-mail : libellé court et famille de marqueur. Une catégorie sans libellé garde son code (jamais un libellé deviné) ;
+// lib/libelles.spec.ts vérifie que chaque catégorie de CATEGORIES_VUE en a un.
+const LIBELLE_SAV: Record<string, string> = {
+  flux_1: 'Suivi de colis', flux_2: 'Rétractation', flux_3: 'Erreur de produit', flux_4: 'Livré non reçu', precision: 'Précision demandée',
+};
+const CATEGORIES_FIXES: Record<string, Statut> = {
+  spam: { libelle: 'Spam', famille: 'etat-clos' },
+  automatique: { libelle: 'Automatique', famille: 'etat-clos' },
+  pris_equipe: { libelle: 'Pris par l\'équipe', famille: 'etat-brouillon' },
+  urgente: { libelle: 'Urgente', famille: 'etat-echec' },
+  prospect: { libelle: 'Prospect ou démarchage', famille: 'etat-ombre' },
+  sans_demande: { libelle: 'Sans demande', famille: 'etat-ombre' },
+  exception: { libelle: 'Exception à traiter', famille: 'etat-attention' },
+  sav_autre: { libelle: 'Autre demande SAV', famille: 'etat-envoi' },
+  ecartes: { libelle: 'Écartés', famille: 'etat-clos' },
+};
+export function categorieAffichee(c: string): Statut {
+  if (Object.hasOwn(CATEGORIES_FIXES, c)) return CATEGORIES_FIXES[c]!;
+  if (c.startsWith('sav_')) {
+    const flux = c.slice('sav_'.length);
+    if (Object.hasOwn(LIBELLE_SAV, flux)) return { libelle: LIBELLE_SAV[flux]!, famille: 'etat-envoi' };
+  }
+  return { libelle: c, famille: 'etat-ombre' };
+}
+
+// Client : commandes Shopify trouvées pour l'expéditeur (« connu »), aucune (« sans commande », pas forcément un prospect), non lu.
+export const LIBELLE_CLIENT: Record<'connu' | 'nouveau' | 'inconnu', string> = {
+  connu: 'Client connu', nouveau: 'Sans commande', inconnu: 'Non vérifié',
+};
+
+// Exclusions du routeur (motif `exclusion_<x>`).
+export const LIBELLE_EXCLUSION: Record<string, string> = {
+  spam: 'Spam', reponse_automatique: 'Réponse automatique', rebond_autre: 'Rebond', no_reply: 'Adresse sans réponse', futurlog: 'Futurlog',
+  notification: 'Notification', liste_diffusion: 'Liste de diffusion',
+};
+
+// Raisons d'un e-mail écarté avant le routeur (store/schema.ts, RAISONS_ECART).
+export const LIBELLE_RAISON_ECART: Record<string, string> = {
+  vide: 'Fil vide', propre_adresse: 'Notre adresse', rebond: 'Rebond', reponse_automatique: 'Réponse automatique',
+};

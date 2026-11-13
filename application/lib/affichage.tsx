@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import type { ModePassage, StatutEnvoi, StatutPassage } from '../../store/schema.ts';
 import type { LigneFile } from '../../store/tableau.ts';
 import type { Indisponible } from './lecture-directe.ts';
+import { MarqueurCategorie, MentionClient } from './categorie.tsx';
 import { MODE_PASSAGE, STATUT_ENVOI, STATUT_PASSAGE, libelleIntention, libelleMotif, libelleReponse, minusculeInitiale } from './libelles.ts';
 import type { Famille, Statut } from './libelles.ts';
 
@@ -99,12 +100,13 @@ export function TableauDecisions({ lignes, legende }: { lignes: LigneFile[]; leg
               <td data-libelle="Date" className="code td-date">{dateParis(d.decideLe)}</td>
               <td data-libelle="Message" className="td-message" title={`fil ${d.filId}`}>
                 <span className="intentions">
+                  <MarqueurCategorie categorie={d.categorie} />
                   <Motif motif={d.motif} regle={d.regle} />
                   {d.urgente && <Marqueur famille="etat-echec">urgente</Marqueur>}
                   <span className="caption td-fil">fil&nbsp;{d.filId}</span>
                 </span>
               </td>
-              <td data-libelle="Demande" className="td-marque"><Intentions a={d.intentionA} b={d.intentionB} /></td>
+              <td data-libelle="Demande" className="td-marque"><Intentions a={d.intentionA} b={d.intentionB} /> <MentionClient connu={d.clientConnu} /></td>
               <td data-libelle="Réponse" className="td-marque"><Reponse d={d} /></td>
               <td data-libelle="Envoi" className="td-marque">{d.envoi === null ? <Vide /> : <StatutMarqueur s={STATUT_ENVOI[d.envoi]} />}</td>
               <td data-libelle="Dossier" className="td-dossier"><LienDossier id={d.dossierId} /></td>

@@ -284,7 +284,7 @@ describe('passage : stockage réel par le vrai drizzle, dossiers et rejeu', () =
     const m = fauxPostgres(repondre);
     const id = await stockageReel(m.db).enregistrer(d('v1'), 'AUTO', { maintenant: MAINTENANT, eluFilId: null });
     assert.equal(id, 42);
-    assert.deepEqual(tablesEcrites(m.requetes), ['fils', 'decisions', 'fils', 'dossiers', 'dossiers', 'dossiers_fils', 'decisions']);
+    assert.deepEqual(tablesEcrites(m.requetes), ['fils', 'decisions', 'decisions', 'fils', 'dossiers', 'dossiers', 'dossiers_fils', 'decisions'], 'la 2e : client_connu (lot L16)');
     assert.ok(m.requetes.filter((r) => /^(insert|update)/.test(r.sql)).every((r) => r.transaction));
   });
 

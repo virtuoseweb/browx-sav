@@ -20,7 +20,10 @@ import {
 import type { Db, EtatDisjoncteur } from './db.ts';
 import { estClos } from './dossiers.ts';
 import { STATUTS_SANS_SUITE } from './exception-suite.ts';
-import { alertes, decisions, dossiers, envois, passages } from './schema.ts';
+import { CATEGORIES, CATEGORIE_EXCLUSION, EXCLUSIONS, FAMILLE_INTENTION, MOTIFS_EQUIPE } from './categories.ts';
+import { INTENTIONS } from '../core/route/types.ts';
+import type { Exclusion, Intention } from '../core/route/types.ts';
+import { alertes, decisions, dossiers, ecartes, envois, passages } from './schema.ts';
 import type { ModePassage, StatutEnvoi, StatutPassage, TypeAlerte } from './schema.ts';
 
 type Lecture = Pick<Db, 'select'>;
@@ -133,6 +136,12 @@ export interface FiltresFile {
   motif?: string | null; // un motif du graphe du routeur (MOTIFS_DU_GRAPHE) : nœud du canvas
   regle?: string | null; // une règle du graphe (REGLES_DU_GRAPHE)
   routeur?: boolean; // décisions du routeur seulement, sans les exceptions de l'exécuteur des envois (canvas)
+  // Lot L16, listes fermées : catégorie (store/categories.ts, CATEGORIES ; `ecartes` n'est pas une décision et se lit par requeteEcartes),
+  // intention (A ou B), exclusion du routeur (motif `exclusion_<x>`), client connu / nouveau (aucune commande) / inconnu (non lu).
+  categorie?: string | null;
+  intention?: Intention | null;
+  exclusion?: Exclusion | null;
+  client?: Client | null;
 }
 
 // Exceptions écrites par l'exécuteur des envois (jobs/actions.ts, decisionException) : leur clé `envoi:…`, `ticket:…`, `decision:…` ou `manuel:…` (lot L6)
@@ -140,6 +149,45 @@ export interface FiltresFile {
 // motif et règle) : seul ce préfixe les distingue, sans migration. Constantes, jamais une valeur reçue : texte SQL littéral.
 export const PREFIXES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel'] as const;
 export const decisionDeLExecuteur = sql<boolean>`${decisions.messageGmail} ~ ${sql.raw(`'^(${PREFIXES_EXECUTEUR.join('|')}):'`)}`;
+
+// --- Catégorie d'une décision (lot L16), en SQL : la définition de store/categories.ts (categorieDe), même ordre, mêmes tables ---
+// Littéraux : constantes des tables fermées (motifs, intentions, flux), jamais une valeur reçue ; vérifiés avant d'être écrits.
+const litteral = (v: string): string => {
+  if (!/^[a-z0-9_]+$/i.test(v)) throw new Error('littéral refusé');
+  return `'${v}'`;
+};
+const listeSql = (vs: readonly string[]) => sql.raw(vs.map(litteral).join(', '));
+const FAMILLES = [...new Set(Object.values(FAMILLE_INTENTION))];
+const familleSql = (colonne: typeof decisions.intentionA | typeof decisions.intentionB) => sql`(case ${sql.join(FAMILLES.map((f) =>
+  sql`when ${colonne} in (${listeSql(INTENTIONS.filter((i: Intention) => FAMILLE_INTENTION[i] === f))}) then ${sql.raw(litteral(f))}`), sql` `)} end)`;
+const famA = familleSql(decisions.intentionA);
+const famB = familleSql(decisions.intentionB);
+const familleRetenueSql = sql`(case when ${famA} is null then ${famB} when ${famB} is null or ${famA} = ${famB} then ${famA} end)`;
+const motifsExclusion = (c: 'spam' | 'automatique') => EXCLUSIONS.filter((e: Exclusion) => CATEGORIE_EXCLUSION[e] === c).map((e) => `exclusion_${e}`);
+// Prédicat du flux en littéraux (mêmes parties que conditionFlux, partiesDuFlux) : la colonne de catégorie n'ajoute aucun paramètre à la requête.
+const fluxLitteral = (flux: string): SQL => {
+  const { routes, parCode } = partiesDuFlux(flux);
+  return or(
+    routes.length > 0 ? sql`${decisions.route} in (${listeSql(routes)})` : undefined,
+    ...parCode.map((x) => sql`(${decisions.route} = ${sql.raw(litteral(x.route))} and ${decisions.codeMessage} in (${listeSql(x.codes)}))`),
+  ) ?? sql`false`;
+};
+const etatDuFilSql = sql`(select "fils"."etat" from "fils" where "fils"."id" = "decisions"."fil_id")`;
+export const categorieEnBase = sql<string>`(case
+  when ${decisions.motif} in (${listeSql(motifsExclusion('spam'))}) then 'spam'
+  when ${decisions.motif} in (${listeSql(motifsExclusion('automatique'))}) then 'automatique'
+  when ${etatDuFilSql} = 'HUMAIN' or ${decisions.motif} in (${listeSql(MOTIFS_EQUIPE)}) then 'pris_equipe'
+  when ${decisions.urgente} then 'urgente'
+  when ${familleRetenueSql} = 'prospect' then 'prospect'
+  when ${familleRetenueSql} = 'sans_demande' then 'sans_demande'
+  when ${decisions.routeAujourdhui} = 'exception' then 'exception'
+  ${sql.join(FLUX.map((f) => sql`when ${fluxLitteral(f)} then ${sql.raw(litteral(`sav_${f}`))}`), sql` `)}
+  else 'sav_autre' end)`;
+
+export const CLIENTS = ['connu', 'nouveau', 'inconnu'] as const;
+export type Client = (typeof CLIENTS)[number];
+const conditionClient = (c: Client): SQL =>
+  c === 'connu' ? sql`${decisions.clientConnu} is true` : c === 'nouveau' ? sql`${decisions.clientConnu} is false` : sql`${decisions.clientConnu} is null`;
 
 export const SANS_FILTRE: FiltresFile = { depuis: null, flux: null, route: null, exception: false, urgente: false, motif: null, regle: null, routeur: false };
 
@@ -159,6 +207,8 @@ export interface LigneFile {
   modele: string | null;
   dossierId: number | null;
   envoi: StatutEnvoi | null; // statut du dernier envoi de la décision, s'il existe
+  categorie: string; // lot L16 : catégorie de vue (categorieEnBase)
+  clientConnu: boolean | null; // lot L16 : null = non lu
 }
 
 // Dernier envoi de la décision, en sous-requête : une décision n'a qu'une ligne de file même si elle a plusieurs envois. Noms qualifiés
@@ -169,12 +219,17 @@ const colonnesFile = {
   id: decisions.id, passageId: decisions.passageId, decideLe: decisions.decideLe, filId: decisions.filId, intentionA: decisions.intentionA,
   intentionB: decisions.intentionB, route: decisions.route, routeAujourdhui: decisions.routeAujourdhui, motif: decisions.motif, regle: decisions.regle,
   urgente: decisions.urgente, codeMessage: decisions.codeMessage, modele: decisions.modele, dossierId: decisions.dossierId, envoi: dernierEnvoi,
+  categorie: categorieEnBase, clientConnu: decisions.clientConnu,
 };
 
 // Motif et règle : listes fermées du graphe, comme le flux ; une autre valeur est refusée, jamais passée à la requête.
 export function conditionsFile(f: FiltresFile): SQL | undefined {
   if (f.motif != null && !MOTIFS_DU_GRAPHE.includes(f.motif)) throw new Error('motif inconnu');
   if (f.regle != null && !REGLES_DU_GRAPHE.includes(f.regle)) throw new Error('règle inconnue');
+  if (f.categorie != null && !(CATEGORIES as readonly string[]).includes(f.categorie)) throw new Error('catégorie inconnue');
+  if (f.intention != null && !(INTENTIONS as readonly string[]).includes(f.intention)) throw new Error('intention inconnue');
+  if (f.exclusion != null && !EXCLUSIONS.includes(f.exclusion)) throw new Error('exclusion inconnue');
+  if (f.client != null && !CLIENTS.includes(f.client)) throw new Error('client inconnu');
   return and(
     decisionHorsRejeu,
     f.depuis === null ? undefined : gte(decisions.decideLe, f.depuis),
@@ -185,7 +240,32 @@ export function conditionsFile(f: FiltresFile): SQL | undefined {
     f.motif == null ? undefined : eq(decisions.motif, f.motif),
     f.regle == null ? undefined : eq(decisions.regle, f.regle),
     f.routeur === true ? not(decisionDeLExecuteur) : undefined,
+    f.categorie == null ? undefined : sql`${categorieEnBase} = ${f.categorie}`,
+    f.intention == null ? undefined : or(eq(decisions.intentionA, f.intention), eq(decisions.intentionB, f.intention)),
+    f.exclusion == null ? undefined : eq(decisions.motif, `exclusion_${f.exclusion}`),
+    f.client == null ? undefined : conditionClient(f.client),
   );
+}
+
+// Compteurs par catégorie (lot L16) : mêmes filtres que la file, sauf la catégorie elle-même (les puces en tête de la File).
+export function requeteComptesCategories(db: Lecture, f: FiltresFile) {
+  return db.select({ categorie: categorieEnBase, n: sql<number>`count(*)`.mapWith(Number) }).from(decisions)
+    .where(conditionsFile({ ...f, categorie: null })).groupBy(sql`1`); // par position : les paramètres du CASE ne se comparent pas d'une clause à l'autre
+}
+
+// --- E-mails écartés (lot L16) : table `ecartes`, jamais une décision ---
+export interface LigneEcartee { id: number; filId: string; messageGmail: string; raison: string; vuLe: Date; passageId: number }
+
+// Écartés vus depuis `depuis`, les plus récents d'abord, par page (curseur : id de la dernière ligne de la page précédente).
+export function requeteEcartes(db: Lecture, depuis: Date | null, avant: number | null, limite: number) {
+  return db.select({ id: ecartes.id, filId: ecartes.filId, messageGmail: ecartes.messageGmail, raison: ecartes.raison, vuLe: ecartes.vuLe, passageId: ecartes.passageId })
+    .from(ecartes).where(and(depuis === null ? undefined : gte(ecartes.vuLe, depuis), avant === null ? undefined : lt(ecartes.id, avant)))
+    .orderBy(desc(ecartes.id)).limit(limite);
+}
+
+// Compteur de la puce « écartés » : la période seule (les autres filtres portent sur des décisions).
+export function requeteCompteEcartes(db: Lecture, depuis: Date | null) {
+  return db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(ecartes).where(depuis === null ? undefined : gte(ecartes.vuLe, depuis));
 }
 
 // Ordre des listes : decide_le décroissant, l'id ne fait que départager. Une décision redécidée (requeteDecision, store/db.ts) garde son

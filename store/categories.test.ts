@@ -1,0 +1,187 @@
+// Catégories de la File (lot L16). Deux parties :
+// 1. sans base : tables fermées et exhaustives (chaque intention, chaque exclusion du graphe du routeur a exactement une catégorie ; chaque
+//    catégorie est atteinte ; l'ordre de priorité) ;
+// 2. sur une vraie base Postgres jetable (SAV_TEST_DATABASE_URL, déjà migrée ; sans elle, ignoré) : la catégorie SQL (categorieEnBase) égale
+//    categorieDe sur chaque sortie du graphe croisée avec urgence, intentions et état du fil ; chaque filtre de la File (catégorie, intention,
+//    exclusion, client) rend exactement l'ensemble attendu ; les compteurs égalent un recomptage en JS ; les écartés se lisent à part.
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { MOTIFS_DU_GRAPHE, SORTIES } from '../core/route/graphe.ts';
+import { INTENTIONS } from '../core/route/types.ts';
+import {
+  CATEGORIES, CATEGORIE_EXCLUSION, EXCLUSIONS, FAMILLE_INTENTION, MOTIFS_EQUIPE, categorieDe, familleRetenue, intentionsSansFamille,
+} from './categories.ts';
+import type { LigneCategorisable } from './categories.ts';
+import { FLUX, ouvrir } from './db.ts';
+import type { Base } from './db.ts';
+import { CLIENTS, SANS_FILTRE, requeteCompteEcartes, requeteComptesCategories, requeteEcartes, requeteFile } from './tableau.ts';
+
+const ligne = (o: Partial<LigneCategorisable>): LigneCategorisable => ({
+  motif: 'colisee_en_attente', route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: 'T1', urgente: false,
+  intentionA: 'suivi_colis', intentionB: 'suivi_colis', etatFil: 'AUTO', ...o,
+});
+
+describe('tables fermées et exhaustives', () => {
+  it('chaque intention de INTENTIONS a exactement une famille, et aucune famille ne vise une intention disparue', () => {
+    assert.deepEqual(intentionsSansFamille(), []);
+    assert.deepEqual(Object.keys(FAMILLE_INTENTION).sort(), [...INTENTIONS].sort());
+    assert.equal(FAMILLE_INTENTION.hors_perimetre, 'prospect');
+    assert.equal(FAMILLE_INTENTION.sans_demande, 'sans_demande');
+  });
+
+  it('chaque motif exclusion_* du graphe du routeur a exactement une catégorie (spam ou automatique), et aucune entrée morte', () => {
+    const duGraphe = MOTIFS_DU_GRAPHE.filter((m) => m.startsWith('exclusion_')).map((m) => m.slice('exclusion_'.length)).sort();
+    assert.ok(duGraphe.length >= 7, 'la garde lit bien les exclusions du graphe');
+    assert.deepEqual([...EXCLUSIONS].sort(), duGraphe);
+    for (const e of duGraphe) assert.equal(categorieDe(ligne({ motif: `exclusion_${e}`, route: 'aucune_action', routeAujourdhui: 'aucune_action', codeMessage: null })), CATEGORIE_EXCLUSION[e as keyof typeof CATEGORIE_EXCLUSION]);
+    assert.equal(CATEGORIE_EXCLUSION.spam, 'spam');
+  });
+
+  it('les motifs de reprise humaine existent dans le graphe (une garde sur un nom disparu serait vide)', () => {
+    for (const m of MOTIFS_EQUIPE) assert.ok(MOTIFS_DU_GRAPHE.includes(m), m);
+  });
+
+  it('chaque sortie du graphe a une catégorie de la liste fermée, et chaque catégorie est atteinte', () => {
+    const vues = new Set<string>();
+    for (const s of SORTIES) {
+      for (const urgente of [false, true]) for (const etatFil of ['AUTO', 'HUMAIN']) for (const [a, b] of [['suivi_colis', 'suivi_colis'], ['hors_perimetre', null], [null, 'sans_demande'], [null, null]]) {
+        const c = categorieDe(ligne({ motif: s.motif, route: s.route, routeAujourdhui: s.route, codeMessage: s.code, urgente, etatFil, intentionA: a, intentionB: b }));
+        assert.ok((CATEGORIES as readonly string[]).includes(c), `${s.motif} : ${c}`);
+        vues.add(c);
+      }
+    }
+    assert.deepEqual([...vues].sort(), [...CATEGORIES].sort());
+    for (const f of FLUX) assert.ok(vues.has(`sav_${f}`), f);
+  });
+});
+
+describe('ordre de priorité', () => {
+  it('exclusion > équipe > urgente > prospect, sans demande > exception > flux > autre', () => {
+    assert.equal(categorieDe(ligne({ motif: 'exclusion_spam', etatFil: 'HUMAIN', urgente: true })), 'spam');
+    assert.equal(categorieDe(ligne({ motif: 'exclusion_notification', etatFil: 'HUMAIN' })), 'automatique');
+    assert.equal(categorieDe(ligne({ etatFil: 'HUMAIN', urgente: true })), 'pris_equipe', 'fil repris après la décision');
+    assert.equal(categorieDe(ligne({ motif: 'fil_humain', etatFil: null })), 'pris_equipe');
+    assert.equal(categorieDe(ligne({ urgente: true, intentionA: 'hors_perimetre', intentionB: null })), 'urgente');
+    assert.equal(categorieDe(ligne({ intentionA: 'hors_perimetre', intentionB: 'hors_perimetre', route: 'exception', routeAujourdhui: 'exception' })), 'prospect');
+    assert.equal(categorieDe(ligne({ intentionA: null, intentionB: 'sans_demande', route: 'aucune_action', routeAujourdhui: 'aucune_action' })), 'sans_demande');
+    assert.equal(categorieDe(ligne({ route: 'flux_1_C', routeAujourdhui: 'exception', codeMessage: 'T2' })), 'exception', 'bloquée aujourd\'hui');
+    assert.equal(categorieDe(ligne({})), 'sav_flux_1');
+    assert.equal(categorieDe(ligne({ route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T9' })), 'sav_precision');
+    assert.equal(categorieDe(ligne({ motif: 'doublon_rattache', route: 'aucune_action', routeAujourdhui: 'aucune_action', codeMessage: null })), 'sav_autre');
+  });
+
+  it('A et B : famille retenue quand elles s\'accordent, aucune si elles divergent (la décision reste exception ou flux)', () => {
+    assert.equal(familleRetenue('hors_perimetre', null), 'prospect');
+    assert.equal(familleRetenue(null, 'hors_perimetre'), 'prospect');
+    assert.equal(familleRetenue('suivi_colis', 'livre_non_recu'), 'sav');
+    assert.equal(familleRetenue('hors_perimetre', 'suivi_colis'), null);
+    assert.equal(familleRetenue('inventee', null), null);
+    assert.equal(categorieDe(ligne({ intentionA: 'hors_perimetre', intentionB: 'suivi_colis', route: 'exception', routeAujourdhui: 'exception' })), 'exception');
+  });
+});
+
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+
+describe('catégorie SQL = catégorie JS, filtres et compteurs (Postgres réel jetable)', { skip: URL_BASE === undefined ? 'SAV_TEST_DATABASE_URL absente : base jetable requise' : false }, () => {
+  let base: Base;
+  type Attendu = LigneCategorisable & { id: number; clientConnu: boolean | null };
+  const attendus: Attendu[] = [];
+
+  before(async () => {
+    base = ouvrir(URL_BASE!);
+    const sql = base.sql;
+    await sql`truncate passages, fils, decisions, ecartes restart identity cascade`;
+    const [p] = await sql`insert into passages (statut, mode) values ('reussi', 'ombre') returning id`;
+    // Fils : un par état (AUTO, HUMAIN), un fil inconnu de `fils` est impossible (clé étrangère des décisions).
+    await sql`insert into fils (id, etat) values ('f-auto', 'AUTO'), ('f-humain', 'HUMAIN')`;
+    const intentions: [string | null, string | null][] = [['suivi_colis', 'suivi_colis'], ['hors_perimetre', null], [null, 'sans_demande'], ['hors_perimetre', 'retractation'], [null, null]];
+    let n = 0;
+    const lignes: Record<string, unknown>[] = [];
+    for (const s of SORTIES) for (const urgente of [false, true]) for (const fil of ['f-auto', 'f-humain']) for (const [a, b] of intentions) {
+      n++;
+      // Route du jour : celle de la sortie, sauf une décision sur trois d'un flux, bloquée aujourd'hui (exception), comme T2.
+      const routeAujourdhui = s.route.startsWith('flux_') && n % 3 === 0 ? 'exception' : s.route;
+      const clientConnu = [true, false, null][n % 3]!;
+      lignes.push({
+        passage_id: p!.id, fil_id: fil, message_gmail: `m${n}`, version_routeur: 'v', route: s.route, route_aujourdhui: routeAujourdhui, code_message: s.code,
+        actions: '[]', motif: s.motif, regle: s.regle, urgente, intention_a: a, intention_b: b, client_connu: clientConnu,
+      });
+      attendus.push({ id: n, motif: s.motif, route: s.route, routeAujourdhui, codeMessage: s.code, urgente, intentionA: a, intentionB: b, etatFil: fil === 'f-humain' ? 'HUMAIN' : 'AUTO', clientConnu });
+    }
+    for (let i = 0; i < lignes.length; i += 500) await sql`insert into decisions ${sql(lignes.slice(i, i + 500))}`;
+    // Une décision de rejeu : jamais dans la File ni ses compteurs.
+    await sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente)
+      values (${p!.id}, 'f-auto', 'rejeu1', 'v-rejeu', 'exception', 'exception', '[]'::jsonb, 'fil_humain', 'x', false)`;
+    await sql`insert into ecartes (passage_id, fil_id, message_gmail, raison, vu_le) values
+      (${p!.id}, 'e1', 'x1', 'rebond', now()), (${p!.id}, 'e2', 'x2', 'reponse_automatique', now()), (${p!.id}, 'e3', 'aucun', 'vide', now() - interval '40 days')`;
+  });
+  after(async () => {
+    await base?.fermer();
+  });
+
+  const toutes = async (f: typeof SANS_FILTRE) => {
+    const sortie: { id: number; categorie: string; clientConnu: boolean | null }[] = [];
+    let avant: number | null = null;
+    for (;;) {
+      const page = await requeteFile(base.db, f, avant, 500);
+      sortie.push(...page);
+      if (page.length < 500) return sortie;
+      avant = page.at(-1)!.id;
+    }
+  };
+
+  it('chaque ligne : la catégorie SQL égale categorieDe (sorties du graphe × urgence × état du fil × intentions)', async () => {
+    const lues = await toutes(SANS_FILTRE);
+    assert.equal(lues.length, attendus.length, 'le rejeu est exclu, rien d\'autre');
+    const parId = new Map(lues.map((l) => [l.id, l]));
+    const ecarts = attendus.filter((a) => parId.get(a.id)!.categorie !== categorieDe(a)).map((a) => `${a.id} ${a.motif} : sql ${parId.get(a.id)!.categorie}, js ${categorieDe(a)}`);
+    assert.deepEqual(ecarts.slice(0, 5), []);
+    assert.deepEqual(new Set(lues.map((l) => l.categorie)), new Set(CATEGORIES), 'toutes les catégories sont représentées');
+  });
+
+  it('filtre catégorie : exactement les lignes de cette catégorie ; compteurs = recomptage JS ; une catégorie inconnue est refusée', async () => {
+    const comptes = new Map((await requeteComptesCategories(base.db, SANS_FILTRE)).map((c) => [c.categorie, c.n]));
+    for (const c of CATEGORIES) {
+      const ids = (await toutes({ ...SANS_FILTRE, categorie: c })).map((l) => l.id).sort((x, y) => x - y);
+      const attendu = attendus.filter((a) => categorieDe(a) === c).map((a) => a.id);
+      assert.deepEqual(ids, attendu, c);
+      assert.equal(comptes.get(c) ?? 0, attendu.length, `compte ${c}`);
+    }
+    assert.throws(() => requeteFile(base.db, { ...SANS_FILTRE, categorie: "x' or 1=1" }, null, 1), /catégorie inconnue/);
+  });
+
+  it('compteurs : suivent les autres filtres (ici urgente et client), jamais la catégorie elle-même', async () => {
+    const f = { ...SANS_FILTRE, urgente: true, client: 'connu' as const, categorie: 'exception' };
+    const comptes = new Map((await requeteComptesCategories(base.db, f)).map((c) => [c.categorie, c.n]));
+    for (const c of CATEGORIES) assert.equal(comptes.get(c) ?? 0, attendus.filter((a) => a.urgente && a.clientConnu === true && categorieDe(a) === c).length, c);
+  });
+
+  it('filtres intention (A ou B), exclusion (motif exclusion_<x>), client (connu, sans commande, non vérifié)', async () => {
+    for (const i of ['hors_perimetre', 'sans_demande', 'retractation'] as const) {
+      const ids = (await toutes({ ...SANS_FILTRE, intention: i })).map((l) => l.id).sort((x, y) => x - y);
+      assert.deepEqual(ids, attendus.filter((a) => a.intentionA === i || a.intentionB === i).map((a) => a.id), i);
+    }
+    for (const e of EXCLUSIONS) {
+      const ids = (await toutes({ ...SANS_FILTRE, exclusion: e })).map((l) => l.id).sort((x, y) => x - y);
+      const attendu = attendus.filter((a) => a.motif === `exclusion_${e}`).map((a) => a.id);
+      assert.ok(attendu.length > 0, e);
+      assert.deepEqual(ids, attendu, e);
+    }
+    for (const c of CLIENTS) {
+      const valeur = c === 'connu' ? true : c === 'nouveau' ? false : null;
+      const lues = await toutes({ ...SANS_FILTRE, client: c });
+      assert.deepEqual(lues.map((l) => l.id).sort((x, y) => x - y), attendus.filter((a) => a.clientConnu === valeur).map((a) => a.id), c);
+      assert.ok(lues.every((l) => l.clientConnu === valeur), c);
+    }
+  });
+
+  it('écartés : lus à part, période comprise, jamais dans les décisions', async () => {
+    const depuis = new Date(Date.now() - 7 * 86_400_000);
+    assert.deepEqual((await requeteEcartes(base.db, depuis, null, 50)).map((e) => e.raison), ['reponse_automatique', 'rebond']);
+    assert.equal((await requeteCompteEcartes(base.db, depuis))[0]!.n, 2);
+    assert.equal((await requeteCompteEcartes(base.db, null))[0]!.n, 3);
+    assert.deepEqual((await requeteEcartes(base.db, null, 2, 50)).map((e) => e.id), [1], 'page suivante par id');
+    assert.equal((await toutes(SANS_FILTRE)).length, attendus.length);
+  });
+});

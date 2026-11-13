@@ -81,6 +81,7 @@ import type {
 } from '../core/route/types.ts';
 import { estFormulaire, estRebond, estReponseAutomatique, exclusionDuMessage, parserFormulaire } from '../eval/extract.ts';
 import type { EnvoiLu, Observation, VueColis } from '../store/db.ts';
+import type { RaisonEcart } from '../store/schema.ts';
 
 const JOUR_MS = 86_400_000;
 const NUMEROS_MAX = 3; // au-delà de deux n°, le routeur sort déjà en exception deux_numeros : inutile de tout lire
@@ -124,7 +125,8 @@ export const estNotreEnvoi = (m: MessageGmail, nos: NosEnvois): boolean =>
 
 // --- Analyse du fil ---
 
-export type Ecart = 'vide' | 'propre_adresse' | 'rebond' | 'reponse_automatique';
+// Raisons d'un fil écarté : liste fermée de store/schema.ts (RAISONS_ECART, contrainte de la table `ecartes`, lot L16).
+export type Ecart = RaisonEcart;
 
 export interface FilAnalyse {
   filId: string;

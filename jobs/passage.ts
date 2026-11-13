@@ -62,13 +62,13 @@ import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlo
 import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
 import { empreinteConfiguration } from '../store/modeles.ts';
-import { MODES_PASSAGE, observationsColis } from '../store/schema.ts';
+import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsColis } from '../store/schema.ts';
 import type { ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
   deuxJoursOuvresAvant, elusDesDoublons, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, nosEnvois, numerosCites, texteUnite, vueDeExpeditions,
 } from './entree.ts';
-import type { CandidatDoublon, EtatStocke, FilAnalyse, PaireObservation } from './entree.ts';
+import type { CandidatDoublon, Ecart, EtatStocke, FilAnalyse, PaireObservation } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
 import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
@@ -286,6 +286,9 @@ export interface Stockage {
   envoisDuFil(filId: string): Promise<EnvoisDuFil>;
   envoisRecents(hache: string | null, commandes: string[], depuis: Date, filId: string, citees: string[]): Promise<EnvoiLu[]>; // `planifie` compte par (demandeur, n° cité), sauf la ligne du fil `filId`
   ticketF1(commandes: string[]): Promise<TicketF1>;
+  // Lot L16 : un fil écarté avant le routeur (vide, notre adresse, rebond, réponse automatique) est gardé dans `ecartes` pour la File, jamais
+  // comme une décision ; idempotent (fil, message). Jamais en rejeu. Optionnel : un faux stockage de test sans lui n'écrit rien.
+  ecarter?(e: { passageId: number; filId: string; messageGmail: string; raison: Ecart }): Promise<void>;
   // Blocages « jamais deux réponses » du fil (store/relance-fil.ts), lus par le passage `fil` seulement ; absent en mode `fil` : refus (fermé par défaut).
   blocagesRelance?(filId: string): Promise<BlocagesRelance>;
   // id de la décision ; écrit l'état du fil, remet ses échecs à 0 et rattache la décision à un dossier (store/dossiers.ts), le tout dans une
@@ -519,6 +522,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }
 
   let arrete = false; // après un arrêt, les autres fils en cours ne lancent plus aucune lecture
+  const clientsConnus = new Map<string, boolean | null>(); // lot L16 : par fil, lu par decider (absent : décision sans lecture, null)
   async function preparer(id: string, rang: number): Promise<Prepare> {
     if (arrete) return { type: 'ignore', compte: 'non_lu_apres_arret' };
     let f: FilAnalyse | null = null;
@@ -530,7 +534,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // Envois du fil lus avant l'analyse : un message sortant qui porte notre Message-ID n'est pas une reprise humaine (§2 étape 2).
       const duFil = rejeu === null ? await stockage.envoisDuFil(id) : null;
       const a = analyserFil(fil, p.boite, nosEnvois(duFil?.nos ?? null));
-      if (a.type === 'ecarte') return { type: 'ignore', compte: `ecarte_${a.raison}` };
+      if (a.type === 'ecarte') {
+        if (rejeu === null && stockage.ecarter) {
+          await stockage.ecarter({ passageId: p.passageId, filId: id, messageGmail: fil.messages.at(-1)?.id ?? MESSAGE_FIL_VIDE, raison: a.raison });
+        }
+        return { type: 'ignore', compte: `ecarte_${a.raison}` };
+      }
       f = a.fil;
       // Mode `fil` : jamais deux réponses. Refus nommé avant toute autre lecture (blocages en base, et notre envoi déjà dans le fil après le dernier
       // message de la cliente) ; puis la décision déjà prise sur ce message est ignorée (re-décision).
@@ -562,6 +571,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // R4 : un seul n° connu devient le n° retenu d'un fil qui n'en cite pas (core/route.ts) ; il est lu. Plusieurs : exception.
       const cites = numerosCites(f, null, null);
       let lectures = await lire(f, connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites, null);
+      // Lot L16 : client connu (commandes du demandeur trouvées), nouveau (aucune), ou null (Shopify indisponible, demandeur illisible).
+      clientsConnus.set(f.filId, lectures.autresLues ? lectures.historique.length > 0 : null);
       // Un envoi à l'issue inconnue décide à l'étape 2, sans classifieur (C16).
       // C14 non alimenté ici (plafondParPassage null, voulu) : le rang du fil compte les fils écartés, déjà décidés ou en exception, et
       // un T1 reporté au-delà du plafond deviendrait une exception sans brouillon. Le plafond (store/db.ts, lirePlafondEnvois) vit dans
@@ -655,7 +666,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       },
       etat,
       // État du dossier : celui que le routeur a vu (AUTO après un envoi du fil), pas celui, plus pauvre, écrit pour le fil.
-      { maintenant, eluFilId: elus.get(id) ?? filDeLaLignePlanifiee(sortie, entree), etatDossier: entree?.fil.etat ?? etatLu, historyId: f === null || rejeu !== null ? null : lusHistoryIds.get(id) ?? null },
+      {
+        maintenant, eluFilId: elus.get(id) ?? filDeLaLignePlanifiee(sortie, entree), etatDossier: entree?.fil.etat ?? etatLu,
+        historyId: f === null || rejeu !== null ? null : lusHistoryIds.get(id) ?? null, clientConnu: clientsConnus.get(id) ?? null,
+      },
     );
     compter('decisions');
     issues.set(id, `decide_${sortie.route}`);
@@ -937,6 +951,9 @@ export function stockageReel(db: Db): Stockage {
     },
     garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
     blocagesRelance: (filId) => lireBlocagesRelance(db, filId),
+    async ecarter(e) {
+      await db.insert(ecartesTable).values(e).onConflictDoNothing({ target: [ecartesTable.filId, ecartesTable.messageGmail] });
+    },
     // Rejeu (etat null) : la décision seule. Sinon décision, état du fil et dossier dans une seule transaction.
     async enregistrer(d, etat, rattachement) {
       if (etat === null) return enregistrerDecision(db, d);
