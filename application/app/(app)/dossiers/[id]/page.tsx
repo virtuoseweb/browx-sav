@@ -20,7 +20,9 @@ import type { DecisionLue, Effet, Entree, Etape as EtapeRail, HorsTour, Noeud, T
 import { libelleDepart } from '../../../../lib/envoi-manuel.ts';
 import { FILS_MAX, boiteSav, lireFils } from '../../../../lib/lecture-directe.ts';
 import type { FilsAffiches, Indisponible, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
-import { REFUS_TRAITEMENT, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleIntention, libelleReponse, minusculeInitiale, statut } from '../../../../lib/libelles.ts';
+import { ETAT_DOSSIER, REFUS_TRAITEMENT, TEXTE_PREREMPLI, TYPE_CAMPAGNE, issueCampagne, libelleFlux, libelleIntention, libelleReponse, minusculeInitiale, statut } from '../../../../lib/libelles.ts';
+import { MarqueurCategorie } from '../../../../lib/categorie.tsx';
+import { categorieDe } from '../../../../../store/categories.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
 import { STATUTS_MANUEL_BLOQUANT } from '../../../../../store/schema.ts';
@@ -29,14 +31,15 @@ import type { ElementChronologie } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../../commandes/etat-futurlog.tsx';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { lever, leverEnvoi, relancer } from './commandes-relance.ts';
+import { prendre, rendre } from './commandes-main.ts';
 import { rouvrir, traiter } from '../../exceptions/commandes-exceptions.ts';
 import { lireMessageTraitement } from '../../../../lib/filtres.ts';
 import { marqueDeLaDecision } from '../../../../../store/traitement.ts';
 import '../../reglages/reglages.css'; // case de confirmation et champ désactivé (rg-case, rg-fieldset), comme la page d'un modèle
 import { auth, autorisee } from '../../../../auth.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
-import { roleDe } from '../../../../../store/reglages.ts';
-import type { Role } from '../../../../../store/reglages.ts';
+import { etatsMain, roleDe } from '../../../../../store/reglages.ts';
+import type { EtatMain, Role } from '../../../../../store/reglages.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -122,7 +125,7 @@ function Classe({ d }: { d: DecisionLue }) {
 }
 
 // Second rang : le motif et sa règle seulement ; route, modèle et langue en infobulle.
-function Decision({ d, relance }: { d: DecisionLue; relance: boolean }) {
+function Decision({ d, relance, etatFil }: { d: DecisionLue; relance: boolean; etatFil: string | null }) {
   const reponse = minusculeInitiale(libelleReponse(d.route, d.codeMessage));
   const titre = [`route ${d.route}`, d.modele && `modèle ${d.modele}`, d.langue && `langue ${d.langue}`].filter(Boolean).join(' · ');
   return (
@@ -130,6 +133,7 @@ function Decision({ d, relance }: { d: DecisionLue; relance: boolean }) {
       <span className="rangee">
         <span><span className="fort">{relance ? 'Nouvelle décision' : 'Décision'}</span> : <Motif motif={d.motif} />, {reponse}</span>
         {d.urgente && <Marqueur famille="etat-echec">urgente</Marqueur>}
+        <MarqueurCategorie categorie={categorieDe({ motif: d.motif, route: d.route, routeAujourdhui: d.routeAujourdhui, codeMessage: d.codeMessage, urgente: d.urgente, intentionA: d.intentionA, intentionB: d.intentionB, etatFil })} />
         {d.routeAujourdhui !== d.route && <Marqueur famille="etat-attention" titre={d.routeAujourdhui}>aujourd&apos;hui : {minusculeInitiale(libelleReponse(d.routeAujourdhui, null))}</Marqueur>}
       </span>
       <span className="code secondaire second-rang" title={titre}>{d.motif} · {d.regle}</span>
@@ -258,12 +262,12 @@ function MessageSeul({ m, boite }: { m: MessageAffiche; boite: string | null }) 
   );
 }
 
-function EtapeDuRail({ x, ctx }: { x: EtapeRail<MessageFil>; ctx: { gmail: Gmail; boite: string | null; dossierId: number; role: Role; recus: MessagesRecus } }) {
+function EtapeDuRail({ x, ctx }: { x: EtapeRail<MessageFil>; ctx: { gmail: Gmail; boite: string | null; dossierId: number; role: Role; recus: MessagesRecus; etats: Map<string, string | null> } }) {
   if (x.genre === 'decision') {
     return (
       <>
         <Etape noeud="systeme" le={x.le} data-element={`classe-${x.decision.id}`}><Classe d={x.decision} /></Etape>
-        <Etape noeud="systeme" data-element={`decision-${x.decision.id}`}><Decision d={x.decision} relance={x.relance} /></Etape>
+        <Etape noeud="systeme" data-element={`decision-${x.decision.id}`}><Decision d={x.decision} relance={x.relance} etatFil={ctx.etats.get(x.decision.filId) ?? null} /></Etape>
       </>
     );
   }
@@ -302,14 +306,14 @@ function EtatGmail({ gmail, tours }: { gmail: Gmail; tours: Tour<MessageFil>[] }
   );
 }
 
-function Conversation({ chronologie, messages, gmail, dossierId, role }: {
-  chronologie: ElementChronologie[]; messages: MessageFil[] | null; gmail: Gmail; dossierId: number; role: Role;
+function Conversation({ chronologie, messages, gmail, dossierId, role, etats }: {
+  chronologie: ElementChronologie[]; messages: MessageFil[] | null; gmail: Gmail; dossierId: number; role: Role; etats: Map<string, string | null>;
 }) {
   const boite = gmail.etat === 'ok' ? gmail.boite : null;
   const entrees: Entree<MessageFil>[] = conversation(chronologie, messages, boite);
   const tours = entrees.filter((e): e is Tour<MessageFil> => e.genre === 'tour');
   const recus: MessagesRecus = new Map(tours.map((t) => [t.messageGmail, { recu: t.recu, le: t.le }]));
-  const ctx = { gmail, boite, dossierId, role, recus };
+  const ctx = { gmail, boite, dossierId, role, recus, etats };
   const nonLus = gmail.etat === 'ok' ? gmail.lus.nonLus : 0;
   return (
     <>
@@ -325,13 +329,13 @@ function Conversation({ chronologie, messages, gmail, dossierId, role }: {
 const messagesDe = (lus: FilsAffiches): MessageFil[] => lus.fils.flatMap((f) => f.messages.map((m) => ({ ...m, filId: f.id })));
 
 // Une seule lecture Gmail pour tout le dossier, partagée par tous les nœuds ; la conversation se redessine avec les corps.
-async function ConversationGmail({ lecture, chronologie, dossierId, role }: {
-  lecture: Promise<Lecture<FilsAffiches>>; chronologie: ElementChronologie[]; dossierId: number; role: Role;
+async function ConversationGmail({ lecture, chronologie, dossierId, role, etats }: {
+  lecture: Promise<Lecture<FilsAffiches>>; chronologie: ElementChronologie[]; dossierId: number; role: Role; etats: Map<string, string | null>;
 }) {
   const l = await lecture;
-  if (l.etat !== 'ok') return <Conversation chronologie={chronologie} messages={null} gmail={{ etat: 'indisponible', lecture: l }} dossierId={dossierId} role={role} />;
+  if (l.etat !== 'ok') return <Conversation chronologie={chronologie} messages={null} gmail={{ etat: 'indisponible', lecture: l }} dossierId={dossierId} role={role} etats={etats} />;
   const boite = boiteSav(process.env)?.toLowerCase() ?? null;
-  return <Conversation chronologie={chronologie} messages={messagesDe(l.valeur)} gmail={{ etat: 'ok', lus: l.valeur, boite }} dossierId={dossierId} role={role} />;
+  return <Conversation chronologie={chronologie} messages={messagesDe(l.valeur)} gmail={{ etat: 'ok', lus: l.valeur, boite }} dossierId={dossierId} role={role} etats={etats} />;
 }
 
 
@@ -369,20 +373,28 @@ const REFUS: Record<string, string> = {
   reponse_deja_partie_autre_fil: 'Refusé : une réponse est déjà partie sur un autre fil de ce dossier après le dernier message de la cliente.',
   // Lot L14 : réponse de l'équipe en préparation dans Gmail sur un autre fil du dossier.
   brouillon_equipe_autre_fil: 'Refusé : un brouillon de l\'équipe attend dans Gmail sur un autre fil de ce dossier. L\'envoyer ou le supprimer d\'abord.',
+  // Lot L15 : prendre la main, rendre au service.
+  main_fil_invalide: 'Refusé : identifiant de fil invalide.', main_fil_hors_dossier: 'Refusé : ce fil n\'appartient pas au dossier.', main_fil_inconnu: 'Refusé : fil inconnu du service.',
+  main_pas_prise_par_equipe: 'Refusé : l\'équipe a répondu dans Gmail, le service ne reprend pas ce fil (il resterait pris par l\'équipe).',
+  main_reponse_en_cours: 'Refusé : une réponse est en cours (envoi automatique, message de l\'équipe ou ticket Futurlog) : attendre qu\'elle soit réglée avant de rendre le fil au service.',
   valeur_invalide: 'Refusé : valeur invalide.', auteur_invalide: 'Refusé : adresse de session illisible.',
+};
+const MAIN: Record<string, string> = {
+  prise: 'Vous avez la main : le service n\'agit plus sur ce fil (ses nouveaux messages arrivent en exception « pris par l\'équipe »), ses envois automatiques non partis sont annulés. Journalisé.',
+  rendue: 'Fil rendu au service : il décidera de nouveau les prochains messages de la cliente. Journalisé.',
 };
 const RELANCE: Record<string, string> = {
   accepte: 'Flux relancé : GitHub a accepté le passage de ce fil. Il attend la fin d\'un passage en cours (10 minutes au plus), puis décide le fil. Si aucune décision n\'apparaît dans la chronologie, voir la page Passages et l\'onglet Actions.',
   ambigu: 'Issue inconnue : GitHub n\'a pas répondu à temps. Vérifier l\'onglet Actions avant de relancer.',
 };
-// Départ : jamais « dans quelques minutes » quand la fenêtre d'envoi (jours d'envoi, 10 h 30 à 17 h 30) ou l'âge du message de la cliente (30 minutes)
-// le repousse ; `depart` est calculé par l'action (departPrevu, core/route/calendrier.ts).
+// Départ (lot L15, Simon 2026-11-13) : un message de l'équipe part dès que possible, sans fenêtre d'envoi ni âge minimal ; `depart` est calculé par
+// l'action (departPrevu : le lancement du passage, environ trois minutes).
 const MANUEL = (depart: string | null): Record<string, string> => {
   const quand = libelleDepart(depart);
-  const au = quand === null ? 'dès que la fenêtre d\'envoi le permet' : `au plus tôt ${quand} (heure de Paris), selon la fenêtre d'envoi`;
+  const au = quand === null ? 'dès que possible' : `dès ${quand} (heure de Paris)`;
   return {
-    planifie: `Message enregistré. Un passage est lancé : il l'enverra ${au}, après relecture du fil.`,
-    attente_planifie: `Message enregistré. Il partira ${au}, au prochain passage (le lancement immédiat n'a pas abouti).`,
+    planifie: `Message enregistré. Il part au prochain passage, lancé maintenant : ${au}, après relecture du fil.`,
+    attente_planifie: `Message enregistré. Il part au prochain passage (le lancement immédiat n'a pas abouti : pas de jeton de déclenchement, ou GitHub n'a pas répondu), le plus tôt possible ensuite.`,
     annule: 'Envoi annulé.',
     leve: 'Blocage levé : le message est noté non parti (journalisé). Le fil peut recevoir un nouveau message ou être relancé.',
     leve_envoi: 'Blocage levé : la réponse automatique est notée non partie (journalisé). Le dossier peut recevoir une réponse.',
@@ -405,27 +417,44 @@ function LiensAmbigus({ ambigus }: { ambigus: number[] }) {
     </span>
   );
 }
-function Repondre({ dossierId, fils, actif, illisible, bloques, autresFils, ambigus }: {
-  dossierId: number; fils: string[]; actif: boolean; illisible: boolean; bloques: Map<string, Bloquant>; autresFils: Set<string>; ambigus: number[];
+// Lot L15 : ce qui bloque est dit tel quel, un état à la fois (arrêt général, envoi manuel coupé, réglage illisible, fil bloqué), avec le geste qui le
+// lève. Le champ reste TOUJOURS saisissable (l'équipe prépare son message même coupé) ; seul le bouton d'envoi est désactivé, avec sa raison écrite
+// à côté (visible, et en infobulle). Sans jeton de déclenchement, rien ne bloque : le message part au prochain passage planifié (note).
+function Repondre({ dossierId, fils, arret, manuelActif, illisible, jeton, bloques, autresFils, ambigus }: {
+  dossierId: number; fils: string[]; arret: boolean; manuelActif: boolean; illisible: boolean; jeton: boolean; bloques: Map<string, Bloquant>; autresFils: Set<string>; ambigus: number[];
 }) {
   if (fils.length === 0) return null;
   const libres = fils.filter((f) => !bloques.has(f) && !autresFils.has(f));
   const bloque = libres.length === 0 ? (fils.map((f) => bloques.get(f)).find((b) => b !== undefined) ?? null) : null;
   const autreFil = libres.length === 0 && bloque === null;
-  const ouvert = actif && libres.length > 0;
+  const coupure: { code: string; texte: ReactNode } | null = illisible
+    ? { code: 'reglage_illisible', texte: <>Réglage illisible : l&apos;envoi est fermé par précaution. Voir <Link href="/reglages">Réglages</Link>.</> }
+    : arret
+      ? { code: 'arret', texte: <>Arrêt du service actif : aucun message ne part. Seule l&apos;administration peut lever l&apos;arrêt, dans <Link href="/reglages">Réglages</Link>.</> }
+      : !manuelActif
+        ? { code: 'envoi_manuel_coupe', texte: <>Envoi manuel coupé : l&apos;activer dans <Link href="/reglages">Réglages</Link> (administration). Le texte peut être préparé en attendant.</> }
+        : null;
+  const ouvert = coupure === null && libres.length > 0;
+  const raison = coupure !== null ? (arret ? 'Arrêt du service actif' : illisible ? 'Réglage illisible' : 'Envoi manuel coupé')
+    : bloque !== null ? 'Fil bloqué : voir plus haut' : autreFil ? 'Réponse en cours sur un autre fil du dossier' : null;
   return (
-    <Section titre="Répondre" id="titre-repondre" action={<span className="secondaire">envoyé par le prochain passage</span>}>
-      {!actif && <p className="secondaire marge-nulle">{illisible ? 'Réglage illisible : voir Réglages.' : 'Envoi manuel coupé ou arrêt général actif : voir Réglages.'}</p>}
+    <Section titre="Répondre" id="titre-repondre" action={<span className="secondaire">envoyé par le prochain passage, dès que possible</span>}>
+      {coupure !== null && <p className="message-etat etat-attention marge-nulle" role="note" data-coupure={coupure.code}>{coupure.texte}</p>}
+      {coupure === null && !jeton && (
+        <p className="secondaire marge-nulle" role="note" data-coupure="jeton_absent">
+          Pas de jeton de déclenchement sur le serveur (GITHUB_JETON_DECLENCHEUR) : le message ne part pas tout de suite, mais au prochain passage planifié (11 h ou 16 h).
+        </p>
+      )}
       {bloque !== null && (
         <p className="message-etat etat-attention marge-nulle" role="note" data-bloque={bloque.id}>
           {bloque.statut === 'ambigu'
-            ? <>Un message de l&apos;équipe est d&apos;issue incertaine sur ce fil : <a href={`#envoi-manuel-${bloque.id}`}>le vérifier, puis lever le blocage</a>.</>
-            : <>Un message attend sur ce fil : <a href={`#envoi-manuel-${bloque.id}`}>l&apos;annuler d&apos;abord</a>.</>}
+            ? <>Fil bloqué : un message de l&apos;équipe est d&apos;issue incertaine sur ce fil, <a href={`#envoi-manuel-${bloque.id}`}>le vérifier, puis lever le blocage</a>.</>
+            : <>Fil bloqué : un message attend sur ce fil, <a href={`#envoi-manuel-${bloque.id}`}>l&apos;annuler d&apos;abord</a>.</>}
         </p>
       )}
       {autreFil && (
         <p className="message-etat etat-attention marge-nulle" role="note" data-bloque-autre-fil>
-          Une réponse est en cours sur un autre fil de ce dossier (envoi automatique ou message de l&apos;équipe) : attendre qu&apos;elle soit
+          Fil bloqué : une réponse est en cours sur un autre fil de ce dossier (envoi automatique ou message de l&apos;équipe) : attendre qu&apos;elle soit
           réglée. Jamais deux réponses à la même cliente pour un même dossier.
           {ambigus.length > 0 && <> <LiensAmbigus ambigus={ambigus} /></>}
         </p>
@@ -434,28 +463,73 @@ function Repondre({ dossierId, fils, actif, illisible, bloques, autresFils, ambi
         <input type="hidden" name="dossier" value={dossierId} />
         {(libres.length > 0 ? libres : fils).length === 1 ? <input type="hidden" name="fil" value={(libres[0] ?? fils[0])!} /> : (
           <label className="champ-etiquete"><span className="caption-mono secondaire">Fil</span>
-            <select name="fil" className="champ" required disabled={!ouvert}>{libres.map((f) => <option key={f} value={f}>{f}</option>)}</select>
+            <select name="fil" className="champ" required>{(libres.length > 0 ? libres : fils).map((f) => <option key={f} value={f}>{f}</option>)}</select>
           </label>
         )}
         {libres.length > 0 && libres.length < fils.length && (
           <p className="secondaire marge-nulle">{fils.length - libres.length} fil{fils.length - libres.length > 1 ? 's' : ''} retiré{fils.length - libres.length > 1 ? 's' : ''} du choix : un message de l&apos;équipe y attend, ou une réponse est en cours sur un autre fil du dossier.</p>
         )}
         <label className="champ-etiquete"><span className="caption-mono secondaire">Message à la cliente</span>
-          <textarea id="reponse-texte" name="texte" className="champ zone" rows={6} maxLength={5000} required disabled={!ouvert} />
+          <textarea id="reponse-texte" name="texte" className="champ zone" rows={8} maxLength={5000} required defaultValue={TEXTE_PREREMPLI} />
         </label>
-        <p className="secondaire marge-nulle">Le texte est gardé dans un brouillon Gmail de la boîte SAV, pas dans la base. Relu avant l&apos;envoi : si la cliente ou l&apos;équipe a écrit entre-temps, il est annulé.</p>
-        <button type="submit" className="bouton bouton-principal" disabled={!ouvert}>Planifier l&apos;envoi</button>
+        <p className="secondaire marge-nulle">Formule de fin préremplie, modifiable : effacée, rien n&apos;est ajouté. Le texte est gardé dans un brouillon Gmail de la boîte SAV, pas dans la base. Relu avant l&apos;envoi : si la cliente ou l&apos;équipe a écrit entre-temps, il est annulé.</p>
+        <span className="rangee">
+          <button type="submit" className="bouton bouton-principal" disabled={!ouvert} title={raison ?? undefined} data-raison-bouton={raison === null ? undefined : ''}>Planifier l&apos;envoi</button>
+          {raison !== null && <span className="secondaire" data-raison>{raison}</span>}
+        </span>
       </form>
     </Section>
   );
 }
 
+// « Prendre la main » (lot L15) : le service n'agit plus sur le fil ; « Rendre au service » repose l'état d'avant, refusé si une réponse est en cours.
+// Ouvert à toute l'équipe : ce qui arrête le service n'est pas réservé. Un fil que l'équipe tient parce qu'elle a répondu dans Gmail reste pris.
+function Main({ dossierId, mains }: { dossierId: number; mains: EtatMain[] }) {
+  if (mains.length === 0) return null;
+  const aPrendre = mains.filter((m) => m.etat !== 'HUMAIN');
+  const aRendre = mains.filter((m) => m.priseParEquipe);
+  const geste = (action: typeof prendre, fil: string, libelle: string, attribut: string) => (
+    <form action={action} className="form-ligne" data-main={attribut}>
+      <input type="hidden" name="dossier" value={dossierId} />
+      <input type="hidden" name="fil" value={fil} />
+      <button type="submit" className="bouton bouton-secondaire">{libelle}</button>
+    </form>
+  );
+  return (
+    <Section titre="Prendre la main" id="titre-main" action={<span className="secondaire">ouvert à toute l&apos;équipe</span>}>
+      <div className="formulaire carte" data-main-fils>
+        <p className="secondaire marge-nulle">
+          Prise de main : le service n&apos;agit plus sur le fil, ses messages arrivent en exception et ses envois automatiques non partis sont annulés. Votre message manuel reste possible.
+        </p>
+        {mains.map((m) => {
+          const e = m.etat === null ? null : ETAT_DOSSIER[m.etat as keyof typeof ETAT_DOSSIER] ?? null;
+          return (
+            <div key={m.filId} className="rangee" data-fil-main={m.filId} data-etat-fil={m.etat ?? 'inconnu'}>
+              <span className="code">{m.filId}</span>
+              <Marqueur famille={e?.famille ?? 'etat-ombre'}>{e?.libelle ?? m.etat ?? 'inconnu'}</Marqueur>
+              {m.etat !== 'HUMAIN' ? geste(prendre, m.filId, 'Prendre la main', 'prendre')
+                : m.priseParEquipe ? geste(rendre, m.filId, 'Rendre au service', 'rendre')
+                  : <span className="secondaire">l&apos;équipe a répondu dans Gmail : le service ne reprend pas ce fil</span>}
+            </div>
+          );
+        })}
+        {mains.length > 1 && (aPrendre.length > 0 || aRendre.length > 0) && (
+          <div className="rangee">
+            {aPrendre.length > 0 && geste(prendre, 'tous', 'Prendre la main sur tous les fils', 'prendre-tous')}
+            {aRendre.length > 0 && geste(rendre, 'tous', 'Rendre tous les fils au service', 'rendre-tous')}
+          </div>
+        )}
+      </div>
+    </Section>
+  );
+}
+
 // « Relancer le flux » (lot L7a) : le service redécide ce fil dans le mode en vigueur, après correction de la cause (modèle, état, réglage).
-// Administration seulement (une re-décision peut faire partir un envoi) ; contrôles refaits côté serveur et par le passage.
-function Relancer({ dossierId, fils, role }: { dossierId: number; fils: string[]; role: Role }) {
+// Lot L15 : ouvert à l'équipe ; contrôles refaits côté serveur et par le passage.
+function Relancer({ dossierId, fils }: { dossierId: number; fils: string[] }) {
   if (fils.length === 0) return null;
   const jeton = jetonDeclencheur(process.env) !== null;
-  const raison = role !== 'admin' ? 'Réservé aux adresses d\'administration.' : !jeton ? 'Indisponible : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).' : null;
+  const raison = !jeton ? 'Indisponible : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).' : null;
   return (
     <Section titre="Relancer le flux" id="titre-relance" action={<span className="secondaire">mode en vigueur</span>}>
       <form action={relancer} className="formulaire carte" data-relance={raison === null ? 'actif' : 'desactive'}>
@@ -531,10 +605,14 @@ export default async function Dossier({ params, searchParams }: { params: Promis
   const relance = typeof q.relance === 'string' ? q.relance : null;
   const relanceTexte = relance === null ? null : Object.hasOwn(RELANCE, relance) ? RELANCE[relance]! : `Relance refusée par GitHub (${relance.replace(/^refus_/, '')}).`;
   const { dossier: d, fils, chronologie } = vue;
+  const mains = await etatsMain(base().db, fils);
+  // Le bandeau ne s'affiche que si l'état relu en base le confirme (jamais sur le seul ?main= : lien partagé, retour arrière, geste d'un autre).
+  const mainConfirmee = (v: string) => (v === 'prise' ? mains.some((m) => m.etat === 'HUMAIN') : v === 'rendue' ? !mains.some((m) => m.priseParEquipe) : false);
+  const mainTexte = typeof q.main === 'string' && Object.hasOwn(MAIN, q.main) && mainConfirmee(q.main) ? MAIN[q.main]! : null;
   const maintenant = new Date();
   // Lecture lancée ici, attendue sous Suspense : la conversation de la base s'affiche sans l'attendre.
   const lecture = fils.length === 0 ? null : lireFils(process.env, fils);
-  const base0 = { chronologie, dossierId: d.id, role };
+  const base0 = { chronologie, dossierId: d.id, role, etats: new Map(mains.map((m) => [m.filId, m.etat])) };
   // Ce qui reste à faire, en haut de page : une exception sans réponse depuis attend l'équipe, même si le fil a d'abord été pris en charge.
   // Toutes les exceptions du jour du dossier sans suite, comme la liste et les compteurs (lib/conversation.ts, exceptionsATraiter).
   // Lot L11 : le geste « Marquer traitée » (table exceptions_traitees, lue à part, une marque par décision) ; la suite dérivée (réponse partie) a déjà retiré l'exception.
@@ -583,6 +661,7 @@ export default async function Dossier({ params, searchParams }: { params: Promis
         </p>
       )}
       {manuelTexte !== null && <p className="message-etat etat-envoi" role="status">{manuelTexte}</p>}
+      {mainTexte !== null && <p className="message-etat etat-envoi" role="status" data-main-message>{mainTexte}</p>}
       {relanceTexte !== null && <p className={`message-etat ${relance === 'accepte' ? 'etat-envoi' : 'etat-attention'}`} role="status">{relanceTexte}</p>}
 
       <div className="dossier">
@@ -598,8 +677,9 @@ export default async function Dossier({ params, searchParams }: { params: Promis
                   <ConversationGmail lecture={lecture} {...base0} />
                 </Suspense>
               )}
-          <Repondre dossierId={d.id} fils={filsReponse} actif={reglages.actif && !reglages.arret} illisible={reglages.illisible} bloques={bloques} autresFils={autresFils} ambigus={ambigus} />
-          <Relancer dossierId={d.id} fils={fils} role={role} />
+          <Repondre dossierId={d.id} fils={filsReponse} arret={reglages.arret} manuelActif={reglages.actif} illisible={reglages.illisible} jeton={jetonDeclencheur(process.env) !== null} bloques={bloques} autresFils={autresFils} ambigus={ambigus} />
+          <Main dossierId={d.id} mains={mains} />
+          <Relancer dossierId={d.id} fils={fils} />
         </section>
       </div>
     </>

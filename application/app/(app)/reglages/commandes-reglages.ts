@@ -47,7 +47,7 @@ export async function changer(f: FormData): Promise<void> {
 export async function lancer(f: FormData): Promise<void> {
   const { adresse, role } = await membre();
   const jeton = jetonDeclencheur(process.env);
-  if (role !== 'admin') redirect('/reglages?refus=reserve_admin');
+  // Lot L15 : ouvert à l'équipe ; le mode lancé reste celui en vigueur (mode_cron, seule l'administration peut l'ouvrir).
   if (jeton === null) redirect('/reglages?refus=jeton_absent');
   if (champ(f, 'confirme') !== 'oui') redirect('/reglages?refus=confirmation_requise');
   const { db } = base();

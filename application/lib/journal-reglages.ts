@@ -1,6 +1,6 @@
 // Ligne du journal des réglages en phrases (page Réglages) : ce qui a changé et l'issue, par clé, sans code ; les valeurs brutes restent en
 // infobulle (docs/design.md §7). Un code inconnu est écrit tel quel, jamais deviné.
-import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_RELANCE_FIL, MOTIF_VERIFICATIONS } from '../../store/reglages.ts';
+import { CLE_CAMPAGNE_JOURNAL, CLE_LANCEMENT, CLE_LEVEE_MANUEL, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, MOTIF_VERIFICATIONS } from '../../store/reglages.ts';
 import { CLE_ALERTE_ACQUITTEE, CLE_EXCEPTION_TRAITEE } from '../../store/traitement.ts';
 import { MOTIF_RETOUR_FICHIER } from '../../store/modeles.ts';
 import { MODE_PASSAGE, STATUT_ENVOI_MANUEL, TYPE_CAMPAGNE } from './libelles.ts';
@@ -63,6 +63,11 @@ export function phraseJournal(l: LigneJournal): { changement: string; motif: str
   if (l.cle === CLE_LEVEE_MANUEL) {
     const n = /^ligne (\d+)$/.exec(l.motif ?? '')?.[1];
     return { changement: `Message de l'équipe${n ? ` n° ${n}` : ''} : ${manuel(l.avant ?? '')} → ${manuel(l.apres)}`, motif: 'vérifié dans Gmail, non parti', codes };
+  }
+  // Lot L15 : prise de main et retour au service d'un fil (empreinte du fil dans le motif, jamais un texte client).
+  if (l.cle === CLE_MAIN_PRISE || l.cle === CLE_MAIN_RENDUE) {
+    const fil = /^fil ([0-9a-f]{8})/.exec(l.motif ?? '')?.[1];
+    return { changement: `Fil ${fil ?? ''} : ${l.cle === CLE_MAIN_PRISE ? 'l\'équipe prend la main' : 'rendu au service'}`.replace('  ', ' '), motif: null, codes };
   }
   if (l.cle === CLE_CAMPAGNE_JOURNAL) {
     const [id, n] = l.apres.split(':');

@@ -130,6 +130,14 @@ export function envoiPermis(instant: Date, recuLe: Date, jourOuvreExige = false)
   return instant.getTime() - recuLe.getTime() >= AGE_MIN_MESSAGE_MIN * 60000;
 }
 
+// Envoi MANUEL (Simon, 2026-11-13) : un message écrit par un membre de l'équipe part dès que possible, au premier passage qui le prend :
+// ni la fenêtre 10 h 30 à 17 h 30, ni l'âge minimal de 30 minutes, ni le jour d'envoi (un humain a décidé, le week-end et les jours fériés
+// compris). Seul l'envoi AUTOMATIQUE garde envoiPermis. Fonction unique, lue par le passage (jobs/actions.ts, executerUnManuel) et par
+// l'annonce du départ à l'écran (application/lib/envoi-manuel.ts, departPrevu).
+export function prochainEnvoiManuel(maintenant: Date): Date {
+  return maintenant;
+}
+
 // Premier passage (11 h ou 16 h) strictement après `apres` où l'envoi est permis (jamais d'attente à compteur :
 // un report de cadence n'est pas un doute, §1.3 n° 14). Jusqu'à 30 jours de recherche.
 export function prochainPassage(apres: Date, recuLe: Date, jourOuvreExige = false): Date {
