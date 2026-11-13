@@ -205,7 +205,9 @@ Léa M.          Suivi de colis        aujourd'hui, 8 h   Le service s'en occupe
     paiement, le lien de suivi est volontairement absent, `store/etats-futurlog.ts`).
 - **En bref** : une phrase tirée par le code du sujet et des faits (« Elle demande où est son colis. ») [existe en libellés]. La synthèse
   rédigée par l'IA arrive avec l'enquête des lots IA 3 et 4 [accord].
-- **Répondre** : champ de texte, signature fixe affichée sous le champ (« Votre signature est ajoutée »), bouton « Envoyer ».
+- **Répondre** : champ de texte prérempli de la signature d'équipe (« Belle journée à vous, » puis « L’équipe Brow.X Professionnel »),
+  modifiable (lot L15, code partagé avec les campagnes) ; sous le champ, « Votre signature est déjà écrite en bas du message. » ; un
+  message réduit à la signature est refusé ; bouton « Envoyer ».
 - **Réponse proposée** [accord, lot IA 5, puis accord de Brow.X sur le ton] : quand elle existe, elle préremplit le champ, marquée
   « Proposée, à relire ». Sans proposition, ce qui sera le cas général jusque-là, le champ reste vide et rien n'est annoncé. La
   proposition n'est jamais affichée deux fois et ne contient ni date ni signature, sinon le filtre de la brique 3 la refuse.
@@ -241,7 +243,7 @@ Répondre                                 │
 │ Bonjour Camille,                    │  │
 │                                     │  │
 └─────────────────────────────────────┘  │
-Votre signature est ajoutée.             │
+Votre signature est déjà écrite en bas.  │
 [Envoyer]  C'est réglé                   │
 ```
 
@@ -543,7 +545,7 @@ Fichiers relevés par `rg -l` dans `wt-l15/application` (préfixe `app/(app)/` o
 | Arrêt du service actif : aucun message ne part | Le service est en pause : rien ne part. Simon peut le relancer. | `dossiers/[id]/page.tsx:433` |
 | Envoi manuel coupé : l'activer dans Réglages | Vos envois ne sont pas encore ouverts. Préparez le texte, Simon les ouvrira. | `dossiers/[id]/page.tsx:435` |
 | Réglage illisible : envoi fermé par précaution | Je n'arrive pas à lire les réglages. Par prudence, rien ne part. | `dossiers/[id]/page.tsx:431` |
-| …brouillon Gmail de la boîte SAV, pas dans la base | Votre signature est ajoutée. | `lib/envoi-manuel.ts`, `dossiers/[id]/page.tsx` |
+| …brouillon Gmail de la boîte SAV, pas dans la base | Votre signature est déjà écrite en bas du message. | `lib/envoi-manuel.ts`, `dossiers/[id]/page.tsx` |
 | Réservé aux adresses d'administration (ADRESSES_ADMIN) | non rendu pour l'équipe | `reglages/page.tsx`, `campagnes/*`, `dossiers/[id]/page.tsx` |
 | titres d'onglet « … · SAV Brow.X » | même mot que le titre de la page | `metadata` de chaque `page.tsx` |
 

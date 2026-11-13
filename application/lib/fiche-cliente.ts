@@ -2,8 +2,8 @@
 // Rien n'est inventé : chaque phrase part d'une donnée lue (Shopify, base) ; une donnée absente donne null, et la page ne dit rien.
 // Le rythme d'achat est une estimation (dernière commande + écart moyen, lib/business.ts `activite`), jamais une promesse : « vers le ».
 import type { Activite } from './business.ts';
-import { FICHE_CLIENTE, FLUX_EQUIPE, SUJETS, SUJET_QUESTION_AVANT_ACHAT } from './vocabulaire-equipe.ts';
-import { familleDe } from '../../store/categories.ts';
+import { FICHE_CLIENTE } from './vocabulaire-equipe.ts';
+import { cleSujet, sujetAffiche } from './demandes.ts';
 
 const JOUR_MS = 86_400_000;
 const MOIS_JOURS = 30.44;
@@ -159,16 +159,15 @@ export function phraseDemandes(total: number, enCours: number, commandes: number
 
 // --- Sujet d'une demande ---
 
-// Sujet en mots de l'équipe (docs/ux-equipe.md, « Sujets ») : le sujet de la réponse (flux) d'abord, sinon l'intention classée : famille
-// prospect (store/categories.ts FAMILLE_INTENTION) « Question avant achat », les autres par SUJETS (liste fermée) ; rien de connu : « Demande ».
+// Sujet en mots de l'équipe (docs/ux-equipe.md, « Sujets ») : la règle unique de lib/demandes.ts (cleSujet, la même que la colonne SQL de la liste
+// des Demandes) : le flux de la réponse d'abord, sinon l'intention classée (famille prospect « Question avant achat », les autres par SUJETS) ;
+// rien de connu : « Demande ».
 export function sujetDemandeEquipe(flux: string | null, intention: string | null): string {
-  if (flux !== null && Object.hasOwn(FLUX_EQUIPE, flux)) return FLUX_EQUIPE[flux]!;
-  if (familleDe(intention) === 'prospect') return SUJET_QUESTION_AVANT_ACHAT;
-  if (intention !== null && Object.hasOwn(SUJETS, intention)) return SUJETS[intention as keyof typeof SUJETS];
-  return 'Demande';
+  return sujetAffiche(cleSujet(flux, intention));
 }
 
-// Intention retenue d'une demande : celle de sa décision la plus récente, A sinon B ; la plus récente sans intention : null (rien de deviné).
+// Intention retenue d'une demande : celle de sa décision du routeur la plus récente, A sinon B (les décisions de l'exécuteur des envois, sans
+// lecture, sont écartées à la lecture : lib/intentions-dossiers.ts) ; la plus récente sans intention : null (rien de deviné).
 export function intentionDeDossier(decisions: readonly { a: string | null; b: string | null; le: Date }[]): string | null {
   const recente = decisions.reduce<(typeof decisions)[number] | null>((m, d) => (m === null || d.le.getTime() > m.le.getTime() ? d : m), null);
   return recente === null ? null : recente.a ?? recente.b;

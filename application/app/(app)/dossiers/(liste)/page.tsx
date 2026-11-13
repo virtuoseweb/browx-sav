@@ -1,79 +1,164 @@
-// Liste des dossiers (docs/application.md §3) : ouverts d'abord, puis plus récents ; filtres flux et état en paramètres d'URL (aucune
-// donnée client : une clé de flux et un état). Base seule, rendue côté serveur.
+// Demandes (lot U4, docs/ux-equipe.md §3.2) : retrouver une conversation et voir d'un coup d'œil qui s'en occupe. Contrôle segmenté à trois états
+// (paramètre `vue` : a-vous, service, reglees ; défaut a-vous, donc `/dossiers` et `/dossiers?vue=a-vous` montrent la même liste : l'accueil y
+// mène par « Voir les N ») et un filtre Sujet (paramètre `sujet`, liste fermée). Groupe, sujet, comptes et pagination sont calculés en base
+// (lib/demandes-base.ts) ; le nom de la cliente arrive de Shopify ensuite, sans retenir la page.
+// Administration : l'ancienne liste (filtres flux et état, tableau des dossiers) reste entière dans les Détails techniques, rendus pour elle seule.
 import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
-import { TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
-import { EnTete, EtatVide, Section } from '../../../../lib/affichage.tsx';
+import { ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
+import { EtatVide } from '../../../../lib/affichage.tsx';
+import { compterDemandes, lireDemandes, requeteNumerosCites } from '../../../../lib/demandes-base.ts';
+import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, libelleSujet, libelleVue, lireSujet, lireVue } from '../../../../lib/demandes.ts';
+import type { Vue } from '../../../../lib/demandes.ts';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
+import { roleCourant } from '../../../../lib/role.ts';
+import { DEMANDES } from '../../../../lib/vocabulaire-equipe.ts';
 import { ETATS_FIL } from '../../../../../store/schema.ts';
 import { LIMITE_LISTE, filtreDossiers, lecteurSql, listeDossiers, pageDeListe } from '../../../../../store/vue-client.ts';
 import type { FiltreDossiers } from '../../../../../store/vue-client.ts';
+import '../demandes.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Dossiers · SAV Brow.X' };
+export const metadata = { title: DEMANDES.ongletNavigateur };
 
-// Lien d'une page de la liste : les filtres en cours sont gardés.
-function hrefPage(f: FiltreDossiers, page: number): string {
+type Recherche = Record<string, string | string[] | undefined>;
+
+function hrefDemandes(vue: Vue, sujet: string | null, page = 1): string {
   const p = new URLSearchParams();
-  if (f.flux !== null) p.set('flux', f.flux);
-  if (f.etat !== null) p.set('etat', f.etat);
+  if (vue !== VUE_PAR_DEFAUT) p.set('vue', vue);
+  if (sujet !== null) p.set('sujet', sujet);
   if (page > 1) p.set('page', String(page));
   const q = p.toString();
   return q === '' ? '/dossiers' : `/dossiers?${q}`;
 }
 
-export default async function Dossiers({ searchParams }: { searchParams: Promise<{ flux?: string | string[]; etat?: string | string[]; page?: string | string[] }> }) {
-  const parametres = await searchParams;
-  const filtre = filtreDossiers(parametres);
-  const page = pageDeListe(parametres.page);
-  const maintenant = new Date();
+// --- Administration : l'ancienne liste, inchangée (filtres `flux` et `etat`, pagination `pageAdmin`) ---
+
+function hrefAdmin(r: Recherche, f: FiltreDossiers, page: number): string {
+  const p = new URLSearchParams();
+  for (const cle of ['vue', 'sujet', 'page'] as const) if (typeof r[cle] === 'string') p.set(cle, r[cle] as string);
+  if (f.flux !== null) p.set('flux', f.flux);
+  if (f.etat !== null) p.set('etat', f.etat);
+  if (page > 1) p.set('pageAdmin', String(page));
+  return `/dossiers?${p.toString()}#details-techniques`;
+}
+
+async function ListeTechnique({ r, maintenant }: { r: Recherche; maintenant: Date }) {
+  const filtre = filtreDossiers(r);
+  const page = pageDeListe(r.pageAdmin);
   const l = lecteurSql(base().db);
   const [{ dossiers: liste, suivante }, flux] = await Promise.all([listeDossiers(l, filtre, maintenant, page), l.fluxConnus()]);
   const premier = (page - 1) * LIMITE_LISTE + 1;
+  const ouvert = filtre.flux !== null || filtre.etat !== null || page > 1;
   return (
-    <>
-      <EnTete
-        titre="Dossiers"
-        phrase={<>Ouverts d&apos;abord. Un dossier est clos par son état ou après 30 jours sans message. Agir sur une sélection : <Link href="/campagnes">campagnes</Link>.</>}
-      />
-
-      <form className="filtres" method="get" aria-label="Filtres">
-        <label className="filtre">
-          <span className="caption-mono secondaire">Flux</span>
-          <select name="flux" defaultValue={filtre.flux ?? ''} className="champ champ-filtre">
-            <option value="">Tous</option>
-            {flux.map((f) => <option key={f} value={f}>{libelleFlux(f)}</option>)}
-          </select>
-        </label>
-        <label className="filtre">
-          <span className="caption-mono secondaire">État</span>
-          <select name="etat" defaultValue={filtre.etat ?? ''} className="champ champ-filtre">
-            <option value="">Tous</option>
-            <option value="ouverts">Ouverts</option>
-            <option value="clos">Clos</option>
-            <optgroup label="État du fil">
-              {ETATS_FIL.map((e) => <option key={e} value={e}>{statut('dossier', e).libelle}</option>)}
-            </optgroup>
-          </select>
-        </label>
-        <button type="submit" className="bouton bouton-principal">Filtrer</button>
-      </form>
-
-      <Section
-        titre={page === 1 && !suivante ? `${liste.length} dossier${liste.length > 1 ? 's' : ''}` : liste.length === 0 ? `Page ${page}` : `Dossiers ${premier} à ${premier + liste.length - 1}`}
-        id="titre-liste"
-      >
+    <details className="dm-details" id="details-techniques" open={ouvert} data-details-techniques>
+      <summary className="dm-details-resume"><span className="fort">Détails techniques</span><span className="secondaire">dossiers, flux et états du fil</span></summary>
+      <div className="dm-details-corps">
+        <form className="filtres" method="get" aria-label="Filtres des dossiers">
+          {typeof r.vue === 'string' && <input type="hidden" name="vue" value={r.vue} />}
+          {typeof r.sujet === 'string' && <input type="hidden" name="sujet" value={r.sujet} />}
+          <label className="filtre">
+            <span className="caption-mono secondaire">Flux</span>
+            <select name="flux" defaultValue={filtre.flux ?? ''} className="champ champ-filtre">
+              <option value="">Tous</option>
+              {flux.map((f) => <option key={f} value={f}>{libelleFlux(f)}</option>)}
+            </select>
+          </label>
+          <label className="filtre">
+            <span className="caption-mono secondaire">État</span>
+            <select name="etat" defaultValue={filtre.etat ?? ''} className="champ champ-filtre">
+              <option value="">Tous</option>
+              <option value="ouverts">Ouverts</option>
+              <option value="clos">Clos</option>
+              <optgroup label="État du fil">
+                {ETATS_FIL.map((e) => <option key={e} value={e}>{statut('dossier', e).libelle}</option>)}
+              </optgroup>
+            </select>
+          </label>
+          <button type="submit" className="bouton bouton-secondaire">Filtrer</button>
+        </form>
+        <p className="secondaire marge-nulle">
+          {page === 1 && !suivante ? `${liste.length} dossier${liste.length > 1 ? 's' : ''}` : liste.length === 0 ? `Page ${page}` : `Dossiers ${premier} à ${premier + liste.length - 1}`}.
+          {' '}Ouverts d&apos;abord. Un dossier est clos par son état ou après 30 jours sans message. Agir sur une sélection : <Link href="/campagnes">campagnes</Link>.
+        </p>
         {liste.length === 0
           ? <EtatVide variante="ligne">{page === 1 ? 'Aucun dossier pour ces filtres.' : 'Aucun dossier sur cette page.'}</EtatVide>
           : <TableDossiersNommes dossiers={liste} maintenant={maintenant} legende="Dossiers, ouverts d'abord puis les plus récents" />}
         {(page > 1 || suivante) && (
-          <nav className="pagination" aria-label="Pages de la liste">
-            {page > 1 && <Link className="bouton bouton-secondaire" href={hrefPage(filtre, page - 1)}>Page précédente</Link>}
+          <nav className="pagination" aria-label="Pages des dossiers">
+            {page > 1 && <Link className="bouton bouton-secondaire" href={hrefAdmin(r, filtre, page - 1)}>Page précédente</Link>}
             <span className="code secondaire">page {page}</span>
-            {suivante && <Link className="bouton bouton-secondaire" href={hrefPage(filtre, page + 1)}>Page suivante</Link>}
+            {suivante && <Link className="bouton bouton-secondaire" href={hrefAdmin(r, filtre, page + 1)}>Page suivante</Link>}
           </nav>
         )}
-      </Section>
+      </div>
+    </details>
+  );
+}
+
+// --- Liste de l'équipe ---
+
+export default async function Demandes({ searchParams }: { searchParams: Promise<Recherche> }) {
+  const r = await searchParams;
+  const vue = lireVue(r);
+  const sujet = lireSujet(r);
+  const page = pageDeListe(r.page);
+  const maintenant = new Date();
+  const { db } = base();
+  const [{ lignes, suivante }, comptes, role] = await Promise.all([
+    lireDemandes(db, GROUPE_DE_VUE[vue], sujet, maintenant, page), compterDemandes(db, sujet, maintenant), roleCourant(),
+  ]);
+  const cites = new Map<number, string[]>();
+  if (lignes.length > 0) {
+    for (const c of await requeteNumerosCites(db, lignes.map((l) => l.id))) {
+      if (c.dossierId === null) continue;
+      const n = cites.get(c.dossierId) ?? [];
+      n.push(...(c.retenu === null ? [] : [c.retenu]), ...c.extraits);
+      cites.set(c.dossierId, [...new Set(n)]);
+    }
+  }
+  const vide = sujet !== null ? DEMANDES.videSujet : DEMANDES.vide[GROUPE_DE_VUE[vue]];
+  return (
+    <>
+      <header className="entete-page">
+        <h1 className="display-md">{DEMANDES.titre}</h1>
+      </header>
+
+      <div className="dm-liste-outils">
+        <nav className="segmente" aria-label={DEMANDES.vues}>
+          {VUES.map((v) => (
+            <Link key={v} href={hrefDemandes(v, sujet)} aria-current={v === vue ? 'page' : undefined} data-vue={v}>
+              {libelleVue(v)}<span className="dm-compte">{comptes[GROUPE_DE_VUE[v]]}</span>
+            </Link>
+          ))}
+        </nav>
+        <form className="dm-sujet" method="get" aria-label={DEMANDES.sujet}>
+          {vue !== VUE_PAR_DEFAUT && <input type="hidden" name="vue" value={vue} />}
+          <label className="dm-sujet-champ">
+            <span className="dm-etiquette">{DEMANDES.sujet}</span>
+            <select name="sujet" defaultValue={sujet ?? ''} className="champ champ-filtre">
+              <option value="">{DEMANDES.tousSujets}</option>
+              {SUJETS_FILTRE.map((s) => <option key={s} value={s}>{libelleSujet(s)}</option>)}
+            </select>
+          </label>
+          <button type="submit" className="bouton bouton-secondaire">{DEMANDES.afficher}</button>
+        </form>
+      </div>
+
+      <section className="section" aria-label={libelleVue(vue)}>
+        {lignes.length === 0
+          ? <EtatVide variante="ligne">{vide}</EtatVide>
+          : <ListeDemandesNommees lignes={lignes} cites={cites} maintenant={maintenant} />}
+        {(page > 1 || suivante) && (
+          <nav className="pagination" aria-label={DEMANDES.pagination}>
+            {page > 1 && <Link className="bouton bouton-secondaire" href={hrefDemandes(vue, sujet, page - 1)}>{DEMANDES.pagePrecedente}</Link>}
+            <span className="caption secondaire">{DEMANDES.page(page)}</span>
+            {suivante && <Link className="bouton bouton-secondaire" href={hrefDemandes(vue, sujet, page + 1)}>{DEMANDES.pageSuivante}</Link>}
+          </nav>
+        )}
+      </section>
+
+      {role === 'admin' && <ListeTechnique r={r} maintenant={maintenant} />}
     </>
   );
 }

@@ -26,6 +26,7 @@ import { lireFaitsFreres, motifFreres } from '../../store/relance-fil.ts';
 import { dossier as vueDossier, lecteurSql } from '../../store/vue-client.ts';
 import { accesGmail, boiteSav, lireFilBrut } from './lecture-directe.ts';
 import { SIGNATURE_EQUIPE } from './libelles.ts';
+import { resoudreFil } from './demandes-base.ts';
 import type { Indisponible, Lecture } from './lecture-directe.ts';
 
 export const TEXTE_MAX = 5000;
@@ -67,7 +68,8 @@ export interface DepotEnvoiManuel {
   // Lot L12, L14 : règle du dossier, garde `manuel` (store/relance-fil.ts, principe en tête). Frères : ceux du dossier de la demande ET du dossier
   // courant du fil. `depuis` null : seulement ce qui est en cours ; sinon aussi une réponse partie après le message de la cliente. Rend le motif
   // et les frères (relus ensuite dans Gmail). Toujours posé par depotEnvoiManuelReel ; optionnel pour les doublures des tests.
-  autreFil?(filId: string, dossierId: number, depuis: Date | null): Promise<{ motif: 'reponse_en_cours_autre_fil' | 'reponse_deja_partie_autre_fil' | null; fils: string[] }>;
+  // `incertain` : la réponse en cours sur l'autre fil est d'issue inconnue (`ambigu`) : on ne la dit pas « en cours » (contre-revue U4).
+  autreFil?(filId: string, dossierId: number, depuis: Date | null): Promise<{ motif: 'reponse_en_cours_autre_fil' | 'reponse_deja_partie_autre_fil' | null; fils: string[]; incertain?: boolean }>;
   reserver(l: LigneEnvoiManuel): Promise<number | null>; // null : une ligne est déjà en attente sur le fil (index unique)
   lier(id: number, brouillonId: string): Promise<boolean>;
   echecCreation(id: number, detail: string): Promise<void>;
@@ -89,6 +91,9 @@ export interface DemandeEnvoiManuel {
   texte: string; // saisie brute
   maintenant?: Date; // l'instant (horloge injectable pour les tests)
   campagneId?: number; // lot L9 : ligne née d'une campagne `message` (application/lib/campagnes.ts) ; absent : réponse depuis le dossier
+  // Contre-revue U4 : date (ms) du dernier message de la cliente que la page montrait. Un message d'elle plus récent dans Gmail refuse
+  // (`nouveau_message_cliente`) : elle a écrit entre-temps, l'équipe ne l'a pas lu. Absente (Gmail non lu par la page, campagne) : aucun contrôle de plus.
+  vu?: number;
 }
 
 // Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Lot L15 (Simon,
@@ -109,7 +114,10 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   // l'adresse du dernier message n'est comparée à aucune identité (fermé par défaut, comme executerUn).
   const dossier = await d.dossier(q.dossierId);
   if (dossier === null) return refus('dossier_inconnu');
-  if (!dossier.fils.includes(q.filId)) return refus('fil_hors_dossier');
+  // La page de l'équipe poste l'empreinte de la conversation (jamais son identifiant Gmail) ; résolue parmi les fils de la demande.
+  const filId = resoudreFil(dossier.fils, q.filId);
+  if (filId === null) return refus('fil_hors_dossier');
+  q = { ...q, filId };
   if (dossier.demandeurHache === null) return refus('dossier_sans_demandeur');
   // Lot L7a : un message manuel d'issue incertaine bloque le fil jusqu'à sa réconciliation ou sa levée (« Lever le blocage », admin).
   const attente = await d.enAttente(q.filId);
@@ -120,12 +128,13 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   // Lot L12 : jamais deux réponses au niveau du DOSSIER (ses fils, dossiers_fils ; jamais le demandeur : deux commandes, deux dossiers, deux
   // réponses). Envoi automatique planifié, prévu ou ambigu, message manuel en attente ou ambigu, ticket F1 prévu ou ambigu sur un autre fil : refus.
   const enCours = await d.autreFil?.(q.filId, q.dossierId, null);
-  if (enCours?.motif) return refus(enCours.motif);
+  if (enCours?.motif) return refus(enCours.motif, enCours.motif === 'reponse_en_cours_autre_fil' && enCours.incertain ? 'incertain' : null);
   // Fil relu en direct dans Gmail, sans nos brouillons (un brouillon From = la boîte compterait comme l'équipe) et avec nos envois (table envois).
   const lu = await o.lireFil(q.filId);
   if (lu.etat !== 'ok') return refus('gmail_indisponible', lu.raison);
   const c = controlerFilManuel(sansNosBrouillons(lu.valeur), o.boite, nosEnvois(await d.nos(q.filId)), dossier.demandeurHache, null);
   if (!c.ok) return refus('fil_refuse', c.raison);
+  if (q.vu !== undefined && Number.isFinite(q.vu) && c.message.date > q.vu) return refus('fil_refuse', 'nouveau_message_cliente');
   // Revue L12, P1 : la règle de controlerFilManuel (`reponse_deja_partie`) portée au dossier. Une réponse partie sur un autre fil du dossier APRÈS
   // le message de la cliente auquel on répond : refus (une cliente qui récrit ensuite a de nouveau droit à une réponse).
   const parti = await d.autreFil?.(q.filId, q.dossierId, new Date(c.message.date));
@@ -170,7 +179,8 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   return { issue: 'accepte', id, departAu: departPrevu(q.maintenant ?? new Date(), new Date(c.message.date)).getTime() };
 }
 
-export type IssueAnnulation = { issue: 'annule'; brouillonSupprime: boolean } | { issue: 'refus'; code: CodeRefusManuel; detail: string | null };
+// `deja` : la ligne était déjà annulée (double clic, ou une autre équipière) : c'est ce qui est dit, jamais « déjà parti ».
+export type IssueAnnulation = { issue: 'annule'; brouillonSupprime: boolean; deja?: true } | { issue: 'refus'; code: CodeRefusManuel; detail: string | null };
 
 // Annulation depuis l'application, tant que la ligne est `planifie` (UPDATE … WHERE statut = 'planifie' : le passage qui l'a prise la garde) ;
 // le brouillon est supprimé au mieux (relu d'abord, supprimé seulement s'il est bien le nôtre).
@@ -180,7 +190,12 @@ export async function annulerEnvoiManuel(
   const ligne = await d.ligne(q.id);
   if (ligne === null || ligne.dossierId !== q.dossierId) return refus('ligne_inconnue');
   const r = await d.annuler(q.id, q.auteur);
-  if (r === null) return refus('plus_annulable');
+  if (r === null) {
+    // Rien n'a changé : on relit la ligne pour dire la vérité. Annulée : déjà annulée. En cours d'envoi ou d'issue inconnue : en train de partir.
+    const apres = await d.ligne(q.id);
+    if (apres?.statut === 'annule') return { issue: 'annule', brouillonSupprime: false, deja: true };
+    return refus('plus_annulable', apres?.statut === 'prevu' || apres?.statut === 'ambigu' ? 'en_cours' : null);
+  }
   let brouillonSupprime = false;
   if (o !== null && r.brouillonId !== null) {
     try {
@@ -211,7 +226,8 @@ export function depotEnvoiManuelReel(db: Db): DepotEnvoiManuel {
     async autreFil(filId, dossierId, depuis) {
       const f = await lireFaitsFreres(db, filId, dossierId, depuis);
       const motif = motifFreres(f, 'manuel');
-      return { motif: motif === 'reponse_en_cours_autre_fil' || motif === 'reponse_deja_partie_autre_fil' ? motif : null, fils: f.fils };
+      const incertain = f.autos.includes('ambigu') || f.manuels.includes('ambigu');
+      return { motif: motif === 'reponse_en_cours_autre_fil' || motif === 'reponse_deja_partie_autre_fil' ? motif : null, fils: f.fils, incertain };
     },
     async reserver(l) {
       const [r] = await requeteReserverEnvoiManuel(db, l);

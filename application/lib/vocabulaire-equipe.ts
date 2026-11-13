@@ -531,6 +531,153 @@ export const SOURCE_INDISPONIBLE_EQUIPE = {
 // l'empreinte, ni « sans compte » supposé.
 export const NOM_INDISPONIBLE = 'Nom indisponible';
 
+// --- Lot U4 : Demandes et page d'une demande (docs/ux-equipe.md §3.2, §3.3), clés ajoutées en fin de fichier ---
+
+// Liste des demandes : contrôle segmenté (paramètre d'URL `vue`, défaut « a-vous » : ce qui attend une personne passe avant), filtre Sujet.
+export const DEMANDES = {
+  titre: 'Demandes',
+  ongletNavigateur: 'Demandes · SAV Brow.X',
+  vues: 'Afficher les demandes',
+  sujet: 'Sujet',
+  tousSujets: 'Tous les sujets',
+  afficher: 'Afficher',
+  legende: 'Demandes, les plus récentes d’abord',
+  chargement: 'Chargement des demandes',
+  vide: {
+    aVous: 'Aucune demande n’attend votre réponse.',
+    service: 'Aucune demande en cours chez le service.',
+    reglees: 'Aucune demande réglée pour l’instant.',
+  },
+  videSujet: 'Aucune demande sur ce sujet ici.',
+  pagePrecedente: 'Page précédente',
+  pageSuivante: 'Page suivante',
+  pagination: 'Pages de la liste',
+  page: (n: number) => `Page ${n}`,
+  nomEnCours: 'Recherche du nom',
+} as const;
+
+// Sujet d'une demande, sans sujet lu (aucune lecture de message) : le même mot que la liste fermée.
+export const SUJET_AUTRE = SUJETS.autre_sav;
+
+// « En bref » (§3.3) : une phrase tirée du sujet, jamais rédigée par l'IA. Sujet « Autre » : pas de phrase (rien d'inventé).
+export const EN_BREF: Record<string, string> = {
+  suivi_colis: 'Elle demande où est son colis.',
+  livre_non_recu: 'Son colis est indiqué livré, mais elle ne l’a pas reçu.',
+  retractation: 'Elle veut renvoyer sa commande.',
+  erreur_preparation: 'Elle a reçu un produit qui n’est pas le bon.',
+  produit_defectueux: 'Elle signale un produit abîmé ou qui ne marche pas.',
+  annulation: 'Elle veut annuler sa commande.',
+  modification: 'Elle veut modifier sa commande.',
+  facture: 'Elle demande une facture.',
+  point_relais: 'Elle a une question sur son point relais.',
+  suivi_retour: 'Elle demande où en est son retour.',
+  question_avant_achat: 'Elle pose une question avant d’acheter.',
+};
+
+// Page d'une demande.
+export const DEMANDE = {
+  ongletNavigateur: (sujet: string) => `Demande, ${sujet} · SAV Brow.X`,
+  ongletSansSujet: 'Demande · SAV Brow.X',
+  ici: 'Vous êtes ici',
+  titreSansNom: (sujet: string) => `Demande, ${sujet}`,
+  enBref: 'En bref',
+  // « Je » : l'équipier dit pourquoi il passe la main (raison tirée du motif, §4).
+  laissee: (raison: string) => `Je vous la laisse : ${raison}.`,
+  aEcrit: (quand: string) => `Elle a écrit ${quand}.`,
+  commandes: (n: number) => (n === 1 ? 'C’est sa première commande chez Brow.X.' : `Elle a passé ${n} commandes chez Brow.X.`),
+  // Conversation : messages de la cliente et nos réponses, du plus ancien au plus récent.
+  conversation: 'La conversation',
+  nous: 'Brow.X',
+  cliente: 'La cliente',
+  parService: 'réponse du service',
+  parVous: 'réponse de l’équipe',
+  dansGmail: 'écrite dans Gmail',
+  pieceJointe: 'Pièce jointe',
+  // Gmail indisponible : un message de la cliente lu par le service, sans heure de réception (la base ne la garde pas).
+  texteNonLu: 'Un message de la cliente. Son texte s’affichera quand Gmail répondra.',
+  autreExpediteur: 'Autre expéditeur',
+  conversationVide: 'Aucun message pour l’instant.',
+  conversationsNonLues: (n: number) => `${n} autre${n > 1 ? 's' : ''} conversation${n > 1 ? 's' : ''} non affichée${n > 1 ? 's' : ''}.`,
+  // Ce que j'ai vérifié : seulement les faits qui ont une source.
+  verifie: 'Ce que j’ai vérifié',
+  commande: (numero: string, jour: string, etat: string) => `Commande ${numero} du ${jour}, ${etat}`,
+  commandeSansEtat: (numero: string, jour: string) => `Commande ${numero} du ${jour}`,
+  annulee: 'annulée',
+  commandeAutreAdresse: (numero: string) => `La commande ${numero} n’est pas à son adresse e-mail`,
+  commandeIntrouvable: (numero: string) => `Commande ${numero} introuvable dans Shopify`,
+  remise: (transporteur: string, jour: string) => `Remise à ${transporteur} le ${jour}`,
+  remiseSansNom: (jour: string) => `Remise au transporteur le ${jour}`,
+  immobile: (jours: number) => `Pas de mouvement depuis ${jours} jours`,
+  mouvement: (jours: number) => (jours === 0 ? 'Dernier mouvement aujourd’hui' : `Dernier mouvement il y a ${jours} jour${jours > 1 ? 's' : ''}`),
+  ticket: (etat: string, jour: string) => `${etat} le ${jour}`,
+  futurlogVu: (quand: string) => `Futurlog vérifié ${quand}`,
+  sourceShopify: 'Shopify, lu à l’instant',
+  sourceFuturlog: 'Futurlog',
+  sourceService: 'Service',
+  sansCommande: 'Elle n’a cité aucune commande : rien à vérifier pour l’instant.',
+  // Ce que le service a fait.
+  fait: PHRASES.decisionDuService,
+  lu: 'Message lu et trié',
+  laisseePourVous: 'Laissée pour vous',
+  laisseePourVousRaison: (raison: string) => `Laissée pour vous : ${raison}`,
+  marqueeReglee: 'Marquée réglée',
+  rienFait: 'Rien pour l’instant.',
+  // Répondre.
+  repondre: 'Répondre',
+  champ: 'Votre réponse',
+  signature: 'Votre signature est déjà écrite en bas du message.',
+  departImmediat: 'Votre réponse part dans quelques minutes. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
+  departTournee: 'Votre réponse partira avec la tournée de 11 h ou de 16 h. Juste avant, je relis la conversation : si la cliente a écrit entre-temps, rien ne part.',
+  repondreA: 'Répondre à',
+  // L'heure où le service l'a lu (la base ne garde pas l'heure de réception Gmail).
+  sonMessage: (quand: string) => `Son message lu ${quand}`,
+  enAttente: 'Votre réponse part dans quelques minutes.',
+  enAttenteTournee: 'Votre réponse partira avec la tournée de 11 h ou de 16 h.',
+  // Délai inconnu (page rechargée, lancement non confirmé) : aucun délai annoncé.
+  enAttenteSansDelai: 'Votre réponse va partir. Vous pouvez encore l’annuler.',
+  incertain: 'Je ne sais pas si votre réponse est partie : vérifiez dans Gmail, puis prévenez Simon avant de répondre de nouveau.',
+  incertainAutre: 'Je ne sais pas si une réponse à cette cliente est partie : vérifiez dans Gmail, puis prévenez Simon.',
+  reglagesIllisibles: 'Je n’arrive pas à lire les réglages. Par prudence, rien ne part.',
+  // Prise de main (§3.3, secondaires).
+  vousVousEnOccupez: 'Vous vous en occupez : je n’écris plus à cette cliente.',
+  // Notification de « Je m'en occupe » : le geste garde son nom.
+  mainPrise: 'Vous vous en occupez : je n’écris plus à cette cliente. Ses prochains messages arrivent dans « À vous de répondre ».',
+  // Sujet d'une demande sans flux ni intention connue.
+  sujetInconnu: 'Demande',
+  // Notifications (une action garde son nom du bouton à la notification).
+  envoiEnCours: 'Envoi en cours, il part dans quelques minutes.',
+  envoiEnCoursTournee: `Envoi en cours. ${PHRASES.tournee}`,
+  envoiAnnule: 'Envoi annulé.',
+  dejaAnnule: 'Cette réponse était déjà annulée : rien ne part.',
+  fermer: 'Fermer',
+  notification: 'Notification',
+  // Administration seulement (rendu côté serveur pour elle seule).
+  detailsTechniques: 'Détails techniques',
+} as const;
+
+// Cause d'un refus d'envoi (lib/demandes.ts, causeRefusEnvoi) : chaque refus dit ce qui s'est vraiment passé et quoi faire.
+export const REFUS_CAUSE = {
+  nouveau_message: 'La cliente a écrit entre-temps. Relisez son message avant d’envoyer.',
+  repondu_gmail: 'Une réponse a été écrite dans Gmail depuis son dernier message : rien ne part. Relisez la conversation dans Gmail.',
+  deja_repondu: 'Une réponse est déjà partie depuis son dernier message : rien ne part.',
+  destinataire: 'L’adresse de la cliente a changé dans la conversation : rien ne part. Prévenez Simon.',
+  rebond: 'Un e-mail de cette conversation est revenu sans être remis : rien ne part. Vérifiez son adresse dans Gmail.',
+  autre: 'Je ne trouve pas de message de la cliente auquel répondre dans cette conversation : rien ne part. Répondez depuis Gmail.',
+  incertain: 'Je ne sais pas si une réponse à cette cliente est partie : vérifiez dans Gmail, puis prévenez Simon.',
+  en_cours: 'Trop tard pour annuler : votre réponse est en train de partir.',
+} as const;
+
+// Une réponse de l'équipe dans « Ce que le service a fait » : au féminin (la réponse), ce qui s'est passé.
+export const REPONSE_EQUIPE: Record<StatutEnvoiManuel, string> = {
+  brouillon_prevu: 'Votre réponse est en préparation',
+  planifie: 'Votre réponse va partir',
+  prevu: 'Votre réponse est en train de partir',
+  envoye: 'Votre réponse est partie',
+  ambigu: 'Envoi non confirmé : vérifiez dans Gmail',
+  echec: 'Votre réponse n’est pas partie',
+  annule: 'Votre réponse a été annulée',
+};
+
 // --- Clientes, fiche et commande (lot U5, docs/ux-equipe.md §3.4 et §3.5) ---
 // Titres et phrases fixes ; les phrases composées (rythme, demandes, Futurlog) sont dans lib/fiche-cliente.ts.
 export const FICHE_CLIENTE = {
