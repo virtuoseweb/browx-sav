@@ -364,8 +364,9 @@ Pourquoi elles écrivent      Suivi de colis 12   Livré non reçu 9   Erreur de
 3. **Dans Shopify Email** : « Ouvrez Shopify Email, puis choisissez le groupe « À relancer ». » avec le bouton « Ouvrir Shopify Email ».
    Ce groupe est créé une fois pour toutes dans Shopify par Simon, avec les mêmes conditions que l'application [accord]. Aucun filtre
    à copier : coller du ShopifyQL est justement le geste technique à éviter (critique).
-4. **Le résultat** : « Depuis le 13 novembre, 11 clientes de ce groupe ont commandé, pour 980 €. » La date est choisie par l'utilisatrice
-   [lecture : commandes du groupe après une date, sans rien garder en base]. Aucune statistique de Shopify Email n'est lue.
+4. **Le résultat** : une phrase dit que Shopify Email (rubrique Messaging de l'admin) compte lui-même les commandes venues de l'e-mail, avec
+   un lien vers ses rapports. Aucun chiffre n'est recalculé par l'application (décision du 2026-11-13, contre-revue U6) : les groupes sont
+   dynamiques, une cliente qui commande sort d'« À relancer », et relire le groupe d'aujourd'hui compterait faux pour tous les groupes.
 
 **Interdits.**
 - L'application n'envoie rien et ne crée aucun segment. `write_customers` est exclu (`docs/capacites-sav.md` §5) ; la création directe
@@ -382,7 +383,7 @@ E-mails clientes
 2  Qui le recevra    71 acceptent les e-mails. Shopify ne l'enverra pas aux 25 autres.
 3  Dans Shopify      Ouvrez Shopify Email, puis choisissez le groupe « À relancer ».
                      [Ouvrir Shopify Email]
-4  Le résultat       Depuis le [13/11/2026], 11 clientes de ce groupe ont commandé, pour 980 €.
+4  Le résultat       Shopify Email compte les commandes venues de l'e-mail.   Voir ses rapports
 ```
 
 ### 3.8 Réglages, vue de l'équipe (`/reglages`)

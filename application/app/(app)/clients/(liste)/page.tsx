@@ -81,6 +81,12 @@ function FiltreEquipe({ etat }: { etat: EtatListe }) {
       {etat.segment !== 'acheteurs' && <input type="hidden" name="segment" value={etat.segment} />}
       {etat.tri !== 'depense' && <input type="hidden" name="tri" value={etat.tri} />}
       {!etat.inverse && <input type="hidden" name="sens" value="asc" />}
+      {/* « Nouvelles sans 2e achat » (U6, `cnb`) : gardé au renvoi du formulaire, dit en clair, retirable. */}
+      {f.commandesExactes !== undefined && <input type="hidden" name="cnb" value={f.commandesExactes} />}
+      {f.commandesExactes !== undefined && (
+        <p className="filtre caption" data-filtre="cnb">{FICHE_CLIENTE.commandesExactes(f.commandesExactes)}{' '}
+          <Link href={hrefListe({ ...etat, filtres: { ...f, commandesExactes: undefined }, apres: null })}>{FICHE_CLIENTE.retirerFiltre}</Link></p>
+      )}
       <label className="filtre"><span>{FICHE_CLIENTE.derniereCommande}</span>
         <select className="champ champ-filtre" name="derniere" defaultValue={f.derniere ?? ''}>
           <option value="">{FICHE_CLIENTE.toutes}</option>

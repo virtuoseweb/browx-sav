@@ -581,6 +581,8 @@ export const FICHE_CLIENTE = {
   pageSuivante: 'Page suivante',
   premierePage: 'Première page',
   commandesPlusAnciennes: 'Seules ses commandes les plus récentes sont lues.',
+  commandesExactes: (n: number) => (n === 1 ? 'Seulement celles qui ont commandé une seule fois.' : `Seulement celles qui ont commandé ${n} fois.`),
+  retirerFiltre: 'Retirer',
 } as const;
 
 // --- Lot U3 : écran Aujourd'hui (clés ajoutées en fin de fichier ; phrases composées : lib/aujourdhui.ts, testées par lib/aujourdhui.spec.ts) ---
