@@ -110,7 +110,8 @@ describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
     const r = rapportOmbre([ligne({ filId: 't', decideLe: new Date('2026-11-09T10:00:00Z') })], maintenant, [{ decisionId: 7, essais: 3 }, { decisionId: 8, essais: 3 }]);
     assert.match(r, /\| flux_4 \| 1 \| 1 \| 99 \|/);
     assert.match(r, /\| chaine \| v1 \| t \| modele_brow_x \| T6 \| 72\.0 \|/);
-    assert.match(r, /Cibles abandonnées \(tentées 3 fois sans ligne d'ombre, hors mesure\) : 2/);
+    assert.match(r, /Cibles perdues \(tentées sans ligne d'ombre, hors mesure\) : 2, dont 2 après 3 tentatives et 0 sorties de la fenêtre de 3 jours/);
+    assert.match(rapportOmbre([], maintenant, [{ decisionId: 9, essais: 2 }]), /: 1, dont 0 après 3 tentatives et 1 sorties de la fenêtre/);
     const avant = rapportOmbre([ligne({ filId: 'w', reponseEquipeLe: new Date('2026-11-10T09:00:00Z') })], maintenant);
     assert.match(avant, /\| flux_4 \| 1 \| 1 \| 99 \|/, 'décision récente mais équipe ayant répondu 2 jours plus tôt : lue tard');
     assert.match(avant, /\| chaine \| v1 \| w \| modele_brow_x \| T6 \| 49\.0 \|/);
@@ -201,6 +202,11 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
     for (let n = 1; n < ESSAIS_OMBRE_MAX; n += 1) await noterEssais(base.db, [ids[2]!]);
     assert.deepEqual((await requeteAbandonsOmbre(base.db)).map((a) => [a.decisionId, a.essais]), [[ids[0], ESSAIS_OMBRE_MAX], [ids[1], ESSAIS_OMBRE_MAX]],
       'une cible calculée n\'est jamais un abandon');
+    // Tentée deux fois puis sortie de la fenêtre de 3 jours sans ligne : perdue, comptée (l'espacement de 12 h n'a pas laissé de 3e tentative).
+    const vieille = await decision('V', 'v1', { le: new Date(Date.now() - 4 * JOUR) });
+    await noterEssais(base.db, [vieille]);
+    await noterEssais(base.db, [vieille]);
+    assert.deepEqual((await requeteAbandonsOmbre(base.db)).map((a) => [a.decisionId, a.essais]), [[ids[0], 3], [ids[1], 3], [vieille, 2]]);
     await noterEssais(base.db, [ids[3]!]);
     const [e] = await base.db.select().from(essaisOmbre).where(eq(essaisOmbre.decisionId, ids[3]!));
     assert.deepEqual([e!.essais, e!.derniereTentative.getTime() > Date.now() - 60_000], [2, true], 'derniere_tentative remise à maintenant');

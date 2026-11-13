@@ -310,8 +310,8 @@ l'écrit dans `routes_ombre` (`store/schema-ombre.ts`, hors de la version du rou
   par fil (lot de 1 : doublons et citations croisées ne dépendent jamais de la composition du lot), Futurlog lu une fois par exécution.
 - Tentatives (`essais_ombre`, même migration) : une tentative est comptée juste avant le calcul de chaque cible (une cible jamais atteinte ne
   compte rien), au plus une par 12 heures (une panne globale ou le cron doublé n'en brûlent pas plusieurs). Les cibles jamais tentées passent
-  d'abord ; une cible sans issue (fil illisible, classification reportée, plantage) cède sa place, et sort des cibles à 3 tentatives
-  (abandon compté par la mesure). Échec définitif du classifieur : ligne `classification_absente`. Erreur fatale : passage en échec.
+  d'abord ; une cible sans issue (fil illisible, classification reportée, plantage) cède sa place, et sort des cibles à 3 tentatives ou
+  quand sa décision quitte la fenêtre de 3 jours (cible perdue, comptée par la mesure ; un rattrapage peut encore la calculer). Échec définitif du classifieur : ligne `classification_absente`. Erreur fatale : passage en échec.
 - Version de l'ombre : fichiers décisifs et modèles effectifs, sans les réglages `mode_<flux>` (l'ombre calcule sans mode : ouvrir un flux
   ne remet pas la mesure à zéro).
 - `meme_message` faux : la cliente a réécrit après la réponse de l'équipe, l'ombre a décidé un autre message ; à exclure de la mesure.

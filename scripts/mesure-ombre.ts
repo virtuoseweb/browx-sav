@@ -11,7 +11,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import { FLUX, ouvrir } from '../store/db.ts';
-import { ESSAIS_OMBRE_MAX, requeteAbandonsOmbre, requeteRoutesOmbre } from '../store/ombre-humain.ts';
+import { ESSAIS_OMBRE_MAX, OMBRE_JOURS_CHAINE, requeteAbandonsOmbre, requeteRoutesOmbre } from '../store/ombre-humain.ts';
 
 export const RACINE_DEPOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const JOUR_MS = 86_400_000;
@@ -68,7 +68,9 @@ function joursOuvres(depuis: Date, maintenant: Date): number {
 
 export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, abandons: readonly Abandon[] = []): string {
   const sortie: string[] = ['# Route d\'ombre fil_humain : mesure', '', EN_TETE, ''];
-  sortie.push(`Cibles abandonnées (tentées ${ESSAIS_OMBRE_MAX} fois sans ligne d'ombre, hors mesure) : ${abandons.length}`, '');
+  const parEssais = abandons.filter((a) => a.essais >= ESSAIS_OMBRE_MAX).length;
+  sortie.push(`Cibles perdues (tentées sans ligne d'ombre, hors mesure) : ${abandons.length}, dont ${parEssais} après ${ESSAIS_OMBRE_MAX} tentatives et `
+    + `${abandons.length - parEssais} sorties de la fenêtre de ${OMBRE_JOURS_CHAINE} jours avant (rattrapage possible)`, '');
   const fenetre = new Date(maintenant.getTime() - FENETRE_DEBIT_JOURS * JOUR_MS);
   for (const source of ['chaine', 'rattrapage']) {
     const toutes = lignes.filter((l) => l.source === source);

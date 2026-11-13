@@ -38,6 +38,8 @@ export const ESSAIS_OMBRE_MAX = 3;
 // Écart minimal entre deux tentatives d'une même cible : une panne globale (Claude, Gmail) ou les déclenchements doublés du cron ne brûlent au plus
 // qu'une tentative par demi-journée ; trois tentatives couvrent donc au moins un jour et demi de la fenêtre de 3 jours.
 export const ESPACEMENT_ESSAIS_H = 12;
+// Fenêtre de la chaîne (jobs/ombre-humain.ts) : une cible tentée sans ligne d'ombre dont la décision en est sortie ne sera plus retentée.
+export const OMBRE_JOURS_CHAINE = 3;
 
 // Version de l'ombre : fichiers décisifs et modèles effectifs, SANS les réglages mode_<flux> (l'ombre calcule sans mode : ouvrir un flux ne change
 // pas la route simulée et ne doit pas remettre la mesure à zéro). Le passage réel garde empreinteConfiguration (modèles et modes).
@@ -112,10 +114,15 @@ export function requeteRoutesOmbre(db: Lecture) {
     .orderBy(asc(routesOmbre.calculeLe), asc(routesOmbre.decisionId));
 }
 
-// Cibles abandonnées (ESSAIS_OMBRE_MAX tentatives sans ligne d'ombre) : la mesure les compte, pour qu'une perte ne passe jamais en silence.
+// Cibles perdues, tentées sans ligne d'ombre : ESSAIS_OMBRE_MAX tentatives, ou décision sortie de la fenêtre de la chaîne avant (l'espacement de
+// 12 h n'en laisse parfois que deux). La mesure les compte, pour qu'une perte ne passe jamais en silence ; un rattrapage peut encore les calculer.
 export function requeteAbandonsOmbre(db: Lecture) {
   return db.select({ decisionId: essaisOmbre.decisionId, essais: essaisOmbre.essais, derniereTentative: essaisOmbre.derniereTentative })
     .from(essaisOmbre)
-    .where(and(sql`${essaisOmbre.essais} >= ${ESSAIS_OMBRE_MAX}`, sql`not exists (select 1 from ${routesOmbre} where ${routesOmbre.decisionId} = ${essaisOmbre.decisionId})`))
+    .innerJoin(decisions, eq(decisions.id, essaisOmbre.decisionId))
+    .where(and(
+      or(sql`${essaisOmbre.essais} >= ${ESSAIS_OMBRE_MAX}`, sql`${decisions.decideLe} <= now() - make_interval(days => ${OMBRE_JOURS_CHAINE}::int)`),
+      sql`not exists (select 1 from ${routesOmbre} where ${routesOmbre.decisionId} = ${essaisOmbre.decisionId})`,
+    ))
     .orderBy(asc(essaisOmbre.decisionId));
 }

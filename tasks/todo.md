@@ -119,8 +119,10 @@
   - [x] Cause structurelle : une réponse de l'équipe dans Gmail passe le fil en HUMAIN, et la première décision de 50 fils est déjà `fil_humain`.
     Route d'ombre « première lecture » construite (2026-11-13, `jobs/ombre-humain.ts`, migration 0023 additive : `routes_ombre`, `essais_ombre`),
     contre-revue (7 constats confirmés, corrigés : mesure par version, flux attendus listés, mémoire des tentatives, lot de 1, délai de lecture,
-    5 minutes au plus), puis contre-vérification des correctifs (18 défauts confirmés, corrigés : tentative par cible et espacée de 12 h, version
-    sans les modes, débit par version, délai depuis la réponse, verrou propre à l'ombre, job à part non lancé après annulation, tests ajoutés).
+    5 minutes au plus), puis contre-vérification des correctifs (18 défauts confirmés : 16 corrigés avec test et mutant tué, dont tentative par
+    cible espacée de 12 h, cibles perdues comptées, version sans les modes, débit par version, délai depuis la réponse, verrou propre à l'ombre,
+    job à part non lancé après annulation ; 2 couverts par construction sans test : citations croisées entre fils d'un lot, retour de version
+    A puis B puis A). Workflow non validé par actionlint (absent) : à relire au premier run planifié (deux jobs, migration 0023, ombre `coupe`).
     Interrupteur `ombre_humain_active` absent, donc coupé.
   - [ ] Simon : ouvrir `ombre_humain_active` (≈ 5 à 6 fils et ≈ 12 appels Claude par passage au plus) ; rattrapage des ≈ 50 fils anciens
     (≤ 100 appels, `--rattrapage 30 --max 50`) ; qui juge la « divergence grave » de la feuille de revue (Brow.X) ; jamais lancée contre Neon et

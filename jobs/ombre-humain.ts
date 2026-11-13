@@ -13,8 +13,8 @@ import {
 } from '../store/db.ts';
 import type { Base, BilanPassage, Observation } from '../store/db.ts';
 import {
-  deverrouillerOmbre, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, lireObservations, noterEssais, requeteCiblesOmbre, tableOmbrePresente,
-  verrouillerOmbre,
+  OMBRE_JOURS_CHAINE, deverrouillerOmbre, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, lireObservations, noterEssais, requeteCiblesOmbre,
+  tableOmbrePresente, verrouillerOmbre,
 } from '../store/ombre-humain.ts';
 import type { LigneOmbre } from '../store/ombre-humain.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
@@ -24,7 +24,7 @@ import { creneauParis, executerPassage, lireConfig, sourcesReelles, versionDuRou
 import type { Sources, Stockage } from './passage.ts';
 
 export const OMBRE_MAX = 6; // fils par exécution : au plus ≈ 12 appels de classifieur
-export const OMBRE_JOURS = 3; // fenêtre de la chaîne : un échec passager est retenté (au plus ESSAIS_OMBRE_MAX fois) tant que la décision y reste
+export const OMBRE_JOURS = OMBRE_JOURS_CHAINE; // fenêtre de la chaîne : un échec passager est retenté (au plus ESSAIS_OMBRE_MAX fois) tant que la décision y reste
 export const RATTRAPAGE_MAX_JOURS = 30;
 export const RATTRAPAGE_MAX_FILS = 50; // ≤ 100 appels de classifieur
 export const MARQUEUR_OMBRE = { rejeu: 1, jours: 1, ombre_humain: 1 } as const;
