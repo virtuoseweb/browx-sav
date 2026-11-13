@@ -1,0 +1,144 @@
+// Liste des demandes sur une vraie base (contre-revue U4) : e-mails ignorés hors de la liste et des comptes, sujet et date lus sur les décisions du
+// routeur seulement, et concordance du groupe calculé en SQL (groupeEnBase) avec sa version fonction (groupeDemande), cas par cas.
+// SAV_TEST_DATABASE_URL pointe une base locale jetable déjà migrée (node store/migrer.ts) ; sans elle, ce fichier ne fait rien. Tables vidées au début.
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { sql } from 'drizzle-orm';
+import { ouvrir } from '../../store/db.ts';
+import { marquerTraitee } from '../../store/traitement.ts';
+import type { Base } from '../../store/db.ts';
+import { CLE_MAIN_PRISE, empreinteFil } from '../../store/reglages.ts';
+import * as s from '../../store/schema.ts';
+import {
+  closeEnBase, compterAVousDeRepondre, compterDemandes, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
+  envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, reponseDepuisEnBase,
+} from './demandes-base.ts';
+
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+const MAINTENANT = new Date('2026-11-13T14:00:00Z');
+const h = (heures: number) => new Date(MAINTENANT.getTime() - heures * 3_600_000);
+
+let base: Base;
+const ids: Record<string, number> = {};
+const dec: Record<string, number> = {};
+
+describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  before(async () => {
+    base = ouvrir(URL_BASE!);
+    await base.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, brouillons, alertes, dossiers, dossiers_fils, exceptions_traitees, journal_reglages restart identity cascade`;
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'brouillon', debut: h(50), fin: h(50), comptes: {} }).returning();
+    let n = 0;
+    const dossier = async (nom: string, o: { flux?: string; maj?: Date; etat?: string; humain?: boolean } = {}) => {
+      n += 1;
+      const filId = `fil-${n}`;
+      await db.insert(s.fils).values({ id: filId, etat: o.humain ? 'HUMAIN' : 'AUTO' });
+      const [d] = await db.insert(s.dossiers).values({ etat: (o.etat ?? 'AUTO') as 'AUTO', flux: o.flux ?? null, ouvertLe: h(48), majLe: o.maj ?? h(1) }).returning();
+      await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId });
+      ids[nom] = d!.id;
+      return { id: d!.id, filId };
+    };
+    const decision = async (d: { id: number; filId: string }, o: { message: string; motif: string; le: Date; a?: string | null; jour?: 'exception' | 'aucune_action' }) => {
+      const [x] = await db.insert(s.decisions).values({
+        passageId: p!.id, filId: d.filId, messageGmail: o.message, versionRouteur: 'v-test', route: o.jour ?? 'aucune_action', routeAujourdhui: o.jour ?? 'aucune_action',
+        codeMessage: null, actions: [], motif: o.motif, regle: '§test', urgente: false, intentionA: o.a ?? null, dossierId: d.id, decideLe: o.le,
+      }).returning();
+      return x!.id;
+    };
+    // Publicité : une seule décision, exclusion du routeur.
+    const spam = await dossier('spam');
+    await decision(spam, { message: 'm-spam', motif: 'exclusion_spam', le: h(2) });
+    // Produit défectueux puis une exception de l'exécuteur (message `manuel:`) : le sujet et la date restent ceux du message de la cliente.
+    const pd = await dossier('produitDefectueux', { maj: h(0.5), etat: 'NOUVEAU' });
+    await decision(pd, { message: 'm-pd', motif: 'formulaire_non_conforme', le: h(5), a: 'produit_defectueux' });
+    await decision(pd, { message: 'manuel:42', motif: 'envoi_manuel_echec', le: h(0.5), jour: 'exception' });
+    // Exception en attente.
+    const ex = await dossier('exception');
+    await decision(ex, { message: 'm-ex', motif: 'formulaire_non_conforme', le: h(3), a: 'facture', jour: 'exception' });
+    // Prise par l'équipe, rien de parti depuis.
+    const pr = await dossier('prise', { humain: true });
+    await decision(pr, { message: 'm-pr', motif: 'formulaire_non_conforme', le: h(4), a: 'suivi_colis' });
+    await db.insert(s.journalReglages).values({ auteur: 'equipe@example.test', cle: CLE_MAIN_PRISE, avant: 'AUTO', apres: 'HUMAIN', motif: `fil ${empreinteFil(pr.filId)}` });
+    // Prise par l'équipe puis réponse partie : la cliente attend, rien à répondre.
+    const pp = await dossier('priseRepondue', { humain: true });
+    await decision(pp, { message: 'm-pp', motif: 'formulaire_non_conforme', le: h(6), a: 'suivi_colis' });
+    await db.insert(s.journalReglages).values({ auteur: 'equipe@example.test', cle: CLE_MAIN_PRISE, avant: 'AUTO', apres: 'HUMAIN', motif: `fil ${empreinteFil(pp.filId)}` });
+    await db.insert(s.envoisManuels).values({
+      filId: pp.filId, dossierId: pp.id, auteur: 'equipe@example.test', messageGmail: 'm-pp', demandeurHache: 'h', empreinte: 'e', messageId: '<pp@example.test>', statut: 'envoye', creeLe: h(5), envoyeLe: h(5),
+    });
+    // Exception marquée « C'est réglé ».
+    const rg = await dossier('reglee');
+    const dr = await decision(rg, { message: 'm-rg', motif: 'formulaire_non_conforme', le: h(7), a: 'facture', jour: 'exception' });
+    await db.insert(s.exceptionsTraitees).values({ decisionId: dr, traiteePar: 'equipe@example.test', traiteeLe: h(6) });
+    // Deux exceptions sur une même demande, pour « C'est réglé » groupé.
+    const dx = await dossier('deuxExceptions');
+    dec.exA = await decision(dx, { message: 'm-xa', motif: 'formulaire_non_conforme', le: h(9), a: 'facture', jour: 'exception' });
+    dec.exB = await decision(dx, { message: 'm-xb', motif: 'formulaire_non_conforme', le: h(8.5), a: 'facture', jour: 'exception' });
+    dec.pasException = await decision(dx, { message: 'm-xc', motif: 'formulaire_non_conforme', le: h(9.5), a: 'facture' });
+    // Exception laissée, puis une réponse de l'équipe d'issue inconnue (ambigu) : personne ne sait si elle est partie, la demande reste « À vous ».
+    const am = await dossier('envoiIncertain');
+    await decision(am, { message: 'm-am', motif: 'formulaire_non_conforme', le: h(3.5), a: 'modification', jour: 'exception' });
+    await db.insert(s.envoisManuels).values({
+      filId: am.filId, dossierId: am.id, auteur: 'equipe@example.test', messageGmail: 'm-am', demandeurHache: 'h', empreinte: 'e', messageId: '<am@example.test>', statut: 'ambigu', creeLe: h(2),
+    });
+    // Ordinaire, traitée par le service, état du fil encore NOUVEAU.
+    const sv = await dossier('service', { flux: 'flux_2', etat: 'NOUVEAU' });
+    await decision(sv, { message: 'm-sv', motif: 'formulaire_non_conforme', le: h(8), a: 'suivi_colis' });
+  });
+  after(async () => { await base?.fermer(); });
+
+  it('les e-mails ignorés ne sont ni listés ni comptés ; leur page reste lisible (drapeau, pas de 404)', async () => {
+    const toutes = [];
+    for (const g of ['aVous', 'service', 'reglees'] as const) toutes.push(...(await lireDemandes(base.db, g, null, MAINTENANT, 1)).lignes.map((l) => l.id));
+    assert.ok(!toutes.includes(ids.spam!));
+    const comptes = await compterDemandes(base.db, null, MAINTENANT);
+    assert.equal(comptes.aVous + comptes.service + comptes.reglees, Object.keys(ids).length - 1);
+    assert.deepEqual(await faitsDeLaDemande(base.db, ids.spam!, MAINTENANT).then((f) => f?.exclue), true);
+  });
+
+  it('sujet et date : la décision de l\'exécuteur des envois ne compte pas', async () => {
+    const { lignes } = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
+    const pd = lignes.find((l) => l.id === ids.produitDefectueux)!;
+    assert.equal(pd.sujet, 'produit_defectueux');
+    assert.equal(pd.recuLe.toISOString(), h(5).toISOString(), 'date du dernier message lu, pas de l\'exception de l\'exécuteur ni de maj_le');
+    assert.equal((await faitsDeLaDemande(base.db, ids.produitDefectueux!, MAINTENANT))?.sujet, 'produit_defectueux');
+    const { lignes: service } = await lireDemandes(base.db, 'service', null, MAINTENANT, 1);
+    assert.equal(service.find((l) => l.id === ids.service)?.sujet, 'retractation', 'le flux de la réponse d\'abord (règle partagée avec U5)');
+  });
+
+  it('groupe : la fonction et le SQL disent la même chose, demande par demande ; le compte « À vous » est celui de la liste', async () => {
+    const lignes = await base.db.select({
+      id: s.dossiers.id, groupe: groupeEnBase(MAINTENANT), exceptionEnAttente: exceptionEnAttenteEnBase, close: closeEnBase(MAINTENANT),
+      derniereMarquee: derniereMarqueeEnBase, prise: priseEnBase, reponseDepuis: reponseDepuisEnBase, envoiIncertain: envoiIncertainEnBase,
+    }).from(s.dossiers).where(sql`"dossiers"."id" <> ${ids.spam!}`);
+    const attendu: Record<string, string> = { deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'service', reglee: 'reglees', service: 'service', envoiIncertain: 'aVous' };
+    for (const l of lignes) {
+      const nom = Object.entries(ids).find(([, v]) => v === l.id)![0];
+      assert.equal(l.groupe, attendu[nom], `SQL : ${nom}`);
+      assert.equal(groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain) }), l.groupe, `fonction : ${nom}`);
+    }
+    const { lignes: aVous } = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
+    assert.equal(await compterAVousDeRepondre(base.db, MAINTENANT), aVous.length);
+    assert.equal(aVous.length, 5);
+    assert.ok(aVous.some((l) => l.id === ids.envoiIncertain), 'un envoi incertain reste « À vous de répondre » : la page dit « vérifiez dans Gmail »');
+  });
+
+  it('« C\'est réglé » groupé : tout ou rien dans une transaction ; une décision qui n\'est plus une exception est passée, pas un refus global', async () => {
+    const marques = async () => Number((await base.sql`select count(*)::int as n from exceptions_traitees where decision_id in (${dec.exA!}, ${dec.exB!})`)[0]!.n);
+    // Une erreur au second geste : le premier est annulé avec elle.
+    let n = 0;
+    const casse = async (db: Parameters<typeof marquerTraitee>[0], d: { auteur: string; decisionId: number }) => {
+      n += 1;
+      if (n === 2) throw new Error('coupure');
+      return marquerTraitee(db, d);
+    };
+    await assert.rejects(gesteGroupe(base.db, casse, 'equipe@example.test', [dec.exA!, dec.exB!]), /coupure/);
+    assert.equal(await marques(), 0, 'rien d\'écrit');
+    const r = await gesteGroupe(base.db, marquerTraitee, 'equipe@example.test', [dec.exA!, dec.pasException!, dec.exB!]);
+    assert.deepEqual(r, { changees: 2, refus: ['pas_une_exception'] });
+    assert.equal(await marques(), 2);
+    const [g] = await base.db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${ids.deuxExceptions!}`);
+    assert.equal(g!.g, 'reglees');
+  });
+});

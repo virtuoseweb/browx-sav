@@ -7,6 +7,7 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts';
+import { causeRefusEnvoi } from '../../../../lib/demandes.ts';
 import { annulerEnvoiManuel, depotEnvoiManuelReel, outilsEnvoiManuelReels, preparerEnvoiManuel } from '../../../../lib/envoi-manuel.ts';
 import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
 
@@ -25,6 +26,11 @@ const entier = (f: FormData, nom: string): number | null => {
   const v = champ(f, nom);
   return /^\d{1,9}$/.test(v) ? Number(v) : null;
 };
+// Refus dans l'URL : le code, et sa cause en catégorie fermée (lib/demandes.ts causeRefusEnvoi), jamais le détail brut.
+const refusUrl = (retour: string, code: string, detail: string | null): string => {
+  const cause = causeRefusEnvoi(code, detail);
+  return `${retour}?refus=${code}${cause === null ? '' : `&cause=${cause}`}`;
+};
 
 export async function repondre(f: FormData): Promise<void> {
   const auteur = await membre();
@@ -34,8 +40,10 @@ export async function repondre(f: FormData): Promise<void> {
   const { db } = base();
   const issue = await preparerEnvoiManuel(depotEnvoiManuelReel(db), outilsEnvoiManuelReels(process.env), {
     auteur, dossierId, filId: champ(f, 'fil'), texte: champ(f, 'texte'),
+    // Date du dernier message de la cliente que la page montrait (contre-revue U4) : un message d'elle plus récent refuse l'envoi.
+    ...(/^\d{1,15}$/.test(champ(f, 'vu')) ? { vu: Number(champ(f, 'vu')) } : {}),
   });
-  if (issue.issue === 'refus') redirect(`${retour}?refus=${issue.code}`);
+  if (issue.issue === 'refus') redirect(refusUrl(retour, issue.code, issue.detail));
   revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13) (la pastille Exceptions compte une suite planifiée)
   // Demande acceptée : un passage est lancé tout de suite ; sans jeton, la ligne attend le prochain passage planifié.
   const jeton = jetonDeclencheur(process.env);
@@ -56,5 +64,6 @@ export async function annuler(f: FormData): Promise<void> {
   if (id === null) redirect(`${retour}?refus=ligne_inconnue`);
   const issue = await annulerEnvoiManuel(depotEnvoiManuelReel(base().db), outilsEnvoiManuelReels(process.env), { auteur, dossierId, id });
   revalidatePath('/', 'layout'); // la barre d'état et les pastilles du menu (layout) se relisent : sans cela, elles gardent l'état d'avant jusqu'au rechargement (lot L13)
-  redirect(issue.issue === 'refus' ? `${retour}?refus=${issue.code}` : `${retour}?manuel=annule`);
+  // Déjà annulée (double clic, une autre équipière) : « déjà annulée », la vérité relue ; partie ou en train de partir : le refus et sa cause.
+  redirect(issue.issue === 'refus' ? refusUrl(retour, issue.code, issue.detail) : `${retour}?manuel=annule${issue.deja === true ? '&deja=1' : ''}`);
 }

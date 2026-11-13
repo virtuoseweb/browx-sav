@@ -7,10 +7,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
+import { gesteGroupe } from '../../../lib/demandes-base.ts';
 import { lireId, lireParametresFile } from '../../../lib/filtres.ts';
 import { RefusTraitement, marquerTraitee, rouvrirException } from '../../../../store/traitement.ts';
-
-const DECISIONS_MAX = 50; // décisions d'une même demande postées d'un geste
 
 async function membre(): Promise<string> {
   const session = await auth();
@@ -34,22 +33,24 @@ function retour(f: FormData, message: string): string {
 }
 
 // Lot U4 : la page d'une demande pose TOUTES ses décisions en attente (champ `decision` répété) : « C'est réglé » règle la demande, pas une seule de
-// ses décisions. Chaque id est validé ; un id invalide refuse tout, avant toute écriture. L'issue rendue est « fait » dès qu'une décision a changé.
+// ses décisions. Chaque id est validé ; un id invalide refuse tout, avant toute écriture. Contre-revue : les écritures se font dans UNE transaction
+// (tout ou rien) ; une décision qui n'est plus une exception est passée (les autres comptent) ; l'issue est « fait » dès qu'une décision a changé,
+// le refus seulement si toutes ont été refusées ; la page se relit dans tous les cas. Une seule décision (/exceptions) : comme avant.
 async function geste(f: FormData, agir: typeof marquerTraitee, cle: 'traitee' | 'rouverte'): Promise<void> {
   const auteur = await membre();
-  const ids = f.getAll('decision').map((v) => lireId(typeof v === 'string' ? v : undefined));
+  const lus = f.getAll('decision').map((v) => lireId(typeof v === 'string' ? v : undefined));
   let cible: string;
-  if (ids.length === 0 || ids.length > DECISIONS_MAX || ids.some((id) => id === null)) cible = retour(f, 'refus=id_invalide');
+  if (lus.length === 0 || lus.some((id) => id === null)) cible = retour(f, 'refus=id_invalide');
   else {
+    const ids = [...new Set(lus as number[])];
     try {
-      let issue: Awaited<ReturnType<typeof agir>> = 'inchange';
-      for (const decisionId of ids as number[]) if ((await agir(base().db, { auteur, decisionId })) === 'fait') issue = 'fait';
-      revalidatePath('/', 'layout'); // la pastille du menu et les cartes se relisent (le layout ne se rend pas de nouveau à la redirection)
-      cible = retour(f, `${cle}=${issue}`);
+      const { changees, refus } = await gesteGroupe(base().db, agir, auteur, ids);
+      cible = refus.length === ids.length ? retour(f, `refus=${refus[0]}`) : retour(f, `${cle}=${changees > 0 ? 'fait' : 'inchange'}`);
     } catch (e) {
       if (!(e instanceof RefusTraitement)) throw e;
       cible = retour(f, `refus=${e.code}`);
     }
+    revalidatePath('/', 'layout'); // la pastille du menu et les cartes se relisent (le layout ne se rend pas de nouveau à la redirection)
   }
   redirect(cible); // hors du try : redirect lève NEXT_REDIRECT
 }

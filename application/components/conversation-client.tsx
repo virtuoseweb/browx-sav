@@ -7,6 +7,7 @@
 // « Lire tout » ; déplié, le texte entier tel qu'écrit.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useFormStatus } from 'react-dom';
 import type { ReactNode } from 'react';
 import { apercuMessage, estLong } from '../lib/conversation.ts';
 
@@ -110,5 +111,17 @@ export function ChampReponse({ cle, id, nom, etiquette, defaut, max, decrit }: {
       <span className="dm-etiquette">{etiquette}</span>
       <textarea ref={champ} id={id} name={nom} className="champ zone dm-zone" rows={8} maxLength={max} required defaultValue={defaut} aria-describedby={decrit} />
     </label>
+  );
+}
+
+// Bouton d'un formulaire d'action : grisé pendant l'envoi (un double clic ne poste pas deux fois). `attributs` : les data-* de repérage.
+export function BoutonAction({ children, className, disabled = false, decrit, attributs = {} }: {
+  children: ReactNode; className: string; disabled?: boolean; decrit?: string; attributs?: Record<`data-${string}`, string>;
+}) {
+  const { pending } = useFormStatus();
+  return (
+    <button type="submit" className={className} disabled={disabled || pending} aria-disabled={disabled || pending} aria-describedby={decrit} {...attributs}>
+      {children}
+    </button>
   );
 }

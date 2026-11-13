@@ -275,7 +275,9 @@ describe('annulerEnvoiManuel', () => {
     const supprimes: string[] = [];
     assert.deepEqual(await annulerEnvoiManuel(d, outils(supprimes), { auteur: 'a@exemple.test', dossierId: 7, id: 1 }), { issue: 'annule', brouillonSupprime: true });
     assert.deepEqual([d.lignes[0]!.statut, supprimes], ['annule', ['d1']]);
-    assert.deepEqual(await annulerEnvoiManuel(d, outils(supprimes), { auteur: 'a@exemple.test', dossierId: 7, id: 1 }), { issue: 'refus', code: 'plus_annulable', detail: null });
+    // Contre-revue U4 : deux équipières, ou un double clic. La ligne est annulée : c'est ce qu'on dit, jamais « déjà parti ».
+    assert.deepEqual(await annulerEnvoiManuel(d, outils(supprimes), { auteur: 'a@exemple.test', dossierId: 7, id: 1 }), { issue: 'annule', brouillonSupprime: false, deja: true });
+    assert.deepEqual(supprimes, ['d1'], 'rien n\'est supprimé deux fois');
   });
   it('échec de suppression : la ligne reste annulée (brouillon inoffensif)', async () => {
     simule(routesOk);
@@ -290,8 +292,39 @@ describe('annulerEnvoiManuel', () => {
     d.lignes.push({ id: 2, filId: 'f2', dossierId: 7, statut: 'prevu', brouillonId: 'd2', empreinte: 'e', auteur: 'x' });
     assert.equal((await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 1 })).issue, 'refus');
     assert.deepEqual(await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 1 }), { issue: 'refus', code: 'ligne_inconnue', detail: null });
-    assert.deepEqual(await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 2 }), { issue: 'refus', code: 'plus_annulable', detail: null });
+    assert.deepEqual(await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 2 }), { issue: 'refus', code: 'plus_annulable', detail: 'en_cours' });
     assert.deepEqual(await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 9 }), { issue: 'refus', code: 'ligne_inconnue', detail: null });
+  });
+  it('envoyée : plus_annulable sans cause (elle est partie) ; incertaine : en train de partir, jamais « partie »', async () => {
+    const d = depot();
+    d.lignes.push({ id: 1, filId: 'f1', dossierId: 7, statut: 'envoye', brouillonId: 'd1', empreinte: 'e', auteur: 'x' });
+    d.lignes.push({ id: 2, filId: 'f2', dossierId: 7, statut: 'ambigu', brouillonId: 'd2', empreinte: 'e', auteur: 'x' });
+    assert.deepEqual(await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 1 }), { issue: 'refus', code: 'plus_annulable', detail: null });
+    assert.deepEqual(await annulerEnvoiManuel(d, null, { auteur: 'a', dossierId: 7, id: 2 }), { issue: 'refus', code: 'plus_annulable', detail: 'en_cours' });
+  });
+});
+
+describe('contre-revue U4 : chaque refus dit sa vraie cause, aucun garde-fou assoupli', () => {
+  it('la cliente a écrit après ce que la page montrait (date vue) : refus nouveau_message_cliente, rien n\'est réservé', async () => {
+    const recent = { id: 'c2', labelIds: ['INBOX'], internalDate: String(Date.parse('2026-11-10T09:00:00Z')),
+      payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: `Cliente <${CLIENTE}>` }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Re: Mon colis' }, { name: 'Message-ID', value: '<c2@exemple.test>' }], body: { data: b64('Toujours rien.') } } };
+    simule([[/oauth2\.googleapis\.com\/token$/, () => json({ access_token: 'at' })], [/\/threads\/f1\?/, () => json(filGmail([recent]))]]);
+    const d = depot();
+    assert.deepEqual(await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), { ...q, vu: Date.parse('2026-11-10T07:00:00Z') }),
+      { issue: 'refus', code: 'fil_refuse', detail: 'nouveau_message_cliente' });
+    assert.equal(d.lignes.length, 0);
+    simule([[/oauth2\.googleapis\.com\/token$/, () => json({ access_token: 'at' })], [/\/threads\/f1\?/, () => json(filGmail([recent]))], [/\/drafts$/, () => json({ id: 'd1', message: { threadId: 'f1' } })]]);
+    assert.equal((await preparerEnvoiManuel(depot(), outilsEnvoiManuelReels(ENV), { ...q, vu: Date.parse('2026-11-10T09:00:00Z') })).issue, 'accepte');
+  });
+  it('un envoi incertain sur une autre conversation : cause « incertain », pas « en cours »', async () => {
+    const d = { ...depot(), autreFil: async () => ({ motif: 'reponse_en_cours_autre_fil' as const, fils: ['f9'], incertain: true }) };
+    assert.deepEqual(await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q), { issue: 'refus', code: 'reponse_en_cours_autre_fil', detail: 'incertain' });
+  });
+  it('conversation postée par son empreinte (page de l\'équipe) : résolue parmi les fils de la demande, sinon refus', async () => {
+    simule(routesOk);
+    const { valeurFil } = await import('./demandes-base.ts');
+    assert.equal((await preparerEnvoiManuel(depot(), outilsEnvoiManuelReels(ENV), { ...q, filId: valeurFil('f1') })).issue, 'accepte');
+    assert.deepEqual(await preparerEnvoiManuel(depot(), outilsEnvoiManuelReels(ENV), { ...q, filId: valeurFil('f8') }), { issue: 'refus', code: 'fil_hors_dossier', detail: null });
   });
 });
 

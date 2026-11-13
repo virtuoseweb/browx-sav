@@ -7,10 +7,12 @@ import { CLE_MAIN_PRISE, empreinteFil } from '../../store/reglages.ts';
 import { estSurPourEquipe, trouverMotsInterdits } from './mots-equipe.ts';
 import { DEMANDE, PHRASES, REFUS_INCONNU, REFUS_MAIN, REFUS_TRAITEMENT_EQUIPE } from './vocabulaire-equipe.ts';
 import {
-  INTENTIONS_AUTRE, SUJETS_FILTRE, VUES, cleFiltre, cleSujet, codeRefus, enBref, ilYa, jourIso, libelleSujet, libelleVue, lireSujet, lireVue,
+  INTENTIONS_AUTRE, SUJETS_FILTRE, VUES, actionsDuService, causeRefusEnvoi, cleFiltre, cleSujet, etatEnMots, intentionRetenue, codeRefus, enBref, ilYa, jourIso, libelleSujet, libelleVue, lireSujet, lireVue,
   ETATS_EN_ROUTE_DEMANDE, FRAICHEUR_JOURS_DEMANDE, SEUIL_IMMOBILE_DEMANDE, faitsVerifies, nomCourt, notificationDemande, quand, quandCourt, raisonLaissee, sujetAffiche, sujetDansTitre, texteRefus,
 } from './demandes.ts';
-import { MOTIF_FIL_SQL, priseEnBase, requeteComptesDemandes, requeteDemandes } from './demandes-base.ts';
+import { MOTIF_FIL_SQL, groupeDemande, priseEnBase, requeteComptesDemandes, requeteDemandes, valeurFil, resoudreFil } from './demandes-base.ts';
+import { sujetDemandeEquipe } from './fiche-cliente.ts';
+import { ETATS_DEMANDE, GROUPES_DEMANDES, REPONSE_EQUIPE } from './vocabulaire-equipe.ts';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { ETATS_EN_ROUTE, FRAICHEUR_OBSERVATION_JOURS, SEUIL_IMMOBILE_JOURS } from './lecture-directe.ts';
 
@@ -31,29 +33,40 @@ describe('vue et sujet de l\'URL', () => {
     assert.equal(lireSujet({ sujet: 'x' }), null);
     assert.deepEqual(SUJETS_FILTRE.map(libelleSujet), [
       'Suivi de colis', 'Livré non reçu', 'Rétractation', 'Erreur de produit', 'Produit défectueux', 'Annulation', 'Modification de commande',
-      'Facture', 'Point relais', 'Suivi d’un retour', 'Question avant achat', 'Autre',
+      'Facture', 'Point relais', 'Suivi d’un retour', 'Question à la cliente', 'Question avant achat', 'Autre',
     ]);
     assert.deepEqual([...INTENTIONS_AUTRE].sort(), ['autre_sav', 'hors_perimetre', 'sans_demande']);
   });
 });
 
-describe('sujet d\'une demande', () => {
-  it('hors périmètre des deux lectures ou de la seule présente : question avant achat ; sinon A, puis B, puis le flux', () => {
-    assert.equal(cleSujet('hors_perimetre', null), 'question_avant_achat');
+describe('sujet d\'une demande : une seule règle (U4 et U5, contre-revue)', () => {
+  it('le flux de la réponse d\'abord, puis la famille prospect, puis l\'intention ; rien de connu : null', () => {
+    assert.equal(cleSujet('flux_2', 'suivi_colis'), 'retractation');
+    assert.equal(cleSujet('flux_4', null), 'livre_non_recu');
+    assert.equal(cleSujet('precision', 'facture'), 'precision');
     assert.equal(cleSujet(null, 'hors_perimetre'), 'question_avant_achat');
-    assert.equal(cleSujet('hors_perimetre', 'hors_perimetre'), 'question_avant_achat');
-    assert.equal(cleSujet('hors_perimetre', 'facture'), 'hors_perimetre');
-    assert.equal(cleSujet('suivi_colis', 'livre_non_recu'), 'suivi_colis');
-    assert.equal(cleSujet(null, 'facture'), 'facture');
-    assert.equal(cleSujet(null, null, 'flux_4'), 'livre_non_recu');
-    assert.equal(cleSujet(null, null, 'precision'), null);
+    assert.equal(cleSujet(null, 'produit_defectueux'), 'produit_defectueux');
+    assert.equal(cleSujet(null, 'code_inconnu'), null);
+    assert.equal(cleSujet(null, null), null);
+    assert.equal(intentionRetenue('suivi_colis', 'livre_non_recu'), 'suivi_colis');
+    assert.equal(intentionRetenue(null, 'facture'), 'facture');
+  });
+  it('mêmes mots que la fiche cliente (U5) pour chaque flux et chaque intention', () => {
+    for (const flux of [null, 'flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'inconnu']) {
+      for (const i of [null, 'suivi_colis', 'hors_perimetre', 'sans_demande', 'autre_sav', 'facture', 'suivi_retour', 'zzz']) {
+        assert.equal(sujetAffiche(cleSujet(flux, i)), sujetDemandeEquipe(flux, i), `${flux} ${i}`);
+      }
+    }
   });
   it('affichage et filtre : « Autre » réunit le reste ; jamais un code', () => {
     assert.equal(sujetAffiche('hors_perimetre'), 'Autre');
-    assert.equal(sujetAffiche(null), 'Autre');
+    assert.equal(sujetAffiche(null), 'Demande');
     assert.equal(sujetAffiche('inconnu_demain'), 'Autre');
+    assert.equal(sujetAffiche('precision'), 'Question à la cliente');
     assert.equal(cleFiltre('sans_demande'), 'autre');
+    assert.equal(cleFiltre(null), 'autre');
     assert.equal(cleFiltre('suivi_colis'), 'suivi_colis');
+    assert.equal(cleFiltre('precision'), 'precision');
     assert.equal(sujetDansTitre('Suivi de colis'), 'suivi de colis');
   });
   it('En bref : une phrase par sujet connu, rien pour « Autre »', () => {
@@ -130,11 +143,31 @@ describe('prise de main en SQL (lib/demandes-base.ts)', () => {
 });
 
 describe('refus et notifications de la page d’une demande (lot U4)', () => {
-  const aucun = { planifie: null, mainPrise: false, mainRendue: false };
-  it('les trois refus d’envoi demandés sont dits en mots : pause, envois coupés, la cliente a écrit entre-temps', () => {
+  const aucun = { planifie: null, mainPrise: false, mainRendue: false, annule: false, ouvertes: 0, marquees: 0 };
+  it('les refus d’envoi sont dits en mots : pause, envois coupés ; « la cliente a écrit » seulement pour un message d’elle', () => {
     assert.match(texteRefus('arret_actif'), /en pause/);
     assert.match(texteRefus('envoi_manuel_coupe'), /pas encore ouverts/);
-    assert.match(texteRefus('fil_refuse'), /La cliente a écrit entre-temps/);
+    assert.match(texteRefus('fil_refuse', 'nouveau_message'), /La cliente a écrit entre-temps/);
+    for (const cause of [undefined, 'repondu_gmail', 'deja_repondu', 'destinataire', 'rebond', 'autre', 'zzz']) {
+      assert.doesNotMatch(texteRefus('fil_refuse', cause), /La cliente a écrit/, String(cause));
+    }
+    assert.match(texteRefus('fil_refuse', 'repondu_gmail'), /Gmail/);
+    assert.match(texteRefus('reponse_en_cours_autre_fil', 'incertain'), /vérifiez dans Gmail/);
+    assert.doesNotMatch(texteRefus('reponse_en_cours_autre_fil', 'incertain'), /Attendez/);
+    assert.match(texteRefus('plus_annulable', 'en_cours'), /en train de partir/);
+  });
+  it('cause d’un refus : une catégorie fermée tirée du détail, jamais le détail lui-même', () => {
+    assert.equal(causeRefusEnvoi('fil_refuse', 'nouveau_message_cliente'), 'nouveau_message');
+    assert.equal(causeRefusEnvoi('fil_refuse', 'nouveau_message'), 'repondu_gmail');
+    assert.equal(causeRefusEnvoi('fil_refuse', 'reponse_deja_partie'), 'deja_repondu');
+    assert.equal(causeRefusEnvoi('fil_refuse', 'destinataire_change'), 'destinataire');
+    assert.equal(causeRefusEnvoi('fil_refuse', 'destinataire_refuse:inconnu'), 'destinataire');
+    assert.equal(causeRefusEnvoi('fil_refuse', 'rebond'), 'rebond');
+    assert.equal(causeRefusEnvoi('fil_refuse', 'fil_vide'), 'autre');
+    assert.equal(causeRefusEnvoi('fil_refuse', null), 'autre');
+    assert.equal(causeRefusEnvoi('reponse_en_cours_autre_fil', 'incertain'), 'incertain');
+    assert.equal(causeRefusEnvoi('plus_annulable', 'en_cours'), 'en_cours');
+    assert.equal(causeRefusEnvoi('arret_actif', 'quoi'), null);
   });
   it('main_<code> lit les refus de la prise de main ; un code inconnu ou d’administration donne la phrase générique', () => {
     assert.equal(texteRefus('main_reponse_en_cours'), REFUS_MAIN.reponse_en_cours);
@@ -152,16 +185,22 @@ describe('refus et notifications de la page d’une demande (lot U4)', () => {
     assert.equal(notificationDemande({ manuel: 'planifie' }, aucun), null);
     assert.deepEqual(notificationDemande({ manuel: 'planifie', depart: '1' }, { ...aucun, planifie: 7 }), { texte: DEMANDE.envoiEnCours, erreur: false, annuler: 7 });
     assert.equal(notificationDemande({ manuel: 'attente_planifie' }, { ...aucun, planifie: 7 })?.texte, DEMANDE.envoiEnCoursTournee);
-    assert.equal(notificationDemande({ manuel: 'annule' }, aucun)?.texte, DEMANDE.envoiAnnule);
+    assert.equal(notificationDemande({ manuel: 'annule' }, aucun), null, 'annulé : seulement si l’envoi relu est annulé');
+    assert.equal(notificationDemande({ manuel: 'annule' }, { ...aucun, annule: true })?.texte, DEMANDE.envoiAnnule);
+    assert.equal(notificationDemande({ manuel: 'annule', deja: '1' }, { ...aucun, annule: true })?.texte, DEMANDE.dejaAnnule, 'second clic sur Annuler : déjà annulée');
+    assert.equal(notificationDemande({ manuel: 'annule', deja: '1' }, aucun), null, 'déjà annulée : seulement si l’envoi relu est annulé');
   });
-  it('prise de main et retour au service : seulement si l’état relu le confirme', () => {
+  it('prise de main et retour au service : seulement si l’état relu le confirme ; « Je m’en occupe » garde son nom', () => {
     assert.equal(notificationDemande({ main: 'prise' }, aucun), null);
-    assert.equal(notificationDemande({ main: 'prise' }, { ...aucun, mainPrise: true })?.texte, PHRASES.mainPrise);
+    assert.equal(notificationDemande({ main: 'prise' }, { ...aucun, mainPrise: true })?.texte, DEMANDE.mainPrise);
+    assert.match(DEMANDE.mainPrise, /^Vous vous en occupez/);
     assert.equal(notificationDemande({ main: 'rendue' }, { ...aucun, mainRendue: true })?.texte, PHRASES.mainRendue);
   });
   it('C’est réglé, Pas réglé : les mots de l’équipe ; un refus passe avant tout', () => {
-    assert.equal(notificationDemande({ traitee: 'fait' }, aucun)?.texte, 'C’est réglé.');
-    assert.match(notificationDemande({ rouverte: 'fait' }, aucun)!.texte, /Pas réglé/);
+    assert.equal(notificationDemande({ traitee: 'fait' }, { ...aucun, marquees: 1 })?.texte, 'C’est réglé.');
+    assert.equal(notificationDemande({ traitee: 'fait' }, { ...aucun, ouvertes: 1, marquees: 1 }), null, 'une décision encore ouverte : pas « réglé »');
+    assert.match(notificationDemande({ rouverte: 'fait' }, { ...aucun, ouvertes: 1 })!.texte, /Pas réglé/);
+    assert.equal(notificationDemande({ rouverte: 'fait' }, aucun), null, 'rien de rouvert : pas « Pas réglé »');
     assert.equal(notificationDemande({ refus: 'fil_refuse', manuel: 'planifie' }, { ...aucun, planifie: 3 })?.erreur, true);
     assert.equal(notificationDemande({}, aucun), null);
   });
@@ -222,5 +261,64 @@ describe('requêtes de la liste : chaque sous-requête relie la décision à SA 
       assert.match(t, /> \("decisions"\."decide_le", "decisions"\."id"\)/);
       assert.match(t, /"rm"\."dossier_id" = "dossiers"\."id"/);
     }
+  });
+});
+
+describe('contre-revue U4 : mots, accords, état et identifiants', () => {
+  it('état d’une demande en mots : jamais « Pas encore lu », « Réglée » au singulier', () => {
+    assert.equal(etatEnMots('service', false), GROUPES_DEMANDES.service);
+    assert.equal(etatEnMots('service', true), ETATS_DEMANDE.HUMAIN);
+    assert.equal(etatEnMots('reglees', false), 'Réglée');
+    assert.equal(etatEnMots('aVous', true), GROUPES_DEMANDES.aVous);
+    for (const g of ['aVous', 'service', 'reglees'] as const) for (const p of [true, false]) assert.notEqual(etatEnMots(g, p), ETATS_DEMANDE.NOUVEAU);
+  });
+  it('réponses de l’équipe au féminin, l’incertaine dit quoi faire', () => {
+    const le = new Date('2026-11-13T09:00:00Z');
+    const textes = (['envoye', 'annule', 'echec', 'ambigu'] as const).map((statut) =>
+      actionsDuService([{ genre: 'envoi_manuel', id: 1, filId: 'f', statut, le } as never], [])[0]!.texte);
+    assert.deepEqual(textes, [REPONSE_EQUIPE.envoye, REPONSE_EQUIPE.annule, REPONSE_EQUIPE.echec, REPONSE_EQUIPE.ambigu]);
+    assert.equal(REPONSE_EQUIPE.envoye, 'Votre réponse est partie');
+    assert.equal(REPONSE_EQUIPE.annule, 'Votre réponse a été annulée');
+    assert.match(REPONSE_EQUIPE.ambigu, /vérifiez dans Gmail/);
+    for (const t of Object.values(REPONSE_EQUIPE)) assert.deepEqual(trouverMotsInterdits(t), [], t);
+  });
+  it('date d’une commande Shopify (avec heure) au jour de Paris : 23 h 30 Z le 8 est le 9 novembre', () => {
+    const f = faitsVerifies({
+      numeros: ['#1'], futurlog: [], observations: [], tickets: [],
+      shopify: [{ numero: '#1', duClient: true, commande: { creeeLe: '2026-11-08T23:30:00Z', annuleeLe: null, statutExpedition: 'fulfilled' } }],
+    }, MAINTENANT);
+    assert.match(f[0]!.faits[0]!.texte, /du 9 novembre/);
+  });
+  it('conversation postée par son empreinte : jamais l’id Gmail dans la page ; l’id brut reste accepté (administration)', () => {
+    const fils = ['18c2f0a1b2c3d4e5', '18c2f0a1b2c3d4e6'];
+    assert.doesNotMatch(valeurFil(fils[0]!), /18c2f0a1b2c3d4e5/);
+    assert.equal(resoudreFil(fils, valeurFil(fils[1]!)), fils[1]);
+    assert.equal(resoudreFil(fils, fils[0]!), fils[0]);
+    assert.equal(resoudreFil(fils, valeurFil('autre')), null);
+    assert.equal(resoudreFil(fils, 'tous'), null);
+  });
+});
+
+describe('requêtes de la liste : exclus, sujet du routeur, date du dernier message (contre-revue)', () => {
+  const db = drizzle.mock();
+  const t = requeteDemandes(db, 'service', null, MAINTENANT, 51, 0).toSQL().sql;
+  const c = requeteComptesDemandes(db, null, MAINTENANT).toSQL().sql;
+  it('les e-mails ignorés (exclusion_*) sont hors de la liste et des comptes', () => {
+    for (const x of [t, c]) assert.match(x, /like 'exclusion\\_%'/);
+  });
+  it('le sujet et la date ne lisent que les décisions du routeur (jamais celles de l’exécuteur des envois)', () => {
+    assert.match(t, /"dsu"\."message_gmail" !~ '\^\(envoi\|ticket\|decision\|manuel\):'/);
+    assert.match(t, /"dmx"\."message_gmail" !~ /);
+    assert.match(t, /order by coalesce\(\(select max\("dmx"\."decide_le"\)/, 'tri sur la date du dernier message, pas maj_le');
+  });
+});
+
+describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => {
+  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponseDepuis: false, envoiIncertain: false };
+  it('un envoi d’issue inconnue garde la demande « À vous de répondre », avant toute autre règle', () => {
+    assert.equal(groupeDemande({ ...rien, reponseDepuis: true }), 'service');
+    assert.equal(groupeDemande({ ...rien, envoiIncertain: true }), 'aVous');
+    assert.equal(groupeDemande({ ...rien, envoiIncertain: true, derniereMarquee: true }), 'aVous', 'la page dit « vérifiez dans Gmail, prévenez Simon »');
+    assert.equal(groupeDemande({ ...rien, envoiIncertain: true, prise: true, reponseDepuis: true }), 'aVous');
   });
 });

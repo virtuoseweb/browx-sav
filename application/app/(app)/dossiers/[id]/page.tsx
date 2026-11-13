@@ -5,11 +5,12 @@
 // Pas de loading.tsx sur ce segment ni au-dessus (la liste a le sien dans le groupe (liste)) : un notFound() venu après le début du flux partirait
 // avec un statut 200.
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 import 'server-only';
 import { base } from '../../../../lib/base.ts';
 import { exceptionsATraiter } from '../../../../lib/conversation.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
-import { faitsDeLaDemande } from '../../../../lib/demandes-base.ts';
+import { faitsDeLaDemande, marquesDesDecisions } from '../../../../lib/demandes-base.ts';
 import { sujetAffiche } from '../../../../lib/demandes.ts';
 import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '../../../../lib/lecture-directe.ts';
 import { roleCourant } from '../../../../lib/role.ts';
@@ -19,7 +20,6 @@ import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
 import { STATUTS_MANUEL_BLOQUANT, observationsColis } from '../../../../../store/schema.ts';
-import { marqueDeLaDecision } from '../../../../../store/traitement.ts';
 import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
 import { inArray } from 'drizzle-orm';
 import { Section } from '../../../../lib/affichage.tsx';
@@ -30,10 +30,14 @@ import type { Bloquant, DonneesDemande } from './vue-equipe.tsx';
 
 export const dynamic = 'force-dynamic';
 
+// Une lecture par requête : le titre de l'onglet et la page lisent les mêmes faits (cache de React, le temps du rendu).
+const faitsLus = cache((id: number) => faitsDeLaDemande(base().db, id, new Date()));
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const brut = (await params).id;
-  const faits = /^\d{1,9}$/.test(brut) ? await faitsDeLaDemande(base().db, Number(brut), new Date()).catch(() => null) : null;
-  return { title: DEMANDE.ongletNavigateur(sujetAffiche(faits?.sujet ?? null).toLocaleLowerCase('fr-FR')) };
+  const faits = /^\d{1,9}$/.test(brut) ? await faitsLus(Number(brut)).catch(() => null) : null;
+  const sujet = sujetAffiche(faits?.sujet ?? null);
+  return { title: sujet === DEMANDE.sujetInconnu ? DEMANDE.ongletSansSujet : DEMANDE.ongletNavigateur(sujet.toLocaleLowerCase('fr-FR')) };
 }
 
 // « Relancer le flux » (lot L7a), dans les Détails techniques (administration) : le service redécide ce fil dans le mode en vigueur, après correction
@@ -80,7 +84,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // Réglage illisible (écriture hors de l'application) : l'envoi est fermé et la demande reste lisible ; jamais une erreur 500 sur toutes les pages.
   const lireReglages = reglagesEnvoiManuel(db).then((r) => ({ ...r, illisible: false }), () => ({ arret: false, actif: false, illisible: true }));
   const [vue, reglages, recherche, role, faits] = await Promise.all([
-    dossier(lecteurSql(db), Number(brut)), lireReglages, searchParams, roleCourant(), faitsDeLaDemande(db, Number(brut), maintenant),
+    dossier(lecteurSql(db), Number(brut)), lireReglages, searchParams, roleCourant(), faitsLus(Number(brut)),
   ]);
   if (vue === null || faits === null) notFound();
   const { dossier: d, fils, chronologie } = vue;
@@ -91,8 +95,12 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const filsReponse = fils.slice(0, FILS_MAX);
   const [mains, aTraiter, futurlog, observations, faitsParFil] = await Promise.all([
     etatsMain(db, fils),
-    // Toutes les exceptions du jour de la demande sans suite, avec leur marque « C'est réglé » (une par décision).
-    Promise.all(exceptionsATraiter(chronologie).map(async (a) => ({ ...a, marque: await marqueDeLaDecision(db, a.id) }))),
+    // Toutes les exceptions du jour de la demande sans suite, avec leur marque « C'est réglé » (une par décision), lues en une requête.
+    (async () => {
+      const a = exceptionsATraiter(chronologie);
+      const marques = await marquesDesDecisions(db, a.map((x) => x.id));
+      return a.map((x) => ({ ...x, marque: marques.get(x.id) ?? null }));
+    })(),
     etatsFuturlogDe(db, numeros),
     numeros.length === 0 ? Promise.resolve([]) : db.select({
       commande: observationsColis.commande, etat: observationsColis.etat, etatDepuis: observationsColis.etatDepuis, derniereVue: observationsColis.derniereVue,
@@ -109,7 +117,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const ambigus = [...new Set(faitsParFil.flatMap((x) => x.faits.ambigus))].filter((id) => id !== d.id).sort((a, b) => a - b);
   const x: DonneesDemande = {
     d, fils: filsReponse, chronologie, groupe: faits.groupe, sujet: faits.sujet, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
-    bloques, autresFils, lecture, boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
+    bloques, autresFils, lecture,
+    incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {
       numeros, futurlog: futurlog.lignes, observations,
       tickets: chronologie.flatMap((e) => (e.genre === 'ticket' ? [{ commande: e.commande, statut: e.statut, le: e.le }] : [])),

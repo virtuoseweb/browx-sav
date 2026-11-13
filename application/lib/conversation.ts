@@ -169,12 +169,14 @@ export const estLong = (texte: string): boolean => {
 export type AuteurMessage = { de: 'cliente' } | { de: 'nous'; par: 'service' | 'equipe' | 'gmail' };
 export interface MessageDeLaConversation<M> { message: M; auteur: AuteurMessage }
 
-export function messagesEquipe<M extends MessageLu>(chronologie: ElementChronologie[], messages: M[], boite: string | null): MessageDeLaConversation<M>[] {
+// `estNous` : qui écrit pour Brow.X (la page passe estAdresseBrowX, jobs/entree.ts : la boîte SAV et son domaine ; ce module, lu aussi côté client,
+// n'importe pas le moteur) ; à défaut, la boîte seule.
+export function messagesEquipe<M extends MessageLu>(chronologie: ElementChronologie[], messages: M[], boite: string | null, estNous?: (adresse: string) => boolean): MessageDeLaConversation<M>[] {
   const envoyes = chronologie.filter((e): e is Extract<HorsTour, { genre: 'envoi' | 'envoi_manuel' }> =>
     (e.genre === 'envoi' || e.genre === 'envoi_manuel') && e.statut === 'envoye');
   const pris = new Set<string>();
   return [...messages].filter((m) => !m.brouillon).sort((a, b) => a.date - b.date).map((m) => {
-    const nous = boite !== null && m.adresse.toLowerCase() === boite;
+    const nous = estNous !== undefined ? estNous(m.adresse) : boite !== null && m.adresse.toLowerCase() === boite;
     if (!nous) return { message: m, auteur: { de: 'cliente' } };
     let choisi: (typeof envoyes)[number] | null = null;
     for (const e of envoyes) {

@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
+import { resoudreFil } from '../../../../lib/demandes-base.ts';
 import { RefusMain, RefusReglage, prendreLaMain, rendreAuService, roleDe } from '../../../../../store/reglages.ts';
 import { dossier as vueDossier, lecteurSql } from '../../../../../store/vue-client.ts';
 
@@ -30,8 +31,10 @@ async function geste(f: FormData, ecrire: typeof prendreLaMain, ok: string): Pro
   const { db } = base();
   const vue = await vueDossier(lecteurSql(db), dossierId);
   if (vue === null) redirect(`${retour}?refus=dossier_inconnu`);
-  // « tous » : chaque fil du dossier, un à un ; le premier refus s'arrête là (les fils déjà traités le restent, journalisés).
-  const cibles = champ(f, 'fil') === 'tous' ? vue.fils : [champ(f, 'fil')];
+  // « tous » : chaque fil du dossier, un à un ; le premier refus s'arrête là (les fils déjà traités le restent, journalisés). Un fil posté par
+  // son empreinte (page de l'équipe, jamais l'identifiant Gmail) est résolu parmi les fils du dossier ; inconnu, il part tel quel et le magasin refuse.
+  const poste = champ(f, 'fil');
+  const cibles = poste === 'tous' ? vue.fils : [resoudreFil(vue.fils, poste) ?? poste];
   let cible = `${retour}?main=${ok}`;
   try {
     for (const filId of cibles) await ecrire(db, { auteur, filId, dossierId });

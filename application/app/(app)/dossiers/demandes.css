@@ -132,4 +132,12 @@
   .dm-sujet { width: 100%; }
   .dm-sujet-champ { flex: 1 1 200px; }
   .dm-sujet .champ { flex: 1 1 160px; min-height: 44px; }
+  /* Contrôle segmenté sur UNE rangée au téléphone : trois colonnes égales, libellé centré sur deux lignes si besoin, cible de 44 px. Sélecteur
+     préfixé par la barre d'outils : il passe devant la règle commune de globals.css (même media, chargée avant ou après selon le paquet). */
+  .dm-liste-outils .segmente { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+  .dm-liste-outils .segmente a {
+    height: auto; min-height: 44px; min-width: 0; padding: var(--e-1) var(--e-2); flex-wrap: wrap; justify-content: center; align-content: center;
+    text-align: center; font-size: 13px; line-height: 16px;
+  }
+  .dm-liste-outils .dm-compte { margin-left: var(--e-1); }
 }

@@ -3,11 +3,12 @@
 // segmenté, sujet, nom court de la cliente, dates à l'heure de Paris, phrase « En bref », raison du passage de main. Les mots viennent de
 // lib/vocabulaire-equipe.ts ; une valeur absente ne produit pas de phrase (rien de supposé).
 import {
-  DEMANDE, EN_BREF, EXPEDITION_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
-  STATUT_BROUILLON_EQUIPE, STATUT_ENVOI_EQUIPE, STATUT_ENVOI_MANUEL_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, motifEquipe, transporteurEquipe,
+  DEMANDE, EN_BREF, ETATS_DEMANDE, EXPEDITION_EQUIPE, FLUX_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_CAUSE, REPONSE_EQUIPE, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
+  STATUT_BROUILLON_EQUIPE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, motifEquipe, transporteurEquipe,
 } from './vocabulaire-equipe.ts';
 import type { ExpeditionGardee } from '../../store/schema.ts';
 import type { ElementChronologie } from '../../store/vue-client.ts';
+import { FAMILLE_INTENTION } from '../../store/categories.ts';
 import { lireMessageTraitementEquipe } from './filtres.ts';
 import { texteSurPourEquipe } from './mots-equipe.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
@@ -38,7 +39,7 @@ export const SUJET_AUTRE_CLE = 'autre';
 // Ordre du filtre : celui de la liste de l'en-tête.
 export const SUJETS_FILTRE: readonly string[] = [
   'suivi_colis', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification', 'facture',
-  'point_relais', 'suivi_retour', SUJET_QUESTION, SUJET_AUTRE_CLE,
+  'point_relais', 'suivi_retour', 'precision', SUJET_QUESTION, SUJET_AUTRE_CLE,
 ];
 // Intentions rangées sous « Autre » (leur mot d'équipe est « Autre »).
 export const INTENTIONS_AUTRE: readonly string[] = Object.entries(SUJETS).filter(([, mot]) => mot === SUJET_AUTRE).map(([i]) => i);
@@ -50,23 +51,37 @@ export function lireSujet(r: Recherche): string | null {
 
 export function libelleSujet(cle: string): string {
   if (cle === SUJET_QUESTION) return SUJET_QUESTION_AVANT_ACHAT;
+  if (cle === 'precision') return FLUX_EQUIPE.precision!;
   if (cle === SUJET_AUTRE_CLE) return SUJET_AUTRE;
   return Object.hasOwn(SUJETS, cle) ? SUJETS[cle as keyof typeof SUJETS] : SUJET_AUTRE;
 }
 
-// Sujet lu d'une décision (intentions A et B), même règle que la colonne SQL de lib/demandes-base.ts (sujetEnBase) : hors périmètre des deux
-// lectures, ou de la seule présente, donne « Question avant achat » ; sinon l'intention A, à défaut B. Sans lecture : le sujet du flux du
-// dossier (FLUX_SUJET), sinon rien (« Autre »). Rend une clé (intention, `question_avant_achat`) ou null.
-export const FLUX_SUJET: Readonly<Record<string, string>> = { flux_1: 'suivi_colis', flux_2: 'retractation', flux_3: 'erreur_preparation', flux_4: 'livre_non_recu' };
-export function cleSujet(a: string | null, b: string | null, flux: string | null = null): string | null {
-  if ((a === 'hors_perimetre' && (b === null || b === 'hors_perimetre')) || (a === null && b === 'hors_perimetre')) return SUJET_QUESTION;
-  return a ?? b ?? (flux !== null && Object.hasOwn(FLUX_SUJET, flux) ? FLUX_SUJET[flux]! : null);
+// Sujet d'une demande : UNE règle pour la liste, la page (U4) et la fiche cliente (U5, lib/fiche-cliente.ts sujetDemandeEquipe), la même que la
+// colonne SQL de lib/demandes-base.ts (sujetEnBase, concordance sur base : lib/demandes-base.spec.ts). Le flux de la réponse d'abord (FLUX_SUJET) ;
+// sinon l'intention retenue de la dernière décision du routeur (A, à défaut B) : famille prospect, `question_avant_achat` ; une intention de la
+// liste, elle-même ; rien de connu, null (« Demande »). Rend une clé ou null.
+export const FLUX_SUJET: Readonly<Record<string, string>> = {
+  flux_1: 'suivi_colis', flux_2: 'retractation', flux_3: 'erreur_preparation', flux_4: 'livre_non_recu', precision: 'precision',
+};
+export const intentionRetenue = (a: string | null, b: string | null): string | null => a ?? b;
+export function cleSujet(flux: string | null, intention: string | null): string | null {
+  if (flux !== null && Object.hasOwn(FLUX_SUJET, flux)) return FLUX_SUJET[flux]!;
+  if (intention !== null && Object.hasOwn(FAMILLE_INTENTION, intention) && FAMILLE_INTENTION[intention as keyof typeof FAMILLE_INTENTION] === 'prospect') return SUJET_QUESTION;
+  return intention !== null && Object.hasOwn(SUJETS, intention) ? intention : null;
 }
-export const sujetAffiche = (cle: string | null): string => libelleSujet(cle ?? SUJET_AUTRE_CLE);
+export const sujetAffiche = (cle: string | null): string => (cle === null ? DEMANDE.sujetInconnu : libelleSujet(cle));
 // Clé du filtre d'une clé de sujet : « Autre » réunit les intentions sans sujet propre et l'absence de sujet.
 export const cleFiltre = (cle: string | null): string => (cle === null || INTENTIONS_AUTRE.includes(cle) || !SUJETS_FILTRE.includes(cle) ? SUJET_AUTRE_CLE : cle);
 // Sujet en minuscule initiale, dans un titre (« Camille E., suivi de colis »).
 export const sujetDansTitre = (sujet: string): string => sujet.charAt(0).toLocaleLowerCase('fr-FR') + sujet.slice(1);
+
+// État d'une demande en mots, le même dans la liste et sur sa page : le groupe, au singulier pour une seule demande (« Réglée ») ; une demande
+// prise par « Je m'en occupe » dit « Vous vous en occupez ». Jamais l'état brut du fil (« Pas encore lu » pour une demande déjà triée).
+export function etatEnMots(groupe: GroupeDemandes, prise: boolean): string {
+  if (groupe === 'reglees') return ETATS_DEMANDE.CLOS;
+  if (groupe === 'service' && prise) return ETATS_DEMANDE.HUMAIN;
+  return GROUPES_DEMANDES[groupe];
+}
 
 export function enBref(cle: string | null): string | null {
   return cle !== null && Object.hasOwn(EN_BREF, cle) ? EN_BREF[cle]! : null;
@@ -151,34 +166,60 @@ export const joursEcoules = (d: Date, maintenant: Date): number => Math.max(0, M
 // `main_<code>` (commandes-main.ts) : le code du magasin sans son préfixe.
 export const codeRefus = (refus: string): string => refus.replace(/^main_/, '');
 
-// Refus d'un geste de la page (envoi, prise de main, réglé), dans les mots de l'équipe. `main_<code>` : prise de main seulement. Un code d'une autre
-// action (relance, levée : administration) ou inconnu donne la phrase générique ; toute phrase passe par la garde des mots interdits.
-const parmi = (table: Readonly<Record<string, string | null>>, code: string): string | null => (Object.hasOwn(table, code) ? table[code] ?? null : null);
-export function texteRefus(refus: string): string {
-  const texte = refus.startsWith('main_')
-    ? parmi(REFUS_MAIN, codeRefus(refus))
-    : parmi(REFUS_TRAITEMENT_EQUIPE, refus) ?? parmi(REFUS_MANUEL, refus) ?? parmi(REFUS_REGLAGE, refus);
-  return texteSurPourEquipe(texte ?? REFUS_INCONNU, REFUS_INCONNU);
+// Cause d'un refus d'envoi, tirée du détail rendu par lib/envoi-manuel.ts : une catégorie fermée posée dans l'URL (`cause`), jamais le détail
+// lui-même. « La cliente a écrit entre-temps » n'est dit que pour un message d'elle arrivé après ce que la page montrait.
+export const CAUSES_REFUS = ['nouveau_message', 'repondu_gmail', 'deja_repondu', 'destinataire', 'rebond', 'autre', 'incertain', 'en_cours'] as const;
+export type CauseRefus = (typeof CAUSES_REFUS)[number];
+export function causeRefusEnvoi(code: string, detail: string | null): CauseRefus | null {
+  if (code === 'fil_refuse') {
+    if (detail === 'nouveau_message_cliente') return 'nouveau_message';
+    if (detail === 'nouveau_message') return 'repondu_gmail';
+    if (detail === 'reponse_deja_partie') return 'deja_repondu';
+    if (detail?.startsWith('destinataire_')) return 'destinataire';
+    if (detail === 'rebond') return 'rebond';
+    return 'autre';
+  }
+  if (code === 'reponse_en_cours_autre_fil' && detail === 'incertain') return 'incertain';
+  if (code === 'plus_annulable' && detail === 'en_cours') return 'en_cours';
+  return null;
 }
 
-// Notification de la page d'une demande après un geste (paramètres d'URL posés par les actions). Rien n'est affirmé sur la seule adresse : « Envoi
-// en cours » exige un envoi `planifie` relu en base (son id porte « Annuler », jamais un id de l'URL) ; « Vous avez la main » et « Le service peut
-// reprendre » exigent l'état relu. Un lien partagé ou un retour arrière ne remontre donc pas un faux succès.
-export interface FaitsNotification { planifie: number | null; mainPrise: boolean; mainRendue: boolean }
+// Refus d'un geste de la page (envoi, prise de main, réglé), dans les mots de l'équipe. `main_<code>` : prise de main seulement. Une cause connue
+// (causeRefusEnvoi) précise le refus ; un code d'une autre action (relance, levée : administration) ou inconnu donne la phrase générique ; toute
+// phrase passe par la garde des mots interdits.
+const parmi = (table: Readonly<Record<string, string | null>>, code: string): string | null => (Object.hasOwn(table, code) ? table[code] ?? null : null);
+export function texteRefus(refus: string, cause?: string): string {
+  const precise = cause !== undefined && (CAUSES_REFUS as readonly string[]).includes(cause) && causeAdmise(refus, cause as CauseRefus) ? REFUS_CAUSE[cause as CauseRefus] : null;
+  const texte = precise ?? (refus.startsWith('main_')
+    ? parmi(REFUS_MAIN, codeRefus(refus))
+    : refus === 'fil_refuse' ? REFUS_CAUSE.autre
+    : parmi(REFUS_TRAITEMENT_EQUIPE, refus) ?? parmi(REFUS_MANUEL, refus) ?? parmi(REFUS_REGLAGE, refus));
+  return texteSurPourEquipe(texte ?? REFUS_INCONNU, REFUS_INCONNU);
+}
+const causeAdmise = (refus: string, cause: CauseRefus): boolean =>
+  refus === 'fil_refuse' ? !['incertain', 'en_cours'].includes(cause) : refus === 'reponse_en_cours_autre_fil' ? cause === 'incertain' : refus === 'plus_annulable' && cause === 'en_cours';
+
+// Notification de la page d'une demande après un geste (paramètres d'URL posés par les actions). Rien n'est affirmé sur la seule adresse : chaque
+// succès exige l'état relu en base. « Envoi en cours » : un envoi `planifie` (son id porte « Annuler », jamais un id de l'URL) ; « Envoi annulé » :
+// le dernier message de l'équipe est annulé ; prise et retour : l'état de la main ; « C'est réglé » : plus aucune décision ouverte et une marquée ;
+// « Pas réglé » : une décision ouverte. Un lien partagé ou un retour arrière ne remontre donc pas un faux succès.
+export interface FaitsNotification { planifie: number | null; mainPrise: boolean; mainRendue: boolean; annule: boolean; ouvertes: number; marquees: number }
 export interface NotificationDemande { texte: string; erreur: boolean; annuler: number | null }
 export function notificationDemande(r: Recherche, f: FaitsNotification): NotificationDemande | null {
   const sure = (texte: string, erreur = false, annuler: number | null = null): NotificationDemande => ({ texte: texteSurPourEquipe(texte, REFUS_INCONNU), erreur, annuler });
   const refus = seule(r.refus);
-  if (refus !== undefined && refus !== '') return sure(texteRefus(refus), true);
+  if (refus !== undefined && refus !== '') return sure(texteRefus(refus, seule(r.cause)), true);
   const manuel = seule(r.manuel);
   if (manuel === 'planifie' || manuel === 'attente_planifie') {
     if (f.planifie === null) return null;
     return sure(manuel === 'planifie' ? DEMANDE.envoiEnCours : DEMANDE.envoiEnCoursTournee, false, f.planifie);
   }
-  if (manuel === 'annule') return sure(DEMANDE.envoiAnnule);
+  if (manuel === 'annule') return f.annule ? sure(seule(r.deja) === '1' ? DEMANDE.dejaAnnule : DEMANDE.envoiAnnule) : null;
   const main = seule(r.main);
-  if (main === 'prise' && f.mainPrise) return sure(PHRASES.mainPrise);
+  if (main === 'prise' && f.mainPrise) return sure(DEMANDE.mainPrise);
   if (main === 'rendue' && f.mainRendue) return sure(PHRASES.mainRendue);
+  if (seule(r.traitee) === 'fait' && (f.ouvertes > 0 || f.marquees === 0)) return null;
+  if (seule(r.rouverte) === 'fait' && f.ouvertes === 0) return null;
   const traitement = lireMessageTraitementEquipe(r);
   return traitement === null ? null : sure(traitement.texte, traitement.famille === 'etat-echec');
 }
@@ -213,7 +254,8 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
       // La commande d'une autre adresse : rien d'autre n'en est dit (ce n'est pas la sienne).
       if (!fiche.duClient) return { commande: numero, faits: [{ texte: DEMANDE.commandeAutreAdresse(numero), source: 'shopify' as const, alerte: true }] };
       const c = fiche.commande;
-      const le = jourIso(c.creeeLe, maintenant);
+      // Date avec heure (Shopify, created_at) : son jour à Paris ; sans heure, le jour tel quel.
+      const le = /T\d/.test(c.creeeLe) && !Number.isNaN(Date.parse(c.creeeLe)) ? jour(new Date(c.creeeLe), maintenant) : jourIso(c.creeeLe, maintenant);
       const etat = c.annuleeLe !== null ? DEMANDE.annulee : Object.hasOwn(EXPEDITION_EQUIPE, c.statutExpedition) ? EXPEDITION_EQUIPE[c.statutExpedition]! : null;
       if (le !== null) faits.push({ texte: etat === null ? DEMANDE.commandeSansEtat(numero, le) : DEMANDE.commande(numero, le, etat), source: 'shopify' });
     }
@@ -266,8 +308,7 @@ export function actionsDuService(chronologie: ElementChronologie[], marques: { l
       alerte = e.statut === 'ambigu' || e.statut === 'echec';
     } else if (e.genre === 'brouillon') texte = mot(STATUT_BROUILLON_EQUIPE, e.statut);
     else if (e.genre === 'envoi_manuel') {
-      const etat = mot(STATUT_ENVOI_MANUEL_EQUIPE, e.statut);
-      texte = etat === null ? null : DEMANDE.reponseEquipe(etat.charAt(0).toLocaleLowerCase('fr-FR') + etat.slice(1));
+      texte = mot(REPONSE_EQUIPE, e.statut);
       alerte = e.statut === 'ambigu' || e.statut === 'echec';
     }
     if (texte !== null) actions.push({ texte, le: e.le, alerte });

@@ -11,15 +11,21 @@
 //      qu'aucune réponse n'est partie ou prévue depuis le dernier message lu (sinon la demande attend la cliente, rien à répondre) ; un fil HUMAIN
 //      parce que l'équipe a répondu dans Gmail n'attend rien d'elle tant que la cliente n'a pas récrit ;
 //   4. Le service s'en occupe : le reste.
+// Les e-mails ignorés (toutes les décisions de la demande sont des exclusions du routeur : publicité, robots, notifications) ne sont ni listés ni
+// comptés ; leur page reste ouverte (faitsDeLaDemande les signale, l'administration les lit).
+// « À vous de répondre » est la référence de tout l'outil (contre-revue U4) : aVousDeRepondreEnBase (SQL), groupeDemande (fonction, même ordre),
+// compterAVousDeRepondre (le compte « Voir les N » de l'accueil). Concordance sur base : lib/demandes-base.spec.ts.
 // Ces fonctions ne lisent que des identifiants, des codes et des dates ; aucun texte de cliente.
 import { and, desc, eq, inArray, isNotNull, like, lte, not, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
 import { JOURS_CLOTURE_DOSSIER } from '../../store/dossiers.ts';
-import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE } from '../../store/reglages.ts';
-import { decisions, dossiers } from '../../store/schema.ts';
-import { MOTIF_VERSION_REJEU, SANS_FILTRE, conditionsFile, exceptionNonTraitee, marqueEnBase } from '../../store/tableau.ts';
+import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE, empreinteFil } from '../../store/reglages.ts';
+import { decisions, dossiers, exceptionsTraitees } from '../../store/schema.ts';
+import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, SANS_FILTRE, conditionsFile, exceptionNonTraitee, marqueEnBase } from '../../store/tableau.ts';
+import { FAMILLE_INTENTION } from '../../store/categories.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
+import { SUJETS } from './vocabulaire-equipe.ts';
 import { FLUX_SUJET, INTENTIONS_AUTRE, SUJET_AUTRE_CLE, SUJET_QUESTION } from './demandes.ts';
 
 const JOUR_MS = 86_400_000;
@@ -30,6 +36,19 @@ const horsRejeu = not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU));
 // sous-requête se lie à la table la plus proche (« fils », « decisions »). Garde : lib/demandes.spec.ts.
 const DOSSIER = sql.raw('"dossiers"."id"');
 const litteral = (v: string): SQL => sql.raw(`'${v.replace(/'/g, "''")}'`); // constantes du code seulement, jamais une valeur reçue
+const texte = (v: string): string => `'${v.replace(/'/g, "''")}'`;
+// Décision du routeur (alias donné) : hors rejeu et pas une décision de l'exécuteur des envois (store/tableau.ts, decisionDeLExecuteur).
+const routeurSql = (a: string): string =>
+  `"${a}"."version_routeur" not like ${texte(MOTIF_VERSION_REJEU)} and "${a}"."message_gmail" !~ '^(${PREFIXES_EXECUTEUR.join('|')}):'`;
+
+// E-mail ignoré : la demande a des décisions (hors rejeu) et ce sont toutes des exclusions du routeur (motif `exclusion_<x>`, store/categories.ts).
+export const exclueEnBase = sql.raw(`(exists (select 1 from "decisions" "dxa" where "dxa"."dossier_id" = "dossiers"."id" and "dxa"."version_routeur" not like ${texte(MOTIF_VERSION_REJEU)})
+  and not exists (select 1 from "decisions" "dxb" where "dxb"."dossier_id" = "dossiers"."id" and "dxb"."version_routeur" not like ${texte(MOTIF_VERSION_REJEU)}
+    and "dxb"."motif" not like 'exclusion\\_%'))`) as SQL<boolean>;
+
+// Date du dernier message de la cliente : la décision du routeur la plus récente (l'heure où le service l'a lu ; la base ne garde pas l'heure
+// de réception Gmail). Sans décision du routeur : la date de la demande.
+export const recuLeEnBase = sql.raw(`coalesce((select max("dmx"."decide_le") from "decisions" "dmx" where "dmx"."dossier_id" = "dossiers"."id" and ${routeurSql('dmx')}), "dossiers"."maj_le")`) as SQL<Date>;
 
 // Une décision « à vous » en attente sur la demande.
 export const exceptionEnAttenteEnBase = sql<boolean>`exists (select 1 from ${decisions} where ${decisions.dossierId} = ${DOSSIER} and ${conditionsFile({ ...SANS_FILTRE, exception: true })} and ${exceptionNonTraitee})`;
@@ -51,30 +70,58 @@ export const priseEnBase = sql<boolean>`exists (select 1 from "dossiers_fils" "d
   and (select "j"."cle" from "journal_reglages" "j" where "j"."cle" in (${litteral(CLE_MAIN_PRISE)}, ${litteral(CLE_MAIN_RENDUE)})
     and "j"."motif" = ${sql.raw(MOTIF_FIL_SQL)} order by "j"."id" desc limit 1) = ${litteral(CLE_MAIN_PRISE)})`;
 
-// Une réponse (du service ou de l'équipe, ni annulée ni en échec) partie ou prévue après la dernière décision de la demande. Alias écrits en entier
+// Une réponse (du service ou de l'équipe, ni annulée ni en échec) partie ou prévue après la dernière décision du routeur de la demande (son
+// dernier message lu ; une exception de l'exécuteur des envois n'est pas un message d'elle). Alias écrits en entier
 // (voir sujetEnBase).
-const derniereDecisionSql = `(select max("dm"."decide_le") from "decisions" "dm" where "dm"."dossier_id" = "dossiers"."id" and "dm"."version_routeur" not like '${MOTIF_VERSION_REJEU.replace(/'/g, "''")}')`;
-export const reponseDepuisEnBase = sql.raw(`(exists (select 1 from "envois" "re" where "re"."dossier_id" = "dossiers"."id" and "re"."statut" not in ('annule', 'echec')
+const derniereDecisionSql = `(select max("dm"."decide_le") from "decisions" "dm" where "dm"."dossier_id" = "dossiers"."id" and ${routeurSql('dm')})`;
+// Un envoi d'issue inconnue (ambigu) n'est pas une réponse partie : personne ne sait si elle est partie.
+export const reponseDepuisEnBase = sql.raw(`(exists (select 1 from "envois" "re" where "re"."dossier_id" = "dossiers"."id" and "re"."statut" not in ('annule', 'echec', 'ambigu')
     and coalesce("re"."envoye_le", "re"."cree_le") > ${derniereDecisionSql})
-  or exists (select 1 from "envois_manuels" "rm" where "rm"."dossier_id" = "dossiers"."id" and "rm"."statut" not in ('annule', 'echec')
+  or exists (select 1 from "envois_manuels" "rm" where "rm"."dossier_id" = "dossiers"."id" and "rm"."statut" not in ('annule', 'echec', 'ambigu')
     and coalesce("rm"."envoye_le", "rm"."cree_le") > ${derniereDecisionSql}))`) as SQL<boolean>;
 
+// Un envoi d'issue inconnue sur la demande (du service ou de l'équipe) : la page dit « vérifiez dans Gmail, prévenez Simon » et bloque tout
+// nouvel envoi ; la demande reste donc « À vous de répondre » tant que Simon n'a pas tranché (la règle partagée des exceptions, suiteEnBase
+// de store/tableau.ts, le compte comme une suite : elle ne suffit pas ici).
+export const envoiIncertainEnBase = sql.raw(`(exists (select 1 from "envois" "ri" where "ri"."dossier_id" = "dossiers"."id" and "ri"."statut" = 'ambigu')
+  or exists (select 1 from "envois_manuels" "rmi" where "rmi"."dossier_id" = "dossiers"."id" and "rmi"."statut" = 'ambigu'))`) as SQL<boolean>;
+
+// Le même ordre, en fonction : pour une page qui a déjà lu ces six faits, et pour la concordance (lib/demandes-base.spec.ts).
+export interface FaitsGroupe { envoiIncertain: boolean; exceptionEnAttente: boolean; close: boolean; derniereMarquee: boolean; prise: boolean; reponseDepuis: boolean }
+export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
+  if (f.envoiIncertain || f.exceptionEnAttente) return 'aVous';
+  if (f.close || f.derniereMarquee) return 'reglees';
+  if (f.prise && !f.reponseDepuis) return 'aVous';
+  return 'service';
+}
+export const estAVousDeRepondre = (f: FaitsGroupe): boolean => groupeDemande(f) === 'aVous';
+
 export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<GroupeDemandes>`(case
-  when ${exceptionEnAttenteEnBase} then 'aVous'
+  when ${envoiIncertainEnBase} or ${exceptionEnAttenteEnBase} then 'aVous'
   when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'
   when ${priseEnBase} and not ${reponseDepuisEnBase} then 'aVous'
   else 'service' end)`;
 
-// Sujet : la dernière décision (hors rejeu) de la demande, même règle que cleSujet (lib/demandes.ts) ; sans décision, le sujet du flux.
-// Noms écrits en entier avec un alias (« dsu ») : dans la liste des colonnes d'une requête sur une seule table, drizzle écrit les colonnes SANS
-// leur table ; `decisions.dossier_id = dossiers.id` devenait `"dossier_id" = "id"`, vrai pour toute décision (garde : lib/demandes.spec.ts).
-const casFlux = sql.raw(`case "dossiers"."flux" ${Object.entries(FLUX_SUJET).map(([f, s]) => `when '${f}' then '${s}'`).join(' ')} end`);
-export const sujetEnBase = sql<string | null>`coalesce((select case
-    when ("dsu"."intention_a" = 'hors_perimetre' and ("dsu"."intention_b" is null or "dsu"."intention_b" = 'hors_perimetre'))
-      or ("dsu"."intention_a" is null and "dsu"."intention_b" = 'hors_perimetre') then ${litteral(SUJET_QUESTION)}
-    else coalesce("dsu"."intention_a", "dsu"."intention_b") end
-  from "decisions" "dsu" where "dsu"."dossier_id" = "dossiers"."id" and "dsu"."version_routeur" not like ${MOTIF_VERSION_REJEU}
-  order by "dsu"."decide_le" desc, "dsu"."id" desc limit 1), ${casFlux})`;
+// « À vous de répondre », la référence : une demande listée (pas un e-mail ignoré) dont le groupe est aVous. À brancher sur l'accueil (U3).
+export const aVousDeRepondreEnBase = (maintenant: Date): SQL<boolean> => sql<boolean>`(not ${exclueEnBase} and ${groupeEnBase(maintenant)} = 'aVous')`;
+export async function compterAVousDeRepondre(db: Pick<Db, 'select'>, maintenant: Date): Promise<number> {
+  const [l] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).where(aVousDeRepondreEnBase(maintenant));
+  return l?.n ?? 0;
+}
+
+// Sujet (règle partagée avec la fiche cliente, lib/demandes.ts cleSujet) : le flux de la réponse d'abord ; sinon l'intention retenue de la
+// dernière décision du ROUTEUR (A, à défaut B ; jamais une décision de l'exécuteur des envois, qui n'a pas de lecture) : famille prospect,
+// « question avant achat » ; une intention de la liste, elle-même ; rien de connu, null. Alias écrits en entier (« dsu ») : dans la liste des
+// colonnes d'une requête sur une seule table, drizzle écrit les colonnes SANS leur table (garde : lib/demandes.spec.ts).
+const casFlux = `case "dossiers"."flux" ${Object.entries(FLUX_SUJET).map(([f, k]) => `when ${texte(f)} then ${texte(k)}`).join(' ')} end`;
+const PROSPECTS = Object.entries(FAMILLE_INTENTION).filter(([, f]) => f === 'prospect').map(([i]) => texte(i)).join(', ');
+const CONNUES = Object.keys(SUJETS).map(texte).join(', ');
+export const sujetEnBase = sql.raw(`coalesce(${casFlux}, (select case
+    when coalesce("dsu"."intention_a", "dsu"."intention_b") in (${PROSPECTS}) then ${texte(SUJET_QUESTION)}
+    when coalesce("dsu"."intention_a", "dsu"."intention_b") in (${CONNUES}) then coalesce("dsu"."intention_a", "dsu"."intention_b")
+    else null end
+  from "decisions" "dsu" where "dsu"."dossier_id" = "dossiers"."id" and ${routeurSql('dsu')}
+  order by "dsu"."decide_le" desc, "dsu"."id" desc limit 1))`) as SQL<string | null>;
 
 export function conditionSujet(sujet: string | null): SQL | undefined {
   if (sujet === null) return undefined;
@@ -86,7 +133,7 @@ export interface LigneDemande {
   id: number;
   client: string | null; // empreinte du demandeur, jamais l'adresse
   commande: string | null;
-  majLe: Date;
+  recuLe: Date; // dernier message lu par le service (recuLeEnBase)
   etat: string;
   groupe: GroupeDemandes;
   sujet: string | null;
@@ -95,16 +142,16 @@ export interface LigneDemande {
 
 export function requeteDemandes(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, limite: number, decalage: number) {
   return db.select({
-    id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, majLe: dossiers.majLe, etat: dossiers.etat,
+    id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, recuLe: recuLeEnBase.mapWith((v) => (v instanceof Date ? v : new Date(String(v)))), etat: dossiers.etat,
     groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase,
   }).from(dossiers)
-    .where(and(sql`${groupeEnBase(maintenant)} = ${groupe}`, conditionSujet(sujet)))
-    .orderBy(desc(dossiers.majLe), desc(dossiers.id)).limit(limite).offset(decalage);
+    .where(and(not(exclueEnBase), sql`${groupeEnBase(maintenant)} = ${groupe}`, conditionSujet(sujet)))
+    .orderBy(sql`${recuLeEnBase} desc`, desc(dossiers.id)).limit(limite).offset(decalage);
 }
 
 export function requeteComptesDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date) {
   const g = groupeEnBase(maintenant);
-  return db.select({ groupe: g, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).where(conditionSujet(sujet)).groupBy(sql`1`);
+  return db.select({ groupe: g, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).where(and(not(exclueEnBase), conditionSujet(sujet))).groupBy(sql`1`);
 }
 
 // Numéros de commande cités par les décisions des demandes (pour retrouver le nom de la cliente dans Shopify, lib/noms-clients.ts).
@@ -124,8 +171,47 @@ export async function compterDemandes(db: Pick<Db, 'select'>, sujet: string | nu
   return comptes;
 }
 
-// Groupe et sujet d'UNE demande (page d'une demande, titre de l'onglet), lus par les mêmes expressions que la liste.
-export async function faitsDeLaDemande(db: Pick<Db, 'select'>, id: number, maintenant: Date): Promise<{ groupe: GroupeDemandes; sujet: string | null } | null> {
-  const [l] = await db.select({ groupe: groupeEnBase(maintenant), sujet: sujetEnBase }).from(dossiers).where(eq(dossiers.id, id));
-  return l === undefined ? null : { groupe: l.groupe as GroupeDemandes, sujet: l.sujet };
+// Groupe et sujet d'UNE demande (page d'une demande, titre de l'onglet), lus par les mêmes expressions que la liste. `exclue` : un e-mail ignoré,
+// absent de la liste ; sa page reste lisible (null seulement pour une demande inconnue).
+export async function faitsDeLaDemande(db: Pick<Db, 'select'>, id: number, maintenant: Date): Promise<{ groupe: GroupeDemandes; sujet: string | null; exclue: boolean } | null> {
+  const [l] = await db.select({ groupe: groupeEnBase(maintenant), sujet: sujetEnBase, exclue: exclueEnBase }).from(dossiers).where(eq(dossiers.id, id));
+  return l === undefined ? null : { groupe: l.groupe as GroupeDemandes, sujet: l.sujet, exclue: Boolean(l.exclue) };
+}
+
+// Marques « C'est réglé » valables de plusieurs décisions, en une requête (même règle que store/traitement.ts, marqueDeLaDecision).
+export async function marquesDesDecisions(db: Pick<Db, 'select'>, ids: number[]): Promise<Map<number, { par: string; le: Date }>> {
+  if (ids.length === 0) return new Map();
+  const lues = await db.select({ id: exceptionsTraitees.decisionId, par: exceptionsTraitees.traiteePar, le: exceptionsTraitees.traiteeLe }).from(exceptionsTraitees)
+    .innerJoin(decisions, eq(decisions.id, exceptionsTraitees.decisionId))
+    .where(and(inArray(exceptionsTraitees.decisionId, ids), sql`${exceptionsTraitees.traiteeLe} >= ${decisions.decideLe}`));
+  return new Map(lues.map((m) => [m.id, { par: m.par, le: m.le }]));
+}
+
+// Conversation postée par un formulaire de la page de l'équipe : son empreinte (`e:` puis store/reglages.ts empreinteFil), jamais l'identifiant
+// Gmail dans la page. Résolue parmi les conversations de la demande ; l'identifiant brut reste accepté (Détails techniques, administration).
+export const valeurFil = (filId: string): string => `e:${empreinteFil(filId)}`;
+export function resoudreFil(fils: readonly string[], valeur: string): string | null {
+  if (fils.includes(valeur)) return valeur;
+  if (!valeur.startsWith('e:')) return null;
+  return fils.find((f) => valeurFil(f) === valeur) ?? null;
+}
+
+// « C'est réglé » ou « Pas réglé » sur plusieurs décisions d'une demande (app/(app)/exceptions/commandes-exceptions.ts) : UNE transaction, tout ou
+// rien ; une décision qui n'est plus une exception (`pas_une_exception`) est passée et comptée à part ; toute autre erreur annule tout.
+export async function gesteGroupe(
+  db: Db, agir: (db: Db, d: { auteur: string; decisionId: number }) => Promise<'fait' | 'inchange'>, auteur: string, ids: readonly number[],
+): Promise<{ changees: number; refus: string[] }> {
+  return db.transaction(async (tx) => {
+    let changees = 0;
+    const refus: string[] = [];
+    for (const decisionId of ids) {
+      try {
+        if ((await agir(tx as unknown as Db, { auteur, decisionId })) === 'fait') changees += 1;
+      } catch (e) {
+        if ((e as { code?: string } | null)?.code !== 'pas_une_exception') throw e;
+        refus.push('pas_une_exception');
+      }
+    }
+    return { changees, refus };
+  });
 }

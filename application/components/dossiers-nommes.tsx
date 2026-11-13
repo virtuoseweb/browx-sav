@@ -5,16 +5,15 @@ import type { ComponentProps } from 'react';
 import { nomsDesDossiers } from '../lib/noms-clients.ts';
 import { TableDossiers } from './crm.tsx';
 import Link from 'next/link';
-import { Marqueur } from '../lib/affichage.tsx';
+import { Marqueur, SourceIndisponible } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
-import { nomCourt, quandCourt, sujetAffiche } from '../lib/demandes.ts';
+import { etatEnMots, nomCourt, quandCourt, sujetAffiche } from '../lib/demandes.ts';
 import type { LigneDemande } from '../lib/demandes-base.ts';
 import { lireNomsClients } from '../lib/lecture-directe.ts';
 import { nomAffiche } from '../lib/nom-affiche.ts';
 import { regrouper } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
-import { DEMANDES, ETATS_DEMANDE, GROUPES_DEMANDES } from '../lib/vocabulaire-equipe.ts';
-import type { EtatDemande } from '../lib/vocabulaire-equipe.ts';
+import { DEMANDES } from '../lib/vocabulaire-equipe.ts';
 
 type Props = Omit<ComponentProps<typeof TableDossiers>, 'noms'>;
 
@@ -28,19 +27,11 @@ export function TableDossiersNommes(props: Props) {
 }
 
 // --- Lot U4 : la liste des Demandes de l'équipe (docs/ux-equipe.md §3.2) ---
-// Une ligne par demande : nom court de la cliente, sujet, dernier message, état en mots ; la ligne entière est le lien (cible de 48 px, une carte au
+// Une ligne par demande : nom court de la cliente, sujet, dernier message lu (lib/demandes-base.ts recuLeEnBase), état en mots (lib/demandes.ts etatEnMots, le même que sa page) ; la ligne entière est le lien (cible de 48 px, une carte au
 // téléphone). Le nom suit la même lecture que le tableau ci-dessus (lireNomsClients, une requête pour la page) : rendu d'abord sans nom (un
 // squelette), puis avec. Jamais l'empreinte : sans nom vérifié, « Nom indisponible » ou « Cliente sans compte Shopify » (lib/nom-affiche.ts).
 
 const FAMILLE_GROUPE = { aVous: 'etat-attention', service: 'etat-envoi', reglees: 'etat-clos' } as const satisfies Record<LigneDemande['groupe'], Famille>;
-
-// État en mots : « À vous de répondre », « Réglée », « Vous vous en occupez » ; chez le service, ce qu'il attend (« Réponse de la cliente attendue »).
-function etatEnMots(l: LigneDemande): string {
-  if (l.groupe === 'aVous') return GROUPES_DEMANDES.aVous;
-  if (l.groupe === 'reglees') return ETATS_DEMANDE.CLOS;
-  if (l.prise) return ETATS_DEMANDE.HUMAIN; // prise par l'équipe, réponse partie : elle attend la cliente
-  return Object.hasOwn(ETATS_DEMANDE, l.etat) ? ETATS_DEMANDE[l.etat as EtatDemande] : GROUPES_DEMANDES.service;
-}
 
 function nomDeLigne(noms: NomsClients | undefined, l: LigneDemande): string | null {
   if (noms === undefined) return null; // lecture en cours
@@ -58,8 +49,8 @@ function Lignes({ lignes, noms, maintenant }: { lignes: LigneDemande[]; noms?: N
             <Link href={`/dossiers/${l.id}`}>
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
               <span className="dm-ligne-sujet">{sujetAffiche(l.sujet)}</span>
-              <time className="dm-ligne-quand" dateTime={l.majLe.toISOString()}>{quandCourt(l.majLe, maintenant)}</time>
-              <span className="dm-ligne-etat"><Marqueur famille={FAMILLE_GROUPE[l.groupe]}>{etatEnMots(l)}</Marqueur></span>
+              <time className="dm-ligne-quand" dateTime={l.recuLe.toISOString()}>{quandCourt(l.recuLe, maintenant)}</time>
+              <span className="dm-ligne-etat"><Marqueur famille={FAMILLE_GROUPE[l.groupe]}>{etatEnMots(l.groupe, l.prise)}</Marqueur></span>
             </Link>
           </li>
         );
@@ -72,7 +63,14 @@ async function LignesNommees({ lignes, cites, maintenant }: { lignes: LigneDeman
   const citations = regrouper(lignes.map((l) => ({ empreinte: l.client, numeros: [...(l.commande === null ? [] : [l.commande]), ...(cites.get(l.id) ?? [])] })));
   const lecture = citations.length === 0 ? null : await lireNomsClients(process.env, citations).catch(() => null);
   const noms: NomsClients = citations.length === 0 ? {} : lecture?.etat === 'ok' ? lecture.valeur : null;
-  return <Lignes lignes={lignes} noms={noms} maintenant={maintenant} />;
+  // Shopify n'a pas répondu : la phrase de la lecture indisponible (§4) dit pourquoi les noms manquent, au-dessus de la liste.
+  const panne = citations.length > 0 && lecture?.etat !== 'ok' ? (lecture ?? { etat: 'indisponible' as const, raison: 'erreur' as const, code: null }) : null;
+  return (
+    <>
+      {panne !== null && <SourceIndisponible source="Shopify" lecture={panne} role="equipe" />}
+      <Lignes lignes={lignes} noms={noms} maintenant={maintenant} />
+    </>
+  );
 }
 
 export function ListeDemandesNommees({ lignes, cites, maintenant }: { lignes: LigneDemande[]; cites: Map<number, string[]>; maintenant: Date }) {
