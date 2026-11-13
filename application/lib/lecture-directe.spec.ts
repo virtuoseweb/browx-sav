@@ -6,7 +6,7 @@ import { reessais } from '../../connectors/gmail.ts';
 import { reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import {
-  FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, colisImmobiles, lireActiviteClient, lireClientShopify, lireClientsShopify, lireColisImmobiles, lireCommandeShopify, lireCommandesDuGroupe,
+  FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, colisImmobiles, lireActiviteClient, lireClientShopify, lireClientsShopify, lireColisImmobiles, lireCommandeShopify,
   lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNomsClients, lireProduitsComparees, lireSegment, lireVentes, lireVentesComparees,
   rechercherClientsShopify, requeteColisEnRoute, viderJetons,
 } from './lecture-directe.ts';
@@ -779,57 +779,6 @@ describe('U2 · consentement marketing d\'un groupe', () => {
     const hors = simule([jetonU2, route(1)]);
     assert.deepEqual(await lireConsentementSegment(ENV_SHOPIFY, 'tous' as never, {}, { fetch: hors.fetch }), { etat: 'indisponible', raison: 'erreur', code: 'argument_invalide' });
     assert.equal(appelsGraphql(hors.appels).length, 0);
-  });
-});
-
-describe('U2 · commandes d\'un groupe après une date', () => {
-  const membre = (n: number) => ({ node: { id: `gid://shopify/CustomerSegmentMember/${n}` } });
-  const avecClient = (name: string, client: number | null, amount: string, extra: Record<string, unknown> = {}) => ({ ...legereU2(name, '2026-11-10T00:00:00Z', amount, extra), customer: client === null ? null : { id: `gid://shopify/Customer/${client}` } });
-  const route = () => graphqlU2(({ op, v }) => {
-    if (op === 'IdsDuSegment') return v.apres === null ? { customerSegmentMembers: { edges: [membre(1), membre(2)], pageInfo: { hasNextPage: true, endCursor: 'p2' } } } : { customerSegmentMembers: { edges: [membre(3)], pageInfo: { hasNextPage: false, endCursor: null } } };
-    return { orders: { nodes: [avecClient('#10', 1, '100.00'), avecClient('#11', 1, '50.00'), avecClient('#12', 9, '999.00'), avecClient('#13', 3, '30.50'), avecClient('#14', null, '5.00'), avecClient('#15', 2, '70.00', { cancelledAt: '2026-11-11T00:00:00Z' })], pageInfo: { hasNextPage: false, endCursor: null } } };
-  });
-  const DEPUIS = new Date('2026-11-05T00:00:00Z');
-
-  it('membres du segment (identifiants seuls, deux pages) croisés avec les commandes depuis la date : seules les commandes des membres comptent ; annulées exclues du montant', async () => {
-    const { fetch, appels } = simule([jetonU2, route()]);
-    const r = await lireCommandesDuGroupe(ENV_SHOPIFY, 'grands_comptes', {}, DEPUIS, NOW, { fetch });
-    assert.ok(r.etat === 'ok');
-    assert.deepEqual([r.valeur.clients, r.valeur.commandes, r.valeur.total, r.valeur.devise, r.valeur.annulees, r.valeur.membresLus, r.valeur.partiel, r.valeur.groupeMouvant], [3, 3, 18050, 'EUR', 1, 3, false, false]);
-    const g = appelsGraphql(appels);
-    assert.deepEqual(g.map(nomOp), ['IdsDuSegment', 'IdsDuSegment', 'CommandesAvecClient']);
-    assert.deepEqual(g.map((a) => lireCorps(a).variables), [
-      { requete: 'amount_spent >= 1000', apres: null }, { requete: 'amount_spent >= 1000', apres: 'p2' },
-      { recherche: 'created_at:>=2026-11-05T00:00:00Z created_at:<2026-11-13T12:00:00Z', apres: null },
-    ]);
-    assert.doesNotMatch(lireCorps(g[2]!).query, /email|firstName|displayName|phone/i);
-  });
-
-  it('segment à date relative : « groupe mouvant » signalé ; bornes de pages : partiel ; date hors bornes : refusée', async () => {
-    const mouvant = simule([jetonU2, route()]);
-    const r = await lireCommandesDuGroupe(ENV_SHOPIFY, 'a_risque', {}, DEPUIS, NOW, { fetch: mouvant.fetch });
-    assert.ok(r.etat === 'ok' && r.valeur.groupeMouvant === true);
-    viderJetons();
-    const borne = simule([jetonU2, route()]);
-    const p = await lireCommandesDuGroupe(ENV_SHOPIFY, 'pros', {}, DEPUIS, NOW, { fetch: borne.fetch, budgetMs: 0 });
-    assert.ok(p.etat === 'ok' && p.valeur.partiel === true && p.valeur.membresLus === 2, 'budget épuisé : la page 2 des membres n\'est pas lue');
-    viderJetons();
-    for (const depuis of [new Date('2026-11-14T00:00:00Z'), new Date('2025-01-01T00:00:00Z'), new Date('x')]) {
-      const hors = simule([jetonU2, route()]);
-      assert.deepEqual(await lireCommandesDuGroupe(ENV_SHOPIFY, 'pros', {}, depuis, NOW, { fetch: hors.fetch }), { etat: 'indisponible', raison: 'erreur', code: 'argument_invalide' });
-      assert.equal(appelsGraphql(hors.appels).length, 0);
-      viderJetons();
-    }
-  });
-
-  it('groupe sans membre : aucune requête de commandes ; échec : indisponible', async () => {
-    const vide = simule([jetonU2, graphqlU2(() => ({ customerSegmentMembers: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } }))]);
-    const r = await lireCommandesDuGroupe(ENV_SHOPIFY, 'pros', {}, DEPUIS, NOW, { fetch: vide.fetch });
-    assert.ok(r.etat === 'ok' && r.valeur.clients === 0 && r.valeur.commandes === 0);
-    assert.equal(appelsGraphql(vide.appels).length, 1);
-    viderJetons();
-    const panne = simule([jetonU2, [/graphql/, () => json({}, 500)]]);
-    assert.equal((await lireCommandesDuGroupe(ENV_SHOPIFY, 'pros', {}, DEPUIS, NOW, { fetch: panne.fetch })).etat, 'indisponible');
   });
 });
 

@@ -617,3 +617,72 @@ export const AUJOURDHUI = {
   reperes: 'Ventes et colis',
   journee: 'Ma journée',
 } as const;
+
+// --- Lot U6 : Mes chiffres (§3.6) et E-mails clientes (§3.7) ---
+// Phrases fixes des deux écrans ; les phrases à nombres sont composées par lib/business.ts (fonctions testées, mêmes règles).
+
+// Suite du nom d'un groupe filtré par sa dernière commande (« Pros sans commande depuis 90 jours »).
+export const DERNIERE_COMMANDE_GROUPE: Record<string, string> = {
+  moins_30j: 'qui ont commandé ces 30 derniers jours',
+  moins_90j: 'qui ont commandé ces 90 derniers jours',
+  moins_365j: 'qui ont commandé ces 12 derniers mois',
+  plus_90j: 'sans commande depuis 90 jours',
+  plus_180j: 'sans commande depuis 6 mois',
+  plus_365j: 'sans commande depuis un an',
+};
+
+// Groupe restreint à une seule commande (« Nouvelles sans 2e achat ») : suite du nom, et ce que la définition ajoute.
+export const GROUPE_UNE_COMMANDE = { nom: 'sans 2e achat', definition: 'une seule commande' } as const;
+
+export const CHIFFRES_EQUIPE = {
+  titre: 'Mes chiffres',
+  periode: '30 derniers jours',
+  ventes: 'Ventes',
+  commandes: 'Commandes',
+  panier: 'Panier moyen',
+  demandes: 'Demandes SAV',
+  quiRelancer: 'Qui relancer',
+  quiRelancerPhrase: 'Les groupes à qui un e-mail peut redonner envie de commander.',
+  voir: 'Voir',
+  pourquoi: 'Pourquoi elles écrivent',
+  pourquoiVide: 'Aucune demande ces 30 derniers jours.',
+  monte: 'Ce qui monte',
+  baisse: 'Ce qui baisse',
+  monteBaisse: 'Ce qui monte, ce qui baisse',
+  monteBaissePhrase: 'Unités vendues ces 30 jours, contre les 30 jours d’avant.',
+  rienNeMonte: 'Aucun produit ne se vend mieux que pendant les 30 jours d’avant.',
+  rienNeBaisse: 'Aucun produit ne se vend moins bien que pendant les 30 jours d’avant.',
+  lignesTronquees: 'Certaines grandes commandes ne sont lues qu’en partie : ces quantités sont un minimum.',
+  partiel: 'calcul partiel',
+  sansComparaison: 'pas de comparaison possible',
+  demandesIllisibles: 'Je n’arrive pas à lire les demandes. Réessayez dans une minute.',
+  administration: 'Détails de la boutique',
+} as const;
+
+export const EMAILS_EQUIPE = {
+  titre: 'E-mails clientes',
+  phrase: 'Je choisis le groupe et je compte les clientes. Shopify Email envoie, et gère les désinscriptions.',
+  etapeGroupe: 'Le groupe',
+  etapeQui: 'Qui le recevra',
+  etapeShopify: 'Dans Shopify',
+  etapeResultat: 'Le résultat',
+  choisirGroupe: 'Choisir ce groupe',
+  groupe: 'Groupe',
+  optionVide: 'Choisir un groupe',
+  sansGroupe: 'Choisissez d’abord le groupe à qui écrire.',
+  groupeVide: 'Ce groupe est vide aujourd’hui : il n’y a personne à qui écrire.',
+  prosVide: 'Aucune cliente n’a l’étiquette pro dans Shopify. Dites à Simon quelle étiquette vous utilisez.',
+  groupeHorsListe: 'Ce groupe n’est pas dans la liste. Choisissez-en un ci-dessus.',
+  ouvrirShopifyEmail: 'Ouvrir Shopify Email',
+  groupeAbsentShopify: 'S’il n’apparaît pas dans la liste, Simon le crée dans Shopify : une fois suffit.',
+  adresseAbsente: 'L’adresse de votre boutique Shopify n’est pas encore réglée. Prévenez Simon.',
+  personneNAccepte: 'Personne dans ce groupe n’accepte les e-mails : Shopify n’enverrait rien.',
+  resultatShopify: 'Shopify Email compte lui-même les commandes passées après votre e-mail. Ouvrez l’e-mail envoyé dans Shopify Email pour voir son rapport : les chiffres peuvent mettre 24 heures à arriver.',
+  voirRapports: 'Voir les rapports dans Shopify Email',
+  rienNePart: 'Rien ne part d’ici : l’envoi se fait dans Shopify Email.',
+  rienTantQueVide: 'Rien à faire ici tant que le groupe est vide.',
+  apercuQui: 'Je compte celles qui acceptent les e-mails.',
+  apercuShopify: 'Vous écrivez et envoyez l’e-mail dans Shopify Email.',
+  apercuResultat: 'Shopify Email compte les commandes passées après votre e-mail.',
+  nouvelOnglet: '(s’ouvre dans un nouvel onglet)',
+} as const;
