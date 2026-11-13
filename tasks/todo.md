@@ -108,6 +108,12 @@
 - [x] Test de performance « 500 Ko de HTML » (`connectors/gmail.test.ts`) : échec en CI (211 ms) sur 066e40d ; meilleur de 3 mesures (2026-11-11).
 - [x] Test instable `connectors/gmail.test.ts:583` rendu déterministe (4045bdc), 60 exécutions sans échec. Le test de performance « 500 Ko » échoue encore sous forte charge de la machine (charge 44) : sans effet en CI.
 
+- [ ] Expérience équipe (`docs/ux-equipe.md`, lots U0 à U8) : U0, U1, U2 fusionnés (2026-11-13) ; U3, U5, U6 en contre-revue ; U4, U7, U8 à suivre.
+  Agent IA (`docs/agent-ia.md`) : IA-1, IA-2 fusionnés ; IA-7 (« Demander à l'agent ») en seconde contre-revue ; IA-4, IA-5, IA-6 à suivre.
+- [ ] Décision tranchée (2026-11-13, délégation de Simon) : une demande à laquelle l'équipe a répondu directement dans Gmail (dernier message du fil
+  envoyé par la boîte SAV, hors envoi du service) sort de « À vous de répondre » sans attendre « C'est réglé » ; elle reste dans les exceptions
+  jusqu'au geste. Moteur à faire : le passage relève l'auteur du dernier message du fil (code, sans texte) et l'écrit avec la décision.
+
 ## Ensuite (jalons détaillés dans `docs/livrables-et-jalons.md`)
 
 - [ ] Avant toute mutation Shopify : boutique de développement dans l'organisation Brow.X, vérifier `orderCreate` avec le jeton `client_credentials` et la transmission par Primiweb d'une commande à 0 €.
