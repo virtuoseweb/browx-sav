@@ -11,6 +11,8 @@ import { LienDossier, Marqueur, StatutMarqueur, Vide, dateParis } from '../lib/a
 import { dateCourte, dateLongue, dateLue, fraicheurFuturlog, moisAnnee, retoursEquipe, sujetDemandeEquipe, suiviFuturlog } from '../lib/fiche-cliente.ts';
 import type { Achats } from '../lib/fiche-cliente.ts';
 import type { Intentions } from '../lib/intentions-dossiers.ts';
+import { etatEnMots } from '../lib/demandes.ts';
+import type { GroupeDemandes } from '../lib/vocabulaire-equipe.ts';
 import { OUVERTURE, libelleFlux, minusculeInitiale, statut } from '../lib/libelles.ts';
 import type { CommandeAffichee, NomDeClient } from '../lib/lecture-directe.ts';
 import { ETATS_DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, OUVERTURE_EQUIPE, PHRASES, transporteurEquipe } from '../lib/vocabulaire-equipe.ts';
@@ -148,23 +150,33 @@ export const sujetDemande = (flux: string | null, intention: string | null = nul
 
 // Ses demandes : une ligne par demande, en cours d'abord puis la plus récente. `nom` (page commande) : « Camille Exemple, suivi de colis ».
 // `intentions` (lib/intentions-dossiers.ts) : le sujet d'une demande hors des quatre flux.
-export function ListeDemandes({ demandes, maintenant, nom, intentions }: {
-  demandes: DossierResume[]; maintenant: Date; nom?: (d: DossierResume) => string | null; intentions?: Intentions;
+// Lot U8 : `groupes` (lib/demandes-base.ts, groupesDesDemandes) donne l'état de chaque demande par la règle des Demandes ; sans lui (repli de
+// Suspense), l'ancien calcul par l'ouverture du dossier et l'état du fil reste.
+export type GroupesDemandes = ReadonlyMap<number, { groupe: GroupeDemandes; prise: boolean }>;
+export const demandeOuverte = (d: DossierResume, maintenant: Date, groupes?: GroupesDemandes): boolean => {
+  const g = groupes?.get(d.id);
+  return g === undefined ? estOuvert(d, maintenant) : g.groupe !== 'reglees';
+};
+export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes }: {
+  demandes: DossierResume[]; maintenant: Date; nom?: (d: DossierResume) => string | null; intentions?: Intentions; groupes?: GroupesDemandes;
 }) {
-  const triees = [...demandes].sort((a, b) => Number(estOuvert(b, maintenant)) - Number(estOuvert(a, maintenant)) || b.majLe.getTime() - a.majLe.getTime());
+  const ouverte = (d: DossierResume) => demandeOuverte(d, maintenant, groupes);
+  const triees = [...demandes].sort((a, b) => Number(ouverte(b)) - Number(ouverte(a)) || b.majLe.getTime() - a.majLe.getTime());
   return (
     <ul className="fc-demandes">
       {triees.map((d) => {
-        const ouvert = estOuvert(d, maintenant);
+        const ouvert = ouverte(d);
+        const g = groupes?.get(d.id);
         const sujet = sujetDemande(d.flux, intentions?.get(d.id) ?? null);
         const n = nom?.(d) ?? null;
+        const etat = g !== undefined ? (ouvert ? `${etatEnMots(g.groupe, g.prise)}, ` : '') : ouvert && d.dernierEtat !== 'CLOS' ? `${ETATS_DEMANDE[d.dernierEtat]}, ` : '';
         return (
-          <li key={d.id} className="fc-demande" data-demande-ouverte={ouvert ? 'oui' : 'non'}>
+          <li key={d.id} className="fc-demande" data-demande-ouverte={ouvert ? 'oui' : 'non'} data-groupe-demande={g?.groupe}>
             <Marqueur famille={ouvert ? 'etat-envoi' : 'etat-clos'}>{OUVERTURE_EQUIPE[ouvert ? 'ouvert' : 'clos']}</Marqueur>
             <span className="fc-demande-corps">
               <Link href={`/dossiers/${d.id}`} className="fort fc-lien-carte">{n === null ? sujet : `${n}, ${minusculeInitiale(sujet)}`}</Link>
               <span className="secondaire">
-                {ouvert && d.dernierEtat !== 'CLOS' ? `${ETATS_DEMANDE[d.dernierEtat]}, ` : ''}ouverte le {dateCourte(d.ouvertLe, maintenant)}
+                {etat}ouverte le {dateCourte(d.ouvertLe, maintenant)}
                 {d.commandes.length > 0 && <>, commande{d.commandes.length > 1 ? 's' : ''} {d.commandes.join(', ')}</>}
               </span>
             </span>

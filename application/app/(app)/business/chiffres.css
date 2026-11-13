@@ -26,8 +26,9 @@
 .carte.cf-barres { list-style: none; margin: 0; padding: var(--e-4) var(--e-6); gap: var(--e-3); max-width: 880px; }
 .cf-barre { display: grid; grid-template-columns: minmax(120px, 11rem) minmax(0, 1fr) 3ch; align-items: center; gap: var(--e-3); }
 .cf-barre-nom { min-width: 0; color: var(--ink); }
-.cf-barre-piste { height: 6px; border-radius: var(--r-xs); background: var(--canvas-soft-2); overflow: hidden; }
-.cf-barre-trait { display: block; height: 100%; border-radius: var(--r-xs); background: var(--ink); }
+/* Lot U8 : barre de 6 px sans rayon (4 px sur 6 px de haut lisait une pilule, §1). */
+.cf-barre-piste { height: 6px; background: var(--canvas-soft-2); overflow: hidden; }
+.cf-barre-trait { display: block; height: 100%; background: var(--ink); }
 .cf-barre-n { text-align: right; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
 
 /* Ce qui monte, ce qui baisse : deux listes côte à côte dans une carte, empilées sous 600 px. */
@@ -47,7 +48,8 @@
 }
 
 @media (max-width: 600px) {
-  .cf-ouverture { font-size: 18px; line-height: 26px; letter-spacing: -0.45px; }
+  /* Lot U8 : 18 px sortait de l'échelle (§3) ; au téléphone, body-md (16 / 24). */
+  .cf-ouverture { font-size: 16px; line-height: 24px; letter-spacing: 0; }
   .cf-groupe { grid-template-columns: minmax(0, 1fr); padding: var(--e-4); }
   .cf-groupe-actions .bouton { flex: 1 1 0; }
   .carte.cf-barres, .carte.cf-monte-baisse { padding: var(--e-4); }

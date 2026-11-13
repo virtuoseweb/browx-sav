@@ -15,7 +15,8 @@
 }
 .em-etape[data-etat='attente'] .em-numero { background: var(--canvas); color: var(--body); box-shadow: inset 0 0 0 1px var(--hairline-strong); }
 .em-corps { display: grid; gap: var(--e-3); min-width: 0; padding-top: 2px; }
-.em-titre { margin: 0; font-size: 16px; line-height: 20px; font-weight: 600; letter-spacing: -0.32px; color: var(--ink); }
+/* Lot U8 : body-md-strong (§3, 16 / 24, 500) ; 16 / 20 en 600 et -0,32 px n'étaient pas un jeton. */
+.em-titre { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: 0; color: var(--ink); }
 
 .em-choix { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--e-2); }
 .em-champ { display: grid; gap: var(--e-1); flex: 0 1 320px; min-width: 0; }

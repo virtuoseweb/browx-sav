@@ -28,13 +28,16 @@
 .aj-age { color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .aj-action .bouton { white-space: nowrap; }
 .aj-regle { margin: 0; }
-/* Extrait : deux lignes du dernier message de la cliente, texte brut. Seul le texte est tronqué ; les guillemets restent hors de la boîte, le
-   fermant calé sur la dernière ligne (juste après le texte s'il est court, en fin de ligne après « … » s'il est coupé). */
+/* Extrait : deux lignes du dernier message de la cliente, texte brut, tronqué à deux lignes. L'ouvrant reste hors de la boîte ; le fermant
+   suit le dernier mot, et après « … » si le texte est coupé (components/extrait-cliente.tsx). */
 .aj-extrait {
   margin: 0; color: var(--body); max-width: 60ch;
   display: grid; grid-template-columns: auto minmax(0, max-content) auto; justify-content: start; align-items: start;
 }
 .aj-extrait > :last-child { align-self: end; }
+/* Le fermant suit le dernier mot (aj-ferme, dans la boîte) ; texte coupé : celui d'après la boîte, en fin de dernière ligne. */
+.aj-ferme-coupe { display: none; }
+.aj-extrait[data-coupe] .aj-ferme-coupe { display: inline; }
 .aj-extrait-texte { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .aj-squelette-nom { display: inline-block; width: 128px; height: 16px; border-radius: var(--r-xs); vertical-align: middle; }
 .aj-squelette-extrait { display: block; width: min(100%, 420px); height: 16px; border-radius: var(--r-xs); }

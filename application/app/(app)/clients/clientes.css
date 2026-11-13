@@ -19,7 +19,14 @@
 @media (max-width: 600px) {
   .tableau-cadre:has(> .carnet) { background: transparent; box-shadow: none; overflow-x: visible; }
   table.carnet, .carnet tbody { display: grid; gap: var(--e-2); }
-  .carnet thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  /* En-têtes triables : une rangée de liens au-dessus des cartes, visibles et de 44 px (l'en-tête « Cliente », sans tri, s'efface). */
+  .carnet thead { display: block; }
+  .carnet thead tr { align-items: center; gap: 0 var(--e-4); padding: 0; background: transparent; box-shadow: none; border-radius: 0; min-height: 0; }
+  .carnet thead tr::before { content: 'Trier par'; flex: 1 1 100%; color: var(--body); } /* seul sur sa ligne : les trois liens tiennent sur la suivante */
+  .carnet thead th { display: block; padding: 0; background: transparent; border: 0; font-family: inherit; font-size: 14px; line-height: 20px; letter-spacing: -0.28px; text-transform: none; }
+  .carnet thead th:not(.th-tri) { display: none; }
+  .carnet thead .th-tri a { min-height: 44px; }
+  .carnet thead .th-tri[aria-sort] a { font-weight: 500; }
   .carnet tr {
     position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-3); padding: var(--e-3) var(--e-4);
     background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); min-height: 44px;
@@ -48,7 +55,7 @@
    date attendue et aujourd'hui est teinté. Étiquettes : la date attendue au-dessus, le premier mois et aujourd'hui en dessous. */
 .fc-frise { position: relative; height: 72px; }
 .fc-rail { position: absolute; left: 0; right: 0; top: 36px; height: 1px; background: var(--hairline-strong); }
-.fc-trait { position: absolute; top: 27px; width: 2px; height: 18px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.fc-trait { position: absolute; top: 27px; width: 2px; height: 18px; margin-left: -1px; background: var(--ink); }
 .fc-attendue { position: absolute; top: 24px; height: 24px; margin-left: -1px; border-left: 2px dashed var(--ink); }
 .fc-aujourdhui { position: absolute; top: 20px; height: 32px; width: 1px; background: var(--body); }
 .fc-ecart { position: absolute; top: 32px; height: 9px; background: var(--warning-soft); }
@@ -115,3 +122,5 @@
 /* Détails techniques (administration seulement). */
 .fc-details > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
 .fc-details[open] > summary { margin-bottom: var(--e-3); }
+/* Lot U8 : au téléphone, le titre repliable fait 44 px (cible tactile, docs/design.md §8). */
+@media (max-width: 600px) { .fc-details > summary { min-height: 44px; } }

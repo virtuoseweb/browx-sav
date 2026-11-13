@@ -2,7 +2,7 @@
 // Rien n'est inventé : chaque phrase part d'une donnée lue (Shopify, base) ; une donnée absente donne null, et la page ne dit rien.
 // Le rythme d'achat est une estimation (dernière commande + écart moyen, lib/business.ts `activite`), jamais une promesse : « vers le ».
 import type { Activite } from './business.ts';
-import { FICHE_CLIENTE } from './vocabulaire-equipe.ts';
+import { FICHE_CLIENTE, sansAnnulees } from './vocabulaire-equipe.ts';
 import { cleSujet, sujetAffiche } from './demandes.ts';
 
 const JOUR_MS = 86_400_000;
@@ -101,8 +101,7 @@ export function phraseCommandes(b: BaseCommandes): string | null {
   const tete = `${pluriel(b.nb, 'commande', 'commandes')}${b.montant === null ? '' : `, ${b.montant} au total`}`;
   if (b.source === 'compte') return `${tete} ${FICHE_CLIENTE.selonCompte}.`;
   if (b.partiel) return `${tete} sur les plus récentes lues.`;
-  const annulees = b.annulees === 0 ? '' : `, sans ${b.annulees === 1 ? 'celle annulée' : `les ${b.annulees} annulées`}`;
-  return `${tete}${annulees}.`;
+  return `${tete}${sansAnnulees(b.annulees)}.`;
 }
 
 // --- Ce qu'elle achète ---

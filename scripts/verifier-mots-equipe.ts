@@ -51,8 +51,8 @@ export const ROUTES: readonly RouteEquipe[] = [
 
 export const COQUILLE = 'coquille';
 
-// Liste « en attente » : ce qui n'est pas encore refait. À faire rétrécir lot par lot ; vide à U8.
-// La coquille (U1) est sortie de la liste : menu, barre du haut, phrase d'état et recherche sont jugés. Aujourd'hui (`/`, U3) aussi.
+// Liste « en attente » : ce qui n'est pas encore refait. Vide depuis U8 (porte finale) : toutes les routes de l'équipe et la coquille sont jugées,
+// en marche comme en pause. Une entrée ajoutée ici redevient une dette : elle doit nommer son lot et en sortir à ce lot.
 export const EN_ATTENTE: readonly string[] = [
 ];
 

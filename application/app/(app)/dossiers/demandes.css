@@ -21,15 +21,16 @@
   .dm-cote { position: sticky; top: calc(var(--hauteur-barre) + var(--e-4)); }
 }
 
-/* Étiquette d'un champ ou d'un court bloc : 13 px, graisse 500, corps (pas de capitales, pas de mono : ce n'est pas un identifiant). */
-.dm-etiquette { margin: 0; font-size: 13px; line-height: 20px; font-weight: 500; letter-spacing: -0.13px; color: var(--body); }
+/* Étiquette d'un champ ou d'un court bloc : body-sm de graisse 500, corps (pas de capitales, pas de mono : ce n'est pas un identifiant).
+   Lot U8 : 13 px sortait de l'échelle (§3, 13 px est la taille du code en mono) ; même rendu que le libellé d'une carte de mesure (§7). */
+.dm-etiquette { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: -0.28px; color: var(--body); }
 
 /* En bref : une phrase, sur un fond doux, filet d'encre à gauche (une ombre intérieure : un bord ne rogne pas le rayon). */
 .dm-bref {
   display: grid; gap: var(--e-1); padding: var(--e-3) var(--e-4); border-radius: var(--r-md); background: var(--canvas);
   box-shadow: var(--o-1), inset 2px 0 0 var(--ink);
 }
-.dm-bref p { font-size: 16px; line-height: 24px; letter-spacing: -0.32px; }
+.dm-bref p { font-size: 16px; line-height: 24px; letter-spacing: 0; } /* body-md (§3) ; lot U8 : -0,32 px hors échelle */
 .dm-bref .secondaire { font-size: 14px; line-height: 20px; letter-spacing: -0.28px; }
 
 /* La conversation : la cliente en carte blanche, nos réponses en retrait, sur fond doux. */
@@ -49,7 +50,7 @@
 /* Répondre : le champ dans une carte, « Envoyer » seul à l'encre, la raison d'un bouton grisé écrite dessous. */
 .dm-repondre { gap: var(--e-4); }
 .dm-formulaire { padding: var(--e-4); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-2); gap: var(--e-4); }
-.dm-zone { min-height: 176px; font-size: 14px; line-height: 22px; }
+.dm-zone { min-height: 176px; font-size: 14px; line-height: 20px; letter-spacing: -0.28px; } /* body-sm */
 .dm-envoyer { display: grid; gap: var(--e-2); justify-items: start; }
 .dm-envoyer .bouton { min-width: 112px; }
 .dm-raison { color: var(--warning-deep); }
@@ -74,7 +75,7 @@
 .dm-enquete { display: grid; gap: var(--e-1); min-width: 0; }
 .dm-enquete:not(:last-child) { padding-bottom: var(--e-3); border-bottom: 1px solid var(--hairline); }
 .dm-enquete p { margin: 0; }
-.dm-enquete-etat { font-size: 16px; line-height: 24px; letter-spacing: -0.32px; font-weight: 500; color: var(--ink); }
+.dm-enquete-etat { font-size: 16px; line-height: 24px; letter-spacing: 0; font-weight: 500; color: var(--ink); } /* body-md-strong (§3) */
 .dm-enquete-confirmer { font-weight: 500; color: var(--warning-deep); }
 .dm-enquete-faits { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; color: var(--body); }
 .dm-enquete .dm-enquete-action { margin-top: var(--e-2); font-weight: 500; color: var(--ink); }
@@ -160,7 +161,7 @@
   .dm-liste-outils .segmente { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
   .dm-liste-outils .segmente a {
     height: auto; min-height: 44px; min-width: 0; padding: var(--e-1) var(--e-2); flex-wrap: wrap; justify-content: center; align-content: center;
-    text-align: center; font-size: 13px; line-height: 16px;
+    text-align: center; font-size: 12px; line-height: 16px; letter-spacing: 0; /* lot U8 : caption (§3), 13 px sortait de l'échelle */
   }
   .dm-liste-outils .dm-compte { margin-left: var(--e-1); }
 }

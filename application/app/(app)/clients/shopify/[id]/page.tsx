@@ -13,10 +13,11 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
 import {
-  CommandesCliente, EnTeteEquipe, FriseAchats, ListeDemandes, ProduitsAchetes, TableDossiers, Tags, formaterCentimes, formaterMontant, hrefCommande,
+  CommandesCliente, EnTeteEquipe, FriseAchats, ListeDemandes, demandeOuverte, ProduitsAchetes, TableDossiers, Tags, formaterCentimes, formaterMontant, hrefCommande,
 } from '../../../../../components/crm.tsx';
 import { EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../../lib/affichage.tsx';
 import { base } from '../../../../../lib/base.ts';
+import { groupesDesDemandes } from '../../../../../lib/demandes-base.ts';
 import { activite, adresseShopify, tauxSav } from '../../../../../lib/business.ts';
 import type { Activite } from '../../../../../lib/business.ts';
 import { achats, clienteDepuis, demandeEnCours, estPro, moisAnnee, phraseCommandes, phraseDemandes, phraseSansRythme, rythmeAchat } from '../../../../../lib/fiche-cliente.ts';
@@ -238,8 +239,11 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
     clientParEmpreintes(lecteurSql(db), f.empreintes),
     etatsFuturlogDe(db, f.commandes.map((c) => c.numero)),
   ]);
-  const intentions = await intentionsDesDossiers(dossiers.map((d) => d.id));
-  const enCours = dossiers.filter((d) => estOuvert(d, maintenant));
+  const [intentions, groupes] = await Promise.all([
+    intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(db, dossiers.map((d) => d.id), maintenant),
+  ]);
+  // Lot U8 : en cours = pas réglée, par la règle des Demandes (une exception sur un fil AUTO est « À vous de répondre », pas « Le service s'en occupe »).
+  const enCours = dossiers.filter((d) => demandeOuverte(d, maintenant, groupes));
   const futurlog = new Map(etats.lignes.map((l) => [l.commande, l]));
   const c = f.client;
   const nom = c.nom ?? FICHE_CLIENTE.sansNom;
@@ -294,7 +298,7 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
         <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
           <div className="carte fc-carte" data-demandes={dossiers.length}>
             <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(dossiers.length, enCours.length, f.commandesNonLues ? null : f.commandes.filter((x) => x.annuleeLe === null).length)}</p>
-            {dossiers.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} />}
+            {dossiers.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} />}
           </div>
         </Section>
       </div>
