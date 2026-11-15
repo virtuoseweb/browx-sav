@@ -1,0 +1,14 @@
+/* Liste des pièces jointes sous un message (lot B) : sobre, une ligne par pièce, actions à droite au bureau, sous le nom au téléphone. */
+.pj-liste { list-style: none; margin: var(--e-1) 0 0; padding: 0; display: grid; gap: var(--e-2); }
+.pj-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); padding: var(--e-2) var(--e-3); border-radius: var(--r-md); background: var(--canvas-soft); box-shadow: inset 0 0 0 1px var(--hairline); min-width: 0; }
+.pj-icone { flex: none; width: 16px; height: 16px; color: var(--body); }
+.pj-nom { flex: 1 1 12ch; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.pj-taille { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pj-actions { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-3); }
+.pj-lien { color: var(--link-deep); font-weight: 500; border-radius: var(--r-xs); text-decoration: none; }
+.pj-lien:hover { color: var(--ink); text-decoration: underline; }
+@media (max-width: 640px) {
+  .pj-ligne { align-items: flex-start; }
+  .pj-actions { flex-basis: 100%; }
+  .pj-lien { min-height: 44px; display: inline-flex; align-items: center; }
+}

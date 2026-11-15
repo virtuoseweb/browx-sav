@@ -297,7 +297,7 @@ describe('verifier-mots-equipe : texte écrit par une cliente', () => {
   });
 
   it('garde de source : l\'attribut n\'apparaît que dans les composants qui affichent un message de cliente', () => {
-    const permis = new Set(['components/conversation-client.tsx', 'components/extrait-cliente.tsx']); // extrait d'Aujourd'hui depuis U8
+    const permis = new Set(['components/conversation-client.tsx', 'components/extrait-cliente.tsx', 'components/pieces-jointes.tsx']); // extrait d'Aujourd'hui depuis U8 ; noms de pièces jointes (lot B)
     const racine = new URL('../', import.meta.url);
     const trouves: string[] = [];
     const parcourir = (dossier: URL, rel: string) => {

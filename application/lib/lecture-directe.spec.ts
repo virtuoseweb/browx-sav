@@ -185,6 +185,28 @@ describe('Gmail en direct (fetch global simulé)', () => {
     assert.ok(appels.every((a) => (a.init.method ?? 'GET') === 'GET' || /token$/.test(a.url)), 'lecture seule : GET, hors échange du jeton');
   });
 
+  it('pièces jointes : transmises à l\'affichage ; telechargeable seulement avec un attachmentId ; aucun attachmentId exposé', async () => {
+    globalThis.fetch = simule([
+      [/token$/, () => json({ access_token: 'at-fictif' })],
+      [/\/threads\/f1\?/, () => json({ id: 'f1', historyId: '9', messages: [{
+        id: 'm1', labelIds: ['INBOX'], internalDate: '1000',
+        payload: { mimeType: 'multipart/mixed', headers: [{ name: 'From', value: 'Cliente Fictive <cliente@example.test>' }, { name: 'Subject', value: 'Colis fictif' }], parts: [
+          { partId: '0', mimeType: 'text/plain', body: { data: b64('Texte fictif') } },
+          { partId: '1', mimeType: 'application/pdf', filename: 'bordereau-test.pdf', body: { attachmentId: 'ATT-SECRET-1', size: 4000 } },
+          { partId: '2', mimeType: 'image/jpeg', filename: 'petite.jpg', body: { data: 'AAAA', size: 3 } },
+        ] },
+      }] })],
+    ]).fetch;
+    const r = await lireFils(ENV_GMAIL, ['f1']);
+    assert.ok(r.etat === 'ok', JSON.stringify(r));
+    const pieces = r.valeur.fils[0]!.messages[0]!.pieces;
+    assert.deepEqual(pieces, [
+      { cle: '1', nom: 'bordereau-test.pdf', type: 'application/pdf', taille: 4000, telechargeable: true, enLigne: false, emailJoint: false },
+      { cle: '2', nom: 'petite.jpg', type: 'image/jpeg', taille: 3, telechargeable: false, enLigne: false, emailJoint: false },
+    ]);
+    assert.ok(!JSON.stringify(r.valeur).includes('ATT-SECRET-1'), 'aucun attachmentId dans ce que la page reçoit');
+  });
+
   it('un fil supprimé (404) parmi deux : les messages du fil lisible restent, le fil manquant est signalé seul', async () => {
     globalThis.fetch = simule([
       [/token$/, () => json({ access_token: 'at-fictif' })],

@@ -11,6 +11,7 @@ import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import 'server-only';
 import { BoutonAction, ChampReponse, CiteRepliee, Notification, OrigineFil, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
 import { ReponsesTypes } from '../../../../components/reponses-types.tsx';
 import { base } from '../../../../lib/base.ts';
 import { choixReponses } from '../../../../lib/dossier-reponses.ts';
@@ -184,8 +185,8 @@ function Origine({ e, rang }: { e: Extract<ElementFil<MessageFil>, { genre: 'ori
   return <OrigineFil resume={FIL.origine(e.nature, dateCitee(e.entete), e.par === 'nous')} detail={detail === '' ? null : detail} texte={e.texte} id={`texte-origine-${rang}`} />;
 }
 
-function Message({ m, propre, cite, nom, demandeur, maintenant, rang }: {
-  m: MessageDeLaConversation<MessageFil>; propre: string; cite: string | null; nom: string; demandeur: string | null; maintenant: Date; rang: number;
+function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId }: {
+  m: MessageDeLaConversation<MessageFil>; propre: string; cite: string | null; nom: string; demandeur: string | null; maintenant: Date; rang: number; dossierId: number;
 }) {
   const nous = m.auteur.de === 'nous';
   const par = m.auteur.de === 'nous' ? { service: DEMANDE.parService, equipe: DEMANDE.parVous, gmail: DEMANDE.dansGmail }[m.auteur.par] : null;
@@ -203,7 +204,11 @@ function Message({ m, propre, cite, nom, demandeur, maintenant, rang }: {
       {/* Aucun identifiant Gmail dans la page : l'ancre du texte est son rang. */}
       <TexteMessage texte={propre} id={`texte-message-${rang}`} />
       {cite !== null && <CiteRepliee texte={cite} id={`texte-cite-${rang}`} resume={FIL.voirCite} />}
-      {m.message.piecesJointes && <span className="caption secondaire" data-piece-jointe>{DEMANDE.pieceJointe}</span>}
+      {/* Les liens des pièces portent des empreintes (components/pieces-jointes.tsx), jamais un identifiant Gmail. Sans description des pièces
+          (fixture ancienne), le simple rappel reste. */}
+      {(m.message.pieces?.length ?? 0) > 0
+        ? <PiecesJointes dossierId={dossierId} filId={m.message.filId} messageId={m.message.id} pieces={m.message.pieces} />
+        : m.message.piecesJointes && <span className="caption secondaire" data-piece-jointe>{DEMANDE.pieceJointe}</span>}
     </li>
   );
 }
@@ -229,8 +234,8 @@ function MessagesSansCorps({ chronologie }: { chronologie: ElementChronologie[] 
   );
 }
 
-async function ConversationLue({ lecture, chronologie, boite, demandeur, maintenant }: {
-  lecture: Promise<Lecture<FilsAffiches>>; chronologie: ElementChronologie[]; boite: string | null; demandeur: string | null; maintenant: Date;
+async function ConversationLue({ lecture, chronologie, boite, demandeur, maintenant, dossierId }: {
+  lecture: Promise<Lecture<FilsAffiches>>; chronologie: ElementChronologie[]; boite: string | null; demandeur: string | null; maintenant: Date; dossierId: number;
 }) {
   const l = await lecture;
   if (l.etat !== 'ok') {
@@ -250,7 +255,7 @@ async function ConversationLue({ lecture, chronologie, boite, demandeur, mainten
       <ol className="dm-messages" data-source="gmail">
         {filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i) => x.genre === 'origine'
           ? <Origine key={i} e={x} rang={i + 1} />
-          : <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} />)}
+          : <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} dossierId={dossierId} />)}
       </ol>
       {l.valeur.nonLus > 0 && <p className="caption secondaire marge-nulle">{DEMANDE.conversationsNonLues(l.valeur.nonLus)}</p>}
     </>
@@ -520,7 +525,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null }:
             <h2 id="titre-conversation" className="display-sm">{DEMANDE.conversation}</h2>
             {x.lecture === null ? <MessagesSansCorps chronologie={chronologie} /> : (
               <Suspense fallback={<ConversationAttente />}>
-                <ConversationLue lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} />
+                <ConversationLue lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} dossierId={d.id} />
               </Suspense>
             )}
           </section>
