@@ -32,7 +32,7 @@ import type { Indisponible, Lecture } from './lecture-directe.ts';
 export const TEXTE_MAX = 5000;
 
 export type CodeRefusManuel =
-  | 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'arret_actif' | 'envoi_manuel_coupe' | 'configuration_absente' | 'dossier_inconnu'
+  | 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'variable_restante' | 'arret_actif' | 'envoi_manuel_coupe' | 'configuration_absente' | 'dossier_inconnu'
   | 'fil_hors_dossier' | 'dossier_sans_demandeur' | 'deja_en_attente' | 'gmail_indisponible' | 'fil_refuse' | 'brouillon_non_cree' | 'ligne_changee'
   | 'ligne_inconnue' | 'plus_annulable' | 'reponse_automatique_en_attente' | 'envoi_manuel_incertain' | 'reponse_en_cours_autre_fil'
   | 'reponse_deja_partie_autre_fil' | 'brouillon_equipe_autre_fil';
@@ -48,13 +48,16 @@ const refus = (code: CodeRefusManuel, detail: string | null = null): Refus => ({
 // au plus, aucun caractère de contrôle (hors saut de ligne et tabulation) ni de format (hors ZWJ et ZWNJ, des émojis composés) : le décodeur de Gmail
 // (connectors/gmail.ts, retirerInvisibles) retire les autres à la relecture, l'empreinte ne tiendrait plus ; il garde ZWJ, ZWNJ, les usages privés et
 // les non attribués.
-export function validerTexte(brut: string): { ok: true; texte: string } | { ok: false; code: 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' } {
+// Lot « Répondre » : une variable non remplie (« {prenom} », « {numero_commande} »…) bloque l'envoi, jamais une accolade partie chez la cliente.
+export const VARIABLE_RESTANTE = /\{[a-z_]+\}/;
+export function validerTexte(brut: string): { ok: true; texte: string } | { ok: false; code: 'texte_vide' | 'texte_trop_long' | 'texte_caracteres' | 'variable_restante' } {
   const unifie = brut.replace(/\r\n?/g, '\n');
   if (/(?![\n\t])\p{Cc}|\p{Cs}|(?![\u200C\u200D])\p{Cf}/u.test(unifie)) return { ok: false, code: 'texte_caracteres' };
   const texte = normaliserTexte(unifie);
   // Lot L15 : le champ est prérempli avec la formule de fin ; un clic sans rien écrire n'envoie pas la formule seule.
   if (texte === '' || texte === normaliserTexte(SIGNATURE_EQUIPE)) return { ok: false, code: 'texte_vide' };
   if ([...texte].length > TEXTE_MAX) return { ok: false, code: 'texte_trop_long' };
+  if (VARIABLE_RESTANTE.test(texte)) return { ok: false, code: 'variable_restante' };
   return { ok: true, texte };
 }
 

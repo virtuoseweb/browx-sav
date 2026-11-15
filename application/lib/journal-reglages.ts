@@ -35,7 +35,7 @@ export const LIBELLES_AGENT: Record<string, string> = {
 // Lot U7 : enquête par dossier (lot IA-2, interrupteur `enquete_active`), réglée par l'administration seule.
 export const LIBELLE_ENQUETE = 'Enquête par dossier (agent IA)';
 // Lot IA-5 : proposition de réponse en ombre (interrupteur `proposition_active`), réglée par l'administration seule.
-export const LIBELLE_PROPOSITION = 'Proposition de réponse (essai invisible)';
+export const LIBELLE_PROPOSITION = 'Proposition de réponse (mesure et bouton de l’équipe)';
 // Sous-catégorie de « Autre » (interrupteur `sous_categorie_active`), réglée par l'administration seule.
 export const LIBELLE_SOUS_CATEGORIE = 'Détail des messages « Autre » (agent IA)';
 export const MODELES_AGENT: Record<string, string> = { 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' };

@@ -60,6 +60,24 @@
 }
 .dm-attente p { margin: 0; }
 
+/* Réponses types, proposition, enregistrement (lot « Répondre ») : une carte au-dessus du champ ; sur téléphone, colonne unique et cibles de 44 px. */
+.dm-outils { display: grid; gap: var(--e-3); padding: var(--e-4); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); }
+.dm-outils-ligne { align-items: end; }
+.dm-choix { flex: 1 1 240px; min-width: 0; }
+.dm-statut { display: grid; gap: var(--e-2); }
+.dm-statut:empty { display: none; }
+.dm-badge { display: inline-block; padding: 0 var(--e-2); border-radius: var(--r-sm); background: var(--link-soft); color: var(--link-deep); font-size: 12px; line-height: 20px; }
+.dm-enregistrer, .dm-apercu { display: grid; gap: var(--e-2); }
+.dm-apercu { padding: var(--e-3); border-radius: var(--r-sm); background: var(--canvas-soft); box-shadow: var(--o-1); }
+.dm-apercu .bouton { justify-self: start; }
+.dm-rendu { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 14px; line-height: 20px; color: var(--ink); }
+.dm-refus-liste { margin: 0; padding-left: var(--e-4); color: var(--error-deep); }
+@media (max-width: 600px) {
+  .dm-outils { padding: var(--e-3); }
+  .dm-outils .bouton, .dm-outils .champ { min-height: 44px; }
+  .dm-apercu .bouton { justify-self: stretch; }
+}
+
 /* Colonne de droite : un fait par ligne, sa source en légende ; un fait qui alerte en orange foncé. */
 .dm-panneau { display: grid; gap: var(--e-4); }
 .dm-faits { list-style: none; margin: 0; padding: 0; display: grid; }

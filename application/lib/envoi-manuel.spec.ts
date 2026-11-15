@@ -127,6 +127,22 @@ describe('validerTexte', () => {
   });
 });
 
+describe('lot « Répondre » : une variable non remplie ne part jamais', () => {
+  it('validerTexte refuse « {prenom} », « {numero_commande} » restés dans le texte, mais pas une accolade sans nom de variable', () => {
+    assert.deepEqual(validerTexte('Bonjour {prenom},\nMerci.'), { ok: false, code: 'variable_restante' });
+    assert.deepEqual(validerTexte('Votre commande {numero_commande}.'), { ok: false, code: 'variable_restante' });
+    assert.equal(validerTexte('Bonjour Camille, {on verra} (A-1).').ok, true);
+  });
+  it('chemin réel (fetch simulé) : le texte à variable est refusé avant tout appel Gmail et toute écriture', async () => {
+    simule(routesOk);
+    const d = depot();
+    const issue = await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), { ...q, texte: 'Bonjour {prenom},\nVotre colis est en route.' });
+    assert.deepEqual(issue, { issue: 'refus', code: 'variable_restante', detail: null });
+    assert.equal(d.lignes.length, 0);
+    assert.equal(appels.length, 0);
+  });
+});
+
 describe('preparerEnvoiManuel : ordre C16 et refus', () => {
   it('chemin réel (fetch simulé) : intention, drafts.create (To = la boîte, marqueur), puis planifie ; jamais d\'envoi ni le texte en base', async () => {
     simule(routesOk);

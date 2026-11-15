@@ -11,8 +11,13 @@ import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import 'server-only';
 import { BoutonAction, ChampReponse, CiteRepliee, Notification, OrigineFil, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { ReponsesTypes } from '../../../../components/reponses-types.tsx';
+import { base } from '../../../../lib/base.ts';
+import { choixReponses } from '../../../../lib/dossier-reponses.ts';
 import { filAvecOrigine } from '../../../../lib/fil-citations.ts';
 import type { ElementFil } from '../../../../lib/fil-citations.ts';
+import { etatProposition } from '../../../../lib/proposer-reponse.ts';
+import { valeursDeLaDemande } from '../../../../lib/reponses-equipe.ts';
 import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
 import { Marqueur, SourceIndisponible } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
@@ -258,6 +263,25 @@ async function VuLe({ lecture, boite, demandeur }: { lecture: DonneesDemande['le
   return derniere === null ? null : <input type="hidden" name="vu" value={derniere.date} />;
 }
 
+// Réponses types, proposition et enregistrement (lot « Répondre ») : les valeurs de la demande viennent des lectures déjà lancées par la page (Gmail,
+// Shopify, Futurlog gardé), attendues ici sous Suspense ; une lecture en échec laisse la valeur vide, donc visible et bloquante, jamais inventée.
+async function ReponsesTypesLues({ x }: { x: DonneesDemande }) {
+  const { db } = base();
+  const [lecture, shopify, choix, proposition] = await Promise.all([
+    x.lecture === null ? null : x.lecture.catch(() => null),
+    x.shopify === null ? null : x.shopify.catch(() => null),
+    choixReponses(db).catch(() => []),
+    etatProposition(db, x.maintenant),
+  ]);
+  const derniere = lecture?.etat === 'ok' ? dernierDeLaCliente(lecture.valeur, x.boite, x.d.client) : null;
+  const valeurs = valeursDeLaDemande({
+    nomShopify: shopify?.etat === 'ok' ? (shopify.valeur.client?.nom ?? null) : null,
+    nomGmail: derniere?.de ?? null, emailGmail: derniere?.adresse ?? null, commandes: x.verifiees.numeros,
+    suivis: x.verifiees.futurlog.flatMap((l) => l.expeditions.flatMap((e) => e.colis.map((c) => c.numeroSuivi))),
+  });
+  return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={valeurs} proposition={proposition} />;
+}
+
 function Repondre({ x }: { x: DonneesDemande }) {
   const { d, fils, reglages, jeton, bloques, autresFils, chronologie, maintenant } = x;
   if (fils.length === 0) return null;
@@ -296,6 +320,7 @@ function Repondre({ x }: { x: DonneesDemande }) {
       ))}
       {/* Emplacement réservé à la réponse proposée (lot IA-5) : vide tant qu'il n'y a pas de proposition, et rien n'est annoncé. */}
       <div data-emplacement="proposition" hidden />
+      {fils.length > 0 && <Suspense fallback={null}><ReponsesTypesLues x={x} /></Suspense>}
       <form action={repondre} className="formulaire dm-formulaire" data-envoi-manuel={ouvert ? 'actif' : 'coupe'}>
         <input type="hidden" name="dossier" value={d.id} />
         <Suspense fallback={null}><VuLe lecture={x.lecture} boite={x.boite} demandeur={d.client} /></Suspense>

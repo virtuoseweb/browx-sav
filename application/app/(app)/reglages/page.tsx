@@ -450,11 +450,11 @@ function AgentTechnique({ r, role, usage }: { r: Record<string, ReglageAffiche>;
       <div className="carte" data-reglage={CLE_PROPOSITION}>
         <Titre cle={CLE_PROPOSITION} />
         <Valeur r={r[CLE_PROPOSITION]!} rendu={ouiNon('etat-envoi', 'etat-ombre', 'ouverte', 'coupée')} />
-        <p className="secondaire marge-nulle">Après l&apos;enquête, une proposition de réponse est rédigée pour mesure seulement (lot IA-5) : jamais affichée ni envoyée ; coupée par défaut, aucun appel tant qu&apos;elle l&apos;est.</p>
+        <p className="secondaire marge-nulle">Ouverte, cette proposition sert à deux choses : le passage rédige une proposition pour mesure après l&apos;enquête (jamais envoyée), et le bouton « Proposer une réponse » devient utilisable par l&apos;équipe dans Répondre (le texte ne part qu&apos;au clic sur Envoyer). On ne peut pas ouvrir l&apos;une sans l&apos;autre : à ouvrir avec l&apos;accord de Brow.X. Coupée par défaut : aucun appel, bouton grisé.</p>
         {r[CLE_PROPOSITION]!.effective !== 'non' && <Bascule cle={CLE_PROPOSITION} valeur="non" bouton="Couper la proposition" arret reserve role={role} effet="le passage ne rédige plus aucune proposition" />}
         {r[CLE_PROPOSITION]!.effective !== 'oui' && (
           <Bascule cle={CLE_PROPOSITION} valeur="oui" bouton="Ouvrir la proposition" arret={false} reserve role={role}
-            effet="le passage rédige en ombre une proposition pour les dossiers enquêtés et appelle Claude avec la clé du projet" />
+            effet="le passage rédige une proposition pour mesure et le bouton « Proposer une réponse » devient utilisable par l'équipe (appels à Claude avec la clé du projet)" />
         )}
       </div>
       <div className="carte" data-reglage={CLE_SOUS_CATEGORIE}>

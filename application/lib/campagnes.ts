@@ -70,7 +70,7 @@ export function apercuDe(lus: LigneApercu[]): Apercu {
 
 export type CodeRefusCampagne =
   | 'reserve_admin' | 'confirmation_requise' | 'type_inconnu' | 'arret_actif' | 'envoi_manuel_coupe' | 'texte_vide' | 'texte_trop_long'
-  | 'texte_caracteres' | 'aucune_cible' | 'plus_de_50_cibles' | 'selection_trop_large' | 'selection_changee' | 'auteur_invalide'
+  | 'texte_caracteres' | 'variable_restante' | 'aucune_cible' | 'plus_de_50_cibles' | 'selection_trop_large' | 'selection_changee' | 'auteur_invalide'
   | 'campagne_inconnue' | 'campagne_terminee' | 'interrompue' | 'texte_different' | 'cible_inconnue' | 'cible_deja_traitee' | 'cibles_restantes'
   | `critere_${string}`;
 

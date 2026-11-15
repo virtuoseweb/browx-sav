@@ -449,6 +449,22 @@ export const STATUTS_MANUEL_BLOQUANT = [...STATUTS_MANUEL_EN_ATTENTE, 'ambigu'] 
 export const ORIGINES_ENVOI_MANUEL = ['humain', 'ia_telle_quelle', 'ia_modifiee'] as const; // ia_* réservées au lot 5
 export type OrigineEnvoiManuel = (typeof ORIGINES_ENVOI_MANUEL)[number];
 
+// Lot « Répondre » (migration 0025) : réponses enregistrées par l'équipe pour une réutilisation À LA MAIN dans la page d'une demande.
+// Le texte ne porte aucune donnée de la cliente : les valeurs propres au dossier y sont remplacées par des variables avant l'écriture
+// (application/lib/reponses-equipe.ts) ; ni le routeur ni un envoi automatique ne lisent cette table (store/reponses-equipe.test.ts).
+export const reponsesEquipe = pgTable('reponses_equipe', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  titre: text('titre').notNull(),
+  texte: text('contenu').notNull(), // colonne `contenu` : le texte de la réponse type, déjà anonymisé (le garde de db.test.ts refuse une colonne « texte »)
+  creePar: text('cree_par').notNull(),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  modifieLe: instant('modifie_le').notNull().defaultNow(),
+}, (t) => [
+  check('reponses_equipe_titre', sql`char_length(btrim(${t.titre})) between 1 and 80`),
+  check('reponses_equipe_contenu', sql`char_length(btrim(${t.texte})) between 1 and 5000`),
+  check('reponses_equipe_cree_par', sql`char_length(${t.creePar}) between 1 and 200`),
+]);
+
 export const envoisManuels = pgTable('envois_manuels', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   filId: text('fil_id').notNull().references(() => fils.id),

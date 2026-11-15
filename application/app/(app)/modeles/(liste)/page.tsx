@@ -11,11 +11,15 @@ import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
 import type { EtatSujet, PhraseEtat } from '../../../../lib/etat-service.ts';
-import { CODES_EQUIPE, NOM_MODELE } from '../../../../lib/modeles.ts';
+import { CODES_EQUIPE, NOM_MODELE, segmentsDe } from '../../../../lib/modeles.ts';
 import { auth } from '../../../../auth.ts';
 import { lireEtatService, quiPourEquipe } from '../../reglages/etat-lu.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { ETAT_SUJET_EQUIPE, FLUX_EQUIPE, NAVIGATION, REPONSES_TYPES } from '../../../../lib/vocabulaire-equipe.ts';
+import { REPONDRE, REPONSES_EQUIPE, libelleVariable } from '../../../../lib/vocabulaire-repondre.ts';
+import { listerReponses } from '../../../../../store/reponses-equipe.ts';
+import type { ReponseEquipe } from '../../../../../store/reponses-equipe.ts';
+import { renommer, supprimer } from '../commandes-reponses-equipe.ts';
 import { estCodeTicket } from '../../../../../core/modeles.ts';
 import { FLUX_DU_CODE } from '../../../../../store/db.ts';
 import { modelesEffectifs } from '../../../../../store/modeles.ts';
@@ -67,9 +71,61 @@ function ListeEquipe({ modeles, p, courante }: { modeles: ModeleEffectif[]; p: P
   );
 }
 
-export default async function Page() {
+const RETOUR_REPONSE: Record<string, string> = {
+  renommee: REPONSES_EQUIPE.renommee, supprimee: REPONSES_EQUIPE.supprimee, introuvable: REPONSES_EQUIPE.introuvable, titre: REPONDRE.titreInvalide,
+};
+
+// Réponses enregistrées par l'équipe (lot « Répondre ») : usage manuel, dans « Répondre » sur une demande ; ici, renommer et supprimer.
+function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquipe[]; courante: string; retour: string | null }) {
+  return (
+    <section className="rt-groupe rt-equipe" aria-labelledby="titre-reponses-equipe" data-reponses-equipe>
+      <div className="rt-groupe-tete">
+        <h2 className="display-sm" id="titre-reponses-equipe">{REPONSES_EQUIPE.titre}</h2>
+      </div>
+      <p className="secondaire marge-nulle">{REPONSES_EQUIPE.intro}</p>
+      {retour !== null && Object.hasOwn(RETOUR_REPONSE, retour) && (
+        <p className={`rg-message marge-nulle ${retour === 'renommee' || retour === 'supprimee' ? 'etat-envoi' : 'etat-attention'}`} role="status">{RETOUR_REPONSE[retour]}</p>
+      )}
+      {reponses.length === 0 ? <p className="secondaire marge-nulle" data-vide>{REPONSES_EQUIPE.vide}</p> : (
+        <ul className="rt-liste">
+          {reponses.map((r) => (
+            <li key={r.id} className="rt-equipe-ligne" data-reponse-equipe={r.id}>
+              <div className="rt-equipe-tete">
+                <span className="rt-nom">{r.titre}</span>
+                <span className="caption secondaire">{REPONSES_EQUIPE.par(quiPourEquipe(r.creePar, courante), jour.format(r.creeLe))}</span>
+              </div>
+              <pre className="rt-equipe-texte">{segmentsDe(r.texte).map((x, i) => ('variable' in x ? <span key={i} className="rt-variable">{libelleVariable(x.variable)}</span> : x.texte))}</pre>
+              <div className="rt-equipe-actions">
+                <form action={renommer} className="form-ligne">
+                  <input type="hidden" name="id" value={r.id} />
+                  <label className="champ-etiquete rt-equipe-nom">
+                    <span className="caption secondaire">{REPONSES_EQUIPE.nouveauNom}</span>
+                    <input name="titre" className="champ" type="text" maxLength={80} required defaultValue={r.titre} autoComplete="off" />
+                  </label>
+                  <button type="submit" className="bouton bouton-secondaire">{REPONSES_EQUIPE.renommer}</button>
+                </form>
+                <form action={supprimer} className="form-ligne">
+                  <input type="hidden" name="id" value={r.id} />
+                  <label className="rg-case">
+                    <input type="checkbox" name="confirme" value="oui" required />
+                    <span>{REPONSES_EQUIPE.confirmerSuppression}</span>
+                  </label>
+                  <button type="submit" className="bouton bouton-secondaire">{REPONSES_EQUIPE.supprimer}</button>
+                </form>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { db } = base();
-  const [role, session, p, modeles] = await Promise.all([roleCourant(), auth(), lireEtatService(), modelesEffectifs(db, DOSSIER_MODELES_APP)]);
+  const [role, session, p, modeles, reponses, recherche] = await Promise.all([
+    roleCourant(), auth(), lireEtatService(), modelesEffectifs(db, DOSSIER_MODELES_APP), listerReponses(db).catch(() => []), searchParams,
+  ]);
   // Pause ou illisible : la phrase du service, une fois ; tout en observation : « J'observe », rien ne part seul.
   const etatDit = p.cas !== 'marche' ? p.longue[0] : p.sujets.every((x) => x.etat === 'observe') ? REPONSES_TYPES.introObserve : null;
   return (
@@ -78,6 +134,7 @@ export default async function Page() {
         phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>} />
       {etatDit !== null && etatDit !== undefined && <p className={`rg-message rt-message rt-etat marge-nulle ${p.cas === 'marche' ? 'etat-ombre' : 'etat-echec'}`} data-cas={p.cas}>{etatDit}</p>}
       <ListeEquipe modeles={modeles} p={p} courante={session?.user?.email ?? ''} />
+      <ReponsesEquipe reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />
       {role === 'admin' && <DetailsTechniques modeles={modeles} />}
     </>
   );

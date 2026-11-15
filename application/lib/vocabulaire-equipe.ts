@@ -412,6 +412,7 @@ export const REFUS_MANUEL = {
   texte_vide: 'Écrivez un message avant d’envoyer.',
   texte_trop_long: 'Le message est trop long : 5 000 caractères au plus.',
   texte_caracteres: 'Un caractère invisible s’est glissé. Retapez le texte.',
+  variable_restante: 'Une information entre accolades n’est pas remplie. Complétez-la ou retirez-la avant d’envoyer.',
   arret_actif: EN_PAUSE,
   envoi_manuel_coupe: 'Vos envois ne sont pas encore ouverts. Préparez le texte, Simon les ouvrira.',
   configuration_absente: 'L’envoi n’est pas encore branché. Prévenez Simon.',

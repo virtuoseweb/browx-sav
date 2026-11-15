@@ -95,3 +95,14 @@
   .rt-actions .bouton { flex: 1 1 100%; min-height: 44px; }
   .rt-case { min-height: 44px; align-items: center; }
 }
+
+/* Réponses enregistrées par l'équipe (lot « Répondre ») : titre, auteur et date, texte, puis renommer et supprimer ; colonne unique sur téléphone. */
+.rt-equipe { max-width: 760px; margin-top: var(--e-6); }
+.rt-equipe-ligne { display: grid; gap: var(--e-2); padding: var(--e-3) var(--e-4); }
+.rt-equipe-tete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-1) var(--e-4); }
+.rt-equipe-texte { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 14px; line-height: 20px; color: var(--body); }
+.rt-equipe-actions { display: grid; gap: var(--e-3); }
+.rt-equipe-nom { flex: 1 1 240px; }
+@media (max-width: 600px) {
+  .rt-equipe-ligne .bouton, .rt-equipe-ligne .champ { min-height: 44px; }
+}

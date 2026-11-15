@@ -1,0 +1,75 @@
+// Textes du lot « Répondre » (réponses types, proposition de réponse, réponses enregistrées par l'équipe), pour l'équipe Brow.X (Myriam, Cindy) :
+// phrases courtes, aucun mot technique (docs/ux-equipe.md §4). Fichier propre au lot : lib/vocabulaire-equipe.ts n'est pas touché. Une garde du
+// spec (vocabulaire-repondre.spec.ts) passe tous ces textes au filtre de mots de l'équipe (lib/mots-equipe.ts).
+import type { RefusReponse, VariableReponse } from './reponses-equipe.ts';
+
+export const LIBELLE_VARIABLE: Record<VariableReponse, string> = {
+  prenom: 'prénom', nom: 'nom', numero_commande: 'n° de commande', email: 'e-mail', telephone: 'téléphone',
+  lien_suivi: 'lien de suivi', numero_suivi: 'n° de suivi', adresse: 'adresse',
+};
+export const libelleVariable = (nom: string): string => (Object.hasOwn(LIBELLE_VARIABLE, nom) ? LIBELLE_VARIABLE[nom as VariableReponse] : nom.replace(/_/g, ' '));
+
+export const REPONDRE = {
+  // Sélecteur
+  inserer: 'Réponses types',
+  choisir: 'Choisir une réponse type',
+  groupeBrowX: 'Réponses de Brow.X',
+  groupeEquipe: 'Réponses de l’équipe',
+  aCompleter: 'à compléter',
+  aideInserer: 'Le texte remplace celui du champ « Votre réponse ». Vous pouvez le modifier avant d’envoyer.',
+  insere: 'Réponse insérée. Relisez-la avant d’envoyer.',
+  restantes: (noms: readonly string[]) => `À compléter avant d’envoyer (entre accolades dans le texte) : ${noms.map(libelleVariable).join(', ')}.`,
+  // Proposition
+  proposer: 'Proposer une réponse',
+  proposerEnCours: 'Je prépare une proposition…',
+  proposee: 'Proposition insérée. Relisez-la et modifiez-la : elle ne part que si vous cliquez sur Envoyer.',
+  badgeProposee: 'Proposée, à relire',
+  coupee: 'La proposition de réponse n’est pas ouverte pour l’instant. Simon peut l’ouvrir dans les réglages.',
+  plafond: 'Le maximum de réponses proposées pour aujourd’hui est atteint. Réessayez demain.',
+  indisponible: 'Je n’ai pas pu préparer de proposition. Écrivez la réponse vous-même ou choisissez une réponse type.',
+  sansMessage: 'Je ne retrouve pas le dernier message de la cliente. Écrivez la réponse vous-même.',
+  refusee: 'Ma proposition n’a pas passé les contrôles : elle promettait ou citait ce que je ne peux pas confirmer. Écrivez la réponse vous-même.',
+  // Enregistrement
+  enregistrer: 'Enregistrer comme réponse type',
+  nomReponse: 'Nom de la réponse',
+  nomAide: 'Par exemple : « Colis bloqué chez le transporteur ». 80 caractères au plus.',
+  apercuTitre: 'Voici ce qui sera enregistré',
+  apercuAide: 'Les informations de cette cliente sont remplacées par des cases à compléter, pour une autre cliente.',
+  apercuBouton: 'Voir l’aperçu',
+  apercuEnCours: 'Je prépare l’aperçu…',
+  confirmer: 'Enregistrer cette réponse',
+  enregistrement: 'Enregistrement…',
+  annuler: 'Annuler',
+  enregistree: 'Réponse enregistrée. Elle est dans la liste « Réponses types », pour toute l’équipe.',
+  // Refus
+  refus: {
+    vide: 'Écrivez d’abord la réponse à enregistrer.',
+    trop_long: 'Le texte est trop long : 5 000 caractères au plus.',
+    email: 'Une adresse e-mail est encore écrite dans le texte. Retirez-la.',
+    telephone: 'Un numéro de téléphone est encore écrit dans le texte. Retirez-le.',
+    numero_commande: 'Un n° de commande est encore écrit dans le texte. Retirez-le.',
+    prenom: 'Un prénom est écrit après « Bonjour ». Remplacez-le par {prenom}.',
+    mots: 'Le texte contient un mot réservé à l’équipe. Reformulez-le.',
+    promesse: 'Le texte promet une date, un délai, un remboursement ou un geste. Retirez-le.',
+    accolades: 'Une information entre accolades n’est pas reconnue. Retirez-la.',
+  } satisfies Record<RefusReponse, string>,
+  titreInvalide: 'Donnez un nom à cette réponse : 80 caractères au plus.',
+  sessionPerdue: 'Reconnectez-vous.',
+  echec: 'Je n’ai pas pu enregistrer. Réessayez.',
+};
+
+// Page « Réponses types » : réponses enregistrées par l'équipe.
+export const REPONSES_EQUIPE = {
+  titre: 'Réponses enregistrées par l’équipe',
+  intro: 'Elles ne partent jamais seules : on les choisit dans « Répondre », sur une demande, puis on les relit.',
+  vide: 'Aucune réponse enregistrée pour l’instant. Sur une demande, écrivez une réponse puis cliquez sur « Enregistrer comme réponse type ».',
+  par: (qui: string, date: string) => `Enregistrée par ${qui}, le ${date}`,
+  renommer: 'Renommer',
+  nouveauNom: 'Nouveau nom',
+  valider: 'Valider',
+  supprimer: 'Supprimer',
+  confirmerSuppression: 'Je confirme la suppression de cette réponse.',
+  renommee: 'Nom modifié.',
+  supprimee: 'Réponse supprimée.',
+  introuvable: 'Cette réponse n’existe plus. Rechargez la page.',
+};
