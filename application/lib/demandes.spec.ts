@@ -8,13 +8,13 @@ import { estSurPourEquipe, trouverMotsInterdits } from './mots-equipe.ts';
 import { DEMANDE, PHRASES, REFUS_INCONNU, REFUS_MAIN, REFUS_TRAITEMENT_EQUIPE, REPONSE_GMAIL } from './vocabulaire-equipe.ts';
 import {
   INTENTIONS_AUTRE, SUJETS_FILTRE, VUES, actionsDuService, causeRefusEnvoi, cleFiltre, cleSujet, etatEnMots, intentionRetenue, codeRefus, enBref, ilYa, jourIso, libelleSujet, libelleVue, lireSujet, lireVue,
-  ETATS_EN_ROUTE_DEMANDE, FRAICHEUR_JOURS_DEMANDE, SEUIL_IMMOBILE_DEMANDE, faitsVerifies, nomCourt, notificationDemande, quand, quandCourt, raisonLaissee, sujetAffiche, sujetDansTitre, texteRefus,
+  ETATS_EN_ROUTE_DEMANDE, FRAICHEUR_JOURS_DEMANDE, PREFIXE_ENLEVEMENT_DEMANDE, SEUIL_IMMOBILE_DEMANDE, SEUIL_SUIVI_INTERROMPU_DEMANDE, faitsVerifies, nomCourt, notificationDemande, quand, quandCourt, raisonLaissee, sujetAffiche, sujetDansTitre, texteRefus,
 } from './demandes.ts';
 import { MOTIF_FIL_SQL, groupeDemande, priseEnBase, requeteComptesDemandes, requeteDemandes, valeurFil, resoudreFil } from './demandes-base.ts';
 import { sujetDemandeEquipe } from './fiche-cliente.ts';
 import { ETATS_DEMANDE, GROUPES_DEMANDES, REPONSE_EQUIPE } from './vocabulaire-equipe.ts';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { ETATS_EN_ROUTE, FRAICHEUR_OBSERVATION_JOURS, SEUIL_IMMOBILE_JOURS } from './lecture-directe.ts';
+import { ETATS_EN_ROUTE, FRAICHEUR_OBSERVATION_JOURS, PREFIXE_ENLEVEMENT, SEUIL_IMMOBILE_JOURS, SEUIL_SUIVI_INTERROMPU_JOURS } from './lecture-directe.ts';
 
 // 13 nov. 2026, 15 h à Paris (14 h UTC).
 const MAINTENANT = new Date('2026-11-13T14:00:00Z');
@@ -216,6 +216,19 @@ describe('ce que j’ai vérifié (lot U4)', () => {
     assert.deepEqual([...ETATS_EN_ROUTE_DEMANDE], [...ETATS_EN_ROUTE]);
     assert.equal(FRAICHEUR_JOURS_DEMANDE, FRAICHEUR_OBSERVATION_JOURS);
     assert.equal(SEUIL_IMMOBILE_DEMANDE, SEUIL_IMMOBILE_JOURS);
+    assert.equal(SEUIL_SUIVI_INTERROMPU_DEMANDE, SEUIL_SUIVI_INTERROMPU_JOURS);
+    assert.equal(PREFIXE_ENLEVEMENT_DEMANDE, PREFIXE_ENLEVEMENT);
+  });
+  it('état 40 figé et enlèvement : « suivi interrompu » au-delà de 15 jours, rien pour ENL, 55 inchangé', () => {
+    const futurlog = (code: string, date: string) => [{ commande: '#15400', vuLe: MAINTENANT, expeditions: [{ etat: null, codeEtat: 40, colis: [{ transporteur: code, numeroSuivi: null, etat: null, codeEtat: 40, dateExpedition: date }] }] }];
+    const faits = (etat: number, code: string, date: string) => faitsVerifies({ ...base, shopify: null, futurlog: futurlog(code, date), observations: [{ commande: '#15400', etat, etatDepuis: new Date('2026-09-01T10:00:00Z'), derniereVue: MAINTENANT }] }, MAINTENANT)[0]!.faits.map((f) => f.texte);
+    // 13 nov : le 29 oct = 15 jours (immobile), le 28 oct = 16 jours (interrompu).
+    assert.ok(faits(40, 'COLISPRIVE', '2026-10-29').includes('Pas de mouvement depuis 15 jours'));
+    assert.ok(faits(40, 'COLISPRIVE', '2026-10-28').some((t) => t.startsWith('Suivi interrompu chez Futurlog')));
+    assert.ok(!faits(40, 'COLISPRIVE', '2026-10-28').some((t) => t.startsWith('Pas de mouvement')));
+    assert.ok(faits(55, 'COLISPRIVE', '2026-10-28').some((t) => t.startsWith('Pas de mouvement depuis')));
+    assert.ok(!faits(40, 'ENL_COL', '2026-10-01').some((t) => /mouvement|interrompu/.test(t)));
+    for (const t of faits(40, 'COLISPRIVE', '2026-10-28')) assert.ok(estSurPourEquipe(t), t);
   });
   it('commande expédiée, remise au transporteur, immobile, réclamation, Futurlog vu : chaque fait a sa source', () => {
     const [c] = faitsVerifies({

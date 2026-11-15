@@ -24,7 +24,7 @@ import { LienCommande } from './crm.tsx';
 import { ExtraitCliente } from './extrait-cliente.tsx';
 import { traiter } from '../app/(app)/exceptions/commandes-exceptions.ts';
 import {
-  DEUX_POINTS, autresColis, dateDuJour, depuisQuand, extraitDeLaCliente, nomReel, phraseColis, phraseJournee, phraseRepondueSeule, phraseSansDossier,
+  DEUX_POINTS, autresColis, dateDuJour, depuisQuand, extraitDeLaCliente, nomReel, phraseColis, phraseEnlevements, phraseJournee, phraseRepondueSeule, phraseSansDossier, phraseSuiviInterrompu,
   reponduDansGmail, salutation, ventesAffichees,
 } from '../lib/aujourdhui.ts';
 import type { MessageLu } from '../lib/aujourdhui.ts';
@@ -338,30 +338,54 @@ async function Colis({ role }: { role: Role }) {
   if (l.etat !== 'ok') return <li className="aj-repere aj-repere-indisponible"><SourceIndisponible source="Le suivi des colis" lecture={l} role={role} /></li>;
   const c = l.valeur;
   const phrase = phraseColis(c);
-  if (phrase === null) return null;
+  const interrompu = phraseSuiviInterrompu(c.suiviInterrompu);
+  if (phrase === null && interrompu === null) return null;
+  const enlevements = phrase === null ? null : phraseEnlevements(c.enlevements);
   const autre = autresColis(c.nombre, c.commandes.length);
+  const autreInterrompu = autresColis(c.suiviInterrompu.nombre, c.suiviInterrompu.commandes.length);
   return (
-    // id `colis` : cible de « Voir les colis » et « Voir les N » dans les réponses de l'agent (lib/agent-sav.ts, lot P1).
-    <li id="colis" className="aj-repere" data-repere="colis" data-immobiles={c.nombre}>
-      <p className="aj-repere-texte">
-        <span>{phrase}</span>
-        {c.derniereObservation !== null && (
-          <span className="aj-repere-detail">{AUJOURDHUI.colisVerifie(depuisQuand(c.derniereObservation, maintenant))}</span>
-        )}
-      </p>
-      {c.commandes.length > 0 && (
-        // Pas encore de page « colis immobiles » : les n° de commande, chacun vers sa fiche.
-        <details className="aj-colis">
-          <summary className="aj-repere-lien">{AUJOURDHUI.lesVoir}</summary>
-          <ul className="aj-colis-liste">
-            {c.commandes.map((n) => (
-              <li key={n}><LienCommande numero={n} className="code" /></li>
-            ))}
-            {autre !== null && <li className="aj-colis-autres">{autre}</li>}
-          </ul>
-        </details>
+    <>
+      {phrase !== null && (
+        // id `colis` : cible de « Voir les colis » et « Voir les N » dans les réponses de l'agent (lib/agent-sav.ts, lot P1).
+        <li id="colis" className="aj-repere" data-repere="colis" data-immobiles={c.nombre}>
+          <p className="aj-repere-texte">
+            <span>{phrase}</span>
+            {c.derniereObservation !== null && (
+              <span className="aj-repere-detail">{AUJOURDHUI.colisVerifie(depuisQuand(c.derniereObservation, maintenant))}</span>
+            )}
+            {enlevements !== null && <span className="aj-repere-detail" data-enlevements={c.enlevements}>{enlevements}</span>}
+          </p>
+          {c.commandes.length > 0 && (
+            // Pas encore de page « colis immobiles » : les n° de commande, chacun vers sa fiche.
+            <details className="aj-colis">
+              <summary className="aj-repere-lien">{AUJOURDHUI.lesVoir}</summary>
+              <ul className="aj-colis-liste">
+                {c.commandes.map((n) => (
+                  <li key={n}><LienCommande numero={n} className="code" /></li>
+                ))}
+                {autre !== null && <li className="aj-colis-autres">{autre}</li>}
+              </ul>
+            </details>
+          )}
+        </li>
       )}
-    </li>
+      {interrompu !== null && (
+        // Groupe à part : l'état 40 figé n'est pas un colis « immobile » (Futurlog n'a plus mis l'état à jour). Repère `#colis` pris par l'autre ligne
+        // quand elle existe, sinon par celle-ci, pour que « Voir les colis » arrive toujours quelque part.
+        <li id={phrase === null ? 'colis' : undefined} className="aj-repere" data-repere="colis-interrompus" data-interrompus={c.suiviInterrompu.nombre}>
+          <p className="aj-repere-texte"><span>{interrompu}</span></p>
+          <details className="aj-colis">
+            <summary className="aj-repere-lien">{AUJOURDHUI.lesVoir}</summary>
+            <ul className="aj-colis-liste">
+              {c.suiviInterrompu.commandes.map((n) => (
+                <li key={n}><LienCommande numero={n} className="code" /></li>
+              ))}
+              {autreInterrompu !== null && <li className="aj-colis-autres">{autreInterrompu}</li>}
+            </ul>
+          </details>
+        </li>
+      )}
+    </>
   );
 }
 

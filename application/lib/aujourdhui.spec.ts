@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  DEUX_POINTS, autresColis, comparaisonVentes, dateDuJour, depuisQuand, extraitDeLaCliente, montant, nettoyerExtrait, nomReel, phraseColis, phraseJournee,
-  phraseRepondueSeule, phraseSansDossier, prenomDe, reponduDansGmail, salutation, sujetDe, ventesAffichees,
+  DEUX_POINTS, autresColis, comparaisonVentes, dateDuJour, depuisQuand, extraitDeLaCliente, montant, nettoyerExtrait, nomReel, phraseColis, phraseEnlevements, phraseJournee,
+  phraseRepondueSeule, phraseSansDossier, phraseSuiviInterrompu, prenomDe, reponduDansGmail, salutation, sujetDe, ventesAffichees,
 } from './aujourdhui.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import { AUJOURDHUI, NOM_INDISPONIBLE, PHRASES, SUJETS, SUJET_QUESTION_AVANT_ACHAT } from './vocabulaire-equipe.ts';
@@ -185,6 +185,14 @@ describe('ventes et colis', () => {
     assert.equal(phraseColis({ nombre: 1, enRoute: 7, seuilJours: 5, partiel: false }), '1 colis n’a pas bougé depuis 5\u00a0jours ou plus');
     assert.equal(phraseColis({ nombre: 9, enRoute: 9, seuilJours: 5, partiel: true }), 'Au moins 9 colis n’ont pas bougé depuis 5\u00a0jours ou plus');
   });
+  it('suivi interrompu et enlèvements : phrase du groupe à part, mention discrète, rien à zéro', () => {
+    assert.equal(phraseSuiviInterrompu({ nombre: 0, seuilJours: 15 }), null);
+    assert.equal(phraseSuiviInterrompu({ nombre: 18, seuilJours: 15 }), 'Suivi interrompu chez Futurlog\u00a0: 18 colis expédiés il y a plus de 15\u00a0jours sans nouvelle étape');
+    assert.equal(phraseSuiviInterrompu({ nombre: 1, seuilJours: 15 }), 'Suivi interrompu chez Futurlog\u00a0: 1 colis expédié il y a plus de 15\u00a0jours sans nouvelle étape');
+    assert.equal(phraseEnlevements(0), null);
+    assert.equal(phraseEnlevements(3), '3 enlèvements à l’entrepôt écartés (sans suivi)');
+    assert.equal(phraseEnlevements(1), '1 enlèvement à l’entrepôt écarté (sans suivi)');
+  });
   it('« Les voir » : la liste dit qu’elle s’arrête quand la phrase en annonce davantage', () => {
     assert.equal(autresColis(4, 4), null);
     assert.equal(autresColis(25, 20), 'et 5 autres');
@@ -196,7 +204,7 @@ describe('mots et typographie de l’équipe', () => {
   const phrases = () => [
     phraseJournee({ lus: 14, ignores: 2 }), phraseJournee({ lus: 5, ignores: 0 }), AUJOURDHUI.aucunEmail,
     phraseRepondueSeule(9), phraseRepondueSeule(0), phraseColis({ nombre: 4, enRoute: 7, seuilJours: 5, partiel: false }),
-    phraseColis({ nombre: 0, enRoute: 7, seuilJours: 5, partiel: false }), AUJOURDHUI.colisVerifie(depuisQuand(new Date(0), new Date())),
+    phraseColis({ nombre: 0, enRoute: 7, seuilJours: 5, partiel: false }), phraseSuiviInterrompu({ nombre: 18, seuilJours: 15 }), phraseEnlevements(3), AUJOURDHUI.colisVerifie(depuisQuand(new Date(0), new Date())),
     comparaisonVentes({ commandes: 1, total: 3, panier: 1 }), AUJOURDHUI.voirToutes(12), AUJOURDHUI.aCliente('Camille Exemple'),
     AUJOURDHUI.aCliente(null), AUJOURDHUI.pourCliente(null), AUJOURDHUI.reponduDansGmail, autresColis(25, 20), phraseSansDossier(2), phraseSansDossier(1, true),
     salutation('Cindy'), depuisQuand(new Date(0), new Date()), depuisQuand(new Date(Date.now() - 3 * 3_600_000), new Date()),

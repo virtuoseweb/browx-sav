@@ -327,15 +327,18 @@ export function outilsBoutique(c: ContexteBoutique): Outil[] {
   return [
     {
       code: 'colis_immobiles',
-      description: 'Colis en chemin qui n’ont pas bougé depuis 5 jours ou plus : nombre, n° de commande des plus anciens, fraîcheur de la mesure.',
+      description: 'Colis en chemin qui n’ont pas bougé depuis 5 jours ou plus : nombre, n° de commande des plus anciens, fraîcheur de la mesure. Les enlèvements à l’entrepôt (sans suivi) sont écartés et comptés à part ; les colis expédiés il y a plus de 15 jours sans nouvelle étape forment un groupe « suivi interrompu chez Futurlog », hors du nombre des immobiles.',
       async lire(ms) {
         const r = await lireColisImmobiles(c.db, c.maintenant, o(ms));
         if (r.etat !== 'ok') return luIndisponible('futurlog', 'La base');
         const v = r.valeur;
         return {
           source: 'futurlog', luLe: v.derniereObservation,
-          donnees: { nombre: v.nombre, seuil_jours: v.seuilJours, en_route: v.enRoute, jours_max: v.joursMax, commandes: v.commandes, partiel: v.partiel },
-          lignes: v.commandes.map((n) => `Commande ${n}`), total: v.nombre,
+          donnees: { nombre: v.nombre, seuil_jours: v.seuilJours, en_route: v.enRoute, jours_max: v.joursMax, commandes: v.commandes, partiel: v.partiel,
+            enlevements_ecartes: v.enlevements,
+            suivi_interrompu: { nombre: v.suiviInterrompu.nombre, seuil_jours: v.suiviInterrompu.seuilJours, jours_max: v.suiviInterrompu.joursMax, commandes: v.suiviInterrompu.commandes },
+          },
+          lignes: [...v.commandes.map((n) => `Commande ${n}`), ...v.suiviInterrompu.commandes.map((n) => `Commande ${n} (suivi interrompu)`)], total: v.nombre,
         };
       },
     },
