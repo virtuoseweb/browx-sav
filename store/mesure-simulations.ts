@@ -1,7 +1,8 @@
 // Mesure de la mise en service à partir des simulations, des décisions réelles et des avis de l'équipe (store/revue-simulations.ts, lireLignesMesure) :
 // module pur, sans base ni réseau, lu par la page « Mise en service » de l'application et par scripts/juge-concordance.ts (rapport complet).
 //  - Mise en service : par flux et par type de réponse, décisions vues, part jugée juste, liste « À corriger » avec liens, seuils (100 par flux, 300
-//    pour une écriture externe), borne 3/n ; les versions du routeur ne se mélangent jamais (le tableau porte sur la version courante).
+//    pour une écriture externe), borne 3/n ; les versions du routeur ne se mélangent jamais (le tableau porte sur la version courante de CHAQUE genre :
+//    l'ombre hache les modèles seuls, la chaîne les modèles et les modes, leurs versions ne sont jamais égales).
 //  - Écarts : ce que l'équipe a fait (juge aveugle) contre ce que le service aurait fait, par flux, type de réponse et règle, taux de concordance et
 //    de justesse, écarts fréquents, évolution par version.
 // Codes et identifiants seulement : jamais un texte de cliente ni la note d'un avis dans l'export.
@@ -19,7 +20,8 @@ export const GROUPES_ATTENDUS: readonly string[] = [...FLUX, GROUPE_ECRITURE_EXT
 export const ECARTS_FREQUENTS_MAX = 10;
 const TOUS = 'tous';
 
-const code = (v: string | null | undefined): string => (v == null ? '' : v.replace(/[^A-Za-z0-9_.:+ -]/g, '?').slice(0, 100));
+// Codes et règles du routeur (« §3.1 ligne C, F1 puis T2 », « §4 (point 4) ») : lettres, chiffres et ponctuation des règles ; tout autre caractère devient « ? ».
+const code = (v: string | null | undefined): string => (v == null ? '' : v.replace(/[^A-Za-z0-9_.:+ ,()§-]/g, '?').slice(0, 100));
 
 const codeGroupe = (g: string): string => (g === GROUPE_ECRITURE_EXTERNE ? g : code(g));
 
@@ -50,10 +52,20 @@ export function borne3n(jugees: number, aCorriger: number): number | null {
   return Math.min(1, 3 / jugees);
 }
 
-// Version courante du routeur : celle de la ligne la plus récente. Une autre version n'entre jamais dans son compte.
-export function versionCourante(lignes: readonly LigneMesureSimulation[]): string | null {
-  return lignes.reduce<LigneMesureSimulation | null>((a, l) => (a === null || l.le >= a.le ? l : a), null)?.version ?? null;
+export type GenreCible = LigneMesureSimulation['cible']['genre'];
+export interface VersionsCourantes { simulation: string | null; decision: string | null }
+// Version d'une ligne : celle de l'ombre pour une simulation ; pour une décision réelle, celle de sa chaîne (une relance `+fil:N` compte avec elle).
+export const versionDe = (l: Pick<LigneMesureSimulation, 'cible' | 'version'>): string => (l.cible.genre === 'decision' ? l.version.replace(/\+fil:\d+$/, '') : l.version);
+// Version courante de chaque genre : celle de sa ligne la plus récente. Une ligne d'un genre ne retire jamais l'autre du compte ; une autre version du
+// même genre n'entre jamais dans son compte.
+export function versionsCourantes(lignes: readonly LigneMesureSimulation[]): VersionsCourantes {
+  const derniere = (g: GenreCible): string | null => {
+    const l = lignes.filter((x) => x.cible.genre === g).reduce<LigneMesureSimulation | null>((a, x) => (a === null || x.le >= a.le ? x : a), null);
+    return l === null ? null : versionDe(l);
+  };
+  return { simulation: derniere('simulation'), decision: derniere('decision') };
 }
+export const estCourante = (l: LigneMesureSimulation, v: VersionsCourantes): boolean => versionDe(l) === v[l.cible.genre];
 
 export interface Comptes {
   vues: number;
@@ -95,17 +107,21 @@ export interface ACorriger {
   version: string;
   rang: number | null;
   attendus: string[]; // ce que les personnes ont dit qu'il aurait fallu faire, sans doublon
+  actions: string[]; // réclamations et relances Futurlog du service (F1 à F5) : le type seul masquerait une réclamation
+  processusEquipe: string | null; // ce que l'équipe a fait selon le juge (null : pas jugée)
+  ecart: Ecart | null;
+  notes: string[]; // phrases de l'équipe : page d'administration seulement, jamais dans l'export
 }
 export interface MiseEnService {
-  version: string | null;
-  autresVersions: { version: string; vues: number; jugees: number; justes: number; aCorriger: number }[];
+  versions: VersionsCourantes;
+  autresVersions: { genre: GenreCible; version: string; vues: number; jugees: number; justes: number; aCorriger: number }[];
   groupes: GroupeMesure[];
   aCorriger: ACorriger[];
 }
 
 export function miseEnService(lignes: readonly LigneMesureSimulation[]): MiseEnService {
-  const version = versionCourante(lignes);
-  const ici = lignes.filter((l) => l.version === version);
+  const versions = versionsCourantes(lignes);
+  const ici = lignes.filter((l) => estCourante(l, versions));
   const observes = [...new Set(ici.map(groupeDe))].filter((g) => !GROUPES_ATTENDUS.includes(g)).sort();
   const groupes: GroupeMesure[] = [...GROUPES_ATTENDUS, ...observes].map((groupe) => {
     const du = ici.filter((l) => groupeDe(l) === groupe);
@@ -117,12 +133,24 @@ export function miseEnService(lignes: readonly LigneMesureSimulation[]): MiseEnS
   const aCorriger: ACorriger[] = ici.filter((l) => verdictDeCible(l).verdict === 'a_corriger').map((l) => ({
     cible: l.cible, dossierId: l.dossierId, filId: l.filId, groupe: groupeDe(l), type: typeDeReponse(l), regle: l.regle, version: l.version, rang: l.rang,
     attendus: [...new Set(l.avis.filter((a) => a.verdict === 'a_corriger' && a.attendu !== null).map((a) => a.attendu!))].sort(),
+    actions: l.actions.filter((a) => /^F[1-5]$/.test(a)), processusEquipe: l.concordance?.processusEquipe ?? null, ecart: l.concordance?.ecart ?? null,
+    notes: l.avis.flatMap((a) => (a.verdict === 'a_corriger' && a.note !== null ? [a.note] : [])),
   })).sort((a, b) => (a.dossierId ?? 0) - (b.dossierId ?? 0) || (a.rang ?? 0) - (b.rang ?? 0));
-  const autres = [...new Set(lignes.map((l) => l.version).filter((v) => v !== version))].sort().map((v) => {
-    const c = comptes(lignes.filter((l) => l.version === v));
-    return { version: v, vues: c.vues, jugees: c.jugees, justes: c.justes, aCorriger: c.aCorriger };
+  const autres = parGenreEtVersion(lignes.filter((l) => !estCourante(l, versions))).map(({ genre, version, ls }) => {
+    const c = comptes(ls);
+    return { genre, version, vues: c.vues, jugees: c.jugees, justes: c.justes, aCorriger: c.aCorriger };
   });
-  return { version, autresVersions: autres, groupes, aCorriger };
+  return { versions, autresVersions: autres, groupes, aCorriger };
+}
+
+// Lignes groupées par genre puis par version (décisions d'abord, puis simulations ; versions triées).
+function parGenreEtVersion(lignes: readonly LigneMesureSimulation[]): { genre: GenreCible; version: string; ls: LigneMesureSimulation[] }[] {
+  const sortie: { genre: GenreCible; version: string; ls: LigneMesureSimulation[] }[] = [];
+  for (const genre of ['decision', 'simulation'] as const) {
+    const du = lignes.filter((l) => l.cible.genre === genre);
+    for (const version of [...new Set(du.map(versionDe))].sort()) sortie.push({ genre, version, ls: du.filter((l) => versionDe(l) === version) });
+  }
+  return sortie;
 }
 
 // --- Écarts avec ce que l'équipe a réellement fait ---
@@ -138,8 +166,10 @@ export interface MesureEcarts {
   justes: number;
   tauxJustesse: number | null; // justes / jugées par l'équipe
 }
-export interface EcartFrequent { ecart: Ecart; type: string; regle: string; n: number }
+export const CAS_PAR_ECART_MAX = 10;
+export interface EcartFrequent { ecart: Ecart; type: string; regle: string; n: number; cas: { cible: LigneMesureSimulation['cible']; dossierId: number | null }[] }
 export interface EvolutionVersion {
+  genre: GenreCible;
   version: string;
   vues: number;
   comparables: number;
@@ -176,21 +206,23 @@ function mesureEcarts(cle: string, ls: readonly LigneMesureSimulation[]): Mesure
 const ventiler = (ls: readonly LigneMesureSimulation[], cle: (l: LigneMesureSimulation) => string): MesureEcarts[] =>
   [...new Set(ls.map(cle))].sort().map((k) => mesureEcarts(k, ls.filter((l) => cle(l) === k)));
 
-// Toutes versions du routeur : `evolution` les sépare ; les autres tableaux portent sur la version demandée (la courante par défaut).
-export function comparaison(lignes: readonly LigneMesureSimulation[], version: string | null = versionCourante(lignes)): Comparaison {
-  const ici = lignes.filter((l) => l.version === version);
+// Toutes versions du routeur : `evolution` les sépare (par genre) ; les autres tableaux portent sur les versions courantes de chaque genre.
+export function comparaison(lignes: readonly LigneMesureSimulation[], versions: VersionsCourantes = versionsCourantes(lignes)): Comparaison {
+  const ici = lignes.filter((l) => estCourante(l, versions));
   const freq = new Map<string, EcartFrequent>();
   for (const l of ici) {
     const e = l.concordance?.ecart;
     if (e === undefined || e === 'concordant' || e === 'non_comparable') continue;
     const type = typeDeReponse(l);
     const k = `${e}|${type}|${l.regle}`;
-    freq.set(k, { ecart: e, type, regle: l.regle, n: (freq.get(k)?.n ?? 0) + 1 });
+    const avant = freq.get(k);
+    const cas = [...(avant?.cas ?? []), { cible: l.cible, dossierId: l.dossierId }].slice(0, CAS_PAR_ECART_MAX);
+    freq.set(k, { ecart: e, type, regle: l.regle, n: (avant?.n ?? 0) + 1, cas });
   }
   const frequents = [...freq.values()].sort((a, b) => b.n - a.n || a.ecart.localeCompare(b.ecart) || a.type.localeCompare(b.type) || a.regle.localeCompare(b.regle)).slice(0, ECARTS_FREQUENTS_MAX);
-  const evolution: EvolutionVersion[] = [...new Set(lignes.map((l) => l.version))].sort().map((v) => {
-    const m = mesureEcarts(v, lignes.filter((l) => l.version === v));
-    return { version: v, vues: lignes.filter((l) => l.version === v).length, comparables: m.comparables, concordants: m.concordants, tauxConcordance: m.tauxConcordance, jugees: m.jugees, justes: m.justes, tauxJustesse: m.tauxJustesse };
+  const evolution: EvolutionVersion[] = parGenreEtVersion(lignes).map(({ genre, version, ls }) => {
+    const m = mesureEcarts(version, ls);
+    return { genre, version, vues: ls.length, comparables: m.comparables, concordants: m.concordants, tauxConcordance: m.tauxConcordance, jugees: m.jugees, justes: m.justes, tauxJustesse: m.tauxJustesse };
   });
   return {
     total: mesureEcarts(TOUS, ici), parFlux: ventiler(ici, groupeDe), parType: ventiler(ici, typeDeReponse), parRegle: ventiler(ici, (l) => l.regle),
@@ -214,9 +246,9 @@ export const NOTE_CONCORDANCE = 'Concordance selon le juge, à confirmer par Bro
 
 export function rapportComparatif(lignes: readonly LigneMesureSimulation[], maintenant: Date): string {
   const m = miseEnService(lignes);
-  const c = comparaison(lignes, m.version);
+  const c = comparaison(lignes, m.versions);
   const sortie: string[] = ['# Comparaison de ce que le service aurait fait et de ce que l\'équipe a fait', '', NOTE_CONCORDANCE, '',
-    `Version courante du routeur : ${code(m.version) || 'aucune'} (${maintenant.toISOString().slice(0, 10)}). Les autres versions ne sont jamais mélangées à son compte.`, ''];
+    `Versions courantes du routeur (${maintenant.toISOString().slice(0, 10)}) : simulations ${code(m.versions.simulation) || 'aucune'}, décisions réelles ${code(m.versions.decision) || 'aucune'}. Les autres versions ne sont jamais mélangées à leur compte.`, ''];
   sortie.push('## Mise en service (avis de l\'équipe)', '', '| Flux | Type de réponse | Décisions vues | Cartes jugées | Justes | À corriger | Part juste | Seuil | Reste à voir | Reste à juger | Borne 3/n |');
   sortie.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const g of m.groupes) {
@@ -224,15 +256,19 @@ export function rapportComparatif(lignes: readonly LigneMesureSimulation[], main
     for (const t of g.types) sortie.push(`| ${codeGroupe(g.groupe)} | ${code(t.type)} | ${t.vues} | ${t.jugees} | ${t.justes} | ${t.aCorriger} | ${pc(t.partJuste)} | | | | ${t.borne3n === null ? 'non affichée' : pc(t.borne3n)} |`);
   }
   sortie.push('', '### À corriger', '');
-  for (const a of m.aCorriger) sortie.push(`- ${a.cible.genre} ${a.cible.id}, demande ${a.dossierId ?? 'inconnue'}, ${codeGroupe(a.groupe)} ${code(a.type)}, règle ${code(a.regle)}${a.rang === null ? '' : `, rang ${a.rang}`}, attendu ${a.attendus.map(code).join('/') || 'non précisé'}`);
+  // Jamais la note d'un avis : codes seulement.
+  for (const a of m.aCorriger) {
+    sortie.push(`- ${a.cible.genre} ${a.cible.id}, demande ${a.dossierId ?? 'inconnue'}, ${codeGroupe(a.groupe)} ${code(a.type)}${a.actions.length === 0 ? '' : ` + ${a.actions.map(code).join('+')}`}, règle ${code(a.regle)}${a.rang === null ? '' : `, rang ${a.rang}`}, attendu ${a.attendus.map(code).join('/') || 'non précisé'}`
+      + `${a.processusEquipe === null ? '' : `, équipe ${code(a.processusEquipe)}`}${a.ecart === null ? '' : `, écart ${a.ecart}`}`);
+  }
   if (m.aCorriger.length === 0) sortie.push('- aucune');
   sortie.push('', '## Écarts avec les actions réelles de l\'équipe', '');
   sortie.push(...tableEcarts('Total', [c.total]), ...tableEcarts('Par flux', c.parFlux), ...tableEcarts('Par type de réponse', c.parType), ...tableEcarts('Par règle', c.parRegle));
   sortie.push('### Écarts fréquents', '');
-  for (const f of c.frequents) sortie.push(`- ${f.ecart} : ${code(f.type)}, règle ${code(f.regle)} : ${f.n}`);
+  for (const f of c.frequents) sortie.push(`- ${f.ecart} : ${code(f.type)}, règle ${code(f.regle)} : ${f.n} (${f.cas.map((x) => `${x.cible.genre} ${x.cible.id}, demande ${x.dossierId ?? 'inconnue'}`).join(' ; ')})`);
   if (c.frequents.length === 0) sortie.push('- aucun');
-  sortie.push('', '### Évolution par version du routeur', '', '| Version | Décisions vues | Comparables | Concordants | Taux de concordance | Cartes jugées | Justes | Taux de justesse |', '| --- | --- | --- | --- | --- | --- | --- | --- |');
-  for (const e of c.evolution) sortie.push(`| ${code(e.version)} | ${e.vues} | ${e.comparables} | ${e.concordants} | ${pc(e.tauxConcordance)} | ${e.jugees} | ${e.justes} | ${pc(e.tauxJustesse)} |`);
-  if (c.evolution.length === 0) sortie.push('| aucune | | | | | | | |');
+  sortie.push('', '### Évolution par version du routeur', '', '| Genre | Version | Décisions vues | Comparables | Concordants | Taux de concordance | Cartes jugées | Justes | Taux de justesse |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+  for (const e of c.evolution) sortie.push(`| ${e.genre} | ${code(e.version)} | ${e.vues} | ${e.comparables} | ${e.concordants} | ${pc(e.tauxConcordance)} | ${e.jugees} | ${e.justes} | ${pc(e.tauxJustesse)} |`);
+  if (c.evolution.length === 0) sortie.push('| aucune | | | | | | | | |');
   return `${sortie.join('\n')}\n`;
 }

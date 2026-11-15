@@ -1,7 +1,7 @@
-// Simulations, avis et concordances (migration 0030) : écart calculé en code (store/ecarts.ts), avis valide (avisValide), et sur base jetable locale
+// Simulations, avis et concordances (migration 0031) : écart calculé en code (store/ecarts.ts), avis valide (avisValide), et sur base jetable locale
 // (SAV_TEST_DATABASE_URL) : contraintes, unicité par personne, cible XOR, lecture des cartes. Données synthétiques.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { and, eq } from 'drizzle-orm';
 import { INTENTIONS, ROUTES } from '../core/route/types.ts';
@@ -21,9 +21,28 @@ import {
 import { ecrireConcordance, ecrireSimulation, rangsSimules, requeteLignesJuge } from './simulations.ts';
 import type { LigneSimulation } from './simulations.ts';
 
-const MIGRATION = readFileSync(new URL('./migrations/0030_simulations_avis.sql', import.meta.url), 'utf8');
+const NOTES_COORDONNEES = [
+  'rappeler Mme Martin au 06 12 34 56 78', 'tel 06.12.34.56.78', 'tel 06-12-34-56-78', 'tel ０６１２３４５６７８', 'marie.martin＠gmail.com', 'marie.martin (at) gmail.com',
+  'marie.martin [AT] gmail.com', 'marie point martin arobase gmail', '12 rue des Lilas 75 011 Paris', 'commande 12345',
+];
+const MIGRATION = readFileSync(new URL('./migrations/0031_simulations_avis.sql', import.meta.url), 'utf8');
 
-describe('migration 0030 et listes fermées', () => {
+describe('migration 0031 et listes fermées', () => {
+  // Revue sécurité, constat de collision : le migrateur drizzle saute une migration dont le `when` n'est pas strictement supérieur au dernier appliqué.
+  // Ce lot passe après 0030_sous_categorie_avant_achat (main, when 1795000000000) : fichier 0031, when plus grand (drizzle ne lit que l'ordre, le tag et
+  // le when ; l'idx consécutif est gardé par store/db.test.ts, à renuméroter en 31 à la fusion). Le test ne voit que le journal de cet arbre.
+  it('journal : idx uniques, when strictement croissants, un fichier par tag ; 0031 après 1795000000000', () => {
+    const journal = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; when: number; tag: string }[] };
+    const e = journal.entries;
+    assert.equal(new Set(e.map((x) => x.idx)).size, e.length, 'idx uniques');
+    for (const x of e) {
+      assert.ok(existsSync(new URL(`./migrations/${x.tag}.sql`, import.meta.url)), x.tag);
+    }
+    for (let i = 1; i < e.length; i++) assert.ok(e[i]!.when > e[i - 1]!.when, `${e[i]!.tag} : when strictement croissant`);
+    const lot = e.find((x) => x.tag === '0031_simulations_avis');
+    assert.ok(lot !== undefined && lot.when > 1795000000000);
+  });
+
   it('purement additive : trois tables neuves, aucun UPDATE ni DROP, rien sur les tables existantes', () => {
     assert.doesNotMatch(MIGRATION, /\b(DROP|RENAME)\b|\b(UPDATE "|DELETE FROM|INSERT INTO)/i);
     const creations = [...MIGRATION.matchAll(/CREATE TABLE "(\w+)"/g)].map((m) => m[1]).sort();
@@ -111,6 +130,11 @@ describe('avisValide (sans base)', () => {
     for (const note of ['x'.repeat(NOTE_MAX + 1), 'a@b', 'voir https://x', 'www.exemple', 'cmd 12345', '#12345']) refus({ ...base, verdict: 'a_corriger', attendu: 'T1', note }, 'note_invalide');
     assert.equal(avisValide({ ...base, verdict: 'a_corriger', attendu: 'T1', note: 'cmd 1234' }).note, 'cmd 1234');
   });
+  // Revue sécurité : coordonnées écrites autrement (espaces, points, pleine largeur, « (at) », code postal coupé) ; le nom, lui, n'est pas filtrable.
+  it('note : téléphone et code postal séparés, chiffres et arobase pleine largeur, (at), [at], arobase : refusés', () => {
+    for (const note of NOTES_COORDONNEES) refus({ ...base, verdict: 'a_corriger', attendu: 'T1', note }, 'note_invalide');
+    assert.equal(avisValide({ ...base, verdict: 'a_corriger', attendu: 'T1', note: 'le 12 rue n’existe pas, 3 jours de retard' }).note, 'le 12 rue n’existe pas, 3 jours de retard');
+  });
   it('auteur, cible et verdict invalides refusés par un code', () => {
     refus({ ...base, auteur: 'pas une adresse', verdict: 'juste' }, 'auteur_invalide');
     refus({ ...base, cible: { genre: 'simulation', id: 0 }, verdict: 'juste' }, 'cible_invalide');
@@ -139,7 +163,7 @@ describe('simulations, avis et concordances sur Postgres', { skip: URL_BASE ? fa
     return d!.id;
   }
   const sim = (decisionId: number, filId: string, rang: number, p: Partial<LigneSimulation> = {}): LigneSimulation => ({
-    decisionId, filId, rang, messageGmail: `${filId}-${rang}`, messageLe: new Date(`2026-11-1${rang}T08:00:00Z`), contexteEquipeRetire: rang > 1, versionOmbre: V, passageId,
+    decisionId, filId, rang, rangsDuFil: rang, messageGmail: `${filId}-${rang}`, messageLe: new Date(`2026-11-1${rang}T08:00:00Z`), contexteEquipeRetire: rang > 1, versionOmbre: V, passageId,
     route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T6', actions: [], urgente: false, motif: 'modele', regle: 'R', prenomPresent: false, etape: 'fin',
     sansClassifieur: false, source: 'chaine', ...p,
   });
@@ -206,6 +230,8 @@ describe('simulations, avis et concordances sur Postgres', { skip: URL_BASE ? fa
   it('la base refuse, même sans passer par avisValide : note avec arobase, À corriger sans attendu, juste avec note', async () => {
     const d = await decision('G', 'g1');
     await rejetteBase(() => base.sql`insert into avis_simulations (decision_id, auteur, verdict, attendu, note) values (${d}, 'a@b.test', 'a_corriger', 'T1', 'x@y')`, /avis_note/);
+    for (const note of NOTES_COORDONNEES) await rejetteBase(() => base.sql`insert into avis_simulations (decision_id, auteur, verdict, attendu, note) values (${d}, 'a@b.test', 'a_corriger', 'T1', ${note})`, /avis_note/);
+    await base.sql`insert into avis_simulations (decision_id, auteur, verdict, attendu, note) values (${d}, 'a@b.test', 'a_corriger', 'T1', 'cmd 1234, 3 jours')`;
     await rejetteBase(() => base.sql`insert into avis_simulations (decision_id, auteur, verdict) values (${d}, 'a@b.test', 'a_corriger')`, /avis_attendu/);
     await rejetteBase(() => base.sql`insert into avis_simulations (decision_id, auteur, verdict, note) values (${d}, 'a@b.test', 'juste', 'x')`, /avis_attendu/);
   });
@@ -240,6 +266,17 @@ describe('simulations, avis et concordances sur Postgres', { skip: URL_BASE ? fa
     assert.equal(cartes.find((c) => c.rang === 1)!.concordance?.ecart, 'concordant');
     assert.deepEqual(cartes.find((c) => c.cible.id === ordinaire)!.agi, { envoye: false, ticket: false, brouillon: false });
     assert.deepEqual(await lireCartes(base.db, []), []);
+  });
+
+  // Revue UX : deux versions du routeur pour la même réponse de l'équipe donnaient deux cartes contradictoires ; seule la plus récente reste.
+  it('lireCartes : une carte par réponse de l\'équipe (fil, rang), la simulation la plus récente ; l\'ancienne version n\'a plus de carte', async () => {
+    const d = await decision('B', 'b1');
+    await ecrireSimulation(base.db, sim(d, 'B', 1, { versionOmbre: 'v-2026-11-01', route: 'exception', routeAujourdhui: 'exception', codeMessage: null }));
+    await base.sql`update simulations set calcule_le = now() - interval '2 days'`;
+    await ecrireSimulation(base.db, sim(d, 'B', 1, { versionOmbre: 'v-2026-11-14', codeMessage: 'T11' }));
+    await ecrireSimulation(base.db, sim(d, 'B', 2, { versionOmbre: 'v-2026-11-01' }));
+    const cartes = (await lireCartes(base.db, ['B'])).filter((c) => c.cible.genre === 'simulation');
+    assert.deepEqual(cartes.map((c) => [c.rang, c.versionRouteur, c.codeMessage]), [[1, 'v-2026-11-14', 'T11'], [2, 'v-2026-11-01', 'T6']]);
   });
 
   it('lireCartes : ni décision d\'un exécuteur (envoi:, ticket:...), ni décision de rejeu ; lecture seule', async () => {

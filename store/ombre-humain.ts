@@ -36,9 +36,11 @@ const premiereDuFil = sql`not exists (select 1 from ${decisions} as "anterieure"
 // de nouveau, l'équipe a pu répondre une fois de plus : un rang de plus à simuler).
 const activiteRecente = (jours: number) => sql`exists (select 1 from ${decisions} as "r" where "r"."fil_id" = ${decisions.filId}
   and "r"."message_gmail" !~ ${RE_EXECUTEUR} and "r"."version_routeur" not like ${'%-rejeu'} and "r"."decide_le" > now() - make_interval(days => ${jours}::int))`;
-// À simuler pour cette version de l'ombre : aucune simulation du fil à cette version, ou une décision `fil_humain` du fil postérieure à la dernière
-// (nouvelle demande, nouvelle réponse possible). Le pas relit alors le fil et ne calcule que les rangs manquants ; sans rang neuf, aucun appel d'IA.
+// À simuler pour cette version de l'ombre : aucune simulation du fil à cette version, ou moins de lignes à cette version que de rangs vus dans le fil
+// (rangs coupés par le budget de simulations, ou dont le calcul a échoué : `rangs_du_fil`), ou une décision `fil_humain` du fil postérieure à la
+// dernière (nouvelle demande, nouvelle réponse possible). Le pas relit alors le fil et ne calcule que les rangs manquants ; sans rang neuf, aucun appel d'IA.
 const asimuler = (version: string) => sql`(not exists (select 1 from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId} and "s"."version_ombre" = ${version})
+  or (select count(*) < max("s"."rangs_du_fil") from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId} and "s"."version_ombre" = ${version})
   or exists (select 1 from ${decisions} as "r" where "r"."fil_id" = ${decisions.filId} and "r"."motif" = 'fil_humain' and "r"."message_gmail" !~ ${RE_EXECUTEUR}
     and "r"."version_routeur" not like ${'%-rejeu'} and "r"."decide_le" > (select max("s"."calcule_le") from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId} and "s"."version_ombre" = ${version})))`;
 const dejaSimule = sql`exists (select 1 from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId})`;

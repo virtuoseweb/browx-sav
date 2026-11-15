@@ -20,8 +20,9 @@ import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDE } from '../../../../lib/vocabulaire-equipe.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
-import { CODES_MODELE } from '../../../../../core/modeles.ts';
-import { contenuActif } from '../../../../../store/modeles.ts';
+import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
+import { modelesDesCartes } from '../../../../lib/modeles-cartes.ts';
+import { retourAvis } from '../../../../lib/simulation-carte.ts';
 import { lireCartes } from '../../../../../store/revue-simulations.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
@@ -153,12 +154,13 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // (version active de la base, sinon fichier) : un modèle illisible dit qu'il l'est, jamais un texte supposé.
   const adresse = (await auth())?.user?.email?.trim().toLowerCase() ?? '';
   const lues = await lireCartes(db, fils).catch(() => []);
-  const codesUtiles = [...new Set(lues.flatMap((c) => [...(c.codeMessage === null ? [] : [c.codeMessage]), ...c.actions.filter((a) => /^F[1-5]$/.test(a))]))].filter((k) => (CODES_MODELE as readonly string[]).includes(k));
-  const modeles: Record<string, string | null> = Object.fromEntries(await Promise.all(codesUtiles.map(async (k) => [k, await contenuActif(db, k as (typeof CODES_MODELE)[number]).catch(() => null)] as const)));
+  // T10 à T12 compris (lus depuis templates/) : le même chargeur que son spec (lib/modeles-cartes.ts).
+  const modeles = await modelesDesCartes(db, lues, DOSSIER_MODELES_APP);
   const cartes = lues.map((c) => carteVue(c, modeles, adresse));
-  const avisRetour = { issue: typeof recherche.avis === 'string' ? recherche.avis : null, refus: typeof recherche.avis_refus === 'string' ? recherche.avis_refus : null };
+  const avisRetour = retourAvis(recherche);
+  const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
   const x: DonneesDemande = {
-    d, fils: filsReponse, chronologie, groupe: faits.groupe, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
+    d, cartesParReponse, fils: filsReponse, chronologie, groupe: faits.groupe, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {

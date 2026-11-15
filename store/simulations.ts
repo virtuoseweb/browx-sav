@@ -38,7 +38,7 @@ export interface LigneAJuger {
   filId: string;
   rang: number | null; // simulation : k-ième réponse de l'équipe ; décision réelle : null
   messageGmail: string;
-  memeMessage: true;
+  memeMessage: true; // tenu par le juge : une demande lue qui ne se termine pas au message décidé est exclue (demande_decalee)
   route: string;
   codeMessage: string | null;
   actions: string[];

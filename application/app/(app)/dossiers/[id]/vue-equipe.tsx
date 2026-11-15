@@ -36,6 +36,7 @@ import type { ClientShopify, FilsAffiches, Lecture, MessageAffiche } from '../..
 import { TEXTE_PREREMPLI } from '../../../../lib/libelles.ts';
 import { LivraisonSuivi } from '../../../../components/livraison-suivi.tsx';
 import { numerosLivraisonAffichables } from '../../../../lib/livraison.ts';
+import { CARTE } from '../../../../lib/vocabulaire-simulations.ts';
 import { BOUTONS, DEMANDE, DEMANDES, LIVRAISON, REFUS_MAIN, REFUS_MANUEL, REPONSE_EQUIPE, REPONSE_GMAIL } from '../../../../lib/vocabulaire-equipe.ts';
 import type { GroupeDemandes } from '../../../../lib/vocabulaire-equipe.ts';
 import { estAdresseBrowX } from '../../../../../jobs/entree.ts';
@@ -56,6 +57,9 @@ export interface ExceptionDuJour { id: number; le: Date; urgente: boolean; marqu
 
 export interface DonneesDemande {
   d: DossierResume;
+  // Réponse de l'équipe (identifiant Gmail, lu côté serveur seulement) → carte « Le service aurait… » de cette réponse (`simulation-12`). Aucun
+  // identifiant Gmail n'est écrit dans la page : seule la clé de la carte l'est.
+  cartesParReponse?: ReadonlyMap<string, string>;
   fils: string[]; // fils proposés à la réponse (au plus FILS_MAX)
   chronologie: ElementChronologie[];
   groupe: GroupeDemandes;
@@ -185,8 +189,9 @@ function Origine({ e, rang }: { e: Extract<ElementFil<MessageFil>, { genre: 'ori
   return <OrigineFil resume={FIL.origine(e.nature, dateCitee(e.entete), e.par === 'nous')} detail={detail === '' ? null : detail} texte={e.texte} id={`texte-origine-${rang}`} />;
 }
 
-function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId }: {
+function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId, carte }: {
   m: MessageDeLaConversation<MessageFil>; propre: string; cite: string | null; nom: string; demandeur: string | null; maintenant: Date; rang: number; dossierId: number;
+  carte: string | null;
 }) {
   const nous = m.auteur.de === 'nous';
   const par = m.auteur.de === 'nous' ? { service: DEMANDE.parService, equipe: DEMANDE.parVous, gmail: DEMANDE.dansGmail }[m.auteur.par] : null;
@@ -195,7 +200,7 @@ function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId 
   const auteur = nous ? DEMANDE.nous : cliente ? nomCourt(m.message.de) ?? nom : nomCourt(m.message.de) ?? DEMANDE.autreExpediteur;
   const le = new Date(m.message.date);
   return (
-    <li className="dm-message" data-auteur={nous ? 'nous' : cliente ? 'cliente' : 'autre'}>
+    <li className="dm-message" data-auteur={nous ? 'nous' : cliente ? 'cliente' : 'autre'} id={carte === null ? undefined : `reponse-${carte}`}>
       <div className="dm-message-tete">
         <span className="fort">{auteur}</span>
         {par !== null && <span className="caption secondaire">{par}</span>}
@@ -209,6 +214,8 @@ function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId 
       {(m.message.pieces?.length ?? 0) > 0
         ? <PiecesJointes dossierId={dossierId} filId={m.message.filId} messageId={m.message.id} pieces={m.message.pieces} />
         : m.message.piecesJointes && <span className="caption secondaire" data-piece-jointe>{DEMANDE.pieceJointe}</span>}
+      {/* Réponse de l'équipe simulée par le service : lien court vers sa carte « Le service aurait… ». */}
+      {carte !== null && <a className="caption dm-lien-carte" href={`#${carte}`} data-lien-carte>{CARTE.voirCarte}</a>}
     </li>
   );
 }
@@ -234,8 +241,9 @@ function MessagesSansCorps({ chronologie }: { chronologie: ElementChronologie[] 
   );
 }
 
-async function ConversationLue({ lecture, chronologie, boite, demandeur, maintenant, dossierId }: {
+async function ConversationLue({ lecture, chronologie, boite, demandeur, maintenant, dossierId, cartesParReponse }: {
   lecture: Promise<Lecture<FilsAffiches>>; chronologie: ElementChronologie[]; boite: string | null; demandeur: string | null; maintenant: Date; dossierId: number;
+  cartesParReponse: ReadonlyMap<string, string>;
 }) {
   const l = await lecture;
   if (l.etat !== 'ok') {
@@ -255,7 +263,8 @@ async function ConversationLue({ lecture, chronologie, boite, demandeur, mainten
       <ol className="dm-messages" data-source="gmail">
         {filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i) => x.genre === 'origine'
           ? <Origine key={i} e={x} rang={i + 1} />
-          : <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} dossierId={dossierId} />)}
+          : <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} dossierId={dossierId}
+            carte={x.m.auteur.de === 'nous' ? cartesParReponse.get(x.m.message.id) ?? null : null} />)}
       </ol>
       {l.valeur.nonLus > 0 && <p className="caption secondaire marge-nulle">{DEMANDE.conversationsNonLues(l.valeur.nonLus)}</p>}
     </>
@@ -525,7 +534,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
             <h2 id="titre-conversation" className="display-sm">{DEMANDE.conversation}</h2>
             {x.lecture === null ? <MessagesSansCorps chronologie={chronologie} /> : (
               <Suspense fallback={<ConversationAttente />}>
-                <ConversationLue lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} dossierId={d.id} />
+                <ConversationLue lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} dossierId={d.id} cartesParReponse={x.cartesParReponse ?? new Map()} />
               </Suspense>
             )}
           </section>

@@ -12,7 +12,10 @@ const racine = fileURLToPath(new URL('..', import.meta.url));
 const lire = (chemin: string): string => readFileSync(join(racine, chemin), 'utf8');
 const ACTION = 'app/(app)/dossiers/[id]/commandes-avis.ts';
 
-export function verifier(source: string): string[] {
+const COEUR = 'lib/avis-action.ts';
+
+// L'action relit la session puis délègue au corps (lib/avis-action.ts, exécuté sur base réelle par avis-action.spec.ts) ; la garde vérifie le câblage.
+export function verifier(source: string, coeur: string): string[] {
   const m: string[] = [];
   const membre = /async function membre\(\)[^{]*\{\n([\s\S]*?)\n\}\n/.exec(source)?.[1] ?? null;
   if (membre === null) return ['membre() absent'];
@@ -24,32 +27,36 @@ export function verifier(source: string): string[] {
   const premiere = action.split('\n').find((l) => l.trim() !== '' && !l.trim().startsWith('//'))!.trim();
   if (premiere !== 'const auteur = await membre();') m.push(`première instruction « ${premiere} »`);
   if (action.indexOf('base()') < action.indexOf('await membre()')) m.push('accès à la base avant la session');
-  if (!/lireCartes\(db, vue\.fils\)/.test(action) || !/cleDeCible\(c\.cible\) === cleDeCible\(cible\)/.test(action)) m.push('la carte n\'est pas contrôlée contre la demande');
-  if (!/cible_inconnue/.test(action)) m.push('carte étrangère non refusée');
-  if (!/ecrireAvis\(db, \{ auteur,/.test(action)) m.push('auteur non posé par la session');
-  if (/champ\(f, 'auteur'\)/.test(action)) m.push('auteur lu dans le formulaire');
-  if (/redirect\(cibleRetour\);/.test(action) === false) m.push('redirection hors du try absente');
+  if (!/await traiterAvis\(db, auteur, f\)/.test(action)) m.push('auteur non posé par la session (corps non appelé avec l\'auteur de membre())');
+  if (!/redirect\(issue\.url\);/.test(action) || /\btry\s*\{/.test(action)) m.push('redirection hors du try absente');
+  if (!/lireCartes\(db, vue\.fils\)/.test(coeur) || !/cleDeCible\(c\.cible\) === cleDeCible\(cible\)/.test(coeur)) m.push('la carte n\'est pas contrôlée contre la demande');
+  if (!/cible_inconnue/.test(coeur)) m.push('carte étrangère non refusée');
+  if (!/ecrireAvis\(db, \{ auteur,/.test(coeur) || /champ\(f, 'auteur'\)/.test(coeur)) m.push('auteur lu dans le formulaire');
   if ((source.match(/^export async function /gm) ?? []).length !== 1) m.push('une seule action exportée attendue');
   if (!/^'use server';/.test(source)) m.push('use server absent');
-  if (/import .*(gmail|shopify|futurlog|envoi|disjoncteur|reglages\.ts'.*ecrire)/i.test(source.replace(/\{ roleDe \} from '[^']*reglages\.ts'/, ''))) m.push('import d\'un module d\'envoi ou de réglage');
+  const envoi = /import .*(gmail|shopify|futurlog|envoi|disjoncteur|reglages\.ts'.*ecrire)/i;
+  if (envoi.test(source.replace(/\{ roleDe \} from '[^']*reglages\.ts'/, '')) || envoi.test(coeur)) m.push('import d\'un module d\'envoi ou de réglage');
   return m;
 }
 
 describe('action « donnerAvis » : garde de source', () => {
   const source = lire(ACTION);
-  it('la source actuelle passe la garde', () => assert.deepEqual(verifier(source), []));
-  const mutants: Array<[string, (s: string) => string, RegExp]> = [
-    ['session retirée', (s) => s.replace('const auteur = await membre();', "const auteur = 'x@exemple.test';"), /première instruction/],
-    ['rôle non testé', (s) => s.replace(/if \(roleDe\([^\n]*\n/, ''), /sans rôle/],
-    ['carte non contrôlée', (s) => s.replace(/if \(!cartes\.some[^\n]*\n/, ''), /pas contrôlée|étrangère/],
-    ['auteur lu dans le formulaire', (s) => s.replace('{ auteur,', "{ auteur: champ(f, 'auteur'),"), /auteur/],
-    ['redirection dans le try', (s) => s.replace('redirect(cibleRetour); // hors du try : redirect lève NEXT_REDIRECT', ''), /redirection/],
-    ['directive retirée', (s) => s.replace("'use server';", ''), /use server/],
-    ['envoi importé', (s) => s.replace("import { revalidatePath }", "import { envoyerGmail } from '../../../../../connectors/gmail.ts';\nimport { revalidatePath }"), /envoi/],
+  const coeur = lire(COEUR);
+  it('la source actuelle passe la garde', () => assert.deepEqual(verifier(source, coeur), []));
+  const mutants: Array<[string, (s: string) => string, (c: string) => string, RegExp]> = [
+    ['session retirée', (s) => s.replace('const auteur = await membre();', "const auteur = 'x@exemple.test';"), (c) => c, /première instruction/],
+    ['rôle non testé', (s) => s.replace(/if \(roleDe\([^\n]*\n/, ''), (c) => c, /sans rôle/],
+    ['auteur ignoré par l\'action', (s) => s.replace('traiterAvis(db, auteur, f)', "traiterAvis(db, 'x@exemple.test', f)"), (c) => c, /auteur/],
+    ['carte non contrôlée', (s) => s, (c) => c.replace(/if \(!cartes\.some[^\n]*\n/, ''), /pas contrôlée|étrangère/],
+    ['auteur lu dans le formulaire', (s) => s, (c) => c.replace('{ auteur,', "{ auteur: champ(f, 'auteur'),"), /auteur/],
+    ['redirection retirée', (s) => s.replace('redirect(issue.url); // hors de tout try : redirect lève NEXT_REDIRECT', ''), (c) => c, /redirection/],
+    ['directive retirée', (s) => s.replace("'use server';", ''), (c) => c, /use server/],
+    ['envoi importé', (s) => s.replace("import { revalidatePath }", "import { envoyerGmail } from '../../../../../connectors/gmail.ts';\nimport { revalidatePath }"), (c) => c, /envoi/],
+    ['envoi importé par le corps', (s) => s, (c) => c.replace("import type { Db }", "import { envoyerGmail } from '../../connectors/gmail.ts';\nimport type { Db }"), /envoi/],
   ];
-  for (const [nom, muter, attendu] of mutants) {
+  for (const [nom, muterAction, muterCoeur, attendu] of mutants) {
     it(`mutant tué : ${nom}`, () => {
-      const m = verifier(muter(source));
+      const m = verifier(muterAction(source), muterCoeur(coeur));
       assert.ok(m.some((x) => attendu.test(x)), `mutant survivant : ${nom} (${JSON.stringify(m)})`);
     });
   }

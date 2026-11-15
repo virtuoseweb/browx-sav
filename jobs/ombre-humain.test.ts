@@ -316,7 +316,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     await executerOmbre(f.deps, CHAINE);
     // listerFils de Gmail n'est jamais appelé : la liste est celle des cibles.
     assert.deepEqual(Object.keys(f.src.appels).sort(), ['classifier', 'commandesDuClient', 'lireExpeditions', 'lireFil']);
-    const st = stockageOmbre({ lireObservations: async () => [], ecrire: async () => true, ecrireSimulation: async () => true }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), rang: RANG_1, ecrites: { n: 0, simulations: 0 } });
+    const st = stockageOmbre({ lireObservations: async () => [], ecrire: async () => true, ecrireSimulation: async () => true }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), rang: RANG_1, rangsDuFil: 1, ecrites: { n: 0, simulations: 0 } });
     for (const nom of ['etatDuFil', 'ecrireEtat', 'compterEchec', 'numerosDuDemandeur', 'autreCasSurCommande', 'envoisDuFil', 'envoisRecents', 'ticketF1'] as const) {
       await assert.rejects((st[nom] as () => Promise<unknown>)(), new RegExp(`ombre : ${nom} interdit`), nom);
     }
@@ -332,7 +332,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
 
   it('h (doublure). observer : fusion depuis l\'observation existante, rien d\'autre que la lecture', async () => {
     const ancienne: Observation = { commande: '#15400', etat: 30, colise: true, premiereVue: new Date('2026-11-01T00:00:00Z'), derniereVue: new Date('2026-11-05T00:00:00Z'), etatDepuis: new Date('2026-11-01T00:00:00Z'), coliseDepuis: new Date('2026-11-01T00:00:00Z') };
-    const st = stockageOmbre({ lireObservations: async () => [ancienne], ecrire: async () => { throw new Error('écriture'); }, ecrireSimulation: async () => { throw new Error('écriture'); } }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), rang: RANG_1, ecrites: { n: 0, simulations: 0 } });
+    const st = stockageOmbre({ lireObservations: async () => [ancienne], ecrire: async () => { throw new Error('écriture'); }, ecrireSimulation: async () => { throw new Error('écriture'); } }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), rang: RANG_1, rangsDuFil: 1, ecrites: { n: 0, simulations: 0 } });
     const p = await st.observer([{ commande: '#15400', etat: 40, colise: true }], MAINTENANT);
     assert.deepEqual(p.get('#15400')!.ancienne, ancienne);
     assert.deepEqual([p.get('#15400')!.nouvelle.etat, p.get('#15400')!.nouvelle.etatDepuis.toISOString()], [40, MAINTENANT.toISOString()]);
@@ -436,6 +436,28 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     // Relance : déjà calculée, plus une cible ; la ligne n'est jamais réécrite.
     const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
     assert.equal(r2.issue, 'aucune_cible');
+  });
+
+  // Revue logique, constat 1 : un fil coupé par le budget de simulations redevient cible (vraie requête requeteCiblesOmbre, vrai stockage), et la
+  // seconde exécution calcule les rangs manquants ; tous écrits, le fil n'est plus cible.
+  it('s5. budget coupé à 1 : rang 1 seul, puis (espacement passé) la vraie requête rend le fil et les rangs 2 et 3 sont écrits ; complet, plus cible', async () => {
+    const trois: FilGmail = { id: 'a', messages: [
+      client('a-c1', '2026-11-10T07:00:00Z'), equipe('a-e1', '2026-11-10T08:00:00Z'), client('a-c2', '2026-11-10T09:00:00Z'),
+      equipe('a-e2', '2026-11-10T09:30:00Z'), client('a-c3', '2026-11-10T09:40:00Z'), equipe('a-e3', '2026-11-10T09:50:00Z'),
+    ] };
+    await decisionReelle('a', 'a-c1');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const src = sourcesFaux({ a: trois });
+    const deps = { ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT };
+    const rangs = async () => (await base.sql`select rang from simulations order by rang`).map((x) => x.rang as number);
+    assert.equal((await executerOmbre(deps, { ...CHAINE, maxSimulations: 1 })).issue, 'fait');
+    assert.deepEqual(await rangs(), [1]);
+    await base.sql`update essais_ombre set derniere_tentative = now() - interval '13 hours'`;
+    const r2 = await executerOmbre(deps, CHAINE);
+    assert.equal(r2.issue, 'fait', 'le fil incomplet est redevenu cible');
+    assert.deepEqual(await rangs(), [1, 2, 3]);
+    await base.sql`update essais_ombre set derniere_tentative = now() - interval '13 hours'`;
+    assert.equal((await executerOmbre(deps, CHAINE)).issue, 'aucune_cible', 'complet : plus cible');
   });
 
   it('enquête et proposition ouvertes (enquete_active, proposition_active = oui) : l\'ombre n\'écrit aucune enquête ni proposition, seuls A et B sont appelés', async () => {

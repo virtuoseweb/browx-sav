@@ -23,7 +23,7 @@ const carte = (p: Partial<CarteLue> = {}): CarteLue => ({
   cible: { genre: 'simulation', id: ++n }, filId: 'f', messageGmail: 'm', le: new Date('2026-11-13T09:00:00Z'), rang: 1, contexteEquipeRetire: false, versionRouteur: 'v1', route: 'modele_brow_x',
   routeAujourdhui: 'modele_brow_x', codeMessage: 'T1', actions: [], motif: 'modele', regle: 'R4, R13 d', urgente: false, flux: 'flux_1', intentionA: 'suivi_colis', intentionB: 'suivi_colis',
   numeroRetenu: '#15400', prenomPresent: true, variante: null, etape: 'table', signaux: [], familles: [], identiteConfirmee: true, clientConnu: null, retrouvePar: null,
-  categorieFormulaire: null, sansClassifieur: false, agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: new Date('2026-11-13T10:00:00Z'), reponseEquipe: true,
+  categorieFormulaire: null, sansClassifieur: false, agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: new Date('2026-11-13T10:00:00Z'), reponseEquipe: true, reponseEquipeGmailId: 'f-e1',
   concordance: null, avis: [], ...p,
 });
 const vue = (c: CarteLue, moi = 'moi@exemple.test'): CarteVue => carteVue(c, MODELES, moi);
@@ -158,10 +158,45 @@ describe('faits, comparaison, avis', () => {
   it('lectures divergentes : les deux sujets nommés', () => {
     assert.ok(vue(carte({ intentionA: 'suivi_colis', intentionB: 'facture' })).faits.some((f) => /deux sujets/.test(f)));
   });
-  it('comparaison avec ce qu\'a fait l\'équipe : le mot de l\'écart, ou rien sans concordance écrite', () => {
+  const conc = (ecart: 'concordant' | 'ticket_en_trop', processusEquipe: string | null = 'suivi_info') =>
+    ({ processusEquipe, intentionTraitee: 'suivi_colis', confiance: 'haute', verdictJuge: 'meme_processus', ecart, reponseEquipeLe: null, jugeLe: new Date() });
+  // Revue UX : « vous avez fait X / le service aurait fait Y / écart », jamais l'écart seul.
+  it('comparaison : ce qu\'a fait l\'équipe (processus du juge, en mots), ce que le service aurait fait, l\'écart ; rien sans concordance écrite', () => {
     assert.equal(vue(carte()).comparaison, null);
-    const c = carte({ concordance: { processusEquipe: 'suivi_info', intentionTraitee: 'suivi_colis', confiance: 'haute', verdictJuge: 'meme_processus', ecart: 'concordant', reponseEquipeLe: null, jugeLe: new Date() } });
-    assert.equal(vue(c).comparaison, 'Votre équipe a fait la même chose.');
+    const v = vue(carte({ codeMessage: 'T1', actions: ['F1'], concordance: conc('ticket_en_trop') }));
+    assert.deepEqual(v.comparaison, {
+      equipe: 'Votre équipe a donné des nouvelles du colis.', service: 'Le service aurait répondu : colis en attente chez le transporteur.',
+      ecart: 'Le service aurait ouvert une réclamation que votre équipe ne semble pas avoir ouverte (déduit : Futurlog ne se lit pas).',
+    });
+    assert.equal(vue(carte({ concordance: conc('concordant', null) })).comparaison!.equipe, 'Ce que votre équipe a fait n’a pas pu être lu.');
+  });
+  // Revue UX : le juge compare la route prévue ; un type pas encore ouvert ne dit jamais « votre équipe a fait la même chose » sous « laissée ».
+  it('type pas encore ouvert jugé concordant : l\'écart parle du geste préparé, jamais de « la même chose »', () => {
+    const v = vue(carte({ route: 'flux_3', routeAujourdhui: 'exception', codeMessage: 'T4', concordance: conc('concordant', 'justificatifs_produit') }));
+    assert.equal(v.headline, 'Le service vous l’aurait laissée.');
+    assert.equal(v.comparaison!.ecart, 'Votre équipe a fait ce que le service aurait préparé une fois ce type de réponse ouvert.');
+    assert.match(v.comparaison!.service, /^Le service vous l’aurait laissée\. Une fois ce type de réponse ouvert : le service aurait répondu : erreur de produit : justificatifs\.$/);
+  });
+  // Revue UX : les règles réelles du routeur s'écrivent en « § » ; une carte qui répond garde un « Pourquoi ».
+  it('pourquoi d\'une carte qui répond : la raison (motif) et les sections § des règles réelles du routeur', () => {
+    const v = vue(carte({ codeMessage: 'T1', actions: ['F1'], motif: 'colis_immobile_reclamation', regle: '§3.1 ligne C, F1 puis T2' }));
+    assert.deepEqual(v.pourquoi, [
+      'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.', 'Choix de la réponse selon le sujet lu et l’état réel de la commande.',
+    ]);
+    const w = vue(carte({ codeMessage: 'T11', motif: 'colis_en_acheminement', regle: '§3.1 B, T11 (2026-11-15)' }));
+    assert.equal(w.pourquoi.length, 2);
+    assert.deepEqual(vue(carte({ codeMessage: 'T9', motif: 't9_precision', regle: '§4 point 4, §5.3 T9' })).pourquoi, [
+      'Le message n’est pas clair : la réponse demande une précision.', 'Information manquante ou cas non prouvé : ce qu’il faut obtenir avant d’agir.', 'Contrôles propres au geste prévu.',
+    ]);
+  });
+  it('réclamation : titre « réclamation envoyée à Futurlog », libellé jamais doublé (« N° de suivi : lu à l\'envoi ») ; date de la réponse de l\'équipe gardée', () => {
+    const v = vue(carte({ codeMessage: null, route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', actions: ['F1'] }));
+    const g = v.gestes.find((x) => x.genre === 'reclamation')!;
+    assert.equal(g.titreTexte, 'Réclamation telle qu’elle serait envoyée à Futurlog');
+    const suivi = g.texte!.corps.find((s) => 'variable' in s && s.variable === 'tracking_number');
+    assert.deepEqual(suivi, { variable: 'tracking_number', libelle: '', valeur: null });
+    assert.equal(vue(carte()).gestes[0]!.titreTexte, 'Message tel qu’il serait envoyé à la cliente');
+    assert.equal(vue(carte()).reponseLe?.toISOString(), '2026-11-13T10:00:00.000Z');
   });
   it('avis : le mien à part, les autres comptés', () => {
     const c = carte({ avis: [
@@ -182,11 +217,12 @@ describe('mots d\'équipe de la carte', () => {
       carte(), carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif: 'texte_a_lire_pieces', etape: 'table', signaux: ['sante'], familles: ['envoiErrone'] }),
       carte({ route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: null, actions: ['F1', 'rattachement_pieces'] }), carte({ route: 'aucune_action', routeAujourdhui: 'aucune_action', codeMessage: null }),
       carte({ route: 'flux_2', routeAujourdhui: 'exception', codeMessage: 'T4' }), carte({ cible: { genre: 'decision', id: 3 }, agi: { envoye: true, ticket: true, brouillon: true } }),
+      carte({ motif: 'colis_immobile_reclamation', regle: '§3.1 ligne C, F1 puis T2', actions: ['F1'], concordance: { processusEquipe: 'enquete_transporteur', intentionTraitee: null, confiance: null, verdictJuge: 'processus_different', ecart: 'autre_reponse', reponseEquipeLe: null, jugeLe: new Date() } }),
       carte({ rang: 2, contexteEquipeRetire: true, concordance: { processusEquipe: null, intentionTraitee: null, confiance: null, verdictJuge: 'processus_different', ecart: 'ticket_manquant', reponseEquipeLe: null, jugeLe: new Date() } }),
     ];
     for (const c of cas) {
       const v = vue(c);
-      const phrases = [v.titre, v.rangPhrase ?? '', v.headline, v.relance ?? '', v.sortie, v.comparaison ?? '', v.arret ?? '', ...v.pourquoi, ...v.faits, ...v.gestes.map((g) => g.phrase)];
+      const phrases = [v.titre, v.rangPhrase ?? '', v.headline, v.relance ?? '', v.sortie, ...Object.values(v.comparaison ?? {}), v.arret ?? '', ...v.pourquoi, ...v.faits, ...v.gestes.flatMap((g) => [g.phrase, g.titreTexte])];
       for (const p of phrases) assert.deepEqual(trouverMotsInterdits(p).map((m) => m.mot), [], p);
     }
   });

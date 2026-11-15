@@ -341,7 +341,7 @@ Ne mesure pas : la divergence grave (jugement humain de Brow.X), l'état avant l
 moment du calcul : quelques minutes après le passage pour la chaîne, plus tard pour une retentative, l'arriéré ou le rattrapage), R4 et
 R11 f, l'envoi, la variance de A et B (un seul tirage).
 
-### Simulations, avis et concordance (migration 0030, 2026-11-15)
+### Simulations, avis et concordance (migration 0031, 2026-11-15)
 
 Décision de Simon : le mode ombre est une simulation, et chaque simulation doit être visible pour être corrigée, comparée à ce que l'équipe a
 réellement fait, puis itérée. Rien n'est envoyé, aucun brouillon, aucun ticket, aucune écriture externe : tout reste dans trois tables

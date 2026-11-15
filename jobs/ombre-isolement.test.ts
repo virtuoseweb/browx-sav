@@ -64,7 +64,7 @@ describe('route d\'ombre : isolement', () => {
     }
   });
 
-  // Simulations, avis et concordances (migration 0030) : état de vue et de mesure. Ni le moteur (fichiers décisifs, donc la version du routeur) ni
+  // Simulations, avis et concordances (migration 0031) : état de vue et de mesure. Ni le moteur (fichiers décisifs, donc la version du routeur) ni
   // l'envoi, le disjoncteur ou le routeur ne les lisent : un avis ou une concordance ne change jamais une décision ni un réglage.
   it('simulations, avis, concordances : hors de la version du routeur et jamais importés par un fichier décisif', () => {
     const version = fichiersDeVersion();

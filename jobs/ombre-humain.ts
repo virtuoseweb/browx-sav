@@ -35,7 +35,9 @@ export const OMBRE_JOURS = OMBRE_JOURS_CHAINE; // fenêtre de la chaîne : un é
 export const RATTRAPAGE_MAX_JOURS = 30;
 export const RATTRAPAGE_MAX_FILS = 50;
 // Simulations (une par réponse de l'équipe, jusqu'à RANG_MAX par fil) par exécution : au plus ≈ 2 appels de classifieur chacune. Le plafond compte les
-// simulations, pas les fils : un fil à huit réponses ne mange pas tout le budget. Les rangs non atteints sont repris à la prochaine exécution.
+// simulations, pas les fils : un fil à huit réponses ne mange pas tout le budget. Les rangs non atteints (ou en échec) sont repris à une exécution
+// suivante : chaque simulation garde le nombre de rangs du fil (rangs_du_fil), et un fil qui a moins de lignes que de rangs à cette version redevient
+// cible (store/ombre-humain.ts `asimuler`), après l'espacement des tentatives.
 export const OMBRE_MAX_SIMULATIONS = 12; // chaîne : ≈ 24 appels
 export const RATTRAPAGE_MAX_SIMULATIONS = 100; // rattrapage : ≈ 200 appels, --max-simulations (par défaut deux par fil demandé)
 export const MARQUEUR_OMBRE = { rejeu: 1, jours: 1, ombre_humain: 1 } as const;
@@ -116,6 +118,7 @@ export interface ContexteOmbre {
   source: SourceOmbre;
   reponses: ReadonlyMap<string, ReponseEquipe>;
   rang: RangFil;
+  rangsDuFil: number; // rangs du fil lu (rangsDuFil(...).rangs.length), écrit sur chaque simulation
   ecrites: { n: number; simulations: number };
 }
 
@@ -147,7 +150,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       const diag = d.sortie.diagnostic;
       const message = c.rang.fil.messages.find((m) => m.id === d.messageGmail);
       const simulee = await e.ecrireSimulation({
-        decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, messageGmail: d.messageGmail, messageLe: message === undefined ? null : new Date(message.date),
+        decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe: message === undefined ? null : new Date(message.date),
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
         passageId: d.passageId, route: d.sortie.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: d.sortie.codeMessage, actions: d.sortie.actions,
         urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: borne200(d.sortie.regle), flux: fluxDeDecision(d.sortie), intentionA: d.A?.intention ?? null,
@@ -244,7 +247,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
     let reussi = true;
     let restantes = o.maxSimulations;
     for (const cible of cibles) {
-      if (restantes <= 0) break; // budget de simulations épuisé : les fils suivants gardent leurs tentatives, repris à la prochaine exécution
+      if (restantes <= 0) break; // budget de simulations épuisé : les fils suivants gardent leurs tentatives ; un fil coupé redevient cible (asimuler)
       // Une seule lecture du fil par cible : tous ses rangs sont tirés de ce fil (Gmail n'est jamais relu par rang).
       let lu: FilGmail | null = null;
       await d.noterEssais([cible.decisionId]); // juste avant son calcul : un plantage la compte, une cible jamais atteinte ne compte rien
@@ -262,7 +265,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
       for (const rang of neufs) {
         restantes -= 1;
         decomptes.rangs_neufs += 1;
-        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, ecrites });
+        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites });
         const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal,

@@ -270,6 +270,8 @@ th {
   font-family: var(--police-mono); font-size: 12px; line-height: 16px; letter-spacing: 0; text-transform: uppercase;
   border-bottom: 1px solid var(--hairline); white-space: nowrap;
 }
+/* En-tête de ligne qui porte un code ou une version (Mise en service) : recopiable tel quel, sans capitales. */
+th.cle-code { text-transform: none; font-size: 13px; line-height: 20px; }
 td { padding: var(--e-2) var(--e-3); height: 40px; border-bottom: 1px solid var(--hairline); white-space: nowrap; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover { background: var(--canvas-soft-2); }

@@ -26,7 +26,8 @@ export const CARTE = {
   rien: (reel: boolean) => (reel ? 'Le service n’a rien fait.' : 'Le service n’aurait rien fait.'),
   fermee: 'Le service n’aurait pas pu décider : la demande est close.',
   // Texte rendu.
-  texteRendu: 'Message tel qu’il serait envoyé',
+  texteRendu: 'Message tel qu’il serait envoyé à la cliente',
+  texteReclamation: 'Réclamation telle qu’elle serait envoyée à Futurlog',
   objet: 'Objet',
   piece: (nom: string) => `Pièce jointe : ${nom}`,
   pieceSelonTransporteur: 'Pièce jointe : selon le transporteur (non lu ici).',
@@ -46,13 +47,23 @@ export const CARTE = {
   aCorriger: 'À corriger',
   envoyerCorrection: 'Envoyer la correction',
   quAuraitIlFallu: 'Il aurait fallu',
-  noteLibelle: 'Une phrase pour expliquer (facultatif, sans adresse, lien ni n° de commande)',
+  noteLibelle: 'Une phrase pour expliquer (facultatif, sans nom ni coordonnées de la cliente, sans lien ni n° de commande)',
   choisir: 'Choisir…',
   avisVotre: { juste: 'Vous avez répondu : c’est juste.', a_corriger: 'Vous avez demandé une correction.' },
   autresAvis: (n: number) => (n === 1 ? '1 autre avis' : `${n} autres avis`),
   avisPrecedent: (attendu: string) => `Il aurait fallu : ${attendu}.`,
   modifiable: 'Vous pouvez changer votre avis.',
   comparaison: 'Ce qu’a fait votre équipe',
+  comparaisonEquipe: 'Votre équipe',
+  comparaisonService: 'Le service',
+  comparaisonEcart: 'Écart',
+  equipeInconnue: 'Ce que votre équipe a fait n’a pas pu être lu.',
+  siOuvert: (phrase: string) => `Une fois ce type de réponse ouvert : ${phrase.charAt(0).toLocaleLowerCase('fr-FR')}${phrase.slice(1)}`,
+  concordantSiOuvert: 'Votre équipe a fait ce que le service aurait préparé une fois ce type de réponse ouvert.',
+  avantVotreReponse: (le: string) => `Avant votre réponse du ${le}`,
+  voirReponse: 'Voir votre réponse',
+  voirCarte: 'Ce que le service aurait fait',
+  avisEtat: { juste: 'Choisi : c’est juste.', a_corriger: 'Choisi : à corriger.' },
   aucuneCarte: 'Aucune simulation pour cette demande.',
   gestesSiAutorise: 'Une fois ce type de réponse ouvert, il aurait préparé :',
   groupeReponses: 'Réponses',
@@ -138,14 +149,71 @@ export const REGLES_EQUIPE: Record<string, string> = {
   R14: 'État de la commande à jour et preuve du transporteur.',
   R15: 'Opérations : message revenu, adresse invalide.',
 };
+// Sections de docs/routage.md citées par le routeur (« §3.1 ligne C, F1 puis T2 », « §4 point 4 », « §5.3 T9 ») : la plupart des règles réelles.
+// La section la plus précise connue l'emporte (§3.1, sinon §3).
+export const SECTIONS_EQUIPE: Record<string, string> = {
+  '§2': 'Contrôles avant la décision : expéditeur, mots qui bloquent, règles communes.',
+  '§2.1': 'Mots du message qui bloquent l’automatisme.',
+  '§2.2': 'Règles communes à toutes les demandes.',
+  '§3': 'Choix de la réponse selon le sujet lu et l’état réel de la commande.',
+  '§3.1': 'Choix de la réponse selon le sujet lu et l’état réel de la commande.',
+  '§3.2': 'Accord entre la catégorie du formulaire et le sujet lu.',
+  '§4': 'Information manquante ou cas non prouvé : ce qu’il faut obtenir avant d’agir.',
+  '§4.1': 'Cas laissés à votre équipe après les vérifications.',
+  '§5': 'Contrôles de chaque geste avant tout envoi.',
+  '§5.1': 'Liste fermée des gestes permis au service.',
+  '§5.2': 'Contrôles communs avant tout envoi.',
+  '§5.3': 'Contrôles propres au geste prévu.',
+  '§6': 'Conduite à tenir en cas d’erreur.',
+};
 export function reglesEquipe(regle: string): string[] {
   const vues = new Set<string>();
+  for (const m of regle.matchAll(/§(\d{1,2}(?:\.\d{1,2})?)/g)) {
+    const precise = `§${m[1]}`;
+    const cle = Object.hasOwn(SECTIONS_EQUIPE, precise) ? precise : `§${m[1]!.split('.')[0]}`;
+    if (Object.hasOwn(SECTIONS_EQUIPE, cle)) vues.add(SECTIONS_EQUIPE[cle]!);
+  }
   for (const m of regle.matchAll(/\bR(\d{1,2})\b/g)) {
     const cle = `R${m[1]}`;
     if (Object.hasOwn(REGLES_EQUIPE, cle)) vues.add(REGLES_EQUIPE[cle]!);
   }
   return [...vues];
 }
+
+// Pourquoi le service aurait répondu (motif d'une décision qui répond), en mots d'équipe : la raison de la réponse, pas seulement la règle.
+export const MOTIFS_REPONSE: Record<string, string> = {
+  colisee_en_attente: 'Le colis attend chez le transporteur : la réponse type le dit à la cliente.',
+  commande_en_preparation: 'La commande est encore en préparation.',
+  colis_en_acheminement: 'Le colis est en cours d’acheminement chez le transporteur.',
+  colis_au_point_relais: 'Le colis attend au point relais.',
+  colis_immobile_reclamation: 'Le colis ne bouge plus depuis plusieurs jours : réclamation chez Futurlog, puis réponse à la cliente.',
+  e_mail_a_numero_absent: 'Aucun n° de commande trouvé : la réponse le demande à la cliente.',
+  retractation_retour: 'Rétractation dans le délai : la réponse explique le retour.',
+  erreur_preparation_justificatifs: 'Erreur de produit signalée : la réponse demande les justificatifs.',
+  livre_non_recu_verifications: 'Colis livré mais non reçu : la réponse demande les vérifications d’usage.',
+  t9_precision: 'Le message n’est pas clair : la réponse demande une précision.',
+  dossier_valide_f2_t5: 'Demande déjà validée par votre équipe : prise en charge de l’erreur de produit.',
+  dossier_valide_f3_t8: 'Demande déjà validée par votre équipe : prise en charge du colis non reçu.',
+  pieces_rattachees: 'Les pièces reçues sont rattachées à la demande.',
+};
+
+// Ce que votre équipe a fait, d'après le juge (concordances.processus_equipe), en mots d'équipe. « autre » et « indéterminable » : rien n'est affirmé.
+export const PROCESSUS_EQUIPE: Record<string, string> = {
+  suivi_info: 'Votre équipe a donné des nouvelles du colis.',
+  enquete_transporteur: 'Votre équipe a ouvert une enquête chez le transporteur.',
+  livre_non_recu_procedure: 'Votre équipe a suivi la démarche du colis livré mais non reçu.',
+  retour_retractation: 'Votre équipe a organisé le retour de la rétractation.',
+  justificatifs_produit: 'Votre équipe a demandé des photos ou justificatifs du produit.',
+  renvoi_remplacement: 'Votre équipe a renvoyé ou remplacé le produit.',
+  remboursement: 'Votre équipe a remboursé la cliente.',
+  annulation: 'Votre équipe a annulé la commande.',
+  modification_commande: 'Votre équipe a modifié la commande.',
+  point_relais: 'Votre équipe a répondu sur le point relais.',
+  facture: 'Votre équipe a envoyé la facture.',
+  demande_precision: 'Votre équipe a demandé une précision à la cliente.',
+  information_produit: 'Votre équipe a renseigné la cliente sur un produit.',
+  redirection: 'Votre équipe a orienté la cliente vers le bon interlocuteur.',
+};
 
 // Ce que le juge a lu de la réponse réelle de l'équipe, comparé à la simulation (store/ecarts.ts). Les deux tickets « manquant » et « en trop »
 // sont des déductions : l'API de Futurlog ne se lit pas.
@@ -170,7 +238,7 @@ export const REFUS_AVIS: Record<string, string> = {
   cible_inconnue: 'Cette carte n’existe plus.',
   verdict_invalide: 'Choisissez « C’est juste » ou « À corriger ».',
   attendu_invalide: 'Dites ce qu’il aurait fallu faire.',
-  note_invalide: 'La phrase est trop longue ou contient une adresse, un lien ou un n° de commande.',
+  note_invalide: 'La phrase est trop longue ou contient des coordonnées, un lien ou un numéro (commande, téléphone, code postal).',
   non_autorise: 'Votre session n’a pas ce droit.',
 };
 export const REFUS_AVIS_INCONNU = 'Avis refusé. Réessayez dans une minute.';
@@ -180,7 +248,15 @@ export const REFUS_AVIS_INCONNU = 'Avis refusé. Réessayez dans une minute.';
 export const MISE_EN_SERVICE = {
   titre: 'Mise en service',
   phrase: 'Ce que le service aurait fait avant chaque réponse de l’équipe, jugé par l’équipe et comparé à ce qu’elle a vraiment fait. Rien n’est envoyé par ces simulations.',
-  versionCourante: (v: string | null) => (v === null ? 'Aucune version observée.' : `Version courante du routeur : ${v}. Les autres versions ne sont jamais mélangées à son compte.`),
+  versionCourante: (v: { simulation: string | null; decision: string | null }) => (v.simulation === null && v.decision === null ? 'Aucune version observée.'
+    : `Versions courantes du routeur : simulations ${v.simulation ?? 'aucune'}, décisions réelles ${v.decision ?? 'aucune'}. Les autres versions ne sont jamais mélangées à leur compte.`),
+  genres: { simulation: 'simulations', decision: 'décisions réelles' },
+  concordanceTitre: (t: string) => `${t} : concordance et justesse`,
+  ecartsDetailTitre: (t: string) => `${t} : nature des écarts`,
+  noteEquipe: 'Phrase de l’équipe',
+  equipeA: 'l’équipe a fait',
+  ecartLu: 'écart',
+  cas: 'cas',
   tableau: 'Par flux et type de réponse',
   colonnes: { flux: 'Flux', type: 'Type de réponse', vues: 'Décisions vues', jugees: 'Jugées', justes: 'Justes', aCorriger: 'À corriger', partJuste: 'Part juste', seuil: 'Seuil', resteAVoir: 'Reste à voir', resteAJuger: 'Reste à juger', borne: 'Borne 3/n' },
   seuils: 'Seuils : 100 décisions par flux, 300 pour une écriture externe (ticket Futurlog). Borne 3/n : à 0 erreur sur n cartes jugées, le taux d’erreur est sous 3/n (environ 95 % de confiance).',

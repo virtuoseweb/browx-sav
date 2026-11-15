@@ -11,14 +11,19 @@ import type { AvisLu, CarteLue } from '../../store/revue-simulations.ts';
 import { FAMILLE_ETRANGERE, SIGNAL, libelleIntention } from './libelles.ts';
 import { decouperBloc, objetDe, segmentsDe } from './modeles.ts';
 import { raisonLaissee } from './demandes.ts';
-import { CARTE, ECARTS_EQUIPE, ETAPES_EQUIPE, TYPES_EQUIPE, libelleType, libelleVariableCarte, reglesEquipe } from './vocabulaire-simulations.ts';
+import { estRaisonGenerique, raisonExacte } from './vocabulaire-categories.ts';
+import {
+  CARTE, ECARTS_EQUIPE, ETAPES_EQUIPE, MOTIFS_REPONSE, PROCESSUS_EQUIPE, TYPES_EQUIPE, libelleType, libelleVariableCarte, reglesEquipe,
+} from './vocabulaire-simulations.ts';
 
+// `libelle` vide : le texte du modèle nomme déjà la variable juste avant (« N° de suivi : {tracking_number} ») ; seul « lu à l'envoi » s'affiche.
 export type SegmentRendu = { texte: string } | { variable: string; libelle: string; valeur: string | null };
 export interface TexteRendu { objet: SegmentRendu[] | null; corps: SegmentRendu[]; pieces: string[] }
 export type GenreGeste = 'reponse' | 'reclamation' | 'relance' | 'simple';
 export interface Geste {
   genre: GenreGeste;
   phrase: string;
+  titreTexte: string; // « Message tel qu'il serait envoyé à la cliente » ou « Réclamation telle qu'elle serait envoyée à Futurlog »
   // null : pas de texte (geste simple), ou texte du modèle illisible (`illisible`).
   texte: TexteRendu | null;
   illisible: boolean;
@@ -44,7 +49,9 @@ export interface CarteVue {
   arret: string | null; // où la chaîne s'est arrêtée
   relance: string | null;
   sortie: string; // ce qui est vraiment parti (décision réelle) ou « rien n'est parti » (simulation)
-  comparaison: string | null; // ce qu'a fait l'équipe, selon le juge
+  // Ce qu'a fait l'équipe selon le juge, ce que le service aurait fait, et l'écart : trois lignes alignées.
+  comparaison: { equipe: string; service: string; ecart: string } | null;
+  reponseLe: Date | null; // simulation : date de la réponse de l'équipe en face (la carte se place avant elle)
   avis: { mon: AvisVue | null; autres: number };
 }
 
@@ -56,8 +63,15 @@ function valeurDe(nom: string, c: CarteLue): string | null {
   if (nom === 'lien_portail') return LIEN_PORTAIL;
   return null; // prenom, lien_suivi, transporteur, numero_suivi, produit... : lus à l'envoi
 }
-const segmentsRendus = (texte: string, c: CarteLue): SegmentRendu[] =>
-  segmentsDe(texte).map((s) => ('variable' in s ? { variable: s.variable, libelle: libelleVariableCarte(s.variable) ?? CARTE.variableInconnue, valeur: valeurDe(s.variable, c) } : s));
+function segmentsRendus(texte: string, c: CarteLue): SegmentRendu[] {
+  const segs = segmentsDe(texte);
+  return segs.map((s, i) => {
+    if (!('variable' in s)) return s;
+    const libelle = libelleVariableCarte(s.variable) ?? CARTE.variableInconnue;
+    const avant = i > 0 && !('variable' in segs[i - 1]!) ? (segs[i - 1] as { texte: string }).texte.toLocaleLowerCase('fr-FR').trimEnd() : '';
+    return { variable: s.variable, libelle: avant.endsWith(`${libelle.toLocaleLowerCase('fr-FR')} :`) ? '' : libelle, valeur: valeurDe(s.variable, c) };
+  });
+}
 
 // Gabarit du texte envoyé : mêmes règles que core/modeles.ts (bloc unique, variante sans n° de T3, « Bonjour » sans prénom). Un contenu qu'on ne sait
 // pas découper n'est pas rendu (jamais un texte supposé).
@@ -93,12 +107,13 @@ function gabaritTicket(code: string, md: string): { objet: string | null; corps:
   return code === 'F4' || code === 'F5' ? { objet: null, corps: `${objet}\n\n${bloc.corps}` } : { objet, corps: bloc.corps };
 }
 
-function rendre(code: string, md: string | null, c: CarteLue): { texte: TexteRendu | null; illisible: boolean } {
-  if (md === null) return { texte: null, illisible: true };
+function rendre(code: string, md: string | null, c: CarteLue): { texte: TexteRendu | null; illisible: boolean; titreTexte: string } {
+  const titreTexte = /^F\d$/.test(code) ? CARTE.texteReclamation : CARTE.texteRendu;
+  if (md === null) return { texte: null, illisible: true, titreTexte };
   const g = /^F\d$/.test(code) ? gabaritTicket(code, md) : gabaritMessage(code, md, c);
-  if (g === null) return { texte: null, illisible: true };
+  if (g === null) return { texte: null, illisible: true, titreTexte };
   const pieces = code === 'T4' ? [CARTE.piece('attestation de non-conformité de la commande')] : code === 'T7' ? [CARTE.pieceSelonTransporteur] : [];
-  return { texte: { objet: g.objet === null ? null : segmentsRendus(g.objet, c), corps: segmentsRendus(g.corps, c), pieces }, illisible: false };
+  return { texte: { objet: g.objet === null ? null : segmentsRendus(g.objet, c), corps: segmentsRendus(g.corps, c), pieces }, illisible: false, titreTexte };
 }
 
 // --- Relance J+4/5 ---
@@ -154,8 +169,8 @@ function gestesDe(c: CarteLue, reel: boolean, md: (code: string) => string | nul
       g.push({ genre: 'reclamation', phrase: CARTE.reclamation(sujetFuturlog(a as keyof typeof TYPES_EQUIPE), reel), ...rendre(a, md(a), c) });
     } else if ((GESTES_RELANCE as readonly string[]).includes(a) && Object.hasOwn(TYPES_EQUIPE, a)) {
       g.push({ genre: 'relance', phrase: CARTE.relanceFuturlog(sujetFuturlog(a as keyof typeof TYPES_EQUIPE), reel), ...rendre(a, md(a), c) });
-    } else if (a === 'rattachement_pieces') g.push({ genre: 'simple', phrase: CARTE.rattacher(reel), texte: null, illisible: false });
-    else if (a === 'fiche_validation_humaine') g.push({ genre: 'simple', phrase: CARTE.fiche(reel), texte: null, illisible: false });
+    } else if (a === 'rattachement_pieces') g.push({ genre: 'simple', phrase: CARTE.rattacher(reel), titreTexte: CARTE.texteRendu, texte: null, illisible: false });
+    else if (a === 'fiche_validation_humaine') g.push({ genre: 'simple', phrase: CARTE.fiche(reel), titreTexte: CARTE.texteRendu, texte: null, illisible: false });
   }
   return g;
 }
@@ -177,11 +192,21 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   const tickets = c.actions.some((a) => (GESTES_TICKET as readonly string[]).includes(a));
   const pourquoi: string[] = [];
   if (raison !== null) pourquoi.push(raison);
+  // Carte qui répond : la raison de la réponse (motif), puis les règles citées (§ et R), jamais un code.
+  if (!laissee) {
+    const exacte = Object.hasOwn(MOTIFS_REPONSE, c.motif) ? MOTIFS_REPONSE[c.motif]! : raisonExacte(c.motif, { a: c.intentionA, b: c.intentionB });
+    if (exacte !== null && !estRaisonGenerique(exacte)) pourquoi.push(/[.!?]$/.test(exacte) ? exacte : `${exacte}.`);
+  }
   if (bloque) pourquoi.push(`Ce type de réponse n’est pas encore ouvert au service${nom === null ? '' : ` (${nom.toLocaleLowerCase('fr-FR')})`} : il vous l’aurait laissée.`);
   pourquoi.push(...reglesEquipe(c.regle));
   const aucunGeste = gestes.length === 0;
   const headline = laissee ? CARTE.laissee(reel) : rien || aucunGeste ? CARTE.rien(reel) : gestes[0]!.phrase;
-  const comparaison = c.concordance === null ? null : ECARTS_EQUIPE[c.concordance.ecart];
+  // Comparaison : un geste préparé mais pas encore ouvert est jugé sur la route prévue ; la phrase d'écart le dit (jamais « la même chose » que « laissée »).
+  const comparaison = c.concordance === null ? null : {
+    equipe: c.concordance.processusEquipe !== null && Object.hasOwn(PROCESSUS_EQUIPE, c.concordance.processusEquipe) ? PROCESSUS_EQUIPE[c.concordance.processusEquipe]! : CARTE.equipeInconnue,
+    service: bloque && gestes.length > 0 ? `${headline} ${CARTE.siOuvert(gestes[0]!.phrase)}` : headline,
+    ecart: bloque && c.concordance.ecart === 'concordant' ? CARTE.concordantSiOuvert : ECARTS_EQUIPE[c.concordance.ecart],
+  };
   const rang = c.cible.genre === 'simulation' ? c.rang : null;
   const mon = c.avis.find((a) => a.auteur === moi);
   const sortie = reel
@@ -194,6 +219,21 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     laissee, rien: rien || (!laissee && aucunGeste), headline, gestes: bloque || !laissee ? gestes : [], gestesSiAutorise: bloque,
     pourquoi, faits: faitsDe(c), arret: laissee ? etape : null,
     relance: tickets && !laissee ? CARTE.relance(dateLongue(ajouterJoursOuvres(c.le, RELANCE_JOURS_OUVRES))) : null,
-    sortie, comparaison, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },
+    sortie, comparaison, reponseLe: reel ? null : c.reponseEquipeLe, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },
+  };
+}
+
+// --- Retour de l'avis (adresse de la page après la server action) ---
+
+export interface RetourAvis { issue: string | null; refus: string | null; carte: string | null; attendu: string | null }
+const ATTENDUS_CARTE: readonly string[] = [...Object.keys(TYPES_EQUIPE)];
+// Paramètres de l'adresse, relus : la carte visée (`simulation-12`), l'issue ou le refus, et ce qu'il aurait fallu faire (liste fermée seulement).
+export function retourAvis(r: Record<string, string | string[] | undefined>): RetourAvis {
+  const un = (k: string): string | null => (typeof r[k] === 'string' ? r[k] as string : null);
+  const carte = un('avis_carte');
+  const attendu = un('avis_attendu');
+  return {
+    issue: un('avis'), refus: un('avis_refus'), carte: carte !== null && /^(simulation|decision)-\d{1,10}$/.test(carte) ? carte : null,
+    attendu: attendu !== null && ATTENDUS_CARTE.includes(attendu) ? attendu : null,
   };
 }

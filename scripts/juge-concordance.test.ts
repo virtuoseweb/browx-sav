@@ -406,6 +406,49 @@ describe('juge de concordance : simulations par rang, décisions réelles, écri
     }
   });
 
+  // Revue logique, constat 4 : nos propres envois ne rendent pas le fil humain ; une décision réelle peut porter sur c2, après un envoi du service.
+  it('décision réelle sur un message postérieur à un envoi du service : le juge lit la demande qui se termine au message décidé (c2), pas la première', async () => {
+    const claude = clientFaux([fiche('annulation', 'annulation')]);
+    const envoi = { ...msg('filD-e1', BOITE, '2026-11-10T08:00:00Z', 'Bonjour, ENVOI_SERVICE suivi. Cordialement.'), labelIds: ['SENT'] };
+    const f: FilGmail = { id: 'filD', messages: [
+      msg('filD-c1', CLIENTE, '2026-11-10T07:00:00Z', 'Bonjour, DEMANDE_UN ou est mon colis.'), envoi,
+      msg('filD-c2', CLIENTE, '2026-11-10T09:00:00Z', 'Bonjour, DEMANDE_DEUX je veux annuler.'), msg('filD-e2', BOITE, '2026-11-10T10:00:00Z', 'Bonjour, REPONSE_EQUIPE annulation faite. Cordialement.'),
+    ] };
+    const d = ligne(7, { cible: { genre: 'decision', id: 7 }, filId: 'filD', rang: null, messageGmail: 'filD-c2', reponseEquipeGmailId: null });
+    const b = await evaluer(deps([d], { filD: f }, claude), { max: 5 });
+    assert.equal(b.jugees.length, 1);
+    const envoye = texteEnvoye(claude.params[0]);
+    assert.ok(envoye.includes('DEMANDE_DEUX') && envoye.includes('REPONSE_EQUIPE'), 'la demande décidée et sa réponse');
+    assert.ok(!envoye.includes('DEMANDE_UN'), 'jamais la première demande');
+    assert.equal(b.jugees[0]!.ligne.memeMessage, true);
+  });
+
+  // Revue logique, constat 5 : avec --ecrire, la comparaison couvre toute la base (relue après les écritures) ; sans, elle le dit.
+  it('rapport complet : avec --ecrire, comparaison relue en base (lignes déjà jugées comprises) ; sans --ecrire, limitée à l\'exécution et dit', async () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'juge-base-'));
+    try {
+      const sortie = join(dossier, 'r.md');
+      const ancienne = {
+        cible: { genre: 'simulation' as const, id: 42 }, filId: 'filX', dossierId: 42, flux: 'flux_3', route: 'exception', codeMessage: null, actions: [], regle: 'R77', motif: 'm', version: 'v-ombre', rang: 1,
+        le: new Date('2026-11-01T10:00:00Z'), avis: [], concordance: { ecart: 'autre_reponse' as const, processusEquipe: 'suivi_info', verdictJuge: 'meme_processus', versionJuge: 'j' },
+      };
+      let relue = 0;
+      const d = { ...deps([ligne(1), ligne(42, { jugeeParCetteVersion: true })], { fil1: fil('fil1') }, clientFaux([fiche('suivi_info', 'suivi_colis')])),
+        ecrireConcordance: async () => {}, lignesMesure: async () => { relue++; return [ancienne]; } };
+      assert.equal(await lancerJuge(['--sortie', sortie, '--ecrire'], env, { ecrire: (c, t) => writeFileSync(c, t), journal: () => {} }, async () => ({ deps: d, fermer: async () => {} })), 0);
+      assert.equal(relue, 1);
+      const r = readFileSync(sortie, 'utf8');
+      assert.match(r, /autre_reponse : laisser, règle R77 : 1/, 'la ligne jugée par une exécution précédente est dans le comparatif');
+      assert.match(r, /toutes les lignes jugées en base/);
+      assert.equal(await lancerJuge(['--sortie', sortie], env, { ecrire: (c, t) => writeFileSync(c, t), journal: () => {} }, async () => ({ deps: d, fermer: async () => {} })), 0);
+      const r2 = readFileSync(sortie, 'utf8');
+      assert.equal(relue, 1, 'sans --ecrire : pas de relecture');
+      assert.match(r2, /ne couvre que les lignes jugées par cette exécution/);
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  });
+
   it('rapport complet : la comparaison (écarts par flux, type de réponse et règle) suit le détail du juge, en codes', async () => {
     const claude = clientFaux([fiche('suivi_info', 'suivi_colis')]);
     const dossier = mkdtempSync(join(tmpdir(), 'juge-comparaison-'));

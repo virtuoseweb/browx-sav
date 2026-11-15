@@ -68,6 +68,7 @@ export interface CarteLue {
   agi: { envoye: boolean; ticket: boolean; brouillon: boolean };
   reponseEquipeLe: Date | null; // simulation : la réponse de l'équipe en face
   reponseEquipe: boolean; // une réponse de l'équipe a été relevée (identifiant Gmail gardé)
+  reponseEquipeGmailId: string | null; // son identifiant Gmail (jamais un texte) : lie la carte au message de la conversation
   concordance: ConcordanceLue | null;
   avis: AvisLu[];
 }
@@ -84,8 +85,14 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
     db.select().from(decisions).where(and(
       inArray(decisions.filId, ids), not(sql`${decisions.messageGmail} ~ ${RE_EXECUTEUR}`), not(like(decisions.versionRouteur, '%-rejeu')),
     )).orderBy(asc(decisions.decideLe), asc(decisions.id)),
-    db.select().from(simulations).where(inArray(simulations.filId, ids)).orderBy(asc(simulations.filId), asc(simulations.rang), asc(simulations.calculeLe)),
-  ]);
+    db.select().from(simulations).where(inArray(simulations.filId, ids)).orderBy(asc(simulations.filId), asc(simulations.rang), asc(simulations.calculeLe), asc(simulations.id)),
+  ]).then(([d, toutes]) => {
+    // Une carte par réponse de l'équipe (fil, rang) : la simulation la plus récente, toutes versions du routeur confondues (jamais deux cartes
+    // contradictoires pour la même réponse). Une ancienne version n'a plus de carte, donc plus d'avis possible (commandes-avis.ts relit ces cartes).
+    const recente = new Map<string, (typeof toutes)[number]>();
+    for (const s of toutes) recente.set(`${s.filId}|${s.rang}`, s); // triées par date de calcul : la dernière l'emporte
+    return [d, [...recente.values()]] as const;
+  });
   const idsDecisions = decs.map((d) => d.id);
   const idsSimulations = sims.map((s) => s.id);
   const [lEnvois, lTickets, lBrouillons, lAvis, lConcordances] = await Promise.all([
@@ -131,7 +138,7 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
       routeAujourdhui: d.routeAujourdhui, codeMessage: d.codeMessage, actions: d.actions, motif: d.motif, regle: d.regle, urgente: d.urgente,
       flux: null, intentionA: d.intentionA, intentionB: d.intentionB, numeroRetenu: d.numeroRetenu, prenomPresent: d.prenomPresent, variante: d.variante,
       etape: null, signaux: [], familles: [], identiteConfirmee: null, clientConnu: d.clientConnu, retrouvePar: d.retrouvePar, categorieFormulaire: d.categorieFormulaire,
-      sansClassifieur: null, agi: aAgi(d.id), reponseEquipeLe: null, reponseEquipe: false,
+      sansClassifieur: null, agi: aAgi(d.id), reponseEquipeLe: null, reponseEquipe: false, reponseEquipeGmailId: null,
       concordance: concordanceDe.get(cleDeCible(cible)) ?? null, avis: avisDe.get(cleDeCible(cible)) ?? [],
     });
   }
@@ -142,7 +149,7 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
       route: s.route, routeAujourdhui: s.routeAujourdhui, codeMessage: s.codeMessage, actions: s.actions, motif: s.motif, regle: s.regle, urgente: s.urgente, flux: s.flux,
       intentionA: s.intentionA, intentionB: s.intentionB, numeroRetenu: s.numeroRetenu, prenomPresent: s.prenomPresent, variante: s.variante, etape: s.etape,
       signaux: s.signaux, familles: s.familles, identiteConfirmee: s.identiteConfirmee, clientConnu: null, retrouvePar: null, categorieFormulaire: null,
-      sansClassifieur: s.sansClassifieur, agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: s.reponseEquipeLe, reponseEquipe: s.reponseEquipeGmailId !== null,
+      sansClassifieur: s.sansClassifieur, agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: s.reponseEquipeLe, reponseEquipe: s.reponseEquipeGmailId !== null, reponseEquipeGmailId: s.reponseEquipeGmailId,
       concordance: concordanceDe.get(cleDeCible(cible)) ?? null, avis: avisDe.get(cleDeCible(cible)) ?? [],
     });
   }
@@ -171,11 +178,11 @@ export interface NouvelAvis {
   note?: string | null;
 }
 const ID_MAX = 2_147_483_647;
-const MOTIF_NOTE = new RegExp(MOTIF_NOTE_INTERDIT);
+const MOTIF_NOTE = new RegExp(MOTIF_NOTE_INTERDIT, 'i');
 
 // Avis valide, normalisé (mêmes règles que les contraintes de la table, refusées ici avec un code avant d'atteindre la base). « C'est juste » ne garde
 // ni ce qu'il aurait fallu faire, ni note ; « À corriger » exige ce qu'il aurait fallu faire (liste fermée) et accepte une note courte, sans arobase,
-// URL ni suite de 5 chiffres.
+// URL ni suite de 5 chiffres même séparés (NFKC, sans casse : MOTIF_NOTE_INTERDIT).
 export function avisValide(a: NouvelAvis): { auteur: string; cible: Cible; verdict: VerdictAvis; attendu: Attendu | null; note: string | null } {
   let auteur: string;
   try {
@@ -189,7 +196,7 @@ export function avisValide(a: NouvelAvis): { auteur: string; cible: Cible; verdi
   const verdict = a.verdict as VerdictAvis;
   if (verdict === 'juste') return { auteur, cible: a.cible, verdict, attendu: null, note: null };
   if (a.attendu == null || !(ATTENDUS as readonly string[]).includes(a.attendu)) throw new RefusAvis('attendu_invalide');
-  const note = (a.note ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  const note = (a.note ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
   if (note.length > NOTE_MAX || MOTIF_NOTE.test(note)) throw new RefusAvis('note_invalide');
   return { auteur, cible: a.cible, verdict, attendu: a.attendu as Attendu, note: note === '' ? null : note };
 }

@@ -32,12 +32,12 @@ function TableauMiseEnService({ m }: { m: MiseEnService }) {
           {m.groupes.map((g) => (
             <Fragment key={g.groupe}>
               <tr data-groupe={g.groupe}>
-                <th scope="row">{g.groupe}</th><td>{M.tous}</td><td className="code">{g.vues}</td><td className="code">{g.jugees}</td><td className="code">{g.justes}</td>
+                <th scope="row" className="cle-code">{g.groupe}</th><td>{M.tous}</td><td className="code">{g.vues}</td><td className="code">{g.jugees}</td><td className="code">{g.justes}</td>
                 <td className="code">{g.aCorriger}</td><td className="code">{pc(g.partJuste)}</td><td className="code">{g.seuil}</td><td className="code">{g.resteAVoir}</td><td className="code">{g.resteAJuger}</td><td className="code">{borne(g)}</td>
               </tr>
               {g.types.map((t) => (
                 <tr key={`${g.groupe}-${t.type}`} data-type={t.type}>
-                  <th scope="row" className="secondaire">{g.groupe}</th><td>{t.type}</td><td className="code">{t.vues}</td><td className="code">{t.jugees}</td><td className="code">{t.justes}</td>
+                  <th scope="row" className="secondaire cle-code">{g.groupe}</th><td className="code">{t.type}</td><td className="code">{t.vues}</td><td className="code">{t.jugees}</td><td className="code">{t.justes}</td>
                   <td className="code">{t.aCorriger}</td><td className="code">{pc(t.partJuste)}</td><td /><td /><td /><td className="code">{borne(t)}</td>
                 </tr>
               ))}
@@ -49,27 +49,49 @@ function TableauMiseEnService({ m }: { m: MiseEnService }) {
   );
 }
 
+// Deux tableaux par ventilation (revue UX : 14 colonnes débordaient à 1366 px) : concordance et justesse d'abord, nature des écarts ensuite.
+// Le titre est un intertitre aligné à gauche, au-dessus de son tableau ; la clé (code, version) garde sa casse (th.cle-code).
 function TableauEcarts({ titre, lignes }: { titre: string; lignes: MesureEcarts[] }) {
   return (
-    <div className="tableau-cadre" data-ecarts={titre}>
-      <table className="empilable">
-        <caption className="caption secondaire">{titre}</caption>
-        <thead>
-          <tr><th scope="col">Clé</th><th scope="col">Lignes jugées</th><th scope="col">Comparables</th><th scope="col">Concordants</th><th scope="col">Concordance</th>{ECARTS_AFFICHES.map((e) => <th key={e} scope="col">{e}</th>)}<th scope="col">Non comparables</th><th scope="col">Jugées par l’équipe</th><th scope="col">Justes</th><th scope="col">Justesse</th></tr>
-        </thead>
-        <tbody>
-          {lignes.map((l) => (
-            <tr key={l.cle}>
-              <th scope="row">{l.cle}</th><td className="code">{l.lignes}</td><td className="code">{l.comparables}</td><td className="code">{l.concordants}</td><td className="code">{pc(l.tauxConcordance)}</td>
-              {ECARTS_AFFICHES.map((e) => <td key={e} className="code">{l.parEcart[e]}</td>)}<td className="code">{l.parEcart.non_comparable}</td><td className="code">{l.jugees}</td><td className="code">{l.justes}</td><td className="code">{pc(l.tauxJustesse)}</td>
-            </tr>
-          ))}
-          {lignes.length === 0 && <tr><td colSpan={10}><Vide /></td></tr>}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <h3 className="dm-etiquette">{M.concordanceTitre(titre)}</h3>
+      <div className="tableau-cadre" data-ecarts={titre}>
+        <table className="empilable">
+          <thead>
+            <tr><th scope="col">Clé</th><th scope="col">Lignes jugées</th><th scope="col">Comparables</th><th scope="col">Concordants</th><th scope="col">Concordance</th><th scope="col">Jugées par l’équipe</th><th scope="col">Justes</th><th scope="col">Justesse</th></tr>
+          </thead>
+          <tbody>
+            {lignes.map((l) => (
+              <tr key={l.cle}>
+                <th scope="row" className="cle-code">{l.cle}</th><td className="code">{l.lignes}</td><td className="code">{l.comparables}</td><td className="code">{l.concordants}</td><td className="code">{pc(l.tauxConcordance)}</td>
+                <td className="code">{l.jugees}</td><td className="code">{l.justes}</td><td className="code">{pc(l.tauxJustesse)}</td>
+              </tr>
+            ))}
+            {lignes.length === 0 && <tr><td colSpan={8}><Vide /></td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <h3 className="dm-etiquette">{M.ecartsDetailTitre(titre)}</h3>
+      <div className="tableau-cadre" data-ecarts-detail={titre}>
+        <table className="empilable">
+          <thead>
+            <tr><th scope="col">Clé</th>{ECARTS_AFFICHES.map((e) => <th key={e} scope="col">{e}</th>)}<th scope="col">Non comparables</th></tr>
+          </thead>
+          <tbody>
+            {lignes.map((l) => (
+              <tr key={l.cle}>
+                <th scope="row" className="cle-code">{l.cle}</th>{ECARTS_AFFICHES.map((e) => <td key={e} className="code">{l.parEcart[e]}</td>)}<td className="code">{l.parEcart.non_comparable}</td>
+              </tr>
+            ))}
+            {lignes.length === 0 && <tr><td colSpan={7}><Vide /></td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
+
+const lien = (c: { cible: { genre: string; id: number }; dossierId: number | null }) => (c.dossierId === null ? null : `/dossiers/${c.dossierId}#${c.cible.genre}-${c.cible.id}`);
 
 function Ecarts({ c }: { c: Comparaison }) {
   if (c.total.lignes === 0) return <EtatVide variante="ligne">{M.ecartsVide}</EtatVide>;
@@ -80,12 +102,24 @@ function Ecarts({ c }: { c: Comparaison }) {
       <TableauEcarts titre="Par type de réponse" lignes={c.parType} />
       <TableauEcarts titre="Par règle" lignes={c.parRegle} />
       <h3 className="dm-etiquette">{M.frequents}</h3>
-      {c.frequents.length === 0 ? <Vide /> : <ul data-ecarts-frequents>{c.frequents.map((f) => <li key={`${f.ecart}|${f.type}|${f.regle}`}>{f.ecart} : {f.type}, règle {f.regle} : {f.n}</li>)}</ul>}
+      {c.frequents.length === 0 ? <Vide /> : (
+        <ul data-ecarts-frequents>
+          {c.frequents.map((f) => (
+            <li key={`${f.ecart}|${f.type}|${f.regle}`}>
+              {f.ecart} : {f.type}, règle {f.regle} : {f.n}{' '}({M.cas}{' '}
+              {f.cas.map((x, i) => {
+                const h = lien(x);
+                return <Fragment key={`${x.cible.genre}-${x.cible.id}`}>{i > 0 && ', '}{h === null ? `${x.cible.genre} ${x.cible.id}` : <Link href={h} className="code">{`n° ${x.dossierId}`}</Link>}</Fragment>;
+              })})
+            </li>
+          ))}
+        </ul>
+      )}
       <h3 className="dm-etiquette">{M.evolution}</h3>
       <div className="tableau-cadre" data-ecarts="evolution">
         <table className="empilable">
-          <thead><tr><th scope="col">Version</th><th scope="col">Décisions vues</th><th scope="col">Comparables</th><th scope="col">Concordants</th><th scope="col">Concordance</th><th scope="col">Jugées par l’équipe</th><th scope="col">Justes</th><th scope="col">Justesse</th></tr></thead>
-          <tbody>{c.evolution.map((e) => <tr key={e.version}><th scope="row">{e.version}</th><td className="code">{e.vues}</td><td className="code">{e.comparables}</td><td className="code">{e.concordants}</td><td className="code">{pc(e.tauxConcordance)}</td><td className="code">{e.jugees}</td><td className="code">{e.justes}</td><td className="code">{pc(e.tauxJustesse)}</td></tr>)}</tbody>
+          <thead><tr><th scope="col">Genre</th><th scope="col">Version</th><th scope="col">Décisions vues</th><th scope="col">Comparables</th><th scope="col">Concordants</th><th scope="col">Concordance</th><th scope="col">Jugées par l’équipe</th><th scope="col">Justes</th><th scope="col">Justesse</th></tr></thead>
+          <tbody>{c.evolution.map((e) => <tr key={`${e.genre}-${e.version}`}><td>{M.genres[e.genre]}</td><th scope="row" className="cle-code">{e.version}</th><td className="code">{e.vues}</td><td className="code">{e.comparables}</td><td className="code">{e.concordants}</td><td className="code">{pc(e.tauxConcordance)}</td><td className="code">{e.jugees}</td><td className="code">{e.justes}</td><td className="code">{pc(e.tauxJustesse)}</td></tr>)}</tbody>
         </table>
       </div>
     </>
@@ -102,16 +136,16 @@ export default async function MiseEnService() {
   }
   if (lues === null) return (<><EnTete titre={M.titre} phrase={M.phrase} /><EtatVide>{M.indisponible}</EtatVide></>);
   const m = miseEnService(lues);
-  const c = comparaison(lues, m.version);
+  const c = comparaison(lues, m.versions);
   return (
     <>
       <EnTete titre={M.titre} phrase={M.phrase} actions={<a href="/mise-en-service/export" className="bouton bouton-secondaire" data-export="markdown">{M.exporter}</a>} />
-      <p className="caption" data-mise-en-service="version">{M.versionCourante(m.version)}</p>
+      <p className="caption" data-mise-en-service="version">{M.versionCourante(m.versions)}</p>
       <Section titre={M.tableau} id="mes-tableau">
         <TableauMiseEnService m={m} />
         <p className="caption secondaire">{M.seuils}</p>
         {m.autresVersions.length > 0 && (
-          <p className="caption secondaire" data-mise-en-service="anciennes">{M.versionsAnterieures} : {m.autresVersions.map((v) => `${v.version} (${v.vues} vues, ${v.jugees} jugées, ${v.aCorriger} à corriger)`).join(', ')}</p>
+          <p className="caption secondaire" data-mise-en-service="anciennes">{M.versionsAnterieures} : {m.autresVersions.map((v) => `${M.genres[v.genre]} ${v.version} (${v.vues} vues, ${v.jugees} jugées, ${v.aCorriger} à corriger)`).join(', ')}</p>
         )}
       </Section>
       <Section titre={M.aCorrigerTitre} id="mes-a-corriger">
@@ -120,7 +154,10 @@ export default async function MiseEnService() {
             {m.aCorriger.map((a) => (
               <li key={`${a.cible.genre}-${a.cible.id}`}>
                 {a.dossierId === null ? <Vide /> : <Link href={`/dossiers/${a.dossierId}#${a.cible.genre}-${a.cible.id}`} className="code">{M.voirLaDemande} n°&nbsp;{a.dossierId}</Link>}
-                {' '}: {a.groupe}, {a.type}, règle {a.regle}{a.rang === null ? '' : `, rang ${a.rang}`}, {M.attendu.toLocaleLowerCase('fr-FR')} {a.attendus.join(' ou ') || M.nonPrecise}
+                {' '}: {a.groupe}, {a.type}{a.actions.length === 0 ? '' : ` + ${a.actions.join(' + ')}`}, règle {a.regle}{a.rang === null ? '' : `, rang ${a.rang}`}, {M.attendu.toLocaleLowerCase('fr-FR')} {a.attendus.join(' ou ') || M.nonPrecise}
+                {a.processusEquipe !== null && <>, {M.equipeA} {a.processusEquipe}</>}{a.ecart !== null && <>, {M.ecartLu} {a.ecart}</>}
+                {/* Phrases de l'équipe : cette page d'administration seulement, jamais l'export. */}
+                {a.notes.map((n, i) => <p key={i} className="caption secondaire marge-nulle" data-note-equipe>{M.noteEquipe} : « {n} »</p>)}
               </li>
             ))}
           </ul>

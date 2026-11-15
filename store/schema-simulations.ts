@@ -1,4 +1,4 @@
-// Simulations du service et revue de l'équipe (migration 0030, docs/architecture.md « Simulations, avis et concordance »). Trois tables :
+// Simulations du service et revue de l'équipe (migration 0031, docs/architecture.md « Simulations, avis et concordance »). Trois tables :
 //  - `simulations` : ce que le routeur AURAIT fait juste avant chaque réponse de l'équipe dans un fil (rang 1, 2, 3...), avec l'explication en codes
 //    et en faits (jamais un texte de cliente, jamais un nom). Écrite par le pas d'ombre (jobs/ombre-humain.ts), lue par l'application (les cartes de la
 //    page d'une demande, la page « Mise en service ») : la table de la première lecture (migration 0023), elle, reste isolée de l'application (jobs/ombre-isolement.test.ts) ;
@@ -9,7 +9,7 @@
 // deux clés étrangères dont une seule est posée (contrainte `..._cible`), jamais une paire (genre, id) sans clé étrangère.
 // Fichier à part de store/schema.ts : celui-ci entre dans la version du routeur (store/db.ts l'importe), ces tables n'y entrent pas, et ni le routeur,
 // ni un envoi, ni le disjoncteur ne les lisent (garde de source, jobs/ombre-isolement.test.ts). Aucun texte de l'équipe n'y est gardé, hors une note
-// courte et bornée (sans arobase, URL ni suite de 5 chiffres) écrite par la personne qui donne son avis.
+// courte et bornée (sans arobase, URL ni suite de 5 chiffres, même séparés) écrite par la personne qui donne son avis.
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { INTENTIONS, ROUTES } from '../core/route/types.ts';
@@ -35,8 +35,11 @@ export const ATTENDUS = [...CODES_REPONSE_ATTENDUE, ...CODES_TICKET_ATTENDU, 'la
 export type Attendu = (typeof ATTENDUS)[number];
 
 export const NOTE_MAX = 280;
-// Même refus que la contrainte des propositions (store/schema.ts) : arobase, URL, suite de 5 chiffres (un n° de commande, un téléphone collé).
-export const MOTIF_NOTE_INTERDIT = '(@|https?:|www\\.|#?[0-9]{5})';
+// Refus des coordonnées de la cliente dans la note (saisie libre écrite en base) : arobase (et « (at) », « [at] », « arobase »), URL, cinq chiffres ou plus,
+// séparés ou non par une espace, un point ou un tiret (n° de commande, téléphone « 06 12 34 56 78 », code postal « 75 011 »). Lu sans casse, après
+// normalisation NFKC (chiffres et arobase pleine largeur repliés) : en code (avisValide) comme dans la contrainte `avis_note` (normalize(note, NFKC)).
+// Le nom d'une cliente, lui, n'est pas filtrable : le libellé du champ le demande à la personne.
+export const MOTIF_NOTE_INTERDIT = '(@|https?:|www\\.|[0-9]([ .-]?[0-9]){4,}|\\(at\\)|\\[at\\]|arobase)';
 
 // --- Simulations ---
 
@@ -45,6 +48,9 @@ export const simulations = pgTable('simulations', {
   decisionId: integer('decision_id').notNull().references(() => decisions.id), // la première décision réelle du fil (exception, fil_humain)
   filId: text('fil_id').notNull().references(() => fils.id),
   rang: integer('rang').notNull(), // k-ième réponse de l'équipe après la demande, la simulation se place juste avant elle
+  // Rangs du fil au moment du calcul (jobs/ombre-rangs.ts, hors réponses au-delà de RANG_MAX) : tant que le fil a moins de lignes à cette version, il
+  // redevient cible (rangs coupés par le budget de simulations, ou dont le calcul a échoué), store/ombre-humain.ts `asimuler`.
+  rangsDuFil: integer('rangs_du_fil').notNull(),
   messageGmail: text('message_gmail').notNull(), // dernier message de la cliente avant cette réponse (identifiant Gmail, jamais un texte)
   messageLe: instant('message_le'), // date de ce message : point de départ des jours ouvrés de la relance
   reponseEquipeGmailId: text('reponse_equipe_gmail_id'), // la k-ième réponse de l'équipe (revue humaine et juge), jamais son texte
@@ -79,6 +85,7 @@ export const simulations = pgTable('simulations', {
   check('simulations_route_aujourdhui', sql`${t.routeAujourdhui} in (${liste(ROUTES)})`),
   check('simulations_source', sql`${t.source} in (${liste(SOURCES_SIMULATION)})`),
   check('simulations_rang', sql`${t.rang} between 1 and ${sql.raw(String(RANG_MAX))}`),
+  check('simulations_rangs_du_fil', sql`${t.rangsDuFil} between ${t.rang} and ${sql.raw(String(RANG_MAX))}`),
   check('simulations_contexte', sql`${t.contexteEquipeRetire} = (${t.rang} > 1)`),
   check('simulations_reponse_courte', sql`char_length(${t.reponseEquipeGmailId}) <= 100`),
   check('simulations_codes', sql`char_length(${t.motif}) <= 200 and char_length(${t.regle}) <= 200 and char_length(${t.etape}) <= 200`),
@@ -104,7 +111,7 @@ export const avisSimulations = pgTable('avis_simulations', {
   check('avis_cible', sql`(${t.decisionId} is null) <> (${t.simulationId} is null)`),
   check('avis_verdict', sql`${t.verdict} in (${liste(VERDICTS_AVIS)})`),
   check('avis_attendu', sql`(${t.verdict} = 'juste' and ${t.attendu} is null and ${t.note} is null) or (${t.verdict} = 'a_corriger' and ${t.attendu} is not null and ${t.attendu} in (${liste(ATTENDUS)}))`),
-  check('avis_note', sql`${t.note} is null or (char_length(btrim(${t.note})) between 1 and ${sql.raw(String(NOTE_MAX))} and ${t.note} !~ ${sql.raw(`'${MOTIF_NOTE_INTERDIT}'`)})`),
+  check('avis_note', sql`${t.note} is null or (char_length(btrim(${t.note})) between 1 and ${sql.raw(String(NOTE_MAX))} and normalize(${t.note}, NFKC) !~* ${sql.raw(`'${MOTIF_NOTE_INTERDIT}'`)})`),
   check('avis_auteur', sql`char_length(${t.auteur}) between 3 and 200`),
   uniqueIndex('avis_decision_auteur').on(t.decisionId, t.auteur).where(sql`${t.decisionId} is not null`),
   uniqueIndex('avis_simulation_auteur').on(t.simulationId, t.auteur).where(sql`${t.simulationId} is not null`),

@@ -46,11 +46,14 @@ describe('couverture des listes fermées', () => {
     const etapes = ['entree', ...GRAPHE.flatMap((e) => e.diag)];
     for (const e of etapes) assert.ok(Object.hasOwn(V.ETAPES_EQUIPE, e), e);
   });
-  it('chaque règle R1 à R15 a sa phrase ; une règle composée donne une phrase par règle, sans doublon ; un paragraphe de la spec n\'en donne aucune', () => {
+  it('chaque règle R1 à R15 a sa phrase ; une règle composée donne une phrase par règle, sans doublon ; une section § de la spec donne la sienne', () => {
     for (let i = 1; i <= 15; i++) assert.ok(Object.hasOwn(V.REGLES_EQUIPE, `R${i}`), `R${i}`);
     assert.equal(V.reglesEquipe('R4, R11 e, R13 b').length, 3);
     assert.equal(V.reglesEquipe('R4, R4').length, 1);
-    assert.deepEqual(V.reglesEquipe('§3.1, C4'), []);
+    // Revue UX : les sections « § » (la plupart des règles réelles du routeur) ont leur phrase ; une section inconnue n'invente rien.
+    assert.deepEqual(V.reglesEquipe('§3.1, C4'), [V.SECTIONS_EQUIPE['§3.1']]);
+    assert.deepEqual(V.reglesEquipe('§99, §1.3'), []);
+    for (const noeud of GRAPHE.flatMap((e) => e.noeuds)) for (const s of noeud.sorties) if (/§(2|3|4|5|6)\b/.test(s.regle)) assert.ok(V.reglesEquipe(s.regle).length > 0, s.regle);
     assert.equal(V.reglesEquipe('R99').length, 0, 'une règle inconnue n\'invente rien');
     for (const noeud of GRAPHE.flatMap((e) => e.noeuds)) for (const s of noeud.sorties) for (const m of s.regle.matchAll(/\bR(\d{1,2})\b/g)) {
       if (Number(m[1]) <= 15) assert.ok(Object.hasOwn(V.REGLES_EQUIPE, `R${m[1]}`), s.regle);

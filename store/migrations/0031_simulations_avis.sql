@@ -12,7 +12,7 @@ CREATE TABLE "avis_simulations" (
 	CONSTRAINT "avis_cible" CHECK (("avis_simulations"."decision_id" is null) <> ("avis_simulations"."simulation_id" is null)),
 	CONSTRAINT "avis_verdict" CHECK ("avis_simulations"."verdict" in ('juste', 'a_corriger')),
 	CONSTRAINT "avis_attendu" CHECK (("avis_simulations"."verdict" = 'juste' and "avis_simulations"."attendu" is null and "avis_simulations"."note" is null) or ("avis_simulations"."verdict" = 'a_corriger' and "avis_simulations"."attendu" is not null and "avis_simulations"."attendu" in ('T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12', 'F1', 'F2', 'F3', 'F4', 'F5', 'laisser', 'rien'))),
-	CONSTRAINT "avis_note" CHECK ("avis_simulations"."note" is null or (char_length(btrim("avis_simulations"."note")) between 1 and 280 and "avis_simulations"."note" !~ '(@|https?:|www\.|#?[0-9]{5})')),
+	CONSTRAINT "avis_note" CHECK ("avis_simulations"."note" is null or (char_length(btrim("avis_simulations"."note")) between 1 and 280 and normalize("avis_simulations"."note", NFKC) !~* '(@|https?:|www\.|[0-9]([ .-]?[0-9]){4,}|\(at\)|\[at\]|arobase)')),
 	CONSTRAINT "avis_auteur" CHECK (char_length("avis_simulations"."auteur") between 3 and 200)
 );
 --> statement-breakpoint
@@ -42,6 +42,7 @@ CREATE TABLE "simulations" (
 	"decision_id" integer NOT NULL,
 	"fil_id" text NOT NULL,
 	"rang" integer NOT NULL,
+	"rangs_du_fil" integer NOT NULL,
 	"message_gmail" text NOT NULL,
 	"message_le" timestamp with time zone,
 	"reponse_equipe_gmail_id" text,
@@ -73,6 +74,7 @@ CREATE TABLE "simulations" (
 	CONSTRAINT "simulations_route_aujourdhui" CHECK ("simulations"."route_aujourdhui" in ('flux_1_A2', 'flux_1_C', 'flux_2', 'flux_3', 'flux_4', 'modele_brow_x', 'exception', 'aucune_action')),
 	CONSTRAINT "simulations_source" CHECK ("simulations"."source" in ('chaine', 'rattrapage')),
 	CONSTRAINT "simulations_rang" CHECK ("simulations"."rang" between 1 and 8),
+	CONSTRAINT "simulations_rangs_du_fil" CHECK ("simulations"."rangs_du_fil" between "simulations"."rang" and 8),
 	CONSTRAINT "simulations_contexte" CHECK ("simulations"."contexte_equipe_retire" = ("simulations"."rang" > 1)),
 	CONSTRAINT "simulations_reponse_courte" CHECK (char_length("simulations"."reponse_equipe_gmail_id") <= 100),
 	CONSTRAINT "simulations_codes" CHECK (char_length("simulations"."motif") <= 200 and char_length("simulations"."regle") <= 200 and char_length("simulations"."etape") <= 200),

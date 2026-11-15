@@ -19,7 +19,7 @@ import { normaliserEspaces } from '../core/anonymize.ts';
 import { comparer, juger, MODELE_JUGE } from '../core/juge-concordance.ts';
 import type { ClassifyOptions } from '../core/classify.ts';
 import type { EntreeJuge, ResultatJuge, SortieJuge, Verdict } from '../core/juge-concordance.ts';
-import { analyserFil, couperAvantReponse, lireMailFuturlog, retirerCitationFinale, texteUnite } from '../jobs/entree.ts';
+import { analyserFil, lireMailFuturlog, retirerCitationFinale, texteUnite } from '../jobs/entree.ts';
 import { deNotreCote, rangsDuFil } from '../jobs/ombre-rangs.ts';
 import { costUsd, createClient, emptyUsage } from '../eval/classify-run.ts';
 import { FAMILY_INTENT, labelReply, loadTemplates } from '../eval/team-label.ts';
@@ -28,6 +28,7 @@ import { enregistrerAppel } from '../store/appels-ia.ts';
 import { erreurCourte, ouvrir } from '../store/db.ts';
 import { ecartDe } from '../store/ecarts.ts';
 import { rapportComparatif } from '../store/mesure-simulations.ts';
+import { lireLignesMesure } from '../store/revue-simulations.ts';
 import type { LigneMesureSimulation } from '../store/revue-simulations.ts';
 import type { Ecart } from '../store/schema-simulations.ts';
 import { ecrireConcordance, requeteLignesJuge } from '../store/simulations.ts';
@@ -42,9 +43,11 @@ export const EN_TETE = 'Concordance selon le juge, à confirmer par Brow.X ; ce 
 
 export type LigneConcordance = LigneAJuger;
 
-export type Exclusion = 'fil_ouvert_par_equipe' | 'deja_jugee' | 'sans_reponse_equipe' | 'fil_illisible' | 'demande_introuvable' | 'reponse_vide' | 'hors_max' | 'arret_erreur_fatale';
+// `demande_decalee` : la demande lue ne se termine pas au message décidé (celui-ci n'est pas un message de la cliente qui compte comme demande) ; le
+// juge comparerait deux demandes différentes.
+export type Exclusion = 'fil_ouvert_par_equipe' | 'deja_jugee' | 'sans_reponse_equipe' | 'fil_illisible' | 'demande_introuvable' | 'demande_decalee' | 'reponse_vide' | 'hors_max' | 'arret_erreur_fatale';
 export const EXCLUSIONS: readonly Exclusion[] = [
-  'fil_ouvert_par_equipe', 'deja_jugee', 'sans_reponse_equipe', 'fil_illisible', 'demande_introuvable', 'reponse_vide', 'hors_max', 'arret_erreur_fatale',
+  'fil_ouvert_par_equipe', 'deja_jugee', 'sans_reponse_equipe', 'fil_illisible', 'demande_introuvable', 'demande_decalee', 'reponse_vide', 'hors_max', 'arret_erreur_fatale',
 ];
 
 export interface DepsJuge {
@@ -60,6 +63,9 @@ export interface DepsJuge {
   ecrireConcordance?(c: NouvelleConcordance): Promise<void>;
   // Version du juge enregistrée avec la concordance (MODELE_JUGE du réel).
   versionJuge?: string;
+  // Lignes de mesure de toute la base (store/revue-simulations.ts lireLignesMesure), relues après les écritures de --ecrire : le comparatif du rapport
+  // couvre alors toutes les lignes jugées, pas seulement celles de l'exécution.
+  lignesMesure?(): Promise<LigneMesureSimulation[]>;
 }
 
 export interface LigneJugee {
@@ -114,11 +120,14 @@ export async function evaluer(d: DepsJuge, o: { max: number; ecrire?: boolean })
       ? fil.messages.find((m) => m.id === ligne.reponseEquipeGmailId)
       : iDecide < 0 ? undefined : fil.messages.slice(iDecide + 1).find((m) => deNotreCote(m, d.boite));
     if (reponse === undefined) { bilan.exclues.sans_reponse_equipe++; continue; }
-    // La demande : le fil que le routeur a lu pour ce rang (sans les réponses précédentes de l'équipe), extrait comme le passage (analyserFil), hors historique cité.
-    const lu = ligne.rang === null ? couperAvantReponse(fil, d.boite) : rangsDuFil(fil, d.boite).rangs.find((r) => r.rang === ligne.rang)?.fil;
+    // La demande : pour une simulation, le fil que le routeur a lu pour ce rang (sans les réponses précédentes de l'équipe) ; pour une décision réelle, le
+    // fil coupé juste après le message décidé (un envoi du service avant lui ferme l'unité précédente : nos envois ne rendent pas le fil humain). Extrait
+    // comme le passage (analyserFil), hors historique cité ; l'unité doit se terminer au message décidé, sinon le juge comparerait deux demandes.
+    const lu = ligne.rang === null ? { ...fil, messages: fil.messages.slice(0, iDecide + 1) } : rangsDuFil(fil, d.boite).rangs.find((r) => r.rang === ligne.rang)?.fil;
     const analyse = lu === undefined ? null : analyserFil(lu, d.boite);
     if (analyse === null) { bilan.exclues.demande_introuvable++; continue; }
     if (analyse.type === 'ecarte') { bilan.exclues.demande_introuvable++; continue; }
+    if (analyse.fil.dernierMessage !== ligne.messageGmail) { bilan.exclues.demande_decalee++; continue; }
     const texteReponse = retirerCitationFinale(normaliserEspaces(reponse.texte));
     if (texteReponse === '') { bilan.exclues.reponse_vide++; continue; }
     const demandeCliente = `${analyse.fil.objet}\n\n${texteUnite(analyse.fil)}`.trim();
@@ -266,10 +275,14 @@ function versMesure(x: LigneJugee): LigneMesureSimulation {
   };
 }
 
-// Rapport complet : le détail du juge, puis la comparaison complète (écarts par flux, type de réponse et règle, écarts fréquents, évolution par version)
-// sur les lignes jugées par cette exécution.
-export function rapportComplet(b: Bilan, maintenant: Date): string {
-  return `${rapportJuge(b)}\n${rapportComparatif(b.jugees.map(versMesure), maintenant)}`;
+export const PORTEE_BASE = 'Comparatif sur toutes les lignes jugées en base (relues après les écritures de --ecrire), avis de l\'équipe compris.';
+export const PORTEE_EXECUTION = 'Comparatif limité : il ne couvre que les lignes jugées par cette exécution (sans --ecrire, rien n\'est relu en base ; '
+  + 'le comparatif complet est l\'export de la page « Mise en service »).';
+
+// Rapport complet : le détail du juge, puis la comparaison complète (écarts par flux, type de réponse et règle, écarts fréquents, évolution par version).
+// `base` : les lignes de toute la base, relues après --ecrire ; null : les seules lignes jugées par cette exécution, et le rapport le dit.
+export function rapportComplet(b: Bilan, maintenant: Date, base: readonly LigneMesureSimulation[] | null = null): string {
+  return `${rapportJuge(b)}\n${base === null ? PORTEE_EXECUTION : PORTEE_BASE}\n\n${rapportComparatif(base ?? b.jugees.map(versMesure), maintenant)}`;
 }
 
 // --- Options et lancement ---
@@ -314,7 +327,8 @@ export async function lancerJuge(
     } catch {
       // coût non journalisé : rien d'autre ne change
     }
-    sorties.ecrire(chemin, rapportComplet(bilan, new Date()));
+    const base = ecrire && deps.lignesMesure !== undefined ? await deps.lignesMesure() : null;
+    sorties.ecrire(chemin, rapportComplet(bilan, new Date(), base));
     sorties.journal(compteurs(bilan));
     return bilan.fatale || bilan.ecrituresEchouees > 0 ? 1 : 0;
   } finally {
@@ -333,6 +347,7 @@ async function depsReelles(v: ReturnType<typeof lireVariables>): Promise<{ deps:
       lignes: () => requeteLignesJuge(base.db, MODELE_JUGE),
       versionJuge: MODELE_JUGE,
       ecrireConcordance: (c) => ecrireConcordance(base.db, c),
+      lignesMesure: () => lireLignesMesure(base.db),
       lireFil: (id) => getThread(gmail, id).then(sansNosBrouillons),
       juger: (entree, options) => juger(claude, entree, options),
       modeles: loadTemplates(join(RACINE_DEPOT, 'templates')),

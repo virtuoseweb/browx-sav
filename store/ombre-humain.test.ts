@@ -183,7 +183,7 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
   });
 
   const simulation = (decisionId: number, filId: string, rang: number, p: Partial<LigneSimulation> = {}): LigneSimulation => ({
-    decisionId, filId, rang, messageGmail: `${filId}-${rang}`, contexteEquipeRetire: rang > 1, versionOmbre: V, passageId, route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x',
+    decisionId, filId, rang, rangsDuFil: rang, messageGmail: `${filId}-${rang}`, contexteEquipeRetire: rang > 1, versionOmbre: V, passageId, route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x',
     codeMessage: 'T6', actions: [], urgente: false, motif: 'modele', regle: 'R', prenomPresent: false, etape: 'fin', sansClassifieur: false, source: 'chaine', ...p,
   });
 
