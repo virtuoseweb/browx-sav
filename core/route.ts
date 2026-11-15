@@ -24,6 +24,7 @@ import {
   numerosStricts,
   referencesTemporelles,
 } from './route/numero.ts';
+import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { compterMots, jetons, motif, plier, contient } from './route/texte.ts';
 import { INTENTIONS, MESSAGES_BLOQUES, MODELES, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
@@ -46,6 +47,10 @@ export * from './route/types.ts';
 // --- Constantes de la spec ---
 const FENETRE_R6_JOURS = 15; // N : valeur de départ, à recaler avec M1 (R6)
 const IMMOBILE_N_JO = 2; // N = 2 jours ouvrés (§3.1, ligne C, Brow.X, 2026-11-10, point 7)
+const RECENT_N_JO = 2; // N = 2 jours ouvrés : « mouvement récent » de la ligne B, T11 (Simon, 2026-11-15, à confirmer par Brow.X) ; strictement moins de N
+// T10 : garde d'âge de la ligne A du §3.1 (« créée il y a 15 jours au plus »), la fenêtre R6 en JOURS CALENDAIRES (date de création Shopify, comme
+// R5 et R6), non les jours ouvrés des seuils de suivi ; au-delà, une commande « en préparation » est une anomalie, pas un message d'attente.
+const COMMANDE_EN_PREPARATION_MAX_JOURS = FENETRE_R6_JOURS;
 const PIECE_MIN_KO = 30; // R12 d
 const MOTS_MAX_REPRISE = 25; // R3
 const MOTS_COURT = 20; // « message court » du veto de sans_demande (§2.1) : seuil nommé
@@ -167,6 +172,7 @@ function plausible(
   };
   switch (intention) {
     case 'suivi_colis':
+    case 'point_relais':
     case 'annulation':
     case 'modification':
       return c.etat < 90;
@@ -288,7 +294,10 @@ export function router(e: Entree): Sortie {
   const uniteBrute = parties.join('\n');
   // Un objet de notification sort de l'unité classée (R12 a), mais ses vetos restent lus : « Order confirmation #20014 -
   // I have an allergic reaction » ne doit pas perdre sa plainte.
-  const L = lire(objetNotification && objetSansPrefixe.trim() !== '' ? `${uniteBrute}\n${objetSansPrefixe}` : uniteBrute);
+  const texteLu = objetNotification && objetSansPrefixe.trim() !== '' ? `${uniteBrute}\n${objetSansPrefixe}` : uniteBrute;
+  const L = lire(texteLu);
+  let lectureSans: ReturnType<typeof lire> | null = null;
+  const Lsans = (): ReturnType<typeof lire> => (lectureSans ??= lire(texteLu, { sansPointRelais: true }));
   const langue = langueDetectee(uniteBrute);
   const pieceEnLigne = e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO);
   const aPiece = e.piecesJointes > 0 || pieceEnLigne; // R12 d
@@ -354,7 +363,10 @@ export function router(e: Entree): Sortie {
       diagnostic: diag,
     };
   }
+  // Un point relais qui ne mène pas à T12 garde son motif d'avant le branchement (docs/routage.md §4.1) : ombre et catégories inchangées.
+  let pointRelaisAGarder = false;
   function exception(motifCode: string, regle: string, opts: { urgente?: boolean; lecture?: boolean } = {}): Sortie {
+    if (pointRelaisAGarder) return fin({ route: 'exception', motif: 'intention_point_relais_sans_flux', regle: '§3.1', urgente: urgenceR9(false) });
     return fin({
       route: 'exception',
       motif: motifCode,
@@ -369,8 +381,11 @@ export function router(e: Entree): Sortie {
   function clos(motifCode: string, regle: string): Sortie {
     return fin({ route: 'aucune_action', routeAujourdhui: CLOS_ACTIF ? 'aucune_action' : 'exception', motif: motifCode, regle });
   }
+  // T12 : la mention « point relais » de la cliente ne déclenche pas evenement_transporteur (lecture lexicale seulement ; un signal de A ou B
+  // reste bloquant). Posé quand la commande lue est à l'état 70 et l'intention un suivi ou un point relais.
+  let sansPointRelais = false;
   function signauxEffectifs(): Set<Signal> {
-    const s = new Set<Signal>(L.signaux);
+    const s = new Set<Signal>(sansPointRelais ? Lsans().signaux : L.signaux);
     for (const c of [e.A, e.B]) for (const sg of c?.signaux ?? []) s.add(sg);
     return s;
   }
@@ -648,6 +663,7 @@ export function router(e: Entree): Sortie {
   // Familles propres à l'intention concordante (§2.1) : le veto du §2.1 plus bas, et le garde-fou du doublon rattaché.
   const propres: Record<string, readonly (keyof Familles)[]> = {
     suivi_colis: ['nonReception'],
+    point_relais: ['nonReception'],
     livre_non_recu: ['nonReception', 'livre'],
     retractation: ['autoErreur'],
     erreur_preparation: ['envoiErrone'],
@@ -680,7 +696,12 @@ export function router(e: Entree): Sortie {
   const aucuneIntentionAction: readonly Intention[] = [
     'produit_defectueux', 'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
   ];
-  if (aucuneIntentionAction.includes(intention)) {
+  // T12 : un point relais lu sur une commande à l'état 70 continue vers la table ; tout autre cas garde l'exception d'avant.
+  const etatDuNumero = numeroRetenu === null ? undefined : e.commandes[numeroRetenu]?.etat;
+  const candidatT12 = (intention === 'point_relais' || intention === 'suivi_colis') && etatDuNumero === 70;
+  if (candidatT12) sansPointRelais = true;
+  if (intention === 'point_relais' && candidatT12) pointRelaisAGarder = true;
+  if (aucuneIntentionAction.includes(intention) && !(intention === 'point_relais' && candidatT12)) {
     diag.etape = 'table';
     return exception(`intention_${intention}_sans_flux`, '§3.1');
   }
@@ -711,7 +732,7 @@ export function router(e: Entree): Sortie {
     return demanderPrecision('objet_de_la_demande');
   }
   const signaux = signauxEffectifs();
-  const flux = intention === 'suivi_colis' ? 'suivi' : intention === 'retractation' ? 'T3' : intention === 'erreur_preparation' ? 'T4' : null;
+  const flux = intention === 'suivi_colis' || intention === 'point_relais' ? 'suivi' : intention === 'retractation' ? 'T3' : intention === 'erreur_preparation' ? 'T4' : null;
   const bloqueurs = flux !== null ? BLOQUE_PAR[flux] : [...BLOQUE_PAR.T6, ...BLOQUE_PAR.T7];
   const bloque = bloqueurs.filter((s) => signaux.has(s));
   if (bloque.length > 0) return exception(`signal_${bloque[0]}`, 'R8');
@@ -811,16 +832,38 @@ export function router(e: Entree): Sortie {
   diag.etape = 'table';
   // R7, §3.1 dernier paragraphe : un écart ParcelLines / OrderLines avec toute autre intention concordante que l'erreur de
   // préparation (suivi, livré non reçu ; la rétractation le teste plus bas) va en exception, l'écart est mentionné dans la fiche.
-  if ((intention === 'suivi_colis' || intention === 'livre_non_recu') && cmd.ecartParcelOrderLines === true)
+  if ((intention === 'suivi_colis' || intention === 'point_relais' || intention === 'livre_non_recu') && cmd.ecartParcelOrderLines === true)
     return exception('ecart_parcel_lines_autre_intention', '§3.1 dernier paragraphe, R7');
   const prenom = prenomPour(cmd, voie1);
   const etat = cmd.etat;
   switch (intention) {
+    case 'point_relais':
     case 'suivi_colis': {
-      if ([1, 25].includes(etat)) return exception('cas_a_aucun_modele', '§3.1 suivi 1 ou 25');
-      if (etat === 70) return exception('point_relais_modele_a_ecrire', '§3.1 suivi 70');
+      // T12 : l'intention point_relais n'a de ligne que pour l'état 70 ; ailleurs, l'exception d'avant le branchement (déjà en place).
+      if (intention === 'point_relais' && etat !== 70) return exception('intention_point_relais_sans_flux', '§3.1');
       if (etat === 90) return exception('suivi_90_ambigu', '§3.1 suivi 90');
       if (cmd.remboursement || cmd.retourExistant) return exception('commande_deja_traitee', '§3.1 règle générale');
+      // T10 (cas A) : commande 1 ou 25, ou 30 sans aucun colis ; Shopify non traitée (sinon Futurlog et Shopify se contredisent, C9) ;
+      // créée il y a au plus FENETRE_R6_JOURS jours (au-delà, une préparation « imminente » est une anomalie). Le colis colisé (35, lu 30)
+      // garde A2 plus bas. Identité : voie 1, 2 ou 3 seulement (T10 divulgue le n° de commande, aucune variante sans n°).
+      if ([1, 25].includes(etat) || (etat === 30 && !cmd.colise && cmd.etatsColis.length === 0)) {
+        if (cmd.fulfillment !== 'UNFULFILLED') return exception('etat_incoherent_futurlog_shopify', '§3.1 A, C9');
+        if (cmd.creeeIlYaJours === null || cmd.creeeIlYaJours > COMMANDE_EN_PREPARATION_MAX_JOURS)
+          return exception('commande_en_preparation_trop_ancienne', '§3.1 A (fenêtre R6, 15 jours calendaires)');
+        if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T10 divulgue le n°)');
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T10', motif: 'commande_en_preparation', regle: '§3.1 A, T10 (2026-11-15)', prenom });
+      }
+      // T12 (état 70) : tous les colis à 70 ; identité comme T10 ; le lien doit être conforme (core/route/lien-suivi.ts).
+      if (etat === 70) {
+        pointRelaisAGarder = false;
+        if (cmd.etatsColis.length === 0 || !cmd.etatsColis.every((c) => c === 70)) return exception('etats_colis_non_homogenes', '§3.1 suivi 70, T12');
+        if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T12 divulgue le n°)');
+        const lien = lienSuiviConforme(cmd.colisSuivi);
+        if (!lien.ok && lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
+        if (!lien.ok) return exception('lien_suivi_non_conforme', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
+        return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T12', motif: 'colis_au_point_relais', regle: '§3.1 suivi 70, T12 (2026-11-15)', prenom });
+      }
+      if (intention === 'point_relais') return exception('intention_point_relais_sans_flux', '§3.1');
       if (etat === 30) {
         if (!cmd.colise) return exception('trente_non_colise_sans_ligne', '§3.1 règle générale');
         // « Colisé » suppose Shopify UNFULFILLED (§3.1) ; sinon Futurlog et Shopify se contredisent (C9).
@@ -839,6 +882,17 @@ export function router(e: Entree): Sortie {
       }
       if ([40, 55, 60].includes(etat)) {
         if (cmd.immobileJO === null) return exception('historique_insuffisant', '§3.1 suivi 40/55/60');
+        // T11 (cas B, mouvement récent) : 40 depuis la ShippingDate, 55 ou 60 depuis un changement d'état daté par nos passages, moins de
+        // RECENT_N_JO jours ouvrés. Au-delà de N (> IMMOBILE_N_JO), la ligne C ne change pas ; entre les deux (égal à N) : exception d'avant.
+        const recent = cmd.immobileJO < RECENT_N_JO && (etat === 40 || cmd.changementEtatDate === true);
+        if (recent) {
+          if (!cmd.etatsColis.every((c) => [40, 55, 60].includes(c))) return exception('etats_colis_non_homogenes', '§3.1 suivi 40/55/60, T11');
+          if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T11 divulgue le n°)');
+          const lien = lienSuiviConforme(cmd.colisSuivi);
+          if (!lien.ok && lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
+          if (!lien.ok) return exception('lien_suivi_non_conforme', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
+          return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T11', motif: 'colis_en_acheminement', regle: '§3.1 B, T11 (2026-11-15)', prenom });
+        }
         if (cmd.immobileJO <= IMMOBILE_N_JO) return exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent');
         if (etat !== 40 && cmd.preuveTransporteur !== true) return exception('preuve_transporteur_absente', 'R14 b');
         return ligneC();
@@ -1001,7 +1055,8 @@ export function router(e: Entree): Sortie {
     variante?: string | null;
   }): Sortie {
     const code = p.codeMessage;
-    // C11, §5.3 T9 : après T9, jamais T4, T6 ni T7 (seconde demande) ; seules les reprises T1, T3, F1 puis T2 restent permises.
+    // C11, §5.3 T9 : après T9, jamais T4, T6 ni T7 (seconde demande) ; les actions de la route reprise restent permises, une fois : T1, T3,
+    // F1 puis T2, et T10, T11, T12 (suivi, branchés le 2026-11-15 : la reprise d'un suivi dont le n° manquait aboutit à la ligne A, B ou point relais).
     if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && (code === 'T4' || code === 'T6' || code === 'T7'))
       return exception('seconde_demande', 'C11, §5.3 T9');
     const bloqueAujourdhui = MESSAGES_BLOQUES.includes(code);

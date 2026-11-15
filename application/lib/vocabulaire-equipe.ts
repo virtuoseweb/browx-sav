@@ -360,6 +360,11 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   sous_type_portail_en_echec: 'Le portail de retour ne marche pas',
   reponse_hors_cadre: 'Réponse inattendue, à lire',
   numero_faible_hors_fenetre: 'Commande ancienne',
+  // Suivi de colis, réponses types de Brow.X (T10, T11, T12) : ce que l'équipe doit vérifier quand le service ne répond pas seul.
+  lien_suivi_absent: 'Lien de suivi du colis absent : à vérifier',
+  lien_suivi_non_conforme: 'Lien de suivi du colis douteux : à vérifier',
+  etats_colis_non_homogenes: 'Colis à des étapes différentes : à vérifier',
+  commande_en_preparation_trop_ancienne: 'Commande en préparation depuis longtemps : à regarder',
   // Motifs de l'exécuteur des envois (hors graphe) : un brouillon de l'équipe attend dans Gmail sur un autre fil du dossier.
   envoi_annule_brouillon_equipe_autre_fil: BROUILLON_EQUIPE,
   manuel_brouillon_equipe_autre_fil: BROUILLON_EQUIPE,
@@ -380,8 +385,8 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'numero_probable_non_ancre', 'urgence_prime_sur_precision', 'sans_demande_non_close', 'sans_demande_clos', 't6_deja_envoye', 'numero_connu_base',
   'e_mail_a_numero_absent', 'numero_absent', 'code_transporteur_inconnu', 'commande_deja_traitee', 'commande_annulee',
   'reference_temporelle_non_verifiee', 'reference_temporelle_incompatible', 'pas_la_plus_recente', 'commande_concurrente_plausible',
-  'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'cas_a_aucun_modele', 'point_relais_modele_a_ecrire', 'suivi_90_ambigu',
-  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'colis_immobile_reclamation', 'preuve_transporteur_absente',
+  'identite_non_confirmee', 'ecart_parcel_lines_autre_intention', 'suivi_90_ambigu',
+  'trente_non_colise_sans_ligne', 'colisee_en_attente', 'commande_en_preparation', 'colis_en_acheminement', 'colis_au_point_relais', 'colis_immobile_reclamation', 'preuve_transporteur_absente',
   'historique_colisage_insuffisant', 'historique_insuffisant', 'mouvement_recent_cas_b', 'etat_sans_ligne', 'intention_sans_ligne',
   'parcel_lines_inconnues', 'ecriture_futurlog_ambigue', 't1_apres_enlevement', 't1_report_jour_non_ouvre', 'retractation_retour',
   'retractation_commande_1_annulation', 'retractation_hors_etat_90', 'aucune_preuve_de_retour', 'retour_ou_remboursement_existant',

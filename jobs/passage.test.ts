@@ -1291,7 +1291,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
 
   // Décision à confirmer par Simon : le flux d'une décision sans flux dans sa route vient du code du message.
   it('flux d\'une décision : route d\'abord, sinon code du message pour modele_brow_x seulement ; T9 : clé precision', () => {
-    assert.deepEqual(FLUX_DU_CODE, { T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision' });
+    assert.deepEqual(FLUX_DU_CODE, { T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision', T10: 'flux_1', T11: 'flux_1', T12: 'flux_1' });
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: 'T6' }), 'flux_4');
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: 'T9' }), 'precision');
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: null }), null);
@@ -1301,6 +1301,20 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     assert.equal(modeEffectif('envoi', { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T6' }, e), 'envoi');
     assert.equal(modeEffectif('envoi', { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T6' }, OMBRE), 'ombre');
     assert.equal(modeEffectif('envoi', { route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T9' }, e), 'brouillon', 'T9 bloqué : brouillon au plus');
+  });
+
+  // Constat « branché en ombre et en brouillon » : T10 à T12 sont du flux 1 ; sans flux ils restaient en ombre pour toujours (aucun brouillon).
+  it('T10 à T12 : flux 1, brouillon au plus (bloqués aujourd\'hui), ombre si le flux 1 est en ombre', () => {
+    const bloque = (codeMessage: string) => ({ route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage });
+    const brouillon = { ...OMBRE, flux_1: 'brouillon' } as const;
+    const envoi = { ...OMBRE, flux_1: 'envoi' } as const;
+    for (const code of ['T10', 'T11', 'T12']) {
+      assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: code }), 'flux_1', code);
+      assert.equal(modeEffectif('brouillon', bloque(code), brouillon), 'brouillon', `${code} : brouillon créé`);
+      assert.equal(modeEffectif('envoi', bloque(code), envoi), 'brouillon', `${code} : jamais envoi`);
+      assert.equal(modeEffectif('envoi', bloque(code), OMBRE), 'ombre', `${code} : flux 1 en ombre`);
+      assert.equal(modeEffectif('ombre', bloque(code), brouillon), 'ombre', `${code} : passage en ombre`);
+    }
   });
 
   it('valeurs en base : absent = ombre, inconnu = erreur qui nomme la clé', () => {

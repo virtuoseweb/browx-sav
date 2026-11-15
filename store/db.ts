@@ -199,6 +199,9 @@ export function fluxDeRoute(route: string): string | null {
 // disjoncteur_precision), réglée à part.
 export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision',
+  // T10 à T12 (cas A, B et point relais du flux 1, branchés le 2026-11-15) : sans flux, leur mode effectif serait l'ombre pour toujours et
+  // aucun brouillon ne serait créé. Bloqués aujourd'hui (MESSAGES_BLOQUES) : brouillon au plus, jamais envoi.
+  T10: 'flux_1', T11: 'flux_1', T12: 'flux_1',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

@@ -122,16 +122,19 @@ const SIG_COLIS_SANS_CONTENU = compiler([
   'recu aucun',
   'aucun produit',
 ]);
-const SIG_EVENEMENT = compiler([
+const MOTS_EVENEMENT_HORS_POINT_RELAIS = [
   'avis de passage',
   'en instance',
   'bureau de poste',
-  'point relais',
   'au relais',
   'retour a lexpediteur',
   'pas pu retirer',
   'disponible au|en relais|bureau|point',
-]);
+];
+const SIG_EVENEMENT = compiler(['point relais', ...MOTS_EVENEMENT_HORS_POINT_RELAIS]);
+// T12 : le signal privé du seul motif « point relais » ; tous les autres mots restent (dont « disponible au|en point » : « disponible au
+// point relais » bloque toujours, la dérogation ne retire que la mention nue).
+const SIG_EVENEMENT_SANS_POINT_RELAIS = compiler(MOTS_EVENEMENT_HORS_POINT_RELAIS);
 const SIG_RETOUR_POSTE = compiler([
   'jai renvoye*',
   'vous ai retourne*',
@@ -341,7 +344,10 @@ export interface Lecture {
   referenceTemporelleEtrangere: boolean;
 }
 
-export function lire(texteBrut: string): Lecture {
+// `sansPointRelais` (T12 seulement, Simon, 2026-11-15, à confirmer par Brow.X) : la mention « point relais » de la cliente ne déclenche pas
+// `evenement_transporteur` ; les autres mots du signal (avis de passage, retour à l'expéditeur, bureau de poste, « au relais »…) le
+// déclenchent toujours, et les lexiques étrangers ne changent pas.
+export function lire(texteBrut: string, options: { sansPointRelais?: boolean } = {}): Lecture {
   const avant = jetons(plier(texteBrut));
   const replie = corrigerFautes(avant, VOCABULAIRE).join(' ');
   const autoErreur = aUnMotif(replie, AUTO_ERREUR) || new RegExp(PAR_ERREUR.source).test(replie);
@@ -371,7 +377,7 @@ export function lire(texteBrut: string): Lecture {
   if (defaut) signaux.add('defaut');
   if (sante) signaux.add('sante');
   if (aUnMotif(replie, SIG_COLIS_SANS_CONTENU)) signaux.add('colis_recu_sans_contenu');
-  if (marqueurNonNie(replie, SIG_EVENEMENT)) signaux.add('evenement_transporteur');
+  if (marqueurNonNie(replie, options.sansPointRelais === true ? SIG_EVENEMENT_SANS_POINT_RELAIS : SIG_EVENEMENT)) signaux.add('evenement_transporteur');
   if (aUnMotif(replie, SIG_RETOUR_POSTE)) signaux.add('retour_deja_poste');
   if (cooccurrence(replie, PARCOURS_A, PARCOURS_B, 5)) signaux.add('parcours_deja_tente');
   if (aUnMotif(replie, SIG_VERIFICATIONS)) signaux.add('verifications_deja_faites');

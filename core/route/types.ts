@@ -50,12 +50,14 @@ export const MANQUES = ['objet_de_la_demande', 'produit_concerne', 'numero_comma
 export type Manque = (typeof MANQUES)[number];
 
 // Liste fermée d'actions (spec §5.1). Les messages sont T1..T9, les tickets F1..F5, X l'exception.
-export type CodeMessage = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9';
+export type CodeMessage = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9' | 'T10' | 'T11' | 'T12';
 export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'rattachement_pieces' | 'fiche_validation_humaine';
 
 // T2, T4, T9 sont bloqués aujourd'hui (spec §5.1) ; T1, T3, T5, T6, T7, T8 sont actifs.
+// T10, T11, T12 (branchés le 2026-11-15, Simon : « tu tranches toi-même », à confirmer par Brow.X) : ombre et brouillon seulement. Aucune
+// ligne d'envoi tant que le lien de suivi n'est pas relu à l'exécution (jobs/actions.ts : la base ne garde pas `lien_suivi`) : suivi nommé §10 q.37.
 // T7 est débloqué par Brow.X (2026-11-10, points 4 et 6) ; son envoi reste exclu pour Mondial Relay (route.ts).
-export const MESSAGES_BLOQUES: readonly CodeMessage[] = ['T2', 'T4', 'T9'];
+export const MESSAGES_BLOQUES: readonly CodeMessage[] = ['T2', 'T4', 'T9', 'T10', 'T11', 'T12'];
 
 // Sous-types que le routeur lit (R8, §3.1). La concordance du §2 étape 5 ne compare qu'eux : tout autre sous-type, chaîne libre du
 // classifieur (« produit_manquant » ou « article_manquant »), est ignoré (Simon, 2026-11-11).
@@ -71,6 +73,9 @@ export const MODELES: Record<CodeMessage, string> = {
   T7: 'client-livre-non-recu-verifications',
   T8: 'client-livre-non-recu-litige-accepte',
   T9: 'client-demande-precision',
+  T10: 'client-commande-en-preparation',
+  T11: 'client-colis-en-acheminement',
+  T12: 'client-colis-point-relais',
 };
 
 // Sortie d'un classifieur (A ou B), après validation de forme par l'appelant.
@@ -158,6 +163,12 @@ export interface CommandeLue {
   ageColisageMinJO: number | null; // âge minimal (jours ouvrés), depuis le premier passage qui l'a vue colisée
   ageColisageMaxJO: number | null; // âge maximal possible
   immobileJO: number | null;
+  // Un changement d'état a été daté par un de nos passages (première vue de l'état postérieure à la toute première vue) : sans lui,
+  // immobileJO d'un état 55 ou 60 n'est qu'une borne basse (T11 exige un mouvement récent, pas une immobilité minimale). Absent : non lu.
+  changementEtatDate?: boolean;
+  // Colis de la commande : n° de suivi et TrackingUrl de Futurlog, tels que lus ; source de {lien_suivi} (T11, T12), validée par
+  // core/route/lien-suivi.ts. Absent : non lu (lien_suivi_absent).
+  colisSuivi?: { numeroSuivi: string | null; url: string | null }[];
   preuveTransporteur: boolean | null; // dernier événement daté lu côté transporteur (R14 b)
   creeeIlYaJours: number | null;
   expedieeIlYaJours: number | null;

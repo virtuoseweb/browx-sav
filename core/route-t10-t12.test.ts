@@ -1,0 +1,307 @@
+// Branchement de T10, T11, T12 (docs/routage.md §3.1 lignes A et B, §5.1 ; arbitrages de Simon du 2026-11-15, à confirmer par Brow.X).
+// Chemin réel : router() sur une entrée typée. Données synthétiques seulement (n°, liens et adresses fictifs).
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { MESSAGES_BLOQUES, MODELES, router } from './route.ts';
+import type { CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
+
+const NUMERO = '#15432';
+const LIEN = 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=SUIVI0001';
+const colisOk = [{ numeroSuivi: 'SUIVI0001', url: LIEN }];
+
+const classifieur = (intention: SortieClassifieur['intention'], passage: string, p: Partial<SortieClassifieur> = {}): SortieClassifieur => ({
+  intention, sousType: null, numero: '15432', langue: 'fr', mixed: false, precisionRequise: null, instructionDetectee: false,
+  signaux: [], articlesCites: [], passages: [passage], raisonSociale: null, ...p,
+});
+
+function commande(p: Partial<CommandeLue> = {}): CommandeLue {
+  return {
+    numero: NUMERO, etat: 40, etatsColis: [40], carrierCode: 'CHR_STD', colise: false, ageColisageMinJO: null, ageColisageMaxJO: null,
+    immobileJO: 1, changementEtatDate: true, colisSuivi: colisOk, preuveTransporteur: null, creeeIlYaJours: 3, expedieeIlYaJours: 1,
+    livreeIlYaJours: null, etatRelu: true, ecartParcelOrderLines: false, fulfillment: 'FULFILLED', retourExistant: false, remboursement: false,
+    annulee: false, articleRembourse: false, commandeIncomplete: true, articleRecuEgalLigneCommandee: true, lignes: null, casEnregistre: false,
+    emailIdentique: true, codePostal: null, raisonSociale: null, prenom: null, ...p,
+  };
+}
+
+interface Options {
+  texte?: string;
+  passage?: string;
+  intention?: SortieClassifieur['intention'];
+  a?: Partial<SortieClassifieur>;
+  b?: Partial<SortieClassifieur>;
+  langue?: string;
+  corroboration?: boolean;
+  entree?: (e: Entree) => void;
+}
+
+function decider(c: Partial<CommandeLue> | null, o: Options = {}): Sortie {
+  const texte = o.texte ?? 'Bonjour, où en est ma commande #15432 ? Merci de me dire où elle se trouve.';
+  const passage = o.passage ?? 'où en est ma commande';
+  const intention = o.intention ?? 'suivi_colis';
+  const lang = o.langue ?? 'fr';
+  const e: Entree = {
+    contexte: {
+      maintenant: '2026-11-10T11:00:00+01:00', mode: 'a', passage: '11h', fermetureDeclaree: false, rangDansPassage: null, plafondParPassage: null,
+      ticketF1: null, rebondNotreEnvoi: false, ticketF1Ouvert: false,
+    },
+    canal: 'email', categorie: null, objet: '', messages: [{ texte, recuLe: '2026-11-10T09:00:00+01:00' }], texteMasque: '', piecesJointes: 0,
+    imagesEnLigneKo: [], exclusion: null,
+    expediteur: { adresseBrowX: false, authentifie: true, replyToDifferent: false, nomAffichage: null },
+    fil: {
+      etat: 'NOUVEAU', messagesSortants: 0, modeleDejaEnvoye: null, messageOrigine: null, precisionVariante: null, numeroDossier: null, dossier: null,
+      validationHumaine: false, messageHumainPosterieurAValidation: false, dossierDejaTicket: false, t6Envoye: false, reponduParBrouillon: false,
+      envoiAmbigu: null,
+    },
+    A: classifieur(intention, passage, { langue: lang, ...o.a }),
+    B: classifieur(intention, passage, { langue: lang, ...o.b }),
+    commandes: c === null ? {} : { [NUMERO]: commande(c) },
+    autresCommandes: [], numerosConnusBase: [], historiqueEnvois: [], doublons: { autresFils: 0, elu: true },
+    corroboration: o.corroboration ?? false,
+  };
+  o.entree?.(e);
+  return router(e);
+}
+
+const exception = (s: Sortie, motif: string): void => {
+  assert.equal(s.route, 'exception', `${s.motif} ${s.regle}`);
+  assert.equal(s.motif, motif);
+  assert.equal(s.codeMessage, null);
+  assert.equal(s.modele, null);
+};
+const envoi = (s: Sortie, code: 'T10' | 'T11' | 'T12'): void => {
+  assert.equal(s.route, 'modele_brow_x', `${s.motif} ${s.regle}`);
+  assert.equal(s.codeMessage, code);
+  assert.equal(s.modele, MODELES[code]);
+  // Ombre et brouillon seulement : la route du jour reste l'exception, aucune ligne d'envoi n'est planifiée (jobs/actions.ts).
+  assert.equal(s.routeAujourdhui, 'exception');
+  assert.deepEqual(s.actions, []);
+};
+
+const T10 = { etat: 25, etatsColis: [] as number[], colise: false, fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null, immobileJO: null, colisSuivi: [] };
+
+describe('liste fermée : T10 à T12 sont bloqués aujourd\'hui, jamais envoyés', () => {
+  it('MESSAGES_BLOQUES et MODELES portent les trois codes', () => {
+    for (const c of ['T10', 'T11', 'T12'] as const) assert.ok(MESSAGES_BLOQUES.includes(c), c);
+    assert.equal(MODELES.T10, 'client-commande-en-preparation');
+    assert.equal(MODELES.T11, 'client-colis-en-acheminement');
+    assert.equal(MODELES.T12, 'client-colis-point-relais');
+  });
+});
+
+describe('T10 : commande en préparation (ligne A)', () => {
+  it('états 1, 25 et 30 sans colis : T10', () => {
+    for (const etat of [1, 25, 30]) envoi(decider({ ...T10, etat }), 'T10');
+  });
+
+  it('« où est ma commande » : suivi_colis, la formulation ne change pas la route', () => {
+    envoi(decider({ ...T10 }, { texte: 'Bonjour, où est ma commande #15432 ? Je ne vois rien.', passage: 'où est ma commande' }), 'T10');
+  });
+
+  it('commande colisée (35 lu 30) : A2 inchangé, pas T10', () => {
+    const s = decider({ ...T10, etat: 30, etatsColis: [30], colise: true, ageColisageMinJO: 0, ageColisageMaxJO: 1 });
+    assert.equal(s.codeMessage, 'T1');
+    assert.equal(s.route, 'flux_1_A2');
+  });
+
+  it('30 avec un colis non colisé (anomalie) : exception d\'avant, pas T10', () => {
+    exception(decider({ ...T10, etat: 30, etatsColis: [30], colise: false }), 'trente_non_colise_sans_ligne');
+  });
+
+  it('Shopify déjà expédiée : Futurlog et Shopify se contredisent', () => {
+    exception(decider({ ...T10, fulfillment: 'FULFILLED' }), 'etat_incoherent_futurlog_shopify');
+    exception(decider({ ...T10, fulfillment: 'PARTIALLY_FULFILLED' }), 'etat_incoherent_futurlog_shopify');
+  });
+
+  it('garde d\'âge : 15 jours au plus, date illisible refusée', () => {
+    envoi(decider({ ...T10, creeeIlYaJours: 15 }), 'T10');
+    exception(decider({ ...T10, creeeIlYaJours: 16 }), 'commande_en_preparation_trop_ancienne');
+    exception(decider({ ...T10, creeeIlYaJours: null }), 'commande_en_preparation_trop_ancienne');
+  });
+
+  it('remboursement ou retour existant : commande déjà traitée, avant T10', () => {
+    exception(decider({ ...T10, remboursement: true }), 'commande_deja_traitee');
+    exception(decider({ ...T10, retourExistant: true }), 'commande_deja_traitee');
+  });
+
+  it('identité douteuse : e-mail différent sans code postal ni raison sociale, exception', () => {
+    exception(decider({ ...T10, emailIdentique: false }), 'identite_non_confirmee');
+  });
+
+  it('la corroboration seule ne suffit pas : T10 divulgue le n° (mutant : retirer la garde)', () => {
+    const s = decider({ ...T10, emailIdentique: false }, { corroboration: true });
+    exception(s, 'identite_non_confirmee');
+    assert.match(s.regle, /T10 divulgue/);
+  });
+
+  it('identité par le code postal cité dans le message : T10', () => {
+    envoi(decider({ ...T10, emailIdentique: false, codePostal: '75001' }, { texte: 'Bonjour, où en est ma commande #15432 ? Code postal 75001 merci.' }), 'T10');
+  });
+
+  it('deuxième réponse interdite : un modèle déjà envoyé dans le fil, ou un envoi récent au même demandeur', () => {
+    exception(decider({ ...T10 }, { entree: (e) => { e.fil.etat = 'AUTO'; e.fil.modeleDejaEnvoye = 'client-commande-en-preparation'; e.fil.messagesSortants = 1; } }), 'reponse_apres_modele');
+    exception(decider({ ...T10 }, { entree: (e) => { e.historiqueEnvois = [{ modele: 'client-commande-en-preparation', ilYaJours: 1 }]; } }), 'relance_apres_envoi');
+  });
+
+  it('signaux de R8 bloquants : évènement transporteur, autre commande, santé', () => {
+    exception(decider({ ...T10 }, { a: { signaux: ['evenement_transporteur'] } }), 'signal_evenement_transporteur');
+    exception(decider({ ...T10 }, { b: { signaux: ['autre_commande'] } }), 'signal_autre_commande');
+  });
+
+  it('langue : la règle existante, non élargie (espagnol compris, écriture non latine refusée)', () => {
+    envoi(decider({ ...T10 }, {
+      texte: 'Hola, ¿dónde está mi pedido #15432? Gracias por su ayuda con este pedido.', passage: 'dónde está mi pedido', langue: 'es',
+    }), 'T10');
+    exception(decider({ ...T10 }, { texte: 'Здравствуйте, где мой заказ #15432 пожалуйста', passage: 'где мой заказ' }), 'ecriture_non_latine');
+  });
+
+  it('commande introuvable ou état non relu : exceptions d\'avant', () => {
+    exception(decider(null), 'numero_introuvable');
+    exception(decider({ ...T10, etatRelu: false }), 'etat_non_relu');
+  });
+});
+
+describe('T11 : colis en acheminement (ligne B)', () => {
+  it('état 40 avec ShippingDate de moins de 2 jours ouvrés : T11', () => {
+    for (const immobileJO of [0, 1]) envoi(decider({ etat: 40, immobileJO }), 'T11');
+  });
+
+  it('bornes : 2 reste une exception (mouvement_recent_cas_b), 3 est la ligne C inchangée', () => {
+    exception(decider({ etat: 40, immobileJO: 2 }), 'mouvement_recent_cas_b');
+    const c = decider({ etat: 40, immobileJO: 3 });
+    assert.equal(c.route, 'flux_1_C');
+    assert.equal(c.codeMessage, 'T2');
+    assert.deepEqual(c.actions, ['F1']);
+  });
+
+  it('40 sans ShippingDate lisible : historique insuffisant', () => {
+    exception(decider({ etat: 40, immobileJO: null }), 'historique_insuffisant');
+  });
+
+  it('55 et 60 : mouvement récent seulement avec un changement d\'état daté par nos passages', () => {
+    for (const etat of [55, 60]) {
+      envoi(decider({ etat, etatsColis: [etat], immobileJO: 0, changementEtatDate: true }), 'T11');
+      envoi(decider({ etat, etatsColis: [etat], immobileJO: 1, changementEtatDate: true }), 'T11');
+      // première vue (borne basse) : ce n'est pas un mouvement daté
+      exception(decider({ etat, etatsColis: [etat], immobileJO: 1, changementEtatDate: false }), 'mouvement_recent_cas_b');
+      exception(decider({ etat, etatsColis: [etat], immobileJO: 1, changementEtatDate: undefined }), 'mouvement_recent_cas_b');
+      // sans historique du tout
+      exception(decider({ etat, etatsColis: [etat], immobileJO: null, changementEtatDate: false }), 'historique_insuffisant');
+      // au-delà de N : ligne C inchangée (preuve du transporteur exigée, R14 b)
+      exception(decider({ etat, etatsColis: [etat], immobileJO: 3, changementEtatDate: true }), 'preuve_transporteur_absente');
+    }
+  });
+
+  it('lien de suivi absent : exception nommée, jamais T11', () => {
+    exception(decider({ colisSuivi: undefined }), 'lien_suivi_absent');
+    exception(decider({ colisSuivi: [] }), 'lien_suivi_absent');
+    exception(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: null }] }), 'lien_suivi_absent');
+  });
+
+  it('lien hors liste, sans le n° de suivi, ou deux colis à liens différents : non conforme', () => {
+    exception(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://suivi.example/SUIVI0001' }] }), 'lien_suivi_non_conforme');
+    exception(decider({ colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://www.dhl.com/autre' }] }), 'lien_suivi_non_conforme');
+    exception(decider({
+      etatsColis: [40, 40],
+      colisSuivi: [{ numeroSuivi: 'S1', url: 'https://www.dhl.com/S1' }, { numeroSuivi: 'S2', url: 'https://www.dhl.com/S2' }],
+    }), 'lien_suivi_non_conforme');
+  });
+
+  it('deux colis au même lien : T11', () => {
+    const lien = 'https://www.dhl.com/track?ids=S1,S2';
+    envoi(decider({ etatsColis: [40, 40], colisSuivi: [{ numeroSuivi: 'S1', url: lien }, { numeroSuivi: 'S2', url: lien }] }), 'T11');
+  });
+
+  it('colis à des étapes différentes (livré et en route) : exception', () => {
+    exception(decider({ etat: 40, etatsColis: [40, 90], colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: LIEN }, { numeroSuivi: 'SUIVI0001', url: LIEN }] }), 'etats_colis_non_homogenes');
+  });
+
+  it('identité douteuse ou corroboration seule : exception', () => {
+    exception(decider({ emailIdentique: false }), 'identite_non_confirmee');
+    exception(decider({ emailIdentique: false }, { corroboration: true }), 'identite_non_confirmee');
+  });
+
+  it('deuxième réponse interdite', () => {
+    exception(decider({}, { entree: (e) => { e.historiqueEnvois = [{ modele: 'client-colis-en-acheminement', ilYaJours: 1 }]; } }), 'relance_apres_envoi');
+  });
+});
+
+describe('reprise après T9 (C11) : T10, T11 et T12 sont des actions de la route reprise, permises une fois', () => {
+  const apresT9 = (e: Entree): void => { e.fil.etat = 'EN_ATTENTE_PRECISION'; e.fil.modeleDejaEnvoye = 'T9'; e.fil.messagesSortants = 1; };
+  it('fil en attente de précision, modèle T9 envoyé : T10, T11, T12 aboutissent (jamais seconde_demande)', () => {
+    envoi(decider({ ...T10 }, { entree: apresT9 }), 'T10');
+    envoi(decider({}, { entree: apresT9 }), 'T11');
+    envoi(decider({ etat: 70, etatsColis: [70], immobileJO: 1, changementEtatDate: true }, { entree: apresT9 }), 'T12');
+  });
+});
+
+describe('T12 : colis au point relais (état 70)', () => {
+  const C70 = { etat: 70, etatsColis: [70], immobileJO: 1, changementEtatDate: true };
+
+  it('état 70 avec suivi_colis : T12', () => {
+    envoi(decider({ ...C70 }), 'T12');
+  });
+
+  it('état 70 avec l\'intention point_relais : T12', () => {
+    envoi(decider({ ...C70 }, { intention: 'point_relais', texte: 'Bonjour, mon colis #15432 est-il arrivé au point relais ? Merci.', passage: 'est-il arrivé au point relais' }), 'T12');
+  });
+
+  it('la mention « point relais » de la cliente ne bloque pas T12 (mutant : retirer la dérogation)', () => {
+    const s = decider({ ...C70 }, { texte: 'Bonjour, ma commande #15432 doit être au point relais, où puis-je la retirer ?', passage: 'doit être au point relais' });
+    envoi(s, 'T12');
+    assert.ok(!s.diagnostic.signaux.includes('evenement_transporteur'));
+  });
+
+  it('un autre mot du signal bloque toujours, même avec « point relais »', () => {
+    for (const mot of ['un avis de passage', 'un retour à l\'expéditeur', 'le bureau de poste']) {
+      const s = decider({ ...C70 }, { texte: `Bonjour, ma commande #15432 est au point relais mais j'ai reçu ${mot}, merci de répondre.`, passage: 'est au point relais mais' });
+      exception(s, 'signal_evenement_transporteur');
+    }
+  });
+
+  it('« disponible au (ou en) point relais » : le mot « disponible au|en point » du signal bloque toujours (la dérogation ne retire que « point relais »)', () => {
+    for (const tour of ['disponible au point relais', 'disponible en point relais', 'au relais']) {
+      const s = decider({ ...C70 }, { texte: `Bonjour, ma commande #15432 est ${tour}, où puis-je la retirer ?`, passage: `est ${tour}` });
+      exception(s, 'signal_evenement_transporteur');
+    }
+  });
+
+  it('un signal evenement_transporteur de A ou B bloque toujours (sa cause est inconnue)', () => {
+    exception(decider({ ...C70 }, { a: { signaux: ['evenement_transporteur'] } }), 'signal_evenement_transporteur');
+    exception(decider({ ...C70 }, { b: { signaux: ['evenement_transporteur'] } }), 'signal_evenement_transporteur');
+  });
+
+  it('la dérogation est propre à la route T12 : à l\'état 40, « point relais » bloque comme avant', () => {
+    const texte = 'Bonjour, ma commande #15432 doit être au point relais, où puis-je la retirer ?';
+    exception(decider({ etat: 40, immobileJO: 1 }, { texte, passage: 'doit être au point relais' }), 'signal_evenement_transporteur');
+    exception(decider({ ...T10 }, { texte, passage: 'doit être au point relais' }), 'signal_evenement_transporteur');
+  });
+
+  it('point_relais hors état 70 : exception d\'avant, motif inchangé', () => {
+    const o = { intention: 'point_relais' as const, texte: 'Bonjour, mon colis #15432 est-il arrivé au point relais ? Merci.', passage: 'est-il arrivé au point relais' };
+    for (const etat of [1, 25, 40, 55, 90]) exception(decider({ etat, etatsColis: [etat], immobileJO: 1 }, o), 'intention_point_relais_sans_flux');
+  });
+
+  it('point_relais à 70 : toute autre issue garde le motif d\'avant, sauf le lien (motif nommé)', () => {
+    const o = { intention: 'point_relais' as const, texte: 'Bonjour, mon colis #15432 est-il arrivé au point relais ? Merci.', passage: 'est-il arrivé au point relais' };
+    exception(decider({ ...C70, remboursement: true }, o), 'intention_point_relais_sans_flux');
+    exception(decider({ ...C70, emailIdentique: false }, { ...o, corroboration: false }), 'intention_point_relais_sans_flux');
+    exception(decider({ ...C70, colisSuivi: [] }, o), 'lien_suivi_absent');
+  });
+
+  it('lien absent ou non conforme, colis mélangés, identité : exceptions nommées', () => {
+    exception(decider({ ...C70, colisSuivi: undefined }), 'lien_suivi_absent');
+    exception(decider({ ...C70, colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: 'https://www.dhl.com/xxx' }] }), 'lien_suivi_non_conforme');
+    exception(decider({ ...C70, etatsColis: [70, 55], colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: LIEN }, { numeroSuivi: 'SUIVI0001', url: LIEN }] }), 'etats_colis_non_homogenes');
+    exception(decider({ ...C70, emailIdentique: false }), 'identite_non_confirmee');
+    exception(decider({ ...C70, emailIdentique: false }, { corroboration: true }), 'identite_non_confirmee');
+  });
+
+  it('remboursement ou retour existant : commande déjà traitée (avant T12)', () => {
+    exception(decider({ ...C70, remboursement: true }), 'commande_deja_traitee');
+  });
+
+  it('deuxième réponse interdite', () => {
+    exception(decider({ ...C70 }, { entree: (e) => { e.historiqueEnvois = [{ modele: 'client-colis-point-relais', ilYaJours: 2 }]; } }), 'relance_apres_envoi');
+  });
+});

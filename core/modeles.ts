@@ -8,6 +8,7 @@
 // Le parseur refuse aussi une donnée personnelle écrite en dur dans le texte envoyé (adresse e-mail, téléphone, n° de commande).
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { FORMAT_LIEN_SUIVI } from './route/lien-suivi.ts';
 import { MODELES } from './route/types.ts';
 import type { CodeMessage } from './route/types.ts';
 
@@ -146,7 +147,7 @@ function objetDuModele(md: string): string | null {
 // --- Remplissage ---
 
 const absente = (v: string | null | undefined): boolean => v === null || v === undefined || v.trim() === '';
-const FORMATS: Record<string, RegExp> = { numero_commande: /^#\d{5}$/, order_number: /^\d{5}$/ };
+const FORMATS: Record<string, RegExp> = { numero_commande: /^#\d{5}$/, order_number: /^\d{5}$/, lien_suivi: FORMAT_LIEN_SUIVI };
 const LIBRES = new Set(['message_client']); // texte de la cliente cité dans un ticket : crochets et accolades permis
 
 // Donnée personnelle écrite en dur dans le texte envoyé (gabarits et objet, variables retirées) : un modèle est le même pour toutes les
@@ -195,6 +196,7 @@ export interface VariablesMessage {
   variante?: string | null; // T3 : 'sans_numero'
   transporteur?: string | null; // CarrierCode (T7)
   colis?: number; // nombre de colis de la commande (T7)
+  lien_suivi?: string | null; // T11, T12 : TrackingUrl de Futurlog validée par core/route/lien-suivi.ts, insérée telle quelle
 }
 
 export function rendreMessage(code: CodeMessage, v: VariablesMessage, dossier: URL = DOSSIER_MODELES): Rendu {
@@ -205,7 +207,7 @@ export function rendreMessage(code: CodeMessage, v: VariablesMessage, dossier: U
 export function rendreMessageDe(code: CodeMessage, md: string, v: VariablesMessage, dossier: URL = DOSSIER_MODELES): Rendu {
   const fichier = fichierMessage(code);
   let gabarit = blocUnique(md, fichier);
-  const vars: Variables = { prenom: v.prenom, numero_commande: v.numero_commande, lien_portail: LIEN_PORTAIL };
+  const vars: Variables = { prenom: v.prenom, numero_commande: v.numero_commande, lien_portail: LIEN_PORTAIL, lien_suivi: v.lien_suivi };
   if (code === 'T3' && v.variante === 'sans_numero') {
     // « Variante sans n° de commande » : la ligne qui porte le n° est remplacée par la phrase donnée dans le fichier.
     const phrase = /^Identique, sauf la deuxième phrase : `([^`]+)`/m.exec(md)?.[1];
@@ -272,6 +274,7 @@ export const VARIABLES_PERMISES: Record<CodeModele, readonly string[]> = {
   T1: ['prenom', 'lien_portail'], T2: ['lien_portail'], T3: ['prenom', 'numero_commande', 'lien_portail'],
   T4: ['prenom', 'numero_commande', 'lien_portail'], T5: ['prenom', 'numero_commande', 'lien_portail'], T6: ['lien_portail'],
   T7: ['numero_commande', 'lien_portail'], T8: ['numero_commande', 'lien_portail'], T9: ['prenom', 'lien_portail'],
+  T10: ['prenom', 'numero_commande'], T11: ['prenom', 'numero_commande', 'lien_suivi'], T12: ['prenom', 'numero_commande', 'lien_suivi'],
   F1: ['order_number', 'tracking_number'],
   F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],
   F3: ['numero_commande', 'numero_suivi', 'transporteur', 'date_livraison', 'signature_livraison'],
@@ -282,6 +285,7 @@ export const VARIABLES_PERMISES: Record<CodeModele, readonly string[]> = {
 // Variables d'exemple fictives : celles de l'aperçu et de la validation. Toutes synthétiques (aucun client réel).
 export const EXEMPLE_MESSAGE: Required<VariablesMessage> = {
   prenom: 'Camille', numero_commande: '#10001', variante: null, transporteur: 'CPR_EXEMPLE', colis: 1,
+  lien_suivi: 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=EXEMPLE0001',
 };
 export const EXEMPLE_TICKET: Variables = {
   numero_commande: '#10001', numero_suivi: 'SUIVI-EXEMPLE', transporteur: 'GLS_EXEMPLE', date_livraison: '2026-11-03',
@@ -295,7 +299,7 @@ export const TAILLE_MAX_MODELE = 20_000;
 export function exemplesDuCode(code: CodeModele): [string, string][] {
   if (code === 'F1') return [['numero_commande', EXEMPLE_TICKET.numero_commande!], ['numero_suivi', EXEMPLE_TICKET.numero_suivi!]];
   const tout: Variables = estCodeTicket(code) ? EXEMPLE_TICKET
-    : { prenom: EXEMPLE_MESSAGE.prenom, numero_commande: EXEMPLE_MESSAGE.numero_commande, lien_portail: LIEN_PORTAIL };
+    : { prenom: EXEMPLE_MESSAGE.prenom, numero_commande: EXEMPLE_MESSAGE.numero_commande, lien_portail: LIEN_PORTAIL, lien_suivi: EXEMPLE_MESSAGE.lien_suivi };
   return VARIABLES_PERMISES[code].map((n) => [n, tout[n]!]);
 }
 
@@ -310,6 +314,7 @@ export function rendreExemple(code: CodeModele, md: string, variante: string | n
   return rendreMessageDe(code, md, {
     ...EXEMPLE_MESSAGE, variante, prenom: prenom ? EXEMPLE_MESSAGE.prenom : null,
     numero_commande: permises.includes('numero_commande') ? EXEMPLE_MESSAGE.numero_commande : null,
+    lien_suivi: permises.includes('lien_suivi') ? EXEMPLE_MESSAGE.lien_suivi : null,
   }, dossier);
 }
 

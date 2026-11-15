@@ -20,11 +20,10 @@ L’équipe Brow.X Professionnel
 
 ## Variables
 
-- `{prenom}` : prénom de la commande Shopify, après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5). Règle du repli sans prénom à figer (le modèle A2 utilise « Bonjour, » : `client-colisee-en-attente.fr.md`).
-- `{numero_commande}` : format ouvert (question 14 du §10 de `docs/routage.md`), après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5).
-- `{lien_suivi}` : nouvelle variable, source et regex non figées, après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5).
+- `{prenom}` : prénom de la commande Shopify, après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5). Absent ou douteux : « Bonjour, » (comme le modèle A2 : `client-colisee-en-attente.fr.md`).
+- `{numero_commande}` : `#` et 5 chiffres, comme les autres modèles (la typographie « n° #… » reste la question 14 du §10 de `docs/routage.md`), après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5).
+- `{lien_suivi}` : `Parcels[].TrackingUrl` de Futurlog validée (`core/route/lien-suivi.ts`), insérée telle quelle, après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5).
 
 ## Statut
 
-Action proposée : T12. Bloquée : à brancher (états autorisés, source et regex des variables à figer, dont `{lien_suivi}`).
-Point 10 (Brow.X, 2026-11-10) ne porte que sur le modèle de non-réception. Source du lien : question 10 de la fiche d'appel (section E de `docs/propositions-brow-x.md`).
+Action T12. Branchée le 2026-11-15 en ombre et en brouillon (arbitrage de Simon, à confirmer par Brow.X) : état 70 (Disponible au point de retrait), tous les colis à 70, intention suivi ou point relais, identité par la voie 1, 2 ou 3. Pour cette seule route, la mention « point relais » de la cliente ne déclenche pas le signal `evenement_transporteur` ; les autres mots du signal bloquent toujours. `{lien_suivi}` : même source et mêmes conditions que T11. Envoi bloqué : le lien doit être relu à l'exécution.
