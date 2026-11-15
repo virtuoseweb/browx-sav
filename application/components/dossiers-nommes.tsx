@@ -9,6 +9,7 @@ import { Marqueur, SourceIndisponible } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
 import { etatEnMots, nomCourt, quandCourt, sujetAffiche } from '../lib/demandes.ts';
 import type { LigneDemande } from '../lib/demandes-base.ts';
+import { sujetAffine } from '../lib/vocabulaire-categories.ts';
 import { lireNomsClients } from '../lib/lecture-directe.ts';
 import { nomAffiche } from '../lib/nom-affiche.ts';
 import { regrouper } from '../lib/noms-clients.ts';
@@ -48,7 +49,7 @@ function Lignes({ lignes, noms, maintenant }: { lignes: LigneDemande[]; noms?: N
           <li key={l.id} className="dm-ligne" data-demande={l.id} data-groupe-demande={l.groupe}>
             <Link href={`/dossiers/${l.id}`}>
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
-              <span className="dm-ligne-sujet">{sujetAffiche(l.sujet)}</span>
+              <span className="dm-ligne-sujet">{sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)}</span>
               <time className="dm-ligne-quand" dateTime={l.recuLe.toISOString()}>{quandCourt(l.recuLe, maintenant)}</time>
               <span className="dm-ligne-etat"><Marqueur famille={FAMILLE_GROUPE[l.groupe]}>{etatEnMots(l.groupe, l.prise)}</Marqueur></span>
             </Link>

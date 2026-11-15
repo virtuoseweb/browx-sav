@@ -13,7 +13,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import { libelleMotif } from './libelles.ts';
-import { CLIENTE_EQUIPE, PHRASES, SOURCE_INDISPONIBLE_EQUIPE, motifEquipe } from './vocabulaire-equipe.ts';
+import { CLIENTE_EQUIPE, PHRASES, SOURCE_INDISPONIBLE_EQUIPE } from './vocabulaire-equipe.ts';
+import { raisonExacte } from './vocabulaire-categories.ts';
 import type { Indisponible } from './lecture-directe.ts';
 
 registerHooks({
@@ -52,7 +53,7 @@ function propreEquipe(html: string, codes: string[]) {
 describe('Motif', () => {
   it('équipe : son mot, ou « Demande à lire » pour un motif réservé ou inconnu ; jamais le code ni la règle', () => {
     const connu = 'divergence_ab';
-    assert.equal(rendre(A.Motif, { motif: connu, regle: 'R12', role: 'equipe' }), `<span>${motifEquipe(connu)}</span>`);
+    assert.equal(rendre(A.Motif, { motif: connu, regle: 'R12', role: 'equipe' }), `<span>${raisonExacte(connu)}</span>`);
     assert.equal(rendre(A.Motif, { motif: 'motif_inconnu_x', regle: 'R12', role: 'equipe' }), `<span>${PHRASES.motifALire}</span>`);
     assert.equal(rendre(A.Motif, { motif: 'exclusion_spam', role: 'equipe' }), `<span>${PHRASES.motifALire}</span>`);
     for (const m of [connu, 'motif_inconnu_x', 'exclusion_spam']) propreEquipe(rendre(A.Motif, { motif: m, regle: 'R12', role: 'equipe' }), [m, 'R12']);

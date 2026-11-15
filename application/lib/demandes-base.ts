@@ -31,6 +31,8 @@ import { MOTIFS_SANS_LECTURE, PREFIXE_MESSAGE_SANS_LECTURE } from '../../store/d
 import { decisions, dossiers, exceptionsTraitees } from '../../store/schema.ts';
 import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, SANS_FILTRE, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, marqueEnBase } from '../../store/tableau.ts';
 import { FAMILLE_INTENTION } from '../../store/categories.ts';
+import { lireSousCategoriesDeDossiers } from '../../store/sous-categories-lues.ts';
+import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
 import { SUJETS } from './vocabulaire-equipe.ts';
 import { FLUX_SUJET, INTENTIONS_AUTRE, SUJET_AUTRE_CLE, SUJET_QUESTION } from './demandes.ts';
@@ -191,6 +193,7 @@ export interface LigneDemande {
   groupe: GroupeDemandes;
   sujet: string | null;
   prise: boolean; // une conversation prise par « Je m'en occupe »
+  sousCategorie?: SousCategorieLue | null; // détail de « Autre » (lireDemandes) ; absent : le sujet seul
 }
 
 export function requeteDemandes(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, limite: number, decalage: number) {
@@ -213,9 +216,12 @@ export function requeteNumerosCites(db: Pick<Db, 'select'>, ids: number[]) {
     .from(decisions).where(and(inArray(decisions.dossierId, ids), horsRejeu));
 }
 
-export async function lireDemandes(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, page: number) {
+export async function lireDemandes(db: Pick<Db, 'select' | 'selectDistinctOn'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, page: number) {
   const lues = (await requeteDemandes(db, groupe, sujet, maintenant, PAR_PAGE + 1, (page - 1) * PAR_PAGE)) as LigneDemande[];
-  return { lignes: lues.slice(0, PAR_PAGE), suivante: lues.length > PAR_PAGE };
+  const lignes = lues.slice(0, PAR_PAGE);
+  // Détail de « Autre » pour l'affichage seulement (jamais le filtre) ; lecture en échec : le sujet seul.
+  const detail = await lireSousCategoriesDeDossiers(db, lignes.map((l) => l.id)).catch(() => new Map<number, SousCategorieLue>());
+  return { lignes: lignes.map((l) => ({ ...l, sousCategorie: detail.get(l.id) ?? null })), suivante: lues.length > PAR_PAGE };
 }
 
 export async function compterDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date): Promise<Record<GroupeDemandes, number>> {

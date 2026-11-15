@@ -9,6 +9,7 @@ import { marquerTraitee } from '../../store/traitement.ts';
 import type { Base } from '../../store/db.ts';
 import { CLE_MAIN_PRISE, empreinteFil } from '../../store/reglages.ts';
 import * as s from '../../store/schema.ts';
+import { sousCategories } from '../../store/schema-sous-categories.ts';
 import {
   closeEnBase, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
   envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase, requeteAVousAccueil,
@@ -177,8 +178,24 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     // Ordinaire, traitée par le service, état du fil encore NOUVEAU.
     const sv = await dossier('service', { flux: 'flux_2', etat: 'NOUVEAU' });
     await decision(sv, { message: 'm-sv', motif: 'formulaire_non_conforme', le: h(8), a: 'suivi_colis' });
+    // Détail de « Autre » : message trop court (motif seul), « Autre » classé par l'IA, et une décision du routeur plus ancienne que l'exception de l'exécuteur.
+    const court = await dossier('autreCourt');
+    await decision(court, { message: 'm-court', motif: 'moins_de_3_mots', le: h(8), jour: 'exception' });
+    const demarchage = await dossier('autreDemarchage');
+    const dd = await decision(demarchage, { message: 'm-demarchage', motif: 'intention_hors_perimetre_sans_flux', le: h(9), a: 'autre_sav', jour: 'exception' });
+    await db.insert(sousCategories).values({ decisionId: dd, source: 'ia', sousCategorie: 'demarchage_commercial', modele: 'claude-haiku-5-5', tokensEntree: 10, tokensSortie: 2 });
   });
   after(async () => { await base?.fermer(); });
+
+  it('détail de « Autre » : la liste dit la sous-catégorie (ligne en base, sinon motif), sans changer la clé de sujet ni le filtre', async () => {
+    const { lignes } = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
+    assert.deepEqual(lignes.find((l) => l.id === ids.autreCourt)!.sousCategorie, { sousCategorie: 'message_court', intention: null });
+    assert.deepEqual(lignes.find((l) => l.id === ids.autreDemarchage)!.sousCategorie, { sousCategorie: 'demarchage_commercial', intention: null });
+    assert.equal(lignes.find((l) => l.id === ids.autreDemarchage)!.sujet, 'autre_sav', 'la clé de sujet reste celle de l\'intention');
+    assert.deepEqual(lignes.find((l) => l.id === ids.exception)!.sousCategorie, { sousCategorie: null, intention: null }, 'un sujet précis : pas de détail');
+    const { lignes: filtrees } = await lireDemandes(base.db, 'aVous', 'autre', MAINTENANT, 1);
+    assert.ok(filtrees.some((l) => l.id === ids.autreDemarchage) && filtrees.some((l) => l.id === ids.autreCourt), 'le filtre « Autre » les trouve encore');
+  });
 
   it('les e-mails ignorés ne sont ni listés ni comptés ; leur page reste lisible (drapeau, pas de 404)', async () => {
     const toutes = [];
@@ -211,7 +228,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       autreFilClienteApres: 'aVous', autreFilClienteAvant: 'service', autreFilServiceApres: 'service', reponseAutreFil: 'aVous',
       auteurPerime: 'aVous', lectureImpossible: 'aVous', messageFil: 'aVous', autreFilInconnu: 'aVous',
       r1Brow: 'aVous', r1Flux: 'aVous', r1Planifie: 'service', r1Annule: 'aVous', r1Echec: 'aVous', r1Vieux: 'aVous', r1Manuelle: 'service', r1Gmail: 'service',
-      r1Close: 'reglees', r1Redecide: 'service',
+      r1Close: 'reglees', r1Redecide: 'service', autreCourt: 'aVous', autreDemarchage: 'aVous',
     };
     assert.equal(lignes.length, Object.keys(attendu).length);
     for (const l of lignes) {
@@ -226,7 +243,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal((await faitsDeLaDemande(base.db, ids.dernierService!, MAINTENANT))?.reponseGmailLe, null);
     const { lignes: aVous } = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
     assert.equal(await compterAVousDeRepondre(base.db, MAINTENANT), aVous.length);
-    assert.equal(aVous.length, 18);
+    assert.equal(aVous.length, 20); // dont les deux demandes « Autre » du détail de sous-catégorie
     assert.ok(aVous.some((l) => l.id === ids.envoiIncertain), 'un envoi incertain reste « À vous de répondre » : la page dit « vérifiez dans Gmail »');
     // Accueil (contre-revue E1) : même ensemble et même compte que la liste, les plus anciennes d'abord ; une demande prise ou d'envoi incertain
     // y est, sans exception à régler d'ici ; une demande répondue dans Gmail n'y est plus.

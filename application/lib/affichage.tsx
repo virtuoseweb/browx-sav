@@ -18,7 +18,9 @@ import { MarqueurCategorie, MentionClient } from './categorie.tsx';
 import { MODE_PASSAGE, STATUT_ENVOI, STATUT_PASSAGE, libelleIntention, libelleMotif, libelleReponse, minusculeInitiale } from './libelles.ts';
 import type { Famille, Statut } from './libelles.ts';
 import type { Role } from '../../store/reglages.ts';
-import { CLIENTE_EQUIPE, PHRASES, SOURCE_INDISPONIBLE_EQUIPE, motifEquipe } from './vocabulaire-equipe.ts';
+import { CLIENTE_EQUIPE, PHRASES, SOURCE_INDISPONIBLE_EQUIPE } from './vocabulaire-equipe.ts';
+import { raisonExacte } from './vocabulaire-categories.ts';
+import type { LectureDuMessage } from './vocabulaire-categories.ts';
 
 export type { Famille, Statut } from './libelles.ts';
 export { STATUTS, STATUT_PASSAGE, statut } from './libelles.ts';
@@ -61,8 +63,8 @@ export const Vide = ({ children = 'aucun' }: { children?: ReactNode }) => <span 
 
 // Motif d'une décision : la phrase en clair, le code en infobulle ; un motif hors des tables s'affiche par son code. Équipe : son mot, ou
 // « Demande à lire » pour un motif réservé ou inconnu ; jamais le code, ni en infobulle.
-export function Motif({ motif, regle, role = 'admin' }: { motif: string; regle?: string; role?: Role }) {
-  if (role === 'equipe') return <span>{motifEquipe(motif) ?? PHRASES.motifALire}</span>;
+export function Motif({ motif, regle, role = 'admin', lecture }: { motif: string; regle?: string; role?: Role; lecture?: LectureDuMessage }) {
+  if (role === 'equipe') return <span>{raisonExacte(motif, lecture) ?? PHRASES.motifALire}</span>;
   const l = libelleMotif(motif);
   const titre = regle === undefined ? motif : `${motif} · ${regle}`;
   return l === null ? <span className="code" title={regle}>{motif}</span> : <span title={titre}>{l}</span>;

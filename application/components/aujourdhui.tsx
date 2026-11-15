@@ -36,7 +36,9 @@ import type { NomsClients } from '../lib/noms-clients.ts';
 import { DemanderAgentGrand } from './demander-agent.tsx';
 import { requeteAVousAccueil } from '../lib/demandes-base.ts';
 import { agentBoutiqueOuvert } from './agent-boutique.ts';
-import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, motifEquipe } from '../lib/vocabulaire-equipe.ts';
+import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES } from '../lib/vocabulaire-equipe.ts';
+import { raisonExacte, sujetAffine } from '../lib/vocabulaire-categories.ts';
+import { lireSousCategories, sousCategorieDe } from '../../store/sous-categories-lues.ts';
 
 const JOUR_MS = 86_400_000;
 export const DEMANDES_AFFICHEES = 5;
@@ -108,7 +110,7 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
   if (demandes.length === 0) return [];
   const { db } = base();
   const lues = await db.select({
-    id: decisions.id, fil: decisions.filId, a: decisions.intentionA, b: decisions.intentionB, motif: decisions.motif,
+    id: decisions.id, fil: decisions.filId, a: decisions.intentionA, b: decisions.intentionB, motif: decisions.motif, langue: decisions.langue,
     executeur: sql<boolean>`${decisionDeLExecuteur}`,
   }).from(decisions).where(inArray(decisions.id, demandes.flatMap((d) => (d.derniere === null ? [] : [d.derniere]))));
   const par = new Map(lues.map((l) => [l.id, l]));
@@ -121,14 +123,16 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     .where(and(conditionsFile({ ...SANS_FILTRE, routeur: true }), inArray(decisions.dossierId, aRelire)))
     .orderBy(decisions.dossierId, desc(decisions.decideLe), desc(decisions.id));
   const parDossier = new Map(routeur.map((r) => [r.dossier, r]));
+  // Détail de « Autre » : sous-catégorie de la décision dont vient le sujet (IA ou route d'ombre, sinon celle de son motif).
+  const sousLues = await lireSousCategories(db, [...new Set([...par.keys(), ...routeur.map((r) => r.id)])]).catch(() => new Map());
   return demandes.flatMap((d) => {
     const l = d.derniere === null ? undefined : par.get(d.derniere);
     if (l === undefined) return [];
     const source = (l.executeur ? parDossier.get(d.dossier) : undefined) ?? { id: l.id, a: l.a, b: l.b };
-    const raison = motifEquipe(l.motif);
+    const raison = raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue });
     return [{
       depuis: d.depuis, decision: l.id, source: source.id, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
-      sujet: sujetDe(source.a, source.b, FAMILLE_INTENTION),
+      sujet: sujetAffine(sujetDe(source.a, source.b, FAMILLE_INTENTION), sousCategorieDe(l.executeur ? '' : l.motif, sousLues.get(source.id))),
       // La raison générique (« Demande à lire ») n'apprend rien de plus que la ligne elle-même : tue.
       // Sans exception en attente (prise, envoi incertain), le motif de la dernière décision n'est pas une raison d'attendre.
       raison: d.nombre === 0 || raison === null || raison === PHRASES.motifALire ? null : raison,

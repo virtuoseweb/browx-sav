@@ -354,11 +354,13 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
   it('a + h + g. de bout en bout : une ligne routes_ombre ; decisions, fils, observations_colis et toute autre table inchangés ; passage d\'ombre marqué rejeu', async () => {
     const id = await decisionReelle('a', 'a-c1');
     await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
-    const avant = await etat(['routes_ombre', 'essais_ombre', 'passages']);
+    const avant = await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories']);
     const src = sourcesFaux({ a: repondu('a') });
     const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
     assert.equal(r.issue, 'fait');
-    assert.deepEqual(await etat(['routes_ombre', 'essais_ombre', 'passages']), avant, 'aucune autre table écrite (decisions, fils, observations_colis, envois, curseurs…)');
+    assert.deepEqual(await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories']), avant, 'aucune autre table écrite (decisions, fils, observations_colis, envois, curseurs…) hors la vue sous_categories');
+    // Seule autre écriture permise : l'intention lue par la route d'ombre, recopiée pour l'affichage (jamais lue par le routeur).
+    assert.deepEqual((await base.sql`select decision_id, source, intention, sous_categorie from sous_categories`).map((x) => [x.decision_id, x.source, x.sous_categorie]), [[id, 'ombre', null]]);
     assert.deepEqual((await base.sql`select decision_id, essais from essais_ombre`).map((e) => [e.decision_id, e.essais]), [[id, 1]], 'une tentative notée');
     const [l] = await base.db.select().from(routesOmbre);
     const version = versionDuRouteur(undefined, await empreinteOmbre(base.db));

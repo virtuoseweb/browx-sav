@@ -17,6 +17,7 @@ import {
   tableOmbrePresente, verrouillerOmbre,
 } from '../store/ombre-humain.ts';
 import type { LigneOmbre } from '../store/ombre-humain.ts';
+import { ecrireIntentionOmbre } from '../store/sous-categories.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
 import { couperAvantReponse } from './entree.ts';
 import type { PaireObservation } from './entree.ts';
@@ -248,7 +249,13 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     clore: (id, bilan) => clorePassage(db, id, bilan),
     sources,
     lireObservations: (commandes) => lireObservations(db, commandes),
-    ecrire: (ligne) => ecrireOmbre(db, ligne),
+    ecrire: async (ligne) => {
+      const neuve = await ecrireOmbre(db, ligne);
+      // Sous-catégorie de « Autre » (migration 0024) : l'application ne lit jamais routes_ombre, l'intention de la route d'ombre lui est recopiée en
+      // code. Au mieux : la table peut ne pas exister encore (le pas d'ombre ne migre jamais), la ligne d'ombre reste écrite.
+      if (neuve) await ecrireIntentionOmbre(db, ligne.decisionId, ligne.intentionA ?? ligne.intentionB ?? null).catch(() => false);
+      return neuve;
+    },
     maintenant: () => new Date(),
     journal,
   };
