@@ -193,7 +193,11 @@ Ventes des 30 derniers jours : 18 400 €                          Mes chiffres
 - Lignes : nom, sujet, dernier message (date), état en mots. La date est celle du dernier message de la cliente chez Gmail (`fils.dernier_message_le`, seulement si
   l'auteur du dernier message est la cliente et relevé après la dernière lecture, sur la conversation de la DERNIÈRE décision du routeur : sur une demande à plusieurs
   conversations, la date d'une conversation plus ancienne ne se fait pas passer pour celle du dernier message) ; à défaut « lu » et l'heure où le service a lu le message : une date ne se fait jamais passer pour l'autre
-  (`dateDemandeEnBase`, la même pour la liste, la vue par cliente, la page de la demande et Aujourd'hui). Au téléphone, une carte par ligne, cible de 44 px.
+  (`dateDemandeEnBase`, la même pour la liste, la vue par cliente, la page de la demande et Aujourd'hui). Seule exception, l'onglet « En attente de la cliente »
+  (Par demande et Par cliente, pas l'historique) : le dernier message du fil y est le nôtre, donc l'heure de lecture n'apprenait rien ; la ligne dit « répondu 13 nov., 11 h 08 »
+  (`repondueLeEnBase`, infobulle « Date de votre dernière réponse (Gmail ou application). »), la plus récente entre la réponse tapée dans Gmail (`reponseGmailLeEnBase`) et les
+  envois de l'équipe (`envois_manuels`) ou du service (`envois`) partis (statut `envoye`) depuis la dernière décision du routeur. Une réponse planifiée ou prévue,
+  pas encore partie, n'est pas « répondu ». Aucune réponse partie datée : l'affichage d'avant, jamais une date inventée. Le tri de l'onglet reste celui de `dateDemandeEnBase`. Au téléphone, une carte par ligne, cible de 44 px.
 
 Les colonnes Décisions, Envois, Tickets, les neuf états du fil et les filtres Route, Intention et Exclusion passent dans l'Espace Simon
 (`/file`). Les e-mails ignorés (publicité, robots, nos propres adresses) n'apparaissent pas pour l'équipe ; l'administration les voit
