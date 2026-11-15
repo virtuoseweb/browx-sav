@@ -11,6 +11,9 @@
 import { hrefFicheCliente } from './liaison-demande.ts';
 import type { Vue } from './demandes.ts';
 import { DEMANDES } from './vocabulaire-equipe.ts';
+import type { GroupeDemandes } from './vocabulaire-equipe.ts';
+import { COMPTES_VIDES, additionner, lireSeuilNonReglees, nonReglees } from './demandes-etat.ts';
+import type { ComptesEtat, SeuilNonReglees } from './demandes-etat.ts';
 
 type Recherche = Record<string, string | string[] | undefined>;
 const seule = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
@@ -22,22 +25,36 @@ export type Affichage = (typeof AFFICHAGES)[number];
 export const AFFICHAGE_PAR_DEFAUT: Affichage = 'demandes';
 export const lireAffichage = (r: Recherche): Affichage => (seule(r.affichage) === 'clientes' ? 'clientes' : AFFICHAGE_PAR_DEFAUT);
 
-export const TRIS = ['recentes', 'attente'] as const;
+export const TRIS = ['recentes', 'attente', 'nombre'] as const;
 export type Tri = (typeof TRIS)[number];
 export const TRI_PAR_DEFAUT: Tri = 'recentes';
-export const lireTri = (r: Recherche): Tri => (seule(r.tri) === 'attente' ? 'attente' : TRI_PAR_DEFAUT);
+// « nombre » (le plus de demandes non réglées d'abord) ordonne des clientes : il n'existe qu'en Par cliente ; en Par demande, le défaut.
+export const trisDe = (affichage: Affichage): readonly Tri[] => (affichage === 'clientes' ? TRIS : TRIS.filter((t) => t !== 'nombre'));
+export function lireTri(r: Recherche, affichage: Affichage = AFFICHAGE_PAR_DEFAUT): Tri {
+  const t = seule(r.tri);
+  return t === 'attente' || (t === 'nombre' && affichage === 'clientes') ? t : TRI_PAR_DEFAUT;
+}
+// Filtre « Demandes non réglées » : `nonreglees=2|3` (liste blanche, lib/demandes-etat.ts) ; absent ou inconnu, pas de filtre.
+export const lireNonReglees = (r: Recherche): SeuilNonReglees | null => lireSeuilNonReglees(seule(r.nonreglees));
+// État vide de la liste : il cite ce qui le cause. Sujet et filtre à la fois : les deux, car le vide peut venir de l'un comme de l'autre.
+export function phraseVide(groupe: GroupeDemandes, sujet: string | null, seuil: SeuilNonReglees | null): string {
+  if (seuil !== null) return sujet !== null ? DEMANDES.nonReglees.videSujet(seuil) : DEMANDES.nonReglees.vide(seuil);
+  return sujet !== null ? DEMANDES.videSujet : DEMANDES.vide[groupe];
+}
 // Les réglées n'attendent rien : le même ordre s'y dit « plus anciennes d'abord ».
-export const libelleTri = (tri: Tri, vue: Vue): string => (tri === 'recentes' ? DEMANDES.tris.recentes : vue === 'reglees' ? DEMANDES.tris.anciennes : DEMANDES.tris.attente);
+export const libelleTri = (tri: Tri, vue: Vue): string =>
+  tri === 'recentes' ? DEMANDES.tris.recentes : tri === 'nombre' ? DEMANDES.tris.nombre : vue === 'reglees' ? DEMANDES.tris.anciennes : DEMANDES.tris.attente;
 
-export interface EtatListe { vue: Vue; sujet: string | null; affichage: Affichage; tri: Tri; page?: number }
+export interface EtatListe { vue: Vue; sujet: string | null; affichage: Affichage; tri: Tri; nonReglees?: SeuilNonReglees | null; page?: number }
 // Adresse de la liste : seules les valeurs autres que le défaut s'écrivent (`/dossiers` reste `/dossiers`) ; segment, sujet, affichage et tri se
 // suivent d'un contrôle à l'autre.
 export function hrefDemandes(e: EtatListe): string {
   const p = new URLSearchParams();
   if (e.vue !== 'a-vous') p.set('vue', e.vue);
   if (e.sujet !== null) p.set('sujet', e.sujet);
+  if (e.nonReglees != null) p.set('nonreglees', String(e.nonReglees));
   if (e.affichage !== AFFICHAGE_PAR_DEFAUT) p.set('affichage', e.affichage);
-  if (e.tri !== TRI_PAR_DEFAUT) p.set('tri', e.tri);
+  if (e.tri !== TRI_PAR_DEFAUT && trisDe(e.affichage).includes(e.tri)) p.set('tri', e.tri); // un tri propre à Par cliente ne suit pas vers Par demande
   if ((e.page ?? 1) > 1) p.set('page', String(e.page));
   const q = p.toString();
   return q === '' ? '/dossiers' : `/dossiers?${q}`;
@@ -78,6 +95,7 @@ export interface GroupeCliente<T extends DemandeACle> {
   derniereSource: 'gmail' | 'lecture'; // d'où vient `derniere` : la date Gmail du message, ou l'heure où le service l'a lu
   premiere: Date; // plus ancien dernier message du segment (tri « en attente »)
   premiereSource: 'gmail' | 'lecture';
+  etat: ComptesEtat; // bilan sur TOUTES ses demandes en base : les clés de base réunies dans la carte, sommées (jamais déduit de `demandes` ni de `historique`)
 }
 
 const chrono = (a: DemandeACle, b: DemandeACle): number => a.recuLe.getTime() - b.recuLe.getTime() || a.id - b.id;
@@ -86,6 +104,7 @@ const chrono = (a: DemandeACle, b: DemandeACle): number => a.recuLe.getTime() - 
 // le plus longtemps (« En attente depuis le plus longtemps »). Le même ordre qu'en base (lib/demandes-base.ts requeteClientesDuSegment).
 export function comparerGroupes(tri: Tri) {
   return (a: GroupeCliente<DemandeACle>, b: GroupeCliente<DemandeACle>): number => {
+    if (tri === 'nombre') return nonReglees(b.etat) - nonReglees(a.etat) || b.derniere.getTime() - a.derniere.getTime() || Math.max(...b.demandes.map((d) => d.id)) - Math.max(...a.demandes.map((d) => d.id));
     if (tri === 'attente') return a.premiere.getTime() - b.premiere.getTime() || Math.min(...a.demandes.map((d) => d.id)) - Math.min(...b.demandes.map((d) => d.id));
     return b.derniere.getTime() - a.derniere.getTime() || Math.max(...b.demandes.map((d) => d.id)) - Math.max(...a.demandes.map((d) => d.id));
   };
@@ -96,13 +115,14 @@ export function comparerGroupes(tri: Tri) {
 export function regrouperParCliente<T extends DemandeACle>(
   segment: readonly T[], historique: readonly T[], tri: Tri,
   idsCommande: Readonly<Record<string, string | null | undefined>> = {}, totaux: ReadonlyMap<string, number> = new Map(),
+  etats: ReadonlyMap<string, ComptesEtat> = new Map(), // bilan par clé de base (lib/demandes-base.ts lireDemandesParCliente)
 ): GroupeCliente<T>[] {
   const cleDe = (d: T): string => cleCliente(d.cle, d.client === null ? null : idsCommande[d.client]);
   const par = new Map<string, GroupeCliente<T>>();
   const cles = new Map<string, Set<string>>(); // clés de base réunies dans chaque carte
   for (const d of segment) {
     const cle = cleDe(d);
-    const g = par.get(cle) ?? { cle, empreintes: [], demandes: [], historique: [], historiqueTotal: 0, commandes: 0, derniere: d.recuLe, derniereSource: d.recuSource ?? 'lecture', premiere: d.recuLe, premiereSource: d.recuSource ?? 'lecture' };
+    const g = par.get(cle) ?? { cle, empreintes: [], demandes: [], historique: [], historiqueTotal: 0, commandes: 0, derniere: d.recuLe, derniereSource: d.recuSource ?? 'lecture', premiere: d.recuLe, premiereSource: d.recuSource ?? 'lecture', etat: COMPTES_VIDES };
     g.demandes.push(d);
     if (d.client !== null && !g.empreintes.includes(d.client)) g.empreintes.push(d.client);
     par.set(cle, g);
@@ -119,6 +139,7 @@ export function regrouperParCliente<T extends DemandeACle>(
     g.demandes.sort(chrono);
     g.historique.sort(chrono);
     g.historiqueTotal = Math.max(g.historique.length, [...(cles.get(g.cle) ?? [])].reduce((n, c) => n + (totaux.get(c) ?? 0), 0));
+    g.etat = [...(cles.get(g.cle) ?? [])].reduce((c, k) => additionner(c, etats.get(k) ?? COMPTES_VIDES), COMPTES_VIDES);
     g.commandes = new Set(g.demandes.flatMap((d) => (d.commande === null ? [] : [d.commande]))).size;
     const dernier = g.demandes[g.demandes.length - 1]!;
     g.derniere = dernier.recuLe;

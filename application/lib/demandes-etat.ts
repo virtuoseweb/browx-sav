@@ -1,0 +1,51 @@
+// État d'une demande pour l'équipe, en quatre statuts (spec « états et filtres ») : une LECTURE du groupe de la demande (lib/demandes-base.ts,
+// groupeEnBase / groupeDemande), jamais une colonne. Fonctions pures, sans base ni réseau (testées par lib/demandes-etat.spec.ts) ; la version SQL
+// (filtre « Demandes non réglées », bilan par cliente, tri) est générée depuis STATUT_DE_GROUPE dans lib/demandes-base.ts : une seule définition.
+//
+//   aVous   « À vous de répondre » : une réponse est attendue de l'équipe ;
+//   enCours « En cours » : en attente de la cliente, ou traitée par le service ;
+//   reglee  « Réglée » ;
+//   autre   « Autre demande » : aucune suite à donner (notification, message sans demande). Jamais comptée « en cours » ni « non réglée ».
+// « Non réglée » = aVous + enCours. Le `satisfies` rend l'exhaustivité obligatoire : un sixième groupe ne compile pas sans son statut.
+import type { GroupeDemandes } from './vocabulaire-equipe.ts';
+
+export type Statut = 'aVous' | 'enCours' | 'reglee' | 'autre';
+
+export const STATUT_DE_GROUPE = {
+  aVous: 'aVous', attente: 'enCours', traitees: 'enCours', reglees: 'reglee', autre: 'autre',
+} as const satisfies Record<GroupeDemandes, Statut>;
+
+export const estNonReglee = (g: GroupeDemandes): boolean => STATUT_DE_GROUPE[g] === 'aVous' || STATUT_DE_GROUPE[g] === 'enCours';
+export const GROUPES_NON_REGLES: readonly GroupeDemandes[] = (Object.keys(STATUT_DE_GROUPE) as GroupeDemandes[]).filter(estNonReglee);
+
+export interface ComptesEtat { aVous: number; enCours: number; reglees: number; autres: number }
+export const COMPTES_VIDES: ComptesEtat = Object.freeze({ aVous: 0, enCours: 0, reglees: 0, autres: 0 });
+
+const CHAMP: Record<Statut, keyof ComptesEtat> = { aVous: 'aVous', enCours: 'enCours', reglee: 'reglees', autre: 'autres' };
+export function comptesDepuisGroupes(groupes: Iterable<GroupeDemandes>): ComptesEtat {
+  const c = { ...COMPTES_VIDES };
+  for (const g of groupes) c[CHAMP[STATUT_DE_GROUPE[g]]] += 1;
+  return c;
+}
+export const additionner = (a: ComptesEtat, b: ComptesEtat): ComptesEtat =>
+  ({ aVous: a.aVous + b.aVous, enCours: a.enCours + b.enCours, reglees: a.reglees + b.reglees, autres: a.autres + b.autres });
+export const nonReglees = (c: ComptesEtat): number => c.aVous + c.enCours;
+
+// Filtre « Demandes non réglées » de la page Demandes : liste blanche (paramètre d'URL `nonreglees`). Absent : pas de filtre.
+export const SEUILS_NON_REGLEES = [2, 3] as const;
+export type SeuilNonReglees = (typeof SEUILS_NON_REGLEES)[number];
+export const lireSeuilNonReglees = (v: unknown): SeuilNonReglees | null => {
+  const n = typeof v === 'string' && /^\d$/.test(v) ? Number(v) : NaN;
+  return (SEUILS_NON_REGLEES as readonly number[]).includes(n) ? (n as SeuilNonReglees) : null;
+};
+
+// Filtres de la liste en plus du segment et du sujet. Vide : la liste d'avant, inchangée.
+export interface FiltresDemandes { nonReglees?: SeuilNonReglees | null }
+
+// Demandes d'une fiche (cliente, commande, autres demandes d'un dossier) : `groupes` vient de lib/demandes-base.ts groupesDesDemandes. Un e-mail
+// ignoré (`exclue`, la même expression que la liste) n'est pas une demande : absent de la liste Demandes, il n'est ni listé ni compté ici non plus.
+export type GroupeLu = { groupe: GroupeDemandes; exclue?: boolean };
+export const demandesVisibles = <T extends { id: number }>(demandes: readonly T[], groupes?: ReadonlyMap<number, GroupeLu>): T[] =>
+  demandes.filter((d) => groupes?.get(d.id)?.exclue !== true);
+export const comptesDesDemandes = (demandes: readonly { id: number }[], groupes: ReadonlyMap<number, GroupeLu>): ComptesEtat =>
+  comptesDepuisGroupes(demandesVisibles(demandes, groupes).flatMap((d) => groupes.get(d.id)?.groupe ?? []));

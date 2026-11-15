@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import {
-  cleCliente, cleClienteBase, clientesRetenues, ficheDeCle, hrefDemandes, libelleTri, lireAffichage, lireTri, regrouperParCliente,
+  cleCliente, cleClienteBase, clientesRetenues, ficheDeCle, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, phraseVide, regrouperParCliente, trisDe,
 } from './demandes-clientes.ts';
 import type { DemandeACle } from './demandes-clientes.ts';
 import { requeteClientesDuSegment, requeteDemandes, requeteHistoriqueClientes } from './demandes-base.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
+import type { ComptesEtat } from './demandes-etat.ts';
 import { DEMANDES } from './vocabulaire-equipe.ts';
 
 const MAINTENANT = new Date('2026-11-15T14:00:00Z');
@@ -79,6 +80,63 @@ describe('regroupement par cliente', () => {
   });
 });
 
+const etat = (aVous: number, enCours: number, reglees = 0, autres = 0): ComptesEtat => ({ aVous, enCours, reglees, autres });
+
+describe('tri « le plus de demandes non réglées d’abord » et bilan par cliente', () => {
+  const seg = [d(1, E1, `e:${E1}`, 1), d(2, E2, `e:${E2}`, 5), d(3, E3, `e:${E3}`, 9)];
+  const etats = new Map([[`e:${E1}`, etat(0, 1, 7)], [`e:${E2}`, etat(1, 2)], [`e:${E3}`, etat(0, 4, 0, 4)]]);
+  it('plus de demandes non réglées d’abord ; à égalité, la plus récente ; « autre » et « réglée » ne comptent pas', () => {
+    assert.deepEqual(regrouperParCliente(seg, [], 'nombre', {}, new Map(), etats).map((g) => g.cle), [`e:${E3}`, `e:${E2}`, `e:${E1}`]);
+    assert.deepEqual(regrouperParCliente(seg, [], 'recentes', {}, new Map(), etats).map((g) => g.cle), [`e:${E1}`, `e:${E2}`, `e:${E3}`]);
+  });
+  it('somme exacte de deux clés de base réunies par la commande citée ; une clé non réunie garde son bilan', () => {
+    const g = regrouperParCliente([d(1, E1, `e:${E1}`, 5), d(2, E2, 's:42', 1), d(3, E3, `e:${E3}`, 2)], [], 'nombre', { [E1]: '42' }, new Map(),
+      new Map([[`e:${E1}`, etat(1, 1, 2)], ['s:42', etat(0, 2, 1, 1)], [`e:${E3}`, etat(0, 4)]]));
+    assert.equal(g.length, 2);
+    const reunie = g.find((x) => x.cle === 's:42')!;
+    assert.deepEqual(reunie.etat, etat(1, 3, 3, 1));
+    assert.deepEqual(g.map((x) => x.cle), ['s:42', `e:${E3}`], 'quatre non réglées chacune : à égalité, la plus récente d’abord');
+    assert.deepEqual(g[1]!.etat, etat(0, 4));
+  });
+  it('sans bilan lu : zéros, jamais déduit des lignes lues', () => {
+    assert.deepEqual(regrouperParCliente(seg, [], 'recentes')[0]!.etat, etat(0, 0));
+  });
+  it('le bilan est copié, pas partagé : la somme d’une carte ne modifie pas la lecture', () => {
+    const lu = new Map([[`e:${E1}`, etat(1, 0)]]);
+    regrouperParCliente([d(1, E1, `e:${E1}`, 1)], [], 'recentes', {}, new Map(), lu);
+    assert.deepEqual(lu.get(`e:${E1}`), etat(1, 0));
+  });
+});
+
+describe('filtre « Demandes non réglées » et tri `nombre` dans l’adresse', () => {
+  it('aller-retour : seuils 2 et 3 seulement ; absent, inconnu ou mal formé : pas de filtre', () => {
+    assert.equal(lireNonReglees({ nonreglees: '2' }), 2);
+    assert.equal(lireNonReglees({ nonreglees: '3' }), 3);
+    for (const v of ['1', '4', '5', '0', '', '02', '2.0', 'abc', '2 or 1=1', undefined]) assert.equal(lireNonReglees({ nonreglees: v }), null, String(v));
+    assert.equal(lireNonReglees({ nonreglees: ['3', '2'] }), 3);
+    for (const n of [2, 3] as const) {
+      const href = hrefDemandes({ vue: 'traitees', sujet: 'facture', affichage: 'clientes', tri: 'nombre', nonReglees: n, page: 1 });
+      assert.equal(href, `/dossiers?vue=traitees&sujet=facture&nonreglees=${n}&affichage=clientes&tri=nombre`);
+      const q = Object.fromEntries(new URL(href, 'http://x').searchParams);
+      assert.equal(lireNonReglees(q), n);
+      assert.equal(lireTri(q, lireAffichage(q)), 'nombre');
+    }
+    assert.equal(hrefDemandes({ vue: 'a-vous', sujet: null, affichage: 'demandes', tri: 'recentes', nonReglees: null }), '/dossiers');
+    assert.equal(hrefDemandes({ vue: 'a-vous', sujet: null, affichage: 'demandes', tri: 'recentes', nonReglees: 2 }), '/dossiers?nonreglees=2');
+  });
+  it('`tri=nombre` n’existe qu’en Par cliente : en Par demande il retombe sur « récentes », et ne suit pas le lien vers Par demande', () => {
+    assert.equal(lireTri({ tri: 'nombre' }, 'clientes'), 'nombre');
+    assert.equal(lireTri({ tri: 'nombre' }, 'demandes'), 'recentes');
+    assert.equal(lireTri({ tri: 'nombre' }), 'recentes');
+    assert.equal(lireTri({ tri: 'attente' }, 'demandes'), 'attente');
+    assert.deepEqual(trisDe('clientes'), ['recentes', 'attente', 'nombre']);
+    assert.deepEqual(trisDe('demandes'), ['recentes', 'attente']);
+    assert.equal(hrefDemandes({ vue: 'a-vous', sujet: null, affichage: 'demandes', tri: 'nombre', nonReglees: 2 }), '/dossiers?nonreglees=2');
+    assert.equal(libelleTri('nombre', 'a-vous'), 'Le plus de demandes non réglées d’abord');
+    assert.equal(libelleTri('nombre', 'reglees'), 'Le plus de demandes non réglées d’abord');
+  });
+});
+
 describe('borne : des clientes entières', () => {
   it('s’arrête avant de couper une cliente ; la première est toujours montrée', () => {
     const gr = [{ cle: 'a', n: 120, cumul: 120 }, { cle: 'b', n: 70, cumul: 190 }, { cle: 'c', n: 30, cumul: 220 }, { cle: 'd', n: 1, cumul: 221 }];
@@ -102,6 +160,15 @@ describe('adresses de la liste : segment, sujet, affichage et tri se suivent', (
   });
 });
 
+describe('état vide de la liste', () => {
+  it('le vide cite le filtre qui le cause : sujet seul, filtre seul, ou les deux', () => {
+    assert.equal(phraseVide('aVous', null, null), DEMANDES.vide.aVous);
+    assert.equal(phraseVide('aVous', 'retractation', null), 'Aucune demande sur ce sujet ici.');
+    assert.equal(phraseVide('aVous', null, 2), 'Aucune cliente n’a au moins 2 demandes non réglées ici.');
+    assert.equal(phraseVide('attente', 'retractation', 3), 'Aucune demande sur ce sujet ici, parmi les clientes qui ont au moins 3 demandes non réglées.');
+  });
+});
+
 describe('mots de l’équipe', () => {
   it('aucun mot interdit dans les libellés et phrases de l’affichage par cliente', () => {
     const textes = [
@@ -110,6 +177,8 @@ describe('mots de l’équipe', () => {
       DEMANDES.parCliente.resume(2, 2), DEMANDES.parCliente.dernierMessage('hier à 9 h'), DEMANDES.parCliente.enAttenteDepuis('il y a 3 jours'), DEMANDES.parCliente.ficheCliente,
       DEMANDES.parCliente.sesDemandes, DEMANDES.parCliente.sansCommande, DEMANDES.parCliente.historique, DEMANDES.parCliente.historiqueNombre(3),
       DEMANDES.parCliente.historiqueListe, DEMANDES.parCliente.historiqueBorne(20),
+      DEMANDES.nonReglees.libelle, DEMANDES.nonReglees.toutes, DEMANDES.nonReglees.seuil(2), DEMANDES.nonReglees.vide(3), DEMANDES.nonReglees.videSujet(2), DEMANDES.nonReglees.limite,
+      DEMANDES.parCliente.bilan(etat(2, 1, 1, 1)),
     ];
     for (const t of textes) assert.deepEqual(trouverMotsInterdits(t), [], t);
   });

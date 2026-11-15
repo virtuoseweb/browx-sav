@@ -13,11 +13,12 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
 import {
-  CommandesCliente, EnTeteEquipe, FriseAchats, ListeDemandes, demandeOuverte, ProduitsAchetes, TableDossiers, Tags, formaterCentimes, formaterMontant, LienCommande,
+  CommandesCliente, EnTeteEquipe, FriseAchats, ListeDemandes, statutDemande, demandeNonReglee, ProduitsAchetes, TableDossiers, Tags, formaterCentimes, formaterMontant, LienCommande,
 } from '../../../../../components/crm.tsx';
 import { EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../../lib/affichage.tsx';
 import { base } from '../../../../../lib/base.ts';
 import { groupesDesDemandes } from '../../../../../lib/demandes-base.ts';
+import { comptesDesDemandes, demandesVisibles } from '../../../../../lib/demandes-etat.ts';
 import { activite, adresseShopify, enCentimes, panierMoyen, tauxSav } from '../../../../../lib/business.ts';
 import type { Activite } from '../../../../../lib/business.ts';
 import { achats, clienteDepuis, demandeEnCours, estPro, moisAnnee, phraseCommandes, phraseDemandes, phrasePanierMoyen, phraseSansRythme, rythmeAchat } from '../../../../../lib/fiche-cliente.ts';
@@ -250,8 +251,12 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
     intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(db, dossiers.map((d) => d.id), maintenant),
     categoriesFormulaireDesDossiers(db, dossiers.map((d) => d.id)).catch(() => new Map<number, string>()),
   ]);
-  // Lot U8 : en cours = pas réglée, par la règle des Demandes (une exception sur un fil AUTO est « À vous de répondre », pas « Le service s'en occupe »).
-  const enCours = dossiers.filter((d) => demandeOuverte(d, maintenant, groupes));
+  // Même règle que Demandes (lib/demandes-etat.ts) : « non réglée » = à vous de répondre ou en cours ; « autre demande » n'en est pas une.
+  // Un e-mail ignoré n'est pas une demande (absent de Demandes) : ni compté, ni listé, ni visé par « Voir sa demande en cours ».
+  const visibles = demandesVisibles(dossiers, groupes);
+  const statuts = new Map(visibles.map((d) => [d.id, statutDemande(d, maintenant, groupes)]));
+  const comptes = comptesDesDemandes(dossiers, groupes);
+  const enCours = visibles.filter((d) => demandeNonReglee(statuts.get(d.id)!)).map((d) => ({ id: d.id, majLe: d.majLe, statut: statuts.get(d.id)! }));
   const futurlog = new Map(etats.lignes.map((l) => [l.commande, l]));
   const c = f.client;
   const nom = c.nom ?? FICHE_CLIENTE.sansNom;
@@ -304,9 +309,9 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
           </div>
         </Section>
         <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
-          <div className="carte fc-carte" data-demandes={dossiers.length}>
-            <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(dossiers.length, enCours.length, f.commandesNonLues ? null : f.commandes.filter((x) => x.annuleeLe === null).length)}</p>
-            {dossiers.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />}
+          <div className="carte fc-carte" data-demandes={visibles.length}>
+            <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(comptes, f.commandesNonLues ? null : f.commandes.filter((x) => x.annuleeLe === null).length)}</p>
+            {visibles.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />}
           </div>
         </Section>
       </div>

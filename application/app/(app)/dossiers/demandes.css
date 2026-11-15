@@ -195,6 +195,8 @@
 /* --- Affichage et tri (retour de Simon, 2026-11-15) : deux contrôles segmentés nommés, sous le segment et le sujet --- */
 .dm-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-3) var(--e-6); }
 .dm-option { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); min-width: 0; }
+/* Aide d'un contrôle (limite du filtre « Demandes non réglées ») : juste sous lui, sur sa propre rangée. */
+.dm-option-aide { flex-basis: 100%; margin: 0; color: var(--body); }
 
 /* --- Par cliente : une carte par cliente, ses demandes sur un rail (la chronologie de dossier, docs/design.md §7) --- */
 .dc-compte { margin: 0; color: var(--body); }
@@ -206,6 +208,7 @@
 .dc-tete { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--e-2) var(--e-4); }
 .dc-titre-bloc { display: grid; gap: var(--e-1); min-width: 0; }
 .dc-nom { overflow-wrap: anywhere; }
+.dc-bilan { margin: 0; color: var(--body); font-variant-numeric: tabular-nums; }
 .dc-resume { margin: 0; color: var(--body); font-variant-numeric: tabular-nums; }
 .dc-squelette-nom { display: inline-block; width: 160px; max-width: 100%; height: 20px; border-radius: var(--r-xs); vertical-align: middle; }
 .dc-fiche, .dc-fiche:visited { color: var(--ink); flex: none; }
@@ -255,8 +258,9 @@
   .dc-tete { flex-direction: column; align-items: flex-start; }
   .dm-options { flex-direction: column; align-items: stretch; gap: var(--e-3); }
   .dm-option { display: grid; gap: var(--e-1); }
-  /* Rangée « Trier par » du téléphone (docs/design.md §7) : liens de 44 px en body-sm, deux colonnes égales, libellé sur deux lignes si besoin. */
-  .dm-options .segmente { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  /* Rangées « Affichage », « Trier par » et « Demandes non réglées » du téléphone (docs/design.md §7) : liens de 44 px en body-sm, une colonne
+     égale par choix, sur une seule rangée (deux ou trois choix), libellé sur plusieurs lignes si besoin ; jamais un choix seul à côté d'une case vide. */
+  .dm-options .segmente { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
   .dm-options .segmente a { height: auto; min-height: 44px; min-width: 0; padding: var(--e-1) var(--e-2); justify-content: center; text-align: center; }
 }
 

@@ -214,6 +214,24 @@ export const GROUPE_DE_ETAT: Record<EtatDemande, GroupeDemandes> = {
 
 export const OUVERTURE_EQUIPE: Record<'ouvert' | 'clos', string> = { ouvert: 'En cours', clos: 'Réglée' };
 
+// --- État d'une demande en quatre statuts (lib/demandes-etat.ts, STATUT_DE_GROUPE) : les mots des groupes, aucun synonyme nouveau (§4). ---
+// « En cours » réunit « En attente de la cliente » et « Traitée par le service » ; la raison reste le libellé du groupe (etatEnMots).
+export const STATUTS_DEMANDE: Record<'aVous' | 'enCours' | 'reglee' | 'autre', string> = {
+  aVous: GROUPES_DEMANDES.aVous, enCours: OUVERTURE_EQUIPE.ouvert, reglee: ETAT_UNE_DEMANDE.reglees, autre: ETAT_UNE_DEMANDE.autre,
+};
+const accord = (n: number, un: string, plusieurs: string): string => `${n} ${n > 1 ? plusieurs : un}`;
+// Bilan d'une cliente (carte Par cliente, carnet, fiche), en minuscules, sans point : « 1 à vous de répondre, 2 en cours, 1 réglée ».
+// Des parts disjointes, les mots des marqueurs de ligne (un mot par idée, §4) : « en cours » = en attente de la cliente ou traitée par le service,
+// jamais « à vous de répondre ». Une part à zéro n'est pas citée ; aucune demande : ''.
+export function bilanEtat(c: { aVous: number; enCours: number; reglees: number; autres: number }): string {
+  const parts: string[] = [];
+  if (c.aVous > 0) parts.push(`${c.aVous} à vous de répondre`);
+  if (c.enCours > 0) parts.push(`${c.enCours} en cours`);
+  if (c.reglees > 0) parts.push(accord(c.reglees, 'réglée', 'réglées'));
+  if (c.autres > 0) parts.push(accord(c.autres, 'autre demande', 'autres demandes'));
+  return parts.join(', ');
+}
+
 // Mode d'un sujet : ce que fait le service.
 export const MODES_EQUIPE: Record<ModePassage, string> = {
   ombre: 'J’observe',
@@ -583,7 +601,18 @@ export const DEMANDES = {
   affichage: 'Affichage',
   affichages: { demandes: 'Par demande', clientes: 'Par cliente' },
   tri: 'Trier par',
-  tris: { recentes: 'Plus récentes d’abord', attente: 'En attente depuis le plus longtemps', anciennes: 'Plus anciennes d’abord' },
+  tris: { recentes: 'Plus récentes d’abord', attente: 'En attente depuis le plus longtemps', anciennes: 'Plus anciennes d’abord', nombre: 'Le plus de demandes non réglées d’abord' },
+  // Filtre « Demandes non réglées » (paramètre `nonreglees`, liste blanche lib/demandes-etat.ts SEUILS_NON_REGLEES) : sur toutes les demandes de la cliente.
+  nonReglees: {
+    libelle: 'Demandes non réglées',
+    toutes: 'Toutes',
+    seuil: (n: number) => `${n} ou plus`,
+    vide: (n: number) => `Aucune cliente n’a au moins ${n} demandes non réglées ici.`,
+    videSujet: (n: number) => `Aucune demande sur ce sujet ici, parmi les clientes qui ont au moins ${n} demandes non réglées.`,
+    // Limite connue, dite sous le contrôle : le compte se fait par adresse, ou par cliente Shopify retrouvée ; deux adresses reliées seulement par
+    // la commande citée sont comptées chacune à part, et la cliente peut ne pas atteindre le seuil (lib/demandes-base.ts conditionNonReglees).
+    limite: 'Une cliente qui écrit depuis deux adresses peut manquer à ce filtre.',
+  },
   legendeTri: (tri: string) => `Demandes, ${tri.charAt(0).toLocaleLowerCase('fr-FR')}${tri.slice(1)}`,
   parCliente: {
     region: (vue: string) => `${vue}, par cliente`,
@@ -609,6 +638,11 @@ export const DEMANDES = {
     historiqueNombre: (n: number) => `${n} autre${n > 1 ? 's' : ''} demande${n > 1 ? 's' : ''}`,
     historiqueListe: 'Ses autres demandes, dans l’ordre du temps',
     historiqueBorne: (n: number) => `Les ${n} plus récentes seulement.`,
+    // Ligne de bilan sous le nom : toutes ses demandes, pas seulement celles de l'onglet.
+    bilan: (c: { aVous: number; enCours: number; reglees: number; autres: number }) => {
+      const b = bilanEtat(c);
+      return b === '' ? '' : `Toutes ses demandes : ${b}`;
+    },
   },
   // Une phrase sous le contrôle segmenté dit ce que veut dire l'onglet ouvert (lot « Demandes justes ») : chaque demande est dans un seul onglet.
   explications: {
@@ -845,6 +879,11 @@ export const FICHE_CLIENTE = {
   commandesPlusAnciennes: 'Seules ses commandes les plus récentes sont lues.',
   commandesExactes: (n: number) => (n === 1 ? 'Seulement celles qui ont commandé une seule fois.' : `Seulement celles qui ont commandé ${n} fois.`),
   retirerFiltre: 'Retirer',
+  // État de ses demandes (spec « états et filtres », lot C : lib/fiche-cliente.ts phraseDemandes, carnet de l'équipe).
+  // Une seule demande : « 1 demande, réglée. » ; plusieurs : « 4 demandes pour 8 commandes : 1 à vous de répondre, 1 en cours, 2 réglées. »
+  etatUneDemande: { aVous: 'à vous de répondre', enCours: 'en cours', reglee: 'réglée', autre: 'autre demande' },
+  colDemandes: 'Demandes',
+  limiteCarnet: 'Seules les demandes envoyées depuis l’adresse de la cliente sont comptées ici ; sa fiche compte aussi ses autres adresses.',
 } as const;
 
 // --- Lot U3 : écran Aujourd'hui (clés ajoutées en fin de fichier ; phrases composées : lib/aujourdhui.ts, testées par lib/aujourdhui.spec.ts) ---

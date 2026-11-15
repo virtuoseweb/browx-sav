@@ -95,19 +95,33 @@ describe('ce qu\'elle achète', () => {
   });
 });
 
+const c = (aVous: number, enCours: number, reglees: number, autres = 0) => ({ aVous, enCours, reglees, autres });
 describe('ses demandes', () => {
-  it('phrase selon le nombre de demandes en cours', () => {
-    assert.equal(phraseDemandes(3, 1, 8), '3 demandes pour 8 commandes, toutes réglées sauf une.');
-    assert.equal(phraseDemandes(3, 0, 8), '3 demandes pour 8 commandes, toutes réglées.');
-    assert.equal(phraseDemandes(4, 2, 8), '4 demandes pour 8 commandes, dont 2 en cours.');
-    assert.equal(phraseDemandes(2, 2, 1), '2 demandes pour 1 commande, toutes en cours.');
-    assert.equal(phraseDemandes(1, 0, null), '1 demande, réglée.');
-    assert.equal(phraseDemandes(1, 1, 3), '1 demande pour 3 commandes, en cours.');
-    assert.equal(phraseDemandes(0, 0, 3), 'Aucune demande depuis que je lis vos e-mails.');
+  it('phrase d’état : plusieurs demandes, des parts disjointes comme les marqueurs des lignes', () => {
+    assert.equal(phraseDemandes(c(1, 1, 2), 8), '4 demandes pour 8 commandes : 1 à vous de répondre, 1 en cours, 2 réglées.');
+    assert.equal(phraseDemandes(c(1, 2, 1, 1), 3), '5 demandes pour 3 commandes : 1 à vous de répondre, 2 en cours, 1 réglée, 1 autre demande.');
+    assert.equal(phraseDemandes(c(0, 0, 3), 8), '3 demandes pour 8 commandes : 3 réglées.');
+    assert.equal(phraseDemandes(c(0, 2, 0), 1), '2 demandes pour 1 commande : 2 en cours.');
+    assert.equal(phraseDemandes(c(2, 0, 1), null), '3 demandes : 2 à vous de répondre, 1 réglée.');
   });
-  it('demande en cours la plus récente', () => {
-    const d = [{ id: 1, majLe: new Date(2) }, { id: 3, majLe: new Date(9) }, { id: 2, majLe: new Date(5) }];
-    assert.equal(demandeEnCours(d)?.id, 3);
+  it('une seule demande : son état, sans « 1 en cours »', () => {
+    assert.equal(phraseDemandes(c(0, 0, 1), null), '1 demande, réglée.');
+    assert.equal(phraseDemandes(c(0, 1, 0), 3), '1 demande pour 3 commandes, en cours.');
+    assert.equal(phraseDemandes(c(1, 0, 0), null), '1 demande, à vous de répondre.');
+    assert.equal(phraseDemandes(c(0, 0, 0, 1), null), '1 demande, autre demande.');
+  });
+  it('aucune demande : la phrase vide', () => {
+    assert.equal(phraseDemandes(c(0, 0, 0), 3), 'Aucune demande depuis que je lis vos e-mails.');
+  });
+  it('« autre demande » : citée seulement s’il y en a, jamais comptée en cours', () => {
+    assert.equal(phraseDemandes(c(0, 1, 1, 0), null), '2 demandes : 1 en cours, 1 réglée.');
+    assert.equal(phraseDemandes(c(0, 1, 1, 2), null), '4 demandes : 1 en cours, 1 réglée, 2 autres demandes.');
+    assert.equal(phraseDemandes(c(0, 0, 0, 2), 4), '2 demandes pour 4 commandes : 2 autres demandes.');
+  });
+  it('demande en cours : « à vous de répondre » d’abord, même si une autre est plus récente', () => {
+    const d = [{ id: 1, majLe: new Date(2), statut: 'enCours' as const }, { id: 3, majLe: new Date(9), statut: 'enCours' as const }, { id: 2, majLe: new Date(5), statut: 'aVous' as const }, { id: 4, majLe: new Date(4), statut: 'aVous' as const }];
+    assert.equal(demandeEnCours(d)?.id, 2);
+    assert.equal(demandeEnCours(d.filter((x) => x.statut === 'enCours'))?.id, 3, 'sans demande à vous : la plus récente');
     assert.equal(demandeEnCours([]), null);
   });
 });
@@ -139,7 +153,7 @@ describe('mots de l\'équipe', () => {
     const phrases = [
       rythmeAchat({ cadenceJours: 45, prochaine: new Date('2026-02-14T12:00:00Z') }, MAINTENANT)!.prochaine,
       rythmeAchat({ cadenceJours: 45, prochaine: new Date('2026-12-14T12:00:00Z') }, MAINTENANT)!.cadence,
-      phraseDemandes(3, 1, 8), phraseDemandes(0, 0, null), fraicheurFuturlog(MAINTENANT, MAINTENANT), retoursEquipe(['OPEN'])!,
+      phraseDemandes(c(1, 1, 2), 8), phraseDemandes(c(0, 0, 0), null), phraseDemandes(c(0, 0, 0, 1), null), fraicheurFuturlog(MAINTENANT, MAINTENANT), retoursEquipe(['OPEN'])!,
     ];
     for (const p of phrases) assert.deepEqual(trouverMotsInterdits(p), [], p);
   });

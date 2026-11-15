@@ -57,6 +57,7 @@ function Demande({ d, maintenant, traitements }: { d: LigneDemandeCliente; maint
 function Carte({ g, nom, maintenant, vue, tri, traitements }: { g: GroupeCliente<LigneDemandeCliente>; nom: string | null; maintenant: Date; vue: Vue; tri: Tri; traitements?: ReadonlyMap<number, TraitementLu> }) {
   const id = `dc-cliente-${g.demandes[0]!.id}`;
   const fiche = ficheDeCle(g.cle);
+  const bilan = P.bilan(g.etat);
   const quandPhrase = tri === 'attente' && vue !== 'reglees'
     ? (g.premiereSource === 'gmail' ? P.enAttenteDepuis(ilYa(g.premiere, maintenant)) : P.luIlYa(ilYa(g.premiere, maintenant)))
     : (g.derniereSource === 'gmail' ? P.dernierMessage(quand(g.derniere, maintenant)) : P.dernierMessageLu(quand(g.derniere, maintenant)));
@@ -66,6 +67,8 @@ function Carte({ g, nom, maintenant, vue, tri, traitements }: { g: GroupeCliente
         <div className="dc-titre-bloc">
           <h2 id={id} className="display-sm dc-nom">{nom ?? <span className="squelette dc-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</h2>
           <p className="dc-resume">{`${P.resume(g.demandes.length, g.commandes)}, ${quandPhrase}.`}</p>
+          {/* Après le résumé de l'onglet, à sa taille : ce que l'onglet montre, puis toutes ses demandes. */}
+          {bilan !== '' && <p className="dc-bilan" data-bilan>{bilan}</p>}
         </div>
         {fiche !== null && <Link className="bouton bouton-secondaire dc-fiche" href={fiche}>{P.ficheCliente}</Link>}
       </header>
@@ -91,7 +94,7 @@ function Carte({ g, nom, maintenant, vue, tri, traitements }: { g: GroupeCliente
 function Cartes({ p, noms }: { p: Props; noms?: NomsClients }) {
   const idsCommande: Record<string, string | null> = {};
   if (noms) for (const [e, n] of Object.entries(noms)) idsCommande[e] = n.id;
-  const groupes = regrouperParCliente(p.lecture.segment, p.lecture.historique, p.tri, idsCommande, p.lecture.totaux);
+  const groupes = regrouperParCliente(p.lecture.segment, p.lecture.historique, p.tri, idsCommande, p.lecture.totaux, p.lecture.etats);
   const montrees = groupes.reduce((n, g) => n + g.demandes.length, 0);
   return (
     <>

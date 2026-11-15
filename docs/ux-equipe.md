@@ -180,7 +180,16 @@ Ventes des 30 derniers jours : 18 400 €                          Mes chiffres
   une réclamation Futurlog (…) », « l'aurait laissée à l'équipe : raison » ; « a envoyé … le … » seulement quand une ligne d'envoi ou de réclamation existe), puis ce que
   l'équipe a fait (« Vous avez répondu dans Gmail hier à 8 h 16. » ; une réponse prévue depuis l'application mais pas partie dit « Votre réponse va partir depuis l'application. »). L'état d'une seule demande s'écrit au singulier (« Traitée par le service », « Réglée »). Les noms des réponses types sont ceux du vocabulaire (jamais le code T1 ou F1)
   (`lib/traitement-service.ts`, `lib/vocabulaire-equipe.ts` `TRAITEMENT`).
-- Un seul filtre : Sujet, avec la liste fermée de l'en-tête.
+- Deux filtres : Sujet, avec la liste fermée de l'en-tête, et « Demandes non réglées » (Toutes, 2 ou plus, 3 ou plus ; paramètre `nonreglees`, liste blanche,
+  `lib/demandes-etat.ts`). Il garde les clientes qui ont au moins N demandes non réglées, c'est-à-dire « À vous de répondre », « En attente de la cliente » ou
+  « Traitées par le service » : les réglées et les autres demandes ne comptent pas. Le compte porte sur TOUTES les demandes non ignorées de la cliente, pas seulement
+  celles de l'onglet ouvert ; il vaut en Par demande comme en Par cliente, et les pastilles des onglets, le total et l'historique restent vrais (une cliente retenue
+  garde tout son historique). Limite dite sous le contrôle : deux adresses que seule la commande citée relie sont comptées à part (« Une cliente qui écrit depuis deux adresses
+  peut manquer à ce filtre. »). Sans résultat : « Aucune cliente n'a au moins N demandes non réglées ici. » ; avec un sujet en plus, la phrase cite les deux filtres. Aucune action en masse : ce sont des filtres de lecture.
+- En Par cliente, une ligne de bilan sous le résumé de l'onglet dit toutes ses demandes en parts disjointes, les mots des marqueurs (« Toutes ses demandes : 1 à vous de
+  répondre, 2 en cours, 2 réglées » ; « en cours » ne compte jamais « à vous de répondre »), lue en base sur
+  toutes ses demandes, jamais déduite des lignes affichées. Le tri « Le plus de demandes non réglées d'abord » (`tri=nombre`, Par cliente seulement ; en Par demande il
+  retombe sur « Plus récentes d'abord ») ordonne les cartes par ce nombre, puis la plus récente d'abord.
 - Lignes : nom, sujet, dernier message (date), état en mots. La date est celle du dernier message de la cliente chez Gmail (`fils.dernier_message_le`, seulement si
   l'auteur du dernier message est la cliente et relevé après la dernière lecture, sur la conversation de la DERNIÈRE décision du routeur : sur une demande à plusieurs
   conversations, la date d'une conversation plus ancienne ne se fait pas passer pour celle du dernier message) ; à défaut « lu » et l'heure où le service a lu le message : une date ne se fait jamais passer pour l'autre

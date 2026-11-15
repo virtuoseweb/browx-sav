@@ -22,8 +22,9 @@ import { categoriesFormulaireDesDossiers, identitesParEmpreintes } from '../../.
 import type { IdentiteLue } from '../../../../../store/identite.ts';
 import { IDENTITE } from '../../../../lib/vocabulaire-identite.ts';
 import type { DossierResume } from '../../../../../store/vue-client.ts';
-import { EnTeteEquipe, ListeDemandes, demandeOuverte } from '../../../../components/crm.tsx';
+import { EnTeteEquipe, ListeDemandes } from '../../../../components/crm.tsx';
 import { groupesDesDemandes } from '../../../../lib/demandes-base.ts';
+import { comptesDesDemandes, demandesVisibles } from '../../../../lib/demandes-etat.ts';
 import { issueRecherche, phraseDemandes } from '../../../../lib/fiche-cliente.ts';
 import { intentionsDesDossiers } from '../../../../lib/intentions-dossiers.ts';
 import { numeroCommandeValide } from '../../../../../connectors/shopify.ts';
@@ -131,13 +132,13 @@ async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: strin
   const phrase = lecture !== null && lecture.etat !== 'ok' ? <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />
     : existe ? <p className="secondaire marge-nulle">{IDENTITE.fichePossible} <Link href={hrefClientShopify(idRetrouve!)} data-fiche-possible>{IDENTITE.ouvrirFiche}</Link>.</p>
     : <p className="secondaire marge-nulle">{issue.genre === 'sans-compte' ? FICHE_CLIENTE.sansComptePhrase : issue.genre === 'non-retrouvee' ? FICHE_CLIENTE.nonRetrouveePhrase : FICHE_CLIENTE.nonChercheePhrase}</p>;
-  const enCours = dossiers.filter((d) => demandeOuverte(d, maintenant, groupes));
+  const comptes = comptesDesDemandes(dossiers, groupes); // un e-mail ignoré n'y compte pas, comme dans Demandes
   return (
     <>
       <EnTeteEquipe ariane={[{ href: '/clients', libelle: NAVIGATION.clientes }]} titre={titre} courant={titre} phrase={phrase} />
       <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
-        <div className="carte fc-carte" data-demandes={dossiers.length} data-recherche={issue.genre}>
-          <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(dossiers.length, enCours.length, null)}</p>
+        <div className="carte fc-carte" data-demandes={demandesVisibles(dossiers, groupes).length} data-recherche={issue.genre}>
+          <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(comptes, null)}</p>
           <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />
         </div>
       </Section>
