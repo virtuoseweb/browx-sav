@@ -53,12 +53,12 @@ export function boutiqueFactice(commandes: CommandeFactice[] = [], o: { portees?
     const lues = (f: (c: CommandeFactice) => boolean, tri: (c: CommandeFactice) => string): CommandeFactice[] => b.commandes.filter((c) => visible(c) && f(c)).sort((x, y) => Date.parse(tri(x)) - Date.parse(tri(y)) || x.id - y.id);
     if (nom === 'CapaciteDuSeau') return json({ data: { shop: { id: gid('Shop', 1) } }, extensions });
     if (nom === 'CommandesMisesAJour') {
-      const depuis = Date.parse(/updated_at:>=(\S+)/.exec(String(variables.recherche))![1]!);
+      const depuis = Date.parse(/updated_at:>='?([^'\s]+)'?/.exec(String(variables.recherche))![1]!);
       const p = page(lues((c) => Date.parse(c.misAJourLe ?? c.creeeLe) >= depuis, (c) => c.misAJourLe ?? c.creeeLe), variables.apres, b.taillePage);
       return json({ data: { orders: { ...p, nodes: p.nodes.map((c) => ({ createdAt: c.creeeLe, updatedAt: c.misAJourLe ?? c.creeeLe })) } }, extensions });
     }
     if (nom === 'CommandesDuJour') {
-      const m = /created_at:>=(\S+) created_at:<(\S+)/.exec(String(variables.recherche))!;
+      const m = /created_at:>='?([^'\s]+)'? created_at:<'?([^'\s]+)'?/.exec(String(variables.recherche))!;
       const [debut, fin] = [Date.parse(m[1]!), Date.parse(m[2]!)];
       const p = page(lues((c) => Date.parse(c.creeeLe) >= debut && Date.parse(c.creeeLe) < fin, (c) => c.creeeLe), variables.apres, Math.min(b.taillePage, Number(variables.n)));
       return json({
