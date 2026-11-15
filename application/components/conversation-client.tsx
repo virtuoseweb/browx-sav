@@ -47,6 +47,30 @@ export function TexteMessage({ texte, id }: { texte: string; id: string }) {
   );
 }
 
+// Message cité, replié sous le texte propre du message (lib/fil-citations.ts). Texte seul, jamais interprété en HTML, liens non cliquables.
+// Le texte cité reste du texte de cliente (`data-texte-cliente`) : la porte M1 ne le lit pas comme vocabulaire de l'application.
+export function CiteRepliee({ texte, id, resume }: { texte: string; id: string; resume: string }) {
+  return (
+    <details className="reponse-envoyee dm-cite" data-cite="">
+      <summary>{resume}</summary>
+      <p id={id} data-texte-cliente="" className="corps-texte secondaire">{texte}</p>
+    </details>
+  );
+}
+
+// E-mail d'origine (de la boutique) cité par le premier message : premier élément du fil, replié, avec son étiquette.
+export function OrigineFil({ resume, detail, texte, id }: { resume: string; detail: string | null; texte: string; id: string }) {
+  return (
+    <li className="dm-message dm-origine" data-origine="">
+      <details className="reponse-envoyee">
+        <summary className="fort">{resume}</summary>
+        {detail !== null && <p data-texte-cliente="" className="caption secondaire marge-nulle">{detail}</p>}
+        <p id={id} data-texte-cliente="" className="corps-texte secondaire">{texte}</p>
+      </details>
+    </li>
+  );
+}
+
 // --- Lot U4 : page d'une demande vue par l'équipe ---
 
 // Notification (docs/design.md §7) : en bas à droite, niveau 4. Une information se ferme seule après 5 s ; une erreur, ou une notification qui porte
