@@ -1,0 +1,124 @@
+// Demandes « Par cliente » (retour de Simon, 2026-11-15) : une carte par cliente, ses demandes du segment dans l'ordre du temps sur un même rail,
+// même sur deux commandes ou depuis deux adresses ; « Voir l'historique » déplie ses autres demandes, réglées comprises. Lecture et tri en base
+// (lib/demandes-base.ts lireDemandesParCliente), regroupement pur (lib/demandes-clientes.ts).
+// Noms : rendu d'abord sur la clé de base, noms en squelette ; puis, Shopify lu, avec les noms et la clé de la commande citée, qui peut réunir deux
+// cartes. Le compte et l'avis de borne sont rendus avec les cartes, jamais avant : ils disent toujours ce que montrent les cartes.
+// Jamais l'empreinte ni l'identifiant à l'écran, en attribut ou en clé React (la clé d'une carte est sa première demande).
+import { Suspense } from 'react';
+import Link from 'next/link';
+import { Marqueur, SourceIndisponible } from '../lib/affichage.tsx';
+import { etatEnMots, ilYa, nomCourt, quand, quandCourt, sujetAffiche } from '../lib/demandes.ts';
+import type { Vue } from '../lib/demandes.ts';
+import type { LectureParCliente, LigneDemandeCliente } from '../lib/demandes-base.ts';
+import { ficheDeCle, regrouperParCliente } from '../lib/demandes-clientes.ts';
+import type { GroupeCliente, Tri } from '../lib/demandes-clientes.ts';
+import { nomAffiche } from '../lib/nom-affiche.ts';
+import type { NomsClients } from '../lib/nom-affiche.ts';
+import { sujetAffine } from '../lib/vocabulaire-categories.ts';
+import { DEMANDES } from '../lib/vocabulaire-equipe.ts';
+import { FAMILLE_GROUPE, lireNomsDesDemandes } from './dossiers-nommes.tsx';
+
+const P = DEMANDES.parCliente;
+
+interface Props {
+  lecture: LectureParCliente;
+  cites: Map<number, string[]>;
+  maintenant: Date;
+  vue: Vue;
+  tri: Tri;
+  total: number; // demandes du segment, en base (compterDemandes)
+  hrefParDemande: string;
+}
+
+function nomDuGroupe(noms: NomsClients | undefined, g: GroupeCliente<LigneDemandeCliente>): string | null {
+  if (noms === undefined) return null; // lecture en cours
+  for (const e of g.empreintes) {
+    const n = nomCourt(noms?.[e]?.nom);
+    if (n !== null) return n;
+  }
+  return nomAffiche(noms, g.empreintes[0] ?? null, 'equipe');
+}
+
+function Demande({ d, maintenant }: { d: LigneDemandeCliente; maintenant: Date }) {
+  return (
+    <li className="dc-demande">
+      <Link href={`/dossiers/${d.id}`}>
+        <time className="dc-quand" dateTime={d.recuLe.toISOString()}>{quandCourt(d.recuLe, maintenant)}</time>
+        <span className="dc-sujet">{sujetAffine(sujetAffiche(d.sujet), d.sousCategorie)}</span>
+        {d.commande !== null ? <span className="dc-commande code">{d.commande}</span> : <span className="dc-commande caption secondaire">{P.sansCommande}</span>}
+        <span className="dc-etat"><Marqueur famille={FAMILLE_GROUPE[d.groupe]}>{etatEnMots(d.groupe, d.prise)}</Marqueur></span>
+      </Link>
+    </li>
+  );
+}
+
+function Carte({ g, nom, maintenant, vue, tri }: { g: GroupeCliente<LigneDemandeCliente>; nom: string | null; maintenant: Date; vue: Vue; tri: Tri }) {
+  const id = `dc-cliente-${g.demandes[0]!.id}`;
+  const fiche = ficheDeCle(g.cle);
+  const quandPhrase = tri === 'attente' && vue !== 'reglees' ? P.enAttenteDepuis(ilYa(g.premiere, maintenant)) : P.dernierMessage(quand(g.derniere, maintenant));
+  return (
+    <article className="dc-carte" aria-labelledby={id}>
+      <header className="dc-tete">
+        <div className="dc-titre-bloc">
+          <h2 id={id} className="display-sm dc-nom">{nom ?? <span className="squelette dc-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</h2>
+          <p className="dc-resume">{`${P.resume(g.demandes.length, g.commandes)}, ${quandPhrase}.`}</p>
+        </div>
+        {fiche !== null && <Link className="bouton bouton-secondaire dc-fiche" href={fiche}>{P.ficheCliente}</Link>}
+      </header>
+      <ol className="dc-rail" aria-label={P.sesDemandes}>
+        {g.demandes.map((d) => <Demande key={d.id} d={d} maintenant={maintenant} />)}
+      </ol>
+      {g.historique.length > 0 && (
+        <details className="dc-historique">
+          <summary className="dm-details-resume dc-historique-resume">
+            <span className="fort">{P.historique}</span>
+            <span className="secondaire">{P.historiqueNombre(g.historiqueTotal)}</span>
+          </summary>
+          {g.historiqueTotal > g.historique.length && <p className="caption secondaire dc-historique-borne">{P.historiqueBorne(g.historique.length)}</p>}
+          <ol className="dc-rail dc-rail-passe" aria-label={P.historiqueListe}>
+            {g.historique.map((d) => <Demande key={d.id} d={d} maintenant={maintenant} />)}
+          </ol>
+        </details>
+      )}
+    </article>
+  );
+}
+
+function Cartes({ p, noms }: { p: Props; noms?: NomsClients }) {
+  const idsCommande: Record<string, string | null> = {};
+  if (noms) for (const [e, n] of Object.entries(noms)) idsCommande[e] = n.id;
+  const groupes = regrouperParCliente(p.lecture.segment, p.lecture.historique, p.tri, idsCommande, p.lecture.totaux);
+  const montrees = groupes.reduce((n, g) => n + g.demandes.length, 0);
+  return (
+    <>
+      {p.lecture.coupe
+        ? (
+          <p className="dc-compte">
+            {P.borne(montrees, groupes.length, p.total)}{' '}<Link href={p.hrefParDemande}>{P.voirParDemande}</Link>
+          </p>
+        )
+        : <p className="dc-compte">{P.compte(montrees, groupes.length)}</p>}
+      <div className="dc-cartes">
+        {groupes.map((g) => <Carte key={g.demandes[0]!.id} g={g} nom={nomDuGroupe(noms, g)} maintenant={p.maintenant} vue={p.vue} tri={p.tri} />)}
+      </div>
+    </>
+  );
+}
+
+async function CartesNommees({ p }: { p: Props }) {
+  const { noms, panne } = await lireNomsDesDemandes(p.lecture.segment, p.cites);
+  return (
+    <>
+      {panne !== null && <SourceIndisponible source="Shopify" lecture={panne} role="equipe" />}
+      <Cartes p={p} noms={noms} />
+    </>
+  );
+}
+
+export function DemandesParCliente(p: Props) {
+  return (
+    <Suspense fallback={<Cartes p={p} />}>
+      <CartesNommees p={p} />
+    </Suspense>
+  );
+}

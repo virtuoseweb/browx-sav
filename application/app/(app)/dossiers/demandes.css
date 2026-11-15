@@ -184,3 +184,71 @@
   }
   .dm-liste-outils .dm-compte { margin-left: var(--e-1); }
 }
+
+/* --- Affichage et tri (retour de Simon, 2026-11-15) : deux contrôles segmentés nommés, sous le segment et le sujet --- */
+.dm-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-3) var(--e-6); }
+.dm-option { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); min-width: 0; }
+
+/* --- Par cliente : une carte par cliente, ses demandes sur un rail (la chronologie de dossier, docs/design.md §7) --- */
+.dc-compte { margin: 0; color: var(--body); }
+.dc-cartes { display: grid; gap: var(--e-4); }
+.dc-carte {
+  container-type: inline-size; display: grid; gap: var(--e-3); min-width: 0; padding: var(--e-4); border-radius: var(--r-md);
+  background: var(--canvas); box-shadow: var(--o-1);
+}
+.dc-tete { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--e-2) var(--e-4); }
+.dc-titre-bloc { display: grid; gap: var(--e-1); min-width: 0; }
+.dc-nom { overflow-wrap: anywhere; }
+.dc-resume { margin: 0; color: var(--body); font-variant-numeric: tabular-nums; }
+.dc-squelette-nom { display: inline-block; width: 160px; max-width: 100%; height: 20px; border-radius: var(--r-xs); vertical-align: middle; }
+.dc-fiche, .dc-fiche:visited { color: var(--ink); flex: none; }
+
+/* Rail : un nœud par demande (10 px, rayon 4 px), relié au suivant par un filet ; la ligne entière est le lien. */
+.dc-rail { list-style: none; margin: 0; padding: 0; display: grid; }
+.dc-demande { position: relative; }
+.dc-demande::before {
+  content: ''; position: absolute; left: 12px; top: 17px; width: 10px; height: 10px; border-radius: var(--r-xs); background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong); pointer-events: none; z-index: 1;
+}
+.dc-demande:not(:last-child)::after {
+  content: ''; position: absolute; left: 16.5px; top: 27px; width: 1px; height: calc(100% - 10px); background: var(--hairline); pointer-events: none;
+}
+.dc-demande a {
+  display: grid; grid-template-columns: 136px 128px minmax(0, 1fr) auto; grid-template-areas: 'quand commande sujet etat'; align-items: center; gap: var(--e-4);
+  min-height: 44px; padding: var(--e-2) var(--e-3) var(--e-2) 36px; border-radius: var(--r-sm); color: var(--ink); transition: background-color 120ms;
+}
+.dc-demande a:visited { color: var(--ink); }
+.dc-demande a:hover { background: var(--canvas-soft-2); }
+.dc-quand { grid-area: quand; color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dc-sujet { grid-area: sujet; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-commande { grid-area: commande; color: var(--body); white-space: nowrap; }
+.dc-etat { grid-area: etat; justify-self: end; }
+
+/* Historique : replié, filet en haut ; les demandes passées sur le même rail. */
+.dc-historique { border-top: 1px solid var(--hairline); padding-top: var(--e-1); }
+.dc-historique-resume { padding-right: var(--e-2); }
+.dc-historique[open] > .dc-historique-resume { margin-bottom: var(--e-1); }
+.dc-historique[open] > .dc-historique-resume::before { transform: rotate(45deg); } /* la règle de .dm-details ne vise que son propre bloc */
+.dc-historique-borne { margin: 0 0 var(--e-1) 36px; }
+
+/* Carte étroite (tablette avec menu, téléphone) : deux rangées par demande, la date et l'état en haut, le sujet et la commande dessous. */
+@container (max-width: 620px) {
+  .dc-demande a {
+    grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'quand quand etat' 'commande sujet sujet'; gap: var(--e-1) var(--e-3);
+    padding: var(--e-2) var(--e-2) var(--e-2) 32px;
+  }
+  .dc-demande::before { left: 8px; top: 15px; }
+  .dc-demande:not(:last-child)::after { left: 12.5px; top: 25px; }
+  .dc-demande .dc-quand, .dc-demande .dc-commande { font-size: 12px; line-height: 16px; }
+  .dc-sujet { white-space: normal; overflow-wrap: anywhere; }
+  .dc-historique-borne { margin-left: 32px; }
+}
+@media (max-width: 600px) {
+  .dc-carte { padding: var(--e-3); }
+  .dc-tete { flex-direction: column; align-items: flex-start; }
+  .dm-options { flex-direction: column; align-items: stretch; gap: var(--e-3); }
+  .dm-option { display: grid; gap: var(--e-1); }
+  /* Rangée « Trier par » du téléphone (docs/design.md §7) : liens de 44 px en body-sm, deux colonnes égales, libellé sur deux lignes si besoin. */
+  .dm-options .segmente { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .dm-options .segmente a { height: auto; min-height: 44px; min-width: 0; padding: var(--e-1) var(--e-2); justify-content: center; text-align: center; }
+}

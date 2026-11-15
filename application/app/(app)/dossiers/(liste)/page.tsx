@@ -7,9 +7,11 @@ import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
 import { ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EtatVide } from '../../../../lib/affichage.tsx';
-import { compterDemandes, lireDemandes, requeteNumerosCites } from '../../../../lib/demandes-base.ts';
+import { compterDemandes, lireDemandes, lireDemandesParCliente, requeteNumerosCites } from '../../../../lib/demandes-base.ts';
+import { AFFICHAGES, TRIS, hrefDemandes, libelleTri, lireAffichage, lireTri } from '../../../../lib/demandes-clientes.ts';
+import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
+import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
 import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, libelleSujet, libelleVue, lireSujet, lireVue } from '../../../../lib/demandes.ts';
-import type { Vue } from '../../../../lib/demandes.ts';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDES } from '../../../../lib/vocabulaire-equipe.ts';
@@ -23,20 +25,11 @@ export const metadata = { title: DEMANDES.ongletNavigateur };
 
 type Recherche = Record<string, string | string[] | undefined>;
 
-function hrefDemandes(vue: Vue, sujet: string | null, page = 1): string {
-  const p = new URLSearchParams();
-  if (vue !== VUE_PAR_DEFAUT) p.set('vue', vue);
-  if (sujet !== null) p.set('sujet', sujet);
-  if (page > 1) p.set('page', String(page));
-  const q = p.toString();
-  return q === '' ? '/dossiers' : `/dossiers?${q}`;
-}
-
 // --- Administration : l'ancienne liste, inchangée (filtres `flux` et `etat`, pagination `pageAdmin`) ---
 
 function hrefAdmin(r: Recherche, f: FiltreDossiers, page: number): string {
   const p = new URLSearchParams();
-  for (const cle of ['vue', 'sujet', 'page'] as const) if (typeof r[cle] === 'string') p.set(cle, r[cle] as string);
+  for (const cle of ['vue', 'sujet', 'page', 'affichage', 'tri'] as const) if (typeof r[cle] === 'string') p.set(cle, r[cle] as string);
   if (f.flux !== null) p.set('flux', f.flux);
   if (f.etat !== null) p.set('etat', f.etat);
   if (page > 1) p.set('pageAdmin', String(page));
@@ -98,26 +91,39 @@ async function ListeTechnique({ r, maintenant }: { r: Recherche; maintenant: Dat
 
 // --- Liste de l'équipe ---
 
+// Numéros de commande cités par les demandes lues (pour retrouver le nom de la cliente dans Shopify).
+async function numerosCites(db: ReturnType<typeof base>['db'], ids: number[]): Promise<Map<number, string[]>> {
+  const cites = new Map<number, string[]>();
+  if (ids.length === 0) return cites;
+  for (const c of await requeteNumerosCites(db, ids)) {
+    if (c.dossierId === null) continue;
+    const n = cites.get(c.dossierId) ?? [];
+    n.push(...(c.retenu === null ? [] : [c.retenu]), ...c.extraits);
+    cites.set(c.dossierId, [...new Set(n)]);
+  }
+  return cites;
+}
+
 export default async function Demandes({ searchParams }: { searchParams: Promise<Recherche> }) {
   const r = await searchParams;
   const vue = lireVue(r);
   const sujet = lireSujet(r);
-  const page = pageDeListe(r.page);
+  const affichage = lireAffichage(r);
+  const tri = lireTri(r);
+  const page = affichage === 'clientes' ? 1 : pageDeListe(r.page);
+  const etat: EtatListe = { vue, sujet, affichage, tri };
+  const groupe = GROUPE_DE_VUE[vue];
   const maintenant = new Date();
   const { db } = base();
-  const [{ lignes, suivante }, comptes, role] = await Promise.all([
-    lireDemandes(db, GROUPE_DE_VUE[vue], sujet, maintenant, page), compterDemandes(db, sujet, maintenant), roleCourant(),
+  const [liste, parCliente, comptes, role] = await Promise.all([
+    affichage === 'demandes' ? lireDemandes(db, groupe, sujet, maintenant, page, tri) : null,
+    affichage === 'clientes' ? lireDemandesParCliente(db, groupe, sujet, maintenant, tri) : null,
+    compterDemandes(db, sujet, maintenant), roleCourant(),
   ]);
-  const cites = new Map<number, string[]>();
-  if (lignes.length > 0) {
-    for (const c of await requeteNumerosCites(db, lignes.map((l) => l.id))) {
-      if (c.dossierId === null) continue;
-      const n = cites.get(c.dossierId) ?? [];
-      n.push(...(c.retenu === null ? [] : [c.retenu]), ...c.extraits);
-      cites.set(c.dossierId, [...new Set(n)]);
-    }
-  }
-  const vide = sujet !== null ? DEMANDES.videSujet : DEMANDES.vide[GROUPE_DE_VUE[vue]];
+  const lues = liste?.lignes ?? parCliente?.segment ?? [];
+  const cites = await numerosCites(db, lues.map((l) => l.id));
+  const vide = sujet !== null ? DEMANDES.videSujet : DEMANDES.vide[groupe];
+  const ordre = libelleTri(tri, vue);
   return (
     <>
       <header className="entete-page">
@@ -127,13 +133,15 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
       <div className="dm-liste-outils">
         <nav className="segmente" aria-label={DEMANDES.vues}>
           {VUES.map((v) => (
-            <Link key={v} href={hrefDemandes(v, sujet)} aria-current={v === vue ? 'page' : undefined} data-vue={v}>
+            <Link key={v} href={hrefDemandes({ ...etat, vue: v })} aria-current={v === vue ? 'page' : undefined} data-vue={v}>
               {libelleVue(v)}<span className="dm-compte">{comptes[GROUPE_DE_VUE[v]]}</span>
             </Link>
           ))}
         </nav>
         <form className="dm-sujet" method="get" aria-label={DEMANDES.sujet}>
           {vue !== VUE_PAR_DEFAUT && <input type="hidden" name="vue" value={vue} />}
+          {affichage !== 'demandes' && <input type="hidden" name="affichage" value={affichage} />}
+          {tri !== 'recentes' && <input type="hidden" name="tri" value={tri} />}
           <label className="dm-sujet-champ">
             <span className="dm-etiquette">{DEMANDES.sujet}</span>
             <select name="sujet" defaultValue={sujet ?? ''} className="champ champ-filtre">
@@ -145,18 +153,52 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         </form>
       </div>
 
-      <section className="section" aria-label={libelleVue(vue)}>
-        {lignes.length === 0
-          ? <EtatVide variante="ligne">{vide}</EtatVide>
-          : <ListeDemandesNommees lignes={lignes} cites={cites} maintenant={maintenant} />}
-        {(page > 1 || suivante) && (
-          <nav className="pagination" aria-label={DEMANDES.pagination}>
-            {page > 1 && <Link className="bouton bouton-secondaire" href={hrefDemandes(vue, sujet, page - 1)}>{DEMANDES.pagePrecedente}</Link>}
-            <span className="caption secondaire">{DEMANDES.page(page)}</span>
-            {suivante && <Link className="bouton bouton-secondaire" href={hrefDemandes(vue, sujet, page + 1)}>{DEMANDES.pageSuivante}</Link>}
+      <div className="dm-options">
+        <div className="dm-option">
+          <span className="dm-etiquette" id="dm-affichage">{DEMANDES.affichage}</span>
+          <nav className="segmente" aria-labelledby="dm-affichage">
+            {AFFICHAGES.map((a) => (
+              <Link key={a} href={hrefDemandes({ ...etat, affichage: a })} aria-current={a === affichage ? 'page' : undefined} data-affichage={a}>
+                {DEMANDES.affichages[a]}
+              </Link>
+            ))}
           </nav>
-        )}
-      </section>
+        </div>
+        <div className="dm-option">
+          <span className="dm-etiquette" id="dm-tri">{DEMANDES.tri}</span>
+          <nav className="segmente" aria-labelledby="dm-tri">
+            {TRIS.map((t) => (
+              <Link key={t} href={hrefDemandes({ ...etat, tri: t })} aria-current={t === tri ? 'page' : undefined} data-tri={t}>
+                {libelleTri(t, vue)}
+              </Link>
+            ))}
+          </nav>
+        </div>
+      </div>
+
+      {parCliente !== null ? (
+        <section className="section" aria-label={DEMANDES.parCliente.region(libelleVue(vue))}>
+          {parCliente.segment.length === 0
+            ? <EtatVide variante="ligne">{vide}</EtatVide>
+            : (
+              <DemandesParCliente lecture={parCliente} cites={cites} maintenant={maintenant} vue={vue} tri={tri} total={comptes[groupe]}
+                hrefParDemande={hrefDemandes({ ...etat, affichage: 'demandes' })} />
+            )}
+        </section>
+      ) : (
+        <section className="section" aria-label={libelleVue(vue)}>
+          {lues.length === 0
+            ? <EtatVide variante="ligne">{vide}</EtatVide>
+            : <ListeDemandesNommees lignes={liste!.lignes} cites={cites} maintenant={maintenant} legende={tri === 'recentes' ? DEMANDES.legende : DEMANDES.legendeTri(ordre)} />}
+          {(page > 1 || liste?.suivante) && (
+            <nav className="pagination" aria-label={DEMANDES.pagination}>
+              {page > 1 && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page - 1 })}>{DEMANDES.pagePrecedente}</Link>}
+              <span className="caption secondaire">{DEMANDES.page(page)}</span>
+              {liste?.suivante && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page + 1 })}>{DEMANDES.pageSuivante}</Link>}
+            </nav>
+          )}
+        </section>
+      )}
 
       {role === 'admin' && <ListeTechnique r={r} maintenant={maintenant} />}
     </>

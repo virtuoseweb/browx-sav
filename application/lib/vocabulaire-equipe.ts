@@ -555,6 +555,35 @@ export const DEMANDES = {
   pagination: 'Pages de la liste',
   page: (n: number) => `Page ${n}`,
   nomEnCours: 'Recherche du nom',
+  // Affichage par demande ou par cliente, et tri (retour de Simon, 2026-11-15 : deux demandes d'une même cliente ne doivent plus se lire comme
+  // deux clientes). Les mots de la liste fermée (§4) : ni « fil », ni « dossier ».
+  affichage: 'Affichage',
+  affichages: { demandes: 'Par demande', clientes: 'Par cliente' },
+  tri: 'Trier par',
+  tris: { recentes: 'Plus récentes d’abord', attente: 'En attente depuis le plus longtemps', anciennes: 'Plus anciennes d’abord' },
+  legendeTri: (tri: string) => `Demandes, ${tri.charAt(0).toLocaleLowerCase('fr-FR')}${tri.slice(1)}`,
+  parCliente: {
+    region: (vue: string) => `${vue}, par cliente`,
+    // « 11 demandes de 8 clientes. » : le compte qui montre qu'une cliente a écrit plusieurs fois.
+    compte: (demandes: number, clientes: number) =>
+      `${demandes} demande${demandes > 1 ? 's' : ''} de ${clientes} cliente${clientes > 1 ? 's' : ''}.`,
+    // Borne atteinte : jamais une coupe silencieuse.
+    borne: (montrees: number, clientes: number, total: number) =>
+      `Je montre ici les ${montrees} premières demandes, de ${clientes} cliente${clientes > 1 ? 's' : ''}, sur ${total}. Les autres sont dans l’affichage Par demande.`,
+    voirParDemande: 'Voir toutes les demandes',
+    resume: (n: number, commandes: number) =>
+      `${n} demande${n > 1 ? 's' : ''}${commandes > 1 ? `, sur ${commandes} commandes différentes` : ''}`,
+    // « à 10 h 08 » ne se coupe jamais avant « 08 » (espaces insécables autour du « h »).
+    dernierMessage: (quand: string) => `dernier message ${quand.replace(/(\d) h (\d)/g, '$1\u00a0h\u00a0$2')}`,
+    enAttenteDepuis: (ilYa: string) => (ilYa.startsWith('il y a ') ? `en attente depuis ${ilYa.slice(7)}` : 'en attente depuis un instant'),
+    ficheCliente: 'Voir sa fiche',
+    sesDemandes: 'Ses demandes, dans l’ordre du temps',
+    sansCommande: 'sans n° de commande',
+    historique: 'Voir l’historique',
+    historiqueNombre: (n: number) => `${n} autre${n > 1 ? 's' : ''} demande${n > 1 ? 's' : ''}`,
+    historiqueListe: 'Ses autres demandes, dans l’ordre du temps',
+    historiqueBorne: (n: number) => `Les ${n} plus récentes seulement.`,
+  },
 } as const;
 
 // Sujet d'une demande, sans sujet lu (aucune lecture de message) : le même mot que la liste fermée.
