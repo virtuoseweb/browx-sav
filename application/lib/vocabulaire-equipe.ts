@@ -623,6 +623,10 @@ export const DEMANDE = {
   sourceFuturlog: 'Futurlog',
   sourceService: 'Service',
   sansCommande: 'Elle n’a cité aucune commande : rien à vérifier pour l’instant.',
+  // Liaison avec sa fiche, ses commandes et ses autres demandes (lot « liaison »).
+  voirSaFiche: 'Voir sa fiche',
+  voirCommande: (numero: string) => `Voir la commande ${numero}`,
+  autresDemandes: 'Ses autres demandes',
   // Ce que le service a fait.
   fait: PHRASES.decisionDuService,
   lu: 'Message lu et trié',

@@ -200,7 +200,7 @@ export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes, 
               <Link href={`/dossiers/${d.id}`} className="fort fc-lien-carte">{n === null ? sujet : `${n}, ${minusculeInitiale(sujet)}`}</Link>
               <span className="secondaire">
                 {etat}ouverte le {dateCourte(d.ouvertLe, maintenant)}
-                {d.commandes.length > 0 && <>, commande{d.commandes.length > 1 ? 's' : ''} {d.commandes.join(', ')}</>}
+                {d.commandes.length > 0 && <>, commande{d.commandes.length > 1 ? 's' : ''} {d.commandes.map((n, i) => <span key={n}>{i > 0 && ', '}<LienCommande numero={n} /></span>)}</>}
               </span>
             </span>
           </li>

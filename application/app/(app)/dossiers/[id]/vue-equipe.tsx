@@ -28,6 +28,8 @@ import {
 } from '../../../../lib/demandes.ts';
 import { valeurFil } from '../../../../lib/demandes-base.ts';
 import type { EntreesVerifiees, Fait } from '../../../../lib/demandes.ts';
+import { commandeAffichable, hrefCommande } from '../../../../components/crm.tsx';
+import { hrefFicheCliente } from '../../../../lib/liaison-demande.ts';
 import { lireActiviteClient, lireNomsParIds } from '../../../../lib/lecture-directe.ts';
 import type { ClientShopify, FilsAffiches, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
 import { TEXTE_PREREMPLI } from '../../../../lib/libelles.ts';
@@ -100,11 +102,13 @@ function dernierDeLaCliente(lus: FilsAffiches, boite: string | null, demandeur: 
 
 // --- En-tête : qui, quel sujet, quand elle a écrit, combien de commandes ---
 
-function Titre({ nom, sujet, phrase }: { nom: string | null; sujet: string; phrase: ReactNode }) {
+function Titre({ nom, sujet, phrase, fiche = null }: { nom: string | null; sujet: string; phrase: ReactNode; fiche?: string | null }) {
   return (
     <div className="dm-titre-bloc">
       <h1 className="display-md dm-titre" data-titre-demande>{nom === null ? (sujet === DEMANDE.sujetInconnu ? sujet : DEMANDE.titreSansNom(sujetDansTitre(sujet))) : `${nom}, ${sujetDansTitre(sujet)}`}</h1>
       <p className="secondaire dm-phrase">{phrase}</p>
+      {/* Accès direct à la fiche de la cliente : jamais son empreinte à l'écran, seulement l'adresse du lien. */}
+      {fiche !== null && <p className="dm-phrase marge-nulle"><Link href={fiche} data-fiche-cliente>{DEMANDE.voirSaFiche}</Link></p>}
     </div>
   );
 }
@@ -123,7 +127,9 @@ async function TitreLu({ sujet, lecture, shopify, boite, demandeur, maintenant, 
   const v = activite?.etat === 'ok' ? activite.valeur?.ventes ?? null : null;
   const partiel = activite?.etat === 'ok' && activite.valeur !== null && activite.valeur.partiel;
   const phrases = [derniere && DEMANDE.aEcrit(quand(new Date(derniere.date), maintenant)), v !== null && v.commandes > 0 && DEMANDE.commandes(v.commandes, v.annulees, partiel)];
-  return <Titre nom={nom} sujet={sujet} phrase={phrases.filter(Boolean).join(' ') || null} />;
+  // Fiche : le client de la commande citée, sinon celui retrouvé par le passage, sinon la fiche par empreinte du demandeur (lib/liaison-demande.ts).
+  const fiche = hrefFicheCliente({ shopifyId: client?.id, identiteId, empreinte: demandeur });
+  return <Titre nom={nom} sujet={sujet} phrase={phrases.filter(Boolean).join(' ') || null} fiche={fiche} />;
 }
 
 function GestesMain({ dossierId, mains }: { dossierId: number; mains: EtatMain[] }) {
@@ -362,6 +368,7 @@ function ListeFaits({ entrees, shopify, maintenant }: { entrees: EntreesVerifiee
       {shopify !== null && shopify.etat !== 'ok' && <SourceIndisponible source="Shopify" lecture={shopify} role="equipe" />}
       {parCommande.map((c) => (
         <ul key={c.commande} className="dm-faits" data-commande={c.commande}>
+          {commandeAffichable(c.commande) && <li className="dm-fait dm-fait-lien"><Link href={hrefCommande(c.commande)} data-lien-commande>{DEMANDE.voirCommande(c.commande)}</Link></li>}
           {c.faits.map((f) => (
             <li key={f.texte} className="dm-fait" data-source={f.source} data-alerte={f.alerte ? '' : undefined}>
               <span>{f.texte}</span>
@@ -381,7 +388,7 @@ async function FaitsLus({ x }: { x: DonneesDemande }) {
 }
 
 // `enquete` (lot D1, enquete-verifiee.tsx) : l'enquête en mots, en tête du panneau ; avec elle, « rien à vérifier » n'est pas dit.
-function Verifie({ x, enquete }: { x: DonneesDemande; enquete: ReactNode }) {
+function Verifie({ x, enquete, autres }: { x: DonneesDemande; enquete: ReactNode; autres: ReactNode }) {
   const sansCommande = x.verifiees.numeros.length === 0;
   return (
     <PanneauRepliable resume={<span className="fort">{DEMANDE.verifie}</span>}>
@@ -391,6 +398,12 @@ function Verifie({ x, enquete }: { x: DonneesDemande; enquete: ReactNode }) {
           <Suspense fallback={<ListeFaits entrees={{ ...x.verifiees, shopify: null }} shopify={null} maintenant={x.maintenant} />}>
             <FaitsLus x={x} />
           </Suspense>
+        )}
+        {autres !== null && (
+          <section className="dm-autres" data-autres-demandes aria-labelledby="titre-autres-demandes">
+            <h3 id="titre-autres-demandes" className="dm-etiquette">{DEMANDE.autresDemandes}</h3>
+            {autres}
+          </section>
         )}
       </div>
     </PanneauRepliable>
@@ -419,8 +432,8 @@ function FaitParLeService({ x }: { x: DonneesDemande }) {
 
 // --- La page ---
 
-// `enquete` et `demander` : blocs du lot D1 (enquete-verifiee.tsx), construits par la page ; null : rien de rendu.
-export function VueEquipe({ x, enquete = null, demander = null }: { x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode }) {
+// `enquete` et `demander` : blocs du lot D1 (enquete-verifiee.tsx), construits par la page ; null : rien de rendu. `autres` : ses autres demandes (autres-demandes.tsx).
+export function VueEquipe({ x, enquete = null, demander = null, autres = null }: { x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
   const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie);
   const bref = enBref(sujet);
@@ -503,7 +516,7 @@ export function VueEquipe({ x, enquete = null, demander = null }: { x: DonneesDe
           {demander}
         </div>
         <aside className="dm-cote">
-          <Verifie x={x} enquete={enquete} />
+          <Verifie x={x} enquete={enquete} autres={autres} />
           <FaitParLeService x={x} />
         </aside>
       </div>
