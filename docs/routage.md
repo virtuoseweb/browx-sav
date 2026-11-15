@@ -368,6 +368,21 @@ et T4 reste bloqué (§5.1).
   route automatique, aucun brouillon. A et B lisent ce texte et la route qu'il aurait eue est gardée au diagnostic (`lectureElargie`) et comptée
   (`sousraison_<motif>_lecture_<route>`) pour la mesure en ombre. Levée sur décision de Simon après la mesure. Les formes de citation (2), elles,
   s'appliquent à tout fil : un fil dont le mot bloquant n'était que dans la citation retirée suit désormais les règles de tout fil lisible.
+  (3 bis) **Rejeu des 163 fils réels (2026-11-15, après fusion)** : (a) en-tête de citation Mail.ru (« <jour>, <date> г. в <heure> от <nom>
+  <adresse>: », date complète et adresse entre chevrons, sur une ou deux lignes) reconnu comme début d'historique ; pied « Отправлено из
+  мобильной Почты Mail.ru » retiré en fin du texte de la cliente (liste fermée de pieds de messagerie, jamais une règle de part de lettres : une
+  phrase en cyrillique garde le veto) ; (b) signature posée SOUS la citation, introduite par « -- » seul juste après la dernière ligne citée et sans
+  ligne citée après lui, quand la citation commence par une ligne « > » ou par un en-tête « Le … a écrit : » (ou Mail.ru) suivi de lignes toutes
+  citées jusqu'au séparateur : la citation sort, la signature reste lue. Une ligne non citée sous l'en-tête (texte de la cliente) ou un en-tête
+  d'une autre forme (Outlook) : lecture de la base, rien n'est coupé ; sans séparateur (réponse intercalée), rien ne change. Le texte retiré n'est
+  que du cité : comme pour les formes de citation (3), un veto lexical (`consigne_ia`, `menace`, santé…) qui n'était que dans ce cité ne compte
+  plus ; seuls les vetos de lecture de la base sont gardés (décision de Simon après la mesure des 163 fils) ; (c) le masque « caractères
+  invisibles » (rembourrage du pré-en-tête d'une notification) est situé par le premier ET le dernier invisible : tous dans l'original de la
+  boutique, y compris l'original d'une citation « Le … a écrit : » dont l'adresse entre chevrons est celle de la boutique, ils ne font plus un veto
+  propre ; un invisible dans le texte de la cliente, l'en-tête ou la signature lue, ou seul sur une ligne à la frontière de l'original, garde le
+  veto, sans place pour la vue. La garde (3) couvre ces lectures : les lettres non latines que la base lisait et que la lecture retire
+  (`lecture.nonLatineRetiree`, un nombre de lettres sur l'unité, formulaires compris) sont rajoutées au compte de l'unité lue, qui retrouve le
+  seuil de la base (trois lettres) et garde `ecriture_non_latine` ; un invisible exempté compte dans `masquesDansOriginal` (`texte_masque`).
   (4) **Sous-catégorie d'un veto de lecture** (P5) : pour `texte_masque` et `ecriture_non_latine`, et pour `moins_de_3_mots` d'un texte récupéré
   sous un en-tête de la boutique, quand le texte lu a 3 mots au moins, la sous-catégorie vient du classifieur de sous-catégorie
   (`core/sous-categorie-codes.ts`, `motifADetaillerSiLisible`) ; le motif reste dans la décision. Seul le texte visible lu est transmis, jamais

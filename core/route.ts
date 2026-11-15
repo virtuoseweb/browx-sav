@@ -334,9 +334,11 @@ export function router(e: Entree): Sortie {
   // P4 : nom dans une autre écriture, `ecriture_non_latine`) reste une exception avec le motif de la base, quelle que soit la route de son texte
   // récupéré. A et B lisent ce texte (sous-catégorie du contenu, P5) et la route qu'il aurait eue est gardée au diagnostic pour la mesure en
   // ombre ; aucune route automatique, aucun brouillon. À lever par décision de Simon après la mesure (docs/routage.md, R2, 2026-11-15).
+  // `lecture.nonLatineRetiree` : lettres non latines que la base lisait dans les messages et que la lecture retire ; rajoutées au compte de l'unité
+  // lue, elles rendent le compte de la base (même seuil, sur l'unité entière, objet et message d'origine compris).
   const motifDeLaBase: 'texte_masque' | 'ecriture_non_latine' | 'moins_de_3_mots' | null =
     (e.lecture?.masquesDansOriginal ?? 0) > 0 ? 'texte_masque'
-      : nonLatineSelonLaBase(uniteBrute) || nonLatineSelonLaBase(e.objet) ? 'ecriture_non_latine'
+      : partNonLatine(uniteBrute).nonLatines + (e.lecture?.nonLatineRetiree ?? 0) >= 3 || nonLatineSelonLaBase(e.objet) ? 'ecriture_non_latine'
         : (e.lecture?.sousEnteteBoutique ?? 0) > 0 ? 'moins_de_3_mots'
           : null;
   let gardeDeLecture = false; // posée à l'étape où la base lisait ces vetos : les sorties d'avant (exclusions, état du fil) sont celles de la base

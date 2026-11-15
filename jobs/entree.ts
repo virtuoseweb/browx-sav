@@ -73,7 +73,8 @@
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
-import { citationDeLaBoutique, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
+import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
+import { partNonLatine } from '../core/route.ts';
 import { lireCorpsFuturlog } from '../core/futurlog-mail.ts';
 import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
@@ -159,6 +160,7 @@ export type Ecart = RaisonEcart;
 export interface LectureTexte {
   sousEnteteBoutique: number;
   masquesDansOriginal: number;
+  nonLatineRetiree: number; // lettres non latines que la base lisait et que la lecture retire, sur l'unité (somme des TexteLu)
 }
 
 export interface FilAnalyse {
@@ -206,27 +208,73 @@ const assembler = (lignes: string[]): string =>
 // « a écrit », « De : … Envoyé : », « Original message », ou lignes « > »), et où, après la première ligne « > », toute ligne
 // non vide est citée. Un en-tête sans « > » (Outlook) vaut jusqu'à la fin, comme avant. Un texte non cité écrit après une
 // citation reste dans le message, la citation avec lui ; la signature n'est jamais retirée (« PS : annulez-la » reste lu).
+// Une exception, fermée (2026-11-15, fils réels dont le texte lu grossissait de message en message) : la signature posée SOUS la citation par
+// le webmail (Gmail sans « signature avant la citation »), introduite par son séparateur « -- » seul sur sa ligne juste après la dernière ligne
+// citée, sans aucune ligne citée après lui, ET (revue du 2026-11-15) une citation qui commence par une ligne « > » ou par un en-tête « Le … a
+// écrit : » (ou Mail.ru) suivi de lignes toutes citées jusqu'au séparateur. La citation sort, la signature reste lue à sa place (fin du message).
+// Une ligne non citée entre l'en-tête et le séparateur (texte de la cliente écrit sous l'en-tête), ou un en-tête d'une autre forme (Outlook, sans
+// « > ») : aucune exception, lecture de la base (rien n'est coupé, la signature empêche la coupe). Le texte retiré n'est que du cité : comme pour
+// les formes de citation (docs/routage.md R2 (3)), un mot bloquant qui n'était que dans ce cité ne compte plus ; seuls les vetos de lecture de la
+// base (lettres non latines, masques) restent gardés (lecture.nonLatineRetiree, masquesDansOriginal).
+// Un texte non cité sans ce séparateur (réponse intercalée) garde la citation, comme avant.
 // stripQuoted lit au plus six lignes après un en-tête : une fenêtre de sept lignes dit si une ligne en ouvre un.
-export function retirerCitationFinale(texte: string): string {
-  return assembler(texte.replace(/\r\n?/g, '\n').split('\n').slice(0, coupureCitationFinale(texte)));
+// `etendu` faux : lecture de la base (garde de lecture élargie, chemin formulaire).
+export function retirerCitationFinale(texte: string, etendu = true): string {
+  const lignes = texte.replace(/\r\n?/g, '\n').split('\n');
+  const c = citationFinale(lignes, etendu);
+  return assembler([...lignes.slice(0, c.debut), ...(c.fin < lignes.length ? ['', ...lignes.slice(c.fin)] : [])]);
 }
 
-// Ligne où commence la citation finale retirée (le nombre de lignes s'il n'y en a pas).
-function coupureCitationFinale(texte: string): number {
-  const lignes = texte.replace(/\r\n?/g, '\n').split('\n');
-  for (let i = 0; i < lignes.length; i++) {
-    const l = lignes[i]!;
-    if (l.trim() === '' || (!citee(l) && stripQuoted(lignes.slice(i, i + 7).join('\n')) !== '')) continue;
-    const suffixe = lignes.slice(i);
-    if (stripQuoted(suffixe.join('\n')) !== '') continue;
-    const premiere = suffixe.findIndex(citee);
-    if (premiere >= 0 && suffixe.slice(premiere).some((x) => x.trim() !== '' && !citee(x))) continue;
-    return i;
+// Signature posée sous une citation : indice de son séparateur « -- », ou le nombre de lignes s'il n'y en a pas.
+function signatureSousCitation(lignes: string[]): number {
+  for (let s = lignes.length - 1; s > 0; s--) {
+    if (citee(lignes[s]!)) return lignes.length;
+    if (!/^--[ \t]*$/.test(lignes[s]!)) continue;
+    let k = s - 1;
+    while (k >= 0 && lignes[k]!.trim() === '') k--;
+    return k >= 0 && citee(lignes[k]!) ? s : lignes.length;
   }
   return lignes.length;
 }
 
-const nettoyer = (brut: string): string => retirerCitationFinale(normaliserEspaces(brut));
+// Citation finale retirée : lignes [debut, fin) ; debut = fin = nombre de lignes s'il n'y en a pas. `etendu` faux : lecture de la base (sans les
+// formes du 2026-11-15 : en-tête Mail.ru, signature sous la citation), pour la garde de lecture élargie (lireTexteMessage).
+function citationFinale(lignes: string[], etendu = true): { debut: number; fin: number } {
+  const s = etendu ? signatureSousCitation(lignes) : lignes.length;
+  if (s < lignes.length) {
+    const debut = coupure(lignes.slice(0, s), etendu);
+    if (debut < s && seulementCiteSousEntete(lignes, debut, s)) return { debut, fin: s };
+  }
+  const debut = coupure(lignes, etendu);
+  return { debut, fin: lignes.length };
+}
+
+// Zone [debut, fin) : une ligne « > » en tête, ou un en-tête « Le … a écrit : » (Mail.ru) reconnu, puis seulement des lignes citées ou vides.
+function seulementCiteSousEntete(lignes: string[], debut: number, fin: number): boolean {
+  let k = debut;
+  if (!citee(lignes[debut]!)) {
+    const h = enteteDeCitationA(lignes, debut);
+    if (h === null) return false;
+    k = debut + h.lignes;
+  }
+  return lignes.slice(k, fin).every((l) => l.trim() === '' || citee(l));
+}
+
+// Première ligne de la citation finale d'une zone (sa longueur s'il n'y en a pas).
+function coupure(zone: string[], etendu: boolean): number {
+  for (let i = 0; i < zone.length; i++) {
+    const l = zone[i]!;
+    if (l.trim() === '' || (!citee(l) && stripQuoted(zone.slice(i, i + 7).join('\n'), etendu) !== '')) continue;
+    const suffixe = zone.slice(i);
+    if (stripQuoted(suffixe.join('\n'), etendu) !== '') continue;
+    const premiere = suffixe.findIndex(citee);
+    if (premiere >= 0 && suffixe.slice(premiere).some((x) => x.trim() !== '' && !citee(x))) continue;
+    return i;
+  }
+  return zone.length;
+}
+
+const nettoyer = (brut: string, etendu = true): string => retirerCitationFinale(normaliserEspaces(brut), etendu);
 
 // --- Texte écrit sous l'en-tête de la boutique (P1) et blocs masqués de l'original cité (P2), 2026-11-15 ---
 
@@ -246,6 +294,20 @@ export interface TexteLu {
   masqueSansPlace: boolean; // un masque gardé sans place (règle de style, HTML trop long, invisibles, ou masque non situé)
   sousEnteteBoutique: boolean;
   masquesDansOriginal: number;
+  // Nombre de lettres non latines que la base lisait et que la lecture du 2026-11-15 retire (pied Mail.ru, en-tête de citation Mail.ru, citation
+  // sous laquelle la signature est posée). Un nombre, pas un drapeau : la règle de la base compte sur l'unité entière (trois lettres au moins,
+  // tous messages joints) ; analyserFil en fait la somme et la garde de lecture élargie (core/route.ts) la rajoute au compte de l'unité lue.
+  nonLatineRetiree: number;
+}
+
+// Pieds de client de messagerie (liste fermée, core/anonymize.ts) en fin du texte de la cliente, avant la citation : retirés de la lecture.
+function sansPied(lignes: string[]): string[] {
+  let n = lignes.length;
+  for (;;) {
+    while (n > 0 && lignes[n - 1]!.trim() === '') n--;
+    if (n === 0 || !estPiedDeMessagerie(lignes[n - 1]!)) return lignes.slice(0, n);
+    n--;
+  }
 }
 
 // Texte lu d'un e-mail libre et ses masques.
@@ -258,31 +320,63 @@ export interface TexteLu {
 // l'original n'est lu par personne (ni lexiques, ni signaux, ni classifieurs : le texte masqué ne l'est jamais, et le texte visible de
 // l'original est retiré), donc le cacher ne donne rien à lire au LLM. Tout bloc masqué avant l'original, dans le texte de la cliente ou dans
 // l'en-tête lui-même, garde le veto ; un masque sans place (règle de style, qui peut cacher par classe un texte que la conversion voit comme
-// visible, HTML trop long, caractères invisibles, fin avalée) le garde toujours, comme les messages sans masques situés.
-export function lireTexteMessage(m: Pick<MessageGmail, 'texte' | 'texteMasque' | 'masques'>, boite: string): TexteLu {
+// visible, HTML trop long, fin avalée) le garde toujours, comme les messages sans masques situés.
+// 2026-11-15, fils réels (même raisonnement, deux formes de plus) : (a) l'original de la boutique est aussi celui d'une citation finale retirée
+// dont l'en-tête « Le … a écrit : » (ou Mail.ru) porte entre chevrons une adresse de la boutique : il commence à la ligne qui suit l'en-tête ;
+// (b) les caractères invisibles retirés (rembourrage du pré-en-tête d'une notification Shopify) ont une place, celles du premier et du dernier
+// (connectors/gmail.ts) : tous dans l'original, ils n'y cachent rien qui soit lu ; un seul avant ou après l'original, et le veto reste. Seuls
+// sur une ligne à la frontière (rang égal au début de l'original, sans texte après eux sur la ligne), ils peuvent clore le texte de la cliente :
+// veto. L'original s'arrête où reprend le texte lu (signature posée sous la citation) : un masque dans cette signature garde le veto.
+// `etendu` faux : lecture de la base, sans les formes du 2026-11-15 (comparaison de la garde, et tests).
+export function lireTexteMessage(m: Pick<MessageGmail, 'texte' | 'texteMasque' | 'masques'>, boite: string, etendu = true): TexteLu {
+  const r = lire(m, boite, etendu);
+  if (!etendu) return { ...r, nonLatineRetiree: 0 };
+  return { ...r, nonLatineRetiree: nonLatinesRetirees(lire(m, boite, false).texte, r.texte) };
+}
+const nonLatinesRetirees = (base: string, lu: string): number => Math.max(0, partNonLatine(base).nonLatines - partNonLatine(lu).nonLatines);
+
+function lire(m: Pick<MessageGmail, 'texte' | 'texteMasque' | 'masques'>, boite: string, etendu: boolean): Omit<TexteLu, 'nonLatineRetiree'> {
   const t = normaliserEspaces(m.texte).replace(/\r\n?/g, '\n');
   const lignes = t.split('\n');
-  const coupure = coupureCitationFinale(t);
-  const c = citationDeLaBoutique(lignes, (a) => estAdresseBrowX(a, boite));
-  let texte = assembler(lignes.slice(0, coupure));
+  const cf = citationFinale(lignes, etendu);
+  const coupure = cf.debut;
+  const estBoutique = (a: string): boolean => estAdresseBrowX(a, boite);
+  const c = citationDeLaBoutique(lignes, estBoutique, etendu);
+  const avant = lignes.slice(0, coupure);
+  let texte = assembler([...(etendu ? sansPied(avant) : avant), ...(cf.fin < lignes.length ? ['', ...lignes.slice(cf.fin)] : [])]);
   let sousEnteteBoutique = false;
   if (c !== null && motsDe(lignes.slice(0, c.entete)) === 0 && coupure <= c.entete) {
     texte = assembler(lignes.slice(c.finEntete, c.original));
     sousEnteteBoutique = texte !== '';
   }
-  const originalRetire = c !== null && (sousEnteteBoutique || coupure <= c.entete);
+  // Original de la boutique retiré du texte lu, en rangs : [debut, fin).
+  const rangLigne = (k: number): number => rangAvant(t, lignes.slice(0, k).reduce((n, l) => n + l.length + 1, 0));
+  const finLue = sousEnteteBoutique || cf.fin === lignes.length ? Infinity : rangLigne(cf.fin);
+  let original: { debut: number; fin: number } | null = null;
+  if (c !== null && (sousEnteteBoutique || coupure <= c.entete)) original = { debut: rangLigne(c.original), fin: finLue };
+  else if (coupure < lignes.length) {
+    const h = enteteDeCitationA(lignes, coupure);
+    if (h !== null && h.adresse !== null && estBoutique(h.adresse)) original = { debut: rangLigne(coupure + h.lignes), fin: finLue };
+  }
   const masques = m.masques ?? (m.texteMasque ? [{ texte: m.texteMasque, rang: null }] : []);
   let masquesDansOriginal = 0;
-  const debut = c === null ? 0 : rangAvant(t, lignes.slice(0, c.original).reduce((n, l) => n + l.length + 1, 0));
   const gardes = masques.filter((x) => {
-    if (c === null || !originalRetire || x.rang === null) return true;
+    if (original === null || x.rang === null) return true;
     // À rang égal, la fin du texte de la cliente et le début de l'original se touchent : seul un bloc qui ouvre une ligne écrite (pré-en-tête
     // posé devant le titre de la notification) est dans l'original ; collé à la fin d'une phrase ou seul sur une ligne, il garde le veto.
-    if (x.rang < debut || (x.rang === debut && x.enTeteDeLigne !== true)) return true;
+    if (x.rang < original.debut || (x.rang === original.debut && x.enTeteDeLigne !== true) || x.rang >= original.fin) return true;
+    // Invisibles : le dernier aussi dans l'original (un dernier collé à la fin de la dernière ligne citée, au rang de la fin, garde le veto).
+    if ('invisibles' in x && x.invisibles === true && (x.rangDernier === undefined || x.rangDernier === null || x.rangDernier >= original.fin)) return true;
     masquesDansOriginal++;
     return false;
   });
-  return { texte, texteMasque: gardes.map((x) => x.texte).join('\n'), masqueSansPlace: gardes.some((x) => x.rang === null), sousEnteteBoutique, masquesDansOriginal };
+  return {
+    texte,
+    texteMasque: gardes.map((x) => x.texte).join('\n'),
+    masqueSansPlace: gardes.some((x) => x.rang === null || ('invisibles' in x && x.invisibles === true)),
+    sousEnteteBoutique,
+    masquesDansOriginal,
+  };
 }
 
 // --- Contrat du formulaire (§2 étape 1, V1) ---
@@ -323,16 +417,18 @@ export function causeFormulaireNonConforme(corps: string): 'libelle_inconnu' | '
 // (le routeur ne lit le n° que dans le texte). Formulaire illisible : texte vide, jamais le corps brut (nom, téléphone).
 interface TexteDuMessage {
   texte: string; illisible: boolean; nonConforme: boolean; cause: 'libelle_inconnu' | 'categorie_absente' | null;
-  texteMasque: string; masqueSansPlace: boolean; sousEnteteBoutique: boolean; masquesDansOriginal: number;
+  texteMasque: string; masqueSansPlace: boolean; sousEnteteBoutique: boolean; masquesDansOriginal: number; nonLatineRetiree: number;
 }
 function texteDuMessage(m: MessageGmail, boite: string): TexteDuMessage {
-  const masque = { texteMasque: m.texteMasque ?? '', masqueSansPlace: (m.texteMasque ?? '') !== '', sousEnteteBoutique: false, masquesDansOriginal: 0 };
+  const masque = { texteMasque: m.texteMasque ?? '', masqueSansPlace: (m.texteMasque ?? '') !== '', sousEnteteBoutique: false, masquesDansOriginal: 0, nonLatineRetiree: 0 };
   if (!estFormulaire(m)) return { ...lireTexteMessage(m, boite), illisible: false, nonConforme: false, cause: null };
   const f = parserFormulaire(m.texte);
   if (!f) return { texte: '', illisible: true, nonConforme: false, cause: null, ...masque };
-  const texte = nettoyer(`${f.commande ? `Commande : ${f.commande}\n` : ''}${f.message}`);
+  const champs = `${f.commande ? `Commande : ${f.commande}\n` : ''}${f.message}`;
+  const texte = nettoyer(champs);
   const cause = causeFormulaireNonConforme(m.texte);
-  return { texte, illisible: false, nonConforme: cause !== null, cause, ...masque };
+  // Même garde qu'un e-mail libre : lettres non latines que la base lisait dans le champ Message et que les formes du 2026-11-15 retirent.
+  return { texte, illisible: false, nonConforme: cause !== null, cause, ...masque, nonLatineRetiree: nonLatinesRetirees(nettoyer(champs, false), texte) };
 }
 
 const EXCLUSIONS_TRANSMISES: readonly string[] = ['futurlog', 'notification', 'liste_diffusion'];
@@ -382,6 +478,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
       lecture: {
         sousEnteteBoutique: textes.filter((x) => x.sousEnteteBoutique).length,
         masquesDansOriginal: textes.reduce((n, x) => n + x.masquesDansOriginal, 0),
+        nonLatineRetiree: textes.reduce((n, x) => n + x.nonLatineRetiree, 0),
       },
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
       exclusion,

@@ -71,6 +71,10 @@ export interface MasqueSitue {
   texte: string;
   rang: number | null;
   enTeteDeLigne?: boolean;
+  // Caractères invisibles retirés du texte (retirerInvisibles) : situés par le premier (rang) et le dernier (rangDernier) d'entre eux. Gardé (hors
+  // de l'original de la boutique), ce masque compte comme un masque sans place : le texte visible n'est pas transmis à la vue (P5, R12 c (4)).
+  invisibles?: true;
+  rangDernier?: number | null;
 }
 
 export interface FilGmail {
@@ -986,11 +990,45 @@ const ETIQUETTES = /[\u{E0000}-\u{E007F}]/gu;
 const FORMAT = /(?![\u200C\u200D])\p{Cf}/gu;
 const CF_MAX = 10;
 
-function retirerInvisibles(texte: string): { texte: string; invisibles: boolean } {
+// Place des caractères invisibles retirés (2026-11-15, fils réels à veto `texte_masque`) : rang du PREMIER et du DERNIER d'entre eux (étiquette, ou
+// format hors U+FEFF de tête), même définition que le rang d'un bloc masqué (situer) ; le rang ne compte ni blancs ni caractères de format, il vaut
+// donc dans le texte d'où ils sont retirés. Les rembourrages de pré-en-tête des notifications (Shopify) dépassent CF_MAX : tous situés dans
+// l'original cité de la boutique (premier ET dernier, les rangs croissent), ils n'y donnent rien à lire (jobs/entree.ts, P2). Un seul invisible
+// hors de l'original (texte de la cliente, en-tête, signature lue sous la citation) garde le veto, même si le premier est dans l'original.
+const INVISIBLE = /[\u{E0000}-\u{E007F}]|(?![\u200C\u200D])\p{Cf}/u;
+interface PlaceInvisibles extends Place { rangDernier: number | null }
+function placeDesInvisibles(texte: string): PlaceInvisibles {
+  const cs = [...texte];
+  let rang = 0;
+  let ecritSurLaLigne = false;
+  let premier: Place | null = null;
+  let dernier = 0;
+  for (let i = 0; i < cs.length; i++) {
+    const c = cs[i]!;
+    if (INVISIBLE.test(c) && !(i === 0 && c === '\uFEFF')) {
+      if (premier === null) {
+        let suivi = false;
+        for (let j = i + 1; j < cs.length && cs[j] !== '\n'; j++) if (COMPTE.test(cs[j]!)) { suivi = true; break; }
+        premier = { rang, enTeteDeLigne: !ecritSurLaLigne && suivi };
+      }
+      dernier = rang;
+      continue;
+    }
+    if (c === '\n') ecritSurLaLigne = false;
+    else if (COMPTE.test(c)) {
+      rang++;
+      ecritSurLaLigne = true;
+    }
+  }
+  return premier === null ? { rang, enTeteDeLigne: false, rangDernier: rang } : { ...premier, rangDernier: dernier };
+}
+
+function retirerInvisibles(texte: string): { texte: string; invisibles: boolean; place: PlaceInvisibles } {
   const etiquettes = texte.match(ETIQUETTES)?.length ?? 0;
   const sansEtiquettes = texte.replace(ETIQUETTES, '');
   const format = sansEtiquettes.replace(/^\uFEFF/, '').match(FORMAT)?.length ?? 0;
-  return { texte: sansEtiquettes.replace(FORMAT, ''), invisibles: etiquettes > 0 || format > CF_MAX };
+  const invisibles = etiquettes > 0 || format > CF_MAX;
+  return { texte: sansEtiquettes.replace(FORMAT, ''), invisibles, place: invisibles ? placeDesInvisibles(texte) : { rang: 0, enTeteDeLigne: false, rangDernier: 0 } };
 }
 
 export function decoderMessage(brut: BrutMessage): MessageGmail {
@@ -1002,7 +1040,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
   }
   const c: Collecte = { plain: [], html: [], pieces: false, liste: [] };
   parcourir(payload, c);
-  const { texte: plain, invisibles: invisiblesPlain } = retirerInvisibles(c.plain.join('\n').trim());
+  const { texte: plain, invisibles: invisiblesPlain, place: placePlain } = retirerInvisibles(c.plain.join('\n').trim());
   const brutHtml = c.html.join('\n');
   // Au-delà de HTML_MAX, parse5 peut coûter des dizaines de secondes (balises jamais fermées) : lecture prudente, sans analyse.
   const html = plain ? null : brutHtml.length > HTML_MAX
@@ -1010,6 +1048,8 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     : separerMasque(brutHtml);
   const visibleHtml = html === null ? null : retirerInvisibles(html.visible);
   const invisibles = invisiblesPlain || (visibleHtml?.invisibles ?? false);
+  // Invisibles d'un text/plain vide remplacé par le HTML : leur place n'est pas dans le texte rendu, masque sans place.
+  const placeInvisibles = html === null ? placePlain : invisiblesPlain ? { rang: null, enTeteDeLigne: false, rangDernier: null } : visibleHtml!.place;
   return {
     id: brut.id,
     labelIds: brut.labelIds ?? [],
@@ -1022,7 +1062,8 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     texte: visibleHtml === null ? plain : visibleHtml.texte,
     // Un caractère invisible (étiquette Unicode, format) est retiré du texte et signalé : c'est un masque, en text/plain aussi.
     texteMasque: [html?.masque ?? '', invisibles ? 'caractères invisibles retirés' : ''].filter(Boolean).join('\n'),
-    masques: [...(html?.masques ?? []), ...(invisibles ? [{ texte: 'caractères invisibles retirés', rang: null }] : [])],
+    // Masque des invisibles : situé (places du premier et du dernier), marqué `invisibles` (sans place pour la vue s'il garde le veto, P5).
+    masques: [...(html?.masques ?? []), ...(invisibles ? [{ texte: 'caractères invisibles retirés', ...placeInvisibles, invisibles: true as const }] : [])],
     piecesJointes: c.pieces,
     pieces: c.liste,
   };

@@ -292,11 +292,43 @@ function tiretsAvantEntete(lignes: string[], i: number): boolean {
   return expediteur && champs >= 2;
 }
 
-export function debutHistorique(lignes: string[], i: number): boolean {
+// En-tête de citation de Mail.ru (2026-11-15, fils réels à veto `ecriture_non_latine`) : « <jour>, <date> г. в <heure> [+03:00] от <nom> <adresse>: »,
+// sur une ligne, ou sur deux quand l'adresse est suivie du lien de rédaction de Mail.ru (« <adresse\n( //…)>: »). Forme fermée, comme P3 : une date
+// complète (jour, mois, année « г. », heure après « в ») ET l'adresse de l'expéditeur entre chevrons suivie de « : » en fin d'en-tête. Une phrase
+// en cyrillique qui commence par une date (« вторник, 11 ноября 2025 г. в 10:12 я вам писала ») n'en est pas un : elle reste lue (et garde le veto).
+// Nombre de lignes de l'en-tête (1 ou 2), 0 sinon. Hors de enteteCitationA : l'application n'y lit pas de date (mois russes non lus).
+const DEBUT_ENTETE_MAILRU =
+  /^\s*\p{Script=Cyrillic}+,\s+\d{1,2}\s+\p{Script=Cyrillic}+\.?\s+\d{4}\s*г\.?\s+в\s+\d{1,2}:\d{2}(?:\s*[+-]\d{2}:?\d{2})?\s+от\s+\S/u;
+const FIN_ENTETE_MAILRU = /<[^<>\s@]+@[^<>\s]+(?:\s+\([^()<>]*\))?\s*>\s*:\s*$/;
+export function enteteMailRuA(lignes: string[], i: number): number {
+  const l = lignes[i] ?? '';
+  if (!DEBUT_ENTETE_MAILRU.test(l)) return 0;
+  if (FIN_ENTETE_MAILRU.test(l)) return 1;
+  const deux = `${l.trim()} ${(lignes[i + 1] ?? '').trim()}`;
+  return /<[^<>\s@]+@[^<>\s]+$/.test(l.trim()) && FIN_ENTETE_MAILRU.test(deux) ? 2 : 0;
+}
+
+// Pieds posés par un client de messagerie au bas du message (liste fermée, 2026-11-15 : fils réels à veto `ecriture_non_latine`). Ce n'est pas une
+// règle de part de lettres : seule une ligne égale (espaces repliés) à l'une de ces formes l'est ; « Пожалуйста, отмените мой заказ. » n'en est pas.
+const PIEDS_DE_MESSAGERIE = ['Отправлено из мобильной Почты Mail.ru'];
+export const estPiedDeMessagerie = (ligne: string): boolean => PIEDS_DE_MESSAGERIE.includes(ligne.replace(/\s+/g, ' ').trim());
+
+// En-tête « Le … a écrit : » ou Mail.ru ouvert à la ligne i : nombre de lignes et adresse de l'expéditeur, la première écrite entre chevrons (jamais le
+// nom d'affichage, qui peut être une autre adresse) ; null si aucun en-tête. jobs/entree.ts y lit si l'original cité est celui de la boutique (P2).
+export function enteteDeCitationA(lignes: string[], i: number): { lignes: number; adresse: string | null } | null {
+  const n = enteteCitationA(lignes, i) || enteteMailRuA(lignes, i);
+  if (n === 0) return null;
+  const a = /<\s*([^<>\s@()]+@[^<>\s()]+)/.exec(lignes.slice(i, i + n).join(' '));
+  return { lignes: n, adresse: a === null ? null : a[1]!.toLowerCase() };
+}
+
+// `etendu` : formes reconnues le 2026-11-15 (en-tête Mail.ru) ; faux pour relire le texte comme la base (garde de lecture élargie, jobs/entree.ts).
+export function debutHistorique(lignes: string[], i: number, etendu = true): boolean {
   const ligne = lignes[i];
   if (SEPARATEUR_ORIGINAL.test(ligne) || /^\s*_{8,}\s*$/.test(ligne) || tiretsAvantEntete(lignes, i)) return true;
   if (/^\s*(begin forwarded message|début du message transféré)\s*:?\s*$/i.test(ligne)) return true;
   if (enteteCitationA(lignes, i) > 0) return true;
+  if (etendu && enteteMailRuA(lignes, i) > 0) return true;
   if (DEBUT_ENTETE_OUTLOOK.test(ligne)) {
     for (let k = 1; k <= 6 && i + k < lignes.length; k++) {
       if (CHAMP_ENTETE_OUTLOOK.test(lignes[i + k])) return true;
@@ -310,11 +342,11 @@ const nettoyer = (lignes: string[]): string =>
 
 const versLignes = (texte: string): string[] => texte.replace(/\r\n?/g, '\n').split('\n');
 
-export function stripQuoted(texte: string): string {
+export function stripQuoted(texte: string, etendu = true): string {
   const lignes = versLignes(texte);
   const gardees: string[] = [];
   for (let i = 0; i < lignes.length; i++) {
-    if (debutHistorique(lignes, i)) break;
+    if (debutHistorique(lignes, i, etendu)) break;
     if (/^\s*>/.test(lignes[i])) continue;
     gardees.push(lignes[i]);
   }
@@ -400,7 +432,7 @@ function blocEntete(lignes: string[], i: number): { fin: number; adresse: string
 
 // Premier en-tête de citation de type Outlook qui désigne la boutique, et le début de son original ; null si aucun, ou si l'original n'a pas de
 // borne lisible. Lignes déjà découpées (\n), espaces déjà normalisés par l'appelant.
-export function citationDeLaBoutique(lignes: string[], estBoutique: (adresse: string) => boolean): CitationBoutique | null {
+export function citationDeLaBoutique(lignes: string[], estBoutique: (adresse: string) => boolean, etendu = true): CitationBoutique | null {
   for (let i = 0; i < lignes.length; i++) {
     const b = blocEntete(lignes, i);
     if (b === null) continue;
@@ -414,7 +446,7 @@ export function citationDeLaBoutique(lignes: string[], estBoutique: (adresse: st
         const s = suivanteNonVide(lignes, k);
         if (s !== null && borneForte(lignes, s)) return { entete: i, finEntete: b.fin, original: k, adresse: b.adresse };
       }
-      if (/^\s*>/.test(l) || debutHistorique(lignes, k)) return null;
+      if (/^\s*>/.test(l) || debutHistorique(lignes, k, etendu)) return null;
     }
     return null;
   }
