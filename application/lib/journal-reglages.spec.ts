@@ -69,6 +69,7 @@ describe('lot IA-5 : proposition de réponse au journal', () => {
   it('ouverte et coupée en mots, jamais oui ou non', () => {
     assert.equal(phraseJournal({ cle: 'proposition_active', avant: null, apres: 'oui', motif: null }).changement, 'par défaut → ouverte');
     assert.equal(phraseJournal({ cle: 'proposition_active', avant: 'oui', apres: 'non', motif: null }).changement, 'ouverte → coupée');
+    assert.equal(phraseJournal({ cle: 'sous_categorie_active', avant: null, apres: 'oui', motif: null }).changement, 'par défaut → ouverte');
   });
 });
 

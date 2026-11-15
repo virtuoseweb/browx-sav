@@ -28,6 +28,8 @@ import type { Role } from '../../../lib/role.ts';
 import { BOUTONS, CHIFFRES_EQUIPE as M, EMAILS_EQUIPE } from '../../../lib/vocabulaire-equipe.ts';
 import type { Segment, Tri } from '../../../../connectors/shopify.ts';
 import { decisions, dossiers, passages } from '../../../../store/schema.ts';
+import { lireSousCategories, sousCategorieDe } from '../../../../store/sous-categories-lues.ts';
+import type { SousCategorieLue } from '../../../../store/sous-categories-lues.ts';
 import { MOTIF_VERSION_REJEU, categorieEnBase } from '../../../../store/tableau.ts';
 import './chiffres.css';
 
@@ -53,13 +55,15 @@ async function lireDemandes(maintenant: Date): Promise<Demandes | null> {
     const db = base().db;
     const debut = new Date(maintenant.getTime() - 2 * JOURS_VENTES * JOUR_MS);
     const [lignes, premier] = await Promise.all([
-      db.selectDistinctOn([decisions.dossierId], { ouvertLe: dossiers.ouvertLe, categorie: categorieEnBase, intentionA: decisions.intentionA, intentionB: decisions.intentionB })
+      db.selectDistinctOn([decisions.dossierId], { id: decisions.id, motif: decisions.motif, ouvertLe: dossiers.ouvertLe, categorie: categorieEnBase, intentionA: decisions.intentionA, intentionB: decisions.intentionB })
         .from(decisions).innerJoin(dossiers, eq(dossiers.id, decisions.dossierId))
         .where(and(notLike(decisions.versionRouteur, MOTIF_VERSION_REJEU), gte(dossiers.ouvertLe, debut), lt(dossiers.ouvertLe, maintenant)))
         .orderBy(decisions.dossierId, asc(decisions.decideLe), asc(decisions.id)),
       db.select({ debut: passages.debut }).from(passages).orderBy(asc(passages.debut)).limit(1),
     ]);
-    const demandes = lignes.map((l) => ({ ouvertLe: l.ouvertLe, categorie: l.categorie, intention: l.intentionA ?? l.intentionB }));
+    // Détail de « Autre » : sous-catégorie de la première décision (IA, route d'ombre, sinon son motif). Lecture en échec : « Autre » seul.
+    const sousLues = await lireSousCategories(db, lignes.map((l) => l.id)).catch(() => new Map<number, SousCategorieLue>());
+    const demandes = lignes.map((l) => ({ ouvertLe: l.ouvertLe, categorie: l.categorie, intention: l.intentionA ?? l.intentionB, sous: sousCategorieDe(l.motif, sousLues.get(l.id)) }));
     return compterDemandes(demandes, maintenant, premier[0]?.debut ?? null, JOURS_VENTES);
   } catch {
     return null;
@@ -176,7 +180,7 @@ async function QuiRelancer({ role }: { role: Role }) {
 async function Pourquoi({ demandes }: { demandes: Promise<Demandes | null> }) {
   const d = await demandes;
   if (d === null) return <EtatVide variante="ligne">{M.demandesIllisibles}</EtatVide>;
-  const sujets = demandesParSujet(d.intentions);
+  const sujets = demandesParSujet(d.intentions, d.sous);
   if (sujets.length === 0) return <EtatVide variante="ligne">{M.pourquoiVide}</EtatVide>;
   const max = Math.max(...sujets.map((s) => s.n));
   return (

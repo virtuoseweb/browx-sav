@@ -314,6 +314,33 @@ describe('U6 · nombres et phrases', () => {
     ]);
     assert.deepEqual(demandesParSujet([]), []);
   });
+
+  it('demandesParSujet : « Autre » détaillé par la sous-catégorie, jamais un sujet précis ; sans détail, Autre en dernier', () => {
+    const sous = (sousCategorie: string | null, intention: string | null = null) => ({ sousCategorie, intention });
+    assert.deepEqual(
+      demandesParSujet(
+        [null, null, null, 'hors_perimetre', 'autre_sav', 'suivi_colis', null, null],
+        [sous('repondu_dans_gmail'), sous('repondu_dans_gmail'), sous(null, 'livre_non_recu'), sous('demarchage_commercial'), sous('autre'), sous('remerciement'), null, sous(null)],
+      ),
+      [
+        { sujet: 'Répondu dans Gmail avant ma lecture', n: 2 }, { sujet: 'Démarchage commercial', n: 1 }, { sujet: 'Livré non reçu', n: 1 },
+        { sujet: 'Suivi de colis', n: 1 }, { sujet: 'Autre', n: 3 },
+      ],
+      'suivi_colis garde son sujet malgré une sous-catégorie ; « autre », null et vide restent « Autre »',
+    );
+    // Sans le second argument (ancien appel), le résultat est celui d'avant.
+    assert.deepEqual(demandesParSujet([null, 'suivi_colis']), [{ sujet: 'Suivi de colis', n: 1 }, { sujet: 'Autre', n: 1 }]);
+  });
+
+  it('compterDemandes : la sous-catégorie de chaque demande de la période suit ses intentions', () => {
+    const maintenant = new Date('2026-11-15T10:00:00Z');
+    const r = compterDemandes([
+      { ouvertLe: new Date('2026-11-10T10:00:00Z'), categorie: 'pris_equipe', intention: null, sous: { sousCategorie: 'repondu_dans_gmail', intention: null } },
+      { ouvertLe: new Date('2026-11-11T10:00:00Z'), categorie: 'sav_autre', intention: 'facture' },
+    ], maintenant, null);
+    assert.deepEqual(r.intentions, [null, 'facture']);
+    assert.deepEqual(r.sous, [{ sousCategorie: 'repondu_dans_gmail', intention: null }, null]);
+  });
 });
 
 describe('Shopify fiable · cache commun des lectures bon marché', () => {

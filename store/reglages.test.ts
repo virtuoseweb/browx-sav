@@ -7,10 +7,11 @@ import { FLUX, ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import { CLE_INTERRUPTEUR } from '../core/enquete.ts';
 import { CLE_PROPOSITION as CLE_PROPOSITION_CORE } from '../core/proposition.ts';
+import { CLE_INTERRUPTEUR as CLE_SOUS_CATEGORIE_CODES } from '../core/sous-categorie-codes.ts';
 import { enqueteActive } from './enquetes.ts';
 import type { Db } from './db.ts';
 import {
-  CLES_REGLABLES, CLE_LEVEE_MANUEL, CLE_PROPOSITION, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
+  CLES_REGLABLES, CLE_LEVEE_MANUEL, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
   journaliserRelanceFil, leverBlocageManuel, noterIssueLancement, requeteJournal, requeteReglagesReglables,
   roleDe, sensDuChangement, validerReglage, valeurEffective,
 } from './reglages.ts';
@@ -27,7 +28,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
     assert.deepEqual(CLES_REGLABLES, [
       'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'alertes_destinataires', 'plafond_envois_passage', 'mode_cron',
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
-      'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active',
+      'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active', 'sous_categorie_active',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -115,6 +116,7 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['enquete_active', null, 'oui', 'depart'], ['enquete_active', 'oui', 'non', 'arret'],
       // Lot IA-5 : proposition en ombre, même règle.
       ['proposition_active', null, 'oui', 'depart'], ['proposition_active', 'oui', 'non', 'arret'],
+      ['sous_categorie_active', null, 'oui', 'depart'], ['sous_categorie_active', 'oui', 'non', 'arret'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -386,6 +388,30 @@ describe('lot IA-5 : proposition_active réglable par l\'administration seule (o
     assert.deepEqual(coupeRefuse.insertions, []);
     assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
     assert.equal((await changerReglage(baseFactice('oui').base, { ...d, role: 'admin', valeur: 'non' })).issue, 'change');
+  });
+});
+
+// Sous-catégorie de « Autre » : même clé que le classifieur de fin de passage, même règle que l'enquête (admin dans les deux sens, absent = coupé).
+describe('sous_categorie_active réglable par l\'administration seule (ouvrir et couper)', () => {
+  it('même clé que core/sous-categorie-codes.ts ; seul oui ouvre ; ouvrir = départ, couper = arrêt', () => {
+    assert.equal(CLE_SOUS_CATEGORIE, CLE_SOUS_CATEGORIE_CODES);
+    assert.ok(CLES_REGLABLES.includes(CLE_SOUS_CATEGORIE_CODES));
+    assert.equal(valeurEffective('sous_categorie_active', null), 'non');
+    assert.equal(valeurEffective('sous_categorie_active', 'oui'), 'oui');
+    assert.equal(valeurEffective('sous_categorie_active', 'Oui'), 'non');
+    for (const v of ['Oui', '', 'true', ' oui']) assert.throws(() => validerReglage('sous_categorie_active', v), refus('valeur_invalide'), v);
+    assert.equal(sensDuChangement('sous_categorie_active', null, 'oui'), 'depart');
+    assert.equal(sensDuChangement('sous_categorie_active', 'oui', 'non'), 'arret');
+  });
+
+  it('équipe : ouvrir et couper refusés sans écriture ; admin : écrit', async () => {
+    const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false, cle: 'sous_categorie_active' };
+    const refuse = baseFactice(null);
+    await assert.rejects(changerReglage(refuse.base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.deepEqual(refuse.insertions, []);
+    const coupeRefuse = baseFactice('oui');
+    await assert.rejects(changerReglage(coupeRefuse.base, { ...d, role: 'equipe', valeur: 'non' }), refus('reserve_admin'));
+    assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
   });
 });
 

@@ -4,10 +4,12 @@
 // lib/vocabulaire-equipe.ts ; une valeur absente ne produit pas de phrase (rien de supposé).
 import {
   DEMANDE, EN_BREF, ETATS_DEMANDE, EXPEDITION_EQUIPE, FLUX_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_CAUSE, REPONSE_EQUIPE, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
-  STATUT_BROUILLON_EQUIPE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, motifEquipe, transporteurEquipe,
+  STATUT_BROUILLON_EQUIPE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, transporteurEquipe,
 } from './vocabulaire-equipe.ts';
 import type { ExpeditionGardee } from '../../store/schema.ts';
 import type { ElementChronologie } from '../../store/vue-client.ts';
+import { raisonExacte } from './vocabulaire-categories.ts';
+import type { LectureDuMessage } from './vocabulaire-categories.ts';
 import { FAMILLE_INTENTION } from '../../store/categories.ts';
 import { lireMessageTraitementEquipe } from './filtres.ts';
 import { texteSurPourEquipe } from './mots-equipe.ts';
@@ -89,8 +91,8 @@ export function enBref(cle: string | null): string | null {
 
 // Raison du passage de main, en minuscule initiale (« Je vous la laisse : photos à regarder. ») : le mot d'équipe du motif ; rien pour un motif
 // inconnu ou générique (« Demande à lire » n'apprend rien de plus que la ligne elle-même).
-export function raisonLaissee(motif: string): string | null {
-  const m = motifEquipe(motif);
+export function raisonLaissee(motif: string, lecture: LectureDuMessage = {}): string | null {
+  const m = raisonExacte(motif, lecture);
   if (m === null || m === PHRASES.motifALire) return null;
   return DEMANDE.laissee(m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1));
 }
@@ -300,7 +302,7 @@ export function actionsDuService(chronologie: ElementChronologie[], marques: { l
     let alerte = false;
     if (e.genre === 'decision') {
       if (e.routeAujourdhui === 'exception') {
-        const m = motifEquipe(e.motif);
+        const m = raisonExacte(e.motif, { a: e.intentionA, b: e.intentionB, langue: e.langue });
         texte = m === null || m === PHRASES.motifALire ? DEMANDE.laisseePourVous : DEMANDE.laisseePourVousRaison(m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1));
       } else texte = DEMANDE.lu;
     } else if (e.genre === 'envoi') {

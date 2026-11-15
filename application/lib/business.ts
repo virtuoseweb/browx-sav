@@ -4,6 +4,8 @@
 import { BORNES_FILTRES, PERIODES_DERNIERE, SEGMENTS, TRIS } from '../../connectors/shopify.ts';
 import type { CommandeLegere, FiltresSegment, LigneVendue, PeriodeDerniere, Segment, Tri } from '../../connectors/shopify.ts';
 import { DERNIERE_COMMANDE_GROUPE, GROUPE_UNE_COMMANDE, SEGMENTS_EQUIPE, SUJETS } from './vocabulaire-equipe.ts';
+import { sujetAffine } from './vocabulaire-categories.ts';
+import type { SousCategorieLue } from './vocabulaire-categories.ts';
 
 const JOUR_MS = 86_400_000;
 
@@ -283,20 +285,20 @@ export function definitionGroupe(g: Groupe): string {
 // --- Demandes SAV de la période ---
 
 // Une demande par dossier ouvert, catégorie et sujet de sa première décision hors rejeu (store/tableau.ts, categorieEnBase).
-export interface LigneDemande { ouvertLe: Date; categorie: string; intention: string | null }
+export interface LigneDemande { ouvertLe: Date; categorie: string; intention: string | null; sous?: SousCategorieLue | null }
 // Pas des demandes SAV : spams, notifications et listes (automatique), prospects, messages sans demande.
 export const CATEGORIES_HORS_DEMANDE: readonly string[] = ['spam', 'automatique', 'prospect', 'sans_demande'];
 
 // Demandes des `jours` derniers jours et des `jours` d'avant. La période d'avant n'est comparée que si le service tournait déjà à son début
 // (premier passage au plus tard ce jour-là) : sinon `precedente` vaut null, l'écran dit « pas de comparaison possible ».
-export function compterDemandes(lignes: readonly LigneDemande[], maintenant: Date, premierPassage: Date | null, jours = 30): { courante: number; precedente: number | null; intentions: (string | null)[] } {
+export function compterDemandes(lignes: readonly LigneDemande[], maintenant: Date, premierPassage: Date | null, jours = 30): { courante: number; precedente: number | null; intentions: (string | null)[]; sous: (SousCategorieLue | null)[] } {
   const fin = maintenant.getTime();
   const milieu = fin - jours * JOUR_MS;
   const debut = fin - 2 * jours * JOUR_MS;
   const sav = lignes.filter((l) => !CATEGORIES_HORS_DEMANDE.includes(l.categorie) && l.ouvertLe.getTime() >= debut && l.ouvertLe.getTime() < fin);
   const courantes = sav.filter((l) => l.ouvertLe.getTime() >= milieu);
   const comparable = premierPassage !== null && premierPassage.getTime() <= debut;
-  return { courante: courantes.length, precedente: comparable ? sav.length - courantes.length : null, intentions: courantes.map((l) => l.intention) };
+  return { courante: courantes.length, precedente: comparable ? sav.length - courantes.length : null, intentions: courantes.map((l) => l.intention), sous: courantes.map((l) => l.sous ?? null) };
 }
 
 // --- Cache court des lectures de Mes chiffres ---
@@ -379,15 +381,17 @@ export function phraseConsentement(c: { total: number; abonnees: number; nonAbon
   return `${oui} ${non}`;
 }
 
-// Pourquoi elles écrivent : demandes par sujet (liste fermée de vocabulaire-equipe.ts, SUJETS). Intention absente ou hors liste : « Autre ».
-// Les plus fréquents d'abord, « Autre » toujours en dernier.
-export function demandesParSujet(intentions: readonly (string | null)[]): { sujet: string; n: number }[] {
+// Pourquoi elles écrivent : demandes par sujet (liste fermée de vocabulaire-equipe.ts, SUJETS). Intention absente ou hors liste : « Autre », détaillé
+// par la sous-catégorie quand elle existe (« Démarchage commercial », « Partenariat », « Répondu dans Gmail avant ma lecture »…, `sous` en parallèle
+// de `intentions`). Les plus fréquents d'abord, « Autre » (sans détail) toujours en dernier.
+export function demandesParSujet(intentions: readonly (string | null)[], sous: readonly (SousCategorieLue | null)[] = []): { sujet: string; n: number }[] {
   const AUTRE = 'Autre';
   const par = new Map<string, number>();
-  for (const i of intentions) {
-    const sujet = i !== null && Object.hasOwn(SUJETS, i) ? SUJETS[i as keyof typeof SUJETS] : AUTRE;
+  intentions.forEach((i, k) => {
+    const base = i !== null && Object.hasOwn(SUJETS, i) ? SUJETS[i as keyof typeof SUJETS] : AUTRE;
+    const sujet = sujetAffine(base, sous[k]);
     par.set(sujet, (par.get(sujet) ?? 0) + 1);
-  }
+  });
   return [...par.entries()].map(([sujet, n]) => ({ sujet, n }))
     .sort((a, b) => Number(a.sujet === AUTRE) - Number(b.sujet === AUTRE) || b.n - a.n || a.sujet.localeCompare(b.sujet, 'fr'));
 }

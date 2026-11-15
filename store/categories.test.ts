@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { MOTIFS_DU_GRAPHE, SORTIES } from '../core/route/graphe.ts';
 import { INTENTIONS } from '../core/route/types.ts';
+import { SOUS_CATEGORIE_DU_MOTIF, sousCategorieDuMotif } from '../core/sous-categorie-codes.ts';
 import {
   CATEGORIES, CATEGORIE_EXCLUSION, EXCLUSIONS, FAMILLE_INTENTION, MOTIFS_EQUIPE, categorieDe, familleRetenue, intentionsSansFamille,
 } from './categories.ts';
@@ -77,6 +78,26 @@ describe('ordre de priorité', () => {
     assert.equal(familleRetenue('hors_perimetre', 'suivi_colis'), null);
     assert.equal(familleRetenue('inventee', null), null);
     assert.equal(categorieDe(ligne({ intentionA: 'hors_perimetre', intentionB: 'suivi_colis', route: 'exception', routeAujourdhui: 'exception' })), 'exception');
+  });
+});
+
+describe('sous-catégorie du motif : cohérente avec la catégorie de la File (vue seulement, le routeur n\'en lit rien)', () => {
+  it('une exclusion « spam » est un spam, une autre exclusion une notification ou une liste ; la reprise humaine dit « répondu dans Gmail »', () => {
+    for (const e of EXCLUSIONS) {
+      const sous = sousCategorieDuMotif(`exclusion_${e}`);
+      assert.ok(sous !== null, e);
+      const c = CATEGORIE_EXCLUSION[e];
+      assert.ok(c === 'spam' ? sous === 'spam' : ['notification_automatique', 'liste_diffusion'].includes(sous!), `${e} : ${c} / ${sous}`);
+    }
+    assert.equal(categorieDe(ligne({ motif: 'fil_humain', etatFil: null })), 'pris_equipe');
+    assert.equal(sousCategorieDuMotif('fil_humain'), 'repondu_dans_gmail');
+  });
+
+  it('aucun motif de la table n\'est un motif de flux : la sous-catégorie ne concerne que « Autre » (exclusions, reprise humaine, message illisible)', () => {
+    for (const m of Object.keys(SOUS_CATEGORIE_DU_MOTIF)) {
+      const c = categorieDe(ligne({ motif: m, route: 'exception', routeAujourdhui: 'exception', codeMessage: null, intentionA: null, intentionB: null, etatFil: 'AUTO' }));
+      assert.ok(['spam', 'automatique', 'pris_equipe', 'exception'].includes(c), `${m} : ${c}`);
+    }
   });
 });
 

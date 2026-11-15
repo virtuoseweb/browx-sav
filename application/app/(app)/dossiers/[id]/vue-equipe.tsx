@@ -32,6 +32,8 @@ import { estAdresseBrowX } from '../../../../../jobs/entree.ts';
 import { hacherDemandeur } from '../../../../../store/db.ts';
 import { PREFIXES_EXECUTEUR } from '../../../../../store/tableau.ts';
 import type { EtatMain } from '../../../../../store/reglages.ts';
+import { sujetAffine } from '../../../../lib/vocabulaire-categories.ts';
+import type { SousCategorieLue } from '../../../../lib/vocabulaire-categories.ts';
 import type { DossierResume, ElementChronologie } from '../../../../../store/vue-client.ts';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
 import { prendre, rendre } from './commandes-main.ts';
@@ -49,6 +51,7 @@ export interface DonneesDemande {
   groupe: GroupeDemandes;
   reponseGmailLe: Date | null; // lot E1 : réponse tapée dans Gmail qui compte pour le groupe (lib/demandes-base.ts, faitsDeLaDemande)
   sujet: string | null; // clé de sujet (lib/demandes.ts)
+  sousCategorie?: SousCategorieLue | null; // détail de « Autre » (IA, route d'ombre ou motif) de la dernière décision du routeur ; absent : le sujet seul
   reglages: { arret: boolean; actif: boolean; illisible: boolean };
   jeton: boolean; // un passage peut être lancé tout de suite
   mains: EtatMain[];
@@ -391,13 +394,13 @@ function FaitParLeService({ x }: { x: DonneesDemande }) {
 // `enquete` et `demander` : blocs du lot D1 (enquete-verifiee.tsx), construits par la page ; null : rien de rendu.
 export function VueEquipe({ x, enquete = null, demander = null }: { x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
-  const libelleSujet = sujetAffiche(sujet);
+  const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie);
   const bref = enBref(sujet);
   // Raison du passage de main : la décision ouverte la plus récente.
   const ouverte = [...x.aTraiter].reverse().find((a) => a.marque === null);
   const decision = ouverte === undefined ? undefined : chronologie.find((e) => e.genre === 'decision' && e.id === ouverte.id);
   // Seulement quand la demande attend l'équipe : répondue (dans Gmail ou par le service), la raison du passage de main n'est plus vraie.
-  const raison = groupe === 'aVous' && decision?.genre === 'decision' ? raisonLaissee(decision.motif) : null;
+  const raison = groupe === 'aVous' && decision?.genre === 'decision' ? raisonLaissee(decision.motif, { a: decision.intentionA, b: decision.intentionB, langue: decision.langue }) : null;
   const priseParVous = x.mains.some((m) => m.priseParEquipe);
   const repondueDansGmail = !priseParVous && x.mains.length > 0 && x.mains.every((m) => m.etat === 'HUMAIN');
   // Lot E1 : la réponse tapée dans Gmail, datée ; elle remplace la phrase générale ci-dessous (une seule ligne sur le même fait), et la reprend

@@ -2073,3 +2073,82 @@ describe('lot L7a : ligne manuelle ambiguë, le routeur ne décide pas le fil', 
     assert.equal(bilan.curseur, new Date(client.messages[0]!.date - 1).toISOString());
   });
 });
+
+// Sous-catégorie de « Autre » : le passage prépare les décisions à détailler (fil repris par l'équipe, hors périmètre, autre SAV) avec le texte lu
+// dans CE passage, en mémoire ; main les lance après les envois dus (classerApresEnvois). Vue seulement : jamais en rejeu, en `fil` ni en `campagne`.
+describe('sous-catégorie de « Autre » dans le passage', () => {
+  const horsPerimetre: SortieClassifieur = { ...suivi, intention: 'hors_perimetre', numero: null, passages: ['nous proposons un partenariat'] };
+  const fils = (): Record<string, FilGmail> => ({
+    humain: { id: 'humain', messages: [msg({ id: 'h1', objet: 'Objet humain', texte: 'Premier message de la cliente.' }), msg({ de: BOITE, date: '2026-11-10T08:00:00Z' })] },
+    suivi: { id: 'suivi', messages: [msg({ id: 's1', texte: 'Où en est ma commande 15400 ?' })] },
+    prospect: { id: 'prospect', messages: [msg({ id: 'p1', objet: 'Partenariat', texte: 'Bonjour, nous vous proposons un partenariat.' })] },
+  });
+
+  it('les décisions à détailler (fil repris, hors périmètre) sont transmises avec leur texte ; une demande de suivi ne l\'est pas', async () => {
+    const f = faux(fils());
+    f.sources.classifierA = f.sources.classifierB = async () => ok(horsPerimetre);
+    const recus: { decisionId: number; objet: string; texte: string }[][] = [];
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { sousCategories: async (c) => { recus.push(c); return { sous_categories_ecrites: c.length }; } }));
+    assert.equal(typeof bilan.sousCategories, 'function', 'préparée, pas lancée par executerPassage');
+    assert.equal(recus.length, 0);
+    assert.deepEqual(await bilan.sousCategories!(), { sous_categories_ecrites: 3 });
+    // Un identifiant de décision par candidat : celui que le stockage a rendu à l'enregistrement, jamais un autre.
+    assert.deepEqual(recus[0]!.map((c) => c.decisionId).sort(), [1, 2, 3]);
+    assert.ok(f.enregistres.some((e) => e.d.sortie.motif === 'fil_humain'));
+    const prospect = recus[0]!.find((c) => c.objet === 'Partenariat')!;
+    assert.match(prospect.texte, /partenariat/);
+    const humain = recus[0]!.find((c) => c.objet === 'Objet humain')!;
+    assert.match(humain.texte, /Premier message de la cliente/);
+  });
+
+  it('une décision de suivi de colis (intention de SAV) n\'est jamais transmise', async () => {
+    const f = faux({ suivi: fils().suivi! });
+    const recus: unknown[][] = [];
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { sousCategories: async (c) => { recus.push(c); return {}; } }));
+    assert.equal(bilan.sousCategories, undefined, 'aucun candidat : rien à lancer');
+    assert.equal(recus.length, 0);
+  });
+
+  it('sans le rappel, ou en rejeu, en `fil`, en `campagne` : rien n\'est préparé', async () => {
+    const appelle = async () => ({});
+    const sans = faux(fils());
+    sans.sources.classifierA = sans.sources.classifierB = async () => ok(horsPerimetre);
+    assert.equal((await executerPassage(sans.sources, sans.stockage, parametres(sans))).sousCategories, undefined);
+    const rejeu = faux(fils());
+    rejeu.sources.classifierA = rejeu.sources.classifierB = async () => ok(horsPerimetre);
+    assert.equal((await executerPassage(rejeu.sources, rejeu.stockage, parametres(rejeu, { rejeu: 3, sousCategories: appelle }))).sousCategories, undefined);
+    const un = faux(fils());
+    un.sources.classifierA = un.sources.classifierB = async () => ok(horsPerimetre);
+    assert.equal((await executerPassage(un.sources, un.stockage, parametres(un, { fil: 'prospect', sousCategories: appelle }))).sousCategories, undefined);
+    const camp = faux(fils());
+    camp.sources.classifierA = camp.sources.classifierB = async () => ok(horsPerimetre);
+    assert.equal((await executerPassage(camp.sources, camp.stockage, parametres(camp, { fils: ['prospect'], sousCategories: appelle }))).sousCategories, undefined);
+  });
+
+  it('classerApresEnvois : lance une fois, cumule les comptes ; un échec est compté sans faire échouer le passage', async () => {
+    const bilan: any = { reussi: true, curseur: 'x', comptes: { a: 1 }, sousCategories: async () => ({ sous_categories_ecrites: 2 }) };
+    await passageModule.classerApresEnvois(bilan, () => {});
+    assert.deepEqual(bilan.comptes, { a: 1, sous_categories_ecrites: 2 });
+    assert.equal(bilan.sousCategories, undefined);
+    await passageModule.classerApresEnvois(bilan, () => {});
+    assert.deepEqual(bilan.comptes, { a: 1, sous_categories_ecrites: 2 });
+    const b2: any = { reussi: true, curseur: 'x', comptes: {}, sousCategories: async () => { throw new Error('x'); } };
+    const journal: string[] = [];
+    await passageModule.classerApresEnvois(b2, (l) => journal.push(l));
+    assert.deepEqual(b2.comptes, { sous_categorie_en_echec: 1 });
+    assert.equal(b2.reussi, true);
+    assert.ok(journal.every((l) => !/Error: x|@/.test(l)));
+  });
+
+  it('main : lancé après l\'enquête et avant la clôture, sur le dépôt réel, jamais en rejeu', () => {
+    const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+    const main = source.slice(source.indexOf('async function main('), source.indexOf('if (import.meta.main)'));
+    assert.match(main, /sousCategories: rejeu === null \? \(c\) => executerSousCategories\(depotSousCategoriesReel\(base\.db\), claudeEnquete, c\) : undefined,/);
+    const ordre = ['await executerPassage(', 'await enqueterApresEnvois(bilan);', 'await classerApresEnvois(bilan);', 'clotureDuPassage(bilan'].map((x) => main.indexOf(x));
+    assert.ok(ordre.every((i) => i > 0), String(ordre));
+    assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
+    assert.equal(main.match(/classerApresEnvois\(/g)?.length, 1);
+    const corps = source.slice(source.indexOf('export async function executerPassage('), source.indexOf('// Lot IA-2 puis IA-5 : enquête des dossiers en exception'));
+    assert.ok(!/p\.sousCategories\(|await classer\(/.test(corps), 'executerPassage prépare, ne lance pas');
+  });
+});

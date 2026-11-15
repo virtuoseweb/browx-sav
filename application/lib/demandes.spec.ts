@@ -76,7 +76,10 @@ describe('sujet d\'une demande : une seule règle (U4 et U5, contre-revue)', () 
   });
   it('raison du passage de main : le mot du motif, rien pour un motif générique ou inconnu', () => {
     assert.equal(raisonLaissee('texte_a_lire_pieces'), 'Je vous la laisse : photos à regarder.');
-    assert.equal(raisonLaissee('divergence_ab'), 'Je vous la laisse : message pas compris, à lire.');
+    // « Message pas compris » seulement quand c'est vrai : deux lectures qui hésitent entre deux sujets ne sont pas un message incompris.
+    assert.equal(raisonLaissee('divergence_ab'), 'Je vous la laisse : deux lectures possibles de ce message.');
+    assert.equal(raisonLaissee('divergence_livre_non_recu', { a: 'livre_non_recu', b: 'suivi_colis' }), 'Je vous la laisse : deux lectures possibles : livré non reçu ou suivi de colis.');
+    assert.equal(raisonLaissee('classification_absente'), 'Je vous la laisse : message pas compris, à lire.');
     assert.equal(raisonLaissee('intention_facture_sans_flux'), null);
     assert.equal(raisonLaissee('motif_de_demain'), null);
   });

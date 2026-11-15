@@ -1,0 +1,112 @@
+// Mots d'équipe du lot « étiquettes exactes et catégories détaillées » : ce que dit l'écran à la place de « message pas compris » quand c'est faux, et le
+// détail de « Autre » (sous-catégorie, core/sous-categorie-codes.ts). Fichier à part de lib/vocabulaire-equipe.ts, qui reste la table des motifs
+// de départ (motifEquipe) : raisonExacte la complète avec ce que la décision sait de plus (lectures A et B, langue) et se replie sur elle.
+// Phrases courtes, sans détail technique, jamais un code. Une clé absente de ces tables n'est jamais devinée : repli, ou null.
+import { FAMILLE_INTENTION } from '../../store/categories.ts';
+import { SOUS_CATEGORIES_IA, SOUS_CATEGORIES_MOTIF } from '../../core/sous-categorie-codes.ts';
+import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
+import { PHRASES, SUJETS, SUJET_QUESTION_AVANT_ACHAT, motifEquipe } from './vocabulaire-equipe.ts';
+
+// Détail de « Autre » : un mot par sous-catégorie (liste fermée, couverte par vocabulaire-categories.spec.ts).
+export const SOUS_CATEGORIE_EQUIPE: Record<string, string> = {
+  notification_automatique: 'Notification automatique',
+  liste_diffusion: 'Liste de diffusion',
+  message_court: 'Message trop court',
+  texte_illisible: 'Texte illisible',
+  piece_jointe_seule: 'Pièce jointe seule',
+  repondu_dans_gmail: 'Répondu dans Gmail avant ma lecture',
+  spam: 'Message indésirable',
+  demarchage_commercial: 'Démarchage commercial',
+  partenariat_influence: 'Partenariat',
+  candidature: 'Candidature',
+  remerciement: 'Remerciement',
+  question_produit: 'Conseil d’utilisation',
+  revendeur_pro: 'Revendeur ou professionnel',
+  fournisseur_ou_prestataire: 'Fournisseur ou prestataire',
+  autre: 'Autre',
+};
+export const CODES_SOUS_CATEGORIE: readonly string[] = [...SOUS_CATEGORIES_MOTIF, ...SOUS_CATEGORIES_IA];
+
+const AUTRE = SUJETS.autre_sav;
+
+export type { SousCategorieLue };
+// Ce que sait la ligne d'une demande : lectures A et B des deux classifieurs, langue lue. Tout peut manquer (fil repris, exception sans lecture).
+export interface LectureDuMessage { a?: string | null; b?: string | null; langue?: string | null } // langue : lue mais jamais affichée (voir FIXES)
+
+// Mot d'une sous-catégorie ou de l'intention de la route d'ombre ; null quand il n'apprend rien (absente, inconnue, ou « Autre » lui-même).
+export function libelleSousCategorie(s: SousCategorieLue | null | undefined): string | null {
+  if (s === null || s === undefined) return null;
+  if (s.intention !== null) {
+    const mot = Object.hasOwn(SUJETS, s.intention) ? SUJETS[s.intention as keyof typeof SUJETS] : null;
+    if (mot !== null && mot !== AUTRE) return mot;
+    return Object.hasOwn(FAMILLE_INTENTION, s.intention) && FAMILLE_INTENTION[s.intention as keyof typeof FAMILLE_INTENTION] === 'prospect' ? SUJET_QUESTION_AVANT_ACHAT : null;
+  }
+  if (s.sousCategorie !== null && Object.hasOwn(SOUS_CATEGORIE_EQUIPE, s.sousCategorie) && s.sousCategorie !== 'autre') return SOUS_CATEGORIE_EQUIPE[s.sousCategorie]!;
+  return null;
+}
+
+// Sujet affiché : le sujet du dossier, sauf quand il dit « Autre » ou « Question avant achat » (les deux mots qui cachent le plus) et que le détail
+// existe. Un sujet précis (suivi de colis, facture…) n'est jamais remplacé.
+export function sujetAffine(sujet: string, s: SousCategorieLue | null | undefined): string {
+  if (sujet !== AUTRE && sujet !== SUJET_QUESTION_AVANT_ACHAT) return sujet;
+  return libelleSousCategorie(s) ?? sujet;
+}
+
+// --- Raison du passage de main ---
+
+const minuscule = (t: string): string => t.charAt(0).toLocaleLowerCase('fr-FR') + t.slice(1);
+
+// Nom d'une lecture dans une phrase (« livré non reçu ») ; null quand elle ne désigne aucun sujet (absente, hors liste, « Autre »).
+function nomLecture(i: string | null | undefined): string | null {
+  if (i === null || i === undefined || !Object.hasOwn(SUJETS, i)) return null;
+  if (FAMILLE_INTENTION[i as keyof typeof FAMILLE_INTENTION] === 'prospect') return minuscule(SUJET_QUESTION_AVANT_ACHAT);
+  const mot = SUJETS[i as keyof typeof SUJETS];
+  return mot === AUTRE ? 'autre demande' : minuscule(mot);
+}
+
+export const DEUX_LECTURES = 'Deux lectures possibles de ce message';
+// Deux lectures qui hésitaient entre deux sujets : on les nomme (« Deux lectures possibles : livré non reçu ou suivi de colis »). Une lecture
+// absente, ou les deux identiques : la phrase sans noms, jamais des noms devinés.
+export function deuxLectures(l: LectureDuMessage): string {
+  const a = nomLecture(l.a);
+  const b = nomLecture(l.b);
+  return a !== null && b !== null && a !== b ? `Deux lectures possibles : ${a} ou ${b}` : DEUX_LECTURES;
+}
+
+export const NON_LATIN = 'Écrit dans un alphabet que je ne lis pas';
+export const LANGUE_INCERTAINE = 'Langue du message incertaine';
+export const MANQUE_INCERTAIN = 'Je ne sais pas ce qu’il manque pour répondre';
+
+// Motifs dont le mot ne dépend que du motif : ce qui manque, l'état du message, la reprise dans Gmail.
+const FIXES: Record<string, string> = {
+  precision_divergente: MANQUE_INCERTAIN,
+  // Motifs T9 où aucune question n'est envoyée : l'équipe ne doit pas attendre une réponse de la cliente.
+  seconde_t9_interdite: 'Une question a déjà été posée à la cliente',
+  t9_pas_premier_envoi: 'Une réponse est déjà partie à la cliente',
+  t9_reprise_impossible: 'Une question ne suffirait pas à répondre',
+  // La langue du détecteur n'est pas stockée (decisions.langue = A ou B, justement ceux qui la contredisent) : jamais une langue nommée.
+  langue_non_concordante: LANGUE_INCERTAINE,
+  langue_non_confirmee: LANGUE_INCERTAINE,
+  manques_differents: 'Les deux lectures ne voient pas le même manque',
+  manques_differents_livre_non_recu: 'Livré non reçu : les deux lectures ne voient pas le même manque',
+  veto_t9_livre_non_recu: 'Livré non reçu : il manque plus que le numéro de commande',
+  divergence_numero_ab: 'Les deux lectures ne donnent pas le même numéro de commande',
+  ecriture_non_latine: NON_LATIN,
+  fil_humain: 'Répondu dans Gmail avant ma lecture',
+  moins_de_3_mots: 'Message trop court pour être lu',
+  texte_masque: 'Texte caché dans le message',
+  piece_jointe_inattendue: 'Pièce jointe seule',
+};
+const DIVERGENCES = ['divergence_ab', 'divergence_livre_non_recu', 'divergence_non_joignable'] as const;
+
+// Mot d'équipe exact d'un motif : celui de motifEquipe, sauf là où la décision en dit plus ou là où « message pas compris » serait faux. « Message
+// pas compris, à lire » reste pour classification_absente et preuve_invalide (motifEquipe), les seuls cas où le message n'a pas été lu.
+// null pour un code inconnu (jamais deviné), PHRASES.motifALire pour un motif réservé : mêmes sorties que motifEquipe.
+export function raisonExacte(motif: string, l: LectureDuMessage = {}): string | null {
+  if ((DIVERGENCES as readonly string[]).includes(motif)) return deuxLectures(l);
+  if (Object.hasOwn(FIXES, motif)) return FIXES[motif]!;
+  return motifEquipe(motif);
+}
+
+// Le mot générique « Demande à lire » n'apprend rien de plus que la ligne elle-même : les écrans le taisent.
+export const estRaisonGenerique = (r: string | null): boolean => r === null || r === PHRASES.motifALire;

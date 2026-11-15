@@ -49,11 +49,15 @@ import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, commandeParNom, commandesDuClient, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
 import type { CommandeShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
+import { executerSousCategories } from '../core/sous-categorie.ts';
+import type { CandidatSousCategorie } from '../core/sous-categorie.ts';
+import { estIntentionADetailler } from '../core/sous-categorie-codes.ts';
 import type { ClientEnquete, MessageClient, OptionsEnquete, OutilsEnquete } from '../core/enquete.ts';
 import { nomsDesFormules } from '../core/anonymize.ts';
 import { executerPropositions } from '../core/proposition.ts';
 import type { OptionsProposition } from '../core/proposition.ts';
 import { depotEnqueteReel, rattacherMailFuturlog } from '../store/enquetes.ts';
+import { depotSousCategoriesReel } from '../store/sous-categories.ts';
 import { ajouterComptesAuPassage, depotPropositionReel } from '../store/propositions.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
@@ -386,6 +390,11 @@ export interface ParametresPassage {
   // Lot IA-5 : `noms` = prénom et nom réels connus pour un fil lu dans ce passage (nom d'affichage, prénoms Shopify, formules du texte), en
   // mémoire seulement, pour le filtre du proposeur (core/proposition.ts) ; jamais stockés ni envoyés au modèle.
   enquetes?: (outils: OutilsDuPassage) => Promise<Record<string, number>>;
+  // Sous-catégorie de « Autre » (vue seulement, core/sous-categorie.ts) : les décisions du passage sans intention de SAV (fil repris par l'équipe,
+  // hors périmètre, autre SAV) avec le texte lu dans ce passage, en mémoire seulement. Comme `enquetes` : préparée par executerPassage, lancée par
+  // main APRÈS les envois dus (BilanExecution.sousCategories), jamais en rejeu ni en mode `fil` ou `campagne` ; ses comptes rejoignent ceux du
+  // passage et son échec ne le fait jamais échouer.
+  sousCategories?: (candidats: CandidatSousCategorie[]) => Promise<Record<string, number>>;
 }
 export type OutilsDuPassage = Omit<OutilsEnquete, 'client'> & { noms: (filId: string) => string[] };
 
@@ -395,6 +404,7 @@ export interface BilanExecution {
   comptes: Record<string, number>;
   issues?: Map<string, string>; // mode `campagne` seulement : issue de chaque cible (compte d'un fil ignoré, `decide_<route>` ; aucune sur un échec de lecture passager)
   enquete?: () => Promise<Record<string, number>>; // lot IA-2 : enquête préparée, lancée par enqueterApresEnvois après les envois
+  sousCategories?: () => Promise<Record<string, number>>; // sous-catégories de « Autre » préparées, lancées par classerApresEnvois
 }
 
 type Prepare =
@@ -596,6 +606,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
 
   let arrete = false; // après un arrêt, les autres fils en cours ne lancent plus aucune lecture
   const auteurs = new Map<string, ReturnType<typeof auteurDuDernierMessage>>(); // lot E1 : par fil lu
+  const candidatsSousCategories: CandidatSousCategorie[] = []; // décisions du passage à détailler, remplies par decider
   const clientsConnus = new Map<string, boolean | null>(); // lot L16 : par fil, lu par decider (absent : décision sans lecture, null)
   async function preparer(id: string, rang: number): Promise<Prepare> {
     if (arrete) return { type: 'ignore', compte: 'non_lu_apres_arret' };
@@ -777,6 +788,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (entree !== null && sortie.route === 'exception') for (const code of sousRaisons(entree, sortie)) compter(`sousraison_${sortie.motif}_${code}`);
     compter(`route_${sortie.route}`);
     compter(`aujourdhui_${sortie.routeAujourdhui}`);
+    // Sous-catégorie de « Autre » : fil repris par l'équipe (aucun classifieur n'a tourné), hors périmètre ou autre SAV ; le texte reste en mémoire.
+    if (f !== null && rejeu === null && cibles === null && p.sousCategories && !sortie.motif.startsWith('exclusion_')
+      && (sortie.motif === 'fil_humain' || estIntentionADetailler(A?.intention ?? B?.intention ?? null))) {
+      candidatsSousCategories.push({ decisionId, objet: f.objet, texte: texteUnite(f) });
+    }
     if (tokens) {
       compter('tokens_entree', tokens.entree);
       compter('tokens_sortie', tokens.sortie);
@@ -911,6 +927,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const curseur = new Date(Math.min(normal, plusAncienManuel - 1)).toISOString();
   const bilan: BilanExecution = campagne ? { reussi, curseur, comptes, issues } : { reussi, curseur, comptes };
   if (enquete) bilan.enquete = enquete;
+  if (p.sousCategories && candidatsSousCategories.length > 0) {
+    const classer = p.sousCategories;
+    bilan.sousCategories = () => classer(candidatsSousCategories);
+  }
   return bilan;
 }
 
@@ -977,6 +997,21 @@ export async function enqueterApresEnvois(bilan: BilanExecution, journal: (l: st
     } catch (e) {
       bilan.comptes.enquete_en_echec = (bilan.comptes.enquete_en_echec ?? 0) + 1;
       journal(`enquêtes en échec (${cleErreurLecture(e)})`);
+    }
+  }
+}
+
+// Sous-catégories de « Autre », lancées par main après l'enquête, sous le même verrou : bornées (plafond d'appels et budget de temps, core/sous-categorie.ts),
+// leurs comptes rejoignent le bilan ; l'échec est compté, jamais levé.
+export async function classerApresEnvois(bilan: BilanExecution, journal: (l: string) => void = console.log): Promise<void> {
+  const classer = bilan.sousCategories;
+  delete bilan.sousCategories;
+  if (classer) {
+    try {
+      for (const [cle, n] of Object.entries(await classer())) bilan.comptes[cle] = (bilan.comptes[cle] ?? 0) + n;
+    } catch (e) {
+      bilan.comptes.sous_categorie_en_echec = (bilan.comptes.sous_categorie_en_echec ?? 0) + 1;
+      journal(`sous-catégories en échec (${cleErreurLecture(e)})`);
     }
   }
 }
@@ -1369,6 +1404,7 @@ async function main(argv: string[]): Promise<number> {
         apresVerrou = () => proposerApresVerrou(base.db, passageId, suite);
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
+          sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
           fils: ciblesCampagne, enquetes,
         });
         // Campagne : l'issue de chaque cible lue, écrite avant la clôture (la campagne se clôt quand plus aucune cible n'attend).
@@ -1377,6 +1413,7 @@ async function main(argv: string[]): Promise<number> {
         if (ecriture !== null && plan.dusApres) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
         // Lot IA-2 (S7) : l'enquête préparée, APRÈS ces envois (et les manuels du début) : un appel lent à Claude ne retarde aucun envoi.
         await enqueterApresEnvois(bilan);
+        await classerApresEnvois(bilan);
         bilan.comptes = { ...bilan.comptes, ...ecriture?.comptes };
         comptes = bilan.comptes;
         const cloture = clotureDuPassage(bilan, rejeu, !plan.curseur);
