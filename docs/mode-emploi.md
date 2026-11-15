@@ -188,7 +188,7 @@ La page liste les clientes de la boutique, lues dans Shopify.
 - Six onglets, avec leur nombre : Toutes, Fidèles, Grands comptes, À relancer, Nouvelles, Pros.
 - Si l’onglet Pros affiche 0, dites à Simon quelle étiquette vous utilisez dans Shopify.
 - Le filtre « Dernière commande » restreint la liste. Cliquez un titre de colonne pour trier.
-- La liste montre 20 clientes par page : « Page suivante ».
+- La liste montre 25 clientes par page ; vous pouvez choisir 50 ou 100. « Page X sur Y » dit où vous êtes ; « Première », « Précédente », « Suivante » et « Dernière » font changer de page.
 - « Préparer un e-mail » mène à E-mails clientes avec le groupe de l’onglet ouvert.
   Le filtre « Dernière commande » n’est pas repris : l’e-mail vise tout l’onglet.
 

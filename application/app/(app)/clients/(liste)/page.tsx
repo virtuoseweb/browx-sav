@@ -133,7 +133,7 @@ async function Carnet({ etat }: { etat: EtatListe }) {
                 <td className="carnet-nom"><Link href={hrefClientShopify(c.id)} className="fort">{c.nom ?? FICHE_CLIENTE.sansNom}</Link></td>
                 <td className={`nombre${etat.tri === 'commandes' ? ' tri-actif' : ''}`} data-valeur="commandes">{c.commandes === null ? <Vide>inconnu</Vide> : <>{c.commandes}<span className="carnet-unite"> commande{c.commandes > 1 ? 's' : ''}</span></>}</td>
                 <td className={`nombre${etat.tri === 'depense' ? ' tri-actif' : ''}`} data-valeur="depense">{c.depense === null ? <Vide>inconnu</Vide> : <>{formaterMontant(c.depense.montant, c.depense.devise)}<span className="carnet-unite"> TTC</span></>}</td>
-                <td className="nombre" data-valeur="panier">{c.panier === null || c.depense === null ? <Vide>inconnu</Vide> : <><span className="carnet-prefixe">panier moyen </span>{formaterCentimes(c.panier, c.depense.devise)}</>}</td>
+                <td className="nombre" data-valeur="panier">{c.panier === null || c.depense === null ? <Vide>inconnu</Vide> : <><span className="carnet-prefixe">panier moyen </span>{formaterCentimes(c.panier, c.depense.devise)}<span className="carnet-unite"> TTC</span></>}</td>
                 <td className={`nombre${etat.tri === 'derniere' ? ' tri-actif' : ''}`}>{c.derniereCommande === null ? <Vide>aucune</Vide> : <><span className="carnet-prefixe">dernière le </span>{dateCourte(new Date(c.derniereCommande.creeeLe), maintenant)}</>}</td>
               </tr>
             ))}

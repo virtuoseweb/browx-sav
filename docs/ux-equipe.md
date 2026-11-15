@@ -260,7 +260,7 @@ Au téléphone : en-tête, « En bref », conversation, Répondre, puis « Ce qu
   (`nouveaux`), Pros (`pros`, étiquette `pro` à confirmer, question 2 du §7).
 - Filtre « Dernière commande » sur `PERIODES_DERNIERE` [existe].
 - Lignes : nom, nombre de commandes, montant total, dernière commande. Aucune empreinte.
-- Au téléphone : cartes, pagination de 20 au plus. L'audit mesure 8 329 px de page aujourd'hui.
+- Au téléphone : cartes, 25 par page par défaut (50 ou 100 au choix), boutons de 44 px.
 
 **Actions.** Ouvrir la fiche. Sur un groupe : « Préparer un e-mail à ce groupe » vers `/emails?groupe=…`.
 
