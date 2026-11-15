@@ -16,26 +16,12 @@
 import { INTENTIONS } from '../core/route/types.ts';
 import type { Exclusion, Intention } from '../core/route/types.ts';
 import { FLUX, fluxDeDecision } from './db.ts';
+import { FAMILLE_INTENTION } from './familles-intention.ts';
+import type { FamilleIntention } from './familles-intention.ts';
 
-export type FamilleIntention = 'sav' | 'prospect' | 'sans_demande';
-
-// Chaque intention du routage a exactement une famille (Record : une intention ajoutée à INTENTIONS sans famille ne compile pas, et le test le
-// revérifie à l'exécution).
-export const FAMILLE_INTENTION: Record<Intention, FamilleIntention> = {
-  suivi_colis: 'sav',
-  livre_non_recu: 'sav',
-  retractation: 'sav',
-  erreur_preparation: 'sav',
-  produit_defectueux: 'sav',
-  annulation: 'sav',
-  modification: 'sav',
-  facture: 'sav',
-  point_relais: 'sav',
-  autre_sav: 'sav',
-  hors_perimetre: 'prospect', // prospect ou démarchage (partenariat, vente de service)
-  sans_demande: 'sans_demande',
-  suivi_retour: 'sav',
-};
+// Familles d'intention : module pur store/familles-intention.ts (importable côté client, sans le pilote Postgres de store/db.ts).
+export { FAMILLE_INTENTION } from './familles-intention.ts';
+export type { FamilleIntention } from './familles-intention.ts';
 
 // Chaque exclusion du routeur (motif `exclusion_<x>`, core/route.ts §2 étape 1) a exactement une catégorie.
 export const CATEGORIE_EXCLUSION: Record<Exclusion, 'spam' | 'automatique'> = {
@@ -99,3 +85,59 @@ export function categorieDe(l: LigneCategorisable): Categorie {
 
 // Toutes les intentions sont couvertes (sert au test et à la garde de démarrage).
 export const intentionsSansFamille = (): string[] => INTENTIONS.filter((i) => !Object.hasOwn(FAMILLE_INTENTION, i));
+
+// --- Catégorie (sujet) affichée d'un dossier : ce que SAIT le dossier, jamais ce que dit seulement sa dernière décision ---
+// Une décision `fil_humain` (R11 a : l'équipe a répondu dans Gmail) n'a ni intention ni n° : elle ne doit pas effacer ce qu'une décision antérieure
+// du même dossier savait. Ordre (vue seulement, le routeur ne lit rien de ceci) :
+//   (a) la dernière intention PRÉCISE (A, à défaut B) d'une décision du dossier : hors autre_sav, sans_demande, hors_perimetre ;
+//   (b) la catégorie du formulaire (decisions.categorie_formulaire, libellé canonique de core/route.ts categorieCanonique), dernière valeur non nulle,
+//       AVANT toute lecture hors périmètre : un formulaire « Envío / Seguimiento » mal lu en prospect reste un suivi de colis ;
+//   (a') la dernière lecture de famille prospect (hors_perimetre : « Question avant achat ») ;
+//   (c) la dernière lecture, vague (autre_sav, sans_demande) ; le reste (ligne de sous_categories, motif) se lit dans store/sous-categories-lues.ts.
+// La même règle est rendue en SQL par lib/demandes-base.ts (sujetEnBase) ; lib/demandes-base.spec.ts les compare sur une base jetable.
+export const INTENTIONS_PRECISES: readonly Intention[] = INTENTIONS.filter((i) => FAMILLE_INTENTION[i] === 'sav' && i !== 'autre_sav');
+export const estIntentionPrecise = (i: string | null): i is Intention => i !== null && (INTENTIONS_PRECISES as readonly string[]).includes(i);
+
+// Catégorie du formulaire de contact (jeu fermé du routeur) ramenée à l'intention de vue la plus proche, sans IA. « Autre demande » n'apprend rien :
+// absente de la table. Retour / Remboursement : la rétractation (flux 2, avec retour des produits) ; partenariat et question produit : la famille
+// prospect, que l'écran dit « Question avant achat ».
+export const INTENTION_DU_FORMULAIRE: Readonly<Record<string, Intention>> = {
+  'Livraison / Suivi de colis': 'suivi_colis',
+  'Produit manquant ou erreur de commande': 'erreur_preparation',
+  'Retour / Remboursement': 'retractation',
+  'Partenariat / Collaboration': 'hors_perimetre',
+  'Question sur un produit': 'hors_perimetre',
+};
+export const intentionDuFormulaire = (libelle: string | null): Intention | null =>
+  libelle !== null && Object.hasOwn(INTENTION_DU_FORMULAIRE, libelle) ? INTENTION_DU_FORMULAIRE[libelle]! : null;
+
+export interface DecisionLue {
+  id: number; le: Date; a: string | null; b: string | null; retenu: string | null; extraits: readonly string[]; langue: string | null; formulaire: string | null;
+}
+export interface LectureRetenue {
+  intention: string | null; // (a) à (c) ci-dessus ; null : aucune décision n'a lu la demande
+  numeros: string[]; // numero_retenu puis numeros_extraits de la dernière décision classée qui en porte
+  langue: string | null; // langue de la dernière décision classée qui en porte une
+  formulaire: string | null;
+  source: number | null; // décision d'où lire les n° et la cliente : la dernière décision classée qui porte un n°, sinon la dernière classée ; null si aucune
+}
+const lectureDe = (d: DecisionLue): string | null => d.a ?? d.b;
+const plusRecente = (x: DecisionLue, y: DecisionLue): number => y.le.getTime() - x.le.getTime() || y.id - x.id;
+
+export function lectureRetenue(decisions: readonly DecisionLue[]): LectureRetenue {
+  const recentes = [...decisions].sort(plusRecente);
+  const classees = recentes.filter((d) => lectureDe(d) !== null);
+  const formulaire = recentes.find((d) => d.formulaire !== null)?.formulaire ?? null;
+  const precise = classees.find((d) => estIntentionPrecise(lectureDe(d)));
+  const lue = classees[0];
+  const prospect = lue !== undefined && familleDe(lectureDe(lue)) === 'prospect' ? lectureDe(lue) : null;
+  const intention = (precise === undefined ? null : lectureDe(precise)) ?? intentionDuFormulaire(formulaire) ?? prospect ?? (lue === undefined ? null : lectureDe(lue));
+  const avecNumeros = classees.find((d) => d.retenu !== null || d.extraits.length > 0);
+  return {
+    intention,
+    numeros: avecNumeros === undefined ? [] : [...new Set([...(avecNumeros.retenu === null ? [] : [avecNumeros.retenu]), ...avecNumeros.extraits])],
+    langue: classees.find((d) => d.langue !== null)?.langue ?? null,
+    formulaire,
+    source: avecNumeros?.id ?? lue?.id ?? null,
+  };
+}

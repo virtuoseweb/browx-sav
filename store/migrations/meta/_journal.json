@@ -190,6 +190,13 @@
       "when": 1794800000000,
       "tag": "0026_identite_client",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1794900000000,
+      "tag": "0029_sous_categories_intentions",
+      "breakpoints": true
     }
   ]
 }

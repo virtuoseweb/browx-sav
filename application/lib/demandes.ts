@@ -11,7 +11,8 @@ import type { ExpeditionGardee } from '../../store/schema.ts';
 import type { ElementChronologie } from '../../store/vue-client.ts';
 import { raisonExacte } from './vocabulaire-categories.ts';
 import type { LectureDuMessage } from './vocabulaire-categories.ts';
-import { FAMILLE_INTENTION } from '../../store/categories.ts';
+import { FAMILLE_INTENTION, lectureRetenue } from '../../store/categories.ts';
+import type { DecisionLue } from '../../store/categories.ts';
 import { lireMessageTraitementEquipe } from './filtres.ts';
 import { texteSurPourEquipe } from './mots-equipe.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
@@ -72,6 +73,9 @@ export function cleSujet(flux: string | null, intention: string | null): string 
   if (intention !== null && Object.hasOwn(FAMILLE_INTENTION, intention) && FAMILLE_INTENTION[intention as keyof typeof FAMILLE_INTENTION] === 'prospect') return SUJET_QUESTION;
   return intention !== null && Object.hasOwn(SUJETS, intention) ? intention : null;
 }
+// Clé de sujet d'un dossier d'après toutes ses décisions du routeur (store/categories.ts lectureRetenue : intention précise, prospect, formulaire,
+// lecture vague) : une décision `fil_humain` plus récente n'efface rien. Même résultat que la colonne SQL sujetEnBase (lib/demandes-base.spec.ts).
+export const cleSujetDuDossier = (flux: string | null, decisions: readonly DecisionLue[]): string | null => cleSujet(flux, lectureRetenue(decisions).intention);
 export const sujetAffiche = (cle: string | null): string => (cle === null ? DEMANDE.sujetInconnu : libelleSujet(cle));
 // Clé du filtre d'une clé de sujet : « Autre » réunit les intentions sans sujet propre et l'absence de sujet.
 export const cleFiltre = (cle: string | null): string => (cle === null || INTENTIONS_AUTRE.includes(cle) || !SUJETS_FILTRE.includes(cle) ? SUJET_AUTRE_CLE : cle);

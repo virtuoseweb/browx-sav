@@ -53,8 +53,9 @@ describe('tables fermées', () => {
     assert.equal(sousCategorieDuMotif('motif_invente'), null);
   });
 
-  it('les neuf sous-catégories IA demandées, sans doublon avec celles du motif hors « spam »', () => {
+  it('les neuf sous-catégories IA demandées plus les intentions SAV précises, sans doublon avec celles du motif hors « spam »', () => {
     assert.deepEqual([...SOUS_CATEGORIES_IA], [
+      'suivi_colis', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification', 'facture', 'point_relais', 'suivi_retour',
       'spam', 'demarchage_commercial', 'partenariat_influence', 'candidature', 'remerciement', 'question_produit', 'revendeur_pro', 'fournisseur_ou_prestataire', 'autre',
     ]);
     assert.equal(new Set(SOUS_CATEGORIES).size, SOUS_CATEGORIES.length);
@@ -65,6 +66,26 @@ describe('tables fermées', () => {
     assert.equal(estIntentionADetailler(null), false);
     assert.equal(estIntention('suivi_colis'), true);
     assert.equal(estIntention('inventee'), false);
+  });
+});
+
+describe('intentions SAV précises dans la liste fermée (fil repris par l\'équipe sans intention connue)', () => {
+  const PRECISES = INTENTIONS.filter((i) => !['autre_sav', 'sans_demande', 'hors_perimetre'].includes(i));
+  it('chaque intention SAV précise du routeur est une sous-catégorie, avec une définition dans le prompt ; les trois vagues n\'y sont pas', () => {
+    const prompt = (parametresSousCategorie({ objet: 'o', texte: 't' }) as any).system[0].text as string;
+    for (const i of PRECISES) {
+      assert.ok((SOUS_CATEGORIES_IA as readonly string[]).includes(i), i);
+      assert.match(prompt, new RegExp(`^- ${i} : .{10,}$`, 'm'), i);
+    }
+    for (const i of ['autre_sav', 'sans_demande', 'hors_perimetre']) assert.ok(!(SOUS_CATEGORIES_IA as readonly string[]).includes(i), i);
+  });
+
+  it('la sortie « suivi_colis » est acceptée et écrite comme sous-catégorie ; une intention vague est refusée (hors schéma)', async () => {
+    const f = faux([reponse('suivi_colis'), reponse('autre_sav')]);
+    const ok = await classerSousCategorie(f.client as any, { objet: 'o', texte: 't' });
+    assert.ok(ok.ok && ok.sousCategorie === 'suivi_colis');
+    const ko = await classerSousCategorie(f.client as any, { objet: 'o', texte: 't' });
+    assert.ok(!ko.ok && ko.motif === 'hors_schema');
   });
 });
 

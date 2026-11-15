@@ -10,7 +10,8 @@ import Link from 'next/link';
 import { Suspense, cache } from 'react';
 import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
-import { FAMILLE_INTENTION } from '../../store/categories.ts';
+import { lectureRetenue } from '../../store/categories.ts';
+import type { DecisionLue } from '../../store/categories.ts';
 import { decisions, ecartes, envois } from '../../store/schema.ts';
 import {
   SANS_FILTRE, categorieEnBase, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, reglages,
@@ -24,7 +25,7 @@ import { ExtraitCliente } from './extrait-cliente.tsx';
 import { traiter } from '../app/(app)/exceptions/commandes-exceptions.ts';
 import {
   DEUX_POINTS, autresColis, dateDuJour, depuisQuand, extraitDeLaCliente, nomReel, phraseColis, phraseJournee, phraseRepondueSeule, phraseSansDossier,
-  reponduDansGmail, salutation, sujetDe, ventesAffichees,
+  reponduDansGmail, salutation, ventesAffichees,
 } from '../lib/aujourdhui.ts';
 import type { MessageLu } from '../lib/aujourdhui.ts';
 import { jetonDeclencheur } from '../lib/declencheur.ts';
@@ -37,11 +38,13 @@ import type { NomsClients } from '../lib/noms-clients.ts';
 import { nomLuDuFil } from '../lib/nom-affiche.ts';
 import { estAdresseBrowX } from '../../jobs/entree.ts';
 import { DemanderAgentGrand } from './demander-agent.tsx';
-import { requeteAVousAccueil } from '../lib/demandes-base.ts';
+import { decisionsLuesDesDossiers, requeteAVousAccueil, sujetsDesDossiers } from '../lib/demandes-base.ts';
+import { sujetAffiche } from '../lib/demandes.ts';
 import { agentBoutiqueOuvert } from './agent-boutique.ts';
-import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES } from '../lib/vocabulaire-equipe.ts';
+import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, SUJET_AUTRE } from '../lib/vocabulaire-equipe.ts';
 import { raisonExacte, sujetAffine } from '../lib/vocabulaire-categories.ts';
-import { lireSousCategories, sousCategorieDe } from '../../store/sous-categories-lues.ts';
+import { lireSousCategoriesDeDossiers } from '../../store/sous-categories-lues.ts';
+import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
 
 const JOUR_MS = 86_400_000;
 export const DEMANDES_AFFICHEES = 5;
@@ -117,25 +120,26 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     executeur: sql<boolean>`${decisionDeLExecuteur}`,
   }).from(decisions).where(inArray(decisions.id, demandes.flatMap((d) => (d.derniere === null ? [] : [d.derniere]))));
   const par = new Map(lues.map((l) => [l.id, l]));
-  // Exception de l'exécuteur des envois (envoi:, ticket:, decision:, manuel:) : ni lecture A/B, ni n° de commande, parfois ni empreinte. Le sujet
-  // et la cliente viennent de la dernière décision du routeur du même dossier (hors rejeu) ; aucune : l'exception elle-même.
-  const aRelire = demandes.filter((d) => d.derniere !== null && par.get(d.derniere)?.executeur === true).map((d) => d.dossier);
-  const routeur = aRelire.length === 0 ? [] : await db.selectDistinctOn([decisions.dossierId], {
-    id: decisions.id, dossier: decisions.dossierId, a: decisions.intentionA, b: decisions.intentionB,
-  }).from(decisions)
-    .where(and(conditionsFile({ ...SANS_FILTRE, routeur: true }), inArray(decisions.dossierId, aRelire)))
-    .orderBy(decisions.dossierId, desc(decisions.decideLe), desc(decisions.id));
-  const parDossier = new Map(routeur.map((r) => [r.dossier, r]));
-  // Détail de « Autre » : sous-catégorie de la décision dont vient le sujet (IA ou route d'ombre, sinon celle de son motif).
-  const sousLues = await lireSousCategories(db, [...new Set([...par.keys(), ...routeur.map((r) => r.id)])]).catch(() => new Map());
+  // Lot « catégorie jamais perdue » : la décision montrée peut être une réponse tapée dans Gmail (`fil_humain`), sans lecture ni n° ; ou une exception
+  // de l'exécuteur des envois (envoi:, ticket:, decision:, manuel:), sans lecture ni n°. Le sujet, la cliente et le n° viennent de ce que sait le
+  // DOSSIER (store/categories.ts lectureRetenue : dernière décision classée du routeur, hors rejeu) ; aucune : la décision montrée elle-même.
+  const dossiersIds = [...new Set(demandes.map((d) => d.dossier))];
+  const [lues2, sujets, sousLues] = await Promise.all([
+    decisionsLuesDesDossiers(db, dossiersIds).catch(() => new Map<number, DecisionLue[]>()),
+    sujetsDesDossiers(db, dossiersIds).catch(() => new Map<number, string | null>()),
+    // Détail de « Autre » : ligne de sous_categories de la dernière décision du dossier qui en porte une (IA ou route d'ombre), sinon son motif.
+    lireSousCategoriesDeDossiers(db, dossiersIds).catch(() => new Map<number, SousCategorieLue>()),
+  ]);
   return demandes.flatMap((d) => {
     const l = d.derniere === null ? undefined : par.get(d.derniere);
     if (l === undefined) return [];
-    const source = (l.executeur ? parDossier.get(d.dossier) : undefined) ?? { id: l.id, a: l.a, b: l.b };
-    const raison = raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue });
+    const retenue = lectureRetenue(lues2.get(d.dossier) ?? []);
+    const source = retenue.source ?? l.id;
+    const cle = sujets.get(d.dossier) ?? null;
+    const raison = raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue ?? retenue.langue });
     return [{
-      depuis: d.depuis, decision: l.id, source: source.id, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
-      sujet: sujetAffine(sujetDe(source.a, source.b, FAMILLE_INTENTION), sousCategorieDe(l.executeur ? '' : l.motif, sousLues.get(source.id))),
+      depuis: d.depuis, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
+      sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier)),
       // La raison générique (« Demande à lire ») n'apprend rien de plus que la ligne elle-même : tue.
       // Sans exception en attente (prise, envoi incertain), le motif de la dernière décision n'est pas une raison d'attendre.
       raison: d.nombre === 0 || raison === null || raison === PHRASES.motifALire ? null : raison,

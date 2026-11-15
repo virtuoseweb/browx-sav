@@ -6,6 +6,9 @@ import { FICHE_CLIENTE, SUJET_AUTRE, sansAnnulees } from './vocabulaire-equipe.t
 import { CATEGORIE_FORMULAIRE_EQUIPE } from './vocabulaire-identite.ts';
 import { LISTES } from './vocabulaire-listes.ts';
 import { cleSujet, sujetAffiche } from './demandes.ts';
+import { libelleSousCategorie, sujetAffine } from './vocabulaire-categories.ts';
+import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
+import { lectureRetenue } from '../../store/categories.ts';
 
 const JOUR_MS = 86_400_000;
 const MOIS_JOURS = 30.44;
@@ -174,17 +177,23 @@ export function phraseDemandes(total: number, enCours: number, commandes: number
 // rien de connu : « Demande ».
 // `categorie` : catégorie du formulaire de contact (libellé canonique gardé au passage, lot « identité de la cliente »), en mots d'équipe ; elle ne
 // sert que quand ni le flux ni l'intention ne disent mieux (sujet inconnu ou « Autre »). Hors liste : ignorée.
-export function sujetDemandeEquipe(flux: string | null, intention: string | null, categorie: string | null = null): string {
+// `sous` : la ligne de sous_categories de la demande (IA ou route d'ombre, store/sous-categories-lues.ts), source (c) du lot « catégorie jamais perdue » :
+// la même règle que Demandes (vocabulaire-categories.ts sujetAffine : remplace « Autre », « Question avant achat » et « Demande », jamais un sujet précis).
+export function sujetDemandeEquipe(flux: string | null, intention: string | null, categorie: string | null = null, sous: SousCategorieLue | null = null): string {
   const cle = cleSujet(flux, intention);
   const mot = categorie !== null && Object.hasOwn(CATEGORIE_FORMULAIRE_EQUIPE, categorie) ? CATEGORIE_FORMULAIRE_EQUIPE[categorie]! : null;
-  return mot !== null && (cle === null || sujetAffiche(cle) === SUJET_AUTRE) ? mot : sujetAffiche(cle);
+  const sansSujet = cle === null || sujetAffiche(cle) === SUJET_AUTRE;
+  // « Autre demande » (formulaire) n'apprend rien : un détail de la ligne de sous_categories qui dit mieux (« Remerciement ») passe devant, pas l'état « Répondu dans Gmail ».
+  const detail = sansSujet && categorie === 'Autre demande' && sous?.sousCategorie !== 'repondu_dans_gmail' ? libelleSousCategorie(sous) : null;
+  if (detail !== null) return detail;
+  return sujetAffine(mot !== null && sansSujet ? mot : sujetAffiche(cle), sous);
 }
 
-// Intention retenue d'une demande : celle de sa décision du routeur la plus récente, A sinon B (les décisions de l'exécuteur des envois, sans
-// lecture, sont écartées à la lecture : lib/intentions-dossiers.ts) ; la plus récente sans intention : null (rien de deviné).
+// Intention retenue d'une demande : la dernière intention précise d'une de ses décisions du routeur, sinon la dernière lecture de famille prospect,
+// sinon la dernière lecture (A sinon B) ; une décision plus récente sans lecture (réponse tapée dans Gmail, `fil_humain`) n'efface rien (store/categories.ts,
+// lectureRetenue). Les décisions de l'exécuteur des envois, sans lecture, sont écartées à la lecture : lib/intentions-dossiers.ts. Aucune lecture : null.
 export function intentionDeDossier(decisions: readonly { a: string | null; b: string | null; le: Date }[]): string | null {
-  const recente = decisions.reduce<(typeof decisions)[number] | null>((m, d) => (m === null || d.le.getTime() > m.le.getTime() ? d : m), null);
-  return recente === null ? null : recente.a ?? recente.b;
+  return lectureRetenue(decisions.map((d, i) => ({ id: i, le: d.le, a: d.a, b: d.b, retenu: null, extraits: [], langue: null, formulaire: null }))).intention;
 }
 
 // --- Page par empreinte : ce que la recherche Shopify permet d'affirmer ---

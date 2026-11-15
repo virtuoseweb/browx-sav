@@ -10,9 +10,12 @@ import { MOTIFS_DU_GRAPHE, SORTIES } from '../core/route/graphe.ts';
 import { INTENTIONS } from '../core/route/types.ts';
 import { SOUS_CATEGORIE_DU_MOTIF, sousCategorieDuMotif } from '../core/sous-categorie-codes.ts';
 import {
-  CATEGORIES, CATEGORIE_EXCLUSION, EXCLUSIONS, FAMILLE_INTENTION, MOTIFS_EQUIPE, categorieDe, familleRetenue, intentionsSansFamille,
+  CATEGORIES, CATEGORIE_EXCLUSION, EXCLUSIONS, FAMILLE_INTENTION, INTENTIONS_PRECISES, INTENTION_DU_FORMULAIRE, MOTIFS_EQUIPE, categorieDe, familleRetenue,
+  intentionDuFormulaire, intentionsSansFamille, lectureRetenue,
 } from './categories.ts';
-import type { LigneCategorisable } from './categories.ts';
+import type { DecisionLue, LigneCategorisable } from './categories.ts';
+import { categorieCanonique } from '../core/route.ts';
+import { INTENTIONS_SAV_IA } from '../core/sous-categorie-codes.ts';
 import { FLUX, ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import { CLIENTS, SANS_FILTRE, requeteCompteEcartes, requeteComptesCategories, requeteEcartes, requeteFile } from './tableau.ts';
@@ -204,5 +207,56 @@ describe('catégorie SQL = catégorie JS, filtres et compteurs (Postgres réel j
     assert.equal((await requeteCompteEcartes(base.db, null))[0]!.n, 3);
     assert.deepEqual((await requeteEcartes(base.db, null, 2, 50)).map((e) => e.id), [1], 'page suivante par id');
     assert.equal((await toutes(SANS_FILTRE)).length, attendus.length);
+  });
+});
+
+// --- Catégorie affichée d'un dossier (lot « catégorie jamais perdue ») : sans base ---
+const J = 86_400_000;
+const dec = (jours: number, o: Partial<DecisionLue> = {}): DecisionLue => ({
+  id: 100 - jours, le: new Date(Date.UTC(2026, 10, 14) - jours * J), a: null, b: null, retenu: null, extraits: [], langue: null, formulaire: null, ...o,
+});
+const FIL_HUMAIN = (jours: number, o: Partial<DecisionLue> = {}): DecisionLue => dec(jours, o); // décision `fil_humain` : ni intention, ni n°, ni langue
+
+describe('lectureRetenue : une décision fil_humain n\'efface rien', () => {
+  it('intention précise antérieure + fil_humain plus récent : l\'intention, le n°, la langue et la décision source restent', () => {
+    const r = lectureRetenue([dec(3, { a: 'suivi_colis', b: 'suivi_colis', retenu: '#15300', extraits: ['#15300', '#15301'], langue: 'es' }), FIL_HUMAIN(1)]);
+    assert.deepEqual(r, { intention: 'suivi_colis', numeros: ['#15300', '#15301'], langue: 'es', formulaire: null, source: 97 });
+  });
+
+  it('la dernière précise l\'emporte ; A d\'abord, B à défaut ; une lecture vague plus récente ne l\'écrase pas', () => {
+    assert.equal(lectureRetenue([dec(5, { a: 'facture' }), dec(2, { a: null, b: 'retractation' }), dec(1, { a: 'autre_sav', b: 'sans_demande' })]).intention, 'retractation');
+    assert.equal(lectureRetenue([dec(5, { a: 'facture' }), dec(1, { a: 'autre_sav' })]).intention, 'facture');
+  });
+
+  it('hors_perimetre, autre_sav et sans_demande ne sont pas précises ; la liste fermée de l\'IA égale les précises', () => {
+    assert.deepEqual([...INTENTIONS_PRECISES].sort(), INTENTIONS.filter((i) => !['hors_perimetre', 'autre_sav', 'sans_demande'].includes(i)).sort());
+    assert.deepEqual([...INTENTIONS_SAV_IA].sort(), [...INTENTIONS_PRECISES].sort());
+  });
+
+  it('sans précise : le formulaire (sans IA) passe devant une lecture prospect, puis la lecture prospect, puis la lecture vague', () => {
+    assert.equal(lectureRetenue([dec(2, { a: 'hors_perimetre', formulaire: 'Livraison / Suivi de colis' }), FIL_HUMAIN(1)]).intention, 'suivi_colis', 'un formulaire « suivi de colis » ne cède pas à une lecture hors périmètre');
+    assert.equal(lectureRetenue([dec(2, { a: 'hors_perimetre' }), FIL_HUMAIN(1)]).intention, 'hors_perimetre');
+    assert.equal(lectureRetenue([FIL_HUMAIN(1, { formulaire: 'Livraison / Suivi de colis' })]).intention, 'suivi_colis');
+    assert.equal(lectureRetenue([dec(2, { a: 'autre_sav' }), FIL_HUMAIN(1, { formulaire: 'Livraison / Suivi de colis' })]).intention, 'suivi_colis');
+    assert.equal(lectureRetenue([dec(2, { a: 'sans_demande' }), FIL_HUMAIN(1)]).intention, 'sans_demande');
+    assert.equal(lectureRetenue([FIL_HUMAIN(1)]).intention, null);
+    assert.equal(lectureRetenue([]).intention, null);
+  });
+
+  it('formulaire : la dernière valeur non nulle ; « Autre demande » et un texte libre n\'apprennent rien', () => {
+    assert.equal(lectureRetenue([dec(3, { formulaire: 'Retour / Remboursement' }), FIL_HUMAIN(1)]).formulaire, 'Retour / Remboursement');
+    assert.equal(intentionDuFormulaire('Autre demande'), null);
+    assert.equal(intentionDuFormulaire(null), null);
+    assert.equal(intentionDuFormulaire('texte libre'), null);
+  });
+
+  it('n° : la dernière décision classée qui en porte un (numero_retenu d\'abord, sans doublon) ; une classée sans n° ne l\'efface pas', () => {
+    const r = lectureRetenue([dec(4, { a: 'suivi_colis', extraits: ['#1', '#2'], retenu: '#2' }), dec(2, { a: 'facture' }), FIL_HUMAIN(1)]);
+    assert.deepEqual(r.numeros, ['#2', '#1']);
+    assert.equal(r.source, 96);
+  });
+
+  it('la table du formulaire ne contient que des libellés canoniques du routeur (core/route.ts categorieCanonique)', () => {
+    for (const k of Object.keys(INTENTION_DU_FORMULAIRE)) assert.equal(categorieCanonique(k), k);
   });
 });

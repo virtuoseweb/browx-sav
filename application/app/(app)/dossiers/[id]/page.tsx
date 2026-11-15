@@ -32,7 +32,7 @@ import { DetailsTechniques } from './details-techniques.tsx';
 import { DemanderSurLaDemande, EnqueteBrute, EnqueteVerifiee } from './enquete-verifiee.tsx';
 import { VueEquipe } from './vue-equipe.tsx';
 import type { Bloquant, DonneesDemande } from './vue-equipe.tsx';
-import { lireSousCategories, sousCategorieDe } from '../../../../../store/sous-categories-lues.ts';
+import { lireSousCategoriesDeDossiers } from '../../../../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 
 export const dynamic = 'force-dynamic';
@@ -134,10 +134,9 @@ export default async function Demande({ params, searchParams }: { params: Promis
   }
   const autresFils = new Set(faitsParFil.filter((x) => motifFreres(x.faits, 'manuel') !== null).map((x) => x.f));
   const ambigus = [...new Set(faitsParFil.flatMap((x) => x.faits.ambigus))].filter((id) => id !== d.id).sort((a, b) => a - b);
-  // Détail de « Autre » : la dernière décision du routeur du dossier (pas une exception de l'exécuteur des envois). Lecture en échec : le sujet seul.
-  const derniere = [...chronologie].reverse().find((e) => e.genre === 'decision' && !/^(envoi|ticket|decision|manuel):/.test(e.messageGmail));
-  const sousCategorie = derniere?.genre === 'decision'
-    ? sousCategorieDe(derniere.motif, (await lireSousCategories(db, [derniere.id]).catch(() => new Map<number, SousCategorieLue>())).get(derniere.id)) : null;
+  // Détail de « Autre » : la ligne de la dernière décision du routeur du dossier qui en porte une, sinon le motif de la dernière (même lecture que la liste :
+// lireSousCategoriesDeDossiers). Lecture en échec : le sujet seul.
+  const sousCategorie = (await lireSousCategoriesDeDossiers(db, [d.id]).catch(() => new Map<number, SousCategorieLue>())).get(d.id) ?? null;
   const x: DonneesDemande = {
     d, fils: filsReponse, chronologie, groupe: faits.groupe, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,

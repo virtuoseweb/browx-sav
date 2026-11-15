@@ -2,13 +2,15 @@
 // détail de « Autre » (sous-catégorie, core/sous-categorie-codes.ts). Fichier à part de lib/vocabulaire-equipe.ts, qui reste la table des motifs
 // de départ (motifEquipe) : raisonExacte la complète avec ce que la décision sait de plus (lectures A et B, langue) et se replie sur elle.
 // Phrases courtes, sans détail technique, jamais un code. Une clé absente de ces tables n'est jamais devinée : repli, ou null.
-import { FAMILLE_INTENTION } from '../../store/categories.ts';
-import { SOUS_CATEGORIES_IA, SOUS_CATEGORIES_MOTIF } from '../../core/sous-categorie-codes.ts';
+import { FAMILLE_INTENTION } from '../../store/familles-intention.ts';
+import { INTENTIONS_SAV_IA, SOUS_CATEGORIES_IA, SOUS_CATEGORIES_MOTIF } from '../../core/sous-categorie-codes.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
-import { PHRASES, SUJETS, SUJET_QUESTION_AVANT_ACHAT, motifEquipe } from './vocabulaire-equipe.ts';
+import { DEMANDE, PHRASES, SUJETS, SUJET_QUESTION_AVANT_ACHAT, motifEquipe } from './vocabulaire-equipe.ts';
 
 // Détail de « Autre » : un mot par sous-catégorie (liste fermée, couverte par vocabulaire-categories.spec.ts).
 export const SOUS_CATEGORIE_EQUIPE: Record<string, string> = {
+  // Intentions SAV rendues par l'IA pour un fil repris par l'équipe : le mot du sujet (lib/vocabulaire-equipe.ts SUJETS), jamais un second vocabulaire.
+  ...Object.fromEntries(INTENTIONS_SAV_IA.map((i) => [i, SUJETS[i]])),
   notification_automatique: 'Notification automatique',
   liste_diffusion: 'Liste de diffusion',
   message_court: 'Message trop court',
@@ -45,10 +47,14 @@ export function libelleSousCategorie(s: SousCategorieLue | null | undefined): st
   return null;
 }
 
-// Sujet affiché : le sujet du dossier, sauf quand il dit « Autre » ou « Question avant achat » (les deux mots qui cachent le plus) et que le détail
-// existe. Un sujet précis (suivi de colis, facture…) n'est jamais remplacé.
+// Sujet affiché : le sujet du dossier, sauf quand il dit « Autre », « Question avant achat » ou « Demande » (aucun sujet connu : les mots qui cachent le
+// plus) et que le détail existe. Un sujet précis (suivi de colis, facture…) n'est jamais remplacé.
 export function sujetAffine(sujet: string, s: SousCategorieLue | null | undefined): string {
-  if (sujet !== AUTRE && sujet !== SUJET_QUESTION_AVANT_ACHAT) return sujet;
+  if (sujet !== AUTRE && sujet !== SUJET_QUESTION_AVANT_ACHAT && sujet !== DEMANDE.sujetInconnu) return sujet;
+  // « Répondu dans Gmail » est un état, jamais une catégorie : il ne passe pas devant un sujet que le dossier sait (ici « Question avant achat », lu
+  // d'une décision antérieure ou du formulaire) ni devant « Demande » (le mot neutre d'un dossier sans sujet, qui ne disait pas « Répondu dans Gmail » avant
+  // le lot) ; il ne reste que le dernier recours de « Autre ».
+  if (sujet !== AUTRE && s?.sousCategorie === 'repondu_dans_gmail') return sujet;
   return libelleSousCategorie(s) ?? sujet;
 }
 
