@@ -14,10 +14,12 @@ import {
   compterSegment, ficheDeCommande, historiqueClient, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
 import type {
-  ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, Segment,
+  ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, MembreSegment, Segment,
 } from '../../connectors/shopify.ts';
 import { estFormulaire, parserFormulaire } from '../../eval/extract.ts';
 import { nomPlausible } from '../../jobs/entree.ts';
+import { SAUTS_MAX, choisirChemin, cleCurseurs, memoireCurseurs, nombrePages, tailleDernierePage } from './pages-liste.ts';
+import type { Memoire } from './pages-liste.ts';
 import { comparerVentes, enCentimes, evolutionProduits, panierMoyen, produitsVendus, ventes } from './business.ts';
 import type { ComparaisonVentes, EvolutionProduit, ProduitVendu, Ventes } from './business.ts';
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
@@ -403,6 +405,16 @@ export interface LigneSegment {
 }
 export interface PageSegmentAffichee { total: number; lignes: LigneSegment[]; suivant: string | null }
 
+function ligneDeMembre(m: MembreSegment, c: ClientDuConnecteur | undefined): LigneSegment {
+  const depense = m.depense ?? c?.depense ?? null;
+  const commandes = m.commandes ?? c?.commandes ?? null;
+  return {
+    id: m.id, nom: c?.nom ?? null, empreinte: c?.email ? hacherDemandeur(c.email) : null, commandes, depense,
+    panier: panierMoyen(depense === null ? null : enCentimes(depense.montant), commandes),
+    derniereCommande: c?.derniereCommande ?? null, creeLe: c?.creeLe ?? null,
+  };
+}
+
 // Une page d'un segment : les membres (triés, avec le total exact) puis leurs fiches Customer en une requête (nom, adresse hachée,
 // dernière commande). Deux requêtes par affichage.
 export async function lireSegment(env: Env, d: DemandeSegment, o: Options = {}): Promise<Lecture<PageSegmentAffichee>> {
@@ -414,17 +426,97 @@ export async function lireSegment(env: Env, d: DemandeSegment, o: Options = {}):
     return {
       total: p.total,
       suivant: p.suivant,
-      lignes: p.membres.map((m) => {
-        const c = fiches.get(m.id);
-        const depense = m.depense ?? c?.depense ?? null;
-        const commandes = m.commandes ?? c?.commandes ?? null;
-        return {
-          id: m.id, nom: c?.nom ?? null, empreinte: c?.email ? hacherDemandeur(c.email) : null, commandes, depense,
-          panier: panierMoyen(depense === null ? null : enCentimes(depense.montant), commandes),
-          derniereCommande: c?.derniereCommande ?? null, creeLe: c?.creeLe ?? null,
-        };
-      }),
+      lignes: p.membres.map((m) => ligneDeMembre(m, fiches.get(m.id))),
     };
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+export interface PageNumerotee extends PageSegmentAffichee {
+  page: number; // page réellement lue (peut différer de la demandée : hors bornes, ou saut impossible)
+  pages: number; // nombre de pages, calculé du total exact de cette lecture et de la taille
+  taille: number;
+  precedentePossible: boolean; // la page d'avant est atteignable (page 1, curseur en mémoire, ou parcours borné) : sinon « Précédente » est désactivée
+  sautImpossible: boolean; // la page demandée est trop loin pour être ouverte sans parcours coûteux : la plus proche page connue est rendue
+}
+export interface DemandePage extends Omit<DemandeSegment, 'apres' | 'taille'> { taille: number; page: number; apres?: string | null }
+
+// Une page numérotée d'un segment. Le curseur de la page vient, dans l'ordre : de l'adresse (`apres`), de la mémoire du processus, d'un
+// parcours borné (SAUTS_MAX requêtes de membres sans fiches), ou du tri inversé pour la fin de liste (« Dernière »). Au-delà : saut impossible,
+// la plus proche page connue est rendue. Les fiches (nom, adresse hachée) ne sont lues que pour la page rendue.
+export async function lireSegmentPage(env: Env, d: DemandePage, o: Options & { memoire?: Memoire } = {}): Promise<Lecture<PageNumerotee>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  const memoire = o.memoire ?? memoireCurseurs;
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const { page: demandee, apres: apresUrl, ...base } = d;
+    const cle = cleCurseurs(base);
+    // Un curseur (adresse ou mémoire) qui ne va pas avec la page demandée donne une page hors liste : on le jette et on relit sans lui.
+    const lireUneFois = async (ignorerConnu: boolean): Promise<PageNumerotee> => {
+    const apres = ignorerConnu ? null : apresUrl;
+    const lireMembres = (inverse: boolean, curseur: string | null, taille: number) => membresDuSegment(config, jeton, { ...base, inverse, apres: curseur, taille });
+    let page = demandee;
+    let curseur: string | null = null;
+    let inverse = d.inverse;
+    let taille = d.taille;
+    let ordreInverse = false;
+    let sautImpossible = false;
+    const depuisUrl = !ignorerConnu && page > 1 && apres != null;
+    const connu = page === 1 || ignorerConnu ? undefined : apres ?? memoire.lire(cle, page) ?? undefined;
+    if (page > 1 && connu === undefined) {
+      const total = await compterSegment(config, jeton, base.segment, base.filtres);
+      const pages = nombrePages(total, base.taille);
+      const chemin = choisirChemin(page, pages, memoire.plusProche(cle, page), SAUTS_MAX);
+      if (chemin.mode === 'impossible') {
+        sautImpossible = true;
+        page = chemin.page;
+        curseur = chemin.curseur;
+      } else if (chemin.mode === 'avant') {
+        page = chemin.page;
+        curseur = chemin.curseur;
+        for (let i = 0; i < chemin.sauts; i++) {
+          const saut = await lireMembres(d.inverse, curseur, base.taille);
+          if (saut.suivant === null) break;
+          curseur = saut.suivant;
+          memoire.noter(cle, page - chemin.sauts + i + 1, curseur);
+        }
+      } else {
+        // Depuis la fin : la dernière page est un reste (tri inversé), puis des pages pleines ; les lignes sont remises dans l'ordre plus bas.
+        page = chemin.page;
+        ordreInverse = true;
+        inverse = !d.inverse;
+        taille = pages === chemin.page ? tailleDernierePage(total, base.taille) : base.taille;
+        let reste = tailleDernierePage(total, base.taille);
+        for (let i = 0; i < chemin.sauts; i++) {
+          const saut = await lireMembres(inverse, curseur, reste);
+          if (saut.suivant === null) break;
+          curseur = saut.suivant;
+          reste = base.taille;
+        }
+      }
+    } else if (connu !== undefined) {
+      curseur = connu;
+    }
+    const p = await lireMembres(inverse, curseur, taille);
+    // Un curseur d'adresse n'est jamais mémorisé, ni celui qu'il ouvre : la mémoire est partagée et rien ne prouve qu'il va avec cette page.
+    if (!depuisUrl && page > 1 && curseur !== null && !ordreInverse) memoire.noter(cle, page, curseur);
+    if (!depuisUrl && !ordreInverse && p.suivant !== null) memoire.noter(cle, page + 1, p.suivant);
+    const membres = ordreInverse ? [...p.membres].reverse() : p.membres;
+    const fiches = await clientsParIds(config, jeton, membres.map((m) => m.id));
+    const pages = nombrePages(p.total, base.taille);
+    const avant = page - 1;
+    return {
+      total: p.total,
+      suivant: ordreInverse ? null : p.suivant,
+      page,
+      pages,
+      taille: base.taille,
+      precedentePossible: avant <= 1 || memoire.lire(cle, avant) !== undefined || choisirChemin(avant, pages, memoire.plusProche(cle, avant), SAUTS_MAX).mode !== 'impossible',
+      sautImpossible,
+      lignes: membres.map((m) => ligneDeMembre(m, fiches.get(m.id))),
+    };
+    };
+    const premiere = await lireUneFois(false);
+    return premiere.page > premiere.pages && premiere.page > 1 ? lireUneFois(true) : premiere;
   }), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 

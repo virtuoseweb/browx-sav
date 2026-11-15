@@ -1,0 +1,24 @@
+/* Lot « Listes » : pagination, choix du nombre par page, colonne triée, lien « Voir toute la liste ». Jetons de globals.css seulement. */
+.pagination-liste { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-3) var(--e-4); margin-top: var(--e-3); }
+.pagination-etat { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 500; }
+.pagination .bouton:disabled { cursor: not-allowed; opacity: 0.5; }
+.taille-page { display: inline-flex; align-items: center; gap: var(--e-1); }
+.taille-page .secondaire { margin-right: var(--e-1); }
+.taille-lien, .taille-lien:visited {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 32px; height: 32px; padding: 0 var(--e-2); border-radius: var(--r-sm);
+  color: var(--body); border: 1px solid transparent; font-variant-numeric: tabular-nums;
+}
+.taille-lien:hover { background: var(--canvas-soft-2); }
+.taille-lien[aria-current='true'] { color: var(--ink); background: var(--canvas); border-color: var(--hairline); font-weight: 500; }
+
+/* Colonne triée : l'en-tête et ses cellules en encre, discret (pas de couleur nouvelle) ; le sens se lit aussi dans aria-sort. */
+.tri-actif { color: var(--ink); }
+td.tri-actif { font-weight: 500; }
+.lien-liste { margin: var(--e-2) 0 0; }
+
+@media (max-width: 600px) {
+  .pagination-liste { flex-direction: column; align-items: stretch; }
+  .pagination .bouton { min-height: 44px; flex: 1 1 calc(50% - var(--e-2)); justify-content: center; }
+  .taille-lien, .taille-lien:visited { min-width: 44px; height: 44px; }
+  .taille-page { flex-wrap: wrap; }
+}

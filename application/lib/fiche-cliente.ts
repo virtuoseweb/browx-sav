@@ -4,6 +4,7 @@
 import type { Activite } from './business.ts';
 import { FICHE_CLIENTE, SUJET_AUTRE, sansAnnulees } from './vocabulaire-equipe.ts';
 import { CATEGORIE_FORMULAIRE_EQUIPE } from './vocabulaire-identite.ts';
+import { LISTES } from './vocabulaire-listes.ts';
 import { cleSujet, sujetAffiche } from './demandes.ts';
 
 const JOUR_MS = 86_400_000;
@@ -103,6 +104,15 @@ export function phraseCommandes(b: BaseCommandes): string | null {
   if (b.source === 'compte') return `${tete} ${FICHE_CLIENTE.selonCompte}.`;
   if (b.partiel) return `${tete} sur les plus récentes lues.`;
   return `${tete}${sansAnnulees(b.annulees)}.`;
+}
+
+// Panier moyen de l'en-tête, sur la même base que la phrase des commandes (commandes lues, annulées retirées ; sinon compteurs du compte).
+// Inconnu (aucune commande, montant illisible) : rien, jamais un chiffre inventé. `montant` : déjà formaté, avec sa devise.
+export function phrasePanierMoyen(b: { source: 'lues' | 'compte'; montant: string | null; partiel: boolean }): string | null {
+  if (b.montant === null) return null;
+  const tete = `${LISTES.panierMoyenFiche} : ${b.montant} TTC`;
+  if (b.source === 'compte') return `${tete} ${FICHE_CLIENTE.selonCompte}.`;
+  return b.partiel ? `${tete} sur les plus récentes lues.` : `${tete}.`;
 }
 
 // --- Ce qu'elle achète ---

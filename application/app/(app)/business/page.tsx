@@ -10,7 +10,8 @@ import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { and, asc, eq, gte, lt, notLike } from 'drizzle-orm';
 import 'server-only';
-import { formaterMontant, formaterNombre, hrefClientShopify } from '../../../components/crm.tsx';
+import { formaterNombre } from '../../../components/crm.tsx';
+import { TopClients } from '../../../components/top-clients.tsx';
 import { EnTete, EtatVide, Section, SourceIndisponible, SqueletteTableau, Vide } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
 import {
@@ -31,7 +32,9 @@ import { decisions, dossiers, passages } from '../../../../store/schema.ts';
 import { lireSousCategories, sousCategorieDe } from '../../../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../../../store/sous-categories-lues.ts';
 import { MOTIF_VERSION_REJEU, categorieEnBase } from '../../../../store/tableau.ts';
+import { LISTES } from '../../../lib/vocabulaire-listes.ts';
 import './chiffres.css';
+import '../clients/listes.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Mes chiffres · SAV Brow.X' };
@@ -306,29 +309,13 @@ async function NoteVentes({ lecture }: { lecture: Promise<Lecture<VentesComparee
   );
 }
 
+// Meilleurs clients : le tableau (components/top-clients.tsx) dit la colonne du tri et mène à la liste complète avec le même tri.
 async function Top({ tri, titre }: { tri: Tri; titre: string }) {
   // Pas de cache de processus ici : les lignes portent le nom des clientes, qui ne vivent que le temps du rendu (lecture bon marché, moins d'une seconde).
   const l = await lireSegment(process.env, { segment: 'acheteurs', tri, inverse: true, taille: TOP });
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;
   if (l.valeur.lignes.length === 0) return <EtatVide variante="ligne">Aucun acheteur.</EtatVide>;
-  return (
-    <div className="tableau-cadre">
-      <table className="empilable compacte" data-top={tri}>
-        <caption className="masque">{titre}</caption>
-        <thead><tr><th className="nombre">Rang</th><th>Client</th><th className="nombre">Commandes</th><th className="nombre">Dépensé</th></tr></thead>
-        <tbody>
-          {l.valeur.lignes.map((c, i) => (
-            <tr key={c.id} data-client={c.id}>
-              <td data-libelle="Rang" data-rang="1" className="nombre code">{i + 1}</td>
-              <td data-libelle="Client" data-rang="1" className="td-souple"><Link href={hrefClientShopify(c.id)} className="fort">{c.nom ?? 'sans nom'}</Link></td>
-              <td data-libelle="Commandes" data-rang="2" className="nombre">{c.commandes ?? <Vide>inconnu</Vide>}</td>
-              <td data-libelle="Dépensé" data-rang="2" className="nombre">{c.depense === null ? <Vide>inconnu</Vide> : formaterMontant(c.depense.montant, c.depense.devise)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  return <TopClients lignes={l.valeur.lignes} tri={tri} titre={titre} />;
 }
 
 function DetailsBoutique({ produits, ventes }: { produits: Promise<Lecture<ProduitsComparees>>; ventes: Promise<Lecture<VentesComparees>> }) {
@@ -341,11 +328,11 @@ function DetailsBoutique({ produits, ventes }: { produits: Promise<Lecture<Produ
       <Suspense fallback={null}><NoteVentes lecture={ventes} /></Suspense>
       <Suspense fallback={null}><CoutLignes lecture={produits} /></Suspense>
       <div className="deux">
-        <Section titre="Dix meilleurs clients par chiffre d'affaires" id="titre-top-ca">
-          <Suspense fallback={<SqueletteTableau lignes={TOP} libelle="Lecture des meilleurs clients" />}><Top tri="depense" titre="Dix meilleurs clients par montant dépensé" /></Suspense>
+        <Section titre={LISTES.topCa} id="titre-top-ca">
+          <Suspense fallback={<SqueletteTableau lignes={TOP} libelle="Lecture des meilleurs clients" />}><Top tri="depense" titre={LISTES.topCa} /></Suspense>
         </Section>
-        <Section titre="Dix meilleurs clients par commandes" id="titre-top-commandes">
-          <Suspense fallback={<SqueletteTableau lignes={TOP} libelle="Lecture des meilleurs clients" />}><Top tri="commandes" titre="Dix meilleurs clients par nombre de commandes" /></Suspense>
+        <Section titre={LISTES.topVolume} id="titre-top-commandes">
+          <Suspense fallback={<SqueletteTableau lignes={TOP} libelle="Lecture des meilleurs clients" />}><Top tri="commandes" titre={LISTES.topVolume} /></Suspense>
         </Section>
       </div>
     </Section>

@@ -3,9 +3,12 @@
 // SAV joints par l'empreinte de leur adresse ; vue « avec un dossier SAV » tirée de la base, enrichie du nom Shopify. Shopify indisponible :
 // la liste de la base reste lisible, par empreinte. Nom et adresse ne vivent que le temps du rendu ; la recherche reste en POST.
 //
+// Lot « Listes » : taille de page au choix (25, 50, 100, dans la limite de lecture), « Page X sur Y » calculé du total exact, Première / Précédente /
+// Suivante / Dernière, colonnes avec leur unité et panier moyen (lib/pages-liste.ts, lecture par curseurs gardés en mémoire du processus).
+//
 // Lot U5 (docs/ux-equipe.md §3.4) : rôle equipe, le carnet. Groupes (segments) en mots d'équipe, filtre « Dernière commande », lignes nom,
 // commandes, montant total, dernière commande ; aucune empreinte, aucun identifiant ; ni la vue « avec un dossier SAV » (faite d'empreintes)
-// ni la lecture de secours par la base. 20 clientes par page à toutes les largeurs (le serveur ignore la largeur de l'écran) ; au téléphone,
+// ni la lecture de secours par la base. clientes par page au choix, les mêmes à toutes les largeurs (le serveur ignore la largeur de l'écran) ; au téléphone,
 // une carte par cliente (clientes.css). « Préparer un e-mail à ce groupe » n'apparaît qu'avec la page E-mails clientes (EMAILS_PRETE, lot U6).
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -14,17 +17,21 @@ import { GroupeIllisible, empreinteCourte, formaterCentimes, formaterMontant, fo
 import { EnTete, EtatVide, Section, SourceIndisponible, SqueletteTableau, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { Recherche } from '../../../../components/recherche.tsx';
 import { base } from '../../../../lib/base.ts';
-import { hrefListe, lectureCourteShopify, lireEtatListe } from '../../../../lib/business.ts';
+import { hrefListe, lectureCourteShopify, lireEtatListe, premierePage } from '../../../../lib/business.ts';
 import type { EtatListe } from '../../../../lib/business.ts';
-import { lireComptesSegments, lireNomsClients, lireSegment } from '../../../../lib/lecture-directe.ts';
+import { lireComptesSegments, lireNomsClients, lireSegmentPage } from '../../../../lib/lecture-directe.ts';
 import type { NomDeClient } from '../../../../lib/lecture-directe.ts';
 import { LIBELLES_SEGMENT } from '../../../../lib/libelles.ts';
 import { avecIdentites } from '../../../../lib/noms-clients.ts';
+import { Pagination } from '../../../../components/pagination-liste.tsx';
+import { TAILLE_PAGE_DEFAUT } from '../../../../lib/pages-liste.ts';
+import { LISTES, totalGroupe, totalSegment } from '../../../../lib/vocabulaire-listes.ts';
 import { EMAILS_PRETE, roleCourant } from '../../../../lib/role.ts';
 import type { Role } from '../../../../lib/role.ts';
 import { BOUTONS, FICHE_CLIENTE, SEGMENTS_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
 import { dateCourte } from '../../../../lib/fiche-cliente.ts';
 import '../clientes.css';
+import '../listes.css';
 import { PERIODES_DERNIERE, SEGMENTS, SEUIL_GRAND_COMPTE } from '../../../../../connectors/shopify.ts';
 import type { Segment, Tri } from '../../../../../connectors/shopify.ts';
 import { lecteurSql, resumeParEmpreintes } from '../../../../../store/vue-client.ts';
@@ -34,8 +41,6 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Clientes · SAV Brow.X' };
 
 const NB_CLIENTS = 50;
-// Taille d'une page du carnet (§3.4 : 20 au plus au téléphone ; la même à toutes les largeurs).
-const PAR_PAGE = 20;
 
 type Parametres = Record<string, string | string[] | undefined>;
 
@@ -58,7 +63,7 @@ function Onglets({ etat, comptes, role }: { etat: EtatListe | null; comptes: Par
       {SEGMENTS.map((s) => {
         const n = comptes?.[s];
         return (
-          <Link key={s} href={hrefListe({ ...(etat ?? lireEtatListe({})), segment: s, apres: null })} className="onglet" aria-current={etat?.segment === s ? 'page' : undefined} data-segment={s} title={libelles[s]?.definition}>
+          <Link key={s} href={hrefListe(premierePage({ ...(etat ?? lireEtatListe({})), segment: s }))} className="onglet" aria-current={etat?.segment === s ? 'page' : undefined} data-segment={s} title={libelles[s]?.definition}>
             {libelles[s]?.titre ?? s}
             {comptes !== null && <span className="onglet-compte" data-compte={s}>{n === null || n === undefined ? '?' : formaterNombre(n)}</span>}
           </Link>
@@ -82,11 +87,12 @@ function FiltreEquipe({ etat }: { etat: EtatListe }) {
       {etat.segment !== 'acheteurs' && <input type="hidden" name="segment" value={etat.segment} />}
       {etat.tri !== 'depense' && <input type="hidden" name="tri" value={etat.tri} />}
       {!etat.inverse && <input type="hidden" name="sens" value="asc" />}
+      {etat.taille !== TAILLE_PAGE_DEFAUT && <input type="hidden" name="taille" value={etat.taille} />}
       {/* « Nouvelles sans 2e achat » (U6, `cnb`) : gardé au renvoi du formulaire, dit en clair, retirable. */}
       {f.commandesExactes !== undefined && <input type="hidden" name="cnb" value={f.commandesExactes} />}
       {f.commandesExactes !== undefined && (
         <p className="filtre caption" data-filtre="cnb">{FICHE_CLIENTE.commandesExactes(f.commandesExactes)}{' '}
-          <Link href={hrefListe({ ...etat, filtres: { ...f, commandesExactes: undefined }, apres: null })}>{FICHE_CLIENTE.retirerFiltre}</Link></p>
+          <Link href={hrefListe(premierePage({ ...etat, filtres: { ...f, commandesExactes: undefined } }))}>{FICHE_CLIENTE.retirerFiltre}</Link></p>
       )}
       <label className="filtre"><span>{FICHE_CLIENTE.derniereCommande}</span>
         <select className="champ champ-filtre" name="derniere" defaultValue={f.derniere ?? ''}>
@@ -98,14 +104,14 @@ function FiltreEquipe({ etat }: { etat: EtatListe }) {
   );
 }
 
-// Carnet de l'équipe : une ligne par cliente (nom, commandes, montant total, dernière commande), triable par en-tête ; au téléphone, une carte.
+// Carnet de l'équipe : une ligne par cliente (nom, commandes, montant total, panier moyen, dernière commande), triable par en-tête ; au téléphone, une carte.
 async function Carnet({ etat }: { etat: EtatListe }) {
-  const lecture = await lireSegment(process.env, { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres, taille: PAR_PAGE });
+  const lecture = await lireSegmentPage(process.env, { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres, taille: etat.taille, page: etat.page });
   if (lecture.etat !== 'ok') return <GroupeIllisible groupe={SEGMENTS_EQUIPE[etat.segment]?.titre ?? etat.segment} href={hrefListe(etat)} lecture={lecture} role="equipe" />;
-  const { lignes, suivant, total } = lecture.valeur;
+  const { lignes, total } = lecture.valeur;
   const maintenant = new Date();
-  const titre = <p className="carnet-total" data-total={total}><span className="fort">{formaterNombre(total)}</span> cliente{total > 1 ? 's' : ''}</p>;
-  if (lignes.length === 0) return <>{titre}<EtatVide variante="ligne">{FICHE_CLIENTE.aucuneCliente}</EtatVide></>;
+  const titre = <p className="carnet-total" data-total={total}><span className="fort">{totalGroupe(total)}</span></p>;
+  if (lignes.length === 0) return <>{titre}<EtatVide variante="ligne">{lecture.valeur.page > 1 ? LISTES.pageVide : FICHE_CLIENTE.aucuneCliente}</EtatVide>{lecture.valeur.page > 1 && <Pagination etat={etat} lue={lecture.valeur} libelle="Pages du carnet" />}</>;
   return (
     <>
       {titre}
@@ -115,29 +121,26 @@ async function Carnet({ etat }: { etat: EtatListe }) {
           <thead>
             <tr>
               <th>Cliente</th>
-              <EnTeteTri etat={etat} tri="commandes">Commandes</EnTeteTri>
-              <EnTeteTri etat={etat} tri="depense">Montant total</EnTeteTri>
-              <EnTeteTri etat={etat} tri="derniere">Dernière commande</EnTeteTri>
+              <EnTeteTri etat={etat} tri="commandes">{LISTES.colCommandes}</EnTeteTri>
+              <EnTeteTri etat={etat} tri="depense">{LISTES.colDepense}</EnTeteTri>
+              <th className="nombre">{LISTES.colPanier}</th>
+              <EnTeteTri etat={etat} tri="derniere">{LISTES.colDerniere}</EnTeteTri>
             </tr>
           </thead>
           <tbody>
             {lignes.map((c) => (
               <tr key={c.id} data-cliente>
                 <td className="carnet-nom"><Link href={hrefClientShopify(c.id)} className="fort">{c.nom ?? FICHE_CLIENTE.sansNom}</Link></td>
-                <td className="nombre" data-valeur="commandes">{c.commandes === null ? <Vide>inconnu</Vide> : <>{c.commandes}<span className="carnet-unite"> commande{c.commandes > 1 ? 's' : ''}</span></>}</td>
-                <td className="nombre" data-valeur="depense">{c.depense === null ? <Vide>inconnu</Vide> : formaterMontant(c.depense.montant, c.depense.devise)}</td>
-                <td className="nombre">{c.derniereCommande === null ? <Vide>aucune</Vide> : <><span className="carnet-prefixe">dernière le </span>{dateCourte(new Date(c.derniereCommande.creeeLe), maintenant)}</>}</td>
+                <td className={`nombre${etat.tri === 'commandes' ? ' tri-actif' : ''}`} data-valeur="commandes">{c.commandes === null ? <Vide>inconnu</Vide> : <>{c.commandes}<span className="carnet-unite"> commande{c.commandes > 1 ? 's' : ''}</span></>}</td>
+                <td className={`nombre${etat.tri === 'depense' ? ' tri-actif' : ''}`} data-valeur="depense">{c.depense === null ? <Vide>inconnu</Vide> : <>{formaterMontant(c.depense.montant, c.depense.devise)}<span className="carnet-unite"> TTC</span></>}</td>
+                <td className="nombre" data-valeur="panier">{c.panier === null || c.depense === null ? <Vide>inconnu</Vide> : <><span className="carnet-prefixe">panier moyen </span>{formaterCentimes(c.panier, c.depense.devise)}</>}</td>
+                <td className={`nombre${etat.tri === 'derniere' ? ' tri-actif' : ''}`}>{c.derniereCommande === null ? <Vide>aucune</Vide> : <><span className="carnet-prefixe">dernière le </span>{dateCourte(new Date(c.derniereCommande.creeeLe), maintenant)}</>}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {(etat.apres !== null || suivant !== null) && (
-        <nav className="pagination" aria-label="Pages du carnet">
-          {etat.apres !== null && <Link className="bouton bouton-secondaire" href={hrefListe({ ...etat, apres: null })}>{FICHE_CLIENTE.premierePage}</Link>}
-          {suivant !== null && <Link className="bouton bouton-secondaire" href={hrefListe({ ...etat, apres: suivant })}>{FICHE_CLIENTE.pageSuivante}</Link>}
-        </nav>
-      )}
+      <Pagination etat={etat} lue={lecture.valeur} libelle="Pages du carnet" />
     </>
   );
 }
@@ -151,6 +154,7 @@ function Filtres({ etat }: { etat: EtatListe }) {
       {etat.segment !== 'acheteurs' && <input type="hidden" name="segment" value={etat.segment} />}
       {etat.tri !== 'depense' && <input type="hidden" name="tri" value={etat.tri} />}
       {!etat.inverse && <input type="hidden" name="sens" value="asc" />}
+      {etat.taille !== TAILLE_PAGE_DEFAUT && <input type="hidden" name="taille" value={etat.taille} />}
       <label className="filtre"><span className="caption-mono secondaire">Commandes au moins</span>
         <input className="champ champ-filtre" type="number" name="cmin" min={1} max={100000} step={1} inputMode="numeric" defaultValue={f.commandesMin} /></label>
       <label className="filtre"><span className="caption-mono secondaire">Dépensé au moins (€)</span>
@@ -161,7 +165,7 @@ function Filtres({ etat }: { etat: EtatListe }) {
           {Object.entries(PERIODES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select></label>
       <button type="submit" className="bouton bouton-principal">Filtrer</button>
-      {actifs && <Link className="bouton bouton-secondaire" href={hrefListe({ ...etat, filtres: {}, apres: null })}>Effacer les filtres</Link>}
+      {actifs && <Link className="bouton bouton-secondaire" href={hrefListe(premierePage({ ...etat, filtres: {} }))}>Effacer les filtres</Link>}
     </form>
   );
 }
@@ -169,24 +173,24 @@ function Filtres({ etat }: { etat: EtatListe }) {
 // En-tête triable : un lien qui trie par cette colonne (décroissant d'abord), ou inverse le sens si elle trie déjà.
 function EnTeteTri({ etat, tri, children }: { etat: EtatListe; tri: Tri; children: string }) {
   const actif = etat.tri === tri;
-  const href = hrefListe({ ...etat, tri, inverse: actif ? !etat.inverse : true, apres: null });
+  const href = hrefListe(premierePage({ ...etat, tri, inverse: actif ? !etat.inverse : true }));
   return (
-    <th className="nombre th-tri" aria-sort={actif ? (etat.inverse ? 'descending' : 'ascending') : undefined}>
+    <th className={`nombre th-tri${actif ? ' tri-actif' : ''}`} aria-sort={actif ? (etat.inverse ? 'descending' : 'ascending') : undefined}>
       <Link href={href} data-tri={tri}>{children}<span className="tri-sens" aria-hidden="true">{actif ? (etat.inverse ? '↓' : '↑') : ''}</span></Link>
     </th>
   );
 }
 
 async function ListeSegment({ etat }: { etat: EtatListe }) {
-  const lecture = await lireSegment(process.env, { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres });
+  const lecture = await lireSegmentPage(process.env, { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres, taille: etat.taille, page: etat.page });
   if (lecture.etat !== 'ok') {
     return <GroupeIllisible groupe={LIBELLES_SEGMENT[etat.segment]?.titre ?? etat.segment} href={hrefListe(etat)} lecture={lecture} role="admin" />;
   }
-  const { lignes, suivant, total } = lecture.valeur;
+  const { lignes, total } = lecture.valeur;
   const maintenant = new Date();
   const resumes = await resumeParEmpreintes(lecteurSql(base().db), lignes.flatMap((c) => (c.empreinte === null ? [] : [c.empreinte])), maintenant);
-  const titre = <p className="total-liste" data-total={total}><span className="fort">{formaterNombre(total)}</span> client{total > 1 ? 's' : ''}</p>;
-  if (lignes.length === 0) return <>{titre}<EtatVide variante="ligne">Aucun client dans ce segment avec ces filtres.</EtatVide></>;
+  const titre = <p className="total-liste" data-total={total}><span className="fort">{totalSegment(total)}</span></p>;
+  if (lignes.length === 0) return <>{titre}<EtatVide variante="ligne">{lecture.valeur.page > 1 ? LISTES.pageVide : 'Aucun client dans ce segment avec ces filtres.'}</EtatVide>{lecture.valeur.page > 1 && <Pagination etat={etat} lue={lecture.valeur} libelle="Pages de la liste" />}</>;
   return (
     <>
       {titre}
@@ -196,10 +200,10 @@ async function ListeSegment({ etat }: { etat: EtatListe }) {
           <thead>
             <tr>
               <th>Client</th>
-              <EnTeteTri etat={etat} tri="commandes">Commandes</EnTeteTri>
-              <EnTeteTri etat={etat} tri="depense">Dépensé</EnTeteTri>
-              <th className="nombre">Panier moyen</th>
-              <EnTeteTri etat={etat} tri="derniere">Dernière commande</EnTeteTri>
+              <EnTeteTri etat={etat} tri="commandes">{LISTES.colCommandes}</EnTeteTri>
+              <EnTeteTri etat={etat} tri="depense">{LISTES.colDepense}</EnTeteTri>
+              <th className="nombre">{LISTES.colPanier}</th>
+              <EnTeteTri etat={etat} tri="derniere">{LISTES.colDerniere}</EnTeteTri>
               <EnTeteTri etat={etat} tri="anciennete">Client depuis</EnTeteTri>
               <th>Dossiers SAV</th>
             </tr>
@@ -212,10 +216,10 @@ async function ListeSegment({ etat }: { etat: EtatListe }) {
                   <td data-libelle="Client" data-rang="1" className="td-souple">
                     <span className="rangee"><Link href={hrefClientShopify(c.id)} className="fort">{c.nom ?? 'sans nom'}</Link><span className="code secondaire">{c.id}</span></span>
                   </td>
-                  <td data-libelle="Commandes" data-rang="2" className="nombre" data-valeur="commandes">{c.commandes ?? <Vide>inconnu</Vide>}</td>
-                  <td data-libelle="Dépensé" data-rang="2" className="nombre" data-valeur="depense">{c.depense === null ? <Vide>inconnu</Vide> : formaterMontant(c.depense.montant, c.depense.devise)}</td>
-                  <td data-libelle="Panier moyen" data-rang="2" className="nombre">{c.panier === null || c.depense === null ? <Vide>inconnu</Vide> : formaterCentimes(c.panier, c.depense.devise)}</td>
-                  <td data-libelle="Dernière commande" data-rang="1">
+                  <td data-libelle="Commandes (nombre)" data-rang="2" className={`nombre${etat.tri === 'commandes' ? ' tri-actif' : ''}`} data-valeur="commandes">{c.commandes ?? <Vide>inconnu</Vide>}</td>
+                  <td data-libelle="Dépensé (total TTC)" data-rang="2" className={`nombre${etat.tri === 'depense' ? ' tri-actif' : ''}`} data-valeur="depense">{c.depense === null ? <Vide>inconnu</Vide> : formaterMontant(c.depense.montant, c.depense.devise)}</td>
+                  <td data-libelle="Panier moyen (TTC)" data-rang="2" className="nombre" data-valeur="panier">{c.panier === null || c.depense === null ? <Vide>inconnu</Vide> : formaterCentimes(c.panier, c.depense.devise)}</td>
+                  <td data-libelle="Dernière commande" data-rang="1" className={etat.tri === 'derniere' ? 'tri-actif' : undefined}>
                     {c.derniereCommande === null ? <Vide>aucune</Vide>
                       : <span className="rangee"><LienCommande numero={c.derniereCommande.numero} className="code" /><span className="code secondaire">{dateParis(new Date(c.derniereCommande.creeeLe))}</span></span>}
                   </td>
@@ -227,12 +231,7 @@ async function ListeSegment({ etat }: { etat: EtatListe }) {
           </tbody>
         </table>
       </div>
-      {(etat.apres !== null || suivant !== null) && (
-        <nav className="pagination" aria-label="Pages de la liste">
-          {etat.apres !== null && <Link className="bouton bouton-secondaire" href={hrefListe({ ...etat, apres: null })}>Première page</Link>}
-          {suivant !== null && <Link className="bouton bouton-secondaire" href={hrefListe({ ...etat, apres: suivant })}>Page suivante</Link>}
-        </nav>
-      )}
+      <Pagination etat={etat} lue={lecture.valeur} libelle="Pages de la liste" />
     </>
   );
 }

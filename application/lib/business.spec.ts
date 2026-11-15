@@ -73,10 +73,10 @@ describe('cadence, prochaine commande, taux de SAV', () => {
 describe('paramètres de la liste : liste blanche, rien d\'autre n\'atteint le ShopifyQL', () => {
   it('valeurs connues lues ; valeurs hors liste ignorées (défaut), jamais transmises', () => {
     assert.deepEqual(lireEtatListe({ segment: 'fideles', tri: 'commandes', sens: 'asc', cmin: '3', dmin: '500', derniere: 'moins_90j', apres: 'abc==' }), {
-      segment: 'fideles', tri: 'commandes', inverse: false, filtres: { commandesMin: 3, depenseMin: 500, derniere: 'moins_90j' }, apres: 'abc==',
+      segment: 'fideles', tri: 'commandes', inverse: false, filtres: { commandesMin: 3, depenseMin: 500, derniere: 'moins_90j' }, taille: 25, page: 1, apres: 'abc==',
     });
     const e = lireEtatListe({ segment: "acheteurs' OR 1", tri: 'nom', cmin: '3 OR x', dmin: '-5', derniere: 'last_order_date >= -1d', apres: 'a b' });
-    assert.deepEqual(e, { segment: 'acheteurs', tri: 'depense', inverse: true, filtres: {}, apres: null });
+    assert.deepEqual(e, { segment: 'acheteurs', tri: 'depense', inverse: true, filtres: {}, taille: 25, page: 1, apres: null });
     assert.deepEqual(lireEtatListe({ segment: ['pros', 'fideles'], cmin: '0', dmin: '99999999999' }).filtres, {});
     assert.equal(lireEtatListe({ segment: '__proto__' }).segment, 'acheteurs');
     assert.equal(lireEtatListe({ derniere: 'toString' }).filtres.derniere, undefined);

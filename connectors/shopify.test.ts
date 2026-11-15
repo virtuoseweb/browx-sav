@@ -17,6 +17,7 @@ import {
   listerClients,
   rechercheClients,
   COMMANDES_CLIENT_MAX,
+  TAILLE_SEGMENT_MAX,
   NUMEROS_MAX,
   obtenirJeton,
   reessaisShopify,
@@ -617,7 +618,7 @@ describe('membres d\'un segment : décodage et variables', () => {
   it('tri, taille et curseur hors liste : refusés avant tout appel ; total ou membre illisible : erreur de forme', async () => {
     const { fetch, appels } = fauxFetch([reponse([])]);
     await assert.rejects(membresDuSegment(config(fetch), JETON, { segment: 'acheteurs', tri: 'nom' as never, inverse: true }), (e: ErreurShopify) => e.code === 'argument_invalide');
-    await assert.rejects(membresDuSegment(config(fetch), JETON, { segment: 'acheteurs', tri: 'depense', inverse: true, taille: 51 }), (e: ErreurShopify) => e.code === 'argument_invalide');
+    await assert.rejects(membresDuSegment(config(fetch), JETON, { segment: 'acheteurs', tri: 'depense', inverse: true, taille: TAILLE_SEGMENT_MAX + 1 }), (e: ErreurShopify) => e.code === 'argument_invalide');
     await assert.rejects(membresDuSegment(config(fetch), JETON, { segment: 'acheteurs', tri: 'depense', inverse: true, apres: 'a b' }), (e: ErreurShopify) => e.code === 'argument_invalide');
     assert.equal(appels.length, 0);
     await assert.rejects(membresDuSegment(config(fauxFetch([reponse([membre(1)], null)]).fetch), JETON, { segment: 'acheteurs', tri: 'depense', inverse: true }), (e: ErreurShopify) => e.code === 'forme_inattendue');
