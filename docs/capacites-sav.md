@@ -123,12 +123,12 @@ d'expédition tiers) ; une commande de remplacement sera donc affectée à ce li
 | --- | --- |
 | `write_orders` (inclut la lecture) | annulation, remplacement, étiquettes et notes (le remboursement est accordé par la portée mais jamais utilisé par le service) |
 | `read_all_orders` | réclamations sur des commandes de plus de 60 jours ; sans validation pour une app d'organisation marchande ; indispensable à l'agrégat des ventes (sans elle, Shopify omet en silence les commandes de plus de 60 jours) |
-| `read_orders` (comprise dans `write_orders`) | lecture des commandes pour l'agrégat quotidien des ventes (`jobs/ventes.ts`), lecture seule |
+| `read_orders` (comprise dans `write_orders`) | lecture des commandes pour l'agrégat quotidien des ventes (`jobs/ventes.ts`, `jobs/ventes-histo.ts`, `jobs/ventes-actualiser.ts`), lecture seule. Champs lus (0035) : `id`, `name` (haché avant écriture), `createdAt`, `cancelledAt`, `taxesIncluded`, `customer { id }` seul (haché avant écriture, aucun autre champ client), totaux, remises, port, taxe, remboursé ; lignes : `title`, `quantity`, `currentQuantity`, `product { id }`, `variant { id }`, `discountedTotalSet`. Comptes seuls : `ordersCount` (contrôle `--verifier`), `abandonedCheckoutsCount` (jamais la liste des paniers) |
 | `read_reports` | **non retenue** : ShopifyQL n'est pas utilisé pour les ventes (agrégat calculé depuis les commandes) |
 | `write_returns` | création des retours (le remboursement d'un retour est traité par l'équipe) |
 | `write_order_edits` | correction d'une erreur avant expédition |
 | `read_customers` | historique d'un client sur plusieurs commandes |
-| `read_products`, `read_inventory`, `read_locations` | stock avant réexpédition, réponses produit |
+| `read_products`, `read_inventory`, `read_locations` | stock avant réexpédition, réponses produit ; catalogue de Mes chiffres (`jobs/ventes-catalogue.ts`, au plus une fois par 24 h) : variante, `inventoryQuantity`, produit (`id`, `title`, `status`, `createdAt`), `inventoryItem { tracked unitCost }` (coût d'achat d'aujourd'hui) |
 | `read_fulfillments` | service d'expédition (Primiweb, Futurlog) d'une commande |
 | `read_merchant_managed_fulfillment_orders`, `read_third_party_fulfillment_orders` | état « en attente », « en cours » chez le prestataire ; marquées « validation requise » : vérifier qu'elles sont accordées |
 

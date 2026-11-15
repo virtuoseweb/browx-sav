@@ -33,6 +33,19 @@
 | Durées de conservation | voir l'article 9 de l'accord. Règles déjà écrites : base limitée à des références, aucune pièce jointe. Autres durées : **à valider** (dossier clos [12] mois, journal par cas [12] mois, journaux d'exécution [7] jours, texte intégral des messages [aucun ou 90 jours]) |
 | Fin de contrat | restitution de l'export de la base puis suppression sous [30] jours, attestation écrite (article 11 de l'accord) |
 
+## 2 bis. Fiche de traitement : pilotage commercial de Brow.X (art. 30.2.b) [à valider par Brow.X]
+
+| Rubrique | Contenu |
+| --- | --- |
+| Traitement | agrégat des ventes de la boutique Shopify de Brow.X pour la page « Mes chiffres » de l'application (`jobs/ventes.ts`, `jobs/ventes-histo.ts`, `jobs/ventes-actualiser.ts`), lecture seule de Shopify |
+| Finalité | pilotage commercial : mesure du chiffre d'affaires, de la clientèle (acquisition, rétention) et du réachat par produit |
+| Personnes concernées | clientes de Brow.X (clientes professionnelles et leurs interlocuteurs) |
+| Catégories de données | date de commande, montants (total, remises, port, taxe, remboursé), produits achetés (clé produit, variante, quantité), deux clés hachées : clé de commande (HMAC du numéro de commande) et clé de cliente (HMAC de l'identifiant client Shopify), clé `SAV_CLE_HACHAGE` ; aucun nom, e-mail, adresse, téléphone ni numéro de commande en clair (garde `jobs/ventes-isolement.test.ts`, contrainte `CHECK` en base) |
+| Nature de la clé | la clé hachée reste une **donnée personnelle pseudonymisée** : quiconque détient `SAV_CLE_HACHAGE` et l'identifiant Shopify peut refaire le rapprochement ; la clé est un secret au même titre que les accès (`.env`, secrets du workflow) |
+| Destinataires | équipe de Brow.X dans l'application ; aucune transmission à un modèle d'IA par ce traitement |
+| Durée de conservation | **à valider par Brow.X** ; proposition : durée de la boutique pour les montants agrégés, effacement des clés de cliente au bout de 36 mois sans commande |
+| Validation | **à valider par Brow.X** avant la mise en service de la page |
+
 ## 3. Transferts hors Union européenne (art. 30.2.c)
 
 Garanties documentées dans `docs/rgpd/sources.md` (lecture du 2026-11-06). Aucune dérogation de l'article 49 n'est utilisée.
@@ -78,3 +91,4 @@ Description générale ; le détail est à l'article 7 de l'accord.
 | 2026-11-06 | corrections de revue : période couverte, pièces jointes et pièce d'identité, agrégateur, chiffrement, anonymisation | [nom] |
 | 2026-11-10 | pièces jointes et pièce d'identité : le Service peut les joindre au ticket Futurlog en mémoire seulement, sans les ouvrir au flux 4, la pièce d'identité n'étant jamais ouverte ; pièce d'identité demandée seulement en cas de colis perdu ou de contestation de livraison (Brow.X, 2026-11-10, point 4) | [nom] |
 | 2026-11-15 | lecture par l'IA des pièces que le flux demande (photos du flux 3, attestation signée, pièce d'identité du flux 4 quand elle est demandée), pour vérifier leur présence et leur conformité, puis jointes au ticket Futurlog ; Anthropic destinataire de ces pièces ; remplace « sans les ouvrir » et « le modèle d'IA ne reçoit ni pièce jointe ni pièce d'identité » ; suppression de la pièce d'identité de Gmail inchangée (consigne de Brow.X, transmise par Simon le 2026-11-15) | [nom] |
+| 2026-11-15 | nouvelle fiche « pilotage commercial » (paragraphe 2 bis) : agrégat des ventes au niveau commande et ligne, clés de commande et de cliente hachées (HMAC, `SAV_CLE_HACHAGE`), donnée personnelle pseudonymisée ; conservation proposée, **à valider par Brow.X** | [nom] |

@@ -10,7 +10,7 @@ import { reessaisShopify } from '../connectors/shopify.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Base } from '../store/db.ts';
 import { ventesJours, ventesJoursProduits } from '../store/schema-ventes.ts';
-import { CLE_MAJ, deverrouillerVentes, lireAgregat, lireMaj, verrouillerVentes } from '../store/ventes.ts';
+import { CLE_CATALOGUE, CLE_MAJ, deverrouillerVentes, hacheurDeLEnvironnement, lireAgregat, lireMaj, verrouillerVentes } from '../store/ventes.ts';
 import { evolutionProduits } from '../application/lib/business.ts';
 import { jourDeParis, jourPlus, joursDe } from '../store/ventes-calcul.ts';
 import { BUDGET_MS, BUDGET_RATTRAPAGE_MS, PAGES_MAX, RATTRAPAGE_JOURS_MAX, codeDeSortie, lancerVentes, lireArguments, resumerBilan } from './ventes.ts';
@@ -21,6 +21,7 @@ const DEPART = new Date('2026-11-13T15:07:00Z'); // vendredi 16 h 07 à Paris
 const AUJOURDHUI = '2026-11-13';
 const SOIXANTE_ET_UN = joursDe(jourPlus(AUJOURDHUI, -60), AUJOURDHUI);
 const CLI = fileURLToPath(new URL('./ventes.ts', import.meta.url));
+const CLE_ESSAI = 'cle-de-test-synthetique-job-ventes-0123456789-pas-un-secret';
 
 // Une commande de 10 € le matin de chaque jour suivi, deux unités de Gel.
 const habituelles = (): CommandeFactice[] => SOIXANTE_ET_UN.map((jour, i) => ({ id: 1000 + i, creeeLe: `${jour}T10:00:00Z`, total: '10.00', lignes: [{ titre: 'Gel', quantite: 2, restante: 2, produit: 7 }] }));
@@ -42,6 +43,16 @@ describe('arguments et bornes (sans base)', () => {
   });
 });
 
+describe('lancerVentes : hacheur obligatoire à l\'exécution', () => {
+  it('sans hacheur (appelant non typé) : lève avant toute lecture ou écriture, au lieu d\'écrire des jours à clés nulles', async () => {
+    const b = boutiqueFactice([], { maintenant: DEPART });
+    await assert.rejects(
+      lancerVentes({ db: undefined as never, config: b.config, maintenant: DEPART, journal: () => {} } as never),
+      /hacheur obligatoire/,
+    );
+  });
+});
+
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
 
@@ -53,18 +64,33 @@ describe('job des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DAT
     produits: await base.db.select().from(ventesJoursProduits).orderBy(ventesJoursProduits.jour, ventesJoursProduits.produitCle),
   });
   const lancer = (b: ReturnType<typeof boutiqueFactice>, o: Partial<Parameters<typeof lancerVentes>[0]> = {}) =>
-    lancerVentes({ db: base.db, config: b.config, maintenant: DEPART, journal: () => {}, ...o });
+    lancerVentes({ db: base.db, config: b.config, maintenant: DEPART, journal: () => {}, hacheur: hacheurDeLEnvironnement(), ...o });
 
-  before(async () => { base = ouvrir(URL_BASE!); });
+  before(async () => { base = ouvrir(URL_BASE!); process.env.SAV_CLE_HACHAGE = CLE_ESSAI; });
   beforeEach(async () => {
     reessaisShopify.max = 0;
     reessaisShopify.attenteBaseMs = 0;
-    await base.sql`truncate ventes_jours_produits, ventes_jours restart identity cascade`;
-    await base.sql`delete from curseurs where cle = ${CLE_MAJ}`;
+    await base.sql`truncate ventes_jours_produits, ventes_jours, ventes_commandes, ventes_commandes_lignes, catalogue_variantes, catalogue_produits restart identity cascade`;
+    await base.sql`delete from curseurs where cle like 'ventes:%'`;
     await base.sql`delete from parametres where cle = 'interrupteur_arret'`;
     await base.sql`drop trigger if exists test_ventes_refus on ventes_jours`;
   });
   after(async () => { if (base) { await base.sql`drop trigger if exists test_ventes_refus on ventes_jours`; await base.fermer(); } });
+
+  it('le signal de l\'appelant (Actualiser) coupe la lecture en vol bien avant le budget : borne, aucune commande lue, rien d\'écrit', async () => {
+    const b = boutiqueFactice(habituelles(), { maintenant: DEPART });
+    const bloquee: typeof b.config = { ...b.config, fetch: ((_url: string | URL | Request, init?: RequestInit) => new Promise<Response>((_, rejette) => {
+      init?.signal?.addEventListener('abort', () => rejette(new TypeError('coupé')));
+    })) as typeof fetch };
+    const controle = new AbortController();
+    setTimeout(() => controle.abort(), 100);
+    const t0 = Date.now();
+    const r = await lancer(b, { config: bloquee, signal: controle.signal, budgetMs: 60_000 });
+    assert.ok(Date.now() - t0 < 5_000, `coupé par le signal (${Date.now() - t0} ms)`);
+    assert.equal(r.etat, 'borne');
+    assert.equal(b.appels.filter((x) => x.nom === 'CommandesDuJour').length, 0);
+    assert.ok((await etat()).jours.every((x) => x.calculeLe === null), 'aucun jour calculé : seulement marqués à refaire');
+  });
 
   it('premier lancement sans état : curseur = instant de départ, 61 jours calculés (même vides), plus rien à refaire, la page lit l\'agrégat', async () => {
     const b = boutiqueFactice(habituelles().filter((c) => c.id % 7 !== 0), { maintenant: DEPART }); // quelques jours sans commande
@@ -234,10 +260,10 @@ describe('job des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DAT
     c.misAJourLe = '2026-11-13T17:00:00Z';
     b.taillePage = 1; // le jour du 10 octobre (2 commandes) se lit en 2 pages
     b.appels.length = 0;
-    b.casseAuAppel = 4; // 1 mises à jour, 2 capacité du seau, 3 page 1 du jour, 4 page 2 du jour : coupée
+    b.casseAuAppel = 5; // 1 mises à jour, 2 catalogue (vide, donc relu), 3 capacité du seau, 4 page 1 du jour, 5 page 2 du jour : coupée
     const avant = await etat();
     await assert.rejects(lancer(b, { maintenant: new Date('2026-11-13T17:30:00Z') }), /réseau/);
-    assert.deepEqual(b.appels.map((a) => a.nom), ['CommandesMisesAJour', 'CapaciteDuSeau', 'CommandesDuJour', 'CommandesDuJour']);
+    assert.deepEqual(b.appels.map((a) => a.nom), ['CommandesMisesAJour', 'CatalogueVariantes', 'CapaciteDuSeau', 'CommandesDuJour', 'CommandesDuJour']);
     const apres = await etat();
     const j10 = apres.jours.find((j) => j.jour === '2026-10-10')!;
     assert.equal(j10.aRefaire, true);
@@ -350,7 +376,7 @@ describe('job des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DAT
     const apres = new Date(DEPART.getTime() + 2 * 3_600_000);
     for (const jeton of [{ jeton: 'j', expireLe: Date.now() + 3_600_000, portees: ['read_orders', 'read_all_orders'] }, undefined]) {
       const t0 = Date.now();
-      const r = await lancerVentes({ db: base.db, config: bloquee, maintenant: apres, journal: () => {}, budgetMs: 300, jeton });
+      const r = await lancerVentes({ db: base.db, config: bloquee, maintenant: apres, journal: () => {}, budgetMs: 300, jeton, hacheur: hacheurDeLEnvironnement() });
       assert.ok(Date.now() - t0 < 5_000, `coupé au budget (${Date.now() - t0} ms)`);
       assert.equal(r.etat, 'borne');
     }
@@ -410,17 +436,52 @@ describe('job des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DAT
     assert.deepEqual([l.ok, !l.ok && l.raison], [false, 'jours_manquants']);
   });
 
+  it('Mes chiffres (§D.6) : le recalcul écrit le niveau commande (clés hachées, coût du catalogue relu d\'abord), et le catalogue n\'est relu qu\'une fois par 24 h', async () => {
+    const variantes = [{ variante: 71, produit: 7, titre: 'Gel', statut: 'ACTIVE', creeLe: '2025-01-01T00:00:00Z', cout: '3.00', devise: 'EUR', stock: 5, suivi: true }];
+    const cmds = habituelles().map((c) => ({ ...c, lignes: c.lignes!.map((l) => ({ ...l, variante: 71, montant: '10.00' })), client: 9_000_001 + (c.id % 4) }));
+    const b = boutiqueFactice(cmds, { maintenant: DEPART, variantes });
+    await lancer(b);
+    assert.equal(b.appels.filter((a) => a.nom === 'CatalogueVariantes').length, 1);
+    const [j] = await base.sql`select count(*)::int as n, count(detail_le)::int as d, sum(cout_centimes)::bigint as cout from ventes_jours`;
+    assert.deepEqual([j!.n, j!.d, Number(j!.cout)], [61, 61, 61 * 2 * 300]);
+    const [c] = await base.sql`select count(*)::int as n, count(distinct client_cle)::int as clientes, bool_and(commande_cle ~ '^[0-9a-f]{64}$') as hex from ventes_commandes`;
+    assert.deepEqual([c!.n, c!.clientes, c!.hex], [61, 4, true]);
+    assert.ok((await base.sql`select valeur from curseurs where cle = ${CLE_CATALOGUE}`).length === 1);
+    await lancer(b, { maintenant: new Date(DEPART.getTime() + 2 * 3_600_000), rattrapageJours: 2 });
+    assert.equal(b.appels.filter((a) => a.nom === 'CatalogueVariantes').length, 1, 'relevé de moins de 24 h : pas relu');
+  });
+
+  it('forcer et joursForces (Actualiser, §D.8) : dans l\'heure, sans commande modifiée, les N derniers jours sont relus quand même ; sans forcer : rapide', async () => {
+    const b = boutiqueFactice(habituelles(), { maintenant: DEPART });
+    await lancer(b);
+    const plusTard = new Date(DEPART.getTime() + 10 * 60_000);
+    assert.equal((await lancer(b, { maintenant: plusTard })).etat, 'rapide');
+    const r = await lancer(b, { maintenant: plusTard, forcer: true, joursForces: 3 });
+    assert.equal(r.etat, 'ok');
+    assert.deepEqual(r.joursRecalcules, [AUJOURDHUI, jourPlus(AUJOURDHUI, -1), jourPlus(AUJOURDHUI, -2)]);
+    await assert.rejects(lancer(b, { joursForces: 8 }), /joursForces/);
+  });
+
   describe('CLI (processus réel, aucun appel Shopify possible)', () => {
     const lancerCli = (args: string[], env: Record<string, string>) => spawnSync(process.execPath, [CLI, ...args], {
       env: { PATH: process.env.PATH ?? '', ...env }, encoding: 'utf8', timeout: 30_000,
     });
-    const ENV = () => ({ DATABASE_URL: URL_BASE!, SHOPIFY_STORE_HANDLE: 'invalide.invalide', SHOPIFY_CLIENT_ID: 'i', SHOPIFY_CLIENT_SECRET: 's', SHOPIFY_API_VERSION: '2026-07' });
+    const ENV = () => ({ DATABASE_URL: URL_BASE!, SAV_CLE_HACHAGE: CLE_ESSAI, SHOPIFY_STORE_HANDLE: 'invalide.invalide', SHOPIFY_CLIENT_ID: 'i', SHOPIFY_CLIENT_SECRET: 's', SHOPIFY_API_VERSION: '2026-07' });
 
     it('variables manquantes : sortie 1 et le nom de la variable, jamais sa valeur', () => {
       const r = lancerCli([], { DATABASE_URL: URL_BASE! });
       assert.equal(r.status, 1);
-      assert.match(r.stderr, /variables manquantes : SHOPIFY_STORE_HANDLE/);
+      assert.match(r.stderr, /variables manquantes : SAV_CLE_HACHAGE, SHOPIFY_STORE_HANDLE/);
       assert.doesNotMatch(r.stderr + r.stdout, new RegExp(URL_BASE!.split('@')[0]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    });
+
+    it('SAV_CLE_HACHAGE trop courte : sortie 1 avant toute lecture et toute base, sans la valeur', async () => {
+      await base.sql`insert into parametres (cle, valeur) values ('interrupteur_arret', 'oui') on conflict (cle) do update set valeur = 'oui'`;
+      const r = lancerCli([], { ...ENV(), SAV_CLE_HACHAGE: 'courte-cle' });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /SAV_CLE_HACHAGE/);
+      assert.doesNotMatch(r.stdout, /interrupteur/, 'la clé est vérifiée avant la base');
+      assert.doesNotMatch(r.stderr + r.stdout, /courte-cle/);
     });
 
     it('--rattrapage 91 : sortie 1', () => {

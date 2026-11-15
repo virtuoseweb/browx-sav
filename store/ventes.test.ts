@@ -5,20 +5,55 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { getTableColumns, sql } from 'drizzle-orm';
+import { getTableConfig } from 'drizzle-orm/pg-core';
+import type { PgTable } from 'drizzle-orm/pg-core';
 import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import { curseurs } from './schema.ts';
-import { ventesJours, ventesJoursProduits } from './schema-ventes.ts';
+import { catalogueProduits, catalogueVariantes, ventesCommandes, ventesCommandesLignes, ventesJours, ventesJoursProduits } from './schema-ventes.ts';
 import {
+  CLE_ACTUALISE, CLE_CATALOGUE, hacheurDeLEnvironnement, lireCoutsVariantes,
   CLE_MAJ, avancerMaj, deverrouillerVentes, ecrireJour, joursARefaire, lireAgregat, lireMaj, marquerJours, marquerJoursManquants, verrouillerVentes,
 } from './ventes.ts';
-import { agregerJour, agregerPeriode, jourPlus, joursDe, periodesDe } from './ventes-calcul.ts';
+import { agregerJour, agregerPeriode, cleClient, cleCommande, jourPlus, joursDe, periodesDe } from './ventes-calcul.ts';
+import type { CommandeAgregable } from './ventes-calcul.ts';
+import { hmac } from '../core/hachage.ts';
 
 const MIGRATION = readFileSync(new URL('./migrations/0033_ventes_jours.sql', import.meta.url), 'utf8');
-const COLONNES_PERMISES = {
+const MIGRATION_0035 = readFileSync(new URL('./migrations/0035_ventes_detail.sql', import.meta.url), 'utf8');
+const COLONNES_0033 = {
   ventes_jours: ['jour', 'commandes', 'annulees', 'total_centimes', 'devise', 'rembourse_centimes', 'a_refaire', 'calcule_le'],
   ventes_jours_produits: ['jour', 'produit_cle', 'produit_id', 'titre', 'quantite'],
 };
+// Liste blanche après 0035 : deux clés hachées seulement (commande_cle, client_cle), jamais numéro, nom, adresse, e-mail ni téléphone.
+const COLONNES_PERMISES = {
+  ventes_jours: [...COLONNES_0033.ventes_jours, 'remises_centimes', 'port_centimes', 'taxe_centimes', 'ca_produits_centimes', 'cout_centimes', 'ca_sans_cout_centimes', 'detail_le'],
+  ventes_jours_produits: [...COLONNES_0033.ventes_jours_produits, 'ca_centimes', 'cout_centimes'],
+  ventes_commandes: ['id', 'jour', 'cree_le', 'commande_cle', 'client_cle', 'total_centimes', 'remises_centimes', 'port_centimes', 'taxe_centimes', 'rembourse_centimes', 'devise', 'taxes_incluses'],
+  ventes_commandes_lignes: ['commande_ref', 'ligne', 'produit_cle', 'variante_id', 'quantite', 'ca_centimes', 'cout_centimes'],
+  catalogue_produits: ['produit_id', 'titre', 'statut', 'cree_le', 'lu_le'],
+  catalogue_variantes: ['variante_id', 'produit_id', 'cout_centimes', 'cout_devise', 'stock', 'stock_suivi', 'lu_le'],
+};
+const TABLES_VENTES: Record<string, PgTable> = {
+  ventes_jours: ventesJours, ventes_jours_produits: ventesJoursProduits, ventes_commandes: ventesCommandes,
+  ventes_commandes_lignes: ventesCommandesLignes, catalogue_produits: catalogueProduits, catalogue_variantes: catalogueVariantes,
+};
+
+// Description comparable d'une table telle que drizzle la décrit (getTableConfig) : colonnes (type, nullabilité, identité, clé primaire), contraintes CHECK,
+// clés étrangères (colonnes, table visée, suppression), index (colonnes, partiel ou non), clé primaire composée.
+function decrireSchema(t: PgTable) {
+  const c = getTableConfig(t);
+  return {
+    colonnes: c.columns.map((x) => `${x.name}:${x.getSQLType()}:${x.notNull ? 'non nul' : 'nul'}:${x.generatedIdentity ? 'identite' : '-'}:${x.primary ? 'pk' : '-'}`).sort(),
+    checks: c.checks.map((x) => x.name).sort(),
+    etrangeres: c.foreignKeys.map((f) => {
+      const r = f.reference();
+      return `${f.getName()}:${r.columns.map((x) => x.name).join(',')}>${getTableConfig(r.foreignTable).name}(${r.foreignColumns.map((x) => x.name).join(',')}):${f.onDelete ?? 'no action'}`;
+    }).sort(),
+    index: c.indexes.map((i) => `${i.config.name}:${i.config.columns.map((x) => (x as { name: string }).name).join(',')}:${i.config.where ? 'partiel' : 'plein'}`).sort(),
+    cles: c.primaryKeys.map((k) => `${k.getName()}:${k.columns.map((x) => x.name).join(',')}`).sort(),
+  };
+}
 
 describe('migration 0033 et schéma', () => {
   it('purement additive : deux tables neuves, une clé étrangère, un index partiel ; rien sur une table existante', () => {
@@ -32,10 +67,9 @@ describe('migration 0033 et schéma', () => {
   });
 
   it('colonnes en liste blanche : ni numéro de commande, ni client, adresse, e-mail ou nom (schéma Drizzle et SQL de la migration)', () => {
-    assert.deepEqual(Object.values(getTableColumns(ventesJours)).map((c) => c.name), COLONNES_PERMISES.ventes_jours);
-    assert.deepEqual(Object.values(getTableColumns(ventesJoursProduits)).map((c) => c.name), COLONNES_PERMISES.ventes_jours_produits);
+    for (const [nom, t] of Object.entries(TABLES_VENTES)) assert.deepEqual(Object.values(getTableColumns(t)).map((c) => c.name), COLONNES_PERMISES[nom as keyof typeof COLONNES_PERMISES], nom);
     const colonnes = [...MIGRATION.matchAll(/^\t"(\w+)" (?:date|integer|bigint|text|boolean|timestamp)/gm)].map((m) => m[1]);
-    assert.deepEqual([...new Set(colonnes)].sort(), [...new Set([...COLONNES_PERMISES.ventes_jours, ...COLONNES_PERMISES.ventes_jours_produits])].sort());
+    assert.deepEqual([...new Set(colonnes)].sort(), [...new Set([...COLONNES_0033.ventes_jours, ...COLONNES_0033.ventes_jours_produits])].sort());
   });
 
   it('le journal : 0033 est l\'entrée suivante, idx consécutif et `when` strictement croissant', () => {
@@ -44,6 +78,26 @@ describe('migration 0033 et schéma', () => {
     assert.ok(e);
     assert.equal(e.idx, entries.indexOf(e));
     assert.ok(e.when > entries[entries.indexOf(e) - 1]!.when);
+  });
+});
+
+describe('migration 0035 (§D.2) : forme et journal', () => {
+  it('additive : colonnes nullables ajoutées, quatre tables neuves, rien de supprimé ni de réécrit', () => {
+    assert.doesNotMatch(MIGRATION_0035, /\b(DROP|RENAME)\b|\b(UPDATE "|DELETE FROM|INSERT INTO)/i);
+    assert.doesNotMatch(MIGRATION_0035, /ADD COLUMN "\w+" [a-z ]+ NOT NULL/i, 'colonne ajoutée non nulle : un jour calculé avant 0035 la ferait refuser');
+    const tables = [...MIGRATION_0035.matchAll(/^CREATE TABLE "(\w+)"/gm)].map((m) => m[1]);
+    assert.deepEqual(tables, ['ventes_commandes', 'ventes_commandes_lignes', 'catalogue_produits', 'catalogue_variantes']);
+    assert.match(MIGRATION_0035, /CHECK \("commande_cle" is null or "commande_cle" ~ '\^\[0-9a-f\]\{64\}\$'\)/);
+    assert.match(MIGRATION_0035, /CHECK \("client_cle" is null or "client_cle" ~ '\^\[0-9a-f\]\{64\}\$'\)/);
+  });
+
+  it('journal : entrée idx 35, version 7, when 1795500000000, strictement après la dernière entrée et après 0034 de main (1795400000000)', () => {
+    const { entries } = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[] };
+    const e = entries.find((x) => x.tag === '0035_ventes_detail')!;
+    assert.deepEqual(e, { idx: 35, version: '7', when: 1795500000000, tag: '0035_ventes_detail', breakpoints: true });
+    const i = entries.indexOf(e);
+    assert.equal(i, entries.length - 1, 'dernière entrée');
+    assert.ok(e.when > entries[i - 1]!.when && e.when > 1795400000000);
   });
 });
 
@@ -84,12 +138,45 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
   };
 
   before(async () => { base = ouvrir(URL_BASE!); });
-  beforeEach(async () => { await base.sql`truncate ventes_jours_produits, ventes_jours restart identity cascade`; await base.sql`delete from curseurs where cle = ${CLE_MAJ}`; });
+  beforeEach(async () => {
+    await base.sql`truncate ventes_jours_produits, ventes_jours, ventes_commandes, ventes_commandes_lignes, catalogue_variantes, catalogue_produits restart identity cascade`;
+    await base.sql`delete from curseurs where cle in ${base.sql([CLE_MAJ, CLE_CATALOGUE, CLE_ACTUALISE])}`;
+  });
   after(async () => { await base?.fermer(); });
 
   it('les tables de la migration existent avec exactement les colonnes de la liste blanche', async () => {
-    const lignes = await base.sql`select table_name, column_name from information_schema.columns where table_schema = 'public' and table_name in ('ventes_jours', 'ventes_jours_produits') order by table_name, ordinal_position`;
+    const lignes = await base.sql`select table_name, column_name from information_schema.columns where table_schema = 'public' and table_name in ${base.sql(Object.keys(COLONNES_PERMISES))} order by table_name, ordinal_position`;
     for (const [table, colonnes] of Object.entries(COLONNES_PERMISES)) assert.deepEqual(lignes.filter((l) => l.table_name === table).map((l) => l.column_name), colonnes);
+  });
+
+  it('schéma drizzle égal à la base migrée (§D.3) pour les six tables : colonnes, types, nullabilité, identité, CHECK, clés, index', async () => {
+    for (const [nom, t] of Object.entries(TABLES_VENTES)) {
+      const cols = await base.sql`select c.column_name, c.data_type, c.is_nullable, c.is_identity,
+        exists (select 1 from information_schema.table_constraints tc join information_schema.key_column_usage k on k.constraint_name = tc.constraint_name
+          where tc.table_name = c.table_name and tc.constraint_type = 'PRIMARY KEY' and k.column_name = c.column_name
+          and (select count(*) from information_schema.key_column_usage k2 where k2.constraint_name = tc.constraint_name) = 1) as pk
+        from information_schema.columns c where c.table_schema = 'public' and c.table_name = ${nom}`;
+      const checks = await base.sql`select conname from pg_constraint where conrelid = ${nom}::regclass and contype = 'c'`;
+      const fks = await base.sql`select conname, pg_get_constraintdef(oid) as def from pg_constraint where conrelid = ${nom}::regclass and contype = 'f'`;
+      const pks = await base.sql`select conname, (select string_agg(a.attname, ',' order by k.n) from unnest(conkey) with ordinality k(att, n) join pg_attribute a on a.attrelid = conrelid and a.attnum = k.att) as cols
+        from pg_constraint where conrelid = ${nom}::regclass and contype = 'p' and array_length(conkey, 1) > 1`;
+      const idx = await base.sql`select indexname, indexdef from pg_indexes where schemaname = 'public' and tablename = ${nom} and indexname not like '%pkey' and indexname not like '%\_pk'`;
+      const suppression = (def: string) => /ON DELETE CASCADE/.test(def) ? 'cascade' : 'no action';
+      const enBase = {
+        colonnes: cols.map((c) => `${c.column_name}:${c.data_type}:${c.is_nullable === 'NO' ? 'non nul' : 'nul'}:${c.is_identity === 'YES' ? 'identite' : '-'}:${c.pk ? 'pk' : '-'}`).sort(),
+        checks: checks.map((c) => c.conname as string).sort(),
+        etrangeres: fks.map((f) => {
+          const m = /^FOREIGN KEY \(([^)]+)\) REFERENCES (\w+)\(([^)]+)\)/.exec(f.def as string)!;
+          return `${f.conname}:${m[1]!.replace(/[" ]/g, '')}>${m[2]}(${m[3]!.replace(/[" ]/g, '')}):${suppression(f.def as string)}`;
+        }).sort(),
+        index: idx.map((i) => {
+          const m = /USING btree \(([^)]+)\)( WHERE .*)?$/.exec(i.indexdef as string)!;
+          return `${i.indexname}:${m[1]!.replace(/[" ]/g, '')}:${m[2] ? 'partiel' : 'plein'}`;
+        }).sort(),
+        cles: pks.map((k) => `${k.conname}:${k.cols}`).sort(),
+      };
+      assert.deepEqual(enBase, decrireSchema(t), nom);
+    }
   });
 
   it('curseur : absent = null ; avance, ne recule jamais ; passage_id reste nul', async () => {
@@ -207,6 +294,131 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
     assert.equal(gel.length, 1);
     assert.equal(gel[0]!.titre, 'Gel sourcils V2');
     assert.equal(l.agregat.courante.totalCentimes, null);
+  });
+
+  // ---------- §D.6 : écriture du niveau commande et ligne ----------
+  const CLE_ESSAI = 'cle-de-test-synthetique-0123456789abcdef-pas-un-secret';
+  const det = (jour: string, n: number, o: Partial<CommandeAgregable> = {}): CommandeAgregable => ({
+    creeeLe: `${jour}T${String(8 + n).padStart(2, '0')}:00:00Z`, annuleeLe: null, total: { montant: '120.00', devise: 'EUR' }, rembourse: '0.00',
+    remises: '0.00', port: '4.90', taxe: '20.00', taxesIncluses: true, nom: `#${15400 + n}`, clientId: `gid://shopify/Customer/${9000001 + (n % 3)}`,
+    lignes: [
+      { produitId: 1, varianteId: 11, titre: 'Gel test A', quantite: 2, quantiteInitiale: 2, total: '60.00' },
+      { produitId: 2 + (n % 2), varianteId: 21 + (n % 2), titre: 'Gel test B', quantite: 1 + (n % 2), quantiteInitiale: 2, total: '55.10' },
+    ],
+    ...o,
+  });
+  const avecCle = async <T>(f: () => Promise<T>): Promise<T> => {
+    const avant = process.env.SAV_CLE_HACHAGE;
+    process.env.SAV_CLE_HACHAGE = CLE_ESSAI;
+    try { return await f(); } finally { if (avant === undefined) delete process.env.SAV_CLE_HACHAGE; else process.env.SAV_CLE_HACHAGE = avant; }
+  };
+
+  it('ecrireJour (§D.6) : niveau commande et ligne écrit avec le jour, detail_le et calcule_le posés (MD9), sommes des lignes = ventes_jours_produits, par produit et par commande', async () => {
+    await avecCle(async () => {
+      const jour = '2026-10-05';
+      const couts = { devise: 'EUR', parVariante: new Map([[11, 700], [21, 900]]) };
+      const c = agregerJour(Array.from({ length: 7 }, (_, n) => det(jour, n)), hacheurDeLEnvironnement(), couts);
+      await ecrireJour(base.db, jour, c, MAJ);
+      const [j] = await base.sql`select * from ventes_jours where jour = ${jour}`;
+      assert.equal(new Date(j!.calcule_le).toISOString(), MAJ.toISOString());
+      assert.equal(new Date(j!.detail_le).toISOString(), MAJ.toISOString());
+      assert.deepEqual([j!.remises_centimes, j!.port_centimes, j!.taxe_centimes].map(Number), [0, 7 * 490, 7 * 2000]);
+      assert.equal(Number(j!.ca_produits_centimes), c.caProduitsCentimes);
+      assert.equal(Number(j!.cout_centimes), c.coutCentimes);
+      assert.equal(Number(j!.ca_sans_cout_centimes), c.caSansCoutCentimes);
+      assert.ok(c.caSansCoutCentimes! > 0, 'la variante 22 n\'a pas de coût');
+      const parProduit = await base.sql`select l.produit_cle, sum(l.quantite)::int as q, sum(l.ca_centimes)::bigint as ca, count(l.cout_centimes) = count(*) as cout_connu, sum(l.cout_centimes)::bigint as cout
+        from ventes_commandes_lignes l join ventes_commandes c on c.id = l.commande_ref where c.jour = ${jour} group by 1 order by 1`;
+      const produits = await base.sql`select produit_cle, quantite, ca_centimes, cout_centimes from ventes_jours_produits where jour = ${jour} order by 1`;
+      assert.equal(parProduit.length, produits.length);
+      for (const [i, p] of produits.entries()) {
+        assert.equal(parProduit[i]!.produit_cle, p.produit_cle);
+        assert.equal(parProduit[i]!.q, p.quantite);
+        assert.equal(Number(parProduit[i]!.ca), Number(p.ca_centimes));
+        assert.equal(parProduit[i]!.cout_connu ? Number(parProduit[i]!.cout) : null, p.cout_centimes === null ? null : Number(p.cout_centimes));
+      }
+      // par commande : chaque commande porte SES lignes (un mauvais appariement des identifiants rendus par paquets se verrait ici)
+      const parCommande = await base.sql`select c.commande_cle, c.client_cle, c.total_centimes, sum(l.quantite)::int as q from ventes_commandes c join ventes_commandes_lignes l on l.commande_ref = c.id where c.jour = ${jour} group by c.id order by c.cree_le`;
+      assert.deepEqual(parCommande.map((x) => [x.commande_cle, x.q]), c.commandesDetail.map((x) => [x.commandeCle, x.lignes.reduce((s, l) => s + l.quantite, 0)]));
+      assert.equal(parCommande[0]!.commande_cle, cleCommande(hmac, '#15400'));
+      assert.equal(parCommande[0]!.client_cle, cleClient(hmac, 'gid://shopify/Customer/9000001'));
+    });
+  });
+
+  it('ecrireJour par paquets de 500 : 1 203 commandes d\'un jour, chacune avec ses lignes (identifiants rendus appariés dans l\'ordre)', async () => {
+    await avecCle(async () => {
+      const jour = '2026-10-06';
+      const cmds = Array.from({ length: 1203 }, (_, n) => det(jour, 0, { creeeLe: new Date(Date.parse(`${jour}T06:00:00Z`) + n * 1000).toISOString(), nom: `#${200000 + n}`,
+        lignes: Array.from({ length: 1 + (n % 3) }, (_, k) => ({ produitId: 1, varianteId: 11, titre: 'Gel test A', quantite: 1, quantiteInitiale: 1, total: '1.00' })) }));
+      const c = agregerJour(cmds, hacheurDeLEnvironnement(), null);
+      await ecrireJour(base.db, jour, c, MAJ);
+      const r = await base.sql`select c.commande_cle, count(l.*)::int as n from ventes_commandes c join ventes_commandes_lignes l on l.commande_ref = c.id where c.jour = ${jour} group by c.id`;
+      assert.equal(r.length, 1203);
+      const attendu = new Map(c.commandesDetail.map((x) => [x.commandeCle, x.lignes.length]));
+      for (const x of r) assert.equal(x.n, attendu.get(x.commande_cle), x.commande_cle);
+    });
+  });
+
+  it('ecrireJour remplace le niveau commande (MD3) : rejoué, même état ; une commande retirée disparaît avec ses lignes', async () => {
+    await avecCle(async () => {
+      const jour = '2026-10-07';
+      const h = hacheurDeLEnvironnement();
+      await ecrireJour(base.db, jour, agregerJour([det(jour, 1), det(jour, 2)], h, null), MAJ);
+      const etat = async () => ({ c: (await base.sql`select commande_cle, total_centimes from ventes_commandes order by commande_cle`).map((x) => ({ ...x })), l: Number((await base.sql`select count(*) as n from ventes_commandes_lignes`)[0]!.n) });
+      const avant = await etat();
+      await ecrireJour(base.db, jour, agregerJour([det(jour, 1), det(jour, 2)], h, null), MAJ);
+      assert.deepEqual(await etat(), avant);
+      await ecrireJour(base.db, jour, agregerJour([det(jour, 1)], h, null), MAJ);
+      const apres = await etat();
+      assert.equal(apres.c.length, 1);
+      assert.equal(apres.l, 2);
+    });
+  });
+
+  it('une écriture du niveau commande qui échoue n\'écrit rien du jour (transaction unique avec ventes_jours et ventes_jours_produits)', async () => {
+    const jour = '2026-10-08';
+    await marquerJours(base.db, [jour]);
+    const c = agregerJour([det(jour, 1)]);
+    c.commandesDetail[0]!.clientCle = 'gid://shopify/Customer/9000001'; // refusé par le CHECK : jamais un gid en base
+    await assert.rejects(ecrireJour(base.db, jour, c, MAJ));
+    const [l] = await base.db.select().from(ventesJours);
+    assert.deepEqual([l!.aRefaire, l!.calculeLe, l!.detailLe], [true, null, null]);
+    assert.equal(Number((await base.sql`select count(*) as n from ventes_commandes`)[0]!.n), 0);
+    assert.equal((await base.db.select().from(ventesJoursProduits)).length, 0);
+  });
+
+  it('hacheurDeLEnvironnement : HMAC de la clé lue à chaque appel ; sans clé, il lève (jamais une clé vide)', async () => {
+    const avant = process.env.SAV_CLE_HACHAGE;
+    delete process.env.SAV_CLE_HACHAGE;
+    try {
+      const h = hacheurDeLEnvironnement();
+      assert.throws(() => h.client('gid://shopify/Customer/9000001'), /SAV_CLE_HACHAGE/);
+      process.env.SAV_CLE_HACHAGE = CLE_ESSAI;
+      assert.equal(h.client('gid://shopify/Customer/9000001'), cleClient(hmac, 'gid://shopify/Customer/9000001'));
+      assert.match(h.commande('#15400'), /^[0-9a-f]{64}$/);
+    } finally { if (avant === undefined) delete process.env.SAV_CLE_HACHAGE; else process.env.SAV_CLE_HACHAGE = avant; }
+  });
+
+  it('lireCoutsVariantes : null si le catalogue est vide ; sinon les variantes à coût renseigné, de la devise la plus fréquente', async () => {
+    assert.equal(await lireCoutsVariantes(base.db), null);
+    const lu = new Date('2026-11-15T06:00:00Z');
+    await base.db.insert(catalogueProduits).values({ produitId: 1, titre: 'Gel test A', luLe: lu });
+    await base.db.insert(catalogueVariantes).values([
+      { varianteId: 11, produitId: 1, coutCentimes: 700, coutDevise: 'EUR', luLe: lu }, { varianteId: 12, produitId: 1, coutCentimes: null, luLe: lu },
+      { varianteId: 13, produitId: 1, coutCentimes: 650, coutDevise: 'EUR', luLe: lu }, { varianteId: 14, produitId: 1, coutCentimes: 9, coutDevise: 'USD', luLe: lu },
+    ]);
+    const c = await lireCoutsVariantes(base.db);
+    assert.equal(c!.devise, 'EUR');
+    assert.deepEqual([...c!.parVariante].sort(), [[11, 700], [13, 650]]);
+  });
+
+  it('lireAgregat : le compte des jours à refaire est borné à la fenêtre (MD6) ; un vieux jour à refaire n\'y entre pas', async () => {
+    await avancerMaj(base.db, MAJ);
+    await remplir();
+    await marquerJours(base.db, ['2025-01-15', precedente[0]]);
+    const l = await lireAgregat(base.db);
+    assert.ok(l.ok);
+    if (l.ok) assert.equal(l.agregat.joursARefaire, 1);
   });
 
   it('verrou propre au job : un second ne le prend pas tant que le premier le tient, et il est distinct de celui du passage', async () => {

@@ -11,7 +11,7 @@ import { boutiqueFactice } from '../../jobs/ventes-boutique-factice.ts';
 import type { CommandeFactice } from '../../jobs/ventes-boutique-factice.ts';
 import { ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
-import { ecrireJour, lireAgregat, marquerJours } from '../../store/ventes.ts';
+import { ecrireJour, hacheurDeLEnvironnement, lireAgregat, marquerJours } from '../../store/ventes.ts';
 import { agregerJour, jourPlus, joursDe, periodesDe } from '../../store/ventes-calcul.ts';
 import { phraseVentes, produitsVendus, ventes } from './business.ts';
 import { AUJOURDHUI, CHIFFRES_EQUIPE } from './vocabulaire-equipe.ts';
@@ -101,7 +101,7 @@ function commandesDeTest(): CommandeFactice[] {
 
 describe('agrégat des ventes lu par la page', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
   let base: Base;
-  before(async () => { base = ouvrir(URL_BASE!); });
+  before(async () => { base = ouvrir(URL_BASE!); process.env.SAV_CLE_HACHAGE = 'cle-de-test-synthetique-agregat-ventes-0123456789-pas-un-secret'; });
   beforeEach(async () => {
     reessaisShopify.max = 0;
     viderJetons();
@@ -112,7 +112,7 @@ describe('agrégat des ventes lu par la page', { skip: URL_BASE ? false : 'SAV_T
 
   const remplir = async (commandes: CommandeFactice[]) => {
     const b = boutiqueFactice(commandes, { maintenant: DEPART });
-    await lancerVentes({ db: base.db, config: b.config, maintenant: DEPART, journal: () => {} });
+    await lancerVentes({ db: base.db, config: b.config, maintenant: DEPART, journal: () => {}, hacheur: hacheurDeLEnvironnement() });
     return b;
   };
   const enLegeres = (cs: CommandeFactice[], de: string, a: string): CommandeLegere[] => {

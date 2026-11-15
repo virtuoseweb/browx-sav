@@ -155,6 +155,19 @@ jobs:
         run: node jobs/ventes.ts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
+          SHOPIFY_STORE_HANDLE: ${{ secrets.SHOPIFY_STORE_HANDLE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
+      - name: Maturité des ventes
+        # Relit au plus 10 jours sortis de la fenêtre du cron (remboursements arrivés après le calcul). Échec sans effet ; le délai du job (6 min) peut le couper.
+        timeout-minutes: 5
+        continue-on-error: true
+        run: node jobs/ventes-histo.ts --maturite --max-jours 10
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
           SHOPIFY_STORE_HANDLE: ${{ secrets.SHOPIFY_STORE_HANDLE }}
           SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
           SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
