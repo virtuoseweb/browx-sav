@@ -88,7 +88,7 @@ Dès que vous envoyez une réponse, la demande passe dans « En attente de la cl
 Une décision qui vous attend reste dans « À vous de répondre », même après plusieurs semaines.
 Un ancien lien vers « Le service s’en occupe » ouvre « Traitées par le service ».
 
-Le filtre « Sujet » (puis « Afficher ») restreint la liste. La date de chaque ligne est celle du dernier message de la cliente chez Gmail ; quand elle n’est pas connue, la ligne écrit « lu » devant l’heure à laquelle le service a lu le message.
+Le filtre « Sujet » (puis « Afficher ») restreint la liste. La date de chaque ligne est celle du dernier message de la cliente chez Gmail ; quand elle n’est pas connue, la ligne écrit « lu » devant l’heure à laquelle le service a lu le message. Dans « En attente de la cliente », c’est l’inverse : la ligne écrit « répondu » devant la date de votre dernière réponse partie (Gmail ou application) ; une réponse qui n’est pas encore partie ne compte pas, et si aucune date n’est connue, la ligne garde l’affichage ci-dessus.
 La même date se lit dans l’affichage « Par cliente », sur la page de la demande et sur Aujourd’hui, et le tri « Trier par » suit cette date.
 La liste montre 50 demandes par page : « Page suivante » pour voir les plus anciennes.
 Les publicités et les messages automatiques ne sont pas listés.

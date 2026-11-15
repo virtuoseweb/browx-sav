@@ -166,8 +166,11 @@ export function quandCourt(d: Date, maintenant: Date): string {
 // Date d'une demande dans une ligne (lot « Demandes justes ») : celle du dernier message de la cliente chez Gmail, ou, à défaut, l'heure de lecture du service
 // dite « lu » : une date ne se fait jamais passer pour l'autre. Une seule règle pour la liste, la vue par cliente, la page et l'accueil.
 export type SourceDateDemande = 'gmail' | 'lecture';
-export const dateAffichee = (d: Date, source: SourceDateDemande, maintenant: Date): string => (source === 'gmail' ? quandCourt(d, maintenant) : DEMANDES.date.lu(quandCourt(d, maintenant)));
-export const titreDate = (source: SourceDateDemande): string => (source === 'gmail' ? DEMANDES.date.infobulleGmail : DEMANDES.date.infobulleLu);
+// `repondueLe` (onglet « En attente de la cliente ») : la date de notre dernière réponse, dite « répondu » ; absente : la règle ci-dessus, inchangée.
+export const dateAffichee = (d: Date, source: SourceDateDemande, maintenant: Date, repondueLe: Date | null = null): string =>
+  (repondueLe !== null ? DEMANDES.date.repondu(quandCourt(repondueLe, maintenant)) : source === 'gmail' ? quandCourt(d, maintenant) : DEMANDES.date.lu(quandCourt(d, maintenant)));
+export const titreDate = (source: SourceDateDemande, repondueLe: Date | null = null): string =>
+  (repondueLe !== null ? DEMANDES.date.infobulleRepondu : source === 'gmail' ? DEMANDES.date.infobulleGmail : DEMANDES.date.infobulleLu);
 // « à l'instant », « il y a 25 min », « il y a 2 h », « il y a 3 jours »
 export function ilYa(d: Date, maintenant: Date): string {
   const min = Math.max(0, Math.floor((maintenant.getTime() - d.getTime()) / 60_000));

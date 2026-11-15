@@ -658,6 +658,9 @@ export const DEMANDES = {
   // Date d'une demande : celle du dernier message de la cliente chez Gmail quand elle est connue, sinon l'heure où le service l'a lu (dite « lu »).
   date: {
     lu: (quand: string) => `lu ${quand}`,
+    // Onglet « En attente de la cliente » : la date de notre dernière réponse (Gmail ou application) remplace les deux autres.
+    repondu: (quand: string) => `répondu ${quand}`,
+    infobulleRepondu: 'Date de votre dernière réponse (Gmail ou application).',
     infobulleGmail: 'Date du dernier message de la cliente.',
     infobulleLu: 'Heure à laquelle le service a lu le message : la date du message n’est pas connue.',
   },
