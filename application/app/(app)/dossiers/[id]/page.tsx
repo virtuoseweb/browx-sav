@@ -10,7 +10,7 @@ import 'server-only';
 import { base } from '../../../../lib/base.ts';
 import { exceptionsATraiter } from '../../../../lib/conversation.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
-import { faitsDeLaDemande, marquesDesDecisions } from '../../../../lib/demandes-base.ts';
+import { faitsDeLaDemande, marquesDesDecisions, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
 import { sujetAffiche } from '../../../../lib/demandes.ts';
 import { empreintesDuClientShopify, identiteDuDossier } from '../../../../../store/identite.ts';
 import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '../../../../lib/lecture-directe.ts';
@@ -20,9 +20,9 @@ import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
-import { STATUTS_MANUEL_BLOQUANT, observationsColis } from '../../../../../store/schema.ts';
+import { STATUTS_MANUEL_BLOQUANT, decisions, observationsColis } from '../../../../../store/schema.ts';
 import { clientParEmpreintes, dossier, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { Section } from '../../../../lib/affichage.tsx';
 import { agentBoutiqueOuvert } from '../../../../components/agent-boutique.ts';
 import { enqueteDeLaDemande } from '../../../../lib/enquete-equipe.ts';
@@ -143,8 +143,13 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // Détail de « Autre » : la ligne de la dernière décision du routeur du dossier qui en porte une, sinon le motif de la dernière (même lecture que la liste :
 // lireSousCategoriesDeDossiers). Lecture en échec : le sujet seul.
   const sousCategorie = (await lireSousCategoriesDeDossiers(db, [d.id]).catch(() => new Map<number, SousCategorieLue>())).get(d.id) ?? null;
+  // Journal « Ce que le service a fait » : codes d'action des décisions et ce que le routeur aurait fait avant la réponse de l'équipe (lecture en échec : le journal sans ces lignes).
+  const traitement = (await traitementsDesDemandes(db, [d.id]).catch(() => new Map())).get(d.id);
+  const actionsDesDecisions = new Map<number, readonly string[]>(
+    (await db.select({ id: decisions.id, actions: decisions.actions }).from(decisions).where(eq(decisions.dossierId, d.id)).catch(() => [])).map((l) => [l.id, l.actions]),
+  );
   const x: DonneesDemande = {
-    d, fils: filsReponse, chronologie, groupe: faits.groupe, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
+    d, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {

@@ -59,6 +59,10 @@ export interface DonneesDemande {
   fils: string[]; // fils proposés à la réponse (au plus FILS_MAX)
   chronologie: ElementChronologie[];
   groupe: GroupeDemandes;
+  recuLe: Date; // date de la demande, la même que la liste (lib/demandes-base.ts dateDemandeEnBase) : le dernier message de la cliente chez Gmail, sinon l'heure de lecture
+  recuSource: 'gmail' | 'lecture';
+  actionsDesDecisions?: ReadonlyMap<number, readonly string[]>; // codes d'action de chaque décision, pour dire « aurait » au conditionnel
+  ombre?: { decision: number; routeAujourdhui: string; codeMessage: string | null; motif: string } | null; // ce que le routeur aurait fait avant la réponse de l'équipe
   reponseGmailLe: Date | null; // lot E1 : réponse tapée dans Gmail qui compte pour le groupe (lib/demandes-base.ts, faitsDeLaDemande)
   sujet: string | null; // clé de sujet (lib/demandes.ts)
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (IA, route d'ombre ou motif) de la dernière décision du routeur ; absent : le sujet seul
@@ -78,7 +82,7 @@ export interface DonneesDemande {
   maintenant: Date;
 }
 
-const FAMILLE_GROUPE: Record<GroupeDemandes, Famille> = { aVous: 'etat-attention', service: 'etat-envoi', reglees: 'etat-clos' };
+const FAMILLE_GROUPE: Record<GroupeDemandes, Famille> = { aVous: 'etat-attention', attente: 'etat-brouillon', traitees: 'etat-envoi', reglees: 'etat-clos', autre: 'etat-clos' };
 const EN_ATTENTE = new Set(['brouillon_prevu', 'planifie', 'prevu']);
 export const messagesDe = (lus: FilsAffiches): MessageFil[] => lus.fils.flatMap((f) => f.messages.map((m) => ({ ...m, filId: f.id })));
 
@@ -116,8 +120,9 @@ function Titre({ nom, sujet, phrase, fiche = null }: { nom: string | null; sujet
   );
 }
 
-async function TitreLu({ sujet, lecture, shopify, boite, demandeur, maintenant, identiteId = null }: {
+async function TitreLu({ sujet, lecture, shopify, boite, demandeur, maintenant, identiteId = null, recuLe, recuSource }: {
   sujet: string; lecture: DonneesDemande['lecture']; shopify: DonneesDemande['shopify']; boite: string | null; demandeur: string | null; maintenant: Date; identiteId?: string | null;
+  recuLe: Date; recuSource: 'gmail' | 'lecture';
 }) {
   const [g, s, parId] = await Promise.all([lecture ?? Promise.resolve(null), shopify ?? Promise.resolve(null), identiteId === null ? Promise.resolve(null) : lireNomsParIds(process.env, [identiteId])]);
   const derniere = g?.etat === 'ok' ? dernierDeLaCliente(g.valeur, boite, demandeur) : null;
@@ -129,7 +134,10 @@ async function TitreLu({ sujet, lecture, shopify, boite, demandeur, maintenant, 
   const activite = client?.id ? await lireActiviteClient(process.env, client.id) : null;
   const v = activite?.etat === 'ok' ? activite.valeur?.ventes ?? null : null;
   const partiel = activite?.etat === 'ok' && activite.valeur !== null && activite.valeur.partiel;
-  const phrases = [derniere && DEMANDE.aEcrit(quand(new Date(derniere.date), maintenant)), v !== null && v.commandes > 0 && DEMANDE.commandes(v.commandes, v.annulees, partiel)];
+  // Même date que la liste, la vue par cliente et l'accueil (une seule source, lib/demandes-base.ts dateDemandeEnBase) : celle de Gmail quand la base la connaît,
+  // sinon l'heure où le service a lu le message, dite « lu » ; jamais la lecture directe du fil, qui ferait dire autre chose à la page qu'à la liste.
+  const dateEcrit = recuSource === 'gmail' ? DEMANDE.aEcrit(quand(recuLe, maintenant)) : DEMANDE.sonMessageLu(quand(recuLe, maintenant));
+  const phrases = [dateEcrit, v !== null && v.commandes > 0 && DEMANDE.commandes(v.commandes, v.annulees, partiel)];
   // Fiche : le client de la commande citée, sinon celui retrouvé par le passage, sinon la fiche par empreinte du demandeur (lib/liaison-demande.ts).
   const fiche = hrefFicheCliente({ shopifyId: client?.id, identiteId, empreinte: demandeur });
   return <Titre nom={nom} sujet={sujet} phrase={phrases.filter(Boolean).join(' ') || null} fiche={fiche} />;
@@ -429,7 +437,10 @@ function Verifie({ x, enquete, autres }: { x: DonneesDemande; enquete: ReactNode
 }
 
 function FaitParLeService({ x }: { x: DonneesDemande }) {
-  const actions = actionsDuService(x.chronologie, x.aTraiter.flatMap((a) => (a.marque === null ? [] : [a.marque])));
+  const derniereDecision = [...x.chronologie].reverse().find((e) => e.genre === 'decision' && !/^(envoi|ticket|decision|manuel):/.test(e.messageGmail));
+  const actions = actionsDuService(x.chronologie, x.aTraiter.flatMap((a) => (a.marque === null ? [] : [a.marque])), {
+    maintenant: x.maintenant, actionsDesDecisions: x.actionsDesDecisions, ombre: x.ombre ?? null, reponseGmailLe: x.reponseGmailLe, derniereDecision: derniereDecision?.id ?? null,
+  });
   return (
     <PanneauRepliable resume={<span className="fort">{DEMANDE.fait}</span>}>
       <div className="dm-panneau" data-service>
@@ -485,7 +496,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null }:
       </nav>
       <header className="dm-entete">
         <Suspense fallback={<Titre nom={null} sujet={libelleSujet} phrase={<span className="squelette dm-squelette-phrase" aria-hidden="true" />} />}>
-          <TitreLu sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} />
+          <TitreLu sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} recuLe={x.recuLe} recuSource={x.recuSource} />
         </Suspense>
         <div className="dm-entete-gestes">
           <Marqueur famille={FAMILLE_GROUPE[groupe]}>

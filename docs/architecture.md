@@ -315,6 +315,7 @@ l'écrit dans `routes_ombre` (`store/schema-ombre.ts`, hors de la version du rou
 - Version de l'ombre : fichiers décisifs et modèles effectifs, sans les réglages `mode_<flux>` (l'ombre calcule sans mode : ouvrir un flux
   ne remet pas la mesure à zéro).
 - `meme_message` faux : la cliente a réécrit après la réponse de l'équipe, l'ombre a décidé un autre message ; à exclure de la mesure.
+- Lecture par l'application (lot « Demandes justes ») : l'onglet « Traitées par le service » et le journal d'une demande lisent la dernière ligne d'ombre d'une demande (`meme_message` vrai) par les deux seules sorties de `store/ombre-humain.ts` (`ombreDuDossierSql`, `lireOmbreDesDossiers`) ; l'application ne nomme pas la table (garde `jobs/ombre-isolement.test.ts`). Lecture seule, hors décision, envoi et disjoncteur ; la migration 0023 doit être appliquée (comme pour toute table lue par la liste).
 - Rattrapage des fils plus anciens : `node --env-file=.env jobs/ombre-humain.ts --rattrapage <jours ≤ 30> --max <fils ≤ 50>`, source
   `rattrapage`, refusé au cron et sur GitHub, jamais lancé sans accord de Simon.
 - Mesure : `node --env-file=.env scripts/mesure-ombre.ts --sortie data/mesure-ombre.md` (lecture seule) : par flux et par source (jamais

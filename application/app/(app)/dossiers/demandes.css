@@ -161,6 +161,13 @@
 .dm-ligne-sujet { color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dm-ligne-quand { color: var(--body); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dm-ligne-etat { justify-self: end; }
+/* « Traitées par le service » : ce que le service a fait ou aurait fait, puis ce que l'équipe a fait, sous la ligne (rangée suivante de la grille). */
+.dm-ligne-traitement { grid-area: auto; grid-column: 1 / -1; display: grid; gap: var(--e-1); font-size: 13px; line-height: 20px; min-width: 0; }
+.dm-traitement-service { color: var(--ink); overflow-wrap: anywhere; }
+.dm-traitement-equipe { overflow-wrap: anywhere; }
+.dc-demande .dm-ligne-traitement { padding-top: var(--e-1); }
+/* Onglet « Autres demandes » : une phrase dit ce que l'onglet contient. */
+.dm-explication { margin: 0; color: var(--body); }
 .dm-squelette-nom { display: inline-block; width: 96px; height: 14px; border-radius: var(--r-xs); vertical-align: middle; }
 /* Sous 1100 px (tablette, téléphone) : la colonne de contenu ne tient plus quatre colonnes ; une carte de deux rangées par demande. */
 @media (max-width: 1099px) {

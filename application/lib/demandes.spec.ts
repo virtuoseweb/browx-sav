@@ -22,10 +22,11 @@ const MAINTENANT = new Date('2026-11-13T14:00:00Z');
 describe('vue et sujet de l\'URL', () => {
   it('vue : défaut « à vous de répondre », valeur inconnue ignorée', () => {
     assert.equal(lireVue({}), 'a-vous');
-    assert.equal(lireVue({ vue: 'service' }), 'service');
-    assert.equal(lireVue({ vue: ['reglees', 'service'] }), 'reglees');
+    assert.equal(lireVue({ vue: 'traitees' }), 'traitees');
+    assert.equal(lireVue({ vue: ['reglees', 'attente'] }), 'reglees');
     assert.equal(lireVue({ vue: '<script>' }), 'a-vous');
-    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'Le service s’en occupe', 'Réglées']);
+    assert.equal(lireVue({ vue: 'service' }), 'traitees', 'l\'ancien lien « Le service s\'en occupe » mène à « Traitées par le service », jamais en silence à « À vous de répondre »');
+    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'En attente de la cliente', 'Traitées par le service', 'Réglées', 'Autres demandes']);
   });
   it('sujet : liste fermée, sinon aucun filtre', () => {
     assert.equal(lireSujet({ sujet: 'suivi_colis' }), 'suivi_colis');
@@ -264,7 +265,7 @@ describe('requêtes de la liste : chaque sous-requête relie la décision à SA 
   const db = drizzle.mock();
   const textes = [
     requeteDemandes(db, 'aVous', null, MAINTENANT, 51, 0).toSQL().sql,
-    requeteDemandes(db, 'service', 'autre', MAINTENANT, 51, 0).toSQL().sql,
+    requeteDemandes(db, 'traitees', 'autre', MAINTENANT, 51, 0).toSQL().sql,
     requeteComptesDemandes(db, 'suivi_colis', MAINTENANT).toSQL().sql,
   ];
   it('aucune comparaison sans table, la demande toujours nommée', () => {
@@ -282,11 +283,12 @@ describe('requêtes de la liste : chaque sous-requête relie la décision à SA 
 
 describe('contre-revue U4 : mots, accords, état et identifiants', () => {
   it('état d’une demande en mots : jamais « Pas encore lu », « Réglée » au singulier', () => {
-    assert.equal(etatEnMots('service', false), GROUPES_DEMANDES.service);
-    assert.equal(etatEnMots('service', true), ETATS_DEMANDE.HUMAIN);
+    assert.equal(etatEnMots('traitees', false), 'Traitée par le service');
+    assert.equal(etatEnMots('attente', false), 'En attente de la cliente');
+    assert.equal(etatEnMots('traitees', true), ETATS_DEMANDE.HUMAIN);
     assert.equal(etatEnMots('reglees', false), 'Réglée');
     assert.equal(etatEnMots('aVous', true), GROUPES_DEMANDES.aVous);
-    for (const g of ['aVous', 'service', 'reglees'] as const) for (const p of [true, false]) assert.notEqual(etatEnMots(g, p), ETATS_DEMANDE.NOUVEAU);
+    for (const g of ['aVous', 'attente', 'traitees', 'reglees', 'autre'] as const) for (const p of [true, false]) assert.notEqual(etatEnMots(g, p), ETATS_DEMANDE.NOUVEAU);
   });
   it('réponses de l’équipe au féminin, l’incertaine dit quoi faire', () => {
     const le = new Date('2026-11-13T09:00:00Z');
@@ -317,7 +319,7 @@ describe('contre-revue U4 : mots, accords, état et identifiants', () => {
 
 describe('requêtes de la liste : exclus, sujet du routeur, date du dernier message (contre-revue)', () => {
   const db = drizzle.mock();
-  const t = requeteDemandes(db, 'service', null, MAINTENANT, 51, 0).toSQL().sql;
+  const t = requeteDemandes(db, 'traitees', null, MAINTENANT, 51, 0).toSQL().sql;
   const c = requeteComptesDemandes(db, null, MAINTENANT).toSQL().sql;
   it('les e-mails ignorés (exclusion_*) sont hors de la liste et des comptes', () => {
     for (const x of [t, c]) assert.match(x, /like 'exclusion\\_%'/);
@@ -325,22 +327,26 @@ describe('requêtes de la liste : exclus, sujet du routeur, date du dernier mess
   it('le sujet et la date ne lisent que les décisions du routeur (jamais celles de l’exécuteur des envois)', () => {
     assert.match(t, /"dsu"\."message_gmail" !~ '\^\(envoi\|ticket\|decision\|manuel\):'/);
     assert.match(t, /"dmx"\."message_gmail" !~ /);
-    assert.match(t, /order by coalesce\(\(select max\("dmx"\."decide_le"\)/, 'tri sur la date du dernier message, pas maj_le');
+    assert.match(t, /order by coalesce\(\(select "fc"\."dernier_message_le"/, 'tri sur la date affichée : la date Gmail du message de la cliente d\'abord');
+    assert.match(t, /"fc"\."dernier_auteur" = 'cliente'/, 'jamais la date d\'un message de l\'équipe');
+    assert.match(t, /"fc"\."dernier_auteur_releve_le" >= "dc"\."decide_le"/, 'seulement si l\'auteur a été relevé après la dernière décision');
+    assert.match(t, /where "dc"\."id" = \(select "dl"\."id" from "decisions" "dl"[^]*order by "dl"\."decide_le" desc, "dl"\."id" desc limit 1\)\s+and "fc"\."dernier_auteur" = 'cliente'/, 'la conversation de la dernière décision du routeur seulement');
+    assert.match(t, /"dmx"\."message_gmail" !~ /, 'repli : l\'heure de lecture du routeur');
   });
 });
 
 describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => {
-  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponsePrevueEnAttente: false, reponseDepuis: false, envoiIncertain: false, repondueDansGmail: false };
+  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponsePrevueEnAttente: false, reponseDepuis: false, envoiIncertain: false, repondueDansGmail: false, ombreTraite: false, serviceEnvoiDepuis: false, ticketService: false };
   it('un envoi d’issue inconnue garde la demande « À vous de répondre », avant toute autre règle', () => {
-    assert.equal(groupeDemande({ ...rien, reponseDepuis: true }), 'service');
+    assert.equal(groupeDemande({ ...rien, reponseDepuis: true }), 'attente');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true }), 'aVous');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, derniereMarquee: true }), 'aVous', 'la page dit « vérifiez dans Gmail, prévenez Simon »');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true, prise: true, reponseDepuis: true }), 'aVous');
   });
   it('lot R1 : une réponse prévue sans suite attend l’équipe ; envoyée ou prévue, tapée dans Gmail ou close, elle n’attend plus', () => {
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true }), 'aVous');
-    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, reponseDepuis: true }), 'service');
-    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, repondueDansGmail: true }), 'service');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, reponseDepuis: true }), 'traitees');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, repondueDansGmail: true }), 'traitees');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, close: true }), 'reglees');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, derniereMarquee: true }), 'reglees');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, envoiIncertain: true, reponseDepuis: true }), 'aVous');

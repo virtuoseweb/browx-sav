@@ -85,12 +85,13 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     const lignes = await base.db.select({
       id: s.dossiers.id, groupe: demandes.groupeEnBase(new Date()), exceptionEnAttente: demandes.exceptionEnAttenteEnBase, close: demandes.closeEnBase(new Date()),
       derniereMarquee: demandes.derniereMarqueeEnBase, prise: demandes.priseEnBase, reponseDepuis: demandes.reponseDepuisEnBase, envoiIncertain: demandes.envoiIncertainEnBase,
-      repondueDansGmail: demandes.repondueDansGmailEnBase,
+      repondueDansGmail: demandes.repondueDansGmailEnBase, reponsePrevueEnAttente: demandes.reponsePrevueEnAttenteEnBase, ombreTraite: demandes.ombreTraiteEnBase,
+      serviceEnvoiDepuis: demandes.serviceEnvoiDepuisEnBase, ticketService: demandes.ticketServiceEnBase,
     }).from(s.dossiers);
     const parFil: Record<string, string> = {};
     for (const l of lignes) {
       // SQL et fonction disent la même chose, demande par demande.
-      assert.equal(demandes.groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail) }), l.groupe);
+      assert.equal(demandes.groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail), reponsePrevueEnAttente: Boolean(l.reponsePrevueEnAttente), ombreTraite: Boolean(l.ombreTraite), serviceEnvoiDepuis: Boolean(l.serviceEnvoiDepuis), ticketService: Boolean(l.ticketService) }), l.groupe);
       const [f] = await base.sql`select fil_id from dossiers_fils where dossier_id = ${l.id}`;
       parFil[f!.fil_id as string] = l.groupe;
     }
@@ -148,7 +149,7 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     const g = await groupes();
     // (h) : close, non relue, son exception en attente la garde « À vous » (règle d'avant le lot, inchangée).
     // (g) : la réponse précède decide_le (heure de lecture) mais suit le message de la cliente sur ce fil : elle compte (arbitrage S2).
-    assert.deepEqual(g, { a: 'aVous', b: 'service', c: 'service', d: 'service', e: 'aVous', f: 'aVous', g: 'service', h: 'aVous', i: 'service' });
+    assert.deepEqual(g, { a: 'aVous', b: 'traitees', c: 'attente', d: 'attente', e: 'aVous', f: 'aVous', g: 'attente', h: 'aVous', i: 'autre' });
     assert.equal(await demandes.compterAVousDeRepondre(base.db, new Date()), 4, 'a, e, f, h');
     // Accueil : la même référence, la demande répondue dans Gmail (d) n'y est plus.
     const accueil = (await demandes.requeteAVousAccueil(base.db, new Date(), 501)).map((l) => l.dossier).sort((x, y) => x - y);
@@ -180,7 +181,7 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     await pause(30);
     const p2 = await passer(p1.curseur);
     assert.equal(p2.comptes.relecture_reponse_equipe, 2, JSON.stringify(p2.comptes));
-    assert.deepEqual(await groupes(), { h: 'service', i: 'service' }, 'prémisse : les deux demandes répondues dans Gmail');
+    assert.deepEqual(await groupes(), { h: 'attente', i: 'attente' }, 'prémisse : les deux demandes répondues dans Gmail');
     // La cliente récrit sur les deux fils ; (h) ne se lit plus (trois passages en échec : lecture_impossible), (i) se lit.
     await pause(30);
     for (const n of ['h', 'i']) gmail[n]!.push(cliente(`${n}3`, Date.now(), n));
@@ -251,7 +252,7 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     const p2 = await passer(p1.curseur);
     assert.equal(p2.reussi, true, JSON.stringify(p2.comptes));
     assert.deepEqual(await auteurs(), { j: 'inconnu', k: 'inconnu', l: 'equipe', m: 'inconnu', n: 'equipe', o: 'cliente' });
-    assert.deepEqual(await groupes(), { j: 'aVous', k: 'aVous', l: 'service', m: 'aVous', n: 'service', o: 'aVous' });
+    assert.deepEqual(await groupes(), { j: 'aVous', k: 'aVous', l: 'attente', m: 'aVous', n: 'attente', o: 'aVous' });
     assert.equal(await demandes.compterAVousDeRepondre(base.db, new Date()), 4);
   });
 
@@ -302,6 +303,6 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
     const p3 = await passer(p2.curseur);
     assert.equal(p3.comptes.relecture_reponse_equipe, RELECTURE_MAX, JSON.stringify(p3.comptes));
     assert.equal(((await auteurs()) as Record<string, string>).x10, 'equipe', 'le onzième est relu au passage suivant');
-    assert.equal((await groupes()).x10, 'service');
+    assert.equal((await groupes()).x10, 'attente');
   });
 });

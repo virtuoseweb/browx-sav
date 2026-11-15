@@ -1,6 +1,7 @@
 // Route d'ombre « première lecture » : seul module d'accès aux tables routes_ombre et essais_ombre (store/schema-ombre.ts), avec jobs/ombre-humain.ts (calcul) et
-// scripts/mesure-ombre.ts (lecture) ; scripts/juge-concordance.ts ne lit que par requeteConcordance. Ni l'application, ni jobs/actions.ts, ni le disjoncteur, ni le canvas ne l'importent (garde de source,
-// jobs/ombre-isolement.test.ts). Interrupteur `ombre_humain_active` : 'oui' exact ouvre, toute autre valeur ou l'absence coupe ; il n'est pas
+// scripts/mesure-ombre.ts (lecture) ; scripts/juge-concordance.ts ne lit que par requeteConcordance. Ni jobs/actions.ts, ni le disjoncteur, ni le canvas ne
+// l'importent (garde de source, jobs/ombre-isolement.test.ts). L'application ne nomme jamais la table : elle lit, par les deux seules sorties de la fin de
+// ce fichier (`ombreDuDossierSql`, `lireOmbreDesDossiers`), ce que le routeur aurait fait (lot « Demandes justes », onglet « Traitées par le service »). Interrupteur `ombre_humain_active` : 'oui' exact ouvre, toute autre valeur ou l'absence coupe ; il n'est pas
 // réglable depuis l'application (absent de CLES_REGLABLES), seule l'administration le pose en base.
 import { and, asc, eq, gt, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import type { Db, Observation } from './db.ts';
@@ -8,7 +9,7 @@ import { requeteParametre } from './db.ts';
 import { configurationEnTexte, modelesEffectifs } from './modeles.ts';
 import { decisions, observationsColis, passages } from './schema.ts';
 import { essaisOmbre, routesOmbre } from './schema-ombre.ts';
-import { PREFIXES_EXECUTEUR, decisionDeLExecuteur } from './tableau.ts';
+import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, decisionDeLExecuteur } from './tableau.ts';
 
 type Lecture = Pick<Db, 'select'>;
 
@@ -141,4 +142,31 @@ export function requeteAbandonsOmbre(db: Lecture) {
 // scripts/mesure-ombre.ts. Lecture seule de `passages`.
 export function requeteComptesOmbre(db: Lecture) {
   return db.select({ comptes: passages.comptes }).from(passages).where(sql`${passages.comptes} ? 'ombre_humain'`).orderBy(asc(passages.id));
+}
+
+// --- Lecture par l'application (lot « Demandes justes ») : ce que le routeur aurait fait avant la réponse de l'équipe ---
+
+// Ligne d'ombre de la DERNIÈRE décision du routeur de la demande, et d'elle seule : une ombre calculée sur un message plus ancien ne dit rien du message
+// d'aujourd'hui (`meme_message` ne dit que « le message relu au calcul est celui de la décision », jamais « la cliente n'a pas réécrit depuis »).
+// Sous-requête écrite en entier (alias « dro »), pour la demande `"dossiers"."id"` de la requête englobante (application/lib/demandes-base.ts). Lecture seule.
+const DERNIERE_DECISION_ROUTEUR_SQL = (dossier: string): string => `(select "dl"."id" from "decisions" "dl" where "dl"."dossier_id" = ${dossier}
+  and "dl"."version_routeur" not like '${MOTIF_VERSION_REJEU.replace(/'/g, "''")}' and "dl"."message_gmail" !~ '^(${PREFIXES_EXECUTEUR.join('|')}):'
+  order by "dl"."decide_le" desc, "dl"."id" desc limit 1)`;
+const DERNIERE_OMBRE_SQL = `select "ro"."route_aujourdhui", "ro"."code_message", "ro"."decision_id" from "routes_ombre" "ro" join "decisions" "dro" on "dro"."id" = "ro"."decision_id"
+  where "dro"."dossier_id" = "dossiers"."id" and "ro"."meme_message" and "ro"."decision_id" = ${DERNIERE_DECISION_ROUTEUR_SQL('"dossiers"."id"')} limit 1`;
+// Vrai quand cette ligne dit une réponse type ou une réclamation (route_aujourdhui ni exception ni aucune_action : même règle que reponsePrevueEnAttente).
+export const ombreDuDossierSql = `exists (select 1 from (${DERNIERE_OMBRE_SQL}) "dlo" where "dlo"."route_aujourdhui" not in ('exception', 'aucune_action'))`;
+
+export interface OmbreLue { dossier: number; decision: number; route: string; routeAujourdhui: string; codeMessage: string | null; motif: string; calculeLe: Date }
+// La ligne d'ombre de la dernière décision du routeur de chaque demande (même règle que ombreDuDossierSql). Codes seulement.
+export async function lireOmbreDesDossiers(db: Pick<Db, 'select'>, ids: readonly number[]): Promise<Map<number, OmbreLue>> {
+  const par = new Map<number, OmbreLue>();
+  if (ids.length === 0) return par;
+  const l = await db.select({
+    dossier: decisions.dossierId, decision: routesOmbre.decisionId, route: routesOmbre.route, routeAujourdhui: routesOmbre.routeAujourdhui,
+    codeMessage: routesOmbre.codeMessage, motif: routesOmbre.motif, calculeLe: routesOmbre.calculeLe,
+  }).from(routesOmbre).innerJoin(decisions, eq(decisions.id, routesOmbre.decisionId))
+    .where(and(inArray(decisions.dossierId, [...ids]), eq(routesOmbre.memeMessage, true), sql`${routesOmbre.decisionId} = ${sql.raw(DERNIERE_DECISION_ROUTEUR_SQL('"decisions"."dossier_id"'))}`)).orderBy(asc(routesOmbre.decisionId));
+  for (const x of l) if (x.dossier !== null) par.set(x.dossier, { ...x, dossier: x.dossier }); // le plus récent écrase
+  return par;
 }

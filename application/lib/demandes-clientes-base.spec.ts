@@ -98,11 +98,11 @@ describe('affichage par cliente en base', { skip: URL_BASE ? false : 'SAV_TEST_D
   });
   it(`borne : des clientes entières jusqu’à ${BORNE_PAR_CLIENTE} demandes, la coupe signalée`, async () => {
     const db = base.db;
-    // Le service s'en occupe : demandes sans décision (date : maj_le). BORNE - 2 clientes d'une demande, puis une cliente de trois demandes plus anciennes.
+    // Autres demandes : demandes sans décision (date : maj_le). BORNE - 2 clientes d'une demande, puis une cliente de trois demandes plus anciennes.
     const lignes = Array.from({ length: BORNE_PAR_CLIENTE - 2 }, (_, i) => ({ demandeurHache: `f${String(i).padStart(63, '0')}`, etat: 'AUTO' as const, ouvertLe: h(300), majLe: h(1 + i / 100) }));
     lignes.push(...[0, 1, 2].map((i) => ({ demandeurHache: 'e'.repeat(64), etat: 'AUTO' as const, ouvertLe: h(300), majLe: h(20 + i) })));
     await db.insert(s.dossiers).values(lignes);
-    const l = await lireDemandesParCliente(db, 'service', null, MAINTENANT, 'recentes');
+    const l = await lireDemandesParCliente(db, 'autre', null, MAINTENANT, 'recentes');
     assert.equal(l.clientes, BORNE_PAR_CLIENTE - 1);
     assert.equal(l.coupe, true);
     assert.equal(l.segment.length, BORNE_PAR_CLIENTE - 2, 'la cliente de trois demandes n’est pas coupée en deux : elle est laissée entière');

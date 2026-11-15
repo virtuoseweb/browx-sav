@@ -1,6 +1,6 @@
 // Libellés de la page /modeles (docs/application.md §2, phase 7) : erreurs du parseur de core/modeles.ts rendues lisibles, nom court de
 // chaque modèle. Fonctions pures, testées par lib/modeles.spec.ts ; aucune valeur saisie n'est reprise (seulement codes et noms).
-import { REFUS_INCONNU, REFUS_MODELE, REFUS_TEXTE_EQUIPE, REPONSES_TYPES, VARIABLES_EQUIPE } from './vocabulaire-equipe.ts';
+import { MODELE_EQUIPE, RECLAMATION_EQUIPE, REFUS_INCONNU, REFUS_MODELE, REFUS_TEXTE_EQUIPE, REPONSES_TYPES, VARIABLES_EQUIPE } from './vocabulaire-equipe.ts';
 import { texteSurPourEquipe } from './mots-equipe.ts';
 
 const ERREURS: Record<string, string> = {
@@ -34,11 +34,11 @@ export function messageRefus(code: string, detail: string | null): string {
   return `${base}${liste.length > 0 ? ` : ${liste.join(', ')}` : ''}.`;
 }
 
+// Noms des réponses types (T1 à T9) et des réclamations Futurlog (F1 à F5) : une seule source, lib/vocabulaire-equipe.ts (MODELE_EQUIPE, RECLAMATION_EQUIPE).
 export const NOM_MODELE: Record<string, string> = {
-  T1: 'Colis en attente chez le transporteur', T2: 'Réclamation en cours', T3: 'Rétractation et retour', T4: 'Erreur de produit : justificatifs',
-  T5: 'Erreur de produit : prise en charge', T6: 'Livré non reçu : n° de commande', T7: 'Livré non reçu : vérifications', T8: 'Livré non reçu : litige accepté',
-  T9: 'Demande de précision', F1: 'Ticket Futurlog : réclamation colis', F2: 'Ticket Futurlog : erreur de préparation', F3: 'Ticket Futurlog : livré non reçu',
-  F4: 'Relance Futurlog : erreur de préparation', F5: 'Relance Futurlog : livré non reçu',
+  T1: MODELE_EQUIPE.T1!, T2: MODELE_EQUIPE.T2!, T3: MODELE_EQUIPE.T3!, T4: MODELE_EQUIPE.T4!, T5: MODELE_EQUIPE.T5!, T6: MODELE_EQUIPE.T6!, T7: MODELE_EQUIPE.T7!,
+  T8: MODELE_EQUIPE.T8!, T9: MODELE_EQUIPE.T9!, F1: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F1}`, F2: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F2}`,
+  F3: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F3}`, F4: `Relance Futurlog : ${RECLAMATION_EQUIPE.F4}`, F5: `Relance Futurlog : ${RECLAMATION_EQUIPE.F5}`,
 };
 
 // --- Lot U7 : vue de l'équipe (docs/ux-equipe.md §3.8 bis) ---

@@ -1,5 +1,5 @@
 // Demandes (lot U4, docs/ux-equipe.md §3.2) : retrouver une conversation et voir d'un coup d'œil qui s'en occupe. Contrôle segmenté à trois états
-// (paramètre `vue` : a-vous, service, reglees ; défaut a-vous, donc `/dossiers` et `/dossiers?vue=a-vous` montrent la même liste : l'accueil y
+// (paramètre `vue` : a-vous, attente, traitees, reglees, et autres quand cet onglet n'est pas vide ; défaut a-vous, donc `/dossiers` et `/dossiers?vue=a-vous` montrent la même liste : l'accueil y
 // mène par « Voir les N ») et un filtre Sujet (paramètre `sujet`, liste fermée). Groupe, sujet, comptes et pagination sont calculés en base
 // (lib/demandes-base.ts) ; le nom de la cliente arrive de Shopify ensuite, sans retenir la page.
 // Administration : l'ancienne liste (filtres flux et état, tableau des dossiers) reste entière dans les Détails techniques, rendus pour elle seule.
@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
 import { ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EtatVide } from '../../../../lib/affichage.tsx';
-import { compterDemandes, lireDemandes, lireDemandesParCliente, requeteNumerosCites } from '../../../../lib/demandes-base.ts';
+import { compterDemandes, lireDemandes, lireDemandesParCliente, requeteNumerosCites, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
 import { AFFICHAGES, TRIS, hrefDemandes, libelleTri, lireAffichage, lireTri } from '../../../../lib/demandes-clientes.ts';
 import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
 import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
@@ -121,7 +121,11 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
     compterDemandes(db, sujet, maintenant), roleCourant(),
   ]);
   const lues = liste?.lignes ?? parCliente?.segment ?? [];
-  const cites = await numerosCites(db, lues.map((l) => l.id));
+  const [cites, traitements] = await Promise.all([
+    numerosCites(db, lues.map((l) => l.id)),
+    // « Traitées par le service » : ce que le service a fait ou aurait fait ; lecture en échec, la liste sans ces phrases.
+    groupe === 'traitees' ? traitementsDesDemandes(db, lues.map((l) => l.id)).catch(() => undefined) : Promise.resolve(undefined),
+  ]);
   const vide = sujet !== null ? DEMANDES.videSujet : DEMANDES.vide[groupe];
   const ordre = libelleTri(tri, vue);
   return (
@@ -132,7 +136,8 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
 
       <div className="dm-liste-outils">
         <nav className="segmente" aria-label={DEMANDES.vues}>
-          {VUES.map((v) => (
+          {/* « Autres demandes » : ce qu'aucune règle des quatre autres ne prend, jamais caché ; l'onglet s'affiche dès qu'il n'est pas vide. */}
+          {VUES.filter((v) => v !== 'autres' || comptes.autre > 0 || vue === 'autres').map((v) => (
             <Link key={v} href={hrefDemandes({ ...etat, vue: v })} aria-current={v === vue ? 'page' : undefined} data-vue={v}>
               {libelleVue(v)}<span className="dm-compte">{comptes[GROUPE_DE_VUE[v]]}</span>
             </Link>
@@ -176,20 +181,22 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         </div>
       </div>
 
+      <p className="dm-explication caption" data-explication-vue={vue}>{DEMANDES.explications[groupe]}</p>
+
       {parCliente !== null ? (
         <section className="section" aria-label={DEMANDES.parCliente.region(libelleVue(vue))}>
           {parCliente.segment.length === 0
             ? <EtatVide variante="ligne">{vide}</EtatVide>
             : (
               <DemandesParCliente lecture={parCliente} cites={cites} maintenant={maintenant} vue={vue} tri={tri} total={comptes[groupe]}
-                hrefParDemande={hrefDemandes({ ...etat, affichage: 'demandes' })} />
+                hrefParDemande={hrefDemandes({ ...etat, affichage: 'demandes' })} traitements={traitements} />
             )}
         </section>
       ) : (
         <section className="section" aria-label={libelleVue(vue)}>
           {lues.length === 0
             ? <EtatVide variante="ligne">{vide}</EtatVide>
-            : <ListeDemandesNommees lignes={liste!.lignes} cites={cites} maintenant={maintenant} legende={tri === 'recentes' ? DEMANDES.legende : DEMANDES.legendeTri(ordre)} />}
+            : <ListeDemandesNommees lignes={liste!.lignes} cites={cites} maintenant={maintenant} legende={tri === 'recentes' ? DEMANDES.legende : DEMANDES.legendeTri(ordre)} traitements={traitements} />}
           {(page > 1 || liste?.suivante) && (
             <nav className="pagination" aria-label={DEMANDES.pagination}>
               {page > 1 && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page - 1 })}>{DEMANDES.pagePrecedente}</Link>}

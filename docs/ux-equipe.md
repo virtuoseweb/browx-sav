@@ -122,7 +122,7 @@ selon le §4.
 1. Salutation et date. Le prénom vient de la session Google (`session.user.name`, à vérifier), sinon « Bonjour ».
 2. Phrase longue d'état (§2).
 3. **À vous de répondre** : demandes en exception non réglées, les plus anciennes d'abord. Chaque ligne : nom, sujet en mots simples,
-   extrait de deux lignes du dernier message, ancienneté, bouton « Lire et répondre ». Au plus cinq, puis « Voir les 12 ».
+   extrait de deux lignes du dernier message, ancienneté (la même date que la liste ; « lue il y a … » quand Gmail ne la donne pas), bouton « Lire et répondre ». Au plus cinq, puis « Voir les 12 ».
 4. **Depuis 24 h** : une phrase rédigée selon le mode. En observation : « J'ai lu 14 e-mails : 3 attendent votre réponse, 2 publicités
    ignorées. » En réponse automatique seulement : « J'ai répondu seule à 9 clientes. »
 5. **Un chiffre utile** : ventes des 30 derniers jours [existe], avec la comparaison quand elle existe [lecture], lien « Mes chiffres ».
@@ -164,9 +164,27 @@ Ventes des 30 derniers jours : 18 400 €                          Mes chiffres
 
 **Contenu.**
 - Recherche par nom, e-mail ou n° de commande [existe].
-- Un contrôle segmenté à trois états : À vous de répondre, Le service s'en occupe, Réglées.
+- Un contrôle segmenté : À vous de répondre, En attente de la cliente, Traitées par le service, Réglées, et Autres demandes quand cet onglet n'est
+  pas vide (le « reste » ne se cache plus). Chaque demande est dans un seul onglet (`groupeDemande`, `lib/demandes-base.ts`, première règle qui s'applique) :
+  1. À vous de répondre : règle de référence, inchangée (envoi d'issue inconnue, exception du jour sans suite, prise par « Je m'en occupe », réponse prévue sans suite) ;
+  2. Réglées : close, ou dernière décision marquée « C'est réglé » ;
+  3. Traitées par le service : la dernière décision du routeur avait choisi une réponse type ou une réclamation, ou le service a une réponse partie ou prévue
+     (`envois`) ou une réclamation Futurlog prévue ou ouverte (`tickets`), ou la ligne d'ombre de la DERNIÈRE décision du routeur de la demande (`routes_ombre`, `decision_id` égal à cette
+     décision ; `meme_message` dit seulement que le message relu au calcul est celui de la décision, jamais que la cliente n'a pas récrit depuis : une ombre calculée sur un
+     message plus ancien ne compte pas) dit une réponse type ou une réclamation ; une ombre qui laisserait la demande à l'équipe n'en fait pas une demande traitée ;
+  4. En attente de la cliente : une réponse de l'équipe est partie, prévue ou tapée dans Gmail depuis son dernier message (application ou Gmail), sans traitement ci-dessus ; une
+     réponse du service (table `envois`) passe avant, dans « Traitées par le service » ;
+  5. Autres demandes : le reste (notification, message sans demande). Une phrase sous le contrôle dit ce que contient l'onglet ouvert.
+  Ancien paramètre `vue=service` : mène à `traitees`.
+- Dans « Traitées par le service », sous chaque ligne : ce que le service a fait ou aurait fait (« Le service aurait envoyé la réponse type « … » », « aurait ouvert
+  une réclamation Futurlog (…) », « l'aurait laissée à l'équipe : raison » ; « a envoyé … le … » seulement quand une ligne d'envoi ou de réclamation existe), puis ce que
+  l'équipe a fait (« Vous avez répondu dans Gmail hier à 8 h 16. » ; une réponse prévue depuis l'application mais pas partie dit « Votre réponse va partir depuis l'application. »). L'état d'une seule demande s'écrit au singulier (« Traitée par le service », « Réglée »). Les noms des réponses types sont ceux du vocabulaire (jamais le code T1 ou F1)
+  (`lib/traitement-service.ts`, `lib/vocabulaire-equipe.ts` `TRAITEMENT`).
 - Un seul filtre : Sujet, avec la liste fermée de l'en-tête.
-- Lignes : nom, sujet, dernier message (date), état en mots. Au téléphone, une carte par ligne, cible de 44 px.
+- Lignes : nom, sujet, dernier message (date), état en mots. La date est celle du dernier message de la cliente chez Gmail (`fils.dernier_message_le`, seulement si
+  l'auteur du dernier message est la cliente et relevé après la dernière lecture, sur la conversation de la DERNIÈRE décision du routeur : sur une demande à plusieurs
+  conversations, la date d'une conversation plus ancienne ne se fait pas passer pour celle du dernier message) ; à défaut « lu » et l'heure où le service a lu le message : une date ne se fait jamais passer pour l'autre
+  (`dateDemandeEnBase`, la même pour la liste, la vue par cliente, la page de la demande et Aujourd'hui). Au téléphone, une carte par ligne, cible de 44 px.
 
 Les colonnes Décisions, Envois, Tickets, les neuf états du fil et les filtres Route, Intention et Exclusion passent dans l'Espace Simon
 (`/file`). Les e-mails ignorés (publicité, robots, nos propres adresses) n'apparaissent pas pour l'équipe ; l'administration les voit
@@ -188,11 +206,13 @@ noms par `components/dossiers-nommes.tsx` [existe].
 
 ```
 Demandes                                    [ Nom, e-mail ou n° de commande ]
-[ À vous de répondre 3 | Le service s'en occupe 11 | Réglées ]   Sujet [Tous ▾]
+[ À vous de répondre 3 | En attente de la cliente 6 | Traitées par le service 11 | Réglées ]   Sujet [Tous ▾]
 
 Camille E.      Suivi de colis        hier, 18 h 12      À vous de répondre
 Sonia B.        Produit défectueux    hier, 9 h 40       À vous de répondre
-Léa M.          Suivi de colis        aujourd'hui, 8 h   Le service s'en occupe
+Léa M.          Suivi de colis        aujourd'hui, 8 h   Traitées par le service
+                Le service aurait envoyé la réponse type « Colis en attente chez le transporteur ».
+                Vous avez répondu dans Gmail aujourd'hui à 8 h 16.
 ```
 
 ### 3.3 Page d'une demande (`/dossiers/[id]`)
@@ -536,7 +556,7 @@ Fichiers relevés par `rg -l` dans `wt-l15/application` (préfixe `app/(app)/` o
 | Relancer le flux, mode en vigueur | masqués (Détails techniques) | `dossiers/[id]/page.tsx`, `lib/relance-fil.ts` |
 | issue incertaine | Envoi non confirmé : vérifiez dans Gmail | `lib/libelles.ts`, `lib/envoi-manuel.ts`, `dossiers/[id]/page.tsx` |
 | Lever le blocage | Débloquer | `lib/envoi-manuel.ts`, `dossiers/[id]/page.tsx` |
-| nouveau, pris en charge auto | Pas encore lu ; Le service s'en occupe | `lib/libelles.ts`, `dossiers/[id]/page.tsx` |
+| nouveau, pris en charge auto | Pas encore lu ; En cours | `lib/libelles.ts`, `dossiers/[id]/page.tsx` |
 | Client connu, Non vérifié, Sans commande | Cliente Brow.X ; Pas encore cliente ; masqué | `lib/libelles.ts`, `lib/affichage.tsx`, `lib/categorie.tsx` |
 | Prospect ou démarchage | Question avant achat ; Démarchage | `lib/libelles.ts` |
 | Écartés, Rebond, Notre adresse, Fil vide | Ignorés (publicité, robots), masqué pour l'équipe | `lib/libelles.ts` |

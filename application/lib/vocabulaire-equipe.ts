@@ -172,31 +172,43 @@ export const CATEGORIES_EQUIPE: Record<string, string> = {
 // État du fil de la demande, en mots. Le regroupement en trois états du filtre de la page Demandes (§3.2) est GROUPES_DEMANDES.
 export const ETATS_DEMANDE: Record<EtatDemande, string> = {
   NOUVEAU: 'Pas encore lu',
-  AUTO: 'Le service s’en occupe',
+  AUTO: 'En cours',
   HUMAIN: 'Vous vous en occupez',
-  VALIDE_HUMAIN: 'Le service s’en occupe',
+  VALIDE_HUMAIN: 'En cours',
   EN_ATTENTE_NUMERO_COMMANDE: 'N° de commande attendu',
   EN_ATTENTE_PRECISION: 'Réponse de la cliente attendue',
   JUSTIFICATIFS_DEMANDES: 'Justificatifs attendus',
   ATTESTATION_ATTENDUE: 'Attestation attendue',
   CLOS: 'Réglée',
 };
-export type GroupeDemandes = 'aVous' | 'service' | 'reglees';
+// Cinq groupes, chacun défini par une règle (lib/demandes-base.ts, groupeDemande) : aucun « reste » caché. `autre` : ce qu'aucune règle des quatre
+// premiers ne prend (aucune suite à donner, aucun traitement du service) ; il se voit dans la liste dès qu'il n'est pas vide.
+export type GroupeDemandes = 'aVous' | 'attente' | 'traitees' | 'reglees' | 'autre';
 export const GROUPES_DEMANDES: Record<GroupeDemandes, string> = {
   aVous: 'À vous de répondre',
-  service: 'Le service s’en occupe',
+  attente: 'En attente de la cliente',
+  traitees: 'Traitées par le service',
   reglees: 'Réglées',
+  autre: 'Autres demandes',
+};
+// État d'UNE demande, au singulier (« Traitée par le service », « Réglée ») : le libellé pluriel de l'onglet ne dit pas l'état d'une seule demande.
+export const ETAT_UNE_DEMANDE: Record<GroupeDemandes, string> = {
+  aVous: 'À vous de répondre',
+  attente: 'En attente de la cliente',
+  traitees: 'Traitée par le service',
+  reglees: 'Réglée',
+  autre: 'Autre demande',
 };
 // Groupe par défaut d'un état de fil seul ; une demande en exception non réglée passe en « À vous de répondre » quel que soit son état de fil.
 export const GROUPE_DE_ETAT: Record<EtatDemande, GroupeDemandes> = {
-  NOUVEAU: 'service',
-  AUTO: 'service',
+  NOUVEAU: 'autre',
+  AUTO: 'autre',
   HUMAIN: 'aVous',
-  VALIDE_HUMAIN: 'service',
-  EN_ATTENTE_NUMERO_COMMANDE: 'service',
-  EN_ATTENTE_PRECISION: 'service',
-  JUSTIFICATIFS_DEMANDES: 'service',
-  ATTESTATION_ATTENDUE: 'service',
+  VALIDE_HUMAIN: 'autre',
+  EN_ATTENTE_NUMERO_COMMANDE: 'autre',
+  EN_ATTENTE_PRECISION: 'autre',
+  JUSTIFICATIFS_DEMANDES: 'autre',
+  ATTESTATION_ATTENDUE: 'autre',
   CLOS: 'reglees',
 };
 
@@ -555,8 +567,10 @@ export const DEMANDES = {
   chargement: 'Chargement des demandes',
   vide: {
     aVous: 'Aucune demande n’attend votre réponse.',
-    service: 'Aucune demande en cours chez le service.',
+    attente: 'Aucune demande n’attend une réponse de la cliente.',
+    traitees: 'Le service n’a traité aucune demande pour l’instant.',
     reglees: 'Aucune demande réglée pour l’instant.',
+    autre: 'Aucune autre demande.',
   },
   videSujet: 'Aucune demande sur ce sujet ici.',
   pagePrecedente: 'Page précédente',
@@ -584,6 +598,9 @@ export const DEMANDES = {
       `${n} demande${n > 1 ? 's' : ''}${commandes > 1 ? `, sur ${commandes} commandes différentes` : ''}`,
     // « à 10 h 08 » ne se coupe jamais avant « 08 » (espaces insécables autour du « h »).
     dernierMessage: (quand: string) => `dernier message ${quand.replace(/(\d) h (\d)/g, '$1\u00a0h\u00a0$2')}`,
+    // Date Gmail inconnue : l'heure où le service a lu le message, dite « lu ».
+    dernierMessageLu: (quand: string) => `dernier message lu ${quand.replace(/(\d) h (\d)/g, '$1\u00a0h\u00a0$2')}`,
+    luIlYa: (ilYa: string) => `lue ${ilYa}`,
     enAttenteDepuis: (ilYa: string) => (ilYa.startsWith('il y a ') ? `en attente depuis ${ilYa.slice(7)}` : 'en attente depuis un instant'),
     ficheCliente: 'Voir sa fiche',
     sesDemandes: 'Ses demandes, dans l’ordre du temps',
@@ -593,6 +610,51 @@ export const DEMANDES = {
     historiqueListe: 'Ses autres demandes, dans l’ordre du temps',
     historiqueBorne: (n: number) => `Les ${n} plus récentes seulement.`,
   },
+  // Une phrase sous le contrôle segmenté dit ce que veut dire l'onglet ouvert (lot « Demandes justes ») : chaque demande est dans un seul onglet.
+  explications: {
+    aVous: 'Une réponse est attendue de vous.',
+    attente: 'Vous avez répondu (dans Gmail ou depuis l’application) : la cliente n’a pas récrit depuis.',
+    traitees: 'Le service a traité ces demandes, ou les aurait traitées seul : réponse type ou réclamation Futurlog. Tant que rien ne part, c’est ce qu’il aurait fait.',
+    reglees: 'Demandes closes ou marquées réglées.',
+    autre: 'Ni une réponse attendue, ni une réponse partie, ni un traitement du service : par exemple une notification ou un message sans demande.',
+  },
+  // Date d'une demande : celle du dernier message de la cliente chez Gmail quand elle est connue, sinon l'heure où le service l'a lu (dite « lu »).
+  date: {
+    lu: (quand: string) => `lu ${quand}`,
+    infobulleGmail: 'Date du dernier message de la cliente.',
+    infobulleLu: 'Heure à laquelle le service a lu le message : la date du message n’est pas connue.',
+  },
+} as const;
+
+// Noms d'équipe des réponses types (T1 à T12) et des réclamations Futurlog (F1 à F5), codes de core/route/types.ts, jamais le code lui-même (§4) : source
+// unique, lib/modeles.ts (NOM_MODELE, page /modeles) la reprend.
+export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
+  T1: 'Colis en attente chez le transporteur', T2: 'Réclamation en cours', T3: 'Rétractation et retour', T4: 'Erreur de produit : justificatifs',
+  T5: 'Erreur de produit : prise en charge', T6: 'Livré non reçu : n° de commande', T7: 'Livré non reçu : vérifications', T8: 'Livré non reçu : litige accepté',
+  T9: 'Demande de précision', T10: 'Commande en préparation', T11: 'Colis en acheminement', T12: 'Colis au point relais',
+};
+export const RECLAMATION_EQUIPE: Readonly<Record<string, string>> = {
+  F1: 'colis immobile', F2: 'erreur de préparation', F3: 'livré non reçu', F4: 'erreur de préparation', F5: 'livré non reçu',
+};
+
+// Ce que le service a fait ou aurait fait d'une demande (onglet « Traitées par le service », journal de la page). Le conditionnel dit ce qui n'est pas
+// parti : « a envoyé » seulement quand une ligne d'envoi ou de réclamation existe ; « aurait » pour tout le reste, quel que soit le mode.
+export const TRAITEMENT = {
+  aEnvoye: (nom: string, quand: string) => `Le service a envoyé la réponse type « ${nom} » ${quand}.`,
+  vaEnvoyer: (nom: string) => `Le service va envoyer la réponse type « ${nom} ».`,
+  auraitEnvoye: (nom: string) => `Le service aurait envoyé la réponse type « ${nom} ».`,
+  auraitRepondu: 'Le service aurait répondu seul.',
+  aOuvert: (nom: string, quand: string) => `Le service a ouvert une réclamation Futurlog (${nom}) ${quand}.`,
+  vaOuvrir: (nom: string) => `Le service va ouvrir une réclamation Futurlog (${nom}).`,
+  auraitOuvert: (nom: string) => `Le service aurait ouvert une réclamation Futurlog (${nom}).`,
+  auraitRelance: (nom: string) => `Le service aurait relancé Futurlog (${nom}).`,
+  auraitLaisse: (raison: string | null) => `Le service l’aurait laissée à l’équipe${raison === null ? '' : ` : ${raison}`}.`,
+  reponseVaPartir: 'Votre réponse va partir depuis l’application.',
+  vousAvezRepondu: { gmail: (quand: string | null) => `Vous avez répondu dans Gmail${quand === null ? '' : ` ${quand}`}.`, application: (quand: string | null) => `Vous avez répondu depuis l’application${quand === null ? '' : ` ${quand}`}.` },
+  // Journal « Ce que le service a fait ».
+  rienDejaRepondu: (quand: string | null) => `Rien : vous aviez déjà répondu dans Gmail${quand === null ? '' : ` ${quand}`}`,
+  luEtTrieAurait: (aurait: string) => `Message lu et trié. ${aurait}`,
+  sansVotreReponse: (aurait: string) => `Avant votre réponse : ${aurait.charAt(0).toLocaleLowerCase('fr-FR')}${aurait.slice(1)}`,
 } as const;
 
 // Sujet d'une demande, sans sujet lu (aucune lecture de message) : le même mot que la liste fermée.
@@ -682,6 +744,8 @@ export const DEMANDE = {
   repondreA: 'Répondre à',
   // L'heure où le service l'a lu (la base ne garde pas l'heure de réception Gmail).
   sonMessage: (quand: string) => `Son message lu ${quand}`,
+  // Date Gmail du message inconnue : l'heure de lecture du service, dite « lu » (jamais présentée comme la date du message).
+  sonMessageLu: (quand: string) => `Son message a été lu ${quand}.`,
   enAttente: 'Votre réponse part dans quelques minutes.',
   enAttenteTournee: 'Votre réponse partira avec la tournée de 11 h ou de 16 h.',
   // Délai inconnu (page rechargée, lancement non confirmé) : aucun délai annoncé.
@@ -807,6 +871,8 @@ export const AUJOURDHUI = {
   aLInstant: 'à l’instant',
   hier: 'hier',
   ilYa: (duree: string) => `il y a ${duree}`,
+  // Date Gmail du message inconnue : depuis quand le service l'a lu, dit « lue » (la même règle que la liste des demandes).
+  lueIlYa: (age: string) => `lue ${age}`,
   ventes: 'Ventes des 30 derniers jours',
   ventesPlus: (ecart: string) => `${ecart} de plus que les 30\u00a0jours d’avant`,
   ventesMoins: (ecart: string) => `${ecart} de moins que les 30\u00a0jours d’avant`,
