@@ -7,7 +7,7 @@
 // Chaque lecture est bornée (DELAI_LECTURE_MS) : les réessais des connecteurs (jusqu'à une minute sur un quota Gmail) ne tiennent pas
 // une page ouverte ; au-delà, « indisponible » (delai). Pas de `server-only` ici : le fichier est testé par node --test
 // (lib/lecture-directe.spec.ts) ; seules les pages, composants serveur, l'importent.
-import { ErreurGmail, echangerJeton, getThread } from '../../connectors/gmail.ts';
+import { ErreurGmail, echangerJeton, getAttachment, getThread } from '../../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import {
   ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify, NUMEROS_MAX, porteeLecture, PLAFOND_COUT, TAILLE_SEGMENT_MAX, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
@@ -184,7 +184,10 @@ export interface MessageAffiche {
   texte: string; // texte brut, affiché comme texte (jamais interprété en HTML)
   brouillon: boolean;
   piecesJointes: boolean;
+  // Description des pièces (nom, type, taille : jamais leur contenu), pour la liste sous le message. Donnée non fiable, jamais transmise à l'IA.
+  pieces?: PieceAffichee[];
 }
+export interface PieceAffichee { cle: string; nom: string; type: string; taille: number | null; telechargeable: boolean; enLigne: boolean; emailJoint: boolean }
 export interface FilAffiche { id: string; messages: MessageAffiche[] }
 export interface FilsAffiches {
   fils: FilAffiche[];
@@ -218,6 +221,9 @@ export async function lireFils(env: Env, filIds: string[], o: Options = {}): Pro
         id: r.value.id,
         messages: r.value.messages.map((m) => ({ ...auteurAffiche(m), id: m.id, date: m.date, objet: m.objet, texte: m.texte,
           brouillon: m.labelIds.includes('DRAFT'), piecesJointes: m.piecesJointes,
+          pieces: (m.pieces ?? []).map((q) => ({
+            cle: q.cle, nom: q.nom, type: q.type, taille: q.taille, telechargeable: q.attachmentId !== null, enLigne: q.enLigne, emailJoint: q.emailJoint,
+          })),
         })),
       }] : [])),
       // Code court sûr du connecteur seulement, jamais le message de l'erreur.
@@ -269,6 +275,16 @@ export async function lireFilBrut(env: Env, filId: string, o: Options = {}): Pro
   const acces = accesGmail(env);
   if (acces === null) return nonConfigure;
   return borner(() => avecJetonGmail(acces, o, (token) => getThread(token, filId)), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+export const DELAI_PIECE_MS = 45_000; // 25 Mo en base64 : plus long qu'une lecture de fil
+
+// Contenu d'une pièce (users.messages.attachments.get), lecture seule. Les identifiants viennent d'une lecture du fil par le serveur (route-piece.ts).
+// Trop grande : indisponible, statut 413, code 'trop_grande'. Rien du contenu n'est gardé ni journalisé.
+export async function lirePieceGmail(env: Env, messageId: string, attachmentId: string, max: number, o: Options = {}): Promise<Lecture<Uint8Array>> {
+  const acces = accesGmail(env);
+  if (acces === null) return nonConfigure;
+  return borner(() => avecJetonGmail(acces, o, (token) => getAttachment(token, messageId, attachmentId, max)), o.delaiMs ?? DELAI_PIECE_MS);
 }
 
 // ---------- Shopify : fiche client et fiche commande ----------

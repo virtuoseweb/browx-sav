@@ -8,6 +8,7 @@ import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import 'server-only';
 import { EtatDossier, LiensCommandes, empreinteCourte, hrefClient, LienCommande } from '../../../../components/crm.tsx';
+import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
 import { PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
 import { Marqueur, Motif, Section, SourceIndisponible, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
@@ -57,7 +58,7 @@ const noeudDe = (f: Famille, sinon: Noeud): Noeud => (f === 'etat-echec' ? 'eche
 // État de la lecture Gmail, commun à tous les nœuds « message » : en attente (squelette), indisponible (marqueur), ou lue.
 type Gmail = { etat: 'attente' } | { etat: 'indisponible'; lecture: Indisponible } | { etat: 'ok'; lus: FilsAffiches; boite: string | null };
 
-function Corps({ m, nous }: { m: MessageAffiche; nous: boolean }) {
+function Corps({ m, nous, lien }: { m: MessageAffiche; nous: boolean; lien?: { dossierId: number; filId: string } }) {
   return (
     <div className="carte corps-message" data-message={m.id}>
       <div className="corps-tete">
@@ -68,6 +69,7 @@ function Corps({ m, nous }: { m: MessageAffiche; nous: boolean }) {
       </div>
       {m.objet && <span className="secondaire">{m.objet}</span>}
       <TexteMessage texte={m.texte} id={`texte-${m.id}`} />
+      {lien && <PiecesJointes dossierId={lien.dossierId} filId={lien.filId} messageId={m.id} pieces={m.pieces} />}
     </div>
   );
 }
@@ -83,8 +85,8 @@ function ReponseEnvoyee({ m }: { m: MessageAffiche }) {
 }
 
 // Corps d'un tour : le message s'il est lu ; sinon ce que Gmail en dit, au même endroit (jamais une section à part).
-function CorpsDuTour({ t, gmail }: { t: Tour<MessageFil>; gmail: Gmail }) {
-  if (t.message !== null) return <Corps m={t.message} nous={false} />;
+function CorpsDuTour({ t, gmail, dossierId }: { t: Tour<MessageFil>; gmail: Gmail; dossierId: number }) {
+  if (t.message !== null) return <Corps m={t.message} nous={false} lien={{ dossierId, filId: t.message.filId }} />;
   if (gmail.etat === 'attente') return <div className="squelette corps-attente" aria-busy="true" aria-label="Lecture du message dans Gmail" />;
   if (gmail.etat === 'indisponible') {
     return <span className="rangee"><Marqueur famille="etat-attention" titre={gmail.lecture.code ?? undefined}>Gmail indisponible</Marqueur><span className="secondaire">corps du message non lu</span></span>;
@@ -236,12 +238,12 @@ function HorsDuTour({ e, message, dossierId, role, recus }: { e: HorsTour; messa
 }
 
 // Message du fil sans décision ni envoi rattaché (brouillon, message écrit dans Gmail) : à sa place dans le temps.
-function MessageSeul({ m, boite }: { m: MessageAffiche; boite: string | null }) {
+function MessageSeul({ m, boite, dossierId }: { m: MessageFil; boite: string | null; dossierId: number }) {
   const { noeud, libelle } = libelleMessageSeul(m, boite);
   return (
     <Etape noeud={noeud} le={new Date(m.date)} data-element={`message-${m.id}`}>
       <span className="fort">{libelle}</span>
-      <Corps m={m} nous={noeud !== 'message'} />
+      <Corps m={m} nous={noeud !== 'message'} lien={{ dossierId, filId: m.filId }} />
     </Etape>
   );
 }
@@ -255,7 +257,7 @@ function EtapeDuRail({ x, ctx }: { x: EtapeRail<MessageFil>; ctx: { gmail: Gmail
       </>
     );
   }
-  if (x.genre === 'message') return <MessageSeul m={x.message} boite={ctx.boite} />;
+  if (x.genre === 'message') return <MessageSeul m={x.message} boite={ctx.boite} dossierId={ctx.dossierId} />;
   const e = x.element;
   if (x.rattache && (e.genre === 'envoi' || e.genre === 'brouillon' || e.genre === 'ticket')) return <EtapeEffet e={e} enTour origine={x.origine} message={x.message} levee={{ dossierId: ctx.dossierId, role: ctx.role }} />;
   return <HorsDuTour e={e} message={x.message} dossierId={ctx.dossierId} role={ctx.role} recus={ctx.recus} />;
@@ -268,7 +270,7 @@ function TourDeConversation({ t, ctx }: { t: Tour<MessageFil>; ctx: Parameters<t
       <ol className="tour-etapes">
         <Etape noeud="message" le={t.recu ?? undefined} data-element={`message-${t.messageGmail}`}>
           <span className="rangee"><span className="fort">Message reçu</span><span className="caption secondaire" title={`message ${t.messageGmail}`}>fil&nbsp;{t.filId}</span></span>
-          <CorpsDuTour t={t} gmail={ctx.gmail} />
+          <CorpsDuTour t={t} gmail={ctx.gmail} dossierId={ctx.dossierId} />
         </Etape>
         {t.etapes.map((x) => <EtapeDuRail key={cleEtape(x)} x={x} ctx={ctx} />)}
       </ol>

@@ -1,7 +1,8 @@
 // Connecteur Gmail en lecture seule : aucune méthode d'écriture ; seule dépendance, parse5 (arbre HTML WHATWG).
 import { parse, parseFragment } from 'parse5';
 import type { DefaultTreeAdapterTypes } from 'parse5';
-// Les pièces jointes sont détectées dans l'arbre MIME mais jamais téléchargées.
+// Les pièces jointes sont décrites depuis l'arbre MIME (nom, type, taille, partId, attachmentId) sans être téléchargées ; leur contenu ne se lit
+// que par getAttachment (users.messages.attachments.get, GET), appelé par la route de lecture de l'application, jamais par le moteur.
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -40,6 +41,21 @@ export interface MessageGmail {
   // antérieures n'en ont pas.
   texteMasque?: string;
   piecesJointes: boolean;
+  // Description des pièces (jamais leur contenu) : voir PieceJointe. Optionnel : les fixtures antérieures n'en ont pas.
+  pieces?: PieceJointe[];
+}
+
+// Une pièce décrite par l'arbre MIME. `cle` : partId de Gmail ('r' pour la racine, dont le partId est vide), stable d'une lecture à l'autre ;
+// l'attachmentId, lui, peut changer à chaque lecture : la route le relit à chaque appel et ne le prend jamais d'un client.
+// `nom` : nom de fichier écrit par l'expéditeur, assaini (assainirNomPiece), donnée non fiable. `taille` : octets annoncés par Gmail, null si absente.
+export interface PieceJointe {
+  cle: string;
+  nom: string;
+  type: string; // type MIME annoncé par l'expéditeur, en minuscules, sans paramètres ('' si absent)
+  taille: number | null;
+  attachmentId: string | null; // null : le contenu est dans le corps de la partie, non lisible par attachments.get
+  enLigne: boolean; // image intégrée au corps (Content-Disposition: inline)
+  emailJoint: boolean; // message/rfc822 : listé, jamais lu ni interprété
 }
 
 export interface FilGmail {
@@ -207,9 +223,29 @@ export async function getThread(token: string, id: string): Promise<FilGmail> {
   return decoderFil(brut as BrutFil);
 }
 
+// Contenu d'une pièce (users.messages.attachments.get, GET seul : aucune écriture, aucune étiquette). Les identifiants viennent d'une lecture
+// du fil par le serveur, jamais d'un client. `max` : octets décodés au plus ; au-delà (annoncé par Gmail ou constaté), ErreurGmail 413 'trop_grande',
+// sans décoder. Le contenu est une donnée non fiable : jamais journalisé, jamais transmis à l'IA.
+export const ID_GMAIL = /^[A-Za-z0-9_-]{1,100}$/;
+export const ID_PIECE_GMAIL = /^[A-Za-z0-9_-]{1,2000}$/;
+
+export async function getAttachment(token: string, messageId: string, attachmentId: string, max: number): Promise<Uint8Array> {
+  if (!ID_GMAIL.test(messageId) || !ID_PIECE_GMAIL.test(attachmentId)) throw new ErreurGmail(400, 'identifiant de pièce invalide', 'invalide');
+  const corps = (await lire(`${API}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`, token)) as { size?: unknown; data?: unknown };
+  const tropGrande = () => new ErreurGmail(413, 'pièce trop grande', 'trop_grande');
+  if (typeof corps.size === 'number' && corps.size > max) throw tropGrande();
+  if (typeof corps.data !== 'string') throw new ErreurGmail(502, 'pièce illisible', 'illisible');
+  // base64url : 4 caractères pour 3 octets ; mesuré avant de décoder.
+  if (Math.floor((corps.data.length * 3) / 4) > max + 3) throw tropGrande();
+  const octets = Buffer.from(corps.data, 'base64url');
+  if (octets.byteLength > max) throw tropGrande();
+  return new Uint8Array(octets.buffer, octets.byteOffset, octets.byteLength);
+}
+
 // ---------- décodage ----------
 
 interface BrutPartie {
+  partId?: string;
   mimeType?: string;
   filename?: string;
   headers?: Array<{ name: string; value: string }>;
@@ -771,18 +807,51 @@ interface Collecte {
   plain: string[];
   html: string[];
   pieces: boolean;
+  liste: PieceJointe[];
+}
+
+export const NOM_PIECE_MAX = 150;
+// Nom de fichier assaini : mots encodés décodés, caractères de contrôle, de format (marques de direction : « fdp.exe » écrit à l'envers) et
+// séparateurs de chemin retirés, espaces repliés, longueur bornée en gardant l'extension. Vide si rien ne reste.
+export function assainirNomPiece(brut: string): string {
+  const net = decoderMotsEncodes(brut)
+    .toWellFormed()
+    .replace(/\s+/g, ' ')
+    .replace(/[\p{Cc}\p{Cf}]/gu, '')
+    .replace(/[\\/]+/g, '_')
+    .trim()
+    .replace(/^\.+/, '');
+  if (net.length <= NOM_PIECE_MAX) return net;
+  const point = net.lastIndexOf('.');
+  const ext = point > 0 && net.length - point <= 12 ? net.slice(point) : '';
+  return `${Array.from(net).slice(0, NOM_PIECE_MAX - ext.length).join('')}${ext}`;
+}
+
+function decrire(p: BrutPartie, mime: string, enLigne: boolean): PieceJointe {
+  const taille = p.body?.size;
+  return {
+    cle: p.partId ? p.partId : 'r',
+    nom: assainirNomPiece(p.filename ?? ''),
+    type: mime.split(';')[0]!.trim(),
+    taille: typeof taille === 'number' && Number.isFinite(taille) && taille >= 0 ? taille : null,
+    attachmentId: typeof p.body?.attachmentId === 'string' && p.body.attachmentId !== '' ? p.body.attachmentId : null,
+    enLigne,
+    emailJoint: mime === 'message/rfc822',
+  };
 }
 
 function parcourir(p: BrutPartie, c: Collecte): void {
   const mime = (p.mimeType ?? '').toLowerCase();
-  // E-mail joint ou pièce déclarée en attachment : jamais lu, même sans nom de fichier.
+  // E-mail joint ou pièce déclarée en attachment : jamais lu, même sans nom de fichier ; décrit sans descendre dans ses parties.
   if (mime === 'message/rfc822' || /^\s*attachment/i.test(enteteDePartie(p, 'content-disposition'))) {
     c.pieces = true;
+    c.liste.push(decrire(p, mime, false));
     return;
   }
   if (p.filename) {
     const enLigne = /inline/i.test(enteteDePartie(p, 'content-disposition')) && mime.startsWith('image/');
     if (!enLigne) c.pieces = true;
+    c.liste.push(decrire(p, mime, enLigne));
     return;
   }
   if (p.parts?.length) {
@@ -792,7 +861,10 @@ function parcourir(p: BrutPartie, c: Collecte): void {
   const type = enteteDePartie(p, 'content-type') || mime;
   if (mime === 'text/plain' && p.body?.data) c.plain.push(decoderOctets(p.body.data, type));
   else if (mime === 'text/html' && p.body?.data) c.html.push(decoderOctets(p.body.data, type));
-  else if (p.body?.attachmentId && !mime.startsWith('text/')) c.pieces = true;
+  else if (p.body?.attachmentId && !mime.startsWith('text/')) {
+    c.pieces = true;
+    c.liste.push(decrire(p, mime, false));
+  }
 }
 
 export function decoderMotsEncodes(valeur: string): string {
@@ -864,7 +936,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     const cle = h.name.toLowerCase();
     if (ENTETES_UTILES.has(cle) && !(cle in entetes)) entetes[cle] = h.value;
   }
-  const c: Collecte = { plain: [], html: [], pieces: false };
+  const c: Collecte = { plain: [], html: [], pieces: false, liste: [] };
   parcourir(payload, c);
   const { texte: plain, invisibles: invisiblesPlain } = retirerInvisibles(c.plain.join('\n').trim());
   const brutHtml = c.html.join('\n');
@@ -885,6 +957,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     // Un caractère invisible (étiquette Unicode, format) est retiré du texte et signalé : c'est un masque, en text/plain aussi.
     texteMasque: [html?.masque ?? '', invisibles ? 'caractères invisibles retirés' : ''].filter(Boolean).join('\n'),
     piecesJointes: c.pieces,
+    pieces: c.liste,
   };
 }
 
