@@ -1041,7 +1041,7 @@ export const EMAILS_EQUIPE = {
 export const PERIODES_DERNIERE_LIBELLES: Record<PeriodeDerniere, string> = {
   moins_30j: 'il y a moins de 30 jours', moins_90j: 'il y a moins de 90 jours', moins_365j: 'il y a moins d’un an',
   plus_90j: 'il y a plus de 90 jours', plus_180j: 'il y a plus de 180 jours', plus_365j: 'il y a plus d’un an',
-  entre_60j_180j: 'il y a entre 60 et 180 jours', entre_90j_365j: 'il y a entre 3 et 12 mois',
+  entre_60j_180j: 'il y a 2 à 6 mois', entre_90j_365j: 'il y a 3 à 12 mois',
 };
 
 // --- Lot U7 : Réglages et Réponses types de l'équipe (docs/ux-equipe.md §3.8 et §3.8 bis ; clés ajoutées en fin de fichier) ---
