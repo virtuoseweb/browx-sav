@@ -15,7 +15,7 @@ import { ErreurGmail, echangerJeton, getAttachment, getThread } from '../../conn
 import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import {
   ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify, NUMEROS_MAX, porteeLecture, PLAFOND_COUT, TAILLE_SEGMENT_MAX, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
-  compterSegment, ficheDeCommande, historiqueClient, livraisonDeCommande, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
+  compterPaniersAbandonnes, compterSegment, ficheDeCommande, historiqueClient, livraisonDeCommande, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
 import type {
   ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, LivraisonShopify, MembreSegment, Segment,
@@ -724,6 +724,19 @@ export async function lireConsentementSegment(env: Env, segment: Segment, filtre
     if (abonnees > total) throw new ErreurShopify(200, 'Shopify : réponse illisible (forme inattendue)', 'forme_inattendue');
     return { total, abonnees, nonAbonnees: total - abonnees };
   }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// ---------- paniers abandonnés (Mes chiffres, proposition e-mail n° 9) : un compte seul, aucune liste ni donnée de cliente ----------
+// abandonedCheckoutsCount sur les PANIERS_JOURS derniers jours (lecture « query », portée read_orders). `exact` faux : Shopify a plafonné le
+// compte (precision AT_LEAST), l'écran dit « au moins ». Échec : indisponible, jamais un faux zéro.
+export const PANIERS_JOURS = 30;
+export interface PaniersAbandonnes { nombre: number; exact: boolean; jours: number }
+
+export async function lirePaniersAbandonnes(env: Env, maintenant: Date, o: Options = {}): Promise<Lecture<PaniersAbandonnes>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  const depuis = new Date(maintenant.getTime() - PANIERS_JOURS * 86_400_000);
+  return borner(() => avecJetonShopify(config, o, async (jeton) => ({ ...(await compterPaniersAbandonnes(config, jeton, { depuis })), jours: PANIERS_JOURS })), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 
 // ---------- colis immobiles, toute la boutique (base : observations_colis et etats_futurlog, lecture seule) ----------

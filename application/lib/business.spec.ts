@@ -553,8 +553,14 @@ describe('P · page /emails (lecture du source : la page ne se rend pas sous nod
     assert.match(page, /ANGLES_GROUPES_EMAIL\[g\.cle\]/);
     assert.match(page, /M\.chevauchement/);
   });
-  it('aucune carte « Paniers abandonnés » ni phrase provisoire tant que le nombre de paniers n\'est pas lu (compterPaniersAbandonnes absent de cette branche)', () => {
-    assert.doesNotMatch(page, /PaniersAbandonnes|paniersSansNombre|paniersPhrase/);
+  it('carte « Paniers abandonnés » : le nombre lu (« au moins » si plafonné), sinon « indisponible », jamais 0 ; aucun bouton ni lien ; avant le choix d\'un groupe', () => {
+    const carte = page.slice(page.indexOf('async function CartePaniers'), page.indexOf('export default'));
+    assert.match(carte, /lirePaniersAbandonnes\(process\.env, new Date\(\)\)/);
+    assert.match(carte, /l\.etat === 'ok' \?[\s\S]*: <SourceIndisponible source="Shopify" lecture=\{l\}/);
+    assert.match(carte, /l\.valeur\.exact \? '' : 'Au moins '/);
+    assert.match(carte, /\{M\.paniersPhrase\}/);
+    assert.doesNotMatch(carte, /<Link|<a |bouton|href=/);
+    assert.match(page, /\{g === null && !refuse && <Suspense[^\n]*<CartePaniers role=\{role\} \/>/);
     assert.equal(Object.hasOwn(EMAILS_EQUIPE, 'paniersSansNombre'), false);
     assert.ok(PROPOSITIONS_EMAIL.some((p) => p.type === 'compte' && p.cle === 'paniers_abandonnes'), 'la proposition reste dans la liste');
   });

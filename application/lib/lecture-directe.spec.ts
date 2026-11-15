@@ -8,7 +8,7 @@ import { hacherDemandeur } from '../../store/db.ts';
 import {
   NOMS_FILS_MAX, lireNomsDesFils,
   FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, colisImmobiles, lireActiviteClient, lireClientShopify, lireClientsShopify, lireColisImmobiles, lireCommandeShopify, lireLivraisonShopify,
-  lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNombreCommandes, lireNomsClients, lireProduitsComparees, lireSegment, lireSegmentPage, lireVentes, lireVentesComparees,
+  lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNombreCommandes, lireNomsClients, lirePaniersAbandonnes, lireProduitsComparees, lireSegment, lireSegmentPage, lireVentes, lireVentesComparees,
   rechercherClientsShopify, requeteColisEnRoute, viderJetons,
 } from './lecture-directe.ts';
 import type { ColisEnRoute } from './lecture-directe.ts';
@@ -982,6 +982,31 @@ describe('U2 · consentement marketing d\'un groupe', () => {
     const hors = simule([jetonU2, route(1)]);
     assert.deepEqual(await lireConsentementSegment(ENV_SHOPIFY, 'tous' as never, {}, { fetch: hors.fetch }), { etat: 'indisponible', raison: 'erreur', code: 'argument_invalide' });
     assert.equal(appelsGraphql(hors.appels).length, 0);
+  });
+});
+
+describe('Mes chiffres · paniers abandonnés : un compte seul sur 30 jours, jamais un faux zéro', () => {
+  it('un seul appel abandonedCheckoutsCount, fenêtre [maintenant − 30 j, …[ entre apostrophes ; exact ou plafonné', async () => {
+    const exact = simule([jetonU2, graphqlU2(({ op }) => { assert.equal(op, 'PaniersAbandonnes'); return { abandonedCheckoutsCount: { count: 37, precision: 'EXACT' } }; })]);
+    assert.deepEqual(await lirePaniersAbandonnes(ENV_SHOPIFY, NOW, { fetch: exact.fetch }), { etat: 'ok', valeur: { nombre: 37, exact: true, jours: 30 } });
+    const corps = appelsGraphql(exact.appels).map(lireCorps);
+    assert.equal(corps.length, 1);
+    assert.equal(corps[0]!.variables.recherche, "created_at:>='2026-10-14T12:00:00Z'");
+    viderJetons();
+    const plafond = simule([jetonU2, graphqlU2(() => ({ abandonedCheckoutsCount: { count: 10000, precision: 'AT_LEAST' } }))]);
+    assert.deepEqual(await lirePaniersAbandonnes(ENV_SHOPIFY, NOW, { fetch: plafond.fetch }), { etat: 'ok', valeur: { nombre: 10000, exact: false, jours: 30 } });
+  });
+
+  it('forme inattendue, refus ou boutique non configurée : indisponible, aucun nombre', async () => {
+    const vide = simule([jetonU2, graphqlU2(() => ({ abandonedCheckoutsCount: null }))]);
+    assert.equal((await lirePaniersAbandonnes(ENV_SHOPIFY, NOW, { fetch: vide.fetch })).etat, 'indisponible');
+    viderJetons();
+    const refus = simule([jetonU2, [/graphql/, () => json({ errors: [{ message: 'Access denied' }] }, 403)]]);
+    assert.equal((await lirePaniersAbandonnes(ENV_SHOPIFY, NOW, { fetch: refus.fetch })).etat, 'indisponible');
+    viderJetons();
+    const sans = simule([]);
+    assert.deepEqual(await lirePaniersAbandonnes({}, NOW, { fetch: sans.fetch }), { etat: 'indisponible', raison: 'non_configure', code: null });
+    assert.equal(sans.appels.length, 0);
   });
 });
 

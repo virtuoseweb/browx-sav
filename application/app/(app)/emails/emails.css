@@ -39,3 +39,6 @@
   .em-choix .champ { min-height: 44px; }
   .em-lien { display: inline-flex; align-items: center; min-height: 44px; }
 }
+
+/* Paniers abandonnés (proposition n° 9) : une carte « compte seul » sous les étapes, même largeur, aucune action. */
+.carte.em-paniers { display: grid; gap: var(--e-3); max-width: 880px; padding: var(--e-6); margin-top: var(--e-4); }

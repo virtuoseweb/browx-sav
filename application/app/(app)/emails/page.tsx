@@ -14,7 +14,7 @@ import {
   GROUPES_EMAIL, adresseShopify, clientes, definitionGroupe, estGroupeProduit, groupeRefuse, hrefClientesDuGroupe, lireGroupe, nomGroupe, phraseConsentement,
 } from '../../../lib/business.ts';
 import type { Groupe } from '../../../lib/business.ts';
-import { lireComptesSegments, lireConsentementSegment } from '../../../lib/lecture-directe.ts';
+import { lireComptesSegments, lireConsentementSegment, lirePaniersAbandonnes } from '../../../lib/lecture-directe.ts';
 import type { ConsentementSegment, Lecture } from '../../../lib/lecture-directe.ts';
 import { roleCourant } from '../../../lib/role.ts';
 import type { Role } from '../../../lib/role.ts';
@@ -158,8 +158,23 @@ function AngleEtChevauchement({ g }: { g: Groupe }) {
   );
 }
 
-// Paniers abandonnés (proposition n° 9, compte seul) : aucune carte tant que le nombre n'est pas lu : la lecture du nombre de paniers (étape 1.0 du lot D)
-// n'est pas dans cette branche, et une carte sans nombre n'apprend rien. La carte reviendra avec la lecture, « indisponible » si elle échoue (jamais 0).
+// Paniers abandonnés (proposition n° 9, compte seul) : un nombre sur 30 jours, sans liste ni bouton « Préparer un e-mail ». « Au moins » si Shopify
+// plafonne le compte ; lecture en échec : « indisponible », jamais 0. Montrée avant le choix d'un groupe, à côté de la liste des groupes.
+async function CartePaniers({ role }: { role: Role }) {
+  const l = await lirePaniersAbandonnes(process.env, new Date());
+  return (
+    <section className="carte em-paniers" aria-labelledby="titre-paniers" data-paniers={l.etat === 'ok' ? l.valeur.nombre : 'indisponible'}>
+      <h2 className="em-titre" id="titre-paniers">{M.paniersTitre}</h2>
+      {l.etat === 'ok' ? (
+        <p className="em-phrase">
+          <span className="em-phrase-forte">{l.valeur.exact ? '' : 'Au moins '}{l.valeur.nombre.toLocaleString('fr-FR')} panier{l.valeur.nombre > 1 ? 's' : ''}</span>{' '}
+          <span className="secondaire">sur les {l.valeur.jours} derniers jours.</span>
+        </p>
+      ) : <SourceIndisponible source="Shopify" lecture={l} role={role} />}
+      <p className="secondaire marge-nulle">{M.paniersPhrase}</p>
+    </section>
+  );
+}
 
 export default async function EmailsClientes({ searchParams }: { searchParams: Promise<Parametres> }) {
   const p = await searchParams;
@@ -188,6 +203,7 @@ export default async function EmailsClientes({ searchParams }: { searchParams: P
           </>
         ) : <Suspense fallback={<SuiteAttente />}><Suite g={g} role={role} comptes={comptes!} /></Suspense>}
       </ol>
+      {g === null && !refuse && <Suspense fallback={<div className="squelette em-squelette" aria-busy="true" aria-label="Lecture des paniers abandonnés" />}><CartePaniers role={role} /></Suspense>}
     </>
   );
 }
