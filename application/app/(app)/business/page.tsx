@@ -329,7 +329,7 @@ async function NoteVentes({ lecture }: { lecture: Promise<Lecture<VentesEquipe>>
   const n = (x: number) => `${x} annulée${x > 1 ? 's' : ''}`;
   return (
     <p className="secondaire marge-nulle" data-note-ventes>
-      Ventes : {n(l.valeur.courante.annulees)} sur 30 jours et {n(l.valeur.precedente.annulees)} sur les 30 jours d&apos;avant, non comptées ; totaux TTC avant remboursements.
+      Ventes : {n(l.valeur.courante.annulees)} sur 30 jours et {n(l.valeur.precedente.annulees)} sur les 30 jours d’avant, non comptées ; totaux TTC avant remboursements.
     </p>
   );
 }
