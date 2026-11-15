@@ -151,3 +151,13 @@ Note : L15 (reprise en main, envoi manuel dès que possible) est un lot distinct
 5. **Accord Brow.X** à obtenir par vous : ton, signature, liste des interdits, étiquetage de l'export, mention RGPD.
 
 Aucun accord n'est requis pour le ticket de test Futurlog (déjà créé et autorisé) ni pour la recherche en lecture seule du lot 0.
+
+## 7. Coûts IA (écran de l'Espace Simon)
+
+Distinguer deux dépenses : l'abonnement Claude qui sert à construire l'application (hors application, jamais suivi ici) et la clé API dédiée du service, seule suivie. Le tableau « Coûts IA » (administration seulement) lit la table `appels_ia` (migration 0028 : usage, modèle, quatre compteurs de jetons, coût en dollars calculé à l'écriture, version de tarif, passage ; aucune donnée personnelle ni texte) et, pour l'avant, les comptes des passages (`passages.comptes`).
+
+- Tarifs et version datée : `core/prix-claude.ts` (un seul endroit, relu le 2026-11-15). Écrivent : la clôture du passage (une ligne par classifieur A et B, détail de « Autre », enquête), la file des propositions, l'agent SAV, le juge et `eval/classify-run.ts` (avec `DATABASE_URL`, sinon ils impriment seulement). Une écriture de coût en échec ne change jamais une décision ni un statut de passage.
+- Exact quand les jetons par classifieur existent (clés `jetons_A_*`, `jetons_B_*`, depuis le commit cc9d987) ; avant, fourchette basse et haute marquée « estimé ». Plafond mensuel saisi par l'administration (clé `plafond_cout_mensuel_usd`, journalisé), alerte à 80 % et à 100 % sur l'écran et dans Alertes. Le crédit restant ne se lit que dans la Console Anthropic (Plans and billing) ; la page Cost de la Console fait foi.
+- Option future, hors lot : rapprochement automatique avec l'API Admin d'Anthropic (rapport de coûts de l'organisation, clé Admin `sk-ant-admin...` à part).
+- Cache de la proposition (`core/proposition.ts`) désormais séparé (clés `proposition_jetons_*`, comme l'enquête) : ligne exacte. Les passages d'avant (`proposition_tokens_*`, entrée et cache additionnés) se lisent en fourchette marquée « estimé », entre la lecture et l'écriture de cache, jamais écrits comme exacts. Les lignes manquantes d'un passage (écriture en échec, même partielle) sont recalculées depuis ses comptes à la lecture, ligne par ligne, sans double compte. Minimum de l'historique estimé : tout en lecture de cache de Haiku (les classifieurs mettent leur prompt en cache).
+- Suivi : les appels du calcul d'ombre (`jobs/ombre-humain.ts`) ne sont journalisés que par leurs comptes (estimation).

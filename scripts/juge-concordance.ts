@@ -17,6 +17,7 @@ import { analyserFil, couperAvantReponse, lireMailFuturlog, retirerCitationFinal
 import { costUsd, createClient, emptyUsage } from '../eval/classify-run.ts';
 import { FAMILY_INTENT, labelReply, loadTemplates } from '../eval/team-label.ts';
 import type { Family, TemplateBody } from '../eval/team-label.ts';
+import { enregistrerAppel } from '../store/appels-ia.ts';
 import { erreurCourte, ouvrir } from '../store/db.ts';
 import { requeteConcordance } from '../store/ombre-humain.ts';
 import { RACINE_DEPOT, sortiePermise } from './mesure-ombre.ts';
@@ -55,6 +56,8 @@ export interface DepsJuge {
   // `options.maxAttempts` : le budget de requêtes restant, pour que les réessais ne dépassent pas --max.
   juger(entree: EntreeJuge, options?: ClassifyOptions): Promise<ResultatJuge>;
   modeles: readonly TemplateBody[];
+  // Coûts IA : une ligne `juge` dans appels_ia (store/appels-ia.ts) avec les jetons de l'exécution ; absent, le coût reste imprimé seulement.
+  journaliserCouts?(usage: ReturnType<typeof emptyUsage>): Promise<void>;
 }
 
 export interface LigneJugee {
@@ -257,6 +260,12 @@ export async function lancerJuge(
   const { deps, fermer } = await fabrique(variables);
   try {
     const bilan = await evaluer(deps, { max });
+    // Ne lève jamais : un journal de coûts en échec ne change ni le rapport ni le code de sortie.
+    try {
+      await deps.journaliserCouts?.(bilan.usage);
+    } catch {
+      // coût non journalisé : rien d'autre ne change
+    }
     sorties.ecrire(chemin, rapportJuge(bilan));
     sorties.journal(compteurs(bilan));
     return bilan.fatale ? 1 : 0;
@@ -277,6 +286,9 @@ async function depsReelles(v: ReturnType<typeof lireVariables>): Promise<{ deps:
       lireFil: (id) => getThread(gmail, id).then(sansNosBrouillons),
       juger: (entree, options) => juger(claude, entree, options),
       modeles: loadTemplates(join(RACINE_DEPOT, 'templates')),
+      journaliserCouts: async (usage) => {
+        await enregistrerAppel(base.db, { usage: 'juge', modele: MODELE_JUGE, jetons: usage });
+      },
     },
   };
 }

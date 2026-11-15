@@ -29,6 +29,7 @@ import {
   completerQuestion, empreinteQuestion, jourDeParis, lireReglagesAgent, reserverQuestion,
 } from '../../store/agent.ts';
 import type { CodeOutil, IssueAgent, ModeleAgent, PorteeAgent } from '../../store/agent.ts';
+import { enregistrerAppel } from '../../store/appels-ia.ts';
 import { decisions, dossiers, dossiersFils, etatsFuturlog, fils as filsGmail, OUTILS_AGENT_BASE, tickets } from '../../store/schema.ts';
 import { SEGMENTS } from '../../connectors/shopify.ts';
 import { estSurPourEquipe, texteSurPourEquipe } from './mots-equipe.ts';
@@ -508,6 +509,8 @@ export interface ResultatBoucle {
   tours: number;
   jetonsEntree: number;
   jetonsSortie: number;
+  // Coûts IA : les quatre compteurs facturés séparément, additionnés sur les tours (jetonsEntree garde la somme entrée et cache, pour les quotas).
+  facture?: { inputTokens: number; outputTokens: number; cacheCreationTokens: number; cacheReadTokens: number };
   outils: CodeOutil[];
   reponse: ReponseRendue | null; // null : erreur (rien à montrer, l'interface dit « Je n'ai pas pu répondre. Réessayez dans une minute. »)
 }
@@ -591,6 +594,11 @@ export async function interroger(
     }
     r.jetonsEntree += (rep?.usage?.input_tokens ?? 0) + (rep?.usage?.cache_creation_input_tokens ?? 0) + (rep?.usage?.cache_read_input_tokens ?? 0);
     r.jetonsSortie += rep?.usage?.output_tokens ?? 0;
+    const f = (r.facture ??= { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 });
+    f.inputTokens += rep?.usage?.input_tokens ?? 0;
+    f.outputTokens += rep?.usage?.output_tokens ?? 0;
+    f.cacheCreationTokens += rep?.usage?.cache_creation_input_tokens ?? 0;
+    f.cacheReadTokens += rep?.usage?.cache_read_input_tokens ?? 0;
     if (rep?.stop_reason === 'refusal') return fin('refus');
     if (rep?.stop_reason === 'max_tokens') return fin('tronque');
     const contenu: any[] = Array.isArray(rep?.content) ? rep.content : [];
@@ -779,6 +787,8 @@ export async function poserQuestion(d: Dependances, q: DemandeQuestion): Promise
   } catch {
     console.error('agent_journal_echec');
   }
+  // Coûts IA (store/appels-ia.ts) : jamais levé, jamais la cause d'une réponse perdue ; un tour déjà payé compte même si la boucle finit en erreur.
+  if (r.facture !== undefined) await enregistrerAppel(d.db, { usage: 'agent', modele: reglages.modele, jetons: r.facture, le: maintenant });
   if (r.reponse !== null) return { etat: 'reponse', reponse: r.reponse };
   if (r.issue === 'plafond_jetons') return { etat: 'quota' };
   return { etat: 'erreur' };

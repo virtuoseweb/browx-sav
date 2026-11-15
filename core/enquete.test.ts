@@ -101,6 +101,18 @@ describe('appel au modèle : sortie structurée sans outil, listes fermées', ()
     assert.deepEqual(r.sortie, { faits: faits.slice(0, 2).map((x) => x.id), etat: 'expedie_en_cours', prochaineAction: 'attendre_transporteur', modeleConseille: 'T1', confiance: 80 });
     assert.deepEqual([r.tokensEntree, r.tokensSortie], [1000, 40]);
   });
+  it('coûts IA : les quatre compteurs restent séparés (le cache ne coûte pas comme l\'entrée), même sur une issue refusée ; les comptes du passage portent les mêmes natures', async () => {
+    const r = await enqueterDossier(fauxClaude(valide).client, faits, null);
+    assert.deepEqual(r.usage, { inputTokens: 900, outputTokens: 40, cacheCreationTokens: 0, cacheReadTokens: 100 });
+    assert.equal(r.tokensEntree, r.usage.inputTokens + r.usage.cacheCreationTokens + r.usage.cacheReadTokens, 'la somme du journal d\'enquête ne change pas');
+    const refuse = await enqueterDossier(fauxClaude(valide, { stop_reason: 'refusal' }).client, faits, null);
+    assert.equal(refuse.issue, 'refus');
+    assert.equal(refuse.usage.cacheReadTokens, 100, 'un appel refusé a été facturé');
+    const f = fauxClaude(valide);
+    const c = await executerEnquetes(fauxDepot({ dossiers: 1 }).depot, outils(f.client), { passageId: 1, maintenant: MAINTENANT });
+    assert.deepEqual([c.enquete_jetons_entree, c.enquete_jetons_cache_lecture, c.enquete_jetons_sortie, c.enquete_jetons_cache_ecriture], [900, 100, 40, undefined]);
+    assert.equal(c.enquete_tokens_entree, 1000);
+  });
   it('fait inventé : toute la sortie refusée (fait_inconnu)', async () => {
     const r = await enqueterDossier(fauxClaude((ids) => ({ ...valide(ids), faits: [ids[0], 'shopify_rembourse:oui'] })).client, faits, null);
     assert.equal(r.issue, 'fait_inconnu');
