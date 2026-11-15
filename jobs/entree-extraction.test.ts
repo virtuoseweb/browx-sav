@@ -66,7 +66,7 @@ describe('P1 : texte de la cliente écrit sous un en-tête de la boutique', () =
     assert.doesNotMatch(texteUnite(f), ORIGINAL_INTERDIT);
     assert.doesNotMatch(contenuUtilisateur({ objet: f.objet, texte: texteUnite(f) }), /Mondial|point de retrait|29,90/);
     const e = entree(f);
-    assert.deepEqual(e.lecture, { sousEnteteBoutique: 1, masquesDansOriginal: 0 });
+    assert.deepEqual(e.lecture, { sousEnteteBoutique: 1, masquesDansOriginal: 0, nonLatineRetiree: 0 });
     assert.notEqual(router(e).motif, 'moins_de_3_mots');
     assert.equal(router(e).motif, 'classification_absente', 'la lecture change, la route attend A et B comme tout texte lisible');
   });
@@ -76,7 +76,7 @@ describe('P1 : texte de la cliente écrit sous un en-tête de la boutique', () =
     assert.equal(f.messages[0]!.texte, CLIENTE);
     assert.doesNotMatch(texteUnite(f), ORIGINAL_INTERDIT);
     assert.equal(f.texteMasque, '');
-    assert.deepEqual(f.lecture, { sousEnteteBoutique: 1, masquesDansOriginal: 1 });
+    assert.deepEqual(f.lecture, { sousEnteteBoutique: 1, masquesDansOriginal: 1, nonLatineRetiree: 0 });
     const s = router(entree(f));
     assert.notEqual(s.motif, 'texte_masque');
     assert.notEqual(s.motif, 'moins_de_3_mots');
@@ -310,7 +310,7 @@ describe('revue P1 : bornes faibles et notification HTML réaliste', () => {
     const f = retenu(filDe({ html: glQuote(ENTETE_BOUTIQUE, CLIENTE, table) }));
     assert.equal(f.messages[0]!.texte, CLIENTE);
     assert.doesNotMatch(texteUnite(f), ORIGINAL_INTERDIT);
-    assert.deepEqual(f.lecture, { sousEnteteBoutique: 1, masquesDansOriginal: 1 });
+    assert.deepEqual(f.lecture, { sousEnteteBoutique: 1, masquesDansOriginal: 1, nonLatineRetiree: 0 });
     assert.equal(f.texteMasque, '');
   });
 });
@@ -397,5 +397,247 @@ describe('revue S6 : en-tête sans date dont la première ligne porte l\'adresse
     assert.equal(retirerCitationFinale('Thanks, still nothing.\nOn Tuesday, Brow.X Professionnel <commandes@browx.example>\nwrote:\n> Your parcel left.'), 'Thanks, still nothing.');
     const t = 'Bonjour.\nLe colis est arrivé ouvert, ma collègue\nJeanne <jeanne@exemple.test> a écrit :\n> test';
     assert.match(retirerCitationFinale(t), /Le colis est arrivé ouvert/);
+  });
+});
+
+// ---------- Rejeu des 163 fils réels (2026-11-15) : pertes restantes, rejouées sur leurs formes (fixtures synthétiques aux mêmes structures) ----------
+
+const ADRESSE_BOUTIQUE = 'commandes@browx.example';
+const DEMANDE = `Bonjour, ${RECU}, pouvez-vous vérifier ?\nCamille`;
+const NOTIF_CITEE = ['> ', '> Merci pour votre commande', '> ', '> ', '> Commande #10001', '> ', '> ---------------------------', '>  Merci pour votre commande',
+  '> ---------------------------', '> ', '> Mondial Relay, point de retrait', '> Sous-total 29,90 €'].join('\n');
+const PIED_MAILRU = 'Отправлено из мобильной Почты Mail.ru';
+const enteteMailRu = (nom: string) => `вторник, 11 ноября 2026 г. в 10:12 +03:00 от ${nom} <${ADRESSE_BOUTIQUE}>:`;
+const CYRILLIQUE = /\p{Script=Cyrillic}/u;
+
+describe('rejeu réel, fils …50d1, …ae41, …1b8b : pied Mail.ru et en-tête de citation Mail.ru', () => {
+  it('le texte de la cliente seul est lu ; le veto `ecriture_non_latine` de la base reste, par la garde (route du texte lu gardée pour l\'ombre)', () => {
+    const f = retenu(filDe({ plain: `${DEMANDE}\n\n${PIED_MAILRU}\n\n${enteteMailRu('Brow.X Professionnel')}\n\n${NOTIF_CITEE}` }, OBJET));
+    assert.equal(f.messages[0]!.texte, DEMANDE);
+    assert.doesNotMatch(texteUnite(f), CYRILLIQUE);
+    assert.ok(f.lecture.nonLatineRetiree >= 3, String(f.lecture.nonLatineRetiree));
+    const s = router(entreeAB(f, RECU));
+    assert.deepEqual([s.route, s.motif], ['exception', 'ecriture_non_latine']);
+    assert.ok(s.diagnostic.lectureElargie !== undefined && s.diagnostic.lectureElargie.route !== 'exception', JSON.stringify(s.diagnostic.lectureElargie));
+  });
+
+  it('en-tête dont le nom est l\'adresse, et forme sur deux lignes (lien de rédaction Mail.ru) : retirés', () => {
+    const f = retenu(filDe({ plain: `${DEMANDE}\n\n${PIED_MAILRU}\n\n${enteteMailRu(ADRESSE_BOUTIQUE)}\n\n${NOTIF_CITEE}` }));
+    assert.equal(f.messages[0]!.texte, DEMANDE);
+    const deux = `${DEMANDE}\n\n${PIED_MAILRU}\n\nсреда, 5 ноября 2026г. в 9:05 +03:00 от Brow.X Professionnel <${ADRESSE_BOUTIQUE}\n( //e.mail.example/compose/?mailto=mailto%3a${ADRESSE_BOUTIQUE})>:\n\n${NOTIF_CITEE}`;
+    assert.equal(lireTexteMessage({ texte: deux }, BOITE).texte, DEMANDE);
+  });
+
+  it('message réduit au pied et à la citation (…1b8b) : rien à lire, exception', () => {
+    const f = retenu(filDe({ plain: `${PIED_MAILRU}\n\n${enteteMailRu('Brow.X Professionnel')}\n\n${NOTIF_CITEE}` }, OBJET));
+    assert.equal(f.messages[0]!.texte, '');
+    assert.equal(router(entreeAB(f, RECU)).route, 'exception');
+  });
+
+  it('une vraie phrase en cyrillique garde le veto, décidé avant A et B ; une date en cyrillique sans adresse n\'est pas un en-tête', () => {
+    const phrase = 'Пожалуйста, отмените мой заказ.';
+    const f = retenu(filDe({ plain: `${DEMANDE}\n${phrase}\n\n${PIED_MAILRU}\n\n${enteteMailRu('Brow.X Professionnel')}\n\n${NOTIF_CITEE}` }, OBJET));
+    assert.match(f.messages[0]!.texte, /отмените/);
+    const s = router(entreeAB(f, RECU));
+    assert.deepEqual([s.route, s.motif, s.diagnostic.sansClassifieur], ['exception', 'ecriture_non_latine', true]);
+    const date = `${DEMANDE}\nвторник, 11 ноября 2026 г. в 10:12 я вам писала, ответа нет.`;
+    assert.equal(retirerCitationFinale(date), date);
+    assert.equal(router(entreeAB(retenu(filDe({ plain: date }, OBJET)), RECU)).motif, 'ecriture_non_latine');
+  });
+});
+
+// Rembourrage de pré-en-tête (Shopify) : caractères de format au-delà du seuil (retirerInvisibles, connectors/gmail.ts).
+const REMBOURRAGE = '‌­'.repeat(30);
+const ORIGINAL_INDENTE = ['', '\t', '\t\t', `\t\t\t\t\t\tVotre commande est confirmée${REMBOURRAGE}`, '\t\t\t\t\t\tCommande #10001 ', '\t\t\t', '\t\t\t\t\t\tMerci pour votre commande !',
+  '\t\t\t\t\t\tMondial Relay, point de retrait', '\t\t\t\t\t\tSous-total\t\t29,90 €'].join('\n');
+const ENTETE_RE = 'De : "Brow.X Professionnel" <commandes@browx.example>\nA : cliente@exemple.test\nEnvoyé : lundi 9 novembre 2026 10:12\nObjet : Re: Commande #10001 confirmée';
+const enteteGmail = (nom: string, adresse: string) => `Le mar. 10 nov. 2026 à 09:00, ${nom} <\n${adresse}> a écrit :`;
+const NOTIF_REMBOURREE = ['> [image: Brow.X Professionnel]', '> Commande #10001', '> Merci pour votre commande', '>', '> Mondial Relay, point de retrait', `> !${REMBOURRAGE}`,
+  '> (-4,90 €)', '>'].join('\n');
+
+describe('rejeu réel, …ede6 et pré-en-tête collé au titre (place de …071e inconnue, voir C2) : caractères invisibles de la notification citée', () => {
+  it('cause du « masque sans place » : le marqueur des caractères invisibles (rang null) ; situé dans l\'original de la boutique, il n\'est plus un veto propre (garde : texte_masque de la base)', () => {
+    const f = retenu(filDe({ plain: `‌\n\n \n\n${ENTETE_RE}\n\n${DEMANDE}\n\n\n \n${ORIGINAL_INDENTE}` }, OBJET));
+    assert.equal(f.messages[0]!.texte, DEMANDE);
+    assert.equal(f.texteMasque, '');
+    assert.equal(f.masqueSansPlace, false);
+    assert.deepEqual(f.lecture, { sousEnteteBoutique: 1, masquesDansOriginal: 1, nonLatineRetiree: 0 });
+    const s = router(entreeAB(f, RECU));
+    assert.deepEqual([s.route, s.motif], ['exception', 'texte_masque']);
+    assert.ok(s.diagnostic.lectureElargie !== undefined, 'route du texte lu gardée pour l\'ombre');
+  });
+
+  it('…ede6 : citation Gmail « Le … a écrit : » de la boutique, invisibles dans la notification citée : exemptés, garde texte_masque', () => {
+    const f = retenu(filDe({ plain: `${DEMANDE}\n\n\n${enteteGmail('Brow.X Professionnel', ADRESSE_BOUTIQUE)}\n\n${NOTIF_REMBOURREE}` }, OBJET));
+    assert.equal(f.messages[0]!.texte, DEMANDE);
+    assert.equal(f.texteMasque, '');
+    assert.equal(f.lecture.masquesDansOriginal, 1);
+    assert.deepEqual([router(entreeAB(f, RECU)).route, router(entreeAB(f, RECU)).motif], ['exception', 'texte_masque']);
+  });
+
+  it('sécurité : invisibles dans le texte de la cliente, citation d\'un tiers, ou invisibles dans la signature lue sous la citation : le veto reste, sans place pour la vue', () => {
+    const chezElle = `Bonjour, je n'ai toujours pas reçu ma com${'­'.repeat(12)}mande.\nCamille`;
+    const cas = [
+      `‌\n\n${ENTETE_RE}\n\n${chezElle}\n\n${ORIGINAL_INDENTE}`,
+      `${DEMANDE}\n\n\n${enteteGmail('Autre Boutique', 'contact@ailleurs.example')}\n\n${NOTIF_REMBOURREE}`,
+      `${DEMANDE}\n\n\n${enteteGmail('Brow.X Professionnel', ADRESSE_BOUTIQUE)}\n\n${NOTIF_CITEE}\n\n-- \nCamille${'­'.repeat(12)} Exemple\nSalon Exemple`,
+    ];
+    for (const plain of cas) {
+      const f = retenu(filDe({ plain }, OBJET));
+      assert.match(f.texteMasque, /caractères invisibles/, plain.slice(0, 40));
+      assert.equal(f.masqueSansPlace, true);
+      assert.equal(f.lecture.masquesDansOriginal, 0);
+      const s = router(entreeAB(f, RECU));
+      assert.deepEqual([s.motif, s.diagnostic.sansClassifieur], ['texte_masque', true]);
+    }
+  });
+});
+
+const SIGNATURE = '-- \n*C*amille *E*xemple\n*Salon Exemple*\n01 02 03 04 05';
+const SIGNATURE_LUE = '--\n*C*amille *E*xemple\n*Salon Exemple*\n01 02 03 04 05';
+
+describe('rejeu réel, fils …646c, …0f47 : signature posée sous la citation (le texte lu grossissait de message en message)', () => {
+  it('…646c : « Le … a écrit : », citation, puis « -- » et la signature : la citation sort, la signature reste lue', () => {
+    const t = `${DEMANDE}\n\n\nLe dimanche 8 novembre 2026, Brow.X Professionnel <\n${ADRESSE_BOUTIQUE}> a écrit :\n\n${NOTIF_CITEE}\n\n\n${SIGNATURE}`;
+    assert.equal(retirerCitationFinale(t), `${DEMANDE}\n\n${SIGNATURE_LUE}`);
+  });
+
+  it('…0f47 : « On … wrote: », historique imbriqué : chaque message ne lit que son propre texte et sa signature', () => {
+    const premier = `Hi,\nI still have not received my order, could you check?\nBest regards,\nCamille\n\n${SIGNATURE}`;
+    const equipe = 'Bonjour Camille,\nVotre colis est parti par Mondial Relay.\nL\'équipe Brow.X';
+    const cite = (x: string) => x.split('\n').map((l) => `> ${l}`).join('\n');
+    const second = `Hi Anna,\nThanks, still nothing today.\nCamille\n\nOn Wed, Nov 4, 2026 at 9:12 AM Anna Brow.X Professionnel Team <\n${ADRESSE_BOUTIQUE}> wrote:\n\n${cite(`${equipe}\n\nLe mar. 3 nov. 2026 à 10:00, Camille <cliente@exemple.test> a écrit :\n${cite(premier)}`)}\n\n${SIGNATURE}`;
+    const r = lireTexteMessage({ texte: second }, BOITE);
+    assert.equal(r.texte, `Hi Anna,\nThanks, still nothing today.\nCamille\n\n${SIGNATURE_LUE}`);
+    assert.doesNotMatch(r.texte, /Mondial|could you check/);
+  });
+
+  it('sécurité : sans séparateur (réponse intercalée) ou avec une ligne citée après lui, la citation reste lue avec le texte, comme avant', () => {
+    const intercale = `${DEMANDE}\n\n${enteteGmail('Brow.X Professionnel', ADRESSE_BOUTIQUE)}\n> Pouvez-vous confirmer l'adresse ?\nOui, 1 rue Exemple, et annulez le second colis.\n> Merci`;
+    assert.match(retirerCitationFinale(intercale), /Pouvez-vous confirmer[\s\S]*annulez le second colis/);
+    const suivie = `${DEMANDE}\n\n${enteteGmail('Brow.X Professionnel', ADRESSE_BOUTIQUE)}\n${NOTIF_CITEE}\n-- \nCamille\n> cité\nPS : annulez`;
+    assert.match(retirerCitationFinale(suivie), /Mondial Relay[\s\S]*annulez/);
+  });
+
+  it('garde : des lettres non latines que la base lisait dans la citation retirée gardent le veto `ecriture_non_latine`', () => {
+    const t = `${DEMANDE}\n\n${enteteGmail('Brow.X Professionnel', ADRESSE_BOUTIQUE)}\n${NOTIF_CITEE}\n> Анна Петрова пишет вам снова\n\n${SIGNATURE}`;
+    const f = retenu(filDe({ plain: t }, OBJET));
+    assert.doesNotMatch(texteUnite(f), CYRILLIQUE);
+    assert.ok(f.lecture.nonLatineRetiree >= 3, String(f.lecture.nonLatineRetiree));
+    assert.deepEqual([router(entreeAB(f, RECU)).route, router(entreeAB(f, RECU)).motif], ['exception', 'ecriture_non_latine']);
+  });
+});
+
+describe('rejeu réel, fils …2ae5, …ca6b : messages courts lus justement (aucune perte)', () => {
+  it('…2ae5 : nom seul au-dessus du séparateur Outlook ; …ca6b : « COMMANDE n° » au-dessus d\'une citation Gmail', () => {
+    const outlook = `Marie Exemple.\n________________________________\nDe : Brow.X Professionnel <${ADRESSE_BOUTIQUE}>\nEnvoyé : mercredi 12 novembre 2026 10:12:00\nÀ : Marie Exemple <cliente@exemple.test>\nObjet : RE: Réclamation\n\nBonjour Marie,\nPourriez-vous préciser les lots manquants ?\n\nLe mar. 11 nov. 2026 à 10:12, Marie Exemple <cliente@exemple.test<mailto:cliente@exemple.test>> a écrit :\nBonjour\n\nIl manque le lot 2.\n\nMarie Exemple.`;
+    assert.equal(lireTexteMessage({ texte: outlook }, BOITE).texte, 'Marie Exemple.');
+    const court = `COMMANDE 10001\n\nLe mar. 11 nov. 2026 à 10:12, CLIENTE <cliente@exemple.test> a écrit :\n\n> Bonjour Camille,\n> Quel est votre numéro de commande ?`;
+    assert.equal(lireTexteMessage({ texte: court }, BOITE).texte, 'COMMANDE 10001');
+  });
+});
+
+// ---------- Revue adverse du rejeu (2026-11-15) : la lecture étendue ne retire rien de la cliente, la garde compare à la base sur l'unité ----------
+
+const ENTETE_LE = `Le mar. 10 nov. 2026 à 09:00, Brow.X Professionnel <\n${ADRESSE_BOUTIQUE}> a écrit :`;
+const filDeMessages = (corps: { plain: string; de?: string; objet?: string }[]): FilGmail =>
+  decoderFil({ id: `fil-${++n}`, messages: corps.map((c) => brut({ plain: c.plain }, c.de, c.objet ?? OBJET)) } as never);
+const etiquettes = (s: string) => [...s].map((c) => String.fromCodePoint(0xE0000 + c.codePointAt(0)!)).join('');
+const FORMULAIRE = (suite: string) => ['Nom:', 'Prénom Fictif', 'E-mail:', 'cliente@exemple.test', 'Quel Est Le Sujet De Votre Demande ?:',
+  'Livraison / Suivi de colis', 'Message:', `Bonjour, ${RECU}.`, '', suite].join('\n');
+const DE_SHOPIFY = 'Shopify <mailer@shopify.com>';
+const OBJET_FORMULAIRE = 'Nouveau message de client le 09/11/2026';
+
+describe('revue : signature sous la citation, seulement si toute la zone sous l\'en-tête est citée', () => {
+  const cas: [string, string, RegExp][] = [
+    ['S4 : phrase non citée sous « Le … a écrit : », puis citation et signature',
+      `${ENTETE_LE}\nJe souhaite annuler ma commande, j'ai une réaction allergique.\n> Merci pour votre commande\n\n-- \nCamille`, /réaction allergique/],
+    ['S6 : « Merci. », en-tête Outlook, demande non citée, citation, signature',
+      `Merci.\n\n${ENTETE_BOUTIQUE}\n\nJe veux me rétracter, remboursez-moi.\n> ancien message\n\n-- \nCamille`, /rétracter, remboursez-moi/],
+    ['S7 : en-tête Outlook en tête, demande, original avec « Le … a écrit : » et citation, signature',
+      `${ENTETE_BOUTIQUE}\n\n${CLIENTE}\n\n${ENTETE_LE}\n> Merci pour votre commande\n\n-- \nCamille Exemple`, /toujours pas reçu ma commande/],
+  ];
+  for (const [nom, plain, attendu] of cas) {
+    it(`${nom} : le texte de la cliente reste lu (aucune coupe, comme la base)`, () => {
+      const f = retenu(filDe({ plain }, OBJET));
+      assert.match(texteUnite(f), attendu);
+      assert.equal(lireTexteMessage({ texte: plain }, BOITE).texte, lireTexteMessage({ texte: plain }, BOITE, false).texte, 'lecture étendue = base');
+    });
+  }
+  it('…646c (citation seule sous l\'en-tête) : la coupe reste', () => {
+    const t = `${DEMANDE}\n\n${ENTETE_LE}\n\n${NOTIF_CITEE}\n\n-- \nCamille`;
+    assert.equal(retirerCitationFinale(t), `${DEMANDE}\n\n--\nCamille`);
+  });
+});
+
+describe('revue : lettres non latines retirées, comptées sur l\'unité comme la base', () => {
+  const cite2 = (k: number, lettres: string) => `${DEMANDE} (${k})\n\n${ENTETE_LE}\n> Commande #10001\n> ${lettres}, merci\n\n-- \nCamille Exemple\nSalon Exemple`;
+  it('S2 : deux messages qui citent chacun deux lettres cyrilliques : veto de la base (quatre sur l\'unité), gardé', () => {
+    const f = retenu(filDeMessages([{ plain: cite2(1, 'Ок') }, { plain: cite2(2, 'Жд') }]));
+    assert.equal(f.messages.length, 2);
+    assert.doesNotMatch(texteUnite(f), CYRILLIQUE);
+    assert.equal(f.lecture.nonLatineRetiree, 4);
+    assert.deepEqual([router(entreeAB(f, RECU)).route, router(entreeAB(f, RECU)).motif], ['exception', 'ecriture_non_latine']);
+  });
+  it('S2b : deux lettres citées et retirées, une lettre lue ailleurs (trois pour la base) : veto gardé', () => {
+    const f = retenu(filDeMessages([{ plain: cite2(1, 'Ок') }, { plain: `${DEMANDE}\nMerci ツ` }]));
+    assert.equal(f.lecture.nonLatineRetiree, 2);
+    assert.deepEqual([router(entreeAB(f, RECU)).route, router(entreeAB(f, RECU)).motif], ['exception', 'ecriture_non_latine']);
+  });
+  it('témoin : deux lettres retirées en tout, rien d\'autre : la base n\'avait pas de veto, la branche n\'en crée pas', () => {
+    const f = retenu(filDe({ plain: cite2(1, 'Ок') }, OBJET));
+    assert.equal(f.lecture.nonLatineRetiree, 2);
+    assert.notEqual(router(entreeAB(f, RECU)).motif, 'ecriture_non_latine');
+  });
+  for (const [nom, suite] of [
+    ['S3 : formulaire avec un échange Mail.ru collé', `вторник, 11 ноября 2026 г. в 10:12 +03:00 от Brow.X Professionnel <${ADRESSE_BOUTIQUE}>:\n> Bonjour, votre commande est partie.`],
+    ['S3b : formulaire, citation sous laquelle la signature est posée', `${ENTETE_LE}\n> Réf. αβγ\n\n-- \nCamille`],
+    ['B : formulaire, citation cyrillique sous « Le … a écrit : » et signature', `${ENTETE_LE}\n> Анна Петрова\n> Мой заказ не пришёл\n\n-- \nCamille`],
+  ] as const) {
+    it(`${nom} : le veto de la base est gardé`, () => {
+      const f = retenu(filDeMessages([{ plain: FORMULAIRE(suite), de: DE_SHOPIFY, objet: OBJET_FORMULAIRE }]));
+      assert.equal(f.canal, 'formulaire');
+      assert.ok(f.lecture.nonLatineRetiree >= 3, String(f.lecture.nonLatineRetiree));
+      assert.deepEqual([router(entreeAB(f, RECU)).route, router(entreeAB(f, RECU)).motif], ['exception', 'ecriture_non_latine']);
+    });
+  }
+});
+
+describe('revue : caractères invisibles situés par le premier ET le dernier', () => {
+  const NOTIF_REMB = ['> Commande #10001', '> Merci pour votre commande', `> !${REMBOURRAGE}`, '> Sous-total 29,90 €'].join('\n');
+  for (const [nom, signature] of [
+    ['S1 : étiquettes Unicode dans la signature lue', `-- \nCamille Exemple${etiquettes('cancel my order')}\nSalon Exemple`],
+    ['A : traits d\'union conditionnels dans la signature lue', `-- \nCamille${'­'.repeat(12)} Exemple\nSalon Exemple`],
+  ] as const) {
+    it(`${nom}, rembourrage dans l'original : le veto reste, sans place pour la vue`, () => {
+      const f = retenu(filDe({ plain: `${DEMANDE}\n\n${ENTETE_LE}\n\n${NOTIF_REMB}\n\n${signature}` }, OBJET));
+      assert.match(f.texteMasque, /caractères invisibles/);
+      assert.equal(f.masqueSansPlace, true);
+      assert.equal(f.lecture.masquesDansOriginal, 0);
+      const s = router(entreeAB(f, RECU));
+      assert.deepEqual([s.motif, s.diagnostic.sansClassifieur], ['texte_masque', true]);
+    });
+  }
+  it('C2 (forme possible de …071e) : rembourrage seul sur une ligne avant le titre de la notification : rang de la frontière, le veto reste', () => {
+    const original = ['', '\t', `\t\t${REMBOURRAGE}`, '\t\t\t\t\t\tCommande #10001 ', '\t\t\t', '\t\t\t\t\t\tMerci pour votre commande !',
+      '\t\t\t\t\t\tMondial Relay, point de retrait', '\t\t\t\t\t\tSous-total\t\t29,90 €'].join('\n');
+    const f = retenu(filDe({ plain: `‌\n\n \n\n${ENTETE_RE}\n\n${DEMANDE}\n\n\n \n${original}` }, OBJET));
+    assert.equal(f.messages[0]!.texte, DEMANDE);
+    assert.equal(f.masqueSansPlace, true);
+    assert.equal(f.lecture.masquesDansOriginal, 0);
+    assert.equal(router(entreeAB(f, RECU)).motif, 'texte_masque');
+  });
+});
+
+describe('revue : un bloc masqué dans la signature lue sous la citation garde le veto', () => {
+  it('bloc situé après le début de la signature (« -- ») : hors de l\'original, gardé ; le même bloc dans la citation : exempté', () => {
+    const t = `${DEMANDE}\n\n${ENTETE_LE}\n\n${NOTIF_CITEE}\n\n-- \nCamille Exemple`;
+    const rang = (jusque: string) => [...t.slice(0, t.indexOf(jusque))].filter((c) => /[^\s\p{Cf}]/u.test(c)).length;
+    const dansSignature = lireTexteMessage({ texte: t, texteMasque: 'x', masques: [{ texte: 'bloc caché', rang: rang('Exemple') }] }, BOITE);
+    assert.equal(dansSignature.texteMasque, 'bloc caché');
+    assert.equal(dansSignature.masquesDansOriginal, 0);
+    const dansCitation = lireTexteMessage({ texte: t, texteMasque: 'x', masques: [{ texte: 'bloc caché', rang: rang('Mondial') }] }, BOITE);
+    assert.equal(dansCitation.texteMasque, '');
+    assert.equal(dansCitation.masquesDansOriginal, 1);
   });
 });

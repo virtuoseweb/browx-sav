@@ -209,7 +209,9 @@ export interface Entree {
   // Diagnostic de la lecture du texte (jobs/entree.ts, 2026-11-15) : messages lus sous un en-tête de la boutique, blocs masqués exemptés parce
   // que situés dans l'original cité de la boutique. Lu par une seule règle, la garde de lecture élargie (core/route.ts) : tant que l'ombre n'a
   // pas mesuré ces lectures, la sortie reste l'exception de la base. Absent : aucune des deux lectures.
-  lecture?: { sousEnteteBoutique: number; masquesDansOriginal: number };
+  // nonLatineRetiree (2026-11-15) : nombre de lettres non latines que la base lisait et que la lecture retire, sur l'unité (pied et en-tête
+  // Mail.ru, citation sous laquelle la signature est posée) ; ajouté au compte de l'unité lue, il rend le seuil de la base (garde).
+  lecture?: { sousEnteteBoutique: number; masquesDansOriginal: number; nonLatineRetiree?: number };
   piecesJointes: number;
   imagesEnLigneKo: number[]; // tailles des images en ligne (R12 d : plus de 30 Ko = pièce)
   exclusion: Exclusion | null;
