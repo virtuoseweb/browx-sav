@@ -32,7 +32,7 @@ export function TableDossiersNommes(props: Props) {
 // téléphone). Le nom suit la même lecture que le tableau ci-dessus (lireNomsClients, une requête pour la page) : rendu d'abord sans nom (un
 // squelette), puis avec. Jamais l'empreinte : sans nom vérifié, « Nom indisponible » ou « Cliente sans compte Shopify » (lib/nom-affiche.ts).
 
-const FAMILLE_GROUPE = { aVous: 'etat-attention', service: 'etat-envoi', reglees: 'etat-clos' } as const satisfies Record<LigneDemande['groupe'], Famille>;
+export const FAMILLE_GROUPE = { aVous: 'etat-attention', service: 'etat-envoi', reglees: 'etat-clos' } as const satisfies Record<LigneDemande['groupe'], Famille>;
 
 function nomDeLigne(noms: NomsClients | undefined, l: LigneDemande): string | null {
   if (noms === undefined) return null; // lecture en cours
@@ -40,9 +40,9 @@ function nomDeLigne(noms: NomsClients | undefined, l: LigneDemande): string | nu
   return nomCourt(lu?.nom) ?? nomAffiche(noms, l.client, 'equipe');
 }
 
-function Lignes({ lignes, noms, maintenant }: { lignes: LigneDemande[]; noms?: NomsClients; maintenant: Date }) {
+function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende }: { lignes: LigneDemande[]; noms?: NomsClients; maintenant: Date; legende?: string }) {
   return (
-    <ul className="dm-lignes" aria-label={DEMANDES.legende}>
+    <ul className="dm-lignes" aria-label={legende}>
       {lignes.map((l) => {
         const nom = nomDeLigne(noms, l);
         return (
@@ -60,24 +60,32 @@ function Lignes({ lignes, noms, maintenant }: { lignes: LigneDemande[]; noms?: N
   );
 }
 
-async function LignesNommees({ lignes, cites, maintenant }: { lignes: LigneDemande[]; cites: Map<number, string[]>; maintenant: Date }) {
+// Noms des clientes d'une liste de demandes (une lecture Shopify pour la page, puis l'identité gardée et le message) ; `panne` : Shopify n'a pas
+// répondu, la phrase de la lecture indisponible (§4) dit pourquoi les noms manquent. Partagé avec l'affichage par cliente (demandes-par-cliente.tsx).
+export async function lireNomsDesDemandes(lignes: readonly Pick<LigneDemande, 'id' | 'client' | 'commande'>[], cites: Map<number, string[]>) {
   const citations = regrouper(lignes.map((l) => ({ empreinte: l.client, numeros: [...(l.commande === null ? [] : [l.commande]), ...(cites.get(l.id) ?? [])] })));
   const lecture = citations.length === 0 ? null : await lireNomsClients(process.env, citations).catch(() => null);
   const noms: NomsClients = citations.length === 0 ? {} : lecture?.etat === 'ok' ? await avecIdentites(lecture.valeur, citations.map((c) => c.empreinte)) : null;
-  // Shopify n'a pas répondu : la phrase de la lecture indisponible (§4) dit pourquoi les noms manquent, au-dessus de la liste.
   const panne = citations.length > 0 && lecture?.etat !== 'ok' ? (lecture ?? { etat: 'indisponible' as const, raison: 'erreur' as const, code: null }) : null;
+  return { noms, panne };
+}
+
+type PropsListe = { lignes: LigneDemande[]; cites: Map<number, string[]>; maintenant: Date; legende?: string };
+
+async function LignesNommees({ lignes, cites, maintenant, legende }: PropsListe) {
+  const { noms, panne } = await lireNomsDesDemandes(lignes, cites);
   return (
     <>
       {panne !== null && <SourceIndisponible source="Shopify" lecture={panne} role="equipe" />}
-      <Lignes lignes={lignes} noms={noms} maintenant={maintenant} />
+      <Lignes lignes={lignes} noms={noms} maintenant={maintenant} legende={legende} />
     </>
   );
 }
 
-export function ListeDemandesNommees({ lignes, cites, maintenant }: { lignes: LigneDemande[]; cites: Map<number, string[]>; maintenant: Date }) {
+export function ListeDemandesNommees({ lignes, cites, maintenant, legende }: PropsListe) {
   return (
-    <Suspense fallback={<Lignes lignes={lignes} maintenant={maintenant} />}>
-      <LignesNommees lignes={lignes} cites={cites} maintenant={maintenant} />
+    <Suspense fallback={<Lignes lignes={lignes} maintenant={maintenant} legende={legende} />}>
+      <LignesNommees lignes={lignes} cites={cites} maintenant={maintenant} legende={legende} />
     </Suspense>
   );
 }

@@ -172,6 +172,15 @@ Les colonnes Décisions, Envois, Tickets, les neuf états du fil et les filtres 
 (`/file`). Les e-mails ignorés (publicité, robots, nos propres adresses) n'apparaissent pas pour l'équipe ; l'administration les voit
 dans `/file`.
 
+- **Affichage** (retour de Simon, 2026-11-15) : « Par demande » (défaut, la liste ci-dessus) ou « Par cliente » (`affichage=clientes`), qui
+  garde le segment et le sujet. Une carte par cliente : nom, « 2 demandes, sur 2 commandes différentes », dernier message, « Voir sa fiche » ;
+  ses demandes du segment sur un rail, dans l'ordre du temps (date, n° de commande, sujet, état) ; « Voir l'historique » déplie ses autres
+  demandes, réglées comprises (20 au plus, dit à l'écran). Clé d'une cliente : client Shopify de la commande citée, puis identité gardée au
+  passage, puis l'adresse ; deux adresses du même client Shopify font une seule carte. Borne : des clientes entières jusqu'à 100 demandes,
+  la coupe dite à l'écran (`lib/demandes-clientes.ts`, `lib/demandes-base.ts` `lireDemandesParCliente`).
+- **Trier par** (`tri=attente`) : « Plus récentes d'abord » (défaut) ou « En attente depuis le plus longtemps » (le dernier message le plus
+  ancien d'abord ; « Plus anciennes d'abord » dans Réglées). Par cliente, les cartes suivent la demande la plus pertinente de chacune.
+
 **Actions.** Ouvrir une demande. Aucune action en masse.
 
 **Données.** `listeDossiers`, `filtreDossiers` (`store/vue-client.ts`), `ETATS_FIL` regroupés en trois états par `vocabulaire-equipe.ts`,
