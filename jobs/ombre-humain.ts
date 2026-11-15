@@ -8,6 +8,7 @@
 // Aucune influence sur la décision réelle, les envois, l'écran, le disjoncteur ni le curseur. Interrupteur ombre_humain_active absent ou ≠ 'oui' :
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
+import { journaliserCoutsDuPassage } from '../store/appels-ia.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { hacherId } from '../eval/extract.ts';
 import {
@@ -307,7 +308,8 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     verrouiller: () => verrouiller(sql),
     deverrouiller: () => deverrouiller(sql),
     demarrer: (comptes) => demarrerPassage(db, 'ombre', false, comptes),
-    clore: (id, bilan) => clorePassage(db, id, bilan),
+    // Coûts IA des classifieurs de l'ombre dans appels_ia, comme un passage (store/appels-ia.ts) : ne lève jamais, ne change aucune simulation.
+    clore: async (id, bilan) => { await clorePassage(db, id, bilan); await journaliserCoutsDuPassage(db, id, bilan.comptes ?? {}); },
     sources,
     lireObservations: (commandes) => lireObservations(db, commandes),
     ecrireSimulation: (ligne) => ecrireSimulation(db, ligne),
