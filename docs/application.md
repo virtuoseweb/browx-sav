@@ -191,8 +191,10 @@ historique.
   - Données personnelles : nom, adresses, téléphone ne vivent que le temps du rendu côté serveur (mode « métadonnées seules »), rien en
     base ni en journal. Lectures `query` seules ; portées `read_customers` et `read_orders` déjà accordées. Noms de champs de la
     documentation Admin GraphQL 2026-01, pas encore vérifiés par un appel réel.
-- **CRM business (lot L17, 2026-11-13).** Segments, tri, filtres et fiche chiffrée sur les clients Shopify, et page `/business`. Chiffres
-  lus en direct dans Shopify, rien n'est gardé en base.
+- **CRM business (lot L17, 2026-11-13).** Segments, tri, filtres et fiche chiffrée sur les clients Shopify, et page `/business`. Segments
+  et fiche lus en direct dans Shopify, rien de personnel n'est gardé en base. Les ventes et les produits viennent depuis le 2026-11-15
+  d'un agrégat quotidien sans donnée personnelle (`ventes_jours`, `ventes_jours_produits`, `docs/architecture.md` §12), avec repli sur la
+  lecture directe annoncé comme tel tant qu'il est vide ou incomplet.
   - Segments (`SEGMENTS`, libellés dans `application/lib/libelles.ts`) : **Acheteurs** (au moins une commande) ; **Fidèles** (3 commandes
     ou plus au total, dont une dans les 12 derniers mois) ; **Grands comptes** (montant dépensé de 1 000 € ou plus, `SEUIL_GRAND_COMPTE`) ;
     **À risque** (2 commandes ou plus, aucune depuis 180 jours) ; **Nouveaux** (première commande il y a moins de 90 jours) ; **Pros**
@@ -204,7 +206,7 @@ historique.
   - Fiche (`/clients/shopify/<id>`, bloc Activité) : nombre de commandes, montant dépensé, panier moyen réel, cadence entre commandes
     ((dernière − première) ÷ (n − 1)), jours depuis la dernière commande, taux de SAV (dossiers ÷ commandes, en %). Elle lit 250 commandes
     au plus ; au-delà, la mention « partiel » s'affiche.
-  - Page `/business` : cartes des segments, ventes des 30 derniers jours (CA : total TTC des commandes non annulées), deux tops 10 (par
+  - Page `/business` : cartes des segments, ventes des 30 derniers jours lues dans l'agrégat quotidien (CA : total TTC des commandes non annulées ; ligne « Chiffres à jour au … » ; repli annoncé si l'agrégat est incomplet), produits sur toutes les lignes de commande, deux tops 10 (par
     montant dépensé, par nombre de commandes).
   - Limites : le tri par date de création n'a pas été sondé (lot L17) ; une condition refusée affiche « ? » pour ce seul segment.
     « Fidèles » compte 3 commandes au total, dont une dans les 12 derniers mois, et non 3 commandes sur 12 mois. Le panier de la liste
@@ -420,6 +422,8 @@ composants et arbitrages : `docs/design.md`. Résumé :
 - Hébergement : Vercel Hobby (Simon, 2026-11-11), en connaissance de cause : les conditions de Vercel réservent Hobby à un usage
   personnel non commercial.
 - Accès : Simon et l'équipe Brow.X, connexion Google limitée à une liste d'adresses (Simon, 2026-11-11).
+- Ventes et produits (lot ventes-produits, 2026-11-15) : un agrégat quotidien en base plutôt que la lecture en direct en 5 s ; ShopifyQL et
+  `read_reports` écartés ; rattrapage manuel de 90 jours au plus. Détail : `docs/architecture.md` §12.
 - Plafond de départ : 60 envois automatiques par passage, réglable dans l'application (Simon, 2026-11-11) : le but est de traiter 100 % des demandes (≈ 40 par jour), le plafond n'est qu'un frein d'urgence.
 - Destinataires des alertes et du récapitulatif : réglables dans `/reglages` (lot L13, admin) ; leur choix reste à Simon (cadrage, question 4), Simon seul pendant la construction.
 - Horaires (tranché le 2026-11-12, Simon : « tu tranches ») : fixes, 11 h 07 et 16 h 07 les jours ouvrés, dans le cron externe. Pas de
@@ -435,6 +439,8 @@ porte d'entrée, l'API `workflow_dispatch` du dépôt :
   le mode `planifie` : le passage se comporte comme le cron (mode lu en base, `mode_cron`, ombre si absent ; filtre horaire ; jamais de
   rejeu). Il lance aussi `veille.yml` à 16 h 20 (`tache` = veille) et à 17 h 45 (`tache` = recapitulatif). Le cron GitHub reste en secours ;
   un second passage planifié ne repasse pas dans un créneau où un passage planifié a déjà réussi (colonne `passages.planifie`, même jour et même créneau de Paris), et le verrou et les fils déjà décidés protègent le reste ; un lancement manuel (force) ne bloque rien et n'est pas bloqué.
+- **Ventes** : job `ventes` de `passage.yml`, après le passage et l'ombre (`needs: passage`, `continue-on-error`, 5 min), sur les mêmes
+  déclenchements planifiés ; il ne touche ni `passages` ni le verrou du passage. Rattrapage à la main : `--rattrapage <jours ≤ 90>`.
 - **Manuel, depuis l'application** (phase 6, lot L7a) : bouton « Lancer le passage maintenant » des réglages, qui affiche le mode en vigueur
   (`mode_cron`) et lance le passage **`courant`** tout de suite (`force`) ; plus de choix ombre, brouillon ou envoi dans l'application (le
   lancement à la main depuis GitHub garde ses options, pour le développement). L'appel part du serveur de l'application, jamais du navigateur.

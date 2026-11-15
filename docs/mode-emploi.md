@@ -235,6 +235,9 @@ Cliquez un numéro pour ouvrir la commande et les demandes qui la citent.
 
 Pour savoir comment va la boutique, sur les 30 derniers jours.
 
+- Une ligne dit jusqu'à quand vont les chiffres (par exemple « 30 jours, jusqu’au 12 novembre. Chiffres à jour au 13 novembre à 16 h 07. »). Ils vont jusqu'à la
+  veille du dernier calcul : le week-end et le lundi avant 11 h, ils s'arrêtent au jeudi ; chaque matin de semaine avant 11 h, à l'avant-veille. La même date figure en haut de la page
+  et dans « Ventes des 30 jours jusqu’au … » sur Aujourd’hui. Si les chiffres enregistrés ne sont pas complets, la page les lit en direct dans Shopify et le dit : ils peuvent alors être incomplets.
 - Une phrase en haut : vos ventes sont en avance, en retard ou au même niveau que les 30 jours d’avant.
   Si la comparaison est impossible, elle donne seulement le total.
 - Quatre cartes : Ventes, Commandes, Panier moyen, Demandes SAV, comparées à la période d’avant quand c’est possible.
@@ -242,7 +245,7 @@ Pour savoir comment va la boutique, sur les 30 derniers jours.
 - **Qui relancer** : « À relancer », « Nouvelles sans 2e achat » (une seule commande) et « Pros sans commande depuis 90 jours ».
   Pour chaque groupe qui a des clientes : leur nombre, combien acceptent les e-mails, « Voir » et « Préparer un e-mail ». Un groupe vide n’a pas de boutons.
 - **Ce qui monte, ce qui baisse** : les produits qui se vendent mieux ou moins bien que les 30 jours d’avant.
-  Si Shopify ne peut pas tout lire, ce bloc n’apparaît pas. Rechargez la page.
+  Ils comptent toutes les lignes des commandes. Tant que les chiffres enregistrés sont incomplets, ce bloc peut ne pas apparaître : revenez un peu plus tard.
 
 ## 10. E-mails clientes
 

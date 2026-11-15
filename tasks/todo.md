@@ -2,6 +2,12 @@
 
 ## En cours
 
+- [x] 2026-11-15 : lot ventes et produits, agrégat quotidien (migration 0033, `jobs/ventes.ts`, `store/ventes*.ts`, page Mes chiffres, Aujourd'hui et agent via `lireVentesEquipe`). Tests rouges puis verts, mutants tués, docs alignées (`architecture.md` §12, `application.md`, `ux-equipe.md` §3.6, `capacites-sav.md` §5, `mode-emploi.md` §9).
+- [ ] Ventes, avant mise en service : lancer la sonde `node --env-file=.env jobs/ventes.ts --sonde` (hypothèse « remboursement ou annulation fait avancer `updatedAt` », noms de champs GraphQL, capacité réelle du seau), puis le rattrapage `--rattrapage 60`. Aucun appel réel n'a été fait pendant le lot.
+- [ ] Ventes, fusion : la migration 0033 peut entrer en conflit d'idx avec les lots L14, L16 et L17 (renuméroter, `when` supérieur). `connectors/shopify.ts` est dans l'empreinte du routeur : la version des décisions change à la fusion.
+- [ ] Ventes, suites de la contre-revue : (1) `read_all_orders` est une précondition (sortie 1 sans elle) ; (2) une commande supprimée n'est vue qu'au recalcul de son jour : prévoir, si l'exactitude l'exige, un rattrapage hebdomadaire planifié (`--rattrapage 30`) ; (3) relancer la sonde (échantillon refait, tri par création) avant la mise en service.
+- [ ] Ventes : parcours UI non capturé (page Next non lancée, authentification) ; les chiffres vont jusqu'à la veille du dernier calcul (week-end et lundi avant 11 h : jusqu'au jeudi), et les trois écrans le disent.
+
 - [x] 2026-10-28 : Gmail opérationnel. Refresh token obtenu pour `info@browxprofessionnel.com` (portée `gmail.modify` seule, rafraîchissement testé, lecture réelle réussie). Constats : cette boîte reçoit les e-mails du formulaire (expéditeur shopify.com, objet « Nouveau message de client le … », variantes it/es/en), étiquettes existantes dont `Futurlog` et `COLIS À PROBLEME`, plus de 1 500 messages reçus en 90 jours (tous types). Format du formulaire et catégories relevés le 2026-10-28 (`formulaire-contact.md`).
 - [x] 2026-10-29 : droits Futurlog ouverts et vérifiés (toutes les méthodes passent, `docs/capacites-sav.md` §6). `CreateSupportRequest` et `ReplySupportRequest` confirmées par le ticket de test 105169 (à faire clôturer par Futurlog). Clé Claude valide (organisation à confirmer).
 - [ ] Source de suivi : Futurlog donne les états transporteur (`docs/capacites-sav.md` §1) ; 17TRACK seulement en repli. Vérifier Simple Invoice (avoir automatique).

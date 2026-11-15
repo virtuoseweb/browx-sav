@@ -122,7 +122,9 @@ d'expédition tiers) ; une commande de remplacement sera donc affectée à ce li
 | Portée | Pourquoi |
 | --- | --- |
 | `write_orders` (inclut la lecture) | annulation, remplacement, étiquettes et notes (le remboursement est accordé par la portée mais jamais utilisé par le service) |
-| `read_all_orders` | réclamations sur des commandes de plus de 60 jours ; sans validation pour une app d'organisation marchande |
+| `read_all_orders` | réclamations sur des commandes de plus de 60 jours ; sans validation pour une app d'organisation marchande ; indispensable à l'agrégat des ventes (sans elle, Shopify omet en silence les commandes de plus de 60 jours) |
+| `read_orders` (comprise dans `write_orders`) | lecture des commandes pour l'agrégat quotidien des ventes (`jobs/ventes.ts`), lecture seule |
+| `read_reports` | **non retenue** : ShopifyQL n'est pas utilisé pour les ventes (agrégat calculé depuis les commandes) |
 | `write_returns` | création des retours (le remboursement d'un retour est traité par l'équipe) |
 | `write_order_edits` | correction d'une erreur avant expédition |
 | `read_customers` | historique d'un client sur plusieurs commandes |

@@ -1,6 +1,7 @@
 // CRM business (lot L17) : calculs purs sur ce que Shopify rend en direct (panier moyen, cadence, prochaine commande, taux de SAV,
 // ventes d'une période) et lecture des paramètres de la liste des clients (segment, tri, filtres) en liste blanche. Aucun appel, aucune
 // base : testé par lib/business.spec.ts. Montants calculés en centimes (jamais en flottants additionnés).
+import { enCentimes } from '../../core/montant.ts';
 import { BORNES_FILTRES, PERIODES_DERNIERE, SEGMENTS, TRIS } from '../../connectors/shopify.ts';
 import type { CommandeLegere, FiltresSegment, LigneVendue, PeriodeDerniere, Segment, Tri } from '../../connectors/shopify.ts';
 import { TAILLE_PAGE_DEFAUT, lirePageNumero, lireTaille } from './pages-liste.ts';
@@ -10,13 +11,8 @@ import type { SousCategorieLue } from './vocabulaire-categories.ts';
 
 const JOUR_MS = 86_400_000;
 
-// « 245.5 » → 24550 ; forme illisible : null.
-export function enCentimes(montant: string): number | null {
-  const m = /^(-?)(\d{1,12})(?:\.(\d{1,2})\d*)?$/.exec(montant);
-  if (m === null) return null;
-  const c = Number(m[2]) * 100 + Number((m[3] ?? '').padEnd(2, '0'));
-  return m[1] === '-' ? -c : c;
-}
+// enCentimes (« 245.5 » → 24550 ; illisible : null) vit dans core/montant.ts, partagé avec le job des ventes.
+export { enCentimes };
 
 // Panier moyen en centimes (arrondi) ; aucune commande : null.
 export function panierMoyen(totalCentimes: number | null, commandes: number | null): number | null {
@@ -369,16 +365,20 @@ export const phraseEvolution = (e: { courante: number; precedente: number; ecart
   `${nombre(e.courante)} vendu${e.courante > 1 ? 's' : ''}, contre ${nombre(e.precedente)} (${ecartEnMots(e.ecart)})`;
 
 // Phrase d'ouverture de Mes chiffres. Une période partielle ou deux devises : pas de comparaison, la somme seule (« au moins » si partielle).
-export function phraseVentes(courante: VentesLues, precedente: VentesLues | null): string {
-  if (courante.total === null || courante.devise === null) return 'Je n’arrive pas à additionner les ventes de ces 30 jours : une commande a un montant illisible ou une autre devise.';
+// `jusquau` (« 12 novembre ») : l'agrégat s'arrête à ce jour, la phrase le dit au lieu de « ces 30 derniers jours ».
+export function phraseVentes(courante: VentesLues, precedente: VentesLues | null, jusquau?: string): string {
+  const periode = jusquau === undefined ? null : `30\u00a0jours jusqu’au ${jusquau}`;
+  if (courante.total === null || courante.devise === null) return `Je n’arrive pas à additionner les ventes de ${periode === null ? 'ces 30 jours' : `ces ${periode}`} : une commande a un montant illisible ou une autre devise.`;
   const c = precedente === null ? null : comparerVentes(courante, precedente);
   const montant = euros(courante.total, courante.devise);
   if (c === null || c.total === null) {
-    return courante.partiel ? `Ventes des 30 derniers jours : au moins ${montant}, calcul partiel.` : `Ventes des 30 derniers jours : ${montant}.`;
+    const titre = periode === null ? 'Ventes des 30 derniers jours' : `Ventes des ${periode}`;
+    return courante.partiel ? `${titre} : au moins ${montant}, calcul partiel.` : `${titre} : ${montant}.`;
   }
   const arrondi = arrondiPourcent(c.total);
-  if (arrondi === 0) return `Ces 30 derniers jours, vos ventes sont au même niveau que les 30 jours d’avant : ${montant}.`;
-  return `Ces 30 derniers jours, vos ventes sont en ${arrondi > 0 ? 'avance' : 'retard'} de ${pourcent(arrondi)} sur les 30 jours d’avant.`;
+  const debut = periode === null ? 'Ces 30 derniers jours' : `Sur les ${periode}`;
+  if (arrondi === 0) return `${debut}, vos ventes sont au même niveau que les 30 jours d’avant : ${montant}.`;
+  return `${debut}, vos ventes sont en ${arrondi > 0 ? 'avance' : 'retard'} de ${pourcent(arrondi)} sur les 30 jours d’avant.`;
 }
 
 // Qui recevra l'e-mail (étape 2) : les abonnées, et ce que Shopify fait des autres. Groupe vide : null (l'écran dit « groupe vide »).

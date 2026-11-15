@@ -39,8 +39,9 @@ import { enqueteAffichable, enqueteEnMots, lignesAPlat, lignesEnquete } from './
 import { lireEnqueteDemande } from './enquete-lue.ts';
 import { dossier as dossierVue, lecteurSql } from '../../store/vue-client.ts';
 import {
-  FILS_MAX, boiteSav, lireColisImmobiles, lireCommandeShopify, lireComptesSegments, lireFils, lireVentesComparees,
+  FILS_MAX, boiteSav, lireColisImmobiles, lireCommandeShopify, lireComptesSegments, lireFils,
 } from './lecture-directe.ts';
+import { PHRASES_VENTES, jusquauEnMots, lireVentesEquipe } from './ventes-agregees.ts';
 
 export const QUESTION_MAX = 500;
 export const TOURS_MAX = 6;
@@ -360,19 +361,23 @@ export function outilsBoutique(c: ContexteBoutique): Outil[] {
       code: 'ventes',
       description: 'Ventes des 30 derniers jours comparées aux 30 jours d’avant : commandes, total, panier moyen, écarts en pour cent.',
       async lire(ms) {
-        const r = await lireVentesComparees(c.env, c.maintenant, o(ms));
+        // La même fonction que Mes chiffres et Aujourd'hui : l'agrégat quotidien en base, sinon la lecture directe annoncée comme repli.
+        const r = await lireVentesEquipe(c.env, c.db, c.maintenant, o(ms));
         if (r.etat !== 'ok') return luIndisponible('shopify', 'Shopify');
-        const { courante: a, precedente: b, comparaison: k } = r.valeur;
+        const { courante: a, precedente: b, comparaison: k, fraicheur: f } = r.valeur;
+        const jusquau = jusquauEnMots(f);
         return {
-          source: 'shopify', luLe: c.maintenant,
+          source: f.source === 'agregat' ? 'service' : 'shopify', luLe: f.majLe ?? c.maintenant,
           donnees: {
             courante: { commandes: a.commandes, total_centimes: a.total, devise: a.devise, panier_centimes: a.panier, partiel: a.partiel },
             precedente: { commandes: b.commandes, total_centimes: b.total, devise: b.devise, panier_centimes: b.panier, partiel: b.partiel },
             ecart: k,
+            ...(f.jusquau === null ? {} : { jusqu_au: f.jusquau }),
           },
           lignes: [
-            `30 derniers jours : ${a.commandes} commandes, ${euros(a.total, a.devise)}${a.partiel ? ' (partiel)' : ''}`,
+            `${jusquau === null ? '30 derniers jours' : `30 jours jusqu’au ${jusquau}`} : ${a.commandes} commandes, ${euros(a.total, a.devise)}${a.partiel ? ' (partiel)' : ''}`,
             `30 jours d’avant : ${b.commandes} commandes, ${euros(b.total, b.devise)}${b.partiel ? ' (partiel)' : ''}`,
+            f.source === 'agregat' && f.jusquau !== null && f.majLe !== null ? `${PHRASES_VENTES.periode(f.jusquau)}. ${PHRASES_VENTES.aJour(f.majLe)}` : PHRASES_VENTES.repli,
           ],
         };
       },

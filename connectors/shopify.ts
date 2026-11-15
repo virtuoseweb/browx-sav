@@ -133,11 +133,11 @@ export const MARGE_RESERVE_MS = 1_500;
 // Ralentissement d'une lecture paginée coûteuse : sous la réserve, attend que le seau remonte (bornée). Rend false (la lecture se dit partielle)
 // si l'attente dépasse la borne, si elle ne laisse pas la marge avant l'échéance de la portée, si la lecture est annulée, ou si le budget de
 // l'appelant (`continuer`) est épuisé à la fin de l'attente.
-export async function respecterReserve(dernier: CoutRequete | null, portee?: PorteeLecture, continuer: () => boolean = () => true): Promise<boolean> {
+export async function respecterReserve(dernier: CoutRequete | null, portee?: PorteeLecture, continuer: () => boolean = () => true, attenteMaxMs: number = ATTENTE_RESERVE_MAX_MS): Promise<boolean> {
   if (dernier === null || dernier.disponible === null || dernier.restauration === null || dernier.restauration <= 0) return true;
   if (dernier.disponible >= RESERVE_POINTS) return true;
   const ms = Math.ceil(((RESERVE_POINTS - dernier.disponible) / dernier.restauration) * 1000);
-  if (ms > ATTENTE_RESERVE_MAX_MS) return false;
+  if (ms > attenteMaxMs) return false;
   if (portee !== undefined && Date.now() + ms + MARGE_RESERVE_MS > portee.echeance) return false;
   await attendre(ms, portee?.signal);
   return !(portee?.signal.aborted ?? false) && continuer();
@@ -154,6 +154,7 @@ export interface LectureBornee {
   essais?: number;
   signal?: AbortSignal;
   cout?: (c: CoutRequete) => void; // reçoit le coût de chaque requête réussie (extensions.cost), pour le mesurer contre le plafond
+  capacite?: (maximum: number | null) => void; // capacité du seau (throttleStatus.maximumAvailable) de chaque requête réussie : décodeur à part (decoderCapacite), CoutRequete reste inchangé
 }
 
 // Coût d'une requête GraphQL (extensions.cost de la réponse) : points demandés, points réellement consommés, seau restant. Un champ
@@ -166,10 +167,18 @@ export function decoderCout(extensions: unknown): CoutRequete {
   const t = estObjet(c.throttleStatus) ? c.throttleStatus : {};
   return { demande: nombreFini(c.requestedQueryCost), reel: nombreFini(c.actualQueryCost), disponible: nombreFini(t.currentlyAvailable), restauration: nombreFini(t.restoreRate) };
 }
+// Capacité totale du seau de points (throttleStatus.maximumAvailable) ; absente ou illisible : null. Décodeur à part : CoutRequete garde ses quatre champs.
+export function decoderCapacite(extensions: unknown): number | null {
+  const c = estObjet(extensions) && estObjet(extensions.cost) ? extensions.cost : {};
+  return nombreFini(estObjet(c.throttleStatus) ? c.throttleStatus.maximumAvailable : undefined);
+}
 const reessaisMax = (o: LectureBornee): number => (o.essais === undefined ? reessaisShopify.max : Math.max(0, o.essais - 1));
 
 // Envoi avec réessais sur erreur réseau, 429 et 5xx (Retry-After respecté, borné à 60 s) ; le reste est rendu à l'appelant.
-async function envoyer(config: ConfigShopify, url: string, init: RequestInit, o: LectureBornee = {}): Promise<{ statut: number; corps: unknown }> {
+async function envoyer(config: ConfigShopify, url: string, init: RequestInit, o1: LectureBornee = {}): Promise<{ statut: number; corps: unknown }> {
+  // Le signal de la portée (job borné en temps, lecture de l'application) coupe aussi l'échange du jeton, qui ne passe pas par graphql.
+  const portee = porteeLecture.getStore();
+  const o: LectureBornee = portee === undefined ? o1 : { ...o1, signal: o1.signal ? AbortSignal.any([o1.signal, portee.signal]) : portee.signal };
   const appeler = config.fetch ?? globalThis.fetch;
   const max = reessaisMax(o);
   for (let tentative = 0; ; tentative++) {
@@ -274,6 +283,7 @@ async function graphql(config: ConfigShopify, jeton: string, requete: string, va
     }
     if (!estObjet(corps.data)) throw forme(statut);
     o.cout?.(decoderCout(corps.extensions));
+    o.capacite?.(decoderCapacite(corps.extensions));
     return corps.data;
   }
 }
@@ -1131,4 +1141,229 @@ export async function lignesDePeriode(
     if (page + 1 >= o.pagesMax || !o.continuer() || !(await respecterReserve(dernier, porteeLecture.getStore(), o.continuer))) return { lignes, commandes, tronquees, partiel: true, pages: page + 1 };
     apres = curseur;
   }
+}
+
+// ---------- agrégat quotidien des ventes (lot ventes-produits, jobs/ventes.ts) ----------
+// Lecture « query » seule, portée read_orders (et read_all_orders au-delà de 60 jours : sans elle Shopify OMET en silence les commandes plus anciennes,
+// sans erreur ; le job le vérifie sur les portées du jeton). Aucune donnée personnelle demandée : ni client, ni adresse, ni e-mail, ni nom ni numéro
+// de commande. L'identifiant `id` de la commande ne sert qu'à relire ses lignes au-delà de la dixième. Noms de champs de la documentation Admin GraphQL
+// (Order.updatedAt, totalPriceSet, totalRefundedSet, lineItems.product.id), pas encore vérifiés par un appel réel : la sonde (jobs/ventes.ts --sonde) le dit.
+//   1. commandesMisesAJour : quelles commandes ont bougé depuis un instant (date de création et de mise à jour seulement), triées par mise à jour.
+//   2. commandesDuJour : TOUTES les commandes créées un jour de Paris (minuit à minuit), avec toutes leurs lignes, ou rien (lecture incomplète).
+//   3. capaciteDuSeau : une requête à un point, pour lire la capacité du seau avant de choisir la taille d'une page.
+
+export const COMMANDES_PAR_PAGE_JOUR = 20;
+export const LIGNES_PAR_COMMANDE_JOUR = 10;
+export const LIGNES_PAR_PAGE_SUPPLEMENT = 50;
+// Coût demandé, règle Shopify : un objet 1, une connexion 2 + first × (coût d'un nœud). Une commande : elle-même 1, totalPriceSet 1 + shopMoney 1,
+// totalRefundedSet 1 + shopMoney 1, lineItems (2 + 10 × (ligne 1 + product 1)) = 27. Une page de 20 : 2 + 20 × 27 = 542.
+export const COUT_DEMANDE_COMMANDE_JOUR = 1 + 2 + 2 + 2 + LIGNES_PAR_COMMANDE_JOUR * 2;
+export const coutPageJour = (commandes: number): number => 2 + commandes * COUT_DEMANDE_COMMANDE_JOUR;
+export const COUT_DEMANDE_PAGE_JOUR = coutPageJour(COMMANDES_PAR_PAGE_JOUR);
+// Commande de plus de 10 lignes : order(id) { lineItems(first: 50, after) } = 1 + 2 + 50 × 2.
+export const COUT_DEMANDE_PAGE_SUPPLEMENT = 1 + 2 + LIGNES_PAR_PAGE_SUPPLEMENT * 2;
+export const COMMANDES_MISES_A_JOUR_PAR_PAGE = 250;
+export const COUT_DEMANDE_PAGE_MISES_A_JOUR = 2 + COMMANDES_MISES_A_JOUR_PAR_PAGE; // champs simples : aucun point
+if (Math.max(COUT_DEMANDE_PAGE_JOUR, COUT_DEMANDE_PAGE_SUPPLEMENT, COUT_DEMANDE_PAGE_MISES_A_JOUR) > PLAFOND_COUT) throw new Error('agrégat des ventes : coût demandé au-dessus du plafond');
+
+// Taille de page des commandes d'un jour pour une capacité de seau donnée : le coût demandé reste sous (capacité − RESERVE_POINTS), le seau étant partagé
+// avec les lectures de l'application. 0 : même une commande seule ne tient pas, la lecture ne se lance pas.
+export function commandesParPageJour(capacite: number | null): number {
+  if (capacite === null) return COMMANDES_PAR_PAGE_JOUR;
+  const n = Math.floor((capacite - RESERVE_POINTS - 2) / COUT_DEMANDE_COMMANDE_JOUR);
+  return Math.max(0, Math.min(COMMANDES_PAR_PAGE_JOUR, n));
+}
+
+const REQUETE_CAPACITE = `query CapaciteDuSeau {
+  shop { id }
+}`;
+
+// Une requête à un point : lit la capacité du seau (throttleStatus.maximumAvailable) et les points disponibles.
+export async function capaciteDuSeau(config: ConfigShopify, jeton: string): Promise<{ maximum: number | null; cout: CoutRequete }> {
+  let maximum: number | null = null;
+  let cout: CoutRequete = { demande: null, reel: null, disponible: null, restauration: null };
+  await graphql(config, jeton, REQUETE_CAPACITE, {}, { capacite: (m) => { maximum = m; }, cout: (c) => { cout = c; } });
+  return { maximum, cout };
+}
+
+const instantISO = (d: Date): string => {
+  if (Number.isNaN(d.getTime())) throw new ErreurShopify(0, 'Shopify : date invalide', 'argument_invalide');
+  return `${d.toISOString().slice(0, 19)}Z`;
+};
+
+const REQUETE_MISES_A_JOUR = `query CommandesMisesAJour($recherche: String!, $apres: String) {
+  orders(first: ${COMMANDES_MISES_A_JOUR_PAR_PAGE}, after: $apres, query: $recherche, sortKey: UPDATED_AT) {
+    nodes { createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export interface CommandeTouchee { creeeLe: Date; misAJourLe: Date }
+
+// Commandes mises à jour depuis `depuis` (inclus : updated_at:>=), de la plus anciennement modifiée à la plus récemment. `surPage` reçoit chaque page, dans l'ordre,
+// et est attendue avant la page suivante (le job y marque les jours puis avance son curseur, dans une transaction). Une commande modifiée pendant la lecture
+// repasse en fin de tri : elle n'est pas perdue. `complet: false` : borne de pages ou de temps atteinte.
+export async function commandesMisesAJour(
+  config: ConfigShopify, jeton: string, depuis: Date,
+  o: { pagesMax: number; continuer: () => boolean; surPage: (page: CommandeTouchee[]) => Promise<void>; attenteReserveMaxMs?: number },
+): Promise<{ complet: boolean; pages: number }> {
+  const recherche = `updated_at:>=${instantISO(depuis)}`;
+  let apres: string | null = null;
+  let dernier: CoutRequete | null = null;
+  for (let page = 0; ; page++) {
+    const data = await graphql(config, jeton, REQUETE_MISES_A_JOUR, { recherche, apres }, { cout: (c) => { dernier = c; } });
+    const lues = noeuds(data.orders).map((n): CommandeTouchee => {
+      const cree = estObjet(n) ? texte(n.createdAt) : null;
+      const maj = estObjet(n) ? texte(n.updatedAt) : null;
+      if (cree === null || maj === null || Number.isNaN(Date.parse(cree)) || Number.isNaN(Date.parse(maj))) throw forme();
+      return { creeeLe: new Date(cree), misAJourLe: new Date(maj) };
+    });
+    await o.surPage(lues);
+    const { suite, curseur } = infoPage(data.orders);
+    if (!suite) return { complet: true, pages: page + 1 };
+    if (curseur === null) throw forme();
+    if (page + 1 >= o.pagesMax || !o.continuer() || !(await respecterReserve(dernier, undefined, o.continuer, o.attenteReserveMaxMs))) return { complet: false, pages: page + 1 };
+    apres = curseur;
+  }
+}
+
+const CHAMPS_LIGNE_JOUR = 'title currentQuantity product { id }';
+
+const REQUETE_COMMANDES_DU_JOUR = `query CommandesDuJour($recherche: String!, $apres: String, $n: Int!) {
+  orders(first: $n, after: $apres, query: $recherche, sortKey: CREATED_AT) {
+    nodes {
+      id createdAt cancelledAt
+      totalPriceSet { shopMoney { amount currencyCode } }
+      totalRefundedSet { shopMoney { amount } }
+      lineItems(first: ${LIGNES_PAR_COMMANDE_JOUR}) { nodes { ${CHAMPS_LIGNE_JOUR} } pageInfo { hasNextPage } }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+const REQUETE_LIGNES_SUPPLEMENT = `query LignesDeCommande($id: ID!, $apres: String) {
+  order(id: $id) {
+    lineItems(first: ${LIGNES_PAR_PAGE_SUPPLEMENT}, after: $apres) { nodes { ${CHAMPS_LIGNE_JOUR} } pageInfo { hasNextPage endCursor } }
+  }
+}`;
+
+export interface LigneDuJour { produitId: number | null; titre: string; quantite: number } // quantite : currentQuantity
+export interface CommandeDuJour {
+  creeeLe: string;
+  annuleeLe: string | null;
+  total: { montant: string; devise: string } | null; // totalPriceSet.shopMoney : TTC avant remboursements
+  rembourse: string | null; // totalRefundedSet.shopMoney.amount
+  lignes: LigneDuJour[];
+}
+
+// Identifiant numérique d'un produit (gid://shopify/Product/123). Un produit supprimé (product null) : null. Une autre forme : lecture refusée.
+function produitId(brut: unknown): number | null {
+  if (brut === null || brut === undefined) return null;
+  const m = estObjet(brut) && typeof brut.id === 'string' ? /^gid:\/\/shopify\/Product\/([1-9]\d{0,14})$/.exec(brut.id) : null;
+  if (m === null) throw forme();
+  return Number(m[1]);
+}
+
+function decoderLigneDuJour(l: unknown): LigneDuJour {
+  if (!estObjet(l) || typeof l.title !== 'string' || typeof l.currentQuantity !== 'number' || !Number.isSafeInteger(l.currentQuantity) || l.currentQuantity < 0) throw forme();
+  return { produitId: produitId(l.product), titre: l.title, quantite: l.currentQuantity };
+}
+
+export function decoderCommandeDuJour(brut: unknown): { id: string; commande: CommandeDuJour; lignesSuite: boolean } {
+  if (!estObjet(brut) || typeof brut.id !== 'string' || !/^gid:\/\/shopify\/Order\/[1-9]\d{0,19}$/.test(brut.id) || !estObjet(brut.lineItems)) throw forme();
+  const creeeLe = texte(brut.createdAt);
+  if (creeeLe === null || Number.isNaN(Date.parse(creeeLe))) throw forme();
+  const remb = estObjet(brut.totalRefundedSet) && estObjet(brut.totalRefundedSet.shopMoney) && typeof brut.totalRefundedSet.shopMoney.amount === 'string' ? brut.totalRefundedSet.shopMoney.amount : null;
+  return {
+    id: brut.id,
+    commande: {
+      creeeLe, annuleeLe: texte(brut.cancelledAt), total: estObjet(brut.totalPriceSet) ? montantShopify(brut.totalPriceSet.shopMoney) : null, rembourse: remb,
+      lignes: noeuds(brut.lineItems).map(decoderLigneDuJour),
+    },
+    lignesSuite: infoPage(brut.lineItems).suite,
+  };
+}
+
+export interface LectureDuJour { commandes: CommandeDuJour[]; complet: boolean; pages: number }
+
+// Toutes les commandes créées dans [debut, fin[ (minuit à minuit de Paris, bornes de l'appelant), avec TOUTES leurs lignes : une commande de plus de 10 lignes
+// est relue par order(id) { lineItems(first: 50, after) }. `complet: false` (borne de pages ou de temps, quota, réserve) : le jour n'est PAS lu en entier et
+// l'appelant n'écrit rien. `pagesMax` compte toutes les requêtes. `capacite` : capacité du seau (capaciteDuSeau), qui règle la taille de page.
+export async function commandesDuJour(
+  config: ConfigShopify, jeton: string, debut: Date, fin: Date,
+  o: { pagesMax: number; continuer: () => boolean; capacite?: number | null; attenteReserveMaxMs?: number },
+): Promise<LectureDuJour> {
+  if (Number.isNaN(debut.getTime()) || Number.isNaN(fin.getTime()) || fin.getTime() <= debut.getTime()) throw new ErreurShopify(0, 'Shopify : date invalide', 'argument_invalide');
+  const n = commandesParPageJour(o.capacite ?? null);
+  if (n < 1) throw new ErreurShopify(0, 'Shopify : seau de points trop petit pour lire les commandes d\'un jour', 'capacite_insuffisante');
+  const recherche = `created_at:>=${instantISO(debut)} created_at:<${instantISO(fin)}`;
+  const commandes: CommandeDuJour[] = [];
+  let apres: string | null = null;
+  let dernier: CoutRequete | null = null;
+  let pages = 0;
+  const suite = async (): Promise<boolean> => pages < o.pagesMax && o.continuer() && (await respecterReserve(dernier, undefined, o.continuer, o.attenteReserveMaxMs));
+  for (;;) {
+    const data = await graphql(config, jeton, REQUETE_COMMANDES_DU_JOUR, { recherche, apres, n }, { cout: (c) => { dernier = c; } });
+    pages++;
+    for (const brut of noeuds(data.orders)) {
+      const { id, commande, lignesSuite } = decoderCommandeDuJour(brut);
+      if (lignesSuite) {
+        // Au-delà de dix lignes : toutes les lignes sont relues (de la première), jamais un classement amputé.
+        const toutes: LigneDuJour[] = [];
+        let curseur: string | null = null;
+        for (;;) {
+          if (!(await suite())) return { commandes, complet: false, pages };
+          const sup = await graphql(config, jeton, REQUETE_LIGNES_SUPPLEMENT, { id, apres: curseur }, { cout: (c) => { dernier = c; } });
+          pages++;
+          if (!estObjet(sup.order) || !estObjet(sup.order.lineItems)) throw forme();
+          toutes.push(...noeuds(sup.order.lineItems).map(decoderLigneDuJour));
+          const p = infoPage(sup.order.lineItems);
+          if (!p.suite) break;
+          if (p.curseur === null) throw forme();
+          curseur = p.curseur;
+        }
+        commandes.push({ ...commande, lignes: toutes });
+      } else commandes.push(commande);
+    }
+    const p = infoPage(data.orders);
+    if (!p.suite) return { commandes, complet: true, pages };
+    if (p.curseur === null) throw forme();
+    if (!(await suite())) return { commandes, complet: false, pages };
+    apres = p.curseur;
+  }
+}
+
+// ---------- sonde de l'hypothèse « un remboursement, une annulation font avancer updatedAt » (jobs/ventes.ts --sonde, lecture seule) ----------
+// L'échantillon ne doit pas dépendre de la variable testée : les commandes remboursées, puis annulées, des 60 derniers jours, triées par date de CRÉATION
+// (jamais par updatedAt : une commande dont le remboursement n'a pas fait avancer updatedAt en sortirait), 100 par catégorie. Dates seulement (aucune autre donnée).
+// Une commande dont updatedAt précède son dernier remboursement ou son annulation réfute l'hypothèse (la lecture incrémentale la raterait).
+export const ECHANTILLON_SONDE = 100;
+export const JOURS_SONDE = 60;
+const REQUETE_SONDE = `query SondeMiseAJour($recherche: String!) {
+  orders(first: ${ECHANTILLON_SONDE}, query: $recherche, sortKey: CREATED_AT, reverse: true) {
+    nodes { updatedAt cancelledAt refunds { createdAt } }
+  }
+}`;
+
+export interface SondeMiseAJour { lues: number; evenements: number; enRetard: number } // enRetard : updatedAt < date de l'événement (remboursement ou annulation)
+
+export async function sonderMisesAJour(config: ConfigShopify, jeton: string, maintenant: Date = new Date()): Promise<{ remboursees: SondeMiseAJour; annulees: SondeMiseAJour }> {
+  const depuis = `created_at:>=${instantISO(new Date(maintenant.getTime() - JOURS_SONDE * 86_400_000))}`;
+  const lire = async (filtre: string): Promise<SondeMiseAJour> => {
+    const data = await graphql(config, jeton, REQUETE_SONDE, { recherche: `${depuis} (${filtre})` });
+    const r: SondeMiseAJour = { lues: 0, evenements: 0, enRetard: 0 };
+    for (const n of noeuds(data.orders)) {
+      if (!estObjet(n)) throw forme();
+      const maj = Date.parse(texte(n.updatedAt) ?? '');
+      if (Number.isNaN(maj)) throw forme();
+      const dates = [texte(n.cancelledAt), ...(Array.isArray(n.refunds) ? n.refunds.map((x) => (estObjet(x) ? texte(x.createdAt) : null)) : [])]
+        .map((d) => (d === null ? Number.NaN : Date.parse(d))).filter((t) => !Number.isNaN(t));
+      r.lues++;
+      if (dates.length === 0) continue;
+      r.evenements++;
+      if (maj < Math.max(...dates)) r.enRetard++;
+    }
+    return r;
+  };
+  return { remboursees: await lire('financial_status:refunded OR financial_status:partially_refunded'), annulees: await lire('status:cancelled') };
 }

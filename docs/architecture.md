@@ -383,6 +383,47 @@ réellement fait, puis itérée. Rien n'est envoyé, aucun brouillon, aucun tick
 - **Limites** : rang k > 1 simulé sans les réponses précédentes de l'équipe ; faits Shopify et Futurlog non relus dans la carte ; la réponse de l'équipe est liée à la simulation (rang) ; pour une décision réelle laissée à l'équipe, le juge prend la première réponse de l'équipe après le message décidé ;
   le juge ne mesure pas sa propre justesse ; un écart de concordance n'est pas un critère de mise en service, les avis le sont.
 
+### Agrégat quotidien des ventes (`jobs/ventes.ts`, migration 0033, 2026-11-15)
+
+Pourquoi : la page « Mes chiffres » lisait les commandes en direct, en 5 s et 40 pages, donc en « lecture partielle » (350 et 50 commandes lues),
+avec des produits faux et sans évolution. Décision : un agrégat quotidien en base, sans donnée personnelle, alimenté par une lecture Shopify
+incrémentale en lecture seule. ShopifyQL et `read_reports` ne sont pas retenus.
+
+- **Tables** (`store/schema-ventes.ts`, migration 0033 écrite à la main : les snapshots drizzle s'arrêtent à 0024, journal idx 33) :
+  `ventes_jours` (jour de Paris, commandes, annulées, total en centimes, devise, remboursé, `a_refaire`, `calcule_le`) et
+  `ventes_jours_produits` (jour, clé produit `p:<id>` ou `t:<titre>`, titre, quantité). Curseur `ventes:maj` dans `curseurs`.
+  Aucun nom, e-mail, adresse ni numéro de commande : les documents GraphQL du job n'en demandent pas (garde `jobs/ventes-isolement.test.ts`).
+- **Règle de calcul** (`store/ventes-calcul.ts`, pur) : jour de Paris (journée de 23 à 25 h), `totalPriceSet`, commande annulée exclue des
+  montants et comptée à part, quantité = `currentQuantity` (remboursements et retraits déduits), toutes les lignes lues (relecture
+  `lineItems` au-delà de 10).
+- **Lecture** : `commandesMisesAJour` (`updated_at:>=` le curseur, tri `UPDATED_AT`) donne les jours à recalculer ; `commandesDuJour` relit
+  chaque jour entier. Un jour n'est écrit que complet, dans une transaction qui remplace le jour et ses produits ; sinon il reste `a_refaire`.
+  Le curseur n'avance qu'après le marquage des jours touchés (reprise après coupure sans trou). **Limite connue** : une commande supprimée n'apparaît plus
+  dans la lecture `updated_at:>=` ; son jour n'est pas marqué, et l'agrégat la garde jusqu'à ce que ce jour soit recalculé (une autre commande du jour
+  change) ou rattrapé (`--rattrapage`). Le remboursement et l'annulation, eux, passent par `updatedAt` (hypothèse à sonder, voir plus bas). Coût : 20 commandes par page = 542 points,
+  la taille de page est calculée pour rester sous la capacité du seau moins 400 points de réserve.
+- **Jours suivis** : aujourd'hui moins 60 jours à aujourd'hui, soit 61 jours ; hors rattrapage, seuls ces jours sont marqués et recalculés. Un jour
+  manquant est marqué `a_refaire`. La page exige le jour aujourd'hui moins 60 (D moins 59) : `read_all_orders` est donc une **précondition**. Sans elle, Shopify omet
+  en silence les commandes de plus de 60 jours : ce jour reste `a_refaire`, jamais écrit vide, le résumé le dit, la page reste sur la lecture directe et le
+  lancement sort en erreur (1, hors rattrapage).
+- **Job** (`jobs/ventes.ts`, job séparé de `passage.yml`, `continue-on-error`, aucune ligne dans `passages`) : verrou consultatif propre
+  `browx-sav:ventes`, budget 4 min et 200 pages ; un second déclenchement dans l'heure sans jour à refaire (dans la fenêtre suivie) sort en « rapide ». Le délai est un signal
+  passé à tous les appels Shopify, échange du jeton compris : un appel bloqué est coupé au budget (sortie 0, borne). Quota Shopify
+  épuisé : sortie 0, reprise au lancement suivant. Seuls `DATABASE_URL` et `SHOPIFY_*` lui sont transmis.
+- **Rattrapage** : `node --env-file=.env jobs/ventes.ts --rattrapage <jours 1 à 90>` (15 min, 1 000 pages).
+  Sonde, avant la mise en service : `node --env-file=.env jobs/ventes.ts --sonde` (vérifie qu'un remboursement ou une annulation fait avancer
+  `updatedAt`, les noms de champs et la capacité réelle du seau). Échantillon : jusqu'à 100 commandes remboursées, puis 100 annulées, créées dans les 60 derniers jours,
+  triées par création (jamais par `updatedAt`, qui est la variable testée). Un échantillon sans aucun événement n'est pas un feu vert (sortie 1). Elle n'a pas été exécutée à la livraison (aucun appel réel).
+- **Lecture par la page** (`application/lib/ventes-agregees.ts`) : une seule fonction pour Mes chiffres, Aujourd'hui et l'agent. Dernier jour
+  servi D = veille du jour de Paris de (`ventes:maj` moins 10 min) ; période courante [D-29, D], précédente [D-59, D-30]. L'agrégat n'est servi
+  que si les 60 jours sont présents et ont tous été calculés au moins une fois ; sinon l'ancien chemin (`lecture-directe.ts`) sert de repli, annoncé. Un jour déjà calculé mais
+  marqué `a_refaire` garde ses chiffres : la page reste sur l'agrégat et dit le plus ancien calcul de ces jours, pas `ventes:maj`. Un produit supprimé dans Shopify
+  (`product` nul) change de clé (`t:<titre>` au lieu de `p:<id>`) : à la lecture, la clé `t:` est fusionnée dans la clé `p:` de même titre. Les trois écrans disent
+  la période réelle (« 30 jours jusqu’au 12 novembre ») : l'agrégat s'arrête à la veille du dernier calcul (cron du lundi au vendredi : le week-end et le lundi avant 11 h,
+  jusqu'au jeudi ; un lancement après minuit, 7 jours sur 7, est une option non retenue).
+- **Conséquence** : `connectors/shopify.ts` entre dans l'empreinte du routeur ; sa modification change la version des décisions suivantes.
+  `store/schema-ventes.ts`, `store/ventes.ts` et `jobs/ventes.ts` restent hors de cette empreinte (garde d'isolement).
+
 ### CLI `jobs/ticket-essai.ts`
 
 Un ticket Futurlog de test par appel, avec l'accord de Simon ticket par ticket :

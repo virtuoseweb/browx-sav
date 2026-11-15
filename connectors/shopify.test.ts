@@ -350,10 +350,11 @@ describe('lecture seule par construction', () => {
   });
   it('tout document GraphQL du source commence par « query »', () => {
     const documents = [...source.matchAll(/const REQUETE_\w+ = `([^`]*)`/g)].map((m) => m[1]!);
-    assert.equal(documents.length, 15); // Lot A : livraison et suivi de la fiche commande ; commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
+    assert.equal(documents.length, 20); // Lot A : livraison et suivi de la fiche commande ; commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
     // lot L17 : membres et compte d'un segment, clients par identifiant, historique léger, commandes depuis une date, nombre de commandes ;
     // lot IA-2 : suivi d'expédition de l'enquête ; lot U2 : lignes de commande d'une période (les commandes d'un groupe après une date sont
-    // retirées au lot U6 : un groupe relu aujourd'hui n'est plus celui du jour de l'envoi, Shopify Email mesure lui-même ses commandes)
+    // retirées au lot U6 : un groupe relu aujourd'hui n'est plus celui du jour de l'envoi, Shopify Email mesure lui-même ses commandes) ;
+    // lot ventes-produits : mises à jour, commandes d'un jour, lignes de supplément, capacité du seau, sonde (connectors/shopify-ventes.test.ts les lit un à un)
     for (const d of documents) assert.match(d, /^query\s/);
   });
 });
