@@ -190,6 +190,6 @@ unique d'intention d'écriture du journal est obligatoire avant chaque création
 Tickets SAV réels visibles le 2026-10-29 : « Où est le colis ? », « Commande toujours pas envoyée », « Annuler commande urgent »,
 « Changer e-mail adresse », « Contacter UPS », avec le n° de commande en référence liée (catégorie « Commandes »).
 **Pièces jointes d'un ticket (point 4, Brow.X, 2026-11-10)** : `CreateSupportRequest` accepte `Attachments` (3 fichiers de 5 Mo au plus).
-Brow.X accepte que le service joigne les pièces du client au ticket sans les ouvrir : personne ne les lit, ni l'IA. Le format d'envoi
+Brow.X avait accepté que le service joigne les pièces du client au ticket sans les ouvrir : personne ne les lisait, ni l'IA. **Remplacé le 2026-11-15** (consigne de Brow.X, transmise par Simon le 2026-11-15) : l'IA lit les pièces que le flux demande, pièce d'identité comprise, pour vérifier leur présence et leur conformité à la demande, puis elles sont jointes comme preuve au ticket ; une pièce non demandée n'est pas lue par l'IA. Le format d'envoi
 n'a pas été testé (ticket de test à autoriser par Simon, action par action). `ReplySupportRequest` n'en accepte pas. L'API ne lit pas les
 tickets : toute réponse de Futurlog est lue par un humain, et des documents jugés incomplets mènent à une intervention humaine.
