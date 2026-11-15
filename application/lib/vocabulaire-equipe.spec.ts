@@ -16,6 +16,7 @@ import {
   EXPEDITION_SHOPIFY, ISSUE_TRAITEMENT, LIBELLE_CLIENT, LIBELLE_EXCLUSION, LIBELLE_INTENTION, LIBELLE_RAISON_ECART, LIBELLE_ROUTE, LIBELLES_SEGMENT,
   MOTIFS_LIBELLES, REFUS_TRAITEMENT, libelleFlux, libelleMotif, libellePalier, libelleRfm,
 } from './libelles.ts';
+import { PERIODES_DERNIERE } from '../../connectors/shopify.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import * as V from './vocabulaire-equipe.ts';
 
@@ -231,5 +232,23 @@ describe('dictionnaire du §4 : mots clés', () => {
     assert.equal(V.transporteurEquipe(null), 'Transporteur inconnu');
     assert.equal(V.transporteurEquipe('toString'), 'Transporteur inconnu');
     for (const c of ['COLISPRIVE', 'MRE_24R', 'GLS_DEU', 'DPD_X', 'CPR_72A', 'UPS_ST', 'DHL_X', 'ENL_COL']) assert.deepEqual(trouverMotsInterdits(V.transporteurEquipe(c)), [], c);
+  });
+});
+
+// Chantier « Mes chiffres », lot P : chaque période de « dernière commande » du connecteur a son libellé dans la liste déroulante de la page Clientes.
+// Sans libellé, le lien « Voir ces clientes » d'un groupe filtre bien côté serveur, mais la liste affiche « toutes » et le premier clic sur « Filtrer » perd le filtre.
+describe('P · périodes de dernière commande de la page Clientes', () => {
+  it('chaque clé de PERIODES_DERNIERE a un libellé d\'équipe, et seulement elles ; aucun mot interdit', () => {
+    assert.deepEqual(trier(Object.keys(V.PERIODES_DERNIERE_LIBELLES)), trier(Object.keys(PERIODES_DERNIERE)));
+    for (const [cle, texte] of Object.entries(V.PERIODES_DERNIERE_LIBELLES)) {
+      assert.ok(texte.trim() !== '', cle);
+      assert.deepEqual(trouverMotsInterdits(texte), [], cle);
+    }
+  });
+  it('la page Clientes remplit ses deux listes déroulantes avec ces libellés, sans copie locale', () => {
+    const page = readFileSync(new URL('../app/(app)/clients/(liste)/page.tsx', import.meta.url), 'utf8');
+    assert.match(page, /PERIODES_DERNIERE_LIBELLES/);
+    assert.doesNotMatch(page, /const PERIODES\b/);
+    assert.equal(page.match(/Object\.entries\(PERIODES_DERNIERE_LIBELLES\)\.map/g)?.length, 2, 'les deux sélecteurs « Dernière commande »');
   });
 });

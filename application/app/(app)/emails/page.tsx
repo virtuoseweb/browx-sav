@@ -11,14 +11,14 @@ import type { ReactNode } from 'react';
 import 'server-only';
 import { EnTete, SourceIndisponible } from '../../../lib/affichage.tsx';
 import {
-  GROUPES_EMAIL, adresseShopify, clientes, definitionGroupe, groupeRefuse, hrefClientesDuGroupe, lireGroupe, nomGroupe, phraseConsentement,
+  GROUPES_EMAIL, adresseShopify, clientes, definitionGroupe, estGroupeProduit, groupeRefuse, hrefClientesDuGroupe, lireGroupe, nomGroupe, phraseConsentement,
 } from '../../../lib/business.ts';
 import type { Groupe } from '../../../lib/business.ts';
 import { lireComptesSegments, lireConsentementSegment } from '../../../lib/lecture-directe.ts';
 import type { ConsentementSegment, Lecture } from '../../../lib/lecture-directe.ts';
 import { roleCourant } from '../../../lib/role.ts';
 import type { Role } from '../../../lib/role.ts';
-import { EMAILS_EQUIPE as M } from '../../../lib/vocabulaire-equipe.ts';
+import { ANGLES_GROUPES_EMAIL, EMAILS_EQUIPE as M } from '../../../lib/vocabulaire-equipe.ts';
 import './emails.css';
 
 export const dynamic = 'force-dynamic';
@@ -41,6 +41,15 @@ function Etape({ n, titre, children, etat }: { n: number; titre: string; childre
 
 // Étape 1 : choix du groupe, formulaire GET (aucun script). Le groupe courant est présélectionné.
 function ChoixGroupe({ g }: { g: Groupe | null }) {
+  // Réachat d'un produit : groupe préparé depuis la fiche d'un produit (identifiant et bornes dans l'adresse), absent de la liste déroulante.
+  if (g !== null && estGroupeProduit(g)) {
+    return (
+      <p className="em-phrase" data-groupe-produit>
+        <span className="em-phrase-forte">{nomGroupe(g)}</span> <span className="secondaire">{M.produitChoisi}</span>{' '}
+        <Link href="/emails">{M.autreGroupe}</Link>
+      </p>
+    );
+  }
   return (
     <form className="em-choix" method="get" action="/emails" aria-labelledby="etape-1">
       <label className="em-champ">
@@ -84,11 +93,12 @@ async function Suite({ g, role, comptes }: { g: Groupe; role: Role; comptes: Pro
     <>
       <Etape n={2} titre={M.etapeQui}>
         <p className="em-phrase" data-consentement={`${c.abonnees}/${c.total}`}>{vide ?? phraseConsentement(c)}</p>
+        {estGroupeProduit(g) && <p className="secondaire marge-nulle" data-reachat-limite>{M.reachatInclutRacheteuses}</p>}
       </Etape>
       <Etape n={3} titre={M.etapeShopify} etat={vide !== null || c.abonnees === 0 ? 'attente' : undefined}>
         {vide !== null ? <p className="secondaire marge-nulle">{M.rienTantQueVide}</p> : c.abonnees === 0 ? <p className="secondaire marge-nulle">{M.personneNAccepte}</p> : (
           <>
-            <p className="em-phrase">Ouvrez Shopify Email, puis choisissez le groupe «{'\u00a0'}{nom}{'\u00a0'}».</p>
+            <p className="em-phrase">{estGroupeProduit(g) ? M.groupeReachatAbsent : <>Ouvrez Shopify Email, puis choisissez le groupe «{'\u00a0'}{nom}{'\u00a0'}».</>}</p>
             {lien === null ? <p className="secondaire marge-nulle" role="status">{M.adresseAbsente}</p> : (
               <p className="em-action">
                 <a className="bouton bouton-principal" href={lien} target="_blank" rel="noopener noreferrer" data-shopify-email>
@@ -131,10 +141,25 @@ async function CompteGroupe({ g, role, comptes }: { g: Groupe; role: Role; compt
     <p className="em-phrase" data-compte={l.valeur.total}>
       <span className="em-phrase-forte">{nomGroupe(g)}{'\u00a0'}: {clientes(l.valeur.total)}.</span>{' '}
       <span className="secondaire">{majusculeInitiale(definitionGroupe(g))}.</span>{' '}
-      {l.valeur.total > 0 && <Link href={hrefClientesDuGroupe(g)}>Voir ces clientes</Link>}
+      {l.valeur.total > 0 && !estGroupeProduit(g) && <Link href={hrefClientesDuGroupe(g)}>Voir ces clientes</Link>}
+      {l.valeur.total === 0 && g.segment === 'pros' && <span className="secondaire" data-etiquette-a-confirmer>{M.etiquetteAConfirmer}.</span>}
     </p>
   );
 }
+
+// Angle de message du groupe (une suggestion à valider, jamais du texte envoyé) et rappel des groupes qui se recoupent.
+function AngleEtChevauchement({ g }: { g: Groupe }) {
+  const angle = ANGLES_GROUPES_EMAIL[g.cle];
+  return (
+    <>
+      {angle !== undefined && <p className="secondaire marge-nulle" data-angle><strong>{M.angleTitre}</strong>{'\u00a0'}: {angle}.</p>}
+      <p className="secondaire marge-nulle" data-chevauchement>{M.chevauchement}</p>
+    </>
+  );
+}
+
+// Paniers abandonnés (proposition n° 9, compte seul) : aucune carte tant que le nombre n'est pas lu : la lecture du nombre de paniers (étape 1.0 du lot D)
+// n'est pas dans cette branche, et une carte sans nombre n'apprend rien. La carte reviendra avec la lecture, « indisponible » si elle échoue (jamais 0).
 
 export default async function EmailsClientes({ searchParams }: { searchParams: Promise<Parametres> }) {
   const p = await searchParams;
@@ -149,7 +174,10 @@ export default async function EmailsClientes({ searchParams }: { searchParams: P
         <Etape n={1} titre={M.etapeGroupe}>
           <ChoixGroupe g={g} />
           {refuse ? <p className="em-refus marge-nulle" role="status" data-groupe-refuse>{M.groupeHorsListe}</p> : g === null ? <p className="secondaire marge-nulle">{M.sansGroupe}</p> : (
-            <Suspense fallback={<div className="squelette em-squelette" aria-busy="true" aria-label="Lecture du groupe" />}><CompteGroupe g={g} role={role} comptes={comptes!} /></Suspense>
+            <>
+              <Suspense fallback={<div className="squelette em-squelette" aria-busy="true" aria-label="Lecture du groupe" />}><CompteGroupe g={g} role={role} comptes={comptes!} /></Suspense>
+              <AngleEtChevauchement g={g} />
+            </>
           )}
         </Etape>
         {g === null ? (
