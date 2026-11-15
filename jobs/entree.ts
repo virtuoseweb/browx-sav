@@ -73,7 +73,7 @@
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
-import { normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
+import { citationDeLaBoutique, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { lireCorpsFuturlog } from '../core/futurlog-mail.ts';
 import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
@@ -154,6 +154,13 @@ export function auteurDuDernierMessage(fil: FilGmail, boite: string, nos: NosEnv
 // Raisons d'un fil écarté : liste fermée de store/schema.ts (RAISONS_ECART, contrainte de la table `ecartes`, lot L16).
 export type Ecart = RaisonEcart;
 
+// Lecture du texte (diagnostic, 2026-11-15) : messages dont le texte vient de sous un en-tête de la boutique (P1), blocs masqués exemptés du veto
+// R2.1 parce qu'ils sont dans l'original cité de la boutique (P2). Des comptes, jamais un texte.
+export interface LectureTexte {
+  sousEnteteBoutique: number;
+  masquesDansOriginal: number;
+}
+
 export interface FilAnalyse {
   filId: string;
   dernierMessage: string; // id Gmail du dernier message de l'unité : clé de la décision
@@ -163,6 +170,10 @@ export interface FilAnalyse {
   objet: string;
   messages: Message[];
   texteMasque: string;
+  // Un masque sans place dans l'unité (règle de style : elle peut cacher par classe un texte que la conversion voit comme visible ; HTML trop
+  // long ; caractères invisibles ; masque non situé) : le texte « visible » n'est pas sûr, il n'est transmis à aucun appel de vue (P5).
+  masqueSansPlace: boolean;
+  lecture: LectureTexte;
   piecesJointes: number;
   exclusion: Exclusion | null;
   formulaireIllisible: boolean;
@@ -197,6 +208,11 @@ const assembler = (lignes: string[]): string =>
 // citation reste dans le message, la citation avec lui ; la signature n'est jamais retirée (« PS : annulez-la » reste lu).
 // stripQuoted lit au plus six lignes après un en-tête : une fenêtre de sept lignes dit si une ligne en ouvre un.
 export function retirerCitationFinale(texte: string): string {
+  return assembler(texte.replace(/\r\n?/g, '\n').split('\n').slice(0, coupureCitationFinale(texte)));
+}
+
+// Ligne où commence la citation finale retirée (le nombre de lignes s'il n'y en a pas).
+function coupureCitationFinale(texte: string): number {
   const lignes = texte.replace(/\r\n?/g, '\n').split('\n');
   for (let i = 0; i < lignes.length; i++) {
     const l = lignes[i]!;
@@ -205,12 +221,69 @@ export function retirerCitationFinale(texte: string): string {
     if (stripQuoted(suffixe.join('\n')) !== '') continue;
     const premiere = suffixe.findIndex(citee);
     if (premiere >= 0 && suffixe.slice(premiere).some((x) => x.trim() !== '' && !citee(x))) continue;
-    return assembler(lignes.slice(0, i));
+    return i;
   }
-  return assembler(lignes);
+  return lignes.length;
 }
 
 const nettoyer = (brut: string): string => retirerCitationFinale(normaliserEspaces(brut));
+
+// --- Texte écrit sous l'en-tête de la boutique (P1) et blocs masqués de l'original cité (P2), 2026-11-15 ---
+
+// Rang d'une position : caractères comptés avant elle, hors blancs et caractères de format. Même définition que le rang d'un masque
+// (connectors/gmail.ts, MasqueSitue) ; elle ne dépend pas des normalisations d'espaces (normaliserEspaces), qui ne touchent qu'à ces caractères.
+const COMPTE = /[^\s\p{Cf}]/u;
+function rangAvant(texte: string, fin: number): number {
+  let n = 0;
+  for (const c of texte.slice(0, fin)) if (COMPTE.test(c)) n++;
+  return n;
+}
+const motsDe = (lignes: string[]): number => lignes.join(' ').split(/\s+/).filter((m) => /[\p{L}\p{N}]/u.test(m)).length;
+
+export interface TexteLu {
+  texte: string;
+  texteMasque: string;
+  masqueSansPlace: boolean; // un masque gardé sans place (règle de style, HTML trop long, invisibles, ou masque non situé)
+  sousEnteteBoutique: boolean;
+  masquesDansOriginal: number;
+}
+
+// Texte lu d'un e-mail libre et ses masques.
+// P1 : quand la cliente écrit sous un en-tête de citation (aucun mot avant) qui désigne la boutique ou la boîte SAV, seuls ses paragraphes sont
+// lus : entre la fin du bloc d'en-tête et le début de l'original (core/anonymize.ts, citationDeLaBoutique). L'original n'est jamais lu.
+// P2 : un bloc masqué n'échappe au veto R2.1 que s'il est situé dans l'original cité de la boutique : après l'en-tête qui la désigne, à partir de
+// la première ligne de l'original (borne forte : bloc de notification, bloc indenté ; au rang de cette ligne, seulement s'il ouvre la ligne),
+// et si cet original est retiré du texte
+// lu. Raisonnement : un attaquant peut fabriquer un faux en-tête de la boutique pour y cacher du texte ; mais ce qui est après le début de
+// l'original n'est lu par personne (ni lexiques, ni signaux, ni classifieurs : le texte masqué ne l'est jamais, et le texte visible de
+// l'original est retiré), donc le cacher ne donne rien à lire au LLM. Tout bloc masqué avant l'original, dans le texte de la cliente ou dans
+// l'en-tête lui-même, garde le veto ; un masque sans place (règle de style, qui peut cacher par classe un texte que la conversion voit comme
+// visible, HTML trop long, caractères invisibles, fin avalée) le garde toujours, comme les messages sans masques situés.
+export function lireTexteMessage(m: Pick<MessageGmail, 'texte' | 'texteMasque' | 'masques'>, boite: string): TexteLu {
+  const t = normaliserEspaces(m.texte).replace(/\r\n?/g, '\n');
+  const lignes = t.split('\n');
+  const coupure = coupureCitationFinale(t);
+  const c = citationDeLaBoutique(lignes, (a) => estAdresseBrowX(a, boite));
+  let texte = assembler(lignes.slice(0, coupure));
+  let sousEnteteBoutique = false;
+  if (c !== null && motsDe(lignes.slice(0, c.entete)) === 0 && coupure <= c.entete) {
+    texte = assembler(lignes.slice(c.finEntete, c.original));
+    sousEnteteBoutique = texte !== '';
+  }
+  const originalRetire = c !== null && (sousEnteteBoutique || coupure <= c.entete);
+  const masques = m.masques ?? (m.texteMasque ? [{ texte: m.texteMasque, rang: null }] : []);
+  let masquesDansOriginal = 0;
+  const debut = c === null ? 0 : rangAvant(t, lignes.slice(0, c.original).reduce((n, l) => n + l.length + 1, 0));
+  const gardes = masques.filter((x) => {
+    if (c === null || !originalRetire || x.rang === null) return true;
+    // À rang égal, la fin du texte de la cliente et le début de l'original se touchent : seul un bloc qui ouvre une ligne écrite (pré-en-tête
+    // posé devant le titre de la notification) est dans l'original ; collé à la fin d'une phrase ou seul sur une ligne, il garde le veto.
+    if (x.rang < debut || (x.rang === debut && x.enTeteDeLigne !== true)) return true;
+    masquesDansOriginal++;
+    return false;
+  });
+  return { texte, texteMasque: gardes.map((x) => x.texte).join('\n'), masqueSansPlace: gardes.some((x) => x.rang === null), sousEnteteBoutique, masquesDansOriginal };
+}
 
 // --- Contrat du formulaire (§2 étape 1, V1) ---
 
@@ -248,13 +321,18 @@ export function causeFormulaireNonConforme(corps: string): 'libelle_inconnu' | '
 
 // Texte d'un message de l'unité. Formulaire : le champ n° est remis devant le message pour que le routeur et A et B le lisent
 // (le routeur ne lit le n° que dans le texte). Formulaire illisible : texte vide, jamais le corps brut (nom, téléphone).
-function texteDuMessage(m: MessageGmail): { texte: string; illisible: boolean; nonConforme: boolean; cause: 'libelle_inconnu' | 'categorie_absente' | null } {
-  if (!estFormulaire(m)) return { texte: nettoyer(m.texte), illisible: false, nonConforme: false, cause: null };
+interface TexteDuMessage {
+  texte: string; illisible: boolean; nonConforme: boolean; cause: 'libelle_inconnu' | 'categorie_absente' | null;
+  texteMasque: string; masqueSansPlace: boolean; sousEnteteBoutique: boolean; masquesDansOriginal: number;
+}
+function texteDuMessage(m: MessageGmail, boite: string): TexteDuMessage {
+  const masque = { texteMasque: m.texteMasque ?? '', masqueSansPlace: (m.texteMasque ?? '') !== '', sousEnteteBoutique: false, masquesDansOriginal: 0 };
+  if (!estFormulaire(m)) return { ...lireTexteMessage(m, boite), illisible: false, nonConforme: false, cause: null };
   const f = parserFormulaire(m.texte);
-  if (!f) return { texte: '', illisible: true, nonConforme: false, cause: null };
+  if (!f) return { texte: '', illisible: true, nonConforme: false, cause: null, ...masque };
   const texte = nettoyer(`${f.commande ? `Commande : ${f.commande}\n` : ''}${f.message}`);
   const cause = causeFormulaireNonConforme(m.texte);
-  return { texte, illisible: false, nonConforme: cause !== null, cause };
+  return { texte, illisible: false, nonConforme: cause !== null, cause, ...masque };
 }
 
 const EXCLUSIONS_TRANSMISES: readonly string[] = ['futurlog', 'notification', 'liste_diffusion'];
@@ -277,7 +355,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
   const unite = ms.map((m, i) => ({ m, i })).filter(({ i }) => i > t && i <= c && clients[i]).map(({ m }) => m);
   const premier = unite[0]!;
   const formulaire = estFormulaire(premier);
-  const textes = unite.map(texteDuMessage);
+  const textes = unite.map((m) => texteDuMessage(m, boite));
   const objet = formulaire ? '' : normaliserEspaces(premier.objet).trim();
   const categorie = formulaire ? (parserFormulaire(premier.texte)?.categorie ?? null) : null;
   const brute = exclusionDuMessage(premier);
@@ -299,7 +377,12 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
       categorie,
       objet,
       messages: unite.map((m, k) => ({ texte: textes[k]!.texte, recuLe: new Date(m.date).toISOString() })),
-      texteMasque: unite.map((m) => m.texteMasque).filter(Boolean).join('\n'),
+      texteMasque: textes.map((x) => x.texteMasque).filter(Boolean).join('\n'),
+      masqueSansPlace: textes.some((x) => x.masqueSansPlace),
+      lecture: {
+        sousEnteteBoutique: textes.filter((x) => x.sousEnteteBoutique).length,
+        masquesDansOriginal: textes.reduce((n, x) => n + x.masquesDansOriginal, 0),
+      },
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
       exclusion,
       formulaireIllisible: textes.some((x) => x.illisible),
@@ -753,6 +836,7 @@ export function construireEntree(p: ParametresEntree): Entree {
     objet: f.objet,
     messages: f.messages,
     texteMasque: f.texteMasque,
+    lecture: f.lecture,
     piecesJointes: f.piecesJointes,
     imagesEnLigneKo: [],
     exclusion: f.exclusion,

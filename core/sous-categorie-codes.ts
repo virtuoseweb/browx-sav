@@ -16,10 +16,11 @@ export const INTENTIONS_SAV_IA = [
   'suivi_colis', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification', 'facture', 'point_relais',
   'suivi_retour',
 ] as const satisfies readonly Intention[];
-// Sous-catégories choisies par l'IA (liste fermée). `spam` : message indésirable ; `question_produit` : conseil d'utilisation.
+// Sous-catégories choisies par l'IA (liste fermée). `spam` : message indésirable ; `question_produit` : conseil d'utilisation d'un produit déjà
+// reçu ; `question_avant_achat` (2026-11-15, migration 0030) : renseignement avant de commander (boutique, retrait, disponibilité, prix…).
 export const SOUS_CATEGORIES_IA = [
   ...INTENTIONS_SAV_IA,
-  'spam', 'demarchage_commercial', 'partenariat_influence', 'candidature', 'remerciement', 'question_produit', 'revendeur_pro',
+  'spam', 'demarchage_commercial', 'partenariat_influence', 'candidature', 'remerciement', 'question_produit', 'question_avant_achat', 'revendeur_pro',
   'fournisseur_ou_prestataire', 'autre',
 ] as const;
 export type SousCategorieMotif = (typeof SOUS_CATEGORIES_MOTIF)[number];
@@ -44,6 +45,16 @@ export const SOUS_CATEGORIE_DU_MOTIF: Readonly<Record<string, SousCategorieMotif
 export function sousCategorieDuMotif(motif: string): string | null {
   return Object.hasOwn(SOUS_CATEGORIE_DU_MOTIF, motif) ? SOUS_CATEGORIE_DU_MOTIF[motif]! : null;
 }
+
+// Motifs de veto qui disent POURQUOI la demande va à l'équipe, pas DE QUOI elle parle (2026-11-15, P5) : quand le texte lu est lisible (3 mots au
+// moins), la sous-catégorie vient du contenu (classifieur), le motif restant dans la décision ; sinon le repli du motif (SOUS_CATEGORIE_DU_MOTIF).
+// Le texte masqué n'est jamais transmis : seul le texte visible lu (jobs/entree.ts) l'est. « moins de 3 mots » n'en fait partie que pour un
+// texte récupéré sous un en-tête de la boutique (P1, garde de lecture élargie de core/route.ts) : ailleurs son texte ne dit rien de plus que
+// « message trop court » (une réponse courte à T9 garde le repli, même quand l'unité relit le message d'origine).
+export const MOTIFS_VETO_A_DETAILLER: readonly string[] = ['texte_masque', 'ecriture_non_latine'];
+export const motifADetaillerSiLisible = (motif: string, texte: string, sousEnteteBoutique = false): boolean =>
+  (MOTIFS_VETO_A_DETAILLER.includes(motif) || (motif === 'moins_de_3_mots' && sousEnteteBoutique))
+  && texte.split(/\s+/).filter((m) => /[\p{L}\p{N}]/u.test(m)).length >= 3;
 
 // Intentions dont la demande n'est pas un cas SAV et qui reçoivent la sous-catégorie IA (avec fil_humain sans intention).
 export const INTENTIONS_A_DETAILLER: readonly Intention[] = ['hors_perimetre', 'autre_sav'];

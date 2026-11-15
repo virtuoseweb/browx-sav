@@ -433,7 +433,7 @@ describe('rv8 : texte masqué lu sur l\'arbre WHATWG (parse5)', () => {
 
   it('préheader masqué : ignoré dans une citation, signalé hors citation', () => {
     const cite = `<div dir="ltr">${Q}</div><blockquote class="gmail_quote"><span style="display:none">Votre commande est en route</span><p>Commande #15400</p></blockquote>`;
-    assert.deepEqual(separerMasque(cite), { visible: Q, masque: '' });
+    assert.deepEqual(separerMasque(cite), { visible: Q, masque: '', masques: [] });
     const m = decoderMessage(brut([html(cite)]));
     assert.equal(m.texteMasque, '');
     assert.equal(m.texte, Q);

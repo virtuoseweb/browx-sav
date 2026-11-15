@@ -245,28 +245,56 @@ const DECLARATION_RE = new RegExp(
 const FIN_ENTETE_CITATION =
   /((a écrit|a ecrit|wrote|escribió|escribio|ha scritto|geschrieben)\s*:?|\b(schrieb|schreef)\b.{0,100}:)\s*$/i;
 const DEBUT_ENTETE_CITATION = /^\s*(le|on|el|il|am|den|op)\b/i;
+// Séparateur d'un message transféré ou d'origine, seul sur sa ligne ou suivi sur la même ligne du premier champ de l'en-tête (« -------- Message
+// transféré -------- De: … », rendu d'un HTML où le séparateur et l'en-tête partagent un bloc : 2026-11-15, forme P3 c).
 const SEPARATEUR_ORIGINAL =
-  /^\s*-{2,}\s*(original message|message d['’]origine|message original|mensaje original|messaggio originale|ursprüngliche nachricht|forwarded message|message transféré|message transmis)\s*-{2,}\s*$/i;
+  /^\s*-{2,}\s*(original message|message d['’]origine|message original|mensaje original|messaggio originale|ursprüngliche nachricht|forwarded message|message transféré|message transmis)\s*-{2,}\s*(?:$|\**(?:de|from|von|date|objet|subject|envoy[ée]|sent)\s*\**\s*:)/i;
 const DEBUT_ENTETE_OUTLOOK = /^\s*\**(de|from|von|da|desde|van)\s*\**\s*:\s*\S/i;
 const CHAMP_ENTETE_OUTLOOK =
   /^\s*\**(envoy[ée]|sent|date|gesendet|enviado|inviato|datum|objet|subject|asunto|oggetto|betreff|à|to|a|para|an)\s*\**\s*:/i;
+// Ligne d'un champ d'en-tête (expéditeur compris), avec une valeur ; « Cc » en plus pour la longueur du bloc.
+const CHAMP_AVEC_VALEUR =
+  /^\s*\**(de|from|von|da|desde|van|envoy[ée]|sent|date|gesendet|enviado|inviato|datum|objet|subject|asunto|oggetto|betreff|à|to|a|para|an|cc|cci|bcc)\s*\**\s*:\s*\S/i;
+// Ligne de tirets seule (11 à 60) : un historique seulement si un en-tête « De / From / Envoyé / Date / Objet » la suit (forme P3 d) ; des tirets
+// sans en-tête appartiennent au message (séparateur de liste, de signature).
+const LIGNE_DE_TIRETS = /^\s*-{11,60}\s*$/;
 
 // Nombre de lignes (1 à 3) d'un en-tête de citation « Le … a écrit : » ouvert à la ligne i, 0 sinon. L'application s'en sert pour lire la date
 // et l'expéditeur du message cité (application/lib/conversation.ts) : une seule règle pour « qu'est-ce qu'un en-tête ».
+// Un en-tête coupé sur plusieurs lignes porte une date dès sa première ligne (chiffre) : sans elle, une phrase de la cliente qui commence par
+// « Le » (« Le colis n'est pas arrivé. ») n'est plus avalée avec l'en-tête qui la suit (2026-11-15) ; ou, sans date, l'adresse de l'expéditeur
+// entre chevrons (« On Tuesday, Nom <adresse>\nwrote: »), qu'une phrase de la cliente ne porte pas.
+const ADRESSE_ENTRE_CHEVRONS = /<[^<>\s@]+@[^<>\s]+>/;
 export function enteteCitationA(lignes: string[], i: number): number {
   if (!DEBUT_ENTETE_CITATION.test(lignes[i] ?? '')) return 0;
   let cumul = '';
   for (let k = 0; k < 3 && i + k < lignes.length; k++) {
     cumul += ` ${lignes[i + k]!.trim()}`;
     if (cumul.length > 320) break;
-    if (FIN_ENTETE_CITATION.test(cumul)) return k + 1;
+    if (FIN_ENTETE_CITATION.test(cumul)) return k > 0 && !/\d/.test(lignes[i]!) && !ADRESSE_ENTRE_CHEVRONS.test(lignes[i]!) ? 0 : k + 1;
   }
   return 0;
 }
 
+// Une ligne de tirets ouvre un historique quand elle est suivie (une ligne vide au plus) d'un bloc d'au moins deux champs d'en-tête consécutifs
+// dont le champ expéditeur (« De / From / Von / Da / Desde / Van »). « Date : … / Objet : … » ou « A : … / Cc : … » sous des tirets, sans
+// expéditeur, sont le contenu de la cliente (« Voici ma commande : ---- Date : 12/11 Objet : kit Je voudrais l'annuler ») : ils restent lus.
+function tiretsAvantEntete(lignes: string[], i: number): boolean {
+  if (!LIGNE_DE_TIRETS.test(lignes[i] ?? '')) return false;
+  let j = i + 1;
+  if ((lignes[j] ?? '').trim() === '') j++;
+  let champs = 0;
+  let expediteur = false;
+  for (let k = j; k < j + 6 && k < lignes.length && CHAMP_AVEC_VALEUR.test(lignes[k]!); k++) {
+    champs++;
+    if (DEBUT_ENTETE_OUTLOOK.test(lignes[k]!)) expediteur = true;
+  }
+  return expediteur && champs >= 2;
+}
+
 export function debutHistorique(lignes: string[], i: number): boolean {
   const ligne = lignes[i];
-  if (SEPARATEUR_ORIGINAL.test(ligne) || /^\s*_{8,}\s*$/.test(ligne)) return true;
+  if (SEPARATEUR_ORIGINAL.test(ligne) || /^\s*_{8,}\s*$/.test(ligne) || tiretsAvantEntete(lignes, i)) return true;
   if (/^\s*(begin forwarded message|début du message transféré)\s*:?\s*$/i.test(ligne)) return true;
   if (enteteCitationA(lignes, i) > 0) return true;
   if (DEBUT_ENTETE_OUTLOOK.test(ligne)) {
@@ -291,6 +319,106 @@ export function stripQuoted(texte: string): string {
     gardees.push(lignes[i]);
   }
   return nettoyer(gardees);
+}
+
+// ---------- texte écrit sous un en-tête de la boutique (2026-11-15, forme P1) ----------
+// Certains webmails (La Poste : div.gl_quote, puis div.gl_quoted) posent la réponse de la cliente SOUS l'en-tête « De : … / A : … / Envoyé : … /
+// Objet : … » du message cité, puis l'original. stripQuoted voit l'en-tête en tête du message et efface tout : le texte lu est vide. On ne
+// récupère que ses paragraphes, entre la fin du bloc d'en-tête et le début de l'original, et seulement si l'en-tête désigne la boutique (la
+// décision est à l'appelant : estBoutique) : un message d'un tiers transféré reste à l'équipe.
+// Début de l'original (2026-11-15, revu) : seule une borne forte est retenue, la première rencontrée :
+// - un bloc de lignes indentées par tabulation (text/plain des notifications Shopify) : la ligne et les deux lignes non vides suivantes ;
+// - un bloc de notification : une ligne marqueur connue (MARQUEURS_NOTIFICATION, « Commande #NNNN ») immédiatement suivie (ligne non vide
+//   suivante) d'un second marqueur distinct ou d'une ligne indentée ; un paragraphe de la cliente qui commence par « Si vous avez des
+//   questions » ou « Commande #10002 » n'en est pas un ;
+// - le nom d'affichage de l'expéditeur seul sur sa ligne (titre de la notification), immédiatement suivi d'une de ces deux bornes.
+// Une ligne citée « > » ou un second en-tête rencontrés avant toute borne forte (réponse humaine du SAV citée, historique) : rien n'est
+// récupéré, comme sans borne. On ne sait pas où finit la cliente, et l'original ne doit jamais atteindre les lexiques ni les classifieurs.
+const MARQUEURS_NOTIFICATION = [
+  'merci pour votre commande', 'merci pour votre achat', 'afficher votre commande', 'voir votre commande', 'resume de la commande',
+  'recapitulatif de la commande', 'sous-total', 'informations client', 'adresse d\'expedition', 'adresse de livraison', 'adresse de facturation',
+  'mode d\'expedition', 'moyen de paiement', 'si vous avez des questions', 'votre commande est en route', 'votre commande a ete expediee',
+  'thank you for your purchase', 'order summary', 'view your order', 'subtotal', 'customer information', 'shipping address', 'shipping method',
+];
+const COMMANDE_EN_TETE = /^(?:commande|order|pedido|ordine|bestellung)\s*(?:n[°º]\s*)?#?\s*\d{4,}/;
+const pliee = (l: string): string => plier(l).replace(/[’`]/g, '\'').replace(/\s+/g, ' ').trim();
+
+export function estMarqueurNotification(ligne: string): boolean {
+  const p = pliee(ligne);
+  return COMMANDE_EN_TETE.test(p) || MARQUEURS_NOTIFICATION.some((m) => p.startsWith(m));
+}
+
+const suivanteNonVide = (lignes: string[], k: number): number | null => {
+  for (let j = k + 1; j < lignes.length; j++) if (lignes[j]!.trim() !== '') return j;
+  return null;
+};
+const indentee = (l: string): boolean => /^\t/.test(l);
+
+function borneForte(lignes: string[], k: number): boolean {
+  const l = lignes[k]!;
+  const s1 = suivanteNonVide(lignes, k);
+  if (indentee(l)) {
+    const s2 = s1 === null ? null : suivanteNonVide(lignes, s1);
+    return s1 !== null && s2 !== null && indentee(lignes[s1]!) && indentee(lignes[s2]!);
+  }
+  if (!estMarqueurNotification(l) || s1 === null) return false;
+  const suivante = lignes[s1]!;
+  return indentee(suivante) || (estMarqueurNotification(suivante) && pliee(suivante) !== pliee(l));
+}
+
+export interface CitationBoutique {
+  entete: number; // première ligne du bloc d'en-tête (séparateur compris)
+  finEntete: number; // première ligne après le bloc
+  original: number; // première ligne de l'original
+  adresse: string; // adresse du champ « De », en minuscules
+}
+
+const ADRESSE_DANS = /<\s*([^<>\s@]+@[^<>\s]+?)\s*>|([\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,})/u;
+
+// Bloc d'en-tête de type Outlook ouvert à la ligne i (séparateur facultatif, puis au moins deux champs dont « De ») : sa fin, l'adresse et le nom
+// d'affichage de l'expéditeur ; null sinon.
+function blocEntete(lignes: string[], i: number): { fin: number; adresse: string; nom: string } | null {
+  let j = i;
+  if (SEPARATEUR_ORIGINAL.test(lignes[j] ?? '') || /^\s*_{8,}\s*$/.test(lignes[j] ?? '') || LIGNE_DE_TIRETS.test(lignes[j] ?? '')) {
+    const reste = (lignes[j] ?? '').replace(/^\s*-{2,}[^-]*-{2,}\s*/, '');
+    if (!CHAMP_AVEC_VALEUR.test(reste) || reste === lignes[j]) j++;
+  }
+  let fin = j;
+  let de: string | null = null;
+  while (fin < lignes.length && fin - j < 8) {
+    const l = lignes[fin]!;
+    const champ = SEPARATEUR_ORIGINAL.test(l) ? l.replace(/^\s*-{2,}[^-]*-{2,}\s*/, '') : l;
+    if (!CHAMP_AVEC_VALEUR.test(champ)) break;
+    if (de === null && DEBUT_ENTETE_OUTLOOK.test(champ)) de = champ.replace(/^\s*\**[^:]*:\s*\**\s*/, '');
+    fin++;
+  }
+  if (de === null || fin - j < 2) return null;
+  const m = ADRESSE_DANS.exec(de);
+  if (!m) return null;
+  return { fin, adresse: (m[1] ?? m[2]!).toLowerCase(), nom: de.replace(ADRESSE_DANS, '').replace(/["'<>]/g, '').trim() };
+}
+
+// Premier en-tête de citation de type Outlook qui désigne la boutique, et le début de son original ; null si aucun, ou si l'original n'a pas de
+// borne lisible. Lignes déjà découpées (\n), espaces déjà normalisés par l'appelant.
+export function citationDeLaBoutique(lignes: string[], estBoutique: (adresse: string) => boolean): CitationBoutique | null {
+  for (let i = 0; i < lignes.length; i++) {
+    const b = blocEntete(lignes, i);
+    if (b === null) continue;
+    if (!estBoutique(b.adresse)) return null; // premier en-tête : celui d'un tiers, rien n'est récupéré
+    const nom = pliee(b.nom);
+    for (let k = b.fin; k < lignes.length; k++) {
+      const l = lignes[k]!;
+      if (l.trim() === '') continue;
+      if (borneForte(lignes, k)) return { entete: i, finEntete: b.fin, original: k, adresse: b.adresse };
+      if (nom.length >= 3 && pliee(l) === nom) {
+        const s = suivanteNonVide(lignes, k);
+        if (s !== null && borneForte(lignes, s)) return { entete: i, finEntete: b.fin, original: k, adresse: b.adresse };
+      }
+      if (/^\s*>/.test(l) || debutHistorique(lignes, k)) return null;
+    }
+    return null;
+  }
+  return null;
 }
 
 const FORMULES_AVEC_NOM = [

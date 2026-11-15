@@ -53,10 +53,11 @@ describe('tables fermées', () => {
     assert.equal(sousCategorieDuMotif('motif_invente'), null);
   });
 
-  it('les neuf sous-catégories IA demandées plus les intentions SAV précises, sans doublon avec celles du motif hors « spam »', () => {
+  it('les dix sous-catégories IA demandées (question avant achat comprise, 2026-11-15) plus les intentions SAV précises, sans doublon avec celles du motif hors « spam »', () => {
     assert.deepEqual([...SOUS_CATEGORIES_IA], [
       'suivi_colis', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification', 'facture', 'point_relais', 'suivi_retour',
-      'spam', 'demarchage_commercial', 'partenariat_influence', 'candidature', 'remerciement', 'question_produit', 'revendeur_pro', 'fournisseur_ou_prestataire', 'autre',
+      'spam', 'demarchage_commercial', 'partenariat_influence', 'candidature', 'remerciement', 'question_produit', 'question_avant_achat', 'revendeur_pro',
+      'fournisseur_ou_prestataire', 'autre',
     ]);
     assert.equal(new Set(SOUS_CATEGORIES).size, SOUS_CATEGORIES.length);
   });
