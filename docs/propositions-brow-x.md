@@ -314,6 +314,7 @@ L'équipe Brow.X Professionnel
 **4. Pièce d'identité** : « C'est okay pour nous, dans le cas ou futurlog nous fait un retour comme quoi les documents de sont pas
 complets il y aura une intervention humaine. Demande de la pièce identité dans les suivants : Colis perdu(s) // Contestation de
 livraison »
+(Remplacé le 2026-11-15 : consigne de Brow.X, transmise par Simon. L'IA lit les pièces que le flux demande, pièce d'identité comprise, et les joint comme preuve au ticket Futurlog ; voir la fin de la section E.)
 
 **5. Signature** : « L'équipe Brow.X Professionnel »
 
@@ -387,6 +388,8 @@ Ce que ses réponses laissent ouvert, dans l'ordre d'importance. Une réponse co
 12. **Demande de précision.** Sur des demandes réelles du 10 au 13 novembre, le service aurait demandé une précision au client deux fois ;
    les deux fois, l'équipe a répondu directement sans rien demander. Préférez-vous que ces demandes vous reviennent, plutôt que de poser
    la question au client ? (mesure en ombre du 2026-11-13, `tasks/todo.md`)
+
+Réglé, sans question : la lecture des pièces par l'IA pour vérifier le dossier et les joindre au ticket Futurlog. C'est une consigne de Brow.X du 2026-11-15, transmise par Simon, qui remplace le point 4 du 2026-11-10.
 
 Pour information, sans question : le service comprend aussi l'allemand (colis GLS vers l'Allemagne) et répond toujours en français
 avec vos modèles ; la politique de remboursement s'applique telle que vous l'avez écrite (Simon, 2026-11-10).
