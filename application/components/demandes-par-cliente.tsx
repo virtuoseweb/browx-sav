@@ -44,7 +44,7 @@ function Demande({ d, maintenant, traitements }: { d: LigneDemandeCliente; maint
   return (
     <li className="dc-demande">
       <Link href={`/dossiers/${d.id}`}>
-        <time className="dc-quand" dateTime={d.recuLe.toISOString()} title={titreDate(d.recuSource)} data-date-source={d.recuSource}>{dateAffichee(d.recuLe, d.recuSource, maintenant)}</time>
+        <time className="dc-quand" dateTime={(d.repondueLe ?? d.recuLe).toISOString()} title={titreDate(d.recuSource, d.repondueLe ?? null)} data-date-source={d.repondueLe ? 'reponse' : d.recuSource}>{dateAffichee(d.recuLe, d.recuSource, maintenant, d.repondueLe ?? null)}</time>
         <span className="dc-sujet">{sujetAffine(sujetAffiche(d.sujet), d.sousCategorie)}</span>
         {d.commande !== null ? <span className="dc-commande code">{d.commande}</span> : <span className="dc-commande caption secondaire">{P.sansCommande}</span>}
         <span className="dc-etat"><Marqueur famille={FAMILLE_GROUPE[d.groupe]}>{etatEnMots(d.groupe, d.prise)}</Marqueur></span>

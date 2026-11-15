@@ -145,6 +145,14 @@ const reponseGmailSql = (colonne: string) => `(select ${colonne} from "decisions
 export const repondueDansGmailEnBase = sql.raw(`exists ${reponseGmailSql('1')}`) as SQL<boolean>;
 export const reponseGmailLeEnBase = sql.raw(reponseGmailSql('"fg"."dernier_message_le"')) as SQL<Date | null>;
 
+// Date de NOTRE dernière réponse (onglet « En attente de la cliente » : la date d'une demande y retombait sur l'heure de lecture, qui n'apprend rien) : la plus
+// récente entre la réponse tapée dans Gmail (reponseGmailLeEnBase) et les envois de l'équipe (envois_manuels) ou du service (envois) PARTIS (statut
+// « envoye », envoye_le) depuis la dernière décision du routeur. Une réponse planifiée ou prévue n'est pas « répondu » (Vrai ou rien) : elle laisse la
+// date d'avant, même si elle classe déjà la demande en attente (reponseDepuisEnBase). null : aucune réponse partie datée.
+const dateEnvoiSql = (table: string, alias: string) => `(select max("${alias}"."envoye_le") from "${table}" "${alias}"
+  where "${alias}"."dossier_id" = "dossiers"."id" and "${alias}"."statut" = 'envoye' and "${alias}"."envoye_le" > ${derniereDecisionSql})`;
+export const repondueLeEnBase = sql.raw(`greatest(${reponseGmailSql('"fg"."dernier_message_le"')}, ${dateEnvoiSql('envois', 'rde')}, ${dateEnvoiSql('envois_manuels', 'rdm')})`) as SQL<Date | null>;
+
 // Lot R1 : le routeur a orienté la demande vers une réponse (la dernière décision du routeur, même définition que ci-dessus, a route_aujourdhui
 // hors exception et aucune_action : flux_*, modele_brow_x). Ne dit pas si la réponse partira : cela se lit dans reponseDepuisEnBase.
 export const reponsePrevueEnAttenteEnBase = sql.raw(`exists (select 1 from "decisions" "dp" where "dp"."id" = ${derniereDecisionRouteurSql}
@@ -198,6 +206,7 @@ export async function compterAVousDeRepondre(db: Pick<Db, 'select'>, maintenant:
 // attente (0 pour une demande prise ou d'envoi incertain sans exception : aucun geste « C'est réglé » d'ici).
 const enAttenteSql = sql`${decisions.dossierId} = ${DOSSIER} and ${conditionsFile({ ...SANS_FILTRE, exception: true })} and ${exceptionNonTraitee}`;
 const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
+const enDateOuNull = (v: unknown): Date | null => (v === null || v === undefined ? null : enDate(v));
 export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, limite: number) {
   return db.select({
     dossier: dossiers.id,
@@ -273,6 +282,7 @@ export interface LigneDemande {
   sujet: string | null;
   prise: boolean; // une conversation prise par « Je m'en occupe »
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (lireDemandes) ; absent : le sujet seul
+  repondueLe?: Date | null; // onglet « En attente de la cliente » seulement : la date de notre dernière réponse (repondueLeEnBase) ; null ou absent : date de la ligne inchangée
 }
 
 // --- État par cliente (spec « états et filtres », lib/demandes-etat.ts) : statuts générés depuis STATUT_DE_GROUPE, en littéraux ---
@@ -339,9 +349,11 @@ export async function etatsParEmpreintes(db: Pick<Db, 'select'>, empreintes: rea
 export const conditionSegment = (groupe: GroupeDemandes, sujet: string | null, maintenant: Date): SQL | undefined =>
   and(not(exclueEnBase), sql`${groupeEnBase(maintenant)} = ${groupe}`, conditionSujet(sujet));
 
-const colonnesDemande = (maintenant: Date) => ({
+const colonnesDemande = (maintenant: Date, avecReponse = false) => ({
   id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, etat: dossiers.etat,
   groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase,
+  // Lue seulement pour l'onglet « En attente de la cliente » (jamais pour les autres, ni pour l'historique).
+  repondueLe: (avecReponse ? repondueLeEnBase.mapWith(enDateOuNull) : sql<null>`null`) as SQL<Date | null>,
 });
 
 // Tri (lib/demandes-clientes.ts) : « Plus récentes d'abord » (défaut, l'ordre d'avant) ou « En attente depuis le plus longtemps » : le dernier
@@ -352,10 +364,10 @@ const ordreDemandes = (tri: Tri): SQL[] => (tri === 'attente' ? [sql`${dateDeman
 export function requeteDemandes(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, limite: number, decalage: number, tri: Tri = 'recentes', filtres: FiltresDemandes = {}) {
   const seuil = seuilDe(filtres);
   if (seuil !== null) {
-    return db.select({ ...colonnesDemande(maintenant), groupe: sql<GroupeDemandes>`"etx"."groupe"` }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
+    return db.select({ ...colonnesDemande(maintenant, groupe === 'attente'), groupe: sql<GroupeDemandes>`"etx"."groupe"` }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
       .where(segmentEtat(groupe, sujet, seuil)).orderBy(...ordreDemandes(tri)).limit(limite).offset(decalage);
   }
-  return db.select(colonnesDemande(maintenant)).from(dossiers)
+  return db.select(colonnesDemande(maintenant, groupe === 'attente')).from(dossiers)
     .where(conditionSegment(groupe, sujet, maintenant))
     .orderBy(...ordreDemandes(tri)).limit(limite).offset(decalage);
 }
@@ -562,7 +574,7 @@ export async function lireDemandesParCliente(db: Pick<Db, 'select' | 'selectDist
   if (cles.length === 0) return { segment: [], historique: [], totaux: new Map(), clientes, coupe: false, etats: new Map() };
   // Le filtre n'est appliqué qu'ici, aux clés : toutes celles retenues le satisfont (segment et historique se lisent par parmiCles).
   const [segment, autres, etats] = await Promise.all([
-    db.select({ ...colonnesDemande(maintenant), cle: cleClienteEnBase }).from(dossiers)
+    db.select({ ...colonnesDemande(maintenant, groupe === 'attente'), cle: cleClienteEnBase }).from(dossiers)
       .where(and(conditionSegment(groupe, sujet, maintenant), parmiCles(cles))).orderBy(...ordreDemandes(tri)) as Promise<LigneDemandeCliente[]>,
     requeteHistoriqueClientes(db, cles, groupe, sujet, maintenant),
     lireEtatClientes(db, cles, maintenant),
