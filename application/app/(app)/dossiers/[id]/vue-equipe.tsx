@@ -10,7 +10,10 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import 'server-only';
-import { BoutonAction, ChampReponse, Notification, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { BoutonAction, ChampReponse, CiteRepliee, Notification, OrigineFil, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { filAvecOrigine } from '../../../../lib/fil-citations.ts';
+import type { ElementFil } from '../../../../lib/fil-citations.ts';
+import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
 import { Marqueur, SourceIndisponible } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
 import { messagesEquipe } from '../../../../lib/conversation.ts';
@@ -72,6 +75,12 @@ const deNous = (adresse: string, boite: string | null): boolean => boite !== nul
 function deLaCliente(adresse: string, demandeur: string | null): boolean {
   if (demandeur === null) return true;
   try { return hacherDemandeur(adresse) === demandeur; } catch { return true; }
+}
+
+// Adresse de la demandeuse, sans repli : demandeur inconnu ou clé d'empreinte absente, personne n'est reconnue (contrairement à deLaCliente).
+function estLaDemandeuse(adresse: string, demandeur: string | null): boolean {
+  if (demandeur === null) return false;
+  try { return hacherDemandeur(adresse) === demandeur; } catch { return false; }
 }
 
 // Dernier message de la cliente lu dans Gmail (ni brouillon, ni de Brow.X) : seuls ses messages comptent, une collègue ou un transporteur en copie
@@ -148,7 +157,17 @@ function GesteRegle({ dossierId, aTraiter }: { dossierId: number; aTraiter: Exce
 
 // --- La conversation ---
 
-function Message({ m, nom, demandeur, maintenant, rang }: { m: MessageDeLaConversation<MessageFil>; nom: string; demandeur: string | null; maintenant: Date; rang: number }) {
+// E-mail de la boutique cité par le premier message (lib/fil-citations.ts) : premier élément du fil, replié, à sa date.
+function Origine({ e, rang }: { e: Extract<ElementFil<MessageFil>, { genre: 'origine' }>; rang: number }) {
+  const de = e.entete?.expediteur ?? null;
+  const date = dateCitee(e.entete, true);
+  const detail = [de === null ? null : FIL.deLaPart(de), date === null ? null : FIL.ecritLe(date)].filter((x) => x !== null).join(' · ');
+  return <OrigineFil resume={FIL.origine(e.nature, dateCitee(e.entete), e.par === 'nous')} detail={detail === '' ? null : detail} texte={e.texte} id={`texte-origine-${rang}`} />;
+}
+
+function Message({ m, propre, cite, nom, demandeur, maintenant, rang }: {
+  m: MessageDeLaConversation<MessageFil>; propre: string; cite: string | null; nom: string; demandeur: string | null; maintenant: Date; rang: number;
+}) {
   const nous = m.auteur.de === 'nous';
   const par = m.auteur.de === 'nous' ? { service: DEMANDE.parService, equipe: DEMANDE.parVous, gmail: DEMANDE.dansGmail }[m.auteur.par] : null;
   const cliente = !nous && deLaCliente(m.message.adresse, demandeur);
@@ -163,7 +182,8 @@ function Message({ m, nom, demandeur, maintenant, rang }: { m: MessageDeLaConver
         <time className="caption secondaire dm-message-heure" dateTime={le.toISOString()}>{quandCourt(le, maintenant)}</time>
       </div>
       {/* Aucun identifiant Gmail dans la page : l'ancre du texte est son rang. */}
-      <TexteMessage texte={m.message.texte} id={`texte-message-${rang}`} />
+      <TexteMessage texte={propre} id={`texte-message-${rang}`} />
+      {cite !== null && <CiteRepliee texte={cite} id={`texte-cite-${rang}`} resume={FIL.voirCite} />}
       {m.message.piecesJointes && <span className="caption secondaire" data-piece-jointe>{DEMANDE.pieceJointe}</span>}
     </li>
   );
@@ -209,7 +229,9 @@ async function ConversationLue({ lecture, chronologie, boite, demandeur, mainten
   return (
     <>
       <ol className="dm-messages" data-source="gmail">
-        {messages.map((m, i) => <Message key={i} m={m} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} />)}
+        {filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i) => x.genre === 'origine'
+          ? <Origine key={i} e={x} rang={i + 1} />
+          : <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} />)}
       </ol>
       {l.valeur.nonLus > 0 && <p className="caption secondaire marge-nulle">{DEMANDE.conversationsNonLues(l.valeur.nonLus)}</p>}
     </>

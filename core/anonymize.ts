@@ -251,18 +251,24 @@ const DEBUT_ENTETE_OUTLOOK = /^\s*\**(de|from|von|da|desde|van)\s*\**\s*:\s*\S/i
 const CHAMP_ENTETE_OUTLOOK =
   /^\s*\**(envoy[ée]|sent|date|gesendet|enviado|inviato|datum|objet|subject|asunto|oggetto|betreff|à|to|a|para|an)\s*\**\s*:/i;
 
-function debutHistorique(lignes: string[], i: number): boolean {
+// Nombre de lignes (1 à 3) d'un en-tête de citation « Le … a écrit : » ouvert à la ligne i, 0 sinon. L'application s'en sert pour lire la date
+// et l'expéditeur du message cité (application/lib/conversation.ts) : une seule règle pour « qu'est-ce qu'un en-tête ».
+export function enteteCitationA(lignes: string[], i: number): number {
+  if (!DEBUT_ENTETE_CITATION.test(lignes[i] ?? '')) return 0;
+  let cumul = '';
+  for (let k = 0; k < 3 && i + k < lignes.length; k++) {
+    cumul += ` ${lignes[i + k]!.trim()}`;
+    if (cumul.length > 320) break;
+    if (FIN_ENTETE_CITATION.test(cumul)) return k + 1;
+  }
+  return 0;
+}
+
+export function debutHistorique(lignes: string[], i: number): boolean {
   const ligne = lignes[i];
   if (SEPARATEUR_ORIGINAL.test(ligne) || /^\s*_{8,}\s*$/.test(ligne)) return true;
   if (/^\s*(begin forwarded message|début du message transféré)\s*:?\s*$/i.test(ligne)) return true;
-  if (DEBUT_ENTETE_CITATION.test(ligne)) {
-    let cumul = '';
-    for (let k = 0; k < 3 && i + k < lignes.length; k++) {
-      cumul += ` ${lignes[i + k].trim()}`;
-      if (cumul.length > 320) break;
-      if (FIN_ENTETE_CITATION.test(cumul)) return true;
-    }
-  }
+  if (enteteCitationA(lignes, i) > 0) return true;
   if (DEBUT_ENTETE_OUTLOOK.test(ligne)) {
     for (let k = 1; k <= 6 && i + k < lignes.length; k++) {
       if (CHAMP_ENTETE_OUTLOOK.test(lignes[i + k])) return true;
