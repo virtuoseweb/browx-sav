@@ -170,6 +170,10 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T7: 'colis livré mais non reçu : vérifications demandées à la cliente',
   T8: 'colis livré mais non reçu : litige accepté',
   T9: 'message pas clair : demande de précision ouverte',
+  // T10 à T12 : hors de CODES_MESSAGE, donc jamais proposés à l'IA (contraintes SQL de propositions.choix) ; rôle pour le type seulement.
+  T10: 'commande en préparation, suivi à venir',
+  T11: 'colis en acheminement, lien de suivi',
+  T12: 'colis disponible au point relais, lien de retrait',
 };
 
 // Exemples de ton : textes Brow.X (templates/) qui passent eux-mêmes le filtre, formule de fin retirée, {numero_commande} devenu {commande}.

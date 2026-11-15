@@ -541,7 +541,15 @@ export interface LecturesCommande {
 //                            sinon null (historique_colisage_insuffisant) : la base ne garde pas la dernière vue non colisée
 // immobileJO                 état 40 : jours ouvrés depuis la ShippingDate la plus récente (§3.1) ; autres états : depuis
 //                            etatDepuis si un passage antérieur a vu la commande (borne basse), null à la première vue
-// preuveTransporteur         null : TrackingUrl non lu (R14 b, question 26), donc 55 et 60 vont en exception
+// (55 et 60 : etatDepuis est NOTRE première vue du nouvel état, non la date du changement. immobileJO est donc une borne basse de l'âge
+// réel, en retard d'au plus l'écart entre deux passages, davantage après des passages manqués ; ancienne.derniereVue donnerait la borne haute,
+// mais elle n'est plus connue aux passages suivants. Tranché le 2026-11-15 : accepté et documenté, routage.md §3.1 ligne B.)
+// changementEtatDate         un changement d'état daté par nos passages (etatDepuis postérieur à la première vue) : sans lui, immobileJO d'un
+//                            état 55 ou 60 est une borne basse, qui ne prouve pas un mouvement récent (T11)
+// colisSuivi                 n° de suivi et TrackingUrl de chaque colis de l'entrée Futurlog unique (source de {lien_suivi}, core/route/lien-suivi.ts) ;
+//                            vide sans entrée lisible
+// preuveTransporteur         null : page du transporteur non lue (R14 b, question 26), donc 55 et 60 vont en exception ; le lien de T11 et
+//                            T12 n'est qu'une adresse insérée, jamais lue
 // creeeIlYaJours             Shopify createdAt, jours calendaires
 // expedieeIlYaJours          ShippingDate la plus récente, jours calendaires ; null sans date
 // livreeIlYaJours            null : Futurlog ne date pas la livraison
@@ -591,6 +599,8 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     ageColisageMinJO: ageMin,
     ageColisageMaxJO: ageMax,
     immobileJO: immobile,
+    changementEtatDate: obs !== null && obs.nouvelle.etatDepuis.getTime() > obs.nouvelle.premiereVue.getTime(),
+    colisSuivi: exp ? exp.colis.map((c) => ({ numeroSuivi: c.numeroSuivi, url: c.urlSuivi })) : [],
     preuveTransporteur: null,
     creeeIlYaJours: joursDepuis(s.creeeLe, l.maintenant),
     expedieeIlYaJours: joursDepuis(shipping, l.maintenant),

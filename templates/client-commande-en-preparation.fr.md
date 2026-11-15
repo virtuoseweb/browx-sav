@@ -20,9 +20,9 @@ L’équipe Brow.X Professionnel
 
 ## Variables
 
-- `{prenom}` : prénom de la commande Shopify, après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5). Règle du repli sans prénom à figer (le modèle A2 utilise « Bonjour, » : `client-colisee-en-attente.fr.md`).
-- `{numero_commande}` : format ouvert (question 14 du §10 de `docs/routage.md`), après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5).
+- `{prenom}` : prénom de la commande Shopify, après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5). Absent ou douteux : « Bonjour, » (comme le modèle A2 : `client-colisee-en-attente.fr.md`).
+- `{numero_commande}` : `#` et 5 chiffres, comme les autres modèles (la typographie « n° #… » reste la question 14 du §10 de `docs/routage.md`), après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5).
 
 ## Statut
 
-Action proposée : T10. Bloquée : à brancher (états autorisés, source et regex des variables à figer).
+Action T10. Branchée le 2026-11-15 en ombre et en brouillon (arbitrage de Simon, à confirmer par Brow.X : `docs/routage.md` §3.1 ligne A, §5.1, §10 questions 37 et 41) : états Futurlog 1, 25, ou 30 sans colis, Shopify non traitée, commande créée il y a 15 jours au plus, identité par la voie 1, 2 ou 3. Envoi bloqué (`MESSAGES_BLOQUES`). `{prenom}` : repli « Bonjour, » comme A2 (règle de `core/modeles.ts`). `{numero_commande}` : `^#\d{5}$`, comme les autres modèles.

@@ -246,7 +246,7 @@ const filClient = (filId: string, plus: MessageGmail[] = [], client: Partial<Par
 const diagnostic = (numeroRetenu: string | null): Sortie['diagnostic'] => ({
   etape: 'x', sansClassifieur: false, numerosStricts: [], numeroRetenu, numeroFaible: false, familles: [], signaux: [], identiteConfirmee: null,
 });
-const ROUTES: Record<string, string> = { T1: 'flux_1_A2', T2: 'flux_1_C', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'modele_brow_x', T7: 'flux_4', T8: 'flux_4', T9: 'modele_brow_x' };
+const ROUTES: Record<string, string> = { T1: 'flux_1_A2', T2: 'flux_1_C', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'modele_brow_x', T7: 'flux_4', T8: 'flux_4', T9: 'modele_brow_x', T10: 'modele_brow_x', T11: 'modele_brow_x', T12: 'modele_brow_x' };
 const sortie = (code: CodeMessage, p: Partial<Sortie> = {}): Sortie => ({
   route: ROUTES[code]! as Sortie['route'], routeAujourdhui: ROUTES[code]! as Sortie['route'], modele: 'x', codeMessage: code, actions: [], urgente: false,
   motif: 'm', regle: 'r', prenom: null, variante: null, envoiAuPlusTot: AU_PLUS_TOT, diagnostic: diagnostic(code === 'T3' || code === 'T2' ? '#15400' : null), ...p,
@@ -290,7 +290,7 @@ describe('planification à la décision : une ligne planifie, rien d\'écrit deh
     assert.deepEqual([w.envois[0]!.codeMessage, w.envois[0]!.commande, w.envois[0]!.transporteur, w.envois[0]!.colis], ['T7', '#15400', 'CPR_STD', 1]);
   });
 
-  it('rien n\'est planifié : mode effectif autre qu\'envoi, décision bloquée aujourd\'hui (T2, T4, T9), code absent, route sans flux, pas d\'échéance', async () => {
+  it('rien n\'est planifié : mode effectif autre qu\'envoi, décision bloquée aujourd\'hui (T2, T4, T9, T10, T11, T12), code absent, route sans flux, pas d\'échéance', async () => {
     const w = monde();
     w.fils.f = filClient('f');
     const essais: [string, ContexteDecision][] = [
@@ -299,6 +299,10 @@ describe('planification à la décision : une ligne planifie, rien d\'écrit deh
       ['T2 bloqué', contexte('f', sortie('T2', { routeAujourdhui: 'exception' }))],
       ['T4 bloqué', contexte('f', sortie('T4', { routeAujourdhui: 'exception' }))],
       ['T9 bloqué', contexte('f', sortie('T9', { routeAujourdhui: 'exception' }))],
+      // T10 à T12 (2026-11-15) : ombre et brouillon seulement, le lien de suivi n'est pas gardé en base pour l'exécution.
+      ['T10 bloqué', contexte('f', sortie('T10', { routeAujourdhui: 'exception' }))],
+      ['T11 bloqué', contexte('f', sortie('T11', { routeAujourdhui: 'exception' }))],
+      ['T12 bloqué', contexte('f', sortie('T12', { routeAujourdhui: 'exception' }))],
       ['sans code', contexte('f', sortie('T6', { codeMessage: null }))],
       ['route exception', contexte('f', sortie('T6', { route: 'exception', routeAujourdhui: 'exception' }))],
       ['sans échéance', contexte('f', sortie('T6', { envoiAuPlusTot: null }))],

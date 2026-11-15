@@ -14,6 +14,7 @@ import {
   CODES_TICKET, ErreurModele, FICHIERS_TICKETS, fichierMessage, lireMd, lirePiece, rendreMessageDe, rendreTicketDe, sourceFichiers,
 } from '../core/modeles.ts';
 import type { CodeTicket, Rendu, SourceModeles, VariablesMessage } from '../core/modeles.ts';
+import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import { corpsDuBrouillon, creerBrouillon, empreinteTexte, sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
 import type { DemandeBrouillon } from '../connectors/gmail-brouillons.ts';
@@ -62,6 +63,8 @@ export function variablesMessage(c: ContexteDecision): VariablesMessage {
     variante: c.sortie.variante,
     transporteur: c.commande?.carrierCode ?? null,
     colis: c.commande?.etatsColis.length ?? 0,
+    // T11, T12 : même validateur que le routeur ; une décision rendue sans lien conforme n'existe pas (le routeur l'a refusée).
+    lien_suivi: ((l) => (l.ok ? l.lien : null))(lienSuiviConforme(c.commande?.colisSuivi)),
   };
 }
 
