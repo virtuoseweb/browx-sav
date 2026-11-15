@@ -92,6 +92,7 @@ export const ESPACE_SIMON: GroupeMenu = {
     { href: '/canvas', libelle: 'Canvas' },
     { href: '/campagnes', libelle: 'Relances SAV' },
     { href: '/couts-ia', libelle: 'Coûts IA' },
+    { href: '/mise-en-service', libelle: 'Mise en service' },
   ],
 };
 

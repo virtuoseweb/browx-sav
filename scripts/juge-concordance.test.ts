@@ -29,8 +29,9 @@ const fil = (id: string, reponse = `Bonjour, ${PHRASE_EQUIPE}. Cordialement.`): 
   id, messages: [msg(`${id}-c`, CLIENTE, '2026-11-10T07:00:00Z', `Bonjour, ${PHRASE_CLIENTE}, mon colis.`), msg(`${id}-e`, BOITE, '2026-11-10T08:00:00Z', reponse)],
 });
 const ligne = (id: number, p: Partial<LigneConcordance> = {}): LigneConcordance => ({
-  decisionId: id, filId: `fil${id}`, messageGmail: `fil${id}-c`, memeMessage: true, route: 'exception', codeMessage: null, motif: 'intention_autre_sav_sans_flux',
-  intentionA: 'livre_non_recu', intentionB: 'livre_non_recu', sansClassifieur: false, reponseEquipeGmailId: `fil${id}-e`, source: 'chaine', versionOmbre: 'v-ombre', ...p,
+  cible: { genre: 'simulation', id }, decisionId: id, dossierId: id, filId: `fil${id}`, rang: 1, messageGmail: `fil${id}-c`, memeMessage: true, route: 'exception', codeMessage: null, actions: [],
+  motif: 'intention_autre_sav_sans_flux', regle: 'R9', flux: 'flux_3', intentionA: 'livre_non_recu', intentionB: 'livre_non_recu', sansClassifieur: false, reponseEquipeGmailId: `fil${id}-e`,
+  reponseEquipeLe: null, source: 'chaine', versionOmbre: 'v-ombre', jugeeParCetteVersion: false, ...p,
 });
 
 const USAGE = { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000 };
@@ -301,6 +302,123 @@ describe('juge de concordance : lancement', () => {
       const dedans = spawnSync(process.execPath, [fileURLToPath(new URL('./juge-concordance.ts', import.meta.url)), '--sortie', join(RACINE_DEPOT, 'docs', 'r.md')], { env: { PATH: process.env.PATH ?? '' }, encoding: 'utf8' });
       assert.equal(dedans.status, 1);
       assert.match(dedans.stderr, /--sortie <chemin> exigé/);
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('juge de concordance : simulations par rang, décisions réelles, écriture (--ecrire)', () => {
+  const env = Object.fromEntries(['DATABASE_URL', 'ANTHROPIC_API_KEY', 'GOOGLE_REFRESH_TOKEN', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SAV_MAILBOX'].map((k) => [k, 'x']));
+  // Trois échanges : c1 e1 c2 e2 c3 e3, chacun avec sa phrase propre pour retrouver ce que le juge a lu.
+  const filTrois = (id: string): FilGmail => ({
+    id, messages: [1, 2, 3].flatMap((k) => [
+      msg(`${id}-c${k}`, CLIENTE, `2026-11-1${k}T07:00:00Z`, `Bonjour, demande${k}zeta.`), msg(`${id}-e${k}`, BOITE, `2026-11-1${k}T08:00:00Z`, `Bonjour, reponse${k}omega. Cordialement.`),
+    ]),
+  });
+  const texteEnvoye = (p: any): string => JSON.stringify(p.messages);
+  const rang = (k: number, p: Partial<LigneConcordance> = {}): LigneConcordance =>
+    ligne(100 + k, { filId: 'filR', rang: k, messageGmail: `filR-c${k}`, reponseEquipeGmailId: `filR-e${k}`, ...p });
+
+  it('rang k : le juge lit la demande de ce rang et la k-ième réponse, jamais les réponses précédentes de l\'équipe', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'livre_non_recu')]);
+    const b = await evaluer(deps([rang(1), rang(2), rang(3)], { filR: filTrois('filR') }, claude), { max: 10 });
+    assert.equal(b.jugees.length, 3);
+    for (const k of [1, 2, 3]) {
+      const envoye = texteEnvoye(claude.params[k - 1]);
+      assert.ok(envoye.includes(`reponse${k}omega`), `rang ${k} : sa réponse`);
+      assert.ok(envoye.includes(`demande${k}zeta`), `rang ${k} : sa demande`);
+      for (const autre of [1, 2, 3].filter((x) => x !== k)) assert.ok(!envoye.includes(`reponse${autre}omega`), `rang ${k} : pas la réponse ${autre}`);
+    }
+    assert.ok(!texteEnvoye(claude.params[0]).includes('demande2zeta'), 'rang 1 : pas la demande suivante');
+  });
+
+  it('un rang absent du fil lu : demande introuvable, sans appel', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'suivi_colis')]);
+    const b = await evaluer(deps([rang(5, { reponseEquipeGmailId: 'filR-e3' })], { filR: filTrois('filR') }, claude), { max: 5 });
+    assert.equal(b.exclues.demande_introuvable, 1);
+    assert.equal(claude.params.length, 0);
+  });
+
+  it('décision réelle laissée à l\'équipe : la première réponse de l\'équipe après le message décidé ; sans réponse, exclue', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'suivi_colis')]);
+    const d1 = ligne(1, { cible: { genre: 'decision', id: 1 }, rang: null, reponseEquipeGmailId: null });
+    const d2 = ligne(2, { cible: { genre: 'decision', id: 2 }, rang: null, reponseEquipeGmailId: null });
+    const sans: FilGmail = { id: 'fil2', messages: [msg('fil2-c', CLIENTE, '2026-11-10T07:00:00Z', 'Bonjour, mon colis.')] };
+    const b = await evaluer(deps([d1, d2], { fil1: fil('fil1'), fil2: sans }, claude), { max: 5 });
+    assert.equal(b.jugees.length, 1);
+    assert.equal(b.exclues.sans_reponse_equipe, 1);
+    assert.ok(texteEnvoye(claude.params[0]).includes(PHRASE_EQUIPE));
+    assert.equal(b.jugees[0]!.reponseEquipeLe?.toISOString(), '2026-11-10T08:00:00.000Z');
+  });
+
+  it('écart calculé en code et gardé sur la ligne jugée : exception laissée alors que l\'équipe a suivi un flux = automatisable ; ticket sans modèle contre suivi = ticket en trop', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'suivi_colis'), fiche('suivi_info', 'suivi_colis')]);
+    const exc = ligne(1, { intentionA: 'suivi_colis', intentionB: 'suivi_colis' });
+    const tk = ligne(2, { route: 'flux_1_A2', actions: ['F1'], intentionA: 'suivi_colis', intentionB: 'suivi_colis' });
+    const b = await evaluer(deps([exc, tk], { fil1: fil('fil1'), fil2: fil('fil2') }, claude), { max: 5 });
+    assert.deepEqual(b.jugees.map((x) => x.ecart), ['laisse_mais_automatisable', 'ticket_en_trop']);
+  });
+
+  it('blanc par défaut : sans --ecrire, aucune écriture même avec une dépendance d\'écriture, et les lignes déjà jugées sont rejugées', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'suivi_colis')]);
+    const ecrites: unknown[] = [];
+    const d = { ...deps([ligne(1, { jugeeParCetteVersion: true })], { fil1: fil('fil1') }, claude), ecrireConcordance: async (c: unknown) => { ecrites.push(c); } };
+    const b = await evaluer(d, { max: 5 });
+    assert.equal(ecrites.length, 0);
+    assert.equal(b.jugees.length, 1);
+    assert.equal(b.ecriture, false);
+    assert.match(rapportJuge(b), /aucune écriture en base \(blanc par défaut/);
+  });
+
+  it('--ecrire : une concordance par ligne jugée (processus, intention, confiance, verdict, écart, date), les lignes déjà jugées par cette version ne sont pas rejugées', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'suivi_colis', 'moyenne')]);
+    const ecrites: any[] = [];
+    const d = { ...deps([ligne(1, { intentionA: 'suivi_colis', intentionB: 'suivi_colis' }), ligne(2, { jugeeParCetteVersion: true })], { fil1: fil('fil1'), fil2: fil('fil2') }, claude),
+      versionJuge: 'juge-test', ecrireConcordance: async (c: any) => { ecrites.push(c); } };
+    const b = await evaluer(d, { max: 5, ecrire: true });
+    assert.equal(claude.params.length, 1);
+    assert.equal(b.exclues.deja_jugee, 1);
+    assert.deepEqual(ecrites, [{
+      cible: { genre: 'simulation', id: 1 }, versionJuge: 'juge-test', processusEquipe: 'suivi_info', intentionTraitee: 'suivi_colis', confiance: 'moyenne', verdictJuge: 'meme_intention',
+      ecart: 'laisse_mais_automatisable', reponseEquipeLe: new Date('2026-11-10T08:00:00Z'),
+    }]);
+    assert.equal(b.ecrites, 1);
+  });
+
+  it('--ecrire : un appel du juge en échec n\'écrit rien (retenté plus tard) ; un refus de la base est compté et fait sortir en 1 ; stdout : compteurs', async () => {
+    const echec = { messages: { create: async () => { throw new Error('panne'); } } };
+    const ecrites: unknown[] = [];
+    const d1 = { ...deps([ligne(1)], { fil1: fil('fil1') }, clientFaux([])), juger: (e: any, o?: any) => juger(echec as any, e, o), ecrireConcordance: async (c: unknown) => { ecrites.push(c); } };
+    const b1 = await evaluer(d1, { max: 5, ecrire: true });
+    assert.equal(b1.echecs, 1);
+    assert.equal(ecrites.length, 0);
+    const dossier = mkdtempSync(join(tmpdir(), 'juge-ecrire-'));
+    try {
+      const journal: string[] = [];
+      const d2 = { ...deps([ligne(1)], { fil1: fil('fil1') }, clientFaux([fiche('suivi_info', 'suivi_colis')])), ecrireConcordance: async () => { throw new Error('contrainte'); } };
+      const rc = await lancerJuge(['--sortie', join(dossier, 'r.md'), '--ecrire'], env, { ecrire: (c, t) => writeFileSync(c, t), journal: (l) => journal.push(l) }, async () => ({ deps: d2, fermer: async () => {} }));
+      assert.equal(rc, 1);
+      assert.match(journal[0]!, / ecrites=0 ecritures_echouees=1$/);
+      assert.ok(!readFileSync(join(dossier, 'r.md'), 'utf8').includes('contrainte'));
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  });
+
+  it('rapport complet : la comparaison (écarts par flux, type de réponse et règle) suit le détail du juge, en codes', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'suivi_colis')]);
+    const dossier = mkdtempSync(join(tmpdir(), 'juge-comparaison-'));
+    try {
+      const sortie = join(dossier, 'r.md');
+      const d = deps([ligne(1, { intentionA: 'suivi_colis', intentionB: 'suivi_colis' })], { fil1: fil('fil1') }, claude);
+      assert.equal(await lancerJuge(['--sortie', sortie], env, { ecrire: (c, t) => writeFileSync(c, t), journal: () => {} }, async () => ({ deps: d, fermer: async () => {} })), 0);
+      const r = readFileSync(sortie, 'utf8');
+      assert.match(r, /# Comparaison de ce que le service aurait fait et de ce que l'équipe a fait/);
+      assert.match(r, /\| laisser \| 1 \| 1 \| 0 \|/, 'type de réponse « laisser », écart non concordant');
+      assert.match(r, /laisse_mais_automatisable : laisser, règle R9 : 1/);
+      assert.match(r, /\| simulation 1 \| 1 \| laisse_mais_automatisable \|/);
+      for (const interdit of [PHRASE_CLIENTE, PHRASE_EQUIPE, CLIENTE, BOITE]) assert.ok(!r.includes(interdit), interdit);
     } finally {
       rmSync(dossier, { recursive: true, force: true });
     }

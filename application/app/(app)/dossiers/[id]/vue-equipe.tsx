@@ -451,7 +451,7 @@ function FaitParLeService({ x }: { x: DonneesDemande }) {
 // --- La page ---
 
 // `enquete` et `demander` : blocs du lot D1 (enquete-verifiee.tsx), construits par la page ; null : rien de rendu. `autres` : ses autres demandes (autres-demandes.tsx).
-export function VueEquipe({ x, enquete = null, demander = null, autres = null }: { x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode }) {
+export function VueEquipe({ x, enquete = null, demander = null, autres = null, service = null }: { x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
   const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie);
   const bref = enBref(sujet);
@@ -529,6 +529,8 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null }:
               </Suspense>
             )}
           </section>
+          {/* Cartes « Le service aurait… » : ce que le service aurait fait avant chaque réponse de l'équipe ; indépendantes de la lecture de Gmail. */}
+          {service}
           <Repondre x={x} />
           {/* « Demander sur cette demande » (lot D1), sous Répondre : rendu seulement si l'agent est ouvert. */}
           {demander}

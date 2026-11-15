@@ -46,7 +46,7 @@ export const LIBELLE_ROUTE: Record<Route, string> = {
 
 // --- Motifs du graphe ---
 
-const SIGNAL: Record<string, string> = {
+export const SIGNAL: Record<string, string> = {
   defaut: 'Défaut signalé',
   sante: 'Santé évoquée',
   colis_recu_sans_contenu: 'Colis reçu sans contenu',
@@ -57,7 +57,7 @@ const SIGNAL: Record<string, string> = {
   autre_commande: 'Autre commande citée',
 };
 
-const FAMILLE_ETRANGERE: Record<string, string> = {
+export const FAMILLE_ETRANGERE: Record<string, string> = {
   autoErreur: 'erreur de produit',
   envoiErrone: 'envoi erroné',
   defaut: 'défaut',

@@ -1,0 +1,219 @@
+// Carte « Le service aurait… » (lib/simulation-carte.ts) : modèle de vue construit depuis des cartes synthétiques et les vrais fichiers de modèles
+// (templates/). Réponse rendue, réclamation rendue, « laissée » avec sa raison, modèle pas encore ouvert, variables non lues visibles, relance en jours
+// ouvrés, décision réelle (ce qui est parti), comparaison, avis de la personne. Aucun code ne passe dans un mot d'équipe.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import type { CarteLue } from '../../store/revue-simulations.ts';
+import { trouverMotsInterdits } from './mots-equipe.ts';
+import { ajouterJoursOuvres, carteVue } from './simulation-carte.ts';
+import { libelleVariableCarte } from './vocabulaire-simulations.ts';
+import type { CarteVue, Geste, SegmentRendu } from './simulation-carte.ts';
+
+const md = (f: string): string => readFileSync(new URL(`../../templates/${f}`, import.meta.url), 'utf8');
+const MODELES: Record<string, string | null> = {
+  T1: md('client-colisee-en-attente.fr.md'), T3: md('client-retractation-retour.fr.md'), T6: md('client-livre-non-recu-numero.fr.md'), T11: md('client-colis-en-acheminement.fr.md'),
+  F1: md('futurlog-ticket-reclamation.md'), F5: md('futurlog-livre-non-recu-relance.md'), T4: md('client-erreur-produit-justificatifs.fr.md'), T7: md('client-livre-non-recu-verifications.fr.md'),
+};
+const texte = (segs: SegmentRendu[] | null): string => (segs ?? []).map((s) => ('texte' in s ? s.texte : s.valeur ?? `{${s.variable}}`)).join('');
+const corps = (g: Geste): string => texte(g.texte?.corps ?? null);
+
+let n = 0;
+const carte = (p: Partial<CarteLue> = {}): CarteLue => ({
+  cible: { genre: 'simulation', id: ++n }, filId: 'f', messageGmail: 'm', le: new Date('2026-11-13T09:00:00Z'), rang: 1, contexteEquipeRetire: false, versionRouteur: 'v1', route: 'modele_brow_x',
+  routeAujourdhui: 'modele_brow_x', codeMessage: 'T1', actions: [], motif: 'modele', regle: 'R4, R13 d', urgente: false, flux: 'flux_1', intentionA: 'suivi_colis', intentionB: 'suivi_colis',
+  numeroRetenu: '#15400', prenomPresent: true, variante: null, etape: 'table', signaux: [], familles: [], identiteConfirmee: true, clientConnu: null, retrouvePar: null,
+  categorieFormulaire: null, sansClassifieur: false, agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: new Date('2026-11-13T10:00:00Z'), reponseEquipe: true,
+  concordance: null, avis: [], ...p,
+});
+const vue = (c: CarteLue, moi = 'moi@exemple.test'): CarteVue => carteVue(c, MODELES, moi);
+
+describe('réponse rendue', () => {
+  it('T1 : la phrase d\'action, le texte du modèle, le prénom non lu visible, rien n\'est parti', () => {
+    const v = vue(carte());
+    assert.equal(v.headline, 'Le service aurait répondu : colis en attente chez le transporteur.');
+    assert.equal(v.laissee, false);
+    assert.equal(v.gestes.length, 1);
+    const g = v.gestes[0]!;
+    assert.match(corps(g), /^Bonjour \{prenom\},\n\nMerci pour votre message\./);
+    const prenom = g.texte!.corps.find((s) => 'variable' in s && s.variable === 'prenom');
+    assert.deepEqual(prenom, { variable: 'prenom', libelle: prenom && 'libelle' in prenom ? prenom.libelle : '', valeur: null });
+    assert.equal(g.texte!.objet, null, 'réponse dans le fil : pas d\'objet propre');
+    assert.equal(v.sortie, 'Rien n’est parti : c’est une simulation.');
+    assert.equal(v.titre, 'Ce que le service aurait fait');
+  });
+  it('sans prénom utilisable : « Bonjour, » (même règle que l\'envoi)', () => {
+    const g = vue(carte({ prenomPresent: false })).gestes[0]!;
+    assert.match(corps(g), /^Bonjour,\n\nMerci/);
+    assert.ok(!g.texte!.corps.some((s) => 'variable' in s && s.variable === 'prenom'));
+  });
+  it('le n° de commande retenu est posé, un n° invalide reste une variable non lue (jamais inventé)', () => {
+    const t3 = vue(carte({ codeMessage: 'T3', flux: 'flux_2', numeroRetenu: '#15400' })).gestes[0]!;
+    assert.match(corps(t3), /#15400/);
+    const sans = vue(carte({ codeMessage: 'T3', numeroRetenu: 'x<script>' })).gestes[0]!;
+    assert.doesNotMatch(corps(sans), /script/);
+    assert.match(corps(sans), /\{numero_commande\}/);
+  });
+  it('T3 sans n° : la phrase de la variante remplace la ligne du n° (comme core/modeles.ts)', () => {
+    const g = vue(carte({ codeMessage: 'T3', variante: 'sans_numero', numeroRetenu: null })).gestes[0]!;
+    assert.doesNotMatch(corps(g), /\{numero_commande\}/);
+  });
+  it('T11 : le lien de suivi, que la base ne garde pas, reste visible comme non lu', () => {
+    const g = vue(carte({ codeMessage: 'T11' })).gestes[0]!;
+    const lien = g.texte!.corps.find((s) => 'variable' in s && s.variable === 'lien_suivi');
+    assert.ok(lien && 'valeur' in lien && lien.valeur === null);
+  });
+  it('pièces jointes : T4 et T7 le disent, T7 selon le transporteur (non lu)', () => {
+    assert.match(vue(carte({ codeMessage: 'T4' })).gestes[0]!.texte!.pieces[0]!, /attestation/);
+    assert.match(vue(carte({ codeMessage: 'T7' })).gestes[0]!.texte!.pieces[0]!, /selon le transporteur/);
+  });
+  it('modèle illisible : dit qu\'il l\'est, aucun texte supposé', () => {
+    const v = carteVue(carte({ codeMessage: 'T1' }), { T1: null }, 'moi@exemple.test');
+    assert.equal(v.gestes[0]!.illisible, true);
+    assert.equal(v.gestes[0]!.texte, null);
+    assert.equal(carteVue(carte({ codeMessage: 'T1' }), { T1: 'pas de bloc de code' }, 'moi@exemple.test').gestes[0]!.illisible, true);
+  });
+});
+
+describe('réclamation Futurlog et relance', () => {
+  const f1 = carte({ route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: null, actions: ['F1'] });
+  it('F1 : le sujet et la description rendus, le n° de commande sans # ; le n° de suivi non lu', () => {
+    const v = vue(f1);
+    assert.equal(v.headline, 'Le service aurait ouvert une réclamation chez Futurlog : colis immobile.');
+    const g = v.gestes[0]!;
+    assert.equal(g.genre, 'reclamation');
+    assert.equal(texte(g.texte!.objet), '15400 - Où est le colis ?');
+    assert.match(corps(g), /FAIRE UNE RECLAMATION/);
+    assert.match(corps(g), /Numéro de commande : 15400\nN° de suivi : \{tracking_number\}/);
+  });
+  it('relance J+4/5 : 4 jours ouvrés après le message (vendredi 13 novembre 2026 : jeudi 19), seulement avec une réclamation', () => {
+    assert.match(vue(f1).relance ?? '', /^Relance prévue vers le 19 novembre/);
+    assert.equal(vue(carte()).relance, null);
+  });
+  it('ajouterJoursOuvres : week-end et jour férié sautés (10 novembre 2026, mardi + 1 = mercredi 11 férié, donc jeudi 12)', () => {
+    const j = (d: Date) => new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris' }).format(d);
+    assert.equal(j(ajouterJoursOuvres(new Date('2026-11-13T09:00:00Z'), 4)), '2026-11-19');
+    assert.equal(j(ajouterJoursOuvres(new Date('2026-11-10T09:00:00Z'), 1)), '2026-11-12');
+  });
+  it('F5 : la relance reprend l\'objet en tête du message', () => {
+    const g = vue(carte({ route: 'flux_4', routeAujourdhui: 'flux_4', codeMessage: null, actions: ['F5'] })).gestes[0]!;
+    assert.equal(g.genre, 'relance');
+    assert.equal(g.texte!.objet, null);
+  });
+});
+
+describe('laissée, rien, décision réelle', () => {
+  it('exception : « il vous l\'aurait laissée », la raison en mots d\'équipe, l\'étape où il s\'est arrêté, aucun geste', () => {
+    const v = vue(carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif: 'texte_a_lire_pieces', regle: 'R12 e, R2.2', etape: 'piece_jointe' }));
+    assert.equal(v.headline, 'Le service vous l’aurait laissée.');
+    assert.equal(v.laissee, true);
+    assert.deepEqual(v.gestes, []);
+    assert.ok(v.pourquoi.includes('Je vous la laisse : photos à regarder.'));
+    assert.equal(v.arret, 'Pièce jointe');
+    assert.ok(v.pourquoi.some((p) => p === 'Texte lu et pièces jointes.'));
+  });
+  it('motif inconnu : aucun mot inventé et aucun code affiché', () => {
+    const v = vue(carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif: 'motif_jamais_vu', regle: 'R99', etape: 'etape_jamais_vue' }));
+    assert.equal(v.arret, null);
+    assert.deepEqual(v.pourquoi, []);
+  });
+  it('modèle pas encore ouvert (T2, T4, T9... bloqués aujourd\'hui) : laissée, avec ce qu\'il aurait préparé une fois autorisé', () => {
+    const v = vue(carte({ route: 'flux_2', routeAujourdhui: 'exception', codeMessage: 'T4', motif: 'm' }));
+    assert.equal(v.laissee, true);
+    assert.equal(v.gestesSiAutorise, true);
+    assert.equal(v.gestes.length, 1);
+    assert.ok(v.pourquoi.some((p) => /pas encore ouvert/.test(p)));
+  });
+  it('aucune action : « n\'aurait rien fait »', () => {
+    const v = vue(carte({ route: 'aucune_action', routeAujourdhui: 'aucune_action', codeMessage: null, motif: 'cloture_formule' }));
+    assert.equal(v.headline, 'Le service n’aurait rien fait.');
+    assert.equal(v.rien, true);
+  });
+  it('rang 2 et plus : « simulé sans vos réponses précédentes » ; rang 1 : non', () => {
+    assert.equal(vue(carte({ rang: 2, contexteEquipeRetire: true })).sansReponsesPrecedentes, true);
+    assert.equal(vue(carte({ rang: 2, contexteEquipeRetire: true })).rangPhrase, 'Réponse n° 2 de votre équipe');
+    assert.equal(vue(carte({ rang: 1 })).sansReponsesPrecedentes, false);
+  });
+  it('décision réelle : verbes au passé, ce qui est vraiment parti, pas de mention de simulation', () => {
+    const d = carte({ cible: { genre: 'decision', id: 7 }, rang: null, agi: { envoye: true, ticket: true, brouillon: false }, route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: 'T2', actions: ['F1'] });
+    const v = vue(d);
+    assert.equal(v.titre, 'Ce que le service a décidé');
+    assert.match(v.headline, /^Le service a répondu/);
+    assert.equal(v.sortie, 'Une réponse est partie à la cliente. Une réclamation a été ouverte chez Futurlog.');
+    assert.equal(v.sansReponsesPrecedentes, false);
+    assert.equal(v.cle, 'decision-7');
+    assert.equal(vue(carte({ cible: { genre: 'decision', id: 8 }, agi: { envoye: false, ticket: false, brouillon: false } })).sortie, 'Rien n’est parti : le service a observé.');
+  });
+});
+
+describe('faits, comparaison, avis', () => {
+  it('faits : sujet des deux lecteurs, n° retenu, identité, signal ; ni code ni texte', () => {
+    const v = vue(carte({ signaux: ['defaut'], familles: ['livreNonRecu'], identiteConfirmee: false, numeroRetenu: null }));
+    assert.ok(v.faits.includes('Sujet lu par les deux lecteurs : suivi de colis.'));
+    assert.ok(v.faits.includes('Aucun n° de commande retenu.'));
+    assert.ok(v.faits.includes('Identité de la cliente non confirmée.'));
+    assert.ok(v.faits.includes('Signal dans le message : défaut signalé.'));
+    assert.ok(v.faits.includes('Le message parle aussi de livré non reçu.'));
+  });
+  it('lectures divergentes : les deux sujets nommés', () => {
+    assert.ok(vue(carte({ intentionA: 'suivi_colis', intentionB: 'facture' })).faits.some((f) => /deux sujets/.test(f)));
+  });
+  it('comparaison avec ce qu\'a fait l\'équipe : le mot de l\'écart, ou rien sans concordance écrite', () => {
+    assert.equal(vue(carte()).comparaison, null);
+    const c = carte({ concordance: { processusEquipe: 'suivi_info', intentionTraitee: 'suivi_colis', confiance: 'haute', verdictJuge: 'meme_processus', ecart: 'concordant', reponseEquipeLe: null, jugeLe: new Date() } });
+    assert.equal(vue(c).comparaison, 'Votre équipe a fait la même chose.');
+  });
+  it('avis : le mien à part, les autres comptés', () => {
+    const c = carte({ avis: [
+      { auteur: 'moi@exemple.test', verdict: 'a_corriger', attendu: 'F2', note: 'trop tôt', modifieLe: new Date() },
+      { auteur: 'cindy@exemple.test', verdict: 'juste', attendu: null, note: null, modifieLe: new Date() },
+    ] });
+    const v = vue(c);
+    assert.equal(v.avis.mon?.verdict, 'a_corriger');
+    assert.equal(v.avis.mon?.attendu, 'F2');
+    assert.equal(v.avis.autres, 1);
+    assert.equal(vue(c, 'autre@exemple.test').avis.mon, null);
+  });
+});
+
+describe('mots d\'équipe de la carte', () => {
+  it('aucun mot interdit dans une phrase de la carte (hors texte rendu, qui est celui du message)', () => {
+    const cas = [
+      carte(), carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif: 'texte_a_lire_pieces', etape: 'table', signaux: ['sante'], familles: ['envoiErrone'] }),
+      carte({ route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: null, actions: ['F1', 'rattachement_pieces'] }), carte({ route: 'aucune_action', routeAujourdhui: 'aucune_action', codeMessage: null }),
+      carte({ route: 'flux_2', routeAujourdhui: 'exception', codeMessage: 'T4' }), carte({ cible: { genre: 'decision', id: 3 }, agi: { envoye: true, ticket: true, brouillon: true } }),
+      carte({ rang: 2, contexteEquipeRetire: true, concordance: { processusEquipe: null, intentionTraitee: null, confiance: null, verdictJuge: 'processus_different', ecart: 'ticket_manquant', reponseEquipeLe: null, jugeLe: new Date() } }),
+    ];
+    for (const c of cas) {
+      const v = vue(c);
+      const phrases = [v.titre, v.rangPhrase ?? '', v.headline, v.relance ?? '', v.sortie, v.comparaison ?? '', v.arret ?? '', ...v.pourquoi, ...v.faits, ...v.gestes.map((g) => g.phrase)];
+      for (const p of phrases) assert.deepEqual(trouverMotsInterdits(p).map((m) => m.mot), [], p);
+    }
+  });
+});
+
+describe('libellés des variables non lues (affichés dans le message simulé, hors de la garde des mots)', () => {
+  it('chaque variable des modèles de templates/ a un libellé d\'équipe écrit, sans repli technique ni mot interdit', () => {
+    const noms = new Set<string>();
+    for (const f of readdirSync(new URL('../../templates/', import.meta.url)).filter((x) => x.endsWith('.md'))) {
+      for (const m of md(f).matchAll(/\{([a-z_]+)\}/g)) noms.add(m[1]!);
+    }
+    assert.ok(noms.size >= 15, `variables lues : ${noms.size}`);
+    for (const nom of noms) {
+      const l = libelleVariableCarte(nom);
+      assert.ok(l !== null, `libellé absent : ${nom}`);
+      assert.doesNotMatch(l, /_|\{|\}/, nom);
+      assert.deepEqual(trouverMotsInterdits(l).map((m) => m.mot), [], `${nom} : ${l}`);
+    }
+  });
+  it('une variable inconnue n\'affiche jamais son nom : un libellé neutre', () => {
+    const v = carteVue(carte(), { T1: '```\nBonjour {prenom},\n\nVoici {variable_jamais_vue}.\n```' }, 'moi@exemple.test');
+    const inconnue = v.gestes[0]!.texte!.corps.find((s) => 'variable' in s && s.variable === 'variable_jamais_vue');
+    assert.ok(inconnue && 'libelle' in inconnue && inconnue.libelle === 'information du message');
+    assert.deepEqual(trouverMotsInterdits('information du message').map((m) => m.mot), []);
+  });
+  it('un libellé non lu est affiché avec « lu à l\'envoi », jamais le nom de la variable', () => {
+    const g = vue(carte({ codeMessage: 'T11' })).gestes[0]!;
+    for (const s of g.texte!.corps) if ('variable' in s) assert.ok(s.libelle !== s.variable && !/_/.test(s.libelle), s.variable);
+  });
+});

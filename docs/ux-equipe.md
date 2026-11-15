@@ -57,7 +57,7 @@ l'activation reste à l'administration quand le sujet est en réponse automatiqu
 ### Administration : les six entrées, plus « Espace Simon »
 
 Espace Simon : File `/file`, Exceptions `/exceptions`, Alertes `/alertes`, Passages `/passages`, Canvas `/canvas`, Relances SAV
-`/campagnes`. Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit en plus le bloc
+`/campagnes`, Coûts IA `/couts-ia`, Mise en service `/mise-en-service` (§3.9 bis). Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit en plus le bloc
 « Détails techniques » (classé A et B, motif, règle, modèle, fil, empreinte, « Relancer le flux »).
 
 **Garde serveur.** Masquer une entrée du menu ne protège rien.
@@ -224,6 +224,18 @@ Léa M.          Suivi de colis        aujourd'hui, 8 h   Le service s'en occupe
   « Proposée, à relire ». Sans proposition, ce qui sera le cas général jusque-là, le champ reste vide et rien n'est annoncé. La
   proposition n'est jamais affichée deux fois et ne contient ni date ni signature, sinon le filtre de la brique 3 la refuse.
 - **Demander sur cette demande** [accord, lot IA 7] : sous la zone Répondre, pas sous « Relancer », qui passe chez Simon (§5).
+- **Le service aurait…** (2026-11-15), sous la conversation, avant « Répondre » : une carte par réponse de l'équipe, qui rejoue ce que le service aurait fait juste avant elle.
+  Rien n'est envoyé et aucun brouillon n'est créé. La carte dit l'action complète en une phrase : « Le service aurait répondu : … » avec le texte du modèle actif tel
+  qu'il partirait, « Le service aurait ouvert une réclamation chez Futurlog : … » avec son sujet et sa description, la relance prévue vers le jour ouvré J+4
+  (délai proposé), ou « Le service vous l'aurait laissée. » avec la raison (« Je vous la laisse : photos à regarder. ») et ce qui l'a arrêté. Viennent ensuite « Pourquoi »,
+  « Ce que le service a vérifié » et, quand le juge a lu la vraie réponse de l'équipe, « Ce qu'a fait votre équipe » en mots. Les variables que la base ne garde pas
+  (prénom, lien de suivi, transporteur) restent visibles comme « lu à l'envoi » : jamais inventées. À partir de la deuxième réponse de l'équipe : « Simulé sans vos
+  réponses précédentes ». Quand un sujet n'est pas encore ouvert à la réponse seule, la carte dit « laissée » puis ce qu'il aurait préparé une fois ouvert. Une décision
+  réelle du service s'affiche dans la même carte (« Ce que le service a décidé »), avec ce qui est vraiment parti.
+  **Votre avis** : « C'est juste » ou « À corriger » (liste « Il aurait fallu » : réponses types, réclamations Futurlog, « Vous la laisser », « Ne rien faire », et une phrase de 280 caractères
+  au plus). Un avis par personne et par carte, modifiable ; les avis des autres sont comptés, pas montrés. Tout le monde, administration comprise, peut le donner ; le texte rendu
+  porte `data-texte-cliente` (la garde des mots lit les phrases de la carte, pas le message simulé). Composant serveur `components/carte-service.tsx`, action
+  `dossiers/[id]/commandes-avis.ts`, modèle de vue `lib/simulation-carte.ts`, mots dans `lib/vocabulaire-simulations.ts`.
 - **Détails techniques**, administration seulement, rendu côté serveur pour elle seule : classé A et B, motif, règle, modèle,
   identifiants, « Relancer le flux », chronologie technique.
 
@@ -236,7 +248,8 @@ Léa M.          Suivi de colis        aujourd'hui, 8 h   Le service s'en occupe
 - Bouton « Envoyer » grisé : la raison est écrite sous le bouton, en mots simples (§4, refus).
 
 **Données.** `dossier()` et la chronologie (`dossiers/[id]/page.tsx`), `lireFils` (`lib/lecture-directe.ts`), `reglagesEnvoiManuel`,
-`etatsMain` (`store/reglages.ts`), `envois_manuels`, `tickets`, `etats_futurlog`, `observations_colis`.
+`etatsMain` (`store/reglages.ts`), `envois_manuels`, `tickets`, `etats_futurlog`, `observations_colis`, et pour la carte « Le service aurait… » `lireCartes` (`store/revue-simulations.ts` :
+`simulations`, `avis_simulations`, `concordances`, jamais `routes_ombre`) et les modèles actifs.
 
 ```
 Demandes / Camille E., suivi de colis                       À vous de répondre
@@ -485,7 +498,25 @@ Espace Simon
   Passages
   Canvas
   Relances SAV
+  Coûts IA
+  Mise en service
 ```
+
+### 3.9 bis Mise en service (`/mise-en-service`, Espace Simon)
+
+**But.** Mesurer les simulations avant d'ouvrir l'envoi seul : ce que le service aurait fait, jugé par l'équipe, comparé à ce qu'elle a fait. Vocabulaire technique permis,
+le contrôle des mots interdits ne porte pas sur cette page.
+
+**Contenu.** Version courante du routeur ; les autres versions ne sont jamais mélangées à son compte (« Versions antérieures », historique hors compte).
+- **Par flux et type de réponse** : décisions vues, jugées, justes, « À corriger », part juste, seuil (100 par flux, 300 pour une écriture externe, le ticket Futurlog),
+  reste à voir, reste à juger, borne 3/n (à 0 erreur sur n cartes jugées, taux d'erreur sous 3/n).
+- **À corriger** : la liste des cartes à corriger de la version courante, avec « Voir la demande ».
+- **Écarts avec ce que l'équipe a fait** : concordance selon le juge et justesse (avis de l'équipe) par flux, type de réponse et règle ; écarts fréquents (10 au plus) ; évolution par version.
+  La concordance est à confirmer par Brow.X : elle n'est pas un critère de mise en service. « Ticket manquant » et « ticket en trop » sont des déductions.
+- **Exporter en Markdown (codes seulement)** : `/mise-en-service/export`, administration seulement (401 sans session, 403 pour l'équipe), jamais un texte de cliente ni la note d'un avis.
+
+**Données.** `lireLignesMesure` (`store/revue-simulations.ts`), `miseEnService`, `comparaison`, `rapportComparatif` (`store/mesure-simulations.ts`). Lecture seule.
+Les concordances viennent de `scripts/juge-concordance.ts --ecrire` (`docs/architecture.md`, « Simulations, avis et concordance »). Sans concordance écrite, la page le dit.
 
 ## 4. Dictionnaire
 

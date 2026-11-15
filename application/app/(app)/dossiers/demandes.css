@@ -252,3 +252,18 @@
   .dm-options .segmente { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .dm-options .segmente a { height: auto; min-height: 44px; min-width: 0; padding: var(--e-1) var(--e-2); justify-content: center; text-align: center; }
 }
+
+/* Cartes « Le service aurait… » (lot ombre expliquée) : sous la conversation, une carte par réponse de l'équipe ; le texte rendu en retrait comme nos réponses. */
+.dm-service { display: grid; gap: var(--e-3); }
+.dm-service-carte { display: grid; gap: var(--e-3); padding: var(--e-4); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); min-width: 0; }
+.dm-service-tete { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--e-1) var(--e-2); }
+.dm-service-action { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
+.dm-service-texte { display: grid; gap: var(--e-2); padding: var(--e-3); border-radius: var(--r-sm); background: var(--canvas-soft-2); min-width: 0; }
+.dm-service-texte p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dm-service-variable { padding: 0 var(--e-1); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--warning-deep); }
+.dm-service-liste { margin: 0; padding-left: var(--e-5); display: grid; gap: var(--e-1); }
+.dm-service-avis { display: grid; gap: var(--e-2); }
+.dm-service-avis form { display: grid; gap: var(--e-2); }
+.dm-service-boutons { display: flex; flex-wrap: wrap; gap: var(--e-2); align-items: center; }
+.dm-service-corriger { display: grid; gap: var(--e-2); }
+.dm-service-corriger summary { cursor: pointer; }

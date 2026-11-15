@@ -3,7 +3,8 @@
 // dépôt ou sous data/ (ignoré par git), refusé ailleurs. Codes et identifiants Gmail seulement, jamais un texte client.
 // Sources `chaine` et `rattrapage` jamais agrégées. « Action simulée vers un modèle » : ligne qui porte un code de message (un modèle Brow.X serait
 // parti), message de l'ombre = message décidé (meme_message). Seuils de docs/routage.md (mise en service) : 100 par flux, 300 pour l'écriture
-// externe (flux_1_A2, ticket Futurlog). Borne 3/n non affichée tant qu'aucune revue n'est enregistrée (verdicts non persistés).
+// externe (flux_1_A2, ticket Futurlog). Borne 3/n : lue dans les avis de l'équipe (store/revue-simulations.ts, page « Mise en service »), affichée
+// quand des cartes sont jugées sans « À corriger » ; les avis sont écrits depuis l'application, jamais par ce script.
 // Le compte par flux porte sur la version courante de l'ombre (celle du calcul le plus récent de la source) : il repart à zéro à chaque
 // changement de version du routeur ; les autres versions sont listées comme historique. Tous les flux attendus sont listés, même à n = 0.
 import { writeFileSync } from 'node:fs';
@@ -12,6 +13,9 @@ import { fileURLToPath } from 'node:url';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
 import { FLUX, ouvrir } from '../store/db.ts';
 import { coutDesComptes } from '../eval/classify-run.ts';
+import { miseEnService } from '../store/mesure-simulations.ts';
+import type { MiseEnService } from '../store/mesure-simulations.ts';
+import { lireLignesMesure } from '../store/revue-simulations.ts';
 import { ESSAIS_OMBRE_MAX, OMBRE_JOURS_CHAINE, requeteAbandonsOmbre, requeteComptesOmbre, requeteRoutesOmbre } from '../store/ombre-humain.ts';
 
 export const RACINE_DEPOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -88,8 +92,17 @@ export function sectionCout(comptesPassages: readonly (Record<string, number> | 
   return sortie;
 }
 
+// Borne 3/n d'un groupe, lue dans les avis de l'équipe (`revue`, store/mesure-simulations.ts) : jamais calculée ici, jamais inventée.
+function borneRevue(revue: MiseEnService | undefined, g: string): string {
+  const m = revue?.groupes.find((x) => x.groupe === g);
+  if (m === undefined) return 'non affichée (avis non lus)';
+  if (m.jugees === 0) return 'non affichée (aucune carte jugée)';
+  if (m.borne3n === null) return `non affichée (${m.aCorriger} à corriger sur ${m.jugees} jugée(s))`;
+  return `${(100 * m.borne3n).toFixed(1)} % (3/${m.jugees})`;
+}
+
 export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, abandons: readonly Abandon[] = [],
-  comptesPassages: readonly (Record<string, number> | null)[] = []): string {
+  comptesPassages: readonly (Record<string, number> | null)[] = [], revue?: MiseEnService): string {
   const sortie: string[] = ['# Route d\'ombre fil_humain : mesure', '', EN_TETE, ''];
   sortie.push(...sectionCout(comptesPassages, lignes));
   const parEssais = abandons.filter((a) => a.essais >= ESSAIS_OMBRE_MAX).length;
@@ -115,7 +128,7 @@ export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, a
       const reste = Math.max(0, seuil(g) - du.length);
       const debit = du.filter((l) => l.calculeLe >= depuis).length / ouvres;
       const duree = reste === 0 ? '0' : debit === 0 ? 'non estimable' : String(Math.ceil(reste / debit));
-      sortie.push(`| ${g} | ${du.length} | ${du.filter(tardive).length} | ${reste} | ${debit.toFixed(2)} | ${duree} | non affichée (aucune revue enregistrée) |`);
+      sortie.push(`| ${g} | ${du.length} | ${du.filter(tardive).length} | ${reste} | ${debit.toFixed(2)} | ${duree} | ${borneRevue(revue, g)} |`);
     }
     sortie.push('', `Débit compté depuis le ${depuis.toISOString().slice(0, 10)} (${ouvres} jour(s) ouvré(s)).`);
     const anciennes = new Map<string, number>();
@@ -131,11 +144,11 @@ export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, a
     if (motifs.size === 0) sortie.push('- aucun');
     sortie.push('');
   }
-  sortie.push('## Feuille de revue (verdict à remplir par Brow.X ; non persisté)', '');
-  sortie.push('| Source | Version ombre | Fil | Route de l\'ombre | Code | Délai de lecture depuis la réponse de l\'équipe (h) | Réponse de l\'équipe (id) | Réponse le | Verdict |');
-  sortie.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+  sortie.push('## Feuille de revue (les avis se donnent dans l\'application, sur la carte « Le service aurait… » ; cette feuille ne les contient pas)', '');
+  sortie.push('| Source | Version ombre | Fil | Route de l\'ombre | Code | Délai de lecture depuis la réponse de l\'équipe (h) | Réponse de l\'équipe (id) | Réponse le |');
+  sortie.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const l of lignes.filter((x) => x.memeMessage)) {
-    sortie.push(`| ${l.source} | ${l.versionOmbre} | ${l.filId} | ${l.route} | ${l.codeMessage ?? ''} | ${delaiH(l).toFixed(1)} | ${l.reponseEquipeGmailId ?? ''} | ${l.reponseEquipeLe?.toISOString() ?? ''} | |`);
+    sortie.push(`| ${l.source} | ${l.versionOmbre} | ${l.filId} | ${l.route} | ${l.codeMessage ?? ''} | ${delaiH(l).toFixed(1)} | ${l.reponseEquipeGmailId ?? ''} | ${l.reponseEquipeLe?.toISOString() ?? ''} |`);
   }
   return `${sortie.join('\n')}\n`;
 }
@@ -156,7 +169,8 @@ async function main(argv: string[]): Promise<number> {
   try {
     const lignes = await requeteRoutesOmbre(base.db);
     const comptes = (await requeteComptesOmbre(base.db)).map((p) => p.comptes);
-    writeFileSync(chemin, rapportOmbre(lignes, new Date(), await requeteAbandonsOmbre(base.db), comptes));
+    const revue = miseEnService(await lireLignesMesure(base.db));
+    writeFileSync(chemin, rapportOmbre(lignes, new Date(), await requeteAbandonsOmbre(base.db), comptes, revue));
     console.log(`${lignes.length} ligne(s) lue(s), rapport écrit`);
     return 0;
   } finally {

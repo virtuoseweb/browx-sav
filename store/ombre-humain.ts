@@ -1,13 +1,14 @@
 // Route d'ombre « première lecture » : seul module d'accès aux tables routes_ombre et essais_ombre (store/schema-ombre.ts), avec jobs/ombre-humain.ts (calcul) et
-// scripts/mesure-ombre.ts (lecture) ; scripts/juge-concordance.ts ne lit que par requeteConcordance. Ni l'application, ni jobs/actions.ts, ni le disjoncteur, ni le canvas ne l'importent (garde de source,
+// scripts/mesure-ombre.ts (lecture) ; scripts/juge-concordance.ts ne lit la première lecture que par requeteConcordance (ses simulations viennent de store/simulations.ts, requeteLignesJuge). Ni l'application, ni jobs/actions.ts, ni le disjoncteur, ni le canvas ne l'importent (garde de source,
 // jobs/ombre-isolement.test.ts). Interrupteur `ombre_humain_active` : 'oui' exact ouvre, toute autre valeur ou l'absence coupe ; il n'est pas
 // réglable depuis l'application (absent de CLES_REGLABLES), seule l'administration le pose en base.
-import { and, asc, eq, gt, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import type { Db, Observation } from './db.ts';
 import { requeteParametre } from './db.ts';
 import { configurationEnTexte, modelesEffectifs } from './modeles.ts';
 import { decisions, observationsColis, passages } from './schema.ts';
 import { essaisOmbre, routesOmbre } from './schema-ombre.ts';
+import { simulations } from './schema-simulations.ts';
 import { PREFIXES_EXECUTEUR, decisionDeLExecuteur } from './tableau.ts';
 
 type Lecture = Pick<Db, 'select'>;
@@ -31,7 +32,16 @@ export async function tableOmbrePresente(db: Pick<Db, 'execute'>): Promise<boole
 const RE_EXECUTEUR = `^(${PREFIXES_EXECUTEUR.join('|')}):`;
 const premiereDuFil = sql`not exists (select 1 from ${decisions} as "anterieure" where "anterieure"."fil_id" = ${decisions.filId}
   and "anterieure"."id" < ${decisions.id} and "anterieure"."message_gmail" !~ ${RE_EXECUTEUR} and "anterieure"."version_routeur" not like ${'%-rejeu'})`;
-const sansLigneOmbre = sql`not exists (select 1 from ${routesOmbre} where ${routesOmbre.decisionId} = ${decisions.id})`;
+// Activité récente du fil : une décision du routeur (ni exécuteur, ni rejeu) de moins de `jours` jours, la première ou une suivante (la cliente a écrit
+// de nouveau, l'équipe a pu répondre une fois de plus : un rang de plus à simuler).
+const activiteRecente = (jours: number) => sql`exists (select 1 from ${decisions} as "r" where "r"."fil_id" = ${decisions.filId}
+  and "r"."message_gmail" !~ ${RE_EXECUTEUR} and "r"."version_routeur" not like ${'%-rejeu'} and "r"."decide_le" > now() - make_interval(days => ${jours}::int))`;
+// À simuler pour cette version de l'ombre : aucune simulation du fil à cette version, ou une décision `fil_humain` du fil postérieure à la dernière
+// (nouvelle demande, nouvelle réponse possible). Le pas relit alors le fil et ne calcule que les rangs manquants ; sans rang neuf, aucun appel d'IA.
+const asimuler = (version: string) => sql`(not exists (select 1 from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId} and "s"."version_ombre" = ${version})
+  or exists (select 1 from ${decisions} as "r" where "r"."fil_id" = ${decisions.filId} and "r"."motif" = 'fil_humain' and "r"."message_gmail" !~ ${RE_EXECUTEUR}
+    and "r"."version_routeur" not like ${'%-rejeu'} and "r"."decide_le" > (select max("s"."calcule_le") from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId} and "s"."version_ombre" = ${version})))`;
+const dejaSimule = sql`exists (select 1 from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId})`;
 
 // Au-delà, une cible sans issue n'est plus retentée (abandonnée, comptée par scripts/mesure-ombre.ts).
 export const ESSAIS_OMBRE_MAX = 3;
@@ -59,18 +69,19 @@ export async function deverrouillerOmbre(db: Pick<Db, 'execute'>): Promise<boole
   return (lignes as unknown as { ok: boolean }[])[0]?.ok === true;
 }
 
-// Cibles : décisions réelles exception/fil_humain de moins de `jours` jours, PREMIÈRE décision du routeur de leur fil, sans ligne d'ombre, tentées
-// moins de ESSAIS_OMBRE_MAX fois et pas depuis ESPACEMENT_ESSAIS_H heures ; les moins tentées d'abord (une cible sans issue cède sa place), puis
-// les plus anciennes, au plus `limite`.
-export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: number }) {
+// Cibles : fils dont la PREMIÈRE décision du routeur est exception/fil_humain (R11 a, l'équipe a pris la main), avec une décision récente, à simuler pour
+// `version` (asimuler), tentés moins de ESSAIS_OMBRE_MAX fois tant qu'aucune simulation n'existe (une cible sans issue cède sa place), et pas depuis
+// ESPACEMENT_ESSAIS_H heures ; les moins tentées d'abord, puis les plus anciennes, au plus `limite`. Un fil déjà simulé n'est plus limité en nombre
+// d'essais (un nouveau rang peut arriver des semaines après), seulement espacé.
+export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: number; version: string }) {
   return db.select({ decisionId: decisions.id, filId: decisions.filId, messageGmail: decisions.messageGmail, versionRouteur: decisions.versionRouteur })
     .from(decisions)
     .leftJoin(essaisOmbre, eq(essaisOmbre.decisionId, decisions.id))
     .where(and(
       eq(decisions.motif, 'fil_humain'), eq(decisions.route, 'exception'), not(decisionDeLExecuteur),
       not(like(decisions.versionRouteur, '%-rejeu')), not(like(decisions.versionRouteur, '%+fil:%')),
-      gt(decisions.decideLe, sql`now() - make_interval(days => ${o.jours}::int)`),
-      premiereDuFil, sansLigneOmbre, or(isNull(essaisOmbre.essais), lt(essaisOmbre.essais, ESSAIS_OMBRE_MAX)),
+      premiereDuFil, activiteRecente(o.jours), asimuler(o.version),
+      or(isNull(essaisOmbre.essais), lt(essaisOmbre.essais, ESSAIS_OMBRE_MAX), dejaSimule),
       or(isNull(essaisOmbre.derniereTentative), lt(essaisOmbre.derniereTentative, sql`now() - make_interval(hours => ${ESPACEMENT_ESSAIS_H}::int)`)),
     ))
     .orderBy(sql`coalesce(${essaisOmbre.essais}, 0)`, asc(decisions.decideLe), asc(decisions.id))

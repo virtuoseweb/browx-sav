@@ -1,0 +1,53 @@
+// Nature de l'écart entre ce que l'équipe a fait (selon le juge aveugle, core/juge-concordance.ts) et ce que le service aurait fait (une simulation ou
+// une décision réelle), calculée EN CODE : le juge ne voit jamais la route simulée. Module pur, lu par scripts/juge-concordance.ts seul (il importe
+// core/juge-concordance.ts, donc le SDK Anthropic : l'application ne le lit pas, elle lit l'écart déjà écrit dans `concordances`).
+//
+// `comparer` (core/juge-concordance.ts, gelé pour ce lot) ne sait pas lire un ticket ni T10 à T12 : il rend `non_comparable_route`. Ce module comble ce
+// trou sans modifier core/ : pour ces routes, l'écart se tire du processus du juge. « Ticket manquant » et « ticket en trop » sont des INFÉRENCES :
+// l'API Futurlog ne lit pas les tickets, le juge lit le texte de l'équipe, et un ticket est supposé ouvert quand le processus est `enquete_transporteur`
+// (jamais vu dans Futurlog). À confirmer par Brow.X.
+import { FLUX_DU_PROCESSUS } from '../core/juge-concordance.ts';
+import type { ProcessusEquipe, Verdict } from '../core/juge-concordance.ts';
+import type { Ecart } from './schema-simulations.ts';
+
+export interface ActionSimulee {
+  route: string;
+  codeMessage: string | null;
+  actions: readonly string[]; // gestes du routeur : tickets F1 à F5, rattachement, fiche de validation
+}
+export interface ProcessusLu {
+  processus: ProcessusEquipe;
+  intentionTraitee: string;
+}
+
+const TICKETS = new Set(['F1', 'F2', 'F3']);
+export const ticketPrevu = (a: ActionSimulee): boolean => a.actions.some((x) => TICKETS.has(x));
+// Le service aurait ouvert ou relancé un ticket Futurlog.
+const ticketOuRelance = (a: ActionSimulee): boolean => a.actions.some((x) => /^F[1-5]$/.test(x));
+
+// Messages d'information de suivi (T10 commande en préparation, T11 colis en acheminement, T12 colis au point relais) : l'équipe qui donne le suivi
+// fait la même chose ; l'équipe qui ouvre une enquête auprès du transporteur fait plus.
+const INFORMATION_DE_SUIVI = new Set(['T10', 'T11', 'T12']);
+
+export function ecartDe(sim: ActionSimulee, verdict: Verdict, juge: ProcessusLu | null): Ecart {
+  if (verdict === 'non_comparable_sans_classifieur' || verdict === 'non_comparable_intention' || verdict === 'non_comparable_juge' || juge === null) return 'non_comparable';
+  const equipeEnquete = juge.processus === 'enquete_transporteur';
+  if (sim.route === 'aucune_action') return 'rien_mais_equipe_a_repondu';
+  if (sim.route === 'exception') {
+    if (verdict === 'intention_differente') return 'autre_reponse';
+    // Le service la laissait à l'équipe ; l'équipe a exécuté un processus d'un flux existant (automatisation manquée ou garde à revoir).
+    return FLUX_DU_PROCESSUS[juge.processus] === juge.intentionTraitee ? 'laisse_mais_automatisable' : 'concordant';
+  }
+  if (verdict === 'meme_processus') return 'concordant';
+  if (verdict === 'processus_different') {
+    // Un modèle de T1 à T9 aurait été envoyé et l'équipe a fait autre chose. Une enquête de l'équipe là où le service n'ouvrait aucun ticket : ticket manquant.
+    return equipeEnquete && !ticketOuRelance(sim) ? 'ticket_manquant' : 'autre_reponse';
+  }
+  // non_comparable_route : un ticket sans modèle (colis immobile, F1) ou T10 à T12.
+  if (sim.codeMessage !== null && INFORMATION_DE_SUIVI.has(sim.codeMessage)) {
+    if (juge.processus === 'suivi_info') return 'concordant';
+    return equipeEnquete ? 'ticket_manquant' : 'autre_reponse';
+  }
+  if (ticketPrevu(sim)) return equipeEnquete ? 'concordant' : 'ticket_en_trop';
+  return 'autre_reponse';
+}

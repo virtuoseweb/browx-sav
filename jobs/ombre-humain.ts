@@ -1,5 +1,7 @@
-// Route d'ombre « première lecture » (docs/architecture.md, « Route d'ombre fil_humain ») : pour chaque fil dont la PREMIÈRE décision réelle est
-// exception/fil_humain (R11 a), la route que le routeur aurait prise si le fil s'arrêtait avant la réponse de l'équipe, écrite dans routes_ombre.
+// Route d'ombre « première lecture » (docs/architecture.md, « Route d'ombre fil_humain ») et simulations (« Simulations, avis et concordance ») : pour
+// chaque fil dont la PREMIÈRE décision réelle est exception/fil_humain (R11 a), ce que le routeur aurait fait juste avant CHAQUE réponse de l'équipe
+// (jobs/ombre-rangs.ts : rang 1 = fil coupé avant la première réponse, rang k = fil sans les messages de l'équipe), écrit dans `simulations` ; le rang 1
+// est aussi écrit dans routes_ombre, comme avant (mesure de la première lecture, 6 lignes déjà en production).
 // executerPassage en bibliothèque, en rejeu (couperAvantReponse, ni état du fil, ni R4, ni R11 f, ni envois lus), SANS apresDecision, enquêtes,
 // envois manuels ni fil : le Stockage n'offre qu'observer (lecture seule) et enregistrer (routes_ombre) ; toute autre méthode lève. Un appel par
 // cible (lot de 1) : doublons et citations croisées ne dépendent jamais de la composition du lot ; Futurlog n'est lu qu'une fois par exécution.
@@ -19,15 +21,23 @@ import {
 import type { LigneOmbre } from '../store/ombre-humain.ts';
 import { ecrireIntentionOmbre } from '../store/sous-categories.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
-import { couperAvantReponse } from './entree.ts';
+import { borne200, codesBornes, ecrireSimulation, rangsSimules } from '../store/simulations.ts';
+import type { LigneSimulation } from '../store/simulations.ts';
+import type { FilGmail } from '../connectors/gmail.ts';
 import type { PaireObservation } from './entree.ts';
+import { rangsDuFil } from './ombre-rangs.ts';
+import type { RangFil } from './ombre-rangs.ts';
 import { creneauParis, executerPassage, lireConfig, sourcesReelles, versionDuRouteur } from './passage.ts';
 import type { Sources, Stockage } from './passage.ts';
 
 export const OMBRE_MAX = 6; // fils par exécution : au plus ≈ 12 appels de classifieur
 export const OMBRE_JOURS = OMBRE_JOURS_CHAINE; // fenêtre de la chaîne : un échec passager est retenté (au plus ESSAIS_OMBRE_MAX fois) tant que la décision y reste
 export const RATTRAPAGE_MAX_JOURS = 30;
-export const RATTRAPAGE_MAX_FILS = 50; // ≤ 100 appels de classifieur
+export const RATTRAPAGE_MAX_FILS = 50;
+// Simulations (une par réponse de l'équipe, jusqu'à RANG_MAX par fil) par exécution : au plus ≈ 2 appels de classifieur chacune. Le plafond compte les
+// simulations, pas les fils : un fil à huit réponses ne mange pas tout le budget. Les rangs non atteints sont repris à la prochaine exécution.
+export const OMBRE_MAX_SIMULATIONS = 12; // chaîne : ≈ 24 appels
+export const RATTRAPAGE_MAX_SIMULATIONS = 100; // rattrapage : ≈ 200 appels, --max-simulations (par défaut deux par fil demandé)
 export const MARQUEUR_OMBRE = { rejeu: 1, jours: 1, ombre_humain: 1 } as const;
 const ETATS_UNIQUES = new Set(['commandes_futurlog', 'etats_futurlog_en_echec']);
 
@@ -43,7 +53,8 @@ export interface ReponseEquipe {
 }
 export interface OptionsOmbre {
   jours: number;
-  max: number;
+  max: number; // fils par exécution
+  maxSimulations: number; // simulations (rangs) par exécution
   source: SourceOmbre;
 }
 
@@ -62,10 +73,15 @@ export function lireOptionsOmbre(argv: string[], env: Record<string, string | un
   const rattrapage = valeur(argv, '--rattrapage');
   if (rattrapage === undefined) {
     const depuis = valeur(argv, '--depuis-jours');
-    return { jours: depuis === undefined ? OMBRE_JOURS : entier(depuis, 1, OMBRE_JOURS, '--depuis-jours'), max: OMBRE_MAX, source: 'chaine' };
+    return { jours: depuis === undefined ? OMBRE_JOURS : entier(depuis, 1, OMBRE_JOURS, '--depuis-jours'), max: OMBRE_MAX, maxSimulations: OMBRE_MAX_SIMULATIONS, source: 'chaine' };
   }
   if (env.GITHUB_EVENT_NAME === 'schedule' || env.GITHUB_ACTIONS === 'true') throw new Error('ombre : rattrapage refusé hors lancement manuel local');
-  return { jours: entier(rattrapage, 1, RATTRAPAGE_MAX_JOURS, '--rattrapage'), max: entier(valeur(argv, '--max'), 1, RATTRAPAGE_MAX_FILS, '--max'), source: 'rattrapage' };
+  const max = entier(valeur(argv, '--max'), 1, RATTRAPAGE_MAX_FILS, '--max');
+  const simulations = valeur(argv, '--max-simulations');
+  return {
+    jours: entier(rattrapage, 1, RATTRAPAGE_MAX_JOURS, '--rattrapage'), max, source: 'rattrapage',
+    maxSimulations: simulations === undefined ? Math.min(2 * max, RATTRAPAGE_MAX_SIMULATIONS) : entier(simulations, 1, RATTRAPAGE_MAX_SIMULATIONS, '--max-simulations'),
+  };
 }
 
 // --- Sources et stockage de l'ombre ---
@@ -76,38 +92,39 @@ export function lectureFuturlogUnique(base: Sources): Sources {
   return { ...base, lireExpeditions: (depuis) => (lu ??= base.lireExpeditions(depuis)) };
 }
 
-// Les seules cibles, sans liste Gmail ; à chaque lecture, le premier message de l'équipe après la demande (identifiant et date, jamais le texte).
-export function sourcesOmbre(base: Sources, cibles: readonly CibleOmbre[], boite: string, reponses: Map<string, ReponseEquipe>): Sources {
+// Les seules cibles, sans liste Gmail ; le fil lu est celui du rang simulé (jobs/ombre-rangs.ts) et la réponse de l'équipe de ce rang (identifiant et
+// date, jamais le texte) est notée à chaque lecture. Le fil entier est lu une seule fois par cible (`lu`), avant les rangs.
+export function sourcesOmbre(base: Sources, cibles: readonly CibleOmbre[], reponses: Map<string, ReponseEquipe>, rang: RangFil): Sources {
   return {
     ...base,
     listerFils: async () => cibles.map((c) => ({ id: c.filId, historyId: null })),
     async lireFil(id) {
-      const lu = await base.lireFil(id);
-      const coupe = couperAvantReponse(lu, boite);
-      const m = coupe.messages.length < lu.messages.length ? lu.messages[coupe.messages.length] : undefined;
-      reponses.set(id, m === undefined ? { id: null, le: null } : { id: m.id.length <= 100 ? m.id : null, le: new Date(m.date) });
-      return lu;
+      reponses.set(id, { id: rang.reponseId, le: rang.reponseLe });
+      return rang.fil;
     },
   };
 }
 
 export interface EcrivainOmbre {
   lireObservations(commandes: string[]): Promise<Observation[]>;
-  ecrire(ligne: LigneOmbre): Promise<boolean>;
+  ecrire(ligne: LigneOmbre): Promise<boolean>; // routes_ombre, rang 1 seulement
+  ecrireSimulation(ligne: LigneSimulation): Promise<boolean>;
 }
 export interface ContexteOmbre {
   cibles: readonly CibleOmbre[];
   versionOmbre: string;
   source: SourceOmbre;
   reponses: ReadonlyMap<string, ReponseEquipe>;
-  ecrites: { n: number };
+  rang: RangFil;
+  ecrites: { n: number; simulations: number };
 }
 
 const interdit = (nom: string) => async (): Promise<never> => {
   throw new Error(`ombre : ${nom} interdit`);
 };
 
-// observer : lecture et fusion seulement, rien n'est écrit dans observations_colis. enregistrer : une ligne routes_ombre, jamais `decisions`.
+// observer : lecture et fusion seulement, rien n'est écrit dans observations_colis. enregistrer : une ligne `simulations` (et, au rang 1, routes_ombre),
+// jamais `decisions`.
 export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
   const parFil = new Map(c.cibles.map((x) => [x.filId, x]));
   return {
@@ -127,15 +144,30 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       const cible = parFil.get(d.filId);
       if (cible === undefined) throw new Error('ombre : fil hors des cibles');
       const reponse = c.reponses.get(d.filId) ?? { id: null, le: null };
-      const neuve = await e.ecrire({
-        decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, memeMessage: d.messageGmail === cible.messageGmail,
-        versionDecision: cible.versionRouteur, versionOmbre: c.versionOmbre, passageId: d.passageId, route: d.sortie.route,
-        routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: d.sortie.codeMessage, motif: d.sortie.motif, regle: d.sortie.regle,
-        flux: fluxDeDecision(d.sortie), intentionA: d.A?.intention ?? null, intentionB: d.B?.intention ?? null,
-        tokensEntree: d.tokens?.entree ?? null, tokensSortie: d.tokens?.sortie ?? null, sansClassifieur: d.tokens === null,
-        reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, source: c.source,
+      const diag = d.sortie.diagnostic;
+      const message = c.rang.fil.messages.find((m) => m.id === d.messageGmail);
+      const simulee = await e.ecrireSimulation({
+        decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, messageGmail: d.messageGmail, messageLe: message === undefined ? null : new Date(message.date),
+        reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
+        passageId: d.passageId, route: d.sortie.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: d.sortie.codeMessage, actions: d.sortie.actions,
+        urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: borne200(d.sortie.regle), flux: fluxDeDecision(d.sortie), intentionA: d.A?.intention ?? null,
+        intentionB: d.B?.intention ?? null, numeroRetenu: diag.numeroRetenu, prenomPresent: d.sortie.prenom !== null, variante: d.sortie.variante,
+        etape: borne200(diag.etape), signaux: codesBornes(diag.signaux), familles: codesBornes(diag.familles), identiteConfirmee: diag.identiteConfirmee,
+        sansClassifieur: d.tokens === null, source: c.source,
       });
-      if (neuve) c.ecrites.n += 1;
+      if (simulee) c.ecrites.simulations += 1;
+      // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant.
+      if (c.rang.rang === 1) {
+        const neuve = await e.ecrire({
+          decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, memeMessage: d.messageGmail === cible.messageGmail,
+          versionDecision: cible.versionRouteur, versionOmbre: c.versionOmbre, passageId: d.passageId, route: d.sortie.route,
+          routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: d.sortie.codeMessage, motif: d.sortie.motif, regle: d.sortie.regle,
+          flux: fluxDeDecision(d.sortie), intentionA: d.A?.intention ?? null, intentionB: d.B?.intention ?? null,
+          tokensEntree: d.tokens?.entree ?? null, tokensSortie: d.tokens?.sortie ?? null, sansClassifieur: d.tokens === null,
+          reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, source: c.source,
+        });
+        if (neuve) c.ecrites.n += 1;
+      }
       return cible.decisionId;
     },
   };
@@ -148,7 +180,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   arretActif(): Promise<boolean>;
   tablePresente(): Promise<boolean>;
   ombreOuverte(): Promise<boolean>;
-  cibles(o: { jours: number; limite: number }): Promise<CibleOmbre[]>;
+  cibles(o: { jours: number; limite: number; version: string }): Promise<CibleOmbre[]>;
+  rangsSimules(filId: string, version: string): Promise<Set<number>>;
   version(): Promise<string>;
   noterEssais(decisionIds: number[]): Promise<void>;
   verrouillerOmbre(): Promise<boolean>;
@@ -185,9 +218,9 @@ export async function executerOmbre(d: DepsOmbre, o: OptionsOmbre): Promise<Issu
 }
 
 async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (issue: IssueOmbre['issue'], journal: string) => IssueOmbre): Promise<IssueOmbre> {
-  const cibles = (await d.cibles({ jours: o.jours, limite: o.max })).slice(0, o.max);
-  if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   const versionOmbre = await d.version();
+  const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre })).slice(0, o.max);
+  if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Verrou le temps d'ouvrir la ligne (demarrerPassage passe en échec les passages `en_cours` : sûr seulement sous le verrou), puis rendu.
   if (!(await d.verrouiller())) return sortie('verrou_tenu', 'un passage tient le verrou, rien (retenté au prochain lancement)');
   let passageId: number;
@@ -197,27 +230,51 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
     await d.deverrouiller().catch(() => false);
   }
   const reponses = new Map<string, ReponseEquipe>();
-  const ecrites = { n: 0 };
+  const ecrites = { n: 0, simulations: 0 };
   const comptes: Record<string, number> = {};
+  const decomptes = { fils_lus: 0, rangs_neufs: 0, rangs_hors_rang: 0, fils_illisibles: 0 };
+  const bilanDe = (statut: BilanPassage['statut'], erreur?: unknown): BilanPassage => ({
+    statut, comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n, simulations: ecrites.simulations, ...decomptes },
+    ...(erreur === undefined ? {} : { erreur }),
+  });
   let bilan: BilanPassage;
   try {
     const maintenant = d.maintenant();
     const base = lectureFuturlogUnique(await d.sources());
-    const stockage = stockageOmbre(d, { cibles, versionOmbre, source: o.source, reponses, ecrites });
     let reussi = true;
+    let restantes = o.maxSimulations;
     for (const cible of cibles) {
+      if (restantes <= 0) break; // budget de simulations épuisé : les fils suivants gardent leurs tentatives, repris à la prochaine exécution
+      // Une seule lecture du fil par cible : tous ses rangs sont tirés de ce fil (Gmail n'est jamais relu par rang).
+      let lu: FilGmail | null = null;
       await d.noterEssais([cible.decisionId]); // juste avant son calcul : un plantage la compte, une cible jamais atteinte ne compte rien
-      const r = await executerPassage(sourcesOmbre(base, [cible], d.boite, reponses), stockage, {
-        boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
-        modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal,
-      });
-      reussi &&= r.reussi;
-      // Comptes cumulés, sauf les valeurs d'état de la lecture Futurlog unique (même lecture à chaque appel) : gardées une fois.
-      for (const [cle, n] of Object.entries(r.comptes)) comptes[cle] = ETATS_UNIQUES.has(cle) ? Math.max(comptes[cle] ?? 0, n) : (comptes[cle] ?? 0) + n;
+      try {
+        lu = await base.lireFil(cible.filId);
+      } catch {
+        lu = null; // aucune cause gardée : elle pourrait citer le fil
+      }
+      if (lu === null) { decomptes.fils_illisibles += 1; reussi = false; continue; }
+      decomptes.fils_lus += 1;
+      const { rangs, horsRang } = rangsDuFil(lu, d.boite);
+      decomptes.rangs_hors_rang += horsRang;
+      const faits = await d.rangsSimules(cible.filId, versionOmbre);
+      const neufs = rangs.filter((r) => !faits.has(r.rang)).slice(0, restantes);
+      for (const rang of neufs) {
+        restantes -= 1;
+        decomptes.rangs_neufs += 1;
+        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, ecrites });
+        const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
+          boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
+          modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal,
+        });
+        reussi &&= r.reussi;
+        // Comptes cumulés, sauf les valeurs d'état de la lecture Futurlog unique (même lecture à chaque appel) : gardées une fois.
+        for (const [cle, n] of Object.entries(r.comptes)) comptes[cle] = ETATS_UNIQUES.has(cle) ? Math.max(comptes[cle] ?? 0, n) : (comptes[cle] ?? 0) + n;
+      }
     }
-    bilan = { statut: reussi ? 'reussi' : 'echec', comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n } };
+    bilan = bilanDe(reussi ? 'reussi' : 'echec');
   } catch (e) {
-    bilan = { statut: 'echec', comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n }, erreur: e };
+    bilan = bilanDe('echec', e);
     d.journal(`ombre fil_humain : passage ${passageId} en échec (${erreurCourte(e)})`);
   }
   try {
@@ -226,7 +283,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
     // Un passage réel démarré entre-temps a pu clore la ligne en `interrompu` : les lignes d'ombre restent valides.
     d.journal(`ombre fil_humain : clôture du passage ${passageId} impossible (${erreurCourte(e)})`);
   }
-  d.journal(`ombre fil_humain : passage ${passageId}, ${cibles.length} cible(s), ${ecrites.n} ligne(s) : ${cibles.map((c) => hacherId(c.filId)).join(' ')}`);
+  d.journal(`ombre fil_humain : passage ${passageId}, ${cibles.length} cible(s), ${ecrites.simulations} simulation(s), ${ecrites.n} ligne(s) première lecture : ${cibles.map((c) => hacherId(c.filId)).join(' ')}`);
   return { issue: bilan.statut === 'reussi' ? 'fait' : 'echec', passageId, comptes: bilan.comptes ?? {} };
 }
 
@@ -239,6 +296,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     tablePresente: () => tableOmbrePresente(db),
     ombreOuverte: () => lireInterrupteurOmbre(db),
     cibles: (o) => requeteCiblesOmbre(db, o),
+    rangsSimules: (filId, version) => rangsSimules(db, filId, version),
     version: async () => versionDuRouteur(undefined, await empreinteOmbre(db)),
     noterEssais: (ids) => noterEssais(db, ids),
     verrouillerOmbre: () => verrouillerOmbre(db),
@@ -249,6 +307,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     clore: (id, bilan) => clorePassage(db, id, bilan),
     sources,
     lireObservations: (commandes) => lireObservations(db, commandes),
+    ecrireSimulation: (ligne) => ecrireSimulation(db, ligne),
     ecrire: async (ligne) => {
       const neuve = await ecrireOmbre(db, ligne);
       // Sous-catégorie de « Autre » (migration 0024) : l'application ne lit jamais routes_ombre, l'intention de la route d'ombre lui est recopiée en

@@ -322,13 +322,13 @@ l'écrit dans `routes_ombre` (`store/schema-ombre.ts`, hors de la version du rou
   versions antérieures sont listées en historique) : actions simulées vers un modèle, dont lues plus de 24 h après la décision, reste à
   observer (100, 300 pour `flux_1_A2`), débit sur 10 jours ou depuis le premier calcul de la version courante, durée restante. Tous les flux attendus sont listés, même à 0. Cibles
   abandonnées ; motifs de l'ombre ; feuille de revue avec version et délai de lecture compté depuis la réponse de l'équipe (ou la décision,
-  si plus ancienne) (verdict de Brow.X, non persisté). Coût exact des classifieurs sur les passages d'ombre : chaque passage compte depuis
+  si plus ancienne) (le verdict de Brow.X est écrit par l'avis sur la carte d'une simulation, voir « Simulations, avis et concordance » ; la feuille de revue de cette mesure reste sans verdict). Coût exact des classifieurs sur les passages d'ombre : chaque passage compte depuis
   le 2026-11-13 les jetons de A (Haiku 5.5) et de B (Sonnet 5.5) par nature (`jetons_A_entree`, `_cache_ecriture`, `_cache_lecture`,
   `_sortie`, échecs compris), valorisés par `coutDesComptes` (eval/classify-run.ts, tarifs officiels) ; les passages d'avant ne
   portent que le total A+B (`tokens_entree`, `tokens_sortie`).
 
 - Juge de concordance (`core/juge-concordance.ts`, `scripts/juge-concordance.ts`) : `node --env-file=.env scripts/juge-concordance.ts --sortie data/juge.md [--max 60]`
-  (`--max` plafonne les requêtes envoyées à Claude, réessais compris, au plus 100 ; lecture seule de la base et de Gmail, aucune écriture ni migration). Pour chaque ligne d'ombre dont l'équipe a répondu, un
+  (`--max` plafonne les requêtes envoyées à Claude, réessais compris, au plus 100 ; lecture seule de la base et de Gmail ; blanc par défaut : sans `--ecrire`, aucune écriture en base, voir « Simulations, avis et concordance »). Pour chaque ligne d'ombre dont l'équipe a répondu, un
   appel Sonnet 5.5 lit la vraie réponse de l'équipe et dit quel processus elle a exécuté (liste fermée) et quel besoin elle a traité ; la comparaison
   avec la route de l'ombre se fait en code (`comparer`). Le juge est aveugle : ni la route, ni le motif, ni le code de modèle, ni A et B, ni le flux
   n'entrent dans son prompt (test sur les paramètres envoyés). Exclus : fils déjà humains avant la demande (motif `fil_humain`) et lignes sans réponse
@@ -340,6 +340,47 @@ l'écrit dans `routes_ombre` (`store/schema-ombre.ts`, hors de la version du rou
 Ne mesure pas : la divergence grave (jugement humain de Brow.X), l'état avant la réponse de l'équipe (Gmail, Futurlog et Shopify lus au
 moment du calcul : quelques minutes après le passage pour la chaîne, plus tard pour une retentative, l'arriéré ou le rattrapage), R4 et
 R11 f, l'envoi, la variance de A et B (un seul tirage).
+
+### Simulations, avis et concordance (migration 0030, 2026-11-15)
+
+Décision de Simon : le mode ombre est une simulation, et chaque simulation doit être visible pour être corrigée, comparée à ce que l'équipe a
+réellement fait, puis itérée. Rien n'est envoyé, aucun brouillon, aucun ticket, aucune écriture externe : tout reste dans trois tables
+(`store/schema-simulations.ts`), hors de la version du routeur.
+
+- **Une simulation avant chaque réponse de l'équipe** (rang k, 1 à `RANG_MAX` = 8 ; les réponses au-delà sont comptées, jamais simulées).
+  `jobs/ombre-rangs.ts` (`rangsDuFil`, pur) coupe le fil : rang 1, exactement `couperAvantReponse` ; rang k > 1, tous les messages de la cliente
+  jusqu'à cette réponse, SANS les messages de l'équipe (le routeur ne simule pas un fil déjà repris : tout message de l'équipe pose HUMAIN). Une réponse ne
+  fait un rang que si la cliente a écrit depuis la précédente. Chaque ligne garde le rang et `contexte_equipe_retire` ; la carte et le rapport disent
+  « simulé sans vos réponses précédentes » dès k > 1. `jobs/entree.ts` et `core/` ne sont pas modifiés.
+- **`simulations`** : une ligne par (conversation, rang, version de l'ombre), premier calcul gagnant, jamais réécrite (une version corrigée écrit ses
+  propres lignes, ce qui permet de comparer les versions sur les mêmes conversations). Des faits structurés, en codes : route idéale et route d'aujourd'hui
+  (`exception` si le sujet est bloqué), code de modèle, actions, motif, règles, étape d'arrêt, lectures A et B, n° de commande retenu, présence du prénom,
+  signaux, familles, identité, version du routeur. Jamais un texte de cliente ni un nom (`codesBornes` borne chaque code). Le rang 1 double la première lecture
+  (`routes_ombre`) par construction ; l'application ne lit jamais `routes_ombre`.
+- **`avis_simulations`** : « C'est juste » ou « À corriger » (attendu dans une liste fermée : T1 à T12, F1 à F5, `laisser`, `rien`, une note de 280 caractères au plus, refusée si elle contient `@`, `http:`, `https:`, `www.` ou cinq chiffres de suite : même motif en code et en contrainte de base),
+  un avis par personne et par cible, modifiable. La cible est EXCLUSIVEMENT une simulation ou une décision réelle (`decision_id` XOR `simulation_id`, contraintes
+  en base) : ce choix remplace un champ `genre`. Une contrainte refuse un « À corriger » sans attendu.
+- **`concordances`** : ce que l'équipe a réellement fait selon le juge (`scripts/juge-concordance.ts --ecrire`), avec l'écart calculé EN CODE
+  (`store/ecarts.ts`) : concordant, autre réponse, ticket manquant, ticket en trop, laissée mais automatisable, rien mais l'équipe a répondu, non comparable.
+  « Ticket manquant » et « en trop » sont des déductions : l'API Futurlog ne lit pas les tickets. Une ligne par cible et par version du juge, remplacée à chaque nouveau jugement de cette version (supprimer puis insérer dans une transaction).
+- **Écriture** : seul le pas d'ombre (`jobs/ombre-humain.ts`) écrit les simulations ; au plus `OMBRE_MAX_SIMULATIONS` = 12 par exécution (`RATTRAPAGE_MAX_SIMULATIONS` = 100 au rattrapage),
+  les rangs non atteints sont repris à l'exécution suivante, sans nouvel appel pour un rang déjà simulé. Rattrapage de plusieurs réponses, jamais lancé sans accord de Simon :
+  `node --env-file=.env jobs/ombre-humain.ts --rattrapage <jours ≤ 30> --max <fils ≤ 50> [--max-simulations <n ≤ 100>]`.
+- **Carte « Le service aurait… »** sur la page d'une demande (`components/carte-service.tsx`, `lib/simulation-carte.ts`) : une par réponse de l'équipe, sous la conversation et avant
+  « Répondre » (un seul point d'insertion dans `vue-equipe.tsx`). L'action complète est énoncée : réponse rendue avec le modèle actif, réclamation rendue (sujet et description), relance
+  vers J+4 jours ouvrés après le message (délai proposé), ou « il vous l'aurait laissée » avec la raison et l'étape d'arrêt. Quand le sujet est bloqué aujourd'hui, la carte dit « laissée »
+  puis ce qu'il aurait préparé une fois ouvert. Les variables que la base ne garde pas (prénom, lien de suivi, transporteur, état Shopify et Futurlog) restent visibles comme « lu à l'envoi » : jamais
+  inventées. Pour une décision réelle du routeur, la carte dit ce qui est vraiment parti ; la décision `fil_humain` d'une conversation qui a des simulations est remplacée par elles.
+- **Avis** : Server Action `donnerAvis` (`dossiers/[id]/commandes-avis.ts`) : session et rôle relus côté serveur, la carte doit appartenir à la demande affichée, l'auteur est la session
+  (jamais le formulaire). Un avis n'est lu ni par le routeur, ni par un envoi, ni par le disjoncteur (garde `jobs/ombre-isolement.test.ts`).
+- **Mise en service** (Espace Simon, `/mise-en-service`, export `/mise-en-service/export`) : par flux et type de réponse, pour la version courante seulement (`store/mesure-simulations.ts`) : décisions vues,
+  jugées, part juste, liste « À corriger » avec liens, reste à voir, seuils de 100 par flux et 300 pour une écriture externe, borne 3/n (à 0 erreur sur n cartes, taux d'erreur sous 3/n). En plus :
+  concordance et exactitude, écarts fréquents (10 au plus), évolution par version, export Markdown en codes.
+- **Juge** : `node --env-file=.env scripts/juge-concordance.ts --sortie data/juge.md [--max 60] [--ecrire]`. Il juge les simulations, puis les décisions réelles laissées à l'équipe (`exception`, hors `fil_humain` dont les simulations prennent la place, hors exécuteur et rejeu).
+  Blanc par défaut : sans `--ecrire`, aucune écriture et toutes les lignes sont rejugées ; avec `--ecrire`, une concordance par ligne, les lignes déjà jugées par cette version du juge sont sautées,
+  et un refus de la base fait sortir en 1. Pour un rang k > 1, le juge lit la demande que le routeur a vue.
+- **Limites** : rang k > 1 simulé sans les réponses précédentes de l'équipe ; faits Shopify et Futurlog non relus dans la carte ; la réponse de l'équipe est liée à la simulation (rang) ; pour une décision réelle laissée à l'équipe, le juge prend la première réponse de l'équipe après le message décidé ;
+  le juge ne mesure pas sa propre justesse ; un écart de concordance n'est pas un critère de mise en service, les avis le sont.
 
 ### CLI `jobs/ticket-essai.ts`
 

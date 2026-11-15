@@ -7,7 +7,10 @@
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import 'server-only';
+import { auth } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
+import { CartesService } from '../../../../components/carte-service.tsx';
+import { carteVue } from '../../../../lib/simulation-carte.ts';
 import { exceptionsATraiter } from '../../../../lib/conversation.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
 import { faitsDeLaDemande, marquesDesDecisions } from '../../../../lib/demandes-base.ts';
@@ -17,6 +20,9 @@ import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDE } from '../../../../lib/vocabulaire-equipe.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
+import { CODES_MODELE } from '../../../../../core/modeles.ts';
+import { contenuActif } from '../../../../../store/modeles.ts';
+import { lireCartes } from '../../../../../store/revue-simulations.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
@@ -143,6 +149,14 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // Détail de « Autre » : la ligne de la dernière décision du routeur du dossier qui en porte une, sinon le motif de la dernière (même lecture que la liste :
 // lireSousCategoriesDeDossiers). Lecture en échec : le sujet seul.
   const sousCategorie = (await lireSousCategoriesDeDossiers(db, [d.id]).catch(() => new Map<number, SousCategorieLue>())).get(d.id) ?? null;
+  // Cartes « Le service aurait… » : lecture de la base seule, jamais de Gmail ; en échec, la page se lit sans elles. Chaque modèle utilisé est relu
+  // (version active de la base, sinon fichier) : un modèle illisible dit qu'il l'est, jamais un texte supposé.
+  const adresse = (await auth())?.user?.email?.trim().toLowerCase() ?? '';
+  const lues = await lireCartes(db, fils).catch(() => []);
+  const codesUtiles = [...new Set(lues.flatMap((c) => [...(c.codeMessage === null ? [] : [c.codeMessage]), ...c.actions.filter((a) => /^F[1-5]$/.test(a))]))].filter((k) => (CODES_MODELE as readonly string[]).includes(k));
+  const modeles: Record<string, string | null> = Object.fromEntries(await Promise.all(codesUtiles.map(async (k) => [k, await contenuActif(db, k as (typeof CODES_MODELE)[number]).catch(() => null)] as const)));
+  const cartes = lues.map((c) => carteVue(c, modeles, adresse));
+  const avisRetour = { issue: typeof recherche.avis === 'string' ? recherche.avis : null, refus: typeof recherche.avis_refus === 'string' ? recherche.avis_refus : null };
   const x: DonneesDemande = {
     d, fils: filsReponse, chronologie, groupe: faits.groupe, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,
@@ -161,6 +175,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         autres={autres.length === 0 ? null : <AutresDemandes demandes={autres} maintenant={maintenant} />}
+        service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour} />}
       />
       {role === 'admin' && (
         <DetailsTechniques
