@@ -38,7 +38,7 @@ import { inArray, sql as sqlBrut } from 'drizzle-orm';
 import { classifieurA, classifieurB } from '../core/classifieurs.ts';
 import type { EntreeA, EntreeB, ResultatClassifieur, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
-import { REGLE_DOUBLON_PLANIFIE, router, sousRaisons } from '../core/route.ts';
+import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, router, sousRaisons } from '../core/route.ts';
 import { memeJourParis, partiesParis } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
@@ -46,7 +46,7 @@ import { ErreurGmail, accessToken, getThread, listThreads } from '../connectors/
 import type { FilGmail, FilListe } from '../connectors/gmail.ts';
 import { ErreurAuthFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
-import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, commandeParNom, commandesDuClient, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
+import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, clientParNomExact, clientsDesCommandes, commandeParNom, commandesDuClient, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
 import type { CommandeShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import type { ClientEnquete, MessageClient, OptionsEnquete, OutilsEnquete } from '../core/enquete.ts';
@@ -66,6 +66,8 @@ import {
 import type { BilanPassage, Db, DecisionEntree, EnvoiLu, EnvoisDuFil, EtatDuFil, Observation, TicketF1, VueColis } from '../store/db.ts';
 import { enregistrerEtRattacher } from '../store/dossiers.ts';
 import type { ContexteRattachement } from '../store/dossiers.ts';
+import { NOMS_MAX_PAR_PASSAGE, identifierClient } from './identite.ts';
+import type { IdentiteClient, SourcesIdentite } from './identite.ts';
 import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
@@ -272,7 +274,7 @@ export function versionDuRouteur(racine: URL = new URL('../', import.meta.url), 
 
 // --- Dépendances (injectées pour les tests) ---
 
-export interface Sources {
+export interface Sources extends SourcesIdentite {
   listerFils(requete: string): Promise<FilListe[]>; // id et historyId de chaque fil listé
   lireFil(id: string): Promise<FilGmail>;
   lireExpeditions(depuis: Date): Promise<ExpeditionFuturlog[]>;
@@ -596,6 +598,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
 
   let arrete = false; // après un arrêt, les autres fils en cours ne lancent plus aucune lecture
   const auteurs = new Map<string, ReturnType<typeof auteurDuDernierMessage>>(); // lot E1 : par fil lu
+  const identites = new Map<string, IdentiteClient>(); // identité de la cliente, par fil (absent : rien de sûr)
+  const budgetNoms = { restant: NOMS_MAX_PAR_PASSAGE };
   const clientsConnus = new Map<string, boolean | null>(); // lot L16 : par fil, lu par decider (absent : décision sans lecture, null)
   async function preparer(id: string, rang: number): Promise<Prepare> {
     if (arrete) return { type: 'ignore', compte: 'non_lu_apres_arret' };
@@ -662,6 +666,11 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       let lectures = await lire(f, connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites, null);
       // Lot L16 : client connu (commandes du demandeur trouvées), nouveau (aucune), ou null (Shopify indisponible, demandeur illisible).
       clientsConnus.set(f.filId, lectures.autresLues ? lectures.historique.length > 0 : null);
+      // Identité de la cliente (client Shopify, commandes retrouvées) : écrite avec la décision, jamais lue par le routeur ni par les étapes suivantes.
+      if (rejeu === null) {
+        const identite = await identifierClient(sources, f, lectures.historique, lectures.autresLues, lectures.cites, estArret, budgetNoms);
+        if (identite !== null) identites.set(f.filId, identite);
+      }
       // Un envoi à l'issue inconnue décide à l'étape 2, sans classifieur (C16).
       // C14 non alimenté ici (plafondParPassage null, voulu) : le rang du fil compte les fils écartés, déjà décidés ou en exception, et
       // un T1 reporté au-delà du plafond deviendrait une exception sans brouillon. Le plafond (store/db.ts, lirePlafondEnvois) vit dans
@@ -768,6 +777,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       {
         maintenant, eluFilId: elus.get(id) ?? filDeLaLignePlanifiee(sortie, entree), etatDossier: entree?.fil.etat ?? etatLu,
         historyId: f === null || rejeu !== null ? null : lusHistoryIds.get(id) ?? null, clientConnu: clientsConnus.get(id) ?? null,
+        identite: identites.get(id) ?? null,
+        categorieFormulaire: f !== null && f.canal === 'formulaire' ? categorieCanonique(f.categorie) : null,
       },
     );
     compter('decisions');
@@ -1192,6 +1203,8 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     lireExpeditions: (depuis) => lireExpeditions(futurlog, depuis),
     commandeParNom: (nom) => commandeParNom(shopify, jeton, nom),
     commandesDuClient: (email, maintenant) => commandesDuClient(shopify, jeton, email, maintenant),
+    clientsDesCommandes: (numeros) => clientsDesCommandes(shopify, jeton, numeros),
+    clientParNom: (nom) => clientParNomExact(shopify, jeton, nom),
     classifierA: (e) => classifieurA(claude, e),
     classifierB: (e) => classifieurB(claude, e),
     suiviDeCommande: (numero, signal) => suiviDeCommande(shopify, jeton, numero, { essais: 1, signal }),

@@ -14,10 +14,13 @@ import 'server-only';
 import { LiensCommandes, TableDossiers, Tags, empreinteCourte, hrefClientShopify, hrefCommande } from '../../../../components/crm.tsx';
 import { EnTete, EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
-import { lireClientShopify, lireNomsClients } from '../../../../lib/lecture-directe.ts';
+import { lireClientShopify, lireNomsClients, lireNomsParIds } from '../../../../lib/lecture-directe.ts';
 import type { CommandeAffichee } from '../../../../lib/lecture-directe.ts';
 import { statut } from '../../../../lib/libelles.ts';
 import { clientParEmpreinte, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
+import { categoriesFormulaireDesDossiers, identitesParEmpreintes } from '../../../../../store/identite.ts';
+import type { IdentiteLue } from '../../../../../store/identite.ts';
+import { IDENTITE } from '../../../../lib/vocabulaire-identite.ts';
 import type { DossierResume } from '../../../../../store/vue-client.ts';
 import { EnTeteEquipe, ListeDemandes, demandeOuverte } from '../../../../components/crm.tsx';
 import { groupesDesDemandes } from '../../../../lib/demandes-base.ts';
@@ -59,10 +62,17 @@ function Commandes({ commandes }: { commandes: CommandeAffichee[] }) {
 type LectureClient = ReturnType<typeof lireClientShopify>;
 
 // Nom de la cliente sous le titre, sur la même lecture Shopify que le bloc du bas (une seule lecture par affichage).
-async function NomShopify({ lecture }: { lecture: LectureClient }) {
+async function NomShopify({ lecture, identite }: { lecture: LectureClient; identite: IdentiteLue | null }) {
   const l = await lecture;
   if (l.etat !== 'ok') return <span className="secondaire">Nom non lu : Shopify indisponible.</span>;
   const c = l.valeur.client;
+  // Aucune commande citée à son adresse : le client retrouvé par le passage (adresse, ou nom à confirmer) donne le nom et la fiche.
+  if ((c === null || c.nom === null) && identite?.clientShopifyId != null) {
+    const id = identite.clientShopifyId;
+    const noms = await lireNomsParIds(process.env, [id]);
+    const nom = noms.etat === 'ok' ? noms.valeur[id] ?? null : null;
+    if (nom !== null) return <span data-nom-client data-retrouve-par={identite.retrouvePar}><span className="fort">{nom}</span>, <Link href={hrefClientShopify(id)}>fiche Shopify</Link>{identite.retrouvePar === 'nom' && <> ({IDENTITE.aConfirmer})</>}</span>;
+  }
   if (c === null || c.nom === null) return <span className="secondaire">Nom inconnu : aucune commande citée n&apos;est à son adresse dans Shopify.</span>;
   return <span data-nom-client><span className="fort">{c.nom}</span>{c.id !== null && <>, <Link href={hrefClientShopify(c.id)}>fiche Shopify</Link></>}</span>;
 }
@@ -100,6 +110,10 @@ async function BlocShopify({ lecture: promesse }: { lecture: LectureClient }) {
 
 // Vue de l'équipe : ses demandes seules, le titre dit ce que la recherche Shopify permet d'affirmer.
 async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: string; dossiers: DossierResume[]; maintenant: Date }) {
+  const [identite, categories] = await Promise.all([
+    identitesParEmpreintes(base().db, [empreinte]).then((m) => m.get(empreinte) ?? null).catch(() => null),
+    categoriesFormulaireDesDossiers(base().db, dossiers.map((d) => d.id)).catch(() => new Map<number, string>()),
+  ]);
   const commandes = [...new Set(dossiers.flatMap((d) => d.commandes))].sort();
   const cherchee = commandes.some((n) => numeroCommandeValide(n) !== null);
   const [lecture, intentions, groupes] = await Promise.all([
@@ -108,8 +122,14 @@ async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: strin
   ]);
   const issue = issueRecherche({ cherchee, lue: lecture?.etat === 'ok', trouve: lecture?.etat === 'ok' ? lecture.valeur[empreinte] : undefined });
   if (issue.genre === 'fiche') redirect(hrefClientShopify(issue.id));
+  // Pas de commande citée (ou aucune à son adresse) : le client que le passage a retrouvé par son adresse mène à sa fiche ; retrouvé par son nom, il
+  // reste à confirmer, la fiche n'est qu'un lien. Un client qui n'existe plus dans Shopify (supprimé) ne mène nulle part.
+  const idRetrouve = identite?.clientShopifyId ?? null;
+  const existe = idRetrouve === null ? false : await lireNomsParIds(process.env, [idRetrouve]).then((l) => l.etat === 'ok' && Object.hasOwn(l.valeur, idRetrouve), () => false);
+  if (existe && identite?.retrouvePar === 'adresse') redirect(hrefClientShopify(idRetrouve!));
   const titre = issue.genre === 'sans-compte' ? PHRASES.clienteSansCompte : issue.genre === 'non-retrouvee' ? FICHE_CLIENTE.nonRetrouvee : FICHE_CLIENTE.nonCherchee;
   const phrase = lecture !== null && lecture.etat !== 'ok' ? <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />
+    : existe ? <p className="secondaire marge-nulle">{IDENTITE.fichePossible} <Link href={hrefClientShopify(idRetrouve!)} data-fiche-possible>{IDENTITE.ouvrirFiche}</Link>.</p>
     : <p className="secondaire marge-nulle">{issue.genre === 'sans-compte' ? FICHE_CLIENTE.sansComptePhrase : issue.genre === 'non-retrouvee' ? FICHE_CLIENTE.nonRetrouveePhrase : FICHE_CLIENTE.nonChercheePhrase}</p>;
   const enCours = dossiers.filter((d) => demandeOuverte(d, maintenant, groupes));
   return (
@@ -118,7 +138,7 @@ async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: strin
       <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
         <div className="carte fc-carte" data-demandes={dossiers.length} data-recherche={issue.genre}>
           <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(dossiers.length, enCours.length, null)}</p>
-          <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} />
+          <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />
         </div>
       </Section>
     </>
@@ -136,6 +156,7 @@ export default async function Client({ params }: { params: Promise<{ empreinte: 
   const clos = dossiers.filter((d) => !estOuvert(d, maintenant));
   const commandes = [...new Set(dossiers.flatMap((d) => d.commandes))].sort();
   const lecture = lireClientShopify(process.env, empreinte, commandes, maintenant);
+  const identite = await identitesParEmpreintes(base().db, [empreinte]).then((m) => m.get(empreinte) ?? null).catch(() => null);
   return (
     <>
       <EnTete
@@ -143,7 +164,7 @@ export default async function Client({ params }: { params: Promise<{ empreinte: 
         titre={<>Client <span className="code" title={`Empreinte de l'adresse (HMAC-SHA256) : ${empreinte}`}>{empreinteCourte(empreinte)}</span></>}
         courant={`Client ${empreinteCourte(empreinte)}`}
         marqueurs={<Marqueur famille={ouverts.length > 0 ? 'etat-envoi' : 'etat-clos'}>{ouverts.length} ouvert{ouverts.length > 1 ? 's' : ''}</Marqueur>}
-        phrase={<Suspense fallback={<span className="secondaire">Lecture du nom dans Shopify</span>}><NomShopify lecture={lecture} /></Suspense>}
+        phrase={<Suspense fallback={<span className="secondaire">Lecture du nom dans Shopify</span>}><NomShopify lecture={lecture} identite={identite} /></Suspense>}
       />
 
       <dl className="paires-ligne carte" aria-label="Synthèse du client">

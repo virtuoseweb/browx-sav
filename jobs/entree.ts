@@ -170,8 +170,17 @@ export interface FilAnalyse {
   causeFormulaire?: 'libelle_inconnu' | 'categorie_absente' | null; // code pour le compteur de sous-raison du passage (IA-1 C)
   demandeur: string; // Reply-To du formulaire, From sinon (R4) ; en mémoire seulement, jamais journalisé
   expediteur: Expediteur;
+  // Nom lu dans le message : champ « Nom » du formulaire, sinon nom de l'en-tête From ; jamais une adresse. En mémoire seulement : sert à la
+  // recherche de secours du client Shopify (jobs/passage.ts), jamais écrit, jamais journalisé.
+  nomLu?: string | null;
   humain: boolean;
   messagesSortants: number;
+}
+
+// Un nom lisible : au moins une lettre, pas d'adresse, pas de chiffre d'identifiant ; sinon null.
+export function nomPlausible(brut: string | null | undefined): string | null {
+  const n = (brut ?? '').replace(/\s+/g, ' ').trim().replace(/^["']|["']$/g, '').trim();
+  return n === '' || n.length > 80 || n.includes('@') || /\d/.test(n) || !/\p{L}/u.test(n) ? null : n;
 }
 
 export type AnalyseFil = { type: 'ecarte'; raison: Ecart } | { type: 'retenu'; fil: FilAnalyse };
@@ -303,6 +312,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
         replyToDifferent: !formulaire && premier.repondreA !== null && premier.repondreA.adresse !== premier.de.adresse,
         nomAffichage: formulaire ? null : premier.de.nom || null,
       },
+      nomLu: nomPlausible(formulaire ? parserFormulaire(premier.texte)?.nom : premier.de.nom),
       humain: ms.some((m, i) => equipe[i] && !estNotreEnvoi(m, nos)), // nos propres envois ne sont pas une reprise humaine
       messagesSortants: equipe.slice(0, c).filter(Boolean).length,
     },

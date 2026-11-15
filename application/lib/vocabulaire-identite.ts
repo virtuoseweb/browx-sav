@@ -1,0 +1,21 @@
+// Mots de l'équipe pour l'identité de la cliente retrouvée (lot « identité de la cliente »). Tout texte nouveau de ce lot vit ici : les autres lots
+// modifient lib/vocabulaire-equipe.ts en parallèle. Mots simples, sans détail technique (docs/ux-equipe.md §4).
+
+// Catégorie du formulaire de contact (jeu fermé du routeur, core/route.ts categorieCanonique) en mots d'équipe, pour la colonne « Sujet ».
+export const CATEGORIE_FORMULAIRE_EQUIPE: Readonly<Record<string, string>> = {
+  'Livraison / Suivi de colis': 'Livraison et suivi',
+  'Produit manquant ou erreur de commande': 'Produit manquant ou erreur',
+  'Retour / Remboursement': 'Retour ou remboursement',
+  'Partenariat / Collaboration': 'Partenariat',
+  'Autre demande': 'Autre demande',
+  'Question sur un produit': 'Question sur un produit',
+};
+
+export const IDENTITE = {
+  aConfirmer: 'à confirmer',
+  fichePossible: 'Une fiche cliente a été trouvée par son nom, à confirmer :',
+  ouvrirFiche: 'ouvrir la fiche Shopify',
+  // « Ce que j'ai vérifié » : la commande n'est pas citée, elle a été retrouvée à partir de la cliente.
+  retrouveeAdresse: (numero: string, jour: string, etat: string | null) => `Commande retrouvée par son adresse e-mail : ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}`,
+  retrouveeNom: (numero: string, jour: string, etat: string | null) => `Commande retrouvée par son nom, à confirmer : ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}`,
+} as const;

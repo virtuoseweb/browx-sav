@@ -142,6 +142,14 @@ export const decisions = pgTable('decisions', {
   // Lot L16 : le demandeur a des commandes Shopify (fenêtre de connectors/shopify.ts, FENETRE_JOURS), lues par le passage pour le routeur.
   // null : Shopify indisponible, demandeur illisible, décision sans lecture (formulaire non conforme, lecture impossible) ou rejeu.
   clientConnu: boolean('client_connu'),
+  // Lot « identité de la cliente » : identifiant Shopify du client retrouvé par l'adresse du demandeur (une seule valeur sûre : plusieurs clients
+  // différents, aucun) ou, à défaut, par le nom lu dans le message (`retrouvePar` = 'nom', à confirmer) ; n° des commandes récentes de ce client
+  // (distincts des n° cités) ; libellé canonique de la catégorie du formulaire (jeu fermé du routeur). Aucun nom, aucune adresse. Ne sert que la
+  // vue, l'enquête et la réponse proposée : jamais le routeur ni un envoi automatique.
+  clientShopifyId: text('client_shopify_id'),
+  commandesRetrouvees: text('commandes_retrouvees').array(),
+  retrouvePar: text('retrouve_par').$type<'adresse' | 'nom'>(),
+  categorieFormulaire: text('categorie_formulaire'),
 }, (t) => [
   unique('decisions_message_version').on(t.messageGmail, t.versionRouteur),
   index('decisions_fil').on(t.filId),

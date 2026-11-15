@@ -12,6 +12,7 @@ import { exceptionsATraiter } from '../../../../lib/conversation.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
 import { faitsDeLaDemande, marquesDesDecisions } from '../../../../lib/demandes-base.ts';
 import { sujetAffiche } from '../../../../lib/demandes.ts';
+import { identiteDuDossier } from '../../../../../store/identite.ts';
 import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '../../../../lib/lecture-directe.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDE } from '../../../../lib/vocabulaire-equipe.ts';
@@ -80,6 +81,8 @@ function Relancer({ dossierId, fils, retour }: { dossierId: number; fils: string
   );
 }
 
+const COMMANDES_RETROUVEES_AFFICHEES = 2; // commandes retrouvées lues pour « Ce que j'ai vérifié » (les plus récentes)
+
 export default async function Demande({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const brut = (await params).id;
   if (!/^\d{1,9}$/.test(brut)) notFound();
@@ -94,7 +97,11 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const { dossier: d, fils, chronologie } = vue;
   // Lectures en direct lancées ici, attendues sous Suspense : la page de la base s'affiche sans les attendre.
   const lecture = fils.length === 0 ? null : lireFils(process.env, fils);
-  const numeros = d.commandes.slice(0, COMMANDES_MAX);
+  // Lot « identité de la cliente » : sans n° cité, les commandes retrouvées par le passage (adresse, ou nom à confirmer) tiennent lieu de n° :
+  // mêmes lectures Shopify et Futurlog, et « Ce que j'ai vérifié » dit comment elles ont été retrouvées.
+  const identite = await identiteDuDossier(db, d.id).catch(() => null);
+  const retrouvees = d.commandes.length === 0 && identite !== null ? identite.commandes.slice(0, COMMANDES_RETROUVEES_AFFICHEES) : [];
+  const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
   const shopify = d.client === null || numeros.length === 0 ? null : lireClientShopify(process.env, d.client, numeros, maintenant);
   const filsReponse = fils.slice(0, FILS_MAX);
   const [mains, aTraiter, futurlog, observations, faitsParFil, enqueteLue, agentActif] = await Promise.all([
@@ -130,9 +137,10 @@ export default async function Demande({ params, searchParams }: { params: Promis
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {
-      numeros, futurlog: futurlog.lignes, observations,
+      numeros, futurlog: futurlog.lignes, observations, retrouvee: retrouvees.length > 0 ? identite!.retrouvePar : null,
       tickets: chronologie.flatMap((e) => (e.genre === 'ticket' ? [{ commande: e.commande, statut: e.statut, le: e.le }] : [])),
     },
+    identiteId: identite?.clientShopifyId ?? null,
     recherche, maintenant,
   };
   return (

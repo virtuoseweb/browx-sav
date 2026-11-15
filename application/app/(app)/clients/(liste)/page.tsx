@@ -19,6 +19,7 @@ import type { EtatListe } from '../../../../lib/business.ts';
 import { lireComptesSegments, lireNomsClients, lireSegment } from '../../../../lib/lecture-directe.ts';
 import type { NomDeClient } from '../../../../lib/lecture-directe.ts';
 import { LIBELLES_SEGMENT } from '../../../../lib/libelles.ts';
+import { avecIdentites } from '../../../../lib/noms-clients.ts';
 import { EMAILS_PRETE, roleCourant } from '../../../../lib/role.ts';
 import type { Role } from '../../../../lib/role.ts';
 import { BOUTONS, FICHE_CLIENTE, SEGMENTS_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
@@ -289,7 +290,7 @@ async function ListeAvecDossier() {
       </>
     );
   }
-  return <ListeBase clients={clients} noms={lecture.valeur} />;
+  return <ListeBase clients={clients} noms={await avecIdentites(lecture.valeur, clients.map((c) => c.empreinte))} />;
 }
 
 export default async function Clients({ searchParams }: { searchParams: Promise<Parametres> }) {

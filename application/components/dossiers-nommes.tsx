@@ -11,7 +11,7 @@ import { etatEnMots, nomCourt, quandCourt, sujetAffiche } from '../lib/demandes.
 import type { LigneDemande } from '../lib/demandes-base.ts';
 import { lireNomsClients } from '../lib/lecture-directe.ts';
 import { nomAffiche } from '../lib/nom-affiche.ts';
-import { regrouper } from '../lib/noms-clients.ts';
+import { avecIdentites, regrouper } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
 import { DEMANDES } from '../lib/vocabulaire-equipe.ts';
 
@@ -62,7 +62,7 @@ function Lignes({ lignes, noms, maintenant }: { lignes: LigneDemande[]; noms?: N
 async function LignesNommees({ lignes, cites, maintenant }: { lignes: LigneDemande[]; cites: Map<number, string[]>; maintenant: Date }) {
   const citations = regrouper(lignes.map((l) => ({ empreinte: l.client, numeros: [...(l.commande === null ? [] : [l.commande]), ...(cites.get(l.id) ?? [])] })));
   const lecture = citations.length === 0 ? null : await lireNomsClients(process.env, citations).catch(() => null);
-  const noms: NomsClients = citations.length === 0 ? {} : lecture?.etat === 'ok' ? lecture.valeur : null;
+  const noms: NomsClients = citations.length === 0 ? {} : lecture?.etat === 'ok' ? await avecIdentites(lecture.valeur, citations.map((c) => c.empreinte)) : null;
   // Shopify n'a pas répondu : la phrase de la lecture indisponible (§4) dit pourquoi les noms manquent, au-dessus de la liste.
   const panne = citations.length > 0 && lecture?.etat !== 'ok' ? (lecture ?? { etat: 'indisponible' as const, raison: 'erreur' as const, code: null }) : null;
   return (

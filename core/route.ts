@@ -108,6 +108,13 @@ const COMPATIBLES_NORMALISES = new Map(
   Object.entries(COMPATIBLES).flatMap(([k, v]) => [k, ...TRADUCTIONS[k]!].map((l) => [plier(l), v] as const)),
 );
 
+// Libellé français du jeu fermé pour un libellé du formulaire (dans une des cinq langues) ; hors liste : null. Jamais un texte libre :
+// sert à garder la catégorie du formulaire en base (lot « identité de la cliente »), sans effet sur le routage.
+const CANONIQUES = new Map(
+  Object.keys(COMPATIBLES).flatMap((k) => [k, ...TRADUCTIONS[k]!].map((l) => [plier(l), k] as const)),
+);
+export const categorieCanonique = (libelle: string | null): string | null => (libelle === null ? null : CANONIQUES.get(plier(libelle)) ?? null);
+
 // Les jetons de l'aiguille forment-ils une suite contiguë de mots entiers de la botte ?
 function suiteDeMots(botte: string[], aiguille: string[]): boolean {
   if (aiguille.length === 0) return false;

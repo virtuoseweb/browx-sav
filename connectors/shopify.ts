@@ -550,6 +550,29 @@ export async function clientsDesCommandes(config: ConfigShopify, jeton: string, 
   });
 }
 
+// ---------- client retrouvé par son nom (lot « identité de la cliente ») ----------
+
+const plierNom = (n: string): string => n.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const COMMANDES_RETROUVEES_MAX = 5;
+
+// Recherche de secours quand l'adresse du demandeur ne donne aucune commande : le nom complet lu dans le message est cherché parmi les clients.
+// Retenu seulement si UN SEUL client porte exactement ce nom (casse, accents et ponctuation repliés) et que le nom a au moins deux mots ;
+// sinon null (aucun, plusieurs, ou plus d'une page de résultats : rien n'est deviné). Une page de clients, puis les commandes de ce client (clientParId, au plus
+// PAGES_COMMANDES_CLIENT requêtes). Le nom ne sert que de variable de recherche : jamais gardé, jamais journalisé.
+export async function clientParNomExact(config: ConfigShopify, jeton: string, nom: string): Promise<{ id: string; numeros: string[] } | null> {
+  const voulu = plierNom(nom);
+  if (voulu.split(' ').length < 2 || voulu.length > 80) return null;
+  const recherche = rechercheClients(nom);
+  if (recherche === null) return null;
+  const page = await listerClients(config, jeton, { recherche });
+  // Une page suivante existe : un homonyme exact peut s'y cacher, l'unicité ne se prouve plus ; rien n'est deviné.
+  if (page.suivant !== null) return null;
+  const trouves = page.clients.filter((c) => c.nom !== null && plierNom(c.nom) === voulu);
+  if (trouves.length !== 1) return null;
+  const fiche = await clientParId(config, jeton, trouves[0]!.id);
+  return fiche === null ? null : { id: fiche.client.id, numeros: fiche.commandes.slice(0, COMMANDES_RETROUVEES_MAX).map((c) => c.numero) };
+}
+
 // ---------- segments de clients et ventes (CRM business, lot L17) ----------
 // Sonde en lecture du 2026-11-13 (API 2026-10) : customerSegmentMembers(first, sortKey, reverse, query en ShopifyQL de segment) rend un
 // totalCount exact ; l'id d'un membre est gid://shopify/CustomerSegmentMember/N où N est l'id du Customer ; champs lus : numberOfOrders,

@@ -169,6 +169,13 @@
       "when": 1794588229560,
       "tag": "0023_routes_ombre",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1794800000000,
+      "tag": "0026_identite_client",
+      "breakpoints": true
     }
   ]
 }

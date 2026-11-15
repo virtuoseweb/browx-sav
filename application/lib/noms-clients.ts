@@ -7,7 +7,9 @@ import { inArray } from 'drizzle-orm';
 import { decisions } from '../../store/schema.ts';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { base } from './base.ts';
-import { lireNomsClients } from './lecture-directe.ts';
+import { lireNomsClients, lireNomsParIds } from './lecture-directe.ts';
+import { identitesParEmpreintes } from '../../store/identite.ts';
+import { fusionnerIdentites } from './nom-affiche.ts';
 
 export type { NomsClients } from './nom-affiche.ts';
 import type { NomsClients } from './nom-affiche.ts';
@@ -26,10 +28,26 @@ export function regrouper(paires: { empreinte: string | null; numeros: string[] 
   return [...par].map(([empreinte, numeros]) => ({ empreinte, numeros: [...numeros] }));
 }
 
+// Complète les noms par l'identité gardée au passage (decisions.client_shopify_id : client retrouvé par l'adresse ou, à confirmer, par le nom) :
+// une demande sans n° de commande a donc un nom. Une requête de lecture en base et une requête Shopify pour toute la liste ; une panne de l'une
+// ou de l'autre laisse les noms déjà lus.
+export async function avecIdentites(noms: NomsClients, empreintes: string[]): Promise<NomsClients> {
+  if (noms === null) return null;
+  const sans = [...new Set(empreintes)].filter((e) => noms[e]?.nom == null);
+  if (sans.length === 0) return noms;
+  try {
+    const identites = await identitesParEmpreintes(base().db, sans);
+    const lecture = await lireNomsParIds(process.env, [...identites.values()].flatMap((i) => i.clientShopifyId ?? []));
+    return lecture.etat === 'ok' ? fusionnerIdentites(noms, identites, lecture.valeur) : noms;
+  } catch {
+    return noms;
+  }
+}
+
 async function noms(citations: Citation[]): Promise<NomsClients> {
   if (citations.length === 0) return {};
   const lecture = await lireNomsClients(process.env, citations);
-  return lecture.etat === 'ok' ? lecture.valeur : null;
+  return lecture.etat === 'ok' ? avecIdentites(lecture.valeur, citations.map((c) => c.empreinte)) : null;
 }
 
 export const nomsDesDossiers = (dossiers: DossierResume[]): Promise<NomsClients> =>

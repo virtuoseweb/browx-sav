@@ -6,6 +6,7 @@ import {
   DEMANDE, EN_BREF, ETATS_DEMANDE, EXPEDITION_EQUIPE, FLUX_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_CAUSE, REPONSE_EQUIPE, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
   STATUT_BROUILLON_EQUIPE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, motifEquipe, transporteurEquipe,
 } from './vocabulaire-equipe.ts';
+import { IDENTITE } from './vocabulaire-identite.ts';
 import type { ExpeditionGardee } from '../../store/schema.ts';
 import type { ElementChronologie } from '../../store/vue-client.ts';
 import { FAMILLE_INTENTION } from '../../store/categories.ts';
@@ -243,6 +244,9 @@ export interface EntreesVerifiees {
   futurlog: { commande: string; expeditions: ExpeditionGardee[]; vuLe: Date }[];
   observations: { commande: string; etat: number; etatDepuis: Date; derniereVue: Date }[];
   tickets: { commande: string; statut: string; le: Date }[];
+  // Lot « identité de la cliente » : les n° ne sont pas cités, ils ont été retrouvés (decisions.commandes_retrouvees) par l'adresse e-mail de la
+  // cliente ou, à confirmer, par son nom. Le fait Shopify le dit, et la commande retrouvée par le nom n'est pas jugée « d'une autre adresse ».
+  retrouvee?: 'adresse' | 'nom' | null;
 }
 
 export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsCommande[] {
@@ -252,12 +256,16 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
     if (fiche !== undefined) {
       if (fiche.commande === null) return { commande: numero, faits: [{ texte: DEMANDE.commandeIntrouvable(numero), source: 'shopify' as const, alerte: true }] };
       // La commande d'une autre adresse : rien d'autre n'en est dit (ce n'est pas la sienne).
-      if (!fiche.duClient) return { commande: numero, faits: [{ texte: DEMANDE.commandeAutreAdresse(numero), source: 'shopify' as const, alerte: true }] };
+      if (!fiche.duClient && e.retrouvee !== 'nom') return { commande: numero, faits: [{ texte: DEMANDE.commandeAutreAdresse(numero), source: 'shopify' as const, alerte: true }] };
       const c = fiche.commande;
       // Date avec heure (Shopify, created_at) : son jour à Paris ; sans heure, le jour tel quel.
       const le = /T\d/.test(c.creeeLe) && !Number.isNaN(Date.parse(c.creeeLe)) ? jour(new Date(c.creeeLe), maintenant) : jourIso(c.creeeLe, maintenant);
       const etat = c.annuleeLe !== null ? DEMANDE.annulee : Object.hasOwn(EXPEDITION_EQUIPE, c.statutExpedition) ? EXPEDITION_EQUIPE[c.statutExpedition]! : null;
-      if (le !== null) faits.push({ texte: etat === null ? DEMANDE.commandeSansEtat(numero, le) : DEMANDE.commande(numero, le, etat), source: 'shopify' });
+      if (le !== null) {
+        const texte = e.retrouvee === 'adresse' ? IDENTITE.retrouveeAdresse(numero, le, etat) : e.retrouvee === 'nom' ? IDENTITE.retrouveeNom(numero, le, etat)
+          : etat === null ? DEMANDE.commandeSansEtat(numero, le) : DEMANDE.commande(numero, le, etat);
+        faits.push({ texte, source: 'shopify' });
+      }
     }
     const f = e.futurlog.find((x) => x.commande === numero);
     const dates: number[] = [];
