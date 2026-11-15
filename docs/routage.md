@@ -416,8 +416,9 @@ et T4 reste bloqué (§5.1).
   citations (une décision d'un autre fil ne change pas) ; `numeros_extraits` ne reçoit pas les n° de A et B (R4 relit cette colonne) ; aucune
   sous-catégorie, aucune catégorie ni sujet affichés ne changent (`store/categories.ts`, `MOTIF_PIECE_NON_DEMANDEE`) ; la colonne « Demande » des
   listes, le filtre par intention, l'enquête IA et l'agent SAV ne montrent pas ces lectures (neutralisées comme la catégorie) ; seuls la ligne
-  « Le texte parle de : <sujet>. » de la page du dossier (A = B, sujet nommé, porte franchie) et le rapport de passage (outil de mesure de Simon) les
-  montrent. Aucune ouverture : ni T4 sauté, ni ticket, ni pièce à un ticket, ni envoi (lot suivant, sur mesure, après la décision de Brow.X). La
+  « Le texte parle de : <sujet>. » de la page du dossier (A = B, sujet nommé, porte franchie), la carte de mesure « Le service aurait… » de la même
+  page (« Ce que le service a vérifié » : sujet lu, ou les deux sujets quand A ≠ B) et le rapport de passage (outil de mesure de Simon) les
+  montrent. Vérifié dans Chrome le 2026-11-15 sur base jetable (A = B, puis A ≠ B ; File, filtre par intention et Aujourd'hui sans lecture). Aucune ouverture : ni T4 sauté, ni ticket, ni pièce à un ticket, ni envoi (lot suivant, sur mesure, après la décision de Brow.X). La
   version du routeur change donc (`core/route.ts` est dans `FICHIERS_DECISIFS`).
   **Critère d'ombre, fixé AVANT la mesure** : entre l'ancienne et la nouvelle version, sur tous les fils, aucun écart de route ni de motif ; des
   sous-raisons `sousraison_piece_jointe_inattendue_texte_*` nouvelles, et des lectures A et B, seulement sur les fils `piece_jointe_inattendue` ;
