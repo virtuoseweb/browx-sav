@@ -129,7 +129,10 @@
     9 écartés avant l'IA. Les 3 `fil_humain` de l'ombre sont des fils ouverts par l'équipe (vérifié sur Gmail, forme seulement).
   - [x] `ombre_humain_active` = oui sur main (2026-11-13 18 h 40, accord de Simon : option « Route d'ombre ») ; table créée par 0023 au passage
     de lundi 11 h 07.
-  - [ ] Lire le passage de lundi 11 h 07 : migration 0023 appliquée, job ombre réussi avec lignes ; puis `scripts/mesure-ombre.ts` (coût exact).
+  - [x] Premier passage en production lancé à la main (`courant`, 2026-11-15, passages 18 et 19) : migration 0023 appliquée, ombre réussie, 6 lignes.
+    Coût exact : 0,22 centime par demande classée dans l'ombre (cache lu à plus de 90 %), 0,37 centime sur les deux passages. Juge sur ces 6 lignes :
+    4 sur 4 même intention, 2 sans classifieur ; toutes des exceptions (autre SAV, pièce jointe, langue).
+  - [ ] Faire tourner l'ombre plusieurs jours (passages planifiés) puis relancer mesure et juge ; jeton GitHub de l'application à fournir (Simon).
   - [x] Coût des classifieurs : jetons par modèle et par nature dans `comptes` (cc9d987) ; estimation 0,4 à 1,3 centime par demande classée,
     1 à 4,5 $ par mois ; à recouper avec la console Anthropic (Simon) et les passages d'ombre. Tarif de lecture du cache de Sonnet corrigé (0,05 x).
   - [x] Juge de concordance aveugle (`scripts/juge-concordance.ts`, 947ab46 puis règle « flux existant » à deux conditions) sur la branche :
