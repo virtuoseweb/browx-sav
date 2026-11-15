@@ -30,7 +30,8 @@ import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE, empreinteFil } from '../../store/regla
 import { MOTIFS_SANS_LECTURE, PREFIXE_MESSAGE_SANS_LECTURE } from '../../store/dernier-auteur.ts';
 import { decisions, dossiers, exceptionsTraitees } from '../../store/schema.ts';
 import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, SANS_FILTRE, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, marqueEnBase } from '../../store/tableau.ts';
-import { FAMILLE_INTENTION } from '../../store/categories.ts';
+import { FAMILLE_INTENTION, INTENTIONS_PRECISES, INTENTION_DU_FORMULAIRE } from '../../store/categories.ts';
+import type { DecisionLue } from '../../store/categories.ts';
 import { lireSousCategoriesDeDossiers } from '../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
@@ -164,19 +165,47 @@ export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, li
   }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(sql`2 asc`, sql`1 asc`).limit(limite);
 }
 
-// Sujet (règle partagée avec la fiche cliente, lib/demandes.ts cleSujet) : le flux de la réponse d'abord ; sinon l'intention retenue de la
-// dernière décision du ROUTEUR (A, à défaut B ; jamais une décision de l'exécuteur des envois, qui n'a pas de lecture) : famille prospect,
-// « question avant achat » ; une intention de la liste, elle-même ; rien de connu, null. Alias écrits en entier (« dsu ») : dans la liste des
-// colonnes d'une requête sur une seule table, drizzle écrit les colonnes SANS leur table (garde : lib/demandes.spec.ts).
+// Sujet (règle partagée avec la fiche cliente, lib/demandes.ts cleSujetDuDossier, concordance : lib/demandes-base.spec.ts) : le flux de la réponse
+// d'abord ; sinon ce que SAIT le dossier (store/categories.ts, lectureRetenue : lot « catégorie jamais perdue ») : (a) la dernière intention précise
+// d'une décision du ROUTEUR du dossier (A, à défaut B ; jamais une décision de l'exécuteur des envois, qui n'a pas de lecture), (b) la catégorie du formulaire gardée en base (avant toute lecture hors périmètre), (a') la dernière
+// lecture si elle est de famille prospect (« question avant achat »), (c) la dernière lecture vague
+// (autre SAV, sans demande) ; rien de connu, null. Une décision `fil_humain` plus récente n'efface donc rien. Alias écrits en entier (« dsu… ») :
+// dans la liste des colonnes d'une requête sur une seule table, drizzle écrit les colonnes SANS leur table (garde : lib/demandes.spec.ts).
 const casFlux = `case "dossiers"."flux" ${Object.entries(FLUX_SUJET).map(([f, k]) => `when ${texte(f)} then ${texte(k)}`).join(' ')} end`;
 const PROSPECTS = Object.entries(FAMILLE_INTENTION).filter(([, f]) => f === 'prospect').map(([i]) => texte(i)).join(', ');
 const CONNUES = Object.keys(SUJETS).map(texte).join(', ');
-export const sujetEnBase = sql.raw(`coalesce(${casFlux}, (select case
-    when coalesce("dsu"."intention_a", "dsu"."intention_b") in (${PROSPECTS}) then ${texte(SUJET_QUESTION)}
-    when coalesce("dsu"."intention_a", "dsu"."intention_b") in (${CONNUES}) then coalesce("dsu"."intention_a", "dsu"."intention_b")
-    else null end
-  from "decisions" "dsu" where "dsu"."dossier_id" = "dossiers"."id" and ${routeurSql('dsu')}
-  order by "dsu"."decide_le" desc, "dsu"."id" desc limit 1))`) as SQL<string | null>;
+const PRECISES = INTENTIONS_PRECISES.map(texte).join(', ');
+const lectureSql = (a: string): string => `coalesce("${a}"."intention_a", "${a}"."intention_b")`;
+// Décisions du routeur du dossier, la plus récente d'abord, avec une condition en plus.
+const decisionsDuDossier = (a: string, condition: string): string =>
+  `from "decisions" "${a}" where "${a}"."dossier_id" = "dossiers"."id" and ${routeurSql(a)} and ${condition} order by "${a}"."decide_le" desc, "${a}"."id" desc limit 1`;
+const casFormulaire = `case "dsf"."categorie_formulaire" ${Object.entries(INTENTION_DU_FORMULAIRE).map(([f, i]) =>
+  `when ${texte(f)} then ${texte(FAMILLE_INTENTION[i] === 'prospect' ? SUJET_QUESTION : i)}`).join(' ')} end`;
+export const sujetEnBase = sql.raw(`coalesce(${casFlux},
+  (select ${lectureSql('dsp')} ${decisionsDuDossier('dsp', `${lectureSql('dsp')} in (${PRECISES})`)}),
+  (select ${casFormulaire} ${decisionsDuDossier('dsf', '"dsf"."categorie_formulaire" is not null')}),
+  (select case when ${lectureSql('dsq')} in (${PROSPECTS}) then ${texte(SUJET_QUESTION)} end ${decisionsDuDossier('dsq', `${lectureSql('dsq')} is not null`)}),
+  (select case when ${lectureSql('dsu')} in (${CONNUES}) then ${lectureSql('dsu')} end ${decisionsDuDossier('dsu', `${lectureSql('dsu')} is not null`)}))`) as SQL<string | null>;
+
+// Sujet (clé, sujetEnBase) de plusieurs demandes en une requête : l'écran Aujourd'hui dit le même sujet que la liste et la page de la demande.
+export async function sujetsDesDossiers(db: Pick<Db, 'select'>, ids: readonly number[]): Promise<Map<number, string | null>> {
+  if (ids.length === 0) return new Map();
+  const l = await db.select({ id: dossiers.id, sujet: sujetEnBase }).from(dossiers).where(inArray(dossiers.id, [...ids]));
+  return new Map(l.map((x) => [x.id, x.sujet]));
+}
+
+// Décisions du routeur de plusieurs demandes (hors rejeu, hors exécuteur des envois), lues pour store/categories.ts lectureRetenue : intentions,
+// n° de commande, langue, catégorie du formulaire. Codes seulement, aucun texte de cliente.
+export async function decisionsLuesDesDossiers(db: Pick<Db, 'select'>, ids: readonly number[]): Promise<Map<number, DecisionLue[]>> {
+  const par = new Map<number, DecisionLue[]>();
+  if (ids.length === 0) return par;
+  const l = await db.select({
+    dossier: decisions.dossierId, id: decisions.id, le: decisions.decideLe, a: decisions.intentionA, b: decisions.intentionB, retenu: decisions.numeroRetenu,
+    extraits: decisions.numerosExtraits, langue: decisions.langue, formulaire: decisions.categorieFormulaire,
+  }).from(decisions).where(and(inArray(decisions.dossierId, [...ids]), horsRejeu, not(decisionDeLExecuteur)));
+  for (const x of l) if (x.dossier !== null) par.set(x.dossier, [...(par.get(x.dossier) ?? []), { ...x, extraits: x.extraits ?? [] }]);
+  return par;
+}
 
 export function conditionSujet(sujet: string | null): SQL | undefined {
   if (sujet === null) return undefined;

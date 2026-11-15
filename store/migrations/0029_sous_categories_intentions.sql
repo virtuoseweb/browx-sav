@@ -1,0 +1,3 @@
+-- Sous-catégorie IA : la liste fermée contient aussi les intentions SAV précises (core/sous-categorie-codes.ts, INTENTIONS_SAV_IA). Étiquette de vue seulement.
+ALTER TABLE "sous_categories" DROP CONSTRAINT "sous_categories_ia";--> statement-breakpoint
+ALTER TABLE "sous_categories" ADD CONSTRAINT "sous_categories_ia" CHECK ("sous_categories"."source" <> 'ia' or ("sous_categories"."sous_categorie" in ('suivi_colis', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification', 'facture', 'point_relais', 'suivi_retour', 'spam', 'demarchage_commercial', 'partenariat_influence', 'candidature', 'remerciement', 'question_produit', 'revendeur_pro', 'fournisseur_ou_prestataire', 'autre') and "sous_categories"."intention" is null));

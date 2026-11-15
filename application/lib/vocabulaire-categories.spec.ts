@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MOTIFS_DU_GRAPHE } from '../../core/route/graphe.ts';
 import { SOUS_CATEGORIES } from '../../core/sous-categorie-codes.ts';
-import { PHRASES, motifEquipe } from './vocabulaire-equipe.ts';
+import { PHRASES, SUJETS, motifEquipe } from './vocabulaire-equipe.ts';
 import {
   CODES_SOUS_CATEGORIE, DEUX_LECTURES, MANQUE_INCERTAIN, NON_LATIN, SOUS_CATEGORIE_EQUIPE, deuxLectures, estRaisonGenerique, libelleSousCategorie, raisonExacte, sujetAffine,
 } from './vocabulaire-categories.ts';
@@ -130,5 +130,20 @@ describe('sous-catégorie affichée', () => {
     assert.equal(sujetAffine('Autre', undefined), 'Autre');
     assert.equal(sujetAffine('Autre', { sousCategorie: 'autre', intention: null }), 'Autre');
     assert.equal(sujetAffine('Autre', { sousCategorie: null, intention: 'suivi_colis' }), 'Suivi de colis');
+  });
+
+  it('lot « catégorie jamais perdue » : l\'IA rend une intention SAV, la vue la dit en mot de sujet ; « Demande » (aucun sujet connu) est aussi remplacé', () => {
+    for (const i of ['suivi_colis', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification', 'facture', 'point_relais', 'suivi_retour']) {
+      const m = libelleSousCategorie({ sousCategorie: i, intention: null });
+      assert.equal(m, SUJETS[i as keyof typeof SUJETS], i);
+      assert.equal(sujetAffine('Autre', { sousCategorie: i, intention: null }), m, i);
+    }
+    assert.equal(sujetAffine('Demande', { sousCategorie: 'suivi_colis', intention: null }), 'Suivi de colis');
+    assert.equal(sujetAffine('Demande', null), 'Demande');
+    // « Répondu dans Gmail » est un état, pas une catégorie : il ne prend la place ni de « Demande » ni de « Question avant achat ».
+    const gmail = { sousCategorie: 'repondu_dans_gmail', intention: null };
+    assert.equal(sujetAffine('Demande', gmail), 'Demande');
+    assert.equal(sujetAffine('Question avant achat', gmail), 'Question avant achat');
+    assert.equal(sujetAffine('Suivi de colis', { sousCategorie: 'facture', intention: null }), 'Suivi de colis');
   });
 });

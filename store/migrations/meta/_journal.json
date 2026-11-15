@@ -204,6 +204,13 @@
       "when": 1794850000000,
       "tag": "0028_appels_ia",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1794900000000,
+      "tag": "0029_sous_categories_intentions",
+      "breakpoints": true
     }
   ]
 }

@@ -237,11 +237,15 @@ describe('page par empreinte : ce que la recherche Shopify permet d\'affirmer', 
 });
 
 describe('intention retenue d\'une demande', () => {
-  it('la décision la plus récente ; A, sinon B ; aucune : null', () => {
+  it('la dernière intention précise (A, sinon B) ; une décision plus récente sans lecture (fil_humain) n\'efface rien ; aucune : null', () => {
     const le = (j: number) => new Date(MAINTENANT.getTime() - j * J);
     assert.equal(intentionDeDossier([{ a: 'suivi_colis', b: null, le: le(5) }, { a: 'produit_defectueux', b: null, le: le(1) }]), 'produit_defectueux');
     assert.equal(intentionDeDossier([{ a: null, b: 'facture', le: le(1) }]), 'facture');
-    assert.equal(intentionDeDossier([{ a: null, b: null, le: le(1) }, { a: 'annulation', b: null, le: le(3) }]), null);
+    // Avant le lot « catégorie jamais perdue », ce cas rendait null : la réponse tapée dans Gmail effaçait l'intention connue (« Autre » à l'écran).
+    assert.equal(intentionDeDossier([{ a: null, b: null, le: le(1) }, { a: 'annulation', b: null, le: le(3) }]), 'annulation');
+    assert.equal(intentionDeDossier([{ a: null, b: null, le: le(1) }]), null);
+    assert.equal(intentionDeDossier([{ a: 'autre_sav', b: null, le: le(1) }, { a: 'facture', b: null, le: le(3) }]), 'facture');
+    assert.equal(intentionDeDossier([{ a: 'hors_perimetre', b: null, le: le(1) }, { a: null, b: null, le: le(0) }]), 'hors_perimetre');
     assert.equal(intentionDeDossier([]), null);
   });
 });

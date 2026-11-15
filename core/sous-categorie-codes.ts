@@ -9,8 +9,16 @@ export const CLE_INTERRUPTEUR = 'sous_categorie_active';
 export const SOUS_CATEGORIES_MOTIF = [
   'notification_automatique', 'liste_diffusion', 'message_court', 'texte_illisible', 'piece_jointe_seule', 'repondu_dans_gmail',
 ] as const;
+// Intentions SAV précises du routeur (core/route/types.ts INTENTIONS, hors autre_sav, sans_demande, hors_perimetre) : un fil repris par l'équipe sans
+// lecture de la demande peut en être une ; l'IA la rend alors comme sous-catégorie, et la vue dit le sujet (« Suivi de colis »). Étiquette de vue :
+// jamais lue par le routeur ni par un envoi. store/categories.test.ts vérifie que la liste égale INTENTIONS_PRECISES.
+export const INTENTIONS_SAV_IA = [
+  'suivi_colis', 'livre_non_recu', 'retractation', 'erreur_preparation', 'produit_defectueux', 'annulation', 'modification', 'facture', 'point_relais',
+  'suivi_retour',
+] as const satisfies readonly Intention[];
 // Sous-catégories choisies par l'IA (liste fermée). `spam` : message indésirable ; `question_produit` : conseil d'utilisation.
 export const SOUS_CATEGORIES_IA = [
+  ...INTENTIONS_SAV_IA,
   'spam', 'demarchage_commercial', 'partenariat_influence', 'candidature', 'remerciement', 'question_produit', 'revendeur_pro',
   'fournisseur_ou_prestataire', 'autre',
 ] as const;

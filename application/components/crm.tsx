@@ -13,6 +13,7 @@ import { GROUPE_ILLISIBLE } from '../lib/vocabulaire-shopify.ts';
 import { dateCourte, dateLongue, dateLue, fraicheurFuturlog, moisAnnee, retoursEquipe, sujetDemandeEquipe, suiviFuturlog } from '../lib/fiche-cliente.ts';
 import type { Achats } from '../lib/fiche-cliente.ts';
 import type { Intentions } from '../lib/intentions-dossiers.ts';
+import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
 import { etatEnMots } from '../lib/demandes.ts';
 import type { GroupeDemandes } from '../lib/vocabulaire-equipe.ts';
 import { OUVERTURE, libelleFlux, minusculeInitiale, statut } from '../lib/libelles.ts';
@@ -168,7 +169,7 @@ export function EnTeteEquipe({ titre, courant, ariane, marqueurs, actions, phras
 }
 
 // Sujet d'une demande, d'après le sujet de la réponse (flux), sinon l'intention classée (lib/fiche-cliente.ts) ; sans sujet connu : « Demande ».
-export const sujetDemande = (flux: string | null, intention: string | null = null, categorie: string | null = null): string => sujetDemandeEquipe(flux, intention, categorie);
+export const sujetDemande = (flux: string | null, intention: string | null = null, categorie: string | null = null, sous: SousCategorieLue | null = null): string => sujetDemandeEquipe(flux, intention, categorie, sous);
 
 // Ses demandes : une ligne par demande, en cours d'abord puis la plus récente. `nom` (page commande) : « Camille Exemple, suivi de colis ».
 // `intentions` (lib/intentions-dossiers.ts) : le sujet d'une demande hors des quatre flux.
@@ -190,7 +191,7 @@ export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes, 
       {triees.map((d) => {
         const ouvert = ouverte(d);
         const g = groupes?.get(d.id);
-        const sujet = sujetDemande(d.flux, intentions?.get(d.id) ?? null, categories?.get(d.id) ?? null);
+        const sujet = sujetDemande(d.flux, intentions?.get(d.id)?.intention ?? null, categories?.get(d.id) ?? null, intentions?.get(d.id)?.sous ?? null);
         const n = nom?.(d) ?? null;
         const etat = g !== undefined ? (ouvert ? `${etatEnMots(g.groupe, g.prise)}, ` : '') : ouvert && d.dernierEtat !== 'CLOS' ? `${ETATS_DEMANDE[d.dernierEtat]}, ` : '';
         return (
