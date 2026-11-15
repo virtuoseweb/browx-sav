@@ -418,11 +418,14 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
   it('a + h + g. de bout en bout : une ligne routes_ombre ; decisions, fils, observations_colis et toute autre table inchangés ; passage d\'ombre marqué rejeu', async () => {
     const id = await decisionReelle('a', 'a-c1');
     await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
-    const avant = await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations']);
+    const avant = await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations', 'appels_ia']);
     const src = sourcesFaux({ a: repondu('a') });
     const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
     assert.equal(r.issue, 'fait');
-    assert.deepEqual(await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations']), avant, 'aucune autre table écrite (decisions, fils, observations_colis, envois, curseurs…) hors la vue sous_categories et les simulations (tables d\'ombre) ; aucun avis ni concordance');
+    assert.deepEqual(await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations', 'appels_ia']), avant, 'aucune autre table écrite (decisions, fils, observations_colis, envois, curseurs…) hors la vue sous_categories les simulations (tables d\'ombre) et le coût IA du passage (appels_ia) ; aucun avis ni concordance');
+    // Coût des classifieurs de l'ombre (08af990) : une ligne par usage, rattachée au passage d'ombre, rien d'autre dans appels_ia.
+    const [po] = await base.sql`select passage_id from routes_ombre`;
+    assert.deepEqual((await base.sql`select usage, passage_id from appels_ia order by usage`).map((x) => [x.usage, x.passage_id]), [['tri_A', po!.passage_id], ['tri_B', po!.passage_id]], 'coût IA de l\'ombre écrit pour son passage');
     assert.deepEqual((await base.sql`select rang, decision_id, route from simulations`).map((x) => [x.rang, x.decision_id, x.route]), [[1, id, 'modele_brow_x']], 'une simulation de rang 1, sur la décision lue');
     // Seule autre écriture permise : l'intention lue par la route d'ombre, recopiée pour l'affichage (jamais lue par le routeur).
     assert.deepEqual((await base.sql`select decision_id, source, intention, sous_categorie from sous_categories`).map((x) => [x.decision_id, x.source, x.sous_categorie]), [[id, 'ombre', null]]);
