@@ -711,6 +711,14 @@ export const SEUIL_IMMOBILE_JOURS = 5;
 export const FRAICHEUR_OBSERVATION_JOURS = 3;
 export const COLIS_LUS_MAX = 5_000;
 export const COMMANDES_LISTEES_MAX = 20;
+// Un colis à l'état 40 « Expédiée » passe normalement à 50, 55 ou 60 en un ou deux jours. Au-delà de 15 jours calendaires sans nouvelle étape,
+// Futurlog ne met plus l'état à jour : « suivi interrompu », groupe à part, hors du compte des immobiles. Source : fenêtre R6 de
+// docs/routage.md (commande expédiée depuis au plus 15 jours calendaires) et docs/flux-ou-est-mon-colis.md (fenêtre d'âge en jours calendaires). Strictement plus de 15 jours
+// écoulés : un colis à 15 jours pile reste compté parmi les immobiles.
+export const SEUIL_SUIVI_INTERROMPU_JOURS = 15;
+// Enlèvement à l'entrepôt (code transporteur ENL_COL…) : aucun suivi transporteur (docs/capacites-sav.md), ce colis ne « bouge » jamais.
+// Écarté d'après le code transporteur de ses colis, jamais d'après la forme du n° (#…BIS, une réexpédition Chronopost, est un vrai colis).
+export const PREFIXE_ENLEVEMENT = 'ENL_';
 
 export interface ColisEnRoute { commande: string; etat: number; etatDepuis: Date; derniereVue: Date; expeditions: ExpeditionGardee[] | null }
 
@@ -723,10 +731,19 @@ export function requeteColisEnRoute(db: Pick<Db, 'select'>, maintenant: Date) {
     .orderBy(asc(observationsColis.etatDepuis), asc(observationsColis.commande)).limit(COLIS_LUS_MAX + 1);
 }
 
-export interface ColisImmobiles {
-  nombre: number; // colis en route immobiles depuis seuilJours ou plus
+export interface SuiviInterrompu {
+  nombre: number; // colis à l'état 40 expédiés il y a plus de seuilJours sans nouvelle étape
   seuilJours: number;
-  enRoute: number; // colis en route revus récemment, immobiles ou non
+  joursMax: number | null;
+  commandes: string[]; // les plus anciens d'abord, COMMANDES_LISTEES_MAX au plus
+}
+
+export interface ColisImmobiles {
+  nombre: number; // colis en route immobiles depuis seuilJours ou plus (hors enlèvements et hors suivi interrompu)
+  seuilJours: number;
+  enRoute: number; // colis en route revus récemment, immobiles ou non (hors enlèvements et hors suivi interrompu)
+  enlevements: number; // enlèvements à l'entrepôt écartés (code ENL_, sans suivi), non listés
+  suiviInterrompu: SuiviInterrompu;
   joursMax: number | null; // le plus ancien
   commandes: string[]; // les plus anciens d'abord, COMMANDES_LISTEES_MAX au plus
   derniereObservation: Date | null; // dernière vue du passage parmi les lignes lues : fraîcheur de la mesure
@@ -735,20 +752,32 @@ export interface ColisImmobiles {
 
 const jourCalendaire = (d: Date, maintenant: Date): number => Math.max(0, Math.floor((maintenant.getTime() - d.getTime()) / JOUR_MS));
 
+// Tous les colis de l'entrée en ENL_* : un enlèvement. Entrée absente ou sans colis : jamais un enlèvement (rien ne le prouve).
+export function estEnlevement(expeditions: ExpeditionGardee[] | null): boolean {
+  const colis = (expeditions ?? []).flatMap((e) => e.colis);
+  return colis.length > 0 && colis.every((c) => typeof c.transporteur === 'string' && c.transporteur.trim().toUpperCase().startsWith(PREFIXE_ENLEVEMENT));
+}
+
 export function colisImmobiles(lignes: ColisEnRoute[], maintenant: Date, seuilJours = SEUIL_IMMOBILE_JOURS): ColisImmobiles {
   const partiel = lignes.length > COLIS_LUS_MAX;
   const lues = partiel ? lignes.slice(0, COLIS_LUS_MAX) : lignes;
-  const ages = lues.map((l) => {
+  const enlevements = lues.filter((l) => estEnlevement(l.expeditions)).length;
+  const ages = lues.filter((l) => !estEnlevement(l.expeditions)).map((l) => {
     let depuis = l.etatDepuis;
     if (l.etat === 40 && l.expeditions !== null) {
       const dates = l.expeditions.flatMap((e) => e.colis.map((c) => (c.dateExpedition === null ? NaN : Date.parse(c.dateExpedition)))).filter((t) => !Number.isNaN(t));
       if (dates.length > 0) depuis = new Date(Math.max(...dates));
     }
-    return { commande: l.commande, jours: jourCalendaire(depuis, maintenant) };
+    return { commande: l.commande, etat: l.etat, jours: jourCalendaire(depuis, maintenant) };
   });
-  const immobiles = ages.filter((a) => a.jours >= seuilJours).sort((a, b) => b.jours - a.jours || a.commande.localeCompare(b.commande));
+  const plusAnciens = (a: { commande: string; jours: number }, b: { commande: string; jours: number }) => b.jours - a.jours || a.commande.localeCompare(b.commande);
+  const interrompus = ages.filter((a) => a.etat === 40 && a.jours > SEUIL_SUIVI_INTERROMPU_JOURS).sort(plusAnciens);
+  const suivis = ages.filter((a) => !(a.etat === 40 && a.jours > SEUIL_SUIVI_INTERROMPU_JOURS));
+  const immobiles = suivis.filter((a) => a.jours >= seuilJours).sort(plusAnciens);
   return {
-    nombre: immobiles.length, seuilJours, enRoute: lues.length, joursMax: immobiles[0]?.jours ?? null,
+    nombre: immobiles.length, seuilJours, enRoute: suivis.length, enlevements,
+    suiviInterrompu: { nombre: interrompus.length, seuilJours: SEUIL_SUIVI_INTERROMPU_JOURS, joursMax: interrompus[0]?.jours ?? null, commandes: interrompus.slice(0, COMMANDES_LISTEES_MAX).map((a) => a.commande) },
+    joursMax: immobiles[0]?.jours ?? null,
     commandes: immobiles.slice(0, COMMANDES_LISTEES_MAX).map((a) => a.commande),
     derniereObservation: lues.length === 0 ? null : new Date(Math.max(...lues.map((l) => l.derniereVue.getTime()))), partiel,
   };

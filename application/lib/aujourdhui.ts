@@ -174,6 +174,16 @@ export function comparaisonVentes(c: ComparaisonVentes | null): string | null {
   return a > 0 ? AUJOURDHUI.ventesPlus(pourcent(a)) : AUJOURDHUI.ventesMoins(pourcent(a));
 }
 
+// Suivi interrompu (état 40 figé, groupe à part) : rien quand il n'y en a aucun. Même pluriel que le vocabulaire, jamais « immobile ».
+export function phraseSuiviInterrompu(s: { nombre: number; seuilJours: number }): string | null {
+  return Number.isInteger(s.nombre) && s.nombre > 0 ? AUJOURDHUI.colisInterrompu(s.nombre, s.seuilJours) : null;
+}
+
+// Mention discrète des enlèvements à l'entrepôt écartés du compte (jamais listés) : rien à zéro.
+export function phraseEnlevements(n: number): string | null {
+  return Number.isInteger(n) && n > 0 ? AUJOURDHUI.colisEnlevements(n) : null;
+}
+
 // Colis immobiles : rien sans colis en route revu récemment (aucune mesure à dire), « aucun » quand aucun n'est immobile, sinon le compte.
 export function phraseColis(c: { nombre: number; enRoute: number; seuilJours: number; partiel: boolean }): string | null {
   if (c.enRoute === 0) return null;

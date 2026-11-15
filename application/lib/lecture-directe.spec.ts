@@ -956,7 +956,43 @@ describe('U2 · colis immobiles sur toute la boutique (base, lecture seule)', ()
       ligne('#2', 55, 5), ligne('#3', 60, 4), ligne('#4', 40, 9, 0, exp(null)), ligne('#5', 40, 1, 0, exp('2026-11-12')),
     ], NOW);
     assert.deepEqual([r.nombre, r.enRoute, r.joursMax, r.commandes, r.seuilJours, r.partiel], [3, 5, 12, ['#1', '#4', '#2'], 5, false]);
-    assert.deepEqual(colisImmobiles([], NOW), { nombre: 0, seuilJours: 5, enRoute: 0, joursMax: null, commandes: [], derniereObservation: null, partiel: false });
+    assert.deepEqual(colisImmobiles([], NOW), { nombre: 0, seuilJours: 5, enRoute: 0, enlevements: 0, suiviInterrompu: { nombre: 0, seuilJours: 15, joursMax: null, commandes: [] }, joursMax: null, commandes: [], derniereObservation: null, partiel: false });
+  });
+
+  const enl = (code: string | null, n = 1) => [{ etat: 'Expédiée', codeEtat: 40, colis: Array.from({ length: n }, () => ({ transporteur: code, numeroSuivi: null, etat: null, codeEtat: 40, dateExpedition: '2026-10-01' })) }];
+
+  it('enlèvement à l\'entrepôt : exclu d\'après le code transporteur ENL_, même avec un n° standard ; compté à part, jamais listé', () => {
+    const r = colisImmobiles([
+      ligne('#15000', 40, 30, 0, enl('ENL_COL')), // n° standard, code ENL : écarté
+      ligne('#CMDSORTIEBXRU', 40, 30, 0, enl('ENL_COL')), ligne('#S-CONSO', 55, 30, 0, enl('ENL_COL', 2)),
+      ligne('#15001', 55, 8, 0, enl('COL_EXP')), // même n° standard, vrai transporteur : compté
+    ], NOW);
+    assert.deepEqual([r.nombre, r.enRoute, r.enlevements, r.commandes, r.suiviInterrompu.nombre], [1, 1, 3, ['#15001'], 0]);
+  });
+
+  it('#14975BIS (réexpédition Chronopost CHR_13P) est un vrai colis : compté ; ENL mêlé à un autre transporteur : pas un enlèvement ; entrée absente ou vide : pas un enlèvement', () => {
+    const mixte = [{ etat: 'x', codeEtat: 55, colis: [{ transporteur: 'ENL_COL', numeroSuivi: null, etat: null, codeEtat: 55, dateExpedition: null }, { transporteur: 'CHR_13P', numeroSuivi: 'X', etat: null, codeEtat: 55, dateExpedition: null }] }];
+    const r = colisImmobiles([ligne('#14975BIS', 55, 9, 0, enl('CHR_13P')), ligne('#2', 55, 9, 0, mixte), ligne('#3', 55, 9, 0, null), ligne('#4', 55, 9, 0, []), ligne('#5', 55, 9, 0, enl(null))], NOW);
+    assert.deepEqual([r.nombre, r.enlevements, r.commandes.length], [5, 0, 5]);
+  });
+
+  it('état 40 : bornes du suivi interrompu (14 et 15 jours restent immobiles, 16 jours sort du compte) ; 55 et 60 inchangés à 40 jours', () => {
+    const e = (j: number) => exp(il(j).toISOString().slice(0, 10));
+    const r = colisImmobiles([
+      ligne('#14', 40, 14, 0, e(14)), ligne('#15', 40, 15, 0, e(15)), ligne('#16', 40, 16, 0, e(16)), ligne('#60j', 40, 60, 0, e(60)),
+      ligne('#55', 55, 40), ligne('#60', 60, 40),
+    ], NOW);
+    assert.deepEqual([r.nombre, r.commandes, r.enRoute], [4, ['#55', '#60', '#15', '#14'], 4]);
+    assert.deepEqual([r.suiviInterrompu.nombre, r.suiviInterrompu.commandes, r.suiviInterrompu.joursMax, r.suiviInterrompu.seuilJours], [2, ['#60j', '#16'], 60, 15]);
+    assert.equal(r.joursMax, 40);
+  });
+
+  it('suivi interrompu : replié sur la première vue de l\'état quand aucune date d\'expédition n\'est gardée ; plafonné à COMMANDES_LISTEES_MAX', () => {
+    const r = colisImmobiles([ligne('#A', 40, 20, 0, null), ...Array.from({ length: 25 }, (_, i) => ligne(`#B${String(i).padStart(2, '0')}`, 40, 30, 0, exp('2026-10-01')))], NOW);
+    assert.equal(r.suiviInterrompu.nombre, 26);
+    assert.equal(r.suiviInterrompu.commandes.length, 20);
+    assert.equal(r.suiviInterrompu.commandes[0], '#B00');
+    assert.equal(r.nombre, 0);
   });
 
   it('plus de 5 000 lignes : partiel ; fraîcheur de la mesure rendue', () => {

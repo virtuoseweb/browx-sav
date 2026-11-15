@@ -239,6 +239,10 @@ export function notificationDemande(r: Recherche, f: FaitsNotification): Notific
 export const ETATS_EN_ROUTE_DEMANDE: readonly number[] = [40, 55, 60];
 export const FRAICHEUR_JOURS_DEMANDE = 3;
 export const SEUIL_IMMOBILE_DEMANDE = 5;
+// État 40 figé : au-delà de 15 jours sans nouvelle étape, « suivi interrompu » et non « immobile » (SEUIL_SUIVI_INTERROMPU_JOURS). Un enlèvement à
+// l'entrepôt (tous les colis en ENL_*) n'a aucun suivi : aucun fait de mouvement (PREFIXE_ENLEVEMENT).
+export const SEUIL_SUIVI_INTERROMPU_DEMANDE = 15;
+export const PREFIXE_ENLEVEMENT_DEMANDE = 'ENL_';
 
 export type SourceFait = 'shopify' | 'futurlog' | 'service';
 export interface Fait { texte: string; source: SourceFait; alerte?: boolean }
@@ -290,11 +294,14 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
       }
     }
     const o = e.observations.find((x) => x.commande === numero);
-    if (o !== undefined && ETATS_EN_ROUTE_DEMANDE.includes(o.etat) && o.derniereVue.getTime() >= maintenant.getTime() - FRAICHEUR_JOURS_DEMANDE * 86_400_000) {
+    const colisDeLaCommande = f === undefined ? [] : f.expeditions.flatMap((x) => x.colis);
+    const enlevement = colisDeLaCommande.length > 0 && colisDeLaCommande.every((c) => typeof c.transporteur === 'string' && c.transporteur.trim().toUpperCase().startsWith(PREFIXE_ENLEVEMENT_DEMANDE));
+    if (o !== undefined && !enlevement && ETATS_EN_ROUTE_DEMANDE.includes(o.etat) && o.derniereVue.getTime() >= maintenant.getTime() - FRAICHEUR_JOURS_DEMANDE * 86_400_000) {
       const valides = dates.filter((t) => !Number.isNaN(t));
       const depuis = o.etat === 40 && valides.length > 0 ? new Date(Math.max(...valides)) : o.etatDepuis;
       const j = joursEcoules(depuis, maintenant);
-      faits.push(j >= SEUIL_IMMOBILE_DEMANDE ? { texte: DEMANDE.immobile(j), source: 'futurlog', alerte: true } : { texte: DEMANDE.mouvement(j), source: 'futurlog' });
+      if (o.etat === 40 && j > SEUIL_SUIVI_INTERROMPU_DEMANDE) faits.push({ texte: DEMANDE.suiviInterrompu(j), source: 'futurlog', alerte: true });
+      else faits.push(j >= SEUIL_IMMOBILE_DEMANDE ? { texte: DEMANDE.immobile(j), source: 'futurlog', alerte: true } : { texte: DEMANDE.mouvement(j), source: 'futurlog' });
     }
     for (const t of e.tickets.filter((x) => x.commande === numero).sort((a, b) => a.le.getTime() - b.le.getTime())) {
       const etat = Object.hasOwn(STATUT_TICKET_EQUIPE, t.statut) ? STATUT_TICKET_EQUIPE[t.statut as keyof typeof STATUT_TICKET_EQUIPE] : null;
