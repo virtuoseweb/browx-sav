@@ -1,0 +1,284 @@
+// Revue des simulations : lectures de l'application (cartes de la page d'une demande, page « Mise en service ») et des scripts, et l'avis de l'équipe
+// (store/schema-simulations.ts). L'avis est un simple ÉTAT DE VUE : rien n'est envoyé, aucun réglage ne change ; le routeur, les envois, le disjoncteur
+// et le canvas ne le lisent jamais (jobs/ombre-isolement.test.ts). Aucun texte de cliente : codes, identifiants, dates, et la note courte de la personne
+// qui donne son avis. L'application lit `simulations`, écrite par le pas d'ombre ; elle ne lit jamais la table de la première lecture (garde de source).
+import { and, asc, eq, inArray, isNotNull, not, like, or, sql } from 'drizzle-orm';
+import type { CodeAction, CodeMessage } from '../core/route/types.ts';
+import type { Db } from './db.ts';
+import { exigerAuteur } from './reglages.ts';
+import { RefusReglage } from './reglages.ts';
+import { brouillons, decisions, dossiers, envois, tickets } from './schema.ts';
+import { ATTENDUS, NOTE_MAX, MOTIF_NOTE_INTERDIT, avisSimulations, concordances, simulations, VERDICTS_AVIS } from './schema-simulations.ts';
+import type { Attendu, Ecart, VerdictAvis } from './schema-simulations.ts';
+import { PREFIXES_EXECUTEUR } from './tableau.ts';
+
+type Lecture = Pick<Db, 'select'>;
+
+export type Cible = { genre: 'decision' | 'simulation'; id: number };
+export const cleDeCible = (c: Cible): string => `${c.genre}:${c.id}`;
+
+export interface AvisLu {
+  auteur: string;
+  verdict: VerdictAvis;
+  attendu: Attendu | null;
+  note: string | null;
+  modifieLe: Date;
+}
+export interface ConcordanceLue {
+  processusEquipe: string | null;
+  intentionTraitee: string | null;
+  confiance: string | null;
+  verdictJuge: string;
+  ecart: Ecart;
+  reponseEquipeLe: Date | null;
+  jugeLe: Date;
+}
+// Une carte : ce que le routeur a décidé (genre `decision`, le service avait la main) ou aurait décidé juste avant une réponse de l'équipe (genre
+// `simulation`). Mêmes champs, pour un même rendu.
+export interface CarteLue {
+  cible: Cible;
+  filId: string;
+  messageGmail: string; // le message de la cliente auquel la carte répond (jamais affiché : sert à la placer dans la conversation)
+  le: Date; // décision : decide_le ; simulation : date du message simulé, à défaut celle du calcul
+  rang: number | null; // simulation : k-ième réponse de l'équipe
+  contexteEquipeRetire: boolean;
+  versionRouteur: string;
+  route: string;
+  routeAujourdhui: string;
+  codeMessage: CodeMessage | null;
+  actions: CodeAction[];
+  motif: string;
+  regle: string;
+  urgente: boolean;
+  flux: string | null;
+  intentionA: string | null;
+  intentionB: string | null;
+  numeroRetenu: string | null;
+  prenomPresent: boolean;
+  variante: string | null;
+  etape: string | null; // simulation seulement
+  signaux: string[];
+  familles: string[];
+  identiteConfirmee: boolean | null;
+  clientConnu: boolean | null; // décision seulement
+  retrouvePar: string | null;
+  categorieFormulaire: string | null;
+  sansClassifieur: boolean | null;
+  // Décision : ce que le service a réellement fait (d'après les envois et les tickets) ; simulation : toujours rien (rien n'est parti).
+  agi: { envoye: boolean; ticket: boolean; brouillon: boolean };
+  reponseEquipeLe: Date | null; // simulation : la réponse de l'équipe en face
+  reponseEquipe: boolean; // une réponse de l'équipe a été relevée (identifiant Gmail gardé)
+  reponseEquipeGmailId: string | null; // son identifiant Gmail (jamais un texte) : lie la carte au message de la conversation
+  concordance: ConcordanceLue | null;
+  avis: AvisLu[];
+}
+
+const RE_EXECUTEUR = `^(${PREFIXES_EXECUTEUR.join('|')}):`;
+
+// Cartes des fils d'une demande. Décisions : celles du routeur (ni exécuteur, ni rejeu), SAUF la première d'un fil repris par l'équipe (`fil_humain`) :
+// celle-là est remplacée par ses simulations (une par réponse de l'équipe). Aucune autre décision n'est filtrée : « il vous l'aurait laissée » et
+// « rien à faire » ont leur carte. Plus anciennes d'abord (puis rang, puis identifiant).
+export async function lireCartes(db: Lecture, filIds: readonly string[]): Promise<CarteLue[]> {
+  if (filIds.length === 0) return [];
+  const ids = [...filIds];
+  const [decs, sims] = await Promise.all([
+    db.select().from(decisions).where(and(
+      inArray(decisions.filId, ids), not(sql`${decisions.messageGmail} ~ ${RE_EXECUTEUR}`), not(like(decisions.versionRouteur, '%-rejeu')),
+    )).orderBy(asc(decisions.decideLe), asc(decisions.id)),
+    db.select().from(simulations).where(inArray(simulations.filId, ids)).orderBy(asc(simulations.filId), asc(simulations.rang), asc(simulations.calculeLe), asc(simulations.id)),
+  ]).then(([d, toutes]) => {
+    // Une carte par réponse de l'équipe (fil, rang) : la simulation la plus récente, toutes versions du routeur confondues (jamais deux cartes
+    // contradictoires pour la même réponse). Une ancienne version n'a plus de carte, donc plus d'avis possible (commandes-avis.ts relit ces cartes).
+    const recente = new Map<string, (typeof toutes)[number]>();
+    for (const s of toutes) recente.set(`${s.filId}|${s.rang}`, s); // triées par date de calcul : la dernière l'emporte
+    return [d, [...recente.values()]] as const;
+  });
+  const idsDecisions = decs.map((d) => d.id);
+  const idsSimulations = sims.map((s) => s.id);
+  const [lEnvois, lTickets, lBrouillons, lAvis, lConcordances] = await Promise.all([
+    idsDecisions.length === 0 ? [] : db.select({ decisionId: envois.decisionId, statut: envois.statut }).from(envois).where(inArray(envois.decisionId, idsDecisions)),
+    idsDecisions.length === 0 ? [] : db.select({ decisionId: tickets.decisionId, statut: tickets.statut }).from(tickets).where(inArray(tickets.decisionId, idsDecisions)),
+    idsDecisions.length === 0 ? [] : db.select({ decisionId: brouillons.decisionId, statut: brouillons.statut }).from(brouillons).where(inArray(brouillons.decisionId, idsDecisions)),
+    db.select().from(avisSimulations).where(or(
+      idsDecisions.length === 0 ? undefined : inArray(avisSimulations.decisionId, idsDecisions),
+      idsSimulations.length === 0 ? undefined : inArray(avisSimulations.simulationId, idsSimulations),
+    )).orderBy(asc(avisSimulations.creeLe)),
+    db.select().from(concordances).where(or(
+      idsDecisions.length === 0 ? undefined : inArray(concordances.decisionId, idsDecisions),
+      idsSimulations.length === 0 ? undefined : inArray(concordances.simulationId, idsSimulations),
+    )).orderBy(asc(concordances.jugeLe)),
+  ]);
+  const avisDe = new Map<string, AvisLu[]>();
+  for (const a of lAvis) {
+    const c: Cible = a.decisionId !== null ? { genre: 'decision', id: a.decisionId } : { genre: 'simulation', id: a.simulationId! };
+    avisDe.set(cleDeCible(c), [...(avisDe.get(cleDeCible(c)) ?? []), { auteur: a.auteur, verdict: a.verdict, attendu: a.attendu, note: a.note, modifieLe: a.modifieLe }]);
+  }
+  const concordanceDe = new Map<string, ConcordanceLue>(); // la dernière écrite l'emporte (plus récente version du juge)
+  for (const c of lConcordances) {
+    const cible: Cible = c.decisionId !== null ? { genre: 'decision', id: c.decisionId } : { genre: 'simulation', id: c.simulationId! };
+    concordanceDe.set(cleDeCible(cible), {
+      processusEquipe: c.processusEquipe, intentionTraitee: c.intentionTraitee, confiance: c.confiance, verdictJuge: c.verdictJuge, ecart: c.ecart,
+      reponseEquipeLe: c.reponseEquipeLe, jugeLe: c.jugeLe,
+    });
+  }
+  const aAgi = (id: number) => ({
+    envoye: lEnvois.some((e) => e.decisionId === id && e.statut === 'envoye'),
+    ticket: lTickets.some((t) => t.decisionId === id && t.statut === 'cree'),
+    brouillon: lBrouillons.some((b) => b.decisionId === id && (b.statut === 'cree' || b.statut === 'envoye')),
+  });
+  const premiereHumaine = new Set(decs.filter((d) => d.motif === 'fil_humain' && d.route === 'exception').map((d) => d.filId));
+  const cartes: CarteLue[] = [];
+  const filsAvecSimulation = new Set(sims.map((s) => s.filId));
+  for (const d of decs) {
+    // Remplacée par ses simulations : seulement quand celles-ci existent ; sinon la décision réelle reste visible (jamais une carte absente).
+    if (d.motif === 'fil_humain' && d.route === 'exception' && filsAvecSimulation.has(d.filId) && premiereHumaine.has(d.filId)) continue;
+    const cible: Cible = { genre: 'decision', id: d.id };
+    cartes.push({
+      cible, filId: d.filId, messageGmail: d.messageGmail, le: d.decideLe, rang: null, contexteEquipeRetire: false, versionRouteur: d.versionRouteur, route: d.route,
+      routeAujourdhui: d.routeAujourdhui, codeMessage: d.codeMessage, actions: d.actions, motif: d.motif, regle: d.regle, urgente: d.urgente,
+      flux: null, intentionA: d.intentionA, intentionB: d.intentionB, numeroRetenu: d.numeroRetenu, prenomPresent: d.prenomPresent, variante: d.variante,
+      etape: null, signaux: [], familles: [], identiteConfirmee: null, clientConnu: d.clientConnu, retrouvePar: d.retrouvePar, categorieFormulaire: d.categorieFormulaire,
+      sansClassifieur: null, agi: aAgi(d.id), reponseEquipeLe: null, reponseEquipe: false, reponseEquipeGmailId: null,
+      concordance: concordanceDe.get(cleDeCible(cible)) ?? null, avis: avisDe.get(cleDeCible(cible)) ?? [],
+    });
+  }
+  for (const s of sims) {
+    const cible: Cible = { genre: 'simulation', id: s.id };
+    cartes.push({
+      cible, filId: s.filId, messageGmail: s.messageGmail, le: s.messageLe ?? s.calculeLe, rang: s.rang, contexteEquipeRetire: s.contexteEquipeRetire, versionRouteur: s.versionOmbre,
+      route: s.route, routeAujourdhui: s.routeAujourdhui, codeMessage: s.codeMessage, actions: s.actions, motif: s.motif, regle: s.regle, urgente: s.urgente, flux: s.flux,
+      intentionA: s.intentionA, intentionB: s.intentionB, numeroRetenu: s.numeroRetenu, prenomPresent: s.prenomPresent, variante: s.variante, etape: s.etape,
+      signaux: s.signaux, familles: s.familles, identiteConfirmee: s.identiteConfirmee, clientConnu: null, retrouvePar: null, categorieFormulaire: null,
+      sansClassifieur: s.sansClassifieur, agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: s.reponseEquipeLe, reponseEquipe: s.reponseEquipeGmailId !== null, reponseEquipeGmailId: s.reponseEquipeGmailId,
+      concordance: concordanceDe.get(cleDeCible(cible)) ?? null, avis: avisDe.get(cleDeCible(cible)) ?? [],
+    });
+  }
+  return cartes.sort((a, b) => a.le.getTime() - b.le.getTime() || (a.rang ?? 0) - (b.rang ?? 0) || a.cible.id - b.cible.id);
+}
+
+// --- Avis de l'équipe ---
+
+export const CODES_REFUS_AVIS = ['auteur_invalide', 'cible_invalide', 'verdict_invalide', 'attendu_invalide', 'note_invalide', 'cible_inconnue'] as const;
+export type CodeRefusAvis = (typeof CODES_REFUS_AVIS)[number];
+// Code court seulement : l'application le traduit en mots (jamais le texte d'une erreur).
+export class RefusAvis extends Error {
+  code: CodeRefusAvis;
+  constructor(code: CodeRefusAvis) {
+    super(`avis refusé (${code})`);
+    this.name = 'RefusAvis';
+    this.code = code;
+  }
+}
+
+export interface NouvelAvis {
+  auteur: string;
+  cible: Cible;
+  verdict: string;
+  attendu?: string | null;
+  note?: string | null;
+}
+const ID_MAX = 2_147_483_647;
+const MOTIF_NOTE = new RegExp(MOTIF_NOTE_INTERDIT, 'i');
+
+// Avis valide, normalisé (mêmes règles que les contraintes de la table, refusées ici avec un code avant d'atteindre la base). « C'est juste » ne garde
+// ni ce qu'il aurait fallu faire, ni note ; « À corriger » exige ce qu'il aurait fallu faire (liste fermée) et accepte une note courte, sans arobase,
+// URL ni suite de 5 chiffres même séparés (NFKC, sans casse : MOTIF_NOTE_INTERDIT).
+export function avisValide(a: NouvelAvis): { auteur: string; cible: Cible; verdict: VerdictAvis; attendu: Attendu | null; note: string | null } {
+  let auteur: string;
+  try {
+    auteur = exigerAuteur(a.auteur);
+  } catch (e) {
+    if (e instanceof RefusReglage) throw new RefusAvis('auteur_invalide');
+    throw e;
+  }
+  if ((a.cible.genre !== 'decision' && a.cible.genre !== 'simulation') || !Number.isInteger(a.cible.id) || a.cible.id < 1 || a.cible.id > ID_MAX) throw new RefusAvis('cible_invalide');
+  if (!(VERDICTS_AVIS as readonly string[]).includes(a.verdict)) throw new RefusAvis('verdict_invalide');
+  const verdict = a.verdict as VerdictAvis;
+  if (verdict === 'juste') return { auteur, cible: a.cible, verdict, attendu: null, note: null };
+  if (a.attendu == null || !(ATTENDUS as readonly string[]).includes(a.attendu)) throw new RefusAvis('attendu_invalide');
+  const note = (a.note ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  if (note.length > NOTE_MAX || MOTIF_NOTE.test(note)) throw new RefusAvis('note_invalide');
+  return { auteur, cible: a.cible, verdict, attendu: a.attendu as Attendu, note: note === '' ? null : note };
+}
+
+export type IssueAvis = 'cree' | 'modifie';
+
+// Un avis par personne et par cible, modifiable : le second envoi de la même personne remplace le premier (verdict, ce qu'il aurait fallu faire, note).
+export async function ecrireAvis(db: Db, brut: NouvelAvis): Promise<IssueAvis> {
+  const a = avisValide(brut);
+  const colonne = a.cible.genre === 'decision' ? avisSimulations.decisionId : avisSimulations.simulationId;
+  const existe = a.cible.genre === 'decision'
+    ? await db.select({ id: decisions.id }).from(decisions).where(eq(decisions.id, a.cible.id))
+    : await db.select({ id: simulations.id }).from(simulations).where(eq(simulations.id, a.cible.id));
+  if (existe.length === 0) throw new RefusAvis('cible_inconnue');
+  return db.transaction(async (tx) => {
+    const lignes = await tx.update(avisSimulations).set({ verdict: a.verdict, attendu: a.attendu, note: a.note, modifieLe: sql`now()` })
+      .where(and(eq(colonne, a.cible.id), eq(avisSimulations.auteur, a.auteur))).returning({ id: avisSimulations.id });
+    if (lignes.length > 0) return 'modifie' as const;
+    await tx.insert(avisSimulations).values({
+      decisionId: a.cible.genre === 'decision' ? a.cible.id : null, simulationId: a.cible.genre === 'simulation' ? a.cible.id : null,
+      auteur: a.auteur, verdict: a.verdict, attendu: a.attendu, note: a.note,
+    });
+    return 'cree' as const;
+  });
+}
+
+// --- Lecture pour la page de mesure et les scripts ---
+
+// Une ligne par cible qui compte pour la mesure : toute simulation, et toute décision réelle avec un avis ou une concordance. Codes seulement.
+export interface LigneMesureSimulation {
+  cible: Cible;
+  filId: string;
+  dossierId: number | null; // lien vers la demande
+  flux: string | null;
+  route: string;
+  codeMessage: string | null;
+  actions: string[];
+  regle: string;
+  motif: string;
+  version: string;
+  rang: number | null;
+  le: Date;
+  avis: { auteur: string; verdict: VerdictAvis; attendu: Attendu | null; note: string | null }[];
+  concordance: { ecart: Ecart; processusEquipe: string | null; verdictJuge: string; versionJuge: string } | null;
+}
+
+export async function lireLignesMesure(db: Lecture): Promise<LigneMesureSimulation[]> {
+  const [sims, decs, lAvis, lConc] = await Promise.all([
+    db.select({
+      id: simulations.id, filId: simulations.filId, flux: simulations.flux, route: simulations.route, codeMessage: simulations.codeMessage, actions: simulations.actions,
+      regle: simulations.regle, motif: simulations.motif, version: simulations.versionOmbre, rang: simulations.rang, le: simulations.calculeLe, dossierId: decisions.dossierId,
+    }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId)).orderBy(asc(simulations.id)),
+    db.select({
+      id: decisions.id, filId: decisions.filId, route: decisions.route, codeMessage: decisions.codeMessage, actions: decisions.actions, regle: decisions.regle, motif: decisions.motif,
+      version: decisions.versionRouteur, le: decisions.decideLe, dossierId: decisions.dossierId, flux: dossiers.flux,
+    }).from(decisions).leftJoin(dossiers, eq(dossiers.id, decisions.dossierId)).where(or(
+      sql`exists (select 1 from ${avisSimulations} where ${avisSimulations.decisionId} = ${decisions.id})`,
+      sql`exists (select 1 from ${concordances} where ${concordances.decisionId} = ${decisions.id})`,
+    )).orderBy(asc(decisions.id)),
+    db.select().from(avisSimulations).orderBy(asc(avisSimulations.id)),
+    db.select().from(concordances).where(isNotNull(concordances.ecart)).orderBy(asc(concordances.jugeLe)),
+  ]);
+  const avisDe = new Map<string, LigneMesureSimulation['avis']>();
+  for (const a of lAvis) {
+    const k = cleDeCible(a.decisionId !== null ? { genre: 'decision', id: a.decisionId } : { genre: 'simulation', id: a.simulationId! });
+    avisDe.set(k, [...(avisDe.get(k) ?? []), { auteur: a.auteur, verdict: a.verdict, attendu: a.attendu, note: a.note }]);
+  }
+  const concDe = new Map<string, NonNullable<LigneMesureSimulation['concordance']>>();
+  for (const c of lConc) {
+    const k = cleDeCible(c.decisionId !== null ? { genre: 'decision', id: c.decisionId } : { genre: 'simulation', id: c.simulationId! });
+    concDe.set(k, { ecart: c.ecart, processusEquipe: c.processusEquipe, verdictJuge: c.verdictJuge, versionJuge: c.versionJuge });
+  }
+  const sortie: LigneMesureSimulation[] = [];
+  for (const s of sims) {
+    const cible: Cible = { genre: 'simulation', id: s.id };
+    sortie.push({ cible, filId: s.filId, dossierId: s.dossierId, flux: s.flux, route: s.route, codeMessage: s.codeMessage, actions: s.actions, regle: s.regle, motif: s.motif,
+      version: s.version, rang: s.rang, le: s.le, avis: avisDe.get(cleDeCible(cible)) ?? [], concordance: concDe.get(cleDeCible(cible)) ?? null });
+  }
+  for (const d of decs) {
+    const cible: Cible = { genre: 'decision', id: d.id };
+    sortie.push({ cible, filId: d.filId, dossierId: d.dossierId, flux: d.flux, route: d.route, codeMessage: d.codeMessage, actions: d.actions, regle: d.regle, motif: d.motif,
+      version: d.version, rang: null, le: d.le, avis: avisDe.get(cleDeCible(cible)) ?? [], concordance: concDe.get(cleDeCible(cible)) ?? null });
+  }
+  return sortie;
+}

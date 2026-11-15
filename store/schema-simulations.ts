@@ -1,0 +1,163 @@
+// Simulations du service et revue de l'équipe (migration 0031, docs/architecture.md « Simulations, avis et concordance »). Trois tables :
+//  - `simulations` : ce que le routeur AURAIT fait juste avant chaque réponse de l'équipe dans un fil (rang 1, 2, 3...), avec l'explication en codes
+//    et en faits (jamais un texte de cliente, jamais un nom). Écrite par le pas d'ombre (jobs/ombre-humain.ts), lue par l'application (les cartes de la
+//    page d'une demande, la page « Mise en service ») : la table de la première lecture (migration 0023), elle, reste isolée de l'application (jobs/ombre-isolement.test.ts) ;
+//  - `avis_simulations` : l'avis d'un membre de l'équipe sur une carte (« C'est juste » ou « À corriger » et ce qu'il aurait fallu faire) ;
+//  - `concordances` : ce que le juge aveugle (scripts/juge-concordance.ts --ecrire) a lu dans la réponse réelle de l'équipe, et l'écart calculé EN CODE
+//    (store/ecarts.ts) avec ce que le service aurait fait.
+// Une cible d'avis ou de concordance est SOIT une décision réelle du passage (le service a décidé avant que l'équipe réponde), SOIT une simulation :
+// deux clés étrangères dont une seule est posée (contrainte `..._cible`), jamais une paire (genre, id) sans clé étrangère.
+// Fichier à part de store/schema.ts : celui-ci entre dans la version du routeur (store/db.ts l'importe), ces tables n'y entrent pas, et ni le routeur,
+// ni un envoi, ni le disjoncteur ne les lisent (garde de source, jobs/ombre-isolement.test.ts). Aucun texte de l'équipe n'y est gardé, hors une note
+// courte et bornée (sans arobase, URL ni suite de 5 chiffres, même séparés) écrite par la personne qui donne son avis.
+import { sql } from 'drizzle-orm';
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { INTENTIONS, ROUTES } from '../core/route/types.ts';
+import type { CodeAction, CodeMessage, Route } from '../core/route/types.ts';
+import { decisions, fils, passages } from './schema.ts';
+
+const instant = (nom: string) => timestamp(nom, { withTimezone: true, mode: 'date' });
+const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
+
+// `chaine` : calculée par le pas du workflow ; `rattrapage` : lancement manuel borné (jobs/ombre-humain.ts --rattrapage). Même liste que SOURCES_OMBRE
+// (store/schema-ombre.ts, recopiée : l'application ne doit pas atteindre ce fichier-là ; un test vérifie l'égalité).
+export const SOURCES_SIMULATION = ['chaine', 'rattrapage'] as const;
+export type SourceSimulation = (typeof SOURCES_SIMULATION)[number];
+export const RANG_MAX = 8; // réponses de l'équipe simulées par fil ; les suivantes sont comptées, jamais simulées
+
+export const VERDICTS_AVIS = ['juste', 'a_corriger'] as const;
+export type VerdictAvis = (typeof VERDICTS_AVIS)[number];
+
+// Ce qu'il aurait fallu faire (« À corriger ») : une réponse type, un ticket Futurlog, laisser la demande à l'équipe, ne rien faire.
+export const CODES_REPONSE_ATTENDUE = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12'] as const;
+export const CODES_TICKET_ATTENDU = ['F1', 'F2', 'F3', 'F4', 'F5'] as const;
+export const ATTENDUS = [...CODES_REPONSE_ATTENDUE, ...CODES_TICKET_ATTENDU, 'laisser', 'rien'] as const;
+export type Attendu = (typeof ATTENDUS)[number];
+
+export const NOTE_MAX = 280;
+// Refus des coordonnées de la cliente dans la note (saisie libre écrite en base) : arobase (et « (at) », « [at] », « arobase »), URL, cinq chiffres ou plus,
+// séparés ou non par une espace, un point ou un tiret (n° de commande, téléphone « 06 12 34 56 78 », code postal « 75 011 »). Lu sans casse, après
+// normalisation NFKC (chiffres et arobase pleine largeur repliés) : en code (avisValide) comme dans la contrainte `avis_note` (normalize(note, NFKC)).
+// Le nom d'une cliente, lui, n'est pas filtrable : le libellé du champ le demande à la personne.
+export const MOTIF_NOTE_INTERDIT = '(@|https?:|www\\.|[0-9]([ .-]?[0-9]){4,}|\\(at\\)|\\[at\\]|arobase)';
+
+// --- Simulations ---
+
+export const simulations = pgTable('simulations', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  decisionId: integer('decision_id').notNull().references(() => decisions.id), // la première décision réelle du fil (exception, fil_humain)
+  filId: text('fil_id').notNull().references(() => fils.id),
+  rang: integer('rang').notNull(), // k-ième réponse de l'équipe après la demande, la simulation se place juste avant elle
+  // Rangs du fil au moment du calcul (jobs/ombre-rangs.ts, hors réponses au-delà de RANG_MAX) : tant que le fil a moins de lignes à cette version, il
+  // redevient cible (rangs coupés par le budget de simulations, ou dont le calcul a échoué), store/ombre-humain.ts `asimuler`.
+  rangsDuFil: integer('rangs_du_fil').notNull(),
+  messageGmail: text('message_gmail').notNull(), // dernier message de la cliente avant cette réponse (identifiant Gmail, jamais un texte)
+  messageLe: instant('message_le'), // date de ce message : point de départ des jours ouvrés de la relance
+  reponseEquipeGmailId: text('reponse_equipe_gmail_id'), // la k-ième réponse de l'équipe (revue humaine et juge), jamais son texte
+  reponseEquipeLe: instant('reponse_equipe_le'),
+  // Faux pour le rang 1 (le fil est coupé avant la première réponse) ; vrai ensuite : les messages de l'équipe ont été retirés du fil lu par le
+  // routeur (celui-ci ne peut pas simuler un fil déjà repris par l'équipe). Les messages de la cliente, eux, sont tous gardés (n° donné plus tôt).
+  contexteEquipeRetire: boolean('contexte_equipe_retire').notNull(),
+  versionOmbre: text('version_ombre').notNull(), // versionDuRouteur du calcul, sans suffixe
+  passageId: integer('passage_id').notNull().references(() => passages.id), // passage « rejeu » de l'ombre
+  route: text('route').$type<Route>().notNull(),
+  routeAujourdhui: text('route_aujourdhui').$type<Route>().notNull(),
+  codeMessage: text('code_message').$type<CodeMessage>(),
+  actions: jsonb('actions').$type<CodeAction[]>().notNull(), // tickets F1 à F5 et gestes que la route aurait faits
+  urgente: boolean('urgente').notNull(),
+  motif: text('motif').notNull(),
+  regle: text('regle').notNull(),
+  flux: text('flux'), // fluxDeDecision (store/db.ts)
+  intentionA: text('intention_a'),
+  intentionB: text('intention_b'),
+  numeroRetenu: text('numero_retenu'),
+  prenomPresent: boolean('prenom_present').notNull(), // le prénom lui-même ne va jamais en base (lu en direct à l'affichage)
+  variante: text('variante'),
+  etape: text('etape').notNull(), // dernière étape de la chaîne du routeur atteinte (Diagnostic.etape)
+  signaux: text('signaux').array().notNull().default(sql`'{}'::text[]`),
+  familles: text('familles').array().notNull().default(sql`'{}'::text[]`),
+  identiteConfirmee: boolean('identite_confirmee'),
+  sansClassifieur: boolean('sans_classifieur').notNull(),
+  source: text('source').$type<SourceSimulation>().notNull(),
+  calculeLe: instant('calcule_le').notNull().defaultNow(),
+}, (t) => [
+  check('simulations_route', sql`${t.route} in (${liste(ROUTES)})`),
+  check('simulations_route_aujourdhui', sql`${t.routeAujourdhui} in (${liste(ROUTES)})`),
+  check('simulations_source', sql`${t.source} in (${liste(SOURCES_SIMULATION)})`),
+  check('simulations_rang', sql`${t.rang} between 1 and ${sql.raw(String(RANG_MAX))}`),
+  check('simulations_rangs_du_fil', sql`${t.rangsDuFil} between ${t.rang} and ${sql.raw(String(RANG_MAX))}`),
+  check('simulations_contexte', sql`${t.contexteEquipeRetire} = (${t.rang} > 1)`),
+  check('simulations_reponse_courte', sql`char_length(${t.reponseEquipeGmailId}) <= 100`),
+  check('simulations_codes', sql`char_length(${t.motif}) <= 200 and char_length(${t.regle}) <= 200 and char_length(${t.etape}) <= 200`),
+  check('simulations_faits', sql`cardinality(${t.signaux}) <= 20 and cardinality(${t.familles}) <= 20 and array_to_string(${t.signaux} || ${t.familles}, ',') ~ '^[A-Za-z0-9_:.,-]*$'`),
+  uniqueIndex('simulations_fil_rang_version').on(t.filId, t.rang, t.versionOmbre),
+  index('simulations_decision').on(t.decisionId),
+  index('simulations_message').on(t.messageGmail),
+]);
+
+// --- Avis de l'équipe ---
+
+export const avisSimulations = pgTable('avis_simulations', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  decisionId: integer('decision_id').references(() => decisions.id), // cible : une décision réelle du passage...
+  simulationId: integer('simulation_id').references(() => simulations.id), // ... ou une simulation, jamais les deux
+  auteur: text('auteur').notNull(), // adresse du membre connecté (jamais une cliente)
+  verdict: text('verdict').$type<VerdictAvis>().notNull(),
+  attendu: text('attendu').$type<Attendu>(), // « À corriger » : ce qu'il aurait fallu faire (obligatoire) ; « C'est juste » : rien
+  note: text('note'),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  modifieLe: instant('modifie_le').notNull().defaultNow(),
+}, (t) => [
+  check('avis_cible', sql`(${t.decisionId} is null) <> (${t.simulationId} is null)`),
+  check('avis_verdict', sql`${t.verdict} in (${liste(VERDICTS_AVIS)})`),
+  check('avis_attendu', sql`(${t.verdict} = 'juste' and ${t.attendu} is null and ${t.note} is null) or (${t.verdict} = 'a_corriger' and ${t.attendu} is not null and ${t.attendu} in (${liste(ATTENDUS)}))`),
+  check('avis_note', sql`${t.note} is null or (char_length(btrim(${t.note})) between 1 and ${sql.raw(String(NOTE_MAX))} and normalize(${t.note}, NFKC) !~* ${sql.raw(`'${MOTIF_NOTE_INTERDIT}'`)})`),
+  check('avis_auteur', sql`char_length(${t.auteur}) between 3 and 200`),
+  uniqueIndex('avis_decision_auteur').on(t.decisionId, t.auteur).where(sql`${t.decisionId} is not null`),
+  uniqueIndex('avis_simulation_auteur').on(t.simulationId, t.auteur).where(sql`${t.simulationId} is not null`),
+]);
+
+// --- Concordance selon le juge (scripts/juge-concordance.ts --ecrire) ---
+
+// Copies des listes fermées de core/juge-concordance.ts (l'application lit ce schéma et n'embarque pas le SDK Anthropic) ; un test vérifie l'égalité.
+export const PROCESSUS_EQUIPE_BASE = [
+  'suivi_info', 'enquete_transporteur', 'livre_non_recu_procedure', 'retour_retractation', 'justificatifs_produit', 'renvoi_remplacement',
+  'remboursement', 'annulation', 'modification_commande', 'point_relais', 'facture', 'demande_precision', 'information_produit', 'redirection',
+  'autre', 'indeterminable',
+] as const;
+export const INTENTIONS_TRAITEES_BASE = [...INTENTIONS, 'indeterminable'] as const;
+export const CONFIANCES_BASE = ['haute', 'moyenne', 'basse'] as const;
+export const VERDICTS_JUGE_BASE = [
+  'non_comparable_sans_classifieur', 'non_comparable_intention', 'non_comparable_juge', 'non_comparable_route', 'meme_intention',
+  'intention_differente', 'meme_processus', 'processus_different',
+] as const;
+// Nature de l'écart, calculée EN CODE (store/ecarts.ts) entre ce que l'équipe a fait selon le juge et ce que le service aurait fait.
+export const ECARTS = [
+  'concordant', 'autre_reponse', 'ticket_manquant', 'ticket_en_trop', 'laisse_mais_automatisable', 'rien_mais_equipe_a_repondu', 'non_comparable',
+] as const;
+export type Ecart = (typeof ECARTS)[number];
+
+// Un nouveau jugement de la même cible avec la même version du juge remplace la ligne. Processus et intention null : appel du juge en échec.
+export const concordances = pgTable('concordances', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  decisionId: integer('decision_id').references(() => decisions.id),
+  simulationId: integer('simulation_id').references(() => simulations.id),
+  versionJuge: text('version_juge').notNull(), // modèle du juge (core/juge-concordance.ts, MODELE_JUGE)
+  processusEquipe: text('processus_equipe'),
+  intentionTraitee: text('intention_traitee'),
+  confiance: text('confiance'),
+  verdictJuge: text('verdict_juge').notNull(),
+  ecart: text('ecart').$type<Ecart>().notNull(),
+  reponseEquipeLe: instant('reponse_equipe_le'),
+  jugeLe: instant('juge_le').notNull().defaultNow(),
+}, (t) => [
+  check('concordances_cible', sql`(${t.decisionId} is null) <> (${t.simulationId} is null)`),
+  check('concordances_processus', sql`${t.processusEquipe} is null or ${t.processusEquipe} in (${liste(PROCESSUS_EQUIPE_BASE)})`),
+  check('concordances_intention', sql`${t.intentionTraitee} is null or ${t.intentionTraitee} in (${liste(INTENTIONS_TRAITEES_BASE)})`),
+  check('concordances_confiance', sql`${t.confiance} is null or ${t.confiance} in (${liste(CONFIANCES_BASE)})`),
+  check('concordances_verdict', sql`${t.verdictJuge} in (${liste(VERDICTS_JUGE_BASE)})`),
+  check('concordances_ecart', sql`${t.ecart} in (${liste(ECARTS)})`),
+  check('concordances_version', sql`char_length(${t.versionJuge}) between 1 and 200`),
+  uniqueIndex('concordances_decision_juge').on(t.decisionId, t.versionJuge).where(sql`${t.decisionId} is not null`),
+  uniqueIndex('concordances_simulation_juge').on(t.simulationId, t.versionJuge).where(sql`${t.simulationId} is not null`),
+]);

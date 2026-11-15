@@ -19,10 +19,11 @@ import { deverrouiller, ouvrir, verrouiller } from '../store/db.ts';
 import type { Base, BilanPassage, Observation } from '../store/db.ts';
 import { empreinteOmbre } from '../store/ombre-humain.ts';
 import type { LigneOmbre } from '../store/ombre-humain.ts';
+import type { LigneSimulation } from '../store/simulations.ts';
 import * as s from '../store/schema.ts';
 import { routesOmbre } from '../store/schema-ombre.ts';
 import {
-  MARQUEUR_OMBRE, OMBRE_MAX, depsReelles, executerOmbre, lireOptionsOmbre, stockageOmbre,
+  MARQUEUR_OMBRE, OMBRE_MAX, OMBRE_MAX_SIMULATIONS, depsReelles, executerOmbre, lireOptionsOmbre, stockageOmbre,
 } from './ombre-humain.ts';
 import type { CibleOmbre, DepsOmbre, OptionsOmbre } from './ombre-humain.ts';
 import { versionDuRouteur } from './passage.ts';
@@ -33,7 +34,7 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const BOITE = 'sav@browx.example';
 const CLIENTE = 'cliente@exemple.test';
 const MAINTENANT = new Date('2026-11-10T10:00:00Z');
-const CHAINE: OptionsOmbre = { jours: 3, max: OMBRE_MAX, source: 'chaine' };
+const CHAINE: OptionsOmbre = { jours: 3, max: OMBRE_MAX, maxSimulations: OMBRE_MAX_SIMULATIONS, source: 'chaine' };
 
 const msg = (p: Partial<Omit<MessageGmail, 'de' | 'date'>> & { de?: string; date?: string }): MessageGmail => ({
   id: p.id ?? 'm', labelIds: [], date: Date.parse(p.date ?? '2026-11-10T07:00:00Z'), entetes: p.entetes ?? {},
@@ -63,6 +64,8 @@ const expedition: ExpeditionFuturlog = {
   colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }],
 };
 
+const RANG_1 = { rang: 1, reponseId: null, reponseLe: null, contexteEquipeRetire: false, fil: { id: 'f', messages: [] } };
+
 let nCible = 0;
 const cible = (filId: string, messageGmail = `${filId}-c1`): CibleOmbre => ({ decisionId: ++nCible, filId, messageGmail, versionRouteur: 'routeur-reel' });
 
@@ -78,7 +81,7 @@ function sourcesFaux(fils: Record<string, FilGmail>, classifier: () => ResultatC
   };
   const sources: Sources = {
     listerFils: async () => { compter('listerFils'); return Object.keys(fils).map((id) => ({ id, historyId: null })); },
-    lireFil: async (id) => { compter('lireFil'); lus.push(id); return fils[id]!; },
+    lireFil: async (id) => { compter('lireFil'); lus.push(id); if (fils[id] === undefined) throw new Error('fil illisible'); return fils[id]; },
     lireExpeditions: async () => { compter('lireExpeditions'); return [expedition]; },
     commandeParNom: async (nom) => { compter('commandeParNom'); return nom === '#15400' ? commande : null; },
     commandesDuClient: async () => { compter('commandesDuClient'); return []; },
@@ -93,6 +96,7 @@ interface Faux {
   deps: DepsOmbre;
   ordre: string[];
   lignes: LigneOmbre[];
+  simulations: LigneSimulation[];
   demarres: Record<string, number>[];
   clotures: { id: number; bilan: BilanPassage }[];
   journal: string[];
@@ -101,10 +105,11 @@ interface Faux {
 }
 function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
   classifier?: () => ResultatClassifieur; ouvert?: boolean; arret?: boolean; table?: boolean; verrou?: boolean; verrouOmbre?: boolean; observations?: Observation[];
-  clore?: () => Promise<void>;
+  clore?: () => Promise<void>; rangsFaits?: number[];
 } = {}): Faux {
   const ordre: string[] = [];
   const lignes: LigneOmbre[] = [];
+  const simulations: LigneSimulation[] = [];
   const demarres: Record<string, number>[] = [];
   const clotures: Faux['clotures'] = [];
   const journal: string[] = [];
@@ -127,11 +132,13 @@ function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
     clore: async (id, bilan) => { ordre.push('clore'); clotures.push({ id, bilan }); await o.clore?.(); },
     sources: async () => { ordre.push('sources'); return src.sources; },
     lireObservations: async () => o.observations ?? [],
+    rangsSimules: async () => new Set(o.rangsFaits ?? []),
+    ecrireSimulation: async (ligne) => { simulations.push(ligne); return true; },
     ecrire: async (ligne) => { lignes.push(ligne); return true; },
     maintenant: () => MAINTENANT,
     journal: (l) => journal.push(l),
   };
-  return { deps, ordre, lignes, demarres, clotures, journal, essais, src };
+  return { deps, ordre, lignes, simulations, demarres, clotures, journal, essais, src };
 }
 
 describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
@@ -227,13 +234,70 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     assert.equal(x.ordre.at(-1), 'deverrouOmbre', 'verrou de l\'ombre rendu même après l\'échec');
   });
 
+  // Trois échanges : la cliente écrit, l'équipe répond, trois fois. Une simulation par réponse de l'équipe, chacune au moment juste avant elle.
+  const echanges = (id: string): FilGmail => ({
+    id, messages: [
+      client(`${id}-c1`, '2026-11-10T07:00:00Z'), equipe(`${id}-e1`, '2026-11-10T08:00:00Z'), client(`${id}-c2`, '2026-11-10T09:00:00Z'),
+      equipe(`${id}-e2`, '2026-11-10T09:30:00Z'), client(`${id}-c3`, '2026-11-10T09:40:00Z'), equipe(`${id}-e3`, '2026-11-10T09:50:00Z'),
+    ],
+  });
+
+  it('s1. une simulation par réponse de l\'équipe : trois rangs, message décidé distinct, réponse et date de chaque rang, contexte retiré dès le rang 2 ; routes_ombre : le rang 1 seul', async () => {
+    const f = faux([cible('a')], { a: echanges('a') });
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.deepEqual(f.simulations.map((x) => [x.rang, x.messageGmail, x.reponseEquipeGmailId, x.contexteEquipeRetire]), [
+      [1, 'a-c1', 'a-e1', false], [2, 'a-c2', 'a-e2', true], [3, 'a-c3', 'a-e3', true],
+    ]);
+    assert.deepEqual(f.simulations.map((x) => x.reponseEquipeLe?.toISOString()), ['2026-11-10T08:00:00.000Z', '2026-11-10T09:30:00.000Z', '2026-11-10T09:50:00.000Z']);
+    assert.deepEqual(f.simulations.map((x) => x.messageLe?.toISOString()), ['2026-11-10T07:00:00.000Z', '2026-11-10T09:00:00.000Z', '2026-11-10T09:40:00.000Z']);
+    for (const x of f.simulations) {
+      assert.deepEqual([x.route, x.codeMessage, x.versionOmbre, x.source, x.decisionId], ['modele_brow_x', 'T6', 'routeur-ombre', 'chaine', 1 + (nCible - 1)]);
+      assert.equal(typeof x.etape, 'string');
+    }
+    assert.deepEqual(f.lignes.map((x) => x.messageGmail), ['a-c1'], 'routes_ombre : première lecture seulement');
+    const comptes = f.clotures[0]!.bilan.comptes!;
+    assert.deepEqual([comptes.simulations, comptes.lignes_ombre, comptes.rangs_neufs, comptes.fils_lus], [3, 1, 3, 1]);
+    assert.equal(f.src.appels.lireFil, 1, 'Gmail lu une seule fois par fil, pas une fois par rang');
+  });
+
+  it('s2. seuls les rangs manquants sont calculés (rang 1 déjà simulé à cette version : rangs 2 et 3, deux fois plus tôt aucun appel refait)', async () => {
+    const f = faux([cible('a')], { a: echanges('a') }, { rangsFaits: [1] });
+    await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual(f.simulations.map((x) => x.rang), [2, 3]);
+    assert.deepEqual(f.lignes, [], 'routes_ombre : le rang 1 n\'est pas recalculé');
+    const tout = faux([cible('b')], { b: echanges('b') }, { rangsFaits: [1, 2, 3] });
+    const r = await executerOmbre(tout.deps, CHAINE);
+    assert.deepEqual([tout.simulations.length, tout.src.appels.classifier ?? 0], [0, 0]);
+    assert.equal(r.issue, 'fait');
+  });
+
+  it('s3. plafond de simulations : au plus maxSimulations rangs par exécution (les plus bas d\'abord), le reste à la suivante', async () => {
+    const f = faux([cible('a'), cible('b')], { a: echanges('a'), b: echanges('b') });
+    await executerOmbre(f.deps, { ...CHAINE, maxSimulations: 4 });
+    assert.deepEqual(f.simulations.map((x) => `${x.filId}${x.rang}`), ['a1', 'a2', 'a3', 'b1']);
+    assert.deepEqual(f.essais, [[1], [2]].map(([x]) => [x! + (nCible - 2)]), 'chaque fil atteint compte sa tentative');
+    const g = faux([cible('a'), cible('b')], { a: echanges('a'), b: echanges('b') });
+    await executerOmbre(g.deps, { ...CHAINE, maxSimulations: 3 });
+    assert.deepEqual(g.simulations.map((x) => `${x.filId}${x.rang}`), ['a1', 'a2', 'a3']);
+    assert.equal(g.essais.length, 1, 'le fil jamais atteint ne perd aucune tentative');
+  });
+
+  it('s4. fil illisible : compté, aucune simulation, la suite continue', async () => {
+    const f = faux([cible('x'), cible('a')], { a: echanges('a') });
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.equal(f.simulations.filter((x) => x.filId === 'a').length, 3);
+    assert.equal(r.comptes.fils_illisibles, 1);
+    assert.equal(r.issue, 'echec');
+  });
+
   it('f. interrupteur absent ou coupé, arrêt global, table absente, aucune cible, verrou tenu : aucun appel externe, aucune ligne, aucun passage', async () => {
     const cas: [Parameters<typeof faux>[2], string, string[]][] = [
       [{ ouvert: false }, 'coupe', ['arret', 'table', 'ouvert']],
       [{ arret: true }, 'arret', ['arret']],
       [{ table: false }, 'table_absente', ['arret', 'table']],
       [{ verrouOmbre: false }, 'ombre_en_cours', ['arret', 'table', 'ouvert', 'verrouOmbre']],
-      [{ verrou: false }, 'verrou_tenu', ['arret', 'table', 'ouvert', 'verrouOmbre', 'cibles', 'version', 'verrouiller', 'deverrouOmbre']],
+      [{ verrou: false }, 'verrou_tenu', ['arret', 'table', 'ouvert', 'verrouOmbre', 'version', 'cibles', 'verrouiller', 'deverrouOmbre']],
     ];
     for (const [o, issue, ordre] of cas) {
       const f = faux([cible('a')], { a: repondu('a') }, o);
@@ -244,7 +308,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     }
     const vide = faux([], {});
     assert.equal((await executerOmbre(vide.deps, CHAINE)).issue, 'aucune_cible');
-    assert.deepEqual(vide.ordre, ['arret', 'table', 'ouvert', 'verrouOmbre', 'cibles', 'deverrouOmbre']);
+    assert.deepEqual(vide.ordre, ['arret', 'table', 'ouvert', 'verrouOmbre', 'version', 'cibles', 'deverrouOmbre']);
   });
 
   it('g. sources : seules des lectures (aucun suivi d\'enquête) ; stockage : toute méthode hors observer et enregistrer lève, les optionnelles sont absentes', async () => {
@@ -252,7 +316,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     await executerOmbre(f.deps, CHAINE);
     // listerFils de Gmail n'est jamais appelé : la liste est celle des cibles.
     assert.deepEqual(Object.keys(f.src.appels).sort(), ['classifier', 'commandesDuClient', 'lireExpeditions', 'lireFil']);
-    const st = stockageOmbre({ lireObservations: async () => [], ecrire: async () => true }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), ecrites: { n: 0 } });
+    const st = stockageOmbre({ lireObservations: async () => [], ecrire: async () => true, ecrireSimulation: async () => true }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), rang: RANG_1, rangsDuFil: 1, ecrites: { n: 0, simulations: 0 } });
     for (const nom of ['etatDuFil', 'ecrireEtat', 'compterEchec', 'numerosDuDemandeur', 'autreCasSurCommande', 'envoisDuFil', 'envoisRecents', 'ticketF1'] as const) {
       await assert.rejects((st[nom] as () => Promise<unknown>)(), new RegExp(`ombre : ${nom} interdit`), nom);
     }
@@ -268,7 +332,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
 
   it('h (doublure). observer : fusion depuis l\'observation existante, rien d\'autre que la lecture', async () => {
     const ancienne: Observation = { commande: '#15400', etat: 30, colise: true, premiereVue: new Date('2026-11-01T00:00:00Z'), derniereVue: new Date('2026-11-05T00:00:00Z'), etatDepuis: new Date('2026-11-01T00:00:00Z'), coliseDepuis: new Date('2026-11-01T00:00:00Z') };
-    const st = stockageOmbre({ lireObservations: async () => [ancienne], ecrire: async () => { throw new Error('écriture'); } }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), ecrites: { n: 0 } });
+    const st = stockageOmbre({ lireObservations: async () => [ancienne], ecrire: async () => { throw new Error('écriture'); }, ecrireSimulation: async () => { throw new Error('écriture'); } }, { cibles: [], versionOmbre: 'v', source: 'chaine', reponses: new Map(), rang: RANG_1, rangsDuFil: 1, ecrites: { n: 0, simulations: 0 } });
     const p = await st.observer([{ commande: '#15400', etat: 40, colise: true }], MAINTENANT);
     assert.deepEqual(p.get('#15400')!.ancienne, ancienne);
     assert.deepEqual([p.get('#15400')!.nouvelle.etat, p.get('#15400')!.nouvelle.etatDepuis.toISOString()], [40, MAINTENANT.toISOString()]);
@@ -299,11 +363,11 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
   });
 
   it('options : chaîne par défaut (3 jours, 6 fils) ; rattrapage borné, --max exigé, refusé au cron et sur GitHub', () => {
-    assert.deepEqual(lireOptionsOmbre([], {}), { jours: 3, max: 6, source: 'chaine' });
-    assert.deepEqual(lireOptionsOmbre(['--depuis-jours', '2'], {}), { jours: 2, max: 6, source: 'chaine' });
+    assert.deepEqual(lireOptionsOmbre([], {}), { jours: 3, max: 6, maxSimulations: 12, source: 'chaine' });
+    assert.deepEqual(lireOptionsOmbre(['--depuis-jours', '2'], {}), { jours: 2, max: 6, maxSimulations: 12, source: 'chaine' });
     assert.throws(() => lireOptionsOmbre(['--depuis-jours', '4'], {}), /ombre : --depuis-jours hors bornes/);
-    assert.deepEqual(lireOptionsOmbre(['--rattrapage', '30', '--max', '3'], {}), { jours: 30, max: 3, source: 'rattrapage' });
-    assert.deepEqual(lireOptionsOmbre(['--rattrapage=10', '--max=50'], {}), { jours: 10, max: 50, source: 'rattrapage' });
+    assert.deepEqual(lireOptionsOmbre(['--rattrapage', '30', '--max', '3'], {}), { jours: 30, max: 3, maxSimulations: 6, source: 'rattrapage' });
+    assert.deepEqual(lireOptionsOmbre(['--rattrapage=10', '--max=50'], {}), { jours: 10, max: 50, maxSimulations: 100, source: 'rattrapage' });
     for (const argv of [['--rattrapage', '31', '--max', '3'], ['--rattrapage', '3'], ['--rattrapage', '3', '--max', '51'], ['--rattrapage', '3', '--max', '0']]) {
       assert.throws(() => lireOptionsOmbre(argv, {}), /ombre : /, argv.join(' '));
     }
@@ -354,11 +418,12 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
   it('a + h + g. de bout en bout : une ligne routes_ombre ; decisions, fils, observations_colis et toute autre table inchangés ; passage d\'ombre marqué rejeu', async () => {
     const id = await decisionReelle('a', 'a-c1');
     await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
-    const avant = await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories']);
+    const avant = await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations']);
     const src = sourcesFaux({ a: repondu('a') });
     const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
     assert.equal(r.issue, 'fait');
-    assert.deepEqual(await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories']), avant, 'aucune autre table écrite (decisions, fils, observations_colis, envois, curseurs…) hors la vue sous_categories');
+    assert.deepEqual(await etat(['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations']), avant, 'aucune autre table écrite (decisions, fils, observations_colis, envois, curseurs…) hors la vue sous_categories et les simulations (tables d\'ombre) ; aucun avis ni concordance');
+    assert.deepEqual((await base.sql`select rang, decision_id, route from simulations`).map((x) => [x.rang, x.decision_id, x.route]), [[1, id, 'modele_brow_x']], 'une simulation de rang 1, sur la décision lue');
     // Seule autre écriture permise : l'intention lue par la route d'ombre, recopiée pour l'affichage (jamais lue par le routeur).
     assert.deepEqual((await base.sql`select decision_id, source, intention, sous_categorie from sous_categories`).map((x) => [x.decision_id, x.source, x.sous_categorie]), [[id, 'ombre', null]]);
     assert.deepEqual((await base.sql`select decision_id, essais from essais_ombre`).map((e) => [e.decision_id, e.essais]), [[id, 1]], 'une tentative notée');
@@ -371,6 +436,28 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     // Relance : déjà calculée, plus une cible ; la ligne n'est jamais réécrite.
     const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
     assert.equal(r2.issue, 'aucune_cible');
+  });
+
+  // Revue logique, constat 1 : un fil coupé par le budget de simulations redevient cible (vraie requête requeteCiblesOmbre, vrai stockage), et la
+  // seconde exécution calcule les rangs manquants ; tous écrits, le fil n'est plus cible.
+  it('s5. budget coupé à 1 : rang 1 seul, puis (espacement passé) la vraie requête rend le fil et les rangs 2 et 3 sont écrits ; complet, plus cible', async () => {
+    const trois: FilGmail = { id: 'a', messages: [
+      client('a-c1', '2026-11-10T07:00:00Z'), equipe('a-e1', '2026-11-10T08:00:00Z'), client('a-c2', '2026-11-10T09:00:00Z'),
+      equipe('a-e2', '2026-11-10T09:30:00Z'), client('a-c3', '2026-11-10T09:40:00Z'), equipe('a-e3', '2026-11-10T09:50:00Z'),
+    ] };
+    await decisionReelle('a', 'a-c1');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const src = sourcesFaux({ a: trois });
+    const deps = { ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT };
+    const rangs = async () => (await base.sql`select rang from simulations order by rang`).map((x) => x.rang as number);
+    assert.equal((await executerOmbre(deps, { ...CHAINE, maxSimulations: 1 })).issue, 'fait');
+    assert.deepEqual(await rangs(), [1]);
+    await base.sql`update essais_ombre set derniere_tentative = now() - interval '13 hours'`;
+    const r2 = await executerOmbre(deps, CHAINE);
+    assert.equal(r2.issue, 'fait', 'le fil incomplet est redevenu cible');
+    assert.deepEqual(await rangs(), [1, 2, 3]);
+    await base.sql`update essais_ombre set derniere_tentative = now() - interval '13 hours'`;
+    assert.equal((await executerOmbre(deps, CHAINE)).issue, 'aucune_cible', 'complet : plus cible');
   });
 
   it('enquête et proposition ouvertes (enquete_active, proposition_active = oui) : l\'ombre n\'écrit aucune enquête ni proposition, seuls A et B sont appelés', async () => {

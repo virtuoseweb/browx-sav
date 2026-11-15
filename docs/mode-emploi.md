@@ -127,6 +127,12 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
   - « Futurlog vérifié il y a 2 h », ou « Pas encore de nouvelle de Futurlog ».
 
   Deux lignes demandent de la prudence : « Commande … introuvable dans Shopify » et « La commande … n’est pas à son adresse e-mail ». Vérifiez dans Shopify.
+- **Le service aurait…** : sous la conversation, une carte par réponse de votre équipe. Elle montre ce que le service aurait fait juste avant elle : la réponse type telle qu’elle serait partie,
+  une réclamation chez Futurlog, ou « Le service vous l’aurait laissée » avec la raison. Rien n’est envoyé et aucun brouillon n’est créé.
+  Ce que le service ne lit pas à ce moment (prénom, lien de suivi, transporteur) est marqué « lu à l’envoi » : il n’est jamais inventé.
+  À partir de votre deuxième réponse dans une conversation, la carte précise « Simulé sans vos réponses précédentes ».
+  Donnez votre avis : **C’est juste**, ou **À corriger** avec « Il aurait fallu » (une réponse type, une réclamation, « Vous la laisser » ou « Ne rien faire ») et, si vous voulez, une phrase
+  sans adresse, lien ni numéro de commande. Votre avis est le vôtre : vous pouvez le changer, et les avis des autres sont seulement comptés. Ces avis servent à mesurer le service avant qu’il réponde seul.
 - **Ce que le service a fait**, du plus ancien au plus récent : « Message lu et trié », « Laissée pour vous », « Réponse envoyée », « Marquée réglée ».
   Quand vous aviez déjà répondu dans Gmail avant que le service lise le message, la ligne dit « Rien : vous aviez déjà répondu dans Gmail », suivi de « hier à 8 h 16 » quand l’heure est connue ; elle ne dit jamais « Laissée pour vous » dans ce cas.
   Ce que le service n’a pas fait se lit au conditionnel : « Message lu et trié. Le service aurait envoyé la réponse type « … » », ou, pour une demande que vous avez reprise, « Avant votre réponse : le service aurait envoyé… ».
@@ -296,6 +302,7 @@ Pour certains sujets, seul Simon peut changer le texte : la page le dit. Préven
 
 - Rouvrir vos envois ou l’agent, relancer le service après une pause.
 - Ouvrir l’enquête et la proposition de réponse.
+- Lire la page « Mise en service » (la mesure des cartes « Le service aurait… », comparée à ce que votre équipe a fait) et décider quand un sujet peut répondre seul.
 - Changer le nombre de questions par jour pour l’agent.
 - Décider quels sujets le service traite seul, en essai ou en envoi, et relancer un sujet en pause.
 - Lever un « envoi non confirmé », après avoir vérifié dans Gmail.

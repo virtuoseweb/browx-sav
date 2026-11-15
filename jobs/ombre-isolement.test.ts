@@ -13,6 +13,7 @@ import { fichiersDeVersion } from './passage.ts';
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const IDENTIFIANTS = /routes_ombre|routesOmbre|essais_ombre|essaisOmbre|noterEssais|requeteCiblesOmbre|ecrireOmbre|lireInterrupteurOmbre|ombre_humain_active/;
 export const MODULES_OMBRE = new Set(['store/schema-ombre.ts', 'store/ombre-humain.ts', 'jobs/ombre-humain.ts', 'scripts/mesure-ombre.ts']);
+export const MODULES_SIMULATION = ['store/schema-simulations.ts', 'store/simulations.ts', 'store/revue-simulations.ts', 'store/mesure-simulations.ts', 'store/ecarts.ts', 'jobs/ombre-rangs.ts'];
 const IGNORES = new Set(['node_modules', 'migrations', '.next', 'coverage', '.claude']);
 
 function fichiersScannes(racine: string): string[] {
@@ -61,6 +62,35 @@ describe('route d\'ombre : isolement', () => {
       // Toute forme d'import (from, import nu, import dynamique) : fichiersDeVersion ne suit que `from`, un import nu échapperait à l'empreinte.
       const specs = [...readFileSync(`${RACINE}/${f}`, 'utf8').matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
       assert.deepEqual(specs.filter((x) => /(ombre-humain|schema-ombre)(\.ts)?$/.test(x)), [], f);
+    }
+  });
+
+  // Simulations, avis et concordances (migration 0031) : état de vue et de mesure. Ni le moteur (fichiers décisifs, donc la version du routeur) ni
+  // l'envoi, le disjoncteur ou le routeur ne les lisent : un avis ou une concordance ne change jamais une décision ni un réglage.
+  it('simulations, avis, concordances : hors de la version du routeur et jamais importés par un fichier décisif', () => {
+    const version = fichiersDeVersion();
+    for (const m of MODULES_SIMULATION) {
+      assert.ok(statSync(`${RACINE}/${m}`).isFile(), `${m} existe`);
+      assert.ok(!version.includes(m), `${m} dans l'empreinte`);
+    }
+    for (const f of version) {
+      const specs = [...readFileSync(`${RACINE}/${f}`, 'utf8').matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
+      assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs)(\.ts)?$/.test(x)), [], f);
+    }
+  });
+
+  it('la garde des simulations voit un import glissé dans un fichier décisif (elle ne lit pas à vide)', () => {
+    const f = 'jobs/passage.ts';
+    const specs = [...`import { x } from '../store/simulations.ts';`.matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
+    assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs)(\.ts)?$/.test(x)), ['../store/simulations.ts'], f);
+  });
+
+  it('ni le moteur ni l\'envoi ne portent le graphe des simulations : seuls l\'ombre, le juge, l\'avis et la page de mesure y mènent', () => {
+    const decisifs = new Set(fichiersDeVersion());
+    for (const m of MODULES_SIMULATION) assert.ok(!decisifs.has(m), m);
+    for (const racine of ['jobs/actions.ts', 'jobs/disjoncteur.ts', 'jobs/passage.ts']) {
+      const g = grapheSansPassage([racine]);
+      for (const m of MODULES_SIMULATION) assert.ok(!g.has(m), `${racine} atteint ${m} : ${g.get(m)?.join(' → ')}`);
     }
   });
 

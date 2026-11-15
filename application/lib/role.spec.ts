@@ -46,7 +46,7 @@ describe('exigerAdmin', () => {
 // La garde est la PREMIÈRE instruction du composant de page (avant tout await de paramètres ou de base). Un segment doté d'un loading.tsx a
 // en plus un layout.tsx gardé, dans le dossier du loading ou au-dessus : la page se rend dans la frontière Suspense du loading, sa
 // redirection part après le squelette (200 et meta refresh) ; celle du layout part avant tout flux (vrai 307).
-const SEGMENTS_ESPACE_SIMON = ['file', 'exceptions', 'alertes', 'passages', 'canvas', 'campagnes', 'couts-ia'];
+const SEGMENTS_ESPACE_SIMON = ['file', 'exceptions', 'alertes', 'passages', 'canvas', 'campagnes', 'couts-ia', 'mise-en-service'];
 const RACINE_APP = new URL('../app/(app)/', import.meta.url);
 const fichiersDe = (segment: string, nom: string): string[] =>
   (readdirSync(new URL(`${segment}/`, RACINE_APP), { recursive: true }) as string[])
@@ -115,11 +115,11 @@ describe('menu par rôle', () => {
     ]);
     assert.ok(m[0]!.entrees.every((e) => e.compteur === undefined), 'aucun compteur pour l\'équipe');
   });
-  it('administration : les mêmes, puis « Espace Simon » (File, Exceptions, Alertes, Passages, Canvas, Relances SAV, Coûts IA)', () => {
+  it('administration : les mêmes, puis « Espace Simon » (File, Exceptions, Alertes, Passages, Canvas, Relances SAV, Coûts IA, Mise en service)', () => {
     const [commun, espace] = menuDe('admin');
     assert.deepEqual(commun, menuDe('equipe')[0]);
     assert.equal(espace!.titre, 'Espace Simon');
-    assert.deepEqual(espace!.entrees.map((e) => e.libelle), ['File', 'Exceptions', 'Alertes', 'Passages', 'Canvas', 'Relances SAV', 'Coûts IA']);
+    assert.deepEqual(espace!.entrees.map((e) => e.libelle), ['File', 'Exceptions', 'Alertes', 'Passages', 'Canvas', 'Relances SAV', 'Coûts IA', 'Mise en service']);
   });
   it('les mots du menu de l\'équipe sont propres', () => {
     for (const e of menuDe('equipe')[0]!.entrees) assert.deepEqual(trouverMotsInterdits(e.libelle), [], e.libelle);

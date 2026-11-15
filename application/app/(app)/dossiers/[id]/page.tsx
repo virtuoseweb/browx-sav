@@ -7,7 +7,10 @@
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import 'server-only';
+import { auth } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
+import { CartesService } from '../../../../components/carte-service.tsx';
+import { carteVue } from '../../../../lib/simulation-carte.ts';
 import { exceptionsATraiter } from '../../../../lib/conversation.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
 import { faitsDeLaDemande, marquesDesDecisions, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
@@ -17,6 +20,10 @@ import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDE } from '../../../../lib/vocabulaire-equipe.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
+import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
+import { modelesDesCartes } from '../../../../lib/modeles-cartes.ts';
+import { retourAvis } from '../../../../lib/simulation-carte.ts';
+import { lireCartes } from '../../../../../store/revue-simulations.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
@@ -148,8 +155,17 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const actionsDesDecisions = new Map<number, readonly string[]>(
     (await db.select({ id: decisions.id, actions: decisions.actions }).from(decisions).where(eq(decisions.dossierId, d.id)).catch(() => [])).map((l) => [l.id, l.actions]),
   );
+  // Cartes « Le service aurait… » : lecture de la base seule, jamais de Gmail ; en échec, la page se lit sans elles. Chaque modèle utilisé est relu
+  // (version active de la base, sinon fichier) : un modèle illisible dit qu'il l'est, jamais un texte supposé.
+  const adresse = (await auth())?.user?.email?.trim().toLowerCase() ?? '';
+  const lues = await lireCartes(db, fils).catch(() => []);
+  // T10 à T12 compris (lus depuis templates/) : le même chargeur que son spec (lib/modeles-cartes.ts).
+  const modeles = await modelesDesCartes(db, lues, DOSSIER_MODELES_APP);
+  const cartes = lues.map((c) => carteVue(c, modeles, adresse));
+  const avisRetour = retourAvis(recherche);
+  const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
   const x: DonneesDemande = {
-    d, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
+    d, cartesParReponse, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {
@@ -166,6 +182,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         autres={autres.length === 0 ? null : <AutresDemandes demandes={autres} maintenant={maintenant} />}
+        service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour} />}
       />
       {role === 'admin' && (
         <DetailsTechniques

@@ -13,6 +13,8 @@ import { MARQUEUR_OMBRE } from '../jobs/ombre-humain.ts';
 import { EN_TETE, GROUPES_ATTENDUS, RACINE_DEPOT, rapportOmbre, sortiePermise } from '../scripts/mesure-ombre.ts';
 import type { LigneMesure } from '../scripts/mesure-ombre.ts';
 import { compteurs } from './canvas.ts';
+import { miseEnService } from './mesure-simulations.ts';
+import type { LigneMesureSimulation } from './revue-simulations.ts';
 import { deverrouiller, ouvrir, requeteDecisionsDepuis, requetePassagesDepuis, verrouiller } from './db.ts';
 import { empreinteConfiguration } from './modeles.ts';
 import type { Base } from './db.ts';
@@ -21,10 +23,13 @@ import {
   requeteAbandonsOmbre, requeteCiblesOmbre, requeteComptesOmbre, requeteConcordance, requeteRoutesOmbre, tableOmbrePresente, verrouillerOmbre,
 } from './ombre-humain.ts';
 import type { LigneOmbre } from './ombre-humain.ts';
+import { ecrireSimulation } from './simulations.ts';
+import type { LigneSimulation } from './simulations.ts';
 import * as s from './schema.ts';
 import { SOURCES_OMBRE, essaisOmbre, routesOmbre } from './schema-ombre.ts';
 import { SANS_FILTRE, requeteComptesExceptions, requeteExceptions, requeteFile, requetePassages } from './tableau.ts';
 
+const V = 'routeur-ombre';
 const MIGRATION = readFileSync(new URL('./migrations/0023_routes_ombre.sql', import.meta.url), 'utf8');
 
 describe('migration 0023 et listes fermées', () => {
@@ -77,7 +82,7 @@ describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
     assert.match(r, /\| flux_4 \| 1 \| 0 \| 99 \| 0\.00 \| non estimable \|/, 'rattrapage : sa propre ligne, hors de la fenêtre de débit');
     assert.match(r, /- exception intention_autre_sav_sans_flux : 1/);
     assert.doesNotMatch(r, /\| chaine \| c \|/, 'la ligne réécrite n\'entre pas dans la feuille de revue');
-    assert.match(r, /\| chaine \| v1 \| a \| modele_brow_x \| T6 \| 1\.0 \| e1 \| 2026-11-12T09:00:00\.000Z \| \|/);
+    assert.match(r, /\| chaine \| v1 \| a \| modele_brow_x \| T6 \| 1\.0 \| e1 \| 2026-11-12T09:00:00\.000Z \|/);
   });
   it('coût : jetons A et B additionnés sur les passages d\'ombre, prix par demande classée ; non mesurable sans jetons par classifieur', () => {
     const lignes = [ligne({ filId: 'a', sansClassifieur: false }), ligne({ filId: 'b', sansClassifieur: false }), ligne({ filId: 'c', sansClassifieur: true })];
@@ -128,6 +133,22 @@ describe('mesure (scripts/mesure-ombre.ts), sans base', () => {
     assert.match(avant, /\| flux_4 \| 1 \| 1 \| 99 \|/, 'décision récente mais équipe ayant répondu 2 jours plus tôt : lue tard');
     assert.match(avant, /\| chaine \| v1 \| w \| modele_brow_x \| T6 \| 49\.0 \|/);
   });
+  it('borne 3/n : lue dans les avis de l\'équipe (jamais inventée) ; sans avis lus, sans carte jugée, avec une erreur : le motif', () => {
+    const avis = (verdict: 'juste' | 'a_corriger') => [{ auteur: 'a@b.test', verdict, attendu: verdict === 'juste' ? null : 'T1' as const, note: null }];
+    const carte = (i: number, a: ReturnType<typeof avis>): LigneMesureSimulation => ({
+      cible: { genre: 'simulation', id: i }, filId: `f${i}`, dossierId: i, flux: 'flux_4', route: 'modele_brow_x', codeMessage: 'T6', actions: [], regle: 'R', motif: 'm', version: 'v1', rang: 1,
+      le: new Date('2026-11-12T10:00:00Z'), avis: a, concordance: null,
+    });
+    const lignes = [ligne({ filId: 'a' })];
+    const sans = rapportOmbre(lignes, maintenant);
+    assert.match(sans, /\| flux_4 \| 1 \| 0 \| 99 \| [0-9.]+ \| \d+ \| non affichée \(avis non lus\) \|/);
+    assert.doesNotMatch(sans, /aucune revue enregistrée|non persisté/);
+    const zero = rapportOmbre(lignes, maintenant, [], [], miseEnService([carte(1, [])]));
+    assert.match(zero, /non affichée \(aucune carte jugée\)/);
+    const juges = Array.from({ length: 30 }, (_, i) => carte(i + 1, avis('juste')));
+    assert.match(rapportOmbre(lignes, maintenant, [], [], miseEnService(juges)), /\| flux_4 \| 1 \| 0 \| 99 \| [0-9.]+ \| \d+ \| 10\.0 % \(3\/30\) \|/);
+    assert.match(rapportOmbre(lignes, maintenant, [], [], miseEnService([...juges, carte(99, avis('a_corriger'))])), /non affichée \(1 à corriger sur 31 jugée\(s\)\)/);
+  });
   it('sortie : hors du dépôt ou sous data/ seulement', () => {
     assert.equal(sortiePermise(join(tmpdir(), 'mesure.md')), true);
     assert.equal(sortiePermise(join(RACINE_DEPOT, 'data', 'mesure.md')), true);
@@ -161,9 +182,14 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
     source: 'chaine', ...p,
   });
 
+  const simulation = (decisionId: number, filId: string, rang: number, p: Partial<LigneSimulation> = {}): LigneSimulation => ({
+    decisionId, filId, rang, rangsDuFil: rang, messageGmail: `${filId}-${rang}`, contexteEquipeRetire: rang > 1, versionOmbre: V, passageId, route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x',
+    codeMessage: 'T6', actions: [], urgente: false, motif: 'modele', regle: 'R', prenomPresent: false, etape: 'fin', sansClassifieur: false, source: 'chaine', ...p,
+  });
+
   before(async () => { base = ouvrir(URL_BASE!); });
   beforeEach(async () => {
-    await base.sql`truncate passages, fils, decisions, parametres, routes_ombre, essais_ombre, alertes, exceptions_traitees restart identity cascade`;
+    await base.sql`truncate passages, fils, decisions, parametres, routes_ombre, essais_ombre, simulations, alertes, exceptions_traitees restart identity cascade`;
     const [p] = await base.db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', comptes: {} }).returning();
     passageId = p!.id;
   });
@@ -198,7 +224,7 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
     assert.deepEqual(await base.sql`select (select count(*) from routes_ombre) as r, (select count(*) from decisions) as d, (select count(*) from essais_ombre) as e, (select count(*) from passages) as p`, avant);
   });
 
-  it('i. cibles : première décision du routeur du fil, fil_humain, réelle, récente, sans ligne ; ni exécuteur, ni rejeu, ni relance ; plus anciennes d\'abord, limite', async () => {
+  it('i. cibles : première décision du routeur du fil, fil_humain, réelle, récente, sans simulation de cette version ; ni exécuteur, ni rejeu, ni relance ; plus anciennes d\'abord, limite', async () => {
     const a = await decision('A', 'a1', { le: ilYa(30) });
     await decision('B', 'b0', { motif: 'intention_autre_sav_sans_flux', le: ilYa(29) });
     await decision('B', 'b1', { le: ilYa(28) }); // pas la première du fil
@@ -210,18 +236,18 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
     await decision('F', 'f1', { version: 'routeur-reel+fil:9', le: ilYa(22) }); // relance
     await decision('G', 'g1', { le: new Date(Date.now() - 4 * JOUR) }); // hors fenêtre
     const h = await decision('H', 'h1', { le: ilYa(21) });
-    await ecrireOmbre(base.db, ligne(h, 'H')); // déjà calculée
+    await ecrireSimulation(base.db, simulation(h, 'H', 1)); // déjà simulée à cette version
     await decision('I', 'i1', { motif: 'intention_autre_sav_sans_flux', le: ilYa(20) }); // autre motif
-    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 6 })).map((c) => [c.decisionId, c.filId, c.messageGmail, c.versionRouteur]),
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 6, version: V })).map((c) => [c.decisionId, c.filId, c.messageGmail, c.versionRouteur]),
       [[a, 'A', 'a1', 'routeur-reel'], [d, 'D', 'd1', 'routeur-reel'], [e, 'E', 'e1', 'routeur-reel']]);
-    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 2 })).map((c) => c.decisionId), [a, d]);
-    assert.equal((await requeteCiblesOmbre(base.db, { jours: 5, limite: 10 })).length, 4, 'fenêtre de 5 jours : G entre');
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 2, version: V })).map((c) => c.decisionId), [a, d]);
+    assert.equal((await requeteCiblesOmbre(base.db, { jours: 5, limite: 10, version: V })).length, 4, 'fenêtre de 5 jours : G entre');
   });
 
   it('i2. essais : espacés de 12 h ; une cible tentée cède sa place aux jamais tentées ; à ESSAIS_OMBRE_MAX elle sort des cibles, abandon compté', async () => {
     const ids: number[] = [];
     for (let i = 0; i < 8; i += 1) ids.push(await decision(`F${i}`, `f${i}`, { le: ilYa(30 - i) }));
-    const cibles = async (limite = 6) => (await requeteCiblesOmbre(base.db, { jours: 3, limite })).map((c) => c.decisionId);
+    const cibles = async (limite = 6) => (await requeteCiblesOmbre(base.db, { jours: 3, limite, version: V })).map((c) => c.decisionId);
     const vieillir = async (h: number) => { await base.sql`update essais_ombre set derniere_tentative = derniere_tentative - make_interval(hours => ${h}::int)`; };
     assert.deepEqual(await cibles(), ids.slice(0, 6));
     await noterEssais(base.db, ids.slice(0, 6)); // six cibles sans issue (aucune ligne écrite)
@@ -245,6 +271,30 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
     const [e] = await base.db.select().from(essaisOmbre).where(eq(essaisOmbre.decisionId, ids[3]!));
     assert.deepEqual([e!.essais, e!.derniereTentative.getTime() > Date.now() - 60_000], [2, true], 'derniere_tentative remise à maintenant');
     await assert.rejects(base.db.insert(essaisOmbre).values({ decisionId: ids[7]!, essais: 0 }), (x: Error & { cause?: { message?: string } }) => /essais_ombre_positifs/.test(`${x.message} ${x.cause?.message ?? ''}`));
+  });
+
+  it('i2d. simulations : un fil déjà simulé à cette version n\'est cible que s\'une décision fil_humain plus récente que sa dernière simulation arrive (nouvelle réponse possible) ; une autre version le redevient ; plus limité en essais', async () => {
+    const a = await decision('A', 'a1', { le: ilYa(30) });
+    await ecrireSimulation(base.db, simulation(a, 'A', 1));
+    const cibles = async (version = V) => (await requeteCiblesOmbre(base.db, { jours: 3, limite: 10, version })).map((c) => c.decisionId);
+    assert.deepEqual(await cibles(), [], 'simulé à cette version, rien de neuf');
+    assert.deepEqual(await cibles('routeur-corrige'), [a], 'une version corrigée : le fil est à simuler de nouveau, sans perdre les simulations de l\'ancienne');
+    await decision('A', 'a2', { le: new Date(Date.now() + 60_000) }); // nouvelle demande, l'équipe a repris la main : peut-être une réponse de plus
+    assert.deepEqual(await cibles(), [a], 'la cible reste la PREMIÈRE décision du fil, jamais la suivante');
+    await noterEssais(base.db, [a]);
+    await noterEssais(base.db, [a]);
+    await noterEssais(base.db, [a]);
+    await base.sql`update essais_ombre set derniere_tentative = derniere_tentative - make_interval(hours => 13)`;
+    assert.deepEqual(await cibles(), [a], 'trois tentatives passées, mais le fil est déjà simulé : seulement espacé');
+    await base.sql`delete from simulations`;
+    assert.deepEqual(await cibles(), [], 'sans simulation, ESSAIS_OMBRE_MAX s\'applique : abandonnée');
+  });
+
+  it('i2e. fenêtre : un fil ancien dont une décision récente est arrivée reste cible ; sans activité dans la fenêtre, non', async () => {
+    const vieux = await decision('V', 'v1', { le: new Date(Date.now() - 10 * JOUR) });
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 10, version: V })).map((c) => c.decisionId), []);
+    await decision('V', 'v2', { le: ilYa(1) });
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 10, version: V })).map((c) => c.decisionId), [vieux]);
   });
 
   it('i2b. verrou de l\'ombre : une seconde exécution (autre connexion) ne le prend pas ; il ne bloque pas le verrou du passage', async () => {
