@@ -34,3 +34,26 @@ describe('droits de l\'équipe (lot L15)', () => {
     assert.match(corps(lire('reglages/commandes-reglages.ts'), 'changer'), /changerReglage\(base\(\)\.db, \{\s*auteur: adresse, role,/);
   });
 });
+
+describe('lot « Répondre » : réponses types, proposition et réponses de l\'équipe', () => {
+  const SESSION = /roleDe\(adresse, autorisee\(adresse\)[^)]*\) === null\) redirect\('\/connexion'\)/;
+  it('proposer, aperçu, enregistrer : session relue par chaque action, ouvertes à l\'équipe (aucun rôle admin exigé)', () => {
+    const s = lire('dossiers/[id]/commandes-reponses.ts');
+    assert.match(s, SESSION);
+    assert.doesNotMatch(s, /'admin'|reserve_admin/);
+    for (const nom of ['proposer', 'apercuReponse', 'enregistrerReponse']) assert.match(corps(s, nom), /await membre\(\)/, nom);
+  });
+  it('renommer et supprimer une réponse de l\'équipe : session relue, équipe et administration, confirmation relue côté serveur', () => {
+    const s = lire('modeles/commandes-reponses-equipe.ts');
+    assert.match(s, SESSION);
+    assert.doesNotMatch(s, /'admin'|reserve_admin/);
+    for (const nom of ['renommer', 'supprimer']) assert.match(corps(s, nom), /await membre\(\)/, nom);
+    assert.match(corps(s, 'supprimer'), /champ\(f, 'confirme'\) !== 'oui'/);
+  });
+  it('aucune de ces actions ne peut envoyer : ni module d\'envoi, ni module d\'écriture, ni Gmail en écriture', () => {
+    for (const f of ['dossiers/[id]/commandes-reponses.ts', 'modeles/commandes-reponses-equipe.ts']) {
+      const s = lire(f);
+      assert.doesNotMatch(s, /envoi-manuel|jobs\/actions|jobs\/envoi|gmail-brouillons|creerBrouillon|lancerPassage|drafts/, f);
+    }
+  });
+});

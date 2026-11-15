@@ -33,7 +33,8 @@ export async function dossiersAProposer(db: Db, ids: readonly number[]): Promise
     join lateral (select * from enquetes where enquetes.dossier_id = d.id order by version desc limit 1) e on true
     join fils f on f.id = x.fil_id
     left join lateral (
-      select empreinte, issue, le from propositions_appels where propositions_appels.dossier_id = d.id order by le desc, id desc limit 1
+      select empreinte, issue, le from propositions_appels where propositions_appels.dossier_id = d.id and propositions_appels.passage_id is not null
+        order by le desc, id desc limit 1
     ) a on true
     where d.id in (${liste}) and d.clos_le is null and x.route = 'exception' and e.decision_id = x.id
       and f.dernier_auteur = 'cliente' and f.etat <> 'HUMAIN'
@@ -78,6 +79,12 @@ export function depotPropositionReel(db: Db): DepotProposition {
   };
 }
 
+// Lot « Répondre » : proposition demandée à la main depuis la page d'une demande (application/lib/proposer-reponse.ts). Même journal que le passage
+// (codes seulement, jamais un texte), donc même plafond du jour ; `passage_id` nul. Rien n'est écrit dans `propositions` : le texte n'est pas gardé.
+export async function journaliserAppelManuel(db: Db, a: { dossierId: number; issue: string; regles: string[]; tokensEntree: number; tokensSortie: number; empreinte: string; le: Date }): Promise<void> {
+  await db.insert(propositionsAppels).values({ ...a, passageId: null });
+}
+
 // Comptes du proposeur ajoutés à ceux du passage, déjà clos (jobs/passage.ts, proposerApresVerrou) : fusion jsonb, clés existantes additionnées.
 export async function ajouterComptesAuPassage(db: Db, passageId: number, comptes: Record<string, number>): Promise<void> {
   await db.execute(sql`
@@ -100,14 +107,16 @@ export async function lirePropositions(db: Db, depuis: string, jusqua: string): 
 }
 
 // Comptes du journal sur la période : appels par issue, et refus par règle du filtre.
-export async function comptesJournal(db: Db, depuis: string, jusqua: string): Promise<{ issues: Record<string, number>; regles: Record<string, number>; tokensEntree: number; tokensSortie: number }> {
-  const borne = periodeParis('le', depuis, jusqua);
+// Seuls les appels du passage (passage_id renseigné) entrent dans la mesure en ombre ; les appels manuels de l'équipe sont comptés à part.
+export async function comptesJournal(db: Db, depuis: string, jusqua: string): Promise<{ issues: Record<string, number>; regles: Record<string, number>; tokensEntree: number; tokensSortie: number; appelsManuels: number }> {
+  const borne = sql`${periodeParis('le', depuis, jusqua)} and passage_id is not null`;
+  const [m] = await db.execute(sql`select count(*)::int as n from propositions_appels where ${periodeParis('le', depuis, jusqua)} and passage_id is null`) as unknown as { n: number }[];
   const issues = await db.execute(sql`select issue, count(*)::int as n from propositions_appels where ${borne} group by 1 order by 1`);
   const regles = await db.execute(sql`select r as regle, count(*)::int as n from propositions_appels, unnest(regles) as r where ${borne} group by 1 order by 1`);
   const [j] = await db.execute(sql`select coalesce(sum(tokens_entree), 0)::int as e, coalesce(sum(tokens_sortie), 0)::int as s from propositions_appels where ${borne}`) as unknown as { e: number; s: number }[];
   return {
     issues: Object.fromEntries((issues as unknown as { issue: string; n: number }[]).map((l) => [l.issue, l.n])),
     regles: Object.fromEntries((regles as unknown as { regle: string; n: number }[]).map((l) => [l.regle, l.n])),
-    tokensEntree: j?.e ?? 0, tokensSortie: j?.s ?? 0,
+    tokensEntree: j?.e ?? 0, tokensSortie: j?.s ?? 0, appelsManuels: m?.n ?? 0,
   };
 }

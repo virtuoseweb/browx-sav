@@ -318,6 +318,15 @@ historique.
     choisi. Un passage lancé en `ombre` alors que `mode_cron` serait `envoi` consommait les fils nouveaux : ils seraient restés `deja_decide`,
     sans réponse automatique.
 
+## 3 quater. « Répondre » : réponses types, proposition, réponses de l'équipe (Simon, 2026-11-15)
+
+Dans la section « Répondre » d'une demande (`application/app/(app)/dossiers/[id]/`, composant `components/reponses-types.tsx`), trois gestes posent du texte dans le champ « Votre réponse », toujours modifiable ; aucun n'envoie.
+- **Réponses types** : un sélecteur liste les neuf messages de Brow.X (version active, `store/modeles.ts`) puis les réponses enregistrées par l'équipe. Choisir remplace le texte du champ, variables remplies depuis la demande (prénom et nom Shopify ou en-tête Gmail, n° de commande s'il n'y en a qu'une, n° de suivi s'il n'y en a qu'un, e-mail de la cliente). Une variable sans valeur reste écrite (`{prenom}`), est dite sous le champ en mots simples et COUPE le bouton Envoyer ; le serveur la refuse aussi (`variable_restante`, `lib/envoi-manuel.ts`, donc aussi pour les campagnes). Sans source gardée : téléphone, adresse, lien de suivi (il porte souvent le code postal).
+- **Proposer une réponse** : voir `docs/agent-ia.md`, brique 3 (même proposeur, interrupteur, plafond, filtre).
+- **Enregistrer comme réponse type** : titre, puis aperçu du texte avec les valeurs de la demande remplacées par des variables ; refusé si un e-mail, un téléphone, un n° de commande hors variable, un prénom écrit après « Bonjour », un mot de l'équipe (`lib/mots-equipe.ts`) ou une promesse (date, délai, remboursement, geste : règles du filtre de `core/proposition.ts`) reste lisible (`lib/reponses-equipe.ts`). Le serveur refait tout au clic, sur le texte du champ. Table `reponses_equipe` (migration 0025).
+- **Gestion** : la page /modeles liste les réponses de l'équipe (qui, quand), renommer et supprimer (`modeles/commandes-reponses-equipe.ts`). Droits : équipe et administration.
+- Usage manuel seulement : le routeur et les envois automatiques ne les lisent jamais (test statique `store/reponses-equipe.test.ts`).
+
 ## 3 ter. Module « Marketing et pilotage » (option, Simon, 2026-11-11)
 
 Proposé à Brow.X en option payante ; Simon l'active ou le coupe, et coupé il disparaît de l'application. Listes tirées de l'historique des

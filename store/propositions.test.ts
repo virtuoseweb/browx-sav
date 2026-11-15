@@ -13,7 +13,7 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const { ouvrir } = await import('./db.ts');
 const { decoderFil } = await import('../connectors/gmail.ts');
 const { NOM_OUTIL, PLAFOND_PROPOSITIONS_JOUR, SIGNATURE_CODE } = await import('../core/proposition.ts');
-const { appelsPropositionDuJour, dossiersAProposer } = await import('./propositions.ts');
+const { appelsPropositionDuJour, dossiersAProposer, journaliserAppelManuel } = await import('./propositions.ts');
 const { executerPassage, stockageReel, enqueterApresEnvois, enquetesDuPassage, proposerApresVerrou } = await import('../jobs/passage.ts');
 const { ajouterComptesAuPassage } = await import('./propositions.ts');
 const { exporterPropositions, jourParis, sortieHorsDepot } = await import('../scripts/export-propositions.ts');
@@ -137,6 +137,27 @@ describe('lot IA-5 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     assert.equal(b2.comptes.proposition_deja_tentee, 1, JSON.stringify(b2.comptes));
   });
 
+  it('appel manuel de l\'équipe (bouton « Proposer une réponse ») : ne lève pas la garde « déjà tentée » du passage et n\'entre pas dans la mesure en ombre', async () => {
+    await base.sql`insert into parametres (cle, valeur) values ('proposition_active', 'oui')`;
+    const b1 = await passage(fauxClaude(PIEGE));
+    assert.equal(b1.comptes.proposition_refusee, 1, JSON.stringify(b1.comptes));
+    const [d] = await base.sql`select dossier_id from propositions_appels`;
+    const avant = await exporterPropositions(base.db, { depuis: jourParis(HORLOGE), jusqua: jourParis(HORLOGE), echantillon: 5, graine: 1 });
+    await journaliserAppelManuel(base.db, { dossierId: d!.dossier_id as number, issue: 'filtre', regles: ['url'], tokensEntree: 100, tokensSortie: 10, empreinte: 'b'.repeat(64), le: new Date(HORLOGE.getTime() + 60_000) });
+    assert.equal((await base.sql`select count(*)::int as n from propositions_appels`)[0]!.n, 2);
+    // Mesure en ombre : seul le passage compte (appels, issues, jetons) ; les appels manuels sont comptés à part.
+    const apres = await exporterPropositions(base.db, { depuis: jourParis(HORLOGE), jusqua: jourParis(HORLOGE), echantillon: 5, graine: 1 });
+    assert.deepEqual(apres.journal, { ...avant.journal, appelsManuels: 1 }, JSON.stringify(apres.journal));
+    assert.equal(avant.journal.appelsManuels, 0);
+    // Plafond du jour : les appels manuels y comptent (même budget).
+    assert.equal(await appelsPropositionDuJour(base.db, HORLOGE), 2);
+    // Le passage suivant voit encore la tentative du passage : la garde tient.
+    const propre = fauxClaude(BON);
+    const b2 = await passage(propre);
+    assert.equal(b2.comptes.proposition_deja_tentee, 1, JSON.stringify(b2.comptes));
+    assert.equal(propre.propositions.length, 0);
+  });
+
   it('proposition propre enregistrée (gabarit seul), empreinte inchangée : aucun appel ; réponse de l\'équipe ou prise de main : plus éligible ; export anonymisé', async () => {
     await base.sql`insert into parametres (cle, valeur) values ('proposition_active', 'oui')`;
     const claude = fauxClaude(BON);
@@ -216,14 +237,15 @@ describe('lot IA-5 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
 
   it('export : bornes en jour de Paris, --jusqua inclus (23 h 30 la veille exclue, 0 h 30 et 23 h 30 le dernier jour comprises)', async () => {
     const [d] = await base.sql`insert into dossiers (flux) values ('flux_1') returning id`;
+    const [ps] = await base.sql`insert into passages (statut, mode) values ('reussi', 'ombre') returning id`; // appels du passage : passage_id renseigné
     // 2026-03-14T22:30Z = 14 mars 23 h 30 à Paris ; 2026-03-14T23:30Z = 15 mars 0 h 30 ; 2026-03-16T22:30Z = 16 mars 23 h 30 ; 2026-03-16T23:30Z = 17 mars 0 h 30.
     const instants = ['2026-03-14T22:30:00Z', '2026-03-14T23:30:00Z', '2026-03-16T22:30:00Z', '2026-03-16T23:30:00Z'];
     for (const [i, le] of instants.entries()) {
       await base.sql`insert into propositions (dossier_id, choix, gabarit, empreinte, cree_le) values (${d!.id}, 'T2', null, ${String(i).repeat(64)}, ${le})`;
-      await base.sql`insert into propositions_appels (dossier_id, issue, empreinte, le) values (${d!.id}, 'ok', ${String(i).repeat(64)}, ${le})`;
+      await base.sql`insert into propositions_appels (dossier_id, passage_id, issue, empreinte, le) values (${d!.id}, ${ps!.id}, 'ok', ${String(i).repeat(64)}, ${le})`;
     }
     // Un appel incohérent dans la période : un texte IA tenté non enregistré, au dénominateur du critère 2.
-    await base.sql`insert into propositions_appels (dossier_id, issue, empreinte, le) values (${d!.id}, 'incoherent', ${'9'.repeat(64)}, '2026-03-15T10:00:00Z')`;
+    await base.sql`insert into propositions_appels (dossier_id, passage_id, issue, empreinte, le) values (${d!.id}, ${ps!.id}, 'incoherent', ${'9'.repeat(64)}, '2026-03-15T10:00:00Z')`;
     const e = await exporterPropositions(base.db, { depuis: '2026-03-15', jusqua: '2026-03-16', echantillon: 30, graine: 1 });
     assert.deepEqual(e.modeles, { T2: 2 });
     assert.equal(e.journal.appels, 3);

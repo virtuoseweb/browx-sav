@@ -42,7 +42,7 @@ function hasard(graine: number): () => number {
 export interface ExportPropositions {
   periode: { depuis: string; jusqua: string };
   // partTexteOk (critère 2), en pour cent, une décimale ; null sans dénominateur.
-  journal: { appels: number; issues: Record<string, number>; regles: Record<string, number>; tokensEntree: number; tokensSortie: number; partTexteOk: number | null };
+  journal: { appels: number; issues: Record<string, number>; regles: Record<string, number>; tokensEntree: number; tokensSortie: number; appelsManuels: number; partTexteOk: number | null };
   textes: { total: number; interdits: number; regles: Record<string, number> };
   modeles: Record<string, number>;
   echantillon: { n: number; texte: string }[];
@@ -83,7 +83,7 @@ export async function exporterPropositions(db: Db, o: { depuis: string; jusqua: 
   const melange = propres.map((p) => ({ p, k: tirage() })).sort((a, b) => a.k - b.k).map((x) => x.p);
   return {
     periode: { depuis: o.depuis, jusqua: o.jusqua },
-    journal: { appels, issues: j.issues, regles: j.regles, tokensEntree: j.tokensEntree, tokensSortie: j.tokensSortie, partTexteOk: part(textes, tentes) },
+    journal: { appels, issues: j.issues, regles: j.regles, tokensEntree: j.tokensEntree, tokensSortie: j.tokensSortie, appelsManuels: j.appelsManuels, partTexteOk: part(textes, tentes) },
     textes: { total: textes, interdits, regles },
     modeles,
     echantillon: melange.slice(0, o.echantillon).map((g, i) => ({ n: i + 1, texte: rendrePourRelecture(g) })),

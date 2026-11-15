@@ -2,6 +2,9 @@
 // 1. Depuis chaque fichier de l'application (hors tests) et chaque job autre que le passage (envois, actions, brouillons, campagnes…), le graphe
 //    TRANSITIF des imports relatifs (et de l'alias @/ de l'application) n'atteint jamais core/proposition.ts ni store/propositions.ts, et aucun
 //    fichier atteint ne cite la table `propositions` (ni l'objet drizzle, ni le nom SQL).
+//    Lot « Répondre » (2026-11-15, demande de Simon : « Proposer une réponse » dans la page d'une demande) : l'application atteint le proposeur
+//    par DEUX fichiers seulement, application/lib/proposer-reponse.ts (appel à la demande, au clic) et application/lib/reponses-equipe.ts (filtre de
+//    mots d'une réponse type) ; le graphe s'arrête à eux. Aucun envoi n'en dépend : le texte proposé ne va que dans le champ de la page.
 // 2. La seule écriture de `propositions` et de `propositions_appels` est dans store/propositions.ts ; hors tests, ce module n'est importé que
 //    par jobs/passage.ts (le passage) et le script d'export (lecture seule).
 import assert from 'node:assert/strict';
@@ -14,6 +17,8 @@ const RACINE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const APPLICATION = join(RACINE, 'application');
 const CIBLES = ['core/proposition.ts', 'store/propositions.ts'];
 const estTest = (f: string): boolean => /\.(test|spec)\.tsx?$/.test(f);
+// Lot « Répondre » : les seuls fichiers de l'application qui importent le proposeur (voir en tête).
+const AUTORISES_APPLICATION = ['application/lib/proposer-reponse.ts', 'application/lib/reponses-equipe.ts'].map((f) => join(RACINE, f));
 
 function fichiers(dossier: string): string[] {
   const sortie: string[] = [];
@@ -40,13 +45,14 @@ function resoudre(depuis: string, spec: string): string | null {
 }
 
 // Graphe transitif depuis `racines` : fichier atteint → chemin d'imports qui y mène (pour un message lisible).
-function atteints(racines: string[]): Map<string, string[]> {
+function atteints(racines: string[], arret: readonly string[] = []): Map<string, string[]> {
   const vus = new Map<string, string[]>();
   const pile: [string, string[]][] = racines.map((r) => [r, [relative(RACINE, r)]]);
   while (pile.length > 0) {
     const [f, chemin] = pile.pop()!;
     if (vus.has(f)) continue;
     vus.set(f, chemin);
+    if (arret.includes(f)) continue; // fichier autorisé : atteint, mais son propre graphe n'est pas suivi
     for (const spec of specs(readFileSync(f, 'utf8'))) {
       const cible = resoudre(f, spec);
       if (cible !== null && !vus.has(cible)) pile.push([cible, [...chemin, relative(RACINE, cible)]]);
@@ -75,7 +81,7 @@ describe('lot IA-5 : isolement de la proposition en ombre', () => {
       ['./b.ts', './c.ts', './d.ts', './e.ts']);
   });
 
-  for (const [nom, racines] of [['application', racinesApplication], ['jobs d\'envoi et autres jobs', racinesJobs], ['store des envois', envoisStore]] as const) {
+  for (const [nom, racines] of [['jobs d\'envoi et autres jobs', racinesJobs], ['store des envois', envoisStore]] as const) {
     it(`${nom} : jamais core/proposition.ts ni store/propositions.ts, et aucun fichier atteint ne lit la table propositions`, () => {
       const graphe = atteints([...racines]);
       for (const c of CIBLES) assert.ok(!graphe.has(join(RACINE, c)), `${c} atteint par ${graphe.get(join(RACINE, c))?.join(' → ')}`);
@@ -87,13 +93,36 @@ describe('lot IA-5 : isolement de la proposition en ombre', () => {
     });
   }
 
-  it('écriture seulement dans store/propositions.ts, importé hors tests par le passage et le script d\'export seulement', () => {
+  it('application : le proposeur n\'est atteint que par proposer-reponse.ts et reponses-equipe.ts, qui ne citent jamais la table propositions', () => {
+    const graphe = atteints([...racinesApplication], AUTORISES_APPLICATION);
+    // Le graphe est réel : les deux fichiers autorisés sont bien atteints par la page, et rien d'autre n'atteint les cibles.
+    for (const a of AUTORISES_APPLICATION) assert.ok(graphe.has(a), `${relative(RACINE, a)} n'est pas atteint par l'application`);
+    for (const c of CIBLES) assert.ok(!graphe.has(join(RACINE, c)), `${c} atteint par ${graphe.get(join(RACINE, c))?.join(' → ')}`);
+    for (const [f, chemin] of graphe) {
+      if (f.endsWith('/store/schema.ts')) continue;
+      // Les fichiers autorisés : l'import du module de la proposition mis à part, aucune mention de la table (ni de l'objet drizzle).
+      const code = readFileSync(f, 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/^import[^;]*from\s+'[^']*\/(?:store\/propositions|core\/proposition)\.ts';$/gm, '');
+      assert.ok(!TABLE.test(code), `${relative(RACINE, f)} cite la table (${chemin.join(' → ')})`);
+    }
+  });
+
+  it('application : seules des fonctions de lecture et de journal sont prises à store/propositions.ts', () => {
+    const permis = new Set(['propositionActive', 'appelsPropositionDuJour', 'journaliserAppelManuel']);
+    for (const f of AUTORISES_APPLICATION) {
+      for (const m of readFileSync(f, 'utf8').matchAll(/import\s*(?!type)\{([^}]*)\}\s*from\s*'[^']*store\/propositions\.ts'/g)) {
+        for (const nom of m[1]!.split(',').map((n) => n.trim()).filter((n) => n !== '')) assert.ok(permis.has(nom), `${relative(RACINE, f)} importe ${nom}`);
+      }
+    }
+  });
+
+  it('écriture seulement dans store/propositions.ts, importé hors tests par le passage, le script d\'export et la proposition à la demande de l\'application seulement', () => {
     const tout = ['application', 'core', 'store', 'jobs', 'connectors', 'eval', 'scripts'].flatMap((d) => fichiers(join(RACINE, d))).filter((f) => !estTest(f));
     const ecritures = tout.filter((f) => /insert\(\s*propositions(Appels)?\b|insert\s+into\s+"?propositions|update\(\s*propositions|update\s+"?propositions|delete\(\s*propositions|delete\s+from\s+"?propositions/i.test(readFileSync(f, 'utf8')));
     assert.deepEqual(ecritures.map((f) => relative(RACINE, f)), ['store/propositions.ts']);
     const importeurs = tout.filter((f) => specs(readFileSync(f, 'utf8')).some((m) => resoudre(f, m) === join(RACINE, 'store/propositions.ts')));
-    assert.deepEqual(importeurs.map((f) => relative(RACINE, f)).sort(), ['jobs/passage.ts', 'scripts/export-propositions.ts']);
+    assert.deepEqual(importeurs.map((f) => relative(RACINE, f)).sort(), ['application/lib/proposer-reponse.ts', 'jobs/passage.ts', 'scripts/export-propositions.ts']);
     const proposeur = tout.filter((f) => specs(readFileSync(f, 'utf8')).some((m) => resoudre(f, m) === join(RACINE, 'core/proposition.ts')));
-    assert.deepEqual(proposeur.map((f) => relative(RACINE, f)).sort(), ['jobs/passage.ts', 'scripts/export-propositions.ts', 'store/propositions.ts']);
+    assert.deepEqual(proposeur.map((f) => relative(RACINE, f)).sort(),
+      ['application/lib/proposer-reponse.ts', 'application/lib/reponses-equipe.ts', 'jobs/passage.ts', 'scripts/export-propositions.ts', 'store/propositions.ts']);
   });
 });
