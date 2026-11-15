@@ -10,7 +10,7 @@
 import { ErreurGmail, echangerJeton, getThread } from '../../connectors/gmail.ts';
 import type { FilGmail } from '../../connectors/gmail.ts';
 import {
-  ErreurAuthShopify, ErreurShopify, NUMEROS_MAX, PLAFOND_COUT, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
+  ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify, NUMEROS_MAX, porteeLecture, PLAFOND_COUT, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
   compterSegment, ficheDeCommande, historiqueClient, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
 import type {
@@ -33,7 +33,7 @@ type Env = Record<string, string | undefined>;
 
 // `statut` : statut HTTP d'une erreur Gmail (ErreurGmail), seulement quand il existe ; un 404 (fil supprimé) se reconnaît ainsi, jamais par son code
 // texte (lot L14, contre-revue : un fil frère supprimé n'est pas une panne, application/lib/envoi-manuel.ts).
-export type Indisponible = { etat: 'indisponible'; raison: 'non_configure' | 'delai' | 'refus' | 'erreur'; code: string | null; statut?: number };
+export type Indisponible = { etat: 'indisponible'; raison: 'non_configure' | 'delai' | 'refus' | 'erreur' | 'quota'; code: string | null; statut?: number };
 export type Lecture<T> = { etat: 'ok'; valeur: T } | Indisponible;
 
 export interface Options {
@@ -143,17 +143,26 @@ export const boiteSav = (env: Env): string | null => valeur(env, 'SAV_MAILBOX');
 const nonConfigure: Indisponible = { etat: 'indisponible', raison: 'non_configure', code: null };
 
 // Lecture bornée ; une erreur devient « indisponible » avec le code court sûr du connecteur (jamais un message ni un texte libre).
+// Au délai, la lecture est ANNULÉE (signal transmis par porteeLecture aux requêtes et aux attentes de réessai du connecteur Shopify) :
+// une lecture abandonnée ne continue pas à vider le quota de la page suivante. Quota Shopify (THROTTLED) : raison « quota ».
 export async function borner<T>(lire: () => Promise<T>, delaiMs: number): Promise<Lecture<T>> {
   let minuteur: ReturnType<typeof setTimeout> | undefined;
+  const controleur = new AbortController();
   const delai = new Promise<Indisponible>((r) => {
-    minuteur = setTimeout(() => r({ etat: 'indisponible', raison: 'delai', code: null }), delaiMs);
+    minuteur = setTimeout(() => {
+      controleur.abort();
+      r({ etat: 'indisponible', raison: 'delai', code: null });
+    }, delaiMs);
   });
   try {
-    return await Promise.race([lire().then((v): Lecture<T> => ({ etat: 'ok', valeur: v })), delai]);
+    const lecture = porteeLecture.run({ signal: controleur.signal, echeance: Date.now() + delaiMs }, lire);
+    lecture.catch(() => {}); // lecture annulée qui échoue après le délai : plus attendue, pas de rejet non traité
+    return await Promise.race([lecture.then((v): Lecture<T> => ({ etat: 'ok', valeur: v })), delai]);
   } catch (e) {
     const refus = e instanceof ErreurAuthShopify || (e instanceof ErreurGmail && (e.statut === 400 || e.statut === 401 || e.statut === 403));
     const code = e instanceof ErreurShopify || e instanceof ErreurGmail ? e.code : null;
-    return { etat: 'indisponible', raison: refus ? 'refus' : 'erreur', code, ...(e instanceof ErreurGmail ? { statut: e.statut } : {}) };
+    const raison = refus ? 'refus' : e instanceof ErreurQuotaShopify ? 'quota' : 'erreur';
+    return { etat: 'indisponible', raison, code, ...(e instanceof ErreurGmail ? { statut: e.statut } : {}) };
   } finally {
     clearTimeout(minuteur);
   }

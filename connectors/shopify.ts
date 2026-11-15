@@ -3,6 +3,7 @@
 // Noms de champs vérifiés dans la documentation Admin GraphQL (lue le 2026-11-10), pas encore par un appel réel.
 import { delaiRetryAfter } from './gmail.ts';
 import { normaliserNumero } from './futurlog.ts';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 export const reessaisShopify = { max: 4, attenteBaseMs: 500 };
 const DELAI_MAX_APPEL_MS = 30_000;
@@ -61,7 +62,63 @@ const texte = (v: unknown): string | null => (typeof v === 'string' && v.trim() 
 
 const codeSur = (v: unknown, repli: string): string => (typeof v === 'string' && CODE_SUR.test(v) ? v : repli);
 
-const attendre = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+// Attente annulable : le signal coupe le minuteur, l'appelant voit alors l'attente rendue tout de suite (la boucle de réessai s'arrête au test du signal).
+const attendre = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((r) => {
+    if (signal?.aborted) return r();
+    const fin = (): void => {
+      clearTimeout(t);
+      signal?.removeEventListener('abort', fin);
+      r();
+    };
+    const t = setTimeout(fin, ms);
+    signal?.addEventListener('abort', fin, { once: true });
+  });
+
+// Portée d'une lecture bornée de l'application (lecture-directe.ts, borner) : son signal (annulé au délai, les requêtes et attentes de réessai
+// s'arrêtent pour de bon) et son échéance (ms epoch, pour refuser une attente de quota qui dépasserait le temps restant). Lue par graphql ;
+// sans portée (jobs), comportement inchangé.
+export interface PorteeLecture { signal: AbortSignal; echeance: number }
+export const porteeLecture = new AsyncLocalStorage<PorteeLecture>();
+
+// Réserve de points laissée aux lectures interactives : une lecture paginée coûteuse ralentit sa page suivante sous ce seuil.
+export const RESERVE_POINTS = 400;
+export const ATTENTE_QUOTA_MAX_MS = 10_000; // borne d'une attente calculée sur THROTTLED
+export const ATTENTE_RESERVE_MAX_MS = 3_000; // borne du ralentissement d'une page suivante
+
+// Quota Shopify (THROTTLED) : l'attente nécessaire dépasse le temps restant, ou les réessais sont épuisés. Code court conservé : THROTTLED.
+export class ErreurQuotaShopify extends ErreurShopify {
+  constructor(statut = 200) {
+    super(statut, 'Shopify : quota de lectures atteint', 'THROTTLED');
+  }
+}
+
+// Attente avant de rejouer une requête refusée THROTTLED : points manquants / vitesse de restauration (extensions.cost), plus une marge.
+// Sans ces chiffres, l'ancien doublement (1, 2, 4, 8 s). Toujours bornée.
+export function attenteQuota(extensions: unknown, tentative: number): number {
+  const c = decoderCout(extensions);
+  if (c.demande !== null && c.disponible !== null && c.restauration !== null && c.restauration > 0) {
+    const manque = Math.max(0, c.demande - c.disponible);
+    return Math.min(ATTENTE_QUOTA_MAX_MS, Math.ceil((manque / c.restauration) * 1000) + 100);
+  }
+  return Math.min(ATTENTE_QUOTA_MAX_MS, reessaisShopify.attenteBaseMs * 2 ** (tentative + 1));
+}
+
+// Marge gardée sous l'échéance de la portée : le temps de lire la page qui suit l'attente de réserve.
+export const MARGE_RESERVE_MS = 1_500;
+
+// Ralentissement d'une lecture paginée coûteuse : sous la réserve, attend que le seau remonte (bornée). Rend false (la lecture se dit partielle)
+// si l'attente dépasse la borne, si elle ne laisse pas la marge avant l'échéance de la portée, si la lecture est annulée, ou si le budget de
+// l'appelant (`continuer`) est épuisé à la fin de l'attente.
+export async function respecterReserve(dernier: CoutRequete | null, portee?: PorteeLecture, continuer: () => boolean = () => true): Promise<boolean> {
+  if (dernier === null || dernier.disponible === null || dernier.restauration === null || dernier.restauration <= 0) return true;
+  if (dernier.disponible >= RESERVE_POINTS) return true;
+  const ms = Math.ceil(((RESERVE_POINTS - dernier.disponible) / dernier.restauration) * 1000);
+  if (ms > ATTENTE_RESERVE_MAX_MS) return false;
+  if (portee !== undefined && Date.now() + ms + MARGE_RESERVE_MS > portee.echeance) return false;
+  await attendre(ms, portee?.signal);
+  return !(portee?.signal.aborted ?? false) && continuer();
+}
 
 function urlBoutique(config: ConfigShopify, chemin: string): string {
   if (!/^[a-z0-9][a-z0-9-]{0,60}$/i.test(config.handle)) throw new ErreurShopify(0, 'Shopify : identifiant de boutique invalide', 'config_invalide');
@@ -105,11 +162,13 @@ async function envoyer(config: ConfigShopify, url: string, init: RequestInit, o:
       if (tentative >= max) throw new ErreurShopify(res.status, `Shopify HTTP ${res.status}`, `HTTP_${res.status}`);
       const apres = delaiRetryAfter(res.headers.get('retry-after'));
       if (apres !== null) {
-        await attendre(apres);
+        await attendre(apres, o.signal);
+        if (o.signal?.aborted) throw new ErreurShopify(0, 'Shopify : réseau indisponible', 'reseau');
         continue;
       }
     }
-    await attendre(reessaisShopify.attenteBaseMs * 2 ** tentative + Math.floor(Math.random() * 100));
+    await attendre(reessaisShopify.attenteBaseMs * 2 ** tentative + Math.floor(Math.random() * 100), o.signal);
+    if (o.signal?.aborted) throw new ErreurShopify(0, 'Shopify : réseau indisponible', 'reseau');
   }
 }
 
@@ -161,7 +220,9 @@ const REQUETE_DU_CLIENT = `query CommandesDuClient($recherche: String!, $apres: 
   }
 }${CHAMPS}`;
 
-async function graphql(config: ConfigShopify, jeton: string, requete: string, variables: Record<string, unknown>, o: LectureBornee = {}): Promise<Record<string, unknown>> {
+async function graphql(config: ConfigShopify, jeton: string, requete: string, variables: Record<string, unknown>, o0: LectureBornee = {}): Promise<Record<string, unknown>> {
+  const portee = porteeLecture.getStore();
+  const o: LectureBornee = portee === undefined ? o0 : { ...o0, signal: o0.signal ? AbortSignal.any([o0.signal, portee.signal]) : portee.signal };
   if (!/^\d{4}-\d{2}$/.test(config.version)) throw new ErreurShopify(0, 'Shopify : version d\'API invalide', 'config_invalide');
   const url = urlBoutique(config, `/admin/api/${config.version}/graphql.json`);
   for (let tentative = 0; ; tentative++) {
@@ -176,8 +237,12 @@ async function graphql(config: ConfigShopify, jeton: string, requete: string, va
     // Les erreurs GraphQL arrivent en HTTP 200, parfois avec des données partielles : toute entrée « errors » fait échouer la lecture.
     if (corps.errors !== undefined && corps.errors !== null) {
       const codes = (Array.isArray(corps.errors) ? corps.errors : []).map((e) => (estObjet(e) && estObjet(e.extensions) ? codeSur(e.extensions.code, '') : ''));
-      if (codes.includes('THROTTLED') && tentative < reessaisMax(o)) {
-        await attendre(reessaisShopify.attenteBaseMs * 2 ** (tentative + 1)); // Shopify conseille une seconde au moins
+      if (codes.includes('THROTTLED')) {
+        const ms = attenteQuota(corps.extensions, tentative);
+        // Pas de réessai possible, attente plus longue que le temps restant, ou lecture déjà annulée : échec tout de suite, raison « quota ».
+        if (tentative >= reessaisMax(o) || o.signal?.aborted || (portee !== undefined && Date.now() + ms > portee.echeance)) throw new ErreurQuotaShopify(statut);
+        await attendre(ms, o.signal);
+        if (o.signal?.aborted) throw new ErreurQuotaShopify(statut); // annulée pendant l'attente : aucune requête de plus
         continue;
       }
       const code = codes.find((c) => c !== '') ?? 'erreur_graphql';
@@ -807,13 +872,14 @@ export async function commandesDepuis(
   const recherche = rechercheDepuis(depuis, o.jusqua);
   const commandes: CommandeLegere[] = [];
   let apres: string | null = null;
+  let dernier: CoutRequete | null = null;
   for (let page = 0; ; page++) {
-    const data = await graphql(config, jeton, REQUETE_COMMANDES_DEPUIS, { recherche, apres });
+    const data = await graphql(config, jeton, REQUETE_COMMANDES_DEPUIS, { recherche, apres }, { cout: (c) => { dernier = c; } });
     commandes.push(...noeuds(data.orders).map(decoderCommandeLegere));
     const { suite, curseur } = infoPage(data.orders);
     if (!suite) return { commandes, partiel: false };
     if (curseur === null) throw forme();
-    if (page + 1 >= o.pagesMax || !o.continuer()) return { commandes, partiel: true };
+    if (page + 1 >= o.pagesMax || !o.continuer() || !(await respecterReserve(dernier, porteeLecture.getStore(), o.continuer))) return { commandes, partiel: true };
     apres = curseur;
   }
 }
@@ -876,8 +942,9 @@ export async function lignesDePeriode(
   let commandes = 0;
   let tronquees = 0;
   let apres: string | null = null;
+  let dernier: CoutRequete | null = null;
   for (let page = 0; ; page++) {
-    const data = await graphql(config, jeton, REQUETE_LIGNES_PERIODE, { recherche, apres }, { cout: o.cout });
+    const data = await graphql(config, jeton, REQUETE_LIGNES_PERIODE, { recherche, apres }, { cout: (c) => { dernier = c; o.cout?.(c); } });
     for (const c of noeuds(data.orders)) {
       if (!estObjet(c) || !estObjet(c.lineItems)) throw forme();
       if (texte(c.cancelledAt) !== null) continue;
@@ -893,7 +960,7 @@ export async function lignesDePeriode(
     const { suite, curseur } = infoPage(data.orders);
     if (!suite) return { lignes, commandes, tronquees, partiel: false, pages: page + 1 };
     if (curseur === null) throw forme();
-    if (page + 1 >= o.pagesMax || !o.continuer()) return { lignes, commandes, tronquees, partiel: true, pages: page + 1 };
+    if (page + 1 >= o.pagesMax || !o.continuer() || !(await respecterReserve(dernier, porteeLecture.getStore(), o.continuer))) return { lignes, commandes, tronquees, partiel: true, pages: page + 1 };
     apres = curseur;
   }
 }

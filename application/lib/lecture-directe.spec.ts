@@ -7,7 +7,7 @@ import { reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import {
   FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, colisImmobiles, lireActiviteClient, lireClientShopify, lireClientsShopify, lireColisImmobiles, lireCommandeShopify,
-  lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNomsClients, lireProduitsComparees, lireSegment, lireVentes, lireVentesComparees,
+  lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNombreCommandes, lireNomsClients, lireProduitsComparees, lireSegment, lireVentes, lireVentesComparees,
   rechercherClientsShopify, requeteColisEnRoute, viderJetons,
 } from './lecture-directe.ts';
 import type { ColisEnRoute } from './lecture-directe.ts';
@@ -844,5 +844,48 @@ describe('U2 · colis immobiles sur une vraie base', { skip: URL_BASE ? false : 
     const r = await lireColisImmobiles(base.db, NOW);
     assert.ok(r.etat === 'ok');
     assert.deepEqual([r.valeur.nombre, r.valeur.enRoute, r.valeur.commandes, r.valeur.joursMax], [3, 4, ['#1', '#6', '#2'], 12]);
+  });
+});
+
+describe('Shopify fiable · annulation au délai et raison « quota »', () => {
+  const jeton = () => json({ access_token: 'jeton-fictif', expires_in: 86399, scope: 'read_orders' });
+  const cout = (demande: number, disponible: number, restauration: number) => ({ cost: { requestedQueryCost: demande, actualQueryCost: demande, throttleStatus: { maximumAvailable: 1000, currentlyAvailable: disponible, restoreRate: restauration } } });
+
+  it('au délai, la lecture est annulée : signal interrompu, aucune requête de plus après coup', async () => {
+    reessaisShopify.max = 3;
+    reessaisShopify.attenteBaseMs = 0;
+    let signal: AbortSignal | null | undefined;
+    const lent = simule([
+      [/oauth/, jeton],
+      [/graphql/, (a) => new Promise<Response>((_, rejeter) => {
+        signal = a.init.signal;
+        signal?.addEventListener('abort', () => rejeter(new Error('annulé')));
+      })],
+    ]);
+    const r = await lireNombreCommandes(ENV_SHOPIFY, { fetch: lent.fetch, delaiMs: 50 });
+    assert.deepEqual(r, { etat: 'indisponible', raison: 'delai', code: null });
+    await new Promise((fin) => setTimeout(fin, 150));
+    assert.equal(signal?.aborted, true, 'la requête abandonnée est coupée');
+    assert.equal(lent.appels.filter((a) => /graphql/.test(a.url)).length, 1, 'aucun réessai après le délai');
+  });
+
+  it('THROTTLED dont l\'attente dépasse le temps restant : raison « quota » tout de suite (code THROTTLED), pas « delai »', async () => {
+    reessaisShopify.max = 3;
+    const f = simule([
+      [/oauth/, jeton],
+      [/graphql/, () => json({ errors: [{ extensions: { code: 'THROTTLED' } }], extensions: cout(600, 0, 50) })], // 12 s à attendre
+    ]);
+    const debut = Date.now();
+    assert.deepEqual(await lireNombreCommandes(ENV_SHOPIFY, { fetch: f.fetch, delaiMs: 2_000 }), { etat: 'indisponible', raison: 'quota', code: 'THROTTLED' });
+    assert.ok(Date.now() - debut < 500);
+    assert.equal(f.appels.filter((a) => /graphql/.test(a.url)).length, 1);
+  });
+
+  it('borner : une lecture qui rejette après le délai ne laisse aucun rejet non traité', async () => {
+    let rejeter: (e: Error) => void = () => {};
+    const r = await borner(() => new Promise<number>((_, rej) => { rejeter = rej; }), 20);
+    assert.equal(r.etat === 'indisponible' && r.raison, 'delai');
+    rejeter(new Error('tard'));
+    await new Promise((fin) => setTimeout(fin, 20));
   });
 });

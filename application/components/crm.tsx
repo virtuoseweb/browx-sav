@@ -6,8 +6,10 @@ import type { CSSProperties, ReactNode } from 'react';
 import type { CommandeLegere } from '../../connectors/shopify.ts';
 import type { LigneEtatFuturlog } from '../../store/etats-futurlog.ts';
 import type { DossierResume } from '../../store/vue-client.ts';
-import { estOuvert } from '../../store/vue-client.ts';
-import { LienDossier, Marqueur, StatutMarqueur, Vide, dateParis } from '../lib/affichage.tsx';
+import { estOuvert, numeroDeRecherche } from '../../store/vue-client.ts';
+import { LienDossier, Marqueur, SourceIndisponible, StatutMarqueur, Vide, dateParis } from '../lib/affichage.tsx';
+import type { Indisponible } from '../lib/lecture-directe.ts';
+import { GROUPE_ILLISIBLE } from '../lib/vocabulaire-shopify.ts';
 import { dateCourte, dateLongue, dateLue, fraicheurFuturlog, moisAnnee, retoursEquipe, sujetDemandeEquipe, suiviFuturlog } from '../lib/fiche-cliente.ts';
 import type { Achats } from '../lib/fiche-cliente.ts';
 import type { Intentions } from '../lib/intentions-dossiers.ts';
@@ -19,6 +21,26 @@ import { ETATS_DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, OUVERTURE_EQUIPE, PHRA
 
 // Lien de fiche commande sans « # » (un « # » dans le chemin deviendrait un fragment).
 export const hrefCommande = (numero: string): string => `/commandes/${encodeURIComponent(numero.replace(/^#/, ''))}`;
+// Lien vers la fiche commande seulement pour un n° que la page /commandes/[numero] sait afficher (numeroDeRecherche : 1 à 10 chiffres, « # »
+// facultatif). Une référence non standard (CMDSORTIEBXRU, S-CONSO, 14975BIS) mènerait à une page introuvable : texte simple.
+export const commandeAffichable = (numero: string): boolean => numeroDeRecherche(numero) !== null;
+export function LienCommande({ numero, className }: { numero: string; className?: string }) {
+  return commandeAffichable(numero) ? <Link href={hrefCommande(numero)} className={className}>{numero}</Link> : <span className={className}>{numero}</span>;
+}
+// Groupe de clientes illisible (Shopify ne répond pas) : dit la cause, propose de réessayer (`href` : la même adresse) et, pour l'administration,
+// mène à la vue « Avec un dossier SAV ». Jamais la liste des dossiers SAV sous le titre d'un groupe : ces clientes ne sont pas « à risque ».
+export function GroupeIllisible({ groupe, href, lecture, role }: { groupe: string; href: string; lecture: Indisponible; role: 'admin' | 'equipe' }) {
+  return (
+    <div className="groupe-illisible" data-groupe-illisible>
+      <SourceIndisponible source="Shopify" lecture={lecture} role={role} />
+      <p className="fort marge-nulle">{GROUPE_ILLISIBLE.titre(groupe)}</p>
+      <p className="marge-nulle">
+        <Link className="bouton bouton-principal" href={href} data-reessayer>{GROUPE_ILLISIBLE.reessayer}</Link>
+        {role === 'admin' && <>{' '}<Link className="bouton bouton-secondaire" href="/clients?vue=sav">{GROUPE_ILLISIBLE.dossiers}</Link></>}
+      </p>
+    </div>
+  );
+}
 export const hrefClient = (empreinte: string): string => `/clients/${empreinte}`;
 // Fiche du client Shopify : l'identifiant numérique seul (jamais un nom ni une adresse) est permis dans l'URL.
 export const hrefClientShopify = (id: string): string => `/clients/shopify/${id}`;
@@ -63,7 +85,7 @@ export function EtatDossier({ d, maintenant, libelle }: { d: Pick<DossierResume,
 
 export function LiensCommandes({ numeros }: { numeros: string[] }) {
   if (numeros.length === 0) return <Vide>aucune</Vide>;
-  return <span className="rangee">{numeros.map((n) => <Link key={n} href={hrefCommande(n)} className="code">{n}</Link>)}</span>;
+  return <span className="rangee">{numeros.map((n) => <LienCommande key={n} numero={n} className="code" />)}</span>;
 }
 
 // Cliente d'une ligne : « Prénom Nom » (Shopify) puis son empreinte courte en lien vers la fiche par empreinte ; l'empreinte seule sans nom.
@@ -263,7 +285,7 @@ export function CommandesCliente({ commandes, montants, futurlog, maintenant }: 
               const attendu = suivi === 'attente' || suivi === 'inconnu';
               return (
                 <tr key={c.numero} data-commande={c.numero} data-suivi={suivi}>
-                  <td className="fc-c-numero"><Link href={hrefCommande(c.numero)} className="code fort fc-lien-carte">{c.numero}</Link></td>
+                  <td className="fc-c-numero"><LienCommande numero={c.numero} className="code fort fc-lien-carte" /></td>
                   <td className="fc-c-date">{passee === null ? <Vide>date inconnue</Vide> : dateCourte(passee, maintenant)}</td>
                   <td className="nombre fc-c-montant">{montants === null ? null : montant ?? <Vide>montant inconnu</Vide>}</td>
                   <td className="fc-c-expedition">

@@ -317,6 +317,11 @@ export function cacheCourt(dureeMs: number, horloge: () => number = Date.now) {
   };
 }
 
+// Cache commun aux pages qui lisent les mêmes chiffres bon marché de Shopify (Mes chiffres, onglets de Clientes) : comptes de segments,
+// consentement, classements, nombre de commandes. Cinq minutes, échecs non gardés. Sur globalThis (Next charge ce module par bundle).
+const memoireShopify = globalThis as typeof globalThis & { __lectureCourteShopify?: ReturnType<typeof cacheCourt> };
+export const lectureCourteShopify = (memoireShopify.__lectureCourteShopify ??= cacheCourt(5 * 60_000));
+
 // --- Nombres en mots ---
 
 const fr = new Intl.NumberFormat('fr-FR');

@@ -19,6 +19,7 @@ import { MODE_PASSAGE, STATUT_ENVOI, STATUT_PASSAGE, libelleIntention, libelleMo
 import type { Famille, Statut } from './libelles.ts';
 import type { Role } from '../../store/reglages.ts';
 import { CLIENTE_EQUIPE, PHRASES, SOURCE_INDISPONIBLE_EQUIPE, motifEquipe } from './vocabulaire-equipe.ts';
+import { QUOTA_SHOPIFY_ADMIN, QUOTA_SHOPIFY_EQUIPE } from './vocabulaire-shopify.ts';
 
 export type { Famille, Statut } from './libelles.ts';
 export { STATUTS, STATUT_PASSAGE, statut } from './libelles.ts';
@@ -229,6 +230,7 @@ const RAISONS: Record<Indisponible['raison'], string> = {
   delai: 'pas de réponse dans le délai',
   refus: 'accès refusé',
   erreur: 'erreur de lecture',
+  quota: QUOTA_SHOPIFY_ADMIN,
 };
 
 // Lecture en direct impossible (Gmail, Shopify) : dit pourquoi, avec le code court du connecteur s'il y en a un, en infobulle. Jamais une
@@ -237,7 +239,7 @@ export function SourceIndisponible({ source, lecture, role = 'admin' }: { source
   if (role === 'equipe') {
     return (
       <p className="indisponible indisponible-equipe" role="status" data-source={source.toLowerCase()} data-raison={lecture.raison}>
-        {SOURCE_INDISPONIBLE_EQUIPE[lecture.raison](source)}
+        {lecture.raison === 'quota' ? QUOTA_SHOPIFY_EQUIPE(source) : SOURCE_INDISPONIBLE_EQUIPE[lecture.raison](source)}
       </p>
     );
   }

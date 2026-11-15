@@ -1,5 +1,6 @@
 // Calculs du CRM business (lot L17) et paramètres de la liste des clients : fonctions pures, valeurs calculées à la main.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { requeteSegment } from '../../connectors/shopify.ts';
 import type { CommandeLegere } from '../../connectors/shopify.ts';
@@ -312,5 +313,37 @@ describe('U6 · nombres et phrases', () => {
       { sujet: 'Suivi de colis', n: 2 }, { sujet: 'Facture', n: 1 }, { sujet: 'Livré non reçu', n: 1 }, { sujet: 'Autre', n: 4 },
     ]);
     assert.deepEqual(demandesParSujet([]), []);
+  });
+});
+
+describe('Shopify fiable · cache commun des lectures bon marché', () => {
+  it('lectureCourteShopify : une lecture réussie est partagée entre les pages (clé commune), un échec n\'est pas gardé', async () => {
+    const { lectureCourteShopify } = await import('./business.ts');
+    const cle = `test-${Math.random()}`;
+    let n = 0;
+    const ok = async () => { n++; return { etat: 'ok' as const, valeur: n }; };
+    assert.deepEqual(await lectureCourteShopify(cle, ok), { etat: 'ok', valeur: 1 });
+    assert.deepEqual(await lectureCourteShopify(cle, ok), { etat: 'ok', valeur: 1 });
+    const panne = async () => { n++; return { etat: 'indisponible' as const, raison: 'quota' as const }; };
+    await lectureCourteShopify(`${cle}-b`, panne);
+    await lectureCourteShopify(`${cle}-b`, panne);
+    assert.equal(n, 3);
+  });
+
+  it('les pages Mes chiffres et Clientes lisent leurs compteurs par ce cache', () => {
+    const lire = (f: string): string => readFileSync(new URL(f, import.meta.url), 'utf8');
+    const business = lire('../app/(app)/business/page.tsx');
+    const clients = lire('../app/(app)/clients/(liste)/page.tsx');
+    for (const appel of ['lireConsentementSegment', 'lireComptesSegments', 'lireNombreCommandes']) {
+      assert.match(business, new RegExp(`lectureCourteShopify\\([^\\n]*${appel}`), `business : ${appel}`);
+    }
+    assert.match(clients, /lectureCourteShopify\([^\n]*lireComptesSegments/);
+  });
+
+  it('les classements « dix meilleurs » portent des noms de clientes : jamais dans le cache de processus (nom vivant le temps du rendu)', () => {
+    const business = readFileSync(new URL('../app/(app)/business/page.tsx', import.meta.url), 'utf8');
+    assert.match(business, /lireSegment\(/);
+    assert.doesNotMatch(business, /lectureCourteShopify\([^\n]*lireSegment/);
+    assert.doesNotMatch(business, /cacheCourt\([^\n]*lireSegment/);
   });
 });

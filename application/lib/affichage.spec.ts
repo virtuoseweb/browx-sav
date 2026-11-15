@@ -105,3 +105,47 @@ describe('MentionCliente', () => {
     }
   });
 });
+
+const crm = await import(new URL('../components/crm.tsx', import.meta.url).href) as {
+  LienCommande: ComponentType<{ numero: string; className?: string }>;
+  GroupeIllisible: ComponentType<{ groupe: string; href: string; lecture: Indisponible; role: 'admin' | 'equipe' }>;
+  commandeAffichable: (n: string) => boolean;
+};
+
+
+describe('Shopify fiable · quota, groupe illisible, liens de commande', () => {
+  const quota: Indisponible = { etat: 'indisponible', raison: 'quota', code: 'THROTTLED' };
+  const delai: Indisponible = { etat: 'indisponible', raison: 'delai', code: null };
+  it('équipe : le quota se dit « Shopify limite les lectures un instant » (et plus « pas de réponse dans le délai »), sans code', () => {
+    const html = rendre(A.SourceIndisponible, { source: 'Shopify', lecture: quota, role: 'equipe' as const });
+    assert.match(html, /Shopify limite les lectures un instant\. Réessayez dans une minute\./);
+    assert.doesNotMatch(html, /THROTTLED|délai/);
+    propreEquipe(html, ['THROTTLED']);
+    assert.doesNotMatch(rendre(A.SourceIndisponible, { source: 'Shopify', lecture: quota }), /dans le délai/);
+    assert.match(rendre(A.SourceIndisponible, { source: 'Shopify', lecture: delai }), /pas de réponse dans le délai/);
+  });
+
+  it('groupe illisible : phrase claire, bouton Réessayer vers la même adresse, lien vers les dossiers SAV (administration seulement), aucune liste de clientes', () => {
+    const admin = rendre(crm.GroupeIllisible, { groupe: 'À risque', href: '/clients?segment=a_risque', lecture: delai, role: 'admin' as const });
+    assert.match(admin, /Je n’ai pas pu lire le groupe À risque dans Shopify\./);
+    assert.match(admin, /<a class="bouton bouton-principal" data-reessayer="true" href="\/clients\?segment=a_risque">Réessayer<\/a>/);
+    assert.match(admin, /href="\/clients\?vue=sav"/);
+    assert.doesNotMatch(admin, /<table|empreinte/);
+    const equipe = rendre(crm.GroupeIllisible, { groupe: 'À relancer', href: '/clients?segment=a_risque', lecture: quota, role: 'equipe' as const });
+    assert.match(equipe, /Je n’ai pas pu lire le groupe À relancer dans Shopify\./);
+    assert.match(equipe, /Réessayer/);
+    assert.doesNotMatch(equipe, /vue=sav/);
+    propreEquipe(equipe, ['THROTTLED']);
+  });
+
+  it('lien de commande : seulement un n° que /commandes/[numero] sait afficher ; une référence non standard reste du texte', () => {
+    for (const [n, href] of [['15400', '/commandes/15400'], ['#15400', '/commandes/15400'], ['1', '/commandes/1']] as const) {
+      assert.equal(crm.commandeAffichable(n), true);
+      assert.equal(rendre(crm.LienCommande, { numero: n, className: 'code' }), `<a class="code" href="${href}">${n}</a>`);
+    }
+    for (const n of ['CMDSORTIEBXRU', 'S-CONSO', '14975BIS', '#', '']) {
+      assert.equal(crm.commandeAffichable(n), false);
+      assert.equal(rendre(crm.LienCommande, { numero: n, className: 'code' }), `<span class="code">${n}</span>`);
+    }
+  });
+});

@@ -10,11 +10,11 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import 'server-only';
-import { empreinteCourte, formaterCentimes, formaterMontant, formaterNombre, hrefClient, hrefClientShopify, hrefCommande } from '../../../../components/crm.tsx';
+import { GroupeIllisible, empreinteCourte, formaterCentimes, formaterMontant, formaterNombre, hrefClient, hrefClientShopify, LienCommande } from '../../../../components/crm.tsx';
 import { EnTete, EtatVide, Section, SourceIndisponible, SqueletteTableau, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { Recherche } from '../../../../components/recherche.tsx';
 import { base } from '../../../../lib/base.ts';
-import { hrefListe, lireEtatListe } from '../../../../lib/business.ts';
+import { hrefListe, lectureCourteShopify, lireEtatListe } from '../../../../lib/business.ts';
 import type { EtatListe } from '../../../../lib/business.ts';
 import { lireComptesSegments, lireNomsClients, lireSegment } from '../../../../lib/lecture-directe.ts';
 import type { NomDeClient } from '../../../../lib/lecture-directe.ts';
@@ -69,7 +69,7 @@ function Onglets({ etat, comptes, role }: { etat: EtatListe | null; comptes: Par
 }
 
 async function OngletsComptes({ etat, role }: { etat: EtatListe | null; role: Role }) {
-  const l = await lireComptesSegments(process.env, SEGMENTS);
+  const l = await lectureCourteShopify(`comptes:${SEGMENTS.join()}`, () => lireComptesSegments(process.env, SEGMENTS));
   return <Onglets etat={etat} role={role} comptes={l.etat === 'ok' ? l.valeur : Object.fromEntries(SEGMENTS.map((s) => [s, null]))} />;
 }
 
@@ -100,7 +100,7 @@ function FiltreEquipe({ etat }: { etat: EtatListe }) {
 // Carnet de l'équipe : une ligne par cliente (nom, commandes, montant total, dernière commande), triable par en-tête ; au téléphone, une carte.
 async function Carnet({ etat }: { etat: EtatListe }) {
   const lecture = await lireSegment(process.env, { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres, taille: PAR_PAGE });
-  if (lecture.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />;
+  if (lecture.etat !== 'ok') return <GroupeIllisible groupe={SEGMENTS_EQUIPE[etat.segment]?.titre ?? etat.segment} href={hrefListe(etat)} lecture={lecture} role="equipe" />;
   const { lignes, suivant, total } = lecture.valeur;
   const maintenant = new Date();
   const titre = <p className="carnet-total" data-total={total}><span className="fort">{formaterNombre(total)}</span> cliente{total > 1 ? 's' : ''}</p>;
@@ -179,13 +179,7 @@ function EnTeteTri({ etat, tri, children }: { etat: EtatListe; tri: Tri; childre
 async function ListeSegment({ etat }: { etat: EtatListe }) {
   const lecture = await lireSegment(process.env, { segment: etat.segment, filtres: etat.filtres, tri: etat.tri, inverse: etat.inverse, apres: etat.apres });
   if (lecture.etat !== 'ok') {
-    return (
-      <>
-        <SourceIndisponible source="Shopify" lecture={lecture} />
-        <p className="secondaire marge-nulle">La liste des clients de la base reste lisible, par empreinte.</p>
-        <ListeBase clients={await clientsBase()} noms={null} />
-      </>
-    );
+    return <GroupeIllisible groupe={LIBELLES_SEGMENT[etat.segment]?.titre ?? etat.segment} href={hrefListe(etat)} lecture={lecture} role="admin" />;
   }
   const { lignes, suivant, total } = lecture.valeur;
   const maintenant = new Date();
@@ -222,7 +216,7 @@ async function ListeSegment({ etat }: { etat: EtatListe }) {
                   <td data-libelle="Panier moyen" data-rang="2" className="nombre">{c.panier === null || c.depense === null ? <Vide>inconnu</Vide> : formaterCentimes(c.panier, c.depense.devise)}</td>
                   <td data-libelle="Dernière commande" data-rang="1">
                     {c.derniereCommande === null ? <Vide>aucune</Vide>
-                      : <span className="rangee"><Link href={hrefCommande(c.derniereCommande.numero)} className="code">{c.derniereCommande.numero}</Link><span className="code secondaire">{dateParis(new Date(c.derniereCommande.creeeLe))}</span></span>}
+                      : <span className="rangee"><LienCommande numero={c.derniereCommande.numero} className="code" /><span className="code secondaire">{dateParis(new Date(c.derniereCommande.creeeLe))}</span></span>}
                   </td>
                   <td data-libelle="Client depuis" data-rang="3" className="code">{c.creeLe === null ? <Vide>inconnu</Vide> : dateParis(new Date(c.creeLe)).slice(0, 10)}</td>
                   <td data-libelle="Dossiers SAV" data-rang="2" className="td-court"><Dossiers r={r} /></td>
