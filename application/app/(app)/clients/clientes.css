@@ -85,6 +85,8 @@
 .fc-demande-corps { display: grid; gap: 2px; min-width: 0; }
 .fc-demande-corps a, .fc-demande-corps a:visited { color: var(--ink); }
 .fc-demande-corps a:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* Un n° de commande dans la ligne d'une demande reste cliquable au téléphone, où le lien de la demande couvre toute la carte. */
+.fc-demande-corps a:not(.fc-lien-carte) { position: relative; z-index: 1; }
 
 /* Ses commandes : tableau au bureau ; sous 1100 px, une carte de trois rangées (n°, date et montant ; expédition et transporteur ; Futurlog). */
 .fc-commandes td.fc-c-expedition, .fc-commandes td.fc-c-futurlog { white-space: normal; }

@@ -21,12 +21,14 @@ import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
 import { STATUTS_MANUEL_BLOQUANT, observationsColis } from '../../../../../store/schema.ts';
-import { dossier, lecteurSql } from '../../../../../store/vue-client.ts';
+import { clientParEmpreinte, dossier, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
 import { inArray } from 'drizzle-orm';
 import { Section } from '../../../../lib/affichage.tsx';
 import { agentBoutiqueOuvert } from '../../../../components/agent-boutique.ts';
 import { enqueteDeLaDemande } from '../../../../lib/enquete-equipe.ts';
 import { lireEnqueteDemande } from '../../../../lib/enquete-lue.ts';
+import { autresDemandes } from '../../../../lib/liaison-demande.ts';
+import { AutresDemandes } from './autres-demandes.tsx';
 import { relancer } from './commandes-relance.ts';
 import { DetailsTechniques } from './details-techniques.tsx';
 import { DemanderSurLaDemande, EnqueteBrute, EnqueteVerifiee } from './enquete-verifiee.tsx';
@@ -102,6 +104,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // Lot « identité de la cliente » : sans n° cité, les commandes retrouvées par le passage (adresse, ou nom à confirmer) tiennent lieu de n° :
   // mêmes lectures Shopify et Futurlog, et « Ce que j'ai vérifié » dit comment elles ont été retrouvées.
   const identite = await identiteDuDossier(db, d.id).catch(() => null);
+  // Ses autres demandes (même demandeur), ouvertes d'abord : lecture de la base seule ; en échec, la page se lit sans elles.
+  const autres = d.client === null ? [] : autresDemandes(await clientParEmpreinte(lecteurSql(db), d.client).catch(() => []), d.id, (x) => estOuvert(x, maintenant));
   const retrouvees = d.commandes.length === 0 && identite !== null ? identite.commandes.slice(0, COMMANDES_RETROUVEES_AFFICHEES) : [];
   const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
   const shopify = d.client === null || numeros.length === 0 ? null : lireClientShopify(process.env, d.client, numeros, maintenant);
@@ -155,6 +159,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         x={x}
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
+        autres={autres.length === 0 ? null : <AutresDemandes demandes={autres} maintenant={maintenant} />}
       />
       {role === 'admin' && (
         <DetailsTechniques

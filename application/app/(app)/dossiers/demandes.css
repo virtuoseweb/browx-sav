@@ -84,6 +84,7 @@
 .dm-faits + .dm-faits { padding-top: var(--e-3); border-top: 1px solid var(--hairline); }
 .dm-fait { display: grid; gap: 2px; padding: var(--e-2) 0; }
 .dm-fait + .dm-fait { border-top: 1px solid var(--hairline); }
+.dm-autres { display: grid; gap: var(--e-2); }
 .dm-fait[data-alerte] > span:first-child { color: var(--warning-deep); font-weight: 500; }
 .dm-cote .panneau-resume { min-height: 48px; }
 

@@ -20,12 +20,13 @@ import { EnTeteEquipe, ListeDemandes, hrefClientShopify } from '../../../../comp
 import type { GroupesDemandes } from '../../../../components/crm.tsx';
 import { groupesDesDemandes } from '../../../../lib/demandes-base.ts';
 import { dateCourte, dateLue, retoursEquipe } from '../../../../lib/fiche-cliente.ts';
+import { hrefFicheCliente } from '../../../../lib/liaison-demande.ts';
 import { intentionsDesDossiers } from '../../../../lib/intentions-dossiers.ts';
 import type { Intentions } from '../../../../lib/intentions-dossiers.ts';
 import { nomAffiche } from '../../../../lib/nom-affiche.ts';
 import { nomsDesDossiers } from '../../../../lib/noms-clients.ts';
 import { roleCourant } from '../../../../lib/role.ts';
-import { EXPEDITION_EQUIPE, FICHE_CLIENTE, NAVIGATION, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
+import { DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, NAVIGATION, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
 import '../../clients/clientes.css';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,7 @@ async function BlocShopify({ numero }: { numero: string }) {
   return (
     <div className="carte" data-source="shopify">
       <dl className="paires-ligne">
-        <div><dt>Client</dt><dd>{client?.nom ?? <Vide>inconnu</Vide>}</dd></div>
+        <div><dt>Client</dt><dd>{client?.id ? <Link href={hrefClientShopify(client.id)} data-fiche-client>{client.nom ?? 'sans nom'}</Link> : client?.nom ?? <Vide>inconnu</Vide>}</dd></div>
         <div><dt>Créée</dt><dd className="code">{dateParis(new Date(c.creeeLe))}</dd></div>
         <div><dt>Expédition</dt><dd>{c.annuleeLe ? <span className="code">annulée le {dateParis(new Date(c.annuleeLe))}</span> : <span title={c.statutExpedition}>{statut('expeditionShopify', c.statutExpedition).libelle}</span>}</dd></div>
         <div><dt>Remboursement</dt><dd>{c.remboursement ? (c.articleRembourse ? 'oui, article remboursé' : 'oui') : 'non'}</dd></div>
@@ -58,19 +59,21 @@ async function BlocShopify({ numero }: { numero: string }) {
 type LectureCommande = ReturnType<typeof lireCommandeShopify>;
 
 // La commande, pour l'équipe : cliente, date, expédition en mots, articles. La lecture Shopify est partagée avec l'expédition (une seule).
-async function CommandeEquipe({ lectureP }: { lectureP: LectureCommande }) {
+async function CommandeEquipe({ lectureP, empreinte }: { lectureP: LectureCommande; empreinte: string | null }) {
   const lecture = await lectureP;
   if (lecture.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />;
   if (lecture.valeur === null) return <EtatVide variante="ligne">Shopify ne connaît aucune commande de ce numéro.</EtatVide>;
   const { commande: c, client } = lecture.valeur;
   const maintenant = new Date();
   const retour = retoursEquipe(c.statutsRetours);
+  // Sans compte Shopify, la fiche par empreinte de la cliente qui a écrit à propos de cette commande (jamais affichée : seulement l'adresse du lien).
+  const ficheSecours = client?.id ? null : hrefFicheCliente({ empreinte });
   const passee = dateLue(c.creeeLe);
   const annulee = dateLue(c.annuleeLe);
   return (
     <div className="carte" data-source="shopify">
       <dl className="paires-ligne fc-paires">
-        <div><dt>Cliente</dt><dd>{client?.id ? <Link href={hrefClientShopify(client.id)} className="fort">{client.nom ?? FICHE_CLIENTE.sansNom}</Link> : client === null ? PHRASES.clienteSansCompte : (client.nom ?? FICHE_CLIENTE.sansNom)}</dd></div>
+        <div><dt>Cliente</dt><dd>{client?.id ? <Link href={hrefClientShopify(client.id)} className="fort">{client.nom ?? FICHE_CLIENTE.sansNom}</Link> : client === null ? PHRASES.clienteSansCompte : (client.nom ?? FICHE_CLIENTE.sansNom)}{ficheSecours !== null && <>, <Link href={ficheSecours} data-fiche-cliente>{DEMANDE.voirSaFiche}</Link></>}</dd></div>
         <div><dt>Passée le</dt><dd>{passee === null ? <Vide>date inconnue</Vide> : dateCourte(passee, maintenant)}</dd></div>
         <div><dt>Expédition</dt><dd>{c.annuleeLe ? `${FICHE_CLIENTE.annulee}${annulee === null ? '' : ` le ${dateCourte(annulee, maintenant)}`}` : EXPEDITION_EQUIPE[c.statutExpedition] ?? 'état inconnu'}{c.remboursement && `, ${FICHE_CLIENTE.remboursee}`}{retour && `, ${retour}`}</dd></div>
         <div><dt>Articles</dt><dd>{c.lignes === null ? 'plus de 50 articles, non lus' : c.lignes.length === 0 ? <Vide>aucun</Vide> : <ul className="adresses">{c.lignes.map((l, i) => <li key={i}>{l}</li>)}</ul>}</dd></div>
@@ -109,7 +112,7 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
         <EnTeteEquipe ariane={[{ href: '/clients', libelle: NAVIGATION.clientes }]} titre={<>Commande <span className="code">{numero}</span></>} courant={`Commande ${numero}`} />
         <div className="deux">
           <Section titre={FICHE_CLIENTE.titreCommande} id="titre-commande">
-            <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle="Lecture de la commande" />}><CommandeEquipe lectureP={lectureP} /></Suspense>
+            <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle="Lecture de la commande" />}><CommandeEquipe lectureP={lectureP} empreinte={dossiers.find((d) => d.client !== null)?.client ?? null} /></Suspense>
           </Section>
           <Section titre={FICHE_CLIENTE.titreExpedition} id="titre-expedition">
             <div className="carte"><Suspense fallback={<Squelette lignes={2} hauteur={32} libelle="Lecture de l'expédition" />}><ExpeditionEquipe numero={numero} lectureP={lectureP} /></Suspense></div>
