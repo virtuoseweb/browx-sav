@@ -1480,13 +1480,13 @@ describe('mode ombre par construction', () => {
   const sourcesDuDepot = (): string[] => {
     const racine = new URL('../', import.meta.url);
     const sources: string[] = [];
-    // Tout dossier de premier niveau et les fichiers de la racine, sauf node_modules, .git et data (jamais lus) : un nouveau dossier de code est scanné d'office, hors sortie de build de Next (application/.next).
+    // Tout dossier de premier niveau et les fichiers de la racine, sauf node_modules, .git, data (jamais lus) et .claude (worktrees) : un nouveau dossier de code est scanné d'office, hors sortie de build de Next (application/.next).
     for (const e of readdirSync(racine, { withFileTypes: true })) {
       if (!e.isDirectory()) {
         if (/\.(?:ts|tsx|mts|cts|mjs|cjs|js|jsx)$/.test(e.name) && !/\.test\.[a-z]+$/.test(e.name)) sources.push(e.name);
         continue;
       }
-      if (['node_modules', '.git', 'data'].includes(e.name)) continue;
+      if (['node_modules', '.git', 'data', '.claude'].includes(e.name)) continue; // .claude : worktrees de travail (ignorés par git), copies du dépôt
       for (const n of readdirSync(new URL(`${e.name}/`, racine), { recursive: true, encoding: 'utf8' })) {
         if (/\.(?:ts|tsx|mts|cts|mjs|cjs|js|jsx)$/.test(n) && !/\.test\.[a-z]+$/.test(n) && !n.includes('migrations') && !n.includes('node_modules') && !/(?:^|\/)\.next\//.test(n)) sources.push(`${e.name}/${n}`);
       }

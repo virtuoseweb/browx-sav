@@ -12,7 +12,7 @@ import { fichiersDeVersion } from './passage.ts';
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const IDENTIFIANTS = /routes_ombre|routesOmbre|essais_ombre|essaisOmbre|noterEssais|requeteCiblesOmbre|ecrireOmbre|lireInterrupteurOmbre|ombre_humain_active/;
 export const MODULES_OMBRE = new Set(['store/schema-ombre.ts', 'store/ombre-humain.ts', 'jobs/ombre-humain.ts', 'scripts/mesure-ombre.ts']);
-const IGNORES = new Set(['node_modules', 'migrations', '.next', 'coverage']);
+const IGNORES = new Set(['node_modules', 'migrations', '.next', 'coverage', '.claude']);
 
 function fichiersScannes(racine: string): string[] {
   const sortie: string[] = [];
