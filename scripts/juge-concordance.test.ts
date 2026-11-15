@@ -31,7 +31,7 @@ const fil = (id: string, reponse = `Bonjour, ${PHRASE_EQUIPE}. Cordialement.`): 
 const ligne = (id: number, p: Partial<LigneConcordance> = {}): LigneConcordance => ({
   cible: { genre: 'simulation', id }, decisionId: id, dossierId: id, filId: `fil${id}`, rang: 1, messageGmail: `fil${id}-c`, memeMessage: true, route: 'exception', codeMessage: null, actions: [],
   motif: 'intention_autre_sav_sans_flux', regle: 'R9', flux: 'flux_3', intentionA: 'livre_non_recu', intentionB: 'livre_non_recu', sansClassifieur: false, reponseEquipeGmailId: `fil${id}-e`,
-  reponseEquipeLe: null, source: 'chaine', versionOmbre: 'v-ombre', jugeeParCetteVersion: false, ...p,
+  reponseEquipeLe: null, source: 'chaine', versionOmbre: 'v-ombre', texteInattendu: null, jugeeParCetteVersion: false, ...p,
 });
 
 const USAGE = { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000 };
@@ -52,6 +52,53 @@ function deps(lignes: LigneConcordance[], fils: Record<string, FilGmail>, claude
     juger: (entree) => juger(claude, entree),
   };
 }
+
+describe('juge de concordance : pièce jointe non demandée, route du texte contre la réponse de l\'équipe', () => {
+  const PIECE = { motif: 'piece_jointe_inattendue', route: 'exception' as const, intentionA: 'suivi_colis', intentionB: 'suivi_colis' };
+  it('la route du texte est comparée à ce que l\'équipe a fait ; le verdict et l\'écart de la ligne restent ceux d\'une exception ; un fil sans pièce n\'a pas de comparaison', async () => {
+    const lignes = [
+      ligne(1, { ...PIECE, texteInattendu: { route: 'flux_1_C', motif: 'colis_en_acheminement', lu: true } }), // le texte aurait donné un flux de suivi, l'équipe a fait un suivi
+      ligne(2, { ...PIECE, texteInattendu: { route: 'flux_3', motif: 'erreur_preparation_justificatifs', lu: true } }), // même intention lue et traitée
+      ligne(3, { ...PIECE, texteInattendu: { route: 'exception', motif: 'moins_de_3_mots', lu: false }, intentionA: null, intentionB: null }), // texte non lu
+      ligne(4), // fil sans pièce
+      ligne(5, { ...PIECE }), // fil à pièce d'avant 0034 : sous-raison jamais écrite (aucun rattrapage), donc non mesuré
+    ];
+    const fils = Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`fil${i}`, fil(`fil${i}`)]));
+    const b = await evaluer(deps(lignes, fils, clientFaux([fiche('suivi_info', 'suivi_colis')])), { max: 60 });
+    assert.deepEqual(b.jugees.map((x) => x.texte), [
+      { verdict: 'meme_intention', ecart: 'concordant' },
+      { verdict: 'meme_intention', ecart: 'concordant' },
+      { verdict: 'non_comparable_texte_non_lu', ecart: 'non_comparable' },
+      null,
+      null,
+    ]);
+    // Écart de la ligne : celui d'une exception, inchangé par la mesure du texte (ligne 4 : intention du juge différente de celle de l'ombre).
+    assert.deepEqual(b.jugees.map((x) => x.ecart), ['laisse_mais_automatisable', 'laisse_mais_automatisable', 'non_comparable', 'autre_reponse', 'laisse_mais_automatisable']);
+    const r = rapportJuge(b);
+    assert.match(r, /## Pièce jointe non demandée/);
+    assert.match(r, /lignes concernées : 3\b/);
+    assert.match(r, /pièce non demandée non mesurées \(simulées avant 0034, sans sous-raison\) : 1/, 'les fils à pièce d\'avant 0034 sont comptés à part, pas rangés parmi « les autres fils »');
+    assert.doesNotMatch(r, /les autres fils n'ont jamais cette mesure/);
+    assert.match(r, /intention_concordante : 2/, 'le texte se juge à l\'intention seule : nommé autrement que l\'écart « concordant » des lignes');
+    assert.match(r, /ne se compare pas au taux « concordant » des lignes/);
+    assert.match(r, /\| fil1 \| flux_1_C \| colis_en_acheminement \| oui \|/);
+    assert.doesNotMatch(r, /\| fil4 \| (flux|exception|modele)/, 'le fil sans pièce n\'a pas de ligne de comparaison du texte');
+  });
+  it('route du texte différente de ce que l\'équipe a traité : autre_reponse ; route exception du texte : même règle que l\'écart d\'une exception', async () => {
+    const lignes = [
+      ligne(1, { ...PIECE, intentionA: 'livre_non_recu', intentionB: 'livre_non_recu', texteInattendu: { route: 'flux_4', motif: 'livre_non_recu', lu: true } }),
+      ligne(2, { ...PIECE, texteInattendu: { route: 'exception', motif: 'intention_autre_sav_sans_flux', lu: true } }),
+      ligne(3, { ...PIECE, texteInattendu: { route: 'aucune_action', motif: 'cloture_formule', lu: true } }),
+    ];
+    const fils = Object.fromEntries([1, 2, 3].map((i) => [`fil${i}`, fil(`fil${i}`)]));
+    const b = await evaluer(deps(lignes, fils, clientFaux([fiche('suivi_info', 'suivi_colis')])), { max: 60 });
+    assert.deepEqual(b.jugees.map((x) => x.texte), [
+      { verdict: 'intention_differente', ecart: 'autre_reponse' },
+      { verdict: 'meme_intention', ecart: 'laisse_mais_automatisable' },
+      { verdict: 'non_comparable_route', ecart: 'rien_mais_equipe_a_repondu' },
+    ]);
+  });
+});
 
 describe('juge de concordance : exclusions et verdicts', () => {
   it('exclut fil_humain et sans réponse (id nul ou absent du fil, sans appel) ; garde meme_message faux ; verdict en code', async () => {

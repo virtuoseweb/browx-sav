@@ -26,7 +26,7 @@ import {
 import type { LigneOmbre } from '../store/ombre-humain.ts';
 import { ecrireIntentionOmbre } from '../store/sous-categories.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
-import { borne200, codesBornes, ecrireSimulation, rangsSimules } from '../store/simulations.ts';
+import { borne200, codesBornes, ecrireSimulation, motifTexteBorne, rangsSimules } from '../store/simulations.ts';
 import type { LigneSimulation } from '../store/simulations.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import type { PaireObservation } from './entree.ts';
@@ -162,6 +162,9 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         intentionB: d.B?.intention ?? null, numeroRetenu: diag.numeroRetenu, prenomPresent: d.sortie.prenom !== null, variante: d.sortie.variante,
         etape: borne200(diag.etape), signaux: codesBornes(diag.signaux), familles: codesBornes(diag.familles), identiteConfirmee: diag.identiteConfirmee,
         sansClassifieur: d.tokens === null, source: c.source,
+        // Seulement sous le motif de la pièce non demandée (le diagnostic ne le porte que là) ; le motif est assaini à la classe de la contrainte (motifTexteBorne) : un motif hors classe ne fait jamais refuser la ligne.
+        texteInattendu: d.sortie.motif === 'piece_jointe_inattendue' && diag.texteInattendu !== undefined
+          ? { route: diag.texteInattendu.route, motif: motifTexteBorne(diag.texteInattendu.motif), lu: diag.texteInattendu.lu } : null,
       });
       if (simulee) c.ecrites.simulations += 1;
       // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant.

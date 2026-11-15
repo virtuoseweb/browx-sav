@@ -8,7 +8,7 @@
 // (jamais vu dans Futurlog). À confirmer par Brow.X.
 import { FLUX_DU_PROCESSUS } from '../core/juge-concordance.ts';
 import type { ProcessusEquipe, Verdict } from '../core/juge-concordance.ts';
-import type { Ecart } from './schema-simulations.ts';
+import type { Ecart, TexteInattendu } from './schema-simulations.ts';
 
 export interface ActionSimulee {
   route: string;
@@ -50,4 +50,21 @@ export function ecartDe(sim: ActionSimulee, verdict: Verdict, juge: ProcessusLu 
   }
   if (ticketPrevu(sim)) return equipeEnquete ? 'concordant' : 'ticket_en_trop';
   return 'autre_reponse';
+}
+
+// Pièce jointe non demandée (R2.2) : la décision reste l'exception `piece_jointe_inattendue` (ecartDe la juge comme une exception), mais le TEXTE aurait
+// donné la route `texte.route` (colonne `simulations.texte_inattendu`, migration 0034). Cette comparaison-ci pose cette route contre ce que l'équipe a fait
+// selon le juge ; elle ne remplace pas l'écart de la ligne, que ce module n'a jamais changé pour les autres fils. Le code du modèle du texte n'est pas
+// gardé : une route de flux ou de modèle se juge à l'intention seule (LIMITE : ni processus_different ni enquête transporteur ne sont lus, règle plus souple que ecartDe ; le rapport nomme cet écart `intention_concordante`, son taux ne se compare pas au « concordant » des lignes) (celle que lisent A et B, égales) que l'équipe a traitée, pas à un ticket ni à un modèle.
+export type VerdictTexte = 'non_comparable_texte_non_lu' | 'non_comparable_intention' | 'non_comparable_juge' | 'non_comparable_route' | 'meme_intention' | 'intention_differente';
+export interface ComparaisonTexte { verdict: VerdictTexte; ecart: Ecart }
+export function ecartTexteDe(texte: TexteInattendu, intentionA: string | null, intentionB: string | null, juge: ProcessusLu | null): ComparaisonTexte {
+  const non = (verdict: VerdictTexte): ComparaisonTexte => ({ verdict, ecart: 'non_comparable' });
+  if (!texte.lu) return non('non_comparable_texte_non_lu');
+  if (intentionA === null || intentionB === null || intentionA !== intentionB) return non('non_comparable_intention');
+  if (juge === null || juge.processus === 'indeterminable' || juge.intentionTraitee === 'indeterminable') return non('non_comparable_juge');
+  if (texte.route === 'aucune_action') return { verdict: 'non_comparable_route', ecart: 'rien_mais_equipe_a_repondu' };
+  const verdict: VerdictTexte = juge.intentionTraitee === intentionA ? 'meme_intention' : 'intention_differente';
+  if (texte.route === 'exception') return { verdict, ecart: ecartDe({ route: 'exception', codeMessage: null, actions: [] }, verdict === 'meme_intention' ? 'meme_intention' : 'intention_differente', juge) };
+  return { verdict, ecart: verdict === 'meme_intention' ? 'concordant' : 'autre_reponse' };
 }

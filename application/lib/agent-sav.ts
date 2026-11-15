@@ -41,6 +41,7 @@ import { dossier as dossierVue, lecteurSql } from '../../store/vue-client.ts';
 import {
   FILS_MAX, boiteSav, lireColisImmobiles, lireCommandeShopify, lireComptesSegments, lireFils,
 } from './lecture-directe.ts';
+import { retirerNomsDePieces } from '../../jobs/entree.ts';
 import { PHRASES_VENTES, jusquauEnMots, lireVentesEquipe } from './ventes-agregees.ts';
 
 export const QUESTION_MAX = 500;
@@ -224,7 +225,16 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
           ...(illisibles > 0 ? [`${pluriel(illisibles, 'conversation')} ${illisibles > 1 ? 'illisibles' : 'illisible'}`] : []),
         ];
         const boite = boiteSav(c.env)?.toLowerCase() ?? null;
-        const tous = r.valeur.fils.flatMap((f) => f.messages).filter((m) => !m.brouillon).sort((a, b) => a.date - b.date);
+        // Même règle que texteClassifieur (jobs/entree.ts) : si un message du fil porte une pièce jointe, le nom de toutes les pièces du fil est retiré
+        // de l'objet et du texte de chaque message (citation « [image: nom] », objet « Re: Photo nom »). Jamais le contenu d'une pièce. Sans pièce : intact.
+        // Le retrait se calcule à l'échelle du dossier (tous les fils lus, une seule sortie vers le modèle) : une pièce dans un fil, citée dans un autre.
+        const messagesDuDossier = r.valeur.fils.flatMap((f) => f.messages);
+        const avecPiece = messagesDuDossier.some((m) => m.piecesJointes);
+        const noms = [...new Set(messagesDuDossier.flatMap((m) => m.nomsPieces ?? []))]; // noms bruts et assainis (connectors/gmail.ts) ; jamais la liste des pièces (garde pieces-jointes.spec.ts)
+        let tous = messagesDuDossier.map((m) => (avecPiece
+          ? { ...m, objet: retirerNomsDePieces(m.objet, noms, ' ').replace(/ {2,}/g, ' ').trim(), texte: retirerNomsDePieces(m.texte, noms) }
+          : m));
+        tous = tous.filter((m) => !m.brouillon).sort((a, b) => a.date - b.date);
         const role = (adresse: string): 'equipe' | 'cliente' => (boite !== null && adresse.toLowerCase() === boite ? 'equipe' : 'cliente');
         // Les plus récents d'abord, FIL_MESSAGES_MAX messages et FIL_CARACTERES_MAX caractères cumulés au plus ; le reste est compté, jamais transmis.
         const gardes: { m: (typeof tous)[number]; contenu: string }[] = [];

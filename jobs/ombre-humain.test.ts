@@ -254,6 +254,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     for (const x of f.simulations) {
       assert.deepEqual([x.route, x.codeMessage, x.versionOmbre, x.source, x.decisionId], ['modele_brow_x', 'T6', 'routeur-ombre', 'chaine', 1 + (nCible - 1)]);
       assert.equal(typeof x.etape, 'string');
+      assert.equal(x.texteInattendu, null, 'fil sans pièce jointe : la sous-raison du texte n\'est jamais écrite');
     }
     assert.deepEqual(f.lignes.map((x) => x.messageGmail), ['a-c1'], 'routes_ombre : première lecture seulement');
     const comptes = f.clotures[0]!.bilan.comptes!;
@@ -421,6 +422,11 @@ describe('ombre : lecture des pièces', () => {
     assert.deepEqual(m.f.simulations.map((x) => [x.intentionA, x.intentionB, x.sansClassifieur]), [['erreur_preparation', 'erreur_preparation', false]]);
     assert.deepEqual(m.f.lignes.map((x) => [x.motif, x.intentionA, x.sansClassifieur]), [['piece_jointe_inattendue', 'erreur_preparation', false]]);
     assert.equal(r.comptes.sousraison_piece_jointe_inattendue_jointe, 1);
+    // Sous-raison par simulation (migration 0034) : la route et le motif du texte, avec « lu », sont écrits avec la simulation (même valeur que le compte agrégé).
+    const t = m.f.simulations[0]!.texteInattendu;
+    assert.ok(t !== null && t !== undefined);
+    assert.ok(Object.keys(r.comptes).includes(`sousraison_piece_jointe_inattendue_texte_${t.motif}`), 'la sous-raison écrite est celle du compte');
+    assert.deepEqual([t.lu, typeof t.route, typeof t.motif], [true, 'string', 'string']);
     assert.ok(Object.keys(r.comptes).some((k) => k.startsWith('sousraison_piece_jointe_inattendue_texte_')), 'sous-raison du texte comptée');
     const tout = JSON.stringify([m.appels, m.f.simulations, m.f.lignes, m.f.journal, r.comptes, m.f.clotures]);
     assert.ok(!tout.includes('Canari'));
@@ -433,6 +439,7 @@ describe('ombre : lecture des pièces', () => {
     assert.equal(f.src.appels.classifier, 2, 'A et B appelés une fois chacun');
     assert.deepEqual(f.simulations.map((x) => [x.route, x.motif, x.intentionA, x.intentionB, x.sansClassifieur]), [['exception', 'piece_jointe_inattendue', null, null, false]]);
     assert.ok(Object.keys(r.comptes).some((k) => k.startsWith('sousraison_piece_jointe_inattendue_texte_')), 'sous-raison du texte comptée');
+    assert.equal(f.simulations[0]!.texteInattendu?.lu, false, '« Merci » : le texte n\'a rien donné, lu faux');
   });
 
   it('sonde de revue : 20 fils de 5 pièces, rattrapage à 100 simulations, un seul passage d\'ombre : aucun appel (0 ≤ 10)', async () => {
@@ -534,6 +541,7 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     const [po] = await base.sql`select passage_id from routes_ombre`;
     assert.deepEqual((await base.sql`select usage, passage_id from appels_ia order by usage`).map((x) => [x.usage, x.passage_id]), [['tri_A', po!.passage_id], ['tri_B', po!.passage_id]], 'coût IA de l\'ombre écrit pour son passage');
     assert.deepEqual((await base.sql`select rang, decision_id, route from simulations`).map((x) => [x.rang, x.decision_id, x.route]), [[1, id, 'modele_brow_x']], 'une simulation de rang 1, sur la décision lue');
+    assert.deepEqual((await base.sql`select texte_inattendu from simulations`).map((x) => x.texte_inattendu), [null], 'fil sans pièce : la colonne reste nulle (écrivain réel, vraie contrainte)');
     // Seule autre écriture permise : l'intention lue par la route d'ombre, recopiée pour l'affichage (jamais lue par le routeur).
     assert.deepEqual((await base.sql`select decision_id, source, intention, sous_categorie from sous_categories`).map((x) => [x.decision_id, x.source, x.sous_categorie]), [[id, 'ombre', null]]);
     assert.deepEqual((await base.sql`select decision_id, essais from essais_ombre`).map((e) => [e.decision_id, e.essais]), [[id, 1]], 'une tentative notée');
@@ -565,6 +573,14 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     assert.deepEqual([l!.route, l!.motif, l!.intentionA, l!.intentionB, l!.sansClassifieur], ['exception', 'piece_jointe_inattendue', 'erreur_preparation', 'erreur_preparation', false]);
     assert.deepEqual((await base.sql`select motif, intention_a, sans_classifieur from simulations`).map((x) => [x.motif, x.intention_a, x.sans_classifieur]), [['piece_jointe_inattendue', 'erreur_preparation', false]]);
     assert.equal((await base.sql`select count(*)::int as n from sous_categories`)[0]!.n, 0, 'la lecture du texte ne devient pas la catégorie affichée');
+    // Chemin réel jusqu'à la contrainte : la sous-raison du texte est relue en SQL (trois clés, codes seulement), motif de la simulation inchangé.
+    const [t] = await base.sql`select motif, texte_inattendu from simulations`;
+    assert.equal(t!.motif, 'piece_jointe_inattendue');
+    assert.ok(t!.texte_inattendu !== null, 'sous-raison écrite pour le fil à pièce non demandée');
+    assert.deepEqual(Object.keys(t!.texte_inattendu).sort(), ['lu', 'motif', 'route']);
+    assert.equal(t!.texte_inattendu.lu, true);
+    assert.match(String(t!.texte_inattendu.motif), /^[A-Za-z0-9_.:-]{1,200}$/);
+    assert.ok(Object.keys(r.comptes).includes(`sousraison_piece_jointe_inattendue_texte_${t!.texte_inattendu.motif}`), 'même motif que le compte agrégé');
     assert.ok(Object.keys(r.comptes).some((k) => k.startsWith('sousraison_piece_jointe_inattendue_texte_')));
   });
 

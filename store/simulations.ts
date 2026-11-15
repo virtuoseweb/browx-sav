@@ -4,7 +4,7 @@ import { and, asc, eq, like, not, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { decisions, dossiers } from './schema.ts';
 import { concordances, simulations } from './schema-simulations.ts';
-import type { Ecart } from './schema-simulations.ts';
+import type { Ecart, TexteInattendu } from './schema-simulations.ts';
 import { PREFIXES_EXECUTEUR } from './tableau.ts';
 
 export type LigneSimulation = typeof simulations.$inferInsert;
@@ -27,6 +27,8 @@ export async function rangsSimules(db: Pick<Db, 'select'>, filId: string, versio
 // Codes d'une liste du routeur (signaux, familles) : seuls les caractères permis par la contrainte `simulations_faits`, vingt au plus.
 export const codesBornes = (valeurs: readonly string[]): string[] => valeurs.slice(0, 20).map((v) => v.replace(/[^A-Za-z0-9_:.-]/g, '_').slice(0, 60));
 export const borne200 = (v: string): string => v.slice(0, 200);
+// Motif du texte (texte_inattendu.motif) : la classe de la contrainte `simulations_texte_inattendu` ; tout autre caractère devient « _ », jamais une ligne refusée.
+export const motifTexteBorne = (v: string): string => v.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 200) || '_';
 
 // --- Pour scripts/juge-concordance.ts : lignes à juger et écriture de la concordance ---
 
@@ -52,6 +54,7 @@ export interface LigneAJuger {
   reponseEquipeLe: Date | null;
   source: string;
   versionOmbre: string; // version du routeur de la ligne (simulation : version de l'ombre ; décision : version de la décision)
+  texteInattendu: TexteInattendu | null; // simulation d'un fil à pièce non demandée : route et motif que le texte aurait donnés ; null sinon
   jugeeParCetteVersion: boolean; // une concordance existe déjà pour la version du juge demandée
 }
 
@@ -64,7 +67,7 @@ export async function requeteLignesJuge(db: Pick<Db, 'select'>, versionJuge: str
     id: simulations.id, decisionId: simulations.decisionId, dossierId: decisions.dossierId, filId: simulations.filId, rang: simulations.rang, messageGmail: simulations.messageGmail,
     route: simulations.route, codeMessage: simulations.codeMessage, actions: simulations.actions, motif: simulations.motif, regle: simulations.regle, flux: simulations.flux,
     intentionA: simulations.intentionA, intentionB: simulations.intentionB, sansClassifieur: simulations.sansClassifieur, reponseEquipeGmailId: simulations.reponseEquipeGmailId,
-    reponseEquipeLe: simulations.reponseEquipeLe, source: simulations.source, version: simulations.versionOmbre,
+    reponseEquipeLe: simulations.reponseEquipeLe, source: simulations.source, version: simulations.versionOmbre, texteInattendu: simulations.texteInattendu,
     deja: sql<boolean>`exists (select 1 from ${concordances} where ${concordances.simulationId} = ${simulations.id} and ${concordances.versionJuge} = ${versionJuge})`,
   }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId)).orderBy(asc(simulations.calculeLe), asc(simulations.id));
   const decs = await db.select({
@@ -79,12 +82,12 @@ export async function requeteLignesJuge(db: Pick<Db, 'select'>, versionJuge: str
     ...sims.map((s): LigneAJuger => ({
       cible: { genre: 'simulation', id: s.id }, decisionId: s.decisionId, dossierId: s.dossierId, filId: s.filId, rang: s.rang, messageGmail: s.messageGmail, memeMessage: true,
       route: s.route, codeMessage: s.codeMessage, actions: s.actions, motif: s.motif, regle: s.regle, flux: s.flux, intentionA: s.intentionA, intentionB: s.intentionB,
-      sansClassifieur: s.sansClassifieur, reponseEquipeGmailId: s.reponseEquipeGmailId, reponseEquipeLe: s.reponseEquipeLe, source: s.source, versionOmbre: s.version, jugeeParCetteVersion: s.deja,
+      sansClassifieur: s.sansClassifieur, reponseEquipeGmailId: s.reponseEquipeGmailId, reponseEquipeLe: s.reponseEquipeLe, source: s.source, versionOmbre: s.version, texteInattendu: s.texteInattendu, jugeeParCetteVersion: s.deja,
     })),
     ...decs.map((d): LigneAJuger => ({
       cible: { genre: 'decision', id: d.id }, decisionId: d.id, dossierId: d.dossierId, filId: d.filId, rang: null, messageGmail: d.messageGmail, memeMessage: true, route: d.route,
       codeMessage: d.codeMessage, actions: d.actions, motif: d.motif, regle: d.regle, flux: d.flux, intentionA: d.intentionA, intentionB: d.intentionB, sansClassifieur: false,
-      reponseEquipeGmailId: null, reponseEquipeLe: null, source: 'chaine', versionOmbre: d.version, jugeeParCetteVersion: d.deja,
+      reponseEquipeGmailId: null, reponseEquipeLe: null, source: 'chaine', versionOmbre: d.version, texteInattendu: null, jugeeParCetteVersion: d.deja,
     })),
   ];
 }

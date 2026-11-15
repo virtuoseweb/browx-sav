@@ -190,6 +190,8 @@ export interface MessageAffiche {
   piecesJointes: boolean;
   // Description des pièces (nom, type, taille : jamais leur contenu), pour la liste sous le message. Donnée non fiable, jamais transmise à l'IA.
   pieces?: PieceAffichee[];
+  // Noms de fichier des pièces (bruts et assainis), en mémoire seulement : retirés du texte transmis à l'IA (lire_fil, retirerNomsDePieces).
+  nomsPieces?: string[];
 }
 export interface PieceAffichee { cle: string; nom: string; type: string; taille: number | null; telechargeable: boolean; enLigne: boolean; emailJoint: boolean }
 export interface FilAffiche { id: string; messages: MessageAffiche[] }
@@ -224,7 +226,7 @@ export async function lireFils(env: Env, filIds: string[], o: Options = {}): Pro
       fils: resultats.flatMap((r) => (r.status === 'fulfilled' ? [{
         id: r.value.id,
         messages: r.value.messages.map((m) => ({ ...auteurAffiche(m), id: m.id, date: m.date, objet: m.objet, texte: m.texte,
-          brouillon: m.labelIds.includes('DRAFT'), piecesJointes: m.piecesJointes,
+          brouillon: m.labelIds.includes('DRAFT'), piecesJointes: m.piecesJointes, nomsPieces: m.nomsPieces ?? [],
           pieces: (m.pieces ?? []).map((q) => ({
             cle: q.cle, nom: q.nom, type: q.type, taille: q.taille, telechargeable: q.attachmentId !== null, enLigne: q.enLigne, emailJoint: q.emailJoint,
           })),
