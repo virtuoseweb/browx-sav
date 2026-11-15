@@ -972,6 +972,7 @@ export const CHIFFRES_EQUIPE = {
   sansComparaison: 'pas de comparaison possible',
   demandesIllisibles: 'Je n’arrive pas à lire les demandes. Réessayez dans une minute.',
   administration: 'Détails de la boutique',
+  detailsTechniques: 'Détails techniques',
 } as const;
 
 export const EMAILS_EQUIPE = {

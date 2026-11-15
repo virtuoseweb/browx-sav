@@ -32,7 +32,8 @@ import { jetonDeclencheur } from '../lib/declencheur.ts';
 import { DELAI_PASSAGE_MS, departPrevu } from '../lib/envoi-manuel.ts';
 import { phraseEtat } from '../lib/etat-service.ts';
 import type { PhraseEtat } from '../lib/etat-service.ts';
-import { boiteSav, lireColisImmobiles, lireFils, lireVentesComparees } from '../lib/lecture-directe.ts';
+import { boiteSav, lireColisImmobiles, lireFils } from '../lib/lecture-directe.ts';
+import { libelleVentesAujourdhui, lireVentesEquipe } from '../lib/ventes-agregees.ts';
 import { clientesDesDecisions, nomAffiche, nomsDesClientes } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
 import { nomLuDuFil } from '../lib/nom-affiche.ts';
@@ -322,14 +323,16 @@ async function DepuisVingtQuatreHeures() {
 // --- Ventes et colis immobiles ---
 
 async function Ventes({ role }: { role: Role }) {
-  const l = await lireVentesComparees(process.env, new Date());
+  const l = await lireVentesEquipe(process.env, base().db, new Date()); // agrégat quotidien, sinon repli en direct : le même chiffre que Mes chiffres
   if (l.etat !== 'ok') return <li className="aj-repere aj-repere-indisponible"><SourceIndisponible source="Shopify" lecture={l} role={role} /></li>;
   const v = ventesAffichees(l.valeur.courante, l.valeur.comparaison);
+  const { libelle, mention } = libelleVentesAujourdhui(l.valeur.fraicheur);
   return (
     <li className="aj-repere" data-repere="ventes">
       <p className="aj-repere-texte">
-        <span>{AUJOURDHUI.ventes}{DEUX_POINTS}<span className="aj-valeur">{v.valeur}</span></span>
+        <span>{libelle}{DEUX_POINTS}<span className="aj-valeur">{v.valeur}</span></span>
         {v.comparaison !== null && <span className="aj-repere-detail">{v.comparaison}</span>}
+        {mention !== null && <span className="aj-repere-detail" data-fraicheur="direct">{mention}</span>}
       </p>
       <Link href="/business" className="aj-repere-lien">{NAVIGATION.chiffres}</Link>
     </li>

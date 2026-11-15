@@ -1,3 +1,7 @@
+// Ventes et produits de Mes chiffres : l'agrégat quotidien en base (store/ventes.ts, jobs/ventes.ts) est lu en premier par lib/ventes-agregees.ts ; les lectures
+// directes de ce fichier (lireVentes, lireVentesComparees, lireProduitsComparees, bornées à BUDGET_VENTES_MS) ne servent plus que de REPLI, annoncé comme tel, tant que
+// l'agrégat est vide ou incomplet.
+//
 // Lectures en direct de l'application (docs/application.md §3) : Gmail et Shopify lus côté serveur au moment de l'affichage, par les
 // connecteurs de lecture du moteur (connectors/gmail.ts, shopify.ts), jamais un module qui écrit. Mode « métadonnées seules » : rien de ce
 // qui est lu n'est écrit en base ; le texte des messages ne vit que le temps du rendu. Futurlog ne se lit plus en direct (GetShipments :
@@ -674,7 +678,7 @@ export interface ProduitsComparees {
   courante: ProduitsPeriode;
   precedente: ProduitsPeriode;
   evolution: { monte: EvolutionProduit[]; baisse: EvolutionProduit[] } | null; // null : une période partielle, rien n'est comparé
-  cout: CoutLecture; // mesuré sur extensions.cost de chaque requête
+  cout: CoutLecture | null; // mesuré sur extensions.cost de chaque requête ; null : lu dans l'agrégat quotidien (lib/ventes-agregees.ts), aucune requête Shopify
 }
 
 // Produits les plus vendus des 30 derniers jours et ce qui monte ou baisse contre les 30 jours d'avant (lignes de commande).

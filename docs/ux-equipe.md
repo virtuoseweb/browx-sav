@@ -126,7 +126,7 @@ selon le §4.
    extrait de deux lignes du dernier message, ancienneté (la même date que la liste ; « lue il y a … » quand Gmail ne la donne pas), bouton « Lire et répondre ». Au plus cinq, puis « Voir les 12 ».
 4. **Depuis 24 h** : une phrase rédigée selon le mode. En observation : « J'ai lu 14 e-mails : 3 attendent votre réponse, 2 publicités
    ignorées. » En réponse automatique seulement : « J'ai répondu seule à 9 clientes. »
-5. **Un chiffre utile** : ventes des 30 derniers jours [existe], avec la comparaison quand elle existe [lecture], lien « Mes chiffres ».
+5. **Un chiffre utile** : ventes des 30 jours jusqu'au dernier jour calculé (« Ventes des 30 jours jusqu’au 12 novembre » ; en lecture directe, « Ventes des 30 derniers jours » et la mise en garde) [existe], avec la comparaison quand elle existe [lecture], lien « Mes chiffres ».
    Colis immobiles depuis 5 jours ou plus [lecture], lien vers la liste.
 
 **Actions.** Principale : « Lire et répondre » sur la première ligne. Secondaires : « Voir les 12 », « Mes chiffres ».
@@ -383,7 +383,8 @@ Ses commandes          #15400  5 nov.   expédiée, Colis Privé   Futurlog vér
 
 **Contenu.**
 - Phrase d'ouverture : « Ces 30 derniers jours, vos ventes sont en avance de 22 % sur les 30 jours d'avant. » [lecture : borne haute,
-  `commandesDepuis` ne filtre qu'avec `>=`]. Sans comparaison : « Ventes des 30 derniers jours : 18 400 €. »
+  `commandesDepuis` ne filtre qu'avec `>=`]. Sans comparaison : « Ventes des 30 derniers jours : 18 400 €. » Avec l'agrégat, la période est dite : « Sur les 30 jours
+  jusqu’au 12 novembre, vos ventes sont… », « Ventes des 30 jours jusqu’au 12 novembre : 18 400 €. », et l'en-tête de page porte la même date.
 - Quatre cartes de mesure (deux par rangée au téléphone) : Ventes, Commandes, Panier moyen [existe, `lireVentes`, `panierMoyen`] ;
   Demandes SAV [existe, `dossiers`]. Écart avec la période d'avant sous chaque valeur [lecture].
 - **Qui relancer** [existe] : À relancer (`a_risque`), Nouvelles sans nouvelle commande (`nouveaux` croisé avec `plus_90j`), Pros sans
@@ -391,12 +392,15 @@ Ses commandes          #15400  5 nov.   expédiée, Colis Privé   Futurlog vér
 - **Pourquoi elles écrivent** : demandes par sujet sur la période [existe, `decisions`]. Par produit [lecture : lignes de commande].
 - **Ce qui monte, ce qui baisse** : produits [lecture : lignes de commande, coût à mesurer avec 250 commandes par page et un plafond de
   1 000 points]. Absent tant que la lecture n'existe pas, sans aucune ligne inventée.
-- Une seule période au départ, 30 jours ; 12 mois seulement si la lecture tient le budget de 5 s (`BUDGET_VENTES_MS`), sinon « calcul
-  partiel » écrit (règle actuelle).
+- Une seule période, 30 jours. Les ventes et les produits viennent de l'agrégat quotidien (`lireVentesEquipe`) : une ligne dit jusqu'où il est
+  à jour (« Chiffres à jour au 15 novembre à 16 h 07. », période « 30 jours, jusqu'au 14 novembre »). Tant qu'il est vide ou incomplet,
+  l'ancien chemin sert de repli et la page dit : « Chiffres lus en direct dans Shopify : ils peuvent être incomplets. » Plus de « calcul
+  partiel » avec l'agrégat ; les produits couvrent toutes les lignes de commande. Les chiffres de lecture (pages, points) ne figurent que
+  dans « Détails techniques » (admin), jamais pour l'équipe.
 
 **Actions.** Principale : « Préparer un e-mail » sur la première ligne de « Qui relancer ».
 
-**Données.** `lireVentes`, `lireNombreCommandes`, `lireComptesSegments` (`lib/lecture-directe.ts`), `lib/business.ts`, `decisions`.
+**Données.** `lireVentesEquipe` (`lib/ventes-agregees.ts`, agrégat avec repli sur `lireVentes`), `lireNombreCommandes`, `lireComptesSegments` (`lib/lecture-directe.ts`), `lib/business.ts`, `decisions`.
 
 ```
 Mes chiffres                                                    30 derniers jours
