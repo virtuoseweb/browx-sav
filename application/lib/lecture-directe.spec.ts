@@ -7,11 +7,12 @@ import { reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import {
   FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, colisImmobiles, lireActiviteClient, lireClientShopify, lireClientsShopify, lireColisImmobiles, lireCommandeShopify,
-  lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNomsClients, lireProduitsComparees, lireSegment, lireVentes, lireVentesComparees,
+  lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNomsClients, lireProduitsComparees, lireSegment, lireSegmentPage, lireVentes, lireVentesComparees,
   rechercherClientsShopify, requeteColisEnRoute, viderJetons,
 } from './lecture-directe.ts';
 import type { ColisEnRoute } from './lecture-directe.ts';
 import { COUT_DEMANDE_PAGE_LIGNES } from '../../connectors/shopify.ts';
+import { cleCurseurs, creerMemoire } from './pages-liste.ts';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import * as schemaBase from '../../store/schema.ts';
 import { ouvrir } from '../../store/db.ts';
@@ -509,6 +510,132 @@ describe('CRM business : segments, compteurs, fiche enrichie, ventes', () => {
     viderJetons();
     const refus = simule([[/oauth/, () => json({ error: 'invalid_client' }, 401)]]);
     assert.deepEqual(await lireSegment(ENV_SHOPIFY, { segment: 'pros', tri: 'commandes', inverse: true }, { fetch: refus.fetch }), { etat: 'indisponible', raison: 'refus', code: 'invalid_client' });
+  });
+
+  // Segment simulé de `total` membres, ids 1..total dans l'ordre du tri ; le tri inversé les rend de total à 1. Curseur = « c » + décalage.
+  function segmentSimule(total: number) {
+    return simule([oauth, [/graphql/, (a) => {
+      const v = corps(a).variables as { apres?: string | null; taille?: number; inverse?: boolean; ids?: string[] };
+      if (op(a) === 'CompteDuSegment') return json({ data: { customerSegmentMembers: { totalCount: total } } });
+      if (op(a) === 'MembresDuSegment') {
+        const debut = v.apres ? Number(v.apres.slice(1)) : 0;
+        const fin = Math.min(total, debut + v.taille!);
+        const ids = Array.from({ length: fin - debut }, (_, i) => (v.inverse ? total - (debut + i) : debut + i + 1));
+        return json({ data: { customerSegmentMembers: { totalCount: total, edges: ids.map((id) => membre(id, '2', '10.00')), pageInfo: { hasNextPage: fin < total, endCursor: `c${fin}` } } } });
+      }
+      return json({ data: { nodes: v.ids!.map((g) => fiche(Number(g.split('/').pop()), `c${g.split('/').pop()}@example.test`)) } });
+    }]]);
+  }
+  const demande = { segment: 'acheteurs', tri: 'depense', inverse: false, taille: 25 } as const;
+  const gqlDe = (appels: Appel[]) => appels.filter((a) => /graphql/.test(a.url));
+  const idsDe = (r: Awaited<ReturnType<typeof lireSegmentPage>>) => (r.etat === 'ok' ? r.valeur.lignes.map((l) => Number(l.id)) : []);
+  const plage = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+  it('page numérotée : « Dernière » lit le tri inversé avec la taille du reste, remet les lignes dans l\'ordre, et le total donne « Page 6 sur 6 »', async () => {
+    const { fetch, appels } = segmentSimule(130);
+    const r = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 6 }, { fetch, memoire: creerMemoire() });
+    assert.ok(r.etat === 'ok');
+    assert.deepEqual(idsDe(r), plage(126, 130));
+    assert.deepEqual([r.valeur.page, r.valeur.pages, r.valeur.taille, r.valeur.suivant, r.valeur.sautImpossible, r.valeur.total], [6, 6, 25, null, false, 130]);
+    const gql = gqlDe(appels);
+    assert.deepEqual(gql.map(op), ['CompteDuSegment', 'MembresDuSegment', 'ClientsParIdentifiant']);
+    assert.deepEqual([corps(gql[1]!).variables.inverse, corps(gql[1]!).variables.taille, corps(gql[1]!).variables.apres], [true, 5, null]);
+  });
+
+  it('page numérotée : le curseur de l\'adresse sert tel quel (aucun compte, aucun parcours) et la mémoire retient les pages vues, pour y revenir sans curseur', async () => {
+    const { fetch, appels } = segmentSimule(130);
+    const memoire = creerMemoire();
+    const r = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 3, apres: 'c50' }, { fetch, memoire });
+    assert.deepEqual(idsDe(r), plage(51, 75));
+    assert.deepEqual(gqlDe(appels).map(op), ['MembresDuSegment', 'ClientsParIdentifiant']);
+    assert.equal(corps(gqlDe(appels)[0]!).variables.apres, 'c50');
+    assert.ok(r.etat === 'ok' && r.valeur.suivant === 'c75' && r.valeur.page === 3);
+    // Un curseur d'adresse n'est jamais mémorisé (rien ne prouve qu'il va avec cette page) : la mémoire partagée reste vide.
+    const cle3 = cleCurseurs(demande);
+    assert.deepEqual([memoire.lire(cle3, 3), memoire.lire(cle3, 4)], [undefined, undefined]);
+    // Une page lue depuis la page 1 (curseurs venus de Shopify) est en revanche mémorisée : retour sans curseur, sans parcours ni compte.
+    await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 1 }, { fetch, memoire });
+    appels.length = 0;
+    assert.deepEqual(idsDe(await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 2 }, { fetch, memoire })), plage(26, 50));
+    assert.deepEqual(gqlDe(appels).map(op), ['MembresDuSegment', 'ClientsParIdentifiant']);
+    // Une autre taille est une autre liste : la mémoire de la taille 25 ne lui sert pas.
+    appels.length = 0;
+    const autre = await lireSegmentPage(ENV_SHOPIFY, { ...demande, taille: 50, page: 2 }, { fetch, memoire });
+    assert.equal(gqlDe(appels).map(op)[0], 'CompteDuSegment');
+    assert.deepEqual([idsDe(autre).length, autre.etat === 'ok' ? autre.valeur.pages : 0], [50, 3]);
+  });
+
+  it('page numérotée : sans curseur connu, avance de page en page (sans fiches) quand c\'est le plus court, et mémorise chaque curseur croisé', async () => {
+    const { fetch, appels } = segmentSimule(130);
+    const memoire = creerMemoire();
+    const r = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 3 }, { fetch, memoire });
+    assert.deepEqual(idsDe(r), plage(51, 75));
+    assert.deepEqual(gqlDe(appels).map(op), ['CompteDuSegment', 'MembresDuSegment', 'MembresDuSegment', 'MembresDuSegment', 'ClientsParIdentifiant']);
+    assert.deepEqual(gqlDe(appels).slice(1, 4).map((a) => corps(a).variables.apres), [null, 'c25', 'c50']);
+    const cle = cleCurseurs(demande);
+    assert.deepEqual([memoire.lire(cle, 2), memoire.lire(cle, 3), memoire.lire(cle, 4)], ['c25', 'c50', 'c75']);
+  });
+
+  it('page numérotée : une page proche de la fin se lit à rebours (tri inversé : reste, puis pages pleines), remise dans l\'ordre', async () => {
+    const { fetch, appels } = segmentSimule(130);
+    const r = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 5 }, { fetch, memoire: creerMemoire() });
+    assert.deepEqual(idsDe(r), plage(101, 125));
+    const m = gqlDe(appels).filter((a) => op(a) === 'MembresDuSegment').map((a) => corps(a).variables);
+    assert.deepEqual(m.map((v) => [v.inverse, v.taille, v.apres]), [[true, 5, null], [true, 25, 'c5']]);
+  });
+
+  it('page numérotée : trop loin sans curseur, dans les deux sens : saut impossible, la page 1 est rendue, et la lecture reste bornée', async () => {
+    const { fetch, appels } = segmentSimule(1000);
+    const r = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 20 }, { fetch, memoire: creerMemoire() });
+    assert.ok(r.etat === 'ok' && r.valeur.sautImpossible && r.valeur.page === 1 && r.valeur.pages === 40);
+    assert.deepEqual(idsDe(r), plage(1, 25));
+    assert.deepEqual(gqlDe(appels).map(op), ['CompteDuSegment', 'MembresDuSegment', 'ClientsParIdentifiant']);
+  });
+
+  it('page numérotée : un curseur d\'adresse décalé ne pollue pas la mémoire partagée (une autre lecture, sans curseur, rend la bonne page)', async () => {
+    const { fetch } = segmentSimule(1000);
+    const memoire = creerMemoire();
+    await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 2, apres: 'c500' }, { fetch, memoire });
+    assert.deepEqual(idsDe(await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 2 }, { fetch, memoire })), plage(26, 50));
+    assert.equal(memoire.lire(cleCurseurs(demande), 3), 'c50', 'la page 3 vient de Shopify (page 2 lue sans curseur), pas du c525 forgé');
+  });
+
+  it('page numérotée : le curseur de l\'adresse passe avant la mémoire', async () => {
+    const { fetch } = segmentSimule(1000);
+    const memoire = creerMemoire();
+    memoire.noter(cleCurseurs(demande), 2, 'c500');
+    assert.deepEqual(idsDe(await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 2, apres: 'c25' }, { fetch, memoire })), plage(26, 50));
+  });
+
+  it('page numérotée : une page au-delà du nombre de pages avec un curseur est ramenée dans la liste, jamais « Page 50 sur 40 », rien de faux en mémoire', async () => {
+    const { fetch } = segmentSimule(1000);
+    const memoire = creerMemoire();
+    const r = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 50, apres: 'c25' }, { fetch, memoire });
+    assert.ok(r.etat === 'ok');
+    assert.ok(r.valeur.page <= r.valeur.pages, `page ${r.valeur.page} sur ${r.valeur.pages}`);
+    assert.deepEqual(idsDe(r), plage((r.valeur.page - 1) * 25 + 1, r.valeur.page * 25));
+    assert.equal(memoire.lire(cleCurseurs(demande), 51), undefined);
+  });
+
+  it('page numérotée : Précédente est annoncée impossible quand la page d\'avant est hors de portée (mémoire perdue, loin des deux bouts), possible sinon', async () => {
+    const { fetch } = segmentSimule(1000);
+    const loin = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 11, apres: 'c250' }, { fetch, memoire: creerMemoire() });
+    assert.ok(loin.etat === 'ok' && loin.valeur.page === 11 && loin.valeur.precedentePossible === false);
+    const proche = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 3, apres: 'c50' }, { fetch, memoire: creerMemoire() });
+    assert.ok(proche.etat === 'ok' && proche.valeur.precedentePossible === true);
+    const fin = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 38, apres: 'c925' }, { fetch, memoire: creerMemoire() });
+    assert.ok(fin.etat === 'ok' && fin.valeur.precedentePossible === true, 'la page 37 est à 3 pages de la fin : atteignable à rebours');
+    const memoire = creerMemoire();
+    memoire.noter(cleCurseurs(demande), 10, 'c225');
+    const connue = await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 11, apres: 'c250' }, { fetch, memoire });
+    assert.ok(connue.etat === 'ok' && connue.valeur.precedentePossible === true, 'curseur de la page 10 en mémoire');
+  });
+
+  it('page numérotée : page 1 sans compte ni mémoire ; non configuré : indisponible, aucun appel', async () => {
+    const { fetch, appels } = segmentSimule(130);
+    assert.deepEqual(idsDe(await lireSegmentPage(ENV_SHOPIFY, { ...demande, page: 1 }, { fetch, memoire: creerMemoire() })), plage(1, 25));
+    assert.deepEqual(gqlDe(appels).map(op), ['MembresDuSegment', 'ClientsParIdentifiant']);
+    assert.deepEqual(await lireSegmentPage({}, { ...demande, page: 2 }), { etat: 'indisponible', raison: 'non_configure', code: null });
   });
 
   it('compteurs : un par segment ; une condition refusée par Shopify donne « inconnu » pour ce segment seul, jamais 0 ; tous refusés : indisponible', async () => {

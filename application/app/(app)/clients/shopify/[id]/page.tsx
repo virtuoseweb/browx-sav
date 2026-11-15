@@ -18,9 +18,9 @@ import {
 import { EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../../lib/affichage.tsx';
 import { base } from '../../../../../lib/base.ts';
 import { groupesDesDemandes } from '../../../../../lib/demandes-base.ts';
-import { activite, adresseShopify, tauxSav } from '../../../../../lib/business.ts';
+import { activite, adresseShopify, enCentimes, panierMoyen, tauxSav } from '../../../../../lib/business.ts';
 import type { Activite } from '../../../../../lib/business.ts';
-import { achats, clienteDepuis, demandeEnCours, estPro, moisAnnee, phraseCommandes, phraseDemandes, phraseSansRythme, rythmeAchat } from '../../../../../lib/fiche-cliente.ts';
+import { achats, clienteDepuis, demandeEnCours, estPro, moisAnnee, phraseCommandes, phraseDemandes, phrasePanierMoyen, phraseSansRythme, rythmeAchat } from '../../../../../lib/fiche-cliente.ts';
 import { intentionsDesDossiers } from '../../../../../lib/intentions-dossiers.ts';
 import { lireActiviteClient, lireFicheClient } from '../../../../../lib/lecture-directe.ts';
 import type { ActiviteClient, FicheClientAffichee, Lecture } from '../../../../../lib/lecture-directe.ts';
@@ -178,7 +178,12 @@ async function ResumeCommandes({ activiteP, compte }: { activiteP: LectureActivi
   const texte = v !== null
     ? phraseCommandes({ source: 'lues', nb: v.ventes.commandes, montant: v.ventes.total === null ? null : formaterCentimes(v.ventes.total, v.ventes.devise ?? 'EUR'), annulees: v.ventes.annulees, partiel: v.partiel })
     : phraseCommandes({ source: 'compte', nb: compte.commandes, montant: compte.depense === null ? null : formaterMontant(compte.depense.montant, compte.depense.devise), annulees: 0, partiel: false });
-  return texte === null ? null : <span data-commandes-base={v !== null ? 'lues' : 'compte'}>{texte}</span>;
+  // Panier moyen sur la même base : commandes lues (annulées retirées), sinon compteurs du compte. Inconnu : rien.
+  const centimes = v !== null ? v.ventes.panier : panierMoyen(compte.depense === null ? null : enCentimes(compte.depense.montant), compte.commandes);
+  const devise = v !== null ? (v.ventes.devise ?? 'EUR') : (compte.depense?.devise ?? 'EUR');
+  const panier = phrasePanierMoyen({ source: v !== null ? 'lues' : 'compte', montant: centimes === null ? null : formaterCentimes(centimes, devise), partiel: v?.partiel ?? false });
+  if (texte === null && panier === null) return null;
+  return <><span data-commandes-base={v !== null ? 'lues' : 'compte'}>{texte}</span>{panier !== null && <span data-panier-moyen> {panier}</span>}</>;
 }
 
 async function Rythme({ activiteP, maintenant, role }: { activiteP: LectureActivite; maintenant: Date; role: Role }) {

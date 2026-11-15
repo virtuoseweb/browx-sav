@@ -3,6 +3,7 @@
 // base : testé par lib/business.spec.ts. Montants calculés en centimes (jamais en flottants additionnés).
 import { BORNES_FILTRES, PERIODES_DERNIERE, SEGMENTS, TRIS } from '../../connectors/shopify.ts';
 import type { CommandeLegere, FiltresSegment, LigneVendue, PeriodeDerniere, Segment, Tri } from '../../connectors/shopify.ts';
+import { TAILLE_PAGE_DEFAUT, lirePageNumero, lireTaille } from './pages-liste.ts';
 import { DERNIERE_COMMANDE_GROUPE, GROUPE_UNE_COMMANDE, SEGMENTS_EQUIPE, SUJETS } from './vocabulaire-equipe.ts';
 
 const JOUR_MS = 86_400_000;
@@ -83,7 +84,9 @@ export interface EtatListe {
   tri: Tri;
   inverse: boolean; // true : décroissant
   filtres: FiltresSegment;
-  apres: string | null;
+  taille: number; // clientes par page (liste blanche de pages-liste.ts)
+  page: number; // numéro de la page, à partir de 1
+  apres: string | null; // curseur de début de cette page, quand l'adresse le porte (lien « Suivante ») ; sinon la mémoire ou un parcours borné le retrouvent
 }
 export const SEGMENT_DEFAUT: Segment = 'acheteurs';
 export const TRI_DEFAUT: Tri = 'depense';
@@ -117,9 +120,14 @@ export function lireEtatListe(p: Parametres): EtatListe {
     tri: Object.hasOwn(TRIS, tri) ? (tri as Tri) : TRI_DEFAUT,
     inverse: un(p.sens) !== 'asc',
     filtres,
+    taille: lireTaille(un(p.taille)),
+    page: lirePageNumero(un(p.page)),
     apres: CURSEUR.test(curseur) ? curseur : null,
   };
 }
+
+// Retour à la première page : tout changement de segment, de tri, de sens, de filtre ou de taille repart d'en haut, sans curseur.
+export const premierePage = (e: EtatListe): EtatListe => ({ ...e, page: 1, apres: null });
 
 // Adresse de la liste pour un état : segment, tri et filtres seulement (jamais un nom, une adresse ni une saisie de recherche).
 // Les valeurs par défaut sont omises ; le curseur n'est gardé que s'il est donné.
@@ -132,6 +140,8 @@ export function hrefListe(e: EtatListe): string {
   if (e.filtres.commandesExactes !== undefined) q.set('cnb', String(e.filtres.commandesExactes));
   if (e.filtres.depenseMin !== undefined) q.set('dmin', String(e.filtres.depenseMin));
   if (e.filtres.derniere !== undefined) q.set('derniere', e.filtres.derniere);
+  if (e.taille !== TAILLE_PAGE_DEFAUT) q.set('taille', String(e.taille));
+  if (e.page > 1) q.set('page', String(e.page));
   if (e.apres !== null) q.set('apres', e.apres);
   const s = q.toString();
   return s === '' ? '/clients' : `/clients?${s}`;

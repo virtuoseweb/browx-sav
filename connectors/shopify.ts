@@ -672,7 +672,14 @@ const REQUETE_COMPTE_SEGMENT = `query CompteDuSegment($requete: String!) {
   customerSegmentMembers(first: 1, query: $requete) { totalCount }
 }`;
 
-export const TAILLE_SEGMENT_MAX = 50;
+// Taille maximale d'une page de segment. Coût demandé (règle Shopify : un objet 1, une connexion 2 + first × nœud), une requête à la fois :
+// MembresDuSegment = 3 + N × 2 (nœud, amountSpent) ; ClientsParIdentifiant (nodes(ids:), ChampsClient) = N × 4 (client, defaultEmailAddress,
+// amountSpent, lastOrder). À 250 la seconde vaut 1 000 : sur le plafond sans marge, donc 250 n'est pas proposé ; à 100 elle vaut 400.
+// Le coût réel (extensions.cost) n'est pas sondé : à relever en vrai (LectureBornee.cout).
+export const TAILLE_SEGMENT_MAX = 100;
+export const COUT_DEMANDE_MEMBRES = (n: number): number => 3 + n * 2;
+export const COUT_DEMANDE_CLIENTS_PAR_ID = (n: number): number => n * 4;
+if (Math.max(COUT_DEMANDE_MEMBRES(TAILLE_SEGMENT_MAX), COUT_DEMANDE_CLIENTS_PAR_ID(TAILLE_SEGMENT_MAX)) * 2 > PLAFOND_COUT) throw new Error('page de segment : coût demandé trop près du plafond');
 
 export interface DemandeSegment { segment: Segment; filtres?: FiltresSegment; tri: Tri; inverse: boolean; apres?: string | null; taille?: number }
 

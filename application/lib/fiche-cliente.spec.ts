@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import type { CommandeLegere } from '../../connectors/shopify.ts';
 import { activite } from './business.ts';
 import {
-  achats, clienteDepuis, dateCourte, dateLongue, dateLue, demandeEnCours, duree, estPro, fraicheurFuturlog, issueRecherche, phraseCommandes, phraseDemandes, phraseSansRythme,
+  achats, clienteDepuis, dateCourte, dateLongue, dateLue, demandeEnCours, duree, estPro, fraicheurFuturlog, issueRecherche, phraseCommandes, phraseDemandes, phrasePanierMoyen, phraseSansRythme,
   intentionDeDossier, remisLe, retoursEquipe, rythmeAchat, sujetDemandeEquipe, suiviFuturlog,
 } from './fiche-cliente.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
@@ -185,6 +185,12 @@ describe('en-tête : cliente depuis, commandes et montant sur une même base', (
     assert.equal(phraseCommandes({ source: 'lues', nb: 0, montant: null, annulees: 0, partiel: false }), 'Aucune commande pour l’instant.');
     assert.equal(phraseCommandes({ source: 'compte', nb: 7, montant: '1 082,00 €', annulees: 0, partiel: false }), '7 commandes, 1 082,00 € au total selon son compte Shopify.');
     assert.equal(phraseCommandes({ source: 'compte', nb: null, montant: null, annulees: 0, partiel: false }), null);
+  });
+  it('panier moyen de l\u2019en-t\u00eate : avec son unit\u00e9 (TTC) et sa base ; inconnu : rien, jamais un chiffre invent\u00e9', () => {
+    assert.equal(phrasePanierMoyen({ source: 'lues', montant: '67,13 \u20ac', partiel: false }), 'Panier moyen : 67,13 \u20ac TTC.');
+    assert.equal(phrasePanierMoyen({ source: 'lues', montant: '67,13 \u20ac', partiel: true }), 'Panier moyen : 67,13 \u20ac TTC sur les plus r\u00e9centes lues.');
+    assert.equal(phrasePanierMoyen({ source: 'compte', montant: '67,13 \u20ac', partiel: false }), 'Panier moyen : 67,13 \u20ac TTC selon son compte Shopify.');
+    assert.equal(phrasePanierMoyen({ source: 'lues', montant: null, partiel: false }), null);
   });
 });
 
