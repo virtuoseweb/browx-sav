@@ -216,7 +216,7 @@ describe('commandes d\'un client', () => {
     assert.equal(FENETRE_JOURS, 60);
     const corps = corpsGraphql(appels[0]!);
     assert.match(corps.query, /^\s*query\b/);
-    assert.equal(corps.variables.recherche, `email:${EMAIL} created_at:>=2026-09-11T12:00:00Z`);
+    assert.equal(corps.variables.recherche, `email:${EMAIL} created_at:>=\'2026-09-11T12:00:00Z\'`);
     assert.equal(corps.variables.apres, null);
   });
 
@@ -691,7 +691,7 @@ describe('commandes légères : fiche enrichie et ventes', () => {
     const r = await commandesDepuis(config(tout.fetch), JETON, new Date('2026-10-14T12:00:00Z'), { pagesMax: 10, continuer: () => true });
     assert.deepEqual([r.commandes.map((c) => c.numero), r.partiel], [['#1', '#2', '#3'], false]);
     assert.deepEqual(tout.appels.map((a) => corpsGraphql(a).variables), [
-      { recherche: 'created_at:>=2026-10-14T12:00:00Z', apres: null }, { recherche: 'created_at:>=2026-10-14T12:00:00Z', apres: 'c#1' }, { recherche: 'created_at:>=2026-10-14T12:00:00Z', apres: 'c#2' },
+      { recherche: 'created_at:>=\'2026-10-14T12:00:00Z\'', apres: null }, { recherche: 'created_at:>=\'2026-10-14T12:00:00Z\'', apres: 'c#1' }, { recherche: 'created_at:>=\'2026-10-14T12:00:00Z\'', apres: 'c#2' },
     ]);
     const pages = fauxFetch([page(true, '#1'), page(true, '#2'), page(false, '#3')]);
     assert.deepEqual((await commandesDepuis(config(pages.fetch), JETON, new Date('2026-10-14T00:00:00Z'), { pagesMax: 2, continuer: () => true })).partiel, true);
@@ -782,10 +782,10 @@ describe('U2 · période bornée des deux côtés', () => {
     const page = () => json({ data: { orders: { nodes: [legere('#1')], pageInfo: { hasNextPage: false, endCursor: null } } } });
     const avec = fauxFetch([page()]);
     await commandesDepuis(config(avec.fetch), JETON, new Date('2026-09-14T12:00:00Z'), { pagesMax: 5, continuer: () => true, jusqua: new Date('2026-10-14T12:00:00Z') });
-    assert.equal(corpsGraphql(avec.appels[0]!).variables.recherche, 'created_at:>=2026-09-14T12:00:00Z created_at:<2026-10-14T12:00:00Z');
+    assert.equal(corpsGraphql(avec.appels[0]!).variables.recherche, 'created_at:>=\'2026-09-14T12:00:00Z\' created_at:<\'2026-10-14T12:00:00Z\'');
     const sans = fauxFetch([page()]);
     await commandesDepuis(config(sans.fetch), JETON, new Date('2026-09-14T12:00:00Z'), { pagesMax: 5, continuer: () => true });
-    assert.equal(corpsGraphql(sans.appels[0]!).variables.recherche, 'created_at:>=2026-09-14T12:00:00Z');
+    assert.equal(corpsGraphql(sans.appels[0]!).variables.recherche, 'created_at:>=\'2026-09-14T12:00:00Z\'');
     const jamais = fauxFetch([page()]);
     for (const jusqua of [new Date('2026-09-14T12:00:00Z'), new Date('2026-09-01T00:00:00Z'), new Date('x')]) {
       await assert.rejects(commandesDepuis(config(jamais.fetch), JETON, new Date('2026-09-14T12:00:00Z'), { pagesMax: 5, continuer: () => true, jusqua }), (e: ErreurShopify) => e.code === 'argument_invalide');
@@ -805,15 +805,15 @@ describe('U2 · lignes de commande d\'une période', () => {
     const r = await lignesDePeriode(config(f.fetch), JETON, D, { pagesMax: 5, continuer: () => true, jusqua: new Date('2026-11-13T12:00:00Z') });
     assert.deepEqual(r, { lignes: [{ titre: 'A', quantite: 2 }, { titre: 'B', quantite: 1 }, { titre: 'A', quantite: 1 }, { titre: 'C', quantite: 5 }], commandes: 3, tronquees: 1, partiel: false, pages: 2 });
     assert.deepEqual(f.appels.map((a) => corpsGraphql(a).variables), [
-      { recherche: 'created_at:>=2026-10-14T12:00:00Z created_at:<2026-11-13T12:00:00Z', apres: null },
-      { recherche: 'created_at:>=2026-10-14T12:00:00Z created_at:<2026-11-13T12:00:00Z', apres: 'c1' },
+      { recherche: 'created_at:>=\'2026-10-14T12:00:00Z\' created_at:<\'2026-11-13T12:00:00Z\'', apres: null },
+      { recherche: 'created_at:>=\'2026-10-14T12:00:00Z\' created_at:<\'2026-11-13T12:00:00Z\'', apres: 'c1' },
     ]);
   });
 
   it('une seule cliente : customer_id numérique en recherche ; identifiant hostile refusé avant tout appel', async () => {
     const f = fauxFetch([page([], false)]);
     await lignesDePeriode(config(f.fetch), JETON, D, { pagesMax: 5, continuer: () => true, clientId: '4242' });
-    assert.equal(corpsGraphql(f.appels[0]!).variables.recherche, 'created_at:>=2026-10-14T12:00:00Z customer_id:4242');
+    assert.equal(corpsGraphql(f.appels[0]!).variables.recherche, 'created_at:>=\'2026-10-14T12:00:00Z\' customer_id:4242');
     for (const clientId of ['0', '12 OR name:#1', '-1', '']) await assert.rejects(lignesDePeriode(config(f.fetch), JETON, D, { pagesMax: 5, continuer: () => true, clientId }), (e: ErreurShopify) => e.code === 'argument_invalide');
     assert.equal(f.appels.length, 1);
   });

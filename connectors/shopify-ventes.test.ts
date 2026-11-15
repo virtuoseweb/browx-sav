@@ -88,7 +88,7 @@ describe('commandesMisesAJour', () => {
     });
     assert.deepEqual(r, { complet: true, pages: 2 });
     assert.deepEqual(journal, ['requete 1', 'page', 'requete 2', 'page']);
-    assert.equal(appels[0]!.variables.recherche, 'updated_at:>=2026-11-15T09:57:30Z');
+    assert.equal(appels[0]!.variables.recherche, 'updated_at:>=\'2026-11-15T09:57:30Z\'');
     assert.match(appels[0]!.query, /sortKey: UPDATED_AT/);
     assert.match(appels[0]!.query, /nodes \{ createdAt updatedAt \}/);
     assert.equal(appels[1]!.variables.apres, 'c1==');
@@ -113,7 +113,14 @@ describe('commandesDuJour', () => {
   it('minuit à minuit : created_at:>= début et created_at:< fin (la borne de fin exclue)', async () => {
     const { config, appels } = simule([() => page([])]);
     await commandesDuJour(config, 'j', DEBUT, FIN, { pagesMax: 5, continuer: toujours });
-    assert.equal(appels[0]!.variables.recherche, 'created_at:>=2026-11-09T23:00:00Z created_at:<2026-11-10T23:00:00Z');
+    assert.equal(appels[0]!.variables.recherche, 'created_at:>=\'2026-11-09T23:00:00Z\' created_at:<\'2026-11-10T23:00:00Z\'');
+  });
+
+  it('garde : une commande que Shopify renvoie hors de [début, fin) n\'est jamais comptée (filtre élargi à la veille, sonde du 2026-11-15)', async () => {
+    const { config } = simule([() => page([commande(1, { createdAt: '2026-11-09T22:59:59Z' }), commande(2), commande(3, { createdAt: '2026-11-10T23:00:00Z' })])]);
+    const r = await commandesDuJour(config, 'j', DEBUT, FIN, { pagesMax: 5, continuer: toujours });
+    assert.equal(r.commandes.length, 1);
+    assert.equal(r.commandes[0]!.creeeLe, '2026-11-10T10:00:00Z');
   });
 
   it('montant d\'origine (totalPriceSet), quantité restante (currentQuantity), remboursement à part ; jamais currentTotalPriceSet ni quantity', async () => {
@@ -209,7 +216,7 @@ describe('sonde de l\'hypothèse updatedAt (lecture seule)', () => {
       assert.match(a.query, /sortKey: CREATED_AT/);
       assert.doesNotMatch(a.query, /sortKey: UPDATED_AT/);
       assert.match(a.query, /first: 100/);
-      assert.match(String(a.variables.recherche), /created_at:>=2026-09-14T\d\d:\d\d:\d\dZ/);
+      assert.match(String(a.variables.recherche), /created_at:>='2026-09-14T\d\d:\d\d:\d\dZ'/);
       assert.doesNotMatch(a.query, /email|customer|shippingAddress|phone|mutation/i);
     }
   });
