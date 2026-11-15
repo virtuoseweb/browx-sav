@@ -4,6 +4,6 @@ import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({
   dialect: 'postgresql',
-  schema: ['./store/schema.ts', './store/schema-ombre.ts', './store/schema-sous-categories.ts'], // schema-ombre.ts (0023) et schema-sous-categories.ts (0024) : hors de schema.ts
+  schema: ['./store/schema.ts', './store/schema-ombre.ts', './store/schema-sous-categories.ts', './store/schema-appels-ia.ts'], // schema-ombre.ts (0023) et schema-sous-categories.ts (0024) : hors de schema.ts
   out: './store/migrations',
 });

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { reessais } from '../../connectors/gmail.ts';
+import { VERSION_TARIF } from '../../core/prix-claude.ts';
 import { ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
 import * as s from '../../store/schema.ts';
@@ -423,6 +424,31 @@ describe('agent sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
   const poser = (client: ClientAgent | null, q: { portee: 'demande' | 'boutique'; dossierId: number | null; question: string }, auteur = AUTEUR) =>
     poserQuestion({ db: base.db, env: ENV, client: () => client, maintenant: () => MAINTENANT }, { auteur, ...q });
   const journal = async () => base.sql`select * from agent_questions order by id`;
+
+  it('coûts IA : une ligne `agent` aux quatre compteurs séparés (cache compris), coût au tarif du modèle de la question ; sans table de coûts, la réponse part quand même', async () => {
+    await base.sql`truncate appels_ia restart identity`;
+    const avecCache = (n: number) => () => ({
+      stop_reason: 'tool_use', content: [repondre('Le colis est en route.', null, null, null)],
+      usage: { input_tokens: 1000 * n, output_tokens: 50 * n, cache_creation_input_tokens: 200 * n, cache_read_input_tokens: 4000 * n },
+    });
+    const r = await poser(faux([avecCache(1)]).client, { portee: 'boutique', dossierId: null, question: 'Combien de colis sont en route ?' });
+    assert.equal(r.etat, 'reponse');
+    const lignes = await base.sql`select usage, modele, jetons_entree, jetons_cache_ecriture, jetons_cache_lecture, jetons_sortie, cout_usd::float8 as cout, version_tarif, passage_id from appels_ia`;
+    assert.equal(lignes.length, 1);
+    const l = lignes[0]!;
+    assert.deepEqual([l.usage, l.modele, l.jetons_entree, l.jetons_cache_ecriture, l.jetons_cache_lecture, l.jetons_sortie, l.passage_id], ['agent', 'claude-sonnet-5-5', 1000, 200, 4000, 50, null]);
+    // Sonnet 5.5 : 1000 x 2 + 200 x 2,5 + 4000 x 0,1 + 50 x 10 = 2000 + 500 + 400 + 500 = 3400 millionièmes de dollar par million de jetons.
+    assert.ok(Math.abs((l.cout as number) - 0.0034) < 1e-9, String(l.cout));
+    assert.equal(l.version_tarif, VERSION_TARIF);
+    // Le journal des coûts en échec (table absente) : la réponse est rendue telle quelle, rien ne lève.
+    await base.sql`alter table appels_ia rename to appels_ia_absente`;
+    try {
+      const sansTable = await poser(faux([avecCache(1)]).client, { portee: 'boutique', dossierId: null, question: 'Et combien sont livrés ?' });
+      assert.equal(sansTable.etat, 'reponse');
+    } finally {
+      await base.sql`alter table appels_ia_absente rename to appels_ia`;
+    }
+  });
 
   it('listes fermées du schéma : concordance avec le moteur', () => {
     assert.deepEqual([...MODELES_AGENT_BASE], ['claude-sonnet-5-5', 'claude-haiku-5-5']);

@@ -13,6 +13,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { isFatal } from './classify.ts';
 import { CODES_MESSAGE } from './modeles.ts';
+import type { UsageFacture } from './prix-claude.ts';
 
 export const MODELE_ENQUETE = 'claude-sonnet-5-5';
 export const VERSION_ENQUETE = 'enquete-1'; // entre dans l'empreinte : changer le prompt ou les faits relance les enquêtes
@@ -212,9 +213,13 @@ export interface ResultatEnquete {
   issue: IssueEnquete;
   fatale: boolean;
   sortie: SortieEnquete | null;
-  tokensEntree: number;
+  tokensEntree: number; // entrée et cache additionnés (journal de l'enquête, inchangé)
   tokensSortie: number;
+  // Coûts IA : les quatre compteurs facturés séparément (core/prix-claude.ts) ; la somme des trois entrées vaut tokensEntree.
+  usage: UsageFacture;
 }
+
+const USAGE_NUL: UsageFacture = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
 
 export async function enqueterDossier(client: ClientEnquete, faits: readonly Fait[], message: MessageClient | null, delaiMs = DELAI_APPEL_MS): Promise<ResultatEnquete> {
   const ids = faits.map((f) => f.id);
@@ -226,7 +231,8 @@ export async function enqueterDossier(client: ClientEnquete, faits: readonly Fai
     messages: [{ role: 'user', content: contenuEnquete(faits, message) }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: zodOutputFormat(schema).schema } },
   };
-  const rien = (issue: IssueEnquete, entree = 0, sortie = 0, fatale = false): ResultatEnquete => ({ issue, fatale, sortie: null, tokensEntree: entree, tokensSortie: sortie });
+  const rien = (issue: IssueEnquete, entree = 0, sortie = 0, fatale = false, usage: UsageFacture = USAGE_NUL): ResultatEnquete =>
+    ({ issue, fatale, sortie: null, tokensEntree: entree, tokensSortie: sortie, usage });
   let reponse: any;
   // Délai : le SDK coupe la requête (timeout, signal) ; la course (borne) garantit l'arrêt même si le client ne l'honore pas.
   try {
@@ -238,22 +244,26 @@ export async function enqueterDossier(client: ClientEnquete, faits: readonly Fai
   const u = reponse?.usage ?? {};
   const entree = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
   const sortieJetons = u.output_tokens ?? 0;
-  if (reponse.stop_reason === 'refusal') return rien('refus', entree, sortieJetons);
-  if (reponse.stop_reason === 'max_tokens') return rien('tronque', entree, sortieJetons);
+  const facture: UsageFacture = {
+    inputTokens: u.input_tokens ?? 0, outputTokens: sortieJetons, cacheCreationTokens: u.cache_creation_input_tokens ?? 0, cacheReadTokens: u.cache_read_input_tokens ?? 0,
+  };
+  const rienFacture = (issue: IssueEnquete): ResultatEnquete => rien(issue, entree, sortieJetons, false, facture);
+  if (reponse.stop_reason === 'refusal') return rienFacture('refus');
+  if (reponse.stop_reason === 'max_tokens') return rienFacture('tronque');
   const texte = Array.isArray(reponse.content) ? reponse.content.filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('') : '';
-  if (!texte) return rien('vide', entree, sortieJetons);
+  if (!texte) return rienFacture('vide');
   let json: any;
   try {
     json = JSON.parse(texte);
   } catch {
-    return rien('json_invalide', entree, sortieJetons);
+    return rienFacture('json_invalide');
   }
   // Un identifiant qui n'est pas dans les faits fournis : fait inventé, toute la sortie est refusée.
-  if (Array.isArray(json?.faits) && json.faits.some((f: unknown) => typeof f !== 'string' || !ids.includes(f))) return rien('fait_inconnu', entree, sortieJetons);
+  if (Array.isArray(json?.faits) && json.faits.some((f: unknown) => typeof f !== 'string' || !ids.includes(f))) return rienFacture('fait_inconnu');
   const v = schema.safeParse(json);
-  if (!v.success) return rien('hors_liste', entree, sortieJetons);
+  if (!v.success) return rienFacture('hors_liste');
   return {
-    issue: 'ok', fatale: false, tokensEntree: entree, tokensSortie: sortieJetons,
+    issue: 'ok', fatale: false, tokensEntree: entree, tokensSortie: sortieJetons, usage: facture,
     sortie: {
       faits: [...new Set(v.data.faits)], etat: v.data.etat, prochaineAction: v.data.prochaine_action, modeleConseille: v.data.modele_conseille,
       confiance: Math.round(v.data.confiance * 100),
@@ -413,6 +423,10 @@ export async function executerEnquetes(depot: DepotEnquete, outils: OutilsEnquet
     compter('enquete_appels');
     compter('enquete_tokens_entree', r.tokensEntree);
     compter('enquete_tokens_sortie', r.tokensSortie);
+    // Coûts IA : les mêmes jetons par nature (le cache ne coûte pas comme l'entrée) ; une clé à zéro n'est pas écrite.
+    for (const [nature, n] of [['entree', r.usage.inputTokens], ['cache_ecriture', r.usage.cacheCreationTokens], ['cache_lecture', r.usage.cacheReadTokens], ['sortie', r.usage.outputTokens]] as const) {
+      if (n > 0) compter(`enquete_jetons_${nature}`, n);
+    }
     await depot.journaliser({ dossierId: d.dossierId, passageId: o.passageId, issue: r.issue, tokensEntree: r.tokensEntree, tokensSortie: r.tokensSortie, empreinte, le: o.maintenant });
     if (r.sortie === null) {
       compter(`enquete_echec_${r.issue}`);

@@ -18,6 +18,7 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
 import { plier } from './anonymize.ts';
 import { isFatal } from './classify.ts';
+import type { UsageFacture } from './prix-claude.ts';
 import { scan } from './leak-check.ts';
 import { ATTENTE_APRES_ECHEC_MS, DelaiDepasse, MODELE_ENQUETE, OBJET_MAX, TEXTE_MAX, borne } from './enquete.ts';
 import type { ClientEnquete, MessageClient } from './enquete.ts';
@@ -264,9 +265,13 @@ export interface ResultatProposition {
   fatale: boolean;
   sortie: { choix: ChoixProposition; gabarit: string | null } | null; // null hors issue ok : rien à enregistrer
   regles: RegleFiltre[]; // règles violées (issue filtre)
-  tokensEntree: number;
+  tokensEntree: number; // entrée et cache additionnés (journal des propositions, inchangé)
   tokensSortie: number;
+  // Coûts IA : les quatre compteurs facturés séparément (core/prix-claude.ts) ; la somme des trois entrées vaut tokensEntree.
+  usage: UsageFacture;
 }
+
+const USAGE_NUL: UsageFacture = { inputTokens: 0, outputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0 };
 
 export async function proposerReponse(
   client: ClientEnquete, enquete: Omit<EnqueteCodee, 'empreinte'>, message: MessageClient, noms: readonly string[], delaiMs = DELAI_PROPOSITION_MS,
@@ -280,8 +285,8 @@ export async function proposerReponse(
     tool_choice: { type: 'auto' },
     output_config: { effort: 'low' },
   };
-  const rien = (issue: IssueProposition, entree = 0, sortie = 0, fatale = false, regles: RegleFiltre[] = []): ResultatProposition =>
-    ({ issue, fatale, sortie: null, regles, tokensEntree: entree, tokensSortie: sortie });
+  const rien = (issue: IssueProposition, entree = 0, sortie = 0, fatale = false, regles: RegleFiltre[] = [], usage: UsageFacture = USAGE_NUL): ResultatProposition =>
+    ({ issue, fatale, sortie: null, regles, tokensEntree: entree, tokensSortie: sortie, usage });
   let reponse: any;
   try {
     reponse = await borne((signal) => client.messages.create(params, { timeout: delaiMs, signal }), delaiMs);
@@ -292,21 +297,24 @@ export async function proposerReponse(
   const u = reponse?.usage ?? {};
   const entree = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
   const sortieJetons = u.output_tokens ?? 0;
-  if (reponse.stop_reason === 'refusal') return rien('refus', entree, sortieJetons);
-  if (reponse.stop_reason === 'max_tokens') return rien('tronque', entree, sortieJetons);
+  const facture: UsageFacture = {
+    inputTokens: u.input_tokens ?? 0, outputTokens: sortieJetons, cacheCreationTokens: u.cache_creation_input_tokens ?? 0, cacheReadTokens: u.cache_read_input_tokens ?? 0,
+  };
+  if (reponse.stop_reason === 'refusal') return rien('refus', entree, sortieJetons, false, [], facture);
+  if (reponse.stop_reason === 'max_tokens') return rien('tronque', entree, sortieJetons, false, [], facture);
   const outils = Array.isArray(reponse.content) ? reponse.content.filter((b: any) => b?.type === 'tool_use') : [];
   // Exactement un appel de l'outil terminal, et rien d'autre.
-  if (outils.length !== 1 || outils[0].name !== NOM_OUTIL) return rien('sans_outil', entree, sortieJetons);
+  if (outils.length !== 1 || outils[0].name !== NOM_OUTIL) return rien('sans_outil', entree, sortieJetons, false, [], facture);
   const v = SCHEMA_PROPOSITION.safeParse(outils[0].input);
-  if (!v.success) return rien('hors_schema', entree, sortieJetons);
+  if (!v.success) return rien('hors_schema', entree, sortieJetons, false, [], facture);
   const { choix, gabarit } = v.data;
   // Un modèle Brow.X n'a pas de gabarit ; un texte IA en a un.
-  if (choix === 'texte_ia' ? gabarit === null || gabarit.trim() === '' : gabarit !== null) return rien('incoherent', entree, sortieJetons);
+  if (choix === 'texte_ia' ? gabarit === null || gabarit.trim() === '' : gabarit !== null) return rien('incoherent', entree, sortieJetons, false, [], facture);
   if (gabarit !== null) {
     const regles = filtrerGabarit(gabarit, noms);
-    if (regles.length > 0) return rien('filtre', entree, sortieJetons, false, regles);
+    if (regles.length > 0) return rien('filtre', entree, sortieJetons, false, regles, facture);
   }
-  return { issue: 'ok', fatale: false, sortie: { choix, gabarit: gabarit === null ? null : gabarit.normalize('NFC').trim() }, regles: [], tokensEntree: entree, tokensSortie: sortieJetons };
+  return { issue: 'ok', fatale: false, sortie: { choix, gabarit: gabarit === null ? null : gabarit.normalize('NFC').trim() }, regles: [], tokensEntree: entree, tokensSortie: sortieJetons, usage: facture };
 }
 
 // --- Orchestration dans le passage ---
@@ -407,6 +415,10 @@ export async function executerPropositions(depot: DepotProposition, outils: Outi
     compter('proposition_appels');
     compter('proposition_tokens_entree', r.tokensEntree);
     compter('proposition_tokens_sortie', r.tokensSortie);
+    // Coûts IA : les mêmes jetons par nature (le cache ne coûte pas comme l'entrée) ; une clé à zéro n'est pas écrite.
+    for (const [nature, n] of [['entree', r.usage.inputTokens], ['cache_ecriture', r.usage.cacheCreationTokens], ['cache_lecture', r.usage.cacheReadTokens], ['sortie', r.usage.outputTokens]] as const) {
+      if (n > 0) compter(`proposition_jetons_${nature}`, n);
+    }
     await depot.journaliser({ dossierId: d.dossierId, passageId: o.passageId, issue: r.issue, regles: r.regles, tokensEntree: r.tokensEntree, tokensSortie: r.tokensSortie, empreinte, le: o.maintenant });
     if (r.issue === 'filtre') {
       // Le modèle a répondu : ni échec d'appel, ni disjoncteur. Rien d'enregistré, chaque règle comptée.

@@ -1,0 +1,34 @@
+// Journal des coûts de la clé API Claude du service (migration 0028) : une ligne par appel ou par lot d'appels d'un même usage et d'un même modèle.
+// Fichier à part de store/schema.ts (le routeur n'y lit rien : seul `passages` y est référencé). Aucune donnée personnelle ni aucun texte : usage,
+// modèle, quatre compteurs de jetons, coût en dollars calculé à l'écriture (core/prix-claude.ts) avec la version de tarif qui l'a calculé.
+// Lu seulement par store/appels-ia.ts et l'écran « Coûts IA » (Espace Simon) ; jamais par le routeur, un envoi ni le disjoncteur.
+import { sql } from 'drizzle-orm';
+import { check, index, integer, numeric, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { passages } from './schema.ts';
+
+const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
+
+// tri_A / tri_B : classifieurs du passage (Haiku, Sonnet) ; sous_categorie : détail de « Autre » ; enquete : enquête et proposition de réponse
+// (même modèle, même passage) ; agent : questions de l'équipe ; juge : script de concordance ; evaluation : eval/classify-run.ts.
+export const USAGES_IA = ['tri_A', 'tri_B', 'sous_categorie', 'enquete', 'agent', 'juge', 'evaluation', 'autre'] as const;
+export type UsageIA = (typeof USAGES_IA)[number];
+
+export const appelsIa = pgTable('appels_ia', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  le: timestamp('le', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  usage: text('usage').$type<UsageIA>().notNull(),
+  modele: text('modele').notNull(),
+  jetonsEntree: integer('jetons_entree').notNull().default(0), // entrée hors cache
+  jetonsCacheEcriture: integer('jetons_cache_ecriture').notNull().default(0),
+  jetonsCacheLecture: integer('jetons_cache_lecture').notNull().default(0),
+  jetonsSortie: integer('jetons_sortie').notNull().default(0),
+  coutUsd: numeric('cout_usd', { precision: 14, scale: 6 }).notNull(),
+  versionTarif: text('version_tarif').notNull(),
+  passageId: integer('passage_id').references(() => passages.id),
+}, (t) => [
+  check('appels_ia_usage', sql`${t.usage} in (${liste(USAGES_IA)})`),
+  check('appels_ia_jetons', sql`${t.jetonsEntree} >= 0 and ${t.jetonsCacheEcriture} >= 0 and ${t.jetonsCacheLecture} >= 0 and ${t.jetonsSortie} >= 0`),
+  check('appels_ia_cout', sql`${t.coutUsd} >= 0`),
+  index('appels_ia_le').on(t.le),
+  index('appels_ia_passage').on(t.passageId),
+]);

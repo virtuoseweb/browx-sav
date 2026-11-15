@@ -9,14 +9,11 @@ import Anthropic from '@anthropic-ai/sdk';
 import { classify } from '../core/classify.ts';
 import { MODELE_A, MODELE_B } from '../core/classifieurs.ts';
 import type { ClassifierClient, MeasuredClassification } from '../core/classify.ts';
+import { PRICES, coutUsd } from '../core/prix-claude.ts';
 import type { ThreadRecord } from '../core/types.ts';
 
-// Dollars par million de tokens, page officielle des tarifs (relue le 2026-11-13) ; Haiku 5.5 au prix des prompts jusqu'à 100 000 tokens.
-// Écriture de cache 5 minutes : 1,25 x l'entrée. Lecture : 0,1 x pour Haiku 5.5, 0,05 x pour Sonnet 5.5.
-export const PRICES: Record<string, { input: number; output: number; cacheWrite: number; cacheRead: number }> = {
-  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
-};
+// Tarifs : core/prix-claude.ts (un seul endroit), réexportés pour les scripts d'évaluation et leurs tests.
+export { PRICES };
 
 export const CONCURRENCY = 4;
 
@@ -39,15 +36,7 @@ export function addUsage(total: Usage, c: Partial<MeasuredClassification>): void
 }
 
 export function costUsd(model: string, usage: Usage): number {
-  const price = PRICES[model];
-  if (!price) throw new Error(`Modèle sans prix connu : ${model}`);
-  return (
-    (usage.inputTokens * price.input +
-      usage.cacheCreationTokens * price.cacheWrite +
-      usage.cacheReadTokens * price.cacheRead +
-      usage.outputTokens * price.output) /
-    1_000_000
-  );
+  return coutUsd(model, usage);
 }
 
 // Coût exact des classifieurs d'un ou plusieurs passages (comptes additionnés), en dollars ; null si aucune clé jetons_A_* ni jetons_B_*
@@ -153,6 +142,28 @@ export async function classifyAll(options: RunOptions): Promise<RunResult> {
   return result;
 }
 
+// Coûts IA : avec DATABASE_URL (environnement du processus), l'exécution écrit une ligne `evaluation` dans appels_ia ; sans elle, rien n'est écrit et le
+// coût reste imprimé comme avant. Ne lève jamais (un journal en échec ne change ni les résultats ni le code de sortie). Imports tardifs : sans base,
+// aucun client Postgres n'est chargé.
+export async function journaliserEvaluation(
+  url: string | undefined, model: string, usage: Usage,
+  ouvrirBase?: (url: string) => { db: Parameters<typeof import('../store/appels-ia.ts').enregistrerAppel>[0]; fermer(): Promise<void> },
+): Promise<'journalise' | 'non_demande' | 'echec'> {
+  if (url === undefined || url === '') return 'non_demande';
+  try {
+    const { enregistrerAppel } = await import('../store/appels-ia.ts');
+    const ouvrir = ouvrirBase ?? (await import('../store/db.ts')).ouvrir;
+    const base = ouvrir(url);
+    try {
+      return (await enregistrerAppel(base.db, { usage: 'evaluation', modele: model, jetons: usage })) ? 'journalise' : 'echec';
+    } finally {
+      await base.fermer();
+    }
+  } catch {
+    return 'echec';
+  }
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({
     options: { model: { type: 'string' }, limit: { type: 'string' }, 'retry-exceptions': { type: 'boolean' } },
@@ -202,6 +213,8 @@ async function main(): Promise<void> {
     `tokens : entrée ${result.usage.inputTokens}, sortie ${result.usage.outputTokens}, cache écrit ${result.usage.cacheCreationTokens}, cache lu ${result.usage.cacheReadTokens}`,
   );
   console.log(`coût de cette exécution : ${cost.toFixed(4)} $`);
+  const journal = await journaliserEvaluation(process.env.DATABASE_URL, model, result.usage);
+  if (journal !== 'non_demande') console.log(`coût journalisé dans appels_ia : ${journal === 'journalise' ? 'oui' : 'non (échec, sans effet sur l\'exécution)'}`);
   if (result.aborted) {
     console.error(`arrêt sur erreur de configuration : ${result.aborted} (rien d'écrit pour ce fil ; corriger puis relancer)`);
     process.exit(1);

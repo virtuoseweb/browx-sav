@@ -21,6 +21,7 @@ import type { EtatFil } from '../core/route/types.ts';
 import { lireBlocagesRelance } from './relance-fil.ts';
 import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
 import { CLES_AGENT, sensAgent, valeurAgent } from './agent.ts';
+import { CLE_PLAFOND_COUT } from './appels-ia.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -205,6 +206,33 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     // Les adresses de l'équipe ne vont pas au journal : le nombre seulement (la valeur vit dans `parametres`, lue sur la page Réglages).
     const enJournal = (v: string | null): string | null => (d.cle === CLE_ALERTES_DESTINATAIRES && v !== null ? destinatairesEnJournal(v) : v);
     await tx.insert(journalReglages).values({ auteur, cle: d.cle, avant: enJournal(avant), apres: enJournal(apres)!, motif: fermeture ? MOTIF_VERIFICATIONS : null });
+    return { issue: 'change', avant, apres } as const;
+  });
+}
+
+// --- Plafond mensuel des coûts IA (lot « Coûts IA ») : dollars, `0` = aucun plafond ---
+// Hors CLES_REGLABLES : ce n'est pas un interrupteur du service (il n'arrête ni ne fait partir rien), seul l'écran d'administration l'écrit.
+// Réservé à l'administration ; la valeur et son avant sont journalisés dans journal_reglages, comme tout réglage.
+const MONTANT_PLAFOND = /^(0|[1-9]\d{0,5})(\.\d{1,2})?$/;
+
+export function validerPlafondCout(valeur: string): string {
+  const v = valeur.trim().replace(',', '.');
+  if (!MONTANT_PLAFOND.test(v)) throw new RefusReglage('valeur_invalide');
+  return Number(v) === 0 ? '0' : v;
+}
+
+export async function changerPlafondCout(db: Db, d: { auteur: string; role: Role; valeur: string; confirme: boolean }): Promise<IssueReglage> {
+  const auteur = exigerAuteur(d.auteur);
+  const apres = validerPlafondCout(d.valeur);
+  if (d.role !== 'admin') throw new RefusReglage('reserve_admin');
+  if (!d.confirme) throw new RefusReglage('confirmation_requise');
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:reglage:${CLE_PLAFOND_COUT}`}))`);
+    const [ligne] = await requeteParametre(tx, CLE_PLAFOND_COUT);
+    const avant = ligne?.valeur ?? null;
+    if (avant === apres) return { issue: 'inchange' } as const;
+    await requeteEcrireParametre(tx, CLE_PLAFOND_COUT, apres);
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_PLAFOND_COUT, avant, apres });
     return { issue: 'change', avant, apres } as const;
   });
 }

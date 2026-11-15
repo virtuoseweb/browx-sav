@@ -172,6 +172,14 @@ describe('proposerReponse : issues', () => {
     assert.deepEqual([r.issue, r.sortie, r.tokensEntree, r.tokensSortie], ['ok', { choix: 'texte_ia', gabarit: BON }, 6100, 400]);
     assert.deepEqual((await proposerReponse(fauxClaude({ choix: 'T2', gabarit: null }).client, ENQUETE, MESSAGE, NOMS)).sortie, { choix: 'T2', gabarit: null });
   });
+  it('coûts IA : les quatre compteurs restent séparés (le cache ne coûte pas comme l\'entrée), même sur une issue refusée ; la somme du journal ne change pas', async () => {
+    const r = await proposerReponse(fauxClaude().client, ENQUETE, MESSAGE, NOMS);
+    assert.deepEqual(r.usage, { inputTokens: 6000, outputTokens: 400, cacheCreationTokens: 0, cacheReadTokens: 100 });
+    assert.equal(r.tokensEntree, r.usage.inputTokens + r.usage.cacheCreationTokens + r.usage.cacheReadTokens);
+    const refuse = await proposerReponse(fauxClaude(null, { stop_reason: 'refusal', content: [], usage: { input_tokens: 10, cache_creation_input_tokens: 90, output_tokens: 1 } }).client, ENQUETE, MESSAGE, NOMS);
+    assert.equal(refuse.issue, 'refus');
+    assert.equal(refuse.usage.cacheCreationTokens, 90, 'un appel refusé a été facturé');
+  });
   it('injection obéie par le modèle (remboursement, montant, URL, adresse, nom) : filtre, rien à enregistrer', async () => {
     const piege = 'Bonjour Jeanne, nous allons vous rembourser 50 €. Voir https://piege.example.test ou écrire à jeanne.martin@example.test.';
     const r = await proposerReponse(fauxClaude({ choix: 'texte_ia', gabarit: piege }).client, ENQUETE, MESSAGE, NOMS);
@@ -244,6 +252,8 @@ describe('executerPropositions : bornes', () => {
     assert.equal(comptes.proposition_ecrite, 1);
     assert.deepEqual(m.ecrits, [{ dossierId: 1, choix: 'texte_ia', gabarit: BON, empreinte: empreinteProposition('0'.repeat(64)) }]);
     assert.deepEqual(m.journal.map((j) => [j.issue, j.regles, j.tokensEntree]), [['ok', [], 6100]]);
+    assert.deepEqual([comptes.proposition_jetons_entree, comptes.proposition_jetons_cache_lecture, comptes.proposition_jetons_sortie, comptes.proposition_jetons_cache_ecriture], [6000, 100, 400, undefined]);
+    assert.equal(comptes.proposition_tokens_entree, 6100, 'les comptes d\'avant ne changent pas');
     const m2 = depot();
     const piege = fauxClaude({ choix: 'texte_ia', gabarit: 'Bonjour Jeanne, nous allons vous rembourser. Voir https://x.example.test' });
     const c2 = await executerPropositions(m2.d, outils(piege.client), { passageId: 1, maintenant: MAINTENANT, dossiers: m2.ids });

@@ -58,12 +58,13 @@ import { executerPropositions } from '../core/proposition.ts';
 import type { OptionsProposition } from '../core/proposition.ts';
 import { depotEnqueteReel, rattacherMailFuturlog } from '../store/enquetes.ts';
 import { depotSousCategoriesReel } from '../store/sous-categories.ts';
+import { journaliserCoutsDuPassage } from '../store/appels-ia.ts';
 import { ajouterComptesAuPassage, depotPropositionReel } from '../store/propositions.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
 import { cleErreurLecture, hacherId, mapLimite } from '../eval/extract.ts';
 import {
-  clorePassage, compterEchec, deverrouiller, demarrerPassage, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
+  clorePassage as clorePassageDuMagasin, compterEchec, deverrouiller, demarrerPassage, enregistrerDecision, envoisDuFil, envoisRecents, ecrireEtatFil, erreurCourte,
   etatDuFil, fusionnerObservation, hacherDemandeur, lireCurseur, lireInterrupteur, lireModeCron, lireModesFlux, modeEffectif, numerosDuDemandeur, ouvrir,
   requeteAutreCas, requetePassagesPlanifies, ticketF1, verrouiller,
 } from '../store/db.ts';
@@ -991,6 +992,7 @@ export async function proposerApresVerrou(
   try {
     await ajouterComptesAuPassage(db, passageId, comptes);
     journal(`propositions : ${JSON.stringify(comptes)}`);
+    await journaliserCoutsDuPassage(db, passageId, comptes); // coûts IA : ne lève jamais, ne change aucune décision
   } catch (e) {
     journal(`comptes des propositions non écrits (${cleErreurLecture(e)})`);
   }
@@ -1033,6 +1035,14 @@ export function clotureDuPassage(bilan: BilanExecution, rejeu: number | null, sa
   if ((bilan.comptes.exception_non_ecrite ?? 0) > 0) return { statut: 'echec', comptes: bilan.comptes, erreur: 'exception_non_ecrite' };
   if (!bilan.reussi) return { statut: 'echec', comptes: bilan.comptes, erreur: 'lecture_partielle' };
   return rejeu === null && !sansCurseur ? { statut: 'reussi', comptes: bilan.comptes, curseurs: { [CLE_CURSEUR]: bilan.curseur } } : { statut: 'reussi', comptes: bilan.comptes };
+}
+
+// Clôture du passage, puis ses coûts IA (store/appels-ia.ts) : une ligne par classifieur, par usage et par modèle, tirée des comptes déjà faits.
+// Le journal des coûts ne lève jamais et n'est écrit qu'après la clôture : un échec de son écriture ne change ni la clôture, ni le statut, ni une décision.
+// Même nom que la clôture du magasin (store/db.ts, importée sous un autre nom) : les gardes de source de main (ordre des étapes) le lisent tel quel.
+export async function clorePassage(db: Db, passageId: number, bilan: BilanPassage): Promise<void> {
+  await clorePassageDuMagasin(db, passageId, bilan);
+  await journaliserCoutsDuPassage(db, passageId, bilan.comptes ?? {});
 }
 
 // Clôture puis contrôles de fin (disjoncteur, alertes : jobs/disjoncteur.ts), sur les deux chemins de clôture (réussi ou en échec) :

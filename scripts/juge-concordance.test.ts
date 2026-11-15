@@ -204,6 +204,30 @@ describe('juge de concordance : aveuglement par le chemin réel', () => {
   });
 });
 
+describe('juge de concordance : coûts IA', () => {
+  it('lancerJuge journalise les jetons de l\'exécution une fois (usage « juge ») ; un journal des coûts en échec ne change ni le rapport ni le code de sortie ; sans dépendance, comme avant', async () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'juge-couts-'));
+    try {
+      const env = { DATABASE_URL: 'x', ANTHROPIC_API_KEY: 'x', GOOGLE_REFRESH_TOKEN: 'x', GOOGLE_CLIENT_ID: 'x', GOOGLE_CLIENT_SECRET: 'x', SAV_MAILBOX: BOITE };
+      const base = () => deps([1, 2].map((i) => ligne(i)), Object.fromEntries([1, 2].map((i) => [`fil${i}`, fil(`fil${i}`)])), clientFaux([fiche('suivi_info', 'livre_non_recu')]));
+      const lancer = async (d: DepsJuge, nom: string) => {
+        const sortie = join(dossier, nom);
+        const rc = await lancerJuge(['--sortie', sortie], env, { ecrire: (c, t) => writeFileSync(c, t), journal: () => {} }, async () => ({ deps: d, fermer: async () => {} }));
+        return { rc, rapport: readFileSync(sortie, 'utf8') };
+      };
+      const vus: unknown[] = [];
+      const avec = await lancer({ ...base(), journaliserCouts: async (u) => { vus.push(u); } }, 'a.md');
+      assert.equal(avec.rc, 0);
+      assert.deepEqual(vus, [{ inputTokens: 2000, outputTokens: 200, cacheCreationTokens: 4000, cacheReadTokens: 6000 }]);
+      const casse = await lancer({ ...base(), journaliserCouts: async () => { throw new Error('base indisponible'); } }, 'b.md');
+      const sans = await lancer(base(), 'c.md');
+      assert.equal(casse.rc, 0);
+      assert.equal(casse.rapport, sans.rapport);
+      assert.equal(sans.rc, 0);
+    } finally { rmSync(dossier, { recursive: true, force: true }); }
+  });
+});
+
 describe('juge de concordance : rapport', () => {
   it('aucune phrase des fixtures (cliente, équipe) ni adresse dans le fichier, ni dans stdout ; coût calculé ; en-tête fixe', async () => {
     const dossier = mkdtempSync(join(tmpdir(), 'juge-'));
