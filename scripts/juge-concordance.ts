@@ -26,7 +26,8 @@ import { FAMILY_INTENT, labelReply, loadTemplates } from '../eval/team-label.ts'
 import type { Family, TemplateBody } from '../eval/team-label.ts';
 import { enregistrerAppel } from '../store/appels-ia.ts';
 import { erreurCourte, ouvrir } from '../store/db.ts';
-import { ecartDe } from '../store/ecarts.ts';
+import { ecartDe, ecartTexteDe } from '../store/ecarts.ts';
+import type { ComparaisonTexte } from '../store/ecarts.ts';
 import { rapportComparatif } from '../store/mesure-simulations.ts';
 import { lireLignesMesure } from '../store/revue-simulations.ts';
 import type { LigneMesureSimulation } from '../store/revue-simulations.ts';
@@ -77,6 +78,8 @@ export interface LigneJugee {
   indiceEquipe: Family | 'reponse_libre';
   indiceFuturlog: boolean;
   ecart: Ecart; // calculé en code (store/ecarts.ts) : ce que l'équipe a fait contre ce que le service aurait fait
+  // Fil à pièce non demandée seulement : la route que le TEXTE aurait donnée contre ce que l'équipe a fait (ecartTexteDe) ; null pour tout autre fil. Jamais écrit en base : relu des simulations.
+  texte: ComparaisonTexte | null;
   reponseEquipeLe: Date | null;
 }
 
@@ -144,8 +147,10 @@ export async function evaluer(d: DepsJuge, o: { max: number; ecrire?: boolean })
     const c = comparer(ligne, juge);
     const ecart = ecartDe(ligne, c.verdict, juge === null ? null : { processus: juge.processus, intentionTraitee: juge.intentionTraitee });
     const reponseLe = ligne.reponseEquipeLe ?? new Date(reponse.date);
+    const texte = (ligne.texteInattendu ?? null) === null ? null
+      : ecartTexteDe(ligne.texteInattendu!, ligne.intentionA, ligne.intentionB, juge === null ? null : { processus: juge.processus, intentionTraitee: juge.intentionTraitee });
     bilan.jugees.push({
-      ligne, juge, verdict: c.verdict, fluxExistant: c.fluxExistant, processusConcorde: c.processusConcorde,
+      ligne, juge, verdict: c.verdict, texte, fluxExistant: c.fluxExistant, processusConcorde: c.processusConcorde,
       indiceEquipe: labelReply(texteReponse, [...d.modeles]),
       indiceFuturlog: fil.messages.some((m) => m.date > analyse.fil.recuLe && lireMailFuturlog(m) !== null),
       ecart, reponseEquipeLe: reponseLe,
@@ -218,6 +223,25 @@ export function rapportJuge(b: Bilan): string {
   }
   lignes.push('', 'La première colonne partage la lecture du message de la cliente avec les classifieurs ; la seconde ne dépend que de ce que l\'équipe a fait,'
     + ' et ne compte que les processus qui désignent une seule intention.');
+  // Pièce non demandée : la décision reste l'exception, mais le texte aurait donné une route (simulations.texte_inattendu). Les verdicts ci-dessus ne changent pas.
+  const piece = j.filter((x) => x.texte !== null);
+  // Lignes d'avant 0034 : motif de la pièce non demandée, sous-raison jamais écrite (onConflictDoNothing, aucun rattrapage) : non mesurées, pas « sans pièce ».
+  const nonMesurees = j.filter((x) => x.ligne.motif === 'piece_jointe_inattendue' && x.ligne.texteInattendu === null).length;
+  // Le texte se juge à l'intention seule (ecartTexteDe), règle plus souple que l'écart d'une ligne de flux : « concordant » y est nommé « intention_concordante ».
+  const nomTexte = (e: string): string => (e === 'concordant' ? 'intention_concordante' : e);
+  lignes.push('', '## Pièce jointe non demandée : la route que le texte aurait donnée contre la réponse de l\'équipe', '');
+  lignes.push('Le texte se juge à l\'intention seule (celle que l\'équipe a traitée), sans regarder le processus ni l\'enquête transporteur : son taux d\'« intention_concordante »'
+    + ' ne se compare pas au taux « concordant » des lignes ci-dessus.');
+  lignes.push(`- lignes concernées : ${piece.length}`);
+  lignes.push(`- pièce non demandée non mesurées (simulées avant 0034, sans sous-raison) : ${nonMesurees}`);
+  for (const [k, n] of compter(piece, (x) => nomTexte(x.texte!.ecart))) lignes.push(`- ${k} : ${n}`);
+  if (piece.length > 0) {
+    lignes.push('', '| Fil | Route du texte | Motif du texte | Texte lu | Intention ombre | Intention juge | Verdict du texte | Écart du texte | Écart de la ligne |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    for (const x of piece) {
+      const l = x.ligne;
+      lignes.push(`| ${code(l.filId)} | ${code(l.texteInattendu!.route)} | ${code(l.texteInattendu!.motif)} | ${l.texteInattendu!.lu ? 'oui' : 'non'} | ${code(l.intentionA)} | ${x.juge?.intentionTraitee ?? ''} | ${x.texte!.verdict} | ${nomTexte(x.texte!.ecart)} | ${x.ecart} |`);
+    }
+  }
   lignes.push('', '## Par route de l\'ombre', '', ...ventiler(j, (x) => code(x.ligne.route)));
   lignes.push('', '## Par intention de l\'ombre', '', ...ventiler(j, (x) => code(x.ligne.intentionA) || 'aucune'));
   const indeterminables = j.filter((x) => x.juge !== null && (x.juge.processus === 'indeterminable' || x.juge.intentionTraitee === 'indeterminable')).length;

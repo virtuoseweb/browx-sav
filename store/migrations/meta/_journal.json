@@ -239,6 +239,13 @@
       "when": 1795300000000,
       "tag": "0033_ventes_jours",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795400000000,
+      "tag": "0034_simulations_texte_inattendu",
+      "breakpoints": true
     }
   ]
 }

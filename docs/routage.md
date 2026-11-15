@@ -427,11 +427,17 @@ et T4 reste bloqué (§5.1).
   sans pièce dans l'unité classée, perd aussi le nom des pièces cité (`jobs/entree.test.ts`) ; sa route et son motif doivent rester les mêmes. Le non-déterminisme de A et B (pas de `temperature`) n'est pas une exemption : s'il
   fait apparaître des écarts, leur taux se mesure en rejouant l'ancienne version contre elle-même, avant de conclure. Complément déterministe :
   `route*.test.ts`, sur entrées A et B figées, reste vert. L'ombre (`jobs/ombre-humain.ts`) passe par `executerPassage` : même logique, A et B
-  appelés pour ces fils. **Limite de la mesure par fil** : `routes_ombre` et `simulations` n'ont pas de colonne de sous-raison ; la route ou le
-  motif que le texte aurait donné n'existe que dans les comptes agrégés du passage. Par fil, le comparatif (`core/juge-concordance.ts`) compare la
-  lecture du texte (`intention_a` = `intention_b`) à la réponse de l'équipe (`meme_intention`, `intention_differente`) : ces fils entrent dans le
-  taux de concordance, écart attendu. Persister la sous-raison par fil demande une migration : suivi nommé « sous-raison du texte par simulation »,
-  à ouvrir avec l'accord de Simon.
+  appelés pour ces fils. **Mesure par fil (migration 0034, 2026-11-15)** : la table `simulations` porte la colonne nullable `texte_inattendu` (jsonb `{route, motif, lu}`),
+  écrite par `jobs/ombre-humain.ts` quand la décision simulée a `diagnostic.texteInattendu` ; le motif de la ligne reste `piece_jointe_inattendue`.
+  La base refuse toute autre ligne qui la remplirait (contrainte `simulations_texte_inattendu` : un fil sans pièce jointe n'a jamais la colonne remplie,
+  route dans la liste fermée, motif en code, `lu` booléen, AUCUNE autre clé : un texte libre dans une clé en plus est refusé ; le motif écrit est assaini à la classe de la contrainte, `motifTexteBorne`) ; les lignes d'avant 0034 restent à `null` (un rattrapage ne réécrit pas une simulation
+  existante de la même version). `routes_ombre` n'a pas la colonne (première lecture, isolée de la mesure). Le comparatif
+  (`scripts/juge-concordance.ts`, section « Pièce jointe non demandée ») compare, pour ces fils seulement, la route que le texte aurait donnée à ce que
+  l'équipe a fait selon le juge (`ecartTexteDe`, `store/ecarts.ts` : texte non lu, intentions A et B différentes ou juge indéterminable : non comparable ;
+  route de flux : concordant si l'équipe a traité l'intention lue, sinon autre réponse ; exception : règle de l'exception ; aucune action : rien mais
+  l'équipe a répondu). Cet écart ne regarde que l'intention (ni processus, ni enquête transporteur) : le rapport le nomme `intention_concordante` et dit que son taux ne se compare pas au « concordant » des lignes ; les fils à pièce d'avant 0034 y sont comptés à part (« non mesurées »). Le code du modèle du texte n'est pas gardé : la comparaison porte sur l'intention, pas sur un ticket ni un modèle. Les verdicts et
+  écarts existants de la ligne, et ceux des autres fils, ne changent pas ; la comparaison du texte n'est pas écrite en base (relue des simulations).
+  **Ordre de déploiement** : le code lit et écrit la colonne sans condition ; 0034 doit être sur Neon avant le déploiement de `main`, et le passage planifié l'applique seul (`appliquerMigrations`, `jobs/passage.ts`) dès son premier créneau après le push : fusionner revient à appliquer (`tasks/todo.md`).
   (4) **Sous-catégorie d'un veto de lecture** (P5) : pour `texte_masque` et `ecriture_non_latine`, et pour `moins_de_3_mots` d'un texte récupéré
   sous un en-tête de la boutique, quand le texte lu a 3 mots au moins, la sous-catégorie vient du classifieur de sous-catégorie
   (`core/sous-categorie-codes.ts`, `motifADetaillerSiLisible`) ; le motif reste dans la décision. Seul le texte visible lu est transmis, jamais

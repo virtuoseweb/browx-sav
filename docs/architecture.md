@@ -358,6 +358,7 @@ réellement fait, puis itérée. Rien n'est envoyé, aucun brouillon, aucun tick
   (`exception` si le sujet est bloqué), code de modèle, actions, motif, règles, étape d'arrêt, lectures A et B, n° de commande retenu, présence du prénom,
   signaux, familles, identité, version du routeur. Jamais un texte de cliente ni un nom (`codesBornes` borne chaque code). Le rang 1 double la première lecture
   (`routes_ombre`) par construction ; l'application ne lit jamais `routes_ombre`.
+  Colonne `texte_inattendu` (migration 0034, nullable) : route, motif et `lu` du texte d'un fil à pièce jointe non demandée (`docs/routage.md` 3 ter) ; contrainte : jamais remplie hors du motif `piece_jointe_inattendue`, et aucune clé hors `route`, `motif`, `lu`.
 - **`avis_simulations`** : « C'est juste » ou « À corriger » (attendu dans une liste fermée : T1 à T12, F1 à F5, `laisser`, `rien`, une note de 280 caractères au plus, refusée si elle contient `@`, `http:`, `https:`, `www.` ou cinq chiffres de suite : même motif en code et en contrainte de base),
   un avis par personne et par cible, modifiable. La cible est EXCLUSIVEMENT une simulation ou une décision réelle (`decision_id` XOR `simulation_id`, contraintes
   en base) : ce choix remplace un champ `genre`. Une contrainte refuse un « À corriger » sans attendu.
