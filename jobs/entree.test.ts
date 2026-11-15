@@ -758,4 +758,14 @@ describe('retirerNomsDePieces et entrée de A et B', () => {
     assert.ok(!/CNI_Dupont/.test(texteClassifieur(f)), texteClassifieur(f));
     assert.ok(!/CNI_Dupont/.test(objetClassifieur(f)), objetClassifieur(f));
   });
+  it('une réponse SANS pièce qui cite le nom d\'une pièce d\'un message précédent ne le transmet pas non plus (texte et objet « Re: »)', () => {
+    const m1 = { ...msg({ id: 'b1', date: '2026-11-09T08:00:00Z', texte: '[image: CNI_Dupont_Recto.jpg]', piecesJointes: true }), nomsPieces: ['CNI_Dupont_Recto.jpg'] };
+    const m2 = msg({ id: 'b2', de: BOITE, date: '2026-11-09T09:00:00Z', texte: 'Bonjour, envoyez-nous votre commande.' });
+    const m3 = msg({ id: 'b3', date: '2026-11-10T09:00:00Z', objet: 'Re: Photo CNI_Dupont_Recto.jpg', piecesJointes: false,
+      texte: 'Le 9 nov. 2026, Cliente a écrit :\n> [image: CNI_Dupont_Recto.jpg]\n\nToujours rien reçu de ma commande 15400 depuis plusieurs jours' });
+    const f = retenu(fil(m1, m2, m3));
+    assert.equal(f.piecesJointes, 0, 'l\'unité classée ne porte pas de pièce');
+    assert.ok(!/CNI_Dupont/.test(texteClassifieur(f)), texteClassifieur(f));
+    assert.ok(!/CNI_Dupont/.test(objetClassifieur(f)), objetClassifieur(f));
+  });
 });

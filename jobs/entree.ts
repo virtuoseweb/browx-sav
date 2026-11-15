@@ -180,6 +180,9 @@ export interface FilAnalyse {
   piecesJointes: number;
   // Noms de fichier des pièces de l'unité, en mémoire seulement : retirés du texte et de l'objet transmis aux modèles (texteClassifieur).
   nomsPieces?: string[];
+  // Un message du fil (pas seulement de l'unité) porte une pièce jointe : le nom des pièces est alors retiré du texte transmis aux modèles, même
+  // d'une réponse sans pièce qui cite l'ancien message (« [image: nom] », objet « Re: Photo nom »). Absent : faux.
+  pieceDansLeFil?: boolean;
   piecesDecrites?: DescriptionPiece[]; // pièces de l'unité, sans leur nom (lecture des pièces par l'IA) ; absent : aucune décrite
   exclusion: Exclusion | null;
   formulaireIllisible: boolean;
@@ -486,6 +489,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
       },
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
       nomsPieces: [...new Set(ms.flatMap((m) => m.nomsPieces ?? []))], // tout le fil : une citation reprend le nom d'une pièce d'un message précédent
+      pieceDansLeFil: ms.some((m) => m.piecesJointes),
       // Pièces de l'unité décrites pour leur lecture par l'IA (core/lecture-pieces.ts), en mémoire seulement : jamais le nom du fichier.
       // Les images intégrées au corps (en ligne) ne sont pas des pièces (R12 d, imagesEnLigneKo non alimenté).
       piecesDecrites: unite.flatMap((m) => (m.pieces ?? []).filter((p) => !p.enLigne).map((p) => ({
@@ -599,13 +603,14 @@ export function retirerNomsDePieces(texte: string, noms: readonly string[] | und
   return t;
 }
 
-// Texte et objet transmis à TOUT modèle (A, B, enquête, sous-catégories). Fil avec pièce jointe : le nom des pièces du fil entier (un message précédent
+// Texte et objet transmis à TOUT modèle (A, B, enquête, sous-catégories). Fil dont un message porte une pièce jointe : le nom des pièces du fil entier (un message précédent
 // cité, un objet « Re: Photo nom.jpg ») est retiré (retirerNomsDePieces). Fil sans pièce jointe : texte et objet tels que le routeur les lit, octet pour
 // octet (une image en ligne n'est pas une pièce, R12 d ; la mesure de l'ombre compare des entrées identiques). Jamais le contenu d'une pièce : une image
 // en ligne `data:` et un fichier joint n'entrent pas dans le texte décodé (connectors/gmail.ts).
-export const texteClassifieur = (f: FilAnalyse): string => (f.piecesJointes > 0 ? retirerNomsDePieces(texteUnite(f), f.nomsPieces) : texteUnite(f));
+const avecPiece = (f: FilAnalyse): boolean => f.piecesJointes > 0 || f.pieceDansLeFil === true;
+export const texteClassifieur = (f: FilAnalyse): string => (avecPiece(f) ? retirerNomsDePieces(texteUnite(f), f.nomsPieces) : texteUnite(f));
 export function objetClassifieur(f: FilAnalyse): string {
-  if (f.piecesJointes === 0) return f.objet;
+  if (!avecPiece(f)) return f.objet;
   const r = retirerNomsDePieces(f.objet, f.nomsPieces, ' ');
   return r === forme(f.objet) ? f.objet : r.replace(/ {2,}/g, ' ').trim();
 }
