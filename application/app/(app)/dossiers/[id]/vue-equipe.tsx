@@ -19,7 +19,7 @@ import type { ElementFil } from '../../../../lib/fil-citations.ts';
 import { etatProposition } from '../../../../lib/proposer-reponse.ts';
 import { valeursDeLaDemande } from '../../../../lib/reponses-equipe.ts';
 import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
-import { Marqueur, SourceIndisponible } from '../../../../lib/affichage.tsx';
+import { Marqueur, SourceIndisponible, Squelette } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
 import { messagesEquipe } from '../../../../lib/conversation.ts';
 import type { MessageDeLaConversation } from '../../../../lib/conversation.ts';
@@ -33,7 +33,9 @@ import { hrefFicheCliente } from '../../../../lib/liaison-demande.ts';
 import { lireActiviteClient, lireNomsParIds } from '../../../../lib/lecture-directe.ts';
 import type { ClientShopify, FilsAffiches, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
 import { TEXTE_PREREMPLI } from '../../../../lib/libelles.ts';
-import { BOUTONS, DEMANDE, DEMANDES, REFUS_MAIN, REFUS_MANUEL, REPONSE_EQUIPE, REPONSE_GMAIL } from '../../../../lib/vocabulaire-equipe.ts';
+import { LivraisonSuivi } from '../../../../components/livraison-suivi.tsx';
+import { numerosLivraisonAffichables } from '../../../../lib/livraison.ts';
+import { BOUTONS, DEMANDE, DEMANDES, LIVRAISON, REFUS_MAIN, REFUS_MANUEL, REPONSE_EQUIPE, REPONSE_GMAIL } from '../../../../lib/vocabulaire-equipe.ts';
 import type { GroupeDemandes } from '../../../../lib/vocabulaire-equipe.ts';
 import { estAdresseBrowX } from '../../../../../jobs/entree.ts';
 import { hacherDemandeur } from '../../../../../store/db.ts';
@@ -384,7 +386,18 @@ function ListeFaits({ entrees, shopify, maintenant }: { entrees: EntreesVerifiee
 async function FaitsLus({ x }: { x: DonneesDemande }) {
   const s = x.shopify === null ? null : await x.shopify;
   const fiches = s?.etat === 'ok' ? s.valeur.fiches.map((f) => ({ numero: f.numero, commande: f.commande, duClient: f.duClient })) : null;
-  return <ListeFaits entrees={{ ...x.verifiees, shopify: fiches }} shopify={s} maintenant={x.maintenant} />;
+  return (
+    <>
+      <ListeFaits entrees={{ ...x.verifiees, shopify: fiches }} shopify={s} maintenant={x.maintenant} />
+      {/* Lot A : le même bloc « Livraison et suivi » que la page commande, une fois par commande de la cliente lue (5 au plus) ; jamais pour la commande d'une autre adresse. Les colis Futurlog sont déjà dans les faits ci-dessus. */}
+      {numerosLivraisonAffichables(x.verifiees.numeros.filter(commandeAffichable), fiches, x.verifiees.retrouvee).map((n) => (
+        <section key={n} className="dm-autres" data-livraison={n} aria-label={`${LIVRAISON.titre}, commande ${n}`}>
+          <h3 className="dm-etiquette">{LIVRAISON.titre} · <span className="code">{n}</span></h3>
+          <Suspense fallback={<Squelette lignes={3} hauteur={24} libelle={LIVRAISON.lectureEnCours} />}><LivraisonSuivi numero={n} role="equipe" avecFuturlog={false} /></Suspense>
+        </section>
+      ))}
+    </>
+  );
 }
 
 // `enquete` (lot D1, enquete-verifiee.tsx) : l'enquête en mots, en tête du panneau ; avec elle, « rien à vérifier » n'est pas dit.

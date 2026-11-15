@@ -1,8 +1,9 @@
 // Commande (docs/application.md §3) : dossiers qui la citent et état Futurlog (commande et colis, tel que le dernier passage l'a vu), depuis
 // la base (tout de suite) ; état Shopify lu en direct, dans sa frontière Suspense. L'URL porte le n° sans « # ».
 //
+// Lot A (2026-11-15) : bloc « Livraison et suivi » (adresse ou point relais, contact, suivi Shopify avec lien vérifié), partagé avec la demande.
 // Lot U5 (docs/ux-equipe.md §3.5) : rôle equipe, même vocabulaire que la fiche. Cliente nommée avec un lien vers sa fiche, expédition en mots,
-// transporteur en clair et aucun lien de suivi, demandes liées par nom et sujet ; ni code postal, ni tags, ni code Shopify, ni empreinte.
+// transporteur en clair, demandes liées par nom et sujet ; ni code postal, ni tags, ni code Shopify, ni empreinte.
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -12,10 +13,11 @@ import { TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx'
 import { EnTete, EtatVide, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
 import { statut } from '../../../../lib/libelles.ts';
-import { lireCommandeShopify } from '../../../../lib/lecture-directe.ts';
+import { lireCommandeShopify, lireLivraisonShopify } from '../../../../lib/lecture-directe.ts';
 import { commande, lecteurSql, numeroDeRecherche } from '../../../../../store/vue-client.ts';
 import type { DossierResume } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../etat-futurlog.tsx';
+import { LivraisonSuivi } from '../../../../components/livraison-suivi.tsx';
 import { EnTeteEquipe, ListeDemandes, hrefClientShopify } from '../../../../components/crm.tsx';
 import type { GroupesDemandes } from '../../../../components/crm.tsx';
 import { groupesDesDemandes } from '../../../../lib/demandes-base.ts';
@@ -26,7 +28,7 @@ import type { Intentions } from '../../../../lib/intentions-dossiers.ts';
 import { nomAffiche } from '../../../../lib/nom-affiche.ts';
 import { nomsDesDossiers } from '../../../../lib/noms-clients.ts';
 import { roleCourant } from '../../../../lib/role.ts';
-import { DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, NAVIGATION, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
+import { DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, LIVRAISON, NAVIGATION, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
 import '../../clients/clientes.css';
 
 export const dynamic = 'force-dynamic';
@@ -104,6 +106,7 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
   const maintenant = new Date();
   if (((await roleCourant()) ?? 'equipe') === 'equipe') {
     const lectureP = lireCommandeShopify(process.env, numero);
+    const livraisonP = lireLivraisonShopify(process.env, numero);
     const [intentions, groupes] = await Promise.all([
       intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(base().db, dossiers.map((d) => d.id), maintenant),
     ]);
@@ -118,6 +121,9 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
             <div className="carte"><Suspense fallback={<Squelette lignes={2} hauteur={32} libelle="Lecture de l'expédition" />}><ExpeditionEquipe numero={numero} lectureP={lectureP} /></Suspense></div>
           </Section>
         </div>
+        <Section titre={LIVRAISON.titre} id="titre-livraison">
+          <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle={LIVRAISON.lectureEnCours} />}><LivraisonSuivi numero={numero} role="equipe" lectureP={livraisonP} avecFuturlog={false} /></Suspense>
+        </Section>
         <Section titre={FICHE_CLIENTE.titreDemandesLiees} id="titre-demandes">
           {dossiers.length === 0 ? <EtatVide variante="ligne">{FICHE_CLIENTE.aucuneDemandeLiee}</EtatVide> : (
             <div className="carte fc-carte">
@@ -139,6 +145,9 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
           <div className="carte"><EtatFuturlog numeros={[numero]} /></div>
         </Section>
       </div>
+      <Section titre={LIVRAISON.titre} id="titre-livraison" action={<span className="secondaire">lu en direct</span>}>
+        <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle={LIVRAISON.lectureEnCours} />}><LivraisonSuivi numero={numero} avecFuturlog={false} /></Suspense>
+      </Section>
       <Section titre="Dossiers qui la citent" id="titre-dossiers">
         {dossiers.length === 0
           ? <EtatVide variante="ligne" action={<Link href="/dossiers">Voir les dossiers</Link>}>Aucun dossier ne cite cette commande.</EtatVide>

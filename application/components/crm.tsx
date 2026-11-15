@@ -18,15 +18,20 @@ import { etatEnMots } from '../lib/demandes.ts';
 import type { GroupeDemandes } from '../lib/vocabulaire-equipe.ts';
 import { OUVERTURE, libelleFlux, minusculeInitiale, statut } from '../lib/libelles.ts';
 import type { CommandeAffichee, NomDeClient } from '../lib/lecture-directe.ts';
-import { ETATS_DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, OUVERTURE_EQUIPE, PHRASES, transporteurEquipe } from '../lib/vocabulaire-equipe.ts';
+import { ETATS_DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, LIVRAISON, OUVERTURE_EQUIPE, PHRASES, transporteurEquipe } from '../lib/vocabulaire-equipe.ts';
+import { baseDeReexpedition } from '../lib/livraison.ts';
 
 // Lien de fiche commande sans « # » (un « # » dans le chemin deviendrait un fragment).
 export const hrefCommande = (numero: string): string => `/commandes/${encodeURIComponent(numero.replace(/^#/, ''))}`;
 // Lien vers la fiche commande seulement pour un n° que la page /commandes/[numero] sait afficher (numeroDeRecherche : 1 à 10 chiffres, « # »
-// facultatif). Une référence non standard (CMDSORTIEBXRU, S-CONSO, 14975BIS) mènerait à une page introuvable : texte simple.
+// facultatif). Une référence non standard (CMDSORTIEBXRU, S-CONSO, 14975BIS sauf ci-dessous) mènerait à une page introuvable : texte simple.
 export const commandeAffichable = (numero: string): boolean => numeroDeRecherche(numero) !== null;
+// Exception : « <chiffres>BIS » est la réexpédition de la commande de base (Futurlog) : le lien mène à cette commande, avec la mention.
 export function LienCommande({ numero, className }: { numero: string; className?: string }) {
-  return commandeAffichable(numero) ? <Link href={hrefCommande(numero)} className={className}>{numero}</Link> : <span className={className}>{numero}</span>;
+  if (commandeAffichable(numero)) return <Link href={hrefCommande(numero)} className={className}>{numero}</Link>;
+  const base = baseDeReexpedition(numero);
+  if (base === null) return <span className={className}>{numero}</span>;
+  return <><Link href={hrefCommande(base)} className={className}>{numero}</Link> <span className="caption secondaire">({LIVRAISON.reexpedition})</span></>;
 }
 // Groupe de clientes illisible (Shopify ne répond pas) : dit la cause, propose de réessayer (`href` : la même adresse) et, pour l'administration,
 // mène à la vue « Avec un dossier SAV ». Jamais la liste des dossiers SAV sous le titre d'un groupe : ces clientes ne sont pas « à risque ».

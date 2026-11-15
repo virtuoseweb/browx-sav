@@ -445,6 +445,121 @@ export async function suiviDeCommande(config: ConfigShopify, jeton: string, nom:
   return noeuds(estObjet(data) ? data.orders : null).map(decoderSuivi).find((s) => s.numero === numero) ?? null;
 }
 
+// ---------- livraison et suivi de la fiche commande (lecture seule, rendu seul) ----------
+
+// Adresse de livraison, adresse de facturation, mode de livraison, point relais et suivi des expéditions d'une commande, lus au moment de
+// l'affichage (portée read_orders, déjà accordée). Rien n'est gardé en base : noms, adresses et téléphones ne vivent que le temps du rendu.
+// Champs de la documentation Admin GraphQL 2026-01 (lue le 2026-11-15) : Order.email, phone, shippingAddress, billingAddress (MailingAddress :
+// name, company, address1, address2, zip, city, country, phone), shippingLines (title, code, source), customAttributes (key, value),
+// fulfillments (status, displayStatus, createdAt, deliveredAt, trackingInfo : company, number, url). Pas encore vérifiés par un appel réel.
+export interface AdresseShopify {
+  destinataire: string | null;
+  societe: string | null;
+  ligne1: string | null;
+  ligne2: string | null;
+  codePostal: string | null;
+  ville: string | null;
+  pays: string | null;
+  telephone: string | null;
+}
+export interface ModeLivraisonShopify { titre: string | null; code: string | null; source: string | null }
+export interface PointRelaisShopify {
+  nom: string | null; // société de l'adresse de livraison quand elle existe
+  adresse: AdresseShopify;
+  indice: 'titre' | 'code' | 'attribut'; // ce qui a fait reconnaître le point relais (jamais la société seule)
+}
+export interface SuiviExpeditionShopify { transporteur: string | null; numero: string | null; url: string | null }
+export interface ExpeditionShopify {
+  statut: string | null; // Fulfillment.status brut
+  etat: string | null; // Fulfillment.displayStatus brut
+  creeeLe: string | null;
+  livreeLe: string | null;
+  suivis: SuiviExpeditionShopify[];
+}
+export interface LivraisonShopify {
+  numero: string;
+  email: string | null;
+  telephone: string | null;
+  adresse: AdresseShopify | null;
+  facturation: AdresseShopify | null; // null quand elle est absente ou identique à l'adresse de livraison
+  modes: ModeLivraisonShopify[];
+  pointRelais: PointRelaisShopify | null;
+  expeditions: ExpeditionShopify[];
+}
+
+const MOT_RELAIS = /relais|relay|pudo|parcel\s?shop|point\s+(?:de\s+)?(?:retrait|livraison)|locker|access\s?point|chrono\s?pick-?up/i;
+const CLE_RELAIS = /relais|relay|pudo|parcel|pickup|point/i;
+
+const adresseDe = (v: unknown): AdresseShopify | null => {
+  if (!estObjet(v)) return null;
+  const a: AdresseShopify = {
+    destinataire: texte(v.name), societe: texte(v.company), ligne1: texte(v.address1), ligne2: texte(v.address2),
+    codePostal: texte(v.zip), ville: texte(v.city), pays: texte(v.country), telephone: texte(v.phone),
+  };
+  return Object.values(a).every((x) => x === null) ? null : a;
+};
+// Seuls les champs postaux et le destinataire comptent : un téléphone différent ne fait pas une autre adresse de facturation.
+const CHAMPS_POSTAUX: readonly (keyof AdresseShopify)[] = ['destinataire', 'societe', 'ligne1', 'ligne2', 'codePostal', 'ville', 'pays'];
+const memeAdresse = (a: AdresseShopify, b: AdresseShopify): boolean => CHAMPS_POSTAUX.every((k) => (a[k] ?? '').toLowerCase() === (b[k] ?? '').toLowerCase());
+
+// Point relais : reconnu au titre ou au code du mode de livraison, ou à un attribut de commande (clé de relais avec une valeur, ou clé de point
+// avec une valeur de relais). La société de l'adresse seule ne décide jamais (un salon peut s'appeler « Relais Beauté »), ni une consigne de livraison.
+// Le nom est la société de l'adresse, jamais un texte deviné. Sans indice : null.
+export function detecterPointRelais(modes: readonly ModeLivraisonShopify[], adresse: AdresseShopify | null, attributs: readonly { cle: string; valeur: string }[]): PointRelaisShopify | null {
+  if (adresse === null) return null;
+  const indice: PointRelaisShopify['indice'] | null = modes.some((m) => m.titre !== null && MOT_RELAIS.test(m.titre)) ? 'titre'
+    : modes.some((m) => m.code !== null && MOT_RELAIS.test(m.code)) ? 'code'
+    : attributs.some((a) => (MOT_RELAIS.test(a.cle) && a.valeur.trim() !== '') || (CLE_RELAIS.test(a.cle) && MOT_RELAIS.test(a.valeur))) ? 'attribut' : null;
+  return indice === null ? null : { nom: adresse.societe, adresse, indice };
+}
+
+export function decoderLivraison(brut: unknown): LivraisonShopify {
+  if (!estObjet(brut)) throw forme();
+  const numero = normaliserNumero(typeof brut.name === 'string' ? brut.name : '');
+  if (numero === null || !Array.isArray(brut.fulfillments)) throw forme();
+  const adresse = adresseDe(brut.shippingAddress);
+  const fact = adresseDe(brut.billingAddress);
+  const modes = noeuds(brut.shippingLines).map((m) => (estObjet(m) ? { titre: texte(m.title), code: texte(m.code), source: texte(m.source) } : { titre: null, code: null, source: null }));
+  const attributs = (Array.isArray(brut.customAttributes) ? brut.customAttributes : []).flatMap((a) => (estObjet(a) && texte(a.key) !== null ? [{ cle: texte(a.key)!, valeur: texte(a.value) ?? '' }] : []));
+  return {
+    numero,
+    email: texte(brut.email)?.toLowerCase() ?? null,
+    telephone: texte(brut.phone) ?? adresse?.telephone ?? null,
+    adresse,
+    facturation: fact === null || (adresse !== null && memeAdresse(adresse, fact)) ? null : fact,
+    modes,
+    pointRelais: detecterPointRelais(modes, adresse, attributs),
+    expeditions: brut.fulfillments.map((f) => {
+      if (!estObjet(f)) throw forme();
+      return {
+        statut: texte(f.status), etat: texte(f.displayStatus), creeeLe: texte(f.createdAt), livreeLe: texte(f.deliveredAt),
+        suivis: (Array.isArray(f.trackingInfo) ? f.trackingInfo : []).map((t) => (estObjet(t) ? { transporteur: texte(t.company), numero: texte(t.number), url: texte(t.url) } : { transporteur: null, numero: null, url: null })),
+      };
+    }),
+  };
+}
+
+const REQUETE_LIVRAISON = `query LivraisonDeCommande($recherche: String!) {
+  orders(first: 3, query: $recherche) {
+    nodes {
+      name email phone
+      shippingAddress { name company address1 address2 zip city country phone }
+      billingAddress { name company address1 address2 zip city country phone }
+      shippingLines(first: 5) { nodes { title code source } }
+      customAttributes { key value }
+      fulfillments(first: 10) { status displayStatus createdAt deliveredAt trackingInfo(first: 5) { company number url } }
+    }
+  }
+}`;
+
+// Même garde et même revérification du nom que commandeParNom ; null quand aucune commande ne porte exactement ce nom.
+export async function livraisonDeCommande(config: ConfigShopify, jeton: string, nom: string): Promise<LivraisonShopify | null> {
+  const numero = normaliserNumero(nom);
+  if (numero === null || !/^#[A-Z0-9-]{1,20}$/.test(numero)) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
+  const data = await graphql(config, jeton, REQUETE_LIVRAISON, { recherche: `name:${numero}` });
+  return noeuds(estObjet(data) ? data.orders : null).map(decoderLivraison).find((l) => l.numero === numero) ?? null;
+}
+
 // ---------- clients (CRM de l'application, lot L7b) : liste, fiche, recherche ----------
 // Lectures « query » seules, portées read_customers et read_orders. Noms de champs de la documentation Admin GraphQL (2026-01, lue le
 // 2026-11-12 : Customer.displayName, defaultEmailAddress, defaultPhoneNumber, numberOfOrders, amountSpent, lastOrder, tags,

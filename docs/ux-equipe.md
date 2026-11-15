@@ -210,8 +210,11 @@ Léa M.          Suivi de colis        aujourd'hui, 8 h   Le service s'en occupe
   - « Pas de mouvement depuis 5 jours » : immobilité calculée par `observations_colis` [existe en base, à afficher] ;
   - « Réclamation envoyée à Futurlog le 12 novembre » : `tickets` [existe] ;
   - « Futurlog vérifié il y a 2 h » : `vu_le` d'`etats_futurlog` [existe].
-  - Jamais « Payée », « Préparée le », « Livrée le » ni lien de suivi : ces données n'existent pas (`connectors/shopify.ts` ne lit aucun
-    paiement, le lien de suivi est volontairement absent, `store/etats-futurlog.ts`).
+  - Jamais « Payée » ni « Préparée le » : `connectors/shopify.ts` ne lit aucun paiement.
+  - Livraison et suivi (Lot A, 2026-11-15), pour la commande de la cliente seulement, jamais pour celle d'une autre adresse : adresse complète
+    ou point relais, facturation si elle diffère, contact, état des expéditions, « livrée le » (`deliveredAt` de Shopify, quand Shopify le donne)
+    et lien « Suivre le colis », cliquable seulement s'il vient de Shopify et passe la liste fermée de domaines de `core/route/lien-suivi.ts`
+    (`components/livraison-vue.tsx`). Les colis Futurlog restent en faits « Remise à … le … ».
 - **En bref** : une phrase tirée par le code du sujet et des faits (« Elle demande où est son colis. ») [existe en libellés]. La synthèse
   rédigée par l'IA arrive avec l'enquête des lots IA 3 et 4 [accord].
 - **Répondre** : champ de texte prérempli de la signature d'équipe (« Belle journée à vous, » puis « L’équipe Brow.X Professionnel »),
@@ -308,7 +311,7 @@ Sonia B.       3 commandes      420 €    dernière le 2 mai
 - Plus tard : « Lui écrire » hors d'une demande [accord : nouveau circuit d'envoi, le circuit actuel passe par un brouillon du fil] et
   notes sur la cliente [accord : `write_customers` exclu, et une note en base contredit `docs/agent-ia.md` §4.2].
 
-**Page commande.** Même vocabulaire. Transporteur en clair, aucun lien de suivi, demandes liées par nom et sujet.
+**Page commande.** Même vocabulaire. Transporteur en clair, bloc « Livraison et suivi » (adresse complète ou point relais, facturation si elle diffère, contact, « livrée le », lien « Suivre le colis » validé par la liste fermée de domaines), demandes liées par nom et sujet.
 
 **Données.** `lireFicheClient`, `lireActiviteClient`, `lireCommandeShopify` (`lib/lecture-directe.ts`), `etatsFuturlogDe`
 (`store/etats-futurlog.ts`), `clientParEmpreintes` (`store/vue-client.ts`). La page par empreinte (`/clients/[empreinte]`) renvoie vers la
@@ -737,7 +740,7 @@ Côté UX, seuls l'emplacement, la forme et ces états sont à construire. Le mo
 
 - **Fichiers possédés** : `clients/(liste)/page.tsx`, `clients/[empreinte]/page.tsx`, `clients/shopify/[id]/page.tsx`,
   `commandes/[numero]/page.tsx`, `commandes/etat-futurlog.tsx`, `components/crm.tsx`, nouveau `lib/transporteurs.ts` (codes vers noms en
-  clair, sans lien).
+  clair, sans lien ; le lien de suivi de Shopify vient ensuite avec le Lot A, 2026-11-15).
 - **Contenu** : §3.4 et §3.5. Pagination du carnet au téléphone.
 - **Preuve** :
   - hauteur du carnet en 390 relevée avant et après ;
