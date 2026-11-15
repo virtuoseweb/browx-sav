@@ -37,6 +37,7 @@ export const LIBELLE_USAGE: Record<string, string> = {
   tri_B: 'Tri B (Sonnet)',
   tri_estime: 'Tri A et B (estimé)',
   sous_categorie: 'Détail de « Autre »',
+  pieces: 'Lecture des pièces jointes',
   enquete: 'Enquête et proposition de réponse',
   agent: 'Agent SAV',
   juge: 'Juge de concordance',

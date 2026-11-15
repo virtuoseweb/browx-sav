@@ -138,10 +138,15 @@ export const GRAPHE: readonly Etape[] = [
     diag: ['piece_jointe'],
     noeuds: [
       { id: 'pieces-texte', condition: 'Pièces attendues, avec un texte à lire', sorties: [x('texte_a_lire_pieces', 'R12 e, R2.2')] },
+      { id: 'pieces-a-lire', condition: 'Pièces attendues, lecture ouverte : lues par l\'IA, puis nouveau routage', sorties: [x('pieces_a_lire', 'R2.2 lecture des pièces demandées')] },
+      { id: 'pieces-consigne', condition: 'Consigne lue dans une pièce', sorties: [x('consigne_ia', 'R2.1, R2.2 consigne lue dans une pièce')], gardeFou: 'veto' },
+      { id: 'pieces-non-lues', condition: 'Pièce non lue (format, taille, nombre, plafond, échec du modèle)', sorties: [x('pieces_non_lues', 'R2.2 pièce non lue')], gardeFou: 'preuve' },
+      { id: 'pieces-non-conformes', condition: 'Pièce attendue absente ou non conforme', sorties: [x('pieces_non_conformes', 'R2.2 pièces lues non conformes')] },
       {
         id: 'pieces-rattachees',
         condition: 'Pièces attendues : rattachées pour validation',
         sorties: [envoi('flux_3', null, 'pieces_rattachees', 'R2.2'), envoi('flux_4', null, 'pieces_rattachees', 'R2.2')],
+        aussi: 'lecture ouverte : pièces lues conformes (sous-raison lues_conformes)',
       },
       { id: 'piece-inattendue', condition: 'Pièce jointe inattendue', sorties: [x('piece_jointe_inattendue', 'R2.2, §4 ligne X')] },
     ],

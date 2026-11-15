@@ -38,6 +38,8 @@ export const LIBELLE_ENQUETE = 'Enquête par dossier (agent IA)';
 export const LIBELLE_PROPOSITION = 'Proposition de réponse (mesure et bouton de l’équipe)';
 // Sous-catégorie de « Autre » (interrupteur `sous_categorie_active`), réglée par l'administration seule.
 export const LIBELLE_SOUS_CATEGORIE = 'Détail des messages « Autre » (agent IA)';
+// Lecture des pièces jointes par l'IA (interrupteur `lecture_pieces_active`, ouverte par défaut) : l'équipe la coupe, l'administration la rouvre.
+export const LIBELLE_LECTURE_PIECES = 'Lecture des pièces jointes par l’IA';
 export const MODELES_AGENT: Record<string, string> = { 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' };
 const nombre = (v: string): string => new Intl.NumberFormat('fr-FR').format(Number(v));
 
@@ -47,7 +49,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'agent_modele') return Object.hasOwn(MODELES_AGENT, v) ? MODELES_AGENT[v]! : v;
   if (cle === 'agent_questions_jour') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
   if (cle === 'agent_jetons_jour') return /^\d+$/.test(v) ? `${nombre(v)} unités de texte` : v;
-  if (cle === 'enquete_active' || cle === 'proposition_active' || cle === 'sous_categorie_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
+  if (cle === 'enquete_active' || cle === 'proposition_active' || cle === 'sous_categorie_active' || cle === 'lecture_pieces_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'interrupteur_arret') return v === 'oui' ? 'arrêt actif' : v === 'non' ? 'service en marche' : v;
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return v === 'oui' ? 'actif' : v === 'non' ? 'coupé' : v;
   if (cle === 'plafond_envois_passage') return /^\d+$/.test(v) ? `${v} envois` : v;

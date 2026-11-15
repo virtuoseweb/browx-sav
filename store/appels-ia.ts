@@ -19,6 +19,10 @@ export const MODELE_TRI_A = 'claude-haiku-5-5';
 export const MODELE_TRI_B = 'claude-sonnet-5-5';
 export const MODELE_ENQUETE_COUTS = 'claude-sonnet-5-5';
 export const MODELE_SOUS_CATEGORIE_COUTS = 'claude-haiku-5-5';
+// Lecture des pièces (core/lecture-pieces.ts, MODELE_PIECES) : une ligne par appel, écrite par le passage au moment de l'appel (écrivain injecté),
+// jamais tirée des comptes `pieces_jetons_*` (aucun double compte) ; seuls les appels dont la ligne n'a pas pu s'écrire le sont, depuis
+// `pieces_cout_en_echec_jetons_*` (écrits à la clôture, ou recomptés par lignesHistoriques si la clôture échoue aussi).
+export const MODELE_PIECES_COUTS = 'claude-sonnet-5-5';
 
 export const CLE_PLAFOND_COUT = 'plafond_cout_mensuel_usd';
 
@@ -75,6 +79,7 @@ export function appelsDesComptes(comptes: Readonly<Record<string, number>>): App
     ...a_('sous_categorie', MODELE_SOUS_CATEGORIE_COUTS, jetonsDes(comptes, 'jetons_sous_categorie')),
     ...a_('enquete', MODELE_ENQUETE_COUTS, jetonsDes(comptes, 'enquete_jetons')),
     ...a_('enquete', MODELE_ENQUETE_COUTS, jetonsDes(comptes, 'proposition_jetons')),
+    ...a_('pieces', MODELE_PIECES_COUTS, jetonsDes(comptes, 'pieces_cout_en_echec_jetons')),
   ];
 }
 

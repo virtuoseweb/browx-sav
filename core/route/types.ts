@@ -1,4 +1,5 @@
 // Types du routeur déterministe (docs/routage.md). Aucun I/O, aucune horloge implicite :
+import type { LecturePieces } from './pieces.ts';
 // l'instant courant est une entrée (`contexte.maintenant`).
 
 export const ROUTES = [
@@ -213,6 +214,11 @@ export interface Entree {
   // Mail.ru, citation sous laquelle la signature est posée) ; ajouté au compte de l'unité lue, il rend le seuil de la base (garde).
   lecture?: { sousEnteteBoutique: number; masquesDansOriginal: number; nonLatineRetiree?: number };
   piecesJointes: number;
+  // Lecture des pièces jointes par l'IA (Réglages, `lecture_pieces_active`, 2026-11-15). Absent ou faux : coupée, routeur d'avant. Vrai : seules les
+  // pièces que le flux a demandées (fil JUSTIFICATIFS_DEMANDES ou ATTESTATION_ATTENDUE) sont lues ; une pièce non demandée reste piece_jointe_inattendue.
+  lecturePieces?: boolean;
+  // Codes de la lecture des pièces (core/lecture-pieces.ts), posés par le passage pour le troisième routage ; absent : pas encore lues.
+  pieces?: LecturePieces;
   imagesEnLigneKo: number[]; // tailles des images en ligne (R12 d : plus de 30 Ko = pièce)
   exclusion: Exclusion | null;
   expediteur: Expediteur;
@@ -239,6 +245,8 @@ export interface Diagnostic {
   // Garde de lecture élargie (2026-11-15, core/route.ts, `motifDeLaBase`) : route et motif que la règle aurait rendus sur le texte récupéré,
   // gardés pour la mesure en ombre (sousRaisons) ; la sortie, elle, reste l'exception de la base. Absent : garde non jouée.
   lectureElargie?: { route: Route; motif: string };
+  // Lecture des pièces demandées : pieces_non_lues, sa raison (format, taille…) ; consigne_ia : `piece` ; pieces_rattachees lues conformes : `lues_conformes`.
+  sousRaisonPieces?: string;
 }
 
 export interface Sortie {

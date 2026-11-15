@@ -225,6 +225,13 @@
       "when": 1795100000000,
       "tag": "0031_simulations_avis",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795200000000,
+      "tag": "0032_appels_ia_pieces",
+      "breakpoints": true
     }
   ]
 }

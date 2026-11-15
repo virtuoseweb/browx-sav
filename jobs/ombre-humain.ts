@@ -8,7 +8,11 @@
 // Aucune influence sur la décision réelle, les envois, l'écran, le disjoncteur ni le curseur. Interrupteur ombre_humain_active absent ou ≠ 'oui' :
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
-import { journaliserCoutsDuPassage } from '../store/appels-ia.ts';
+import { enregistrerAppel, journaliserCoutsDuPassage } from '../store/appels-ia.ts';
+import { lecturePiecesOuverte } from '../store/modeles.ts';
+import { budgetNeuf } from '../core/lecture-pieces.ts';
+import type { AppelPiece } from '../core/lecture-pieces.ts';
+import type { CodesPiece } from '../core/route/pieces.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { hacherId } from '../eval/extract.ts';
 import {
@@ -181,12 +185,16 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
 
 export interface DepsOmbre extends EcrivainOmbre {
   boite: string;
+  // Lecture des pièces par l'IA (Réglages, lecture_pieces_active), lue une fois par exécution ; absente : coupée. Chaque appel écrit sa ligne
+  // appels_ia (usage `pieces`) par cet écrivain injecté, rattachée au passage de l'ombre.
+  lecturePieces?(): Promise<boolean>;
+  ecrireAppelPieces?(a: AppelPiece, passageId: number): Promise<boolean>;
   arretActif(): Promise<boolean>;
   tablePresente(): Promise<boolean>;
   ombreOuverte(): Promise<boolean>;
   cibles(o: { jours: number; limite: number; version: string }): Promise<CibleOmbre[]>;
   rangsSimules(filId: string, version: string): Promise<Set<number>>;
-  version(): Promise<string>;
+  version(piecesOuvertes?: boolean): Promise<string>; // version de l'ombre ; la valeur de l'interrupteur des pièces lue une fois y entre
   noterEssais(decisionIds: number[]): Promise<void>;
   verrouillerOmbre(): Promise<boolean>;
   deverrouillerOmbre(): Promise<boolean>;
@@ -222,7 +230,9 @@ export async function executerOmbre(d: DepsOmbre, o: OptionsOmbre): Promise<Issu
 }
 
 async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (issue: IssueOmbre['issue'], journal: string) => IssueOmbre): Promise<IssueOmbre> {
-  const versionOmbre = await d.version();
+  // Interrupteur des pièces lu une seule fois par exécution : il entre dans la version et règle chaque appel d'executerPassage.
+  const piecesActives = (await d.lecturePieces?.()) === true;
+  const versionOmbre = await d.version(piecesActives);
   const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Verrou le temps d'ouvrir la ligne (demarrerPassage passe en échec les passages `en_cours` : sûr seulement sous le verrou), puis rendu.
@@ -245,9 +255,14 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
   try {
     const maintenant = d.maintenant();
     const base = lectureFuturlogUnique(await d.sources());
+    // Pièces : codes gardés en mémoire le temps de l'exécution (une pièce lue une fois pour tous ses rangs) ; un seul budget pour toute l'exécution
+    // (un seul passage_id) : plafond de pièces, durée et arrêt sur erreur fatale valent par exécution, jamais par simulation.
+    const cachePieces = new Map<string, CodesPiece>();
+    const budgetPieces = budgetNeuf();
+    const ecrirePiece = d.ecrireAppelPieces;
     let reussi = true;
     let restantes = o.maxSimulations;
-    for (const cible of cibles) {
+    simulations: for (const cible of cibles) {
       if (restantes <= 0) break; // budget de simulations épuisé : les fils suivants gardent leurs tentatives ; un fil coupé redevient cible (asimuler)
       // Une seule lecture du fil par cible : tous ses rangs sont tirés de ce fil (Gmail n'est jamais relu par rang).
       let lu: FilGmail | null = null;
@@ -270,10 +285,19 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
         const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal,
+          lecturePieces: {
+            active: piecesActives, cache: cachePieces, budget: budgetPieces, ...(ecrirePiece ? { ecrireAppel: (a: AppelPiece) => ecrirePiece(a, passageId) } : {}),
+          },
         });
         reussi &&= r.reussi;
         // Comptes cumulés, sauf les valeurs d'état de la lecture Futurlog unique (même lecture à chaque appel) : gardées une fois.
         for (const [cle, n] of Object.entries(r.comptes)) comptes[cle] = ETATS_UNIQUES.has(cle) ? Math.max(comptes[cle] ?? 0, n) : (comptes[cle] ?? 0) + n;
+        // Erreur fatale de lecture (clé, droit, modèle) : l'exécution échoue et aucune simulation suivante ne rappelle l'API.
+        if (budgetPieces.arrete) {
+          reussi = false;
+          d.journal('ombre fil_humain : lecture des pièces arrêtée (erreur fatale), simulations suivantes abandonnées');
+          break simulations;
+        }
       }
     }
     bilan = bilanDe(reussi ? 'reussi' : 'echec');
@@ -301,7 +325,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     ombreOuverte: () => lireInterrupteurOmbre(db),
     cibles: (o) => requeteCiblesOmbre(db, o),
     rangsSimules: (filId, version) => rangsSimules(db, filId, version),
-    version: async () => versionDuRouteur(undefined, await empreinteOmbre(db)),
+    version: async (piecesOuvertes) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes)),
     noterEssais: (ids) => noterEssais(db, ids),
     verrouillerOmbre: () => verrouillerOmbre(db),
     deverrouillerOmbre: () => deverrouillerOmbre(db),
@@ -320,6 +344,8 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
       if (neuve) await ecrireIntentionOmbre(db, ligne.decisionId, ligne.intentionA ?? ligne.intentionB ?? null).catch(() => false);
       return neuve;
     },
+    lecturePieces: () => lecturePiecesOuverte(db),
+    ecrireAppelPieces: (a, passageId) => enregistrerAppel(db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }),
     maintenant: () => new Date(),
     journal,
   };

@@ -371,24 +371,39 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
   });
 
   it('empreinteConfiguration lit les versions actives et les modes : aucune version = empreintes des fichiers', async () => {
-    const lectures: unknown[][] = [[], [], []];
-    let i = 0;
-    const lire = () => {
-      const lignes = lectures[i++]!;
-      const fin = Object.assign(Promise.resolve(lignes), { orderBy: async () => lignes, groupBy: async () => lignes });
-      return { from: () => ({ where: () => fin }) };
+    // Quatre lectures : versions actives, rangs, modes, puis l'interrupteur de lecture des pièces (absent : ouverte ; valeur inconnue : coupée).
+    const baseDe = (pieces: unknown[]) => {
+      const lectures: unknown[][] = [[], [], [], pieces];
+      let i = 0;
+      const lire = () => {
+        const lignes = lectures[i++]!;
+        const fin = Object.assign(Promise.resolve(lignes), { orderBy: async () => lignes, groupBy: async () => lignes });
+        return { from: () => ({ where: () => fin }) };
+      };
+      return { select: lire } as unknown as Db;
     };
-    const base = { select: lire } as unknown as Db;
-    const attendu = configurationEnTexte(CODES_MODELE.map((c) => [c, empreinteModele(lireMd(c.startsWith('F') ? FICHIERS_TICKETS[c as 'F1'] : fichierMessage(c as 'T1')))]),
-      ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision'].map((f) => [`mode_${f}`, '']));
-    assert.equal(await empreinteConfiguration(base), attendu);
+    const modelesFichiers = CODES_MODELE.map((c): [string, string] => [c, empreinteModele(lireMd(c.startsWith('F') ? FICHIERS_TICKETS[c as 'F1'] : fichierMessage(c as 'T1')))]);
+    const modesVides = ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision'].map((f): [string, string] => [`mode_${f}`, '']);
+    const attendu = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte']]);
+    assert.equal(await empreinteConfiguration(baseDe([])), attendu);
+    assert.equal(await empreinteConfiguration(baseDe([{ valeur: 'oui' }])), attendu, 'oui = absente');
+    const coupee = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'coupee']]);
+    assert.equal(await empreinteConfiguration(baseDe([{ valeur: 'non' }])), coupee);
+    assert.equal(await empreinteConfiguration(baseDe([{ valeur: 'peut-etre' }])), coupee, 'valeur inconnue = coupée, même empreinte');
+    assert.notEqual(coupee, attendu);
   });
 
   it('le passage calcule la version une seule fois, après les migrations, avec la configuration lue en base', () => {
     const p = readFileSync(new URL('../jobs/passage.ts', import.meta.url), 'utf8');
     const main = p.slice(p.indexOf('async function main('));
     assert.equal((main.match(/versionDuRouteur\(/g) ?? []).length, 1);
-    assert.ok(main.indexOf('const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db));') > main.indexOf('await appliquerMigrations(base.db);'));
+    const lecture = main.indexOf('const piecesOuvertes = await lecturePiecesOuverte(base.db);');
+    const version = main.indexOf('const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes));');
+    assert.ok(version > main.indexOf('await appliquerMigrations(base.db);'));
+    // Lecture des pièces : lue une seule fois, avant la version, et cette même valeur règle le passage.
+    assert.ok(lecture > 0 && lecture < version);
+    assert.equal((main.match(/lecturePiecesOuverte\(/g) ?? []).length, 1);
+    assert.match(main, /lecturePieces: \{ active: piecesOuvertes,/);
   });
 });
 

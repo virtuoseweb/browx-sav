@@ -2,7 +2,8 @@
 import { parse, parseFragment } from 'parse5';
 import type { DefaultTreeAdapterTypes } from 'parse5';
 // Les pièces jointes sont décrites depuis l'arbre MIME (nom, type, taille, partId, attachmentId) sans être téléchargées ; leur contenu ne se lit
-// que par getAttachment (users.messages.attachments.get, GET), appelé par la route de lecture de l'application, jamais par le moteur.
+// que par getAttachment (users.messages.attachments.get, GET), appelé par la route de lecture de l'application et, pour les pièces demandées
+// par le flux, par la lecture des pièces du passage (core/lecture-pieces.ts, en mémoire seulement).
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -244,7 +245,8 @@ export async function getThread(token: string, id: string): Promise<FilGmail> {
 
 // Contenu d'une pièce (users.messages.attachments.get, GET seul : aucune écriture, aucune étiquette). Les identifiants viennent d'une lecture
 // du fil par le serveur, jamais d'un client. `max` : octets décodés au plus ; au-delà (annoncé par Gmail ou constaté), ErreurGmail 413 'trop_grande',
-// sans décoder. Le contenu est une donnée non fiable : jamais journalisé, jamais transmis à l'IA.
+// sans décoder. Le contenu est une donnée non fiable : jamais journalisé ; transmis à l'IA seulement par core/lecture-pieces.ts (pièces demandées par
+// le flux, sortie bornée par un schéma fermé, aucun outil).
 export const ID_GMAIL = /^[A-Za-z0-9_-]{1,100}$/;
 export const ID_PIECE_GMAIL = /^[A-Za-z0-9_-]{1,2000}$/;
 

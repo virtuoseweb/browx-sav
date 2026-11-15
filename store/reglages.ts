@@ -22,6 +22,7 @@ import { lireBlocagesRelance } from './relance-fil.ts';
 import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
 import { CLES_AGENT, sensAgent, valeurAgent } from './agent.ts';
 import { CLE_PLAFOND_COUT } from './appels-ia.ts';
+import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -63,7 +64,13 @@ export const CLE_ENQUETE = 'enquete_active';
 export const CLE_PROPOSITION = 'proposition_active';
 // Sous-catégorie de « Autre » (core/sous-categorie-codes.ts, CLE_INTERRUPTEUR) : même règle, seul `oui` ouvre, réservé à l'administration ; store/reglages.test.ts vérifie l'égalité.
 export const CLE_SOUS_CATEGORIE = 'sous_categorie_active';
-export const CLES_REGLABLES: readonly string[] = [...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE];
+// Lecture des pièces jointes par l'IA (consigne de Brow.X, 2026-11-15 ; core/route/pieces.ts) : ABSENTE = OUVERTE (seul `oui` ou l'absence ouvrent,
+// toute autre valeur coupe). Couper est permis à toute l'équipe (sens d'arrêt) ; rouvrir est réservé à l'administration. Journalisée comme tout réglage.
+export { CLE_LECTURE_PIECES };
+export const CLES_REGLABLES: readonly string[] = [
+  ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
+  CLE_LECTURE_PIECES,
+];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
 // Lot L7a (Simon, 2026-11-12) : le bouton de l'application ne lance que le passage dans le mode en vigueur (`courant` : mode_cron en base, comme le
@@ -90,6 +97,7 @@ const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
 export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE) return brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_LECTURE_PIECES) return lectureOuverte(brute) ? 'oui' : 'non';
   if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
   if (cle === 'envoi_actif') return reglagesDeLignes(FLUX[0]!, brute === null ? [] : lignes(cle, brute)).envoiActif ? 'oui' : 'non';
   if (cle === 'envoi_manuel_actif') return envoiManuelDeValeur(brute) ? 'oui' : 'non';
@@ -120,7 +128,7 @@ export function validerReglage(cle: string, valeur: string): string {
 // Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
   if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart'; // mode_cron compris : le plafond du planifié se baisse à ombre seulement

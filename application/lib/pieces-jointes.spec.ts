@@ -112,7 +112,7 @@ describe('empreintes et lien', () => {
   it('plafond de 25 Mo', () => assert.equal(PIECE_MAX_OCTETS, 25 * 1024 * 1024));
 });
 
-describe('garde de source : les pièces n\'atteignent jamais l\'IA', () => {
+describe('garde de source : les pièces n\'atteignent jamais l\'IA de l\'application (agent, proposition, enquête)', () => {
   it('lib/agent-sav.ts, proposer-reponse et l\'enquête ne lisent ni pieces ni attachment', () => {
     for (const f of ['agent-sav.ts', 'proposer-reponse.ts', 'enquete-lue.ts', 'enquete-equipe.ts']) {
       let src = '';

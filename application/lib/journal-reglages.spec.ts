@@ -70,6 +70,7 @@ describe('lot IA-5 : proposition de réponse au journal', () => {
     assert.equal(phraseJournal({ cle: 'proposition_active', avant: null, apres: 'oui', motif: null }).changement, 'par défaut → ouverte');
     assert.equal(phraseJournal({ cle: 'proposition_active', avant: 'oui', apres: 'non', motif: null }).changement, 'ouverte → coupée');
     assert.equal(phraseJournal({ cle: 'sous_categorie_active', avant: null, apres: 'oui', motif: null }).changement, 'par défaut → ouverte');
+    assert.equal(phraseJournal({ cle: 'lecture_pieces_active', avant: null, apres: 'non', motif: null }).changement, 'par défaut → coupée');
   });
 });
 

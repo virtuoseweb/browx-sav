@@ -387,6 +387,9 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   state_code_inconnu: FUTURLOG_SHOPIFY, etat_incoherent_futurlog_shopify: FUTURLOG_SHOPIFY,
   // Pièces (trois motifs).
   texte_a_lire_pieces: PHOTOS, pieces_rattachees: PHOTOS, reponse_attendue_sans_piece: PHOTOS,
+  // Lecture des pièces demandées par l'IA (R2.2) : non conformes, non lues ou étape interne, toujours à regarder par l'équipe.
+  pieces_non_conformes: 'Pièces lues : ne correspondent pas à la demande', pieces_non_lues: PHOTOS,
+  pieces_a_lire: PHOTOS,
   // Catégorie du formulaire (inconnue, incompatible).
   categorie_inconnue: FORMULAIRE, categorie_incompatible: FORMULAIRE,
   // Envoi incertain (confirmé ou non).

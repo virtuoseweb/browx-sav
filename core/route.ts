@@ -25,6 +25,7 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
+import { contexteDesPieces, issueDesPieces } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient } from './route/texte.ts';
 import { INTENTIONS, MESSAGES_BLOQUES, MODELES, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
@@ -286,6 +287,8 @@ export function sousRaisons(e: Entree, sortie: Sortie): string[] {
   if (sortie.motif === 'piece_jointe_inattendue' || sortie.motif === 'texte_a_lire_pieces') {
     codes.push(e.piecesJointes > 0 ? 'jointe' : 'en_ligne');
   }
+  // Lecture des pièces demandées (2026-11-15) : raison d'une pièce non lue, consigne lue dans une pièce, pièces lues conformes (codes fermés).
+  if (sortie.diagnostic.sousRaisonPieces !== undefined) codes.push(sortie.diagnostic.sousRaisonPieces);
   return codes;
 }
 
@@ -523,6 +526,23 @@ export function router(e: Entree): Sortie {
         autresNumeros.length > 0 ||
         L.familles.annulMod;
       if (texteALire) return exception('texte_a_lire_pieces', 'R12 e, R2.2', { lecture: autresNumeros.length > 0 });
+      // Lecture ouverte (consigne du 2026-11-15) : les pièces jointes que le flux a demandées sont lues (pieces_a_lire, motif interne : le passage
+      // lit puis route de nouveau). La lecture ne fait que retenir la sortie d'avant : non conforme, non lue ou consigne lue = exception.
+      const demande = e.lecturePieces === true && e.piecesJointes > 0 ? contexteDesPieces(e) : null;
+      if (demande !== null) {
+        if (e.pieces === undefined) return exception('pieces_a_lire', 'R2.2 lecture des pièces demandées');
+        const issue = issueDesPieces(e.pieces, demande.intention, demande.carrierCode);
+        if (issue.issue === 'consigne_ia') {
+          diag.sousRaisonPieces = 'piece';
+          return exception('consigne_ia', 'R2.1, R2.2 consigne lue dans une pièce');
+        }
+        if (issue.issue === 'pieces_non_lues') {
+          diag.sousRaisonPieces = issue.sousRaison;
+          return exception('pieces_non_lues', 'R2.2 pièce non lue');
+        }
+        if (issue.issue === 'pieces_non_conformes') return exception('pieces_non_conformes', 'R2.2 pièces lues non conformes');
+        diag.sousRaisonPieces = 'lues_conformes';
+      }
       return fin({
         route: e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4',
         motif: 'pieces_rattachees',
@@ -530,6 +550,7 @@ export function router(e: Entree): Sortie {
         actions: ['rattachement_pieces', 'fiche_validation_humaine'],
       });
     }
+    // Pièce que le flux n'a pas demandée : jamais lue, même lecture ouverte (registre de traitement, accord de sous-traitance).
     return exception('piece_jointe_inattendue', 'R2.2, §4 ligne X');
   }
 

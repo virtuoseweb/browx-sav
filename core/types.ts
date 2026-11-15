@@ -25,7 +25,7 @@ export interface ThreadRecord {
   customerText: string;          // premier message client, anonymisé, historique cité et signature retirés
   followUps: number;             // messages client suivants dans le fil
   teamReplies: string[];         // réponses envoyées par la boîte SAV, anonymisées
-  hasAttachments: boolean;       // pièces jointes jamais lues
+  hasAttachments: boolean;       // présence seule : l'extraction n'ouvre aucune pièce (la lecture par l'IA vit dans core/lecture-pieces.ts)
   messageCount: number;
 }
 

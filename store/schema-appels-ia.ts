@@ -9,8 +9,9 @@ import { passages } from './schema.ts';
 const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
 
 // tri_A / tri_B : classifieurs du passage (Haiku, Sonnet) ; sous_categorie : détail de « Autre » ; enquete : enquête et proposition de réponse
-// (même modèle, même passage) ; agent : questions de l'équipe ; juge : script de concordance ; evaluation : eval/classify-run.ts.
-export const USAGES_IA = ['tri_A', 'tri_B', 'sous_categorie', 'enquete', 'agent', 'juge', 'evaluation', 'autre'] as const;
+// (même modèle, même passage) ; agent : questions de l'équipe ; juge : script de concordance ; evaluation : eval/classify-run.ts ; pieces : lecture
+// des pièces jointes par l'IA (core/lecture-pieces.ts, migration 0032), une ligne par appel.
+export const USAGES_IA = ['tri_A', 'tri_B', 'sous_categorie', 'enquete', 'agent', 'juge', 'evaluation', 'autre', 'pieces'] as const;
 export type UsageIA = (typeof USAGES_IA)[number];
 
 export const appelsIa = pgTable('appels_ia', {

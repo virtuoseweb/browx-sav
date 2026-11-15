@@ -70,6 +70,7 @@
 //                               fils authentifiés s'il y en a ; jobs/passage.ts route chaque fil non authentifié d'un groupe
 //                               comme un fil seul, puis le sort en exception doublon_non_authentifie (urgence R9 gardée)
 // corroboration                 false (prudent) : R13 c non lu
+import type { DescriptionPiece } from '../core/route/pieces.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
@@ -177,6 +178,7 @@ export interface FilAnalyse {
   masqueSansPlace: boolean;
   lecture: LectureTexte;
   piecesJointes: number;
+  piecesDecrites?: DescriptionPiece[]; // pièces de l'unité, sans leur nom (lecture des pièces par l'IA) ; absent : aucune décrite
   exclusion: Exclusion | null;
   formulaireIllisible: boolean;
   formulaireNonConforme: boolean;
@@ -481,6 +483,11 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
         nonLatineRetiree: textes.reduce((n, x) => n + x.nonLatineRetiree, 0),
       },
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
+      // Pièces de l'unité décrites pour leur lecture par l'IA (core/lecture-pieces.ts), en mémoire seulement : jamais le nom du fichier.
+      // Les images intégrées au corps (en ligne) ne sont pas des pièces (R12 d, imagesEnLigneKo non alimenté).
+      piecesDecrites: unite.flatMap((m) => (m.pieces ?? []).filter((p) => !p.enLigne).map((p) => ({
+        messageId: m.id, cle: p.cle, type: p.type, taille: p.taille, attachmentId: p.attachmentId, emailJoint: p.emailJoint,
+      }))),
       exclusion,
       formulaireIllisible: textes.some((x) => x.illisible),
       formulaireNonConforme: textes.some((x) => x.nonConforme),

@@ -260,7 +260,7 @@ describe('rapport de bout en bout (faux dépôt, faux Gmail, fausses expédition
     assert.match(md, /Envoyés non acquittés : 1 \(acquitter : node --env-file=\.env jobs\/nettoyer\.ts --acquitter <id>\)\./);
     assert.doesNotMatch(md, /null\.fr\.md|undefined/);
     assert.match(md, /### F1 · #15400 \(décision 1\)\n\nObjet : 15400 - Où est le colis \?\n\n```text\n[^`]*N° de suivi : SUIVI1\n```/);
-    assert.match(md, /### F3 · #15400 \(décision 1\)\n\nNon rendu : variable_manquante:[a-z_,]+\n\nPièces du dossier à joindre sans les ouvrir : 2/);
+    assert.match(md, /### F3 · #15400 \(décision 1\)\n\nNon rendu : variable_manquante:[a-z_,]+\n\nPièces du dossier à joindre \(jamais copiées hors de la mémoire\) : 2/);
     assert.match(md, /\| 555 \| F1 \| #15401 \| 2026-11-10T10:00:00\.000Z \| 2026-11-10T10:00:00\.000Z \| fermeture_demandee \|/);
     assert.match(md, /Tokens d'entrée 12000, de sortie 600\./);
   });

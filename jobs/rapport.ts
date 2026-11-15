@@ -220,7 +220,7 @@ export function construireRapport(d: DonneesRapport): string {
     lignes.push(`### ${t.codeAction} · ${t.commande} (décision ${t.decisionId})`, '');
     if ('erreur' in t.rendu) lignes.push(`Non rendu : ${t.rendu.erreur}`, '');
     else lignes.push(...(t.rendu.objet === null ? [] : [`Objet : ${t.rendu.objet}`, '']), '```text', t.rendu.corps, '```', '');
-    if (t.pieces > 0) lignes.push(`Pièces du dossier à joindre sans les ouvrir : ${t.pieces}`, '');
+    if (t.pieces > 0) lignes.push(`Pièces du dossier à joindre (jamais copiées hors de la mémoire) : ${t.pieces}`, '');
   }
   lignes.push('## Tickets de test', '', '| Ticket | Type | Commande | Créé le | Réponse envoyée le | Statut |', '| --- | --- | --- | --- | --- | --- |');
   for (const t of d.ticketsTest) {

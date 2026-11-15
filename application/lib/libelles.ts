@@ -99,6 +99,10 @@ const MOTIFS: Record<string, string> = {
   texte_a_lire_pieces: 'Pièces reçues avec un texte à lire',
   pieces_rattachees: 'Pièces rattachées pour validation',
   piece_jointe_inattendue: 'Pièce jointe inattendue',
+  // Lecture des pièces demandées par l'IA (R2.2, 2026-11-15) : jamais une décision prise par l'IA ; conformes, elles restent pieces_rattachees.
+  pieces_a_lire: 'Lecture IA des pièces : étape interne',
+  pieces_non_conformes: 'Lecture IA des pièces : non conformes',
+  pieces_non_lues: 'Lecture IA des pièces : non lues',
   // Réponses dans une conversation
   formule_seule_en_attente: '« Merci » seul, une réponse est attendue',
   formule_avec_marqueur: '« Merci » avec une question',

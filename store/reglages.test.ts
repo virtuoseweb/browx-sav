@@ -9,6 +9,8 @@ import { CLE_INTERRUPTEUR } from '../core/enquete.ts';
 import { CLE_PROPOSITION as CLE_PROPOSITION_CORE } from '../core/proposition.ts';
 import { CLE_INTERRUPTEUR as CLE_SOUS_CATEGORIE_CODES } from '../core/sous-categorie-codes.ts';
 import { enqueteActive } from './enquetes.ts';
+import { lecturePiecesOuverte } from './modeles.ts';
+import { CLE_LECTURE_PIECES as CLE_LECTURE_PIECES_ROUTEUR } from '../core/route/pieces.ts';
 import type { Db } from './db.ts';
 import {
   CLES_REGLABLES, CLE_LEVEE_MANUEL, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
@@ -29,6 +31,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'alertes_destinataires', 'plafond_envois_passage', 'mode_cron',
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
       'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active', 'sous_categorie_active',
+      'lecture_pieces_active',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -117,6 +120,8 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       // Lot IA-5 : proposition en ombre, même règle.
       ['proposition_active', null, 'oui', 'depart'], ['proposition_active', 'oui', 'non', 'arret'],
       ['sous_categorie_active', null, 'oui', 'depart'], ['sous_categorie_active', 'oui', 'non', 'arret'],
+      // Lecture des pièces par l'IA (2026-11-15) : absente = ouverte ; couper = équipe, rouvrir = admin.
+      ['lecture_pieces_active', null, 'non', 'arret'], ['lecture_pieces_active', 'non', 'oui', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -415,6 +420,37 @@ describe('sous_categorie_active réglable par l\'administration seule (ouvrir et
   });
 });
 
+// Lecture des pièces jointes par l'IA (consigne de Brow.X, 2026-11-15) : ABSENTE = OUVERTE ; toute valeur autre que `oui` coupe. Couper : toute l'équipe ;
+// rouvrir : administration seule. Jamais dans la liste « administration dans les deux sens ».
+describe('lecture_pieces_active : absente ouverte, l\'équipe coupe, l\'administration rouvre', () => {
+  it('même clé que le routeur ; absente ou oui = ouverte ; toute autre valeur = coupée, sans lever ; ouvrir = départ, couper = arrêt', () => {
+    assert.equal(CLE_LECTURE_PIECES_ROUTEUR, 'lecture_pieces_active');
+    assert.ok(CLES_REGLABLES.includes(CLE_LECTURE_PIECES_ROUTEUR));
+    assert.equal(valeurEffective('lecture_pieces_active', null), 'oui');
+    assert.equal(valeurEffective('lecture_pieces_active', 'oui'), 'oui');
+    for (const v of ['non', 'Oui', '', 'true', ' oui', 'ouvert']) assert.equal(valeurEffective('lecture_pieces_active', v), 'non', v);
+    assert.equal(validerReglage('lecture_pieces_active', 'non'), 'non');
+    assert.equal(validerReglage('lecture_pieces_active', 'oui'), 'oui');
+    for (const v of ['Oui', '', 'true', ' oui']) assert.throws(() => validerReglage('lecture_pieces_active', v), refus('valeur_invalide'), v);
+    assert.equal(sensDuChangement('lecture_pieces_active', null, 'non'), 'arret');
+    assert.equal(sensDuChangement('lecture_pieces_active', 'non', 'oui'), 'depart');
+  });
+
+  it('équipe : couper écrit le réglage et sa ligne de journal ; rouvrir refusé sans écriture ; admin : rouvre', async () => {
+    const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false, cle: 'lecture_pieces_active' };
+    const coupe = baseFactice(null);
+    assert.deepEqual(await changerReglage(coupe.base, { ...d, role: 'equipe', valeur: 'non' }), { issue: 'change', avant: null, apres: 'non' });
+    assert.ok(coupe.insertions.some((x) => x.includes('"cle":"lecture_pieces_active"') && x.includes('"auteur":"equipe@exemple.test"')), 'journalisé');
+    const rouvre = baseFactice('non');
+    await assert.rejects(changerReglage(rouvre.base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.deepEqual(rouvre.insertions, []);
+    // Valeur inconnue en base (coupée) : la rouvrir reste réservée à l'administration.
+    await assert.rejects(changerReglage(baseFactice('peut-etre').base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.equal((await changerReglage(baseFactice('non').base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
+    assert.deepEqual(await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' }), { issue: 'inchange' }, 'absente = déjà ouverte');
+  });
+});
+
 const BRUTE_U7 = process.env.SAV_TEST_DATABASE_URL;
 const URL_U7 = BRUTE_U7 && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE_U7) ? BRUTE_U7 : undefined;
 describe('lot U7 : enquete_active relu par la lecture du passage (base réelle)', { skip: URL_U7 ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
@@ -443,5 +479,32 @@ describe('lot U7 : enquete_active relu par la lecture du passage (base réelle)'
     assert.equal(await enqueteActive(b.db), false);
     const journal = await b.sql`select auteur, avant, apres from journal_reglages where cle = 'enquete_active' order by id`;
     assert.deepEqual(journal.map((l) => [l.auteur, l.avant, l.apres]), [['admin@exemple.test', null, 'oui'], ['admin@exemple.test', 'oui', 'non']]);
+  });
+});
+
+const BRUTE_PIECES = process.env.SAV_TEST_DATABASE_URL;
+const URL_PIECES = BRUTE_PIECES && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE_PIECES) ? BRUTE_PIECES : undefined;
+describe('lecture_pieces_active relu par la lecture du passage (base réelle)', { skip: URL_PIECES ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let b: Base;
+  const nettoyer = async () => {
+    await b.sql`delete from parametres where cle = 'lecture_pieces_active'`;
+    await b.sql`delete from journal_reglages where cle = 'lecture_pieces_active'`;
+  };
+  before(async () => { b = ouvrir(URL_PIECES!); await nettoyer(); });
+  after(async () => { if (b === undefined) return; await nettoyer(); await b.sql.end(); });
+  const d = { confirme: true, verifie: false, cle: 'lecture_pieces_active' };
+
+  it('absente : ouverte ; l\'équipe coupe (journal) ; l\'équipe ne rouvre pas ; l\'admin rouvre ; valeur inconnue : coupée', async () => {
+    assert.equal(await lecturePiecesOuverte(b.db), true);
+    await changerReglage(b.db, { ...d, auteur: 'equipe@exemple.test', role: 'equipe', valeur: 'non' });
+    assert.equal(await lecturePiecesOuverte(b.db), false);
+    await assert.rejects(changerReglage(b.db, { ...d, auteur: 'equipe@exemple.test', role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.equal(await lecturePiecesOuverte(b.db), false);
+    await changerReglage(b.db, { ...d, auteur: 'admin@exemple.test', role: 'admin', valeur: 'oui' });
+    assert.equal(await lecturePiecesOuverte(b.db), true);
+    const journal = await b.sql`select auteur, avant, apres from journal_reglages where cle = 'lecture_pieces_active' order by id`;
+    assert.deepEqual(journal.map((l) => [l.auteur, l.avant, l.apres]), [['equipe@exemple.test', null, 'non'], ['admin@exemple.test', 'non', 'oui']]);
+    await b.sql`update parametres set valeur = 'peut-etre' where cle = 'lecture_pieces_active'`;
+    assert.equal(await lecturePiecesOuverte(b.db), false);
   });
 });

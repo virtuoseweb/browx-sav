@@ -15,6 +15,7 @@ import {
   CODES_MODELE, DOSSIER_MODELES, ErreurModele, empreinteModele, estCodeModele, fichierDuModele, lireMd, validerModele,
 } from '../core/modeles.ts';
 import type { CodeModele } from '../core/modeles.ts';
+import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 import { FLUX } from './db.ts';
 import type { Db } from './db.ts';
 import { journalReglages, modelesVersions, parametres } from './schema.ts';
@@ -102,13 +103,23 @@ export async function modelesEffectifs(db: Pick<Db, 'select'>, dossier: URL = DO
 
 // Empreinte de la configuration qui change un envoi sans changer le code : modèles effectifs (base ou fichier) et réglages de mode des flux
 // (valeur brute, absente = vide). Ajoutée à la version du routeur (jobs/passage.ts, versionDuRouteur).
-export async function empreinteConfiguration(db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES): Promise<string> {
+// Lecture des pièces par l'IA (2026-11-15) : sa valeur EFFECTIVE (ouverte ou coupée) y entre aussi, une valeur inconnue valant coupée. `piecesOuvertes` :
+// la valeur déjà lue par l'appelant (une seule lecture par passage : l'empreinte et la décision voient la même) ; absente, lue ici.
+export async function empreinteConfiguration(db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES, piecesOuvertes?: boolean): Promise<string> {
   const modeles = await modelesEffectifs(db, dossier);
   const cles = FLUX.map((f) => `mode_${f}`);
   const modes = new Map((await db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, cles)))
     .map((l) => [l.cle, l.valeur]));
-  return configurationEnTexte(modeles.map((m) => [m.code, m.empreinte]), cles.map((c) => [c, modes.get(c) ?? '']));
+  return configurationEnTexte(modeles.map((m) => [m.code, m.empreinte]), [...cles.map((c): [string, string] => [c, modes.get(c) ?? '']), reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db))]);
 }
+
+// Interrupteur « Lecture des pièces jointes par l'IA » : clé absente ou `oui` : ouverte ; `non` ou toute autre valeur : coupée (jamais une erreur).
+// Lu une fois par passage (jobs/passage.ts, main) et par exécution de l'ombre.
+export async function lecturePiecesOuverte(db: Pick<Db, 'select'>): Promise<boolean> {
+  const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_LECTURE_PIECES));
+  return lectureOuverte(l?.valeur ?? null);
+}
+export const reglageLecturePieces = (ouverte: boolean): [string, string] => [CLE_LECTURE_PIECES, ouverte ? 'ouverte' : 'coupee'];
 
 export function configurationEnTexte(modeles: [string, string][], modes: [string, string][]): string {
   const h = createHash('sha256');

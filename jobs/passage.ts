@@ -42,7 +42,7 @@ import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, router, sousRaisons } from 
 import { memeJourParis, partiesParis } from '../core/route/calendrier.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import type { AutreCommande, CommandeLue, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
-import { ErreurGmail, accessToken, getThread, listThreads } from '../connectors/gmail.ts';
+import { ErreurGmail, accessToken, getAttachment, getThread, listThreads } from '../connectors/gmail.ts';
 import type { FilGmail, FilListe } from '../connectors/gmail.ts';
 import { ErreurAuthFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
@@ -50,6 +50,10 @@ import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, clientParNomExact, cli
 import type { CommandeShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
+import { budgetNeuf, lirePiecesDuFil } from '../core/lecture-pieces.ts';
+import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
+import { contexteDesPieces } from '../core/route/pieces.ts';
+import type { CodesPiece } from '../core/route/pieces.ts';
 import type { CandidatSousCategorie } from '../core/sous-categorie.ts';
 import { estIntentionADetailler, motifADetaillerSiLisible } from '../core/sous-categorie-codes.ts';
 import type { ClientEnquete, MessageClient, OptionsEnquete, OutilsEnquete } from '../core/enquete.ts';
@@ -58,7 +62,7 @@ import { executerPropositions } from '../core/proposition.ts';
 import type { OptionsProposition } from '../core/proposition.ts';
 import { depotEnqueteReel, rattacherMailFuturlog } from '../store/enquetes.ts';
 import { depotSousCategoriesReel } from '../store/sous-categories.ts';
-import { journaliserCoutsDuPassage } from '../store/appels-ia.ts';
+import { enregistrerAppel, journaliserCoutsDuPassage } from '../store/appels-ia.ts';
 import { ajouterComptesAuPassage, depotPropositionReel } from '../store/propositions.ts';
 import type { IssueRattachement } from '../store/enquetes.ts';
 import { createClient } from '../eval/classify-run.ts';
@@ -76,7 +80,7 @@ import type { IdentiteClient, SourcesIdentite } from './identite.ts';
 import { garderEtatsFuturlog, lignesEtatsFuturlog } from '../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../store/etats-futurlog.ts';
 import { appliquerMigrations } from '../store/migrer.ts';
-import { empreinteConfiguration } from '../store/modeles.ts';
+import { empreinteConfiguration, lecturePiecesOuverte } from '../store/modeles.ts';
 import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsColis } from '../store/schema.ts';
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
@@ -242,7 +246,7 @@ export function creneauDejaPasse(debuts: Date[], maintenant: Date): boolean {
 export const FICHIERS_DECISIFS = [
   'core/route.ts', 'core/classifieurs.ts', 'core/classify.ts', 'core/anonymize.ts', 'eval/extract.ts', 'connectors/gmail.ts',
   'connectors/gmail-brouillons.ts', 'connectors/shopify.ts', 'connectors/futurlog.ts', 'store/db.ts', 'jobs/entree.ts',
-  'jobs/passage.ts',
+  'jobs/passage.ts', 'core/lecture-pieces.ts',
 ];
 export const REJEU_MAX_JOURS = 30;
 
@@ -290,6 +294,10 @@ export interface Sources extends SourcesIdentite {
   // Lot IA-2 : statut d'expédition et suivis d'une commande pour l'enquête (connectors/shopify.ts, suiviDeCommande). Optionnel : absent, le
   // fait Shopify de l'enquête vaut « indisponible ». Une seule requête, sans réessai, coupée par `signal` (délai de l'enquête).
   suiviDeCommande?(numero: string, signal: AbortSignal): Promise<SuiviShopify | null>;
+  // Lecture des pièces par l'IA (core/lecture-pieces.ts) : contenu d'une pièce (Gmail, GET seul, borné à `max` octets) et client Claude. Optionnels :
+  // absents, une pièce à lire devient pieces_non_lues (raison `arret`), jamais une décision sans lecture.
+  lirePiece?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>;
+  clientPieces?: ClientPieces;
 }
 
 export interface Stockage {
@@ -398,6 +406,12 @@ export interface ParametresPassage {
   // main APRÈS les envois dus (BilanExecution.sousCategories), jamais en rejeu ni en mode `fil` ou `campagne` ; ses comptes rejoignent ceux du
   // passage et son échec ne le fait jamais échouer.
   sousCategories?: (candidats: CandidatSousCategorie[]) => Promise<Record<string, number>>;
+  // Lecture des pièces jointes par l'IA (Réglages, `lecture_pieces_active`, lu une fois par passage par main) : absente, coupée (routeur d'avant).
+  // Ouverte : une pièce que le flux demande est lue SOUS le verrou, dans la boucle de décision (la lecture change la décision : écart assumé à
+  // proposerApresVerrou), puis le fil est routé de nouveau. `ecrireAppel` : une ligne appels_ia par appel (usage `pieces`), jamais levé.
+  // `cache` et `budget` : ombre, partagés par toutes les simulations d'une exécution (codes par pièce ; plafonds et arrêt sur erreur fatale par
+  // exécution, jamais par simulation). Absent : un budget neuf par passage.
+  lecturePieces?: { active: boolean; ecrireAppel?: (a: AppelPiece) => Promise<boolean>; cache?: Map<string, CodesPiece>; budget?: BudgetPieces };
 }
 export type OutilsDuPassage = Omit<OutilsEnquete, 'client'> & { noms: (filId: string) => string[] };
 
@@ -608,6 +622,14 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }
 
   let arrete = false; // après un arrêt, les autres fils en cours ne lancent plus aucune lecture
+  // Lecture des pièces par l'IA : posée sur chaque entrée quand l'interrupteur est ouvert (lu une fois par passage), absente sinon.
+  const lectureOuverte = p.lecturePieces?.active === true;
+  const avecLecture = (e: Entree): Entree => (lectureOuverte ? { ...e, lecturePieces: true } : e);
+  const budgetPieces = p.lecturePieces?.budget ?? budgetNeuf();
+  const lecturePiecesDeps: DepsLecturePassage = {
+    budget: budgetPieces, compter, ...(sources.lirePiece ? { lireOctets: sources.lirePiece } : {}), ...(sources.clientPieces ? { client: sources.clientPieces } : {}),
+    ...(p.lecturePieces?.ecrireAppel ? { ecrireAppel: p.lecturePieces.ecrireAppel } : {}), ...(p.lecturePieces?.cache ? { cache: p.lecturePieces.cache } : {}),
+  };
   const auteurs = new Map<string, ReturnType<typeof auteurDuDernierMessage>>(); // lot E1 : par fil lu
   const candidatsSousCategories: CandidatSousCategorie[] = []; // décisions du passage à détailler, remplies par decider
   const identites = new Map<string, IdentiteClient>(); // identité de la cliente, par fil (absent : rien de sûr)
@@ -693,7 +715,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, numerosConnusBase: connus,
       };
       // Premier routage sans classifieur : exclusion, fil humain, texte trop court… décident avant A et B, sans coût.
-      const entreeSans = construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant });
+      const entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
       const sans = router(entreeSans);
       if (sans.diagnostic.sansClassifieur) return { type: 'decide', f, sortie: sans, entree: entreeSans };
       const texte = texteUnite(f);
@@ -862,7 +884,13 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       continue;
     }
     if (x.type === 'decide') {
-      await decider(x.f.filId, x.f, x.sortie, x.entree, null, null, null);
+      // Fil en attente des pièces demandées : la branche est atteinte sans classifieur, la lecture s'y fait donc aussi (R2.2).
+      const lu = x.entree === null ? { entree: null, sortie: x.sortie } : await routerAvecPieces(x.entree, x.sortie, x.f.piecesDecrites ?? [], lecturePiecesDeps);
+      if (lu === null) {
+        issues.set(x.f.filId, 'pieces_reportees');
+        continue;
+      }
+      await decider(x.f.filId, x.f, lu.sortie, lu.entree, null, null, null);
       continue;
     }
     // R11 e, R13 b : un fil non authentifié ne gagne jamais l'élection face à un fil authentifié (calculerDoublons) ; dans un
@@ -877,17 +905,27 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       const commandes = Object.fromEntries(Object.entries(x.lectures.commandes).map(([n, c]) =>
         [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]));
       const duDemandeur = x.f.demandeur === '' ? [] : autres.filter((o) => o.f.demandeur === x.f.demandeur).flatMap((o) => o.numeros);
-      entree = construireEntree({
+      entree = avecLecture(construireEntree({
         fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres,
         doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
         numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
-      });
+      }));
       sortie = router(entree);
     } catch (e) {
       journal(`fil ${hacherId(x.f.filId)} : routage en échec (${cleErreurLecture(e)})`);
       await echouer(x.f.filId, x.f);
       continue;
     }
+    // Lecture des pièces (R2.2, 2026-11-15) : pieces_a_lire n'est jamais une décision. Les pièces du fil sont lues (plafonds, coûts), puis le fil
+    // est routé une troisième fois avec les codes ; une panne passagère reporte le fil (aucune décision, le curseur n'avance pas).
+    if (!nonAuthentifie) {
+      const lu = await routerAvecPieces(entree, sortie, x.f.piecesDecrites ?? [], lecturePiecesDeps);
+      if (lu === null) {
+        issues.set(x.f.filId, 'pieces_reportees');
+        continue;
+      }
+      ({ entree, sortie } = lu);
+    } else if (sortie.motif === 'pieces_a_lire') sortie = exceptionHorsRouteur('pieces_non_lues', 'R2.2 pièce non lue');
     if (nonAuthentifie) {
       compter('doublon_non_authentifie');
       const exception = { ...exceptionHorsRouteur('doublon_non_authentifie', 'R11 e'), urgente: sortie.urgente };
@@ -941,7 +979,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   }
 
   // lecture_impossible n'empêche pas la réussite : le fil est décidé (exception), le curseur peut avancer.
-  const reussi = !comptes.erreur_lecture && !comptes.classification_reportee;
+  const reussi = !comptes.erreur_lecture && !comptes.classification_reportee && !comptes.pieces_reportees;
   // Plafond atteint : le curseur s'arrête au dernier message lu ; sinon il prend l'instant du passage, d'avant la liste.
   const normal = plafondAtteint && dernierLu > 0 ? dernierLu : maintenant.getTime();
   const curseur = new Date(Math.min(normal, plusAncienManuel - 1)).toISOString();
@@ -952,6 +990,41 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     bilan.sousCategories = () => classer(candidatsSousCategories);
   }
   return bilan;
+}
+
+// Lecture des pièces demandées (R2.2, 2026-11-15) : pieces_a_lire n'est jamais une décision. Les pièces du fil sont lues (plafonds du budget, une
+// ligne appels_ia par appel), puis le fil est routé de nouveau avec les codes. Intention et transporteur : ceux du flux qui a demandé les pièces
+// (état du fil, commande du dossier), jamais des classifieurs. null : panne passagère, le fil est reporté (aucune décision). Sources absentes :
+// pieces_non_lues (arret). Hors pieces_a_lire, la sortie passe inchangée.
+export interface DepsLecturePassage {
+  budget: BudgetPieces;
+  compter(cle: string, n?: number): void;
+  lireOctets?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>;
+  client?: ClientPieces;
+  ecrireAppel?(a: AppelPiece): Promise<boolean>;
+  cache?: Map<string, CodesPiece>;
+}
+export async function routerAvecPieces(
+  entree: Entree, sortie: Sortie, pieces: readonly DescriptionPiece[], d: DepsLecturePassage,
+): Promise<{ entree: Entree; sortie: Sortie } | null> {
+  if (sortie.motif !== 'pieces_a_lire') return { entree, sortie };
+  const ctx = contexteDesPieces(entree);
+  let lecture: Entree['pieces'];
+  if (ctx === null || !d.lireOctets || !d.client) {
+    d.compter('pieces_non_lues_arret');
+    lecture = { lues: [], nonLue: 'arret' };
+  } else {
+    const ecrire = d.ecrireAppel;
+    const r = await lirePiecesDuFil(pieces, ctx, d.budget, {
+      lireOctets: d.lireOctets, client: d.client, compter: d.compter, ...(d.cache ? { cache: d.cache } : {}),
+      ecrireAppel: async (a) => (ecrire ? ecrire(a) : false),
+    });
+    if (r.type === 'reporte') return null;
+    lecture = r.lecture;
+  }
+  const relue = { ...entree, pieces: lecture };
+  const s = router(relue);
+  return { entree: relue, sortie: s.motif === 'pieces_a_lire' ? exceptionHorsRouteur('pieces_non_lues', 'R2.2 pièce non lue') : s };
 }
 
 // Lot IA-2 puis IA-5 : enquête des dossiers en exception (`enquetes`, lancée sous le verrou par enqueterApresEnvois), puis proposition de réponse
@@ -1261,6 +1334,8 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     classifierA: (e) => classifieurA(claude, e),
     classifierB: (e) => classifieurB(claude, e),
     suiviDeCommande: (numero, signal) => suiviDeCommande(shopify, jeton, numero, { essais: 1, signal }),
+    lirePiece: (messageId, attachmentId, max) => getAttachment(gmail, messageId, attachmentId, max),
+    clientPieces: claude,
   };
 }
 
@@ -1388,7 +1463,9 @@ async function main(argv: string[]): Promise<number> {
       const mode = await modeDuPassage(choix, () => lireModeCron(base.db));
       const modesFlux = await lireModesFlux(base.db);
       // Une seule version pour tout le passage, modèles et modes compris, lue après les migrations (table modeles_versions, 0013).
-      const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db));
+      // Lecture des pièces par l'IA : lue une seule fois par passage, cette valeur entre dans l'empreinte et règle le passage.
+      const piecesOuvertes = await lecturePiecesOuverte(base.db);
+      const versionRouteur = versionDuRouteur(undefined, await empreinteConfiguration(base.db, undefined, piecesOuvertes));
       const plan = planDuPassage(choix, mode, rejeu);
       const passageId = await demarrerPassage(base.db, mode, planifie, plan.marqueur);
       // Rejeu : marqué dès l'ouverture, pour qu'un passage arrêté en cours (décisions -rejeu déjà en base) le porte aussi.
@@ -1436,6 +1513,7 @@ async function main(argv: string[]): Promise<number> {
         const bilan = await executerPassage(sources, stockageReel(base.db), {
           boite: config.SAV_MAILBOX, maintenant, curseur, passageId, passage, versionRouteur, mode, modesFlux, apresDecision, rejeu, filsManuels, fil: filCible,
           sousCategories: rejeu === null ? (c) => executerSousCategories(depotSousCategoriesReel(base.db), claudeEnquete, c) : undefined,
+          lecturePieces: { active: piecesOuvertes, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
           fils: ciblesCampagne, enquetes,
         });
         // Campagne : l'issue de chaque cible lue, écrite avant la clôture (la campagne se clôt quand plus aucune cible n'attend).

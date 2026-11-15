@@ -10,7 +10,8 @@ import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import type { Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
-import { REGLE_DOUBLON_PLANIFIE } from '../core/route.ts';
+import { REGLE_DOUBLON_PLANIFIE, router } from '../core/route.ts';
+import { budgetNeuf } from '../core/lecture-pieces.ts';
 import {
   ENVOIS_LUS, ENVOIS_RECENTS, FLUX, FLUX_DU_CODE, fluxDeDecision, fluxDeRoute, fusionnerObservation, hacherDemandeur, lireModeCron, modeDeValeur, modeEffectif, modesFluxDeLignes,
   resumerEnvoisDuFil, resumerTicketsF1,
@@ -1464,6 +1465,8 @@ describe('mode ombre par construction', () => {
     'clientsDesCommandes', 'clientParNomExact',
     // jobs/brouillons.ts : filtre de nos brouillons de test à la lecture, et extension du mode brouillon (manuel, sans envoi).
     'sansNosBrouillons', 'brouillonsReels',
+    // Lecture des pièces par l'IA (R2.2) : lecture d'une pièce jointe Gmail, en mémoire seulement.
+    'getAttachment',
   ]);
   const IMPORT_CONNECTEUR = /import (?:type )?\{([^}]*)\} from '(?:\.\.\/connectors\/[a-z-]+|\.\/brouillons)\.ts'/g;
   for (const fichier of ['passage.ts', 'entree.ts']) {
@@ -2185,5 +2188,257 @@ describe('sous-catégorie de « Autre » dans le passage', () => {
     assert.equal(main.match(/classerApresEnvois\(/g)?.length, 1);
     const corps = source.slice(source.indexOf('export async function executerPassage('), source.indexOf('// Lot IA-2 puis IA-5 : enquête des dossiers en exception'));
     assert.ok(!/p\.sousCategories\(|await classer\(/.test(corps), 'executerPassage prépare, ne lance pas');
+  });
+});
+
+// Lecture des pièces jointes par l'IA (R2.2, consigne du 2026-11-15) par le vrai executerPassage : doublures de Gmail et de Claude seulement.
+describe('lecture des pièces dans le passage', () => {
+  const CANARI = 'CNI_Canari.jpg';
+  const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x11, 0x22, 0x33]);
+  const erreur: SortieClassifieur = { ...suivi, intention: 'erreur_preparation', passages: ['reçu un mauvais produit'], articlesCites: [] };
+  const conforme = {
+    type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'oui',
+    code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
+    nom_concordant: 'sans_objet',
+  };
+  const filAvecPiece = (): FilGmail => ({ id: 'piece', messages: [{
+    ...msg({ id: 'mp1', texte: 'Bonjour, j\'ai reçu un mauvais produit dans ma commande 15400 (75001 Paris), voici la photo du produit reçu.' }),
+    piecesJointes: true,
+    pieces: [{ cle: '1', nom: CANARI, type: 'image/jpeg', taille: JPEG.length, attachmentId: 'ANGjdJ_canari', enLigne: false, emailJoint: false }],
+  }] });
+  const clientFaux = (repondre: (n: number) => unknown) => {
+    const appels: unknown[] = [];
+    return {
+      appels,
+      client: { messages: {
+        async create(params: unknown) {
+          appels.push(params);
+          const r = repondre(appels.length);
+          if (r instanceof Error) throw r;
+          return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(r) }], usage: { input_tokens: 1500, output_tokens: 80, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } };
+        },
+        async countTokens() { return { input_tokens: 10 }; },
+      } },
+    };
+  };
+  const monter = (repondre: (n: number) => unknown, active = true) => {
+    const f = faux({ piece: filAvecPiece() }, { classifier: () => ok(erreur) });
+    const c = clientFaux(repondre);
+    const lus: string[] = [];
+    f.sources.lirePiece = async (m, a) => { lus.push(`${m}/${a}`); return JPEG; };
+    f.sources.clientPieces = c.client;
+    const lignes: { modele: string }[] = [];
+    const params = parametres(f, { lecturePieces: { active, ecrireAppel: async (a) => { lignes.push(a); return true; } } });
+    return { f, c, lus, lignes, params };
+  };
+
+  it('ouverte, premier message : pièce non demandée par le flux, jamais lue (ni Gmail, ni Claude, ni ligne) ; sortie de la lecture coupée', async () => {
+    for (const classe of [erreur, { ...erreur, intention: 'livre_non_recu' as const }, { ...erreur, intention: 'produit_defectueux' as const }, suivi]) {
+      const motifs: string[][] = [];
+      for (const active of [true, false]) {
+        const m = monter(() => conforme, active);
+        m.f.sources.classifierA = async () => ok(classe);
+        m.f.sources.classifierB = async () => ok(classe);
+        const bilan = await executerPassage(m.f.sources, m.f.stockage, m.params);
+        assert.equal(m.lus.length + m.c.appels.length + m.lignes.length, 0, `${classe.intention} ${active}`);
+        assert.equal(bilan.comptes.pieces_appels, undefined);
+        motifs.push(m.f.enregistres.map((e) => e.d.sortie.motif));
+      }
+      assert.deepEqual(motifs[0], motifs[1]);
+      assert.deepEqual(motifs[0], ['piece_jointe_inattendue']);
+    }
+  });
+});
+
+// routerAvecPieces : la lecture d'un fil en attente des pièces demandées, telle que executerPassage l'appelle sur ses deux chemins (`decide`, sans
+// classifieur, et après A et B). Test unitaire : le passage réel n'alimente pas encore ces états (jobs/entree.ts, etatApresEnvoi).
+describe('routerAvecPieces (fil en attente des pièces demandées)', () => {
+  const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x11, 0x22, 0x33]);
+  const conforme = {
+    type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'oui',
+    code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
+    nom_concordant: 'sans_objet',
+  };
+  const attestation = { ...conforme, type_piece: 'attestation', produit_visible: false, etiquette_lisible: 'sans_objet', attestation_formulaire: 'non_reception_dpd', attestation_remplie: 'oui', attestation_signee: 'oui' };
+  const entreeAttente = (etat: 'JUSTIFICATIFS_DEMANDES' | 'ATTESTATION_ATTENDUE'): Entree => ({
+    contexte: { maintenant: '2026-11-10T11:00:00+01:00', mode: 'a', passage: '11h', fermetureDeclaree: false, rangDansPassage: null, plafondParPassage: null, ticketF1: null, rebondNotreEnvoi: false, ticketF1Ouvert: false },
+    canal: 'email', categorie: null, objet: '', messages: [{ texte: 'Voici les pièces demandées.', recuLe: '2026-11-10T09:00:00+01:00' }], texteMasque: '',
+    piecesJointes: 2, imagesEnLigneKo: [], exclusion: null, expediteur: { adresseBrowX: false, authentifie: true, replyToDifferent: false, nomAffichage: null },
+    fil: {
+      etat, messagesSortants: 1, modeleDejaEnvoye: null, messageOrigine: null, precisionVariante: null, numeroDossier: '#15400', dossier: etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4',
+      validationHumaine: false, messageHumainPosterieurAValidation: false, dossierDejaTicket: false, t6Envoye: false, reponduParBrouillon: false, envoiAmbigu: null,
+    },
+    A: null, B: null,
+    commandes: { '#15400': {
+      numero: '#15400', etat: 90, etatsColis: [90], carrierCode: 'DPD_FR', colise: false, ageColisageMinJO: null, ageColisageMaxJO: null, immobileJO: 1, changementEtatDate: true,
+      colisSuivi: [], preuveTransporteur: null, creeeIlYaJours: 6, expedieeIlYaJours: 4, livreeIlYaJours: 2, etatRelu: true, ecartParcelOrderLines: false, fulfillment: 'FULFILLED',
+      retourExistant: false, remboursement: false, annulee: false, articleRembourse: false, commandeIncomplete: false, articleRecuEgalLigneCommandee: false, lignes: null,
+      casEnregistre: false, emailIdentique: true, codePostal: null, raisonSociale: null, prenom: 'Alice',
+    } },
+    autresCommandes: [], numerosConnusBase: [], historiqueEnvois: [], doublons: { autresFils: 0, elu: true }, corroboration: false, lecturePieces: true,
+  });
+  const pieces = [1, 2].map((i) => ({ messageId: `m${i}`, cle: `${i}`, type: 'image/jpeg', taille: JPEG.length, attachmentId: `att${i}`, emailJoint: false }));
+  const deps = (repondre: (n: number) => unknown, budget = budgetNeuf()) => {
+    const appels: any[] = [];
+    const lignes: unknown[] = [];
+    const comptes: Record<string, number> = {};
+    const d: passageModule.DepsLecturePassage = {
+      budget, compter: (c, n = 1) => { comptes[c] = (comptes[c] ?? 0) + n; }, lireOctets: async () => JPEG,
+      client: { messages: {
+        async create(params: unknown) {
+          appels.push(params);
+          const r = repondre(appels.length);
+          if (r instanceof Error) throw r;
+          return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(r) }], usage: { input_tokens: 1500, output_tokens: 80 } };
+        },
+        async countTokens() { return { input_tokens: 10 }; },
+      } },
+      ecrireAppel: async (a) => { lignes.push(a); return true; },
+    };
+    return { d, appels, lignes, comptes };
+  };
+  const routerAttente = (etat: 'JUSTIFICATIFS_DEMANDES' | 'ATTESTATION_ATTENDUE') => { const e = entreeAttente(etat); return { e, s: router(e) }; };
+
+  it('chemin `decide` (sans classifieur) : pieces_a_lire lu, puis la sortie d\'avant (pieces_rattachees) ; une ligne par appel', async () => {
+    const { e, s } = routerAttente('JUSTIFICATIFS_DEMANDES');
+    assert.equal(s.motif, 'pieces_a_lire');
+    assert.equal(s.diagnostic.sansClassifieur, true);
+    const m = deps(() => conforme);
+    const r = await passageModule.routerAvecPieces(e, s, pieces, m.d);
+    assert.deepEqual([r!.sortie.route, r!.sortie.motif], ['flux_3', 'pieces_rattachees']);
+    assert.equal(m.appels.length, 2);
+    assert.equal(m.lignes.length, 2);
+    assert.match(JSON.stringify(m.appels[0]), /erreur de produit/);
+  });
+  it('flux 4 : intention et transporteur du dossier (DPD), prénom de sa commande ; attestation seule conforme', async () => {
+    const { e, s } = routerAttente('ATTESTATION_ATTENDUE');
+    const m = deps(() => attestation);
+    const r = await passageModule.routerAvecPieces(e, s, pieces, m.d);
+    assert.deepEqual([r!.sortie.route, r!.sortie.motif], ['flux_4', 'pieces_rattachees']);
+    const texte = JSON.stringify(m.appels[0]);
+    assert.match(texte, /attestation de non-réception DPD/);
+    assert.match(texte, /Alice/);
+  });
+  it('sources absentes : pieces_non_lues (arret), jamais pieces_a_lire ; sortie hors pieces_a_lire inchangée', async () => {
+    const { e, s } = routerAttente('JUSTIFICATIFS_DEMANDES');
+    const m = deps(() => conforme);
+    delete m.d.client;
+    const r = await passageModule.routerAvecPieces(e, s, pieces, m.d);
+    assert.equal(r!.sortie.motif, 'pieces_non_lues');
+    const autre = { ...s, motif: 'piece_jointe_inattendue' };
+    assert.equal((await passageModule.routerAvecPieces(e, autre, pieces, m.d))!.sortie, autre);
+  });
+  it('budget partagé (ombre) : deux fils de 2 pièces avec un plafond de 3, le second s\'arrête au plafond ; erreur fatale : un seul appel puis arret', async () => {
+    const budget = budgetNeuf();
+    budget.appels = 8; // 8 pièces déjà lues dans l'exécution : il en reste 2 sous PIECES_MAX_PAR_PASSAGE (10)
+    const m = deps(() => conforme, budget);
+    const { e, s } = routerAttente('JUSTIFICATIFS_DEMANDES');
+    assert.equal((await passageModule.routerAvecPieces(e, s, pieces, m.d))!.sortie.motif, 'pieces_rattachees');
+    const second = await passageModule.routerAvecPieces(e, s, pieces, m.d);
+    assert.equal(second!.sortie.motif, 'pieces_non_lues');
+    assert.equal(m.comptes.pieces_non_lues_plafond, 1);
+    assert.equal(m.appels.length, 2);
+    const { AuthenticationError } = await import('@anthropic-ai/sdk');
+    const f = deps(() => new AuthenticationError(401, {}, 'x', new Headers()));
+    await passageModule.routerAvecPieces(e, s, pieces, f.d);
+    await passageModule.routerAvecPieces(e, s, pieces, f.d);
+    assert.equal(f.appels.length, 1);
+    assert.equal(f.comptes.pieces_arret, 1);
+  });
+  it('panne passagère deux fois : null (le fil est reporté, aucune décision)', async () => {
+    const { APIConnectionError } = await import('@anthropic-ai/sdk');
+    const { e, s } = routerAttente('JUSTIFICATIFS_DEMANDES');
+    const m = deps(() => new APIConnectionError({ message: 'x' }));
+    assert.equal(await passageModule.routerAvecPieces(e, s, pieces, m.d), null);
+  });
+});
+
+// Canari du §12 : le vrai passage sur une base Postgres jetable (SAV_TEST_DATABASE_URL locale), fil Gmail brut décodé par decoderFil avec une pièce
+// nommée CNI_Canari.jpg ; écrivain d'appels réel (enregistrerAppel, usage `pieces`), lecture ouverte. Pièce non demandée (premier message) : aucun
+// appel, aucune ligne appels_ia ; le nom ne doit apparaître dans aucune table (pg_dump), ni dans le rapport ou le résumé.
+const URL_PIECES = process.env.SAV_TEST_DATABASE_URL;
+const URL_PIECES_LOCALE = URL_PIECES && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(URL_PIECES) ? URL_PIECES : undefined;
+describe('lecture des pièces sur base jetable : canari et appels_ia', { skip: URL_PIECES_LOCALE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  it('premier message, lecture ouverte : aucun appel ni ligne appels_ia ; CNI_Canari.jpg absent de toute la base', async () => {
+    const { ouvrir } = await import('../store/db.ts');
+    const { decoderFil } = await import('../connectors/gmail.ts');
+    const { stockageReel } = await import('./passage.ts');
+    const { enregistrerAppel } = await import('../store/appels-ia.ts');
+    const base = ouvrir(URL_PIECES_LOCALE!);
+    try {
+      await base.sql`truncate passages, fils, decisions, envois, envois_manuels, ecartes, dossiers, dossiers_fils, appels_ia restart identity cascade`;
+      const b64 = (t: string) => Buffer.from(t, 'utf8').toString('base64url');
+      const brut = {
+        id: 'filcanari', historyId: '7', messages: [{
+          id: 'mcanari1', labelIds: ['INBOX'], internalDate: String(Date.parse('2026-11-10T07:00:00Z')),
+          payload: {
+            mimeType: 'multipart/mixed', headers: [
+              { name: 'From', value: `Cliente Test <${CLIENTE}>` }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Mauvais produit' },
+              { name: 'Message-ID', value: '<mcanari1@exemple.test>' },
+            ],
+            parts: [
+              { partId: '0', mimeType: 'text/plain', headers: [], body: { data: b64('Bonjour, j\'ai reçu un mauvais produit dans ma commande 15400 (75001 Paris), voici la photo du produit reçu.') } },
+              { partId: '1', mimeType: 'image/jpeg', filename: 'CNI_Canari.jpg', headers: [{ name: 'Content-Disposition', value: 'attachment; filename="CNI_Canari.jpg"' }],
+                body: { attachmentId: 'ANGjdJcanari', size: 7 } },
+            ],
+          },
+        }],
+      };
+      const fil = decoderFil(brut as never);
+      assert.ok(fil.messages[0]!.pieces?.some((p) => p.nom === 'CNI_Canari.jpg'), 'la pièce est bien décodée avec son nom');
+      const erreur: SortieClassifieur = { ...suivi, intention: 'erreur_preparation', passages: ['reçu un mauvais produit'] };
+      const f = faux({ filcanari: fil }, { classifier: () => ok(erreur) });
+      const appels: unknown[] = [];
+      f.sources.lirePiece = async () => Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+      f.sources.clientPieces = { messages: {
+        async create(params: unknown) {
+          appels.push(params);
+          return { stop_reason: 'end_turn', usage: { input_tokens: 1500, output_tokens: 80, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+            content: [{ type: 'text', text: JSON.stringify({ type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non',
+              etiquette_lisible: 'oui', code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet',
+              attestation_signee: 'sans_objet', nom_concordant: 'sans_objet' }) }] };
+        },
+        async countTokens() { return { input_tokens: 1 }; },
+      } };
+      const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'ombre') returning id`;
+      const passageId = Number(p!.id);
+      const journal: string[] = [];
+      const bilan = await executerPassage(f.sources, stockageReel(base.db), {
+        ...parametres(f, { passageId, journal: (l: string) => journal.push(l) }),
+        lecturePieces: { active: true, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
+      });
+      assert.equal(appels.length, 0);
+      assert.equal((await base.sql`select usage from appels_ia`).length, 0);
+      const [d] = await base.sql`select motif, route from decisions where fil_id = 'filcanari'`;
+      assert.deepEqual([d!.motif, d!.route], ['piece_jointe_inattendue', 'exception']);
+      // Toute la base, table par table (équivalent d'un pg_dump des données) : aucun nom de fichier, aucun identifiant de pièce.
+      const tables = (await base.sql`select tablename from pg_tables where schemaname = 'public'`).map((r) => r.tablename as string);
+      for (const t of tables) {
+        const contenu = JSON.stringify(await base.sql.unsafe(`select * from "${t}"`));
+        assert.ok(!/Canari|ANGjdJcanari|\/9j\/|ffd8ff|FFD8FF/.test(contenu), `table ${t}`);
+      }
+      const sortie = JSON.stringify([journal, bilan.comptes, appels]);
+      assert.ok(!/Canari/.test(sortie), 'journal, comptes et appels sans le nom');
+      // Le résumé du passage et le rapport (jobs/rapport.ts, dépôt réel sur cette base, fil relu par la doublure) : sans nom ni octets.
+      const { clorePassage } = await import('../store/db.ts');
+      const { collecterRapport, construireRapport, lireModelesRapport } = await import('./rapport.ts');
+      const sch = await import('../store/schema.ts');
+      const { asc, eq } = await import('drizzle-orm');
+      await clorePassage(base.db, passageId, { statut: 'reussi', comptes: bilan.comptes });
+      const db = base.db;
+      const rapport = construireRapport(await collecterRapport(passageId, {
+        async passage(n) { const [x] = await db.select().from(sch.passages).where(eq(sch.passages.id, n)); return x ?? null; },
+        decisions: (n) => db.select().from(sch.decisions).where(eq(sch.decisions.passageId, n)).orderBy(asc(sch.decisions.id)),
+        brouillons: (n) => db.select().from(sch.brouillons).where(eq(sch.brouillons.passageId, n)).orderBy(asc(sch.brouillons.id)),
+        ticketsSimules: (n) => db.select().from(sch.ticketsSimules).where(eq(sch.ticketsSimules.passageId, n)).orderBy(asc(sch.ticketsSimules.id)),
+        ticketsTest: () => db.select().from(sch.ticketsTest).orderBy(asc(sch.ticketsTest.id)),
+        modeles: () => lireModelesRapport(db),
+      }, { boite: BOITE, lireFil: async () => fil, expeditions: () => [] }));
+      assert.match(rapport, /piece_jointe_inattendue/, 'témoin : le rapport décrit bien la décision du fil');
+      const resume = resumeMarkdown(bilan.comptes, 'reussi', 'ombre');
+      for (const texte of [rapport, resume]) assert.ok(!/Canari|ANGjdJcanari|\/9j\/|ffd8ff/.test(texte), 'rapport et résumé sans nom ni octets');
+    } finally {
+      await base.fermer();
+    }
   });
 });

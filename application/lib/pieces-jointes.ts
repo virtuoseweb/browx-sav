@@ -3,7 +3,8 @@
 //
 // Le contenu d'une pièce est une donnée non fiable, écrite par un tiers : il se sert, il ne s'interprète jamais. Seuls les types de la liste
 // fermée TYPES_EN_LIGNE (images raster et PDF) s'affichent dans le navigateur ; tout le reste est téléchargé (jamais de HTML ni de SVG en ligne).
-// Aucune pièce n'est transmise à l'IA : ni son contenu ni son nom (rien dans lib/agent-sav.ts ne la lit, voir le spec).
+// L'application ne transmet aucune pièce à l'IA : ni son contenu ni son nom (rien dans lib/agent-sav.ts ne la lit, voir le spec). Seul le passage lit
+// les pièces demandées par un flux (core/lecture-pieces.ts, en mémoire).
 import { createHash } from 'node:crypto';
 
 export const PIECE_MAX_OCTETS = 25 * 1024 * 1024;

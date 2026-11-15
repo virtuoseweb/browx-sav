@@ -210,7 +210,17 @@ Réponses de Brow.X du 2026-11-10 (`docs/propositions-brow-x.md` section D) : é
 - [ ] Erreur de produit, cas #15325 : Futurlog a bien enregistré 1 × `LL1274980` (lot de 50) dans le colis ; si la cliente a reçu une
   pièce seule, l'écart vient du stock ou du picking, pas de la commande. Le demander à Futurlog (procédure, étape 4).
 - [x] E-mail B du flux livré non reçu, « canal sécurisé » : l'e-mail est le canal (Simon, 2026-11-06 ; Brow.X, point 4). Les pièces
-  sont jointes au ticket Futurlog sans être ouvertes ; pièce d'identité seulement pour colis perdu ou contestation de livraison.
+  sont jointes au ticket Futurlog (lues par l'IA en mémoire depuis la consigne du 2026-11-15, `core/lecture-pieces.ts`) ; pièce d'identité seulement pour colis perdu ou contestation de livraison.
+- [ ] Lecture des pièces par l'IA (R2.2) : dormante. Seules les pièces demandées par le flux sont lues (registre, accord de sous-traitance),
+  or `JUSTIFICATIFS_DEMANDES` et `ATTESTATION_ATTENDUE` ne sont pas alimentés (`jobs/entree.ts`, `etatApresEnvoi`) : les 28 simulations
+  `piece_jointe_inattendue` (premier message) ne bougent pas. Décision de Simon (routage.md question 42) : alimenter ces états, ou faire
+  réécrire le registre et l'accord pour lire au premier message. Version « premier message » du lot : sauvegarde hors dépôt à archiver par
+  l'orchestrateur (chemin dans le rapport du lot).
+- [ ] Lecture des pièces : le chemin `decide` du passage (`routerAvecPieces`) et le budget partagé de l'ombre (plafond de 10 par exécution,
+  arrêt sur erreur fatale) n'ont aucun test de bout en bout tant que les états d'attente ne sont pas alimentés (mesurés une fois par mutant
+  temporaire le 2026-11-15 : 10 appels au lieu de 100, une erreur de clé = 1 appel puis échec). Écrire ces tests avec l'alimentation des états.
+- [ ] Branche `pieces-ia` : fusionner main (62195e2 corrige `jobs/ombre-humain.test.ts` « a + h + g », rouge sur la branche), puis rejouer ce
+  fichier sur base jetable ; juger le lot par `git diff $(git merge-base main HEAD)`.
 - [ ] Livré non reçu, formulaire DPD : adresse de retour vide, pas de réponse de Brow.X ; T7 pour DPD part en exception
   `attestation_dpd_incomplete` en attendant.
 - [x] Langues (Simon, 2026-11-10) : fr, en, es, it, de compris, réponse toujours en français avec les modèles de Brow.X ; autre langue en

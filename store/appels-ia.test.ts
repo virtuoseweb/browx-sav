@@ -5,10 +5,11 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { MODELE_A, MODELE_B } from '../core/classifieurs.ts';
 import { MODELE_ENQUETE } from '../core/enquete.ts';
 import { MODELE_SOUS_CATEGORIE } from '../core/sous-categorie.ts';
+import { MODELE_PIECES } from '../core/lecture-pieces.ts';
 import { VERSION_TARIF, coutUsd } from '../core/prix-claude.ts';
 import { clorePassage, proposerApresVerrou } from '../jobs/passage.ts';
 import {
-  CLE_PLAFOND_COUT, MODELE_ENQUETE_COUTS, MODELE_SOUS_CATEGORIE_COUTS, MODELE_TRI_A, MODELE_TRI_B, appelsDesComptes, enregistrerAppel, etatPlafond,
+  CLE_PLAFOND_COUT, MODELE_ENQUETE_COUTS, MODELE_PIECES_COUTS, MODELE_SOUS_CATEGORIE_COUTS, MODELE_TRI_A, MODELE_TRI_B, appelsDesComptes, appelsManquants, enregistrerAppel, etatPlafond,
   journaliserCoutsDuPassage, lireCouts, lignesHistoriques, lirePlafondCout, plafondDeValeur, synthetiser,
 } from './appels-ia.ts';
 import type { LigneCout } from './appels-ia.ts';
@@ -25,6 +26,23 @@ describe('coûts IA : règles pures', () => {
     assert.equal(MODELE_TRI_B, MODELE_B);
     assert.equal(MODELE_ENQUETE_COUTS, MODELE_ENQUETE);
     assert.equal(MODELE_SOUS_CATEGORIE_COUTS, MODELE_SOUS_CATEGORIE);
+    assert.equal(MODELE_PIECES_COUTS, MODELE_PIECES);
+  });
+
+  it('lecture des pièces : pieces_jetons_* jamais tirés des comptes (la ligne est écrite à l\'appel, aucun double compte)', () => {
+    assert.deepEqual(appelsDesComptes({ pieces_appels: 2, pieces_jetons_entree: 3000, pieces_jetons_cache_lecture: 500, pieces_jetons_sortie: 120 }), []);
+  });
+
+  it('lecture des pièces : un appel dont la ligne n\'a pas pu s\'écrire est tiré de pieces_cout_en_echec_jetons_* (ligne exacte, usage pieces)', () => {
+    const comptes = { pieces_appels: 3, pieces_jetons_entree: 4500, pieces_jetons_sortie: 240, pieces_cout_en_echec: 1, pieces_cout_en_echec_jetons_entree: 1500, pieces_cout_en_echec_jetons_sortie: 80 };
+    const jetons = { inputTokens: 1500, outputTokens: 80, cacheCreationTokens: 0, cacheReadTokens: 0 };
+    assert.deepEqual(appelsDesComptes(comptes), [{ usage: 'pieces', modele: MODELE_PIECES_COUTS, jetons }]);
+    assert.deepEqual(appelsManquants(comptes, []).map((a) => a.usage), ['pieces']);
+    assert.deepEqual(appelsManquants(comptes, [{ usage: 'pieces', modele: MODELE_PIECES_COUTS, jetons }]), []); // écrite à la clôture : aucun double compte
+    const [l] = lignesHistoriques({ debut: new Date('2026-11-15T10:00:00Z'), comptes });
+    assert.equal(l!.usage, 'pieces');
+    assert.equal(l!.exact, true);
+    assert.ok(l!.bas > 0);
   });
 
   it('comptes d\'un passage : A (Haiku), B (Sonnet), détail de « Autre », enquête avec cache séparé, proposition ; rien quand rien n\'est facturé', () => {

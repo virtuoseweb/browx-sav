@@ -376,6 +376,96 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
   });
 });
 
+// Lecture des pièces par l'IA dans l'ombre (R2.2) : interrupteur lu une fois par exécution, écrivain d'appels injecté rattaché au passage d'ombre.
+describe('ombre : lecture des pièces', () => {
+  const erreur: SortieClassifieur = { ...nonRecu, intention: 'erreur_preparation', numero: '15400', passages: ['reçu un mauvais produit'] };
+  const conforme = {
+    type_piece: 'photo_produit', produit_visible: true, instruction_detectee: false, defaut_visible: 'non', etiquette_lisible: 'oui',
+    code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet', attestation_signee: 'sans_objet',
+    nom_concordant: 'sans_objet',
+  };
+  const avecPiece = (id: string, n = 1): FilGmail => ({ id, messages: [{
+    ...client(`${id}-c1`), texte: 'Bonjour, j\'ai reçu un mauvais produit dans ma commande 15400 (75001 Paris), voici la photo du produit reçu.',
+    piecesJointes: true,
+    pieces: Array.from({ length: n }, (_, i) => ({ cle: `${i + 1}`, nom: 'CNI_Canari.jpg', type: 'image/jpeg', taille: 7, attachmentId: `ANGjdJ_canari${i}`, enLigne: false, emailJoint: false })),
+  }, equipe(`${id}-e1`)] });
+  function monter(active: boolean | undefined, fils = 1, pieces = 1) {
+    const ids = Array.from({ length: fils }, (_, i) => (i === 0 ? 'p' : `p${i}`));
+    const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, avecPiece(id, pieces)])), { classifier: () => ok(erreur) });
+    const appels: unknown[] = [];
+    const lignes: [string, number][] = [];
+    f.src.sources.lirePiece = async () => Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    f.src.sources.clientPieces = { messages: {
+      async create(params: unknown) {
+        appels.push(params);
+        return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(conforme) }], usage: { input_tokens: 1200, output_tokens: 60 } };
+      },
+      async countTokens() { return { input_tokens: 1 }; },
+    } };
+    if (active !== undefined) {
+      f.deps.lecturePieces = async () => active;
+      f.deps.ecrireAppelPieces = async (a, passageId) => { lignes.push([a.modele, passageId]); return true; };
+    }
+    return { f, appels, lignes };
+  }
+
+  it('ouverte : premier message (rejeu, état NOUVEAU) = pièce non demandée, jamais lue ; nom du fichier absent partout', async () => {
+    const m = monter(true);
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.equal(m.appels.length + m.lignes.length, 0);
+    assert.deepEqual(m.f.simulations.map((x) => [x.route, x.motif]), [['exception', 'piece_jointe_inattendue']]);
+    const tout = JSON.stringify([m.appels, m.f.simulations, m.f.lignes, m.f.journal, r.comptes, m.f.clotures]);
+    assert.ok(!tout.includes('Canari'));
+  });
+
+  it('sonde de revue : 20 fils de 5 pièces, rattrapage à 100 simulations, un seul passage d\'ombre : aucun appel (0 ≤ 10)', async () => {
+    const m = monter(true, 20, 5);
+    const r = await executerOmbre(m.f.deps, { jours: 30, max: 20, maxSimulations: 100, source: 'rattrapage' });
+    assert.equal(r.issue, 'fait');
+    assert.ok(m.f.simulations.length >= 20, String(m.f.simulations.length));
+    assert.equal(m.appels.length, 0);
+    assert.equal(r.comptes.pieces_appels, undefined);
+  });
+
+  it('interrupteur lu une seule fois, avant la version : la même valeur règle la version et les appels', async () => {
+    const m = monter(true);
+    const lus: string[] = [];
+    m.f.deps.lecturePieces = async () => { lus.push('pieces'); return true; };
+    const versions: unknown[] = [];
+    m.f.deps.version = async (p?: boolean) => { versions.push(p); lus.push('version'); return 'routeur-ombre'; };
+    await executerOmbre(m.f.deps, CHAINE);
+    assert.deepEqual(lus, ['pieces', 'version']);
+    assert.deepEqual(versions, [true]);
+  });
+
+  it('empreinteOmbre : ouverte et coupée donnent deux versions ; absente en base = ouverte, valeur inconnue = coupée', async () => {
+    const baseDe = (pieces: unknown[]) => {
+      const lectures: unknown[][] = [[], [], pieces];
+      let i = 0;
+      return { select: () => {
+        const lignes = lectures[i++] ?? [];
+        const fin = Object.assign(Promise.resolve(lignes), { orderBy: async () => lignes, groupBy: async () => lignes });
+        return { from: () => ({ where: () => fin }) };
+      } } as never;
+    };
+    const ouverte = await empreinteOmbre(baseDe([]), true);
+    const coupee = await empreinteOmbre(baseDe([]), false);
+    assert.notEqual(ouverte, coupee);
+    assert.equal(await empreinteOmbre(baseDe([])), ouverte);
+    assert.equal(await empreinteOmbre(baseDe([{ valeur: 'peut-etre' }])), coupee);
+  });
+
+  it('coupée (Réglages) ou dépendances absentes : aucun appel, piece_jointe_inattendue comme avant', async () => {
+    for (const active of [false, undefined]) {
+      const m = monter(active);
+      await executerOmbre(m.f.deps, CHAINE);
+      assert.equal(m.appels.length + m.lignes.length, 0);
+      assert.deepEqual(m.f.simulations.map((x) => x.motif), ['piece_jointe_inattendue']);
+    }
+  });
+});
+
 // --- Sur Postgres jetable ---
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
