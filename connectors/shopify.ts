@@ -8,6 +8,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export const reessaisShopify = { max: 4, attenteBaseMs: 500 };
 const DELAI_MAX_APPEL_MS = 30_000;
 export const FENETRE_JOURS = 60; // autres commandes d'un même client (routage R6, R9) ; read_all_orders inutile
+
+// Horodatage d'un filtre de recherche (created_at, updated_at) : ENTRE APOSTROPHES. Sans elles, Shopify ignore l'heure et élargit la fenêtre au jour
+// entier, voire à la veille (sonde du 2026-11-15 : « created_at:>=2026-11-09T23:00:00Z created_at:<2026-11-10T23:00:00Z » rendait 142 commandes
+// du 8 au 10 novembre, contre 76 dans la journée de Paris avec les apostrophes) : chaque jour de l'agrégat des ventes était compté presque deux fois.
+export const horodatageRecherche = (d: Date): string => `'${d.toISOString().slice(0, 19)}Z'`;
 const PAGES_MAX = 10;
 
 export class ErreurShopify extends Error {
@@ -350,8 +355,7 @@ export async function commandesDuClient(config: ConfigShopify, jeton: string, em
   if (!/^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,255}$/.test(adresse) || Number.isNaN(maintenant.getTime())) {
     throw new ErreurShopify(0, 'Shopify : adresse e-mail invalide', 'argument_invalide');
   }
-  const depuis = new Date(maintenant.getTime() - FENETRE_JOURS * 86_400_000).toISOString().slice(0, 19);
-  const recherche = `email:${adresse} created_at:>=${depuis}Z`;
+  const recherche = `email:${adresse} created_at:>=${horodatageRecherche(new Date(maintenant.getTime() - FENETRE_JOURS * 86_400_000))}`;
   const commandes: CommandeShopify[] = [];
   let apres: string | null = null;
   for (let page = 0; ; page++) {
@@ -1031,7 +1035,7 @@ function rechercheDepuis(depuis: Date, jusqua?: Date): string {
   if (Number.isNaN(depuis.getTime()) || (jusqua !== undefined && (Number.isNaN(jusqua.getTime()) || jusqua.getTime() <= depuis.getTime()))) {
     throw new ErreurShopify(0, 'Shopify : date invalide', 'argument_invalide');
   }
-  const iso = (d: Date): string => `${d.toISOString().slice(0, 19)}Z`;
+  const iso = horodatageRecherche;
   return jusqua === undefined ? `created_at:>=${iso(depuis)}` : `created_at:>=${iso(depuis)} created_at:<${iso(jusqua)}`;
 }
 
@@ -1188,7 +1192,7 @@ export async function capaciteDuSeau(config: ConfigShopify, jeton: string): Prom
 
 const instantISO = (d: Date): string => {
   if (Number.isNaN(d.getTime())) throw new ErreurShopify(0, 'Shopify : date invalide', 'argument_invalide');
-  return `${d.toISOString().slice(0, 19)}Z`;
+  return horodatageRecherche(d);
 };
 
 const REQUETE_MISES_A_JOUR = `query CommandesMisesAJour($recherche: String!, $apres: String) {
@@ -1307,6 +1311,9 @@ export async function commandesDuJour(
     pages++;
     for (const brut of noeuds(data.orders)) {
       const { id, commande, lignesSuite } = decoderCommandeDuJour(brut);
+      // Garde : une commande hors de [debut, fin) n'est jamais comptée, quelle que soit la lecture du filtre par Shopify.
+      const cree = Date.parse(commande.creeeLe);
+      if (!(cree >= debut.getTime() && cree < fin.getTime())) continue;
       if (lignesSuite) {
         // Au-delà de dix lignes : toutes les lignes sont relues (de la première), jamais un classement amputé.
         const toutes: LigneDuJour[] = [];

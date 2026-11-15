@@ -750,7 +750,7 @@ describe('CRM business : segments, compteurs, fiche enrichie, ventes', () => {
     const r = await lireVentes(ENV_SHOPIFY, MAINTENANT, { fetch: complet.fetch });
     assert.ok(r.etat === 'ok');
     assert.deepEqual([r.valeur.commandes, r.valeur.total, r.valeur.panier, r.valeur.partiel, r.valeur.jours], [3, 3150, 1050, false, 30]);
-    assert.equal(corps(complet.appels.find((a) => /graphql/.test(a.url))!).variables.recherche, 'created_at:>=2026-10-13T10:00:00Z');
+    assert.equal(corps(complet.appels.find((a) => /graphql/.test(a.url))!).variables.recherche, 'created_at:>=\'2026-10-13T10:00:00Z\'');
     viderJetons();
     let m = 0;
     const lent = simule([oauth, [/graphql/, async () => { await new Promise((ok) => setTimeout(ok, 40)); return page(++m, true); }]]);
@@ -859,7 +859,7 @@ const NOW = new Date('2026-11-13T12:00:00Z');
 describe('U2 · ventes des 30 jours et des 30 jours d\'avant, bornées des deux côtés', () => {
   const route = () => graphqlU2(({ v }) => {
     const r = String(v.recherche);
-    const nodes = r.includes('<2026-10-14T12:00:00Z') ? [legereU2('#1', '2026-10-01T00:00:00Z', '100.00'), legereU2('#2', '2026-10-02T00:00:00Z', '100.00')] : [legereU2('#3', '2026-11-01T00:00:00Z', '150.00'), legereU2('#4', '2026-11-02T00:00:00Z', '150.00'), legereU2('#5', '2026-11-03T00:00:00Z', '60.00', { cancelledAt: '2026-11-04T00:00:00Z' })];
+    const nodes = r.includes("<'2026-10-14T12:00:00Z'") ? [legereU2('#1', '2026-10-01T00:00:00Z', '100.00'), legereU2('#2', '2026-10-02T00:00:00Z', '100.00')] : [legereU2('#3', '2026-11-01T00:00:00Z', '150.00'), legereU2('#4', '2026-11-02T00:00:00Z', '150.00'), legereU2('#5', '2026-11-03T00:00:00Z', '60.00', { cancelledAt: '2026-11-04T00:00:00Z' })];
     return { orders: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } };
   });
 
@@ -868,8 +868,8 @@ describe('U2 · ventes des 30 jours et des 30 jours d\'avant, bornées des deux 
     const r = await lireVentesComparees(ENV_SHOPIFY, NOW, { fetch });
     assert.ok(r.etat === 'ok');
     assert.deepEqual(appelsGraphql(appels).map((a) => lireCorps(a).variables.recherche), [
-      'created_at:>=2026-10-14T12:00:00Z created_at:<2026-11-13T12:00:00Z',
-      'created_at:>=2026-09-14T12:00:00Z created_at:<2026-10-14T12:00:00Z',
+      'created_at:>=\'2026-10-14T12:00:00Z\' created_at:<\'2026-11-13T12:00:00Z\'',
+      'created_at:>=\'2026-09-14T12:00:00Z\' created_at:<\'2026-10-14T12:00:00Z\'',
     ]);
     assert.deepEqual([r.valeur.courante.total, r.valeur.courante.commandes, r.valeur.courante.annulees, r.valeur.precedente.total, r.valeur.precedente.commandes], [30000, 2, 1, 20000, 2]);
     assert.deepEqual(r.valeur.comparaison, { commandes: 0, total: 50, panier: 50 });
@@ -904,7 +904,7 @@ describe('U2 · produits vendus, ce qui monte et ce qui baisse, coût mesuré co
   const commande = (lignes: unknown[], extra: Record<string, unknown> = {}) => ({ name: '#1', cancelledAt: null, lineItems: { nodes: lignes, pageInfo: { hasNextPage: false } }, ...extra });
   const route = () => graphqlU2(({ v }) => ({
     orders: {
-      nodes: String(v.recherche).includes('<2026-10-14T12:00:00Z')
+      nodes: String(v.recherche).includes("<'2026-10-14T12:00:00Z'")
         ? [commande([ligne('Henné brun', 4), ligne('Fixateur', 6)]), commande([ligne('Henné blond', 2)])]
         : [commande([ligne('Henné brun', 9), ligne('Fixateur', 2)]), commande([ligne('henné brun ', 1), ligne('Pinceau', 3)]), commande([ligne('Annulé', 99)], { cancelledAt: '2026-11-05T00:00:00Z' })],
       pageInfo: { hasNextPage: false, endCursor: null },
