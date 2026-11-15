@@ -2,10 +2,10 @@
 // ventes d'une période) et lecture des paramètres de la liste des clients (segment, tri, filtres) en liste blanche. Aucun appel, aucune
 // base : testé par lib/business.spec.ts. Montants calculés en centimes (jamais en flottants additionnés).
 import { enCentimes } from '../../core/montant.ts';
-import { BORNES_FILTRES, PERIODES_DERNIERE, SEGMENTS, TRIS } from '../../connectors/shopify.ts';
+import { BORNES_FILTRES, BORNES_FILTRE_PRODUIT, PERIODES_DERNIERE, SEGMENTS, TRIS } from '../../connectors/shopify.ts';
 import type { CommandeLegere, FiltresSegment, LigneVendue, PeriodeDerniere, Segment, Tri } from '../../connectors/shopify.ts';
 import { TAILLE_PAGE_DEFAUT, lirePageNumero, lireTaille } from './pages-liste.ts';
-import { DERNIERE_COMMANDE_GROUPE, GROUPE_UNE_COMMANDE, SEGMENTS_EQUIPE, SUJETS } from './vocabulaire-equipe.ts';
+import { DERNIERE_COMMANDE_GROUPE, GROUPES_EMAIL_EQUIPE, GROUPE_UNE_COMMANDE, SEGMENTS_EQUIPE, SUJETS } from './vocabulaire-equipe.ts';
 import { sujetAffine } from './vocabulaire-categories.ts';
 import type { SousCategorieLue } from './vocabulaire-categories.ts';
 
@@ -255,37 +255,148 @@ const groupe = (segment: Segment, filtres: FiltresSegment = {}, suffixe = ''): G
 const NOUVELLES_SANS_2E_ACHAT = groupe('nouveaux', { commandesExactes: 1 }, 'une_commande');
 const PROS_SANS_COMMANDE_90J = groupe('pros', { derniere: 'plus_90j' }, 'plus_90j');
 
-// Groupes proposés sur /emails : ceux de la page Clientes, puis ceux de « Qui relancer » qui n'y sont pas. La liste est fermée : l'écran ne
-// compte jamais un groupe que le choix de l'étape 1 ne pourrait pas montrer.
-export const GROUPES_EMAIL: readonly Groupe[] = [...SEGMENTS.map((s) => groupe(s)), NOUVELLES_SANS_2E_ACHAT, PROS_SANS_COMMANDE_90J];
-export const QUI_RELANCER: readonly Groupe[] = [GROUPES_EMAIL.find((g) => g.cle === 'a_risque')!, NOUVELLES_SANS_2E_ACHAT, PROS_SANS_COMMANDE_90J];
+// Groupes du chantier « Mes chiffres » (lot P). Les définitions de `derniere` viennent de PERIODES_DERNIERE (connecteur) : le ShopifyQL reste
+// composé par requeteSegment, jamais écrit ici. Chaque groupe garde sa définition sans `abonneesEmail` : le compte des abonnées l'ajoute
+// (lireConsentementSegment), et l'envoi se fait dans Shopify Email.
+const FIDELES_QUI_RALENTISSENT = groupe('acheteurs', { commandesMin: 2, derniere: 'entre_60j_180j' }, 'ralentissent');
+const FORTES_VALEURS_EN_SOMMEIL = groupe('grands_comptes', { commandesMin: 2, derniere: 'plus_90j' }, 'sommeil');
+const UNE_COMMANDE_3_A_12_MOIS = groupe('acheteurs', { commandesExactes: 1, derniere: 'entre_90j_365j' }, 'une_commande_3_12_mois');
+const FIDELES_ACTIVES = groupe('fideles', { derniere: 'moins_90j' }, 'actives');
+
+// Groupes proposés sur /emails : ceux de la page Clientes, puis ceux de « Qui relancer » qui n'y sont pas, puis ceux du lot P. La liste est
+// fermée : l'écran ne compte jamais un groupe que le choix de l'étape 1 ne pourrait pas montrer.
+export const GROUPES_EMAIL: readonly Groupe[] = [
+  ...SEGMENTS.map((s) => groupe(s)), NOUVELLES_SANS_2E_ACHAT, PROS_SANS_COMMANDE_90J,
+  FIDELES_QUI_RALENTISSENT, FORTES_VALEURS_EN_SOMMEIL, UNE_COMMANDE_3_A_12_MOIS, FIDELES_ACTIVES,
+];
+const groupeDeListe = (cle: string): Groupe => GROUPES_EMAIL.find((g) => g.cle === cle)!;
+
+export type ButGroupe = 'relancer' | 'retenir' | 'remercier';
+export type Proposition =
+  | { type: 'groupe'; cle: string; groupe: Groupe; but: ButGroupe }
+  | { type: 'produit'; cle: 'reachat_produit'; but: 'relancer' } // paramétrée : un produit et deux bornes en jours
+  | { type: 'compte'; cle: 'paniers_abandonnes'; but: 'relancer' }; // compte seul : aucune règle, aucun lien Shopify
+const proposer = (cle: string, but: ButGroupe): Proposition => ({ type: 'groupe', cle, groupe: groupeDeListe(cle), but });
+export const PROPOSITIONS_EMAIL: readonly Proposition[] = [
+  { type: 'groupe', cle: 'a_risque', groupe: groupeDeListe('a_risque'), but: 'relancer' },
+  proposer(FIDELES_QUI_RALENTISSENT.cle, 'retenir'),
+  proposer(FORTES_VALEURS_EN_SOMMEIL.cle, 'relancer'),
+  proposer(UNE_COMMANDE_3_A_12_MOIS.cle, 'relancer'),
+  proposer(NOUVELLES_SANS_2E_ACHAT.cle, 'retenir'),
+  proposer(PROS_SANS_COMMANDE_90J.cle, 'relancer'),
+  proposer(FIDELES_ACTIVES.cle, 'remercier'),
+  { type: 'produit', cle: 'reachat_produit', but: 'relancer' },
+  { type: 'compte', cle: 'paniers_abandonnes', but: 'relancer' },
+];
+// Si deux groupes se recoupent : retenir avant relancer avant remercier (un nombre plus petit passe d'abord).
+export const PRIORITE_BUT: Record<ButGroupe, number> = { retenir: 0, relancer: 1, remercier: 2 };
+
+// « Qui relancer » de /business : les trois groupes d'origine seulement. La page compte chaque groupe deux fois à chaque rendu, et les conditions ShopifyQL
+// des groupes 2, 4 et 8 (§D.7) n'ont pas encore passé la sonde de comptage : tant qu'elle n'est pas faite, ils restent sur /emails (qui échoue proprement
+// en « indisponible ») et n'entrent pas dans la page d'accueil des chiffres. À élargir aux groupes des propositions après la sonde.
+export const QUI_RELANCER: readonly Groupe[] = [groupeDeListe('a_risque'), NOUVELLES_SANS_2E_ACHAT, PROS_SANS_COMMANDE_90J];
+
+export type GroupeProduit = Groupe & { filtres: FiltresSegment & { produit: NonNullable<FiltresSegment['produit']> } };
+export const estGroupeProduit = (g: Groupe): g is GroupeProduit => g.filtres.produit !== undefined;
+export const CLE_REACHAT_PRODUIT = 'reachat_produit';
+
+const NOMBRE_ENTIER = /^[1-9]\d{0,14}$/;
+const JOURS_ENTIER = /^[1-9]\d{0,3}$/;
+const [ID_MIN, ID_MAX] = BORNES_FILTRE_PRODUIT.id;
+const [JOURS_MIN, JOURS_MAX] = BORNES_FILTRE_PRODUIT.jours;
+
+// Réachat d'un produit : l'identifiant et les deux bornes sont des entiers bornés, rien d'autre n'entre dans le ShopifyQL.
+function groupeReachat(id: number, depuisJours: number, jusquaJours: number): Groupe | null {
+  if (!Number.isInteger(id) || id < ID_MIN || id > ID_MAX) return null;
+  for (const j of [depuisJours, jusquaJours]) if (!Number.isInteger(j) || j < JOURS_MIN || j > JOURS_MAX) return null;
+  if (depuisJours < jusquaJours) return null;
+  return { cle: CLE_REACHAT_PRODUIT, segment: 'acheteurs', filtres: { produit: { id, depuisJours, jusquaJours } } };
+}
+
+// Bornes du groupe de réachat tirées du délai médian de réachat : de 1,5 fois à 0,8 fois ce délai avant aujourd'hui, arrondies, dans les limites.
+export function groupeReachatProduit(produitId: number, delaiMedianJours: number | null): Groupe | null {
+  if (delaiMedianJours === null || !Number.isFinite(delaiMedianJours) || delaiMedianJours <= 0) return null;
+  if (Math.round(delaiMedianJours * 0.8) > JOURS_MAX) return null; // fenêtre hors des 1 095 jours que Shopify accepte : pas de groupe
+  const borne = (x: number): number => Math.min(JOURS_MAX, Math.max(JOURS_MIN, Math.round(x)));
+  return groupeReachat(produitId, borne(delaiMedianJours * 1.5), borne(delaiMedianJours * 0.8));
+}
 
 // Paramètres de /emails : `groupe` est une clé de GROUPES_EMAIL (« pros:plus_90j » venu du formulaire), ou un segment suivi de `derniere`
-// (anciens liens « ?groupe=pros&derniere=plus_90j »). Absent : null. Hors liste : null aussi, et groupeRefuse le dit pour que l'écran l'écrive ;
-// jamais un groupe voisin ni « Toutes » par défaut.
+// (anciens liens « ?groupe=pros&derniere=plus_90j »), ou `reachat_produit` avec `produit`, `depuis` et `jusqua`. Absent : null. Hors liste :
+// null aussi, et groupeRefuse le dit pour que l'écran l'écrive ; jamais un groupe voisin ni « Toutes » par défaut.
 export function lireGroupe(p: Parametres): Groupe | null {
   const v = p.groupe;
   if (typeof v !== 'string' || v === '') return null;
+  if (v === CLE_REACHAT_PRODUIT) {
+    const [produit, depuis, jusqua] = [un(p.produit), un(p.depuis), un(p.jusqua)];
+    if (!NOMBRE_ENTIER.test(produit) || !JOURS_ENTIER.test(depuis) || !JOURS_ENTIER.test(jusqua)) return null;
+    return groupeReachat(Number(produit), Number(depuis), Number(jusqua));
+  }
   const derniere = un(p.derniere);
   const cle = derniere === '' ? v : `${v}:${derniere}`;
   return GROUPES_EMAIL.find((g) => g.cle === cle) ?? null;
 }
 export const groupeRefuse = (p: Parametres): boolean => p.groupe !== undefined && p.groupe !== '' && lireGroupe(p) === null;
 
-export const hrefEmails = (g: Groupe): string => `/emails?${new URLSearchParams({ groupe: g.cle }).toString()}`;
-export const hrefClientesDuGroupe = (g: Groupe): string => hrefListe({ ...lireEtatListe({}), segment: g.segment, filtres: g.filtres });
+export function hrefEmails(g: Groupe): string {
+  const q = new URLSearchParams({ groupe: g.cle });
+  if (g.filtres.produit !== undefined) {
+    q.set('produit', String(g.filtres.produit.id));
+    q.set('depuis', String(g.filtres.produit.depuisJours));
+    q.set('jusqua', String(g.filtres.produit.jusquaJours));
+  }
+  return `/emails?${q.toString()}`;
+}
+// Page Clientes : le groupe de réachat n'a pas de lien (la page ne sait pas filtrer par produit) ; un appelant qui reçoit un `Groupe` de
+// lireGroupe teste d'abord estGroupeProduit. Le type garde la forme d'avant (une adresse) pour tous les autres groupes.
+export function hrefClientesDuGroupe(g: GroupeProduit): null;
+export function hrefClientesDuGroupe(g: Groupe): string;
+export function hrefClientesDuGroupe(g: Groupe): string | null {
+  if (estGroupeProduit(g)) return null;
+  return hrefListe({ ...lireEtatListe({}), segment: g.segment, filtres: g.filtres });
+}
 
 // Nom du groupe pour l'équipe : « À relancer », « Nouvelles sans 2e achat », « Pros sans commande depuis 90 jours ».
 export function nomGroupe(g: Groupe): string {
+  const propre = GROUPES_EMAIL_EQUIPE[g.cle];
+  if (propre !== undefined) return propre.nom;
   const titre = SEGMENTS_EQUIPE[g.segment]?.titre ?? g.segment;
   if (g.filtres.commandesExactes === 1) return `${titre} ${GROUPE_UNE_COMMANDE.nom}`;
   return g.filtres.derniere === undefined ? titre : `${titre} ${DERNIERE_COMMANDE_GROUPE[g.filtres.derniere] ?? ''}`.trim();
 }
 
-// Définition affichée à côté du nom : celle du segment, et « une seule commande » quand le groupe l'ajoute.
+// Définition affichée à côté du nom : celle du groupe quand il a la sienne, sinon celle du segment, et « une seule commande » quand le groupe l'ajoute.
 export function definitionGroupe(g: Groupe): string {
+  const propre = GROUPES_EMAIL_EQUIPE[g.cle];
+  if (propre !== undefined) return propre.definition;
   const d = SEGMENTS_EQUIPE[g.segment]?.definition ?? '';
   return g.filtres.commandesExactes === 1 ? `${d}, ${GROUPE_UNE_COMMANDE.definition}` : d;
+}
+
+// Deux groupes peuvent-ils compter la même cliente ? Chaque groupe se réduit à trois choses indépendantes de l'argent et de l'étiquette : le nombre de
+// commandes, l'ancienneté de la dernière (en jours, bornes comprises : `last_order_date < -90d` veut dire 91 jours ou plus) et, pour les
+// Nouvelles, une première commande de moins de 90 jours (donc une dernière de 90 jours au plus). Le montant dépensé et l'étiquette pro peuvent
+// toujours se combiner avec le reste. Lu dans les définitions, jamais dans une liste écrite à la main.
+const NOMBRE_DU_SEGMENT: Record<Segment, [number, number]> = { acheteurs: [1, Infinity], fideles: [3, Infinity], grands_comptes: [1, Infinity], a_risque: [2, Infinity], nouveaux: [1, Infinity], pros: [1, Infinity] };
+const AGE_DE_LA_DERNIERE: Record<PeriodeDerniere, [number, number]> = {
+  moins_30j: [0, 30], moins_90j: [0, 90], moins_365j: [0, 365], plus_90j: [91, Infinity], plus_180j: [181, Infinity], plus_365j: [366, Infinity],
+  entre_60j_180j: [61, 180], entre_90j_365j: [91, 365],
+};
+const AGE_DU_SEGMENT: Partial<Record<Segment, [number, number]>> = { fideles: [0, 365], a_risque: [181, Infinity], nouveaux: [0, 90] };
+const croiser = (a: [number, number], b: [number, number]): [number, number] => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
+function formeDuGroupe(g: Groupe): { nombre: [number, number]; age: [number, number] } {
+  let nombre = NOMBRE_DU_SEGMENT[g.segment];
+  if (g.filtres.commandesMin !== undefined) nombre = croiser(nombre, [g.filtres.commandesMin, Infinity]);
+  if (g.filtres.commandesExactes !== undefined) nombre = croiser(nombre, [g.filtres.commandesExactes, g.filtres.commandesExactes]);
+  let age: [number, number] = AGE_DU_SEGMENT[g.segment] ?? [0, Infinity];
+  if (g.filtres.derniere !== undefined) age = croiser(age, AGE_DE_LA_DERNIERE[g.filtres.derniere]);
+  return { nombre, age };
+}
+export function groupesPeuventSeRecouper(a: Groupe, b: Groupe): boolean {
+  const x = formeDuGroupe(a); const y = formeDuGroupe(b);
+  const [n0, n1] = croiser(x.nombre, y.nombre);
+  const [d0, d1] = croiser(x.age, y.age);
+  return n0 <= n1 && d0 <= d1;
 }
 
 // --- Demandes SAV de la période ---

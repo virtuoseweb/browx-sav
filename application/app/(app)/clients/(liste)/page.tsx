@@ -30,11 +30,11 @@ import { TAILLE_PAGE_DEFAUT } from '../../../../lib/pages-liste.ts';
 import { LISTES, totalGroupe, totalSegment } from '../../../../lib/vocabulaire-listes.ts';
 import { EMAILS_PRETE, roleCourant } from '../../../../lib/role.ts';
 import type { Role } from '../../../../lib/role.ts';
-import { BOUTONS, FICHE_CLIENTE, SEGMENTS_EQUIPE, bilanEtat } from '../../../../lib/vocabulaire-equipe.ts';
+import { BOUTONS, FICHE_CLIENTE, PERIODES_DERNIERE_LIBELLES, SEGMENTS_EQUIPE, bilanEtat } from '../../../../lib/vocabulaire-equipe.ts';
 import { dateCourte } from '../../../../lib/fiche-cliente.ts';
 import '../clientes.css';
 import '../listes.css';
-import { PERIODES_DERNIERE, SEGMENTS, SEUIL_GRAND_COMPTE } from '../../../../../connectors/shopify.ts';
+import { SEGMENTS, SEUIL_GRAND_COMPTE } from '../../../../../connectors/shopify.ts';
 import type { Segment, Tri } from '../../../../../connectors/shopify.ts';
 import { lecteurSql, resumeParEmpreintes } from '../../../../../store/vue-client.ts';
 import type { ClientActif, ResumeClient } from '../../../../../store/vue-client.ts';
@@ -45,11 +45,6 @@ export const metadata = { title: 'Clientes · SAV Brow.X' };
 const NB_CLIENTS = 50;
 
 type Parametres = Record<string, string | string[] | undefined>;
-
-const PERIODES: Record<keyof typeof PERIODES_DERNIERE, string> = {
-  moins_30j: 'il y a moins de 30 jours', moins_90j: 'il y a moins de 90 jours', moins_365j: 'il y a moins d\'un an',
-  plus_90j: 'il y a plus de 90 jours', plus_180j: 'il y a plus de 180 jours', plus_365j: 'il y a plus d\'un an',
-};
 
 function Dossiers({ r }: { r: ResumeClient | undefined }) {
   if (r === undefined) return <Vide>aucun</Vide>;
@@ -99,7 +94,7 @@ function FiltreEquipe({ etat }: { etat: EtatListe }) {
       <label className="filtre"><span>{FICHE_CLIENTE.derniereCommande}</span>
         <select className="champ champ-filtre" name="derniere" defaultValue={f.derniere ?? ''}>
           <option value="">{FICHE_CLIENTE.toutes}</option>
-          {Object.entries(PERIODES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {Object.entries(PERIODES_DERNIERE_LIBELLES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select></label>
       <button type="submit" className="bouton bouton-secondaire">{FICHE_CLIENTE.filtrer}</button>
     </form>
@@ -173,7 +168,7 @@ function Filtres({ etat }: { etat: EtatListe }) {
       <label className="filtre"><span className="caption-mono secondaire">Dernière commande</span>
         <select className="champ champ-filtre" name="derniere" defaultValue={f.derniere ?? ''}>
           <option value="">toutes</option>
-          {Object.entries(PERIODES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {Object.entries(PERIODES_DERNIERE_LIBELLES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select></label>
       <button type="submit" className="bouton bouton-principal">Filtrer</button>
       {actifs && <Link className="bouton bouton-secondaire" href={hrefListe(premierePage({ ...etat, filtres: {} }))}>Effacer les filtres</Link>}

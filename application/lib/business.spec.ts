@@ -208,8 +208,10 @@ describe('U6 · groupes de /emails', () => {
   });
 
   it('Qui relancer : À relancer, Nouvelles sans 2e achat, Pros sans commande depuis 90 jours ; noms sans mot interdit, clés uniques', () => {
-    assert.deepEqual(QUI_RELANCER.map((g) => g.cle), ['a_risque', 'nouveaux:une_commande', 'pros:plus_90j']);
-    assert.deepEqual(QUI_RELANCER.map(nomGroupe), ['À relancer', 'Nouvelles sans 2e achat', 'Pros sans commande depuis 90 jours']);
+    // Lot P : QUI_RELANCER reste aux trois groupes d'avant (voir plus bas), avec les mêmes noms.
+    for (const [cle, nom] of [['a_risque', 'À relancer'], ['nouveaux:une_commande', 'Nouvelles sans 2e achat'], ['pros:plus_90j', 'Pros sans commande depuis 90 jours']] as const) {
+      assert.equal(nomGroupe(QUI_RELANCER.find((g) => g.cle === cle)!), nom);
+    }
     for (const g of QUI_RELANCER) assert.ok(GROUPES_EMAIL.includes(g), g.cle);
     for (const g of GROUPES_EMAIL) propre(nomGroupe(g));
     assert.equal(new Set(GROUPES_EMAIL.map((g) => g.cle)).size, GROUPES_EMAIL.length);
@@ -372,5 +374,199 @@ describe('Shopify fiable · cache commun des lectures bon marché', () => {
     assert.match(business, /lireSegment\(/);
     assert.doesNotMatch(business, /lectureCourteShopify\([^\n]*lireSegment/);
     assert.doesNotMatch(business, /cacheCourt\([^\n]*lireSegment/);
+  });
+});
+
+
+// ---------- Lot P : groupes e-mail élargis (« Mes chiffres », §G.5) ----------
+import { PROPOSITIONS_EMAIL, PRIORITE_BUT, definitionGroupe, estGroupeProduit, groupeReachatProduit, groupesPeuventSeRecouper } from './business.ts';
+import { lireConsentementSegment, viderJetons } from './lecture-directe.ts';
+import { ANGLES_GROUPES_EMAIL, EMAILS_EQUIPE, GROUPES_EMAIL_EQUIPE } from './vocabulaire-equipe.ts';
+import { trouverMotsInterdits } from './mots-equipe.ts';
+
+const CLES_PROPOSITIONS = ['a_risque', 'acheteurs:ralentissent', 'grands_comptes:sommeil', 'acheteurs:une_commande_3_12_mois', 'nouveaux:une_commande', 'pros:plus_90j', 'fideles:actives', 'reachat_produit', 'paniers_abandonnes'];
+const CLES_GROUPES = CLES_PROPOSITIONS.slice(0, 7);
+const REQUETES: Record<string, string> = {
+  a_risque: 'number_of_orders >= 2 AND last_order_date < -180d',
+  'acheteurs:ralentissent': 'number_of_orders >= 1 AND number_of_orders >= 2 AND last_order_date >= -180d AND last_order_date < -60d',
+  'grands_comptes:sommeil': 'amount_spent >= 1000 AND number_of_orders >= 2 AND last_order_date < -90d',
+  'acheteurs:une_commande_3_12_mois': 'number_of_orders >= 1 AND number_of_orders = 1 AND last_order_date >= -365d AND last_order_date < -90d',
+  'nouveaux:une_commande': 'first_order_date >= -90d AND number_of_orders = 1',
+  'pros:plus_90j': "customer_tags CONTAINS 'pro' AND last_order_date < -90d",
+  'fideles:actives': 'number_of_orders >= 3 AND last_order_date >= -365d AND last_order_date >= -90d',
+};
+
+describe('P · propositions d\'e-mail', () => {
+  it('neuf propositions dans l\'ordre du tableau : sept groupes, un réachat paramétré, un compte seul', () => {
+    assert.deepEqual(PROPOSITIONS_EMAIL.map((p) => p.cle ?? ''), CLES_PROPOSITIONS.map((c) => c));
+    assert.deepEqual(PROPOSITIONS_EMAIL.map((p) => p.type), ['groupe', 'groupe', 'groupe', 'groupe', 'groupe', 'groupe', 'groupe', 'produit', 'compte']);
+    assert.deepEqual(PROPOSITIONS_EMAIL.map((p) => p.but), ['relancer', 'retenir', 'relancer', 'relancer', 'retenir', 'relancer', 'remercier', 'relancer', 'relancer']);
+    for (const p of PROPOSITIONS_EMAIL) if (p.type === 'groupe') assert.equal(p.groupe.cle, p.cle);
+  });
+
+  it('aucun groupe de la liste ne porte abonneesEmail : seul le compte des abonnées l\'ajoute (lireConsentementSegment), la liste et les liens restent ceux de /clients', () => {
+    for (const g of GROUPES_EMAIL) assert.equal(Object.hasOwn(g.filtres, 'abonneesEmail'), false, g.cle);
+    for (const p of PROPOSITIONS_EMAIL) if (p.type === 'groupe') assert.equal(Object.hasOwn(p.groupe.filtres, 'abonneesEmail'), false, p.cle);
+  });
+
+  it('QUI_RELANCER : les trois groupes d\'origine, À relancer en premier, tant que la sonde de comptage des groupes 2, 4 et 8 n\'est pas faite', () => {
+    // /business lit ce que contient QUI_RELANCER à chaque rendu (deux comptes par groupe) : les groupes aux conditions ShopifyQL pas encore sondées n'y entrent pas.
+    assert.deepEqual(QUI_RELANCER.map((g) => g.cle), ['a_risque', 'nouveaux:une_commande', 'pros:plus_90j']);
+    for (const g of QUI_RELANCER) assert.ok(GROUPES_EMAIL.includes(g), g.cle);
+    // ... mais /emails propose toujours les sept groupes
+    assert.deepEqual(PROPOSITIONS_EMAIL.flatMap((p) => (p.type === 'groupe' ? [p.cle] : [])), CLES_GROUPES);
+  });
+
+  it('chaque groupe compose la requête fermée attendue, chaque clé se lit, toute autre est refusée', () => {
+    for (const cle of CLES_GROUPES) {
+      const g = parCle(cle);
+      assert.equal(requeteSegment(g.segment, g.filtres), REQUETES[cle], cle);
+      assert.equal(lireGroupe({ groupe: cle }), g, cle);
+    }
+    for (const p of [
+      { groupe: 'acheteurs:ralentissent2' }, { groupe: 'acheteurs:ralentissent:x' }, { groupe: 'acheteurs' , derniere: 'entre_60j_180j' }, { groupe: 'fideles:actives ' },
+      { groupe: 'paniers_abandonnes' }, { groupe: 'reachat_produit' }, { groupe: 'grands_comptes:sommeil', derniere: 'plus_90j' },
+    ]) {
+      assert.equal(lireGroupe(p), null, JSON.stringify(p));
+      assert.equal(groupeRefuse(p), true, JSON.stringify(p));
+    }
+  });
+
+  it('même Groupe que /clients : la liste Clientes relue depuis le lien rend le segment et les filtres du groupe', () => {
+    for (const cle of CLES_GROUPES) {
+      const g = parCle(cle);
+      const e = lireEtatListe(Object.fromEntries(new URL(hrefClientesDuGroupe(g), 'http://x').searchParams));
+      assert.deepEqual([e.segment, e.filtres], [g.segment, g.filtres], cle);
+    }
+    assert.equal(hrefClientesDuGroupe(parCle('fideles:actives')), '/clients?segment=fideles&derniere=moins_90j');
+    assert.equal(hrefClientesDuGroupe(parCle('acheteurs:ralentissent')), '/clients?cmin=2&derniere=entre_60j_180j');
+  });
+
+  it('noms, définitions et angles : ceux de la spécification, sans mot refusé', () => {
+    assert.deepEqual(CLES_GROUPES.map((c) => nomGroupe(parCle(c))), ['À relancer', 'Fidèles qui ralentissent', 'Fortes valeurs en sommeil', 'Une seule commande, il y a 3 à 12 mois', 'Nouvelles sans 2e achat', 'Pros sans commande depuis 90 jours', 'Fidèles actives']);
+    for (const cle of CLES_GROUPES) { propre(nomGroupe(parCle(cle))); propre(definitionGroupe(parCle(cle))); }
+    assert.deepEqual(Object.keys(ANGLES_GROUPES_EMAIL).sort(), [...CLES_GROUPES, 'reachat_produit'].sort());
+    for (const [cle, phrase] of Object.entries(ANGLES_GROUPES_EMAIL)) assert.deepEqual(trouverMotsInterdits(phrase), [], cle);
+    assert.equal(ANGLES_GROUPES_EMAIL['grands_comptes:sommeil'], 'Un mot personnel, sans remise d’office');
+    for (const [cle, v] of Object.entries(GROUPES_EMAIL_EQUIPE)) { propre(v.nom); propre(v.definition); assert.ok(CLES_PROPOSITIONS.includes(cle), cle); }
+    for (const t of [EMAILS_EQUIPE.chevauchement, EMAILS_EQUIPE.paniersPhrase, EMAILS_EQUIPE.etiquetteAConfirmer, EMAILS_EQUIPE.angleTitre]) propre(t);
+    assert.equal(EMAILS_EQUIPE.chevauchement, 'Une cliente peut être dans deux groupes. Ne pas écrire à deux groupes le même jour.');
+  });
+
+  it('priorité si deux groupes se recoupent : retenir, puis relancer, puis remercier', () => {
+    assert.ok(PRIORITE_BUT.retenir < PRIORITE_BUT.relancer && PRIORITE_BUT.relancer < PRIORITE_BUT.remercier);
+  });
+
+  it('paires de groupes qui peuvent se recouper et paires disjointes par construction', () => {
+    const peuvent: string[] = []; const disjointes: string[] = [];
+    for (let i = 0; i < CLES_GROUPES.length; i++) for (let j = i + 1; j < CLES_GROUPES.length; j++) {
+      (groupesPeuventSeRecouper(parCle(CLES_GROUPES[i]!), parCle(CLES_GROUPES[j]!)) ? peuvent : disjointes).push(`${i + 1}-${j + 1}`);
+    }
+    assert.deepEqual(peuvent, ['1-3', '1-6', '2-3', '2-6', '2-7', '3-6', '4-6']);
+    assert.equal(disjointes.length, 14);
+    for (const d of ['1-2', '1-4', '4-5', '5-7', '3-7', '1-7']) assert.ok(disjointes.includes(d), d);
+    assert.equal(groupesPeuventSeRecouper(parCle('a_risque'), parCle('a_risque')), true);
+    assert.equal(groupesPeuventSeRecouper(parCle('fideles:actives'), parCle('acheteurs:ralentissent')), groupesPeuventSeRecouper(parCle('acheteurs:ralentissent'), parCle('fideles:actives')), 'symétrique');
+  });
+});
+
+describe('P · réachat d\'un produit', () => {
+  const p = (produit: string, depuis: string, jusqua: string) => ({ groupe: 'reachat_produit', produit, depuis, jusqua });
+  it('accepté seulement avec un identifiant et deux bornes en jours entiers dans les limites, depuis ≥ jusqua', () => {
+    const g = lireGroupe(p('123', '60', '32'))!;
+    assert.deepEqual([g.cle, g.segment, g.filtres], ['reachat_produit', 'acheteurs', { produit: { id: 123, depuisJours: 60, jusquaJours: 32 } }]);
+    assert.equal(requeteSegment(g.segment, g.filtres), 'number_of_orders >= 1 AND products_purchased MATCHES (id = 123, date BETWEEN -60d AND -32d)');
+    assert.notEqual(lireGroupe(p('999999999999999', '1095', '1')), null);
+    assert.notEqual(lireGroupe(p('1', '5', '5')), null, 'bornes égales');
+    for (const [produit, depuis, jusqua] of [
+      ['0', '60', '32'], ['-1', '60', '32'], ['1.5', '60', '32'], ['abc', '60', '32'], ['1000000000000000', '60', '32'], ['', '60', '32'], ['1 OR 1', '60', '32'],
+      ['123', '0', '1'], ['123', '1096', '1'], ['123', 'x', '32'], ['123', '60', '0'], ['123', '60', '1096'], ['123', '30', '40'], ['123', '60.5', '32'], ['123', '060', '32'],
+    ] as const) {
+      assert.equal(lireGroupe(p(produit, depuis, jusqua)), null, `${produit}/${depuis}/${jusqua}`);
+      assert.equal(groupeRefuse(p(produit, depuis, jusqua)), true);
+    }
+    assert.equal(lireGroupe({ groupe: 'reachat_produit', produit: ['1', '2'], depuis: '60', jusqua: '32' }), null);
+    assert.equal(lireGroupe({ groupe: 'reachat_produit', produit: '123' }), null);
+  });
+
+  it('le lien /emails du groupe se relit à l\'identique ; pas de lien Clientes pour ce groupe', () => {
+    const g = lireGroupe(p('123', '60', '32'))!;
+    assert.equal(hrefEmails(g), '/emails?groupe=reachat_produit&produit=123&depuis=60&jusqua=32');
+    assert.deepEqual(lireGroupe(Object.fromEntries(new URL(hrefEmails(g), 'http://x').searchParams)), g);
+    assert.equal(estGroupeProduit(g), true);
+    assert.equal(estGroupeProduit(parCle('a_risque')), false);
+    assert.equal(hrefClientesDuGroupe(g as Parameters<typeof hrefClientesDuGroupe>[0]), null);
+    assert.equal(nomGroupe(g), 'Réachat d’un produit');
+  });
+
+  it('bornes tirées du délai médian : 1,5 et 0,8 fois, arrondies, dans les limites ; sans délai : aucun groupe', () => {
+    assert.deepEqual(groupeReachatProduit(123, 40)!.filtres.produit, { id: 123, depuisJours: 60, jusquaJours: 32 });
+    assert.deepEqual(groupeReachatProduit(123, 41)!.filtres.produit, { id: 123, depuisJours: 62, jusquaJours: 33 });
+    assert.deepEqual(groupeReachatProduit(123, 1)!.filtres.produit, { id: 123, depuisJours: 2, jusquaJours: 1 });
+    assert.deepEqual(groupeReachatProduit(123, 1200)!.filtres.produit, { id: 123, depuisJours: 1095, jusquaJours: 960 }, 'borne haute ramenée à 1 095 jours');
+    assert.equal(groupeReachatProduit(123, 2000), null, 'fenêtre entière hors des 1 095 jours');
+    assert.equal(groupeReachatProduit(123, null), null);
+    assert.equal(groupeReachatProduit(0, 40), null);
+    assert.equal(groupeReachatProduit(123, 0), null);
+  });
+});
+
+describe('P · comptes des groupes par un faux connecteur', () => {
+  const ENV = { SHOPIFY_STORE_HANDLE: 'boutique-fictive', SHOPIFY_CLIENT_ID: 'id-fictif', SHOPIFY_CLIENT_SECRET: 'secret-fictif', SHOPIFY_API_VERSION: '2026-07' };
+  const json = (corps: unknown): Response => new Response(JSON.stringify(corps), { status: 200, headers: { 'content-type': 'application/json' } });
+  // Le faux Shopify ne répond que du JSON fictif : un jeton, puis un total selon la requête reçue.
+  function faux(total: (requete: string) => number): { fetch: typeof fetch; requetes: string[] } {
+    const requetes: string[] = [];
+    const f = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (/oauth/.test(String(url))) return json({ access_token: 'jeton-fictif', expires_in: 86399 });
+      const requete = String((JSON.parse(String(init?.body)) as { variables: { requete: string } }).variables.requete);
+      requetes.push(requete);
+      return json({ data: { customerSegmentMembers: { totalCount: total(requete) } }, extensions: { cost: { requestedQueryCost: 5, actualQueryCost: 5, throttleStatus: { maximumAvailable: 2000, currentlyAvailable: 1990, restoreRate: 100 } } } });
+    }) as typeof fetch;
+    return { fetch: f, requetes };
+  }
+
+  it('chaque groupe est compté deux fois : tous, puis abonnées aux e-mails (la requête du groupe plus SUBSCRIBED)', async () => {
+    const attendu: Record<string, [number, number]> = { 'acheteurs:ralentissent': [140, 90], 'grands_comptes:sommeil': [33, 20], 'acheteurs:une_commande_3_12_mois': [310, 200], 'fideles:actives': [75, 70] };
+    for (const [cle, [total, abonnees]] of Object.entries(attendu)) {
+      viderJetons();
+      const { fetch, requetes } = faux((r) => (r.includes("email_subscription_status = 'SUBSCRIBED'") ? abonnees : total));
+      const g = parCle(cle);
+      assert.deepEqual(await lireConsentementSegment(ENV, g.segment, g.filtres, { fetch }), { etat: 'ok', valeur: { total, abonnees, nonAbonnees: total - abonnees } }, cle);
+      assert.deepEqual(requetes.sort(), [REQUETES[cle]!, `${REQUETES[cle]} AND email_subscription_status = 'SUBSCRIBED'`].sort(), cle);
+    }
+  });
+
+  it('le groupe de réachat est compté avec le filtre produit, jamais sans', async () => {
+    viderJetons();
+    const { fetch, requetes } = faux((r) => (r.includes('SUBSCRIBED') ? 4 : 9));
+    const g = groupeReachatProduit(123, 40)!;
+    const r = await lireConsentementSegment(ENV, g.segment, g.filtres, { fetch });
+    assert.deepEqual(r, { etat: 'ok', valeur: { total: 9, abonnees: 4, nonAbonnees: 5 } });
+    assert.ok(requetes.every((q) => q.includes('products_purchased MATCHES (id = 123, date BETWEEN -60d AND -32d)')));
+  });
+});
+
+describe('P · page /emails (lecture du source : la page ne se rend pas sous node --test)', () => {
+  const page = readFileSync(new URL('../app/(app)/emails/page.tsx', import.meta.url), 'utf8');
+  it('l\'angle de message et le rappel de chevauchement suivent le groupe choisi', () => {
+    assert.match(page, /ANGLES_GROUPES_EMAIL\[g\.cle\]/);
+    assert.match(page, /M\.chevauchement/);
+  });
+  it('aucune carte « Paniers abandonnés » ni phrase provisoire tant que le nombre de paniers n\'est pas lu (compterPaniersAbandonnes absent de cette branche)', () => {
+    assert.doesNotMatch(page, /PaniersAbandonnes|paniersSansNombre|paniersPhrase/);
+    assert.equal(Object.hasOwn(EMAILS_EQUIPE, 'paniersSansNombre'), false);
+    assert.ok(PROPOSITIONS_EMAIL.some((p) => p.type === 'compte' && p.cle === 'paniers_abandonnes'), 'la proposition reste dans la liste');
+  });
+  it('le groupe de réachat dit que le compte Shopify inclut les clientes qui ont déjà racheté ; le groupe n\'existe pas d\'avance', () => {
+    assert.match(page, /estGroupeProduit\(g\) && <p[^>]*data-reachat-limite[^>]*>\{M\.reachatInclutRacheteuses\}/);
+    assert.match(page, /estGroupeProduit\(g\) \? M\.groupeReachatAbsent/);
+    assert.deepEqual(trouverMotsInterdits(EMAILS_EQUIPE.reachatInclutRacheteuses), []);
+    assert.deepEqual(trouverMotsInterdits(EMAILS_EQUIPE.groupeReachatAbsent), []);
+    assert.match(EMAILS_EQUIPE.reachatInclutRacheteuses, /déjà racheté/);
+  });
+  it('le groupe de réachat n\'a jamais de lien vers la page Clientes ni de choix dans la liste', () => {
+    assert.match(page, /!estGroupeProduit\(g\) && <Link href=\{hrefClientesDuGroupe\(g\)\}/);
+    assert.match(page, /estGroupeProduit\(g\)\) \{\s*return \(\s*<p className="em-phrase" data-groupe-produit>/);
   });
 });

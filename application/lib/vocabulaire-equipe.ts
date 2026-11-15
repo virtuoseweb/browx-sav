@@ -15,6 +15,7 @@ import type { Intention, Route } from '../../core/route/types.ts';
 import type { ETATS_FIL, StatutBrouillon, StatutEnvoi, StatutEnvoiManuel, StatutPassage, StatutTicket, TypeAlerte, TypeCampagne, StatutCampagne, ModePassage } from '../../store/schema.ts';
 import type { CodeRefus as CodeRefusReglage, CodeRefusMain } from '../../store/reglages.ts';
 import type { CodeRefusModele } from '../../store/modeles.ts';
+import type { PeriodeDerniere } from '../../connectors/shopify.ts';
 import type { CodeRefusTraitement } from '../../store/traitement.ts';
 import type { CodeRefusManuel } from './envoi-manuel.ts';
 
@@ -944,10 +945,33 @@ export const DERNIERE_COMMANDE_GROUPE: Record<string, string> = {
   plus_90j: 'sans commande depuis 90 jours',
   plus_180j: 'sans commande depuis 6 mois',
   plus_365j: 'sans commande depuis un an',
+  entre_60j_180j: 'dont la dernière commande a 2 à 6 mois',
+  entre_90j_365j: 'dont la dernière commande a 3 à 12 mois',
 };
 
 // Groupe restreint à une seule commande (« Nouvelles sans 2e achat ») : suite du nom, et ce que la définition ajoute.
 export const GROUPE_UNE_COMMANDE = { nom: 'sans 2e achat', definition: 'une seule commande' } as const;
+
+// Chantier « Mes chiffres », lot P : groupes ajoutés pour /emails (nom et définition ; les trois groupes déjà là gardent les leurs, composés
+// par lib/business.ts) et phrase d'angle de chaque groupe. Les angles sont des suggestions à valider par Myriam et Cindy, jamais du texte envoyé.
+export const GROUPES_EMAIL_EQUIPE: Record<string, { nom: string; definition: string }> = {
+  'acheteurs:ralentissent': { nom: 'Fidèles qui ralentissent', definition: '2 commandes ou plus, la dernière il y a 2 à 6 mois' },
+  'grands_comptes:sommeil': { nom: 'Fortes valeurs en sommeil', definition: 'montant dépensé au-dessus du seuil, 2 commandes ou plus, la dernière il y a plus de 3 mois' },
+  'acheteurs:une_commande_3_12_mois': { nom: 'Une seule commande, il y a 3 à 12 mois', definition: 'une seule commande, passée il y a 3 à 12 mois' },
+  'fideles:actives': { nom: 'Fidèles actives', definition: '3 commandes ou plus, la dernière il y a moins de 3 mois' },
+  reachat_produit: { nom: 'Réachat d’un produit', definition: 'ont acheté ce produit il y a à peu près le délai habituel entre deux achats' },
+  paniers_abandonnes: { nom: 'Paniers abandonnés (compte seul)', definition: 'paniers commencés et pas finis' },
+};
+export const ANGLES_GROUPES_EMAIL: Record<string, string> = {
+  a_risque: 'Leur rappeler ce qu’elles aimaient et leur proposer une nouveauté',
+  'acheteurs:ralentissent': 'Rappeler le produit qu’elles rachètent d’habitude',
+  'grands_comptes:sommeil': 'Un mot personnel, sans remise d’office',
+  'acheteurs:une_commande_3_12_mois': 'Leur proposer le produit qui va avec leur premier achat',
+  'nouveaux:une_commande': 'Les remercier et leur présenter le reste de la gamme',
+  'pros:plus_90j': 'Prendre des nouvelles et proposer un réassort',
+  'fideles:actives': 'Les remercier et leur donner une avant-première',
+  reachat_produit: 'Rappeler que c’est le moment de recommander',
+};
 
 export const CHIFFRES_EQUIPE = {
   titre: 'Mes chiffres',
@@ -1001,7 +1025,24 @@ export const EMAILS_EQUIPE = {
   apercuShopify: 'Vous écrivez et envoyez l’e-mail dans Shopify Email.',
   apercuResultat: 'Shopify Email compte les commandes passées après votre e-mail.',
   nouvelOnglet: '(s’ouvre dans un nouvel onglet)',
+  // Chantier « Mes chiffres », lot P
+  chevauchement: 'Une cliente peut être dans deux groupes. Ne pas écrire à deux groupes le même jour.',
+  angleTitre: 'Idée de message, à valider par Myriam et Cindy',
+  etiquetteAConfirmer: 'Étiquette à confirmer',
+  produitChoisi: 'Groupe préparé depuis la fiche d’un produit.',
+  autreGroupe: 'Choisir un autre groupe',
+  paniersTitre: 'Paniers abandonnés (compte seul)',
+  paniersPhrase: 'Ici, un compte seulement : il n’y a pas de groupe à préparer. Vérifiez d’abord l’automatisation de panier déjà active dans Shopify, pour ne pas envoyer deux fois le même message.',
+  reachatInclutRacheteuses: 'Ce compte inclut aussi des clientes qui ont déjà racheté ce produit.',
+  groupeReachatAbsent: 'Ce groupe est propre à un produit : il n’existe pas d’avance dans Shopify, Simon doit le créer pour ce produit.',
 } as const;
+
+// Liste déroulante « Dernière commande » de la page Clientes : un libellé par période de PERIODES_DERNIERE (le type refuse une clé oubliée).
+export const PERIODES_DERNIERE_LIBELLES: Record<PeriodeDerniere, string> = {
+  moins_30j: 'il y a moins de 30 jours', moins_90j: 'il y a moins de 90 jours', moins_365j: 'il y a moins d’un an',
+  plus_90j: 'il y a plus de 90 jours', plus_180j: 'il y a plus de 180 jours', plus_365j: 'il y a plus d’un an',
+  entre_60j_180j: 'il y a entre 60 et 180 jours', entre_90j_365j: 'il y a entre 3 et 12 mois',
+};
 
 // --- Lot U7 : Réglages et Réponses types de l'équipe (docs/ux-equipe.md §3.8 et §3.8 bis ; clés ajoutées en fin de fichier) ---
 // Chaque geste garde son nom du bouton au message de retour : « Mettre en pause » → « Le service est en pause », « Couper » → « coupés ».
