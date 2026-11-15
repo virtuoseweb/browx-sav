@@ -144,7 +144,9 @@ describe('Shopify fiable · quota, groupe illisible, liens de commande', () => {
       assert.equal(crm.commandeAffichable(n), true);
       assert.equal(rendre(crm.LienCommande, { numero: n, className: 'code' }), `<a class="code" href="${href}">${n}</a>`);
     }
-    for (const n of ['CMDSORTIEBXRU', 'S-CONSO', '14975BIS', '#', '']) {
+    // « 14975BIS » : réexpédition de 14975, le lien mène à la commande de base avec la mention.
+    assert.equal(rendre(crm.LienCommande, { numero: '14975BIS', className: 'code' }), '<a class="code" href="/commandes/14975">14975BIS</a> <span class="caption secondaire">(réexpédition de la commande)</span>');
+    for (const n of ['CMDSORTIEBXRU', 'S-CONSO', '#', '']) {
       assert.equal(crm.commandeAffichable(n), false);
       assert.equal(rendre(crm.LienCommande, { numero: n, className: 'code' }), `<span class="code">${n}</span>`);
     }

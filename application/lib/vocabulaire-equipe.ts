@@ -268,11 +268,15 @@ export const EXPEDITION_EQUIPE: Record<string, string> = {
 };
 
 // Transporteurs : le nom en clair, jamais le code ni un lien de suivi. Sources : docs/flux-livre-non-recu.md §5 et l'exemple COLISPRIVE du §4.
-// Un code hors de la liste dit « Transporteur inconnu » : jamais le code, jamais un nom deviné (ENL_COL en est un).
+// Un code hors de la liste dit « Transporteur inconnu » : jamais le code, jamais un nom deviné. ENL_COL est l'enlèvement à l'entrepôt (Lot A, 2026-11-15).
+export const ENLEVEMENT_ENTREPOT = 'Enlèvement à l’entrepôt';
 export const TRANSPORTEURS_EXACTS: Record<string, string> = { COLISPRIVE: 'Colis Privé' };
 export const TRANSPORTEURS_PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ['GLS_', 'GLS'], ['GLD_', 'GLS'], ['DPD_', 'DPD'], ['DPC_', 'DPD'], ['MRE', 'Mondial Relay'], ['CPR', 'Colis Privé'], ['UPS', 'UPS'],
   ['CHR', 'Chronopost'], ['COL', 'Colissimo'], ['DHL', 'DHL'],
+  // Codes de GetCarriers (docs/capacites-sav.md) : Colis Privé sans ou avec signature, Chronopost, Colissimo, et l'enlèvement à l'entrepôt (sans suivi).
+  ['CPS', 'Colis Privé'], ['CPA', 'Colis Privé'], ['C2S', 'Chronopost'], ['CHS', 'Chronopost'], ['CEX', 'Colissimo'], ['CAC', 'Colissimo'],
+  ['ENL', ENLEVEMENT_ENTREPOT],
 ];
 export const TRANSPORTEUR_INCONNU = 'Transporteur inconnu';
 export function transporteurEquipe(code: string | null): string {
@@ -1079,3 +1083,58 @@ export const DEMANDER_DEMANDE = {
   titre: 'Demander sur cette demande',
   phrase: 'Je lis ses messages, sa commande et Futurlog, puis je vous réponds. Je ne fais rien à votre place.',
 } as const;
+
+// --- Livraison et suivi d'une commande (Lot A, 2026-11-15) : le bloc partagé de la page commande et de la demande ---
+export const LIVRAISON = {
+  titre: 'Livraison et suivi',
+  lectureEnCours: 'Lecture de la livraison',
+  adresse: 'Adresse de livraison',
+  facturation: 'Adresse de facturation',
+  facturationIdentique: 'Identique à l’adresse de livraison',
+  pointRelais: 'Livraison en point relais',
+  pointRelaisSansNom: 'Nom du point non indiqué',
+  mode: 'Mode de livraison',
+  modeInconnu: 'non indiqué',
+  contact: 'Contact',
+  email: 'E-mail',
+  telephone: 'Téléphone',
+  aucuneAdresse: 'Aucune adresse de livraison sur la commande.',
+  suiviShopify: 'Suivi indiqué dans Shopify',
+  suiviFuturlog: 'Colis vus chez Futurlog',
+  aucunSuivi: 'Pas encore de suivi dans Shopify.',
+  aucunColis: 'Futurlog n’a pas encore de colis pour cette commande.',
+  futurlogIllisible: 'Je n’ai pas pu lire Futurlog pour le moment.',
+  expedieLe: 'expédié le',
+  etatInconnu: 'état inconnu',
+  commandeInconnue: 'Shopify ne connaît aucune commande de ce numéro.',
+  suivreColis: 'Suivre le colis',
+  numeroSuivi: 'n° de suivi',
+  reexpedition: 'réexpédition de la commande',
+  livreeLe: 'livrée le',
+  leDate: 'le',
+  pour: 'Pour',
+  nonIndiquee: 'non indiquée',
+  aucunContact: 'aucun',
+} as const;
+
+// Shopify, Fulfillment.displayStatus : l'état d'une expédition en mots. Un état hors de la liste : « état inconnu », jamais le code.
+export const ETAT_EXPEDITION_SHOPIFY: Record<string, string> = {
+  CONFIRMED: 'confirmée',
+  FULFILLED: 'expédiée',
+  MARKED_AS_FULFILLED: 'marquée expédiée',
+  SUBMITTED: 'transmise au transporteur',
+  LABEL_PURCHASED: 'étiquette achetée',
+  LABEL_PRINTED: 'étiquette imprimée',
+  LABEL_VOIDED: 'étiquette annulée',
+  CARRIER_PICKED_UP: 'pris en charge par le transporteur',
+  DELAYED: 'en retard',
+  IN_TRANSIT: 'en chemin',
+  OUT_FOR_DELIVERY: 'en cours de livraison',
+  ATTEMPTED_DELIVERY: 'livraison tentée',
+  READY_FOR_PICKUP: 'disponible au point de retrait',
+  PICKED_UP: 'retirée',
+  DELIVERED: 'livrée',
+  NOT_DELIVERED: 'non livrée',
+  CANCELED: 'annulée',
+  FAILURE: 'en échec',
+};

@@ -226,7 +226,8 @@ describe('dictionnaire du §4 : mots clés', () => {
     assert.equal(V.transporteurEquipe('MRE_24R'), 'Mondial Relay');
     assert.equal(V.transporteurEquipe('GLS_DEU'), 'GLS');
     assert.equal(V.transporteurEquipe('CHR_13P'), 'Chronopost');
-    assert.equal(V.transporteurEquipe('ENL_COL'), 'Transporteur inconnu');
+    assert.equal(V.transporteurEquipe('ENL_COL'), 'Enlèvement à l’entrepôt');
+    for (const [c, nom] of [['CPS_72A', 'Colis Privé'], ['CPA_72A', 'Colis Privé'], ['C2S_X', 'Chronopost'], ['CHS_X', 'Chronopost'], ['CEX_X', 'Colissimo'], ['CAC_X', 'Colissimo'], ['XYZ_1', 'Transporteur inconnu']] as const) assert.equal(V.transporteurEquipe(c), nom, c);
     assert.equal(V.transporteurEquipe(null), 'Transporteur inconnu');
     assert.equal(V.transporteurEquipe('toString'), 'Transporteur inconnu');
     for (const c of ['COLISPRIVE', 'MRE_24R', 'GLS_DEU', 'DPD_X', 'CPR_72A', 'UPS_ST', 'DHL_X', 'ENL_COL']) assert.deepEqual(trouverMotsInterdits(V.transporteurEquipe(c)), [], c);

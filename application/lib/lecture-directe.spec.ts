@@ -7,7 +7,7 @@ import { reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import {
   NOMS_FILS_MAX, lireNomsDesFils,
-  FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, colisImmobiles, lireActiviteClient, lireClientShopify, lireClientsShopify, lireColisImmobiles, lireCommandeShopify,
+  FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, colisImmobiles, lireActiviteClient, lireClientShopify, lireClientsShopify, lireColisImmobiles, lireCommandeShopify, lireLivraisonShopify,
   lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNombreCommandes, lireNomsClients, lireProduitsComparees, lireSegment, lireSegmentPage, lireVentes, lireVentesComparees,
   rechercherClientsShopify, requeteColisEnRoute, viderJetons,
 } from './lecture-directe.ts';
@@ -122,6 +122,25 @@ describe('Shopify en direct', () => {
     viderJetons(); // le jeton de la lecture précédente est gardé : on veut ici un échange refusé
     const refus = simule([[/oauth/, () => json({ error: 'invalid_client' }, 401)]]);
     assert.deepEqual(await lireCommandeShopify(ENV_SHOPIFY, '#15400', { fetch: refus.fetch }), { etat: 'indisponible', raison: 'refus', code: 'invalid_client' });
+  });
+
+  it('livraison et suivi (Lot A) : requête en lecture seule avec les champs d\'adresse et de suivi, décodée ; sans configuration, aucun appel', async () => {
+    const noeud = {
+      name: '#15400', email: 'x@example.test', phone: null,
+      shippingAddress: { name: 'Camille Exemple', company: 'Tabac Test', address1: '5 place Fictive', address2: null, zip: '75000', city: 'Ville-Test', country: 'France', phone: null },
+      billingAddress: null, shippingLines: { nodes: [{ title: 'Point Relais', code: 'MR', source: 'app' }] }, customAttributes: [],
+      fulfillments: [{ status: 'SUCCESS', displayStatus: 'IN_TRANSIT', createdAt: '2026-11-10T09:00:00Z', deliveredAt: null, trackingInfo: [{ company: 'Colissimo', number: 'AB1', url: 'https://www.laposte.fr/s?c=AB1' }] }],
+    };
+    const { fetch, appels } = simule([[/oauth/, () => json({ access_token: 'j' })], [/graphql/, () => json({ data: { orders: { nodes: [noeud] } } })]]);
+    const r = await lireLivraisonShopify(ENV_SHOPIFY, '#15400', { fetch });
+    assert.ok(r.etat === 'ok' && r.valeur !== null);
+    assert.equal(r.valeur.pointRelais?.nom, 'Tabac Test');
+    assert.equal(r.valeur.expeditions[0]!.suivis[0]!.url, 'https://www.laposte.fr/s?c=AB1');
+    const requete = String(JSON.parse(String(appels.find((a) => /graphql/.test(a.url))!.init.body)).query);
+    assert.match(requete, /^query /);
+    assert.doesNotMatch(requete, /mutation/);
+    for (const champ of ['shippingAddress', 'billingAddress', 'shippingLines', 'customAttributes', 'trackingInfo(first: 5) { company number url }']) assert.ok(requete.includes(champ), champ);
+    assert.deepEqual(await lireLivraisonShopify({}, '#15400', { fetch }), { etat: 'indisponible', raison: 'non_configure', code: null });
   });
 });
 

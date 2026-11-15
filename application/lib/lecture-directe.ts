@@ -11,10 +11,10 @@ import { ErreurGmail, echangerJeton, getThread } from '../../connectors/gmail.ts
 import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import {
   ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify, NUMEROS_MAX, porteeLecture, PLAFOND_COUT, TAILLE_SEGMENT_MAX, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
-  compterSegment, ficheDeCommande, historiqueClient, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
+  compterSegment, ficheDeCommande, historiqueClient, livraisonDeCommande, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
 import type {
-  ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, MembreSegment, Segment,
+  ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, LivraisonShopify, MembreSegment, Segment,
 } from '../../connectors/shopify.ts';
 import { estFormulaire, parserFormulaire } from '../../eval/extract.ts';
 import { nomPlausible } from '../../jobs/entree.ts';
@@ -315,6 +315,13 @@ export async function lireCommandeShopify(env: Env, numero: string, o: Options =
     const f = await ficheDeCommande(config, jeton, numero);
     return f && { commande: sansEmail(f.commande), tags: f.tags, client: f.client };
   }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// Livraison et suivi d'une commande (adresses, mode, point relais, suivi des expéditions) : lus pour le rendu, jamais gardés ni écrits.
+export async function lireLivraisonShopify(env: Env, numero: string, o: Options = {}): Promise<Lecture<LivraisonShopify | null>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, (jeton) => livraisonDeCommande(config, jeton, numero)), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 
 // ---------- Shopify : clients (CRM de l'application, lot L7b) ----------
