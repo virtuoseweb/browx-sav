@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ErreurAuthShopify, ErreurShopify } from '../connectors/shopify.ts';
 import { categorieCanonique } from '../core/route.ts';
-import { identifierClient, NOMS_MAX_PAR_PASSAGE } from './identite.ts';
+import { identifierClient, memeNom, NOMS_MAX_PAR_PASSAGE } from './identite.ts';
 import { nomPlausible } from './entree.ts';
 
 const cmd = (n: string) => ({ numero: n }) as never;
@@ -57,6 +57,52 @@ describe('identifierClient', () => {
     assert.equal(await identifierClient(s, { demandeur: D, nomLu: null }, [], true, [], donnee, { restant: 3 }), null);
     assert.equal(await identifierClient({}, { demandeur: D, nomLu: 'Vanessa Exemple' }, [], true, [], donnee, { restant: 3 }), null);
     assert.ok(NOMS_MAX_PAR_PASSAGE > 0);
+  });
+});
+
+describe('identifierClient : rattachement par le n° cité (autre adresse que la commande)', () => {
+  const ligne = (numero: string, clientId: string | null, nom: string | null) => ({ numero, email: 'commande@exemple.test', clientId, nom });
+  it('n° cité, commande d\'une autre adresse, même nom (mots dans un autre ordre, accents) ⇒ « commande », sans recherche par le nom', async () => {
+    let parNom = 0;
+    const s = { clientsDesCommandes: async (n: string[]) => n.map((x) => ligne(x, '77', 'Amélie Exemple-Test')), clientParNom: async () => { parNom++; return null; } };
+    const b = { restant: 5 };
+    const r = await identifierClient(s, { demandeur: D, nomLu: 'exemple test AMELIE' }, [], true, ['#15984'], donnee, b);
+    assert.deepEqual(r, { clientShopifyId: '77', commandesRetrouvees: [], retrouvePar: 'commande' });
+    assert.equal(parNom, 0);
+    assert.equal(b.restant, 4);
+  });
+
+  it('nom différent, nom absent, un seul mot, commande sans compte, deux clients : rien par la commande ; la recherche par le nom prend le relais', async () => {
+    const cas: [string | null, ReturnType<typeof ligne>[]][] = [
+      ['Autre Personne', [ligne('#1', '77', 'Amelie Exemple')]],
+      ['Amelie', [ligne('#1', '77', 'Amelie')]],
+      ['Amelie Exemple', [ligne('#1', null, 'Amelie Exemple')]],
+      ['Amelie Exemple', [ligne('#1', '77', 'Amelie Exemple'), ligne('#2', '78', 'Amelie Exemple')]],
+      ['Amelie Exemple', [ligne('#1', '77', null)]],
+    ];
+    for (const [nomLu, lignes] of cas) {
+      const s = { clientsDesCommandes: async () => lignes, clientParNom: async () => ({ id: '5', numeros: ['#9'] }) };
+      const r = await identifierClient(s, { demandeur: D, nomLu }, [], true, ['#1', '#2'], donnee, { restant: 5 });
+      assert.deepEqual(r, { clientShopifyId: '5', commandesRetrouvees: ['#9'], retrouvePar: 'nom' }, String(nomLu));
+    }
+  });
+
+  it('erreur de lecture : la recherche par le nom prend le relais ; arrêt du passage : remonte ; sans nom lu : aucune requête', async () => {
+    const panne = { clientsDesCommandes: async () => { throw new ErreurShopify(500, 'x', 'HTTP_500'); }, clientParNom: async () => null };
+    assert.equal(await identifierClient(panne, { demandeur: D, nomLu: 'Amelie Exemple' }, [], true, ['#1'], donnee, { restant: 5 }), null);
+    const auth = { clientsDesCommandes: async () => { throw new ErreurAuthShopify(401, 'x'); } };
+    await assert.rejects(identifierClient(auth, { demandeur: D, nomLu: 'Amelie Exemple' }, [], true, ['#1'], donnee, { restant: 5 }));
+    let appels = 0;
+    const compte = { clientsDesCommandes: async () => { appels++; return []; } };
+    assert.equal(await identifierClient(compte, { demandeur: D, nomLu: null }, [], true, ['#1'], donnee, { restant: 5 }), null);
+    assert.equal(appels, 0);
+  });
+
+  it('memeNom : au moins deux mots, mêmes mots repliés', () => {
+    assert.equal(memeNom('Jean-Pierre Exemple', 'exemple jean pierre'), true);
+    assert.equal(memeNom('Exemple', 'Exemple'), false);
+    assert.equal(memeNom('Jean Exemple', 'Jean Exemple Autre'), false);
+    assert.equal(memeNom(null, 'Jean Exemple'), false);
   });
 });
 

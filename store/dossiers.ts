@@ -189,7 +189,7 @@ export interface ContexteRattachement {
   clientConnu?: boolean | null;
   // Lot « identité de la cliente » : client Shopify et commandes retrouvées (jobs/identite.ts), libellé canonique de la catégorie du formulaire.
   // Écrits sur la décision comme clientConnu ; absents : null. Ne modifient jamais la décision du routeur (déjà calculée).
-  identite?: { clientShopifyId: string | null; commandesRetrouvees: string[]; retrouvePar: 'adresse' | 'nom' } | null;
+  identite?: { clientShopifyId: string | null; commandesRetrouvees: string[]; retrouvePar: 'adresse' | 'nom' | 'commande' } | null;
   categorieFormulaire?: string | null;
 }
 

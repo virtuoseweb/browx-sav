@@ -18,4 +18,6 @@ export const IDENTITE = {
   // « Ce que j'ai vérifié » : la commande n'est pas citée, elle a été retrouvée à partir de la cliente.
   retrouveeAdresse: (numero: string, jour: string, etat: string | null) => `Commande retrouvée par son adresse e-mail : ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}`,
   retrouveeNom: (numero: string, jour: string, etat: string | null) => `Commande retrouvée par son nom, à confirmer : ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}`,
+  // Commande citée passée avec une autre adresse e-mail, au même nom (jobs/identite.ts, retrouvePar = 'commande') : c'est bien la sienne.
+  autreAdresseMemeNom: (numero: string, jour: string, etat: string | null) => `Commande ${numero} du ${jour}${etat === null ? '' : `, ${etat}`}, passée avec une autre adresse e-mail à son nom`,
 } as const;

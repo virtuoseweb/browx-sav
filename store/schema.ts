@@ -148,7 +148,7 @@ export const decisions = pgTable('decisions', {
   // vue, l'enquête et la réponse proposée : jamais le routeur ni un envoi automatique.
   clientShopifyId: text('client_shopify_id'),
   commandesRetrouvees: text('commandes_retrouvees').array(),
-  retrouvePar: text('retrouve_par').$type<'adresse' | 'nom'>(),
+  retrouvePar: text('retrouve_par').$type<'adresse' | 'nom' | 'commande'>(),
   categorieFormulaire: text('categorie_formulaire'),
 }, (t) => [
   unique('decisions_message_version').on(t.messageGmail, t.versionRouteur),

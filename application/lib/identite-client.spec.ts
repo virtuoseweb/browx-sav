@@ -118,6 +118,12 @@ describe('« Ce que j\'ai vérifié » : commande retrouvée', () => {
     assert.match(nom!.faits[0]!.texte, /^Commande retrouvée par son nom, à confirmer : #15300 du /);
     const [citee] = faitsVerifies(autre, MAINTENANT);
     assert.match(citee!.faits[0]!.texte, /n’est pas à son adresse e-mail/);
+  });  it('par le n° cité et le même nom (autre adresse) : la commande est la sienne, la phrase dit « autre adresse e-mail à son nom »', () => {
+    const autre = { ...base, shopify: [{ ...base.shopify![0]!, duClient: false }] };
+    const [c] = faitsVerifies({ ...autre, retrouvee: 'commande' }, MAINTENANT);
+    assert.match(c!.faits[0]!.texte, /^Commande #15300 du .+, passée avec une autre adresse e-mail à son nom$/);
+    const [meme] = faitsVerifies({ ...base, retrouvee: 'commande' }, MAINTENANT);
+    assert.match(meme!.faits[0]!.texte, /^Commande #15300 du /);
   });
 });
 

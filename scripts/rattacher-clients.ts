@@ -17,7 +17,7 @@ import type { CommandeShopify } from '../connectors/shopify.ts';
 import { categorieCanonique } from '../core/route.ts';
 import { NOMS_MAX_PAR_PASSAGE, identifierClient } from '../jobs/identite.ts';
 import type { SourcesIdentite } from '../jobs/identite.ts';
-import { analyserFil } from '../jobs/entree.ts';
+import { analyserFil, numerosCites } from '../jobs/entree.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { decisions } from '../store/schema.ts';
@@ -41,7 +41,7 @@ export async function rattacher(db: Db, sources: SourcesRattrapage, p: Parametre
   const max = Math.min(Math.max(1, Math.trunc(p.max)), MAX_ABSOLU);
   const bilan: Bilan = { examinees: 0, rattachees: 0, sansResultat: 0, fil_illisible: 0, ecartees: 0, erreurs: 0, derniere: null };
   // Décision la plus récente de chaque fil, hors rejeu, sans identité : une ligne par fil (le fil porte la demande).
-  const lignes = await db.selectDistinctOn([decisions.filId], { id: decisions.id, filId: decisions.filId, identite: decisions.retrouvePar })
+  const lignes = await db.selectDistinctOn([decisions.filId], { id: decisions.id, filId: decisions.filId, identite: decisions.retrouvePar, retenu: decisions.numeroRetenu, extraits: decisions.numerosExtraits })
     .from(decisions)
     .where(and(not(like(decisions.versionRouteur, '%\\-rejeu')), p.apres === null ? undefined : lt(decisions.id, p.apres)))
     .orderBy(decisions.filId, desc(decisions.decideLe), desc(decisions.id));
@@ -72,7 +72,9 @@ export async function rattacher(db: Db, sources: SourcesRattrapage, p: Parametre
       } catch (e) {
         if (!estDonnee(e)) throw e;
       }
-      const identite = await identifierClient(sources, f, historique, lue, [], (e) => e instanceof ErreurAuthShopify, budgetNoms);
+      // N° cités par la décision : une commande passée avec une autre adresse rattache la demande quand le nom concorde (jobs/identite.ts).
+      const cites = [...new Set([...numerosCites(f, null, null), ...(c.retenu === null ? [] : [c.retenu]), ...(c.extraits ?? [])])];
+      const identite = await identifierClient(sources, f, historique, lue, cites, (e) => e instanceof ErreurAuthShopify, budgetNoms);
       const categorie = f.canal === 'formulaire' ? categorieCanonique(f.categorie) : null;
       if (identite === null && categorie === null) {
         bilan.sansResultat++;

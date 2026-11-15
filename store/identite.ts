@@ -1,20 +1,20 @@
 // Identité de la cliente gardée avec les décisions (lot « identité de la cliente », colonnes de migrations/0026_identite_client.sql) : lecture
 // pour l'application. Aucune donnée personnelle : un identifiant Shopify, des n° de commande, un libellé de catégorie du jeu fermé.
 // Valeur la plus récente d'abord : une décision sans identité (Shopify indisponible ce jour-là) n'efface pas celle d'avant.
-import { and, desc, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { decisions } from './schema.ts';
 
 export interface IdentiteLue {
   clientShopifyId: string | null; // jamais deux clients : null quand l'adresse en donnait plusieurs
   commandes: string[]; // commandes récentes retrouvées, distinctes des n° cités, la plus récente d'abord
-  retrouvePar: 'adresse' | 'nom'; // 'nom' : à confirmer
+  retrouvePar: 'adresse' | 'nom' | 'commande'; // 'nom' : à confirmer ; 'commande' : n° cité et nom concordant (jobs/identite.ts)
 }
 
 type Lecture = Pick<Db, 'selectDistinctOn'>;
 
 const colonnes = { cle: decisions.demandeurHache, dossier: decisions.dossierId, id: decisions.clientShopifyId, commandes: decisions.commandesRetrouvees, par: decisions.retrouvePar };
-const lue = (l: { id: string | null; commandes: string[] | null; par: 'adresse' | 'nom' | null }): IdentiteLue | null =>
+const lue = (l: { id: string | null; commandes: string[] | null; par: 'adresse' | 'nom' | 'commande' | null }): IdentiteLue | null =>
   l.par === null ? null : { clientShopifyId: l.id, commandes: l.commandes ?? [], retrouvePar: l.par };
 
 // Par empreinte du demandeur (une seule requête pour toute une page de liste).
@@ -49,4 +49,15 @@ export async function categoriesFormulaireDesDossiers(db: Lecture, ids: number[]
     .orderBy(decisions.dossierId, desc(decisions.decideLe), desc(decisions.id));
   for (const l of lignes) if (l.dossier !== null && l.categorie !== null) r.set(l.dossier, l.categorie);
   return r;
+}
+
+// Toutes les empreintes rattachées à un client Shopify par le passage (adresse, nom, n° cité au même nom) : une cliente qui écrit d'une autre
+// adresse que celle de ses commandes retrouve ainsi toutes ses demandes sur sa fiche (Simon, 2026-11-15). Rattachement le plus récent de chaque
+// empreinte seulement : une empreinte rattachée ensuite à un autre client n'est plus la sienne.
+export async function empreintesDuClientShopify(db: Lecture, clientShopifyId: string): Promise<string[]> {
+  const lignes = await db.selectDistinctOn([decisions.demandeurHache], { cle: decisions.demandeurHache, id: decisions.clientShopifyId }).from(decisions)
+    .where(and(isNotNull(decisions.demandeurHache), isNotNull(decisions.clientShopifyId), inArray(decisions.demandeurHache,
+      db.selectDistinctOn([decisions.demandeurHache], { cle: decisions.demandeurHache }).from(decisions).where(eq(decisions.clientShopifyId, clientShopifyId)))))
+    .orderBy(decisions.demandeurHache, desc(decisions.decideLe), desc(decisions.id));
+  return lignes.flatMap((l) => (l.cle !== null && l.id === clientShopifyId ? [l.cle] : []));
 }

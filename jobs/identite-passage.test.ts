@@ -14,7 +14,7 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const { ouvrir } = await import('../store/db.ts');
 const { decoderFil } = await import('../connectors/gmail.ts');
 const { executerPassage, stockageReel } = await import('./passage.ts');
-const { categoriesFormulaireDesDossiers, identiteDuDossier, identitesParEmpreintes } = await import('../store/identite.ts');
+const { categoriesFormulaireDesDossiers, empreintesDuClientShopify, identiteDuDossier, identitesParEmpreintes } = await import('../store/identite.ts');
 const { hacherDemandeur } = await import('../store/db.ts');
 const { ErreurShopify } = await import('../connectors/shopify.ts');
 
@@ -117,6 +117,34 @@ describe('identité de la cliente au passage (Postgres réel jetable)', { skip: 
     assert.equal((await identiteDuDossier(base.db, idDe(hache)))?.clientShopifyId, '777');
     assert.equal((await categoriesFormulaireDesDossiers(base.db, dossiers.map((d) => Number(d.id)))).get(idDe(hacherDemandeur('inconnue@exemple.test')!)), 'Livraison / Suivi de colis');
     assert.deepEqual(appels.noms.sort(), ['Camille Exemple', 'Vanessa Exemple'], 'une adresse qui donne des commandes ne déclenche pas la recherche par le nom');
+  });
+
+  it('autre adresse que la commande citée, même nom : « commande », client de la commande ; la fiche réunit les deux adresses ; nom différent : rien', async () => {
+    const citeA = (id: string, nom: string, email: string) => message(id, 'Boutique <mailer@shopify.com>', 'Nouveau message de client',
+      `Nom: ${nom}\nE-mail: ${email}\nNuméro De Commande #: 15300\nQuel Est Le Sujet De Votre Demande ?: Autre demande\nMessage: Bonjour, ma commande est arrivée abîmée, que faire ? Merci de me répondre.`,
+      [{ name: 'Reply-To', value: `${nom} <${email}>` }]);
+    const fils: Record<string, unknown> = {
+      adresse: FILS.adresse,
+      vacances: { id: 'vacances', historyId: '1', messages: [citeA('v1', 'Connue Prenom', 'vacances@exemple.test')] },
+      tiers: { id: 'tiers', historyId: '1', messages: [citeA('t1', 'Autre Personne', 'tiers@exemple.test')] },
+    };
+    const sources = {
+      ...avecIdentite,
+      listerFils: async () => Object.keys(fils).map((id) => ({ id, historyId: '1' })),
+      lireFil: async (id: string) => decoderFil(fils[id] as never),
+      async clientsDesCommandes(numeros: string[]) {
+        return numeros.map((numero) => ({ numero, email: 'connue@exemple.test', clientId: numero === '#15300' || numero === '#15200' ? '777' : '0', nom: 'Prénom Connue' }));
+      },
+    };
+    await passer(sources);
+    const l = Object.fromEntries((await lignes()).map((x) => [x.fil_id, x]));
+    assert.equal(l.vacances!.retrouve_par, 'commande');
+    assert.equal(l.vacances!.client_shopify_id, '777');
+    assert.equal(l.tiers!.retrouve_par, null, 'nom différent : le n° cité ne rattache pas');
+    assert.equal(l.tiers!.client_shopify_id, null);
+    assert.equal(l.vacances!.route, l.tiers!.route, 'le rattachement ne change pas la décision du routeur');
+    assert.deepEqual((await empreintesDuClientShopify(base.db, '777')).sort(), [hacherDemandeur('connue@exemple.test')!, hacherDemandeur('vacances@exemple.test')!].sort());
+    assert.deepEqual(await empreintesDuClientShopify(base.db, '999'), []);
   });
 
   it('aucun changement de décision : même route, même motif, même règle sans les sources d\'identité', async () => {

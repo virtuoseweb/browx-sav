@@ -12,7 +12,7 @@ import { exceptionsATraiter } from '../../../../lib/conversation.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
 import { faitsDeLaDemande, marquesDesDecisions } from '../../../../lib/demandes-base.ts';
 import { sujetAffiche } from '../../../../lib/demandes.ts';
-import { identiteDuDossier } from '../../../../../store/identite.ts';
+import { empreintesDuClientShopify, identiteDuDossier } from '../../../../../store/identite.ts';
 import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '../../../../lib/lecture-directe.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDE } from '../../../../lib/vocabulaire-equipe.ts';
@@ -21,7 +21,7 @@ import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
 import { STATUTS_MANUEL_BLOQUANT, observationsColis } from '../../../../../store/schema.ts';
-import { clientParEmpreinte, dossier, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
+import { clientParEmpreintes, dossier, estOuvert, lecteurSql } from '../../../../../store/vue-client.ts';
 import { inArray } from 'drizzle-orm';
 import { Section } from '../../../../lib/affichage.tsx';
 import { agentBoutiqueOuvert } from '../../../../components/agent-boutique.ts';
@@ -104,8 +104,10 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // Lot « identité de la cliente » : sans n° cité, les commandes retrouvées par le passage (adresse, ou nom à confirmer) tiennent lieu de n° :
   // mêmes lectures Shopify et Futurlog, et « Ce que j'ai vérifié » dit comment elles ont été retrouvées.
   const identite = await identiteDuDossier(db, d.id).catch(() => null);
-  // Ses autres demandes (même demandeur), ouvertes d'abord : lecture de la base seule ; en échec, la page se lit sans elles.
-  const autres = d.client === null ? [] : autresDemandes(await clientParEmpreinte(lecteurSql(db), d.client).catch(() => []), d.id, (x) => estOuvert(x, maintenant));
+  // Ses autres demandes, ouvertes d'abord : celles du même demandeur et celles de ses autres adresses rattachées au même client Shopify
+  // (store/identite.ts empreintesDuClientShopify). Lecture de la base seule ; en échec, la page se lit sans elles.
+  const empreintes = d.client === null ? [] : [...new Set([d.client, ...(identite?.clientShopifyId ? await empreintesDuClientShopify(db, identite.clientShopifyId).catch(() => []) : [])])];
+  const autres = empreintes.length === 0 ? [] : autresDemandes(await clientParEmpreintes(lecteurSql(db), empreintes).catch(() => []), d.id, (x) => estOuvert(x, maintenant));
   const retrouvees = d.commandes.length === 0 && identite !== null ? identite.commandes.slice(0, COMMANDES_RETROUVEES_AFFICHEES) : [];
   const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
   const shopify = d.client === null || numeros.length === 0 ? null : lireClientShopify(process.env, d.client, numeros, maintenant);
@@ -147,7 +149,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {
-      numeros, futurlog: futurlog.lignes, observations, retrouvee: retrouvees.length > 0 ? identite!.retrouvePar : null,
+      numeros, futurlog: futurlog.lignes, observations, retrouvee: retrouvees.length > 0 || identite?.retrouvePar === 'commande' ? identite!.retrouvePar : null,
       tickets: chronologie.flatMap((e) => (e.genre === 'ticket' ? [{ commande: e.commande, statut: e.statut, le: e.le }] : [])),
     },
     identiteId: identite?.clientShopifyId ?? null,

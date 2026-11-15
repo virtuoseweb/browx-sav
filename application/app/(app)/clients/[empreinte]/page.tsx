@@ -126,7 +126,7 @@ async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: strin
   // reste à confirmer, la fiche n'est qu'un lien. Un client qui n'existe plus dans Shopify (supprimé) ne mène nulle part.
   const idRetrouve = identite?.clientShopifyId ?? null;
   const existe = idRetrouve === null ? false : await lireNomsParIds(process.env, [idRetrouve]).then((l) => l.etat === 'ok' && Object.hasOwn(l.valeur, idRetrouve), () => false);
-  if (existe && identite?.retrouvePar === 'adresse') redirect(hrefClientShopify(idRetrouve!));
+  if (existe && (identite?.retrouvePar === 'adresse' || identite?.retrouvePar === 'commande')) redirect(hrefClientShopify(idRetrouve!));
   const titre = issue.genre === 'sans-compte' ? PHRASES.clienteSansCompte : issue.genre === 'non-retrouvee' ? FICHE_CLIENTE.nonRetrouvee : FICHE_CLIENTE.nonCherchee;
   const phrase = lecture !== null && lecture.etat !== 'ok' ? <SourceIndisponible source="Shopify" lecture={lecture} role="equipe" />
     : existe ? <p className="secondaire marge-nulle">{IDENTITE.fichePossible} <Link href={hrefClientShopify(idRetrouve!)} data-fiche-possible>{IDENTITE.ouvrirFiche}</Link>.</p>

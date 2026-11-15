@@ -34,7 +34,7 @@ import type { DossierResume } from '../../../../../../store/vue-client.ts';
 import { etatsFuturlogDe, joursDepuis } from '../../../../../../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../../../../../../store/etats-futurlog.ts';
 import { clientParEmpreintes, estOuvert, lecteurSql } from '../../../../../../store/vue-client.ts';
-import { categoriesFormulaireDesDossiers } from '../../../../../../store/identite.ts';
+import { categoriesFormulaireDesDossiers, empreintesDuClientShopify } from '../../../../../../store/identite.ts';
 import '../../clientes.css';
 
 export const dynamic = 'force-dynamic';
@@ -242,7 +242,8 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
   const maintenant = new Date();
   const db = base().db;
   const [dossiers, etats] = await Promise.all([
-    clientParEmpreintes(lecteurSql(db), f.empreintes),
+    // Adresses des commandes Shopify, plus celles d'où la cliente a écrit au SAV, rattachées à ce client au passage (autre adresse, même nom).
+    empreintesDuClientShopify(db, id).catch(() => [] as string[]).then((rattachees) => clientParEmpreintes(lecteurSql(db), [...new Set([...f.empreintes, ...rattachees])])),
     etatsFuturlogDe(db, f.commandes.map((c) => c.numero)),
   ]);
   const [intentions, groupes, categories] = await Promise.all([
