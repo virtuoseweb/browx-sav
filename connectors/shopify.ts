@@ -825,6 +825,10 @@ export const PERIODES_DERNIERE = {
   plus_90j: 'last_order_date < -90d',
   plus_180j: 'last_order_date < -180d',
   plus_365j: 'last_order_date < -365d',
+  // Fenêtres fermées des deux côtés (chantier « Mes chiffres », §D.7) : deux conditions jointes par AND comme a_risque. Opérateurs et décalages documentés
+  // (shopify.dev, lu le 2026-11-15) ; une sonde de comptage (compterSegment) valide chaque clé avant mise en service.
+  entre_60j_180j: 'last_order_date >= -180d AND last_order_date < -60d',
+  entre_90j_365j: 'last_order_date >= -365d AND last_order_date < -90d',
 } as const;
 export type PeriodeDerniere = keyof typeof PERIODES_DERNIERE;
 
@@ -834,8 +838,12 @@ export interface FiltresSegment {
   depenseMin?: number; // entier de 1 à 10 000 000
   derniere?: PeriodeDerniere;
   abonneesEmail?: true; // seulement les clientes abonnées aux e-mails marketing (email_subscription_status = 'SUBSCRIBED', valeur documentée)
+  // A acheté ce produit entre il y a `depuisJours` et il y a `jusquaJours` jours (entiers ; id de 1 à 999 999 999 999 999, jours de 1 à 1 095,
+  // depuisJours >= jusquaJours) : products_purchased MATCHES (id = …, date BETWEEN -Nd AND -Md), forme documentée.
+  produit?: { id: number; depuisJours: number; jusquaJours: number };
 }
 export const BORNES_FILTRES = { commandesMin: [1, 100_000], commandesExactes: [1, 100_000], depenseMin: [1, 10_000_000] } as const;
+export const BORNES_FILTRE_PRODUIT = { id: [1, 999_999_999_999_999], jours: [1, 1_095] } as const;
 
 // Tri par en-tête : clé de l'application → sortKey de customerSegmentMembers.
 export const TRIS = { commandes: 'number_of_orders', depense: 'amount_spent', derniere: 'last_order_date', anciennete: 'created_at' } as const;
@@ -861,6 +869,13 @@ export function requeteSegment(segment: Segment, filtres: FiltresSegment = {}): 
     } else if (cle === 'abonneesEmail') {
       if (v !== true) throw invalide('filtre');
       conditions.push("email_subscription_status = 'SUBSCRIBED'");
+    } else if (cle === 'produit') {
+      if (typeof v !== 'object' || v === null) throw invalide('nombre');
+      const { id, depuisJours, jusquaJours } = v as Record<string, unknown>;
+      const entier = (x: unknown, [min, max]: readonly [number, number]): x is number => typeof x === 'number' && Number.isInteger(x) && x >= min && x <= max;
+      if (Object.keys(v).some((k) => !['id', 'depuisJours', 'jusquaJours'].includes(k))) throw invalide('filtre');
+      if (!entier(id, BORNES_FILTRE_PRODUIT.id) || !entier(depuisJours, BORNES_FILTRE_PRODUIT.jours) || !entier(jusquaJours, BORNES_FILTRE_PRODUIT.jours) || depuisJours < jusquaJours) throw invalide('nombre');
+      conditions.push(`products_purchased MATCHES (id = ${id}, date BETWEEN -${depuisJours}d AND -${jusquaJours}d)`);
     } else {
       throw invalide('filtre');
     }
@@ -1147,28 +1162,34 @@ export async function lignesDePeriode(
   }
 }
 
-// ---------- agrégat quotidien des ventes (lot ventes-produits, jobs/ventes.ts) ----------
+// ---------- agrégat quotidien des ventes (lot ventes-produits, jobs/ventes.ts ; chantier « Mes chiffres », jobs/ventes-histo.ts) ----------
 // Lecture « query » seule, portée read_orders (et read_all_orders au-delà de 60 jours : sans elle Shopify OMET en silence les commandes plus anciennes,
-// sans erreur ; le job le vérifie sur les portées du jeton). Aucune donnée personnelle demandée : ni client, ni adresse, ni e-mail, ni nom ni numéro
-// de commande. L'identifiant `id` de la commande ne sert qu'à relire ses lignes au-delà de la dixième. Noms de champs de la documentation Admin GraphQL
+// sans erreur ; le job le vérifie sur les portées du jeton). Données personnelles : ni adresse, ni e-mail, ni nom de personne. Deux identifiants seulement,
+// lus pour être HACHÉS par agregerJour (store/ventes-calcul.ts) et jamais écrits en clair : le numéro de commande (`name`, « #15400 ») et l'identifiant du
+// client (`customer { id }`, gid). L'identifiant `id` de la commande ne sert qu'à relire ses lignes au-delà de la dixième. Noms de champs de la documentation Admin GraphQL
 // (Order.updatedAt, totalPriceSet, totalRefundedSet, lineItems.product.id), pas encore vérifiés par un appel réel : la sonde (jobs/ventes.ts --sonde) le dit.
 //   1. commandesMisesAJour : quelles commandes ont bougé depuis un instant (date de création et de mise à jour seulement), triées par mise à jour.
 //   2. commandesDuJour : TOUTES les commandes créées un jour de Paris (minuit à minuit), avec toutes leurs lignes, ou rien (lecture incomplète).
 //   3. capaciteDuSeau : une requête à un point, pour lire la capacité du seau avant de choisir la taille d'une page.
 
-export const COMMANDES_PAR_PAGE_JOUR = 20;
+export const COMMANDES_PAR_PAGE_JOUR = 15;
 export const LIGNES_PAR_COMMANDE_JOUR = 10;
 export const LIGNES_PAR_PAGE_SUPPLEMENT = 50;
-// Coût demandé, règle Shopify : un objet 1, une connexion 2 + first × (coût d'un nœud). Une commande : elle-même 1, totalPriceSet 1 + shopMoney 1,
-// totalRefundedSet 1 + shopMoney 1, lineItems (2 + 10 × (ligne 1 + product 1)) = 27. Une page de 20 : 2 + 20 × 27 = 542.
-export const COUT_DEMANDE_COMMANDE_JOUR = 1 + 2 + 2 + 2 + LIGNES_PAR_COMMANDE_JOUR * 2;
+// Coût demandé, règle Shopify : un objet 1, une connexion 2 + first × (coût d'un nœud). Une commande : elle-même 1, customer 1, cinq montants à 2
+// (totalPriceSet, totalRefundedSet, totalDiscountsSet, totalShippingPriceSet, totalTaxSet : objet 1 + shopMoney 1) = 10, lineItems 2 + 10 × (ligne 1 +
+// product 1 + variant 1 + discountedTotalSet 2 = 5) = 52. Total 64 points (ancienne requête : 27). Une page de 15 : 2 + 15 × 64 = 962, sous le plafond de 1 000
+// (16 commandes : 1 026, au-dessus). Coût demandé, à confirmer par jobs/ventes-histo.ts --essai (extensions.cost) : le coût réel facturé est inférieur.
+export const COUT_DEMANDE_COMMANDE_JOUR = 1 + 1 + 5 * 2 + 2 + LIGNES_PAR_COMMANDE_JOUR * 5;
 export const coutPageJour = (commandes: number): number => 2 + commandes * COUT_DEMANDE_COMMANDE_JOUR;
 export const COUT_DEMANDE_PAGE_JOUR = coutPageJour(COMMANDES_PAR_PAGE_JOUR);
-// Commande de plus de 10 lignes : order(id) { lineItems(first: 50, after) } = 1 + 2 + 50 × 2.
-export const COUT_DEMANDE_PAGE_SUPPLEMENT = 1 + 2 + LIGNES_PAR_PAGE_SUPPLEMENT * 2;
+// Commande de plus de 10 lignes : order(id) { lineItems(first: 50, after) } = 1 + 2 + 50 × 5.
+export const COUT_DEMANDE_PAGE_SUPPLEMENT = 1 + 2 + LIGNES_PAR_PAGE_SUPPLEMENT * 5;
 export const COMMANDES_MISES_A_JOUR_PAR_PAGE = 250;
 export const COUT_DEMANDE_PAGE_MISES_A_JOUR = 2 + COMMANDES_MISES_A_JOUR_PAR_PAGE; // champs simples : aucun point
-if (Math.max(COUT_DEMANDE_PAGE_JOUR, COUT_DEMANDE_PAGE_SUPPLEMENT, COUT_DEMANDE_PAGE_MISES_A_JOUR) > PLAFOND_COUT) throw new Error('agrégat des ventes : coût demandé au-dessus du plafond');
+// Catalogue : productVariants(first: 50) = 2 + 50 × (variante 1 + product 1 + inventoryItem 1 + unitCost 1) = 202 ; 250 variantes = 5 pages.
+export const VARIANTES_PAR_PAGE_CATALOGUE = 50;
+export const COUT_DEMANDE_PAGE_CATALOGUE = 2 + VARIANTES_PAR_PAGE_CATALOGUE * 4;
+if (Math.max(COUT_DEMANDE_PAGE_JOUR, COUT_DEMANDE_PAGE_SUPPLEMENT, COUT_DEMANDE_PAGE_MISES_A_JOUR, COUT_DEMANDE_PAGE_CATALOGUE) > PLAFOND_COUT) throw new Error('agrégat des ventes : coût demandé au-dessus du plafond');
 
 // Taille de page des commandes d'un jour pour une capacité de seau donnée : le coût demandé reste sous (capacité − RESERVE_POINTS), le seau étant partagé
 // avec les lectures de l'application. 0 : même une commande seule ne tient pas, la lecture ne se lance pas.
@@ -1231,14 +1252,18 @@ export async function commandesMisesAJour(
   }
 }
 
-const CHAMPS_LIGNE_JOUR = 'title currentQuantity product { id }';
+const CHAMPS_LIGNE_JOUR = 'title quantity currentQuantity product { id } variant { id } discountedTotalSet(withCodeDiscounts: true) { shopMoney { amount } }';
 
 const REQUETE_COMMANDES_DU_JOUR = `query CommandesDuJour($recherche: String!, $apres: String, $n: Int!) {
   orders(first: $n, after: $apres, query: $recherche, sortKey: CREATED_AT) {
     nodes {
-      id createdAt cancelledAt
+      id name createdAt cancelledAt taxesIncluded
+      customer { id }
       totalPriceSet { shopMoney { amount currencyCode } }
       totalRefundedSet { shopMoney { amount } }
+      totalDiscountsSet { shopMoney { amount } }
+      totalShippingPriceSet { shopMoney { amount } }
+      totalTaxSet { shopMoney { amount } }
       lineItems(first: ${LIGNES_PAR_COMMANDE_JOUR}) { nodes { ${CHAMPS_LIGNE_JOUR} } pageInfo { hasNextPage } }
     }
     pageInfo { hasNextPage endCursor }
@@ -1251,12 +1276,16 @@ const REQUETE_LIGNES_SUPPLEMENT = `query LignesDeCommande($id: ID!, $apres: Stri
   }
 }`;
 
-export interface LigneDuJour { produitId: number | null; titre: string; quantite: number } // quantite : currentQuantity
+export interface LigneDuJour { produitId: number | null; varianteId: number | null; titre: string; quantite: number; quantiteInitiale: number; total: string | null }
+// quantite = currentQuantity ; quantiteInitiale = quantity (≥ quantite, sinon forme illisible) ; total = discountedTotalSet.shopMoney.amount, décimal valide ou null
 export interface CommandeDuJour {
-  creeeLe: string;
-  annuleeLe: string | null;
+  creeeLe: string; annuleeLe: string | null;
   total: { montant: string; devise: string } | null; // totalPriceSet.shopMoney : TTC avant remboursements
   rembourse: string | null; // totalRefundedSet.shopMoney.amount
+  remises: string | null; port: string | null; taxe: string | null; // montants décimaux valides ou null
+  taxesIncluses: boolean | null;
+  nom: string | null; // '#15400' seulement si /^#\d{3,9}$/, sinon null (jamais lancer) ; haché, jamais écrit
+  clientId: string | null; // gid brut /^gid:\/\/shopify\/Customer\/[1-9]\d{0,19}$/ ; null : sans compte ; JAMAIS écrit en base
   lignes: LigneDuJour[];
 }
 
@@ -1268,9 +1297,24 @@ function produitId(brut: unknown): number | null {
   return Number(m[1]);
 }
 
+// Montant décimal positif ou nul (« 12.50 ») d'un MoneyBag (objet { shopMoney { amount } }) ; absent ou illisible : null, jamais 0.
+const DECIMAL = /^\d{1,12}(\.\d{1,6})?$/;
+const montantDecimal = (sac: unknown): string | null => {
+  const a = champ(champ(sac, 'shopMoney'), 'amount');
+  return typeof a === 'string' && DECIMAL.test(a) ? a : null;
+};
+// Variante : numérique de gid://shopify/ProductVariant/<n> ; supprimée ou autre forme : null (sans lever, §D.4).
+const varianteId = (brut: unknown): number | null => {
+  const m = typeof champ(brut, 'id') === 'string' ? /^gid:\/\/shopify\/ProductVariant\/([1-9]\d{0,14})$/.exec(champ(brut, 'id') as string) : null;
+  return m === null ? null : Number(m[1]);
+};
+const NOM_COMMANDE = /^#\d{3,9}$/;
+const GID_CLIENT = /^gid:\/\/shopify\/Customer\/[1-9]\d{0,19}$/;
+
 function decoderLigneDuJour(l: unknown): LigneDuJour {
   if (!estObjet(l) || typeof l.title !== 'string' || typeof l.currentQuantity !== 'number' || !Number.isSafeInteger(l.currentQuantity) || l.currentQuantity < 0) throw forme();
-  return { produitId: produitId(l.product), titre: l.title, quantite: l.currentQuantity };
+  if (typeof l.quantity !== 'number' || !Number.isSafeInteger(l.quantity) || l.quantity < l.currentQuantity) throw forme();
+  return { produitId: produitId(l.product), varianteId: varianteId(l.variant), titre: l.title, quantite: l.currentQuantity, quantiteInitiale: l.quantity, total: montantDecimal(l.discountedTotalSet) };
 }
 
 export function decoderCommandeDuJour(brut: unknown): { id: string; commande: CommandeDuJour; lignesSuite: boolean } {
@@ -1282,6 +1326,10 @@ export function decoderCommandeDuJour(brut: unknown): { id: string; commande: Co
     id: brut.id,
     commande: {
       creeeLe, annuleeLe: texte(brut.cancelledAt), total: estObjet(brut.totalPriceSet) ? montantShopify(brut.totalPriceSet.shopMoney) : null, rembourse: remb,
+      remises: montantDecimal(brut.totalDiscountsSet), port: montantDecimal(brut.totalShippingPriceSet), taxe: montantDecimal(brut.totalTaxSet),
+      taxesIncluses: typeof brut.taxesIncluded === 'boolean' ? brut.taxesIncluded : null,
+      nom: typeof brut.name === 'string' && NOM_COMMANDE.test(brut.name) ? brut.name : null,
+      clientId: typeof champ(brut.customer, 'id') === 'string' && GID_CLIENT.test(champ(brut.customer, 'id') as string) ? (champ(brut.customer, 'id') as string) : null,
       lignes: noeuds(brut.lineItems).map(decoderLigneDuJour),
     },
     lignesSuite: infoPage(brut.lineItems).suite,
@@ -1295,7 +1343,7 @@ export interface LectureDuJour { commandes: CommandeDuJour[]; complet: boolean; 
 // l'appelant n'écrit rien. `pagesMax` compte toutes les requêtes. `capacite` : capacité du seau (capaciteDuSeau), qui règle la taille de page.
 export async function commandesDuJour(
   config: ConfigShopify, jeton: string, debut: Date, fin: Date,
-  o: { pagesMax: number; continuer: () => boolean; capacite?: number | null; attenteReserveMaxMs?: number },
+  o: { pagesMax: number; continuer: () => boolean; capacite?: number | null; attenteReserveMaxMs?: number; surCout?: (c: CoutRequete) => void },
 ): Promise<LectureDuJour> {
   if (Number.isNaN(debut.getTime()) || Number.isNaN(fin.getTime()) || fin.getTime() <= debut.getTime()) throw new ErreurShopify(0, 'Shopify : date invalide', 'argument_invalide');
   const n = commandesParPageJour(o.capacite ?? null);
@@ -1307,7 +1355,7 @@ export async function commandesDuJour(
   let pages = 0;
   const suite = async (): Promise<boolean> => pages < o.pagesMax && o.continuer() && (await respecterReserve(dernier, undefined, o.continuer, o.attenteReserveMaxMs));
   for (;;) {
-    const data = await graphql(config, jeton, REQUETE_COMMANDES_DU_JOUR, { recherche, apres, n }, { cout: (c) => { dernier = c; } });
+    const data = await graphql(config, jeton, REQUETE_COMMANDES_DU_JOUR, { recherche, apres, n }, { cout: (c) => { dernier = c; o.surCout?.(c); } });
     pages++;
     for (const brut of noeuds(data.orders)) {
       const { id, commande, lignesSuite } = decoderCommandeDuJour(brut);
@@ -1373,4 +1421,90 @@ export async function sonderMisesAJour(config: ConfigShopify, jeton: string, mai
     return r;
   };
   return { remboursees: await lire('financial_status:refunded OR financial_status:partially_refunded'), annulees: await lire('status:cancelled') };
+}
+
+// ---------- comptes en lecture seule (Mes chiffres, §D.4) : commandes d'une période, paniers abandonnés ----------
+// ordersCount compte les annulées (aucun filtre de statut) : c'est le repère du contrôle `jobs/ventes-histo.ts --verifier` (commandes + annulées de l'agrégat).
+// abandonedCheckoutsCount : compte seul, jamais une liste (aucune donnée de cliente). Forme exacte de `query` et `limit` à confirmer par l'essai d'un jour ;
+// un refus lève ErreurShopify et l'écran dit « indisponible », jamais un faux zéro.
+const REQUETE_COMMANDES_COMPTE = `query CommandesCompte($recherche: String) {
+  ordersCount(query: $recherche, limit: 10000) { count precision }
+}`;
+const REQUETE_PANIERS_ABANDONNES = `query PaniersAbandonnes($recherche: String) {
+  abandonedCheckoutsCount(query: $recherche, limit: 10000) { count precision }
+}`;
+
+const decoderCompte = (v: unknown): { nombre: number; exact: boolean } => {
+  if (!estObjet(v)) throw forme();
+  return { nombre: decoderTotal(v.count), exact: v.precision === 'EXACT' };
+};
+
+// Commandes créées dans [debut, fin[, annulées comprises.
+export async function compterCommandesPeriode(config: ConfigShopify, jeton: string, debut: Date, fin: Date): Promise<{ nombre: number; exact: boolean }> {
+  if (Number.isNaN(debut.getTime()) || Number.isNaN(fin.getTime()) || fin.getTime() <= debut.getTime()) throw new ErreurShopify(0, 'Shopify : date invalide', 'argument_invalide');
+  const data = await graphql(config, jeton, REQUETE_COMMANDES_COMPTE, { recherche: `created_at:>=${instantISO(debut)} created_at:<${instantISO(fin)}` });
+  return decoderCompte(data.ordersCount);
+}
+
+// Paniers abandonnés : tous sans `depuis` (mesuré 1 641 le 2026-11-15), sinon ceux créés depuis cet instant.
+export async function compterPaniersAbandonnes(config: ConfigShopify, jeton: string, o: { depuis?: Date } = {}): Promise<{ nombre: number; exact: boolean }> {
+  const recherche = o.depuis === undefined ? null : `created_at:>=${instantISO(o.depuis)}`;
+  const data = await graphql(config, jeton, REQUETE_PANIERS_ABANDONNES, { recherche });
+  return decoderCompte(data.abandonedCheckoutsCount);
+}
+
+// ---------- catalogue des variantes (Mes chiffres, §D.4 ; jobs/ventes-catalogue.ts) : coût d'achat actuel, stock, date de création ----------
+// Lu une fois par variante (jamais par ligne de commande) et au plus une fois par jour. Aucune donnée de cliente. Portées read_products, read_inventory.
+const REQUETE_CATALOGUE = `query CatalogueVariantes($apres: String) {
+  productVariants(first: ${VARIANTES_PAR_PAGE_CATALOGUE}, after: $apres) {
+    nodes { id inventoryQuantity product { id title status createdAt } inventoryItem { tracked unitCost { amount currencyCode } } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+export interface VarianteCatalogue {
+  varianteId: number; produitId: number; titreProduit: string; statut: string | null; creeLe: Date | null;
+  coutCentimes: number | null; coutDevise: string | null; // unitCost ; null si non renseigné
+  stock: number | null; stockSuivi: boolean | null; // inventoryQuantity, inventoryItem.tracked
+}
+
+function decoderVariante(brut: unknown): VarianteCatalogue {
+  const v = varianteId(brut);
+  const p = estObjet(brut) ? brut.product : null;
+  if (v === null || !estObjet(p) || typeof p.title !== 'string' || p.title.trim() === '') throw forme();
+  const produit = produitId(p);
+  if (produit === null) throw forme();
+  const cree = texte(p.createdAt);
+  const item = champ(brut, 'inventoryItem');
+  const unitCost = champ(item, 'unitCost');
+  const montant = champ(unitCost, 'amount');
+  const devise = champ(unitCost, 'currencyCode');
+  const cout = typeof montant === 'string' && DECIMAL.test(montant) && typeof devise === 'string' && /^[A-Z]{3}$/.test(devise) ? enCentimesDecimal(montant) : null;
+  const stock = champ(brut, 'inventoryQuantity');
+  const suivi = champ(item, 'tracked');
+  return {
+    varianteId: v, produitId: produit, titreProduit: p.title.trim().slice(0, 300), statut: texte(p.status), creeLe: cree === null || Number.isNaN(Date.parse(cree)) ? null : new Date(cree),
+    coutCentimes: cout, coutDevise: cout === null ? null : (devise as string),
+    stock: typeof stock === 'number' && Number.isSafeInteger(stock) ? stock : null, stockSuivi: typeof suivi === 'boolean' ? suivi : null,
+  };
+}
+// « 7.25 » → 725 (arrondi au centime au-delà de deux décimales).
+const enCentimesDecimal = (m: string): number => Math.round(Number(m) * 100);
+
+// Toutes les variantes, page par page. `complet: false` : borne de pages ou de temps atteinte (l'appelant ne remplace alors rien).
+export async function lireVariantesCatalogue(
+  config: ConfigShopify, jeton: string, o: { pagesMax: number; continuer: () => boolean; attenteReserveMaxMs?: number },
+): Promise<{ variantes: VarianteCatalogue[]; complet: boolean; pages: number }> {
+  const variantes: VarianteCatalogue[] = [];
+  let apres: string | null = null;
+  let dernier: CoutRequete | null = null;
+  for (let page = 0; ; page++) {
+    const data = await graphql(config, jeton, REQUETE_CATALOGUE, { apres }, { cout: (c) => { dernier = c; } });
+    variantes.push(...noeuds(data.productVariants).map(decoderVariante));
+    const { suite, curseur } = infoPage(data.productVariants);
+    if (!suite) return { variantes, complet: true, pages: page + 1 };
+    if (curseur === null) throw forme();
+    if (page + 1 >= o.pagesMax || !o.continuer() || !(await respecterReserve(dernier, undefined, o.continuer, o.attenteReserveMaxMs))) return { variantes, complet: false, pages: page + 1 };
+    apres = curseur;
+  }
 }

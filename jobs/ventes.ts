@@ -26,14 +26,21 @@
 // sort en erreur (1) pour que ce ne soit pas un succès silencieux. La portée est une précondition du lot (docs/capacites-sav.md).
 // Code de sortie : 0 (y compris borne atteinte, interrupteur d'arrêt, autre lancement en cours, rien à faire) ; 1 configuration, base ou Shopify en échec, ou jour exigé
 // par la page illisible faute de portée (hors rattrapage).
+// Mes chiffres (§D.6) : chaque jour recalculé écrit aussi son niveau commande et ligne (deux clés hachées, aucune donnée personnelle en clair) ; le catalogue est
+// relu avant le recalcul (au plus une fois par 24 h, non bloquant) pour le coût des lignes. SAV_CLE_HACHAGE est exigée avant toute lecture. Une rotation de la
+// clé change toutes les clés : les clientes ne se rapprochent plus d'une période à l'autre jusqu'à la réécriture complète (jobs/ventes-histo.ts --reecrire).
+// « Actualiser » (jobs/ventes-actualiser.ts) passe `forcer` (pas de règle d'une heure) et `joursForces` (les N derniers jours sont relus même sans commande modifiée).
 import { ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify, capaciteDuSeau, commandesDuJour, commandesMisesAJour, obtenirJeton, porteeLecture, sonderMisesAJour } from '../connectors/shopify.ts';
 import type { ConfigShopify, JetonShopify } from '../connectors/shopify.ts';
+import { exigerCleHachage } from '../core/hachage.ts';
 import { erreurCourte, exigerTables, lireInterrupteur, ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import {
-  JOURS_SUIVIS, avancerMaj, deverrouillerVentes, ecrireJour, joursARefaire, lireMaj, marquerJours, marquerJoursManquants, verrouillerVentes,
+  JOURS_SUIVIS, avancerMaj, deverrouillerVentes, ecrireJour, hacheurDeLEnvironnement, joursARefaire, lireCoutsVariantes, lireMaj, marquerJours, marquerJoursManquants, verrouillerVentes,
 } from '../store/ventes.ts';
 import { agregerJour, bornesDuJour, jourDeParis, jourPlus, joursDe, MARGE_MAJ_MS } from '../store/ventes-calcul.ts';
+import type { Hacheur } from '../store/ventes-calcul.ts';
+import { rafraichirCatalogue } from './ventes-catalogue.ts';
 import { ecrireResume } from './resume.ts';
 
 export const BUDGET_MS = 4 * 60_000;
@@ -51,9 +58,13 @@ export interface OptionsVentes {
   maintenant: Date; // instant de départ du lancement
   rattrapageJours?: number; // 1 à 90
   budgetMs?: number;
+  signal?: AbortSignal; // annulation de l'appelant (Actualiser) : coupe la lecture comme la borne de temps
   pagesMax?: number;
   jeton?: JetonShopify; // sinon échangé à la première lecture
   journal?: (ligne: string) => void;
+  hacheur: Hacheur; // clés hachées du niveau commande (hacheurDeLEnvironnement en production)
+  forcer?: boolean; // ignore la règle « second lancement dans l'heure » (Actualiser)
+  joursForces?: number; // 1 à 7 : les N derniers jours (aujourd'hui compris) sont marqués à refaire avant la lecture
 }
 
 export interface BilanVentes {
@@ -71,13 +82,16 @@ export interface BilanVentes {
 const vide = (): BilanVentes => ({ etat: 'ok', amorce: false, pagesMisesAJour: 0, commandesTouchees: 0, joursMarques: 0, joursRecalcules: [], joursRestants: [], joursSansPortee: [], majLe: null });
 
 export async function lancerVentes(o: OptionsVentes): Promise<BilanVentes> {
+  // L'obligation ne repose pas que sur le type : sans hacheur, des jours seraient écrits avec detail_le posé et des clés nulles, que le remplissage saute ensuite.
+  if (typeof (o as { hacheur?: Partial<Hacheur> }).hacheur?.commande !== 'function' || typeof (o as { hacheur?: Partial<Hacheur> }).hacheur?.client !== 'function') throw new Error('lancerVentes : hacheur obligatoire (hacheurDeLEnvironnement en production)');
   const journal = o.journal ?? ((l: string) => console.log(l));
   const rattrapage = o.rattrapageJours;
   if (rattrapage !== undefined && (!Number.isInteger(rattrapage) || rattrapage < 1 || rattrapage > RATTRAPAGE_JOURS_MAX)) throw new Error(`--rattrapage : un nombre de jours de 1 à ${RATTRAPAGE_JOURS_MAX}`);
+  if (o.joursForces !== undefined && (!Number.isInteger(o.joursForces) || o.joursForces < 1 || o.joursForces > 7)) throw new Error('joursForces : un nombre de jours de 1 à 7');
   const depart = o.maintenant;
   const budget = o.budgetMs ?? (rattrapage === undefined ? BUDGET_MS : BUDGET_RATTRAPAGE_MS);
   const echeance = Date.now() + budget;
-  const portee = { signal: AbortSignal.timeout(budget), echeance };
+  const portee = { signal: o.signal ? AbortSignal.any([AbortSignal.timeout(budget), o.signal]) : AbortSignal.timeout(budget), echeance };
   let pagesRestantes = o.pagesMax ?? (rattrapage === undefined ? PAGES_MAX : PAGES_MAX_RATTRAPAGE);
   const continuer = (): boolean => Date.now() < echeance && pagesRestantes > 0;
   const bilan = vide();
@@ -104,6 +118,7 @@ export async function lancerVentes(o: OptionsVentes): Promise<BilanVentes> {
 
   async function corps(): Promise<BilanVentes> {
     const maj = await lireMaj(o.db);
+    if (o.joursForces !== undefined) await marquerJours(o.db, joursDe(jourPlus(aujourdhui, 1 - o.joursForces), aujourdhui));
     if (rattrapage !== undefined) {
       const jours = joursDe(jourPlus(aujourdhui, 1 - rattrapage), aujourdhui);
       await marquerJours(o.db, jours);
@@ -117,7 +132,7 @@ export async function lancerVentes(o: OptionsVentes): Promise<BilanVentes> {
       bilan.amorce = true;
       bilan.joursMarques = JOURS_SUIVIS;
     } else {
-      if (depart.getTime() - maj.getTime() < FRAICHEUR_MS && (await joursARefaire(o.db, debutFenetre)).length === 0) {
+      if (!o.forcer && depart.getTime() - maj.getTime() < FRAICHEUR_MS && (await joursARefaire(o.db, debutFenetre)).length === 0) {
         bilan.etat = 'rapide';
         bilan.majLe = maj;
         return bilan;
@@ -150,6 +165,13 @@ export async function lancerVentes(o: OptionsVentes): Promise<BilanVentes> {
     let capacite: number | null | undefined;
     const aRefaire = await joursARefaire(o.db, rattrapage === undefined ? debutFenetre : undefined);
     const limiteSansPortee = jourPlus(aujourdhui, -JOURS_SANS_PORTEE);
+    // Catalogue relu d'abord (au plus une fois par 24 h, non bloquant) : le coût d'achat des lignes en dépend. Seulement s'il y a des jours à calculer.
+    let couts: Awaited<ReturnType<typeof lireCoutsVariantes>> = null;
+    if (aRefaire.length > 0 && continuer()) {
+      const jt = await jetonShopify();
+      await rafraichirCatalogue({ db: o.db, config: o.config, jeton: jt.jeton, maintenant: depart, signal: portee.signal, journal });
+      couts = await lireCoutsVariantes(o.db);
+    }
     for (const jour of aRefaire) {
       if (!continuer()) {
         bilan.etat = 'borne';
@@ -169,7 +191,7 @@ export async function lancerVentes(o: OptionsVentes): Promise<BilanVentes> {
         bilan.etat = 'borne';
         break;
       }
-      await ecrireJour(o.db, jour, agregerJour(lu.commandes), depart);
+      await ecrireJour(o.db, jour, agregerJour(lu.commandes, o.hacheur, couts), depart);
       bilan.joursRecalcules.push(jour);
     }
     bilan.joursRestants = await joursARefaire(o.db);
@@ -193,7 +215,7 @@ export function resumerBilan(b: BilanVentes): string[] {
   return lignes;
 }
 
-const VARIABLES = ['DATABASE_URL', 'SHOPIFY_STORE_HANDLE', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_API_VERSION'] as const;
+const VARIABLES = ['DATABASE_URL', 'SAV_CLE_HACHAGE', 'SHOPIFY_STORE_HANDLE', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_API_VERSION'] as const;
 
 export function lireArguments(argv: string[]): { rattrapage?: number; sonde: boolean } {
   const sonde = argv.includes('--sonde');
@@ -224,11 +246,12 @@ async function main(argv: string[], env: Record<string, string | undefined> = pr
     if (s.remboursees.evenements + s.annulees.evenements === 0) console.log('échantillon sans remboursement ni annulation : hypothèse non vérifiée, à relancer plus tard');
     return s.remboursees.enRetard + s.annulees.enRetard > 0 || s.remboursees.evenements + s.annulees.evenements === 0 ? 1 : 0;
   }
+  exigerCleHachage(); // clé absente, trop courte ou au modèle : sortie 1 avant toute lecture
   const base = ouvrir(env.DATABASE_URL!);
   // postgres.js (Sql) n'est pas assignable au type structurel `Requete` : même appel que passage.ts, typé ici pour que l'application puisse importer ce job en test
   const sql = base.sql as unknown as Parameters<typeof exigerTables>[0];
   try {
-    await exigerTables(sql, ['ventes_jours', 'ventes_jours_produits', 'curseurs', 'parametres']);
+    await exigerTables(sql, ['ventes_jours', 'ventes_jours_produits', 'ventes_commandes', 'ventes_commandes_lignes', 'catalogue_produits', 'catalogue_variantes', 'curseurs', 'parametres']);
     if (await lireInterrupteur(base.db)) {
       console.log('interrupteur d’arrêt actif : aucune lecture');
       return 0;
@@ -238,7 +261,7 @@ async function main(argv: string[], env: Record<string, string | undefined> = pr
       return 0;
     }
     try {
-      const bilan = await lancerVentes({ db: base.db, config, maintenant: new Date(), rattrapageJours: rattrapage });
+      const bilan = await lancerVentes({ db: base.db, config, maintenant: new Date(), rattrapageJours: rattrapage, hacheur: hacheurDeLEnvironnement() });
       const lignes = resumerBilan(bilan);
       for (const l of lignes) console.log(l);
       ecrireResume(`## Ventes\n\n${lignes.map((l) => `- ${l}`).join('\n')}\n`);
@@ -257,7 +280,7 @@ if (import.meta.main) {
       process.exitCode = code;
     },
     (e: unknown) => {
-      const notre = e instanceof Error && /^(variables manquantes|tables absentes|--rattrapage)/.test(e.message);
+      const notre = e instanceof Error && /^(variables manquantes|tables absentes|--rattrapage|SAV_CLE_HACHAGE)/.test(e.message);
       const auth = e instanceof ErreurAuthShopify ? ' (accès Shopify refusé)' : '';
       console.error(`Erreur : ${notre ? (e as Error).message : erreurCourte(e)}${auth}`);
       process.exitCode = 1;

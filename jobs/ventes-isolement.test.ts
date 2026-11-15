@@ -6,14 +6,31 @@
 // version nouvelle (comme à chaque modification de ce connecteur).
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { reessaisShopify } from '../connectors/shopify.ts';
+import { ouvrir } from '../store/db.ts';
+import type { Base } from '../store/db.ts';
+import { hacheurDeLEnvironnement } from '../store/ventes.ts';
 import { fichiersDeVersion } from './passage.ts';
+import { lancerVentes } from './ventes.ts';
+import { boutique26Mois, boutiqueFactice } from './ventes-boutique-factice.ts';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const lire = (c: string): string => readFileSync(`${RACINE}/${c}`, 'utf8');
-export const MODULES_VENTES = new Set(['store/schema-ventes.ts', 'store/ventes.ts', 'store/ventes-calcul.ts', 'jobs/ventes.ts', 'jobs/ventes-boutique-factice.ts']);
-const IDENTIFIANTS = /ventes_jours|ventesJours|ventesJoursProduits|ventes:maj|CLE_MAJ\b|marquerJoursManquants|CLE_VERROU_VENTES/;
+export const MODULES_VENTES = new Set([
+  'store/schema-ventes.ts', 'store/ventes.ts', 'store/ventes-calcul.ts', 'jobs/ventes.ts', 'jobs/ventes-boutique-factice.ts',
+  'jobs/ventes-histo.ts', 'jobs/ventes-catalogue.ts', 'jobs/ventes-actualiser.ts',
+]);
+const IDENTIFIANTS = new RegExp([
+  'ventes_jours|ventesJours|ventesJoursProduits|ventes:maj|CLE_MAJ\\b|marquerJoursManquants|CLE_VERROU_VENTES',
+  'ventes_commandes|ventesCommandes|ventesCommandesLignes|catalogue_produits|catalogue_variantes|catalogueProduits|catalogueVariantes',
+  'ventes:catalogue|ventes:actualise|CLE_CATALOGUE|CLE_ACTUALISE',
+].join('|'));
+const MOTS_GLISSES = [
+  'ventes_jours', 'ventesJours', 'ventes:maj', 'CLE_MAJ', 'marquerJoursManquants', 'ventes_commandes', 'ventesCommandes', 'ventesCommandesLignes',
+  'catalogue_produits', 'catalogue_variantes', 'catalogueProduits', 'catalogueVariantes', 'ventes:catalogue', 'ventes:actualise', 'CLE_CATALOGUE', 'CLE_ACTUALISE',
+];
 const IGNORES = new Set(['node_modules', 'migrations', '.next', 'coverage', '.claude']);
 const SPECIFICATEUR = /(?:^|[;\n])\s*(?:import|export)\s+(?!type\s)[^'";]*?from\s+['"]([^'"]+)['"]|(?:^|[;\n])\s*import\s+['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]/g;
 
@@ -42,7 +59,7 @@ describe('agrégat des ventes : isolement', () => {
     const fichiers = fichiersScannes();
     for (const c of ['jobs/passage.ts', 'jobs/actions.ts', 'store/db.ts', 'store/schema.ts', 'application/lib/business.ts', 'application/lib/ventes-agregees.ts']) {
       assert.ok(fichiers.includes(c), `${c} scanné`);
-      for (const mot of ['ventes_jours', 'ventesJours', 'ventes:maj', 'CLE_MAJ', 'marquerJoursManquants']) assert.deepEqual(fautifs((x) => (x === c ? `// ${mot}` : '')), [c], `${c} ${mot}`);
+      for (const mot of MOTS_GLISSES) assert.deepEqual(fautifs((x) => (x === c ? `// ${mot}` : '')), [c], `${c} ${mot}`);
     }
     for (const m of MODULES_VENTES) assert.ok(statSync(`${RACINE}/${m}`).isFile(), m);
   });
@@ -53,7 +70,7 @@ describe('agrégat des ventes : isolement', () => {
     assert.ok(version.includes('jobs/passage.ts') && version.includes('store/db.ts') && version.includes('store/schema.ts'), 'empreinte lue');
     for (const f of version) {
       const specs = [...lire(f).matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
-      assert.deepEqual(specs.filter((x) => /(schema-ventes|\/ventes|ventes-calcul|ventes-boutique-factice)(\.ts)?$/.test(x)), [], f);
+      assert.deepEqual(specs.filter((x) => /(schema-ventes|\/ventes|ventes-calcul|ventes-boutique-factice|ventes-histo|ventes-catalogue|ventes-actualiser)(\.ts)?$/.test(x)), [], f);
     }
   });
 
@@ -65,6 +82,19 @@ describe('agrégat des ventes : isolement', () => {
     const src = lire('jobs/ventes.ts');
     assert.doesNotMatch(src.replace(/\/\/.*$/gm, ''), /\bpassages\b|demarrerPassage|clorePassage|ouvrirPassage|jobs\/passage/);
     for (const s of [...src.matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!)) assert.doesNotMatch(s, /passage|veille|ombre/, s);
+  });
+
+  it('jobs/ventes-histo.ts, jobs/ventes-actualiser.ts et jobs/ventes-catalogue.ts : ni mutation, ni verbe d\'écriture, ni import du passage, de la veille ou de l\'ombre', () => {
+    for (const f of ['jobs/ventes-histo.ts', 'jobs/ventes-actualiser.ts', 'jobs/ventes-catalogue.ts']) {
+      const src = lire(f);
+      assert.doesNotMatch(src.replace(/\/\/.*$/gm, ''), /mutation|method: '(PUT|PATCH|DELETE)'|\bpassages\b|demarrerPassage|clorePassage/, f);
+      for (const s of [...src.matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!)) assert.doesNotMatch(s, /passage|veille|ombre/, `${f} : ${s}`);
+    }
+  });
+
+  it('store/ventes-calcul.ts reste pur : aucun import de core/hachage.ts, de la base ni d\'un connecteur (le hachage lui est passé)', () => {
+    const specs = [...lire('store/ventes-calcul.ts').matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
+    assert.deepEqual(specs.filter((x) => /hachage|db|connectors|node:crypto|postgres|drizzle/.test(x)), []);
   });
 });
 
@@ -78,21 +108,59 @@ describe('agrégat des ventes : aucune donnée personnelle, aucune écriture Sho
     assert.ok(documents.length >= 5, `${documents.length} documents`);
   });
 
-  it('documents GraphQL : requêtes `query` seulement, sans email, customer, shippingAddress, billingAddress, phone, name ni mutation', () => {
+  // Deux motifs permis, retirés EXACTEMENT avant la regex d'interdits : la sélection `customer { id }` (clé de cliente hachée avant écriture) et, dans
+  // CommandesDuJour seulement, la ligne de tête `id name createdAt cancelledAt taxesIncluded` (le numéro « #… », haché avant écriture).
+  const LIGNE_NOM = 'id name createdAt cancelledAt taxesIncluded';
+  const nomDe = (d: string): string => /^query (\w+)/.exec(d)![1]!;
+  const sansPermis = (d: string): string => (nomDe(d) === 'CommandesDuJour' ? d.replace(LIGNE_NOM, '') : d).replace(/customer \{ id \}/g, '');
+
+  it('documents GraphQL : requêtes `query` seulement, sans email, customer, shippingAddress, billingAddress, phone, name ni mutation (hors les deux motifs permis)', () => {
     for (const d of documents) {
       assert.match(d, /^query \w+/);
-      assert.doesNotMatch(d, /mutation|email|customer|shippingAddress|billingAddress|phone|\bname\b|\bnote\b|\baddress\b/i, d);
+      assert.doesNotMatch(sansPermis(d), /mutation|email|customer|shippingAddress|billingAddress|phone|\bname\b|\bnote\b|\baddress\b/i, d);
+    }
+  });
+
+  it('(a) `customer { id }` n\'apparaît que dans CommandesDuJour, une fois, sans autre champ client ; (b) `name` n\'y apparaît que sur la ligne de tête', () => {
+    const avecClient = documents.filter((d) => /customer/i.test(d));
+    assert.deepEqual(avecClient.map(nomDe), ['CommandesDuJour']);
+    const d = avecClient[0]!;
+    assert.equal(d.match(/customer/gi)!.length, 1);
+    assert.match(d, /\n\s*customer \{ id \}\n/);
+    assert.deepEqual(documents.filter((x) => /\bname\b/.test(x)).map(nomDe), ['CommandesDuJour']);
+    assert.deepEqual(d.split('\n').filter((l) => /\bname\b/.test(l)).map((l) => l.trim()), [LIGNE_NOM]);
+  });
+
+  it('la regex d\'interdits voit un champ client glissé à côté de `id`, ou un `name` hors de la ligne permise (elle ne valide pas à vide)', () => {
+    const d = documents.find((x) => nomDe(x) === 'CommandesDuJour')!;
+    for (const glisse of [d.replace('customer { id }', 'customer { id email }'), d.replace('customer { id }', 'customer { id }\n      shippingAddress { city }'),
+      d.replace('taxesIncluded', 'taxesIncluded note'), d.replace('totalTaxSet', 'name totalTaxSet')]) {
+      assert.match(sansPermis(glisse), /mutation|email|customer|shippingAddress|billingAddress|phone|\bname\b|\bnote\b|\baddress\b/i);
     }
   });
 
   it('le job et la lecture des ventes n\'appellent aucun verbe d\'écriture Shopify : pas de POST hors échange de jeton et requêtes GraphQL, pas de mutation', () => {
-    const src = `${lire('jobs/ventes.ts')}\n${bloc.slice(debut)}`.replace(/\/\/.*$/gm, '');
+    const src = `${lire('jobs/ventes.ts')}\n${lire('jobs/ventes-histo.ts')}\n${lire('jobs/ventes-actualiser.ts')}\n${lire('jobs/ventes-catalogue.ts')}\n${bloc.slice(debut)}`.replace(/\/\/.*$/gm, '');
     assert.doesNotMatch(src, /mutation|method: '(PUT|PATCH|DELETE)'/);
   });
 
-  it('colonnes de l\'agrégat : ni numéro de commande, ni client, adresse, e-mail ou nom (schéma)', () => {
-    const schema = lire('store/schema-ventes.ts').replace(/\/\/.*$/gm, '');
-    assert.doesNotMatch(schema, /email|client|customer|adresse|address|\bnom\b|numero|name'|commande_id|order/i);
+  const schema = lire('store/schema-ventes.ts').replace(/\/\/.*$/gm, '');
+  // Seul nom retiré avant la regex : l'index `ventes_commandes_client` de la migration 0035 (nom repris tel quel de la spec), un index sur client_cle seul.
+  const INDEX_CLIENT = "index('ventes_commandes_client').on(t.cleAcheteuse, t.creeLe)";
+  it('colonnes de l\'agrégat : ni numéro de commande, ni client, adresse, e-mail ou nom (schéma ; `client_cle` est la seule exception)', () => {
+    assert.equal(schema.split(INDEX_CLIENT).length, 2, 'index client sur la clé hachée seulement');
+    assert.doesNotMatch(schema.replace(INDEX_CLIENT, ''), /email|client(?!_cle)|customer|adresse|address|\bnom\b|numero|name'|commande_id|order/i);
+    assert.match('client_id', /client(?!_cle)/, 'la regex voit encore une colonne client en clair');
+  });
+
+  it('(c) les deux seules colonnes de clé hachée sont commande_cle et client_cle ; (d) leurs CHECK imposent 64 hexadécimaux minuscules', () => {
+    // Colonnes de clé hachée = celles qu'un CHECK contraint à 64 hexadécimaux (produit_cle est un identifiant de catalogue, pas une clé hachée).
+    const hachees = [...new Set([...schema.matchAll(/"(\w+)" ~ '\^\[0-9a-f\]\{64\}\$'/g)].map((m) => m[1]))].sort();
+    assert.deepEqual(hachees, ['client_cle', 'commande_cle']);
+    assert.deepEqual([...schema.matchAll(/text\('(\w*_cle)'\)/g)].map((m) => m[1]).sort(), ['client_cle', 'commande_cle', 'produit_cle', 'produit_cle']);
+    for (const c of ['commande_cle', 'client_cle']) assert.ok(schema.includes(`"${c}" is null or "${c}" ~ '^[0-9a-f]{64}$'`), c);
+    const migration = readFileSync(`${RACINE}/store/migrations/0035_ventes_detail.sql`, 'utf8');
+    for (const c of ['commande_cle', 'client_cle']) assert.ok(migration.includes(`"${c}" ~ '^[0-9a-f]{64}$'`), `0035 : ${c}`);
   });
 });
 
@@ -116,6 +184,67 @@ describe('agrégat des ventes : workflow', () => {
     const yml = lire('.github/workflows/passage.yml');
     const job = yml.slice(yml.indexOf('\n  ventes:\n'));
     const secrets = [...job.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]).sort();
-    assert.deepEqual(secrets, ['DATABASE_URL', 'SHOPIFY_API_VERSION', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_STORE_HANDLE']);
+    assert.deepEqual([...new Set(secrets)], ['DATABASE_URL', 'SAV_CLE_HACHAGE', 'SHOPIFY_API_VERSION', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_STORE_HANDLE']);
+    for (const pas of job.split(/\n {6}- name: /).slice(1)) {
+      const s = [...pas.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]).sort();
+      assert.deepEqual(s, ['DATABASE_URL', 'SAV_CLE_HACHAGE', 'SHOPIFY_API_VERSION', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET', 'SHOPIFY_STORE_HANDLE'], pas.split('\n')[0]);
+    }
+  });
+
+  it('second pas du job : maturité des ventes (--maturite --max-jours 10), après le pas Ventes, échec sans effet, délai propre', () => {
+    const yml = lire('.github/workflows/passage.yml');
+    const job = yml.slice(yml.indexOf('\n  ventes:\n'));
+    const i = job.indexOf('      - name: Maturité des ventes\n');
+    assert.ok(i > job.indexOf('      - name: Ventes\n'), 'après le pas Ventes');
+    const pas = job.slice(i).split(/\n {6}- /)[0]!.split('\n');
+    for (const ligne of ['        run: node jobs/ventes-histo.ts --maturite --max-jours 10', '        continue-on-error: true']) assert.ok(pas.includes(ligne), ligne);
+    assert.ok(pas.some((l) => /^ {8}timeout-minutes: 5\b/.test(l)), 'timeout-minutes: 5');
+  });
+});
+
+// Aucun gid ne rejoint la base : un job complet (catalogue puis 61 jours, niveau commande et ligne) sur la fausse boutique de 26 mois, puis TOUTES les colonnes
+// texte des six tables, lues dans information_schema (une colonne ajoutée plus tard est lue aussi). Les colonnes de clé hachée ne contiennent que 64 hexadécimaux ;
+// les autres ni `gid://`, ni `@`, ni numéro `#…`, ni aucun identifiant client de la fausse boutique.
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+const TABLES = ['ventes_jours', 'ventes_jours_produits', 'ventes_commandes', 'ventes_commandes_lignes', 'catalogue_produits', 'catalogue_variantes'];
+
+describe('agrégat des ventes : aucun gid ni identifiant client en base après un job complet', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let base: Base;
+  const MAINTENANT = new Date('2026-11-15T16:00:00Z');
+  const boutique = boutique26Mois(7, MAINTENANT, { diviseur: 4 });
+  before(async () => {
+    process.env.SAV_CLE_HACHAGE = 'cle-de-test-synthetique-isolement-0123456789-pas-un-secret';
+    reessaisShopify.max = 0;
+    base = ouvrir(URL_BASE!);
+    await base.sql`truncate ventes_jours_produits, ventes_jours, ventes_commandes, ventes_commandes_lignes, catalogue_variantes, catalogue_produits restart identity cascade`;
+    await base.sql`delete from curseurs where cle like 'ventes:%'`;
+    await base.sql`delete from parametres where cle = 'interrupteur_arret'`;
+  });
+  after(async () => { await base?.fermer(); });
+
+  it('toutes les colonnes texte des six tables : clés hachées en 64 hexadécimaux, ailleurs ni gid, ni @, ni #…, ni identifiant client (MD10)', async () => {
+    const b = boutiqueFactice(boutique.commandes, { maintenant: MAINTENANT, variantes: boutique.variantes });
+    const bilan = await lancerVentes({ db: base.db, config: b.config, maintenant: MAINTENANT, journal: () => {}, hacheur: hacheurDeLEnvironnement() });
+    assert.equal(bilan.joursRecalcules.length, 61);
+    const colonnes = await base.sql`select table_name as t, column_name as c from information_schema.columns
+      where table_schema = 'public' and table_name in ${base.sql(TABLES)} and data_type in ('text', 'character varying') order by 1, 2`;
+    assert.ok(colonnes.some((x) => x.c === 'client_cle') && colonnes.some((x) => x.c === 'titre'), 'colonnes texte lues');
+    const ids = boutique.clientes.map(String);
+    assert.ok(ids.length > 10, `${ids.length} clientes factices`);
+    let valeurs = 0;
+    for (const { t, c } of colonnes) {
+      const lignes = await base.sql`select distinct ${base.sql(c as string)}::text as v from ${base.sql(t as string)} where ${base.sql(c as string)} is not null`;
+      for (const { v } of lignes) {
+        valeurs++;
+        const x = String(v);
+        if (c === 'commande_cle' || c === 'client_cle') { assert.match(x, /^[0-9a-f]{64}$/, `${t}.${c}`); continue; }
+        assert.doesNotMatch(x, /gid:\/\/|@|#\d/, `${t}.${c}`);
+        for (const id of ids) assert.ok(!x.includes(id), `${t}.${c} contient un identifiant client`);
+      }
+    }
+    const [n] = await base.sql`select count(*)::int as n, count(client_cle)::int as k from ventes_commandes`;
+    assert.ok(n!.n > 100 && n!.k > 50, JSON.stringify(n));
+    assert.ok(valeurs > 200, String(valeurs));
   });
 });

@@ -34,6 +34,7 @@ import {
   historiqueClient,
   membresDuSegment,
   requeteSegment,
+  PERIODES_DERNIERE,
   type FiltresSegment,
   type Segment,
   COMMANDES_PAR_PAGE_LIGNES,
@@ -350,7 +351,7 @@ describe('lecture seule par construction', () => {
   });
   it('tout document GraphQL du source commence par « query »', () => {
     const documents = [...source.matchAll(/const REQUETE_\w+ = `([^`]*)`/g)].map((m) => m[1]!);
-    assert.equal(documents.length, 20); // Lot A : livraison et suivi de la fiche commande ; commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
+    assert.equal(documents.length, 23); // Mes chiffres (§D.4) : compte des commandes d’une période, paniers abandonnés, catalogue des variantes ; Lot A : livraison et suivi de la fiche commande ; commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
     // lot L17 : membres et compte d'un segment, clients par identifiant, historique léger, commandes depuis une date, nombre de commandes ;
     // lot IA-2 : suivi d'expédition de l'enquête ; lot U2 : lignes de commande d'une période (les commandes d'un groupe après une date sont
     // retirées au lot U6 : un groupe relu aujourd'hui n'est plus celui du jour de l'envoi, Shopify Email mesure lui-même ses commandes) ;
@@ -940,3 +941,31 @@ describe('Shopify fiable · quota, annulation, réserve', () => {
     assert.equal(f.appels.length, 1);
   });
 });
+
+describe('Mes chiffres, étape 1.0 (§D.7) : deux fenêtres de dernière commande et le filtre produit', () => {
+  it('chaque nouvelle clé de PERIODES_DERNIERE donne sa chaîne ShopifyQL littérale, jointe par AND', () => {
+    assert.equal(PERIODES_DERNIERE.entre_60j_180j, 'last_order_date >= -180d AND last_order_date < -60d');
+    assert.equal(PERIODES_DERNIERE.entre_90j_365j, 'last_order_date >= -365d AND last_order_date < -90d');
+    assert.equal(requeteSegment('acheteurs', { derniere: 'entre_60j_180j' }), 'number_of_orders >= 1 AND last_order_date >= -180d AND last_order_date < -60d');
+    assert.equal(requeteSegment('fideles', { derniere: 'entre_90j_365j' }), 'number_of_orders >= 3 AND last_order_date >= -365d AND last_order_date >= -365d AND last_order_date < -90d');
+  });
+
+  it('filtre produit : products_purchased MATCHES (id = N, date BETWEEN -Nd AND -Md), bornes incluses', () => {
+    assert.equal(requeteSegment('acheteurs', { produit: { id: 1012132033639, depuisJours: 90, jusquaJours: 30 } }),
+      'number_of_orders >= 1 AND products_purchased MATCHES (id = 1012132033639, date BETWEEN -90d AND -30d)');
+    assert.equal(requeteSegment('acheteurs', { produit: { id: 1, depuisJours: 1, jusquaJours: 1 } }), 'number_of_orders >= 1 AND products_purchased MATCHES (id = 1, date BETWEEN -1d AND -1d)');
+    assert.equal(requeteSegment('acheteurs', { produit: { id: 999_999_999_999_999, depuisJours: 1_095, jusquaJours: 1_095 } }),
+      'number_of_orders >= 1 AND products_purchased MATCHES (id = 999999999999999, date BETWEEN -1095d AND -1095d)');
+  });
+
+  it('filtre produit : id négatif, nul, trop grand, non entier, texte ; jours inversés, hors bornes, non entiers ; clé en trop : refus argument_invalide', () => {
+    const base = { id: 7, depuisJours: 90, jusquaJours: 30 };
+    const refus: unknown[] = [
+      { ...base, id: -7 }, { ...base, id: 0 }, { ...base, id: 1_000_000_000_000_000 }, { ...base, id: 7.5 }, { ...base, id: '7' }, { ...base, id: '7) OR (1' },
+      { ...base, depuisJours: 30, jusquaJours: 90 }, { ...base, depuisJours: 0 }, { ...base, jusquaJours: 0 }, { ...base, depuisJours: 1_096 },
+      { ...base, depuisJours: 2.5 }, { ...base, jusquaJours: Number.NaN }, { id: 7, depuisJours: 90 }, { ...base, titre: 'x' }, null, 'p:7', 7,
+    ];
+    for (const v of refus) assert.throws(() => requeteSegment('acheteurs', { produit: v as never }), (e: ErreurShopify) => e.code === 'argument_invalide', JSON.stringify(v));
+  });
+});
+

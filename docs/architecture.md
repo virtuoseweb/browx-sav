@@ -384,7 +384,7 @@ réellement fait, puis itérée. Rien n'est envoyé, aucun brouillon, aucun tick
 - **Limites** : rang k > 1 simulé sans les réponses précédentes de l'équipe ; faits Shopify et Futurlog non relus dans la carte ; la réponse de l'équipe est liée à la simulation (rang) ; pour une décision réelle laissée à l'équipe, le juge prend la première réponse de l'équipe après le message décidé ;
   le juge ne mesure pas sa propre justesse ; un écart de concordance n'est pas un critère de mise en service, les avis le sont.
 
-### Agrégat quotidien des ventes (`jobs/ventes.ts`, migration 0033, 2026-11-15)
+### Agrégat quotidien des ventes (`jobs/ventes.ts`, migrations 0033 et 0035, 2026-11-15)
 
 Pourquoi : la page « Mes chiffres » lisait les commandes en direct, en 5 s et 40 pages, donc en « lecture partielle » (350 et 50 commandes lues),
 avec des produits faux et sans évolution. Décision : un agrégat quotidien en base, sans donnée personnelle, alimenté par une lecture Shopify
@@ -410,7 +410,7 @@ incrémentale en lecture seule. ShopifyQL et `read_reports` ne sont pas retenus.
 - **Job** (`jobs/ventes.ts`, job séparé de `passage.yml`, `continue-on-error`, aucune ligne dans `passages`) : verrou consultatif propre
   `browx-sav:ventes`, budget 4 min et 200 pages ; un second déclenchement dans l'heure sans jour à refaire (dans la fenêtre suivie) sort en « rapide ». Le délai est un signal
   passé à tous les appels Shopify, échange du jeton compris : un appel bloqué est coupé au budget (sortie 0, borne). Quota Shopify
-  épuisé : sortie 0, reprise au lancement suivant. Seuls `DATABASE_URL` et `SHOPIFY_*` lui sont transmis.
+  épuisé : sortie 0, reprise au lancement suivant. Seuls `DATABASE_URL`, `SAV_CLE_HACHAGE` et `SHOPIFY_*` lui sont transmis.
 - **Rattrapage** : `node --env-file=.env jobs/ventes.ts --rattrapage <jours 1 à 90>` (15 min, 1 000 pages).
   Sonde, avant la mise en service : `node --env-file=.env jobs/ventes.ts --sonde` (vérifie qu'un remboursement ou une annulation fait avancer
   `updatedAt`, les noms de champs et la capacité réelle du seau). Échantillon : jusqu'à 100 commandes remboursées, puis 100 annulées, créées dans les 60 derniers jours,
@@ -422,8 +422,34 @@ incrémentale en lecture seule. ShopifyQL et `read_reports` ne sont pas retenus.
   (`product` nul) change de clé (`t:<titre>` au lieu de `p:<id>`) : à la lecture, la clé `t:` est fusionnée dans la clé `p:` de même titre. Les trois écrans disent
   la période réelle (« 30 jours jusqu’au 12 novembre ») : l'agrégat s'arrête à la veille du dernier calcul (cron du lundi au vendredi : le week-end et le lundi avant 11 h,
   jusqu'au jeudi ; un lancement après minuit, 7 jours sur 7, est une option non retenue).
+- **Niveau commande, ligne et catalogue (migration 0035, chantier « Mes chiffres »)** : `ventes_jours` gagne remises, port, taxe, CA HT des lignes, coût
+  d'achat, CA au coût inconnu et `detail_le` ; `ventes_jours_produits` gagne CA et coût. Nouvelles tables : `ventes_commandes` (commandes NON annulées d'un jour
+  calculé, remplacées avec lui), `ventes_commandes_lignes` (rang, clé produit, variante, `currentQuantity`, CA HT estimé, coût), `catalogue_produits` et
+  `catalogue_variantes` (instantané relu au plus une fois par 24 h par `jobs/ventes-catalogue.ts`, curseur `ventes:catalogue`). Toute colonne nouvelle est
+  nullable : `NULL` = « non lu », jamais 0 ; un jour calculé avant 0035 garde `detail_le` nul jusqu'à son recalcul.
+- **Aucune donnée personnelle en clair** : une commande n'est connue que par `commande_cle` (HMAC-SHA256 de `SAV_CLE_HACHAGE` sur `ventes-commande:<numéro>`)
+  et `client_cle` (HMAC sur `ventes-client:<gid client>`, nulle sans compte), 64 hexadécimaux imposés par `CHECK`. Le calcul (`store/ventes-calcul.ts`) reste pur :
+  le hacheur lui est passé (`hacheurDeLEnvironnement`, `store/ventes.ts`). Une rotation de la clé impose `jobs/ventes-histo.ts --reecrire` sur toute la plage.
+  `SAV_CLE_HACHAGE` est exigée par `jobs/ventes.ts` et `jobs/ventes-histo.ts` avant toute lecture (sortie 1).
+- **Règles du niveau ligne** : CA de ligne = `discountedTotalSet(withCodeDiscounts: true)` × `currentQuantity` / `quantity` (par défaut Shopify exclut les codes promo ; il exclut toujours les remises de niveau commande : le CA des lignes reste surestimé de la part des remises automatiques de niveau commande, écart à mesurer par `jobs/ventes-histo.ts --essai`, ligne « rapprochement »), hors taxe selon `taxesIncluded` (taxes incluses : × (total − taxe)
+  / total, approximation proportionnelle : la taxe du port est répartie sur les lignes ; illisible : nul) ; ligne à quantité restante nulle ni écrite ni comptée ; coût = quantité × `unitCost` du catalogue au moment du calcul du jour (instantané de moins de 24 h, figé dans la ligne ; rien ne recalcule un jour après un changement de coût, une même période peut donc mêler plusieurs coûts), nul si inconnu ou d'une autre devise.
+  `ecrireJour` remplace en une transaction le jour, ses produits, ses commandes (paquets de 500) et leurs lignes (paquets de 2 000).
+- **Historique** (`jobs/ventes-histo.ts`, lancement manuel) : remplit du plus récent au plus ancien jusqu'au 2024-10-22 (première commande), jamais dans la fenêtre
+  du cron (aujourd'hui moins 60 à aujourd'hui), saute les jours à `calcule_le` et `detail_le` non nuls, budget 45 min par défaut (240 au plus), même verrou que le
+  cron. Modes : `--maturite --max-jours N` (jours sortis de la fenêtre, remboursements tardifs ; second pas du job `ventes` du workflow, 10 jours, échec sans
+  effet), `--detail` (jours hors fenêtre calculés avant 0035), `--essai AAAA-MM-JJ` (un jour, rien d'écrit : coûts, `ordersCount`, rapprochement des lignes),
+  `--verifier` (mois par mois, commandes et annulées de l'agrégat contre `ordersCount` ; sortie 1 si un écart), `--catalogue`. Sans `read_all_orders` : sortie 1,
+  aucun jour écrit. Après 0035, la fenêtre du cron se refait par `node --env-file=.env jobs/ventes.ts --rattrapage 61` (61 jours suivis : `--rattrapage 60`
+  laisse le jour aujourd'hui moins 60 sans détail, mesuré sur base jetable).
+- **Actualiser** (`jobs/ventes-actualiser.ts`, pour une server action de la vague 2) : connexion courte propre (jamais la connexion de l'application, qui
+  garderait le verrou), interrupteur, anti-rafale atomique de 120 s pour toute l'équipe (`ventes:actualise`, un seul `INSERT … ON CONFLICT DO UPDATE … WHERE`),
+  verrou, puis le chemin du cron sur les 3 derniers jours forcés (20 s, 12 pages). Verrou rendu et base fermée dans un `finally` ; erreur ramenée à un code court
+  (`shopify_auth`, `shopify_quota`, `shopify`, `base`, `delai`, `usage`, `interne` en dernier recours ; le signal de l'appelant coupe aussi la lecture).
+- **Lectures** (`store/ventes.ts`, contrat de §D.9 de la spec « Mes chiffres ») : `lireJours`, `lireCouverture`, `lireProduitsPeriode`, `lireProduitsParMois`,
+  `lireCommandes`, `lireLignes`, `lireCatalogue`, `lireProduitsDesCommandes` (500 numéros au plus, hachés avant la requête), `joursAMaturer` ; plages de 1 200 jours au plus.
 - **Conséquence** : `connectors/shopify.ts` entre dans l'empreinte du routeur ; sa modification change la version des décisions suivantes.
-  `store/schema-ventes.ts`, `store/ventes.ts` et `jobs/ventes.ts` restent hors de cette empreinte (garde d'isolement).
+  `store/schema-ventes.ts`, `store/ventes.ts`, `store/ventes-calcul.ts`, `jobs/ventes.ts`, `jobs/ventes-histo.ts`, `jobs/ventes-catalogue.ts` et
+  `jobs/ventes-actualiser.ts` restent hors de cette empreinte (garde d'isolement).
 
 ### CLI `jobs/ticket-essai.ts`
 
