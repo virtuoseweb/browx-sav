@@ -104,6 +104,9 @@ describe('sous-catégorie affichée', () => {
     assert.equal(mot('partenariat_influence'), 'Partenariat');
     assert.equal(mot('remerciement'), 'Remerciement');
     assert.equal(mot('question_produit'), 'Conseil d’utilisation');
+    // 2026-11-15 (P6) : une question avant achat n'est plus un conseil d'utilisation ; elle garde le mot de la famille prospect.
+    assert.equal(mot('question_avant_achat'), 'Question avant achat');
+    assert.equal(sujetAffine('Autre', { sousCategorie: 'question_avant_achat', intention: null }), 'Question avant achat');
     assert.equal(mot('repondu_dans_gmail'), 'Répondu dans Gmail avant ma lecture');
     assert.equal(mot('autre'), null, '« autre » n\'apprend rien');
     assert.equal(mot('inventee'), null);

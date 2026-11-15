@@ -51,7 +51,7 @@ import type { CommandeShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
 import type { CandidatSousCategorie } from '../core/sous-categorie.ts';
-import { estIntentionADetailler } from '../core/sous-categorie-codes.ts';
+import { estIntentionADetailler, motifADetaillerSiLisible } from '../core/sous-categorie-codes.ts';
 import type { ClientEnquete, MessageClient, OptionsEnquete, OutilsEnquete } from '../core/enquete.ts';
 import { nomsDesFormules } from '../core/anonymize.ts';
 import { executerPropositions } from '../core/proposition.ts';
@@ -800,9 +800,17 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (entree !== null && sortie.route === 'exception') for (const code of sousRaisons(entree, sortie)) compter(`sousraison_${sortie.motif}_${code}`);
     compter(`route_${sortie.route}`);
     compter(`aujourdhui_${sortie.routeAujourdhui}`);
+    // Lecture du texte (2026-11-15) : messages lus sous un en-tête de la boutique, masques exemptés dans l'original cité (comptes seulement).
+    if (f !== null && f.lecture.sousEnteteBoutique > 0) compter('lecture_sous_entete_boutique', f.lecture.sousEnteteBoutique);
+    if (f !== null && f.lecture.masquesDansOriginal > 0) compter('lecture_masques_dans_original', f.lecture.masquesDansOriginal);
     // Sous-catégorie de « Autre » : fil repris par l'équipe (aucun classifieur n'a tourné), hors périmètre ou autre SAV ; le texte reste en mémoire.
+    // Veto de lecture (texte masqué, écriture non latine) sur un texte lisible : le motif dit pourquoi l'équipe reprend, pas le sujet ; le sujet
+    // vient du contenu (2026-11-15, P5), le motif reste dans la décision ; de même pour « moins de 3 mots » d'un texte récupéré sous un en-tête
+    // de la boutique (P1). Jamais avec un masque sans place (règle de style : un texte caché par classe paraît visible à la conversion) : ce fil
+    // n'est transmis à aucun LLM, ni ici ni au rattrapage (scripts/rattraper-categories.ts). Le texte masqué lui-même n'est jamais transmis.
     if (f !== null && rejeu === null && cibles === null && p.sousCategories && !sortie.motif.startsWith('exclusion_')
-      && (sortie.motif === 'fil_humain' || estIntentionADetailler(A?.intention ?? B?.intention ?? null))) {
+      && (sortie.motif === 'fil_humain' || estIntentionADetailler(A?.intention ?? B?.intention ?? null)
+        || (!f.masqueSansPlace && motifADetaillerSiLisible(sortie.motif, texteUnite(f), f.lecture.sousEnteteBoutique > 0)))) {
       candidatsSousCategories.push({ decisionId, objet: f.objet, texte: texteUnite(f) });
     }
     if (tokens) {

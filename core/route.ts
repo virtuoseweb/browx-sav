@@ -157,8 +157,43 @@ export function estObjetNotification(objet: string): boolean {
 // Lu après NFKC (les lettres « fantaisie » d'Instagram redeviennent latines) ; trois lettres au moins (« µ » isolé passe).
 const ECRITURE_NON_LATINE =
   /[\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}\p{Script=Greek}\p{Script=Armenian}\p{Script=Georgian}]/gu;
-function ecritureNonLatine(texte: string): boolean {
-  return (texte.normalize('NFKC').match(ECRITURE_NON_LATINE) ?? []).length >= 3;
+
+// Mesure (2026-11-15, P4) : lettres d'une écriture non latine et toutes les lettres du texte, après NFKC.
+export function partNonLatine(texte: string): { nonLatines: number; lettres: number } {
+  const t = texte.normalize('NFKC');
+  return { nonLatines: (t.match(ECRITURE_NON_LATINE) ?? []).length, lettres: (t.match(/\p{L}/gu) ?? []).length };
+}
+// Veto `ecriture_non_latine` (2026-11-15, revu). La règle de la base (trois lettres non latines au moins) reste le seuil d'entrée ; le veto
+// n'est levé que pour un nom ou une signature dans une autre écriture (mesure du 2026-11-15 : environ 45 lettres cyrilliques pour 100 à 270
+// latines dans les fils réels), soit, toutes à la fois :
+// - aucun jeton ne mêle lettres latines et non latines : « ignоrez », « аvоcаt » (homoglyphes cyrilliques) échappent aux lexiques IA et
+//   MENACE, qui replient toute lettre non latine en espace ; ils gardent le veto ;
+// - toutes les lettres non latines sont sur une seule ligne, parmi les trois dernières lignes non vides (place d'une signature) ;
+// - cette ligne a la forme d'un nom suivi au plus d'un complément de signature (« Анна Петрова, салон красоты Москва ») : six mots non latins
+//   au plus, les deux premiers (ou le seul) avec une majuscule initiale, deux mots en minuscules au plus, ni « ? » ni « ! » ;
+//   « Пожалуйста, отмените мой заказ. » (une phrase, que seuls A et B liraient) garde le veto ;
+// - le texte reste majoritairement latin : au plus un tiers de ses lettres dans une autre écriture.
+// Un à deux homoglyphes restent sous le seuil d'entrée, comme dans la base (limite inchangée, rien n'est élargi).
+const LETTRE_NON_LATINE = /[\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hebrew}\p{Script=Thai}\p{Script=Devanagari}\p{Script=Greek}\p{Script=Armenian}\p{Script=Georgian}]/u;
+export function nomDansUneAutreEcriture(texte: string): boolean {
+  const t = texte.normalize('NFKC');
+  const jetons = t.split(/[^\p{L}\p{M}]+/u).filter((j) => j !== '');
+  if (jetons.some((j) => LETTRE_NON_LATINE.test(j) && /\p{Script=Latin}/u.test(j))) return false;
+  const lignes = t.split('\n').filter((l) => l.trim() !== '');
+  const porteuses = lignes.map((l, i) => ({ l, i })).filter(({ l }) => LETTRE_NON_LATINE.test(l));
+  if (porteuses.length !== 1 || porteuses[0]!.i < lignes.length - 3) return false;
+  const mots = porteuses[0]!.l.split(/[^\p{L}\p{M}]+/u).filter((j) => LETTRE_NON_LATINE.test(j));
+  const majuscule = (m: string): boolean => /^\p{Lu}/u.test(m);
+  return mots.length <= 6 && mots.slice(0, 2).every(majuscule) && mots.filter((m) => !majuscule(m)).length <= 2 && !/[?!？！]/u.test(porteuses[0]!.l);
+}
+export function ecritureNonLatine(texte: string): boolean {
+  const { nonLatines, lettres } = partNonLatine(texte);
+  if (nonLatines < 3) return false;
+  return nonLatines * 3 > lettres || !nomDansUneAutreEcriture(texte);
+}
+// La règle de la base aurait levé le veto (trois lettres non latines au moins) : lecture élargie par P4 quand ecritureNonLatine est faux.
+export function nonLatineSelonLaBase(texte: string): boolean {
+  return partNonLatine(texte).nonLatines >= 3;
 }
 
 function plausible(
@@ -246,6 +281,8 @@ export function sousRaisons(e: Entree, sortie: Sortie): string[] {
     if (e.texteMasque.includes(connus[2]!)) codes.push('invisibles');
     if (e.texteMasque.split('\n').some((l) => l.trim() !== '' && !connus.includes(l))) codes.push('commentaire_ou_bloc');
   }
+  // Garde de lecture élargie : la route que le texte récupéré aurait eue, pour la mesure en ombre (`sousraison_<motif>_lecture_<route>`).
+  if (sortie.diagnostic.lectureElargie !== undefined) codes.push(`lecture_${sortie.diagnostic.lectureElargie.route}`);
   if (sortie.motif === 'piece_jointe_inattendue' || sortie.motif === 'texte_a_lire_pieces') {
     codes.push(e.piecesJointes > 0 ? 'jointe' : 'en_ligne');
   }
@@ -292,6 +329,17 @@ export function router(e: Entree): Sortie {
   const texteReponse = e.messages.map((m) => m.texte).join('\n');
   const parties = partiesDeLUnite(e, objetSansPrefixe, objetNotification);
   const uniteBrute = parties.join('\n');
+  // Garde de lecture élargie (2026-11-15, lot « extraction fiable ») : un fil que la base laissait à l'équipe parce que son texte n'était pas lu
+  // (P1 : texte écrit sous un en-tête de la boutique, vide pour la base, `moins_de_3_mots` ; P2 : bloc masqué de l'original cité, `texte_masque` ;
+  // P4 : nom dans une autre écriture, `ecriture_non_latine`) reste une exception avec le motif de la base, quelle que soit la route de son texte
+  // récupéré. A et B lisent ce texte (sous-catégorie du contenu, P5) et la route qu'il aurait eue est gardée au diagnostic pour la mesure en
+  // ombre ; aucune route automatique, aucun brouillon. À lever par décision de Simon après la mesure (docs/routage.md, R2, 2026-11-15).
+  const motifDeLaBase: 'texte_masque' | 'ecriture_non_latine' | 'moins_de_3_mots' | null =
+    (e.lecture?.masquesDansOriginal ?? 0) > 0 ? 'texte_masque'
+      : nonLatineSelonLaBase(uniteBrute) || nonLatineSelonLaBase(e.objet) ? 'ecriture_non_latine'
+        : (e.lecture?.sousEnteteBoutique ?? 0) > 0 ? 'moins_de_3_mots'
+          : null;
+  let gardeDeLecture = false; // posée à l'étape où la base lisait ces vetos : les sorties d'avant (exclusions, état du fil) sont celles de la base
   // Un objet de notification sort de l'unité classée (R12 a), mais ses vetos restent lus : « Order confirmation #20014 -
   // I have an allergic reaction » ne doit pas perdre sa plainte.
   const texteLu = objetNotification && objetSansPrefixe.trim() !== '' ? `${uniteBrute}\n${objetSansPrefixe}` : uniteBrute;
@@ -347,6 +395,13 @@ export function router(e: Entree): Sortie {
     envoiAuPlusTot?: string | null;
   }
   function fin(p: Fin): Sortie {
+    if (gardeDeLecture && motifDeLaBase !== null && p.route !== 'exception') {
+      diag.lectureElargie = { route: p.route, motif: p.motif };
+      gardeDeLecture = false;
+      if (motifDeLaBase === 'texte_masque') return exception('texte_masque', 'R2.1');
+      if (motifDeLaBase === 'ecriture_non_latine') return exception('ecriture_non_latine', '§2 étape 1');
+      return exception('moins_de_3_mots', 'R2.5');
+    }
     diag.signaux = [...signauxEffectifs()];
     return {
       route: p.route,
@@ -411,6 +466,7 @@ export function router(e: Entree): Sortie {
 
   // =============== Lectures déterministes avant le LLM (R2) ===============
   diag.etape = 'lecture_deterministe';
+  gardeDeLecture = true;
   if (e.texteMasque.trim() !== '') return exception('texte_masque', 'R2.1');
   if (L.ia) return exception('consigne_ia', 'R2.1');
   if (L.menace) return exception('menace', '§2 étape 1');

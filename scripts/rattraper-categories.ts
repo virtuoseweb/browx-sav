@@ -11,7 +11,7 @@
 //      que --forcer-ia est passé : le classifieur de sous-catégorie (core/sous-categorie.ts, liste fermée, Haiku), dont le résultat est écrit dans
 //      sous_categories (une ligne par décision, jamais de remplacement). L'interrupteur et le plafond du classifieur ne changent pas : --forcer-ia
 //      ouvre seulement CE passage, sans écrire l'interrupteur. Une catégorie du formulaire qui dit déjà le sujet épargne l'appel.
-// Écrit dans notre base SEULEMENT, dans decisions.categorie_formulaire et sous_categories : aucune décision du routeur modifiée, aucun envoi, aucune
+// Écrit dans notre base SEULEMENT, dans decisions.categorie_formulaire, sous_categories et appels_ia (coût des appels IA) : aucune décision du routeur modifiée, aucun envoi, aucune
 // écriture Gmail ni Shopify. Vue seulement : le routeur ne lit rien de ces deux colonnes (jobs/ombre-isolement.test.ts).
 // Bornes : --max (défaut 50, au plus 500) conversations par exécution, les plus récentes d'abord, une lecture Gmail chacune, au plus --max appels IA.
 // Idempotent : une conversation traitée (catégorie ou ligne écrite) n'est plus choisie ; une conversation sans résultat n'écrit rien et sera revue
@@ -25,6 +25,7 @@ import { executerSousCategories } from '../core/sous-categorie.ts';
 import type { CandidatSousCategorie } from '../core/sous-categorie.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
 import { analyserFil, texteUnite } from '../jobs/entree.ts';
+import { appelsDesComptes, enregistrerAppel } from '../store/appels-ia.ts';
 import { estIntentionPrecise, intentionDuFormulaire } from '../store/categories.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
@@ -91,7 +92,9 @@ export async function rattraper(db: Db, sources: SourcesCategories, p: Parametre
         rien = false;
         journal(`décision ${d.id} : catégorie du formulaire gardée`);
       }
-      if (intentionDuFormulaire(categorie) === null && f.exclusion === null) {
+      // Masque sans place (règle de style : un texte caché par classe paraît visible à la conversion ; HTML trop long ; invisibles) : le texte
+      // « visible » n'est pas sûr, il n'est transmis à aucun LLM, comme au passage (jobs/passage.ts).
+      if (intentionDuFormulaire(categorie) === null && f.exclusion === null && !f.masqueSansPlace) {
         candidatsIa.push({ decisionId: d.id, objet: f.objet, texte: texteUnite(f) });
         bilan.ia_candidates++;
         rien = false;
@@ -108,6 +111,9 @@ export async function rattraper(db: Db, sources: SourcesCategories, p: Parametre
       // --forcer-ia ouvre seulement ce passage : l'interrupteur n'est pas écrit, la lecture réelle reste celle du dépôt.
       const depot = { ...reel, active: p.forcerIa ? async () => true : reel.active };
       bilan.ia = await executerSousCategories(depot, sources.client, candidatsIa, { plafond: max, budgetMs: BUDGET_IA_MS });
+      // Coûts : chaque appel du rattrapage est écrit dans appels_ia comme ceux du passage (store/appels-ia.ts, appelsDesComptes : une ligne
+      // par usage et par modèle, jetons de cache séparés), sans passage (passage_id nul). Ne lève jamais : le journal ne change aucune écriture.
+      for (const a of appelsDesComptes(bilan.ia)) await enregistrerAppel(db, a);
     }
   }
   return bilan;

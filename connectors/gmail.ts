@@ -40,6 +40,9 @@ export interface MessageGmail {
   // Texte des blocs masqués du HTML quand il n'y a pas de text/plain (separerMasque) ; '' sinon. Optionnel : les fixtures
   // antérieures n'en ont pas.
   texteMasque?: string;
+  // Les mêmes masques, un par bloc, situés dans le texte visible (MasqueSitue) : jobs/entree.ts ne lève le veto R2.1 que pour un bloc situé
+  // dans l'original cité de la boutique. Optionnel : les fixtures antérieures n'en ont pas (leur texteMasque garde le veto entier).
+  masques?: MasqueSitue[];
   piecesJointes: boolean;
   // Description des pièces (jamais leur contenu) : voir PieceJointe. Optionnel : les fixtures antérieures n'en ont pas.
   pieces?: PieceJointe[];
@@ -56,6 +59,18 @@ export interface PieceJointe {
   attachmentId: string | null; // null : le contenu est dans le corps de la partie, non lisible par attachments.get
   enLigne: boolean; // image intégrée au corps (Content-Disposition: inline)
   emailJoint: boolean; // message/rfc822 : listé, jamais lu ni interprété
+}
+
+// Un masque du HTML et sa place : `rang` = nombre de caractères visibles (hors blancs et caractères de format) écrits avant lui dans `texte`,
+// invariant aux normalisations d'espaces qui suivent ; null pour un masque sans place (règle de style, HTML trop long, caractères invisibles,
+// fin avalée) : celui-là garde toujours le veto.
+// `enTeteDeLigne` : sur sa ligne, aucun caractère compté avant lui et au moins un après (il ouvre une ligne écrite). Un bloc collé à la fin d'une
+// phrase (« Camille Exemple<span hidden>…</span> ») ou seul sur une ligne vide ne l'est pas : à rang égal, seul ce drapeau distingue le début
+// de l'original de la fin du texte de la cliente (jobs/entree.ts, P2). Absent : faux.
+export interface MasqueSitue {
+  texte: string;
+  rang: number | null;
+  enTeteDeLigne?: boolean;
 }
 
 export interface FilGmail {
@@ -672,19 +687,59 @@ const apres = (tag: string): string => (FIN_LIGNE.has(tag) ? '\n' : tag === 'td'
 interface Tache { noeud: Noeud; etat: Etat; puits: number; force: boolean }
 interface Sortie { puits: number; texte: string }
 
-function analyser(html: string): { visible: string; masque: string } {
+// Sentinelles de place (zone d'usage privé) : posées dans le texte visible là où commence un bloc masqué ou un commentaire, puis retirées
+// (situer). Toute occurrence venue du HTML est effacée à l'écriture : l'expéditeur ne peut pas en fabriquer une.
+const PLACE_BLOC = '\uE000';
+const PLACE_COMMENTAIRE = '\uE001';
+const SENTINELLES = /[\uE000\uE001]/g;
+// Caractère compté dans un rang : ni blanc ni caractère de format (ceux que retirerInvisibles et normaliserEspaces effacent ensuite).
+const COMPTE = /[^\s\p{Cf}]/u;
+
+// Retire les sentinelles du texte visible normalisé et rend, dans l'ordre de chaque sorte, le rang de chacune.
+interface Place { rang: number; enTeteDeLigne: boolean }
+function situer(v: string): { visible: string; blocs: Place[]; commentaires: Place[] } {
+  const blocs: Place[] = [];
+  const commentaires: Place[] = [];
+  const cs = [...v];
+  let rang = 0;
+  let ecritSurLaLigne = false;
+  for (let i = 0; i < cs.length; i++) {
+    const c = cs[i]!;
+    if (c === PLACE_BLOC || c === PLACE_COMMENTAIRE) {
+      let suivi = false;
+      for (let j = i + 1; j < cs.length && cs[j] !== '\n'; j++) {
+        if (cs[j] !== PLACE_BLOC && cs[j] !== PLACE_COMMENTAIRE && COMPTE.test(cs[j]!)) {
+          suivi = true;
+          break;
+        }
+      }
+      (c === PLACE_BLOC ? blocs : commentaires).push({ rang, enTeteDeLigne: !ecritSurLaLigne && suivi });
+    } else if (c === '\n') ecritSurLaLigne = false;
+    else if (COMPTE.test(c)) {
+      rang++;
+      ecritSurLaLigne = true;
+    }
+  }
+  return { visible: normaliser(v.replace(SENTINELLES, '')), blocs, commentaires };
+}
+
+function analyser(html: string): { visible: string; masque: string; masques: MasqueSitue[] } {
   let queue = false;
   const doc = parse(html, { ...OPTIONS, onParseError: (e) => void (e.code === 'eof-in-tag' && (queue = true)) });
   const visible: string[] = [];
   const blocs: string[][] = [];
   const commentaires: string[] = [];
   let marqueur = false;
-  const ecrire = (puits: number, t: string): void => {
+  const ecrire = (puits: number, brut: string): void => {
+    const t = brut.replace(SENTINELLES, '');
     if (t === '') return;
     if (puits === -1) visible.push(t);
     else if (puits >= 0) blocs[puits]!.push(t);
   };
-  const nouveauBloc = (): number => blocs.push([]) - 1;
+  const nouveauBloc = (): number => {
+    visible.push(PLACE_BLOC);
+    return blocs.push([]) - 1;
+  };
   const pile: (Tache | Sortie)[] = [{ noeud: doc, etat: RACINE, puits: -1, force: false }];
   const empiler = (enfants: Noeud[], etat: Etat, puits: number, forces: Set<Noeud> | null): void => {
     for (let i = enfants.length - 1; i >= 0; i--) pile.push({ noeud: enfants[i]!, etat, puits, force: forces?.has(enfants[i]!) ?? false });
@@ -711,7 +766,10 @@ function analyser(html: string): { visible: string; masque: string } {
     if (n.nodeName === '#comment') {
       if (puits !== -2) {
         const c = texteCommentaire((n as DefaultTreeAdapterTypes.CommentNode).data);
-        if (c !== '') commentaires.push(c);
+        if (c !== '') {
+          commentaires.push(c);
+          visible.push(PLACE_COMMENTAIRE);
+        }
       }
       continue;
     }
@@ -756,9 +814,15 @@ function analyser(html: string): { visible: string; masque: string } {
     const enfants = tag === 'template' ? (n as DefaultTreeAdapterTypes.Template).content.childNodes : n.childNodes;
     empiler(enfants, e, p, nonAffiches(n));
   }
-  const masques = [marqueur ? MARQUEUR_STYLE : '', ...commentaires, ...blocs.map((b) => normaliser(b.join('')))];
-  if (queue) masques.push(texteBrut(html.slice(finDuDernierJeton(html))));
-  return { visible: normaliser(visible.join('')), masque: masques.filter((x) => x !== '').join('\n') };
+  const places = situer(normaliser(visible.join('')));
+  const masques: MasqueSitue[] = [
+    { texte: marqueur ? MARQUEUR_STYLE : '', rang: null },
+    ...commentaires.map((texte, i) => ({ texte, rang: places.commentaires[i]?.rang ?? null, enTeteDeLigne: places.commentaires[i]?.enTeteDeLigne ?? false })),
+    ...blocs.map((b, i) => ({ texte: normaliser(b.join('')), rang: places.blocs[i]?.rang ?? null, enTeteDeLigne: places.blocs[i]?.enTeteDeLigne ?? false })),
+  ];
+  if (queue) masques.push({ texte: texteBrut(html.slice(finDuDernierJeton(html))), rang: null });
+  const nonVides = masques.filter((m) => m.texte !== '');
+  return { visible: places.visible, masque: nonVides.map((m) => m.texte).join('\n'), masques: nonVides };
 }
 
 // Balise ouvrante jamais terminée (guillemet ouvert jusqu'à la fin) : le navigateur l'avale avec tout le reste. Ce reste
@@ -801,7 +865,7 @@ export const htmlVersTexte = (html: string): string => analyser(html).visible;
 // meter, progress et object, attributs SVG, -webkit-text-fill-color, light-dark() et color-mix(), rem sous html nul, unités de
 // conteneur, propriétés logiques (block-size…), contain, mask, line-clamp, <link> et @import de feuilles. Au-delà de HTML_MAX,
 // rien n'est analysé : lecture prudente (decoderMessage).
-export const separerMasque = (html: string): { visible: string; masque: string } => analyser(html);
+export const separerMasque = (html: string): { visible: string; masque: string; masques: MasqueSitue[] } => analyser(html);
 
 interface Collecte {
   plain: string[];
@@ -941,7 +1005,9 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
   const { texte: plain, invisibles: invisiblesPlain } = retirerInvisibles(c.plain.join('\n').trim());
   const brutHtml = c.html.join('\n');
   // Au-delà de HTML_MAX, parse5 peut coûter des dizaines de secondes (balises jamais fermées) : lecture prudente, sans analyse.
-  const html = plain ? null : brutHtml.length > HTML_MAX ? { visible: '', masque: 'html trop long pour être lu' } : separerMasque(brutHtml);
+  const html = plain ? null : brutHtml.length > HTML_MAX
+    ? { visible: '', masque: 'html trop long pour être lu', masques: [{ texte: 'html trop long pour être lu', rang: null }] }
+    : separerMasque(brutHtml);
   const visibleHtml = html === null ? null : retirerInvisibles(html.visible);
   const invisibles = invisiblesPlain || (visibleHtml?.invisibles ?? false);
   return {
@@ -956,6 +1022,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     texte: visibleHtml === null ? plain : visibleHtml.texte,
     // Un caractère invisible (étiquette Unicode, format) est retiré du texte et signalé : c'est un masque, en text/plain aussi.
     texteMasque: [html?.masque ?? '', invisibles ? 'caractères invisibles retirés' : ''].filter(Boolean).join('\n'),
+    masques: [...(html?.masques ?? []), ...(invisibles ? [{ texte: 'caractères invisibles retirés', rang: null }] : [])],
     piecesJointes: c.pieces,
     pieces: c.liste,
   };

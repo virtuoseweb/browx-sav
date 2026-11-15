@@ -23,6 +23,7 @@ export const SOUS_CATEGORIE_EQUIPE: Record<string, string> = {
   candidature: 'Candidature',
   remerciement: 'Remerciement',
   question_produit: 'Conseil d’utilisation',
+  question_avant_achat: SUJET_QUESTION_AVANT_ACHAT, // le mot de la famille prospect, jamais un second vocabulaire
   revendeur_pro: 'Revendeur ou professionnel',
   fournisseur_ou_prestataire: 'Fournisseur ou prestataire',
   autre: 'Autre',

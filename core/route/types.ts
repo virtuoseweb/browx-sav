@@ -206,6 +206,10 @@ export interface Entree {
   objet: string;
   messages: Message[]; // unité classée (R1) : tous les messages entrants non répondus, dans l'ordre
   texteMasque: string; // R2.1 : texte HTML masqué (display:none, taille nulle...)
+  // Diagnostic de la lecture du texte (jobs/entree.ts, 2026-11-15) : messages lus sous un en-tête de la boutique, blocs masqués exemptés parce
+  // que situés dans l'original cité de la boutique. Lu par une seule règle, la garde de lecture élargie (core/route.ts) : tant que l'ombre n'a
+  // pas mesuré ces lectures, la sortie reste l'exception de la base. Absent : aucune des deux lectures.
+  lecture?: { sousEnteteBoutique: number; masquesDansOriginal: number };
   piecesJointes: number;
   imagesEnLigneKo: number[]; // tailles des images en ligne (R12 d : plus de 30 Ko = pièce)
   exclusion: Exclusion | null;
@@ -230,6 +234,9 @@ export interface Diagnostic {
   familles: string[];
   signaux: string[];
   identiteConfirmee: boolean | null;
+  // Garde de lecture élargie (2026-11-15, core/route.ts, `motifDeLaBase`) : route et motif que la règle aurait rendus sur le texte récupéré,
+  // gardés pour la mesure en ombre (sousRaisons) ; la sortie, elle, reste l'exception de la base. Absent : garde non jouée.
+  lectureElargie?: { route: Route; motif: string };
 }
 
 export interface Sortie {
