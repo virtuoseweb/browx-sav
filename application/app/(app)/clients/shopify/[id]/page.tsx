@@ -13,7 +13,7 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
 import {
-  CommandesCliente, EnTeteEquipe, FriseAchats, ListeDemandes, demandeOuverte, ProduitsAchetes, TableDossiers, Tags, formaterCentimes, formaterMontant, hrefCommande,
+  CommandesCliente, EnTeteEquipe, FriseAchats, ListeDemandes, demandeOuverte, ProduitsAchetes, TableDossiers, Tags, formaterCentimes, formaterMontant, LienCommande,
 } from '../../../../../components/crm.tsx';
 import { EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../../lib/affichage.tsx';
 import { base } from '../../../../../lib/base.ts';
@@ -66,7 +66,7 @@ function CommandesTechniques({ f, futurlog, depuis, maintenant }: { f: FicheClie
         <tbody>
           {f.commandes.map((c) => (
             <tr key={c.numero}>
-              <td data-libelle="Commande" data-rang="1"><Link href={hrefCommande(c.numero)} className="code fort">{c.numero}</Link></td>
+              <td data-libelle="Commande" data-rang="1"><LienCommande numero={c.numero} className="code fort" /></td>
               <td data-libelle="Créée" data-rang="1" className="code td-souple">{dateParis(new Date(c.creeeLe))}</td>
               <td data-libelle="Shopify" data-rang="1">{c.annuleeLe ? 'annulée' : <span title={c.statutExpedition}>{statut('expeditionShopify', c.statutExpedition).libelle}</span>}</td>
               <td data-libelle="Remboursement" data-rang="2">{c.remboursement ? 'oui' : 'non'}</td>
@@ -105,7 +105,7 @@ function Chronologie({ commandes, dossiers }: { commandes: CommandeLegere[]; dos
                 {e.genre === 'commande' ? (
                   <span className="rangee rangee-serree">
                     <span className="secondaire">Commande</span>
-                    <Link href={hrefCommande(e.c.numero)} className="code fort">{e.c.numero}</Link>
+                    <LienCommande numero={e.c.numero} className="code fort" />
                     {e.c.total !== null && <span className="nombre">{formaterMontant(e.c.total.montant, e.c.total.devise)}</span>}
                     {e.c.annuleeLe && <Marqueur famille="etat-clos">annulée</Marqueur>}
                   </span>

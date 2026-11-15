@@ -19,6 +19,7 @@ import type { Lu, ReglagesLus } from '../../store/tableau.ts';
 import type { Role } from '../../store/reglages.ts';
 import { base } from '../lib/base.ts';
 import { Marqueur, SourceIndisponible, Squelette } from '../lib/affichage.tsx';
+import { LienCommande } from './crm.tsx';
 import { ExtraitCliente } from './extrait-cliente.tsx';
 import { traiter } from '../app/(app)/exceptions/commandes-exceptions.ts';
 import {
@@ -342,7 +343,7 @@ async function Colis({ role }: { role: Role }) {
           <summary className="aj-repere-lien">{AUJOURDHUI.lesVoir}</summary>
           <ul className="aj-colis-liste">
             {c.commandes.map((n) => (
-              <li key={n}><Link href={`/commandes/${encodeURIComponent(n.replace(/^#/, ''))}`} className="code">{n}</Link></li>
+              <li key={n}><LienCommande numero={n} className="code" /></li>
             ))}
             {autre !== null && <li className="aj-colis-autres">{autre}</li>}
           </ul>

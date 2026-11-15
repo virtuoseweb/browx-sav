@@ -40,6 +40,11 @@ import {
   PLAFOND_COUT,
   decoderCout,
   lignesDePeriode,
+  ATTENTE_QUOTA_MAX_MS,
+  ErreurQuotaShopify,
+  RESERVE_POINTS,
+  attenteQuota,
+  porteeLecture,
 } from './shopify.ts';
 
 // Valeurs fictives : aucune donnée réelle.
@@ -799,5 +804,114 @@ describe('U2 · lignes de commande d\'une période', () => {
     for (const l of [{ title: 'A', currentQuantity: '2' }, { title: '', currentQuantity: 1 }, { title: 'A', currentQuantity: -1 }, { title: 'A', currentQuantity: 1.5 }, null]) {
       await assert.rejects(lignesDePeriode(config(fauxFetch([page([commande([l])], false)]).fetch), JETON, D, { pagesMax: 2, continuer: () => true }), (e: ErreurShopify) => e.code === 'forme_inattendue', JSON.stringify(l));
     }
+  });
+});
+
+describe('Shopify fiable · quota, annulation, réserve', () => {
+  const coutDe = (demande: number, disponible: number, restauration: number) => ({ cost: { requestedQueryCost: demande, actualQueryCost: demande, throttleStatus: { maximumAvailable: 1000, currentlyAvailable: disponible, restoreRate: restauration } } });
+  const throttleAvec = (ext: unknown) => json({ errors: [{ extensions: { code: 'THROTTLED' } }], extensions: ext });
+
+  it('attenteQuota : points manquants / vitesse de restauration, borné ; sans chiffres, doublement ; jamais au-delà de la borne', () => {
+    assert.equal(attenteQuota(coutDe(500, 400, 50), 0), 2_000 + 100); // 100 points manquants à 50 par seconde
+    assert.equal(attenteQuota(coutDe(100, 500, 50), 0), 100); // rien ne manque : marge seule
+    assert.equal(attenteQuota(coutDe(1000, 0, 1), 0), ATTENTE_QUOTA_MAX_MS);
+    assert.equal(attenteQuota(undefined, 1), reessaisShopify.attenteBaseMs * 4);
+  });
+
+  it('THROTTLED : l\'attente calculée dépasse le temps restant, échec tout de suite en quota, une seule requête', async () => {
+    const f = fauxFetch([throttleAvec(coutDe(600, 0, 50))]); // 12 s à attendre
+    const t0 = Date.now();
+    await assert.rejects(
+      porteeLecture.run({ signal: new AbortController().signal, echeance: Date.now() + 2_000 }, () => commandeParNom(config(f.fetch), JETON, '#15400')),
+      (e: unknown) => e instanceof ErreurQuotaShopify && e.code === 'THROTTLED',
+    );
+    assert.ok(Date.now() - t0 < 500, 'aucune attente');
+    assert.equal(f.appels.length, 1);
+  });
+
+  it('THROTTLED : une attente qui tient dans le temps restant est faite puis la lecture réussit', async () => {
+    const f = fauxFetch([throttleAvec(coutDe(100, 90, 1000)), reponseOrders([noeud()])]); // 10 points à 1 000 par seconde : ~110 ms
+    const t0 = Date.now();
+    const r = await porteeLecture.run({ signal: new AbortController().signal, echeance: Date.now() + 5_000 }, () => commandeParNom(config(f.fetch), JETON, '#15400'));
+    assert.equal(r?.numero, '#15400');
+    assert.ok(Date.now() - t0 >= 90);
+    assert.equal(f.appels.length, 2);
+  });
+
+  it('signal annulé pendant l\'attente de THROTTLED : plus aucune requête, échec quota tout de suite', async () => {
+    const f = fauxFetch([throttleAvec(coutDe(600, 0, 150))]); // 4 s d'attente
+    const c = new AbortController();
+    setTimeout(() => c.abort(), 30);
+    const t0 = Date.now();
+    await assert.rejects(porteeLecture.run({ signal: c.signal, echeance: Date.now() + 60_000 }, () => commandeParNom(config(f.fetch), JETON, '#15400')), ErreurQuotaShopify);
+    assert.ok(Date.now() - t0 < 1_000);
+    assert.equal(f.appels.length, 1);
+  });
+
+  it('signal annulé pendant une requête : fetch interrompu et aucun réessai réseau', async () => {
+    let appels = 0;
+    const lent = ((_u: string, init?: RequestInit) => new Promise((_, rejeter) => {
+      appels++;
+      init?.signal?.addEventListener('abort', () => rejeter(new Error('annulé')));
+    })) as unknown as typeof fetch;
+    const c = new AbortController();
+    setTimeout(() => c.abort(), 30);
+    await assert.rejects(porteeLecture.run({ signal: c.signal, echeance: Date.now() + 60_000 }, () => commandeParNom(config(lent), JETON, '#15400')), (e: ErreurShopify) => e.code === 'reseau');
+    assert.equal(appels, 1);
+  });
+
+  const page = (n: number, dispo: number, restauration: number) => json({
+    data: { orders: { nodes: [{ name: `#${n}`, createdAt: '2026-11-02T09:15:00Z', cancelledAt: null }], pageInfo: { hasNextPage: true, endCursor: `c${n}` } } },
+    extensions: coutDe(500, dispo, restauration),
+  });
+
+  it('lecture paginée : sous la réserve, la page suivante est ralentie jusqu\'à ce que le seau remonte', async () => {
+    const f = fauxFetch([page(1, RESERVE_POINTS - 100, 1000), page(2, 1000, 1000)]); // 100 points à 1 000 par seconde : 100 ms
+    const t0 = Date.now();
+    const r = await commandesDepuis(config(f.fetch), JETON, new Date('2026-10-01T00:00:00Z'), { pagesMax: 2, continuer: () => true });
+    assert.equal(f.appels.length, 2);
+    assert.equal(r.commandes.length, 2);
+    assert.ok(Date.now() - t0 >= 90, 'page suivante ralentie');
+  });
+
+  it('lecture paginée : au-dessus de la réserve, aucune attente ; attente trop longue : partiel, page suivante non lue', async () => {
+    const libre = fauxFetch([page(1, RESERVE_POINTS + 50, 1), page(2, 1000, 1)]);
+    const t0 = Date.now();
+    await commandesDepuis(config(libre.fetch), JETON, new Date('2026-10-01T00:00:00Z'), { pagesMax: 2, continuer: () => true });
+    assert.equal(libre.appels.length, 2);
+    assert.ok(Date.now() - t0 < 300);
+    const lent = fauxFetch([page(1, 0, 1), page(2, 1000, 1)]); // 400 s : bien au-delà de la borne
+    const r = await commandesDepuis(config(lent.fetch), JETON, new Date('2026-10-01T00:00:00Z'), { pagesMax: 5, continuer: () => true });
+    assert.equal(r.partiel, true);
+    assert.equal(lent.appels.length, 1);
+  });
+
+  it('lecture paginée : une attente de réserve qui dépasserait l\'échéance de la portée rend partiel tout de suite', async () => {
+    const f = fauxFetch([page(1, RESERVE_POINTS - 100, 1000), page(2, 1000, 1000)]); // attente de 100 ms, échéance dans 150 ms : marge non tenue
+    const t0 = Date.now();
+    const r = await porteeLecture.run({ signal: new AbortController().signal, echeance: Date.now() + 150 }, () =>
+      commandesDepuis(config(f.fetch), JETON, new Date('2026-10-01T00:00:00Z'), { pagesMax: 5, continuer: () => true }));
+    assert.equal(r.partiel, true);
+    assert.equal(f.appels.length, 1);
+    assert.ok(Date.now() - t0 < 90, 'aucune attente');
+  });
+
+  it('lecture paginée : le budget de l\'appelant est revérifié après l\'attente de réserve', async () => {
+    const f = fauxFetch([page(1, RESERVE_POINTS - 100, 1000), page(2, 1000, 1000)]);
+    let n = 0;
+    const r = await commandesDepuis(config(f.fetch), JETON, new Date('2026-10-01T00:00:00Z'), { pagesMax: 5, continuer: () => ++n < 2 });
+    assert.equal(r.partiel, true);
+    assert.equal(f.appels.length, 1);
+  });
+
+  it('lignes de commande : même réserve, partiel plutôt que vider le quota', async () => {
+    const ligne = json({
+      data: { orders: { nodes: [{ name: '#1', cancelledAt: null, lineItems: { nodes: [{ title: 'A', currentQuantity: 1 }], pageInfo: { hasNextPage: false } } }], pageInfo: { hasNextPage: true, endCursor: 'c1' } } },
+      extensions: coutDe(563, 0, 1),
+    });
+    const f = fauxFetch([ligne, ligne]);
+    const r = await lignesDePeriode(config(f.fetch), JETON, new Date('2026-10-01T00:00:00Z'), { pagesMax: 5, continuer: () => true });
+    assert.equal(r.partiel, true);
+    assert.equal(f.appels.length, 1);
   });
 });

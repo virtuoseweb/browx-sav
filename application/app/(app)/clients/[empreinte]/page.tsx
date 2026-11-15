@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import 'server-only';
-import { LiensCommandes, TableDossiers, Tags, empreinteCourte, hrefClientShopify, hrefCommande } from '../../../../components/crm.tsx';
+import { LiensCommandes, TableDossiers, Tags, empreinteCourte, hrefClientShopify, LienCommande } from '../../../../components/crm.tsx';
 import { EnTete, EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import { base } from '../../../../lib/base.ts';
 import { lireClientShopify, lireNomsClients } from '../../../../lib/lecture-directe.ts';
@@ -43,7 +43,7 @@ function Commandes({ commandes }: { commandes: CommandeAffichee[] }) {
         <tbody>
           {commandes.map((c) => (
             <tr key={c.numero}>
-              <td data-libelle="Commande"><Link href={hrefCommande(c.numero)} className="code fort">{c.numero}</Link></td>
+              <td data-libelle="Commande"><LienCommande numero={c.numero} className="code fort" /></td>
               <td data-libelle="Créée" className="code">{dateParis(new Date(c.creeeLe))}</td>
               <td data-libelle="Expédition">{c.annuleeLe ? 'annulée' : <span title={c.statutExpedition}>{statut('expeditionShopify', c.statutExpedition).libelle}</span>}</td>
               <td data-libelle="Remboursement">{c.remboursement ? 'oui' : 'non'}</td>

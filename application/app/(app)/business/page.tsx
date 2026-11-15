@@ -14,7 +14,7 @@ import { formaterMontant, formaterNombre, hrefClientShopify } from '../../../com
 import { EnTete, EtatVide, Section, SourceIndisponible, SqueletteTableau, Vide } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
 import {
-  QUI_RELANCER, cacheCourt, clientes, compterDemandes, definitionGroupe, demandesParSujet, ecartEnMots, euros, hrefClientesDuGroupe, hrefEmails, hrefListe,
+  QUI_RELANCER, cacheCourt, clientes, lectureCourteShopify, compterDemandes, definitionGroupe, demandesParSujet, ecartEnMots, euros, hrefClientesDuGroupe, hrefEmails, hrefListe,
   lireEtatListe, nombre, nomGroupe, phraseEvolution, phraseVentes,
 } from '../../../lib/business.ts';
 import type { Groupe, VentesLues } from '../../../lib/business.ts';
@@ -153,13 +153,13 @@ function LigneGroupe({ g, c, principal, prosVides, role }: { g: Groupe; c: Lectu
 }
 
 async function QuiRelancer({ role }: { role: Role }) {
-  const lectures = await Promise.all(QUI_RELANCER.map((g) => lireConsentementSegment(process.env, g.segment, g.filtres)));
+  const lectures = await Promise.all(QUI_RELANCER.map((g) => lectureCourteShopify(`consentement:${g.cle}`, () => lireConsentementSegment(process.env, g.segment, g.filtres))));
   // Pros à 0 : est-ce le groupe entier qui est vide (étiquette jamais posée) ou seulement « sans commande depuis 90 jours » ?
   const iPros = QUI_RELANCER.findIndex((g) => g.segment === 'pros');
   const lp = lectures[iPros];
   let prosVides = false;
   if (lp?.etat === 'ok' && lp.valeur.total === 0) {
-    const tous = await lireComptesSegments(process.env, ['pros']);
+    const tous = await lectureCourteShopify('comptes:pros', () => lireComptesSegments(process.env, ['pros']));
     prosVides = tous.etat === 'ok' && tous.valeur.pros === 0;
   }
   // Une seule action principale : « Préparer un e-mail » sur la première ligne qui a des clientes.
@@ -251,7 +251,7 @@ function Carte({ libelle, mesure, valeur, children, href }: { libelle: string; m
 }
 
 async function CartesClients() {
-  const l = await lireComptesSegments(process.env, SEGMENTS_CARTES);
+  const l = await lectureCourteShopify(`comptes:${SEGMENTS_CARTES.join()}`, () => lireComptesSegments(process.env, SEGMENTS_CARTES));
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;
   return (
     <div className="cartes cartes-business">
@@ -268,7 +268,7 @@ async function CartesClients() {
 }
 
 async function CarteCommandes() {
-  const l = await lireNombreCommandes(process.env);
+  const l = await lectureCourteShopify('commandes', () => lireNombreCommandes(process.env));
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;
   return (
     <Carte libelle="Commandes, depuis l'ouverture" mesure="commandes-totales" valeur={`${l.valeur.exact ? '' : 'au moins '}${formaterNombre(l.valeur.nombre)}`}>
@@ -303,6 +303,7 @@ async function NoteVentes({ lecture }: { lecture: Promise<Lecture<VentesComparee
 }
 
 async function Top({ tri, titre }: { tri: Tri; titre: string }) {
+  // Pas de cache de processus ici : les lignes portent le nom des clientes, qui ne vivent que le temps du rendu (lecture bon marché, moins d'une seconde).
   const l = await lireSegment(process.env, { segment: 'acheteurs', tri, inverse: true, taille: TOP });
   if (l.etat !== 'ok') return <SourceIndisponible source="Shopify" lecture={l} />;
   if (l.valeur.lignes.length === 0) return <EtatVide variante="ligne">Aucun acheteur.</EtatVide>;

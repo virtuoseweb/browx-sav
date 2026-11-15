@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import 'server-only';
-import { EtatDossier, LiensCommandes, empreinteCourte, hrefClient, hrefCommande } from '../../../../components/crm.tsx';
+import { EtatDossier, LiensCommandes, empreinteCourte, hrefClient, LienCommande } from '../../../../components/crm.tsx';
 import { PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
 import { Marqueur, Motif, Section, SourceIndisponible, Vide, dateParis } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
@@ -133,7 +133,7 @@ function EtapeEffet({ e, enTour, origine = null, message = null, levee }: { e: E
     return (
       <Etape noeud={noeudDe(s.famille, 'effet')} le={e.le} effet={enTour} data-element={`ticket-${e.id}`}>
         <span className="rangee">
-          <span><span className="fort">Ticket Futurlog {e.codeAction}</span> : commande <Link href={hrefCommande(e.commande)} className="code">{e.commande}</Link>{e.ticketFuturlog && <>, n°&nbsp;<span className="code">{e.ticketFuturlog}</span></>}</span>
+          <span><span className="fort">Ticket Futurlog {e.codeAction}</span> : commande <LienCommande numero={e.commande} className="code" />{e.ticketFuturlog && <>, n°&nbsp;<span className="code">{e.ticketFuturlog}</span></>}</span>
           <Marqueur famille={s.famille} titre={e.detail ?? e.statut}>{s.libelle}</Marqueur>
           {suite}
         </span>
