@@ -1,0 +1,148 @@
+// Lot « identité de la cliente » : le passage garde, avec la décision, l'identifiant Shopify du client, les commandes retrouvées et la catégorie
+// du formulaire. Vrai executerPassage, vrai stockageReel, base Postgres jetable (SAV_TEST_DATABASE_URL, déjà migrée ; sans elle, ignoré).
+// Seuls Gmail, Shopify et les classifieurs sont simulés (aucun appel réel, adresses example.test).
+// - adresse : commandes de l'adresse, un seul client ⇒ identifiant + commandes distinctes des n° cités, retrouve_par = 'adresse' ;
+// - deux clients différents sur les commandes de l'adresse ⇒ aucun identifiant (jamais deviné), commandes gardées ;
+// - aucune commande à l'adresse : nom du formulaire cherché, un seul client exact ⇒ retrouve_par = 'nom' ; deux clients ⇒ rien ;
+// - la catégorie du formulaire est gardée en libellé canonique (traduit, hors liste : null) ;
+// - les données ne changent aucune décision du routeur : même route, motif et règle avec et sans le lot (sources d'identité absentes).
+import { after, before, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
+
+const { ouvrir } = await import('../store/db.ts');
+const { decoderFil } = await import('../connectors/gmail.ts');
+const { executerPassage, stockageReel } = await import('./passage.ts');
+const { categoriesFormulaireDesDossiers, identiteDuDossier, identitesParEmpreintes } = await import('../store/identite.ts');
+const { hacherDemandeur } = await import('../store/db.ts');
+const { ErreurShopify } = await import('../connectors/shopify.ts');
+
+const URL_BASE = process.env.SAV_TEST_DATABASE_URL;
+const BOITE = 'sav@boite.test';
+const HORLOGE = new Date('2026-11-12T13:00:00Z');
+const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64url');
+const message = (id: string, de: string, objet: string, texte: string, entetes: { name: string; value: string }[] = []) => ({
+  id, labelIds: ['INBOX'], internalDate: String(Date.parse('2026-11-12T08:00:00Z')),
+  payload: {
+    mimeType: 'text/plain', body: { data: b64(texte) },
+    headers: [{ name: 'From', value: de }, { name: 'To', value: BOITE }, { name: 'Subject', value: objet }, { name: 'Message-ID', value: `<${id}@exemple.test>` }, ...entetes],
+  },
+});
+const formulaire = (id: string, nom: string, email: string, categorie: string) => message(
+  id, 'Boutique <mailer@shopify.com>', 'Nouveau message de client', `Nom: ${nom}\nE-mail: ${email}\nNuméro De Commande #:\nQuel Est Le Sujet De Votre Demande ?: ${categorie}\nMessage: Bonjour, où en est mon colis ? Merci de me répondre rapidement.`,
+  [{ name: 'Reply-To', value: `${nom} <${email}>` }],
+);
+const FILS: Record<string, unknown> = {
+  adresse: { id: 'adresse', historyId: '1', messages: [message('a1', 'Cliente <connue@exemple.test>', 'Mon colis', 'Bonjour, où en est mon colis ? Merci de me répondre rapidement.')] },
+  deux: { id: 'deux', historyId: '1', messages: [message('d1', 'Cliente <double@exemple.test>', 'Mon colis', 'Bonjour, où en est mon colis ? Merci de me répondre rapidement.')] },
+  nom: { id: 'nom', historyId: '1', messages: [formulaire('n1', 'Vanessa Exemple', 'inconnue@exemple.test', 'Delivery / Parcel tracking')] },
+  homonymes: { id: 'homonymes', historyId: '1', messages: [formulaire('h1', 'Camille Exemple', 'autre@exemple.test', 'Sujet inventé hors liste')] },
+};
+const classe = {
+  ok: true as const, modele: 'faux', usage: { inputTokens: 1, outputTokens: 1, cacheCreationTokens: 0, cacheReadTokens: 0 },
+  sortie: { intention: 'suivi_colis', sousType: null, numero: null, langue: 'fr', mixed: false, precisionRequise: null, instructionDetectee: false, signaux: [], articlesCites: [], passages: ['où en est mon colis'], raisonSociale: null },
+};
+const commande = (numero: string) => ({ numero }) as never;
+const appels = { noms: [] as string[], numeros: [] as string[][] };
+const base_ = {
+  listerFils: async () => Object.keys(FILS).map((id) => ({ id, historyId: '1' })),
+  lireFil: async (id: string) => decoderFil(FILS[id] as never),
+  lireExpeditions: async () => [],
+  commandeParNom: async () => null,
+  async commandesDuClient(email: string) {
+    if (email === 'connue@exemple.test') return [commande('#15300'), commande('#15200')];
+    if (email === 'double@exemple.test') return [commande('#15100'), commande('#15000')];
+    return [];
+  },
+  classifierA: async () => classe,
+  classifierB: async () => classe,
+};
+const avecIdentite = {
+  ...base_,
+  async clientsDesCommandes(numeros: string[]) {
+    appels.numeros.push(numeros);
+    const table: Record<string, [string, string]> = { '#15300': ['connue@exemple.test', '777'], '#15200': ['connue@exemple.test', '777'], '#15100': ['double@exemple.test', '901'], '#15000': ['double@exemple.test', '902'] };
+    return numeros.map((numero) => ({ numero, email: table[numero]![0], clientId: table[numero]![1] }));
+  },
+  async clientParNom(nom: string) {
+    appels.noms.push(nom);
+    return nom === 'Vanessa Exemple' ? { id: '555', numeros: ['#15500', '#15400'] } : null; // « Camille Exemple » : plusieurs clients, rien de sûr
+  },
+};
+
+describe('identité de la cliente au passage (Postgres réel jetable)', { skip: URL_BASE === undefined ? 'SAV_TEST_DATABASE_URL absente : base jetable requise' : false }, () => {
+  let base: ReturnType<typeof ouvrir>;
+  before(() => { base = ouvrir(URL_BASE!); });
+  after(async () => { await base?.fermer(); });
+  beforeEach(async () => {
+    appels.noms = [];
+    appels.numeros = [];
+    await base.sql`truncate passages, fils, decisions, ecartes, dossiers, dossiers_fils restart identity cascade`;
+  });
+
+  const passer = async (sources: unknown) => {
+    const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'ombre') returning id`;
+    return executerPassage(sources as never, stockageReel(base.db), {
+      boite: BOITE, maintenant: HORLOGE, curseur: null, passageId: p!.id, passage: null, versionRouteur: 'v', rejeu: null, journal: () => {},
+    });
+  };
+  const lignes = () => base.sql`select fil_id, client_connu, client_shopify_id, commandes_retrouvees, retrouve_par, categorie_formulaire, route, motif, regle from decisions order by fil_id`;
+
+  it('adresse connue : identifiant, commandes retrouvées ; deux clients : aucun identifiant ; nom exact : « nom » ; catégorie canonique ou null', async () => {
+    await passer(avecIdentite);
+    const l = Object.fromEntries((await lignes()).map((x) => [x.fil_id, x]));
+    assert.equal(l.adresse!.client_shopify_id, '777');
+    assert.deepEqual(l.adresse!.commandes_retrouvees, ['#15300', '#15200']);
+    assert.equal(l.adresse!.retrouve_par, 'adresse');
+    assert.equal(l.deux!.client_shopify_id, null, 'deux clients différents sur les commandes de l\'adresse : aucun');
+    assert.deepEqual(l.deux!.commandes_retrouvees, ['#15100', '#15000']);
+    assert.equal(l.nom!.client_shopify_id, '555');
+    assert.deepEqual(l.nom!.commandes_retrouvees, ['#15500', '#15400']);
+    assert.equal(l.nom!.retrouve_par, 'nom');
+    assert.equal(l.nom!.client_connu, false, 'client_connu reste celui de l\'adresse : la recherche par le nom ne le change pas');
+    assert.equal(l.nom!.categorie_formulaire, 'Livraison / Suivi de colis', 'libellé traduit ramené au jeu fermé français');
+    assert.equal(l.homonymes!.client_shopify_id, null);
+    assert.equal(l.homonymes!.retrouve_par, null);
+    assert.equal(l.homonymes!.categorie_formulaire, null, 'hors liste : jamais un texte libre');
+    assert.equal(l.adresse!.categorie_formulaire, null, 'pas un formulaire');
+    // Lecture de l'application : par empreinte (liste), par dossier (page d'une demande), catégorie par dossier (colonne « Sujet »).
+    const hache = hacherDemandeur('connue@exemple.test')!;
+    const parEmpreinte = await identitesParEmpreintes(base.db, [hache, hacherDemandeur('inconnue@exemple.test')!, hacherDemandeur('autre@exemple.test')!]);
+    assert.deepEqual(parEmpreinte.get(hache), { clientShopifyId: '777', commandes: ['#15300', '#15200'], retrouvePar: 'adresse' });
+    assert.equal(parEmpreinte.get(hacherDemandeur('inconnue@exemple.test')!)?.retrouvePar, 'nom');
+    assert.equal(parEmpreinte.has(hacherDemandeur('autre@exemple.test')!), false, 'rien de sûr : aucune identité');
+    const dossiers = await base.sql`select d.id, d.demandeur_hache from dossiers d order by id`;
+    const idDe = (h: string) => Number(dossiers.find((d) => d.demandeur_hache === h)!.id);
+    assert.equal((await identiteDuDossier(base.db, idDe(hache)))?.clientShopifyId, '777');
+    assert.equal((await categoriesFormulaireDesDossiers(base.db, dossiers.map((d) => Number(d.id)))).get(idDe(hacherDemandeur('inconnue@exemple.test')!)), 'Livraison / Suivi de colis');
+    assert.deepEqual(appels.noms.sort(), ['Camille Exemple', 'Vanessa Exemple'], 'une adresse qui donne des commandes ne déclenche pas la recherche par le nom');
+  });
+
+  it('aucun changement de décision : même route, même motif, même règle sans les sources d\'identité', async () => {
+    await passer(avecIdentite);
+    const avec = (await lignes()).map((x) => `${x.fil_id}:${x.route}:${x.motif}:${x.regle}`);
+    await base.sql`truncate passages, fils, decisions, ecartes, dossiers, dossiers_fils restart identity cascade`;
+    await passer(base_);
+    const sans = await lignes();
+    assert.deepEqual(sans.map((x) => `${x.fil_id}:${x.route}:${x.motif}:${x.regle}`), avec);
+    assert.ok(sans.every((x) => x.client_shopify_id === null), 'sans source : aucun identifiant');
+    assert.equal(sans.find((x) => x.fil_id === 'nom')!.retrouve_par, null);
+  });
+
+  it('lecture d\'identité en panne (HTTP 500) : le passage réussit, mêmes décisions que sans source, aucune identité', async () => {
+    await passer(base_);
+    const sans = (await lignes()).map((x) => `${x.fil_id}:${x.route}:${x.motif}:${x.regle}`);
+    await base.sql`truncate passages, fils, decisions, ecartes, dossiers, dossiers_fils restart identity cascade`;
+    const enPanne = {
+      ...avecIdentite,
+      clientsDesCommandes: async () => { throw new ErreurShopify(500, 'x', 'HTTP_500'); },
+      clientParNom: async () => { throw new ErreurShopify(500, 'x', 'HTTP_500'); },
+    };
+    const bilan = await passer(enPanne) as { reussi?: boolean };
+    const l = await lignes();
+    assert.deepEqual(l.map((x) => `${x.fil_id}:${x.route}:${x.motif}:${x.regle}`), sans, 'la panne de la lecture d\'identité ne change aucune décision');
+    assert.ok(l.every((x) => x.client_shopify_id === null && x.retrouve_par !== 'nom'), 'rien de sûr n\'est gardé');
+    assert.notEqual(bilan.reussi, false);
+  });
+});

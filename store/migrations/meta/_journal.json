@@ -183,6 +183,13 @@
       "when": 1794740000000,
       "tag": "0025_reponses_equipe",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1794800000000,
+      "tag": "0026_identite_client",
+      "breakpoints": true
     }
   ]
 }

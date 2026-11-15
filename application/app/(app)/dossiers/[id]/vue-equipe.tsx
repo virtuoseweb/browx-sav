@@ -28,7 +28,7 @@ import {
 } from '../../../../lib/demandes.ts';
 import { valeurFil } from '../../../../lib/demandes-base.ts';
 import type { EntreesVerifiees, Fait } from '../../../../lib/demandes.ts';
-import { lireActiviteClient } from '../../../../lib/lecture-directe.ts';
+import { lireActiviteClient, lireNomsParIds } from '../../../../lib/lecture-directe.ts';
 import type { ClientShopify, FilsAffiches, Lecture, MessageAffiche } from '../../../../lib/lecture-directe.ts';
 import { TEXTE_PREREMPLI } from '../../../../lib/libelles.ts';
 import { BOUTONS, DEMANDE, DEMANDES, REFUS_MAIN, REFUS_MANUEL, REPONSE_EQUIPE, REPONSE_GMAIL } from '../../../../lib/vocabulaire-equipe.ts';
@@ -68,6 +68,7 @@ export interface DonneesDemande {
   boite: string | null;
   shopify: Promise<Lecture<ClientShopify>> | null;
   verifiees: Omit<EntreesVerifiees, 'shopify'>;
+  identiteId?: string | null; // client Shopify retrouvé par le passage (decisions.client_shopify_id) : son nom, quand aucune commande citée ne le donne
   recherche: Record<string, string | string[] | undefined>;
   maintenant: Date;
 }
@@ -108,13 +109,15 @@ function Titre({ nom, sujet, phrase }: { nom: string | null; sujet: string; phra
   );
 }
 
-async function TitreLu({ sujet, lecture, shopify, boite, demandeur, maintenant }: {
-  sujet: string; lecture: DonneesDemande['lecture']; shopify: DonneesDemande['shopify']; boite: string | null; demandeur: string | null; maintenant: Date;
+async function TitreLu({ sujet, lecture, shopify, boite, demandeur, maintenant, identiteId = null }: {
+  sujet: string; lecture: DonneesDemande['lecture']; shopify: DonneesDemande['shopify']; boite: string | null; demandeur: string | null; maintenant: Date; identiteId?: string | null;
 }) {
-  const [g, s] = await Promise.all([lecture ?? Promise.resolve(null), shopify ?? Promise.resolve(null)]);
+  const [g, s, parId] = await Promise.all([lecture ?? Promise.resolve(null), shopify ?? Promise.resolve(null), identiteId === null ? Promise.resolve(null) : lireNomsParIds(process.env, [identiteId])]);
   const derniere = g?.etat === 'ok' ? dernierDeLaCliente(g.valeur, boite, demandeur) : null;
   const client = s?.etat === 'ok' ? s.valeur.client : null;
-  const nom = nomCourt(client?.nom) ?? nomCourt(derniere?.de);
+  // Nom Shopify (commande citée, puis client retrouvé par le passage), sinon le nom lu dans l'e-mail (en-tête ou champ « Nom » du formulaire).
+  const nomRetrouve = parId?.etat === 'ok' && identiteId !== null ? parId.valeur[identiteId] ?? null : null;
+  const nom = nomCourt(client?.nom) ?? nomCourt(nomRetrouve) ?? nomCourt(derniere?.de);
   // Même compte que la fiche (lireActiviteClient, annulées retirées et dites à part) ; lecture en échec : aucun nombre plutôt qu'un autre.
   const activite = client?.id ? await lireActiviteClient(process.env, client.id) : null;
   const v = activite?.etat === 'ok' ? activite.valeur?.ventes ?? null : null;
@@ -451,7 +454,7 @@ export function VueEquipe({ x, enquete = null, demander = null }: { x: DonneesDe
       </nav>
       <header className="dm-entete">
         <Suspense fallback={<Titre nom={null} sujet={libelleSujet} phrase={<span className="squelette dm-squelette-phrase" aria-hidden="true" />} />}>
-          <TitreLu sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} />
+          <TitreLu sujet={libelleSujet} lecture={x.lecture} shopify={x.shopify} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} identiteId={x.identiteId ?? null} />
         </Suspense>
         <div className="dm-entete-gestes">
           <Marqueur famille={FAMILLE_GROUPE[groupe]}>

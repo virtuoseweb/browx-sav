@@ -187,6 +187,10 @@ export interface ContexteRattachement {
   // Lot L16 : commandes Shopify trouvées pour le demandeur (lues par le passage pour le routeur) ; null ou absent : non lu. Écrit sur la décision
   // dans la même transaction, y compris à la redécision d'un message (l'upsert de store/db.ts ne connaît pas cette colonne).
   clientConnu?: boolean | null;
+  // Lot « identité de la cliente » : client Shopify et commandes retrouvées (jobs/identite.ts), libellé canonique de la catégorie du formulaire.
+  // Écrits sur la décision comme clientConnu ; absents : null. Ne modifient jamais la décision du routeur (déjà calculée).
+  identite?: { clientShopifyId: string | null; commandesRetrouvees: string[]; retrouvePar: 'adresse' | 'nom' } | null;
+  categorieFormulaire?: string | null;
 }
 
 export const evenementDeDecision = (d: DecisionEntree, decisionId: number, etat: EtatFil, eluFilId: string | null): Evenement => ({
@@ -200,7 +204,13 @@ export async function enregistrerEtRattacher(db: Db, d: DecisionEntree, etat: Et
     await tx.insert(fils).values({ id: d.filId }).onConflictDoNothing();
     // 'aucun' : le dossier de la décision n'est pas celui du fil (requeteDecision) ; l'upsert rend celui qu'un rejeu du message avait déjà.
     const [ligne] = await requeteDecision(tx, ligneDecision(d), 'aucun').returning({ id: decisions.id, dossierId: decisions.dossierId });
-    await tx.update(decisions).set({ clientConnu: r.clientConnu ?? null }).where(eq(decisions.id, ligne!.id));
+    await tx.update(decisions).set({
+      clientConnu: r.clientConnu ?? null,
+      clientShopifyId: r.identite?.clientShopifyId ?? null,
+      commandesRetrouvees: r.identite == null ? null : r.identite.commandesRetrouvees,
+      retrouvePar: r.identite?.retrouvePar ?? null,
+      categorieFormulaire: r.categorieFormulaire ?? null,
+    }).where(eq(decisions.id, ligne!.id));
     await ecrireEtatFilRequete(tx, d.filId, etat, d.messageGmail, r.historyId ?? null);
     await rattacher(depotDossiers(tx), evenementDeDecision(d, ligne!.id, r.etatDossier ?? etat, r.eluFilId), ligne!.dossierId, r.maintenant);
     return ligne!.id;

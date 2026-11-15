@@ -34,6 +34,8 @@ import type { PhraseEtat } from '../lib/etat-service.ts';
 import { boiteSav, lireColisImmobiles, lireFils, lireVentesComparees } from '../lib/lecture-directe.ts';
 import { clientesDesDecisions, nomAffiche, nomsDesClientes } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
+import { nomLuDuFil } from '../lib/nom-affiche.ts';
+import { estAdresseBrowX } from '../../jobs/entree.ts';
 import { DemanderAgentGrand } from './demander-agent.tsx';
 import { requeteAVousAccueil } from '../lib/demandes-base.ts';
 import { agentBoutiqueOuvert } from './agent-boutique.ts';
@@ -184,7 +186,7 @@ async function AVousDeRepondre({ role }: { role: Role }) {
   );
 }
 
-interface FilLu { extrait: string | null; messages: MessageLu[] }
+interface FilLu { extrait: string | null; messages: MessageLu[]; nomMail: string | null } // nomMail : nom lu dans l'e-mail de la cliente (repli du nom Shopify)
 
 // Noms (Shopify) et conversations (Gmail), lus en même temps après le premier rendu ; chacun en échec se dit sans masquer l'autre.
 async function ListeNommee({ lignes, maintenant, role }: { lignes: LigneDemande[]; maintenant: Date; role: Role }) {
@@ -194,7 +196,9 @@ async function ListeNommee({ lignes, maintenant, role }: { lignes: LigneDemande[
   ]);
   const boite = boiteSav(process.env);
   const fils = lus.etat === 'ok'
-    ? new Map(lus.valeur.fils.map((f): [string, FilLu] => [f.id, { extrait: extraitDeLaCliente(f.messages, boite), messages: f.messages }]))
+    ? new Map(lus.valeur.fils.map((f): [string, FilLu] => [f.id, {
+      extrait: extraitDeLaCliente(f.messages, boite), messages: f.messages, nomMail: nomLuDuFil(f.messages, (a) => boite !== null && estAdresseBrowX(a.trim(), boite)),
+    }]))
     : null;
   return (
     <>
@@ -218,7 +222,7 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
     const fil = fils === undefined ? undefined : fils?.get(l.fil) ?? null;
     return {
       l,
-      nom: noms === undefined ? null : nomAffiche(noms?.noms ?? null, noms?.empreinte(l.source) ?? null, role),
+      nom: noms === undefined ? null : nomAffiche(noms?.noms ?? null, noms?.empreinte(l.source) ?? null, role, fil?.nomMail ?? null),
       extrait: fil === undefined ? undefined : fil?.extrait ?? null,
       repondu: fil != null && reponduDansGmail(fil.messages, boite, l.depuis),
     };

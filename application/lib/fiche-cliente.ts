@@ -2,7 +2,8 @@
 // Rien n'est inventé : chaque phrase part d'une donnée lue (Shopify, base) ; une donnée absente donne null, et la page ne dit rien.
 // Le rythme d'achat est une estimation (dernière commande + écart moyen, lib/business.ts `activite`), jamais une promesse : « vers le ».
 import type { Activite } from './business.ts';
-import { FICHE_CLIENTE, sansAnnulees } from './vocabulaire-equipe.ts';
+import { FICHE_CLIENTE, SUJET_AUTRE, sansAnnulees } from './vocabulaire-equipe.ts';
+import { CATEGORIE_FORMULAIRE_EQUIPE } from './vocabulaire-identite.ts';
 import { cleSujet, sujetAffiche } from './demandes.ts';
 
 const JOUR_MS = 86_400_000;
@@ -161,8 +162,12 @@ export function phraseDemandes(total: number, enCours: number, commandes: number
 // Sujet en mots de l'équipe (docs/ux-equipe.md, « Sujets ») : la règle unique de lib/demandes.ts (cleSujet, la même que la colonne SQL de la liste
 // des Demandes) : le flux de la réponse d'abord, sinon l'intention classée (famille prospect « Question avant achat », les autres par SUJETS) ;
 // rien de connu : « Demande ».
-export function sujetDemandeEquipe(flux: string | null, intention: string | null): string {
-  return sujetAffiche(cleSujet(flux, intention));
+// `categorie` : catégorie du formulaire de contact (libellé canonique gardé au passage, lot « identité de la cliente »), en mots d'équipe ; elle ne
+// sert que quand ni le flux ni l'intention ne disent mieux (sujet inconnu ou « Autre »). Hors liste : ignorée.
+export function sujetDemandeEquipe(flux: string | null, intention: string | null, categorie: string | null = null): string {
+  const cle = cleSujet(flux, intention);
+  const mot = categorie !== null && Object.hasOwn(CATEGORIE_FORMULAIRE_EQUIPE, categorie) ? CATEGORIE_FORMULAIRE_EQUIPE[categorie]! : null;
+  return mot !== null && (cle === null || sujetAffiche(cle) === SUJET_AUTRE) ? mot : sujetAffiche(cle);
 }
 
 // Intention retenue d'une demande : celle de sa décision du routeur la plus récente, A sinon B (les décisions de l'exécuteur des envois, sans

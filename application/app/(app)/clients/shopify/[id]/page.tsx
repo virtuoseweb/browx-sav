@@ -34,6 +34,7 @@ import type { DossierResume } from '../../../../../../store/vue-client.ts';
 import { etatsFuturlogDe, joursDepuis } from '../../../../../../store/etats-futurlog.ts';
 import type { LigneEtatFuturlog } from '../../../../../../store/etats-futurlog.ts';
 import { clientParEmpreintes, estOuvert, lecteurSql } from '../../../../../../store/vue-client.ts';
+import { categoriesFormulaireDesDossiers } from '../../../../../../store/identite.ts';
 import '../../clientes.css';
 
 export const dynamic = 'force-dynamic';
@@ -239,8 +240,9 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
     clientParEmpreintes(lecteurSql(db), f.empreintes),
     etatsFuturlogDe(db, f.commandes.map((c) => c.numero)),
   ]);
-  const [intentions, groupes] = await Promise.all([
+  const [intentions, groupes, categories] = await Promise.all([
     intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(db, dossiers.map((d) => d.id), maintenant),
+    categoriesFormulaireDesDossiers(db, dossiers.map((d) => d.id)).catch(() => new Map<number, string>()),
   ]);
   // Lot U8 : en cours = pas réglée, par la règle des Demandes (une exception sur un fil AUTO est « À vous de répondre », pas « Le service s'en occupe »).
   const enCours = dossiers.filter((d) => demandeOuverte(d, maintenant, groupes));
@@ -298,7 +300,7 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
         <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
           <div className="carte fc-carte" data-demandes={dossiers.length}>
             <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(dossiers.length, enCours.length, f.commandesNonLues ? null : f.commandes.filter((x) => x.annuleeLe === null).length)}</p>
-            {dossiers.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} />}
+            {dossiers.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />}
           </div>
         </Section>
       </div>

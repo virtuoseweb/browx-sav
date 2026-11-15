@@ -724,6 +724,13 @@ describe('migrations', () => {
     for (let i = 1; i < entries.length; i++) assert.ok(entries[i]!.when > entries[i - 1]!.when, `${entries[i - 1]!.tag} puis ${entries[i]!.tag}`);
   });
 
+  it('0026 (identité) : `when` au-dessus de ceux des migrations voisines des autres lots (0024 sous-catégories, 0025 réponses équipe), sinon drizzle ne la jouerait jamais après leur fusion', () => {
+    const { entries } = JSON.parse(readFileSync(`${DOSSIER_MIGRATIONS}meta/_journal.json`, 'utf8')) as { entries: { when: number; tag: string }[] };
+    const when = entries.find((e) => e.tag === '0026_identite_client')!.when;
+    assert.ok(when > 1794735164950, '0024_sous_categories');
+    assert.ok(when > 1794600000000, '0025_reponses_equipe');
+  });
+
   it('le journal référence les fichiers présents', () => {
     const journal = JSON.parse(readFileSync(`${DOSSIER_MIGRATIONS}meta/_journal.json`, 'utf8'));
     const fichiers = readdirSync(DOSSIER_MIGRATIONS).filter((f) => f.endsWith('.sql'));

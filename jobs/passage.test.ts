@@ -1446,6 +1446,8 @@ describe('mode ombre par construction', () => {
     'commandesDuClient', 'obtenirJeton', 'CommandeShopify',
     // Lot IA-2 : lecture du suivi d'expédition pour l'enquête (query seule, transporteur et n°, jamais le lien).
     'suiviDeCommande', 'SuiviShopify',
+    // Lot « identité de la cliente » : lectures du client Shopify (par les commandes de l'adresse, par le nom exact), query seule.
+    'clientsDesCommandes', 'clientParNomExact',
     // jobs/brouillons.ts : filtre de nos brouillons de test à la lecture, et extension du mode brouillon (manuel, sans envoi).
     'sansNosBrouillons', 'brouillonsReels',
   ]);

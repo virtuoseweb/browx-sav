@@ -8,14 +8,16 @@
 // une page ouverte ; au-delà, « indisponible » (delai). Pas de `server-only` ici : le fichier est testé par node --test
 // (lib/lecture-directe.spec.ts) ; seules les pages, composants serveur, l'importent.
 import { ErreurGmail, echangerJeton, getThread } from '../../connectors/gmail.ts';
-import type { FilGmail } from '../../connectors/gmail.ts';
+import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import {
-  ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify, NUMEROS_MAX, porteeLecture, PLAFOND_COUT, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
+  ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify, NUMEROS_MAX, porteeLecture, PLAFOND_COUT, TAILLE_SEGMENT_MAX, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
   compterSegment, ficheDeCommande, historiqueClient, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
 import type {
   ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, Segment,
 } from '../../connectors/shopify.ts';
+import { estFormulaire, parserFormulaire } from '../../eval/extract.ts';
+import { nomPlausible } from '../../jobs/entree.ts';
 import { comparerVentes, enCentimes, evolutionProduits, panierMoyen, produitsVendus, ventes } from './business.ts';
 import type { ComparaisonVentes, EvolutionProduit, ProduitVendu, Ventes } from './business.ts';
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
@@ -187,6 +189,17 @@ export interface FilsAffiches {
   nonLus: number; // fils au-delà de FILS_MAX, non lus
 }
 
+// Auteur d'un message, tel qu'affiché. Message du formulaire de contact Shopify : l'expéditeur Gmail est la boutique, la cliente est dans le champ
+// « Nom » et dans Reply-To ; son nom et son adresse remplacent ceux de la boutique (sinon la demande n'a aucun nom et n'est pas reconnue comme la sienne).
+// Sans nom lisible, `de` garde l'adresse (les détails techniques) ; l'équipe ne la voit jamais comme un nom (lib/demandes.ts nomCourt).
+export function auteurAffiche(m: MessageGmail): { de: string; adresse: string } {
+  if (estFormulaire(m) && m.repondreA !== null) {
+    const nom = nomPlausible(parserFormulaire(m.texte)?.nom) ?? nomPlausible(m.repondreA.nom);
+    return { de: nom ?? m.repondreA.adresse, adresse: m.repondreA.adresse };
+  }
+  return { de: m.de.nom || m.de.adresse, adresse: m.de.adresse };
+}
+
 // Le jeton d'abord : refusé, toute la source est indisponible. Puis chaque fil à part : un fil supprimé dans Gmail (404) ne masque pas
 // les autres. Tous illisibles : indisponible, classé par borner sur la première erreur (une portée retirée reste un refus).
 export async function lireFils(env: Env, filIds: string[], o: Options = {}): Promise<Lecture<FilsAffiches>> {
@@ -200,8 +213,7 @@ export async function lireFils(env: Env, filIds: string[], o: Options = {}): Pro
     return {
       fils: resultats.flatMap((r) => (r.status === 'fulfilled' ? [{
         id: r.value.id,
-        messages: r.value.messages.map((m) => ({
-          id: m.id, date: m.date, de: m.de.nom || m.de.adresse, adresse: m.de.adresse, objet: m.objet, texte: m.texte,
+        messages: r.value.messages.map((m) => ({ ...auteurAffiche(m), id: m.id, date: m.date, objet: m.objet, texte: m.texte,
           brouillon: m.labelIds.includes('DRAFT'), piecesJointes: m.piecesJointes,
         })),
       }] : [])),
@@ -616,4 +628,22 @@ export function colisImmobiles(lignes: ColisEnRoute[], maintenant: Date, seuilJo
 // Lecture bornée comme les autres : un échec de base devient « indisponible » (erreur, code null), jamais un zéro.
 export async function lireColisImmobiles(db: Pick<Db, 'select'>, maintenant: Date, o: Options & { seuilJours?: number } = {}): Promise<Lecture<ColisImmobiles>> {
   return borner(async () => colisImmobiles(await requeteColisEnRoute(db, maintenant), maintenant, o.seuilJours), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// ---------- Shopify : noms des clients par identifiant (lot « identité de la cliente ») ----------
+
+// Nom du client Shopify de chaque identifiant gardé par le passage (decisions.client_shopify_id), une requête pour toute la liste (par lots de
+// TAILLE_SEGMENT_MAX). Un identifiant sans client (supprimé) est absent du résultat. Le nom ne vit que le temps du rendu.
+export async function lireNomsParIds(env: Env, ids: string[], o: Options = {}): Promise<Lecture<Record<string, string | null>>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  const voulus = [...new Set(ids)];
+  if (voulus.length === 0) return { etat: 'ok', valeur: {} };
+  return borner(() => avecJetonShopify(config, o, async (jeton) => {
+    const noms: Record<string, string | null> = {};
+    for (let i = 0; i < voulus.length; i += TAILLE_SEGMENT_MAX) {
+      for (const [id, c] of await clientsParIds(config, jeton, voulus.slice(i, i + TAILLE_SEGMENT_MAX))) noms[id] = c.nom;
+    }
+    return noms;
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
 }

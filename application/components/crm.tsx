@@ -168,7 +168,7 @@ export function EnTeteEquipe({ titre, courant, ariane, marqueurs, actions, phras
 }
 
 // Sujet d'une demande, d'après le sujet de la réponse (flux), sinon l'intention classée (lib/fiche-cliente.ts) ; sans sujet connu : « Demande ».
-export const sujetDemande = (flux: string | null, intention: string | null = null): string => sujetDemandeEquipe(flux, intention);
+export const sujetDemande = (flux: string | null, intention: string | null = null, categorie: string | null = null): string => sujetDemandeEquipe(flux, intention, categorie);
 
 // Ses demandes : une ligne par demande, en cours d'abord puis la plus récente. `nom` (page commande) : « Camille Exemple, suivi de colis ».
 // `intentions` (lib/intentions-dossiers.ts) : le sujet d'une demande hors des quatre flux.
@@ -179,8 +179,9 @@ export const demandeOuverte = (d: DossierResume, maintenant: Date, groupes?: Gro
   const g = groupes?.get(d.id);
   return g === undefined ? estOuvert(d, maintenant) : g.groupe !== 'reglees';
 };
-export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes }: {
+export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes, categories }: {
   demandes: DossierResume[]; maintenant: Date; nom?: (d: DossierResume) => string | null; intentions?: Intentions; groupes?: GroupesDemandes;
+  categories?: ReadonlyMap<number, string>; // catégorie du formulaire de chaque demande (store/identite.ts) : le sujet quand ni le flux ni l'intention n'en disent plus
 }) {
   const ouverte = (d: DossierResume) => demandeOuverte(d, maintenant, groupes);
   const triees = [...demandes].sort((a, b) => Number(ouverte(b)) - Number(ouverte(a)) || b.majLe.getTime() - a.majLe.getTime());
@@ -189,7 +190,7 @@ export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes }
       {triees.map((d) => {
         const ouvert = ouverte(d);
         const g = groupes?.get(d.id);
-        const sujet = sujetDemande(d.flux, intentions?.get(d.id) ?? null);
+        const sujet = sujetDemande(d.flux, intentions?.get(d.id) ?? null, categories?.get(d.id) ?? null);
         const n = nom?.(d) ?? null;
         const etat = g !== undefined ? (ouvert ? `${etatEnMots(g.groupe, g.prise)}, ` : '') : ouvert && d.dernierEtat !== 'CLOS' ? `${ETATS_DEMANDE[d.dernierEtat]}, ` : '';
         return (

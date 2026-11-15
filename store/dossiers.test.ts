@@ -303,11 +303,17 @@ describe('enregistrerEtRattacher : une transaction, décision puis état du fil 
       ['fils', 'decisions', 'decisions', 'fils', 'dossiers', 'dossiers', 'dossiers_fils', 'decisions'],
       'fil, décision, client connu (lot L16), état du fil, clôture des inactifs, dossier, lien, dossier de la décision');
     // Lot L16 : client_connu écrit sur la décision dans la même transaction, null quand le passage ne le transmet pas.
-    assert.match(ecrits[2]!.sql, /^update "decisions" set "client_connu" = \$1 where "decisions"\."id" = \$2$/);
-    assert.deepEqual(ecrits[2]!.params, [null, 42]);
+    // Lot « identité de la cliente » : la même écriture porte client Shopify, commandes retrouvées, mode de recherche et catégorie du formulaire.
+    assert.match(ecrits[2]!.sql, /^update "decisions" set "client_connu" = \$1, "client_shopify_id" = \$2, "commandes_retrouvees" = \$3, "retrouve_par" = \$4, "categorie_formulaire" = \$5 where "decisions"\."id" = \$6$/);
+    assert.deepEqual(ecrits[2]!.params, [null, null, null, null, null, 42]);
     const avec = fauxPostgres(repondre);
     await enregistrerEtRattacher(avec.db, entree, 'AUTO', { maintenant: t(1), eluFilId: null, clientConnu: false });
-    assert.deepEqual(avec.requetes.find((r) => /^update "decisions" set "client_connu"/.test(r.sql))!.params, [false, 42]);
+    assert.deepEqual(avec.requetes.find((r) => /^update "decisions" set "client_connu"/.test(r.sql))!.params, [false, null, null, null, null, 42]);
+    const ident = fauxPostgres(repondre);
+    await enregistrerEtRattacher(ident.db, entree, 'AUTO', {
+      maintenant: t(1), eluFilId: null, clientConnu: true, identite: { clientShopifyId: '777', commandesRetrouvees: ['#15300'], retrouvePar: 'adresse' }, categorieFormulaire: 'Retour / Remboursement',
+    });
+    assert.deepEqual(ident.requetes.find((r) => /^update "decisions" set "client_connu"/.test(r.sql))!.params, [true, '777', '{"#15300"}', 'adresse', 'Retour / Remboursement', 42]);
     const decision = ecrits[1]!;
     assert.doesNotMatch(decision.sql, /dossiers_fils/, 'le dossier ne vient pas du fil : il vient du rattachement');
     assert.match(decision.sql, /returning "id", "dossier_id"$/);
