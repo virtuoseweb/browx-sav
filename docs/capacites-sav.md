@@ -165,6 +165,12 @@ Référence `GetStates` : 1 Reçue informatiquement, 25 En préparation, 30 Pré
 livraison, 70 Disponible au point de retrait, 80 En dédouanement, 90 Livrée, 6 Annulée. `GetCarriers` : 30 codes, dont MRE Mondial
 Relay, CPS/CPA Colis Privé sans/avec signature, CHR/C2S/CHS Chronopost, COL/CEX/CAC Colissimo, UPS, GLD GLS, DHL, DPC/DPD.
 Le code transporteur d'un colis (`MRE_24R`, `CPR_72A`…) combine ce code et un service.
+Lien de suivi (`Parcels[].TrackingUrl`, sonde du 2026-11-15 sur 60 jours, 3 460 expéditions, 3 366 colis) : présent pour 3 364 colis,
+absent pour 2 (transporteur `ENL`) ; le n° de suivi (`TrackingNumber`) figure dans le lien pour les 3 364. Sept domaines seulement :
+`www.mondialrelay.com` (2 144, en http), `colisprive.com` (350), `wwwapps.ups.com` (329, en http), `www.chronopost.fr` (251, en http),
+`www.laposte.fr` (192), `gls-group.eu` (53), `www.dhl.com` (45). Source de `{lien_suivi}` (T11, T12) : ce lien, accepté seulement si son
+domaine est dans cette liste fermée et s'il contient le n° de suivi du colis (question 37, tranchée le 2026-11-15, à confirmer par Brow.X).
+États commande/colis relevés : 90/90 (3 059), 70/70 (123), 60/60 (87), 55/50 (37), 60/50 (20), 40/40 (11), 55/55 (8), 80/80 (3, en dédouanement).
 Ni `GetShipments` ni Shopify ne donnent la signature à la livraison ; la date de livraison n'est dans Shopify (`deliveredAt`) que
 pour UPS (mesure du 2026-10-29, `flux-livre-non-recu.md` §2). Shopify nomme DHL « TRANSPORT » : le transporteur se lit dans Futurlog.
 Annulation (Brow.X, 2026-10-29, remplace la règle des 30 min) : « transmise logistique » → annulation directe par Brow.X ; « en préparation » ou « préparée » → ticket Futurlog ; « Colisé » → trop tard. Correspondance supposée avec `GetStates` : « transmise logistique » = 1 Reçue informatiquement, « en préparation » = 25, « préparée » = 30 sans colis « Colisé », « Colisé » = colis colisé avec n° de suivi. Or les 54 commandes « Préparée » mesurées le 2026-10-29 avaient toutes un colis « Colisé » : l'état « préparée » sans colisage est peut-être invisible dans l'API, à mesurer avant de coder la règle. La doc de `CancelOrder` accepte une commande pas encore « en préparation », sauf sur un entrepôt MPO ou MPM où seule Futurlog annule une commande transmise : c'est probablement le cas de BRW, à confirmer par un premier appel réel. Aucune méthode ne modifie une commande intégrée. Préparation des commandes de 21 h la veille à 15 h environ (Brow.X, 2026-10-29) ; enlèvement après 16 h.
