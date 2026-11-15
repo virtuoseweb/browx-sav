@@ -33,7 +33,7 @@ export async function dossiersAEnqueter(db: Db, limite: number): Promise<Dossier
         a.empreinte as tentative_empreinte, a.issue as tentative_issue, a.le as tentative_le
       from dossiers d
       join lateral (
-        select id, fil_id, motif, intention_a, route, decide_le from decisions where decisions.dossier_id = d.id order by decide_le desc, id desc limit 1
+        select id, fil_id, motif, (case when motif = 'piece_jointe_inattendue' then null else intention_a end) as intention_a, route, decide_le from decisions where decisions.dossier_id = d.id order by decide_le desc, id desc limit 1
       ) x on true
       left join enquetes_examens e on e.dossier_id = d.id
       left join lateral (

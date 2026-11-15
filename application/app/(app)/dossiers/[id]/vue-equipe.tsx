@@ -43,7 +43,7 @@ import { estAdresseBrowX } from '../../../../../jobs/entree.ts';
 import { hacherDemandeur } from '../../../../../store/db.ts';
 import { PREFIXES_EXECUTEUR } from '../../../../../store/tableau.ts';
 import type { EtatMain } from '../../../../../store/reglages.ts';
-import { sujetAffine } from '../../../../lib/vocabulaire-categories.ts';
+import { sujetAffine, texteParleDe } from '../../../../lib/vocabulaire-categories.ts';
 import type { SousCategorieLue } from '../../../../lib/vocabulaire-categories.ts';
 import type { DossierResume, ElementChronologie } from '../../../../../store/vue-client.ts';
 import { annuler, repondre } from './commandes-envoi-manuel.ts';
@@ -480,6 +480,8 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   const decision = ouverte === undefined ? undefined : chronologie.find((e) => e.genre === 'decision' && e.id === ouverte.id);
   // Seulement quand la demande attend l'équipe : répondue (dans Gmail ou par le service), la raison du passage de main n'est plus vraie.
   const raison = groupe === 'aVous' && decision?.genre === 'decision' ? raisonLaissee(decision.motif, { a: decision.intentionA, b: decision.intentionB, langue: decision.langue }) : null;
+  // Pièce jointe non demandée : la pièce n'est jamais lue, le texte l'est ; la ligne dit le sujet quand les deux lectures s'accordent.
+  const texteParle = groupe === 'aVous' && decision?.genre === 'decision' ? texteParleDe(decision.motif, { a: decision.intentionA, b: decision.intentionB }) : null;
   const priseParVous = x.mains.some((m) => m.priseParEquipe);
   const repondueDansGmail = !priseParVous && x.mains.length > 0 && x.mains.every((m) => m.etat === 'HUMAIN');
   // Lot E1 : la réponse tapée dans Gmail, datée ; elle remplace la phrase générale ci-dessous (une seule ligne sur le même fait), et la reprend
@@ -534,11 +536,12 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
 
       <div className="dm-colonnes">
         <div className="dm-principal">
-          {(bref !== null || raison !== null) && (
+          {(bref !== null || raison !== null || texteParle !== null) && (
             <section className="dm-bref" aria-labelledby="titre-bref">
               <h2 id="titre-bref" className="dm-etiquette">{DEMANDE.enBref}</h2>
               {bref !== null && <p className="marge-nulle">{bref}</p>}
               {raison !== null && <p className="marge-nulle secondaire" data-raison-laissee>{raison}</p>}
+              {texteParle !== null && <p className="marge-nulle secondaire" data-texte-parle-de>{texteParle}</p>}
             </section>
           )}
           <section className="section" aria-labelledby="titre-conversation">

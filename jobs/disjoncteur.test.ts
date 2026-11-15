@@ -96,6 +96,13 @@ describe('A ≠ B > 25 % sur 3 jours', () => {
     assert.deepEqual(desaccordAB(lignes), { n: 3, total: 8 });
   });
 
+  it('pièce jointe non demandée : A et B lisent le texte pour la mesure, leur désaccord et leurs jetons ne comptent pas pour le service', () => {
+    const piece = (): LigneDecision => desaccord({ motif: 'piece_jointe_inattendue' });
+    assert.deepEqual(desaccordAB([...fois(3, piece), ...fois(5, ligne)]), { n: 0, total: 5 });
+    assert.deepEqual(evaluer({ lignes: [...fois(6, piece), ...fois(4, ligne)], passages: SAIN }), []);
+    assert.deepEqual(preuvesInvalides([preuve(), ...fois(4, () => ligne({ motif: 'piece_jointe_inattendue' })), ligne()]), { n: 1, total: 2 });
+  });
+
   it('3 sur 10 déclenche, 2 sur 8 (25 % pile) non', () => {
     assert.deepEqual(evaluer({ lignes: [...fois(3, desaccord), ...fois(7, ligne)], passages: SAIN }).map((d) => d.critere), ['desaccord_ab', 'desaccord_ab']);
     assert.deepEqual(evaluer({ lignes: [...fois(2, desaccord), ...fois(6, ligne)], passages: SAIN }), []);

@@ -728,6 +728,8 @@ export const DEMANDE = {
   enBref: 'En bref',
   // « Je » : l'équipier dit pourquoi il passe la main (raison tirée du motif, §4).
   laissee: (raison: string) => `Je vous la laisse : ${raison}.`,
+  // Pièce jointe non demandée : le texte du message est lu (jamais la pièce), la demande reste à l'équipe ; le sujet que la lecture a vu, quand les deux lectures s'accordent.
+  texteParleDe: (sujet: string) => `Le texte parle de : ${sujet}.`,
   aEcrit: (quand: string) => `Elle a écrit ${quand}.`,
   // n : commandes lues, annulées retirées ; partiel : plus de commandes que la lecture n'en a lu (« au moins »).
   commandes: (n: number, annulees = 0, partiel = false) => (partiel

@@ -18,10 +18,10 @@ export async function intentionsDesDossiers(ids: readonly number[]): Promise<Int
   const voulus = [...new Set(ids)];
   if (voulus.length === 0) return new Map();
   const lignes = await base().db
-    .select({ dossier: decisions.dossierId, a: decisions.intentionA, b: decisions.intentionB, le: decisions.decideLe })
+    .select({ dossier: decisions.dossierId, a: decisions.intentionA, b: decisions.intentionB, le: decisions.decideLe, motif: decisions.motif })
     .from(decisions)
     .where(and(inArray(decisions.dossierId, voulus), conditionsFile({ ...SANS_FILTRE, routeur: true }))); // routeur seul, hors rejeu (contre-revue U4)
-  const par = new Map<number, { a: string | null; b: string | null; le: Date }[]>();
+  const par = new Map<number, { a: string | null; b: string | null; le: Date; motif: string }[]>();
   for (const l of lignes) if (l.dossier !== null) par.set(l.dossier, [...(par.get(l.dossier) ?? []), l]);
   const sous = await lireSousCategoriesDeDossiers(base().db, voulus).catch(() => new Map<number, SousCategorieLue>());
   const ids2 = new Set([...par.keys(), ...sous.keys()]);

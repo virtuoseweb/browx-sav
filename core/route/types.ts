@@ -247,6 +247,9 @@ export interface Diagnostic {
   lectureElargie?: { route: Route; motif: string };
   // Lecture des pièces demandées : pieces_non_lues, sa raison (format, taille…) ; consigne_ia : `piece` ; pieces_rattachees lues conformes : `lues_conformes`.
   sousRaisonPieces?: string;
+  // Pièce jointe non demandée (R2.2, mesure seule) : route et motif que le TEXTE du message aurait donnés ; la sortie reste piece_jointe_inattendue.
+  // `lu` : faux quand le texte n'a rien donné de fiable (A et B arrêtés à une porte de classification, ou classifieurs non appelés) : leurs lectures ne sont pas écrites.
+  texteInattendu?: { route: Route; motif: string; lu: boolean };
 }
 
 export interface Sortie {

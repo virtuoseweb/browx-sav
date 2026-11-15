@@ -47,6 +47,8 @@ export interface MessageGmail {
   piecesJointes: boolean;
   // Description des pièces (jamais leur contenu) : voir PieceJointe. Optionnel : les fixtures antérieures n'en ont pas.
   pieces?: PieceJointe[];
+  // Noms de fichier des pièces du message (bruts et assainis), en mémoire seulement : retirés du texte transmis aux modèles (retirerNomsDePieces).
+  nomsPieces?: string[];
 }
 
 // Une pièce décrite par l'arbre MIME. `cle` : partId de Gmail ('r' pour la racine, dont le partId est vide), stable d'une lecture à l'autre ;
@@ -878,6 +880,7 @@ interface Collecte {
   html: string[];
   pieces: boolean;
   liste: PieceJointe[];
+  noms: string[]; // noms de fichier bruts de toutes les parties (jamais transmis : sert à les retirer du texte lu par les modèles)
 }
 
 export const NOM_PIECE_MAX = 150;
@@ -912,6 +915,7 @@ function decrire(p: BrutPartie, mime: string, enLigne: boolean): PieceJointe {
 
 function parcourir(p: BrutPartie, c: Collecte): void {
   const mime = (p.mimeType ?? '').toLowerCase();
+  if (p.filename) c.noms.push(p.filename);
   // E-mail joint ou pièce déclarée en attachment : jamais lu, même sans nom de fichier ; décrit sans descendre dans ses parties.
   if (mime === 'message/rfc822' || /^\s*attachment/i.test(enteteDePartie(p, 'content-disposition'))) {
     c.pieces = true;
@@ -1040,7 +1044,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     const cle = h.name.toLowerCase();
     if (ENTETES_UTILES.has(cle) && !(cle in entetes)) entetes[cle] = h.value;
   }
-  const c: Collecte = { plain: [], html: [], pieces: false, liste: [] };
+  const c: Collecte = { plain: [], html: [], pieces: false, liste: [], noms: [] };
   parcourir(payload, c);
   const { texte: plain, invisibles: invisiblesPlain, place: placePlain } = retirerInvisibles(c.plain.join('\n').trim());
   const brutHtml = c.html.join('\n');
@@ -1068,6 +1072,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     masques: [...(html?.masques ?? []), ...(invisibles ? [{ texte: 'caractères invisibles retirés', ...placeInvisibles, invisibles: true as const }] : [])],
     piecesJointes: c.pieces,
     pieces: c.liste,
+    nomsPieces: [...new Set(c.noms.flatMap((n) => [n, assainirNomPiece(n)]).filter((n) => n !== ''))],
   };
 }
 

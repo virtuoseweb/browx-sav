@@ -85,7 +85,7 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, numerosCites, texteUnite,
+  deuxJoursOuvresAvant, elusDesDoublons, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, numerosCites, objetClassifieur, texteClassifieur, texteUnite,
   vueDeExpeditions,
 } from './entree.ts';
 import type { CandidatDoublon, Ecart, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation } from './entree.ts';
@@ -427,7 +427,7 @@ export interface BilanExecution {
 type Prepare =
   | { type: 'ignore'; compte: string }
   | { type: 'echec'; id: string; f: FilAnalyse | null }
-  | { type: 'decide'; f: FilAnalyse; sortie: Sortie; entree: Entree | null }
+  | { type: 'decide'; f: FilAnalyse; sortie: Sortie; entree: Entree | null; A?: SortieClassifieur | null; B?: SortieClassifieur | null; tokens?: { entree: number; sortie: number } }
   | {
       type: 'classe'; f: FilAnalyse; rang: number; A: SortieClassifieur | null; B: SortieClassifieur | null;
       tokens: { entree: number; sortie: number }; lectures: Lectures; connus: string[]; stocke: EtatStocke;
@@ -717,11 +717,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // Premier routage sans classifieur : exclusion, fil humain, texte trop court… décident avant A et B, sans coût.
       const entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
       const sans = router(entreeSans);
-      if (sans.diagnostic.sansClassifieur) return { type: 'decide', f, sortie: sans, entree: entreeSans };
-      const texte = texteUnite(f);
+      // Exception : pièce non demandée (R2.2, mesure), même arrêtée avant la classification (« Merci », « voir photo », moins de 3 mots) : A et B lisent
+      // son texte comme celui de tout autre fil, sinon le fil resterait « non comparable » en ombre (docs/routage.md, 3 ter).
+      if (sans.diagnostic.sansClassifieur && sans.motif !== 'piece_jointe_inattendue') return { type: 'decide', f, sortie: sans, entree: entreeSans };
+      // Appel de A et B, une fois chacun : comptes, jetons, erreur fatale, panne passagère (relu au passage suivant), échec définitif (la décision
+      // dit classification_absente, ou garde piece_jointe_inattendue). Le texte transmis ne contient aucun nom de pièce (texteClassifieur).
+      const texte = texteClassifieur(f);
+      const objet = objetClassifieur(f);
       const [rA, rB] = await Promise.all([
-        sources.classifierA({ objet: f.objet, texte }),
-        sources.classifierB({ objet: f.objet, texte, categorie: f.categorie }),
+        sources.classifierA({ objet, texte }),
+        sources.classifierB({ objet, texte, categorie: f.categorie }),
       ]);
       compter('appels_classifieur', 2);
       // Jetons facturés par classifieur (A Haiku, B Sonnet) et par nature, échecs compris : coût exact (eval/classify-run.ts coutDesComptes).
@@ -748,6 +753,26 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           ...avant, historiqueEnvois: historiqueDesEnvois(await stockage.envoisRecents(hache, numeros, fenetre, f.filId, numerosCites(f, A, B)), maintenant),
           ticketF1: ticket.etat, ticketF1Ouvert: ticket.ouvert,
         };
+      }
+      // Pièce que le flux n'a pas demandée (R2.2, mesure seule) : A et B ont lu le TEXTE, la pièce jamais. Le fil est décidé ici, hors `classe` :
+      // il n'entre ni dans les candidats, ni dans les élus, ni dans les citations des doublons (une décision d'un autre fil ne change pas) ;
+      // la sortie du routeur est toujours piece_jointe_inattendue, sa sous-raison dit ce que le texte aurait donné.
+      if (sans.motif === 'piece_jointe_inattendue') {
+        const entreeTexte = avecLecture(construireEntree({
+          ...base, commandes: lectures.commandes, autresCommandes: lectures.autres, A, B, doublons: { autresFils: 0, elu: true }, stocke: apres,
+        }));
+        // Seul le diagnostic du texte (route et motif que le texte aurait donnés, A et B lus) est repris du second routage : route, motif, règle,
+        // urgence et actions restent celles du premier (A et B non lus). L'urgence R9 relit les commandes, dont celles que les n° de A et B ont fait
+        // lire : une commande à l'état 1 venue du n° de A rendrait la décision urgente alors que la mesure compare à la version d'avant.
+        const lue = router(entreeTexte);
+        const sortie: Sortie = {
+          ...sans,
+          diagnostic: { ...sans.diagnostic, sansClassifieur: lue.diagnostic.sansClassifieur, ...(lue.diagnostic.texteInattendu === undefined ? {} : { texteInattendu: lue.diagnostic.texteInattendu }) },
+        };
+        // Lectures écrites seulement si le texte a donné quelque chose de fiable (porte de classification franchie) : sinon A et B (preuve absente, consigne,
+        // langue…) ne sont pas conservés, l'écran et les mesures par intention ne montrent rien. Les jetons restent comptés (coût réel).
+        const lu = lue.diagnostic.texteInattendu?.lu === true;
+        return { type: 'decide', f, sortie, entree: entreeTexte, A: lu ? A : null, B: lu ? B : null, tokens };
       }
       return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres };
     } catch (e) {
@@ -800,7 +825,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     // Fil illisible : id du message inconnu, clé de remplacement unique par épisode (un fil de nouveau illisible plus tard
     // n'entre pas en conflit avec l'ancienne décision).
     const messageGmail = f?.dernierMessage ?? `fil:${id}:${p.passageId}`;
-    const numerosExtraits = f === null ? [] : [...new Set([...sortie.diagnostic.numerosStricts.map(formaterNumero), ...numerosCites(f, A, B)])].sort();
+    // Pièce non demandée : les n° de A et B (lus sur le texte pour la mesure) ne sont pas écrits ; R4 relit cette colonne (store/db.ts) et un
+    // passage suivant ne doit pas changer de route.
+    const sansAB = sortie.motif === 'piece_jointe_inattendue';
+    const numerosExtraits = f === null ? [] : [...new Set([...sortie.diagnostic.numerosStricts.map(formaterNumero), ...numerosCites(f, sansAB ? null : A, sansAB ? null : B)])].sort();
     const decisionId = await stockage.enregistrer(
       {
         passageId: p.passageId, filId: id, messageGmail, versionRouteur, sortie, A, B, tokens,
@@ -831,9 +859,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     // de la boutique (P1). Jamais avec un masque sans place (règle de style : un texte caché par classe paraît visible à la conversion) : ce fil
     // n'est transmis à aucun LLM, ni ici ni au rattrapage (scripts/rattraper-categories.ts). Le texte masqué lui-même n'est jamais transmis.
     if (f !== null && rejeu === null && cibles === null && p.sousCategories && !sortie.motif.startsWith('exclusion_')
-      && (sortie.motif === 'fil_humain' || estIntentionADetailler(A?.intention ?? B?.intention ?? null)
+      && (sortie.motif === 'fil_humain' || (sortie.motif !== 'piece_jointe_inattendue' && estIntentionADetailler(A?.intention ?? B?.intention ?? null))
         || (!f.masqueSansPlace && motifADetaillerSiLisible(sortie.motif, texteUnite(f), f.lecture.sousEnteteBoutique > 0)))) {
-      candidatsSousCategories.push({ decisionId, objet: f.objet, texte: texteUnite(f) });
+      candidatsSousCategories.push({ decisionId, objet: objetClassifieur(f), texte: texteClassifieur(f) });
     }
     if (tokens) {
       compter('tokens_entree', tokens.entree);
@@ -890,7 +918,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         issues.set(x.f.filId, 'pieces_reportees');
         continue;
       }
-      await decider(x.f.filId, x.f, lu.sortie, lu.entree, null, null, null);
+      await decider(x.f.filId, x.f, lu.sortie, lu.entree, x.A ?? null, x.B ?? null, x.tokens ?? null);
       continue;
     }
     // R11 e, R13 b : un fil non authentifié ne gagne jamais l'élection face à un fil authentifié (calculerDoublons) ; dans un
@@ -969,8 +997,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     const noms = new Map<string, string[]>();
     for (const x of prepares) {
       if (x.type !== 'classe' && x.type !== 'decide') continue;
-      const texte = texteUnite(x.f);
-      textes.set(x.f.filId, { objet: x.f.objet, texte });
+      const texte = texteClassifieur(x.f);
+      textes.set(x.f.filId, { objet: objetClassifieur(x.f), texte });
       const shopify = x.type === 'classe' ? [...Object.values(x.lectures.commandes), ...x.lectures.historique].map((c) => c.prenom) : [];
       noms.set(x.f.filId, [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== ''));
     }

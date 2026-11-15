@@ -124,6 +124,7 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
 - **En bref** : une phrase sur le sujet. Exemple : « Elle demande où est son colis. »
   Pour « Autre » et « Question à la cliente », il n’y a pas de phrase : rien n’est deviné.
   Quand le service vous laisse la demande pour une raison précise, une seconde ligne la dit : « Je vous la laisse : photos à regarder. »
+  Quand la cliente a joint une pièce que nous n’avions pas demandée, le service ne l’ouvre jamais : la raison dit « pièce jointe non demandée ». Il lit seulement le texte du message ; si ses deux lectures s’accordent sur un sujet, une ligne de plus le dit : « Le texte parle de : erreur de produit. » Rien n’est répondu, la demande reste à vous.
 - **La conversation** : ses messages et les réponses envoyées, du plus ancien au plus récent.
   Chaque réponse porte sa mention : « réponse du service », « réponse de l’équipe » ou « écrite dans Gmail ».
   Une pièce jointe est signalée « Pièce jointe » : ouvrez Gmail pour la voir.

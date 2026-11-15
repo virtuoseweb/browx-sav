@@ -233,7 +233,7 @@ const casFlux = `case "dossiers"."flux" ${Object.entries(FLUX_SUJET).map(([f, k]
 const PROSPECTS = Object.entries(FAMILLE_INTENTION).filter(([, f]) => f === 'prospect').map(([i]) => texte(i)).join(', ');
 const CONNUES = Object.keys(SUJETS).map(texte).join(', ');
 const PRECISES = INTENTIONS_PRECISES.map(texte).join(', ');
-const lectureSql = (a: string): string => `coalesce("${a}"."intention_a", "${a}"."intention_b")`;
+const lectureSql = (a: string): string => `(case when "${a}"."motif" = 'piece_jointe_inattendue' then null else coalesce("${a}"."intention_a", "${a}"."intention_b") end)`;
 // Décisions du routeur du dossier, la plus récente d'abord, avec une condition en plus.
 const decisionsDuDossier = (a: string, condition: string): string =>
   `from "decisions" "${a}" where "${a}"."dossier_id" = "dossiers"."id" and ${routeurSql(a)} and ${condition} order by "${a}"."decide_le" desc, "${a}"."id" desc limit 1`;
@@ -259,7 +259,7 @@ export async function decisionsLuesDesDossiers(db: Pick<Db, 'select'>, ids: read
   if (ids.length === 0) return par;
   const l = await db.select({
     dossier: decisions.dossierId, id: decisions.id, le: decisions.decideLe, a: decisions.intentionA, b: decisions.intentionB, retenu: decisions.numeroRetenu,
-    extraits: decisions.numerosExtraits, langue: decisions.langue, formulaire: decisions.categorieFormulaire,
+    extraits: decisions.numerosExtraits, langue: decisions.langue, formulaire: decisions.categorieFormulaire, motif: decisions.motif,
   }).from(decisions).where(and(inArray(decisions.dossierId, [...ids]), horsRejeu, not(decisionDeLExecuteur)));
   for (const x of l) if (x.dossier !== null) par.set(x.dossier, [...(par.get(x.dossier) ?? []), { ...x, extraits: x.extraits ?? [] }]);
   return par;

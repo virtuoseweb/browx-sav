@@ -1,12 +1,13 @@
 // Étiquettes exactes et détail de « Autre » (lib/vocabulaire-categories.ts) : le mot dit ce qui s'est passé (« deux lectures possibles » et non
 // « message pas compris »), la sous-catégorie remplace « Autre » et « Question avant achat » seulement, jamais un sujet précis ; aucun code à l'écran.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { MOTIFS_DU_GRAPHE } from '../../core/route/graphe.ts';
 import { SOUS_CATEGORIES } from '../../core/sous-categorie-codes.ts';
 import { PHRASES, SUJETS, motifEquipe } from './vocabulaire-equipe.ts';
 import {
-  CODES_SOUS_CATEGORIE, DEUX_LECTURES, MANQUE_INCERTAIN, NON_LATIN, SOUS_CATEGORIE_EQUIPE, deuxLectures, estRaisonGenerique, libelleSousCategorie, raisonExacte, sujetAffine,
+  CODES_SOUS_CATEGORIE, DEUX_LECTURES, MANQUE_INCERTAIN, NON_LATIN, SOUS_CATEGORIE_EQUIPE, deuxLectures, estRaisonGenerique, libelleSousCategorie, raisonExacte, sujetAffine, texteParleDe,
 } from './vocabulaire-categories.ts';
 
 describe('raisonExacte : divergence', () => {
@@ -70,7 +71,28 @@ describe('raisonExacte : ce qui manque, langue, état du message', () => {
     assert.equal(raisonExacte('fil_humain'), 'Répondu dans Gmail avant ma lecture');
     assert.equal(raisonExacte('moins_de_3_mots'), 'Message trop court pour être lu');
     assert.equal(raisonExacte('texte_masque'), 'Texte caché dans le message');
-    assert.equal(raisonExacte('piece_jointe_inattendue'), 'Pièce jointe seule');
+    assert.equal(raisonExacte('piece_jointe_inattendue'), 'Pièce jointe non demandée');
+  });
+
+  it('texteParleDe : une ligne seulement pour une pièce non demandée dont A et B s\'accordent sur un sujet nommé', () => {
+    assert.equal(texteParleDe('piece_jointe_inattendue', { a: 'erreur_preparation', b: 'erreur_preparation' }), 'Le texte parle de : erreur de produit.');
+    assert.equal(texteParleDe('piece_jointe_inattendue', { a: 'hors_perimetre', b: 'hors_perimetre' }), 'Le texte parle de : question avant achat.');
+    assert.equal(texteParleDe('piece_jointe_inattendue', { a: 'erreur_preparation', b: 'suivi_colis' }), null, 'lectures différentes : rien');
+    assert.equal(texteParleDe('piece_jointe_inattendue', { a: null, b: null }), null, 'texte sans lecture : rien');
+    assert.equal(texteParleDe('piece_jointe_inattendue', { a: 'erreur_preparation', b: null }), null);
+    assert.equal(texteParleDe('piece_jointe_inattendue', { a: 'autre_sav', b: 'autre_sav' }), null, '« Autre » : rien');
+    assert.equal(texteParleDe('piece_jointe_inattendue'), null);
+    assert.equal(texteParleDe('divergence_ab', { a: 'erreur_preparation', b: 'erreur_preparation' }), null, 'un autre motif : rien');
+    assert.ok(!/—|–/.test(texteParleDe('piece_jointe_inattendue', { a: 'facture', b: 'facture' }) ?? ''), 'jamais de tiret cadratin');
+  });
+
+  // Garde de source, faute de rendu complet de la page (donnees lourdes) : la ligne est lue du couple A et B de la décision ouverte, rendue sous la raison
+  // laissée, et seulement quand la demande attend l'équipe.
+  it('la page de la demande rend la ligne sous la raison laissée, quand la demande attend l\'équipe', () => {
+    const src = readFileSync(new URL('../app/(app)/dossiers/[id]/vue-equipe.tsx', import.meta.url), 'utf8');
+    assert.match(src, /const texteParle = groupe === 'aVous' && decision\?\.genre === 'decision' \? texteParleDe\(decision\.motif, \{ a: decision\.intentionA, b: decision\.intentionB \}\) : null;/);
+    assert.match(src, /data-raison-laissee>\{raison\}<\/p>\}\s*\{texteParle !== null && <p className="marge-nulle secondaire" data-texte-parle-de>\{texteParle\}<\/p>\}/);
+    assert.match(src, /\(bref !== null \|\| raison !== null \|\| texteParle !== null\)/);
   });
 
   it('repli : mêmes sorties que motifEquipe pour tout autre motif (inconnu : null, réservé : « Demande à lire »)', () => {

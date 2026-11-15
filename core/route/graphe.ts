@@ -148,7 +148,7 @@ export const GRAPHE: readonly Etape[] = [
         sorties: [envoi('flux_3', null, 'pieces_rattachees', 'R2.2'), envoi('flux_4', null, 'pieces_rattachees', 'R2.2')],
         aussi: 'lecture ouverte : pièces lues conformes (sous-raison lues_conformes)',
       },
-      { id: 'piece-inattendue', condition: 'Pièce jointe inattendue', sorties: [x('piece_jointe_inattendue', 'R2.2, §4 ligne X')] },
+      { id: 'piece-inattendue', condition: 'Pièce jointe inattendue (texte lu pour la mesure seule)', sorties: [x('piece_jointe_inattendue', 'R2.2, §4 ligne X')] },
     ],
   },
   {

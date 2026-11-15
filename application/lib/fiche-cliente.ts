@@ -192,8 +192,8 @@ export function sujetDemandeEquipe(flux: string | null, intention: string | null
 // Intention retenue d'une demande : la dernière intention précise d'une de ses décisions du routeur, sinon la dernière lecture de famille prospect,
 // sinon la dernière lecture (A sinon B) ; une décision plus récente sans lecture (réponse tapée dans Gmail, `fil_humain`) n'efface rien (store/categories.ts,
 // lectureRetenue). Les décisions de l'exécuteur des envois, sans lecture, sont écartées à la lecture : lib/intentions-dossiers.ts. Aucune lecture : null.
-export function intentionDeDossier(decisions: readonly { a: string | null; b: string | null; le: Date }[]): string | null {
-  return lectureRetenue(decisions.map((d, i) => ({ id: i, le: d.le, a: d.a, b: d.b, retenu: null, extraits: [], langue: null, formulaire: null }))).intention;
+export function intentionDeDossier(decisions: readonly { a: string | null; b: string | null; le: Date; motif?: string | null }[]): string | null {
+  return lectureRetenue(decisions.map((d, i) => ({ id: i, le: d.le, a: d.a, b: d.b, retenu: null, extraits: [], langue: null, formulaire: null, motif: d.motif ?? null }))).intention;
 }
 
 // --- Page par empreinte : ce que la recherche Shopify permet d'affirmer ---

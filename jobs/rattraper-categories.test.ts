@@ -27,6 +27,11 @@ const FILS: Record<string, unknown> = {
   colis: { id: 'colis', historyId: '1', messages: [message('c1', 'Cliente <colis@exemple.test>', 'Mon colis', 'Bonjour, ou est mon colis du 3 novembre ?')] },
   connue: { id: 'connue', historyId: '1', messages: [message('k1', 'Cliente <connue@exemple.test>', 'Mon colis', 'Bonjour, ou est mon colis ?')] },
   spam: { id: 'spam', historyId: '1', messages: [message('s1', 'Pub <pub@exemple.test>', 'Offre', 'Achetez maintenant')] },
+  // Pièce jointe non demandée : un client de messagerie écrit le nom de la pièce dans le text/plain.
+  piece: { id: 'piece', historyId: '1', messages: [{ ...message('q1', 'Cliente <piece@exemple.test>', 'Photo PHOTO_CANARI.jpg', 'Bonjour, ou est mon colis ? [image: PHOTO_CANARI.jpg]'), payload: {
+    mimeType: 'multipart/mixed', headers: [{ name: 'From', value: 'Cliente <piece@exemple.test>' }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Photo PHOTO_CANARI.jpg' }],
+    parts: [{ mimeType: 'text/plain', body: { data: b64('Bonjour, ou est mon colis ? [image: PHOTO_CANARI.jpg]') } },
+      { mimeType: 'image/jpeg', filename: 'PHOTO_CANARI.jpg', headers: [{ name: 'Content-Disposition', value: 'attachment; filename="PHOTO_CANARI.jpg"' }], body: { attachmentId: 'ANG1', size: 90000 } }] } }] },
   // Masque sans place : une règle de style peut cacher par classe un texte que la conversion voit comme visible.
   masque: { id: 'masque', historyId: '1', messages: [{ ...message('h1', 'Cliente <masque@exemple.test>', 'Mon colis', ''), payload: {
     mimeType: 'text/html', headers: [{ name: 'From', value: 'Cliente <masque@exemple.test>' }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Mon colis' }],
@@ -34,6 +39,7 @@ const FILS: Record<string, unknown> = {
 };
 const lectures: string[] = [];
 const appelsIa: string[] = [];
+const contenusIa: string[] = [];
 const sources = (avecClient = true) => ({
   async lireFil(id: string) {
     lectures.push(id);
@@ -44,6 +50,7 @@ const sources = (avecClient = true) => ({
     messages: {
       create: async (params: any) => {
         const contenu = String(params.messages[0].content);
+        contenusIa.push(contenu);
         appelsIa.push(contenu.includes('Thank you') ? 'merci' : contenu.includes('colis') ? 'colis' : 'autre');
         const code = contenu.includes('Thank you') ? 'remerciement' : contenu.includes('colis') ? 'suivi_colis' : 'autre';
         return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ sous_categorie: code }) }], usage: { input_tokens: 100, output_tokens: 5 } };
@@ -69,6 +76,7 @@ describe('rattrapage des catégories (Postgres réel jetable)', { skip: URL_BASE
   beforeEach(async () => {
     lectures.length = 0;
     appelsIa.length = 0;
+    contenusIa.length = 0;
     await base.sql`truncate passages, fils, decisions, ecartes, dossiers, dossiers_fils, sous_categories, parametres, appels_ia restart identity cascade`;
     const [p] = await base.sql`insert into passages (statut, mode) values ('reussi', 'ombre') returning id`;
     passage = p!.id as number;
@@ -121,6 +129,14 @@ describe('rattrapage des catégories (Postgres réel jetable)', { skip: URL_BASE
     assert.deepEqual(lectures.sort(), ['perdu']);
     assert.deepEqual([b2.formulaires, b2.ia_candidates, appelsIa.length], [0, 0, 0]);
     assert.equal((await base.sql`select count(*)::int as n from appels_ia`)[0]!.n, 1, 'aucun appel, aucune ligne de plus');
+  });
+
+  it('pièce jointe non demandée : sa lecture (A et B, texte) n\'est pas un sujet connu ; le fil reste candidat et le nom de la pièce n\'est jamais transmis', async () => {
+    await decision('piece', { motif: 'piece_jointe_inattendue', a: 'facture', le: '2026-11-10T17:00:00Z' });
+    const b = await rattraper(base.db, sources(), { ...params, forcerIa: true });
+    assert.ok(appelsIa.includes('colis'), JSON.stringify(b));
+    assert.ok(lectures.includes('piece'), 'le fil est relu : l\'intention « facture » de ce motif n\'est pas une lecture précise');
+    assert.ok(contenusIa.length >= 1 && contenusIa.every((c) => !/CANARI|PHOTO_/.test(c)), 'ni le nom du fichier dans le texte, ni dans l\'objet');
   });
 
   it('« Autre demande » écrit à blanc ou interrupteur coupé : la conversation est revue quand l\'IA devient possible', async () => {

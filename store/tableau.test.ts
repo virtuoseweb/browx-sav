@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { ROUTES } from '../core/route/types.ts';
 import type { CodeMessage } from '../core/route/types.ts';
 import { FLUX, estVersionRejeu, fluxDeDecision, reglagesDeLignes, requeteReglagesAvantEcriture } from './db.ts';
@@ -209,5 +210,15 @@ describe('réglages en lecture', () => {
     const q = requeteReglagesLus(db).toSQL();
     assert.equal(q.sql.match(/ union /g)?.length, 2);
     for (const cle of [CLE_INTERRUPTEUR_LUE, CLE_ENVOI_ACTIF_LUE, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`)]) assert.ok(q.params.includes(cle), cle);
+  });
+});
+
+describe('filtre par intention : la lecture du texte d\'une pièce non demandée n\'est pas un sujet', () => {
+  it('le filtre exclut le motif piece_jointe_inattendue (le texte de ces fils est lu pour la mesure seulement)', () => {
+    const c = conditionsFile({ ...SANS_FILTRE, intention: 'suivi_colis' });
+    const { sql: texte, params } = new PgDialect().sqlToQuery(c!);
+    assert.match(texte, /"motif" <> \$\d+/);
+    assert.ok(params.includes('piece_jointe_inattendue'));
+    assert.ok(!/<>/.test(new PgDialect().sqlToQuery(conditionsFile({ ...SANS_FILTRE })!).sql), 'témoin : sans filtre d\'intention, aucune exclusion de motif');
   });
 });

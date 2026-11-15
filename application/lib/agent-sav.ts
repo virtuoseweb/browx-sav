@@ -302,8 +302,10 @@ export async function outilsDemande(c: ContexteDemande): Promise<{ outils: Outil
       code: 'decisions',
       description: 'Ce que le service a décidé pour chaque message de la demande : date, sujet, réponse ou passage à l’équipe (codes).',
       async lire() {
-        const ds = await c.db.select({ le: decisions.decideLe, intention: decisions.intentionA, route: decisions.route, motif: decisions.motif, modele: decisions.modele })
+        const lues = await c.db.select({ le: decisions.decideLe, intention: decisions.intentionA, route: decisions.route, motif: decisions.motif, modele: decisions.modele })
           .from(decisions).where(eq(decisions.dossierId, c.dossierId)).orderBy(decisions.decideLe);
+        // Pièce jointe non demandée : A et B lisent le texte pour la mesure, jamais montré comme le sujet de la demande.
+        const ds = lues.map((x) => (x.motif === 'piece_jointe_inattendue' ? { ...x, intention: null } : x));
         const issue = (route: string): string => (route === 'exception' ? 'laissée à l’équipe' : route === 'aucune_action' ? 'sans réponse' : 'réponse du service');
         return {
           source: 'service', luLe: c.maintenant,
@@ -382,8 +384,9 @@ export function outilsBoutique(c: ContexteBoutique): Outil[] {
       description: 'Sur les 30 derniers jours : nombre de messages par sujet et par issue (réponse du service, laissé à l’équipe, sans réponse).',
       async lire() {
         const depuis = new Date(c.maintenant.getTime() - JOURS_COMPTES * 86_400_000);
-        const lignesSql = await c.db.select({ intention: decisions.intentionA, route: decisions.route, n: sql<number>`count(*)::int` }).from(decisions)
-          .where(and(gte(decisions.decideLe, depuis), isNotNull(decisions.dossierId))).groupBy(decisions.intentionA, decisions.route);
+        const intentionVisible = sql<string | null>`(case when ${decisions.motif} = ${sql.raw("'piece_jointe_inattendue'")} then null else ${decisions.intentionA} end)`; // littéral : aucun paramètre dans le group by
+        const lignesSql = await c.db.select({ intention: intentionVisible, route: decisions.route, n: sql<number>`count(*)::int` }).from(decisions)
+          .where(and(gte(decisions.decideLe, depuis), isNotNull(decisions.dossierId))).groupBy(intentionVisible, decisions.route);
         const parSujet = new Map<string, number>();
         const parIssue = { service: 0, equipe: 0, sans: 0 };
         for (const l of lignesSql) {

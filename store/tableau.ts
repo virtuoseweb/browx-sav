@@ -7,7 +7,7 @@
 // l'équipe. Elle comprend les exceptions du routeur (route `exception`), celles écrites par jobs/actions.ts (même route), et les
 // décisions bloquées aujourd'hui (T2 : route `flux_1_C`, route du jour `exception` ; « merci » tant que CLOS_ACTIF vaut false).
 // Le récapitulatif (jobs/recapitulatif.ts) compte, lui, la route seule : l'écart est voulu, il est suivi (docs/application.md §7).
-import { and, desc, eq, gt, gte, inArray, isNull, lt, not, like, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, lt, ne, not, like, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { instantParis, partiesParis } from '../core/route/calendrier.ts';
 import { MOTIFS_DU_GRAPHE, REGLES_DU_GRAPHE } from '../core/route/graphe.ts';
@@ -20,7 +20,7 @@ import {
 import type { Db, EtatDisjoncteur } from './db.ts';
 import { estClos } from './dossiers.ts';
 import { STATUTS_SANS_SUITE } from './exception-suite.ts';
-import { CATEGORIES, CATEGORIE_EXCLUSION, EXCLUSIONS, FAMILLE_INTENTION, MOTIFS_EQUIPE } from './categories.ts';
+import { CATEGORIES, CATEGORIE_EXCLUSION, EXCLUSIONS, FAMILLE_INTENTION, MOTIFS_EQUIPE, MOTIF_PIECE_NON_DEMANDEE } from './categories.ts';
 import { INTENTIONS } from '../core/route/types.ts';
 import type { Exclusion, Intention } from '../core/route/types.ts';
 import { alertes, decisions, dossiers, ecartes, envois, passages } from './schema.ts';
@@ -162,7 +162,7 @@ const familleSql = (colonne: typeof decisions.intentionA | typeof decisions.inte
   sql`when ${colonne} in (${listeSql(INTENTIONS.filter((i: Intention) => FAMILLE_INTENTION[i] === f))}) then ${sql.raw(litteral(f))}`), sql` `)} end)`;
 const famA = familleSql(decisions.intentionA);
 const famB = familleSql(decisions.intentionB);
-const familleRetenueSql = sql`(case when ${famA} is null then ${famB} when ${famB} is null or ${famA} = ${famB} then ${famA} end)`;
+const familleRetenueSql = sql`(case when ${decisions.motif} in (${listeSql([MOTIF_PIECE_NON_DEMANDEE])}) then null when ${famA} is null then ${famB} when ${famB} is null or ${famA} = ${famB} then ${famA} end)`;
 const motifsExclusion = (c: 'spam' | 'automatique') => EXCLUSIONS.filter((e: Exclusion) => CATEGORIE_EXCLUSION[e] === c).map((e) => `exclusion_${e}`);
 // Prédicat du flux en littéraux (mêmes parties que conditionFlux, partiesDuFlux) : la colonne de catégorie n'ajoute aucun paramètre à la requête.
 const fluxLitteral = (flux: string): SQL => {
@@ -241,7 +241,7 @@ export function conditionsFile(f: FiltresFile): SQL | undefined {
     f.regle == null ? undefined : eq(decisions.regle, f.regle),
     f.routeur === true ? not(decisionDeLExecuteur) : undefined,
     f.categorie == null ? undefined : sql`${categorieEnBase} = ${f.categorie}`,
-    f.intention == null ? undefined : or(eq(decisions.intentionA, f.intention), eq(decisions.intentionB, f.intention)),
+    f.intention == null ? undefined : and(ne(decisions.motif, MOTIF_PIECE_NON_DEMANDEE), or(eq(decisions.intentionA, f.intention), eq(decisions.intentionB, f.intention))),
     f.exclusion == null ? undefined : eq(decisions.motif, `exclusion_${f.exclusion}`),
     f.client == null ? undefined : conditionClient(f.client),
   );

@@ -29,6 +29,7 @@ import type { Role } from '../../../lib/role.ts';
 import { BOUTONS, CHIFFRES_EQUIPE as M, EMAILS_EQUIPE } from '../../../lib/vocabulaire-equipe.ts';
 import type { Segment, Tri } from '../../../../connectors/shopify.ts';
 import { decisions, dossiers, passages } from '../../../../store/schema.ts';
+import { MOTIF_PIECE_NON_DEMANDEE } from '../../../../store/categories.ts';
 import { lireSousCategories, sousCategorieDe } from '../../../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../../../store/sous-categories-lues.ts';
 import { MOTIF_VERSION_REJEU, categorieEnBase } from '../../../../store/tableau.ts';
@@ -66,7 +67,7 @@ async function lireDemandes(maintenant: Date): Promise<Demandes | null> {
     ]);
     // Détail de « Autre » : sous-catégorie de la première décision (IA, route d'ombre, sinon son motif). Lecture en échec : « Autre » seul.
     const sousLues = await lireSousCategories(db, lignes.map((l) => l.id)).catch(() => new Map<number, SousCategorieLue>());
-    const demandes = lignes.map((l) => ({ ouvertLe: l.ouvertLe, categorie: l.categorie, intention: l.intentionA ?? l.intentionB, sous: sousCategorieDe(l.motif, sousLues.get(l.id)) }));
+    const demandes = lignes.map((l) => ({ ouvertLe: l.ouvertLe, categorie: l.categorie, intention: l.motif === MOTIF_PIECE_NON_DEMANDEE ? null : l.intentionA ?? l.intentionB, sous: sousCategorieDe(l.motif, sousLues.get(l.id)) }));
     return compterDemandes(demandes, maintenant, premier[0]?.debut ?? null, JOURS_VENTES);
   } catch {
     return null;

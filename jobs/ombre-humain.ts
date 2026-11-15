@@ -341,7 +341,8 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
       const neuve = await ecrireOmbre(db, ligne);
       // Sous-catégorie de « Autre » (migration 0024) : l'application ne lit jamais routes_ombre, l'intention de la route d'ombre lui est recopiée en
       // code. Au mieux : la table peut ne pas exister encore (le pas d'ombre ne migre jamais), la ligne d'ombre reste écrite.
-      if (neuve) await ecrireIntentionOmbre(db, ligne.decisionId, ligne.intentionA ?? ligne.intentionB ?? null).catch(() => false);
+      // Pièce non demandée : A et B lisent le texte pour la mesure, mais la catégorie affichée ne change pas (core/sous-categorie-codes.ts).
+      if (neuve && ligne.motif !== 'piece_jointe_inattendue') await ecrireIntentionOmbre(db, ligne.decisionId, ligne.intentionA ?? ligne.intentionB ?? null).catch(() => false);
       return neuve;
     },
     lecturePieces: () => lecturePiecesOuverte(db),

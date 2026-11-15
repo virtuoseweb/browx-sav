@@ -23,6 +23,9 @@ import { QUOTA_SHOPIFY_ADMIN, QUOTA_SHOPIFY_EQUIPE } from './vocabulaire-shopify
 import { raisonExacte } from './vocabulaire-categories.ts';
 import type { LectureDuMessage } from './vocabulaire-categories.ts';
 
+// Pièce jointe non demandée : A et B lisent le texte pour la mesure, la colonne « Demande » ne le montre pas (mêmes mots que store/categories.ts, MOTIF_PIECE_NON_DEMANDEE ; un module d'écran n'importe pas le store).
+const MOTIF_PIECE = 'piece_jointe_inattendue';
+
 export type { Famille, Statut } from './libelles.ts';
 export { STATUTS, STATUT_PASSAGE, statut } from './libelles.ts';
 
@@ -120,7 +123,7 @@ export function TableauDecisions({ lignes, legende }: { lignes: LigneFile[]; leg
                   <span className="caption td-fil">fil&nbsp;{d.filId}</span>
                 </span>
               </td>
-              <td data-libelle="Demande" className="td-marque"><Intentions a={d.intentionA} b={d.intentionB} /> <MentionClient connu={d.clientConnu} /></td>
+              <td data-libelle="Demande" className="td-marque"><Intentions a={d.motif === MOTIF_PIECE ? null : d.intentionA} b={d.motif === MOTIF_PIECE ? null : d.intentionB} /> <MentionClient connu={d.clientConnu} /></td>
               <td data-libelle="Réponse" className="td-marque"><Reponse d={d} /></td>
               <td data-libelle="Envoi" className="td-marque">{d.envoi === null ? <Vide /> : <StatutMarqueur s={STATUT_ENVOI[d.envoi]} />}</td>
               <td data-libelle="Dossier" className="td-dossier"><LienDossier id={d.dossierId} /></td>

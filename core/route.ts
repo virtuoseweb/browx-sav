@@ -287,6 +287,8 @@ export function sousRaisons(e: Entree, sortie: Sortie): string[] {
   if (sortie.motif === 'piece_jointe_inattendue' || sortie.motif === 'texte_a_lire_pieces') {
     codes.push(e.piecesJointes > 0 ? 'jointe' : 'en_ligne');
   }
+  // Pièce non demandée, texte lu (mesure seule) : ce que le texte aurait donné, motif d'une étape du graphe située après la pièce jointe.
+  if (sortie.motif === 'piece_jointe_inattendue' && sortie.diagnostic.texteInattendu !== undefined) codes.push(`texte_${sortie.diagnostic.texteInattendu.motif}`);
   // Lecture des pièces demandées (2026-11-15) : raison d'une pièce non lue, consigne lue dans une pièce, pièces lues conformes (codes fermés).
   if (sortie.diagnostic.sousRaisonPieces !== undefined) codes.push(sortie.diagnostic.sousRaisonPieces);
   return codes;
@@ -371,16 +373,17 @@ export function router(e: Entree): Sortie {
   let t9Candidat = deuxManques;
 
   // --- R9 : urgence calculée hors de la décision ---
-  function urgenceR9(forcerLecture: boolean): boolean {
-    const proposees = [e.A?.intention, e.B?.intention];
-    const signauxAB = [...(e.A?.signaux ?? []), ...(e.B?.signaux ?? [])];
+  // `sansAB` : urgence d'avant les classifieurs (pièce non demandée : la décision garde l'urgence qu'elle avait quand A et B n'étaient pas lus).
+  function urgenceR9(forcerLecture: boolean, sansAB = false): boolean {
+    const proposees = sansAB ? [] : [e.A?.intention, e.B?.intention];
+    const signauxAB = sansAB ? [] : [...(e.A?.signaux ?? []), ...(e.B?.signaux ?? [])];
     if (familles.sante || L.signaux.has('sante') || signauxAB.includes('sante')) return true; // santé : prioritaire
     const declencheur =
       forcerLecture ||
       familles.annulMod ||
       proposees.some((i) => i === 'annulation' || i === 'modification') ||
       (proposees.some((i) => i === 'retractation') && L.indiceTemporel) ||
-      t9Candidat;
+      (!sansAB && t9Candidat);
     if (!declencheur) return false;
     const toutes: { etat: number; colise: boolean }[] = [...Object.values(e.commandes), ...e.autresCommandes];
     return toutes.some((c) => [1, 25, 30].includes(c.etat) && !c.colise);
@@ -399,7 +402,23 @@ export function router(e: Entree): Sortie {
     variante?: string | null;
     envoiAuPlusTot?: string | null;
   }
+  // Pièce non demandée (R2.2) : le texte est lu comme tout autre message, la décision reste l'exception `piece_jointe_inattendue`. Posés à la
+  // branche R2.2 : l'urgence d'avant A et B, le diagnostic d'avant la lecture du texte.
+  let pieceInattendue = false;
+  let urgencePiece = false;
+  let diagPiece: Diagnostic | null = null;
+  let lectureValidee = false; // A et B ont passé les portes de classification (intention connue, preuves, consigne, mixte, langue)
   function fin(p: Fin): Sortie {
+    // Garde de TOUTES les sorties du chemin texte (exception, clos, aucuneAction, envois, T9…) : le test porte sur la route du texte, jamais sur
+    // routeAujourdhui (sinon une clôture « Merci » + photo passerait). Placée avant la garde de lecture : un seul motif final.
+    if (pieceInattendue && diagPiece !== null) {
+      pieceInattendue = false;
+      gardeDeLecture = false;
+      pointRelaisAGarder = false;
+      const texteInattendu = { route: p.route, motif: p.motif, lu: lectureValidee };
+      const rendue = exception('piece_jointe_inattendue', 'R2.2, §4 ligne X', { urgente: urgencePiece });
+      return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu } };
+    }
     if (gardeDeLecture && motifDeLaBase !== null && p.route !== 'exception') {
       diag.lectureElargie = { route: p.route, motif: p.motif };
       gardeDeLecture = false;
@@ -550,8 +569,12 @@ export function router(e: Entree): Sortie {
         actions: ['rattachement_pieces', 'fiche_validation_humaine'],
       });
     }
-    // Pièce que le flux n'a pas demandée : jamais lue, même lecture ouverte (registre de traitement, accord de sous-traitance).
-    return exception('piece_jointe_inattendue', 'R2.2, §4 ligne X');
+    // Pièce que le flux n'a pas demandée : jamais lue par l'IA, même lecture ouverte (registre de traitement, accord de sous-traitance). Le TEXTE
+    // du message, lui, suit le chemin ordinaire (A et B le lisent) pour mesurer ce que le service aurait fait : la garde de fin() rend toujours
+    // l'exception piece_jointe_inattendue et note la route ou le motif du texte (`texteInattendu`). Aucune ouverture : mesure seulement.
+    pieceInattendue = true;
+    urgencePiece = urgenceR9(false, true);
+    diagPiece = { ...diag, etape: 'piece_jointe', numerosStricts: [], numeroRetenu: null, signaux: [...L.signaux] };
   }
 
   const attente: readonly string[] = ['EN_ATTENTE_NUMERO_COMMANDE', 'EN_ATTENTE_PRECISION', 'JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'];
@@ -640,6 +663,7 @@ export function router(e: Entree): Sortie {
     // A = B = détecteur ; en deçà de 4 mots, le détecteur ne tranche pas et seul le français passe.
     const langueAttendue = langue === 'indetermine' ? 'fr' : langue;
     if (A.langue !== langueAttendue || B.langue !== langueAttendue) return exception('langue_non_concordante', '§2 étape 1');
+    lectureValidee = true;
     // Point 9 (§4 point 7) : un doute sur la lecture (A ≠ B, un seul manque déclaré) mène à T9 si une lecture est joignable
     // après T9 ; sinon il reste une exception. Le bloc T9 plus bas garde les contrôles du §4 point 4.
     const joignable = JOIGNABLES_APRES_T9.includes(A.intention) || JOIGNABLES_APRES_T9.includes(B.intention);

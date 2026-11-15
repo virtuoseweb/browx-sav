@@ -24,9 +24,9 @@ import { categorieCanonique } from '../core/route.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
 import type { CandidatSousCategorie } from '../core/sous-categorie.ts';
 import type { ClientEnquete } from '../core/enquete.ts';
-import { analyserFil, texteUnite } from '../jobs/entree.ts';
+import { analyserFil, objetClassifieur, texteClassifieur } from '../jobs/entree.ts';
 import { appelsDesComptes, enregistrerAppel } from '../store/appels-ia.ts';
-import { estIntentionPrecise, intentionDuFormulaire } from '../store/categories.ts';
+import { MOTIF_PIECE_NON_DEMANDEE, estIntentionPrecise, intentionDuFormulaire } from '../store/categories.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { decisions } from '../store/schema.ts';
@@ -61,7 +61,7 @@ export async function rattraper(db: Db, sources: SourcesCategories, p: Parametre
   const parFil = new Map<string, { derniere: (typeof lues)[number]; sait: boolean }>();
   for (const l of lues) {
     const e = parFil.get(l.filId);
-    const sait = estIntentionPrecise(l.a ?? l.b) || intentionDuFormulaire(l.formulaire) !== null || l.ligne !== null;
+    const sait = estIntentionPrecise(l.motif === MOTIF_PIECE_NON_DEMANDEE ? null : l.a ?? l.b) || intentionDuFormulaire(l.formulaire) !== null || l.ligne !== null;
     if (e === undefined) parFil.set(l.filId, { derniere: l, sait });
     else if (sait) e.sait = true;
   }
@@ -95,7 +95,7 @@ export async function rattraper(db: Db, sources: SourcesCategories, p: Parametre
       // Masque sans place (règle de style : un texte caché par classe paraît visible à la conversion ; HTML trop long ; invisibles) : le texte
       // « visible » n'est pas sûr, il n'est transmis à aucun LLM, comme au passage (jobs/passage.ts).
       if (intentionDuFormulaire(categorie) === null && f.exclusion === null && !f.masqueSansPlace) {
-        candidatsIa.push({ decisionId: d.id, objet: f.objet, texte: texteUnite(f) });
+        candidatsIa.push({ decisionId: d.id, objet: objetClassifieur(f), texte: texteClassifieur(f) });
         bilan.ia_candidates++;
         rien = false;
       }

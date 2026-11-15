@@ -15,7 +15,7 @@ export const SOUS_CATEGORIE_EQUIPE: Record<string, string> = {
   liste_diffusion: 'Liste de diffusion',
   message_court: 'Message trop court',
   texte_illisible: 'Texte illisible',
-  piece_jointe_seule: 'Pièce jointe seule',
+  piece_jointe_seule: 'Pièce jointe non demandée', // même mot que la raison du passage de main (FIXES) : le texte est lu, « seule » serait faux
   repondu_dans_gmail: 'Répondu dans Gmail avant ma lecture',
   spam: 'Message indésirable',
   demarchage_commercial: 'Démarchage commercial',
@@ -102,7 +102,7 @@ const FIXES: Record<string, string> = {
   fil_humain: 'Répondu dans Gmail avant ma lecture',
   moins_de_3_mots: 'Message trop court pour être lu',
   texte_masque: 'Texte caché dans le message',
-  piece_jointe_inattendue: 'Pièce jointe seule',
+  piece_jointe_inattendue: 'Pièce jointe non demandée',
 };
 const DIVERGENCES = ['divergence_ab', 'divergence_livre_non_recu', 'divergence_non_joignable'] as const;
 
@@ -113,6 +113,14 @@ export function raisonExacte(motif: string, l: LectureDuMessage = {}): string | 
   if ((DIVERGENCES as readonly string[]).includes(motif)) return deuxLectures(l);
   if (Object.hasOwn(FIXES, motif)) return FIXES[motif]!;
   return motifEquipe(motif);
+}
+
+// Pièce jointe non demandée (R2.2) : la pièce n'est pas lue, le TEXTE du message l'est. Une ligne seulement quand A et B s'accordent sur un sujet
+// nommé (« Autre » ou aucune lecture : rien). Jamais une lecture de la pièce.
+export function texteParleDe(motif: string, l: LectureDuMessage = {}): string | null {
+  if (motif !== 'piece_jointe_inattendue' || l.a === null || l.a === undefined || l.a !== l.b) return null;
+  const mot = nomLecture(l.a);
+  return mot === null || mot === 'autre demande' ? null : DEMANDE.texteParleDe(mot);
 }
 
 // Le mot générique « Demande à lire » n'apprend rien de plus que la ligne elle-même : les écrans le taisent.

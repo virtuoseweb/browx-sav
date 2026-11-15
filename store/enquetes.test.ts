@@ -104,6 +104,14 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     return bilan;
   }
 
+  it('pièce jointe non demandée : l\'intention lue sur le texte (mesure) n\'est pas donnée à l\'enquête comme le sujet du dossier', async () => {
+    const { dossier0 } = await decor();
+    const lire = async () => (await dossiersAEnqueter(base.db, 20)).find((d) => d.dossierId === dossier0);
+    assert.equal((await lire())?.intention, 'suivi_colis', 'témoin : un autre motif garde son intention');
+    await base.sql`update decisions set motif = 'piece_jointe_inattendue' where fil_id = ${D0}`;
+    assert.equal((await lire())?.intention, null);
+  });
+
   it('migration 0018 : tables, colonne origine (défaut humain par le vrai chemin d\'insertion, valeur hors liste refusée)', async () => {
     const tables = (await base.sql`select table_name from information_schema.tables where table_name in ('enquetes', 'enquetes_appels', 'mails_futurlog', 'propositions') order by 1`).map((r) => r.table_name);
     assert.deepEqual(tables, ['enquetes', 'enquetes_appels', 'mails_futurlog', 'propositions']);

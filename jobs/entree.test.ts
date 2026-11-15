@@ -8,7 +8,7 @@ import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
   SANS_ETAT_STOCKE, analyserFil, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, etatApresEnvoi,
-  authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, retirerCitationFinale, texteUnite,
+  authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
 
@@ -714,5 +714,48 @@ describe('couperAvantReponse : rejeu, le fil tel qu\'au message de la cliente', 
     // Fil fait seulement d'une notification puis d'une réponse : la notification reste la demande (repli d'analyserFil).
     const seule = fil(msg({ id: 'n1', de: 'mailer@shopify.com', date: h(7) }), msg({ id: 'e1', de: BOITE, date: h(8) }));
     assert.deepEqual(ids(seule), ['n1']);
+  });
+});
+
+// Texte et objet transmis à A et B (R2.2 pièce non demandée, constats de revue 2026-11-15) : le nom d'une pièce est retiré sous la forme que les clients de
+// messagerie écrivent (« [image: nom] », « <nom> »), ou nu s'il porte une extension, jamais un mot courant ; tout le fil compte ; sans pièce, entrée inchangée.
+describe('retirerNomsDePieces et entrée de A et B', () => {
+  it('un nom sans extension qui est un mot courant n\'abîme pas le texte ; sa forme « [image: nom] » part', () => {
+    const t = 'Bonjour, ma commande 15400 est arrivée cassée, voici la photo de la commande. [image: photo]';
+    assert.equal(retirerNomsDePieces(t, ['commande', 'photo']), 'Bonjour, ma commande 15400 est arrivée cassée, voici la photo de la commande. \n');
+  });
+  it('un nom d\'un ou deux caractères sous la forme « [image: nom] » est retiré (seuil sans effet hors forme)', () => {
+    assert.equal(retirerNomsDePieces('a [image: ab] b', ['ab']), 'a \n b');
+    assert.equal(retirerNomsDePieces('le sac ab du sac', ['ab']), 'le sac ab du sac');
+  });
+  it('un nom avec extension est retiré nu, aux limites de mot, sans casse', () => {
+    assert.equal(retirerNomsDePieces('voir Colis.JPG ici, pas xcolis.jpgx', ['colis.jpg']), 'voir \n ici, pas xcolis.jpgx');
+  });
+  it('forme Unicode : nom NFD dans l\'en-tête, NFC dans le texte (et inversement)', () => {
+    const nfd = 'photo_reçue_cliente.jpg'.normalize('NFD');
+    const nfc = 'photo_reçue_cliente.jpg'.normalize('NFC');
+    assert.ok(!retirerNomsDePieces(`a [image: ${nfc}] b`, [nfd]).includes('cliente'));
+    assert.ok(!retirerNomsDePieces(`a [image: ${nfd}] b`, [nfc]).includes('cliente'));
+    assert.ok(!retirerNomsDePieces(`a ${nfc} b`, [nfd]).includes('cliente'));
+  });
+  it('objetClassifieur : l\'objet d\'un fil sans pièce n\'est pas touché (espaces compris) ; avec pièce, le nom part et les espaces se replient', () => {
+    const sans = retenu(fil(msg({ objet: 'Re:  Ma commande  15400  ' })));
+    assert.equal(objetClassifieur(sans), sans.objet);
+    const avec = { ...sans, piecesJointes: 1, objet: 'Re:  Photo colis.jpg  de 15400 ', nomsPieces: ['colis.jpg'] };
+    assert.equal(objetClassifieur(avec), 'Re: Photo de 15400');
+  });
+  it('texteClassifieur : une image en ligne nommée dans un fil sans pièce jointe laisse le texte tel que le lit le routeur', () => {
+    const f = retenu(fil(msg({ texte: 'Bonjour, ma commande 15400 est cassée [image: colis.jpg] merci', piecesJointes: false })));
+    const g = { ...f, nomsPieces: ['colis.jpg'] };
+    assert.equal(texteClassifieur(g), texteUnite(g));
+  });
+  it('les noms de TOUS les messages du fil sont retirés, pas seulement ceux de l\'unité classée (citation d\'un message précédent, objet « Re: »)', () => {
+    const m1 = { ...msg({ id: 'a1', date: '2026-11-09T08:00:00Z', texte: '[image: CNI_Dupont_Recto.jpg]', piecesJointes: true }), nomsPieces: ['CNI_Dupont_Recto.jpg'] };
+    const m2 = msg({ id: 'a2', de: BOITE, date: '2026-11-09T09:00:00Z', texte: 'Bonjour, envoyez-nous votre commande.' });
+    const m3 = { ...msg({ id: 'a3', date: '2026-11-10T09:00:00Z', objet: 'Re: Photo CNI_Dupont_Recto.jpg', piecesJointes: true,
+      texte: 'Le 9 nov. 2026, Cliente a écrit :\n> [image: CNI_Dupont_Recto.jpg]\n\nToujours rien reçu de ma commande 15400 depuis plusieurs jours' }), nomsPieces: ['colis.png'] };
+    const f = retenu(fil(m1, m2, m3));
+    assert.ok(!/CNI_Dupont/.test(texteClassifieur(f)), texteClassifieur(f));
+    assert.ok(!/CNI_Dupont/.test(objetClassifieur(f)), objetClassifieur(f));
   });
 });

@@ -19,7 +19,7 @@ import { normaliserEspaces } from '../core/anonymize.ts';
 import { comparer, juger, MODELE_JUGE } from '../core/juge-concordance.ts';
 import type { ClassifyOptions } from '../core/classify.ts';
 import type { EntreeJuge, ResultatJuge, SortieJuge, Verdict } from '../core/juge-concordance.ts';
-import { analyserFil, lireMailFuturlog, retirerCitationFinale, texteUnite } from '../jobs/entree.ts';
+import { analyserFil, lireMailFuturlog, objetClassifieur, retirerCitationFinale, texteClassifieur } from '../jobs/entree.ts';
 import { deNotreCote, rangsDuFil } from '../jobs/ombre-rangs.ts';
 import { costUsd, createClient, emptyUsage } from '../eval/classify-run.ts';
 import { FAMILY_INTENT, labelReply, loadTemplates } from '../eval/team-label.ts';
@@ -130,7 +130,7 @@ export async function evaluer(d: DepsJuge, o: { max: number; ecrire?: boolean })
     if (analyse.fil.dernierMessage !== ligne.messageGmail) { bilan.exclues.demande_decalee++; continue; }
     const texteReponse = retirerCitationFinale(normaliserEspaces(reponse.texte));
     if (texteReponse === '') { bilan.exclues.reponse_vide++; continue; }
-    const demandeCliente = `${analyse.fil.objet}\n\n${texteUnite(analyse.fil)}`.trim();
+    const demandeCliente = `${objetClassifieur(analyse.fil)}\n\n${texteClassifieur(analyse.fil)}`.trim();
     bilan.appels++;
     // --max plafonne les requêtes, réessais compris : la ligne ne dispose que du budget restant.
     const r = await d.juger({ reponseEquipe: texteReponse, demandeCliente }, { maxAttempts: o.max - bilan.requetes });

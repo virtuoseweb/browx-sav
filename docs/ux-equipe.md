@@ -249,7 +249,7 @@ Léa M.          Suivi de colis        aujourd'hui, 8 h   Traitées par le servi
     ou point relais, facturation si elle diffère, contact, état des expéditions, « livrée le » (`deliveredAt` de Shopify, quand Shopify le donne)
     et lien « Suivre le colis », cliquable seulement s'il vient de Shopify et passe la liste fermée de domaines de `core/route/lien-suivi.ts`
     (`components/livraison-vue.tsx`). Les colis Futurlog restent en faits « Remise à … le … ».
-- **En bref** : une phrase tirée par le code du sujet et des faits (« Elle demande où est son colis. ») [existe en libellés]. La synthèse
+- **En bref** : une phrase tirée par le code du sujet et des faits (« Elle demande où est son colis. ») [existe en libellés]. Pièce jointe non demandée (R2.2) : la raison est « Pièce jointe non demandée » (libellé `FIXES`, `lib/vocabulaire-categories.ts`) et, sous elle, la ligne « Le texte parle de : <sujet en mots d'équipe>. » (`texteParleDe`, `data-texte-parle-de`) seulement quand A et B s'accordent sur un sujet nommé et que le texte a donné une lecture fiable (rien pour « Autre », des lectures différentes, un texte trop court, une preuve absente) ; le sujet du dossier, sa catégorie, la sous-catégorie (« Pièce jointe non demandée »), la colonne « Demande » des listes, le filtre par sujet et l'enquête ne reprennent pas cette lecture (la pièce n'est jamais lue, seul le texte l'est, pour la mesure). La synthèse
   rédigée par l'IA arrive avec l'enquête des lots IA 3 et 4 [accord].
 - **Répondre** : champ de texte prérempli de la signature d'équipe (« Belle journée à vous, » puis « L’équipe Brow.X Professionnel »),
   modifiable (lot L15, code partagé avec les campagnes) ; sous le champ, « Votre signature est déjà écrite en bas du message. » ; un

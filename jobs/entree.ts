@@ -178,6 +178,8 @@ export interface FilAnalyse {
   masqueSansPlace: boolean;
   lecture: LectureTexte;
   piecesJointes: number;
+  // Noms de fichier des pièces de l'unité, en mémoire seulement : retirés du texte et de l'objet transmis aux modèles (texteClassifieur).
+  nomsPieces?: string[];
   piecesDecrites?: DescriptionPiece[]; // pièces de l'unité, sans leur nom (lecture des pièces par l'IA) ; absent : aucune décrite
   exclusion: Exclusion | null;
   formulaireIllisible: boolean;
@@ -483,6 +485,7 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
         nonLatineRetiree: textes.reduce((n, x) => n + x.nonLatineRetiree, 0),
       },
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
+      nomsPieces: [...new Set(ms.flatMap((m) => m.nomsPieces ?? []))], // tout le fil : une citation reprend le nom d'une pièce d'un message précédent
       // Pièces de l'unité décrites pour leur lecture par l'IA (core/lecture-pieces.ts), en mémoire seulement : jamais le nom du fichier.
       // Les images intégrées au corps (en ligne) ne sont pas des pièces (R12 d, imagesEnLigneKo non alimenté).
       piecesDecrites: unite.flatMap((m) => (m.pieces ?? []).filter((p) => !p.enLigne).map((p) => ({
@@ -574,6 +577,38 @@ export function couperAvantReponse(fil: FilGmail, boite: string): FilGmail {
 
 // Texte envoyé à A et B : l'unité classée, messages séparés par une ligne vide (une preuve reste une sous-chaîne d'un message).
 export const texteUnite = (f: FilAnalyse): string => f.messages.map((m) => m.texte).join('\n\n');
+
+// Nom nu (hors forme « [image: nom] » ou « <nom> ») retiré seulement s'il a une extension (un nom sans extension est souvent un mot courant :
+// « photo », « commande ») et au moins trois caractères, aux limites de mot.
+const NOM_NU_MIN = 3;
+const forme = (t: string): string => t.normalize('NFC');
+const echapper = (n: string): string => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Texte transmis aux modèles (A, B, enquête, sous-catégories) : le nom de chaque pièce du fil est remplacé par `remplacement`. Un client de messagerie
+// l'écrit « [image: nom.jpg] » ou « <nom> » dans le text/plain : ces formes partent quel que soit le nom (même court, même sans extension) ; un nom
+// nu part s'il porte une extension. Ni le nom ni le contenu d'une pièce n'atteint un modèle (registre de traitement : une pièce non demandée n'est
+// pas lue). Le routeur, lui, garde le texte entier. Insensible à la casse, aux blancs insécables et à la forme Unicode (NFC/NFD), du plus long au plus court.
+export function retirerNomsDePieces(texte: string, noms: readonly string[] | undefined, remplacement = '\n'): string {
+  let t = forme(texte);
+  const vus = [...new Set((noms ?? []).flatMap((n) => [n, n.replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '').replace(/\p{Zs}/gu, ' ')]).map(forme).filter((n) => n !== ''))]
+    .sort((a, b) => b.length - a.length);
+  for (const n of vus) {
+    const e = echapper(n);
+    t = t.replace(new RegExp(`\\[(?:[^\\]\\[\\n]{0,24}:\\s*)?${e}\\s*\\]|<${e}>`, 'giu'), remplacement);
+    if (n.length >= NOM_NU_MIN && /\.[\p{L}\p{N}]{1,8}$/u.test(n)) t = t.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${e}(?![\\p{L}\\p{N}_])`, 'giu'), remplacement);
+  }
+  return t;
+}
+
+// Texte et objet transmis à TOUT modèle (A, B, enquête, sous-catégories). Fil avec pièce jointe : le nom des pièces du fil entier (un message précédent
+// cité, un objet « Re: Photo nom.jpg ») est retiré (retirerNomsDePieces). Fil sans pièce jointe : texte et objet tels que le routeur les lit, octet pour
+// octet (une image en ligne n'est pas une pièce, R12 d ; la mesure de l'ombre compare des entrées identiques). Jamais le contenu d'une pièce : une image
+// en ligne `data:` et un fichier joint n'entrent pas dans le texte décodé (connectors/gmail.ts).
+export const texteClassifieur = (f: FilAnalyse): string => (f.piecesJointes > 0 ? retirerNomsDePieces(texteUnite(f), f.nomsPieces) : texteUnite(f));
+export function objetClassifieur(f: FilAnalyse): string {
+  if (f.piecesJointes === 0) return f.objet;
+  const r = retirerNomsDePieces(f.objet, f.nomsPieces, ' ');
+  return r === forme(f.objet) ? f.objet : r.replace(/ {2,}/g, ' ').trim();
+}
 
 // N° à lire : extracteur strict du routeur sur l'objet et l'unité, plus les n° cités par A et B ('#15400').
 export function numerosCites(f: FilAnalyse, A: SortieClassifieur | null, B: SortieClassifieur | null): string[] {

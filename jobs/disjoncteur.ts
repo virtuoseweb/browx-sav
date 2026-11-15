@@ -22,6 +22,7 @@
 import { FLUX, changerDisjoncteur, erreurCourte, exigerTables, fluxDeDecision, lireEtatsDisjoncteur, ouvrir, requeteDecisionsDepuis,
   requeteDerniereFermeture, requeteEcrireAlerte, requetePassagesDepuis } from '../store/db.ts';
 import type { Db, EtatDisjoncteur, NouvelleAlerte } from '../store/db.ts';
+import { MOTIF_PIECE_NON_DEMANDEE } from '../store/categories.ts';
 import { accesDiffusion, diffuserAlertes, diffusionReelle } from './actions.ts';
 import { ecrireResume } from './resume.ts';
 
@@ -64,14 +65,15 @@ export interface Declenchement {
 export const depasse = (n: number, total: number, pct: number): boolean => total > 0 && n * 100 > total * pct;
 
 // Décisions où A et B ont tous deux répondu : désaccord = intentions différentes.
+// Pièce jointe non demandée : A et B lisent le texte pour la mesure seulement ; leur désaccord ne compte pas pour le service (store/categories.ts).
 export function desaccordAB(lignes: LigneDecision[]): { n: number; total: number } {
-  const classees = lignes.filter((l) => l.intentionA !== null && l.intentionB !== null);
+  const classees = lignes.filter((l) => l.intentionA !== null && l.intentionB !== null && l.motif !== MOTIF_PIECE_NON_DEMANDEE);
   return { n: classees.filter((l) => l.intentionA !== l.intentionB).length, total: classees.length };
 }
 
 // Décisions qui ont appelé les classifieurs (tokens écrits) : preuve invalide = motif preuve_invalide.
 export function preuvesInvalides(lignes: LigneDecision[]): { n: number; total: number } {
-  const appelees = lignes.filter((l) => l.tokensEntree !== null);
+  const appelees = lignes.filter((l) => l.tokensEntree !== null && l.motif !== MOTIF_PIECE_NON_DEMANDEE);
   return { n: appelees.filter((l) => l.motif === MOTIF_PREUVE_INVALIDE).length, total: appelees.length };
 }
 

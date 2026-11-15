@@ -415,8 +415,24 @@ describe('ombre : lecture des pièces', () => {
     assert.equal(r.issue, 'fait');
     assert.equal(m.appels.length + m.lignes.length, 0);
     assert.deepEqual(m.f.simulations.map((x) => [x.route, x.motif]), [['exception', 'piece_jointe_inattendue']]);
+    // Mesure (R2.2) : A et B lisent le TEXTE de la pièce non demandée, une fois chacun, comme le passage ; la simulation devient comparable
+    // (lectures écrites, sansClassifieur faux, urgente inchangée) et la route d'ombre garde le motif.
+    assert.equal(m.f.src.appels.classifier, 2, 'A et B appelés une fois chacun');
+    assert.deepEqual(m.f.simulations.map((x) => [x.intentionA, x.intentionB, x.sansClassifieur]), [['erreur_preparation', 'erreur_preparation', false]]);
+    assert.deepEqual(m.f.lignes.map((x) => [x.motif, x.intentionA, x.sansClassifieur]), [['piece_jointe_inattendue', 'erreur_preparation', false]]);
+    assert.equal(r.comptes.sousraison_piece_jointe_inattendue_jointe, 1);
+    assert.ok(Object.keys(r.comptes).some((k) => k.startsWith('sousraison_piece_jointe_inattendue_texte_')), 'sous-raison du texte comptée');
     const tout = JSON.stringify([m.appels, m.f.simulations, m.f.lignes, m.f.journal, r.comptes, m.f.clotures]);
     assert.ok(!tout.includes('Canari'));
+  });
+
+  it('ombre, « Merci » + photo : A et B appelés (jamais décidé sans eux), simulation comparable, mais aucune lecture écrite (le texte n\'a rien donné), motif piece_jointe_inattendue', async () => {
+    const f = faux([cible('p')], { p: { id: 'p', messages: avecPiece('p').messages.map((m, i) => (i === 0 ? { ...m, texte: 'Merci' } : m)) } }, { classifier: () => ok(erreur) });
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.equal(f.src.appels.classifier, 2, 'A et B appelés une fois chacun');
+    assert.deepEqual(f.simulations.map((x) => [x.route, x.motif, x.intentionA, x.intentionB, x.sansClassifieur]), [['exception', 'piece_jointe_inattendue', null, null, false]]);
+    assert.ok(Object.keys(r.comptes).some((k) => k.startsWith('sousraison_piece_jointe_inattendue_texte_')), 'sous-raison du texte comptée');
   });
 
   it('sonde de revue : 20 fils de 5 pièces, rattrapage à 100 simulations, un seul passage d\'ombre : aucun appel (0 ≤ 10)', async () => {
@@ -461,6 +477,7 @@ describe('ombre : lecture des pièces', () => {
       const m = monter(active);
       await executerOmbre(m.f.deps, CHAINE);
       assert.equal(m.appels.length + m.lignes.length, 0);
+      assert.equal(m.f.src.appels.classifier, 2, 'la lecture du texte (A et B) ne dépend pas de l\'interrupteur des pièces');
       assert.deepEqual(m.f.simulations.map((x) => x.motif), ['piece_jointe_inattendue']);
     }
   });
@@ -529,6 +546,26 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     // Relance : déjà calculée, plus une cible ; la ligne n'est jamais réécrite.
     const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
     assert.equal(r2.issue, 'aucune_cible');
+  });
+
+  // Pièce jointe non demandée (R2.2, mesure) : le vrai stockage reçoit A et B lus sur le texte (comparable), mais la catégorie affichée (sous_categories,
+  // copie de l'intention de la route d'ombre) n'est pas écrite pour ce motif.
+  it('pièce non demandée : lignes routes_ombre et simulations avec les lectures du texte, aucune ligne sous_categories, A et B appelés', async () => {
+    const fil: FilGmail = { id: 'p', messages: [{
+      ...client('p-c1'), texte: 'Bonjour, j\'ai reçu un mauvais produit dans ma commande 15400 (75001 Paris), voici la photo du produit reçu.', piecesJointes: true,
+      pieces: [{ cle: '1', nom: 'CNI_Canari.jpg', type: 'image/jpeg', taille: 90000, attachmentId: 'ANG1', enLigne: false, emailJoint: false }], nomsPieces: ['CNI_Canari.jpg'],
+    }, equipe('p-e1')] };
+    await decisionReelle('p', 'p-c1');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const src = sourcesFaux({ p: fil }, () => ok({ ...nonRecu, intention: 'erreur_preparation', numero: '15400', passages: ['reçu un mauvais produit'] }));
+    const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.equal(src.appels.classifier, 2, 'A et B appelés une fois chacun');
+    const [l] = await base.db.select().from(routesOmbre);
+    assert.deepEqual([l!.route, l!.motif, l!.intentionA, l!.intentionB, l!.sansClassifieur], ['exception', 'piece_jointe_inattendue', 'erreur_preparation', 'erreur_preparation', false]);
+    assert.deepEqual((await base.sql`select motif, intention_a, sans_classifieur from simulations`).map((x) => [x.motif, x.intention_a, x.sans_classifieur]), [['piece_jointe_inattendue', 'erreur_preparation', false]]);
+    assert.equal((await base.sql`select count(*)::int as n from sous_categories`)[0]!.n, 0, 'la lecture du texte ne devient pas la catégorie affichée');
+    assert.ok(Object.keys(r.comptes).some((k) => k.startsWith('sousraison_piece_jointe_inattendue_texte_')));
   });
 
   // Revue logique, constat 1 : un fil coupé par le budget de simulations redevient cible (vraie requête requeteCiblesOmbre, vrai stockage), et la

@@ -58,6 +58,10 @@ export interface LigneCategorisable {
   etatFil: string | null; // état courant du fil (table `fils`)
 }
 
+// Pièce jointe non demandée (R2.2) : A et B lisent le texte pour la MESURE seulement (docs/routage.md) ; la catégorie et le sujet d'un dossier
+// ne changent pas, ces lectures n'y entrent pas. Même règle en SQL : store/tableau.ts (categorieEnBase), lib/demandes-base.ts (lectureSql).
+export const MOTIF_PIECE_NON_DEMANDEE = 'piece_jointe_inattendue';
+
 export const familleDe = (intention: string | null): FamilleIntention | null =>
   intention !== null && Object.hasOwn(FAMILLE_INTENTION, intention) ? FAMILLE_INTENTION[intention as Intention] : null;
 
@@ -76,7 +80,7 @@ export function categorieDe(l: LigneCategorisable): Categorie {
   }
   if (l.etatFil === 'HUMAIN' || MOTIFS_EQUIPE.includes(l.motif)) return 'pris_equipe';
   if (l.urgente) return 'urgente';
-  const famille = familleRetenue(l.intentionA, l.intentionB);
+  const famille = l.motif === MOTIF_PIECE_NON_DEMANDEE ? null : familleRetenue(l.intentionA, l.intentionB);
   if (famille === 'prospect' || famille === 'sans_demande') return famille;
   if (l.routeAujourdhui === 'exception') return 'exception';
   const flux = fluxDeDecision({ route: l.route, codeMessage: l.codeMessage });
@@ -113,6 +117,7 @@ export const intentionDuFormulaire = (libelle: string | null): Intention | null 
 
 export interface DecisionLue {
   id: number; le: Date; a: string | null; b: string | null; retenu: string | null; extraits: readonly string[]; langue: string | null; formulaire: string | null;
+  motif?: string | null; // motif de la décision : piece_jointe_inattendue ne porte aucune lecture (MOTIF_PIECE_NON_DEMANDEE)
 }
 export interface LectureRetenue {
   intention: string | null; // (a) à (c) ci-dessus ; null : aucune décision n'a lu la demande
@@ -121,7 +126,7 @@ export interface LectureRetenue {
   formulaire: string | null;
   source: number | null; // décision d'où lire les n° et la cliente : la dernière décision classée qui porte un n°, sinon la dernière classée ; null si aucune
 }
-const lectureDe = (d: DecisionLue): string | null => d.a ?? d.b;
+const lectureDe = (d: DecisionLue): string | null => (d.motif === MOTIF_PIECE_NON_DEMANDEE ? null : d.a ?? d.b);
 const plusRecente = (x: DecisionLue, y: DecisionLue): number => y.le.getTime() - x.le.getTime() || y.id - x.id;
 
 export function lectureRetenue(decisions: readonly DecisionLue[]): LectureRetenue {

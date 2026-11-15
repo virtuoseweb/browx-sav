@@ -55,6 +55,9 @@ const CAS: Record<string, Cas> = {
   fluxDabord: { flux: 'flux_2', decisions: [{ ...HUMAIN, heures: 5, formulaire: 'Livraison / Suivi de colis' }], sujet: 'retractation', libelle: 'Rétractation' },
   // Une exception de l'exécuteur des envois (message `manuel:`) n'est pas une lecture : rien n'en sort.
   executeur: { decisions: [{ motif: 'envoi_manuel_echec', heures: 2, a: 'facture', message: 'manuel:7' }, { ...HUMAIN, heures: 5 }], sujet: null, libelle: 'Répondu dans Gmail avant ma lecture' },
+  // Pièce jointe non demandée (R2.2, mesure) : A et B ont lu le TEXTE, mais cette lecture n'entre ni dans le sujet ni dans la catégorie du dossier.
+  pieceTexteLu: { decisions: [{ motif: 'piece_jointe_inattendue', heures: 5, a: 'suivi_colis', b: 'suivi_colis' }], sujet: null, libelle: 'Pièce jointe non demandée' },
+  pieceNePasseDevant: { decisions: [{ motif: 'x', heures: 30, a: 'facture' }, { motif: 'piece_jointe_inattendue', heures: 5, a: 'suivi_colis', b: 'suivi_colis' }], sujet: 'facture', libelle: 'Facture' },
   // La ligne de sous_categories d'une décision antérieure n'est pas masquée par le motif d'une décision plus récente.
   ligneAnterieure: { decisions: [{ motif: 'hors_perimetre', heures: 30, ia: 'candidature' }, { ...HUMAIN, heures: 5 }], sujet: null, libelle: 'Candidature' },
 };

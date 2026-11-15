@@ -2442,3 +2442,232 @@ describe('lecture des pièces sur base jetable : canari et appels_ia', { skip: U
     }
   });
 });
+
+// Pièce jointe non demandée (R2.2, 2026-11-15) : le TEXTE du message est lu par A et B comme tout autre message, jamais la pièce ; la décision
+// reste piece_jointe_inattendue et sa sous-raison dit ce que le texte aurait donné (mesure seulement, aucune ouverture).
+describe('pièce non demandée : A et B lisent le texte, jamais la pièce', () => {
+  const NOM = 'CNI_Canari.jpg';
+  const entrants = (u: typeof usage): number => u.inputTokens + u.cacheCreationTokens + u.cacheReadTokens;
+  const TEXTE_PIECE = 'Bonjour, j\'ai reçu un mauvais produit dans ma commande 15400, voici la photo du produit reçu.';
+  const erreur: SortieClassifieur = { ...suivi, intention: 'erreur_preparation', passages: ['reçu un mauvais produit'] };
+  const avecPiece = (id: string, p: Partial<Parameters<typeof msg>[0]> = {}): FilGmail => ({ id, messages: [{
+    ...msg({ id: `m_${id}`, texte: TEXTE_PIECE, ...p }),
+    piecesJointes: true,
+    pieces: [{ cle: '1', nom: NOM, type: 'image/jpeg', taille: 90000, attachmentId: 'ANGjdJ_canari', enLigne: false, emailJoint: false }],
+    nomsPieces: [NOM],
+  }] });
+  // Doublures qui gardent ce que A et B reçoivent.
+  const monter = (fils: Record<string, FilGmail>, classe: () => ResultatClassifieur = () => ok(erreur), options: OptionsFaux = {}) => {
+    const f = faux(fils, options);
+    const recus: { qui: 'A' | 'B'; objet: string; texte: string }[] = [];
+    f.sources.classifierA = async (e) => { recus.push({ qui: 'A', objet: e.objet, texte: e.texte }); return classe(); };
+    f.sources.classifierB = async (e) => { recus.push({ qui: 'B', objet: e.objet, texte: e.texte }); return classe(); };
+    return { f, recus };
+  };
+
+  it('A et B appelés une fois chacun, décision piece_jointe_inattendue, lectures et jetons écrits, sous-raison du texte', async () => {
+    const m = monter({ pj: avecPiece('pj') }, () => ok({ ...erreur, numero: '15999' }));
+    const bilan = await executerPassage(m.f.sources, m.f.stockage, parametres(m.f));
+    assert.deepEqual(m.recus.map((r) => r.qui).sort(), ['A', 'B']);
+    assert.equal(bilan.comptes.appels_classifieur, 2);
+    assert.equal(m.f.enregistres.length, 1);
+    const d = m.f.enregistres[0]!.d;
+    assert.deepEqual([d.sortie.route, d.sortie.motif, d.sortie.regle], ['exception', 'piece_jointe_inattendue', 'R2.2, §4 ligne X']);
+    assert.deepEqual([d.A?.intention, d.B?.intention], ['erreur_preparation', 'erreur_preparation']);
+    assert.deepEqual(d.tokens, { entree: 2 * entrants(usage), sortie: 2 * usage.outputTokens }, 'jetons comptés comme les autres appels');
+    assert.equal(bilan.comptes.tokens_entree, 2 * entrants(usage));
+    const texte = Object.keys(bilan.comptes).filter((k) => k.startsWith('sousraison_piece_jointe_inattendue_texte_'));
+    assert.equal(texte.length, 1, JSON.stringify(texte));
+    assert.equal(bilan.comptes[texte[0]!], 1);
+    assert.equal(bilan.comptes.sousraison_piece_jointe_inattendue_jointe, 1);
+    assert.equal(d.sortie.actions.length, 0);
+    assert.equal(d.sortie.codeMessage, null);
+    assert.deepEqual(d.numerosExtraits, ['#15400'], 'R4 relit numeros_extraits : le n° de A et B (15999) n\'est pas écrit pour ce motif, seul celui du texte l\'est comme avant');
+  });
+
+  it('« voir photo » et « Merci » : A et B appelés quand même (jamais décidé sans eux), motif inchangé, jamais CLOS, jetons comptés, lectures non écrites', async () => {
+    for (const texte of ['voir photo', 'Merci']) {
+      const m = monter({ pj: avecPiece('pj', { texte, objet: '' }) });
+      const bilan = await executerPassage(m.f.sources, m.f.stockage, parametres(m.f));
+      assert.deepEqual(m.recus.map((r) => r.qui).sort(), ['A', 'B'], texte);
+      assert.equal(bilan.comptes.appels_classifieur, 2, texte);
+      const d = m.f.enregistres[0]!.d;
+      assert.deepEqual([d.sortie.route, d.sortie.motif], ['exception', 'piece_jointe_inattendue'], texte);
+      assert.notEqual(d.sortie.diagnostic.texteInattendu?.route, 'clos', texte);
+      assert.deepEqual(d.tokens, { entree: 2 * entrants(usage), sortie: 2 * usage.outputTokens }, texte);
+      assert.deepEqual([d.A, d.B], [null, null], `${texte} : le texte n'a rien donné, aucune lecture écrite`);
+      assert.equal(d.sortie.diagnostic.texteInattendu?.lu, false, texte);
+    }
+  });
+
+  it('A et B arrêtés à une porte de classification (preuve absente du message) : décision inchangée, lectures non écrites ; porte franchie : lectures écrites', async () => {
+    const m = monter({ pj: avecPiece('pj') }, () => ok({ ...erreur, passages: ['phrase absente du message'] }));
+    const bilan = await executerPassage(m.f.sources, m.f.stockage, parametres(m.f));
+    const d = m.f.enregistres[0]!.d;
+    assert.equal(d.sortie.motif, 'piece_jointe_inattendue');
+    assert.equal(bilan.comptes.sousraison_piece_jointe_inattendue_texte_preuve_invalide, 1);
+    assert.deepEqual([d.A, d.B], [null, null]);
+    assert.ok(d.tokens !== null);
+    const bon = monter({ pj: avecPiece('pj') });
+    await executerPassage(bon.f.sources, bon.f.stockage, parametres(bon.f));
+    assert.deepEqual([bon.f.enregistres[0]!.d.A?.intention, bon.f.enregistres[0]!.d.B?.intention], ['erreur_preparation', 'erreur_preparation']);
+  });
+
+  it('panne passagère d\'un classifieur : relu au passage suivant (aucune décision) ; échec définitif : piece_jointe_inattendue, jamais classification_absente', async () => {
+    const panne = monter({ pj: avecPiece('pj') }, () => ({ ok: false, modele: 'faux', usage, erreur: { motif: 'api', detail: 'x', transitoire: true, fatale: false } }));
+    const b1 = await executerPassage(panne.f.sources, panne.f.stockage, parametres(panne.f));
+    assert.equal(panne.f.enregistres.length, 0);
+    assert.equal(b1.comptes.classification_reportee, 1);
+    const def = monter({ pj: avecPiece('pj') }, () => ({ ok: false, modele: 'faux', usage, erreur: { motif: 'hors_schema', detail: 'x', transitoire: false, fatale: false } }));
+    const b2 = await executerPassage(def.f.sources, def.f.stockage, parametres(def.f));
+    assert.equal(def.f.enregistres.length, 1);
+    assert.equal(def.f.enregistres[0]!.d.sortie.motif, 'piece_jointe_inattendue');
+    assert.equal(def.f.enregistres[0]!.d.A, null);
+    assert.equal(b2.comptes.echec_classifieur_A_hors_schema, 1);
+    assert.equal(b2.comptes.sousraison_piece_jointe_inattendue_texte_classification_absente, 1);
+  });
+
+  it('le fil ne devient pas un candidat de doublon : un autre fil de la même cliente et du même n° n\'est pas rattaché à lui', async () => {
+    const m = monter({
+      pj: avecPiece('pj'),
+      autre: { id: 'autre', messages: [msg({ id: 'm_autre', texte: 'Bonjour, j\'ai reçu un mauvais produit dans ma commande 15400, il manque un flacon.', date: '2026-11-10T07:05:00Z' })] },
+    });
+    await executerPassage(m.f.sources, m.f.stockage, parametres(m.f));
+    const motifs = Object.fromEntries(m.f.enregistres.map((e) => [e.d.filId, e.d.sortie.motif]));
+    assert.equal(motifs.pj, 'piece_jointe_inattendue');
+    assert.ok(motifs.autre !== undefined && !/^doublon/.test(motifs.autre), `autre : ${motifs.autre}`);
+  });
+
+  it('urgence et sortie du premier routage gardées : une commande à l\'état 1 lue sur le n° de A ne rend pas la décision urgente', async () => {
+    const texte = 'Bonjour, merci d\'annuler ma commande, voir la photo jointe.';
+    const m = monter({ pj: avecPiece('pj', { texte }) }, () => ok({ ...suivi, intention: 'annulation', numero: '15999', passages: ['merci d\'annuler ma commande'] }));
+    const lue = m.f.sources.lireExpeditions;
+    m.f.sources.lireExpeditions = async (...a) => [...await lue(...a), { ...expedition, numero: '#15999', etat: 'Commande reçue', codeEtat: 1, colis: [] }];
+    m.f.sources.commandeParNom = async (nom) => (nom === '#15999' ? { ...commande, numero: '#15999' } : nom === '#15400' ? commande : null);
+    await executerPassage(m.f.sources, m.f.stockage, parametres(m.f));
+    const e = m.f.enregistres[0]!.d;
+    assert.equal(e.sortie.motif, 'piece_jointe_inattendue');
+    assert.equal(e.sortie.urgente, false, 'urgence d\'avant A et B (la version précédente, qui ne lisait ni A ni B)');
+    assert.ok(e.sortie.diagnostic.texteInattendu !== undefined);
+    assert.ok(e.sortie.diagnostic.texteInattendu !== undefined);
+  });
+
+  it('aucune sous-catégorie pour ce motif, même quand A et B lisent « autre SAV » ; si le nom de la pièce est cité, la candidate éventuelle n\'en porte pas', async () => {
+    const m = monter({ pj: avecPiece('pj', { texte: `Bonjour, je vous écris à propos de mon colis. Voir ${NOM} en pièce jointe.` }) }, () => ok({ ...suivi, intention: 'autre_sav', numero: null, passages: ['je vous écris à propos de mon colis'] }));
+    const recus: { objet: string; texte: string }[][] = [];
+    const bilan = await executerPassage(m.f.sources, m.f.stockage, parametres(m.f, { sousCategories: async (c) => { recus.push(c); return {}; } }));
+    await bilan.sousCategories?.();
+    assert.equal(m.f.enregistres[0]!.d.sortie.motif, 'piece_jointe_inattendue');
+    assert.deepEqual(recus.flat().map((c) => c.objet), [], 'aucun candidat');
+    assert.ok(!FUITES.test(JSON.stringify(recus)));
+  });
+
+  // Point 3 (bloquant) : ni image en ligne `data:`, ni nom ou contenu de pièce n'atteint A ni B (ni l'objet). Chemin réel : décodage Gmail brut.
+  const b64 = (t: string | Buffer) => Buffer.from(t).toString('base64url');
+  const grosseImage = `data:image/png;base64,${Buffer.alloc(40 * 1024, 7).toString('base64')}`;
+  const brut = (plain: string | null, objet: string) => ({
+    id: 'fcan', historyId: '7', messages: [{
+      id: 'mcan1', labelIds: ['INBOX'], internalDate: String(Date.parse('2026-11-10T07:00:00Z')),
+      payload: {
+        mimeType: 'multipart/mixed',
+        headers: [{ name: 'From', value: `Cliente Test <${CLIENTE}>` }, { name: 'To', value: BOITE }, { name: 'Subject', value: objet }, { name: 'Message-ID', value: '<mcan1@exemple.test>' }],
+        parts: [
+          { partId: '0', mimeType: 'multipart/alternative', parts: [
+            ...(plain === null ? [] : [{ partId: '0.0', mimeType: 'text/plain', headers: [], body: { data: b64(plain) } }]),
+            { partId: '0.1', mimeType: 'text/html', headers: [], body: { data: b64(`<div>Bonjour, mauvais produit commande 15400.</div><img src="${grosseImage}" alt="${NOM}">`) } },
+          ] },
+          { partId: '1', mimeType: 'image/jpeg', filename: NOM, headers: [{ name: 'Content-Disposition', value: `attachment; filename="${NOM}"` }], body: { attachmentId: 'ANGjdJcanari', size: 90000 } },
+          { partId: '2', mimeType: 'text/plain', filename: 'FICHIER_SENTINELLE.txt', headers: [{ name: 'Content-Disposition', value: 'attachment' }], body: { data: b64('CONTENU_SENTINELLE') } },
+        ],
+      },
+    }],
+  });
+  const FUITES = /Canari|CNI_|data:|base64|iVBOR|BwcHBwcH|SENTINELLE|ANGjdJ/;
+
+  it('canari : ni image en ligne data:, ni nom, ni contenu de pièce ne parvient à A, à B ni à leur objet (text/plain ET HTML seul)', async () => {
+    for (const plain of [`Bonjour, mauvais produit commande 15400.\n[image: ${NOM}]\nMerci`, null]) {
+      const { decoderFil } = await import('../connectors/gmail.ts');
+      const fil = decoderFil(brut(plain, `Photo ${NOM} de ma commande`) as never);
+      const m = monter({ fcan: fil });
+      await executerPassage(m.f.sources, m.f.stockage, parametres(m.f));
+      assert.equal(m.recus.length, 2, 'témoin : A et B ont bien lu le texte');
+      for (const r of m.recus) {
+        assert.ok(!FUITES.test(r.texte), `texte ${r.qui} : ${JSON.stringify(r.texte).slice(0, 120)}`);
+        assert.ok(!FUITES.test(r.objet), `objet ${r.qui} : ${r.objet}`);
+        assert.match(r.texte, /mauvais produit/);
+      }
+      assert.equal(m.f.enregistres[0]!.d.sortie.motif, 'piece_jointe_inattendue');
+    }
+  });
+
+  it('le routeur garde le texte entier : « Merci » suivi du nom d\'une pièce (« Merci CNI_Canari.jpg ») n\'est pas une formule de clôture, et le motif reste piece_jointe_inattendue', async () => {
+    const { decoderFil } = await import('../connectors/gmail.ts');
+    const fil = decoderFil(brut(`Merci ${NOM}`, '') as never);
+    const m = monter({ fcan: fil });
+    await executerPassage(m.f.sources, m.f.stockage, parametres(m.f));
+    const d = m.f.enregistres[0]!.d.sortie;
+    assert.equal(d.motif, 'piece_jointe_inattendue');
+    // Nettoyé pour le routeur, le texte serait « Merci » seul : clôture (premier_message_non_clos). Entier, il n'en est pas une.
+    assert.notEqual(d.diagnostic.texteInattendu?.motif, 'premier_message_non_clos');
+    assert.notEqual(d.diagnostic.texteInattendu?.motif, 'cloture_formule');
+    assert.ok(!FUITES.test(JSON.stringify(m.recus)));
+  });
+  // Fil de plusieurs messages : pièce d'un message précédent (nom cité en haut de la réponse et dans l'objet « Re: »), pièce non demandée au dernier.
+  const unMessage = (id: string, de: string, date: string, objet: string, plain: string, pieces: { nom: string; id: string }[]) => ({
+    id, labelIds: de === BOITE ? ['SENT'] : ['INBOX'], internalDate: String(Date.parse(date)),
+    payload: {
+      mimeType: 'multipart/mixed',
+      headers: [{ name: 'From', value: de === BOITE ? BOITE : `Cliente Test <${CLIENTE}>` }, { name: 'To', value: de === BOITE ? CLIENTE : BOITE }, { name: 'Subject', value: objet }, { name: 'Message-ID', value: `<${id}@exemple.test>` }],
+      parts: [
+        { partId: '0', mimeType: 'text/plain', headers: [], body: { data: b64(plain) } },
+        ...pieces.map((p, i) => ({ partId: String(i + 1), mimeType: 'image/jpeg', filename: p.nom, headers: [{ name: 'Content-Disposition', value: `attachment; filename="${p.nom}"` }], body: { attachmentId: p.id, size: 90000 } })),
+      ],
+    },
+  });
+
+  it('fil de plusieurs messages : le nom d\'une pièce d\'un message précédent, cité dans le texte ou l\'objet « Re: », n\'atteint ni A ni B', async () => {
+    const { decoderFil } = await import('../connectors/gmail.ts');
+    const CNI = 'CNI_Dupont_Recto.jpg';
+    const fil = decoderFil({ id: 'fmulti', historyId: '7', messages: [
+      unMessage('mm1', CLIENTE, '2026-11-09T08:00:00Z', 'Photo', `Bonjour, voici ma pièce.\n[image: ${CNI}]`, [{ nom: CNI, id: 'ANGmm1' }]),
+      unMessage('mm2', BOITE, '2026-11-09T09:00:00Z', 'Re: Photo', 'Bonjour, merci, nous regardons.', []),
+      unMessage('mm3', CLIENTE, '2026-11-10T09:00:00Z', `Re: Photo ${CNI}`,
+        `Toujours rien reçu de ma commande 15400 depuis plusieurs jours.\n\nLe 9 nov. 2026, Cliente a écrit :\n> Bonjour, voici ma pièce.\n> [image: ${CNI}]`, [{ nom: 'colis.png', id: 'ANGmm3' }]),
+    ] } as never);
+    // mm2 est un envoi du service (Message-ID connu) : le fil n'est pas HUMAIN, l'unité classée est le seul dernier message (mm3), sans mm1 ni ses pièces.
+    const m = monter({ fmulti: fil }, () => ok(erreur), { envois: [{ filId: 'fmulti', codeMessage: 'T1', statut: 'envoye', le: '2026-11-09T09:00:00Z', messageId: '<mm2@exemple.test>' }] });
+    await executerPassage(m.f.sources, m.f.stockage, parametres(m.f));
+    assert.equal(m.recus.length, 2, `témoin : A et B ont lu le texte ${JSON.stringify(m.f.enregistres.map((e) => [e.d.sortie.motif, e.d.sortie.route, e.d.sortie.diagnostic.etape]))} ${JSON.stringify(fil.messages.map((x) => [x.de, x.piecesJointes]))}`);
+    for (const r of m.recus) {
+      assert.ok(!/CNI_Dupont|ANGmm/.test(r.texte), `texte ${r.qui} : ${JSON.stringify(r.texte).slice(0, 200)}`);
+      assert.ok(!/CNI_Dupont|colis\.png/.test(r.objet), `objet ${r.qui} : ${r.objet}`);
+      assert.match(r.texte, /rien reçu de ma commande/);
+    }
+    assert.equal(m.f.enregistres[0]!.d.sortie.motif, 'piece_jointe_inattendue');
+  });
+
+  it('image en ligne nommée sans pièce jointe : A et B reçoivent exactement le texte et l\'objet que lit le routeur (entrée inchangée hors du chemin pièce)', async () => {
+    const { decoderFil } = await import('../connectors/gmail.ts');
+    const brutEnLigne = {
+      id: 'fli', historyId: '7', messages: [{
+        id: 'mli1', labelIds: ['INBOX'], internalDate: String(Date.parse('2026-11-10T07:00:00Z')),
+        payload: {
+          mimeType: 'multipart/related',
+          headers: [{ name: 'From', value: `Cliente Test <${CLIENTE}>` }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Re:  Ma commande  15400  ' }, { name: 'Message-ID', value: '<mli1@exemple.test>' }],
+          parts: [
+            { partId: '0', mimeType: 'text/plain', headers: [], body: { data: b64('Bonjour, ma commande 15400 est arrivée cassée, voir [image: colis.jpg] ci-dessous, merci de me répondre rapidement.') } },
+            { partId: '1', mimeType: 'image/jpeg', filename: 'colis.jpg', headers: [{ name: 'Content-Disposition', value: 'inline; filename="colis.jpg"' }], body: { attachmentId: 'ANGli', size: 90000 } },
+          ],
+        },
+      }],
+    };
+    const m = monter({ fli: decoderFil(brutEnLigne as never) });
+    await executerPassage(m.f.sources, m.f.stockage, parametres(m.f));
+    assert.equal(m.recus.length, 2);
+    for (const r of m.recus) {
+      assert.match(r.texte, /voir \[image: colis\.jpg\] ci-dessous/, `texte ${r.qui} tel que lu par le routeur`);
+      assert.equal(r.objet, 'Re:  Ma commande  15400', `objet ${r.qui} non replié`);
+    }
+    assert.notEqual(m.f.enregistres[0]!.d.sortie.motif, 'piece_jointe_inattendue');
+  });
+});

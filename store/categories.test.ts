@@ -184,7 +184,7 @@ describe('catégorie SQL = catégorie JS, filtres et compteurs (Postgres réel j
   it('filtres intention (A ou B), exclusion (motif exclusion_<x>), client (connu, sans commande, non vérifié)', async () => {
     for (const i of ['hors_perimetre', 'sans_demande', 'retractation'] as const) {
       const ids = (await toutes({ ...SANS_FILTRE, intention: i })).map((l) => l.id).sort((x, y) => x - y);
-      assert.deepEqual(ids, attendus.filter((a) => a.intentionA === i || a.intentionB === i).map((a) => a.id), i);
+      assert.deepEqual(ids, attendus.filter((a) => a.motif !== 'piece_jointe_inattendue' && (a.intentionA === i || a.intentionB === i)).map((a) => a.id), i); // pièce non demandée : lecture du texte (mesure), jamais un sujet
     }
     for (const e of EXCLUSIONS) {
       const ids = (await toutes({ ...SANS_FILTRE, exclusion: e })).map((l) => l.id).sort((x, y) => x - y);
@@ -216,6 +216,23 @@ const dec = (jours: number, o: Partial<DecisionLue> = {}): DecisionLue => ({
   id: 100 - jours, le: new Date(Date.UTC(2026, 10, 14) - jours * J), a: null, b: null, retenu: null, extraits: [], langue: null, formulaire: null, ...o,
 });
 const FIL_HUMAIN = (jours: number, o: Partial<DecisionLue> = {}): DecisionLue => dec(jours, o); // décision `fil_humain` : ni intention, ni n°, ni langue
+
+describe('pièce jointe non demandée : A et B lisent le texte pour la mesure, la catégorie et le sujet du dossier ne bougent pas', () => {
+  it('categorieDe : prospect et sans_demande lus sur le texte ne sortent pas la décision de « exception »', () => {
+    const piece = { motif: 'piece_jointe_inattendue', route: 'exception', routeAujourdhui: 'exception', codeMessage: null };
+    assert.equal(categorieDe(ligne({ ...piece, intentionA: 'hors_perimetre', intentionB: 'hors_perimetre' })), 'exception');
+    assert.equal(categorieDe(ligne({ ...piece, intentionA: 'sans_demande', intentionB: 'sans_demande' })), 'exception');
+    assert.equal(categorieDe(ligne({ ...piece, intentionA: 'hors_perimetre', intentionB: 'hors_perimetre', urgente: true })), 'urgente');
+    assert.equal(categorieDe(ligne({ ...piece, motif: 'hors_perimetre_x', intentionA: 'hors_perimetre', intentionB: 'hors_perimetre' })), 'prospect', 'témoin : un autre motif garde sa famille');
+  });
+  it('lectureRetenue : la lecture d\'une décision de ce motif n\'est ni l\'intention, ni la dernière lecture, ni une lecture précise', () => {
+    const piece = dec(1, { a: 'suivi_colis', b: 'suivi_colis', motif: 'piece_jointe_inattendue' });
+    assert.equal(lectureRetenue([piece]).intention, null);
+    assert.equal(lectureRetenue([dec(5, { a: 'facture' }), piece]).intention, 'facture');
+    assert.equal(lectureRetenue([dec(5, { a: 'autre_sav' }), piece]).intention, 'autre_sav');
+    assert.equal(lectureRetenue([dec(1, { a: 'suivi_colis', motif: 'colisee_en_attente' })]).intention, 'suivi_colis', 'témoin : un autre motif se lit');
+  });
+});
 
 describe('lectureRetenue : une décision fil_humain n\'efface rien', () => {
   it('intention précise antérieure + fil_humain plus récent : l\'intention, le n°, la langue et la décision source restent', () => {

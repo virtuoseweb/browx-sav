@@ -19,6 +19,7 @@ import { corrigerFautes, MOTS_REELS, plier } from './route/texte.ts';
 import { estObjetNotification, INTENTIONS, MANQUES, router, SIGNAUX, sousRaisons } from './route.ts';
 import { commandeLue } from '../jobs/entree.ts';
 import { fusionnerObservation } from '../store/db.ts';
+import { GRAPHE } from './route/graphe.ts';
 import type { AutreCommande, CommandeLue, Entree, Signal, Sortie, SortieClassifieur } from './route.ts';
 
 // ---------------------------------------------------------------------------------------------------------
@@ -443,6 +444,30 @@ describe('routeur : invariants sur les 171 scénarios', () => {
     return { sc, entree, sortie: router(entree) };
   });
 
+  it('pièce jointe non demandée sur les 171 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+    const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
+    let lues = 0;
+    for (const { sc, entree, sortie } of sorties) {
+      const attente = ['JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'].includes(entree.fil.etat);
+      if (attente || entree.piecesJointes > 0 || entree.fil.etat === 'VALIDE_HUMAIN') continue;
+      const avecPiece = router({ ...entree, piecesJointes: 1 });
+      if (avecPiece.motif !== 'piece_jointe_inattendue') {
+        assert.deepEqual([avecPiece.route, avecPiece.motif], [sortie.route, sortie.motif], `${sc.id} : sortie d'avant la branche`);
+        continue;
+      }
+      lues++;
+      assert.equal(avecPiece.route, 'exception', sc.id);
+      assert.equal(avecPiece.routeAujourdhui, 'exception', sc.id);
+      assert.deepEqual(avecPiece.actions, [], sc.id);
+      assert.equal(avecPiece.codeMessage, null, sc.id);
+      const t = avecPiece.diagnostic.texteInattendu;
+      assert.ok(t !== undefined, sc.id);
+      assert.ok(apresPiece.has(t.motif), `${sc.id} : motif ${t.motif} hors de la liste fermée du graphe`);
+      assert.deepEqual(sousRaisons({ ...entree, piecesJointes: 1 }, avecPiece).filter((c) => c.startsWith('texte_')), [`texte_${t.motif}`], sc.id);
+    }
+    assert.ok(lues >= 100, `trop peu de scénarios lus avec une pièce (${lues}) : vert creux`);
+  });
+
   it('sonde de vide : le routeur n\'est pas constant et couvre toutes les routes attendues', () => {
     const attendues = new Set(scenarios.map((s) => s.route_attendue));
     const obtenues = new Set(sorties.map((x) => x.sortie.route));
@@ -522,8 +547,9 @@ describe('routeur : invariants sur les 171 scénarios', () => {
         assert.equal(autre.modele, sortie.modele, sc.id);
       }
     }
-    // 39 depuis le 2026-11-10 : r151 (anglais) n'est plus arrêté par la langue avant les classifieurs.
-    assert.ok(compte >= 39, `trop peu de scénarios décidés sans classifieur (${compte})`);
+    // 39 depuis le 2026-11-10 : r151 (anglais) n'est plus arrêté par la langue avant les classifieurs. 36 depuis le 2026-11-15 : trois scénarios
+    // de pièce jointe non demandée lisent le texte (A et B), la décision restant piece_jointe_inattendue (core/route-pieces.test.ts).
+    assert.ok(compte >= 36, `trop peu de scénarios décidés sans classifieur (${compte})`);
   });
 
   it('les décisions qui lisent A et B changent quand on les brouille (la sonde distingue)', () => {
