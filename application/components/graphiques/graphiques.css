@@ -1,0 +1,65 @@
+/* Graphiques « Mes chiffres » (lot G) : SVG rendu par le serveur, aucun script. Jetons de app/globals.css seulement ; aucune valeur de teinte écrite ici. */
+.graph { margin: 0; display: block; }
+.graph-tete { margin: 0 0 var(--e-3); }
+.graph-titre { display: block; margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; line-height: 20px; }
+.graph-description { display: block; margin: var(--e-1) 0 0; color: var(--body); font-size: 13px; line-height: 20px; }
+.graph-defile { overflow-x: auto; }
+.graph-defile:focus-visible { outline: 2px solid var(--link-deep); outline-offset: 2px; }
+.graph-svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* Petit écran : le dessin garde une taille lisible et défile en travers plutôt que de rétrécir son texte. */
+.graph-svg-large { min-width: 560px; }
+.graph-svg-fixe { width: auto; max-width: none; }
+.graph-svg text { font-family: var(--police); font-size: 12px; fill: var(--body); font-variant-numeric: tabular-nums; }
+.graph-svg .graph-texte-fort { fill: var(--ink); font-weight: 500; }
+.graph-svg .graph-texte-fin { font-size: 11px; }
+.graph-grille { stroke: var(--mute); stroke-width: 1; stroke-dasharray: 1 5; }
+.graph-base { stroke: var(--mute); stroke-width: 1; }
+.graph-bande { fill: var(--link); fill-opacity: 0.1; }
+.graph-trait { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.graph-tirets { stroke-dasharray: 6 4; }
+.graph-marque { stroke: var(--canvas); stroke-width: 2; }
+.graph-zone { fill: transparent; stroke: none; pointer-events: all; }
+.graph-lien { outline: none; cursor: pointer; }
+.graph-lien:hover .graph-zone { fill: var(--canvas-soft); }
+.graph-lien:focus-visible .graph-zone { stroke: var(--link-deep); stroke-width: 2; fill: var(--canvas-soft); }
+.graph-liens { display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-4); margin: var(--e-3) 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 20px; }
+.graph-liens a { color: var(--link-deep); border-radius: var(--r-xs); }
+.graph-liens a:focus-visible { outline: 2px solid var(--link-deep); outline-offset: 2px; }
+.graph-barre-reference { stroke: var(--mute); stroke-width: 1; }
+.graph-cellule-hachuree { stroke: var(--hairline-strong); stroke-width: 1; }
+.graph-svg .graph-texte-ink { fill: var(--ink); }
+.graph-svg .graph-texte-on-ink { fill: var(--on-ink); }
+.graph-svg .graph-texte-corps { fill: var(--body); }
+.graph-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+.graph-legende { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-4); margin: var(--e-3) 0 0; padding: 0; list-style: none; color: var(--body); font-size: 13px; line-height: 16px; }
+.graph-legende li { display: inline-flex; align-items: center; gap: var(--e-2); color: var(--body); }
+.graph-legende svg { flex: none; width: 16px; height: 10px; }
+
+.graph-table { margin: var(--e-3) 0 0; }
+.graph-table summary { display: inline-block; cursor: pointer; color: var(--link-deep); font-size: 13px; line-height: 20px; border-radius: var(--r-xs); }
+.graph-table summary:focus-visible { outline: 2px solid var(--link-deep); outline-offset: 2px; }
+.graph-table-defile { overflow-x: auto; margin-top: var(--e-2); }
+.graph-table table { border-collapse: collapse; width: 100%; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.graph-table caption { text-align: left; color: var(--body); padding: 0 0 var(--e-2); }
+.graph-table th, .graph-table td { padding: var(--e-1) var(--e-3); border-bottom: 1px solid var(--hairline); text-align: right; color: var(--ink); }
+.graph-table thead th { color: var(--body); font-weight: 500; }
+.graph-table tbody th { text-align: left; font-weight: 400; color: var(--ink); }
+.graph-table thead th:first-child { text-align: left; }
+
+.graph-echelle { display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-4); margin: var(--e-3) 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--body); }
+.graph-echelle li { display: inline-flex; align-items: center; gap: var(--e-2); }
+.graph-echelle svg { flex: none; width: 16px; height: 10px; }
+
+.graph-mini { display: inline-block; vertical-align: middle; }
+.graph-mini .graph-trait { stroke: var(--link); stroke-width: 1.5; }
+.graph-mini .graph-point { fill: var(--link); }
+
+@media print {
+  .graph-table:not([open]) .graph-table-defile { display: block; }
+  .graph-lien:hover .graph-zone { fill: transparent; }
+}
+@media (forced-colors: active) {
+  .graph-svg text { fill: CanvasText; }
+  .graph-grille { stroke: GrayText; }
+}
