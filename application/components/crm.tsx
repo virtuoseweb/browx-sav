@@ -7,6 +7,7 @@ import type { CommandeLegere } from '../../connectors/shopify.ts';
 import type { LigneEtatFuturlog } from '../../store/etats-futurlog.ts';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { estOuvert, numeroDeRecherche } from '../../store/vue-client.ts';
+import type { Famille } from '../lib/affichage.tsx';
 import { LienDossier, Marqueur, SourceIndisponible, StatutMarqueur, Vide, dateParis } from '../lib/affichage.tsx';
 import type { Indisponible } from '../lib/lecture-directe.ts';
 import { GROUPE_ILLISIBLE } from '../lib/vocabulaire-shopify.ts';
@@ -15,6 +16,8 @@ import type { Achats } from '../lib/fiche-cliente.ts';
 import type { Intentions } from '../lib/intentions-dossiers.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
 import { etatEnMots } from '../lib/demandes.ts';
+import { STATUT_DE_GROUPE, demandesVisibles } from '../lib/demandes-etat.ts';
+import type { Statut } from '../lib/demandes-etat.ts';
 import type { GroupeDemandes } from '../lib/vocabulaire-equipe.ts';
 import { OUVERTURE, libelleFlux, minusculeInitiale, statut } from '../lib/libelles.ts';
 import type { CommandeAffichee, NomDeClient } from '../lib/lecture-directe.ts';
@@ -176,32 +179,51 @@ export function EnTeteEquipe({ titre, courant, ariane, marqueurs, actions, phras
 // Sujet d'une demande, d'après le sujet de la réponse (flux), sinon l'intention classée (lib/fiche-cliente.ts) ; sans sujet connu : « Demande ».
 export const sujetDemande = (flux: string | null, intention: string | null = null, categorie: string | null = null, sous: SousCategorieLue | null = null): string => sujetDemandeEquipe(flux, intention, categorie, sous);
 
-// Ses demandes : une ligne par demande, en cours d'abord puis la plus récente. `nom` (page commande) : « Camille Exemple, suivi de colis ».
-// `intentions` (lib/intentions-dossiers.ts) : le sujet d'une demande hors des quatre flux.
-// Lot U8 : `groupes` (lib/demandes-base.ts, groupesDesDemandes) donne l'état de chaque demande par la règle des Demandes ; sans lui (repli de
-// Suspense), l'ancien calcul par l'ouverture du dossier et l'état du fil reste.
-export type GroupesDemandes = ReadonlyMap<number, { groupe: GroupeDemandes; prise: boolean }>;
-export const demandeOuverte = (d: DossierResume, maintenant: Date, groupes?: GroupesDemandes): boolean => {
+// Ses demandes : une ligne par demande, avec le même marqueur et les mêmes mots que la liste Demandes (Marqueur FAMILLE_GROUPE + etatEnMots). Ordre :
+// à vous de répondre, puis en cours (la plus ancienne d'abord, comme la liste), puis autre, puis réglée (la plus récente d'abord). `nom` (page commande) :
+// « Camille Exemple, suivi de colis ». `intentions` (lib/intentions-dossiers.ts) : le sujet d'une demande hors des quatre flux.
+// `groupes` (lib/demandes-base.ts, groupesDesDemandes) donne l'état de chaque demande par la règle des Demandes ; sans lui (repli de Suspense), l'ancien
+// calcul par l'ouverture du dossier et l'état du fil reste : deux statuts seulement (en cours, réglée).
+export type GroupesDemandes = ReadonlyMap<number, { groupe: GroupeDemandes; prise: boolean; exclue?: boolean }>; // exclue : e-mail ignoré, ni listé ni compté
+export const statutDemande = (d: DossierResume, maintenant: Date, groupes?: GroupesDemandes): Statut => {
   const g = groupes?.get(d.id);
-  return g === undefined ? estOuvert(d, maintenant) : g.groupe !== 'reglees';
+  return g === undefined ? (estOuvert(d, maintenant) ? 'enCours' : 'reglee') : STATUT_DE_GROUPE[g.groupe];
 };
+// « Non réglée » : à vous de répondre ou en cours. Une « autre demande » n'en est pas une.
+export const demandeNonReglee = (s: Statut): boolean => s === 'aVous' || s === 'enCours';
+// Famille (couleur) du marqueur de chaque groupe : la table de components/dossiers-nommes.tsx (FAMILLE_GROUPE), recopiée parce que ce fichier
+// 'server-only' ne s'importe pas ici sans cycle ; lib/fiche-demandes.spec.ts compare les deux textes.
+export const FAMILLE_DU_GROUPE = { aVous: 'etat-attention', attente: 'etat-brouillon', traitees: 'etat-envoi', reglees: 'etat-clos', autre: 'etat-clos' } as const satisfies Record<GroupeDemandes, Famille>;
+const RANG_STATUT: Record<Statut, number> = { aVous: 0, enCours: 1, autre: 2, reglee: 3 };
+const ANCIENNES_D_ABORD: Record<Statut, boolean> = { aVous: true, enCours: true, autre: false, reglee: false };
+export function ordreDemandes<T extends { majLe: Date }>(demandes: readonly T[], statut: (d: T) => Statut): T[] {
+  return [...demandes].sort((a, b) => {
+    const sa = statut(a);
+    const sb = statut(b);
+    if (sa !== sb) return RANG_STATUT[sa] - RANG_STATUT[sb];
+    return (ANCIENNES_D_ABORD[sa] ? 1 : -1) * (a.majLe.getTime() - b.majLe.getTime());
+  });
+}
 export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes, categories }: {
   demandes: DossierResume[]; maintenant: Date; nom?: (d: DossierResume) => string | null; intentions?: Intentions; groupes?: GroupesDemandes;
   categories?: ReadonlyMap<number, string>; // catégorie du formulaire de chaque demande (store/identite.ts) : le sujet quand ni le flux ni l'intention n'en disent plus
 }) {
-  const ouverte = (d: DossierResume) => demandeOuverte(d, maintenant, groupes);
-  const triees = [...demandes].sort((a, b) => Number(ouverte(b)) - Number(ouverte(a)) || b.majLe.getTime() - a.majLe.getTime());
+  const triees = ordreDemandes(demandesVisibles(demandes, groupes), (d) => statutDemande(d, maintenant, groupes));
   return (
     <ul className="fc-demandes">
       {triees.map((d) => {
-        const ouvert = ouverte(d);
+        const statut = statutDemande(d, maintenant, groupes);
+        const ouvert = demandeNonReglee(statut);
         const g = groupes?.get(d.id);
         const sujet = sujetDemande(d.flux, intentions?.get(d.id)?.intention ?? null, categories?.get(d.id) ?? null, intentions?.get(d.id)?.sous ?? null);
         const n = nom?.(d) ?? null;
-        const etat = g !== undefined ? (ouvert ? `${etatEnMots(g.groupe, g.prise)}, ` : '') : ouvert && d.dernierEtat !== 'CLOS' ? `${ETATS_DEMANDE[d.dernierEtat]}, ` : '';
+        // Sans groupe (repli) : l'ancien calcul. Avec : le marqueur dit déjà l'état, la ligne n'a plus à le répéter.
+        const etat = g === undefined && ouvert && d.dernierEtat !== 'CLOS' ? `${ETATS_DEMANDE[d.dernierEtat]}, ` : '';
         return (
-          <li key={d.id} className="fc-demande" data-demande-ouverte={ouvert ? 'oui' : 'non'} data-groupe-demande={g?.groupe}>
-            <Marqueur famille={ouvert ? 'etat-envoi' : 'etat-clos'}>{OUVERTURE_EQUIPE[ouvert ? 'ouvert' : 'clos']}</Marqueur>
+          <li key={d.id} className="fc-demande" data-demande-ouverte={ouvert ? 'oui' : 'non'} data-statut-demande={statut} data-groupe-demande={g?.groupe}>
+            {g !== undefined
+              ? <Marqueur famille={FAMILLE_DU_GROUPE[g.groupe]}>{etatEnMots(g.groupe, g.prise)}</Marqueur>
+              : <Marqueur famille={ouvert ? 'etat-envoi' : 'etat-clos'}>{OUVERTURE_EQUIPE[ouvert ? 'ouvert' : 'clos']}</Marqueur>}
             <span className="fc-demande-corps">
               <Link href={`/dossiers/${d.id}`} className="fort fc-lien-carte">{n === null ? sujet : `${n}, ${minusculeInitiale(sujet)}`}</Link>
               <span className="secondaire">

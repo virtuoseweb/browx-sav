@@ -93,6 +93,14 @@ La même date se lit dans l’affichage « Par cliente », sur la page de la dem
 La liste montre 50 demandes par page : « Page suivante » pour voir les plus anciennes.
 Les publicités et les messages automatiques ne sont pas listés.
 
+Sous les onglets, trois réglages se lisent d’un coup d’œil :
+- **Affichage** : « Par demande » (une ligne par demande) ou « Par cliente » (une carte par cliente, ses demandes réunies). Sur la carte, « Voir l’historique » déplie ses autres demandes, réglées comprises, et « Voir sa fiche » ouvre sa fiche quand elle est connue.
+  Sous le nom, une première ligne dit ce que l’onglet montre d’elle, la suivante l’état de toutes ses demandes : « Toutes ses demandes : 1 à vous de répondre, 1 en cours, 1 réglée ». Chaque nombre compte un seul état, celui des lignes.
+- **Trier par** : « Plus récentes d’abord » ou « En attente depuis le plus longtemps » (« Plus anciennes d’abord » dans Réglées). En « Par cliente », un troisième tri : « Le plus de demandes non réglées d’abord ».
+- **Demandes non réglées** : « Toutes », « 2 ou plus » ou « 3 ou plus ». Il ne garde que les clientes qui ont au moins ce nombre de demandes non réglées, toutes demandes confondues ; En « Par demande », la liste ne montre alors que les demandes de ces clientes. Les nombres des onglets suivent le filtre.
+  Une demande est « non réglée » quand elle est « À vous de répondre » ou « En cours » (en attente de la cliente, ou traitée par le service). Une demande « Réglée » ou « Autre demande » ne compte pas.
+  Quand le filtre est actif, une phrase juste sous lui donne sa limite : « Une cliente qui écrit depuis deux adresses peut manquer à ce filtre. » Si aucune cliente ne correspond : « Aucune cliente n’a au moins 2 demandes non réglées ici. » ; avec un sujet choisi en plus : « Aucune demande sur ce sujet ici, parmi les clientes qui ont au moins 2 demandes non réglées. »
+
 ## 6. La page d’une demande
 
 Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : quand elle a écrit (ou, si Gmail ne donne pas la date, « Son message a été lu » suivi de l’heure), son nombre de commandes, l’état et les boutons.
@@ -196,6 +204,8 @@ La page liste les clientes de la boutique, lues dans Shopify.
 - Six onglets, avec leur nombre : Toutes, Fidèles, Grands comptes, À relancer, Nouvelles, Pros.
 - Si l’onglet Pros affiche 0, dites à Simon quelle étiquette vous utilisez dans Shopify.
 - Le filtre « Dernière commande » restreint la liste. Cliquez un titre de colonne pour trier.
+- La dernière colonne, « Demandes », donne l’état des demandes envoyées depuis l’adresse de la cliente, par exemple « 1 à vous de répondre, 1 en cours, 1 réglée » ; « aucune » sans demande ; « inconnu » pour une cliente sans adresse e-mail.
+  Sa fiche compte aussi ses autres adresses : une phrase sous le tableau le rappelle. Pour ne garder que celles qui ont plusieurs demandes non réglées, utilisez Demandes, « Par cliente ».
 - La liste montre 25 clientes par page ; vous pouvez choisir 50 ou 100. « Page X sur Y » dit où vous êtes ; « Première », « Précédente », « Suivante » et « Dernière » font changer de page.
 - « Préparer un e-mail » mène à E-mails clientes avec le groupe de l’onglet ouvert.
   Le filtre « Dernière commande » n’est pas repris : l’e-mail vise tout l’onglet.
@@ -204,10 +214,13 @@ La page liste les clientes de la boutique, lues dans Shopify.
 
 Cliquez son nom.
 - En haut : depuis quand elle est cliente, son nombre de commandes, le total dépensé, ses coordonnées.
-  Deux boutons : « Voir sa demande en cours » (s’il y en a une) et « Ouvrir dans Shopify ».
+  Deux boutons : « Voir sa demande en cours » et « Ouvrir dans Shopify ». Le premier ouvre d’abord une demande « À vous de répondre » ; sans elle, la demande en cours la plus récente. Il n’y est pas quand aucune demande n’est « À vous de répondre » ni « En cours ».
 - **Rythme d’achat** : « Elle rachète environ tous les 40 jours », puis la date où elle devrait commander de nouveau.
   Si cette date est passée : « Elle aurait dû recommander vers le … ».
-- **Ce qu’elle achète**, **Ses demandes**, **Ses commandes** : numéro, date, montant, état d’expédition, transporteur.
+- **Ce qu’elle achète**, **Ses demandes**, **Ses commandes**.
+  « Ses demandes » commence par une phrase d’état, par exemple « 4 demandes pour 8 commandes : 1 à vous de répondre, 1 en cours, 2 réglées. » ; pour une seule demande : « 1 demande, réglée. ». Une « autre demande » n’est citée que s’il y en a, et n’est jamais comptée « en cours ».
+  Chaque demande porte le même état que dans Demandes. Un e-mail ignoré (publicité, robot) n’est pas une demande : absent de Demandes, il n’est ni listé ni compté ici. L’ordre : « À vous de répondre », puis « En cours », puis « Autre demande », puis « Réglée » ; les demandes qui attendent, la plus ancienne d’abord.
+  « Ses commandes » : numéro, date, montant, état d’expédition, transporteur.
   La dernière colonne dit « Futurlog vérifié il y a 2 h » quand Futurlog a vu la commande. Sinon, « Pas encore de nouvelle de Futurlog », ou rien pour une commande de plus de 60 jours ou annulée : Futurlog ne suit que les 60 derniers jours.
 
 Cliquez un numéro pour ouvrir la commande et les demandes qui la citent.

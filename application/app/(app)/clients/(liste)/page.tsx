@@ -19,6 +19,8 @@ import { Recherche } from '../../../../components/recherche.tsx';
 import { base } from '../../../../lib/base.ts';
 import { hrefListe, lectureCourteShopify, lireEtatListe, premierePage } from '../../../../lib/business.ts';
 import type { EtatListe } from '../../../../lib/business.ts';
+import { etatsParEmpreintes } from '../../../../lib/demandes-base.ts';
+import { COMPTES_VIDES } from '../../../../lib/demandes-etat.ts';
 import { lireComptesSegments, lireNomsClients, lireSegmentPage } from '../../../../lib/lecture-directe.ts';
 import type { NomDeClient } from '../../../../lib/lecture-directe.ts';
 import { LIBELLES_SEGMENT } from '../../../../lib/libelles.ts';
@@ -28,7 +30,7 @@ import { TAILLE_PAGE_DEFAUT } from '../../../../lib/pages-liste.ts';
 import { LISTES, totalGroupe, totalSegment } from '../../../../lib/vocabulaire-listes.ts';
 import { EMAILS_PRETE, roleCourant } from '../../../../lib/role.ts';
 import type { Role } from '../../../../lib/role.ts';
-import { BOUTONS, FICHE_CLIENTE, SEGMENTS_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
+import { BOUTONS, FICHE_CLIENTE, SEGMENTS_EQUIPE, bilanEtat } from '../../../../lib/vocabulaire-equipe.ts';
 import { dateCourte } from '../../../../lib/fiche-cliente.ts';
 import '../clientes.css';
 import '../listes.css';
@@ -110,6 +112,8 @@ async function Carnet({ etat }: { etat: EtatListe }) {
   if (lecture.etat !== 'ok') return <GroupeIllisible groupe={SEGMENTS_EQUIPE[etat.segment]?.titre ?? etat.segment} href={hrefListe(etat)} lecture={lecture} role="equipe" />;
   const { lignes, total } = lecture.valeur;
   const maintenant = new Date();
+  // Bilan des demandes de la page, en une requête sur l'adresse de chaque ligne (l'empreinte reste sur le serveur). Lecture en échec : pas de colonne, jamais un « aucune » faux.
+  const etats = await etatsParEmpreintes(base().db, lignes.flatMap((c) => (c.empreinte === null ? [] : [c.empreinte])), maintenant).catch(() => null);
   const titre = <p className="carnet-total" data-total={total}><span className="fort">{totalGroupe(total)}</span></p>;
   if (lignes.length === 0) return <>{titre}<EtatVide variante="ligne">{lecture.valeur.page > 1 ? LISTES.pageVide : FICHE_CLIENTE.aucuneCliente}</EtatVide>{lecture.valeur.page > 1 && <Pagination etat={etat} lue={lecture.valeur} libelle="Pages du carnet" />}</>;
   return (
@@ -125,21 +129,28 @@ async function Carnet({ etat }: { etat: EtatListe }) {
               <EnTeteTri etat={etat} tri="depense">{LISTES.colDepense}</EnTeteTri>
               <th className="nombre">{LISTES.colPanier}</th>
               <EnTeteTri etat={etat} tri="derniere">{LISTES.colDerniere}</EnTeteTri>
+              {etats !== null && <th className="carnet-demandes-th">{FICHE_CLIENTE.colDemandes}</th>}
             </tr>
           </thead>
           <tbody>
-            {lignes.map((c) => (
+            {lignes.map((c) => {
+              // Sans adresse (empreinte null), rien n'est lu : « inconnu », comme les autres colonnes, jamais un « aucune » faux ; lue à zéro : « aucune ».
+              const bilan = etats === null || c.empreinte === null ? null : bilanEtat(etats.get(c.empreinte) ?? COMPTES_VIDES);
+              return (
               <tr key={c.id} data-cliente>
                 <td className="carnet-nom"><Link href={hrefClientShopify(c.id)} className="fort">{c.nom ?? FICHE_CLIENTE.sansNom}</Link></td>
                 <td className={`nombre${etat.tri === 'commandes' ? ' tri-actif' : ''}`} data-valeur="commandes">{c.commandes === null ? <Vide>inconnu</Vide> : <>{c.commandes}<span className="carnet-unite"> commande{c.commandes > 1 ? 's' : ''}</span></>}</td>
                 <td className={`nombre${etat.tri === 'depense' ? ' tri-actif' : ''}`} data-valeur="depense">{c.depense === null ? <Vide>inconnu</Vide> : <>{formaterMontant(c.depense.montant, c.depense.devise)}<span className="carnet-unite"> TTC</span></>}</td>
                 <td className="nombre" data-valeur="panier">{c.panier === null || c.depense === null ? <Vide>inconnu</Vide> : <><span className="carnet-prefixe">panier moyen </span>{formaterCentimes(c.panier, c.depense.devise)}<span className="carnet-unite"> TTC</span></>}</td>
                 <td className={`nombre${etat.tri === 'derniere' ? ' tri-actif' : ''}`}>{c.derniereCommande === null ? <Vide>aucune</Vide> : <><span className="carnet-prefixe">dernière le </span>{dateCourte(new Date(c.derniereCommande.creeeLe), maintenant)}</>}</td>
+                {etats !== null && <td className="carnet-demandes" data-valeur="demandes">{bilan === null ? <Vide>inconnu</Vide> : bilan === '' ? <Vide>aucune</Vide> : <><span className="carnet-prefixe">demandes : </span>{bilan}</>}</td>}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
+      {etats !== null && <p className="caption secondaire marge-nulle" data-limite-demandes>{FICHE_CLIENTE.limiteCarnet}</p>}
       <Pagination etat={etat} lue={lecture.valeur} libelle="Pages du carnet" />
     </>
   );

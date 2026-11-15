@@ -49,6 +49,8 @@ import { SUJETS } from './vocabulaire-equipe.ts';
 import { FLUX_SUJET, INTENTIONS_AUTRE, SUJET_AUTRE_CLE, SUJET_QUESTION } from './demandes.ts';
 import { clientesRetenues } from './demandes-clientes.ts';
 import type { Tri } from './demandes-clientes.ts';
+import { COMPTES_VIDES, GROUPES_NON_REGLES, SEUILS_NON_REGLEES, STATUT_DE_GROUPE } from './demandes-etat.ts';
+import type { ComptesEtat, FiltresDemandes, SeuilNonReglees } from './demandes-etat.ts';
 
 const JOUR_MS = 86_400_000;
 export const PAR_PAGE = 50;
@@ -273,7 +275,67 @@ export interface LigneDemande {
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (lireDemandes) ; absent : le sujet seul
 }
 
-// Segment de la liste (groupe, sujet), hors e-mails ignorés : la même condition pour la liste, les comptes et l'affichage par cliente.
+// --- État par cliente (spec « états et filtres », lib/demandes-etat.ts) : statuts générés depuis STATUT_DE_GROUPE, en littéraux ---
+// Le groupe se calcule dans une sous-requête sur "dossiers" SANS alias (les fragments ci-dessus nomment "dossiers"."…" : ils se lient ainsi à la
+// ligne de la sous-requête, jamais à la ligne englobante), puis s'agrège dehors ; aucune valeur liée sous le `group by` (piège du CASE paramétré).
+// Toutes les demandes non ignorées de la cliente comptent, pas seulement le segment. Pas de pré-filtre « non close » : la règle 1 (envoi
+// incertain, exception) passe avant la clôture, une demande close peut être « À vous de répondre ».
+const listeGroupes = (gs: readonly GroupeDemandes[]): string => gs.map(texte).join(', ');
+const groupesDuStatut = (st: string): GroupeDemandes[] => (Object.keys(STATUT_DE_GROUPE) as GroupeDemandes[]).filter((g) => STATUT_DE_GROUPE[g] === st);
+const compteSql = (gs: readonly GroupeDemandes[]): SQL => (gs.length === 0 ? sql.raw('0') : sql.raw(`count(*) filter (where "groupe" in (${listeGroupes(gs)}))`));
+// Demandes (non ignorées) avec leur clé de cliente et leur groupe ; `par` : la clé (cleClienteEnBase) ou l'adresse seule (demandeur_hache).
+const demandesEtGroupes = (maintenant: Date, par: SQL, condition?: SQL): SQL =>
+  sql`(select ${par} as "cle", ${groupeEnBase(maintenant)} as "groupe" from "dossiers" where not ${exclueEnBase}${condition === undefined ? sql`` : sql` and ${condition}`})`;
+const colonnesEtat = (): Record<keyof ComptesEtat, SQL> => ({
+  aVous: compteSql(groupesDuStatut('aVous')), enCours: compteSql(groupesDuStatut('enCours')),
+  reglees: compteSql(groupesDuStatut('reglee')), autres: compteSql(groupesDuStatut('autre')),
+});
+
+// Table dérivée "etx", jointe aux demandes par leur id : chaque demande non ignorée, sa clé de cliente, son groupe, et `nr`, le nombre de demandes
+// non réglées de sa clé. La règle du groupe n'est évaluée qu'UNE fois par demande (CTE matérialisée, lue deux fois) : le filtre et le tri
+// « nombre » ne la repassent pas sur toute la base (mesure : un passage coûte ~0,6 s sur 7 000 demandes en local). Sans filtre ni tri
+// « nombre », les requêtes d'avant, inchangées.
+const etatDesDemandes = (maintenant: Date): SQL => sql`(with "e" as materialized (select "dossiers"."id" as "id", ${cleClienteEnBase} as "cle", ${groupeEnBase(maintenant)} as "groupe"
+    from "dossiers" where not ${exclueEnBase})
+  select "e"."id", "e"."cle", "e"."groupe", "a"."nr" from "e" join (select "cle", ${compteSql(GROUPES_NON_REGLES)} as "nr" from "e" group by "cle") "a" on "a"."cle" = "e"."cle") "etx"`;
+const joindreEtat = sql`"etx"."id" = "dossiers"."id"`;
+// Filtre « Demandes non réglées » (sur la jointure "etx") : la clé de la cliente a au moins N demandes non réglées. N de la liste blanche, en littéral.
+export function conditionNonReglees(n: SeuilNonReglees): SQL {
+  if (!(SEUILS_NON_REGLEES as readonly number[]).includes(n)) throw new Error('seuil hors liste');
+  return sql.raw(`"etx"."nr" >= ${n}`);
+}
+const seuilDe = (f: FiltresDemandes): SeuilNonReglees | null => f.nonReglees ?? null;
+const segmentEtat = (groupe: GroupeDemandes, sujet: string | null, seuil: SeuilNonReglees | null): SQL | undefined =>
+  and(sql`"etx"."groupe" = ${groupe}`, conditionSujet(sujet), seuil === null ? undefined : conditionNonReglees(seuil));
+
+// Bilan de plusieurs clientes (clés cleClienteEnBase), sur toutes leurs demandes non ignorées : jamais déduit des lignes lues en mémoire.
+export function requeteEtatClientes(db: Pick<Db, 'select'>, cles: readonly string[], maintenant: Date) {
+  const e = demandesEtGroupes(maintenant, cleClienteEnBase, parmiCles(cles));
+  return db.select({ cle: sql<string>`"cle"`, ...mapNombres(colonnesEtat()) }).from(sql`${e} "ete"`).groupBy(sql`1`);
+}
+const mapNombres = (c: Record<keyof ComptesEtat, SQL>) => ({
+  aVous: sql<number>`${c.aVous}`.mapWith(Number), enCours: sql<number>`${c.enCours}`.mapWith(Number),
+  reglees: sql<number>`${c.reglees}`.mapWith(Number), autres: sql<number>`${c.autres}`.mapWith(Number),
+});
+const enComptes = (l: { aVous: number; enCours: number; reglees: number; autres: number }): ComptesEtat =>
+  ({ aVous: Number(l.aVous), enCours: Number(l.enCours), reglees: Number(l.reglees), autres: Number(l.autres) });
+export async function lireEtatClientes(db: Pick<Db, 'select'>, cles: readonly string[], maintenant: Date): Promise<Map<string, ComptesEtat>> {
+  if (cles.length === 0) return new Map();
+  return new Map((await requeteEtatClientes(db, cles, maintenant)).map((l) => [l.cle, enComptes(l)]));
+}
+// Même bilan par adresse (empreinte du demandeur) : carnet Clientes. L'empreinte reste sur le serveur. Une adresse sans demande : comptes vides.
+export async function etatsParEmpreintes(db: Pick<Db, 'select'>, empreintes: readonly string[], maintenant: Date): Promise<Map<string, ComptesEtat>> {
+  const liste = [...new Set(empreintes)];
+  if (liste.length === 0) return new Map();
+  const e = demandesEtGroupes(maintenant, sql.raw('"dossiers"."demandeur_hache"'), inArray(dossiers.demandeurHache, liste));
+  const lues = await db.select({ cle: sql<string>`"cle"`, ...mapNombres(colonnesEtat()) }).from(sql`${e} "etp"`).groupBy(sql`1`);
+  const par = new Map(liste.map((x) => [x, { ...COMPTES_VIDES }]));
+  for (const l of lues) par.set(l.cle, enComptes(l));
+  return par;
+}
+
+// Segment de la liste (groupe, sujet), hors e-mails ignorés : la même condition pour la liste, les comptes et l'affichage par cliente. Avec le
+// filtre « Demandes non réglées », la même chose lue sur la jointure "etx" (segmentEtat).
 export const conditionSegment = (groupe: GroupeDemandes, sujet: string | null, maintenant: Date): SQL | undefined =>
   and(not(exclueEnBase), sql`${groupeEnBase(maintenant)} = ${groupe}`, conditionSujet(sujet));
 
@@ -284,15 +346,28 @@ const colonnesDemande = (maintenant: Date) => ({
 
 // Tri (lib/demandes-clientes.ts) : « Plus récentes d'abord » (défaut, l'ordre d'avant) ou « En attente depuis le plus longtemps » : le dernier
 // message le plus ancien d'abord (la date que montre la ligne, dateDemandeEnBase).
+// « Le plus de demandes non réglées d'abord » (`nombre`) ordonne les clientes ; à l'intérieur, l'ordre récent.
 const ordreDemandes = (tri: Tri): SQL[] => (tri === 'attente' ? [sql`${dateDemandeEnBase} asc`, asc(dossiers.id)] : [sql`${dateDemandeEnBase} desc`, desc(dossiers.id)]);
 
-export function requeteDemandes(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, limite: number, decalage: number, tri: Tri = 'recentes') {
+export function requeteDemandes(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, limite: number, decalage: number, tri: Tri = 'recentes', filtres: FiltresDemandes = {}) {
+  const seuil = seuilDe(filtres);
+  if (seuil !== null) {
+    return db.select({ ...colonnesDemande(maintenant), groupe: sql<GroupeDemandes>`"etx"."groupe"` }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
+      .where(segmentEtat(groupe, sujet, seuil)).orderBy(...ordreDemandes(tri)).limit(limite).offset(decalage);
+  }
   return db.select(colonnesDemande(maintenant)).from(dossiers)
     .where(conditionSegment(groupe, sujet, maintenant))
     .orderBy(...ordreDemandes(tri)).limit(limite).offset(decalage);
 }
 
-export function requeteComptesDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date) {
+// Comptes des onglets : n'utilise pas conditionSegment (tous les groupes à la fois) ; les filtres y entrent explicitement, sinon les pastilles
+// mentiraient sous un filtre actif.
+export function requeteComptesDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date, filtres: FiltresDemandes = {}) {
+  const seuil = seuilDe(filtres);
+  if (seuil !== null) {
+    return db.select({ groupe: sql<GroupeDemandes>`"etx"."groupe"`, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
+      .where(and(conditionSujet(sujet), conditionNonReglees(seuil))).groupBy(sql`1`);
+  }
   const g = groupeEnBase(maintenant);
   return db.select({ groupe: g, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers).where(and(not(exclueEnBase), conditionSujet(sujet))).groupBy(sql`1`);
 }
@@ -303,26 +378,27 @@ export function requeteNumerosCites(db: Pick<Db, 'select'>, ids: number[]) {
     .from(decisions).where(and(inArray(decisions.dossierId, ids), horsRejeu));
 }
 
-export async function lireDemandes(db: Pick<Db, 'select' | 'selectDistinctOn'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, page: number, tri: Tri = 'recentes') {
-  const lues = (await requeteDemandes(db, groupe, sujet, maintenant, PAR_PAGE + 1, (page - 1) * PAR_PAGE, tri)) as LigneDemande[];
+export async function lireDemandes(db: Pick<Db, 'select' | 'selectDistinctOn'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, page: number, tri: Tri = 'recentes', filtres: FiltresDemandes = {}) {
+  const lues = (await requeteDemandes(db, groupe, sujet, maintenant, PAR_PAGE + 1, (page - 1) * PAR_PAGE, tri, filtres)) as LigneDemande[];
   const lignes = lues.slice(0, PAR_PAGE);
   // Détail de « Autre » pour l'affichage seulement (jamais le filtre) ; lecture en échec : le sujet seul.
   const detail = await lireSousCategoriesDeDossiers(db, lignes.map((l) => l.id)).catch(() => new Map<number, SousCategorieLue>());
   return { lignes: lignes.map((l) => ({ ...l, sousCategorie: detail.get(l.id) ?? null })), suivante: lues.length > PAR_PAGE };
 }
 
-export async function compterDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date): Promise<Record<GroupeDemandes, number>> {
+export async function compterDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date, filtres: FiltresDemandes = {}): Promise<Record<GroupeDemandes, number>> {
   const comptes: Record<GroupeDemandes, number> = { aVous: 0, attente: 0, traitees: 0, reglees: 0, autre: 0 };
-  for (const l of await requeteComptesDemandes(db, sujet, maintenant)) comptes[l.groupe as GroupeDemandes] = l.n;
+  for (const l of await requeteComptesDemandes(db, sujet, maintenant, filtres)) comptes[l.groupe as GroupeDemandes] = l.n;
   return comptes;
 }
 
 // Lot U8 : groupe (et prise) de plusieurs demandes, par les mêmes expressions que la liste : la fiche cliente et la commande disent le même état
 // que les Demandes (« À vous de répondre », « Réglée »), jamais l'état brut du fil (AUTO lu « Le service s'en occupe » pour une exception).
-export async function groupesDesDemandes(db: Pick<Db, 'select'>, ids: readonly number[], maintenant: Date): Promise<Map<number, { groupe: GroupeDemandes; prise: boolean }>> {
+// `exclue` : un e-mail ignoré (exclueEnBase, la condition de la liste) ; la fiche ne le liste ni ne le compte (lib/demandes-etat.ts demandesVisibles).
+export async function groupesDesDemandes(db: Pick<Db, 'select'>, ids: readonly number[], maintenant: Date): Promise<Map<number, { groupe: GroupeDemandes; prise: boolean; exclue: boolean }>> {
   if (ids.length === 0) return new Map();
-  const lues = await db.select({ id: dossiers.id, groupe: groupeEnBase(maintenant), prise: priseEnBase }).from(dossiers).where(inArray(dossiers.id, [...ids]));
-  return new Map(lues.map((l) => [l.id, { groupe: l.groupe as GroupeDemandes, prise: Boolean(l.prise) }]));
+  const lues = await db.select({ id: dossiers.id, groupe: groupeEnBase(maintenant), prise: priseEnBase, exclue: exclueEnBase }).from(dossiers).where(inArray(dossiers.id, [...ids]));
+  return new Map(lues.map((l) => [l.id, { groupe: l.groupe as GroupeDemandes, prise: Boolean(l.prise), exclue: Boolean(l.exclue) }]));
 }
 
 // Groupe et sujet d'UNE demande (page d'une demande, titre de l'onglet), lus par les mêmes expressions que la liste. `exclue` : un e-mail ignoré,
@@ -432,14 +508,22 @@ export const HISTORIQUE_MAX = 20;
 
 // Clientes du segment, en base : demandes par cliente, cumul dans l'ordre des cartes (la demande la plus pertinente de chacune : la plus récente,
 // ou celle qui attend depuis le plus longtemps), nombre total de clientes. Au plus `limite` clientes lues (chacune a au moins une demande).
-export function requeteClientesDuSegment(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, tri: Tri, limite: number) {
-  const ordre = tri === 'attente' ? sql`min(${dateDemandeEnBase}) asc, min(${dossiers.id}) asc` : sql`max(${dateDemandeEnBase}) desc, max(${dossiers.id}) desc`;
-  return db.select({
-    cle: cleClienteEnBase,
+// Tri `nombre` (« Le plus de demandes non réglées d'abord ») et filtre : lus sur la jointure "etx" (toutes les demandes non ignorées de la clé), puis
+// la plus récente.
+export function requeteClientesDuSegment(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, tri: Tri, limite: number, filtres: FiltresDemandes = {}) {
+  const recentes = sql`max(${dateDemandeEnBase}) desc, max(${dossiers.id}) desc`;
+  const ordre = tri === 'attente' ? sql`min(${dateDemandeEnBase}) asc, min(${dossiers.id}) asc` : tri === 'nombre' ? sql`max("etx"."nr") desc, ${recentes}` : recentes;
+  const comptes = {
     n: sql<number>`count(*)`.mapWith(Number),
     cumul: sql<number>`sum(count(*)) over (order by ${ordre} rows unbounded preceding)`.mapWith(Number),
     clientes: sql<number>`count(*) over ()`.mapWith(Number),
-  }).from(dossiers).where(conditionSegment(groupe, sujet, maintenant)).groupBy(sql`1`).orderBy(ordre).limit(limite);
+  };
+  const seuil = seuilDe(filtres);
+  if (seuil !== null || tri === 'nombre') {
+    return db.select({ cle: sql<string>`"etx"."cle"`, ...comptes }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat)
+      .where(segmentEtat(groupe, sujet, seuil)).groupBy(sql`1`).orderBy(ordre).limit(limite);
+  }
+  return db.select({ cle: cleClienteEnBase, ...comptes }).from(dossiers).where(conditionSegment(groupe, sujet, maintenant)).groupBy(sql`1`).orderBy(ordre).limit(limite);
 }
 
 const parmiCles = (cles: readonly string[]): SQL => sql`${cleClienteEnBase} in (${sql.join(cles.map((c) => sql`${c}`), sql`, `)})`;
@@ -468,21 +552,24 @@ export interface LectureParCliente {
   totaux: Map<string, number>; // autres demandes de chaque clé, en base (l'historique lu en montre HISTORIQUE_MAX au plus)
   clientes: number; // clientes du segment, en base (avant la fusion par commande citée)
   coupe: boolean; // la borne a retenu moins de clientes que le segment n'en compte
+  etats: Map<string, ComptesEtat>; // bilan de chaque clé retenue, sur toutes ses demandes non ignorées (requeteEtatClientes)
 }
 
-export async function lireDemandesParCliente(db: Pick<Db, 'select' | 'selectDistinctOn'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, tri: Tri): Promise<LectureParCliente> {
-  const groupes = await requeteClientesDuSegment(db, groupe, sujet, maintenant, tri, BORNE_PAR_CLIENTE + 1);
+export async function lireDemandesParCliente(db: Pick<Db, 'select' | 'selectDistinctOn'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, tri: Tri, filtres: FiltresDemandes = {}): Promise<LectureParCliente> {
+  const groupes = await requeteClientesDuSegment(db, groupe, sujet, maintenant, tri, BORNE_PAR_CLIENTE + 1, filtres);
   const cles = clientesRetenues(groupes, BORNE_PAR_CLIENTE);
   const clientes = groupes[0]?.clientes ?? 0;
-  if (cles.length === 0) return { segment: [], historique: [], totaux: new Map(), clientes, coupe: false };
-  const [segment, autres] = await Promise.all([
+  if (cles.length === 0) return { segment: [], historique: [], totaux: new Map(), clientes, coupe: false, etats: new Map() };
+  // Le filtre n'est appliqué qu'ici, aux clés : toutes celles retenues le satisfont (segment et historique se lisent par parmiCles).
+  const [segment, autres, etats] = await Promise.all([
     db.select({ ...colonnesDemande(maintenant), cle: cleClienteEnBase }).from(dossiers)
       .where(and(conditionSegment(groupe, sujet, maintenant), parmiCles(cles))).orderBy(...ordreDemandes(tri)) as Promise<LigneDemandeCliente[]>,
     requeteHistoriqueClientes(db, cles, groupe, sujet, maintenant),
+    lireEtatClientes(db, cles, maintenant),
   ]);
   const totaux = new Map(autres.map((a) => [a.cle, Number(a.total)]));
   const historique: LigneDemandeCliente[] = autres.map((a) => ({ id: a.id, client: a.client, commande: a.commande, etat: a.etat, recuLe: enDate(a.recuLe), recuSource: a.recuSource, groupe: a.groupe, sujet: a.sujet, prise: Boolean(a.prise), cle: a.cle }));
   const detail = await lireSousCategoriesDeDossiers(db, [...segment, ...historique].map((l) => l.id)).catch(() => new Map<number, SousCategorieLue>());
   const avecDetail = (l: LigneDemandeCliente): LigneDemandeCliente => ({ ...l, prise: Boolean(l.prise), sousCategorie: detail.get(l.id) ?? null });
-  return { segment: segment.map(avecDetail), historique: historique.map(avecDetail), totaux, clientes, coupe: clientes > cles.length };
+  return { segment: segment.map(avecDetail), historique: historique.map(avecDetail), totaux, clientes, coupe: clientes > cles.length, etats };
 }

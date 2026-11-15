@@ -13,6 +13,8 @@
   .carnet td.carnet-nom a:focus-visible { outline-offset: -2px; } /* la cellule rogne : le contour reste dedans */
 }
 .carnet .carnet-unite, .carnet .carnet-prefixe { display: none; }
+/* Colonne « Demandes » : le bilan (« 2 en cours, dont 1 à vous de répondre, 1 réglée ») passe à la ligne ; jamais d'empreinte ici. */
+.carnet td.carnet-demandes { white-space: normal; min-width: 14ch; }
 .carnet-filtres .filtre > span { font-size: 14px; line-height: 20px; letter-spacing: -0.28px; color: var(--body); }
 
 /* Téléphone : une carte par cliente, toute la carte mène à sa fiche (le lien du nom s'étend à la carte), 44 px au moins. */
@@ -36,6 +38,7 @@
   .carnet td.carnet-nom { flex: 1 1 100%; width: auto; color: var(--ink); }
   .carnet td.carnet-nom a::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-md); }
   .carnet .carnet-unite, .carnet .carnet-prefixe { display: inline; }
+  .carnet td.carnet-demandes { flex: 1 1 100%; white-space: normal; }
   .carnet td:has(> .vide) { display: none; }
 }
 
@@ -79,7 +82,9 @@
 .fc-produit-nom { min-width: 0; overflow-wrap: anywhere; }
 .fc-produit-compte { color: var(--body); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fc-phrase-demandes { font-weight: 500; }
-.fc-demande { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--e-1) var(--e-3); padding: var(--e-2) 0; border-top: 1px solid var(--hairline); }
+/* Le marqueur d'état a sa colonne fixe (11rem : le plus long, « En attente de la cliente », y tient) : le sujet de chaque ligne commence au même x. */
+.fc-demande { display: grid; grid-template-columns: 11rem minmax(0, 1fr); align-items: baseline; gap: var(--e-1) var(--e-3); padding: var(--e-2) 0; border-top: 1px solid var(--hairline); }
+.fc-demande > .marqueur { justify-self: start; }
 .fc-demande:first-child { border-top: 0; }
 .fc-phrase-demandes + .fc-demandes { border-top: 1px solid var(--hairline); }
 .fc-demande-corps { display: grid; gap: 2px; min-width: 0; }
@@ -114,6 +119,7 @@
    44 px imposé à `.carte a` (globals.css), qui doublait la hauteur des lignes. */
 @media (max-width: 600px) {
   .fc-commandes tr, .fc-demande { position: relative; min-height: 44px; }
+  .fc-demande { grid-template-columns: minmax(0, 1fr); } /* téléphone : le marqueur au-dessus, le sujet sur toute la largeur */
   .fc-carte .fc-demande-corps a.fc-lien-carte, .fc-commandes a.fc-lien-carte { display: inline; min-height: 0; min-width: 0; }
   .fc-lien-carte::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-md); }
   .fc-commandes tbody tr:hover, .fc-demande:hover { background: var(--canvas-soft-2); }

@@ -8,8 +8,9 @@ import { base } from '../../../../lib/base.ts';
 import { ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EtatVide } from '../../../../lib/affichage.tsx';
 import { compterDemandes, lireDemandes, lireDemandesParCliente, requeteNumerosCites, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
-import { AFFICHAGES, TRIS, hrefDemandes, libelleTri, lireAffichage, lireTri } from '../../../../lib/demandes-clientes.ts';
+import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, phraseVide, trisDe } from '../../../../lib/demandes-clientes.ts';
 import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
+import { SEUILS_NON_REGLEES } from '../../../../lib/demandes-etat.ts';
 import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
 import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, libelleSujet, libelleVue, lireSujet, lireVue } from '../../../../lib/demandes.ts';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
@@ -29,7 +30,7 @@ type Recherche = Record<string, string | string[] | undefined>;
 
 function hrefAdmin(r: Recherche, f: FiltreDossiers, page: number): string {
   const p = new URLSearchParams();
-  for (const cle of ['vue', 'sujet', 'page', 'affichage', 'tri'] as const) if (typeof r[cle] === 'string') p.set(cle, r[cle] as string);
+  for (const cle of ['vue', 'sujet', 'nonreglees', 'page', 'affichage', 'tri'] as const) if (typeof r[cle] === 'string') p.set(cle, r[cle] as string);
   if (f.flux !== null) p.set('flux', f.flux);
   if (f.etat !== null) p.set('etat', f.etat);
   if (page > 1) p.set('pageAdmin', String(page));
@@ -109,16 +110,18 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
   const vue = lireVue(r);
   const sujet = lireSujet(r);
   const affichage = lireAffichage(r);
-  const tri = lireTri(r);
+  const tri = lireTri(r, affichage);
+  const nonReglees = lireNonReglees(r);
+  const filtres = { nonReglees };
   const page = affichage === 'clientes' ? 1 : pageDeListe(r.page);
-  const etat: EtatListe = { vue, sujet, affichage, tri };
+  const etat: EtatListe = { vue, sujet, affichage, tri, nonReglees };
   const groupe = GROUPE_DE_VUE[vue];
   const maintenant = new Date();
   const { db } = base();
   const [liste, parCliente, comptes, role] = await Promise.all([
-    affichage === 'demandes' ? lireDemandes(db, groupe, sujet, maintenant, page, tri) : null,
-    affichage === 'clientes' ? lireDemandesParCliente(db, groupe, sujet, maintenant, tri) : null,
-    compterDemandes(db, sujet, maintenant), roleCourant(),
+    affichage === 'demandes' ? lireDemandes(db, groupe, sujet, maintenant, page, tri, filtres) : null,
+    affichage === 'clientes' ? lireDemandesParCliente(db, groupe, sujet, maintenant, tri, filtres) : null,
+    compterDemandes(db, sujet, maintenant, filtres), roleCourant(),
   ]);
   const lues = liste?.lignes ?? parCliente?.segment ?? [];
   const [cites, traitements] = await Promise.all([
@@ -126,7 +129,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
     // « Traitées par le service » : ce que le service a fait ou aurait fait ; lecture en échec, la liste sans ces phrases.
     groupe === 'traitees' ? traitementsDesDemandes(db, lues.map((l) => l.id)).catch(() => undefined) : Promise.resolve(undefined),
   ]);
-  const vide = sujet !== null ? DEMANDES.videSujet : DEMANDES.vide[groupe];
+  const vide = phraseVide(groupe, sujet, nonReglees);
   const ordre = libelleTri(tri, vue);
   return (
     <>
@@ -147,6 +150,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           {vue !== VUE_PAR_DEFAUT && <input type="hidden" name="vue" value={vue} />}
           {affichage !== 'demandes' && <input type="hidden" name="affichage" value={affichage} />}
           {tri !== 'recentes' && <input type="hidden" name="tri" value={tri} />}
+          {nonReglees !== null && <input type="hidden" name="nonreglees" value={nonReglees} />}
           <label className="dm-sujet-champ">
             <span className="dm-etiquette">{DEMANDES.sujet}</span>
             <select name="sujet" defaultValue={sujet ?? ''} className="champ champ-filtre">
@@ -172,12 +176,22 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         <div className="dm-option">
           <span className="dm-etiquette" id="dm-tri">{DEMANDES.tri}</span>
           <nav className="segmente" aria-labelledby="dm-tri">
-            {TRIS.map((t) => (
+            {trisDe(affichage).map((t) => (
               <Link key={t} href={hrefDemandes({ ...etat, tri: t })} aria-current={t === tri ? 'page' : undefined} data-tri={t}>
                 {libelleTri(t, vue)}
               </Link>
             ))}
           </nav>
+        </div>
+        <div className="dm-option">
+          <span className="dm-etiquette" id="dm-nonreglees">{DEMANDES.nonReglees.libelle}</span>
+          <nav className="segmente" aria-labelledby="dm-nonreglees">
+            <Link href={hrefDemandes({ ...etat, nonReglees: null })} aria-current={nonReglees === null ? 'page' : undefined} data-nonreglees="toutes">{DEMANDES.nonReglees.toutes}</Link>
+            {SEUILS_NON_REGLEES.map((n) => (
+              <Link key={n} href={hrefDemandes({ ...etat, nonReglees: n })} aria-current={n === nonReglees ? 'page' : undefined} data-nonreglees={n}>{DEMANDES.nonReglees.seuil(n)}</Link>
+            ))}
+          </nav>
+          {nonReglees !== null && <p className="dm-option-aide caption" data-limite-nonreglees>{DEMANDES.nonReglees.limite}</p>}
         </div>
       </div>
 

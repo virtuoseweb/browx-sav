@@ -2,7 +2,8 @@
 // Rien n'est inventé : chaque phrase part d'une donnée lue (Shopify, base) ; une donnée absente donne null, et la page ne dit rien.
 // Le rythme d'achat est une estimation (dernière commande + écart moyen, lib/business.ts `activite`), jamais une promesse : « vers le ».
 import type { Activite } from './business.ts';
-import { FICHE_CLIENTE, SUJET_AUTRE, sansAnnulees } from './vocabulaire-equipe.ts';
+import { FICHE_CLIENTE, SUJET_AUTRE, bilanEtat, sansAnnulees } from './vocabulaire-equipe.ts';
+import type { ComptesEtat, Statut } from './demandes-etat.ts';
 import { CATEGORIE_FORMULAIRE_EQUIPE } from './vocabulaire-identite.ts';
 import { LISTES } from './vocabulaire-listes.ts';
 import { cleSujet, sujetAffiche } from './demandes.ts';
@@ -157,17 +158,16 @@ export function achats(commandes: readonly { annuleeLe: string | null; lignes: s
 
 // --- Ses demandes ---
 
-// « 3 demandes pour 8 commandes, toutes réglées sauf une. » ; commandes inconnues : la première moitié seule. Aucune demande : la phrase vide.
-export function phraseDemandes(total: number, enCours: number, commandes: number | null): string {
+// État de ses demandes en une phrase (lib/demandes-etat.ts : quatre statuts, parts disjointes). Plusieurs : « 4 demandes pour 8 commandes : 1 à vous
+// de répondre, 1 en cours, 2 réglées. » ; une seule : « 1 demande, réglée. » ; commandes inconnues : la première moitié seule ; aucune demande : la phrase vide.
+// « Autre demande » n'est citée que s'il y en a (jamais comptée « en cours »).
+export function phraseDemandes(c: ComptesEtat, commandes: number | null): string {
+  const total = c.aVous + c.enCours + c.reglees + c.autres;
   if (total === 0) return FICHE_CLIENTE.aucuneDemande;
   const tete = `${pluriel(total, 'demande', 'demandes')}${commandes === null ? '' : ` pour ${pluriel(commandes, 'commande', 'commandes')}`}`;
-  let etat: string;
-  if (total === 1) etat = enCours === 1 ? 'en cours' : 'réglée';
-  else if (enCours === 0) etat = 'toutes réglées';
-  else if (enCours === total) etat = 'toutes en cours';
-  else if (enCours === 1) etat = 'toutes réglées sauf une';
-  else etat = `dont ${enCours} en cours`;
-  return `${tete}, ${etat}.`;
+  if (total > 1) return `${tete} : ${bilanEtat(c)}.`;
+  const seul: Statut = c.aVous === 1 ? 'aVous' : c.enCours === 1 ? 'enCours' : c.reglees === 1 ? 'reglee' : 'autre';
+  return `${tete}, ${FICHE_CLIENTE.etatUneDemande[seul]}.`;
 }
 
 // --- Sujet d'une demande ---
@@ -251,9 +251,11 @@ export function retoursEquipe(statuts: readonly string[]): string | null {
 // Étiquette Shopify des professionnelles (ETIQUETTE_PRO de connectors/shopify.ts, à confirmer par Brow.X), sans casse.
 export const estPro = (tags: readonly string[], etiquette: string): boolean => tags.some((t) => t.toLocaleLowerCase('fr') === etiquette.toLocaleLowerCase('fr'));
 
-// Demande en cours la plus récente (dernier message) : la cible de « Voir sa demande en cours ».
-export function demandeEnCours<T extends { majLe: Date }>(enCours: readonly T[]): T | null {
-  return enCours.reduce<T | null>((m, d) => (m === null || d.majLe.getTime() > m.majLe.getTime() ? d : m), null);
+// Cible de « Voir sa demande en cours » : une demande « À vous de répondre » d'abord (la plus récente d'entre elles), sinon la plus récente des
+// autres demandes non réglées. `enCours` : les demandes non réglées avec leur statut (components/crm.tsx statutDemande).
+export function demandeEnCours<T extends { majLe: Date; statut: Statut }>(enCours: readonly T[]): T | null {
+  const plusRecente = (l: readonly T[]) => l.reduce<T | null>((m, d) => (m === null || d.majLe.getTime() > m.majLe.getTime() ? d : m), null);
+  return plusRecente(enCours.filter((d) => d.statut === 'aVous')) ?? plusRecente(enCours);
 }
 
 // Libellé d'une source externe (état Futurlog « En transit ») glissé dans une phrase : minuscule initiale, sauf un sigle (« GLS »).
