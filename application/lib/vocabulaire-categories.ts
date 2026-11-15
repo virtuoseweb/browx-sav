@@ -2,7 +2,7 @@
 // détail de « Autre » (sous-catégorie, core/sous-categorie-codes.ts). Fichier à part de lib/vocabulaire-equipe.ts, qui reste la table des motifs
 // de départ (motifEquipe) : raisonExacte la complète avec ce que la décision sait de plus (lectures A et B, langue) et se replie sur elle.
 // Phrases courtes, sans détail technique, jamais un code. Une clé absente de ces tables n'est jamais devinée : repli, ou null.
-import { FAMILLE_INTENTION } from '../../store/categories.ts';
+import { FAMILLE_INTENTION } from '../../store/familles-intention.ts';
 import { SOUS_CATEGORIES_IA, SOUS_CATEGORIES_MOTIF } from '../../core/sous-categorie-codes.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
 import { PHRASES, SUJETS, SUJET_QUESTION_AVANT_ACHAT, motifEquipe } from './vocabulaire-equipe.ts';
