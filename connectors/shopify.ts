@@ -60,6 +60,29 @@ const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 const texte = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
 
+// Nom d'une personne tel que Shopify le donne : jamais une adresse (Shopify rend l'e-mail comme displayName d'une fiche sans prénom ni nom), au moins
+// une lettre, 80 caractères au plus.
+const nomDePersonne = (v: unknown): string | null => {
+  const n = texte(v)?.replace(/\s+/g, ' ') ?? null;
+  return n === null || n.includes('@') || n.length > 80 || !/\p{L}/u.test(n) ? null : n;
+};
+const champ = (o: unknown, cle: string): unknown => (estObjet(o) ? o[cle] : undefined);
+
+// Nom de la cliente, en cascade (Simon, 2026-11-15 : chercher par chaque source jusqu'à trouver, jamais s'arrêter à la première absente) :
+//   1. fiche client : displayName ; 2. prénom et nom de la fiche ; 3. nom de son adresse par défaut ;
+//   4. commande lue : nom de l'adresse de facturation (la personne qui a payé) ; 5. nom de l'adresse de livraison (peut être un tiers : un cadeau).
+// Le message (champ « Nom » du formulaire, nom de l'expéditeur) vient après, côté application (lib/nom-affiche.ts). null : aucune source n'a de nom.
+// Champs de la documentation Admin GraphQL (Customer.firstName, lastName, defaultAddress.name ; Order.shippingAddress.name, billingAddress.name),
+// lus par un appel réel le 2026-11-15 (sonde en lecture seule, présence seulement).
+export function nomShopify(client: unknown, commande: unknown = null): string | null {
+  const prenomNom = [nomDePersonne(champ(client, 'firstName')), nomDePersonne(champ(client, 'lastName'))].filter((x) => x !== null).join(' ');
+  return nomDePersonne(champ(client, 'displayName')) ?? nomDePersonne(prenomNom) ?? nomDePersonne(champ(champ(client, 'defaultAddress'), 'name'))
+    ?? nomDePersonne(champ(champ(commande, 'billingAddress'), 'name')) ?? nomDePersonne(champ(champ(commande, 'shippingAddress'), 'name'));
+}
+// Champs GraphQL de la cascade (à ajouter au client et à la commande lus).
+const NOMS_CLIENT = 'displayName firstName lastName defaultAddress { name }';
+const NOMS_COMMANDE = 'billingAddress { name } shippingAddress { name }';
+
 const codeSur = (v: unknown, repli: string): string => (typeof v === 'string' && CODE_SUR.test(v) ? v : repli);
 
 // Attente annulable : le signal coupe le minuteur, l'appelant voit alors l'attente rendue tout de suite (la boucle de réessai s'arrête au test du signal).
@@ -347,7 +370,7 @@ export interface FicheCommandeShopify {
 }
 
 const REQUETE_FICHE = `query FicheCommande($recherche: String!) {
-  orders(first: 3, query: $recherche) { nodes { ...ChampsCommande tags customer { id displayName tags numberOfOrders } } }
+  orders(first: 3, query: $recherche) { nodes { ...ChampsCommande tags ${NOMS_COMMANDE} customer { id ${NOMS_CLIENT} tags numberOfOrders } } }
 }${CHAMPS}`;
 
 // « gid://shopify/Customer/123 » → '123' ; autre forme : null (jamais une valeur inventée).
@@ -364,7 +387,7 @@ export function decoderFiche(brut: unknown): FicheCommandeShopify {
   const c = estObjet(b.customer) ? b.customer : null;
   // numberOfOrders est un UnsignedInt64, sérialisé en chaîne.
   const n = c === null ? null : typeof c.numberOfOrders === 'string' && /^\d{1,9}$/.test(c.numberOfOrders) ? Number(c.numberOfOrders) : null;
-  return { commande, tags: tagsDe(b.tags), client: c === null ? null : { id: idClient(c.id), nom: texte(c.displayName), tags: tagsDe(c.tags), commandes: n } };
+  return { commande, tags: tagsDe(b.tags), client: c === null ? null : { id: idClient(c.id), nom: nomShopify(c, b), tags: tagsDe(c.tags), commandes: n } };
 }
 
 // Même garde et même revérification du nom que commandeParNom ; null quand aucune commande ne porte exactement ce nom.
@@ -463,7 +486,7 @@ export interface ClientDeCommande {
 const CHAMPS_CLIENT = `
 fragment ChampsClient on Customer {
   id
-  displayName
+  ${NOMS_CLIENT}
   defaultEmailAddress { emailAddress }
   numberOfOrders
   amountSpent { amount currencyCode }
@@ -498,7 +521,7 @@ const REQUETE_FICHE_CLIENT = `query FicheClient($id: ID!, $apres: String) {
 }${CHAMPS_CLIENT}${CHAMPS}`;
 
 const REQUETE_CLIENTS_DES_COMMANDES = `query ClientsDesCommandes($recherche: String!) {
-  orders(first: ${NUMEROS_MAX}, query: $recherche) { nodes { name email customer { id displayName } } }
+  orders(first: ${NUMEROS_MAX}, query: $recherche) { nodes { name email ${NOMS_COMMANDE} customer { id ${NOMS_CLIENT} } } }
 }`;
 
 export function decoderClient(brut: unknown): ClientShopify {
@@ -516,7 +539,7 @@ export function decoderClient(brut: unknown): ClientShopify {
   const creeeLe = derniere === null ? null : texte(derniere.createdAt);
   return {
     id,
-    nom: texte(brut.displayName),
+    nom: nomShopify(brut),
     email: email?.toLowerCase() ?? null,
     telephone: tel,
     commandes: n,
@@ -611,7 +634,7 @@ export async function clientsDesCommandes(config: ConfigShopify, jeton: string, 
     if (numero === null) throw forme();
     if (!voulus.has(numero)) return [];
     const c = estObjet(o.customer) ? o.customer : null;
-    return [{ numero, email: texte(o.email)?.toLowerCase() ?? null, clientId: c === null ? null : idClient(c.id), nom: c === null ? null : texte(c.displayName) }];
+    return [{ numero, email: texte(o.email)?.toLowerCase() ?? null, clientId: c === null ? null : idClient(c.id), nom: nomShopify(c, o) }];
   });
 }
 

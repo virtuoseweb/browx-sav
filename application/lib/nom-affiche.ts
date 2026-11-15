@@ -3,7 +3,10 @@
 // citée a été retrouvée avec l'adresse de la cliente. Une empreinte absente du dictionnaire ne prouve rien : aucun n° cité, n° au-delà de
 // NUMEROS_MAX (connectors/shopify.ts), n° d'un autre système, commande d'une autre personne. L'absence de compte n'est vérifiée que dans un
 // cas : la commande de la cliente a été lue et elle n'a pas de client Shopify (`id` null, commande passée sans compte).
-//   Ordre : le nom Shopify du client (retrouvé par une commande citée ou par l'identifiant gardé au passage), sinon le nom lu dans l'e-mail.
+//   Ordre (cascade, Simon 2026-11-15 : chaque source est essayée jusqu'à trouver un nom) : Shopify (connectors/shopify.ts nomShopify : fiche,
+//   prénom et nom, adresse par défaut, facturation puis livraison de la commande), par une commande citée puis par l'identifiant gardé au passage ;
+//   puis le nom lu dans le dernier message de la cliente (champ « Nom » du formulaire, sinon l'expéditeur : lib/noms-clients.ts avecNomsDesMessages,
+//   ou le fil déjà lu en direct).
 //   Administration : le nom, sinon l'empreinte courte (« Client 0edcfaac9016 ») ou « Client inconnu ».
 //   Équipe : le nom ; « Cliente sans compte Shopify » si l'absence est vérifiée ; sinon « Nom indisponible ». Jamais l'empreinte.
 import type { NomDeClient } from './lecture-directe.ts';
@@ -11,7 +14,8 @@ import type { Role } from '../../store/reglages.ts';
 import { NOM_INDISPONIBLE, PHRASES } from './vocabulaire-equipe.ts';
 
 // Shopify rend l'adresse e-mail comme displayName quand la fiche n'a ni prénom ni nom : ce n'est pas un nom (jamais affichée comme telle).
-const nomShopifyUtilisable = (n: string | null | undefined): n is string => n != null && !n.includes('@');
+export const nomUtilisable = (n: string | null | undefined): n is string => n != null && !n.includes('@');
+const nomShopifyUtilisable = nomUtilisable;
 
 export type NomsClients = Record<string, NomDeClient> | null;
 

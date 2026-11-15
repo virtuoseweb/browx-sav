@@ -28,6 +28,7 @@ import { etatsFuturlog, observationsColis } from '../../store/schema.ts';
 import type { ExpeditionGardee } from '../../store/schema.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import { numeroDeRecherche } from '../../store/vue-client.ts';
+import { nomLuDansUnMessage } from './nom-affiche.ts';
 
 export const DELAI_LECTURE_MS = 8_000;
 export const FILS_MAX = 10; // fils Gmail lus pour un dossier
@@ -223,6 +224,42 @@ export async function lireFils(env: Env, filIds: string[], o: Options = {}): Pro
       manquants: echecs.map(({ id, erreur }) => ({ id, code: erreur instanceof ErreurGmail ? erreur.code : null })),
       nonLus: filIds.length - lus.length,
     };
+  }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// Dernier recours de la cascade du nom (lib/nom-affiche.ts) : nom lu dans le dernier message de la cliente de chaque fil (champ « Nom » du
+// formulaire, sinon nom de l'expéditeur ; auteurAffiche), pour les seules lignes qu'aucune source Shopify n'a nommées. Un message ne compte que si
+// son adresse a l'empreinte de la cliente (une collègue en copie ne la nomme pas). Au plus NOMS_FILS_MAX fils, par paquets de NOMS_FILS_PAQUET
+// (quota Gmail) ; un fil illisible reste sans nom, les autres sont rendus. Le nom ne vit que le temps du rendu.
+export const NOMS_FILS_MAX = 30;
+const NOMS_FILS_PAQUET = 6;
+export function nomDeLaClienteDansLeFil(fil: FilGmail, empreinte: string): string | null {
+  const siens = fil.messages.filter((m) => !m.labelIds.includes('DRAFT')).map((m) => ({ ...auteurAffiche(m), date: m.date }))
+    .filter((m) => hacherDemandeur(m.adresse) === empreinte).sort((a, b) => b.date - a.date);
+  for (const m of siens) {
+    const n = nomLuDansUnMessage(m.de);
+    if (n !== null) return n;
+  }
+  return null;
+}
+export async function lireNomsDesFils(env: Env, fils: { filId: string; empreinte: string }[], o: Options = {}): Promise<Lecture<Record<string, string>>> {
+  const acces = accesGmail(env);
+  if (acces === null) return nonConfigure;
+  const lus = fils.slice(0, NOMS_FILS_MAX);
+  if (lus.length === 0) return { etat: 'ok', valeur: {} };
+  return borner(() => avecJetonGmail(acces, o, async (token) => {
+    const noms: Record<string, string> = {};
+    for (let i = 0; i < lus.length; i += NOMS_FILS_PAQUET) {
+      const paquet = lus.slice(i, i + NOMS_FILS_PAQUET);
+      const r = await Promise.allSettled(paquet.map((f) => getThread(token, f.filId)));
+      r.forEach((x, j) => {
+        const f = paquet[j]!;
+        if (x.status !== 'fulfilled' || noms[f.empreinte] !== undefined) return;
+        const n = nomDeLaClienteDansLeFil(x.value, f.empreinte);
+        if (n !== null) noms[f.empreinte] = n;
+      });
+    }
+    return noms;
   }), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 

@@ -6,6 +6,7 @@ import { reessais } from '../../connectors/gmail.ts';
 import { reessaisShopify } from '../../connectors/shopify.ts';
 import { hacherDemandeur } from '../../store/db.ts';
 import {
+  NOMS_FILS_MAX, lireNomsDesFils,
   FILS_MAX, MARGE_JETON_MS, TROUVES_MAX, borner, colisImmobiles, lireActiviteClient, lireClientShopify, lireClientsShopify, lireColisImmobiles, lireCommandeShopify,
   lireComptesSegments, lireConsentementSegment, lireFicheClient, lireFilBrut, lireFils, lireNombreCommandes, lireNomsClients, lireProduitsComparees, lireSegment, lireSegmentPage, lireVentes, lireVentesComparees,
   rechercherClientsShopify, requeteColisEnRoute, viderJetons,
@@ -197,6 +198,40 @@ describe('Gmail en direct (fetch global simulé)', () => {
     assert.equal(appels.filter((a) => /\/threads\//.test(a.url)).length, FILS_MAX);
     assert.equal(r.valeur.fils.length, FILS_MAX);
     assert.equal(r.valeur.nonLus, 1);
+  });
+
+  it('noms lus dans les fils (dernier recours de la cascade) : formulaire Shopify par son champ « Nom », sinon l\'expéditeur ; une collègue en copie ne nomme pas la cliente ; fil illisible : sans nom', async () => {
+    const formulaire = (id: string, date: number) => ({ id, labelIds: ['INBOX'], internalDate: String(date),
+      payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: 'Boutique <mailer@shopify.com>' }, { name: 'Reply-To', value: 'forme@example.test' },
+        { name: 'Subject', value: 'Nouveau message de client sur Boutique Fictive' }], body: { data: b64('Nom:\nPrenom-Form Nom-Form\n\nE-mail:\nforme@example.test\n\nMessage:\nTexte fictif') } } });
+    globalThis.fetch = simule([
+      [/token$/, () => json({ access_token: 'at-fictif' })],
+      [/\/threads\/f1\?/, () => json({ id: 'f1', historyId: '1', messages: [
+        message('m1', 'Cliente Fictive <cliente@example.test>', 'Texte fictif', 1000),
+        message('m2', 'Collegue Fictive <collegue@example.test>', 'Texte fictif', 2000),
+        message('m3', 'Brouillon Fictif <cliente@example.test>', 'Texte fictif', 3000, ['DRAFT']),
+      ] })],
+      [/\/threads\/f2\?/, () => json({ id: 'f2', historyId: '1', messages: [message('m1', 'sansnom@example.test', 'Texte fictif', 1000)] })],
+      [/\/threads\/f3\?/, () => json({ error: { code: 404, status: 'NOT_FOUND' } }, 404)],
+      [/\/threads\/f4\?/, () => json({ id: 'f4', historyId: '1', messages: [formulaire('m1', 1000)] })],
+    ]).fetch;
+    const E = (a: string) => hacherDemandeur(a)!;
+    const r = await lireNomsDesFils(ENV_GMAIL, [{ filId: 'f1', empreinte: E('cliente@example.test') }, { filId: 'f2', empreinte: E('sansnom@example.test') },
+      { filId: 'f3', empreinte: E('perdu@example.test') }, { filId: 'f4', empreinte: E('forme@example.test') }]);
+    assert.ok(r.etat === 'ok', JSON.stringify(r));
+    assert.deepEqual(r.valeur, { [E('cliente@example.test')]: 'Cliente Fictive', [E('forme@example.test')]: 'Prenom-Form Nom-Form' });
+  });
+
+  it(`noms lus dans les fils : au plus ${NOMS_FILS_MAX} fils, aucun appel sans fil`, async () => {
+    const { fetch, appels } = simule([
+      [/token$/, () => json({ access_token: 'at-fictif' })],
+      [/\/threads\/(f\d+)\?/, (a) => json({ id: /threads\/(f\d+)/.exec(a.url)![1], historyId: '1', messages: [] })],
+    ]);
+    globalThis.fetch = fetch;
+    assert.deepEqual(await lireNomsDesFils(ENV_GMAIL, []), { etat: 'ok', valeur: {} });
+    const r = await lireNomsDesFils(ENV_GMAIL, Array.from({ length: NOMS_FILS_MAX + 5 }, (_, i) => ({ filId: `f${i}`, empreinte: `e${i}` })));
+    assert.ok(r.etat === 'ok');
+    assert.equal(appels.filter((a) => /\/threads\//.test(a.url)).length, NOMS_FILS_MAX);
   });
 
   it('jeton refusé par Google : indisponible (refus)', async () => {

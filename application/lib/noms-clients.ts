@@ -3,13 +3,14 @@
 // si l'empreinte de l'adresse de la commande est celle de la cliente). Rien en base ni en URL : le nom ne vit que le temps du rendu. Shopify
 // indisponible (non configuré, délai, refus) : `null`, l'empreinte courte reste affichée par l'appelant.
 import 'server-only';
-import { inArray } from 'drizzle-orm';
+import { desc, inArray } from 'drizzle-orm';
 import { decisions } from '../../store/schema.ts';
 import type { DossierResume } from '../../store/vue-client.ts';
 import { base } from './base.ts';
-import { lireNomsClients, lireNomsParIds } from './lecture-directe.ts';
+import { lireNomsClients, lireNomsDesFils, lireNomsParIds } from './lecture-directe.ts';
+import type { NomDeClient } from './lecture-directe.ts';
 import { identitesParEmpreintes } from '../../store/identite.ts';
-import { fusionnerIdentites } from './nom-affiche.ts';
+import { fusionnerIdentites, nomUtilisable } from './nom-affiche.ts';
 
 export type { NomsClients } from './nom-affiche.ts';
 import type { NomsClients } from './nom-affiche.ts';
@@ -31,14 +32,36 @@ export function regrouper(paires: { empreinte: string | null; numeros: string[] 
 // Complète les noms par l'identité gardée au passage (decisions.client_shopify_id : client retrouvé par l'adresse ou, à confirmer, par le nom) :
 // une demande sans n° de commande a donc un nom. Une requête de lecture en base et une requête Shopify pour toute la liste ; une panne de l'une
 // ou de l'autre laisse les noms déjà lus.
+// Cascade complète (lib/nom-affiche.ts) : après les commandes citées, l'identité gardée au passage, puis le nom lu dans le dernier message de la
+// cliente (avecNomsDesMessages). Chaque étape ne cherche que les empreintes encore sans nom ; une étape en panne laisse les noms déjà trouvés.
 export async function avecIdentites(noms: NomsClients, empreintes: string[]): Promise<NomsClients> {
   if (noms === null) return null;
-  const sans = [...new Set(empreintes)].filter((e) => noms[e]?.nom == null);
+  const sans = sansNom(noms, empreintes);
   if (sans.length === 0) return noms;
+  let r = noms;
   try {
     const identites = await identitesParEmpreintes(base().db, sans);
     const lecture = await lireNomsParIds(process.env, [...identites.values()].flatMap((i) => i.clientShopifyId ?? []));
-    return lecture.etat === 'ok' ? fusionnerIdentites(noms, identites, lecture.valeur) : noms;
+    if (lecture.etat === 'ok') r = fusionnerIdentites(noms, identites, lecture.valeur);
+  } catch { /* identité illisible : l'étape suivante cherche quand même */ }
+  return avecNomsDesMessages(r, empreintes);
+}
+
+const sansNom = (noms: Record<string, NomDeClient>, empreintes: string[]): string[] => [...new Set(empreintes)].filter((e) => !nomUtilisable(noms[e]?.nom));
+
+// Dernier recours : le nom lu dans le dernier fil de chaque cliente encore sans nom (lecture Gmail bornée, lib/lecture-directe.ts lireNomsDesFils).
+// L'identifiant Shopify déjà connu est gardé ; le nom ne vit que le temps du rendu.
+export async function avecNomsDesMessages(noms: Record<string, NomDeClient>, empreintes: string[]): Promise<Record<string, NomDeClient>> {
+  const sans = sansNom(noms, empreintes);
+  if (sans.length === 0) return noms;
+  try {
+    const fils = await base().db.selectDistinctOn([decisions.demandeurHache], { empreinte: decisions.demandeurHache, filId: decisions.filId }).from(decisions)
+      .where(inArray(decisions.demandeurHache, sans)).orderBy(decisions.demandeurHache, desc(decisions.decideLe), desc(decisions.id));
+    const lecture = await lireNomsDesFils(process.env, fils.flatMap((f) => (f.empreinte === null ? [] : [{ filId: f.filId, empreinte: f.empreinte }])));
+    if (lecture.etat !== 'ok') return noms;
+    const r = { ...noms };
+    for (const [e, nom] of Object.entries(lecture.valeur)) r[e] = { id: noms[e]?.id ?? null, nom };
+    return r;
   } catch {
     return noms;
   }

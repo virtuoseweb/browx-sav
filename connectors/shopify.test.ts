@@ -2,6 +2,7 @@ import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  nomShopify,
   suiviDeCommande,
   commandeParNom,
   commandesDuClient,
@@ -367,7 +368,7 @@ describe('fiche de commande (application) : commande, tags et client Shopify, le
     assert.equal(appels.length, 1);
     const corps = corpsGraphql(appels[0]!);
     assert.match(corps.query, /^\s*query\b/);
-    assert.match(corps.query, /customer \{ id displayName tags numberOfOrders \}/);
+    assert.match(corps.query, /customer \{ id displayName firstName lastName defaultAddress \{ name \} tags numberOfOrders \}/);
     assert.deepEqual(corps.variables, { recherche: 'name:#15400' });
     assert.equal(appels[0]!.init.headers && (appels[0]!.init.headers as Record<string, string>)['x-shopify-access-token'], JETON);
     assert.equal(f!.commande.numero, '#15400');
@@ -541,6 +542,28 @@ describe('client de chaque commande citée', () => {
       { numero: '#15400', email: 'cliente1@example.test', clientId: '1001', nom: 'Prenom-Test Nom-Test' },
       { numero: '#15401', email: null, clientId: null, nom: null },
     ]);
+  });
+
+  it('fiche sans prénom ni nom (displayName = adresse) : le nom vient de la fiche, de son adresse par défaut, puis de la facturation, puis de la livraison ; commande sans compte nommée par ses adresses', async () => {
+    const { fetch, appels } = fauxFetch([json({ data: { orders: { nodes: [
+      { ...ordre('#15400', 'a@example.test', { id: gid(1), displayName: 'a@example.test', firstName: null, lastName: 'Nom-Test' }) },
+      { ...ordre('#15401', 'b@example.test', { id: gid(2), displayName: 'b@example.test', defaultAddress: { name: 'Prenom-Defaut Nom' } }), billingAddress: { name: 'Autre Personne' } },
+      { ...ordre('#15402', 'c@example.test', { id: gid(3), displayName: 'c@example.test', defaultAddress: null }), billingAddress: { name: 'Prenom-Fact Nom' }, shippingAddress: { name: 'Cadeau Tiers' } },
+      { ...ordre('#15403', 'd@example.test', null), billingAddress: null, shippingAddress: { name: 'Prenom-Liv Nom' } },
+      { ...ordre('#15404', 'e@example.test', { id: gid(5), displayName: 'e@example.test' }), billingAddress: { name: 'e@example.test' }, shippingAddress: { name: '  ' } },
+    ] } } })]);
+    const r = await clientsDesCommandes(config(fetch), JETON, ['#15400', '#15401', '#15402', '#15403', '#15404']);
+    assert.deepEqual(r.map((x) => x.nom), ['Nom-Test', 'Prenom-Defaut Nom', 'Prenom-Fact Nom', 'Prenom-Liv Nom', null]);
+    assert.equal(r[3]!.clientId, null);
+    assert.match(corpsGraphql(appels[0]!).query, /billingAddress \{ name \} shippingAddress \{ name \} customer \{ id displayName firstName lastName defaultAddress \{ name \} \}/);
+  });
+
+  it('cascade du nom (nomShopify) : une adresse ou un texte sans lettre ne sont jamais un nom ; displayName utilisable d\'abord', () => {
+    assert.equal(nomShopify({ displayName: 'Prenom Nom', firstName: 'X', lastName: 'Y' }), 'Prenom Nom');
+    assert.equal(nomShopify({ displayName: 'x@example.test', firstName: 'Prenom', lastName: 'Nom' }), 'Prenom Nom');
+    assert.equal(nomShopify({ displayName: '---' }, { billingAddress: { name: '12345' }, shippingAddress: { name: 'Nom   Livraison' } }), 'Nom Livraison');
+    assert.equal(nomShopify(null, null), null);
+    assert.equal(nomShopify({ displayName: 'n'.repeat(81) }), null);
   });
 
   it(`aucun n° : aucun appel ; n° hostile ou plus de ${NUMEROS_MAX} n° : refusés avant tout appel`, async () => {
