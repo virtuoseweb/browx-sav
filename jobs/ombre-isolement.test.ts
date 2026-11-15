@@ -1,6 +1,7 @@
 // Isolement de la route d'ombre « première lecture » : les tables routes_ombre et essais_ombre et leur interrupteur ne sont connus que de leurs quatre modules
 // (store/schema-ombre.ts, store/ombre-humain.ts, jobs/ombre-humain.ts, scripts/mesure-ombre.ts) ; ni le moteur (jobs/actions.ts, le disjoncteur,
-// le rapport, le canvas, le tableau) ni l'application ne les lisent. Et aucun de ces modules n'entre dans la version du routeur : les décisions
+// le rapport, le canvas, le tableau) ne les lit ; l'application ne nomme jamais ces tables, elle ne lit l'ombre que par les deux sorties de store/ombre-humain.ts
+// (ombreDuDossierSql, lireOmbreDesDossiers : lot « Demandes justes »). Et aucun de ces modules n'entre dans la version du routeur : les décisions
 // réelles gardent leur version. Lecture des sources seulement, sans base.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';

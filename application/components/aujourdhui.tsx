@@ -39,7 +39,7 @@ import { nomLuDuFil } from '../lib/nom-affiche.ts';
 import { estAdresseBrowX } from '../../jobs/entree.ts';
 import { DemanderAgentGrand } from './demander-agent.tsx';
 import { decisionsLuesDesDossiers, requeteAVousAccueil, sujetsDesDossiers } from '../lib/demandes-base.ts';
-import { sujetAffiche } from '../lib/demandes.ts';
+import { sujetAffiche, titreDate } from '../lib/demandes.ts';
 import { agentBoutiqueOuvert } from './agent-boutique.ts';
 import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, SUJET_AUTRE } from '../lib/vocabulaire-equipe.ts';
 import { raisonExacte, sujetAffine } from '../lib/vocabulaire-categories.ts';
@@ -83,12 +83,16 @@ async function PhraseDuJour() {
 
 interface Demande {
   dossier: number;
-  depuis: Date; // décision d'exception non réglée la plus ancienne de la demande, sinon le dernier message lu : depuis quand elle attend
+  depuis: Date; // décision d'exception non réglée la plus ancienne de la demande, sinon le dernier message lu : sert à reconnaître une réponse tapée dans Gmail
+  recuLe: Date; // la date affichée, la même que la liste des demandes (lib/demandes-base.ts dateDemandeEnBase) : le dernier message de la cliente chez Gmail, sinon l'heure de lecture
+  recuSource: 'gmail' | 'lecture';
   derniere: number | null; // exception à montrer (la plus récente du routeur, sinon celle de l'exécuteur), sinon la dernière décision
   nombre: number; // exceptions non réglées : « C'est réglé » d'ici n'en règle qu'une, il n'est proposé que pour une seule (jamais pour 0)
 }
 interface LigneDemande {
   depuis: Date;
+  recuLe: Date;
+  recuSource: 'gmail' | 'lecture';
   decision: number; // l'exception : raison, geste « C'est réglé »
   source: number; // décision qui dit le sujet et la cliente : l'exception, ou la dernière décision du routeur du dossier (exception de l'exécuteur)
   dossier: number;
@@ -138,7 +142,7 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     const cle = sujets.get(d.dossier) ?? null;
     const raison = raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue ?? retenue.langue });
     return [{
-      depuis: d.depuis, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
+      depuis: d.depuis, recuLe: d.recuLe, recuSource: d.recuSource, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
       sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier)),
       // La raison générique (« Demande à lire ») n'apprend rien de plus que la ligne elle-même : tue.
       // Sans exception en attente (prise, envoi incertain), le motif de la dernière décision n'est pas une raison d'attendre.
@@ -253,7 +257,7 @@ function ListeDemandes({ lignes, maintenant, role, noms, fils, boite = null }: {
                 : extrait !== null && <ExtraitCliente texte={extrait} />}
             </div>
             <div className="aj-action">
-              <time className="aj-age" dateTime={l.depuis.toISOString()}>{depuisQuand(l.depuis, maintenant)}</time>
+              <time className="aj-age" dateTime={l.recuLe.toISOString()} title={titreDate(l.recuSource)} data-date-source={l.recuSource}>{l.recuSource === 'gmail' ? depuisQuand(l.recuLe, maintenant) : AUJOURDHUI.lueIlYa(depuisQuand(l.recuLe, maintenant))}</time>
               {repondu && l.nombre === 1
                 ? (
                   // Geste existant (exceptions/commandes-exceptions.ts, traiter) : une exception marquée, retour sur la page de la demande.

@@ -91,7 +91,7 @@ describe('borne : des clientes entières', () => {
 describe('adresses de la liste : segment, sujet, affichage et tri se suivent', () => {
   it('les valeurs par défaut ne s’écrivent pas : /dossiers reste /dossiers', () => {
     assert.equal(hrefDemandes({ vue: 'a-vous', sujet: null, affichage: 'demandes', tri: 'recentes' }), '/dossiers');
-    assert.equal(hrefDemandes({ vue: 'service', sujet: 'facture', affichage: 'clientes', tri: 'attente' }), '/dossiers?vue=service&sujet=facture&affichage=clientes&tri=attente');
+    assert.equal(hrefDemandes({ vue: 'traitees', sujet: 'facture', affichage: 'clientes', tri: 'attente' }), '/dossiers?vue=traitees&sujet=facture&affichage=clientes&tri=attente');
     assert.equal(hrefDemandes({ vue: 'a-vous', sujet: null, affichage: 'demandes', tri: 'recentes', page: 2 }), '/dossiers?page=2');
   });
   it('lecture des paramètres : une valeur inconnue rend le défaut', () => {
@@ -129,8 +129,8 @@ describe('mots de l’équipe', () => {
 describe('requêtes de l’affichage par cliente (forme du SQL)', () => {
   const db = drizzle.mock();
   it('tri « en attente » : le dernier message le plus ancien d’abord ; défaut inchangé', () => {
-    assert.match(requeteDemandes(db, 'aVous', null, MAINTENANT, 51, 0, 'attente').toSQL().sql, /order by coalesce\(\(select max\("dmx"\."decide_le"\)[^]*\) asc, "dossiers"\."id" asc/);
-    assert.match(requeteDemandes(db, 'aVous', null, MAINTENANT, 51, 0).toSQL().sql, /order by coalesce\(\(select max\("dmx"\."decide_le"\)[^]*\) desc, "dossiers"\."id" desc/);
+    assert.match(requeteDemandes(db, 'aVous', null, MAINTENANT, 51, 0, 'attente').toSQL().sql, /order by coalesce\(\(select "fc"\."dernier_message_le"[^]*"dmx"\."decide_le"[^]*\) asc, "dossiers"\."id" asc/);
+    assert.match(requeteDemandes(db, 'aVous', null, MAINTENANT, 51, 0).toSQL().sql, /order by coalesce\(\(select "fc"\."dernier_message_le"[^]*"dmx"\."decide_le"[^]*\) desc, "dossiers"\."id" desc/);
   });
   it('clientes du segment : clé par identité gardée, cumul et total calculés en base, e-mails ignorés exclus', () => {
     const t = requeteClientesDuSegment(db, 'aVous', 'suivi_colis', MAINTENANT, 'attente', 201).toSQL().sql;

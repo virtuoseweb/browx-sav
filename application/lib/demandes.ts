@@ -3,10 +3,13 @@
 // segmenté, sujet, nom court de la cliente, dates à l'heure de Paris, phrase « En bref », raison du passage de main. Les mots viennent de
 // lib/vocabulaire-equipe.ts ; une valeur absente ne produit pas de phrase (rien de supposé).
 import {
-  DEMANDE, EN_BREF, ETATS_DEMANDE, EXPEDITION_EQUIPE, FLUX_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_CAUSE, REPONSE_EQUIPE, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
-  STATUT_BROUILLON_EQUIPE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, transporteurEquipe,
+  DEMANDE, DEMANDES, EN_BREF, ETATS_DEMANDE, ETAT_UNE_DEMANDE, EXPEDITION_EQUIPE, FLUX_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_CAUSE, REPONSE_EQUIPE, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
+  STATUT_BROUILLON_EQUIPE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, TRAITEMENT, transporteurEquipe,
 } from './vocabulaire-equipe.ts';
 import { IDENTITE } from './vocabulaire-identite.ts';
+import { phraseAurait, traitementEnMots } from './traitement-service.ts';
+import type { TraitementEnMots } from './traitement-service.ts';
+import type { TraitementLu } from './demandes-base.ts';
 import type { ExpeditionGardee } from '../../store/schema.ts';
 import type { ElementChronologie } from '../../store/vue-client.ts';
 import { raisonExacte } from './vocabulaire-categories.ts';
@@ -20,18 +23,21 @@ import type { GroupeDemandes } from './vocabulaire-equipe.ts';
 type Recherche = Record<string, string | string[] | undefined>;
 const seule = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
 
-// --- Vue (contrôle segmenté) : `?vue=a-vous|service|reglees`, défaut « a-vous » ---
+// --- Vue (contrôle segmenté) : `?vue=a-vous|attente|traitees|reglees|autres`, défaut « a-vous » ---
+// `service` (ancien lien, « Le service s'en occupe » : le reste) mène à « Traitées par le service », jamais en silence à « À vous de répondre ».
 
-export const VUES = ['a-vous', 'service', 'reglees'] as const;
+export const VUES = ['a-vous', 'attente', 'traitees', 'reglees', 'autres'] as const;
 export type Vue = (typeof VUES)[number];
-export const GROUPE_DE_VUE: Record<Vue, GroupeDemandes> = { 'a-vous': 'aVous', service: 'service', reglees: 'reglees' };
-export const VUE_DE_GROUPE: Record<GroupeDemandes, Vue> = { aVous: 'a-vous', service: 'service', reglees: 'reglees' };
+export const GROUPE_DE_VUE: Record<Vue, GroupeDemandes> = { 'a-vous': 'aVous', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autres: 'autre' };
+export const VUE_DE_GROUPE: Record<GroupeDemandes, Vue> = { aVous: 'a-vous', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autre: 'autres' };
 export const VUE_PAR_DEFAUT: Vue = 'a-vous';
 export const libelleVue = (v: Vue): string => GROUPES_DEMANDES[GROUPE_DE_VUE[v]];
+const ANCIENNES_VUES: Readonly<Record<string, Vue>> = { service: 'traitees' };
 
 export function lireVue(r: Recherche): Vue {
-  const v = seule(r.vue);
-  return (VUES as readonly string[]).includes(v ?? '') ? (v as Vue) : VUE_PAR_DEFAUT;
+  const v = seule(r.vue) ?? '';
+  if (Object.hasOwn(ANCIENNES_VUES, v)) return ANCIENNES_VUES[v]!;
+  return (VUES as readonly string[]).includes(v) ? (v as Vue) : VUE_PAR_DEFAUT;
 }
 
 // --- Sujet : la liste fermée de l'en-tête (§ « Sujets ») ---
@@ -86,8 +92,8 @@ export const sujetDansTitre = (sujet: string): string => sujet.charAt(0).toLocal
 // prise par « Je m'en occupe » dit « Vous vous en occupez ». Jamais l'état brut du fil (« Pas encore lu » pour une demande déjà triée).
 export function etatEnMots(groupe: GroupeDemandes, prise: boolean): string {
   if (groupe === 'reglees') return ETATS_DEMANDE.CLOS;
-  if (groupe === 'service' && prise) return ETATS_DEMANDE.HUMAIN;
-  return GROUPES_DEMANDES[groupe];
+  if ((groupe === 'attente' || groupe === 'traitees' || groupe === 'autre') && prise) return ETATS_DEMANDE.HUMAIN;
+  return ETAT_UNE_DEMANDE[groupe];
 }
 
 export function enBref(cle: string | null): string | null {
@@ -157,6 +163,11 @@ export function quandCourt(d: Date, maintenant: Date): string {
   const j = fmtJourCourt.format(d);
   return fmtAnnee.format(d) === fmtAnnee.format(maintenant) ? `${j}, ${heure(d)}` : `${j} ${fmtAnnee.format(d)}`;
 }
+// Date d'une demande dans une ligne (lot « Demandes justes ») : celle du dernier message de la cliente chez Gmail, ou, à défaut, l'heure de lecture du service
+// dite « lu » : une date ne se fait jamais passer pour l'autre. Une seule règle pour la liste, la vue par cliente, la page et l'accueil.
+export type SourceDateDemande = 'gmail' | 'lecture';
+export const dateAffichee = (d: Date, source: SourceDateDemande, maintenant: Date): string => (source === 'gmail' ? quandCourt(d, maintenant) : DEMANDES.date.lu(quandCourt(d, maintenant)));
+export const titreDate = (source: SourceDateDemande): string => (source === 'gmail' ? DEMANDES.date.infobulleGmail : DEMANDES.date.infobulleLu);
 // « à l'instant », « il y a 25 min », « il y a 2 h », « il y a 3 jours »
 export function ilYa(d: Date, maintenant: Date): string {
   const min = Math.max(0, Math.floor((maintenant.getTime() - d.getTime()) / 60_000));
@@ -316,17 +327,40 @@ export function faitsVerifies(e: EntreesVerifiees, maintenant: Date): FaitsComma
 // Lecture et tri du message, demande laissée à l'équipe (avec sa raison quand le motif en a une), réponses, brouillons d'essai, réponses de l'équipe,
 // marque « C'est réglé ». Les réclamations Futurlog sont dans « Ce que j'ai vérifié » ; alertes et opérations groupées restent à l'administration.
 export interface ActionService { texte: string; le: Date; alerte: boolean }
-export function actionsDuService(chronologie: ElementChronologie[], marques: { le: Date }[]): ActionService[] {
+// Ce que la page lit en plus de la chronologie pour dire vrai (lot « Demandes justes ») : codes d'action de chaque décision, dernière ligne d'ombre, date de la
+// réponse tapée dans Gmail et dernière décision du routeur (celle que cette réponse couvre), jamais un texte de cliente.
+export interface ContexteJournal {
+  maintenant: Date;
+  actionsDesDecisions?: ReadonlyMap<number, readonly string[]>;
+  ombre?: { decision: number; routeAujourdhui: string; codeMessage: string | null; motif: string } | null;
+  reponseGmailLe?: Date | null;
+  derniereDecision?: number | null;
+}
+export function actionsDuService(chronologie: ElementChronologie[], marques: { le: Date }[], ctx?: ContexteJournal): ActionService[] {
   const mot = <T extends string>(table: Record<T, string>, statut: string): string | null => (Object.hasOwn(table, statut) ? table[statut as T] : null);
   const actions: ActionService[] = [];
+  const maintenant = ctx?.maintenant ?? new Date();
+  // Une décision n'a « rien fait » que si aucun envoi, brouillon ni réclamation ne porte son identifiant : sinon la ligne de cet élément parle.
+  const executee = (id: number): boolean => chronologie.some((x) => (x.genre === 'envoi' || x.genre === 'brouillon' || x.genre === 'ticket') && x.decisionId === id);
   for (const e of chronologie) {
     let texte: string | null = null;
     let alerte = false;
     if (e.genre === 'decision') {
+      const acts = ctx?.actionsDesDecisions?.get(e.id) ?? [];
       if (e.routeAujourdhui === 'exception') {
         const m = raisonExacte(e.motif, { a: e.intentionA, b: e.intentionB, langue: e.langue });
-        texte = m === null || m === PHRASES.motifALire ? DEMANDE.laisseePourVous : DEMANDE.laisseePourVousRaison(m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1));
-      } else texte = DEMANDE.lu;
+        // Vous aviez déjà répondu dans Gmail avant que le service lise le message : il n'a rien laissé, il n'avait rien à faire.
+        // Le motif `fil_humain` le dit à lui seul (l'équipe avait déjà répondu à la lecture) : l'heure s'ajoute quand elle est connue, pour toute décision de ce motif.
+        if (e.motif === 'fil_humain') {
+          const h = ctx?.reponseGmailLe;
+          const connue = h != null && ctx?.derniereDecision === e.id && h.getTime() <= e.le.getTime();
+          texte = TRAITEMENT.rienDejaRepondu(connue ? quand(h, maintenant) : null);
+        } else if (ctx?.reponseGmailLe != null && ctx.derniereDecision === e.id && ctx.reponseGmailLe.getTime() <= e.le.getTime()) texte = TRAITEMENT.rienDejaRepondu(quand(ctx.reponseGmailLe, maintenant));
+        else texte = m === null || m === PHRASES.motifALire ? DEMANDE.laisseePourVous : DEMANDE.laisseePourVousRaison(m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1));
+      } else {
+        const aurait = executee(e.id) ? null : phraseAurait(e.routeAujourdhui, e.codeMessage, acts);
+        texte = aurait === null ? DEMANDE.lu : TRAITEMENT.luEtTrieAurait(aurait);
+      }
     } else if (e.genre === 'envoi') {
       texte = mot(STATUT_ENVOI_EQUIPE, e.statut);
       alerte = e.statut === 'ambigu' || e.statut === 'echec';
@@ -337,6 +371,22 @@ export function actionsDuService(chronologie: ElementChronologie[], marques: { l
     }
     if (texte !== null) actions.push({ texte, le: e.le, alerte });
   }
+  // Ce que le routeur aurait fait avant la réponse de l'équipe : une ligne à l'heure de la décision qu'elle recalcule.
+  const o = ctx?.ombre ?? null;
+  const dOmbre = o === null ? undefined : chronologie.find((x) => x.genre === 'decision' && x.id === o.decision);
+  if (o !== null && dOmbre !== undefined) {
+    const aurait = choisitRoute(o.routeAujourdhui)
+      ? phraseAurait(o.routeAujourdhui, o.codeMessage)
+      : TRAITEMENT.auraitLaisse(((m) => (m === null || m === PHRASES.motifALire ? null : m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1)))(raisonExacte(o.motif, {})));
+    if (aurait !== null) actions.push({ texte: TRAITEMENT.sansVotreReponse(aurait), le: dOmbre.le, alerte: false });
+  }
   for (const m of marques) actions.push({ texte: DEMANDE.marqueeReglee, le: m.le, alerte: false });
   return actions.sort((a, b) => a.le.getTime() - b.le.getTime());
 }
+// Ce que le service a fait ou aurait fait d'une demande, comparé à ce que l'équipe a fait : deux phrases (ou rien) pour la liste « Traitées par le service ».
+export function traitementDemande(t: TraitementLu, maintenant: Date): TraitementEnMots {
+  const m = t.ombre === null ? null : raisonExacte(t.ombre.motif, {});
+  const raison = m === null || m === PHRASES.motifALire ? null : m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1);
+  return traitementEnMots(t, (d) => quand(d, maintenant), raison);
+}
+const choisitRoute = (route: string): boolean => route !== 'exception' && route !== 'aucune_action';

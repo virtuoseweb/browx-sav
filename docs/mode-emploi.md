@@ -57,7 +57,7 @@ Cliquez la phrase : la dernière phrase du texte, juste au-dessus de « Par suje
 C’est la première page. Elle répond à une question : qu’est-ce qui attend ma réponse ?
 
 - **À vous de répondre** : les demandes qui vous attendent, les plus anciennes d’abord.
-  Chaque ligne montre le nom, le sujet, un extrait et l’ancienneté. Au-delà de cinq : « Voir les … ».
+  Chaque ligne montre le nom, le sujet, un extrait et l’ancienneté du dernier message de la cliente (« lue il y a … » quand Gmail ne donne pas sa date). Au-delà de cinq : « Voir les … ».
 - **Depuis 24 h** : combien d’e-mails le service a lus, dont les ignorés (publicités, robots).
 - Les ventes des 30 derniers jours, avec le lien « Mes chiffres ».
 - Les colis qui n’ont pas bougé depuis 5 jours ou plus : « Les voir » déplie leurs numéros de commande.
@@ -75,28 +75,34 @@ Si rien ne vous attend : « Rien ne vous attend. Je vous préviens ici dès qu�
 
 Toutes les conversations avec les clientes. Les plus récentes sont en haut.
 
-Trois onglets :
+Quatre onglets, et un cinquième quand il n’est pas vide. Chaque demande est dans un seul onglet, et une phrase sous les onglets dit ce que celui qui est ouvert contient :
 - **À vous de répondre** : une décision ou une réponse vous attend.
-- **Le service s’en occupe** : rien à faire pour vous tant que la cliente n’a pas répondu.
+- **En attente de la cliente** : vous avez répondu (depuis l’application ou depuis Gmail), la cliente n’a pas écrit depuis. Une réponse que le service envoie lui-même range la demande dans « Traitées par le service », pas ici.
+- **Traitées par le service** : le service a traité la demande, ou l’aurait traitée seul : une réponse type ou une réclamation à Futurlog.
+  Tant que le service ne fait que trier sans rien envoyer, la ligne le dit au conditionnel : « Le service aurait envoyé la réponse type « Rétractation et retour » »,
+  puis ce que vous avez fait : « Vous avez répondu dans Gmail hier à 8 h 16. ». « Le service a envoyé » n’apparaît que lorsqu’une réponse est vraiment partie.
 - **Réglées** : plus rien à faire. Une demande y arrive quand vous cliquez « C’est réglé », ou toute seule après 30 jours sans activité.
+- **Autres demandes** : ce qui n’entre dans aucun des quatre, par exemple une notification ou un message sans demande. L’onglet n’apparaît que s’il contient quelque chose : rien n’est caché.
 
-Dès que vous envoyez une réponse, la demande passe dans « Le service s’en occupe ». Si vous annulez l’envoi, elle revient dans « À vous de répondre ».
+Dès que vous envoyez une réponse, la demande passe dans « En attente de la cliente » ; si le service avait lui-même choisi une réponse type pour elle, elle passe dans « Traitées par le service ». Si vous annulez l’envoi, elle revient dans « À vous de répondre ».
 Une décision qui vous attend reste dans « À vous de répondre », même après plusieurs semaines.
+Un ancien lien vers « Le service s’en occupe » ouvre « Traitées par le service ».
 
-Le filtre « Sujet » (puis « Afficher ») restreint la liste. La date de chaque ligne est celle où le service a lu le dernier message.
+Le filtre « Sujet » (puis « Afficher ») restreint la liste. La date de chaque ligne est celle du dernier message de la cliente chez Gmail ; quand elle n’est pas connue, la ligne écrit « lu » devant l’heure à laquelle le service a lu le message.
+La même date se lit dans l’affichage « Par cliente », sur la page de la demande et sur Aujourd’hui, et le tri « Trier par » suit cette date.
 La liste montre 50 demandes par page : « Page suivante » pour voir les plus anciennes.
 Les publicités et les messages automatiques ne sont pas listés.
 
 ## 6. La page d’une demande
 
-Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : quand elle a écrit, son nombre de commandes, l’état et les boutons.
+Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : quand elle a écrit (ou, si Gmail ne donne pas la date, « Son message a été lu » suivi de l’heure), son nombre de commandes, l’état et les boutons.
 
 ### Les boutons du haut
 
 - **Je m’en occupe** : le service n’écrit plus à cette cliente. Ses réponses automatiques pas encore parties sont annulées.
   La demande vous attend dans « À vous de répondre » tant qu’aucune réponse n’est partie ou prévue.
   Si la cliente n’écrit plus pendant 30 jours, elle passe seule dans « Réglées ».
-  Après votre réponse, elle passe dans « Le service s’en occupe » avec « Vous vous en occupez » : le service n’écrit toujours pas à cette cliente.
+  Après votre réponse, elle passe dans « En attente de la cliente » avec « Vous vous en occupez » : le service n’écrit toujours pas à cette cliente.
   Le bouton disparaît quand vous avez déjà la main.
 - **Le service peut reprendre** : le service décide de nouveau de ses prochains messages.
   Il n’apparaît que pour une demande prise ici avec « Je m’en occupe ». Si une réponse est en cours, il est refusé.
@@ -122,6 +128,8 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
 
   Deux lignes demandent de la prudence : « Commande … introuvable dans Shopify » et « La commande … n’est pas à son adresse e-mail ». Vérifiez dans Shopify.
 - **Ce que le service a fait**, du plus ancien au plus récent : « Message lu et trié », « Laissée pour vous », « Réponse envoyée », « Marquée réglée ».
+  Quand vous aviez déjà répondu dans Gmail avant que le service lise le message, la ligne dit « Rien : vous aviez déjà répondu dans Gmail », suivi de « hier à 8 h 16 » quand l’heure est connue ; elle ne dit jamais « Laissée pour vous » dans ce cas.
+  Ce que le service n’a pas fait se lit au conditionnel : « Message lu et trié. Le service aurait envoyé la réponse type « … » », ou, pour une demande que vous avez reprise, « Avant votre réponse : le service aurait envoyé… ».
   Une ligne en couleur d’alerte (« Envoi non confirmé », « Votre réponse n’est pas partie ») veut dire : regardez dans Gmail, prévenez Simon.
 
 ### Quand Simon aura ouvert l’enquête
@@ -170,7 +178,7 @@ L’application le voit en deux temps.
   Si une seule décision vous attend, « C’est réglé » est sur la ligne. Sinon, le bouton reste « Lire et répondre ».
 
 **À la tournée suivante (11 h ou 16 h) :**
-- le service voit votre réponse. La demande quitte « À vous de répondre » pour « Le service s’en occupe ».
+- le service voit votre réponse. La demande quitte « À vous de répondre » pour « En attente de la cliente » (ou « Traitées par le service » quand il avait choisi une réponse type).
   Elle disparaît d’Aujourd’hui toute seule : vous n’avez rien à cliquer ;
 - sous le titre de la demande, une ligne dit « Vous avez répondu dans Gmail … : le service ne reprend pas cette conversation » ;
 - « Je m’en occupe » et « Le service peut reprendre » disparaissent.

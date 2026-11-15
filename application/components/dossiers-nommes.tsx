@@ -7,8 +7,8 @@ import { TableDossiers } from './crm.tsx';
 import Link from 'next/link';
 import { Marqueur, SourceIndisponible } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
-import { etatEnMots, nomCourt, quandCourt, sujetAffiche } from '../lib/demandes.ts';
-import type { LigneDemande } from '../lib/demandes-base.ts';
+import { dateAffichee, etatEnMots, nomCourt, sujetAffiche, titreDate, traitementDemande } from '../lib/demandes.ts';
+import type { LigneDemande, TraitementLu } from '../lib/demandes-base.ts';
 import { sujetAffine } from '../lib/vocabulaire-categories.ts';
 import { lireNomsClients } from '../lib/lecture-directe.ts';
 import { nomAffiche } from '../lib/nom-affiche.ts';
@@ -32,7 +32,20 @@ export function TableDossiersNommes(props: Props) {
 // téléphone). Le nom suit la même lecture que le tableau ci-dessus (lireNomsClients, une requête pour la page) : rendu d'abord sans nom (un
 // squelette), puis avec. Jamais l'empreinte : sans nom vérifié, « Nom indisponible » ou « Cliente sans compte Shopify » (lib/nom-affiche.ts).
 
-export const FAMILLE_GROUPE = { aVous: 'etat-attention', service: 'etat-envoi', reglees: 'etat-clos' } as const satisfies Record<LigneDemande['groupe'], Famille>;
+export const FAMILLE_GROUPE = { aVous: 'etat-attention', attente: 'etat-brouillon', traitees: 'etat-envoi', reglees: 'etat-clos', autre: 'etat-clos' } as const satisfies Record<LigneDemande['groupe'], Famille>;
+
+// Dans « Traitées par le service » : ce que le service a fait ou aurait fait, puis ce que l'équipe a fait (lib/traitement-service.ts).
+export function LigneTraitement({ t, maintenant }: { t: TraitementLu | undefined; maintenant: Date }) {
+  if (t === undefined) return null;
+  const m = traitementDemande(t, maintenant);
+  if (m.service === null && m.equipe === null) return null;
+  return (
+    <span className="dm-ligne-traitement" data-traitement>
+      {m.service !== null && <span className="dm-traitement-service">{m.service}</span>}
+      {m.equipe !== null && <span className="dm-traitement-equipe secondaire">{m.equipe}</span>}
+    </span>
+  );
+}
 
 function nomDeLigne(noms: NomsClients | undefined, l: LigneDemande): string | null {
   if (noms === undefined) return null; // lecture en cours
@@ -40,7 +53,7 @@ function nomDeLigne(noms: NomsClients | undefined, l: LigneDemande): string | nu
   return nomCourt(lu?.nom) ?? nomAffiche(noms, l.client, 'equipe');
 }
 
-function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende }: { lignes: LigneDemande[]; noms?: NomsClients; maintenant: Date; legende?: string }) {
+function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende, traitements }: { lignes: LigneDemande[]; noms?: NomsClients; maintenant: Date; legende?: string; traitements?: ReadonlyMap<number, TraitementLu> }) {
   return (
     <ul className="dm-lignes" aria-label={legende}>
       {lignes.map((l) => {
@@ -50,8 +63,9 @@ function Lignes({ lignes, noms, maintenant, legende = DEMANDES.legende }: { lign
             <Link href={`/dossiers/${l.id}`}>
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
               <span className="dm-ligne-sujet">{sujetAffine(sujetAffiche(l.sujet), l.sousCategorie)}</span>
-              <time className="dm-ligne-quand" dateTime={l.recuLe.toISOString()}>{quandCourt(l.recuLe, maintenant)}</time>
+              <time className="dm-ligne-quand" dateTime={l.recuLe.toISOString()} title={titreDate(l.recuSource)} data-date-source={l.recuSource}>{dateAffichee(l.recuLe, l.recuSource, maintenant)}</time>
               <span className="dm-ligne-etat"><Marqueur famille={FAMILLE_GROUPE[l.groupe]}>{etatEnMots(l.groupe, l.prise)}</Marqueur></span>
+              {traitements !== undefined && <LigneTraitement t={traitements.get(l.id)} maintenant={maintenant} />}
             </Link>
           </li>
         );
@@ -70,22 +84,22 @@ export async function lireNomsDesDemandes(lignes: readonly Pick<LigneDemande, 'i
   return { noms, panne };
 }
 
-type PropsListe = { lignes: LigneDemande[]; cites: Map<number, string[]>; maintenant: Date; legende?: string };
+type PropsListe = { lignes: LigneDemande[]; cites: Map<number, string[]>; maintenant: Date; legende?: string; traitements?: ReadonlyMap<number, TraitementLu> };
 
-async function LignesNommees({ lignes, cites, maintenant, legende }: PropsListe) {
+async function LignesNommees({ lignes, cites, maintenant, legende, traitements }: PropsListe) {
   const { noms, panne } = await lireNomsDesDemandes(lignes, cites);
   return (
     <>
       {panne !== null && <SourceIndisponible source="Shopify" lecture={panne} role="equipe" />}
-      <Lignes lignes={lignes} noms={noms} maintenant={maintenant} legende={legende} />
+      <Lignes lignes={lignes} noms={noms} maintenant={maintenant} legende={legende} traitements={traitements} />
     </>
   );
 }
 
-export function ListeDemandesNommees({ lignes, cites, maintenant, legende }: PropsListe) {
+export function ListeDemandesNommees({ lignes, cites, maintenant, legende, traitements }: PropsListe) {
   return (
-    <Suspense fallback={<Lignes lignes={lignes} maintenant={maintenant} legende={legende} />}>
-      <LignesNommees lignes={lignes} cites={cites} maintenant={maintenant} legende={legende} />
+    <Suspense fallback={<Lignes lignes={lignes} maintenant={maintenant} legende={legende} traitements={traitements} />}>
+      <LignesNommees lignes={lignes} cites={cites} maintenant={maintenant} legende={legende} traitements={traitements} />
     </Suspense>
   );
 }

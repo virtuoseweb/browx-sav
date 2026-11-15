@@ -1,5 +1,5 @@
 // Lecture de la liste des demandes de l'équipe (lot U4, docs/ux-equipe.md §3.2) : base seule, aucun appel externe. Le groupe (À vous de
-// répondre, Le service s’en occupe, Réglées) et le sujet sont des colonnes SQL calculées, pour filtrer et compter AVANT la pagination ; la page
+// répondre, En attente de la cliente, Traitées par le service, Réglées, Autres demandes) et le sujet sont des colonnes SQL calculées, pour filtrer et compter AVANT la pagination ; la page
 // d'une demande lit son groupe par la même expression (faitsDeLaDemande) : une seule définition.
 //
 // Priorité du groupe (la première qui s'applique) :
@@ -16,7 +16,14 @@
 //      qu'aucune réponse n'est partie, prévue ou tapée dans Gmail depuis le dernier message lu (une réponse de l'équipe, d'où qu'elle parte, met
 //      la demande en attente de la cliente ; un envoi annulé ou en échec n'en est pas une) ; un fil HUMAIN parce que l'équipe a répondu dans Gmail
 //      n'attend rien d'elle tant que la cliente n'a pas récrit ; le mode du flux n'est jamais lu ici ;
-//   4. Le service s'en occupe : le reste.
+//   4. Traitées par le service : une réponse type ou une réclamation Futurlog que le service a envoyée ou ouverte, ou que le routeur avait choisie
+//      (la dernière décision du routeur a route_aujourdhui hors exception/aucune_action, ce qui n'arrive ici que si quelqu'un a répondu depuis), ou
+//      que l'ombre de la demande aurait choisie avant la réponse de l'équipe (la ligne d'ombre de la dernière décision du routeur, même règle) ;
+//      une ombre qui « la laisserait à l'équipe » n'en fait pas une demande traitée : elle tombe à la règle 5 ;
+//   5. En attente de la cliente : une réponse est partie, prévue ou tapée dans Gmail depuis son dernier message (reponseDepuis, repondueDansGmail),
+//      sans traitement du service ci-dessus ;
+//   6. Autres demandes : ce qu'aucune règle ne prend (aucune suite à donner : notification, message sans demande). Jamais caché : l'onglet
+//      s'affiche dès qu'il n'est pas vide.
 // Les e-mails ignorés (toutes les décisions de la demande sont des exclusions du routeur : publicité, robots, notifications) ne sont ni listés ni
 // comptés ; leur page reste ouverte (faitsDeLaDemande les signale, l'administration les lit).
 // « À vous de répondre » est la référence de tout l'outil (contre-revue U4) : aVousDeRepondreEnBase (SQL), groupeDemande (fonction, même ordre),
@@ -28,7 +35,10 @@ import type { Db } from '../../store/db.ts';
 import { JOURS_CLOTURE_DOSSIER } from '../../store/dossiers.ts';
 import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE, empreinteFil } from '../../store/reglages.ts';
 import { MOTIFS_SANS_LECTURE, PREFIXE_MESSAGE_SANS_LECTURE } from '../../store/dernier-auteur.ts';
-import { decisions, dossiers, exceptionsTraitees } from '../../store/schema.ts';
+import { lireOmbreDesDossiers, ombreDuDossierSql } from '../../store/ombre-humain.ts';
+import type { OmbreLue } from '../../store/ombre-humain.ts';
+import { decisions, dossiers, envois, envoisManuels, exceptionsTraitees, tickets } from '../../store/schema.ts';
+import type { CodeAction } from '../../core/route/types.ts';
 import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, SANS_FILTRE, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, marqueEnBase } from '../../store/tableau.ts';
 import { FAMILLE_INTENTION, INTENTIONS_PRECISES, INTENTION_DU_FORMULAIRE } from '../../store/categories.ts';
 import type { DecisionLue } from '../../store/categories.ts';
@@ -60,7 +70,22 @@ export const exclueEnBase = sql.raw(`(exists (select 1 from "decisions" "dxa" wh
 
 // Date du dernier message de la cliente : la décision du routeur la plus récente (l'heure où le service l'a lu ; la base ne garde pas l'heure
 // de réception Gmail). Sans décision du routeur : la date de la demande.
-export const recuLeEnBase = sql.raw(`coalesce((select max("dmx"."decide_le") from "decisions" "dmx" where "dmx"."dossier_id" = "dossiers"."id" and ${routeurSql('dmx')}), "dossiers"."maj_le")`) as SQL<Date>;
+const RECU_LE_SQL = `coalesce((select max("dmx"."decide_le") from "decisions" "dmx" where "dmx"."dossier_id" = "dossiers"."id" and ${routeurSql('dmx')}), "dossiers"."maj_le")`;
+export const recuLeEnBase = sql.raw(RECU_LE_SQL) as SQL<Date>;
+
+// Date du dernier message de la cliente, lue chez Gmail (lot « Demandes justes ») : `fils.dernier_message_le` du fil de la DERNIÈRE décision du routeur de la
+// demande (celle qui a lu son dernier message : sur une demande à plusieurs fils, la date d'un fil plus ancien ne se fait jamais passer pour celle du dernier
+// message), si le dernier message de ce fil est de la cliente (`dernier_auteur` = 'cliente') et si son auteur a été relevé APRÈS cette décision (sinon elle a pu
+// réécrire depuis : la date Gmail serait plus vieille que la lecture). null sinon. Jamais l'heure de lecture.
+const dateMessageClienteSql = `(select "fc"."dernier_message_le" from "decisions" "dc" join "fils" "fc" on "fc"."id" = "dc"."fil_id"
+  where "dc"."id" = (select "dl"."id" from "decisions" "dl" where "dl"."dossier_id" = "dossiers"."id" and ${routeurSql('dl')} order by "dl"."decide_le" desc, "dl"."id" desc limit 1)
+    and "fc"."dernier_auteur" = 'cliente' and "fc"."dernier_message_le" is not null and "fc"."dernier_auteur_releve_le" >= "dc"."decide_le")`;
+export const dateMessageClienteEnBase = sql.raw(dateMessageClienteSql) as SQL<Date | null>;
+// La date que montrent la liste, la vue par cliente, la page de la demande et l'accueil, et sur laquelle on trie : la date Gmail quand elle est connue,
+// sinon l'heure de lecture du service (recuLeEnBase). `sourceDateEnBase` dit laquelle des deux : une date ne se fait jamais passer pour l'autre.
+export type SourceDate = 'gmail' | 'lecture';
+export const dateDemandeEnBase = sql.raw(`coalesce(${dateMessageClienteSql}, ${RECU_LE_SQL})`) as SQL<Date>;
+export const sourceDateEnBase = sql.raw(`(case when ${dateMessageClienteSql} is not null then 'gmail' else 'lecture' end)`) as SQL<SourceDate>;
 
 // Une décision « à vous » en attente sur la demande.
 export const exceptionEnAttenteEnBase = sql<boolean>`exists (select 1 from ${decisions} where ${decisions.dossierId} = ${DOSSIER} and ${conditionsFile({ ...SANS_FILTRE, exception: true })} and ${exceptionNonTraitee})`;
@@ -123,15 +148,29 @@ export const reponseGmailLeEnBase = sql.raw(reponseGmailSql('"fg"."dernier_messa
 export const reponsePrevueEnAttenteEnBase = sql.raw(`exists (select 1 from "decisions" "dp" where "dp"."id" = ${derniereDecisionRouteurSql}
   and "dp"."route_aujourdhui" not in ('exception', 'aucune_action'))`) as SQL<boolean>;
 
-// Le même ordre, en fonction : pour une page qui a déjà lu ces huit faits, et pour la concordance (lib/demandes-base.spec.ts).
+// Lot « Demandes justes » : le service a traité la demande, ou l'aurait traitée seul. Quatre faits, un par source :
+//   - `ombreTraite` : la ligne d'ombre de la dernière décision du routeur de la demande dit une réponse type ou une réclamation ;
+//   - `serviceEnvoiDepuis` : une réponse du SERVICE (table envois, ni annulée, ni en échec, ni d'issue inconnue) partie ou prévue depuis la dernière
+//     décision du routeur ; une réponse de l'équipe (application, Gmail) n'en est pas une ;
+//   - `ticketService` : une réclamation Futurlog prévue ou ouverte par le service sur cette demande ;
+//   - `reponsePrevueEnAttente` : la dernière décision du routeur avait choisi une réponse (ci-dessus).
+export const ombreTraiteEnBase = sql.raw(ombreDuDossierSql) as SQL<boolean>;
+export const serviceEnvoiDepuisEnBase = sql.raw(`exists (select 1 from "envois" "se" where "se"."dossier_id" = "dossiers"."id" and "se"."statut" not in ('annule', 'echec', 'ambigu')
+    and coalesce("se"."envoye_le", "se"."cree_le") > ${derniereDecisionSql})`) as SQL<boolean>;
+export const ticketServiceEnBase = sql.raw(`exists (select 1 from "tickets" "st" where "st"."dossier_id" = "dossiers"."id" and "st"."statut" in ('prevu', 'cree'))`) as SQL<boolean>;
+
+// Le même ordre, en fonction : pour une page qui a déjà lu ces faits, et pour la concordance (lib/demandes-base.spec.ts).
 export interface FaitsGroupe {
   envoiIncertain: boolean; exceptionEnAttente: boolean; close: boolean; derniereMarquee: boolean; prise: boolean; reponsePrevueEnAttente: boolean; reponseDepuis: boolean; repondueDansGmail: boolean;
+  ombreTraite: boolean; serviceEnvoiDepuis: boolean; ticketService: boolean;
 }
 export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
   if (f.envoiIncertain || (f.exceptionEnAttente && !f.repondueDansGmail)) return 'aVous';
   if (f.close || f.derniereMarquee) return 'reglees';
   if ((f.prise || f.reponsePrevueEnAttente) && !f.reponseDepuis && !f.repondueDansGmail) return 'aVous';
-  return 'service';
+  if (f.reponsePrevueEnAttente || f.ombreTraite || f.serviceEnvoiDepuis || f.ticketService) return 'traitees';
+  if (f.reponseDepuis || f.repondueDansGmail) return 'attente';
+  return 'autre';
 }
 export const estAVousDeRepondre = (f: FaitsGroupe): boolean => groupeDemande(f) === 'aVous';
 
@@ -139,7 +178,9 @@ export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<Group
   when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase}) then 'aVous'
   when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'
   when (${priseEnBase} or ${reponsePrevueEnAttenteEnBase}) and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} then 'aVous'
-  else 'service' end)`;
+  when ${reponsePrevueEnAttenteEnBase} or ${ombreTraiteEnBase} or ${serviceEnvoiDepuisEnBase} or ${ticketServiceEnBase} then 'traitees'
+  when ${reponseDepuisEnBase} or ${repondueDansGmailEnBase} then 'attente'
+  else 'autre' end)`;
 
 // « À vous de répondre », la référence : une demande listée (pas un e-mail ignoré) dont le groupe est aVous ; la liste de l'accueil
 // (requeteAVousAccueil), son « Voir les N » et /dossiers?vue=a-vous lisent ce même ensemble.
@@ -150,7 +191,7 @@ export async function compterAVousDeRepondre(db: Pick<Db, 'select'>, maintenant:
 }
 
 // Accueil (components/aujourdhui.tsx, contre-revue E1) : les demandes « À vous de répondre » de la référence, les plus anciennes d'abord, une ligne
-// par demande. `depuis` : la plus ancienne exception en attente, sinon le dernier message lu (recuLeEnBase) ; `derniere` : l'exception à montrer
+// par demande, dans l'ordre de la date affichée (`recuLe`, dateDemandeEnBase). `depuis` : la plus ancienne exception en attente, sinon le dernier message lu (recuLeEnBase) ; `derniere` : l'exception à montrer
 // (celle du routeur d'abord, la plus récente), sinon la dernière décision du routeur, sinon la dernière décision ; `nombre` : exceptions en
 // attente (0 pour une demande prise ou d'envoi incertain sans exception : aucun geste « C'est réglé » d'ici).
 const enAttenteSql = sql`${decisions.dossierId} = ${DOSSIER} and ${conditionsFile({ ...SANS_FILTRE, exception: true })} and ${exceptionNonTraitee}`;
@@ -159,12 +200,16 @@ export function requeteAVousAccueil(db: Pick<Db, 'select'>, maintenant: Date, li
   return db.select({
     dossier: dossiers.id,
     depuis: sql<Date>`coalesce((select min(${decisions.decideLe}) from ${decisions} where ${enAttenteSql}), ${recuLeEnBase})`.mapWith(enDate),
+    // La date affichée (lot « Demandes justes »), la même que la liste et la page de la demande ; `depuis` reste la décision d'exception la plus ancienne,
+    // qui sert à reconnaître une réponse tapée dans Gmail après elle (components/aujourdhui.tsx), jamais à l'affichage.
+    recuLe: dateDemandeEnBase.mapWith(enDate),
+    recuSource: sourceDateEnBase,
     derniere: sql<number | null>`coalesce(
       (select (array_agg(${decisions.id} order by ${decisionDeLExecuteur} asc, ${decisions.decideLe} desc, ${decisions.id} desc))[1] from ${decisions} where ${enAttenteSql}),
       ${sql.raw(derniereDecisionRouteurSql)},
       (select max("dz"."id") from "decisions" "dz" where "dz"."dossier_id" = "dossiers"."id"))`.mapWith((v) => (v === null ? null : Number(v))),
     nombre: sql<number>`(select count(*) from ${decisions} where ${enAttenteSql})`.mapWith(Number),
-  }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(sql`2 asc`, sql`1 asc`).limit(limite);
+  }).from(dossiers).where(aVousDeRepondreEnBase(maintenant)).orderBy(sql`${dateDemandeEnBase} asc`, sql`1 asc`).limit(limite);
 }
 
 // Sujet (règle partagée avec la fiche cliente, lib/demandes.ts cleSujetDuDossier, concordance : lib/demandes-base.spec.ts) : le flux de la réponse
@@ -219,7 +264,8 @@ export interface LigneDemande {
   id: number;
   client: string | null; // empreinte du demandeur, jamais l'adresse
   commande: string | null;
-  recuLe: Date; // dernier message lu par le service (recuLeEnBase)
+  recuLe: Date; // date de la demande (dateDemandeEnBase) : le dernier message de la cliente chez Gmail, sinon l'heure où le service l'a lu
+  recuSource: SourceDate; // laquelle des deux
   etat: string;
   groupe: GroupeDemandes;
   sujet: string | null;
@@ -232,13 +278,13 @@ export const conditionSegment = (groupe: GroupeDemandes, sujet: string | null, m
   and(not(exclueEnBase), sql`${groupeEnBase(maintenant)} = ${groupe}`, conditionSujet(sujet));
 
 const colonnesDemande = (maintenant: Date) => ({
-  id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, recuLe: recuLeEnBase.mapWith(enDate), etat: dossiers.etat,
+  id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, etat: dossiers.etat,
   groupe: groupeEnBase(maintenant), sujet: sujetEnBase, prise: priseEnBase,
 });
 
 // Tri (lib/demandes-clientes.ts) : « Plus récentes d'abord » (défaut, l'ordre d'avant) ou « En attente depuis le plus longtemps » : le dernier
-// message lu le plus ancien d'abord (la date que montre la ligne, recuLeEnBase).
-const ordreDemandes = (tri: Tri): SQL[] => (tri === 'attente' ? [sql`${recuLeEnBase} asc`, asc(dossiers.id)] : [sql`${recuLeEnBase} desc`, desc(dossiers.id)]);
+// message le plus ancien d'abord (la date que montre la ligne, dateDemandeEnBase).
+const ordreDemandes = (tri: Tri): SQL[] => (tri === 'attente' ? [sql`${dateDemandeEnBase} asc`, asc(dossiers.id)] : [sql`${dateDemandeEnBase} desc`, desc(dossiers.id)]);
 
 export function requeteDemandes(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, limite: number, decalage: number, tri: Tri = 'recentes') {
   return db.select(colonnesDemande(maintenant)).from(dossiers)
@@ -266,7 +312,7 @@ export async function lireDemandes(db: Pick<Db, 'select' | 'selectDistinctOn'>, 
 }
 
 export async function compterDemandes(db: Pick<Db, 'select'>, sujet: string | null, maintenant: Date): Promise<Record<GroupeDemandes, number>> {
-  const comptes: Record<GroupeDemandes, number> = { aVous: 0, service: 0, reglees: 0 };
+  const comptes: Record<GroupeDemandes, number> = { aVous: 0, attente: 0, traitees: 0, reglees: 0, autre: 0 };
   for (const l of await requeteComptesDemandes(db, sujet, maintenant)) comptes[l.groupe as GroupeDemandes] = l.n;
   return comptes;
 }
@@ -282,10 +328,52 @@ export async function groupesDesDemandes(db: Pick<Db, 'select'>, ids: readonly n
 // Groupe et sujet d'UNE demande (page d'une demande, titre de l'onglet), lus par les mêmes expressions que la liste. `exclue` : un e-mail ignoré,
 // absent de la liste ; sa page reste lisible (null seulement pour une demande inconnue).
 // `reponseGmailLe` (lot E1) : date de la réponse tapée dans Gmail qui compte pour le groupe (reponseGmailLeEnBase), null sinon.
-export async function faitsDeLaDemande(db: Pick<Db, 'select'>, id: number, maintenant: Date): Promise<{ groupe: GroupeDemandes; sujet: string | null; exclue: boolean; reponseGmailLe: Date | null } | null> {
-  const [l] = await db.select({ groupe: groupeEnBase(maintenant), sujet: sujetEnBase, exclue: exclueEnBase, reponseGmailLe: reponseGmailLeEnBase }).from(dossiers).where(eq(dossiers.id, id));
+export async function faitsDeLaDemande(db: Pick<Db, 'select'>, id: number, maintenant: Date): Promise<{ groupe: GroupeDemandes; sujet: string | null; exclue: boolean; reponseGmailLe: Date | null; recuLe: Date; recuSource: SourceDate } | null> {
+  const [l] = await db.select({ groupe: groupeEnBase(maintenant), sujet: sujetEnBase, exclue: exclueEnBase, reponseGmailLe: reponseGmailLeEnBase, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase }).from(dossiers).where(eq(dossiers.id, id));
   const le = l?.reponseGmailLe ?? null;
-  return l === undefined ? null : { groupe: l.groupe as GroupeDemandes, sujet: l.sujet, exclue: Boolean(l.exclue), reponseGmailLe: le === null ? null : le instanceof Date ? le : new Date(String(le)) };
+  return l === undefined ? null : { groupe: l.groupe as GroupeDemandes, sujet: l.sujet, exclue: Boolean(l.exclue), reponseGmailLe: le === null ? null : le instanceof Date ? le : new Date(String(le)), recuLe: l.recuLe, recuSource: l.recuSource };
+}
+
+// Ce que le service a fait, ou aurait fait, de plusieurs demandes (onglet « Traitées par le service », journal de la page) : codes et dates seulement,
+// aucun texte de cliente. Les phrases sont composées par lib/traitement-service.ts.
+export interface TraitementLu {
+  decision: { id: number; route: string; codeMessage: string | null; actions: CodeAction[]; le: Date } | null; // dernière décision du routeur
+  ombre: OmbreLue | null; // ce que le routeur aurait fait avant la réponse de l'équipe
+  envoi: { statut: string; codeMessage: string; le: Date } | null; // dernière réponse du service, ni annulée ni en échec
+  ticket: { statut: string; codeAction: string; le: Date } | null; // dernière réclamation Futurlog du service, ni refusée ni incertaine
+  reponseEquipe: { source: 'gmail' | 'application'; le: Date | null; partie?: boolean } | null; // réponse de l'équipe depuis la dernière décision ; `partie` faux : prévue, pas encore partie
+}
+export async function traitementsDesDemandes(db: Pick<Db, 'select'>, ids: readonly number[]): Promise<Map<number, TraitementLu>> {
+  const par = new Map<number, TraitementLu>();
+  if (ids.length === 0) return par;
+  const liste = [...ids];
+  const [decs, ombres, envs, tcks, manuels, gmails] = await Promise.all([
+    db.select({ dossier: decisions.dossierId, id: decisions.id, route: decisions.routeAujourdhui, code: decisions.codeMessage, actions: decisions.actions, le: decisions.decideLe })
+      .from(decisions).where(and(inArray(decisions.dossierId, liste), horsRejeu, not(decisionDeLExecuteur))).orderBy(asc(decisions.decideLe), asc(decisions.id)),
+    lireOmbreDesDossiers(db, liste),
+    db.select({ dossier: envois.dossierId, statut: envois.statut, code: envois.codeMessage, le: sql<Date>`coalesce(${envois.envoyeLe}, ${envois.creeLe})`.mapWith(enDate) })
+      .from(envois).where(and(inArray(envois.dossierId, liste), not(inArray(envois.statut, ['annule', 'echec', 'ambigu'])))).orderBy(asc(envois.id)),
+    db.select({ dossier: tickets.dossierId, statut: tickets.statut, code: tickets.codeAction, le: tickets.creeLe })
+      .from(tickets).where(and(inArray(tickets.dossierId, liste), inArray(tickets.statut, ['prevu', 'cree']))).orderBy(asc(tickets.id)),
+    db.select({ dossier: envoisManuels.dossierId, statut: envoisManuels.statut, le: sql<Date>`coalesce(${envoisManuels.envoyeLe}, ${envoisManuels.creeLe})`.mapWith(enDate) })
+      .from(envoisManuels).where(and(inArray(envoisManuels.dossierId, liste), not(inArray(envoisManuels.statut, ['annule', 'echec', 'ambigu'])))).orderBy(asc(envoisManuels.id)),
+    db.select({ dossier: dossiers.id, repondue: repondueDansGmailEnBase, le: reponseGmailLeEnBase }).from(dossiers).where(inArray(dossiers.id, liste)),
+  ]);
+  const base = (): TraitementLu => ({ decision: null, ombre: null, envoi: null, ticket: null, reponseEquipe: null });
+  const de = (id: number): TraitementLu => par.get(id) ?? par.set(id, base()).get(id)!;
+  for (const d of decs) if (d.dossier !== null) de(d.dossier).decision = { id: d.id, route: d.route, codeMessage: d.code, actions: d.actions, le: d.le }; // la plus récente écrase
+  for (const [id, o] of ombres) de(id).ombre = o;
+  for (const e of envs) if (e.dossier !== null) de(e.dossier).envoi = { statut: e.statut, codeMessage: e.code, le: e.le };
+  for (const t of tcks) if (t.dossier !== null) de(t.dossier).ticket = { statut: t.statut, codeAction: t.code, le: t.le };
+  for (const m of manuels) if (m.dossier !== null) {
+    const t = de(m.dossier);
+    if (t.decision === null || m.le > t.decision.le) t.reponseEquipe = { source: 'application', le: m.le, partie: m.statut === 'envoye' }; // brouillon_prevu, planifie, prevu : pas encore partie
+  }
+  for (const g of gmails) {
+    const t = de(g.dossier);
+    if (Boolean(g.repondue) && t.reponseEquipe === null) t.reponseEquipe = { source: 'gmail', le: g.le === null ? null : enDate(g.le) };
+  }
+  return par;
 }
 
 // Marques « C'est réglé » valables de plusieurs décisions, en une requête (même règle que store/traitement.ts, marqueDeLaDecision).
@@ -345,7 +433,7 @@ export const HISTORIQUE_MAX = 20;
 // Clientes du segment, en base : demandes par cliente, cumul dans l'ordre des cartes (la demande la plus pertinente de chacune : la plus récente,
 // ou celle qui attend depuis le plus longtemps), nombre total de clientes. Au plus `limite` clientes lues (chacune a au moins une demande).
 export function requeteClientesDuSegment(db: Pick<Db, 'select'>, groupe: GroupeDemandes, sujet: string | null, maintenant: Date, tri: Tri, limite: number) {
-  const ordre = tri === 'attente' ? sql`min(${recuLeEnBase}) asc, min(${dossiers.id}) asc` : sql`max(${recuLeEnBase}) desc, max(${dossiers.id}) desc`;
+  const ordre = tri === 'attente' ? sql`min(${dateDemandeEnBase}) asc, min(${dossiers.id}) asc` : sql`max(${dateDemandeEnBase}) desc, max(${dossiers.id}) desc`;
   return db.select({
     cle: cleClienteEnBase,
     n: sql<number>`count(*)`.mapWith(Number),
@@ -364,9 +452,9 @@ export function requeteHistoriqueClientes(db: Pick<Db, 'select'>, cles: readonly
   const c = colonnesDemande(maintenant);
   const h = db.select({
     id: c.id, client: c.client, commande: c.commande, etat: c.etat,
-    recuLe: sql<Date>`${recuLeEnBase}`.as('recu_le'), groupe: sql<GroupeDemandes>`${c.groupe}`.as('groupe'), sujet: sql<string | null>`${c.sujet}`.as('sujet'),
+    recuLe: sql<Date>`${dateDemandeEnBase}`.as('recu_le'), recuSource: sql<SourceDate>`${sourceDateEnBase}`.as('recu_source'), groupe: sql<GroupeDemandes>`${c.groupe}`.as('groupe'), sujet: sql<string | null>`${c.sujet}`.as('sujet'),
     prise: sql<boolean>`${c.prise}`.as('prise'), cle: sql<string>`${cleClienteEnBase}`.as('cle'),
-    rang: sql<number>`row_number() over (partition by ${cleClienteEnBase} order by ${recuLeEnBase} desc, ${dossiers.id} desc)`.as('rang'),
+    rang: sql<number>`row_number() over (partition by ${cleClienteEnBase} order by ${dateDemandeEnBase} desc, ${dossiers.id} desc)`.as('rang'),
     total: sql<number>`count(*) over (partition by ${cleClienteEnBase})`.as('total'),
   }).from(dossiers)
     .where(and(not(exclueEnBase), parmiCles(cles), sql`not coalesce(${conditionSegment(groupe, sujet, maintenant)}, false)`))
@@ -393,7 +481,7 @@ export async function lireDemandesParCliente(db: Pick<Db, 'select' | 'selectDist
     requeteHistoriqueClientes(db, cles, groupe, sujet, maintenant),
   ]);
   const totaux = new Map(autres.map((a) => [a.cle, Number(a.total)]));
-  const historique: LigneDemandeCliente[] = autres.map((a) => ({ id: a.id, client: a.client, commande: a.commande, etat: a.etat, recuLe: enDate(a.recuLe), groupe: a.groupe, sujet: a.sujet, prise: Boolean(a.prise), cle: a.cle }));
+  const historique: LigneDemandeCliente[] = autres.map((a) => ({ id: a.id, client: a.client, commande: a.commande, etat: a.etat, recuLe: enDate(a.recuLe), recuSource: a.recuSource, groupe: a.groupe, sujet: a.sujet, prise: Boolean(a.prise), cle: a.cle }));
   const detail = await lireSousCategoriesDeDossiers(db, [...segment, ...historique].map((l) => l.id)).catch(() => new Map<number, SousCategorieLue>());
   const avecDetail = (l: LigneDemandeCliente): LigneDemandeCliente => ({ ...l, prise: Boolean(l.prise), sousCategorie: detail.get(l.id) ?? null });
   return { segment: segment.map(avecDetail), historique: historique.map(avecDetail), totaux, clientes, coupe: clientes > cles.length };

@@ -65,7 +65,7 @@ export function ficheDeCle(cle: string): string | null {
 
 // --- Regroupement ---
 
-export interface DemandeACle { id: number; client: string | null; cle: string; recuLe: Date; commande: string | null }
+export interface DemandeACle { id: number; client: string | null; cle: string; recuLe: Date; commande: string | null; recuSource?: 'gmail' | 'lecture' }
 
 export interface GroupeCliente<T extends DemandeACle> {
   cle: string;
@@ -75,7 +75,9 @@ export interface GroupeCliente<T extends DemandeACle> {
   historiqueTotal: number; // ses autres demandes en base ; plus que `historique` : la lecture a atteint sa borne, les plus anciennes manquent
   commandes: number; // n° de commande distincts parmi ses demandes du segment
   derniere: Date; // dernier message, toutes demandes du segment
+  derniereSource: 'gmail' | 'lecture'; // d'où vient `derniere` : la date Gmail du message, ou l'heure où le service l'a lu
   premiere: Date; // plus ancien dernier message du segment (tri « en attente »)
+  premiereSource: 'gmail' | 'lecture';
 }
 
 const chrono = (a: DemandeACle, b: DemandeACle): number => a.recuLe.getTime() - b.recuLe.getTime() || a.id - b.id;
@@ -100,7 +102,7 @@ export function regrouperParCliente<T extends DemandeACle>(
   const cles = new Map<string, Set<string>>(); // clés de base réunies dans chaque carte
   for (const d of segment) {
     const cle = cleDe(d);
-    const g = par.get(cle) ?? { cle, empreintes: [], demandes: [], historique: [], historiqueTotal: 0, commandes: 0, derniere: d.recuLe, premiere: d.recuLe };
+    const g = par.get(cle) ?? { cle, empreintes: [], demandes: [], historique: [], historiqueTotal: 0, commandes: 0, derniere: d.recuLe, derniereSource: d.recuSource ?? 'lecture', premiere: d.recuLe, premiereSource: d.recuSource ?? 'lecture' };
     g.demandes.push(d);
     if (d.client !== null && !g.empreintes.includes(d.client)) g.empreintes.push(d.client);
     par.set(cle, g);
@@ -118,8 +120,11 @@ export function regrouperParCliente<T extends DemandeACle>(
     g.historique.sort(chrono);
     g.historiqueTotal = Math.max(g.historique.length, [...(cles.get(g.cle) ?? [])].reduce((n, c) => n + (totaux.get(c) ?? 0), 0));
     g.commandes = new Set(g.demandes.flatMap((d) => (d.commande === null ? [] : [d.commande]))).size;
-    g.derniere = g.demandes[g.demandes.length - 1]!.recuLe;
+    const dernier = g.demandes[g.demandes.length - 1]!;
+    g.derniere = dernier.recuLe;
+    g.derniereSource = dernier.recuSource ?? 'lecture';
     g.premiere = g.demandes[0]!.recuLe;
+    g.premiereSource = g.demandes[0]!.recuSource ?? 'lecture';
   }
   return groupes.sort(comparerGroupes(tri));
 }

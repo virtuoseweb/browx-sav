@@ -107,7 +107,7 @@ describe('catégorie jamais perdue, sur base réelle', { skip: URL_BASE ? false 
       assert.equal(dit, c.libelle, nom);
     }
     // La liste des Demandes (vrai lireDemandes, les trois groupes) porte la même clé et le même détail que la page.
-    const lignes = (await Promise.all((['aVous', 'service', 'reglees'] as const).map((g) => lireDemandes(base.db, g, null, MAINTENANT, 1)))).flatMap((x) => x.lignes);
+    const lignes = (await Promise.all((['aVous', 'attente', 'traitees', 'reglees', 'autre'] as const).map((g) => lireDemandes(base.db, g, null, MAINTENANT, 1)))).flatMap((x) => x.lignes);
     const ligne = (nom: string) => lignes.find((x) => x.id === ids[nom]);
     assert.equal(ligne('precisePuisHumain')?.sujet, 'suivi_colis');
     assert.equal(ligne('formulaireSeul')?.sujet, 'suivi_colis');

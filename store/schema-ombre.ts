@@ -1,8 +1,8 @@
 // Route d'ombre « première lecture » (migration 0023, docs/architecture.md « Route d'ombre fil_humain ») : pour un fil dont la PREMIÈRE décision
 // réelle est exception/fil_humain (R11 a), la route que le routeur aurait prise si le fil s'arrêtait avant la réponse de l'équipe. Une ligne par
 // décision réelle, écrite une fois (jobs/ombre-humain.ts). Fichier à part de store/schema.ts : celui-ci entre dans la version du routeur (store/db.ts
-// l'importe), cette table n'y entre pas. Lue seulement par store/ombre-humain.ts et scripts/mesure-ombre.ts, jamais par l'application, le
-// disjoncteur, le canvas ni jobs/actions.ts. Codes et identifiants seulement : aucun texte client, aucun nom, aucune adresse.
+// l'importe), cette table n'y entre pas. Lue seulement par store/ombre-humain.ts et scripts/mesure-ombre.ts ; l'application n'en lit que par les deux sorties de store/ombre-humain.ts
+// (affichage de ce que le routeur aurait fait), jamais le disjoncteur, le canvas ni jobs/actions.ts. Codes et identifiants seulement : aucun texte client, aucun nom, aucune adresse.
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import { ROUTES } from '../core/route/types.ts';
