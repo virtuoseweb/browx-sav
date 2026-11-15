@@ -22,7 +22,8 @@ autre demande SAV). Dans un titre, le sujet passe en minuscule initiale (« Cami
 
 1. **On parle des clientes, pas de la machine.** Un titre donne le nom et le sujet (« Camille E., suivi de colis »), jamais un numéro de
    dossier. Codes, identifiants, modes, règles et empreintes ne sont **pas rendus côté serveur** pour l'équipe. L'administration les
-   retrouve dans un bloc « Détails techniques ».
+   retrouve dans un bloc « Détails techniques ». Seule exception admise (tranché le 2026-11-15 sur délégation de Simon) : l'adresse d'un lien interne vers la fiche
+   par empreinte (`/clients/[empreinte]`, « Voir sa fiche »). L'empreinte est un HMAC, illisible sans la clé, et n'est jamais écrite à l'écran.
 2. **Ce qui attend une personne passe avant tout le reste.** Une seule action principale en encre par écran. Les chiffres viennent après
    les demandes.
 3. **Vrai ou rien.** Chaque fait affiché a une source et une heure de lecture. Une donnée absente se dit absente, jamais supposée. Les
@@ -806,7 +807,7 @@ Côté UX, seuls l'emplacement, la forme et ces états sont à construire. Le mo
   - hauteur du carnet en 390 relevée avant et après ;
   - fiche avec une date de rachat passée, puis future ;
   - transporteur en clair ;
-  - aucune empreinte dans le DOM de l'équipe.
+  - aucune empreinte dans le DOM de l'équipe, hors l'adresse d'un lien vers la fiche par empreinte (§1).
 - **Dépendances** : U0, U1 ; U2 pour « Ce qu'elle achète » et « Ouvrir dans Shopify ».
 
 ### U6 · Mes chiffres et E-mails clientes
