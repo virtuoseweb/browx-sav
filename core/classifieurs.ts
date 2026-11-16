@@ -42,6 +42,8 @@ export type MotifErreur = 'refus' | 'tronque' | 'vide' | 'json_invalide' | 'hors
 export interface ErreurClassifieur {
   motif: MotifErreur;
   detail: string;
+  // hors_schema seulement : chemin du premier champ zod fautif (nom de champ du schéma, jamais une valeur ni un texte de cliente).
+  champ?: string;
   transitoire: boolean;
   fatale: boolean;
 }
@@ -267,12 +269,25 @@ const usageDe = (usage: any): UsageClassifieur => ({
   cacheReadTokens: usage?.cache_read_input_tokens ?? 0,
 });
 
-const echec = (modele: string, motif: MotifErreur, detail: string, usage: UsageClassifieur, drapeaux: { transitoire?: boolean; fatale?: boolean } = {}): ResultatClassifieur => ({
+const echec = (modele: string, motif: MotifErreur, detail: string, usage: UsageClassifieur, drapeaux: { transitoire?: boolean; fatale?: boolean; champ?: string } = {}): ResultatClassifieur => ({
   ok: false,
   modele,
-  erreur: { motif, detail, transitoire: drapeaux.transitoire ?? false, fatale: drapeaux.fatale ?? false },
+  erreur: { motif, detail, ...(drapeaux.champ ? { champ: drapeaux.champ } : {}), transitoire: drapeaux.transitoire ?? false, fatale: drapeaux.fatale ?? false },
   usage,
 });
+
+const sommeUsage = (a: UsageClassifieur, b: UsageClassifieur): UsageClassifieur => ({
+  inputTokens: a.inputTokens + b.inputTokens,
+  outputTokens: a.outputTokens + b.outputTokens,
+  cacheCreationTokens: a.cacheCreationTokens + b.cacheCreationTokens,
+  cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+});
+
+// Nom du premier champ fautif : segments du chemin zod (noms du schéma, indices compris), réduits à [a-z0-9_] pour servir de suffixe de compte.
+const champFautif = (erreur: { issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey> }> }): string => {
+  const chemin = erreur.issues[0]?.path.map((p) => String(p)).join('_').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  return chemin || 'racine';
+};
 
 const dormirParDefaut = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -299,6 +314,18 @@ async function executer(
     output_config: { effort: 'low', format: { type: 'json_schema', schema: zodOutputFormat(schema).schema } },
   };
 
+  // Un seul nouvel essai (même appel) sur une sortie vide, illisible ou hors schéma ; l'usage des deux appels est cumulé.
+  let nouvelEssaiFait = false;
+  let usageCumule = USAGE_NUL;
+  const malformee = (motif: MotifErreur, detail: string, usage: UsageClassifieur, champ?: string): ResultatClassifieur | null => {
+    usageCumule = sommeUsage(usageCumule, usage);
+    if (!nouvelEssaiFait) {
+      nouvelEssaiFait = true;
+      return null;
+    }
+    return echec(modele, motif, detail, usageCumule, { champ });
+  };
+
   for (let essai = 1; ; essai++) {
     let reponse: any;
     try {
@@ -310,27 +337,38 @@ async function executer(
       }
       const transitoire = estPassagere(erreur);
       const suffixe = transitoire ? ` après ${essai} essais` : '';
-      return echec(modele, 'api', `${decrire(erreur)}${suffixe}`, USAGE_NUL, { transitoire, fatale: isFatal(erreur) });
+      return echec(modele, 'api', `${decrire(erreur)}${suffixe}`, usageCumule, { transitoire, fatale: isFatal(erreur) });
     }
 
     const usage = usageDe(reponse.usage);
-    if (reponse.stop_reason === 'refusal') return echec(modele, 'refus', 'refus du modèle', usage);
-    if (reponse.stop_reason === 'max_tokens') return echec(modele, 'tronque', 'sortie tronquée (max_tokens)', usage);
+    if (reponse.stop_reason === 'refusal') return echec(modele, 'refus', 'refus du modèle', sommeUsage(usageCumule, usage));
+    if (reponse.stop_reason === 'max_tokens') return echec(modele, 'tronque', 'sortie tronquée (max_tokens)', sommeUsage(usageCumule, usage));
 
     const texte = Array.isArray(reponse.content)
       ? reponse.content.filter((b: any) => b?.type === 'text').map((b: any) => b.text).join('')
       : '';
-    if (!texte) return echec(modele, 'vide', 'sortie structurée absente', usage);
+    if (!texte) {
+      const fin = malformee('vide', 'sortie structurée absente', usage);
+      if (fin) return fin;
+      continue;
+    }
 
     let json: unknown;
     try {
       json = JSON.parse(texte);
     } catch {
-      return echec(modele, 'json_invalide', 'sortie JSON invalide', usage);
+      const fin = malformee('json_invalide', 'sortie JSON invalide', usage);
+      if (fin) return fin;
+      continue;
     }
     const verifie = schema.safeParse(json);
-    if (!verifie.success) return echec(modele, 'hors_schema', 'sortie hors schéma', usage);
-    return { ok: true, modele, sortie: versSortie(verifie.data), usage };
+    if (!verifie.success) {
+      const champ = champFautif(verifie.error);
+      const fin = malformee('hors_schema', 'sortie hors schéma', usage, champ);
+      if (fin) return fin;
+      continue;
+    }
+    return { ok: true, modele, sortie: versSortie(verifie.data), usage: sommeUsage(usageCumule, usage) };
   }
 }
 

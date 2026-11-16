@@ -734,8 +734,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       for (const r of [rA, rB]) if (!r.ok && r.erreur.fatale) throw new ErreurArret(`classifieur_${r.erreur.motif}`);
       // Panne passagère : aucune décision, le fil sera relu au passage suivant (le curseur n'avance pas).
       if ((!rA.ok && rA.erreur.transitoire) || (!rB.ok && rB.erreur.transitoire)) return { type: 'ignore', compte: 'classification_reportee' };
-      // Échec définitif (refus, tronqué, JSON ou schéma invalide) : la décision dira classification_absente, le compte dit pourquoi.
-      for (const [nom, r] of [['A', rA], ['B', rB]] as const) if (!r.ok) compter(`echec_classifieur_${nom}_${r.erreur.motif}`);
+      // Échec définitif (refus, tronqué, JSON ou schéma invalide, après un nouvel essai) : la décision dira classification_absente, le compte dit pourquoi (hors schéma : suffixe = champ fautif).
+      for (const [nom, r] of [['A', rA], ['B', rB]] as const) if (!r.ok) compter(`echec_classifieur_${nom}_${r.erreur.motif}${r.erreur.champ ? `_${r.erreur.champ}` : ''}`);
       const A = rA.ok ? rA.sortie : null;
       const B = rB.ok ? rB.sortie : null;
       const nouveaux = numerosCites(f, A, B).filter((n) => !lectures.cites.includes(n));

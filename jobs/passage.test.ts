@@ -474,6 +474,15 @@ describe('executerPassage', () => {
     assert.equal(bilan.comptes.echec_classifieur_B_hors_schema, 1);
   });
 
+  it('hors schéma : le compte porte le nom du champ fautif', async () => {
+    const f = faux({ client: fils.client! }, {
+      classifier: () => ({ ok: false, modele: 'faux', usage, erreur: { motif: 'hors_schema', detail: 'sortie hors schéma', champ: 'intention', transitoire: false, fatale: false } }),
+    });
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f));
+    assert.equal(bilan.comptes.echec_classifieur_A_hors_schema_intention, 1);
+    assert.equal(bilan.comptes.echec_classifieur_B_hors_schema_intention, 1);
+  });
+
   it('authentification refusée ou classifieur fatal : arrêt du passage', async () => {
     const auth = faux(fils, { lireFil: async () => { throw new ErreurGmail(401, 'Gmail HTTP 401', 'authError'); } });
     await assert.rejects(executerPassage(auth.sources, auth.stockage, parametres(auth)), (e) => estArret(e));

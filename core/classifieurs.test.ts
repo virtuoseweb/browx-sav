@@ -231,9 +231,46 @@ test('sortie hors schéma, vide ou illisible : erreur typée avec usage conserv�
     assert.equal(r.erreur.motif, motif, nom);
     assert.equal(r.erreur.transitoire, false, nom);
     assert.equal(r.erreur.fatale, false, nom);
-    assert.equal(r.usage.inputTokens, 120, nom);
-    assert.equal(appels.length, 1, nom); // pas de réessai sur une sortie invalide
+    assert.equal(r.usage.inputTokens, 240, nom); // deux appels facturés, usage cumulé
+    assert.equal(appels.length, 2, nom); // un seul nouvel essai, jamais plus
+    assert.equal(r.erreur.champ === undefined, motif !== 'hors_schema', nom);
   }
+});
+
+test('nouvel essai : JSON invalide puis valide donne une classification, usage cumulé', async () => {
+  for (const mauvaise of [reponse('désolé'), reponse(''), reponse(JSON.stringify({ ...sortieBrute, intention: 'remboursement' }))]) {
+    let n = 0;
+    const { client, appels } = faussClient([() => (n++ === 0 ? mauvaise : succes()())]);
+    const r = await classifieurA(client, entreeA, sansPause);
+    assert.equal(r.ok, true);
+    assert.equal(appels.length, 2);
+    assert.deepEqual(appels[1], appels[0], 'même appel, sans changement de prompt ni de paramètres');
+    assert.equal(r.usage.inputTokens, 240);
+  }
+});
+
+test('deux sorties hors schéma : échec avec le nom du champ fautif, jamais sa valeur', async () => {
+  const secret = 'valeur-de-cliente-ne-doit-pas-fuir';
+  const brute = reponse(JSON.stringify({ ...sortieBrute, intention: secret }));
+  const { client, appels } = faussClient([() => brute]);
+  const r = await classifieurA(client, entreeA, sansPause);
+  assert.equal(appels.length, 2);
+  assert.equal(r.ok, false);
+  if (r.ok) return;
+  assert.equal(r.erreur.motif, 'hors_schema');
+  assert.equal(r.erreur.champ, 'intention');
+  assert.doesNotMatch(JSON.stringify(r.erreur), new RegExp(secret));
+  const sansPassages = faussClient([() => reponse(JSON.stringify({ ...sortieBrute, passages: [] }))]);
+  const r2 = await classifieurB(sansPassages.client, entreeB, sansPause);
+  if (!r2.ok) assert.equal(r2.erreur.champ, 'passages');
+});
+
+test('panne réseau : comportement inchangé, le nouvel essai de sortie ne s\'y ajoute pas', async () => {
+  const { client, appels } = faussClient([limite]);
+  const r = await classifieurA(client, entreeA, { maxAttempts: 3, baseDelayMs: 1, sleep: async () => {} });
+  assert.equal(appels.length, 3);
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.erreur.transitoire, true);
 });
 
 test('refus et max_tokens : erreur typée, jamais de sortie, même si du texte valide est présent', async () => {
