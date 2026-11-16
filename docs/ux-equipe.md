@@ -47,7 +47,7 @@ Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à tran
 | Aujourd'hui | `/` | ce qui attend votre réponse, la journée du service, un chiffre utile | Tableau de bord, Exceptions |
 | Demandes | `/dossiers`, `/dossiers/[id]` | toutes les conversations, filtrées par état et par sujet | Dossiers, File (pour l'équipe) |
 | Clientes | `/clients`, `/clients/shopify/[id]`, `/commandes/[numero]` | carnet, fiche, commande | Clients, fiche par empreinte |
-| Mes chiffres | `/business` | ventes, comparaison, qui relancer, pourquoi elles écrivent | Business |
+| Mes chiffres | `/business` | période au choix, comparaison dite, cartes par sujet, à regarder ; pages Ventes, Produits, Clientèle, SAV, Relances | Business |
 | E-mails clientes | `/emails` (nouvelle) | préparer un envoi groupé dans Shopify Email | rien (manque) |
 | Réglages | `/reglages` (rendue selon le rôle) | pause, envoi depuis l'application, réponses types, signature | part de l'équipe des Réglages |
 
@@ -377,45 +377,46 @@ Ses commandes          #15400  5 nov.   expédiée, Colis Privé   Futurlog vér
 
 ### 3.6 Mes chiffres (`/business`)
 
-**But.** Comprendre comment va la boutique et décider qui relancer.
+**But.** Comprendre comment va la boutique sur la période choisie, et voir où regarder de plus près.
 
-**Règle.** Un chiffre qui ne mène à aucune décision n'est pas affiché. Chaque chiffre a sa comparaison dès qu'elle existe.
+**Règle.** Un chiffre qui ne mène à aucune décision n'est pas affiché. Chaque chiffre a sa comparaison dès qu'elle existe, et la phrase « comparé à quoi » est toujours écrite. Une valeur absente se dit, jamais 0.
 
-**Contenu.**
-- Phrase d'ouverture : « Ces 30 derniers jours, vos ventes sont en avance de 22 % sur les 30 jours d'avant. » [lecture : borne haute,
-  `commandesDepuis` ne filtre qu'avec `>=`]. Sans comparaison : « Ventes des 30 derniers jours : 18 400 €. » Avec l'agrégat, la période est dite : « Sur les 30 jours
-  jusqu’au 12 novembre, vos ventes sont… », « Ventes des 30 jours jusqu’au 12 novembre : 18 400 €. », et l'en-tête de page porte la même date.
-- Quatre cartes de mesure (deux par rangée au téléphone) : Ventes, Commandes, Panier moyen [existe, `lireVentes`, `panierMoyen`] ;
-  Demandes SAV [existe, `dossiers`]. Écart avec la période d'avant sous chaque valeur [lecture].
-- **Qui relancer** [existe] : À relancer (`a_risque`), Nouvelles sans nouvelle commande (`nouveaux` croisé avec `plus_90j`), Pros sans
-  commande depuis 90 jours (`pros` et `plus_90j`). Chaque ligne : nombre, « Voir », « Préparer un e-mail ».
-- **Pourquoi elles écrivent** : demandes par sujet sur la période [existe, `decisions`]. Par produit [lecture : lignes de commande].
-- **Ce qui monte, ce qui baisse** : produits [lecture : lignes de commande, coût à mesurer avec 250 commandes par page et un plafond de
-  1 000 points]. Absent tant que la lecture n'existe pas, sans aucune ligne inventée.
-- Une seule période, 30 jours. Les ventes et les produits viennent de l'agrégat quotidien (`lireVentesEquipe`) : une ligne dit jusqu'où il est
-  à jour (« Chiffres à jour au 15 novembre à 16 h 07. », période « 30 jours, jusqu'au 14 novembre »). Tant qu'il est vide ou incomplet,
-  l'ancien chemin sert de repli et la page dit : « Chiffres lus en direct dans Shopify : ils peuvent être incomplets. » Plus de « calcul
-  partiel » avec l'agrégat ; les produits couvrent toutes les lignes de commande. Les chiffres de lecture (pages, points) ne figurent que
-  dans « Détails techniques » (admin), jamais pour l'équipe.
+**Contenu** (vague 2 : socle et Ventes en W1, Produits, fiche produit et Clientèle en W2, SAV et Relances en W3) [existe].
+- Sélecteur de période (`selecteur.tsx`, formulaires GET, aucun script) : 7 jours, 30 jours (défaut), semaine, mois, trimestre, semestre, année, 12 mois glissants, personnalisée ; période d'avant et suivante ; « Comparer à » : période d'avant, même période l'an dernier, autre période. L'état vit dans l'adresse ; un choix refusé est dit selon le repli réel (`messageChoix`).
+- Bandeau de fraîcheur (« Chiffres à jour jusqu'au 14 novembre. Dernière mise à jour le 15 novembre à 14 h 32. ») et notes de couverture (jours manquants, détail des commandes non lu), puis le bouton « Actualiser » (seul composant client).
+- Cartes, chacune lien entier : Ventes TTC (écart, mini-courbe des 12 mois), Commandes et panier moyen (décomposition de l'écart), Prévision (fin du mois ; fourchette seulement si l'erreur est mesurée, sinon la raison), Produits, Clientèle (aucun compte si le détail est absent ou partiel), SAV (selon le mode d'envoi, les deux chiffres s'il est illisible), Relances (parmi les sept groupes à contacter, `QUI_RELANCER`, les trois les plus nombreux en clientes qui acceptent les e-mails ; paniers abandonnés sur 30 jours ; comptes lus par `lireConsentementGroupe` et `lirePaniersPartages`, cache de cinq minutes partagé avec la page Relances).
+- **À regarder** : au plus trois constats (`evaluerAxes`), sinon « Rien d'inhabituel sur cette période. ». Le constat « groupe à relancer » ne considère que les groupes dont le but est « relancer » (`groupesAConstater`).
+- Page **Ventes** (`/business/ventes`) : résumé, « Pourquoi ça bouge », mois par mois, jour par jour (92 jours au plus), prévision (trois mois, méthode, erreur mesurée, prévu contre réel, nouveaux produits prévus), export CSV.
+- Page **Produits** (`/business/produits`) : au-dessus, « À mettre en avant » (cinq produits au plus : les trois meilleures ventes en unités, puis ceux qui montent, avec la raison). Puis le tableau de tous les produits, 50 lignes par page : rang, produit (lien vers sa fiche), ventes HT, part, unités, écarts des unités et des ventes, marge et taux, tendance des 12 mois (mini-courbe, et les 12 valeurs écrites pour le lecteur d'écran), SAV pour 100 unités (une décimale, à partir de 30 unités ; sous 0,05, « moins de 0,1 »), stock, jours de stock (seulement si les 30 derniers jours sont tous lus), verdict saisonnier (mois, trimestre ou semestre comparé à la période d'avant ; sinon la colonne est absente et la phrase le dit). En-têtes triables par liens (`aria-sort`), recherche « Produit » et filtre « Afficher » (tous, en vente, sans vente sur la période, retirés du catalogue) par formulaire GET ; tous les liens gardent la période et les réglages du tableau. Export CSV des mêmes lignes (5 000 au plus).
+  - Sans le détail des commandes, ou si la période finit avant le premier jour lu en détail, la colonne SAV est retirée, la note le dit avec la date, et l'export laisse ces deux colonnes vides. Si la période commence avant ce jour, les nombres restent, l'en-tête dit « SAV / 100 (au moins) », la note et l'export (« Demandes SAV (au moins) ») disent que ce sont des minimums.
+  - Un jour manque dans la période ou dans sa comparaison : une phrase dit que les unités et les ventes sont des minimums ; ni écart ni verdict ne sont calculés.
+  - Note fixe : « Marge calculée avec le coût d'aujourd'hui, appliqué aux ventes passées. »
+- **Fiche produit** (`/business/produits/<clé>`) : statut, stock et rupture probable ; période choisie contre la comparaison (unités et ventes comparées ; marge, taux, part et rang « non calculée » en comparaison) et verdict ; mois par mois contre l'année d'avant, table repliable ; « Achetés avec » (10 commandes ensemble au moins) ; « Acheteuses et réachat » (nombres seulement : acheteuses, rachats, part qui rachète, délai habituel à partir de 20 réachats observés, nombre à relancer) et « Préparer un e-mail » vers `/business/relances` (période et groupe de réachat du produit dans l'adresse, `extraReachat`), quand le délai est connu ; demandes SAV liées (minimums dits comme dans le tableau) ; recommandations chiffrées marquées « estimation ». Clé inconnue : page introuvable ; base encore vide : « Aucun chiffre enregistré pour le moment. ».
+- Page **Clientèle** (`/business/clientele`) : bilan du mois (nouvelles, revenues, sorties, solde, actives sur 12 mois, perdues, chacune avec sa définition), évolution, nouvelles clientes contre clientes déjà venues sur la période et sa comparaison, retour des clientes par mois de première commande, valeur d'une cliente, table mois par mois, export CSV. Sans le détail des commandes, ou avec un détail lu depuis une date seulement, chaque section le dit en une phrase et l'export répond par cette phrase, sans fichier (code 409).
+- Page **SAV** (`/business/sav`) : phrase d'en-tête selon le mode d'envoi (`phraseEnTeteSav`) ; volume (demandes, période comparée, ouvertes depuis moins de 2 jours) et barres des 12 mois (`moisSav` : avant la première demande, aucune barre, jamais 0 ; mois d'ouverture et mois en cours partiels) ; « Qui a traité », table à deux niveaux (un `<tbody>` par groupe : le service, l'équipe, en attente ; puis le traitement) des six traitements exclusifs, jamais une somme de « Traitée seule » et « L'aurait traitée seule » ; « Temps récupéré », deux cartes séparées, base de 4 minutes par demande par défaut, réglable par un formulaire (action serveur `enregistrerMinutes`, rôle de session vérifié dans l'action, valeur entière de 1 à 60, issue dite au retour par `?reglage=`, adresse de retour fixe `cibleMinutes`) ; délais (médiane d'abord, moyenne) ; par motif ; taux pour 100 commandes ; par produit (si le détail des commandes est lu) ; table et export CSV (rôle vérifié avant la base ; période avant la première demande enregistrée : 409 avec la phrase). Avant la première demande : chaque section le dit, aucune valeur à 0 ; après elle, une période sans demande affiche 0. Période comparée commençant avant la première demande : jamais montrée (`vueSav`, carte, colonne, délai, CSV « pas de comparaison ») ; période choisie à cheval : « au moins » sur les cartes, en-tête CSV « (partielle, comptes minimums) ». Envoi coupé aujourd'hui mais réponses du service sur la période : phrase d'en-tête et carte de l'index le disent (`phraseEnTeteSav(mode, réponses)`, dérogation au texte de la spec §K.7.1, à arbitrer).
+- Page **Relances** (`/business/relances`) : une carte par proposition de `PROPOSITIONS_EMAIL` (nom, but Retenir, Relancer ou Remercier, définition, « n clientes, n acceptent les e-mails » ou phrase d'illisibilité, idée de message, groupes qui peuvent la recouper) ; « Préparer un e-mail » vers `/emails` et « Voir les clientes » quand Clientes sait montrer le groupe, aucun bouton pour un groupe vide ; réachat d'un produit préparé depuis la fiche produit, ses paramètres gardés par chaque lien du sélecteur ; noms accessibles « Préparer un e-mail : <groupe> » ; paniers abandonnés en compte seul ; avertissement de chevauchement et ordre conseillé (retenir, relancer, remercier) ; « Produits à mettre en avant » (`produitsAPousser`), sans montant. Aucun envoi, aucune création de groupe.
+- Le repère de navigation de ces pages s'annonce « Vous êtes ici » (`EnTeteEquipe`).
+- Administration seulement : « Détails de la boutique » (segments, commandes depuis l'ouverture, meilleurs clients).
 
-**Actions.** Principale : « Préparer un e-mail » sur la première ligne de « Qui relancer ».
+**Actions.** Principale : choisir la période. Secondaire : « Actualiser ».
 
-**Données.** `lireVentesEquipe` (`lib/ventes-agregees.ts`, agrégat avec repli sur `lireVentes`), `lireNombreCommandes`, `lireComptesSegments` (`lib/lecture-directe.ts`), `lib/business.ts`, `decisions`.
+**Données.** `lib/chiffres-donnees.ts` (lectures de `store/ventes.ts`, une lecture de base par page), calculs des lots V, P et S, phrases de `lib/chiffres-textes.ts` ; Relances : `lireConsentementSegment` et `lirePaniersAbandonnes` (`lib/lecture-directe.ts`, cache de 5 minutes).
 
 ```
-Mes chiffres                                                    30 derniers jours
-Vos ventes sont en avance de 22 % sur les 30 jours d'avant.
+Mes chiffres
+[7 jours] [30 jours] [Semaine] [Mois] … [Personnalisée]      ← Période d'avant
+Comparer à : [Période d'avant] [Même période l'an dernier] [Autre période]
+Du 16 octobre au 14 novembre 2026, comparé à la période du 16 septembre au 15 octobre 2026 (même nombre de jours).
+Chiffres à jour jusqu'au 14 novembre. Dernière mise à jour le 15 novembre à 14 h 32.     [Actualiser]
 
-Ventes        Commandes      Panier moyen     Demandes SAV
-18 400 €      124            148 €            31
-+22 %         +15            +6 %             +4
+Ventes TTC        Commandes et panier moyen     Prévision de novembre 2026     Produits
+18 400 €          124 commandes · 148 €          41 000 €                       N° 1 : …
+↑ +22 % (hausse)  ↑ Commandes : +15 %            sans fourchette : erreur pas encore mesurée
 
-Qui relancer
-  À relancer                 96   Voir   [Préparer un e-mail]
-  Nouvelles sans 2e achat    41   Voir   Préparer un e-mail
-  Pros sans commande (90 j)  23   Voir   Préparer un e-mail
+Clientèle         SAV                           Relances
+…                 31 demandes                   3 groupes, paniers abandonnés
 
-Pourquoi elles écrivent      Suivi de colis 12   Livré non reçu 9   Erreur de produit 5
+À regarder
 ```
 
 ### 3.7 E-mails clientes, par Shopify Email (`/emails`)

@@ -57,3 +57,93 @@
   .cf-barre-piste { grid-column: 1 / -1; grid-row: 2; }
   .cf-evolutions { grid-template-columns: minmax(0, 1fr); gap: var(--e-4); }
 }
+
+/* ---------- Vague 2 (§K) : sélecteur, fraîcheur, cartes de l'index, pages détaillées ---------- */
+.cf-pages { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e-6); }
+.cf-pages > *, .cf-pages .section > * { min-width: 0; }
+.cf-pages .section { grid-template-columns: minmax(0, 1fr); }
+
+/* Sélecteur : bandeau en haut de chaque page, toujours visible ; contrôles segmentés (docs/design.md §7), formulaires GET natifs. */
+.carte.cf-selecteur { gap: var(--e-3); padding: var(--e-4) var(--e-6); }
+.cf-selecteur-ligne { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-2) var(--e-4); }
+.cf-selecteur-titre { font-size: 20px; line-height: 28px; letter-spacing: -0.6px; font-weight: 600; color: var(--ink); }
+.cf-navigation { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.cf-choix a { font-variant-numeric: tabular-nums; }
+.cf-formulaires { display: flex; flex-wrap: wrap; gap: var(--e-3) var(--e-8); }
+.cf-form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--e-2); margin: 0; }
+.cf-form:target { outline: 2px solid var(--link); outline-offset: 4px; border-radius: var(--r-sm); }
+.cf-champ { display: grid; gap: var(--e-1); font-size: 14px; line-height: 20px; color: var(--body); }
+.cf-champ input, .cf-champ select {
+  height: 32px; padding: 0 var(--e-2); border: 1px solid var(--hairline); border-radius: var(--r-sm); background: var(--canvas); color: var(--ink); font: inherit;
+}
+.cf-champ input:hover, .cf-champ select:hover { border-color: var(--hairline-strong); }
+.cf-champ input[type='number'] { width: 6ch; }
+.cf-comparaison { font-size: 16px; line-height: 24px; color: var(--ink); max-width: 80ch; text-wrap: pretty; }
+.cf-message { padding: var(--e-2) var(--e-3); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--warning-deep); max-width: 80ch; }
+
+/* Fraîcheur et « Actualiser » */
+.cf-fraicheur { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--e-3) var(--e-6); }
+.cf-fraicheur-texte { display: grid; gap: var(--e-1); min-width: 0; }
+.cf-actualiser { display: grid; justify-items: end; gap: var(--e-1); margin: 0; }
+.cf-actualiser [role='status']:empty { display: none; }
+
+/* Index : cartes entières cliquables, trois par rangée au bureau, une au téléphone. */
+.cf-cartes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--e-4); }
+.cf-carte { gap: var(--e-2); align-content: start; text-decoration: none; }
+.cf-carte-titre { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--body); }
+.cf-carte-phrase { color: var(--ink); text-wrap: pretty; }
+.cf-deux-valeurs { display: grid; gap: var(--e-1); }
+.cf-liste { display: grid; gap: var(--e-1); }
+.cf-carte .graph-mini, .cf-carte svg { max-width: 100%; }
+.cf-constats { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); }
+.carte.cf-constat { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--e-2) var(--e-4); }
+
+/* Pages détaillées */
+.cf-resume { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.carte.cf-bloc { gap: var(--e-3); padding: var(--e-4) var(--e-6); }
+.cf-barres-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-2); max-width: 720px; }
+.cf-barres-liste .cf-barre { grid-template-columns: minmax(140px, 14rem) minmax(0, 1fr) 10ch; }
+
+@media (max-width: 1100px) {
+  .cf-cartes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cf-resume { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 600px) {
+  .carte.cf-selecteur, .carte.cf-bloc { padding: var(--e-4); }
+  .cf-cartes { grid-template-columns: minmax(0, 1fr); }
+  .cf-fraicheur { flex-direction: column; }
+  .cf-actualiser { justify-items: start; }
+  .cf-champ input, .cf-champ select { height: 44px; }
+  .cf-form .bouton, .cf-navigation .bouton { min-height: 44px; }
+  .cf-barres-liste .cf-barre { grid-template-columns: minmax(0, 1fr) 10ch; }
+}
+
+@media print {
+  .cf-formulaires, .cf-navigation, .cf-actualiser, .cf-choix { display: none; }
+}
+
+/* Sous-lot W2 : produits, fiche produit, clientèle. Le tableau des produits défile dans son cadre (clavier : le cadre prend le focus), jamais la page. */
+.cf-a-pousser { margin: 0; padding-left: var(--e-6); display: grid; gap: var(--e-1); max-width: 80ch; }
+.cf-notes { display: grid; gap: var(--e-1); max-width: 80ch; }
+.cf-tableau-produits:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.cf-tableau-produits th[scope='row'] { font-family: inherit; font-size: 14px; text-transform: none; background: transparent; color: var(--ink); white-space: normal; min-width: 180px; font-weight: 400; }
+.cf-tableau-produits .graph-mini { display: block; }
+.cf-recommandations { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); max-width: 80ch; }
+@media (max-width: 720px) { .cf-tableau-produits th[scope='row'] { min-width: 140px; } }
+/* Un texte réservé au lecteur d'écran (position absolue) dans une cellule ne doit pas élargir la page : le cadre qui défile le contient. */
+/* Cadre de tableau des pages Mes chiffres : repère des libellés masqués (sinon ils élargissent la page) et défilement horizontal gardé
+   au téléphone (la règle globale le rend visible pour les tableaux empilés, que ces pages n'emploient pas). */
+.cf-pages .tableau-cadre:not(:has(> .empilable)) { position: relative; overflow-x: auto; }
+
+/* Sous-lot W3 : SAV et relances. */
+.cf-relances { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e-4); }
+.cf-relance { align-content: start; }
+.cf-relance-nom { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
+.cf-relance .cf-groupe-actions { justify-content: flex-start; }
+.cf-qui th[scope='rowgroup'] { vertical-align: top; color: var(--body); font-weight: 600; text-transform: none; font-family: inherit; font-size: 14px; background: transparent; }
+/* Un <tbody> par groupe (revue W3) : la dernière ligne d'un groupe garde son trait, sauf celle du dernier groupe. */
+.cf-qui tbody:not(:last-child) tr:last-child > * { border-bottom: 1px solid var(--hairline); }
+.cf-qui th[scope='row'] { font-weight: 400; color: var(--ink); text-transform: none; font-family: inherit; font-size: 14px; background: transparent; white-space: normal; }
+@media (max-width: 720px) { .cf-relances { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .cf-relance .cf-groupe-actions .bouton { flex: 1 1 auto; min-height: 44px; } }

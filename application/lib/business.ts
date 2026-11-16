@@ -5,9 +5,7 @@ import { enCentimes } from '../../core/montant.ts';
 import { BORNES_FILTRES, BORNES_FILTRE_PRODUIT, PERIODES_DERNIERE, SEGMENTS, TRIS } from '../../connectors/shopify.ts';
 import type { CommandeLegere, FiltresSegment, LigneVendue, PeriodeDerniere, Segment, Tri } from '../../connectors/shopify.ts';
 import { TAILLE_PAGE_DEFAUT, lirePageNumero, lireTaille } from './pages-liste.ts';
-import { DERNIERE_COMMANDE_GROUPE, GROUPES_EMAIL_EQUIPE, GROUPE_UNE_COMMANDE, SEGMENTS_EQUIPE, SUJETS } from './vocabulaire-equipe.ts';
-import { sujetAffine } from './vocabulaire-categories.ts';
-import type { SousCategorieLue } from './vocabulaire-categories.ts';
+import { DERNIERE_COMMANDE_GROUPE, GROUPES_EMAIL_EQUIPE, GROUPE_UNE_COMMANDE, SEGMENTS_EQUIPE } from './vocabulaire-equipe.ts';
 
 const JOUR_MS = 86_400_000;
 
@@ -291,10 +289,10 @@ export const PROPOSITIONS_EMAIL: readonly Proposition[] = [
 // Si deux groupes se recoupent : retenir avant relancer avant remercier (un nombre plus petit passe d'abord).
 export const PRIORITE_BUT: Record<ButGroupe, number> = { retenir: 0, relancer: 1, remercier: 2 };
 
-// « Qui relancer » de /business : les trois groupes d'origine seulement. La page compte chaque groupe deux fois à chaque rendu, et les conditions ShopifyQL
-// des groupes 2, 4 et 8 (§D.7) n'ont pas encore passé la sonde de comptage : tant qu'elle n'est pas faite, ils restent sur /emails (qui échoue proprement
-// en « indisponible ») et n'entrent pas dans la page d'accueil des chiffres. À élargir aux groupes des propositions après la sonde.
-export const QUI_RELANCER: readonly Groupe[] = [groupeDeListe('a_risque'), NOUVELLES_SANS_2E_ACHAT, PROS_SANS_COMMANDE_90J];
+// « Qui relancer » de /business et de /business/relances : les sept groupes des propositions, dans leur ordre (À relancer en premier). Les conditions
+// ShopifyQL des groupes 2, 3, 4 et 7 ont passé la sonde de comptage (arbitrage de la vague 2) ; chaque groupe est compté deux fois (total et abonnées),
+// gardé cinq minutes en mémoire (lectureCourteShopify) : l'index et la page des relances partagent les mêmes lectures.
+export const QUI_RELANCER: readonly Groupe[] = PROPOSITIONS_EMAIL.flatMap((p) => (p.type === 'groupe' ? [p.groupe] : []));
 
 export type GroupeProduit = Groupe & { filtres: FiltresSegment & { produit: NonNullable<FiltresSegment['produit']> } };
 export const estGroupeProduit = (g: Groupe): g is GroupeProduit => g.filtres.produit !== undefined;
@@ -399,25 +397,6 @@ export function groupesPeuventSeRecouper(a: Groupe, b: Groupe): boolean {
   return n0 <= n1 && d0 <= d1;
 }
 
-// --- Demandes SAV de la période ---
-
-// Une demande par dossier ouvert, catégorie et sujet de sa première décision hors rejeu (store/tableau.ts, categorieEnBase).
-export interface LigneDemande { ouvertLe: Date; categorie: string; intention: string | null; sous?: SousCategorieLue | null }
-// Pas des demandes SAV : spams, notifications et listes (automatique), prospects, messages sans demande.
-export const CATEGORIES_HORS_DEMANDE: readonly string[] = ['spam', 'automatique', 'prospect', 'sans_demande'];
-
-// Demandes des `jours` derniers jours et des `jours` d'avant. La période d'avant n'est comparée que si le service tournait déjà à son début
-// (premier passage au plus tard ce jour-là) : sinon `precedente` vaut null, l'écran dit « pas de comparaison possible ».
-export function compterDemandes(lignes: readonly LigneDemande[], maintenant: Date, premierPassage: Date | null, jours = 30): { courante: number; precedente: number | null; intentions: (string | null)[]; sous: (SousCategorieLue | null)[] } {
-  const fin = maintenant.getTime();
-  const milieu = fin - jours * JOUR_MS;
-  const debut = fin - 2 * jours * JOUR_MS;
-  const sav = lignes.filter((l) => !CATEGORIES_HORS_DEMANDE.includes(l.categorie) && l.ouvertLe.getTime() >= debut && l.ouvertLe.getTime() < fin);
-  const courantes = sav.filter((l) => l.ouvertLe.getTime() >= milieu);
-  const comparable = premierPassage !== null && premierPassage.getTime() <= debut;
-  return { courante: courantes.length, precedente: comparable ? sav.length - courantes.length : null, intentions: courantes.map((l) => l.intention), sous: courantes.map((l) => l.sous ?? null) };
-}
-
 // --- Cache court des lectures de Mes chiffres ---
 
 // Une lecture réussie sert `dureeMs` (mémoire du processus, jamais sur disque) ; un échec ou une exception ne sont pas gardés ; deux appels
@@ -471,10 +450,6 @@ export function ecartEnMots(ecart: number | null, unite: '%' | '' = ''): string 
 
 export const clientes = (n: number): string => (n === 0 ? 'aucune cliente' : `${nombre(n)} cliente${n > 1 ? 's' : ''}`);
 
-// Ce qui monte, ce qui baisse : les deux quantités, puis l'écart entre parenthèses (« 8 vendus, contre 15 (−7) »).
-export const phraseEvolution = (e: { courante: number; precedente: number; ecart: number }): string =>
-  `${nombre(e.courante)} vendu${e.courante > 1 ? 's' : ''}, contre ${nombre(e.precedente)} (${ecartEnMots(e.ecart)})`;
-
 // Phrase d'ouverture de Mes chiffres. Une période partielle ou deux devises : pas de comparaison, la somme seule (« au moins » si partielle).
 // `jusquau` (« 12 novembre ») : l'agrégat s'arrête à ce jour, la phrase le dit au lieu de « ces 30 derniers jours ».
 export function phraseVentes(courante: VentesLues, precedente: VentesLues | null, jusquau?: string): string {
@@ -502,17 +477,3 @@ export function phraseConsentement(c: { total: number; abonnees: number; nonAbon
   return `${oui} ${non}`;
 }
 
-// Pourquoi elles écrivent : demandes par sujet (liste fermée de vocabulaire-equipe.ts, SUJETS). Intention absente ou hors liste : « Autre », détaillé
-// par la sous-catégorie quand elle existe (« Démarchage commercial », « Partenariat », « Répondu dans Gmail avant ma lecture »…, `sous` en parallèle
-// de `intentions`). Les plus fréquents d'abord, « Autre » (sans détail) toujours en dernier.
-export function demandesParSujet(intentions: readonly (string | null)[], sous: readonly (SousCategorieLue | null)[] = []): { sujet: string; n: number }[] {
-  const AUTRE = 'Autre';
-  const par = new Map<string, number>();
-  intentions.forEach((i, k) => {
-    const base = i !== null && Object.hasOwn(SUJETS, i) ? SUJETS[i as keyof typeof SUJETS] : AUTRE;
-    const sujet = sujetAffine(base, sous[k]);
-    par.set(sujet, (par.get(sujet) ?? 0) + 1);
-  });
-  return [...par.entries()].map(([sujet, n]) => ({ sujet, n }))
-    .sort((a, b) => Number(a.sujet === AUTRE) - Number(b.sujet === AUTRE) || b.n - a.n || a.sujet.localeCompare(b.sujet, 'fr'));
-}

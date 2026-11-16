@@ -150,6 +150,26 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
 - **Contrôle segmenté** (période) : filet `hairline` autour, rayon 6 px, segment courant en `canvas-soft-2` et `ink`.
 - **Écran de connexion** : seul endroit du dégradé ; carte de 12 px de rayon, titre `display-lg`, un bouton principal.
 
+### Graphiques (Mes chiffres)
+
+Composants serveur minces de `components/graphiques/`, calculs dans `lib/graphiques/modeles.ts`, styles dans `graphiques.css`.
+- Règles communes : une seule échelle par figure ; la légende nomme les séries en encre `body`, la pastille porte la teinte et le motif
+  (jamais la couleur seule) ; référence hachurée à 45°, mois en cours en pointillé ; sous chaque figure, « Voir les chiffres » ouvre la
+  table équivalente (`TableDonnees`), mêmes nombres que le dessin ; une valeur absente s'écrit « – », jamais 0.
+- **Barres mensuelles** : deux barres par mois (courante pleine, référence hachurée), 4 px d'arrondi au sommet, valeur sur la dernière barre.
+  Un mois sans donnée n'a pas de barre (page SAV : avant la première demande).
+- **Barres horizontales** : barre de 8 px par ligne de 32 px, libellé tronqué à 36 caractères (texte complet en titre), valeur à droite,
+  échelle commune ; période comparée en seconde barre hachurée (motifs SAV).
+- **Courbe** : ligne de 2 px, marqueurs de 8 px, prévision en tirets, scénarios en aplat léger ; un null coupe la ligne.
+- **Mini-courbe** : sans axe, `aria-label` complet, dernière valeur marquée ; la valeur est aussi écrite dans la cellule.
+- **Carte de chaleur** (cohortes) : un bleu en cinq paliers, valeur écrite dans chaque cellule, cellule absente hachurée.
+
+Composants propres aux pages SAV et Relances (`app/(app)/business/chiffres.css`) :
+- **Table à deux niveaux** (`cf-qui`, « Qui a traité », délais) : un `<tbody>` par groupe, chacun avec son en-tête de groupe (`th scope="rowgroup"`, qui ne couvre que son `<tbody>`), et en-têtes de ligne en
+  `body-sm` de casse normale (groupe en graisse 600), nombres alignés à droite.
+- **Cartes de relance** (`cf-relances`, `cf-relance`) : grille de deux colonnes, une seule sous 720 px ; nom en titre avec le marqueur
+  du but (Retenir, Relancer, Remercier), puis définition, compte, boutons et idée de message ; boutons de 44 px de haut au téléphone.
+
 ### États du SAV
 
 | État | Famille | Exemple |

@@ -162,10 +162,9 @@ describe('U2 · adresse « Ouvrir dans Shopify »', () => {
 
 // ---------- Lot U6 : Mes chiffres et E-mails clientes ----------
 import {
-  GROUPES_EMAIL, QUI_RELANCER, cacheCourt, clientes, compterDemandes, demandesParSujet, ecartEnMots, euros, groupeRefuse, hrefClientesDuGroupe, hrefEmails,
-  lireGroupe, nomGroupe, phraseConsentement, phraseEvolution, phraseVentes,
+  GROUPES_EMAIL, QUI_RELANCER, cacheCourt, clientes, ecartEnMots, euros, groupeRefuse, hrefClientesDuGroupe, hrefEmails,
+  lireGroupe, nomGroupe, phraseConsentement, phraseVentes,
 } from './business.ts';
-import type { LigneDemande } from './business.ts';
 import { estSurPourEquipe } from './mots-equipe.ts';
 
 const vl = (total: number | null, commandes: number, partiel = false, devise: string | null = 'EUR'): VentesLues =>
@@ -208,36 +207,13 @@ describe('U6 · groupes de /emails', () => {
   });
 
   it('Qui relancer : À relancer, Nouvelles sans 2e achat, Pros sans commande depuis 90 jours ; noms sans mot interdit, clés uniques', () => {
-    // Lot P : QUI_RELANCER reste aux trois groupes d'avant (voir plus bas), avec les mêmes noms.
+    // Les trois groupes d'avant gardent leur nom (QUI_RELANCER, élargi aux sept groupes après la sonde : voir plus bas).
     for (const [cle, nom] of [['a_risque', 'À relancer'], ['nouveaux:une_commande', 'Nouvelles sans 2e achat'], ['pros:plus_90j', 'Pros sans commande depuis 90 jours']] as const) {
       assert.equal(nomGroupe(QUI_RELANCER.find((g) => g.cle === cle)!), nom);
     }
     for (const g of QUI_RELANCER) assert.ok(GROUPES_EMAIL.includes(g), g.cle);
     for (const g of GROUPES_EMAIL) propre(nomGroupe(g));
     assert.equal(new Set(GROUPES_EMAIL.map((g) => g.cle)).size, GROUPES_EMAIL.length);
-  });
-});
-
-describe('U6 · demandes de la période', () => {
-  const jour = (j: number) => new Date(MAINTENANT.getTime() - j * 86_400_000);
-  const l = (j: number, categorie: string, intention: string | null = 'suivi_colis'): LigneDemande => ({ ouvertLe: jour(j), categorie, intention });
-  const lignes = [
-    l(1, 'sav_flux_1'), l(2, 'urgente', 'livre_non_recu'), l(3, 'pris_equipe', null), l(4, 'spam', null), l(5, 'automatique', null), l(6, 'prospect', 'hors_perimetre'),
-    l(7, 'sans_demande', 'sans_demande'), l(8, 'exception'), l(40, 'sav_autre'), l(41, 'spam'), l(42, 'automatique'), l(43, 'sav_flux_1'),
-  ];
-
-  it('spams, notifications, prospects et messages sans demande ne sont pas des demandes SAV', () => {
-    const d = compterDemandes(lignes, MAINTENANT, jour(365));
-    assert.equal(d.courante, 4);
-    assert.equal(d.precedente, 2);
-    assert.deepEqual(d.intentions, ['suivi_colis', 'livre_non_recu', null, 'suivi_colis']);
-  });
-
-  it('période d\'avant non couverte par le service (premier passage après son début, ou aucun) : pas de comparaison', () => {
-    assert.equal(compterDemandes(lignes, MAINTENANT, jour(45)).precedente, null);
-    assert.equal(compterDemandes(lignes, MAINTENANT, null).precedente, null);
-    assert.equal(compterDemandes(lignes, MAINTENANT, jour(60)).precedente, 2);
-    assert.equal(compterDemandes([], MAINTENANT, jour(365)).precedente, 0);
   });
 });
 
@@ -280,14 +256,6 @@ describe('U6 · nombres et phrases', () => {
     assert.deepEqual([clientes(0), clientes(1), clientes(96)], ['aucune cliente', '1 cliente', '96 clientes']);
   });
 
-  it('phraseEvolution : quantités puis écart entre parenthèses, jamais collés', () => {
-    const e = (courante: number, precedente: number) => ({ cle: 'x', titre: 'X', courante, precedente, ecart: courante - precedente });
-    assert.equal(phraseEvolution(e(8, 15)), '8 vendus, contre 15 (−7)');
-    assert.equal(phraseEvolution(e(0, 6)), '0 vendu, contre 6 (−6)');
-    assert.equal(phraseEvolution(e(1, 0)), '1 vendu, contre 0 (+1)');
-    assert.equal(sansEspacesFines(phraseEvolution(e(1200, 1000))), '1 200 vendus, contre 1 000 (+200)');
-  });
-
   it('phraseVentes : avance, retard, même niveau ; sans comparaison (partielle, période d\'avant vide, deux devises) : la somme seule', () => {
     assert.equal(sansEspacesFines(phraseVentes(vl(1_840_000, 124), vl(1_508_200, 109))), 'Ces 30 derniers jours, vos ventes sont en avance de 22 % sur les 30 jours d’avant.');
     assert.equal(sansEspacesFines(phraseVentes(vl(920_000, 50), vl(1_000_000, 60))), 'Ces 30 derniers jours, vos ventes sont en retard de 8 % sur les 30 jours d’avant.');
@@ -310,39 +278,6 @@ describe('U6 · nombres et phrases', () => {
     assert.equal(phraseConsentement({ total: 1, abonnees: 0, nonAbonnees: 1 }), 'Elle n’accepte pas les e-mails : Shopify n’enverrait rien.');
   });
 
-  it('demandesParSujet : sujets de l\'équipe, regroupés, Autre en dernier ; intention absente ou inconnue : Autre', () => {
-    assert.deepEqual(demandesParSujet(['suivi_colis', 'livre_non_recu', 'suivi_colis', 'hors_perimetre', null, 'inconnue', 'sans_demande', 'facture']), [
-      { sujet: 'Suivi de colis', n: 2 }, { sujet: 'Facture', n: 1 }, { sujet: 'Livré non reçu', n: 1 }, { sujet: 'Autre', n: 4 },
-    ]);
-    assert.deepEqual(demandesParSujet([]), []);
-  });
-
-  it('demandesParSujet : « Autre » détaillé par la sous-catégorie, jamais un sujet précis ; sans détail, Autre en dernier', () => {
-    const sous = (sousCategorie: string | null, intention: string | null = null) => ({ sousCategorie, intention });
-    assert.deepEqual(
-      demandesParSujet(
-        [null, null, null, 'hors_perimetre', 'autre_sav', 'suivi_colis', null, null],
-        [sous('repondu_dans_gmail'), sous('repondu_dans_gmail'), sous(null, 'livre_non_recu'), sous('demarchage_commercial'), sous('autre'), sous('remerciement'), null, sous(null)],
-      ),
-      [
-        { sujet: 'Répondu dans Gmail avant ma lecture', n: 2 }, { sujet: 'Démarchage commercial', n: 1 }, { sujet: 'Livré non reçu', n: 1 },
-        { sujet: 'Suivi de colis', n: 1 }, { sujet: 'Autre', n: 3 },
-      ],
-      'suivi_colis garde son sujet malgré une sous-catégorie ; « autre », null et vide restent « Autre »',
-    );
-    // Sans le second argument (ancien appel), le résultat est celui d'avant.
-    assert.deepEqual(demandesParSujet([null, 'suivi_colis']), [{ sujet: 'Suivi de colis', n: 1 }, { sujet: 'Autre', n: 1 }]);
-  });
-
-  it('compterDemandes : la sous-catégorie de chaque demande de la période suit ses intentions', () => {
-    const maintenant = new Date('2026-11-15T10:00:00Z');
-    const r = compterDemandes([
-      { ouvertLe: new Date('2026-11-10T10:00:00Z'), categorie: 'pris_equipe', intention: null, sous: { sousCategorie: 'repondu_dans_gmail', intention: null } },
-      { ouvertLe: new Date('2026-11-11T10:00:00Z'), categorie: 'sav_autre', intention: 'facture' },
-    ], maintenant, null);
-    assert.deepEqual(r.intentions, [null, 'facture']);
-    assert.deepEqual(r.sous, [{ sousCategorie: 'repondu_dans_gmail', intention: null }, null]);
-  });
 });
 
 describe('Shopify fiable · cache commun des lectures bon marché', () => {
@@ -363,8 +298,16 @@ describe('Shopify fiable · cache commun des lectures bon marché', () => {
     const lire = (f: string): string => readFileSync(new URL(f, import.meta.url), 'utf8');
     const business = lire('../app/(app)/business/page.tsx');
     const clients = lire('../app/(app)/clients/(liste)/page.tsx');
-    for (const appel of ['lireConsentementSegment', 'lireComptesSegments', 'lireNombreCommandes']) {
+    for (const appel of ['lireComptesSegments', 'lireNombreCommandes']) {
       assert.match(business, new RegExp(`lectureCourteShopify\\([^\\n]*${appel}`), `business : ${appel}`);
+    }
+    // Comptes des relances (§K.8) : partagés par l'index et /business/relances, lus par les deux seules fonctions de lib/chiffres-donnees.ts.
+    const donnees = lire('./chiffres-donnees.ts');
+    for (const appel of ['lireConsentementSegment', 'lirePaniersAbandonnes']) assert.match(donnees, new RegExp(`lectureCourteShopify\\([^\\n]*${appel}`), `chiffres-donnees : ${appel}`);
+    for (const f of ['../app/(app)/business/page.tsx', '../app/(app)/business/relances/page.tsx']) {
+      const src = lire(f);
+      assert.doesNotMatch(src, /lireConsentementSegment\(|lirePaniersAbandonnes\(/, `${f} : jamais de lecture hors du cache partagé`);
+      assert.match(src, /lireConsentementGroupe\(/, f);
     }
     assert.match(clients, /lectureCourteShopify\([^\n]*lireComptesSegments/);
   });
@@ -409,11 +352,11 @@ describe('P · propositions d\'e-mail', () => {
     for (const p of PROPOSITIONS_EMAIL) if (p.type === 'groupe') assert.equal(Object.hasOwn(p.groupe.filtres, 'abonneesEmail'), false, p.cle);
   });
 
-  it('QUI_RELANCER : les trois groupes d\'origine, À relancer en premier, tant que la sonde de comptage des groupes 2, 4 et 8 n\'est pas faite', () => {
-    // /business lit ce que contient QUI_RELANCER à chaque rendu (deux comptes par groupe) : les groupes aux conditions ShopifyQL pas encore sondées n'y entrent pas.
-    assert.deepEqual(QUI_RELANCER.map((g) => g.cle), ['a_risque', 'nouveaux:une_commande', 'pros:plus_90j']);
+  it('QUI_RELANCER : les sept groupes des propositions après la sonde de comptage (arbitrage de la vague 2), À relancer en premier', () => {
+    // /business et /business/relances lisent ce que contient QUI_RELANCER (deux comptes par groupe, gardés cinq minutes) : les groupes 2, 3, 4 et 7 ont passé la sonde.
+    assert.deepEqual(QUI_RELANCER.map((g) => g.cle), CLES_GROUPES);
+    assert.equal(QUI_RELANCER[0]!.cle, 'a_risque');
     for (const g of QUI_RELANCER) assert.ok(GROUPES_EMAIL.includes(g), g.cle);
-    // ... mais /emails propose toujours les sept groupes
     assert.deepEqual(PROPOSITIONS_EMAIL.flatMap((p) => (p.type === 'groupe' ? [p.cle] : [])), CLES_GROUPES);
   });
 
