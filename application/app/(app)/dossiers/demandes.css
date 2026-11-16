@@ -11,6 +11,10 @@
 .dm-squelette-phrase { display: inline-block; width: 280px; max-width: 100%; height: 14px; border-radius: var(--r-xs); vertical-align: middle; }
 .dm-entete-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
 .dm-entete-gestes .marqueur { margin-right: var(--e-2); }
+/* « C'est réglé » quand la cliente attend : le bouton ouvre la question, seul « Oui, marquer réglée » poste. */
+.dm-regle-confirmer summary { cursor: pointer; list-style: none; }
+.dm-regle-confirmer summary::-webkit-details-marker { display: none; }
+.dm-regle-confirmer[open] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); }
 .dm-main { color: var(--body); }
 
 .dm-colonnes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e-6); align-items: start; }
@@ -166,6 +170,14 @@
 .dm-traitement-service { color: var(--ink); overflow-wrap: anywhere; }
 .dm-traitement-equipe { overflow-wrap: anywhere; }
 .dc-demande .dm-ligne-traitement { padding-top: var(--e-1); }
+/* Onglet « Simulé » (lot L3) : trois comptes en tête, la répartition des demandes laissées, puis les lignes (mêmes lignes que « Traitées par le service »). */
+.dm-simule-bilan { display: grid; gap: var(--e-3); margin-bottom: var(--e-4); padding: var(--e-4); border-radius: var(--r-md); background: var(--canvas); box-shadow: var(--o-1); }
+.dm-simule-comptes { display: flex; flex-wrap: wrap; gap: var(--e-6); margin: 0; }
+.dm-simule-comptes div { display: grid; gap: var(--e-1); min-width: 120px; }
+.dm-simule-comptes dt { color: var(--body); font-size: 13px; line-height: 20px; }
+.dm-simule-comptes dd { margin: 0; font-size: 24px; line-height: 32px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* « Voir la réponse que le service aurait écrite » : texte en lecture seule (les retours à la ligne viennent de .dm-service-texte). */
+.dm-reponse-simulee { display: grid; gap: var(--e-2); justify-items: start; }
 /* Onglet « Autres demandes » : une phrase dit ce que l'onglet contient. */
 .dm-explication { margin: 0; color: var(--body); }
 .dm-squelette-nom { display: inline-block; width: 96px; height: 14px; border-radius: var(--r-xs); vertical-align: middle; }

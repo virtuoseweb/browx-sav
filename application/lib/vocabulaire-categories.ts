@@ -5,7 +5,7 @@
 import { FAMILLE_INTENTION } from '../../store/familles-intention.ts';
 import { INTENTIONS_SAV_IA, SOUS_CATEGORIES_IA, SOUS_CATEGORIES_MOTIF } from '../../core/sous-categorie-codes.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
-import { DEMANDE, PHRASES, SUJETS, SUJET_QUESTION_AVANT_ACHAT, motifEquipe } from './vocabulaire-equipe.ts';
+import { DEMANDE, PHRASES, REPONSE_GMAIL, SUJETS, SUJET_QUESTION_AVANT_ACHAT, motifEquipe } from './vocabulaire-equipe.ts';
 
 // Détail de « Autre » : un mot par sous-catégorie (liste fermée, couverte par vocabulaire-categories.spec.ts).
 export const SOUS_CATEGORIE_EQUIPE: Record<string, string> = {
@@ -34,7 +34,9 @@ const AUTRE = SUJETS.autre_sav;
 
 export type { SousCategorieLue };
 // Ce que sait la ligne d'une demande : lectures A et B des deux classifieurs, langue lue. Tout peut manquer (fil repris, exception sans lecture).
-export interface LectureDuMessage { a?: string | null; b?: string | null; langue?: string | null } // langue : lue mais jamais affichée (voir FIXES)
+// langue : lue mais jamais affichée (voir FIXES). filDejaLu : une décision antérieure du même fil a déjà lu le message (lib/demandes.ts, filDejaLu) : le motif
+// `fil_humain` d'une décision plus récente ne dit plus « répondu avant ma lecture » mais que la cliente a écrit après la réponse de l'équipe.
+export interface LectureDuMessage { a?: string | null; b?: string | null; langue?: string | null; filDejaLu?: boolean }
 
 // Mot d'une sous-catégorie ou de l'intention de la route d'ombre ; null quand il n'apprend rien (absente, inconnue, ou « Autre » lui-même).
 export function libelleSousCategorie(s: SousCategorieLue | null | undefined): string | null {
@@ -107,10 +109,12 @@ const FIXES: Record<string, string> = {
 const DIVERGENCES = ['divergence_ab', 'divergence_livre_non_recu', 'divergence_non_joignable'] as const;
 
 // Mot d'équipe exact d'un motif : celui de motifEquipe, sauf là où la décision en dit plus ou là où « message pas compris » serait faux. « Message
-// pas compris, à lire » reste pour classification_absente et preuve_invalide (motifEquipe), les seuls cas où le message n'a pas été lu.
+// pas compris, à lire » reste pour preuve_invalide (motifEquipe) ; classification_absente dit « Lecture automatique en échec » (la lecture est tombée en panne,
+// le message n'a pas été jugé incompris).
 // null pour un code inconnu (jamais deviné), PHRASES.motifALire pour un motif réservé : mêmes sorties que motifEquipe.
 export function raisonExacte(motif: string, l: LectureDuMessage = {}): string | null {
   if ((DIVERGENCES as readonly string[]).includes(motif)) return deuxLectures(l);
+  if (motif === 'fil_humain' && l.filDejaLu === true) return REPONSE_GMAIL.motifClienteApres;
   if (Object.hasOwn(FIXES, motif)) return FIXES[motif]!;
   return motifEquipe(motif);
 }
@@ -125,3 +129,39 @@ export function texteParleDe(motif: string, l: LectureDuMessage = {}): string | 
 
 // Le mot générique « Demande à lire » n'apprend rien de plus que la ligne elle-même : les écrans le taisent.
 export const estRaisonGenerique = (r: string | null): boolean => r === null || r === PHRASES.motifALire;
+
+// --- Lot L3 : raison pour laquelle le service aurait laissé une demande à l'équipe (onglet « Simulé », carte « Ce qui manque pour qu'il réponde seul ») ---
+// Regroupement des motifs de décision en quelques raisons en clair. Un motif inconnu tombe dans `autre`, jamais deviné plus finement. `fermee` : le routage
+// prévoyait une réponse, pas encore ouverte au service aujourd'hui (route prévue différente de la route d'aujourd'hui).
+export const RAISONS_SIMULEES = {
+  fermee: 'Cette réponse type n’est pas encore ouverte au service',
+  sans_modele: 'Aucun modèle Brow.X ne correspond à ce cas',
+  lecture_en_echec: 'Lecture automatique en échec',
+  lecture_incertaine: 'Les deux lectures du message ne s’accordent pas',
+  information_manquante: 'Il manque une information pour répondre (n° de commande, précision…)',
+  remboursement: 'Rétractation, retour ou remboursement : c’est à votre équipe de décider',
+  sensible: 'Message à regarder par une personne (pièce jointe, signal d’alerte…)',
+  reprise: 'Votre équipe avait déjà repris la conversation',
+  autre: 'Autre cas à lire par votre équipe',
+} as const;
+export type RaisonSimulee = keyof typeof RAISONS_SIMULEES;
+export const ORDRE_RAISONS_SIMULEES = Object.keys(RAISONS_SIMULEES) as RaisonSimulee[];
+
+const MOTIF_SANS_MODELE = /^intention_[a-z_]+_sans_flux$|^intention_(inconnue|sans_ligne)$/;
+const MOTIF_LECTURE_INCERTAINE = /^(divergence_|preuve_invalide$|mixed$|langue_|ecriture_non_latine$|manques_differents)/;
+const MOTIF_INFORMATION_MANQUANTE = /^(precision_|seconde_t9|t9_|veto_t9|numero_|numeros_|sans_numero|e_mail_a_numero|reference_temporelle|historique_|deux_numeros|second_numero|lignes_non_lues|parcel_lines|moins_de_3_mots|lien_suivi|etats_colis|ecart_numero)/;
+const MOTIF_REMBOURSEMENT = /^(retractation_|retour_ou_remboursement|aucune_preuve_de_retour)/;
+const MOTIF_SENSIBLE = /^(menace$|veto_|signal_|piece_jointe|texte_masque$|consigne_ia$|pieces_|texte_a_lire_pieces$|reponse_attendue_sans_piece$)/;
+
+// `routePrevue` : la route du routage ; `routeAujourdhui` : celle permise aujourd'hui. Prévue hors exception mais refusée aujourd'hui : réponse pas ouverte.
+export function raisonSimulee(motif: string, routePrevue: string, routeAujourdhui: string): RaisonSimulee {
+  if (routeAujourdhui === 'exception' && routePrevue !== 'exception' && routePrevue !== 'aucune_action') return 'fermee';
+  if (motif === 'classification_absente') return 'lecture_en_echec';
+  if (motif === 'fil_humain') return 'reprise';
+  if (MOTIF_SANS_MODELE.test(motif)) return 'sans_modele';
+  if (MOTIF_REMBOURSEMENT.test(motif)) return 'remboursement';
+  if (MOTIF_LECTURE_INCERTAINE.test(motif)) return 'lecture_incertaine';
+  if (MOTIF_INFORMATION_MANQUANTE.test(motif)) return 'information_manquante';
+  if (MOTIF_SENSIBLE.test(motif)) return 'sensible';
+  return 'autre';
+}

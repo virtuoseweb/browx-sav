@@ -14,6 +14,7 @@ import type { RegleFiltre } from '../../core/proposition.ts';
 import { appelsPropositionDuJour, journaliserAppelManuel, propositionActive } from '../../store/propositions.ts';
 import type { Db } from '../../store/db.ts';
 import { decouperBloc } from './modeles.ts';
+import { CARTE } from './vocabulaire-simulations.ts';
 import { remplir } from './reponses-equipe.ts';
 import type { Valeurs } from './reponses-equipe.ts';
 
@@ -77,6 +78,18 @@ async function texteDe(d: DepotProposer, choix: ChoixProposition, gabarit: strin
   if (choix === 'texte_ia') return gabarit === null ? null : `${gabarit.replace(/\{commande\}/g, '{numero_commande}')}\n\n${SIGNATURE_CODE}`;
   const md = await d.modele(choix).catch(() => null);
   return md === null ? null : (decouperBloc(md)?.corps ?? null);
+}
+
+// Lot L3 : « Voir la réponse que le service aurait écrite » (carte « Le service aurait… » d'une demande qu'il vous aurait laissée). Le MÊME proposeur et les
+// MÊMES gardes que ci-dessus (interrupteur `proposition_active`, plafond du jour, filtre de code, appel compté dans le journal en codes) ; seule la
+// sortie change : un texte en lecture seule, jamais posé dans le champ Répondre, jamais gardé (docs/agent-ia.md), et un refus dit en mots simples.
+export const MESSAGE_REFUS_SIMULE: Record<RefusProposition, string> = {
+  coupee: CARTE.reponseCoupee, plafond: CARTE.reponsePlafond, indisponible: CARTE.reponseIndisponible, sans_message: CARTE.reponseSansMessage, refusee: CARTE.reponseRefusee,
+};
+export type IssueSimulee = { ok: true; texte: string; restantes: string[] } | { ok: false; message: string };
+export async function simulerReponseDuService(d: DepotProposer, client: ClientEnquete | null, q: DemandeProposer): Promise<IssueSimulee> {
+  const i = await proposerPourLaDemande(d, client, q);
+  return i.ok ? { ok: true, texte: i.texte, restantes: i.restantes } : { ok: false, message: MESSAGE_REFUS_SIMULE[i.refus] };
 }
 
 // Dépôt réel : la base, et la lecture Gmail de la page (injectée par l'action pour que ce fichier reste sans réseau).

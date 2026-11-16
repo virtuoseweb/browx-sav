@@ -12,10 +12,12 @@ import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, li
 import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
 import { SEUILS_NON_REGLEES } from '../../../../lib/demandes-etat.ts';
 import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
-import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, libelleSujet, libelleVue, lireSujet, lireVue } from '../../../../lib/demandes.ts';
+import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, VUE_SIMULE, estVueGroupe, libelleSujet, libelleVue, lireSujet, lireVue } from '../../../../lib/demandes.ts';
+import { lireBilanSimule, lireLignesSimulees } from '../../../../lib/simule-base.ts';
+import { BilanSimuleVue, LignesSimulees } from '../../../../components/demandes-simulees.tsx';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
-import { DEMANDES } from '../../../../lib/vocabulaire-equipe.ts';
+import { DEMANDES, SIMULE } from '../../../../lib/vocabulaire-equipe.ts';
 import { ETATS_FIL } from '../../../../../store/schema.ts';
 import { LIMITE_LISTE, filtreDossiers, lecteurSql, listeDossiers, pageDeListe } from '../../../../../store/vue-client.ts';
 import type { FiltreDossiers } from '../../../../../store/vue-client.ts';
@@ -113,21 +115,26 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
   const tri = lireTri(r, affichage);
   const nonReglees = lireNonReglees(r);
   const filtres = { nonReglees };
-  const page = affichage === 'clientes' ? 1 : pageDeListe(r.page);
+  // Lot L3 : « Simulé » est une vue à part (lib/demandes.ts, VUE_SIMULE) : ni groupe, ni affichage par cliente, ni tri, ni filtre « non réglées ».
+  const simule = vue === VUE_SIMULE;
+  const page = affichage === 'clientes' && !simule ? 1 : pageDeListe(r.page);
   const etat: EtatListe = { vue, sujet, affichage, tri, nonReglees };
-  const groupe = GROUPE_DE_VUE[vue];
+  const groupe = estVueGroupe(vue) ? GROUPE_DE_VUE[vue] : GROUPE_DE_VUE['a-vous'];
   const maintenant = new Date();
   const { db } = base();
-  const [liste, parCliente, comptes, role] = await Promise.all([
-    affichage === 'demandes' ? lireDemandes(db, groupe, sujet, maintenant, page, tri, filtres) : null,
-    affichage === 'clientes' ? lireDemandesParCliente(db, groupe, sujet, maintenant, tri, filtres) : null,
+  const [liste, parCliente, comptes, role, bilanSimule, simulees] = await Promise.all([
+    !simule && affichage === 'demandes' ? lireDemandes(db, groupe, sujet, maintenant, page, tri, filtres) : null,
+    !simule && affichage === 'clientes' ? lireDemandesParCliente(db, groupe, sujet, maintenant, tri, filtres) : null,
     compterDemandes(db, sujet, maintenant, filtres), roleCourant(),
+    // Le compte de l'onglet « Simulé » : une lecture en échec ne fait jamais tomber les quatre autres onglets (pastille absente).
+    lireBilanSimule(db, sujet).catch(() => null),
+    simule ? lireLignesSimulees(db, sujet, page).catch(() => null) : null,
   ]);
   const lues = liste?.lignes ?? parCliente?.segment ?? [];
   const [cites, traitements] = await Promise.all([
     numerosCites(db, lues.map((l) => l.id)),
     // « Traitées par le service » : ce que le service a fait ou aurait fait ; lecture en échec, la liste sans ces phrases.
-    groupe === 'traitees' ? traitementsDesDemandes(db, lues.map((l) => l.id)).catch(() => undefined) : Promise.resolve(undefined),
+    groupe === 'traitees' && !simule ? traitementsDesDemandes(db, lues.map((l) => l.id)).catch(() => undefined) : Promise.resolve(undefined),
   ]);
   const vide = phraseVide(groupe, sujet, nonReglees);
   const ordre = libelleTri(tri, vue);
@@ -142,7 +149,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           {/* « Autres demandes » : ce qu'aucune règle des quatre autres ne prend, jamais caché ; l'onglet s'affiche dès qu'il n'est pas vide. */}
           {VUES.filter((v) => v !== 'autres' || comptes.autre > 0 || vue === 'autres').map((v) => (
             <Link key={v} href={hrefDemandes({ ...etat, vue: v })} aria-current={v === vue ? 'page' : undefined} data-vue={v}>
-              {libelleVue(v)}<span className="dm-compte">{comptes[GROUPE_DE_VUE[v]]}</span>
+              {libelleVue(v)}{estVueGroupe(v) ? <span className="dm-compte">{comptes[GROUPE_DE_VUE[v]]}</span> : bilanSimule !== null && <span className="dm-compte">{bilanSimule.total}</span>}
             </Link>
           ))}
         </nav>
@@ -162,7 +169,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         </form>
       </div>
 
-      <div className="dm-options">
+      {!simule && <div className="dm-options">
         <div className="dm-option">
           <span className="dm-etiquette" id="dm-affichage">{DEMANDES.affichage}</span>
           <nav className="segmente" aria-labelledby="dm-affichage">
@@ -193,11 +200,25 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           </nav>
           {nonReglees !== null && <p className="dm-option-aide caption" data-limite-nonreglees>{DEMANDES.nonReglees.limite}</p>}
         </div>
-      </div>
+      </div>}
 
-      <p className="dm-explication caption" data-explication-vue={vue}>{DEMANDES.explications[groupe]}</p>
+      <p className="dm-explication caption" data-explication-vue={vue}>{simule ? SIMULE.explication : DEMANDES.explications[groupe]}</p>
 
-      {parCliente !== null ? (
+      {simule ? (
+        <section className="section" aria-label={SIMULE.region}>
+          {bilanSimule !== null && <BilanSimuleVue bilan={bilanSimule} />}
+          {simulees === null || simulees.lignes.length === 0
+            ? <EtatVide variante="ligne">{sujet !== null ? DEMANDES.videSujet : SIMULE.vide}</EtatVide>
+            : <LignesSimulees lignes={simulees.lignes} maintenant={maintenant} />}
+          {(page > 1 || simulees?.suivante) && (
+            <nav className="pagination" aria-label={DEMANDES.pagination}>
+              {page > 1 && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page - 1 })}>{DEMANDES.pagePrecedente}</Link>}
+              <span className="caption secondaire">{DEMANDES.page(page)}</span>
+              {simulees?.suivante && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page + 1 })}>{DEMANDES.pageSuivante}</Link>}
+            </nav>
+          )}
+        </section>
+      ) : parCliente !== null ? (
         <section className="section" aria-label={DEMANDES.parCliente.region(libelleVue(vue))}>
           {parCliente.segment.length === 0
             ? <EtatVide variante="ligne">{vide}</EtatVide>

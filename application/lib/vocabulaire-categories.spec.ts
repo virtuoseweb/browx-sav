@@ -25,8 +25,8 @@ describe('raisonExacte : divergence', () => {
     assert.equal(deuxLectures({}), DEUX_LECTURES);
   });
 
-  it('« message pas compris » reste là où c\'est vrai (aucune lecture exploitable), plus pour une divergence', () => {
-    assert.equal(raisonExacte('classification_absente'), 'Message pas compris, à lire');
+  it('« message pas compris » reste là où c\'est vrai (preuve invalide), plus pour une divergence ni pour une lecture en panne', () => {
+    assert.equal(raisonExacte('classification_absente'), 'Lecture automatique en échec : à lire', 'la lecture est tombée en panne : le message n\'est pas « incompris »');
     assert.equal(raisonExacte('preuve_invalide'), 'Message pas compris, à lire');
     for (const m of ['divergence_ab', 'divergence_livre_non_recu', 'divergence_non_joignable']) assert.ok(!/pas compris/i.test(raisonExacte(m, { a: 'suivi_colis', b: 'facture' })!), m);
     // motifEquipe garde son texte de départ : les écrans passent par raisonExacte.

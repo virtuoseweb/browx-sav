@@ -11,7 +11,8 @@ import type { AvisLu, CarteLue } from '../../store/revue-simulations.ts';
 import { FAMILLE_ETRANGERE, SIGNAL, libelleIntention } from './libelles.ts';
 import { decouperBloc, objetDe, segmentsDe } from './modeles.ts';
 import { raisonLaissee } from './demandes.ts';
-import { estRaisonGenerique, raisonExacte } from './vocabulaire-categories.ts';
+import { RAISONS_SIMULEES, estRaisonGenerique, raisonExacte, raisonSimulee } from './vocabulaire-categories.ts';
+import { IDENTITE } from './vocabulaire-identite.ts';
 import {
   CARTE, ECARTS_EQUIPE, ETAPES_EQUIPE, MOTIFS_REPONSE, PROCESSUS_EQUIPE, TYPES_EQUIPE, libelleType, libelleVariableCarte, reglesEquipe,
 } from './vocabulaire-simulations.ts';
@@ -48,6 +49,8 @@ export interface CarteVue {
   faits: string[]; // ce que le service a vérifié
   arret: string | null; // où la chaîne s'est arrêtée
   relance: string | null;
+  manque: string | null; // laissée : ce qui manque pour que le service réponde seul, en clair (lot L3)
+  nonSimule: string[]; // étapes qu'on ne simule pas honnêtement : la réponse de Futurlog, la solution finale d'un remboursement
   sortie: string; // ce qui est vraiment parti (décision réelle) ou « rien n'est parti » (simulation)
   // Ce qu'a fait l'équipe selon le juge, ce que le service aurait fait, et l'écart : trois lignes alignées.
   comparaison: { equipe: string; service: string; ecart: string } | null;
@@ -143,6 +146,8 @@ function faitsDe(c: CarteLue): string[] {
   if (a !== null && b !== null) f.push(a === b ? `Sujet lu par les deux lecteurs : ${a.toLocaleLowerCase('fr-FR')}.` : `Les deux lecteurs ont lu deux sujets : ${a.toLocaleLowerCase('fr-FR')} et ${b.toLocaleLowerCase('fr-FR')}.`);
   if (c.sansClassifieur === true) f.push('Décidé avant toute lecture du message par les lecteurs.');
   if (c.numeroRetenu !== null && NUMERO.test(c.numeroRetenu)) f.push(`N° de commande retenu : ${c.numeroRetenu}.`);
+  // Aucun n° dans le message, mais le service a retrouvé UNE commande par l'adresse e-mail (decisions.commandes_retrouvees) : la dire, jamais « aucun n° ».
+  else if (c.retrouvePar === 'adresse' && c.commandesRetrouvees?.length === 1 && NUMERO.test(c.commandesRetrouvees[0]!)) f.push(IDENTITE.carteRetrouveeAdresse(c.commandesRetrouvees[0]!));
   else f.push('Aucun n° de commande retenu.');
   if (c.prenomPresent) f.push('Le prénom de la cliente est utilisable dans le message.');
   if (c.identiteConfirmee === true) f.push('Identité de la cliente confirmée.');
@@ -199,6 +204,12 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   }
   if (bloque) pourquoi.push(`Ce type de réponse n’est pas encore ouvert au service${nom === null ? '' : ` (${nom.toLocaleLowerCase('fr-FR')})`} : il vous l’aurait laissée.`);
   pourquoi.push(...reglesEquipe(c.regle));
+  const raisonCle = laissee ? raisonSimulee(c.motif, c.route, c.routeAujourdhui) : null;
+  const gestesFuturlog = gestes.some((g) => g.genre === 'reclamation' || g.genre === 'relance');
+  const nonSimule = [
+    ...(gestesFuturlog ? [CARTE.nonSimuleFuturlog] : []),
+    ...(c.codeMessage === 'T3' || raisonCle === 'remboursement' ? [CARTE.nonSimuleSolution] : []),
+  ];
   const aucunGeste = gestes.length === 0;
   const headline = laissee ? CARTE.laissee(reel) : rien || aucunGeste ? CARTE.rien(reel) : gestes[0]!.phrase;
   // Comparaison : un geste préparé mais pas encore ouvert est jugé sur la route prévue ; la phrase d'écart le dit (jamais « la même chose » que « laissée »).
@@ -218,6 +229,7 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     rang, rangPhrase: rang === null ? null : CARTE.rang(rang), sansReponsesPrecedentes: !reel && c.contexteEquipeRetire,
     laissee, rien: rien || (!laissee && aucunGeste), headline, gestes: bloque || !laissee ? gestes : [], gestesSiAutorise: bloque,
     pourquoi, faits: faitsDe(c), arret: laissee ? etape : null,
+    manque: raisonCle === null ? null : RAISONS_SIMULEES[raisonCle], nonSimule,
     relance: tickets && !laissee ? CARTE.relance(dateLongue(ajouterJoursOuvres(c.le, RELANCE_JOURS_OUVRES))) : null,
     sortie, comparaison, reponseLe: reel ? null : c.reponseEquipeLe, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },
   };

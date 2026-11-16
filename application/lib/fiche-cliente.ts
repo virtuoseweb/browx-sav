@@ -6,7 +6,7 @@ import { FICHE_CLIENTE, SUJET_AUTRE, bilanEtat, sansAnnulees } from './vocabulai
 import type { ComptesEtat, Statut } from './demandes-etat.ts';
 import { CATEGORIE_FORMULAIRE_EQUIPE } from './vocabulaire-identite.ts';
 import { LISTES } from './vocabulaire-listes.ts';
-import { cleSujet, sujetAffiche } from './demandes.ts';
+import { cleSujet, sansLectureEnPanne, sujetAffiche } from './demandes.ts';
 import { libelleSousCategorie, sujetAffine } from './vocabulaire-categories.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
 import { lectureRetenue } from '../../store/categories.ts';
@@ -193,7 +193,7 @@ export function sujetDemandeEquipe(flux: string | null, intention: string | null
 // sinon la dernière lecture (A sinon B) ; une décision plus récente sans lecture (réponse tapée dans Gmail, `fil_humain`) n'efface rien (store/categories.ts,
 // lectureRetenue). Les décisions de l'exécuteur des envois, sans lecture, sont écartées à la lecture : lib/intentions-dossiers.ts. Aucune lecture : null.
 export function intentionDeDossier(decisions: readonly { a: string | null; b: string | null; le: Date; motif?: string | null }[]): string | null {
-  return lectureRetenue(decisions.map((d, i) => ({ id: i, le: d.le, a: d.a, b: d.b, retenu: null, extraits: [], langue: null, formulaire: null, motif: d.motif ?? null }))).intention;
+  return lectureRetenue(decisions.map((d, i) => sansLectureEnPanne({ id: i, le: d.le, a: d.a, b: d.b, retenu: null, extraits: [], langue: null, formulaire: null, motif: d.motif ?? null }))).intention;
 }
 
 // --- Page par empreinte : ce que la recherche Shopify permet d'affirmer ---

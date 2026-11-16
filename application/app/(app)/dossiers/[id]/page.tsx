@@ -5,7 +5,7 @@
 // Pas de loading.tsx sur ce segment ni au-dessus (la liste a le sien dans le groupe (liste)) : un notFound() venu après le début du flux partirait
 // avec un statut 200.
 import { notFound } from 'next/navigation';
-import { cache } from 'react';
+import { Suspense, cache } from 'react';
 import 'server-only';
 import { auth } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
@@ -24,6 +24,9 @@ import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { modelesDesCartes } from '../../../../lib/modeles-cartes.ts';
 import { retourAvis } from '../../../../lib/simulation-carte.ts';
 import { lireCartes } from '../../../../../store/revue-simulations.ts';
+import { lireDecisionSimulee } from '../../../../lib/simule-base.ts';
+import { genreSimule, raisonDeLaDecision } from '../../../../lib/simule.ts';
+import { RAISONS_SIMULEES } from '../../../../lib/vocabulaire-categories.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
@@ -39,8 +42,9 @@ import { AutresDemandes } from './autres-demandes.tsx';
 import { relancer } from './commandes-relance.ts';
 import { DetailsTechniques } from './details-techniques.tsx';
 import { DemanderSurLaDemande, EnqueteBrute, EnqueteVerifiee } from './enquete-verifiee.tsx';
-import { VueEquipe } from './vue-equipe.tsx';
+import { ReponseSimuleeLue, VueEquipe } from './vue-equipe.tsx';
 import type { Bloquant, DonneesDemande } from './vue-equipe.tsx';
+import { valeurFil } from '../../../../lib/demandes-base.ts';
 import { lireSousCategoriesDeDossiers } from '../../../../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 
@@ -161,11 +165,21 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const lues = await lireCartes(db, fils).catch(() => []);
   // T10 à T12 compris (lus depuis templates/) : le même chargeur que son spec (lib/modeles-cartes.ts).
   const modeles = await modelesDesCartes(db, lues, DOSSIER_MODELES_APP);
-  const cartes = lues.map((c) => carteVue(c, modeles, adresse));
+  // Lot L3 : « Ce qui manque pour qu'il réponde seul » et « Voir la réponse que le service aurait écrite » lisent la décision simulée de l'onglet « Simulé »
+  // (lib/simule-base.ts : une seule règle, jamais une seconde) ; ils s'affichent sur la carte la plus récente quand cette décision est une demande laissée.
+  const decisionSimulee = await lireDecisionSimulee(db, d.id).catch(() => undefined);
+  const laisseeParLOnglet = decisionSimulee !== undefined && genreSimule(decisionSimulee) === 'laisse';
+  const cartes = lues.map((c, i) => {
+    const v = carteVue(c, modeles, adresse);
+    if (i !== lues.length - 1) return { ...v, manque: null }; // seule la carte la plus récente dit ce qui manque
+    if (decisionSimulee === undefined) return v;
+    const raison = raisonDeLaDecision(decisionSimulee);
+    return { ...v, manque: raison === null ? null : RAISONS_SIMULEES[raison] };
+  });
   const avisRetour = retourAvis(recherche);
   const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
   const x: DonneesDemande = {
-    d, cartesParReponse, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
+    d, cartesParReponse, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, clienteAttend: faits.clienteAttend, clienteApresHumain: faits.clienteApresHumain, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,
     incertainAutreFil: faitsParFil.some((x) => motifFreres(x.faits, 'manuel') === 'reponse_en_cours_autre_fil' && (x.faits.autos.includes('ambigu') || x.faits.manuels.includes('ambigu'))), boite: boiteSav(process.env)?.toLowerCase() ?? null, shopify,
     verifiees: {
@@ -182,7 +196,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         autres={autres.length === 0 ? null : <AutresDemandes demandes={autres} maintenant={maintenant} />}
-        service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour} />}
+        service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
+          reponseSimulee={laisseeParLOnglet && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}
       />
       {role === 'admin' && (
         <DetailsTechniques

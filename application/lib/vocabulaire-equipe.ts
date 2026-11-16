@@ -368,6 +368,8 @@ export const RAISONS_ECART_EQUIPE: Record<string, Mot> = { vide: null, propre_ad
 // --- Motifs (lib/libelles.ts, MOTIFS) : équivalents d'équipe par famille, d'après le §4 ---
 
 const PAS_COMPRIS = 'Message pas compris, à lire';
+// La lecture automatique est tombée en panne : le message n'a pas été jugé incompris, il n'a pas été lu (classification_absente).
+const LECTURE_EN_ECHEC = 'Lecture automatique en échec : à lire';
 const QUESTION = 'Question posée à la cliente';
 const REPORTEE = 'Réponse reportée à la tournée suivante';
 const FUTURLOG_SHOPIFY = 'Futurlog et Shopify ne disent pas la même chose';
@@ -379,7 +381,7 @@ const BROUILLON_EQUIPE = 'Un brouillon attend dans Gmail pour cette cliente';
 export const MOTIFS_EQUIPE: Record<string, string> = {
   // Lectures en désaccord, Classification manquante, Classification sans appui.
   divergence_ab: PAS_COMPRIS, divergence_livre_non_recu: PAS_COMPRIS, divergence_non_joignable: PAS_COMPRIS,
-  classification_absente: PAS_COMPRIS, preuve_invalide: PAS_COMPRIS,
+  classification_absente: LECTURE_EN_ECHEC, preuve_invalide: PAS_COMPRIS,
   // Précision (T9), les cinq motifs de la demande de précision à la cliente.
   precision_divergente: QUESTION, seconde_t9_interdite: QUESTION, t9_pas_premier_envoi: QUESTION, t9_reprise_impossible: QUESTION, t9_precision: QUESTION,
   // Brouillon de suivi refusé au passage de 16 h, hors 11 h.
@@ -652,7 +654,7 @@ export const DEMANDES = {
   explications: {
     aVous: 'Une réponse est attendue de vous.',
     attente: 'Vous avez répondu (dans Gmail ou depuis l’application) : la cliente n’a pas récrit depuis.',
-    traitees: 'Le service a traité ces demandes, ou les aurait traitées seul : réponse type ou réclamation Futurlog. Tant que rien ne part, c’est ce qu’il aurait fait.',
+    traitees: 'Le service a traité ces demandes, ou les aurait traitées seul : réponse type ou réclamation Futurlog. Tant que l’envoi est coupé, rien ne part : cet onglet ne montre que ce que le service aurait fait, et reste vide s’il n’aurait rien traité seul.',
     reglees: 'Demandes closes ou marquées réglées.',
     autre: 'Ni une réponse attendue, ni une réponse partie, ni un traitement du service : par exemple une notification ou un message sans demande.',
   },
@@ -1143,12 +1145,22 @@ export const REFUS_TEXTE_EQUIPE = {
   reserveIllisible: 'Je n’arrive pas à lire le réglage de ce sujet. Par prudence, seul Simon peut changer ce texte pour l’instant.',
 } as const;
 
+// --- Lot L0 : « C'est réglé » alors que la cliente a écrit en dernier : une confirmation avant de marquer ---
+export const REGLER_SANS_REPONSE = {
+  question: 'La cliente attend une réponse. La marquer réglée sans lui répondre ?',
+  confirmer: 'Oui, marquer réglée',
+} as const;
+
 // --- Lot E1 : réponse tapée dans Gmail, page d'une demande (clés ajoutées en fin de fichier) ---
 export const REPONSE_GMAIL = {
   // `quand` : « aujourd’hui à 10 h 20 », « hier à 18 h 12 », « le 10 nov. à 9 h 40 » (lib/demandes.ts, quand ; heure de Paris).
   ligne: (quand: string) => `Vous avez répondu dans Gmail ${quand}.`,
   // Fil HUMAIN (l'équipe a répondu dans Gmail, le service ne répond plus sur ce fil) : la même ligne reprend REFUS_MAIN.pas_prise_par_equipe.
   ligneHumain: (quand: string) => `Vous avez répondu dans Gmail ${quand} : le service ne reprend pas cette conversation.`,
+  // Fil HUMAIN dont la cliente a écrit en dernier (même fait que la liste : « À vous de répondre »).
+  clienteApres: 'La cliente a écrit après votre réponse dans Gmail. Le service ne reprend pas cette conversation : à vous de répondre.',
+  // Motif `fil_humain` d'une décision que le service a prise APRÈS avoir déjà lu ce fil : la réponse de l'équipe n'était pas antérieure à la lecture.
+  motifClienteApres: 'La cliente a écrit après votre réponse dans Gmail',
 } as const;
 
 // --- Lot P1 : « Demander à l'agent » sur la boutique (§2, barre du haut ; §5) ---
@@ -1347,4 +1359,43 @@ export const ECHANGES = {
   reclamation: (statut: string, type: string | null, quand: string) => `${statut}${type === null ? '' : ` (${type})`}, le ${quand}`,
   voirDemande: 'Voir la demande',
   demandesParCliente: 'À vous de répondre, par cliente',
+} as const;
+
+// --- Lot L3 : onglet « Simulé » de Demandes (docs/ux-equipe.md « Simulé ») ---
+// Ce que le service aurait fait seul de chaque demande, de bout en bout, sans rien envoyer. Le conditionnel est partout : le service n'agit pas. Les
+// étapes qu'on ne peut pas simuler honnêtement sont dites « non simulé », jamais inventées. Les raisons du passage de main (RAISONS_SIMULEES) sont dans
+// lib/vocabulaire-categories.ts.
+export const SIMULE = {
+  libelle: 'Simulé',
+  explication: 'Pour chaque demande, ce que le service aurait fait seul, de bout en bout, comme s’il agissait. Il n’agit pas : rien n’est envoyé et aucune réclamation n’est ouverte. Une demande peut figurer ici et dans un autre onglet.',
+  nonSimule: 'Non simulé : la réponse de Futurlog, la relance après quelques jours, la solution finale d’un remboursement.',
+  titreComptes: 'Ce que le service aurait fait',
+  comptes: {
+    repond: 'aurait répondu seul',
+    reclamation: 'aurait ouvert une réclamation Futurlog',
+    laisse: 'vous l’aurait laissée',
+    rien: 'n’aurait rien fait',
+    pasSimulee: 'pas encore simulée',
+  },
+  // Phrase honnête sous les comptes : dite d'après les comptes, jamais une promesse. `lues` : les demandes que le service a lues ou simulées ; celles qu'il n'a
+  // pas encore simulées ne comptent pas comme des refus (on ne sait pas ce qu'il en aurait fait), elles sont dites à part (pasSimuleeNote).
+  honnete: (agit: number, lues: number): string => (lues === 0 ? '' : agit === 0
+    ? `Pour l’instant, le service n’aurait agi seul sur aucune des ${lues} demandes qu’il a lues ou simulées.`
+    : agit === lues ? `Le service aurait agi seul sur les ${lues} demandes qu’il a lues ou simulées.`
+      : `Pour l’instant, le service n’aurait agi seul que sur ${agit} des ${lues} demandes qu’il a lues ou simulées.`),
+  pasSimuleeNote: (n: number): string => `${n} demande${n > 1 ? 's ne sont' : ' n’est'} pas encore simulée${n > 1 ? 's' : ''} : on ne sait pas encore ce que le service en aurait fait.`,
+  sansModele: (n: number): string => `Dans ${n} cas, aucun modèle Brow.X ne correspond à la demande.`,
+  titreRaisons: 'Pourquoi il vous les aurait laissées',
+  vide: 'Aucune demande lue ou simulée pour l’instant.',
+  region: 'Demandes simulées',
+  legende: 'Demandes simulées, les plus récentes d’abord',
+  // Une ligne : ce que le service aurait fait.
+  ligne: {
+    laisse: (raison: string | null): string => `Il vous l’aurait laissée${raison === null ? '' : ` : ${raison.charAt(0).toLocaleLowerCase('fr-FR')}${raison.slice(1)}`}.`,
+    rien: 'Il n’aurait rien fait.',
+    pasSimulee: 'Pas encore simulée : le service n’a pas encore lu ni simulé cette demande.',
+    simulation: 'Simulation faite juste avant votre réponse.',
+    lecture: 'D’après la lecture du service.',
+  },
+  voirDemande: 'Voir la demande',
 } as const;

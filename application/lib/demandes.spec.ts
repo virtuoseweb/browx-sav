@@ -26,7 +26,8 @@ describe('vue et sujet de l\'URL', () => {
     assert.equal(lireVue({ vue: ['reglees', 'attente'] }), 'reglees');
     assert.equal(lireVue({ vue: '<script>' }), 'a-vous');
     assert.equal(lireVue({ vue: 'service' }), 'traitees', 'l\'ancien lien « Le service s\'en occupe » mène à « Traitées par le service », jamais en silence à « À vous de répondre »');
-    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'En attente de la cliente', 'Traitées par le service', 'Réglées', 'Autres demandes']);
+    assert.deepEqual(VUES.map(libelleVue), ['À vous de répondre', 'En attente de la cliente', 'Traitées par le service', 'Réglées', 'Autres demandes', 'Simulé']);
+    assert.equal(lireVue({ vue: 'simule' }), 'simule');
   });
   it('sujet : liste fermée, sinon aucun filtre', () => {
     assert.equal(lireSujet({ sujet: 'suivi_colis' }), 'suivi_colis');
@@ -80,7 +81,7 @@ describe('sujet d\'une demande : une seule règle (U4 et U5, contre-revue)', () 
     // « Message pas compris » seulement quand c'est vrai : deux lectures qui hésitent entre deux sujets ne sont pas un message incompris.
     assert.equal(raisonLaissee('divergence_ab'), 'Je vous la laisse : deux lectures possibles de ce message.');
     assert.equal(raisonLaissee('divergence_livre_non_recu', { a: 'livre_non_recu', b: 'suivi_colis' }), 'Je vous la laisse : deux lectures possibles : livré non reçu ou suivi de colis.');
-    assert.equal(raisonLaissee('classification_absente'), 'Je vous la laisse : message pas compris, à lire.');
+    assert.equal(raisonLaissee('classification_absente'), 'Je vous la laisse : lecture automatique en échec, à lire.');
     assert.equal(raisonLaissee('intention_facture_sans_flux'), null);
     assert.equal(raisonLaissee('motif_de_demain'), null);
   });
