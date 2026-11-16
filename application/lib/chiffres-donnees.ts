@@ -90,8 +90,14 @@ async function journaliser<T>(code: string, f: () => Promise<T>): Promise<Lu<T>>
   }
 }
 
+// État mixte du détail (lot GARDE : VENTES_DETAIL ouvert puis coupé, ou d'un seul côté) : des jours calculés après le premier jour de détail n'ont plus leur
+// niveau commande. Leurs commandes lues seraient des 0 : les pages traitent alors le détail comme absent, jusqu'au recalcul de ces jours (`--reecrire`).
+export function couvertureFiable(c: Couverture): Couverture {
+  return c.trousDetail > 0 ? { ...c, premierJourDetail: null } : c;
+}
+
 export async function chargerBase(db: Lecteur, params: Parametres, maintenant: Date): Promise<BaseChiffres | BaseVide> {
-  const couverture = await lireCouverture(db, maintenant);
+  const couverture = couvertureFiable(await lireCouverture(db, maintenant));
   const d = dernierJourDe(couverture.majLe);
   if (d === null || couverture.premierJour === null) return { etat: 'vide', choix: CHOIX_DEFAUT, erreurs: [], couverture };
   const { choix, erreurs } = lireChoix(params, d);
@@ -390,7 +396,7 @@ export function chargerClientele(db: Lecteur, b: BaseChiffres): Promise<Lu<VueCl
 
 // Clientèle utilisable : seulement si le détail couvre toute l'histoire de la boutique (couvertureComplete du lot P). Détail partiel (premier « Actualiser »
 // sur une base remplie sans détail, ou détail lu depuis une date) : les comptes d'acquises et d'actives seraient faux, ils ne sont ni montrés ni passés
-// à la prévision ; la page dit depuis quand le détail est lu. Suivi : à la fusion du lot GARDE, les trous de détail de la plage (trousDetail) aussi.
+// à la prévision ; la page dit depuis quand le détail est lu. Trous de détail (lot GARDE) : couvertureFiable.
 export type ClienteleLue = { etat: 'fiable'; sortie: SortieClientele } | { etat: 'indisponible' } | { etat: 'detail_absent' } | { etat: 'partielle'; depuis: string };
 export function clienteleLue(l: Lu<VueClientele>): ClienteleLue {
   if (l.etat !== 'ok') return { etat: 'indisponible' };

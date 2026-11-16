@@ -161,7 +161,7 @@ export function phraseEtatPlage(a: AgregatPlage): string | null {
 // alors la marge quelle que soit la couverture des coûts), puis la couverture des coûts, dite seulement sous le seuil et arrondie vers le bas (94,6 % : 94 %).
 export function phraseMarge(a: Pick<AgregatPlage, 'margeCentimes' | 'couvertureCout' | 'plage'>, jours: readonly Pick<JourHisto, 'jour' | 'detail'>[], detailAbsent: boolean): string | null {
   if (a.margeCentimes !== null) return null;
-  if (detailAbsent) return TEXTES.detailAbsent;
+  if (detailAbsent) return TEXTES.margeSansDetail;
   const sansDetail = jours.filter((j) => j.jour >= a.plage.de && j.jour <= a.plage.a && !j.detail).length;
   if (sansDetail > 0) return `Marge : le détail des commandes manque pour ${pluriel(sansDetail, 'jour', 'jours')} de la période, non affichée.`;
   if (a.couvertureCout !== null && a.couvertureCout < SEUIL_COUVERTURE_COUT) return TEXTES.margeNonAffichee(Math.floor(a.couvertureCout * 100 + 1e-9) / 100);
@@ -495,11 +495,13 @@ export function valeurClientele(champ: 'sorties' | 'perdues' | 'solde', m: { sor
 // ---------- textes fixes ----------
 
 export const TEXTES = {
+  montantsProduitsAbsents: 'Les montants par produit de cette période ne sont pas encore calculés.',
+  margeSansDetail: 'Marge : elle se calcule commande par commande, en attente de validation par Brow.X. Non affichée.',
   detailAbsent: 'Analyse des clientes en attente de validation par Brow.X : seules les ventes par jour et par produit sont calculées.',
   provisoire: 'provisoire',
   provisoireExplication: 'Le mois dernier et ceux d\'avant sont provisoires tant que les remboursements peuvent encore arriver.',
   croissance: (r: number): string => `Sur 12 mois, la boutique a évolué de ${r >= 0 ? '+' : '−'}${pourcent(Math.abs(r))} : l'an dernier est un repère à prendre avec prudence.`,
-  croissanceSansChiffre: 'La boutique a beaucoup grandi : l\'an dernier n\'est pas un repère normal.',
+  croissanceSansChiffre: 'Sur 12 mois, l\'évolution de la boutique n\'est pas encore mesurable : l\'an dernier est un repère à prendre avec prudence.',
   margeAvertissement: 'Marge calculée avec le coût d\'aujourd\'hui, appliqué aux ventes passées.',
   produitsIncomplets: 'Un jour manque dans la période choisie ou dans la comparaison : unités et ventes sont des minimums, les écarts et le verdict saisonnier ne sont pas calculés.',
   margeNonAffichee: (couverture: number): string => `Marge : coût connu pour ${pourcent(couverture)} des ventes, non affichée.`,

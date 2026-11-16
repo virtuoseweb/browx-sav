@@ -21,7 +21,7 @@ export function Courbe(p: CourbeProps) {
         <span className="graph-titre" id={`${p.id}-titre`}>{p.titre}</span>
         <span className="graph-description" id={`${p.id}-description`}>{p.description}</span>
       </figcaption>
-      <div className="graph-defile" tabIndex={0}>
+      <div className="graph-defile" tabIndex={0} role="group" aria-labelledby={`${p.id}-titre`}>
         <svg className="graph-svg graph-svg-large" viewBox={`0 0 ${m.largeur} ${m.hauteur}`} role="img" aria-labelledby={`${p.id}-titre ${p.id}-description ${p.id}-alt`}>
           <desc id={`${p.id}-alt`}>{m.texteAlternatif}</desc>
           {m.bandes.map((b) => b.segments.map((g, i) => <path key={`${b.libelle}-${i}`} className="graph-bande" d={g.d}><title>{b.libelle}</title></path>))}

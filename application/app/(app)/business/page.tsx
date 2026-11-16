@@ -120,13 +120,17 @@ async function CarteProduits({ b, produits }: { b: BaseChiffres; produits: Promi
   if (l.etat !== 'ok') return <CarteLien href={href} titre="Produits" cle="produits"><span className="secondaire">{TEXTES.sourceIllisible}</span></CarteLien>;
   const lignes = l.valeur.lignes;
   const premier = lignes.find((x) => x.rang === 1 && x.caCentimes !== null && x.unites > 0) ?? null;
+  // Jours calculés avant la migration 0035 : quantités sans montant. Jamais « aucune vente » quand des unités sont vendues.
+  const premierUnites = premier ? null : lignes.filter((x) => x.unites > 0).reduce<(typeof lignes)[number] | null>((m, x) => (m === null || x.unites > m.unites ? x : m), null);
   const recul = lignes.filter((x) => x.verdict !== null && x.verdict.sens === 'baisse' && (x.verdict.code === 'inhabituelle' || x.verdict.code === 'non_vue')).length;
   const avecVerdict = lignes.some((x) => x.verdict !== null);
   const stockCourt = lignes.filter((x) => x.couvertureJours !== null && x.couvertureJours < 21).length;
   const avecStock = lignes.some((x) => x.couvertureJours !== null);
   return (
     <CarteLien href={href} titre="Produits" cle="produits">
-      {premier ? <span className="cf-carte-phrase">N° 1 : <span className="fort" data-produit-premier>{premier.titre}</span>, {euros(premier.caCentimes, b.courante.devise ?? 'EUR')}</span> : <span className="secondaire">Aucune vente de produit sur cette période.</span>}
+      {premier ? <span className="cf-carte-phrase">N° 1 : <span className="fort" data-produit-premier>{premier.titre}</span>, {euros(premier.caCentimes, b.courante.devise ?? 'EUR')}</span>
+        : premierUnites ? <span className="cf-carte-phrase">N° 1 en unités : <span className="fort" data-produit-premier>{premierUnites.titre}</span>, {nombre(premierUnites.unites)} unités. {TEXTES.montantsProduitsAbsents}</span>
+        : <span className="secondaire">Aucune vente de produit sur cette période.</span>}
       {avecVerdict && <span className="secondaire">{nombre(recul)} produit{recul > 1 ? 's' : ''} en recul inhabituel</span>}
       <span className="secondaire" data-stock-court={avecStock ? stockCourt : ''}>{avecStock ? `${nombre(stockCourt)} produit${stockCourt > 1 ? 's' : ''} à moins de 21 jours de stock` : 'Stock : les 30 derniers jours ne sont pas tous lus.'}</span>
     </CarteLien>

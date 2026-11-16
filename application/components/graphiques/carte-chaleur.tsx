@@ -22,7 +22,7 @@ export function CarteChaleur(p: CarteChaleurProps) {
         <span className="graph-titre" id={`${p.id}-titre`}>{p.titre}</span>
         <span className="graph-description" id={`${p.id}-description`}>{p.description}</span>
       </figcaption>
-      <div className="graph-defile" tabIndex={0}>
+      <div className="graph-defile" tabIndex={0} role="group" aria-labelledby={`${p.id}-titre`}>
         <svg className="graph-svg graph-svg-fixe" width={m.largeur} viewBox={`0 0 ${m.largeur} ${m.hauteur}`} role="img" aria-labelledby={`${p.id}-titre ${p.id}-description ${p.id}-alt`}>
           <desc id={`${p.id}-alt`}>{m.texteAlternatif}</desc>
           <Motifs id={p.id} />

@@ -277,7 +277,8 @@ describe('corrections de la revue W1 : chaque phrase dit l\'état réel', () => 
     const a = agregerPlage(sansDetail, plage, m);
     assert.equal(a.margeCentimes, null);
     assert.equal(a.couvertureCout, 1);
-    assert.equal(phraseMarge(a, sansDetail, true), TEXTES.detailAbsent);
+    assert.equal(phraseMarge(a, sansDetail, true), TEXTES.margeSansDetail);
+    assert.doesNotMatch(TEXTES.margeSansDetail, /clientes/);
     const mixte = sansDetail.map((j, i) => ({ ...j, detail: i >= 3 }));
     assert.equal(phraseMarge(agregerPlage(mixte, plage, m), mixte, false), 'Marge : le détail des commandes manque pour 3 jours de la période, non affichée.');
     // Détail complet, coût connu pour 94,6 % du CA : « 94 % », jamais le seuil (95 %) affiché avec « non affichée ».
@@ -550,5 +551,23 @@ describe('revue W3 : phrases SAV fidèles aux chiffres affichés', () => {
 
   it('note de la référence avant l\'ouverture : pas de comparaison, plus seulement « pas d\'écart »', () => {
     assert.equal(NOTES_SAV.reference_absente, 'La période comparée commence avant la première demande enregistrée : ses comptes seraient partiels, pas de comparaison.');
+  });
+});
+
+describe('Mes chiffres · trous de détail (fusion du lot GARDE)', async () => {
+  const { couvertureFiable, etatDetail } = await import('./chiffres-donnees.ts');
+  const base = {
+    premierJour: '2026-01-01', dernierJour: '2026-11-14', joursCalcules: 318, majLe: null, premierJourDetail: '2026-01-01', dernierJourDetail: '2026-11-14',
+    joursSansDetail: 0, trousDetail: 0, premierTrouDetail: null, detailAbsent: false,
+  } as unknown as Parameters<typeof couvertureFiable>[0];
+  it('sans trou : la couverture est rendue telle quelle, détail complet', () => {
+    assert.equal(couvertureFiable(base), base);
+    assert.equal(etatDetail(couvertureFiable(base)).etat, 'complet');
+  });
+  it('un trou au milieu : le détail est dit absent, jamais un 0 lu sur les jours purgés', () => {
+    const mixte = { ...base, trousDetail: 3, premierTrouDetail: '2026-10-01', joursSansDetail: 3 };
+    assert.equal(couvertureFiable(mixte).premierJourDetail, null);
+    assert.equal(etatDetail(couvertureFiable(mixte)).etat, 'absent');
+    assert.equal(mixte.premierJourDetail, '2026-01-01');
   });
 });

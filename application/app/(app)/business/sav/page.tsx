@@ -64,7 +64,7 @@ function Volume({ s, v, mois }: { s: SortieSav; v: VueSav; mois: Lu<MoisSav[]> }
       </div>
       <Notes v={v} codes={['periode_en_cours', 'historique_court', 'reference_absente']} />
       {mois.etat !== 'ok' ? <p className="secondaire marge-nulle">{TEXTES.sourceIllisible}</p> : (
-        <BarresMensuelles id="sav-mois" titre="Demandes par mois" description="Demandes enregistrées chaque mois, jusqu'au dernier jour lu. Un mois sans barre : avant la première demande enregistrée. Le mois en cours est marqué partiel." unite="nombre"
+        <BarresMensuelles id="sav-mois" titre="Demandes par mois" description="Demandes enregistrées chaque mois, jusqu'au dernier jour lu. Un mois sans barre : avant la première demande enregistrée. Un mois incomplet est marqué partiel : le mois en cours, ou celui de la première demande quand elle arrive en cours de mois." unite="nombre"
           legende={{ courante: 'Demandes', reference: null }} mois={mois.valeur.map((m) => ({ cle: m.mois, valeur: m.demandes, reference: null, partiel: m.partiel }))} />
       )}
     </>
