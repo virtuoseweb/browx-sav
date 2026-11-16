@@ -5,7 +5,7 @@
 // Administration : l'ancienne liste (filtres flux et état, tableau des dossiers) reste entière dans les Détails techniques, rendus pour elle seule.
 import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
-import { ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
+import { LignesSimuleesNommees, ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EtatVide } from '../../../../lib/affichage.tsx';
 import { compterDemandes, lireDemandes, lireDemandesParCliente, requeteNumerosCites, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
 import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, phraseVide, trisDe } from '../../../../lib/demandes-clientes.ts';
@@ -14,7 +14,7 @@ import { SEUILS_NON_REGLEES } from '../../../../lib/demandes-etat.ts';
 import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
 import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, VUE_SIMULE, estVueGroupe, libelleSujet, libelleVue, lireSujet, lireVue } from '../../../../lib/demandes.ts';
 import { lireBilanSimule, lireLignesSimulees } from '../../../../lib/simule-base.ts';
-import { BilanSimuleVue, LignesSimulees } from '../../../../components/demandes-simulees.tsx';
+import { BilanSimuleVue } from '../../../../components/demandes-simulees.tsx';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDES, SIMULE } from '../../../../lib/vocabulaire-equipe.ts';
@@ -130,7 +130,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
     lireBilanSimule(db, sujet).catch(() => null),
     simule ? lireLignesSimulees(db, sujet, page).catch(() => null) : null,
   ]);
-  const lues = liste?.lignes ?? parCliente?.segment ?? [];
+  const lues = simule ? (simulees?.lignes ?? []) : (liste?.lignes ?? parCliente?.segment ?? []);
   const [cites, traitements] = await Promise.all([
     numerosCites(db, lues.map((l) => l.id)),
     // « Traitées par le service » : ce que le service a fait ou aurait fait ; lecture en échec, la liste sans ces phrases.
@@ -209,7 +209,7 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
           {bilanSimule !== null && <BilanSimuleVue bilan={bilanSimule} />}
           {simulees === null || simulees.lignes.length === 0
             ? <EtatVide variante="ligne">{sujet !== null ? DEMANDES.videSujet : SIMULE.vide}</EtatVide>
-            : <LignesSimulees lignes={simulees.lignes} maintenant={maintenant} />}
+            : <LignesSimuleesNommees lignes={simulees.lignes} cites={cites} maintenant={maintenant} />}
           {(page > 1 || simulees?.suivante) && (
             <nav className="pagination" aria-label={DEMANDES.pagination}>
               {page > 1 && <Link className="bouton bouton-secondaire" href={hrefDemandes({ ...etat, page: page - 1 })}>{DEMANDES.pagePrecedente}</Link>}

@@ -15,6 +15,8 @@ import { nomAffiche } from '../lib/nom-affiche.ts';
 import { avecIdentites, regrouper } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
 import { DEMANDES } from '../lib/vocabulaire-equipe.ts';
+import { LignesSimulees } from './demandes-simulees.tsx';
+import type { LigneSimulee } from '../lib/simule-base.ts';
 
 type Props = Omit<ComponentProps<typeof TableDossiers>, 'noms'>;
 
@@ -100,6 +102,27 @@ export function ListeDemandesNommees({ lignes, cites, maintenant, legende, trait
   return (
     <Suspense fallback={<Lignes lignes={lignes} maintenant={maintenant} legende={legende} traitements={traitements} />}>
       <LignesNommees lignes={lignes} cites={cites} maintenant={maintenant} legende={legende} traitements={traitements} />
+    </Suspense>
+  );
+}
+
+// Onglet « Simulé » (lot L3) : le nom de la cliente en tête de ligne, par la même lecture que les autres onglets ; rendu d'abord sans nom.
+type PropsSimulees = { lignes: LigneSimulee[]; cites: Map<number, string[]>; maintenant: Date };
+
+async function LignesSimuleesAvecNoms({ lignes, cites, maintenant }: PropsSimulees) {
+  const { noms, panne } = await lireNomsDesDemandes(lignes, cites);
+  return (
+    <>
+      {panne !== null && <SourceIndisponible source="Shopify" lecture={panne} role="equipe" />}
+      <LignesSimulees lignes={lignes} noms={noms} maintenant={maintenant} />
+    </>
+  );
+}
+
+export function LignesSimuleesNommees({ lignes, cites, maintenant }: PropsSimulees) {
+  return (
+    <Suspense fallback={<LignesSimulees lignes={lignes} maintenant={maintenant} />}>
+      <LignesSimuleesAvecNoms lignes={lignes} cites={cites} maintenant={maintenant} />
     </Suspense>
   );
 }

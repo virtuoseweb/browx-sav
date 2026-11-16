@@ -41,6 +41,8 @@ export async function lireBilanSimule(db: Pick<Db, 'select'>, sujet: string | nu
 
 export interface LigneSimulee {
   id: number;
+  client: string | null; // empreinte du demandeur, jamais l'adresse : sert au nom de la cliente, comme dans les autres onglets
+  commande: string | null;
   sujet: string | null;
   recuLe: Date;
   recuSource: SourceDate;
@@ -49,11 +51,11 @@ export interface LigneSimulee {
 
 // Une page de l'onglet, les plus récentes d'abord (la date de la demande, comme les autres onglets).
 export async function lireLignesSimulees(db: Pick<Db, 'select'>, sujet: string | null, page: number): Promise<{ lignes: LigneSimulee[]; suivante: boolean }> {
-  const l = await db.select({ id: dossiers.id, sujet: sujetEnBase, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, d: decisionSimuleeEnBase })
+  const l = await db.select({ id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, sujet: sujetEnBase, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, d: decisionSimuleeEnBase })
     .from(dossiers).where(and(simuleeEnBase, conditionSujet(sujet)))
     .orderBy(sql`${dateDemandeEnBase} desc`, sql`${dossiers.id} desc`).limit(PAR_PAGE + 1).offset((page - 1) * PAR_PAGE);
   return {
-    lignes: l.slice(0, PAR_PAGE).map((x) => ({ id: x.id, sujet: x.sujet, recuLe: x.recuLe, recuSource: x.recuSource, decision: decisionSimuleeLue(x.d) })),
+    lignes: l.slice(0, PAR_PAGE).map((x) => ({ id: x.id, client: x.client, commande: x.commande, sujet: x.sujet, recuLe: x.recuLe, recuSource: x.recuSource, decision: decisionSimuleeLue(x.d) })),
     suivante: l.length > PAR_PAGE,
   };
 }

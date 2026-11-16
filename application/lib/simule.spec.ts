@@ -35,7 +35,7 @@ registerHooks({
 });
 const { BilanSimuleVue, LignesSimulees } = await import(new URL('../components/demandes-simulees.tsx', import.meta.url).href) as {
   BilanSimuleVue: ComponentType<{ bilan: ReturnType<typeof bilanSimule> }>;
-  LignesSimulees: ComponentType<{ lignes: { id: number; sujet: string | null; recuLe: Date; recuSource: 'gmail' | 'lecture'; decision: DecisionSimulee | null }[]; maintenant: Date }>;
+  LignesSimulees: ComponentType<{ lignes: { id: number; client?: string | null; commande?: string | null; sujet: string | null; recuLe: Date; recuSource: 'gmail' | 'lecture'; decision: DecisionSimulee | null }[]; maintenant: Date; noms?: Record<string, { nom: string | null }> | null }>;
 };
 type PropsVue = { etat: { statut: 'repos' | 'ok' | 'refus'; texte: string; message: string; restantes: string[] }; proposition: 'ouverte' | 'coupee' | 'plafond'; enCours: boolean; idRaison: string; demander: () => void };
 const { VueReponseSimulee } = await import(new URL('../components/reponse-simulee-vue.tsx', import.meta.url).href) as { VueReponseSimulee: ComponentType<PropsVue> };
@@ -161,6 +161,15 @@ describe('rendu de l\'onglet : honnête, en mots d\'équipe', () => {
     assert.match(t, /Pas encore simulée/);
     assert.deepEqual(trouverMotsInterdits(t).map((m) => m.mot), []);
     assert.doesNotMatch(html, /<form|<button|type="submit"/);
+  });
+  it('le nom court de la cliente en tête de ligne, comme les autres onglets ; un squelette tant que les noms ne sont pas lus, jamais l\'empreinte', () => {
+    const lignes = [{ id: 51, client: 'empreinte-a', commande: null, sujet: 'suivi_colis', recuLe: new Date('2026-11-16T08:00:00Z'), recuSource: 'gmail' as const, decision: dec() }];
+    const avec = texteDe(renderToStaticMarkup(createElement(LignesSimulees, { lignes, maintenant: MAINTENANT, noms: { 'empreinte-a': { nom: 'Camille Exemple' } } })));
+    assert.match(avec, /Camille E\./);
+    assert.match(avec, /Suivi de colis/);
+    assert.doesNotMatch(avec, /empreinte-a/);
+    const enCours = renderToStaticMarkup(createElement(LignesSimulees, { lignes, maintenant: MAINTENANT }));
+    assert.match(enCours, /dm-squelette-nom/);
   });
   it('tous les textes de l\'onglet passent la garde des mots interdits', () => {
     const textes = [SIMULE.libelle, SIMULE.explication, SIMULE.nonSimule, SIMULE.titreComptes, ...Object.values(SIMULE.comptes), SIMULE.titreRaisons, SIMULE.vide, SIMULE.region, SIMULE.legende, SIMULE.voirDemande,
