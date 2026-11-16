@@ -183,7 +183,8 @@ function gestesDe(c: CarteLue, reel: boolean, md: (code: string) => string | nul
 const avisVue = (a: AvisLu): AvisVue => ({ auteur: a.auteur, verdict: a.verdict, attendu: a.attendu, note: a.note });
 
 // `modeles` : texte (.md) actif de chaque code, tel que la page l'a lu (null : illisible). `moi` : adresse de la personne connectée, en minuscules.
-export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | null>>, moi: string): CarteVue {
+// `dejaLu` : une décision antérieure du même fil a déjà lu le message (lib/demandes.ts, filDejaLu) ; le motif `fil_humain` ne dit alors plus « avant ma lecture ».
+export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | null>>, moi: string, dejaLu = false): CarteVue {
   const reel = c.cible.genre === 'decision';
   const md = (code: string): string | null => (Object.hasOwn(modeles, code) ? modeles[code]! : null);
   const aujourdhui = c.routeAujourdhui;
@@ -192,7 +193,7 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   const bloque = laissee && c.route !== 'exception' && c.route !== 'aucune_action'; // prévu par le routage, pas encore permis
   const gestes = laissee && !bloque ? [] : rien ? [] : gestesDe(c, reel && !bloque, md);
   const nom = libelleType(c.codeMessage ?? '');
-  const raison = laissee ? raisonLaissee(c.motif, { a: c.intentionA, b: c.intentionB }) : null;
+  const raison = laissee ? raisonLaissee(c.motif, { a: c.intentionA, b: c.intentionB, filDejaLu: dejaLu }) : null;
   const etape = c.etape !== null && Object.hasOwn(ETAPES_EQUIPE, c.etape) ? ETAPES_EQUIPE[c.etape]! : null;
   const tickets = c.actions.some((a) => (GESTES_TICKET as readonly string[]).includes(a));
   const pourquoi: string[] = [];

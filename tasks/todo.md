@@ -206,7 +206,7 @@
   divergences à intention identique), et les classifieurs varient d'un passage à l'autre (`preuve_invalide` 2 → 5, `mixed` 4 → 2).
   Divergences à intention identique 3 → 1 : l'une passe au contrôle des signaux (`signal_colis_recu_sans_contenu`), plausiblement
   grâce au changement ; l'autre tient à un échec du classifieur A, sans rapport. Deux `classification_absente` sans motif connu :
-  compte `echec_classifieur_<A|B>_<motif>` ajouté au passage.
+  compte `echec_classifieur_<A|B>_<motif>` ajouté au passage (hors schéma : `_hors_schema_<champ>`, avec un nouvel essai depuis le 2026-11-16).
 - [ ] Flux 1 en direct : relire en base les passages planifiés de 11 h et 16 h (ombre) dès qu'un suivi client y est décidé.
 - [ ] Rassembler des e-mails passés anonymisés, fixer les critères de mise en service, mesurer (rejeu puis ombre).
 - [ ] Construire le service (règles en code, liste fermée d'actions, limites de débit, interrupteur, journal, file d'exceptions), puis autonomie sur le cas C.

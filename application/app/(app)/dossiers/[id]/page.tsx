@@ -14,7 +14,7 @@ import { carteVue } from '../../../../lib/simulation-carte.ts';
 import { exceptionsATraiter } from '../../../../lib/conversation.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
 import { faitsDeLaDemande, marquesDesDecisions, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
-import { sujetAffiche } from '../../../../lib/demandes.ts';
+import { filDejaLu, sujetAffiche } from '../../../../lib/demandes.ts';
 import { empreintesDuClientShopify, identiteDuDossier } from '../../../../../store/identite.ts';
 import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '../../../../lib/lecture-directe.ts';
 import { roleCourant } from '../../../../lib/role.ts';
@@ -169,8 +169,11 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // (lib/simule-base.ts : une seule règle, jamais une seconde) ; ils s'affichent sur la carte la plus récente quand cette décision est une demande laissée.
   const decisionSimulee = await lireDecisionSimulee(db, d.id).catch(() => undefined);
   const laisseeParLOnglet = decisionSimulee !== undefined && genreSimule(decisionSimulee) === 'laisse';
+  // Décisions réelles du dossier, pour la nuance « répondu avant ma lecture » de chaque carte (une simulation n'a jamais lu le fil à sa place).
+  const decisionsLues = lues.flatMap((x) => (x.cible.genre === 'decision' ? [{ id: x.cible.id, le: x.le, filId: x.filId, motif: x.motif, messageGmail: x.messageGmail }] : []));
   const cartes = lues.map((c, i) => {
-    const v = carteVue(c, modeles, adresse);
+    const dejaLu = filDejaLu({ id: c.cible.genre === 'decision' ? c.cible.id : -1, le: c.le, filId: c.filId }, decisionsLues);
+    const v = carteVue(c, modeles, adresse, dejaLu);
     if (i !== lues.length - 1) return { ...v, manque: null }; // seule la carte la plus récente dit ce qui manque
     if (decisionSimulee === undefined) return v;
     const raison = raisonDeLaDecision(decisionSimulee);

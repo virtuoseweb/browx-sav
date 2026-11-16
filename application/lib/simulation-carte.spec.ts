@@ -292,3 +292,14 @@ describe('lot L3 : ce qui manque pour que le service réponde seul, et les étap
     for (const v of [vue(f1), t3]) for (const n of v.nonSimule) assert.deepEqual(trouverMotsInterdits(n).map((x) => x.mot), [], n);
   });
 });
+
+describe('carte laissée sur une conversation reprise dans Gmail (dossier 54)', () => {
+  it('ne dit « avant ma lecture » que si aucune décision antérieure du fil n’a lu le message', () => {
+    const c = carte({ cible: { genre: 'decision', id: 9001 }, route: 'exception', routeAujourdhui: 'exception', motif: 'fil_humain', codeMessage: null });
+    const premiere = carteVue(c, MODELES, 'moi@exemple.test', false).pourquoi.join(' ');
+    const apres = carteVue(c, MODELES, 'moi@exemple.test', true).pourquoi.join(' ');
+    assert.match(premiere, /avant ma lecture/);
+    assert.doesNotMatch(apres, /avant ma lecture/);
+    assert.match(apres, /a écrit après votre réponse dans Gmail/);
+  });
+});
