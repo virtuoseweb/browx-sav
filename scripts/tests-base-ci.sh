@@ -9,10 +9,10 @@
 # Les bases se créent et se suppriment par scripts/base-jetable.mjs (paquet « postgres » de la racine) : aucun client psql ni createdb requis.
 # Échoue si un fichier échoue, si application/lib/contrats-chiffres.spec.ts est absent de la liste, si un fichier de la liste n'a pas de plancher dans plancher_de
 # ou passe moins que lui, ou si le total des tests passés tombe sous MIN_TOTAL. Un describe sauté n'entre pas dans « skipped » : seul le nombre de pass protège.
-# Planchers mesurés le 2026-11-16 sur Postgres.app 18 : 52 fichiers, 1023 tests passés (demandes-base +2, lot L0 ; simule-base +6, lot L3 ; revue-simulations +1, correctif), 0 sauté (MIN_TOTAL = somme des planchers). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
+# Planchers mesurés le 2026-11-16 sur Postgres.app 18 : 52 fichiers, 1034 tests passés (demandes-base +2, lot L0 ; simule-base +6, lot L3 ; revue-simulations +3, ombre-humain +9, lots L0 et L2), 0 sauté (MIN_TOTAL = somme des planchers). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
 set -u
 
-MIN_TOTAL=1023
+MIN_TOTAL=1034
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -39,7 +39,7 @@ plancher_de() {
     jobs/jamais-deux-reponses-freres.test.ts) echo 34 ;;
     jobs/jamais-deux-reponses.test.ts) echo 19 ;;
     jobs/main-fil.test.ts) echo 12 ;;
-    jobs/ombre-humain.test.ts) echo 30 ;;
+    jobs/ombre-humain.test.ts) echo 33 ;;
     jobs/passage.test.ts) echo 177 ;;
     jobs/rattacher-clients.test.ts) echo 3 ;;
     jobs/rattraper-categories.test.ts) echo 9 ;;
@@ -57,12 +57,12 @@ plancher_de() {
     store/chiffres-reglages.test.ts) echo 30 ;;
     store/enquetes.test.ts) echo 10 ;;
     store/envois-manuels.test.ts) echo 14 ;;
-    store/ombre-humain.test.ts) echo 24 ;;
+    store/ombre-humain.test.ts) echo 30 ;;
     store/propositions.test.ts) echo 12 ;;
     store/reglages.test.ts) echo 32 ;;
     store/relance-fil.test.ts) echo 7 ;;
     store/reponses-equipe.test.ts) echo 8 ;;
-    store/revue-simulations.test.ts) echo 29 ;;
+    store/revue-simulations.test.ts) echo 31 ;;
     store/simulations-texte.test.ts) echo 10 ;;
     store/sous-categories.test.ts) echo 9 ;;
     store/traitement.test.ts) echo 14 ;;

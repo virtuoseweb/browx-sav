@@ -20,13 +20,13 @@ import {
 } from '../store/db.ts';
 import type { Base, BilanPassage, Observation } from '../store/db.ts';
 import {
-  OMBRE_JOURS_CHAINE, deverrouillerOmbre, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, lireObservations, noterEssais, requeteCiblesOmbre,
+  OMBRE_JOURS_CHAINE, compterCiblesOmbre, deverrouillerOmbre, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, lireObservations, noterEssais, requeteCiblesOmbre,
   tableOmbrePresente, verrouillerOmbre,
 } from '../store/ombre-humain.ts';
 import type { LigneOmbre } from '../store/ombre-humain.ts';
 import { ecrireIntentionOmbre } from '../store/sous-categories.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
-import { borne200, codesBornes, ecrireSimulation, motifTexteBorne, rangsSimules } from '../store/simulations.ts';
+import { borne200, codesBornes, ecrireSimulation, fermerRangOuvert, motifTexteBorne, rangsOuverts, rangsSimules } from '../store/simulations.ts';
 import type { LigneSimulation } from '../store/simulations.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import type { PaireObservation } from './entree.ts';
@@ -53,6 +53,7 @@ export interface CibleOmbre {
   filId: string;
   messageGmail: string;
   versionRouteur: string;
+  etendue?: boolean; // fil devenu HUMAIN dont la première décision n'est pas fil_humain : simulations seulement, jamais routes_ombre ni l'intention affichée
 }
 export interface ReponseEquipe {
   id: string | null;
@@ -168,7 +169,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       });
       if (simulee) c.ecrites.simulations += 1;
       // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant.
-      if (c.rang.rang === 1) {
+      if (c.rang.rang === 1 && cible.etendue !== true) {
         const neuve = await e.ecrire({
           decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, memeMessage: d.messageGmail === cible.messageGmail,
           versionDecision: cible.versionRouteur, versionOmbre: c.versionOmbre, passageId: d.passageId, route: d.sortie.route,
@@ -197,6 +198,9 @@ export interface DepsOmbre extends EcrivainOmbre {
   ombreOuverte(): Promise<boolean>;
   cibles(o: { jours: number; limite: number; version: string }): Promise<CibleOmbre[]>;
   rangsSimules(filId: string, version: string): Promise<Set<number>>;
+  rangsOuverts?(filId: string, version: string): Promise<Map<number, Date>>; // lignes ouvertes (rang > 1 sans réponse) : rang -> instant du calcul
+  fermerRangOuvert?(filId: string, version: string, rang: number, reponse: ReponseEquipe & { le: Date }): Promise<boolean>;
+  compterCibles?(o: { jours: number; version: string }): Promise<number>; // cibles éligibles sans plafond
   version(piecesOuvertes?: boolean): Promise<string>; // version de l'ombre ; la valeur de l'interrupteur des pièces lue une fois y entre
   noterEssais(decisionIds: number[]): Promise<void>;
   verrouillerOmbre(): Promise<boolean>;
@@ -238,6 +242,9 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
   const versionOmbre = await d.version(piecesActives);
   const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
+  // Le plafond (o.max) laisse de côté les cibles éligibles en plus : comptées, jamais passées sous silence (reprises à une exécution suivante).
+  const eligibles = d.compterCibles === undefined ? cibles.length : await d.compterCibles({ jours: o.jours, version: versionOmbre });
+  const decompteCibles = { cibles_eligibles: Math.max(eligibles, cibles.length), cibles_laissees: Math.max(0, eligibles - cibles.length), cibles_elargies: cibles.filter((c) => c.etendue === true).length };
   // Verrou le temps d'ouvrir la ligne (demarrerPassage passe en échec les passages `en_cours` : sûr seulement sous le verrou), puis rendu.
   if (!(await d.verrouiller())) return sortie('verrou_tenu', 'un passage tient le verrou, rien (retenté au prochain lancement)');
   let passageId: number;
@@ -249,9 +256,9 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
   const reponses = new Map<string, ReponseEquipe>();
   const ecrites = { n: 0, simulations: 0 };
   const comptes: Record<string, number> = {};
-  const decomptes = { fils_lus: 0, rangs_neufs: 0, rangs_hors_rang: 0, fils_illisibles: 0 };
+  const decomptes = { fils_lus: 0, rangs_neufs: 0, rangs_hors_rang: 0, fils_illisibles: 0, rangs_ouverts_fermes: 0 };
   const bilanDe = (statut: BilanPassage['statut'], erreur?: unknown): BilanPassage => ({
-    statut, comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n, simulations: ecrites.simulations, ...decomptes },
+    statut, comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n, simulations: ecrites.simulations, ...decomptes, ...decompteCibles },
     ...(erreur === undefined ? {} : { erreur }),
   });
   let bilan: BilanPassage;
@@ -280,7 +287,17 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
       const { rangs, horsRang } = rangsDuFil(lu, d.boite);
       decomptes.rangs_hors_rang += horsRang;
       const faits = await d.rangsSimules(cible.filId, versionOmbre);
-      const neufs = rangs.filter((r) => !faits.has(r.rang)).slice(0, restantes);
+      // Ligne ouverte déjà écrite : refaite seulement si la cliente a écrit depuis son calcul ; si seule la réponse de l'équipe est arrivée, l'entrée est la
+      // même : les deux colonnes de réponse, sans appel d'IA.
+      const ouvertes = (await d.rangsOuverts?.(cible.filId, versionOmbre)) ?? new Map<number, Date>();
+      const aFaire: RangFil[] = [];
+      for (const r of rangs) {
+        const calcule = ouvertes.get(r.rang);
+        if (calcule === undefined) { if (!faits.has(r.rang)) aFaire.push(r); continue; }
+        if (Math.max(...r.fil.messages.map((m) => new Date(m.date).getTime())) > calcule.getTime()) aFaire.push(r);
+        else if (r.reponseLe !== null && await d.fermerRangOuvert?.(cible.filId, versionOmbre, r.rang, { id: r.reponseId, le: r.reponseLe })) decomptes.rangs_ouverts_fermes += 1;
+      }
+      const neufs = aFaire.slice(0, restantes);
       for (const rang of neufs) {
         restantes -= 1;
         decomptes.rangs_neufs += 1;
@@ -328,6 +345,9 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     ombreOuverte: () => lireInterrupteurOmbre(db),
     cibles: (o) => requeteCiblesOmbre(db, o),
     rangsSimules: (filId, version) => rangsSimules(db, filId, version),
+    rangsOuverts: (filId, version) => rangsOuverts(db, filId, version),
+    fermerRangOuvert: (filId, version, rang, reponse) => fermerRangOuvert(db, filId, version, rang, reponse),
+    compterCibles: (o) => compterCiblesOmbre(db, o),
     version: async (piecesOuvertes) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes)),
     noterEssais: (ids) => noterEssais(db, ids),
     verrouillerOmbre: () => verrouillerOmbre(db),

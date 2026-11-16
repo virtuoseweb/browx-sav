@@ -2,7 +2,7 @@
 // (store/schema-simulations.ts). L'avis est un simple ÉTAT DE VUE : rien n'est envoyé, aucun réglage ne change ; le routeur, les envois, le disjoncteur
 // et le canvas ne le lisent jamais (jobs/ombre-isolement.test.ts). Aucun texte de cliente : codes, identifiants, dates, et la note courte de la personne
 // qui donne son avis. L'application lit `simulations`, écrite par le pas d'ombre ; elle ne lit jamais la table de la première lecture (garde de source).
-import { and, asc, eq, inArray, isNotNull, not, like, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, not, like, or, sql } from 'drizzle-orm';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import type { Db } from './db.ts';
 import { exigerAuteur } from './reglages.ts';
@@ -130,9 +130,14 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
   const premiereHumaine = new Set(decs.filter((d) => d.motif === 'fil_humain' && d.route === 'exception').map((d) => d.filId));
   const cartes: CarteLue[] = [];
   const filsAvecSimulation = new Set(sims.map((s) => s.filId));
+  // Décision d'un fil devenu HUMAIN après une première lecture (cible élargie, première décision autre que `fil_humain`) : remplacée par sa simulation de rang 1
+  // seulement quand celle-ci a sa réponse de l'équipe (jamais deux cartes pour le même moment) ; sans réponse, c'est la simulation qui n'a pas de carte.
+  const decisionsElargies = new Set(decs.filter((d) => !(d.motif === 'fil_humain' && d.route === 'exception')).map((d) => d.id));
+  const remplacees = new Set(sims.filter((s) => s.rang === 1 && s.reponseEquipeLe !== null).map((s) => s.decisionId));
   for (const d of decs) {
     // Remplacée par ses simulations : seulement quand celles-ci existent ; sinon la décision réelle reste visible (jamais une carte absente).
     if (d.motif === 'fil_humain' && d.route === 'exception' && filsAvecSimulation.has(d.filId) && premiereHumaine.has(d.filId)) continue;
+    if (remplacees.has(d.id) && decisionsElargies.has(d.id)) continue;
     const cible: Cible = { genre: 'decision', id: d.id };
     cartes.push({
       cible, filId: d.filId, messageGmail: d.messageGmail, le: d.decideLe, rang: null, contexteEquipeRetire: false, versionRouteur: d.versionRouteur, route: d.route,
@@ -147,6 +152,7 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
   // même adresse), pour que la carte ne dise pas « Aucun n° » quand la commande est connue.
   const retrouveeDuFil = (filId: string) => [...decs].reverse().find((d) => d.filId === filId && d.retrouvePar === 'adresse' && (d.commandesRetrouvees?.length ?? 0) === 1);
   for (const s of sims) {
+    if (s.rang === 1 && s.reponseEquipeLe === null && decisionsElargies.has(s.decisionId)) continue;
     const cible: Cible = { genre: 'simulation', id: s.id };
     const retrouvee = s.numeroRetenu === null ? retrouveeDuFil(s.filId) : undefined;
     cartes.push({
@@ -253,14 +259,18 @@ export async function lireLignesMesure(db: Lecture): Promise<LigneMesureSimulati
     db.select({
       id: simulations.id, filId: simulations.filId, flux: simulations.flux, route: simulations.route, codeMessage: simulations.codeMessage, actions: simulations.actions,
       regle: simulations.regle, motif: simulations.motif, version: simulations.versionOmbre, rang: simulations.rang, le: simulations.calculeLe, dossierId: decisions.dossierId,
-    }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId)).orderBy(asc(simulations.id)),
+    }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId))
+      // Même règle que les cartes : la simulation de rang 1 sans réponse d'une décision élargie (première décision autre que fil_humain) ne compte pas, la décision reste.
+      .where(not(and(eq(simulations.rang, 1), isNull(simulations.reponseEquipeLe), not(and(eq(decisions.motif, 'fil_humain'), eq(decisions.route, 'exception'))!))!))
+      .orderBy(asc(simulations.id)),
     db.select({
       id: decisions.id, filId: decisions.filId, route: decisions.route, codeMessage: decisions.codeMessage, actions: decisions.actions, regle: decisions.regle, motif: decisions.motif,
       version: decisions.versionRouteur, le: decisions.decideLe, dossierId: decisions.dossierId, flux: dossiers.flux,
-    }).from(decisions).leftJoin(dossiers, eq(dossiers.id, decisions.dossierId)).where(or(
+    }).from(decisions).leftJoin(dossiers, eq(dossiers.id, decisions.dossierId)).where(and(or(
       sql`exists (select 1 from ${avisSimulations} where ${avisSimulations.decisionId} = ${decisions.id})`,
       sql`exists (select 1 from ${concordances} where ${concordances.decisionId} = ${decisions.id})`,
-    )).orderBy(asc(decisions.id)),
+    ), not(and(not(and(eq(decisions.motif, 'fil_humain'), eq(decisions.route, 'exception'))!),
+      sql`exists (select 1 from ${simulations} where ${simulations.decisionId} = ${decisions.id} and ${simulations.rang} = 1 and ${simulations.reponseEquipeLe} is not null)`)!))).orderBy(asc(decisions.id)),
     db.select().from(avisSimulations).orderBy(asc(avisSimulations.id)),
     db.select().from(concordances).where(isNotNull(concordances.ecart)).orderBy(asc(concordances.jugeLe)),
   ]);

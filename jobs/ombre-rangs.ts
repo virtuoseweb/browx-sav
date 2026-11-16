@@ -18,6 +18,7 @@ export interface RangFil {
   reponseId: string | null; // identifiant Gmail de la réponse de l'équipe (null s'il dépasse 100 caractères)
   reponseLe: Date | null;
   contexteEquipeRetire: boolean;
+  ouvert?: true; // la cliente a écrit après la dernière réponse de l'équipe : aucune réponse associée (pas encore)
   fil: FilGmail; // le fil que le routeur lit pour ce rang
 }
 export interface RangsDuFil {
@@ -54,6 +55,12 @@ export function rangsDuFil(lu: FilGmail, boite: string): RangsDuFil {
       rang: rangs.length + 1, reponseId: identifiant(m.id), reponseLe: new Date(m.date), contexteEquipeRetire: true,
       fil: { ...lu, messages: ms.slice(0, i).filter((x) => !deNotreCote(x, boite)) },
     });
+  }
+  // Rang ouvert : la cliente a écrit après la dernière réponse de l'équipe. Le fil lu est celui sans les messages de l'équipe, jusqu'à ce dernier message ;
+  // aucune réponse associée (rang ≥ 2 puisqu'une réponse précède : `simulations_contexte`). Au-delà de RANG_MAX il est compté comme les réponses.
+  if (demandeDepuis) {
+    if (rangs.length >= RANG_MAX) horsRang += 1;
+    else rangs.push({ rang: rangs.length + 1, reponseId: null, reponseLe: null, contexteEquipeRetire: true, ouvert: true, fil: { ...lu, messages: ms.filter((x) => !deNotreCote(x, boite)) } });
   }
   return { rangs, horsRang };
 }

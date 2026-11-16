@@ -105,7 +105,7 @@ interface Faux {
 }
 function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
   classifier?: () => ResultatClassifieur; ouvert?: boolean; arret?: boolean; table?: boolean; verrou?: boolean; verrouOmbre?: boolean; observations?: Observation[];
-  clore?: () => Promise<void>; rangsFaits?: number[];
+  clore?: () => Promise<void>; rangsFaits?: number[]; ouvertes?: Map<number, Date>; eligibles?: number; fermees?: [number, string | null][];
 } = {}): Faux {
   const ordre: string[] = [];
   const lignes: LigneOmbre[] = [];
@@ -133,6 +133,9 @@ function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
     sources: async () => { ordre.push('sources'); return src.sources; },
     lireObservations: async () => o.observations ?? [],
     rangsSimules: async () => new Set(o.rangsFaits ?? []),
+    rangsOuverts: async () => o.ouvertes ?? new Map(),
+    fermerRangOuvert: async (_f, _v, rang, r) => { o.fermees?.push([rang, r.id]); return true; },
+    ...(o.eligibles === undefined ? {} : { compterCibles: async () => o.eligibles! }),
     ecrireSimulation: async (ligne) => { simulations.push(ligne); return true; },
     ecrire: async (ligne) => { lignes.push(ligne); return true; },
     maintenant: () => MAINTENANT,
@@ -271,6 +274,45 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     const r = await executerOmbre(tout.deps, CHAINE);
     assert.deepEqual([tout.simulations.length, tout.src.appels.classifier ?? 0], [0, 0]);
     assert.equal(r.issue, 'fait');
+  });
+
+  it('s2b. cible élargie (fil devenu HUMAIN, première décision autre) : simulations écrites, jamais routes_ombre ; une cible d\'origine écrit toujours les deux', async () => {
+    const large = { ...cible('a'), etendue: true };
+    const f = faux([large, cible('b')], { a: repondu('a'), b: repondu('b') });
+    await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual(f.simulations.map((x) => `${x.filId}${x.rang}`), ['a1', 'b1']);
+    assert.deepEqual(f.lignes.map((x) => x.filId), ['b'], 'routes_ombre : la cible d\'origine seulement (la mesure de la première lecture reste fil_humain)');
+    assert.equal(f.clotures[0]!.bilan.comptes!.cibles_elargies, 1);
+  });
+
+  it('s2c. rang ouvert : la cliente a écrit après la dernière réponse ; la ligne ouverte n\'est refaite que si la cliente a écrit depuis son calcul ; la réponse seule ne coûte aucun appel', async () => {
+    const ouvert = (id: string): FilGmail => ({ id, messages: [client(`${id}-c1`, '2026-11-10T06:00:00Z'), equipe(`${id}-e1`, '2026-11-10T07:00:00Z'), client(`${id}-c2`, '2026-11-10T08:00:00Z')] });
+    const neuf = faux([cible('a')], { a: ouvert('a') });
+    await executerOmbre(neuf.deps, CHAINE);
+    assert.deepEqual(neuf.simulations.map((x) => [x.rang, x.reponseEquipeGmailId, x.contexteEquipeRetire, x.messageGmail, x.rangsDuFil]), [[1, 'a-e1', false, 'a-c1', 2], [2, null, true, 'a-c2', 2]]);
+    // Ligne 2 ouverte calculée APRÈS le dernier message : rien à refaire, aucun appel.
+    const stable = faux([cible('b')], { b: ouvert('b') }, { rangsFaits: [1, 2], ouvertes: new Map([[2, new Date('2026-11-10T09:00:00Z')]]) });
+    await executerOmbre(stable.deps, CHAINE);
+    assert.deepEqual([stable.simulations.length, stable.src.appels.classifier ?? 0], [0, 0]);
+    // Calculée AVANT le dernier message (la cliente a réécrit) : refaite par la même écriture.
+    const reecrit = faux([cible('c')], { c: ouvert('c') }, { rangsFaits: [1, 2], ouvertes: new Map([[2, new Date('2026-11-10T07:30:00Z')]]) });
+    await executerOmbre(reecrit.deps, CHAINE);
+    assert.deepEqual(reecrit.simulations.map((x) => [x.rang, x.messageGmail]), [[2, 'c-c2']]);
+    // L'équipe a répondu au rang 2 : entrée identique, seules les deux colonnes de réponse changent, aucun appel de classifieur.
+    const fermees: [number, string | null][] = [];
+    const ferme = faux([cible('d')], { d: { id: 'd', messages: [...ouvert('d').messages, equipe('d-e2', '2026-11-10T08:30:00Z')] } },
+      { rangsFaits: [1, 2], ouvertes: new Map([[2, new Date('2026-11-10T08:45:00Z')]]), fermees });
+    const r = await executerOmbre(ferme.deps, CHAINE);
+    assert.deepEqual(fermees, [[2, 'd-e2']], 'le rang et l\'identifiant de la réponse sont ceux de la ligne ouverte');
+    assert.deepEqual([ferme.simulations.length, ferme.src.appels.classifier ?? 0, r.comptes.rangs_ouverts_fermes], [0, 0, 1]);
+  });
+
+  it('s2d. plafond de cibles : les cibles éligibles laissées de côté sont comptées dans le passage', async () => {
+    const ids = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7'];
+    const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, repondu(id)])), { eligibles: 10 });
+    await executerOmbre(f.deps, CHAINE);
+    const c = f.clotures[0]!.bilan.comptes!;
+    assert.deepEqual([c.cibles, c.cibles_eligibles, c.cibles_laissees], [OMBRE_MAX, 10, 10 - OMBRE_MAX]);
   });
 
   it('s3. plafond de simulations : au plus maxSimulations rangs par exécution (les plus bas d\'abord), le reste à la suivante', async () => {

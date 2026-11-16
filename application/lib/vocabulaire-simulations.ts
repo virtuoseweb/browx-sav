@@ -11,6 +11,7 @@ export const CARTE = {
   titreSimulation: 'Ce que le service aurait fait',
   titreDecision: 'Ce que le service a décidé',
   rang: (k: number) => `Réponse n° ${k} de votre équipe`,
+  rangOuvert: 'Dernier message de la cliente, pas encore de réponse de votre équipe',
   sansReponsesPrecedentes: 'Simulé sans vos réponses précédentes : le service ne voit que les messages de la cliente.',
   rienPart: 'Rien n’est parti : c’est une simulation.',
   apresReponse: 'Votre équipe a répondu ensuite.',

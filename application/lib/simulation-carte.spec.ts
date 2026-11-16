@@ -135,6 +135,11 @@ describe('laissée, rien, décision réelle', () => {
     assert.equal(vue(carte({ rang: 2, contexteEquipeRetire: true })).rangPhrase, 'Réponse n° 2 de votre équipe');
     assert.equal(vue(carte({ rang: 1 })).sansReponsesPrecedentes, false);
   });
+  it('rang ouvert (rang 2 sans réponse de l\u2019équipe) : jamais « Réponse n° 2 de votre équipe »', () => {
+    const v = vue(carte({ rang: 2, contexteEquipeRetire: true, reponseEquipeLe: null }));
+    assert.equal(v.rangPhrase, 'Dernier message de la cliente, pas encore de réponse de votre équipe');
+    assert.equal(vue(carte({ rang: 2, contexteEquipeRetire: true, reponseEquipeLe: new Date('2026-11-13T09:00:00Z') })).rangPhrase, 'Réponse n° 2 de votre équipe');
+  });
   it('décision réelle : verbes au passé, ce qui est vraiment parti, pas de mention de simulation', () => {
     const d = carte({ cible: { genre: 'decision', id: 7 }, rang: null, agi: { envoye: true, ticket: true, brouillon: false }, route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: 'T2', actions: ['F1'] });
     const v = vue(d);
