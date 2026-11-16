@@ -13,7 +13,7 @@ const retractationReply = readFileSync('templates/client-retractation-retour.fr.
 const SECRET_TEXT = 'PHRASE-CLIENT-FICTIVE-A-NE-JAMAIS-RECOPIER';
 
 function thread(id: string, source: 'formulaire' | 'email', formCategory: string | null, replies: string[] = [], labels: string[] = [], date = '2026-09-10T08:00:00Z'): ThreadRecord {
-  return { id, date, source, formCategory, labels, customerText: `${SECRET_TEXT} ${id}`, followUps: 0, teamReplies: replies, hasAttachments: false, messageCount: 1 + replies.length };
+  return { id, date, source, formCategory, subject: '', orderInField: false, labels, customerText: `${SECRET_TEXT} ${id}`, followUps: 0, teamReplies: replies, hasAttachments: false, messageCount: 1 + replies.length };
 }
 
 function cls(id: string, model: string, intent: Intent | 'exception', extra: Partial<MeasuredClassification> = {}): MeasuredClassification {
@@ -36,8 +36,9 @@ const summary: ExtractionSummary = {
   days: 90,
   threadsSeen: 10,
   kept: 4,
-  excluded: { reponse_automatique: 2, rebond: 1, propre_adresse: 0, futurlog: 1, notification: 1, liste_diffusion: 0, sans_texte: 1, autre: 0 },
+  excluded: { reponse_automatique: 2, rebond: 1, propre_adresse: 0, futurlog: 1, notification: 1, liste_diffusion: 0, sans_texte: 1, erreur_lecture: 0, autre: 0 },
   leaks: { email: 0, telephone: 0 },
+  readErrors: {},
 };
 
 test('formulaire : attentes par catégorie, casse et accents ignorés', () => {

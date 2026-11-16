@@ -110,7 +110,7 @@ describe('juge de concordance : exclusions et verdicts', () => {
       ligne(3, { motif: 'fil_humain' }),
       ligne(4, { reponseEquipeGmailId: null }),
       ligne(5, { reponseEquipeGmailId: 'absent' }),
-      ligne(6, { memeMessage: false, route: 'modele_brow_x', codeMessage: 'T6' }),
+      ligne(6, { memeMessage: false as never, route: 'modele_brow_x', codeMessage: 'T6' }),
       ligne(7, { sansClassifieur: true, intentionA: null, intentionB: null }),
     ];
     const fils = Object.fromEntries([1, 2, 5, 6, 7].map((i) => [`fil${i}`, fil(`fil${i}`)]));
@@ -210,7 +210,7 @@ describe('juge de concordance : exclusions et verdicts', () => {
       return JSON.stringify(claude.params[0].messages);
     };
     const base = { filId: 'filS', messageGmail: 'filS-c1' };
-    const p1 = await un(ligne(1, { ...base, memeMessage: false, reponseEquipeGmailId: 'filS-e1' }));
+    const p1 = await un(ligne(1, { ...base, memeMessage: false as never, reponseEquipeGmailId: 'filS-e1' }));
     assert.ok(p1.includes(DEMANDE) && p1.includes(REP1));
     assert.ok(!p1.includes(RELANCE), 'la relance postérieure à la réponse n\'est pas la demande');
     assert.ok(!p1.includes(CITE), 'l\'historique cité n\'est pas la réponse de l\'équipe');

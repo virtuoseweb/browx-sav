@@ -36,7 +36,7 @@ function fauxFetch(reponses: Array<Response | Error>): { fetch: typeof fetch; ap
 const json = (corps: unknown, statut = 200): Response => new Response(JSON.stringify(corps), { status: statut, headers: { 'content-type': 'application/json' } });
 const config = (f: typeof fetch): ConfigEnvoi => ({ token: 'jeton-fictif', boite: BOITE, fetch: f });
 
-const message = (p: Partial<MessageGmail> & { de?: string; formulaireReplyTo?: string }): MessageGmail => ({
+const message = (p: Partial<Omit<MessageGmail, 'de'>> & { de?: string; formulaireReplyTo?: string }): MessageGmail => ({
   id: p.id ?? 'm1', labelIds: p.labelIds ?? [], date: 1, entetes: p.entetes ?? {}, de: { nom: 'X', adresse: p.de ?? CLIENTE },
   repondreA: p.formulaireReplyTo ? { nom: '', adresse: p.formulaireReplyTo } : (p.repondreA ?? null), a: [], objet: 'o', texte: 't', piecesJointes: false,
 });

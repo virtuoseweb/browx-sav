@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { creerTicket, repondreTicket } from './futurlog-support.ts';
+import type { DemandeTicket, PieceTicket } from './futurlog-support.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog } from './futurlog.ts';
 import type { ConfigFuturlog } from './futurlog.ts';
 
@@ -25,7 +26,7 @@ function fauxFetch(reponses: Array<Response | Error>): { fetch: typeof fetch; ap
 }
 const json = (corps: unknown, statut = 200): Response => new Response(JSON.stringify(corps), { status: statut });
 const config = (f: typeof fetch): ConfigFuturlog => ({ baseUrl: 'https://jws.exemple.test/', merchantCode: 'BRW', login: LOGIN, apiKey: CLE, fetch: f });
-const demande = { sujet: 'Sujet', message: 'Message', commande: '#15400', pieces: [] };
+const demande: DemandeTicket = { sujet: 'Sujet', message: 'Message', commande: '#15400', pieces: [] };
 
 describe('CreateSupportRequest', () => {
   it('POST /v2/Support/CreateSupportRequest/{merchant}, en-têtes de login, commande liée sans #, pièces en base64', async () => {
@@ -71,8 +72,8 @@ describe('CreateSupportRequest', () => {
 
   it('bornes contrôlées avant l\'appel : sujet 200, message 10 000, 3 pièces de 5 Mo, types png jpg pdf csv txt', async () => {
     const { fetch, appels } = fauxFetch([json({ Data: 1 })]);
-    const p = (nom: string, taille = 1) => ({ nom, contenu: new Uint8Array(taille) });
-    const refus: [Partial<typeof demande> & { pieces?: ReturnType<typeof p>[] }, string][] = [
+    const p = (nom: string, taille = 1): PieceTicket => ({ nom, contenu: new Uint8Array(taille) });
+    const refus: [Partial<typeof demande> & { pieces?: PieceTicket[] }, string][] = [
       [{ sujet: 'x'.repeat(201) }, 'sujet_trop_long'], [{ sujet: ' ' }, 'sujet_vide'], [{ message: 'x'.repeat(10_001) }, 'message_trop_long'],
       [{ pieces: [p('a.pdf'), p('b.pdf'), p('c.pdf'), p('d.pdf')] }, 'pieces_trop_nombreuses'],
       [{ pieces: [p('a.pdf', 5 * 1024 * 1024 + 1)] }, 'piece_trop_lourde'], [{ pieces: [p('a.docx')] }, 'piece_type_refuse'],

@@ -150,14 +150,15 @@ const decision = (id: number, filId: string, messageGmail: string, extra: Partia
   id, passageId: 7, filId, messageGmail, versionRouteur: 'v-test', route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: 'T1',
   actions: [], motif: 'colisee_en_attente', regle: '§3.1 A2, T1', urgente: false, numeroRetenu: '#15400', numerosExtraits: ['#15400'],
   demandeurHache: 'h'.repeat(64), variante: null, modele: 'client-colisee-en-attente', prenomPresent: true, langue: 'fr',
-  intentionA: 'suivi_colis', intentionB: 'suivi_colis', tokensEntree: 2000, tokensSortie: 100, decideLe: T0, ...extra,
+  intentionA: 'suivi_colis', intentionB: 'suivi_colis', tokensEntree: 2000, tokensSortie: 100, decideLe: T0,
+  dossierId: null, clientConnu: null, clientShopifyId: null, commandesRetrouvees: null, retrouvePar: null, categorieFormulaire: null, ...extra,
 });
 const brouillon = (id: number, d: Decision, statut: Brouillon['statut'], extra: Partial<Brouillon> = {}): Brouillon => ({
   id, passageId: 7, decisionId: d.id, filId: d.filId, messageGmail: d.messageGmail, codeMessage: d.codeMessage!,
   modele: `${d.modele}.fr.md`, brouillonGmailId: statut === 'cree' || statut === 'supprime' || statut === 'envoye' ? `d${id}` : null, statut,
   filGmailCree: statut === 'cree' || statut === 'supprime' || statut === 'envoye' ? d.filId : null,
   detail: null, empreinte: statut === 'variable_manquante' ? null : 'e'.repeat(64), creeLe: T0, supprimeLe: statut === 'supprime' ? T0 : null,
-  ...extra,
+  modeleEmpreinte: null, ...extra,
 });
 
 function scenario(modeles: () => Promise<ModeleLu[]> = async () => modelesFichier()) {
@@ -185,14 +186,14 @@ function scenario(modeles: () => Promise<ModeleLu[]> = async () => modelesFichie
     brouillon(6, d[6]!, 'envoye', { modele: 'client-colisee-en-attente.fr.md', filGmailCree: 'X9', detail: 'acquitte' }), // hors du fil d'origine, envoyé puis acquitté
   ];
   const simules: (typeof ticketsSimules.$inferSelect)[] = [
-    { id: 1, passageId: 7, decisionId: 1, codeAction: 'F1', commande: '#15400', modele: 'futurlog-ticket-reclamation.md', pieces: 0, creeLe: T0 },
-    { id: 2, passageId: 7, decisionId: 1, codeAction: 'F3', commande: '#15400', modele: null, pieces: 2, creeLe: T0 },
+    { id: 1, passageId: 7, decisionId: 1, codeAction: 'F1', commande: '#15400', modele: 'futurlog-ticket-reclamation.md', pieces: 0, modeleEmpreinte: null, creeLe: T0 },
+    { id: 2, passageId: 7, decisionId: 1, codeAction: 'F3', commande: '#15400', modele: null, pieces: 2, modeleEmpreinte: null, creeLe: T0 },
   ];
   const tests: (typeof ticketsTest.$inferSelect)[] = [
     { id: 1, ticketFuturlog: '555', codeAction: 'F1', commande: '#15401', creeLe: T0, reponseEnvoyeeLe: T0, statutConstate: 'fermeture_demandee' },
   ];
   const passage: typeof passages.$inferSelect = {
-    id: 7, debut: T0, fin: new Date('2026-11-10T10:06:00Z'), statut: 'reussi', mode: 'brouillon', comptes: { fils_lus: 6, decisions: 7 }, erreur: null,
+    id: 7, debut: T0, fin: new Date('2026-11-10T10:06:00Z'), statut: 'reussi', mode: 'brouillon', planifie: false, comptes: { fils_lus: 6, decisions: 7 }, erreur: null,
   };
   const demandes: string[] = [];
   const depot: DepotRapport = {

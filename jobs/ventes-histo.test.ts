@@ -21,6 +21,7 @@ const FENETRE = jourPlus(AUJOURDHUI, -60); // 2026-09-16 : premier jour suivi pa
 const CLE_ESSAI = 'cle-de-test-synthetique-histo-0123456789abcdef-pas-un-secret';
 const CLI = fileURLToPath(new URL('./ventes-histo.ts', import.meta.url));
 
+type RequeteVentes = Parameters<typeof verrouillerVentes>[0];
 describe('arguments (sans base)', () => {
   const lire = (argv: string[]) => lireArgumentsHisto(argv, MAINTENANT);
   it('remplissage par défaut : depuis le 2024-10-22, jusqu\'à aujourd\'hui − 61, budget 45 minutes', () => {
@@ -151,8 +152,8 @@ describe('historique sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
     assert.equal(b.appels.length, 0);
     await base.sql`delete from parametres where cle = 'interrupteur_arret'`;
     assert.equal(await histo(['--depuis', jourPlus(AUJOURDHUI, -62)], b), 0);
-    assert.equal(await verrouillerVentes(base.sql), true, 'verrou rendu après le lancement');
-    await deverrouillerVentes(base.sql);
+    assert.equal(await verrouillerVentes(base.sql as RequeteVentes), true, 'verrou rendu après le lancement');
+    await deverrouillerVentes(base.sql as RequeteVentes);
   });
 
   it('--essai : lit un jour sans rien écrire, imprime coût demandé et réel, ordersCount et l\'écart, rapprochement des lignes, lignes au coût connu', async () => {
@@ -407,12 +408,12 @@ describe('historique sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
       const sansCle = lancerCli([], { ...ENV_CLI(), SAV_CLE_HACHAGE: '' });
       assert.equal(sansCle.status, 1);
       assert.match(sansCle.stderr, /SAV_CLE_HACHAGE/);
-      assert.equal(await verrouillerVentes(base.sql), true);
+      assert.equal(await verrouillerVentes(base.sql as RequeteVentes), true);
       try {
         const r = lancerCli([], ENV_CLI());
         assert.equal(r.status, 0, r.stderr);
         assert.match(r.stdout, /autre lancement/);
-      } finally { await deverrouillerVentes(base.sql); }
+      } finally { await deverrouillerVentes(base.sql as RequeteVentes); }
       const panne = lancerCli(['--depuis', jourPlus(jourDeParis(new Date()), -65)], ENV_CLI());
       assert.equal(panne.status, 1);
       assert.doesNotMatch(panne.stderr + panne.stdout, new RegExp(CLE_ESSAI));

@@ -26,6 +26,7 @@ const CLE_ESSAI = 'cle-de-test-synthetique-job-ventes-0123456789-pas-un-secret';
 // Une commande de 10 € le matin de chaque jour suivi, deux unités de Gel.
 const habituelles = (): CommandeFactice[] => SOIXANTE_ET_UN.map((jour, i) => ({ id: 1000 + i, creeeLe: `${jour}T10:00:00Z`, total: '10.00', lignes: [{ titre: 'Gel', quantite: 2, restante: 2, produit: 7 }] }));
 
+type RequeteVentes = Parameters<typeof verrouillerVentes>[0];
 describe('arguments et bornes (sans base)', () => {
   it('--rattrapage : 1 à 90 jours seulement ; la sonde est une option à part', () => {
     assert.deepEqual(lireArguments([]), { sonde: false });
@@ -602,13 +603,13 @@ describe('job des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DAT
     });
 
     it('un autre lancement tient le verrou des ventes : sortie 0, aucune lecture ; le verrou du passage n\'y change rien', async () => {
-      assert.equal(await verrouillerVentes(base.sql), true);
+      assert.equal(await verrouillerVentes(base.sql as RequeteVentes), true);
       try {
         const r = lancerCli([], ENV());
         assert.equal(r.status, 0, r.stderr);
         assert.match(r.stdout, /autre lancement/);
       } finally {
-        await deverrouillerVentes(base.sql);
+        await deverrouillerVentes(base.sql as RequeteVentes);
       }
     });
 
@@ -616,8 +617,8 @@ describe('job des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DAT
       const r = lancerCli([], ENV());
       assert.equal(r.status, 1);
       assert.doesNotMatch(r.stderr + r.stdout, /invalide\.invalide.*secret|\bs\b.*secret/);
-      assert.equal(await verrouillerVentes(base.sql), true);
-      await deverrouillerVentes(base.sql);
+      assert.equal(await verrouillerVentes(base.sql as RequeteVentes), true);
+      await deverrouillerVentes(base.sql as RequeteVentes);
     });
   });
 });

@@ -16,5 +16,5 @@
     "verbatimModuleSyntax": false
   },
   "include": ["core", "connectors", "jobs", "store", "scripts", "eval"],
-  "exclude": ["application", "node_modules", "**/*.test.ts"]
+  "exclude": ["application", "node_modules"]
 }

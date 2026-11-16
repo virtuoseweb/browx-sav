@@ -17,7 +17,7 @@ const BOITE = 'sav@browx.example';
 const CLIENTE = 'cliente@exemple.test';
 
 let n = 0;
-function msg(p: Partial<MessageGmail> & { de?: string; date?: string }): MessageGmail {
+function msg(p: Partial<Omit<MessageGmail, 'de' | 'date'>> & { de?: string; date?: string }): MessageGmail {
   const adresse = p.de ?? CLIENTE;
   return {
     id: p.id ?? `m${++n}`,
@@ -120,7 +120,7 @@ describe('analyserFil : unité classée (R1) et fil HUMAIN', () => {
     assert.deepEqual([avec('T9').etat, avec(null).etat], ['NOUVEAU', 'NOUVEAU']);
     assert.deepEqual([avec('T6').t6Envoye, avec('T1').t6Envoye, avec(null).t6Envoye], [true, false, false]);
     assert.equal(etatApresEnvoi('T6'), 'AUTO');
-    const humain = retenu(fil(msg({}), msg({ de: 'equipe@browx.example', date: 2 })));
+    const humain = retenu(fil(msg({}), msg({ de: 'equipe@browx.example', date: '2' })));
     assert.equal(construireEntree({ ...base(humain), stocke: { ...SANS_ETAT_STOCKE, modeleDejaEnvoye: 'T6' } }).fil.etat, 'HUMAIN');
   });
 
@@ -708,7 +708,7 @@ describe('couperAvantReponse : rejeu, le fil tel qu\'au message de la cliente', 
       msg({ id: 'n1', de: 'lettre@exemple.test', entetes: { 'list-unsubscribe': '<mailto:x@exemple.test>' }, date: h(7) }),
     ]) {
       const f = fil(n, msg({ id: 'e1', de: BOITE, labelIds: ['SENT'], date: h(8) }), msg({ id: 'c1', date: h(9) }));
-      assert.deepEqual(ids(f), ['n1', 'e1', 'c1'], n.de);
+      assert.deepEqual(ids(f), ['n1', 'e1', 'c1'], n.de.adresse);
       assert.equal(retenu(couperAvantReponse(f, BOITE)).dernierMessage, 'c1');
     }
     // Fil fait seulement d'une notification puis d'une réponse : la notification reste la demande (repli d'analyserFil).

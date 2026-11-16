@@ -5,8 +5,12 @@ import { describe, it } from 'node:test';
 import { agregerJour, bornesDuJour, cleProduit, detailAutorise, fusionnerProduitsSupprimes, jourDeParis, jourPlus, joursDe } from './ventes-calcul.ts';
 import type { CommandeAgregable } from './ventes-calcul.ts';
 
-const cmd = (o: Partial<CommandeAgregable> & { lignes?: CommandeAgregable['lignes'] } = {}): CommandeAgregable => ({
-  creeeLe: '2026-11-10T10:00:00Z', annuleeLe: null, total: { montant: '100.00', devise: 'EUR' }, rembourse: '0.00', lignes: [], ...o,
+// Ligne de test : les champs que les assertions ne regardent pas prennent une valeur neutre (aucun coût, aucun CA de ligne).
+type LigneTest = Pick<LigneAgregable, 'produitId' | 'titre' | 'quantite'> & Partial<LigneAgregable>;
+const ligne = (l: LigneTest): LigneAgregable => ({ varianteId: null, quantiteInitiale: l.quantite, total: null, ...l });
+const cmd = (o: Partial<Omit<CommandeAgregable, 'lignes'>> & { lignes?: LigneTest[] } = {}): CommandeAgregable => ({
+  creeeLe: '2026-11-10T10:00:00Z', annuleeLe: null, total: { montant: '100.00', devise: 'EUR' }, rembourse: '0.00',
+  remises: null, port: null, taxe: null, taxesIncluses: null, nom: null, clientId: null, ...o, lignes: (o.lignes ?? []).map(ligne),
 });
 
 describe('jour de Paris et bornes', () => {

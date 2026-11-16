@@ -1134,7 +1134,7 @@ describe('dépôt réel : exception et report écrits par les vraies requêtes',
         return { where: () => ({ returning: async () => [{ reports: 2 }] }) };
       } }),
     });
-    const tx = client((e) => ('table' in e ? ecrits.push(e) : maj.push(e)));
+    const tx = client((e) => ('table' in e ? ecrits.push(e as (typeof ecrits)[number]) : maj.push(e)));
     const direct = client((e) => void directs.push(e));
     // Une transaction qui échoue défait ses écritures (comme Postgres).
     const transaction = async (f: (t: typeof tx) => Promise<unknown>) => {

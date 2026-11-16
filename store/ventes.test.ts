@@ -16,7 +16,7 @@ import {
   CLE_MAJ, avancerMaj, deverrouillerVentes, ecrireJour, joursARefaire, lireAgregat, lireMaj, marquerJours, marquerJoursManquants, verrouillerVentes,
 } from './ventes.ts';
 import { agregerJour, agregerPeriode, cleClient, cleCommande, jourPlus, joursDe, periodesDe } from './ventes-calcul.ts';
-import type { CommandeAgregable } from './ventes-calcul.ts';
+import type { CommandeAgregable, LigneAgregable } from './ventes-calcul.ts';
 import { hmac } from '../core/hachage.ts';
 
 const MIGRATION = readFileSync(new URL('./migrations/0033_ventes_jours.sql', import.meta.url), 'utf8');
@@ -55,6 +55,7 @@ function decrireSchema(t: PgTable) {
   };
 }
 
+type RequeteVentes = Parameters<typeof verrouillerVentes>[0];
 describe('migration 0033 et schéma', () => {
   it('purement additive : deux tables neuves, une clé étrangère, un index partiel ; rien sur une table existante', () => {
     assert.doesNotMatch(MIGRATION, /\b(DROP|RENAME)\b|\b(UPDATE "|DELETE FROM|INSERT INTO)/i);
@@ -130,8 +131,11 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
   const MAJ = new Date('2026-11-15T15:07:00Z'); // 16 h 07 à Paris le 15 novembre : D = 14 novembre
   const { jusquau, courante, precedente } = periodesDe(MAJ);
   const soixante = joursDe(precedente[0], jusquau);
-  const cmd = (jour: string, montant: string, titre = 'Gel', quantite = 1) => ({
-    creeeLe: `${jour}T10:00:00Z`, annuleeLe: null, total: { montant, devise: 'EUR' }, rembourse: '0.00', lignes: [{ produitId: 7, titre, quantite }],
+  // Champs que les assertions ne regardent pas : valeurs neutres (aucun coût, aucun CA de ligne).
+  const ligne = (l: Pick<LigneAgregable, 'produitId' | 'titre' | 'quantite'>): LigneAgregable => ({ varianteId: null, quantiteInitiale: l.quantite, total: null, ...l });
+  const cmd = (jour: string, montant: string, titre = 'Gel', quantite = 1): CommandeAgregable => ({
+    creeeLe: `${jour}T10:00:00Z`, annuleeLe: null, total: { montant, devise: 'EUR' }, rembourse: '0.00',
+    remises: null, port: null, taxe: null, taxesIncluses: null, nom: null, clientId: null, lignes: [ligne({ produitId: 7, titre, quantite })],
   });
   const remplir = async (sauf: string[] = []) => {
     for (const jour of soixante.filter((j) => !sauf.includes(j))) await ecrireJour(base.db, jour, agregerJour([cmd(jour, '10.00', 'Gel', 2)]), MAJ);
@@ -214,12 +218,12 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
   it('écrire un jour remplace le jour entier (produits retirés disparus), lève a_refaire, et rejoué donne le même état', async () => {
     const jour = '2026-11-10';
     await marquerJours(base.db, [jour]);
-    await ecrireJour(base.db, jour, agregerJour([cmd(jour, '10.00', 'Gel', 2), { ...cmd(jour, '5.00', 'Rouge', 1), lignes: [{ produitId: 8, titre: 'Rouge', quantite: 1 }] }]), MAJ);
+    await ecrireJour(base.db, jour, agregerJour([cmd(jour, '10.00', 'Gel', 2), { ...cmd(jour, '5.00', 'Rouge', 1), lignes: [ligne({ produitId: 8, titre: 'Rouge', quantite: 1 })] }]), MAJ);
     const etat = async () => ({ j: await base.db.select().from(ventesJours), p: await base.db.select().from(ventesJoursProduits) });
     const avant = await etat();
     assert.equal(avant.j[0]!.aRefaire, false);
     assert.equal(avant.p.length, 2);
-    await ecrireJour(base.db, jour, agregerJour([cmd(jour, '10.00', 'Gel', 2), { ...cmd(jour, '5.00', 'Rouge', 1), lignes: [{ produitId: 8, titre: 'Rouge', quantite: 1 }] }]), MAJ);
+    await ecrireJour(base.db, jour, agregerJour([cmd(jour, '10.00', 'Gel', 2), { ...cmd(jour, '5.00', 'Rouge', 1), lignes: [ligne({ produitId: 8, titre: 'Rouge', quantite: 1 })] }]), MAJ);
     assert.deepEqual(await etat(), avant);
     // une commande supprimée disparaît au recalcul
     await ecrireJour(base.db, jour, agregerJour([cmd(jour, '10.00', 'Gel', 2)]), MAJ);
@@ -231,7 +235,7 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
   it('une écriture qui échoue en cours ne laisse ni demi-jour ni a_refaire levé (transaction unique)', async () => {
     const jour = '2026-11-10';
     await marquerJours(base.db, [jour]);
-    const faux = { ...agregerJour([cmd(jour, '10.00')]), produits: [{ cle: 'p:1', produitId: 1, titre: '', quantite: 1 }] }; // titre vide : refusé par la base
+    const faux = { ...agregerJour([cmd(jour, '10.00')]), produits: [{ cle: 'p:1', produitId: 1, titre: '', quantite: 1, caCentimes: null, coutCentimes: null }] }; // titre vide : refusé par la base
     await assert.rejects(ecrireJour(base.db, jour, faux, MAJ));
     const [l] = await base.db.select().from(ventesJours);
     assert.equal(l!.aRefaire, true);
@@ -524,13 +528,13 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
   it('verrou propre au job : un second ne le prend pas tant que le premier le tient, et il est distinct de celui du passage', async () => {
     const autre = ouvrir(URL_BASE!);
     try {
-      assert.equal(await verrouillerVentes(base.sql), true);
-      assert.equal(await verrouillerVentes(autre.sql), false);
+      assert.equal(await verrouillerVentes(base.sql as RequeteVentes), true);
+      assert.equal(await verrouillerVentes(autre.sql as RequeteVentes), false);
       const [passage] = await autre.sql`select pg_try_advisory_lock(hashtext('browx-sav:passage')) as ok`;
       assert.equal(passage!.ok, true); // le verrou du passage n'est pas pris par celui des ventes
       await autre.sql`select pg_advisory_unlock(hashtext('browx-sav:passage'))`;
-      assert.equal(await deverrouillerVentes(base.sql), true);
-      assert.equal(await verrouillerVentes(autre.sql), true);
+      assert.equal(await deverrouillerVentes(base.sql as RequeteVentes), true);
+      assert.equal(await verrouillerVentes(autre.sql as RequeteVentes), true);
     } finally {
       await autre.fermer();
     }

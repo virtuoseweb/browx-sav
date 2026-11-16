@@ -462,7 +462,7 @@ test('lireTousLesFils : seconde passe strictement séquentielle, absente sans é
 
 test('chemin réel : objet et libellés ne laissent passer aucun nom, la barrière le mesure (constat bloquant)', () => {
   const fil = filBrut({ de: 'client@exemple.invalid', objet: 'Colis pour Gwendoline Kerbrat, Quimper', corps: [partieTexte('Où est mon colis ?')] });
-  (fil.messages[0] as { labelIds: string[] }).labelIds = ['L1'];
+  (fil.messages![0] as { labelIds: string[] }).labelIds = ['L1'];
   const ctxL: Contexte = { ...ctx, libelles: new Map([['L1', 'Clients/Kerbrat Gwendoline']]) };
   const r = construireFil(decoderFil(fil), ctxL);
   assert.equal(r.type, 'garde');

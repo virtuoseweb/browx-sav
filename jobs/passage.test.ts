@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
+import type { BlocagesRelance } from '../store/relance-fil.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import type { Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
@@ -724,7 +725,7 @@ describe('executerPassage', () => {
   // Deux fils du même demandeur, même intention, sans n° : groupés ; non authentifiés, ni l'un ni l'autre n'agit (R11 e).
   for (const [nom, sortieA, texte] of [
     ['PB1 livré non reçu', nonRecu, 'Bonjour, mon colis est indiqué livré mais je n\'ai rien reçu.'],
-    ['PB4 suivi', { ...suivi, numero: null, passages: ['où en est ma commande'] }, 'Bonjour, où en est ma commande ? Je ne la vois pas arriver.'],
+    ['PB4 suivi', { ...suivi, numero: null, passages: ['où en est ma commande'] as string[] }, 'Bonjour, où en est ma commande ? Je ne la vois pas arriver.'],
   ] as const) {
     it(`constat 13 (${nom}) : deux fils du même demandeur sans n°, exception doublon_non_authentifie pour chacun, aucun modèle`, async () => {
       const deux: Record<string, FilGmail> = {
@@ -1641,7 +1642,7 @@ describe('sourcesReelles : le câblage réel de listerFils transmet le historyId
     const orig = globalThis.fetch;
     const urls: string[] = [];
     try {
-      globalThis.fetch = (async (entree: RequestInfo | URL) => {
+      globalThis.fetch = (async (entree: string | URL | Request) => {
         const url = String(entree instanceof Request ? entree.url : entree);
         urls.push(url);
         if (url.includes('/admin/oauth/access_token')) return new Response(JSON.stringify({ access_token: 'jeton-shopify-fictif', expires_in: 3600 }), { status: 200 });
@@ -1759,7 +1760,7 @@ describe('lot L7a : passage `fil` (relance du flux pour un fil)', () => {
   const AUTRE = '18c2a3b4d5e6f709';
   const filCible = (suite: MessageGmail[] = []): FilGmail => ({ id: ID, messages: [msg({ id: 'c1', entetes: { 'message-id': '<c1@client.test>' } }), ...suite] });
   const autre: FilGmail = { id: AUTRE, messages: [msg({ id: 'o1' })] };
-  const SANS = { autos: [], manuels: [], ticketsF1: [] };
+  const SANS: BlocagesRelance = { autos: [], manuels: [], ticketsF1: [] };
 
   it('lireFilCible : exigé et validé en mode fil (16 caractères hexadécimaux), refusé dans tout autre mode', () => {
     assert.equal(passageModule.lireFilCible(['--fil', ID], {}, 'fil'), ID);
@@ -1875,7 +1876,7 @@ describe('lot L7a : passage `fil` (relance du flux pour un fil)', () => {
     assert.equal('curseurs' in clotureDuPassage(bilan, null), true);
   });
 
-  const refus: [string, Partial<typeof SANS>, string][] = [
+  const refus: [string, Partial<BlocagesRelance>, string][] = [
     ['envoi automatique planifié', { autos: ['planifie'] }, 'envoi_automatique_en_attente'],
     ['envoi automatique prévu', { autos: ['prevu'] }, 'envoi_automatique_en_attente'],
     ['envoi automatique ambigu', { autos: ['ambigu'] }, 'envoi_automatique_en_attente'],
@@ -1988,7 +1989,7 @@ describe('lot L9 : passage `campagne` (campagne SAV `relance` : les cibles, chac
   const C = '18c2a3b4d5e6f703';
   const HORS = '18c2a3b4d5e6f704';
   const fil = (id: string, suite: MessageGmail[] = []): FilGmail => ({ id, messages: [msg({ id: `c-${id}`, entetes: { 'message-id': `<c-${id}@client.test>` } }), ...suite] });
-  const SANS = { autos: [], manuels: [], ticketsF1: [] };
+  const SANS: BlocagesRelance = { autos: [], manuels: [], ticketsF1: [] };
 
   it('lireCampagneCible : exigée et entière en mode campagne (argument, --campagne= ou PASSAGE_CAMPAGNE), refusée dans tout autre mode', () => {
     assert.equal(passageModule.lireCampagneCible(['--campagne', '12'], {}, 'campagne'), 12);
@@ -2038,7 +2039,7 @@ describe('lot L9 : passage `campagne` (campagne SAV `relance` : les cibles, chac
 
   it('jamais deux réponses : chaque blocage refuse la cible, aucune décision ni classifieur', async () => {
     for (const [b, motif] of [[{ autos: ['planifie'] }, 'envoi_automatique_en_attente'], [{ manuels: ['planifie'] }, 'message_manuel_en_attente'],
-      [{ ticketsF1: ['prevu'] }, 'ticket_f1_en_cours']] as const) {
+      [{ ticketsF1: ['prevu'] }, 'ticket_f1_en_cours']] satisfies [Partial<BlocagesRelance>, string][]) {
       const f = faux({ [A]: fil(A) });
       f.stockage.blocagesRelance = async () => ({ ...SANS, ...b });
       const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { fils: [A] }));

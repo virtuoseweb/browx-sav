@@ -42,12 +42,8 @@ jobs:
       - run: npm ci
         working-directory: application
       - run: npm test
-      # Types du service (tsconfig.json à la racine : core, connectors, jobs, store, scripts, eval ; les *.test.ts en sont exclus, voir ce fichier).
+      # Types du service (tsconfig.json à la racine : core, connectors, jobs, store, scripts, eval, fichiers de test compris depuis le 2026-11-16).
       # typescript vient de application/node_modules (le dépôt racine ne le porte pas).
-      # Exclusion **/*.test.ts : mesurée le 2026-11-16, tsc -p avec les tests inclus donne 161 erreurs (TS2322 114, TS2345 18, TS2739 14, TS2740 9, TS2741 4, autres 2)
-      # dans 15 fichiers de test, dont jobs/entree.test.ts (84). Causes principales : chaînes nues là où le code attend un type à marque (AdresseMail),
-      # fixtures à qui il manque des champs ajoutés depuis (LigneAgregable, modeleEmpreinte, ContexteDecision), doublures typées « never »,
-      # et Sql passé à un paramètre Requete. Les tests tournent sous node (types effacés) : le code de production est typé, pas ses fixtures.
       - run: application/node_modules/.bin/tsc -p tsconfig.json --noEmit
       # Tests sur base réelle, une base neuve par fichier ; échoue si contrats-chiffres.spec.ts manque, si un fichier de la liste n’a pas de plancher ou passe moins que lui, ou si le total passé tombe sous 1014 (voir le script).
       - run: scripts/tests-base-ci.sh

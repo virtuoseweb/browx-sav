@@ -143,7 +143,7 @@ describe('rattrapage des catégories (Postgres réel jetable)', { skip: URL_BASE
     await rattraper(base.db, sources(), params); // interrupteur coupé : « Autre demande » est écrit, aucun appel
     assert.deepEqual(appelsIa, []);
     const b = await rattraper(base.db, sources(), { ...params, forcerIa: true });
-    assert.ok(appelsIa.includes('autre'), 'la conversation « Autre demande » est de nouveau choisie');
+    assert.ok((appelsIa as string[]).includes('autre'), 'la conversation « Autre demande » est de nouveau choisie');
     assert.ok(b.ia.sous_categories_ecrites! >= 1, JSON.stringify(b));
     const e = Object.fromEntries((await etat()).map((x) => [x.fil_id, x]));
     assert.equal(e.autre!.source !== null, true, 'ligne sous_categories écrite');

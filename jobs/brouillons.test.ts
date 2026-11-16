@@ -24,7 +24,7 @@ const sortie = (extra: Partial<Sortie> = {}): Sortie => ({
   ...extra,
 });
 const contexte = (extra: Partial<ContexteDecision> = {}): ContexteDecision => ({
-  passageId: 1, mode: 'brouillon', filId: 'f1', messageGmail: 'm2', decisionId: 10, entree: null, sortie: sortie(), commande: null,
+  passageId: 1, mode: 'brouillon', filId: 'f1', messageGmail: 'm2', decisionId: 10, rejeu: false, demandeurHache: null, entree: null, sortie: sortie(), commande: null,
   expeditions: [], ...extra,
 });
 const commande = (carrierCode: string, colis = 1): CommandeLue => ({ carrierCode, etatsColis: Array(colis).fill(90) }) as unknown as CommandeLue;
