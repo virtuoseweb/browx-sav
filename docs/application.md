@@ -206,8 +206,9 @@ historique.
   - Fiche (`/clients/shopify/<id>`, bloc Activité) : nombre de commandes, montant dépensé, panier moyen réel, cadence entre commandes
     ((dernière − première) ÷ (n − 1)), jours depuis la dernière commande, taux de SAV (dossiers ÷ commandes, en %). Elle lit 250 commandes
     au plus ; au-delà, la mention « partiel » s'affiche.
-  - Page `/business` : cartes des segments, ventes des 30 derniers jours lues dans l'agrégat quotidien (CA : total TTC des commandes non annulées ; ligne « Chiffres à jour au … » ; repli annoncé si l'agrégat est incomplet), produits sur toutes les lignes de commande, deux tops 10 (par
-    montant dépensé, par nombre de commandes).
+  - Page `/business` : remplacée par Mes chiffres (vague 2, 2026-11) : socle et Ventes, Produits et fiche produit, Clientèle, SAV et Relances,
+    lus dans la base de l'application : les ventes ne sont pas lues dans Shopify à l'affichage. Les comptes des relances (groupes, paniers abandonnés) sont lus dans Shopify, gardés cinq minutes ; « Actualiser » relit les commandes dans Shopify ; « Détails de la boutique » (administration, index) y lit segments, nombre de commandes et meilleurs clients.
+    Description et règles : `docs/ux-equipe.md` §3.6 ; mode d'emploi : `docs/mode-emploi.md` §9.
   - Limites : le tri par date de création n'a pas été sondé (lot L17) ; une condition refusée affiche « ? » pour ce seul segment.
     « Fidèles » compte 3 commandes au total, dont une dans les 12 derniers mois, et non 3 commandes sur 12 mois. Le panier de la liste
     est un proxy (montant dépensé ÷ commandes), celui de la fiche est réel. Le seuil de 1 000 € est à confirmer par Simon.

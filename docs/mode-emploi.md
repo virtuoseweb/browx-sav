@@ -234,25 +234,49 @@ Cliquez un numéro pour ouvrir la commande et les demandes qui la citent.
 
 ## 9. Mes chiffres
 
-Pour savoir comment va la boutique, sur les 30 derniers jours.
+Pour savoir comment va la boutique, sur la période de votre choix. Les chiffres viennent de la base de l’application, mise à jour par le service ; la page ne lit pas les ventes dans Shopify.
 
-- Une ligne dit jusqu'à quand vont les chiffres (par exemple « 30 jours, jusqu’au 12 novembre. Chiffres à jour au 13 novembre à 16 h 07. »). Ils vont jusqu'à la
-  veille du dernier calcul : le week-end et le lundi avant 11 h, ils s'arrêtent au jeudi ; chaque matin de semaine avant 11 h, à l'avant-veille. La même date figure en haut de la page
-  et dans « Ventes des 30 jours jusqu’au … » sur Aujourd’hui. Si les chiffres enregistrés ne sont pas complets, la page les lit en direct dans Shopify et le dit : ils peuvent alors être incomplets.
-- Une phrase en haut : vos ventes sont en avance, en retard ou au même niveau que les 30 jours d’avant.
-  Si la comparaison est impossible, elle donne seulement le total.
-- Quatre cartes : Ventes, Commandes, Panier moyen, Demandes SAV, comparées à la période d’avant quand c’est possible.
-  Les commandes annulées ne sont pas comptées, et les montants sont avant remboursements.
-- **Qui relancer** : « À relancer », « Nouvelles sans 2e achat » (une seule commande) et « Pros sans commande depuis 90 jours ».
-  Pour chaque groupe qui a des clientes : leur nombre, combien acceptent les e-mails, « Voir » et « Préparer un e-mail ». Un groupe vide n’a pas de boutons.
-- **Ce qui monte, ce qui baisse** : les produits qui se vendent mieux ou moins bien que les 30 jours d’avant.
-  Ils comptent toutes les lignes des commandes. Tant que les chiffres enregistrés sont incomplets, ce bloc peut ne pas apparaître : revenez un peu plus tard.
+- **En haut, la période** : « 7 jours », « 30 jours » (le choix par défaut), « Semaine », « Mois », « Trimestre », « Semestre », « Année », « 12 mois glissants » ou « Personnalisée » (deux dates, puis « Afficher »).
+  « Période d’avant » et « Période suivante » font défiler. « Comparer à » : la période d’avant (par défaut), la même période l’an dernier, ou une autre période.
+  Une phrase dit toujours ce qui est comparé, par exemple « Du 1er au 14 novembre 2026, comparé à la période du 1er au 14 octobre 2026 (même nombre de jours). ».
+  Le choix reste dans l’adresse de la page : vous pouvez la copier et l’envoyer, la même période s’ouvrira. Si l’adresse contient un choix que l’application ne reconnaît pas, une phrase dit ce qui s’affiche à la place.
+- **La fraîcheur** : « Chiffres à jour jusqu’au 14 novembre. Dernière mise à jour le 15 novembre à 14 h 32. ». Si des jours manquent, ou si le détail des commandes n’est pas lu, une phrase le dit.
+  Tant que Brow.X n’a pas validé l’analyse des clientes, la phrase est « Analyse des clientes en attente de validation par Brow.X : seules les ventes par jour et par produit sont calculées. ».
+- **Actualiser** relit tout de suite les commandes des derniers jours. Pendant la lecture, le bouton dit « Actualisation… ». Ensuite, une phrase dit le résultat, par exemple « Mis à jour à 14 h 32. 3 jours relus. ».
+  Si quelqu’un vient de le faire : « Déjà mis à jour il y a 20 secondes. Réessayez dans 100 secondes. ». Si tout n’a pas pu être relu : « Mis à jour jusqu’au 14 novembre, il reste 2 jours à relire (relancez). ».
+- **Les cartes** : Ventes TTC, Commandes et panier moyen, Prévision (du mois en cours), Produits, Clientèle, SAV, Relances. Chaque valeur est comparée à la période choisie en comparaison, avec une flèche et le mot « hausse » ou « baisse ».
+  Une valeur qui manque est dite (« aucun chiffre », « incomplet ») : jamais un faux zéro. Un mois encore « provisoire » peut changer avec les remboursements.
+  - La prévision donne le chiffre attendu pour la fin du mois ; la fourchette n’apparaît que quand l’erreur de la méthode a pu être mesurée. Sinon, la raison est dite (par exemple « Black Friday dans la période : pas de prévision. »).
+  - Clientèle : sans l’analyse des clientes, ou si le détail des commandes n’est lu que depuis une date, la carte le dit et ne donne aucun compte de clientes.
+  - SAV : les demandes de la période, puis la part que le service a traitée seule et les heures économisées. Si l’envoi automatique est coupé, la carte dit ce qu’il « aurait traité seul » (« L’aurait traitée seule »). Si le mode d’envoi n’est pas lisible, les deux chiffres sont montrés.
+  - Relances : parmi les sept groupes à contacter, les trois qui ont le plus de clientes qui acceptent les e-mails, et le nombre de paniers abandonnés sur 30 jours.
+- **À regarder** : au plus trois points inhabituels, chacun avec son chiffre. Sinon : « Rien d’inhabituel sur cette période. ».
+- **La page Ventes** (cartes Ventes, Commandes et Prévision) : le résumé de la période (ventes TTC et hors taxes, commandes, panier moyen, remises, remboursements, marge), « Pourquoi ça bouge » (ce qui vient du nombre de commandes et ce qui vient du panier), les mois de l’année contre l’an dernier, les jours, la prévision des trois mois suivants, et « Télécharger en CSV ».
+  La marge n’est affichée que si le détail des commandes est lu et si le coût d’achat est connu pour au moins 95 % des ventes ; sinon, la raison est dite.
+- **La page Produits** (carte Produits) : en haut, « À mettre en avant », cinq produits au plus avec la raison (« parmi les trois meilleures ventes en unités », « en hausse de 12 % contre la période comparée »).
+  Puis le tableau de tous les produits, 50 par page. Cliquez sur un titre de colonne pour trier (un second clic inverse l’ordre). Le champ « Produit » cherche un nom, « Afficher » garde les produits en vente, sans vente sur la période ou retirés du catalogue ; « Filtrer » applique, « Tout afficher » revient à la liste entière.
+  « SAV / 100 » donne les demandes SAV pour 100 unités vendues, avec une décimale, à partir de 30 unités. « Jours de stock » ne s’affiche que si les 30 derniers jours sont tous lus. Le verdict saisonnier n’apparaît que pour un mois, un trimestre ou un semestre comparé à la période d’avant ; il compare l’écart du produit à celui de toute la boutique.
+  Si un jour manque, une phrase dit que les unités et les ventes sont des minimums ; les écarts et le verdict ne sont alors pas donnés.
+  Si le détail des commandes n’est lu qu’à partir d’une date, une période d’avant cette date n’a pas de colonne SAV (la phrase donne la date), et une période à cheval sur cette date donne des nombres « au moins ».
+  « Télécharger en CSV » donne toutes les lignes du tableau, avec la même recherche et le même tri.
+- **La fiche d’un produit** (clic sur son nom) : stock et rupture probable, la période contre la comparaison, les ventes mois par mois contre l’année d’avant, les produits achetés dans la même commande, les acheteuses (des nombres, jamais un nom), les demandes SAV liées et des recommandations marquées « estimation ».
+  Quand le délai habituel de réachat est connu (20 réachats observés au moins), « Préparer un e-mail » ouvre la page Relances avec le groupe des acheteuses de ce produit et son compte ; son bouton « Préparer un e-mail » ouvre ensuite E-mails clientes avec ce groupe déjà choisi.
+- **La page Clientèle** (carte Clientèle) : le bilan du mois (nouvelles clientes, revenues, sorties, solde, actives sur 12 mois, perdues), chacun avec sa définition, l’évolution, la part des nouvelles clientes, le retour des clientes par mois de première commande, la valeur d’une cliente et le tableau mois par mois, avec « Télécharger en CSV ».
+  Tant que l’analyse des clientes n’est pas validée, ou si le détail des commandes n’est lu que depuis une date, chaque partie le dit en une phrase et le téléchargement répond par cette phrase, sans fichier.
+- **La page SAV** (carte SAV) : en haut, une phrase selon le mode d’envoi (« L’envoi automatique est coupé : le service n’a répondu à aucune demande seul. Voici ce qu’il aurait traité seul. », « Le service répond seul aux demandes simples. » ou « Mode d’envoi non lisible : les deux chiffres sont montrés. »). Le mode est celui d’aujourd’hui : si l’envoi est coupé mais que le service a répondu sur la période choisie, la phrase le dit (« L’envoi automatique est coupé aujourd’hui ; sur cette période, le service a répondu à 10 demandes. »), et la carte SAV du tableau de bord montre alors les deux chiffres.
+  Puis le volume (demandes de la période, période comparée, demandes ouvertes depuis moins de 2 jours ; une période comparée qui commence avant la première demande enregistrée n’est pas comparée, une période choisie qui commence avant elle affiche « au moins ») et les demandes des 12 derniers mois ; un mois sans barre est avant la première demande enregistrée, le mois en cours est marqué partiel.
+  « Qui a traité » : une ligne par traitement, rangée sous Le service (Traitée seule, Réponse du service reprise par l’équipe, L’aurait traitée seule, Réclamation ouverte par le service), L’équipe (Traitée par l’équipe) ou En attente (Pas encore de réponse), avec la part et la période comparée. « Traitée seule » et « L’aurait traitée seule » ne s’additionnent pas.
+  « Temps récupéré » : deux cartes, les heures des demandes traitées seules et celles qui l’auraient été. La base est de 4 minutes par demande par défaut, réglable : « Modifier » mène au champ « Minutes par demande traitée » (un nombre entier de 1 à 60), puis « Enregistrer ». Une phrase dit le résultat, par exemple « Réglage enregistré : 6 minutes par demande. ». Le changement vaut pour tout Mes chiffres.
+  Ensuite : les délais de réponse (médiane, la valeur principale, et moyenne), les demandes par motif, le taux de demandes pour 100 commandes, les produits les plus concernés (quand le détail des commandes est lu). En haut à droite, « Télécharger en CSV ». Une période qui finit avant la première demande enregistrée le dit dans chaque partie, sans zéro, et le téléchargement répond par cette phrase ; après elle, une période sans demande affiche 0 et se télécharge. La projection par mois et par an n’est donnée que pour une période finie de 14 jours au moins ; sinon une phrase dit pourquoi.
+- **La page Relances** (carte Relances) : une carte par groupe à contacter, chacune avec son but (Retenir, Relancer, Remercier), sa définition, « 820 clientes, 492 acceptent les e-mails », une idée de message et les groupes qu’elle peut recouper.
+  « Préparer un e-mail » ouvre E-mails clientes avec ce groupe choisi ; « Voir les clientes » ouvre la liste quand la page Clientes sait la montrer. Un groupe vide n’a pas de bouton. Les comptes sont ceux d’aujourd’hui, quelle que soit la période choisie.
+  Le réachat d’un produit se prépare depuis la fiche du produit ; la période choisie se change sans perdre ce groupe. Les paniers abandonnés sont un compte seul, sans bouton. En bas, « Produits à mettre en avant » reprend la liste de la page Produits. Rien ne part depuis cette page.
 
 ## 10. E-mails clientes
 
 L’application ne les envoie pas. Elle choisit le groupe et compte les clientes. **Shopify Email envoie**, et gère les désinscriptions.
 
-1. **Le groupe** : choisissez-le, puis « Choisir ce groupe ». Vous y arrivez aussi par « Préparer un e-mail » depuis Clientes ou Mes chiffres.
+1. **Le groupe** : choisissez-le, puis « Choisir ce groupe ». Vous y arrivez aussi par « Préparer un e-mail » depuis Clientes ou depuis Mes chiffres (page Relances, fiche d’un produit).
 2. **Qui le recevra** : par exemple « 19 acceptent les e-mails. Shopify ne l’enverra pas aux 8 autres. »
 3. **Dans Shopify** : cliquez « Ouvrir Shopify Email », puis choisissez le même groupe. Vous écrivez et vous envoyez l’e-mail dans Shopify Email.
    Si le groupe n’est pas dans la liste, Simon le crée dans Shopify. Une fois suffit.
