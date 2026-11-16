@@ -18,20 +18,25 @@ import { bilanSimule, decisionSimuleeLue } from './simule.ts';
 import type { BilanSimule, DecisionSimulee } from './simule.ts';
 
 const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
+// Une décision appartient à la demande par son dossier, ou, si elle n'en a pas (passages du 10/11 d'avant la création des dossiers : 51 décisions orphelines,
+// dont 10 sur des fils rattachés depuis), par un fil de la demande. La page du dossier lit déjà les cartes par fil (store/revue-simulations.ts lireCartes) ;
+// sans cela l'onglet disait « pas encore simulée » une demande que sa page montrait lue et simulée (diagnostic du 2026-11-16).
+const deLaDemande = (x: string): string =>
+  `("${x}"."dossier_id" = "dossiers"."id" or ("${x}"."dossier_id" is null and "${x}"."fil_id" in (select "dfx"."fil_id" from "dossiers_fils" "dfx" where "dfx"."dossier_id" = "dossiers"."id")))`;
 const motifsSansLecture = ['fil_humain', ...MOTIFS_SANS_LECTURE].map((m) => `'${m}'`).join(', ');
 
 const simulation = `(select jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif",
     'code', "sm"."code_message", 'actions', "sm"."actions")
-  from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id" where "dsm"."dossier_id" = "dossiers"."id"
+  from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id" where ${deLaDemande('dsm')}
     and not ("sm"."rang" = 1 and "sm"."reponse_equipe_le" is null and not ("dsm"."motif" = 'fil_humain' and "dsm"."route" = 'exception'))
   order by coalesce("sm"."reponse_equipe_le", "sm"."message_le", "sm"."calcule_le") desc, "sm"."rang" desc, "sm"."calcule_le" desc, "sm"."id" desc limit 1)`;
 const lecture = `(select jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif",
     'code', "dl"."code_message", 'actions', "dl"."actions")
-  from "decisions" "dl" where "dl"."dossier_id" = "dossiers"."id" and ${routeurSql('dl')} and "dl"."motif" not in (${motifsSansLecture})
+  from "decisions" "dl" where ${deLaDemande('dl')} and ${routeurSql('dl')} and "dl"."motif" not in (${motifsSansLecture})
   order by "dl"."decide_le" desc, "dl"."id" desc limit 1)`;
 export const decisionSimuleeEnBase = sql.raw(`coalesce(${simulation}, ${lecture})`) as SQL<unknown>;
 
-export const simuleeEnBase = sql<boolean>`(not ${exclueEnBase} and exists (select 1 from "decisions" "dpo" where "dpo"."dossier_id" = "dossiers"."id" and ${sql.raw(routeurSql('dpo'))}))`;
+export const simuleeEnBase = sql<boolean>`(not ${exclueEnBase} and exists (select 1 from "decisions" "dpo" where ${sql.raw(deLaDemande('dpo'))} and ${sql.raw(routeurSql('dpo'))}))`;
 
 // Comptes de l'onglet : une requête groupée (jamais une ligne par demande), la classification se fait ensuite sur les quelques décisions distinctes.
 export async function lireBilanSimule(db: Pick<Db, 'select'>, sujet: string | null): Promise<BilanSimule> {

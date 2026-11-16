@@ -181,7 +181,8 @@ Ventes des 30 derniers jours : 18 400 €                          Mes chiffres
   (`GroupeDemandes`, `groupeEnBase`, les comptes et les phrases des cinq onglets ne la connaissent pas), son compte et sa lecture sont dans `lib/simule-base.ts`. Contenu : toutes
   les demandes non ignorées qui ont une décision du routeur, une ligne chacune (nom court de la cliente par la même lecture Shopify que les autres onglets, sujet, ce que le service
   aurait fait). Pour chacune, la décision simulée est la simulation du rang le plus récent (table `simulations`), sinon la dernière décision
-  qui a vraiment lu le message (ni `fil_humain`, ni `lecture_impossible`), sinon « pas encore simulée ». Ce que le service aurait fait suit la route permise AUJOURD'HUI
+  qui a vraiment lu le message (ni `fil_humain`, ni `lecture_impossible`), sinon « pas encore simulée ». Une décision appartient à la demande par son dossier ou, quand elle
+  n'en a pas (décisions du 10/11 d'avant la création des dossiers), par un fil de la demande, comme les cartes de la page (2026-11-16 : sur Neon, « pas encore simulée » passe de 16 à 6). Ce que le service aurait fait suit la route permise AUJOURD'HUI
   (`route_aujourdhui`) : une réponse prévue mais pas encore ouverte est « laissée ». En tête : « aurait répondu seul », « aurait ouvert une réclamation Futurlog »,
   « vous l'aurait laissée » (répartie par raison en clair : aucun modèle Brow.X pour ce cas, lecture automatique en échec, information manquante, rétractation ou remboursement…,
   `RAISONS_SIMULEES` de `lib/vocabulaire-categories.ts`), puis « n'aurait rien fait » et « pas encore simulée » pour que la somme soit le total. Une phrase dit sans maquiller combien

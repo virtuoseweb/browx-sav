@@ -175,6 +175,35 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
     await base.sql`delete from dossiers where id = ${d!.id}`;
   });
 
+  it('décision orpheline (sans dossier) sur un fil de la demande : sa simulation est lue, comme sur la page du dossier (mutant : lire par dossier seul)', async () => {
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', comptes: {} }).returning();
+    await db.insert(s.fils).values({ id: 'fil-orphelin', etat: 'HUMAIN' });
+    const [d] = await db.insert(s.dossiers).values({ etat: 'HUMAIN', flux: null, ouvertLe: h(48), majLe: h(1) }).returning();
+    await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId: 'fil-orphelin' });
+    const base1 = { passageId: p!.id, filId: 'fil-orphelin', versionRouteur: 'v-test', route: 'exception' as const, routeAujourdhui: 'exception' as const, codeMessage: null, actions: [], regle: '§test', urgente: false };
+    // Décision d'avant la création du dossier : aucun dossier_id ; la simulation s'y accroche (première décision du fil).
+    const [orph] = await db.insert(s.decisions).values({ ...base1, messageGmail: 'm-orph', motif: 'fil_humain', dossierId: null, decideLe: h(30) }).returning();
+    await db.insert(s.decisions).values({ ...base1, messageGmail: 'm-orph-2', motif: 'fil_humain', dossierId: d!.id, decideLe: h(5) });
+    await db.insert(simulations).values({
+      decisionId: orph!.id, filId: 'fil-orphelin', rang: 1, rangsDuFil: 1, messageGmail: 'sim-orph', contexteEquipeRetire: false, versionOmbre: 'v-ombre', passageId: p!.id,
+      route: 'exception', routeAujourdhui: 'exception', codeMessage: null, actions: [], urgente: false, motif: 'intention_autre_sav_sans_flux', regle: '§test', prenomPresent: false,
+      etape: 'fin', sansClassifieur: false, source: 'chaine', calculeLe: h(4), reponseEquipeLe: h(20),
+    });
+    const ligne = (await lireLignesSimulees(db, null, 1)).lignes.find((l) => l.id === d!.id)!;
+    assert.deepEqual([ligne.decision?.source, ligne.decision?.motif, genreSimule(ligne.decision)], ['simulation', 'intention_autre_sav_sans_flux', 'laisse']);
+    // Une décision orpheline d'un autre fil (non rattaché à la demande) n'y entre jamais.
+    await db.insert(s.fils).values({ id: 'fil-etranger', etat: 'AUTO' });
+    await db.insert(s.decisions).values({ ...base1, filId: 'fil-etranger', messageGmail: 'm-etr', motif: 'modele', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T6', dossierId: null, decideLe: h(1) });
+    const encore = (await lireLignesSimulees(db, null, 1)).lignes.find((l) => l.id === d!.id)!;
+    assert.equal(encore.decision?.motif, 'intention_autre_sav_sans_flux');
+    assert.ok(!(await lireLignesSimulees(db, null, 1)).lignes.some((l) => l.decision?.motif === 'modele' && l.id === d!.id));
+    await base.sql`delete from simulations where message_gmail = 'sim-orph'`;
+    await base.sql`delete from decisions where fil_id in ('fil-orphelin', 'fil-etranger')`;
+    await base.sql`delete from dossiers_fils where dossier_id = ${d!.id}`;
+    await base.sql`delete from dossiers where id = ${d!.id}`;
+  });
+
   it('le filtre Sujet s\'applique aux comptes et aux lignes, comme aux autres onglets', async () => {
     const b = await lireBilanSimule(base.db, 'facture');
     assert.equal(b.total, 1);
