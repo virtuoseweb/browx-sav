@@ -79,7 +79,7 @@ describe('ce que le service aurait fait', () => {
     assert.equal(raisonDeLaDecision(dec()), null);
     assert.equal(raisonDeLaDecision(null), null);
     const cas: [string, string, string, string][] = [
-      ['piece_jointe_inattendue', 'exception', 'exception', 'sensible'], ['menace', 'exception', 'exception', 'sensible'], ['signal_evenement_transporteur', 'exception', 'exception', 'sensible'],
+      ['piece_jointe_inattendue', 'exception', 'exception', 'sensible'], ['menace', 'exception', 'exception', 'sensible'], ['signal_evenement_transporteur', 'exception', 'exception', 'sensible'], ['retrait_en_difficulte', 'exception', 'exception', 'sensible'],
       ['intention_autre_sav_sans_flux', 'exception', 'exception', 'sans_modele'], ['intention_hors_perimetre_sans_flux', 'exception', 'exception', 'sans_modele'],
       ['precision_divergente', 'exception', 'exception', 'information_manquante'], ['veto_t9', 'exception', 'exception', 'information_manquante'],
       ['reference_temporelle_non_verifiee', 'exception', 'exception', 'information_manquante'], ['historique_colisage_insuffisant', 'exception', 'exception', 'information_manquante'],

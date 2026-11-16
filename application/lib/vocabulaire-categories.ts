@@ -151,7 +151,7 @@ const MOTIF_SANS_MODELE = /^intention_[a-z_]+_sans_flux$|^intention_(inconnue|sa
 const MOTIF_LECTURE_INCERTAINE = /^(divergence_|preuve_invalide$|mixed$|langue_|ecriture_non_latine$|manques_differents)/;
 const MOTIF_INFORMATION_MANQUANTE = /^(precision_|seconde_t9|t9_|veto_t9|numero_|numeros_|sans_numero|e_mail_a_numero|reference_temporelle|historique_|deux_numeros|second_numero|lignes_non_lues|parcel_lines|moins_de_3_mots|lien_suivi|etats_colis|ecart_numero)/;
 const MOTIF_REMBOURSEMENT = /^(retractation_|retour_ou_remboursement|aucune_preuve_de_retour)/;
-const MOTIF_SENSIBLE = /^(menace$|veto_|signal_|piece_jointe|texte_masque$|consigne_ia$|pieces_|texte_a_lire_pieces$|reponse_attendue_sans_piece$)/;
+const MOTIF_SENSIBLE = /^(menace$|veto_|signal_|piece_jointe|texte_masque$|consigne_ia$|pieces_|texte_a_lire_pieces$|reponse_attendue_sans_piece$|retrait_en_difficulte$)/;
 
 // `routePrevue` : la route du routage ; `routeAujourdhui` : celle permise aujourd'hui. Prévue hors exception mais refusée aujourd'hui : réponse pas ouverte.
 export function raisonSimulee(motif: string, routePrevue: string, routeAujourdhui: string): RaisonSimulee {

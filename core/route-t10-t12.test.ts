@@ -261,6 +261,11 @@ describe('T12 : colis au point relais (état 70)', () => {
       "Bonjour, ma commande #15432 : le magasin dit qu'il ne l'a pas, pourtant le suivi dit disponible.",
       'Bonjour, je suis passée deux fois pour ma commande #15432, le colis est introuvable.',
       'Hola, mi pedido #15432 está disponible pero no tengo el código de recogida, ¿qué hago?',
+      "Bonjour, je n'arrive pas à récupérer ma commande #15432 au point relais.",
+      'Bonjour, impossible de retirer ma commande #15432 au point relais.',
+      "Bonjour, je n'ai pas pu récupérer ma commande #15432.",
+      "Bonjour, je n'arrive pas à la récupérer, ma commande #15432.",
+      'Bonjour, je ne peux pas retirer ma commande #15432, que faire ?',
     ];
     for (const texte of tours) {
       for (const intention of ['suivi_colis', 'point_relais'] as const) {
@@ -273,6 +278,8 @@ describe('T12 : colis au point relais (état 70)', () => {
   it('retrait possible : la garde ne touche ni « où se trouve-t-elle », ni « où puis-je la retirer », ni un code postal cité', () => {
     envoi(decider({ ...C70 }, { texte: 'Bonjour, où se trouve-t-elle, ma commande #15432 ? Merci.', passage: 'où se trouve-t-elle' }), 'T12');
     envoi(decider({ ...C70 }, { texte: 'Bonjour, ma commande #15432 doit être arrivée, où puis-je la retirer ?', passage: 'où puis-je la retirer' }), 'T12');
+    envoi(decider({ ...C70 }, { texte: 'Bonjour, ma commande #15432 doit être arrivée, où puis-je la récupérer ?', passage: 'où puis-je la récupérer' }), 'T12');
+    envoi(decider({ ...C70 }, { texte: 'Bonjour, ma commande #15432 est-elle arrivée ? Je peux passer la récupérer demain.', passage: 'est-elle arrivée' }), 'T12');
     envoi(decider({ ...C70, emailIdentique: false, codePostal: '75001' }, { texte: 'Bonjour, où en est ma commande #15432 ? Code postal 75001 merci.' }), 'T12');
   });
 
