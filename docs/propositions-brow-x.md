@@ -393,3 +393,69 @@ Réglé, sans question : la lecture des pièces par l'IA pour vérifier le dossi
 
 Pour information, sans question : le service comprend aussi l'allemand (colis GLS vers l'Allemagne) et répond toujours en français
 avec vos modèles ; la politique de remboursement s'applique telle que vous l'avez écrite (Simon, 2026-11-10).
+
+## F. Modèles manquants (diagnostic des 64 demandes laissées, 2026-11-16)
+
+Source : diagnostic du 2026-11-16 (`tasks/todo.md`). Sur 64 demandes que le service aurait laissées à l'équipe, 42 devaient l'être ; 7 ne manquent que d'un
+texte de Brow.X, 2 d'une règle. Les brouillons ci-dessous reprennent les tournures des modèles reçus le 2026-11-10 (section D) : ce sont des propositions
+à corriger par Cindy, jamais envoyées telles quelles. Aucun n'annonce une date, un remboursement ou un geste que Brow.X n'a pas décidé. Rien n'est branché
+avant sa réponse ; chaque modèle validé passe d'abord en ombre. Même forme que la section C (un seul e-mail, « je », vouvoiement).
+
+Bonjour Cindy,
+
+En relisant les demandes que le service aurait laissées à l'équipe, la plupart devaient l'être. Pour quelques cas fréquents, il ne lui manque que votre texte. Pour chacun : le problème, ce dont j'ai besoin, et un brouillon que vous pouvez corriger librement.
+
+**1. Produit défectueux**
+- Problème : une cliente écrit qu'un produit ne fonctionne pas ou est abîmé. Il n'existe pas de réponse type, donc l'équipe répond à la main à chaque fois.
+- Ce que j'ai besoin de savoir : ce texte vous convient-il pour demander les photos avant toute décision ?
+
+```
+Bonjour {prenom},
+
+Nous vous remercions pour votre message et sommes sincèrement désolés que le produit reçu dans votre commande n°{numero_commande} ne vous donne pas satisfaction.
+
+Afin que nous puissions examiner votre demande, pourriez-vous, s’il vous plaît, nous transmettre :
+
+Une photo du produit concerné, sur laquelle le défaut est visible ;
+
+Une photo de l’étiquette ou du numéro de lot du produit, s’il est présent ;
+
+Une courte description du problème constaté.
+
+Dès réception de ces éléments, nous reviendrons vers vous dans les meilleurs délais afin de vous proposer une solution adaptée.
+
+Bien cordialement,
+
+L’équipe Brow.X Professionnel
+```
+
+**2. Colis non retiré, retourné chez nous**
+- Problème : quand un colis n'est pas retiré au point relais, il revient chez vous. Votre règle de remboursement ou de réexpédition est connue de l'équipe, mais pas écrite pour le service.
+- Ce que j'ai besoin de savoir : que proposez-vous à la cliente dans ce cas (remboursement hors frais de port, nouvel envoi payant, autre), et avec quelle phrase ? En attendant, ce texte d'attente vous convient-il ?
+
+```
+Bonjour {prenom},
+
+Nous vous remercions pour votre message.
+
+Votre commande n°{numero_commande} n’a pas pu être retirée au point relais et nous est retournée par le transporteur. Dès son retour dans nos entrepôts, nous reviendrons vers vous afin de vous proposer une solution.
+
+Bien cordialement,
+
+L’équipe Brow.X Professionnel
+```
+
+**3. Accès à une formation achetée**
+- Problème : des clientes écrivent qu'elles n'ont pas reçu ou ne trouvent pas l'accès à une formation achetée sur la boutique.
+- Ce que j'ai besoin de savoir : comment l'accès est-il envoyé (e-mail automatique, plateforme, lien dans la commande), et quelle phrase l'équipe utilise-t-elle pour le renvoyer ? Je n'ai pas de brouillon : je ne connais pas le parcours.
+
+**4. Questions avant achat**
+- Problème : plusieurs demandes sont des questions sur un produit avant de commander (compatibilité, utilisation, différence entre deux produits). Votre réponse « question produit » (reçue le 10/11) fait patienter la cliente, mais la réponse reste à l'équipe.
+- Ce que j'ai besoin de savoir : pouvez-vous m'envoyer les réponses aux questions qui reviennent le plus souvent (une ligne chacune) ? Le service ne répondrait seul qu'à une question qui correspond exactement à l'une d'elles, et laisserait toutes les autres à l'équipe.
+
+**5. Demandes de partenariat**
+- Problème : des influenceuses et des professionnelles proposent une collaboration. Le service les laisse à l'équipe.
+- Ce que j'ai besoin de savoir : voulez-vous une réponse type (par exemple « nous étudions chaque proposition et revenons vers vous si elle correspond à nos projets »), ou préférez-vous que l'équipe réponde toujours elle-même ?
+
+Merci d'avance,
+Simon
