@@ -231,7 +231,7 @@ export function serieJournaliere(jours: readonly JourHisto[], plage: Plage): Poi
   });
 }
 
-// Ventes des 12 mois civils clos les plus récents contre les 12 d'avant, moins 1 ; null si l'un des 24 mois n'est pas complet.
+// Ventes des 12 mois civils clos les plus récents contre les 12 d'avant, moins 1 ; null si l'un des 24 mois n'est pas complet, si deux devises se mêlent ou si les 12 mois d'avant sont à 0.
 export function croissance12Mois(jours: readonly JourHisto[], dernierJour: string): number | null {
   const moisD = dernierJour.slice(0, 7);
   const dernierClos = plageDuMois(moisD).a === dernierJour ? moisD : moisPlus(moisD, -1);
