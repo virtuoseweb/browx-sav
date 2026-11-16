@@ -131,7 +131,7 @@ describe('base jetable remplie par la fausse boutique', { skip: URL_BASE ? false
     for (const jour of joursDe(PREMIER_JOUR_FACTICE, '2026-11-14')) {
       const { debut, fin } = bornesDuJour(jour);
       const lu = await commandesDuJour(b.config, 'j', debut, fin, { pagesMax: 50, continuer: () => true });
-      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(Math.min(Date.parse(`${jour}T23:30:00Z`) + 100 * 86_400_000, MAINTENANT.getTime())));
+      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(Math.min(Date.parse(`${jour}T23:30:00Z`) + 100 * 86_400_000, MAINTENANT.getTime())), { detail: true });
     }
     await avancerMaj(base.db, new Date('2026-11-15T14:00:00Z'));
   });
@@ -204,7 +204,7 @@ describe('base jetable remplie par la fausse boutique', { skip: URL_BASE ? false
     const appels: string[] = [];
     const deps = (role: 'equipe' | null) => ({
       role: async () => role,
-      relire: (m: Date) => { appels.push('relire'); return actualiserVentes({ url: URL_BASE!, config: b.config, hacheur: hacheurDeLEnvironnement(), maintenant: m }); },
+      relire: (m: Date) => { appels.push('relire'); return actualiserVentes({ url: URL_BASE!, config: b.config, hacheur: hacheurDeLEnvironnement(), maintenant: m, env: { VENTES_DETAIL: 'oui' } }); },
       rafraichir: () => { appels.push('rafraichir'); }, journal: () => {},
     });
     const sans = await actualiserAvec(deps(null), { phrase: null, etat: null, essai: 0 }, MAINTENANT);
@@ -353,7 +353,7 @@ describe('W2 : produits, fiche, SAV lié et clientèle sur la fausse boutique', 
     for (const jour of joursDe(PREMIER_JOUR_FACTICE, '2026-11-14')) {
       const { debut, fin } = bornesDuJour(jour);
       const lu = await commandesDuJour(b.config, 'j', debut, fin, { pagesMax: 50, continuer: () => true });
-      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(Math.min(Date.parse(`${jour}T23:30:00Z`) + 100 * 86_400_000, MAINTENANT.getTime())));
+      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(Math.min(Date.parse(`${jour}T23:30:00Z`) + 100 * 86_400_000, MAINTENANT.getTime())), { detail: true });
     }
     await avancerMaj(base.db, new Date('2026-11-15T14:00:00Z'));
   });
@@ -481,7 +481,7 @@ describe('W2 : clientèle, nouvelles contre récurrentes sur la fausse boutique'
     for (const jour of joursDe(PREMIER_JOUR_FACTICE, '2026-11-14')) {
       const { debut, fin } = bornesDuJour(jour);
       const lu = await commandesDuJour(b.config, 'j', debut, fin, { pagesMax: 50, continuer: () => true });
-      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), null), MAINTENANT);
+      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), null), MAINTENANT, { detail: true });
     }
     await avancerMaj(base.db, new Date('2026-11-15T14:00:00Z'));
   });
@@ -536,7 +536,7 @@ describe('revue W2 : détail partiel, jour manquant et réachat sur la fausse bo
     for (const jour of joursDe(PREMIER_JOUR_FACTICE, '2026-11-14')) {
       const { debut, fin } = bornesDuJour(jour);
       const lu = await commandesDuJour(b.config, 'j', debut, fin, { pagesMax: 50, continuer: () => true });
-      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(Math.min(Date.parse(`${jour}T23:30:00Z`) + 100 * 86_400_000, MAINTENANT.getTime())));
+      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(Math.min(Date.parse(`${jour}T23:30:00Z`) + 100 * 86_400_000, MAINTENANT.getTime())), { detail: true });
     }
     await avancerMaj(base.db, new Date('2026-11-15T14:00:00Z'));
     // Demandes SAV synthétiques : 6 en mars 2026 (avant la coupure), 4 du 20 mai au 10 juin (à cheval), chacune sur une vraie commande factice du jour.
@@ -830,7 +830,7 @@ describe('W3 : page SAV et réglage des minutes sur la fausse boutique', { skip:
     for (const jour of joursDe(PREMIER_JOUR_FACTICE, '2026-11-14')) {
       const { debut, fin } = bornesDuJour(jour);
       const lu = await commandesDuJour(b.config, 'j', debut, fin, { pagesMax: 50, continuer: () => true });
-      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(Math.min(Date.parse(`${jour}T23:30:00Z`) + 100 * 86_400_000, MAINTENANT.getTime())));
+      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(Math.min(Date.parse(`${jour}T23:30:00Z`) + 100 * 86_400_000, MAINTENANT.getTime())), { detail: true });
     }
     await avancerMaj(base.db, new Date('2026-11-15T14:00:00Z'));
     const numeros = boutique.commandes.filter((c) => !c.annuleeLe && jourDeParis(new Date(c.creeeLe)) >= '2026-07-01').map((c) => c.nom!).filter((x) => x !== null);
