@@ -15,8 +15,9 @@ import { FLUX, ouvrir } from '../store/db.ts';
 import { coutDesComptes } from '../eval/classify-run.ts';
 import { miseEnService } from '../store/mesure-simulations.ts';
 import type { MiseEnService } from '../store/mesure-simulations.ts';
+import type { CouvertureHumain } from '../store/ombre-humain.ts';
 import { lireLignesMesure } from '../store/revue-simulations.ts';
-import { ESSAIS_OMBRE_MAX, OMBRE_JOURS_CHAINE, requeteAbandonsOmbre, requeteComptesOmbre, requeteRoutesOmbre } from '../store/ombre-humain.ts';
+import { ESSAIS_OMBRE_MAX, OMBRE_JOURS_CHAINE, lireCouvertureHumain, requeteAbandonsOmbre, requeteComptesOmbre, requeteRoutesOmbre } from '../store/ombre-humain.ts';
 
 export const RACINE_DEPOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const JOUR_MS = 86_400_000;
@@ -102,12 +103,16 @@ function borneRevue(revue: MiseEnService | undefined, g: string): string {
 }
 
 export function rapportOmbre(lignes: readonly LigneMesure[], maintenant: Date, abandons: readonly Abandon[] = [],
-  comptesPassages: readonly (Record<string, number> | null)[] = [], revue?: MiseEnService): string {
+  comptesPassages: readonly (Record<string, number> | null)[] = [], revue?: MiseEnService, couverture?: CouvertureHumain): string {
   const sortie: string[] = ['# Route d\'ombre fil_humain : mesure', '', EN_TETE, ''];
   sortie.push(...sectionCout(comptesPassages, lignes));
   const parEssais = abandons.filter((a) => a.essais >= ESSAIS_OMBRE_MAX).length;
   sortie.push(`Cibles perdues (tentées sans ligne d'ombre, hors mesure) : ${abandons.length}, dont ${parEssais} après ${ESSAIS_OMBRE_MAX} tentatives et `
     + `${abandons.length - parEssais} sorties de la fenêtre de ${OMBRE_JOURS_CHAINE} jours avant (rattrapage possible)`, '');
+  if (couverture !== undefined) {
+    sortie.push(`Fils HUMAIN : ${couverture.humain}, dont ${couverture.couverts} couvert(s) par une simulation et ${couverture.nonCouverts} non couvert(s) `
+      + `(${couverture.nonCouvertsClienteDerniere} dont le dernier message est de la cliente : indicateur d'un rang ouvert, non lu) ; ${couverture.lignesOuvertes} ligne(s) ouverte(s) écrite(s)`, '');
+  }
   const fenetre = new Date(maintenant.getTime() - FENETRE_DEBIT_JOURS * JOUR_MS);
   for (const source of ['chaine', 'rattrapage']) {
     const toutes = lignes.filter((l) => l.source === source);
@@ -170,7 +175,7 @@ async function main(argv: string[]): Promise<number> {
     const lignes = await requeteRoutesOmbre(base.db);
     const comptes = (await requeteComptesOmbre(base.db)).map((p) => p.comptes);
     const revue = miseEnService(await lireLignesMesure(base.db));
-    writeFileSync(chemin, rapportOmbre(lignes, new Date(), await requeteAbandonsOmbre(base.db), comptes, revue));
+    writeFileSync(chemin, rapportOmbre(lignes, new Date(), await requeteAbandonsOmbre(base.db), comptes, revue, await lireCouvertureHumain(base.db)));
     console.log(`${lignes.length} ligne(s) lue(s), rapport écrit`);
     return 0;
   } finally {

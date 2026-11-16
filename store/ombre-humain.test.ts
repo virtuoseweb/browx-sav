@@ -19,11 +19,11 @@ import { deverrouiller, ouvrir, requeteDecisionsDepuis, requetePassagesDepuis, v
 import { empreinteConfiguration } from './modeles.ts';
 import type { Base } from './db.ts';
 import {
-  CLE_OMBRE, ESPACEMENT_ESSAIS_H, ESSAIS_OMBRE_MAX, deverrouillerOmbre, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, noterEssais,
+  CLE_OMBRE, ESPACEMENT_ESSAIS_H, ESSAIS_OMBRE_MAX, compterCiblesOmbre, deverrouillerOmbre, lireCouvertureHumain, ecrireOmbre, empreinteOmbre, lireInterrupteurOmbre, noterEssais,
   requeteAbandonsOmbre, requeteCiblesOmbre, requeteComptesOmbre, requeteConcordance, requeteRoutesOmbre, tableOmbrePresente, verrouillerOmbre,
 } from './ombre-humain.ts';
 import type { LigneOmbre } from './ombre-humain.ts';
-import { ecrireSimulation } from './simulations.ts';
+import { ecrireSimulation, fermerRangOuvert, rangsOuverts, requeteLignesJuge } from './simulations.ts';
 import type { LigneSimulation } from './simulations.ts';
 import * as s from './schema.ts';
 import { SOURCES_OMBRE, essaisOmbre, routesOmbre } from './schema-ombre.ts';
@@ -189,7 +189,7 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
 
   before(async () => { base = ouvrir(URL_BASE!); });
   beforeEach(async () => {
-    await base.sql`truncate passages, fils, decisions, parametres, routes_ombre, essais_ombre, simulations, alertes, exceptions_traitees restart identity cascade`;
+    await base.sql`truncate passages, fils, decisions, dossiers, parametres, routes_ombre, essais_ombre, simulations, alertes, exceptions_traitees restart identity cascade`;
     const [p] = await base.db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', comptes: {} }).returning();
     passageId = p!.id;
   });
@@ -242,6 +242,116 @@ describe('routes_ombre sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATAB
       [[a, 'A', 'a1', 'routeur-reel'], [d, 'D', 'd1', 'routeur-reel'], [e, 'E', 'e1', 'routeur-reel']]);
     assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 2, version: V })).map((c) => c.decisionId), [a, d]);
     assert.equal((await requeteCiblesOmbre(base.db, { jours: 5, limite: 10, version: V })).length, 4, 'fenêtre de 5 jours : G entre');
+  });
+
+  // Cible élargie : fil devenu HUMAIN dont la première décision n'est pas fil_humain, sans envoi, ticket ni brouillon réel du service.
+  it('i5. cible élargie : fil HUMAIN quelle que soit sa première décision ; écartée par un envoi, un ticket ou un brouillon réel (fil ou dossier) ; ni NOUVEAU ni annulé/échec ne l\'écartent', async () => {
+    const humain = async (filId: string, o: { motif?: string; route?: 'exception' | 'modele_brow_x'; etat?: string } = {}) => {
+      const id = await decision(filId, `${filId}-1`, { motif: o.motif ?? 'classification_absente', route: o.route ?? 'exception', le: ilYa(2) });
+      await base.sql`update fils set etat = ${o.etat ?? 'HUMAIN'} where id = ${filId}`;
+      return id;
+    };
+    const envoi = async (decisionId: number, filId: string, statut: string) => base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut)
+      values (${passageId}, ${decisionId}, ${filId}, 'm', 'T6', 'T6', ${`<${filId}-${statut}@x>`}, ${statut})`;
+    const origine = await decision('O', 'o1', { le: ilYa(5) }); // cible d'origine : fil_humain, état NOUVEAU
+    const h1 = await humain('H1');
+    const h2 = await humain('H2'); await envoi(h2, 'H2', 'envoye');
+    const h3 = await humain('H3');
+    const h4 = await humain('H4'); await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut) values (${passageId}, ${h4}, '#1', 'F1', 'cree')`;
+    const h5 = await humain('H5'); await base.sql`insert into brouillons (passage_id, decision_id, fil_id, message_gmail, code_message, modele, statut) values (${passageId}, ${h5}, 'H5', 'm', 'T6', 'T6', 'cree')`;
+    const h6 = await humain('H6'); await envoi(h6, 'H6', 'annule');
+    const h7 = await humain('H7'); await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut) values (${passageId}, ${h7}, '#2', 'F1', 'echec')`;
+    await humain('H8', { etat: 'NOUVEAU' }); // pas HUMAIN : jamais cible
+    const h9 = await humain('H9', { motif: 'modele', route: 'modele_brow_x' });
+    const cibles = await requeteCiblesOmbre(base.db, { jours: 3, limite: 50, version: V });
+    assert.deepEqual(cibles.map((c) => [c.decisionId, c.etendue]), [[origine, false], [h1, true], [h3, true], [h6, true], [h7, true], [h9, true]]);
+    // H3 : aucun envoi sur son fil ; un envoi sur un AUTRE fil de son dossier l'écarte.
+    await base.sql`insert into dossiers default values`;
+    await base.sql`update decisions set dossier_id = 1 where id = ${h3}`;
+    const autre = await decision('H3b', 'h3b1', { motif: 'x', le: ilYa(40) });
+    await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, dossier_id) values (${passageId}, ${autre}, 'H3b', 'm', 'T6', 'T6', '<h3b@x>', 'prevu', 1)`;
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 50, version: V })).map((c) => c.decisionId), [origine, h1, h6, h7, h9]);
+    assert.equal(await compterCiblesOmbre(base.db, { jours: 3, version: V }), 5, 'le compte ignore le plafond');
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 2, version: V })).map((c) => c.decisionId), [origine, h1]);
+    // Ticket rattaché au DOSSIER seulement (décision d'un autre fil du même dossier) : écarte aussi.
+    const h10 = await humain('H10');
+    const [{ id: dossier10 }] = await base.sql`insert into dossiers default values returning id` as unknown as { id: number }[];
+    await base.sql`update decisions set dossier_id = ${dossier10!} where id = ${h10}`;
+    assert.ok((await requeteCiblesOmbre(base.db, { jours: 3, limite: 50, version: V })).some((c) => c.decisionId === h10), 'avant le ticket : cible');
+    const ailleurs = await decision('H10b', 'h10b1', { motif: 'x', le: ilYa(40) });
+    await base.sql`insert into tickets (passage_id, decision_id, dossier_id, commande, code_action, statut) values (${passageId}, ${ailleurs}, ${dossier10!}, '#3', 'F1', 'cree')`;
+    assert.ok(!(await requeteCiblesOmbre(base.db, { jours: 3, limite: 50, version: V })).some((c) => c.decisionId === h10), 'ticket du dossier : écartée');
+  });
+
+  it('i5b. cible élargie : seule la PREMIÈRE décision du fil est cible ; l\'abandon ne compte pas une cible simulée (pas de ligne routes_ombre)', async () => {
+    const premiere = await decision('P', 'p1', { motif: 'classification_absente', le: ilYa(3) });
+    await decision('P', 'p2', { motif: 'fil_humain', le: ilYa(1) }); // la cliente a réécrit : la 346 du dossier 54
+    await base.sql`update fils set etat = 'HUMAIN' where id = 'P'`;
+    assert.deepEqual((await requeteCiblesOmbre(base.db, { jours: 3, limite: 5, version: V })).map((c) => [c.decisionId, c.etendue]), [[premiere, true]]);
+    await noterEssais(base.db, [premiere]);
+    assert.deepEqual((await requeteAbandonsOmbre(base.db)).map((a) => a.decisionId), [], 'une tentative récente n\'est pas un abandon');
+    await base.sql`update decisions set decide_le = now() - interval '4 days' where fil_id = 'P'`;
+    assert.deepEqual((await requeteAbandonsOmbre(base.db)).map((a) => a.decisionId), [premiere], 'sortie de la fenêtre sans simulation : perdue');
+    await ecrireSimulation(base.db, simulation(premiere, 'P', 1, { reponseEquipeGmailId: 'e1', reponseEquipeLe: ilYa(2) }));
+    assert.deepEqual(await requeteAbandonsOmbre(base.db), [], 'simulée : plus perdue, bien que sans ligne routes_ombre');
+  });
+
+  it('i6. ligne ouverte (rang > 1 sans réponse) : remplacée tant qu\'elle est ouverte, fermée par la réponse, jamais touchée ensuite ; une ligne avec réponse et le rang 1 : premier calcul gagnant', async () => {
+    const d = await decision('R', 'r1');
+    await ecrireSimulation(base.db, simulation(d, 'R', 1, { reponseEquipeGmailId: 'e1', reponseEquipeLe: ilYa(2) }));
+    assert.equal(await ecrireSimulation(base.db, simulation(d, 'R', 2, { rangsDuFil: 2, messageGmail: 'c2' })), true);
+    assert.deepEqual([...(await rangsOuverts(base.db, 'R', V)).keys()], [2]);
+    // La cliente réécrit : même ligne, nouveau message, nouveau calcul, rangs du fil à jour.
+    await base.sql`update simulations set calcule_le = calcule_le - interval '1 hour'`;
+    assert.equal(await ecrireSimulation(base.db, simulation(d, 'R', 2, { rangsDuFil: 3, messageGmail: 'c3', codeMessage: 'T7' })), true);
+    const [l] = await base.sql`select message_gmail, code_message, rangs_du_fil, calcule_le > now() - interval '1 minute' as frais, id from simulations where rang = 2`;
+    assert.deepEqual([l!.message_gmail, l!.code_message, l!.rangs_du_fil, l!.frais], ['c3', 'T7', 3, true]);
+    // Rang 1 : jamais remplacé.
+    assert.equal(await ecrireSimulation(base.db, simulation(d, 'R', 1, { codeMessage: 'T9' })), false);
+    // L'équipe répond sans que l'entrée change : seules les deux colonnes de réponse, même identifiant de ligne.
+    assert.equal(await fermerRangOuvert(base.db, 'R', V, 2, { id: 'e2', le: ilYa(1) }), true);
+    assert.equal(await fermerRangOuvert(base.db, 'R', V, 2, { id: 'e3', le: ilYa(1) }), false, 'ligne déjà fermée');
+    assert.equal(await fermerRangOuvert(base.db, 'R', V, 1, { id: 'e3', le: ilYa(1) }), false, 'rang 1 : jamais');
+    const [f] = await base.sql`select id, message_gmail, reponse_equipe_gmail_id from simulations where rang = 2`;
+    assert.deepEqual([f!.id, f!.message_gmail, f!.reponse_equipe_gmail_id], [l!.id, 'c3', 'e2']);
+    assert.equal((await rangsOuverts(base.db, 'R', V)).size, 0);
+    assert.equal(await ecrireSimulation(base.db, simulation(d, 'R', 2, { messageGmail: 'c9' })), false, 'fermée : plus remplacée');
+    // Une réponse dont l'identifiant est trop long (id null, date posée) n'est pas ouverte.
+    assert.equal(await ecrireSimulation(base.db, simulation(d, 'R', 3, { reponseEquipeGmailId: null, reponseEquipeLe: ilYa(1) })), true);
+    assert.equal(await ecrireSimulation(base.db, simulation(d, 'R', 3, { messageGmail: 'zz' })), false);
+  });
+
+  it('i7. ligne ouverte : le fil redevient cible quand un message arrive après son calcul (fils.dernier_message_le) ; sans ligne ouverte, un message de l\'équipe seul ne le rend pas cible', async () => {
+    const d = await decision('Q', 'q1');
+    await ecrireSimulation(base.db, simulation(d, 'Q', 1, { reponseEquipeGmailId: 'e1', reponseEquipeLe: ilYa(2) }));
+    const cibles = async () => (await requeteCiblesOmbre(base.db, { jours: 3, limite: 5, version: V })).map((c) => c.decisionId);
+    await base.sql`update fils set dernier_message_le = now() + interval '1 hour' where id = 'Q'`;
+    assert.deepEqual(await cibles(), [], 'aucune ligne ouverte : rien à refaire');
+    await ecrireSimulation(base.db, simulation(d, 'Q', 2, { rangsDuFil: 2 }));
+    await base.sql`update simulations set rangs_du_fil = 2`;
+    assert.deepEqual(await cibles(), [d], 'ligne ouverte calculée avant le dernier message');
+    await base.sql`update fils set dernier_message_le = now() - interval '1 hour' where id = 'Q'`;
+    assert.deepEqual(await cibles(), [], 'calculée après le dernier message : stable');
+  });
+
+  it('i8. juge : une décision réelle qui a sa simulation n\'est plus listée (jamais deux lignes pour le même moment) ; une autre reste', async () => {
+    const a = await decision('J', 'j1', { motif: 'classification_absente' });
+    const b = await decision('K', 'k1', { motif: 'classification_absente' });
+    assert.deepEqual((await requeteLignesJuge(base.db, 'v')).map((l) => l.cible), [{ genre: 'decision', id: a }, { genre: 'decision', id: b }]);
+    await ecrireSimulation(base.db, simulation(a, 'J', 1, { reponseEquipeGmailId: 'e1', reponseEquipeLe: ilYa(1) }));
+    const lignes = await requeteLignesJuge(base.db, 'v');
+    assert.deepEqual(lignes.map((l) => [l.cible.genre, l.decisionId]), [['simulation', a], ['decision', b]]);
+  });
+
+  it('i9. couverture des fils HUMAIN : couverts, non couverts, dernier message de la cliente, lignes ouvertes', async () => {
+    const a = await decision('A', 'a1');
+    await decision('B', 'b1');
+    await decision('C', 'c1');
+    await base.sql`update fils set etat = 'HUMAIN' where id in ('A', 'B', 'C')`;
+    await base.sql`update fils set dernier_auteur = 'cliente' where id = 'B'`;
+    await ecrireSimulation(base.db, simulation(a, 'A', 1, { reponseEquipeGmailId: 'e1', reponseEquipeLe: ilYa(1) }));
+    await ecrireSimulation(base.db, simulation(a, 'A', 2, { rangsDuFil: 2 }));
+    assert.deepEqual(await lireCouvertureHumain(base.db), { humain: 3, couverts: 1, nonCouverts: 2, nonCouvertsClienteDerniere: 1, lignesOuvertes: 1 });
   });
 
   it('i2. essais : espacés de 12 h ; une cible tentée cède sa place aux jamais tentées ; à ESSAIS_OMBRE_MAX elle sort des cibles, abandon compté', async () => {

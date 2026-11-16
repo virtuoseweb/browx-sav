@@ -1,19 +1,31 @@
 // Écriture des simulations (store/schema-simulations.ts), par le seul pas d'ombre (jobs/ombre-humain.ts). Ni le routeur, ni un envoi, ni le disjoncteur
 // ne l'importent (jobs/ombre-isolement.test.ts). Les lectures de l'application et des scripts sont dans store/revue-simulations.ts.
-import { and, asc, eq, like, not, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gt, isNull, like, not, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
 import { decisions, dossiers } from './schema.ts';
-import { concordances, simulations } from './schema-simulations.ts';
+import { avisSimulations, concordances, simulations } from './schema-simulations.ts';
 import type { Ecart, TexteInattendu } from './schema-simulations.ts';
 import { PREFIXES_EXECUTEUR } from './tableau.ts';
 
 export type LigneSimulation = typeof simulations.$inferInsert;
 
 // Premier calcul gagnant, par (fil, rang, version de l'ombre) : une simulation déjà écrite pour cette version n'est jamais remplacée (une version
-// corrigée du routeur écrit ses propres lignes : c'est ce qui permet de comparer les versions sur les mêmes fils). true si la ligne est neuve.
-export async function ecrireSimulation(db: Pick<Db, 'insert'>, ligne: LigneSimulation): Promise<boolean> {
-  const ecrites = await db.insert(simulations).values(ligne)
-    .onConflictDoNothing({ target: [simulations.filId, simulations.rang, simulations.versionOmbre] }).returning({ id: simulations.id });
+// corrigée du routeur écrit ses propres lignes : c'est ce qui permet de comparer les versions sur les mêmes fils). Seule exception : la ligne OUVERTE
+// (rang > 1 sans réponse de l'équipe : la cliente a écrit après la dernière réponse) est remplacée tant qu'elle reste ouverte, par un nouveau calcul
+// (la cliente a réécrit) ou par la réponse de l'équipe qui la ferme ; une ligne avec réponse n'est jamais touchée. true si la ligne est neuve ou remplacée.
+const NON_REMPLACEES = new Set(['id', 'decisionId', 'filId', 'rang', 'versionOmbre']);
+const remplacement = Object.fromEntries(Object.entries(getTableColumns(simulations)).filter(([cle]) => !NON_REMPLACEES.has(cle))
+  .map(([cle, c]) => [cle, sql.raw(`excluded."${c.name}"`)]));
+export async function ecrireSimulation(db: Pick<Db, 'insert' | 'delete'>, ligne: LigneSimulation): Promise<boolean> {
+  const ecrites = await db.insert(simulations).values(ligne).onConflictDoUpdate({
+    target: [simulations.filId, simulations.rang, simulations.versionOmbre], set: remplacement,
+    setWhere: sql`${simulations.rang} > 1 and ${simulations.reponseEquipeLe} is null`,
+  }).returning({ id: simulations.id });
+  // Une ligne remplacée a un autre contenu : les avis et le jugement posés sur l'ancien ne la concernent plus (ils sont retirés avec lui).
+  if (ecrites.length > 0 && ligne.rang !== undefined && ligne.rang > 1) {
+    await db.delete(avisSimulations).where(eq(avisSimulations.simulationId, ecrites[0]!.id));
+    await db.delete(concordances).where(eq(concordances.simulationId, ecrites[0]!.id));
+  }
   return ecrites.length > 0;
 }
 
@@ -22,6 +34,23 @@ export async function rangsSimules(db: Pick<Db, 'select'>, filId: string, versio
   const lignes = await db.select({ rang: simulations.rang }).from(simulations)
     .where(and(eq(simulations.filId, filId), eq(simulations.versionOmbre, versionOmbre)));
   return new Set(lignes.map((l) => l.rang));
+}
+
+// Lignes ouvertes du fil (rang > 1, sans réponse de l'équipe) : rang et date du message simulé (à défaut, instant du calcul). Le pas ne les refait que si la
+// cliente a écrit après ce message : comparer à l'instant du calcul (après les appels au modèle) manquerait un message arrivé pendant le calcul.
+export async function rangsOuverts(db: Pick<Db, 'select'>, filId: string, versionOmbre: string): Promise<Map<number, Date>> {
+  const lignes = await db.select({ rang: simulations.rang, le: sql<Date>`coalesce(${simulations.messageLe}, ${simulations.calculeLe})`.mapWith(simulations.calculeLe) }).from(simulations)
+    .where(and(eq(simulations.filId, filId), eq(simulations.versionOmbre, versionOmbre), gt(simulations.rang, 1), isNull(simulations.reponseEquipeLe)));
+  return new Map(lignes.map((l) => [l.rang, l.le]));
+}
+
+// La réponse de l'équipe arrive sur une ligne ouverte dont l'entrée n'a pas changé : seules les deux colonnes de réponse changent (aucun appel d'IA,
+// l'avis déjà donné reste valable). Sans effet sur une ligne qui a déjà sa réponse.
+export async function fermerRangOuvert(db: Pick<Db, 'update'>, filId: string, versionOmbre: string, rang: number, reponse: { id: string | null; le: Date }): Promise<boolean> {
+  const l = await db.update(simulations).set({ reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le })
+    .where(and(eq(simulations.filId, filId), eq(simulations.versionOmbre, versionOmbre), eq(simulations.rang, rang), gt(simulations.rang, 1), isNull(simulations.reponseEquipeLe)))
+    .returning({ id: simulations.id });
+  return l.length > 0;
 }
 
 // Codes d'une liste du routeur (signaux, familles) : seuls les caractères permis par la contrainte `simulations_faits`, vingt au plus.
@@ -61,7 +90,7 @@ export interface LigneAJuger {
 const RE_EXECUTEUR = `^(${PREFIXES_EXECUTEUR.join('|')}):`;
 
 // Simulations (une par réponse de l'équipe) puis décisions réelles « laissées à l'équipe » (exception, hors fil repris : celles-là sont remplacées par
-// leurs simulations) ; plus anciennes d'abord. Codes et identifiants seulement.
+// leur simulation de rang 1 quand celle-ci a sa réponse de l'équipe ; sans réponse, le juge l'écarte et la décision reste jugée) ; plus anciennes d'abord. Codes et identifiants seulement.
 export async function requeteLignesJuge(db: Pick<Db, 'select'>, versionJuge: string): Promise<LigneAJuger[]> {
   const sims = await db.select({
     id: simulations.id, decisionId: simulations.decisionId, dossierId: decisions.dossierId, filId: simulations.filId, rang: simulations.rang, messageGmail: simulations.messageGmail,
@@ -77,6 +106,7 @@ export async function requeteLignesJuge(db: Pick<Db, 'select'>, versionJuge: str
     deja: sql<boolean>`exists (select 1 from ${concordances} where ${concordances.decisionId} = ${decisions.id} and ${concordances.versionJuge} = ${versionJuge})`,
   }).from(decisions).leftJoin(dossiers, eq(dossiers.id, decisions.dossierId)).where(and(
     eq(decisions.route, 'exception'), not(eq(decisions.motif, 'fil_humain')), not(sql`${decisions.messageGmail} ~ ${RE_EXECUTEUR}`), not(like(decisions.versionRouteur, '%-rejeu')),
+    sql`not exists (select 1 from ${simulations} where ${simulations.decisionId} = ${decisions.id} and ${simulations.reponseEquipeLe} is not null)`, // sa simulation de rang 1 avec réponse la remplace (jamais deux lignes pour le même moment)
   )).orderBy(asc(decisions.decideLe), asc(decisions.id));
   return [
     ...sims.map((s): LigneAJuger => ({

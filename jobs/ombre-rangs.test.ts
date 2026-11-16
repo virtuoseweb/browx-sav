@@ -19,13 +19,38 @@ const ids = (f: FilGmail): string[] => f.messages.map((m) => m.id);
 
 describe('rangsDuFil', () => {
   it('rang 1 : exactement le fil de couperAvantReponse, réponse de l\'équipe relevée, contexte non retiré', () => {
-    const lu = fil(c('c1'), e('e1'), c('c2'));
+    const lu = fil(c('c1'), e('e1'));
     const { rangs, horsRang } = rangsDuFil(lu, BOITE);
     assert.equal(horsRang, 0);
     assert.equal(rangs.length, 1);
+    assert.equal(rangs[0]!.ouvert, undefined);
     assert.deepEqual(rangs[0]!.fil, couperAvantReponse(lu, BOITE));
     assert.deepEqual([rangs[0]!.rang, rangs[0]!.reponseId, rangs[0]!.contexteEquipeRetire], [1, 'e1', false]);
     assert.equal(rangs[0]!.reponseLe!.getTime(), lu.messages[1]!.date);
+  });
+
+  it('rang ouvert : la cliente a écrit après la dernière réponse de l\'équipe : un rang de plus en fin de liste, sans réponse, fil sans les messages de l\'équipe, contexte retiré', () => {
+    const lu = fil(c('c1'), e('e1'), c('c2'), c('c3'));
+    const { rangs, horsRang } = rangsDuFil(lu, BOITE);
+    assert.equal(horsRang, 0);
+    assert.deepEqual(rangs.map((r) => [r.rang, r.reponseId, r.contexteEquipeRetire, r.ouvert ?? false]), [[1, 'e1', false, false], [2, null, true, true]]);
+    assert.deepEqual(ids(rangs[1]!.fil), ['c1', 'c2', 'c3']);
+    assert.equal(rangs[1]!.reponseLe, null);
+  });
+
+  it('pas de rang ouvert : fil qui finit par l\'équipe, par une réponse automatique ou un rebond, ou sans réponse de l\'équipe du tout (rang 1 sans réponse, inchangé)', () => {
+    assert.deepEqual(rangsDuFil(fil(c('c1'), e('e1'), c('c2'), e('e2')), BOITE).rangs.map((r) => r.rang), [1, 2]);
+    const auto = c('a1', { entetes: { 'auto-submitted': 'auto-replied' } });
+    assert.deepEqual(rangsDuFil(fil(c('c1'), e('e1'), auto), BOITE).rangs.map((r) => r.ouvert ?? false), [false]);
+    assert.deepEqual(rangsDuFil(fil(c('c1')), BOITE).rangs.map((r) => [r.rang, r.reponseId, r.ouvert ?? false]), [[1, null, false]]);
+  });
+
+  it('rang ouvert au-delà de RANG_MAX : jamais simulé (contrainte simulations_rang), compté en horsRang', () => {
+    const ms: MessageGmail[] = [];
+    for (let k = 1; k <= RANG_MAX; k += 1) ms.push(c(`c${k}`), e(`e${k}`));
+    ms.push(c('cfin'));
+    const { rangs, horsRang } = rangsDuFil(fil(...ms), BOITE);
+    assert.deepEqual([rangs.length, horsRang, rangs.some((r) => r.ouvert === true)], [RANG_MAX, 1, false]);
   });
 
   it('trois échanges : trois rangs, dernier message de la cliente distinct à chaque rang, aucun message de l\'équipe dans les rangs 2 et 3, tous ceux de la cliente gardés', () => {

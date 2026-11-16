@@ -300,6 +300,36 @@ describe('simulations, avis et concordances sur Postgres', { skip: URL_BASE ? fa
     assert.equal(lignes[1]!.avis.length, 1);
   });
 
+  const REPONSE = { reponseEquipeGmailId: 'rep-1', reponseEquipeLe: new Date('2026-11-12T09:00:00Z') };
+
+  it('fil devenu HUMAIN (première décision autre que fil_humain) : sans réponse, la décision reste jugée, vue et comptée ; avec réponse, sa simulation la remplace partout', async () => {
+    const d = await decision('E', 'e1', { motif: 'intention_autre_sav_sans_flux' });
+    await ecrireSimulation(base.db, sim(d, 'E', 1));
+    await ecrireAvis(base.db, { auteur: 'a@b.test', cible: { genre: 'decision', id: d }, verdict: 'juste' });
+    const genres = async () => ({
+      juge: (await requeteLignesJuge(base.db, 'j')).filter((l) => l.filId === 'E').map((l) => l.cible.genre),
+      cartes: (await lireCartes(base.db, ['E'])).map((c) => c.cible.genre),
+      mesure: (await lireLignesMesure(base.db)).filter((l) => l.filId === 'E').map((l) => l.cible.genre),
+    });
+    assert.deepEqual(await genres(), { juge: ['simulation', 'decision'], cartes: ['decision'], mesure: ['decision'] }, 'sans réponse : la décision porte le moment');
+    await base.db.update(simulations).set(REPONSE).where(eq(simulations.decisionId, d));
+    assert.deepEqual(await genres(), { juge: ['simulation'], cartes: ['simulation'], mesure: ['simulation'] }, 'avec réponse : une seule ligne par moment');
+  });
+
+  it('ecrireSimulation : la ligne ouverte remplacée perd ses avis et son jugement ; une ligne avec réponse n\'est jamais touchée', async () => {
+    const d = await decision('G', 'g1');
+    await ecrireSimulation(base.db, sim(d, 'G', 1, REPONSE));
+    assert.equal(await ecrireSimulation(base.db, sim(d, 'G', 2)), true);
+    const [ouverte] = await base.db.select().from(simulations).where(eq(simulations.rang, 2));
+    await ecrireAvis(base.db, { auteur: 'a@b.test', cible: { genre: 'simulation', id: ouverte!.id }, verdict: 'juste' });
+    await ecrireConcordance(base.db, { cible: { genre: 'simulation', id: ouverte!.id }, versionJuge: 'j', processusEquipe: null, intentionTraitee: null, confiance: null, verdictJuge: 'non_comparable_juge', ecart: 'non_comparable', reponseEquipeLe: null });
+    assert.equal(await ecrireSimulation(base.db, sim(d, 'G', 2, { codeMessage: 'T7' })), true, 'la cliente a réécrit : remplacée');
+    assert.equal((await base.db.select().from(avisSimulations)).length, 0);
+    assert.equal((await base.db.select().from(concordances)).length, 0);
+    assert.equal((await base.db.select().from(simulations).where(eq(simulations.rang, 2)))[0]!.codeMessage, 'T7');
+    assert.equal(await ecrireSimulation(base.db, sim(d, 'G', 1, { codeMessage: 'T7' })), false, 'ligne avec réponse : intacte');
+  });
+
   it('requeteLignesJuge : simulations puis exceptions réelles laissées à l\'équipe (ni fil_humain, ni exécuteur, ni rejeu, ni modèle envoyé) ; ecrireConcordance remplace le jugement de la même version', async () => {
     const humaine = await decision('B', 'b1');
     await ecrireSimulation(base.db, sim(humaine, 'B', 1));

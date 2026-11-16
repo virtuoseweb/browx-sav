@@ -7,7 +7,7 @@ import { and, asc, eq, inArray, isNull, like, lt, not, or, sql } from 'drizzle-o
 import type { Db, Observation } from './db.ts';
 import { requeteParametre } from './db.ts';
 import { configurationEnTexte, lecturePiecesOuverte, modelesEffectifs, reglageLecturePieces } from './modeles.ts';
-import { decisions, observationsColis, passages } from './schema.ts';
+import { brouillons, decisions, envois, fils, observationsColis, passages, tickets } from './schema.ts';
 import { essaisOmbre, routesOmbre } from './schema-ombre.ts';
 import { simulations } from './schema-simulations.ts';
 import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, decisionDeLExecuteur } from './tableau.ts';
@@ -43,7 +43,9 @@ const activiteRecente = (jours: number) => sql`exists (select 1 from ${decisions
 const asimuler = (version: string) => sql`(not exists (select 1 from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId} and "s"."version_ombre" = ${version})
   or (select count(*) < max("s"."rangs_du_fil") from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId} and "s"."version_ombre" = ${version})
   or exists (select 1 from ${decisions} as "r" where "r"."fil_id" = ${decisions.filId} and "r"."motif" = 'fil_humain' and "r"."message_gmail" !~ ${RE_EXECUTEUR}
-    and "r"."version_routeur" not like ${'%-rejeu'} and "r"."decide_le" > (select max("s"."calcule_le") from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId} and "s"."version_ombre" = ${version})))`;
+    and "r"."version_routeur" not like ${'%-rejeu'} and "r"."decide_le" > (select max("s"."calcule_le") from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId} and "s"."version_ombre" = ${version}))
+  or exists (select 1 from ${simulations} as "so" join ${fils} as "fo" on "fo"."id" = "so"."fil_id" where "so"."fil_id" = ${decisions.filId} and "so"."version_ombre" = ${version}
+    and "so"."rang" > 1 and "so"."reponse_equipe_le" is null and "fo"."dernier_message_le" > coalesce("so"."message_le", "so"."calcule_le")))`;
 const dejaSimule = sql`exists (select 1 from ${simulations} as "s" where "s"."fil_id" = ${decisions.filId})`;
 
 // Au-delà, une cible sans issue n'est plus retentée (abandonnée, comptée par scripts/mesure-ombre.ts).
@@ -73,23 +75,45 @@ export async function deverrouillerOmbre(db: Pick<Db, 'execute'>): Promise<boole
   return (lignes as unknown as { ok: boolean }[])[0]?.ok === true;
 }
 
-// Cibles : fils dont la PREMIÈRE décision du routeur est exception/fil_humain (R11 a, l'équipe a pris la main), avec une décision récente, à simuler pour
-// `version` (asimuler), tentés moins de ESSAIS_OMBRE_MAX fois tant qu'aucune simulation n'existe (une cible sans issue cède sa place), et pas depuis
-// ESPACEMENT_ESSAIS_H heures ; les moins tentées d'abord, puis les plus anciennes, au plus `limite`. Un fil déjà simulé n'est plus limité en nombre
-// d'essais (un nouveau rang peut arriver des semaines après), seulement espacé.
+// Fil devenu HUMAIN (état du fil : réponse de l'équipe dans Gmail, ou prise de main depuis l'application ; la lecture du fil les distingue : sans réponse de
+// l'équipe, rang 1 sans réponse) : « sans envoi, ticket ni brouillon réels » du service sur le fil ou sur le dossier de la décision, pour ne jamais
+// doubler un flux réel. Les envois manuels et les campagnes (gestes de l'équipe elle-même) ne l'écartent pas.
+const sansFluxReel = sql`(not exists (select 1 from ${envois} as "ev" where "ev"."statut" in ('planifie', 'prevu', 'envoye', 'ambigu')
+    and ("ev"."fil_id" = ${decisions.filId} or (${decisions.dossierId} is not null and "ev"."dossier_id" = ${decisions.dossierId})))
+  and not exists (select 1 from ${tickets} as "tk" where "tk"."statut" in ('prevu', 'cree', 'ambigu')
+    and ("tk"."dossier_id" = ${decisions.dossierId} or exists (select 1 from ${decisions} as "dt" where "dt"."id" = "tk"."decision_id" and "dt"."fil_id" = ${decisions.filId})))
+  and not exists (select 1 from ${brouillons} as "br" where "br"."statut" in ('cree', 'envoye') and "br"."fil_id" = ${decisions.filId}))`;
+const filDevenuHumain = sql`exists (select 1 from ${fils} as "fh" where "fh"."id" = ${decisions.filId} and "fh"."etat" = 'HUMAIN')`;
+
+// Cibles : fils dont la PREMIÈRE décision du routeur est exception/fil_humain (R11 a, l'équipe a pris la main), ou dont le fil est devenu HUMAIN sans
+// flux réel (cible élargie, `etendue` : quelle que soit sa première décision ; la ligne de la première lecture n'est alors jamais écrite), avec une
+// décision récente, à simuler pour `version` (asimuler), tentés moins de ESSAIS_OMBRE_MAX fois tant qu'aucune simulation n'existe (une cible sans issue
+// cède sa place), et pas depuis ESPACEMENT_ESSAIS_H heures ; les moins tentées d'abord, puis les plus anciennes, au plus `limite`. Un fil déjà simulé
+// n'est plus limité en nombre d'essais (un nouveau rang peut arriver des semaines après), seulement espacé.
+function conditionCibles(o: { jours: number; version: string }) {
+  return and(
+    not(decisionDeLExecuteur), not(like(decisions.versionRouteur, '%-rejeu')), not(like(decisions.versionRouteur, '%+fil:%')),
+    or(and(eq(decisions.motif, 'fil_humain'), eq(decisions.route, 'exception')), and(filDevenuHumain, sansFluxReel)),
+    premiereDuFil, activiteRecente(o.jours), asimuler(o.version),
+    or(isNull(essaisOmbre.essais), lt(essaisOmbre.essais, ESSAIS_OMBRE_MAX), dejaSimule),
+    or(isNull(essaisOmbre.derniereTentative), lt(essaisOmbre.derniereTentative, sql`now() - make_interval(hours => ${ESPACEMENT_ESSAIS_H}::int)`)),
+  );
+}
 export function requeteCiblesOmbre(db: Lecture, o: { jours: number; limite: number; version: string }) {
-  return db.select({ decisionId: decisions.id, filId: decisions.filId, messageGmail: decisions.messageGmail, versionRouteur: decisions.versionRouteur })
+  return db.select({
+    decisionId: decisions.id, filId: decisions.filId, messageGmail: decisions.messageGmail, versionRouteur: decisions.versionRouteur,
+    etendue: sql<boolean>`not (${decisions.motif} = 'fil_humain' and ${decisions.route} = 'exception')`.mapWith(Boolean),
+  })
     .from(decisions)
     .leftJoin(essaisOmbre, eq(essaisOmbre.decisionId, decisions.id))
-    .where(and(
-      eq(decisions.motif, 'fil_humain'), eq(decisions.route, 'exception'), not(decisionDeLExecuteur),
-      not(like(decisions.versionRouteur, '%-rejeu')), not(like(decisions.versionRouteur, '%+fil:%')),
-      premiereDuFil, activiteRecente(o.jours), asimuler(o.version),
-      or(isNull(essaisOmbre.essais), lt(essaisOmbre.essais, ESSAIS_OMBRE_MAX), dejaSimule),
-      or(isNull(essaisOmbre.derniereTentative), lt(essaisOmbre.derniereTentative, sql`now() - make_interval(hours => ${ESPACEMENT_ESSAIS_H}::int)`)),
-    ))
+    .where(conditionCibles(o))
     .orderBy(sql`coalesce(${essaisOmbre.essais}, 0)`, asc(decisions.decideLe), asc(decisions.id))
     .limit(o.limite);
+}
+// Cibles éligibles, sans plafond : le plafond de l'exécution (`limite`) laisse de côté la différence, que le passage compte (jobs/ombre-humain.ts).
+export async function compterCiblesOmbre(db: Lecture, o: { jours: number; version: string }): Promise<number> {
+  const [l] = await db.select({ n: sql<number>`count(*)::int` }).from(decisions).leftJoin(essaisOmbre, eq(essaisOmbre.decisionId, decisions.id)).where(conditionCibles(o));
+  return l?.n ?? 0;
 }
 
 // Une tentative de plus pour chaque cible donnée, juste avant son calcul (jobs/ombre-humain.ts) : un plantage pendant son calcul compte aussi, une
@@ -148,6 +172,7 @@ export function requeteAbandonsOmbre(db: Lecture) {
     .where(and(
       or(sql`${essaisOmbre.essais} >= ${ESSAIS_OMBRE_MAX}`, sql`${decisions.decideLe} <= now() - make_interval(days => ${OMBRE_JOURS_CHAINE}::int)`),
       sql`not exists (select 1 from ${routesOmbre} where ${routesOmbre.decisionId} = ${essaisOmbre.decisionId})`,
+      sql`not exists (select 1 from ${simulations} where ${simulations.decisionId} = ${essaisOmbre.decisionId})`, // cible élargie : pas de ligne de première lecture, sa simulation fait l'issue
     ))
     .orderBy(asc(essaisOmbre.decisionId));
 }
@@ -185,4 +210,19 @@ export async function lireOmbreDesDossiers(db: Pick<Db, 'select'>, ids: readonly
     .where(and(inArray(decisions.dossierId, [...ids]), eq(routesOmbre.memeMessage, true), sql`${routesOmbre.decisionId} = ${sql.raw(DERNIERE_DECISION_ROUTEUR_SQL('"decisions"."dossier_id"'))}`)).orderBy(asc(routesOmbre.decisionId));
   for (const x of l) if (x.dossier !== null) par.set(x.dossier, { ...x, dossier: x.dossier }); // le plus récent écrase
   return par;
+}
+
+// Couverture des fils HUMAIN par les simulations (scripts/mesure-ombre.ts) : fils couverts (au moins une simulation, toute version), non couverts, dont
+// ceux dont le dernier message est de la cliente (indicateur seul d'un rang ouvert à venir : le message n'est lu qu'au calcul), et lignes ouvertes écrites.
+export interface CouvertureHumain { humain: number; couverts: number; nonCouverts: number; nonCouvertsClienteDerniere: number; lignesOuvertes: number }
+export async function lireCouvertureHumain(db: Lecture): Promise<CouvertureHumain> {
+  const [l] = await db.select({
+    humain: sql<number>`count(*)::int`,
+    couverts: sql<number>`(count(*) filter (where exists (select 1 from ${simulations} as "s" where "s"."fil_id" = "fils"."id")))::int`,
+    nonCouvertsClienteDerniere: sql<number>`(count(*) filter (where "fils"."dernier_auteur" = 'cliente' and not exists (select 1 from ${simulations} as "s" where "s"."fil_id" = "fils"."id")))::int`,
+    lignesOuvertes: sql<number>`(select count(*) from ${simulations} as "so" where "so"."rang" > 1 and "so"."reponse_equipe_le" is null)::int`,
+  }).from(fils).where(eq(fils.etat, 'HUMAIN'));
+  const humain = l?.humain ?? 0;
+  const couverts = l?.couverts ?? 0;
+  return { humain, couverts, nonCouverts: humain - couverts, nonCouvertsClienteDerniere: l?.nonCouvertsClienteDerniere ?? 0, lignesOuvertes: l?.lignesOuvertes ?? 0 };
 }

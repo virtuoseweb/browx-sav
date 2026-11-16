@@ -215,7 +215,7 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   return {
     genre: c.cible.genre, id: c.cible.id, cle: `${c.cible.genre}-${c.cible.id}`, le: c.le,
     titre: reel ? CARTE.titreDecision : CARTE.titreSimulation,
-    rang, rangPhrase: rang === null ? null : CARTE.rang(rang), sansReponsesPrecedentes: !reel && c.contexteEquipeRetire,
+    rang, rangPhrase: rang === null ? null : rang > 1 && c.reponseEquipeLe === null ? CARTE.rangOuvert : CARTE.rang(rang), sansReponsesPrecedentes: !reel && c.contexteEquipeRetire,
     laissee, rien: rien || (!laissee && aucunGeste), headline, gestes: bloque || !laissee ? gestes : [], gestesSiAutorise: bloque,
     pourquoi, faits: faitsDe(c), arret: laissee ? etape : null,
     relance: tickets && !laissee ? CARTE.relance(dateLongue(ajouterJoursOuvres(c.le, RELANCE_JOURS_OUVRES))) : null,
