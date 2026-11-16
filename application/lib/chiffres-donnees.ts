@@ -13,7 +13,7 @@ import { CHOIX_DEFAUT, enParametres, lireChoix, resoudrePeriode } from './chiffr
 import type { Choix, CodeChoix, PeriodeResolue, Plage } from './chiffres-periodes.ts';
 import { agregerPlage, comparerPlages, decomposerEcart, moisLu, moisPlus } from './chiffres-ventes.ts';
 import type { AgregatPlage, Comparaison, Decomposition, JourHisto, MoisSerie } from './chiffres-ventes.ts';
-import { analyserClientele, repartitionNouvelles } from './chiffres-clientele.ts';
+import { analyserClientele, PREMIER_JOUR_BOUTIQUE, repartitionNouvelles } from './chiffres-clientele.ts';
 import type { MoisClientele, SortieClientele } from './chiffres-clientele.ts';
 import { ficheProduit, lignesProduits, periodesDuVerdict, trierEtFiltrer, verdictProduit } from './chiffres-produits.ts';
 import type { FicheProduit, LigneProduit, OptionsTableau, ProduitPeriode, Verdict } from './chiffres-produits.ts';
@@ -309,10 +309,11 @@ export function etatDetail(c: Couverture): EtatDetail {
   if (c.premierJour !== null && c.premierJourDetail > c.premierJour) return { etat: 'partiel', depuis: c.premierJourDetail };
   return { etat: 'complet' };
 }
-// Mois couverts : chaque jour du mois depuis l'ouverture et jusqu'à D est calculé (le mois d'ouverture n'est pas « incomplet » pour les jours d'avant).
-function moisCouvertsDe(b: BaseChiffres): Set<string> {
+// Mois couverts : chaque jour du mois depuis l'ouverture de la boutique et jusqu'à D est calculé (le mois d'ouverture n'est pas « incomplet » pour les
+// jours d'avant). L'ouverture est celle de la boutique, pas le premier jour lu : un historique qui commence le 5 août laisse août incomplet (comme Ventes).
+export function moisCouvertsDe(b: Pick<BaseChiffres, 'jours' | 'dernierJour'>): Set<string> {
   const lus = new Set(b.jours.map((j) => j.jour));
-  const ouverture = b.jours[0]?.jour ?? b.dernierJour;
+  const ouverture = PREMIER_JOUR_BOUTIQUE;
   const couverts = new Set<string>();
   for (let m = ouverture.slice(0, 7); m <= b.dernierJour.slice(0, 7); m = moisPlus(m, 1)) {
     const de = `${m}-01` < ouverture ? ouverture : `${m}-01`;

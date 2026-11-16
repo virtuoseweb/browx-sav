@@ -571,3 +571,16 @@ describe('Mes chiffres · trous de détail (fusion du lot GARDE)', async () => {
     assert.equal(mixte.premierJourDetail, '2026-01-01');
   });
 });
+
+describe('Mes chiffres · mois couverts de la fiche produit', async () => {
+  const { moisCouvertsDe } = await import('./chiffres-donnees.ts');
+  const jours = (de: string, a: string) => { const r: { jour: string }[] = []; for (let d = new Date(`${de}T12:00:00Z`); d.toISOString().slice(0, 10) <= a; d.setUTCDate(d.getUTCDate() + 1)) r.push({ jour: d.toISOString().slice(0, 10) }); return r; };
+  it('un historique qui commence le 5 août laisse août incomplet, comme la page Ventes', () => {
+    const c = moisCouvertsDe({ jours: jours('2026-08-05', '2026-11-14') as never, dernierJour: '2026-11-14' });
+    assert.deepEqual([...c].sort(), ['2026-09', '2026-10', '2026-11']);
+  });
+  it('le mois d\'ouverture de la boutique (22 octobre 2024) est couvert sans les jours d\'avant', () => {
+    const c = moisCouvertsDe({ jours: jours('2024-10-22', '2024-11-30') as never, dernierJour: '2024-11-30' });
+    assert.deepEqual([...c].sort(), ['2024-10', '2024-11']);
+  });
+});
