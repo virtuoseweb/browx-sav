@@ -49,7 +49,7 @@ jobs:
       # fixtures à qui il manque des champs ajoutés depuis (LigneAgregable, modeleEmpreinte, ContexteDecision), doublures typées « never »,
       # et Sql passé à un paramètre Requete. Les tests tournent sous node (types effacés) : le code de production est typé, pas ses fixtures.
       - run: application/node_modules/.bin/tsc -p tsconfig.json --noEmit
-      # Tests sur base réelle, une base neuve par fichier ; échoue si contrats-chiffres.spec.ts manque, si un fichier de la liste n’a pas de plancher ou passe moins que lui, ou si le total passé tombe sous 1006 (voir le script).
+      # Tests sur base réelle, une base neuve par fichier ; échoue si contrats-chiffres.spec.ts manque, si un fichier de la liste n’a pas de plancher ou passe moins que lui, ou si le total passé tombe sous 1014 (voir le script).
       - run: scripts/tests-base-ci.sh
         env:
           CI_PG_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres

@@ -9,10 +9,10 @@
 # Les bases se créent et se suppriment par scripts/base-jetable.mjs (paquet « postgres » de la racine) : aucun client psql ni createdb requis.
 # Échoue si un fichier échoue, si application/lib/contrats-chiffres.spec.ts est absent de la liste, si un fichier de la liste n'a pas de plancher dans plancher_de
 # ou passe moins que lui, ou si le total des tests passés tombe sous MIN_TOTAL. Un describe sauté n'entre pas dans « skipped » : seul le nombre de pass protège.
-# Planchers mesurés le 2026-11-16 sur Postgres.app 18 : 50 fichiers, 1006 tests passés, 0 sauté (MIN_TOTAL = somme des planchers). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
+# Planchers mesurés le 2026-11-16 sur Postgres.app 18 : 51 fichiers, 1014 tests passés, 0 sauté (MIN_TOTAL = somme des planchers). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
 set -u
 
-MIN_TOTAL=1006
+MIN_TOTAL=1014
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -20,6 +20,7 @@ plancher_de() {
     application/lib/agent-sav.spec.ts) echo 56 ;;
     application/lib/chiffres-sav-lecture.spec.ts) echo 22 ;;
     application/lib/contrats-chiffres.spec.ts) echo 54 ;;
+    application/lib/echanges-base.spec.ts) echo 8 ;;
     application/lib/avis-action.spec.ts) echo 5 ;;
     application/lib/categorie-jamais-perdue.spec.ts) echo 4 ;;
     application/lib/demandes-base.spec.ts) echo 9 ;;
