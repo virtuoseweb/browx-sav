@@ -202,6 +202,69 @@ describe('agrégat des ventes : workflow', () => {
   });
 });
 
+// Interrupteur RGPD du détail par commande : la finalité « pilotage commercial » n'est pas validée par Brow.X. Une seule fonction pure décide (detailAutorise), lue par
+// les appelants ; le store ne lit jamais l'environnement ; le workflow ne pose pas la variable ; les modèles d'environnement la listent vide ; les documents la disent.
+describe('interrupteur VENTES_DETAIL : sources, workflow, modèles d\'environnement, documents', () => {
+  const sansCommentaires = (c: string): string => lire(c).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const JOBS = ['jobs/ventes.ts', 'jobs/ventes-histo.ts', 'jobs/ventes-actualiser.ts'];
+
+  it('store/ventes.ts ne lit jamais l\'environnement ni VENTES_DETAIL (GM12) : la décision lui est passée explicitement', () => {
+    const src = sansCommentaires('store/ventes.ts');
+    assert.doesNotMatch(src, /process\.env|import\.meta\.env|VENTES_DETAIL|detailAutorise/);
+  });
+
+  it('détail : une seule fonction, définie dans store/ventes-calcul.ts, importée par les trois jobs ; aucun autre jobs ne compare VENTES_DETAIL', () => {
+    assert.match(sansCommentaires('store/ventes-calcul.ts'), /export (?:function|const) detailAutorise\b/);
+    for (const f of JOBS) assert.match(sansCommentaires(f), /detailAutorise\(/, f);
+    for (const f of JOBS) assert.doesNotMatch(sansCommentaires(f), /VENTES_DETAIL\s*(===|!==|==|!=|\?)|\.VENTES_DETAIL\b(?!\s*\))/, `${f} : pas de comparaison locale`);
+  });
+
+  it('le pas CLI du cron décide par optionsDuCli(env) (testée), sans option imposée : lancerVentes reçoit ces options telles quelles ; actualiserVentes n\'a pas d\'option detail', () => {
+    const cli = sansCommentaires('jobs/ventes.ts');
+    assert.match(cli, /export function optionsDuCli\(/);
+    assert.match(cli, /const options = optionsDuCli\(env\);/);
+    assert.match(cli, /rattrapageJours: rattrapage, \.\.\.options\b/);
+    assert.doesNotMatch(cli, /detailAutorise\(env\)[\s\S]*detailAutorise\(/);
+    assert.doesNotMatch(sansCommentaires('jobs/ventes-actualiser.ts'), /\bdetail\?:|o\.detail\b/);
+  });
+
+  it('chaque appel de ecrireJour par un job passe `detail` explicitement (jamais l\'oubli qui ouvrirait ou fermerait en silence)', () => {
+    let appels = 0;
+    for (const f of JOBS) {
+      const src = sansCommentaires(f);
+      for (const m of src.matchAll(/\becrireJour\(([^;]*?)\);/g)) {
+        if (/import|function/.test(m[0])) continue;
+        appels++;
+        assert.match(m[1]!, /\{\s*detail\b/, `${f} : ${m[0].slice(0, 80)}`);
+      }
+    }
+    assert.ok(appels >= 2, `${appels} appels vus`);
+  });
+
+  it('le workflow ne pose pas VENTES_DETAIL (GM11 : à ajouter seulement après la validation de Brow.X) mais le dit en commentaire', () => {
+    const yml = lire('.github/workflows/passage.yml');
+    const code = yml.replace(/^\s*#.*$/gm, '').replace(/\s#.*$/gm, ''); // la variable n'est posée par aucune clé (le commentaire peut la nommer)
+    assert.doesNotMatch(code, /VENTES_DETAIL/);
+    assert.match(yml, /#[^\n]*VENTES_DETAIL[^\n]*\n(?:\s*#[^\n]*\n)*?\s*#[^\n]*Brow\.X/);
+  });
+
+  it('.env.example et application/.env.example listent VENTES_DETAIL vide (jamais « oui » : une copie ne doit pas ouvrir le traitement), avec une phrase', () => {
+    for (const f of ['.env.example', 'application/.env.example']) {
+      const src = lire(f);
+      assert.equal(src.split('\n').filter((l) => /^VENTES_DETAIL=/.test(l)).join('|'), 'VENTES_DETAIL=', f);
+      const i = src.split('\n').findIndex((l) => l === 'VENTES_DETAIL=');
+      assert.match(src.split('\n').slice(Math.max(0, i - 4), i).join('\n'), /#.*(Brow\.X|valid)/i, `${f} : phrase`);
+    }
+  });
+
+  it('les trois documents disent l\'interrupteur et l\'état actuel (coupé)', () => {
+    for (const f of ['docs/rgpd/registre-traitement.md', 'docs/architecture.md', 'docs/capacites-sav.md']) {
+      const src = lire(f);
+      assert.match(src, /`VENTES_DETAIL`[\s\S]{0,900}coupé/, `${f} : l'interrupteur et l'état actuel (coupé)`);
+    }
+  });
+});
+
 // Aucun gid ne rejoint la base : un job complet (catalogue puis 61 jours, niveau commande et ligne) sur la fausse boutique de 26 mois, puis TOUTES les colonnes
 // texte des six tables, lues dans information_schema (une colonne ajoutée plus tard est lue aussi). Les colonnes de clé hachée ne contiennent que 64 hexadécimaux ;
 // les autres ni `gid://`, ni `@`, ni numéro `#…`, ni aucun identifiant client de la fausse boutique.
@@ -225,7 +288,7 @@ describe('agrégat des ventes : aucun gid ni identifiant client en base après u
 
   it('toutes les colonnes texte des six tables : clés hachées en 64 hexadécimaux, ailleurs ni gid, ni @, ni #…, ni identifiant client (MD10)', async () => {
     const b = boutiqueFactice(boutique.commandes, { maintenant: MAINTENANT, variantes: boutique.variantes });
-    const bilan = await lancerVentes({ db: base.db, config: b.config, maintenant: MAINTENANT, journal: () => {}, hacheur: hacheurDeLEnvironnement() });
+    const bilan = await lancerVentes({ db: base.db, config: b.config, maintenant: MAINTENANT, journal: () => {}, hacheur: hacheurDeLEnvironnement(), detail: true });
     assert.equal(bilan.joursRecalcules.length, 61);
     const colonnes = await base.sql`select table_name as t, column_name as c from information_schema.columns
       where table_schema = 'public' and table_name in ${base.sql(TABLES)} and data_type in ('text', 'character varying') order by 1, 2`;

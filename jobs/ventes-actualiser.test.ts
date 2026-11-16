@@ -67,10 +67,63 @@ describe('Actualiser sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
     await base.sql`delete from parametres where cle = 'interrupteur_arret'`;
     await base.sql`drop trigger if exists test_actualiser_refus on ventes_jours`;
     b = boutiqueFactice(commandes(), { maintenant: DEPART });
-    await lancerVentes({ db: base.db, config: b.config, maintenant: DEPART, journal: () => {}, hacheur: hacheurDeLEnvironnement() }); // état du cron
+    await lancerVentes({ db: base.db, config: b.config, maintenant: DEPART, journal: () => {}, hacheur: hacheurDeLEnvironnement(), detail: true }); // état du cron (détail écrit : comportement d'avant)
     b.appels.length = 0;
   });
   after(async () => { if (base) { await base.sql`drop trigger if exists test_actualiser_refus on ventes_jours`; await base.fermer(); } });
+
+  describe('interrupteur du détail par commande (VENTES_DETAIL)', () => {
+    const nbCommandes = async () => Number((await base.sql`select count(*) as n from ventes_commandes`)[0]!.n);
+    const sansDetail = async () => Number((await base.sql`select count(*) as n from ventes_jours where detail_le is null`)[0]!.n);
+    const espion = () => {
+      const appels = { n: 0 };
+      const h = hacheurDeLEnvironnement();
+      return { appels, hacheur: { client: (g: string) => { appels.n++; return h.client(g); }, commande: (x: string) => { appels.n++; return h.commande(x); } } };
+    };
+
+    it('coupé (environnement sans la variable) : les 3 jours recalculés n\'ont plus de commandes ni detail_le, aucune clé calculée ; agrégat identique', async () => {
+      assert.equal(await nbCommandes(), 61);
+      const [avant] = await base.sql`select sum(commandes)::int as c, sum(total_centimes)::bigint as t from ventes_jours`;
+      const e = espion();
+      const r = await actualiser(plus(20 * 60), { env: {}, hacheur: e.hacheur });
+      assert.equal(r.etat, 'ok', JSON.stringify(r));
+      assert.equal(e.appels.n, 0, 'GM6 : hacheur non appelé');
+      assert.equal(await nbCommandes(), 61 - JOURS_ACTUALISER);
+      assert.equal(await sansDetail(), JOURS_ACTUALISER);
+      const [apres] = await base.sql`select sum(commandes)::int as c, sum(total_centimes)::bigint as t from ventes_jours`;
+      assert.deepEqual({ ...apres }, { ...avant });
+    });
+
+    it('« oui » : comportement d\'avant, le détail est réécrit (61 jours au détail, avec clés hachées)', async () => {
+      const e = espion();
+      const r = await actualiser(plus(20 * 60), { env: { VENTES_DETAIL: 'oui' }, hacheur: e.hacheur });
+      assert.equal(r.etat, 'ok', JSON.stringify(r));
+      assert.ok(e.appels.n > 0, 'le hacheur sert');
+      assert.equal(await nbCommandes(), 61);
+      assert.equal(await sansDetail(), 0);
+    });
+
+    for (const v of ['Oui', 'OUI', 'true', '1', ' oui', 'oui ', '']) {
+      it(`valeur ${JSON.stringify(v)} refusée : détail coupé`, async () => {
+        assert.equal((await actualiser(plus(20 * 60), { env: { VENTES_DETAIL: v } })).etat, 'ok');
+        assert.equal(await sansDetail(), JOURS_ACTUALISER);
+      });
+    }
+
+    it('sans environnement donné : lit process.env (l\'appelant de l\'application n\'a rien à passer) ; absente : coupé, « oui » : ouvert', async () => {
+      const avant = process.env.VENTES_DETAIL;
+      try {
+        delete process.env.VENTES_DETAIL;
+        assert.equal((await actualiser(plus(20 * 60))).etat, 'ok');
+        assert.equal(await sansDetail(), JOURS_ACTUALISER);
+        process.env.VENTES_DETAIL = 'oui';
+        assert.equal((await actualiser(plus(20 * 60 + 300))).etat, 'ok');
+        assert.equal(await sansDetail(), 0);
+      } finally {
+        if (avant === undefined) delete process.env.VENTES_DETAIL; else process.env.VENTES_DETAIL = avant;
+      }
+    });
+  });
 
   it('ok : les 3 derniers jours recalculés même sans commande modifiée, la commande de l\'après-midi comptée, curseurs posés, verrou rendu, connexion fermée', async () => {
     const avant = await connexions();

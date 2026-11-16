@@ -13,7 +13,7 @@ import { ventesJours, ventesJoursProduits } from '../store/schema-ventes.ts';
 import { CLE_CATALOGUE, CLE_MAJ, deverrouillerVentes, hacheurDeLEnvironnement, lireAgregat, lireMaj, verrouillerVentes } from '../store/ventes.ts';
 import { evolutionProduits } from '../application/lib/business.ts';
 import { jourDeParis, jourPlus, joursDe } from '../store/ventes-calcul.ts';
-import { BUDGET_MS, BUDGET_RATTRAPAGE_MS, PAGES_MAX, RATTRAPAGE_JOURS_MAX, codeDeSortie, lancerVentes, lireArguments, resumerBilan } from './ventes.ts';
+import { BUDGET_MS, BUDGET_RATTRAPAGE_MS, PAGES_MAX, RATTRAPAGE_JOURS_MAX, codeDeSortie, lancerVentes, lireArguments, optionsDuCli, resumerBilan } from './ventes.ts';
 import { boutiqueFactice } from './ventes-boutique-factice.ts';
 import type { CommandeFactice } from './ventes-boutique-factice.ts';
 
@@ -35,6 +35,18 @@ describe('arguments et bornes (sans base)', () => {
     assert.throws(() => lireArguments(['--rattrapage']), /--rattrapage/);
   });
 
+  it('optionsDuCli (la décision de main, le pas qui tourne en production) : coupé par défaut, ouvert par la seule valeur exacte « oui », hacheur seulement alors', () => {
+    for (const env of [{}, { VENTES_DETAIL: '' }, { VENTES_DETAIL: 'Oui' }, { VENTES_DETAIL: 'true' }, { VENTES_DETAIL: '1' }, { VENTES_DETAIL: ' oui' }, { PATH: '/usr/bin', HOME: '/x' }]) {
+      const o = optionsDuCli(env);
+      assert.equal(o.detail, false, JSON.stringify(env));
+      assert.equal('hacheur' in o, false, 'coupé : aucun hacheur');
+    }
+    const ouvert = optionsDuCli({ VENTES_DETAIL: 'oui' });
+    assert.equal(ouvert.detail, true);
+    assert.equal(typeof ouvert.hacheur?.client, 'function');
+    assert.equal(typeof ouvert.hacheur?.commande, 'function');
+  });
+
   it('les bornes de la spec : 4 minutes, 200 pages, rattrapage de 15 minutes et de 90 jours au plus', () => {
     assert.equal(BUDGET_MS, 240_000);
     assert.equal(PAGES_MAX, 200);
@@ -47,10 +59,19 @@ describe('lancerVentes : hacheur obligatoire à l\'exécution', () => {
   it('sans hacheur (appelant non typé) : lève avant toute lecture ou écriture, au lieu d\'écrire des jours à clés nulles', async () => {
     const b = boutiqueFactice([], { maintenant: DEPART });
     await assert.rejects(
-      lancerVentes({ db: undefined as never, config: b.config, maintenant: DEPART, journal: () => {} } as never),
+      lancerVentes({ db: undefined as never, config: b.config, maintenant: DEPART, journal: () => {}, detail: true } as never),
       /hacheur obligatoire/,
     );
   });
+
+  it('détail coupé : aucun hacheur n\'est exigé (rien n\'est haché), le lancement ne lève pas pour cette raison', async () => {
+    const b = boutiqueFactice([], { maintenant: DEPART });
+    await assert.rejects(
+      lancerVentes({ db: undefined as never, config: b.config, maintenant: DEPART, journal: () => {}, detail: false } as never),
+      (e: Error) => !/hacheur obligatoire/.test(e.message),
+    );
+  });
+
 });
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -64,7 +85,7 @@ describe('job des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DAT
     produits: await base.db.select().from(ventesJoursProduits).orderBy(ventesJoursProduits.jour, ventesJoursProduits.produitCle),
   });
   const lancer = (b: ReturnType<typeof boutiqueFactice>, o: Partial<Parameters<typeof lancerVentes>[0]> = {}) =>
-    lancerVentes({ db: base.db, config: b.config, maintenant: DEPART, journal: () => {}, hacheur: hacheurDeLEnvironnement(), ...o });
+    lancerVentes({ db: base.db, config: b.config, maintenant: DEPART, journal: () => {}, hacheur: hacheurDeLEnvironnement(), detail: true, ...o });
 
   before(async () => { base = ouvrir(URL_BASE!); process.env.SAV_CLE_HACHAGE = CLE_ESSAI; });
   beforeEach(async () => {
@@ -460,6 +481,88 @@ describe('job des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DAT
     assert.equal(r.etat, 'ok');
     assert.deepEqual(r.joursRecalcules, [AUJOURDHUI, jourPlus(AUJOURDHUI, -1), jourPlus(AUJOURDHUI, -2)]);
     await assert.rejects(lancer(b, { joursForces: 8 }), /joursForces/);
+  });
+
+  describe('interrupteur du détail par commande (VENTES_DETAIL coupé)', () => {
+    const avecClients = () => {
+      const variantes = [{ variante: 71, produit: 7, titre: 'Gel', statut: 'ACTIVE', creeLe: '2025-01-01T00:00:00Z', cout: '3.00', devise: 'EUR', stock: 5, suivi: true }];
+      return { variantes, cmds: habituelles().map((c) => ({ ...c, lignes: c.lignes!.map((l) => ({ ...l, variante: 71, montant: '10.00' })), client: 9_000_001 + (c.id % 4) })) };
+    };
+    const compte = async (t: 'ventes_commandes' | 'ventes_commandes_lignes') => Number((await base.sql`select count(*) as n from ${base.sql(t)}`)[0]!.n);
+    // Hacheur espion : compte chaque appel (une clé de cliente ou de commande calculée, même non écrite, est une donnée traitée).
+    const espion = () => {
+      const appels = { client: 0, commande: 0 };
+      const h = hacheurDeLEnvironnement();
+      return { appels, hacheur: { client: (g: string) => { appels.client++; return h.client(g); }, commande: (n: string) => { appels.commande++; return h.commande(n); } } };
+    };
+
+    it('coupé : aucune ligne de commande ni de ligne, detail_le nul sur les 61 jours, aucune clé calculée (espion à 0 appel), agrégats écrits', async () => {
+      const { variantes, cmds } = avecClients();
+      const b = boutiqueFactice(cmds, { maintenant: DEPART, variantes });
+      const e = espion();
+      const r = await lancer(b, { detail: false, hacheur: e.hacheur });
+      assert.equal(r.joursRecalcules.length, 61);
+      assert.deepEqual(e.appels, { client: 0, commande: 0 }, 'GM6 : le hacheur n\'est pas appelé');
+      assert.deepEqual([await compte('ventes_commandes'), await compte('ventes_commandes_lignes')], [0, 0]);
+      const [j] = await base.sql`select count(*)::int as n, count(calcule_le)::int as c, count(detail_le)::int as d, sum(cout_centimes)::bigint as cout from ventes_jours`;
+      assert.deepEqual([j!.n, j!.c, j!.d, Number(j!.cout)], [61, 61, 0, 61 * 2 * 300]);
+      assert.ok((await base.sql`select 1 from ventes_jours_produits limit 1`).length > 0, 'les produits sont écrits');
+      assert.ok((await lireAgregat(base.db)).ok, 'la page lit l\'agrégat');
+    });
+
+    it('coupé : sans hacheur du tout, le lancement va au bout (le hacheur n\'est qu\'un moyen du détail)', async () => {
+      const b = boutiqueFactice(habituelles(), { maintenant: DEPART });
+      const r = await lancer(b, { detail: false, hacheur: undefined });
+      assert.equal(r.joursRecalcules.length, 61);
+      assert.equal(await compte('ventes_commandes'), 0);
+    });
+
+    it('option absente : coupé (jamais ouvert par oubli, GM13)', async () => {
+      const b = boutiqueFactice(habituelles(), { maintenant: DEPART });
+      await lancerVentes({ db: base.db, config: b.config, maintenant: DEPART, journal: () => {}, hacheur: hacheurDeLEnvironnement() });
+      assert.equal(await compte('ventes_commandes'), 0);
+      assert.equal((await base.sql`select count(detail_le)::int as d from ventes_jours`)[0]!.d, 0);
+    });
+
+    it('agrégats du jour et des produits identiques avec et sans détail (mêmes lignes, hors detail_le)', async () => {
+      const { variantes, cmds } = avecClients();
+      await lancer(boutiqueFactice(cmds, { maintenant: DEPART, variantes }));
+      const avec = await etat();
+      assert.equal(await compte('ventes_commandes'), 61);
+      await base.sql`truncate ventes_jours_produits, ventes_jours, ventes_commandes, ventes_commandes_lignes, catalogue_variantes, catalogue_produits restart identity cascade`;
+      await base.sql`delete from curseurs where cle like 'ventes:%'`;
+      await lancer(boutiqueFactice(cmds, { maintenant: DEPART, variantes }), { detail: false });
+      const sans = await etat();
+      const sansDetail = <T extends { detailLe: Date | null }>(l: T[]) => l.map(({ detailLe, ...reste }) => reste);
+      assert.ok(sans.jours.every((j) => j.detailLe === null) && avec.jours.every((j) => j.detailLe !== null));
+      assert.deepEqual(sansDetail(sans.jours), sansDetail(avec.jours));
+      assert.deepEqual(sans.produits, avec.produits);
+      assert.equal(sans.maj, avec.maj);
+    });
+
+    it('coupure après une écriture avec détail : un jour recalculé sans détail perd ses lignes de commande (aucun reste de la finalité non validée)', async () => {
+      const { variantes, cmds } = avecClients();
+      const b = boutiqueFactice(cmds, { maintenant: DEPART, variantes });
+      await lancer(b);
+      assert.equal(await compte('ventes_commandes'), 61);
+      await lancer(b, { maintenant: new Date(DEPART.getTime() + 2 * 3_600_000), rattrapageJours: 5, detail: false });
+      assert.equal(await compte('ventes_commandes'), 56, 'les 5 jours rattrapés n\'ont plus de commandes');
+      assert.equal((await base.sql`select count(detail_le)::int as d from ventes_jours`)[0]!.d, 56);
+    });
+
+    it('rattrapage coupé repris : un lancement coupé en deux (borne de pages) donne le même état que d\'une traite', async () => {
+      const { variantes, cmds } = avecClients();
+      await lancer(boutiqueFactice(cmds, { maintenant: DEPART, variantes }), { detail: false });
+      const entier = await etat();
+      await base.sql`truncate ventes_jours_produits, ventes_jours, ventes_commandes, ventes_commandes_lignes, catalogue_variantes, catalogue_produits restart identity cascade`;
+      await base.sql`delete from curseurs where cle like 'ventes:%'`;
+      const b = boutiqueFactice(cmds, { maintenant: DEPART, variantes });
+      const premier = await lancer(b, { detail: false, pagesMax: 8 });
+      assert.equal(premier.etat, 'borne');
+      assert.ok(premier.joursRestants.length > 0);
+      await lancer(b, { detail: false, forcer: true });
+      assert.deepEqual(await etat(), entier);
+    });
   });
 
   describe('CLI (processus réel, aucun appel Shopify possible)', () => {

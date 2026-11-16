@@ -64,7 +64,7 @@ describe('lectures sur Postgres, base remplie par le faux Shopify', { skip: URL_
       const { debut, fin } = bornesDuJour(jour);
       const lu = await commandesDuJour(b.config, 'j', debut, fin, { pagesMax: 50, continuer: () => true });
       assert.ok(lu.complet);
-      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(`${jour}T23:30:00Z`));
+      await ecrireJour(base.db, jour, agregerJour(lu.commandes, hacheurDeLEnvironnement(), couts), new Date(`${jour}T23:30:00Z`), { detail: true });
     }
     await base.sql`update ventes_jours set detail_le = null where jour = ${SANS_DETAIL}`;
     // Ses commandes restent en base : seule la règle « detail_le non nul » des lectures les écarte.
@@ -91,7 +91,7 @@ describe('lectures sur Postgres, base remplie par le faux Shopify', { skip: URL_
     await marquerJours(base.db, ['2026-11-14']); // jour de la fenêtre marqué, jamais calculé
     const c = await lireCouverture(base.db, MAINTENANT);
     assert.deepEqual({ ...c, majLe: c.majLe?.toISOString(), actualiseLe: c.actualiseLe?.toISOString(), catalogueLe: c.catalogueLe?.toISOString() }, {
-      premierJour: DE, dernierJour: A, joursCalcules: joursDe(DE, A).length - 1, premierJourDetail: '2026-08-26', joursSansDetail: 1, joursManquants: 1, premierTrou: TROU,
+      premierJour: DE, dernierJour: A, joursCalcules: joursDe(DE, A).length - 1, premierJourDetail: '2026-08-26', dernierJourDetail: A, joursSansDetail: 1, trousDetail: 0, premierTrouDetail: null, detailAbsent: false, joursManquants: 1, premierTrou: TROU,
       majLe: MAINTENANT.toISOString(), actualiseLe: '2026-11-15T14:00:00.000Z', catalogueLe: MAINTENANT.toISOString(), joursARefaire: 1,
     });
     await base.sql`delete from ventes_jours where jour = '2026-11-14'`;

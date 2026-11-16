@@ -11,7 +11,8 @@ import { ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify } from '../connect
 import type { ConfigShopify, JetonShopify } from '../connectors/shopify.ts';
 import { lireInterrupteur, ouvrir } from '../store/db.ts';
 import type { Base } from '../store/db.ts';
-import { CLE_ACTUALISE, deverrouillerVentes, lireCurseurVentes, lireMaj, verrouillerVentes } from '../store/ventes.ts';
+import { CLE_ACTUALISE, deverrouillerVentes, hacheurDeLEnvironnement, lireCurseurVentes, lireMaj, verrouillerVentes } from '../store/ventes.ts';
+import { detailAutorise } from '../store/ventes-calcul.ts';
 import type { Hacheur } from '../store/ventes-calcul.ts';
 import { lancerVentes } from './ventes.ts';
 
@@ -50,7 +51,9 @@ function codeErreur(e: unknown, signal: AbortSignal | undefined): string {
 }
 
 export async function actualiserVentes(o: {
-  url: string; config: ConfigShopify | null; maintenant?: Date; hacheur: Hacheur;
+  url: string; config: ConfigShopify | null; maintenant?: Date;
+  hacheur?: Hacheur; // exigé par lancerVentes pour le détail seulement (VENTES_DETAIL)
+  env?: Readonly<Record<string, string | undefined>>; // défaut process.env : le seul endroit où Actualiser lit VENTES_DETAIL, via detailAutorise
   jours?: number /* défaut JOURS_ACTUALISER, 1 à 7 */; budgetMs?: number; signal?: AbortSignal; jeton?: JetonShopify;
 }): Promise<ResultatActualisation> {
   if (o.config === null) return resultat('non_configure');
@@ -77,8 +80,9 @@ export async function actualiserVentes(o: {
     if (!(await verrouillerVentes(sql))) return resultat('occupe', { majLe: await lireMaj(db) });
     verrou = true;
     if (o.signal?.aborted) throw new DOMException('délai épuisé', 'AbortError');
+    const detail = detailAutorise(o.env ?? process.env);
     const bilan = await lancerVentes({
-      db, config: o.config, maintenant, hacheur: o.hacheur, forcer: true, joursForces: jours,
+      db, config: o.config, maintenant, detail, ...(detail ? { hacheur: o.hacheur ?? hacheurDeLEnvironnement() } : {}), forcer: true, joursForces: jours,
       budgetMs: o.budgetMs ?? BUDGET_ACTUALISER_MS, pagesMax: PAGES_MAX_ACTUALISER, journal: () => {}, ...(o.signal ? { signal: o.signal } : {}), ...(o.jeton ? { jeton: o.jeton } : {}),
     });
     return resultat(bilan.etat === 'borne' ? 'borne' : 'ok', { majLe: bilan.majLe, joursRecalcules: bilan.joursRecalcules.length, joursRestants: bilan.joursRestants.length });

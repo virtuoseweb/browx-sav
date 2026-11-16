@@ -4,7 +4,9 @@
 //
 // Remplissage : du plus récent au plus ancien, de --jusqua (défaut aujourd'hui − 61 : la fenêtre aujourd'hui − 60 à aujourd'hui appartient au cron, ce job
 // n'y écrit JAMAIS) à --depuis (défaut 2024-10-22, première commande mesurée). Un jour qui a calcule_le ET detail_le est sauté ; un jour calculé avant 0035
-// (detail_le nul) est relu. --reecrire ne saute rien (rotation de SAV_CLE_HACHAGE, correction d'une plage) et exige --depuis. Chaque jour est lu ENTIER puis
+// (detail_le nul) est relu. INTERRUPTEUR RGPD : sans VENTES_DETAIL=oui (detailAutorise, valeur exacte), AUCUNE ligne de commande ni de ligne n'est écrite, aucune clé
+// n'est calculée, detail_le reste nul, un jour est sauté dès que calcule_le est posé (sinon chaque lancement relirait tout), `--detail` est refusé (sortie 2),
+// `--maturite`, `--verifier`, `--essai` et `--catalogue` fonctionnent sur les agrégats, et le journal dit une fois « détail des commandes non écrit (VENTES_DETAIL) ». --reecrire ne saute rien (rotation de SAV_CLE_HACHAGE, correction d'une plage) et exige --depuis. Chaque jour est lu ENTIER puis
 // écrit par ecrireJour en une transaction ; un jour qui échoue n'écrit rien. La table est l'état de reprise : aucun curseur. Le catalogue est relu d'abord.
 // --maturite : relit au plus N jours de joursAMaturer (remboursements arrivés après le calcul). --detail : relit les jours hors fenêtre sans détail.
 // --essai : lit UN jour sans rien écrire et imprime coût demandé et réel, débit, ordersCount et l'écart, rapprochement des lignes, lignes au coût connu.
@@ -24,7 +26,7 @@ import {
   JOURS_SUIVIS, deverrouillerVentes, ecrireJour, hacheurDeLEnvironnement, joursAMaturer, lireCoutsVariantes, verrouillerVentes,
 } from '../store/ventes.ts';
 import { ventesJours } from '../store/schema-ventes.ts';
-import { agregerJour, bornesDuJour, jourDeParis, jourPlus, joursDe } from '../store/ventes-calcul.ts';
+import { agregerJour, bornesDuJour, detailAutorise, jourDeParis, jourPlus, joursDe } from '../store/ventes-calcul.ts';
 import type { CoutsVariantes, Hacheur } from '../store/ventes-calcul.ts';
 import { rafraichirCatalogue } from './ventes-catalogue.ts';
 import { ecrireResume } from './resume.ts';
@@ -97,6 +99,7 @@ export interface BilanHisto { joursEcrits: number; joursRestants: number; requet
 
 interface Contexte {
   db: Db; config: ConfigShopify; maintenant: Date; hacheur: Hacheur; journal: (l: string) => void;
+  detail: boolean; // VENTES_DETAIL = « oui » (detailAutorise) : sinon agrégats seuls, aucune ligne de commande, aucune clé calculée
   echeance: number; signal: AbortSignal; jeton: () => Promise<JetonShopify>;
 }
 
@@ -130,7 +133,7 @@ async function lireEtEcrire(c: Contexte, jours: readonly string[], maxJours: num
       bilan.borne = true;
       break;
     }
-    await ecrireJour(c.db, jour, agregerJour(lu.commandes, c.hacheur, couts), c.maintenant);
+    await ecrireJour(c.db, jour, agregerJour(lu.commandes, c.detail ? c.hacheur : undefined, couts), c.maintenant, { detail: c.detail });
     bilan.joursEcrits++;
     bilan.joursRestants--;
   }
@@ -148,7 +151,7 @@ function resumer(b: BilanHisto, journal: (l: string) => void): void {
 
 async function remplir(c: Contexte, a: ArgumentsHisto): Promise<number> {
   const deja = await c.db.select({ jour: ventesJours.jour }).from(ventesJours)
-    .where(and(gte(ventesJours.jour, a.depuis), lte(ventesJours.jour, a.jusqua), isNotNull(ventesJours.calculeLe), isNotNull(ventesJours.detailLe)));
+    .where(and(gte(ventesJours.jour, a.depuis), lte(ventesJours.jour, a.jusqua), isNotNull(ventesJours.calculeLe), ...(c.detail ? [isNotNull(ventesJours.detailLe)] : [])));
   const sautes = a.reecrire ? new Set<string>() : new Set(deja.map((l) => l.jour));
   const jours = joursDe(a.depuis, a.jusqua).reverse().filter((j) => !sautes.has(j));
   return bilanEtCode(await lireEtEcrire(c, jours, a.maxJours), c.journal);
@@ -177,7 +180,7 @@ async function essai(c: Contexte, jour: string): Promise<number> {
     const eur = cat.variantes.filter((v) => v.coutCentimes !== null && v.coutDevise !== null);
     couts = eur.length === 0 ? null : { devise: eur[0]!.coutDevise!, parVariante: new Map(eur.filter((v) => v.coutDevise === eur[0]!.coutDevise).map((v) => [v.varianteId, v.coutCentimes!])) };
   }
-  const calcul = agregerJour(lu.commandes, c.hacheur, couts);
+  const calcul = agregerJour(lu.commandes, c.detail ? c.hacheur : undefined, couts);
   const valides = lu.commandes.filter((x) => x.annuleeLe === null);
   const somme = (f: (x: (typeof valides)[number]) => number | null): number | null => valides.reduce<number | null>((s, x) => (s === null || f(x) === null ? null : s + f(x)!), 0);
   const lignesTtc = somme((x) => x.lignes.reduce<number | null>((s, l) => {
@@ -240,7 +243,7 @@ const VARIABLES_SHOPIFY = ['SHOPIFY_STORE_HANDLE', 'SHOPIFY_CLIENT_ID', 'SHOPIFY
 // La fonction du CLI : arguments, variables, clé de hachage, base, interrupteur, verrou, mode. `o.config` remplace la configuration Shopify de l'environnement
 // (tests : faux fetch) ; `o.maintenant` fixe l'instant.
 export async function executerHisto(
-  argv: readonly string[], env: Record<string, string | undefined>, o: { config?: ConfigShopify; maintenant?: Date; journal?: (l: string) => void } = {},
+  argv: readonly string[], env: Record<string, string | undefined>, o: { config?: ConfigShopify; maintenant?: Date; journal?: (l: string) => void; hacheur?: Hacheur } = {},
 ): Promise<number> {
   const journal = o.journal ?? ((l: string) => console.log(l));
   const maintenant = o.maintenant ?? new Date();
@@ -250,6 +253,12 @@ export async function executerHisto(
   } catch (e) {
     if (e instanceof ErreurUsage) { journal(e.message); return 2; }
     throw e;
+  }
+  // Interrupteur RGPD du détail par commande, décidé une fois ici (detailAutorise) : `--detail` n'a pas de sens coupé, refusé avant toute base et toute lecture Shopify.
+  const detail = detailAutorise(env);
+  if (a.mode === 'detail' && !detail) {
+    journal('usage : --detail exige VENTES_DETAIL=oui (finalité « pilotage commercial » pas encore validée par Brow.X) : aucune lecture, rien d\'écrit');
+    return 2;
   }
   const manquantes = ['DATABASE_URL', 'SAV_CLE_HACHAGE', ...(o.config ? [] : VARIABLES_SHOPIFY)].filter((n) => !env[n]?.trim());
   if (manquantes.length > 0) throw new Error(`variables manquantes : ${manquantes.join(', ')}`);
@@ -275,7 +284,9 @@ export async function executerHisto(
         const signal = AbortSignal.timeout(budgetMs);
         const echeance = Date.now() + budgetMs;
         let jeton: JetonShopify | undefined;
-        const c: Contexte = { db: base.db, config, maintenant, hacheur: hacheurDeLEnvironnement(), journal, echeance, signal, jeton: async () => (jeton ??= await obtenirJeton(config)) };
+        const c: Contexte = { db: base.db, config, maintenant, hacheur: o.hacheur ?? hacheurDeLEnvironnement(), detail, journal, echeance, signal, jeton: async () => (jeton ??= await obtenirJeton(config)) };
+        // Dit une fois en tête de lancement (jamais par jour) pour les modes qui écrivent.
+        if (!detail && (a.mode === 'remplir' || a.mode === 'maturite')) journal('détail des commandes non écrit (VENTES_DETAIL)');
         return await porteeLecture.run({ signal, echeance }, async () => {
           try {
             return await executerMode(c, a);

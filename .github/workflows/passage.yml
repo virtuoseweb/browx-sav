@@ -137,6 +137,9 @@ jobs:
   # son échec, sa durée et son verrou (`browx-sav:ventes`) restent hors du passage et de la veille ; aucune ligne dans `passages`. Lecture Shopify incrémentale
   # en lecture seule, bornée (4 minutes, 200 pages) ; borne atteinte : sortie 0, le reste repart au lancement suivant. Les secrets sont ceux de la lecture Shopify
   # et de la base seulement. Rattrapage manuel : node --env-file=.env jobs/ventes.ts --rattrapage 90 (jamais lancé par le cron).
+  # Détail par commande (clé de cliente hachée par commande) : COUPÉ. Ce job ne pose volontairement PAS VENTES_DETAIL : la finalité « pilotage commercial » n'est pas encore
+  # validée par Brow.X, donc agrégats du jour et des produits seulement, aucune ligne de commande. À ajouter (VENTES_DETAIL: oui, sur les pas Ventes et Maturité) seulement
+  # après la validation de Brow.X (docs/rgpd/registre-traitement.md, paragraphe 2 bis).
   ventes:
     needs: passage
     if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant') }}
