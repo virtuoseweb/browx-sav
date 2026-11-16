@@ -9,6 +9,8 @@
 //   2. jours manquants des 60 derniers jours : marqués à refaire (un jour sans commande est calculé vide, il ne reste pas « absent ») ;
 //   3. chaque jour `a_refaire`, les plus récents d'abord : tout le jour (created_at de minuit à minuit de Paris, toutes les lignes) ; lu en entier, il REMPLACE
 //      le jour dans les deux tables et lève `a_refaire` (une transaction) ; sinon rien n'est écrit. Remplacer le jour entier rend le calcul idempotent.
+// Interrupteur RGPD VENTES_DETAIL (detailAutorise, valeur exacte « oui ») : coupé, le jour et les produits sont écrits comme toujours mais AUCUNE ligne de commande,
+// detail_le reste nul et aucune clé de cliente n'est calculée (finalité « pilotage commercial » pas encore validée par Brow.X ; état actuel : coupé).
 // Limite connue, dite aussi dans docs/architecture.md : une commande SUPPRIMÉE n'apparaît plus dans la lecture `updated_at:>=` ; son jour n'est donc pas marqué
 // à refaire et l'agrégat la garde (commande et montant) jusqu'à ce que ce jour soit recalculé (une autre commande du même jour change) ou rattrapé (--rattrapage).
 // Remboursements et annulations : ils font avancer updatedAt de la commande (hypothèse à sonder : --sonde, échantillon des 60 derniers jours trié par création),
@@ -38,7 +40,7 @@ import type { Db } from '../store/db.ts';
 import {
   JOURS_SUIVIS, avancerMaj, deverrouillerVentes, ecrireJour, hacheurDeLEnvironnement, joursARefaire, lireCoutsVariantes, lireMaj, marquerJours, marquerJoursManquants, verrouillerVentes,
 } from '../store/ventes.ts';
-import { agregerJour, bornesDuJour, jourDeParis, jourPlus, joursDe, MARGE_MAJ_MS } from '../store/ventes-calcul.ts';
+import { agregerJour, bornesDuJour, detailAutorise, jourDeParis, jourPlus, joursDe, MARGE_MAJ_MS } from '../store/ventes-calcul.ts';
 import type { Hacheur } from '../store/ventes-calcul.ts';
 import { rafraichirCatalogue } from './ventes-catalogue.ts';
 import { ecrireResume } from './resume.ts';
@@ -62,7 +64,10 @@ export interface OptionsVentes {
   pagesMax?: number;
   jeton?: JetonShopify; // sinon échangé à la première lecture
   journal?: (ligne: string) => void;
-  hacheur: Hacheur; // clés hachées du niveau commande (hacheurDeLEnvironnement en production)
+  // Niveau commande (RGPD, VENTES_DETAIL) : `detail: true` seulement si detailAutorise(env) l'a décidé ; absent ou faux, aucune ligne de commande n'est écrite, detail_le reste
+  // nul et aucune clé n'est calculée. Le hacheur (hacheurDeLEnvironnement en production) n'est exigé et appelé que pour le détail.
+  detail?: boolean;
+  hacheur?: Hacheur;
   forcer?: boolean; // ignore la règle « second lancement dans l'heure » (Actualiser)
   joursForces?: number; // 1 à 7 : les N derniers jours (aujourd'hui compris) sont marqués à refaire avant la lecture
 }
@@ -83,7 +88,10 @@ const vide = (): BilanVentes => ({ etat: 'ok', amorce: false, pagesMisesAJour: 0
 
 export async function lancerVentes(o: OptionsVentes): Promise<BilanVentes> {
   // L'obligation ne repose pas que sur le type : sans hacheur, des jours seraient écrits avec detail_le posé et des clés nulles, que le remplissage saute ensuite.
-  if (typeof (o as { hacheur?: Partial<Hacheur> }).hacheur?.commande !== 'function' || typeof (o as { hacheur?: Partial<Hacheur> }).hacheur?.client !== 'function') throw new Error('lancerVentes : hacheur obligatoire (hacheurDeLEnvironnement en production)');
+  // Elle ne vaut que pour le détail : coupé, rien n'est haché.
+  const detail = o.detail === true;
+  const hacheur = detail ? o.hacheur : undefined;
+  if (detail && (typeof (o as { hacheur?: Partial<Hacheur> }).hacheur?.commande !== 'function' || typeof (o as { hacheur?: Partial<Hacheur> }).hacheur?.client !== 'function')) throw new Error('lancerVentes : hacheur obligatoire (hacheurDeLEnvironnement en production)');
   const journal = o.journal ?? ((l: string) => console.log(l));
   const rattrapage = o.rattrapageJours;
   if (rattrapage !== undefined && (!Number.isInteger(rattrapage) || rattrapage < 1 || rattrapage > RATTRAPAGE_JOURS_MAX)) throw new Error(`--rattrapage : un nombre de jours de 1 à ${RATTRAPAGE_JOURS_MAX}`);
@@ -191,7 +199,7 @@ export async function lancerVentes(o: OptionsVentes): Promise<BilanVentes> {
         bilan.etat = 'borne';
         break;
       }
-      await ecrireJour(o.db, jour, agregerJour(lu.commandes, o.hacheur, couts), depart);
+      await ecrireJour(o.db, jour, agregerJour(lu.commandes, hacheur, couts), depart, { detail });
       bilan.joursRecalcules.push(jour);
     }
     bilan.joursRestants = await joursARefaire(o.db);
@@ -224,6 +232,12 @@ export function lireArguments(argv: string[]): { rattrapage?: number; sonde: boo
   const v = argv[i + 1] ?? '';
   if (!/^\d{1,3}$/.test(v) || Number(v) < 1 || Number(v) > RATTRAPAGE_JOURS_MAX) throw new Error(`--rattrapage : un nombre de jours de 1 à ${RATTRAPAGE_JOURS_MAX}`);
   return { rattrapage: Number(v), sonde };
+}
+
+// La décision du pas CLI (celui du cron) : une seule lecture de l'environnement, exportée pour être prouvée ; le hacheur n'existe que si le détail est autorisé.
+export function optionsDuCli(env: Record<string, string | undefined>): { detail: boolean; hacheur?: Hacheur } {
+  const detail = detailAutorise(env); // VENTES_DETAIL = « oui » exactement ; sinon agrégats seuls, aucune ligne de commande, aucune clé calculée
+  return detail ? { detail, hacheur: hacheurDeLEnvironnement() } : { detail };
 }
 
 async function main(argv: string[], env: Record<string, string | undefined> = process.env): Promise<number> {
@@ -261,7 +275,9 @@ async function main(argv: string[], env: Record<string, string | undefined> = pr
       return 0;
     }
     try {
-      const bilan = await lancerVentes({ db: base.db, config, maintenant: new Date(), rattrapageJours: rattrapage, hacheur: hacheurDeLEnvironnement() });
+      const options = optionsDuCli(env);
+      if (!options.detail) console.log('détail des commandes non écrit (VENTES_DETAIL)');
+      const bilan = await lancerVentes({ db: base.db, config, maintenant: new Date(), rattrapageJours: rattrapage, ...options });
       const lignes = resumerBilan(bilan);
       for (const l of lignes) console.log(l);
       ecrireResume(`## Ventes\n\n${lignes.map((l) => `- ${l}`).join('\n')}\n`);

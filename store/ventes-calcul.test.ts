@@ -2,7 +2,7 @@
 // (application/lib/business.ts, ventes) reprise à l'identique, clé de produit. Aucune base, aucun réseau.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { agregerJour, bornesDuJour, cleProduit, fusionnerProduitsSupprimes, jourDeParis, jourPlus, joursDe } from './ventes-calcul.ts';
+import { agregerJour, bornesDuJour, cleProduit, detailAutorise, fusionnerProduitsSupprimes, jourDeParis, jourPlus, joursDe } from './ventes-calcul.ts';
 import type { CommandeAgregable } from './ventes-calcul.ts';
 
 const cmd = (o: Partial<CommandeAgregable> & { lignes?: CommandeAgregable['lignes'] } = {}): CommandeAgregable => ({
@@ -305,5 +305,21 @@ describe('fusion en lecture (§D.9) : tableDeFusion, fusionnerProduitsMois, fusi
       { cle: 'p:7', titre: 'GEL', quantite: 4, caCentimes: 400, coutCentimes: 100, joursAvecVentes: 2, premierJour: '2026-11-01', dernierJour: '2026-11-03' },
       { cle: 't:autre', titre: 'Autre', quantite: 1, caCentimes: 10, coutCentimes: null, joursAvecVentes: 1, premierJour: '2026-11-02', dernierJour: '2026-11-02' },
     ]);
+  });
+});
+
+// Interrupteur RGPD du détail par commande (finalité « pilotage commercial » non validée par Brow.X) : une seule fonction pure décide, la valeur exacte « oui » seule.
+describe('detailAutorise (VENTES_DETAIL)', () => {
+  it('la valeur exacte « oui » autorise ; absente ou toute autre valeur coupe (GM1 casse acceptée, GM2 espaces rognés, GM3 toute valeur présente, GM13 absente = ouvert)', () => {
+    assert.equal(detailAutorise({ VENTES_DETAIL: 'oui' }), true);
+    assert.equal(detailAutorise({}), false, 'absente : coupé');
+    assert.equal(detailAutorise({ VENTES_DETAIL: undefined }), false);
+    for (const v of ['Oui', 'OUI', 'oUi', 'true', 'TRUE', '1', 'yes', 'on', 'non', '', ' oui', 'oui ', 'oui\n', ' ', 'o', 'ouI', 'ou', 'oui oui']) {
+      assert.equal(detailAutorise({ VENTES_DETAIL: v }), false, JSON.stringify(v));
+    }
+  });
+
+  it('ne lit que la variable VENTES_DETAIL de l\'environnement donné (une autre clé « oui » ne l\'ouvre pas)', () => {
+    assert.equal(detailAutorise({ AUTRE: 'oui', VENTES_DETAILS: 'oui' }), false);
   });
 });

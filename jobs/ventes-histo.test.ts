@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { reessaisShopify } from '../connectors/shopify.ts';
 import { ouvrir } from '../store/db.ts';
 import type { Base } from '../store/db.ts';
-import { deverrouillerVentes, verrouillerVentes } from '../store/ventes.ts';
+import { deverrouillerVentes, hacheurDeLEnvironnement, verrouillerVentes } from '../store/ventes.ts';
 import { jourDeParis, jourPlus, joursDe } from '../store/ventes-calcul.ts';
+import type { Hacheur } from '../store/ventes-calcul.ts';
 import { HISTO_JOURS_MAX, PREMIER_JOUR_BOUTIQUE, executerHisto, lireArgumentsHisto } from './ventes-histo.ts';
 import { boutique26Mois, boutiqueFactice } from './ventes-boutique-factice.ts';
 import type { CommandeFactice } from './ventes-boutique-factice.ts';
@@ -60,11 +61,13 @@ const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d
 describe('historique sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
   let base: Base;
   const boutique = boutique26Mois(2026, MAINTENANT, { diviseur: 20 });
-  const ENV = () => ({ DATABASE_URL: URL_BASE!, SAV_CLE_HACHAGE: CLE_ESSAI });
+  const ENV = () => ({ DATABASE_URL: URL_BASE!, SAV_CLE_HACHAGE: CLE_ESSAI, VENTES_DETAIL: 'oui' }); // « oui » : le comportement d'avant
+  const ENV_COUPE = (v?: string) => ({ DATABASE_URL: URL_BASE!, SAV_CLE_HACHAGE: CLE_ESSAI, ...(v === undefined ? {} : { VENTES_DETAIL: v }) });
   const fabrique = (o: Parameters<typeof boutiqueFactice>[1] = {}, commandes: CommandeFactice[] = boutique.commandes) =>
     boutiqueFactice(commandes.map((c) => ({ ...c, lignes: c.lignes?.map((l) => ({ ...l })) })), { maintenant: MAINTENANT, variantes: boutique.variantes, ...o });
   const lignes: string[] = [];
-  const histo = (argv: string[], b = fabrique()) => executerHisto(argv, ENV(), { config: b.config, maintenant: MAINTENANT, journal: (l) => lignes.push(l) });
+  const histo = (argv: string[], b = fabrique(), env: Record<string, string | undefined> = ENV(), o: { hacheur?: Hacheur } = {}) =>
+    executerHisto(argv, env, { config: b.config, maintenant: MAINTENANT, journal: (l) => lignes.push(l), ...o });
   const jours = async () => (await base.sql`select jour::text as jour, calcule_le, detail_le, a_refaire from ventes_jours order by jour`).map((j) => ({ ...j }));
   const etat = async () => ({
     jours: (await base.sql`select jour::text, commandes, annulees, total_centimes, remises_centimes, ca_produits_centimes, cout_centimes from ventes_jours order by jour`).map((x) => ({ ...x })),
@@ -267,6 +270,132 @@ describe('historique sur Postgres', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
       for (const v of [t.c, t.k]) assert.ok(v === null || /^[0-9a-f]{64}$/.test(String(v)), String(v).slice(0, 20));
       assert.equal(t.d, 'EUR');
     }
+  });
+
+  describe('interrupteur du détail par commande (VENTES_DETAIL coupé)', () => {
+    const MESSAGE = 'détail des commandes non écrit (VENTES_DETAIL)';
+    const nbCommandes = async () => Number((await base.sql`select count(*) as n from ventes_commandes`)[0]!.n);
+    const lectures = (b: ReturnType<typeof fabrique>) => b.appels.filter((a) => a.nom === 'CommandesDuJour').length;
+    const espion = () => {
+      const appels = { n: 0 };
+      const h = hacheurDeLEnvironnement();
+      return { appels, hacheur: { client: (g: string) => { appels.n++; return h.client(g); }, commande: (x: string) => { appels.n++; return h.commande(x); } } };
+    };
+    const DEPUIS = jourPlus(AUJOURDHUI, -70);
+
+    it('remplissage : agrégats et produits écrits, aucune commande ni ligne, detail_le nul, aucune clé calculée (espion), le journal le dit UNE fois', async () => {
+      const e = espion();
+      assert.equal(await histo(['--depuis', DEPUIS], fabrique(), ENV_COUPE(), { hacheur: e.hacheur }), 0, lignes.join('\n'));
+      const j = await jours();
+      assert.deepEqual(j.map((x) => x.jour), joursDe(DEPUIS, jourPlus(AUJOURDHUI, -61)));
+      assert.ok(j.every((x) => x.calcule_le !== null && x.detail_le === null && x.a_refaire === false));
+      assert.equal(await nbCommandes(), 0);
+      assert.equal(Number((await base.sql`select count(*) as n from ventes_commandes_lignes`)[0]!.n), 0);
+      assert.ok(Number((await base.sql`select count(*) as n from ventes_jours_produits`)[0]!.n) > 0);
+      assert.equal(e.appels.n, 0, 'GM6 : aucune clé de cliente ni de commande calculée');
+      assert.equal(lignes.filter((l) => l.includes(MESSAGE)).length, 1, `une seule fois : ${lignes.join(' | ')}`);
+    });
+
+    it('la phrase du journal n\'est pas répétée par jour (GM10), et absente quand le détail est écrit', async () => {
+      assert.equal(await histo(['--depuis', jourPlus(AUJOURDHUI, -80), '--max-jours', '6'], fabrique(), ENV_COUPE()), 0);
+      assert.equal(lignes.filter((l) => l.includes('VENTES_DETAIL')).length, 1);
+      lignes.length = 0;
+      assert.equal(await histo(['--depuis', jourPlus(AUJOURDHUI, -80), '--max-jours', '2'], fabrique(), ENV()), 0);
+      assert.equal(lignes.filter((l) => l.includes('VENTES_DETAIL')).length, 0);
+    });
+
+    it('agrégats identiques avec et sans détail sur la même plage (hors detail_le)', async () => {
+      assert.equal(await histo(['--depuis', DEPUIS], fabrique(), ENV()), 0);
+      const avec = await etat();
+      await base.sql`truncate ventes_jours_produits, ventes_jours, ventes_commandes, ventes_commandes_lignes, catalogue_variantes, catalogue_produits restart identity cascade`;
+      await base.sql`delete from curseurs where cle like 'ventes:%'`; // le catalogue est relu : mêmes coûts qu'au premier passage
+      assert.equal(await histo(['--depuis', DEPUIS], fabrique(), ENV_COUPE()), 0);
+      const sans = await etat();
+      assert.deepEqual(sans.jours, avec.jours);
+      assert.deepEqual([sans.commandes.length, sans.lignes], [0, 0]);
+      assert.ok(avec.commandes.length > 0);
+    });
+
+    it('remplissage reprenable : --max-jours 3, puis la suite, puis complet : un jour calculé SANS détail est sauté (GM8), plus aucune lecture ni écriture', async () => {
+      const b = fabrique();
+      assert.equal(await histo(['--depuis', '2026-07-01', '--max-jours', '3'], b, ENV_COUPE()), 0);
+      const j3 = await jours();
+      assert.deepEqual(j3.map((j) => j.jour), [jourPlus(AUJOURDHUI, -63), jourPlus(AUJOURDHUI, -62), jourPlus(AUJOURDHUI, -61)]);
+      assert.ok(j3.every((j) => j.calcule_le !== null && j.detail_le === null));
+      assert.equal(await histo(['--depuis', '2026-07-01'], b, ENV_COUPE()), 0);
+      assert.deepEqual((await jours()).map((j) => j.jour), joursDe('2026-07-01', jourPlus(AUJOURDHUI, -61)));
+      const avant = await etat();
+      const lu = lectures(b);
+      lignes.length = 0;
+      assert.equal(await histo(['--depuis', '2026-07-01'], b, ENV_COUPE()), 0);
+      assert.deepEqual(await etat(), avant);
+      assert.equal(lectures(b) - lu, 0, 'aucun jour relu : sans lui, chaque lancement relirait tout');
+      assert.ok(lignes.some((l) => /0 jour écrit/.test(l)), lignes.join('\n'));
+      assert.equal(await nbCommandes(), 0);
+    });
+
+    it('--detail refusé : sortie 2 et message clair, avant toute lecture Shopify et toute écriture ; autorisé par « oui »', async () => {
+      const b = fabrique();
+      assert.equal(await histo(['--depuis', DEPUIS], b, ENV_COUPE()), 0);
+      const avant = await etat();
+      const appels = b.appels.length;
+      lignes.length = 0;
+      assert.equal(await histo(['--detail'], b, ENV_COUPE()), 2);
+      assert.ok(lignes.some((l) => /--detail/.test(l) && /VENTES_DETAIL/.test(l) && /oui/.test(l)), lignes.join(' | '));
+      assert.equal(b.appels.length, appels, 'aucun appel Shopify');
+      assert.deepEqual(await etat(), avant);
+      for (const v of ['Oui', 'true', '1', '']) assert.equal(await histo(['--detail'], b, ENV_COUPE(v)), 2, JSON.stringify(v));
+      assert.equal(await histo(['--detail'], b, ENV()), 0, 'avec « oui » : le mode existe toujours');
+    });
+
+    it('--maturite coupé : relit les jours à maturer, les écrit sans détail', async () => {
+      const b = fabrique();
+      assert.equal(await histo(['--depuis', jourPlus(AUJOURDHUI, -130)], b, ENV()), 0);
+      await base.sql`update ventes_jours set calcule_le = (jour + 1)::timestamptz`;
+      assert.equal(await histo(['--maturite', '--max-jours', '4'], b, ENV_COUPE()), 0);
+      const remis = (await jours()).filter((j) => new Date(j.calcule_le).getTime() === MAINTENANT.getTime());
+      assert.equal(remis.length, 4);
+      assert.ok(remis.every((j) => j.detail_le === null), 'recalculés sans détail');
+      const [c] = await base.sql`select count(*)::int as n from ventes_commandes c where c.jour in ${base.sql(remis.map((j) => j.jour))}`;
+      assert.equal(c!.n, 0);
+    });
+
+    it('--reecrire coupé : relit et réécrit la plage et PURGE le détail déjà écrit ; --verifier fonctionne sur les agrégats', async () => {
+      const b = fabrique();
+      assert.equal(await histo(['--depuis', DEPUIS], b, ENV()), 0);
+      assert.ok(await nbCommandes() > 0);
+      assert.equal(await histo(['--depuis', DEPUIS, '--reecrire'], b, ENV_COUPE()), 0);
+      assert.equal(await nbCommandes(), 0);
+      assert.ok((await jours()).every((j) => j.detail_le === null));
+      lignes.length = 0;
+      assert.equal(await histo(['--verifier'], b, ENV_COUPE()), 0, lignes.join('\n'));
+      assert.ok(lignes.some((l) => /Cohérence : \d+ mois sans écart/.test(l)), lignes.join('\n'));
+    });
+
+    it('--essai coupé : aucune clé calculée (espion), sortie 0, rien d\'écrit ; avec « oui » les lignes au coût connu restent imprimées', async () => {
+      const e = espion();
+      assert.equal(await histo(['--essai', jourPlus(AUJOURDHUI, -70)], fabrique(), ENV_COUPE(), { hacheur: e.hacheur }), 0);
+      assert.equal(e.appels.n, 0);
+      assert.equal((await jours()).length, 0);
+      assert.ok(lignes.some((l) => /lignes au coût connu/.test(l)));
+      const o = espion();
+      assert.equal(await histo(['--essai', jourPlus(AUJOURDHUI, -70)], fabrique(), ENV(), { hacheur: o.hacheur }), 0);
+      assert.ok(o.appels.n > 0);
+    });
+
+    for (const v of ['Oui', 'OUI', 'true', '1', 'yes', ' oui', 'oui ']) {
+      it(`valeur ${JSON.stringify(v)} refusée : aucune ligne de commande`, async () => {
+        assert.equal(await histo(['--depuis', jourPlus(AUJOURDHUI, -70), '--max-jours', '2'], fabrique(), ENV_COUPE(v)), 0);
+        assert.equal(await nbCommandes(), 0);
+        assert.ok((await jours()).every((j) => j.detail_le === null));
+      });
+    }
+
+    it('« oui » exact : détail écrit (jours au detail_le posé, commandes et lignes)', async () => {
+      assert.equal(await histo(['--depuis', jourPlus(AUJOURDHUI, -70), '--max-jours', '2'], fabrique(), ENV_COUPE('oui')), 0);
+      assert.ok(await nbCommandes() > 0);
+      assert.ok((await jours()).every((j) => j.detail_le !== null));
+    });
   });
 
   describe('CLI (processus réel)', () => {

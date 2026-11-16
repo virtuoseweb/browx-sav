@@ -10,6 +10,11 @@ const SANS_TITRE = 'Produit sans titre';
 // Mes chiffres (§D.6) : le niveau commande et ligne s'ajoute. Une commande arrive avec deux identifiants bruts (numéro `#…`, gid client) qui ne sortent JAMAIS
 // d'ici en clair : ils sont remplacés par des clés hachées (Hacheur), et le hacheur est fourni par l'appelant (ce module reste pur, sans core/hachage.ts).
 export interface Hacheur { client(gid: string): string; commande(numero: string): string } // HMAC hex de 64 caractères
+
+// Interrupteur RGPD du détail par commande (clé de cliente hachée par commande, finalité « pilotage commercial », pas encore validée par Brow.X) : seule la valeur
+// EXACTE « oui » de VENTES_DETAIL l'autorise (ni casse, ni espace rogné, ni « true » ou « 1 »). Fonction pure, la seule qui décide : les jobs la lisent et passent
+// le résultat à ecrireJour ; ni ce module ni store/ventes.ts ne lisent l'environnement.
+export const detailAutorise = (env: Readonly<Record<string, string | undefined>>): boolean => env.VENTES_DETAIL === 'oui';
 export interface CoutsVariantes { devise: string; parVariante: ReadonlyMap<number, number> } // variante_id → centimes d'achat unitaire
 export interface LigneAgregable {
   produitId: number | null; varianteId: number | null; titre: string;

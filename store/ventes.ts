@@ -4,7 +4,7 @@
 // le verrou est propre au job. Pas de `server-only` : testé par node --test. Aucune donnée personnelle en clair : le niveau commande ne porte que deux clés
 // hachées (store/schema-ventes.ts) ; hacheurDeLEnvironnement les calcule ici (HMAC de core/hachage.ts), store/ventes-calcul.ts reste pur.
 // Lectures de Mes chiffres (§D.9) : contrat consommé par les lots V, P, S et la vague 2 ; clés de produits déjà fusionnées (t: → p:).
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { hmac } from '../core/hachage.ts';
 import type { Db } from './db.ts';
 import { curseurs } from './schema.ts';
@@ -98,9 +98,13 @@ const PAQUET_LIGNES = 2_000;
 
 // Remplace le jour ENTIER (commandes et lignes, produits, agrégat) et lève `a_refaire`, dans une seule transaction : un recalcul rejoué donne le même état
 // (une commande supprimée n'y disparaît que si le jour est recalculé : une suppression n'avance pas updatedAt, voir jobs/ventes.ts). À n'appeler que pour un jour lu en entier.
+// `detail` (interrupteur RGPD VENTES_DETAIL, décidé par detailAutorise et passé par l'appelant : ce module ne lit jamais l'environnement) : sans `detail: true`
+// (absent = coupé), AUCUNE ligne de ventes_commandes ni de ventes_commandes_lignes n'est écrite et `detail_le` reste nul ; l'agrégat du jour et des produits est
+// écrit comme avant. Le niveau commande du jour est effacé dans tous les cas : un jour recalculé coupé ne garde rien d'un détail écrit avant la coupure.
 // Les commandes sont insérées par paquets de 500 (`returning id`) ; les identifiants rendus sont triés (identité croissante dans l'ordre d'insertion) puis
 // appariés aux commandes du paquet, dans l'ordre, avant l'insertion de leurs lignes.
-export async function ecrireJour(db: Db, jour: string, c: JourCalcule, maintenant: Date): Promise<void> {
+export async function ecrireJour(db: Db, jour: string, c: JourCalcule, maintenant: Date, o: { detail?: boolean } = {}): Promise<void> {
+  const detail = o.detail === true;
   await db.transaction(async (tx) => {
     await tx.delete(ventesCommandes).where(eq(ventesCommandes.jour, jour));
     await tx.delete(ventesJoursProduits).where(eq(ventesJoursProduits.jour, jour));
@@ -108,7 +112,7 @@ export async function ecrireJour(db: Db, jour: string, c: JourCalcule, maintenan
       commandes: c.commandes, annulees: c.annulees, totalCentimes: c.totalCentimes, devise: c.devise, rembourseCentimes: c.rembourseCentimes,
       remisesCentimes: c.remisesCentimes ?? null, portCentimes: c.portCentimes ?? null, taxeCentimes: c.taxeCentimes ?? null,
       caProduitsCentimes: c.caProduitsCentimes ?? null, coutCentimes: c.coutCentimes ?? null, caSansCoutCentimes: c.caSansCoutCentimes ?? null,
-      aRefaire: false, calculeLe: maintenant, detailLe: maintenant,
+      aRefaire: false, calculeLe: maintenant, detailLe: detail ? maintenant : null,
     };
     await tx.insert(ventesJours).values({ jour, ...valeurs }).onConflictDoUpdate({ target: ventesJours.jour, set: valeurs });
     if (c.produits.length > 0) {
@@ -116,9 +120,9 @@ export async function ecrireJour(db: Db, jour: string, c: JourCalcule, maintenan
         jour, produitCle: p.cle, produitId: p.produitId, titre: p.titre, quantite: p.quantite, caCentimes: p.caCentimes ?? null, coutCentimes: p.coutCentimes ?? null,
       })));
     }
-    const detail = c.commandesDetail ?? [];
-    for (let i = 0; i < detail.length; i += PAQUET_COMMANDES) {
-      const paquet = detail.slice(i, i + PAQUET_COMMANDES);
+    const commandes = detail ? (c.commandesDetail ?? []) : [];
+    for (let i = 0; i < commandes.length; i += PAQUET_COMMANDES) {
+      const paquet = commandes.slice(i, i + PAQUET_COMMANDES);
       const ids = (await tx.insert(ventesCommandes).values(paquet.map((x) => ({
         jour, creeLe: new Date(x.creeeLe), cleCommande: x.commandeCle, cleAcheteuse: x.clientCle, totalCentimes: x.totalCentimes, remisesCentimes: x.remisesCentimes,
         portCentimes: x.portCentimes, taxeCentimes: x.taxeCentimes, rembourseCentimes: x.rembourseCentimes, devise: x.devise, taxesIncluses: x.taxesIncluses,
@@ -208,7 +212,11 @@ export interface JourHisto {
 }
 export interface Couverture {
   premierJour: string | null; dernierJour: string | null; joursCalcules: number;
-  premierJourDetail: string | null; joursSansDetail: number; // jours calculés dont detail_le est nul
+  premierJourDetail: string | null; dernierJourDetail: string | null; joursSansDetail: number; // jours calculés dont detail_le est nul
+  // État mixte (détail ouvert un temps puis coupé, ou ouvert d'un côté seulement) : jours calculés SANS détail APRÈS le premier jour de détail. `detailAbsent` reste faux
+  // alors que la lecture du niveau commande de ces jours est vide (jamais un 0 à afficher) : une page qui lit une plage lit aussi `lireJoursSansDetail(de, a)`.
+  trousDetail: number; premierTrouDetail: string | null;
+  detailAbsent: boolean; // aucun jour n'a son niveau commande écrit (VENTES_DETAIL coupé, ou rien de calculé) : commandes, lignes et rattachements par commande sont vides, ce n'est pas « aucune commande »
   joursManquants: number; // trous entre premierJour et dernierJour
   premierTrou: string | null;
   majLe: Date | null; actualiseLe: Date | null; // curseurs ventes:maj et ventes:actualise
@@ -257,12 +265,23 @@ export async function lireCouverture(db: Pick<Db, 'select'>, maintenant: Date = 
     dernier: sql<string | null>`max(${ventesJours.jour}) filter (where ${ventesJours.calculeLe} is not null)`,
     calcules: sql<number>`count(*) filter (where ${ventesJours.calculeLe} is not null)::int`,
     premierDetail: sql<string | null>`min(${ventesJours.jour}) filter (where ${ventesJours.detailLe} is not null)`,
+    dernierDetail: sql<string | null>`max(${ventesJours.jour}) filter (where ${ventesJours.detailLe} is not null)`,
     sansDetail: sql<number>`count(*) filter (where ${ventesJours.calculeLe} is not null and ${ventesJours.detailLe} is null)::int`,
     aRefaire: sql<number>`count(*) filter (where ${ventesJours.aRefaire} and ${ventesJours.jour} >= ${fenetre})::int`,
   }).from(ventesJours);
   const premierJour = c?.premier ?? null;
   const dernierJour = c?.dernier ?? null;
   const joursCalcules = c?.calcules ?? 0;
+  const premierDetail = c?.premierDetail ?? null;
+  let trousDetail = 0;
+  let premierTrouDetail: string | null = null;
+  if (premierDetail !== null) {
+    const [t] = await db.select({
+      n: sql<number>`count(*)::int`, premier: sql<string | null>`min(${ventesJours.jour})`,
+    }).from(ventesJours).where(and(calcule, isNull(ventesJours.detailLe), gt(ventesJours.jour, premierDetail)));
+    trousDetail = t?.n ?? 0;
+    premierTrouDetail = t?.premier ?? null;
+  }
   let premierTrou: string | null = null;
   let joursManquants = 0;
   if (premierJour !== null && dernierJour !== null) {
@@ -273,9 +292,16 @@ export async function lireCouverture(db: Pick<Db, 'select'>, maintenant: Date = 
     }
   }
   return {
-    premierJour, dernierJour, joursCalcules, premierJourDetail: c?.premierDetail ?? null, joursSansDetail: c?.sansDetail ?? 0, joursManquants, premierTrou,
+    premierJour, dernierJour, joursCalcules, premierJourDetail: premierDetail, dernierJourDetail: c?.dernierDetail ?? null, joursSansDetail: c?.sansDetail ?? 0, trousDetail, premierTrouDetail, detailAbsent: premierDetail === null, joursManquants, premierTrou,
     majLe: await lireMaj(db), actualiseLe: await lireCurseurVentes(db, CLE_ACTUALISE), catalogueLe: await lireCurseurVentes(db, CLE_CATALOGUE), joursARefaire: c?.aRefaire ?? 0,
   };
+}
+
+// Jours calculés SANS niveau commande dans la plage (état mixte comme détail jamais ouvert) : sur ces jours, commandes et lignes lues sont vides, pas « zéro commande ».
+export async function lireJoursSansDetail(db: Pick<Db, 'select'>, de: string, a: string): Promise<string[]> {
+  exigerPlage(de, a);
+  const lus = await db.select({ jour: ventesJours.jour }).from(ventesJours).where(and(dansPlage(de, a), isNull(ventesJours.detailLe))).orderBy(asc(ventesJours.jour));
+  return lus.map((l) => l.jour);
 }
 
 // Tous les produits de la plage (somme > 0), clés fusionnées : lignes jour par produit lues en une requête, fusion et somme en mémoire (fusionnerProduitsPeriode).
@@ -361,6 +387,7 @@ export async function lireCatalogue(db: Pick<Db, 'select'>): Promise<ProduitCata
 // Produits achetés dans des commandes connues par leur numéro (rattachement d'une demande SAV) : SEUL chemin par lequel un numéro rejoint les lignes,
 // sans qu'aucun numéro ne soit stocké dans les tables des ventes. Numéros normalisés (les autres ignorés), 500 au plus par appel (au-delà : erreur), hachés par
 // hacheurDeLEnvironnement : lève si SAV_CLE_HACHAGE manque (l'appelant le traite comme « non rattachable »). Numéro absent de la base : absent du résultat.
+// Détail coupé (Couverture.detailAbsent, ou jours en trou : lireJoursSansDetail) : vide, et seuls les jours au detail_le non nul sont lus ; la page le dit par la Couverture, pas par ce résultat vide.
 export async function lireProduitsDesCommandes(db: Pick<Db, 'select'>, numeros: readonly string[]): Promise<Map<string, ProduitDeCommande[]>> {
   if (numeros.length > NUMEROS_PAR_APPEL_MAX) throw new Error(`lireProduitsDesCommandes : ${NUMEROS_PAR_APPEL_MAX} numéros au plus par appel`);
   const h = hacheurDeLEnvironnement();
@@ -374,7 +401,7 @@ export async function lireProduitsDesCommandes(db: Pick<Db, 'select'>, numeros: 
   const l = ventesCommandesLignes;
   const lus = await db.select({ cle: ventesCommandes.cleCommande, produitCle: l.produitCle, quantite: l.quantite })
     .from(ventesCommandes).innerJoin(l, eq(l.commandeRef, ventesCommandes.id)).innerJoin(ventesJours, eq(ventesJours.jour, ventesCommandes.jour))
-    .where(and(inArray(ventesCommandes.cleCommande, [...parCle.keys()]), calcule)).orderBy(asc(ventesCommandes.id), asc(l.ligne));
+    .where(and(inArray(ventesCommandes.cleCommande, [...parCle.keys()]), calcule, isNotNull(ventesJours.detailLe))).orderBy(asc(ventesCommandes.id), asc(l.ligne));
   const table = await fusionEnBase(db);
   for (const x of lus) {
     const numero = parCle.get(x.cle!)!;

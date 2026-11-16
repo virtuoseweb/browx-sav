@@ -12,7 +12,7 @@ import type { Base } from './db.ts';
 import { curseurs } from './schema.ts';
 import { catalogueProduits, catalogueVariantes, ventesCommandes, ventesCommandesLignes, ventesJours, ventesJoursProduits } from './schema-ventes.ts';
 import {
-  CLE_ACTUALISE, CLE_CATALOGUE, hacheurDeLEnvironnement, lireCoutsVariantes,
+  CLE_ACTUALISE, CLE_CATALOGUE, hacheurDeLEnvironnement, lireCommandes, lireCouverture, lireCoutsVariantes, lireJoursSansDetail, lireProduitsDesCommandes,
   CLE_MAJ, avancerMaj, deverrouillerVentes, ecrireJour, joursARefaire, lireAgregat, lireMaj, marquerJours, marquerJoursManquants, verrouillerVentes,
 } from './ventes.ts';
 import { agregerJour, agregerPeriode, cleClient, cleCommande, jourPlus, joursDe, periodesDe } from './ventes-calcul.ts';
@@ -318,7 +318,7 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
       const jour = '2026-10-05';
       const couts = { devise: 'EUR', parVariante: new Map([[11, 700], [21, 900]]) };
       const c = agregerJour(Array.from({ length: 7 }, (_, n) => det(jour, n)), hacheurDeLEnvironnement(), couts);
-      await ecrireJour(base.db, jour, c, MAJ);
+      await ecrireJour(base.db, jour, c, MAJ, { detail: true });
       const [j] = await base.sql`select * from ventes_jours where jour = ${jour}`;
       assert.equal(new Date(j!.calcule_le).toISOString(), MAJ.toISOString());
       assert.equal(new Date(j!.detail_le).toISOString(), MAJ.toISOString());
@@ -351,7 +351,7 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
       const cmds = Array.from({ length: 1203 }, (_, n) => det(jour, 0, { creeeLe: new Date(Date.parse(`${jour}T06:00:00Z`) + n * 1000).toISOString(), nom: `#${200000 + n}`,
         lignes: Array.from({ length: 1 + (n % 3) }, (_, k) => ({ produitId: 1, varianteId: 11, titre: 'Gel test A', quantite: 1, quantiteInitiale: 1, total: '1.00' })) }));
       const c = agregerJour(cmds, hacheurDeLEnvironnement(), null);
-      await ecrireJour(base.db, jour, c, MAJ);
+      await ecrireJour(base.db, jour, c, MAJ, { detail: true });
       const r = await base.sql`select c.commande_cle, count(l.*)::int as n from ventes_commandes c join ventes_commandes_lignes l on l.commande_ref = c.id where c.jour = ${jour} group by c.id`;
       assert.equal(r.length, 1203);
       const attendu = new Map(c.commandesDetail.map((x) => [x.commandeCle, x.lignes.length]));
@@ -363,12 +363,12 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
     await avecCle(async () => {
       const jour = '2026-10-07';
       const h = hacheurDeLEnvironnement();
-      await ecrireJour(base.db, jour, agregerJour([det(jour, 1), det(jour, 2)], h, null), MAJ);
+      await ecrireJour(base.db, jour, agregerJour([det(jour, 1), det(jour, 2)], h, null), MAJ, { detail: true });
       const etat = async () => ({ c: (await base.sql`select commande_cle, total_centimes from ventes_commandes order by commande_cle`).map((x) => ({ ...x })), l: Number((await base.sql`select count(*) as n from ventes_commandes_lignes`)[0]!.n) });
       const avant = await etat();
-      await ecrireJour(base.db, jour, agregerJour([det(jour, 1), det(jour, 2)], h, null), MAJ);
+      await ecrireJour(base.db, jour, agregerJour([det(jour, 1), det(jour, 2)], h, null), MAJ, { detail: true });
       assert.deepEqual(await etat(), avant);
-      await ecrireJour(base.db, jour, agregerJour([det(jour, 1)], h, null), MAJ);
+      await ecrireJour(base.db, jour, agregerJour([det(jour, 1)], h, null), MAJ, { detail: true });
       const apres = await etat();
       assert.equal(apres.c.length, 1);
       assert.equal(apres.l, 2);
@@ -380,11 +380,111 @@ describe('agrégat des ventes sur Postgres', { skip: URL_BASE ? false : 'SAV_TES
     await marquerJours(base.db, [jour]);
     const c = agregerJour([det(jour, 1)]);
     c.commandesDetail[0]!.clientCle = 'gid://shopify/Customer/9000001'; // refusé par le CHECK : jamais un gid en base
-    await assert.rejects(ecrireJour(base.db, jour, c, MAJ));
+    await assert.rejects(ecrireJour(base.db, jour, c, MAJ, { detail: true }));
     const [l] = await base.db.select().from(ventesJours);
     assert.deepEqual([l!.aRefaire, l!.calculeLe, l!.detailLe], [true, null, null]);
     assert.equal(Number((await base.sql`select count(*) as n from ventes_commandes`)[0]!.n), 0);
     assert.equal((await base.db.select().from(ventesJoursProduits)).length, 0);
+  });
+
+  describe('interrupteur du détail par commande (VENTES_DETAIL coupé : ecrireJour ne reçoit pas detail: true)', () => {
+    const JOUR = '2026-10-09';
+    const nbCommandes = async () => Number((await base.sql`select count(*) as n from ventes_commandes`)[0]!.n);
+    const nbLignes = async () => Number((await base.sql`select count(*) as n from ventes_commandes_lignes`)[0]!.n);
+    const jourEtProduits = async (jour: string) => ({
+      j: (await base.sql`select jour::text, commandes, annulees, total_centimes, devise, rembourse_centimes, remises_centimes, port_centimes, taxe_centimes, ca_produits_centimes, cout_centimes, ca_sans_cout_centimes, a_refaire, calcule_le from ventes_jours where jour = ${jour}`).map((x) => ({ ...x })),
+      p: (await base.sql`select produit_cle, produit_id, titre, quantite, ca_centimes, cout_centimes from ventes_jours_produits where jour = ${jour} order by produit_cle`).map((x) => ({ ...x })),
+    });
+    const calcule = (jour: string) => {
+      const couts = { devise: 'EUR', parVariante: new Map([[11, 700], [21, 900]]) };
+      return agregerJour(Array.from({ length: 5 }, (_, n) => det(jour, n)), hacheurDeLEnvironnement(), couts);
+    };
+
+    it('sans option : aucune ligne de commande ni de ligne, detail_le nul, jour calculé et agrégat écrits (GM13 : absent = coupé)', async () => {
+      await avecCle(async () => {
+        await ecrireJour(base.db, JOUR, calcule(JOUR), MAJ); // le calcul porte du détail (clés hachées) : l'écriture ne le prend pas
+        assert.equal(await nbCommandes(), 0);
+        assert.equal(await nbLignes(), 0);
+        const [j] = await base.sql`select commandes, calcule_le, detail_le, a_refaire from ventes_jours where jour = ${JOUR}`;
+        assert.deepEqual([j!.commandes, j!.detail_le, j!.a_refaire], [5, null, false]);
+        assert.equal(new Date(j!.calcule_le).toISOString(), MAJ.toISOString());
+        assert.ok(Number((await base.sql`select count(*) as n from ventes_jours_produits where jour = ${JOUR}`)[0]!.n) > 0, 'produits écrits');
+      });
+    });
+
+    it('detail: false : mêmes chiffres du jour et des produits qu\'avec le détail (seul detail_le et le niveau commande changent), rejouable (GM4, GM5)', async () => {
+      await avecCle(async () => {
+        const c = calcule(JOUR);
+        await ecrireJour(base.db, JOUR, c, MAJ, { detail: true });
+        const avec = await jourEtProduits(JOUR);
+        assert.equal(await nbCommandes(), 5);
+        await ecrireJour(base.db, JOUR, c, MAJ, { detail: false });
+        assert.deepEqual(await jourEtProduits(JOUR), avec, 'agrégat du jour et des produits inchangé');
+        assert.equal(await nbCommandes(), 0, 'le niveau commande du jour est purgé (pas de reste d\'un détail écrit avant la coupure)');
+        assert.equal(await nbLignes(), 0, 'les lignes partent avec les commandes');
+        assert.equal((await base.sql`select detail_le from ventes_jours where jour = ${JOUR}`)[0]!.detail_le, null);
+        await ecrireJour(base.db, JOUR, c, MAJ, { detail: false });
+        assert.deepEqual(await jourEtProduits(JOUR), avec, 'rejoué : même état');
+      });
+    });
+
+    it('détail coupé : les lectures du niveau commande ne rendent rien et la Couverture dit que le détail est absent (jamais un faux « aucune commande »)', async () => {
+      await avecCle(async () => {
+        await ecrireJour(base.db, JOUR, calcule(JOUR), MAJ, { detail: true });
+        const avant = await lireCouverture(base.db, MAJ);
+        assert.equal(avant.detailAbsent, false);
+        assert.equal(avant.premierJourDetail, JOUR);
+        await ecrireJour(base.db, JOUR, calcule(JOUR), MAJ, { detail: false });
+        const c = await lireCouverture(base.db, MAJ);
+        assert.deepEqual([c.detailAbsent, c.premierJourDetail, c.joursSansDetail, c.joursCalcules], [true, null, 1, 1]);
+        assert.deepEqual(await lireCommandes(base.db, JOUR, JOUR), []);
+        assert.equal((await lireProduitsDesCommandes(base.db, ['#15400'])).size, 0);
+      });
+    });
+
+    it('état mixte (un jour recalculé coupé au milieu de l\'historique) : detailAbsent reste faux mais la Couverture nomme le trou et lireJoursSansDetail le dit par plage (W-M4)', async () => {
+      await avecCle(async () => {
+        const J1 = '2026-10-08';
+        const J2 = '2026-10-09';
+        const J3 = '2026-10-10';
+        for (const j of [J1, J2, J3]) await ecrireJour(base.db, j, calcule(j), MAJ, { detail: true });
+        await ecrireJour(base.db, J2, calcule(J2), MAJ, { detail: false }); // recalculé pendant la coupure : perd son niveau commande
+        const c = await lireCouverture(base.db, MAJ);
+        assert.equal(c.detailAbsent, false, 'un autre jour porte encore son détail');
+        assert.deepEqual([c.premierJourDetail, c.dernierJourDetail, c.joursSansDetail], [J1, J3, 1]);
+        assert.deepEqual([c.trousDetail, c.premierTrouDetail], [1, J2], 'le trou est visible : la page ne doit pas lire 0 commande ce jour-là');
+        assert.deepEqual(await lireJoursSansDetail(base.db, J1, J3), [J2]);
+        assert.deepEqual(await lireJoursSansDetail(base.db, J2, J2), [J2]);
+        assert.deepEqual(await lireJoursSansDetail(base.db, J3, J3), []);
+        assert.deepEqual(await lireJoursSansDetail(base.db, J1, J1), []);
+        await assert.rejects(lireJoursSansDetail(base.db, J3, J1), /plage illisible/);
+      });
+    });
+
+    it('détail jamais ouvert ou ouvert partout : aucun trou (les jours d\'avant l\'ouverture ne sont pas des trous, ils sont dits par premierJourDetail)', async () => {
+      await avecCle(async () => {
+        await ecrireJour(base.db, '2026-10-08', calcule('2026-10-08'), MAJ, { detail: false });
+        await ecrireJour(base.db, '2026-10-09', calcule('2026-10-09'), MAJ, { detail: true });
+        const c = await lireCouverture(base.db, MAJ);
+        assert.deepEqual([c.premierJourDetail, c.dernierJourDetail, c.trousDetail, c.premierTrouDetail], ['2026-10-09', '2026-10-09', 0, null]);
+        assert.deepEqual(await lireJoursSansDetail(base.db, '2026-10-08', '2026-10-09'), ['2026-10-08'], 'la plage dit tout jour calculé sans détail, avant comme après');
+      });
+    });
+
+    it('lireProduitsDesCommandes ne rend jamais une ligne d\'un jour sans detail_le, même si des lignes y traînent (GM7 : filet de lecture)', async () => {
+      await avecCle(async () => {
+        await ecrireJour(base.db, JOUR, calcule(JOUR), MAJ, { detail: true });
+        assert.equal((await lireProduitsDesCommandes(base.db, ['#15400'])).size, 1, 'avec détail : rattachée');
+        await base.sql`update ventes_jours set detail_le = null where jour = ${JOUR}`; // reste de commandes sur un jour devenu « sans détail »
+        assert.equal(await nbCommandes(), 5);
+        assert.equal((await lireProduitsDesCommandes(base.db, ['#15400'])).size, 0);
+      });
+    });
+
+    it('aucune base sans jour : la Couverture dit détail absent, pas d\'erreur', async () => {
+      const c = await lireCouverture(base.db, MAJ);
+      assert.deepEqual([c.detailAbsent, c.joursCalcules, c.premierJourDetail], [true, 0, null]);
+    });
   });
 
   it('hacheurDeLEnvironnement : HMAC de la clé lue à chaque appel ; sans clé, il lève (jamais une clé vide)', async () => {
