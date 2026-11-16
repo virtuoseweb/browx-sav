@@ -347,7 +347,8 @@ Sonia B.       3 commandes      420 €    dernière le 2 mai
   - Date future : « Prochaine commande attendue vers le 20 novembre. »
   - Moins de deux commandes : rien.
 - Ce qu'elle achète : produits et quantités [lecture, lignes de commande, lot U2].
-- Ses demandes : 3 demandes pour 8 commandes, avec leur état en mots [existe, remplace « Taux de SAV »].
+- Ses demandes : 3 demandes pour 8 commandes, avec leur état en mots [existe, remplace « Taux de SAV »]. Sous chaque demande, la date du
+  dernier message et l'état de sa dernière réclamation Futurlog, tous statuts (`STATUT_TICKET_EQUIPE`, `lib/echanges-base.ts`) [existe, 2026-11-16].
 - Ses commandes : n°, date, état d'expédition en mots, transporteur en clair (« Colis Privé », jamais `COLISPRIVE`), « Futurlog vérifié
   il y a 2 h » ou « pas encore de nouvelle de Futurlog » [existe].
 - Profil d'achat Shopify en mots (remplace « Segment RFM ») [existe, `libelleRfm`].
@@ -358,7 +359,9 @@ Sonia B.       3 commandes      420 €    dernière le 2 mai
 - Plus tard : « Lui écrire » hors d'une demande [accord : nouveau circuit d'envoi, le circuit actuel passe par un brouillon du fil] et
   notes sur la cliente [accord : `write_customers` exclu, et une note en base contredit `docs/agent-ia.md` §4.2].
 
-**Page commande.** Même vocabulaire. Transporteur en clair, bloc « Livraison et suivi » (adresse complète ou point relais, facturation si elle diffère, contact, « livrée le », lien « Suivre le colis » validé par la liste fermée de domaines), demandes liées par nom et sujet.
+**Page commande.** Même vocabulaire. Transporteur en clair, bloc « Livraison et suivi » (adresse complète ou point relais, facturation si elle diffère, contact, « livrée le », lien « Suivre le colis » validé par la liste fermée de domaines), demandes liées par nom et sujet. Sous l'expédition, la réclamation Futurlog de cette commande seulement, avec « Voir la demande »
+(`reclamationsDeCommande`, demandes visibles seulement). Fil d'Ariane de l'équipe : Clientes > cliente > Commande quand Shopify donne la cliente.
+Carnet de l'équipe : lien « À vous de répondre, par cliente » vers `/dossiers?affichage=clientes` [existe, 2026-11-16].
 
 **Données.** `lireFicheClient`, `lireActiviteClient`, `lireCommandeShopify` (`lib/lecture-directe.ts`), `etatsFuturlogDe`
 (`store/etats-futurlog.ts`), `clientParEmpreintes` (`store/vue-client.ts`). La page par empreinte (`/clients/[empreinte]`) renvoie vers la

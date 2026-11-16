@@ -216,6 +216,7 @@ La page liste les clientes de la boutique, lues dans Shopify.
 - La liste montre 25 clientes par page ; vous pouvez choisir 50 ou 100. « Page X sur Y » dit où vous êtes ; « Première », « Précédente », « Suivante » et « Dernière » font changer de page.
 - « Préparer un e-mail » mène à E-mails clientes avec le groupe de l’onglet ouvert.
   Le filtre « Dernière commande » n’est pas repris : l’e-mail vise tout l’onglet.
+- Sous la liste, « À vous de répondre, par cliente » ouvre Demandes rangées par cliente : les demandes qui attendent votre réponse, y compris celles d’une cliente sans compte Shopify.
 
 ### La fiche d’une cliente
 
@@ -227,10 +228,11 @@ Cliquez son nom.
 - **Ce qu’elle achète**, **Ses demandes**, **Ses commandes**.
   « Ses demandes » commence par une phrase d’état, par exemple « 4 demandes pour 8 commandes : 1 à vous de répondre, 1 en cours, 2 réglées. » ; pour une seule demande : « 1 demande, réglée. ». Une « autre demande » n’est citée que s’il y en a, et n’est jamais comptée « en cours ».
   Chaque demande porte le même état que dans Demandes. Un e-mail ignoré (publicité, robot) n’est pas une demande : absent de Demandes, il n’est ni listé ni compté ici. L’ordre : « À vous de répondre », puis « En cours », puis « Autre demande », puis « Réglée » ; les demandes qui attendent, la plus ancienne d’abord.
+  Sous chaque demande : la date du dernier message, et l’état de sa réclamation Futurlog s’il y en a une (« Réclamation envoyée à Futurlog », « Réclamation à vérifier chez Futurlog », « Réclamation refusée par Futurlog »…).
   « Ses commandes » : numéro, date, montant, état d’expédition, transporteur.
   La dernière colonne dit « Futurlog vérifié il y a 2 h » quand Futurlog a vu la commande. Sinon, « Pas encore de nouvelle de Futurlog », ou rien pour une commande de plus de 60 jours ou annulée : Futurlog ne suit que les 60 derniers jours.
 
-Cliquez un numéro pour ouvrir la commande et les demandes qui la citent.
+Cliquez un numéro pour ouvrir la commande et les demandes qui la citent. Sur la page de la commande, la réclamation Futurlog de cette commande s’affiche sous l’expédition, avec « Voir la demande ». En haut, « Clientes > son nom » ramène à sa fiche.
 
 ## 9. Mes chiffres
 

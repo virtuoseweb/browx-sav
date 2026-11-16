@@ -17,7 +17,7 @@ un filet de sécurité (exceptions, interrupteur, journal) et une mesure du temp
 | L3 | Mode d'emploi court (1 à 2 pages) | interrupteur d'arrêt, que faire d'un cas en exceptions, lecture du récapitulatif | Brow.X l'applique sans nous |
 | L4 | Récapitulatif quotidien | cas traités, tickets ouverts, exceptions | reçu chaque jour |
 | L5 | Rapport de mesure à J+30 | volume, temps avant/après, taux d'exceptions, relances client, coût IA ; base de l'étude de cas | chiffres relevés dans le journal |
-| L6 | Dépôt, documentation, accord de traitement des données | code, spec, runbook, liste des sous-traitants | passation possible |
+| L6 | Dépôt, documentation, accord de traitement des données | code, spec, runbook (`docs/exploitation.md`, 2026-11-16, trous listés en fin), liste des sous-traitants | passation possible |
 | L7 | Recommandations formulaire | `formulaire-contact.md` ; modifications du thème seulement avec accord | page ou modèle d'e-mail modifié, sur copie du thème |
 
 ## 3. Jalons, chacun avec sa preuve

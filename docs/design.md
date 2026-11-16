@@ -147,6 +147,10 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
 - **Notification** : rayon 8 px, niveau 4, `body-sm`, en bas à droite, 5 s ; une erreur reste jusqu'à fermeture.
 - **État vide**, deux niveaux. Pleine page : fond `canvas-soft`, rayon 12 px, 48 px de marge, une phrase en `body-md` et une action au
   plus. Ligne (sous-section ou tableau vide) : une phrase `body-sm` couleur `body`, 16 px de marge, dans le cadre du tableau.
+- **Erreur de page** (`app/(app)/error.tsx`, `app/global-error.tsx`) : même cadre que l'état vide pleine page, titre « Cette page n'a pas pu
+  s'afficher », une phrase d'équipe, deux actions (« Réessayer » par `retry`, « Revenir à l'accueil » par un lien plein). Jamais le message ni
+  la pile de l'erreur ; seule la référence (`digest` de Next) peut s'afficher. `global-error` remplace la coquille : HTML simple, sans les styles.
+- **Page introuvable** (`app/(app)/not-found.tsx`) : texte choisi selon le rôle (`lib/coquille.ts`) ; l'équipe lit « Voir les demandes ».
 - **Contrôle segmenté** (période) : filet `hairline` autour, rayon 6 px, segment courant en `canvas-soft-2` et `ink`.
 - **Écran de connexion** : seul endroit du dégradé ; carte de 12 px de rayon, titre `display-lg`, un bouton principal.
 
