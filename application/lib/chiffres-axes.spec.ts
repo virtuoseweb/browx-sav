@@ -88,7 +88,8 @@ describe('constats « À regarder » (§F.7)', () => {
     assert.deepEqual(e.map((x) => x.code), ['marge_recul']);
     assert.equal(e[0]!.valeurCentimes, -9_000);
     assert.deepEqual(codes({ periode: periode({ coutCentimes: 42_900 }, {}) }), []);
-    assert.deepEqual(codes({ periode: periode({ coutCentimes: 43_000 }, { detail: false }) }), []);
+    // Marge de référence inconnue (montants par produit absents) : aucun constat. Le détail par commande n'y entre plus (VENTES_DETAIL).
+    assert.deepEqual(codes({ periode: periode({ coutCentimes: 43_000 }, { caProduitsCentimes: null }) }), []);
   });
 
   it('tri : euros connus d\'abord par montant décroissant, puis l\'ordre du tableau ; trois au plus', () => {

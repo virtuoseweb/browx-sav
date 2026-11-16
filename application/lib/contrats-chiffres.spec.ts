@@ -801,6 +801,9 @@ async function insererDemandesEssai(base: Base, essais: readonly DemandeEssai[])
     }
     if (ombre) {
       await db.insert(routesOmbre).values({ decisionId: dec!.id, filId, messageGmail: `m-w3-${n}`, memeMessage: true, versionDecision: 'v-test', versionOmbre: 'v-ombre', passageId: p!.id, route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T3', motif: 'suivi_reconnu', regle: '§test', sansClassifieur: true, source: 'chaine' });
+    } else {
+      // Chaque décision a sa ligne d'ombre (production depuis le 2026-11-15) : sans elle, « aurait traité seul » n'est pas mesuré.
+      await db.insert(routesOmbre).values({ decisionId: dec!.id, filId, messageGmail: `m-w3-${n}`, memeMessage: true, versionDecision: 'v-test', versionOmbre: 'v-ombre', passageId: p!.id, route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif: 'fil_humain', regle: '§test', sansClassifieur: true, source: 'chaine' });
     }
     if (e.genre === 'ticket') await db.insert(s.tickets).values({ passageId: p!.id, decisionId: dec!.id, commande: `#9${String(n).padStart(5, '0')}`, codeAction: 'F1', statut: 'cree', dossierId: d!.id });
   }
