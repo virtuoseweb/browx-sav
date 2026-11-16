@@ -12,8 +12,9 @@ Flux 2, rétractation avec retour produits : `docs/flux-retractation.md`. Flux 3
 
 ## Périmètre actuel
 
-Documents et configuration seulement. Aucun code tant que les lectures Shopify, Gmail et Futurlog
-(`GetShipments`) ne sont pas sondées en lecture seule. Pas de stub.
+Service construit et en ombre (passage planifié `.github/workflows/passage.yml`, envoi automatique coupé), application de pilotage
+Next dans `application/` (non déployée tant que Simon n'a pas créé le projet Vercel), runbook `docs/exploitation.md`. État et suites :
+`tasks/todo.md`. Pas de stub ; toute règle de routage nouvelle passe d'abord par l'ombre.
 
 ## Cible : autonomie de bout en bout (décision de Simon, 2026-10-24)
 

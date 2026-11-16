@@ -1,8 +1,8 @@
 # Spécification UX retenue : l'application SAV Brow.X pour Myriam et Cindy
 
 Version du 2026-11-13. Synthèse de l'audit, des conceptions A (« coéquipière ») et B (« tableau de bord simple ») et de leur contre-lecture.
-Les neuf défauts prouvés par la critique sont intégrés. Code de référence : `wt-l15` (main avec L14, L16 et L17, plus L15 non fusionné).
-Aucune maquette n'a été rendue : tout ce qui suit est à construire puis à prouver par les lots du §6.
+Les neuf défauts prouvés par la critique sont intégrés. Les lots U0 à U8 sont fusionnés sur `main` (`tasks/todo.md`) : les mentions
+[existe] décrivent le code livré, les autres restent à construire ou attendent un accord.
 
 **Repères de faisabilité**, posés sur chaque élément :
 - **[existe]** : donnée et geste déjà présents dans l'application ;
