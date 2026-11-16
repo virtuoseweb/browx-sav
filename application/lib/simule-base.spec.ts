@@ -9,7 +9,7 @@ import type { Base } from '../../store/db.ts';
 import * as s from '../../store/schema.ts';
 import { simulations } from '../../store/schema-simulations.ts';
 import { compterDemandes } from './demandes-base.ts';
-import { lireBilanSimule, lireDecisionSimulee, lireLignesSimulees } from './simule-base.ts';
+import { lireBilanSimule, lireLignesSimulees } from './simule-base.ts';
 import { genreSimule } from './simule.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -148,12 +148,31 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
     assert.equal(b.raisons.fermee, 1);
   });
 
-  it('la page d\'une demande lit la même décision simulée que l\'onglet (même raison, même bouton), jamais une seconde règle', async () => {
-    const { lignes } = await lireLignesSimulees(base.db, null, 1);
-    for (const l of lignes) assert.deepEqual(await lireDecisionSimulee(base.db, l.id), l.decision, `demande ${l.id}`);
-    // Un e-mail ignoré n'est pas dans l'onglet, mais sa page lit la même règle : « rien à faire », donc ni « Ce qui manque » ni bouton.
-    assert.equal(genreSimule(await lireDecisionSimulee(base.db, ids.ignoree!)), 'rien');
-    assert.equal(await lireDecisionSimulee(base.db, 999_999), null);
+  it('cible élargie : un rang 1 sans réponse de l\'équipe (que les cartes et la mesure écartent) ne fait jamais la décision de l\'onglet ; la décision qui a lu la remplace', async () => {
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', comptes: {} }).returning();
+    await db.insert(s.fils).values({ id: 'fil-elargi', etat: 'HUMAIN' });
+    const [d] = await db.insert(s.dossiers).values({ etat: 'HUMAIN', flux: null, ouvertLe: h(48), majLe: h(1) }).returning();
+    await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId: 'fil-elargi' });
+    const [x] = await db.insert(s.decisions).values({
+      passageId: p!.id, filId: 'fil-elargi', messageGmail: 'm-elargi', versionRouteur: 'v-test', route: 'exception', routeAujourdhui: 'exception', codeMessage: null, actions: [],
+      motif: 'intention_autre_sav_sans_flux', regle: '§test', urgente: false, dossierId: d!.id, decideLe: h(5),
+    }).returning();
+    await db.insert(simulations).values({
+      decisionId: x!.id, filId: 'fil-elargi', rang: 1, rangsDuFil: 1, messageGmail: 'sim-elargi', contexteEquipeRetire: false, versionOmbre: 'v-ombre', passageId: p!.id,
+      route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T6', actions: [], urgente: false, motif: 'modele', regle: '§test', prenomPresent: false,
+      etape: 'fin', sansClassifieur: false, source: 'chaine', calculeLe: h(4), reponseEquipeLe: null,
+    });
+    const ligne = (await lireLignesSimulees(db, null, 1)).lignes.find((l) => l.id === d!.id)!;
+    assert.deepEqual([ligne.decision?.source, ligne.decision?.motif, genreSimule(ligne.decision)], ['decision', 'intention_autre_sav_sans_flux', 'laisse']);
+    // Avec la réponse de l'équipe en face, la simulation redevient la décision de l'onglet (elle remplace alors la décision sur la page).
+    await base.sql`update simulations set reponse_equipe_le = ${h(3).toISOString()} where message_gmail = 'sim-elargi'`;
+    const apres = (await lireLignesSimulees(db, null, 1)).lignes.find((l) => l.id === d!.id)!;
+    assert.deepEqual([apres.decision?.source, genreSimule(apres.decision)], ['simulation', 'repond']);
+    await base.sql`delete from simulations where message_gmail = 'sim-elargi'`;
+    await base.sql`delete from dossiers_fils where dossier_id = ${d!.id}`;
+    await base.sql`delete from decisions where dossier_id = ${d!.id}`;
+    await base.sql`delete from dossiers where id = ${d!.id}`;
   });
 
   it('le filtre Sujet s\'applique aux comptes et aux lignes, comme aux autres onglets', async () => {

@@ -256,7 +256,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
   const reponses = new Map<string, ReponseEquipe>();
   const ecrites = { n: 0, simulations: 0 };
   const comptes: Record<string, number> = {};
-  const decomptes = { fils_lus: 0, rangs_neufs: 0, rangs_hors_rang: 0, fils_illisibles: 0, rangs_ouverts_fermes: 0 };
+  const decomptes = { fils_lus: 0, rangs_neufs: 0, rangs_hors_rang: 0, fils_illisibles: 0, rangs_ouverts_fermes: 0, elargies_sans_reponse: 0 };
   const bilanDe = (statut: BilanPassage['statut'], erreur?: unknown): BilanPassage => ({
     statut, comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n, simulations: ecrites.simulations, ...decomptes, ...decompteCibles },
     ...(erreur === undefined ? {} : { erreur }),
@@ -285,6 +285,10 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
       if (lu === null) { decomptes.fils_illisibles += 1; reussi = false; continue; }
       decomptes.fils_lus += 1;
       const { rangs, horsRang } = rangsDuFil(lu, d.boite);
+      // Cible élargie (prise de main depuis l'application) sans réponse de l'équipe dans Gmail : rien à simuler « juste avant votre réponse ». Aucune
+      // ligne écrite : un rang 1 sans réponse ne se fermerait jamais (seuls les rangs > 1 se ferment) et ferait dire à l'onglet Simulé autre chose que
+      // la page. La cible revient au passage suivant (espacement et tentatives de requeteCiblesOmbre) ; une réponse arrivée entre-temps la simule.
+      if (cible.etendue === true && rangs.length === 1 && rangs[0]!.reponseLe === null) { decomptes.elargies_sans_reponse += 1; continue; }
       decomptes.rangs_hors_rang += horsRang;
       const faits = await d.rangsSimules(cible.filId, versionOmbre);
       // Ligne ouverte déjà écrite : refaite seulement si la cliente a écrit depuis son calcul ; si seule la réponse de l'équipe est arrivée, l'entrée est la

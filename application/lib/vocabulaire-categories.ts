@@ -139,7 +139,7 @@ export const RAISONS_SIMULEES = {
   lecture_en_echec: 'Lecture automatique en échec',
   lecture_incertaine: 'Les deux lectures du message ne s’accordent pas',
   information_manquante: 'Il manque une information pour répondre (n° de commande, précision…)',
-  remboursement: 'Rétractation, retour ou remboursement : c’est à votre équipe de décider',
+  remboursement: 'Rétractation, retour ou remboursement, c’est à votre équipe de décider',
   sensible: 'Message à regarder par une personne (pièce jointe, signal d’alerte…)',
   reprise: 'Votre équipe avait déjà repris la conversation',
   autre: 'Autre cas à lire par votre équipe',

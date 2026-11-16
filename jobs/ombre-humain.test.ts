@@ -285,6 +285,18 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     assert.equal(f.clotures[0]!.bilan.comptes!.cibles_elargies, 1);
   });
 
+  it('s2b2. cible élargie sans réponse de l\'équipe dans Gmail (prise de main depuis l\'application) : aucune ligne, aucun appel, comptée ; une cible d\'origine sans réponse écrit toujours son rang 1', async () => {
+    const seule = (id: string): FilGmail => ({ id, messages: [client(`${id}-c1`)] });
+    const f = faux([{ ...cible('a'), etendue: true }, cible('b')], { a: seule('a'), b: seule('b') });
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual(f.simulations.map((x) => `${x.filId}${x.rang}`), ['b1'], 'la cible élargie n\'écrit rien ; la cible fil_humain garde sa ligne (R11 a)');
+    assert.equal(r.comptes.elargies_sans_reponse, 1);
+    // L'équipe a répondu ensuite dans Gmail : la même cible élargie est simulée, rang 1 avec sa réponse.
+    const g = faux([{ ...cible('c'), etendue: true }], { c: repondu('c') });
+    await executerOmbre(g.deps, CHAINE);
+    assert.deepEqual(g.simulations.map((x) => [x.filId, x.rang, x.reponseEquipeGmailId]), [['c', 1, 'c-e1']]);
+  });
+
   it('s2c. rang ouvert : la cliente a écrit après la dernière réponse ; la ligne ouverte n\'est refaite que si la cliente a écrit depuis son calcul ; la réponse seule ne coûte aucun appel', async () => {
     const ouvert = (id: string): FilGmail => ({ id, messages: [client(`${id}-c1`, '2026-11-10T06:00:00Z'), equipe(`${id}-e1`, '2026-11-10T07:00:00Z'), client(`${id}-c2`, '2026-11-10T08:00:00Z')] });
     const neuf = faux([cible('a')], { a: ouvert('a') });

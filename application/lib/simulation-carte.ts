@@ -207,7 +207,8 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   pourquoi.push(...reglesEquipe(c.regle));
   const raisonCle = laissee ? raisonSimulee(c.motif, c.route, c.routeAujourdhui) : null;
   const gestesFuturlog = gestes.some((g) => g.genre === 'reclamation' || g.genre === 'relance');
-  const nonSimule = [
+  // « Non simulé » ne se dit que d'une simulation : une décision réelle dit ce qui a eu lieu.
+  const nonSimule = reel ? [] : [
     ...(gestesFuturlog ? [CARTE.nonSimuleFuturlog] : []),
     ...(c.codeMessage === 'T3' || raisonCle === 'remboursement' ? [CARTE.nonSimuleSolution] : []),
   ];
@@ -231,7 +232,7 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     laissee, rien: rien || (!laissee && aucunGeste), headline, gestes: bloque || !laissee ? gestes : [], gestesSiAutorise: bloque,
     pourquoi, faits: faitsDe(c), arret: laissee ? etape : null,
     manque: raisonCle === null ? null : RAISONS_SIMULEES[raisonCle], nonSimule,
-    relance: tickets && !laissee ? CARTE.relance(dateLongue(ajouterJoursOuvres(c.le, RELANCE_JOURS_OUVRES))) : null,
+    relance: tickets && !laissee && !reel ? CARTE.relance(dateLongue(ajouterJoursOuvres(c.le, RELANCE_JOURS_OUVRES))) : null,
     sortie, comparaison, reponseLe: reel ? null : c.reponseEquipeLe, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },
   };
 }

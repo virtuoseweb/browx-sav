@@ -4,10 +4,10 @@
 //
 // Portée : toutes les demandes qui ne sont pas des e-mails ignorés (exclueEnBase) et qui ont au moins une décision du routeur (lue ou simulée).
 // Décision simulée d'une demande (decisionSimuleeEnBase) : la simulation du rang le plus récent (table `simulations`, lue ici comme store/revue-simulations.ts
-// lireCartes : par la décision de départ de la simulation). « Le plus récent » : la réponse de l'équipe la plus récente (à défaut le message simulé, puis le calcul), puis le
+// lireCartes : par la décision de départ de la simulation, sans le rang 1 sans réponse d'une décision élargie, que lireCartes et la mesure écartent aussi). « Le plus récent » : la réponse de l'équipe la plus récente (à défaut le message simulé, puis le calcul), puis le
 // rang le plus haut : un rang n'est comparable qu'au sein d'une conversation, et une demande peut en avoir plusieurs ; à défaut la dernière décision du routeur qui a vraiment lu le message (motif ni `fil_humain`,
 // ni `lecture_impossible`) ; sinon null (« pas encore simulée »). Codes et dates seulement, aucun texte de cliente.
-import { and, eq, sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
 import { dossiers } from '../../store/schema.ts';
@@ -23,6 +23,7 @@ const motifsSansLecture = ['fil_humain', ...MOTIFS_SANS_LECTURE].map((m) => `'${
 const simulation = `(select jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif",
     'code', "sm"."code_message", 'actions', "sm"."actions")
   from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id" where "dsm"."dossier_id" = "dossiers"."id"
+    and not ("sm"."rang" = 1 and "sm"."reponse_equipe_le" is null and not ("dsm"."motif" = 'fil_humain' and "dsm"."route" = 'exception'))
   order by coalesce("sm"."reponse_equipe_le", "sm"."message_le", "sm"."calcule_le") desc, "sm"."rang" desc, "sm"."calcule_le" desc, "sm"."id" desc limit 1)`;
 const lecture = `(select jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif",
     'code', "dl"."code_message", 'actions', "dl"."actions")
@@ -58,11 +59,4 @@ export async function lireLignesSimulees(db: Pick<Db, 'select'>, sujet: string |
     lignes: l.slice(0, PAR_PAGE).map((x) => ({ id: x.id, client: x.client, commande: x.commande, sujet: x.sujet, recuLe: x.recuLe, recuSource: x.recuSource, decision: decisionSimuleeLue(x.d) })),
     suivante: l.length > PAR_PAGE,
   };
-}
-
-// La même décision simulée pour UNE demande : la page d'une demande lit la règle de l'onglet, jamais une seconde (« Ce qui manque pour qu'il réponde seul »,
-// bouton « Voir la réponse que le service aurait écrite »). null : pas encore simulée, ou demande inconnue.
-export async function lireDecisionSimulee(db: Pick<Db, 'select'>, dossierId: number): Promise<DecisionSimulee | null> {
-  const l = await db.select({ d: decisionSimuleeEnBase }).from(dossiers).where(eq(dossiers.id, dossierId));
-  return l.length === 0 ? null : decisionSimuleeLue(l[0]!.d);
 }

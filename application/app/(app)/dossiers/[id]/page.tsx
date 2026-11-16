@@ -24,9 +24,6 @@ import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { modelesDesCartes } from '../../../../lib/modeles-cartes.ts';
 import { retourAvis } from '../../../../lib/simulation-carte.ts';
 import { lireCartes } from '../../../../../store/revue-simulations.ts';
-import { lireDecisionSimulee } from '../../../../lib/simule-base.ts';
-import { genreSimule, raisonDeLaDecision } from '../../../../lib/simule.ts';
-import { RAISONS_SIMULEES } from '../../../../lib/vocabulaire-categories.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
@@ -165,20 +162,16 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const lues = await lireCartes(db, fils).catch(() => []);
   // T10 à T12 compris (lus depuis templates/) : le même chargeur que son spec (lib/modeles-cartes.ts).
   const modeles = await modelesDesCartes(db, lues, DOSSIER_MODELES_APP);
-  // Lot L3 : « Ce qui manque pour qu'il réponde seul » et « Voir la réponse que le service aurait écrite » lisent la décision simulée de l'onglet « Simulé »
-  // (lib/simule-base.ts : une seule règle, jamais une seconde) ; ils s'affichent sur la carte la plus récente quand cette décision est une demande laissée.
-  const decisionSimulee = await lireDecisionSimulee(db, d.id).catch(() => undefined);
-  const laisseeParLOnglet = decisionSimulee !== undefined && genreSimule(decisionSimulee) === 'laisse';
   // Décisions réelles du dossier, pour la nuance « répondu avant ma lecture » de chaque carte (une simulation n'a jamais lu le fil à sa place).
   const decisionsLues = lues.flatMap((x) => (x.cible.genre === 'decision' ? [{ id: x.cible.id, le: x.le, filId: x.filId, motif: x.motif, messageGmail: x.messageGmail }] : []));
+  // Lot L3 : « Ce qui manque pour qu'il réponde seul » et « Voir la réponse que le service aurait écrite » ne s'affichent que sur la carte la plus récente,
+  // et seulement si CETTE carte est une demande laissée : la raison est la sienne (son motif, son fil), jamais celle d'une autre conversation de la demande.
   const cartes = lues.map((c, i) => {
     const dejaLu = filDejaLu({ id: c.cible.genre === 'decision' ? c.cible.id : -1, le: c.le, filId: c.filId }, decisionsLues);
     const v = carteVue(c, modeles, adresse, dejaLu);
-    if (i !== lues.length - 1) return { ...v, manque: null }; // seule la carte la plus récente dit ce qui manque
-    if (decisionSimulee === undefined) return v;
-    const raison = raisonDeLaDecision(decisionSimulee);
-    return { ...v, manque: raison === null ? null : RAISONS_SIMULEES[raison] };
+    return i === lues.length - 1 ? v : { ...v, manque: null };
   });
+  const laisseeParLaCarte = cartes.length > 0 && cartes[cartes.length - 1]!.manque !== null;
   const avisRetour = retourAvis(recherche);
   const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
   const x: DonneesDemande = {
@@ -200,7 +193,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         autres={autres.length === 0 ? null : <AutresDemandes demandes={autres} maintenant={maintenant} />}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
-          reponseSimulee={laisseeParLOnglet && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}
+          reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}
       />
       {role === 'admin' && (
         <DetailsTechniques

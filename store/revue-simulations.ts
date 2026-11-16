@@ -129,11 +129,13 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
   });
   const premiereHumaine = new Set(decs.filter((d) => d.motif === 'fil_humain' && d.route === 'exception').map((d) => d.filId));
   const cartes: CarteLue[] = [];
-  const filsAvecSimulation = new Set(sims.map((s) => s.filId));
   // Décision d'un fil devenu HUMAIN après une première lecture (cible élargie, première décision autre que `fil_humain`) : remplacée par sa simulation de rang 1
   // seulement quand celle-ci a sa réponse de l'équipe (jamais deux cartes pour le même moment) ; sans réponse, c'est la simulation qui n'a pas de carte.
   const decisionsElargies = new Set(decs.filter((d) => !(d.motif === 'fil_humain' && d.route === 'exception')).map((d) => d.id));
   const remplacees = new Set(sims.filter((s) => s.rang === 1 && s.reponseEquipeLe !== null).map((s) => s.decisionId));
+  const masquee = (s: (typeof sims)[number]): boolean => s.rang === 1 && s.reponseEquipeLe === null && decisionsElargies.has(s.decisionId);
+  // Seules les simulations qui ont une carte remplacent une décision `fil_humain` : une simulation masquée laisserait sinon un message sans carte.
+  const filsAvecSimulation = new Set(sims.filter((s) => !masquee(s)).map((s) => s.filId));
   for (const d of decs) {
     // Remplacée par ses simulations : seulement quand celles-ci existent ; sinon la décision réelle reste visible (jamais une carte absente).
     if (d.motif === 'fil_humain' && d.route === 'exception' && filsAvecSimulation.has(d.filId) && premiereHumaine.has(d.filId)) continue;
@@ -152,7 +154,7 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
   // même adresse), pour que la carte ne dise pas « Aucun n° » quand la commande est connue.
   const retrouveeDuFil = (filId: string) => [...decs].reverse().find((d) => d.filId === filId && d.retrouvePar === 'adresse' && (d.commandesRetrouvees?.length ?? 0) === 1);
   for (const s of sims) {
-    if (s.rang === 1 && s.reponseEquipeLe === null && decisionsElargies.has(s.decisionId)) continue;
+    if (masquee(s)) continue;
     const cible: Cible = { genre: 'simulation', id: s.id };
     const retrouvee = s.numeroRetenu === null ? retrouveeDuFil(s.filId) : undefined;
     cartes.push({

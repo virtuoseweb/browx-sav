@@ -76,7 +76,7 @@ export async function deverrouillerOmbre(db: Pick<Db, 'execute'>): Promise<boole
 }
 
 // Fil devenu HUMAIN (état du fil : réponse de l'équipe dans Gmail, ou prise de main depuis l'application ; la lecture du fil les distingue : sans réponse de
-// l'équipe, rang 1 sans réponse) : « sans envoi, ticket ni brouillon réels » du service sur le fil ou sur le dossier de la décision, pour ne jamais
+// l'équipe, jobs/ombre-humain.ts n'écrit rien et attend la réponse) : « sans envoi, ticket ni brouillon réels » du service sur le fil ou sur le dossier de la décision, pour ne jamais
 // doubler un flux réel. Les envois manuels et les campagnes (gestes de l'équipe elle-même) ne l'écartent pas.
 const sansFluxReel = sql`(not exists (select 1 from ${envois} as "ev" where "ev"."statut" in ('planifie', 'prevu', 'envoye', 'ambigu')
     and ("ev"."fil_id" = ${decisions.filId} or (${decisions.dossierId} is not null and "ev"."dossier_id" = ${decisions.dossierId})))

@@ -303,3 +303,13 @@ describe('carte laissée sur une conversation reprise dans Gmail (dossier 54)', 
     assert.match(apres, /a écrit après votre réponse dans Gmail/);
   });
 });
+
+describe('carte d’une décision réelle : jamais « Non simulé »', () => {
+  it('une réclamation ouverte pour de vrai ne dit ni « Non simulé : la réponse de Futurlog » ni la relance simulée ; la même carte simulée les dit', () => {
+    const p = { route: 'flux_1_C' as const, routeAujourdhui: 'flux_1_C' as const, codeMessage: null, actions: ['F1'] as CarteLue['actions'], motif: 'colis_immobile_reclamation' };
+    const reelle = carteVue(carte({ ...p, cible: { genre: 'decision', id: 9002 } }), MODELES, 'moi@exemple.test');
+    const simulee = carteVue(carte(p), MODELES, 'moi@exemple.test');
+    assert.deepEqual([reelle.nonSimule, reelle.relance], [[], null]);
+    assert.ok(simulee.nonSimule.length > 0 && simulee.relance !== null);
+  });
+});

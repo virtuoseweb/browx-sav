@@ -331,6 +331,14 @@ describe('simulations, avis et concordances sur Postgres', { skip: URL_BASE ? fa
     assert.deepEqual(await genres(), { juge: ['simulation'], cartes: ['simulation'], mesure: ['simulation'] }, 'avec réponse : une seule ligne par moment');
   });
 
+  it('fil devenu HUMAIN puis la cliente réécrit (décision fil_humain plus récente) : une simulation masquée ne fait jamais disparaître la carte de ce message', async () => {
+    const d = await decision('G', 'g1', { motif: 'intention_autre_sav_sans_flux', le: new Date('2026-11-12T08:00:00Z') });
+    await ecrireSimulation(base.db, sim(d, 'G', 1)); // rang 1 sans réponse : masqué
+    await decision('G', 'g2', { motif: 'fil_humain', le: new Date('2026-11-12T10:00:00Z') });
+    const cartes = (await lireCartes(base.db, ['G'])).map((c) => [c.cible.genre, c.messageGmail]);
+    assert.deepEqual(cartes, [['decision', 'g1'], ['decision', 'g2']]);
+  });
+
   it('ecrireSimulation : la ligne ouverte remplacée perd ses avis et son jugement ; une ligne avec réponse n\'est jamais touchée', async () => {
     const d = await decision('G', 'g1');
     await ecrireSimulation(base.db, sim(d, 'G', 1, REPONSE));
