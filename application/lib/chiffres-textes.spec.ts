@@ -269,28 +269,27 @@ describe('corrections de la revue W1 : chaque phrase dit l\'état réel', () => 
     for (const r of [-0.08, 0.02, 0.6]) assert.doesNotMatch(TEXTES.croissance(r), /grandi/);
   });
 
-  it('marge non affichée : le détail manquant d\'abord, la couverture des coûts seulement sous le seuil, arrondie vers le bas', () => {
+  it('marge non affichée : montants par produit manquants d\'abord, la couverture des coûts seulement sous le seuil, arrondie vers le bas', () => {
     const plage = { de: '2026-11-01', a: '2026-11-14' };
     const m = new Date('2026-11-15T10:00:00Z');
-    // Production sans détail : chaque jour a son coût (couverture 100 %) mais aucun détail ; l'agrégat réel refuse la marge.
+    // Production sans détail par commande (VENTES_DETAIL coupé) : les colonnes du jour sont lues, la marge s'affiche comme celle des produits.
     const sansDetail = joursConstants(plage.de, plage.a, () => 100_000).map((j) => ({ ...j, detail: false }));
     const a = agregerPlage(sansDetail, plage, m);
-    assert.equal(a.margeCentimes, null);
-    assert.equal(a.couvertureCout, 1);
-    assert.equal(phraseMarge(a, sansDetail, true), TEXTES.margeSansDetail);
-    assert.doesNotMatch(TEXTES.margeSansDetail, /clientes/);
-    const mixte = sansDetail.map((j, i) => ({ ...j, detail: i >= 3 }));
-    assert.equal(phraseMarge(agregerPlage(mixte, plage, m), mixte, false), 'Marge : le détail des commandes manque pour 3 jours de la période, non affichée.');
-    // Détail complet, coût connu pour 94,6 % du CA : « 94 % », jamais le seuil (95 %) affiché avec « non affichée ».
+    assert.notEqual(a.margeCentimes, null);
+    assert.equal(phraseMarge(a), null);
+    // Jours calculés avant 0035 : montants par produit absents.
+    const anciens = sansDetail.map((j, i) => (i < 3 ? { ...j, caProduitsCentimes: null } : j));
+    const z = agregerPlage(anciens, plage, m);
+    assert.equal(z.margeCentimes, null);
+    assert.equal(phraseMarge(z), 'Les montants par produit de cette période ne sont pas encore calculés : marge non affichée.');
+    // Coût connu pour 94,6 % du CA : « 94 % », jamais le seuil (95 %) affiché avec « non affichée ».
     const couverts = joursConstants(plage.de, plage.a, () => 100_000).map((j) => ({ ...j, caSansCoutCentimes: 5_400 }));
     const b = agregerPlage(couverts, plage, m);
     assert.equal(b.margeCentimes, null);
-    assert.equal(espaces(phraseMarge(b, couverts, false)!), 'Marge : coût connu pour 94 % des ventes, non affichée.');
-    // Marge lisible : aucune phrase d'absence.
-    const complets = joursConstants(plage.de, plage.a, () => 100_000);
-    assert.equal(phraseMarge(agregerPlage(complets, plage, m), complets, false), null);
-    for (const t of [phraseMarge(a, sansDetail, true)!, phraseMarge(b, couverts, false)!]) sur(t);
+    assert.equal(espaces(phraseMarge(b)!), 'Marge : coût connu pour 94 % des ventes, non affichée.');
+    for (const t of [phraseMarge(z)!, phraseMarge(b)!]) { sur(t); assert.doesNotMatch(t, /clientes/); }
   });
+
 
   it('prévision : la fourchette seulement quand l\'erreur est mesurée (arbitrage V S1)', () => {
     const e = { moyenne: 0.08, e80: 0.1, pire: 0.2, biais: 0, tests: 9, exclusMomentFort: 0 };
@@ -582,5 +581,14 @@ describe('Mes chiffres · mois couverts de la fiche produit', async () => {
   it('le mois d\'ouverture de la boutique (22 octobre 2024) est couvert sans les jours d\'avant', () => {
     const c = moisCouvertsDe({ jours: jours('2024-10-22', '2024-11-30') as never, dernierJour: '2024-11-30' });
     assert.deepEqual([...c].sort(), ['2024-10', '2024-11']);
+  });
+});
+
+describe('carte SAV : ombre non mesurée', () => {
+  it('dit « pas encore mesuré », jamais « 0 %, soit 0 h »', () => {
+    const t = phraseSavCarte({ modeEnvoi: 'coupe', partTraiteSeul: 0, partAuraitTraiteSeul: null, temps: { heures: 0, heuresPotentielles: null } });
+    assert.equal(t, `L'aurait traitée seule : ${TEXTES.ombreNonMesuree}.`);
+    assert.doesNotMatch(t, /0 h|0\s?%/);
+    assert.equal(heuresEnMots(null), 'non mesuré');
   });
 });

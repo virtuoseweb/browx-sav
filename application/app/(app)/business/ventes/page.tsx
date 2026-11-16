@@ -61,7 +61,7 @@ function Resume({ b }: { b: BaseChiffres }) {
   if (c.margeCentimes !== null) {
     marge = <Mesure libelle="Marge sur les produits" mesure="marge" valeur={v(c.margeCentimes)} centimes={c.margeCentimes} reference={ref(r?.margeCentimes)} ecart={e(b.comparaison.marge, 'montant')} note={c.tauxMarge === null ? undefined : `taux ${pourcent(c.tauxMarge)}`} />;
   } else {
-    const t = phraseMarge(c, b.jours, b.couverture.premierJourDetail === null);
+    const t = phraseMarge(c);
     marge = <div className="carte carte-synthese" data-carte="marge"><p className="carte-libelle">Marge sur les produits</p><p className="secondaire marge-nulle" data-marge-absente>{t}</p></div>;
   }
   return (

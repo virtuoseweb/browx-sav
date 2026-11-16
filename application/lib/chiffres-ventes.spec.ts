@@ -110,7 +110,7 @@ describe('agrégation d\'une plage (§E.4)', () => {
     assert.equal(agregerPlage(paris, P, MAINTENANT).provisoire, false);
   });
 
-  it('marge : refusée à 94 % de couverture du coût, acceptée à 95 % ; jamais sans niveau ligne', () => {
+  it('marge : refusée à 94 % de couverture du coût, acceptée à 95 % ; sans détail par commande, lue sur les colonnes du jour ; jamais sans montant par produit', () => {
     assert.equal(SEUIL_COUVERTURE_COUT, 0.95);
     const a94 = agregerPlage(trois({ caProduitsCentimes: 100_000, caSansCoutCentimes: 6_000 }), P, MAINTENANT);
     assert.equal(a94.couvertureCout, 0.94);
@@ -120,8 +120,12 @@ describe('agrégation d\'une plage (§E.4)', () => {
     assert.equal(a95.couvertureCout, 0.95);
     assert.equal(a95.margeCentimes, 3 * (95_000 - 40_000));
     assert.equal(a95.tauxMarge, 55_000 / 95_000);
+    const sansDetail = trois();
+    sansDetail[1] = { ...sansDetail[1]!, detail: false };
+    assert.notEqual(agregerPlage(trois(), P, MAINTENANT).margeCentimes, null);
+    assert.equal(agregerPlage(sansDetail, P, MAINTENANT).margeCentimes, agregerPlage(trois(), P, MAINTENANT).margeCentimes);
     const sansLigne = trois();
-    sansLigne[1] = { ...sansLigne[1]!, detail: false };
+    sansLigne[1] = { ...sansLigne[1]!, caProduitsCentimes: null };
     const s = agregerPlage(sansLigne, P, MAINTENANT);
     assert.equal(s.etat, 'ok');
     assert.equal(s.margeCentimes, null);

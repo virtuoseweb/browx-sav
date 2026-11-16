@@ -26,7 +26,7 @@ export interface AgregatPlage {
   portCentimes: number | null; taxeCentimes: number | null;
   caProduitsCentimes: number | null; coutCentimes: number | null; caSansCoutCentimes: number | null;
   couvertureCout: number | null; // 1 − caSansCout / caProduits
-  margeCentimes: number | null; tauxMarge: number | null; // seulement si tous les jours ont detail, caProduits non nul et couvertureCout ≥ SEUIL_COUVERTURE_COUT
+  margeCentimes: number | null; tauxMarge: number | null; // seulement si caProduits, coût et CA sans coût sont lus sur chaque jour (colonnes écrites même sans détail par commande, VENTES_DETAIL) et couvertureCout ≥ SEUIL_COUVERTURE_COUT
 }
 
 export const SEUIL_COUVERTURE_COUT = 0.95;
@@ -94,7 +94,7 @@ export function agregerPlage(jours: readonly JourHisto[], plage: Plage, maintena
   const cout = somme(lus, (j) => j.coutCentimes);
   const caSansCout = somme(lus, (j) => j.caSansCoutCentimes);
   const couvertureCout = caProduits === null || caSansCout === null || caProduits === 0 ? null : 1 - caSansCout / caProduits;
-  const margeLisible = lus.every((j) => j.detail) && caProduits !== null && cout !== null && caSansCout !== null && couvertureCout !== null && couvertureCout >= SEUIL_COUVERTURE_COUT;
+  const margeLisible = caProduits !== null && cout !== null && caSansCout !== null && couvertureCout !== null && couvertureCout >= SEUIL_COUVERTURE_COUT;
   const marge = margeLisible ? caProduits - caSansCout - cout : null;
   return {
     ...vide,

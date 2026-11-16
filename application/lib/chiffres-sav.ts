@@ -16,7 +16,7 @@ export interface EntreeSav {
 export type EtatSav = 'ok' | 'incomplet' | 'absent' | 'indisponible';
 export interface Comptes { demandes: number; parTraitement: Record<Traitement, number>; ouvertesDepuisMoinsDe2Jours: number }
 export interface Delai { n: number; medianeMinutes: number | null; moyenneMinutes: number | null; q1Minutes: number | null; q3Minutes: number | null; p90Minutes: number | null; etale: boolean; ecartes: number }
-export interface TempsEconomise { minutesParDemande: number; heures: number; heuresPotentielles: number; parMois: number | null; parAn: number | null; potentielParMois: number | null; potentielParAn: number | null; sensibilite: { minutes: number; heures: number; heuresPotentielles: number }[] }
+export interface TempsEconomise { minutesParDemande: number; heures: number; heuresPotentielles: number | null; parMois: number | null; parAn: number | null; potentielParMois: number | null; potentielParAn: number | null; sensibilite: { minutes: number; heures: number; heuresPotentielles: number | null }[] }
 export interface LigneMotif { sujet: string | null; demandes: number; part: number; reference: number | null; ecart: number | null; ecartRelatif: number | null; traiteSeul: number; auraitTraiteSeul: number }
 export interface SortieSav {
   etat: EtatSav; etatReference: EtatSav | null; modeEnvoi: ModeEnvoiService;
@@ -137,16 +137,18 @@ function motifsDe(courante: readonly DemandeSav[], reference: readonly DemandeSa
   return lignes.sort((a, b) => b.demandes - a.demandes || (a.sujet ?? '￿').localeCompare(b.sujet ?? '￿', 'en'));
 }
 
-function tempsDe(traiteSeul: number, aurait: number, minutes: number, plage: Plage, projetable: boolean): TempsEconomise {
+// `aurait` null : l'ombre n'a pas été calculée pour toutes les demandes de la période (jamais un 0 à la place d'un non-mesuré).
+function tempsDe(traiteSeul: number, aurait: number | null, minutes: number, plage: Plage, projetable: boolean): TempsEconomise {
   const heures = (n: number, m: number): number => (n * m) / 60;
+  const heuresAurait = (m: number): number | null => (aurait === null ? null : heures(aurait, m));
   const jours = nbJours(plage);
   const projeter = (h: number, facteur: number): number | null => (projetable && jours >= 14 ? (h / jours) * facteur : null);
   const h = heures(traiteSeul, minutes);
-  const hp = heures(aurait, minutes);
-  const sensibilite = [minutes / 2, minutes, minutes * 1.5].map((x) => Math.max(1, Math.round(x))).map((m) => ({ minutes: m, heures: heures(traiteSeul, m), heuresPotentielles: heures(aurait, m) }));
+  const hp = heuresAurait(minutes);
+  const sensibilite = [minutes / 2, minutes, minutes * 1.5].map((x) => Math.max(1, Math.round(x))).map((m) => ({ minutes: m, heures: heures(traiteSeul, m), heuresPotentielles: heuresAurait(m) }));
   return {
     minutesParDemande: minutes, heures: h, heuresPotentielles: hp,
-    parMois: projeter(h, 30.4375), parAn: projeter(h, 365), potentielParMois: projeter(hp, 30.4375), potentielParAn: projeter(hp, 365), sensibilite,
+    parMois: projeter(h, 30.4375), parAn: projeter(h, 365), potentielParMois: hp === null ? null : projeter(hp, 30.4375), potentielParAn: hp === null ? null : projeter(hp, 365), sensibilite,
   };
 }
 
@@ -164,6 +166,8 @@ export function analyserSav(e: EntreeSav): SortieSav {
   const cReference = reference === null ? null : compter(reference, e.maintenant);
   const n = cCourante.parTraitement;
   const part = (k: number): number | null => (absent || cCourante.demandes === 0 ? null : k / cCourante.demandes);
+  // « Aurait traité seul » n'est mesuré que si l'ombre a été calculée pour chaque demande que le service n'a pas traitée (l'ombre ne date que du 15 novembre 2026).
+  const ombreMesuree = courante.every((d) => d.traitement === 'traite_seul' || d.traitement === 'service_puis_equipe' || d.ombreLue !== false);
 
   // Écart : aucune plage absente ni commençant avant l'ouverture (une période en cours garde son écart : la référence arrive tronquée à jours égaux, règle E.3 de V).
   const ecartPossible = !absent && referenceComplete && !sit.avantOuverture && cReference !== null;
@@ -193,11 +197,11 @@ export function analyserSav(e: EntreeSav): SortieSav {
     etat: sit.etat, etatReference: sitRef === null ? null : sitRef.etat, modeEnvoi: e.mode,
     courante: cCourante, reference: cReference,
     ecart, ecartRelatif: ecart === null ? null : rapport(ecart, cReference!.demandes),
-    partTraiteSeul: part(n.traite_seul), partAuraitTraiteSeul: part(n.aurait_traite_seul), partReponseService: part(n.traite_seul + n.service_puis_equipe),
+    partTraiteSeul: part(n.traite_seul), partAuraitTraiteSeul: ombreMesuree ? part(n.aurait_traite_seul) : null, partReponseService: part(n.traite_seul + n.service_puis_equipe),
     premiereReponse: aVide ?? delaiDe(delaisPremiere(courante)), traitement: aVide ?? delaiDe(delaisTraitement(courante)),
     premiereReponseReference: reference === null ? null : delaiDe(delaisPremiere(reference)),
     parTraitementDelai,
-    temps: tempsDe(n.traite_seul, n.aurait_traite_seul, e.minutesParDemande, e.plage, sit.etat === 'ok'),
+    temps: tempsDe(n.traite_seul, ombreMesuree ? n.aurait_traite_seul : null, e.minutesParDemande, e.plage, sit.etat === 'ok'),
     tauxParCommande: {
       // les jours d'avant l'ouverture compteraient zéro demande face à toutes les commandes de la plage : taux nul
       courante: absent || sit.avantOuverture ? null : rapport(cCourante.demandes, e.commandes.courante),

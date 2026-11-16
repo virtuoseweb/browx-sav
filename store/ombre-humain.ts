@@ -170,6 +170,8 @@ const DERNIERE_OMBRE_SQL = `select "ro"."route_aujourdhui", "ro"."code_message",
   where "dro"."dossier_id" = "dossiers"."id" and "ro"."meme_message" and "ro"."decision_id" = ${DERNIERE_DECISION_ROUTEUR_SQL('"dossiers"."id"')} limit 1`;
 // Vrai quand cette ligne dit une réponse type ou une réclamation (route_aujourdhui ni exception ni aucune_action : même règle que reponsePrevueEnAttente).
 export const ombreDuDossierSql = `exists (select 1 from (${DERNIERE_OMBRE_SQL}) "dlo" where "dlo"."route_aujourdhui" not in ('exception', 'aucune_action'))`;
+// Vrai quand la dernière décision du routeur a sa ligne d'ombre (l'ombre a été calculée pour cette demande) : sans elle, « aurait traité seul » n'est pas mesuré.
+export const ombreConnueDuDossierSql = `exists (${DERNIERE_OMBRE_SQL})`;
 
 export interface OmbreLue { dossier: number; decision: number; route: string; routeAujourdhui: string; codeMessage: string | null; motif: string; calculeLe: Date }
 // La ligne d'ombre de la dernière décision du routeur de chaque demande (même règle que ombreDuDossierSql). Codes seulement.

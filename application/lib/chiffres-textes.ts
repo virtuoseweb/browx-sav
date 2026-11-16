@@ -157,13 +157,12 @@ export function phraseEtatPlage(a: AgregatPlage): string | null {
   return null;
 }
 
-// Marge absente (§K.4) : null quand la marge s'affiche. Le détail des commandes d'abord (absent, ou manquant pour des jours de la plage : l'agrégat refuse
-// alors la marge quelle que soit la couverture des coûts), puis la couverture des coûts, dite seulement sous le seuil et arrondie vers le bas (94,6 % : 94 %).
-export function phraseMarge(a: Pick<AgregatPlage, 'margeCentimes' | 'couvertureCout' | 'plage'>, jours: readonly Pick<JourHisto, 'jour' | 'detail'>[], detailAbsent: boolean): string | null {
+// Marge absente (§K.4) : null quand la marge s'affiche. Les montants par produit d'abord (jours calculés avant la migration 0035 : null), puis la couverture
+// des coûts, dite seulement sous le seuil et arrondie vers le bas (94,6 % : 94 %). Le détail par commande (VENTES_DETAIL) n'y entre pas : ces colonnes du jour
+// sont calculées depuis les lignes même quand il est coupé, comme la marge par produit.
+export function phraseMarge(a: Pick<AgregatPlage, 'margeCentimes' | 'couvertureCout' | 'caProduitsCentimes'>): string | null {
   if (a.margeCentimes !== null) return null;
-  if (detailAbsent) return TEXTES.margeSansDetail;
-  const sansDetail = jours.filter((j) => j.jour >= a.plage.de && j.jour <= a.plage.a && !j.detail).length;
-  if (sansDetail > 0) return `Marge : le détail des commandes manque pour ${pluriel(sansDetail, 'jour', 'jours')} de la période, non affichée.`;
+  if (a.caProduitsCentimes === null) return TEXTES.montantsProduitsAbsents.replace('.', ' : marge non affichée.');
   if (a.couvertureCout !== null && a.couvertureCout < SEUIL_COUVERTURE_COUT) return TEXTES.margeNonAffichee(Math.floor(a.couvertureCout * 100 + 1e-9) / 100);
   return 'Marge : coût d\'achat illisible sur la période, non affichée.';
 }
@@ -175,16 +174,18 @@ export const phraseClientelePartielle = (depuis: string): string => `Les command
 // ---------- SAV (carte de l'index) ----------
 
 const fmtHeures = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 0 });
-export const heuresEnMots = (h: number): string => `${fmtHeures.format(Math.round(h * 10) / 10)} h`;
+export const heuresEnMots = (h: number | null): string => (h === null ? 'non mesuré' : `${fmtHeures.format(Math.round(h * 10) / 10)} h`);
 // Selon le mode d'envoi (§K.7) ; illisible : les deux chiffres, chacun avec ses heures, jamais additionnés.
 export function phraseSavCarte(s: Pick<SortieSav, 'modeEnvoi' | 'partTraiteSeul' | 'partAuraitTraiteSeul'> & { temps: Pick<SortieSav['temps'], 'heures' | 'heuresPotentielles'> }): string {
   const seule = pourcent(s.partTraiteSeul) ?? 'aucun chiffre';
-  const aurait = pourcent(s.partAuraitTraiteSeul) ?? 'aucun chiffre';
+  // Ombre non calculée pour toutes les demandes de la période : « pas encore mesuré », jamais « 0 %, soit 0 h ».
+  const aurait = s.partAuraitTraiteSeul === null ? TEXTES.ombreNonMesuree : pourcent(s.partAuraitTraiteSeul) ?? 'aucun chiffre';
+  const potentiel = s.temps.heuresPotentielles === null ? '' : ` (${heuresEnMots(s.temps.heuresPotentielles)} potentielles)`;
   // Envoi coupé aujourd'hui, mais des demandes traitées seules sur la période (envoi ouvert alors) : les deux chiffres, jamais un seul (revue W3).
-  if (s.modeEnvoi === 'coupe' && (s.partTraiteSeul ?? 0) > 0) return `Envoi automatique coupé aujourd'hui. Sur cette période : traitée seule ${seule} (${heuresEnMots(s.temps.heures)} économisées), l'aurait traitée seule ${aurait} (${heuresEnMots(s.temps.heuresPotentielles)} potentielles).`;
-  if (s.modeEnvoi === 'coupe') return `L'aurait traitée seule : ${aurait}, soit ${heuresEnMots(s.temps.heuresPotentielles)} qui auraient été économisées.`;
+  if (s.modeEnvoi === 'coupe' && (s.partTraiteSeul ?? 0) > 0) return `Envoi automatique coupé aujourd'hui. Sur cette période : traitée seule ${seule} (${heuresEnMots(s.temps.heures)} économisées), l'aurait traitée seule ${aurait}${potentiel}.`;
+  if (s.modeEnvoi === 'coupe') return s.temps.heuresPotentielles === null ? `L'aurait traitée seule : ${aurait}.` : `L'aurait traitée seule : ${aurait}, soit ${heuresEnMots(s.temps.heuresPotentielles)} qui auraient été économisées.`;
   if (s.modeEnvoi === 'ouvert') return `Traitée seule : ${seule}, soit ${heuresEnMots(s.temps.heures)} économisées.`;
-  return `Mode d'envoi non lisible : traitée seule ${seule} (${heuresEnMots(s.temps.heures)} économisées), l'aurait traitée seule ${aurait} (${heuresEnMots(s.temps.heuresPotentielles)} potentielles).`;
+  return `Mode d'envoi non lisible : traitée seule ${seule} (${heuresEnMots(s.temps.heures)} économisées), l'aurait traitée seule ${aurait}${potentiel}.`;
 }
 
 // ---------- page SAV (§K.7, sous-lot W3) ----------
@@ -495,8 +496,8 @@ export function valeurClientele(champ: 'sorties' | 'perdues' | 'solde', m: { sor
 // ---------- textes fixes ----------
 
 export const TEXTES = {
+  ombreNonMesuree: 'pas encore mesuré sur toute la période (le service ne simule ses réponses que depuis peu)',
   montantsProduitsAbsents: 'Les montants par produit de cette période ne sont pas encore calculés.',
-  margeSansDetail: 'Marge : elle se calcule commande par commande, en attente de validation par Brow.X. Non affichée.',
   detailAbsent: 'Analyse des clientes en attente de validation par Brow.X : seules les ventes par jour et par produit sont calculées.',
   provisoire: 'provisoire',
   provisoireExplication: 'Le mois dernier et ceux d\'avant sont provisoires tant que les remboursements peuvent encore arriver.',

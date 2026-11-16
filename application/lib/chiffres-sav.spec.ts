@@ -440,3 +440,24 @@ describe('générateur de jeux', () => {
     assert.equal(projetes, 25, 'chaque mois complet dépasse 14 jours : projection donnée');
   });
 });
+
+describe('« aurait traité seul » sans ombre pour toute la période : non mesuré, jamais 0', () => {
+  it('une demande non traitée par le service sans ligne d\'ombre : part et heures potentielles nulles, projection nulle', () => {
+    const base = sortie();
+    assert.notEqual(base.partAuraitTraiteSeul, null);
+    const premiere = entree().demandes.findIndex((d) => d.traitement !== 'traite_seul' && d.traitement !== 'service_puis_equipe' && d.jour >= PLAGE.de && d.jour <= PLAGE.a);
+    const jeu = entree().demandes.map((d, i) => (i === premiere ? { ...d, ombreLue: false } : d));
+    const s = analyserSav(entree({ demandes: jeu }));
+    assert.equal(s.partAuraitTraiteSeul, null);
+    assert.equal(s.temps.heuresPotentielles, null);
+    assert.equal(s.temps.potentielParMois, null);
+    assert.ok(s.temps.sensibilite.every((x) => x.heuresPotentielles === null));
+    assert.equal(s.partTraiteSeul, base.partTraiteSeul);
+  });
+  it('une demande traitée par le service sans ligne d\'ombre ne compte pas : la mesure reste', () => {
+    const i = entree().demandes.findIndex((d) => d.traitement === 'traite_seul' && d.jour >= PLAGE.de && d.jour <= PLAGE.a);
+    assert.ok(i >= 0);
+    const jeu = entree().demandes.map((d, k) => (k === i ? { ...d, ombreLue: false } : d));
+    assert.equal(analyserSav(entree({ demandes: jeu })).partAuraitTraiteSeul, sortie().partAuraitTraiteSeul);
+  });
+});

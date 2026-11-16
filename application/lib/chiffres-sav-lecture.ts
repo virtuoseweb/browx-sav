@@ -11,6 +11,7 @@ import type { Db } from '../../store/db.ts';
 import { dossiers, parametres } from '../../store/schema.ts';
 import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR } from '../../store/tableau.ts';
 import { bornesDuJour, jourDeParis } from '../../store/ventes-calcul.ts';
+import { ombreConnueDuDossierSql } from '../../store/ombre-humain.ts';
 import { inArray } from 'drizzle-orm';
 import { classerTraitement, numeroNormalise } from './chiffres-sav.ts';
 import {
@@ -22,6 +23,7 @@ export interface DemandeSav {
   id: number; jour: string;                       // jour de Paris de ouvert_le
   ouvertLe: Date; sujet: string | null;
   traitement: Traitement;
+  ombreLue?: boolean;                              // la dernière décision du routeur a sa ligne d'ombre ; absent (jeux synthétiques) : lue
   premiereReponseLe: Date | null; premiereReponseSource: 'service' | 'application' | 'gmail' | null;
   derniereReponseLe: Date | null;
   commande: string | null;                         // numéro normalisé « #15400 » ; JAMAIS écrit en sortie, seulement passé à lireProduitsDesCommandes
@@ -72,6 +74,7 @@ export async function lireDemandesSav(db: Pick<Db, 'select'>, de: string, a: str
     prise: sql<boolean>`${priseEnBase}`.mapWith(Boolean),
     serviceApres: sql<boolean>`${serviceApresLaDerniereDecision}`.mapWith(Boolean),
     ombre: sql<boolean>`${ombreTraiteEnBase}`.mapWith(Boolean),
+    ombreLue: sql<boolean>`${sql.raw(ombreConnueDuDossierSql)}`.mapWith(Boolean),
     ticket: sql<boolean>`${ticketServiceEnBase}`.mapWith(Boolean),
     serviceDebut: sql<Date | null>`${partie('envois', 'min')}`.mapWith(enDateOuNull),
     serviceFin: sql<Date | null>`${partie('envois', 'max')}`.mapWith(enDateOuNull),
@@ -94,7 +97,7 @@ export async function lireDemandesSav(db: Pick<Db, 'select'>, de: string, a: str
     const derniere = dernieres.length === 0 ? null : new Date(Math.max(...dernieres.map((x) => x.getTime())));
     return {
       id: l.id, jour: jourDeParis(l.ouvertLe), ouvertLe: l.ouvertLe, sujet: l.sujet,
-      traitement: classerTraitement({ service: l.service, equipe: l.manuel || l.gmail, prise: l.prise || (l.service && !l.serviceApres), ombre: l.ombre, ticket: l.ticket }),
+      traitement: classerTraitement({ service: l.service, equipe: l.manuel || l.gmail, prise: l.prise || (l.service && !l.serviceApres), ombre: l.ombre, ticket: l.ticket }), ombreLue: l.ombreLue,
       premiereReponseLe: premiere?.le ?? null, premiereReponseSource: premiere?.source ?? null, derniereReponseLe: derniere,
       commande: numeroNormalise(l.commande),
     };
