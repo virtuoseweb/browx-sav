@@ -156,6 +156,8 @@ Composants serveur minces de `components/graphiques/`, calculs dans `lib/graphiq
 - Règles communes : une seule échelle par figure ; la légende nomme les séries en encre `body`, la pastille porte la teinte et le motif
   (jamais la couleur seule) ; référence hachurée à 45°, mois en cours en pointillé ; sous chaque figure, « Voir les chiffres » ouvre la
   table équivalente (`TableDonnees`), mêmes nombres que le dessin ; une valeur absente s'écrit « – », jamais 0.
+  Le cadre défilant d'une figure large (`graph-defile`, atteignable au clavier : `tabIndex` 0) porte `role="group"` et pour nom accessible le titre du graphique (`aria-labelledby` vers `<id>-titre`) :
+  barres mensuelles, barres horizontales, courbe et carte de chaleur.
 - **Barres mensuelles** : deux barres par mois (courante pleine, référence hachurée), 4 px d'arrondi au sommet, valeur sur la dernière barre.
   Un mois sans donnée n'a pas de barre (page SAV : avant la première demande).
 - **Barres horizontales** : barre de 8 px par ligne de 32 px, libellé tronqué à 36 caractères (texte complet en titre), valeur à droite,

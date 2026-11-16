@@ -18,7 +18,7 @@ import type { BaseChiffres, Lu, MoisSav, Parametres, ProduitSav, SavProduits, Vu
 import { TRAITEMENTS } from '../../../../lib/chiffres-sav.ts';
 import type { Delai, SortieSav } from '../../../../lib/chiffres-sav.ts';
 import {
-  LIBELLES_TRAITEMENT, NOTES_SAV, TEXTES, dureeEnMots, ecartSavEnMots, heuresEnMots, nombre, phraseBaseMinutes, phraseEnTeteSav, phraseProjection, phraseReglageMinutes, phraseSavLie, phraseTauxSav,
+  LIBELLES_TRAITEMENT, NOTES_SAV, TEXTES, dureeEnMots, ecartSavEnMots, heuresEnMots, nombre, phraseBaseMinutes, phraseEnTeteSav, phraseProjection, phraseProjectionPotentielle, phraseReglageMinutes, phraseSavLie, phraseTauxSav,
   pour100Commandes, pourcent,
 } from '../../../../lib/chiffres-textes.ts';
 import type { IssueMinutes } from '../../../../lib/chiffres-textes.ts';
@@ -91,9 +91,9 @@ function QuiATraite({ s, v }: { s: SortieSav; v: VueSav }) {
                 <tr key={t} data-traitement={t}>
                   {i === 0 && <th scope="rowgroup" rowSpan={ts.length}>{niveau}</th>}
                   <th scope="row">{LIBELLES_TRAITEMENT[t]}</th>
-                  <td className="nombre" data-valeur={t}>{nombre(s.courante.parTraitement[t])}</td>
-                  <td className="nombre">{total === 0 ? '–' : pourcent(s.courante.parTraitement[t] / total)}</td>
-                  <td className="nombre">{v.reference === null ? '–' : nombre(v.reference.parTraitement[t])}</td>
+                  <td className="nombre" data-valeur={t}>{t === 'aurait_traite_seul' && !s.ombreMesuree ? 'non mesuré' : nombre(s.courante.parTraitement[t])}</td>
+                  <td className="nombre">{total === 0 || (t === 'aurait_traite_seul' && !s.ombreMesuree) ? '–' : pourcent(s.courante.parTraitement[t] / total)}</td>
+                  <td className="nombre">{v.reference === null ? '–' : t === 'aurait_traite_seul' && s.ombreMesureeReference === false ? 'non mesuré' : nombre(v.reference.parTraitement[t])}</td>
                 </tr>
               ))}
             </tbody>
@@ -115,7 +115,7 @@ function Temps({ s, v, b, reglage }: { s: SortieSav; v: VueSav; b: BaseChiffres;
       {!absent && (
         <div className="cartes cartes-mesure cf-resume">
           <Carte libelle="Temps récupéré (traitées seules)" cle="heures" valeur={heuresEnMots(t.heures)} note={phraseProjection(t.parMois, t.parAn, v.sansProjection)} />
-          <Carte libelle="Temps qui aurait été récupéré (l'aurait traitée seule)" cle="heures-potentielles" valeur={heuresEnMots(t.heuresPotentielles)} note={phraseProjection(t.potentielParMois, t.potentielParAn, v.sansProjection)} />
+          <Carte libelle="Temps qui aurait été récupéré (l'aurait traitée seule)" cle="heures-potentielles" valeur={heuresEnMots(t.heuresPotentielles)} note={phraseProjectionPotentielle(t.heuresPotentielles, t.potentielParMois, t.potentielParAn, v.sansProjection)} />
         </div>
       )}
       {absent && <EtatVide variante="ligne"><span data-sav-etat="absent">{AUCUNE}</span></EtatVide>}
@@ -179,7 +179,7 @@ function Motifs({ s, v }: { s: SortieSav; v: VueSav }) {
       {...(v.reference === null ? {} : { legende: { courante: 'Période choisie', reference: 'Période comparée' } })}
       lignes={s.motifs.map((m) => ({
         cle: m.sujet ?? 'autre', libelle: libelleSujet(m.sujet), valeur: m.demandes, ...(m.reference === null ? {} : { reference: m.reference }),
-        note: `${pourcent(m.part)} des demandes ; traitées seules : ${nombre(m.traiteSeul)}, l'aurait traitée seule : ${nombre(m.auraitTraiteSeul)}`,
+        note: `${pourcent(m.part)} des demandes ; traitées seules : ${nombre(m.traiteSeul)}, l'aurait traitée seule : ${s.ombreMesuree ? nombre(m.auraitTraiteSeul) : 'non mesuré'}`,
       }))} />
   );
 }

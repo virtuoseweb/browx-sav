@@ -11,7 +11,7 @@ import { trouverMotsInterdits } from './mots-equipe.ts';
 import {
   METHODES_PREVISION, TEXTES, ecartEnMots, phraseErreurPrevision, euros, heureEnMots, jourEnMots, libellePeriode, messageChoix, nombre, phraseActualisation, phraseComparaison, phraseDecomposition,
   phraseConstat, phraseEtatPlage, phraseFraicheur, phraseMotifPrevision, phrasesCouverture, plageEnMots, pourcent, valeurOuAbsence,
-  clesRepetees, fourchetteFinDeMois, heuresEnMots, phraseClientelePartielle, phraseMarge, phraseSavCarte,
+  clesRepetees, fourchetteFinDeMois, heuresEnMots, phraseClientelePartielle, phraseCroissance, phraseMarge, phraseProjectionPotentielle, phraseSavCarte,
 } from './chiffres-textes.ts';
 import type { ResultatActualisation } from '../../jobs/ventes-actualiser.ts';
 import type { Verdict } from './chiffres-produits.ts';
@@ -590,5 +590,30 @@ describe('carte SAV : ombre non mesurée', () => {
     assert.equal(t, `L'aurait traitée seule : ${TEXTES.ombreNonMesuree}.`);
     assert.doesNotMatch(t, /0 h|0\s?%/);
     assert.equal(heuresEnMots(null), 'non mesuré');
+  });
+});
+
+describe('relecture docs du 2026-11-16 : croissance, projection potentielle, marge d\'une plage incomplète', () => {
+  it('croissance : le chiffre quand il est mesurable, la phrase sans chiffre seulement sinon', () => {
+    assert.equal(phraseCroissance(null), TEXTES.croissanceSansChiffre);
+    assert.equal(phraseCroissance(0.6), TEXTES.croissance(0.6));
+    assert.match(espaces(phraseCroissance(0.6)), /\+60 %/);
+  });
+
+  it('projection potentielle : sans ombre, la raison est l\'ombre, jamais la période courte', () => {
+    assert.equal(phraseProjectionPotentielle(null, null, null, 'courte'), TEXTES.projectionOmbre);
+    assert.equal(phraseProjectionPotentielle(null, null, null, null), TEXTES.projectionOmbre);
+    assert.notEqual(phraseProjectionPotentielle(3, null, null, 'courte'), TEXTES.projectionOmbre);
+    assert.match(phraseProjectionPotentielle(3, 6, 72, null), /^Projection : 6 h/);
+  });
+
+  it('marge d\'une plage incomplète : « chiffres incomplets », pas « montants pas encore calculés »', () => {
+    const plage = { de: '2026-11-01', a: '2026-11-14' };
+    const m = new Date('2026-11-15T10:00:00Z');
+    const trou = joursConstants(plage.de, plage.a, () => 100_000).filter((j) => j.jour !== '2026-11-07');
+    const a = agregerPlage(trou, plage, m);
+    assert.notEqual(a.etat, 'ok');
+    assert.equal(a.margeCentimes, null);
+    assert.equal(phraseMarge(a), TEXTES.margeIncomplete);
   });
 });

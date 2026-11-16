@@ -12,9 +12,10 @@ import { EtatVide, Section, SqueletteTableau } from '../../../../lib/affichage.t
 import { base } from '../../../../lib/base.ts';
 import { CHEMIN_PRODUITS, champsCaches, chargerBase, chargerProduits, extraTableau, hrefChiffres, hrefFiche } from '../../../../lib/chiffres-donnees.ts';
 import type { BaseChiffres, Lu, Parametres, VueProduits } from '../../../../lib/chiffres-donnees.ts';
+import { croissance12Mois } from '../../../../lib/chiffres-ventes.ts';
 import { lireOptionsTableau, produitsAPousser, trierEtFiltrer } from '../../../../lib/chiffres-produits.ts';
 import type { ColonneTri, LigneProduit, OptionsTableau } from '../../../../lib/chiffres-produits.ts';
-import { TEXTES, euros, libelleVerdict, nombre, phraseSavLie, pourcent, raisonAPousser, statutProduit, tauxPour100, tendanceEnMots } from '../../../../lib/chiffres-textes.ts';
+import { TEXTES, euros, libelleVerdict, phraseCroissance, nombre, phraseSavLie, pourcent, raisonAPousser, statutProduit, tauxPour100, tendanceEnMots } from '../../../../lib/chiffres-textes.ts';
 import { boutonsPages } from '../../../../lib/pages-liste.ts';
 import { CHIFFRES_EQUIPE as M } from '../../../../lib/vocabulaire-equipe.ts';
 import { BandeauFraicheur } from '../bandeau-fraicheur.tsx';
@@ -186,7 +187,7 @@ export default async function Produits({ searchParams }: { searchParams: Promise
       <EnTeteEquipe titre="Produits" courant="Produits" ariane={[{ href: hrefChiffres('/business', b.choix), libelle: M.titre }]} actions={<Link href={hrefChiffres(`${CHEMIN}/export`, b.choix, extra)} className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger en CSV</Link>} />
       <Selecteur chemin={CHEMIN} choix={b.choix} periode={b.periode} erreurs={b.erreurs} repetees={b.repetees} dernierJour={b.dernierJour} extra={extra} />
       <BandeauFraicheur couverture={b.couverture} dernierJour={b.dernierJour} />
-      {b.choix.contre === 'an-dernier' && <p className="cf-message marge-nulle" data-croissance-avertissement>{TEXTES.croissanceSansChiffre}</p>}
+      {b.choix.contre === 'an-dernier' && <p className="cf-message marge-nulle" data-croissance-avertissement>{phraseCroissance(croissance12Mois(b.jours, b.dernierJour))}</p>}
       <Suspense fallback={<SqueletteTableau lignes={10} filtres libelle="Lecture des produits" />}><Contenu b={b} o={o} produits={produits} /></Suspense>
     </>
   );

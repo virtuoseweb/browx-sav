@@ -997,6 +997,18 @@ describe('revue W3 : ce que la page SAV montre est vrai sur la période', () => 
     assert.equal(csvSav(oct, (k) => k ?? 'Autre').entetes[1], 'Période choisie');
   });
 
+  it('CSV : « aurait traitée seule » et ses heures disent « non mesuré » sans ombre sur la période, jamais 0', () => {
+    const oct = sortieSav({ de: '2026-10-01', a: '2026-10-31' }, { de: '2026-09-01', a: '2026-09-30' });
+    const sans = { ...oct, ombreMesuree: false, ombreMesureeReference: false, temps: { ...oct.temps, heuresPotentielles: null } };
+    const t = csvSav(sans, (k) => k ?? 'Autre');
+    const aurait = t.lignes.find((l) => String(l[0]).startsWith('L\'aurait'));
+    assert.deepEqual(aurait?.slice(1), ['non mesuré', 'non mesuré']);
+    const heures = t.lignes.find((l) => String(l[0]).startsWith('Heures qui auraient'));
+    assert.equal(heures?.[1], 'non mesuré');
+    const avec = csvSav({ ...oct, ombreMesuree: true, ombreMesureeReference: true }, (k) => k ?? 'Autre').lignes.find((l) => String(l[0]).startsWith('L\'aurait'));
+    assert.equal(typeof avec?.[1], 'number');
+  });
+
   it('constat 5 : raison de l\'absence de projection (période courte, en cours)', () => {
     assert.equal(vueSav(sortieSav({ de: '2026-11-01', a: '2026-11-07' }, { de: '2026-10-25', a: '2026-10-31' })).sansProjection, 'courte');
     assert.equal(vueSav(sortieSav({ de: '2026-11-01', a: '2026-11-15' }, { de: '2026-10-17', a: '2026-10-31' })).sansProjection, 'en_cours');

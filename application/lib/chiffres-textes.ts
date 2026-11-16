@@ -160,12 +160,17 @@ export function phraseEtatPlage(a: AgregatPlage): string | null {
 // Marge absente (§K.4) : null quand la marge s'affiche. Les montants par produit d'abord (jours calculés avant la migration 0035 : null), puis la couverture
 // des coûts, dite seulement sous le seuil et arrondie vers le bas (94,6 % : 94 %). Le détail par commande (VENTES_DETAIL) n'y entre pas : ces colonnes du jour
 // sont calculées depuis les lignes même quand il est coupé, comme la marge par produit.
-export function phraseMarge(a: Pick<AgregatPlage, 'margeCentimes' | 'couvertureCout' | 'caProduitsCentimes'>): string | null {
+export function phraseMarge(a: Pick<AgregatPlage, 'etat' | 'margeCentimes' | 'couvertureCout' | 'caProduitsCentimes'>): string | null {
   if (a.margeCentimes !== null) return null;
+  // Plage incomplète (jour manquant) : l'agrégat est vide, le motif n'est pas « montants pas encore calculés » (relecture docs du 2026-11-16).
+  if (a.etat !== 'ok') return TEXTES.margeIncomplete;
   if (a.caProduitsCentimes === null) return TEXTES.montantsProduitsAbsents.replace('.', ' : marge non affichée.');
   if (a.couvertureCout !== null && a.couvertureCout < SEUIL_COUVERTURE_COUT) return TEXTES.margeNonAffichee(Math.floor(a.couvertureCout * 100 + 1e-9) / 100);
   return 'Marge : coût d\'achat illisible sur la période, non affichée.';
 }
+
+// Avertissement de comparaison à l'an dernier : l'évolution chiffrée quand elle est mesurable, sinon la phrase sans chiffre (jamais les deux).
+export const phraseCroissance = (r: number | null): string => (r === null ? TEXTES.croissanceSansChiffre : TEXTES.croissance(r));
 
 // ---------- clientèle ----------
 
@@ -211,6 +216,11 @@ const RAISONS_PROJECTION: Record<RaisonSansProjection, string> = {
 export function phraseProjection(parMois: number | null, parAn: number | null, raison: RaisonSansProjection | null): string {
   if (parMois !== null && parAn !== null) return `Projection : ${heuresEnMots(parMois)} par mois, ${heuresEnMots(parAn)} par an.`;
   return RAISONS_PROJECTION[raison ?? 'courte'];
+}
+
+// Projection du temps « aurait traitée seule » : sans ombre sur toute la période, la raison est l'ombre, jamais « période courte » (relecture docs du 2026-11-16).
+export function phraseProjectionPotentielle(heuresPotentielles: number | null, parMois: number | null, parAn: number | null, raison: RaisonSansProjection | null): string {
+  return heuresPotentielles === null ? TEXTES.projectionOmbre : phraseProjection(parMois, parAn, raison);
 }
 
 // Écart des demandes contre la période comparée : un écart nul se dit en mots (jamais « hausse de 0 % »).
@@ -496,6 +506,8 @@ export function valeurClientele(champ: 'sorties' | 'perdues' | 'solde', m: { sor
 // ---------- textes fixes ----------
 
 export const TEXTES = {
+  projectionOmbre: 'Projection : pas encore mesurée sur toute la période (le service ne simule ses réponses que depuis peu).',
+  margeIncomplete: 'Marge : chiffres incomplets sur la période, non affichée.',
   ombreNonMesuree: 'pas encore mesuré sur toute la période (le service ne simule ses réponses que depuis peu)',
   montantsProduitsAbsents: 'Les montants par produit de cette période ne sont pas encore calculés.',
   detailAbsent: 'Analyse des clientes en attente de validation par Brow.X : seules les ventes par jour et par produit sont calculées.',

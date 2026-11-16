@@ -403,7 +403,7 @@ describe('formes (miroirs du contrat §H.2 et §H.3)', () => {
   });
   it('SortieSav', () => {
     assert.deepEqual(Object.keys(sortie()).sort(), [
-      'courante', 'ecart', 'ecartRelatif', 'etat', 'etatReference', 'modeEnvoi', 'motifs', 'notes', 'partAuraitTraiteSeul', 'partReponseService', 'partTraiteSeul',
+      'courante', 'ecart', 'ecartRelatif', 'etat', 'etatReference', 'modeEnvoi', 'motifs', 'notes', 'ombreMesuree', 'ombreMesureeReference', 'partAuraitTraiteSeul', 'partReponseService', 'partTraiteSeul',
       'parTraitementDelai', 'premiereReponse', 'premiereReponseReference', 'rattachement', 'reference', 'tauxParCommande', 'temps', 'traitement',
     ].sort());
     assert.deepEqual(Object.keys(sortie().temps).sort(), ['heures', 'heuresPotentielles', 'minutesParDemande', 'parAn', 'parMois', 'potentielParAn', 'potentielParMois', 'sensibilite']);
@@ -449,6 +449,8 @@ describe('« aurait traité seul » sans ombre pour toute la période : non mesu
     const jeu = entree().demandes.map((d, i) => (i === premiere ? { ...d, ombreLue: false } : d));
     const s = analyserSav(entree({ demandes: jeu }));
     assert.equal(s.partAuraitTraiteSeul, null);
+    assert.equal(s.ombreMesuree, false);
+    assert.equal(base.ombreMesuree, true);
     assert.equal(s.temps.heuresPotentielles, null);
     assert.equal(s.temps.potentielParMois, null);
     assert.ok(s.temps.sensibilite.every((x) => x.heuresPotentielles === null));

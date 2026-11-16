@@ -23,6 +23,8 @@ export interface SortieSav {
   courante: Comptes; reference: Comptes | null;
   ecart: number | null; ecartRelatif: number | null;
   partTraiteSeul: number | null; partAuraitTraiteSeul: number | null; partReponseService: number | null;
+  // L'ombre couvre-t-elle chaque demande non traitée par le service ? Faux : les comptes « aurait traité seul » sont des minimums, dits « non mesuré ».
+  ombreMesuree: boolean; ombreMesureeReference: boolean | null;
   premiereReponse: Delai; traitement: Delai; premiereReponseReference: Delai | null;
   parTraitementDelai: { traitement: Traitement; premiereReponse: Delai }[];
   temps: TempsEconomise;
@@ -167,7 +169,8 @@ export function analyserSav(e: EntreeSav): SortieSav {
   const n = cCourante.parTraitement;
   const part = (k: number): number | null => (absent || cCourante.demandes === 0 ? null : k / cCourante.demandes);
   // « Aurait traité seul » n'est mesuré que si l'ombre a été calculée pour chaque demande que le service n'a pas traitée (l'ombre ne date que du 15 novembre 2026).
-  const ombreMesuree = courante.every((d) => d.traitement === 'traite_seul' || d.traitement === 'service_puis_equipe' || d.ombreLue !== false);
+  const ombreCouvre = (ds: readonly DemandeSav[]): boolean => ds.every((d) => d.traitement === 'traite_seul' || d.traitement === 'service_puis_equipe' || d.ombreLue !== false);
+  const ombreMesuree = ombreCouvre(courante);
 
   // Écart : aucune plage absente ni commençant avant l'ouverture (une période en cours garde son écart : la référence arrive tronquée à jours égaux, règle E.3 de V).
   const ecartPossible = !absent && referenceComplete && !sit.avantOuverture && cReference !== null;
@@ -197,6 +200,7 @@ export function analyserSav(e: EntreeSav): SortieSav {
     etat: sit.etat, etatReference: sitRef === null ? null : sitRef.etat, modeEnvoi: e.mode,
     courante: cCourante, reference: cReference,
     ecart, ecartRelatif: ecart === null ? null : rapport(ecart, cReference!.demandes),
+    ombreMesuree, ombreMesureeReference: reference === null ? null : ombreCouvre(reference),
     partTraiteSeul: part(n.traite_seul), partAuraitTraiteSeul: ombreMesuree ? part(n.aurait_traite_seul) : null, partReponseService: part(n.traite_seul + n.service_puis_equipe),
     premiereReponse: aVide ?? delaiDe(delaisPremiere(courante)), traitement: aVide ?? delaiDe(delaisTraitement(courante)),
     premiereReponseReference: reference === null ? null : delaiDe(delaisPremiere(reference)),

@@ -20,7 +20,7 @@ import { cumulAnnuel, croissance12Mois, serieJournaliere, serieMensuelle } from 
 import type { EcartMesure, MoisSerie } from '../../../../lib/chiffres-ventes.ts';
 import type { Lancements } from '../../../../lib/chiffres-lancements.ts';
 import {
-  METHODES_PREVISION, MOIS, TEXTES, ecartEnMots, euros, fourchetteFinDeMois, nombre, phraseClientelePartielle, phraseDecomposition, phraseErreurPrevision, phraseEtatPlage, phraseMarge,
+  METHODES_PREVISION, MOIS, TEXTES, ecartEnMots, euros, phraseCroissance, fourchetteFinDeMois, nombre, phraseClientelePartielle, phraseDecomposition, phraseErreurPrevision, phraseEtatPlage, phraseMarge,
   phraseMotifPrevision, pourcent, valeurOuAbsence,
 } from '../../../../lib/chiffres-textes.ts';
 import { CHIFFRES_EQUIPE as M } from '../../../../lib/vocabulaire-equipe.ts';
@@ -184,7 +184,7 @@ async function Prevision({ b, clientele, lancements, lancementsParam }: { b: Bas
             <p className="secondaire marge-nulle">Méthode : {METHODES_PREVISION.rythme_28j}. {phraseErreurPrevision(f.erreur)}</p>
           </>
         ) : <p className="marge-nulle" data-motif={f.motif ?? ''}>{phraseMotifPrevision(f.motif ?? 'jour_manquant')}</p>}
-        {f?.reperAnDernierCentimes != null && <p className="secondaire marge-nulle">Même mois l&apos;an dernier : {euros(f.reperAnDernierCentimes, dev)}. {TEXTES.croissanceSansChiffre}</p>}
+        {f?.reperAnDernierCentimes != null && <p className="secondaire marge-nulle">Même mois l&apos;an dernier : {euros(f.reperAnDernierCentimes, dev)}. {phraseCroissance(croissance12Mois(b.jours, b.dernierJour))}</p>}
       </div>
       <TableDonnees
         legende="Les trois mois suivants"
@@ -238,7 +238,7 @@ export default async function Ventes({ searchParams }: { searchParams: Promise<P
       <EnTeteEquipe titre="Ventes" courant="Ventes" ariane={[{ href: hrefChiffres('/business', b.choix, extra), libelle: M.titre }]} actions={<Link href={hrefChiffres(`${CHEMIN}/export`, b.choix, extra)} className="bouton bouton-secondaire" data-export prefetch={false}>Télécharger en CSV</Link>} />
       <Selecteur chemin={CHEMIN} choix={b.choix} periode={b.periode} erreurs={b.erreurs} repetees={b.repetees} dernierJour={b.dernierJour} extra={extra} />
       <BandeauFraicheur couverture={b.couverture} dernierJour={b.dernierJour} />
-      {b.choix.contre === 'an-dernier' && <p className="cf-message marge-nulle" data-croissance-avertissement>{TEXTES.croissanceSansChiffre}</p>}
+      {b.choix.contre === 'an-dernier' && <p className="cf-message marge-nulle" data-croissance-avertissement>{phraseCroissance(croissance12Mois(b.jours, b.dernierJour))}</p>}
       <Section titre="Résumé" id="titre-resume"><Resume b={b} /></Section>
       <Section titre="Pourquoi ça bouge" id="decomposition"><Decomposition b={b} /></Section>
       <Section titre="Mois par mois" id="mois"><MoisParMois b={b} extra={extra} /></Section>

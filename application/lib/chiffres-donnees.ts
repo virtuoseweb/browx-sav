@@ -516,14 +516,16 @@ export function csvSav(s: SortieSav, libelleSujet: (cle: string | null) => strin
     entetes: ['Mesure', v.partielle ? 'Période choisie (partielle, comptes minimums)' : 'Période choisie', s.reference !== null && r === null ? 'Période comparée (pas de comparaison)' : 'Période comparée'],
     lignes: [
       ['Demandes', s.courante.demandes, r?.demandes ?? null],
-      ...TRAITEMENTS.map((t): CelluleCsv[] => [LIBELLES_TRAITEMENT[t], s.courante.parTraitement[t], r?.parTraitement[t] ?? null]),
+      ...TRAITEMENTS.map((t): CelluleCsv[] => t === 'aurait_traite_seul'
+        ? [LIBELLES_TRAITEMENT[t], s.ombreMesuree ? s.courante.parTraitement[t] : 'non mesuré', r === null ? null : s.ombreMesureeReference === false ? 'non mesuré' : r.parTraitement[t]]
+        : [LIBELLES_TRAITEMENT[t], s.courante.parTraitement[t], r?.parTraitement[t] ?? null]),
       ['Demandes pour 100 commandes', dixieme(s.tauxParCommande.courante === null ? null : s.tauxParCommande.courante * 100), dixieme(s.tauxParCommande.reference === null ? null : s.tauxParCommande.reference * 100)],
       ['Première réponse, médiane (minutes)', minutes(s.premiereReponse.medianeMinutes), minutes(v.premiereReponseReference?.medianeMinutes ?? null)],
       ['Première réponse, moyenne (minutes)', minutes(s.premiereReponse.moyenneMinutes), minutes(v.premiereReponseReference?.moyenneMinutes ?? null)],
       ['Durée de traitement, médiane (minutes)', minutes(s.traitement.medianeMinutes), null],
       ['Base du temps récupéré (minutes par demande)', s.temps.minutesParDemande, null],
       ['Heures récupérées (traitées seules)', dixieme(s.temps.heures), null],
-      ['Heures qui auraient été récupérées (l\'aurait traitée seule)', dixieme(s.temps.heuresPotentielles), null],
+      ['Heures qui auraient été récupérées (l\'aurait traitée seule)', s.temps.heuresPotentielles === null ? 'non mesuré' : dixieme(s.temps.heuresPotentielles), null],
       ...s.motifs.map((m): CelluleCsv[] => [`Motif : ${libelleSujet(m.sujet)}`, m.demandes, r === null ? null : m.reference]),
     ],
   };
