@@ -269,13 +269,14 @@ describe('simulations, avis et concordances sur Postgres', { skip: URL_BASE ? fa
   });
 
   it('lireCartes : une simulation sans n° retenu reprend la commande retrouvée par l\'adresse sur le même fil ; sans décision qui l\'a retrouvée, rien', async () => {
+    // Forme de la production : la simulation porte sur la PREMIÈRE décision du fil (requeteCiblesOmbre, premiereDuFil) ; fil devenu HUMAIN après une
+    // première lecture (cible élargie), donc avec la réponse de l'équipe en face (sans elle, rien n'est écrit).
+    const avecReponse = { reponseEquipeGmailId: 'rep-b', reponseEquipeLe: new Date('2026-11-10T09:00:00Z') };
     const lue = await decision('B', 'b0', { motif: 'modele', route: 'modele_brow_x', le: new Date('2026-11-10T08:00:00Z') });
     await base.sql`update decisions set retrouve_par = 'adresse', commandes_retrouvees = array['#15400'] where id = ${lue}`;
-    const humaine = await decision('B', 'b1', { le: new Date('2026-11-11T08:00:00Z') });
-    await ecrireSimulation(base.db, sim(humaine, 'B', 1));
-    await decision('Z', 'z0', { le: new Date('2026-11-10T08:00:00Z') });
-    const z = await decision('Z', 'z1', { le: new Date('2026-11-11T08:00:00Z') });
-    await ecrireSimulation(base.db, sim(z, 'Z', 1));
+    await ecrireSimulation(base.db, sim(lue, 'B', 1, avecReponse));
+    const z = await decision('Z', 'z0', { le: new Date('2026-11-10T08:00:00Z') });
+    await ecrireSimulation(base.db, sim(z, 'Z', 1, { ...avecReponse, reponseEquipeGmailId: 'rep-z' }));
     const sims = (await lireCartes(base.db, ['B', 'Z'])).filter((c) => c.cible.genre === 'simulation');
     const deB = sims.find((c) => c.filId === 'B')!;
     assert.deepEqual([deB.retrouvePar, deB.commandesRetrouvees], ['adresse', ['#15400']]);

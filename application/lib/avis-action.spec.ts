@@ -41,14 +41,17 @@ describe('avis de l\'équipe : corps de l\'action sur base réelle', { skip: URL
       id[`dossier${nom}`] = d!.id;
       id[`decision${nom}`] = x!.id;
     }
-    // Lot L2 : une simulation de rang 1 sur une décision autre que « fil_humain » n'a de carte qu'avec la réponse de l'équipe en face, et remplace alors sa
-    // décision ; les simulations portent donc sur une seconde décision du fil A (m-A2), pour que la carte de la décision A reste à la demande.
+    // Forme de la production : une simulation porte sur la PREMIÈRE décision de son fil (requeteCiblesOmbre, premiereDuFil) et, sur une décision autre
+    // que « fil_humain », a la réponse de l'équipe en face (lot L2 : elle remplace alors la décision). Elle vit donc sur une seconde conversation de la
+    // demande A (fil-A2), pour que la carte de la décision A reste à la demande.
+    await db.insert(s.fils).values({ id: 'fil-A2' });
+    await db.insert(s.dossiersFils).values({ dossierId: id.dossierA!, filId: 'fil-A2' });
     const [x2] = await db.insert(s.decisions).values({
-      passageId: p!.id, dossierId: id.dossierA!, filId: 'fil-A', messageGmail: 'm-A2', versionRouteur: 'routeur-reel', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x',
+      passageId: p!.id, dossierId: id.dossierA!, filId: 'fil-A2', messageGmail: 'm-A2', versionRouteur: 'routeur-reel', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x',
       codeMessage: 'T6', actions: [], motif: 'modele', regle: 'R', urgente: false,
     }).returning({ id: s.decisions.id });
     const sim = (versionOmbre: string): LigneSimulation => ({
-      decisionId: x2!.id, filId: 'fil-A', rang: 1, rangsDuFil: 1, messageGmail: 'm-A2', messageLe: new Date('2026-11-12T08:00:00Z'), contexteEquipeRetire: false,
+      decisionId: x2!.id, filId: 'fil-A2', rang: 1, rangsDuFil: 1, messageGmail: 'm-A2', messageLe: new Date('2026-11-12T08:00:00Z'), contexteEquipeRetire: false,
       reponseEquipeGmailId: 'm-A2-equipe', reponseEquipeLe: new Date('2026-11-12T09:00:00Z'),
       versionOmbre, passageId: p!.id, route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T6', actions: [], urgente: false, motif: 'modele', regle: 'R',
       prenomPresent: false, etape: 'fin', sansClassifieur: false, source: 'chaine',
