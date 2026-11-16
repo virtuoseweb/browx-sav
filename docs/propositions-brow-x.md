@@ -459,3 +459,25 @@ L’équipe Brow.X Professionnel
 
 Merci d'avance,
 Simon
+
+## G. Décisions de Simon du 2026-11-16 (pour Brow.X, qui en porte la responsabilité)
+
+Source : message de Simon du 2026-11-16, après lecture de l'onglet « Simulé » (62 demandes laissées sur 68). Objectif fixé : le service doit pouvoir
+répondre à presque tout, d'abord prouvé en ombre ; l'envoi réel reste coupé tant que la mesure d'ombre n'est pas lue. Ces décisions remplacent les
+points encore « à confirmer par Brow.X » des sections A à F et de `docs/routage.md` (questions 37 et 41 comprises).
+
+1. **Réponses types : toutes validées.** T1 à T15 et les brouillons de la section F sont acceptés tels quels. Plus aucun modèle n'est « bloqué en
+   attente de confirmation » : ce qui retient un envoi, c'est l'interrupteur général (ombre), pas le modèle.
+2. **Signature.** Tous les modèles clients se terminent par « L’équipe Brow.X Professionnel ✨ ».
+3. **Pièce d'identité.** Brow.X considère l'e-mail comme le canal sécurisé : l'e-mail B part tel quel.
+4. **Pièces jointes.** Le service peut lire les pièces reçues, et il les joint lui-même aux tickets Futurlog (`Attachments`).
+5. **Attestations.** Le service envoie les attestations que Brow.X a fournies, y compris le formulaire GLS « colis non reçu » pour une erreur de
+   produit, bien qu'il ne convienne pas (la cliente a reçu son colis). L'écart est noté ici et sera signalé à Brow.X ; il ne bloque rien.
+6. **RGPD et règlement sur l'IA.** Brow.X a tout signé et en porte la responsabilité ; aucun point de conformité ne retient une fonction.
+7. **Questions ouvertes.** Simon : « tranche toutes les questions toi-même mais justifie les décisions ». Chaque arbitrage est écrit, avec sa raison,
+   là où la règle vit (`docs/routage.md`, spec du flux).
+8. **Exemple donné.** Une cliente qui demande si sa commande est partie, en réponse à l'e-mail de la boutique, doit recevoir la réponse type
+   (commande en préparation ou colis en route), pas être laissée à l'équipe pour « autre commande plausible ».
+
+Ce qui ne change pas : jamais deux réponses dans un fil, aucune date de livraison promise, aucun texte libre de l'IA envoyé sans clic, faits vérifiés
+par le code avant tout envoi (états Shopify et Futurlog, identité), toute règle nouvelle mesurée d'abord en ombre.
