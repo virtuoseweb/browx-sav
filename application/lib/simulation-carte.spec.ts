@@ -86,8 +86,9 @@ describe('réclamation Futurlog et relance', () => {
     assert.match(corps(g), /FAIRE UNE RECLAMATION/);
     assert.match(corps(g), /Numéro de commande : 15400\nN° de suivi : \{tracking_number\}/);
   });
-  it('relance J+4/5 : 4 jours ouvrés après le message (vendredi 13 novembre 2026 : jeudi 19), seulement avec une réclamation', () => {
-    assert.match(vue(f1).relance ?? '', /^Relance prévue vers le 19 novembre/);
+  it('relance J+4/5 : dite « non simulée » (le service ne relance pas seul), 4 jours ouvrés après le message (vendredi 13 novembre 2026 : jeudi 19), seulement avec une réclamation', () => {
+    assert.match(vue(f1).relance ?? '', /^Non simulé : la relance vers le 19 novembre/);
+    assert.match(vue(f1).relance ?? '', /ne relance pas encore Futurlog seul/);
     assert.equal(vue(carte()).relance, null);
   });
   it('ajouterJoursOuvres : week-end et jour férié sautés (10 novembre 2026, mardi + 1 = mercredi 11 férié, donc jeudi 12)', () => {
@@ -154,6 +155,15 @@ describe('faits, comparaison, avis', () => {
     assert.ok(v.faits.includes('Identité de la cliente non confirmée.'));
     assert.ok(v.faits.includes('Signal dans le message : défaut signalé.'));
     assert.ok(v.faits.includes('Le message parle aussi de livré non reçu.'));
+  });
+  it('lot L0 : aucun n° cité mais une commande unique retrouvée par l\'adresse : la carte le dit, jamais « Aucun n° de commande retenu »', () => {
+    const v = vue(carte({ numeroRetenu: null, retrouvePar: 'adresse', commandesRetrouvees: ['#15300'] }));
+    assert.ok(v.faits.includes('Commande retrouvée par l’adresse e-mail : n° #15300.'));
+    assert.ok(!v.faits.includes('Aucun n° de commande retenu.'));
+    for (const p of [{ retrouvePar: 'adresse', commandesRetrouvees: ['#15300', '#15301'] }, { retrouvePar: 'nom', commandesRetrouvees: ['#15300'] }, { retrouvePar: 'adresse', commandesRetrouvees: [] }, { retrouvePar: null }]) {
+      assert.ok(vue(carte({ numeroRetenu: null, ...p })).faits.includes('Aucun n° de commande retenu.'), JSON.stringify(p));
+    }
+    assert.ok(vue(carte({ numeroRetenu: '#15400', retrouvePar: 'adresse', commandesRetrouvees: ['#15300'] })).faits.includes('N° de commande retenu : #15400.'));
   });
   it('lectures divergentes : les deux sujets nommés', () => {
     assert.ok(vue(carte({ intentionA: 'suivi_colis', intentionB: 'facture' })).faits.some((f) => /deux sujets/.test(f)));
@@ -251,5 +261,29 @@ describe('libellés des variables non lues (affichés dans le message simulé, h
   it('un libellé non lu est affiché avec « lu à l\'envoi », jamais le nom de la variable', () => {
     const g = vue(carte({ codeMessage: 'T11' })).gestes[0]!;
     for (const s of g.texte!.corps) if ('variable' in s) assert.ok(s.libelle !== s.variable && !/_/.test(s.libelle), s.variable);
+  });
+});
+
+describe('lot L3 : ce qui manque pour que le service réponde seul, et les étapes non simulées', () => {
+  const laissee = (p: Partial<CarteLue> = {}): CarteLue => carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, ...p });
+  const f1 = carte({ route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: null, actions: ['F1'] });
+  it('une demande laissée dit en clair ce qui manque, jamais un code ; une demande qui répond ne dit rien', () => {
+    assert.equal(vue(laissee({ motif: 'intention_facture_sans_flux' })).manque, 'Aucun modèle Brow.X ne correspond à ce cas');
+    assert.equal(vue(laissee({ motif: 'classification_absente' })).manque, 'Lecture automatique en échec');
+    assert.equal(vue(laissee({ motif: 'veto_t9' })).manque, 'Il manque une information pour répondre (n° de commande, précision…)');
+    assert.equal(vue(carte()).manque, null);
+    for (const m of ['intention_facture_sans_flux', 'classification_absente', 'veto_t9', 'menace', 'mixed', 'retractation_retour', 'piece_jointe_inattendue', 'motif_inconnu']) {
+      assert.deepEqual(trouverMotsInterdits(vue(laissee({ motif: m })).manque ?? '').map((x) => x.mot), [], m);
+    }
+  });
+  it('une réponse prévue mais pas encore ouverte : « pas encore ouverte au service », pas « aucun modèle »', () => {
+    assert.equal(vue(laissee({ route: 'modele_brow_x', codeMessage: 'T1', motif: 't9_precision' })).manque, 'Cette réponse type n’est pas encore ouverte au service');
+  });
+  it('une réclamation Futurlog : la réponse de Futurlog est « non simulée » ; une rétractation : la solution finale l\'est aussi', () => {
+    assert.deepEqual(vue(f1).nonSimule, ['Non simulé : la réponse de Futurlog.']);
+    const t3 = vue(carte({ codeMessage: 'T3', route: 'flux_2', routeAujourdhui: 'flux_2' }));
+    assert.deepEqual(t3.nonSimule, ['Non simulé : la solution finale (remboursement, échange ou renvoi). Elle est décidée par votre équipe.']);
+    assert.deepEqual(vue(carte()).nonSimule, []);
+    for (const v of [vue(f1), t3]) for (const n of v.nonSimule) assert.deepEqual(trouverMotsInterdits(n).map((x) => x.mot), [], n);
   });
 });

@@ -46,7 +46,7 @@ import { lireSousCategoriesDeDossiers } from '../../store/sous-categories-lues.t
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
 import type { GroupeDemandes } from './vocabulaire-equipe.ts';
 import { SUJETS } from './vocabulaire-equipe.ts';
-import { FLUX_SUJET, INTENTIONS_AUTRE, SUJET_AUTRE_CLE, SUJET_QUESTION } from './demandes.ts';
+import { FLUX_SUJET, INTENTIONS_AUTRE, MOTIF_LECTURE_EN_PANNE, SUJET_AUTRE_CLE, SUJET_QUESTION } from './demandes.ts';
 import { clientesRetenues } from './demandes-clientes.ts';
 import type { Tri } from './demandes-clientes.ts';
 import { COMPTES_VIDES, GROUPES_NON_REGLES, SEUILS_NON_REGLEES, STATUT_DE_GROUPE } from './demandes-etat.ts';
@@ -62,7 +62,7 @@ const DOSSIER = sql.raw('"dossiers"."id"');
 const litteral = (v: string): SQL => sql.raw(`'${v.replace(/'/g, "''")}'`); // constantes du code seulement, jamais une valeur reçue
 const texte = (v: string): string => `'${v.replace(/'/g, "''")}'`;
 // Décision du routeur (alias donné) : hors rejeu et pas une décision de l'exécuteur des envois (store/tableau.ts, decisionDeLExecuteur).
-const routeurSql = (a: string): string =>
+export const routeurSql = (a: string): string =>
   `"${a}"."version_routeur" not like ${texte(MOTIF_VERSION_REJEU)} and "${a}"."message_gmail" !~ '^(${PREFIXES_EXECUTEUR.join('|')}):'`;
 
 // E-mail ignoré : la demande a des décisions (hors rejeu) et ce sont toutes des exclusions du routeur (motif `exclusion_<x>`, store/categories.ts).
@@ -144,6 +144,15 @@ const reponseGmailSql = (colonne: string) => `(select ${colonne} from "decisions
     and ("fa"."dernier_message_le" is null or "fg"."dernier_message_le" is null or "fa"."dernier_message_le" > "fg"."dernier_message_le")))`;
 export const repondueDansGmailEnBase = sql.raw(`exists ${reponseGmailSql('1')}`) as SQL<boolean>;
 export const reponseGmailLeEnBase = sql.raw(reponseGmailSql('"fg"."dernier_message_le"')) as SQL<Date | null>;
+
+// Lot L0 : « la cliente a écrit en dernier », la définition que partagent la liste (groupe « À vous de répondre ») et la page d'une demande. Un fil de la demande dont
+// `dernier_auteur` est la cliente (`fils.dernier_auteur`, relevé par le passage, comme repondueDansGmailEnBase) et aucune réponse de l'équipe depuis : ni tapée dans Gmail
+// (repondueDansGmailEnBase), ni partie ou prévue (reponseDepuisEnBase). `humain` : ce fil est HUMAIN (l'équipe a répondu dans Gmail avant, le service ne reprend pas) :
+// la page dit alors « La cliente a écrit après votre réponse dans Gmail », jamais « Vous avez répondu dans Gmail ». Concordance : lib/demandes-base.spec.ts.
+const filClienteEnBase = (humain: boolean): SQL<boolean> => sql.raw(`exists (select 1 from "dossiers_fils" "dfc" join "fils" "fcl" on "fcl"."id" = "dfc"."fil_id"
+  where "dfc"."dossier_id" = "dossiers"."id" and "fcl"."dernier_auteur" = 'cliente'${humain ? ` and "fcl"."etat" = 'HUMAIN'` : ''})`) as SQL<boolean>;
+export const clienteAttendEnBase = sql<boolean>`(${filClienteEnBase(false)} and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase})`;
+export const clienteApresReponseGmailEnBase = sql<boolean>`(${filClienteEnBase(true)} and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase})`;
 
 // Date de NOTRE dernière réponse (onglet « En attente de la cliente » : la date d'une demande y retombait sur l'heure de lecture, qui n'apprend rien) : la plus
 // récente entre la réponse tapée dans Gmail (reponseGmailLeEnBase) et les envois de l'équipe (envois_manuels) ou du service (envois) PARTIS (statut
@@ -233,7 +242,8 @@ const casFlux = `case "dossiers"."flux" ${Object.entries(FLUX_SUJET).map(([f, k]
 const PROSPECTS = Object.entries(FAMILLE_INTENTION).filter(([, f]) => f === 'prospect').map(([i]) => texte(i)).join(', ');
 const CONNUES = Object.keys(SUJETS).map(texte).join(', ');
 const PRECISES = INTENTIONS_PRECISES.map(texte).join(', ');
-const lectureSql = (a: string): string => `(case when "${a}"."motif" = 'piece_jointe_inattendue' then null else coalesce("${a}"."intention_a", "${a}"."intention_b") end)`;
+// Une décision `classification_absente` (lecture automatique en panne, B seule) n'est jamais un sujet (lot L0) : même règle que lib/demandes.ts, sansLectureEnPanne.
+const lectureSql = (a: string): string => `(case when "${a}"."motif" in ('piece_jointe_inattendue', ${texte(MOTIF_LECTURE_EN_PANNE)}) then null else coalesce("${a}"."intention_a", "${a}"."intention_b") end)`;
 // Décisions du routeur du dossier, la plus récente d'abord, avec une condition en plus.
 const decisionsDuDossier = (a: string, condition: string): string =>
   `from "decisions" "${a}" where "${a}"."dossier_id" = "dossiers"."id" and ${routeurSql(a)} and ${condition} order by "${a}"."decide_le" desc, "${a}"."id" desc limit 1`;
@@ -254,12 +264,14 @@ export async function sujetsDesDossiers(db: Pick<Db, 'select'>, ids: readonly nu
 
 // Décisions du routeur de plusieurs demandes (hors rejeu, hors exécuteur des envois), lues pour store/categories.ts lectureRetenue : intentions,
 // n° de commande, langue, catégorie du formulaire. Codes seulement, aucun texte de cliente.
-export async function decisionsLuesDesDossiers(db: Pick<Db, 'select'>, ids: readonly number[]): Promise<Map<number, DecisionLue[]>> {
-  const par = new Map<number, DecisionLue[]>();
+// `fil` : la conversation de la décision (lot L0, filDejaLu) ; le reste est celui de store/categories.ts.
+export type DecisionLueDuFil = DecisionLue & { fil: string };
+export async function decisionsLuesDesDossiers(db: Pick<Db, 'select'>, ids: readonly number[]): Promise<Map<number, DecisionLueDuFil[]>> {
+  const par = new Map<number, DecisionLueDuFil[]>();
   if (ids.length === 0) return par;
   const l = await db.select({
     dossier: decisions.dossierId, id: decisions.id, le: decisions.decideLe, a: decisions.intentionA, b: decisions.intentionB, retenu: decisions.numeroRetenu,
-    extraits: decisions.numerosExtraits, langue: decisions.langue, formulaire: decisions.categorieFormulaire, motif: decisions.motif,
+    extraits: decisions.numerosExtraits, langue: decisions.langue, formulaire: decisions.categorieFormulaire, motif: decisions.motif, fil: decisions.filId,
   }).from(decisions).where(and(inArray(decisions.dossierId, [...ids]), horsRejeu, not(decisionDeLExecuteur)));
   for (const x of l) if (x.dossier !== null) par.set(x.dossier, [...(par.get(x.dossier) ?? []), { ...x, extraits: x.extraits ?? [] }]);
   return par;
@@ -416,10 +428,10 @@ export async function groupesDesDemandes(db: Pick<Db, 'select'>, ids: readonly n
 // Groupe et sujet d'UNE demande (page d'une demande, titre de l'onglet), lus par les mêmes expressions que la liste. `exclue` : un e-mail ignoré,
 // absent de la liste ; sa page reste lisible (null seulement pour une demande inconnue).
 // `reponseGmailLe` (lot E1) : date de la réponse tapée dans Gmail qui compte pour le groupe (reponseGmailLeEnBase), null sinon.
-export async function faitsDeLaDemande(db: Pick<Db, 'select'>, id: number, maintenant: Date): Promise<{ groupe: GroupeDemandes; sujet: string | null; exclue: boolean; reponseGmailLe: Date | null; recuLe: Date; recuSource: SourceDate } | null> {
-  const [l] = await db.select({ groupe: groupeEnBase(maintenant), sujet: sujetEnBase, exclue: exclueEnBase, reponseGmailLe: reponseGmailLeEnBase, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase }).from(dossiers).where(eq(dossiers.id, id));
+export async function faitsDeLaDemande(db: Pick<Db, 'select'>, id: number, maintenant: Date): Promise<{ groupe: GroupeDemandes; sujet: string | null; exclue: boolean; reponseGmailLe: Date | null; recuLe: Date; recuSource: SourceDate; clienteAttend: boolean; clienteApresHumain: boolean } | null> {
+  const [l] = await db.select({ groupe: groupeEnBase(maintenant), sujet: sujetEnBase, exclue: exclueEnBase, reponseGmailLe: reponseGmailLeEnBase, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, clienteAttend: clienteAttendEnBase, clienteApresHumain: clienteApresReponseGmailEnBase }).from(dossiers).where(eq(dossiers.id, id));
   const le = l?.reponseGmailLe ?? null;
-  return l === undefined ? null : { groupe: l.groupe as GroupeDemandes, sujet: l.sujet, exclue: Boolean(l.exclue), reponseGmailLe: le === null ? null : le instanceof Date ? le : new Date(String(le)), recuLe: l.recuLe, recuSource: l.recuSource };
+  return l === undefined ? null : { groupe: l.groupe as GroupeDemandes, sujet: l.sujet, exclue: Boolean(l.exclue), reponseGmailLe: le === null ? null : le instanceof Date ? le : new Date(String(le)), recuLe: l.recuLe, recuSource: l.recuSource, clienteAttend: Boolean(l.clienteAttend), clienteApresHumain: Boolean(l.clienteApresHumain) };
 }
 
 // Ce que le service a fait, ou aurait fait, de plusieurs demandes (onglet « Traitées par le service », journal de la page) : codes et dates seulement,

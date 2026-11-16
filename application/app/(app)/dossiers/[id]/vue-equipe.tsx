@@ -11,21 +11,24 @@ import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import 'server-only';
 import { BoutonAction, ChampReponse, CiteRepliee, Notification, OrigineFil, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
+import { GesteRegle } from '../../../../components/geste-regle.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
 import { ReponsesTypes } from '../../../../components/reponses-types.tsx';
+import { ReponseSimulee } from '../../../../components/reponse-simulee.tsx';
 import { base } from '../../../../lib/base.ts';
 import { choixReponses } from '../../../../lib/dossier-reponses.ts';
 import { filAvecOrigine } from '../../../../lib/fil-citations.ts';
 import type { ElementFil } from '../../../../lib/fil-citations.ts';
 import { etatProposition } from '../../../../lib/proposer-reponse.ts';
 import { valeursDeLaDemande } from '../../../../lib/reponses-equipe.ts';
+import type { Valeurs } from '../../../../lib/variables-reponse.ts';
 import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
 import { Marqueur, SourceIndisponible, Squelette } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
 import { messagesEquipe } from '../../../../lib/conversation.ts';
 import type { MessageDeLaConversation } from '../../../../lib/conversation.ts';
 import {
-  actionsDuService, enBref, etatEnMots, faitsVerifies, nomCourt, notificationDemande, quand, quandCourt, raisonLaissee, sujetAffiche, sujetDansTitre,
+  actionsDuService, enBref, etatEnMots, faitsVerifies, nomCourt, notificationDemande, quand, quandCourt, filDejaLu, ligneGmail, raisonLaissee, sujetAffiche, sujetDansTitre,
 } from '../../../../lib/demandes.ts';
 import { valeurFil } from '../../../../lib/demandes-base.ts';
 import type { EntreesVerifiees, Fait } from '../../../../lib/demandes.ts';
@@ -37,7 +40,7 @@ import { TEXTE_PREREMPLI } from '../../../../lib/libelles.ts';
 import { LivraisonSuivi } from '../../../../components/livraison-suivi.tsx';
 import { numerosLivraisonAffichables } from '../../../../lib/livraison.ts';
 import { CARTE } from '../../../../lib/vocabulaire-simulations.ts';
-import { BOUTONS, DEMANDE, DEMANDES, LIVRAISON, REFUS_MAIN, REFUS_MANUEL, REPONSE_EQUIPE, REPONSE_GMAIL } from '../../../../lib/vocabulaire-equipe.ts';
+import { BOUTONS, DEMANDE, DEMANDES, LIVRAISON, REFUS_MANUEL, REPONSE_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
 import type { GroupeDemandes } from '../../../../lib/vocabulaire-equipe.ts';
 import { estAdresseBrowX } from '../../../../../jobs/entree.ts';
 import { hacherDemandeur } from '../../../../../store/db.ts';
@@ -67,6 +70,8 @@ export interface DonneesDemande {
   recuSource: 'gmail' | 'lecture';
   actionsDesDecisions?: ReadonlyMap<number, readonly string[]>; // codes d'action de chaque décision, pour dire « aurait » au conditionnel
   ombre?: { decision: number; routeAujourdhui: string; codeMessage: string | null; motif: string } | null; // ce que le routeur aurait fait avant la réponse de l'équipe
+  clienteAttend?: boolean; // lot L0 : un fil se termine par un message de la cliente, sans réponse de l'équipe depuis (lib/demandes-base.ts, clienteAttendEnBase)
+  clienteApresHumain?: boolean; // lot L0 : idem, sur un fil HUMAIN (clienteApresReponseGmailEnBase)
   reponseGmailLe: Date | null; // lot E1 : réponse tapée dans Gmail qui compte pour le groupe (lib/demandes-base.ts, faitsDeLaDemande)
   sujet: string | null; // clé de sujet (lib/demandes.ts)
   sousCategorie?: SousCategorieLue | null; // détail de « Autre » (IA, route d'ombre ou motif) de la dernière décision du routeur ; absent : le sujet seul
@@ -167,23 +172,6 @@ function GestesMain({ dossierId, mains }: { dossierId: number; mains: EtatMain[]
       {libres.length > 0 && geste(prendre, mains.length === 1 ? mains[0]!.filId : 'tous', BOUTONS.jeMenOccupe, 'prendre')}
       {rendreA !== null && geste(rendre, rendreA, BOUTONS.serviceReprend, 'rendre')}
     </>
-  );
-}
-
-function GesteRegle({ dossierId, aTraiter }: { dossierId: number; aTraiter: ExceptionDuJour[] }) {
-  const ouvertes = aTraiter.filter((x) => x.marque === null);
-  const reglees = aTraiter.filter((x) => x.marque !== null);
-  // Une décision encore ouverte : « C'est réglé » (toutes d'un geste). Toutes marquées : « Pas réglé » les rouvre.
-  const [cibles, action, libelle, attribut] = ouvertes.length > 0 ? [ouvertes, traiter, BOUTONS.regle, 'traiter'] as const
-    : reglees.length > 0 ? [reglees, rouvrir, BOUTONS.pasRegle, 'rouvrir'] as const : [null, null, null, null] as const;
-  if (cibles === null) return null;
-  return (
-    <form action={action} className="form-ligne">
-      <input type="hidden" name="retour" value="dossier" />
-      <input type="hidden" name="dossier" value={dossierId} />
-      {cibles.map((x) => <input key={x.id} type="hidden" name="decision" value={x.id} />)}
-      <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-geste': attribut }}>{libelle}</BoutonAction>
-    </form>
   );
 }
 
@@ -298,6 +286,17 @@ async function VuLe({ lecture, boite, demandeur }: { lecture: DonneesDemande['le
 
 // Réponses types, proposition et enregistrement (lot « Répondre ») : les valeurs de la demande viennent des lectures déjà lancées par la page (Gmail,
 // Shopify, Futurlog gardé), attendues ici sous Suspense ; une lecture en échec laisse la valeur vide, donc visible et bloquante, jamais inventée.
+type LectureGmailPage = Awaited<NonNullable<DonneesDemande['lecture']>> | null;
+type LectureShopifyPage = Awaited<NonNullable<DonneesDemande['shopify']>> | null;
+function valeursLues(x: DonneesDemande, lecture: LectureGmailPage, shopify: LectureShopifyPage): Valeurs {
+  const derniere = lecture?.etat === 'ok' ? dernierDeLaCliente(lecture.valeur, x.boite, x.d.client) : null;
+  return valeursDeLaDemande({
+    nomShopify: shopify?.etat === 'ok' ? (shopify.valeur.client?.nom ?? null) : null,
+    nomGmail: derniere?.de ?? null, emailGmail: derniere?.adresse ?? null, commandes: x.verifiees.numeros,
+    suivis: x.verifiees.futurlog.flatMap((l) => l.expeditions.flatMap((e) => e.colis.map((c) => c.numeroSuivi))),
+  });
+}
+
 async function ReponsesTypesLues({ x }: { x: DonneesDemande }) {
   const { db } = base();
   const [lecture, shopify, choix, proposition] = await Promise.all([
@@ -306,13 +305,19 @@ async function ReponsesTypesLues({ x }: { x: DonneesDemande }) {
     choixReponses(db).catch(() => []),
     etatProposition(db, x.maintenant),
   ]);
-  const derniere = lecture?.etat === 'ok' ? dernierDeLaCliente(lecture.valeur, x.boite, x.d.client) : null;
-  const valeurs = valeursDeLaDemande({
-    nomShopify: shopify?.etat === 'ok' ? (shopify.valeur.client?.nom ?? null) : null,
-    nomGmail: derniere?.de ?? null, emailGmail: derniere?.adresse ?? null, commandes: x.verifiees.numeros,
-    suivis: x.verifiees.futurlog.flatMap((l) => l.expeditions.flatMap((e) => e.colis.map((c) => c.numeroSuivi))),
-  });
-  return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={valeurs} proposition={proposition} />;
+  return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition} />;
+}
+
+// Lot L3 : « Voir la réponse que le service aurait écrite », sous la carte « Le service aurait… » d'une demande qu'il vous aurait laissée. Mêmes valeurs
+// (prénom, nom : le filtre de noms du proposeur) et même état de l'interrupteur que « Proposer une réponse » ; le texte revient en lecture seule.
+export async function ReponseSimuleeLue({ x, fil }: { x: DonneesDemande; fil: string }) {
+  const { db } = base();
+  const [lecture, shopify, proposition] = await Promise.all([
+    x.lecture === null ? null : x.lecture.catch(() => null),
+    x.shopify === null ? null : x.shopify.catch(() => null),
+    etatProposition(db, x.maintenant),
+  ]);
+  return <ReponseSimulee dossierId={x.d.id} fil={fil} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition} />;
 }
 
 function Repondre({ x }: { x: DonneesDemande }) {
@@ -479,14 +484,15 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
   const ouverte = [...x.aTraiter].reverse().find((a) => a.marque === null);
   const decision = ouverte === undefined ? undefined : chronologie.find((e) => e.genre === 'decision' && e.id === ouverte.id);
   // Seulement quand la demande attend l'équipe : répondue (dans Gmail ou par le service), la raison du passage de main n'est plus vraie.
-  const raison = groupe === 'aVous' && decision?.genre === 'decision' ? raisonLaissee(decision.motif, { a: decision.intentionA, b: decision.intentionB, langue: decision.langue }) : null;
+  const raison = groupe === 'aVous' && decision?.genre === 'decision' ? raisonLaissee(decision.motif, { a: decision.intentionA, b: decision.intentionB, langue: decision.langue, filDejaLu: filDejaLu(decision, chronologie.flatMap((e) => (e.genre === 'decision' ? [e] : []))) }) : null;
   // Pièce jointe non demandée : la pièce n'est jamais lue, le texte l'est ; la ligne dit le sujet quand les deux lectures s'accordent.
   const texteParle = groupe === 'aVous' && decision?.genre === 'decision' ? texteParleDe(decision.motif, { a: decision.intentionA, b: decision.intentionB }) : null;
   const priseParVous = x.mains.some((m) => m.priseParEquipe);
-  const repondueDansGmail = !priseParVous && x.mains.length > 0 && x.mains.every((m) => m.etat === 'HUMAIN');
+  const tousHumains = x.mains.length > 0 && x.mains.every((m) => m.etat === 'HUMAIN');
   // Lot E1 : la réponse tapée dans Gmail, datée ; elle remplace la phrase générale ci-dessous (une seule ligne sur le même fait), et la reprend
   // quand le fil est HUMAIN.
   const reponseGmail = x.reponseGmailLe === null ? null : quand(x.reponseGmailLe, maintenant);
+  const ligneEntete = ligneGmail({ priseParVous, tousHumains, groupe, clienteApresHumain: x.clienteApresHumain === true, reponseGmail });
   const planifie = [...chronologie].reverse().find((e) => e.genre === 'envoi_manuel' && e.statut === 'planifie');
   const dernierManuel = [...chronologie].filter((e) => e.genre === 'envoi_manuel').sort((a, b) => b.le.getTime() - a.le.getTime() || b.id - a.id)[0];
   const notification = notificationDemande(x.recherche, {
@@ -514,11 +520,12 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
             <span data-groupe-demande={groupe}>{etatEnMots(groupe, priseParVous)}</span>
           </Marqueur>
           <GestesMain dossierId={d.id} mains={x.mains} />
-          <GesteRegle dossierId={d.id} aTraiter={x.aTraiter} />
+          <GesteRegle dossierId={d.id} aTraiter={x.aTraiter} clienteAttend={x.clienteAttend === true} traiter={traiter} rouvrir={rouvrir} />
         </div>
         {priseParVous && <p className="caption secondaire marge-nulle dm-main" data-main-etat="prise">{DEMANDE.vousVousEnOccupez}</p>}
-        {reponseGmail !== null && <p className="caption secondaire marge-nulle dm-main" data-reponse-gmail>{repondueDansGmail ? REPONSE_GMAIL.ligneHumain(reponseGmail) : REPONSE_GMAIL.ligne(reponseGmail)}</p>}
-        {reponseGmail === null && repondueDansGmail && <p className="caption secondaire marge-nulle dm-main" data-main-etat="gmail">{REFUS_MAIN.pas_prise_par_equipe}</p>}
+        {ligneEntete !== null && (ligneEntete.marque === 'reponse-gmail'
+          ? <p className="caption secondaire marge-nulle dm-main" data-reponse-gmail>{ligneEntete.texte}</p>
+          : <p className="caption secondaire marge-nulle dm-main" data-main-etat={ligneEntete.marque}>{ligneEntete.texte}</p>)}
       </header>
 
       {notification !== null && (

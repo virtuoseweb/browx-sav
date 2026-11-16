@@ -75,7 +75,7 @@ Si rien ne vous attend : « Rien ne vous attend. Je vous préviens ici dès qu�
 
 Toutes les conversations avec les clientes. Les plus récentes sont en haut.
 
-Quatre onglets, et un cinquième quand il n’est pas vide. Chaque demande est dans un seul onglet, et une phrase sous les onglets dit ce que celui qui est ouvert contient :
+Quatre onglets, un cinquième quand il n’est pas vide, et l’onglet « Simulé » à part. Chaque demande est dans un seul onglet, et une phrase sous les onglets dit ce que celui qui est ouvert contient :
 - **À vous de répondre** : une décision ou une réponse vous attend.
 - **En attente de la cliente** : vous avez répondu (depuis l’application ou depuis Gmail), la cliente n’a pas écrit depuis. Une réponse que le service envoie lui-même range la demande dans « Traitées par le service », pas ici.
 - **Traitées par le service** : le service a traité la demande, ou l’aurait traitée seul : une réponse type ou une réclamation à Futurlog.
@@ -83,6 +83,7 @@ Quatre onglets, et un cinquième quand il n’est pas vide. Chaque demande est d
   puis ce que vous avez fait : « Vous avez répondu dans Gmail hier à 8 h 16. ». « Le service a envoyé » n’apparaît que lorsqu’une réponse est vraiment partie.
 - **Réglées** : plus rien à faire. Une demande y arrive quand vous cliquez « C’est réglé », ou toute seule après 30 jours sans activité.
 - **Autres demandes** : ce qui n’entre dans aucun des quatre, par exemple une notification ou un message sans demande. L’onglet n’apparaît que s’il contient quelque chose : rien n’est caché.
+- **Simulé** : pour chaque demande, ce que le service aurait fait seul, comme s’il agissait. Il n’agit pas : rien n’est envoyé. Une demande y figure en plus de son onglet. En haut, trois comptes (« aurait répondu seul », « aurait ouvert une réclamation Futurlog », « vous l’aurait laissée », avec la raison) : ils disent honnêtement que le service ne répond encore presque jamais seul, faute de réponse type pour la plupart des cas. Ne sont pas simulés : la réponse de Futurlog, la relance après quelques jours, la solution finale d’un remboursement. Sur la page d’une demande qu’il vous aurait laissée, « Voir la réponse que le service aurait écrite » montre un texte à lire seulement : rien ne part et rien n’est gardé.
 
 Dès que vous envoyez une réponse, la demande passe dans « En attente de la cliente » ; si le service avait lui-même choisi une réponse type pour elle, elle passe dans « Traitées par le service ». Si vous annulez l’envoi, elle revient dans « À vous de répondre ».
 Une décision qui vous attend reste dans « À vous de répondre », même après plusieurs semaines.

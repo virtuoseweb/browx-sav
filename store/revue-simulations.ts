@@ -62,6 +62,7 @@ export interface CarteLue {
   identiteConfirmee: boolean | null;
   clientConnu: boolean | null; // décision seulement
   retrouvePar: string | null;
+  commandesRetrouvees?: readonly string[] | null; // décision seulement : n° retrouvés par le passage (adresse, nom) quand le message n'en cite aucun
   categorieFormulaire: string | null;
   sansClassifieur: boolean | null;
   // Décision : ce que le service a réellement fait (d'après les envois et les tickets) ; simulation : toujours rien (rien n'est parti).
@@ -137,18 +138,22 @@ export async function lireCartes(db: Lecture, filIds: readonly string[]): Promis
       cible, filId: d.filId, messageGmail: d.messageGmail, le: d.decideLe, rang: null, contexteEquipeRetire: false, versionRouteur: d.versionRouteur, route: d.route,
       routeAujourdhui: d.routeAujourdhui, codeMessage: d.codeMessage, actions: d.actions, motif: d.motif, regle: d.regle, urgente: d.urgente,
       flux: null, intentionA: d.intentionA, intentionB: d.intentionB, numeroRetenu: d.numeroRetenu, prenomPresent: d.prenomPresent, variante: d.variante,
-      etape: null, signaux: [], familles: [], identiteConfirmee: null, clientConnu: d.clientConnu, retrouvePar: d.retrouvePar, categorieFormulaire: d.categorieFormulaire,
+      etape: null, signaux: [], familles: [], identiteConfirmee: null, clientConnu: d.clientConnu, retrouvePar: d.retrouvePar, commandesRetrouvees: d.commandesRetrouvees, categorieFormulaire: d.categorieFormulaire,
       sansClassifieur: null, agi: aAgi(d.id), reponseEquipeLe: null, reponseEquipe: false, reponseEquipeGmailId: null,
       concordance: concordanceDe.get(cleDeCible(cible)) ?? null, avis: avisDe.get(cleDeCible(cible)) ?? [],
     });
   }
+  // Une simulation ne garde pas comment la commande a été retrouvée : on reprend la dernière décision du même fil qui l'a retrouvée par l'adresse (même cliente,
+  // même adresse), pour que la carte ne dise pas « Aucun n° » quand la commande est connue.
+  const retrouveeDuFil = (filId: string) => [...decs].reverse().find((d) => d.filId === filId && d.retrouvePar === 'adresse' && (d.commandesRetrouvees?.length ?? 0) === 1);
   for (const s of sims) {
     const cible: Cible = { genre: 'simulation', id: s.id };
+    const retrouvee = s.numeroRetenu === null ? retrouveeDuFil(s.filId) : undefined;
     cartes.push({
       cible, filId: s.filId, messageGmail: s.messageGmail, le: s.messageLe ?? s.calculeLe, rang: s.rang, contexteEquipeRetire: s.contexteEquipeRetire, versionRouteur: s.versionOmbre,
       route: s.route, routeAujourdhui: s.routeAujourdhui, codeMessage: s.codeMessage, actions: s.actions, motif: s.motif, regle: s.regle, urgente: s.urgente, flux: s.flux,
       intentionA: s.intentionA, intentionB: s.intentionB, numeroRetenu: s.numeroRetenu, prenomPresent: s.prenomPresent, variante: s.variante, etape: s.etape,
-      signaux: s.signaux, familles: s.familles, identiteConfirmee: s.identiteConfirmee, clientConnu: null, retrouvePar: null, categorieFormulaire: null,
+      signaux: s.signaux, familles: s.familles, identiteConfirmee: s.identiteConfirmee, clientConnu: null, retrouvePar: retrouvee?.retrouvePar ?? null, commandesRetrouvees: retrouvee?.commandesRetrouvees ?? null, categorieFormulaire: null,
       sansClassifieur: s.sansClassifieur, agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: s.reponseEquipeLe, reponseEquipe: s.reponseEquipeGmailId !== null, reponseEquipeGmailId: s.reponseEquipeGmailId,
       concordance: concordanceDe.get(cleDeCible(cible)) ?? null, avis: avisDe.get(cleDeCible(cible)) ?? [],
     });

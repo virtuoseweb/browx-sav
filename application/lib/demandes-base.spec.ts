@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { sql } from 'drizzle-orm';
+import { cleSujetDuDossier, ligneGmail } from './demandes.ts';
 import { ouvrir } from '../../store/db.ts';
 import { marquerTraitee } from '../../store/traitement.ts';
 import type { Base } from '../../store/db.ts';
@@ -12,7 +13,7 @@ import * as s from '../../store/schema.ts';
 import { sousCategories } from '../../store/schema-sous-categories.ts';
 import { routesOmbre } from '../../store/schema-ombre.ts';
 import {
-  closeEnBase, ombreTraiteEnBase, serviceEnvoiDepuisEnBase, ticketServiceEnBase, traitementsDesDemandes, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
+  closeEnBase, ombreTraiteEnBase, serviceEnvoiDepuisEnBase, ticketServiceEnBase, traitementsDesDemandes, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, decisionsLuesDesDossiers, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
   envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase, requeteAVousAccueil,
 } from './demandes-base.ts';
 
@@ -42,10 +43,10 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       ids[nom] = d!.id;
       return { id: d!.id, filId };
     };
-    const decision = async (d: { id: number; filId: string }, o: { message: string; motif: string; le: Date; a?: string | null; jour?: typeof s.decisions.$inferInsert['route'] }) => {
+    const decision = async (d: { id: number; filId: string }, o: { message: string; motif: string; le: Date; a?: string | null; b?: string | null; formulaire?: string | null; jour?: typeof s.decisions.$inferInsert['route'] }) => {
       const [x] = await db.insert(s.decisions).values({
         passageId: p!.id, filId: d.filId, messageGmail: o.message, versionRouteur: 'v-test', route: o.jour ?? 'aucune_action', routeAujourdhui: o.jour ?? 'aucune_action',
-        codeMessage: null, actions: [], motif: o.motif, regle: '§test', urgente: false, intentionA: o.a ?? null, dossierId: d.id, decideLe: o.le,
+        codeMessage: null, actions: [], motif: o.motif, regle: '§test', urgente: false, intentionA: o.a ?? null, intentionB: o.b ?? null, categorieFormulaire: o.formulaire ?? null, dossierId: d.id, decideLe: o.le,
       }).returning();
       return x!.id;
     };
@@ -141,6 +142,25 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     const rg5 = await dossier('priseGmail', { humain: true, auteur: { qui: 'equipe', le: h(2) } });
     await decision(rg5, { message: 'm-g5', motif: 'formulaire_non_conforme', le: h(4), a: 'suivi_colis' });
     await db.insert(s.journalReglages).values({ auteur: 'equipe@example.test', cle: CLE_MAIN_PRISE, avant: 'AUTO', apres: 'HUMAIN', motif: `fil ${empreinteFil(rg5.filId)}` });
+    // Lot L0 : fil HUMAIN (l'équipe a répondu dans Gmail avant), puis la cliente a récrit : « À vous », la cliente attend ; la réponse de l'équipe en dernier : non.
+    const hc = await dossier('humainCliente', { humain: true, auteur: { qui: 'cliente', le: h(1) } });
+    await decision(hc, { message: 'm-hc1', motif: 'formulaire_non_conforme', le: h(6), a: 'suivi_colis' });
+    await decision(hc, { message: 'm-hc2', motif: 'fil_humain', le: h(2), jour: 'exception' });
+    // Même situation, mais l'exception a été marquée « C'est réglé » : la demande est « Réglée », la page ne doit plus dire « à vous de répondre ».
+    const hr = await dossier('humainClienteReglee', { humain: true, auteur: { qui: 'cliente', le: h(1) } });
+    const dhr = await decision(hr, { message: 'm-hr1', motif: 'fil_humain', le: h(2), jour: 'exception' });
+    await db.insert(s.exceptionsTraitees).values({ decisionId: dhr, traiteePar: 'equipe@example.test', traiteeLe: h(1) });
+    const he = await dossier('humainEquipe', { humain: true, auteur: { qui: 'equipe', le: h(1) } });
+    await decision(he, { message: 'm-he1', motif: 'formulaire_non_conforme', le: h(6), a: 'suivi_colis' });
+    await decision(he, { message: 'm-he2', motif: 'fil_humain', le: h(2), jour: 'exception' });
+    // Lot L0 : décision classification_absente (B seule, « point relais ») : le sujet est la catégorie du formulaire, pas cette lecture.
+    const pa = await dossier('lecturePanne');
+    await decision(pa, { message: 'm-pa1', motif: 'formulaire_non_conforme', le: h(6), formulaire: 'Retour / Remboursement' });
+    await decision(pa, { message: 'm-pa2', motif: 'classification_absente', le: h(5), b: 'suivi_colis', formulaire: 'Retour / Remboursement', jour: 'exception' });
+    const pb = await dossier('lecturePanneSeule');
+    await decision(pb, { message: 'm-pb', motif: 'classification_absente', le: h(5), b: 'suivi_colis', jour: 'exception' });
+    const pc = await dossier('lectureDivergente');
+    await decision(pc, { message: 'm-pc', motif: 'divergence_ab', le: h(5), a: 'suivi_colis', b: 'facture', formulaire: 'Retour / Remboursement', jour: 'exception' });
     // Lot R1 : le routeur a orienté la demande vers une réponse (route_aujourdhui = flux_* ou modele_brow_x, ni exception ni aucune_action).
     // En mode envoi la ligne envois `planifie` naît juste après la décision (jobs/actions.ts planifier) ; en ombre ou brouillon, aucune ligne.
     const envoi = async (d: { id: number; filId: string }, decisionId: number, nom: string, statut: 'planifie' | 'annule' | 'echec', cree: Date) => {
@@ -249,6 +269,34 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.ok(filtrees.some((l) => l.id === ids.autreDemarchage) && filtrees.some((l) => l.id === ids.autreCourt), 'le filtre « Autre » les trouve encore');
   });
 
+  it('lot L0 : « la cliente a écrit en dernier » : la liste (À vous) et la page disent le même fait ; la réponse de l\'équipe en dernier, non', async () => {
+    const f = (nom: string) => faitsDeLaDemande(base.db, ids[nom]!, MAINTENANT);
+    const hc = (await f('humainCliente'))!;
+    assert.equal(hc.groupe, 'aVous');
+    assert.equal(hc.clienteApresHumain, true);
+    assert.equal(hc.clienteAttend, true);
+    const aVous = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
+    assert.ok(aVous.lignes.some((l) => l.id === ids.humainCliente), 'la liste range cette demande « À vous de répondre »');
+    // Le fait de la page porte le groupe : une demande réglée (ou traitée) dont un fil HUMAIN se termine par la cliente ne dit pas « à vous de répondre ».
+    const hr = (await f('humainClienteReglee'))!;
+    assert.equal(hr.groupe, 'reglees');
+    assert.equal(ligneGmail({ priseParVous: false, tousHumains: true, groupe: hr.groupe, clienteApresHumain: hr.clienteApresHumain, reponseGmail: null })?.marque, 'gmail');
+    assert.equal(ligneGmail({ priseParVous: false, tousHumains: true, groupe: hc.groupe, clienteApresHumain: hc.clienteApresHumain, reponseGmail: null })?.marque, 'cliente-apres');
+    const he = (await f('humainEquipe'))!;
+    assert.deepEqual([he.groupe, he.clienteApresHumain, he.clienteAttend], ['attente', false, false]);
+    // Un fil AUTO dont la cliente a écrit en dernier attend aussi, mais n'est pas « HUMAIN » : l'en-tête ne change pas.
+    const auto = (await f('exception'))!;
+    assert.equal(auto.clienteApresHumain, false);
+    // Une réponse de l'équipe partie depuis la dernière décision : la cliente n'attend plus.
+    assert.equal((await f('priseRepondue'))!.clienteAttend, false);
+  });
+  it('lot L0 : sujet, une lecture issue de classification_absente n\'est jamais retenue (SQL et fonction)', async () => {
+    const lues = await decisionsLuesDesDossiers(base.db, [ids.lecturePanne!, ids.lecturePanneSeule!, ids.lectureDivergente!]);
+    const dit = async (nom: string) => ({ sql: (await faitsDeLaDemande(base.db, ids[nom]!, MAINTENANT))!.sujet, fonction: cleSujetDuDossier(null, lues.get(ids[nom]!) ?? []) });
+    assert.deepEqual(await dit('lecturePanne'), { sql: 'retractation', fonction: 'retractation' }, 'le formulaire passe devant la lecture B de la panne');
+    assert.deepEqual(await dit('lecturePanneSeule'), { sql: null, fonction: null }, 'aucune autre source : jamais la lecture en panne');
+    assert.deepEqual(await dit('lectureDivergente'), { sql: 'suivi_colis', fonction: 'suivi_colis' }, 'témoin : un autre motif garde sa lecture');
+  });
   it('les e-mails ignorés ne sont ni listés ni comptés ; leur page reste lisible (drapeau, pas de 404)', async () => {
     const toutes = [];
     for (const g of ['aVous', 'attente', 'traitees', 'reglees', 'autre'] as const) toutes.push(...(await lireDemandes(base.db, g, null, MAINTENANT, 1)).lignes.map((l) => l.id));
@@ -284,6 +332,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       r1Close: 'reglees', r1Redecide: 'autre', autreCourt: 'aVous', autreDemarchage: 'aVous',
       ombreModele: 'traitees', ombreLaisse: 'attente', ombreRecrit: 'attente', ombreSansReponse: 'aVous', serviceEnvoye: 'traitees', ticketService: 'traitees', serviceAnnule: 'attente', notification: 'autre',
       dateGmail: 'autre', datePerimee: 'autre', dateEquipe: 'attente', ombreAncienne: 'attente', deuxFils: 'autre',
+      humainCliente: 'aVous', humainClienteReglee: 'reglees', humainEquipe: 'attente', lecturePanne: 'aVous', lecturePanneSeule: 'aVous', lectureDivergente: 'aVous',
     };
     assert.equal(lignes.length, Object.keys(attendu).length);
     for (const l of lignes) {
@@ -298,7 +347,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal((await faitsDeLaDemande(base.db, ids.dernierService!, MAINTENANT))?.reponseGmailLe, null);
     const { lignes: aVous } = await lireDemandes(base.db, 'aVous', null, MAINTENANT, 1);
     assert.equal(await compterAVousDeRepondre(base.db, MAINTENANT), aVous.length);
-    assert.equal(aVous.length, 21); // dont les deux demandes « Autre » du détail de sous-catégorie et « ombreSansReponse » (l'ombre ne change pas la référence)
+    assert.equal(aVous.length, 25); // dont les deux demandes « Autre » du détail de sous-catégorie et « ombreSansReponse » (l'ombre ne change pas la référence)
     assert.ok(aVous.some((l) => l.id === ids.envoiIncertain), 'un envoi incertain reste « À vous de répondre » : la page dit « vérifiez dans Gmail »');
     // Accueil (contre-revue E1) : même ensemble et même compte que la liste, les plus anciennes d'abord ; une demande prise ou d'envoi incertain
     // y est, sans exception à régler d'ici ; une demande répondue dans Gmail n'y est plus.

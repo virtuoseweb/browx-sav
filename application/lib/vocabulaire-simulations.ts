@@ -34,7 +34,22 @@ export const CARTE = {
   nonLue: 'lu à l’envoi',
   variableInconnue: 'information du message',
   modeleIllisible: 'Le texte de ce modèle n’a pas pu être lu.',
-  relance: (date: string) => `Relance prévue vers le ${date} (4 jours ouvrés après le message, délai proposé).`,
+  // Étapes qu'on ne simule pas : dites, jamais inventées (lot L3).
+  relance: (date: string) => `Non simulé : la relance vers le ${date} (4 jours ouvrés après le message, délai proposé). Le service ne relance pas encore Futurlog seul.`,
+  nonSimuleFuturlog: 'Non simulé : la réponse de Futurlog.',
+  nonSimuleSolution: 'Non simulé : la solution finale (remboursement, échange ou renvoi). Elle est décidée par votre équipe.',
+  // Ce qui manque pour que le service réponde seul (carte d'une demande qu'il vous aurait laissée) et sa réponse écrite à la demande.
+  manque: 'Ce qui manque pour qu’il réponde seul',
+  voirReponseSimulee: 'Voir la réponse que le service aurait écrite',
+  reponseEnCours: 'Je prépare la réponse…',
+  reponseTitre: 'Réponse que le service aurait écrite',
+  simulationRienPart: 'Simulation : rien n’est parti, rien n’est enregistré.',
+  reponseAccolades: 'Les informations entre accolades seraient remplies au moment d’envoyer.',
+  reponseCoupee: 'Réponses IA coupées dans Réglages.',
+  reponsePlafond: 'Le maximum de réponses écrites par le service pour aujourd’hui est atteint. Réessayez demain.',
+  reponseIndisponible: 'Je n’ai pas pu écrire de réponse pour l’instant.',
+  reponseSansMessage: 'Je ne retrouve pas le dernier message de la cliente.',
+  reponseRefusee: 'La réponse écrite n’a pas passé les contrôles : elle promettait ou citait ce que le service ne peut pas confirmer.',
   // Pourquoi.
   pourquoi: 'Pourquoi',
   faits: 'Ce que le service a vérifié',

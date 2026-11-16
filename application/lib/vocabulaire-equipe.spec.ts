@@ -109,7 +109,7 @@ describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais 
   // Familles du §4, ancrées sur le libellé d'administration pour que le test casse si libelles.ts renomme un motif.
   const prefixes: Array<[string, string, number]> = [
     ['Lectures en désaccord', 'Message pas compris, à lire', 3],
-    ['Classification manquante', 'Message pas compris, à lire', 1],
+    ['Classification manquante', 'Lecture automatique en échec : à lire', 1],
     ['Classification sans appui', 'Message pas compris, à lire', 1],
     ['Brouillon de suivi refusé', 'Réponse reportée à la tournée suivante', 2],
     ['Pièces', 'Photos à regarder', 3],

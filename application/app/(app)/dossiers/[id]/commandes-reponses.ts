@@ -12,7 +12,7 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { dernierMessageDeLaCliente, enqueteCodeeDuDossier, modeleActif } from '../../../../lib/dossier-reponses.ts';
-import { depotProposerReel, proposerPourLaDemande } from '../../../../lib/proposer-reponse.ts';
+import { depotProposerReel, proposerPourLaDemande, simulerReponseDuService } from '../../../../lib/proposer-reponse.ts';
 import { VARIABLES_REPONSE, preparerEnregistrement } from '../../../../lib/reponses-equipe.ts';
 import type { RefusReponse, Valeurs } from '../../../../lib/reponses-equipe.ts';
 import { REPONDRE } from '../../../../lib/vocabulaire-repondre.ts';
@@ -68,6 +68,23 @@ export async function proposer(avant: EtatProposer, f: FormData): Promise<EtatPr
   ).catch(() => ({ ok: false as const, refus: 'indisponible' as const }));
   if (!issue.ok) return { statut: 'refus', texte: '', message: REPONDRE[issue.refus === 'sans_message' ? 'sansMessage' : issue.refus], restantes: [], version };
   return { statut: 'ok', texte: issue.texte, message: REPONDRE.proposee, restantes: issue.restantes, version };
+}
+
+// Lot L3 : « Voir la réponse que le service aurait écrite ». Même relecture de la session, mêmes lectures et mêmes gardes que `proposer` (lib/proposer-reponse.ts) ;
+// le texte revient en lecture seule (state), il n'est ni posé dans le champ Répondre ni enregistré, et aucun envoi n'en dépend.
+export async function simulerReponse(avant: EtatProposer, f: FormData): Promise<EtatProposer> {
+  await membre();
+  const dossierId = entier(f, 'dossier');
+  const version = avant.version + 1;
+  if (dossierId === null) return { statut: 'refus', texte: '', message: REPONDRE.indisponible, restantes: [], version };
+  const { db } = base();
+  const maintenant = new Date();
+  const issue = await simulerReponseDuService(
+    depotProposerReel(db, { enquete: (id) => enqueteCodeeDuDossier(id, maintenant), message: dernierMessageDeLaCliente, modele: modeleActif(db) }),
+    clientAnthropic(), { dossierId, fil: champ(f, 'fil'), maintenant, valeurs: valeursPostees(f) },
+  ).catch(() => ({ ok: false as const, message: REPONDRE.indisponible }));
+  if (!issue.ok) return { statut: 'refus', texte: '', message: issue.message, restantes: [], version };
+  return { statut: 'ok', texte: issue.texte, message: '', restantes: issue.restantes, version };
 }
 
 export interface EtatEnregistrement { statut: 'repos' | 'apercu' | 'refus' | 'enregistree'; apercu: string; messages: string[]; version: number }

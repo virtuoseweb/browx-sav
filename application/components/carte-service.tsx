@@ -88,7 +88,7 @@ function Avis({ c, dossierId, retour }: { c: CarteVue; dossierId: number; retour
   );
 }
 
-function Carte({ c, dossierId, maintenant, retour }: { c: CarteVue; dossierId: number; maintenant: Date; retour: RetourAvis }) {
+function Carte({ c, dossierId, maintenant, retour, reponse }: { c: CarteVue; dossierId: number; maintenant: Date; retour: RetourAvis; reponse: ReactNode }) {
   return (
     <article className="dm-service-carte" id={c.cle} data-carte-service={c.genre} data-laissee={c.laissee ? '' : undefined}>
       <header className="dm-service-tete">
@@ -108,7 +108,10 @@ function Carte({ c, dossierId, maintenant, retour }: { c: CarteVue; dossierId: n
           <TexteGeste g={g} />
         </div>
       ))}
-      {c.relance !== null && <p className="secondaire marge-nulle">{c.relance}</p>}
+      {c.relance !== null && <p className="secondaire marge-nulle" data-non-simule>{c.relance}</p>}
+      {c.nonSimule.map((n) => <p key={n} className="secondaire marge-nulle" data-non-simule>{n}</p>)}
+      {c.manque !== null && <p className="marge-nulle" data-manque-service><strong>{CARTE.manque} : </strong>{c.manque}</p>}
+      {reponse}
       <Liste titre={CARTE.pourquoi} lignes={c.pourquoi} />
       {c.arret !== null && <p className="secondaire marge-nulle"><strong>{CARTE.arret} : </strong>{c.arret}</p>}
       <Liste titre={CARTE.faits} lignes={c.faits} />
@@ -130,13 +133,15 @@ function Carte({ c, dossierId, maintenant, retour }: { c: CarteVue; dossierId: n
 }
 
 // `retour` : la dernière action d'avis (lib/simulation-carte.ts retourAvis), rendue dans la carte visée.
-export function CartesService({ cartes, dossierId, maintenant, retour }: { cartes: CarteVue[]; dossierId: number; maintenant: Date; retour: RetourAvis }): ReactNode {
+// `reponseSimulee` : le bouton « Voir la réponse que le service aurait écrite » (lot L3), sous la carte la plus récente ; la page ne le donne que si la décision simulée de la demande
+// (lib/simule-base.ts, la règle de l'onglet « Simulé ») est une demande laissée à l'équipe.
+export function CartesService({ cartes, dossierId, maintenant, retour, reponseSimulee = null }: { cartes: CarteVue[]; dossierId: number; maintenant: Date; retour: RetourAvis; reponseSimulee?: ReactNode }): ReactNode {
   if (cartes.length === 0) return null;
   return (
     <Section titre={CARTE.titre} id="service">
       <div className="dm-service">
         <p className="secondaire marge-nulle">{CARTE.introduction}</p>
-        {cartes.map((c) => <Carte key={c.cle} c={c} dossierId={dossierId} maintenant={maintenant} retour={retour} />)}
+        {cartes.map((c, i) => <Carte key={c.cle} c={c} dossierId={dossierId} maintenant={maintenant} retour={retour} reponse={i === cartes.length - 1 ? reponseSimulee : null} />)}
       </div>
     </Section>
   );

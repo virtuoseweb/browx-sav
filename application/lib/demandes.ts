@@ -3,8 +3,8 @@
 // segmenté, sujet, nom court de la cliente, dates à l'heure de Paris, phrase « En bref », raison du passage de main. Les mots viennent de
 // lib/vocabulaire-equipe.ts ; une valeur absente ne produit pas de phrase (rien de supposé).
 import {
-  DEMANDE, DEMANDES, EN_BREF, ETATS_DEMANDE, ETAT_UNE_DEMANDE, EXPEDITION_EQUIPE, FLUX_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_CAUSE, REPONSE_EQUIPE, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
-  STATUT_BROUILLON_EQUIPE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, TRAITEMENT, transporteurEquipe,
+  DEMANDE, DEMANDES, EN_BREF, REPONSE_GMAIL, ETATS_DEMANDE, ETAT_UNE_DEMANDE, EXPEDITION_EQUIPE, FLUX_EQUIPE, GROUPES_DEMANDES, PHRASES, REFUS_CAUSE, REPONSE_EQUIPE, REFUS_INCONNU, REFUS_MAIN, REFUS_MANUEL, REFUS_REGLAGE, REFUS_TRAITEMENT_EQUIPE, SUJETS, SUJET_AUTRE,
+  STATUT_BROUILLON_EQUIPE, SIMULE, STATUT_ENVOI_EQUIPE, STATUT_TICKET_EQUIPE, SUJET_QUESTION_AVANT_ACHAT, TRANSPORTEUR_INCONNU, TRAITEMENT, transporteurEquipe,
 } from './vocabulaire-equipe.ts';
 import { IDENTITE } from './vocabulaire-identite.ts';
 import { phraseAurait, traitementEnMots } from './traitement-service.ts';
@@ -23,15 +23,21 @@ import type { GroupeDemandes } from './vocabulaire-equipe.ts';
 type Recherche = Record<string, string | string[] | undefined>;
 const seule = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
 
-// --- Vue (contrôle segmenté) : `?vue=a-vous|attente|traitees|reglees|autres`, défaut « a-vous » ---
+// --- Vue (contrôle segmenté) : `?vue=a-vous|attente|traitees|reglees|autres|simule`, défaut « a-vous » ---
 // `service` (ancien lien, « Le service s'en occupe » : le reste) mène à « Traitées par le service », jamais en silence à « À vous de répondre ».
 
-export const VUES = ['a-vous', 'attente', 'traitees', 'reglees', 'autres'] as const;
+// Lot L3 : « Simulé » est une vue À PART, non exclusive : elle n'a pas de groupe (GroupeDemandes, groupeEnBase, STATUT_DE_GROUPE n'en savent rien : une
+// demande n'a toujours qu'un groupe), son propre compte et sa propre lecture (lib/simule-base.ts).
+export const VUES_GROUPES = ['a-vous', 'attente', 'traitees', 'reglees', 'autres'] as const;
+export const VUE_SIMULE = 'simule';
+export const VUES = [...VUES_GROUPES, VUE_SIMULE] as const;
 export type Vue = (typeof VUES)[number];
-export const GROUPE_DE_VUE: Record<Vue, GroupeDemandes> = { 'a-vous': 'aVous', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autres: 'autre' };
-export const VUE_DE_GROUPE: Record<GroupeDemandes, Vue> = { aVous: 'a-vous', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autre: 'autres' };
+export type VueGroupe = (typeof VUES_GROUPES)[number];
+export const GROUPE_DE_VUE: Record<VueGroupe, GroupeDemandes> = { 'a-vous': 'aVous', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autres: 'autre' };
+export const VUE_DE_GROUPE: Record<GroupeDemandes, VueGroupe> = { aVous: 'a-vous', attente: 'attente', traitees: 'traitees', reglees: 'reglees', autre: 'autres' };
 export const VUE_PAR_DEFAUT: Vue = 'a-vous';
-export const libelleVue = (v: Vue): string => GROUPES_DEMANDES[GROUPE_DE_VUE[v]];
+export const estVueGroupe = (v: Vue): v is VueGroupe => v !== VUE_SIMULE;
+export const libelleVue = (v: Vue): string => (estVueGroupe(v) ? GROUPES_DEMANDES[GROUPE_DE_VUE[v]] : SIMULE.libelle);
 const ANCIENNES_VUES: Readonly<Record<string, Vue>> = { service: 'traitees' };
 
 export function lireVue(r: Recherche): Vue {
@@ -81,7 +87,21 @@ export function cleSujet(flux: string | null, intention: string | null): string 
 }
 // Clé de sujet d'un dossier d'après toutes ses décisions du routeur (store/categories.ts lectureRetenue : intention précise, prospect, formulaire,
 // lecture vague) : une décision `fil_humain` plus récente n'efface rien. Même résultat que la colonne SQL sujetEnBase (lib/demandes-base.spec.ts).
-export const cleSujetDuDossier = (flux: string | null, decisions: readonly DecisionLue[]): string | null => cleSujet(flux, lectureRetenue(decisions).intention);
+export const cleSujetDuDossier = (flux: string | null, decisions: readonly DecisionLue[]): string | null => cleSujet(flux, lectureRetenue(decisions.map(sansLectureEnPanne)).intention);
+
+// Lot L0 : une décision `classification_absente` (la lecture automatique est tombée en panne) n'a lu que la moitié du message (B seule, A absente) : sa lecture
+// n'est jamais retenue comme sujet, la catégorie du formulaire passe alors devant. Même règle en SQL : lib/demandes-base.ts, lectureSql ; concordance sur base :
+// lib/demandes-base.spec.ts. La décision reste, avec son formulaire, son n° et sa langue : seules ses lectures A et B tombent.
+export const MOTIF_LECTURE_EN_PANNE = 'classification_absente';
+export const sansLectureEnPanne = <T extends { motif?: string | null; a: string | null; b: string | null }>(d: T): T => (d.motif === MOTIF_LECTURE_EN_PANNE ? { ...d, a: null, b: null } : d);
+
+// Lot L0 : une décision antérieure du MÊME fil a déjà lu un message (motif `fil_humain` : « répondu avant ma lecture » serait faux, la cliente a écrit après la
+// réponse de l'équipe). Une décision de l'exécuteur des envois (message `envoi:…`, `manuel:…`), une décision sans lecture du fil (`fil:…`, `lecture_impossible`)
+// et une autre décision `fil_humain` n'ont rien lu : leur identifiant Gmail porte un « : » ou leur motif les désigne. Plus ancienne = date de décision puis identifiant.
+export function filDejaLu(d: { id: number; le: Date; filId: string }, toutes: readonly { id: number; le: Date; filId: string; motif: string; messageGmail?: string }[]): boolean {
+  return toutes.some((x) => x.filId === d.filId && x.id !== d.id && (x.le.getTime() < d.le.getTime() || (x.le.getTime() === d.le.getTime() && x.id < d.id))
+    && x.motif !== 'fil_humain' && x.motif !== 'lecture_impossible' && !(x.messageGmail ?? '').includes(':'));
+}
 export const sujetAffiche = (cle: string | null): string => (cle === null ? DEMANDE.sujetInconnu : libelleSujet(cle));
 // Clé du filtre d'une clé de sujet : « Autre » réunit les intentions sans sujet propre et l'absence de sujet.
 export const cleFiltre = (cle: string | null): string => (cle === null || INTENTIONS_AUTRE.includes(cle) || !SUJETS_FILTRE.includes(cle) ? SUJET_AUTRE_CLE : cle);
@@ -96,6 +116,17 @@ export function etatEnMots(groupe: GroupeDemandes, prise: boolean): string {
   return ETAT_UNE_DEMANDE[groupe];
 }
 
+// Lot L0 : la ligne sous le titre quand l'équipe a répondu dans Gmail, UNE seule définition (lib/demandes-base.ts : même fait que la liste, `clienteApresHumain` et
+// repondueDansGmailEnBase). `tousHumains` : chaque conversation de la demande est reprise par l'équipe (HUMAIN) ; `clienteApresHumain` : l'une d'elles, HUMAIN, se
+// termine par un message de la cliente ; la phrase « à vous de répondre » ne s'écrit que si la demande est rangée « À vous de répondre » (groupe : réglée ou traitée, elle se tairait). Une demande prise par « Je m'en occupe » n'a pas de ligne ici (sa phrase est « Vous vous en occupez »).
+export type LigneGmail = { marque: 'cliente-apres' | 'reponse-gmail' | 'gmail'; texte: string };
+export function ligneGmail(f: { priseParVous: boolean; tousHumains: boolean; groupe: GroupeDemandes; clienteApresHumain: boolean; reponseGmail: string | null }): LigneGmail | null {
+  if (f.priseParVous) return f.reponseGmail === null ? null : { marque: 'reponse-gmail', texte: REPONSE_GMAIL.ligne(f.reponseGmail) };
+  if (f.clienteApresHumain && f.groupe === 'aVous') return { marque: 'cliente-apres', texte: REPONSE_GMAIL.clienteApres };
+  if (f.reponseGmail !== null) return { marque: 'reponse-gmail', texte: f.tousHumains ? REPONSE_GMAIL.ligneHumain(f.reponseGmail) : REPONSE_GMAIL.ligne(f.reponseGmail) };
+  return f.tousHumains ? { marque: 'gmail', texte: REFUS_MAIN.pas_prise_par_equipe } : null;
+}
+
 export function enBref(cle: string | null): string | null {
   return cle !== null && Object.hasOwn(EN_BREF, cle) ? EN_BREF[cle]! : null;
 }
@@ -105,7 +136,9 @@ export function enBref(cle: string | null): string | null {
 export function raisonLaissee(motif: string, lecture: LectureDuMessage = {}): string | null {
   const m = raisonExacte(motif, lecture);
   if (m === null || m === PHRASES.motifALire) return null;
-  return DEMANDE.laissee(m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1));
+  // Dans la phrase « Je vous la laisse : … », un seul deux-points : « lecture automatique en échec, à lire ».
+  const brut = m.charAt(0).toLocaleLowerCase('fr-FR') + m.slice(1);
+  return DEMANDE.laissee(motif === 'classification_absente' ? brut.replace(' : ', ', ') : brut);
 }
 
 // --- Nom court : « Camille Exemple » → « Camille E. » ; un nom d'un seul mot reste entier ; une adresse n'est jamais un nom ---
@@ -351,10 +384,12 @@ export function actionsDuService(chronologie: ElementChronologie[], marques: { l
     if (e.genre === 'decision') {
       const acts = ctx?.actionsDesDecisions?.get(e.id) ?? [];
       if (e.routeAujourdhui === 'exception') {
-        const m = raisonExacte(e.motif, { a: e.intentionA, b: e.intentionB, langue: e.langue });
+        const dejaLu = filDejaLu(e, chronologie.flatMap((x) => (x.genre === 'decision' ? [x] : [])));
+        const m = raisonExacte(e.motif, { a: e.intentionA, b: e.intentionB, langue: e.langue, filDejaLu: dejaLu });
         // Vous aviez déjà répondu dans Gmail avant que le service lise le message : il n'a rien laissé, il n'avait rien à faire.
         // Le motif `fil_humain` le dit à lui seul (l'équipe avait déjà répondu à la lecture) : l'heure s'ajoute quand elle est connue, pour toute décision de ce motif.
-        if (e.motif === 'fil_humain') {
+        if (e.motif === 'fil_humain' && dejaLu) texte = REPONSE_GMAIL.motifClienteApres; // la cliente a écrit après la réponse : « rien de laissé » serait faux
+        else if (e.motif === 'fil_humain') {
           const h = ctx?.reponseGmailLe;
           const connue = h != null && ctx?.derniereDecision === e.id && h.getTime() <= e.le.getTime();
           texte = TRAITEMENT.rienDejaRepondu(connue ? quand(h, maintenant) : null);

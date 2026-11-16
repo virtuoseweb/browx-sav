@@ -177,10 +177,21 @@ Ventes des 30 derniers jours : 18 400 €                          Mes chiffres
      réponse du service (table `envois`) passe avant, dans « Traitées par le service » ;
   5. Autres demandes : le reste (notification, message sans demande). Une phrase sous le contrôle dit ce que contient l'onglet ouvert.
   Ancien paramètre `vue=service` : mène à `traitees`.
+- **Simulé** (lot L3, `vue=simule`, dernier onglet) : le mode ombre rendu visible, « comme s'il faisait, mais il ne fait pas ». Vue NON exclusive : elle n'a pas de groupe
+  (`GroupeDemandes`, `groupeEnBase`, les comptes et les phrases des cinq onglets ne la connaissent pas), son compte et sa lecture sont dans `lib/simule-base.ts`. Contenu : toutes
+  les demandes non ignorées qui ont une décision du routeur. Pour chacune, la décision simulée est la simulation du rang le plus récent (table `simulations`), sinon la dernière décision
+  qui a vraiment lu le message (ni `fil_humain`, ni `lecture_impossible`), sinon « pas encore simulée ». Ce que le service aurait fait suit la route permise AUJOURD'HUI
+  (`route_aujourdhui`) : une réponse prévue mais pas encore ouverte est « laissée ». En tête : « aurait répondu seul », « aurait ouvert une réclamation Futurlog »,
+  « vous l'aurait laissée » (répartie par raison en clair : aucun modèle Brow.X pour ce cas, lecture automatique en échec, information manquante, rétractation ou remboursement…,
+  `RAISONS_SIMULEES` de `lib/vocabulaire-categories.ts`), puis « n'aurait rien fait » et « pas encore simulée » pour que la somme soit le total. Une phrase dit sans maquiller combien
+  de demandes le service aurait traitées seul, et dans combien de cas aucun modèle ne correspond. Chaque ligne : sujet, ce que le service aurait fait, lien vers la demande. Filtre Sujet
+  seul (ni affichage par cliente, ni tri, ni filtre « non réglées »). Non simulé, dit tel quel : la réponse de Futurlog, la relance après quelques jours, la solution finale d'un
+  remboursement. Concordance du compte avec une requête SQL indépendante : `lib/simule-base.spec.ts`.
 - Dans « Traitées par le service », sous chaque ligne : ce que le service a fait ou aurait fait (« Le service aurait envoyé la réponse type « … » », « aurait ouvert
   une réclamation Futurlog (…) », « l'aurait laissée à l'équipe : raison » ; « a envoyé … le … » seulement quand une ligne d'envoi ou de réclamation existe), puis ce que
   l'équipe a fait (« Vous avez répondu dans Gmail hier à 8 h 16. » ; une réponse prévue depuis l'application mais pas partie dit « Votre réponse va partir depuis l'application. »). L'état d'une seule demande s'écrit au singulier (« Traitée par le service », « Réglée »). Les noms des réponses types sont ceux du vocabulaire (jamais le code T1 ou F1)
   (`lib/traitement-service.ts`, `lib/vocabulaire-equipe.ts` `TRAITEMENT`).
+- Cohérence liste et page (lot L0) : « la cliente a écrit en dernier » est un seul fait (`clienteAttendEnBase`, `clienteApresReponseGmailEnBase` de `lib/demandes-base.ts`, `fils.dernier_auteur`). Sur un fil HUMAIN dont la cliente a récrit, l'en-tête dit « La cliente a écrit après votre réponse dans Gmail… : à vous de répondre » (plus « Vous avez répondu dans Gmail »), le motif `fil_humain` ne dit « avant ma lecture » que sans lecture antérieure du même fil (`filDejaLu`), « C'est réglé » demande une confirmation quand la cliente attend (`components/geste-regle.tsx`), `classification_absente` se lit « Lecture automatique en échec : à lire », sa lecture n'est jamais le sujet (SQL `lectureSql`, fonction `sansLectureEnPanne`), et la carte du service dit « Commande retrouvée par l'adresse e-mail » quand aucun n° n'est cité.
 - Deux filtres : Sujet, avec la liste fermée de l'en-tête, et « Demandes non réglées » (Toutes, 2 ou plus, 3 ou plus ; paramètre `nonreglees`, liste blanche,
   `lib/demandes-etat.ts`). Il garde les clientes qui ont au moins N demandes non réglées, c'est-à-dire « À vous de répondre », « En attente de la cliente » ou
   « Traitées par le service » : les réglées et les autres demandes ne comptent pas. Le compte porte sur TOUTES les demandes non ignorées de la cliente, pas seulement
@@ -266,6 +277,11 @@ Léa M.          Suivi de colis        aujourd'hui, 8 h   Traitées par le servi
   (prénom, lien de suivi, transporteur) restent visibles comme « lu à l'envoi » : jamais inventées. À partir de la deuxième réponse de l'équipe : « Simulé sans vos
   réponses précédentes ». Quand un sujet n'est pas encore ouvert à la réponse seule, la carte dit « laissée » puis ce qu'il aurait préparé une fois ouvert. Une décision
   réelle du service s'affiche dans la même carte (« Ce que le service a décidé »), avec ce qui est vraiment parti.
+  Lot L3 : quand le service vous l'aurait laissée, la carte la plus récente ajoute « Ce qui manque pour qu'il réponde seul » (la raison en clair, la même que l'onglet « Simulé »)
+  et le bouton « Voir la réponse que le service aurait écrite » : le même proposeur et les mêmes gardes que « Proposer une réponse » (interrupteur, plafond du jour, filtre),
+  mais le texte s'affiche en lecture seule, marqué « Simulation : rien n'est parti, rien n'est enregistré », sans bouton d'envoi, jamais posé dans le champ Répondre ni gardé ;
+  interrupteur coupé : « Réponses IA coupées dans Réglages. » (`components/reponse-simulee.tsx`, `simulerReponseDuService` de `lib/proposer-reponse.ts`). Les étapes qu'on ne simule pas
+  sont dites « Non simulé » (réponse de Futurlog, relance après quelques jours, solution finale d'un remboursement), jamais inventées.
   **Votre avis** : « C'est juste » ou « À corriger » (liste « Il aurait fallu » : réponses types, réclamations Futurlog, « Vous la laisser », « Ne rien faire », et une phrase de 280 caractères
   au plus). Un avis par personne et par carte, modifiable ; les avis des autres sont comptés, pas montrés. Tout le monde, administration comprise, peut le donner ; le texte rendu
   porte `data-texte-cliente` (la garde des mots lit les phrases de la carte, pas le message simulé). Composant serveur `components/carte-service.tsx`, action

@@ -11,7 +11,6 @@ import { Suspense, cache } from 'react';
 import { and, desc, eq, gte, inArray, isNull, not, sql } from 'drizzle-orm';
 import { reglagesEnvoiManuel } from '../../store/db.ts';
 import { lectureRetenue } from '../../store/categories.ts';
-import type { DecisionLue } from '../../store/categories.ts';
 import { decisions, ecartes, envois } from '../../store/schema.ts';
 import {
   SANS_FILTRE, categorieEnBase, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, reglages,
@@ -40,7 +39,8 @@ import { nomLuDuFil } from '../lib/nom-affiche.ts';
 import { estAdresseBrowX } from '../../jobs/entree.ts';
 import { DemanderAgentGrand } from './demander-agent.tsx';
 import { decisionsLuesDesDossiers, requeteAVousAccueil, sujetsDesDossiers } from '../lib/demandes-base.ts';
-import { sujetAffiche, titreDate } from '../lib/demandes.ts';
+import type { DecisionLueDuFil } from '../lib/demandes-base.ts';
+import { filDejaLu, sujetAffiche, titreDate } from '../lib/demandes.ts';
 import { agentBoutiqueOuvert } from './agent-boutique.ts';
 import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, SUJET_AUTRE } from '../lib/vocabulaire-equipe.ts';
 import { raisonExacte, sujetAffine } from '../lib/vocabulaire-categories.ts';
@@ -130,7 +130,7 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
   // DOSSIER (store/categories.ts lectureRetenue : dernière décision classée du routeur, hors rejeu) ; aucune : la décision montrée elle-même.
   const dossiersIds = [...new Set(demandes.map((d) => d.dossier))];
   const [lues2, sujets, sousLues] = await Promise.all([
-    decisionsLuesDesDossiers(db, dossiersIds).catch(() => new Map<number, DecisionLue[]>()),
+    decisionsLuesDesDossiers(db, dossiersIds).catch(() => new Map<number, DecisionLueDuFil[]>()),
     sujetsDesDossiers(db, dossiersIds).catch(() => new Map<number, string | null>()),
     // Détail de « Autre » : ligne de sous_categories de la dernière décision du dossier qui en porte une (IA ou route d'ombre), sinon son motif.
     lireSousCategoriesDeDossiers(db, dossiersIds).catch(() => new Map<number, SousCategorieLue>()),
@@ -141,7 +141,10 @@ async function lignesDe(demandes: Demande[]): Promise<LigneDemande[]> {
     const retenue = lectureRetenue(lues2.get(d.dossier) ?? []);
     const source = retenue.source ?? l.id;
     const cle = sujets.get(d.dossier) ?? null;
-    const raison = raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue ?? retenue.langue });
+    const dossierLues = lues2.get(d.dossier) ?? [];
+    const decisionMontree = dossierLues.find((x) => x.id === l.id);
+    const dejaLu = decisionMontree !== undefined && filDejaLu({ id: l.id, le: decisionMontree.le, filId: l.fil }, dossierLues.map((x) => ({ id: x.id, le: x.le, filId: x.fil, motif: x.motif ?? '' })));
+    const raison = raisonExacte(l.motif, { a: l.a, b: l.b, langue: l.langue ?? retenue.langue, filDejaLu: dejaLu });
     return [{
       depuis: d.depuis, recuLe: d.recuLe, recuSource: d.recuSource, decision: l.id, source, dossier: d.dossier, fil: l.fil, nombre: d.nombre,
       sujet: sujetAffine(cle === null ? SUJET_AUTRE : sujetAffiche(cle), sousLues.get(d.dossier)),
