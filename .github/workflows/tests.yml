@@ -1,4 +1,4 @@
-# Tests (node:test) à chaque push et pull request. Aucun secret : les tests n'appellent ni réseau ni base.
+# Tests (node:test) à chaque push et pull request. Aucun secret ni réseau externe : les tests sur base tournent sur la base Postgres jetable du service du job.
 name: Tests
 
 on:
@@ -11,15 +11,49 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
+    # Base jetable du job (aucune donnée, aucun secret) : scripts/tests-base-ci.sh y crée une base neuve par fichier de test sur base.
+    # L'hôte est localhost avec un utilisateur : c'est la règle d'URL locale des specs, sinon leurs blocs base sautent sans le dire.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: '25.9.0'
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            application/package-lock.json
       - run: npm ci
+      # Les specs de application/lib importées par les tests sur base ont besoin des dépendances de l'application (aussi pour les types de tsc).
+      - run: npm ci
+        working-directory: application
       - run: npm test
+      # Types du service (tsconfig.json à la racine : core, connectors, jobs, store, scripts, eval ; les *.test.ts en sont exclus, voir ce fichier).
+      # typescript vient de application/node_modules (le dépôt racine ne le porte pas).
+      # Exclusion **/*.test.ts : mesurée le 2026-11-16, tsc -p avec les tests inclus donne 161 erreurs (TS2322 114, TS2345 18, TS2739 14, TS2740 9, TS2741 4, autres 2)
+      # dans 15 fichiers de test, dont jobs/entree.test.ts (84). Causes principales : chaînes nues là où le code attend un type à marque (AdresseMail),
+      # fixtures à qui il manque des champs ajoutés depuis (LigneAgregable, modeleEmpreinte, ContexteDecision), doublures typées « never »,
+      # et Sql passé à un paramètre Requete. Les tests tournent sous node (types effacés) : le code de production est typé, pas ses fixtures.
+      - run: application/node_modules/.bin/tsc -p tsconfig.json --noEmit
+      # Tests sur base réelle, une base neuve par fichier ; échoue si contrats-chiffres.spec.ts manque, si un fichier de la liste n’a pas de plancher ou passe moins que lui, ou si le total passé tombe sous 1006 (voir le script).
+      - run: scripts/tests-base-ci.sh
+        env:
+          CI_PG_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
+          CI_PG_PREFIXE: ci_base
 
   # Lot L13 : l'application (application/) : tests, types et build. Node 24.x : une version que Vercel accepte (engines.node de application/package.json,
   # https://vercel.com/docs/functions/runtimes/node-js/node-js-versions : 22.x, 24.x, 26.x) ; la 25 du job précédent n'en fait pas partie. Variables

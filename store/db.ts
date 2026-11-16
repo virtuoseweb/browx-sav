@@ -49,8 +49,8 @@ export function ouvrir(url: string): Base {
 
 const CLE_VERROU = 'browx-sav:passage';
 
-// Exécuteur minimal (étiquette de gabarit postgres.js), pour que le verrou se teste avec un faux.
-type Requete = (chaines: TemplateStringsArray, ...valeurs: unknown[]) => PromiseLike<Record<string, unknown>[]>;
+// Exécuteur minimal (étiquette de gabarit postgres.js), pour que le verrou se teste avec un faux. valeurs: any[] et non unknown[] : le paramètre de Sql de postgres.js est plus étroit, unknown[] le rendrait inassignable (paramètre contravariant).
+type Requete = (chaines: TemplateStringsArray, ...valeurs: any[]) => PromiseLike<Record<string, unknown>[]>;
 
 // true si le verrou est pris, false si un autre passage le tient. Postgres le libère seul si la connexion meurt.
 export async function verrouiller(sql: Requete): Promise<boolean> {

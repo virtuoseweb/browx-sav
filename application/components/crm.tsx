@@ -204,8 +204,9 @@ export function ordreDemandes<T extends { majLe: Date }>(demandes: readonly T[],
     return (ANCIENNES_D_ABORD[sa] ? 1 : -1) * (a.majLe.getTime() - b.majLe.getTime());
   });
 }
-export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes, categories }: {
+export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes, categories, echanges }: {
   demandes: DossierResume[]; maintenant: Date; nom?: (d: DossierResume) => string | null; intentions?: Intentions; groupes?: GroupesDemandes;
+  echanges?: ReadonlyMap<number, readonly string[]>; // « Ses échanges » : date du dernier message et réclamation Futurlog de chaque demande (lib/echanges-cliente.ts lignesEchanges)
   categories?: ReadonlyMap<number, string>; // catégorie du formulaire de chaque demande (store/identite.ts) : le sujet quand ni le flux ni l'intention n'en disent plus
 }) {
   const triees = ordreDemandes(demandesVisibles(demandes, groupes), (d) => statutDemande(d, maintenant, groupes));
@@ -230,6 +231,7 @@ export function ListeDemandes({ demandes, maintenant, nom, intentions, groupes, 
                 {etat}ouverte le {dateCourte(d.ouvertLe, maintenant)}
                 {d.commandes.length > 0 && <>, commande{d.commandes.length > 1 ? 's' : ''} {d.commandes.map((n, i) => <span key={n}>{i > 0 && ', '}<LienCommande numero={n} /></span>)}</>}
               </span>
+              {echanges?.get(d.id)?.map((ligne, i) => <span key={i} className="secondaire" data-echange>{ligne}</span>)}
             </span>
           </li>
         );

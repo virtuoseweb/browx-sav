@@ -21,6 +21,8 @@ import { LivraisonSuivi } from '../../../../components/livraison-suivi.tsx';
 import { EnTeteEquipe, ListeDemandes, hrefClientShopify } from '../../../../components/crm.tsx';
 import type { GroupesDemandes } from '../../../../components/crm.tsx';
 import { groupesDesDemandes } from '../../../../lib/demandes-base.ts';
+import { reclamationsDeCommande } from '../../../../lib/echanges-base.ts';
+import { arianeCommande } from '../../../../lib/echanges-cliente.ts';
 import { dateCourte, dateLue, retoursEquipe } from '../../../../lib/fiche-cliente.ts';
 import { hrefFicheCliente } from '../../../../lib/liaison-demande.ts';
 import { intentionsDesDossiers } from '../../../../lib/intentions-dossiers.ts';
@@ -28,7 +30,7 @@ import type { Intentions } from '../../../../lib/intentions-dossiers.ts';
 import { nomAffiche } from '../../../../lib/nom-affiche.ts';
 import { nomsDesDossiers } from '../../../../lib/noms-clients.ts';
 import { roleCourant } from '../../../../lib/role.ts';
-import { DEMANDE, EXPEDITION_EQUIPE, FICHE_CLIENTE, LIVRAISON, NAVIGATION, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
+import { DEMANDE, ECHANGES, EXPEDITION_EQUIPE, FICHE_CLIENTE, LIVRAISON, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
 import '../../clients/clientes.css';
 
 export const dynamic = 'force-dynamic';
@@ -93,6 +95,24 @@ async function ExpeditionEquipe({ numero, lectureP }: { numero: string; lectureP
   return <EtatFuturlog numeros={[numero]} role="equipe" commandes={commandes} />;
 }
 
+// En-tête : Clientes > cliente > Commande dès que Shopify a répondu et connaît la cliente (nom déjà lu par la page, lecture partagée) ; sinon l'existant.
+async function EnTeteCommande({ numero, lectureP }: { numero: string; lectureP: LectureCommande }) {
+  const lecture = await lectureP;
+  const client = lecture.etat === 'ok' ? lecture.valeur?.client ?? null : null;
+  const ariane = arianeCommande(client?.id ? { id: client.id, nom: client.nom ?? null } : null);
+  return <EnTeteEquipe ariane={ariane} titre={<>Commande <span className="code">{numero}</span></>} courant={`Commande ${numero}`} />;
+}
+
+// Réclamation Futurlog liée à la commande, sous l'expédition : statut en mots et date, avec un lien vers la demande qui l'a ouverte.
+function ReclamationsCommande({ lignes }: { lignes: { demande: number; texte: string }[] }) {
+  if (lignes.length === 0) return null;
+  return (
+    <ul className="adresses" data-reclamations>
+      {lignes.map((l) => <li key={l.demande} data-reclamation>{l.texte}. <Link href={`/dossiers/${l.demande}`}>{ECHANGES.voirDemande}</Link></li>)}
+    </ul>
+  );
+}
+
 // Demandes liées, nommées « Camille Exemple, suivi de colis » dès que Shopify a répondu (lecture bornée) ; sans réponse, le sujet seul.
 async function DemandesNommees({ dossiers, maintenant, intentions, groupes }: { dossiers: DossierResume[]; maintenant: Date; intentions: Intentions; groupes: GroupesDemandes }) {
   const noms = await nomsDesDossiers(dossiers).catch(() => null);
@@ -110,15 +130,18 @@ export default async function Commande({ params }: { params: Promise<{ numero: s
     const [intentions, groupes] = await Promise.all([
       intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(base().db, dossiers.map((d) => d.id), maintenant),
     ]);
+    // Seulement les réclamations de CETTE commande (tickets.commande = '#15400'), tous statuts : une demande qui cite deux commandes ne prête pas l'autre.
+    const reclamations = await reclamationsDeCommande(base().db, dossiers, groupes, numero, maintenant);
+    const teteSeule = <EnTeteEquipe ariane={arianeCommande(null)} titre={<>Commande <span className="code">{numero}</span></>} courant={`Commande ${numero}`} />;
     return (
       <>
-        <EnTeteEquipe ariane={[{ href: '/clients', libelle: NAVIGATION.clientes }]} titre={<>Commande <span className="code">{numero}</span></>} courant={`Commande ${numero}`} />
+        <Suspense fallback={teteSeule}><EnTeteCommande numero={numero} lectureP={lectureP} /></Suspense>
         <div className="deux">
           <Section titre={FICHE_CLIENTE.titreCommande} id="titre-commande">
             <Suspense fallback={<Squelette lignes={4} hauteur={32} libelle="Lecture de la commande" />}><CommandeEquipe lectureP={lectureP} empreinte={dossiers.find((d) => d.client !== null)?.client ?? null} /></Suspense>
           </Section>
           <Section titre={FICHE_CLIENTE.titreExpedition} id="titre-expedition">
-            <div className="carte"><Suspense fallback={<Squelette lignes={2} hauteur={32} libelle="Lecture de l'expédition" />}><ExpeditionEquipe numero={numero} lectureP={lectureP} /></Suspense></div>
+            <div className="carte"><Suspense fallback={<Squelette lignes={2} hauteur={32} libelle="Lecture de l'expédition" />}><ExpeditionEquipe numero={numero} lectureP={lectureP} /></Suspense><ReclamationsCommande lignes={reclamations} /></div>
           </Section>
         </div>
         <Section titre={LIVRAISON.titre} id="titre-livraison">

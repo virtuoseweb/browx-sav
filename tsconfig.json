@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["esnext"],
+    "types": ["node"],
+    "typeRoots": ["./application/node_modules/@types"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": false
+  },
+  "include": ["core", "connectors", "jobs", "store", "scripts", "eval"],
+  "exclude": ["application", "node_modules", "**/*.test.ts"]
+}

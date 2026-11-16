@@ -295,7 +295,7 @@ export async function collecterRapport(id: number, depot: DepotRapport, l: Lectu
     const r = rendreTicketSimule(t.codeAction as CodeTicket, t.commande, l.expeditions(t.commande), contenus.get(t.codeAction as CodeModele)?.contenu);
     return { ...t, rendu: 'rendu' in r ? { objet: r.rendu.objet, corps: r.rendu.corps } : r };
   });
-  const codes = new Set<string>([...lesDecisions.map((x) => x.codeMessage), ...lesBrouillons.map((b) => b.codeMessage), ...simules.map((t) => t.codeAction)].filter((c): c is string => c !== null));
+  const codes = new Set<string>([...lesDecisions.map((x) => x.codeMessage), ...lesBrouillons.map((b) => b.codeMessage), ...simules.map((t) => t.codeAction)].filter((c): c is NonNullable<typeof c> => c !== null));
   return {
     passage: { id: passage.id, mode: passage.mode, debut: passage.debut, fin: passage.fin, statut: passage.statut, comptes: passage.comptes },
     decisions: lesDecisions,

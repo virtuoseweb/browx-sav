@@ -840,6 +840,7 @@ export const REPONSE_EQUIPE: Record<StatutEnvoiManuel, string> = {
 // Titres et phrases fixes ; les phrases composées (rythme, demandes, Futurlog) sont dans lib/fiche-cliente.ts.
 export const FICHE_CLIENTE = {
   titreCarnet: 'Clientes',
+  chargementCarnet: 'Chargement des clientes',
   titreRythme: 'Rythme d’achat',
   titreAchats: 'Ce qu’elle achète',
   titreDemandes: 'Ses demandes',
@@ -1325,3 +1326,25 @@ export const ETAT_EXPEDITION_SHOPIFY: Record<string, string> = {
   CANCELED: 'annulée',
   FAILURE: 'en échec',
 };
+
+// --- Coquille : erreur de page et page introuvable (lot A) ---
+// Une phrase, une action (docs/design.md §7) : jamais le message ni la pile de l'erreur. « Voir les demandes » est le libellé du même lien
+// dans lib/agent-sav.ts. L'administration garde ses propres textes (lib/coquille.ts), qui nomment les dossiers.
+export const COQUILLE = {
+  erreurTitre: 'Cette page n’a pas pu s’afficher',
+  erreurPhrase: 'Un incident empêche d’afficher cette page. Réessayez dans un instant, ou repartez de l’accueil. Vérifiez que votre dernière action n’a pas déjà été prise en compte avant de recommencer.',
+  reessayer: 'Réessayer',
+  accueil: 'Revenir à l’accueil',
+  reference: 'Référence',
+  introuvableTitre: 'Page introuvable',
+  introuvablePhrase: 'Cette page n’existe pas, ou ce n° ne correspond à rien. Vérifiez l’adresse, ou repartez de la liste des demandes.',
+  voirDemandes: 'Voir les demandes',
+} as const;
+
+// --- Lot B : CRM en lecture seule (échanges d'une demande, réclamation sur la commande) ---
+export const ECHANGES = {
+  // Réclamation Futurlog d'une demande : « Réclamation envoyée à Futurlog (colis immobile), le 10 nov. » ; type absent de la liste : sans parenthèse.
+  reclamation: (statut: string, type: string | null, quand: string) => `${statut}${type === null ? '' : ` (${type})`}, le ${quand}`,
+  voirDemande: 'Voir la demande',
+  demandesParCliente: 'À vous de répondre, par cliente',
+} as const;

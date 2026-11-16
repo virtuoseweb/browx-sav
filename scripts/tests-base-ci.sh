@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Tests sur base réelle (CI et poste local) : chaque fichier de test qui lit une variable *_TEST_DATABASE_URL tourne sur sa propre base neuve,
+# migrée par store/migrer.ts (ils ne partagent pas une base : plusieurs vident leurs tables). Sans cette étape leurs blocs base sautent sans le dire.
+# Usage : scripts/tests-base-ci.sh
+# Environnement :
+#   CI_PG_ADMIN_URL  connexion d'administration, base « postgres » (défaut : postgres://postgres:postgres@localhost:5432/postgres) ;
+#                    l'hôte doit être localhost ou 127.0.0.1 (règle d'URL locale des specs), l'URL doit porter un « utilisateur@ ».
+#   CI_PG_PREFIXE    préfixe des bases jetables (défaut : ci_base) ; toute base de ce nom est supprimée puis recréée, n'en donner aucune qui existe.
+# Les bases se créent et se suppriment par scripts/base-jetable.mjs (paquet « postgres » de la racine) : aucun client psql ni createdb requis.
+# Échoue si un fichier échoue, si application/lib/contrats-chiffres.spec.ts est absent de la liste, si un fichier de la liste n'a pas de plancher dans plancher_de
+# ou passe moins que lui, ou si le total des tests passés tombe sous MIN_TOTAL. Un describe sauté n'entre pas dans « skipped » : seul le nombre de pass protège.
+# Planchers mesurés le 2026-11-16 sur Postgres.app 18 : 50 fichiers, 1006 tests passés, 0 sauté (MIN_TOTAL = somme des planchers). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
+set -u
+
+MIN_TOTAL=1006
+# Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
+# Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
+plancher_de() {
+  case "$1" in
+    application/lib/agent-sav.spec.ts) echo 56 ;;
+    application/lib/chiffres-sav-lecture.spec.ts) echo 22 ;;
+    application/lib/contrats-chiffres.spec.ts) echo 54 ;;
+    application/lib/avis-action.spec.ts) echo 5 ;;
+    application/lib/categorie-jamais-perdue.spec.ts) echo 4 ;;
+    application/lib/demandes-base.spec.ts) echo 9 ;;
+    application/lib/demandes-clientes-base.spec.ts) echo 15 ;;
+    application/lib/demandes-date-reponse.spec.ts) echo 5 ;;
+    application/lib/enquete-lue.spec.ts) echo 5 ;;
+    application/lib/exceptions-traitees.spec.ts) echo 4 ;;
+    application/lib/lecture-directe.spec.ts) echo 74 ;;
+    application/lib/modeles-cartes.spec.ts) echo 2 ;;
+    application/lib/suite-exception.spec.ts) echo 3 ;;
+    application/lib/ventes-agregees.spec.ts) echo 15 ;;
+    jobs/dernier-auteur.test.ts) echo 6 ;;
+    jobs/ecartes.test.ts) echo 2 ;;
+    jobs/identite-passage.test.ts) echo 4 ;;
+    jobs/jamais-deux-reponses-freres.test.ts) echo 34 ;;
+    jobs/jamais-deux-reponses.test.ts) echo 19 ;;
+    jobs/main-fil.test.ts) echo 12 ;;
+    jobs/ombre-humain.test.ts) echo 30 ;;
+    jobs/passage.test.ts) echo 177 ;;
+    jobs/rattacher-clients.test.ts) echo 3 ;;
+    jobs/rattraper-categories.test.ts) echo 9 ;;
+    jobs/ventes-actualiser.test.ts) echo 17 ;;
+    jobs/ventes-catalogue.test.ts) echo 3 ;;
+    jobs/ventes-histo.test.ts) echo 33 ;;
+    jobs/ventes-isolement.test.ts) echo 25 ;;
+    jobs/ventes.test.ts) echo 42 ;;
+    jobs/verrou-planifie.test.ts) echo 3 ;;
+    scripts/rattraper-dates-messages.test.ts) echo 4 ;;
+    store/agent.test.ts) echo 7 ;;
+    store/appels-ia.test.ts) echo 18 ;;
+    store/campagnes.test.ts) echo 17 ;;
+    store/categories.test.ts) echo 22 ;;
+    store/chiffres-reglages.test.ts) echo 30 ;;
+    store/enquetes.test.ts) echo 10 ;;
+    store/envois-manuels.test.ts) echo 14 ;;
+    store/ombre-humain.test.ts) echo 24 ;;
+    store/propositions.test.ts) echo 12 ;;
+    store/reglages.test.ts) echo 32 ;;
+    store/relance-fil.test.ts) echo 7 ;;
+    store/reponses-equipe.test.ts) echo 8 ;;
+    store/revue-simulations.test.ts) echo 28 ;;
+    store/simulations-texte.test.ts) echo 10 ;;
+    store/sous-categories.test.ts) echo 9 ;;
+    store/traitement.test.ts) echo 14 ;;
+    store/ventes-lectures.test.ts) echo 13 ;;
+    store/ventes.test.ts) echo 33 ;;
+    store/vue-client-base.test.ts) echo 2 ;;
+    *) echo "" ;;
+  esac
+}
+ADMIN=${CI_PG_ADMIN_URL:-postgres://postgres:postgres@localhost:5432/postgres}
+PREFIXE=${CI_PG_PREFIXE:-ci_base}
+RACINE=$(cd "$(dirname "$0")/.." && pwd)
+cd "$RACINE" || exit 2
+
+case "$ADMIN" in
+  postgres://*@localhost[:/]*|postgres://*@127.0.0.1[:/]*|postgresql://*@localhost[:/]*|postgresql://*@127.0.0.1[:/]*) ;;
+  *) echo "CI_PG_ADMIN_URL doit viser localhost ou 127.0.0.1 avec un utilisateur" >&2; exit 2 ;;
+esac
+# Même serveur, autre base : on remplace le nom après le dernier « / ».
+url_de() { printf '%s/%s' "${ADMIN%/*}" "$1"; }
+
+base_jetable() { node scripts/base-jetable.mjs "$1" "$ADMIN" "$2"; }
+
+JOURNAL=$(mktemp -d)
+BASE_COURANTE=""
+# Sortie normale, échec ou signal : la base en cours est supprimée (une base orpheline survivrait sinon à un script interrompu).
+nettoyer() { [ -z "$BASE_COURANTE" ] || base_jetable supprimer "$BASE_COURANTE" || true; rm -rf "$JOURNAL"; }
+trap nettoyer EXIT
+trap 'exit 130' INT TERM
+
+DOSSIERS=(core connectors jobs store scripts eval application/lib application/components)
+for d in "${DOSSIERS[@]}"; do [ -d "$d" ] || { echo "dossier attendu absent : $d" >&2; exit 2; }; done
+FICHIERS=()
+# grep sortie 1 = aucun fichier (traité plus bas) ; 2 = erreur de lecture, qui n'est plus masquée.
+trouves=$(grep -rlE "[A-Z0-9_]+_TEST_DATABASE_URL" "${DOSSIERS[@]}" --include='*.test.ts' --include='*.spec.ts' --include='*.test.tsx' --include='*.spec.tsx' --exclude-dir=node_modules --exclude-dir=.next); g=$?
+[ "$g" -le 1 ] || { echo "grep des fichiers sur base en erreur (code $g)" >&2; exit 2; }
+while IFS= read -r ligne; do [ -z "$ligne" ] || FICHIERS+=("$ligne"); done < <(printf '%s\n' "$trouves" | sort)
+[ "${#FICHIERS[@]}" -gt 0 ] || { echo "aucun fichier de test sur base trouvé" >&2; exit 2; }
+
+printf '%s\n' "${FICHIERS[@]}" | grep -qx 'application/lib/contrats-chiffres.spec.ts' || { echo "ÉCHEC : application/lib/contrats-chiffres.spec.ts absent de la liste des fichiers sur base" >&2; exit 2; }
+
+rc=0
+n=0
+total=0
+for f in "${FICHIERS[@]}"; do
+  n=$((n + 1))
+  base="${PREFIXE}_$n"
+  BASE_COURANTE=$base
+  base_jetable creer "$base" || exit 2
+  u=$(url_de "$base")
+  DATABASE_URL=$u node store/migrer.ts > "$JOURNAL/migration.log" 2>&1 || { echo "migration en échec pour $f"; cat "$JOURNAL/migration.log"; exit 2; }
+  # Toutes les variables *_TEST_DATABASE_URL que lit ce fichier pointent vers sa base.
+  vars=$(grep -ohE '[A-Z0-9_]+_TEST_DATABASE_URL' "$f" | sort -u)
+  envs=()
+  for v in $vars; do envs+=("$v=$u"); done
+  env "${envs[@]}" node --test "$f" > "$JOURNAL/$n.log" 2>&1
+  r=$?
+  passes=$(grep -E '^ℹ pass ' "$JOURNAL/$n.log" | awk '{print $3}')
+  sautes=$(grep -E '^ℹ skipped ' "$JOURNAL/$n.log" | awk '{print $3}')
+  echo "$f : rc=$r pass=${passes:-?} skipped=${sautes:-?}"
+  if [ "$r" -ne 0 ]; then
+    grep -E '^\s*✖' "$JOURNAL/$n.log" | head -10
+    rc=1
+  fi
+  total=$((total + ${passes:-0}))
+  min=$(plancher_de "$f")
+  if [ -z "$min" ]; then
+    echo "ÉCHEC : $f n'a pas de plancher dans plancher_de (mesuré : ${passes:-?} tests passés) ; en ajouter un"
+    rc=1
+  elif [ "${passes:-0}" -lt "$min" ]; then
+    echo "ÉCHEC : $f passe ${passes:-0} tests, au moins $min attendus (blocs base sautés ?)"
+    rc=1
+  fi
+  base_jetable supprimer "$base" || rc=1
+  BASE_COURANTE=""
+done
+
+echo "total=$total pass (plancher $MIN_TOTAL) sur $n fichiers"
+if [ "$total" -lt "$MIN_TOTAL" ]; then
+  echo "ÉCHEC : $total tests passés au total, au moins $MIN_TOTAL attendus"
+  rc=1
+fi
+echo "rc=$rc"
+exit $rc

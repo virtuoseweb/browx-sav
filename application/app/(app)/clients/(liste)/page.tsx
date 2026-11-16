@@ -30,8 +30,9 @@ import { TAILLE_PAGE_DEFAUT } from '../../../../lib/pages-liste.ts';
 import { LISTES, totalGroupe, totalSegment } from '../../../../lib/vocabulaire-listes.ts';
 import { EMAILS_PRETE, roleCourant } from '../../../../lib/role.ts';
 import type { Role } from '../../../../lib/role.ts';
-import { BOUTONS, FICHE_CLIENTE, PERIODES_DERNIERE_LIBELLES, SEGMENTS_EQUIPE, bilanEtat } from '../../../../lib/vocabulaire-equipe.ts';
+import { BOUTONS, ECHANGES, FICHE_CLIENTE, PERIODES_DERNIERE_LIBELLES, SEGMENTS_EQUIPE, bilanEtat } from '../../../../lib/vocabulaire-equipe.ts';
 import { dateCourte } from '../../../../lib/fiche-cliente.ts';
+import { hrefDemandesParCliente } from '../../../../lib/echanges-cliente.ts';
 import '../clientes.css';
 import '../listes.css';
 import { SEGMENTS, SEUIL_GRAND_COMPTE } from '../../../../../connectors/shopify.ts';
@@ -310,6 +311,7 @@ export default async function Clients({ searchParams }: { searchParams: Promise<
           </div>
           <Suspense key={hrefListe(etat)} fallback={<SqueletteTableau lignes={8} libelle="Lecture du carnet" />}><Carnet etat={etat} /></Suspense>
         </Section>
+        <p className="caption secondaire" data-lien-demandes-par-cliente><Link href={hrefDemandesParCliente()}>{ECHANGES.demandesParCliente}</Link></p>
       </>
     );
   }

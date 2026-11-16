@@ -18,6 +18,8 @@ import {
 import { EtatVide, Marqueur, Section, SourceIndisponible, Squelette, Vide, dateParis } from '../../../../../lib/affichage.tsx';
 import { base } from '../../../../../lib/base.ts';
 import { groupesDesDemandes } from '../../../../../lib/demandes-base.ts';
+import { lignesEchanges } from '../../../../../lib/echanges-cliente.ts';
+import { derniereReclamationParDemande, dernierMessageDesDemandes, ticketsDesDemandes } from '../../../../../lib/echanges-base.ts';
 import { comptesDesDemandes, demandesVisibles } from '../../../../../lib/demandes-etat.ts';
 import { activite, adresseShopify, enCentimes, panierMoyen, tauxSav } from '../../../../../lib/business.ts';
 import type { Activite } from '../../../../../lib/business.ts';
@@ -247,10 +249,15 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
     empreintesDuClientShopify(db, id).catch(() => [] as string[]).then((rattachees) => clientParEmpreintes(lecteurSql(db), [...new Set([...f.empreintes, ...rattachees])])),
     etatsFuturlogDe(db, f.commandes.map((c) => c.numero)),
   ]);
-  const [intentions, groupes, categories] = await Promise.all([
-    intentionsDesDossiers(dossiers.map((d) => d.id)), groupesDesDemandes(db, dossiers.map((d) => d.id), maintenant),
-    categoriesFormulaireDesDossiers(db, dossiers.map((d) => d.id)).catch(() => new Map<number, string>()),
+  const idsDemandes = dossiers.map((d) => d.id);
+  const [intentions, groupes, categories, dates, reclamations] = await Promise.all([
+    intentionsDesDossiers(idsDemandes), groupesDesDemandes(db, idsDemandes, maintenant),
+    categoriesFormulaireDesDossiers(db, idsDemandes).catch(() => new Map<number, string>()),
+    // « Ses échanges » : date du dernier message et réclamation Futurlog de toutes ses demandes, en une requête chacune (pas de N+1) ; en échec, la liste sans ces lignes.
+    dernierMessageDesDemandes(db, idsDemandes).catch(() => new Map<number, { le: Date; source: 'gmail' | 'lecture' }>()),
+    ticketsDesDemandes(db, idsDemandes).then((t) => derniereReclamationParDemande(t)).catch(() => null),
   ]);
+  const echanges = new Map(idsDemandes.map((id) => [id, lignesEchanges({ dernierMessage: dates.get(id) ?? null, reclamation: reclamations?.get(id) ?? null }, maintenant)] as const));
   // Même règle que Demandes (lib/demandes-etat.ts) : « non réglée » = à vous de répondre ou en cours ; « autre demande » n'en est pas une.
   // Un e-mail ignoré n'est pas une demande (absent de Demandes) : ni compté, ni listé, ni visé par « Voir sa demande en cours ».
   const visibles = demandesVisibles(dossiers, groupes);
@@ -311,7 +318,7 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
         <Section titre={FICHE_CLIENTE.titreDemandes} id="titre-demandes">
           <div className="carte fc-carte" data-demandes={visibles.length}>
             <p className="fc-phrase-demandes marge-nulle">{phraseDemandes(comptes, f.commandesNonLues ? null : f.commandes.filter((x) => x.annuleeLe === null).length)}</p>
-            {visibles.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />}
+            {visibles.length > 0 && <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} echanges={echanges} />}
           </div>
         </Section>
       </div>
