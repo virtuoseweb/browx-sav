@@ -23,6 +23,13 @@ test('scan vaut zéro sur le texte anonymisé', () => {
   assert.deepEqual(scan(sortie, NOMS), compteursVides(), sortie);
 });
 
+test('le contrôle voit un n° de commande au pluriel, à espace de milliers, ou laissé en clair après un n° masqué (2026-11-16)', () => {
+  for (const t of ['mes commandes 12 345 et 12 346', 'ma commande 12 345', 'mes commandes [COMMANDE] et 12 346', 'orders 15356']) {
+    assert.ok(correspondances(t).commande.length > 0, t);
+  }
+  assert.equal(correspondances('mes commandes [COMMANDE] et [COMMANDE], 3 articles').commande.length, 0);
+});
+
 test('scan ne signale pas les dates ni les marqueurs', () => {
   assert.equal(somme(scan('Le 2026-10-12 14:30, [EMAIL] [TEL] [CP] [SUIVI] [NOM] [URL:dhl.com]', ['Nom'])), 0);
 });

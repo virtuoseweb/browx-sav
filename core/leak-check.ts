@@ -48,7 +48,10 @@ const DETECTEURS: Record<Detecte, RegExp> = {
     'giu',
   ),
   suivi: /(?<![\p{L}\p{N}[])(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{8,}(?![\p{L}\p{N}\]])/gu,
-  commande: /#[ \t]?\d{4,}|(?<![\p{L}\p{N}])(?:commande|order|ordine|pedido|bestellung|cmd|num[ée]ro|n[°º])[\s:#.\-]{0,6}(?:(?:de commande|n[°º]|no\.?|num[ée]ro)[\s:#.\-]{0,6})*\d{4,6}(?!\d)/giu,
+  // Singulier ou pluriel, n° contigu ou avec une espace de milliers, et tout n° qui suit un n° déjà masqué dans une liste
+  // (« [COMMANDE] et 12 346 ») : sans cela, « mes commandes 12 345 et 12 346 » passait le contrôle (2026-11-16).
+  commande:
+    /#[ \t]?\d{4,}|(?<![\p{L}\p{N}])(?:commandes?|orders?|ordin[ei]|pedidos?|bestellung(?:en)?|cmd|num[ée]ros?|numbers?|n[°º])[\s:#.\-]{0,6}(?:(?:de commande|n[°º]|no\.?|num[ée]ro)[\s:#.\-]{0,6})*(?:\d{4,6}(?!\d)|\d{2,3}[   ]\d{3}(?![   ]?\d))|\[COMMANDE\][ \t]*(?:,|;|\/|&|et|ou|and|or|y|o|e|und|oder)[ \t]*(?:n[°º][ \t]?)?#?[ \t]?(?:\d{4,6}(?!\d)|\d{2,3}[   ]\d{3}(?![   ]?\d))/giu,
 };
 
 function trouver(texte: string, regex: RegExp, filtre?: (m: string) => boolean): string[] {

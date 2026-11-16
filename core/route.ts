@@ -57,6 +57,35 @@ const MOTS_MAX_REPRISE = 25; // R3
 const MOTS_COURT = 20; // « message court » du veto de sans_demande (§2.1) : seuil nommé
 const CARRIER_CONNU = /^(?:GLS_|GLD_|DPD_|DPC_|MRE|CPR|UPS|CHR|COL|DHL)/; // flux-livre-non-recu.md §5
 const STATE_CODES_CONNUS: readonly number[] = [1, 6, 25, 30, 40, 55, 60, 70, 90]; // C15
+// T12 (« votre colis est disponible au point relais, récupérez-le ») est faux pour une cliente qui dit ne pas pouvoir le retirer :
+// code de retrait absent, colis introuvable ou refusé au relais, déplacement déjà fait (diagnostic du 2026-11-16, 5 tournures sur 5
+// menaient à T12). Garde propre à T12, sans annulation par négation (« pas reçu le code » doit bloquer) ; un retrait possible garde T12.
+const RETRAIT_EN_DIFFICULTE: readonly RegExp[] = [
+  'code* retrait|retirer|recuper*|recup|colis',
+  'code* de|du|pour retrait|retirer|recuper*|recup|colis',
+  'code* pour le|la|les retirer|recuper*',
+  'sans|aucun code*',
+  'pas de|le|du|mon code*',
+  'pas|jamais recu|eu le|de|du|mon code*',
+  'refus*',
+  'introuvable*',
+  'ne le|la|les trouv*|retrouv* pas',
+  'pas ete trouv*|retrouv*',
+  'ne la|lont|lavait|lavaient pas',
+  'suis|sommes|etais|etions alle|allee|alles|allees|passe|passee|passes|passees|rendu|rendue|rendus|rendues|deplace|deplacee|deplaces|deplacees',
+  'pickup|collection code*',
+  'pick up code*',
+  'no code*',
+  'codigo* de recogida|retiro',
+  'sin codigo*',
+  'no lo|la encuentran|encuentra|encuentro',
+  'codice* di ritiro',
+  'codice* ritiro',
+  'senza codice*',
+  'abholcode*|abholnummer*',
+  'kein|keinen code*',
+].map((m) => motif(m));
+
 // R12 d : tant que connectors/gmail.ts ne lit pas la taille des images en ligne, CLOS est désactivé (tout « Merci »
 // va en exception aujourd'hui) ; la route cible reste aucune_action.
 const CLOS_ACTIF = false;
@@ -959,6 +988,8 @@ export function router(e: Entree): Sortie {
       // T12 (état 70) : tous les colis à 70 ; identité comme T10 ; le lien doit être conforme (core/route/lien-suivi.ts).
       if (etat === 70) {
         pointRelaisAGarder = false;
+        const replie = plier(texteLu);
+        if (RETRAIT_EN_DIFFICULTE.some((m) => contient(replie, m))) return exception('retrait_en_difficulte', '§3.1 suivi 70, T12 (retrait en difficulté, 2026-11-16)');
         if (cmd.etatsColis.length === 0 || !cmd.etatsColis.every((c) => c === 70)) return exception('etats_colis_non_homogenes', '§3.1 suivi 70, T12');
         if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T12 divulgue le n°)');
         const lien = lienSuiviConforme(cmd.colisSuivi);

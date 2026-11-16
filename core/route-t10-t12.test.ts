@@ -252,6 +252,34 @@ describe('T12 : colis au point relais (état 70)', () => {
     assert.ok(!s.diagnostic.signaux.includes('evenement_transporteur'));
   });
 
+  it('retrait en difficulté : T12 serait faux, exception nommée quelle que soit la négation (mutant : retirer la garde)', () => {
+    const tours = [
+      "Bonjour, je n'ai jamais eu de code de retrait pour ma commande #15432, comment la récupérer ?",
+      "Bonjour, je n'ai pas reçu le code pour ma commande #15432, que dois-je faire ?",
+      'Bonjour, je suis allée chercher ma commande #15432 mais ils ne la trouvent pas.',
+      'Bonjour, le commerçant refuse de me donner ma commande #15432 sans code.',
+      "Bonjour, ma commande #15432 : le magasin dit qu'il ne l'a pas, pourtant le suivi dit disponible.",
+      'Bonjour, je suis passée deux fois pour ma commande #15432, le colis est introuvable.',
+      'Hola, mi pedido #15432 está disponible pero no tengo el código de recogida, ¿qué hago?',
+    ];
+    for (const texte of tours) {
+      for (const intention of ['suivi_colis', 'point_relais'] as const) {
+        const langue = texte.startsWith('Hola') ? 'es' : 'fr';
+        exception(decider({ ...C70 }, { texte, passage: texte.slice(texte.indexOf(' ') + 1, texte.indexOf(' ') + 25), intention, langue }), 'retrait_en_difficulte');
+      }
+    }
+  });
+
+  it('retrait possible : la garde ne touche ni « où se trouve-t-elle », ni « où puis-je la retirer », ni un code postal cité', () => {
+    envoi(decider({ ...C70 }, { texte: 'Bonjour, où se trouve-t-elle, ma commande #15432 ? Merci.', passage: 'où se trouve-t-elle' }), 'T12');
+    envoi(decider({ ...C70 }, { texte: 'Bonjour, ma commande #15432 doit être arrivée, où puis-je la retirer ?', passage: 'où puis-je la retirer' }), 'T12');
+    envoi(decider({ ...C70, emailIdentique: false, codePostal: '75001' }, { texte: 'Bonjour, où en est ma commande #15432 ? Code postal 75001 merci.' }), 'T12');
+  });
+
+  it('la garde est propre à T12 : à l\'état 40, « pas reçu le code » garde la route d\'avant (T11)', () => {
+    envoi(decider({ etat: 40, immobileJO: 1 }, { texte: 'Bonjour, je n\'ai pas reçu le code de suivi de ma commande #15432, où en est-elle ?', passage: 'où en est-elle' }), 'T11');
+  });
+
   it('un autre mot du signal bloque toujours, même avec « point relais »', () => {
     for (const mot of ['un avis de passage', 'un retour à l\'expéditeur', 'le bureau de poste']) {
       const s = decider({ ...C70 }, { texte: `Bonjour, ma commande #15432 est au point relais mais j'ai reçu ${mot}, merci de répondre.`, passage: 'est au point relais mais' });

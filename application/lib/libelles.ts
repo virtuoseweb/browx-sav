@@ -179,6 +179,7 @@ const MOTIFS: Record<string, string> = {
   etats_colis_non_homogenes: 'Colis à des étapes différentes',
   lien_suivi_absent: 'Lien de suivi du colis absent',
   lien_suivi_non_conforme: 'Lien de suivi du colis non conforme',
+  retrait_en_difficulte: 'Colis au point relais, retrait impossible pour la cliente',
   suivi_90_ambigu: 'Commande livrée, suivi demandé',
   trente_non_colise_sans_ligne: 'Commande préparée, pas encore remise au transporteur',
   etat_incoherent_futurlog_shopify: 'États logistique et boutique incohérents',

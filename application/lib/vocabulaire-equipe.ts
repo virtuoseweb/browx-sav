@@ -403,6 +403,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   // Suivi de colis, réponses types de Brow.X (T10, T11, T12) : ce que l'équipe doit vérifier quand le service ne répond pas seul.
   lien_suivi_absent: 'Lien de suivi du colis absent : à vérifier',
   lien_suivi_non_conforme: 'Lien de suivi du colis douteux : à vérifier',
+  retrait_en_difficulte: 'Colis au point relais, la cliente ne peut pas le retirer : à regarder',
   etats_colis_non_homogenes: 'Colis à des étapes différentes : à vérifier',
   commande_en_preparation_trop_ancienne: 'Commande en préparation depuis longtemps : à regarder',
   // Motifs de l'exécuteur des envois (hors graphe) : un brouillon de l'équipe attend dans Gmail sur un autre fil du dossier.

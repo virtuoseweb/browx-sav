@@ -56,6 +56,20 @@ test('anonymize remplace chaque catégorie', () => {
   }
 });
 
+test('anonymize masque les n° de commande au pluriel, avec une espace de milliers et en liste (fuite du 2026-11-16)', () => {
+  const cas: Array<[string, string]> = [
+    ['ma commande 12 345 est en retard', 'ma commande [COMMANDE] est en retard'],
+    ['mes commandes 12 345 et 12 346 sont en retard', 'mes commandes [COMMANDE] et [COMMANDE] sont en retard'],
+    ['mes commandes 1234, 123456 ou 12 347', 'mes commandes [COMMANDE], [COMMANDE] ou [COMMANDE]'],
+    ['commandes n°15356 et n°15357', 'commandes n°[COMMANDE] et n°[COMMANDE]'],
+    ['my orders 15356 and 15357', 'my orders [COMMANDE] and [COMMANDE]'],
+  ];
+  for (const [entree, attendu] of cas) assert.equal(anonymize(entree), attendu, entree);
+  // Sans marqueur, rien ne change ; un groupe plus long n'est pas entamé par la forme à espace.
+  assert.equal(anonymize('3 articles et 12 euros'), '3 articles et 12 euros');
+  assert.doesNotMatch(anonymize('commande 123 456 789'), /\[COMMANDE\] 789/);
+});
+
 test('anonymize garde le domaine des transporteurs et de la boutique seulement', () => {
   assert.match(anonymize('https://www.colisprive.com/suivi/AB123456789'), /^\[URL:colisprive\.com\]$/);
   assert.match(anonymize('https://browxprofessionnel.com/pages/contact.'), /^\[URL:browxprofessionnel\.com\]\.$/);

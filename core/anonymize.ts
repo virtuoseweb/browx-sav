@@ -82,11 +82,19 @@ const nombreDeChiffres = (s: string): number => (s.match(/\d/g) ?? []).length;
 
 const MARQUEURS_COMMANDE = [
   'commande', 'order', 'ordine', 'pedido', 'bestellung', 'cmd', 'numéro', 'numero', 'n°', 'nº', 'no.', 'number', 'n.',
+  // Pluriels : « mes commandes 12 345 et 12 346 » fuyait en entier (corpus du 2026-11-16).
+  'commandes', 'orders', 'ordini', 'pedidos', 'bestellungen', 'numéros', 'numeros', 'numbers',
 ];
 const SUITES_COMMANDE = ['de commande', "d'ordine", 'd’ordine', 'del pedido', 'number', 'n°', 'nº', 'no.', 'numéro', 'numero'];
 const COMMANDE_AVEC_DIESE_RE = /#[ \t]?\d{4,}(?!\d)/g;
+// Un n° de commande : 4 à 6 chiffres, ou écrit avec une espace de milliers (« 12 345 »), sans entamer un groupe plus long.
+const NUMERO_COMMANDE = '(?:\\d{4,6}(?!\\d)|\\d{2,3}[ \\u00a0\\u202f]\\d{3}(?![ \\u00a0\\u202f]?\\d))';
+const NUMERO_COMMANDE_RE = new RegExp(NUMERO_COMMANDE, 'g');
+// Après un marqueur, une liste de n° (« 12345 et 12346 », « 12345, 12346 ou 12347 ») est masquée en entier.
+const LIAISONS_COMMANDE = '(?:,|;|/|&|et|ou|and|or|y|o|e|und|oder)';
 const COMMANDE_CONTEXTE_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}])((?:${alternance(MARQUEURS_COMMANDE)})(?:\\s+(?:${alternance(SUITES_COMMANDE)}))*)([\\s:#.\\-]{0,6})\\d{4,6}(?!\\d)`,
+  `(?<![\\p{L}\\p{N}])((?:${alternance(MARQUEURS_COMMANDE)})(?:\\s+(?:${alternance(SUITES_COMMANDE)}))*)([\\s:#.\\-]{0,6})` +
+    `(${NUMERO_COMMANDE}(?:[ \\t]*${LIAISONS_COMMANDE}[ \\t]*(?:n[°º][ \\t]?)?#?[ \\t]?${NUMERO_COMMANDE})*)`,
   'gu',
 );
 
@@ -566,7 +574,7 @@ export function anonymiserPrecis(texte: string, nomsConnus: string[] = []): stri
   t = t.replace(EMAIL_RE, '[EMAIL]');
   t = t.replace(IBAN_RE, (m) => (nombreDeChiffres(m) >= 8 ? '[IBAN]' : m));
   t = t.replace(COMMANDE_AVEC_DIESE_RE, '[COMMANDE]');
-  t = t.replace(COMMANDE_CONTEXTE_RE, (_m, marqueur: string, sep: string) => `${marqueur}${sep}[COMMANDE]`);
+  t = t.replace(COMMANDE_CONTEXTE_RE, (_m, marqueur: string, sep: string, liste: string) => `${marqueur}${sep}${liste.replace(NUMERO_COMMANDE_RE, '[COMMANDE]')}`);
   t = t.replace(TEL_INTERNATIONAL_RE, '[TEL]').replace(TEL_FR_RE, '[TEL]');
   t = t.replace(TEL_GROUPES_RE, (m) => {
     const n = nombreDeChiffres(m);
