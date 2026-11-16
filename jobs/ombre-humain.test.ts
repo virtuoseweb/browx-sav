@@ -291,6 +291,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     const r = await executerOmbre(f.deps, CHAINE);
     assert.deepEqual(f.simulations.map((x) => `${x.filId}${x.rang}`), ['b1'], 'la cible élargie n\'écrit rien ; la cible fil_humain garde sa ligne (R11 a)');
     assert.equal(r.comptes.elargies_sans_reponse, 1);
+    assert.equal(f.essais.length, 2, 'la tentative de la cible élargie sautée reste comptée (espacement et plafond de requeteCiblesOmbre)');
     // L'équipe a répondu ensuite dans Gmail : la même cible élargie est simulée, rang 1 avec sa réponse.
     const g = faux([{ ...cible('c'), etendue: true }], { c: repondu('c') });
     await executerOmbre(g.deps, CHAINE);

@@ -350,7 +350,8 @@ R11 f, l'envoi, la variance de A et B (un seul tirage).
   Envois manuels et campagnes (gestes de l'équipe) n'écartent pas. Une cible élargie n'écrit jamais `routes_ombre` ni l'intention affichée (la mesure de la première lecture
   reste celle de `fil_humain`) ; sa simulation de rang 1 ne remplace sa décision réelle (juge `requeteLignesJuge`, cartes `lireCartes`, `lireLignesMesure`) que quand elle a sa réponse de
   l'équipe. Sans réponse dans Gmail (prise de main depuis l'application), `jobs/ombre-humain.ts` n'écrit rien (compte `elargies_sans_reponse`) : un rang 1 sans réponse ne se
-  fermerait jamais ; la cible revient aux passages suivants (espacement et tentatives de `requeteCiblesOmbre`) et une réponse arrivée entre-temps la simule. Par sûreté, une telle ligne
+  fermerait jamais. La tentative reste comptée : la cible revient au plus `ESSAIS_OMBRE_MAX` fois, espacées de `ESPACEMENT_ESSAIS_H` heures, et une réponse arrivée entre-temps la
+  simule ; au-delà (réponse Gmail plus d'un jour et demi après la prise de main), la mesure la compte en abandon (`requeteAbandonsOmbre`), rattrapable. Par sûreté, une telle ligne
   n'aurait ni carte, ni compte, ni rôle dans l'onglet Simulé (`lireCartes`, `lireLignesMesure`, `application/lib/simule-base.ts`) : la décision reste jugée, vue et comptée. Plafonds inchangés ; `compterCiblesOmbre` et les comptes du passage
   (`cibles_eligibles`, `cibles_laissees`, `cibles_elargies`) disent combien de fils le plafond laisse de côté.
 - **Rang ouvert** (`jobs/ombre-rangs.ts`) : la cliente a écrit après la dernière réponse de l'équipe : un rang de plus en fin de liste, fil sans les messages de l'équipe, sans réponse

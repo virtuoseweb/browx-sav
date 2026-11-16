@@ -287,7 +287,9 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (
       const { rangs, horsRang } = rangsDuFil(lu, d.boite);
       // Cible élargie (prise de main depuis l'application) sans réponse de l'équipe dans Gmail : rien à simuler « juste avant votre réponse ». Aucune
       // ligne écrite : un rang 1 sans réponse ne se fermerait jamais (seuls les rangs > 1 se ferment) et ferait dire à l'onglet Simulé autre chose que
-      // la page. La cible revient au passage suivant (espacement et tentatives de requeteCiblesOmbre) ; une réponse arrivée entre-temps la simule.
+      // la page. La tentative reste comptée (sinon, à zéro essai, la cible passerait en tête à chaque passage et prendrait la place des autres) : la cible
+      // revient au plus ESSAIS_OMBRE_MAX fois, espacées de ESPACEMENT_ESSAIS_H heures, et une réponse arrivée entre-temps la simule ; au-delà, la mesure
+      // la compte en abandon (requeteAbandonsOmbre), rattrapable.
       if (cible.etendue === true && rangs.length === 1 && rangs[0]!.reponseLe === null) { decomptes.elargies_sans_reponse += 1; continue; }
       decomptes.rangs_hors_rang += horsRang;
       const faits = await d.rangsSimules(cible.filId, versionOmbre);
