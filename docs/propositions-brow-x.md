@@ -552,6 +552,9 @@ par le code avant tout envoi (états Shopify et Futurlog, identité), toute règ
     avec un trou ne part pas) ; la demande est comptée en ombre comme « modèle prêt, valeur à renseigner » et l'application liste les modèles
     incomplets. Le point (c) remplace les relances F3 à échéance pour les réclamations Futurlog ; les dossiers en attente restent visibles avec
     leur ancienneté, sans relance automatique.
+11. **L'équipe modifie tous les modèles** (Simon, 2026-11-17, 22 h) : une personne de l'équipe peut enregistrer le texte d'un modèle même quand
+    son sujet répond seul. L'arbitrage U7 (administration seule dans ce cas) est levé. L'enregistrement vaut validation du texte (auteur et date
+    gardés, journal, retour possible à la version précédente).
 
 Conséquences à construire (suivi : `tasks/todo.md`) : un déroulé d'étapes par type de dossier (recherche, action, réponse, attente, relance, clôture), états de conversation suivis entre deux messages, catalogue de modèles complété à partir des
 réponses réelles, choix du modèle par l'IA à chaque étape avec vérification des faits par le code, validation humaine avant F2 et F3 levée en ombre,
