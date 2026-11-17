@@ -9,6 +9,7 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { BlocagesRelance } from '../store/relance-fil.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
+import { ErreurShopify } from '../connectors/shopify.ts';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import type { Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import { REGLE_DOUBLON_PLANIFIE, router } from '../core/route.ts';
@@ -22,7 +23,7 @@ import type { ModePassage } from '../store/schema.ts';
 import { ROUTES } from '../core/route/types.ts';
 import type { StatutEnvoi, StatutTicket } from '../store/schema.ts';
 import type { BilanPassage, DecisionEntree, Db, EtatDuFil } from '../store/db.ts';
-import type { PaireObservation } from './entree.ts';
+import type { EtatSimule, PaireObservation } from './entree.ts';
 import {
   ECHECS_MAX, ErreurArret, FICHIERS_DECISIFS, PLAFOND_FILS, VARIABLES, choisirFils, clotureDuPassage, creneauParis, estArret, executerPassage,
   clorePuisControler, clotureManuelsSeuls, executerManuelsSeuls, executerPassageManuels, lireConfig, fichiersDeVersion, lireMode, lireRejeu, modeDuPassage, resumeMarkdown, versionDuRouteur,
@@ -801,6 +802,58 @@ describe('executerPassage', () => {
   });
 
   const sansNumero = { client: { id: 'client', messages: [msg({ id: 'c1', texte: 'Bonjour, indiqué livré mais je n\'ai rien reçu.' })] } };
+
+  // Rejeu chaîné (lot 3, tranche 1) : l'état laissé par le rang précédent n'est lu qu'en rejeu ; il tient la place des envois lus en base.
+  it('rejeu chaîné : en rejeu avec un modèle simulé déjà envoyé, la réponse de la cliente n\'est plus une demande neuve ; sans état ou hors rejeu, comme avant', async () => {
+    const etat: EtatSimule = { modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: '2026-11-10T07:00:00.000Z' }], ticketF1: 'confirme' };
+    const vus: { fil: { etat: string; messagesSortants: number; modeleDejaEnvoye: string | null }; histo: unknown; ticketOuvert: boolean }[] = [];
+    const apresDecision = async (c: { entree: { fil: { etat: string; messagesSortants: number; modeleDejaEnvoye: string | null }; historiqueEnvois: unknown; contexte: { ticketF1Ouvert: boolean } } | null }) => {
+      if (c.entree !== null) vus.push({ fil: c.entree.fil, histo: c.entree.historiqueEnvois, ticketOuvert: c.entree.contexte.ticketF1Ouvert });
+    };
+    const lancer = async (p: Partial<Parameters<typeof executerPassage>[2]>) => {
+      const f = faux(sansNumero, { classifier: () => ok(nonRecu) });
+      await executerPassage(f.sources, f.stockage, parametres(f, { apresDecision, ...p }));
+      return f.enregistres[0]!.d.sortie;
+    };
+    const sans = await lancer({ rejeu: 1 });
+    assert.deepEqual([sans.route, sans.codeMessage], ['modele_brow_x', 'T6'], 'témoin : sans état, un rang 1 est une demande neuve');
+    const chaine = await lancer({ rejeu: 1, etatSimule: etat });
+    assert.deepEqual([chaine.route, chaine.motif, chaine.diagnostic.etape], ['exception', 'reponse_apres_modele', 'reponse_apres_modele']);
+    const reel = await lancer({ etatSimule: etat });
+    assert.deepEqual([reel.route, reel.codeMessage], ['modele_brow_x', 'T6'], 'un passage réel ignore l\'état simulé (il lit les envois en base)');
+    const nul = await lancer({ rejeu: 1, etatSimule: null });
+    assert.deepEqual([nul.route, nul.codeMessage], ['modele_brow_x', 'T6'], 'rang 1 : état null = fil lu comme avant');
+    // Ce que le routeur a vu au rang chaîné : AUTO, un message sortant, T6 dans l'historique daté depuis le calcul, ticket F1 supposé ouvert.
+    const v = vus[1]!;
+    assert.deepEqual([v.fil.etat, v.fil.messagesSortants, v.fil.modeleDejaEnvoye, v.ticketOuvert], ['AUTO', 1, 'T6', true]);
+    assert.deepEqual((v.histo as { modele: string }[]).map((x) => x.modele), ['T6']);
+    const [temoin, reelVu] = [vus[0]!, vus[2]!];
+    assert.deepEqual([temoin.fil.etat, temoin.fil.messagesSortants, temoin.fil.modeleDejaEnvoye, temoin.histo, temoin.ticketOuvert], ['NOUVEAU', 0, null, [], false]);
+    assert.deepEqual([reelVu.fil.etat, reelVu.fil.messagesSortants, reelVu.fil.modeleDejaEnvoye, reelVu.histo], ['NOUVEAU', 0, null, []]);
+  });
+
+  it('rejeu chaîné : faitsLus est dit pour chaque décision d\'un rejeu, jamais hors rejeu ; vrai seulement si une commande ou une autre commande est lue', async () => {
+    const dit: [string, boolean][] = [];
+    const lus = async (fils: Record<string, FilGmail>, p: Partial<Parameters<typeof executerPassage>[2]>, autres = true) => {
+      dit.length = 0;
+      const f = faux(fils, { classifier: () => ok(nonRecu) });
+      if (!autres) f.sources.commandesDuClient = async () => [];
+      await executerPassage(f.sources, f.stockage, parametres(f, { faitsLus: (id, v) => dit.push([id, v]), ...p }));
+      return [...dit];
+    };
+    assert.deepEqual(await lus(sansNumero, { rejeu: 1 }, false), [['client', true]], 'revue : lecture Shopify aboutie mais vide = fait lu (la fenêtre de 60 jours part de l\'instant du calcul)');
+    {
+      dit.length = 0;
+      const f = faux(sansNumero, { classifier: () => ok(nonRecu) });
+      f.sources.commandesDuClient = async () => { throw new ErreurShopify(400, 'x', 'argument_invalide'); };
+      await executerPassage(f.sources, f.stockage, parametres(f, { faitsLus: (id, v) => dit.push([id, v]), rejeu: 1 }));
+      assert.deepEqual(dit, [['client', false]], 'lecture Shopify refusée pour la donnée : rien n\'a été lu, aucun fait modifiable');
+    }
+    assert.deepEqual(await lus(sansNumero, { rejeu: 1 }), [['client', true]], 'une autre commande du même client lue (R6, R9) : fait modifiable');
+    assert.deepEqual(await lus(sansNumero, {}), [], 'hors rejeu : jamais dit');
+    const avecNumero = { client: { id: 'client', messages: [msg({ id: 'c1', texte: 'Bonjour, où en est ma commande 15400 ?' })] } };
+    assert.deepEqual(await lus(avecNumero, { rejeu: 1 }), [['client', true]], 'commande lue : fait modifiable sous les yeux de la décision');
+  });
 
   it('constat 18 : livré non reçu sans n°, n° déjà donné par ce demandeur : jamais T6', async () => {
     const vide = faux(sansNumero, { classifier: () => ok(nonRecu) });

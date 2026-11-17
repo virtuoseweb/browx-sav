@@ -550,3 +550,666 @@ Quatre modèles ajoutés en ombre, textes de brouillon : `client-delai-livraison
 - T19 : qu'aucune date ne soit annoncée (le texte renvoie au lien de suivi).
 
 Tant que Brow.X n'a pas validé, les modèles restent en ombre ; aucun réglage d'envoi n'est ouvert. Ils sont en plus fermés au routeur (`MESSAGES_BLOQUES`) : ouvrir « Suivi de colis » ou « Question produit » pour T11 ou T15 n'envoie pas T19 à T22. Le texte de T20 dit « hors Union européenne » (et non « en dehors de l'Union européenne ») pour passer le filet d'anonymisation : à trancher. Trou antérieur au lot, à décider : T11 répond encore à une demande de remboursement.
+
+## I. Dossier pour Brow.X : ce qu'il faut pour que le service traite seul (2026-11-17)
+
+Source : `docs/plan-autonomie-90.md` (lots 2 à 5), diagnostic des modèles du 2026-11-17, textes des gabarits `templates/client-delai-livraison.fr.md`, `client-info-douane.fr.md`, `client-boutique-physique.fr.md`, `client-commande-sur-le-site.fr.md` et des brouillons du lot 12. Forme demandée par Cindy (2026-10-29) : une seule question à la fois, phrases courtes, aucun détail technique. Chaque e-mail ci-dessous est donc court, autonome et prêt à copier ; ils partent l'un après l'autre, dans l'ordre. Rien n'est envoyé : ce sont des brouillons pour Simon.
+
+**Pour Simon (à ne pas transmettre).** 28 e-mails, 28 questions. Chaque question appelle une réponse courte : oui ou non, un nombre, un texte corrigé ou un tableau rempli. L'ordre suit ce que le plan a vérifié : la boutique, la douane et l'obtention des produits d'abord ; le délai de livraison ne rapporte rien sur le corpus, il passe en dernier de la série 1. Les textes viennent des gabarits et de `modeles.json` (hors dépôt : `~/.claude/handoffs/browx-sav-20261117/lot12/modeles.json`), aux variables près : `{prenom}`, `{numero_commande}` et `{lien_suivi}` deviennent [Prénom], [Numéro] et [Lien de suivi], la convention des modèles de Brow.X (section D) ; les variables des tableaux (pays, formation, produit, organisme) prennent un nom français entre crochets. Un écart de mot : le texte de douane (e-mail 2) suit le gabarit (« hors Union européenne »), pas `modeles.json` (« en dehors de l’Union européenne ») ; voir la section Lot 12, qui laisse la formulation à trancher. Chaque e-mail dit aussi ce que le service fait en attendant : il laisse la demande à l'équipe. Les e-mails 1, 6, 14, 19 et 28, premiers de leur série, rappellent en une phrase que rien ne part chez les clientes tant que Brow.X n'a pas validé. Les chiffres, en dossiers entiers sur 81, viennent de `docs/plan-autonomie-90.md` (tableau « Chiffres » et section « Gain recalculé après le lot 12 ») ; là où la source n'en donne pas, je n'en donne pas.
+
+| Série | E-mails | Ce que la série débloque (dossiers sur 81) |
+| --- | --- | --- |
+| 1. Quatre textes prêts | 1 à 5 | 2 dossiers entiers, 3 avec le témoin conditionnel (bornes hautes, un seul dossier chacun : boutique, douane, obtention des produits). Le texte de délai (5) ne rapporte rien sur le corpus mais couvre une situation fréquente. Le texte de douane demande deux e-mails : sa formulation (2), puis la liste des pays (3). Les réponses closent aussi la question 8 de la conception du moteur (porte de validation des quatre modèles) |
+| 2. Questions à la cliente | 6 à 13 | Aucun chiffre vérifié : ces textes servent aux conversations en plusieurs messages, dont le moteur ne donne aucun gain seul (tableau « Chiffres », ligne « moteur de conversation »). Les e-mails 7 et 8 donnent le texte puis le délai de la relance unique. Les e-mails 9 à 13 ne serviront qu'après une autre décision (voir « À savoir ») : ils sont placés après les trois autres |
+| 3. Tableaux et textes de l'équipe | 14 à 18 | +3 pour l'ensemble des tables, à condition qu'elles soient fournies et datées (tableau « Chiffres », ligne « tables de référence ») ; le plan ne détaille pas le gain par tableau. Les e-mails 14, 15 et 18 sont des tableaux, le 16 un texte à compléter, le 17 un texte à valider. Le 18 n'a pas encore de texte : il sera rédigé à partir du tableau reçu |
+| 4. Règles à décider | 19 à 27 | +2 vérifiés (tableau « Chiffres », ligne « décisions de Brow.X »). Le remboursement touche 7 dossiers sur 81 (section « Décisions qui ne sont pas les miennes »), mais le gain n'est pas établi. Aucun e-mail ne propose de règle ; « 0 » est une réponse valable aux e-mails 19 et 20. L'e-mail 22 (dossier sans photo du carton) concerne 1 dossier : il est facultatif |
+| 5. Délai sans nouvelle de Futurlog | 28 | Aucun chiffre. Sans ce nombre, le service ne sait pas quand rendre une réclamation à l'équipe |
+
+Aucun total n'est donné : la borne de 9 dossiers à plusieurs étapes n'est pas vérifiée (tableau « Chiffres », dernière ligne) et les 90 % ne se lisent pas sur ce corpus (paragraphe « Conséquence »).
+
+À savoir avant d'envoyer :
+- Ce dossier remplace l'e-mail de la section F pour les points 2 (colis non retiré, e-mail 26) et 3 (accès à une formation, e-mail 15) : ne pas envoyer la section F telle quelle. Si elle est déjà partie, dire en tête des e-mails 15 et 26 que c'est un rappel. Le texte d'attente du point F.2 existe (`templates/client-colis-non-retire.fr.md`, validé par la décision G1) mais n'est pas branché, faute de fait lu prouvant le retour du colis : l'e-mail 26 n'en parle donc pas.
+- Même validés, cinq textes de la série 2 (e-mails 9 à 13) ne serviront qu'après une autre décision : quatre de Simon, que ce dossier ne demande pas à Brow.X (9 à 12), une de Brow.X, demandée plus loin (13). 9 : l'accusé de réception exige la levée de la validation humaine des demandes de ticket (colis livré non reçu et erreur de produit, aujourd'hui en ombre), décision de Simon. 10 : le fil est déjà repris par l'équipe quand la question serait posée, la reprise d'un tel fil est une décision de Simon. 11 : un colis livré non reçu est resté à l'équipe au point 9 de la section C, valider le texte ne rouvre pas ce cas, décision de Simon. 12 : un défaut d'usage est réservé à l'équipe (`docs/capacites-sav.md`, ligne « Produit défectueux »), décision de Simon, non demandée par ce dossier. 13 : la règle de l'e-mail 27 (changement d'adresse ou de point relais), décision de Brow.X. Chacun de ces cinq e-mails le dit à Cindy en une ligne.
+- Aucune règle n'est proposée à la place de Brow.X. Quand elle n'existe pas, l'e-mail la demande et dit que la demande reste à l'équipe. L'e-mail 19 (remboursement) part de la réponse reçue le 2026-11-10 (section D, point 8), l'e-mail 28 (délais de réclamation) du point 7. Les e-mails 21 à 24 partent de réponses réelles de l'équipe, lues dans le corpus anonymisé : renvoi à ses frais d'un article manquant, photo des produits ou de la boîte, douane suisse. L'e-mail 24 pose la question restée ouverte dans les dossiers où la cliente refuse de repayer la douane sur un renvoi.
+- Les e-mails 14, 15 et 16 montrent un texte dont la validation n'est pas encore demandée : pour les 14 et 15, la validation vient dans un second échange, après le tableau (texte rempli renvoyé à Cindy pour accord, décision H7 : texte validé avant d'être actif). L'e-mail 16 demande le texte complet, nom et lien écrits en dur : ce sera aussi la validation. Pour le 15, le tableau d'équipe remplace la lecture Shopify prévue au départ (métachamp de formation) ; le 18 n'est utilisé par aucun modèle aujourd'hui, la donnée est absente du corpus.
+- Retour en stock (e-mail 17) : le texte PRODUIT_INDISPONIBLE existe déjà (réponse de l'équipe, aucune date, une seule variable, le nom du produit, que le code ne sait pas encore lire dans Shopify). Le tableau de date de retour et de produit de remplacement n'est pas demandé : annoncer une date de retour est un délai promis, que le modèle écarte ; le produit de remplacement est une règle, à reprendre au tour suivant.
+- Écarté de ce dossier, à reprendre au tour suivant : les textes qui supposent une règle encore absente (conformité réglementaire, suivi technique, demande d'informations de partenariat, mauvais produit à garder ou à renvoyer (choix fermé proposé à la cliente : à décider d'abord par Simon, garde-fou « aucune question fermée »), point relais « trop tard » ou « non modifiable », colis relais retourné après duplication de commande, confirmation d'annulation avec remboursement), les modèles non demandés pour ce dossier (conseil produit et fiches de conseil, vidéos de protocole, nom du transporteur, délai de réclamation) et les onze modèles retirés (règle écrite, date ferme ou langue). Règles qui relèvent de Brow.X et de Simon, non demandées ici : facture de complément, code promo, duplication de commande (5 dossiers, section « Décisions qui ne sont pas les miennes »). Le détail est dans `modeles.json`.
+- Réponses attendues et décisions qu'elles ferment : l'e-mail 8 donne le délai avant relance d'une demande de documents (il ferme la question 9 de la conception du moteur pour les documents seulement) et l'e-mail 28 le délai avant de rendre une réclamation (question 10).
+
+### Série 1 · Valider les quatre textes déjà prêts
+
+#### E-mail 1 · Boutique physique
+
+Objet : Boutique physique
+
+Bonjour Cindy,
+
+Rien ne part chez vos clientes tant que vous n'avez pas validé. Je prépare le service client automatique. Un premier texte est prêt, écrit à partir de la réponse de votre équipe.
+
+- Problème : des personnes demandent s'il existe une boutique ou un retrait sur place.
+- Ce que j'ai besoin de savoir : ce texte, qui dit que vous n'avez ni boutique ni retrait sur place, est-il exact ? Oui, non, ou le texte corrigé.
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci pour votre message et l’intérêt que vous portez à nos produits.
+
+Nous n’avons pas de boutique physique et ne proposons pas le retrait des commandes sur place. L’ensemble de notre gamme est disponible directement sur notre e-shop.
+
+N’hésitez pas si vous avez la moindre question lors de votre commande.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 2 · Frais de douane : le texte
+
+Objet : Frais de douane : le texte
+
+Bonjour Cindy,
+
+Voici un deuxième texte prêt.
+
+- Problème : des clientes hors Union européenne demandent s'il y a des frais de douane. Votre équipe a répondu ainsi pour la Suisse. J'ai écrit « hors Union européenne » pour que le texte serve aussi à d'autres pays.
+- Ce que j'ai besoin de savoir : ce texte est-il conforme à vos conditions générales de vente ? Oui, non, ou le texte corrigé.
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci pour votre message.
+
+Pour une livraison hors Union européenne, des frais de douane peuvent être à régler si votre colis fait l’objet d’un contrôle douanier lors de son arrivée. Ce n’est pas automatique, mais il est possible que votre colis soit contrôlé.
+
+Nous restons à votre disposition si vous avez la moindre question.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 3 · Frais de douane : les pays
+
+Objet : Frais de douane : les pays
+
+Bonjour Cindy,
+
+Une suite à l'e-mail précédent.
+
+- Problème : pour l'instant, le service n'enverrait ce texte qu'aux questions sur la Suisse. Je ne connais pas les autres pays concernés.
+- Ce que j'ai besoin de savoir : pour quels autres pays hors Union européenne ce même texte est-il valable ? Une liste de pays suffit, ou « aucun autre ».
+- En attendant votre réponse : le service laisse à l'équipe toute question sur un autre pays.
+
+Merci d'avance,
+Simon
+
+#### E-mail 4 · Obtenir les produits et les kits
+
+Objet : Obtenir les produits et les kits
+
+Bonjour Cindy,
+
+Voici un troisième texte prêt.
+
+- Problème : des personnes demandent comment obtenir les produits ou les kits, comme s'ils étaient offerts. Le texte renvoie vers la commande sur le site.
+- Ce que j'ai besoin de savoir : la phrase « Nous ne distribuons pas de produits gratuits » est celle de votre équipe. Ce texte, avec cette phrase, vous convient-il ? Oui, non, ou le texte corrigé.
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Nous vous remercions pour votre intérêt pour nos produits.
+
+Pour obtenir nos produits et nos kits, il est nécessaire de passer commande directement sur notre site internet. Nous ne distribuons pas de produits gratuits.
+
+N’hésitez pas à visiter notre boutique en ligne pour effectuer votre commande et découvrir l’ensemble de nos gammes.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 5 · Délai de livraison
+
+Objet : Délai de livraison
+
+Bonjour Cindy,
+
+Voici un quatrième texte prêt, écrit à partir de la réponse de votre équipe.
+
+- Problème : des clientes demandent quand leur colis arrivera. Le texte ci-dessous ne donne aucune date : il renvoie vers le lien de suivi du transporteur.
+- Ce que j'ai besoin de savoir : ce texte, qui ne donne aucune date, vous convient-il ? Oui, non, ou le texte corrigé.
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Nous comprenons votre attente.
+
+Votre commande n° [Numéro] a bien été remise au transporteur et elle est actuellement en cours d’acheminement. Nous passons par des sociétés de transport indépendantes et n’avons malheureusement aucun pouvoir sur leurs délais de livraison.
+
+Si une date estimée est affichée sur le suivi, elle est donnée par le transporteur à titre indicatif. Vous pouvez suivre l’avancement de votre colis à tout moment ici : [Lien de suivi].
+
+Nous vous remercions pour votre patience et votre confiance.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+### Série 2 · Les questions que le service pourrait poser à une cliente
+
+#### E-mail 6 · Numéro de commande introuvable
+
+Objet : Numéro de commande introuvable
+
+Bonjour Cindy,
+
+Rien ne part chez vos clientes tant que vous n'avez pas validé. Je passe aux questions que le service pourrait poser à une cliente. Chaque texte est écrit à partir d'une réponse réelle de votre équipe.
+
+- Problème : une cliente cite un numéro de commande que le service ne retrouve pas. Le texte ne dit pas qu'elle se trompe : il lui demande le numéro qui figure dans son e-mail de confirmation.
+- Ce que j'ai besoin de savoir : ce texte vous convient-il pour cette situation ? Oui, non, ou le texte corrigé.
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci pour votre message.
+
+Nous ne retrouvons pas de commande portant le numéro indiqué. Pourriez-vous nous transmettre le numéro qui figure dans l’e-mail de confirmation de votre commande ?
+
+Merci pour votre confiance.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 7 · Rappel quand les documents n'arrivent pas
+
+Objet : Rappel quand les documents n'arrivent pas
+
+Bonjour Cindy,
+
+Voici le texte suivant.
+
+- Problème : après une demande de documents, une cliente ne répond pas. Le service enverrait ce rappel une seule fois, sans le répéter.
+- Ce que j'ai besoin de savoir : ce texte vous convient-il ? Oui, non, ou le texte corrigé.
+- En attendant votre réponse : le service ne relance pas, la demande reste à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci de bien vouloir nous transmettre les documents demandés afin que nous puissions donner suite à votre dossier.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 8 · Rappel : combien de jours avant de relancer
+
+Objet : Rappel : combien de jours avant de relancer
+
+Bonjour Cindy,
+
+Une suite à l'e-mail précédent.
+
+- Problème : le service doit savoir quand envoyer ce rappel.
+- Ce que j'ai besoin de savoir : au bout de combien de jours ouvrés sans réponse de la cliente faut-il lui envoyer le rappel ? Un nombre.
+- En attendant votre réponse : le service ne relance pas, la demande reste à l'équipe.
+
+Merci d'avance,
+Simon
+
+#### E-mail 9 · Accusé de réception des documents
+
+Objet : Accusé de réception des documents
+
+Bonjour Cindy,
+
+Voici le texte suivant.
+
+- Problème : une cliente vient d'envoyer les documents demandés pour sa réclamation. Le service lui confirme qu'ils sont transmis au service logistique, sans rien promettre d'autre.
+- Ce que j'ai besoin de savoir : ce texte vous convient-il ? Oui, non, ou le texte corrigé.
+- En attendant : même avec votre accord, ce texte ne servira qu'après une autre décision. D'ici là, la demande reste à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci pour ces informations.
+
+Nous allons les transmettre à notre service logistique afin de compléter votre dossier de réclamation auprès du transporteur.
+
+Nous vous remercions pour votre patience et ne manquerons pas de revenir vers vous dès que nous aurons un retour de leur part.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 10 · Mauvais produit : photo du code-barres
+
+Objet : Mauvais produit : photo du code-barres
+
+Bonjour Cindy,
+
+Voici le texte suivant.
+
+- Problème : une cliente signale avoir reçu un mauvais produit et joint déjà une photo. Votre équipe lui demande aussi la photo du code-barres.
+- Ce que j'ai besoin de savoir : ce texte vous convient-il pour cette situation ? Oui, non, ou le texte corrigé.
+- En attendant : même avec votre accord, ce texte ne servira qu'après une autre décision. D'ici là, la demande reste à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci pour la photo.
+
+Pourriez-vous également nous envoyer une photo du code-barres situé à l’arrière du produit reçu, s’il vous plaît ?
+
+Merci d’avance.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 11 · Colis reçu par erreur : demande de photo
+
+Objet : Colis reçu par erreur : demande de photo
+
+Bonjour Cindy,
+
+Voici le texte suivant.
+
+- Problème : une cliente écrit qu'elle a reçu un colis qui n'est pas le sien. Votre équipe lui demande une photo du colis.
+- Ce que j'ai besoin de savoir : ce texte vous convient-il pour cette situation ? Oui, non, ou le texte corrigé.
+- En attendant : même avec votre accord, ce texte ne servira qu'après une autre décision. D'ici là, la demande reste à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci pour votre message, et nous sommes désolés pour ce désagrément.
+
+Afin de pouvoir étudier votre réclamation, pourriez-vous nous transmettre une photo du colis reçu par erreur, sans son étiquette, ou son numéro de suivi si vous l’avez ?
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 12 · Produit qui ne fonctionne pas : demande de vidéo
+
+Objet : Produit qui ne fonctionne pas : demande de vidéo
+
+Bonjour Cindy,
+
+Voici le texte suivant.
+
+- Problème : une cliente écrit qu'un produit ne fonctionne pas, un premier conseil lui a déjà été donné, et elle dit que le problème continue. Votre équipe lui demande une courte vidéo.
+- Ce que j'ai besoin de savoir : ce texte vous convient-il pour cette situation ? Oui, non, ou le texte corrigé.
+- En attendant : même avec votre accord, ce texte ne servira qu'après une autre décision. D'ici là, la demande reste à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Nous avons bien pris en compte votre retour.
+
+Afin de pouvoir examiner votre réclamation, pourriez-vous s’il vous plaît nous envoyer une courte vidéo montrant le dysfonctionnement du produit concerné ?
+
+Nous vous remercions par avance pour votre aide et votre confiance, et restons à votre disposition.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 13 · Changement d'adresse ou de point relais : demande d'information
+
+Objet : Changement d'adresse ou de point relais : demande d'information
+
+Bonjour Cindy,
+
+Voici le dernier texte de cette série.
+
+- Problème : une cliente demande de changer l'adresse ou le point relais d'une commande déjà en cours de traitement. Votre équipe lui demande l'adresse complète ou une capture d'écran du point relais.
+- Ce que j'ai besoin de savoir : ce texte vous convient-il pour cette situation ? Oui, non, ou le texte corrigé.
+- En attendant : même avec votre accord, ce texte ne servira qu'après votre règle sur l'adresse et le point relais, demandée plus loin. D'ici là, la demande reste à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci pour votre message.
+
+Votre commande étant déjà en cours de traitement, merci de nous transmettre l’adresse complète de livraison souhaitée (ou le point relais souhaité, en capture d’écran). Nous pourrons ainsi vérifier s’il est encore possible de modifier le lieu de livraison.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+### Série 3 · Les informations que l'équipe a en tête
+
+#### E-mail 14 · Livraison par pays : frais et délais
+
+Objet : Livraison par pays : frais et délais
+
+Bonjour Cindy,
+
+Rien ne part chez vos clientes tant que vous n'avez pas validé. Je passe aux informations que votre équipe a en tête et que le service ne peut lire nulle part. Chaque e-mail contient un petit tableau à remplir ou un texte à valider.
+
+- Problème : des clientes demandent si vous livrez dans leur pays, pour quel prix et en combien de temps. Le service ne dirait que ce qui est écrit dans votre tableau, avec le texte ci-dessous. Un pays absent du tableau reste à l'équipe.
+- Ce que j'ai besoin de savoir : pouvez-vous remplir ce tableau, une ligne par pays ou territoire où vous livrez ? Écrivez le pays comme dans la phrase : en Suisse, au Canada. Une fois le tableau reçu, je vous renverrai ce texte rempli avec vos informations, pour votre accord.
+- En attendant votre réponse : le service laisse ces demandes à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci pour votre message.
+
+Oui, nous livrons [Pays]. Les frais de livraison sont de [Frais de livraison] et le délai de livraison estimé est de [Délai].
+
+Nous restons à votre disposition si vous avez la moindre question.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+| Pays | Frais de livraison | Délai estimé |
+| --- | --- | --- |
+|   |   |   |
+|   |   |   |
+|   |   |   |
+
+Date de mise à jour du tableau : 
+
+Merci d'avance,
+Simon
+
+#### E-mail 15 · Accès à une formation achetée
+
+Objet : Accès à une formation achetée
+
+Bonjour Cindy,
+
+Voici le tableau suivant.
+
+- Problème : des clientes écrivent qu'elles ne trouvent pas l'accès à une formation achetée sur la boutique. Le service ne peut lire ni le nom de la formation ni son lien. Il ne l'enverrait qu'à la personne qui a passé la commande.
+- Ce que j'ai besoin de savoir : pouvez-vous remplir ce tableau, une ligne par formation en ligne ? Dans la dernière colonne, répondez oui ou non. Une fois le tableau reçu, je vous renverrai ce texte rempli avec vos informations, pour votre accord.
+- En attendant votre réponse : le service laisse ces demandes à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci d’avoir contacté Brow.X Professionnel.
+
+Voici le lien pour accéder à votre formation [Nom de la formation] : [Lien d’accès]
+
+N’hésitez pas à nous contacter si vous avez la moindre question.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+| Nom de la formation | Lien d'accès | Même lien pour toutes les clientes ? (oui ou non) |
+| --- | --- | --- |
+|   |   |   |
+|   |   |   |
+|   |   |   |
+
+Date de mise à jour du tableau : 
+
+Merci d'avance,
+Simon
+
+#### E-mail 16 · Organisme de formation
+
+Objet : Organisme de formation
+
+Bonjour Cindy,
+
+Voici un texte à compléter.
+
+- Problème : des personnes demandent comment commander et comment se former. Votre équipe les renvoie vers un organisme de formation. Je n'ai ni son nom ni son lien.
+- Ce que j'ai besoin de savoir : quel est le nom de l'organisme, et son lien ? Vous pouvez me renvoyer le texte ci-dessous avec les deux écrits à la place des crochets : ce sera aussi votre accord sur le texte.
+- En attendant votre réponse : le service laisse ces demandes à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Nous vous remercions pour votre message.
+
+Vous pouvez commander directement l’ensemble de nos produits sur notre site internet. Concernant la formation, vous pouvez suivre les formations dispensées par [Organisme] : [Lien]
+
+N’hésitez pas à nous contacter si vous avez d’autres questions.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 17 · Retour en stock d'un produit
+
+Objet : Retour en stock d'un produit
+
+Bonjour Cindy,
+
+Voici un texte à valider.
+
+- Problème : des clientes demandent quand un produit en rupture sera de nouveau disponible. Le texte ci-dessous ne donne aucune date. Il renvoie vers l'alerte de retour en stock de la fiche du produit.
+- Ce que j'ai besoin de savoir : ce texte, qui dit qu'une alerte peut être configurée sur la fiche du produit, vous convient-il ? Oui, non, ou le texte corrigé.
+- En attendant votre réponse : le service laisse ces demandes à l'équipe.
+
+```
+Bonjour [Prénom],
+
+Merci pour votre intérêt pour nos produits.
+
+Le produit [Nom du produit] est actuellement en rupture de stock, mais nous faisons notre possible pour le rendre de nouveau disponible sur le site dans les plus brefs délais.
+
+En attendant, vous pouvez configurer une alerte directement sur la fiche du produit sur notre site web. Vous recevrez ainsi une notification automatique dès son retour en stock.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 18 · Contenu des kits et des packs
+
+Objet : Contenu des kits et des packs
+
+Bonjour Cindy,
+
+Voici le dernier tableau.
+
+- Problème : des clientes demandent ce que contient un kit ou un pack. Le service ne peut pas le lire. Je ne vous demande pas les ingrédients : toute question d'allergie ou de santé reste à l'équipe.
+- Ce que j'ai besoin de savoir : pouvez-vous remplir ce tableau, une ligne par kit ou par pack ? Je vous proposerai ensuite un texte à valider.
+- En attendant votre réponse : le service laisse ces demandes à l'équipe.
+
+| Kit ou pack | Produits qu'il contient | Produits à ajouter séparément |
+| --- | --- | --- |
+|   |   |   |
+|   |   |   |
+|   |   |   |
+
+Date de mise à jour du tableau : 
+
+Merci d'avance,
+Simon
+
+### Série 4 · Les règles à décider
+
+#### E-mail 19 · Remboursement par le service
+
+Objet : Remboursement par le service
+
+Bonjour Cindy,
+
+Rien ne part chez vos clientes tant que vous n'avez pas validé. Je passe aux règles que seule votre équipe peut décider. Une règle par e-mail. Je ne propose aucune règle : quand vous n'en avez pas, dites-le moi.
+
+- Problème : vous m'avez demandé qu'aucun remboursement ne soit automatique. Toute demande de remboursement va donc à votre équipe.
+- Ce que j'ai besoin de savoir : jusqu'à quel montant, en euros, le service pourrait-il rembourser une cliente sans vous demander ? Un nombre. Répondez 0 si le service ne doit jamais rembourser.
+- En attendant votre réponse : le service ne rembourse rien, toute demande de remboursement reste à l'équipe.
+
+Merci d'avance,
+Simon
+
+#### E-mail 20 · Geste commercial
+
+Objet : Geste commercial
+
+Bonjour Cindy,
+
+Voici la règle suivante.
+
+- Problème : quand une cliente a eu un souci, il arrive que votre équipe fasse un geste commercial. Je n'ai aucune règle écrite à ce sujet.
+- Ce que j'ai besoin de savoir : jusqu'à quelle valeur, en euros, le service peut-il proposer un geste commercial à une cliente sans vous demander ? Un nombre. Répondez 0 si le service ne doit jamais en proposer.
+- En attendant votre réponse : le service ne propose aucun geste, la demande reste à l'équipe.
+
+Merci d'avance,
+Simon
+
+#### E-mail 21 · Renvoi gratuit
+
+Objet : Renvoi gratuit
+
+Bonjour Cindy,
+
+Voici la règle suivante.
+
+- Problème : dans une réponse récente, votre équipe a renvoyé un article manquant entièrement à ses frais. Je ne sais pas si c'est votre règle à chaque fois.
+- Ce que j'ai besoin de savoir : quand l'erreur vient de vous (article manquant ou mauvais produit), le renvoi est-il toujours gratuit pour la cliente ? Oui ou non.
+- En attendant votre réponse : le service ne promet aucun renvoi, la demande reste à l'équipe.
+
+Merci d'avance,
+Simon
+
+#### E-mail 22 · Dossier sans photo du carton
+
+Objet : Dossier sans photo du carton
+
+Bonjour Cindy,
+
+Voici la règle suivante.
+
+- Problème : une cliente écrit qu'elle a jeté le carton. Elle ne peut plus envoyer la photo du colis. Vos réponses diffèrent : une fois, votre équipe a accepté la photo des produits reçus avec l'attestation signée. Une autre fois, elle a demandé la photo de la boîte, qu'elle disait indispensable.
+- Ce que j'ai besoin de savoir : quand le carton est jeté, acceptez-vous un dossier sans photo du carton ? Oui ou non. Si cela dépend du cas, dites-moi lequel.
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+Merci d'avance,
+Simon
+
+#### E-mail 23 · Frais de douane déjà payés
+
+Objet : Frais de douane déjà payés
+
+Bonjour Cindy,
+
+Voici la règle suivante.
+
+- Problème : dans une réponse récente, votre équipe a écrit que les frais de douane pour la Suisse restent à la charge de la personne qui reçoit le colis. Une cliente peut aussi vous réclamer des frais déjà payés. Je n'ai pas votre règle pour ce cas.
+- Ce que j'ai besoin de savoir : Brow.X rembourse-t-il, en tout ou en partie, des frais de douane déjà payés par une cliente ? Oui, non, ou une phrase si cela dépend du cas.
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+Merci d'avance,
+Simon
+
+#### E-mail 24 · Douane d'un renvoi
+
+Objet : Douane d'un renvoi
+
+Bonjour Cindy,
+
+Voici la règle suivante.
+
+- Problème : une cliente a refusé de payer la douane une seconde fois, sur le renvoi d'un article manquant. Je n'ai pas votre règle pour ce cas.
+- Ce que j'ai besoin de savoir : quand vous renvoyez un article oublié hors Union européenne, qui paie la douane de ce renvoi ? Vous, la cliente, ou cela dépend du cas ?
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+Merci d'avance,
+Simon
+
+#### E-mail 25 · Annulation d'une commande
+
+Objet : Annulation d'une commande
+
+Bonjour Cindy,
+
+Voici la règle suivante.
+
+- Problème : votre règle du 29 octobre dit à quel moment une commande peut encore être annulée. Aujourd'hui, le service n'annule rien lui-même. Il n'enverrait le texte ci-dessous qu'après l'annulation. Si la commande est déjà en préparation, il ne l'enverrait pas : la demande resterait à l'équipe.
+- Ce que j'ai besoin de savoir : quand la commande n'est pas encore en préparation, le service peut-il l'annuler lui-même, puis envoyer ce texte ? Oui ou non. Le remboursement resterait fait par votre équipe.
+- En attendant votre réponse : le service n'annule rien lui-même, la demande reste à l'équipe (sauf le cas « trop tard » que vous avez déjà écrit).
+
+```
+Bonjour [Prénom],
+
+Votre demande a bien été prise en compte. Votre commande n° [Numéro] a été annulée.
+
+Nous vous remercions pour votre confiance.
+
+L’équipe Brow.X Professionnel ✨
+```
+
+Merci d'avance,
+Simon
+
+#### E-mail 26 · Colis non retiré, revenu chez vous
+
+Objet : Colis non retiré, revenu chez vous
+
+Bonjour Cindy,
+
+Voici la règle suivante.
+
+- Problème : quand un colis n'est pas retiré au point relais, il vous revient. La cliente écrit alors à l'équipe. Je n'ai pas votre règle pour ce cas.
+- Ce que j'ai besoin de savoir : que proposez-vous à la cliente quand son colis vous est revenu ? Une ou deux phrases, avec vos mots, suffisent.
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+Merci d'avance,
+Simon
+
+#### E-mail 27 · Modification de l'adresse ou du point relais
+
+Objet : Modification de l'adresse ou du point relais
+
+Bonjour Cindy,
+
+Voici la règle suivante.
+
+- Problème : des clientes demandent de changer leur adresse ou leur point relais après la commande. Pour le point relais, votre équipe l'a parfois modifié, parfois refusé. Je n'ai pas votre règle.
+- Ce que j'ai besoin de savoir : jusqu'à quelle étape de la commande acceptez-vous de changer l'adresse ou le point relais ? Une phrase, par exemple « tant que la commande est en préparation » ou « jamais ».
+- En attendant votre réponse : le service laisse cette demande à l'équipe.
+
+Merci d'avance,
+Simon
+
+### Série 5 · Le délai avant de rendre une réclamation
+
+#### E-mail 28 · Réclamation sans nouvelle de Futurlog
+
+Objet : Réclamation sans nouvelle de Futurlog
+
+Bonjour Cindy,
+
+Rien ne part chez vos clientes tant que vous n'avez pas validé. C'est le dernier e-mail.
+
+- Problème : vous m'avez déjà donné le délai avant d'ouvrir une réclamation. Ma question porte sur l'après : la réclamation est ouverte, et Futurlog ne répond pas.
+- Ce que j'ai besoin de savoir : au bout de combien de jours ouvrés sans nouvelle de Futurlog le service doit-il vous rendre la réclamation ? Un nombre.
+- En attendant votre réponse : le suivi de la réclamation reste à l'équipe.
+
+Merci d'avance,
+Simon

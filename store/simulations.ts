@@ -44,6 +44,14 @@ export async function rangsOuverts(db: Pick<Db, 'select'>, filId: string, versio
   return new Map(lignes.map((l) => [l.rang, l.le]));
 }
 
+// États laissés par les rangs déjà écrits d'un fil à une version de l'ombre (jsonb brut, validé par le lecteur ; null : ligne sans état, d'avant la migration 0040) :
+// le rang suivant est rejoué dans l'état du rang précédent (jobs/ombre-humain.ts), jamais dans celui d'une autre version.
+export async function etatsSimules(db: Pick<Db, 'select'>, filId: string, versionOmbre: string): Promise<Map<number, unknown>> {
+  const lignes = await db.select({ rang: simulations.rang, etat: simulations.etatSimule }).from(simulations)
+    .where(and(eq(simulations.filId, filId), eq(simulations.versionOmbre, versionOmbre)));
+  return new Map(lignes.map((l) => [l.rang, l.etat]));
+}
+
 // La réponse de l'équipe arrive sur une ligne ouverte dont l'entrée n'a pas changé : seules les deux colonnes de réponse changent (aucun appel d'IA,
 // l'avis déjà donné reste valable). Sans effet sur une ligne qui a déjà sa réponse.
 export async function fermerRangOuvert(db: Pick<Db, 'update'>, filId: string, versionOmbre: string, rang: number, reponse: { id: string | null; le: Date }): Promise<boolean> {

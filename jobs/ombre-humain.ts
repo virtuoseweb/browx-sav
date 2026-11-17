@@ -27,10 +27,11 @@ import type { LigneOmbre } from '../store/ombre-humain.ts';
 import { CLE_FILS_REJOUES, lireOmbreFils, simulationsDeFils } from '../store/ombre-fils.ts';
 import { ecrireIntentionOmbre } from '../store/sous-categories.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
-import { borne200, codesBornes, ecrireSimulation, fermerRangOuvert, motifTexteBorne, rangsOuverts, rangsSimules } from '../store/simulations.ts';
+import { borne200, codesBornes, ecrireSimulation, etatsSimules, fermerRangOuvert, motifTexteBorne, rangsOuverts, rangsSimules } from '../store/simulations.ts';
 import type { LigneSimulation } from '../store/simulations.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
-import type { PaireObservation } from './entree.ts';
+import { etatApresRang, etatSimuleLu, faitsNonDates } from './entree.ts';
+import type { EtatSimule, PaireObservation } from './entree.ts';
 import { rangsDuFil } from './ombre-rangs.ts';
 import type { RangFil } from './ombre-rangs.ts';
 import { creneauParis, executerPassage, lireConfig, sourcesReelles, versionDuRouteur } from './passage.ts';
@@ -128,6 +129,12 @@ export interface ContexteOmbre {
   rang: RangFil;
   rangsDuFil: number; // rangs du fil lu (rangsDuFil(...).rangs.length), écrit sur chaque simulation
   ecrites: { n: number; simulations: number };
+  // Rejeu chaîné (lot 3, tranche 1) : état laissé par le rang précédent (null : rang 1), états des rangs du fil (mis à jour à chaque écriture), décisions qui
+  // ont lu un fait modifiable (posé par executerPassage, par fil) et instant du calcul. Absents (doublure de test) : rang sans état précédent, faits non lus = lus.
+  etatPrecedent?: EtatSimule | null;
+  etatsSimules?: Map<number, EtatSimule | null>;
+  faitsLus?: ReadonlyMap<string, boolean>;
+  maintenant?: Date;
 }
 
 const interdit = (nom: string) => async (): Promise<never> => {
@@ -157,8 +164,11 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       const reponse = c.reponses.get(d.filId) ?? { id: null, le: null };
       const diag = d.sortie.diagnostic;
       const message = c.rang.fil.messages.find((m) => m.id === d.messageGmail);
+      const messageLe = message === undefined ? null : new Date(message.date);
+      // Ce que le service aurait laissé après ce rang (jamais lu dans les réponses de l'équipe) et fait modifiable non daté : voir jobs/entree.ts.
+      const etatApres = etatApresRang(c.etatPrecedent ?? null, d.sortie, messageLe ?? c.maintenant ?? new Date());
       const simulee = await e.ecrireSimulation({
-        decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe: message === undefined ? null : new Date(message.date),
+        decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
         passageId: d.passageId, route: d.sortie.route, routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: d.sortie.codeMessage, actions: d.sortie.actions,
         urgente: d.sortie.urgente, motif: borne200(d.sortie.motif), regle: borne200(d.sortie.regle), flux: fluxDeDecision(d.sortie), intentionA: d.A?.intention ?? null,
@@ -168,8 +178,10 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         // Seulement sous le motif de la pièce non demandée (le diagnostic ne le porte que là) ; le motif est assaini à la classe de la contrainte (motifTexteBorne) : un motif hors classe ne fait jamais refuser la ligne.
         texteInattendu: d.sortie.motif === 'piece_jointe_inattendue' && diag.texteInattendu !== undefined
           ? { route: diag.texteInattendu.route, motif: motifTexteBorne(diag.texteInattendu.motif), lu: diag.texteInattendu.lu } : null,
+        etatSimule: etatApres, faitsNonDates: faitsNonDates(c.faitsLus?.get(d.filId) ?? true, messageLe, c.maintenant ?? new Date()),
       });
       if (simulee) c.ecrites.simulations += 1;
+      c.etatsSimules?.set(c.rang.rang, etatApres);
       // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant.
       if (c.rang.rang === 1 && cible.etendue !== true) {
         const neuve = await e.ecrire({
@@ -201,6 +213,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   filsParPassage(): Promise<number>; // réglage ombre_fils_par_passage (mode chaîne) ; lève si illisible ou si la lecture échoue
   cibles(o: { jours: number; limite: number; version: string }): Promise<CibleOmbre[]>;
   rangsSimules(filId: string, version: string): Promise<Set<number>>;
+  // États laissés par les rangs déjà écrits du fil à cette version (null : ligne sans état) : un rang > 1 n'est rejoué que dans l'état du rang précédent.
+  etatsSimules(filId: string, version: string): Promise<Map<number, EtatSimule | null>>;
   rangsOuverts?(filId: string, version: string): Promise<Map<number, Date>>; // lignes ouvertes (rang > 1 sans réponse) : rang -> instant du calcul
   fermerRangOuvert?(filId: string, version: string, rang: number, reponse: ReponseEquipe & { le: Date }): Promise<boolean>;
   compterCibles?(o: { jours: number; version: string }): Promise<number>; // cibles éligibles sans plafond
@@ -271,7 +285,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const reponses = new Map<string, ReponseEquipe>();
   const ecrites = { n: 0, simulations: 0 };
   const comptes: Record<string, number> = {};
-  const decomptes = { fils_lus: 0, rangs_neufs: 0, rangs_hors_rang: 0, fils_illisibles: 0, rangs_ouverts_fermes: 0, elargies_sans_reponse: 0 };
+  const decomptes = { fils_lus: 0, rangs_neufs: 0, rangs_hors_rang: 0, fils_illisibles: 0, rangs_ouverts_fermes: 0, elargies_sans_reponse: 0, rangs_sans_etat_precedent: 0 };
   const bilanDe = (statut: BilanPassage['statut'], erreur?: unknown): BilanPassage => ({
     statut, comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n, simulations: ecrites.simulations, ...decomptes, ...decompteCibles },
     ...(erreur === undefined ? {} : { erreur }),
@@ -318,14 +332,20 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         if (Math.max(...r.fil.messages.map((m) => new Date(m.date).getTime())) > calcule.getTime()) aFaire.push(r);
         else if (r.reponseLe !== null && await d.fermerRangOuvert?.(cible.filId, versionOmbre, r.rang, { id: r.reponseId, le: r.reponseLe })) decomptes.rangs_ouverts_fermes += 1;
       }
+      const etats = await d.etatsSimules(cible.filId, versionOmbre);
       const neufs = aFaire.slice(0, restantes);
       for (const rang of neufs) {
+        // Rejeu chaîné : un rang > 1 n'est jamais rejoué comme une demande neuve. Sans l'état du rang précédent (non encore calculé, ou ligne sans état), il
+        // attend une exécution suivante : aucun appel d'IA, compté.
+        const precedent = rang.rang === 1 ? null : etats.get(rang.rang - 1) ?? null;
+        if (rang.rang > 1 && precedent === null) { decomptes.rangs_sans_etat_precedent += 1; continue; }
         restantes -= 1;
         decomptes.rangs_neufs += 1;
-        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites });
+        const faitsLus = new Map<string, boolean>();
+        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant });
         const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
-          modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal,
+          modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),
           lecturePieces: {
             active: piecesActives, cache: cachePieces, budget: budgetPieces, ...(ecrirePiece ? { ecrireAppel: (a: AppelPiece) => ecrirePiece(a, passageId) } : {}),
           },
@@ -367,6 +387,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     filsParPassage: () => lireOmbreFils(db),
     cibles: (o) => requeteCiblesOmbre(db, o),
     rangsSimules: (filId, version) => rangsSimules(db, filId, version),
+    etatsSimules: async (filId, version) => new Map([...(await etatsSimules(db, filId, version))].map(([rang, brut]) => [rang, etatSimuleLu(brut)])),
     rangsOuverts: (filId, version) => rangsOuverts(db, filId, version),
     fermerRangOuvert: (filId, version, rang, reponse) => fermerRangOuvert(db, filId, version, rang, reponse),
     compterCibles: (o) => compterCiblesOmbre(db, o),

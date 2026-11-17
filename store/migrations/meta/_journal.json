@@ -281,6 +281,13 @@
       "when": 1795900000000,
       "tag": "0039_modeles_versions_codes_t19_t22",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796000000000,
+      "tag": "0040_simulations_etat_chaine",
+      "breakpoints": true
     }
   ]
 }

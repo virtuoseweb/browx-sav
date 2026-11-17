@@ -85,10 +85,10 @@ import { MESSAGE_FIL_VIDE, MODES_PASSAGE, ecartes as ecartesTable, observationsC
 import type { AuteurMessage, ModePassage, StatutEnvoiManuel } from '../store/schema.ts';
 import {
   SANS_ETAT_STOCKE, SUFFIXE_REJEU, analyserFil, auteurDuDernierMessage, autreCommande, calculerDoublons, commandeLue, construireEntree, couperAvantReponse,
-  deuxJoursOuvresAvant, elusDesDoublons, exceptionHorsRouteur, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois, numerosCites, objetClassifieur, texteClassifieur, texteUnite,
-  vueDeExpeditions,
+  deuxJoursOuvresAvant, elusDesDoublons, etatStockeDeSimule, exceptionHorsRouteur, faitsModifiablesLus, groupesDoublons, historiqueDesEnvois, lireMailFuturlog, nosEnvois,
+  numerosCites, objetClassifieur, texteClassifieur, texteUnite, vueDeExpeditions,
 } from './entree.ts';
-import type { CandidatDoublon, Ecart, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation } from './entree.ts';
+import type { CandidatDoublon, Ecart, EtatSimule, EtatStocke, FilAnalyse, MailFuturlog, PaireObservation } from './entree.ts';
 import { brouillonsReels, sansNosBrouillons } from './brouillons.ts';
 import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
@@ -386,6 +386,10 @@ export interface ParametresPassage {
   mode?: ModePassage; // plafond du passage, ombre par défaut
   modesFlux?: Record<string, ModePassage>; // mode_<flux> lus en base (lireModesFlux) ; flux absent : ombre
   rejeu?: number | null; // jours du rejeu (lireRejeu) ; null ou absent : passage ordinaire
+  // Rejeu chaîné (lot 3, tranche 1), lus SEULEMENT si `rejeu` n'est pas null : état que le service aurait laissé après le rang précédent du fil (null : rang 1,
+  // fil lu comme avant) ; `faitsLus` reçoit, pour chaque décision, si elle a lu un fait modifiable (faitsModifiablesLus). Un passage réel les ignore.
+  etatSimule?: EtatSimule | null;
+  faitsLus?: (filId: string, lus: boolean) => void;
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
@@ -678,6 +682,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         return { type: 'ignore', compte: `ecarte_${a.raison}` };
       }
       f = a.fil;
+      // Rejeu chaîné : le fil d'un rang > 1 est lu sans les messages de l'équipe, donc sans nos envois ; ceux que le service aurait faits viennent de l'état.
+      if (rejeu !== null && p.etatSimule != null) f = { ...f, messagesSortants: p.etatSimule.messagesSortants };
       // Mode `fil` : jamais deux réponses. Refus nommé avant toute autre lecture (blocages en base, et notre envoi déjà dans le fil après le dernier
       // message de la cliente) ; puis la décision déjà prise sur ce message est ignorée (re-décision).
       if (cibles !== null) {
@@ -727,7 +733,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // C14 non alimenté ici (plafondParPassage null, voulu) : le rang du fil compte les fils écartés, déjà décidés ou en exception, et
       // un T1 reporté au-delà du plafond deviendrait une exception sans brouillon. Le plafond (store/db.ts, lirePlafondEnvois) vit dans
       // jobs/actions.ts, sur les envois réels du passage, T1 d'abord, brouillons exclus (docs/routage.md R15 c).
-      const avant: EtatStocke = duFil === null ? SANS_ETAT_STOCKE
+      const avant: EtatStocke = duFil === null ? (p.etatSimule != null ? etatStockeDeSimule(p.etatSimule, maintenant) : SANS_ETAT_STOCKE) // duFil n'est null qu'en rejeu (ligne 664)
         : {
           ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente,
           validation: validation === null ? null : { dossier: FLUX_DU_TICKET[validation.codeAction], numero: validation.commande, dejaTicket: validation.dejaTicket },
@@ -871,6 +877,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     // passage suivant ne doit pas changer de route.
     const sansAB = sortie.motif === 'piece_jointe_inattendue';
     const numerosExtraits = f === null ? [] : [...new Set([...sortie.diagnostic.numerosStricts.map(formaterNumero), ...numerosCites(f, sansAB ? null : A, sansAB ? null : B)])].sort();
+    // Rejeu chaîné : dit avant l'écriture de la ligne si la décision a lu un fait modifiable (l'ombre en tire `faits_non_dates`).
+    if (rejeu !== null) p.faitsLus?.(id, entree !== null && faitsModifiablesLus(entree));
     const decisionId = await stockage.enregistrer(
       {
         passageId: p.passageId, filId: id, messageGmail, versionRouteur, sortie, A, B, tokens,

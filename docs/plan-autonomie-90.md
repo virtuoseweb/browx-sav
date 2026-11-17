@@ -73,6 +73,14 @@ Le lot 3 ne produit aucun gain seul ; il rend les modèles des lots 4 et 5 ajout
 `~/.claude/handoffs/browx-sav-20261117/lot3/conception-moteur-conversation.md` (quatre tranches : rejeu chaîné, remise au moteur, conversation aux messages
 suivants, suivi des réclamations).
 
+Tranche 1 PARTIELLE (2026-11-17, revue adverse corrigée le même jour) : rejeu chaîné et mesure honnête. Manquent (voir `tasks/todo.md`) : cibles par dossier, chaînage entre les fils d'un même dossier, journalisation de l'écart `message_le` / `calcule_le`, compte « seul » avant et après sur la même fenêtre. L'ombre rejoue le rang n dans l'état que le service aurait laissé après le rang n-1
+(`etat_simule`, migration 0040, réversible) ; un rang sans état précédent n'est pas simulé (« sans état »). Une étape décidée sur une lecture de commande faite plus d'un jour
+après le message (`faits_non_dates` : l'état Futurlog est relevé au calcul, y compris une lecture Shopify aboutie mais vide), non comparée à la réponse de l'équipe, non comparable ou divergente n'est plus « seule » et arrête la chaîne ; une réclamation
+ouverte dont l'issue n'est pas observée s'affiche à part. Le compte « traité seul » peut BAISSER : rien n'est compensé. Mesure du lot 0 : 0 demande « seule » sur 85, donc
+la baisse réelle attendue est nulle ; ce qui peut changer est la répartition des raisons, non démontré sans mesure sur données réelles. Une divergence avec l'équipe a son propre compte (« où il aurait fait autre chose »), elle n'est pas un arrêt. Le premier rang d'une conversation qui en suit une autre du même dossier est « non mesurable (sans état) » tant que l'état n'est pas chaîné entre fils. Changement de version : `jobs/entree.ts` et `jobs/passage.ts` sont des racines de l'empreinte, donc nouvelle `versionRouteur` et nouvelle `versionOmbre` : l'ombre resimule depuis le rang 1 ; le stock d'avant 0040 se lit « sans état » ou non mesurable jusqu'à resimulation. Garde « A différent de B ou nul » de la conception §7 : non codée (le juge n'est pas dans le job d'ombre), voir suite 8 du suivi. Reste aux tranches suivantes : champ de diagnostic
+du routeur pour les faits lus (remplace l'approximation par excès de `faitsModifiablesLus`), horloge par rang (tranche 4), juge de concordance dans le job d'ombre,
+état chaîné entre fils d'un même dossier.
+
 ## Gain recalculé après le lot 12 (2026-11-17, T19 à T22 branchés en ombre, textes à valider par Brow.X)
 
 Sur le corpus des 81 dossiers : 2 dossiers entiers (60 et 84), 3 avec le témoin conditionnel 55 (commande postérieure au message). L'estimation de 4 faisait

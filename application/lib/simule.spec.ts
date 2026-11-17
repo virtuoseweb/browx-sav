@@ -15,7 +15,7 @@ import { GROUPE_DE_VUE, VUES, VUES_GROUPES, VUE_SIMULE, estVueGroupe, libelleVue
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import { simulerReponseDuService } from './proposer-reponse.ts';
 import type { DepotProposer } from './proposer-reponse.ts';
-import { CAUSES_ARRET, ISSUES_PARCOURS, bilanParcours, decisionSimuleeLue, genreSimule, libelleCause, lireParcours, parcoursLu, phraseParcours, phraseSimulee, raisonDeLaDecision } from './simule.ts';
+import { CAUSES_ARRET, ISSUES_PARCOURS, bilanParcours, decisionSimuleeLue, genreSimule, jugementLu, libelleCause, lireParcours, parcoursLu, phraseParcours, phraseSimulee, raisonDeLaDecision } from './simule.ts';
 import type { DecisionSimulee, FilSimule, LectureParcours, ParcoursSimule } from './simule.ts';
 import { RANG_MAX } from '../../store/schema-simulations.ts';
 import { ORDRE_RAISONS_SIMULEES, RAISONS_SIMULEES, raisonSimulee } from './vocabulaire-categories.ts';
@@ -41,7 +41,8 @@ const { BilanSimuleVue, LignesSimulees } = await import(new URL('../components/d
 type PropsVue = { etat: { statut: 'repos' | 'ok' | 'refus'; texte: string; message: string; restantes: string[] }; proposition: 'ouverte' | 'coupee' | 'plafond'; enCours: boolean; idRaison: string; demander: () => void };
 const { VueReponseSimulee } = await import(new URL('../components/reponse-simulee-vue.tsx', import.meta.url).href) as { VueReponseSimulee: ComponentType<PropsVue> };
 
-const dec = (p: Partial<DecisionSimulee> = {}): DecisionSimulee => ({ source: 'simulation', route: 'modele_brow_x', aujourdhui: 'modele_brow_x', motif: 'modele', code: 'T6', actions: [], ...p });
+// Par défaut, une étape prouvée de bout en bout (chaînée, fait daté, concordante avec l'équipe) : chaque test de mesure retire UNE de ces preuves (tranche 1 du moteur de conversation).
+const dec = (p: Partial<DecisionSimulee> = {}): DecisionSimulee => ({ source: 'simulation', route: 'modele_brow_x', aujourdhui: 'modele_brow_x', motif: 'modele', code: 'T6', actions: [], chaine: true, faitsNonDates: false, jugement: 'concordant', ...p });
 const texteDe = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;|&#39;/g, '’').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 const MAINTENANT = new Date('2026-11-16T10:00:00Z');
 
@@ -161,7 +162,7 @@ describe('lot 6 : partenariat (T18) fait patienter, produit défectueux (T16) r�
 describe('lot 0 : parcours d\'une demande, « traité seul de bout en bout »', () => {
   it('P1 toutes les étapes répondues : seul, avec le nombre d\'étapes', () => {
     const l = lu({ d: [dec(), dec({ code: 'T1' }), dec({ code: 'T2' })] });
-    assert.deepEqual([l.issue, l.etapes, l.etape, l.cause, l.sansReponse, l.reclamationEnCours], ['seul', 3, null, null, false, false]);
+    assert.deepEqual([l.issue, l.etapes, l.etape, l.cause, l.sansReponse], ['seul', 3, null, null, false]);
     assert.equal(l.derniere?.code, 'T2');
   });
   it('P2 que des « rien » : seul, sans aucune réponse à envoyer ; « rien » puis une réponse : plus « sans réponse »', () => {
@@ -170,9 +171,12 @@ describe('lot 0 : parcours d\'une demande, « traité seul de bout en bout »', 
     assert.equal(lu({ d: [rienT(), dec()] }).sansReponse, false);
     assert.equal(lu({ d: [dec(), rienT()] }).sansReponse, false);
   });
-  it('P3 une réclamation Futurlog : seul, « en cours » (issue non observée), l\'étape compte comme faite', () => {
+  it('P3 une réclamation Futurlog dont l\'issue n\'est pas observée : issue à part, jamais « seul » (arbitrage 7), même si toutes les étapes sont faites', () => {
     const l = lu({ d: [dec(), reclT()] });
-    assert.deepEqual([l.issue, l.etapes, l.reclamationEnCours, l.sansReponse], ['seul', 2, true, false]);
+    assert.deepEqual([l.issue, l.etapes, l.sansReponse], ['reclamationOuverte', 2, false]);
+    assert.equal(phraseParcours(l), SIMULE.ligne.reclamationOuverte(2));
+    // Une étape faite avant et une étape laissée après la réclamation : l'arrêt l'emporte (la réclamation ne masque rien).
+    assert.equal(lu({ d: [reclT(), laisseT()] }).issue, 'arrete');
   });
   it('P4 T15 ou T18 permis : arrêt « attente » à leur étape', () => {
     for (const code of ['T15', 'T18']) {
@@ -216,13 +220,23 @@ describe('lot 0 : parcours d\'une demande, « traité seul de bout en bout »', 
   it('P12 deux conversations : la seconde sans étape est non mesurable ; une étape laissée au rang 1 de la seconde arrête à l\'étape 3', () => {
     const a = lu({ d: [dec(), dec()] }, { d: [], rangs: 1 });
     assert.deepEqual([a.issue, a.etapes, a.etape], ['nonMesurable', 2, 3]);
+    // Une seconde conversation n'est pas chaînée à la première : son rang 1 est non mesurable (sansEtat), même laissé, jamais un arrêt affiché.
     const b = lu({ d: [dec(), dec()] }, { d: [laisseT('menace')] });
-    assert.deepEqual([b.issue, b.etape, b.cause], ['arrete', 3, 'sensible']);
-    assert.equal(lu({ d: [dec()] }, { d: [dec(), dec()] }).etapes, 3);
+    assert.deepEqual([b.issue, b.etape, b.cause], ['nonMesurable', 3, 'sansEtat']);
+    assert.equal(lu({ d: [dec()] }, { d: [dec(), dec()] }).issue, 'nonMesurable');
+  });
+  it('P12b revue : deux conversations concordantes (T11 puis T11) ne sont jamais « seul » ; un rang 2 laissé sans état est non mesurable, pas un arrêt (mutants : garde absente, garde après laisse)', () => {
+    for (const second of [dec(), dec({ code: 'T11' }), laisseT(), dec({ code: 'T15' }), dec({ actions: ['fiche_validation_humaine'] })]) {
+      const l = lu({ d: [dec({ code: 'T11' })] }, { d: [second] });
+      assert.deepEqual([l.issue, l.etape, l.cause], ['nonMesurable', 2, 'sansEtat']);
+    }
+    const sansEtat = lu({ d: [dec(), laisseT('menace', { chaine: false })] });
+    assert.deepEqual([sansEtat.issue, sansEtat.etape, sansEtat.cause], ['nonMesurable', 2, 'sansEtat']);
+    assert.equal(lu({ d: [dec(), laisseT('menace')] }).cause, 'sensible', 'chaîné : l\'arrêt est bien affiché');
   });
   it('P13 aucune étape : pas simulée, même quand des conversations sont listées', () => {
     const l = lireParcours({ etapes: [], fils: [{ fil: 1, rangs: 1, suite: false }, { fil: 2, rangs: 2, suite: true }] });
-    assert.deepEqual([l.issue, l.etapes, l.etape, l.cause, l.derniere, l.sansReponse, l.reclamationEnCours], ['pasSimulee', 0, null, null, null, false, false]);
+    assert.deepEqual([l.issue, l.etapes, l.etape, l.cause, l.derniere, l.sansReponse], ['pasSimulee', 0, null, null, null, false]);
     assert.equal(phraseParcours(l), SIMULE.ligne.pasSimulee);
   });
   it('P14 propriété : sur un lot de parcours non seuls, ajouter une étape ou une conversation ne les rend jamais seuls', () => {
@@ -238,7 +252,7 @@ describe('lot 0 : parcours d\'une demande, « traité seul de bout en bout »', 
     }
   });
   it('P15 parcoursLu : chaîne JSON acceptée, formes inattendues = pas simulée, décision illisible = trou, conversation non listée = pas simulée', () => {
-    const brut = { etapes: [{ fil: 1, rang: 1, decision: { source: 'simulation', route: 'modele_brow_x', aujourdhui: 'modele_brow_x', motif: 'modele', code: 'T1', actions: [] } }], fils: [{ fil: 1, rangs: 1, suite: false }] };
+    const brut = { etapes: [{ fil: 1, rang: 1, decision: { source: 'simulation', route: 'modele_brow_x', aujourdhui: 'modele_brow_x', motif: 'modele', code: 'T1', actions: [], chaine: true, faitsNonDates: false, ecart: 'concordant' } }], fils: [{ fil: 1, rangs: 1, suite: false }] };
     assert.equal(lireParcours(parcoursLu(brut)).issue, 'seul');
     assert.deepEqual(parcoursLu(JSON.stringify(brut)), parcoursLu(brut));
     for (const x of [null, undefined, 'pas du json', '{', 12, [], {}, { etapes: 1, fils: [] }, { etapes: [], fils: 'x' }]) assert.deepEqual(parcoursLu(x), { etapes: [], fils: [] });
@@ -251,11 +265,11 @@ describe('lot 0 : parcours d\'une demande, « traité seul de bout en bout »', 
   it('P16 bilan : la somme des issues est le total ; les arrêts couvrent arrêtés et non mesurables ; les sous-comptes sont des parties de « seul » ; arrêts triés', () => {
     const b = bilanParcours(groupes);
     assert.equal(b.total, 19);
-    assert.deepEqual(b.issues, { seul: 4, arrete: 9, nonMesurable: 2, pasSimulee: 4 });
+    assert.deepEqual(b.issues, { seul: 3, reclamationOuverte: 1, arrete: 9, diverge: 0, nonMesurable: 2, pasSimulee: 4 });
     assert.equal(ISSUES_PARCOURS.reduce((x, i) => x + b.issues[i], 0), b.total);
     assert.equal(b.arrets.reduce((x, a) => x + a.n, 0), b.issues.arrete + b.issues.nonMesurable);
-    assert.ok(b.sansReponse <= b.issues.seul && b.reclamationEnCours <= b.issues.seul);
-    assert.deepEqual([b.sansReponse, b.reclamationEnCours], [1, 1]);
+    assert.ok(b.sansReponse <= b.issues.seul);
+    assert.equal(b.sansReponse, 1);
     assert.deepEqual(b.arrets, [{ etape: 1, cause: 'sans_modele', n: 5 }, { etape: 1, cause: 'attente', n: 1 }, { etape: 2, cause: 'sensible', n: 3 }, { etape: 2, cause: 'nonSimulee', n: 2 }]);
     const ordre = b.arrets.map((a) => [a.etape, CAUSES_ARRET.indexOf(a.cause)]);
     assert.deepEqual(ordre, [...ordre].sort((x, y) => x[0]! - y[0]! || x[1]! - y[1]!));
@@ -273,9 +287,96 @@ describe('lot 0 : parcours d\'une demande, « traité seul de bout en bout »', 
   });
   it('lue en base : une décision seule, comme avant (chaîne JSON, forme inattendue = pas simulée)', () => {
     const brut = { source: 'simulation', route: 'exception', aujourdhui: 'exception', motif: 'menace', code: null, actions: ['F1', 3] };
-    assert.deepEqual(decisionSimuleeLue(brut), { source: 'simulation', route: 'exception', aujourdhui: 'exception', motif: 'menace', code: null, actions: ['F1'] });
+    // Aucun fait de mesure dans la ligne : ils restent absents (lus du côté prudent) et le jugement vaut « non jugé ».
+    assert.deepEqual(decisionSimuleeLue(brut), { source: 'simulation', route: 'exception', aujourdhui: 'exception', motif: 'menace', code: null, actions: ['F1'], jugement: 'nonJuge' });
     assert.deepEqual(decisionSimuleeLue(JSON.stringify(brut)), decisionSimuleeLue(brut));
     for (const x of [null, undefined, 'pas du json', '{', 12, [], { source: 'autre' }, { source: 'decision', route: 1 }]) assert.equal(decisionSimuleeLue(x), null);
+  });
+});
+
+describe('lot 3, tranche 1 : mesure honnête (rejeu chaîné)', () => {
+  it('M1 un rang > 1 calculé sans l\'état du précédent est non mesurable à cette étape, jamais « seul » ; le rang 1 n\'a pas besoin d\'état', () => {
+    const l = lu({ d: [dec(), dec({ chaine: false })] });
+    assert.deepEqual([l.issue, l.etapes, l.etape, l.cause], ['nonMesurable', 1, 2, 'sansEtat']);
+    assert.equal(lu({ d: [dec({ chaine: false })] }).issue, 'seul');
+    const absent = dec(); delete absent.chaine;
+    assert.equal(lu({ d: [dec(), absent] }).cause, 'sansEtat', 'champ absent : du côté prudent');
+  });
+  it('M2 un fait modifiable non daté rend l\'étape non comptée (non mesurable), champ absent compris ; un fait daté la compte', () => {
+    const l = lu({ d: [dec({ faitsNonDates: true })] });
+    assert.deepEqual([l.issue, l.etapes, l.etape, l.cause], ['nonMesurable', 0, 1, 'faitsNonDates']);
+    const absent = dec(); delete absent.faitsNonDates;
+    assert.equal(lu({ d: [absent] }).cause, 'faitsNonDates');
+    assert.equal(lu({ d: [dec({ faitsNonDates: false })] }).issue, 'seul');
+    assert.equal(lu({ d: [dec(), dec({ faitsNonDates: true })] }).etape, 2);
+  });
+  it('M3 la chaîne s\'arrête à la première divergence avec l\'équipe : les étapes suivantes ne comptent pas, même non prouvées', () => {
+    const l = lu({ d: [dec(), dec({ jugement: 'divergent' }), dec({ faitsNonDates: true, chaine: false })] });
+    assert.deepEqual([l.issue, l.etapes, l.etape, l.cause], ['diverge', 2, 2, 'divergence']);
+    assert.equal(lu({ d: [dec({ jugement: 'divergent' })] }).issue, 'diverge');
+    // Une divergence sur une conversation en arrête aussi la suivante.
+    assert.equal(lu({ d: [dec({ jugement: 'divergent' })] }, { d: [dec()] }).etapes, 1);
+  });
+  it('M4 une étape non jugée ou non comparable n\'est jamais « seule » ; seul « concordant » la compte', () => {
+    assert.deepEqual([lu({ d: [dec({ jugement: 'nonJuge' })] }).issue, lu({ d: [dec({ jugement: 'nonJuge' })] }).cause], ['nonMesurable', 'nonJugee']);
+    assert.equal(lu({ d: [dec({ jugement: 'nonComparable' })] }).cause, 'nonComparable');
+    const absent = dec(); delete absent.jugement;
+    assert.equal(lu({ d: [absent] }).cause, 'nonJugee', 'champ absent : non jugé');
+    assert.equal(lu({ d: [dec({ jugement: 'concordant' })] }).issue, 'seul');
+  });
+  it('M5 jugementLu : concordant seul est un accord ; non_comparable à part ; tout autre écart connu est une divergence ; inconnu ou absent : non jugé', () => {
+    assert.equal(jugementLu('concordant'), 'concordant');
+    assert.equal(jugementLu('non_comparable'), 'nonComparable');
+    for (const e of ['autre_reponse', 'ticket_manquant', 'ticket_en_trop', 'laisse_mais_automatisable', 'rien_mais_equipe_a_repondu']) assert.equal(jugementLu(e), 'divergent', e);
+    for (const e of [null, undefined, 'nouvel_ecart', 3, '']) assert.equal(jugementLu(e), 'nonJuge', String(e));
+  });
+  it('M6 lue en base : chaine, faitsNonDates et écart sont repris tels quels ; un type inattendu est ignoré (donc prudent)', () => {
+    const brut = { source: 'simulation', route: 'modele_brow_x', aujourdhui: 'modele_brow_x', motif: 'modele', code: 'T1', actions: [], chaine: true, faitsNonDates: false, ecart: 'autre_reponse' };
+    assert.deepEqual([decisionSimuleeLue(brut)!.chaine, decisionSimuleeLue(brut)!.faitsNonDates, decisionSimuleeLue(brut)!.jugement], [true, false, 'divergent']);
+    const mal = decisionSimuleeLue({ ...brut, chaine: 'oui', faitsNonDates: 0 })!;
+    assert.deepEqual([mal.chaine, mal.faitsNonDates], [undefined, undefined]);
+    assert.equal(lu({ d: [dec(), mal] }).cause, 'sansEtat');
+  });
+  it('M7 libellés : chaque cause est dite en mots d\'équipe, au conditionnel, sans mot interdit ; le rendu de l\'étape non comptée nomme l\'étape', () => {
+    for (const c of CAUSES_ARRET) {
+      assert.ok(libelleCause(c).length > 10, c);
+      assert.deepEqual(trouverMotsInterdits(libelleCause(c)).map((m) => m.mot), [], c);
+    }
+    assert.equal(phraseParcours(lu({ d: [dec(), dec({ faitsNonDates: true })] })), 'Non mesurable à l’étape 2 : il aurait décidé sur l’état d’une commande relevé plus tard que le message de la cliente.');
+    assert.equal(phraseParcours(lu({ d: [dec(), dec({ chaine: false })] })), 'Non mesurable à l’étape 2 : cette étape n’a pas été simulée à la suite de la précédente.');
+    assert.equal(phraseParcours(lu({ d: [dec({ jugement: 'divergent' })] })), 'Il aurait fait autre chose que votre équipe à l’étape 1.');
+    assert.deepEqual(trouverMotsInterdits(SIMULE.noteBaisse).map((m) => m.mot), []);
+  });
+  it('M8 bilan : les étapes non comptées s\'affichent par étape et cause ; le compte « seul » ne bouge pas pour une réclamation ouverte', () => {
+    const b = bilanParcours([
+      { p: lu({ d: [dec({ faitsNonDates: true })] }), n: 4 }, { p: lu({ d: [dec(), dec({ chaine: false })] }), n: 2 }, { p: lu({ d: [dec({ jugement: 'divergent' })] }), n: 1 },
+      { p: lu({ d: [reclT()] }), n: 3 }, { p: lu({ d: [dec()] }), n: 5 },
+    ]);
+    assert.deepEqual(b.issues, { seul: 5, reclamationOuverte: 3, arrete: 0, diverge: 1, nonMesurable: 6, pasSimulee: 0 });
+    assert.deepEqual(b.arrets, [{ etape: 1, cause: 'faitsNonDates', n: 4 }, { etape: 2, cause: 'sansEtat', n: 2 }]);
+    const t = texteDe(renderToStaticMarkup(createElement(BilanSimuleVue, { bilan: b })));
+    assert.match(t, /Étape 1, il aurait décidé sur l’état d’une commande relevé plus tard que le message de la cliente : 4/);
+    assert.match(t, /Étape 2, cette étape n’a pas été simulée à la suite de la précédente : 2/);
+  });
+});
+
+describe('lot 3, tranche 1, revue : divergence, texte non mesurable, réclamation', () => {
+  it('D1 une divergence a son propre compte et sa phrase : jamais « laissée », jamais « seule » (mutant : issue arrete)', () => {
+    const l = lu({ d: [dec({ jugement: 'divergent' })] });
+    const b = bilanParcours([{ p: l, n: 2 }, { p: lu({ d: [laisseT()] }), n: 1 }]);
+    assert.deepEqual([b.issues.diverge, b.issues.arrete, b.issues.seul], [2, 1, 0]);
+    const t = texteDe(renderToStaticMarkup(createElement(BilanSimuleVue, { bilan: b })));
+    assert.match(t, /où il aurait fait autre chose que votre équipe : non comptées 2/);
+    assert.match(t, /qu’il vous aurait laissées avant la fin 1/);
+    const h = texteDe(renderToStaticMarkup(createElement(LignesSimulees, { lignes: [{ id: 7, sujet: null, recuLe: MAINTENANT, recuSource: 'gmail' as const, parcours: l }], maintenant: MAINTENANT })));
+    assert.match(h, /Aurait fait autre chose Il aurait fait autre chose que votre équipe à l’étape 1\./);
+    assert.doesNotMatch(h, /Se serait arrêté/);
+  });
+  it('D2 le texte « non mesurable » dit aussi l\'étape simulée mais non comparée ou décidée sur un état tardif', () => {
+    const t = SIMULE.noteNonMesurable(RANG_MAX);
+    assert.match(t, /pas encore comparée à votre réponse/);
+    assert.match(t, /relevé trop tard/);
+    assert.equal(lu({ d: [dec({ jugement: 'nonJuge' })] }).cause, 'nonJugee');
   });
 });
 
@@ -339,10 +440,12 @@ describe('rendu de l\'onglet : honnête, en mots d\'équipe', () => {
     assert.ok(tout.includes(SIMULE.noteReclamation));
     assert.ok(tout.includes(SIMULE.noteNonMesurable(RANG_MAX)));
     assert.ok(tout.includes(SIMULE.pasSimuleeNote(4)));
-    assert.ok(tout.includes('dont une réclamation Futurlog qu’il aurait ouverte, sans réponse de Futurlog connue 1'));
+    assert.ok(tout.includes(SIMULE.noteBaisse));
+    assert.ok(tout.includes('avec une réclamation Futurlog qu’il aurait ouverte, issue inconnue : à part, non comptées 1'));
     const peu = texteDe(renderToStaticMarkup(createElement(BilanSimuleVue, { bilan: bilanParcours([{ p: lu({ d: [dec()] }), n: 3 }]) })));
     assert.ok(peu.includes(SIMULE.noteEtapes));
-    for (const n of [SIMULE.noteReclamation, SIMULE.noteNonMesurable(RANG_MAX), 'on ne sait pas encore ce que le service', 'dont une réclamation']) assert.ok(!peu.includes(n), n);
+    assert.ok(peu.includes(SIMULE.noteBaisse), 'la note sur la baisse du compte est toujours dite');
+    for (const n of [SIMULE.noteReclamation, SIMULE.noteNonMesurable(RANG_MAX), 'on ne sait pas encore ce que le service']) assert.ok(!peu.includes(n), n);
   });
   it('R3 où le service se serait arrêté : « Étape 1, aucun modèle Brow.X ne correspond à ce cas : 6 »', () => {
     const html = renderToStaticMarkup(createElement(BilanSimuleVue, { bilan: b }));
@@ -363,14 +466,16 @@ describe('rendu de l\'onglet : honnête, en mots d\'équipe', () => {
     ];
     const html = renderToStaticMarkup(createElement(LignesSimulees, { lignes, maintenant: MAINTENANT }));
     for (const id of [41, 42, 43, 44, 45, 46]) assert.match(html, new RegExp(`href="/dossiers/${id}"`));
-    for (const i of ['seul', 'arrete', 'pasSimulee', 'nonMesurable']) assert.match(html, new RegExp(`data-issue-simule="${i}"`));
+    for (const i of ['seul', 'arrete', 'pasSimulee', 'nonMesurable', 'reclamationOuverte']) assert.match(html, new RegExp(`data-issue-simule="${i}"`));
     assert.doesNotMatch(html, /data-genre-simule/);
     const t = texteDe(html);
     assert.match(t, /Le service l’aurait traitée seul de bout en bout, en 2 étapes\./);
     assert.match(t, /Le service se serait arrêté à l’étape 2 : message à regarder par une personne/);
     assert.match(t, /Pas encore simulée : le service n’a pas encore lu ni simulé cette demande\./);
     assert.match(t, /Non mesurable au-delà de l’étape 1 : la suite n’est pas simulée\./);
-    assert.match(t, /Le service aurait ouvert une réclamation Futurlog\. La réponse de Futurlog n’est pas simulée : l’étape compte pour l’instant comme faite\./);
+    assert.match(t, /Le service aurait ouvert une réclamation Futurlog\. La réponse de Futurlog n’est pas simulée : la demande reste ouverte\./);
+    assert.match(t, /Le service aurait tout fait seul jusqu’à une réclamation Futurlog, en 2 étapes\. On ne connaît pas l’issue de la réclamation : la demande n’est pas comptée comme traitée seul\./);
+    assert.match(t, /Aurait ouvert une réclamation/);
     assert.match(t, /Aurait traité seul, rien à envoyer/);
     assert.match(t, /Le service l’aurait traitée seul : aucune réponse à envoyer\./);
     assert.match(t, /Dernière étape connue : le service aurait envoyé la réponse type/);

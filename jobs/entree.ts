@@ -16,11 +16,11 @@
 //                               brouillon). C14 vit dans jobs/actions.ts, sur les envois réels du passage, T1 d'abord, brouillons
 //                               exclus (plafond_envois_passage, store/db.ts ; R15 c)
 // contexte.ticketF1             tickets F1 des commandes lues (table tickets, store/db.ts, resumerTicketsF1) : une issue inconnue
-//                               (prevu, ambigu) sur l'une d'elles donne 'ambigu', sinon un ticket créé 'confirme', sinon null. Rejeu : null
+//                               (prevu, ambigu) sur l'une d'elles donne 'ambigu', sinon un ticket créé 'confirme', sinon null. Rejeu : null, sauf rejeu chaîné (EtatSimule)
 // contexte.rebondNotreEnvoi     false : aucun envoi en ombre, un rebond est toujours celui d'un autre et le fil est écarté avant
 // contexte.ticketF1Ouvert       même lecture : un ticket F1 non en échec (aucune fermeture connue). Lu seulement sous
 //                               rebondNotreEnvoi, figé à false : sans effet (aucune exception urgente R15 a) tant que nos rebonds ne
-//                               sont pas reconnus (phase 3). Rejeu : false
+//                               sont pas reconnus (phase 3). Rejeu : false, sauf rejeu chaîné (EtatSimule)
 // canal                         formulaire si le premier message de l'unité vient du formulaire Shopify ; reponse_dans_fil si
 //                               l'équipe a écrit avant l'unité ; sinon email
 // categorie                     champ catégorie du formulaire (eval/extract.ts, parserFormulaire), sinon null. Un libellé inconnu,
@@ -50,7 +50,7 @@
 // fil.messagesSortants          messages sortants avant l'unité, les nôtres compris (T9 premier envoi, R2.3)
 // fil.etat (suite)              AUTO dès qu'un envoi du fil, autre que T9, est constaté (etatApresEnvoi) : la réponse de la cliente est une
 //                               exception (reponse_apres_modele), jamais un nouveau cas ; t6Envoye : ce code est T6
-// fil.modeleDejaEnvoye          code du dernier envoi constaté (statut envoye) du fil, table envois (store/db.ts, envoisDuFil). Rejeu : null.
+// fil.modeleDejaEnvoye          code du dernier envoi constaté (statut envoye) du fil, table envois (store/db.ts, envoisDuFil). Rejeu : null, sauf rejeu chaîné (EtatSimule).
 //                               Nos envois reconnus dans le fil, C11 et la seconde T9 lisent cette valeur sur le chemin réel
 // fil.envoiAmbigu               un envoi du fil à l'issue inconnue (prevu, ambigu) : { messageSortantDansFil: false } (exception, jamais un
 //                               second envoi ni le silence) ; jobs/actions.ts a cherché notre Message-ID dans le fil au début du
@@ -64,7 +64,7 @@
 // historiqueEnvois              envois au même demandeur (haché) OU sur une commande lue du fil, sur 60 jours, envoyés, tentés ou planifiés
 //                               (store/db.ts, envoisRecents ; R4 et doublon 7 jours par (demandeur, commande)) ; modele = code du
 //                               message, ilYaJours fractionnaire depuis l'envoi (ou l'intention). Une ligne planifiée d'un autre fil
-//                               compte comme un envoi (Simon, 2026-11-11). Rejeu : []
+//                               compte comme un envoi (Simon, 2026-11-11). Rejeu : [], sauf rejeu chaîné (EtatSimule)
 // doublons                      fils du même demandeur, du même n° (une absence de n° vaut tout n°) et de même intention A dans le
 //                               passage (R4, R11 e), calculerDoublons : groupés sans l'authentification, l'élu pris parmi les
 //                               fils authentifiés s'il y en a ; jobs/passage.ts route chaque fil non authentifié d'un groupe
@@ -986,6 +986,77 @@ export const SANS_ETAT_STOCKE: EtatStocke = {
   plafondParPassage: null, historiqueEnvois: [], modeleDejaEnvoye: null, envoiTente: false, ticketF1: null, ticketF1Ouvert: false, validation: null,
 };
 
+// --- Rejeu chaîné (lot 3, tranche 1) ---
+// Ce que le service AURAIT laissé après un rang simulé : ce qu'il aurait envoyé, ce qu'il attend. Le rang suivant d'un même fil est rejoué dans cet état
+// (jobs/passage.ts, ParametresPassage.etatSimule) et non comme une demande neuve. Aucune lecture des messages de l'équipe, jamais : l'état ne vient que
+// de la décision simulée du rang précédent. Codes et instants seulement. Écart à la conception : champ frère de `rejeu` (qui reste un nombre de jours),
+// et non `rejeu.etatSimule`.
+export interface EtatSimule {
+  modeleDejaEnvoye: string | null; // code du dernier envoi simulé : T9, T15, T18 y portent l'attente (le routeur la lit par ce code)
+  messagesSortants: number; // nos envois simulés avant le rang suivant (le fil d'un rang > 1 est lu sans les messages de l'équipe : 0 sans cet état)
+  envois: { code: string; le: string }[]; // envois simulés, instant ISO (le message auquel le service aurait répondu)
+  ticketF1: 'confirme' | null; // une réclamation F1 simulée (jamais lue dans Futurlog)
+}
+export const ETAT_SIMULE_VIDE: EtatSimule = { modeleDejaEnvoye: null, messagesSortants: 0, envois: [], ticketF1: null };
+const ENVOIS_SIMULES_MAX = 20;
+
+// Un envoi simulé n'existe que si la route PERMISE AUJOURD'HUI envoie un modèle : une route prévue mais pas encore ouverte (routeAujourdhui = exception)
+// n'envoie rien, comme genreSimule (application/lib/simule.ts).
+export const envoiSimule = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'>): boolean =>
+  s.routeAujourdhui !== 'exception' && s.routeAujourdhui !== 'aucune_action' && s.codeMessage !== null;
+
+export function etatApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date): EtatSimule {
+  const base = avant ?? ETAT_SIMULE_VIDE;
+  const envoie = envoiSimule(sortie);
+  return {
+    modeleDejaEnvoye: envoie ? sortie.codeMessage : base.modeleDejaEnvoye,
+    messagesSortants: base.messagesSortants + (envoie ? 1 : 0),
+    envois: envoie ? [...base.envois, { code: sortie.codeMessage!, le: le.toISOString() }].slice(-ENVOIS_SIMULES_MAX) : base.envois,
+    ticketF1: sortie.actions.includes('F1') ? 'confirme' : base.ticketF1,
+  };
+}
+
+// Lu en base (jsonb) : une forme inattendue vaut « aucun état » (null), jamais un état deviné.
+export function etatSimuleLu(brut: unknown): EtatSimule | null {
+  let v = brut;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return null; } }
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (!Array.isArray(o.envois) || o.envois.length > ENVOIS_SIMULES_MAX) return null;
+  const envois: EtatSimule['envois'] = [];
+  for (const x of o.envois) {
+    if (typeof x !== 'object' || x === null) return null;
+    const e = x as Record<string, unknown>;
+    if (typeof e.code !== 'string' || !/^T\d{1,2}$/.test(e.code) || typeof e.le !== 'string' || Number.isNaN(Date.parse(e.le))) return null;
+    envois.push({ code: e.code, le: e.le });
+  }
+  if (o.modeleDejaEnvoye !== null && (typeof o.modeleDejaEnvoye !== 'string' || !/^T\d{1,2}$/.test(o.modeleDejaEnvoye))) return null;
+  if (typeof o.messagesSortants !== 'number' || !Number.isInteger(o.messagesSortants) || o.messagesSortants < 0 || o.messagesSortants > ENVOIS_SIMULES_MAX) return null;
+  if (o.ticketF1 !== null && o.ticketF1 !== 'confirme') return null;
+  return { modeleDejaEnvoye: o.modeleDejaEnvoye as string | null, messagesSortants: o.messagesSortants, envois, ticketF1: o.ticketF1 };
+}
+
+// Entrées stockées d'un rang > 1 : l'état simulé tient la place des envois et tickets lus en base par un passage réel. L'instant reste celui du calcul
+// (`maintenant`) : le temps écoulé depuis un envoi simulé est donc surestimé, jamais sous-estimé (tranche 4 : horloge par rang).
+export function etatStockeDeSimule(e: EtatSimule, maintenant: Date): EtatStocke {
+  return {
+    ...SANS_ETAT_STOCKE, modeleDejaEnvoye: e.modeleDejaEnvoye, ticketF1: e.ticketF1, ticketF1Ouvert: e.ticketF1 !== null,
+    historiqueEnvois: e.envois.map((x) => ({ modele: x.code, ilYaJours: (maintenant.getTime() - Date.parse(x.le)) / JOUR_MS })),
+  };
+}
+
+// Faits modifiables sous les yeux de la décision : une commande lue (état Futurlog, annulation, remboursement, retour) ou une autre commande du même
+// client. Le diagnostic du routeur ne porte pas de champ « fait lu » (core/route.ts est hors de ce lot) : l'écart par excès est voulu, un excès d'étapes
+// marquées coûte un « non mesurable », un manque ferait compter seul une étape décidée sur un fait périmé. À remplacer en tranche 2 par un champ du
+// diagnostic posé par le routeur lui-même.
+// Une lecture Shopify du client qui a abouti (`historiqueLu`) compte même vide : l'absence de commande (T20, T22, T6) dépend de la fenêtre de 60 jours calculée à l'instant du calcul.
+export const faitsModifiablesLus = (e: Pick<Entree, 'commandes' | 'autresCommandes'> & { historiqueLu?: boolean }): boolean =>
+  Object.keys(e.commandes).length > 0 || e.autresCommandes.length > 0 || e.historiqueLu === true;
+// Non daté : lu par un calcul postérieur de plus d'un jour au message décidé (Futurlog n'est relevé qu'au calcul). Un message sans date : non daté.
+export const FAITS_PERIMES_MS = JOUR_MS;
+export const faitsNonDates = (lus: boolean, messageLe: Date | null, calculLe: Date): boolean =>
+  lus && (messageLe === null || calculLe.getTime() - messageLe.getTime() > FAITS_PERIMES_MS);
+
 export function historiqueDesEnvois(lus: EnvoiLu[], maintenant: Date): Entree['historiqueEnvois'] {
   return lus.map((l) => ({
     modele: l.codeMessage, ilYaJours: (maintenant.getTime() - l.le.getTime()) / JOUR_MS,
@@ -997,8 +1068,11 @@ export function historiqueDesEnvois(lus: EnvoiLu[], maintenant: Date): Entree['h
 // est une exception (R3, reponse_apres_modele) et non un nouveau cas, sinon un second modèle part ou la décision reste muette. T9 garde
 // ses gardes propres au routeur (reprise de la route, seconde T9 et seconde demande interdites, C11). Les états d'attente
 // (EN_ATTENTE_NUMERO_COMMANDE, JUSTIFICATIFS_DEMANDES, ATTESTATION_ATTENDUE) ne sont pas alimentés : leurs reprises mènent à des
-// actions (rattachement_pieces, fiche_validation_humaine) que jobs/actions.ts n'exécute pas ; décision de Simon. VALIDE_HUMAIN l'est (migration
-// 0038) : seulement par une validation de l'équipe dans l'application (EtatStocke.validation), jamais déduit d'un e-mail.
+// actions (rattachement_pieces, fiche_validation_humaine) que jobs/actions.ts n'exécute pas. Cette décision ancienne est remplacée par la section H
+// (docs/propositions-brow-x.md, 2026-11-17, plan-autonomie-90 arbitrage 9) : les attentes seront alimentées par le moteur de conversation (lot 3,
+// tranches 2 et 3), jamais déduites d'un e-mail ; la tranche 1 ne réactive aucun état d'attente (en ombre, l'attente se lit dans le code du dernier
+// envoi simulé, EtatSimule). VALIDE_HUMAIN l'est (migration 0038) : seulement par une validation de l'équipe dans l'application
+// (EtatStocke.validation), jamais déduit d'un e-mail.
 export function etatApresEnvoi(dernierEnvoye: string | null): EtatFil {
   return dernierEnvoye === null || dernierEnvoye === 'T9' ? 'NOUVEAU' : 'AUTO';
 }

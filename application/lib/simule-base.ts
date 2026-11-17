@@ -3,13 +3,15 @@
 // lib/simule-base.spec.ts (le compte de l'onglet est une requête SQL indépendante).
 //
 // Portée : toutes les demandes qui ne sont pas des e-mails ignorés (exclueEnBase) et qui ont au moins une décision du routeur (lue ou simulée).
-// Parcours d'une demande (parcoursEnBase) : TOUS ses rangs simulés (table `simulations`), conversation par conversation (ordre de leur première décision), un rang
-// par (conversation, rang) : la ligne la plus récente, ENSUITE le masque du rang 1 sans réponse (comme store/revue-simulations.ts lireCartes, sauf la décision
+// Parcours d'une demande (parcoursEnBase) : TOUS ses rangs simulés (table `simulations`), conversation par conversation (ordre de leur première décision), UNE SEULE
+// version de l'ombre par demande (celle de sa simulation la plus récente : un rang chaîné ne se lit jamais avec un rang d'une autre version) ; une conversation qui n'a
+// de lignes qu'à une autre version est un trou (« non mesurable »), jamais un repli. Un rang par (conversation, rang) : la ligne la plus récente, ENSUITE le masque du rang 1 sans réponse (comme store/revue-simulations.ts lireCartes, sauf la décision
 // élargie `fil_humain` + `exception`). Une conversation sans simulation visible prend sa dernière décision qui a vraiment lu le message (motif ni `fil_humain`,
 // ni `lecture_impossible`) comme étape 1 (repli PAR conversation, jamais par demande) ; une conversation qui n'a que `fil_humain` n'a aucune étape : un trou.
 // `rangs` : rangs vus au calcul (plafonnés à RANG_MAX) ; `suite` : une reprise (décision `fil_humain` sans simulation, ou message de la cliente) postérieure à la
 // dernière simulation, mêmes conditions que `asimuler` (store/ombre-humain.ts). Le JSON ne porte ni identifiant ni date : le `group by 1` reste valide.
-// Lecture lue ensuite par lireParcours (lib/simule.ts, premier défaut). Codes seulement, aucun texte de cliente.
+// Chaque étape porte trois faits de mesure (lot 3, tranche 1) : rang calculé dans l'état du précédent (`etat_simule` posé), fait modifiable non daté (`faits_non_dates`, null =
+// non daté) et dernier écart de jugement (`concordances`, null = non jugé). Lecture lue ensuite par lireParcours (lib/simule.ts, premier défaut). Codes seulement, aucun texte de cliente.
 import { and, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
@@ -31,16 +33,25 @@ const motifsSansLecture = ['fil_humain', ...MOTIFS_SANS_LECTURE].map((m) => `'${
 const PARCOURS = `(with
  "fl" as (select "dr"."fil_id", row_number() over (order by min("dr"."decide_le"), "dr"."fil_id") as "f"
    from "decisions" "dr" where ${deLaDemande('dr')} and ${routeurSql('dr')} group by "dr"."fil_id"),
+ "vd" as (select "sv0"."version_ombre" as "v" from "simulations" "sv0" join "decisions" "dv0" on "dv0"."id" = "sv0"."decision_id" where ${deLaDemande('dv0')}
+   order by "sv0"."calcule_le" desc, "sv0"."id" desc limit 1),
  "sk" as (select distinct on ("sm"."fil_id", "sm"."rang") "sm"."fil_id", "sm"."rang", "sm"."rangs_du_fil", "sm"."calcule_le", "sm"."message_le", "sm"."reponse_equipe_le",
      ("sm"."rang" = 1 and "sm"."reponse_equipe_le" is null and not ("dsm"."motif" = 'fil_humain' and "dsm"."route" = 'exception')) as "masquee",
-     jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif", 'code', "sm"."code_message", 'actions', "sm"."actions") as "d"
-   from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id" where ${deLaDemande('dsm')}
+     jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif", 'code', "sm"."code_message", 'actions', "sm"."actions",
+       'chaine', ("sm"."etat_simule" is not null), 'faitsNonDates', coalesce("sm"."faits_non_dates", true),
+       'ecart', (select "cs"."ecart" from "concordances" "cs" where "cs"."simulation_id" = "sm"."id" order by "cs"."juge_le" desc, "cs"."id" desc limit 1)) as "d"
+   from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id"
+   where ${deLaDemande('dsm')} and "sm"."version_ombre" = (select "v" from "vd")
    order by "sm"."fil_id", "sm"."rang", "sm"."calcule_le" desc, "sm"."id" desc),
  "sv" as (select * from "sk" where not "sk"."masquee"),
  "lu" as (select distinct on ("dl"."fil_id") "dl"."fil_id", "dl"."decide_le",
-     jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif", 'code', "dl"."code_message", 'actions', "dl"."actions") as "d"
+     jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif", 'code', "dl"."code_message", 'actions', "dl"."actions",
+       'chaine', true, 'faitsNonDates', false,
+       'ecart', (select "cd"."ecart" from "concordances" "cd" where "cd"."decision_id" = "dl"."id" order by "cd"."juge_le" desc, "cd"."id" desc limit 1)) as "d"
    from "decisions" "dl" where ${deLaDemande('dl')} and ${routeurSql('dl')} and "dl"."motif" not in (${motifsSansLecture})
      and "dl"."fil_id" not in (select "sv"."fil_id" from "sv")
+     and not (exists (select 1 from "simulations" "sz" where "sz"."fil_id" = "dl"."fil_id" and "sz"."version_ombre" <> (select "v" from "vd"))
+       and not exists (select 1 from "simulations" "sy" where "sy"."fil_id" = "dl"."fil_id" and "sy"."version_ombre" = (select "v" from "vd")))
    order by "dl"."fil_id", "dl"."decide_le" desc, "dl"."id" desc),
  "et" as (select "fil_id", "rang", "d" from "sv" union all select "fil_id", 1, "d" from "lu"),
  "vu" as (select "fil_id", max("calcule_le") as "le" from "sv" group by "fil_id" union all select "fil_id", "decide_le" from "lu")

@@ -27,6 +27,9 @@ import {
 } from './ombre-humain.ts';
 import type { CibleOmbre, DepsOmbre, OptionsOmbre } from './ombre-humain.ts';
 import { CLE_FILS_REJOUES, OMBRE_FILS_DEPART, OMBRE_FILS_MAX, simulationsDeFils } from '../store/ombre-fils.ts';
+import { etatsSimules } from '../store/simulations.ts';
+import { ETAT_SIMULE_VIDE } from './entree.ts';
+import type { EtatSimule } from './entree.ts';
 import { versionDuRouteur } from './passage.ts';
 import type { Sources } from './passage.ts';
 
@@ -107,7 +110,7 @@ interface Faux {
 }
 function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
   classifier?: () => ResultatClassifieur; ouvert?: boolean; arret?: boolean; table?: boolean; verrou?: boolean; verrouOmbre?: boolean; observations?: Observation[];
-  fils?: number | Error; clore?: () => Promise<void>; rangsFaits?: number[]; ouvertes?: Map<number, Date>; eligibles?: number; fermees?: [number, string | null][];
+  fils?: number | Error; clore?: () => Promise<void>; rangsFaits?: number[]; ouvertes?: Map<number, Date>; eligibles?: number; fermees?: [number, string | null][]; etats?: [number, EtatSimule | null][];
 } = {}): Faux {
   const ordre: string[] = [];
   const lignes: LigneOmbre[] = [];
@@ -136,6 +139,8 @@ function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
     sources: async () => { ordre.push('sources'); return src.sources; },
     lireObservations: async () => o.observations ?? [],
     rangsSimules: async () => new Set(o.rangsFaits ?? []),
+    // Rangs déjà écrits : par défaut, un état vide (rien envoyé) ; `etats` pose un état précis, ou null (ligne sans état, d'avant la migration 0040).
+    etatsSimules: async () => new Map<number, EtatSimule | null>(o.etats ?? (o.rangsFaits ?? []).map((r): [number, EtatSimule | null] => [r, ETAT_SIMULE_VIDE])),
     rangsOuverts: async () => o.ouvertes ?? new Map(),
     fermerRangOuvert: async (_f, _v, rang, r) => { o.fermees?.push([rang, r.id]); return true; },
     ...(o.eligibles === undefined ? {} : { compterCibles: async () => o.eligibles! }),
@@ -287,8 +292,12 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     ]);
     assert.deepEqual(f.simulations.map((x) => x.reponseEquipeLe?.toISOString()), ['2026-11-10T08:00:00.000Z', '2026-11-10T09:30:00.000Z', '2026-11-10T09:50:00.000Z']);
     assert.deepEqual(f.simulations.map((x) => x.messageLe?.toISOString()), ['2026-11-10T07:00:00.000Z', '2026-11-10T09:00:00.000Z', '2026-11-10T09:40:00.000Z']);
+    // Rejeu chaîné (lot 3, tranche 1) : le rang 1 envoie T6 (simulé) ; les rangs 2 et 3 sont rejoués DANS CET ÉTAT (modèle déjà envoyé : une réponse de la cliente
+    // n'est plus une demande neuve), donc exception `reponse_apres_modele`, jamais un second envoi. Avant la tranche 1, les trois rangs sortaient en T6.
+    assert.deepEqual(f.simulations.map((x) => [x.route, x.codeMessage]), [['modele_brow_x', 'T6'], ['exception', null], ['exception', null]]);
+    assert.deepEqual(f.simulations.slice(1).map((x) => x.motif), ['reponse_apres_modele', 'reponse_apres_modele']);
     for (const x of f.simulations) {
-      assert.deepEqual([x.route, x.codeMessage, x.versionOmbre, x.source, x.decisionId], ['modele_brow_x', 'T6', 'routeur-ombre', 'chaine', 1 + (nCible - 1)]);
+      assert.deepEqual([x.versionOmbre, x.source, x.decisionId], ['routeur-ombre', 'chaine', 1 + (nCible - 1)]);
       assert.equal(typeof x.etape, 'string');
       assert.equal(x.texteInattendu, null, 'fil sans pièce jointe : la sous-raison du texte n\'est jamais écrite');
     }
@@ -296,6 +305,66 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     const comptes = f.clotures[0]!.bilan.comptes!;
     assert.deepEqual([comptes.simulations, comptes.lignes_ombre, comptes.rangs_neufs, comptes.fils_lus], [3, 1, 3, 1]);
     assert.equal(f.src.appels.lireFil, 1, 'Gmail lu une seule fois par fil, pas une fois par rang');
+  });
+
+  // --- Lot 3, tranche 1 : rejeu chaîné et mesure honnête ---
+  it('s1a. un rang 2 qui suit un modèle simulé n\'est plus routé comme une demande neuve : reponse_apres_modele, état du rang 1 gardé (T6 envoyé, un message sortant)', async () => {
+    const f = faux([cible('a')], { a: echanges('a') });
+    await executerOmbre(f.deps, CHAINE);
+    const [r1, r2, r3] = f.simulations;
+    assert.deepEqual([r1!.route, r1!.codeMessage], ['modele_brow_x', 'T6']);
+    assert.deepEqual([r2!.route, r2!.motif, r2!.etape], ['exception', 'reponse_apres_modele', 'reponse_apres_modele']);
+    assert.equal(r2!.sansClassifieur, true, 'le routeur sort avant A et B à cette étape (core/route.ts) : les vetos ne sont rejoués qu\'en tranche 2 (mode reprise)');
+    assert.deepEqual(r1!.etatSimule, { modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: '2026-11-10T07:00:00.000Z' }], ticketF1: null });
+    assert.deepEqual(r2!.etatSimule, r1!.etatSimule, 'rien envoyé au rang 2 : l\'état reste celui du rang 1');
+    assert.deepEqual(r3!.etatSimule, r1!.etatSimule);
+  });
+
+  it('s1b. aucun second envoi simulé dans un même fil : un seul rang envoie, quel que soit le nombre de rangs', async () => {
+    const f = faux([cible('a')], { a: echanges('a') });
+    await executerOmbre(f.deps, CHAINE);
+    assert.equal(f.simulations.filter((x) => x.route === 'modele_brow_x' && x.codeMessage !== null).length, 1);
+    assert.equal(f.simulations.reduce((n, x) => n + (x.etatSimule?.messagesSortants ?? 0), 0), 3, 'état constant à 1 sur trois rangs, jamais 2');
+    assert.ok(f.simulations.every((x) => (x.etatSimule?.messagesSortants ?? 0) === 1));
+  });
+
+  it('s1c. rang > 1 sans état précédent (ligne d\'avant la migration 0040 ou rang manquant) : jamais rejoué comme une demande neuve, aucun appel, compté', async () => {
+    const f = faux([cible('a')], { a: echanges('a') }, { rangsFaits: [1], etats: [[1, null]] });
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual(f.simulations, []);
+    assert.equal(f.src.appels.classifier ?? 0, 0);
+    assert.deepEqual([r.comptes.rangs_sans_etat_precedent, r.comptes.rangs_neufs ?? 0], [2, 0]);
+    // Même cas, le rang 1 de la même exécution fournit l'état au rang 2 : rien n'est sauté.
+    const g = faux([cible('b')], { b: echanges('b') });
+    const rg = await executerOmbre(g.deps, CHAINE);
+    assert.equal(rg.comptes.rangs_sans_etat_precedent ?? 0, 0);
+    assert.equal(g.simulations.length, 3);
+  });
+
+  it('s1d. le rang 2 repart de l\'état STOCKÉ du rang 1 (autre exécution) : T6 déjà envoyé, donc reponse_apres_modele ; l\'état vide donnerait un second T6', async () => {
+    const etat: EtatSimule = { modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: '2026-11-10T07:00:00.000Z' }], ticketF1: null };
+    const f = faux([cible('a')], { a: echanges('a') }, { rangsFaits: [1], etats: [[1, etat]] });
+    await executerOmbre(f.deps, CHAINE);
+    assert.deepEqual(f.simulations.map((x) => [x.rang, x.route, x.motif]), [[2, 'exception', 'reponse_apres_modele'], [3, 'exception', 'reponse_apres_modele']]);
+    const vide = faux([cible('b')], { b: echanges('b') }, { rangsFaits: [1], etats: [[1, ETAT_SIMULE_VIDE]] });
+    await executerOmbre(vide.deps, CHAINE);
+    assert.deepEqual(vide.simulations.map((x) => [x.rang, x.route, x.codeMessage]), [[2, 'modele_brow_x', 'T6'], [3, 'exception', null]], 'état vide : un second T6 serait simulé, d\'où la garde');
+  });
+
+  it('s1e. fait modifiable non daté : commande lue et message de plus d\'un jour avant le calcul = faits_non_dates ; moins d\'un jour, ou aucun fait lu : faux', async () => {
+    const avecCommande: FilGmail = { id: 'k', messages: [{ ...client('k-c1'), texte: 'Bonjour, ma commande #15400 indiquée livrée, je n\'ai rien reçu.' }, equipe('k-e1')] };
+    const frais = faux([cible('k')], { k: avecCommande });
+    await executerOmbre(frais.deps, CHAINE);
+    assert.equal(frais.simulations[0]!.faitsNonDates, false, 'message de 3 h avant le calcul : daté');
+    const vieux = faux([cible('k')], { k: avecCommande });
+    await executerOmbre({ ...vieux.deps, maintenant: () => new Date('2026-11-12T07:00:01Z') }, CHAINE);
+    assert.equal(vieux.simulations[0]!.faitsNonDates, true, '48 h : non daté');
+    const sansFait = faux([cible('a')], { a: repondu('a') });
+    await executerOmbre({ ...sansFait.deps, maintenant: () => new Date('2026-11-14T07:00:00Z') }, CHAINE);
+    assert.equal(sansFait.simulations[0]!.faitsNonDates, true, 'revue : lecture Shopify aboutie mais vide, message ancien : non daté (la fenêtre de 60 jours part du calcul)');
+    const recent = faux([cible('a')], { a: repondu('a') });
+    await executerOmbre(recent.deps, CHAINE);
+    assert.equal(recent.simulations[0]!.faitsNonDates, false, 'lecture vide, message de moins d\'un jour : daté');
   });
 
   it('s2. seuls les rangs manquants sont calculés (rang 1 déjà simulé à cette version : rangs 2 et 3, deux fois plus tôt aucun appel refait)', async () => {
@@ -693,8 +762,33 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     const r2 = await executerOmbre(deps, CHAINE);
     assert.equal(r2.issue, 'fait', 'le fil incomplet est redevenu cible');
     assert.deepEqual(await rangs(), [1, 2, 3]);
+    // Rejeu chaîné sur le vrai stockage, entre deux exécutions : les rangs 2 et 3 ont été rejoués dans l'état du rang 1 LU EN BASE (T6 déjà envoyé), jamais comme demandes neuves.
+    assert.deepEqual((await base.sql`select rang, route, motif from simulations order by rang`).map((x) => [x.rang, x.route, x.rang === 1 ? 'modele' : x.motif]), [[1, 'modele_brow_x', 'modele'], [2, 'exception', 'reponse_apres_modele'], [3, 'exception', 'reponse_apres_modele']]);
+    assert.deepEqual((await base.sql`select rang, etat_simule->>'modeleDejaEnvoye' as m, (etat_simule->>'messagesSortants')::int as n, faits_non_dates as f from simulations order by rang`).map((x) => [x.rang, x.m, x.n, x.f]), [[1, 'T6', 1, false], [2, 'T6', 1, false], [3, 'T6', 1, false]]);
     await base.sql`update essais_ombre set derniere_tentative = now() - interval '13 hours'`;
     assert.equal((await executerOmbre(deps, CHAINE)).issue, 'aucune_cible', 'complet : plus cible');
+  });
+
+  it('s6. migration 0040 sur le vrai stockage : un rang > 1 dont le rang 1 est une ligne SANS état (d\'avant 0040) n\'est jamais rejoué comme une demande neuve ; la contrainte refuse un état mal formé', async () => {
+    const deux: FilGmail = { id: 'a', messages: [client('a-c1', '2026-11-10T07:00:00Z'), equipe('a-e1', '2026-11-10T08:00:00Z'), client('a-c2', '2026-11-10T09:00:00Z'), equipe('a-e2', '2026-11-10T09:30:00Z')] };
+    await decisionReelle('a', 'a-c1');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const src = sourcesFaux({ a: deux });
+    const deps = { ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT };
+    assert.equal((await executerOmbre(deps, { ...CHAINE, maxSimulations: 1 })).issue, 'fait');
+    await base.sql`update simulations set etat_simule = null, faits_non_dates = null`; // la ligne de l'ancienne version du code
+    await base.sql`update essais_ombre set derniere_tentative = now() - interval '13 hours'`;
+    const r2 = await executerOmbre(deps, CHAINE);
+    assert.deepEqual((await base.sql`select rang from simulations order by rang`).map((x) => x.rang), [1], 'le rang 2 n\'est pas calculé sans l\'état du rang 1');
+    assert.equal(r2.comptes.rangs_sans_etat_precedent, 1);
+    for (const mauvais of ['[]', '{"x":1}', '{"modeleDejaEnvoye":"F1","messagesSortants":1,"envois":[],"ticketF1":null}', '{"modeleDejaEnvoye":null,"messagesSortants":1,"envois":"x","ticketF1":null}', '{"modeleDejaEnvoye":null,"messagesSortants":1,"envois":[],"ticketF1":"ouvert"}']) {
+      await assert.rejects(() => base.sql.unsafe(`update simulations set etat_simule = '${mauvais}'::jsonb`), /simulations_etat_simule/, mauvais);
+    }
+    await base.sql`update simulations set etat_simule = ${JSON.stringify({ modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: '2026-11-10T07:00:00.000Z' }], ticketF1: null })}::jsonb`;
+    // Lecture par version : l'état d'un rang d'une AUTRE version de l'ombre ne nourrit jamais un rang de celle-ci.
+    const [{ version_ombre: courante }] = await base.sql`select version_ombre from simulations`;
+    assert.deepEqual([...(await etatsSimules(base.db, 'a', courante)).keys()], [1]);
+    assert.deepEqual([...(await etatsSimules(base.db, 'a', 'autre-version')).keys()], [], 'aucun état d\'une autre version');
   });
 
   it('enquête et proposition ouvertes (enquete_active, proposition_active = oui) : l\'ombre n\'écrit aucune enquête ni proposition, seuls A et B sont appelés', async () => {

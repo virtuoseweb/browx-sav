@@ -15,11 +15,11 @@ import { RANG_MAX } from '../../store/schema-simulations.ts';
 import { DEMANDES, SIMULE } from '../lib/vocabulaire-equipe.ts';
 
 type Marque = keyof typeof SIMULE.marqueur;
-const FAMILLE: Record<Marque, Famille> = { seul: 'etat-envoi', seulRien: 'etat-clos', arrete: 'etat-attention', nonMesurable: 'etat-clos', pasSimulee: 'etat-clos' };
+const FAMILLE: Record<Marque, Famille> = { seul: 'etat-envoi', seulRien: 'etat-clos', reclamationOuverte: 'etat-attention', arrete: 'etat-attention', diverge: 'etat-attention', nonMesurable: 'etat-clos', pasSimulee: 'etat-clos' };
 
 export function BilanSimuleVue({ bilan }: { bilan: BilanParcours }) {
   const { issues } = bilan;
-  const notes = [SIMULE.noteEtapes, bilan.reclamationEnCours > 0 ? SIMULE.noteReclamation : '', issues.nonMesurable > 0 ? SIMULE.noteNonMesurable(RANG_MAX) : '', issues.pasSimulee > 0 ? SIMULE.pasSimuleeNote(issues.pasSimulee) : ''].filter((x) => x !== '');
+  const notes = [SIMULE.noteEtapes, SIMULE.noteBaisse, issues.reclamationOuverte > 0 ? SIMULE.noteReclamation : '', issues.nonMesurable > 0 ? SIMULE.noteNonMesurable(RANG_MAX) : '', issues.pasSimulee > 0 ? SIMULE.pasSimuleeNote(issues.pasSimulee) : ''].filter((x) => x !== '');
   return (
     <section className="dm-simule-bilan" aria-labelledby="titre-simule-comptes" data-bilan-simule>
       <h2 id="titre-simule-comptes" className="dm-etiquette">{SIMULE.titreComptes}</h2>
@@ -32,7 +32,6 @@ export function BilanSimuleVue({ bilan }: { bilan: BilanParcours }) {
               <dd>{issues[i]}</dd>
             </div>
             {i === 'seul' && bilan.sansReponse > 0 && <div data-compte-simule="sansReponse"><dt>{SIMULE.comptes.sansReponse}</dt><dd>{bilan.sansReponse}</dd></div>}
-            {i === 'seul' && bilan.reclamationEnCours > 0 && <div data-compte-simule="reclamationEnCours"><dt>{SIMULE.comptes.reclamationEnCours}</dt><dd>{bilan.reclamationEnCours}</dd></div>}
           </Fragment>
         ))}
       </dl>
@@ -57,7 +56,7 @@ export function LignesSimulees({ lignes, maintenant, noms }: { lignes: LigneSimu
     <ul className="dm-lignes" aria-label={SIMULE.legende} data-lignes-simulees>
       {lignes.map((l) => {
         const p = l.parcours;
-        const secondaire = p.reclamationEnCours ? SIMULE.ligne.reclamation : p.issue !== 'arrete' && !p.sansReponse && p.derniere !== null ? SIMULE.ligne.derniere(phraseSimulee(p.derniere)) : null;
+        const secondaire = p.issue === 'reclamationOuverte' ? SIMULE.ligne.reclamation : p.issue !== 'arrete' && !p.sansReponse && p.derniere !== null ? SIMULE.ligne.derniere(phraseSimulee(p.derniere)) : null;
         const marque: Marque = p.issue === 'seul' && p.sansReponse ? 'seulRien' : p.issue;
         // Même règle que les autres onglets (components/dossiers-nommes.tsx) : jamais l'empreinte, « Nom indisponible » sans nom vérifié.
         const nom = noms === undefined ? null : nomCourt(l.client === null || noms === null ? undefined : noms[l.client]?.nom) ?? nomAffiche(noms, l.client, 'equipe');
