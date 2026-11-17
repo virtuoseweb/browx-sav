@@ -13,14 +13,15 @@ Votre commande n° {numero_commande} étant déjà à un stade avancé de prépa
 
 Merci pour votre compréhension et votre confiance.
 
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Variables
 
-- `{prenom}` : prénom de la commande Shopify, après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5). Règle du repli sans prénom à figer (le modèle A2 utilise « Bonjour, » : `client-colisee-en-attente.fr.md`).
-- `{numero_commande}` : format ouvert (question 14 du §10 de `docs/routage.md`), après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5).
+- `{prenom}` : prénom de la commande Shopify, après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5). Sans prénom sûr : « Bonjour, » (repli de `core/modeles.ts`, comme `client-colisee-en-attente.fr.md`).
+- `{numero_commande}` : `#12345` (`^#\d{5}$`, format des autres modèles), après contrôle d'identité (`docs/flux-ou-est-mon-colis.md` §5).
 
 ## Statut
 
-Action proposée : T13. Bloquée : à brancher (états autorisés, source et regex des variables à figer).
+Validé le 2026-11-16, ombre d'abord (décision G1 de Simon, `docs/propositions-brow-x.md` section G : toutes les réponses types sont acceptées ; ce qui retient un envoi, c'est l'interrupteur général et le réglage du sujet, pas le modèle). Signature G2.
+Code T13 déclaré au lot 1 (fichier, variables `{prenom}` et `{numero_commande}`, flux 1). Statut : branché le 2026-11-16 (lot 5) : annulation ou modification sur une commande colisée depuis au plus 1 jour ouvré (Shopify `UNFULFILLED`), ou en route (40, 55, 60) avec un mouvement récent daté, tous les colis dans ces états, identité par la voie 1, 2 ou 3, aucun signal de R8 ; un changement d'adresse ou de point relais, une modification sans changement de contenu ou qui parle du lieu, de l'envoi ou d'une consigne de livraison, un colis immobile, un retour ou un remboursement restent à l'équipe (`docs/routage.md` §3.1, §5.3). Faits relus juste avant l'envoi (revue du lot 5) : suivi Futurlog, commande Shopify, âge rejoué (`trop_tard_a_revoir`, `commande_deja_traitee`, `etat_change`). Envoi réel retenu par les réglages du flux 1.

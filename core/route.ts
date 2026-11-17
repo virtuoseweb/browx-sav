@@ -3,6 +3,7 @@
 // vient du code, des vetos, des signaux, de la concordance A = B, des données réelles, de la table du §3, de
 // l'information manquante du §4 et de la checklist du §5. Toute incertitude devient une exception, jamais une action, sauf
 // le doute que la demande de précision T9 peut lever (point 9, Simon, 2026-11-10 : §4 point 7).
+import { stripQuoted } from './anonymize.ts';
 import {
   ENLEVEMENT_AU_PLUS_TARD_MIN,
   memeJourParis,
@@ -12,10 +13,11 @@ import {
   prochainEnvoi,
   prochainPassage,
 } from './route/calendrier.ts';
-import { FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, preuveDemandeRetour } from './route/lexiques.ts';
+import { FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, preuveDemandeRetour } from './route/lexiques.ts';
 import type { Familles } from './route/lexiques.ts';
 import {
   chiffres,
+  chiffresVoisins,
   codesPostaux,
   formaterNumero,
   numeroSeul,
@@ -25,9 +27,9 @@ import {
   referencesTemporelles,
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
-import { contexteDesPieces, issueDesPieces } from './route/pieces.ts';
+import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient } from './route/texte.ts';
-import { INTENTIONS, MESSAGES_BLOQUES, MODELES, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
+import { INTENTIONS, MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -47,11 +49,15 @@ export * from './route/types.ts';
 
 // --- Constantes de la spec ---
 const FENETRE_R6_JOURS = 15; // N : valeur de départ, à recaler avec M1 (R6)
-const IMMOBILE_N_JO = 2; // N = 2 jours ouvrés (§3.1, ligne C, Brow.X, 2026-11-10, point 7)
-const RECENT_N_JO = 2; // N = 2 jours ouvrés : « mouvement récent » de la ligne B, T11 (Simon, 2026-11-15, à confirmer par Brow.X) ; strictement moins de N
+export const IMMOBILE_N_JO = 2; // N = 2 jours ouvrés (§3.1, ligne C, Brow.X, 2026-11-10, point 7)
+export const RECENT_N_JO = 2; // N = 2 jours ouvrés : « mouvement récent » de la ligne B, T11 (Simon, 2026-11-15, à confirmer par Brow.X) ; strictement moins de N
 // T10 : garde d'âge de la ligne A du §3.1 (« créée il y a 15 jours au plus »), la fenêtre R6 en JOURS CALENDAIRES (date de création Shopify, comme
 // R5 et R6), non les jours ouvrés des seuils de suivi ; au-delà, une commande « en préparation » est une anomalie, pas un message d'attente.
-const COMMANDE_EN_PREPARATION_MAX_JOURS = FENETRE_R6_JOURS;
+// Garde d'âge de T10 (§3.1 A, 2026-11-16, remplace la fenêtre R6 de 15 jours calendaires) : au plus 1 jour ouvré depuis la création Shopify.
+// La préparation va de 21 h la veille à 15 h, l'enlèvement suit après 16 h (docs/capacites-sav.md) : une commande encore en 1, 25 ou 30 après plus
+// d'un jour ouvré est une anomalie que l'équipe doit voir, et « en cours de préparation, très prochainement » y serait faux (seul dossier fermé de
+// l'export : commande du lundi encore en préparation le samedi, 3 jours ouvrés avec un férié). Resserrement : un cas sort de T10, aucun n'y entre.
+export const COMMANDE_EN_PREPARATION_MAX_JO = 1;
 const PIECE_MIN_KO = 30; // R12 d
 const MOTS_MAX_REPRISE = 25; // R3
 const MOTS_COURT = 20; // « message court » du veto de sans_demande (§2.1) : seuil nommé
@@ -96,6 +102,46 @@ const RETRAIT_EN_DIFFICULTE: readonly RegExp[] = [
   'kein|keinen code*',
 ].map((m) => motif(m));
 
+// T13 (« trop tard », décision de Simon du 2026-11-16, docs/routage.md §3.1 annulation et modification) : états où le modèle est vrai, d'après la
+// règle d'annulation de Brow.X du 2026-10-29 (docs/capacites-sav.md) : colisée (30 avec colis) ou en route (40, 55, 60). Ailleurs il serait faux :
+// à 1 l'équipe annule elle-même, à 25 et 30 non colisé un ticket Futurlog annule, à 70 le colis non retiré revient puis est remboursé, à 90 c'est une
+// rétractation. UNE seule constante, lue par le candidat et par la ligne de la table (deux listes laissaient vivre le mutant « 70 »).
+// Exportée : relue par l'exécuteur avant l'envoi de T13 (jobs/actions.ts, suiviPermis), jamais recopiée.
+export const ETATS_COLIS_TROP_TARD: readonly number[] = [30, 40, 55, 60];
+// Un changement d'adresse ou de point relais n'est jamais le « trop tard » du modèle : l'équipe a une issue (transporteur, redirection, nouvelle
+// commande). Jamais « code postal » ici : la cliente le cite pour prouver son identité (voie 2), ce n'est pas une demande de changement.
+const ADRESSE_OU_RELAIS: readonly RegExp[] = [
+  'adresse*|address*|direccion*|indirizzo*|anschrift*',
+  'relais|relay|locker*|consigne*|domicile|abholstation*|packstation*',
+  'rediriger|redirig*|redirection*',
+].map((m) => motif(m));
+// Revue du lot 5 (2026-11-16) : une modification n'est un T13 que sur un marqueur POSITIF de changement de contenu (liste fermée ci-dessous), et
+// jamais quand le message parle du lieu ou de l'envoi (« faire livrer chez ma mère », « livrer à mon travail », « changer le lieu de livraison » :
+// changement d'adresse sans le mot, que l'équipe peut encore rediriger). Fermer plutôt qu'énumérer : sans marqueur, l'équipe répond
+// (intention_modification_sans_flux). Jamais « retirer » seul : il dit aussi « retirer un colis » au relais. L'annulation n'exige aucun marqueur.
+// Consignes de livraison (téléphone, digicode, voisine qui réceptionne…) : « ajouter » ne suffit pas, elles vont à l'équipe, qui peut encore les
+// transmettre. Jetons anglais exacts, jamais un préfixe qui lirait un mot français (« production », « coloration » ; leçon des lexiques).
+// Fermé du côté sûr : « déjà expédiée, puis-je ajouter un article ? » va aussi à l'équipe (mesure en ombre, tasks/todo.md T13-MARQUEURS-MESURE).
+const CONTENU_MODIFIE: readonly RegExp[] = [
+  'ajout*|rajout*|article*|produit*|quantite*|teinte*|couleur*',
+  'add|adding|added|item|items|product|products|quantity|quantities|shade|shades|colour|colours|color|colors',
+].map((m) => motif(m));
+const LIEU_OU_ENVOI: readonly RegExp[] = [
+  'livr*|lieu*|chez|ailleurs|envoy*|expedi*',
+  'telephone*|portable|digicode*|interphone*|etage*|batiment*|appartement*|destinataire*|voisin*|gardien*|receptionn*|nom|prenom',
+  'deliver*|ship|shipping|send|phone|mobile|doorcode|floor|building|apartment|recipient|neighbour|neighbor|name',
+].map((m) => motif(m));
+// T15 (2026-11-16) : seule la catégorie déclarée par la cliente dans le formulaire désigne une question produit. autre_sav couvre aussi le paiement,
+// le remboursement et les réclamations, pour lesquels « merci pour l'intérêt » serait faux ; la sous-catégorie de l'IA est une étiquette de vue,
+// jamais lue par le routeur. Libellé français seul : T15 est écrit en français (politique du 2026-11-10).
+const CATEGORIE_QUESTION_PRODUIT = 'Question sur un produit';
+// T18 (lot 6, 2026-11-16) : même critère que T15, la catégorie déclarée par l'expéditrice. Aucun sous-type « partenariat » n'est ajouté aux prompts
+// SYSTEME_A et SYSTEME_B : l'évaluation (eval/classify-run.ts) lit la clé et appelle l'API, hors de portée de ce lot, et changer les prompts
+// déplacerait toutes les lectures sans mesure. Un e-mail de partenariat reste donc à l'équipe. Libellé français seul (T18 est écrit en français).
+const CATEGORIE_PARTENARIAT = 'Partenariat / Collaboration';
+// T16 : une cliente qui choisit « Retour / Remboursement » demande une décision (rembourser, reprendre, échanger) : l'équipe la prend.
+const CATEGORIE_RETOUR = 'Retour / Remboursement';
+
 // R12 d : tant que connectors/gmail.ts ne lit pas la taille des images en ligne, CLOS est désactivé (tout « Merci »
 // va en exception aujourd'hui) ; la route cible reste aucune_action.
 const CLOS_ACTIF = false;
@@ -109,21 +155,30 @@ const COMPATIBLES: Record<string, readonly Intention[] | 'toutes'> = {
   'Question sur un produit': 'toutes',
 };
 
-// Signaux de R8 qui bloquent chaque action (spec R8, §5.3).
-const BLOQUE_PAR: Record<'suivi' | 'T3' | 'T4' | 'T6' | 'T7', readonly Signal[]> = {
+// Signaux de R8 qui bloquent chaque action (spec R8, §5.3). T13 : tous (un défaut, un événement du transporteur ou une autre commande changent
+// la réponse : l'équipe lit). T16 (lot 6, 2026-11-16) : tous sauf le défaut, qui est sa demande (un colis reçu sans contenu, un retour déjà posté,
+// des vérifications faites ou une autre commande font une autre réponse). T18 : tous (un partenariat n'en porte aucun).
+const BLOQUE_PAR: Record<'suivi' | 'T3' | 'T4' | 'T6' | 'T7' | 'T13' | 'T16' | 'T18', readonly Signal[]> = {
   suivi: ['evenement_transporteur', 'autre_commande', 'sante'],
   T3: ['defaut', 'sante', 'retour_deja_poste', 'parcours_deja_tente', 'colis_recu_sans_contenu', 'autre_commande', 'evenement_transporteur'],
   T4: [...SIGNAUX],
+  T13: [...SIGNAUX],
+  T16: SIGNAUX.filter((s) => s !== 'defaut'),
+  T18: [...SIGNAUX],
   T6: ['colis_recu_sans_contenu', 'autre_commande', 'sante'],
   T7: ['colis_recu_sans_contenu', 'verifications_deja_faites', 'autre_commande', 'evenement_transporteur', 'sante'],
 };
 
 // Point 9 (§4 point 7) : un doute ne mène à T9 que si la reprise peut aboutir. C11 interdit T4, T6 et T7 après T9 :
 // seules ces intentions restent joignables, et seules leurs familles propres du §2.1 peuvent être levées par la reprise.
+// Lot 2 (2026-11-16, docs/routage.md §4 point 7) : point_relais et facture n'y entrent pas (un point relais déclenche
+// evenement_transporteur et veto_t9 ; une auto-erreur sur une facture ne se répare pas en renvoyant la facture) ; facture n'y
+// entrera qu'avec un T14 branché. Le veto levable de la branche des familles reste limité à suivi_colis et retractation.
 const JOIGNABLES_APRES_T9: readonly Intention[] = ['suivi_colis', 'retractation'];
 const FAMILLES_ADMISES_T9: readonly string[] = ['autoErreur', 'nonReception'];
 // Constat 7 généralisé : dans une divergence, chaque lecture doit être joignable après T9 ou sans flux. Une lecture sans
-// flux, si elle est juste, mène après la reprise à l'équipe sans contradiction ; produit_defectueux non : un défaut est une
+// flux, si elle est juste, mène après la reprise à l'équipe sans contradiction (autre_sav et hors_perimetre admis, jamais
+// joignables : une T9 suivie d'une réponse d'attente ferait deux messages automatiques sans contenu ; lot 2, 2026-11-16) ; produit_defectueux non : un défaut est une
 // plainte que l'équipe lit sans question préalable (sondes PA1b, PA2). erreur_preparation mènerait à T4, interdit (C11).
 const SANS_FLUX_ADMIS_T9: readonly Intention[] = [
   'annulation', 'modification', 'facture', 'point_relais', 'autre_sav', 'hors_perimetre', 'sans_demande', 'suivi_retour',
@@ -257,6 +312,10 @@ function plausible(
     case 'retractation':
     case 'erreur_preparation':
       return [40, 55, 60, 70, 90].includes(c.etat) && dansFenetre();
+    // T16 (lot 6, 2026-11-16) : un défaut se constate sur un produit reçu, donc une commande livrée, dans la fenêtre de R6. Sans ce cas, un n° faible
+    // (objet de notification) serait toujours hors fenêtre et une autre commande livrée récemment ne serait jamais une concurrente.
+    case 'produit_defectueux':
+      return c.etat === 90 && dansFenetre();
     default:
       return false;
   }
@@ -326,7 +385,7 @@ export function sousRaisons(e: Entree, sortie: Sortie): string[] {
   if (sortie.motif === 'piece_jointe_inattendue' || sortie.motif === 'texte_a_lire_pieces') {
     codes.push(e.piecesJointes > 0 ? 'jointe' : 'en_ligne');
   }
-  // Pièce non demandée, texte lu (mesure seule) : ce que le texte aurait donné, motif d'une étape du graphe située après la pièce jointe.
+  // Pièce non demandée, texte lu : ce que le texte aurait donné, motif d'une étape du graphe située après la pièce jointe (veto éventuel : sousRaisonPieces).
   if (sortie.motif === 'piece_jointe_inattendue' && sortie.diagnostic.texteInattendu !== undefined) codes.push(`texte_${sortie.diagnostic.texteInattendu.motif}`);
   // Lecture des pièces demandées (2026-11-15) : raison d'une pièce non lue, consigne lue dans une pièce, pièces lues conformes (codes fermés).
   if (sortie.diagnostic.sousRaisonPieces !== undefined) codes.push(sortie.diagnostic.sousRaisonPieces);
@@ -452,11 +511,38 @@ export function router(e: Entree): Sortie {
     // routeAujourdhui (sinon une clôture « Merci » + photo passerait). Placée avant la garde de lecture : un seul motif final.
     if (pieceInattendue && diagPiece !== null) {
       pieceInattendue = false;
-      gardeDeLecture = false;
       pointRelaisAGarder = false;
-      const texteInattendu = { route: p.route, motif: p.motif, lu: lectureValidee };
-      const rendue = exception('piece_jointe_inattendue', 'R2.2, §4 ligne X', { urgente: urgencePiece });
-      return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu } };
+      const texteInattendu = { route: p.route, motif: p.motif, lu: lectureValidee, codeMessage: p.codeMessage ?? null };
+      // G4 (Simon, 2026-11-16) : la pièce non demandée est lue, avec une consigne neutre, mais elle ne décide jamais seule. Elle ne s'ouvre que
+      // lecture ouverte, sur une route du TEXTE (jamais routeAujourdhui) hors exception, pour une pièce jointe que le passage peut lire (aucune
+      // image en ligne au-dessus du seuil : elle ne serait pas lue) et sans garde de lecture en jeu (texte sous un en-tête de la boutique, masque :
+      // le motif de la base reste, la règle n'est pas desserrée). Codes absents : pieces_a_lire (interne) pour un code de CODES_OUVRABLES_PIECE,
+      // jamais pour un autre (aucun coût). Codes lus : la route du texte passe si aucun veto (sous-raison inattendues_neutres), consigne_ia pour une
+      // consigne lue, sinon piece_jointe_inattendue avec la sous-raison veto_<code>.
+      const lisible = e.lecturePieces === true && e.piecesJointes > 0 && !pieceEnLigne && !(gardeDeLecture && motifDeLaBase !== null);
+      let veto: string | null = 'non_lue';
+      if (lisible && p.route !== 'exception') {
+        if (e.pieces === undefined) {
+          if (estCodeOuvrablePiece(texteInattendu.codeMessage)) {
+            gardeDeLecture = false;
+            const s = exception('pieces_a_lire', 'R2.2 lecture de la pièce non demandée', { urgente: urgencePiece });
+            return { ...s, diagnostic: { ...s.diagnostic, texteInattendu } };
+          }
+        } else veto = vetoPieceNonDemandee(e.pieces, texteInattendu.codeMessage);
+      }
+      if (veto === 'consigne') {
+        gardeDeLecture = false;
+        diag.sousRaisonPieces = 'piece';
+        const s = exception('consigne_ia', 'R2.1, R2.2 consigne lue dans une pièce non demandée', { urgente: urgencePiece });
+        return { ...s, diagnostic: { ...s.diagnostic, texteInattendu } };
+      }
+      if (veto !== null) {
+        gardeDeLecture = false;
+        const rendue = exception('piece_jointe_inattendue', 'R2.2, §4 ligne X', { urgente: urgencePiece });
+        const sousRaison = veto === 'non_lue' ? {} : { sousRaisonPieces: `veto_${veto}` };
+        return { ...rendue, diagnostic: { ...diagPiece, sansClassifieur: diag.sansClassifieur, texteInattendu, ...sousRaison } };
+      }
+      diag.sousRaisonPieces = 'inattendues_neutres'; // aucun veto : la sortie du texte passe, avec les gardes qui suivent
     }
     if (gardeDeLecture && motifDeLaBase !== null && p.route !== 'exception') {
       diag.lectureElargie = { route: p.route, motif: p.motif };
@@ -608,9 +694,12 @@ export function router(e: Entree): Sortie {
         actions: ['rattachement_pieces', 'fiche_validation_humaine'],
       });
     }
-    // Pièce que le flux n'a pas demandée : jamais lue par l'IA, même lecture ouverte (registre de traitement, accord de sous-traitance). Le TEXTE
-    // du message, lui, suit le chemin ordinaire (A et B le lisent) pour mesurer ce que le service aurait fait : la garde de fin() rend toujours
-    // l'exception piece_jointe_inattendue et note la route ou le motif du texte (`texteInattendu`). Aucune ouverture : mesure seulement.
+    // Pièce que le flux n'a pas demandée : le TEXTE du message suit le chemin ordinaire (A et B le lisent) ; la garde de fin() rend
+    // piece_jointe_inattendue et note la route du texte (`texteInattendu`), sauf G4 (2026-11-16) : lecture ouverte et texte menant à un code de
+    // CODES_OUVRABLES_PIECE, la pièce est lue (pieces_a_lire) et, sans veto, la route du texte passe (vetoPieceNonDemandee).
+    // T16 (lot 6, 2026-11-16) : des pièces après notre demande de photos sont la réponse attendue, pas une pièce inattendue. Elles vont à l'équipe,
+    // qui les regarde et décide ; aucune décision automatique ne suit (pas de flux après T16, pièces non lues par l'IA).
+    if (e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye === 'T16') return exception('photos_produit_recues', 'T16, R2.2');
     pieceInattendue = true;
     urgencePiece = urgenceR9(false, true);
     diagPiece = { ...diag, etape: 'piece_jointe', numerosStricts: [], numeroRetenu: null, signaux: [...L.signaux] };
@@ -801,6 +890,23 @@ export function router(e: Entree): Sortie {
   }
   diag.numeroRetenu = numeroRetenu;
   diag.numeroFaible = numeroFaible;
+  // Ancrage du n° retenu (R6, décision 8 de Simon, 2026-11-16) : ÉCRIT par la cliente (corps strict, réponse à l'e-mail A ou à T9, objet sans
+  // préfixe de réponse et non reconnu comme notification), ou porté par l'objet d'une NOTIFICATION reconnue de la boutique à laquelle elle répond.
+  // Un objet « Re: » non reconnu n'est ni l'un ni l'autre ; le n° de la base (R4) n'est jamais ancré. Le n° du champ du formulaire arrive dans le
+  // corps du message (« Numéro de commande : … ») : il est écrit.
+  // Revue du lot 4 (2026-11-16) : « écrit » ne lit que les lignes de la cliente. Le texte lu peut garder la citation de la boutique quand elle n'est
+  // pas finale (signature posée sous elle sans « -- », réponse écrite sous elle : jobs/entree.ts lireTexteMessage) ; stripQuoted écarte les lignes
+  // « > » et tout ce qui suit un en-tête de citation reconnu (« Le … a écrit : », « De : … Envoyé : », séparateurs). Un n° écrit sous la citation
+  // n'est donc pas ancré (R6 entier : échec fermé). strictCorps reste inchangé pour les autres contrôles (deux n°, n° faible, non ancrés).
+  const strictEcrit = numerosStricts(
+    [...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), ...e.messages.map((m) => m.texte)].map((t) => stripQuoted(t)).join('\n'),
+  );
+  const nRetenu = numeroRetenu === null ? null : chiffres(numeroRetenu);
+  const numeroEcrit =
+    nRetenu !== null && !numeroDeLaBase &&
+    (strictEcrit.includes(nRetenu) || (numeroForce !== null && chiffres(numeroForce) === nRetenu) ||
+      (!objetNotification && !PREFIXES_REPONSE.test(e.objet) && strictObjet.includes(nRetenu)));
+  const numeroDeNotification = nRetenu !== null && !numeroDeLaBase && !numeroEcrit && objetNotification && strictObjet.includes(nRetenu);
 
   // Familles propres à l'intention concordante (§2.1) : le veto du §2.1 plus bas, et le garde-fou du doublon rattaché.
   const propres: Record<string, readonly (keyof Familles)[]> = {
@@ -809,6 +915,10 @@ export function router(e: Entree): Sortie {
     livre_non_recu: ['nonReception', 'livre'],
     retractation: ['autoErreur'],
     erreur_preparation: ['envoiErrone'],
+    // T16 (lot 6) : sans cette entrée, tout défaut deviendrait veto_defaut.
+    produit_defectueux: ['defaut'],
+    annulation: ['annulMod'],
+    modification: ['annulMod'],
   };
 
   // =============== Doublon, relance, rattachement (étape 6 bis, R4, R11 e) : avant toute décision, T9 comprise ===============
@@ -835,15 +945,40 @@ export function router(e: Entree): Sortie {
   // --- T9 : demande de précision ouverte (§4, §5.3) ---
   if (manqueT9 !== null) return demanderPrecision(manqueT9);
 
+  // produit_defectueux n'y est plus (lot 6, 2026-11-16) : il passe les vetos et les signaux, puis sa ligne du §3.1 (T16). Avant, il sortait ici, AVANT
+  // les vetos : un défaut avec une allergie sortait en intention_produit_defectueux_sans_flux, jamais en veto_sante (motif gardé pour l'historique).
   const aucuneIntentionAction: readonly Intention[] = [
-    'produit_defectueux', 'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
+    'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
   ];
+  // T18 (lot 6, 2026-11-16) : seul un partenariat DÉCLARÉ dans le formulaire (catégorie repliée « Partenariat / Collaboration »), lu hors_perimetre
+  // par A et B (concordance déjà faite), continue vers les vetos et la branche T18 plus bas ; tout autre hors_perimetre garde l'exception d'avant.
+  // Revue du lot 6 : la catégorie n'est qu'une déclaration ; le message lui-même doit parler d'un partenariat (collaboration, ambassadrice, influence,
+  // contenu, UGC) sans demander une formation, des tarifs, un achat en gros ou un emploi (partenariatEcrit). La ligne « Commande : » du formulaire
+  // est retirée avant la lecture : le champ n° est obligatoire et souvent rempli par « partenariat ». Sinon : l'exception d'avant le lot.
+  const candidatT18 =
+    intention === 'hors_perimetre' && e.canal === 'formulaire' && e.categorie !== null && plier(e.categorie) === plier(CATEGORIE_PARTENARIAT) &&
+    partenariatEcrit(texteLu.replace(/^[ \t]*Commande : .*$/gm, ''));
+  // T15 (2026-11-16, docs/routage.md §3.1 question produit) : réponse d'attente à une question produit DÉCLARÉE par la cliente (catégorie du
+  // formulaire), lue autre_sav par A et B, sans aucun n° (fort, faible ou non ancré), sans famille du §2.1, signal ni sous-type, d'un expéditeur
+  // authentifié (jamais une réponse à une adresse usurpée), premier message du fil. Le modèle dit « notre équipe reviendra vers vous » : la demande
+  // reste à l'équipe après l'envoi (MESSAGES_ATTENTE). Sans prénom (« Bonjour, ») : aucune commande lue, aucun prénom sûr. Sinon : l'exception d'avant.
+  if (
+    intention === 'autre_sav' && e.canal === 'formulaire' && e.categorie !== null && plier(e.categorie) === plier(CATEGORIE_QUESTION_PRODUIT) &&
+    forts.size + faibles.size === 0 && nonAncres.length === 0 && famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 &&
+    sousType === null && e.expediteur.authentifie && e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0
+  ) {
+    diag.etape = 'table';
+    return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T15', motif: 'question_produit_attente', regle: '§3.1 question produit, T15 (2026-11-16)' });
+  }
   // T12 : un point relais lu sur une commande à l'état 70 continue vers la table ; tout autre cas garde l'exception d'avant.
   const etatDuNumero = numeroRetenu === null ? undefined : e.commandes[numeroRetenu]?.etat;
   const candidatT12 = (intention === 'point_relais' || intention === 'suivi_colis') && etatDuNumero === 70;
   if (candidatT12) sansPointRelais = true;
   if (intention === 'point_relais' && candidatT12) pointRelaisAGarder = true;
-  if (aucuneIntentionAction.includes(intention) && !(intention === 'point_relais' && candidatT12)) {
+  // T13 : une annulation ou une modification sur une commande à un état de ETATS_COLIS_TROP_TARD continue vers la table (vetos, signaux, R5, R6,
+  // identité, puis la ligne du §3.1) ; sans n° ou à un autre état (1, 25, 70, 90), l'exception d'avant, urgence R9 comprise.
+  const candidatT13 = (intention === 'annulation' || intention === 'modification') && etatDuNumero !== undefined && ETATS_COLIS_TROP_TARD.includes(etatDuNumero);
+  if (aucuneIntentionAction.includes(intention) && !(intention === 'point_relais' && candidatT12) && !candidatT13 && !candidatT18) {
     diag.etape = 'table';
     return exception(`intention_${intention}_sans_flux`, '§3.1');
   }
@@ -874,12 +1009,32 @@ export function router(e: Entree): Sortie {
     return demanderPrecision('objet_de_la_demande');
   }
   const signaux = signauxEffectifs();
-  const flux = intention === 'suivi_colis' || intention === 'point_relais' ? 'suivi' : intention === 'retractation' ? 'T3' : intention === 'erreur_preparation' ? 'T4' : null;
+  const flux = intention === 'suivi_colis' || intention === 'point_relais' ? 'suivi' : intention === 'retractation' ? 'T3' : intention === 'erreur_preparation' ? 'T4'
+    : intention === 'annulation' || intention === 'modification' ? 'T13' : intention === 'produit_defectueux' ? 'T16' : intention === 'hors_perimetre' ? 'T18' : null;
   const bloqueurs = flux !== null ? BLOQUE_PAR[flux] : [...BLOQUE_PAR.T6, ...BLOQUE_PAR.T7];
   const bloque = bloqueurs.filter((s) => signaux.has(s));
   if (bloque.length > 0) return exception(`signal_${bloque[0]}`, 'R8');
   if (sousType === 'portail_en_echec') return exception('sous_type_portail_en_echec', 'R8 parcours_deja_tente');
   if (sousType === 'article_en_trop' || sousType === 'colis_vide') return exception(`sous_type_${sousType}`, 'R8 veto par les données, §3.1');
+
+  // =============== T18 : partenariat déclaré, réponse d'attente (lot 6, 2026-11-16, docs/routage.md §3.1) ===============
+  // Après les vetos des familles et des signaux, avant la sortie numero_absent (un partenariat n'a pas de n°). Le modèle dit « nous étudions chaque
+  // proposition et revenons vers vous » : la demande reste à l'équipe après l'envoi (MESSAGES_ATTENTE). Sans prénom : aucune commande lue.
+  if (candidatT18) {
+    diag.etape = 'table';
+    // Une conversation déjà ouverte (« Re: Contrat ») : l'équipe a déjà échangé, une réponse d'attente serait fausse.
+    if (PREFIXES_REPONSE.test(e.objet) && !objetNotification) return exception('conversation_en_cours', '§3.1 hors périmètre partenariat, T18 (conversation en cours)');
+    // Jamais une réponse à une adresse usurpée : expéditeur authentifié, sans Reply-To différent (R13 a).
+    if (!e.expediteur.authentifie || e.expediteur.replyToDifferent)
+      return exception('partenariat_expediteur_non_verifie', '§3.1 hors périmètre partenariat, T18 (R13 a)');
+    // Une offre de vente, de distribution ou de service n'est pas une proposition de partenariat (lexique DEMARCHAGE).
+    if (L.demarchage) return exception('demarchage_commercial', '§3.1 hors périmètre partenariat, T18 (démarchage)');
+    // Un n° (retenu, faible, de la base ou non ancré) : une cliente qui parle aussi d'une commande, l'équipe lit.
+    if (numeroRetenu !== null || numeroFaible || nonAncres.length > 0)
+      return exception('partenariat_avec_commande', '§3.1 hors périmètre partenariat, T18 (n° de commande)');
+    if (e.fil.etat !== 'NOUVEAU' || e.fil.messagesSortants > 0) return exception('conversation_en_cours', '§3.1 hors périmètre partenariat, T18 (conversation en cours)');
+    return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T18', motif: 'partenariat_reponse_attente', regle: '§3.1 hors périmètre partenariat, T18 (G1, 2026-11-16)' });
+  }
 
   // =============== Livré non reçu sans n° : e-mail A (T6) ===============
   if (intention === 'livre_non_recu' && numeroRetenu === null) {
@@ -945,9 +1100,38 @@ export function router(e: Entree): Sortie {
   }
   if (numeroFaible && !plausible(cmd, intention)) return exception('numero_faible_hors_fenetre', 'R5');
 
-  // R6 : commande concurrente plausible.
-  const concurrentes = e.autresCommandes.filter((a: AutreCommande) => plausible(a, intention));
-  if (concurrentes.length > 0) return exception('commande_concurrente_plausible', 'R6', { lecture: false });
+  // R6 : commande concurrente plausible (docs/routage.md R6, §12 a et b ; décision 8 de Simon, 2026-11-16).
+  // Toute intention : une commande créée après le plus récent message de l'unité n'est pas celle dont parle la cliente (l'ombre lit Shopify au
+  // moment de la simulation). Date de création ou date des messages absente ou illisible : comptée.
+  const datesMessages = e.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite);
+  const dernierMessage = datesMessages.length === 0 ? null : Math.max(...datesMessages);
+  const avantLeMessage = (a: AutreCommande): boolean => {
+    const creee = a.creeeLe == null ? NaN : Date.parse(a.creeeLe);
+    return dernierMessage === null || !Number.isFinite(creee) || creee <= dernierMessage;
+  };
+  // Le veto n'est levé que pour un suivi ou un point relais (T10, T11, T12 citent le n° retenu ; F1 et T1 le gardent plus bas).
+  const suiviOuRelais = intention === 'suivi_colis' || intention === 'point_relais';
+  // §12 a : n° écrit à un chiffre près (ou deux chiffres adjacents échangés) d'une autre commande non annulée, QUEL QUE SOIT SON ÉTAT : faute de
+  // frappe possible, la demande reste à l'équipe (une commande livrée n'est pas plausible pour R6 mais peut être celle visée).
+  if (
+    suiviOuRelais && numeroEcrit &&
+    e.autresCommandes.some((a) => a.etat !== 6 && avantLeMessage(a) && a.numero !== null && chiffresVoisins(chiffres(a.numero), nRetenu!))
+  )
+    return exception('commande_concurrente_plausible', 'R6, §12 a (chiffres voisins)', { lecture: false });
+  const concurrentes = e.autresCommandes.filter((a: AutreCommande) => plausible(a, intention) && avantLeMessage(a));
+  let r6PourF1EtT1 = false; // veto levé pour T10, T11, T12 seulement ; F1 (ligne C) et T1 le gardent (R6, liste des actions)
+  if (concurrentes.length > 0) {
+    // N° de notification : levé seulement si chaque concurrente est plus ancienne que la retenue (créée un jour antérieur ; le même jour, n° Shopify
+    // plus petit). Une date manquante, ou une concurrente sans n°, garde le veto.
+    const plusAncienne = (a: AutreCommande): boolean => {
+      if (a.numero === null || a.creeeIlYaJours === null || cmd.creeeIlYaJours === null) return false;
+      if (a.creeeIlYaJours > cmd.creeeIlYaJours) return true;
+      return a.creeeIlYaJours === cmd.creeeIlYaJours && Number(chiffres(a.numero)) < Number(nRetenu);
+    };
+    const ancre = numeroEcrit ? concurrentes.every((a) => a.numero !== null) : numeroDeNotification && concurrentes.every(plusAncienne);
+    if (!suiviOuRelais || !ancre) return exception('commande_concurrente_plausible', 'R6', { lecture: false });
+    r6PourF1EtT1 = true;
+  }
 
   // Identité (C7, R13).
   const voie1 = premiereVoie(cmd);
@@ -986,12 +1170,14 @@ export function router(e: Entree): Sortie {
       if (etat === 90) return exception('suivi_90_ambigu', '§3.1 suivi 90');
       if (cmd.remboursement || cmd.retourExistant) return exception('commande_deja_traitee', '§3.1 règle générale');
       // T10 (cas A) : commande 1 ou 25, ou 30 sans aucun colis ; Shopify non traitée (sinon Futurlog et Shopify se contredisent, C9) ;
-      // créée il y a au plus FENETRE_R6_JOURS jours (au-delà, une préparation « imminente » est une anomalie). Le colis colisé (35, lu 30)
+      // créée il y a au plus COMMANDE_EN_PREPARATION_MAX_JO jour ouvré (absent ou illisible : exception) ; commande ni incomplète ni en stock
+      // insuffisant (R10 : « très prochainement » serait faux ; non lu aujourd'hui, donc exception, échec fermé). Le colis colisé (35, lu 30)
       // garde A2 plus bas. Identité : voie 1, 2 ou 3 seulement (T10 divulgue le n° de commande, aucune variante sans n°).
       if ([1, 25].includes(etat) || (etat === 30 && !cmd.colise && cmd.etatsColis.length === 0)) {
         if (cmd.fulfillment !== 'UNFULFILLED') return exception('etat_incoherent_futurlog_shopify', '§3.1 A, C9');
-        if (cmd.creeeIlYaJours === null || cmd.creeeIlYaJours > COMMANDE_EN_PREPARATION_MAX_JOURS)
-          return exception('commande_en_preparation_trop_ancienne', '§3.1 A (fenêtre R6, 15 jours calendaires)');
+        if (cmd.creeeIlYaJO == null || cmd.creeeIlYaJO > COMMANDE_EN_PREPARATION_MAX_JO)
+          return exception('commande_en_preparation_en_retard', '§3.1 A (au plus 1 jour ouvré, 2026-11-16)');
+        if (cmd.commandeIncomplete) return exception('commande_en_preparation_incomplete', '§3.1 A, R10');
         if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T10 divulgue le n°)');
         return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T10', motif: 'commande_en_preparation', regle: '§3.1 A, T10 (2026-11-15)', prenom });
       }
@@ -1014,6 +1200,8 @@ export function router(e: Entree): Sortie {
         if (cmd.fulfillment !== 'UNFULFILLED') return exception('etat_incoherent_futurlog_shopify', '§3.1 colisé, C9');
         if (cmd.ageColisageMinJO !== null && cmd.ageColisageMinJO > 1) return ligneC();
         if (cmd.ageColisageMaxJO !== null && cmd.ageColisageMaxJO <= 1) {
+          // R6 levé pour T10 à T12 seulement : T1 garde le veto plein (docs/routage.md R6, liste des actions ; décision du 2026-11-16).
+          if (r6PourF1EtT1) return exception('commande_concurrente_plausible', 'R6 (F1, T1 : veto plein)', { lecture: false });
           return avecEnvoi({
             route: 'flux_1_A2',
             codeMessage: 'T1',
@@ -1102,6 +1290,59 @@ export function router(e: Entree): Sortie {
         prenom,
       });
     }
+    case 'annulation':
+    case 'modification': {
+      // T13 (2026-11-16, docs/routage.md §3.1) : « trop tard » seulement sur une commande colisée depuis 1 jour ouvré au plus, ou en route avec un
+      // mouvement récent daté, tous les colis dans ces états. Une colisée plus ancienne, ou un colis immobile, est une réclamation à faire (ligne C) :
+      // l'équipe répond. Règles propres à T13 : aucune sortie ne partage la clé (motif, règle) d'un nœud du suivi.
+      if (cmd.remboursement || cmd.retourExistant) return exception('commande_deja_traitee', '§3.1 trop tard, T13 (déjà traitée)');
+      const colise = etat === 30 && cmd.colise;
+      const enRoute = etat !== 30 && ETATS_COLIS_TROP_TARD.includes(etat);
+      if (!colise && !enRoute) return exception(intention === 'annulation' ? 'intention_annulation_sans_flux' : 'intention_modification_sans_flux', '§3.1');
+      if (cmd.etatsColis.length === 0 || !cmd.etatsColis.every((c) => ETATS_COLIS_TROP_TARD.includes(c)))
+        return exception('etats_colis_non_homogenes', '§3.1 trop tard, T13');
+      // « Colisé » suppose Shopify UNFULFILLED (§3.1) ; sinon Futurlog et Shopify se contredisent (C9).
+      if (colise && cmd.fulfillment !== 'UNFULFILLED') return exception('etat_incoherent_futurlog_shopify', '§3.1 trop tard, T13 (C9)');
+      if (ADRESSE_OU_RELAIS.some((m) => contient(plier(texteLu), m)))
+        return exception('changement_adresse_ou_relais', '§3.1 trop tard, T13 (adresse ou relais, 2026-11-16)');
+      if (intention === 'modification') {
+        const replie = plier(texteLu);
+        if (!CONTENU_MODIFIE.some((m) => contient(replie, m)) || LIEU_OU_ENVOI.some((m) => contient(replie, m)))
+          return exception('intention_modification_sans_flux', '§3.1');
+      }
+      if (colise) {
+        if (cmd.ageColisageMinJO !== null && cmd.ageColisageMinJO > 1) return exception('trop_tard_colis_immobile', '§3.1 trop tard, T13 (ligne C)');
+        if (cmd.ageColisageMaxJO === null || cmd.ageColisageMaxJO > 1) return exception('historique_colisage_insuffisant', '§3.1 trop tard, T13 (âge du colisage)');
+      } else {
+        if (cmd.immobileJO === null) return exception('historique_insuffisant', '§3.1 trop tard, T13 (mouvement daté)');
+        if (cmd.immobileJO > IMMOBILE_N_JO) return exception('trop_tard_colis_immobile', '§3.1 trop tard, T13 (ligne C)');
+        // 55 et 60 : l'immobilité n'est qu'une borne basse sans changement d'état daté par nos passages (comme T11).
+        if (etat !== 40 && cmd.changementEtatDate !== true) return exception('historique_insuffisant', '§3.1 trop tard, T13 (mouvement daté)');
+      }
+      if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T13 divulgue le n°)');
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T13', motif: 'commande_trop_avancee', regle: '§3.1 trop tard, T13 (2026-11-16)', prenom });
+    }
+    case 'produit_defectueux': {
+      // T16 (lot 6, 2026-11-16, docs/routage.md §3.1) : demande de photos avant toute décision, seulement là où le modèle est juste. Les vetos (santé,
+      // menace, familles), les signaux (BLOQUE_PAR.T16), R5, R6 (plausible : livrée dans la fenêtre) et l'identité sont passés plus haut.
+      // Une conversation déjà ouverte avec l'équipe (« Re: » hors notification de la boutique) : l'équipe poursuit.
+      if (PREFIXES_REPONSE.test(e.objet) && !objetNotification) return exception('conversation_en_cours', '§3.1 produit défectueux, T16 (conversation en cours)');
+      // Un remboursement, un retour, un échange ou une annulation demandé (ou la catégorie « Retour / Remboursement ») : une décision que l'équipe prend.
+      if (L.autreIntentionProuvee || (e.canal === 'formulaire' && categorieCanonique(e.categorie) === CATEGORIE_RETOUR))
+        return exception('defaut_decision_demandee', '§3.1 produit défectueux, T16 (décision demandée)');
+      // T16 demande « une photo sur laquelle le défaut est visible » : pour une pompe ou un produit qui ne prend pas, l'équipe donne d'abord un conseil.
+      // Un défaut écrit dans une autre langue n'est pas découpé (dommageVisible : français seul) : il reste à l'équipe.
+      if (!L.dommageVisible || L.defautFonctionnel) return exception('defaut_non_visible', '§3.1 produit défectueux, T16 (défaut non visible)');
+      // Un produit reçu : commande et tous ses colis livrés (90).
+      if (etat !== 90 || cmd.etatsColis.length === 0 || !cmd.etatsColis.every((c) => c === 90))
+        return exception('produit_defectueux_non_livre', '§3.1 produit défectueux, T16 (commande non livrée)');
+      if (cmd.remboursement || cmd.retourExistant || cmd.articleRembourse) return exception('commande_deja_traitee', '§3.1 produit défectueux, T16 (déjà traitée)');
+      if (cmd.ecartParcelOrderLines === true) return exception('ecart_parcel_lines_autre_intention', '§3.1 dernier paragraphe, R7');
+      // Aucun contrôle des articles cités : T16 ne nomme aucun produit, et la comparaison de chaînes refuserait des cas justes ; le risque d'une
+      // mauvaise commande est tenu par R6, autre_commande, l'identité et l'état 90. Identité : voie 1, 2 ou 3 (T16 divulgue le n°).
+      if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T16 divulgue le n°)');
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T16', motif: 'produit_defectueux_photos', regle: '§3.1 produit défectueux, T16 (G1, 2026-11-16)', prenom });
+    }
     default:
       return exception('intention_sans_ligne', '§3.1 règle générale');
   }
@@ -1131,6 +1372,13 @@ export function router(e: Entree): Sortie {
     const bloquantes = famillesActives.filter((f) => !FAMILLES_ADMISES_T9.includes(f));
     if (bloquantes.length > 0 || famillesActives.length > 1 || livreNonRecu || signauxEffectifs().size > 0)
       return exception('veto_t9', '§5.3 T9');
+    // Liste du point 9 (Simon, 2026-11-06) : une demande de remboursement reste à l'équipe, jamais T9 (lot 2, 2026-11-16). Après la santé
+    // et les vetos, pour toutes les T9 (deux manques, doute, numero_absent) ; exception() recalcule l'urgence R9 (t9Candidat), comme pour
+    // urgence_prime_sur_precision. Exemption (revue du lot 2) : un verbe de retour du produit ET une lecture `retractation` de A ou de B,
+    // seule lecture dont la reprise aboutit à T3 ; sinon la reprise donnerait T10 à T12, une réponse de suivi à une demande de remboursement.
+    const retractationLue = [e.A?.intention, e.B?.intention].includes('retractation');
+    if (L.remboursement && (L.remboursementSansRetour || !retractationLue))
+      return exception('remboursement_demande', '§4 point 4, liste du point 9 (remboursement)');
     if (nonAncres.length > 0) return exception('numero_probable_non_ancre', 'R5');
     if (urgenceR9(false)) return exception('urgence_prime_sur_precision', '§4 point 4, R9');
     const urgentIndice = [e.A?.intention, e.B?.intention].some(
@@ -1156,6 +1404,8 @@ export function router(e: Entree): Sortie {
 
   // --- Ligne C : ticket Futurlog puis modèle de réclamation ---
   function ligneC(): Sortie {
+    // F1 ouvre un ticket Futurlog : une erreur de commande y coûte davantage, R6 garde le veto plein (docs/routage.md R6, 2026-11-16).
+    if (r6PourF1EtT1) return exception('commande_concurrente_plausible', 'R6 (F1, T1 : veto plein)', { lecture: false });
     if (e.contexte.ticketF1 === 'ambigu') return exception('ecriture_futurlog_ambigue', '§6');
     return avecEnvoi({
       route: 'flux_1_C',
@@ -1199,9 +1449,10 @@ export function router(e: Entree): Sortie {
     variante?: string | null;
   }): Sortie {
     const code = p.codeMessage;
-    // C11, §5.3 T9 : après T9, jamais T4, T6 ni T7 (seconde demande) ; les actions de la route reprise restent permises, une fois : T1, T3,
-    // F1 puis T2, et T10, T11, T12 (suivi, branchés le 2026-11-15 : la reprise d'un suivi dont le n° manquait aboutit à la ligne A, B ou point relais).
-    if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && (code === 'T4' || code === 'T6' || code === 'T7'))
+    // C11, §5.3 T9 : après T9, jamais un message de nature « demande » (NATURE_APRES_T9, core/route/types.ts, source unique : T4, T6, T7, T16) ;
+    // les réponses de la route reprise restent permises, une fois : T1, T3, F1 puis T2, et T10, T11, T12 (suivi, branchés le 2026-11-15 : la reprise
+    // d'un suivi dont le n° manquait aboutit à la ligne A, B ou point relais). T9 a sa garde propre (seconde_t9_interdite).
+    if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && code !== 'T9' && NATURE_APRES_T9[code] === 'demande')
       return exception('seconde_demande', 'C11, §5.3 T9');
     const bloqueAujourdhui = MESSAGES_BLOQUES.includes(code);
     const recuLe =

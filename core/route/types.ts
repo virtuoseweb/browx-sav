@@ -50,15 +50,28 @@ export type Signal = (typeof SIGNAUX)[number];
 export const MANQUES = ['objet_de_la_demande', 'produit_concerne', 'numero_commande'] as const;
 export type Manque = (typeof MANQUES)[number];
 
-// Liste fermée d'actions (spec §5.1). Les messages sont T1..T9, les tickets F1..F5, X l'exception.
-export type CodeMessage = 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9' | 'T10' | 'T11' | 'T12';
+// Liste fermée d'actions (spec §5.1). Les messages sont T1 à T18 (sans T14 ni T17), les tickets F1..F5, X l'exception.
+// T13, T15, T16, T18 (lot 1, 2026-11-16, décision G1 de Simon) : déclarés (fichier, variables, libellés, avis « à corriger ») ; T13 et T15 branchés
+// au lot 5, T16 et T18 au lot 6 (docs/routage.md §3.1), en ombre d'abord. Jamais 'T14' (facture : aucune source du PDF, le texte annonce une
+// pièce que le rendu ne joindrait pas ; sans le code, son émission est impossible à la compilation) ni 'T17' (colis non retiré : aucun état Futurlog
+// connu ne prouve le retour à l'expéditeur ; templates/client-colis-non-retire.fr.md n'a aucun code). docs/routage.md §5.1.
+export type CodeMessage =
+  | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9' | 'T10' | 'T11' | 'T12' | 'T13' | 'T15' | 'T16' | 'T18';
 export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'rattachement_pieces' | 'fiche_validation_humaine';
 
-// T2, T4, T9 sont bloqués aujourd'hui (spec §5.1) ; T1, T3, T5, T6, T7, T8 sont actifs.
-// T10, T11, T12 (branchés le 2026-11-15, Simon : « tu tranches toi-même », à confirmer par Brow.X) : ombre et brouillon seulement. Aucune
-// ligne d'envoi tant que le lien de suivi n'est pas relu à l'exécution (jobs/actions.ts : la base ne garde pas `lien_suivi`) : suivi nommé §10 q.37.
-// T7 est débloqué par Brow.X (2026-11-10, points 4 et 6) ; son envoi reste exclu pour Mondial Relay (route.ts).
-export const MESSAGES_BLOQUES: readonly CodeMessage[] = ['T2', 'T4', 'T9', 'T10', 'T11', 'T12'];
+// Modèles fermés au routeur (route du jour : exception ; core/route.ts avecEnvoi, store/db.ts modeEffectif, jobs/actions.ts planifierDecision).
+// Vide depuis la décision G1 de Simon (2026-11-16, docs/propositions-brow-x.md section G) : toutes les réponses types sont validées, aucun modèle
+// n'est retenu en attente de confirmation. Ce qui retient un envoi, ce sont les réglages : `envoi_actif`, `mode_cron` et `mode_<flux>` (ombre si
+// absents), puis l'interrupteur d'arrêt et le disjoncteur. T10, T11, T12 relisent l'état et le lien de suivi à l'exécution (jobs/actions.ts,
+// suiviPermis). Le mécanisme reste : refermer un modèle tient en une ligne ici.
+export const MESSAGES_BLOQUES: readonly CodeMessage[] = [];
+
+// Réponses d'attente (lot 5, 2026-11-16) : le modèle dit lui-même « notre équipe reviendra vers vous ». Après son envoi, la demande reste à l'équipe :
+// l'exécuteur écrit l'exception `reponse_attente_suite_equipe` dans la même transaction que l'issue (jobs/actions.ts), l'envoi manuel de l'équipe
+// n'est pas refusé par cet envoi (jobs/envoi-manuel.ts, controlerFilManuel), l'onglet Simulé le compte « aurait fait patienter », jamais « aurait
+// répondu seul » (application/lib/simule.ts), et « répondu seule » l'exclut (application/lib/aujourdhui.ts). Source unique. T18 (partenariat,
+// « nous revenons vers vous si elle correspond à nos projets ») y entre au lot 6 (2026-11-16) : même mécanisme, aucune règle propre.
+export const MESSAGES_ATTENTE: readonly CodeMessage[] = ['T15', 'T18'];
 
 // Sous-types que le routeur lit (R8, §3.1). La concordance du §2 étape 5 ne compare qu'eux : tout autre sous-type, chaîne libre du
 // classifieur (« produit_manquant » ou « article_manquant »), est ignoré (Simon, 2026-11-11).
@@ -77,6 +90,19 @@ export const MODELES: Record<CodeMessage, string> = {
   T10: 'client-commande-en-preparation',
   T11: 'client-colis-en-acheminement',
   T12: 'client-colis-point-relais',
+  T13: 'client-commande-trop-avancee',
+  T15: 'client-question-produit',
+  T16: 'client-produit-defectueux-photos',
+  T18: 'client-partenariat-attente',
+};
+
+// Nature de chaque message après une demande de précision (C11, §5.3 T9, docs/routage.md) : source unique de la garde seconde_demande de
+// core/route.ts (avecEnvoi). 'demande' : le message demande quelque chose à la cliente (numéro, photos, pièces, vérifications) ; après T9, ce serait
+// une seconde demande, interdite. 'reponse' : le message répond à la demande reprise, permis une fois. T9 lui-même a sa garde propre
+// (seconde_t9_interdite). Un Record exhaustif : un code ajouté sans nature fait échouer tsc, donc T16 (demande de photos) ne peut pas être oublié.
+export const NATURE_APRES_T9: Readonly<Record<CodeMessage, 'demande' | 'reponse'>> = {
+  T1: 'reponse', T2: 'reponse', T3: 'reponse', T4: 'demande', T5: 'reponse', T6: 'demande', T7: 'demande', T8: 'reponse', T9: 'demande',
+  T10: 'reponse', T11: 'reponse', T12: 'reponse', T13: 'reponse', T15: 'reponse', T16: 'demande', T18: 'reponse',
 };
 
 // Sortie d'un classifieur (A ou B), après validation de forme par l'appelant.
@@ -172,6 +198,9 @@ export interface CommandeLue {
   colisSuivi?: { numeroSuivi: string | null; url: string | null }[];
   preuveTransporteur: boolean | null; // dernier événement daté lu côté transporteur (R14 b)
   creeeIlYaJours: number | null;
+  // Jours ouvrés depuis la création Shopify (jobs/entree.ts, joursOuvresEntre : fériés compris, heure de Paris) ; garde de T10 (§3.1 A,
+  // 2026-11-16). null : date illisible ; absent : non lu. Dans les deux cas, T10 ne sort pas.
+  creeeIlYaJO?: number | null;
   expedieeIlYaJours: number | null;
   livreeIlYaJours: number | null;
   etatRelu: boolean; // R14 a : commande présente dans la relecture de GetShipments
@@ -196,8 +225,12 @@ export interface AutreCommande {
   etat: number;
   colise: boolean;
   creeeIlYaJours: number | null;
+  creeeIlYaJO?: number | null; // comme CommandeLue.creeeIlYaJO
   expedieeIlYaJours: number | null;
   livreeIlYaJours: number | null;
+  // Date de création Shopify (ISO), telle que lue (jobs/entree.ts autreCommande). R6 écarte une commande créée après le dernier message de
+  // l'unité (elle ne peut pas être celle dont parle la cliente). Absente ou illisible : jamais écartée (docs/routage.md R6, 2026-11-16).
+  creeeLe?: string | null;
 }
 
 export interface Entree {
@@ -214,8 +247,9 @@ export interface Entree {
   // Mail.ru, citation sous laquelle la signature est posée) ; ajouté au compte de l'unité lue, il rend le seuil de la base (garde).
   lecture?: { sousEnteteBoutique: number; masquesDansOriginal: number; nonLatineRetiree?: number };
   piecesJointes: number;
-  // Lecture des pièces jointes par l'IA (Réglages, `lecture_pieces_active`, 2026-11-15). Absent ou faux : coupée, routeur d'avant. Vrai : seules les
-  // pièces que le flux a demandées (fil JUSTIFICATIFS_DEMANDES ou ATTESTATION_ATTENDUE) sont lues ; une pièce non demandée reste piece_jointe_inattendue.
+  // Lecture des pièces jointes par l'IA (Réglages, `lecture_pieces_active`, 2026-11-15). Absent ou faux : coupée, routeur d'avant. Vrai : les
+  // pièces que le flux a demandées (fil JUSTIFICATIFS_DEMANDES ou ATTESTATION_ATTENDUE) sont lues ; une pièce non demandée l'est aussi (G4,
+  // 2026-11-16) quand le TEXTE mène à un code de CODES_OUVRABLES_PIECE, et ne fait que maintenir le veto ou laisser passer cette route.
   lecturePieces?: boolean;
   // Codes de la lecture des pièces (core/lecture-pieces.ts), posés par le passage pour le troisième routage ; absent : pas encore lues.
   pieces?: LecturePieces;
@@ -246,10 +280,13 @@ export interface Diagnostic {
   // gardés pour la mesure en ombre (sousRaisons) ; la sortie, elle, reste l'exception de la base. Absent : garde non jouée.
   lectureElargie?: { route: Route; motif: string };
   // Lecture des pièces demandées : pieces_non_lues, sa raison (format, taille…) ; consigne_ia : `piece` ; pieces_rattachees lues conformes : `lues_conformes`.
+  // Pièce non demandée lue (G4) : `inattendues_neutres` (la route du texte passe) ou `veto_<code>` (piece_jointe_inattendue, vetoPieceNonDemandee).
   sousRaisonPieces?: string;
-  // Pièce jointe non demandée (R2.2, mesure seule) : route et motif que le TEXTE du message aurait donnés ; la sortie reste piece_jointe_inattendue.
+  // Pièce jointe non demandée (R2.2) : route et motif que le TEXTE du message aurait donnés, quand la sortie est piece_jointe_inattendue (ou pieces_a_lire,
+  // consigne_ia de la voie G4).
   // `lu` : faux quand le texte n'a rien donné de fiable (A et B arrêtés à une porte de classification, ou classifieurs non appelés) : leurs lectures ne sont pas écrites.
-  texteInattendu?: { route: Route; motif: string; lu: boolean };
+  // `codeMessage` : le modèle que le texte aurait envoyé (G4 : le passage ne lit la pièce que pour un code de CODES_OUVRABLES_PIECE ; mesure).
+  texteInattendu?: { route: Route; motif: string; lu: boolean; codeMessage: CodeMessage | null };
 }
 
 export interface Sortie {

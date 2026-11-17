@@ -451,7 +451,7 @@ function Verifie({ x, enquete, autres }: { x: DonneesDemande; enquete: ReactNode
 }
 
 function FaitParLeService({ x }: { x: DonneesDemande }) {
-  const derniereDecision = [...x.chronologie].reverse().find((e) => e.genre === 'decision' && !/^(envoi|ticket|decision|manuel):/.test(e.messageGmail));
+  const derniereDecision = [...x.chronologie].reverse().find((e) => e.genre === 'decision' && !/^(envoi|ticket|decision|manuel|attente):/.test(e.messageGmail));
   const actions = actionsDuService(x.chronologie, x.aTraiter.flatMap((a) => (a.marque === null ? [] : [a.marque])), {
     maintenant: x.maintenant, actionsDesDecisions: x.actionsDesDecisions, ombre: x.ombre ?? null, reponseGmailLe: x.reponseGmailLe, derniereDecision: derniereDecision?.id ?? null,
   });

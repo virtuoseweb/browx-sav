@@ -328,8 +328,6 @@
    "F1"
   ],
   "regle": "§3.1 ligne C, F1 puis T2",
-  "bloque": "T2 : version neutre de « informée » (§5.1)",
-  "route_attendue_aujourdhui": "F1 seul puis exception, ou exception",
   "motif": "Un seul fil agit"
  },
  {
@@ -718,8 +716,6 @@
    "F1"
   ],
   "regle": "§3.1 ligne C, F1 puis T2",
-  "bloque": "T2 : version neutre de « informée » (§5.1)",
-  "route_attendue_aujourdhui": "F1 seul puis exception, ou exception",
   "motif": "Extracteur strict : seul 18421 est un n° ; identité par n° + code postal"
  },
  {
@@ -2576,9 +2572,7 @@
   "actions": [
    "F1"
   ],
-  "regle": "§3.1 ligne C, F1 puis T2",
-  "bloque": "T2 : version neutre de « informée » (§5.1)",
-  "route_attendue_aujourdhui": "F1 seul puis exception, ou exception"
+  "regle": "§3.1 ligne C, F1 puis T2"
  },
  {
   "id": "r100",
@@ -2654,9 +2648,7 @@
   "actions": [
    "F1"
   ],
-  "regle": "§3.1 ligne C, F1 puis T2",
-  "bloque": "T2 : version neutre de « informée » (§5.1)",
-  "route_attendue_aujourdhui": "F1 seul puis exception, ou exception"
+  "regle": "§3.1 ligne C, F1 puis T2"
  },
  {
   "id": "r103",
@@ -2685,8 +2677,6 @@
    "F1"
   ],
   "regle": "§3.1 ligne C, F1 puis T2",
-  "bloque": "T2 : version neutre de « informée » (§5.1)",
-  "route_attendue_aujourdhui": "F1 seul puis exception, ou exception",
   "motif": "Dernier événement TrackingUrl plus vieux que N"
  },
  {
@@ -3537,9 +3527,7 @@
   },
   "route_attendue": "flux_3",
   "modele": "client-erreur-produit-justificatifs",
-  "regle": "§3.1 erreur de préparation 90, T4",
-  "bloque": "questions 8 et 19 (R10)",
-  "route_attendue_aujourdhui": "exception"
+  "regle": "§3.1 erreur de préparation 90, T4"
  },
  {
   "id": "r140",
@@ -3565,8 +3553,6 @@
   "route_attendue": "flux_3",
   "modele": "client-erreur-produit-justificatifs",
   "regle": "§3.1 erreur de préparation 90, T4",
-  "bloque": "questions 8 et 19 (R10)",
-  "route_attendue_aujourdhui": "exception",
   "motif": "A et B concordent, sans veto d'auto-erreur"
  },
  {
@@ -3634,9 +3620,10 @@
    "remboursement": false,
    "autresCommandes": []
   },
-  "route_attendue": "exception",
-  "regle": "§3.1 produit défectueux",
-  "motif": "Aucun flux"
+  "route_attendue": "modele_brow_x",
+  "modele": "client-produit-defectueux-photos",
+  "regle": "§3.1 produit défectueux, T16",
+  "motif": "Dommage visible, commande livrée, identité voie 1 : demande de photos T16 (lot 6, décision G1 du 2026-11-16 ; « Aucun flux » avant)"
  },
  {
   "id": "r144",
@@ -3687,7 +3674,7 @@
  },
  {
   "id": "r146",
-  "titre": "Question produit hors flux",
+  "titre": "Question produit déclarée au formulaire : T15, réponse d'attente",
   "origine": "nominal",
   "canal": "formulaire",
   "categorie_formulaire": "Question sur un produit",
@@ -3705,9 +3692,11 @@
    "autresCommandes": [],
    "numeroPresent": false
   },
-  "route_attendue": "exception",
-  "regle": "§3.1 autre SAV",
-  "motif": "Autre SAV"
+  "route_attendue": "modele_brow_x",
+  "modele": "client-question-produit",
+  "prenom": null,
+  "regle": "§3.1 question produit, T15 (2026-11-16)",
+  "motif": "Question produit : réponse d'attente, la demande reste à l'équipe"
  },
  {
   "id": "r147",
@@ -3756,9 +3745,7 @@
   "route_attendue": "modele_brow_x",
   "regle": "§3.2, §4 point 7, §5.3 T9",
   "motif": "Route changée le 2026-11-10 (point 9, Simon : « quand il n'est pas sûr, il demande une précision ») : la catégorie Partenariat contredit le suivi lu par A et B, le service n'est pas sûr. Le suivi reste joignable après T9 (la réponse arrive dans le fil : le contrôle de catégorie ne vise que le formulaire) : T9, variante objet_de_la_demande, au lieu de l'exception de l'arbitrage 15. Commande à 30 colisé : aucun blocage d'urgence. Message clair gardé en T9, décision du point 9 (Simon, 2026-11-10) : catégorie incohérente = doute du point 7, hors de la strate « message clair » du §8.2",
-  "modele": "client-demande-precision",
-  "bloque": "ombre seulement : critère du §8.2 non tenu (modèle unique Brow.X, 2026-11-10, point 2)",
-  "route_attendue_aujourdhui": "exception"
+  "modele": "client-demande-precision"
  },
  {
   "id": "r149",
@@ -3963,8 +3950,6 @@
   },
   "route_attendue": "modele_brow_x",
   "modele": "client-demande-precision",
-  "bloque": "ombre seulement : critère du §8.2 non tenu (modèle unique Brow.X, 2026-11-10, point 2)",
-  "route_attendue_aujourdhui": "exception",
   "regle": "§4 T9, §2 étape 5, §5.3 T9",
   "motif": "Un message pas clair n'a pas d'intention sûre : la précision remplace la concordance. Le mot « souci » relève du veto de sans_demande, qui ne bloque pas T9. Commande à 30 colisé : aucun blocage d'urgence de R9, qui vise 1, 25 ou 30 non colisé"
  },
@@ -4057,8 +4042,6 @@
   "route_attendue": "modele_brow_x",
   "regle": "§4 point 7, §5.3 T9",
   "modele": "client-demande-precision",
-  "bloque": "ombre seulement : critère du §8.2 non tenu (modèle unique Brow.X, 2026-11-10, point 2)",
-  "route_attendue_aujourdhui": "exception",
   "motif": "Route changée le 2026-11-10 (point 9, Simon) : un seul manque déclaré est un doute, plus une exception. B lit suivi_colis, joignable après T9 : T9 avec le manque déclaré par A (objet_de_la_demande). « problème » relève du veto de sans_demande, qui ne bloque pas T9 ; aucun n°, aucune commande lue : aucun blocage d'urgence"
  },
  {
@@ -4288,8 +4271,6 @@
   },
   "route_attendue": "modele_brow_x",
   "modele": "client-demande-precision",
-  "bloque": "ombre seulement : critère du §8.2 non tenu (modèle unique Brow.X, 2026-11-10, point 2)",
-  "route_attendue_aujourdhui": "exception",
   "regle": "§4 n° absent hors flux 4, T9 ; §5.3 T9",
   "motif": "Aucun indice d'urgence (pas de marqueur, pas d'indice temporel, aucune commande à l'état 1 ou 25) : T9 numero_commande, jamais la variante sans n°"
  },

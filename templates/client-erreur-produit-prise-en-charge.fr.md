@@ -20,7 +20,7 @@ Merci encore pour votre patience et votre compréhension.
 
 Bien cordialement,
 
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Notes

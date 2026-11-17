@@ -165,7 +165,8 @@ function monde(classif: () => SortieClassifieur) {
         envoyes.push(d);
         return { id: `g${envoyes.length}`, threadId: null };
       },
-      prenom: async () => null,
+      commandeShopify: async () => null,
+      suivi: async () => null, // suivi Futurlog relu à l'exécution (T10 à T12) : commande absente, toute ligne T10 à T12 serait annulée (etat_change)
       creerTicket: async () => ({ ticket: '1', logId: 1 }),
       horloge: () => horloge,
       attendre: async () => {},

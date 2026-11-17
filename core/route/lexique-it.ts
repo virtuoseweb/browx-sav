@@ -336,6 +336,7 @@ export const LEXIQUE_IT: LexiqueBloquant = {
   ],
   autreCommande: [
     'miei ordini',
+    'due|2 ordini', // jamais « due » seul : mot français
     'entrambi gli ordini',
     'tutti e due gli ordini',
     `${E('altro')} ordine`,
@@ -508,5 +509,14 @@ export const LEXIQUE_IT: LexiqueBloquant = {
     'ma sono',
     'volevo anche',
     'vorrei anche',
+  ],
+  // « restituire » seul serait aussi « restituire i soldi » (remboursement) : seules les formes du produit lèvent le blocage.
+  remboursement: ['rimbors*', 'restituire i soldi'],
+  retour: [
+    // « reso » seul est aussi le participe de « rendere » (« mi è stato reso impossibile ») : emploi nominal seulement (revue du lot 2).
+    'il|un|i|di|del|dei|al|per|fare reso|resi',
+    'restituirlo|restituirla|restituirli|restituirle',
+    'restituire il|la|lo|i|gli|le prodott*|articol*|pacco|ordine|kit',
+    'sostitu*',
   ],
 };

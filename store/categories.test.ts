@@ -54,8 +54,12 @@ describe('tables fermées et exhaustives', () => {
         vues.add(c);
       }
     }
-    assert.deepEqual([...vues].sort(), [...CATEGORIES].sort());
-    for (const f of FLUX) assert.ok(vues.has(`sav_${f}`), f);
+    // Flux déclarés au lot 1 (2026-11-16 : T16, T18), aucun nœud du graphe ne les émet encore : leur catégorie n'est pas atteinte. Liste exacte,
+    // à réduire par le lot qui branche chacun (un flux branché sans retrait ici fait rougir l'égalité). question_produit retiré au lot 5 (T15 branché),
+    // produit_defectueux et partenariat au lot 6 (T16, T18 branchés) : la liste est vide.
+    const nonEmis: string[] = [];
+    assert.deepEqual([...vues].sort(), CATEGORIES.filter((c) => !nonEmis.map((f) => `sav_${f}`).includes(c)).sort());
+    for (const f of FLUX) assert.equal(vues.has(`sav_${f}`), !nonEmis.includes(f), f);
   });
 });
 
@@ -122,7 +126,10 @@ describe('catégorie SQL = catégorie JS, filtres et compteurs (Postgres réel j
     const intentions: [string | null, string | null][] = [['suivi_colis', 'suivi_colis'], ['hors_perimetre', null], [null, 'sans_demande'], ['hors_perimetre', 'retractation'], [null, null]];
     let n = 0;
     const lignes: Record<string, unknown>[] = [];
-    for (const s of SORTIES) for (const urgente of [false, true]) for (const fil of ['f-auto', 'f-humain']) for (const [a, b] of intentions) {
+    // Codes déclarés au lot 1 (2026-11-16), qu'aucune sortie du graphe n'émet encore : une décision synthétique chacun, pour que la catégorie SQL de leur
+    // flux (sav_produit_defectueux…) soit comparée à categorieDe dès maintenant, avant le lot qui les branche. T13 et T15 : sorties du graphe (lot 5).
+    const declares = (['T16', 'T18'] as const).map((code) => ({ route: 'modele_brow_x' as const, code, motif: `modele_declare_${code}`, regle: 'lot 1' }));
+    for (const s of [...SORTIES, ...declares]) for (const urgente of [false, true]) for (const fil of ['f-auto', 'f-humain']) for (const [a, b] of intentions) {
       n++;
       // Route du jour : celle de la sortie, sauf une décision sur trois d'un flux, bloquée aujourd'hui (exception), comme T2.
       const routeAujourdhui = s.route.startsWith('flux_') && n % 3 === 0 ? 'exception' : s.route;

@@ -15,7 +15,7 @@ Vous pouvez suivre son évolution ici : {lien_suivi}.
 
 Nous vous souhaitons une belle réception et vous remercions encore pour votre confiance !
 
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Variables
@@ -26,4 +26,5 @@ L’équipe Brow.X Professionnel
 
 ## Statut
 
-Action T11. Branchée le 2026-11-15 en ombre et en brouillon (arbitrage de Simon, à confirmer par Brow.X) : états 40 (ShippingDate de moins de 2 jours ouvrés), 55 ou 60 (dernier changement d'état daté de moins de 2 jours ouvrés), tous les colis dans ce groupe, identité par la voie 1, 2 ou 3. `{lien_suivi}` : `Parcels[].TrackingUrl` de Futurlog, insérée telle quelle, acceptée si son hôte est exactement dans `www.mondialrelay.com`, `colisprive.com`, `wwwapps.ups.com`, `www.chronopost.fr`, `www.laposte.fr`, `gls-group.eu`, `www.dhl.com`, si elle contient le n° de suivi de chaque colis et si les colis ont un seul lien (`core/route/lien-suivi.ts`). Envoi bloqué : le lien doit être relu à l'exécution.
+Validé le 2026-11-16, ombre d'abord (décision G1 de Simon, `docs/propositions-brow-x.md` section G : toutes les réponses types sont acceptées ; ce qui retient un envoi, c'est l'interrupteur général et le réglage du sujet, pas le modèle). Signature G2.
+Action T11. Branchée le 2026-11-15 en ombre et en brouillon : états 40 (ShippingDate de moins de 2 jours ouvrés), 55 ou 60 (dernier changement d'état daté de moins de 2 jours ouvrés), tous les colis dans ce groupe, identité par la voie 1, 2 ou 3. `{lien_suivi}` : `Parcels[].TrackingUrl` de Futurlog, insérée telle quelle, acceptée si son hôte est exactement dans `www.mondialrelay.com`, `colisprive.com`, `wwwapps.ups.com`, `www.chronopost.fr`, `www.laposte.fr`, `gls-group.eu`, `www.dhl.com`, si elle contient le n° de suivi de chaque colis et si les colis ont un seul lien (`core/route/lien-suivi.ts`). Ouverte au routeur le 2026-11-16 (lot 3) : l'état et le lien sont relus dans Futurlog juste avant l'envoi (`etat_change`, `lien_suivi_change`) ; l'envoi réel reste retenu par les réglages.

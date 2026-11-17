@@ -19,7 +19,7 @@ Dès réception de cette information, nous pourrons donner suite à votre demand
 Nous vous remercions pour votre patience et votre confiance.
 
 Bien cordialement,
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Conditions d'envoi

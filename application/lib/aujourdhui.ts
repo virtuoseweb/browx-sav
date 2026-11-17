@@ -1,8 +1,14 @@
-// Écran Aujourd'hui de l'équipe (lot U3, docs/ux-equipe.md §3.1) : fonctions pures, sans base ni réseau, testées par lib/aujourdhui.spec.ts.
+// Écran Aujourd'hui de l'équipe (lot U3, docs/ux-equipe.md §3.1) : fonctions pures, sans base ni réseau, testées par lib/aujourdhui.spec.ts ;
+// une seule requête construite ici sans être exécutée (requeteReponduesSeule, lot 5), testée sur base locale par le même fichier.
 // Le composant (components/aujourdhui.tsx) lit la base, Gmail et Shopify, puis passe les valeurs lues ici : salutation, date et ancienneté à
 // l'heure de Paris, sujet d'une demande, extrait du dernier message de la cliente, phrases rédigées « Depuis 24 h », ventes et colis immobiles.
 // Les mots viennent de lib/vocabulaire-equipe.ts (AUJOURDHUI) ; aucun chiffre n'est supposé : une valeur absente ne produit pas de phrase.
+import { and, eq, gte, inArray, not, sql } from 'drizzle-orm';
+import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
+import { MESSAGES_ATTENTE } from '../../core/route/types.ts';
+import type { CodeMessage } from '../../core/route/types.ts';
 import { estAdresseBrowX } from '../../jobs/entree.ts';
+import { envois } from '../../store/schema.ts';
 import { arrondiPourcent, pourcent } from './business.ts';
 import type { ComparaisonVentes } from './business.ts';
 import { AUJOURDHUI, NOM_INDISPONIBLE, PHRASES, SUJETS, SUJET_QUESTION_AVANT_ACHAT } from './vocabulaire-equipe.ts';
@@ -125,6 +131,16 @@ export function phraseJournee(j: Journee): string | null {
   if (lus === 0) return AUJOURDHUI.aucunEmail;
   const debut = `${AUJOURDHUI.depuis24h}, j’ai lu ${lus} e-mail${pluriel(lus)}`;
   return ignores > 0 ? `${debut}, dont ${ignores} ignoré${pluriel(ignores)} (publicité, robots).` : `${debut}.`;
+}
+
+// « J'ai répondu seule » (lot 5, 2026-11-16) : une réponse d'attente (MESSAGES_ATTENTE, T15) n'est pas une réponse, la demande revient à l'équipe ;
+// elle n'est jamais comptée. Seule lecture de base de ce fichier : la requête est construite ici (testée par lib/aujourdhui.spec.ts), le composant
+// (components/aujourdhui.tsx, compterJournee) l'exécute. Clientes à qui le service a répondu seul : une par adresse (empreinte), sinon par demande.
+export const CODES_HORS_REPONDU_SEULE: readonly CodeMessage[] = MESSAGES_ATTENTE;
+export const compteCommeReponduSeule = (codeMessage: string): boolean => !(CODES_HORS_REPONDU_SEULE as readonly string[]).includes(codeMessage);
+export function requeteReponduesSeule(db: Pick<PgDatabase<PgQueryResultHKT>, 'select'>, depuis: Date) {
+  return db.select({ n: sql<number>`count(distinct coalesce(${envois.demandeurHache}, 'd' || ${envois.dossierId}::text, 'e' || ${envois.id}::text))`.mapWith(Number) })
+    .from(envois).where(and(eq(envois.statut, 'envoye'), gte(envois.envoyeLe, depuis), not(inArray(envois.codeMessage, [...CODES_HORS_REPONDU_SEULE]))));
 }
 
 // « J'ai répondu seule à 9 clientes. » N'est rendue que si au moins un sujet est en réponse automatique (docs/ux-equipe.md §2, défaut 2) :

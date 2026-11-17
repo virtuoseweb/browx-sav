@@ -24,7 +24,7 @@ import { ExtraitCliente } from './extrait-cliente.tsx';
 import { traiter } from '../app/(app)/exceptions/commandes-exceptions.ts';
 import {
   DEUX_POINTS, autresColis, dateDuJour, depuisQuand, extraitDeLaCliente, nomReel, phraseColis, phraseEnlevements, phraseJournee, phraseRepondueSeule, phraseSansDossier, phraseSuiviInterrompu,
-  reponduDansGmail, salutation, ventesAffichees,
+  reponduDansGmail, requeteReponduesSeule, salutation, ventesAffichees,
 } from '../lib/aujourdhui.ts';
 import type { MessageLu } from '../lib/aujourdhui.ts';
 import { jetonDeclencheur } from '../lib/declencheur.ts';
@@ -297,9 +297,8 @@ async function compterJournee(maintenant: Date) {
     }).from(decisions).where(and(conditionsFile({ ...SANS_FILTRE, depuis }), not(decisionDeLExecuteur))),
     await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(ecartes)
       .where(and(gte(ecartes.vuLe, depuis), inArray(ecartes.raison, [...RAISONS_ROBOTS]))),
-    // Clientes à qui le service a répondu seul : une par adresse (empreinte), sinon par demande.
-    await db.select({ n: sql<number>`count(distinct coalesce(${envois.demandeurHache}, 'd' || ${envois.dossierId}::text, 'e' || ${envois.id}::text))`.mapWith(Number) })
-      .from(envois).where(and(eq(envois.statut, 'envoye'), gte(envois.envoyeLe, depuis))),
+    // Clientes à qui le service a répondu seul, réponses d'attente exclues (lib/aujourdhui.ts, requeteReponduesSeule).
+    await requeteReponduesSeule(db, depuis),
   ];
   const robots = e?.n ?? 0;
   return {

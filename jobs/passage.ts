@@ -52,8 +52,8 @@ import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
 import { budgetNeuf, lirePiecesDuFil } from '../core/lecture-pieces.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
-import { contexteDesPieces } from '../core/route/pieces.ts';
-import type { CodesPiece } from '../core/route/pieces.ts';
+import { contexteDesPieces, contexteLecture } from '../core/route/pieces.ts';
+import type { CodesPiece, LecturePieces } from '../core/route/pieces.ts';
 import type { CandidatSousCategorie } from '../core/sous-categorie.ts';
 import { estIntentionADetailler, motifADetaillerSiLisible } from '../core/sous-categorie-codes.ts';
 import type { ClientEnquete, MessageClient, OptionsEnquete, OutilsEnquete } from '../core/enquete.ts';
@@ -425,12 +425,13 @@ export interface BilanExecution {
 }
 
 type Prepare =
-  | { type: 'ignore'; compte: string }
+  | { type: 'ignore'; compte: string; dejaCompte?: boolean } // dejaCompte : compte déjà posé (pieces_reportees, par la lecture des pièces)
   | { type: 'echec'; id: string; f: FilAnalyse | null }
   | { type: 'decide'; f: FilAnalyse; sortie: Sortie; entree: Entree | null; A?: SortieClassifieur | null; B?: SortieClassifieur | null; tokens?: { entree: number; sortie: number } }
   | {
       type: 'classe'; f: FilAnalyse; rang: number; A: SortieClassifieur | null; B: SortieClassifieur | null;
       tokens: { entree: number; sortie: number }; lectures: Lectures; connus: string[]; stocke: EtatStocke;
+      pieces?: LecturePieces; // pièce non demandée lue sans veto (G4) : codes reposés sur l'entrée du routage avec doublons, jamais relus
     };
 
 interface Lectures {
@@ -630,6 +631,14 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     budget: budgetPieces, compter, ...(sources.lirePiece ? { lireOctets: sources.lirePiece } : {}), ...(sources.clientPieces ? { client: sources.clientPieces } : {}),
     ...(p.lecturePieces?.ecrireAppel ? { ecrireAppel: p.lecturePieces.ecrireAppel } : {}), ...(p.lecturePieces?.cache ? { cache: p.lecturePieces.cache } : {}),
   };
+  // Lectures de pièces non demandées faites pendant la préparation (G4) : une à la fois, pour que le plafond et le budget du passage (lus puis
+  // incrémentés par lirePiecesDuFil autour d'un appel) ne soient jamais dépassés par des fils préparés en parallèle.
+  let filePieces: Promise<unknown> = Promise.resolve();
+  const lireEnSerie = <T>(lire: () => Promise<T>): Promise<T> => {
+    const r = filePieces.then(lire);
+    filePieces = r.catch(() => undefined);
+    return r;
+  };
   const auteurs = new Map<string, ReturnType<typeof auteurDuDernierMessage>>(); // lot E1 : par fil lu
   const candidatsSousCategories: CandidatSousCategorie[] = []; // décisions du passage à détailler, remplies par decider
   const identites = new Map<string, IdentiteClient>(); // identité de la cliente, par fil (absent : rien de sûr)
@@ -716,7 +725,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       };
       // Premier routage sans classifieur : exclusion, fil humain, texte trop court… décident avant A et B, sans coût.
       const entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
-      const sans = router(entreeSans);
+      const sans = premierRoutage(entreeSans);
       // Exception : pièce non demandée (R2.2, mesure), même arrêtée avant la classification (« Merci », « voir photo », moins de 3 mots) : A et B lisent
       // son texte comme celui de tout autre fil, sinon le fil resterait « non comparable » en ombre (docs/routage.md, 3 ter).
       if (sans.diagnostic.sansClassifieur && sans.motif !== 'piece_jointe_inattendue') return { type: 'decide', f, sortie: sans, entree: entreeSans };
@@ -754,9 +763,9 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           ticketF1: ticket.etat, ticketF1Ouvert: ticket.ouvert,
         };
       }
-      // Pièce que le flux n'a pas demandée (R2.2, mesure seule) : A et B ont lu le TEXTE, la pièce jamais. Le fil est décidé ici, hors `classe` :
-      // il n'entre ni dans les candidats, ni dans les élus, ni dans les citations des doublons (une décision d'un autre fil ne change pas) ;
-      // la sortie du routeur est toujours piece_jointe_inattendue, sa sous-raison dit ce que le texte aurait donné.
+      // Pièce que le flux n'a pas demandée (R2.2) : A et B ont lu le TEXTE. Hors voie G4 (lecture coupée, texte hors codes ouvrables, veto de la
+      // pièce lue), le fil est décidé ici, hors `classe` : il n'entre ni dans les candidats, ni dans les élus, ni dans les citations des doublons
+      // (une décision d'un autre fil ne change pas) ; la sortie est piece_jointe_inattendue, sa sous-raison dit ce que le texte aurait donné.
       if (sans.motif === 'piece_jointe_inattendue') {
         const entreeTexte = avecLecture(construireEntree({
           ...base, commandes: lectures.commandes, autresCommandes: lectures.autres, A, B, doublons: { autresFils: 0, elu: true }, stocke: apres,
@@ -764,15 +773,36 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         // Seul le diagnostic du texte (route et motif que le texte aurait donnés, A et B lus) est repris du second routage : route, motif, règle,
         // urgence et actions restent celles du premier (A et B non lus). L'urgence R9 relit les commandes, dont celles que les n° de A et B ont fait
         // lire : une commande à l'état 1 venue du n° de A rendrait la décision urgente alors que la mesure compare à la version d'avant.
-        const lue = router(entreeTexte);
-        const sortie: Sortie = {
+        let lue = router(entreeTexte);
+        let entreeLue = entreeTexte;
+        // G4 (Simon, 2026-11-16) : lecture ouverte et texte menant à un code de CODES_OUVRABLES_PIECE (le routeur rend alors pieces_a_lire) : la
+        // pièce est lue ICI, avant les doublons, une lecture à la fois (plafond et budget du passage partagés : mapLimite prépare plusieurs fils
+        // en parallèle). Panne passagère : le fil est reporté, aucune décision. Veto (piece_jointe_inattendue veto_<code>, consigne_ia) : décidé
+        // hors classe, comme avant (aucun écart sur les autres fils). Aucun veto : le fil entre dans `classe` avec ses codes, donc dans les
+        // doublons, les élus et les citations (sans cela, deux fils frères d'une même cliente, l'un avec une capture, l'autre sans, recevraient
+        // chacun un modèle) ; il y est routé de nouveau avec les doublons, et la pièce n'y est jamais relue.
+        if (lue.motif === 'pieces_a_lire') {
+          const r = await lireEnSerie(() => routerAvecPieces(entreeTexte, lue, f!.piecesDecrites ?? [], lecturePiecesDeps));
+          if (r === null) return { type: 'ignore', compte: 'pieces_reportees', dejaCompte: true };
+          if (r.entree.pieces !== undefined && r.sortie.motif !== 'piece_jointe_inattendue' && r.sortie.motif !== 'consigne_ia') {
+            return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres, pieces: r.entree.pieces };
+          }
+          ({ entree: entreeLue, sortie: lue } = r);
+        }
+        // Consigne lue dans la pièce : la sortie du routeur (consigne_ia, urgence d'avant A et B) ; sinon piece_jointe_inattendue, avec la sous-raison
+        // de la lecture s'il y en a une (veto_<code>).
+        const sortie: Sortie = lue.motif === 'consigne_ia' ? { ...lue, urgente: sans.urgente } : {
           ...sans,
-          diagnostic: { ...sans.diagnostic, sansClassifieur: lue.diagnostic.sansClassifieur, ...(lue.diagnostic.texteInattendu === undefined ? {} : { texteInattendu: lue.diagnostic.texteInattendu }) },
+          diagnostic: {
+            ...sans.diagnostic, sansClassifieur: lue.diagnostic.sansClassifieur,
+            ...(lue.diagnostic.texteInattendu === undefined ? {} : { texteInattendu: lue.diagnostic.texteInattendu }),
+            ...(lue.diagnostic.sousRaisonPieces === undefined ? {} : { sousRaisonPieces: lue.diagnostic.sousRaisonPieces }),
+          },
         };
         // Lectures écrites seulement si le texte a donné quelque chose de fiable (porte de classification franchie) : sinon A et B (preuve absente, consigne,
         // langue…) ne sont pas conservés, l'écran et les mesures par intention ne montrent rien. Les jetons restent comptés (coût réel).
         const lu = lue.diagnostic.texteInattendu?.lu === true;
-        return { type: 'decide', f, sortie, entree: entreeTexte, A: lu ? A : null, B: lu ? B : null, tokens };
+        return { type: 'decide', f, sortie, entree: entreeLue, A: lu ? A : null, B: lu ? B : null, tokens };
       }
       return { type: 'classe', f, rang, A, B, tokens, lectures, connus, stocke: apres };
     } catch (e) {
@@ -848,6 +878,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (sortie.regle === REGLE_DOUBLON_PLANIFIE) compter('doublon_planifie_rattache'); // mesure de la règle A1 (Simon, 2026-11-11)
     // Lot IA-1 C : sous-raisons des exceptions (preuve, masque, pièce, codes fermés ; jamais de texte client).
     if (entree !== null && sortie.route === 'exception') for (const code of sousRaisons(entree, sortie)) compter(`sousraison_${sortie.motif}_${code}`);
+    // G4 (2026-11-16) : pièce non demandée lue sans veto, la route du texte passe (mesure du passage ; le code du texte se lit dans la décision).
+    if (sortie.diagnostic.sousRaisonPieces === 'inattendues_neutres') compter('pieces_inattendues_neutres');
     compter(`route_${sortie.route}`);
     compter(`aujourdhui_${sortie.routeAujourdhui}`);
     // Lecture du texte (2026-11-15) : messages lus sous un en-tête de la boutique, masques exemptés dans l'original cité (comptes seulement).
@@ -904,7 +936,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
   const ordre = [...prepares.filter((x) => !(x.type === 'classe' && elus.has(x.f.filId))), ...prepares.filter((x) => x.type === 'classe' && elus.has(x.f.filId))];
   for (const x of ordre) {
     if (x.type === 'ignore') {
-      compter(x.compte);
+      if (x.dejaCompte !== true) compter(x.compte);
       continue;
     }
     if (x.type === 'echec') {
@@ -938,6 +970,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
         numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
       }));
+      if (x.pieces !== undefined) entree = { ...entree, pieces: x.pieces }; // G4 : codes lus à la préparation, jamais relus
       sortie = router(entree);
     } catch (e) {
       journal(`fil ${hacherId(x.f.filId)} : routage en échec (${cleErreurLecture(e)})`);
@@ -953,7 +986,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         continue;
       }
       ({ entree, sortie } = lu);
-    } else if (sortie.motif === 'pieces_a_lire') sortie = exceptionHorsRouteur('pieces_non_lues', 'R2.2 pièce non lue');
+    } else if (sortie.motif === 'pieces_a_lire') sortie = repliPiecesALire(entree);
     if (nonAuthentifie) {
       compter('doublon_non_authentifie');
       const exception = { ...exceptionHorsRouteur('doublon_non_authentifie', 'R11 e'), urgente: sortie.urgente };
@@ -1036,7 +1069,7 @@ export async function routerAvecPieces(
   entree: Entree, sortie: Sortie, pieces: readonly DescriptionPiece[], d: DepsLecturePassage,
 ): Promise<{ entree: Entree; sortie: Sortie } | null> {
   if (sortie.motif !== 'pieces_a_lire') return { entree, sortie };
-  const ctx = contexteDesPieces(entree);
+  const ctx = contexteLecture(entree);
   let lecture: Entree['pieces'];
   if (ctx === null || !d.lireOctets || !d.client) {
     d.compter('pieces_non_lues_arret');
@@ -1052,7 +1085,23 @@ export async function routerAvecPieces(
   }
   const relue = { ...entree, pieces: lecture };
   const s = router(relue);
-  return { entree: relue, sortie: s.motif === 'pieces_a_lire' ? exceptionHorsRouteur('pieces_non_lues', 'R2.2 pièce non lue') : s };
+  return { entree: relue, sortie: s.motif === 'pieces_a_lire' ? repliPiecesALire(relue) : s };
+}
+
+// Premier routage, sans classifieur. Pièce non demandée (G4) : jamais lue ici, sans A ni B (une reprise R3, n° donné en réponse à l'e-mail A avec une
+// pièce, mène à T7 sans classifieur : lue puis décidée sur le chemin `decide`, elle partirait hors doublons) ; le fil prend le chemin d'avant
+// (piece_jointe_inattendue, A et B appelés) et sa pièce n'est lue qu'après eux, dans la préparation.
+export function premierRoutage(entreeSans: Entree): Sortie {
+  const sans = router(entreeSans);
+  return sans.motif === 'pieces_a_lire' && contexteDesPieces(entreeSans) === null ? router({ ...entreeSans, lecturePieces: false }) : sans;
+}
+
+// Repli d'un pieces_a_lire resté sans lecture : pieces_non_lues pour une pièce demandée ; piece_jointe_inattendue pour une pièce non demandée (G4 :
+// la sortie d'avant la lecture, l'ombre reste comparable).
+function repliPiecesALire(entree: Entree): Sortie {
+  return contexteDesPieces(entree) === null
+    ? exceptionHorsRouteur('piece_jointe_inattendue', 'R2.2, §4 ligne X')
+    : exceptionHorsRouteur('pieces_non_lues', 'R2.2 pièce non lue');
 }
 
 // Lot IA-2 puis IA-5 : enquête des dossiers en exception (`enquetes`, lancée sous le verrou par enqueterApresEnvois), puis proposition de réponse

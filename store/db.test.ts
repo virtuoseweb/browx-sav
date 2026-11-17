@@ -239,7 +239,7 @@ describe('envois et tickets réels : lectures du passage (phase 1)', () => {
 
   it('envois du fil : dernier envoi constaté (code du message) ; prevu ou ambigu = tenté', () => {
     const l = (codeMessage: string, statut: 'envoye' | 'prevu' | 'ambigu', le: string) => ({ codeMessage, statut, le: t(le) });
-    const aucun = { messageIds: [], gmailIds: [] };
+    const aucun = { messageIds: [], gmailIds: [], attente: [] };
     assert.deepEqual(resumerEnvoisDuFil([]), { dernierEnvoye: null, tente: false, nos: aucun });
     assert.deepEqual(resumerEnvoisDuFil([l('T6', 'envoye', '2026-11-09'), l('T9', 'envoye', '2026-11-02')]), { dernierEnvoye: 'T6', tente: false, nos: aucun });
     assert.deepEqual(resumerEnvoisDuFil([l('T6', 'prevu', '2026-11-09'), l('T9', 'envoye', '2026-11-02')]), { dernierEnvoye: 'T9', tente: true, nos: aucun });
@@ -249,7 +249,10 @@ describe('envois et tickets réels : lectures du passage (phase 1)', () => {
   it('nos envois du fil : Message-ID choisis et ids Gmail rendus, prevu, envoye et ambigu seulement', () => {
     const l = (statut: 'envoye' | 'prevu' | 'ambigu', messageId: string, gmailMessageId: string | null) => ({ codeMessage: 'T6', statut, le: t('2026-11-09'), messageId, gmailMessageId });
     const r = resumerEnvoisDuFil([l('envoye', '<a@x>', 'g1'), l('ambigu', '<b@x>', null), l('prevu', '<c@x>', null)]);
-    assert.deepEqual(r.nos, { messageIds: ['<a@x>', '<b@x>', '<c@x>'], gmailIds: ['g1'] });
+    assert.deepEqual(r.nos, { messageIds: ['<a@x>', '<b@x>', '<c@x>'], gmailIds: ['g1'], attente: [] });
+    // Lot 5 : une réponse d'attente (T15) est rangée à part, Message-ID et id Gmail ; T6 jamais.
+    const t15 = resumerEnvoisDuFil([{ ...l('envoye', '<q@x>', 'g9'), codeMessage: 'T15' }, l('envoye', '<a@x>', 'g1')]);
+    assert.deepEqual(t15.nos.attente, ['<q@x>', 'g9']);
     // La requête lit les deux identifiants (sans eux, rien ne reconnaîtrait nos envois dans le fil).
     assert.match(requeteEnvoisDuFil(db, 'f').toSQL().sql, /^select "code_message", "statut", coalesce\("envoye_le", "cree_le"\), "message_id", "gmail_message_id" from "envois"/);
   });
@@ -308,8 +311,8 @@ describe('réglages par flux, mode du cron et relecture avant écriture (phase 2
 
   it('modes des flux : une requête par clés exactes (jamais LIKE, `_` y serait un joker)', () => {
     const q = requeteModesFlux(db).toSQL();
-    assert.match(q.sql, /from "parametres" where "parametres"\."cle" in \(\$1, \$2, \$3, \$4, \$5\)$/);
-    assert.deepEqual(q.params, ['mode_flux_1', 'mode_flux_2', 'mode_flux_3', 'mode_flux_4', 'mode_precision']);
+    assert.match(q.sql, /from "parametres" where "parametres"\."cle" in \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8\)$/);
+    assert.deepEqual(q.params, ['mode_flux_1', 'mode_flux_2', 'mode_flux_3', 'mode_flux_4', 'mode_precision', 'mode_question_produit', 'mode_produit_defectueux', 'mode_partenariat']);
     assert.doesNotMatch(q.sql, /like/i);
   });
 
@@ -376,8 +379,9 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     const q = requeteEnvoisDus(db, new Date('2026-11-10T10:30:00Z')).toSQL();
     assert.match(q.sql, /inner join "decisions" on "decisions"\."id" = "envois"\."decision_id" where \("envois"\."statut" = \$1 and "envois"\."au_plus_tot" <= \$2\)$/);
     assert.deepEqual(q.params, ['planifie', '2026-11-10T10:30:00.000Z']);
-    // Ce que l'exécution relit : actions de la décision (F1 = ticket ouvert), reports C1, empreinte du prénom.
-    for (const c of ['"decisions"."actions"', '"envois"."reports"', '"envois"."prenom_hache"']) assert.ok(q.sql.includes(c), c);
+    // Ce que l'exécution relit : actions de la décision (F1 = ticket ouvert), reports C1, empreinte du prénom, instant de planification
+    // (creeLe : instant de décision de la garde de T11 à 55 et 60, jobs/actions.ts gardeTemporelle).
+    for (const c of ['"decisions"."actions"', '"envois"."reports"', '"envois"."prenom_hache"', '"envois"."cree_le"']) assert.ok(q.sql.includes(c), c);
   });
 
   it('intention : planifie devient prevu avec l\'empreinte, seulement depuis planifie', () => {
@@ -404,6 +408,8 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     const q = requeteEnvoisAReconcilier(db, depuis).toSQL();
     assert.match(q.sql, /inner join "decisions" on "decisions"\."id" = "envois"\."decision_id" where \("envois"\."statut" in \(\$1, \$2\) and "envois"\."cree_le" > \$3\)$/);
     assert.ok(q.sql.includes('"decisions"."actions"'), 'F1 : un ticket ouvert sans e-mail est urgent');
+    // Lot 5 : une réponse d'attente retrouvée envoyée écrit son exception, avec le demandeur de la ligne.
+    for (const c of ['"envois"."code_message"', '"envois"."demandeur_hache"']) assert.ok(q.sql.includes(c), c);
     assert.deepEqual(q.params, ['prevu', 'ambigu', depuis.toISOString()]);
   });
 

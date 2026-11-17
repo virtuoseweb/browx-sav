@@ -45,7 +45,9 @@
 import { fichierMessage, lirePiece, rendreMessageDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
+import { MESSAGES_ATTENTE } from '../core/route/types.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
+import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
 import { hmac } from '../core/hachage.ts';
 import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonManuel, texteDuManuel } from '../connectors/gmail-brouillons.ts';
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
@@ -55,9 +57,9 @@ import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, ge
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket } from '../connectors/futurlog-support.ts';
 import type { DemandeTicket } from '../connectors/futurlog-support.ts';
-import { ErreurAuthFuturlog, ErreurFuturlog } from '../connectors/futurlog.ts';
-import type { ConfigFuturlog } from '../connectors/futurlog.ts';
-import { ErreurAuthShopify, commandeParNom, obtenirJeton } from '../connectors/shopify.ts';
+import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
+import type { ConfigFuturlog, ExpeditionFuturlog } from '../connectors/futurlog.ts';
+import { ErreurAuthShopify, FENETRE_JOURS, commandeParNom, obtenirJeton } from '../connectors/shopify.ts';
 import type { ConfigShopify } from '../connectors/shopify.ts';
 import { cleErreurLecture, estFormulaire, estRebond, estReponseAutomatique, hacherId } from '../eval/extract.ts';
 import { destinataireDe } from '../connectors/gmail-adresses.ts';
@@ -77,7 +79,8 @@ import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel } from './envoi-manuel.ts';
 import { relireFreres } from './freres-gmail.ts';
 import type { SigneFrere } from './freres-gmail.ts';
-import { analyserFil, estAdresseBrowX, estNotreEnvoi, exceptionHorsRouteur, nosEnvois } from './entree.ts';
+import { analyserFil, derniereDate, estAdresseBrowX, estNotreEnvoi, etatFuturlog, exceptionHorsRouteur, joursOuvresDepuis, joursOuvresDepuisDate, nosEnvois } from './entree.ts';
+import { COMMANDE_EN_PREPARATION_MAX_JO, ETATS_COLIS_TROP_TARD, IMMOBILE_N_JO, RECENT_N_JO } from '../core/route.ts';
 import { numeroDuCas, rendreTicketSimule, variablesMessage } from './brouillons.ts';
 import type { ContexteDecision } from './passage.ts';
 import { sourceModelesReelle } from '../store/modeles.ts';
@@ -110,6 +113,7 @@ export interface LigneDue {
   prenomPresent: boolean;
   prenomHache: string | null;
   reports: number;
+  creeLe: Date; // planification de la ligne, dans le passage de la décision (remise à now() à la reprise) : instant de décision de la garde de T11 (gardeTemporelle)
 }
 
 export interface LigneAReconcilier {
@@ -118,6 +122,8 @@ export interface LigneAReconcilier {
   statut: StatutEnvoi;
   messageId: string;
   actions: CodeAction[];
+  codeMessage: string; // réponse d'attente retrouvée envoyée : son exception (exceptionAttente)
+  demandeurHache: string | null;
 }
 
 // Exception du fil, au moment de l'issue : une décision `exception` à la clé `cle` (rejouable sans doublon).
@@ -143,7 +149,7 @@ export interface DepotEcriture {
   planifier(l: LigneEnvoi): Promise<number | null>; // null : une ligne du fil et du modèle existe, non reprenable
   dus(maintenant: Date): Promise<LigneDue[]>;
   reglages(flux: string): Promise<ReglagesEcriture>; // relus à chaque appel, jamais gardés
-  nosDuFil(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
+  nosDuFil(filId: string): Promise<{ messageIds: string[]; gmailIds: string[]; attente?: string[] }>; // attente : réponses d'attente (MESSAGES_ATTENTE)
   // Lot L6 : une ligne d'envoi manuel (brouillon_prevu, planifie, prevu) attend sur le fil : true ; lot L7a : seule une ligne `ambigu` (peut-être
   // partie) : 'ambigu' ; aucune : false ; absent : non.
   manuelEnAttente?(filId: string): Promise<boolean | 'ambigu'>;
@@ -173,7 +179,11 @@ export interface DepotEcriture {
 export interface OutilsEcriture {
   lireFil(filId: string): Promise<FilGmail>; // sans nos brouillons de test
   envoyer(d: DemandeEnvoi): Promise<{ id: string; threadId: string | null }>;
-  prenom(commande: string): Promise<string | null>; // prénom Shopify de la commande (le routeur l'a déjà jugé sûr : prenom_present)
+  // Commande Shopify relue à l'exécution, une lecture par ligne : prénom (le routeur l'a déjà jugé sûr : prenom_present) et date de création
+  // (garde d'âge de T10 rejouée, gardeTemporelle) ; null : commande absente.
+  // Revue du lot 5 : pour T13, faits relus à l'instant (annulée, remboursée, retour, statut d'expédition ; mêmes définitions que jobs/entree.ts).
+  commandeShopify(commande: string): Promise<CommandeRelue | null>;
+  suivi(commande: string): Promise<SuiviRelu | null>; // suivi Futurlog relu à l'exécution (T10 à T13, T16) ; null : commande absente (suiviDe)
   creerTicket(d: DemandeTicket): Promise<{ ticket: string; logId: number | null }>;
   horloge(): Date; // l'instant même, jamais celui du début du passage
   attendre(ms: number): Promise<void>; // attente d'un quota Gmail avant un nouvel essai d'envoi
@@ -233,6 +243,91 @@ export interface OptionsEcriture {
   manuel?: { depot: DepotManuel; outils: OutilsManuel }; // envois manuels (lot L6) ; absent : `traiterManuels` ne fait rien (le branchement réel le pose toujours)
 }
 
+export interface CommandeRelue {
+  prenom: string | null;
+  creeeLe: string | null;
+  annulee: boolean; // cancelledAt non nul
+  remboursement: boolean; // montant remboursé > 0
+  retourExistant: boolean; // un retour Shopify, quel que soit son statut
+  articleRembourse: boolean; // une ligne dont des unités sont remboursées ou retirées (T16, revue du lot 6 ; même définition que le routeur)
+  statutExpedition: string; // displayFulfillmentStatus (C9 : « colisée » suppose UNFULFILLED)
+}
+
+// --- Suivi relu à l'exécution (T10 à T13 ; lot 3 du 2026-11-16, docs/routage.md §10 q.37 ; T13 : revue du lot 5) ---
+// La base ne garde ni le lien de suivi ni l'état : ils sont relus dans Futurlog (GetShipments, lecture seule) juste avant le rendu, ce qui
+// revérifie aussi l'état (un colis passé à 90 entre la décision et l'envoi). Arbitrage : relire plutôt que stocker le lien (aucune migration,
+// et un lien stocké ne dirait rien de l'état du jour).
+export interface SuiviRelu {
+  etats: number[]; // état de la commande puis de chaque colis, à l'échelle de etatFuturlog (35 lu 30, 50 lu 55), comme le routeur
+  colise: boolean;
+  colis: { numeroSuivi: string | null; url: string | null; dateExpedition: string | null }[]; // dateExpedition : ShippingDate (garde de T11 à l'état 40)
+}
+
+// Entrées Futurlog d'un n° : null si la commande est absente, a plusieurs entrées ou un code illisible (etatFuturlog, règle du routeur, R14 a).
+export function suiviDe(expeditions: ExpeditionFuturlog[] | undefined): SuiviRelu | null {
+  const f = etatFuturlog(expeditions);
+  if (f === null) return null;
+  return { etats: [f.etat, ...f.etatsColis], colise: f.colise, colis: expeditions![0]!.colis.map((c) => ({ numeroSuivi: c.numeroSuivi, url: c.urlSuivi, dateExpedition: c.dateExpedition })) };
+}
+
+// Le suivi relu permet-il encore le modèle décidé ? Mêmes ensembles que le routeur (§3.1 lignes A, B, point relais) : T10 commande 1 ou 25,
+// ou 30 sans aucun colis, jamais colisée, tous les états dans {1, 25, 30} ; T11 au moins un colis, tous dans {40, 55, 60} ; T12 au moins un
+// colis, tous à 70 (un tableau vide ne vaut jamais « tous »). Puis, pour T11 et T12, le lien relu doit être conforme (core/route/lien-suivi.ts).
+// T13 (revue du lot 5) : mêmes ensembles que le routeur (ETATS_COLIS_TROP_TARD, importée) : au moins un colis, tous les états dans {30, 40, 55, 60},
+// et 30 seulement colisée (30 non colisée : un ticket Futurlog annule encore, T13 serait faux). Aucun lien : T13 n'en a pas. Un état 6 (annulée) sort.
+// T16 (revue du lot 6) : comme le routeur, la commande et au moins un colis, tous à 90 (livrés) ; aucun lien.
+const ETATS_SUIVI: Record<'T10' | 'T11' | 'T12' | 'T13' | 'T16', readonly number[]> = { T10: [1, 25, 30], T11: [40, 55, 60], T12: [70], T13: ETATS_COLIS_TROP_TARD, T16: [90] };
+export function suiviPermis(code: 'T10' | 'T11' | 'T12' | 'T13' | 'T16', s: SuiviRelu | null): { ok: true; lien: string | null } | { ok: false; motif: 'etat_change' | 'lien_suivi_change' } {
+  if (s === null || s.etats.length === 0 || !s.etats.every((e) => ETATS_SUIVI[code].includes(e))) return { ok: false, motif: 'etat_change' };
+  if (code === 'T13') return s.etats.length >= 2 && (s.etats[0] !== 30 || s.colise) ? { ok: true, lien: null } : { ok: false, motif: 'etat_change' };
+  if (code === 'T16') return s.etats.length >= 2 ? { ok: true, lien: null } : { ok: false, motif: 'etat_change' }; // au moins un colis, tous à 90
+  if (code === 'T10') {
+    const etat = s.etats[0]!;
+    const permis = !s.colise && ([1, 25].includes(etat) || (etat === 30 && s.colis.length === 0));
+    return permis ? { ok: true, lien: null } : { ok: false, motif: 'etat_change' };
+  }
+  if (s.colis.length === 0) return { ok: false, motif: 'etat_change' };
+  const lien = lienSuiviConforme(s.colis);
+  return lien.ok ? { ok: true, lien: lien.lien } : { ok: false, motif: 'lien_suivi_change' };
+}
+
+// Gardes temporelles de la décision rejouées à l'instant de l'envoi (revue du lot 3, 2026-11-16) : le routeur les juge à la décision, mais la ligne
+// peut partir des jours plus tard (message trop récent au passage de 16 h, puis lundi ; lectures en échec jusqu'à ENVOI_PERIME_JOURS). Mêmes seuils
+// et mêmes calculs que le routeur (core/route.ts, jobs/entree.ts), à l'instant `maintenant`. Rend le motif d'annulation, ou null.
+//  - T10 : au plus COMMANDE_EN_PREPARATION_MAX_JO jour ouvré depuis la création Shopify relue ; date absente ou illisible : annulation.
+//  - T11 à l'état 40 (état minimal relu) : moins de RECENT_N_JO jours ouvrés depuis la ShippingDate la plus récente relue ; sans date : annulation.
+//  - T11 à 55 ou 60 : l'âge se compte depuis notre première vue de l'état (etatDepuis, en base), que Futurlog ne redonne pas. Le compte en jours
+//    ouvrés est additif (âge à l'envoi = âge à la décision + jours ouvrés entre la décision et l'envoi) et la décision exigeait un âge au plus
+//    RECENT_N_JO - 1 : l'envoi n'est donc sûr que si aucun jour ouvré ne sépare la décision de l'envoi. Sinon annulation (fermé : une décision du
+//    vendredi exécutée le lundi va à l'équipe, même si le mouvement était du jour).
+//  - T13 (revue du lot 5), sur l'état RELU : à 40, au plus IMMOBILE_N_JO jours ouvrés depuis la ShippingDate la plus récente (même seuil que la ligne
+//    C du routeur ; sans date : annulation) ; colisée (30), 55 ou 60 : l'âge (colisage, première vue de l'état) se compte en base, Futurlog ne le
+//    redonne pas : même raisonnement additif que T11, aucun jour ouvré entre la décision et l'envoi. Motif `trop_tard_a_revoir`.
+export function gardeTemporelle(
+  code: CodeMessage, suivi: SuiviRelu | null, creeeLe: string | null, decideLe: Date, maintenant: Date,
+): 'commande_en_preparation_en_retard' | 'mouvement_plus_recent' | 'trop_tard_a_revoir' | null {
+  if (code === 'T13') {
+    if (suivi === null || suivi.etats.length === 0) return 'trop_tard_a_revoir';
+    if (suivi.etats[0] === 40) {
+      const age = joursOuvresDepuisDate(derniereDate(suivi.colis.map((c) => c.dateExpedition)), maintenant);
+      return age === null || age > IMMOBILE_N_JO ? 'trop_tard_a_revoir' : null;
+    }
+    return joursOuvresDepuis(decideLe, maintenant) === 0 ? null : 'trop_tard_a_revoir';
+  }
+  if (code === 'T10') {
+    const age = joursOuvresDepuisDate(creeeLe, maintenant);
+    return age === null || age > COMMANDE_EN_PREPARATION_MAX_JO ? 'commande_en_preparation_en_retard' : null;
+  }
+  if (code === 'T11') {
+    if (suivi === null || suivi.etats.length === 0) return 'mouvement_plus_recent';
+    const age = suivi.etats[0] === 40
+      ? joursOuvresDepuisDate(derniereDate(suivi.colis.map((c) => c.dateExpedition)), maintenant)
+      : joursOuvresDepuis(decideLe, maintenant) === 0 ? 0 : null;
+    return age === null || age >= RECENT_N_JO ? 'mouvement_plus_recent' : null;
+  }
+  return null;
+}
+
 // Mode envoi de bout en bout : arrêt coupé, envoi actif, flux en envoi, disjoncteur fermé (store/db.ts, reglagesAvantEcriture).
 export const reglagesOuverts = (r: ReglagesEcriture): boolean => !r.arret && r.envoiActif && r.modeFlux === 'envoi' && !r.disjoncteurOuvert;
 
@@ -282,6 +377,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const base = { cle: `envoi:${l.messageId}`, filId: l.filId, demandeurHache: l.demandeurHache ?? null, regle: regle ?? '§6' };
     return f1 && !parti ? { ...base, motif: 'ticket_ouvert_email_a_faire', urgente: true } : { ...base, motif, urgente: f1 };
   };
+
+  // Réponse d'attente partie (MESSAGES_ATTENTE, lot 5, 2026-11-16) : le modèle dit « notre équipe reviendra vers vous », la demande reste à l'équipe.
+  // L'exception s'écrit dans la MÊME transaction que l'issue `envoye` : sinon le dossier sortirait de la file alors que personne n'a répondu. Clé
+  // `attente:<Message-ID>` (store/tableau.ts, PREFIXES_EXECUTEUR), une par envoi ; jamais urgente. L'équipe répond depuis l'application
+  // (jobs/envoi-manuel.ts, controlerFilManuel : cet envoi ne refuse pas sa réponse).
+  const estAttente = (code: string): boolean => (MESSAGES_ATTENTE as readonly string[]).includes(code);
+  const exceptionAttente = (l: { messageId: string; filId: string; demandeurHache: string | null }): ExceptionEnvoi => ({
+    cle: `attente:${l.messageId}`, filId: l.filId, motif: 'reponse_attente_suite_equipe', regle: '§3.1 réponse d\'attente (2026-11-16)', urgente: false,
+    demandeurHache: l.demandeurHache,
+  });
 
   // --- 1. Planification ---
 
@@ -525,22 +630,59 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Rendu : le prénom n'est pas en base, il est relu dans Shopify (le routeur l'a jugé sûr, prenom_present).
     let rendu: Rendu;
     let pieces: DemandeEnvoi['pieces'];
+    let creeeLe: string | null = null; // création Shopify relue (T10), jugée après l'horloge (gardeTemporelle)
+    let suivi: SuiviRelu | null = null; // suivi Futurlog relu (T10 à T13)
+    let statutShopify: string | null = null; // statut d'expédition Shopify relu (T13, C9)
     try {
       let prenom: string | null = null;
-      if (l.prenomPresent) {
+      // Une seule lecture Shopify par ligne : le prénom si la décision en a un, la date de création pour T10, les faits de T13 et de T16.
+      if (l.prenomPresent || code === 'T10' || code === 'T13' || code === 'T16') {
+        let lue: Awaited<ReturnType<OutilsEcriture['commandeShopify']>>;
         try {
-          prenom = l.commande === null ? null : await o.outils.prenom(l.commande);
+          lue = l.commande === null ? null : await o.outils.commandeShopify(l.commande);
         } catch (e) {
           if (e instanceof ErreurAuthShopify) throw e;
           compter('envoi_lecture_commande_en_echec'); // reste planifie
           return;
         }
+        prenom = lue?.prenom ?? null;
+        creeeLe = lue?.creeeLe ?? null;
+        // T13 (revue du lot 5) : commande absente, annulée, remboursée ou avec un retour depuis la décision : « plus en mesure de l'annuler » serait
+        // faux (même règle que le routeur, commande_deja_traitee et commande_annulee). Échec fermé.
+        if (code === 'T13' && (lue === null || lue.annulee || lue.remboursement || lue.retourExistant)) return annuler('commande_deja_traitee');
+        // T16 (revue du lot 6) : une commande remboursée, avec un retour ou un article remboursé depuis la décision (ou absente, annulée) : demander des
+        // photos serait faux, l'équipe a déjà tranché. Mêmes définitions que le routeur (commande_deja_traitee). Échec fermé.
+        if (code === 'T16' && (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse)) return annuler('commande_deja_traitee');
+        if (code === 'T13') statutShopify = lue!.statutExpedition;
+      }
+      if (l.prenomPresent) {
         if (prenom === null || prenom.trim() === '') return annuler('prenom_illisible');
         // Le prénom relu doit être celui que le routeur a jugé sûr (R13 d : filtres chiffres, @, mots commerciaux, présence dans le texte).
         if (l.prenomHache === null || hmac(prenom.trim()) !== l.prenomHache) return annuler('prenom_change');
       }
+      // T10, T11, T12 : suivi relu dans Futurlog (suiviPermis). Lecture en échec : la ligne reste planifie (relue au passage suivant), un refus
+      // d'accès est relancé ; état ou lien changés : annulation avec exception, jamais un texte faux.
+      let lienSuivi: string | null = null;
+      if (code === 'T10' || code === 'T11' || code === 'T12' || code === 'T13' || code === 'T16') {
+        if (l.commande === null) return annuler('etat_change');
+        try {
+          suivi = await o.outils.suivi(l.commande);
+        } catch (e) {
+          if (e instanceof ErreurAuthFuturlog) throw e;
+          compter('envoi_lecture_suivi_en_echec'); // reste planifie
+          journal(`fil ${hacherId(l.filId)} : relecture du suivi en échec (${cleErreurLecture(e)})`);
+          return;
+        }
+        const permis = suiviPermis(code, suivi);
+        if (!permis.ok) return annuler(permis.motif);
+        // T13 colisée relue : Shopify doit être UNFULFILLED (C9, comme le routeur) ; sinon Futurlog et Shopify se contredisent.
+        if (code === 'T13' && suivi!.etats[0] === 30 && statutShopify !== 'UNFULFILLED') return annuler('etat_change');
+        lienSuivi = permis.lien;
+      }
       // Contenu actif relu à l'instant (une version enregistrée depuis la décision part) ; base en échec : relancée, la ligne reste planifie.
-      rendu = rendreMessageDe(code, await modeles(code), { prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0 });
+      rendu = rendreMessageDe(code, await modeles(code), {
+        prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
+      });
       pieces = rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) }));
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
@@ -561,6 +703,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // « ticket ouvert, e-mail à faire », urgente).
     if ((await o.depot.etatFil?.(l.filId)) === 'HUMAIN') return annuler('fil_repris');
     const maintenant = o.outils.horloge();
+    // T10, T11, T13 : gardes d'âge de la décision rejouées à l'instant même (gardeTemporelle) ; l'âge ne fait que croître, l'annulation est définitive.
+    const tardif = gardeTemporelle(code, suivi, creeeLe, l.creeLe, maintenant);
+    if (tardif !== null) return annuler(tardif);
     // T1 : jamais après 16 h 30, ni un autre jour que sa décision (l'enlèvement est passé : « aujourd'hui » serait faux).
     if (code === 'T1' && (!memeJourParis(maintenant, l.auPlusTot) || minutesDansLaJournee(maintenant) > ENLEVEMENT_AU_PLUS_TARD_MIN)) return annuler('t1_apres_enlevement');
     if (!envoiPermis(maintenant, new Date(message.date), code === 'T1')) return void compter('envoi_report_fenetre'); // A0, sans compteur
@@ -609,7 +754,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       if (sur && arretGmail(e)) throw e;
       return;
     }
-    await o.depot.issue(l.id, { statut: 'envoye', gmailMessageId: envoye.id });
+    if (estAttente(code)) await issueAvecException(l, { statut: 'envoye', gmailMessageId: envoye.id }, exceptionAttente(l));
+    else await o.depot.issue(l.id, { statut: 'envoye', gmailMessageId: envoye.id });
     reels++;
     compter('envoi_envoye');
     return;
@@ -822,7 +968,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       }
       const trouve = trouverEnvoi(fil, l.messageId);
       if (trouve !== null) {
-        await o.depot.issue(l.id, { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id, envoyeLe: heureReelle(trouve.date) }, ['prevu', 'ambigu']);
+        const issue: IssueEnvoi = { statut: 'envoye', detail: 'reconcilie', gmailMessageId: trouve.id, envoyeLe: heureReelle(trouve.date) };
+        if (estAttente(l.codeMessage)) await issueAvecException(l, issue, exceptionAttente(l), ['prevu', 'ambigu']);
+        else await o.depot.issue(l.id, issue, ['prevu', 'ambigu']);
         compter('envoi_reconcilie');
       } else if (l.statut === 'prevu') {
         // Intention sans résultat (processus coupé) : parti peut-être, jamais renvoyé.
@@ -987,6 +1135,19 @@ export interface AccesEcriture {
   shopify: ConfigShopify;
 }
 
+// Lecteur du suivi de l'exécuteur : GetShipments lu au plus une fois par passage (fenêtre de 60 jours, comme le passage), indexé par numéro
+// normalisé (« #15400 », la clé de passage.ts : numeroRetenu) ; une lecture en échec est oubliée, l'essai suivant relit. Exporté pour le test.
+export function lecteurSuivi(lire: () => Promise<ExpeditionFuturlog[]>): (commande: string) => Promise<SuiviRelu | null> {
+  let expeditions: Promise<Map<string, ExpeditionFuturlog[]>> | null = null;
+  return async (commande) => {
+    expeditions ??= lire().then(indexerParNumero, (e: unknown) => {
+      expeditions = null;
+      throw e;
+    });
+    return suiviDe((await expeditions).get(commande));
+  };
+}
+
 // Plafond relu en base au début du passage : valeur invalide, erreur, jamais un plafond supposé (store/db.ts, plafondDeValeur).
 export async function ecritureReelle(
   db: Db, a: AccesEcriture, passageMode: OptionsEcriture['passageMode'], passage: { passageId: number; versionRouteur: string }, journal?: (ligne: string) => void,
@@ -1006,10 +1167,15 @@ export async function ecritureReelle(
     outils: {
       lireFil: (id) => getThread(token, id).then(sansNosBrouillons),
       envoyer: (d) => envoyerMessage({ token, boite: a.boite }, d),
-      async prenom(commande) {
+      async commandeShopify(commande) {
         jeton ??= (await obtenirJeton(a.shopify)).jeton;
-        return (await commandeParNom(a.shopify, jeton, commande))?.prenom ?? null;
+        const c = await commandeParNom(a.shopify, jeton, commande);
+        return c === null ? null : {
+          prenom: c.prenom, creeeLe: c.creeeLe, annulee: c.annuleeLe !== null, remboursement: c.remboursement, retourExistant: c.statutsRetours.length > 0,
+          articleRembourse: c.articleRembourse, statutExpedition: c.statutExpedition,
+        };
       },
+      suivi: lecteurSuivi(() => lireExpeditions(a.futurlog, new Date(Date.now() - FENETRE_JOURS * JOUR_MS))),
       creerTicket: (d) => creerTicket(a.futurlog, d),
       horloge: () => new Date(),
       attendre: (ms) => new Promise((r) => setTimeout(r, ms)),

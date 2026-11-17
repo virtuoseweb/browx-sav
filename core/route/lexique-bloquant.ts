@@ -48,6 +48,12 @@ export interface LexiqueBloquant {
   resolution: string[];
   autreIntention: string[];
   bloquantsReprise: string[]; // bloquent aussi la formule de clôture
+  // --- Garde de T9 (lot 2, 2026-11-16, docs/routage.md §4 point 4) : une demande de remboursement sans retour lu en rétractation
+  // reste à l'équipe (Simon, 2026-11-06, liste du point 9). `remboursement` bloque T9 ; `retour` ne fait que lever ce blocage
+  // (rétractation dont la reprise aboutit à T3), il ne choisit aucune route. Une forme ambiguë (« devolver el dinero ») va
+  // dans `remboursement` seulement : un retour lu à tort laisserait partir T9.
+  remboursement: string[];
+  retour: string[];
 }
 
 export interface MarqueursBloquants {
@@ -67,6 +73,8 @@ export interface MarqueursBloquants {
   resolution: boolean;
   autreIntentionProuvee: boolean;
   bloquantReprise: boolean;
+  remboursement: boolean;
+  retour: boolean;
 }
 
 // Élision (« l'ordine » se replie en « lordine ») acceptée pour tout lemme en italien seulement : ailleurs elle ferait
@@ -118,6 +126,8 @@ export function compilerLexique(l: LexiqueBloquant): (replie: string) => Marqueu
     resolution: compiler(l.resolution),
     autreIntention: compiler(l.autreIntention),
     bloquants: compiler(l.bloquantsReprise),
+    remboursement: compiler(l.remboursement),
+    retour: compiler(l.retour),
   };
   return (replie: string): MarqueursBloquants => {
     const defaut = aUnMotif(replie, c.defaut);
@@ -148,6 +158,8 @@ export function compilerLexique(l: LexiqueBloquant): (replie: string) => Marqueu
       resolution: aUnMotif(replie, c.resolution),
       autreIntentionProuvee: aUnMotif(replie, c.autreIntention),
       bloquantReprise: aUnMotif(replie, c.bloquants),
+      remboursement: aUnMotif(replie, c.remboursement),
+      retour: aUnMotif(replie, c.retour),
     };
   };
 }

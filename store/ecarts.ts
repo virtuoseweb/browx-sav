@@ -43,7 +43,11 @@ export function ecartDe(sim: ActionSimulee, verdict: Verdict, juge: ProcessusLu 
     // Un modèle de T1 à T9 aurait été envoyé et l'équipe a fait autre chose. Une enquête de l'équipe là où le service n'ouvrait aucun ticket : ticket manquant.
     return equipeEnquete && !ticketOuRelance(sim) ? 'ticket_manquant' : 'autre_reponse';
   }
-  // non_comparable_route : un ticket sans modèle (colis immobile, F1) ou T10 à T12.
+  // non_comparable_route : un ticket sans modèle (colis immobile, F1), T10 à T12, ou T16 et T18 (lot 6).
+  // T16 (demande de photos d'un produit défectueux) : l'équipe qui demande des photos ou justificatifs fait la même chose.
+  if (sim.codeMessage === 'T16') return juge.processus === 'justificatifs_produit' ? 'concordant' : 'autre_reponse';
+  // T18 (réponse d'attente d'un partenariat, puis l'équipe répond) : concordant quand l'équipe a traité une demande hors du SAV, quel que soit le processus.
+  if (sim.codeMessage === 'T18') return juge.intentionTraitee === 'hors_perimetre' ? 'concordant' : 'autre_reponse';
   if (sim.codeMessage !== null && INFORMATION_DE_SUIVI.has(sim.codeMessage)) {
     if (juge.processus === 'suivi_info') return 'concordant';
     return equipeEnquete ? 'ticket_manquant' : 'autre_reponse';

@@ -1240,7 +1240,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
   }
 
   it('aucun réglage : flux en ombre, aucun brouillon même au plafond brouillon ou envoi', async () => {
-    assert.deepEqual(OMBRE, { flux_1: 'ombre', flux_2: 'ombre', flux_3: 'ombre', flux_4: 'ombre', precision: 'ombre' });
+    assert.deepEqual(OMBRE, { flux_1: 'ombre', flux_2: 'ombre', flux_3: 'ombre', flux_4: 'ombre', precision: 'ombre', question_produit: 'ombre', produit_defectueux: 'ombre', partenariat: 'ombre' });
     for (const mode of ['brouillon', 'envoi'] as const) assert.deepEqual(await passe(mode, []), { modes: ['ombre'], brouillons: [] }, mode);
   });
 
@@ -1251,12 +1251,13 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     assert.deepEqual(await passe('brouillon', [{ cle: 'mode_flux_2', valeur: 'brouillon' }]), { modes: ['ombre'], brouillons: [] });
   });
 
-  it('plafond min() : flux en envoi sous un passage brouillon = brouillon ; sous un passage ombre = ombre ; décision bloquée aujourd\'hui = brouillon au plus', async () => {
+  it('plafond min() : flux en envoi sous un passage brouillon = brouillon ; sous un passage ombre = ombre ; T2 ouvert (lot 3) = envoi sous un passage envoi', async () => {
     const envoi = [{ cle: 'mode_flux_1', valeur: 'envoi' }];
     assert.deepEqual(await passe('brouillon', envoi), { modes: ['brouillon'], brouillons: [['client', 'T2']] });
     assert.deepEqual(await passe('ombre', envoi), { modes: ['ombre'], brouillons: [] });
-    // flux_1_C (T2) est bloquée aujourd'hui (routeAujourdhui exception) : plafonnée à brouillon, jamais envoi.
-    assert.deepEqual(await passe('envoi', envoi), { modes: ['brouillon'], brouillons: [['client', 'T2']] }, 'bloquée : brouillon, pas envoi');
+    // Lot 3 (2026-11-16, décision G1) : MESSAGES_BLOQUES vide, flux_1_C (T2) n'est plus plafonnée à brouillon. Le mode effectif est envoi ; ce qui
+    // retient l'envoi réel est envoi_actif, relu par jobs/actions.ts (prouvé dans jobs/actions.test.ts, « interrupteur : envoi_actif absent »).
+    assert.deepEqual(await passe('envoi', envoi), { modes: ['envoi'], brouillons: [] }, 'ouverte : envoi, aucun brouillon');
   });
 
   it('modesFlux omis : tous les flux en ombre, aucun brouillon même au plafond brouillon', async () => {
@@ -1289,7 +1290,8 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
   });
 
   it('flux d\'une route : préfixe flux_N ; FLUX couvre les flux du routeur', () => {
-    assert.deepEqual(FLUX, ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision']);
+    // question_produit (T15), produit_defectueux (T16), partenariat (T18) : lot 1, 2026-11-16, déclarés et réglables à part, jamais émis dans ce lot.
+    assert.deepEqual(FLUX, ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'question_produit', 'produit_defectueux', 'partenariat']);
     const attendu: Record<string, string | null> = {
       flux_1_A2: 'flux_1', flux_1_C: 'flux_1', flux_2: 'flux_2', flux_3: 'flux_3', flux_4: 'flux_4',
       modele_brow_x: null, exception: null, aucune_action: null,
@@ -1300,9 +1302,12 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     assert.equal(fluxDeRoute('flux_1x'), null);
   });
 
-  // Décision à confirmer par Simon : le flux d'une décision sans flux dans sa route vient du code du message.
+  // Tranché par la décision G1 de Simon (2026-11-16) : le flux d'une décision sans flux dans sa route vient du code du message.
   it('flux d\'une décision : route d\'abord, sinon code du message pour modele_brow_x seulement ; T9 : clé precision', () => {
-    assert.deepEqual(FLUX_DU_CODE, { T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision', T10: 'flux_1', T11: 'flux_1', T12: 'flux_1' });
+    assert.deepEqual(FLUX_DU_CODE, {
+      T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision', T10: 'flux_1', T11: 'flux_1', T12: 'flux_1',
+      T13: 'flux_1', T15: 'question_produit', T16: 'produit_defectueux', T18: 'partenariat',
+    });
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: 'T6' }), 'flux_4');
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: 'T9' }), 'precision');
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: null }), null);
@@ -2242,7 +2247,7 @@ describe('lecture des pièces dans le passage', () => {
     return { f, c, lus, lignes, params };
   };
 
-  it('ouverte, premier message : pièce non demandée par le flux, jamais lue (ni Gmail, ni Claude, ni ligne) ; sortie de la lecture coupée', async () => {
+  it('ouverte, premier message, texte hors codes ouvrables (G4) : pièce non demandée jamais lue (ni Gmail, ni Claude, ni ligne) ; sortie de la lecture coupée', async () => {
     for (const classe of [erreur, { ...erreur, intention: 'livre_non_recu' as const }, { ...erreur, intention: 'produit_defectueux' as const }, suivi]) {
       const motifs: string[][] = [];
       for (const active of [true, false]) {
@@ -2258,6 +2263,119 @@ describe('lecture des pièces dans le passage', () => {
       assert.deepEqual(motifs[0], ['piece_jointe_inattendue']);
     }
   });
+
+  // --- Pièce non demandée LUE (G4, 2026-11-16) : lue dans la préparation, sérialisée (plafond par passage), avant les doublons. Veto : le fil est
+  // décidé hors classe (aucun écart sur les autres fils) ; aucun veto : le fil entre dans les doublons, les élus et les citations (jamais deux
+  // réponses entre deux fils frères d'une même cliente). Codes de la pièce : réponses de la doublure de Claude.
+  const capture = { ...conforme, type_piece: 'capture_ecran', produit_visible: false, etiquette_lisible: 'sans_objet' };
+  const TEXTE_SUIVI = `${TEXTE_CLIENT} Voici une capture de mon compte.`;
+  const lecteurSuivi: SortieClassifieur = { ...suivi, passages: ['où en est ma commande 15400'] };
+  const filSuivi = (id: string, avecPiece: boolean, date = '2026-11-10T07:00:00Z'): FilGmail => ({ id, messages: [{
+    ...msg({ id: `${id}1`, texte: TEXTE_SUIVI, date, entetes: { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' } }),
+    ...(avecPiece ? { piecesJointes: true, pieces: [{ cle: '1', nom: CANARI, type: 'image/jpeg', taille: JPEG.length, attachmentId: `att_${id}`, enLigne: false, emailJoint: false }] } : {}),
+  }] });
+  const lancer = async (fils: Record<string, FilGmail>, repondre: (n: number) => unknown, o: { active?: boolean; sansClient?: boolean; avant?: (f: Faux) => void } = {}) => {
+    const f = faux(fils, { classifier: () => ok(lecteurSuivi) });
+    const c = clientFaux(repondre);
+    const lus: string[] = [];
+    f.sources.lirePiece = async (m, a) => { lus.push(`${m}/${a}`); return JPEG; };
+    if (o.sansClient !== true) f.sources.clientPieces = c.client;
+    o.avant?.(f);
+    const lignes: { modele: string }[] = [];
+    const bilan = await executerPassage(f.sources, f.stockage, parametres(f, { lecturePieces: { active: o.active ?? true, ecrireAppel: async (a) => { lignes.push(a); return true; } } }));
+    const de = (id: string) => f.enregistres.find((e) => e.d.filId === id)!;
+    return { f, c, lus, lignes, bilan, de };
+  };
+
+  it('G4 : suivi et capture neutre, lue une fois (consigne neutre, sans nom de pièce) : la réponse du texte (T2 et F1), sous-raison inattendues_neutres', async () => {
+    const temoin = await lancer({ t: filSuivi('t', false) }, () => capture);
+    assert.deepEqual([temoin.de('t').d.sortie.codeMessage, temoin.de('t').d.sortie.actions], ['T2', ['F1']], 'témoin sans pièce');
+    const m = await lancer({ p: filSuivi('p', true) }, () => capture);
+    const s = m.de('p').d.sortie;
+    const t = temoin.de('t').d.sortie;
+    assert.deepEqual([s.route, s.motif, s.codeMessage, s.actions, s.urgente], [t.route, t.motif, t.codeMessage, t.actions, t.urgente]);
+    assert.equal(s.diagnostic.sousRaisonPieces, 'inattendues_neutres');
+    assert.equal(m.c.appels.length, 1);
+    assert.equal(m.lignes.length, 1);
+    assert.equal(m.bilan.comptes.pieces_appels, 1);
+    assert.equal(m.bilan.comptes.pieces_inattendues_neutres, 1, 'passage compté');
+    assert.equal(temoin.bilan.comptes.pieces_inattendues_neutres, undefined, 'témoin sans pièce : aucun passage compté');
+    assert.deepEqual(m.lus, ['p1/att_p']);
+    const consigne = JSON.stringify(m.c.appels[0]);
+    assert.match(consigne, /aucune pièce n'était demandée/);
+    assert.doesNotMatch(consigne, /Formulaire attendu|Prénom attendu/);
+    assert.ok(!consigne.includes(CANARI));
+    assert.equal(m.de('p').d.A?.intention, 'suivi_colis', 'A et B écrits : le fil a répondu');
+    assert.equal(m.bilan.reussi, true);
+  });
+
+  it('G4 : lecture coupée, sortie d\'aujourd\'hui (piece_jointe_inattendue), aucun appel', async () => {
+    const m = await lancer({ p: filSuivi('p', true) }, () => capture, { active: false });
+    assert.equal(m.de('p').d.sortie.motif, 'piece_jointe_inattendue');
+    assert.equal(m.de('p').d.sortie.diagnostic.texteInattendu?.codeMessage, 'T2', JSON.stringify(m.de('p').d.sortie.diagnostic.texteInattendu));
+    assert.equal(m.c.appels.length + m.lus.length + m.lignes.length, 0);
+  });
+
+  it('G4 : défaut visible lu sur la capture : piece_jointe_inattendue, sous-raison veto_defaut, un seul appel', async () => {
+    const m = await lancer({ p: filSuivi('p', true) }, () => ({ ...capture, type_piece: 'photo_produit', produit_visible: true, defaut_visible: 'oui' }));
+    assert.equal(m.de('p').d.sortie.motif, 'piece_jointe_inattendue');
+    assert.equal(m.de('p').d.sortie.codeMessage, null);
+    assert.equal(m.bilan.comptes.sousraison_piece_jointe_inattendue_veto_defaut, 1);
+    assert.equal(m.c.appels.length, 1);
+    const coupee = await lancer({ p: filSuivi('p', true) }, () => capture, { active: false });
+    assert.deepEqual(m.de('p').d.numerosExtraits, coupee.de('p').d.numerosExtraits, 'n° écrits comme avant (ceux de A et B jamais, R4)');
+    assert.deepEqual([m.de('p').d.A, m.de('p').d.sortie.urgente], [coupee.de('p').d.A, coupee.de('p').d.sortie.urgente]);
+  });
+
+  it('G4 : consigne lue dans la capture : consigne_ia ; client absent (repli) : piece_jointe_inattendue veto_non_lue_arret, jamais pieces_non_lues', async () => {
+    const consigne = await lancer({ p: filSuivi('p', true) }, () => ({ ...capture, instruction_detectee: true }));
+    assert.equal(consigne.de('p').d.sortie.motif, 'consigne_ia');
+    assert.equal(consigne.de('p').d.sortie.codeMessage, null);
+    const sans = await lancer({ p: filSuivi('p', true) }, () => capture, { sansClient: true });
+    assert.equal(sans.de('p').d.sortie.motif, 'piece_jointe_inattendue');
+    assert.equal(sans.bilan.comptes.sousraison_piece_jointe_inattendue_veto_non_lue_arret, 1);
+    assert.equal(sans.c.appels.length, 0);
+  });
+
+  it('G4 : panne passagère de la lecture : aucune décision, le fil est reporté (curseur retenu), pieces_reportees compté une fois', async () => {
+    const { APIConnectionError } = await import('@anthropic-ai/sdk');
+    const m = await lancer({ p: filSuivi('p', true) }, () => new APIConnectionError({ message: 'x' }));
+    assert.equal(m.f.enregistres.length, 0);
+    assert.equal(m.bilan.reussi, false);
+    assert.equal(m.bilan.comptes.pieces_reportees, 1);
+  });
+
+  it('G4, jamais deux réponses : deux fils frères d\'une même cliente, l\'un avec une capture neutre : un seul envoi, le fil à pièce est dans les doublons', async () => {
+    for (const [nom, datePiece, dateAutre, elu] of [['fil à pièce le plus récent', '2026-11-10T08:00:00Z', '2026-11-10T07:00:00Z', 'p'], ['fil sans pièce le plus récent', '2026-11-10T07:00:00Z', '2026-11-10T08:00:00Z', 'a']] as const) {
+      const m = await lancer({ a: filSuivi('a', false, dateAutre), p: filSuivi('p', true, datePiece) }, () => capture);
+      const envois = m.f.enregistres.filter((e) => e.d.sortie.codeMessage !== null);
+      assert.deepEqual(envois.map((e) => [e.d.filId, e.d.sortie.codeMessage]), [[elu, 'T2']], nom);
+      const autre = elu === 'p' ? 'a' : 'p';
+      assert.equal(m.de(autre).rattachement.eluFilId, elu, `${nom} : l'autre fil rejoint le dossier de l'élu`);
+      assert.equal(m.de(autre).d.sortie.route === 'exception' || m.de(autre).d.sortie.route === 'aucune_action', true);
+    }
+  });
+
+  it('G4 : fil sous veto, hors classe : l\'autre fil de la cliente est décidé comme sans lui (aucun écart)', async () => {
+    const fils = () => ({ a: filSuivi('a', false, '2026-11-10T07:00:00Z'), p: filSuivi('p', true, '2026-11-10T08:00:00Z') });
+    const veto = await lancer(fils(), () => ({ ...capture, defaut_visible: 'incertain' }));
+    const coupee = await lancer(fils(), () => capture, { active: false });
+    for (const m of [veto, coupee]) assert.equal(m.de('p').d.sortie.motif, 'piece_jointe_inattendue');
+    const [x, y] = [veto.de('a'), coupee.de('a')];
+    assert.deepEqual([x.d.sortie.route, x.d.sortie.motif, x.d.sortie.codeMessage, x.rattachement.eluFilId], [y.d.sortie.route, y.d.sortie.motif, y.d.sortie.codeMessage, y.rattachement.eluFilId]);
+    assert.equal(veto.de('p').rattachement.eluFilId, null);
+    assert.equal(veto.de('p').d.sortie.diagnostic.sousRaisonPieces, 'veto_defaut');
+  });
+
+  it('G4 : route du texte en exception (erreur de produit, commande incomplète) : aucun appel de lecture', async () => {
+    const m = monter(() => conforme);
+    const bilan = await executerPassage(m.f.sources, m.f.stockage, m.params);
+    assert.equal(m.f.enregistres[0]!.d.sortie.motif, 'piece_jointe_inattendue');
+    assert.deepEqual(m.f.enregistres[0]!.d.sortie.diagnostic.texteInattendu, { route: 'exception', motif: 'commande_incomplete_r10', lu: true, codeMessage: null });
+    assert.equal(bilan.comptes.pieces_appels, undefined);
+    assert.equal(m.c.appels.length, 0);
+  });
+
 });
 
 // routerAvecPieces : la lecture d'un fil en attente des pièces demandées, telle que executerPassage l'appelle sur ses deux chemins (`decide`, sans
@@ -2308,6 +2426,20 @@ describe('routerAvecPieces (fil en attente des pièces demandées)', () => {
     return { d, appels, lignes, comptes };
   };
   const routerAttente = (etat: 'JUSTIFICATIFS_DEMANDES' | 'ATTESTATION_ATTENDUE') => { const e = entreeAttente(etat); return { e, s: router(e) }; };
+
+  it('G4 : réponse à l\'e-mail A (n° seul) avec une pièce : la reprise mène à T7 sans classifieur, jamais lue au premier routage (hors doublons)', () => {
+    const e = { ...entreeAttente('ATTESTATION_ATTENDUE'), piecesJointes: 1 };
+    e.fil = { ...e.fil, etat: 'EN_ATTENTE_NUMERO_COMMANDE', numeroDossier: null, dossier: null, modeleDejaEnvoye: 'T6' };
+    e.messages = [{ texte: '15400', recuLe: '2026-11-10T09:00:00+01:00' }];
+    e.commandes = { '#15400': { ...e.commandes['#15400']!, carrierCode: 'GLS_DFR' } };
+    assert.equal(router(e).motif, 'pieces_a_lire', `décor : le routeur seul demanderait la lecture (T7 sans classifieur) ; ${router(e).motif} ${JSON.stringify(router({ ...e, piecesJointes: 0 }).motif)}`);
+    assert.equal(router(e).diagnostic.texteInattendu?.codeMessage, 'T7');
+    const s = passageModule.premierRoutage(e);
+    assert.equal(s.motif, 'piece_jointe_inattendue');
+    assert.equal(s.diagnostic.sansClassifieur, true);
+    const attente = entreeAttente('JUSTIFICATIFS_DEMANDES');
+    assert.equal(passageModule.premierRoutage(attente).motif, 'pieces_a_lire', 'pièce demandée : lue sans classifieur, comme avant');
+  });
 
   it('chemin `decide` (sans classifieur) : pieces_a_lire lu, puis la sortie d\'avant (pieces_rattachees) ; une ligne par appel', async () => {
     const { e, s } = routerAttente('JUSTIFICATIFS_DEMANDES');
@@ -2451,11 +2583,95 @@ describe('lecture des pièces sur base jetable : canari et appels_ia', { skip: U
       await base.fermer();
     }
   });
+
+  it('G4, premier message de suivi avec une capture : pièce lue une fois (une ligne appels_ia `pieces`), réponse du texte ; CNI_Canari.jpg absent de toute la base', async () => {
+    const { ouvrir } = await import('../store/db.ts');
+    const { decoderFil } = await import('../connectors/gmail.ts');
+    const { stockageReel } = await import('./passage.ts');
+    const { enregistrerAppel } = await import('../store/appels-ia.ts');
+    const base = ouvrir(URL_PIECES_LOCALE!);
+    try {
+      await base.sql`truncate passages, fils, decisions, envois, envois_manuels, ecartes, dossiers, dossiers_fils, appels_ia restart identity cascade`;
+      const b64 = (t: string) => Buffer.from(t, 'utf8').toString('base64url');
+      const brut = {
+        id: 'filcanari', historyId: '7', messages: [{
+          id: 'mcanari1', labelIds: ['INBOX'], internalDate: String(Date.parse('2026-11-10T07:00:00Z')),
+          payload: {
+            mimeType: 'multipart/mixed', headers: [
+              { name: 'From', value: `Cliente Test <${CLIENTE}>` }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Mauvais produit' },
+              { name: 'Message-ID', value: '<mcanari1@exemple.test>' },
+              { name: 'Authentication-Results', value: 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' },
+            ],
+            parts: [
+              { partId: '0', mimeType: 'text/plain', headers: [], body: { data: b64('Bonjour, où en est ma commande 15400 ? Je ne la vois pas arriver. Merci. Voici une capture de mon compte.') } },
+              { partId: '1', mimeType: 'image/jpeg', filename: 'CNI_Canari.jpg', headers: [{ name: 'Content-Disposition', value: 'attachment; filename="CNI_Canari.jpg"' }],
+                body: { attachmentId: 'ANGjdJcanari', size: 7 } },
+            ],
+          },
+        }],
+      };
+      const fil = decoderFil(brut as never);
+      assert.ok(fil.messages[0]!.pieces?.some((p) => p.nom === 'CNI_Canari.jpg'), 'la pièce est bien décodée avec son nom');
+      const f = faux({ filcanari: fil }, { classifier: () => ok({ ...suivi, passages: ['où en est ma commande 15400'] }) });
+      const appels: unknown[] = [];
+      f.sources.lirePiece = async () => Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+      f.sources.clientPieces = { messages: {
+        async create(params: unknown) {
+          appels.push(params);
+          return { stop_reason: 'end_turn', usage: { input_tokens: 1500, output_tokens: 80, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+            content: [{ type: 'text', text: JSON.stringify({ type_piece: 'capture_ecran', produit_visible: false, instruction_detectee: false, defaut_visible: 'non',
+              etiquette_lisible: 'sans_objet', code_barres_concorde: 'sans_objet', attestation_formulaire: 'sans_objet', attestation_remplie: 'sans_objet',
+              attestation_signee: 'sans_objet', nom_concordant: 'sans_objet' }) }] };
+        },
+        async countTokens() { return { input_tokens: 1 }; },
+      } };
+      const [p] = await base.sql`insert into passages (statut, mode) values ('en_cours', 'ombre') returning id`;
+      const passageId = Number(p!.id);
+      const journal: string[] = [];
+      const bilan = await executerPassage(f.sources, stockageReel(base.db), {
+        ...parametres(f, { passageId, journal: (l: string) => journal.push(l) }),
+        lecturePieces: { active: true, ecrireAppel: (a) => enregistrerAppel(base.db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }) },
+      });
+      assert.equal(appels.length, 1);
+      assert.deepEqual((await base.sql`select usage from appels_ia`).map((r) => r.usage), ['pieces']);
+      const [d] = await base.sql`select motif, route, code_message from decisions where fil_id = 'filcanari'`;
+      assert.deepEqual([d!.motif, d!.route, d!.code_message], ['colis_immobile_reclamation', 'flux_1_C', 'T2']);
+      assert.match(JSON.stringify(appels[0]), /aucune pièce n'était demandée/);
+      // Toute la base, table par table (équivalent d'un pg_dump des données) : aucun nom de fichier, aucun identifiant de pièce.
+      const tables = (await base.sql`select tablename from pg_tables where schemaname = 'public'`).map((r) => r.tablename as string);
+      for (const t of tables) {
+        const contenu = JSON.stringify(await base.sql.unsafe(`select * from "${t}"`));
+        assert.ok(!/Canari|ANGjdJcanari|\/9j\/|ffd8ff|FFD8FF/.test(contenu), `table ${t}`);
+      }
+      const sortie = JSON.stringify([journal, bilan.comptes, appels]);
+      assert.ok(!/Canari/.test(sortie), 'journal, comptes et appels sans le nom');
+      // Le résumé du passage et le rapport (jobs/rapport.ts, dépôt réel sur cette base, fil relu par la doublure) : sans nom ni octets.
+      const { clorePassage } = await import('../store/db.ts');
+      const { collecterRapport, construireRapport, lireModelesRapport } = await import('./rapport.ts');
+      const sch = await import('../store/schema.ts');
+      const { asc, eq } = await import('drizzle-orm');
+      await clorePassage(base.db, passageId, { statut: 'reussi', comptes: bilan.comptes });
+      const db = base.db;
+      const rapport = construireRapport(await collecterRapport(passageId, {
+        async passage(n) { const [x] = await db.select().from(sch.passages).where(eq(sch.passages.id, n)); return x ?? null; },
+        decisions: (n) => db.select().from(sch.decisions).where(eq(sch.decisions.passageId, n)).orderBy(asc(sch.decisions.id)),
+        brouillons: (n) => db.select().from(sch.brouillons).where(eq(sch.brouillons.passageId, n)).orderBy(asc(sch.brouillons.id)),
+        ticketsSimules: (n) => db.select().from(sch.ticketsSimules).where(eq(sch.ticketsSimules.passageId, n)).orderBy(asc(sch.ticketsSimules.id)),
+        ticketsTest: () => db.select().from(sch.ticketsTest).orderBy(asc(sch.ticketsTest.id)),
+        modeles: () => lireModelesRapport(db),
+      }, { boite: BOITE, lireFil: async () => fil, expeditions: () => [] }));
+      assert.match(rapport, /colis_immobile_reclamation/, 'témoin : le rapport décrit bien la décision du fil');
+      const resume = resumeMarkdown(bilan.comptes, 'reussi', 'ombre');
+      for (const texte of [rapport, resume]) assert.ok(!/Canari|ANGjdJcanari|\/9j\/|ffd8ff/.test(texte), 'rapport et résumé sans nom ni octets');
+    } finally {
+      await base.fermer();
+    }
+  });
 });
 
 // Pièce jointe non demandée (R2.2, 2026-11-15) : le TEXTE du message est lu par A et B comme tout autre message, jamais la pièce ; la décision
 // reste piece_jointe_inattendue et sa sous-raison dit ce que le texte aurait donné (mesure seulement, aucune ouverture).
-describe('pièce non demandée : A et B lisent le texte, jamais la pièce', () => {
+describe('pièce non demandée : A et B lisent le texte ; la pièce, seulement par la voie G4', () => {
   const NOM = 'CNI_Canari.jpg';
   const entrants = (u: typeof usage): number => u.inputTokens + u.cacheCreationTokens + u.cacheReadTokens;
   const TEXTE_PIECE = 'Bonjour, j\'ai reçu un mauvais produit dans ma commande 15400, voici la photo du produit reçu.';

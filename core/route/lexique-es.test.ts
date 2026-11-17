@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { compilerLexique, entreesVides, type MarqueursBloquants } from './lexique-bloquant.ts';
@@ -86,6 +86,8 @@ const CAS: Record<Famille, string[]> = {
   ],
   autreIntentionProuvee: ['Prefiero devolver las pestañas.', 'Quiero un reembolso.', 'Quiero cambiar de curvatura.', 'Quisiera cancelar.'],
   bloquantReprise: ['Gracias, pero tengo otra duda.', 'Perfecto, también quería preguntar algo.', 'Sin embargo, sigue roto.', 'PS: me falta una factura.', 'Gracias, por cierto, ¿tenéis stock?'],
+  remboursement: ['Quiero el reembolso de los gastos de envío.', 'Quiero la devolución del dinero.'],
+  retour: ['Quiero devolver el producto.', 'Quiero cambiarlo por otro color.'],
 };
 
 for (const [famille, phrases] of Object.entries(CAS) as [Famille, string[]][]) {
@@ -206,4 +208,16 @@ test('aucun marqueur espagnol ne se déclenche sur les messages français des sc
   }
   assert.ok(compte >= 171, `scénarios lus : ${compte}`);
   assert.deepEqual(collisions, []);
+});
+
+
+// Lot 2 (2026-11-16) : clés remboursement et retour, lues par lire() (remboursementSansRetour) pour la garde de T9 (docs/routage.md §4 point 4).
+describe('lexique es : remboursement et retour (garde de T9)', () => {
+  it('remboursement true : « Quiero el reembolso de los gastos de envío »', () => assert.equal(marqueurs('Quiero el reembolso de los gastos de envío').remboursement, true));
+  it('remboursement true : « Quiero la devolución del dinero »', () => assert.equal(marqueurs('Quiero la devolución del dinero').remboursement, true));
+  it('remboursement false : « ¿Dónde está mi pedido? »', () => assert.equal(marqueurs('¿Dónde está mi pedido?').remboursement, false));
+  it('retour true : « Quiero devolver el producto »', () => assert.equal(marqueurs('Quiero devolver el producto').retour, true));
+  it('retour true : « Quiero devolverlo »', () => assert.equal(marqueurs('Quiero devolverlo').retour, true));
+  it('retour true : « Quiero cambiarlo por otro color »', () => assert.equal(marqueurs('Quiero cambiarlo por otro color').retour, true));
+  it('retour false : « Quiero la devolución del dinero »', () => assert.equal(marqueurs('Quiero la devolución del dinero').retour, false));
 });

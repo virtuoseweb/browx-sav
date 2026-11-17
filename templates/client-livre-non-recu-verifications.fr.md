@@ -28,7 +28,7 @@ Dès réception des justificatifs nécessaires, nous pourrons ouvrir un dossier 
 Merci pour votre patience, votre compréhension et votre confiance.
 
 Bien cordialement,
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Variables

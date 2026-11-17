@@ -24,7 +24,8 @@ const LIBELLE_GARDE: Record<NonNullable<Noeud['gardeFou']>, string> = {
 
 const LIBELLE_BRANCHE: Record<NonNullable<Noeud['branche']>, string> = {
   suivi_colis: 'Suivi de colis', livre_non_recu: 'Livré non reçu', retractation: 'Rétractation', erreur_preparation: 'Erreur de produit',
-  t9: 'Demande de précision', dossier_f2: 'Dossier erreur de produit', dossier_f3: 'Dossier livré non reçu',
+  annulation: 'Annulation ou modification', t9: 'Demande de précision', dossier_f2: 'Dossier erreur de produit', dossier_f3: 'Dossier livré non reçu',
+  produit_defectueux: 'Produit défectueux', partenariat: 'Partenariat',
 };
 
 // Type du nœud (docs/design.md §7) : action quand une sortie agit (message ou pièces), sinon condition.

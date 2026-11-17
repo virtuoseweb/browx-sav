@@ -39,6 +39,7 @@ import { lireOmbreDesDossiers, ombreDuDossierSql } from '../../store/ombre-humai
 import type { OmbreLue } from '../../store/ombre-humain.ts';
 import { decisions, dossiers, envois, envoisManuels, exceptionsTraitees, tickets } from '../../store/schema.ts';
 import type { CodeAction } from '../../core/route/types.ts';
+import { MESSAGES_ATTENTE } from '../../core/route/types.ts';
 import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, SANS_FILTRE, conditionsFile, decisionDeLExecuteur, exceptionNonTraitee, marqueEnBase } from '../../store/tableau.ts';
 import { FAMILLE_INTENTION, INTENTIONS_PRECISES, INTENTION_DU_FORMULAIRE } from '../../store/categories.ts';
 import type { DecisionLue } from '../../store/categories.ts';
@@ -113,9 +114,12 @@ export const priseEnBase = sql<boolean>`exists (select 1 from "dossiers_fils" "d
 // dernier message lu ; une exception de l'exécuteur des envois n'est pas un message d'elle). Alias écrits en entier
 // (voir sujetEnBase).
 const derniereDecisionSql = `(select max("dm"."decide_le") from "decisions" "dm" where "dm"."dossier_id" = "dossiers"."id" and ${routeurSql('dm')})`;
-// Un envoi d'issue inconnue (ambigu) n'est pas une réponse partie : personne ne sait si elle est partie.
+// Codes des réponses d'attente (MESSAGES_ATTENTE, T15), en littéraux SQL : « notre équipe reviendra vers vous » n'est jamais une réponse (revue du lot 5).
+export const CODES_ATTENTE_SQL = MESSAGES_ATTENTE.map((c) => `'${c}'`).join(', ');
+// Un envoi d'issue inconnue (ambigu) n'est pas une réponse partie : personne ne sait si elle est partie. Une réponse d'attente non plus (revue du
+// lot 5) : prévue ou partie, la cliente attend toujours l'équipe (T15 planifiée : « À vous de répondre », jamais « En attente de la cliente »).
 export const reponseDepuisEnBase = sql.raw(`(exists (select 1 from "envois" "re" where "re"."dossier_id" = "dossiers"."id" and "re"."statut" not in ('annule', 'echec', 'ambigu')
-    and coalesce("re"."envoye_le", "re"."cree_le") > ${derniereDecisionSql})
+    and "re"."code_message" not in (${CODES_ATTENTE_SQL}) and coalesce("re"."envoye_le", "re"."cree_le") > ${derniereDecisionSql})
   or exists (select 1 from "envois_manuels" "rm" where "rm"."dossier_id" = "dossiers"."id" and "rm"."statut" not in ('annule', 'echec', 'ambigu')
     and coalesce("rm"."envoye_le", "rm"."cree_le") > ${derniereDecisionSql}))`) as SQL<boolean>;
 
@@ -167,6 +171,11 @@ export const repondueLeEnBase = sql.raw(`greatest(${reponseGmailSql('"fg"."derni
 export const reponsePrevueEnAttenteEnBase = sql.raw(`exists (select 1 from "decisions" "dp" where "dp"."id" = ${derniereDecisionRouteurSql}
   and "dp"."route_aujourdhui" not in ('exception', 'aucune_action'))`) as SQL<boolean>;
 
+// Revue du lot 5 : la dernière décision du routeur a choisi une réponse d'attente (MESSAGES_ATTENTE, T15) : « notre équipe reviendra vers vous ». Elle
+// garde la demande « À vous de répondre » (reponsePrevueEnAttente) mais ne la range jamais dans « Traitées par le service ».
+export const derniereDecisionAttenteEnBase = sql.raw(`exists (select 1 from "decisions" "da" where "da"."id" = ${derniereDecisionRouteurSql}
+  and "da"."code_message" in (${CODES_ATTENTE_SQL}))`) as SQL<boolean>;
+
 // Lot « Demandes justes » : le service a traité la demande, ou l'aurait traitée seul. Quatre faits, un par source :
 //   - `ombreTraite` : la ligne d'ombre de la dernière décision du routeur de la demande dit une réponse type ou une réclamation ;
 //   - `serviceEnvoiDepuis` : une réponse du SERVICE (table envois, ni annulée, ni en échec, ni d'issue inconnue) partie ou prévue depuis la dernière
@@ -174,20 +183,22 @@ export const reponsePrevueEnAttenteEnBase = sql.raw(`exists (select 1 from "deci
 //   - `ticketService` : une réclamation Futurlog prévue ou ouverte par le service sur cette demande ;
 //   - `reponsePrevueEnAttente` : la dernière décision du routeur avait choisi une réponse (ci-dessus).
 export const ombreTraiteEnBase = sql.raw(ombreDuDossierSql) as SQL<boolean>;
+// Une réponse d'attente (MESSAGES_ATTENTE) n'est pas une réponse du service (revue du lot 5) ; code_message est non nul dans envois.
 export const serviceEnvoiDepuisEnBase = sql.raw(`exists (select 1 from "envois" "se" where "se"."dossier_id" = "dossiers"."id" and "se"."statut" not in ('annule', 'echec', 'ambigu')
-    and coalesce("se"."envoye_le", "se"."cree_le") > ${derniereDecisionSql})`) as SQL<boolean>;
+    and "se"."code_message" not in (${CODES_ATTENTE_SQL}) and coalesce("se"."envoye_le", "se"."cree_le") > ${derniereDecisionSql})`) as SQL<boolean>;
 export const ticketServiceEnBase = sql.raw(`exists (select 1 from "tickets" "st" where "st"."dossier_id" = "dossiers"."id" and "st"."statut" in ('prevu', 'cree'))`) as SQL<boolean>;
 
 // Le même ordre, en fonction : pour une page qui a déjà lu ces faits, et pour la concordance (lib/demandes-base.spec.ts).
 export interface FaitsGroupe {
   envoiIncertain: boolean; exceptionEnAttente: boolean; close: boolean; derniereMarquee: boolean; prise: boolean; reponsePrevueEnAttente: boolean; reponseDepuis: boolean; repondueDansGmail: boolean;
   ombreTraite: boolean; serviceEnvoiDepuis: boolean; ticketService: boolean;
+  derniereAttente: boolean; // la dernière décision du routeur est une réponse d'attente (derniereDecisionAttenteEnBase) : jamais « traitées »
 }
 export function groupeDemande(f: FaitsGroupe): GroupeDemandes {
   if (f.envoiIncertain || (f.exceptionEnAttente && !f.repondueDansGmail)) return 'aVous';
   if (f.close || f.derniereMarquee) return 'reglees';
   if ((f.prise || f.reponsePrevueEnAttente) && !f.reponseDepuis && !f.repondueDansGmail) return 'aVous';
-  if (f.reponsePrevueEnAttente || f.ombreTraite || f.serviceEnvoiDepuis || f.ticketService) return 'traitees';
+  if ((f.reponsePrevueEnAttente && !f.derniereAttente) || f.ombreTraite || f.serviceEnvoiDepuis || f.ticketService) return 'traitees';
   if (f.reponseDepuis || f.repondueDansGmail) return 'attente';
   return 'autre';
 }
@@ -197,7 +208,7 @@ export const groupeEnBase = (maintenant: Date): SQL<GroupeDemandes> => sql<Group
   when ${envoiIncertainEnBase} or (${exceptionEnAttenteEnBase} and not ${repondueDansGmailEnBase}) then 'aVous'
   when (${closeEnBase(maintenant)}) or ${derniereMarqueeEnBase} then 'reglees'
   when (${priseEnBase} or ${reponsePrevueEnAttenteEnBase}) and not ${reponseDepuisEnBase} and not ${repondueDansGmailEnBase} then 'aVous'
-  when ${reponsePrevueEnAttenteEnBase} or ${ombreTraiteEnBase} or ${serviceEnvoiDepuisEnBase} or ${ticketServiceEnBase} then 'traitees'
+  when (${reponsePrevueEnAttenteEnBase} and not ${derniereDecisionAttenteEnBase}) or ${ombreTraiteEnBase} or ${serviceEnvoiDepuisEnBase} or ${ticketServiceEnBase} then 'traitees'
   when ${reponseDepuisEnBase} or ${repondueDansGmailEnBase} then 'attente'
   else 'autre' end)`;
 

@@ -11,6 +11,7 @@ import { brouillons, decisions, envois, fils, observationsColis, passages, ticke
 import { essaisOmbre, routesOmbre } from './schema-ombre.ts';
 import { simulations } from './schema-simulations.ts';
 import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, decisionDeLExecuteur } from './tableau.ts';
+import { MESSAGES_ATTENTE } from '../core/route/types.ts';
 
 type Lecture = Pick<Db, 'select'>;
 
@@ -193,8 +194,12 @@ const DERNIERE_DECISION_ROUTEUR_SQL = (dossier: string): string => `(select "dl"
   order by "dl"."decide_le" desc, "dl"."id" desc limit 1)`;
 const DERNIERE_OMBRE_SQL = `select "ro"."route_aujourdhui", "ro"."code_message", "ro"."decision_id" from "routes_ombre" "ro" join "decisions" "dro" on "dro"."id" = "ro"."decision_id"
   where "dro"."dossier_id" = "dossiers"."id" and "ro"."meme_message" and "ro"."decision_id" = ${DERNIERE_DECISION_ROUTEUR_SQL('"dossiers"."id"')} limit 1`;
-// Vrai quand cette ligne dit une réponse type ou une réclamation (route_aujourdhui ni exception ni aucune_action : même règle que reponsePrevueEnAttente).
-export const ombreDuDossierSql = `exists (select 1 from (${DERNIERE_OMBRE_SQL}) "dlo" where "dlo"."route_aujourdhui" not in ('exception', 'aucune_action'))`;
+// Vrai quand cette ligne dit une réponse type ou une réclamation (route_aujourdhui ni exception ni aucune_action : même règle que reponsePrevueEnAttente),
+// hors réponse d'attente (MESSAGES_ATTENTE, T15 : « notre équipe reviendra vers vous », la demande reste à l'équipe ; revue du lot 5). Une ligne sans
+// code (réclamation, flux) reste comptée : `code_message is null or ...`, jamais un `not in` seul (NULL ferait disparaître la ligne).
+const CODES_ATTENTE = MESSAGES_ATTENTE.map((c) => `'${c}'`).join(', ');
+export const ombreDuDossierSql = `exists (select 1 from (${DERNIERE_OMBRE_SQL}) "dlo" where "dlo"."route_aujourdhui" not in ('exception', 'aucune_action')
+  and ("dlo"."code_message" is null or "dlo"."code_message" not in (${CODES_ATTENTE})))`;
 // Vrai quand la dernière décision du routeur a sa ligne d'ombre (l'ombre a été calculée pour cette demande) : sans elle, « aurait traité seul » n'est pas mesuré.
 export const ombreConnueDuDossierSql = `exists (${DERNIERE_OMBRE_SQL})`;
 

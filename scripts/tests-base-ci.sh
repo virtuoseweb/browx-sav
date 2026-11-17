@@ -9,21 +9,22 @@
 # Les bases se créent et se suppriment par scripts/base-jetable.mjs (paquet « postgres » de la racine) : aucun client psql ni createdb requis.
 # Échoue si un fichier échoue, si application/lib/contrats-chiffres.spec.ts est absent de la liste, si un fichier de la liste n'a pas de plancher dans plancher_de
 # ou passe moins que lui, ou si le total des tests passés tombe sous MIN_TOTAL. Un describe sauté n'entre pas dans « skipped » : seul le nombre de pass protège.
-# Planchers mesurés le 2026-11-16 sur Postgres.app 18 : 52 fichiers, 1038 tests passés (demandes-base +2, lot L0 ; simule-base +7, lot L3 et décisions orphelines ; revue-simulations +4, ombre-humain +10, lots L0 et L2 et leur revue ; passage +1, lot L1), 0 sauté (MIN_TOTAL = somme des planchers). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
+# Planchers mesurés le 2026-11-17 sur Postgres.app 18 : 53 fichiers, 1081 tests passés (passage +10, lot 8, pièce non demandée lue, G4 ; revue-simulations +2, lot 6, écarts de T16 et T18 ; chiffres-sav-lecture +1, revue du lot 5, réponse d'attente hors des faits du service ; aujourdhui +27 et demandes-base +1, lot 5, « répondu seule » et demande d'une réponse d'attente sur base ; revue-simulations +2, lot 1 du 2026-11-16, migration 0036 et avis T13 à T18 ; demandes-base +2, lot L0 ; simule-base +7, lot L3 et décisions orphelines ; revue-simulations +4, ombre-humain +10, lots L0 et L2 et leur revue ; passage +1, lot L1), 0 sauté (MIN_TOTAL = somme des planchers). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
 set -u
 
-MIN_TOTAL=1038
+MIN_TOTAL=1081
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
   case "$1" in
     application/lib/agent-sav.spec.ts) echo 56 ;;
-    application/lib/chiffres-sav-lecture.spec.ts) echo 22 ;;
+    application/lib/aujourdhui.spec.ts) echo 27 ;;
+    application/lib/chiffres-sav-lecture.spec.ts) echo 23 ;;
     application/lib/contrats-chiffres.spec.ts) echo 54 ;;
     application/lib/echanges-base.spec.ts) echo 8 ;;
     application/lib/avis-action.spec.ts) echo 5 ;;
     application/lib/categorie-jamais-perdue.spec.ts) echo 4 ;;
-    application/lib/demandes-base.spec.ts) echo 11 ;;
+    application/lib/demandes-base.spec.ts) echo 12 ;;
     application/lib/demandes-clientes-base.spec.ts) echo 15 ;;
     application/lib/demandes-date-reponse.spec.ts) echo 5 ;;
     application/lib/enquete-lue.spec.ts) echo 5 ;;
@@ -40,7 +41,7 @@ plancher_de() {
     jobs/jamais-deux-reponses.test.ts) echo 19 ;;
     jobs/main-fil.test.ts) echo 12 ;;
     jobs/ombre-humain.test.ts) echo 34 ;;
-    jobs/passage.test.ts) echo 178 ;;
+    jobs/passage.test.ts) echo 188 ;;
     jobs/rattacher-clients.test.ts) echo 3 ;;
     jobs/rattraper-categories.test.ts) echo 9 ;;
     jobs/ventes-actualiser.test.ts) echo 17 ;;
@@ -62,7 +63,7 @@ plancher_de() {
     store/reglages.test.ts) echo 32 ;;
     store/relance-fil.test.ts) echo 7 ;;
     store/reponses-equipe.test.ts) echo 8 ;;
-    store/revue-simulations.test.ts) echo 32 ;;
+    store/revue-simulations.test.ts) echo 36 ;;
     store/simulations-texte.test.ts) echo 10 ;;
     store/sous-categories.test.ts) echo 9 ;;
     store/traitement.test.ts) echo 14 ;;

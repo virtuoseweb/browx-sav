@@ -92,12 +92,13 @@ describe('migration 0035 (§D.2) : forme et journal', () => {
     assert.match(MIGRATION_0035, /CHECK \("client_cle" is null or "client_cle" ~ '\^\[0-9a-f\]\{64\}\$'\)/);
   });
 
-  it('journal : entrée idx 35, version 7, when 1795500000000, strictement après la dernière entrée et après 0034 de main (1795400000000)', () => {
+  it('journal : entrée idx 35, version 7, when 1795500000000, après 0034 de main (1795400000000), suivie de 0036', () => {
     const { entries } = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; version: string; when: number; tag: string; breakpoints: boolean }[] };
     const e = entries.find((x) => x.tag === '0035_ventes_detail')!;
     assert.deepEqual(e, { idx: 35, version: '7', when: 1795500000000, tag: '0035_ventes_detail', breakpoints: true });
     const i = entries.indexOf(e);
-    assert.equal(i, entries.length - 1, 'dernière entrée');
+    // 0036 (lot 1, 2026-11-16, contrainte avis_attendu) la suit : 0035 n'est plus la dernière entrée, mais reste après 0034.
+    assert.equal(entries[i + 1]?.tag, '0036_avis_attendu_modeles_lot1', 'suivie de 0036');
     assert.ok(e.when > entries[i - 1]!.when && e.when > 1795400000000);
   });
 });

@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { hmac } from '../core/hachage.ts';
-import { ROUTES } from '../core/route/types.ts';
+import { MESSAGES_ATTENTE, ROUTES } from '../core/route/types.ts';
 import type { Contexte, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import {
   MODES_PASSAGE, alertes, brouillons, curseurs, decisions, envois, fils, observationsColis, parametres, passages, tickets, ticketsSimules,
@@ -195,13 +195,19 @@ export function fluxDeRoute(route: string): string | null {
 }
 
 // Flux d'une décision d'envoi quand sa route n'en porte pas (modele_brow_x : T6, e-mail A du flux 4 ; T9, demande de précision,
-// tous flux). DÉCISION À CONFIRMER PAR SIMON (docs/application.md §3 ter). T9 n'a pas de flux : clé 'precision' (mode_precision,
-// disjoncteur_precision), réglée à part.
+// tous flux). Tranché par la décision G1 de Simon du 2026-11-16 (docs/propositions-brow-x.md section G, ex-« décision à confirmer par Simon ») :
+// ce qui retient un envoi, c'est le réglage (ombre par défaut) et l'interrupteur général, pas le modèle. T9 n'a pas de flux : clé 'precision'
+// (mode_precision, disjoncteur_precision), réglée à part.
 export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision',
   // T10 à T12 (cas A, B et point relais du flux 1, branchés le 2026-11-15) : sans flux, leur mode effectif serait l'ombre pour toujours et
-  // aucun brouillon ne serait créé. Bloqués aujourd'hui (MESSAGES_BLOQUES) : brouillon au plus, jamais envoi.
+  // aucun brouillon ne serait créé. Ouverts le 2026-11-16 (MESSAGES_BLOQUES vide, décision G1) : retenus comme T1 par mode_cron, mode_flux_1
+  // et envoi_actif ; l'état et le lien de suivi sont relus à l'exécution (jobs/actions.ts, suiviPermis).
   T10: 'flux_1', T11: 'flux_1', T12: 'flux_1',
+  // Lot 1 (2026-11-16) : déclarés, jamais émis par le routeur dans ce lot. T13 (commande trop avancée) lit les mêmes faits que T10 à T12 : flux 1.
+  // T15, T16, T18 : politiques que Brow.X peut ouvrir séparément (le flux 3 est l'erreur de produit, pas le produit défectueux). Clés absentes en
+  // base (mode_question_produit, mode_produit_defectueux, mode_partenariat) : ombre (modeDeValeur).
+  T13: 'flux_1', T15: 'question_produit', T16: 'produit_defectueux', T18: 'partenariat',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.
@@ -220,8 +226,8 @@ export function modeDeValeur(cle: string, valeur: string | null): ModePassage {
 }
 
 // Plafond : le plus bas du mode du passage et du mode du flux (ordre de MODES_PASSAGE) ; décision sans flux : ombre ; flux absent
-// de la table : ombre. Décision bloquée aujourd'hui (routeAujourdhui différente de la route, ex. T2 : exception) : au plus brouillon,
-// jamais envoi.
+// de la table : ombre. Décision bloquée aujourd'hui (routeAujourdhui différente de la route : un code de MESSAGES_BLOQUES, vide depuis le
+// 2026-11-16, ou CLOS) : au plus brouillon, jamais envoi.
 export function modeEffectif(
   passage: ModePassage, sortie: { route: string; routeAujourdhui: string; codeMessage?: string | null }, modesFlux: Record<string, ModePassage>,
 ): ModePassage {
@@ -579,7 +585,9 @@ export interface EnvoisDuFil {
   dernierEnvoye: string | null; // code du dernier envoi constaté (modeleDejaEnvoye : comparé à 'T9' par le routeur)
   tente: boolean; // un envoi du fil a une issue inconnue (prevu, ambigu)
   // Nos envois du fil (prevu, envoye, ambigu) : un message sortant qui en porte un n'est pas une intervention humaine (§2 étape 2).
-  nos: { messageIds: string[]; gmailIds: string[] };
+  // `attente` (lot 5, 2026-11-16) : Message-ID et ids Gmail de ceux dont le code est une réponse d'attente (MESSAGES_ATTENTE) ; ils ne refusent pas
+  // la réponse de l'équipe (jobs/envoi-manuel.ts, controlerFilManuel).
+  nos: { messageIds: string[]; gmailIds: string[]; attente: string[] };
 }
 
 // Lignes triées du plus récent au plus ancien.
@@ -590,6 +598,8 @@ export function resumerEnvoisDuFil(lignes: EnvoiLu[]): EnvoisDuFil {
     nos: {
       messageIds: lignes.flatMap((l) => (l.messageId ? [l.messageId] : [])),
       gmailIds: lignes.flatMap((l) => (l.gmailMessageId ? [l.gmailMessageId] : [])),
+      attente: lignes.filter((l) => (MESSAGES_ATTENTE as readonly string[]).includes(l.codeMessage))
+        .flatMap((l) => [...(l.messageId ? [l.messageId] : []), ...(l.gmailMessageId ? [l.gmailMessageId] : [])]),
     },
   };
 }
@@ -743,8 +753,11 @@ export function requeteLeverEnvoiAmbigu(db: Pick<Db, 'update'>, id: number, doss
 
 // Envois tentés à réconcilier : `prevu` (processus coupé entre l'intention et le résultat) et `ambigu`, sur la fenêtre.
 export function requeteEnvoisAReconcilier(db: Pick<Db, 'select'>, depuis: Date) {
-  return db.select({ id: envois.id, filId: envois.filId, statut: envois.statut, messageId: envois.messageId, creeLe: envois.creeLe, actions: decisions.actions })
-    .from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
+  // codeMessage et demandeurHache (lot 5, 2026-11-16) : une réponse d'attente retrouvée envoyée écrit son exception (jobs/actions.ts, reconcilier).
+  return db.select({
+    id: envois.id, filId: envois.filId, statut: envois.statut, messageId: envois.messageId, creeLe: envois.creeLe, actions: decisions.actions,
+    codeMessage: envois.codeMessage, demandeurHache: envois.demandeurHache,
+  }).from(envois).innerJoin(decisions, eq(decisions.id, envois.decisionId))
     .where(and(inArray(envois.statut, ['prevu', 'ambigu']), gt(envois.creeLe, depuis)));
 }
 

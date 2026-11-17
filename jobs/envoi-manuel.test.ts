@@ -7,7 +7,7 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
 import { corpsDuManuel, empreinteTexte } from '../connectors/gmail-brouillons.ts';
 import type { DemandeEnvoi } from '../connectors/gmail-envoi.ts';
-import { hacherDemandeur } from '../store/db.ts';
+import { hacherDemandeur, resumerEnvoisDuFil } from '../store/db.ts';
 import { MANUEL_ORPHELIN_MINUTES } from '../store/envois-manuels.ts';
 import { nosEnvois } from './entree.ts';
 import { controlerFilManuel } from './envoi-manuel.ts';
@@ -425,5 +425,62 @@ describe('controlerFilManuel : mêmes contrôles à l\'écriture (application) e
   it('message de l\'équipe après le dernier message client : refus', () => {
     const c = controlerFilManuel(filClient([message({ id: 'e1', de: BOITE, labelIds: ['SENT'], date: '2026-11-10T08:00:00Z' })]), BOITE, nos, hacherDemandeur(CLIENTE)!, null);
     assert.deepEqual(c, { ok: false, raison: 'nouveau_message' });
+  });
+});
+
+// --- Réponse d'attente (lot 5, 2026-11-16) : « notre équipe reviendra vers vous » ; la réponse de l'équipe est la réponse promise ---
+
+describe('jamais deux réponses, dérogation bornée : après une réponse d\'attente automatique (MESSAGES_ATTENTE), l\'équipe peut répondre', () => {
+  // Nos envois du fil, résumés par la vraie fonction du dépôt (store/db.ts, resumerEnvoisDuFil) : le code du message range l'envoi parmi les attentes.
+  const nosDe = (code: string, messageId = '<sav-auto@boite.test>', gmailId = 'a1') =>
+    resumerEnvoisDuFil([{ codeMessage: code, statut: 'envoye', le: new Date('2026-11-10T08:00:00Z'), messageId, gmailMessageId: gmailId }]).nos;
+  // Un vrai envoi automatique : depuis la boîte, étiquette SENT, notre Message-ID (comme Gmail le rend).
+  const auto = (id = 'a1', messageId = '<sav-auto@boite.test>') => message({ id, de: BOITE, labelIds: ['SENT'], date: '2026-11-10T08:00:00Z', entetes: { 'message-id': messageId } });
+
+  it('le résumé des envois du fil range T15 parmi les attentes, jamais T1 ni T6', () => {
+    assert.deepEqual(nosDe('T15').attente, ['<sav-auto@boite.test>', 'a1']);
+    assert.deepEqual(nosDe('T1').attente, []);
+    assert.deepEqual(nosDe('T6').attente, []);
+  });
+
+  it('après T15 automatique : la réponse de l\'équipe est acceptée, à l\'écriture (application) comme à l\'envoi (passage)', () => {
+    for (const m of [null, 'c1']) {
+      const c = controlerFilManuel(filClient([auto()]), BOITE, nosEnvois(nosDe('T15')), hacherDemandeur(CLIENTE)!, m);
+      assert.ok(c.ok, `${m} : ${c.ok ? '' : c.raison}`);
+      if (c.ok) assert.deepEqual([c.messageGmail, c.destinataire], ['c1', CLIENTE]);
+    }
+    // Reconnu par l'id Gmail seul (Gmail peut réécrire notre Message-ID) comme par le Message-ID seul.
+    assert.ok(controlerFilManuel(filClient([auto('a1', '<autre@x>')]), BOITE, nosEnvois(nosDe('T15')), hacherDemandeur(CLIENTE)!, null).ok);
+    assert.ok(controlerFilManuel(filClient([auto('zz')]), BOITE, nosEnvois(nosDe('T15')), hacherDemandeur(CLIENTE)!, null).ok);
+  });
+
+  it('après T1 (ou T6) automatique : refusée, reponse_deja_partie', () => {
+    for (const code of ['T1', 'T6'])
+      for (const m of [null, 'c1'])
+        assert.deepEqual(controlerFilManuel(filClient([auto()]), BOITE, nosEnvois(nosDe(code)), hacherDemandeur(CLIENTE)!, m), { ok: false, raison: 'reponse_deja_partie' }, `${code} ${m}`);
+  });
+
+  it('après T15 puis un envoi de l\'équipe : un second envoi est refusé', () => {
+    const equipe = message({ id: 'e1', de: BOITE, labelIds: ['SENT'], date: '2026-11-10T08:30:00Z', entetes: { 'message-id': '<sav-manuel@boite.test>' } });
+    for (const m of [null, 'c1'])
+      assert.deepEqual(controlerFilManuel(filClient([auto(), equipe]), BOITE, nosEnvois(nosDe('T15')), hacherDemandeur(CLIENTE)!, m), { ok: false, raison: 'nouveau_message' }, String(m));
+    // Un autre envoi automatique après T15 (connu de nos, pas une attente) refuse de même.
+    const nos = nosEnvois({ messageIds: ['<sav-auto@boite.test>', '<sav-t1@boite.test>'], gmailIds: ['a1', 'a2'], attente: ['<sav-auto@boite.test>', 'a1'] });
+    assert.deepEqual(controlerFilManuel(filClient([auto(), auto('a2', '<sav-t1@boite.test>')]), BOITE, nos, hacherDemandeur(CLIENTE)!, null), { ok: false, raison: 'reponse_deja_partie' });
+  });
+
+  it('passage : la ligne de l\'équipe planifiée après un T15 parti est envoyée (nosDuFil porte l\'attente)', async () => {
+    const w = monde();
+    w.fil = filClient([auto()]);
+    w.nos = nosDe('T15');
+    await w.ecriture.traiterManuels();
+    assert.equal(w.envoyes.length, 1);
+    assert.equal(w.lignes[0]!.statut, 'envoye');
+    const v = monde();
+    v.fil = filClient([auto()]);
+    v.nos = nosDe('T1');
+    await v.ecriture.traiterManuels();
+    assert.equal(v.envoyes.length, 0);
+    assert.equal(v.lignes[0]!.detail, 'reponse_deja_partie');
   });
 });

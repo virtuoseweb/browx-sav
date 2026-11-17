@@ -102,7 +102,8 @@ export function exclusionDuMessage(m: MessageGmail): Exclusion | null {
   if (estFormulaire(m)) return null;
   if (estReponseAutomatique(m)) return 'reponse_automatique';
   if (domaine(m.de.adresse).includes('futurlog')) return 'futurlog';
-  if (DOMAINES_NOTIFICATION.some((d) => duDomaine(m.de.adresse, d)) || EXPEDITEUR_AUTOMATIQUE.test(m.de.adresse)) {
+  // Invitation d'agenda (partie text/calendar, pièces .ics seulement, connectors/gmail.ts) : pas une demande, ni réponse ni exception (docs/routage.md R11 g).
+  if (DOMAINES_NOTIFICATION.some((d) => duDomaine(m.de.adresse, d)) || EXPEDITEUR_AUTOMATIQUE.test(m.de.adresse) || m.invitationAgenda === true) {
     return 'notification';
   }
   if (m.entetes['list-unsubscribe'] !== undefined || /^(bulk|list|junk)$/i.test(m.entetes.precedence ?? '')) {

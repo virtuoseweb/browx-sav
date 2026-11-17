@@ -40,8 +40,9 @@ describe('libellés du routeur', () => {
   it('un motif émis par plusieurs branches (ou une branche et le tronc) ne porte le nom d\'aucune', () => {
     // La décision ne garde que le motif : son libellé vaut pour chaque nœud qui l'émet, jamais pour une seule branche.
     const PREFIXES: Record<Branche, string[]> = {
-      suivi_colis: ['Suivi'], livre_non_recu: ['Livré non reçu'], retractation: ['Rétractation'], erreur_preparation: ['Erreur de produit'],
+      suivi_colis: ['Suivi'], livre_non_recu: ['Livré non reçu'], retractation: ['Rétractation'], erreur_preparation: ['Erreur de produit'], annulation: ['Annulation', 'Modification', 'Trop tard'],
       t9: ['Précision', 'Demande de précision'], dossier_f2: ['Erreur de produit'], dossier_f3: ['Livré non reçu'],
+      produit_defectueux: ['Produit défectueux'], partenariat: ['Partenariat'],
     };
     const branches = new Map<string, Set<Branche | null>>();
     for (const n of NOEUDS) for (const s of n.sorties) (branches.get(s.motif) ?? branches.set(s.motif, new Set()).get(s.motif)!).add(n.branche ?? null);

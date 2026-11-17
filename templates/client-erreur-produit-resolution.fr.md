@@ -20,7 +20,7 @@ Nous restons à votre disposition si vous avez la moindre question.
 
 Bien cordialement,
 
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Notes

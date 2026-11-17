@@ -55,6 +55,11 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
     const a = await dossier('repond');
     await decision(a, { motif: 'modele', le: h(5), route: 'modele_brow_x', code: 'T6' });
     await decision(a, { message: 'envoi:1', motif: 'envoi_echec', le: h(1), route: 'exception' });
+    // A bis (lot 5, 2026-11-16) : réponse d'attente (T15, MESSAGES_ATTENTE) puis l'exception que l'exécuteur écrit avec l'envoi (`attente:`) :
+    // genre « attente », jamais « répond » ; l'exception de l'exécuteur ne change pas la décision lue.
+    const at = await dossier('attente');
+    await decision(at, { motif: 'question_produit_attente', le: h(5), route: 'modele_brow_x', code: 'T15', a: 'autre_sav' });
+    await decision(at, { message: 'attente:<t15@example.test>', motif: 'reponse_attente_suite_equipe', le: h(4), route: 'exception' });
     // B : réclamation Futurlog.
     const b = await dossier('reclamation');
     await decision(b, { motif: 'colis_immobile_reclamation', le: h(5), route: 'flux_1_C', actions: ['F1'] });
@@ -108,17 +113,17 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
   it('le compte de l\'onglet est celui d\'une requête SQL indépendante (e-mails ignorés, rejeux et exécuteur exclus)', async () => {
     const [{ n }] = await base.sql`
       select count(*)::int as n from dossiers dd
-      where exists (select 1 from decisions x where x.dossier_id = dd.id and x.version_routeur not like '%-rejeu' and x.message_gmail !~ '^(envoi|ticket|decision|manuel):')
+      where exists (select 1 from decisions x where x.dossier_id = dd.id and x.version_routeur not like '%-rejeu' and x.message_gmail !~ '^(envoi|ticket|decision|manuel|attente):')
         and exists (select 1 from decisions y where y.dossier_id = dd.id and y.version_routeur not like '%-rejeu' and y.motif not like 'exclusion\\_%')` as { n: number }[];
     const bilan = await lireBilanSimule(base.db, null);
     assert.equal(bilan.total, n);
-    // Attendu à la main : repond, reclamation, sansModele, simulationSeule, rangRecent, deuxFils, pasSimulee, rien, lectureAvantFilHumain, fermee, et l'exécuteur (une
-    // décision `manuel:` n'est pas une lecture du routeur : hors de l'onglet) n'y est PAS. 10 demandes.
-    assert.equal(bilan.total, 10);
+    // Attendu à la main : repond, attente (lot 5), reclamation, sansModele, simulationSeule, rangRecent, deuxFils, pasSimulee, rien, lectureAvantFilHumain, fermee, et
+    // l'exécuteur (une décision `manuel:` n'est pas une lecture du routeur : hors de l'onglet) n'y est PAS. 11 demandes.
+    assert.equal(bilan.total, 11);
     const lues = await lireLignesSimulees(base.db, null, 1);
-    assert.equal(lues.lignes.length, 10);
+    assert.equal(lues.lignes.length, 11);
     assert.equal(lues.suivante, false);
-    assert.deepEqual(new Set(lues.lignes.map((x) => x.id)), new Set(['repond', 'reclamation', 'sansModele', 'simulationSeule', 'rangRecent', 'deuxFils', 'pasSimulee', 'rien', 'lectureAvantFilHumain', 'fermee'].map((x) => ids[x]!)));
+    assert.deepEqual(new Set(lues.lignes.map((x) => x.id)), new Set(['repond', 'attente', 'reclamation', 'sansModele', 'simulationSeule', 'rangRecent', 'deuxFils', 'pasSimulee', 'rien', 'lectureAvantFilHumain', 'fermee'].map((x) => ids[x]!)));
     for (const absente of ['ignoree', 'sansDecision', 'rejeu', 'executeur']) assert.ok(!lues.lignes.some((x) => x.id === ids[absente]), absente);
   });
 
@@ -127,6 +132,8 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
     const de = (nom: string) => lignes.find((x) => x.id === ids[nom])!.decision;
     assert.deepEqual([de('repond')?.source, genreSimule(de('repond'))], ['decision', 'repond']);
     assert.equal(genreSimule(de('reclamation')), 'reclamation');
+    // Lot 5 : la décision lue est T15 (l'exception `attente:` de l'exécuteur n'en est pas une), rangée « attente », jamais « répond ».
+    assert.deepEqual([de('attente')?.source, de('attente')?.code, genreSimule(de('attente'))], ['decision', 'T15', 'attente']);
     assert.equal(de('sansModele')?.motif, 'intention_facture_sans_flux');
     assert.deepEqual([de('simulationSeule')?.source, de('simulationSeule')?.code, genreSimule(de('simulationSeule'))], ['simulation', 'T1', 'repond']);
     // Rang 2 (menace, calcul le plus récent) : ni le rang 1, ni l'ancien calcul du rang 2.
@@ -140,7 +147,7 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
 
   it('les trois comptes et la répartition par raison correspondent aux demandes ; une demande laissée n\'est comptée que dans une raison', async () => {
     const b = await lireBilanSimule(base.db, null);
-    assert.deepEqual(b.comptes, { repond: 3, reclamation: 1, laisse: 4, rien: 1, pasSimulee: 1 });
+    assert.deepEqual(b.comptes, { repond: 3, attente: 1, reclamation: 1, laisse: 4, rien: 1, pasSimulee: 1 });
     assert.equal(Object.values(b.comptes).reduce((x, y) => x + y, 0), b.total);
     assert.equal(Object.values(b.raisons).reduce((x, y) => x + y, 0), b.comptes.laisse);
     assert.equal(b.raisons.sans_modele, 2);
@@ -219,12 +226,12 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
     const sans = await compterDemandes(base.db, null, MAINTENANT);
     assert.deepEqual(avec, sans);
     assert.deepEqual(Object.keys(avec).sort(), ['aVous', 'attente', 'autre', 'reglees', 'traitees']);
-    // Une demande n'a qu'un groupe : la somme des groupes est le nombre de demandes hors e-mails ignorés (14 demandes, une ignorée), quel que soit l'onglet Simulé.
+    // Une demande n'a qu'un groupe : la somme des groupes est le nombre de demandes hors e-mails ignorés (15 demandes, une ignorée), quel que soit l'onglet Simulé.
     const [{ n }] = await base.sql`
       select count(*)::int as n from dossiers dd
       where not (exists (select 1 from decisions x where x.dossier_id = dd.id and x.version_routeur not like '%-rejeu')
         and not exists (select 1 from decisions y where y.dossier_id = dd.id and y.version_routeur not like '%-rejeu' and y.motif not like 'exclusion\\_%'))` as { n: number }[];
-    assert.equal(n, 13);
+    assert.equal(n, 14);
     assert.equal(Object.values(avec).reduce((x, y) => x + y, 0), n);
   });
 });

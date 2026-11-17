@@ -1,14 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  CODES_MODELE, CODES_TICKET, DOSSIER_MODELES, ErreurModele, FICHIERS_TICKETS, LIEN_PORTAIL, attestationLivreNonRecu, donneesPersonnelles,
+  CODES_MODELE, CODES_TICKET, DOSSIER_MODELES, EXEMPLE_MESSAGE, ErreurModele, FICHIERS_TICKETS, LIEN_PORTAIL, SIGNATURE_MODELE, VARIABLES_PERMISES, attestationLivreNonRecu, donneesPersonnelles,
   empreinteModele, exemplesDuCode, fichierDuModele, fichierMessage, lireMd, lirePiece, rendreExemple, rendreMessage, rendreMessageDe, rendreTicket, rendreTicketDe,
   validerModele,
 } from './modeles.ts';
+import { MODELES } from './route/types.ts';
 import type { CodeMessage } from './route/types.ts';
 
 // Valeurs fictives seulement.
@@ -115,10 +116,10 @@ describe('modèles clients T1 à T9 (§5.1, C12)', () => {
     assert.throws(() => rendreMessage('T7', { numero_commande: '#15400' }), erreur('piece_refusee', ['colis_multiples']));
   });
 
-  it('T4 : attestation de non-conformité jointe (rattachement non confirmé, question 8)', () => {
+  it('T4 : attestation de non-détention de Brow.X jointe (question 8 tranchée par G5, 2026-11-16)', () => {
     const r = rendreMessage('T4', { prenom: 'Camille', numero_commande: '#15400' });
     assert.equal(r.objet, 'Suivi de votre commande n°#15400');
-    assert.deepEqual(r.pieces.map((p) => [p.nom, p.type]), [['attestation-non-conformite-commande.pdf', 'application/pdf']]);
+    assert.deepEqual(r.pieces.map((p) => [p.nom, p.type]), [['attestation-non-detention-produits.pdf', 'application/pdf']]);
   });
 
   it('C13 : une pièce dont l\'empreinte diffère de la valeur enregistrée est refusée', () => {
@@ -220,7 +221,7 @@ describe('contenu fourni (versions en base, lot L5a) : même parseur que le fich
     assert.deepEqual(donneesPersonnelles('Belle journée, 14 jours, 5,99 € et 2026'), []);
   });
 
-  it('validerModele : les 14 fichiers actuels passent ; un contenu invalide, vide ou trop long est refusé ; T3 dans ses deux variantes', () => {
+  it('validerModele : les 14 fichiers actuels passent (signature ✨ comprise) ; un contenu invalide, vide ou trop long est refusé ; T3 dans ses deux variantes', () => {
     assert.equal(CODES_MODELE.length, 14);
     for (const code of CODES_MODELE) assert.equal(validerModele(code, lireMd(fichierDuModele(code))), lireMd(fichierDuModele(code)), code);
     assert.throws(() => validerModele('T1', ''), erreur('texte_trop_long', ['contenu']));
@@ -271,5 +272,104 @@ describe('validerModele, défauts de revue L5a : prose, variables permises par c
   it('un {prenom} hors de la salutation est refusé : le prénom peut toujours manquer (R13 d)', () => {
     const t1 = lireMd(fichierMessage('T1')).replace('Merci pour votre message.', 'Merci {prenom} pour votre message.');
     assert.throws(() => validerModele('T1', t1), erreur('variable_manquante', ['prenom']));
+  });
+});
+
+// Lot 1 (décisions de Simon du 2026-11-16, docs/propositions-brow-x.md section G) : signature ✨ (G2), pièce de T4 (G5), T13 à T18 déclarés.
+describe('lot 1 : signature ✨ des modèles clients (G2)', () => {
+  const fichiersClients = readdirSync(DOSSIER_MODELES).filter((f) => /^client-.*\.fr\.md$/.test(f)).sort();
+  const derniereLigne = (texte: string): string => texte.split('\n').filter((l) => l.trim() !== '').at(-1) ?? '';
+
+  it('chaque templates/client-*.fr.md finit son bloc par « L’équipe Brow.X Professionnel ✨ » (U+2728 seul, aucun U+FE0F)', () => {
+    assert.equal(SIGNATURE_MODELE, 'L’équipe Brow.X Professionnel ✨');
+    assert.ok(fichiersClients.length >= 20, `trop peu de fichiers clients (${fichiersClients.length}) : vert creux`);
+    for (const f of fichiersClients) {
+      assert.equal(derniereLigne(bloc(f)), SIGNATURE_MODELE, f);
+      assert.ok(!md(f).includes('️'), `${f} : U+FE0F`);
+    }
+    // client-question-produit.fr.md garde le « Belle journée à vous ✨ » écrit par Brow.X : deux ✨, permis.
+    assert.equal([...bloc('client-question-produit.fr.md').matchAll(/✨/g)].length, 2);
+  });
+
+  it('rendu de chaque code de MODELES : corps terminé par « Professionnel ✨ »', () => {
+    const codes = Object.keys(MODELES) as CodeMessage[];
+    assert.ok(codes.length >= 16, `codes : ${codes.join(',')}`);
+    for (const code of codes) assert.ok(rendreMessage(code, EXEMPLE_MESSAGE).corps.endsWith('Professionnel ✨'), code);
+  });
+
+  it('validerModele : un message sans la signature ✨ est refusé (signature_absente) ; un ticket Futurlog n\'exige rien', () => {
+    const t2 = lireMd(fichierMessage('T2'));
+    assert.equal(validerModele('T2', t2), t2);
+    for (const fausse of [SIGNATURE_MODELE.replace(' ✨', ''), `${SIGNATURE_MODELE}️`, SIGNATURE_MODELE.replace('’', '\'')]) {
+      assert.throws(() => validerModele('T2', t2.replace(SIGNATURE_MODELE, fausse)), erreur('signature_absente'), fausse);
+    }
+    // Signature suivie d'une autre ligne : la dernière ligne non vide n'est plus la signature.
+    assert.throws(() => validerModele('T2', t2.replace(SIGNATURE_MODELE, `${SIGNATURE_MODELE}\nMerci.`)), erreur('signature_absente'));
+    // Bloc absent : modèle illisible, pas signature absente.
+    assert.throws(() => validerModele('T2', t2.replaceAll('```', '')), erreur('modele_illisible'));
+    for (const code of CODES_TICKET) assert.doesNotThrow(() => validerModele(code, lireMd(FICHIERS_TICKETS[code])), code);
+  });
+});
+
+describe('lot 1 : pièce jointe de T4 (G5)', () => {
+  it('T4 joint l\'attestation de non-détention de Brow.X, empreinte vérifiée, sans auteur dans les métadonnées', () => {
+    const r = rendreMessage('T4', { prenom: 'Camille', numero_commande: '#10001' });
+    assert.deepEqual(r.pieces.map((p) => [p.nom, p.type]), [['attestation-non-detention-produits.pdf', 'application/pdf']]);
+    const octets = lirePiece(r.pieces[0]!);
+    const latin = octets.toString('latin1');
+    // « Modèle à valider » (pied de notre attestation de non-conformité) n'est pas cherché dans les octets : le texte des PDF est compressé, la
+    // recherche serait verte même sur la mauvaise pièce. C'est le nom de la pièce, ci-dessus, qui l'exclut.
+    const auteurs = [...latin.matchAll(/\/Author\s*\(([^)]*)\)/g)].map((m) => m[1]!);
+    assert.equal(auteurs.length, 1, 'champ /Author présent (sinon vert creux)');
+    assert.ok(auteurs.every((a) => a.trim() === ''), 'auteur vide');
+    const createurs = [...latin.matchAll(/<dc:creator>\s*<rdf:Seq>\s*<rdf:li>([^<]*)<\/rdf:li>/g)].map((m) => m[1]!);
+    assert.equal(createurs.length, 1, 'dc:creator présent (sinon vert creux)');
+    assert.ok(createurs.every((a) => a.trim() === ''), 'créateur XMP vide');
+  });
+
+  it('pièce de T4 altérée : refusée (piece_alteree)', () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'modeles-'));
+    try {
+      cpSync(new URL('./', DOSSIER_MODELES), dossier, { recursive: true });
+      writeFileSync(join(dossier, 'pieces-jointes', 'attestation-non-detention-produits.pdf'), 'faux');
+      const p = rendreMessage('T4', { prenom: 'Camille', numero_commande: '#10001' }, pathToFileURL(`${dossier}/`)).pieces[0]!;
+      assert.throws(() => lirePiece(p), erreur('piece_alteree', ['attestation-non-detention-produits.pdf']));
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('lot 1 : T13, T15, T16, T18 déclarés (jamais émis par le routeur dans ce lot)', () => {
+  it('fichiers et variables permises ; T14 (facture) et T17 (colis non retiré) n\'ont aucun code', () => {
+    assert.deepEqual(
+      (['T13', 'T15', 'T16', 'T18'] as CodeMessage[]).map((c) => [c, MODELES[c], VARIABLES_PERMISES[c]]),
+      [
+        ['T13', 'client-commande-trop-avancee', ['prenom', 'numero_commande']],
+        ['T15', 'client-question-produit', ['prenom']],
+        ['T16', 'client-produit-defectueux-photos', ['prenom', 'numero_commande']],
+        ['T18', 'client-partenariat-attente', ['prenom']],
+      ],
+    );
+    assert.ok(!Object.hasOwn(MODELES, 'T14') && !Object.hasOwn(MODELES, 'T17'));
+    assert.ok(!Object.values(MODELES).includes('client-colis-non-retire'));
+    assert.ok(!Object.values(MODELES).includes('client-facture'));
+    for (const code of ['T13', 'T15', 'T16', 'T18'] as CodeMessage[]) assert.doesNotThrow(() => validerModele(code, lireMd(fichierMessage(code))), code);
+  });
+
+  it('T16 : rendu égal au bloc, variables remplacées ; sans n° de commande, variable manquante', () => {
+    const r = rendreMessage('T16' as CodeMessage, { prenom: 'Camille', numero_commande: '#10001' });
+    assert.equal(r.corps, bloc('client-produit-defectueux-photos.fr.md').replaceAll('{prenom}', 'Camille').replaceAll('{numero_commande}', '#10001'));
+    assert.match(r.corps, /^Bonjour Camille,\n/);
+    assert.ok(r.corps.includes('commande n°#10001'));
+    assert.equal(r.objet, null);
+    assert.deepEqual(r.pieces, []);
+    assert.throws(() => rendreMessage('T16' as CodeMessage, { prenom: 'Camille' }), erreur('variable_manquante', ['numero_commande']));
+  });
+
+  it('T18 : sans prénom, « Bonjour, » ; aucune date ni engagement', () => {
+    const r = rendreMessage('T18' as CodeMessage, { prenom: null });
+    assert.equal(r.corps, 'Bonjour,\n\nNous vous remercions pour votre message et pour l’intérêt que vous portez à Brow.X Professionnel.\n\n'
+      + 'Nous étudions chaque proposition de partenariat et revenons vers vous si elle correspond à nos projets.\n\nBien cordialement,\n\nL’équipe Brow.X Professionnel ✨');
   });
 });

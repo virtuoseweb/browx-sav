@@ -326,7 +326,7 @@ describe('requêtes de la liste : exclus, sujet du routeur, date du dernier mess
     for (const x of [t, c]) assert.match(x, /like 'exclusion\\_%'/);
   });
   it('le sujet et la date ne lisent que les décisions du routeur (jamais celles de l’exécuteur des envois)', () => {
-    assert.match(t, /"dsu"\."message_gmail" !~ '\^\(envoi\|ticket\|decision\|manuel\):'/);
+    assert.match(t, /"dsu"\."message_gmail" !~ '\^\(envoi\|ticket\|decision\|manuel\|attente\):'/);
     assert.match(t, /"dmx"\."message_gmail" !~ /);
     assert.match(t, /order by coalesce\(\(select "fc"\."dernier_message_le"/, 'tri sur la date affichée : la date Gmail du message de la cliente d\'abord');
     assert.match(t, /"fc"\."dernier_auteur" = 'cliente'/, 'jamais la date d\'un message de l\'équipe');
@@ -337,7 +337,7 @@ describe('requêtes de la liste : exclus, sujet du routeur, date du dernier mess
 });
 
 describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => {
-  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponsePrevueEnAttente: false, reponseDepuis: false, envoiIncertain: false, repondueDansGmail: false, ombreTraite: false, serviceEnvoiDepuis: false, ticketService: false };
+  const rien = { exceptionEnAttente: false, close: false, derniereMarquee: false, prise: false, reponsePrevueEnAttente: false, reponseDepuis: false, envoiIncertain: false, repondueDansGmail: false, ombreTraite: false, serviceEnvoiDepuis: false, ticketService: false, derniereAttente: false };
   it('un envoi d’issue inconnue garde la demande « À vous de répondre », avant toute autre règle', () => {
     assert.equal(groupeDemande({ ...rien, reponseDepuis: true }), 'attente');
     assert.equal(groupeDemande({ ...rien, envoiIncertain: true }), 'aVous');
@@ -347,6 +347,9 @@ describe('groupe d’une demande : un envoi incertain (contre-revue U4)', () => 
   it('lot R1 : une réponse prévue sans suite attend l’équipe ; envoyée ou prévue, tapée dans Gmail ou close, elle n’attend plus', () => {
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true }), 'aVous');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, reponseDepuis: true }), 'traitees');
+    // Revue du lot 5 : une réponse d'attente (T15) suivie d'une réponse n'est pas « traitées » ; sans réponse, elle reste « À vous ».
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, derniereAttente: true, reponseDepuis: true }), 'attente');
+    assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, derniereAttente: true }), 'aVous');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, repondueDansGmail: true }), 'traitees');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, close: true }), 'reglees');
     assert.equal(groupeDemande({ ...rien, reponsePrevueEnAttente: true, derniereMarquee: true }), 'reglees');

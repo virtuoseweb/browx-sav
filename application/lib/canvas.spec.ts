@@ -72,6 +72,9 @@ describe('vues', () => {
   });
 
   it('chaque flux a au moins un nœud d\'envoi', () => {
-    for (const f of FLUX) assert.ok(etapesDeLaVue(f).some((x) => x.noeuds.some((n) => n.sorties.some((s) => s.code !== null))), f);
+    // Flux déclarés au lot 1 (2026-11-16 : T16, T18), sans nœud tant qu'aucune règle ne les émet : liste exacte, réduite par le lot qui les branche
+    // (question_produit retiré au lot 5 : T15 branché ; produit_defectueux et partenariat retirés au lot 6 : T16, T18 branchés).
+    const nonEmis: string[] = [];
+    for (const f of FLUX) assert.equal(etapesDeLaVue(f).some((x) => x.noeuds.some((n) => n.sorties.some((s) => s.code !== null))), !nonEmis.includes(f), f);
   });
 });

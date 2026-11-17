@@ -13,7 +13,8 @@ import type { NomsClients } from '../lib/nom-affiche.ts';
 import { ORDRE_RAISONS_SIMULEES, RAISONS_SIMULEES } from '../lib/vocabulaire-categories.ts';
 import { DEMANDES, SIMULE } from '../lib/vocabulaire-equipe.ts';
 
-const FAMILLE: Record<GenreSimule, Famille> = { repond: 'etat-envoi', reclamation: 'etat-envoi', laisse: 'etat-attention', rien: 'etat-clos', pasSimulee: 'etat-clos' };
+// Réponse d'attente : la demande revient à l'équipe, même marque qu'une demande laissée.
+const FAMILLE: Record<GenreSimule, Famille> = { repond: 'etat-envoi', attente: 'etat-attention', reclamation: 'etat-envoi', laisse: 'etat-attention', rien: 'etat-clos', pasSimulee: 'etat-clos' };
 // Les demandes « pas encore simulées » et « rien à faire » se lisent dans les comptes, jamais cachées.
 const ORDRE_COMPTES: readonly GenreSimule[] = GENRES_SIMULES;
 

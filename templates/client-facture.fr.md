@@ -15,7 +15,7 @@ Nous restons à votre disposition si vous avez besoin d'informations complément
 
 Belle journée à vous !
 
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Variables
@@ -25,4 +25,4 @@ L’équipe Brow.X Professionnel
 
 ## Statut
 
-Action proposée : T14. Bloquée : à brancher, et en plus aucune source de facture PDF connue (capacité manquante). Le modèle annonce une pièce jointe que le service ne sait pas joindre.
+Non branché : aucune source du PDF de facture ; une demande de facture reste à l'équipe. Aucun code T14 dans `core/route/types.ts` (tranché au lot 1, 2026-11-16, `docs/routage.md` §10 question 37) : le texte annonce une pièce jointe que le service ne sait pas joindre. Signature G2.

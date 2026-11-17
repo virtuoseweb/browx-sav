@@ -86,12 +86,12 @@ describe('lot E1 : auteur du dernier message et réponse tapée dans Gmail (Post
       id: s.dossiers.id, groupe: demandes.groupeEnBase(new Date()), exceptionEnAttente: demandes.exceptionEnAttenteEnBase, close: demandes.closeEnBase(new Date()),
       derniereMarquee: demandes.derniereMarqueeEnBase, prise: demandes.priseEnBase, reponseDepuis: demandes.reponseDepuisEnBase, envoiIncertain: demandes.envoiIncertainEnBase,
       repondueDansGmail: demandes.repondueDansGmailEnBase, reponsePrevueEnAttente: demandes.reponsePrevueEnAttenteEnBase, ombreTraite: demandes.ombreTraiteEnBase,
-      serviceEnvoiDepuis: demandes.serviceEnvoiDepuisEnBase, ticketService: demandes.ticketServiceEnBase,
+      serviceEnvoiDepuis: demandes.serviceEnvoiDepuisEnBase, ticketService: demandes.ticketServiceEnBase, derniereAttente: demandes.derniereDecisionAttenteEnBase,
     }).from(s.dossiers);
     const parFil: Record<string, string> = {};
     for (const l of lignes) {
       // SQL et fonction disent la même chose, demande par demande.
-      assert.equal(demandes.groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail), reponsePrevueEnAttente: Boolean(l.reponsePrevueEnAttente), ombreTraite: Boolean(l.ombreTraite), serviceEnvoiDepuis: Boolean(l.serviceEnvoiDepuis), ticketService: Boolean(l.ticketService) }), l.groupe);
+      assert.equal(demandes.groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail), reponsePrevueEnAttente: Boolean(l.reponsePrevueEnAttente), ombreTraite: Boolean(l.ombreTraite), serviceEnvoiDepuis: Boolean(l.serviceEnvoiDepuis), ticketService: Boolean(l.ticketService), derniereAttente: Boolean(l.derniereAttente) }), l.groupe);
       const [f] = await base.sql`select fil_id from dossiers_fils where dossier_id = ${l.id}`;
       parFil[f!.fil_id as string] = l.groupe;
     }

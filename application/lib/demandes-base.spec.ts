@@ -13,7 +13,7 @@ import * as s from '../../store/schema.ts';
 import { sousCategories } from '../../store/schema-sous-categories.ts';
 import { routesOmbre } from '../../store/schema-ombre.ts';
 import {
-  closeEnBase, ombreTraiteEnBase, serviceEnvoiDepuisEnBase, ticketServiceEnBase, traitementsDesDemandes, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, decisionsLuesDesDossiers, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
+  closeEnBase, derniereDecisionAttenteEnBase, ombreTraiteEnBase, serviceEnvoiDepuisEnBase, ticketServiceEnBase, traitementsDesDemandes, reponsePrevueEnAttenteEnBase, compterAVousDeRepondre, compterDemandes, decisionsLuesDesDossiers, derniereMarqueeEnBase, exceptionEnAttenteEnBase, faitsDeLaDemande, groupeDemande, groupeEnBase,
   envoiIncertainEnBase, gesteGroupe, lireDemandes, priseEnBase, repondueDansGmailEnBase, reponseDepuisEnBase, requeteAVousAccueil,
 } from './demandes-base.ts';
 
@@ -321,7 +321,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
       id: s.dossiers.id, groupe: groupeEnBase(MAINTENANT), exceptionEnAttente: exceptionEnAttenteEnBase, close: closeEnBase(MAINTENANT),
       derniereMarquee: derniereMarqueeEnBase, prise: priseEnBase, reponseDepuis: reponseDepuisEnBase, envoiIncertain: envoiIncertainEnBase,
       repondueDansGmail: repondueDansGmailEnBase, reponsePrevueEnAttente: reponsePrevueEnAttenteEnBase,
-      ombreTraite: ombreTraiteEnBase, serviceEnvoiDepuis: serviceEnvoiDepuisEnBase, ticketService: ticketServiceEnBase,
+      ombreTraite: ombreTraiteEnBase, serviceEnvoiDepuis: serviceEnvoiDepuisEnBase, ticketService: ticketServiceEnBase, derniereAttente: derniereDecisionAttenteEnBase,
     }).from(s.dossiers).where(sql`"dossiers"."id" <> ${ids.spam!}`);
     const attendu: Record<string, string> = {
       deuxExceptions: 'aVous', produitDefectueux: 'aVous', exception: 'aVous', prise: 'aVous', priseRepondue: 'attente', reglee: 'reglees', service: 'autre', envoiIncertain: 'aVous',
@@ -338,7 +338,7 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     for (const l of lignes) {
       const nom = Object.entries(ids).find(([, v]) => v === l.id)![0];
       assert.equal(l.groupe, attendu[nom], `SQL : ${nom}`);
-      assert.equal(groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail), reponsePrevueEnAttente: Boolean(l.reponsePrevueEnAttente), ombreTraite: Boolean(l.ombreTraite), serviceEnvoiDepuis: Boolean(l.serviceEnvoiDepuis), ticketService: Boolean(l.ticketService) }), l.groupe, `fonction : ${nom}`);
+      assert.equal(groupeDemande({ ...l, close: Boolean(l.close), envoiIncertain: Boolean(l.envoiIncertain), repondueDansGmail: Boolean(l.repondueDansGmail), reponsePrevueEnAttente: Boolean(l.reponsePrevueEnAttente), ombreTraite: Boolean(l.ombreTraite), serviceEnvoiDepuis: Boolean(l.serviceEnvoiDepuis), ticketService: Boolean(l.ticketService), derniereAttente: Boolean(l.derniereAttente) }), l.groupe, `fonction : ${nom}`);
     }
     // Les faits de la page : la date de la réponse Gmail, seulement quand elle compte.
     assert.equal((await faitsDeLaDemande(base.db, ids.reponseGmail!, MAINTENANT))?.reponseGmailLe?.toISOString(), h(2).toISOString());
@@ -429,5 +429,66 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     assert.equal(await marques(), 2);
     const [g] = await base.db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${ids.deuxExceptions!}`);
     assert.equal(g!.g, 'reglees');
+  });
+
+  // Lot 5 (2026-11-16) : réponse d'attente (T15) partie, exception `reponse_attente_suite_equipe` écrite avec l'envoi (même heure, même transaction) :
+  // la demande est « À vous de répondre » (notre envoi, auteur `service`, n'est pas une réponse tapée dans Gmail) ; l'accueil montre cette exception ;
+  // la réponse de l'équipe ensuite (envoi manuel parti) solde l'exception. Dossier créé ici, après les comptes des tests précédents.
+  it('réponse d\'attente : « À vous de répondre » avec son exception, qui sort de « À vous » après la réponse de l\'équipe', async () => {
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: h(4), fin: h(4), comptes: {} }).returning();
+    await db.insert(s.fils).values({ id: 'fil-attente', etat: 'AUTO', dernierAuteur: 'service', dernierMessageLe: h(2.5), dernierAuteurReleveLe: MAINTENANT });
+    const [d] = await db.insert(s.dossiers).values({ etat: 'AUTO', flux: 'question_produit', ouvertLe: h(3), majLe: h(2.5) }).returning();
+    await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId: 'fil-attente' });
+    const [t15] = await db.insert(s.decisions).values({
+      passageId: p!.id, filId: 'fil-attente', messageGmail: 'm-attente', versionRouteur: 'v-test', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T15' as never,
+      actions: [], motif: 'question_produit_attente', regle: '§test', urgente: false, intentionA: 'autre_sav', intentionB: 'autre_sav', categorieFormulaire: 'Question sur un produit', dossierId: d!.id, decideLe: h(3),
+    }).returning();
+    await db.insert(s.envois).values({
+      passageId: p!.id, decisionId: t15!.id, filId: 'fil-attente', messageGmail: 'm-attente', codeMessage: 'T15' as never, modele: 'client-question-produit', messageId: '<attente@example.test>',
+      statut: 'envoye', demandeurHache: 'h', dossierId: d!.id, creeLe: h(2.9), envoyeLe: h(2.5),
+    });
+    const [ex] = await db.insert(s.decisions).values({
+      passageId: p!.id, filId: 'fil-attente', messageGmail: 'attente:<attente@example.test>', versionRouteur: 'v-test', route: 'exception', routeAujourdhui: 'exception', codeMessage: null,
+      actions: [], motif: 'reponse_attente_suite_equipe', regle: '§3.1 réponse d\'attente', urgente: false, dossierId: d!.id, decideLe: h(2.5),
+    }).returning();
+    const groupe = async () => (await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${d!.id}`))[0]!.g;
+    assert.equal(await groupe(), 'aVous');
+    assert.equal((await faitsDeLaDemande(db, d!.id, MAINTENANT))?.groupe, 'aVous');
+    const ligne = (await requeteAVousAccueil(db, MAINTENANT, 501)).find((l) => l.dossier === d!.id);
+    assert.equal(ligne?.derniere, ex!.id, 'l\'accueil montre l\'exception de la réponse d\'attente');
+    assert.equal(ligne?.nombre, 1);
+    await db.insert(s.envoisManuels).values({
+      filId: 'fil-attente', dossierId: d!.id, auteur: 'equipe@example.test', messageGmail: 'm-attente', demandeurHache: 'h', empreinte: 'e', messageId: '<attente-eq@example.test>', statut: 'envoye', creeLe: h(1), envoyeLe: h(1),
+    });
+    // Revue du lot 5 : une réponse d'attente n'est pas une réponse du service. Après la réponse de l'équipe, la demande est « En attente de la
+    // cliente », jamais « Traitées par le service » (mutant : MESSAGES_ATTENTE retiré de serviceEnvoiDepuisEnBase ou de la ligne « traitees »).
+    assert.equal(await groupe(), 'attente');
+    const faits = async (id: number) => (await db.select({
+      ombre: ombreTraiteEnBase, envoi: serviceEnvoiDepuisEnBase, prevue: reponsePrevueEnAttenteEnBase, attente: derniereDecisionAttenteEnBase,
+    }).from(s.dossiers).where(sql`"dossiers"."id" = ${id}`))[0]!;
+    assert.deepEqual(await faits(d!.id), { ombre: false, envoi: false, prevue: true, attente: true });
+    // Témoin : T15 décidée en ombre (rien de parti, aucune exception) : la ligne d'ombre ne dit pas « aurait traité seul », la demande reste
+    // « À vous de répondre » (mutant : T15 exclue de reponsePrevueEnAttenteEnBase partout, la demande tomberait en « autre »).
+    await db.insert(s.fils).values({ id: 'fil-attente-ombre', etat: 'AUTO', dernierAuteur: 'cliente', dernierMessageLe: h(3), dernierAuteurReleveLe: MAINTENANT });
+    const [o] = await db.insert(s.dossiers).values({ etat: 'AUTO', flux: 'question_produit', ouvertLe: h(3), majLe: h(3) }).returning();
+    await db.insert(s.dossiersFils).values({ dossierId: o!.id, filId: 'fil-attente-ombre' });
+    const [t15o] = await db.insert(s.decisions).values({
+      passageId: p!.id, filId: 'fil-attente-ombre', messageGmail: 'm-attente-ombre', versionRouteur: 'v-test', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T15' as never,
+      actions: [], motif: 'question_produit_attente', regle: '§test', urgente: false, intentionA: 'autre_sav', intentionB: 'autre_sav', categorieFormulaire: 'Question sur un produit', dossierId: o!.id, decideLe: h(3),
+    }).returning();
+    await db.insert(routesOmbre).values({
+      decisionId: t15o!.id, filId: 'fil-attente-ombre', messageGmail: 'm-attente-ombre', memeMessage: true, versionDecision: 'v-test', versionOmbre: 'v-ombre', passageId: p!.id,
+      route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T15', motif: 'question_produit_attente', regle: '§test', sansClassifieur: false, source: 'chaine',
+    });
+    assert.equal((await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${o!.id}`))[0]!.g, 'aVous');
+    assert.deepEqual(await faits(o!.id), { ombre: false, envoi: false, prevue: true, attente: true });
+    // T15 planifiée, pas encore partie (décision du vendredi soir, ou envoi_actif coupé) : rien n'est parti, personne n'a répondu : « À vous de répondre »,
+    // jamais « En attente de la cliente » (mutant : MESSAGES_ATTENTE retiré de reponseDepuisEnBase).
+    await db.insert(s.envois).values({
+      passageId: p!.id, decisionId: t15o!.id, filId: 'fil-attente-ombre', messageGmail: 'm-attente-ombre', codeMessage: 'T15' as never, modele: 'client-question-produit',
+      messageId: '<attente-planifiee@example.test>', statut: 'planifie', demandeurHache: 'h', dossierId: o!.id, creeLe: h(2.9),
+    });
+    assert.equal((await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${o!.id}`))[0]!.g, 'aVous');
   });
 });

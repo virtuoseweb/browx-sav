@@ -22,7 +22,9 @@ export type GardeFou = 'veto' | 'doublon' | 'preuve' | 'idempotence' | 'fenetre'
 
 // Branche du routeur propre à une intention (le `switch` du §3.1), à la demande de précision T9 ou à un dossier validé. Le flux d'une
 // branche se déduit des sorties d'envoi de ses nœuds (store/canvas.ts), jamais d'une table écrite à la main.
-export type Branche = 'suivi_colis' | 'livre_non_recu' | 'retractation' | 'erreur_preparation' | 't9' | 'dossier_f2' | 'dossier_f3';
+export type Branche =
+  | 'suivi_colis' | 'livre_non_recu' | 'retractation' | 'erreur_preparation' | 'annulation' | 'produit_defectueux' | 'partenariat' | 't9' | 'dossier_f2'
+  | 'dossier_f3';
 
 export interface Noeud {
   id: string;
@@ -48,8 +50,9 @@ const envoi = (route: Route, code: CodeMessage | null, motif: string, regle: str
 // Familles du §2.1 que familleEtrangere peut rendre, et celles qu'une reprise après T9 peut lever (FAMILLES_ADMISES_T9).
 const FAMILLES = ['autoErreur', 'envoiErrone', 'defaut', 'sante', 'nonReception', 'annulMod', 'livreNonRecu'] as const;
 const FAMILLES_T9 = ['autoErreur', 'nonReception'] as const;
+// produit_defectueux en sort au lot 6 (2026-11-16) : T16 branché ; intention_produit_defectueux_sans_flux reste un libellé historique (décisions en base).
 const INTENTIONS_SANS_FLUX = [
-  'produit_defectueux', 'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
+  'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification',
 ] as const;
 const EXCLUSIONS = ['reponse_automatique', 'rebond_autre', 'no_reply', 'futurlog', 'notification', 'liste_diffusion', 'spam'] as const;
 const DOUTES_T9 = [
@@ -148,7 +151,19 @@ export const GRAPHE: readonly Etape[] = [
         sorties: [envoi('flux_3', null, 'pieces_rattachees', 'R2.2'), envoi('flux_4', null, 'pieces_rattachees', 'R2.2')],
         aussi: 'lecture ouverte : pièces lues conformes (sous-raison lues_conformes)',
       },
-      { id: 'piece-inattendue', condition: 'Pièce jointe inattendue (texte lu pour la mesure seule)', sorties: [x('piece_jointe_inattendue', 'R2.2, §4 ligne X')] },
+      { id: 'photos-produit', condition: 'Photos reçues après T16 : à l\'équipe, aucune décision automatique', sorties: [x('photos_produit_recues', 'T16, R2.2')], branche: 'produit_defectueux' },
+      {
+        id: 'piece-inattendue-a-lire',
+        condition: 'Pièce non demandée, texte menant à un code ouvrable : lue par l\'IA, puis routée',
+        sorties: [x('pieces_a_lire', 'R2.2 lecture de la pièce non demandée')],
+      },
+      { id: 'piece-inattendue-consigne', condition: 'Consigne lue dans une pièce non demandée', sorties: [x('consigne_ia', 'R2.1, R2.2 consigne lue dans une pièce non demandée')], gardeFou: 'veto' },
+      {
+        id: 'piece-inattendue',
+        condition: 'Pièce jointe inattendue : texte hors liste, lecture coupée ou veto de la pièce',
+        sorties: [x('piece_jointe_inattendue', 'R2.2, §4 ligne X')],
+        aussi: 'pièce lue sans veto (sous-raison inattendues_neutres) : la route du texte passe, elle ne choisit jamais le modèle',
+      },
     ],
   },
   {
@@ -257,6 +272,12 @@ export const GRAPHE: readonly Etape[] = [
         branche: 't9',
       },
       { id: 't9-veto', condition: 'Famille ou signal que la reprise ne lève pas', sorties: [x('veto_t9', '§5.3 T9')], gardeFou: 'veto', branche: 't9' },
+      {
+        id: 't9-remboursement',
+        condition: 'Demande de remboursement sans retour du produit lu en rétractation',
+        sorties: [x('remboursement_demande', '§4 point 4, liste du point 9 (remboursement)')],
+        branche: 't9',
+      },
       { id: 't9-non-ancre', condition: 'N° probable non ancré', sorties: [x('numero_probable_non_ancre', 'R5')], branche: 't9' },
       {
         id: 't9-urgence',
@@ -281,6 +302,7 @@ export const GRAPHE: readonly Etape[] = [
     titre: 'Intention sans flux',
     diag: ['table'],
     noeuds: [
+      { id: 'question-produit', condition: 'Question produit du formulaire, sans n° ni signal : T15 (attente)', sorties: [envoi('modele_brow_x', 'T15', 'question_produit_attente', '§3.1 question produit, T15 (2026-11-16)')] },
       { id: 'intention-sans-flux', condition: 'Intention sans flux automatique', sorties: INTENTIONS_SANS_FLUX.map((i) => x(`intention_${i}_sans_flux`, '§3.1')) },
       { id: 'sans-demande-etranger', condition: 'Sans demande, message étranger', sorties: [x('sans_demande_non_close', '§3.1, R12 b, §2 étape 1')] },
       { id: 'sans-demande-clos', condition: 'Sans demande, sans marqueur : clos', sorties: [rien('sans_demande_clos', '§3.1 sans_demande, R12 b')] },
@@ -305,6 +327,24 @@ export const GRAPHE: readonly Etape[] = [
         ],
         gardeFou: 'veto',
       },
+    ],
+  },
+  {
+    id: 'partenariat',
+    titre: 'Partenariat déclaré (T18)',
+    diag: ['table'],
+    noeuds: [
+      {
+        id: 'partenariat-conversation',
+        condition: 'Partenariat : conversation déjà ouverte (« Re: » hors notification)',
+        sorties: [x('conversation_en_cours', '§3.1 hors périmètre partenariat, T18 (conversation en cours)')],
+        branche: 'partenariat',
+        aussi: 'fil déjà répondu ou pas nouveau',
+      },
+      { id: 'partenariat-expediteur', condition: 'Partenariat : expéditeur non authentifié ou Reply-To différent', sorties: [x('partenariat_expediteur_non_verifie', '§3.1 hors périmètre partenariat, T18 (R13 a)')], gardeFou: 'preuve', branche: 'partenariat' },
+      { id: 'partenariat-demarchage', condition: 'Partenariat : offre de vente, de distribution ou de service', sorties: [x('demarchage_commercial', '§3.1 hors périmètre partenariat, T18 (démarchage)')], gardeFou: 'veto', branche: 'partenariat' },
+      { id: 'partenariat-commande', condition: 'Partenariat : un n° de commande cité ou connu', sorties: [x('partenariat_avec_commande', '§3.1 hors périmètre partenariat, T18 (n° de commande)')], branche: 'partenariat' },
+      { id: 'partenariat-t18', condition: 'Partenariat du formulaire, écrit dans le message : T18 (attente)', sorties: [envoi('modele_brow_x', 'T18', 'partenariat_reponse_attente', '§3.1 hors périmètre partenariat, T18 (G1, 2026-11-16)')], branche: 'partenariat' },
     ],
   },
   {
@@ -341,7 +381,8 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'reference-incompatible', condition: 'Date citée incompatible', sorties: [x('reference_temporelle_incompatible', 'R5')] },
       { id: 'pas-la-plus-recente', condition: '« Dernière commande » : une plus récente existe', sorties: [x('pas_la_plus_recente', 'R5, R4')] },
       { id: 'faible-hors-fenetre', condition: 'N° faible hors fenêtre', sorties: [x('numero_faible_hors_fenetre', 'R5')] },
-      { id: 'concurrente', condition: 'Autre commande plausible', sorties: [x('commande_concurrente_plausible', 'R6')] },
+      { id: 'voisine', condition: 'N° écrit à un chiffre près d\'une autre commande', sorties: [x('commande_concurrente_plausible', 'R6, §12 a (chiffres voisins)')] },
+      { id: 'concurrente', condition: 'Autre commande plausible, n° non ancré', sorties: [x('commande_concurrente_plausible', 'R6')] },
       { id: 'identite', condition: 'Identité non confirmée', sorties: [x('identite_non_confirmee', 'R13 c, §4 ligne rétractation identité non confirmée')], gardeFou: 'preuve' },
     ],
   },
@@ -354,10 +395,12 @@ export const GRAPHE: readonly Etape[] = [
         id: 'ecart-lignes',
         condition: 'Écart colis / lignes de commande',
         sorties: [x('ecart_parcel_lines_autre_intention', '§3.1 dernier paragraphe, R7')],
-        aussi: 'rétractation, commande livrée',
+        aussi: 'rétractation, commande livrée ; produit défectueux (T16)',
       },
       { id: 'suivi-t10-incoherent', condition: 'Suivi, état 1, 25 ou 30 sans colis, mais Shopify expédiée', sorties: [x('etat_incoherent_futurlog_shopify', '§3.1 A, C9')], branche: 'suivi_colis' },
-      { id: 'suivi-t10-ancienne', condition: 'Suivi, commande en préparation trop ancienne ou sans date', sorties: [x('commande_en_preparation_trop_ancienne', '§3.1 A (fenêtre R6, 15 jours calendaires)')], branche: 'suivi_colis' },
+      // 2026-11-16 : la garde calendaire (commande_en_preparation_trop_ancienne, 15 jours) n'est plus émise ; son libellé reste (décisions en base).
+      { id: 'suivi-t10-retard', condition: 'Suivi, commande encore en préparation après plus d\'un jour ouvré, ou sans date', sorties: [x('commande_en_preparation_en_retard', '§3.1 A (au plus 1 jour ouvré, 2026-11-16)')], branche: 'suivi_colis' },
+      { id: 'suivi-t10-incomplete', condition: 'Suivi, commande en préparation incomplète, en stock insuffisant ou non lue (R10)', sorties: [x('commande_en_preparation_incomplete', '§3.1 A, R10')], gardeFou: 'preuve', branche: 'suivi_colis' },
       { id: 'suivi-t10-identite', condition: 'Suivi, commande en préparation : identité par le n° exclu (T10 le divulgue)', sorties: [x('identite_non_confirmee', 'R13 c, C7 (T10 divulgue le n°)')], gardeFou: 'preuve', branche: 'suivi_colis' },
       { id: 'suivi-t10', condition: 'Suivi, commande en préparation : T10', sorties: [envoi('modele_brow_x', 'T10', 'commande_en_preparation', '§3.1 A, T10 (2026-11-15)')], branche: 'suivi_colis' },
       { id: 'suivi-t12-retrait', condition: 'Point relais : retrait impossible pour la cliente (code, refus, introuvable)', sorties: [x('retrait_en_difficulte', '§3.1 suivi 70, T12 (retrait en difficulté, 2026-11-16)')], gardeFou: 'veto', branche: 'suivi_colis' },
@@ -370,6 +413,7 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-traitee', condition: 'Suivi, retour ou remboursement existant', sorties: [x('commande_deja_traitee', '§3.1 règle générale')], gardeFou: 'doublon', branche: 'suivi_colis' },
       { id: 'suivi-30-non-colise', condition: 'Suivi, état 30 non colisé', sorties: [x('trente_non_colise_sans_ligne', '§3.1 règle générale')], branche: 'suivi_colis' },
       { id: 'suivi-incoherent', condition: 'Colisé mais Shopify expédiée', sorties: [x('etat_incoherent_futurlog_shopify', '§3.1 colisé, C9')], branche: 'suivi_colis' },
+      { id: 'suivi-r6-plein', condition: 'Autre commande plausible avant F1 ou T1', sorties: [x('commande_concurrente_plausible', 'R6 (F1, T1 : veto plein)')], branche: 'suivi_colis' },
       { id: 'suivi-t1', condition: 'Colisée depuis un jour ouvré au plus : T1', sorties: [envoi('flux_1_A2', 'T1', 'colisee_en_attente', '§3.1 A2, T1')], branche: 'suivi_colis' },
       { id: 'suivi-colisage', condition: 'Âge du colisage incertain', sorties: [x('historique_colisage_insuffisant', '§3.1 âge du colisage')], branche: 'suivi_colis' },
       { id: 'suivi-historique', condition: 'En transit, historique insuffisant', sorties: [x('historique_insuffisant', '§3.1 suivi 40/55/60')], branche: 'suivi_colis' },
@@ -388,6 +432,25 @@ export const GRAPHE: readonly Etape[] = [
         branche: 'suivi_colis',
       },
       { id: 'suivi-sans-ligne', condition: 'Suivi, état sans ligne', sorties: [x('etat_sans_ligne', '§3.1 règle générale')], branche: 'suivi_colis' },
+      // T13 (2026-11-16) : annulation ou modification trop tard (core/route.ts, case 'annulation' et 'modification'). La sortie sans flux d'un état
+      // où T13 serait faux (30 non colisé) est celle du nœud intention-sans-flux (même clé) : aucun nœud ici.
+      { id: 'trop-tard-traitee', condition: 'Annulation ou modification, retour ou remboursement existant', sorties: [x('commande_deja_traitee', '§3.1 trop tard, T13 (déjà traitée)')], gardeFou: 'doublon', branche: 'annulation' },
+      { id: 'trop-tard-colis', condition: 'Trop tard : colis absents ou à des états différents', sorties: [x('etats_colis_non_homogenes', '§3.1 trop tard, T13')], branche: 'annulation' },
+      { id: 'trop-tard-incoherent', condition: 'Trop tard, colisée mais Shopify expédiée', sorties: [x('etat_incoherent_futurlog_shopify', '§3.1 trop tard, T13 (C9)')], branche: 'annulation' },
+      { id: 'trop-tard-adresse', condition: 'Changement d\'adresse ou de point relais : pas le « trop tard » du modèle', sorties: [x('changement_adresse_ou_relais', '§3.1 trop tard, T13 (adresse ou relais, 2026-11-16)')], gardeFou: 'veto', branche: 'annulation' },
+      { id: 'trop-tard-immobile', condition: 'Trop tard, mais colisée depuis plus d\'un jour ouvré ou colis immobile', sorties: [x('trop_tard_colis_immobile', '§3.1 trop tard, T13 (ligne C)')], branche: 'annulation' },
+      { id: 'trop-tard-colisage', condition: 'Trop tard, âge du colisage incertain', sorties: [x('historique_colisage_insuffisant', '§3.1 trop tard, T13 (âge du colisage)')], gardeFou: 'preuve', branche: 'annulation' },
+      { id: 'trop-tard-historique', condition: 'Trop tard, en route sans mouvement daté', sorties: [x('historique_insuffisant', '§3.1 trop tard, T13 (mouvement daté)')], gardeFou: 'preuve', branche: 'annulation' },
+      { id: 'trop-tard-identite', condition: 'Trop tard : identité par le n° exclu (T13 le divulgue)', sorties: [x('identite_non_confirmee', 'R13 c, C7 (T13 divulgue le n°)')], gardeFou: 'preuve', branche: 'annulation' },
+      { id: 'trop-tard', condition: 'Annulation ou modification trop tard : T13', sorties: [envoi('modele_brow_x', 'T13', 'commande_trop_avancee', '§3.1 trop tard, T13 (2026-11-16)')], branche: 'annulation' },
+      // T16 (lot 6, 2026-11-16) : produit défectueux, demande de photos (core/route.ts, case 'produit_defectueux').
+      { id: 'defaut-conversation', condition: 'Produit défectueux : conversation déjà ouverte (« Re: » hors notification)', sorties: [x('conversation_en_cours', '§3.1 produit défectueux, T16 (conversation en cours)')], branche: 'produit_defectueux' },
+      { id: 'defaut-decision', condition: 'Produit défectueux : remboursement, retour, échange ou annulation demandé', sorties: [x('defaut_decision_demandee', '§3.1 produit défectueux, T16 (décision demandée)')], gardeFou: 'veto', branche: 'produit_defectueux' },
+      { id: 'defaut-non-visible', condition: 'Défaut non visible en photo (fonctionnel, nié, emballage) ou en autre langue', sorties: [x('defaut_non_visible', '§3.1 produit défectueux, T16 (défaut non visible)')], gardeFou: 'veto', branche: 'produit_defectueux' },
+      { id: 'defaut-non-livre', condition: 'Produit défectueux : commande ou colis pas livrés', sorties: [x('produit_defectueux_non_livre', '§3.1 produit défectueux, T16 (commande non livrée)')], branche: 'produit_defectueux' },
+      { id: 'defaut-traitee', condition: 'Produit défectueux : remboursement, retour ou article remboursé déjà', sorties: [x('commande_deja_traitee', '§3.1 produit défectueux, T16 (déjà traitée)')], gardeFou: 'doublon', branche: 'produit_defectueux' },
+      { id: 'defaut-identite', condition: 'Produit défectueux : identité par le n° exclu (T16 le divulgue)', sorties: [x('identite_non_confirmee', 'R13 c, C7 (T16 divulgue le n°)')], gardeFou: 'preuve', branche: 'produit_defectueux' },
+      { id: 'defaut-t16', condition: 'Produit défectueux, dommage visible, commande livrée : T16 (photos)', sorties: [envoi('modele_brow_x', 'T16', 'produit_defectueux_photos', '§3.1 produit défectueux, T16 (G1, 2026-11-16)')], branche: 'produit_defectueux' },
       {
         id: 'lnr-multiples',
         condition: 'Livré non reçu : plusieurs colis ou code inconnu',
@@ -436,7 +499,7 @@ export const GRAPHE: readonly Etape[] = [
     diag: [],
     suite: 'Contrôlé à chaque action, avant son envoi ; sinon l\'action part au plus tôt prévu',
     noeuds: [
-      { id: 'seconde-demande', condition: 'Après T9 : jamais T4, T6 ni T7', sorties: [x('seconde_demande', 'C11, §5.3 T9')], gardeFou: 'idempotence' },
+      { id: 'seconde-demande', condition: 'Après T9 : jamais T4, T6, T7 ni T16', sorties: [x('seconde_demande', 'C11, §5.3 T9')], gardeFou: 'idempotence' },
       { id: 't1-ferie', condition: 'T1 un jour non ouvré : report', sorties: [rien('t1_report_jour_non_ouvre', '§5.3 T1, C2 (Brow.X, 2026-11-10, point 14)')], gardeFou: 'fenetre' },
       { id: 't1-brouillon-16h', condition: 'Brouillon T1 au passage de 16 h', sorties: [x('brouillon_t1_a_16h', '§4 bis.2 point 3, §5.3 T1')], gardeFou: 'fenetre' },
       { id: 't1-brouillon-hors-11h', condition: 'Brouillon T1 hors du passage de 11 h', sorties: [x('brouillon_t1_hors_11h', '§4 bis.2 point 3, §5.3 T1')], gardeFou: 'fenetre' },

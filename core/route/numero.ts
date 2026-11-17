@@ -12,6 +12,17 @@ export function chiffres(numero: string): string {
   return numero.replace(/\D/g, '');
 }
 
+// Deux n° « voisins » au sens d'une faute de frappe (R6, §12 a ; décision 8 de Simon, 2026-11-16) : même longueur, différents, une seule position
+// différente, ou deux positions adjacentes dont les chiffres sont échangés. distanceEdition1 ne couvre pas l'échange (deux positions différentes).
+export function chiffresVoisins(a: string, b: string): boolean {
+  if (a.length !== b.length || a === b) return false;
+  const diff: number[] = [];
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff.push(i);
+  if (diff.length === 1) return true;
+  const [i, j] = diff as [number, number];
+  return diff.length === 2 && j === i + 1 && a[i] === b[j] && a[j] === b[i];
+}
+
 export function formaterNumero(c: string): string {
   return `#${chiffres(c)}`;
 }

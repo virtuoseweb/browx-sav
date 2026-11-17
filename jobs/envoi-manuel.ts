@@ -11,7 +11,7 @@ import { ErreurGmail } from '../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { estFormulaire, estRebond } from '../eval/extract.ts';
 import { hacherDemandeur } from '../store/db.ts';
-import { analyserFil, estAdresseBrowX, estNotreEnvoi } from './entree.ts';
+import { analyserFil, estAdresseBrowX, estNotreAttente, estNotreEnvoi } from './entree.ts';
 import type { NosEnvois } from './entree.ts';
 
 export type FilManuel =
@@ -31,7 +31,10 @@ export function controlerFilManuel(
   const i = fil.messages.findIndex((m) => m.id === messageGmail);
   if (i < 0) return refus('message_introuvable');
   const message = fil.messages[i]!;
-  const depuis = fil.messages.slice(i + 1);
+  // Dérogation bornée (lot 5, 2026-11-16) : une réponse d'attente automatique (MESSAGES_ATTENTE, T15) dit « notre équipe reviendra vers vous » ; la
+  // réponse de l'équipe est la réponse promise. Seuls ces envois sont retirés des messages postérieurs, des deux contrôles qui suivent (un vrai envoi
+  // porte SENT et l'adresse de la boîte). Tout autre envoi (automatique ou de l'équipe, après l'attente compris) refuse comme avant.
+  const depuis = fil.messages.slice(i + 1).filter((m) => !estNotreAttente(m, nos));
   // Jamais deux réponses à la même cliente : un envoi de notre part après ce message, NOS ENVOIS AUTOMATIQUES COMPRIS (nosDuFil), est déjà
   // une réponse (relecture du lot L6 : sans cela, une réponse automatique partie entre-temps laissait partir le message manuel aussi).
   if (depuis.some((m) => estNotreEnvoi(m, nos))) return refus('reponse_deja_partie');

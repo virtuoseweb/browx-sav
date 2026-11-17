@@ -11,6 +11,7 @@ const ERREURS: Record<string, string> = {
   piece_alteree: 'Pièce jointe altérée',
   texte_trop_long: 'Texte trop long ou vide',
   donnee_personnelle: 'Donnée personnelle écrite en dur (un modèle sert à toutes les clientes)',
+  signature_absente: 'La dernière ligne du texte doit être « L’équipe Brow.X Professionnel ✨ »',
 };
 const NOMS: Record<string, string> = {
   adresse_email: 'adresse e-mail', telephone: 'n° de téléphone', numero_commande: 'n° de commande', residu: 'crochet ou accolade',
@@ -146,6 +147,7 @@ export function refusTexteEquipe(code: string, detail: string | null, permises: 
       return quoi.length === 0 ? REFUS_TEXTE_EQUIPE.forme : REFUS_TEXTE_EQUIPE.donnee(quoi.join(' et '));
     }
     if (cle === 'modele_illisible') return noms.includes('residu') ? REFUS_TEXTE_EQUIPE.signes : REFUS_TEXTE_EQUIPE.forme;
+    if (cle === 'signature_absente') return REFUS_TEXTE_EQUIPE.signature;
     if (cle === 'variable_manquante') {
       const absentes = noms.filter((n) => !permises.includes(n));
       if (absentes.length === 0) return noms.includes('prenom') ? REFUS_TEXTE_EQUIPE.prenomHorsBonjour : REFUS_TEXTE_EQUIPE.forme;

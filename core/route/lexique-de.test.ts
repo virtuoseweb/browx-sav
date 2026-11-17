@@ -228,3 +228,16 @@ describe('lexique bloquant allemand', () => {
     }
   });
 });
+
+
+// Lot 2 (2026-11-16) : clés remboursement et retour, lues par lire() (remboursementSansRetour) pour la garde de T9 (docs/routage.md §4 point 4).
+describe('lexique de : remboursement et retour (garde de T9)', () => {
+  it('remboursement true : « Bitte erstatten Sie mir die Versandkosten »', () => assert.equal(m('Bitte erstatten Sie mir die Versandkosten').remboursement, true));
+  it('remboursement true : « Ich möchte eine Rückerstattung »', () => assert.equal(m('Ich möchte eine Rückerstattung').remboursement, true));
+  it('remboursement true : « Ich hätte gerne mein Geld zurück »', () => assert.equal(m('Ich hätte gerne mein Geld zurück').remboursement, true));
+  it('remboursement false : « Wo ist meine Bestellung bitte? »', () => assert.equal(m('Wo ist meine Bestellung bitte?').remboursement, false));
+  it('retour true : « Ich möchte das Set zurücksenden »', () => assert.equal(m('Ich möchte das Set zurücksenden').retour, true));
+  it('retour true : « Ist ein Umtausch möglich? »', () => assert.equal(m('Ist ein Umtausch möglich?').retour, true));
+  it('retour true : « Ich möchte die Rücksendung anmelden »', () => assert.equal(m('Ich möchte die Rücksendung anmelden').retour, true));
+  it('retour false : « Bitte erstatten Sie mir die Versandkosten »', () => assert.equal(m('Bitte erstatten Sie mir die Versandkosten').retour, false));
+});

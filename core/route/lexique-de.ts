@@ -784,6 +784,9 @@ const brut: Omit<LexiqueBloquant, 'langue'> = {
     // « ps » et « p s » sont déjà dans le lexique français, appliqué à tout message : les répéter collisionnerait avec r050 et r092.
     'noch eine|etwas|was',
   ],
+  // « rückerstatt* » et « erstatt* » sont aussi des signaux retour_deja_poste (veto_t9 avant cette garde) : clés gardées pour la lecture.
+  remboursement: ['erstatt*', 'rückerstatt*', 'geld zurück'],
+  retour: ['zurücksend*', 'zurückschick*', 'rücksend*', 'umtausch*'],
 };
 
 function construire(): LexiqueBloquant {

@@ -100,6 +100,7 @@ const MOTIFS: Record<string, string> = {
   pieces_rattachees: 'Pièces rattachées pour validation',
   piece_jointe_inattendue: 'Pièce jointe inattendue',
   // Lecture des pièces demandées par l'IA (R2.2, 2026-11-15) : jamais une décision prise par l'IA ; conformes, elles restent pieces_rattachees.
+  // Pièce non demandée lue (G4, 2026-11-16) : pieces_a_lire aussi (étape interne) ; un veto garde piece_jointe_inattendue, une consigne consigne_ia.
   pieces_a_lire: 'Lecture IA des pièces : étape interne',
   pieces_non_conformes: 'Lecture IA des pièces : non conformes',
   pieces_non_lues: 'Lecture IA des pièces : non lues',
@@ -175,7 +176,8 @@ const MOTIFS: Record<string, string> = {
   commande_en_preparation: 'Commande en préparation : réponse type',
   colis_en_acheminement: 'Colis en acheminement : réponse type',
   colis_au_point_relais: 'Colis au point relais : réponse type',
-  commande_en_preparation_trop_ancienne: 'Commande en préparation depuis trop longtemps',
+  commande_en_preparation_en_retard: 'Commande encore en préparation après plus d\'un jour ouvré',
+  commande_en_preparation_incomplete: 'Commande en préparation : complétude ou stock non vérifiés',
   etats_colis_non_homogenes: 'Colis à des étapes différentes',
   lien_suivi_absent: 'Lien de suivi du colis absent',
   lien_suivi_non_conforme: 'Lien de suivi du colis non conforme',
@@ -203,6 +205,7 @@ const MOTIFS: Record<string, string> = {
   retractation_hors_etat_90: 'Rétractation, commande pas encore livrée',
   aucune_preuve_de_retour: 'Rétractation sans demande de retour citée',
   retour_ou_remboursement_existant: 'Retour ou remboursement déjà en cours',
+  remboursement_demande: 'Demande de remboursement, laissée à l\'équipe',
   // Erreur de produit
   erreur_preparation_justificatifs: 'Erreur de produit : justificatifs demandés',
   erreur_preparation_hors_90: 'Erreur de produit, commande pas encore livrée',
@@ -219,11 +222,28 @@ const MOTIFS: Record<string, string> = {
   etat_en_retard_possible: 'Livré non reçu, colis encore en transit',
   point_relais_ou_annulee: 'Livré non reçu, point relais ou commande annulée',
   seconde_demande: 'Deuxième demande après une précision',
+  // Annulation ou modification trop tard (T13, lot 5 du 2026-11-16)
+  commande_trop_avancee: 'Trop tard pour annuler ou modifier : réponse type',
+  changement_adresse_ou_relais: 'Trop tard, changement d\'adresse ou de point relais',
+  trop_tard_colis_immobile: 'Trop tard, mais colis immobile',
+  // Question sur un produit (T15, lot 5) : réponse d'attente, l'équipe répond ensuite
+  question_produit_attente: 'Question sur un produit : réponse d\'attente',
+  // Produit défectueux (T16) et partenariat (T18), lot 6 : demande de photos, réponse d'attente, et les cas laissés à l'équipe
+  produit_defectueux_photos: 'Produit défectueux : demande de photos',
+  photos_produit_recues: 'Photos du produit défectueux reçues',
+  defaut_decision_demandee: 'Produit défectueux, retour ou remboursement demandé',
+  defaut_non_visible: 'Défaut d\'usage, pas un dommage visible',
+  produit_defectueux_non_livre: 'Produit défectueux, commande non livrée',
+  conversation_en_cours: 'Conversation déjà en cours',
+  partenariat_reponse_attente: 'Partenariat : réponse d\'attente',
+  partenariat_expediteur_non_verifie: 'Partenariat, expéditeur non vérifié',
+  demarchage_commercial: 'Démarchage commercial',
+  partenariat_avec_commande: 'Partenariat avec un n° de commande',
   // Familles : signal qui bloque l'action, famille de mots étrangère à l'intention, intention sans flux automatique
   ...Object.fromEntries(Object.entries(SIGNAL).map(([k, v]) => [`signal_${k}`, v])),
   ...Object.fromEntries(Object.entries(FAMILLE_ETRANGERE).map(([k, v]) => [`veto_${k}`, `Le message parle aussi de ${v}`])),
   ...Object.fromEntries(
-    (['produit_defectueux', 'facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification'] as const)
+    (['facture', 'autre_sav', 'hors_perimetre', 'point_relais', 'suivi_retour', 'annulation', 'modification'] as const)
       .map((i) => [`intention_${i}_sans_flux`, `${LIBELLE_INTENTION[i]}, sans traitement automatique`]),
   ),
 };
@@ -234,12 +254,33 @@ export const MOTIFS_LIBELLES: readonly string[] = Object.keys(MOTIFS);
 // motif par motif (jamais deviné). Lot L14 : un brouillon de l'équipe dans Gmail sur un autre fil du dossier (réponse en préparation).
 const MOTIFS_ECRITURE: Record<string, string> = {
   envoi_annule_brouillon_equipe_autre_fil: 'Réponse annulée : brouillon de l\'équipe sur un autre fil',
+  // Lot 3 (2026-11-16) : suivi Futurlog relu juste avant l'envoi de T10, T11, T12 (jobs/actions.ts, suiviPermis).
+  envoi_annule_etat_change: 'Réponse annulée : la commande a changé d\'étape depuis la décision',
+  envoi_annule_lien_suivi_change: 'Réponse annulée : le lien de suivi a changé depuis la décision',
+  // Revue du lot 3 : gardes d'âge de la décision rejouées à l'instant de l'envoi (jobs/actions.ts, gardeTemporelle).
+  envoi_annule_commande_en_preparation_en_retard: 'Réponse annulée : commande encore en préparation après plus d\'un jour ouvré à l\'envoi',
+  envoi_annule_mouvement_plus_recent: 'Réponse annulée : le dernier mouvement du colis n\'est plus récent à l\'envoi',
+  // Revue du lot 5 : faits de T13 (« trop tard ») relus à l'instant de l'envoi (jobs/actions.ts, suiviPermis, gardeTemporelle).
+  envoi_annule_trop_tard_a_revoir: 'Réponse annulée : « trop tard » n\'est plus sûr à l\'envoi (colis immobile ou décision d\'un autre jour)',
+  envoi_annule_commande_deja_traitee: 'Réponse annulée : commande annulée, remboursée, retournée ou introuvable dans Shopify à l\'envoi',
   manuel_brouillon_equipe_autre_fil: 'Message annulé : brouillon de l\'équipe sur un autre fil',
+  // Lot 5 (2026-11-16) : réponse d'attente partie (MESSAGES_ATTENTE, T15, T18 depuis le lot 6), la demande revient à l'équipe (jobs/actions.ts, exceptionAttente).
+  reponse_attente_suite_equipe: 'Réponse d\'attente envoyée, suite à l\'équipe',
+};
+
+// Motifs que le routeur n'émet plus, gardés pour les décisions déjà en base (hors du graphe, donc hors de MOTIFS). Lot 3 (2026-11-16) : la garde
+// calendaire de T10 (15 jours) est remplacée par commande_en_preparation_en_retard (au plus 1 jour ouvré).
+const MOTIFS_HISTORIQUES: Record<string, string> = {
+  commande_en_preparation_trop_ancienne: 'Commande en préparation depuis trop longtemps',
+  // Lot 6 (2026-11-16) : le produit défectueux a un flux (T16), le motif « sans traitement automatique » ne sort plus.
+  intention_produit_defectueux_sans_flux: 'Produit défectueux, sans traitement automatique',
 };
 
 // Libellé d'un motif, ou null hors des tables (le code s'affiche alors seul).
 export const libelleMotif = (motif: string): string | null =>
-  (Object.hasOwn(MOTIFS, motif) ? MOTIFS[motif]! : Object.hasOwn(MOTIFS_ECRITURE, motif) ? MOTIFS_ECRITURE[motif]! : null);
+  (Object.hasOwn(MOTIFS, motif) ? MOTIFS[motif]!
+    : Object.hasOwn(MOTIFS_ECRITURE, motif) ? MOTIFS_ECRITURE[motif]!
+      : Object.hasOwn(MOTIFS_HISTORIQUES, motif) ? MOTIFS_HISTORIQUES[motif]! : null);
 export const libelleIntention = (i: string): string | null => (Object.hasOwn(LIBELLE_INTENTION, i) ? LIBELLE_INTENTION[i as Intention] : null);
 
 // Libellé repris au milieu d'une phrase (« bloqué : modèle T2 », « B : hors SAV ») : seule l'initiale baisse, les codes et les noms
@@ -247,7 +288,9 @@ export const libelleIntention = (i: string): string | null => (Object.hasOwn(LIB
 export const minusculeInitiale = (t: string): string => (t === '' ? t : t[0]!.toLocaleLowerCase('fr-FR') + t.slice(1));
 
 // Flux d'envoi (store/db.ts FLUX) : « Flux 1 », « Précision » ; une valeur inconnue garde son code.
-export const libelleFlux = (f: string): string => (f === 'precision' ? 'Précision' : /^flux_\d+$/.test(f) ? f.replace('flux_', 'Flux ') : f);
+// Flux du lot 1 (2026-11-16, store/db.ts FLUX_DU_CODE) : leur nom, jamais la clé à tiret bas.
+const FLUX_NOMMES: Record<string, string> = { precision: 'Précision', question_produit: 'Question produit', produit_defectueux: 'Produit défectueux', partenariat: 'Partenariat' };
+export const libelleFlux = (f: string): string => (Object.hasOwn(FLUX_NOMMES, f) ? FLUX_NOMMES[f]! : /^flux_\d+$/.test(f) ? f.replace('flux_', 'Flux ') : f);
 
 // Réponse d'une décision : le modèle quand elle en porte un (« Modèle T1 »), sinon la route en clair.
 export function libelleReponse(route: string, code: string | null): string {
@@ -430,6 +473,7 @@ export const REFUS_TRAITEMENT: Record<string, string> = {
 // lib/libelles.spec.ts vérifie que chaque catégorie de CATEGORIES_VUE en a un.
 const LIBELLE_SAV: Record<string, string> = {
   flux_1: 'Suivi de colis', flux_2: 'Rétractation', flux_3: 'Erreur de produit', flux_4: 'Livré non reçu', precision: 'Précision demandée',
+  question_produit: 'Question produit', produit_defectueux: 'Produit défectueux', partenariat: 'Partenariat',
 };
 const CATEGORIES_FIXES: Record<string, Statut> = {
   spam: { libelle: 'Spam', famille: 'etat-clos' },
@@ -487,6 +531,7 @@ const PALIER_SHOPIFY: Record<string, string> = { HIGH: 'dépense prévue élevé
 export const libellePalier = (code: string): string => (Object.hasOwn(PALIER_SHOPIFY, code) ? PALIER_SHOPIFY[code]! : code);
 
 // Lot L15 (Simon, 2026-11-13) : formule de fin du message de l'équipe (dossier et campagne), préremplie et modifiable ; si l'équipe l'efface, rien
-// n'est ajouté. Mêmes mots que les modèles de templates/ (apostrophe typographique, sans émoji). Un message réduit à cette formule est refusé.
-export const SIGNATURE_EQUIPE = 'Belle journée à vous,\nL’équipe Brow.X Professionnel';
+// n'est ajouté. Mêmes mots que les modèles de templates/ (apostrophe typographique, ✨ U+2728 sans U+FE0F depuis la décision G2 du 2026-11-16).
+// Un message réduit à cette formule est refusé. Égale à core/proposition.ts SIGNATURE_CODE (vérifié par un test).
+export const SIGNATURE_EQUIPE = 'Belle journée à vous,\nL\u2019équipe Brow.X Professionnel \u2728';
 export const TEXTE_PREREMPLI = `\n\n${SIGNATURE_EQUIPE}`;

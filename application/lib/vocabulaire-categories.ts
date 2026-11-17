@@ -119,7 +119,7 @@ export function raisonExacte(motif: string, l: LectureDuMessage = {}): string | 
   return motifEquipe(motif);
 }
 
-// Pièce jointe non demandée (R2.2) : la pièce n'est pas lue, le TEXTE du message l'est. Une ligne seulement quand A et B s'accordent sur un sujet
+// Pièce jointe non demandée (R2.2) : le TEXTE du message est lu ; la pièce ne l'est que si le texte mène à un code ouvrable (G4), et ce motif reste alors celui d'un veto. Une ligne seulement quand A et B s'accordent sur un sujet
 // nommé (« Autre » ou aucune lecture : rien). Jamais une lecture de la pièce.
 export function texteParleDe(motif: string, l: LectureDuMessage = {}): string | null {
   if (motif !== 'piece_jointe_inattendue' || l.a === null || l.a === undefined || l.a !== l.b) return null;
@@ -147,17 +147,23 @@ export const RAISONS_SIMULEES = {
 export type RaisonSimulee = keyof typeof RAISONS_SIMULEES;
 export const ORDRE_RAISONS_SIMULEES = Object.keys(RAISONS_SIMULEES) as RaisonSimulee[];
 
-const MOTIF_SANS_MODELE = /^intention_[a-z_]+_sans_flux$|^intention_(inconnue|sans_ligne)$/;
+// changement_adresse_ou_relais (lot 5, 2026-11-16) : aucun modèle Brow.X ne répond à un changement d'adresse sur un colis parti.
+const MOTIF_SANS_MODELE = /^intention_[a-z_]+_sans_flux$|^intention_(inconnue|sans_ligne)$|^changement_adresse_ou_relais$/;
 const MOTIF_LECTURE_INCERTAINE = /^(divergence_|preuve_invalide$|mixed$|langue_|ecriture_non_latine$|manques_differents)/;
-const MOTIF_INFORMATION_MANQUANTE = /^(precision_|seconde_t9|t9_|veto_t9|numero_|numeros_|sans_numero|e_mail_a_numero|reference_temporelle|historique_|deux_numeros|second_numero|lignes_non_lues|parcel_lines|moins_de_3_mots|lien_suivi|etats_colis|ecart_numero)/;
-const MOTIF_REMBOURSEMENT = /^(retractation_|retour_ou_remboursement|aucune_preuve_de_retour)/;
-const MOTIF_SENSIBLE = /^(menace$|veto_|signal_|piece_jointe|texte_masque$|consigne_ia$|pieces_|texte_a_lire_pieces$|reponse_attendue_sans_piece$|retrait_en_difficulte$)/;
+// commande_en_preparation_incomplete (2026-11-16) : l'état « incomplète ou stock insuffisant » n'est pas lu (GetOrderErrors), c'est une information
+// manquante pour répondre. commande_en_preparation_en_retard reste « autre » : la donnée est lue, c'est une anomalie à vérifier par l'équipe.
+// trop_tard_colis_immobile (lot 5) reste « autre » pour la même raison : âge du colisage ou du mouvement lu, colis immobile à traiter par l'équipe.
+// Lot 6 (T16, T18) : retour ou remboursement demandé pour un défaut = remboursement ; photos reçues et défaut d'usage = sensible (le produit est en cause) ;
+// commande non livrée = information manquante (rien à photographier) ; conversation en cours = reprise ; démarchage et partenariat = autre.
+const MOTIF_INFORMATION_MANQUANTE = /^(precision_|seconde_t9|t9_|veto_t9|numero_|numeros_|sans_numero|e_mail_a_numero|reference_temporelle|historique_|deux_numeros|second_numero|lignes_non_lues|parcel_lines|moins_de_3_mots|lien_suivi|etats_colis|ecart_numero|commande_en_preparation_incomplete$|produit_defectueux_non_livre$)/;
+const MOTIF_REMBOURSEMENT = /^(retractation_|retour_ou_remboursement|aucune_preuve_de_retour|remboursement_|defaut_decision_demandee$)/;
+const MOTIF_SENSIBLE = /^(menace$|veto_|signal_|piece_jointe|texte_masque$|consigne_ia$|pieces_|texte_a_lire_pieces$|reponse_attendue_sans_piece$|retrait_en_difficulte$|photos_produit_recues$|defaut_non_visible$)/;
 
 // `routePrevue` : la route du routage ; `routeAujourdhui` : celle permise aujourd'hui. Prévue hors exception mais refusée aujourd'hui : réponse pas ouverte.
 export function raisonSimulee(motif: string, routePrevue: string, routeAujourdhui: string): RaisonSimulee {
   if (routeAujourdhui === 'exception' && routePrevue !== 'exception' && routePrevue !== 'aucune_action') return 'fermee';
   if (motif === 'classification_absente') return 'lecture_en_echec';
-  if (motif === 'fil_humain') return 'reprise';
+  if (motif === 'fil_humain' || motif === 'conversation_en_cours') return 'reprise';
   if (MOTIF_SANS_MODELE.test(motif)) return 'sans_modele';
   if (MOTIF_REMBOURSEMENT.test(motif)) return 'remboursement';
   if (MOTIF_LECTURE_INCERTAINE.test(motif)) return 'lecture_incertaine';

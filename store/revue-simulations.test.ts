@@ -64,9 +64,24 @@ describe('migration 0031 et listes fermées', () => {
     assert.deepEqual(checks.avis_verdict, [...VERDICTS_AVIS]);
   });
 
-  it('attendus : T1 à T12, F1 à F5, laisser, rien (liste du brief)', () => {
-    assert.deepEqual([...ATTENDUS], [...Array.from({ length: 12 }, (_, i) => `T${i + 1}`), ...Array.from({ length: 5 }, (_, i) => `F${i + 1}`), 'laisser', 'rien']);
+  it('attendus : T1 à T12, puis T13, T15, T16, T18 (lot 1, 2026-11-16), F1 à F5, laisser, rien ; jamais T14 ni T17', () => {
+    assert.deepEqual([...ATTENDUS], [...Array.from({ length: 12 }, (_, i) => `T${i + 1}`), 'T13', 'T15', 'T16', 'T18', ...Array.from({ length: 5 }, (_, i) => `F${i + 1}`), 'laisser', 'rien']);
     assert.equal(RANG_MAX, 8);
+  });
+
+  // Migration 0036 (lot 1) : la contrainte avis_attendu de 0031 est réécrite avec la liste du schéma ; rien d'autre ne change.
+  it('0036 : seule la contrainte avis_attendu est réécrite, à la liste ATTENDUS du schéma', () => {
+    const m = readFileSync(new URL('./migrations/0036_avis_attendu_modeles_lot1.sql', import.meta.url), 'utf8');
+    const ordres = m.split('--> statement-breakpoint').map((x) => x.trim()).filter((x) => x !== '');
+    assert.equal(ordres.length, 2);
+    assert.equal(ordres[0], 'ALTER TABLE "avis_simulations" DROP CONSTRAINT "avis_attendu";');
+    assert.match(ordres[1]!, /^ALTER TABLE "avis_simulations" ADD CONSTRAINT "avis_attendu" CHECK \(/);
+    const liste = /"attendu" in \(([^)]*)\)/.exec(ordres[1]!)![1]!.split(', ').map((v) => v.slice(1, -1));
+    assert.deepEqual(liste, [...ATTENDUS]);
+    // Même texte que 0031 hors de la liste.
+    const de0031 = /CONSTRAINT "avis_attendu" CHECK \((.*)\),?$/m.exec(MIGRATION)![1]!.replace(/in \([^)]*\)\)$/, '');
+    assert.ok(de0031.length > 100 && !de0031.includes("'T1'"), 'texte de 0031 sans sa liste');
+    assert.ok(ordres[1]!.includes(de0031), 'texte de la contrainte de 0031');
   });
 });
 
@@ -98,6 +113,16 @@ describe('ecartDe : nature de l\'écart calculée en code', () => {
       assert.equal(ecart(modele(c), 'non_comparable_route', lu('facture')), 'autre_reponse', c);
     }
   });
+  it('T16 (lot 6) : concordant si l\'équipe demande des photos ou justificatifs, sinon autre réponse (jamais ticket)', () => {
+    assert.equal(ecart(modele('T16'), 'non_comparable_route', lu('justificatifs_produit', 'produit_defectueux')), 'concordant');
+    assert.equal(ecart(modele('T16'), 'non_comparable_route', lu('renvoi_remplacement', 'produit_defectueux')), 'autre_reponse');
+    assert.equal(ecart(modele('T16'), 'non_comparable_route', lu('enquete_transporteur', 'produit_defectueux')), 'autre_reponse');
+  });
+  it('T18 (lot 6) : concordant si l\'équipe a traité une demande hors du SAV, quel que soit son geste ; sinon autre réponse', () => {
+    assert.equal(ecart(modele('T18'), 'non_comparable_route', lu('autre', 'hors_perimetre')), 'concordant');
+    assert.equal(ecart(modele('T18'), 'non_comparable_route', lu('suivi_info', 'hors_perimetre')), 'concordant');
+    assert.equal(ecart(modele('T18'), 'non_comparable_route', lu('autre', 'question_produit')), 'autre_reponse');
+  });
   it('« il vous l\'aurait laissée » : automatisable si l\'équipe a exécuté un processus d\'un flux existant de la même intention ; sinon concordant', () => {
     const exc: ActionSimulee = { route: 'exception', codeMessage: null, actions: [] };
     assert.equal(ecart(exc, 'meme_intention', lu('suivi_info', 'suivi_colis')), 'laisse_mais_automatisable');
@@ -122,7 +147,8 @@ describe('avisValide (sans base)', () => {
     assert.deepEqual(avisValide({ ...base, verdict: 'a_corriger', attendu: 'F2', note: '  il fallait   un ticket ' }).note, 'il fallait un ticket');
     assert.equal(avisValide({ ...base, verdict: 'a_corriger', attendu: 'laisser', note: '   ' }).note, null);
     refus({ ...base, verdict: 'a_corriger' }, 'attendu_invalide');
-    refus({ ...base, verdict: 'a_corriger', attendu: 'T13' }, 'attendu_invalide');
+    refus({ ...base, verdict: 'a_corriger', attendu: 'T14' }, 'attendu_invalide');
+    refus({ ...base, verdict: 'a_corriger', attendu: 'T17' }, 'attendu_invalide');
     refus({ ...base, verdict: 'a_corriger', attendu: 'F6' }, 'attendu_invalide');
   });
   it('note : 280 caractères au plus, ni arobase, ni URL, ni suite de 5 chiffres', () => {
@@ -225,6 +251,18 @@ describe('simulations, avis et concordances sur Postgres', { skip: URL_BASE ? fa
     await rejetteBase(() => base.sql`insert into avis_simulations (auteur, verdict) values ('a@b.test', 'juste')`, /avis_cible/);
     await ecrireSimulation(base.db, sim(d, 'G', 1));
     await rejetteBase(() => base.sql`insert into avis_simulations (decision_id, simulation_id, auteur, verdict) values (${d}, 1, 'a@b.test', 'juste')`, /avis_cible/);
+  });
+
+  it('lot 1 : « à corriger » vers T13, T15, T16 ou T18 écrit par ecrireAvis et accepté par la base ; T14 et T17 refusés par la base', async () => {
+    const d = await decision('G', 'g1');
+    for (const attendu of ['T13', 'T15', 'T16', 'T18']) {
+      await ecrireAvis(base.db, { auteur: 'a@b.test', cible: { genre: 'decision', id: d }, verdict: 'a_corriger', attendu, note: null });
+      const [l] = await base.db.select().from(avisSimulations).where(eq(avisSimulations.decisionId, d));
+      assert.equal(l!.attendu, attendu);
+    }
+    for (const attendu of ['T14', 'T17']) {
+      await rejetteBase(() => base.sql`insert into avis_simulations (decision_id, auteur, verdict, attendu) values (${d}, 'c@d.test', 'a_corriger', ${attendu})`, /avis_attendu/);
+    }
   });
 
   it('la base refuse, même sans passer par avisValide : note avec arobase, À corriger sans attendu, juste avec note', async () => {

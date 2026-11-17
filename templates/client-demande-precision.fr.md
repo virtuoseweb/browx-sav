@@ -9,7 +9,7 @@ Bonjour {prenom}
 Merci pour votre message !
 Afin de mieux vous aider, pourriez-vous préciser votre demande et nous indiquer le produit concerné ou votre numéro de commande, si nécessaire ?
 Merci pour votre retour !
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Variables
@@ -19,5 +19,6 @@ L’équipe Brow.X Professionnel
 ## Statut
 
 T9 : un seul modèle Brow.X (point 2) remplace les trois variantes par manque (D6). Le manque reste une donnée interne du routage.
-T9 reste en ombre seulement : le critère du §8.2 n'est pas tenu. La règle « T9 dès que le service n'est pas sûr » n'est pas encore reportée : elle attend l'appel du point 9.
+Validé le 2026-11-16, ombre d'abord (décision G1 de Simon, `docs/propositions-brow-x.md` section G : toutes les réponses types sont acceptées ; ce qui retient un envoi, c'est l'interrupteur général et le réglage du sujet, pas le modèle). Signature G2.
+T9 reste en ombre : le critère du §8.2 n'est pas encore mesuré. La règle « T9 dès que le service n'est pas sûr » est appliquée depuis le 2026-11-10 (`docs/routage.md` §4 point 7).
 Garde « Bonjour {prenom} » sans virgule, tel que Brow.X l'a écrit. Règle du prénom (repli) à figer.

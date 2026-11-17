@@ -15,7 +15,7 @@ Vous pouvez consulter les informations de retrait ici : {lien_suivi}.
 
 Merci pour votre confiance et belle découverte de vos produits !
 
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Variables
@@ -26,4 +26,5 @@ L’équipe Brow.X Professionnel
 
 ## Statut
 
-Action T12. Branchée le 2026-11-15 en ombre et en brouillon (arbitrage de Simon, à confirmer par Brow.X) : état 70 (Disponible au point de retrait), tous les colis à 70, intention suivi ou point relais, identité par la voie 1, 2 ou 3. Pour cette seule route, la mention « point relais » de la cliente ne déclenche pas le signal `evenement_transporteur` ; les autres mots du signal bloquent toujours. `{lien_suivi}` : même source et mêmes conditions que T11. Envoi bloqué : le lien doit être relu à l'exécution.
+Validé le 2026-11-16, ombre d'abord (décision G1 de Simon, `docs/propositions-brow-x.md` section G : toutes les réponses types sont acceptées ; ce qui retient un envoi, c'est l'interrupteur général et le réglage du sujet, pas le modèle). Signature G2.
+Action T12. Branchée le 2026-11-15 en ombre et en brouillon : état 70 (Disponible au point de retrait), tous les colis à 70, intention suivi ou point relais, identité par la voie 1, 2 ou 3. Pour cette seule route, la mention « point relais » de la cliente ne déclenche pas le signal `evenement_transporteur` ; les autres mots du signal bloquent toujours. `{lien_suivi}` : même source et mêmes conditions que T11. Ouverte au routeur le 2026-11-16 (lot 3) : état et lien relus dans Futurlog juste avant l'envoi, comme T11 ; l'envoi réel reste retenu par les réglages.

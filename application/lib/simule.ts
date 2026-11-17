@@ -4,6 +4,7 @@
 import { phraseAurait } from './traitement-service.ts';
 import { ORDRE_RAISONS_SIMULEES, RAISONS_SIMULEES, raisonSimulee } from './vocabulaire-categories.ts';
 import type { RaisonSimulee } from './vocabulaire-categories.ts';
+import { MESSAGES_ATTENTE } from '../../core/route/types.ts';
 import { SIMULE } from './vocabulaire-equipe.ts';
 
 // La décision simulée d'une demande : la simulation du rang le plus récent (table `simulations`) ; à défaut, la dernière décision du routeur qui a vraiment lu
@@ -17,8 +18,10 @@ export interface DecisionSimulee {
   actions: readonly string[];
 }
 
-export type GenreSimule = 'repond' | 'reclamation' | 'laisse' | 'rien' | 'pasSimulee';
-export const GENRES_SIMULES: readonly GenreSimule[] = ['repond', 'reclamation', 'laisse', 'rien', 'pasSimulee'];
+// `attente` (lot 5, 2026-11-16) : réponse d'attente (MESSAGES_ATTENTE, T15, T18 depuis le lot 6) : le service aurait fait patienter la cliente, puis laissé la demande à
+// l'équipe. Jamais comptée « aurait répondu seul » ni parmi les demandes que le service aurait traitées seul.
+export type GenreSimule = 'repond' | 'attente' | 'reclamation' | 'laisse' | 'rien' | 'pasSimulee';
+export const GENRES_SIMULES: readonly GenreSimule[] = ['repond', 'attente', 'reclamation', 'laisse', 'rien', 'pasSimulee'];
 const RECLAMATIONS = ['F1', 'F2', 'F3', 'F4', 'F5'];
 
 // Ce que le service aurait fait AUJOURD'HUI : la route permise (`aujourdhui`) décide ; une réponse prévue mais pas encore ouverte est « laissée ».
@@ -26,6 +29,8 @@ export function genreSimule(d: DecisionSimulee | null): GenreSimule {
   if (d === null) return 'pasSimulee';
   if (d.aujourdhui === 'exception') return 'laisse';
   if (d.aujourdhui === 'aucune_action') return 'rien';
+  // Avant « répond » : une réponse d'attente permise aujourd'hui (route d'envoi, code de MESSAGES_ATTENTE).
+  if (d.code !== null && (MESSAGES_ATTENTE as readonly string[]).includes(d.code)) return 'attente';
   return d.actions.some((a) => RECLAMATIONS.includes(a)) ? 'reclamation' : 'repond';
 }
 
@@ -38,6 +43,7 @@ export function phraseSimulee(d: DecisionSimulee | null): string {
   const g = genreSimule(d);
   if (d === null || g === 'pasSimulee') return SIMULE.ligne.pasSimulee;
   if (g === 'rien') return SIMULE.ligne.rien;
+  if (g === 'attente') return SIMULE.ligne.attente;
   if (g === 'laisse') return SIMULE.ligne.laisse(RAISONS_SIMULEES[raisonDeLaDecision(d)!]);
   return phraseAurait(d.aujourdhui, d.code, d.actions) ?? SIMULE.ligne.rien;
 }

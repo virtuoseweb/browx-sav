@@ -147,6 +147,10 @@ export const FLUX_EQUIPE: Record<string, string> = {
   flux_3: 'Erreur de produit',
   flux_4: 'Livré non reçu',
   precision: 'Question à la cliente',
+  // Lot 1 (2026-11-16, store/db.ts FLUX_DU_CODE) : T15, T16, T18, réglables à part.
+  question_produit: 'Question produit',
+  produit_defectueux: 'Produit défectueux',
+  partenariat: 'Partenariat',
 };
 
 // Catégories d'e-mail de la vue (store/categories.ts, CATEGORIES_VUE). Les e-mails ignorés ne s'affichent pas pour l'équipe : leur mot sert
@@ -166,6 +170,9 @@ export const CATEGORIES_EQUIPE: Record<string, string> = {
   sav_flux_3: 'Erreur de produit',
   sav_flux_4: 'Livré non reçu',
   sav_precision: 'Question à la cliente',
+  sav_question_produit: 'Question produit',
+  sav_produit_defectueux: 'Produit défectueux',
+  sav_partenariat: 'Partenariat',
 };
 
 // --- États (ce que vit la cliente) ---
@@ -390,7 +397,7 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   state_code_inconnu: FUTURLOG_SHOPIFY, etat_incoherent_futurlog_shopify: FUTURLOG_SHOPIFY,
   // Pièces (trois motifs).
   texte_a_lire_pieces: PHOTOS, pieces_rattachees: PHOTOS, reponse_attendue_sans_piece: PHOTOS,
-  // Lecture des pièces demandées par l'IA (R2.2) : non conformes, non lues ou étape interne, toujours à regarder par l'équipe.
+  // Lecture des pièces par l'IA (R2.2 ; pièce non demandée lue, G4) : non conformes, non lues ou étape interne, toujours à regarder par l'équipe.
   pieces_non_conformes: 'Pièces lues : ne correspondent pas à la demande', pieces_non_lues: PHOTOS,
   pieces_a_lire: PHOTOS,
   // Catégorie du formulaire (inconnue, incompatible).
@@ -400,15 +407,39 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   sous_type_portail_en_echec: 'Le portail de retour ne marche pas',
   reponse_hors_cadre: 'Réponse inattendue, à lire',
   numero_faible_hors_fenetre: 'Commande ancienne',
+  // Lot 2 (2026-11-16) : une demande de remboursement reste à l'équipe (liste du point 9), jamais de question à la cliente.
+  remboursement_demande: 'Demande de remboursement : à votre équipe de décider',
   // Suivi de colis, réponses types de Brow.X (T10, T11, T12) : ce que l'équipe doit vérifier quand le service ne répond pas seul.
   lien_suivi_absent: 'Lien de suivi du colis absent : à vérifier',
   lien_suivi_non_conforme: 'Lien de suivi du colis douteux : à vérifier',
   retrait_en_difficulte: 'Colis au point relais, la cliente ne peut pas le retirer : à regarder',
   etats_colis_non_homogenes: 'Colis à des étapes différentes : à vérifier',
   commande_en_preparation_trop_ancienne: 'Commande en préparation depuis longtemps : à regarder',
+  commande_en_preparation_en_retard: 'Commande encore en préparation après plus d\'un jour ouvré : à vérifier',
+  commande_en_preparation_incomplete: 'Commande en préparation, stock ou commande complète à vérifier avant de répondre',
   // Motifs de l'exécuteur des envois (hors graphe) : un brouillon de l'équipe attend dans Gmail sur un autre fil du dossier.
   envoi_annule_brouillon_equipe_autre_fil: BROUILLON_EQUIPE,
+  // Lot 3 (2026-11-16) : la réponse type prévue n'est plus juste, l'équipe répond.
+  envoi_annule_etat_change: 'Le colis a changé d\'étape avant l\'envoi : à vérifier',
+  envoi_annule_lien_suivi_change: 'Lien de suivi changé avant l\'envoi : à vérifier',
+  envoi_annule_commande_en_preparation_en_retard: 'Commande encore en préparation au moment de l\'envoi : à vérifier',
+  envoi_annule_mouvement_plus_recent: 'Colis sans mouvement récent au moment de l\'envoi : à vérifier',
+  envoi_annule_trop_tard_a_revoir: 'Annulation ou modification trop tard, à revoir au moment de l\'envoi : à vous de répondre',
+  envoi_annule_commande_deja_traitee: 'Commande annulée, remboursée, retournée ou introuvable au moment de l\'envoi : à vérifier',
   manuel_brouillon_equipe_autre_fil: BROUILLON_EQUIPE,
+  // Lot 5 (2026-11-16) : annulation ou modification trop tard que le service ne traite pas seul, et suite d'une réponse d'attente (T15, T18 depuis le lot 6).
+  changement_adresse_ou_relais: 'Changement d\'adresse ou de point relais, colis déjà parti : à regarder',
+  trop_tard_colis_immobile: 'Annulation ou modification demandée, colis immobile : à regarder',
+  reponse_attente_suite_equipe: 'Réponse d\'attente envoyée : à vous de répondre à la cliente',
+  // Lot 6 (2026-11-16) : produit défectueux (T16) et partenariat (T18) que le service laisse à l'équipe.
+  photos_produit_recues: 'Photos du produit défectueux reçues : à regarder',
+  defaut_decision_demandee: 'Produit défectueux, retour ou remboursement demandé : à votre équipe de décider',
+  defaut_non_visible: 'Produit défectueux sans dommage visible : à regarder',
+  produit_defectueux_non_livre: 'Produit défectueux, commande pas encore livrée : à vérifier',
+  conversation_en_cours: 'Conversation déjà en cours : à vous de répondre',
+  partenariat_expediteur_non_verifie: 'Demande de partenariat, expéditeur à vérifier',
+  demarchage_commercial: 'Démarchage commercial : à trier',
+  partenariat_avec_commande: 'Partenariat avec un n° de commande : à lire',
 };
 
 // Motifs sans équivalent d'équipe dans le §4 : réservés à l'administration, l'équipe voit `PHRASES.motifALire`. Liste explicite (le test de
@@ -438,7 +469,8 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'signal_parcours_deja_tente', 'signal_verifications_deja_faites', 'signal_autre_commande', 'veto_autoErreur', 'veto_envoiErrone', 'veto_defaut',
   'veto_nonReception', 'veto_annulMod', 'veto_livreNonRecu', 'intention_produit_defectueux_sans_flux', 'intention_facture_sans_flux',
   'intention_autre_sav_sans_flux', 'intention_hors_perimetre_sans_flux', 'intention_point_relais_sans_flux', 'intention_suivi_retour_sans_flux',
-  'intention_annulation_sans_flux', 'intention_modification_sans_flux',
+  'intention_annulation_sans_flux', 'intention_modification_sans_flux', 'commande_trop_avancee', 'question_produit_attente',
+  'produit_defectueux_photos', 'partenariat_reponse_attente',
 ];
 
 // Mot d'équipe d'un motif : son équivalent, ou le repli générique pour un motif réservé ; `null` pour un code inconnu (jamais deviné).
@@ -538,6 +570,9 @@ export const SUJETS_COMPLEMENT: Record<string, string> = {
   flux_3: 'aux erreurs de produit',
   flux_4: 'aux colis livrés non reçus',
   precision: 'aux messages à préciser',
+  question_produit: 'aux questions sur les produits',
+  produit_defectueux: 'aux produits défectueux',
+  partenariat: 'aux demandes de partenariat',
 };
 // Phrases composées d'après les modes lus (U1, lib/etat-service.ts) : des fonctions, pas des gabarits à accolades. `sujets` : compléments joints
 // par « , » et « et » (« au suivi de colis et aux erreurs de produit ») ; lib/etat-service.spec.ts vérifie les phrases produites.
@@ -670,12 +705,13 @@ export const DEMANDES = {
   },
 } as const;
 
-// Noms d'équipe des réponses types (T1 à T12) et des réclamations Futurlog (F1 à F5), codes de core/route/types.ts, jamais le code lui-même (§4) : source
+// Noms d'équipe des réponses types (T1 à T18, sans T14 ni T17) et des réclamations Futurlog (F1 à F5), codes de core/route/types.ts, jamais le code lui-même (§4) : source
 // unique, lib/modeles.ts (NOM_MODELE, page /modeles) la reprend.
 export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   T1: 'Colis en attente chez le transporteur', T2: 'Réclamation en cours', T3: 'Rétractation et retour', T4: 'Erreur de produit : justificatifs',
   T5: 'Erreur de produit : prise en charge', T6: 'Livré non reçu : n° de commande', T7: 'Livré non reçu : vérifications', T8: 'Livré non reçu : litige accepté',
   T9: 'Demande de précision', T10: 'Commande en préparation', T11: 'Colis en acheminement', T12: 'Colis au point relais',
+  T13: 'Commande trop avancée', T15: 'Question produit : réponse d’attente', T16: 'Produit défectueux : photos', T18: 'Partenariat : réponse d’attente',
 };
 export const RECLAMATION_EQUIPE: Readonly<Record<string, string>> = {
   F1: 'colis immobile', F2: 'erreur de préparation', F3: 'livré non reçu', F4: 'erreur de préparation', F5: 'livré non reçu',
@@ -732,7 +768,7 @@ export const DEMANDE = {
   enBref: 'En bref',
   // « Je » : l'équipier dit pourquoi il passe la main (raison tirée du motif, §4).
   laissee: (raison: string) => `Je vous la laisse : ${raison}.`,
-  // Pièce jointe non demandée : le texte du message est lu (jamais la pièce), la demande reste à l'équipe ; le sujet que la lecture a vu, quand les deux lectures s'accordent.
+  // Pièce jointe non demandée : le texte du message est lu (la pièce seulement pour un code ouvrable, G4, et sous ce motif elle a été refusée), la demande reste à l'équipe ; le sujet que la lecture a vu, quand les deux lectures s'accordent.
   texteParleDe: (sujet: string) => `Le texte parle de : ${sujet}.`,
   aEcrit: (quand: string) => `Elle a écrit ${quand}.`,
   // n : commandes lues, annulées retirées ; partiel : plus de commandes que la lecture n'en a lu (« au moins »).
@@ -1139,6 +1175,8 @@ export const REFUS_TEXTE_EQUIPE = {
   prenomHorsBonjour: 'Le prénom de la cliente ne peut aller que dans la première ligne, « Bonjour …, ». Déplacez-le.',
   nonDisponible: (noms: string) => `Cette information n’est pas connue pour cette réponse : ${noms}. Retirez-la.`,
   forme: 'Le texte n’a pas la bonne forme. Vérifiez qu’aucune case grise n’a été retirée, puis réessayez.',
+  // Décision G2 du 2026-11-16 : toute réponse type finit par cette signature (core/modeles.ts SIGNATURE_MODELE).
+  signature: 'La dernière ligne doit rester « L’équipe Brow.X Professionnel ✨ ». Remettez-la, puis réessayez.',
   confirmation: 'Cochez la case de confirmation pour enregistrer.',
   cloture: 'Le texte contient trois accents graves de suite, qui ne peuvent pas être tapés. Retirez-les.',
   numeroUneFois: 'Le n° de commande doit figurer une seule fois dans ce texte, sur sa ligne d’origine : sans n° connu, cette ligne est remplacée. Retirez le n° ajouté, ou remettez celui d’origine.',
@@ -1373,6 +1411,7 @@ export const SIMULE = {
   titreComptes: 'Ce que le service aurait fait',
   comptes: {
     repond: 'aurait répondu seul',
+    attente: 'aurait fait patienter, puis vous l’aurait laissée',
     reclamation: 'aurait ouvert une réclamation Futurlog',
     laisse: 'vous l’aurait laissée',
     rien: 'n’aurait rien fait',
@@ -1394,6 +1433,8 @@ export const SIMULE = {
   ligne: {
     laisse: (raison: string | null): string => `Il vous l’aurait laissée${raison === null ? '' : ` : ${raison.charAt(0).toLocaleLowerCase('fr-FR')}${raison.slice(1)}`}.`,
     rien: 'Il n’aurait rien fait.',
+    // Réponse d'attente (T15, lot 5) : un message part, mais la demande revient à l'équipe.
+    attente: 'Le service aurait fait patienter la cliente, puis vous l’aurait laissée.',
     pasSimulee: 'Pas encore simulée : le service n’a pas encore lu ni simulé cette demande.',
     simulation: 'Simulation faite juste avant votre réponse.',
     lecture: 'D’après la lecture du service.',

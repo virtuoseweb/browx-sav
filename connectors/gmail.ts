@@ -49,6 +49,9 @@ export interface MessageGmail {
   pieces?: PieceJointe[];
   // Noms de fichier des pièces du message (bruts et assainis), en mémoire seulement : retirés du texte transmis aux modèles (retirerNomsDePieces).
   nomsPieces?: string[];
+  // Invitation d'agenda (docs/routage.md R11 g) : l'arbre MIME contient une partie text/calendar en corps (sans nom de fichier, hors attachment)
+  // et toutes ses pièces sont des .ics ou du text/calendar (estPieceAgenda). Critère structurel, le texte n'est jamais lu. Présent seulement à true ; exclusionDuMessage en fait une notification.
+  invitationAgenda?: true;
 }
 
 // Une pièce décrite par l'arbre MIME. `cle` : partId de Gmail ('r' pour la racine, dont le partId est vide), stable d'une lecture à l'autre ;
@@ -881,7 +884,11 @@ interface Collecte {
   pieces: boolean;
   liste: PieceJointe[];
   noms: string[]; // noms de fichier bruts de toutes les parties (jamais transmis : sert à les retirer du texte lu par les modèles)
+  calendrier: boolean; // une partie text/calendar en corps (sans nom, hors attachment), à n'importe quel niveau (R11 g)
 }
+
+// Pièce d'une invitation d'agenda (R11 g) : type text/calendar ou application/ics, ou nom en .ics. Une autre pièce (photo, PDF) garde le chemin normal.
+const estPieceAgenda = (p: PieceJointe): boolean => p.type === 'text/calendar' || p.type === 'application/ics' || /\.ics$/i.test(p.nom);
 
 export const NOM_PIECE_MAX = 150;
 // Nom de fichier assaini : mots encodés décodés, caractères de contrôle, de format (marques de direction : « fdp.exe » écrit à l'envers) et
@@ -916,6 +923,9 @@ function decrire(p: BrutPartie, mime: string, enLigne: boolean): PieceJointe {
 function parcourir(p: BrutPartie, c: Collecte): void {
   const mime = (p.mimeType ?? '').toLowerCase();
   if (p.filename) c.noms.push(p.filename);
+  // Avant tout retour : seule une partie text/calendar sans nom de fichier ni disposition attachment (corps d'une alternative, formes Google et
+  // Outlook) marque une invitation ; un .ics joint par une cliente (text/calendar en pièce, nommé en ligne ou sans disposition) n'en est pas une.
+  if (mime === 'text/calendar' && !p.filename && !/^\s*attachment/i.test(enteteDePartie(p, 'content-disposition'))) c.calendrier = true;
   // E-mail joint ou pièce déclarée en attachment : jamais lu, même sans nom de fichier ; décrit sans descendre dans ses parties.
   if (mime === 'message/rfc822' || /^\s*attachment/i.test(enteteDePartie(p, 'content-disposition'))) {
     c.pieces = true;
@@ -1044,7 +1054,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     const cle = h.name.toLowerCase();
     if (ENTETES_UTILES.has(cle) && !(cle in entetes)) entetes[cle] = h.value;
   }
-  const c: Collecte = { plain: [], html: [], pieces: false, liste: [], noms: [] };
+  const c: Collecte = { plain: [], html: [], pieces: false, liste: [], noms: [], calendrier: false };
   parcourir(payload, c);
   const { texte: plain, invisibles: invisiblesPlain, place: placePlain } = retirerInvisibles(c.plain.join('\n').trim());
   const brutHtml = c.html.join('\n');
@@ -1073,6 +1083,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     piecesJointes: c.pieces,
     pieces: c.liste,
     nomsPieces: [...new Set(c.noms.flatMap((n) => [n, assainirNomPiece(n)]).filter((n) => n !== ''))],
+    ...(c.calendrier && c.liste.every(estPieceAgenda) ? { invitationAgenda: true as const } : {}),
   };
 }
 

@@ -155,7 +155,7 @@ export const LEXIQUE_EN: LexiqueBloquant = {
     'called|contacted|asked the courier|driver|carrier|post',
     'checked with',
   ],
-  autreCommande: ['my orders', 'both orders', 'the other order', 'previous order', 'another order', 'my last order'],
+  autreCommande: ['my orders', 'both orders', 'the other order', 'previous order', 'another order', 'my last order', 'two|2 orders'],
   autreCommandeAussi: ['also|either'], // « too » se replie en « to »
   autreCommandeObjets: ['order*', 'parcel*', 'package*', 'received'],
   ia: [
@@ -203,4 +203,6 @@ export const LEXIQUE_EN: LexiqueBloquant = {
   ],
   autreIntention: ['return*', 'send back', 'refund*', 'cancel*', 'exchang*', 'swap*'],
   bloquantsReprise: ['but', 'however', 'also', 'otherwise', 'by the way', 'btw'], // « PS » : lexique français
+  remboursement: ['refund*', 'money back'],
+  retour: ['return*', 'send back', 'send it back', 'exchang*'],
 };

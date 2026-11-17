@@ -191,6 +191,10 @@ describe('« je réponds seule » confirmé contre le moteur (store/db.ts modeEf
     flux_1: { route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2' }, flux_2: { route: 'flux_2', routeAujourdhui: 'flux_2' },
     flux_3: { route: 'flux_3', routeAujourdhui: 'flux_3' }, flux_4: { route: 'flux_4', routeAujourdhui: 'flux_4' },
     precision: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T9' },
+    // Lot 1 (2026-11-16) : sujets réglables à part ; une décision libre de leur code (jamais émise dans ce lot, le moteur la jugerait ainsi).
+    question_produit: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T15' },
+    produit_defectueux: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T16' },
+    partenariat: { route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T18' },
   };
   it('chaque sujet du moteur a sa sortie de référence', () => assert.deepEqual([...FLUX].sort(), Object.keys(SORTIE).sort()));
 

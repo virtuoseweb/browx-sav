@@ -581,6 +581,54 @@ function base(f: FilAnalyse) {
   };
 }
 
+// Ligne A, T10 (2026-11-16) : âge de la commande en jours ouvrés (joursOuvresEntre, fériés compris), puis router par le chemin réel
+// (commandeLue, construireEntree, router). Données synthétiques ; le cas « lundi 9 lu le dimanche 15 » est calqué sur le seul dossier fermé de
+// l'export (commande du lundi encore en préparation le samedi, férié du 11 novembre), sans aucune de ses données.
+describe('T10 : âge en jours ouvrés (creeeIlYaJO) et chemin réel', () => {
+  const enPreparation = expedition({ codeEtat: 25, etat: 'En préparation', colis: [] });
+  const lue = (creeeLe: string, maintenant: Date) =>
+    commandeLue(lectures({ expeditions: [enPreparation], shopify: shopify({ statutExpedition: 'UNFULFILLED', creeeLe }), maintenant }));
+  const LUNDI_16 = new Date('2026-11-16T10:00:00Z'); // lundi 11 h à Paris
+  const DIMANCHE_15 = new Date('2026-11-15T10:00:00Z');
+  const decider = (creeeLe: string, maintenant: Date, decor: { commandeIncomplete?: boolean } = {}) => {
+    const f = retenu(fil(msg({ date: new Date(maintenant.getTime() - 3600_000).toISOString(), entetes: { 'authentication-results': AR_GMAIL('exemple.test') } })));
+    const commandes = { '#15400': { ...lue(creeeLe, maintenant), ...decor } };
+    return router(construireEntree({ ...base(f), maintenant, A: suivi, B: suivi, commandes }));
+  };
+
+  it('creeeIlYaJO : jours ouvrés d tels que jour(création) < d <= jour(maintenant), à Paris ; date illisible : null', () => {
+    // Vendredi 13 lu le lundi 16 : samedi et dimanche ne comptent pas, lundi compte : 1 (3 jours calendaires).
+    const vendredi = lue('2026-11-13T10:00:00Z', LUNDI_16);
+    assert.deepEqual([vendredi.creeeIlYaJO, vendredi.creeeIlYaJours], [1, 3]);
+    // Lundi 9 lu le dimanche 15 : mardi 10, jeudi 12, vendredi 13 (mercredi 11 férié, week-end exclu) : 3 (6 jours calendaires).
+    const lundi = lue('2026-11-09T07:00:00Z', DIMANCHE_15);
+    assert.deepEqual([lundi.creeeIlYaJO, lundi.creeeIlYaJours], [3, 6]);
+    // La veille ouvrée : 1 ; le jour même : 0.
+    assert.equal(lue('2026-11-09T10:00:00Z', MAINTENANT).creeeIlYaJO, 1);
+    assert.equal(lue('2026-11-10T07:00:00Z', MAINTENANT).creeeIlYaJO, 0);
+    assert.equal(lue('pas une date', MAINTENANT).creeeIlYaJO, null);
+    // Autre commande du demandeur : même lecture.
+    assert.equal(autreCommande(shopify({ creeeLe: '2026-11-13T10:00:00Z' }), [enPreparation], LUNDI_16).creeeIlYaJO, 1);
+    assert.equal(autreCommande(shopify({ creeeLe: 'pas une date' }), [enPreparation], LUNDI_16).creeeIlYaJO, null);
+  });
+
+  it('production : commandeIncomplete n\'est pas lu (GetOrderErrors), T10 ne sort pas, exception commande_en_preparation_incomplete', () => {
+    const s = decider('2026-11-13T10:00:00Z', LUNDI_16);
+    assert.deepEqual([s.route, s.motif], ['exception', 'commande_en_preparation_incomplete']);
+  });
+
+  // Décor nommé : commandeIncomplete forcé à false, comme si GetOrderErrors avait été lu sans erreur. Ne prouve pas la production.
+  it('décor « commande complète » : créée le vendredi, lue le lundi (1 jour ouvré) : T10, route du jour égale à la route (mutant : jours calendaires)', () => {
+    const s = decider('2026-11-13T10:00:00Z', LUNDI_16, { commandeIncomplete: false });
+    assert.deepEqual([s.route, s.routeAujourdhui, s.codeMessage, s.motif], ['modele_brow_x', 'modele_brow_x', 'T10', 'commande_en_preparation']);
+  });
+
+  it('décor « commande complète » : créée le lundi 9, lue le dimanche 15, 11 novembre férié (3 jours ouvrés) : exception (mutants : seuil à 3, garde retirée)', () => {
+    const s = decider('2026-11-09T07:00:00Z', DIMANCHE_15, { commandeIncomplete: false });
+    assert.deepEqual([s.route, s.motif, s.codeMessage], ['exception', 'commande_en_preparation_en_retard', null]);
+  });
+});
+
 describe('construireEntree : Entree prudente', () => {
   it('valeurs par défaut de l\'ombre', () => {
     const e = construireEntree(base(retenu(fil(msg({})))));

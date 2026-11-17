@@ -16,7 +16,7 @@ import {
 import { langueDetectee, langueHorsListe, lire, MOTS_DETECTEUR, preuveDemandeRetour } from './route/lexiques.ts';
 import { codesPostaux, numeroSeul, numerosLarges, numerosStricts, referencesTemporelles } from './route/numero.ts';
 import { corrigerFautes, MOTS_REELS, plier } from './route/texte.ts';
-import { estObjetNotification, INTENTIONS, MANQUES, router, SIGNAUX, sousRaisons } from './route.ts';
+import { estObjetNotification, INTENTIONS, MANQUES, MESSAGES_BLOQUES, router, SIGNAUX, sousRaisons } from './route.ts';
 import { commandeLue } from '../jobs/entree.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import { GRAPHE } from './route/graphe.ts';
@@ -370,10 +370,10 @@ function entreeDe(id: string): Construit {
 // ---------------------------------------------------------------------------------------------------------
 const PASSAGE_SUIVANT_R155 = '2026-11-10T16:00:00+01:00'; // le passage de 16 h du même jour (le message a 10 minutes à 11 h)
 
+// Route du jour : la route attendue, sauf CLOS (R12 d : aucune_action, exception aujourd'hui). MESSAGES_BLOQUES est vide depuis la décision G1
+// (2026-11-16) : T2, T4, T9 n'ont plus de route du jour à part dans les scénarios.
 function attenduAujourdhui(sc: Scenario): string {
-  const v = sc.route_attendue_aujourdhui ?? sc.route_attendue;
-  // « F1 seul puis exception, ou exception » : aujourd'hui la route est l'exception, F1 pouvant partir seul.
-  return v.startsWith('F1 seul') ? 'exception' : v;
+  return sc.route_attendue_aujourdhui ?? sc.route_attendue;
 }
 
 function ecartsDuScenario(sc: Scenario, s: Sortie): string[] {
@@ -396,12 +396,6 @@ function ecartsDuScenario(sc: Scenario, s: Sortie): string[] {
 // Écarts connus : scénarios que la spec ne permet pas de satisfaire, testés comme « échoue toujours ».
 // Format : id, raison, section de la spec. Un écart disparaît de cette liste dès que le scénario passe.
 export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }[] = [
-  {
-    id: 'r020',
-    raison:
-      'inversion de deux chiffres vers une commande du client à 90 : pour suivi_colis, R6 ne retient comme concurrente que les états inférieurs à 90, donc F1 part ; le fixture attend une exception',
-    section: 'R6, §12 a (résiduel nommé) ; « ça bloque » échappe au veto annulation (« bloque » est indiscernable de « bloquée » une fois replié, et r102 attend F1)',
-  },
   {
     id: 'r028',
     raison:
@@ -714,6 +708,39 @@ describe('lexiques repliés : vetos, négation, « IA » mot entier, preuve de r
     assert.equal(preuveDemandeRetour("j'ai renvoyé le colis"), false); // passé composé : signal retour déjà posté
   });
 
+  it('remboursement sans retour (lot 2) : « rembours* » sans aucune autre preuve du §5.3 T3', () => {
+    for (const t of ['je voudrais un remboursement', 'remboursez-moi les frais de port', 'je ne veux pas de remboursement']) {
+      assert.equal(lire(t).remboursementSansRetour, true, t); // pas de négation : la dernière part à l'équipe (limite connue)
+    }
+    // Revue du lot 2 : seuls les verbes de retour du produit lèvent la garde ; les autres preuves du §5.3 T3 ne disent pas un retour.
+    for (const t of [
+      'il ne me convient pas, remboursez-moi', 'je ne veux plus attendre, remboursez-moi', 'je me suis trompée de livraison, remboursez-moi',
+      "je n'en ai plus besoin, remboursez-moi", 'pouvez-vous me renvoyer un colis ou me rembourser', 'renvoyez-moi la commande ou remboursez-moi',
+      'pouvez-vous me le renvoyer ou me rembourser', 'je suis retournée à la poste, remboursez-moi', 'suite à notre échange, remboursez-moi',
+    ]) {
+      assert.equal(lire(t).remboursementSansRetour, true, t);
+    }
+    for (const t of [
+      'je souhaiterais retourner le coffret et être remboursée', "je voudrais l'échanger ou être remboursée", 'remboursement après rétractation',
+      'je vais vous le renvoyer, remboursez-moi', 'où en est ma commande', 'je veux retourner le coffret',
+    ]) {
+      assert.equal(lire(t).remboursementSansRetour, false, t);
+    }
+  });
+  it('« toujours pas remboursée » reste le signal retour_deja_poste (veto_t9 avant la garde du remboursement)', () => {
+    const L = lire('Je ne suis toujours pas remboursée');
+    assert.equal(L.signaux.has('retour_deja_poste'), true);
+    assert.equal(L.remboursementSansRetour, true);
+  });
+  it('remboursement sans retour en langue étrangère : clé remboursement sans clé retour, toutes langues confondues', () => {
+    for (const t of ['I would like a refund', 'quiero el reembolso', 'quiero la devolución del dinero', 'vorrei il rimborso', 'bitte erstatten Sie mir das Geld']) {
+      assert.equal(lire(t).remboursementSansRetour, true, t);
+    }
+    for (const t of ['I want to return it and get a refund', 'quiero devolverlo y el reembolso', 'vorrei fare il reso e il rimborso', 'ich möchte es zurücksenden und eine Erstattung', 'I would like a refund, je vous le retourne']) {
+      assert.equal(lire(t).remboursementSansRetour, false, t);
+    }
+  });
+
   it('langue : l\'anglais est détecté, le français ne l\'est pas, trois mots : indéterminé', () => {
     assert.equal(langueDetectee('Where is my order please'), 'en');
     assert.equal(langueDetectee('Où est ma commande merci beaucoup'), 'fr');
@@ -901,11 +928,15 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
     assert.equal(sous.envoiAuPlusTot, base.envoiAuPlusTot);
   });
 
-  it('modèles bloqués aujourd\'hui (T2, T4, T9) : route cible gardée, route d\'aujourd\'hui en exception', () => {
-    const s = router(entreeDe('r156').entree);
-    assert.equal(s.route, 'modele_brow_x');
-    assert.equal(s.modele, 'client-demande-precision');
-    assert.equal(s.routeAujourdhui, 'exception');
+  // Décision G1 de Simon (2026-11-16) : T2, T4, T9 ouverts au routeur, la route du jour est la route ; l'envoi reste retenu par les réglages.
+  it('T2, T4, T9 ouverts (MESSAGES_BLOQUES vide) : la route du jour égale la route', () => {
+    assert.deepEqual(MESSAGES_BLOQUES, []);
+    for (const [id, code] of [['r156', 'T9'], ['r139', 'T4'], ['r140', 'T4'], ['r013', 'T2'], ['r102', 'T2']] as const) {
+      const s = router(entreeDe(id).entree);
+      assert.equal(s.codeMessage, code, id);
+      assert.equal(s.routeAujourdhui, s.route, id);
+    }
+    assert.equal(router(entreeDe('r156').entree).modele, 'client-demande-precision');
   });
 
   it('T9 : modèle unique écrit par Brow.X (2026-11-10, point 2), quel que soit le manque', () => {
@@ -921,7 +952,7 @@ describe('routeur : T9 (demande de précision ouverte), jouée seule à partir d
     });
     assert.equal(s.codeMessage, 'T9');
     assert.equal(s.variante, 'objet_de_la_demande');
-    assert.equal(s.routeAujourdhui, 'exception');
+    assert.equal(s.routeAujourdhui, 'modele_brow_x'); // ouverte (G1, 2026-11-16), retenue par mode_precision et envoi_actif
   });
 
   it('une seule T9 par fil', () => {
@@ -1149,6 +1180,53 @@ describe('revue : après T9, jamais T4, T6 ni T7 (C11, seconde demande)', () => 
   });
 });
 
+// Lot 3 (2026-11-16) : T2, T4, T9 ouverts (MESSAGES_BLOQUES vide). Chaque garde qui retient encore la cliente reste en place ; la route du jour
+// égale la route quand le modèle répond juste. Données des scénarios (anonymisés) modifiées en mémoire.
+describe('T2, T4, T9 ouverts : réponses justes et gardes qui restent', () => {
+  // Forme de production après T9 : etatApresEnvoi('T9') = NOUVEAU (jobs/entree.ts), message d'origine non gardé (null).
+  const apresT9Production = (e: Entree): void => {
+    e.canal = 'reponse_dans_fil';
+    e.fil.etat = 'NOUVEAU';
+    e.fil.modeleDejaEnvoye = 'T9';
+    e.fil.messagesSortants = 1;
+    e.fil.messageOrigine = null;
+    e.fil.precisionVariante = null;
+  };
+
+  it('(16) ligne C : flux_1_C, route du jour flux_1_C, actions F1, T2 ; ticket F1 à l\'issue inconnue : ecriture_futurlog_ambigue', () => {
+    for (const id of ['r013', 'r027', 'r099', 'r102', 'r103']) {
+      const s = router(entreeDe(id).entree);
+      assert.deepEqual([s.route, s.routeAujourdhui, s.codeMessage, s.actions], ['flux_1_C', 'flux_1_C', 'T2', ['F1']], id);
+    }
+    const s = avec('r102', (e) => { e.contexte.ticketF1 = 'ambigu'; });
+    assert.deepEqual([s.route, s.motif, s.actions, s.codeMessage], ['exception', 'ecriture_futurlog_ambigue', [], null]);
+  });
+
+  it('T4 : route du jour égale la route ; commande incomplète (R10), plusieurs colis (C8), T4 après T9 restent des exceptions', () => {
+    const t4 = router(entreeDe('r140').entree);
+    assert.deepEqual([t4.route, t4.routeAujourdhui, t4.codeMessage], ['flux_3', 'flux_3', 'T4']);
+    const incomplete = avec('r140', (e) => { for (const c of Object.values(e.commandes)) c.commandeIncomplete = true; });
+    assert.deepEqual([incomplete.route, incomplete.codeMessage], ['exception', null]);
+    assert.match(incomplete.motif, /incomplete|r10/);
+    const deux = avec('r140', (e) => { for (const c of Object.values(e.commandes)) c.etatsColis = [90, 90]; });
+    assert.deepEqual([deux.route, deux.codeMessage], ['exception', null]);
+    assert.match(deux.motif, /colis_multiples|c8/);
+    const apres = avec('r140', apresT9Production);
+    assert.deepEqual([apres.route, apres.motif, apres.codeMessage], ['exception', 'seconde_demande', null]);
+  });
+
+  it('T9 sur la forme de production : seconde demande de précision interdite ; T4, T6, T7 après T9 : seconde_demande', () => {
+    const t9 = router(entreeDe('r156').entree);
+    assert.deepEqual([t9.route, t9.routeAujourdhui, t9.codeMessage], ['modele_brow_x', 'modele_brow_x', 'T9']);
+    const seconde = avec('r156', apresT9Production);
+    assert.deepEqual([seconde.route, seconde.motif, seconde.codeMessage], ['exception', 'seconde_t9_interdite', null]);
+    for (const id of ['r139', 'r168', 'r109']) {
+      const s = avec(id, apresT9Production);
+      assert.deepEqual([s.route, s.motif, s.codeMessage], ['exception', 'seconde_demande', null], id);
+    }
+  });
+});
+
 // Point 9 (Simon, 2026-11-10) : « quand il n'est pas sûr, il demande une précision ». Un test par motif déplacé vers T9
 // (docs/routage.md §4 point 7), chacun rouge avant le changement, puis les gardes qui restent bloquantes.
 describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () => {
@@ -1157,7 +1235,7 @@ describe('point 9 : T9 dès que le service n\'est pas sûr (§4 point 7)', () =>
     assert.equal(s.codeMessage, 'T9', s.motif);
     assert.equal(s.modele, 'client-demande-precision');
     assert.equal(s.variante, variante);
-    assert.equal(s.routeAujourdhui, 'exception'); // T9 reste en ombre (§8.2)
+    assert.equal(s.routeAujourdhui, 'modele_brow_x'); // ouverte (G1, 2026-11-16) : l'ombre tient par mode_precision et envoi_actif
     assert.equal(s.urgente, false);
   };
   it('divergence_ab : A et B divergent, une lecture joignable (retractation) : T9', () => {
@@ -1537,6 +1615,160 @@ describe('revue du point 9 : doutes sans reprise possible, jamais T9', () => {
   });
 });
 
+// Lot 2 (2026-11-16) : une demande de remboursement reste à l'équipe (Simon, 2026-11-06, liste du point 9), jamais T9. Exemption : un
+// verbe de retour du produit lu en rétractation par A ou par B (la reprise aboutit à T3). Chemin réel : r054 (T3 nominal) puis router().
+describe('point 9 : une demande de remboursement sans retour n\'appelle jamais T9 (§4 point 4, liste du point 9)', () => {
+  const remboursement = (s: Sortie, urgente = false): void => {
+    assert.equal(s.route, 'exception', `${s.motif} (${s.regle})`);
+    assert.equal(s.motif, 'remboursement_demande');
+    assert.equal(s.regle, '§4 point 4, liste du point 9 (remboursement)');
+    assert.notEqual(s.codeMessage, 'T9');
+    assert.equal(s.urgente, urgente);
+  };
+  const FRAIS = 'Bonjour, je souhaiterais être remboursée des frais de livraison express, ma commande #18860 est arrivée avec trois jours de retard.';
+  const PASSAGE_FRAIS = ['je souhaiterais être remboursée des frais'];
+  it('P1 : divergence retractation / autre_sav sur un remboursement de frais : exception, jamais T9', () => {
+    remboursement(avec('r054', (e) => {
+      texte(e, FRAIS, PASSAGE_FRAIS);
+      e.B = { ...e.B!, intention: 'autre_sav' };
+    }));
+  });
+  it('P1b : A = B retractation, A seul déclare objet_de_la_demande : exception, jamais T9', () => {
+    remboursement(avec('r054', (e) => {
+      texte(e, FRAIS, PASSAGE_FRAIS);
+      e.A = { ...e.A!, precisionRequise: { manque: 'objet_de_la_demande' } };
+    }));
+  });
+  it('P6 : A = B autre_sav, même manque déclaré (sans doute du point 7) : exception, jamais T9', () => {
+    remboursement(avec('r054', (e) => {
+      texte(e, "Bonjour, je voudrais un remboursement pour ma commande #18860 s'il vous plaît.", ['je voudrais un remboursement pour']);
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, intention: 'autre_sav', precisionRequise: { manque: 'objet_de_la_demande' } };
+    }));
+  });
+  const etrangers: [string, string, string][] = [
+    ['en', 'Hello, I would like a refund for the express shipping on my order #18860 please, thank you', 'I would like a refund'],
+    ['es', 'Hola, quiero el reembolso de los gastos de envío urgente de mi pedido #18860, gracias por su ayuda', 'quiero el reembolso de los gastos'],
+    ['es', 'Hola, quiero la devolución del dinero de mi pedido #18860, gracias por su ayuda', 'quiero la devolución del dinero'],
+    ['it', 'Buongiorno, vorrei il rimborso delle spese di spedizione del mio ordine #18860, grazie mille', 'vorrei il rimborso delle spese'],
+  ];
+  const enLangue = (e: Entree, t: string, langue: string, passage: string): void => {
+    texte(e, t, [passage]);
+    for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, langue };
+    e.B = { ...e.B!, intention: 'autre_sav' };
+  };
+  for (const [langue, t, passage] of etrangers) {
+    it(`${langue} : divergence joignable sur un remboursement (« ${passage} ») : exception, jamais T9`, () => {
+      assert.equal(langueDetectee(t), langue);
+      remboursement(avec('r054', (e) => enLangue(e, t, langue, passage)));
+    });
+  }
+  it('de : le vocabulaire allemand du remboursement est déjà le signal retour_deja_poste (veto_t9), jamais T9', () => {
+    const t = 'Guten Tag, bitte erstatten Sie mir die Versandkosten für meine Bestellung #18860, danke schön';
+    assert.equal(langueDetectee(t), 'de');
+    const s = avec('r054', (e) => enLangue(e, t, 'de', 'bitte erstatten Sie mir die'));
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'veto_t9');
+  });
+  it('P7 : santé et remboursement : veto_sante urgente, la santé reste en tête des gardes', () => {
+    const s = avec('r054', (e) => {
+      texte(e, "Bonjour, j'ai une réaction allergique, je souhaiterais être remboursée, commande #18860.", ['je souhaiterais être remboursée']);
+      e.B = { ...e.B!, intention: 'autre_sav' };
+    });
+    assert.equal(s.route, 'exception');
+    assert.equal(s.motif, 'veto_sante');
+    assert.equal(s.urgente, true);
+  });
+  it('remboursement et commande à l\'état 1 non colisée : exception urgente (R9 recalculée)', () => {
+    remboursement(
+      avec('r054', (e) => {
+        texte(e, FRAIS, PASSAGE_FRAIS);
+        e.B = { ...e.B!, intention: 'autre_sav' };
+        e.autresCommandes = [{ numero: '#90100', etat: 1, colise: false, creeeIlYaJours: 1, expedieeIlYaJours: null, livreeIlYaJours: null }];
+      }),
+      true,
+    );
+  });
+  it('remboursement lu en annulation par B, commande à l\'état 1 : urgente comme urgence_prime_sur_precision', () => {
+    remboursement(
+      avec('r054', (e) => {
+        texte(e, FRAIS, PASSAGE_FRAIS);
+        e.B = { ...e.B!, intention: 'annulation' };
+        e.autresCommandes = [{ numero: '#90100', etat: 1, colise: false, creeeIlYaJours: 1, expedieeIlYaJours: null, livreeIlYaJours: null }];
+      }),
+      true,
+    );
+  });
+  it('numero_absent : remboursement sans n° ni retour, A = B retractation : exception, jamais T9 numero_commande', () => {
+    remboursement(avec('r054', (e) => {
+      texte(e, 'Bonjour, je souhaiterais être remboursée des frais de livraison express, le colis est arrivé avec trois jours de retard.', PASSAGE_FRAIS);
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, numero: null };
+      e.numerosConnusBase = [];
+    }));
+  });
+  it('P5 : retour et remboursement sans n°, A = B retractation : T9 numero_commande gardée (exemption du retour)', () => {
+    const s = avec('r054', (e) => {
+      texte(e, 'Bonjour, je souhaiterais retourner le coffret et être remboursée, il est encore sous blister.', ['je souhaiterais retourner le coffret']);
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, numero: null };
+      e.numerosConnusBase = [];
+    });
+    assert.equal(s.codeMessage, 'T9', `${s.motif} (${s.regle})`);
+    assert.equal(s.variante, 'numero_commande');
+  });
+  // Revue du lot 2 : l'exemption ne vaut que pour un retour du produit (verbe de retour) lu en rétractation par A ou par B. « veux plus »,
+  // « je me suis trompée », « me renvoyer un colis » ne sont pas des retours ; sans lecture `retractation`, la reprise ne mène pas à T3.
+  const sansNumero = (e: Entree): void => {
+    for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, numero: null };
+    e.numerosConnusBase = [];
+  };
+  it('revue (1) : A = B suivi_colis, sans n°, « je ne veux plus attendre, remboursez-moi » : exception, jamais T9', () => {
+    const t = "Bonjour, je ne veux plus attendre ma commande, remboursez-moi s'il vous plaît, elle n'arrive pas.";
+    remboursement(avec('r054', (e) => {
+      texte(e, t, ['je ne veux plus attendre ma commande']);
+      sansNumero(e);
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, intention: 'suivi_colis' };
+    }));
+  });
+  it('revue (2) : « je me suis trompée de livraison express, remboursez-moi les frais de port », sans n° : exception, jamais T9', () => {
+    const t = 'Bonjour, je me suis trompée de livraison express, remboursez-moi les frais de port svp.';
+    remboursement(avec('r054', (e) => { texte(e, t, ['je me suis trompée de livraison']); sansNumero(e); }));
+  });
+  it('revue (3) : « pouvez-vous me renvoyer un colis ou me rembourser », sans n° : exception, jamais T9', () => {
+    const t = "Bonjour, pouvez-vous me renvoyer un colis ou me rembourser s'il vous plaît, merci.";
+    remboursement(avec('r054', (e) => { texte(e, t, ['pouvez-vous me renvoyer un colis']); sansNumero(e); }));
+  });
+  it('revue : retour et remboursement sans n°, mais aucune lecture retractation (A = B suivi_colis) : exception, jamais T9', () => {
+    remboursement(avec('r054', (e) => {
+      texte(e, 'Bonjour, je souhaiterais retourner le coffret et être remboursée, il est encore sous blister.', ['je souhaiterais retourner le coffret']);
+      sansNumero(e);
+      for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, intention: 'suivi_colis' };
+    }));
+  });
+  // Clé `retour` étrangère : comptée seulement dans la langue détectée du message (un pied de page « Return Mail » dans un message
+  // français n'est pas un retour) ; « reso » italien seul est aussi le participe de « rendere » (« mi è stato reso impossibile »).
+  const etrangersSansRetour: [string, string, string | null][] = [
+    ['fr', "Bonjour, je voudrais un remboursement des frais de port svp. Envoyé depuis Return Mail app.", null],
+    ['it', 'Buongiorno, mi è stato reso impossibile ricevere il pacco, vorrei il rimborso grazie mille.', 'it'],
+  ];
+  for (const [nom, t, langue] of etrangersSansRetour) {
+    it(`revue : clé retour étrangère sans retour du produit (${nom}), sans n° : exception, jamais T9`, () => {
+      assert.equal(lire(t).remboursementSansRetour, true, t);
+      remboursement(avec('r054', (e) => {
+        texte(e, t, [t.split(' ').slice(1, 5).join(' ')]);
+        sansNumero(e);
+        if (langue !== null) for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, langue };
+      }));
+    });
+  }
+  it('revue : retour lu en rétractation par A seul (B suivi_colis), sans n° : T9 gardée (la reprise peut aboutir à T3)', () => {
+    const s = avec('r054', (e) => {
+      texte(e, 'Bonjour, je souhaiterais retourner le coffret et être remboursée, il est encore sous blister.', ['je souhaiterais retourner le coffret']);
+      sansNumero(e);
+      e.B = { ...e.B!, intention: 'suivi_colis' };
+    });
+    assert.equal(s.codeMessage, 'T9', `${s.motif} (${s.regle})`);
+  });
+});
+
 // Prénom (R13 d) : T9, T5 et T8 le reçoivent comme les autres modèles, par la première voie d'identité seulement.
 describe('prénom passé à T9, T5 et T8 (R13 d)', () => {
   it('T9 née d\'une divergence joignable, commande lue, première voie : prénom de la commande', () => {
@@ -1592,6 +1824,8 @@ describe('docs/routage.md §4.1 : chaque motif d\'exception littéral du routeur
   }
   const debut = doc.indexOf('### 4.1');
   const section = doc.slice(debut, doc.indexOf('## 4 bis', debut));
+  // Seules les lignes de la table classent un motif : une mention dans la prose du §4.1 (décompte, limites) ne suffit pas (lot 2).
+  const table = section.split('\n').filter((l) => l.startsWith('| ')).join('\n');
   it('sonde de vide : l\'extraction trouve les motifs témoins, la section existe', () => {
     assert.ok(debut >= 0 && section.length > 1000);
     for (const t of ['menace', 'precision_numero_deja_donne', 'resolu_probable', 'reponse_hors_cadre', 'brouillon_t1_a_16h'])
@@ -1599,11 +1833,11 @@ describe('docs/routage.md §4.1 : chaque motif d\'exception littéral du routeur
     assert.ok(motifs.size > 90, String(motifs.size));
   });
   it('chaque motif littéral figure dans la table du §4.1', () => {
-    assert.deepEqual([...motifs].filter((m) => !section.includes(`\`${m}\``)), []);
+    assert.deepEqual([...motifs].filter((m) => !table.includes(`\`${m}\``)), []);
   });
   it('chaque motif émis hors routeur (jobs/*.ts) figure dans la table du §4.1', () => {
     for (const t of ['lecture_impossible', 'formulaire_non_conforme', 'doublon_non_authentifie']) assert.ok(horsRouteur.has(t), t);
-    assert.deepEqual([...horsRouteur].filter((m) => !section.includes(`\`${m}\``)), []);
+    assert.deepEqual([...horsRouteur].filter((m) => !table.includes(`\`${m}\``)), []);
   });
 });
 
@@ -2301,9 +2535,11 @@ describe('revue : sonde de brouillage, passages valides (la décision ne tient p
 // (§x.y, Rn, Cn) doit figurer dans la règle que le routeur a appliquée, sauf pour la liste figée ci-dessous : scénarios que la
 // route attendue atteint par un autre chemin que celui du fixture (à relire avec Simon, sans modifier le fixture).
 // r002, r028 et r161 en sortent le 2026-11-10 (point 9) : urgence, T9 et santé relèvent désormais du §4 qu'ils citent.
+// r020 en sort le 2026-11-16 (lot 4, décision 8) : la faute de frappe vers une commande livrée est prise par R6, §12 a (chiffres voisins).
+// r051 et r144 en sortent le 2026-11-16 (lot 6, T16) : produit_defectueux ne sort plus avant les vetos, la santé est prise par le §2.1 qu'ils citent.
 const REGLES_DIVERGENTES = [
-  'r003', 'r008', 'r020', 'r022', 'r023', 'r051', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068', 'r075',
-  'r076', 'r092', 'r111', 'r129', 'r142', 'r144', 'r158', 'r170',
+  'r003', 'r008', 'r022', 'r023', 'r052', 'r053', 'r055', 'r056', 'r057', 'r058', 'r068', 'r075',
+  'r076', 'r092', 'r111', 'r129', 'r142', 'r158', 'r170',
 ];
 const SECTIONS = /§\s?\d+(?:\.\d+)?|\bR\d+(?:\.\d+)?[a-z]?\b|\bC\d+\b/g;
 const sections = (r: string): string[] => [...r.matchAll(SECTIONS)].map((m) => m[0].replace(/\s/g, ''));

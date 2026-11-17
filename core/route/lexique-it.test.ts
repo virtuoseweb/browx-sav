@@ -214,3 +214,15 @@ describe('lexique bloquant italien', () => {
     assert.deepEqual(collisions, []);
   });
 });
+
+
+// Lot 2 (2026-11-16) : clés remboursement et retour, lues par lire() (remboursementSansRetour) pour la garde de T9 (docs/routage.md §4 point 4).
+describe('lexique it : remboursement et retour (garde de T9)', () => {
+  it('remboursement true : « Vorrei il rimborso delle spese di spedizione »', () => assert.equal(m('Vorrei il rimborso delle spese di spedizione').remboursement, true));
+  it('remboursement true : « Chiedo di essere rimborsata »', () => assert.equal(m('Chiedo di essere rimborsata').remboursement, true));
+  it('remboursement false : « Dove si trova il mio ordine? »', () => assert.equal(m('Dove si trova il mio ordine?').remboursement, false));
+  it('retour true : « Vorrei fare il reso del kit »', () => assert.equal(m('Vorrei fare il reso del kit').retour, true));
+  it('retour true : « Vorrei restituire il prodotto »', () => assert.equal(m('Vorrei restituire il prodotto').retour, true));
+  it('retour true : « Chiedo la sostituzione della colla »', () => assert.equal(m('Chiedo la sostituzione della colla').retour, true));
+  it('retour false : « Vorrei il rimborso delle spese di spedizione »', () => assert.equal(m('Vorrei il rimborso delle spese di spedizione').retour, false));
+});

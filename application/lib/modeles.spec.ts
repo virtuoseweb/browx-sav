@@ -97,11 +97,17 @@ describe('lot U7 : texte des réponses types pour l\'équipe', () => {
     // T3 : la phrase au n° de commande porte la variante sans n° ; la retirer est refusé en mots.
     const t3 = fichier('T3');
     assert.match(refusDe('T3', remplacerBloc(t3, decouperBloc(t3)!.corps.replace(' {numero_commande}', ''))!), /bonne forme/);
-    assert.equal(refusDe('T1', remplacerBloc(md, corps.replace('L’équipe Brow.X', 'Toute l’équipe Brow.X'))!), 'valide');
+    assert.equal(refusDe('T1', remplacerBloc(md, corps.replace('Merci pour votre message.', 'Merci beaucoup pour votre message.'))!), 'valide');
+    // Signature ✨ (décision G2, 2026-11-16) : la dernière ligne modifiée ou retirée est refusée, en mots (avant : « Toute l’équipe » passait).
+    for (const fin of ['Toute l’équipe Brow.X Professionnel ✨', 'L’équipe Brow.X Professionnel']) {
+      const r = refusDe('T1', remplacerBloc(md, corps.replace('L’équipe Brow.X Professionnel ✨', fin))!);
+      assert.match(r, /La dernière ligne doit rester « L’équipe Brow\.X Professionnel ✨ »/, fin);
+      assert.ok(estSurPourEquipe(r) && !/[{}]|_/.test(r), r);
+    }
   });
 
-  it('texte vide : le parseur l\'accepte (gabarit vide), l\'action de l\'équipe le refuse avant (texte_trop_long), en mots', () => {
-    assert.equal(refusDe('T1', remplacerBloc(fichier('T1'), '')!), 'valide');
+  it('texte vide : le parseur le refuse (signature absente), l\'action de l\'équipe le refuse avant (texte_trop_long), en mots', () => {
+    assert.match(refusDe('T1', remplacerBloc(fichier('T1'), '')!), /La dernière ligne doit rester/);
     assert.match(refusTexteEquipe('modele_invalide', 'texte_trop_long:contenu', []), /vide ou trop long/);
   });
 

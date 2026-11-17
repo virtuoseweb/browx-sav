@@ -139,7 +139,8 @@ describe('lot L14 : jamais deux réponses par dossier, sans blocage à tort', { 
           sortant(q.filId, `env${envois.length}`, h.toISOString(), q.messageId);
           return { id: `env${envois.length}`, threadId: q.filId };
         },
-        async prenom() { return null; },
+        async commandeShopify() { return null; },
+        async suivi() { return null; }, // suivi Futurlog relu à l'exécution (T10 à T12) : commande absente, toute ligne T10 à T12 serait annulée (etat_change)
         async creerTicket() { throw new Error('aucun ticket attendu'); },
         horloge: () => h,
         async attendre() {},

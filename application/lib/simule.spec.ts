@@ -85,12 +85,65 @@ describe('ce que le service aurait fait', () => {
       ['reference_temporelle_non_verifiee', 'exception', 'exception', 'information_manquante'], ['historique_colisage_insuffisant', 'exception', 'exception', 'information_manquante'],
       ['mixed', 'exception', 'exception', 'lecture_incertaine'], ['preuve_invalide', 'exception', 'exception', 'lecture_incertaine'], ['divergence_ab', 'exception', 'exception', 'lecture_incertaine'],
       ['manques_differents', 'exception', 'exception', 'lecture_incertaine'], ['classification_absente', 'exception', 'exception', 'lecture_en_echec'], ['fil_humain', 'exception', 'exception', 'reprise'],
-      ['retractation_retour', 'exception', 'exception', 'remboursement'], ['retour_ou_remboursement_existant', 'exception', 'exception', 'remboursement'],
+      ['retractation_retour', 'exception', 'exception', 'remboursement'], ['retour_ou_remboursement_existant', 'exception', 'exception', 'remboursement'], ['remboursement_demande', 'exception', 'exception', 'remboursement'],
       ['t9_precision', 'modele_brow_x', 'exception', 'fermee'], ['commande_en_preparation', 'modele_brow_x', 'exception', 'fermee'], ['motif_jamais_vu', 'exception', 'exception', 'autre'],
+      // Lot 5 (T13, T15) : changement d'adresse sans modèle, colis immobile à traiter (« autre »), identité et historique à compléter, envois fermés.
+      ['changement_adresse_ou_relais', 'exception', 'exception', 'sans_modele'], ['trop_tard_colis_immobile', 'exception', 'exception', 'autre'],
+      ['commande_trop_avancee', 'modele_brow_x', 'exception', 'fermee'], ['question_produit_attente', 'modele_brow_x', 'exception', 'fermee'],
+      ['historique_insuffisant', 'exception', 'exception', 'information_manquante'],
+      // Lot 6 (T16, T18) : retour ou remboursement demandé, défaut d'usage et photos reçues (sensible), commande non livrée, conversation en cours,
+      // démarchage et partenariat laissés (« autre »), envois fermés.
+      ['defaut_decision_demandee', 'exception', 'exception', 'remboursement'], ['defaut_non_visible', 'exception', 'exception', 'sensible'],
+      ['photos_produit_recues', 'exception', 'exception', 'sensible'], ['produit_defectueux_non_livre', 'exception', 'exception', 'information_manquante'],
+      ['conversation_en_cours', 'exception', 'exception', 'reprise'], ['demarchage_commercial', 'exception', 'exception', 'autre'],
+      ['partenariat_avec_commande', 'exception', 'exception', 'autre'], ['partenariat_expediteur_non_verifie', 'exception', 'exception', 'autre'],
+      ['produit_defectueux_photos', 'modele_brow_x', 'exception', 'fermee'], ['partenariat_reponse_attente', 'modele_brow_x', 'exception', 'fermee'],
     ];
     for (const [motif, prevue, aujourdhui, attendu] of cas) assert.equal(raisonSimulee(motif, prevue, aujourdhui), attendu, motif);
     // Aucune raison n'est « fermée » quand la route prévue est elle-même une exception.
     assert.equal(raisonSimulee('t9_precision', 'exception', 'exception'), 'information_manquante');
+  });
+});
+
+describe('réponse d\'attente (T15, lot 5) : « aurait fait patienter », jamais « aurait répondu seul »', () => {
+  const t15 = (p: Partial<DecisionSimulee> = {}): DecisionSimulee => dec({ code: 'T15', motif: 'question_produit_attente', ...p });
+  it('genre attente, testé avant « répond » ; prévue mais pas ouverte aujourd\'hui : laissée', () => {
+    assert.equal(genreSimule(t15()), 'attente');
+    assert.notEqual(genreSimule(t15()), 'repond');
+    assert.equal(genreSimule(t15({ aujourdhui: 'exception' })), 'laisse');
+    assert.ok(GENRES_SIMULES.includes('attente'));
+    // Une réponse type ordinaire reste « répond ».
+    assert.equal(genreSimule(dec({ code: 'T13', motif: 'commande_trop_avancee' })), 'repond');
+  });
+  it('phrase de la ligne : le service aurait fait patienter la cliente, puis vous l\'aurait laissée', () => {
+    assert.equal(phraseSimulee(t15()), 'Le service aurait fait patienter la cliente, puis vous l’aurait laissée.');
+    assert.equal(raisonDeLaDecision(t15()), null);
+  });
+  it('comptes : une attente n\'est ni « répondu seul » ni une action seule du service', () => {
+    const b = bilanSimule([{ d: t15(), n: 2 }, { d: dec(), n: 1 }, { d: dec({ route: 'exception', aujourdhui: 'exception', motif: 'menace' }), n: 1 }]);
+    assert.deepEqual(b.comptes, { repond: 1, attente: 2, reclamation: 0, laisse: 1, rien: 0, pasSimulee: 0 });
+    const t = texteDe(renderToStaticMarkup(createElement(BilanSimuleVue, { bilan: b })));
+    assert.match(t, /aurait répondu seul 1/);
+    assert.match(t, /aurait fait patienter, puis vous l’aurait laissée 2/);
+    assert.match(t, /n’aurait agi seul que sur 1 des 4 demandes/);
+    const html = renderToStaticMarkup(createElement(LignesSimulees, { lignes: [{ id: 61, sujet: 'autre_sav', recuLe: MAINTENANT, recuSource: 'gmail' as const, decision: t15() }], maintenant: MAINTENANT }));
+    assert.match(html, /data-genre-simule="attente"/);
+    assert.match(texteDe(html), /Le service aurait fait patienter la cliente, puis vous l’aurait laissée\./);
+    assert.deepEqual(trouverMotsInterdits(texteDe(html)).map((m) => m.mot), []);
+  });
+});
+
+describe('lot 6 : partenariat (T18) fait patienter, produit défectueux (T16) répond', () => {
+  it('T18 compte en attente (MESSAGES_ATTENTE), T16 en réponse seule : la demande de photos attend la cliente, pas l\'équipe', () => {
+    const t18 = dec({ code: 'T18', motif: 'partenariat_reponse_attente' });
+    const t16 = dec({ code: 'T16', motif: 'produit_defectueux_photos' });
+    assert.equal(genreSimule(t18), 'attente');
+    assert.equal(phraseSimulee(t18), 'Le service aurait fait patienter la cliente, puis vous l’aurait laissée.');
+    assert.equal(genreSimule(t16), 'repond');
+    assert.equal(genreSimule(dec({ code: 'T18', motif: 'partenariat_reponse_attente', aujourdhui: 'exception' })), 'laisse');
+    const b = bilanSimule([{ d: t18, n: 3 }, { d: t16, n: 2 }]);
+    assert.equal(b.comptes.attente, 3);
+    assert.equal(b.comptes.repond, 2);
   });
 });
 
@@ -102,7 +155,7 @@ describe('comptes de l\'onglet', () => {
   ];
   it('trois comptes, plus « rien » et « pas encore simulée » : leur somme est le total ; la répartition des laissées en est la somme', () => {
     const b = bilanSimule(groupes);
-    assert.deepEqual(b.comptes, { repond: 2, reclamation: 1, laisse: 8, rien: 1, pasSimulee: 4 });
+    assert.deepEqual(b.comptes, { repond: 2, attente: 0, reclamation: 1, laisse: 8, rien: 1, pasSimulee: 4 });
     assert.equal(b.total, 16);
     assert.equal(Object.values(b.comptes).reduce((x, y) => x + y, 0), b.total);
     assert.equal(b.raisons.sans_modele, 5);
@@ -172,7 +225,7 @@ describe('rendu de l\'onglet : honnête, en mots d\'équipe', () => {
     assert.match(enCours, /dm-squelette-nom/);
   });
   it('tous les textes de l\'onglet passent la garde des mots interdits', () => {
-    const textes = [SIMULE.libelle, SIMULE.explication, SIMULE.nonSimule, SIMULE.titreComptes, ...Object.values(SIMULE.comptes), SIMULE.titreRaisons, SIMULE.vide, SIMULE.region, SIMULE.legende, SIMULE.voirDemande,
+    const textes = [SIMULE.libelle, SIMULE.explication, SIMULE.nonSimule, SIMULE.titreComptes, ...Object.values(SIMULE.comptes), SIMULE.titreRaisons, SIMULE.vide, SIMULE.region, SIMULE.legende, SIMULE.voirDemande, SIMULE.ligne.attente,
       SIMULE.honnete(0, 4), SIMULE.honnete(1, 4), SIMULE.honnete(4, 4), SIMULE.sansModele(3), SIMULE.pasSimuleeNote(1), SIMULE.pasSimuleeNote(5), SIMULE.ligne.laisse(null), SIMULE.ligne.laisse('Raison'), SIMULE.ligne.rien, SIMULE.ligne.pasSimulee,
       SIMULE.ligne.simulation, SIMULE.ligne.lecture, ...Object.values(RAISONS_SIMULEES)];
     for (const t of textes) assert.deepEqual(trouverMotsInterdits(t).map((m) => m.mot), [], t);

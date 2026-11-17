@@ -45,7 +45,7 @@ Non confirmé :
 - Page de dépôt maison : une interface, exclue en V1 (`architecture.md` §2), hébergée hors Vercel Hobby (usage commercial exclu), avec une maintenance
   de sécurité disproportionnée pour des données sensibles.
 
-**Hors service tant que Brow.X n'a pas validé.** L'e-mail B du flux 4 n'est pas envoyé par le service.
+**Tranché (décision G3 de Simon, 2026-11-16).** Brow.X considère l'e-mail comme le canal sécurisé : l'e-mail B (T7) part tel quel, retenu seulement par l'interrupteur général d'envoi et le mode du flux 4 (ombre tant que la mesure n'est pas lue). Le message ci-dessous reste comme trace de la question posée.
 
 **Message à Brow.X**
 
@@ -63,6 +63,11 @@ Elle serait supprimée dès qu'elle est transmise et le dossier clos.
 ```
 
 ## B. Attestation du flux 3 (erreur de produit)
+
+**Statut (2026-11-16, lot 1) : remplacé par le PDF de Brow.X.** Brow.X a répondu au point 3 (2026-11-10) « Remplacer par le modèle en pièce jointe »
+avec son « Attestation sur l'honneur de non détention des produits » ; c'est elle que T4 joint désormais
+(`templates/pieces-jointes/attestation-non-detention-produits.pdf`, métadonnées d'auteur vidées ; décision G5). La proposition ci-dessous
+(`attestation-non-conformite-commande`) n'est plus utilisée par le service ; elle reste à disposition si Brow.X veut corriger le texte de non-réception.
 
 **Problème.** L'e-mail n° 1 joint le formulaire GLS de non-réception de colis (`attestation-honneur-gls.docx`) : la cliente y déclare ne pas avoir reçu son colis,
 alors qu'elle l'a reçu, et il engage envers GLS France sous l'article 441-7 du code pénal. Le transporteur est souvent un autre que GLS.
@@ -473,11 +478,31 @@ points encore « à confirmer par Brow.X » des sections A à F et de `docs/rout
 4. **Pièces jointes.** Le service peut lire les pièces reçues, et il les joint lui-même aux tickets Futurlog (`Attachments`).
 5. **Attestations.** Le service envoie les attestations que Brow.X a fournies, y compris le formulaire GLS « colis non reçu » pour une erreur de
    produit, bien qu'il ne convienne pas (la cliente a reçu son colis). L'écart est noté ici et sera signalé à Brow.X ; il ne bloque rien.
+   Précision du lot 1 (2026-11-16) : la pièce de T4 est le PDF de non-détention que Brow.X a demandé de joindre le 2026-11-10 (point 3, « Remplacer
+   par le modèle en pièce jointe »), pas le formulaire GLS `.docx`, que Brow.X a remplacé et que le service ne sait pas joindre. Écarts notés pour Brow.X
+   (`docs/flux-erreur-produit.md` §8) : texte de non-réception pour une erreur de produit, en-tête d'exemple pré-rempli.
 6. **RGPD et règlement sur l'IA.** Brow.X a tout signé et en porte la responsabilité ; aucun point de conformité ne retient une fonction.
 7. **Questions ouvertes.** Simon : « tranche toutes les questions toi-même mais justifie les décisions ». Chaque arbitrage est écrit, avec sa raison,
    là où la règle vit (`docs/routage.md`, spec du flux).
 8. **Exemple donné.** Une cliente qui demande si sa commande est partie, en réponse à l'e-mail de la boutique, doit recevoir la réponse type
    (commande en préparation ou colis en route), pas être laissée à l'équipe pour « autre commande plausible ».
+
+**Arbitrages du lot 6 (2026-11-16, T16 et T18), tranchés au titre du point 7.** Le détail vit dans `docs/routage.md` §3.1 et §5.3.
+
+- **T16 (demande de photos) ne part que pour un dommage visible** sur une commande livrée (état 90, tous les colis), identité prouvée, sans retour ni
+  remboursement demandé. Raison : le modèle demande « une photo sur laquelle le défaut est visible » ; pour un défaut d'usage (ne tient pas, ne colle pas),
+  l'équipe conseille d'abord. Un retour ou un remboursement demandé est une décision de l'équipe, jamais une demande de photos. Revue du lot 6 : un produit
+  seulement « ouvert », un dommage nié (« rien n'est cassé ») ou porté par l'emballage, un défaut d'usage écrit sous toute forme (« ne prend pas », « rien ne
+  sort ») restent à l'équipe ; les faits (90, remboursement, retour) sont relus juste avant l'envoi.
+- **T17 (colis non retiré) et la formation ne sont pas branchés.** T17 : aucun état Futurlog ne prouve encore le retour du colis à Brow.X ; un colis
+  au point relais (70) qui revient reste à l'équipe. Formation : aucun modèle ni flux dédié, la demande reste à l'équipe.
+- **T18 (réponse d'attente au partenariat) ne part que sur la catégorie « Partenariat / Collaboration » du formulaire**, comme T15 sur la sienne.
+  Raison : reconnaître un partenariat écrit par e-mail exigerait de changer les consignes des deux lectures automatiques, ce qui déplacerait toutes
+  les autres lectures sans mesure ; un e-mail de partenariat reste donc à l'équipe tant qu'une évaluation ne l'a pas mesuré. Une offre commerciale
+  (distribution, revente, devis, agence) ne reçoit pas T18 : ce n'est pas la proposition à laquelle le modèle répond. Revue du lot 6 : la catégorie seule ne
+  suffit pas, le message doit parler d'un partenariat ; une formation, des tarifs, un achat en gros ou une candidature restent à l'équipe.
+- **Écart à signaler à Brow.X** : T16 demande « une courte description du problème constaté », que la cliente a souvent déjà donnée dans son premier
+  message. Le modèle est gardé tel quel (point 1) ; Brow.X peut retirer cette ligne si elle le souhaite.
 
 Ce qui ne change pas : jamais deux réponses dans un fil, aucune date de livraison promise, aucun texte libre de l'IA envoyé sans clic, faits vérifiés
 par le code avant tout envoi (états Shopify et Futurlog, identité), toute règle nouvelle mesurée d'abord en ombre.

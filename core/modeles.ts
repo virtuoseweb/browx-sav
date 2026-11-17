@@ -33,7 +33,8 @@ export const FICHIERS_TICKETS: Record<CodeTicket, string> = {
 
 export const fichierMessage = (code: CodeMessage): string => `${MODELES[code]}.fr.md`;
 
-// Codes des modèles versionnables : messages clients T1 à T9, tickets Futurlog F1 à F5.
+// Codes des modèles versionnables : messages clients T1 à T9, tickets Futurlog F1 à F5. T10 à T18 restent hors de CODES_MESSAGE : ni version en
+// base, ni proposition par l'IA (contraintes SQL de modeles_versions et propositions inchangées) ; leur texte est le fichier de templates/.
 export type CodeModele = CodeMessage | CodeTicket;
 export const CODES_MESSAGE: readonly CodeMessage[] = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9'];
 export const CODES_MODELE: readonly CodeModele[] = [...CODES_MESSAGE, ...CODES_TICKET];
@@ -51,7 +52,11 @@ export const empreinteModele = (contenu: string): string => createHash('sha256')
 
 export type CodeErreurModele =
   | 'variable_manquante' | 'variable_invalide' | 'modele_illisible' | 'piece_refusee' | 'piece_alteree' | 'texte_trop_long'
-  | 'donnee_personnelle';
+  | 'donnee_personnelle' | 'signature_absente';
+
+// Signature des modèles clients (décision G2 de Simon, 2026-11-16, docs/propositions-brow-x.md section G) : dernière ligne non vide du bloc de
+// chaque message, U+2728 seul (jamais U+FE0F), apostrophe typographique U+2019. Les tickets Futurlog (prestataire) n'en ont pas.
+export const SIGNATURE_MODELE = 'L\u2019équipe Brow.X Professionnel \u2728';
 
 // `variables` : noms des variables en cause, ou motif de refus de la pièce ; jamais une valeur.
 export class ErreurModele extends Error {
@@ -88,17 +93,23 @@ export type Variables = Record<string, string | null | undefined>;
 
 // --- Pièces jointes (C13) ---
 
-// Empreintes sha256 des fichiers vierges, relevées le 2026-11-10 : un fichier remplacé ou altéré n'est jamais joint.
+// Empreintes sha256 des fichiers vierges, relevées le 2026-11-10 (attestation de non-détention : le 2026-11-16, calculée sur la copie) : un
+// fichier remplacé ou altéré n'est jamais joint.
 const EMPREINTES: Record<string, string> = {
+  'attestation-non-detention-produits.pdf': '372d2f0f6bb0a8541470898bc0d4c53acd4526413856b9f2ebfc0c590674d80c',
   'attestation-non-conformite-commande.pdf': '0c7cbd89dfdf8799384e71ddf96c88c65f09c679d8f65b472c9ac0a842865332',
   'attestation-non-reception-dpd.pdf': 'fa3065b64b3459369f1b34d034ded8448b97cda5bb925abda2cea6afe0131481',
   'attestation-non-reception-generique.pdf': 'a202a554c47080918f4c24caabb79649e9c859c84f99246d86d24ec7d93df38e',
   'attestation-non-reception-gls.pdf': 'd986f1656b69dc83fd4b9005089f5580ed10743b7c8fd5a4267190d247eb9682',
 };
 
-// T4 : rattachement non confirmé par Brow.X (§10 question 8 ; l'attestation de Brow.X du 2026-11-10 est dans docs/sources/).
-// Ce fichier vierge sert au mode brouillon, que l'équipe relit ; T4 reste bloqué à l'envoi (§5.1).
-export const ATTESTATION_T4 = 'attestation-non-conformite-commande.pdf';
+// T4 (décision G5 de Simon, 2026-11-16, tranchée au lot 1) : l'« Attestation sur l'honneur de non détention des produits » que Brow.X a envoyée le
+// 2026-11-10 en réponse au point 3 (« Remplacer par le modèle en pièce jointe »), nommée par le texte de T4. Copie de
+// docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf dont seules les valeurs d'auteur (/Author et dc:creator du XMP, nom d'une
+// personne du prestataire) sont remplacées par des espaces de même longueur : contenu visible, taille et offsets inchangés. Écarts notés pour Brow.X
+// (docs/flux-erreur-produit.md §8) : texte de non-réception pour une erreur de produit, en-tête d'exemple pré-rempli. Ni le formulaire GLS (.docx, que
+// piece() ne sait pas joindre, et que Brow.X a remplacé) ni notre attestation de non-conformité (qui imprime « Modèle à valider par Brow.X »).
+export const ATTESTATION_T4 = 'attestation-non-detention-produits.pdf';
 
 const piece = (nom: string, dossier: URL): PieceJointe => ({ nom, chemin: new URL(`pieces-jointes/${nom}`, dossier), type: 'application/pdf' });
 
@@ -275,6 +286,7 @@ export const VARIABLES_PERMISES: Record<CodeModele, readonly string[]> = {
   T4: ['prenom', 'numero_commande', 'lien_portail'], T5: ['prenom', 'numero_commande', 'lien_portail'], T6: ['lien_portail'],
   T7: ['numero_commande', 'lien_portail'], T8: ['numero_commande', 'lien_portail'], T9: ['prenom', 'lien_portail'],
   T10: ['prenom', 'numero_commande'], T11: ['prenom', 'numero_commande', 'lien_suivi'], T12: ['prenom', 'numero_commande', 'lien_suivi'],
+  T13: ['prenom', 'numero_commande'], T15: ['prenom'], T16: ['prenom', 'numero_commande'], T18: ['prenom'],
   F1: ['order_number', 'tracking_number'],
   F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],
   F3: ['numero_commande', 'numero_suivi', 'transporteur', 'date_livraison', 'signature_livraison'],
@@ -320,7 +332,10 @@ export function rendreExemple(code: CodeModele, md: string, variante: string | n
 
 // Contenu refusé s'il dépasse la taille permise, si le .md entier contient une adresse e-mail ou un téléphone, ou si le parseur le refuse
 // sur les variables d'exemple du code (variable hors de VARIABLES_PERMISES, bloc absent ou multiple, résidu de crochet, donnée personnelle
-// en dur, texte trop long). Un message est aussi rendu sans prénom, et T3 dans ses deux variantes. Rend le contenu.
+// en dur, texte trop long). Un message est aussi rendu sans prénom, et T3 dans ses deux variantes. Un message (pas un ticket) dont la dernière ligne
+// non vide du bloc n'est pas SIGNATURE_MODELE est refusé (signature_absente, G2). Arbitrage du lot 1 : contrôle à l'enregistrement, pas au rendu ;
+// refuser au rendu transformerait un détail typographique en réponses perdues, alors qu'ici toute nouvelle version est conforme. Conséquence voulue :
+// un retour à une ancienne version sans ✨ (store/modeles.ts, revenirAVersion revalide) est refusé. Rend le contenu.
 export function validerModele(code: CodeModele, md: string, dossier: URL = DOSSIER_MODELES): string {
   if (md.length === 0 || md.length > TAILLE_MAX_MODELE) throw new ErreurModele('texte_trop_long', ['contenu']);
   const prose = donneesPersonnelles(md.replace(/\{[a-z_]+\}/g, ' ')).filter((n) => n !== 'numero_commande');
@@ -331,5 +346,7 @@ export function validerModele(code: CodeModele, md: string, dossier: URL = DOSSI
     rendreExemple(code, md, 'sans_numero', dossier);
     rendreExemple(code, md, 'sans_numero', dossier, false);
   }
+  if (!estCodeTicket(code) && blocUnique(md, fichierDuModele(code)).split('\n').filter((l) => l.trim() !== '').at(-1) !== SIGNATURE_MODELE)
+    throw new ErreurModele('signature_absente');
   return md;
 }

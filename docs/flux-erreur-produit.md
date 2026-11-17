@@ -76,7 +76,7 @@ partir en exceptions. Brow.X ne prévoit pas de relance du client qui n'envoie r
 
 Photos, attestation signée et, le cas échéant, pièce d'identité : jamais dans le dépôt, les fixtures ou les journaux. Elles transitent
 de Gmail vers le ticket Futurlog ; Gmail reste l'archive. La base ne garde que des références (id de message, n° de ticket).
-Lecture par l'IA (consigne de Brow.X, transmise par Simon le 2026-11-15 ; remplace « aucune pièce lue », point 4, Brow.X, 2026-11-10, question 4 de `propositions-brow-x.md`) : « le système IA doit les lire pour vérifier, pour les utiliser quand nécessaire lorsque dans le flux on le demande et si nécessaire apporter la preuve dans le ticket Futurlog » (formulation de Simon). Les photos que l'e-mail n° 1 demande, l'attestation signée et, quand elle est demandée, la pièce d'identité peuvent être lues par l'IA pour vérifier qu'elles sont présentes et conformes à la demande ; le résultat alimente la fiche de validation (étape 3). L'IA ne décide rien : l'humain valide à l'étape 3 bis et le service ne juge toujours pas une photo seul. Les pièces sont jointes au ticket à l'étape 4 comme preuve. Une pièce que le flux n'a pas demandée (premier message avec pièces jointes, étape 2) n'est pas lue par l'IA. Garde-fous : ceux de `flux-livre-non-recu.md` §7 (lecture en mémoire seulement, contenu non fiable, sortie bornée par un schéma, aucun outil d'écriture, coût dans `appels_ia`, interrupteur dans Réglages, ouvert par défaut, que l'équipe peut couper, ticket réel autorisé par Simon action par action).
+Lecture par l'IA (consigne de Brow.X, transmise par Simon le 2026-11-15 ; remplace « aucune pièce lue », point 4, Brow.X, 2026-11-10, question 4 de `propositions-brow-x.md`) : « le système IA doit les lire pour vérifier, pour les utiliser quand nécessaire lorsque dans le flux on le demande et si nécessaire apporter la preuve dans le ticket Futurlog » (formulation de Simon). Les photos que l'e-mail n° 1 demande, l'attestation signée et, quand elle est demandée, la pièce d'identité peuvent être lues par l'IA pour vérifier qu'elles sont présentes et conformes à la demande ; le résultat alimente la fiche de validation (étape 3). L'IA ne décide rien : l'humain valide à l'étape 3 bis et le service ne juge toujours pas une photo seul. Les pièces sont jointes au ticket à l'étape 4 comme preuve. Une pièce que le flux n'a pas demandée (premier message avec pièces jointes, étape 2) est lue aussi depuis la décision G4 de Simon (2026-11-16 ; G6 : Brow.X porte la conformité), avec une consigne neutre, seulement quand le texte mène à une réponse type de la liste fermée (`docs/routage.md` R2.2 (3 quater)) : une erreur de produit avec photos mène à T4, hors de cette liste, donc la photo du premier message n'est toujours pas lue et la demande va à l'équipe comme avant ; une photo montrant un défaut renvoie toujours la demande à l'équipe. Garde-fous : ceux de `flux-livre-non-recu.md` §7 (lecture en mémoire seulement, contenu non fiable, sortie bornée par un schéma, aucun outil d'écriture, coût dans `appels_ia`, interrupteur dans Réglages, ouvert par défaut, que l'équipe peut couper, ticket réel autorisé par Simon action par action).
 Pièce d'identité : Brow.X ne la demande que pour un colis perdu ou une contestation de livraison (point 4, 2026-11-10). La politique publique
 la demande avec l'attestation (le modèle n° 1 ne la mentionne pas) : à aligner avec Brow.X avant la mise en service. La signature du PDF
 de Brow.X doit ressembler à celle de la carte d'identité (question 3 de la fiche d'appel, section E de `propositions-brow-x.md`).
@@ -93,17 +93,24 @@ attend un texte validé par Brow.X.
 - Client : `templates/client-erreur-produit-justificatifs.fr.md` (n° 1), `client-erreur-produit-prise-en-charge.fr.md` (n° 4),
   `client-erreur-produit-reexpedition.fr.md` (n° 5), `client-erreur-produit-resolution.fr.md` (n° 6).
 - Futurlog : `templates/futurlog-erreur-preparation.md` (n° 2), `futurlog-erreur-preparation-relance.md` (n° 3).
-- Pièce jointe : `templates/pieces-jointes/attestation-honneur-gls.docx` (fournie par Brow.X, vierge, noms d'auteur retirés des métadonnées).
-  **Remplacement demandé (point 3, Brow.X, 2026-11-10)** : « Remplacer par le modèle en pièce jointe ». Le formulaire GLS est retiré du
-  flux 3 dans le principe. Brow.X a joint `docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf`, « Attestation sur
-  l'honneur de non détention des produits » (« ne pas avoir reçu les produits de la commande », liste référence et quantité, signature
-  « quasiment identique à celle de la carte d'identité »). C'est un document source, pas une pièce envoyable. **Rattachement à confirmer** :
-  ce PDF, ou notre `attestation-non-conformite-commande.pdf` (« le produit reçu n'est pas celui commandé », proposition B). Le texte de
-  ce PDF est celui d'une non-réception, pas d'une erreur de produit. Le modèle n° 1 (T4) reste bloqué : confirmation de l'attestation et
-  question 19 (R10) de `routage.md`.
+- Pièce jointe (tranchée au lot 1, 2026-11-16, décision G5 de Simon) : `templates/pieces-jointes/attestation-non-detention-produits.pdf`, copie de
+  `docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf`, l'« Attestation sur l'honneur de non détention des produits » que Brow.X a
+  envoyée le 2026-11-10 en réponse au point 3 (« Remplacer par le modèle en pièce jointe »). Seules les valeurs d'auteur des métadonnées (`/Author`,
+  `dc:creator`, nom d'une personne du prestataire) sont remplacées par des espaces de même longueur : texte visible, taille et offsets inchangés,
+  empreinte enregistrée dans `core/modeles.ts` (`ATTESTATION_T4`, `EMPREINTES`). Justification : c'est la pièce que Brow.X a demandé de joindre, et
+  celle que le texte de T4 nomme ; Simon demande « l'attestation qu'ils nous ont demandé de donner, même si c'est incorrect ». Écartés : le formulaire
+  GLS `attestation-honneur-gls.docx` (remplacé par Brow.X, et `piece()` ne joint que des PDF) et notre `attestation-non-conformite-commande.pdf`
+  (proposition B, qui imprime « Modèle à valider par Brow.X »).
+  **Écarts à signaler à Brow.X (notés, non bloquants)** : (1) le texte de l'attestation est celui d'une non-réception (« ne pas avoir reçu les produits
+  de la commande »), alors que la cliente d'une erreur de produit a reçu un autre produit ; (2) son en-tête porte un exemple pré-rempli (nom et
+  adresse fictifs), non retouché. T4 est ouvert au routeur depuis le 2026-11-16 (lot 3, décision G1), retenu à l'envoi par les
+  réglages ; question 19 (R10) de `routage.md` : « incomplète ou stock insuffisant » n'est pas encore lu, T4 sort en `commande_incomplete_r10`
+  en production. Après T4, la réponse de la cliente avec ses pièces va à l'équipe (`piece_jointe_inattendue`), échec fermé.
 
 Signature (point 5, Brow.X, 2026-11-10) : « L'équipe Brow.X Professionnel » pour tous les e-mails, y compris les modèles n° 1, 4, 5 et 6
-(« Le service client » jusqu'au 2026-11-10). Futurlog : même signature.
+(« Le service client » jusqu'au 2026-11-10). Futurlog : même signature. Décision G2 de Simon (2026-11-16) : les modèles clients finissent par
+« L’équipe Brow.X Professionnel ✨ » (contrôlé à l'enregistrement, `core/modeles.ts` `SIGNATURE_MODELE`) ; les tickets Futurlog, adressés au
+prestataire, gardent la signature sans ✨.
 
 Textes utilisés tels que fournis (décision de Simon, 2026-10-29). Améliorations notées pour le rendez-vous de livraison (`tasks/todo.md`).
 

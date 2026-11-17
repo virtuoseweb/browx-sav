@@ -295,7 +295,7 @@ describe('mode envoi : planification et envoi rendent le contenu actif à l\'ins
       },
     } as unknown as DepotEcriture;
     const outils: OutilsEcriture = {
-      lireFil: async () => FIL, prenom: async () => null, creerTicket: async () => ({ ticket: '1', logId: null }),
+      lireFil: async () => FIL, commandeShopify: async () => null, suivi: async () => null, creerTicket: async () => ({ ticket: '1', logId: null }),
       envoyer: async (d) => (envoyes.push(d.texte), { id: 'g1', threadId: 'f1' }), horloge: () => new Date('2026-11-10T10:00:00Z'), attendre: async () => {},
     };
     return { e: creerEcriture({ depot, outils, boite: 'sav@boite.test', plafond: 60, passageMode: 'envoi', journal: () => {}, modeles }), lignes, exceptions, envoyes, tickets };
@@ -383,7 +383,7 @@ describe('version du routeur : modèles effectifs et réglages de mode compris',
       return { select: lire } as unknown as Db;
     };
     const modelesFichiers = CODES_MODELE.map((c): [string, string] => [c, empreinteModele(lireMd(c.startsWith('F') ? FICHIERS_TICKETS[c as 'F1'] : fichierMessage(c as 'T1')))]);
-    const modesVides = ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision'].map((f): [string, string] => [`mode_${f}`, '']);
+    const modesVides = ['flux_1', 'flux_2', 'flux_3', 'flux_4', 'precision', 'question_produit', 'produit_defectueux', 'partenariat'].map((f): [string, string] => [`mode_${f}`, '']);
     const attendu = configurationEnTexte(modelesFichiers, [...modesVides, ['lecture_pieces_active', 'ouverte']]);
     assert.equal(await empreinteConfiguration(baseDe([])), attendu);
     assert.equal(await empreinteConfiguration(baseDe([{ valeur: 'oui' }])), attendu, 'oui = absente');

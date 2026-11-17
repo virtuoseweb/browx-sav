@@ -1,0 +1,2 @@
+ALTER TABLE "avis_simulations" DROP CONSTRAINT "avis_attendu";--> statement-breakpoint
+ALTER TABLE "avis_simulations" ADD CONSTRAINT "avis_attendu" CHECK (("avis_simulations"."verdict" = 'juste' and "avis_simulations"."attendu" is null and "avis_simulations"."note" is null) or ("avis_simulations"."verdict" = 'a_corriger' and "avis_simulations"."attendu" is not null and "avis_simulations"."attendu" in ('T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'F1', 'F2', 'F3', 'F4', 'F5', 'laisser', 'rien')));

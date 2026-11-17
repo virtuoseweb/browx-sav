@@ -158,7 +158,8 @@ describe('lot L15 sur Postgres réel jetable', { skip: URL_BASE === undefined ? 
       outils: {
         lireFil: async () => fil,
         envoyer: async (x) => (envoyes.push(x.messageId), { id: 'g1', threadId: null }),
-        prenom: async () => null,
+        commandeShopify: async () => null,
+        suivi: async () => null, // suivi Futurlog relu à l'exécution (T10 à T12) : commande absente, toute ligne T10 à T12 serait annulée (etat_change)
         creerTicket: async () => ({ ticket: '1', logId: null }),
         horloge: () => horloge,
         attendre: async () => {},

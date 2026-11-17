@@ -2,7 +2,7 @@
 // Chemin réel : router() sur une entrée typée. Données synthétiques seulement (n°, liens et adresses fictifs).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MESSAGES_BLOQUES, MODELES, router } from './route.ts';
+import { MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, router } from './route.ts';
 import type { CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
 
 const NUMERO = '#15432';
@@ -73,16 +73,22 @@ const envoi = (s: Sortie, code: 'T10' | 'T11' | 'T12'): void => {
   assert.equal(s.route, 'modele_brow_x', `${s.motif} ${s.regle}`);
   assert.equal(s.codeMessage, code);
   assert.equal(s.modele, MODELES[code]);
-  // Ombre et brouillon seulement : la route du jour reste l'exception, aucune ligne d'envoi n'est planifiée (jobs/actions.ts).
-  assert.equal(s.routeAujourdhui, 'exception');
+  // Décision G1 de Simon (2026-11-16) : ouverts au routeur, la route du jour est la route ; l'envoi reste retenu par les réglages
+  // (envoi_actif, mode_cron, mode_flux_1), jamais par le modèle.
+  assert.equal(s.routeAujourdhui, 'modele_brow_x');
   assert.deepEqual(s.actions, []);
 };
 
-const T10 = { etat: 25, etatsColis: [] as number[], colise: false, fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null, immobileJO: null, colisSuivi: [] };
+// T10 : commande lue complète (commandeIncomplete: false) et créée il y a au plus un jour ouvré. Décor : en production, commandeLue
+// pose commandeIncomplete à true tant que GetOrderErrors n'est pas lu (jobs/entree.ts), donc T10 n'y sort pas (jobs/entree.test.ts le prouve).
+const T10 = {
+  etat: 25, etatsColis: [] as number[], colise: false, fulfillment: 'UNFULFILLED' as const, expedieeIlYaJours: null, immobileJO: null, colisSuivi: [],
+  commandeIncomplete: false, creeeIlYaJO: 1,
+};
 
-describe('liste fermée : T10 à T12 sont bloqués aujourd\'hui, jamais envoyés', () => {
-  it('MESSAGES_BLOQUES et MODELES portent les trois codes', () => {
-    for (const c of ['T10', 'T11', 'T12'] as const) assert.ok(MESSAGES_BLOQUES.includes(c), c);
+describe('liste fermée : MESSAGES_BLOQUES vidée (décision G1 de Simon, 2026-11-16)', () => {
+  it('MESSAGES_BLOQUES est vide ; MODELES porte les trois codes', () => {
+    assert.deepEqual(MESSAGES_BLOQUES, []);
     assert.equal(MODELES.T10, 'client-commande-en-preparation');
     assert.equal(MODELES.T11, 'client-colis-en-acheminement');
     assert.equal(MODELES.T12, 'client-colis-point-relais');
@@ -113,10 +119,23 @@ describe('T10 : commande en préparation (ligne A)', () => {
     exception(decider({ ...T10, fulfillment: 'PARTIALLY_FULFILLED' }), 'etat_incoherent_futurlog_shopify');
   });
 
-  it('garde d\'âge : 15 jours au plus, date illisible refusée', () => {
-    envoi(decider({ ...T10, creeeIlYaJours: 15 }), 'T10');
-    exception(decider({ ...T10, creeeIlYaJours: 16 }), 'commande_en_preparation_trop_ancienne');
-    exception(decider({ ...T10, creeeIlYaJours: null }), 'commande_en_preparation_trop_ancienne');
+  // Garde d'âge (2026-11-16) : la préparation va de 21 h la veille à 15 h, l'enlèvement suit après 16 h (docs/capacites-sav.md) ; une commande
+  // encore en 1, 25 ou 30 après plus d'un jour ouvré est une anomalie que l'équipe doit voir. Mutants : seuil à 3, garde retirée.
+  it('garde d\'âge : au plus 1 jour ouvré ; au-delà, date illisible ou non lue : exception commande_en_preparation_en_retard', () => {
+    envoi(decider({ ...T10, creeeIlYaJO: 0 }), 'T10');
+    envoi(decider({ ...T10, creeeIlYaJO: 1 }), 'T10');
+    exception(decider({ ...T10, creeeIlYaJO: 2 }), 'commande_en_preparation_en_retard');
+    exception(decider({ ...T10, creeeIlYaJO: 3 }), 'commande_en_preparation_en_retard');
+    exception(decider({ ...T10, creeeIlYaJO: null }), 'commande_en_preparation_en_retard');
+    exception(decider({ ...T10, creeeIlYaJO: undefined }), 'commande_en_preparation_en_retard');
+    // Le calendrier ne compte plus : 15 jours calendaires et 1 jour ouvré (lu par jobs/entree.ts) donnent T10.
+    envoi(decider({ ...T10, creeeIlYaJours: 15, creeeIlYaJO: 1 }), 'T10');
+  });
+
+  it('commande incomplète ou en stock insuffisant (R10), ou non lue : exception commande_en_preparation_incomplete (mutant : retirer la garde)', () => {
+    const s = decider({ ...T10, commandeIncomplete: true });
+    exception(s, 'commande_en_preparation_incomplete');
+    assert.match(s.regle, /R10/);
   });
 
   it('remboursement ou retour existant : commande déjà traitée, avant T10', () => {
@@ -226,8 +245,28 @@ describe('T11 : colis en acheminement (ligne B)', () => {
   });
 });
 
+describe('NATURE_APRES_T9 (C11, source unique de seconde_demande, lot 1 du 2026-11-16)', () => {
+  it('« demande » : T4, T6, T7, T9 et T16 (photos) ; tout autre code est une réponse', () => {
+    assert.deepEqual(Object.entries(NATURE_APRES_T9).filter(([, n]) => n === 'demande').map(([c]) => c).sort(), ['T16', 'T4', 'T6', 'T7', 'T9']);
+    assert.deepEqual(Object.keys(NATURE_APRES_T9).sort(), Object.keys(MODELES).sort());
+  });
+});
+
 describe('reprise après T9 (C11) : T10, T11 et T12 sont des actions de la route reprise, permises une fois', () => {
   const apresT9 = (e: Entree): void => { e.fil.etat = 'EN_ATTENTE_PRECISION'; e.fil.modeleDejaEnvoye = 'T9'; e.fil.messagesSortants = 1; };
+  // Forme de production (lot 3, 2026-11-16) : etatApresEnvoi('T9') = NOUVEAU, message d'origine non gardé. Un n° seul ne dit pas ce que la
+  // cliente demande : exception, jamais T10 (la reprise est appauvrie mais fermée).
+  it('forme de production après T9 : « 15432 » seul ne donne jamais T10', () => {
+    const production = (e: Entree): void => {
+      e.canal = 'reponse_dans_fil'; e.fil.etat = 'NOUVEAU'; e.fil.modeleDejaEnvoye = 'T9'; e.fil.messagesSortants = 1; e.fil.messageOrigine = null;
+    };
+    for (const texte of ['15432', '#15432']) {
+      const s = decider({ ...T10 }, { texte, passage: texte, entree: production });
+      assert.equal(s.route, 'exception', `${texte} : ${s.motif}`);
+      assert.notEqual(s.codeMessage, 'T10');
+    }
+  });
+
   it('fil en attente de précision, modèle T9 envoyé : T10, T11, T12 aboutissent (jamais seconde_demande)', () => {
     envoi(decider({ ...T10 }, { entree: apresT9 }), 'T10');
     envoi(decider({}, { entree: apresT9 }), 'T11');

@@ -29,7 +29,8 @@ export const VERDICTS_AVIS = ['juste', 'a_corriger'] as const;
 export type VerdictAvis = (typeof VERDICTS_AVIS)[number];
 
 // Ce qu'il aurait fallu faire (« À corriger ») : une réponse type, un ticket Futurlog, laisser la demande à l'équipe, ne rien faire.
-export const CODES_REPONSE_ATTENDUE = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12'] as const;
+// T13, T15, T16, T18 : lot 1 (2026-11-16, migration 0036, contrainte avis_attendu réécrite). Jamais T14 ni T17 (aucun code, core/route/types.ts).
+export const CODES_REPONSE_ATTENDUE = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18'] as const;
 export const CODES_TICKET_ATTENDU = ['F1', 'F2', 'F3', 'F4', 'F5'] as const;
 export const ATTENDUS = [...CODES_REPONSE_ATTENDUE, ...CODES_TICKET_ATTENDU, 'laisser', 'rien'] as const;
 export type Attendu = (typeof ATTENDUS)[number];

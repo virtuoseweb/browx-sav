@@ -4,6 +4,7 @@
 import { and, asc, gte, lt, not, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { MESSAGES_BLOQUES, ROUTES } from '../../core/route/types.ts';
+import { GRAPHE } from '../../core/route/graphe.ts';
 import {
   FLUX, FLUX_DU_CODE, fluxDeRoute, modeDeValeur, modeEffectif, modesFluxDeLignes, reglagesDeLignes,
 } from '../../store/db.ts';
@@ -15,7 +16,7 @@ import { ombreConnueDuDossierSql } from '../../store/ombre-humain.ts';
 import { inArray } from 'drizzle-orm';
 import { classerTraitement, numeroNormalise } from './chiffres-sav.ts';
 import {
-  exclueEnBase, ombreTraiteEnBase, priseEnBase, repondueDansGmailEnBase, reponseGmailLeEnBase, sujetEnBase, ticketServiceEnBase,
+  CODES_ATTENTE_SQL, exclueEnBase, ombreTraiteEnBase, priseEnBase, repondueDansGmailEnBase, reponseGmailLeEnBase, sujetEnBase, ticketServiceEnBase,
 } from './demandes-base.ts';
 
 export type Traitement = 'traite_seul' | 'service_puis_equipe' | 'aurait_traite_seul' | 'ticket_seul' | 'equipe' | 'sans_reponse';
@@ -46,14 +47,17 @@ const estUneDemande = and(not(exclueEnBase), aUneDecisionHorsRejeu)!;
 // Réponses parties (statut `envoye` seulement : planifie, prevu, annule, echec et ambigu ne sont pas parties), première et dernière date, par table.
 const partie = (table: 'envois' | 'envois_manuels', agregat: 'min' | 'max'): SQL<Date | null> =>
   sql.raw(`(select ${agregat}("cs_r"."envoye_le") from "${table}" "cs_r" where "cs_r"."dossier_id" = "dossiers"."id" and "cs_r"."statut" = 'envoye')`) as SQL<Date | null>;
+// Revue du lot 5 : une réponse d'attente du service (MESSAGES_ATTENTE, T15) n'est pas une réponse : elle ne fait ni « traitée seule » ni « service puis
+// équipe » (la demande reste à l'équipe). Les envois manuels n'ont pas de code.
+const horsAttente = (table: 'envois' | 'envois_manuels', alias: string): string => (table === 'envois' ? ` and "${alias}"."code_message" not in (${CODES_ATTENTE_SQL})` : '');
 const existePartie = (table: 'envois' | 'envois_manuels'): SQL<boolean> =>
-  sql.raw(`exists (select 1 from "${table}" "cs_x" where "cs_x"."dossier_id" = "dossiers"."id" and "cs_x"."statut" = 'envoye')`) as SQL<boolean>;
+  sql.raw(`exists (select 1 from "${table}" "cs_x" where "cs_x"."dossier_id" = "dossiers"."id" and "cs_x"."statut" = 'envoye'${horsAttente(table, 'cs_x')})`) as SQL<boolean>;
 
 // Une réponse du service partie APRÈS la dernière décision du routeur (même définition de « décision du routeur » que demandes-base.ts : hors rejeu, hors décision de l'exécuteur
 // des envois). Sans elle, la cliente a écrit (ou une exception a été levée) depuis la réponse du service : l'équipe doit intervenir, ou est intervenue, et la demande n'est pas
 // « traitée seule », que l'exception ait été marquée « C'est réglé » ou non. Plus stricte que serviceEnvoiDepuisEnBase de la liste (statut `envoye` seul), donc elle l'implique.
 const prefixesExecuteur = sql.raw(`'^(${PREFIXES_EXECUTEUR.join('|')}):'`);
-const serviceApresLaDerniereDecision = sql<boolean>`exists (select 1 from "envois" "cs_s" where "cs_s"."dossier_id" = "dossiers"."id" and "cs_s"."statut" = 'envoye'
+const serviceApresLaDerniereDecision = sql<boolean>`exists (select 1 from "envois" "cs_s" where "cs_s"."dossier_id" = "dossiers"."id" and "cs_s"."statut" = 'envoye'${sql.raw(horsAttente('envois', 'cs_s'))}
   and "cs_s"."envoye_le" > coalesce((select max("cs_m"."decide_le") from "decisions" "cs_m" where "cs_m"."dossier_id" = "dossiers"."id"
     and "cs_m"."version_routeur" not like ${MOTIF_VERSION_REJEU} and "cs_m"."message_gmail" !~ ${prefixesExecuteur}), '-infinity'::timestamptz))`;
 
@@ -112,12 +116,16 @@ export async function lireCouvertureSav(db: Pick<Db, 'select'>): Promise<Couvert
   return { premierJour: l?.premier ? jourDeParis(l.premier) : null, dernierJour: l?.dernier ? jourDeParis(l.dernier) : null, demandes: l?.n ?? 0 };
 }
 
-// Les décisions d'envoi que le routeur peut produire pour `flux` : une par route du flux (route d'aujourd'hui = route) et une par code de message du flux (FLUX_DU_CODE) ;
-// un code de MESSAGES_BLOQUES (core/route/types.ts, lu par core/route.ts) garde sa route cible et a pour route d'aujourd'hui `exception`, comme dans la sortie réelle du routeur.
-// Sert à rejouer modeEffectif, qui juge une décision et non un flux. Un flux n'est ouvert que si l'une d'elles peut partir.
+// Codes que le routeur peut émettre : ceux d'une sortie du graphe (core/route/graphe.ts, liste fermée des sorties du routeur). Un code déclaré sans règle
+// qui l'émette (lot 1, 2026-11-16 : T13, T15, T16, T18) ne produit aucune décision : son flux ne s'ouvre pas, même réglé en envoi.
+const CODES_EMIS: ReadonlySet<string> = new Set(GRAPHE.flatMap((e) => e.noeuds.flatMap((n) => n.sorties.flatMap((x) => (x.code === null ? [] : [x.code])))));
+
+// Les décisions d'envoi que le routeur peut produire pour `flux` : une par route du flux (route d'aujourd'hui = route) et une par code de message du flux (FLUX_DU_CODE)
+// émis par le graphe ; un code de MESSAGES_BLOQUES (core/route/types.ts, lu par core/route.ts) garde sa route cible et a pour route d'aujourd'hui `exception`, comme dans
+// la sortie réelle du routeur. Sert à rejouer modeEffectif, qui juge une décision et non un flux. Un flux n'est ouvert que si l'une d'elles peut partir.
 export function sortiesDuFlux(flux: string): { route: string; routeAujourdhui: string; codeMessage?: string | null }[] {
   const parRoute = ROUTES.filter((r) => fluxDeRoute(r) === flux).map((r) => ({ route: r as string, routeAujourdhui: r as string }));
-  const parCode = Object.entries(FLUX_DU_CODE).filter(([, f]) => f === flux)
+  const parCode = Object.entries(FLUX_DU_CODE).filter(([code, f]) => f === flux && CODES_EMIS.has(code))
     .map(([code]) => ({ route: 'modele_brow_x', routeAujourdhui: (MESSAGES_BLOQUES as readonly string[]).includes(code) ? 'exception' : 'modele_brow_x', codeMessage: code }));
   return [...parRoute, ...parCode];
 }

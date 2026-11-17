@@ -30,14 +30,22 @@ Nous vous présentons une nouvelle fois toutes nos excuses pour cet incident et 
 
 Bien cordialement,
 
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Notes
 
-Pièce jointe : à confirmer (voir ci-dessous). `attestation-honneur-gls.docx` est retirée dans le principe (Brow.X, 2026-11-10, point 3).
-Envoi : premier message sans pièce jointe (§3 de la spec).
+Pièce jointe (tranchée au lot 1, 2026-11-16, décision G5) : `pieces-jointes/attestation-non-detention-produits.pdf`, l'« Attestation sur l'honneur de non
+détention des produits » que Brow.X a envoyée le 2026-11-10 (point 3, D17 : « Remplacer par le modèle en pièce jointe »), copie de
+`docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf` sans nom d'auteur dans les métadonnées (`core/modeles.ts`, `ATTESTATION_T4`).
+C'est la pièce que ce texte nomme. Ni `attestation-honneur-gls.docx` (retiré par Brow.X, et un .docx ne peut pas être joint), ni
+`attestation-non-conformite-commande.pdf` (« Modèle à valider par Brow.X »). Écarts notés pour Brow.X (`docs/flux-erreur-produit.md` §8) : le texte de
+l'attestation parle de produits non reçus alors que la cliente a reçu un autre produit ; son en-tête porte un exemple pré-rempli.
+Envoi : seulement quand le premier message de la cliente est sans pièce jointe (§3 de la spec).
 
-Brow.X, 2026-11-10 (point 3, D17) : le formulaire GLS est retiré du flux 3 dans le principe. Rattachement à confirmer : `docs/sources/brow-x/attestation-non-detention-produits-2026-11-10.pdf` ou `templates/pieces-jointes/attestation-non-conformite-commande.pdf`. Le bloc de texte n'est pas modifié à ce titre (seule la signature change).
+## Statut
+
+Validé le 2026-11-16, ombre d'abord (décision G1 de Simon, `docs/propositions-brow-x.md` section G : toutes les réponses types sont acceptées ; ce qui retient un envoi, c'est l'interrupteur général et le réglage du sujet, pas le modèle). Signature G2.
+T4 est ouvert au routeur depuis le 2026-11-16 (lot 3, `MESSAGES_BLOQUES` vide) ; l'envoi réel reste retenu par les réglages (`envoi_actif`, `mode_flux_3`). En production, R10 n'est pas encore lu (`commande_incomplete_r10`), et la réponse de la cliente avec ses pièces va à l'équipe.
 
 Brow.X, 2026-11-10 (point 12, D12) : délai de réclamation « 24-48h après réception du colis ». Aucune phrase fournie : l'ajout au modèle attend un texte validé par Brow.X.

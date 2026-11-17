@@ -1,8 +1,12 @@
-// Écran Aujourd'hui (lot U3) : fonctions pures de lib/aujourdhui.ts. Heure de Paris, sujets en liste fermée, extrait de la cliente (jamais notre
+// Écran Aujourd'hui (lot U3) : fonctions pures de lib/aujourdhui.ts, et en fin de fichier la requête « répondu seule » sur base locale (lot 5). Heure de Paris, sujets en liste fermée, extrait de la cliente (jamais notre
 // réponse), phrases « Depuis 24 h » (pluriels, zéros, comptes incohérents), ventes et colis sans valeur supposée, et aucun mot interdit.
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
+import { ouvrir } from '../../store/db.ts';
+import type { Base } from '../../store/db.ts';
+import * as s from '../../store/schema.ts';
 import {
+  CODES_HORS_REPONDU_SEULE, compteCommeReponduSeule, requeteReponduesSeule,
   DEUX_POINTS, autresColis, comparaisonVentes, dateDuJour, depuisQuand, extraitDeLaCliente, montant, nettoyerExtrait, nomReel, phraseColis, phraseEnlevements, phraseJournee,
   phraseRepondueSeule, phraseSansDossier, phraseSuiviInterrompu, prenomDe, reponduDansGmail, salutation, sujetDe, ventesAffichees,
 } from './aujourdhui.ts';
@@ -215,5 +219,59 @@ describe('mots et typographie de l’équipe', () => {
   });
   it('espaces insécables aux bonnes places', () => {
     for (const t of phrases()) typo(t);
+  });
+});
+
+// « J'ai répondu seule » (lot 5, 2026-11-16) : une réponse d'attente (MESSAGES_ATTENTE, T15, T18 au lot 6) rend la demande à l'équipe, elle n'est pas comptée.
+describe('répondu seule : la réponse d\'attente n\'est pas une réponse', () => {
+  it('T15 et T18 hors du compte, les autres modèles dedans (T16 compris : la demande de photos attend la cliente)', () => {
+    assert.deepEqual([...CODES_HORS_REPONDU_SEULE], ['T15', 'T18']);
+    assert.equal(compteCommeReponduSeule('T15'), false);
+    assert.equal(compteCommeReponduSeule('T18'), false);
+    for (const c of ['T1', 'T6', 'T13', 'T16']) assert.equal(compteCommeReponduSeule(c), true, c);
+  });
+});
+
+// Même requête que l'écran (components/aujourdhui.tsx, compterJournee), sur une base locale jetable déjà migrée (SAV_TEST_DATABASE_URL) ;
+// sans elle, ce bloc ne fait rien. Tables vidées au début. Clientes synthétiques : empreintes « h-… », adresses en example.test.
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+describe('répondu seule en base : T15 exclu, une cliente comptée une fois', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let base: Base;
+  const MAINTENANT = new Date('2026-11-16T15:00:00Z');
+  const h = (heures: number) => new Date(MAINTENANT.getTime() - heures * 3_600_000);
+  before(async () => {
+    base = ouvrir(URL_BASE!);
+    await base.sql`truncate passages, fils, decisions, envois, envois_manuels, tickets, brouillons, alertes, dossiers, dossiers_fils, exceptions_traitees, journal_reglages restart identity cascade`;
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'brouillon', debut: h(30), fin: h(30), comptes: {} }).returning();
+    const lignes: { code: string; statut: 'envoye' | 'prevu'; demandeur: string | null; envoye: Date | null }[] = [
+      { code: 'T1', statut: 'envoye', demandeur: 'h-a', envoye: h(2) }, // comptée
+      { code: 'T15', statut: 'envoye', demandeur: 'h-b', envoye: h(3) }, // attente seule : pas comptée
+      { code: 'T15', statut: 'envoye', demandeur: null, envoye: h(4) }, // attente sans empreinte : pas comptée
+      { code: 'T6', statut: 'envoye', demandeur: 'h-a', envoye: h(5) }, // même cliente que T1 : une seule fois
+      { code: 'T13', statut: 'prevu', demandeur: 'h-c', envoye: null }, // pas partie
+      { code: 'T1', statut: 'envoye', demandeur: 'h-d', envoye: h(30) }, // hors des 24 h
+    ];
+    let n = 0;
+    for (const l of lignes) {
+      n += 1;
+      const filId = `fil-rs-${n}`;
+      await db.insert(s.fils).values({ id: filId, etat: 'AUTO' });
+      const [dec] = await db.insert(s.decisions).values({
+        passageId: p!.id, filId, messageGmail: `m-rs-${n}`, versionRouteur: 'v-test', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: l.code as never,
+        actions: [], motif: 'test', regle: '§3.1', urgente: false, decideLe: h(30),
+      }).returning();
+      await db.insert(s.envois).values({
+        passageId: p!.id, decisionId: dec!.id, filId, messageGmail: `m-rs-${n}`, codeMessage: l.code as never, modele: 'm.md', messageId: `<rs-${n}@example.test>`,
+        statut: l.statut, demandeurHache: l.demandeur, envoyeLe: l.envoye,
+      });
+    }
+  });
+  after(async () => { await base?.fermer(); });
+
+  it('compte 1 cliente : T1 et T6 de la même cliente, les deux T15, le prévu et l\'ancien hors du compte', async () => {
+    const [r] = await requeteReponduesSeule(base.db, h(24));
+    assert.equal(r!.n, 1);
   });
 });

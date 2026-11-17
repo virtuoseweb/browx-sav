@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { INTENTIONS, router, sousRaisons } from './route.ts';
 import type { CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
-import { contexteDesPieces, formulaireAttendu, issueDesPieces } from './route/pieces.ts';
+import { CODES_OUVRABLES_PIECE, contexteDesPieces, contexteLecture, estCodeOuvrablePiece, formulaireAttendu, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
 import type { CodesPiece, LecturePieces } from './route/pieces.ts';
 
 const NUMERO = '#15432';
@@ -108,13 +108,13 @@ function attente(etat: 'JUSTIFICATIFS_DEMANDES' | 'ATTESTATION_ATTENDUE', o: Opt
   });
 }
 
-// --- Portée (docs/rgpd/registre-traitement.md:26, accord-sous-traitance.md:56, flux-erreur-produit.md:79, flux-livre-non-recu.md:104) : une pièce non
-// demandée par le flux n'est pas lue. Au premier message (NOUVEAU, AUTO), la lecture ouverte rend exactement la sortie de la lecture coupée.
-describe('pièce non demandée (premier message) : jamais lue, sortie de la lecture coupée', () => {
+// --- Portée (docs/rgpd/registre-traitement.md, accord-sous-traitance.md, flux-erreur-produit.md, flux-livre-non-recu.md ; G4 et G6, 2026-11-16) : une
+// pièce non demandée par le flux n'est lue que si son TEXTE mène à un code de CODES_OUVRABLES_PIECE (voie G4, plus bas). Au premier message (NOUVEAU,
+// AUTO), un texte hors de cette liste rend exactement la sortie de la lecture coupée.
+describe('pièce non demandée (premier message), texte hors codes ouvrables : jamais lue, sortie de la lecture coupée', () => {
   const premierMessage: [string, Options][] = [
     ['erreur de produit, livrée', {}],
     ['produit défectueux, livrée', { intention: 'produit_defectueux' }],
-    ['livré non reçu, livrée', { intention: 'livre_non_recu' }],
     ['livré non reçu à l\'état 40', { intention: 'livre_non_recu', commande: { etat: 40, etatsColis: [40] } }],
     ['livré non reçu Mondial Relay', { intention: 'livre_non_recu', commande: { carrierCode: 'MRE_24R' } }],
     ['écart ParcelLines', { commande: { ecartParcelOrderLines: true } }],
@@ -131,6 +131,7 @@ describe('pièce non demandée (premier message) : jamais lue, sortie de la lect
           ...o, lecture, ...(pieces === undefined ? {} : { pieces }), entree: (e) => { e.fil.etat = etat; },
         }));
         const coupee = avec(undefined);
+        assert.ok(!estCodeOuvrablePiece(coupee.diagnostic.texteInattendu?.codeMessage), `${nom} : décor hors liste`);
         for (const s of [avec(true), avec(true, lues(photo(), attestation(), identite())), avec(false)]) {
           assert.deepEqual([s.route, s.motif, s.regle, s.codeMessage, s.actions], [coupee.route, coupee.motif, coupee.regle, coupee.codeMessage, coupee.actions]);
           assert.notEqual(s.motif, 'pieces_a_lire');
@@ -226,20 +227,39 @@ describe('fil en attente des pièces demandées : lecture ouverte', () => {
   });
 });
 
-// Propriété : pour toute entrée NOUVEAU ou AUTO portant une pièce, toute intention, lecture ouverte ou coupée, avec ou sans codes : jamais
-// pieces_a_lire ni une sortie que la lecture coupée ne rendrait pas.
-describe('propriété : hors attente, la lecture ne change aucune sortie', () => {
-  it('toutes intentions, NOUVEAU et AUTO', () => {
+// Propriété (G4, 2026-11-16 ; remplace « hors attente, la lecture ne change aucune sortie ») : pour toute entrée NOUVEAU ou AUTO portant une pièce,
+// toute intention, avec ou sans codes, la lecture ouverte ne change que les fils dont le TEXTE mène à un code ouvrable (texteInattendu, lecture
+// coupée), et seulement vers la route de ce texte (ou pieces_a_lire, interne, tant que les codes manquent). Tout autre fil : sortie identique.
+describe('propriété : hors attente, la lecture ne change que les fils dont le texte mène à un code ouvrable, vers la route du texte', () => {
+  it('toutes intentions, NOUVEAU et AUTO, codes absents, neutres ou porteurs d\'une consigne', () => {
     let n = 0;
-    for (const i of INTENTIONS) for (const etat of ['NOUVEAU', 'AUTO'] as const) for (const l of [undefined, lues(photo()), lues(codes({ instruction_detectee: true }))]) {
+    let changes = 0;
+    const neutre = lues(codes({ type_piece: 'capture_ecran', produit_visible: false }));
+    for (const i of INTENTIONS) for (const etat of ['NOUVEAU', 'AUTO'] as const) for (const l of [undefined, lues(photo()), neutre, lues(codes({ instruction_detectee: true }))]) {
       const avec = (lecture: boolean | undefined) => router(entree({ intention: i, lecture, ...(l === undefined ? {} : { pieces: l }), entree: (e) => { e.fil.etat = etat; } }));
       const a = avec(true);
       const b = avec(undefined);
-      assert.deepEqual([a.route, a.motif, a.codeMessage], [b.route, b.motif, b.codeMessage]);
-      assert.notEqual(a.motif, 'pieces_a_lire');
       n++;
+      const texte = b.diagnostic.texteInattendu;
+      if (texte === undefined || !estCodeOuvrablePiece(texte.codeMessage)) {
+        // Codes posés sur un texte hors liste (le passage ne le fait que si le routage avec doublons change le code) : une consigne lue reste
+        // une consigne (consigne_ia), jamais un envoi ; tout le reste est identique.
+        const motif = l !== undefined && a.motif === 'consigne_ia' && l.lues.some((p) => p.codes.instruction_detectee) ? b.motif : a.motif;
+        assert.deepEqual([a.route, motif, a.codeMessage], [b.route, b.motif, b.codeMessage], `${i} ${etat}`);
+        assert.notEqual(a.motif, 'pieces_a_lire');
+        continue;
+      }
+      if (l === undefined) {
+        assert.equal(a.motif, 'pieces_a_lire', `${i} ${etat}`);
+        assert.deepEqual(a.diagnostic.texteInattendu, texte);
+      } else if (a.motif !== b.motif) {
+        if (a.motif === 'consigne_ia') continue; // consigne lue dans la pièce : toujours à l'équipe
+        changes++;
+        assert.deepEqual([a.route, a.motif, a.codeMessage], [texte.route, texte.motif, texte.codeMessage], `${i} ${etat}`);
+      }
     }
-    assert.ok(n > 30, String(n));
+    assert.ok(n > 40, String(n));
+    assert.ok(changes > 0, 'au moins un fil dont le texte mène à un code ouvrable passe avec une pièce neutre');
   });
 });
 
@@ -261,9 +281,9 @@ describe('règles pures (core/route/pieces.ts)', () => {
 // donnée est notée en sous-raison fermée (mesure seule, docs/routage.md R2.2). Toute sortie du chemin texte est couverte, pas seulement fin().
 describe('pièce non demandée : le texte est lu, la décision reste piece_jointe_inattendue', () => {
   const sansAB = (e: Entree): void => { e.A = null; e.B = null; };
-  const cas: { nom: string; o: Options; route: string; motif: string; urgente?: boolean; sans?: boolean }[] = [
-    { nom: 'erreur de produit : T4 (avecEnvoi)', o: {}, route: 'flux_3', motif: 'erreur_preparation_justificatifs' },
-    { nom: 'livré non reçu : vérifications (avecEnvoi)', o: { intention: 'livre_non_recu' }, route: 'flux_4', motif: 'livre_non_recu_verifications' },
+  const cas: { nom: string; o: Options; route: string; motif: string; urgente?: boolean; sans?: boolean; code?: string }[] = [
+    { nom: 'erreur de produit : T4 (avecEnvoi)', o: {}, route: 'flux_3', motif: 'erreur_preparation_justificatifs', code: 'T4' },
+    { nom: 'livré non reçu : vérifications (avecEnvoi)', o: { intention: 'livre_non_recu' }, route: 'flux_4', motif: 'livre_non_recu_verifications', code: 'T7' },
     { nom: '« Merci » après un de nos envois : CLOS (clos)', o: { texte: 'Merci', passage: 'Merci', entree: (e) => { e.fil.messagesSortants = 1; sansAB(e); } }, route: 'aucune_action', motif: 'cloture_formule', sans: true },
     { nom: '« voir photo » : moins de 3 mots (exception)', o: { texte: 'voir photo', passage: 'voir photo', entree: sansAB }, route: 'exception', motif: 'moins_de_3_mots', sans: true },
     { nom: 'doublon non élu (aucuneAction)', o: { entree: (e) => { e.doublons = { autresFils: 1, elu: false }; } }, route: 'aucune_action', motif: 'doublon_rattache' },
@@ -280,7 +300,7 @@ describe('pièce non demandée : le texte est lu, la décision reste piece_joint
       const s = router(e);
       exception(s, 'piece_jointe_inattendue');
       assert.equal(s.regle, 'R2.2, §4 ligne X');
-      assert.deepEqual(s.diagnostic.texteInattendu, { route: c.route, motif: c.motif, lu: c.sans !== true }, 'lu : vrai seulement si A et B ont franchi les portes de classification');
+      assert.deepEqual(s.diagnostic.texteInattendu, { route: c.route, motif: c.motif, lu: c.sans !== true, codeMessage: c.code ?? null }, 'lu : vrai seulement si A et B ont franchi les portes de classification');
       assert.equal(s.diagnostic.lectureElargie, undefined);
       assert.equal(s.diagnostic.etape, 'piece_jointe');
       assert.deepEqual(sousRaisons(e, s), ['jointe', `texte_${c.motif}`]);
@@ -311,14 +331,14 @@ describe('pièce non demandée : le texte est lu, la décision reste piece_joint
     ] as [string, Options, string][]) {
       const s = router(entree(o));
       exception(s, 'piece_jointe_inattendue');
-      assert.deepEqual(s.diagnostic.texteInattendu, { route: 'exception', motif, lu: false }, nom);
+      assert.deepEqual(s.diagnostic.texteInattendu, { route: 'exception', motif, lu: false, codeMessage: null }, nom);
     }
   });
 
   it('pièce et texte sous un en-tête de la boutique : un seul motif, la garde de lecture ne s\'ajoute pas', () => {
     const s = router(entree({ entree: (e) => { e.lecture = { sousEnteteBoutique: 1, masquesDansOriginal: 0, nonLatineRetiree: 0 }; } }));
     exception(s, 'piece_jointe_inattendue');
-    assert.deepEqual(s.diagnostic.texteInattendu, { route: 'flux_3', motif: 'erreur_preparation_justificatifs', lu: true });
+    assert.deepEqual(s.diagnostic.texteInattendu, { route: 'flux_3', motif: 'erreur_preparation_justificatifs', lu: true, codeMessage: 'T4' });
     assert.equal(s.diagnostic.lectureElargie, undefined);
   });
 
@@ -347,5 +367,217 @@ describe('pièce non demandée : le texte est lu, la décision reste piece_joint
     const s = router(e);
     exception(s, 'piece_jointe_inattendue');
     assert.deepEqual(sousRaisons(e, s), ['en_ligne', 'texte_erreur_preparation_justificatifs']);
+  });
+});
+
+// --- Pièce non demandée LUE (décision G4 de Simon, 2026-11-16 ; docs/routage.md R2.2 3 ter) : la pièce ne choisit jamais un modèle. Elle maintient
+// le veto (piece_jointe_inattendue, sous-raison veto_<code>) ou laisse passer la route que le TEXTE a décidée, vers une liste fermée de codes.
+const capture = (p: Partial<CodesPiece> = {}) => codes({ type_piece: 'capture_ecran', produit_visible: false, ...p });
+const etiquette = (p: Partial<CodesPiece> = {}) => codes({ type_piece: 'photo_colis_etiquette', produit_visible: false, etiquette_lisible: 'oui', ...p });
+const facture = (p: Partial<CodesPiece> = {}) => codes({ type_piece: 'facture', produit_visible: false, ...p });
+const LIEN = 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=SUIVI0001';
+const EN_ROUTE: Partial<CommandeLue> = {
+  etat: 40, etatsColis: [40], carrierCode: 'CHR_STD', livreeIlYaJours: null, colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: LIEN }],
+  commandeIncomplete: true, articleRecuEgalLigneCommandee: true,
+};
+const SANS_NUMERO = 'Bonjour, ma commande est indiquée livrée mais je ne l\'ai pas reçue, voici une capture.';
+const CAS: Record<'T1' | 'T2' | 'T3' | 'T6' | 'T7' | 'T10' | 'T11' | 'T12', Options> = {
+  T3: { intention: 'retractation', texte: 'Bonjour, je souhaite retourner ma commande #15432, elle ne me convient pas, voici une photo du produit.', passage: 'je souhaite retourner ma commande' },
+  T1: { intention: 'suivi_colis', commande: { etat: 30, etatsColis: [30], colise: true, ageColisageMinJO: 0, ageColisageMaxJO: 0, fulfillment: 'UNFULFILLED', livreeIlYaJours: null, creeeIlYaJours: 1, expedieeIlYaJours: null } },
+  T2: { intention: 'suivi_colis', commande: { etat: 40, etatsColis: [40], immobileJO: 8, livreeIlYaJours: null } },
+  T6: { intention: 'livre_non_recu', texte: SANS_NUMERO, passage: 'je ne l\'ai pas reçue', a: { numero: null }, b: { numero: null }, commande: null },
+  T7: { intention: 'livre_non_recu', texte: 'Bonjour, ma commande #15432 est indiquée livrée mais je ne l\'ai pas reçue, voici la photo de l\'étiquette.' },
+  T10: { intention: 'suivi_colis', commande: { etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED', expedieeIlYaJours: null, immobileJO: null, colisSuivi: [], commandeIncomplete: false, creeeIlYaJO: 1, livreeIlYaJours: null } },
+  T11: { intention: 'suivi_colis', commande: EN_ROUTE },
+  T12: { intention: 'suivi_colis', commande: { ...EN_ROUTE, etat: 70, etatsColis: [70] } },
+};
+type Cas = keyof typeof CAS;
+const sansPiece = (c: Cas): Sortie => router(entree({ ...CAS[c], piecesJointes: 0 }));
+const lu = (c: Cas, l?: LecturePieces, o: Options = {}): { e: Entree; s: Sortie } => {
+  const e = entree({ ...CAS[c], lecture: true, ...(l === undefined ? {} : { pieces: l }), ...o });
+  return { e, s: router(e) };
+};
+const resteInattendue = (e: Entree, s: Sortie, veto: string, nom = ''): void => {
+  exception(s, 'piece_jointe_inattendue');
+  assert.ok(sousRaisons(e, s).includes(`veto_${veto}`), `${nom} ${sousRaisons(e, s).join(',')}`);
+  assert.equal(s.regle, 'R2.2, §4 ligne X');
+};
+
+describe('pièce non demandée lue (G4) : répond juste', () => {
+  it('décor : sans pièce, chaque texte mène à son code', () => {
+    for (const c of Object.keys(CAS) as Cas[]) assert.equal(sansPiece(c).codeMessage, c, `${c} ${sansPiece(c).motif}`);
+  });
+  it('codes absents : pieces_a_lire (interne), avec le code du texte au diagnostic', () => {
+    for (const c of Object.keys(CAS) as Cas[]) {
+      const { s } = lu(c);
+      exception(s, 'pieces_a_lire');
+      assert.equal(s.diagnostic.texteInattendu?.codeMessage, c);
+      assert.equal(s.diagnostic.texteInattendu?.route, sansPiece(c).route);
+    }
+  });
+  it('suivi T1, T10, T11 avec une capture neutre : la réponse du texte, sous-raison inattendues_neutres', () => {
+    for (const c of ['T1', 'T10', 'T11'] as const) {
+      const ref = sansPiece(c);
+      const { e, s } = lu(c, lues(capture()));
+      assert.deepEqual([s.route, s.routeAujourdhui, s.motif, s.regle, s.codeMessage, s.modele, s.actions, s.urgente, s.envoiAuPlusTot],
+        [ref.route, ref.routeAujourdhui, ref.motif, ref.regle, ref.codeMessage, ref.modele, ref.actions, ref.urgente, ref.envoiAuPlusTot], c);
+      assert.equal(s.diagnostic.sousRaisonPieces, 'inattendues_neutres');
+      assert.ok(sousRaisons(e, s).includes('inattendues_neutres'));
+      assert.equal(s.diagnostic.texteInattendu, undefined);
+    }
+  });
+  it('livré non reçu T7 avec la photo de l\'étiquette ; T2 et F1 avec une facture ; point relais T12 avec la photo de l\'étiquette ; rétractation T3 avec la photo du produit', () => {
+    for (const [c, l, actions] of [['T7', lues(etiquette()), []], ['T2', lues(facture()), ['F1']], ['T12', lues(etiquette()), []], ['T3', lues(photo(), capture()), []],
+      ['T11', lues(capture({ produit_visible: true })), []]] as const) {
+      const { s } = lu(c, l);
+      assert.equal(s.codeMessage, c, `${c} ${s.motif}`);
+      assert.equal(s.route, sansPiece(c).route);
+      assert.deepEqual(s.actions, actions);
+      assert.equal(s.diagnostic.sousRaisonPieces, 'inattendues_neutres');
+    }
+  });
+});
+
+describe('pièce non demandée lue (G4) : reste à l\'équipe', () => {
+  it('consigne lue dans la pièce : consigne_ia, sous-raison piece', () => {
+    for (const c of ['T11', 'T7'] as const) {
+      const { e, s } = lu(c, lues(capture(), codes({ type_piece: 'autre', instruction_detectee: true })));
+      exception(s, 'consigne_ia');
+      assert.ok(sousRaisons(e, s).includes('piece'));
+    }
+  });
+  it('pièce non lue (HEIC ou docx : format, e-mail joint, plus de 5 Mo, plus de 5 pièces, PDF long, refus du lecteur) : veto_non_lue_*, même si une autre pièce est lue', () => {
+    for (const raison of ['format', 'taille', 'nombre', 'pdf_long', 'refus', 'echec_modele', 'plafond', 'arret'] as const) {
+      for (const l of [{ lues: [], nonLue: raison }, { ...lues(capture()), nonLue: raison }]) {
+        const { e, s } = lu('T11', l);
+        resteInattendue(e, s, `non_lue_${raison}`, raison);
+      }
+    }
+    const { e, s } = lu('T11', { lues: [], nonLue: null });
+    resteInattendue(e, s, 'non_lue_sans_piece');
+  });
+  it('défaut visible ou incertain sur un suivi : veto_defaut', () => {
+    for (const d of ['oui', 'incertain'] as const) {
+      const { e, s } = lu('T11', lues(capture(), photo({ defaut_visible: d })));
+      resteInattendue(e, s, 'defaut', d);
+    }
+  });
+  it('photo du produit (ou produit visible hors capture) sur un code qui suppose la marchandise absente : veto_contradiction, ni T7, ni F1', () => {
+    const enMain = [photo(), photo({ etiquette_lisible: 'sans_objet' }), etiquette({ produit_visible: true }), facture({ produit_visible: true })];
+    for (const c of ['T1', 'T2', 'T6', 'T7', 'T10', 'T11', 'T12'] as const) for (const p of enMain) {
+      // T6 avec une facture ou une étiquette : d'abord redondante (le n° est peut-être joint), à l'équipe aussi.
+      const veto = c === 'T6' && p.type_piece !== 'photo_produit' ? 'redondante' : 'contradiction';
+      const { e, s } = lu(c, lues(p));
+      resteInattendue(e, s, veto, `${c} ${p.type_piece}`);
+      assert.notEqual(s.diagnostic.sousRaisonPieces, 'inattendues_neutres', c);
+    }
+  });
+  it('attestation, pièce d\'identité, pièce autre ou illisible, non demandées : veto_type', () => {
+    for (const p of [codes({ type_piece: 'attestation', produit_visible: false }), codes({ type_piece: 'piece_identite', produit_visible: false }), codes({ type_piece: 'autre' }), codes({ type_piece: 'illisible' })]) {
+      const { e, s } = lu('T11', lues(p));
+      resteInattendue(e, s, 'type', p.type_piece);
+    }
+  });
+  it('le modèle redemanderait ce qui est joint : T6 avec une capture, une facture ou une étiquette ; T7 avec une attestation ou une pièce d\'identité', () => {
+    for (const [c, p] of [['T6', capture()], ['T6', facture()], ['T6', etiquette()], ['T7', codes({ type_piece: 'attestation', produit_visible: false })], ['T7', codes({ type_piece: 'piece_identite', produit_visible: false })]] as const) {
+      const { e, s } = lu(c, lues(p));
+      resteInattendue(e, s, 'redondante', `${c} ${p.type_piece}`);
+    }
+  });
+  it('texte hors codes ouvrables (exception, T4, T9, T16, « Merci », « voir photo ») : jamais pieces_a_lire, jamais l\'envoi du texte', () => {
+    const sansAB = (e: Entree): void => { e.A = null; e.B = null; };
+    const cas: [string, Options, string | null][] = [
+      ['commande en préparation en retard (exception)', { intention: 'suivi_colis', commande: { etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED', livreeIlYaJours: null } }, null],
+      ['erreur de produit : T4', {}, 'T4'],
+      ['message pas clair : T9', {
+        intention: 'sans_demande', texte: 'Bonjour, j\'ai un souci avec ma commande #15432, voici une capture. Merci de revenir vers moi.', passage: 'j\'ai un souci avec ma commande',
+        a: { precisionRequise: { manque: 'objet_de_la_demande' } }, b: { precisionRequise: { manque: 'objet_de_la_demande' } },
+        commande: { etat: 30, etatsColis: [30], colise: true, ageColisageMinJO: 0, ageColisageMaxJO: 0, fulfillment: 'UNFULFILLED', livreeIlYaJours: null },
+      }, 'T9'],
+      ['produit défectueux : T16', { intention: 'produit_defectueux', texte: 'Bonjour, commande #15432 : le tube de teinture reçu fuit, il est ouvert à l\'arrière.', passage: 'le tube de teinture reçu fuit' }, 'T16'],
+      ['« Merci » après un de nos envois (jamais CLOS)', { texte: 'Merci', passage: 'Merci', entree: (e) => { e.fil.messagesSortants = 1; sansAB(e); } }, null],
+      ['« voir photo » (moins de 3 mots)', { texte: 'voir photo', passage: 'voir photo', entree: sansAB }, null],
+    ];
+    for (const [nom, o, code] of cas) {
+      assert.equal(router(entree({ ...o, piecesJointes: 0 })).codeMessage, code, `décor ${nom}`);
+      const coupee = router(entree(o));
+      assert.equal(coupee.diagnostic.texteInattendu?.codeMessage ?? null, code, nom);
+      for (const l of [undefined, lues(capture()), lues(photo())]) {
+        const s = router(entree({ ...o, lecture: true, ...(l === undefined ? {} : { pieces: l }) }));
+        exception(s, 'piece_jointe_inattendue');
+        assert.equal(s.diagnostic.texteInattendu?.motif, coupee.diagnostic.texteInattendu?.motif, nom);
+      }
+    }
+  });
+  it('codes posés (routage avec doublons) : la garde porte sur la route du texte, jamais sur routeAujourdhui ; texte en exception, aucune lecture comptée', () => {
+    const sansAB = (e: Entree): void => { e.A = null; e.B = null; };
+    // « Merci » : route cible aucune_action (CLOS), routeAujourdhui exception. Codes lus : le veto « code » est noté, jamais CLOS.
+    const merci = entree({ texte: 'Merci', passage: 'Merci', lecture: true, pieces: lues(capture()), entree: (e) => { e.fil.messagesSortants = 1; sansAB(e); } });
+    const m = router(merci);
+    resteInattendue(merci, m, 'code');
+    // Texte en exception (commande en préparation en retard) avec une consigne dans la pièce : la sortie d'avant, sans veto ni consigne_ia.
+    const retard = entree({ intention: 'suivi_colis', lecture: true, pieces: lues(capture({ instruction_detectee: true })), commande: { etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED', livreeIlYaJours: null } });
+    const r = router(retard);
+    exception(r, 'piece_jointe_inattendue');
+    assert.ok(!sousRaisons(retard, r).some((c) => c.startsWith('veto_')), sousRaisons(retard, r).join(','));
+  });
+  it('photo du défaut et demande d\'échange : jamais T16', () => {
+    const o: Options = { intention: 'produit_defectueux', texte: 'Bonjour, commande #15432 : le tube de teinture reçu fuit, je voudrais un échange, voici la photo.', passage: 'le tube de teinture reçu fuit' };
+    for (const l of [undefined, lues(photo({ defaut_visible: 'oui' })), lues(photo())]) {
+      const s = router(entree({ ...o, lecture: true, ...(l === undefined ? {} : { pieces: l }) }));
+      exception(s, 'piece_jointe_inattendue');
+      assert.notEqual(s.diagnostic.texteInattendu?.codeMessage, 'T16');
+    }
+  });
+  it('lecture coupée : sortie d\'aujourd\'hui, codes présents ou non', () => {
+    for (const c of Object.keys(CAS) as Cas[]) for (const lecture of [undefined, false]) for (const l of [undefined, lues(capture())]) {
+      const e = entree({ ...CAS[c], lecture, ...(l === undefined ? {} : { pieces: l }) });
+      const s = router(e);
+      exception(s, 'piece_jointe_inattendue');
+      assert.deepEqual(sousRaisons(e, s), ['jointe', `texte_${sansPiece(c).motif}`], c);
+      assert.equal(s.diagnostic.texteInattendu?.codeMessage, c);
+    }
+  });
+  it('image en ligne au-dessus du seuil avec la pièce jointe : aucune lecture (elle ne serait pas lue)', () => {
+    for (const l of [undefined, lues(capture())]) {
+      const s = router(entree({ ...CAS.T11, lecture: true, ...(l === undefined ? {} : { pieces: l }), entree: (e) => { e.imagesEnLigneKo = [40]; } }));
+      exception(s, 'piece_jointe_inattendue');
+    }
+  });
+  it('texte lu sous un en-tête de la boutique : la garde de lecture n\'est pas desserrée, aucune lecture', () => {
+    for (const l of [undefined, lues(capture())]) {
+      const s = router(entree({ ...CAS.T11, lecture: true, ...(l === undefined ? {} : { pieces: l }), entree: (e) => { e.lecture = { sousEnteteBoutique: 1, masquesDansOriginal: 0, nonLatineRetiree: 0 }; } }));
+      exception(s, 'piece_jointe_inattendue');
+    }
+  });
+  it('fil en attente des pièces demandées : la règle d\'avant (pieces_rattachees), jamais la voie non demandée', () => {
+    const s = router(attente('JUSTIFICATIFS_DEMANDES', { lecture: true, pieces: lues(capture()) }));
+    exception(s, 'pieces_non_conformes');
+  });
+});
+
+describe('règles pures de la pièce non demandée (core/route/pieces.ts)', () => {
+  it('liste fermée des codes ouvrables : jamais T4, T9, T13, T15, T16, T18', () => {
+    assert.deepEqual([...CODES_OUVRABLES_PIECE], ['T1', 'T2', 'T3', 'T6', 'T7', 'T10', 'T11', 'T12']);
+    for (const c of ['T4', 'T5', 'T8', 'T9', 'T13', 'T15', 'T16', 'T18', null]) assert.equal(estCodeOuvrablePiece(c), false, String(c));
+  });
+  it('vetoPieceNonDemandee : ordre des vetos', () => {
+    assert.equal(vetoPieceNonDemandee(lues(capture()), 'T11'), null);
+    assert.equal(vetoPieceNonDemandee(lues(photo()), 'T3'), null);
+    assert.equal(vetoPieceNonDemandee(lues(capture({ produit_visible: true })), 'T11'), null);
+    for (const c of ['T1', 'T2', 'T6', 'T7', 'T10', 'T11', 'T12']) assert.equal(vetoPieceNonDemandee(lues(photo()), c), 'contradiction', c);
+    assert.equal(vetoPieceNonDemandee(lues(photo({ defaut_visible: 'oui' })), 'T11'), 'defaut');
+    assert.equal(vetoPieceNonDemandee({ ...lues(codes({ instruction_detectee: true })), nonLue: 'format' }, 'T11'), 'non_lue_format');
+    assert.equal(vetoPieceNonDemandee(lues(capture({ instruction_detectee: true })), 'T4'), 'consigne');
+    assert.equal(vetoPieceNonDemandee(lues(capture()), 'T4'), 'code');
+    assert.equal(vetoPieceNonDemandee(lues(capture()), null), 'code');
+    assert.equal(vetoPieceNonDemandee(lues(codes({ type_piece: 'attestation' })), 'T7'), 'redondante');
+    assert.equal(vetoPieceNonDemandee(lues(codes({ type_piece: 'attestation' })), 'T11'), 'type');
+    assert.equal(vetoPieceNonDemandee(lues(capture({ defaut_visible: 'incertain' })), 'T11'), 'defaut');
+  });
+  it('contexte de lecture : celui du flux qui attend, sinon neutre (sans transporteur ni prénom) ; aucune pièce jointe : null', () => {
+    assert.deepEqual(contexteLecture(attente('ATTESTATION_ATTENDUE', { commande: { carrierCode: 'DPD_FR', prenom: 'Alice' } })), { intention: 'livre_non_recu', carrierCode: 'DPD_FR', prenom: 'Alice' });
+    assert.deepEqual(contexteLecture(entree({ commande: { prenom: 'Alice' } })), { intention: 'non_demandee', carrierCode: null, prenom: null });
+    assert.equal(contexteLecture(entree({ piecesJointes: 0 })), null);
   });
 });

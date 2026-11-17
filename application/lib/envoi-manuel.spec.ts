@@ -5,8 +5,10 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { reessais } from '../../connectors/gmail.ts';
 import { empreinteTexte } from '../../connectors/gmail-brouillons.ts';
-import { hacherDemandeur } from '../../store/db.ts';
+import { hacherDemandeur, resumerEnvoisDuFil } from '../../store/db.ts';
 import { SIGNATURE_EQUIPE, TEXTE_PREREMPLI } from './libelles.ts';
+import { SIGNATURE_MODELE } from '../../core/modeles.ts';
+import { SIGNATURE_CODE } from '../../core/proposition.ts';
 import { annulerEnvoiManuel, departPrevu, libelleDepart, outilsEnvoiManuelReels, preparerEnvoiManuel, validerTexte, TEXTE_MAX } from './envoi-manuel.ts';
 import type { DepotEnvoiManuel, OutilsEnvoiManuel } from './envoi-manuel.ts';
 
@@ -47,13 +49,13 @@ beforeEach(() => {
 afterEach(() => { globalThis.fetch = reseauReel; });
 
 interface Ligne { id: number; filId: string; dossierId: number | null; statut: string; brouillonId: string | null; empreinte: string; auteur: string; texteJamais?: never }
-function depot(o: { actif?: boolean; arret?: boolean; demandeur?: string | null; fils?: string[]; autoEnAttente?: boolean; reglagesIllisibles?: boolean } = {}): DepotEnvoiManuel & { lignes: Ligne[]; reglagesLus: number } {
+function depot(o: { actif?: boolean; arret?: boolean; demandeur?: string | null; fils?: string[]; autoEnAttente?: boolean; reglagesIllisibles?: boolean; nos?: Awaited<ReturnType<DepotEnvoiManuel['nos']>> } = {}): DepotEnvoiManuel & { lignes: Ligne[]; reglagesLus: number } {
   const lignes: Ligne[] = [];
   const d: DepotEnvoiManuel & { lignes: Ligne[]; reglagesLus: number } = {
     lignes, reglagesLus: 0,
     async reglages() { d.reglagesLus++; if (o.reglagesIllisibles) throw new Error('valeur inconnue'); return { arret: o.arret ?? false, actif: o.actif ?? true }; },
     async dossier(id) { return id === 7 ? { demandeurHache: o.demandeur === undefined ? hacherDemandeur(CLIENTE) : o.demandeur, fils: o.fils ?? ['f1'] } : null; },
-    async nos() { return { messageIds: [], gmailIds: [] }; },
+    async nos() { return o.nos ?? { messageIds: [], gmailIds: [] }; },
     async autoEnAttente() { return o.autoEnAttente ?? false; },
     async enAttente(filId) {
       if (lignes.some((l) => l.filId === filId && ['brouillon_prevu', 'planifie', 'prevu'].includes(l.statut))) return true;
@@ -89,12 +91,16 @@ const routesOk: [RegExp, (a: Appel) => Response][] = [
 ];
 
 describe('signature de l\'équipe (lot L15, Simon 2026-11-13)', () => {
-  it('formule unique : « Belle journée à vous, » puis « L’équipe Brow.X Professionnel » (apostrophe typographique, sans émoji), comme les modèles de templates/', () => {
-    assert.equal(SIGNATURE_EQUIPE, 'Belle journée à vous,\nL’équipe Brow.X Professionnel');
-    assert.doesNotMatch(SIGNATURE_EQUIPE, /\p{Extended_Pictographic}/u);
+  // Inversé à dessein le 2026-11-16 (décision G2 de Simon, docs/propositions-brow-x.md) : la signature porte désormais ✨ (U+2728 seul, sans U+FE0F).
+  it('formule unique : « Belle journée à vous, » puis « L’équipe Brow.X Professionnel ✨ » (apostrophe typographique, U+2728 sans U+FE0F), comme les modèles de templates/ et la proposition de l\'IA', () => {
+    assert.equal(SIGNATURE_EQUIPE, 'Belle journée à vous,\nL\u2019équipe Brow.X Professionnel \u2728');
+    assert.equal(SIGNATURE_EQUIPE, SIGNATURE_CODE);
+    assert.ok(SIGNATURE_EQUIPE.includes('\u2728'));
+    assert.ok(!SIGNATURE_EQUIPE.includes('\uFE0F'));
     const modele = (nom: string) => readFileSync(new URL(`../../templates/${nom}`, import.meta.url), 'utf8');
     assert.ok(modele('client-colisee-en-attente.fr.md').includes('Belle journée à vous,'));
-    assert.ok(modele('client-colis-en-acheminement.fr.md').includes('L’équipe Brow.X Professionnel'));
+    assert.ok(modele('client-colis-en-acheminement.fr.md').includes(SIGNATURE_MODELE));
+    assert.ok(SIGNATURE_EQUIPE.endsWith(SIGNATURE_MODELE));
     assert.equal(TEXTE_PREREMPLI, `\n\n${SIGNATURE_EQUIPE}`);
   });
   it('préremplie et modifiable : le texte et la formule passent tels quels, rien n\'est ajouté ; effacée, rien ne revient', () => {
@@ -257,6 +263,27 @@ describe('preparerEnvoiManuel : ordre C16 et refus', () => {
     assert.deepEqual(issue, { issue: 'refus', code: 'fil_refuse', detail: 'nouveau_message' });
     assert.equal(d.lignes.length, 0);
   });
+
+  // Lot 5 (2026-11-16) : réponse d'attente (MESSAGES_ATTENTE, T15) partie après le message de la cliente. Chemin du clic : nos du fil résumés par la
+  // vraie fonction du dépôt (resumerEnvoisDuFil), passés par preparerEnvoiManuel à controlerFilManuel. T15 n'empêche pas la réponse promise ; T1 la refuse.
+  for (const [code, attendu] of [['T15', 'accepte'], ['T1', 'reponse_deja_partie']] as const) {
+    it(`réponse automatique ${code} partie après la cliente : ${attendu === 'accepte' ? 'la réponse de l\'équipe est réservée' : 'fil_refuse (reponse_deja_partie)'}`, async () => {
+      simule([routesOk[0]!, [/\/threads\/f1\?/, () => json(filGmail([{
+        id: 'a1', labelIds: ['SENT'], internalDate: String(Date.parse('2026-11-10T08:00:00Z')),
+        payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: BOITE }, { name: 'To', value: CLIENTE }, { name: 'Subject', value: 'Re: Mon colis' }, { name: 'Message-ID', value: '<a1@boite.test>' }], body: { data: b64('Bonjour,') } },
+      }]))], routesOk[2]!]);
+      const nos = resumerEnvoisDuFil([{ codeMessage: code, statut: 'envoye', le: new Date('2026-11-10T08:00:00Z'), messageId: '<a1@boite.test>', gmailMessageId: 'a1' }]).nos;
+      const d = depot({ nos });
+      const issue = await preparerEnvoiManuel(d, outilsEnvoiManuelReels(ENV), q);
+      if (attendu === 'accepte') {
+        assert.notEqual(issue.issue, 'refus', JSON.stringify(issue));
+        assert.equal(d.lignes.length, 1);
+      } else {
+        assert.deepEqual(issue, { issue: 'refus', code: 'fil_refuse', detail: 'reponse_deja_partie' });
+        assert.equal(d.lignes.length, 0);
+      }
+    });
+  }
 
   it('Gmail illisible : gmail_indisponible, rien d\'écrit', async () => {
     simule([routesOk[0]!, [/\/threads\//, () => json({ error: { code: 404, message: 'x', status: 'NOT_FOUND' } }, 404)]]);

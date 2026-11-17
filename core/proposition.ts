@@ -40,8 +40,8 @@ export const NOM_OUTIL = 'proposer_reponse';
 export const CHOIX_PROPOSITION = [...CODES_MESSAGE, 'texte_ia'] as const;
 export type ChoixProposition = CodeMessage | 'texte_ia';
 // Formule de fin ajoutée par le code (copie de application/lib/libelles.ts SIGNATURE_EQUIPE, égalité vérifiée par un test) : jamais écrite par
-// le modèle, jamais stockée dans le gabarit.
-export const SIGNATURE_CODE = 'Belle journée à vous,\nL’équipe Brow.X Professionnel';
+// le modèle, jamais stockée dans le gabarit. Signature ✨ des modèles (core/modeles.ts SIGNATURE_MODELE, décision G2 du 2026-11-16).
+export const SIGNATURE_CODE = 'Belle journée à vous,\nL\u2019équipe Brow.X Professionnel \u2728';
 
 // --- Filtre de code ---
 // Principe (coordination, 2026-11-13) : en ombre, un refus de trop coûte un point de mesure ; une donnée personnelle ou une promesse en base
@@ -170,15 +170,20 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T7: 'colis livré mais non reçu : vérifications demandées à la cliente',
   T8: 'colis livré mais non reçu : litige accepté',
   T9: 'message pas clair : demande de précision ouverte',
-  // T10 à T12 : hors de CODES_MESSAGE, donc jamais proposés à l'IA (contraintes SQL de propositions.choix) ; rôle pour le type seulement.
+  // T10 à T18 : hors de CODES_MESSAGE, donc jamais proposés à l'IA (contraintes SQL de propositions.choix) ; rôle pour le type seulement.
   T10: 'commande en préparation, suivi à venir',
   T11: 'colis en acheminement, lien de suivi',
   T12: 'colis disponible au point relais, lien de retrait',
+  T13: 'commande trop avancée pour être annulée ou modifiée',
+  T15: 'question produit : réponse d’attente',
+  T16: 'produit défectueux : demande de photos',
+  T18: 'partenariat : réponse d’attente',
 };
 
 // Exemples de ton : textes Brow.X (templates/) qui passent eux-mêmes le filtre, formule de fin retirée, {numero_commande} devenu {commande}.
 export const CODES_EXEMPLES: readonly CodeMessage[] = ['T9', 'T2', 'T6'];
-const FIN = /^\s*(?:à très bientôt|bien cordialement|cordialement|belle journée à vous|l’équipe brow\.x professionnel)\s*,?\s*$/i;
+// La signature des modèles porte ✨ depuis le 2026-11-16 (G2) : sans « (?: ✨)? », elle resterait dans l'exemple et le filtre le refuserait (« signature »).
+const FIN = /^\s*(?:à très bientôt|bien cordialement|cordialement|belle journée à vous|l’équipe brow\.x professionnel(?: \u2728)?)\s*,?\s*$/iu;
 let exemples: string[] | null = null;
 export function exemplesBrowX(): string[] {
   exemples ??= CODES_EXEMPLES.map((c) => {

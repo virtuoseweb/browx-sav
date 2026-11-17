@@ -18,9 +18,9 @@ const noeud = (id: string) => NOEUDS.find((n) => n.id === id)!;
 describe('compteurs par sortie', () => {
   it('requête : hors rejeu, depuis le début de la période, groupée par la clé de sortie', () => {
     const q = requeteComptesParSortie(db, new Date('2026-11-05T10:00:00Z')).toSQL();
-    assert.match(q.sql, /^select "route", "code_message", "motif", "regle", (?:"decisions"\.)?"message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\):', count\(\*\) from "decisions"/);
+    assert.match(q.sql, /^select "route", "code_message", "motif", "regle", (?:"decisions"\.)?"message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\|attente\):', count\(\*\) from "decisions"/);
     assert.match(q.sql, /where \(not "decisions"\."version_routeur" like \$1 and not exists \(select 1 from "decisions" as "d_plus_recente" where "d_plus_recente"\."message_gmail" = "decisions"\."message_gmail" and "d_plus_recente"\."id" > "decisions"\."id" and "d_plus_recente"\."version_routeur" not like \$2\) and "decisions"\."decide_le" >= \$3\)/);
-    assert.match(q.sql, /group by "decisions"\."route", "decisions"\."code_message", "decisions"\."motif", "decisions"\."regle", "decisions"\."message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\):'$/);
+    assert.match(q.sql, /group by "decisions"\."route", "decisions"\."code_message", "decisions"\."motif", "decisions"\."regle", "decisions"\."message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\|attente\):'$/);
     assert.deepEqual(q.params, ['%-rejeu', '%\\-rejeu', '2026-11-05T10:00:00.000Z']); // lot L7a : une re-décision remplace l'origine du même message
     assert.doesNotMatch(requeteComptesParSortie(db, null).toSQL().sql, /decide_le/, 'depuis toujours : pas de borne');
   });
@@ -76,7 +76,7 @@ describe('exceptions de l\'exécuteur des envois', () => {
 
   it('filtre de la file : décisions du routeur seulement, sans paramètre', () => {
     const q = requeteFile(db, { ...SANS_FILTRE, routeur: true }, null, 50).toSQL();
-    assert.match(q.sql, /and not "decisions"\."message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\):'\)/);
+    assert.match(q.sql, /and not "decisions"\."message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\|attente\):'\)/);
     assert.doesNotMatch(requeteFile(db, SANS_FILTRE, null, 50).toSQL().sql, /message_gmail" ~/);
   });
 });
@@ -85,7 +85,8 @@ describe('vue par flux', () => {
   it('le flux d\'une branche vient des envois de ses nœuds (fluxDeDecision), un seul par branche', () => {
     assert.deepEqual(Object.fromEntries(FLUX_DE_BRANCHE), {
       dossier_f2: ['flux_3'], dossier_f3: ['flux_4'], t9: ['precision'], livre_non_recu: ['flux_4'], suivi_colis: ['flux_1'],
-      retractation: ['flux_2'], erreur_preparation: ['flux_3'],
+      retractation: ['flux_2'], erreur_preparation: ['flux_3'], annulation: ['flux_1'],
+      produit_defectueux: ['produit_defectueux'], partenariat: ['partenariat'], // lot 6 (T16, T18)
     });
   });
 
@@ -94,7 +95,14 @@ describe('vue par flux', () => {
     assert.deepEqual(fluxDuNoeud(noeud('t6')), ['flux_4'], 'T6 par modele_brow_x : flux du code');
     assert.deepEqual(fluxDuNoeud(noeud('pieces-rattachees')).sort(), ['flux_3', 'flux_4']);
     assert.deepEqual(fluxDuNoeud(noeud('menace')), []);
-    for (const f of FLUX) assert.ok(NOEUDS.some((n) => fluxDuNoeud(n).includes(f)), f);
+    // Flux déclarés au lot 1 (2026-11-16 : T15, T16, T18), sans nœud tant qu'aucune règle ne les émet : liste exacte, réduite par le lot qui les branche
+    // (lot 5 : T15, nœud question-produit ; lot 6 : T16 et T18, nœuds defaut-t16 et partenariat-t18).
+    const nonEmis: string[] = [];
+    assert.deepEqual(fluxDuNoeud(noeud('question-produit')), ['question_produit']);
+    assert.deepEqual(fluxDuNoeud(noeud('defaut-t16')), ['produit_defectueux']);
+    assert.deepEqual(fluxDuNoeud(noeud('partenariat-t18')), ['partenariat']);
+    assert.deepEqual(fluxDuNoeud(noeud('trop-tard-adresse')), ['flux_1'], 'exception de la branche annulation : flux de T13');
+    for (const f of FLUX) assert.equal(NOEUDS.some((n) => fluxDuNoeud(n).includes(f)), !nonEmis.includes(f), f);
   });
 });
 

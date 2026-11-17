@@ -50,7 +50,7 @@ describe('listes fermées : concordance avec le schéma (contraintes SQL)', () =
   });
   it('les modèles conseillés sont les codes branchés T1 à T9 ; les autres modèles client-* de templates/ restent hors liste', () => {
     assert.deepEqual(MODELES_CONSEILLES, ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'aucun']);
-    assert.equal(readdirSync(new URL('../templates/', import.meta.url)).filter((f) => f.startsWith('client-')).length, 17);
+    assert.equal(readdirSync(new URL('../templates/', import.meta.url)).filter((f) => f.startsWith('client-')).length, 20); // 17 reçus + T16, T18 et colis non retiré (lot 1, 2026-11-16)
   });
 });
 

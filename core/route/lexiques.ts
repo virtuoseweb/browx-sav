@@ -8,7 +8,7 @@ import { LEXIQUE_ES } from './lexique-es.ts';
 import { LEXIQUE_IT } from './lexique-it.ts';
 import { corrigerFautes, jetons, motif, nie, plier, positions } from './texte.ts';
 
-export const VERSION_LEXIQUES = '2026-11-10';
+export const VERSION_LEXIQUES = '2026-11-16.5'; // .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
 
 // Langues comprises (Simon, 2026-11-10) : la réponse part toujours en français avec les modèles de Brow.X.
 export const LANGUES_COMPRISES = ['fr', 'en', 'es', 'it', 'de'] as const;
@@ -50,16 +50,21 @@ const ENVOI_ERRONE = compiler([
   'par erreur dans le colis',
 ]);
 
-const DEFAUT = compiler([
+// Famille « défaut » du §2.1, découpée en deux sous-listes nommées (lot 6, 2026-11-16, T16) ; leur union, plus « défectueux », reste DEFAUT
+// (la famille ne change pas). DOMMAGE_VISIBLE : un dommage qu'une photo montre (T16 demande « une photo sur laquelle le défaut est visible »).
+// DEFAUT_FONCTIONNEL : un produit qui ne marche pas ou ne prend pas ; l'équipe donne d'abord un conseil, une photo n'y montrerait rien.
+// « défectueux » seul ne dit pas lequel des deux : il reste dans DEFAUT seul (T16 exige un dommage visible). Français seulement : les lexiques
+// étrangers ne sont pas découpés, un défaut écrit dans une autre langue reste à l'équipe.
+const DOMMAGE_VISIBLE = compiler([
   'casse|casses|cassent',
   'abime*',
-  'defectueu*',
   'perime*',
   'fuit|fuite|fuites',
   'coule|coules|coulent|coulant',
-  'ouvert|ouverts|ouverte|ouvertes',
   'ecrase*',
   'endommage*',
+]);
+const DEFAUT_FONCTIONNEL = compiler([
   'tient|tiennent pas',
   'cole|colent pas',
   'fonctione*|fonctionent pas',
@@ -68,6 +73,103 @@ const DEFAUT = compiler([
   'seche|seches',
   'durci*',
   'grumeau*',
+]);
+const DEFAUT = [...DOMMAGE_VISIBLE, ...compiler(['ouvert|ouverts|ouverte|ouvertes', 'defectueu*']), ...DEFAUT_FONCTIONNEL];
+
+// Lecture propre à T16 (revue du lot 6, 2026-11-16) : la famille DEFAUT ci-dessus, qui sert de veto à toutes les intentions, ne change pas.
+// (1) « ouvert » n'est pas un dommage visible : c'est souvent le geste de la cliente (« je l'ai ouverte, rien n'est cassé ») ; il reste dans DEFAUT.
+// (2) Le dommage visible est nié aussi par « rien » et « aucun » (« rien n'est cassé », « aucun flacon cassé »), et il ne compte pas quand il porte
+//     sur l'emballage (« colis écrasé », « carton abîmé ») : T16 demande la photo d'un défaut du produit. Échec fermé : une occurrence niée ou
+//     d'emballage n'est pas un dommage, sans effacer une autre occurrence juste (« le colis est écrasé et le flacon cassé » reste visible).
+// (3) T16_BLOQUANTS refuse T16 dès qu'une occurrence existe, sans négation (« je ne sais pas, la pompe fonctionne pas » : le « pas » d'avant ne
+//     l'efface plus) : défaut fonctionnel élargi (plus, jamais, rien ne sort, ne prend pas, assouplir, effet) et produits intacts. « En bon état »
+//     n'y est pas : « colis en bon état mais flacon cassé » est un dommage visible ; « colis écrasé » seul est écarté par l'emballage.
+const NEGATIONS_DOMMAGE = ['rien', 'aucun', 'aucune', 'aucuns', 'aucunes'];
+const EMBALAGE = /^(?:colis|carton|cartons|paquet|paquets|emballage|emballages|boite|boites|enveloppe|envelope|sachet|colissimo)$/;
+const T16_BLOQUANTS = compiler([
+  'tient|tienent|tenu plus|jamais',
+  'cole|colent|colait plus|jamais',
+  'fonctione*|fonctionent plus|mal|jamais',
+  'jamais fonctione*|marche*|pris|tenu|cole',
+  'marche|marchent|marchait plus|mal|jamais',
+  'prend|prenent|prenait pas|plus|jamais|rien',
+  'pas pris|prise',
+  'rien ne|nen sort*',
+  'sort|sortent|sortait pas|plus|rien',
+  'souvre|souvrent pas|plus',
+  'impossible douvri*|dutilise*|dapuye*',
+  'asoupli*',
+  'aucun|pas|sans defet|efet|resultat*',
+  'pas de resultat*|efet',
+  'pas efica*',
+  'intact|intacts|intacte|intactes',
+]);
+
+function dommageVisibleT16(replie: string): boolean {
+  const js = jetons(replie);
+  return posTous(replie, DOMMAGE_VISIBLE).some((i) => {
+    const avant = js.slice(Math.max(0, i - 3), i);
+    return !nie(js, i) && !avant.some((j) => NEGATIONS_DOMMAGE.includes(j) || EMBALAGE.test(j));
+  });
+}
+
+// Partenariat écrit (revue du lot 6, T18) : la catégorie du formulaire n'est qu'une déclaration ; le message doit parler d'un partenariat, et ne
+// demander ni une formation, ni des tarifs ou un achat en gros, ni un emploi. Lu par le routeur sur le texte SANS la ligne « Commande : » du
+// formulaire (le champ n°, obligatoire, est souvent rempli par « partenariat »). Une alternative par jeton ; littéraux repliés à la main.
+const PARTENARIAT_ECRIT = compiler([
+  'colabor*',
+  'partenariat*',
+  'partenaire|partenaires',
+  'ambasad*',
+  'influen*',
+  'createur|createurs|creatrice|creatrices de contenu',
+  'cree|cre|creons du contenu',
+  'ugc',
+  'partnership*',
+  'content creator*',
+]);
+const PAS_UN_PARTENARIAT = compiler([
+  'formation*',
+  'former',
+  'inscri*',
+  'en gros',
+  'tarif*',
+  'prix pro*',
+  'compte pro*',
+  'candidat*',
+  'cv',
+  'stage|stages|stagiaire*',
+  'alternan*',
+  'emploi*',
+  'recrut*',
+  'un|le|ce|du poste',
+  'training*',
+  'job|jobs',
+]);
+export function partenariatEcrit(texteSansChampCommande: string): boolean {
+  const replie = plier(texteSansChampCommande);
+  return aUnMotif(replie, PARTENARIAT_ECRIT) && !aUnMotif(replie, PAS_UN_PARTENARIAT);
+}
+
+// Démarchage commercial (lot 6, 2026-11-16, T18) : une offre de vente, de distribution ou de service n'est pas la proposition de partenariat
+// à laquelle T18 répond (« nous étudions chaque proposition de partenariat »). Une alternative par jeton ; littéraux repliés à la main (lettres
+// doublées réduites : « grossiste » s'écrit « grosiste », « reseller » « reseler »). Entrées anglaises : aucune ne devient un mot français une fois
+// repliée. Échec fermé : une créatrice qui écrit « référencer » ou « distribution » reste à l'équipe.
+const DEMARCHAGE = compiler([
+  'distribut*',
+  'referenc*',
+  'revend*',
+  'grosiste*',
+  'prestataire*',
+  'devis',
+  'agence*',
+  'notre societe',
+  'nos services',
+  'tarif* partenaire*',
+  'distributor*',
+  'wholesale*',
+  'reseler*',
+  'agency|agencies',
 ]);
 
 const SANTE = compiler(['irrit*', 'reaction*', 'allergi*', 'brulure*', 'brule*', 'rougeur*', 'gonfle*', 'demangeaison*', 'infection*']);
@@ -169,12 +271,28 @@ const SIG_AUTRE_COMMANDE = compiler([
   'lautre comande',
   'la precedente',
   'une autre comande',
+  // Lot « commande retrouvée » (2026-11-16) : R6 ne couvre plus un n° ancré (docs/routage.md R6) ; deux commandes nommées sans leur n° gardent le
+  // veto. Jamais les ordinaux, « plusieurs » ni « deux » seul : « c'est ma première commande » dit la fidélité, pas une seconde commande.
+  'mes deux comande*',
+  'mes 2 comande*',
+  'les 2 comande*',
+  // Revue du lot 4 (2026-11-16, version .3) : une autre commande ou plusieurs envois nommés sans leur n°. « mes colis » garde aussi une commande
+  // en plusieurs colis (échec fermé, volume à mesurer en ombre).
+  'comande* precedent*',
+  'precedent* comande*',
+  'lanciene*|anciene* comande*',
+  'mes colis',
+  'mes|les deux|2 colis',
 ]);
 const AUTRE_A = compiler(['aussi', 'non plus']);
 const AUTRE_B = compiler(['comande*', 'colis', 'recu|recue|recus|recues']);
+// « première commande » seulement SUIVIE (un à cinq mots après) d'une arrivée niée (« ma première commande n'est toujours pas arrivée ») ; seule, ou
+// précédée de la négation (« je n'ai pas reçu ma première commande » : une première cliente), elle ne désigne pas une autre commande.
+const PREMIERE_COMANDE = compiler(['premiere comande*']);
+const PAS_ARIVEE = compiler(['pas|jamais arive*|recu*|livre*']);
 
 // --- Preuves positives de la rétractation (§5.3 T3) ---
-const PREUVES_T3 = compiler([
+const SOURCES_PREUVES_T3 = [
   'retourn*',
   'renvoy*',
   'rembours*',
@@ -187,6 +305,22 @@ const PREUVES_T3 = compiler([
   'veux plus',
   'echang*',
   'je me suis trompe*',
+];
+const PREUVES_T3 = compiler(SOURCES_PREUVES_T3);
+// Garde de T9 (lot 2, 2026-11-16, docs/routage.md §4 point 4) : une demande de remboursement reste à l'équipe (Simon, 2026-11-06, liste
+// du point 9), sauf un retour du produit par la cliente, lu en rétractation par A ou par B (core/route.ts : la reprise aboutit à T3).
+// Revue du lot 2 : seuls les verbes de retour comptent ; « veux plus », « plus besoin », « ne convient pas », « je me suis trompée » disent
+// un choix, pas un retour. FAUX_RETOURS retire les emplois qui ne sont pas un retour (réexpédition, « je suis retournée à », « notre
+// échange ») : présents n'importe où, ils retirent l'exemption (la demande reste à l'équipe, jamais une mauvaise réponse).
+const REMBOURSEMENT = compiler(['rembours*']);
+const RETOURS_PRODUIT = compiler(['retourn*', 'renvoy*', 'echang*', 'retractation*']);
+const FAUX_RETOURS = compiler([
+  'me|nous renvoy*',
+  'me|nous le|la|les renvoy*',
+  'renvoy* moi|nous',
+  'renvoy* un|une|nouveau|nouvele|autre',
+  'suis|es|est|sommes|etes|sont retourne*',
+  'notre|nos echang*',
 ]);
 const PASSE_COMPOSE = compiler(['jai|ai|lai|avons renvoye*|retourne*|rembourse*', 'vous ai|vous avons renvoye*|retourne*|rembourse*']);
 
@@ -311,6 +445,12 @@ function cooccurrence(replie: string, a: RegExp[], b: RegExp[], fenetre: number)
   return pa.some((i) => pb.some((j) => Math.abs(i - j) <= fenetre));
 }
 
+// B commence de 1 à `fenetre` jetons APRÈS A (ordre imposé, contrairement à cooccurrence).
+function suivi(replie: string, a: RegExp[], b: RegExp[], fenetre: number): boolean {
+  const pb = posTous(replie, b);
+  return posTous(replie, a).some((i) => pb.some((j) => j - i >= 1 && j - i <= fenetre));
+}
+
 // Marqueur d'une famille « défaut » : annulé par une négation dans les trois mots qui précèdent.
 function marqueurNonNie(replie: string, re: RegExp[]): boolean {
   const js = jetons(replie);
@@ -340,8 +480,18 @@ export interface Lecture {
   bloquantReprise: boolean;
   marqueurCloture: boolean;
   preuveT3: boolean;
+  // « rembours* » ou clé `remboursement` étrangère. Pas d'annulation par négation : « je ne veux pas de remboursement » part à l'équipe.
+  remboursement: boolean;
+  // `remboursement` sans verbe de retour du produit (RETOURS_PRODUIT hors FAUX_RETOURS, ou clé `retour` étrangère), toutes langues
+  // confondues. La garde de T9 exige en plus une lecture `retractation` de A ou de B pour exempter (core/route.ts).
+  remboursementSansRetour: boolean;
   // Référence temporelle étrangère : R5 ne la vérifie pas, exception (lexique-bloquant.ts).
   referenceTemporelleEtrangere: boolean;
+  // Sous-listes de la famille « défaut » (T16), français seulement, annulées par une négation comme la famille.
+  dommageVisible: boolean;
+  defautFonctionnel: boolean;
+  // Démarchage commercial (T18), sans annulation par négation : « nous ne sommes pas distributeur » reste à l'équipe.
+  demarchage: boolean;
 }
 
 // `sansPointRelais` (T12 seulement, Simon, 2026-11-15, à confirmer par Brow.X) : la mention « point relais » de la cliente ne déclenche pas
@@ -373,6 +523,13 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
     demande: demande || ou('demande'),
   };
 
+  const remboursement = aUnMotif(replie, REMBOURSEMENT) || ou('remboursement');
+  // Clé `retour` étrangère : seulement dans la langue détectée du message (revue du lot 2 : « Envoyé depuis Return Mail » n'est pas un
+  // retour). Les lexiques étrangers s'appliquent à tout message ; une exemption ne doit pas venir d'un mot pris dans une autre langue.
+  const langue = langueDetectee(texteBrut);
+  const retourEtranger = etrangers.some((m, i) => m.retour && LEXIQUES_ETRANGERS[i]!.langue === langue);
+  const retourProduit = (aUnMotif(replie, RETOURS_PRODUIT) && !aUnMotif(replie, FAUX_RETOURS)) || retourEtranger;
+
   const signaux = new Set<Signal>(etrangers.flatMap((m) => m.signaux));
   if (defaut) signaux.add('defaut');
   if (sante) signaux.add('sante');
@@ -381,7 +538,8 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
   if (aUnMotif(replie, SIG_RETOUR_POSTE)) signaux.add('retour_deja_poste');
   if (cooccurrence(replie, PARCOURS_A, PARCOURS_B, 5)) signaux.add('parcours_deja_tente');
   if (aUnMotif(replie, SIG_VERIFICATIONS)) signaux.add('verifications_deja_faites');
-  if (aUnMotif(replie, SIG_AUTRE_COMMANDE) || cooccurrence(replie, AUTRE_A, AUTRE_B, 3)) signaux.add('autre_commande');
+  if (aUnMotif(replie, SIG_AUTRE_COMMANDE) || cooccurrence(replie, AUTRE_A, AUTRE_B, 3) || suivi(replie, PREMIERE_COMANDE, PAS_ARIVEE, 5))
+    signaux.add('autre_commande');
 
   return {
     replie,
@@ -395,7 +553,13 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
     bloquantReprise: aUnMotif(replie, BLOQUANTS_REPRISE) || ou('bloquantReprise') || /\?/.test(texteBrut),
     marqueurCloture: aUnMotif(replie, BLOQUANTS_CLOTURE) || ou('bloquantReprise') || /\?/.test(texteBrut),
     preuveT3: aUnMotif(replie, PREUVES_T3),
+    remboursement,
+    remboursementSansRetour: remboursement && !retourProduit,
     referenceTemporelleEtrangere: ou('referenceTemporelle'),
+    dommageVisible: dommageVisibleT16(replie),
+    // Bloquant : toute occurrence compte, sans négation (revue du lot 6) ; un « pas » placé avant ne doit pas rouvrir T16.
+    defautFonctionnel: aUnMotif(replie, DEFAUT_FONCTIONNEL) || aUnMotif(replie, T16_BLOQUANTS),
+    demarchage: aUnMotif(replie, DEMARCHAGE),
   };
 }
 

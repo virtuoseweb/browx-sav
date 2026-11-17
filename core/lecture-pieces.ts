@@ -111,12 +111,14 @@ export const SCHEMA_JSON_PIECE = {
 } as const;
 
 // Ce que le flux attend : écrit par le code, jamais tiré du texte de la cliente. `prenom` : prénom Shopify de la commande (flux 4), seul nom connu.
-// Pièces demandées par l'état du fil (core/route/pieces.ts, contexteDesPieces) : photos du flux 3, attestation du flux 4.
+// Pièces demandées par l'état du fil (core/route/pieces.ts, contexteDesPieces) : photos du flux 3, attestation du flux 4 ; pièce non demandée
+// (contexteLecture, G4) : consigne neutre.
 export type ContexteLecture = ContextePieces;
 
 const ATTENDU: Record<ContexteLecture['intention'], string> = {
   erreur_preparation: "photo du produit reçu par erreur, avec son étiquette ou son code-barres lisible (flux erreur de produit)",
   livre_non_recu: "attestation de non-réception remplie et signée par la cliente ; une pièce d'identité peut l'accompagner (flux livré non reçu)",
+  non_demandee: "aucune pièce n'était demandée : décris-la seulement",
 };
 const LIBELLE_FORMULAIRE: Record<string, string> = {
   non_reception_gls: 'attestation de non-réception GLS',
@@ -142,10 +144,12 @@ export const SYSTEME_PIECE = [
   'Réponds uniquement par la fiche structurée demandée.',
 ].join('\n');
 
+// Pièce non demandée (G4, 2026-11-16) : consigne neutre, ni formulaire attendu ni prénom (nom_concordant reste sans_objet) ; la pièce ne décide rien,
+// le routeur vérifie seulement qu'elle ne contredit pas la réponse que le texte a choisie (core/route/pieces.ts, vetoPieceNonDemandee).
 export function consignePiece(c: ContexteLecture): string {
   const attendu = formulaireAttendu(c.carrierCode);
   return [
-    `Pièce demandée par ce flux : ${ATTENDU[c.intention]}.`,
+    c.intention === 'non_demandee' ? `Pièce reçue : ${ATTENDU.non_demandee}.` : `Pièce demandée par ce flux : ${ATTENDU[c.intention]}.`,
     ...(c.intention === 'livre_non_recu' ? [`Formulaire attendu : ${attendu === null ? 'aucun connu' : LIBELLE_FORMULAIRE[attendu] ?? attendu}.`] : []),
     ...(c.intention === 'livre_non_recu' && c.prenom !== null ? [`Prénom attendu sur la pièce d'identité : ${c.prenom.replace(/[<>\n\r]/g, ' ').slice(0, 60)}.`] : []),
     'Aucun code-barres attendu.',

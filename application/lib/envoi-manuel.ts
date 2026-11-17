@@ -64,7 +64,7 @@ export function validerTexte(brut: string): { ok: true; texte: string } | { ok: 
 export interface DepotEnvoiManuel {
   reglages(): Promise<ReglagesEnvoiManuel>;
   dossier(id: number): Promise<{ demandeurHache: string | null; fils: string[] } | null>;
-  nos(filId: string): Promise<{ messageIds: string[]; gmailIds: string[] }>;
+  nos(filId: string): Promise<{ messageIds: string[]; gmailIds: string[]; attente?: string[] }>; // attente : réponses d'attente (lot 5)
   // Ligne manuelle du fil en attente : true ; seulement `ambigu` (peut-être partie, lot L7a) : 'ambigu' ; aucune : false.
   enAttente(filId: string): Promise<boolean | 'ambigu'>;
   autoEnAttente(filId: string): Promise<boolean>; // un envoi automatique du fil (planifie, prevu, ambigu) : jamais deux réponses

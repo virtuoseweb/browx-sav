@@ -332,6 +332,70 @@ describe('lecture des demandes du SAV sur base réelle', { skip: URL_BASE ? fals
     await assert.rejects(() => lireDemandesSav(faux(PLAFOND_DEMANDES + 1), '2026-10-01', '2026-10-31', MAINTENANT), /plafond/);
     assert.equal(PLAFOND_DEMANDES, 20_000);
   });
+
+  // Revue du lot 5 : une réponse d'attente (MESSAGES_ATTENTE, T15) n'est pas une réponse du service. Partie : ni « traitée seule » ni « service puis
+  // équipe » ; en ombre : jamais « aurait traité seul ». Dossiers de décembre (hors de la plage des autres tests), effacés à la fin.
+  it('réponse d\'attente : jamais « traitée seule » ni « aurait traité seul » ; témoins T11 partie et ombre T11 inchangés', async () => {
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: t('2026-12-01T00:00:00Z'), fin: t('2026-12-01T00:00:00Z'), comptes: {} }).returning();
+    const crees: number[] = [];
+    const cas = async (nom: string, jour: string, code: 'T15' | 'T11', o: { parti?: boolean; ombre?: boolean; equipe?: boolean }): Promise<number> => {
+      const ouvert = t(`2026-12-${jour}T09:00:00Z`);
+      const filId = `fil-dec-${nom}`;
+      await db.insert(s.fils).values({ id: filId, etat: 'AUTO' });
+      const [d] = await db.insert(s.dossiers).values({ etat: 'AUTO', ouvertLe: ouvert, majLe: plus(ouvert, 5) }).returning();
+      crees.push(d!.id);
+      await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId });
+      const [dec] = await db.insert(s.decisions).values({
+        passageId: p!.id, filId, messageGmail: `m-${nom}`, versionRouteur: 'v-test', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: code as never,
+        actions: [], motif: 'm', regle: '§test', urgente: false, dossierId: d!.id, decideLe: plus(ouvert, 1),
+      }).returning();
+      if (o.parti) {
+        await db.insert(s.envois).values({ passageId: p!.id, decisionId: dec!.id, filId, messageGmail: `m-${nom}`, codeMessage: code as never, modele: 'm.md', messageId: `<${nom}@example.test>`, statut: 'envoye', dossierId: d!.id, creeLe: plus(ouvert, 2), envoyeLe: plus(ouvert, 10) });
+      }
+      if (o.ombre) {
+        await db.insert(routesOmbre).values({
+          decisionId: dec!.id, filId, messageGmail: `m-${nom}`, memeMessage: true, versionDecision: 'v-test', versionOmbre: 'v-ombre', passageId: p!.id, route: 'modele_brow_x',
+          routeAujourdhui: 'modele_brow_x', codeMessage: code, motif: 'm', regle: '§test', sansClassifieur: false, source: 'chaine',
+        });
+      }
+      if (o.equipe) {
+        await db.insert(s.envoisManuels).values({ filId, dossierId: d!.id, auteur: 'equipe@example.test', messageGmail: `m-${nom}`, demandeurHache: 'h', empreinte: 'e', messageId: `<${nom}-m@example.test>`, statut: 'envoye', creeLe: plus(ouvert, 100), envoyeLe: plus(ouvert, 110) });
+      }
+      return d!.id;
+    };
+    try {
+      const ids2 = {
+        attentePartie: await cas('attentePartie', '02', 'T15', { parti: true }),
+        attentePuisEquipe: await cas('attentePuisEquipe', '03', 'T15', { parti: true, equipe: true }),
+        attenteOmbre: await cas('attenteOmbre', '04', 'T15', { ombre: true }),
+        t11Partie: await cas('t11Partie', '05', 'T11', { parti: true }),
+        t11Ombre: await cas('t11Ombre', '06', 'T11', { ombre: true }),
+        t11PuisAttente: await cas('t11PuisAttente', '07', 'T11', { parti: true }),
+      };
+      // La cliente réécrit après T11 ; la nouvelle décision est une T15, partie : la réponse d'attente après la dernière décision ne fait pas
+      // redevenir la demande « traitée seule » (mutant : MESSAGES_ATTENTE retiré de serviceApresLaDerniereDecision).
+      const ouvert7 = t('2026-12-07T09:00:00Z');
+      const [dec7] = await db.insert(s.decisions).values({
+        passageId: p!.id, filId: 'fil-dec-t11PuisAttente', messageGmail: 'm-t11PuisAttente-2', versionRouteur: 'v-test', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x',
+        codeMessage: 'T15' as never, actions: [], motif: 'm', regle: '§test', urgente: false, dossierId: ids2.t11PuisAttente, decideLe: plus(ouvert7, 300),
+      }).returning();
+      await db.insert(s.envois).values({ passageId: p!.id, decisionId: dec7!.id, filId: 'fil-dec-t11PuisAttente', messageGmail: 'm-t11PuisAttente-2', codeMessage: 'T15' as never, modele: 'm.md', messageId: '<t11PuisAttente-2@example.test>', statut: 'envoye', dossierId: ids2.t11PuisAttente, creeLe: plus(ouvert7, 301), envoyeLe: plus(ouvert7, 310) });
+      const l = await lireDemandesSav(db, '2026-12-01', '2026-12-31', MAINTENANT);
+      const par = Object.fromEntries(Object.entries(ids2).map(([nom, id]) => [nom, l.find((x) => x.id === id)?.traitement]));
+      assert.deepEqual(par, { attentePartie: 'sans_reponse', attentePuisEquipe: 'equipe', attenteOmbre: 'sans_reponse', t11Partie: 'traite_seul', t11Ombre: 'aurait_traite_seul', t11PuisAttente: 'service_puis_equipe' });
+      // Plancher : sur six demandes, seuls les deux témoins comptent pour le service seul.
+      assert.equal(l.filter((x) => x.traitement === 'traite_seul' || x.traitement === 'aurait_traite_seul').length, 2);
+    } finally {
+      await base.sql`delete from routes_ombre where decision_id in (select id from decisions where dossier_id = any(${crees}))`;
+      await base.sql`delete from envois_manuels where dossier_id = any(${crees})`;
+      await base.sql`delete from envois where dossier_id = any(${crees})`;
+      await base.sql`delete from decisions where dossier_id = any(${crees})`;
+      await base.sql`delete from dossiers_fils where dossier_id = any(${crees})`;
+      await base.sql`delete from dossiers where id = any(${crees})`;
+      await base.sql`delete from fils where id like 'fil-dec-%'`;
+    }
+  });
 });
 
 describe('mode d\'envoi du service sur base réelle (§H.5)', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
@@ -344,10 +408,11 @@ describe('mode d\'envoi du service sur base réelle (§H.5)', { skip: URL_BASE ?
   };
   const OUVERT = { envoi_actif: 'oui', mode_cron: 'envoi', mode_flux_1: 'envoi' };
 
-  it('chaque flux a au moins une décision synthétique, toutes de ce flux', () => {
+  it('chaque flux a au moins une décision synthétique, toutes de ce flux ; un flux dont aucun code n\'est émis par le graphe (lot 1) n\'en a aucune', () => {
     assert.ok(FLUX.length >= 5);
+    const nonEmis: string[] = []; // question_produit retiré au lot 5 (T15 branché), produit_defectueux et partenariat au lot 6 (T16, T18)
     for (const f of FLUX) {
-      assert.ok(sortiesDuFlux(f).length > 0, f);
+      assert.equal(sortiesDuFlux(f).length > 0, !nonEmis.includes(f), f);
       for (const x of sortiesDuFlux(f)) assert.equal(fluxDeDecision(x), f, f);
     }
   });
@@ -377,13 +442,20 @@ describe('mode d\'envoi du service sur base réelle (§H.5)', { skip: URL_BASE ?
     assert.deepEqual(await lireModeEnvoiService(b.db), { mode: 'ouvert', fluxOuverts: ['flux_1'] });
   });
 
-  it('le flux « precision » ne porte que T9, bloqué aujourd\'hui : il ne s\'ouvre jamais, même tout posé à envoi', async () => {
+  // Lot 3 (2026-11-16, décision G1) : T9 ouverte au routeur ; le flux « precision » s'ouvre comme les autres, seulement tout posé à envoi.
+  it('le flux « precision » ne porte que T9, ouverte depuis le lot 3 : ouvert tout posé à envoi, coupé sans envoi_actif', async () => {
     await poser({ envoi_actif: 'oui', mode_cron: 'envoi', mode_precision: 'envoi' });
+    assert.deepEqual(await lireModeEnvoiService(b.db), { mode: 'ouvert', fluxOuverts: ['precision'] });
+    await poser({ mode_cron: 'envoi', mode_precision: 'envoi' });
     assert.deepEqual(await lireModeEnvoiService(b.db), { mode: 'coupe', fluxOuverts: [] });
   });
 
-  it('chaque flux qui a un code ou une route actifs s\'ouvre seul, hors « precision » (attendus écrits en dur)', async () => {
-    const attendu: Record<string, boolean> = { flux_1: true, flux_2: true, flux_3: true, flux_4: true, precision: false };
+  // Lot 1 (2026-11-16) : produit_defectueux (T16), partenariat (T18) avaient un code déclaré qu'aucune règle n'émettait. Lot 5 : question_produit (T15)
+  // est émis par le graphe ; lot 6 : T16 et T18 le sont aussi, tous les flux s'ouvrent comme les autres.
+  it('chaque flux qui a un code ou une route actifs s\'ouvre seul, « precision » compris (lot 3), hors flux dont aucun code n\'est émis (attendus écrits en dur)', async () => {
+    const attendu: Record<string, boolean> = {
+      flux_1: true, flux_2: true, flux_3: true, flux_4: true, precision: true, question_produit: true, produit_defectueux: true, partenariat: true,
+    };
     assert.deepEqual(Object.keys(attendu).sort(), [...FLUX].sort());
     for (const [f, ouvert] of Object.entries(attendu)) {
       await poser({ envoi_actif: 'oui', mode_cron: 'envoi', [`mode_${f}`]: 'envoi' });
@@ -423,8 +495,8 @@ describe('mode d\'envoi du service sur base réelle (§H.5)', { skip: URL_BASE ?
       const attendus: string[] = [];
       for (const f of FLUX) {
         const r = await reglagesAvantEcriture(b.db, f);
-        // les décisions réelles d'envoi d'un flux : une route du flux ou un message actif ; T9 (flux precision) est bloqué, route d'aujourd'hui en exception
-        const reelles = f === 'precision' ? [{ route: 'modele_brow_x', routeAujourdhui: 'exception', codeMessage: 'T9' }] : [{ route: f === 'flux_1' ? 'flux_1_A2' : f, routeAujourdhui: f === 'flux_1' ? 'flux_1_A2' : f }];
+        // les décisions réelles d'envoi d'un flux : une route du flux ou un message actif ; T9 (flux precision) est ouverte depuis le lot 3 (2026-11-16)
+        const reelles = f === 'precision' ? [{ route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T9' }] : [{ route: f === 'flux_1' ? 'flux_1_A2' : f, routeAujourdhui: f === 'flux_1' ? 'flux_1_A2' : f }];
         if (!r.arret && r.envoiActif && !r.disjoncteurOuvert && reelles.some((x) => modeEffectif(modeCron, x, modes) === 'envoi')) attendus.push(f);
       }
       assert.deepEqual((await lireModeEnvoiService(b.db)).fluxOuverts, attendus, JSON.stringify(c));

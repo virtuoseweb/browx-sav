@@ -114,18 +114,36 @@ const deLEquipe = (m: MessageGmail, boite: string): boolean => estAdresseBrowX(m
 export interface NosEnvois {
   messageIds: Set<string>;
   gmailIds: Set<string>;
+  // Réponses d'attente automatiques (MESSAGES_ATTENTE, lot 5 du 2026-11-16), sous-ensemble des deux ensembles ci-dessus : Message-ID normalisés et
+  // ids Gmail. Lu par controlerFilManuel seul (jobs/envoi-manuel.ts) ; absent : aucune.
+  attente?: { messageIds: Set<string>; gmailIds: Set<string> };
 }
 
 const idNormalise = (id: string): string => id.trim().toLowerCase();
 
 export const SANS_NOS_ENVOIS: NosEnvois = { messageIds: new Set(), gmailIds: new Set() };
 
-export function nosEnvois(lus: { messageIds: string[]; gmailIds: string[] } | null): NosEnvois {
-  return lus === null ? SANS_NOS_ENVOIS : { messageIds: new Set(lus.messageIds.map(idNormalise)), gmailIds: new Set(lus.gmailIds) };
+// `attente` : identifiants mêlés (Message-ID et ids Gmail) des réponses d'attente, comme store/db.ts les résume (resumerEnvoisDuFil) ; chacun n'est
+// retenu que s'il figure aussi parmi nos envois (jamais une attente qui ne serait pas un des nôtres).
+export function nosEnvois(lus: { messageIds: string[]; gmailIds: string[]; attente?: string[] } | null): NosEnvois {
+  if (lus === null) return SANS_NOS_ENVOIS;
+  const messageIds = new Set(lus.messageIds.map(idNormalise));
+  const gmailIds = new Set(lus.gmailIds);
+  const attente = lus.attente ?? [];
+  return {
+    messageIds, gmailIds,
+    attente: {
+      messageIds: new Set(attente.map(idNormalise).filter((id) => messageIds.has(id))),
+      gmailIds: new Set(attente.filter((id) => gmailIds.has(id))),
+    },
+  };
 }
 
-export const estNotreEnvoi = (m: MessageGmail, nos: NosEnvois): boolean =>
+export const estNotreEnvoi = (m: MessageGmail, nos: Pick<NosEnvois, 'messageIds' | 'gmailIds'>): boolean =>
   nos.gmailIds.has(m.id) || (m.entetes['message-id'] !== undefined && nos.messageIds.has(idNormalise(m.entetes['message-id'])));
+
+// Une de nos réponses d'attente automatiques (MESSAGES_ATTENTE) : seule exception à « jamais deux réponses » pour l'envoi de l'équipe.
+export const estNotreAttente = (m: MessageGmail, nos: NosEnvois): boolean => nos.attente !== undefined && estNotreEnvoi(m, nos.attente);
 
 // Lot E1 : auteur du dernier message du fil lu (un code, jamais un texte), pour le seul classement de l'équipe : aucune décision du service n'en
 // dépend. Ne sont pas des messages : un brouillon (DRAFT : le texte d'un envoi manuel attend dans un brouillon de la boîte) et une réponse
@@ -651,11 +669,18 @@ export function joursOuvresEntre(depuis: number, maintenant: Date): number {
   return n;
 }
 
-const joursOuvresDepuis = (instant: Date, maintenant: Date): number => joursOuvresEntre(jourParis(instant), maintenant);
+export const joursOuvresDepuis = (instant: Date, maintenant: Date): number => joursOuvresEntre(jourParis(instant), maintenant);
 
 function joursDepuis(valeur: string | null, maintenant: Date): number | null {
   const j = valeur === null ? null : jourDe(valeur);
   return j === null ? null : Math.max(0, jourParis(maintenant) - j);
+}
+
+// Jours ouvrés depuis une date (création Shopify, ShippingDate) ; null si illisible. Garde d'âge de T10 (core/route.ts, §3.1 A, 2026-11-16),
+// rejouée à l'exécution avec celle de T11 (jobs/actions.ts, gardeTemporelle).
+export function joursOuvresDepuisDate(valeur: string | null, maintenant: Date): number | null {
+  const j = valeur === null ? null : jourDe(valeur);
+  return j === null ? null : joursOuvresEntre(j, maintenant);
 }
 
 // Premier passage : deux jours ouvrés en arrière, à la même heure.
@@ -726,11 +751,13 @@ export function ecartLignes(e: ExpeditionFuturlog): boolean | null {
   return [...commande].some(([code, q]) => colis.get(code) !== q);
 }
 
-// La ShippingDate la plus récente des colis : l'immobilité la plus courte, donc la plus prudente.
-function derniereExpedition(e: ExpeditionFuturlog): string | null {
-  const dates = e.colis.map((c) => c.dateExpedition).filter((d): d is string => d !== null && jourDe(d) !== null);
-  return dates.length === 0 ? null : dates.reduce((a, b) => (jourDe(a)! >= jourDe(b)! ? a : b));
+// La ShippingDate la plus récente des colis : l'immobilité la plus courte, donc la plus prudente. Lue aussi à l'exécution de T11
+// (jobs/actions.ts, gardeTemporelle) sur les dates relues.
+export function derniereDate(dates: readonly (string | null)[]): string | null {
+  const lisibles = dates.filter((d): d is string => d !== null && jourDe(d) !== null);
+  return lisibles.length === 0 ? null : lisibles.reduce((a, b) => (jourDe(a)! >= jourDe(b)! ? a : b));
 }
+const derniereExpedition = (e: ExpeditionFuturlog): string | null => derniereDate(e.colis.map((c) => c.dateExpedition));
 
 function transporteurCommun(e: ExpeditionFuturlog): string | null {
   const codes = new Set(e.colis.map((c) => c.transporteur));
@@ -778,6 +805,7 @@ export interface LecturesCommande {
 // preuveTransporteur         null : page du transporteur non lue (R14 b, question 26), donc 55 et 60 vont en exception ; le lien de T11 et
 //                            T12 n'est qu'une adresse insérée, jamais lue
 // creeeIlYaJours             Shopify createdAt, jours calendaires
+// creeeIlYaJO                Shopify createdAt, jours ouvrés (joursOuvresEntre) ; null si la date est illisible (garde de T10)
 // expedieeIlYaJours          ShippingDate la plus récente, jours calendaires ; null sans date
 // livreeIlYaJours            null : Futurlog ne date pas la livraison
 // etatRelu                   une seule expédition lisible pour ce n° dans la relecture du passage (R14 a), historique du
@@ -830,6 +858,7 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     colisSuivi: exp ? exp.colis.map((c) => ({ numeroSuivi: c.numeroSuivi, url: c.urlSuivi })) : [],
     preuveTransporteur: null,
     creeeIlYaJours: joursDepuis(s.creeeLe, l.maintenant),
+    creeeIlYaJO: joursOuvresDepuisDate(s.creeeLe, l.maintenant),
     expedieeIlYaJours: joursDepuis(shipping, l.maintenant),
     livreeIlYaJours: null,
     etatRelu: f !== null && l.autresLues,
@@ -860,8 +889,10 @@ export function autreCommande(s: CommandeShopify, expeditions: ExpeditionFuturlo
     etat: s.annuleeLe !== null ? 6 : (f?.etat ?? 1),
     colise: f?.colise ?? false,
     creeeIlYaJours: joursDepuis(s.creeeLe, maintenant),
+    creeeIlYaJO: joursOuvresDepuisDate(s.creeeLe, maintenant),
     expedieeIlYaJours: exp ? joursDepuis(derniereExpedition(exp), maintenant) : null,
     livreeIlYaJours: null,
+    creeeLe: s.creeeLe, // R6 : une commande créée après le dernier message n'est pas une concurrente (docs/routage.md R6, 2026-11-16)
   };
 }
 

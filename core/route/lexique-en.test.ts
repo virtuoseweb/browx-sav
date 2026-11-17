@@ -84,3 +84,15 @@ describe('lexique bloquant anglais', () => {
     assert.deepEqual(collisions, []);
   });
 });
+
+
+// Lot 2 (2026-11-16) : clés remboursement et retour, lues par lire() (remboursementSansRetour) pour la garde de T9 (docs/routage.md §4 point 4).
+describe('lexique en : remboursement et retour (garde de T9)', () => {
+  it('remboursement true : « I would like a refund for the shipping »', () => assert.equal(m('I would like a refund for the shipping').remboursement, true));
+  it('remboursement true : « Can I get my money back please »', () => assert.equal(m('Can I get my money back please').remboursement, true));
+  it('remboursement false : « Where is my order please »', () => assert.equal(m('Where is my order please').remboursement, false));
+  it('retour true : « I want to return the kit »', () => assert.equal(m('I want to return the kit').retour, true));
+  it('retour true : « Can I send back the glue »', () => assert.equal(m('Can I send back the glue').retour, true));
+  it('retour true : « I would like to exchange it »', () => assert.equal(m('I would like to exchange it').retour, true));
+  it('retour false : « I would like a refund for the shipping »', () => assert.equal(m('I would like a refund for the shipping').retour, false));
+});

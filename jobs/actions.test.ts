@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
-import { ErreurAuthFuturlog, ErreurFuturlog } from '../connectors/futurlog.ts';
+import { ErreurAuthFuturlog, ErreurFuturlog, lireExpeditions, reessaisFuturlog } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { envoyerMessage } from '../connectors/gmail-envoi.ts';
 import type { DemandeEnvoi } from '../connectors/gmail-envoi.ts';
@@ -10,12 +10,14 @@ import type { DemandeTicket } from '../connectors/futurlog-support.ts';
 import { rendreMessage } from '../core/modeles.ts';
 import type { CodeAction, CodeMessage, Sortie } from '../core/route/types.ts';
 import { hmac } from '../core/hachage.ts';
-import { ENVOIS_LUS, FLUX_DU_CODE, PLAFOND_ENVOIS_DEFAUT, hacherDemandeur, ligneDecision, reglagesDeLignes, resumerEnvoisDuFil } from '../store/db.ts';
+import { ENVOIS_LUS, FLUX_DU_CODE, PLAFOND_ENVOIS_DEFAUT, hacherDemandeur, ligneDecision, modeDeValeur, modeEffectif, modesFluxDeLignes, reglagesDeLignes, resumerEnvoisDuFil } from '../store/db.ts';
 import type { IssueEnvoi, IssueTicket, LigneEnvoi } from '../store/db.ts';
 import type { StatutEnvoi, StatutTicket } from '../store/schema.ts';
-import { ENVOI_PERIME_JOURS, REPORTS_MAX, creerEcriture, decisionException, depotReel, ordreEnvois, reglagesOuverts } from './actions.ts';
+import { ENVOI_PERIME_JOURS, REPORTS_MAX, creerEcriture, decisionException, depotReel, gardeTemporelle, lecteurSuivi, ordreEnvois, reglagesOuverts, suiviPermis } from './actions.ts';
+import { prochainEnvoi } from '../core/route/calendrier.ts';
+import { joursOuvresDepuisDate } from './entree.ts';
 import { decisions as decisionsTable, fils as filsTable } from '../store/schema.ts';
-import type { DepotEcriture, Ecriture, ExceptionEnvoi, LigneDue, OutilsEcriture } from './actions.ts';
+import type { DepotEcriture, Ecriture, ExceptionEnvoi, LigneDue, OutilsEcriture, SuiviRelu } from './actions.ts';
 import type { ContexteDecision } from './passage.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
@@ -74,6 +76,13 @@ interface Monde {
   ticketsCrees: DemandeTicket[];
   fils: Record<string, FilGmail>;
   prenoms: Map<string, string | null>;
+  creations: Map<string, string | null>; // createdAt Shopify relu à l'exécution (garde d'âge de T10) ; commande absente des deux tables : null
+  // Revue du lot 5 : faits Shopify relus à l'exécution de T13 (annulée, remboursée, retour, statut d'expédition) ; absents : commande ni annulée ni
+  // remboursée, sans retour, FULFILLED.
+  faitsShopify: Map<string, Partial<{ annulee: boolean; remboursement: boolean; retourExistant: boolean; articleRembourse: boolean; statutExpedition: string }>>;
+  // Suivi Futurlog relu à l'exécution (T10, T11, T12) : absent de la table = commande absente (null) ; une Error est levée.
+  suivis: Map<string, Awaited<ReturnType<OutilsEcriture['suivi']>> | Error>;
+  suivisLus: string[];
   sansLigne: { id: number; filId: string; route: string; codeMessage: string | null; demandeurHache: string | null }[]; // décisions d'envoi sans ligne ni exception (requête réelle : store/db.test.ts)
   attentes: number[]; // durées d'attente demandées avant un nouvel essai (la doublure n'attend jamais)
   horloge: { now: Date; suite: Date[] }; // `suite` : instants rendus d'abord, un par appel (le temps passe pendant le passage)
@@ -98,7 +107,7 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
   const ticketsCrees: DemandeTicket[] = [];
   const horloge = { now: o.maintenant ?? PARIS_11H, suite: [] as Date[] };
   const m: Monde = {
-    envois, tickets, exceptions, params, appels, envoyes, ticketsCrees, fils: {}, prenoms: new Map(), horloge, ecriture: null as never, sansLigne: [], attentes: [],
+    envois, tickets, exceptions, params, appels, envoyes, ticketsCrees, fils: {}, prenoms: new Map(), creations: new Map(), faitsShopify: new Map(), suivis: new Map(), suivisLus: [], horloge, ecriture: null as never, sansLigne: [], attentes: [],
     suivant: () => creerEcriture({ depot: m.depot, outils: m.outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {} }),
     depot: null as never, outils: null as never,
     surEnvoi: { f: async (_d, n) => ({ id: `g${n}`, threadId: null }) },
@@ -114,7 +123,8 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
       appels.push('planifier');
       const d = decisions.get(l.decisionId)!;
       const existante = envois.find((e) => e.filId === l.filId && e.codeMessage === l.codeMessage);
-      const champs = { ...l, route: d.route, actions: d.actions, variante: d.variante, prenomPresent: d.prenomPresent, reports: 0, detail: null, gmailMessageId: null, empreinte: null };
+      // creeLe : instant de planification, remis à l'heure à la reprise (comme requetePlanifierEnvoi, creeLe = now()).
+      const champs = { ...l, route: d.route, actions: d.actions, variante: d.variante, prenomPresent: d.prenomPresent, reports: 0, detail: null, gmailMessageId: null, empreinte: null, creeLe: horloge.now };
       if (!existante) {
         envois.push({ ...champs, id: ++seq, statut: 'planifie' } as LigneTest);
         return seq;
@@ -186,7 +196,7 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
       await depot.issueTicket(id, issue);
     },
     async aReconcilier() {
-      return envois.filter((e) => e.statut === 'prevu' || e.statut === 'ambigu').map((e) => ({ id: e.id, filId: e.filId, statut: e.statut, messageId: e.messageId, actions: e.actions }));
+      return envois.filter((e) => e.statut === 'prevu' || e.statut === 'ambigu').map((e) => ({ id: e.id, filId: e.filId, statut: e.statut, messageId: e.messageId, actions: e.actions, codeMessage: e.codeMessage, demandeurHache: e.demandeurHache ?? null }));
     },
     async reserverTicket(l) {
       const t = tickets.find((x) => x.commande === l.commande && x.codeAction === l.codeAction);
@@ -217,7 +227,20 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
       appels.push(`envoyer:${ligne.codeMessage}`);
       return m.surEnvoi.f(d, envoyes.length);
     },
-    prenom: async (commande) => m.prenoms.get(commande) ?? null,
+    commandeShopify: async (commande) =>
+      m.prenoms.has(commande) || m.creations.has(commande) || m.faitsShopify.has(commande)
+        ? {
+          prenom: m.prenoms.get(commande) ?? null, creeeLe: m.creations.get(commande) ?? null, annulee: false, remboursement: false, retourExistant: false,
+          articleRembourse: false,
+          statutExpedition: 'FULFILLED', ...m.faitsShopify.get(commande),
+        }
+        : null,
+    async suivi(commande) {
+      m.suivisLus.push(commande);
+      const v = m.suivis.get(commande);
+      if (v instanceof Error) throw v;
+      return v ?? null;
+    },
     async creerTicket(d) {
       assert.equal(tickets.at(-1)?.statut, 'prevu', 'la ligne ticket est prevu AVANT l\'appel');
       ticketsCrees.push(d);
@@ -246,7 +269,7 @@ const filClient = (filId: string, plus: MessageGmail[] = [], client: Partial<Par
 const diagnostic = (numeroRetenu: string | null): Sortie['diagnostic'] => ({
   etape: 'x', sansClassifieur: false, numerosStricts: [], numeroRetenu, numeroFaible: false, familles: [], signaux: [], identiteConfirmee: null,
 });
-const ROUTES: Record<string, string> = { T1: 'flux_1_A2', T2: 'flux_1_C', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'modele_brow_x', T7: 'flux_4', T8: 'flux_4', T9: 'modele_brow_x', T10: 'modele_brow_x', T11: 'modele_brow_x', T12: 'modele_brow_x' };
+const ROUTES: Record<string, string> = { T1: 'flux_1_A2', T2: 'flux_1_C', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'modele_brow_x', T7: 'flux_4', T8: 'flux_4', T9: 'modele_brow_x', T10: 'modele_brow_x', T11: 'modele_brow_x', T12: 'modele_brow_x', T13: 'modele_brow_x', T15: 'modele_brow_x', T16: 'modele_brow_x', T18: 'modele_brow_x' };
 const sortie = (code: CodeMessage, p: Partial<Sortie> = {}): Sortie => ({
   route: ROUTES[code]! as Sortie['route'], routeAujourdhui: ROUTES[code]! as Sortie['route'], modele: 'x', codeMessage: code, actions: [], urgente: false,
   motif: 'm', regle: 'r', prenom: null, variante: null, envoiAuPlusTot: AU_PLUS_TOT, diagnostic: diagnostic(code === 'T3' || code === 'T2' ? '#15400' : null), ...p,
@@ -290,7 +313,9 @@ describe('planification à la décision : une ligne planifie, rien d\'écrit deh
     assert.deepEqual([w.envois[0]!.codeMessage, w.envois[0]!.commande, w.envois[0]!.transporteur, w.envois[0]!.colis], ['T7', '#15400', 'CPR_STD', 1]);
   });
 
-  it('rien n\'est planifié : mode effectif autre qu\'envoi, décision bloquée aujourd\'hui (T2, T4, T9, T10, T11, T12), code absent, route sans flux, pas d\'échéance', async () => {
+  // MESSAGES_BLOQUES est vide depuis la décision G1 (2026-11-16) ; le mécanisme reste : une décision dont la route du jour diffère de la route
+  // (un modèle refermé en une ligne) n'est jamais planifiée.
+  it('rien n\'est planifié : mode effectif autre qu\'envoi, route du jour différente de la route (mécanisme de MESSAGES_BLOQUES), code absent, route sans flux, pas d\'échéance', async () => {
     const w = monde();
     w.fils.f = filClient('f');
     const essais: [string, ContexteDecision][] = [
@@ -299,7 +324,6 @@ describe('planification à la décision : une ligne planifie, rien d\'écrit deh
       ['T2 bloqué', contexte('f', sortie('T2', { routeAujourdhui: 'exception' }))],
       ['T4 bloqué', contexte('f', sortie('T4', { routeAujourdhui: 'exception' }))],
       ['T9 bloqué', contexte('f', sortie('T9', { routeAujourdhui: 'exception' }))],
-      // T10 à T12 (2026-11-15) : ombre et brouillon seulement, le lien de suivi n'est pas gardé en base pour l'exécution.
       ['T10 bloqué', contexte('f', sortie('T10', { routeAujourdhui: 'exception' }))],
       ['T11 bloqué', contexte('f', sortie('T11', { routeAujourdhui: 'exception' }))],
       ['T12 bloqué', contexte('f', sortie('T12', { routeAujourdhui: 'exception' }))],
@@ -1855,5 +1879,564 @@ describe('réconciliation : une décision d\'envoi effectif sans ligne ni except
     await encore.reconcilier();
     assert.equal(w.exceptions.length, 1, 'une fois l\'exception écrite, la décision n\'est plus remontée');
     assert.equal(encore.comptes.decision_sans_ligne, undefined);
+  });
+});
+
+// --- Lot 3 (2026-11-16) : T10, T11, T12 ouverts ; suivi Futurlog relu à l'exécution (jobs/actions.ts, executerUn) ---
+// La base ne garde pas le lien de suivi : il est relu, avec l'état, juste avant le rendu. Données synthétiques (n°, lien et adresses fictifs).
+const COMMANDE = '#15400';
+const LIEN_SUIVI = 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=SUIVI0001';
+const EXPEDIE_LE = '2026-11-10'; // ShippingDate du jour (mardi 10) : mouvement récent pour T11 à l'heure du monde
+const COLIS_SUIVI = [{ numeroSuivi: 'SUIVI0001', url: LIEN_SUIVI, dateExpedition: EXPEDIE_LE as string | null }];
+const CREEE_LE = '2026-11-10T07:00:00Z'; // création Shopify du jour : T10 permis à l'heure du monde (garde d'âge relue)
+type CodeSuivi = 'T10' | 'T11' | 'T12';
+const SUIVI_CONFORME: Record<CodeSuivi, { etats: number[]; colise: boolean; colis: typeof COLIS_SUIVI }> = {
+  T10: { etats: [25], colise: false, colis: [] },
+  T11: { etats: [40, 40], colise: false, colis: COLIS_SUIVI },
+  T12: { etats: [70, 70], colise: false, colis: COLIS_SUIVI },
+};
+
+// Décision planifiée par le vrai planificateur (rendu essayé dès la décision, lien de la commande lue dans le passage) ; suivi relu conforme.
+async function planifieSuivi(w: Monde, filId: string, code: CodeSuivi): Promise<LigneTest> {
+  w.fils[filId] = filClient(filId);
+  w.suivis.set(COMMANDE, SUIVI_CONFORME[code]);
+  w.creations.set(COMMANDE, CREEE_LE);
+  const commande = { carrierCode: 'CHR_STD', etatsColis: SUIVI_CONFORME[code].etats.slice(1), colisSuivi: code === 'T10' ? [] : COLIS_SUIVI };
+  await w.planifier(contexte(filId, sortie(code, { diagnostic: diagnostic(COMMANDE) }), { commande: commande as unknown as ContexteDecision['commande'] }));
+  const l = w.envois.find((e) => e.filId === filId && e.codeMessage === code);
+  assert.ok(l, `${code} planifié`);
+  return l;
+}
+
+describe('T10, T11, T12 à l\'exécution : suivi relu, lien passé au rendu', () => {
+  for (const code of ['T11', 'T12', 'T10'] as const) {
+    it(`${code} : envoyé, lien conforme relu dans le corps, signature ✨ (rouge avant : rendu:variable_manquante:lien_suivi)`, async () => {
+      const w = monde();
+      const l = await planifieSuivi(w, 'f', code);
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['envoye', null, 1]);
+      const texte = w.envoyes[0]!.texte;
+      assert.equal(texte, corpsDe(code, { numero_commande: COMMANDE, lien_suivi: code === 'T10' ? null : LIEN_SUIVI }));
+      if (code !== 'T10') assert.ok(texte.includes(LIEN_SUIVI), 'lien relu dans le corps');
+      assert.match(texte, /L’équipe Brow\.X Professionnel ✨/);
+      assert.deepEqual(w.suivisLus, [COMMANDE], 'suivi relu une fois, sur la commande de la ligne');
+    });
+  }
+
+  const annulee = async (code: CodeSuivi, relu: Awaited<ReturnType<OutilsEcriture['suivi']>>, detail: string): Promise<void> => {
+    const w = monde();
+    const l = await planifieSuivi(w, 'f', code);
+    w.suivis.set(COMMANDE, relu);
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', detail, 0], `${code} ${JSON.stringify(relu)}`);
+    assert.equal(exceptionDe(w, l)?.motif, `envoi_annule_${detail}`);
+  };
+
+  it('état changé entre décision et envoi : annulé avec exception etat_change (mutant : contrôle d\'état retiré)', async () => {
+    await annulee('T12', { ...SUIVI_CONFORME.T12, etats: [90, 90] }, 'etat_change'); // colis livré depuis
+    await annulee('T12', { ...SUIVI_CONFORME.T12, etats: [70, 70, 90] }, 'etat_change'); // un colis sur deux livré
+    await annulee('T10', { etats: [40, 40], colise: false, colis: COLIS_SUIVI }, 'etat_change'); // déjà expédiée
+    await annulee('T10', { etats: [30, 30], colise: true, colis: COLIS_SUIVI }, 'etat_change'); // colisée : A2, pas T10
+    await annulee('T11', { ...SUIVI_CONFORME.T11, etats: [90, 90] }, 'etat_change');
+    await annulee('T11', { ...SUIVI_CONFORME.T11, etats: [25] }, 'etat_change'); // revenue en préparation (incohérence)
+  });
+
+  it('commande absente de la relecture, ou suivie sans aucun colis : etat_change (un tableau vide ne vaut pas « tous à 70 »)', async () => {
+    await annulee('T12', null, 'etat_change');
+    await annulee('T10', null, 'etat_change');
+    await annulee('T12', { etats: [70], colise: false, colis: [] }, 'etat_change');
+    await annulee('T11', { etats: [40], colise: false, colis: [] }, 'etat_change');
+  });
+
+  it('lien changé d\'hôte ou sans le n° de suivi : annulé avec exception lien_suivi_change (mutant : lienSuiviConforme contourné)', async () => {
+    await annulee('T11', { ...SUIVI_CONFORME.T11, colis: [{ numeroSuivi: 'SUIVI0001', url: 'https://suivi.example/SUIVI0001', dateExpedition: EXPEDIE_LE }] }, 'lien_suivi_change');
+    await annulee('T12', { ...SUIVI_CONFORME.T12, colis: [{ numeroSuivi: 'SUIVI0001', url: 'https://www.chronopost.fr/autre', dateExpedition: EXPEDIE_LE }] }, 'lien_suivi_change');
+    await annulee('T11', { ...SUIVI_CONFORME.T11, colis: [{ numeroSuivi: 'SUIVI0001', url: null, dateExpedition: EXPEDIE_LE }] }, 'lien_suivi_change');
+  });
+
+  it('lecture du suivi en échec : la ligne reste planifie, rien n\'est envoyé, compte envoi_lecture_suivi_en_echec ; refus d\'accès Futurlog relancé', async () => {
+    const w = monde();
+    const l = await planifieSuivi(w, 'f', 'T11');
+    w.suivis.set(COMMANDE, new ErreurFuturlog(503, 'indisponible', 'HTTP_503'));
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length, w.exceptions.length], ['planifie', 0, 0]);
+    assert.equal(w.ecriture.comptes.envoi_lecture_suivi_en_echec, 1);
+    const v = monde();
+    await planifieSuivi(v, 'g', 'T12');
+    v.suivis.set(COMMANDE, new ErreurAuthFuturlog(200, 'refus', 'E_UNKNOWN_USER_OR_KEY'));
+    await assert.rejects(v.ecriture.executerDus(), ErreurAuthFuturlog);
+    assert.equal(v.envoyes.length, 0);
+  });
+
+  it('les autres codes ne relisent pas le suivi', async () => {
+    const w = monde();
+    await planifie(w, 'f', 'T6');
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envoyes.length, w.suivisLus], [1, []]);
+  });
+});
+
+// Revue du lot 3 (2026-11-16) : les gardes d'âge de T10 et T11 sont jugées par le routeur à la décision ; la ligne peut partir des jours plus tard
+// (message trop récent au passage de 16 h, puis lundi ; lectures en échec jusqu'à ENVOI_PERIME_JOURS). Elles sont rejouées à l'instant de l'envoi
+// (gardeTemporelle). Calendrier : jeudi 12, vendredi 13, lundi 16, mardi 17 novembre 2026 (le 11 est férié). Valeurs fictives.
+const VENDREDI_16H07 = new Date('2026-11-13T15:07:00Z');
+const RECU_VENDREDI_15H45 = new Date('2026-11-13T14:45:00Z'); // 22 minutes avant le passage : envoi reporté
+const LUNDI_11H = new Date('2026-11-16T10:00:00Z');
+const MARDI_11H = new Date('2026-11-17T10:00:00Z');
+const suiviT11 = (etat: number, dateExpedition: string | null): SuiviRelu => ({ etats: [etat, etat], colise: false, colis: [{ ...COLIS_SUIVI[0]!, dateExpedition }] });
+
+// Décision au passage `decision` (planification par le vrai planificateur, creeLe = instant de décision), message reçu à `recu`, échéance calculée par
+// le vrai calendrier (prochainEnvoi). Relectures posées : suivi Futurlog, création Shopify.
+async function planifieLe(w: Monde, code: 'T10' | 'T11', p: { decision: Date; recu: Date; suivi: SuiviRelu; creeeLe?: string }): Promise<LigneTest> {
+  w.horloge.now = p.decision;
+  w.fils.f = filClient('f', [], { date: p.recu.toISOString() });
+  w.suivis.set(COMMANDE, p.suivi);
+  if (p.creeeLe) w.creations.set(COMMANDE, p.creeeLe);
+  const echeance = prochainEnvoi(p.decision, p.recu).toISOString();
+  const commande = { carrierCode: 'CHR_STD', etatsColis: p.suivi.etats.slice(1), colisSuivi: p.suivi.colis };
+  await w.planifier(contexte('f', sortie(code, { diagnostic: diagnostic(COMMANDE), envoiAuPlusTot: echeance }), { commande: commande as unknown as ContexteDecision['commande'] }));
+  const l = w.envois.find((e) => e.filId === 'f' && e.codeMessage === code);
+  assert.ok(l, `${code} planifié`);
+  assert.equal(l.creeLe!.toISOString(), p.decision.toISOString(), 'creeLe = instant de la décision');
+  return l;
+}
+
+describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 3)', () => {
+  it('prémisse : décidé vendredi 16 h 07 sur un message de 22 minutes, l\'envoi est reporté au lundi 11 h', () => {
+    assert.equal(prochainEnvoi(VENDREDI_16H07, RECU_VENDREDI_15H45).toISOString(), LUNDI_11H.toISOString());
+  });
+
+  it('T10 créée jeudi, décidée vendredi 16 h (1 jour ouvré), exécutée lundi 11 h (2) : rien n\'est envoyé, exception (mutant : garde T10 retirée)', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T10', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: SUIVI_CONFORME.T10, creeeLe: '2026-11-12T09:00:00Z' });
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'commande_en_preparation_en_retard', 0]);
+    assert.equal(exceptionDe(w, l)?.motif, 'envoi_annule_commande_en_preparation_en_retard');
+  });
+
+  it('témoin T10 : créée vendredi, exécutée lundi (1 jour ouvré) : envoyée', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T10', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: SUIVI_CONFORME.T10, creeeLe: '2026-11-13T09:00:00Z' });
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1]);
+  });
+
+  it('T10 sans date de création relue (commande absente de Shopify) : annulée, jamais « très prochainement » à l\'aveugle', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T10', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: SUIVI_CONFORME.T10 });
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'commande_en_preparation_en_retard', 0]);
+  });
+
+  it('T10 : suivi illisible le lundi (la ligne reste planifie), relu le mardi : 2 jours ouvrés, annulée (pire cas de la revue)', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T10', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: SUIVI_CONFORME.T10, creeeLe: '2026-11-13T09:00:00Z' });
+    w.horloge.now = LUNDI_11H;
+    w.suivis.set(COMMANDE, new ErreurFuturlog(503, 'indisponible', 'HTTP_503'));
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['planifie', 0]);
+    w.horloge.now = MARDI_11H;
+    w.suivis.set(COMMANDE, SUIVI_CONFORME.T10);
+    await w.suivant().executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'commande_en_preparation_en_retard', 0]);
+  });
+
+  it('T11 à 40 expédiée jeudi : 1 jour ouvré à la décision, 2 le lundi : rien n\'est envoyé (mutant : garde de la ShippingDate retirée)', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T11', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-12') });
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
+    assert.equal(exceptionDe(w, l)?.motif, 'envoi_annule_mouvement_plus_recent');
+  });
+
+  it('témoin T11 à 40 expédiée vendredi : 1 jour ouvré le lundi, envoyée avec le lien relu', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T11', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-13') });
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1]);
+    assert.ok(w.envoyes[0]!.texte.includes(LIEN_SUIVI));
+  });
+
+  it('T11 à 40 sans ShippingDate relue : annulée', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T11', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-13') });
+    w.suivis.set(COMMANDE, suiviT11(40, null));
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
+  });
+
+  it('T11 à 55 décidé vendredi, exécuté lundi : un jour ouvré les sépare, annulé (mutant : garde de 55 et 60 retirée)', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T11', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(55, '2026-11-05') });
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
+  });
+
+  it('témoin T11 à 55 (et 60) : exécuté le jour même de la décision, envoyé ; la ShippingDate ancienne ne compte pas à 55', async () => {
+    for (const etat of [55, 60]) {
+      const w = monde();
+      const l = await planifieLe(w, 'T11', { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: suiviT11(etat, '2026-11-05') });
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1], `état ${etat}`);
+    }
+  });
+
+  it('gardeTemporelle seule : T12 et les autres codes ne sont pas concernés ; suivi absent pour T11 : annulation', () => {
+    assert.equal(gardeTemporelle('T12', null, null, VENDREDI_16H07, LUNDI_11H), null);
+    assert.equal(gardeTemporelle('T6', null, null, VENDREDI_16H07, LUNDI_11H), null);
+    assert.equal(gardeTemporelle('T11', null, null, LUNDI_11H, LUNDI_11H), 'mouvement_plus_recent');
+  });
+});
+
+// Revue du lot 5 (2026-11-16) : les faits de T13 (« trop tard ») sont relus à l'exécution, comme ceux de T10 à T12. La décision du vendredi soir part le
+// lundi (fenêtre d'envoi) : la commande peut avoir été annulée, remboursée, ou son colis être devenu immobile ; « plus en mesure de l'annuler » serait faux.
+const suiviT13 = (etat: number, dateExpedition: string | null, colise = false): SuiviRelu => ({
+  etats: [etat, etat], colise, colis: [{ ...COLIS_SUIVI[0]!, dateExpedition }],
+});
+const MARDI_10 = '2026-11-10'; // le 11 est férié : 3 jours ouvrés le lundi 16
+
+describe('T13 à l\'exécution : suivi et Shopify relus, gardes d\'âge rejouées (revue du lot 5)', () => {
+  async function planifieT13(w: Monde, p: { decision: Date; recu: Date; suivi: SuiviRelu }): Promise<LigneTest> {
+    w.horloge.now = p.decision;
+    w.fils.f = filClient('f', [], { date: p.recu.toISOString() });
+    w.suivis.set(COMMANDE, p.suivi);
+    w.faitsShopify.set(COMMANDE, { statutExpedition: p.suivi.colise ? 'UNFULFILLED' : 'FULFILLED' });
+    const echeance = prochainEnvoi(p.decision, p.recu).toISOString();
+    const commande = { carrierCode: 'CHR_STD', etatsColis: p.suivi.etats.slice(1), colisSuivi: p.suivi.colis };
+    await w.planifier(contexte('f', sortie('T13', { diagnostic: diagnostic(COMMANDE), envoiAuPlusTot: echeance }), { commande: commande as unknown as ContexteDecision['commande'] }));
+    const l = w.envois.find((e) => e.filId === 'f' && e.codeMessage === 'T13');
+    assert.ok(l, 'T13 planifié');
+    return l;
+  }
+  const vendrediVersLundi = (w: Monde, suivi: SuiviRelu): Promise<LigneTest> => planifieT13(w, { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi });
+
+  it('prémisse : à 40, expédiée le mardi 10 : 2 jours ouvrés le vendredi (T13 permis au routeur), 3 le lundi (ligne C)', () => {
+    assert.equal(joursOuvresDepuisDate(MARDI_10, VENDREDI_16H07), 2);
+    assert.equal(joursOuvresDepuisDate(MARDI_10, LUNDI_11H), 3);
+  });
+
+  it('40, expédiée mardi, décidée vendredi, exécutée lundi : immobile, rien n\'est envoyé (mutant : T13 retiré de gardeTemporelle)', async () => {
+    const w = monde();
+    const l = await vendrediVersLundi(w, suiviT13(40, MARDI_10));
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'trop_tard_a_revoir', 0]);
+    assert.equal(exceptionDe(w, l)?.motif, 'envoi_annule_trop_tard_a_revoir');
+  });
+
+  it('témoin 40, expédiée vendredi : 1 jour ouvré le lundi, envoyée', async () => {
+    const w = monde();
+    const l = await vendrediVersLundi(w, suiviT13(40, '2026-11-13'));
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1]);
+    assert.equal(w.envoyes[0]!.texte, corpsDe('T13', { numero_commande: COMMANDE }));
+  });
+
+  it('colisée (30) ou 55, décidée vendredi, exécutée lundi : un jour ouvré les sépare, annulée ; témoin le jour même : envoyée', async () => {
+    for (const suivi of [suiviT13(30, null, true), suiviT13(55, '2026-11-05')]) {
+      const w = monde();
+      const l = await vendrediVersLundi(w, suivi);
+      w.horloge.now = LUNDI_11H;
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'trop_tard_a_revoir', 0], JSON.stringify(suivi));
+      const t = monde();
+      const lt = await planifieT13(t, { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi });
+      await t.ecriture.executerDus();
+      assert.deepEqual([lt.statut, t.envoyes.length], ['envoye', 1], `témoin ${JSON.stringify(suivi)}`);
+    }
+  });
+
+  it('annulée (état 6 relu, ou Shopify annulée, remboursée, retour) : jamais « plus en mesure de l\'annuler » (mutant : lecture Shopify de T13 retirée)', async () => {
+    const cas: [string, (w: Monde) => void, string][] = [
+      ['état 6', (w) => w.suivis.set(COMMANDE, { ...suiviT13(40, '2026-11-13'), etats: [6, 6] }), 'etat_change'],
+      ['30 non colisée (Shopify non expédiée)', (w) => { w.suivis.set(COMMANDE, suiviT13(30, null, false)); w.faitsShopify.set(COMMANDE, { statutExpedition: 'UNFULFILLED' }); }, 'etat_change'],
+      ['sans état de colis', (w) => w.suivis.set(COMMANDE, { etats: [40], colise: false, colis: COLIS_SUIVI }), 'etat_change'],
+      ['Shopify annulée', (w) => w.faitsShopify.set(COMMANDE, { annulee: true }), 'commande_deja_traitee'],
+      ['remboursée', (w) => w.faitsShopify.set(COMMANDE, { remboursement: true }), 'commande_deja_traitee'],
+      ['retour', (w) => w.faitsShopify.set(COMMANDE, { retourExistant: true }), 'commande_deja_traitee'],
+      ['commande absente de Shopify', (w) => w.faitsShopify.delete(COMMANDE), 'commande_deja_traitee'],
+    ];
+    for (const [nom, poser, detail] of cas) {
+      const w = monde();
+      const l = await planifieT13(w, { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: suiviT13(40, '2026-11-13') });
+      poser(w);
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', detail, 0], nom);
+    }
+  });
+
+  it('colisée relue mais Shopify expédiée (C9) : annulée etat_change', async () => {
+    const w = monde();
+    const l = await planifieT13(w, { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: suiviT13(30, null, true) });
+    w.faitsShopify.set(COMMANDE, { statutExpedition: 'FULFILLED' });
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'etat_change', 0]);
+  });
+
+  it('gardeTemporelle seule : T13 sans suivi relu, annulation', () => {
+    assert.equal(gardeTemporelle('T13', null, null, LUNDI_11H, LUNDI_11H), 'trop_tard_a_revoir');
+  });
+});
+
+// Preuve que l'interrupteur tient (2026-11-16) : modèles ouverts au routeur, passage et flux en envoi, `envoi_actif` absent : ni ticket ni e-mail.
+describe('interrupteur : envoi_actif absent, rien ne part même modèles ouverts et flux en envoi', () => {
+  it('T2 (F1), T10, T9 : creerTicket et envoyer jamais appelés ; comptes ticket_reglages_fermes et envoi_report_envoi_inactif (mutants : garde r.envoiActif, reglagesOuverts)', async () => {
+    const w = monde({ params: [['mode_flux_1', 'envoi'], ['mode_precision', 'envoi']] });
+    w.fils.c = filClient('c');
+    const expedition = { numero: COMMANDE, etat: 'Expédiée', codeEtat: 40, lignesCommande: null, colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 40, lignes: null }] } as ExpeditionFuturlog;
+    await w.planifier(contexte('c', sortie('T2', { actions: ['F1'] }), { expeditions: [expedition] }));
+    await planifieSuivi(w, 't10', 'T10');
+    w.fils.t9 = filClient('t9');
+    await w.planifier(contexte('t9', sortie('T9', { variante: 'objet_de_la_demande' })));
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.ticketsCrees.length, w.envoyes.length], [0, 0]);
+    assert.ok(!w.appels.includes('creerTicket'));
+    assert.equal(w.ecriture.comptes.ticket_reglages_fermes, 1);
+    assert.equal(w.ecriture.comptes.envoi_report_envoi_inactif, 2);
+    assert.deepEqual(w.envois.map((e) => [e.codeMessage, e.statut]), [['T10', 'planifie'], ['T9', 'planifie']]);
+  });
+});
+
+describe('mode_cron absent : mode effectif ombre, rien planifié', () => {
+  it('T10 décidé, mode_flux_1 en envoi, mode_cron absent : ombre, aucune ligne (mutant : modeDeValeur(null) rendu envoi)', async () => {
+    const w = monde();
+    const s = sortie('T10', { diagnostic: diagnostic(COMMANDE) });
+    const mode = modeEffectif(modeDeValeur('mode_cron', null), s, { flux_1: 'envoi' });
+    assert.equal(mode, 'ombre');
+    w.fils.f = filClient('f');
+    await w.planifier(contexte('f', s, { mode }));
+    assert.deepEqual([w.envois.length, w.appels], [0, []]);
+  });
+});
+
+// Chemin réel du suivi relu (ecritureReelle → lecteurSuivi → lireExpeditions → indexerParNumero → suiviDe) sur un faux transport Futurlog :
+// la clé est le numéro normalisé (« #15400 », comme numeroRetenu dans passage.ts), une lecture par passage, un échec oublié. Valeurs fictives.
+describe('lecteurSuivi : relecture réelle de GetShipments, transport simulé', () => {
+  const expedition = {
+    OrderNumber: '15400', State: 'En préparation', StateCode: 25,
+    OrderLines: [{ ProductCode: 'LL0000001', InitialQuantity: 1, ShippedBatchesReturn: [] }], Parcels: [],
+  };
+  function lecteur() {
+    const etat = { appels: 0, echec: false };
+    const f = (async () => {
+      etat.appels++;
+      if (etat.echec) throw new TypeError('réseau coupé (simulé)');
+      return new Response(JSON.stringify([expedition]), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    const config = { baseUrl: 'https://jws.exemple.test/', merchantCode: 'BRW', login: 'login.fictif@exemple.test', apiKey: 'cle-fictive', fetch: f };
+    return { etat, suivi: lecteurSuivi(() => lireExpeditions(config, new Date('2026-09-17T00:00:00Z'))) };
+  }
+
+  it('la commande de la ligne (« #15400 ») est trouvée et permet T10 ; une commande inconnue rend null, donc etat_change', async () => {
+    reessaisFuturlog.attenteBaseMs = 0;
+    const { etat, suivi } = lecteur();
+    const s = await suivi('#15400');
+    assert.ok(s, 'suivi trouvé par la clé normalisée');
+    assert.deepEqual(s.etats, [25]);
+    assert.deepEqual(suiviPermis('T10', s), { ok: true, lien: null });
+    const inconnue = await suivi('#99999');
+    assert.equal(inconnue, null);
+    assert.deepEqual(suiviPermis('T10', inconnue), { ok: false, motif: 'etat_change' });
+    assert.equal(etat.appels, 1, 'GetShipments lu une seule fois pour le passage');
+  });
+
+  it('une lecture en échec est oubliée : l\'appel suivant relit Futurlog', async () => {
+    reessaisFuturlog.attenteBaseMs = 0;
+    const { etat, suivi } = lecteur();
+    etat.echec = true;
+    await assert.rejects(suivi('#15400'));
+    const apresEchec = etat.appels;
+    etat.echec = false;
+    const s = await suivi('#15400');
+    assert.ok(etat.appels > apresEchec, 'relu après l\'échec');
+    assert.deepEqual(s?.etats, [25]);
+  });
+});
+
+// --- Réponse d'attente (lot 5, 2026-11-16) : après T15 parti, la demande reste à l'équipe (MESSAGES_ATTENTE) ---
+
+describe('réponse d\'attente (T15) : issue envoye et exception reponse_attente_suite_equipe dans la même transaction', () => {
+  const OUVERTS_T15: [string, string][] = [...REGLAGES_OUVERTS, ['mode_question_produit', 'envoi']];
+  const attenteDe = (w: Monde, l: { messageId: string }): ExceptionEnvoi | undefined => w.exceptions.find((e) => e.cle === `attente:${l.messageId}`);
+
+  it('T15 parti : ligne envoye, exception non urgente à la clé `attente:`, demandeur repris, une seule écriture (issueEtException)', async () => {
+    const w = monde({ params: OUVERTS_T15 });
+    const transactions: string[] = [];
+    const vraie = w.depot.issueEtException;
+    w.depot.issueEtException = async (id, issue, e, depuis) => { transactions.push(`${issue.statut}:${e.motif}`); return vraie(id, issue, e, depuis); };
+    const l = await planifie(w, 'q1', 'T15', { sortie: { motif: 'question_produit_attente' } });
+    await w.ecriture.executerDus();
+    assert.equal(w.envoyes.length, 1);
+    assert.deepEqual([l.statut, l.gmailMessageId], ['envoye', 'g1']);
+    assert.deepEqual(transactions, ['envoye:reponse_attente_suite_equipe']);
+    const x = attenteDe(w, l);
+    assert.deepEqual(x, {
+      cle: `attente:${l.messageId}`, filId: 'q1', motif: 'reponse_attente_suite_equipe', regle: '§3.1 réponse d\'attente (2026-11-16)', urgente: false,
+      demandeurHache: hacherDemandeur(CLIENTE),
+    });
+    assert.equal(w.ecriture.comptes.envoi_envoye, 1);
+    // La décision `exception` écrite a la forme d'une exception de l'exécuteur (clé = message Gmail, aucun n° extrait).
+    const d = decisionException(x!, 7, 'v');
+    assert.deepEqual([d.messageGmail, d.sortie.route, d.sortie.motif, d.numerosExtraits], [`attente:${l.messageId}`, 'exception', 'reponse_attente_suite_equipe', []]);
+  });
+
+  it('exception en panne : l\'issue n\'est pas écrite (même transaction), la ligne reste prevu ; la réconciliation écrit les deux', async () => {
+    const w = monde({ params: OUVERTS_T15 });
+    const l = await planifie(w, 'q2', 'T15');
+    const vraie = w.depot.exception;
+    w.depot.exception = async () => { throw new Error('base coupée'); };
+    await assert.rejects(w.ecriture.executerDus(), /base coupée/);
+    assert.equal(l.statut, 'prevu', 'sans exception, l\'issue envoye n\'est pas écrite');
+    w.depot.exception = vraie;
+    w.fils.q2 = filClient('q2', [message({ id: 'gQ', de: BOITE, labelIds: ['SENT'], entetes: { 'message-id': l.messageId } })]);
+    await creerEcartExecution(w).reconcilier();
+    assert.deepEqual([l.statut, l.gmailMessageId, l.detail], ['envoye', 'gQ', 'reconcilie']);
+    assert.equal(attenteDe(w, l)?.motif, 'reponse_attente_suite_equipe');
+    assert.equal(attenteDe(w, l)?.demandeurHache, hacherDemandeur(CLIENTE));
+  });
+
+  it('réconciliation d\'un T15 ambigu retrouvé dans le fil : envoye et exception d\'attente ; non retrouvé : ni l\'un ni l\'autre', async () => {
+    const w = monde({ params: OUVERTS_T15 });
+    const trouve = await planifie(w, 'qa', 'T15');
+    const perdu = await planifie(w, 'qb', 'T15');
+    Object.assign(trouve, { statut: 'ambigu' });
+    Object.assign(perdu, { statut: 'ambigu' });
+    w.fils.qa = filClient('qa', [message({ id: 'gA', de: BOITE, labelIds: ['SENT'], entetes: { 'message-id': trouve.messageId } })]);
+    await w.ecriture.reconcilier();
+    assert.deepEqual([trouve.statut, attenteDe(w, trouve)?.motif], ['envoye', 'reponse_attente_suite_equipe']);
+    assert.deepEqual([perdu.statut, attenteDe(w, perdu)], ['ambigu', undefined]);
+  });
+
+  it('T1 et T6 partis (réponses, pas d\'attente) : aucune exception, à l\'envoi comme à la réconciliation', async () => {
+    const w = monde();
+    const t6 = await planifie(w, 'r6', 'T6');
+    await w.ecriture.executerDus();
+    assert.equal(t6.statut, 'envoye');
+    const t1 = await planifie(w, 'r1', 'T1', { sortie: { diagnostic: diagnostic('#15400') } });
+    Object.assign(t1, { statut: 'prevu' });
+    w.fils.r1 = filClient('r1', [message({ id: 'g1x', de: BOITE, labelIds: ['SENT'], entetes: { 'message-id': t1.messageId } })]);
+    await creerEcartExecution(w).reconcilier();
+    assert.equal(t1.statut, 'envoye');
+    assert.deepEqual(w.exceptions, []);
+  });
+
+  it('T15 en échec sûr ou ambigu : l\'exception d\'envoi d\'avant, jamais celle de l\'attente', async () => {
+    for (const [nom, panne, motif] of [
+      ['refus', () => { throw new ErreurGmail(400, 'refus', 'invalidArgument'); }, 'envoi_refuse'],
+      ['ambigu', () => { throw new ErreurGmail(503, 'issue inconnue', 'envoi_ambigu'); }, 'ecriture_ambigue_jamais_de_renvoi'],
+    ] as const) {
+      const w = monde({ params: OUVERTS_T15 });
+      const l = await planifie(w, 'qe', 'T15');
+      w.surEnvoi.f = async () => panne();
+      await w.ecriture.executerDus();
+      assert.deepEqual([exceptionDe(w, l)?.motif, attenteDe(w, l)], [motif, undefined], nom);
+    }
+  });
+});
+
+// --- Lot 6 (2026-11-16) : T16 (demande de photos, une demande à la cliente) et T18 (réponse d'attente d'un partenariat, MESSAGES_ATTENTE) ---
+
+describe('T16 et T18 à l\'exécution : T18 rend la demande à l\'équipe, T16 attend la cliente ; sans leur mode, rien ne part', () => {
+  const OUVERTS_LOT6: [string, string][] = [...REGLAGES_OUVERTS, ['mode_produit_defectueux', 'envoi'], ['mode_partenariat', 'envoi']];
+  const attenteDe = (w: Monde, l: { messageId: string }): ExceptionEnvoi | undefined => w.exceptions.find((e) => e.cle === `attente:${l.messageId}`);
+  const sortieT16 = { motif: 'produit_defectueux_photos', diagnostic: diagnostic('#15400') };
+  // Faits relus à l'envoi pour T16 (revue du lot 6) : commande Shopify sans remboursement ni retour, commande et colis livrés (90) dans Futurlog.
+  const livreeSansSuite = (w: Monde): void => {
+    w.faitsShopify.set('#15400', {});
+    w.suivis.set('#15400', { etats: [90, 90], colise: false, colis: COLIS_SUIVI });
+  };
+
+  it('T16 : faits changés entre la décision et l\'envoi (remboursée, retour, article remboursé, annulée, absente, plus livrée) : annulé, rien ne part (mutant : T16 retiré des relectures)', async () => {
+    const cas: [string, (w: Monde) => void, string][] = [
+      ['remboursée', (w) => w.faitsShopify.set('#15400', { remboursement: true }), 'commande_deja_traitee'],
+      ['retour', (w) => w.faitsShopify.set('#15400', { retourExistant: true }), 'commande_deja_traitee'],
+      ['article remboursé', (w) => w.faitsShopify.set('#15400', { articleRembourse: true }), 'commande_deja_traitee'],
+      ['annulée', (w) => w.faitsShopify.set('#15400', { annulee: true }), 'commande_deja_traitee'],
+      ['absente de Shopify', (w) => w.faitsShopify.delete('#15400'), 'commande_deja_traitee'],
+      ['colis repassé à 40', (w) => w.suivis.set('#15400', { etats: [40, 40], colise: false, colis: COLIS_SUIVI }), 'etat_change'],
+      ['un colis sur deux livré', (w) => w.suivis.set('#15400', { etats: [90, 90, 70], colise: false, colis: [...COLIS_SUIVI, ...COLIS_SUIVI] }), 'etat_change'],
+      ['commande sans colis', (w) => w.suivis.set('#15400', { etats: [90], colise: false, colis: [] }), 'etat_change'],
+      ['absente de Futurlog', (w) => w.suivis.delete('#15400'), 'etat_change'],
+    ];
+    for (const [nom, poser, detail] of cas) {
+      const w = monde({ params: OUVERTS_LOT6 });
+      const l = await planifie(w, 'd', 'T16', { sortie: sortieT16 });
+      livreeSansSuite(w);
+      poser(w);
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', detail, 0], nom);
+      assert.equal(w.exceptions.at(-1)?.motif, `envoi_annule_${detail}`, nom);
+    }
+  });
+
+  it('T16 : lecture Futurlog en échec à l\'envoi : rien ne part, la ligne reste planifiée', async () => {
+    const w = monde({ params: OUVERTS_LOT6 });
+    const l = await planifie(w, 'd', 'T16', { sortie: sortieT16 });
+    livreeSansSuite(w);
+    w.suivis.set('#15400', new Error('panne'));
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, w.envoyes.length, w.ecriture.comptes.envoi_lecture_suivi_en_echec], ['planifie', 0, 1]);
+  });
+
+  it('T18 parti : ligne envoye et exception reponse_attente_suite_equipe dans la même écriture (issueEtException)', async () => {
+    const w = monde({ params: OUVERTS_LOT6 });
+    const transactions: string[] = [];
+    const vraie = w.depot.issueEtException;
+    w.depot.issueEtException = async (id, issue, e, depuis) => { transactions.push(`${issue.statut}:${e.motif}`); return vraie(id, issue, e, depuis); };
+    const l = await planifie(w, 'p1', 'T18', { sortie: { motif: 'partenariat_reponse_attente' } });
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envoyes.length, l.statut, l.modele], [1, 'envoye', 'client-partenariat-attente.fr.md']);
+    assert.deepEqual(transactions, ['envoye:reponse_attente_suite_equipe']);
+    assert.deepEqual([attenteDe(w, l)?.motif, attenteDe(w, l)?.urgente, attenteDe(w, l)?.demandeurHache], ['reponse_attente_suite_equipe', false, hacherDemandeur(CLIENTE)]);
+  });
+
+  it('T16 parti : ligne envoye, n° de commande rendu, aucune exception (la demande de photos attend la réponse de la cliente)', async () => {
+    const w = monde({ params: OUVERTS_LOT6 });
+    let issueEtException = 0;
+    const vraie = w.depot.issueEtException;
+    w.depot.issueEtException = async (id, issue, e, depuis) => { issueEtException++; return vraie(id, issue, e, depuis); };
+    const l = await planifie(w, 'd1', 'T16', { sortie: sortieT16 });
+    livreeSansSuite(w);
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envoyes.length, l.statut, l.modele, l.commande], [1, 'envoye', 'client-produit-defectueux-photos.fr.md', '#15400']);
+    assert.deepEqual(w.suivisLus, ['#15400']);
+    assert.equal(issueEtException, 0);
+    assert.deepEqual(w.exceptions, []);
+  });
+
+  it('modes mode_produit_defectueux et mode_partenariat absents : mode effectif ombre (modesFluxDeLignes), rien planifié (mutant : FLUX_DU_CODE vers flux_1)', async () => {
+    assert.deepEqual([FLUX_DU_CODE.T16, FLUX_DU_CODE.T18], ['produit_defectueux', 'partenariat']);
+    const modes = modesFluxDeLignes(REGLAGES_OUVERTS.map(([cle, valeur]) => ({ cle, valeur })));
+    for (const [code, extra] of [['T16', sortieT16], ['T18', { motif: 'partenariat_reponse_attente' }]] as const) {
+      const w = monde();
+      const s = sortie(code, extra);
+      const mode = modeEffectif(modeDeValeur('mode_cron', 'envoi'), s, modes);
+      assert.equal(mode, 'ombre', code);
+      w.fils.f = filClient('f');
+      await w.planifier(contexte('f', s, { mode }));
+      assert.deepEqual([w.envois.length, w.appels], [0, []], code);
+      // Mode du flux ouvert : la même décision est planifiée (le refus vient bien du mode du flux).
+      const ouvert = modeEffectif(modeDeValeur('mode_cron', 'envoi'), s, modesFluxDeLignes(OUVERTS_LOT6.map(([cle, valeur]) => ({ cle, valeur }))));
+      assert.equal(ouvert, 'envoi', code);
+    }
+  });
+
+  it('ligne déjà planifiée, mode du flux refermé avant l\'envoi : report mode_flux, rien ne part, aucune exception d\'attente', async () => {
+    for (const [code, extra] of [['T16', sortieT16], ['T18', { motif: 'partenariat_reponse_attente' }]] as const) {
+      const w = monde();
+      const l = await planifie(w, 'r', code, { sortie: extra });
+      if (code === 'T16') livreeSansSuite(w); // faits relus conformes : le report vient bien du mode du flux
+      await w.ecriture.executerDus();
+      assert.deepEqual([w.envoyes.length, l.statut, w.ecriture.comptes.envoi_report_mode_flux], [0, 'planifie', 1], code);
+      assert.deepEqual(w.exceptions, [], code);
+    }
   });
 });

@@ -7,7 +7,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import {
   BUDGET_PASSAGE_MS, CLE_LECTURE_PIECES, MODELE_PIECES, PDF_JETONS_MAX, PIECES_MAX_PAR_FIL, PIECES_MAX_PAR_PASSAGE, SCHEMA_JSON_PIECE, SCHEMA_PIECE, SIGNATURES,
-  TAILLE_MAX_OCTETS, budgetNeuf, formatDe, lectureOuverte, lirePiecesDuFil, lireUnePiece, parametresPiece, piecesPourTicket, trierPieces,
+  TAILLE_MAX_OCTETS, budgetNeuf, consignePiece, formatDe, lectureOuverte, lirePiecesDuFil, lireUnePiece, parametresPiece, piecesPourTicket, trierPieces,
 } from './lecture-pieces.ts';
 import type { AppelPiece, ClientPieces, ContexteLecture, DepsPieces, DescriptionPiece } from './lecture-pieces.ts';
 import { MODELE_B } from './classifieurs.ts';
@@ -165,6 +165,14 @@ describe('appel (faux client)', () => {
     assert.equal(await motif(() => reponse(CODES, { stop: 'max_tokens' })), 'tronque');
     assert.equal(await motif(() => reponse({ ...CODES, nom_lu: 'Camille Exemple' })), 'hors_schema');
     assert.equal(await motif(() => reponse('pas du json')), 'json_invalide');
+  });
+  it('pièce non demandée (G4) : consigne neutre, ni formulaire attendu ni prénom ; la pièce demandée garde la sienne', () => {
+    const neutre = consignePiece({ intention: 'non_demandee', carrierCode: 'GLS_DFR', prenom: 'Alice' });
+    assert.match(neutre, /aucune pièce n'était demandée : décris-la seulement/);
+    assert.doesNotMatch(neutre, /Formulaire attendu|Prénom attendu|Alice|demandée par ce flux/);
+    const flux4 = consignePiece({ intention: 'livre_non_recu', carrierCode: 'GLS_DFR', prenom: 'Alice' });
+    assert.match(flux4, /Pièce demandée par ce flux/);
+    assert.match(flux4, /Formulaire attendu : attestation de non-réception GLS/);
   });
   it('paramètres : schéma fermé dans output_config, aucun forçage d\'outil (Sonnet 5.5 le refuse)', () => {
     const p = parametresPiece(PNG, 'png', CTX) as any;

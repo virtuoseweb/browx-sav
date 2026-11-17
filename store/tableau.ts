@@ -144,10 +144,11 @@ export interface FiltresFile {
   client?: Client | null;
 }
 
-// Exceptions écrites par l'exécuteur des envois (jobs/actions.ts, decisionException) : leur clé `envoi:…`, `ticket:…`, `decision:…` ou `manuel:…` (lot L6)
+// Exceptions écrites par l'exécuteur des envois (jobs/actions.ts, decisionException) : leur clé `envoi:…`, `ticket:…`, `decision:…`, `manuel:…` (lot L6)
+// ou `attente:…` (réponse d'attente partie, lot 5 du 2026-11-16 : jamais une décision du routeur, ni lue ni comptée comme telle)
 // tient lieu de message Gmail (un id Gmail est hexadécimal). Certaines ont la clé de sortie d'une décision du routeur (même route,
 // motif et règle) : seul ce préfixe les distingue, sans migration. Constantes, jamais une valeur reçue : texte SQL littéral.
-export const PREFIXES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel'] as const;
+export const PREFIXES_EXECUTEUR = ['envoi', 'ticket', 'decision', 'manuel', 'attente'] as const;
 export const decisionDeLExecuteur = sql<boolean>`${decisions.messageGmail} ~ ${sql.raw(`'^(${PREFIXES_EXECUTEUR.join('|')}):'`)}`;
 
 // --- Catégorie d'une décision (lot L16), en SQL : la définition de store/categories.ts (categorieDe), même ordre, mêmes tables ---

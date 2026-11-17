@@ -114,7 +114,8 @@ describe('jamais deux réponses au niveau du dossier (Postgres réel jetable)', 
           f.messages.push({ ...f.messages[0], id: `env${envois.length}`, labelIds: ['SENT'], de: { nom: '', adresse: BOITE }, entetes: { 'message-id': q.messageId }, date: Date.now() });
           return { id: `env${envois.length}`, threadId: q.filId };
         },
-        async prenom() { return null; },
+        async commandeShopify() { return null; },
+        async suivi() { return null; }, // suivi Futurlog relu à l'exécution (T10 à T12) : commande absente, toute ligne T10 à T12 serait annulée (etat_change)
         async creerTicket() { throw new Error('aucun ticket attendu'); },
         horloge: () => HORLOGE,
         async attendre() {},

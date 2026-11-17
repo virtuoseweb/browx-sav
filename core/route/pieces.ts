@@ -1,8 +1,9 @@
 // Lecture des pièces jointes par l'IA (consigne de Brow.X, transmise par Simon le 2026-11-15 ; docs/routage.md R2.2) : règles PURES du
 // routeur, sans I/O ni client Claude. La lecture d'une pièce (core/lecture-pieces.ts) rend des codes d'une liste fermée ; ce module seul les
-// traduit en motif. Seules les pièces que le flux a demandées sont lues (état du fil, contexteDesPieces). La lecture est un signal : elle ne peut
-// que retenir en exception (liste b) la sortie d'avant (pieces_rattachees, fiche de validation humaine), jamais un envoi, un ticket ni une
-// clôture. Le contrôle des faits (formulaire attendu selon le transporteur) est fait ici, par le code.
+// traduit en motif. Les pièces que le flux a demandées sont lues (état du fil, contexteDesPieces) : la lecture ne peut que retenir en exception
+// (liste b) la sortie d'avant (pieces_rattachees, fiche de validation humaine), jamais un envoi, un ticket ni une clôture. Une pièce non demandée
+// (G4, 2026-11-16) n'est lue que si le texte mène à un code ouvrable, et ne fait que maintenir le veto ou laisser passer la route du texte
+// (vetoPieceNonDemandee). Le contrôle des faits (formulaire attendu selon le transporteur) est fait ici, par le code.
 import type { Entree } from './types.ts';
 
 // Interrupteur (Réglages, « Lecture des pièces jointes par l'IA ») : absente ou `oui` : ouverte ; toute autre valeur (`non`, valeur inconnue) :
@@ -73,12 +74,66 @@ export interface LecturePieces {
 // Ce que le flux a demandé, déduit de l'état du fil (jamais des classifieurs ni du contenu d'une pièce : le type d'une pièce ne se connaît qu'après
 // l'avoir lue, la règle « non demandée = non lue » ne tient donc que par l'état) : e-mail n° 1 du flux 3 (photos, JUSTIFICATIFS_DEMANDES), e-mail B du
 // flux 4 (attestation, ATTESTATION_ATTENDUE). Transporteur et prénom : la commande du dossier. null : aucune pièce demandée, rien n'est lu.
-export interface ContextePieces { intention: 'erreur_preparation' | 'livre_non_recu'; carrierCode: string | null; prenom: string | null }
-export function contexteDesPieces(e: Entree): ContextePieces | null {
+// `non_demandee` (décision G4 de Simon, 2026-11-16) : une pièce jointe hors attente, lue avec une consigne neutre (la décrire seulement), sans
+// transporteur ni prénom ; elle ne décide jamais seule (vetoPieceNonDemandee).
+export interface ContextePieces { intention: 'erreur_preparation' | 'livre_non_recu' | 'non_demandee'; carrierCode: string | null; prenom: string | null }
+export type ContextePiecesDemandees = ContextePieces & { intention: 'erreur_preparation' | 'livre_non_recu' };
+export function contexteDesPieces(e: Entree): ContextePiecesDemandees | null {
   const intention = e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'erreur_preparation' : e.fil.etat === 'ATTESTATION_ATTENDUE' ? 'livre_non_recu' : null;
   if (intention === null) return null;
   const cmd = e.fil.numeroDossier === null ? undefined : e.commandes[e.fil.numeroDossier];
   return { intention, carrierCode: cmd?.carrierCode ?? null, prenom: cmd?.prenom ?? null };
+}
+// Contexte de la lecture faite par le passage : celui des pièces demandées s'il existe, sinon celui d'une pièce non demandée (pièce jointe hors
+// attente). null : aucune pièce jointe à lire.
+export function contexteLecture(e: Entree): ContextePieces | null {
+  const demande = contexteDesPieces(e);
+  if (demande !== null) return demande;
+  return e.piecesJointes > 0 ? { intention: 'non_demandee', carrierCode: null, prenom: null } : null;
+}
+
+// --- Pièce non demandée lue (G4, 2026-11-16 ; docs/routage.md R2.2 3 ter) : la pièce ne choisit jamais un modèle, elle vérifie seulement qu'elle
+// ne contredit pas celui que le TEXTE a choisi. Liste fermée des codes qu'une pièce neutre laisse passer. Jamais : T4 (avec photos, la demande va
+// à la validation humaine), T9 (demanderait une précision que la pièce donne peut-être), T16 (redemanderait la photo jointe), T13 (hors des flux
+// lus), T15 et T18 (réponses d'attente, la suite est à l'équipe) ; ni T5 ou T8 (après validation humaine, jamais au premier message).
+export const CODES_OUVRABLES_PIECE = ['T1', 'T2', 'T3', 'T6', 'T7', 'T10', 'T11', 'T12'] as const;
+export const estCodeOuvrablePiece = (code: string | null | undefined): boolean =>
+  code !== null && code !== undefined && (CODES_OUVRABLES_PIECE as readonly string[]).includes(code);
+
+// Seuls types neutres : ce qu'une cliente joint pour illustrer sa question (capture du compte ou de la confirmation, facture, photo du colis ou de
+// l'étiquette, photo du produit sans défaut). La photo du produit n'est neutre que là où la cliente a la marchandise (CODES_PRODUIT_EN_MAIN).
+const TYPES_NEUTRES: readonly TypePiece[] = ['capture_ecran', 'facture', 'photo_colis_etiquette', 'photo_produit'];
+// Revue du lot 8 (2026-11-17) : une photo du produit, ou un produit visible ailleurs que sur une capture d'écran (page de la boutique ou du compte),
+// prouve que la cliente l'a en main. Elle contredit tout modèle qui suppose la marchandise absente (en préparation, en route, en point relais,
+// immobile, livré non reçu : T7 ferait signer une attestation de non-réception, T2 ouvrirait F1). Liste admise, refus par défaut : un code ajouté
+// à CODES_OUVRABLES_PIECE est refusé tant qu'il n'est pas admis ici. Seule la rétractation (T3, retour d'un produit reçu) l'admet.
+const CODES_PRODUIT_EN_MAIN: readonly string[] = ['T3'];
+const produitEnMain = (c: CodesPiece): boolean => c.type_piece === 'photo_produit' || (c.produit_visible && c.type_piece !== 'capture_ecran');
+// Un modèle qui redemande ce que la pièce apporte déjà est faux : T6 demande le n° de commande (une capture, une facture ou une étiquette le
+// porte peut-être), T7 demande l'attestation et, au besoin, la pièce d'identité.
+const REDONDANTES: Readonly<Record<string, readonly TypePiece[]>> = {
+  T6: ['capture_ecran', 'facture', 'photo_colis_etiquette'],
+  T7: ['attestation', 'piece_identite'],
+};
+export const VETOS_PIECE = ['consigne', 'code', 'redondante', 'type', 'defaut', 'contradiction'] as const;
+export type VetoPiece = (typeof VETOS_PIECE)[number] | `non_lue_${RaisonNonLue}`;
+
+// Veto d'une pièce non demandée, ou null (la route du texte passe). Ordre : une pièce non lue (une seule suffit, comme pour les pièces demandées)
+// ou aucune pièce lue ; une consigne lue dans une pièce ; un code hors liste ; une pièce que le modèle redemanderait (avant le type : une attestation
+// jointe à un livré non reçu est d'abord redondante) ; un type non neutre (illisible, autre, attestation, pièce d'identité : une autre demande) ;
+// un défaut visible ou incertain (une autre demande, peut-être un produit défectueux) ; enfin un produit en main sur un code qui le suppose absent
+// (après le défaut, cause plus précise).
+export function vetoPieceNonDemandee(l: LecturePieces, code: string | null): VetoPiece | null {
+  if (l.nonLue !== null) return `non_lue_${l.nonLue}`;
+  if (l.lues.length === 0) return 'non_lue_sans_piece';
+  const codes = l.lues.map((p) => p.codes);
+  if (codes.some((c) => c.instruction_detectee)) return 'consigne';
+  if (!estCodeOuvrablePiece(code)) return 'code';
+  if (codes.some((c) => (REDONDANTES[code!] ?? []).includes(c.type_piece))) return 'redondante';
+  if (codes.some((c) => !TYPES_NEUTRES.includes(c.type_piece))) return 'type';
+  if (codes.some((c) => c.defaut_visible !== 'non')) return 'defaut';
+  if (!CODES_PRODUIT_EN_MAIN.includes(code!) && codes.some(produitEnMain)) return 'contradiction';
+  return null;
 }
 
 // Motifs que la lecture peut rendre (liste b de R2.2). `pieces_a_lire` est interne : jamais une décision finale (le passage lit, puis route).
@@ -101,7 +156,7 @@ export type IssuePieces =
 
 // Table du §4 de la spécification : le code compare ce qui est demandé à ce qui est lu. Toute pièce non lue l'emporte (l'équipe la voit) ;
 // une consigne lue dans une pièce, ensuite ; puis la conformité, pièce par pièce.
-export function issueDesPieces(l: LecturePieces, intention: ContextePieces['intention'], carrierCode: string | null): IssuePieces {
+export function issueDesPieces(l: LecturePieces, intention: ContextePiecesDemandees['intention'], carrierCode: string | null): IssuePieces {
   if (l.nonLue !== null) return { issue: 'pieces_non_lues', sousRaison: l.nonLue };
   if (l.lues.length === 0) return { issue: 'pieces_non_lues', sousRaison: 'sans_piece' };
   const codes = l.lues.map((p) => p.codes);

@@ -85,18 +85,25 @@ describe('couverture : chaque clé de libelles.ts affichable à l\'équipe a son
 });
 
 describe('motifs : chaque motif de libelles.ts est traduit ou réservé, jamais les deux', () => {
-  const ecriture = ['envoi_annule_brouillon_equipe_autre_fil', 'manuel_brouillon_equipe_autre_fil'];
+  // Hors du graphe : motifs de l'exécuteur (lots L14, 3 et 5) et motifs que le routeur n'émet plus (garde calendaire de T10, produit défectueux sans
+  // flux avant le lot 6 : décisions en base).
+  const ecriture = [
+    'envoi_annule_brouillon_equipe_autre_fil', 'manuel_brouillon_equipe_autre_fil', 'envoi_annule_etat_change', 'envoi_annule_lien_suivi_change',
+    'envoi_annule_commande_en_preparation_en_retard', 'envoi_annule_mouvement_plus_recent', 'reponse_attente_suite_equipe',
+    'envoi_annule_trop_tard_a_revoir', 'envoi_annule_commande_deja_traitee',
+    'commande_en_preparation_trop_ancienne', 'intention_produit_defectueux_sans_flux',
+  ];
   it('les motifs du graphe sont exactement ceux de libelles.ts', () => {
     assert.deepEqual(trier(MOTIFS_LIBELLES), trier(MOTIFS_DU_GRAPHE));
   });
-  it('MOTIFS_EQUIPE et MOTIFS_RESERVES_ADMIN partitionnent MOTIFS_LIBELLES, plus les deux motifs de l\'exécuteur', () => {
+  it('MOTIFS_EQUIPE et MOTIFS_RESERVES_ADMIN partitionnent MOTIFS_LIBELLES, plus les motifs hors graphe (exécuteur, historique)', () => {
     const equipe = Object.keys(V.MOTIFS_EQUIPE);
     const reserves = [...V.MOTIFS_RESERVES_ADMIN];
     assert.deepEqual(equipe.filter((k) => reserves.includes(k)), [], 'une clé ne peut pas être traduite ET réservée');
     assert.equal(new Set(reserves).size, reserves.length, 'doublon dans la réserve');
     assert.deepEqual(trier([...equipe, ...reserves]), trier([...MOTIFS_LIBELLES, ...ecriture]));
   });
-  it('les deux motifs de l\'exécuteur (non exportés par libelles.ts) y sont bien connus', () => {
+  it('les motifs hors graphe (non exportés par libelles.ts) y sont bien connus', () => {
     for (const m of ecriture) assert.notEqual(libelleMotif(m), null, m);
   });
   it('un motif traduit a son mot, un motif réservé le repli, un code inconnu rien', () => {

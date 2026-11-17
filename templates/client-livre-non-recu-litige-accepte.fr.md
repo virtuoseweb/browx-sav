@@ -21,7 +21,7 @@ Merci de nous indiquer la solution que vous préférez afin que nous puissions d
 Merci pour votre patience et votre confiance.
 
 Bien cordialement,
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Conditions d'envoi

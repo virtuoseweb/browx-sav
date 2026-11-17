@@ -18,7 +18,7 @@ Nous vous présentons une nouvelle fois toutes nos excuses pour cette erreur et 
 
 Bien cordialement,
 
-L’équipe Brow.X Professionnel
+L’équipe Brow.X Professionnel ✨
 ```
 
 ## Notes
