@@ -32,6 +32,7 @@ export const NAVIGATION = {
   emails: 'E-mails clientes',
   reglages: 'Réglages',
   reponsesTypes: 'Réponses types',
+  journal: 'Journal du jour',
 } as const;
 
 export const RECHERCHE_INDICATIF = 'Nom, e-mail ou n° de commande';
@@ -723,6 +724,23 @@ export const RECLAMATION_EQUIPE: Readonly<Record<string, string>> = {
   F1: 'colis immobile', F2: 'erreur de préparation', F3: 'livré non reçu', F4: 'erreur de préparation', F5: 'livré non reçu',
 };
 
+// Journal du jour (tranche 4, page /journal) : les lignes du rapport quotidien (store/journal-jour.ts, composerJournal), sur une journée de minuit à
+// minuit (l'e-mail, lui, couvre de 17 h 45 à 17 h 45), avec un lien vers chaque demande ; ici, les mots de la page autour d'elles.
+export const JOURNAL = {
+  intro: 'Tout ce que le service a fait ce jour-là, ou aurait fait tant qu’il observe, de minuit à minuit. Le rapport du soir en donne le résumé, de 17 h 45 la veille à 17 h 45, quand son envoi est ouvert.',
+  chargement: 'Chargement du journal',
+  journeeDu: (jour: string) => `Journée du ${jour}.`,
+  jourPrecedent: 'Jour précédent',
+  jourSuivant: 'Jour suivant',
+  revenirAujourdhui: 'Revenir à aujourd’hui',
+  jourInconnu: 'Ce jour n’est pas reconnu : voici le journal d’aujourd’hui.',
+  jourFutur: 'Ce jour n’est pas encore passé : voici le journal d’aujourd’hui.',
+  attenteAujourdhui: 'Les demandes en attente et les réclamations à valider se lisent sur le journal d’aujourd’hui.',
+  demandesConcernees: 'Demandes concernées',
+  etAutres: (n: number) => `et ${n} autre${n > 1 ? 's' : ''}`,
+  lectureImpossible: 'Le journal n’a pas pu être lu. Réessayez dans un instant.',
+} as const;
+
 // Ce que le service a fait ou aurait fait d'une demande (onglet « Traitées par le service », journal de la page). Le conditionnel dit ce qui n'est pas
 // parti : « a envoyé » seulement quand une ligne d'envoi ou de réclamation existe ; « aurait » pour tout le reste, quel que soit le mode.
 export const TRAITEMENT = {
@@ -944,6 +962,7 @@ export const FICHE_CLIENTE = {
 // --- Lot U3 : écran Aujourd'hui (clés ajoutées en fin de fichier ; phrases composées : lib/aujourdhui.ts, testées par lib/aujourdhui.spec.ts) ---
 export const AUJOURDHUI = {
   bonjour: 'Bonjour',
+  voirJournal: 'Voir le journal du jour : tout ce que le service a fait',
   titreAVous: 'À vous de répondre',
   voirToutes: (n: number) => `Voir les ${n}`,
   // Lien d'une ligne : le bouton garde son nom, la cliente est lue par le lecteur d'écran seulement (« Lire et répondre à Camille Exemple »).

@@ -42,7 +42,7 @@ Limite connue : R15 a (`rebondNotreEnvoi`) reste figé à false ; le prénom n'�
 
 Phase 4, état (lot 4, 2026-11-11) : table `alertes` (migration 0006 : id, cree_le, type, flux, detail ≤ 200, envoyee_le, acquittee_le), journal que l'application lira ; toute alerte y est écrite, e-mail coupé ou non.
 Disjoncteur automatique (`jobs/disjoncteur.ts`), calculé hors rejeu à partir de la base seule : les critères de classification une première fois avant les envois dus du passage (`controleAvantEnvoi`, sinon un envoi dû partirait avant l'ouverture), tous les critères en fin de passage sur les deux chemins de clôture (réussi et échec), les passages consécutifs en échec exigeant le passage clos : A ≠ B > 25 % sur 3 jours, preuves invalides > 3 %, 2 passages consécutifs en échec API ou JSON invalide (comptes `echec_classifieur_*` ; depuis le nouvel essai du 2026-11-16, un JSON invalide n'est compté qu'après deux sorties mal formées, et une sortie hors schéma, `echec_classifieur_<A|B>_hors_schema_<champ>`, n'entre pas dans ce critère : le critère est donc un peu moins sensible, à trancher par Simon avant l'ouverture des envois ; panne passagère `classification_reportee`, arrêt `classifieur_api` ou `classifieur_json_invalide`). Les deux premiers se mesurent globalement (tous les flux, `precision` compris) et par flux ; le troisième est global. Un flux déjà ouvert n'alerte pas de nouveau. La fenêtre repart de la dernière réouverture journalisée : celle du flux ou la globale pour un flux, la globale seule pour le critère global ; rouvrir un flux seul ne remet donc pas à zéro les autres. Un contrôle en échec écrit l'alerte `controle_en_echec` (le disjoncteur serait aveugle), sans changer le code de sortie du passage ; si le contrôle d'avant les envois échoue, les envois dus de la fin ne partent pas (ils restent dus pour le passage suivant) ; les envois dus du début de passage passent par le même contrôle (`debutDePassage`), qui lit la base seule : contrôle en échec, rien ne part non plus au début. Ouverture et réouverture manuelles : `jobs/disjoncteur.ts --ouvrir N|precision|tous`, `--fermer N|precision|tous --accord-simon` (accord noté dans l'alerte ; le jeu d'or à 0 erreur et les 20 actions en ombre de §8.4 restent à vérifier à la main).
-Veille (`jobs/veille.ts`, `.github/workflows/veille.yml`, 16 h 20 Paris, deux crons UTC) : un créneau (11 h, 16 h) sans passage réussi démarré entre 10 min avant et 2 h après son début donne l'alerte `passage_manquant` (absent, non terminé ou en échec ; interrupteur actif noté). Récapitulatif (`jobs/recapitulatif.ts`, 17 h 45 Paris, même workflow) : comptes seuls, refus de tout texte portant `@`, `#` suivi d'un chiffre ou 5 chiffres de suite.
+Veille (`jobs/veille.ts`, `.github/workflows/veille.yml`, 16 h 20 Paris, deux crons UTC) : un créneau (11 h, 16 h) sans passage réussi démarré entre 10 min avant et 2 h après son début donne l'alerte `passage_manquant` (absent, non terminé ou en échec ; interrupteur actif noté). Rapport quotidien (`jobs/recapitulatif.ts`, 17 h 45 Paris, même workflow ; tranche 4 du plan H9, 2026-11-17) : fenêtre « depuis le dernier rapport » (repère `rapport_quotidien` dans `parametres`), contenu composé par `store/journal-jour.ts` (`lireJournal`, `composerJournal`), le même que la page « Journal du jour » ; comptes seuls, chaque ligne filtrée (`@`, `#` suivi d'un chiffre, 5 chiffres de suite), une ligne refusée omise et comptée au lieu de refuser tout le rapport. Détail : `docs/exploitation.md` §3.1.
 Envoi : `jobs/actions.ts` seul (`diffuserAlertes`, `diffuserRecapitulatif`, `connectors/gmail-envoi.ts` `envoyerCourrier`), de la boîte SAV vers `alertes_destinataires` (liste), seulement si `alertes_actives` = oui (absent = coupé). `envoyee_le` est posé avant l'appel, remis à null sur un refus sûr seulement, jamais sur une issue ambiguë. Coupé : l'alerte reste en base et dans GITHUB_STEP_SUMMARY.
 À trancher par Simon : plancher d'échantillon des seuils (2 preuves invalides sur 30 décisions ouvrent aujourd'hui tous les flux) ; alertes envoyées aussi sous un passage en ombre ; âge maximal d'une alerte envoyable (2 jours) ; pas de contrôle à 11 h 20 (un passage de 11 h manqué n'est vu qu'à 16 h 20, deux crons de plus pour l'avancer) ; panne passagère comptée comme échec API. Limites : la veille tourne sur le planificateur qui porte le passage (R15 d, question 27) ; un passage de 16 h encore en cours à 16 h 20 est signalé non terminé ; les requêtes SQL du lot n'ont pas été jouées sur Postgres (aucun accès réseau), seulement leur texte.
 
@@ -321,6 +321,23 @@ historique.
     choisi. Un passage lancé en `ombre` alors que `mode_cron` serait `envoi` consommait les fils nouveaux : ils seraient restés `deja_decide`,
     sans réponse automatique.
 
+## 3 quinquies. Journal du jour (tranche 4 du plan H9, 2026-11-17)
+
+Page `/journal` (`application/app/(app)/journal/page.tsx`, rendu `components/journal-jour.tsx`, fonctions pures `lib/journal.ts`, chargement
+`journal/loading.tsx`) : les lignes du rapport quotidien, pour un jour de Paris de minuit à minuit (`?jour=AAAA-MM-JJ`, validé strictement ; refusé ou
+futur : aujourd'hui, et la page le dit ; l'e-mail couvre de 17 h 45 à 17 h 45, les comptes ne coïncident pas), avec la navigation jour précédent, jour
+suivant et retour à aujourd'hui. Même composition que l'e-mail (`store/journal-jour.ts`, `composerJournal`, même filtre) ; sous chaque ligne, un lien vers
+chaque demande concernée, nommé comme le titre de sa page (« Camille E., suivi de colis », nom par la même lecture que la liste des demandes,
+`lib/noms-clients.ts`, rendu d'abord sans nom sous `Suspense` ; jamais le n° de la demande, `docs/ux-equipe.md` §1), douze au plus puis « et N autres »
+sans lien (suite `JOURNAL-ET-AUTRES-LIEN`). Ce qui est une photo du présent (attente, réclamations à valider, sujets en pause, mode d'observation) n'est
+montré que le jour même (`present` de `composerJournal`) ; un jour passé renvoie au journal d'aujourd'hui. Page de l'équipe, sans garde d'administration ;
+pas d'entrée de menu en plus (le menu de l'équipe garde six entrées, `docs/ux-equipe.md` §2) : « Aujourd'hui » est active sur `/journal` (`lib/role.ts`,
+`aussi`), et l'écran Aujourd'hui porte le lien « Voir le journal du jour ». Route ajoutée à la garde des mots (`scripts/verifier-mots-equipe.ts`).
+Lecture en échec : « Le journal n'a pas pu être lu », jamais une page vide. Pas encore construits : fiches de feu vert de remboursement (tranche 5),
+actions d'argent, modèles incomplets (tranche 6) ; aucune section ne les simule (`tasks/todo.md`).
+L'ordre des sections suit le brief de la tranche 4 (ce qui attend un clic, ce que le service a fait, l'attente, les anomalies) ; `decisions.md` de H9
+prévoyait aussi « actions d'argent » et « modèles incomplets », absents tant que leurs mécanismes n'existent pas.
+
 ## 3 quater. « Répondre » : réponses types, proposition, réponses de l'équipe (Simon, 2026-11-15)
 
 Dans la section « Répondre » d'une demande (`application/app/(app)/dossiers/[id]/`, composant `components/reponses-types.tsx`), trois gestes posent du texte dans le champ « Votre réponse », toujours modifiable ; aucun n'envoie.
@@ -523,7 +540,7 @@ TypeScript 5.9.3, `next-auth` 5.0.0-beta.32 (Auth.js v5, encore en bêta : c'est
 - **Lectures** : toutes dans `store/` (`store/tableau.ts` pour le tableau de bord, la file, les exceptions, les passages et les alertes ;
   `store/vue-client.ts` pour la recherche, la fiche client, le dossier et la commande), testées par la suite racine ; l'application ne fait
   que les appeler. Exception au sens de l'application : une décision dont la route du jour vaut `exception` (les T2 bloquées et les « merci »
-  comptés) ; le récapitulatif quotidien compte encore la route seule (écart à trancher).
+  comptés) ; le rapport quotidien compte de même la route du jour (`route_aujourdhui`, `store/journal-jour.ts`), l'écart d'avant la tranche 4 est fermé.
 - **Lectures en direct** (`application/lib/lecture-directe.ts`, lot L2) : messages du fil (Gmail `threads.get`), fiche de commande et client
   (Shopify, `ficheDeCommande`, portées `read_orders` et `read_customers`), lus côté serveur à l'affichage, en Suspense, jamais écrits en base
   (mode « métadonnées seules »). Sans leurs variables, la section affiche « indisponible ».

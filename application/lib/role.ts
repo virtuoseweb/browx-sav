@@ -63,7 +63,7 @@ export interface EntreeMenu {
   libelle: string;
   // Compteur de la ligne (administration seulement : exceptions urgentes, alertes non acquittées).
   compteur?: 'urgentes' | 'alertes';
-  // Autres débuts de chemin où la ligne est active (Clientes sur une commande, Réglages sur les réponses types).
+  // Autres débuts de chemin où la ligne est active (Clientes sur une commande, Réglages sur les réponses types, Aujourd'hui sur le journal du jour).
   aussi?: readonly string[];
 }
 export interface GroupeMenu { titre: string | null; entrees: readonly EntreeMenu[] }
@@ -73,7 +73,7 @@ export interface GroupeMenu { titre: string | null; entrees: readonly EntreeMenu
 export const EMAILS_PRETE = true;
 
 const EQUIPE: readonly EntreeMenu[] = [
-  { href: '/', libelle: NAVIGATION.aujourdhui },
+  { href: '/', libelle: NAVIGATION.aujourdhui, aussi: ['/journal'] }, // le Journal du jour s'ouvre depuis Aujourd'hui (tranche 4)
   { href: '/dossiers', libelle: NAVIGATION.demandes },
   { href: '/clients', libelle: NAVIGATION.clientes, aussi: ['/commandes'] },
   { href: '/business', libelle: NAVIGATION.chiffres },

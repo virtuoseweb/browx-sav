@@ -72,6 +72,20 @@ Si vous avez répondu dans Gmail, la ligne porte « Vous avez répondu dans Gmai
 
 Si rien ne vous attend : « Rien ne vous attend. Je vous préviens ici dès qu’une cliente a besoin de vous. »
 
+### Le journal du jour
+
+Sous « Depuis 24 h », le lien « Voir le journal du jour : tout ce que le service a fait » ouvre le journal.
+Le journal reprend les lignes du rapport du soir, mais sur une journée, de minuit à minuit. Le rapport du soir, quand son envoi est ouvert, couvre de 17 h 45 la veille à 17 h 45 : pour retrouver ses lignes, ouvrez la veille et aujourd’hui.
+
+- **À faire par l’équipe** : aujourd’hui seulement, les réclamations Futurlog à valider ; puis les demandes laissées à l’équipe ce jour-là, comptées une fois par demande.
+- **Ce que le service a fait seul** (ou « aurait fait ») : les réponses par réponse type, les réclamations Futurlog, les réponses prévues puis annulées, les brouillons posés dans Gmail, les demandes closes, les messages classés sans réponse et les e-mails ignorés.
+- **Demandes en attente, en ce moment** : aujourd’hui seulement, celles qui attendent Futurlog et celles qui attendent la cliente, comptées par demande, avec l’ancienneté de la plus ancienne. Une réclamation que Futurlog a dite réglée n’y est plus. Le service attend et suit, il ne relance pas Futurlog.
+- **Anomalies** : alertes, tournées en échec, réponses ou réclamations refusées ou incertaines ; aujourd’hui, les sujets en pause automatique, par leur nom.
+
+Aujourd’hui, tant que le service observe, le journal le dit en tête ; les lignes au conditionnel (« Aurait envoyé… ») disent ce qu’il aurait fait, les lignes « A envoyé » ce qui est vraiment parti.
+Sous chaque ligne, un lien ouvre chaque demande concernée, nommée comme sur sa page (« Camille E., suivi de colis ») ; au-delà de douze, la ligne dit combien d’autres il y a, sans lien.
+Les boutons « Jour précédent » et « Jour suivant » changent de jour. Un jour passé ne montre que ce qui s’est passé ce jour-là : l’attente et les réclamations à valider se lisent sur le journal d’aujourd’hui.
+
 ## 5. Demandes
 
 Toutes les conversations avec les clientes. Les plus récentes sont en haut.

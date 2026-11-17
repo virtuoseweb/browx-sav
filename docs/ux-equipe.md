@@ -44,7 +44,7 @@ Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à tran
 
 | Entrée | Route | Contient | Remplace |
 |---|---|---|---|
-| Aujourd'hui | `/` | ce qui attend votre réponse, la journée du service, un chiffre utile | Tableau de bord, Exceptions |
+| Aujourd'hui | `/`, `/journal` | ce qui attend votre réponse, la journée du service, un chiffre utile ; le journal du jour (§3.1 bis), sans entrée à lui : « Aujourd'hui » reste active sur `/journal` | Tableau de bord, Exceptions |
 | Demandes | `/dossiers`, `/dossiers/[id]` | toutes les conversations, filtrées par état et par sujet | Dossiers, File (pour l'équipe) |
 | Clientes | `/clients`, `/clients/shopify/[id]`, `/commandes/[numero]` | carnet, fiche, commande | Clients, fiche par empreinte |
 | Mes chiffres | `/business` | période au choix, comparaison dite, cartes par sujet, à regarder ; pages Ventes, Produits, Clientèle, SAV, Relances | Business |
@@ -158,6 +158,20 @@ Ventes des 30 derniers jours : 18 400 €                          Mes chiffres
 ```
 
 **Vide.** « Rien ne vous attend. Je vous préviens ici dès qu'une cliente a besoin de vous. »
+
+### 3.1 bis Journal du jour (`/journal`, tranche 4 du plan H9)
+
+**Entrée.** Lien « Voir le journal du jour : tout ce que le service a fait » sous « Depuis 24 h » d'Aujourd'hui ; aucune entrée de menu (la
+coquille garde six entrées), « Aujourd'hui » est active sur `/journal` (`application/lib/role.ts`).
+
+**Contenu.** Une journée de Paris, de minuit à minuit, les lignes du rapport du soir (`store/journal-jour.ts`) : à faire par l'équipe, ce que le
+service a fait ou aurait fait seul, demandes en attente, anomalies. Le jour même seulement : l'attente, les réclamations à valider, les sujets en pause
+et la phrase du mode d'observation (photos du présent). Sous chaque ligne, les demandes concernées, nommées comme le titre de leur page (« Camille E.,
+suivi de colis » ; sans nom vérifié « Demande, suivi de colis »), douze au plus puis « et N autres ». Jamais un numéro de demande (principe 1).
+Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), « Revenir à aujourd'hui ». Un jour refusé ou futur montre aujourd'hui et le dit.
+
+**Mots.** `JOURNAL` de `application/lib/vocabulaire-equipe.ts` ; les lignes viennent de `composerJournal`, contrôlées par la garde des mots
+(`scripts/verifier-mots-equipe.ts`). L'intro dit que le rapport du soir couvre de 17 h 45 à 17 h 45, la page de minuit à minuit.
 
 ### 3.2 Demandes (`/dossiers`)
 

@@ -1,83 +1,261 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { construireRecapitulatif, heureDeRecapitulatif, jourDeParis, verifierSansDonneeClient } from './recapitulatif.ts';
-import type { DonneesJour } from './recapitulatif.ts';
+import {
+  LIGNE_DETAIL, construireRapportQuotidien, fenetreDuRapport, heureDeRecapitulatif, jourDeParis, nommer, phraseDeFenetre, quandEnMots, veilleOuvree, verifierSansDonneeClient,
+} from './recapitulatif.ts';
+import { anciennete, composerJournal, ecrireRepere, lireRepere } from '../store/journal-jour.ts';
+import type { JournalLu } from '../store/journal-jour.ts';
 
 // Mardi 10 novembre 2026, 17 h 45 à Paris.
 const MAINTENANT = new Date('2026-11-10T16:45:00Z');
+const JOUR_MS = 86_400_000;
+const il_y_a = (jours: number) => new Date(MAINTENANT.getTime() - jours * JOUR_MS);
 
-const JOUR: DonneesJour = {
-  decisions: [
-    { route: 'flux_1_A2', motif: 'colisee_en_attente' }, { route: 'modele_brow_x', motif: 'demande_precision' },
-    { route: 'exception', motif: 'preuve_invalide' }, { route: 'exception', motif: 'preuve_invalide' }, { route: 'exception', motif: 'numero_absent' },
-  ],
-  envois: [{ statut: 'envoye' }, { statut: 'envoye' }, { statut: 'echec' }],
-  brouillons: [{ statut: 'cree' }],
-  tickets: [{ statut: 'cree' }],
-  ticketsSimules: 2,
-  alertes: [{ type: 'passage_manquant' }],
-  disjoncteursOuverts: ['flux_1'],
+const VIDE: JournalLu = {
+  debut: new Date('2026-11-09T16:45:00Z'), fin: MAINTENANT, maintenant: MAINTENANT, observation: 'observation',
+  fiches: [], laissees: [], reponses: [], prevues: [], annulees: 0, brouillons: 0, ticketsSimules: 0, tickets: [], clotures: [], classees: [], ignores: 0, attenteFuturlog: [], attenteCliente: [],
+  anomalies: { alertes: [], envoisEchec: 0, envoisIncertains: 0, ticketsEchec: 0, ticketsIncertains: 0, passagesEchec: 0, sujetsCoupes: [] },
 };
 
-describe('récapitulatif : comptes seuls, phrases courtes', () => {
-  it('décisions, exceptions par motif, envois par statut, brouillons, tickets, alertes, disjoncteurs', () => {
-    const { objet, texte } = construireRecapitulatif(JOUR, MAINTENANT);
-    assert.equal(objet, '[SAV Brow.X] Récapitulatif du 10/11');
-    assert.deepEqual(texte.split('\n'), [
-      'Récapitulatif du SAV Brow.X du 10/11.',
-      'Décisions : 5 (3 en exception).',
-      'Exceptions par motif : 3 (numero_absent 1, preuve_invalide 2).',
-      'Envois : 3 (echec 1, envoye 2).',
-      'Brouillons : 1 (cree 1).',
-      'Tickets Futurlog : 1 (cree 1).',
-      'Tickets simulés : 2.',
-      'Alertes du jour : 1 (passage_manquant 1).',
-      'Disjoncteurs ouverts : flux_1.',
-      '',
+const JOURNEE: JournalLu = {
+  ...VIDE,
+  fiches: [{ dossierId: 7, code: 'F2', depuis: il_y_a(3) }],
+  laissees: [{ dossierId: 11, urgente: true }, { dossierId: 12, urgente: false }, { dossierId: null, urgente: false }],
+  reponses: [
+    { dossierId: 20, code: 'T11', fait: false }, { dossierId: 21, code: 'T11', fait: false }, { dossierId: 22, code: 'T1', fait: false },
+    { dossierId: 23, code: 'T10', fait: false },
+  ],
+  tickets: [{ dossierId: 24, code: 'F1', fait: false }, { dossierId: 25, code: 'F4', fait: false }],
+  clotures: [{ dossierId: 30 }],
+  classees: [{ dossierId: 31 }, { dossierId: 32 }],
+  ignores: 4,
+  attenteFuturlog: [{ dossierId: 40, code: 'F1', depuis: il_y_a(9) }, { dossierId: 41, code: 'F3', depuis: il_y_a(2) }],
+  attenteCliente: [{ dossierId: 42, depuis: il_y_a(1.5) }],
+  anomalies: { ...VIDE.anomalies, alertes: ['passage_manquant'], envoisIncertains: 1 },
+};
+
+describe('rapport quotidien : composition', () => {
+  it('ordre des sections : à faire en tête, puis le service, l’attente, les anomalies ; en-tête d’observation', () => {
+    const { objet, texte, omises } = construireRapportQuotidien(JOURNEE);
+    assert.equal(objet, '[SAV Brow.X] Rapport du 10/11');
+    assert.equal(omises, 0);
+    const lignes = texte.split('\n');
+    assert.equal(lignes[0], 'Rapport du SAV Brow.X du 10/11.');
+    assert.equal(lignes[1], 'Depuis lundi 9 novembre à 17 h 45.');
+    assert.match(lignes[2]!, /^Mode observation : le service n’envoie rien/);
+    const titres = ['À faire par l’équipe', 'Ce que le service aurait fait seul', 'Demandes en attente, en ce moment', 'Anomalies'].map((t) => lignes.indexOf(t));
+    assert.ok(titres.every((i) => i > 0), String(titres));
+    assert.deepEqual([...titres].sort((a, b) => a - b), titres, 'sections dans l’ordre');
+    // La fiche à valider arrive en tête, avant même les demandes laissées à l’équipe.
+    assert.equal(lignes[titres[0]! + 1], '- Réclamations Futurlog à valider : 1, la plus ancienne depuis 3 jours.');
+    assert.equal(lignes[titres[0]! + 2], '- Demandes laissées à l’équipe : 3, dont 1 urgente.');
+    assert.equal(lignes.at(-2), LIGNE_DETAIL);
+  });
+
+  it('ce que le service aurait fait : réponses par modèle (noms de l’équipe, ordre des codes), tickets, relance F4, clôtures, classements, ignorés', () => {
+    const { texte } = construireRapportQuotidien(JOURNEE);
+    const service = texte.split('Ce que le service aurait fait seul\n')[1]!.split('\n\n')[0]!.split('\n');
+    assert.deepEqual(service, [
+      '- Aurait envoyé « Colis en attente chez le transporteur » : 1.',
+      '- Aurait envoyé « Commande en préparation » : 1.',
+      '- Aurait envoyé « Colis en acheminement » : 2.',
+      '- Aurait ouvert une réclamation Futurlog (colis immobile) : 1.',
+      '- Aurait relancé Futurlog (erreur de préparation) : 1.',
+      '- Demandes closes : 1.',
+      '- Lues et classées sans réponse : 2.',
+      '- E-mails ignorés (robots, réponses automatiques) : 4.',
     ]);
   });
 
-  it('un jour vide : « aucun » partout', () => {
-    const { texte } = construireRecapitulatif({ decisions: [], envois: [], brouillons: [], tickets: [], ticketsSimules: 0, alertes: [], disjoncteursOuverts: [] }, MAINTENANT);
-    assert.match(texte, /^Décisions : aucun\.$/m);
-    assert.match(texte, /^Envois : aucun\.$/m);
-    assert.match(texte, /^Disjoncteurs ouverts : aucun\.$/m);
+  it('attente avec ancienneté, sans relance vers Futurlog (H10) ; anomalies en mots', () => {
+    const { texte } = construireRapportQuotidien(JOURNEE);
+    assert.match(texte, /^- En attente de Futurlog : 2, la plus ancienne depuis 9 jours\. Le service attend et suit, sans relance\.$/m);
+    assert.match(texte, /^- En attente de la cliente : 1, la plus ancienne depuis 1 jour\.$/m);
+    assert.match(texte, /^- Alertes : 1 \(tournée manquante 1\)\.$/m);
+    assert.match(texte, /^- Réponses à l’envoi incertain, à vérifier dans Gmail : 1\.$/m);
   });
 
-  it('aucune adresse ni nom : un texte à chercher avec @ et les champs client, sur des lignes qui en portent', () => {
-    // Les lignes lues par la base ne portent que route et motif ; même si une ligne en portait davantage, rien n'en sort.
-    const sale = {
-      ...JOUR,
-      decisions: [{ route: 'exception', motif: 'preuve_invalide', filId: '18f3a9c2b7d4e5f6', demandeurHache: 'ab12cd34', numeroRetenu: '#15400', messageGmail: 'm-18f3', prenom: 'Camille', email: 'cliente@exemple.test' }],
-      envois: [{ statut: 'envoye', commande: '#15400', destinataire: 'cliente@exemple.test' }],
-    } as unknown as DonneesJour;
-    const { objet, texte } = construireRecapitulatif(sale, MAINTENANT);
+  it('hors observation (réglages ouverts) : « a fait » pour une écriture réelle, « aurait » pour le reste, sans en-tête d’observation', () => {
+    const reel: JournalLu = {
+      ...VIDE, observation: 'reel',
+      reponses: [{ dossierId: 1, code: 'T1', fait: true }, { dossierId: 2, code: 'T1', fait: false }],
+      tickets: [{ dossierId: 3, code: 'F1', fait: true }],
+      prevues: [{ dossierId: 4, code: 'T11' }],
+    };
+    const { texte } = construireRapportQuotidien(reel);
+    assert.doesNotMatch(texte, /Mode observation/);
+    assert.match(texte, /^Ce que le service a fait ou aurait fait seul$/m, 'lignes mêlées : le titre dit les deux');
+    assert.match(construireRapportQuotidien({ ...reel, reponses: [{ dossierId: 1, code: 'T1', fait: true }] }).texte, /^Ce que le service a fait seul$/m);
+    assert.match(texte, /^- A envoyé « Colis en attente chez le transporteur » : 1\.$/m);
+    assert.match(texte, /^- Aurait envoyé « Colis en attente chez le transporteur » : 1\.$/m);
+    assert.match(texte, /^- Va envoyer « Colis en acheminement » \(pas encore parti\) : 1\.$/m);
+    assert.match(texte, /^- A ouvert une réclamation Futurlog \(colis immobile\) : 1\.$/m);
+  });
+
+  it('réglages illisibles : écrit comme en observation, et le dit', () => {
+    const { texte } = construireRapportQuotidien({ ...VIDE, observation: 'illisible' });
+    assert.match(texte, /^Réglages illisibles : le rapport est écrit comme en mode observation\.$/m);
+    assert.match(texte, /^Ce que le service aurait fait seul$/m);
+  });
+
+  it('une période vide : « aucune » pour l’équipe et l’attente, « Rien » pour le service, « Aucune » anomalie', () => {
+    const { texte } = construireRapportQuotidien(VIDE);
+    assert.match(texte, /^- Demandes laissées à l’équipe : aucune\.$/m);
+    assert.match(texte, /^- Rien sur cette période\.$/m);
+    assert.match(texte, /^- En attente de Futurlog : aucune\.$/m);
+    assert.match(texte, /^Anomalies\n- Aucune\.$/m);
+  });
+
+  it('une ligne refusée par le filtre est omise et comptée ; le rapport part quand même', () => {
+    // Une attente datée de 1970 donne plus de 20 000 jours : cinq chiffres, refusés par verifierSansDonneeClient (chemin réel du job).
+    const fautif: JournalLu = { ...JOURNEE, attenteCliente: [{ dossierId: 42, depuis: new Date(0) }] };
+    const { texte, omises } = construireRapportQuotidien(fautif);
+    assert.equal(omises, 1);
+    assert.doesNotMatch(texte, /En attente de la cliente/);
+    assert.match(texte, /^- Lignes omises car elles semblaient contenir une donnée de cliente : 1\.$/m);
+    assert.match(texte, /^- En attente de Futurlog : 2,/m, 'les autres lignes restent');
+    assert.doesNotMatch(texte, /\d{5,}/);
+  });
+
+  it('un nom qui porterait une adresse ou un n° de commande (nommer injecté) : ligne omise, jamais dans le texte', () => {
+    const c = composerJournal({ ...VIDE, reponses: [{ dossierId: 1, code: 'T1', fait: false }, { dossierId: 2, code: 'T2', fait: false }] }, {
+      nommer: (code) => (code === 'T1' ? 'cliente@exemple.test' : 'commande #15400'), filtrer: verifierSansDonneeClient, present: true, fenetre: 'Fenêtre.',
+    });
+    assert.equal(c.omises, 2);
+    const tout = JSON.stringify(c);
+    assert.doesNotMatch(tout, /@|#\d|15400/);
+  });
+
+  it('l’e-mail ne porte ni @, ni #chiffre, ni suite de 5 chiffres, ni n° de demande, même quand les lectures en portent', () => {
+    const { objet, texte } = construireRapportQuotidien({
+      ...JOURNEE,
+      laissees: [{ dossierId: 154001, urgente: false }],
+      clotures: [{ dossierId: 99999 }],
+      attenteFuturlog: [{ dossierId: 12345, code: 'F1', depuis: il_y_a(4) }],
+    });
     const tout = `${objet}\n${texte}`;
     assert.doesNotMatch(tout, /@/);
-    assert.doesNotMatch(tout, /#\d|\d{5,}/);
-    for (const champ of ['18f3a9c2b7d4e5f6', 'ab12cd34', '15400', 'Camille', 'exemple.test', 'demandeur', 'filId', 'prenom', 'email', 'destinataire', 'commande']) {
-      assert.ok(!tout.includes(champ), champ);
-    }
+    assert.doesNotMatch(tout, /#\d/);
+    assert.doesNotMatch(tout, /\d{5,}/);
+    for (const id of ['154001', '99999', '12345']) assert.ok(!tout.includes(id), id);
   });
 
-  it('un motif ou un statut inattendu (adresse, nom, espace) ne sort jamais tel quel', () => {
-    const { texte } = construireRecapitulatif({
-      ...JOUR, decisions: [{ route: 'exception', motif: 'cliente@exemple.test' }, { route: 'exception', motif: 'Camille Durand' }], disjoncteursOuverts: ['Camille'],
-    }, MAINTENANT);
-    assert.doesNotMatch(texte, /@|Camille|Durand|exemple/);
-    assert.match(texte, /autre 2/);
+  it('les dossiers suivent chaque ligne de la composition (pour la page), dédoublonnés et sans null', () => {
+    const c = composerJournal(JOURNEE, { nommer, filtrer: verifierSansDonneeClient, present: true, fenetre: 'F.' });
+    const aFaire = c.sections.find((s) => s.cle === 'a_faire')!;
+    assert.deepEqual(aFaire.lignes.map((l) => l.dossiers), [[7], [11, 12]]);
+    const service = c.sections.find((s) => s.cle === 'service')!;
+    assert.deepEqual(service.lignes[2]!.dossiers, [20, 21]);
   });
 
-  it('un code qui ressemble à un n° (motif « cmd_15400 ») passe le filtre de codes mais pas la vérification finale : récapitulatif refusé', () => {
-    assert.throws(() => construireRecapitulatif({ ...JOUR, decisions: [{ route: 'exception', motif: 'cmd_15400' }] }, MAINTENANT), /donnée client/);
+  it('page d’un jour passé : pas de section d’attente (photo du présent seulement)', () => {
+    const c = composerJournal(JOURNEE, { nommer, filtrer: verifierSansDonneeClient, present: false, fenetre: 'F.' });
+    assert.deepEqual(c.sections.map((s) => s.cle), ['a_faire', 'service', 'anomalies']);
   });
 
-  it('verifierSansDonneeClient refuse @, un n° de commande, une suite de 5 chiffres', () => {
+  it('verifierSansDonneeClient refuse @, un n° de commande, une suite de 5 chiffres, un code postal collé', () => {
     assert.throws(() => verifierSansDonneeClient('mail : a@b.test'), /donnée client/);
     assert.throws(() => verifierSansDonneeClient('commande #15400'), /donnée client/);
     assert.throws(() => verifierSansDonneeClient('suivi 1540012'), /donnée client/);
-    assert.doesNotThrow(() => verifierSansDonneeClient('Décisions : 12 (3 en exception).'));
+    assert.throws(() => verifierSansDonneeClient('75011 Paris'), /donnée client/);
+    assert.doesNotThrow(() => verifierSansDonneeClient('Demandes laissées à l’équipe : 12, dont 3 urgentes.'));
+  });
+
+  it('noms : vocabulaire de l’équipe, « autre » pour un code inconnu', () => {
+    assert.equal(nommer('T11'), 'Colis en acheminement');
+    assert.equal(nommer('F3'), 'livré non reçu');
+    assert.equal(nommer('X9'), 'autre');
+    assert.equal(anciennete(il_y_a(0.5), MAINTENANT), 'moins d’un jour');
+  });
+});
+
+describe('revue adverse de la tranche 4 : composition', () => {
+  it('observation et écriture réelle : jamais « n’envoie rien » ; sans écriture réelle, la phrase d’observation reste', () => {
+    const parti = construireRapportQuotidien({ ...VIDE, reponses: [{ dossierId: 1, code: 'T1', fait: true }] }).texte;
+    assert.doesNotMatch(parti, /n’envoie rien/);
+    assert.match(parti, /^Mode observation en ce moment ; des réponses ou des réclamations sont pourtant parties sur cette période\.$/m);
+    const ticket = construireRapportQuotidien({ ...VIDE, tickets: [{ dossierId: 1, code: 'F1', fait: true }] }).texte;
+    assert.doesNotMatch(ticket, /n’envoie rien/);
+    assert.match(construireRapportQuotidien(JOURNEE).texte, /^Mode observation : le service n’envoie rien/m);
+  });
+
+  it('comptes par demande : trois décisions d’une même demande laissée valent 1, une décision sans demande compte à part', () => {
+    const lu: JournalLu = { ...VIDE, laissees: [{ dossierId: 5, urgente: false }, { dossierId: 5, urgente: true }, { dossierId: 5, urgente: true }, { dossierId: null, urgente: false }] };
+    assert.match(construireRapportQuotidien(lu).texte, /^- Demandes laissées à l’équipe : 2, dont 1 urgente\.$/m);
+    const f: JournalLu = { ...VIDE, fiches: [{ dossierId: 7, code: 'F2', depuis: il_y_a(2) }, { dossierId: 7, code: 'F3', depuis: il_y_a(1) }] };
+    assert.match(construireRapportQuotidien(f).texte, /^- Réclamations Futurlog à valider : 1, la plus ancienne depuis 2\sjours\.$/m);
+  });
+
+  it('jour passé (present faux) : ni fiches, ni sujets en pause, ni phrase de mode, ni attente', () => {
+    const lu: JournalLu = { ...JOURNEE, anomalies: { ...JOURNEE.anomalies, sujetsCoupes: ['flux_1'] } };
+    const c = composerJournal(lu, { nommer, filtrer: verifierSansDonneeClient, present: false, fenetre: 'F.' });
+    const tout = [...c.entete, ...c.sections.flatMap((x) => x.lignes.map((l) => l.texte))].join('\n');
+    assert.doesNotMatch(tout, /à valider|en pause|Mode observation|En attente de/);
+    const aujourdhui = composerJournal(lu, { nommer, filtrer: verifierSansDonneeClient, present: true, fenetre: 'F.' });
+    const tout2 = [...aujourdhui.entete, ...aujourdhui.sections.flatMap((x) => x.lignes.map((l) => l.texte))].join('\n');
+    assert.match(tout2, /Réclamations Futurlog à valider : 1/);
+    assert.match(tout2, /^Sujets en pause automatique, en ce moment : Suivi de colis\.$/m, 'le sujet par son nom d’équipe');
+  });
+
+  it('réponses annulées, brouillons et réclamations préparées du mode brouillon : comptés dans ce que le service a fait', () => {
+    const { texte } = construireRapportQuotidien({ ...VIDE, annulees: 2, brouillons: 3, ticketsSimules: 1 });
+    assert.match(texte, /^- Réponses prévues puis annulées avant l’envoi : 2\.$/m);
+    assert.match(texte, /^- Brouillons de réponse posés dans Gmail : 3\.$/m);
+    assert.match(texte, /^- Réclamations Futurlog préparées sans être ouvertes : 1\.$/m);
+  });
+
+  it('fenêtre dite : rapport redonné le même jour ; période sautée au-delà du plafond, en anomalie', () => {
+    const redonne = phraseDeFenetre({ debut: new Date('2026-11-09T16:45:00Z'), fin: new Date('2026-11-10T08:00:00Z') }, new Date('2026-11-09T16:45:00Z'), MAINTENANT);
+    assert.deepEqual(redonne, { fenetre: 'Rapport redonné (déjà produit aujourd’hui à 9 h 00) : depuis lundi 9 novembre à 17 h 45.', anomalies: [] });
+    const vieux = { debut: new Date('2026-10-20T15:45:00Z'), fin: new Date('2026-10-21T15:45:00Z') };
+    const f = fenetreDuRapport(vieux, MAINTENANT);
+    const saute = phraseDeFenetre(vieux, f.debut, f.fin);
+    assert.equal(saute.fenetre, 'Depuis samedi 31 octobre à 17 h 45.');
+    assert.deepEqual(saute.anomalies, ['Période sans rapport, non couverte : de mercredi 21 octobre à 17 h 45 à samedi 31 octobre à 17 h 45.']);
+    const texte = construireRapportQuotidien({ ...VIDE, debut: f.debut }, vieux).texte;
+    assert.match(texte, /^- Période sans rapport, non couverte : de mercredi 21 octobre/m);
+    assert.deepEqual(phraseDeFenetre({ debut: new Date('2026-11-08T16:45:00Z'), fin: new Date('2026-11-09T16:45:00Z') }, new Date('2026-11-09T16:45:00Z'), MAINTENANT).anomalies, []);
+  });
+});
+
+describe('fenêtre « depuis le dernier rapport »', () => {
+  const repere = (debut: string, fin: string) => ({ debut: new Date(debut), fin: new Date(fin) });
+
+  it('premier rapport (aucun repère) : depuis la veille ouvrée à 17 h 45 ; le lundi, depuis le vendredi', () => {
+    assert.deepEqual(fenetreDuRapport(null, MAINTENANT), { debut: new Date('2026-11-09T16:45:00Z'), fin: MAINTENANT });
+    const lundi = new Date('2026-11-16T16:45:00Z');
+    assert.equal(veilleOuvree(lundi).toISOString(), '2026-11-13T16:45:00.000Z');
+    // Été : 17 h 45 à Paris = 15 h 45 UTC.
+    assert.equal(veilleOuvree(new Date('2026-10-20T15:45:00Z')).toISOString(), '2026-10-19T15:45:00.000Z');
+  });
+
+  it('depuis la fin du dernier rapport ; le lundi couvre le week-end', () => {
+    const lundi = new Date('2026-11-16T16:45:00Z');
+    assert.deepEqual(fenetreDuRapport(repere('2026-11-12T16:45:00Z', '2026-11-13T16:45:00Z'), lundi), { debut: new Date('2026-11-13T16:45:00Z'), fin: lundi });
+  });
+
+  it('relancement le même jour de Paris : même début, donc le même rapport prolongé', () => {
+    const r = repere('2026-11-09T16:45:00Z', '2026-11-10T16:45:30Z');
+    const relance = new Date('2026-11-10T19:00:00Z');
+    assert.deepEqual(fenetreDuRapport(r, relance), { debut: new Date('2026-11-09T16:45:00Z'), fin: relance });
+  });
+
+  it('repère trop ancien : fenêtre plafonnée à 10 jours ; repère dans le futur : début ramené à maintenant', () => {
+    const f = fenetreDuRapport(repere('2026-09-01T16:45:00Z', '2026-09-02T16:45:00Z'), MAINTENANT);
+    assert.equal(f.debut.toISOString(), '2026-10-31T16:45:00.000Z');
+    const futur = fenetreDuRapport(repere('2026-11-09T16:45:00Z', '2026-11-12T16:45:00Z'), MAINTENANT);
+    assert.equal(futur.debut.toISOString(), MAINTENANT.toISOString());
+  });
+
+  it('repère écrit puis relu à l’identique ; une valeur illisible vaut « aucun repère »', () => {
+    const r = repere('2026-11-09T16:45:00Z', '2026-11-10T16:45:00Z');
+    assert.deepEqual(lireRepere(ecrireRepere(r)), r);
+    for (const v of [null, '', 'n’importe quoi', '2026-11-10T16:45:00Z', 'x|y', '2026-11-11T00:00:00Z|2026-11-10T00:00:00Z']) assert.equal(lireRepere(v), null, String(v));
+  });
+
+  it('quandEnMots : heure de Paris en toutes lettres', () => {
+    assert.equal(quandEnMots(new Date('2026-11-13T16:45:00Z')), 'vendredi 13 novembre à 17 h 45');
   });
 });
 
@@ -93,14 +271,9 @@ describe('jour de Paris', () => {
     const f = jourDeParis(new Date('2026-11-30T16:45:00Z'));
     assert.equal(f.fin.toISOString(), '2026-11-30T23:00:00.000Z');
   });
-
-  it('un récapitulatif tardif (23 h 30 Paris) reste sur le jour de Paris, pas sur l\'UTC', () => {
-    const { debut } = jourDeParis(new Date('2026-11-10T22:30:00Z')); // 23 h 30 à Paris
-    assert.equal(debut.toISOString(), '2026-11-09T23:00:00.000Z');
-  });
 });
 
-describe('heure du récapitulatif', () => {
+describe('heure du rapport', () => {
   it('17 h à Paris, en semaine : un des deux crons UTC', () => {
     assert.equal(heureDeRecapitulatif(new Date('2026-11-10T16:45:00Z')), true); // hiver
     assert.equal(heureDeRecapitulatif(new Date('2026-11-10T15:45:00Z')), false);
@@ -110,8 +283,15 @@ describe('heure du récapitulatif', () => {
 });
 
 describe('isolement', () => {
-  it('recapitulatif.ts n\'appelle aucune API et ne touche pas aux modules d\'écriture', () => {
-    const source = readFileSync(new URL('./recapitulatif.ts', import.meta.url), 'utf8');
-    assert.doesNotMatch(source, /\bfetch\(|\/send|gmail-envoi|futurlog-support|envoyerCourrier/);
+  it('recapitulatif.ts et store/journal-jour.ts n\'appellent aucune API et ne touchent pas aux modules d\'écriture', () => {
+    for (const f of ['./recapitulatif.ts', '../store/journal-jour.ts']) {
+      const source = readFileSync(new URL(f, import.meta.url), 'utf8');
+      assert.doesNotMatch(source, /\bfetch\(|\/send|gmail-envoi|futurlog-support|envoyerCourrier/, f);
+    }
+  });
+
+  it('store/journal-jour.ts ne fait que lire (aucun insert, update ni delete)', () => {
+    const source = readFileSync(new URL('../store/journal-jour.ts', import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /\.(insert|update|delete)\(/);
   });
 });

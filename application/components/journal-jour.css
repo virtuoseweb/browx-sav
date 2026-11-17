@@ -1,0 +1,6 @@
+/* Journal du jour (tranche 4) : une ligne par compte, les demandes concernées en dessous, en ligne. Jetons de docs/design.md. */
+.liste-journal { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-3); }
+.liste-journal > li { display: grid; gap: var(--e-1); padding-bottom: var(--e-3); border-bottom: 1px solid var(--hairline); }
+.liste-journal > li:last-child { border-bottom: 0; padding-bottom: 0; }
+.liste-journal > li > p { margin: 0; max-width: 65ch; color: var(--ink); }
+.liste-journal-demandes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--e-1) var(--e-4); }

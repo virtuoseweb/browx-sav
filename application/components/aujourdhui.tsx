@@ -443,6 +443,7 @@ export function Aujourdhui({ role, prenom, maintenant }: { role: Role; prenom: s
       <Suspense fallback={null}>
         <DepuisVingtQuatreHeures />
       </Suspense>
+      <p className="aj-journal"><Link href="/journal" data-lien="journal">{AUJOURDHUI.voirJournal}</Link></p>
 
       <ul className="aj-reperes" aria-label={AUJOURDHUI.reperes}>
         <Suspense fallback={<li className="aj-repere"><span className="squelette aj-squelette-extrait" aria-hidden="true" /></li>}>

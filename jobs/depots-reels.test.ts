@@ -6,7 +6,6 @@ import { FLUX, changerDisjoncteur } from '../store/db.ts';
 import type { Db } from '../store/db.ts';
 import { depotReel, diffuserAlertes, diffusionReelle } from './actions.ts';
 import { appliquerCommande, controlerDisjoncteur, controlesDeFin, depotDisjoncteurReel, lireCommande } from './disjoncteur.ts';
-import { construireRecapitulatif, depotRecapitulatifReel } from './recapitulatif.ts';
 import { stockageReel } from './passage.ts';
 import { depotAttenteReel, depotVeilleReel, veiller, veillerEnvoisEnAttente } from './veille.ts';
 import type { Sortie } from '../core/route/types.ts';
@@ -237,36 +236,7 @@ describe('veille : dépôt réel par le vrai drizzle', () => {
   });
 });
 
-describe('récapitulatif : dépôt réel par le vrai drizzle', () => {
-  it('chaque lecture du jour mappée sur ses colonnes ; tickets simulés comptés ; disjoncteurs ouverts lus en base', async () => {
-    const m = fauxPostgres((sql) => {
-      switch (table(sql)) {
-        case 'decisions': return [['exception', null, 'numero_absent', null, null, null], ['flux_1_A2', 'T3', 'colisee_en_attente', 'a', 'a', 5]];
-        case 'envois': return [['envoye'], ['echec']];
-        case 'brouillons': return [['cree']];
-        case 'tickets': return [['cree']];
-        case 'tickets_simules': return [[1], [2], [3]];
-        case 'alertes': return [['passage_manquant']];
-        case 'parametres': return [['disjoncteur_flux_2', 'ouvert']];
-        default: return [];
-      }
-    });
-    const { debut, fin } = { debut: new Date('2026-11-09T23:00:00Z'), fin: new Date('2026-11-10T23:00:00Z') };
-    const jour = await depotRecapitulatifReel(m.db).lireJour(debut, fin);
-    assert.equal(jour.ticketsSimules, 3);
-    assert.deepEqual(jour.disjoncteursOuverts, ['flux_2']);
-    assert.deepEqual(jour.alertes, [{ type: 'passage_manquant' }]);
-    assert.equal(jour.decisions[0]!.motif, 'numero_absent');
-    const { texte } = construireRecapitulatif(jour, MAINTENANT);
-    assert.match(texte, /^Décisions : 2 \(1 en exception\)\.$/m);
-    assert.match(texte, /^Envois : 2 \(echec 1, envoye 1\)\.$/m);
-    assert.match(texte, /^Tickets simulés : 3\.$/m);
-    assert.match(texte, /^Disjoncteurs ouverts : flux_2\.$/m);
-    // fenêtre du jour passée aux lectures : [debut, fin) en paramètres
-    const lecture = m.requetes.find((r) => table(r.sql) === 'envois')!;
-    assert.deepEqual(lecture.params.map(String), [debut.toISOString(), fin.toISOString()]);
-  });
-});
+// Le récapitulatif (rapport quotidien) lit la base par store/journal-jour.ts : ses lectures sont prouvées sur Postgres (store/journal-jour.test.ts).
 
 describe('passage : stockage réel par le vrai drizzle, dossiers et rejeu', () => {
   const sortie: Sortie = {

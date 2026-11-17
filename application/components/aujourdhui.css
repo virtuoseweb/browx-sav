@@ -47,6 +47,7 @@
 /* Depuis 24 h : une ou deux phrases de l'équipière, en texte courant. */
 .aj-journee { display: grid; gap: var(--e-1); }
 .aj-journee p { margin: 0; color: var(--ink); max-width: 65ch; }
+.aj-journal { margin: 0; }
 
 /* Ventes et colis : deux repères, chacun avec son lien à droite. */
 .aj-reperes { list-style: none; margin: 0; padding: 0; background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); }
