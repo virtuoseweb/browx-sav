@@ -27,11 +27,12 @@ import { FLUX, reglagesEnvoiManuel } from '../../../../store/db.ts';
 import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX, comptesDuJour, jourDeParis } from '../../../../store/agent.ts';
 import type { ComptesDuJour } from '../../../../store/agent.ts';
 import { modelesEffectifs } from '../../../../store/modeles.ts';
-import { CLE_CAMPAGNE_JOURNAL, CLE_ENQUETE, CLE_LANCEMENT, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, CLE_LECTURE_PIECES, CLE_LEVEE_MANUEL, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
-import { LIBELLES_AGENT, LIBELLE_ENQUETE, LIBELLE_PROPOSITION, LIBELLE_SOUS_CATEGORIE, LIBELLE_LECTURE_PIECES, MODELES_AGENT, etatEnvois, libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
+import { CLE_CAMPAGNE_JOURNAL, CLE_ENQUETE, CLE_LANCEMENT, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, CLE_LECTURE_PIECES, CLE_LEVEE_MANUEL, CLE_FILS_REJOUES, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
+import { LIBELLES_AGENT, LIBELLE_ENQUETE, LIBELLE_PROPOSITION, LIBELLE_SOUS_CATEGORIE, LIBELLE_LECTURE_PIECES, LIBELLE_OMBRE_FILS, MODELES_AGENT, etatEnvois, libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE, agentQuestions } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
+import { ChampOmbreFils } from './champ-ombre-fils.tsx';
 import { lireEtatService } from './etat-lu.ts';
 import './reglages.css';
 
@@ -44,7 +45,7 @@ const REFUS: Record<string, string> = {
   reserve_admin: 'Refusé : ce changement peut faire partir des envois, il est réservé aux adresses d\'administration.',
   confirmation_requise: 'Refusé : la case de confirmation n\'était pas cochée.',
   verification_requise: 'Refusé : fermer un disjoncteur demande de cocher la vérification du jeu d\'or et des 20 actions en ombre.',
-  valeur_invalide: 'Refusé : valeur invalide (destinataires des alertes : des adresses e-mail valides, 10 au plus).',
+  valeur_invalide: 'Refusé : valeur invalide (destinataires des alertes : des adresses e-mail valides, 10 au plus ; conversations rejouées : un nombre entier de 1 à 100).',
   cle_inconnue: 'Refusé : réglage inconnu.',
   auteur_invalide: 'Refusé : adresse de session illisible.',
   jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement.',
@@ -56,7 +57,7 @@ const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
 
 // Nom de chaque réglage en clair ; la clé technique (envoi_actif, mode_flux_1…) n'apparaît qu'en infobulle (docs/design.md §7).
 const LIBELLES: Record<string, string> = {
-  ...LIBELLES_AGENT, [CLE_ENQUETE]: LIBELLE_ENQUETE, [CLE_PROPOSITION]: LIBELLE_PROPOSITION, [CLE_SOUS_CATEGORIE]: LIBELLE_SOUS_CATEGORIE, [CLE_LECTURE_PIECES]: LIBELLE_LECTURE_PIECES,
+  ...LIBELLES_AGENT, [CLE_ENQUETE]: LIBELLE_ENQUETE, [CLE_PROPOSITION]: LIBELLE_PROPOSITION, [CLE_SOUS_CATEGORIE]: LIBELLE_SOUS_CATEGORIE, [CLE_LECTURE_PIECES]: LIBELLE_LECTURE_PIECES, [CLE_FILS_REJOUES]: LIBELLE_OMBRE_FILS,
   interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
   alertes_actives: 'Alertes par e-mail', alertes_destinataires: 'Destinataires des alertes', mode_cron: 'Mode du passage planifié',
   plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé', [CLE_RELANCE_FIL]: 'Flux relancé pour un fil',
@@ -675,6 +676,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
         </div>
         <Section titre="Service" id="titre-service"><Interrupteurs r={r} role={role} /></Section>
         <Section titre="Agent IA" id="titre-agent"><AgentTechnique r={r} role={role} usage={usage} /></Section>
+        <Section titre="Mesure d'ombre" id="titre-ombre"><div className="cartes rg-cartes"><ChampOmbreFils r={r[CLE_FILS_REJOUES]!} action={changer} /></div></Section>
         <Section titre="Passage planifié" id="titre-planifie"><PassagePlanifie r={r.mode_cron!} role={role} /></Section>
         <Section titre="Flux" id="titre-flux"><Flux r={r} role={role} /></Section>
         <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement modeCron={modeCron} /></Section>

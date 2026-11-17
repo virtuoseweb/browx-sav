@@ -99,13 +99,14 @@ jobs:
           SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
           SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
   # Route d'ombre fil_humain (jobs/ombre-humain.ts, docs/architecture.md) : job à part, après le passage (même run, donc même groupe de concurrence),
-  # avec son propre délai : les 20 minutes du passage restent les siennes. Coupée tant que ombre_humain_active ≠ oui en base (absent = coupé) :
+  # avec son propre délai : les 20 minutes du passage restent les siennes. Le nombre de conversations rejouées vient du réglage ombre_fils_par_passage
+  # (page Réglages, 1 à 100) : ≈ 6 s par conversation mesurées (6 en 35 s), soit ≈ 10 min à 100 ; étape 20 min, job 25 min (marge de moitié plus checkout et npm ci). Coupée tant que ombre_humain_active ≠ oui en base (absent = coupé) :
   # ni verrou, ni écriture, ni appel externe. Ne tourne pas après une annulation ; son échec ne fait jamais échouer le run.
   ombre:
     needs: passage
     if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
@@ -115,7 +116,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Ombre fil_humain
-        timeout-minutes: 5 # tué au-delà ; la ligne `passages` restée en_cours est close par le passage suivant
+        timeout-minutes: 20 # tué au-delà ; la ligne `passages` restée en_cours est close par le passage suivant
         run: node jobs/ombre-humain.ts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

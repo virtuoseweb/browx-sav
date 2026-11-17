@@ -24,6 +24,7 @@ import {
   tableOmbrePresente, verrouillerOmbre,
 } from '../store/ombre-humain.ts';
 import type { LigneOmbre } from '../store/ombre-humain.ts';
+import { CLE_FILS_REJOUES, lireOmbreFils, simulationsDeFils } from '../store/ombre-fils.ts';
 import { ecrireIntentionOmbre } from '../store/sous-categories.ts';
 import type { SourceOmbre } from '../store/schema-ombre.ts';
 import { borne200, codesBornes, ecrireSimulation, fermerRangOuvert, motifTexteBorne, rangsOuverts, rangsSimules } from '../store/simulations.ts';
@@ -35,7 +36,6 @@ import type { RangFil } from './ombre-rangs.ts';
 import { creneauParis, executerPassage, lireConfig, sourcesReelles, versionDuRouteur } from './passage.ts';
 import type { Sources, Stockage } from './passage.ts';
 
-export const OMBRE_MAX = 6; // fils par exécution : au plus ≈ 12 appels de classifieur
 export const OMBRE_JOURS = OMBRE_JOURS_CHAINE; // fenêtre de la chaîne : un échec passager est retenté (au plus ESSAIS_OMBRE_MAX fois) tant que la décision y reste
 export const RATTRAPAGE_MAX_JOURS = 30;
 export const RATTRAPAGE_MAX_FILS = 50;
@@ -43,7 +43,6 @@ export const RATTRAPAGE_MAX_FILS = 50;
 // simulations, pas les fils : un fil à huit réponses ne mange pas tout le budget. Les rangs non atteints (ou en échec) sont repris à une exécution
 // suivante : chaque simulation garde le nombre de rangs du fil (rangs_du_fil), et un fil qui a moins de lignes que de rangs à cette version redevient
 // cible (store/ombre-humain.ts `asimuler`), après l'espacement des tentatives.
-export const OMBRE_MAX_SIMULATIONS = 12; // chaîne : ≈ 24 appels
 export const RATTRAPAGE_MAX_SIMULATIONS = 100; // rattrapage : ≈ 200 appels, --max-simulations (par défaut deux par fil demandé)
 export const MARQUEUR_OMBRE = { rejeu: 1, jours: 1, ombre_humain: 1 } as const;
 const ETATS_UNIQUES = new Set(['commandes_futurlog', 'etats_futurlog_en_echec']);
@@ -59,12 +58,15 @@ export interface ReponseEquipe {
   id: string | null;
   le: Date | null;
 }
+// Chaîne : `max` et `maxSimulations` valent null, le job les lit au réglage ombre_fils_par_passage (store/ombre-fils.ts, aucun nombre ici) ; le
+// plafond de simulations s'en déduit. Rattrapage : valeurs des options en ligne de commande.
 export interface OptionsOmbre {
   jours: number;
-  max: number; // fils par exécution
-  maxSimulations: number; // simulations (rangs) par exécution
+  max: number | null; // fils par exécution
+  maxSimulations: number | null; // simulations (rangs) par exécution
   source: SourceOmbre;
 }
+type OptionsResolues = Omit<OptionsOmbre, 'max' | 'maxSimulations'> & { max: number; maxSimulations: number };
 
 // --- Options (chaîne par défaut ; rattrapage manuel, jamais au cron ni sur GitHub) ---
 
@@ -81,7 +83,7 @@ export function lireOptionsOmbre(argv: string[], env: Record<string, string | un
   const rattrapage = valeur(argv, '--rattrapage');
   if (rattrapage === undefined) {
     const depuis = valeur(argv, '--depuis-jours');
-    return { jours: depuis === undefined ? OMBRE_JOURS : entier(depuis, 1, OMBRE_JOURS, '--depuis-jours'), max: OMBRE_MAX, maxSimulations: OMBRE_MAX_SIMULATIONS, source: 'chaine' };
+    return { jours: depuis === undefined ? OMBRE_JOURS : entier(depuis, 1, OMBRE_JOURS, '--depuis-jours'), max: null, maxSimulations: null, source: 'chaine' };
   }
   if (env.GITHUB_EVENT_NAME === 'schedule' || env.GITHUB_ACTIONS === 'true') throw new Error('ombre : rattrapage refusé hors lancement manuel local');
   const max = entier(valeur(argv, '--max'), 1, RATTRAPAGE_MAX_FILS, '--max');
@@ -196,6 +198,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   arretActif(): Promise<boolean>;
   tablePresente(): Promise<boolean>;
   ombreOuverte(): Promise<boolean>;
+  filsParPassage(): Promise<number>; // réglage ombre_fils_par_passage (mode chaîne) ; lève si illisible ou si la lecture échoue
   cibles(o: { jours: number; limite: number; version: string }): Promise<CibleOmbre[]>;
   rangsSimules(filId: string, version: string): Promise<Set<number>>;
   rangsOuverts?(filId: string, version: string): Promise<Map<number, Date>>; // lignes ouvertes (rang > 1 sans réponse) : rang -> instant du calcul
@@ -228,15 +231,27 @@ export async function executerOmbre(d: DepsOmbre, o: OptionsOmbre): Promise<Issu
   if (await d.arretActif()) return sortie('arret', "interrupteur d'arrêt actif, rien");
   if (!(await d.tablePresente())) return sortie('table_absente', 'table routes_ombre absente (migration 0023 pas encore appliquée), rien');
   if (!(await d.ombreOuverte())) return sortie('coupe', 'interrupteur ombre_humain_active coupé, rien');
+  // Chaîne : le nombre de conversations est celui du réglage. Illisible ou lecture en échec : l'exécution s'arrête avant tout verrou, toute écriture et
+  // tout appel externe, avec une erreur claire ; jamais un nombre supposé.
+  let max = o.max;
+  if (max === null) {
+    try {
+      max = await d.filsParPassage();
+    } catch (e) {
+      d.journal(`ombre fil_humain : réglage ${CLE_FILS_REJOUES} illisible ou lecture en échec (${erreurCourte(e)}), exécution arrêtée`);
+      throw new Error(`ombre : réglage ${CLE_FILS_REJOUES} illisible ou lecture en échec, exécution arrêtée`);
+    }
+  }
+  const resolues: OptionsResolues = { ...o, max, maxSimulations: o.maxSimulations ?? simulationsDeFils(max) };
   if (!(await d.verrouillerOmbre())) return sortie('ombre_en_cours', 'une autre exécution de l\'ombre est en cours, rien');
   try {
-    return await executerOmbreVerrouillee(d, o, sortie);
+    return await executerOmbreVerrouillee(d, resolues, sortie);
   } finally {
     await d.deverrouillerOmbre().catch(() => false);
   }
 }
 
-async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsOmbre, sortie: (issue: IssueOmbre['issue'], journal: string) => IssueOmbre): Promise<IssueOmbre> {
+async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie: (issue: IssueOmbre['issue'], journal: string) => IssueOmbre): Promise<IssueOmbre> {
   // Interrupteur des pièces lu une seule fois par exécution : il entre dans la version et règle chaque appel d'executerPassage.
   const piecesActives = (await d.lecturePieces?.()) === true;
   const versionOmbre = await d.version(piecesActives);
@@ -349,6 +364,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     arretActif: () => lireInterrupteur(db),
     tablePresente: () => tableOmbrePresente(db),
     ombreOuverte: () => lireInterrupteurOmbre(db),
+    filsParPassage: () => lireOmbreFils(db),
     cibles: (o) => requeteCiblesOmbre(db, o),
     rangsSimules: (filId, version) => rangsSimules(db, filId, version),
     rangsOuverts: (filId, version) => rangsOuverts(db, filId, version),

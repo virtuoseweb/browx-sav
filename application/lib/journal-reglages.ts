@@ -40,6 +40,8 @@ export const LIBELLE_PROPOSITION = 'Proposition de réponse (mesure et bouton de
 export const LIBELLE_SOUS_CATEGORIE = 'Détail des messages « Autre » (agent IA)';
 // Lecture des pièces jointes par l'IA (interrupteur `lecture_pieces_active`, ouverte par défaut) : l'équipe la coupe, l'administration la rouvre.
 export const LIBELLE_LECTURE_PIECES = 'Lecture des pièces jointes par l’IA';
+// Mesure d'ombre : conversations rejouées par passage (réglage `ombre_fils_par_passage`, store/ombre-fils.ts), réglé par l'administration seule.
+export const LIBELLE_OMBRE_FILS = 'Conversations rejouées par passage (mesure d’ombre)';
 export const MODELES_AGENT: Record<string, string> = { 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' };
 const nombre = (v: string): string => new Intl.NumberFormat('fr-FR').format(Number(v));
 
@@ -53,6 +55,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'interrupteur_arret') return v === 'oui' ? 'arrêt actif' : v === 'non' ? 'service en marche' : v;
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return v === 'oui' ? 'actif' : v === 'non' ? 'coupé' : v;
   if (cle === 'plafond_envois_passage') return /^\d+$/.test(v) ? `${v} envois` : v;
+  if (cle === 'ombre_fils_par_passage') return /^\d+$/.test(v) ? `${v} conversation${v === '1' ? '' : 's'}` : v;
   if (cle === 'alertes_destinataires') return destinataires(v); // le journal ne porte que le nombre, jamais une adresse
   if (cle.startsWith('mode_')) return `mode ${mode(v)}`;
   if (cle.startsWith('disjoncteur_')) return v === 'ouvert' ? 'ouvert' : v === 'ferme' ? 'fermé' : v;

@@ -23,9 +23,10 @@ import type { LigneSimulation } from '../store/simulations.ts';
 import * as s from '../store/schema.ts';
 import { routesOmbre } from '../store/schema-ombre.ts';
 import {
-  MARQUEUR_OMBRE, OMBRE_MAX, OMBRE_MAX_SIMULATIONS, depsReelles, executerOmbre, lireOptionsOmbre, stockageOmbre,
+  MARQUEUR_OMBRE, depsReelles, executerOmbre, lireOptionsOmbre, stockageOmbre,
 } from './ombre-humain.ts';
 import type { CibleOmbre, DepsOmbre, OptionsOmbre } from './ombre-humain.ts';
+import { CLE_FILS_REJOUES, OMBRE_FILS_DEPART, OMBRE_FILS_MAX, simulationsDeFils } from '../store/ombre-fils.ts';
 import { versionDuRouteur } from './passage.ts';
 import type { Sources } from './passage.ts';
 
@@ -34,7 +35,8 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const BOITE = 'sav@browx.example';
 const CLIENTE = 'cliente@exemple.test';
 const MAINTENANT = new Date('2026-11-10T10:00:00Z');
-const CHAINE: OptionsOmbre = { jours: 3, max: OMBRE_MAX, maxSimulations: OMBRE_MAX_SIMULATIONS, source: 'chaine' };
+// Chaîne : aucun nombre dans les options, le job lit le réglage (doublure : `fils`, par défaut la valeur de départ du réglage).
+const CHAINE: OptionsOmbre = { jours: 3, max: null, maxSimulations: null, source: 'chaine' };
 
 const msg = (p: Partial<Omit<MessageGmail, 'de' | 'date'>> & { de?: string; date?: string }): MessageGmail => ({
   id: p.id ?? 'm', labelIds: [], date: Date.parse(p.date ?? '2026-11-10T07:00:00Z'), entetes: p.entetes ?? {},
@@ -105,7 +107,7 @@ interface Faux {
 }
 function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
   classifier?: () => ResultatClassifieur; ouvert?: boolean; arret?: boolean; table?: boolean; verrou?: boolean; verrouOmbre?: boolean; observations?: Observation[];
-  clore?: () => Promise<void>; rangsFaits?: number[]; ouvertes?: Map<number, Date>; eligibles?: number; fermees?: [number, string | null][];
+  fils?: number | Error; clore?: () => Promise<void>; rangsFaits?: number[]; ouvertes?: Map<number, Date>; eligibles?: number; fermees?: [number, string | null][];
 } = {}): Faux {
   const ordre: string[] = [];
   const lignes: LigneOmbre[] = [];
@@ -121,6 +123,7 @@ function faux(cibles: CibleOmbre[], fils: Record<string, FilGmail>, o: {
     arretActif: note('arret', o.arret ?? false),
     tablePresente: note('table', o.table ?? true),
     ombreOuverte: note('ouvert', o.ouvert ?? true),
+    filsParPassage: async () => { if (o.fils instanceof Error) throw o.fils; return o.fils ?? OMBRE_FILS_DEPART; },
     cibles: async () => { ordre.push('cibles'); return cibles; }, // ignore la limite : le plafond doit tenir dans executerOmbre
     version: note('version', 'routeur-ombre'),
     noterEssais: async (ids) => { ordre.push('essais'); essais.push(ids); },
@@ -193,7 +196,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     assert.equal(x.clotures[0]!.bilan.comptes!.rejeu, 1, 'marqueur rejeu gardé à la clôture en échec');
   });
 
-  it(`e. plafond OMBRE_MAX (${OMBRE_MAX}) : 7 cibles, les 6 plus anciennes seulement`, async () => {
+  it(`e. réglage ${CLE_FILS_REJOUES} à sa valeur de départ (${OMBRE_FILS_DEPART}) : 7 cibles, les 6 plus anciennes seulement`, async () => {
     const ids = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7'];
     const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, repondu(id)])));
     await executerOmbre(f.deps, CHAINE);
@@ -243,6 +246,36 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
       client(`${id}-c1`, '2026-11-10T07:00:00Z'), equipe(`${id}-e1`, '2026-11-10T08:00:00Z'), client(`${id}-c2`, '2026-11-10T09:00:00Z'),
       equipe(`${id}-e2`, '2026-11-10T09:30:00Z'), client(`${id}-c3`, '2026-11-10T09:40:00Z'), equipe(`${id}-e3`, '2026-11-10T09:50:00Z'),
     ],
+  });
+
+  it('r1. réglage à 70 : 70 conversations rejouées et 140 simulations au plus (deux par conversation), les plus anciennes d\'abord, le reste laissé et compté', async () => {
+    const ids = Array.from({ length: 80 }, (_, i) => `g${i + 1}`);
+    const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, echanges(id)])), { fils: 70, eligibles: 80 });
+    await executerOmbre(f.deps, CHAINE);
+    const c = f.clotures[0]!.bilan.comptes!;
+    assert.deepEqual([c.cibles, c.cibles_laissees, f.simulations.length], [70, 10, simulationsDeFils(70)]);
+    assert.ok(f.simulations.every((x) => ids.slice(0, 70).includes(x.filId)), 'aucune des 10 dernières n\'est rejouée');
+    const g = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, repondu(id)])), { fils: 70 });
+    await executerOmbre(g.deps, CHAINE);
+    assert.equal(g.lignes.length, 70, '70 conversations de une réponse : 70 lignes, pas 6');
+  });
+
+  it(`r2. réglage ${CLE_FILS_REJOUES} illisible ou lecture en échec : l'exécution s'arrête avec une erreur claire, avant tout verrou, passage et appel externe, jamais sur un nombre caché`, async () => {
+    for (const e of [new Error('ombre_fils_par_passage : valeur invalide'), new Error('connexion perdue')]) {
+      const f = faux([cible('a')], { a: repondu('a') }, { fils: e });
+      await assert.rejects(executerOmbre(f.deps, CHAINE), /ombre : réglage ombre_fils_par_passage illisible ou lecture en échec, exécution arrêtée/);
+      assert.equal(f.demarres.length, 0);
+      assert.equal(f.ordre.includes('verrouOmbre'), false, 'aucun verrou pris');
+      assert.equal(f.src.appels.lireExpeditions ?? 0, 0);
+      assert.match(f.journal.join('\n'), /réglage ombre_fils_par_passage illisible ou lecture en échec .*exécution arrêtée/);
+    }
+  });
+
+  it('r3. le réglage n\'est lu qu\'en chaîne et seulement si la chaîne tourne : rattrapage et chaîne coupée ne le lisent pas', async () => {
+    const r = faux([cible('a')], { a: repondu('a') }, { fils: new Error('ne doit pas être lu') });
+    assert.equal((await executerOmbre(r.deps, { jours: 30, max: 5, maxSimulations: 10, source: 'rattrapage' })).issue, 'fait');
+    const c = faux([cible('a')], { a: repondu('a') }, { fils: new Error('ne doit pas être lu'), ouvert: false });
+    assert.equal((await executerOmbre(c.deps, CHAINE)).issue, 'coupe');
   });
 
   it('s1. une simulation par réponse de l\'équipe : trois rangs, message décidé distinct, réponse et date de chaque rang, contexte retiré dès le rang 2 ; routes_ombre : le rang 1 seul', async () => {
@@ -325,7 +358,7 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, repondu(id)])), { eligibles: 10 });
     await executerOmbre(f.deps, CHAINE);
     const c = f.clotures[0]!.bilan.comptes!;
-    assert.deepEqual([c.cibles, c.cibles_eligibles, c.cibles_laissees], [OMBRE_MAX, 10, 10 - OMBRE_MAX]);
+    assert.deepEqual([c.cibles, c.cibles_eligibles, c.cibles_laissees], [OMBRE_FILS_DEPART, 10, 10 - OMBRE_FILS_DEPART]);
   });
 
   it('s3. plafond de simulations : au plus maxSimulations rangs par exécution (les plus bas d\'abord), le reste à la suivante', async () => {
@@ -410,17 +443,20 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     for (const ligne of [
       '    needs: passage',
       "    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant') }}",
-      '    timeout-minutes: 10', '    continue-on-error: true', '      - name: Ombre fil_humain', '        run: node jobs/ombre-humain.ts',
+      '    continue-on-error: true', '      - name: Ombre fil_humain', '        run: node jobs/ombre-humain.ts',
     ]) assert.ok(job.split('\n').includes(ligne), ligne);
-    assert.match(job, /- name: Ombre fil_humain\n {8}timeout-minutes: 5 /);
+    // 100 conversations à ≈ 6 s chacune (mesuré : 6 en 35 s) ≈ 10 min : l'étape et le job doivent tenir avec marge.
+    const [, etape] = /- name: Ombre fil_humain\n {8}timeout-minutes: (\d+) /.exec(job)!;
+    assert.ok(Number(etape) >= Math.ceil((OMBRE_FILS_MAX * 6) / 60 * 1.5), `étape trop courte pour ${OMBRE_FILS_MAX} conversations`);
+    assert.ok(Number(/\n {4}timeout-minutes: (\d+)\n/.exec(job)![1]) > Number(etape), 'le job dépasse l\'étape (checkout, npm ci)');
     const passage = yml.slice(yml.indexOf('\n  passage:\n'), yml.indexOf('\n  ombre:\n'));
     assert.match(passage, /\n {4}timeout-minutes: 20\n/, 'le passage garde ses 20 minutes');
     assert.doesNotMatch(passage, /run: node jobs\/ombre-humain/, 'l\'ombre n\'est plus une étape du job du passage');
   });
 
   it('options : chaîne par défaut (3 jours, 6 fils) ; rattrapage borné, --max exigé, refusé au cron et sur GitHub', () => {
-    assert.deepEqual(lireOptionsOmbre([], {}), { jours: 3, max: 6, maxSimulations: 12, source: 'chaine' });
-    assert.deepEqual(lireOptionsOmbre(['--depuis-jours', '2'], {}), { jours: 2, max: 6, maxSimulations: 12, source: 'chaine' });
+    assert.deepEqual(lireOptionsOmbre([], {}), { jours: 3, max: null, maxSimulations: null, source: 'chaine' }, 'aucun nombre dans le job : lu au réglage');
+    assert.deepEqual(lireOptionsOmbre(['--depuis-jours', '2'], {}), { jours: 2, max: null, maxSimulations: null, source: 'chaine' });
     assert.throws(() => lireOptionsOmbre(['--depuis-jours', '4'], {}), /ombre : --depuis-jours hors bornes/);
     assert.deepEqual(lireOptionsOmbre(['--rattrapage', '30', '--max', '3'], {}), { jours: 30, max: 3, maxSimulations: 6, source: 'rattrapage' });
     assert.deepEqual(lireOptionsOmbre(['--rattrapage=10', '--max=50'], {}), { jours: 10, max: 50, maxSimulations: 100, source: 'rattrapage' });

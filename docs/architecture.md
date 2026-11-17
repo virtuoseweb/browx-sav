@@ -306,7 +306,7 @@ l'écrit dans `routes_ombre` (`store/schema-ombre.ts`, hors de la version du rou
   `enregistrer` (`routes_ombre`) ; toute autre méthode lève. Aucune ligne `decisions`, aucun état de fil, curseur, envoi, brouillon ni
   ticket. Ligne `passages` marquée `rejeu`, `ombre_humain` dès l'ouverture (vues, veille et disjoncteur l'écartent). Verrou du passage
   tenu le seul temps d'ouvrir cette ligne : le calcul ne retarde aucun passage `manuels`, `fil` ou `campagne`.
-- Au plus 6 fils par exécution (≈ 2 appels de classifieur par fil, 0 quand le routeur sort sans classifieur), un appel d'`executerPassage`
+- Au plus `ombre_fils_par_passage` fils par exécution (réglage de la page Réglages, 1 à 100, `store/ombre-fils.ts` : sa valeur de départ y vit seule, `docs/exploitation.md` §3.6 ; le job la lit à chaque exécution en chaîne, illisible ou lecture en échec = exécution arrêtée avec une erreur) (≈ 2 appels de classifieur par fil, 0 quand le routeur sort sans classifieur), un appel d'`executerPassage`
   par fil (lot de 1 : doublons et citations croisées ne dépendent jamais de la composition du lot), Futurlog lu une fois par exécution.
 - Tentatives (`essais_ombre`, même migration) : une tentative est comptée juste avant le calcul de chaque cible (une cible jamais atteinte ne
   compte rien), au plus une par 12 heures (une panne globale ou le cron doublé n'en brûlent pas plusieurs). Les cibles jamais tentées passent
@@ -383,7 +383,7 @@ réellement fait, puis itérée. Rien n'est envoyé, aucun brouillon, aucun tick
 - **`concordances`** : ce que l'équipe a réellement fait selon le juge (`scripts/juge-concordance.ts --ecrire`), avec l'écart calculé EN CODE
   (`store/ecarts.ts`) : concordant, autre réponse, ticket manquant, ticket en trop, laissée mais automatisable, rien mais l'équipe a répondu, non comparable.
   « Ticket manquant » et « en trop » sont des déductions : l'API Futurlog ne lit pas les tickets. Une ligne par cible et par version du juge, remplacée à chaque nouveau jugement de cette version (supprimer puis insérer dans une transaction).
-- **Écriture** : seul le pas d'ombre (`jobs/ombre-humain.ts`) écrit les simulations ; au plus `OMBRE_MAX_SIMULATIONS` = 12 par exécution (`RATTRAPAGE_MAX_SIMULATIONS` = 100 au rattrapage),
+- **Écriture** : seul le pas d'ombre (`jobs/ombre-humain.ts`) écrit les simulations ; au plus deux par conversation du réglage `ombre_fils_par_passage` par exécution en chaîne (aucune constante séparée ; `RATTRAPAGE_MAX_SIMULATIONS` = 100 au rattrapage),
   les rangs non atteints sont repris à l'exécution suivante, sans nouvel appel pour un rang déjà simulé. Rattrapage de plusieurs réponses, jamais lancé sans accord de Simon :
   `node --env-file=.env jobs/ombre-humain.ts --rattrapage <jours ≤ 30> --max <fils ≤ 50> [--max-simulations <n ≤ 100>]`.
 - **Carte « Le service aurait… »** sur la page d'une demande (`components/carte-service.tsx`, `lib/simulation-carte.ts`) : une par réponse de l'équipe, sous la conversation et avant

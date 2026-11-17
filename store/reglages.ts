@@ -23,6 +23,7 @@ import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
 import { CLES_AGENT, sensAgent, valeurAgent } from './agent.ts';
 import { CLE_PLAFOND_COUT } from './appels-ia.ts';
 import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
+import { CLE_FILS_REJOUES, ombreFilsDeValeur } from './ombre-fils.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -67,9 +68,11 @@ export const CLE_SOUS_CATEGORIE = 'sous_categorie_active';
 // Lecture des pièces jointes par l'IA (consigne de Brow.X, 2026-11-15 ; core/route/pieces.ts) : ABSENTE = OUVERTE (seul `oui` ou l'absence ouvrent,
 // toute autre valeur coupe). Couper est permis à toute l'équipe (sens d'arrêt) ; rouvrir est réservé à l'administration. Journalisée comme tout réglage.
 export { CLE_LECTURE_PIECES };
+// Conversations rejouées par passage de la mesure d'ombre (store/ombre-fils.ts : valeur de départ et bornes) : fait travailler l'IA, réservé à l'administration dans les deux sens.
+export { CLE_FILS_REJOUES };
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
-  CLE_LECTURE_PIECES,
+  CLE_LECTURE_PIECES, CLE_FILS_REJOUES,
 ];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
@@ -98,6 +101,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_LECTURE_PIECES) return lectureOuverte(brute) ? 'oui' : 'non';
+  if (cle === CLE_FILS_REJOUES) return String(ombreFilsDeValeur(brute));
   if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
   if (cle === 'envoi_actif') return reglagesDeLignes(FLUX[0]!, brute === null ? [] : lignes(cle, brute)).envoiActif ? 'oui' : 'non';
   if (cle === 'envoi_manuel_actif') return envoiManuelDeValeur(brute) ? 'oui' : 'non';
@@ -129,6 +133,7 @@ export function validerReglage(cle: string, valeur: string): string {
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
   if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart'; // mode_cron compris : le plafond du planifié se baisse à ombre seulement
@@ -206,7 +211,7 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     const illisible = avantEffectif === null && !(d.cle === 'interrupteur_arret' && apres === 'oui');
     if ((illisible || sensDuChangement(d.cle, avant, apres) === 'depart') && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // L'enquête par dossier (lot IA-2) appelle Claude : réservée à l'administration dans les deux sens (brief U7), couper compris.
-    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     const fermeture = d.cle.startsWith('disjoncteur_') && apres === 'ferme';
     if (fermeture && !d.verifie) throw new RefusReglage('verification_requise');
     await requeteEcrireParametre(tx, d.cle, apres);

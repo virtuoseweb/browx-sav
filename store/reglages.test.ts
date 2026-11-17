@@ -15,7 +15,7 @@ import type { Db } from './db.ts';
 import {
   CLES_REGLABLES, CLE_LEVEE_MANUEL, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
   journaliserRelanceFil, leverBlocageManuel, noterIssueLancement, requeteJournal, requeteReglagesReglables,
-  roleDe, sensDuChangement, validerReglage, valeurEffective,
+  roleDe, sensDuChangement, validerReglage, valeurEffective, CLE_FILS_REJOUES,
 } from './reglages.ts';
 
 // postgres() est paresseux : aucune socket ne s'ouvre sans requête. La transaction est jouée sur une base locale jetable, hors suite.
@@ -31,7 +31,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'alertes_destinataires', 'plafond_envois_passage', 'mode_cron',
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
       'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active', 'sous_categorie_active',
-      'lecture_pieces_active',
+      'lecture_pieces_active', CLE_FILS_REJOUES,
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -122,6 +122,8 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['sous_categorie_active', null, 'oui', 'depart'], ['sous_categorie_active', 'oui', 'non', 'arret'],
       // Lecture des pièces par l'IA (2026-11-15) : absente = ouverte ; couper = équipe, rouvrir = admin.
       ['lecture_pieces_active', null, 'non', 'arret'], ['lecture_pieces_active', 'non', 'oui', 'depart'],
+      // Conversations rejouées par l'ombre : l'IA travaille, jamais un arrêt (baisse comprise).
+      [CLE_FILS_REJOUES, null, '70', 'depart'], [CLE_FILS_REJOUES, '70', '5', 'depart'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -176,6 +178,7 @@ describe('changerReglage dans la transaction : rôle et case §8.4 (comportement
     ['interrupteur_arret', 'oui', 'non'], ['envoi_actif', 'non', 'oui'], ['envoi_manuel_actif', null, 'oui'], ['alertes_actives', null, 'oui'], ['plafond_envois_passage', '10', '11'],
     ['plafond_envois_passage', null, '61'], ['mode_cron', 'ombre', 'brouillon'], ['mode_cron', null, 'envoi'], ['mode_cron', 'envoi', 'brouillon'],
     ['alertes_destinataires', null, 'a@equipe.test'], ['alertes_destinataires', 'a@equipe.test,b@equipe.test', 'a@equipe.test'], ['alertes_destinataires', '', 'a@equipe.test'],
+    [CLE_FILS_REJOUES, null, '70'], [CLE_FILS_REJOUES, '70', '6'], [CLE_FILS_REJOUES, '6', '5'], // l'IA travaille : réservé à l'administration dans les deux sens, baisse comprise
   ];
   for (const f of FLUX) {
     departs.push([`mode_${f}`, null, 'brouillon'], [`mode_${f}`, 'ombre', 'envoi'], [`mode_${f}`, 'envoi', 'brouillon'], [`disjoncteur_${f}`, 'ouvert', 'ferme']);
@@ -192,7 +195,7 @@ describe('changerReglage dans la transaction : rôle et case §8.4 (comportement
   it('équipe : un arrêt est écrit avec sa ligne de journal ; admin : un départ aussi', async () => {
     for (const [cle, avant, valeur, role] of [
       ['interrupteur_arret', null, 'oui', 'equipe'], ['envoi_manuel_actif', 'oui', 'non', 'equipe'], ['mode_flux_1', 'envoi', 'ombre', 'equipe'], ['disjoncteur_flux_2', null, 'ouvert', 'equipe'],
-      ['plafond_envois_passage', null, '59', 'equipe'], ['mode_cron', 'envoi', 'ombre', 'equipe'], ['mode_cron', null, 'envoi', 'admin'],
+      ['plafond_envois_passage', null, '59', 'equipe'], ['mode_cron', 'envoi', 'ombre', 'equipe'], ['mode_cron', null, 'envoi', 'admin'], [CLE_FILS_REJOUES, null, '70', 'admin'], [CLE_FILS_REJOUES, '70', '6', 'admin'],
       ['alertes_destinataires', 'a@equipe.test', '', 'equipe'], ['alertes_destinataires', null, 'a@equipe.test', 'admin'], ['envoi_actif', null, 'oui', 'admin'], ['envoi_manuel_actif', null, 'oui', 'admin'], ['mode_flux_3', null, 'envoi', 'admin'],
     ] as const) {
       const { base, insertions } = baseFactice(avant);
