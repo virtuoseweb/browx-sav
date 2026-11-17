@@ -785,7 +785,7 @@ const brut: Omit<LexiqueBloquant, 'langue'> = {
     'noch eine|etwas|was',
   ],
   // « rückerstatt* » et « erstatt* » sont aussi des signaux retour_deja_poste (veto_t9 avant cette garde) : clés gardées pour la lecture.
-  remboursement: ['erstatt*', 'rückerstatt*', 'geld zurück'],
+  remboursement: ['geld', 'rückzahl*', 'zurückzahl*', 'gutschrift*', 'erstatt*', 'rückerstatt*', 'geld zurück'],
   retour: ['zurücksend*', 'zurückschick*', 'rücksend*', 'umtausch*'],
 };
 

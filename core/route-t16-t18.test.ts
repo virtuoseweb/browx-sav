@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import { MESSAGES_ATTENTE, MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, router } from './route.ts';
 import type { AutreCommande, CommandeLue, Entree, Signal, Sortie, SortieClassifieur } from './route.ts';
 import { SORTIES, cleDeSortie } from './route/graphe.ts';
+import { champCommandeNeutre } from './route/lexiques.ts';
 
 const NUMERO = '#15432';
 
@@ -184,12 +185,15 @@ describe('T16 : reste à l\'équipe', () => {
       'Bonjour, commande #15432 : le tube de teinture fuit dans la boîte.',
       'Bonjour, commande #15432 : le pot est arrivé écrasé et le produit coule.',
       'Bonjour, commande #15432 : le colis est arrivé en bon état mais le flacon est cassé.',
-      'Bonjour, commande #15432 : le colis est écrasé et le flacon est cassé.',
     ];
     for (const texte of textes) {
       const s = decider({}, { texte, passage: texte.slice(9, 40) });
       assert.equal(motifDe(s), T16, `${texte} : ${s.motif}`);
     }
+    // Revue adverse, tour 3 : un emballage AVANT le dommage dans la même proposition ferme T16 (« la boîte du flacon est abîmée ») ; « et » ne
+    // sépare pas deux propositions (« la boîte de la teinture et du flacon est abîmée »). Avant le tour 3 : T16.
+    const e = 'Bonjour, commande #15432 : le colis est écrasé et le flacon est cassé.';
+    assert.equal(motifDe(decider({}, { texte: e, passage: e.slice(9, 40) })), x('defaut_non_visible'), e);
   });
   it('défaut écrit dans une autre langue (lexiques étrangers non découpés) : defaut_non_visible', () => {
     const texte = 'Hello, my order #15432: the dye tube arrived broken.';
@@ -350,5 +354,310 @@ describe('T18 : partenariat du formulaire, réponse d\'attente', () => {
   });
   it('règles distinctes des sorties « conversation en cours » de T16 et de T18', () => {
     assert.equal(decider(null, avec18((e) => { e.objet = 'Re: Contrat'; })).regle, '§3.1 hors périmètre partenariat, T18 (conversation en cours)');
+  });
+});
+
+// Revue finale (2026-11-17, sondes p4 et p4b) : T16 ne part que sur un dommage visible AFFIRMÉ sur le produit reçu, en français, sans négation,
+// sans question, sans usage ni durée, sans partie du corps ni symptôme, sans photo déjà évoquée, le nom le plus proche avant le dommage étant un
+// produit et non un emballage. Avant ce correctif, chacun de ces messages recevait T16.
+describe('T16, revue finale : condition positive, tout le reste à l\'équipe', () => {
+  const refuses: [string, string, string][] = [
+    ['question sur l\'état', 'Bonjour, commande #15432 : comment savoir si ma colle est périmée ? Elle me paraît différente.', 'defaut_non_visible'],
+    ['question seule par « ? »', 'Bonjour, commande #15432 : le flacon est arrivé cassé ?', 'defaut_non_visible'],
+    ['question sans « ? »', 'Bonjour, commande #15432 : est-ce normal que le flacon soit abîmé.', 'defaut_non_visible'],
+    ['négation éloignée', 'Bonjour, commande #15432 : je ne pense pas que le flacon soit cassé, mais la teinte est bizarre.', 'defaut_non_visible'],
+    ['négation parlée', 'Bonjour, commande #15432 : le flacon c\'est pas vraiment cassé, il y a un dépôt.', 'defaut_non_visible'],
+    ['« n\'est pas »', 'Bonjour, commande #15432 : le flacon n\'est pas du tout vraiment cassé, il y a juste un dépôt.', 'defaut_non_visible'],
+    ['emballage seul, loin du mot', 'Bonjour, commande #15432 : mon colis est arrivé complètement abîmé.', 'defaut_non_visible'],
+    ['carton de livraison', 'Bonjour, commande #15432 : le carton de livraison est arrivé complètement écrasé.', 'defaut_non_visible'],
+    ['coffret', 'Bonjour, commande #15432 : le coffret est abîmé.', 'defaut_non_visible'],
+    ['étui', 'Bonjour, commande #15432 : l\'étui est écrasé.', 'defaut_non_visible'],
+    ['usage', 'Bonjour, commande #15432 : le pinceau s\'est abîmé après deux utilisations, les poils tombent.', 'defaut_non_visible'],
+    ['durée', 'Bonjour, commande #15432 : le tube fuit depuis une semaine.', 'defaut_non_visible'],
+    ['usure', 'Bonjour, commande #15432 : le pinceau est abîmé, il est usé.', 'defaut_non_visible'],
+    ['pompe bloquée', 'Bonjour, commande #15432 : la pompe est cassée, elle reste bloquée.', 'defaut_non_visible'],
+    ['faute « tien pas »', 'Bonjour, commande #15432 : le bouchon est cassé et le lifting tien pas.', 'defaut_non_visible'],
+    ['photo déjà envoyée', 'Bonjour, commande #15432 : le flacon est cassé, je vous ai déjà envoyé la photo hier.', 'defaut_non_visible'],
+    ['contact avec la peau', 'Bonjour, commande #15432 : le flacon est arrivé cassé, j\'en ai eu sur les doigts.', 'defaut_non_visible'],
+    ['symptôme hors lexique', 'Bonjour, commande #15432 : le flacon est arrivé cassé, j\'en ai eu sur les doigts et ça pique, j\'ai des plaques.', 'veto_sante'],
+    ['yeux qui pleurent', 'Bonjour, commande #15432 : le flacon fuyait, du produit a coulé et mes yeux pleurent depuis.', 'veto_sante'],
+    ['ça gratte', 'Bonjour, commande #15432 : le tube est cassé et ça me gratte.', 'veto_sante'],
+    ['remboursement avec faute', 'Bonjour, commande #15432 : le flacon est cassé, je veux être ranboursée.', 'defaut_decision_demandee'],
+    ['argent rendu', 'Bonjour, commande #15432 : le flacon est cassé, rendez-moi mon argent.', 'defaut_decision_demandee'],
+  ];
+  for (const [nom, texte, motif] of refuses) {
+    it(`${nom} : ${motif}, jamais T16`, () => {
+      const s = decider({}, { texte, passage: texte.slice(9, 40) });
+      assert.equal(motifDe(s), x(motif), `${texte} : ${s.motif}`);
+    });
+  }
+  it('symptôme : urgent', () => {
+    const t = 'Bonjour, commande #15432 : le flacon est arrivé cassé, j\'en ai eu sur les doigts et ça pique, j\'ai des plaques.';
+    assert.equal(decider({}, { texte: t, passage: t.slice(9, 40) }).urgente, true);
+  });
+  // Langue détectée autre que le français : un mot français lu dans une autre langue (« le casse » italien, « abime ») n'ouvre jamais T16.
+  const etrangers: [string, string, string][] = [
+    ['it', 'Buongiorno, la colla del mio ordine #15432 non attacca più, ho controllato tutte le casse.', 'la colla del mio ordine'],
+    ['it', 'Buongiorno, il flacone del mio ordine #15432 è arrivato, le casse sono rotte e il prodotto cola.', 'il flacone del mio ordine'],
+    ['es', 'Hola, pedido #15432 : el producto no funciona, la caja estaba abime.', 'el producto no funciona'],
+    ['en', 'Hello, my order #15432: the flacon is cassé and leaking everywhere.', 'the flacon is cassé'],
+  ];
+  for (const [langue, texte, passage] of etrangers) {
+    it(`${langue} « ${passage} » : jamais T16`, () => {
+      const s = decider({}, { texte, passage, ab: { langue, signaux: ['defaut'] } });
+      assert.equal(s.route, 'exception', s.motif);
+      assert.notEqual(s.codeMessage, 'T16');
+    });
+  }
+  it('témoins : dommage affirmé sur le produit, français, sans refus : T16', () => {
+    for (const texte of [
+      DEFAUT,
+      'Bonjour, commande #15432 : le flacon de teinture est arrivé cassé.',
+      'Bonjour, commande #15432 : le colis est arrivé en bon état mais le flacon est cassé.',
+      'Bonjour, commande #15432 : le tube de teinture fuit dans la boîte.',
+      'Bonjour, commande #15432 : le bouchon est cassé, le produit est inutilisable.',
+    ]) {
+      const s = decider({}, { texte, passage: texte.slice(9, 40) });
+      assert.equal(motifDe(s), T16, `${texte} : ${s.motif}`);
+    }
+  });
+});
+
+// Revue finale (2026-11-17, sonde p5) : T18 ne part que pour une créatrice qui se présente à la première personne, sans négation, sans argent,
+// achat, prix ni revente (toutes langues), sans voix d'entreprise, sans demande de cours. Avant ce correctif, chacun de ces messages recevait T18.
+describe('T18, revue finale : condition positive, tout le reste à l\'équipe', () => {
+  const cas: [string, string, string][] = [
+    ['fr', 'Bonjour, ce n\'est pas un partenariat, je veux acheter pour mon institut.', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, j\'ai vu votre collaboration avec une influenceuse, où puis-je acheter le kit qu\'elle utilise ?', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, je ne suis pas influenceuse, je voulais savoir si le kit contient la colle.', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, je suis esthéticienne et je voudrais devenir partenaire pour avoir une remise sur vos produits.', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, je souhaite devenir partenaire et vendre vos produits dans mon salon.', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, je suis influenceuse, vous ne m\'avez toujours pas payée pour la collaboration de septembre.', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, je suis créatrice de contenu, la collaboration de septembre attend toujours son règlement.', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, je propose une collaboration pour une masterclass dans mon académie.', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, une collaboration avec vous serait top, ma cliente adore vos produits.', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, je suis créatrice de contenu et voudrais une collaboration, je peux vous commander du stock ?', 'intention_hors_perimetre_sans_flux'],
+    ['en', 'Hello, I would love a partnership to buy your products in bulk for my salon.', 'intention_hors_perimetre_sans_flux'],
+    ['en', 'Hello, I am a content creator and would love a partnership, what are your rates?', 'intention_hors_perimetre_sans_flux'],
+    ['en', 'Hello, our company runs influencer campaigns, we would love a partnership, see our pricing.', 'demarchage_commercial'],
+    ['en', 'Hello, our marketing firm offers UGC packages, let us discuss a partnership and our rates.', 'demarchage_commercial'],
+    ['es', 'Hola, quiero una colaboración para comprar al por mayor para mi salón.', 'intention_hors_perimetre_sans_flux'],
+    ['it', 'Buongiorno, vorrei una collaborazione per acquistare all\'ingrosso per il mio salone.', 'intention_hors_perimetre_sans_flux'],
+    ['de', 'Hallo, ich möchte eine Kooperation / partnership für den Großhandel.', 'intention_hors_perimetre_sans_flux'],
+    ['fr', 'Bonjour, nous sommes créatrices de contenu et proposons une collaboration.', 'demarchage_commercial'],
+  ];
+  for (const [langue, texte, motif] of cas) {
+    it(`${langue} « ${texte} » : ${motif}, jamais T18`, () => {
+      const s = decider(null, { ...P18, texte, passage: texte.slice(0, 25), ab: { ...SANS_NUMERO, langue } });
+      assert.equal(motifDe(s), x(motif), s.motif);
+    });
+  }
+  it('témoins : créatrice à la première personne, sans refus : T18 (« n\'hésitez pas » admis)', () => {
+    for (const texte of [
+      PARTENARIAT,
+      'Bonjour, je suis influenceuse beauté et j\'aimerais devenir ambassadrice de votre marque.',
+      'Bonjour, je suis créatrice de contenu et j\'aimerais collaborer avec vous. N\'hésitez pas à me contacter.',
+    ]) {
+      const s = decider(null, { ...P18, texte, passage: texte.slice(0, 25) });
+      assert.equal(motifDe(s), T18, `${texte} : ${s.motif}`);
+    }
+  });
+});
+
+// Revue adverse (2026-11-17) : T16 partait dès qu'un dommage visible était lu et qu'aucun mot de REFUS_T16 ni de SANTE n'était écrit ; T18 dès
+// qu'une créatrice parlait à la première personne. Conditions positives : vocabulaire fermé de T16 et de T18, et pour T18 une proposition
+// construite (verbe de proposition puis son objet), sans « ? ». Sans signal (le signal defaut, propre à T16, n'y change rien).
+describe('revue adverse : T16 seulement sur un dommage affirmé, sans corps, doute, usage ni autre demande', () => {
+  const C90: Partial<CommandeLue> = {};
+  const cas: string[] = [
+    // Santé : symptôme, blessure ou soin hors du lexique SANTE.
+    'Bonjour, commande #15432 : le flacon est arrivé cassé, je me suis coupée avec le verre.',
+    'Bonjour, commande #15432 : le produit a coulé sur moi, c\'est tout rouge et ça chauffe.',
+    'Bonjour, commande #15432 : le produit a coulé et j\'ai des cloques.',
+    'Bonjour, commande #15432 : le flacon est cassé, l\'odeur m\'a donné des nausées et des vertiges.',
+    'Bonjour, commande #15432 : le flacon est cassé, avec les vapeurs j\'ai du mal à respirer.',
+    'Bonjour, commande #15432 : le flacon est arrivé cassé, ma cliente saigne un peu.',
+    'Bonjour, commande #15432 : le flacon est arrivé cassé, ma cliente a fini aux urgences.',
+    'Bonjour, commande #15432 : le flacon est arrivé cassé, je suis à l\'hôpital.',
+    'Bonjour, commande #15432 : le flacon a coulé sur les cils de ma cliente, ils sont tombés.',
+    // Négation ou doute hors de REFUS_T16.
+    'Bonjour, commande #15432 : le flacon est nullement abîmé, la teinte est trop claire.',
+    'Bonjour, commande #15432 : le flacon est loin d\'être cassé, la teinte est juste trop claire.',
+    'Bonjour, commande #15432 : le flacon est point cassé, la teinte est trop claire.',
+    'Bonjour, commande #15432 : le flacon est pa cassé mais la teinte est trop claire.',
+    'Bonjour, commande #15432 : flacon cassé : nn, la teinte est trop claire.',
+    'Bonjour, commande #15432 : que faire au cas où un flacon arriverait cassé.',
+    'Bonjour, commande #15432 : quelle est la procédure lorsqu\'un flacon est cassé.',
+    'Bonjour, commande #15432 : j\'ai peur que le flacon soit cassé, le colis a fait un drôle de bruit.',
+    'Bonjour, commande #15432 : le flacon est peut-être cassé, je vérifie ce soir.',
+    'Bonjour, commande #15432 : je crains que le tube soit abîmé, le colis a l\'air enfoncé.',
+    // Usage ou chute côté cliente.
+    'Bonjour, commande #15432 : le flacon est cassé, je l\'ai fait tomber par terre.',
+    'Bonjour, commande #15432 : le pinceau est abîmé à force, les poils partent.',
+    'Bonjour, commande #15432 : le pot fuit désormais à chaque ouverture.',
+    // « Prix cassé » : aucun dommage.
+    'Bonjour, commande #15432 : le produit à prix cassé est arrivé, la teinte est trop claire.',
+    // Autre commande, plainte, échange.
+    'Bonjour, commande #15432 : le flacon cassé était dans ma commande d\'avant, celle-ci est parfaite.',
+    'Bonjour, commande #15432 : le flacon est arrivé cassé, je vais porter plainte et mettre un avis.',
+    'Bonjour, commande #15432 : le flacon est arrivé cassé, je préfère une autre teinte à la place.',
+  ];
+  for (const texte of cas) {
+    for (const ab of [{}, { signaux: ['defaut'] as Signal[] }]) {
+      it(`« ${texte} »${'signaux' in ab ? ' (signal defaut)' : ''} : exception, jamais T16`, () => {
+        const s = decider(C90, { texte, passage: texte.slice(9, 35), ab });
+        assert.equal(s.route, 'exception', `${motifDe(s)} ${s.regle}`);
+        assert.notEqual(s.codeMessage, 'T16');
+      });
+    }
+  }
+  it('témoins : le dommage affirmé seul reste T16', () => {
+    for (const texte of [DEFAUT, 'Bonjour, commande #15432 : le flacon de teinture est arrivé cassé.']) {
+      assert.equal(motifDe(decider(C90, { texte, passage: texte.slice(9, 35) })), T16, texte);
+    }
+  });
+});
+
+describe('revue adverse : T18 seulement sur une proposition affirmée', () => {
+  const cas: [string, string][] = [
+    ['fr', 'Bonjour, je suis ambassadrice Brow.X depuis deux ans et je souhaite mettre fin à ma collaboration avec Brow.X.'],
+    ['fr', 'Bonjour, je suis créatrice de contenu, une personne se disant ambassadrice Brow.X me demande mes coordonnées bancaires, est-ce une arnaque ?'],
+    ['fr', 'Bonjour, je suis influenceuse et j\'ai collaboré avec vous l\'an dernier, pouvez-vous me renvoyer le contrat signé ?'],
+    ['fr', 'Bonjour, je suis influenceuse et votre ambassadrice m\'insulte en commentaire, je vais porter plainte.'],
+    ['fr', 'Bonjour, je suis créatrice de contenu, vous utilisez mon image dans vos publicités Facebook depuis la fin de la collaboration, je demande le retrait.'],
+    ['en', 'Hi, I\'m a content creator and I want to end my partnership with Brow.X, please remove my videos from your Instagram.'],
+    ['en', 'Hi, I am an influencer, someone claiming to be a Brow.X ambassador asked for my bank details, is this a scam?'],
+    ['es', 'Hola, soy influencer y quiero terminar mi colaboración con Brow.X.'],
+    ['de', 'Hallo, ich bin Influencerin und möchte die Kooperation mit Brow.X beenden.'],
+    // Une seule porte en jeu : aucune proposition (présentation seule), une question, un mot hors du vocabulaire de T18.
+    ['fr', 'Bonjour, je suis créatrice de contenu UGC et influenceuse beauté.'],
+    ['fr', 'Bonjour, je suis créatrice de contenu et je vous propose une collaboration ?'],
+    ['fr', 'Bonjour, je suis créatrice de contenu et je vous propose une collaboration, mon contrat actuel se termine.'],
+  ];
+  for (const [langue, texte] of cas) {
+    it(`${langue} « ${texte} » : intention_hors_perimetre_sans_flux, jamais T18`, () => {
+      const s = decider(null, { ...P18, texte, passage: texte.slice(0, 25), ab: { ...SANS_NUMERO, langue } });
+      assert.equal(motifDe(s), x('intention_hors_perimetre_sans_flux'), s.motif);
+    });
+  }
+});
+
+// Revue adverse, tour 3 (2026-11-17), point 4 : (1) sansSignature retirait une fin en forme de nom propre (« Coupée. », « Urgences. », « Autre
+// Commande. ») avant le vocabulaire fermé ; seule une signature faite de noms CONNUS (nom d'affichage, prénom Shopify) est retirée. (2) Le nom le
+// plus proche avant le dommage laissait passer un dommage d'emballage (« la boîte du flacon est abîmée ») : aucun emballage avant le dommage
+// dans sa proposition. A et B sans signal, puis avec le signal defaut.
+describe('revue adverse, tour 3 : T16, fin capitalisée et emballage', () => {
+  const C90T3: Partial<CommandeLue> = { etat: 90, etatsColis: [90], livreeIlYaJours: 2, expedieeIlYaJours: 4 };
+  const ferme = (texte: string, entree?: (e: Entree) => void): void => {
+    for (const ab of [{}, { signaux: ['defaut'] as Signal[] }]) {
+      const s = decider(C90T3, { texte, passage: texte.slice(9, 35), ab, entree });
+      assert.equal(s.route, 'exception', `${texte} : ${motifDe(s)}`);
+      assert.notEqual(s.codeMessage, 'T16', texte);
+    }
+  };
+  const BASE = 'Bonjour, commande #15432 : le flacon est arrivé cassé.';
+  for (const fin of ['Coupée.', 'Urgences.', 'Hôpital !', 'Autre Commande.', 'Blessée.', 'Saignement.', 'Enceinte.', 'Bébé.', 'Je Saigne']) {
+    it(`« ${BASE} ${fin} » : exception, jamais T16`, () => ferme(`${BASE} ${fin}`));
+  }
+  it('« … le flacon est cassé. Tombé Par Terre. » : exception', () => ferme('Bonjour, commande #15432 : le flacon est cassé. Tombé Par Terre.'));
+  for (const texte of [
+    'Bonjour, commande #15432 : la boîte de la teinture est abîmée, mais le tube en bon état.',
+    'Bonjour, commande #15432 : la boîte du flacon est arrivée abîmée.',
+    'Bonjour, commande #15432 : le colis avec les flacons est arrivé écrasé.',
+    'Bonjour, commande #15432 : la boîte du produit est arrivée endommagée.',
+    'Bonjour, commande #15432 : le colis du produit est arrivé abîmé.',
+    'Bonjour, commande #15432 : la boîte de la colle est arrivée écrasée.',
+  ]) {
+    it(`« ${texte} » : emballage avant le dommage, exception`, () => ferme(texte));
+  }
+  it('signature : inconnue, exception ; connue (nom d\'affichage), T16 ; un nom connu au milieu du texte n\'est pas admis', () => {
+    const t = 'Le flacon de la commande #15432 est arrivé cassé. Chloé Henry';
+    ferme(t);
+    const connu = (e: Entree): void => { e.expediteur.nomAffichage = 'Chloé Henry'; };
+    assert.equal(motifDe(decider(C90T3, { texte: t, passage: t.slice(0, 30), entree: connu })), T16);
+    ferme('Bonjour, commande #15432 : le flacon Chloé est arrivé cassé.', connu);
+    // Une ligne « -- » n'exempte plus son bloc.
+    ferme('Le flacon de la commande #15432 est arrivé cassé.\n--\nUrgences', connu);
+  });
+  it('témoins : le tube fuit dans la boîte (emballage après le dommage) et « colis en bon état mais flacon cassé » : T16', () => {
+    for (const t of ['Bonjour, commande #15432 : le tube de teinture fuit dans la boîte.', 'Bonjour, commande #15432 : le colis est arrivé en bon état mais le flacon est cassé.'])
+      assert.equal(motifDe(decider(C90T3, { texte: t, passage: t.slice(9, 35) })), T16, t);
+  });
+});
+
+// Revue adverse, tour 3 (2026-11-17), point 3 et défaut transverse : la fin capitalisée d'un message (« Fraude. », « Carte Volée ») était retirée
+// comme signature avant le vocabulaire fermé de T13, T9 et T18.
+describe('revue adverse, tour 3 : T18, fin capitalisée', () => {
+  for (const fin of ['\nRemboursement Svp', ' Contrat Résilié']) {
+    it(`partenariat suivi de « ${fin.trim()} » : jamais T18`, () => {
+      const s = decider(null, { ...P18, texte: `${PARTENARIAT}${fin}` });
+      assert.equal(s.route, 'exception', motifDe(s));
+      assert.notEqual(s.codeMessage, 'T18');
+    });
+  }
+  it('témoin : la même proposition sans la fin : T18', () => assert.equal(motifDe(decider(null, P18)), T18));
+});
+
+// Revue adverse, tour 4 (2026-11-17) : le vocabulaire fermé de T16 admettait tout nombre ; « commande 15432, 15433 : le flacon est arrivé cassé »
+// partait en T16 sur la seule 15432. Nombres admis : le n° retenu et le code postal de la commande.
+describe('revue adverse, tour 4 : T16, seuls le n° retenu et le code postal de la commande sont des nombres admis', () => {
+  const C90T4: Partial<CommandeLue> = { etat: 90, etatsColis: [90], livreeIlYaJours: 2, expedieeIlYaJours: 4, codePostal: '75011' };
+  const LIVREE_ANCIENNE: AutreCommande[] = [{ numero: '#15433', etat: 90, colise: false, creeeIlYaJours: 30, expedieeIlYaJours: 28, livreeIlYaJours: 26 }];
+  for (const texte of [
+    'Bonjour, commande 15432, 15433 : le flacon est arrivé cassé.',
+    'Bonjour, commande 15432 / 15433 : les flacons sont arrivés cassés.',
+    'Bonjour, commande 15432 : le flacon est arrivé cassé, 0612345678.',
+    'Bonjour, commande 15432 : le flacon est arrivé cassé, code postal 69003.',
+  ]) {
+    for (const [nom, autres] of [['seule', []], ['15433 livrée il y a 26 jours', LIVREE_ANCIENNE]] as const) {
+      it(`${nom}, « ${texte} » : exception, jamais T16 (sans signal et avec « defaut »)`, () => {
+        for (const ab of [{}, { signaux: ['defaut'] as Signal[] }]) {
+          const s = decider(C90T4, { texte, passage: texte.slice(9, 35), ab, entree: (e) => { e.autresCommandes = [...autres]; } });
+          assert.equal(s.route, 'exception', `${texte} : ${motifDe(s)}`);
+          assert.notEqual(s.codeMessage, 'T16');
+        }
+      });
+    }
+  }
+  it('témoins : le n° retenu seul, et le code postal de la commande, restent T16', () => {
+    for (const t of ['Bonjour, commande 15432 : le flacon est arrivé cassé.', 'Bonjour, commande 15432, code postal 75011 : le flacon est arrivé cassé.'])
+      assert.equal(motifDe(decider(C90T4, { texte: t, passage: t.slice(9, 35) })), T16, t);
+  });
+});
+
+describe('revue adverse, tour 4 : champCommandeNeutre, seul un contenu neutre du champ « Commande » est ignoré', () => {
+  it('neutres : vide, n° de commande, mots de partenariat admis', () => {
+    for (const c of ['', '  ', '15432', '#15432', 'n° 15432', 'N°15432', 'partenariat', 'Partenariat / Collaboration', 'UGC'])
+      assert.equal(champCommandeNeutre(c), true, c);
+  });
+  it('lus : tout autre contenu (négation, demande, ponctuation seule, deux n°, mot de partenariat suivi d\'un autre mot)', () => {
+    for (const c of ['aucune', 'néant', '???', '15432 15433', 'partenariat impayé', 'collab', 'achat en gros', 'jamais reçue', '🏠'])
+      assert.equal(champCommandeNeutre(c), false, c);
+  });
+  it('routeur : « Commande : 15432 » ou « Commande : partenariat » en tête du message reste T18 ; « Commande : achat en gros » : exception', () => {
+    for (const ligne of ['Commande : partenariat\n', 'Commande : Partenariat / Collaboration\n'])
+      assert.equal(motifDe(decider(null, { ...P18, texte: `${ligne}${PARTENARIAT}` })), T18, ligne);
+    const s = decider(null, { ...P18, texte: `Commande : achat en gros\n${PARTENARIAT}` });
+    assert.equal(s.route, 'exception', motifDe(s));
+  });
+});
+
+describe('arbitrage du 2026-11-17 : un pictogramme ne ferme pas T16 ; une signature après une formule de politesse non plus', () => {
+  const C90A: Partial<CommandeLue> = { etat: 90, etatsColis: [90], livreeIlYaJours: 2, expedieeIlYaJours: 4 };
+  for (const texte of [
+    'Bonjour, commande 15432 : le flacon est arrivé cassé 😢',
+    'Bonjour, commande 15432 : le flacon est arrivé cassé.\nCordialement,\nChloé Henry',
+  ]) it(`« ${texte.replace(/\n/g, ' / ')} » : T16`, () => assert.equal(motifDe(decider(C90A, { texte, passage: texte.slice(9, 35) })), T16));
+  for (const texte of ['Bonjour, commande 15432 : le flacon est arrivé cassé.\nCordialement,\nUrgences', 'Bonjour, commande 15432 : le flacon est arrivé cassé.\nMerci,\nJe Saigne']) {
+    it(`« ${texte.replace(/\n/g, ' / ')} » : exception, jamais T16`, () => {
+      const s = decider(C90A, { texte, passage: texte.slice(9, 35) });
+      assert.equal(s.route, 'exception', motifDe(s));
+      assert.notEqual(s.codeMessage, 'T16');
+    });
+  }
+  it('T18 : proposition signée après « Cordialement » : T18 ; « Contrat Résilié » après la formule : exception', () => {
+    assert.equal(motifDe(decider(null, { ...P18, texte: `${PARTENARIAT}\nCordialement,\nJade Inconnue` })), T18);
+    const s = decider(null, { ...P18, texte: `${PARTENARIAT}\nCordialement,\nContrat Résilié` });
+    assert.equal(s.route, 'exception', motifDe(s));
   });
 });

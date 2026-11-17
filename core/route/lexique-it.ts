@@ -511,7 +511,7 @@ export const LEXIQUE_IT: LexiqueBloquant = {
     'vorrei anche',
   ],
   // « restituire » seul serait aussi « restituire i soldi » (remboursement) : seules les formes du produit lèvent le blocage.
-  remboursement: ['rimbors*', 'restituire i soldi'],
+  remboursement: ['soldi', 'denaro', 'ridatemi*', 'rimbors*', 'restituire i soldi'],
   retour: [
     // « reso » seul est aussi le participe de « rendere » (« mi è stato reso impossibile ») : emploi nominal seulement (revue du lot 2).
     'il|un|i|di|del|dei|al|per|fare reso|resi',

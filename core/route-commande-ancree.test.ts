@@ -123,11 +123,18 @@ describe('R6, n° ancré : le service répond (T10, T11, T12)', () => {
 });
 
 describe('lexique autre_commande : la fidélité n\'est pas une seconde commande', () => {
-  for (const t of ['c\'est ma première commande chez vous', 'c\'est ma deuxième commande', 'j\'ai déjà passé plusieurs commandes sans souci']) {
+  for (const t of ['c\'est ma première commande chez vous']) {
     it(`« ${t} », n° écrit : T10`, () =>
       repond(router(entree('', `Bonjour, ${t}. Est-ce que ma commande n°15432 est partie ? Merci de me tenir au courant.`, [ANCIENNE])), 'T10'));
   }
+  // Revue adverse (2026-11-17), lexique élargi : un ordinal (« deuxième ») ou un pluriel (« plusieurs commandes ») évoque une autre commande ;
+  // le filet garde l'exception, n° écrit compris (avant : T10). Coût assumé : la fidélité ainsi écrite va à l'équipe.
+  for (const t of ['c\'est ma deuxième commande', 'j\'ai déjà passé plusieurs commandes sans souci']) {
+    it(`« ${t} », n° écrit : exception R6 (avant la revue adverse : T10)`, () =>
+      laisse(router(entree('', `Bonjour, ${t}. Est-ce que ma commande n°15432 est partie ? Merci de me tenir au courant.`, [ANCIENNE])), R6, 'R6'));
+  }
 });
+
 
 describe('R6, point relais (T12)', () => {
   const c = {
@@ -301,5 +308,137 @@ describe('lexique autre_commande : autre commande ou plusieurs envois, n° écri
     'je n\'ai pas reçu ma première commande, la n°15432 est-elle partie ?', // négation AVANT « première commande » : une première cliente
   ]) {
     it(`« ${t} » : T10`, () => repond(router(entree('', `Bonjour, ${t} Merci de me tenir au courant.`, [ANCIENNE])), 'T10'));
+  }
+});
+
+// Plus ancienne et terminée (livrée) : n'est pas une concurrente d'un suivi (plausible(), état < 90).
+const TERMINEE = autre({ etat: 90, livreeIlYaJours: 12 });
+
+// Sondes de la revue finale (2026-11-17, p1) : ces 31 messages (n° écrit, autre commande, plusieurs commandes évoquées) recevaient T11 à
+// d4001b3 (levée de R6). Le filet `plusieursCommandesEvoquees` (lexique élargi, cinq langues) les garde à l'équipe, n° écrit compris, que
+// l'autre commande soit en route, terminée ou absente des données.
+describe('R6, n° écrit et plusieurs commandes évoquées hors lexique : jamais T11 (revue finale)', () => {
+  const EN_ROUTE = {
+    etat: 40, etatsColis: [40], carrierCode: 'CHR_STD', fulfillment: 'FULFILLED' as const, immobileJO: 1, changementEtatDate: true, expedieeIlYaJours: 1,
+    creeeIlYaJours: 3, creeeIlYaJO: 2, colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: LIEN }],
+  };
+  const T = 'Bonjour, ma commande n°15432 est-elle partie ? ';
+  const cas: [string, string][] = [
+    ['fr', T + 'Merci.'],
+    ['fr', T + 'J\'ai passé deux commandes cette semaine.'],
+    ['fr', T + 'Je n\'ai pas de nouvelles de ma seconde commande.'],
+    ['fr', T + 'Et l\'autre, elle est partie ?'],
+    ['fr', T + 'J\'ai commandé deux fois.'],
+    ['fr', T + 'Je n\'ai reçu aucun des colis.'],
+    ['fr', T + 'Les commandes ne sont pas arrivées.'],
+    ['fr', T + 'J\'attends 2 colis.'],
+    ['fr', T + 'J\'attends deux paquets.'],
+    ['fr', T + 'J\'attends mes deu commande.'],
+    ['fr', T + 'Et celle de ma sœur, passée le même jour ?'],
+    ['fr', T + 'Ma 2e commande non plus n\'est pas là.'],
+    ['fr', T + 'Je ne parle pas de celle de lundi, l\'autre.'],
+    ['fr', T + 'Et ma comande d\'avant ?'],
+    ['en', 'Hello, has my order #15432 shipped? I am waiting for both parcels.'],
+    ['en', 'Hello, has my order #15432 shipped? And my second order?'],
+    ['en', 'Hello, has my order #15432 shipped? I am waiting for 2 packages.'],
+    ['en', 'Hello, has my order #15432 shipped? What about the other one?'],
+    ['en', 'Hello, has my order #15432 shipped? I also ordered last week, not that one.'],
+    ['es', 'Hola, ¿mi pedido #15432 ha salido? Espero mis dos paquetes.'],
+    ['es', 'Hola, ¿mi pedido #15432 ha salido? ¿Y el otro?'],
+    ['it', 'Buongiorno, il mio ordine #15432 è partito? Aspetto due pacchi.'],
+    ['it', 'Buongiorno, il mio ordine #15432 è partito? E il mio secondo ordine?'],
+    ['it', 'Buongiorno, il mio ordine #15432 è partito? E l\'altro?'],
+    ['de', 'Hallo, ist meine Bestellung #15432 versandt? Ich warte auf zwei Pakete.'],
+    ['de', 'Hallo, ist meine Bestellung #15432 versandt? Und die andere?'],
+    // Revue adverse (2026-11-17) : tournures de l'attaque.
+    ['fr', T + 'Et l\'autre, je ne l\'ai jamais reçue.'],
+    ['fr', T + 'J\'ai passé deux commandes, aucune reçue.'],
+    ['en', 'Hello, has my order #15432 shipped? The other one never arrived.'],
+    ['es', 'Hola, ¿mi pedido #15432 ha salido? El otro nunca llegó.'],
+    ['it', 'Buongiorno, il mio ordine #15432 è partito? L\'altro non è mai arrivato.'],
+  ];
+  // Revue adverse (2026-11-17) : ces tournures n'étaient jouées qu'avec une concurrente ACTIVE (ANCIENNE) : le décor portait la preuve. L'autre
+  // commande terminée (livrée), ou absente des données (passée sous une autre adresse), les laissait partir en T11. Les trois décors sont joués.
+  for (const [langue, texte] of cas) {
+    // Le premier message (une seule commande) n'est joué qu'avec la concurrente active : son témoin terminé est plus bas (T11).
+    if (texte === T + 'Merci.') continue; // témoin plus bas
+    const decors = [['en route', [ANCIENNE]], ['terminée', [TERMINEE]], ['absente des données', []]] as const;
+    for (const [decor, autres] of decors) {
+      it(`${langue} « ${texte} », autre commande ${decor} : exception, jamais T11`, () => {
+        const e = entree('', texte, [...autres], EN_ROUTE);
+        e.A = cl({ langue, passages: [texte.slice(0, 20)] }); e.B = e.A;
+        const s = router(e);
+        assert.equal(s.route, 'exception', `${s.motif} ${s.regle}`);
+        assert.notEqual(s.codeMessage, 'T11');
+      });
+    }
+  }
+  it('témoin : le premier message seul (n° écrit), autre commande livrée ou en route : T11 (levée de R6, décision 8)', () => {
+    const r = (autres: AutreCommande[]): Sortie => {
+      const e = entree('', T + 'Merci.', autres, EN_ROUTE);
+      e.A = cl({ passages: ['ma commande n°15432'] }); e.B = e.A;
+      return router(e);
+    };
+    repond(r([TERMINEE]), 'T11');
+    repond(r([ANCIENNE]), 'T11');
+  });
+  it('notification d\'expédition et « ma seconde commande », l\'autre en route : R6', () => {
+    const e = entree('Re: Votre commande #15432 a été expédiée', 'Bonjour, elle arrive quand ? Et ma seconde commande ?', [ANCIENNE], EN_ROUTE);
+    e.A = cl({ passages: ['elle arrive quand'] }); e.B = e.A;
+    laisse(router(e), R6, 'R6');
+  });
+});
+
+// Cas de Simon (décision 8, 2026-11-16, rétablie par l'orchestrateur le 2026-11-17) : la cliente répond à l'e-mail d'expédition de la boutique
+// pour demander si sa commande est partie ; une autre de ses commandes, plus ancienne, est encore en cours : le service répond sur la commande
+// de la notification. La même réponse qui évoque l'autre commande reste à l'équipe (filet).
+describe('cas de Simon : réponse à la notification, autre commande plus ancienne en cours', () => {
+  const EN_ROUTE_S = {
+    etat: 40, etatsColis: [40], carrierCode: 'CHR_STD', fulfillment: 'FULFILLED' as const, immobileJO: 1, changementEtatDate: true, expedieeIlYaJours: 1,
+    creeeIlYaJours: 3, creeeIlYaJO: 2, colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: LIEN }],
+  };
+  const OBJET_EXP = 'Re: Votre commande #15432 a été expédiée';
+  const jouer = (texte: string, c: Partial<CommandeLue> = {}): Sortie => {
+    const e = entree(OBJET_EXP, texte, [ANCIENNE], c);
+    e.A = cl({ passages: [texte.slice(9, 30)] }); e.B = e.A;
+    return router(e);
+  };
+  it('« ma commande est-elle partie ? » : T10 (en préparation) ou T11 (en route)', () => {
+    repond(jouer('Bonjour, ma commande est-elle partie ? Merci.'), 'T10');
+    repond(jouer('Bonjour, ma commande est-elle partie ? Merci.', EN_ROUTE_S), 'T11');
+    repond(router(entree(NOTIF, QUESTION, [ANCIENNE])), 'T10');
+  });
+  it('« et ma seconde commande ? » : exception R6, dans les deux états', () => {
+    laisse(jouer('Bonjour, ma commande est-elle partie ? Et ma seconde commande ?'), R6, 'R6');
+    laisse(jouer('Bonjour, ma commande est-elle partie ? Et ma seconde commande ?', EN_ROUTE_S), R6, 'R6');
+  });
+  it('témoins de la levée : concurrente PLUS RÉCENTE que la commande de la notification : R6 ; F1 et T1 gardent le veto plein', () => {
+    laisse(router(entree(OBJET_EXP, QUESTION, [RECENTE], EN_ROUTE_S)), R6, 'R6');
+  });
+});
+
+// Arbitrage du 2026-11-17 : la porte « vocabulaire fermé » du suivi est retirée ; une phrase banale, une signature inconnue, un jour ou un
+// pictogramme ne ferment plus le suivi. Limite R6-TEXTE-SEUL (tasks/todo.md) : une autre commande évoquée hors lexique, n° écrit, peut répondre.
+describe('arbitrage du 2026-11-17 : le texte banal d\'un suivi répond', () => {
+  const EN_ROUTE_A = {
+    etat: 40, etatsColis: [40], carrierCode: 'CHR_STD', fulfillment: 'FULFILLED' as const, immobileJO: 1, changementEtatDate: true, expedieeIlYaJours: 1,
+    creeeIlYaJours: 3, creeeIlYaJO: 2, colisSuivi: [{ numeroSuivi: 'SUIVI0001', url: LIEN }],
+  };
+  for (const t of [
+    'Bonjour, ma commande n°15432 est-elle partie ? Merci, Nadia Fictive',
+    'Bonjour, ma commande n°15432 est-elle partie depuis lundi ? Bonne journée, Hugo Bernard',
+    'Bonjour, ma commande n°15432 est bloquée depuis plusieurs jours ? Merci 🙏',
+  ]) {
+    it(`« ${t} » : T10 et T11, seule commande ou autre en cours (n° écrit)`, () => {
+      for (const autres of [[], [ANCIENNE]]) {
+        const r = (c: Partial<CommandeLue>): Sortie => {
+          const e = entree('', t, autres, c);
+          e.A = cl({ passages: [t.slice(9, 30)] }); e.B = e.A;
+          return router(e);
+        };
+        repond(r({}), 'T10');
+        repond(r(EN_ROUTE_A), 'T11');
+      }
+    });
   }
 });

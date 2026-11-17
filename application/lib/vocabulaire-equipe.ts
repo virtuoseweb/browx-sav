@@ -428,13 +428,13 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   envoi_annule_commande_deja_traitee: 'Commande annulée, remboursée, retournée ou introuvable au moment de l\'envoi : à vérifier',
   manuel_brouillon_equipe_autre_fil: BROUILLON_EQUIPE,
   // Lot 5 (2026-11-16) : annulation ou modification trop tard que le service ne traite pas seul, et suite d'une réponse d'attente (T15, T18 depuis le lot 6).
-  changement_adresse_ou_relais: 'Changement d\'adresse ou de point relais, colis déjà parti : à regarder',
+  changement_adresse_ou_relais: 'Adresse, lieu ou contact évoqué, colis déjà parti : à regarder',
   trop_tard_colis_immobile: 'Annulation ou modification demandée, colis immobile : à regarder',
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée : à vous de répondre à la cliente',
   // Lot 6 (2026-11-16) : produit défectueux (T16) et partenariat (T18) que le service laisse à l'équipe.
   photos_produit_recues: 'Photos du produit défectueux reçues : à regarder',
   defaut_decision_demandee: 'Produit défectueux, retour ou remboursement demandé : à votre équipe de décider',
-  defaut_non_visible: 'Produit défectueux sans dommage visible : à regarder',
+  defaut_non_visible: 'Produit défectueux, dommage non affirmé (usage, doute, emballage) : à regarder',
   produit_defectueux_non_livre: 'Produit défectueux, commande pas encore livrée : à vérifier',
   conversation_en_cours: 'Conversation déjà en cours : à vous de répondre',
   partenariat_expediteur_non_verifie: 'Demande de partenariat, expéditeur à vérifier',

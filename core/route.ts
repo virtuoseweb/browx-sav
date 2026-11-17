@@ -13,7 +13,10 @@ import {
   prochainEnvoi,
   prochainPassage,
 } from './route/calendrier.ts';
-import { FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, preuveDemandeRetour } from './route/lexiques.ts';
+import {
+  FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
+  champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, voixEntreprise,
+} from './route/lexiques.ts';
 import type { Familles } from './route/lexiques.ts';
 import {
   chiffres,
@@ -28,7 +31,7 @@ import {
 } from './route/numero.ts';
 import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
-import { compterMots, jetons, motif, plier, contient } from './route/texte.ts';
+import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
 import { INTENTIONS, MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
@@ -122,15 +125,55 @@ const ADRESSE_OU_RELAIS: readonly RegExp[] = [
 // Consignes de livraison (téléphone, digicode, voisine qui réceptionne…) : « ajouter » ne suffit pas, elles vont à l'équipe, qui peut encore les
 // transmettre. Jetons anglais exacts, jamais un préfixe qui lirait un mot français (« production », « coloration » ; leçon des lexiques).
 // Fermé du côté sûr : « déjà expédiée, puis-je ajouter un article ? » va aussi à l'équipe (mesure en ombre, tasks/todo.md T13-MARQUEURS-MESURE).
-const CONTENU_MODIFIE: readonly RegExp[] = [
-  'ajout*|rajout*|article*|produit*|quantite*|teinte*|couleur*',
-  'add|adding|added|item|items|product|products|quantity|quantities|shade|shades|colour|colours|color|colors',
+// Revue finale (2026-11-17) : le marqueur positif est un VERBE de changement à quatre mots au plus d'un OBJET produit (dans les deux ordres), sans
+// négation dans les quatre mots qui précèdent le verbe (changementDeContenu). Un verbe seul (« ajouter mon code promo », « je ne veux rien ajouter »)
+// ou un objet seul n'ouvrent plus T13. Revue adverse (2026-11-17) : « retir* » en sort (« retirer le kit à la poste » : aller le chercher), comme à
+// HEAD, où « retirer » seul ne marquait jamais une modification.
+const VERBES_CHANGEMENT: readonly RegExp[] = [
+  'ajout*|rajout*|enlev*|supprim*|remplac*|chang*|modifi*',
+  'add|adding|added|remove|removing|change|changing|replace|swap',
+].map((m) => motif(m));
+const OBJETS_PRODUIT: readonly RegExp[] = [
+  'article*|produit*|quantite*|teinte*|couleur*|coloris|flacon*|tube*|pot|pots|kit|kits|colle*|gel|gels|pinceau*|brosse*|recharge*|teinture*|palette*',
+  'item|items|product|products|quantity|quantities|shade|shades|colour|colours|color|colors|bottle|bottles|glue|brush|brushes',
+].map((m) => motif(m));
+const NEGATIONS_CHANGEMENT = new Set(['non', 'pas', 'jamais', 'sans', 'ni', 'ne', 'rien', 'aucun', 'aucune', 'not', 'dont', 'no']);
+function changementDeContenu(replie: string): boolean {
+  const js = jetons(replie);
+  const objets = OBJETS_PRODUIT.flatMap((m) => positions(replie, m));
+  return VERBES_CHANGEMENT.flatMap((m) => positions(replie, m)).some(
+    (i) => objets.some((j) => j !== i && Math.abs(j - i) <= 4) && !js.slice(Math.max(0, i - 4), i).some((t) => NEGATIONS_CHANGEMENT.has(t)),
+  );
+}
+// Revue finale (2026-11-17) : une modification qui n'est pas un changement de contenu du colis (paiement, facture, TVA, remise, code promo, cadeau,
+// échantillon, mode de livraison) : « trop tard » y serait faux ou incomplet, l'équipe répond (intention_modification_sans_flux).
+const HORS_CONTENU: readonly RegExp[] = [
+  'paie*|paye*|paiement*|payer|reglement*|factur*|tva|siret|societe*|prix|remise*|promo*|reduction*|coupon*|cadeau*|echantilon*|express|rapide*|urgent*|carte|mot|message*',
+  'pay|paid|payment*|invoice*|vat|company|price*|discount*|gift*|sample*|card|note',
 ].map((m) => motif(m));
 const LIEU_OU_ENVOI: readonly RegExp[] = [
   'livr*|lieu*|chez|ailleurs|envoy*|expedi*',
   'telephone*|portable|digicode*|interphone*|etage*|batiment*|appartement*|destinataire*|voisin*|gardien*|receptionn*|nom|prenom',
   'deliver*|ship|shipping|send|phone|mobile|doorcode|floor|building|apartment|recipient|neighbour|neighbor|name',
 ].map((m) => motif(m));
+// Revue finale (2026-11-17) : lieu, adresse ou contact, pour l'annulation COMME pour la modification (« annulez ou faites-la livrer chez ma mère »,
+// « j'ai donné un mauvais numéro de téléphone », « corriger mon code postal »). Dès qu'un de ces mots est écrit, l'équipe a peut-être une issue
+// (transporteur, redirection, correction) : changement_adresse_ou_relais. Les verbes d'envoi (livrer, expédier) n'y sont pas : « déjà expédiée,
+// annulez » est le cas normal du modèle ; ils restent lus pour la modification (LIEU_OU_ENVOI). Les mots « code postal », « CP » y entrent
+// (correction du 2026-11-17 de l'arbitrage du lot 5) : une cliente qui prouve son identité par « code postal 75011 » reste à l'équipe ; le code
+// seul, sans le mot, prouve toujours la voie 2. Mots composés allemands (Lieferadresse, Hausnummer, Straße) lus par sous-chaîne.
+const LIEU_ADRESSE_CONTACT: readonly RegExp[] = [
+  ...[
+    'lieu*|chez|ailleurs|demenag*|absent*|bureau*|travail|domicil*',
+    'postal|postaux|cp|cedex|ville|villes|rue|rues|avenue*|av|boulevard*|bd|allee*|impasse*|chemin*|quai*|residence*|lotissement*|lieudit',
+    'telephone*|tel|portable*|mobile*|digicode*|interphone*|porte|portail*|etage*|batiment*|bat|escalier*|esc|apartement*|apart|apt|appt',
+    'destinataire*|voisin*|gardien*|receptionn*|nom|prenom|mail|mails|email*|courriel*|contact*|coordone*',
+    'phone*|doorcode|door|floor|building|flat|unit|street|road|city|town|postcode*|zip|zipcode|recipient*|neighbour*|neighbor*|name|moved|moving',
+    'calle|ciudad|codigo|piso|puerta|portal|telefono|correo|movil|citta|civico|cap|scala|interno|citofono|cellulare|via',
+    'plz|postleitzahl|stadt|ort|wohnung|tur|klingel*|handy|empfanger*',
+  ].map((m) => motif(m)),
+  /(?:^| )[a-z]*(?:adres|strase|hausnum|telefon)[a-z]*(?= |$)/g,
+];
 // T15 (2026-11-16) : seule la catégorie déclarée par la cliente dans le formulaire désigne une question produit. autre_sav couvre aussi le paiement,
 // le remboursement et les réclamations, pour lesquels « merci pour l'intérêt » serait faux ; la sous-catégorie de l'IA est une étiquette de vue,
 // jamais lue par le routeur. Libellé français seul : T15 est écrit en français (politique du 2026-11-10).
@@ -243,6 +286,9 @@ const PREFIXES_REPONSE = /^\s*(?:(?:re|tr|fwd?|fw|aw|antw|wg|rv|r|i|rif|inol|enc
 
 // Règle d'un second fil rattaché à l'envoi `planifie` d'un autre fil (R4, Simon, 2026-11-11) : le passage y reconnaît le dossier à rejoindre.
 export const REGLE_DOUBLON_PLANIFIE = 'R4, R11 e (Simon, 2026-11-11)';
+
+// Réponses de suivi et de point relais gardées par le vocabulaire fermé de suivi (revue adverse, tour 3, avecEnvoi).
+const CODES_SUIVI: readonly CodeMessage[] = ['T1', 'T2', 'T10', 'T11', 'T12'];
 
 export function estObjetNotification(objet: string): boolean {
   return NOTIFICATION.test(plier(objet.replace(PREFIXES_REPONSE, '')));
@@ -452,6 +498,8 @@ export function router(e: Entree): Sortie {
   let lectureSans: ReturnType<typeof lire> | null = null;
   const Lsans = (): ReturnType<typeof lire> => (lectureSans ??= lire(texteLu, { sansPointRelais: true }));
   const langue = langueDetectee(uniteBrute);
+  // Vocabulaire fermé (revue adverse, 2026-11-17) : prénom Shopify et nom d'affichage de l'expéditeur, admis hors liste.
+  const nomsAdmis = (): (string | null)[] => [e.expediteur.nomAffichage, ...Object.values(e.commandes).map((c) => c.prenom)];
   const pieceEnLigne = e.imagesEnLigneKo.some((ko) => ko > PIECE_MIN_KO);
   const aPiece = e.piecesJointes > 0 || pieceEnLigne; // R12 d
   const familles = L.familles;
@@ -890,14 +938,14 @@ export function router(e: Entree): Sortie {
   }
   diag.numeroRetenu = numeroRetenu;
   diag.numeroFaible = numeroFaible;
-  // Ancrage du n° retenu (R6, décision 8 de Simon, 2026-11-16) : ÉCRIT par la cliente (corps strict, réponse à l'e-mail A ou à T9, objet sans
-  // préfixe de réponse et non reconnu comme notification), ou porté par l'objet d'une NOTIFICATION reconnue de la boutique à laquelle elle répond.
-  // Un objet « Re: » non reconnu n'est ni l'un ni l'autre ; le n° de la base (R4) n'est jamais ancré. Le n° du champ du formulaire arrive dans le
-  // corps du message (« Numéro de commande : … ») : il est écrit.
+  // N° ÉCRIT par la cliente (corps strict, réponse à l'e-mail A ou à T9, objet sans préfixe de réponse et non reconnu comme notification) : lu
+  // par la seule garde des chiffres voisins de R6 (§12 a). La levée de R6 pour un n° ancré (décision 8, 2026-11-16) est retirée depuis la revue
+  // finale du 2026-11-17 (bloc R6 plus bas). Le n° de la base (R4) n'est jamais écrit. Le n° du champ du formulaire arrive dans le corps du
+  // message (« Numéro de commande : … ») : il est écrit.
   // Revue du lot 4 (2026-11-16) : « écrit » ne lit que les lignes de la cliente. Le texte lu peut garder la citation de la boutique quand elle n'est
   // pas finale (signature posée sous elle sans « -- », réponse écrite sous elle : jobs/entree.ts lireTexteMessage) ; stripQuoted écarte les lignes
   // « > » et tout ce qui suit un en-tête de citation reconnu (« Le … a écrit : », « De : … Envoyé : », séparateurs). Un n° écrit sous la citation
-  // n'est donc pas ancré (R6 entier : échec fermé). strictCorps reste inchangé pour les autres contrôles (deux n°, n° faible, non ancrés).
+  // n'est donc pas écrit. strictCorps reste inchangé pour les autres contrôles (deux n°, n° faible, non ancrés).
   const strictEcrit = numerosStricts(
     [...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), ...e.messages.map((m) => m.texte)].map((t) => stripQuoted(t)).join('\n'),
   );
@@ -906,6 +954,7 @@ export function router(e: Entree): Sortie {
     nRetenu !== null && !numeroDeLaBase &&
     (strictEcrit.includes(nRetenu) || (numeroForce !== null && chiffres(numeroForce) === nRetenu) ||
       (!objetNotification && !PREFIXES_REPONSE.test(e.objet) && strictObjet.includes(nRetenu)));
+  // N° porté par l'objet d'une notification reconnue de la boutique à laquelle la cliente répond (décision 8, rétablie le 2026-11-17).
   const numeroDeNotification = nRetenu !== null && !numeroDeLaBase && !numeroEcrit && objetNotification && strictObjet.includes(nRetenu);
 
   // Familles propres à l'intention concordante (§2.1) : le veto du §2.1 plus bas, et le garde-fou du doublon rattaché.
@@ -955,9 +1004,12 @@ export function router(e: Entree): Sortie {
   // Revue du lot 6 : la catégorie n'est qu'une déclaration ; le message lui-même doit parler d'un partenariat (collaboration, ambassadrice, influence,
   // contenu, UGC) sans demander une formation, des tarifs, un achat en gros ou un emploi (partenariatEcrit). La ligne « Commande : » du formulaire
   // est retirée avant la lecture : le champ n° est obligatoire et souvent rempli par « partenariat ». Sinon : l'exception d'avant le lot.
+  // Revue adverse, tour 4 (2026-11-17) : seule une ligne au contenu neutre (vide, n° de commande, mots de partenariat admis) est retirée
+  // (lexiques.ts champCommandeNeutre) ; tout autre contenu du champ est lu par les gardes de T18.
+  const texteT18 = texteLu.replace(/^[ \t]*Commande : (.*)$/gm, (ligne, contenu: string) => (champCommandeNeutre(contenu) ? '' : ligne));
   const candidatT18 =
     intention === 'hors_perimetre' && e.canal === 'formulaire' && e.categorie !== null && plier(e.categorie) === plier(CATEGORIE_PARTENARIAT) &&
-    partenariatEcrit(texteLu.replace(/^[ \t]*Commande : .*$/gm, ''));
+    partenariatEcrit(texteT18);
   // T15 (2026-11-16, docs/routage.md §3.1 question produit) : réponse d'attente à une question produit DÉCLARÉE par la cliente (catégorie du
   // formulaire), lue autre_sav par A et B, sans aucun n° (fort, faible ou non ancré), sans famille du §2.1, signal ni sous-type, d'un expéditeur
   // authentifié (jamais une réponse à une adresse usurpée), premier message du fil. Le modèle dit « notre équipe reviendra vers vous » : la demande
@@ -1028,11 +1080,18 @@ export function router(e: Entree): Sortie {
     if (!e.expediteur.authentifie || e.expediteur.replyToDifferent)
       return exception('partenariat_expediteur_non_verifie', '§3.1 hors périmètre partenariat, T18 (R13 a)');
     // Une offre de vente, de distribution ou de service n'est pas une proposition de partenariat (lexique DEMARCHAGE).
-    if (L.demarchage) return exception('demarchage_commercial', '§3.1 hors périmètre partenariat, T18 (démarchage)');
+    // Revue finale (2026-11-17) : la voix d'une entreprise (nous, our, we, wir…) est aussi une offre.
+    if (L.demarchage || voixEntreprise(texteT18)) return exception('demarchage_commercial', '§3.1 hors périmètre partenariat, T18 (démarchage)');
     // Un n° (retenu, faible, de la base ou non ancré) : une cliente qui parle aussi d'une commande, l'équipe lit.
     if (numeroRetenu !== null || numeroFaible || nonAncres.length > 0)
       return exception('partenariat_avec_commande', '§3.1 hors périmètre partenariat, T18 (n° de commande)');
     if (e.fil.etat !== 'NOUVEAU' || e.fil.messagesSortants > 0) return exception('conversation_en_cours', '§3.1 hors périmètre partenariat, T18 (conversation en cours)');
+    // Revue finale (2026-11-17) : condition positive (lexiques.ts partenariatPositif) : créatrice qui se présente à la première personne, sans
+    // négation, sans argent, achat, prix ni revente, sans cours. Sinon l'exception d'avant le lot.
+    // Revue adverse (2026-11-17) : et une proposition construite (propositionPartenariat : verbe de proposition puis son objet, sans « ? »), et
+    // chaque mot dans le vocabulaire fermé de T18 (« mettre fin », « contrat », « plainte », « arnaque » n'y sont pas).
+    if (!partenariatPositif(texteT18) || !propositionPartenariat(texteT18) || !vocabulaireFerme(texteT18, VOCABULAIRE_T18, nomsAdmis()))
+      return exception('intention_hors_perimetre_sans_flux', '§3.1');
     return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T18', motif: 'partenariat_reponse_attente', regle: '§3.1 hors périmètre partenariat, T18 (G1, 2026-11-16)' });
   }
 
@@ -1109,7 +1168,7 @@ export function router(e: Entree): Sortie {
     const creee = a.creeeLe == null ? NaN : Date.parse(a.creeeLe);
     return dernierMessage === null || !Number.isFinite(creee) || creee <= dernierMessage;
   };
-  // Le veto n'est levé que pour un suivi ou un point relais (T10, T11, T12 citent le n° retenu ; F1 et T1 le gardent plus bas).
+  // Garde des chiffres voisins : suivi et point relais (les autres intentions comptent les livrées dans plausible()).
   const suiviOuRelais = intention === 'suivi_colis' || intention === 'point_relais';
   // §12 a : n° écrit à un chiffre près (ou deux chiffres adjacents échangés) d'une autre commande non annulée, QUEL QUE SOIT SON ÉTAT : faute de
   // frappe possible, la demande reste à l'équipe (une commande livrée n'est pas plausible pour R6 mais peut être celle visée).
@@ -1118,6 +1177,12 @@ export function router(e: Entree): Sortie {
     e.autresCommandes.some((a) => a.etat !== 6 && avantLeMessage(a) && a.numero !== null && chiffresVoisins(chiffres(a.numero), nRetenu!))
   )
     return exception('commande_concurrente_plausible', 'R6, §12 a (chiffres voisins)', { lecture: false });
+  // Filet (revue adverse du 2026-11-17, lexique élargi) : un texte qui évoque plus d'une commande (altérité, ordinal, démonstratif, multiplicité,
+  // pluriel ; fr, en, es, it, de) garde l'exception, n° écrit ou ancré compris. Placé avant la levée.
+  if (suiviOuRelais && plusieursCommandesEvoquees(texteLu)) return exception('commande_concurrente_plausible', 'R6', { lecture: false });
+  // Levée de R6 (décision 8 de Simon, 2026-11-16, lot 4 ; rétablie par l'orchestrateur le 2026-11-17) : une concurrente plausible garde
+  // l'exception, sauf pour un suivi ou un point relais dont le n° est ÉCRIT par la cliente (hors citation) ou porté par l'objet de la notification
+  // de la boutique avec toutes les concurrentes plus anciennes. L'exemple de Simon : réponse à l'e-mail d'expédition, autre commande en cours.
   const concurrentes = e.autresCommandes.filter((a: AutreCommande) => plausible(a, intention) && avantLeMessage(a));
   let r6PourF1EtT1 = false; // veto levé pour T10, T11, T12 seulement ; F1 (ligne C) et T1 le gardent (R6, liste des actions)
   if (concurrentes.length > 0) {
@@ -1305,11 +1370,23 @@ export function router(e: Entree): Sortie {
       if (colise && cmd.fulfillment !== 'UNFULFILLED') return exception('etat_incoherent_futurlog_shopify', '§3.1 trop tard, T13 (C9)');
       if (ADRESSE_OU_RELAIS.some((m) => contient(plier(texteLu), m)))
         return exception('changement_adresse_ou_relais', '§3.1 trop tard, T13 (adresse ou relais, 2026-11-16)');
+      const replieT13 = plier(texteLu);
       if (intention === 'modification') {
-        const replie = plier(texteLu);
-        if (!CONTENU_MODIFIE.some((m) => contient(replie, m)) || LIEU_OU_ENVOI.some((m) => contient(replie, m)))
+        if (!changementDeContenu(replieT13) || LIEU_OU_ENVOI.some((m) => contient(replieT13, m)) || HORS_CONTENU.some((m) => contient(replieT13, m)))
           return exception('intention_modification_sans_flux', '§3.1');
       }
+      if (LIEU_ADRESSE_CONTACT.some((m) => contient(replieT13, m)))
+        return exception('changement_adresse_ou_relais', '§3.1 trop tard, T13 (adresse ou relais, 2026-11-16)');
+      // Deux demandes mêlées : l'argent rendu (lexique de la garde de T9) n'est pas le « trop tard » du modèle.
+      if (L.remboursement) return exception(intention === 'annulation' ? 'intention_annulation_sans_flux' : 'intention_modification_sans_flux', '§3.1');
+      // Revue adverse (2026-11-17) : condition positive, chaque mot dans le vocabulaire fermé de T13 (français, ou anglais) : un lieu, un contact,
+      // une personne, une fraude, un « retirer » ou toute autre demande écrite avec un mot hors liste reste à l'équipe.
+      const listeT13 = langue === 'fr' || langue === 'indetermine' ? VOCABULAIRE_T13 : langue === 'en' ? VOCABULAIRE_T13_EN : null;
+      // Revue adverse, tour 3 : « ne », « n' », « plus », « no longer » ne sont plus au vocabulaire ; seule la raison « je n'en ai plus besoin »
+      // (« I no longer need it »), écrite telle quelle, est retirée avant le contrôle (lexiques.ts sansRaisonT13).
+      // Revue adverse, tour 4 (2026-11-17) : seul le n° retenu est un nombre admis (un second n° écrit nu, un téléphone, une adresse : l'équipe).
+      if (listeT13 === null || !vocabulaireFerme(sansRaisonT13(texteLu), listeT13, nomsAdmis(), new Set([chiffres(numeroRetenu)])))
+        return exception(intention === 'annulation' ? 'intention_annulation_sans_flux' : 'intention_modification_sans_flux', '§3.1');
       if (colise) {
         if (cmd.ageColisageMinJO !== null && cmd.ageColisageMinJO > 1) return exception('trop_tard_colis_immobile', '§3.1 trop tard, T13 (ligne C)');
         if (cmd.ageColisageMaxJO === null || cmd.ageColisageMaxJO > 1) return exception('historique_colisage_insuffisant', '§3.1 trop tard, T13 (âge du colisage)');
@@ -1328,11 +1405,17 @@ export function router(e: Entree): Sortie {
       // Une conversation déjà ouverte avec l'équipe (« Re: » hors notification de la boutique) : l'équipe poursuit.
       if (PREFIXES_REPONSE.test(e.objet) && !objetNotification) return exception('conversation_en_cours', '§3.1 produit défectueux, T16 (conversation en cours)');
       // Un remboursement, un retour, un échange ou une annulation demandé (ou la catégorie « Retour / Remboursement ») : une décision que l'équipe prend.
-      if (L.autreIntentionProuvee || (e.canal === 'formulaire' && categorieCanonique(e.categorie) === CATEGORIE_RETOUR))
+      // Revue finale (2026-11-17) : l'argent rendu se lit aussi par le lexique élargi de la garde de T9 (« ranboursée », « mon argent »).
+      if (L.autreIntentionProuvee || L.remboursement || (e.canal === 'formulaire' && categorieCanonique(e.categorie) === CATEGORIE_RETOUR))
         return exception('defaut_decision_demandee', '§3.1 produit défectueux, T16 (décision demandée)');
       // T16 demande « une photo sur laquelle le défaut est visible » : pour une pompe ou un produit qui ne prend pas, l'équipe donne d'abord un conseil.
       // Un défaut écrit dans une autre langue n'est pas découpé (dommageVisible : français seul) : il reste à l'équipe.
-      if (!L.dommageVisible || L.defautFonctionnel) return exception('defaut_non_visible', '§3.1 produit défectueux, T16 (défaut non visible)');
+      // Revue adverse (2026-11-17) : et chaque mot dans le vocabulaire fermé de T16 (symptôme, soin, négation rare, doute, usage, chute, prix, autre
+      // commande, plainte ou échange : hors liste, la demande reste à l'équipe).
+      // Tour 4 : nombres admis, le n° retenu et le code postal de la commande ; un second n° écrit nu : l'équipe.
+      const nombresT16 = new Set([chiffres(numeroRetenu), ...(cmd.codePostal == null ? [] : [chiffres(cmd.codePostal)])]);
+      if (!L.dommageVisible || L.defautFonctionnel || !vocabulaireFerme(texteLu, VOCABULAIRE_T16, nomsAdmis(), nombresT16))
+        return exception('defaut_non_visible', '§3.1 produit défectueux, T16 (défaut non visible)');
       // Un produit reçu : commande et tous ses colis livrés (90).
       if (etat !== 90 || cmd.etatsColis.length === 0 || !cmd.etatsColis.every((c) => c === 90))
         return exception('produit_defectueux_non_livre', '§3.1 produit défectueux, T16 (commande non livrée)');
@@ -1391,6 +1474,11 @@ export function router(e: Entree): Sortie {
     // il ne remplace aucun autre motif.
     if ([e.A, e.B].some((c) => c !== null && !admiseT9(c.intention)))
       return exception('t9_reprise_impossible', '§4 point 7, §4 bis.1, C11');
+    // Revue adverse (2026-11-17) : dernière porte, condition positive : chaque mot dans le vocabulaire fermé de T9. Un mot d'argent absent du lexique
+    // (« rembouser », « recréditer », « montant », « reintegro »), une autre langue, un lieu : la demande reste à l'équipe, jamais une question.
+    // Placée après les autres contrôles : leur motif (urgence, remboursement, reprise impossible) reste celui de la décision. Sous la garde de lecture
+    // (texte masqué, autre écriture, en-tête de la boutique), fin() change déjà tout envoi en l'exception de la base, dont le motif reste.
+    if (!(gardeDeLecture && motifDeLaBase !== null) && !vocabulaireFerme(texteLu, VOCABULAIRE_T9, nomsAdmis())) return exception('veto_t9', '§5.3 T9');
     const cmdT9 = numeroRetenu === null ? undefined : e.commandes[numeroRetenu];
     return avecEnvoi({
       route: 'modele_brow_x',
@@ -1482,6 +1570,9 @@ export function router(e: Entree): Sortie {
       if (code === 'T1' && (!memeJourParis(envoi, maintenant) || minutesDansLaJournee(envoi) > ENLEVEMENT_AU_PLUS_TARD_MIN))
         return exception('t1_apres_enlevement', '§5.3 T1, C14');
     }
+    // Arbitrage de l'orchestrateur (2026-11-17, après la mesure D du tour 4) : la porte « vocabulaire fermé » du suivi (tour 3, suiviFerme)
+    // est retirée ; elle retenait des réponses justes pour une signature, « lundi » ou « plusieurs jours ». R6 tient par le fait (bloc R6 :
+    // toute autre commande active garde l'exception, quel que soit le texte) et par le lexique plusieursCommandesEvoquees en second filet.
     const actionsNonMessage = p.actions ?? [];
     return fin({
       route: p.route,

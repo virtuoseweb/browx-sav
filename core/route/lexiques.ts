@@ -8,7 +8,7 @@ import { LEXIQUE_ES } from './lexique-es.ts';
 import { LEXIQUE_IT } from './lexique-it.ts';
 import { corrigerFautes, jetons, motif, nie, plier, positions } from './texte.ts';
 
-export const VERSION_LEXIQUES = '2026-11-16.5'; // .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
+export const VERSION_LEXIQUES = '2026-11-17.5'; // .5 du 17 : arbitrage (porte du suivi retirée, pictogramme ignoré, signature après formule de politesse) ; .4 du 17 : revue adverse, tour 4 (nombres admis de T13 et T16, champ « Commande » de T18, pictogramme hors vocabulaire) ; .3 du 17 : revue adverse, tour 3 (vocabulaire fermé du suivi, signature par noms connus, T13 sans négation, T16 par proposition, T9 retour sans négation et à objet unique) ; .2 du 17 : revue adverse (vocabulaires fermés de T9, T13, T16 et T18, retour construit, proposition de partenariat, plusieurs commandes évoquées) ; .1 du 17 : revue finale (argent rendu élargi et retour nié, T16 et T18 par condition positive, symptômes de santé) ; .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
 
 // Langues comprises (Simon, 2026-11-10) : la réponse part toujours en français avec les modèles de Brow.X.
 export const LANGUES_COMPRISES = ['fr', 'en', 'es', 'it', 'de'] as const;
@@ -78,14 +78,10 @@ const DEFAUT = [...DOMMAGE_VISIBLE, ...compiler(['ouvert|ouverts|ouverte|ouverte
 
 // Lecture propre à T16 (revue du lot 6, 2026-11-16) : la famille DEFAUT ci-dessus, qui sert de veto à toutes les intentions, ne change pas.
 // (1) « ouvert » n'est pas un dommage visible : c'est souvent le geste de la cliente (« je l'ai ouverte, rien n'est cassé ») ; il reste dans DEFAUT.
-// (2) Le dommage visible est nié aussi par « rien » et « aucun » (« rien n'est cassé », « aucun flacon cassé »), et il ne compte pas quand il porte
-//     sur l'emballage (« colis écrasé », « carton abîmé ») : T16 demande la photo d'un défaut du produit. Échec fermé : une occurrence niée ou
-//     d'emballage n'est pas un dommage, sans effacer une autre occurrence juste (« le colis est écrasé et le flacon cassé » reste visible).
+// (2) Négation et emballage : remplacés par la condition positive de la revue finale (dommageVisibleT16, plus bas).
 // (3) T16_BLOQUANTS refuse T16 dès qu'une occurrence existe, sans négation (« je ne sais pas, la pompe fonctionne pas » : le « pas » d'avant ne
 //     l'efface plus) : défaut fonctionnel élargi (plus, jamais, rien ne sort, ne prend pas, assouplir, effet) et produits intacts. « En bon état »
 //     n'y est pas : « colis en bon état mais flacon cassé » est un dommage visible ; « colis écrasé » seul est écarté par l'emballage.
-const NEGATIONS_DOMMAGE = ['rien', 'aucun', 'aucune', 'aucuns', 'aucunes'];
-const EMBALAGE = /^(?:colis|carton|cartons|paquet|paquets|emballage|emballages|boite|boites|enveloppe|envelope|sachet|colissimo)$/;
 const T16_BLOQUANTS = compiler([
   'tient|tienent|tenu plus|jamais',
   'cole|colent|colait plus|jamais',
@@ -103,13 +99,53 @@ const T16_BLOQUANTS = compiler([
   'pas de resultat*|efet',
   'pas efica*',
   'intact|intacts|intacte|intactes',
+  // Revue finale (2026-11-17) : une pompe « bloquée » ou « coincée » est un défaut de fonction.
+  'bloque*|coince*',
 ]);
 
-function dommageVisibleT16(replie: string): boolean {
-  const js = jetons(replie);
-  return posTous(replie, DOMMAGE_VISIBLE).some((i) => {
-    const avant = js.slice(Math.max(0, i - 3), i);
-    return !nie(js, i) && !avant.some((j) => NEGATIONS_DOMMAGE.includes(j) || EMBALAGE.test(j));
+// Revue finale (2026-11-17) : la lecture précédente énumérait des refus (négation à trois mots, emballage à trois mots) et échouait ouverte
+// (« je ne pense pas que le flacon soit cassé », « mon colis est arrivé complètement abîmé », « le casse » italien, « ça pique, j'ai des plaques »).
+// Condition POSITIVE, échec fermé : message en français (langue détectée), sans « ? », et sans aucun mot de REFUS_T16 (négation, question sur l'état,
+// usage ou durée, partie du corps, photo déjà évoquée) ; puis un dommage visible lu dans une proposition (règle du tour 3, plus bas : produit
+// PRODUITS_T16 avant lui à dix mots au plus, aucun emballage EMBALLAGES_T16 avant lui). « Le colis est arrivé en bon état mais
+// le flacon est cassé » reste T16 ; « le colis est écrasé » seul, non. Les symptômes vont à la famille santé (veto urgent).
+const PRODUITS_T16 = compiler([
+  'flacon*', 'tube|tubes', 'pot|pots', 'pompe*', 'bouchon*', 'capuchon*', 'couvercle*', 'pinceau*', 'brosse*', 'goupillon*', 'pince|pinces',
+  'produit|produits', 'teinture*', 'colle|coles', 'gel|gels', 'lotion*', 'creme*', 'serum*', 'bouteille*', 'fiole*', 'palette*', 'crayon*',
+  'recharge*', 'applicateur*', 'embout*', 'spatule*', 'miroir*', 'pipette*', 'soin|soins',
+]);
+const EMBALLAGES_T16 = compiler([
+  'colis', 'carton|cartons', 'paquet|paquets', 'emballage*', 'boite|boites', 'enveloppe*', 'envelope*', 'sachet*', 'colissimo', 'coffret*',
+  'etui|etuis', 'blister*', 'papier*', 'film', 'livraison*',
+]);
+const REFUS_T16 = compiler([
+  // négation, où qu'elle soit
+  'ne|pas|non|jamais|rien|aucun|aucune|sans|ni|guere|nest|netait|nai|navais|navait|nont|nen|ny',
+  // question ou doute sur l'état
+  'si|comment|pourquoi|estce|savoir|normal*|douteu*|bizare*',
+  'est ce',
+  // usage, durée, usure
+  'utilis*|usage*|aplication*|aplique*|pose|poses|poser|apres|depuis|fois|jour|jours|semaine*|mois|an|ans|anee*|sest|devenu*|vieil*|temps|use*',
+  'au bout',
+  'se sont',
+  // partie du corps (contact du produit) : jamais une demande de photos
+  'doigt*|yeux|oeil|peau|visage|paupiere*|main|mains|levre*|bouche|nez|joue|joues|front|cou',
+  // photo déjà évoquée ou jointe
+  'photo*|image*|deja|joint|jointe|jointes',
+  'ci joint*',
+]);
+// Revue adverse, tour 3 (2026-11-17) : le nom le plus proche AVANT le dommage laissait passer « la boîte du flacon est abîmée », « le colis avec
+// les flacons est arrivé écrasé » (le dommage porte sur l'emballage). Condition POSITIVE : le dommage est lu dans une PROPOSITION (ponctuation
+// du texte brut, ou « mais ») qui nomme un produit avant lui et AUCUN emballage avant lui. « Le colis est arrivé en bon état mais le flacon est cassé »
+// reste T16 ; « la boîte de la teinture est abîmée, mais le tube en bon état » non.
+function dommageVisibleT16(texteBrut: string, replie: string): boolean {
+  if (langueDetectee(texteBrut) !== 'fr' || /[?¿]/.test(texteBrut) || aUnMotif(replie, REFUS_T16)) return false;
+  return texteBrut.split(/[.,;:!…\n()«»"]+|(?<![\p{L}])mais(?![\p{L}])/iu).some((proposition) => {
+    const r = plier(proposition);
+    const emballages = posTous(r, EMBALLAGES_T16);
+    const produits = posTous(r, PRODUITS_T16);
+    // Aucun emballage AVANT le dommage dans la proposition (« le tube fuit dans la boîte » reste T16 : la boîte vient après).
+    return posTous(r, DOMMAGE_VISIBLE).some((i) => !emballages.some((j) => j < i) && produits.some((j) => j < i && i - j <= 10));
   });
 }
 
@@ -146,9 +182,45 @@ const PAS_UN_PARTENARIAT = compiler([
   'training*',
   'job|jobs',
 ]);
+// Revue finale (2026-11-17) : T18 partait sur « ce n'est pas un partenariat, je veux acheter », « où acheter le kit ? », une collaboration
+// impayée, un achat en gros (« in bulk », « al por mayor », « all'ingrosso »), une agence anglaise. Condition POSITIVE, échec fermé :
+// (1) une auto-présentation de créatrice à la première personne (je, j', I, my… à quatre mots au plus d'un mot d'identité : créatrice,
+// influenceuse, ambassadrice, contenu, UGC, blog, abonnés…) ; (2) aucune négation, où qu'elle soit (« n'hésitez pas » seul est admis, formule
+// de politesse) ; (3) aucun mot d'argent, d'achat, de prix ou de revente, toutes langues ; (4) aucune voix d'entreprise (nous, notre, our, we,
+// wir…) ; (5) aucune demande de cours (masterclass, académie, atelier).
+const PREMIERE_PERSONNE = compiler(['je|jai|jaimerais|jaime|moi|i|im|ive|my|yo|soy|io|sono|ich|bin']);
+const IDENTITE_CREATRICE = compiler([
+  'createur|createurs|creatrice|creatrices|cree|cre', 'influen*', 'ambasad*', 'contenu*', 'ugc', 'blog*', 'youtub*', 'instagram*', 'tiktok*',
+  'abone*', 'followers', 'content', 'creator*', 'influencer*', 'blogger*',
+]);
+const NEGATIONS_T18 = compiler(['ne|pas|non|jamais|rien|aucun|aucune|sans|ni|nest|netait|nai|navais|navait|nont|nen|ny|not|dont|no|never|nunca|mai|nicht|kein*']);
+const ARGENT_ACHAT = [
+  ...compiler([
+    'achat*|achet*|acheter|comande*|comander|paye*|paie*|paiement*|payer|regle*|virement*|factur*|remise*|reduction*|promo*|code*|prix|gros|stock*',
+    'vendre|vend|vends|vendons|vendez|vente|ventes|salon|institut|boutique*|magasin*|revendeu*',
+    'buy*|bought|purchas*|price*|pricing|rate|rates|fee|fees|pay|paid|payment*|invoice*|discount*|bulk|order|orders|shop|store|team|offer|offers|package*',
+    'comprar|compra|precio*|mayor|acquist*|prezz*|kaufen|preis*|rabat*|groshandel*',
+    'masterclas*|academi*|cours|atelier*|workshop*|ecole*',
+  ]),
+  /(?:^| )[a-z]*ingros[a-z]*(?= |$)/g,
+];
+const VOIX_ENTREPRISE = compiler(['nous|notre|nos|our|we|us|company|firm|nuestra|nuestro|nosotros|noi|nostra|nostro|wir|unser*']);
+// Candidat (lot 6) : un mot de partenariat, aucune demande de formation, de tarifs, d'achat en gros ou d'emploi. Sert à entrer dans la branche T18,
+// où le démarchage garde son motif propre ; la réponse elle-même exige partenariatPositif.
 export function partenariatEcrit(texteSansChampCommande: string): boolean {
   const replie = plier(texteSansChampCommande);
   return aUnMotif(replie, PARTENARIAT_ECRIT) && !aUnMotif(replie, PAS_UN_PARTENARIAT);
+}
+// Voix d'une entreprise (nous, our, we, wir…) : une offre, pas la proposition d'une créatrice ; lue comme démarchage par le routeur.
+export function voixEntreprise(texteSansChampCommande: string): boolean {
+  return aUnMotif(plier(texteSansChampCommande), VOIX_ENTREPRISE);
+}
+export function partenariatPositif(texteSansChampCommande: string): boolean {
+  const replie = plier(texteSansChampCommande).replace(/(?:^| )n?hesitez pas(?= |$)/g, ' ');
+  return (
+    partenariatEcrit(texteSansChampCommande) && cooccurrence(replie, PREMIERE_PERSONNE, IDENTITE_CREATRICE, 4) &&
+    !aUnMotif(replie, NEGATIONS_T18) && !aUnMotif(replie, ARGENT_ACHAT) && !aUnMotif(replie, VOIX_ENTREPRISE)
+  );
 }
 
 // Démarchage commercial (lot 6, 2026-11-16, T18) : une offre de vente, de distribution ou de service n'est pas la proposition de partenariat
@@ -172,7 +244,13 @@ const DEMARCHAGE = compiler([
   'agency|agencies',
 ]);
 
-const SANTE = compiler(['irrit*', 'reaction*', 'allergi*', 'brulure*', 'brule*', 'rougeur*', 'gonfle*', 'demangeaison*', 'infection*']);
+// Revue finale (2026-11-17) : symptômes décrits sans le mot savant (« ça pique, j'ai des plaques », « mes yeux pleurent »). Échec fermé : ces mots
+// rendent la demande urgente et la laissent à l'équipe, quelle que soit l'intention. Jamais « bouton » (celui d'une pompe).
+const SANTE = compiler([
+  'irrit*', 'reaction*', 'allergi*', 'brulure*', 'brule*', 'rougeur*', 'gonfle*', 'demangeaison*', 'infection*',
+  'pique|piquent|piquait|picot*', 'plaque|plaques', 'pleur*', 'larme|larmes', 'grate|gratent|gratait', 'douleur*', 'enfle*', 'eczema*',
+  'urticaire*', 'oedeme*', 'medecin*', 'dermato*', 'pharmacie*', 'pharmacien*',
+]);
 
 // Cooccurrence de non-réception : négation et verbe de réception dans une fenêtre de 4 mots, dans les deux ordres.
 const NR_NEGATIONS = compiler(['pas|non|jamais|rien|aucun']);
@@ -271,8 +349,8 @@ const SIG_AUTRE_COMMANDE = compiler([
   'lautre comande',
   'la precedente',
   'une autre comande',
-  // Lot « commande retrouvée » (2026-11-16) : R6 ne couvre plus un n° ancré (docs/routage.md R6) ; deux commandes nommées sans leur n° gardent le
-  // veto. Jamais les ordinaux, « plusieurs » ni « deux » seul : « c'est ma première commande » dit la fidélité, pas une seconde commande.
+  // Lot « commande retrouvée » (2026-11-16), second filet depuis la revue finale (2026-11-17, R6 sur le fait) : deux commandes nommées sans leur n°
+  // gardent l'exception même quand l'autre est terminée. Jamais les ordinaux, « plusieurs » ni « deux » seul : « c'est ma première commande » dit la fidélité, pas une seconde commande.
   'mes deux comande*',
   'mes 2 comande*',
   'les 2 comande*',
@@ -312,8 +390,67 @@ const PREUVES_T3 = compiler(SOURCES_PREUVES_T3);
 // Revue du lot 2 : seuls les verbes de retour comptent ; « veux plus », « plus besoin », « ne convient pas », « je me suis trompée » disent
 // un choix, pas un retour. FAUX_RETOURS retire les emplois qui ne sont pas un retour (réexpédition, « je suis retournée à », « notre
 // échange ») : présents n'importe où, ils retirent l'exemption (la demande reste à l'équipe, jamais une mauvaise réponse).
-const REMBOURSEMENT = compiler(['rembours*']);
+// Revue finale (2026-11-17) : le seul « rembours* » laissait partir T9 sur « rendez-moi mon argent », « rembourcer », « ranbourser ». La garde
+// lit désormais toute la famille de l'argent rendu, fautes comprises : radical flou r[ae][mn]bou?r[cs] (rembours, rembourc, ranbours, rambours,
+// rembors), « argent », « un avoir », « bon d'achat », dédommagement, indemnisation, restitution. Échec fermé : « teinte argent » ou « un avoir »
+// mal lu ne coûtent qu'une T9 (la demande va à l'équipe). Les mots étrangers sont dans la clé `remboursement` de chaque lexique-xx.ts.
+const REMBOURSEMENT = [
+  ...compiler(['rembours*', 'argent|largent|dargent', 'un|mon avoir', 'bon|bons dachat', 'dedomag*', 'indemni*', 'restitu*', 'geste comercial']),
+  /(?:^| )[ldjnsmt]?r[ae][mn]bou?r[cs][a-z]*(?= |$)/g,
+];
 const RETOURS_PRODUIT = compiler(['retourn*', 'renvoy*', 'echang*', 'retractation*']);
+// Négation d'un verbe de retour (revue finale, 2026-11-17) : « je ne veux pas retourner », « pas d'échange », « je refuse de renvoyer »,
+// « plutôt que de retourner ». Fenêtre de quatre mots avant le verbe ; une occurrence niée n'exempte pas.
+const NEGATIONS_RETOUR = new Set(['non', 'pas', 'jamais', 'sans', 'ni', 'ne', 'rien', 'aucun', 'aucune', 'plutot']);
+// Retour nié comme nom (« sans retour », « pas de retour », « aucun échange ») : où qu'il soit, il retire l'exemption.
+const RETOUR_NIE = compiler(['sans|pas|aucun|aucune|ni|non retour*|renvoi*|echange*', 'pas de retour*|renvoi*|echange*']);
+function retourNonNie(replie: string): boolean {
+  if (aUnMotif(replie, RETOUR_NIE)) return false;
+  const js = jetons(replie);
+  return posTous(replie, RETOURS_PRODUIT).some((i) =>
+    !js.slice(Math.max(0, i - 4), i).some((j) => NEGATIONS_RETOUR.has(j) || j.startsWith('refus') || j.startsWith('evit')));
+}
+// Revue adverse (2026-11-17) : la fenêtre de quatre mots et FAUX_RETOURS énuméraient des refus (« pas question de vous le renvoyer », « aucune
+// envie de devoir le retourner », « on m'a renvoyée vers vous », « je garde le coffret »). Condition POSITIVE, exigée EN PLUS de retourNonNie :
+// une demande de retour CONSTRUITE dans une même proposition (ponctuation du texte brut) : verbe de retour (jamais « rétractation », qui ne
+// prouve aucun retour) précédé, à deux clitiques au plus (vous, le, la, les, l', lui), d'un verbe de souhait de la cliente (souhaite, voudrais,
+// veux, aimerais, peux, puis-je, comment) ou du sujet « je » ; son objet est un clitique (le, la, les, l') ou un produit dans les trois mots qui
+// suivent ; aucune négation dans la proposition avant le verbe. Sinon, la demande d'argent reste à l'équipe.
+const VERBES_RETOUR = compiler(['retourn*', 'renvoy*', 'renvoie|renvoies|renvoient', 'echang*']);
+const SOUHAITS_RETOUR = new Set(['vais', 'souhaite', 'souhaiterais', 'souhaiterai', 'voudrais', 'veux', 'voulais', 'aimerais', 'jaimerais', 'peux', 'pourais', 'puis', 'comment', 'je', 'j']);
+const CLITIQUES_RETOUR = new Set(['vous', 'le', 'la', 'les', 'l', 'lui', 'je']);
+const OBJETS_CLITIQUES = new Set(['le', 'la', 'les', 'l']);
+const OBJETS_RETOUR = [...PRODUITS_T16, ...compiler(['cofret*', 'colis', 'comande*', 'article*', 'cils', 'kit|kits', 'rehauseu*', 'achat*'])];
+const NEGATION_PROPOSITION = /^(?:ne|n|pas|plus|jamais|non|aucun|aucune|rien|sans|ni|plutot|guere|question|envie|refus.*|evit.*|n[aeiouy].*)$/;
+function retourDemande(texteBrut: string): boolean {
+  return texteBrut.split(/[.,;:!?¿¡\n()«»"]+/).some((proposition) => {
+    const replie = plier(proposition);
+    const js = jetons(replie);
+    const objets = posTous(replie, OBJETS_RETOUR);
+    return posTous(replie, VERBES_RETOUR).some((i) => {
+      let k = i - 1;
+      let objetClitique = /^lechang/.test(js[i]!); // forme élidée : « l'échanger »
+      while (k >= 0 && i - 1 - k < 2 && CLITIQUES_RETOUR.has(js[k]!) && js[k] !== 'je') {
+        if (OBJETS_CLITIQUES.has(js[k]!)) objetClitique = true;
+        k--;
+      }
+      if (k < 0 || !SOUHAITS_RETOUR.has(js[k]!)) return false;
+      if (js.slice(0, k).some((j) => NEGATION_PROPOSITION.test(j))) return false;
+      return objetClitique || objets.some((j) => j > i && j - i <= 3);
+    });
+  });
+}
+// Revue adverse, tour 3 (2026-11-17) : la négation n'était lue qu'AVANT le verbe de retour ; « je voudrais renvoyer le coffret, je ne peux pas »
+// gardait l'exemption. Condition POSITIVE sur tout le message : AUCUNE négation, où qu'elle soit (NEGATION_PROPOSITION, dont toute élision
+// « n'… », un mot inconnu en « n » + voyelle comptant comme négation, sauf « numéro » et « n° » suivi de chiffres), et UN SEUL objet nommé
+// (« remboursée du coffret, je renvoie la colle » nomme deux objets : la demande d'argent ne porte pas sur l'objet retourné).
+function retourSansNegationNiAutreObjet(texteBrut: string): boolean {
+  const replie = plier(texteBrut).replace(/(^| )no ?(?=\d)/g, '$1');
+  const js = jetons(replie);
+  if (js.some((j) => j !== 'numero' && NEGATION_PROPOSITION.test(j))) return false;
+  const objets = new Set(posTous(replie, OBJETS_RETOUR).map((i) => js[i]!.replace(/[sx]$/, '')));
+  return objets.size <= 1;
+}
 const FAUX_RETOURS = compiler([
   'me|nous renvoy*',
   'me|nous le|la|les renvoy*',
@@ -431,6 +568,199 @@ export function langueHorsListe(texte: string): boolean {
   return hors >= 2 || (hors >= 1 && langueDetectee(texte) === 'incertaine');
 }
 
+// =============== Vocabulaire fermé (revue adverse, 2026-11-17) ===============
+// Chaque garde de T9, T13, T16 et T18 énumérait des tournures à refuser et échouait ouverte : un mot d'argent mal écrit (« rembouser »,
+// « recréditer »), un lieu (« mon institut », « mon boulot »), un symptôme (« je me suis coupée »), une négation rare (« nullement »), une
+// fraude (« ma carte a été volée ») laissaient partir la réponse. Condition POSITIVE, échec fermé : CHAQUE jeton du texte lu (replié, citation
+// et objet de notification compris) appartient au vocabulaire fermé du modèle ; un seul mot hors liste, et la demande reste à l'équipe.
+// Admis hors liste : les jetons faits de chiffres (n° de commande, code postal, téléphone ; R6 n'admet que le n° retenu et le code postal), et
+// une signature finale faite des seuls noms connus, prénom Shopify et nom d'affichage (sansSignatureConnue, tour 3). Une autre écriture (cyrillique…) est effacée par plier() : la garde de lecture du routeur la lit (trois lettres). Les listes sont relevées sur les
+// témoins qui partaient avant ce correctif, réduites au nécessaire ; elles s'écrivent en mots naturels, repliés par plier().
+const vocabulaire = (mots: string): ReadonlySet<string> => new Set(mots.split(/\s+/).filter(Boolean).flatMap((m) => jetons(plier(m))));
+const POLITESSE = 'bonjour bonsoir madame monsieur merci beaucoup cordialement bien à vous bonne journée soirée svp s\'il vous plaît d\'avance';
+// T9 (demande de précision) : message vague, suivi ou retour. Jamais un mot d'argent hors du lexique de la garde (« rembourser » y est : la garde
+// remboursement_demande le lit avant), ni lieu, ni carte, ni montant.
+export const VOCABULAIRE_T9 = vocabulaire(`${POLITESSE} je j' j'ai ai n'ai ne n' pas rien reçu reçue toujours encore jamais un une le la les l' de d'
+  du des au à avec ma mon mes votre vos ce cette c'est ci-joint ci-jointe ci-jointes joint jointe jointes voici voir vois photo photos capture
+  commande colis coffret produit article cils colle souci problème dernier dernière comprends comprend revenir vers moi me vous il ils elle est
+  est-elle est-il partie parti arrivé arrivée arriver en suis via site écrit et où y peux pouvez puis-je vérifier souhaite souhaiterais voudrais aimerais
+  retourner renvoyer échanger l'échanger être remboursée remboursé rembourser remboursement trompée trompé mauvais mauvaise convient conviennent
+  sous blister ouvert demain dès bien`);
+// T13 (« trop tard ») : la seule demande d'annuler ou de changer le contenu, avec sa raison la plus courante. Jamais « retirer » (aller chercher
+// un colis), « pour », « par », « autre », un lieu, un contact, un paiement.
+export const VOCABULAIRE_T13 = vocabulaire(`${POLITESSE} je j' j'ai ai en besoin de d' annuler d'annuler l'annuler annulez annulation ma mon la le
+  l' un une commande pouvez vous voudrais souhaite souhaiterais aimerais ajouter rajouter ajoutez rajoutez enlever enlevez supprimer supprimez
+  changer changez modifier modifiez remplacer remplacez article flacon tube pot teinte quantité colle gel pinceau brosse recharge teinture
+  palette à au du elle est déjà expédiée expédié crois il`);
+export const VOCABULAIRE_T13_EN = vocabulaire('hello hi please cancel can you add one more item to order my i need it thanks thank the a an remove change this');
+// T16 (photos d'un dommage visible) : jamais une négation, un doute (« si », « au cas où », « peut-être »), un usage, une durée, le corps, un
+// prix, une teinte (« trop claire » n'est pas un dommage), une autre commande, une plainte.
+export const VOCABULAIRE_T16 = vocabulaire(`${POLITESSE} commande colis le la l' les un une de d' du à au en et est sont il elle ils elles a été
+  arrivé arrivée arrivés arrivées reçu reçue reçus dans avec mais bon état j'ai ai souci produit produits flacon flacons tube tubes pot pots
+  bouchon capuchon couvercle pompe pinceau brosse teinture colle gel crème sérum lotion bouteille fiole recharge applicateur cassé cassée cassés
+  cassées casse abîmé abîmée abîmés fuit fuient fuite coule coulé écrasé écrasée écrasés endommagé endommagée ouvert ouverte l'arrière arrière
+  inutilisable boîte votre expédiée confirmée code postal mon ma`);
+// T18 (partenariat) : une créatrice qui se présente et propose ; jamais une fin, un contrat, une plainte, une image, une arnaque.
+export const VOCABULAIRE_T18 = vocabulaire(`${POLITESSE} je j' suis créatrice créateur de d' contenu contenus et vous propose proposer une un
+  collaboration collaborer autour vos votre produits produit influenceuse influenceur beauté j'aimerais aimerais devenir ambassadrice ambassadeur
+  marque crée créons du ugc souhaiterais souhaite partenariat avec n'hésitez pas à me contacter travailler`);
+// Signature finale (revue adverse, tour 3, 2026-11-17) : le retrait d'une fin « en forme de nom propre » (une à trois majuscules après une
+// ponctuation) effaçait « Fraude. », « Carte Volée », « Coupée. », « Commandée Deux Fois. » avant le contrôle : le clavier capitalise de lui-même
+// une phrase d'un mot, la garde échouait ouverte sur le dernier mot du message. Condition POSITIVE : seul un segment final (après une
+// ponctuation ou un saut de ligne) dont CHAQUE jeton est un nom CONNU (prénom Shopify, nom d'affichage du From) est retiré, trois fois au plus.
+// Ces noms ne sont admis nulle part ailleurs (« trop claire » chez une Claire). Une ligne « -- » n'exempte plus rien : son bloc suit la même règle.
+const FINS_DE_SEGMENT = ['.', '!', '?', '…', ',', ';', ':', '\n'];
+function sansSignatureConnue(texte: string, noms: ReadonlySet<string>): string {
+  let t = texte;
+  for (let i = 0; i < 3; i++) {
+    t = t.replace(/[\s.!…]+$/u, '');
+    const coupe = Math.max(...FINS_DE_SEGMENT.map((c) => t.lastIndexOf(c)));
+    const fin = jetons(plier(t.slice(coupe + 1)));
+    if (fin.length === 0 || !fin.every((j) => noms.has(j))) break;
+    t = t.slice(0, Math.max(coupe, 0));
+  }
+  return t;
+}
+// Signature après une formule de politesse (arbitrage de l'orchestrateur, 2026-11-17) : une fin de message faite d'une ou deux lignes courtes
+// sans verbe, après une ligne close par « Cordialement », « Merci », « Bonne journée » (ou leurs équivalents en, es, it, de), ou écrite après
+// cette formule et une virgule sur la même ligne (« Merci, Nadia »), est une signature : retirée avant le vocabulaire fermé, même si le nom est
+// inconnu. Condition de la ligne : quatre mots au plus, chacun commençant par une majuscule, sans chiffre, « ? » ni « ! », aucune terminaison
+// verbale (-ez, -ée, -ées, -és, -ais, -ait), aucun mot des vocabulaires fermés (hors politesse), aucun mot d'alerte (fraude, urgences, plainte…),
+// rien que lire() reconnaisse. Un mot de demande dans ces lignes les laisse lues (la porte se ferme).
+const FORMULES_SIGNATURE = [
+  'cordialement', 'bien cordialement', 'merci', 'merci beaucoup', "merci d'avance", 'bonne journée', 'bonne soirée', 'belle journée', 'bien à vous',
+  'salutations', 'sincères salutations', 'à bientôt', 'regards', 'best regards', 'kind regards', 'best', 'thanks', 'thank you', 'many thanks', 'cheers',
+  'saludos', 'un saludo', 'atentamente', 'gracias', 'muchas gracias', 'cordiali saluti', 'saluti', 'distinti saluti', 'grazie', 'grazie mille',
+  'mit freundlichen grüßen', 'viele grüße', 'liebe grüße', 'beste grüße', 'danke', 'vielen dank',
+].map(plier);
+const ALERTE_SIGNATURE = vocabulaire(`fraude frauduleuse piratage piraté pirate usurpation arnaque arnaqueurs escroquerie escroc vol volée volé voleur
+  doublon erreur décès décédé décédée urgence urgences hôpital hospitalisée hospitalisé blessée blessé saignement saigne enceinte bébé allergie
+  brûlure plainte avocat police gendarmerie tribunal justice remboursement rembourser annuler annulation retour contrat résilié résiliation
+  autre commandée fois coupée coupé svp stop fin`);
+let demandeSignature: ReadonlySet<string> | null = null;
+function motDeDemande(j: string): boolean {
+  if (demandeSignature === null) {
+    const politesse = new Set([...vocabulaire(POLITESSE), ...FORMULES_SIGNATURE.flatMap((f) => jetons(f))]);
+    demandeSignature = new Set([
+      ...[VOCABULAIRE_T9, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_SUIVI].flatMap((v) => [...v]),
+      ...ALERTE_SIGNATURE,
+    ].filter((m) => !politesse.has(m)));
+  }
+  return demandeSignature.has(j);
+}
+const finitParFormule = (ligne: string): boolean => {
+  const r = plier(ligne);
+  return FORMULES_SIGNATURE.some((f) => r === f || r.endsWith(` ${f}`));
+};
+function ligneDeSignature(ligne: string): boolean {
+  const t = ligne.trim();
+  if (t === '' || /[\d?!¿¡]/.test(t)) return false;
+  const mots = t.split(/[\s,.;:]+/u).filter(Boolean);
+  const js = jetons(plier(t));
+  if (js.length === 0 || js.length > 4 || mots.length > 4) return false;
+  if (!mots.every((m) => /^\p{Lu}/u.test(m) && !/(?:ez|ée|ées|és|ais|ait)$/iu.test(m))) return false;
+  if (js.some(motDeDemande)) return false;
+  const L = lire(t);
+  return !Object.values(L.familles).some(Boolean) && L.signaux.size === 0 && !L.remboursement && !L.autreIntentionProuvee;
+}
+export function sansSignaturePolitesse(texte: string): string {
+  const lignes = texte.replace(/\s+$/u, '').split(/\r?\n/);
+  for (const k of [2, 1]) {
+    if (lignes.length <= k) continue;
+    const sig = lignes.slice(-k);
+    const avant = lignes.slice(0, -k);
+    if (finitParFormule(avant[avant.length - 1]!.replace(/[\s,.!…]+$/u, '')) && sig.every(ligneDeSignature)) return avant.join('\n');
+  }
+  // Même ligne : « …, Merci, Nadia » ; la formule précède une virgule, la signature suit.
+  const derniere = lignes[lignes.length - 1]!;
+  const m = /^(.*\S)\s*,\s*([^,]+?)[\s.]*$/u.exec(derniere);
+  if (m !== null && finitParFormule(m[1]!) && ligneDeSignature(m[2]!)) return [...lignes.slice(0, -1), m[1]!].join('\n');
+  return texte;
+}
+
+// Jeton fait de chiffres (n° de commande, code postal, quantité), avec « # » ou « no » (n°) collé.
+const NOMBRE = /^(?:#|no)?(\d+)$/;
+// `nombres` : nombres admis (chiffres seuls) ; absent, tout nombre est admis (T9, T18 ; T13 et T16 le passent depuis le tour 4). Un texte vide (tout retiré) n'est pas fermé.
+export function vocabulaireFerme(
+  texteBrut: string, liste: ReadonlySet<string>, noms: readonly (string | null)[] = [], nombres?: ReadonlySet<string>,
+): boolean {
+  const admisNoms = new Set(noms.flatMap((n) => (n === null ? [] : jetons(plier(n)))));
+  const js = jetons(plier(sansSignaturePolitesse(sansSignatureConnue(texteBrut.normalize('NFKC'), admisNoms))));
+  if (js.length === 0) return false;
+  return js.every((j) => {
+    const n = NOMBRE.exec(j);
+    if (n !== null) return nombres === undefined || nombres.has(n[1]!);
+    return liste.has(j);
+  });
+}
+
+// T18, champ « Commande » du formulaire (revue adverse, tour 4, 2026-11-17) : ce champ est un texte libre ; le retirer en entier avant les gardes
+// laissait passer une demande écrite dedans (achat en gros, colis non reçu, menace). Condition POSITIVE : la ligne n'est ignorée que si son contenu
+// est vide, un n° de commande (« 15432 », « #15432 », « n° 15432 ») ou fait des seuls mots de partenariat déjà admis par VOCABULAIRE_T18 ; sinon
+// elle reste dans le texte lu (« Commande » n'y est pas admis : exception). « aucune », « néant », « pas de commande » : lus, donc l'équipe.
+const PARTENARIAT_CHAMP = vocabulaire('partenariat collaboration collaborer ugc influenceuse influenceur ambassadrice ambassadeur');
+export function champCommandeNeutre(contenu: string): boolean {
+  if (contenu.trim() === '') return true;
+  const js = jetons(plier(contenu.normalize('NFKC')));
+  if (js.length === 0) return false;
+  const sansNo = js.length === 2 && js[0] === 'no' ? js.slice(1) : js;
+  if (sansNo.length === 1 && NOMBRE.test(sansNo[0]!)) return true;
+  return js.every((j) => PARTENARIAT_CHAMP.has(j) && VOCABULAIRE_T18.has(j));
+}
+
+// T13, négation (revue adverse, tour 3) : « ne », « n' », « plus » (et « no longer ») ne sont plus dans le vocabulaire ; « je ne souhaite plus
+// annuler » ou « je ne voudrais plus, s'il vous plaît, changer » restent à l'équipe. Seule la raison courante, écrite telle quelle et close par
+// une ponctuation ou la fin du texte, est retirée avant le contrôle : « je n'en ai plus besoin », « I no longer need it ».
+export function sansRaisonT13(texte: string): string {
+  return texte
+    .replace(/(^|[\s,;.!])je n['’‘ʼ]en ai plus besoin(?=\s*(?:[.!,;]|$))/giu, '$1')
+    .replace(/(^|[\s,;.!])I no longer need (?:it|them)(?=\s*(?:[.!,;]|$))/giu, '$1');
+}
+
+// Vocabulaire d'une question de suivi sur une commande (revue adverse, tour 3). La porte qui l'exigeait de tout le texte (suiviFerme, dernière
+// porte de T1, T2, T10 à T12) est retirée par l'arbitrage du 2026-11-17 (R6 tient par le fait) ; la liste ne sert plus qu'à reconnaître un mot
+// de demande dans une signature après une formule de politesse (motDeDemande).
+export const VOCABULAIRE_SUIVI = vocabulaire(`${POLITESSE} que ma mon la le l' de d' du au à en et commande colis n° numéro
+  est partie parti bien route est-elle est-il où se trouve trouve-t-elle elle il me dire tenir courant je j' j'ai ai n'ai n'est ne n' pas jamais rien vois voir
+  arrivée arrivé arriver arrivés point relais retirer récupérer puis-je peux passer code retrait suivi bloqué bloquée ne bouge bouger plus
+  avance toujours reçu reçue eu mail d'expédition expédition expédiée expédié pouvez-vous faire quelque chose regarder vérifier que dois-je quand
+  sera livrée livré a été votre suivez avec lien ci-dessous une capture compte confirmée voulais savoir si était
+  question sur via site écrit depuis ici voici postal doit être demain
+  hello hi where is my order has shipped thanks thank you for keeping me posted please have not received any tracking
+  hola dónde está mi pedido ha salido el gracias por mantenerme informada informado su ayuda con este
+  buongiorno è partito il mio ordine grazie mille resto in attesa di una risposta dove si trova per favore
+  hallo ist die bestellung versandt danke dass sie mich auf dem laufenden halten guten tag wo meine bitte schön`);
+// Plusieurs commandes évoquées (revue adverse, 2026-11-17, R6) : le fait (concurrente active) ne voit ni une commande terminée ni une commande
+// passée sous une autre adresse. Une réponse de suivi (T1, T2, T10 à T12) ne vise qu'UNE commande : classes grammaticales fermées, cinq langues,
+// où qu'elles soient : altérité (autre, other, otro, altro, ander…), ordinal ou antériorité (seconde, 2e, d'avant, précédente, previous…),
+// pronom démonstratif (celle, celui, that one), multiplicité (commandé deux fois, ordered twice, both, beide, ambos, entrambi), nom de commande ou de colis au
+// pluriel ou précédé d'un déterminant pluriel (mes, des, les, deux, 2, plusieurs). « Ma première commande » n'en est pas : la fidélité.
+const PLUSIEURS_COMMANDES = compiler([
+  'autre|autres|lautre|lautres|dautre|dautres|other|others|another|otro|otra|otros|otras|altro|altra|altri|altre|laltro|laltra|ander*|weitere*',
+  'second|seconde|secondes|deuxieme*|2e|2eme|segundo|segunda|secondo|seconda|zweite*|precedent*|previous|earlier|anterior*|vorherige*|ancien*|lanciene*|davant|older',
+  'cele|celes|celui|ceux|celeci|celela',
+  'that|this one',
+  'comande* deux|2|3|trois|plusieurs fois',
+  'ordered twice',
+  'both|beide|beiden|ambos|ambas|entrambi|entrambe|chacune|chacun',
+  'comandes|paquets|envois|livraisons|orders|parcels|packages|shipments|pedidos|paquetes|envios|ordini|pachi|spedizioni|bestelungen|pakete|sendungen|lieferungen',
+  'mes|des|les|nos|vos|ces|deux|deu|2|3|trois|plusieurs|tous|toutes|two|dos|due|zwei colis|comande*|paquet*|envoi*|order*|parcel*|package*|pedido*|paquete*|ordine*|paco|pachi|bestelung*|paket*',
+  'mes|des|les|nos|vos|ces|deux|deu|2|3|trois|plusieurs|tous|toutes|two|dos|due|zwei * colis|comande*|paquet*|envoi*|orders|parcels|packages|pedidos|paquetes|ordini|pachi|bestelungen|pakete',
+]);
+export function plusieursCommandesEvoquees(texteBrut: string): boolean {
+  return aUnMotif(plier(texteBrut), PLUSIEURS_COMMANDES);
+}
+
+// Proposition de partenariat construite (revue adverse, 2026-11-17, T18) : un verbe de proposition ou de souhait affirmé (propose, aimerais,
+// souhaiterais, souhaite, voudrais) suivi, à trois mots au plus, de son objet (collaboration, collaborer, partenariat, ambassadrice, travailler).
+// « Je souhaite mettre fin à ma collaboration » n'en est pas une (cinq mots), ni une question.
+const VERBES_PROPOSITION = compiler(['propose|proposer|aimerais|jaimerais|souhaiterais|souhaite|voudrais']);
+const OBJETS_PROPOSITION = compiler(['colaboration*|colaborer|partenariat*|ambasadrice*|ambasadeur*|travailer']);
+export function propositionPartenariat(texteSansChampCommande: string): boolean {
+  if (/[?¿]/.test(texteSansChampCommande)) return false;
+  return suivi(plier(texteSansChampCommande), VERBES_PROPOSITION, OBJETS_PROPOSITION, 3);
+}
+
 function aUnMotif(replie: string, re: RegExp[]): boolean {
   return re.some((r) => new RegExp(r.source).test(replie));
 }
@@ -524,11 +854,11 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
   };
 
   const remboursement = aUnMotif(replie, REMBOURSEMENT) || ou('remboursement');
-  // Clé `retour` étrangère : seulement dans la langue détectée du message (revue du lot 2 : « Envoyé depuis Return Mail » n'est pas un
-  // retour). Les lexiques étrangers s'appliquent à tout message ; une exemption ne doit pas venir d'un mot pris dans une autre langue.
-  const langue = langueDetectee(texteBrut);
-  const retourEtranger = etrangers.some((m, i) => m.retour && LEXIQUES_ETRANGERS[i]!.langue === langue);
-  const retourProduit = (aUnMotif(replie, RETOURS_PRODUIT) && !aUnMotif(replie, FAUX_RETOURS)) || retourEtranger;
+  // Revue finale (2026-11-17) : l'exemption ne vient plus que d'un verbe de retour FRANÇAIS non nié (retourNonNie). La clé `retour` étrangère
+  // n'exempte plus : sa négation (« I do not want to return it », « no quiero devolverlo ») n'est pas lue, l'exemption échouait ouverte.
+  // Revue adverse (2026-11-17) : et une demande de retour construite (retourDemande), condition positive.
+  // Revue adverse, tour 3 : et aucune négation ni second objet dans tout le message (retourSansNegationNiAutreObjet).
+  const retourProduit = retourNonNie(replie) && !aUnMotif(replie, FAUX_RETOURS) && retourDemande(texteBrut) && retourSansNegationNiAutreObjet(texteBrut);
 
   const signaux = new Set<Signal>(etrangers.flatMap((m) => m.signaux));
   if (defaut) signaux.add('defaut');
@@ -556,7 +886,7 @@ export function lire(texteBrut: string, options: { sansPointRelais?: boolean } =
     remboursement,
     remboursementSansRetour: remboursement && !retourProduit,
     referenceTemporelleEtrangere: ou('referenceTemporelle'),
-    dommageVisible: dommageVisibleT16(replie),
+    dommageVisible: dommageVisibleT16(texteBrut, replie),
     // Bloquant : toute occurrence compte, sans négation (revue du lot 6) ; un « pas » placé avant ne doit pas rouvrir T16.
     defautFonctionnel: aUnMotif(replie, DEFAUT_FONCTIONNEL) || aUnMotif(replie, T16_BLOQUANTS),
     demarchage: aUnMotif(replie, DEMARCHAGE),

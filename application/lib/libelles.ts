@@ -224,7 +224,7 @@ const MOTIFS: Record<string, string> = {
   seconde_demande: 'Deuxième demande après une précision',
   // Annulation ou modification trop tard (T13, lot 5 du 2026-11-16)
   commande_trop_avancee: 'Trop tard pour annuler ou modifier : réponse type',
-  changement_adresse_ou_relais: 'Trop tard, changement d\'adresse ou de point relais',
+  changement_adresse_ou_relais: 'Trop tard, adresse, lieu ou contact évoqué',
   trop_tard_colis_immobile: 'Trop tard, mais colis immobile',
   // Question sur un produit (T15, lot 5) : réponse d'attente, l'équipe répond ensuite
   question_produit_attente: 'Question sur un produit : réponse d\'attente',
@@ -232,7 +232,7 @@ const MOTIFS: Record<string, string> = {
   produit_defectueux_photos: 'Produit défectueux : demande de photos',
   photos_produit_recues: 'Photos du produit défectueux reçues',
   defaut_decision_demandee: 'Produit défectueux, retour ou remboursement demandé',
-  defaut_non_visible: 'Défaut d\'usage, pas un dommage visible',
+  defaut_non_visible: 'Dommage du produit non affirmé, photos non demandées',
   produit_defectueux_non_livre: 'Produit défectueux, commande non livrée',
   conversation_en_cours: 'Conversation déjà en cours',
   partenariat_reponse_attente: 'Partenariat : réponse d\'attente',

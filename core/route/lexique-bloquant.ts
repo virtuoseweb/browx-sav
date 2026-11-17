@@ -51,7 +51,8 @@ export interface LexiqueBloquant {
   // --- Garde de T9 (lot 2, 2026-11-16, docs/routage.md §4 point 4) : une demande de remboursement sans retour lu en rétractation
   // reste à l'équipe (Simon, 2026-11-06, liste du point 9). `remboursement` bloque T9 ; `retour` ne fait que lever ce blocage
   // (rétractation dont la reprise aboutit à T3), il ne choisit aucune route. Une forme ambiguë (« devolver el dinero ») va
-  // dans `remboursement` seulement : un retour lu à tort laisserait partir T9.
+  // dans `remboursement` seulement : un retour lu à tort laisserait partir T9. Revue finale (2026-11-17) : `retour` n'exempte plus la garde
+  // de T9 (sa négation n'était pas lue) ; la clé reste lue par les tests de lexique.
   remboursement: string[];
   retour: string[];
 }

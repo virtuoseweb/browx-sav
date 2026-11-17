@@ -550,7 +550,7 @@ export const LEXIQUE_ES: LexiqueBloquant = {
   ],
   bloquantsReprise: ['pero', 'tambien', 'sin embargo', 'ademas', 'por cierto', 'otra cosa', 'una cosa mas', 'aunque', 'no obstante', 'ps', 'p s'],
   // « devolucion* » seul serait aussi « devolución del dinero » (remboursement) : seules les formes du produit lèvent le blocage.
-  remboursement: ['reembols*', 'devolucion del dinero|importe', 'devuelvan el dinero|importe', 'devolverme el dinero|importe', 'dinero de vuelta'],
+  remboursement: ['dinero', 'reembols*', 'devolucion del dinero|importe', 'devuelvan el dinero|importe', 'devolverme el dinero|importe', 'dinero de vuelta'],
   retour: [
     'devolverlo|devolverla|devolverlos|devolverlas',
     'devolver el|la|los|las producto*|articulo*|pedido|paquete|kit|caja',

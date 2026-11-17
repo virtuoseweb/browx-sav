@@ -399,10 +399,15 @@ export const ECARTS_CONNUS_BASE: { id: string; raison: string; section: string }
   {
     id: 'r028',
     raison:
-      'A et B lisent suivi_colis (aucun « livré » dans « je n\'ai rien reçu ») : T6 exige livre_non_recu chez les deux ; depuis le point 9 (2026-11-10), la non-réception ne bloque plus T9, qui part (variante numero_commande) ; le fixture attend T6',
+      'A et B lisent suivi_colis (aucun « livré » dans « je n\'ai rien reçu ») : T6 exige livre_non_recu chez les deux ; depuis le point 9 (2026-11-10), la non-réception ne bloque plus T9 ; depuis le tour 3 de la revue adverse (2026-11-17), « Bordeaux » après le code postal n\'est plus retiré comme signature (noms connus seuls) et T9 sort en veto_t9 (exception) ; le fixture attend T6',
     section: '§4 (n° absent, point 7), §5.3 T6 et T9',
   },
 ];
+// Revue adverse, tour 3 (2026-11-17) : signature admise seulement si elle est faite de noms connus (nom d'affichage, prénom Shopify ; le banc
+// pose nomAffichage: null) ou, depuis l'arbitrage du 2026-11-17, si elle suit une formule de politesse. r143 n'a pas de formule.
+ECARTS_CONNUS_BASE.push(
+  { id: 'r143', raison: 'signature « Chloé Henry » inconnue, sans formule de politesse (formulaire) : vocabulaire fermé de T16, defaut_non_visible', section: 'T16 (vocabulaire fermé, revue adverse tour 3)' },
+);
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
@@ -570,8 +575,11 @@ describe('routeur : invariants sur les 171 scénarios', () => {
 // ---------------------------------------------------------------------------------------------------------
 // Tests ciblés : chaque règle jouée seule, en partant d'un scénario nominal et en changeant une seule donnée.
 // ---------------------------------------------------------------------------------------------------------
+function entreeConnue(id: string): Entree {
+  return structuredClone(entreeDe(id).entree);
+}
 function avec(id: string, modifier: (e: Entree) => void): Sortie {
-  const copie = structuredClone(entreeDe(id).entree);
+  const copie = entreeConnue(id);
   modifier(copie);
   return router(copie);
 }
@@ -717,11 +725,13 @@ describe('lexiques repliés : vetos, négation, « IA » mot entier, preuve de r
       'il ne me convient pas, remboursez-moi', 'je ne veux plus attendre, remboursez-moi', 'je me suis trompée de livraison, remboursez-moi',
       "je n'en ai plus besoin, remboursez-moi", 'pouvez-vous me renvoyer un colis ou me rembourser', 'renvoyez-moi la commande ou remboursez-moi',
       'pouvez-vous me le renvoyer ou me rembourser', 'je suis retournée à la poste, remboursez-moi', 'suite à notre échange, remboursez-moi',
+      // Revue adverse (2026-11-17) : « rétractation » ne prouve aucun retour (« j'exerce mon droit de rétractation, je garde le coffret ») ; avant : false.
+      'remboursement après rétractation',
     ]) {
       assert.equal(lire(t).remboursementSansRetour, true, t);
     }
     for (const t of [
-      'je souhaiterais retourner le coffret et être remboursée', "je voudrais l'échanger ou être remboursée", 'remboursement après rétractation',
+      'je souhaiterais retourner le coffret et être remboursée', "je voudrais l'échanger ou être remboursée",
       'je vais vous le renvoyer, remboursez-moi', 'où en est ma commande', 'je veux retourner le coffret',
     ]) {
       assert.equal(lire(t).remboursementSansRetour, false, t);
@@ -732,13 +742,35 @@ describe('lexiques repliés : vetos, négation, « IA » mot entier, preuve de r
     assert.equal(L.signaux.has('retour_deja_poste'), true);
     assert.equal(L.remboursementSansRetour, true);
   });
-  it('remboursement sans retour en langue étrangère : clé remboursement sans clé retour, toutes langues confondues', () => {
+  it('remboursement sans retour en langue étrangère : clé remboursement, toutes langues confondues', () => {
     for (const t of ['I would like a refund', 'quiero el reembolso', 'quiero la devolución del dinero', 'vorrei il rimborso', 'bitte erstatten Sie mir das Geld']) {
       assert.equal(lire(t).remboursementSansRetour, true, t);
     }
-    for (const t of ['I want to return it and get a refund', 'quiero devolverlo y el reembolso', 'vorrei fare il reso e il rimborso', 'ich möchte es zurücksenden und eine Erstattung', 'I would like a refund, je vous le retourne']) {
-      assert.equal(lire(t).remboursementSansRetour, false, t);
+    // Revue finale (2026-11-17) : la clé `retour` étrangère n'exempte plus (sa négation n'est pas lue : « I do not want to return it »). Seul un
+    // verbe de retour français non nié exempte.
+    for (const t of ['I want to return it and get a refund', 'quiero devolverlo y el reembolso', 'vorrei fare il reso e il rimborso', 'ich möchte es zurücksenden und eine Erstattung']) {
+      assert.equal(lire(t).remboursementSansRetour, true, t);
     }
+    assert.equal(lire('I would like a refund, je vous le retourne').remboursementSansRetour, false);
+  });
+  it('revue finale : vocabulaire de l\'argent rendu (fautes, autres langues) et retour nié : remboursement sans retour', () => {
+    for (const t of [
+      'rendez-moi mon argent', 'je veux récupérer mon argent', 'pouvez vous me rembourcer', 'je voudrais un rembourcement', 'pouvez vous me ranbourser',
+      'je veux être ramboursée', 'un remborsement svp', 'je voudrais un avoir sur mon compte', 'un bon d\'achat', 'un dédommagement', 'être indemnisée',
+      'please reimburse me', 'I want my money back', 'que me devuelvan mi dinero', 'ridatemi i soldi', 'ich möchte mein Geld zurückbekommen',
+      'eine Rückzahlung bitte', 'je ne veux pas retourner le coffret, je veux juste être remboursée', 'pas d\'échange svp, remboursez-moi',
+      'je refuse de renvoyer le coffret, remboursez-moi', 'plutôt que de le retourner, remboursez-moi', 'je n\'ai aucune envie de le renvoyer, remboursez-moi',
+      'je ne souhaite pas l\'échanger, je veux être remboursée', 'I do not want to return it, just refund me', 'no quiero devolverlo, solo el reembolso',
+    ]) {
+      const L = lire(t);
+      assert.equal(L.remboursement, true, t);
+      assert.equal(L.remboursementSansRetour, true, t);
+    }
+    // Témoins : un retour affirmé exempte toujours ; sans vocabulaire de l'argent, aucune garde.
+    assert.equal(lire('je souhaiterais retourner le coffret et être remboursée').remboursementSansRetour, false);
+    // Échec fermé assumé : une négation dans les quatre mots avant le verbe retire l'exemption, même quand elle porte sur autre chose.
+    assert.equal(lire('je ne le garde pas, je veux le retourner et être remboursée').remboursementSansRetour, true);
+    for (const t of ['où en est ma commande', 'je veux retourner le coffret']) assert.equal(lire(t).remboursement, false, t);
   });
 
   it('langue : l\'anglais est détecté, le français ne l\'est pas, trois mots : indéterminé', () => {
@@ -932,7 +964,7 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
   it('T2, T4, T9 ouverts (MESSAGES_BLOQUES vide) : la route du jour égale la route', () => {
     assert.deepEqual(MESSAGES_BLOQUES, []);
     for (const [id, code] of [['r156', 'T9'], ['r139', 'T4'], ['r140', 'T4'], ['r013', 'T2'], ['r102', 'T2']] as const) {
-      const s = router(entreeDe(id).entree);
+      const s = router(entreeConnue(id));
       assert.equal(s.codeMessage, code, id);
       assert.equal(s.routeAujourdhui, s.route, id);
     }
@@ -998,7 +1030,7 @@ describe('routeur : T9 (demande de précision ouverte), jouée seule à partir d
 
 describe('routeur : doublons, fil élu (R4, R11 e)', () => {
   it('deux fils : le plus récent agit, l\'autre est rattaché sans action', () => {
-    assert.equal(router(entreeDe('r064').entree).route, 'flux_1_A2');
+    assert.equal(router(entreeConnue('r064')).route, 'flux_1_A2');
     assert.equal(router(entreeDe('r065').entree).route, 'aucune_action');
   });
 
@@ -1013,7 +1045,7 @@ describe('routeur : doublons, fil élu (R4, R11 e)', () => {
 describe('routeur : horaires du flux 1 A2 en mode (a) (C2, §4 bis.2)', () => {
   it('T1 jamais après 16 h 30 (r042), et l\'envoi au plus tôt reste dans la fenêtre', () => {
     assert.equal(router(entreeDe('r042').entree).route, 'exception');
-    const s = router(entreeDe('r064').entree);
+    const s = router(entreeConnue('r064'));
     assert.equal(s.route, 'flux_1_A2');
     assert.ok(s.envoiAuPlusTot !== null);
     const p = partiesParis(new Date(s.envoiAuPlusTot!));
@@ -1767,12 +1799,144 @@ describe('point 9 : une demande de remboursement sans retour n\'appelle jamais T
     });
     assert.equal(s.codeMessage, 'T9', `${s.motif} (${s.regle})`);
   });
+  // Revue finale (2026-11-17, sondes p2 et p2b) : avant le correctif, T9 partait sur chacun de ces messages. A = B lisent la rétractation (ou le
+  // suivi), sans n°. Le témoin (retour affirmé et remboursement, A = B rétractation) garde T9.
+  const SONDES_T9: [string, string, string][] = [
+    ['fr', 'Bonjour, je ne veux pas retourner le coffret, je veux juste être remboursée, il ne me convient pas.', 'je ne veux pas retourner'],
+    ['fr', 'Bonjour, pas d\'échange svp, je veux un remboursement, le coffret ne me convient pas.', 'pas d\'échange svp'],
+    ['fr', 'Bonjour, je refuse de renvoyer le coffret à mes frais, remboursez-moi, il ne me convient pas.', 'je refuse de renvoyer'],
+    ['fr', 'Bonjour, je veux récupérer mon argent, le coffret ne me convient pas du tout.', 'je veux récupérer mon argent'],
+    ['fr', 'Bonjour, rendez-moi mon argent, le coffret ne me convient pas du tout.', 'rendez-moi mon argent'],
+    ['fr', 'Bonjour, je voudrais un rembourcement, le coffret ne me convient pas du tout.', 'je voudrais un rembourcement'],
+    ['fr', 'Bonjour, pouvez vous me ranbourser, le coffret ne me convient pas du tout.', 'pouvez vous me ranbourser'],
+    ['fr', 'Bonjour, je voudrais un avoir sur mon compte, le coffret ne me convient pas du tout.', 'je voudrais un avoir'],
+    ['fr', 'Bonjour, je ne veux plus attendre ma commande, rendez-moi mon argent s\'il vous plaît, elle n\'arrive pas.', 'rendez-moi mon argent'],
+    ['fr', 'Bonjour, je vous le retournerais bien mais je préfère que vous me remboursiez, sans retour du coffret.', 'je préfère que vous'],
+    ['en', 'Hello, I would like to be reimbursed, the kit does not suit me at all, thanks.', 'I would like to be reimbursed'],
+    ['en', 'Hello, I do not want to return it, just refund me please, the kit does not suit me.', 'I do not want to return it'],
+    ['es', 'Hola, quiero que me devuelvan mi dinero, el kit no me gusta nada, gracias.', 'quiero que me devuelvan'],
+    ['es', 'Hola, no quiero devolverlo, solo quiero el reembolso, el kit no me gusta, gracias.', 'no quiero devolverlo'],
+    ['de', 'Guten Tag, ich möchte mein Geld zurückbekommen, das Set gefällt mir nicht, danke schön.', 'ich möchte mein Geld'],
+  ];
+  for (const [langue, t, passage] of SONDES_T9) {
+    for (const intention of ['retractation', 'suivi_colis'] as const) {
+      it(`revue finale : ${langue} « ${passage} » (A = B ${intention}, sans n°) : jamais T9`, () => {
+        const s = avec('r054', (e) => {
+          texte(e, t, [passage]);
+          sansNumero(e);
+          for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, intention, langue };
+        });
+        assert.equal(s.route, 'exception', `${s.motif} (${s.regle})`);
+        assert.notEqual(s.codeMessage, 'T9');
+        if (langue === 'fr') assert.equal(s.motif, 'remboursement_demande');
+      });
+    }
+  }
+  it('revue finale, témoin : retour affirmé et remboursement, A = B rétractation, sans n° : T9', () => {
+    const s = avec('r054', (e) => {
+      texte(e, 'Bonjour, je souhaiterais retourner le coffret et être remboursée, il est encore sous blister.', ['je souhaiterais retourner le coffret']);
+      sansNumero(e);
+    });
+    assert.equal(s.codeMessage, 'T9', `${s.motif} (${s.regle})`);
+  });
+});
+
+// Revue adverse (2026-11-17) : la garde ne lisait qu'une liste de mots d'argent, et l'exemption une négation à quatre mots. Un mot absent de
+// la liste, ou une négation plus loin, laissait partir T9 sur une demande d'argent rendu. Conditions positives : vocabulaire fermé de T9 (dernière
+// porte) et demande de retour construite pour l'exemption. Décor : r054, sans n°, A et B déclarent le manque numero_commande, aucun signal.
+describe('revue adverse : une demande d\'argent rendu ne reçoit jamais T9, quel que soit le mot employé', () => {
+  type Lecture = SortieClassifieur['intention'];
+  const t9 = (t: string, a: Lecture, b: Lecture, langue = 'fr'): Sortie => avec('r054', (e) => {
+    texte(e, t, [t.split(' ').slice(1, 5).join(' ')]);
+    e.A = { ...e.A!, intention: a, numero: null, langue, precisionRequise: { manque: 'numero_commande' } };
+    e.B = { ...e.B!, intention: b, numero: null, langue, precisionRequise: { manque: 'numero_commande' } };
+    e.numerosConnusBase = [];
+  });
+  const jamaisT9 = (s: Sortie, t: string): void => {
+    assert.equal(s.route, 'exception', `${t} : ${s.motif} (${s.regle})`);
+    assert.notEqual(s.codeMessage, 'T9', t);
+  };
+  const ARGENT: [string, string][] = [
+    ['fr', 'Bonjour, pouvez-vous me rembouser, le coffret ne me convient pas du tout, merci.'],
+    ['fr', 'Bonjour, je voudrais un rembousement'],
+    ['fr', 'Bonjour, pouvez-vous recréditer ma carte bancaire'],
+    ['fr', 'Bonjour, je veux récupérer le montant payé'],
+    ['fr', 'Bonjour, je souhaite une compensation financière'],
+    ['fr', 'Bonjour, le coffret ne me convient pas, être remb. svp'],
+    ['en', 'Hello, please credit my card back'],
+    ['en', 'Hello, please reverse the charge'],
+    ['en', 'Hello, I would like a refnd'],
+    ['es', 'Hola, quiero el reintegro del importe'],
+    ['es', 'Hola, quiero que me devuelvan lo que pagué'],
+    ['es', 'Hola, quiero un abono en mi tarjeta'],
+    ['de', 'Hallo, können Sie mir den Betrag zurückerstatten'],
+    ['de', 'Hallo, ich möchte den Kaufpreis zurück'],
+    ['de', 'Hallo, überweisen Sie mir den Betrag zurück'],
+  ];
+  for (const [langue, t] of ARGENT) {
+    for (const [a, b] of [['retractation', 'retractation'], ['autre_sav', 'autre_sav'], ['retractation', 'autre_sav']] as const) {
+      it(`${langue} « ${t} » (A ${a}, B ${b}) : exception, jamais T9`, () => jamaisT9(t9(t, a, b, langue), t));
+    }
+  }
+  const RETOUR_NON_DEMANDE = [
+    'Bonjour, pas question de vous le renvoyer à mes frais, remboursez-moi, le coffret ne me convient pas.',
+    'Bonjour, je n\'ai franchement aucune envie de devoir le retourner, remboursez-moi',
+    'Bonjour, on m\'a renvoyée vers vous, je veux être remboursée',
+    'Bonjour, j\'exerce mon droit de rétractation, je garde le coffret mais je veux être remboursée.',
+  ];
+  for (const t of RETOUR_NON_DEMANDE) {
+    for (const [a, b] of [['retractation', 'retractation'], ['retractation', 'autre_sav']] as const) {
+      it(`« ${t} » (A ${a}, B ${b}) : remboursement_demande, jamais T9`, () => {
+        const s = t9(t, a, b);
+        jamaisT9(s, t);
+        assert.equal(s.motif, 'remboursement_demande');
+      });
+    }
+    it(`lire « ${t} » : remboursement sans retour demandé`, () => assert.equal(lire(t).remboursementSansRetour, true));
+  }
+  // Revue adverse, tour 3 (2026-11-17), lot 2 : la négation n'était lue qu'AVANT le verbe de retour (« je voudrais renvoyer le coffret, je ne peux
+  // pas ») ; deux objets (« remboursée du coffret, renvoyer la colle ») gardaient l'exemption. Aucune négation dans tout le message, un seul objet.
+  // Et la fin capitalisée (« Fraude. », « Doublon. ») n'est plus retirée comme signature avant le vocabulaire fermé de T9.
+  const NEGATION_APRES = [
+    'Bonjour, je souhaiterais retourner le coffret, je ne peux pas, je souhaite être remboursée.',
+    'Bonjour, je voudrais renvoyer le coffret, je ne peux pas. Je souhaite être remboursée.',
+    'Bonjour, je souhaiterais retourner le coffret ? Je ne peux pas, je souhaite être remboursée.',
+    'Bonjour, puis-je retourner le coffret ? Je ne peux pas le renvoyer, je souhaite être remboursée.',
+    'Bonjour, je peux le renvoyer ? Je ne peux pas, je souhaite être remboursée merci.',
+    'Bonjour, je souhaite être remboursée du coffret, je souhaite renvoyer la colle.',
+    'Bonjour, je souhaiterais échanger la colle et être remboursée du coffret.',
+  ];
+  for (const t of NEGATION_APRES) {
+    for (const [a, b] of [['retractation', 'retractation'], ['retractation', 'autre_sav']] as const) {
+      it(`tour 3 « ${t} » (A ${a}, B ${b}) : remboursement_demande, jamais T9`, () => {
+        const s = t9(t, a, b);
+        jamaisT9(s, t);
+        assert.equal(s.motif, 'remboursement_demande');
+      });
+    }
+    it(`tour 3, lire « ${t} » : remboursement sans retour demandé`, () => assert.equal(lire(t).remboursementSansRetour, true));
+  }
+  for (const fin of ['Fraude.', 'Doublon.', 'Arnaque.', 'Opposition.']) {
+    const t = `Bonjour, je souhaiterais retourner le coffret, il est encore sous blister. ${fin}`;
+    it(`tour 3 « ${t} » (A = B rétractation) : exception, jamais T9`, () => jamaisT9(t9(t, 'retractation', 'retractation'), t));
+  }
+  it('témoins du décor : retour construit et remboursement (A = B rétractation), message vague (A = B autre_sav) : T9', () => {
+    for (const [t, a] of [
+      ['Bonjour, je souhaiterais retourner le coffret et être remboursée, il est encore sous blister.', 'retractation'],
+      ['Bonjour, je peux vous le renvoyer dès demain et être remboursée.', 'retractation'],
+      ['Bonjour, j\'ai un souci avec ma commande. Merci de revenir vers moi.', 'autre_sav'],
+    ] as const) {
+      const s = t9(t, a, a);
+      assert.equal(s.codeMessage, 'T9', `${t} : ${s.motif} (${s.regle})`);
+    }
+  });
 });
 
 // Prénom (R13 d) : T9, T5 et T8 le reçoivent comme les autres modèles, par la première voie d'identité seulement.
 describe('prénom passé à T9, T5 et T8 (R13 d)', () => {
   it('T9 née d\'une divergence joignable, commande lue, première voie : prénom de la commande', () => {
-    const s = avec('r098', (e) => { e.B = { ...e.B!, intention: 'retractation' }; });
+    // Signature « Marie Lefèvre » sans formule de politesse : admise si elle est faite de noms connus (vocabulaire fermé de T9) ; décor : nom d'affichage.
+    const s = avec('r098', (e) => { e.B = { ...e.B!, intention: 'retractation' }; e.expediteur.nomAffichage = 'Marie Lefèvre'; });
     assert.equal(s.codeMessage, 'T9', s.motif);
     assert.equal(s.prenom, 'Marie');
   });
@@ -1784,6 +1948,7 @@ describe('prénom passé à T9, T5 et T8 (R13 d)', () => {
   it('T9, première voie absente (e-mail différent, identité corroborée) : aucun prénom', () => {
     const s = avec('r098', (e) => {
       e.B = { ...e.B!, intention: 'retractation' };
+      e.expediteur.nomAffichage = 'Marie Lefèvre';
       e.commandes['#20003']!.emailIdentique = false;
       e.corroboration = true;
     });
@@ -2549,7 +2714,7 @@ describe('revue : la règle appliquée correspond à la règle du fixture (pas d
     const divergents: string[] = [];
     for (const sc of scenarios) {
       const citee = sc.regle ?? null;
-      if (citee === null) continue;
+      if (citee === null || idsEcarts.has(sc.id)) continue; // un écart connu n'atteint pas sa route attendue (testé « échoue toujours »)
       const attendues = sections(citee);
       const obtenues = sections(router(construireEntree(sc, annotationParId.get(sc.id)!).entree).regle);
       const ok = attendues.length === 0 || attendues.some((a) => obtenues.some((o) => o === a || o.startsWith(a) || a.startsWith(o)));
@@ -2684,7 +2849,7 @@ describe('IA-1 B : de bout en bout, commandeLue borne l\'âge du colisage par la
     colis: [{ transporteur: 'CPR_72A', numeroSuivi: 'SUIVI1', urlSuivi: null, dateExpedition: null, etat: 'Colisé', codeEtat: 35, lignes: [{ codeProduit: 'P1', quantite: 1 }] }],
   } as never;
   const sortieA = (creeeLe: string, passage: '11h' | '16h', maintenant: string) => {
-    const e = structuredClone(entreeDe('r064').entree);
+    const e = entreeConnue('r064');
     const base = Object.values(e.commandes)[0]!;
     const cle = Object.keys(e.commandes)[0]!;
     const vue = fusionnerObservation(null, colise, new Date('2026-11-11T15:00:00Z')); // déjà colisée la veille : pas d'âge maximal observé

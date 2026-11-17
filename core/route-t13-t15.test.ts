@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MESSAGES_ATTENTE, MESSAGES_BLOQUES, MODELES, router } from './route.ts';
-import type { CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
+import type { AutreCommande, CommandeLue, Entree, Sortie, SortieClassifieur } from './route.ts';
 import { SORTIES, cleDeSortie } from './route/graphe.ts';
 
 const NUMERO = '#15432';
@@ -105,9 +105,17 @@ describe('T13 : répond juste', () => {
     assert.equal(s.codeMessage, 'T13');
     assert.equal(s.prenom, 'Camille');
   });
-  it('identité par le code postal cité (voie 2) : T13', () => {
+  // Revue adverse, tour 3 : « Paris » n'est plus retiré comme signature (fin en forme de nom propre) ; hors vocabulaire, la demande va à l'équipe
+  // (avant le tour 3 : T13). La voie 2 de T13 exige une ville (codesPostaux) : coût assumé, elle ne mène plus à T13.
+  it('identité par le code postal cité seul (voie 2), « 75011 Paris. » : exception, jamais T13 (avant le tour 3 : T13)', () => {
+    const s = decider({ ...EN_ROUTE, emailIdentique: false, codePostal: '75011' }, { texte: 'Bonjour, merci d\'annuler ma commande #15432, je n\'en ai plus besoin. 75011 Paris.' });
+    assert.equal(s.route, 'exception', motifDe(s));
+    assert.notEqual(s.codeMessage, 'T13');
+  });
+  // Revue finale (2026-11-17) : le mot « code postal » est un lieu évoqué ; la même cliente reste à l'équipe (coût assumé de la voie 2).
+  it('revue finale : « Code postal 75011 » écrit en toutes lettres : changement_adresse_ou_relais, jamais T13', () => {
     const s = decider({ ...EN_ROUTE, emailIdentique: false, codePostal: '75011' }, { texte: 'Bonjour, merci d\'annuler ma commande #15432, je n\'en ai plus besoin. Code postal 75011.' });
-    assert.equal(motifDe(s), T13, s.motif);
+    assert.equal(motifDe(s), 'exception/-/changement_adresse_ou_relais', s.motif);
   });
 });
 
@@ -142,7 +150,7 @@ describe('T13 : reste à l\'équipe', () => {
       assert.equal(motifDe(decider(EN_ROUTE, { ...MODIF, texte, passage: texte.slice(9, 40), a: langue, b: langue })), 'exception/-/changement_adresse_ou_relais', texte);
     }
     // Revue du lot 5 : une modification sans marqueur positif de changement de contenu (lieu de livraison sans le mot « adresse ») n'est jamais
-    // T13, à 40 comme à 55 ; l'équipe peut encore rediriger. Mutant : garde CONTENU_MODIFIE retirée, ces phrases repassent en T13.
+    // T13, à 40 comme à 55 ; l'équipe peut encore rediriger. Mutant : garde changementDeContenu (ex-CONTENU_MODIFIE) retirée, ces phrases repassent en T13.
     const lieux = [
       'Bonjour, est-il possible de faire livrer ma commande #15432 chez ma mère ?',
       'Bonjour, pouvez-vous livrer la commande #15432 à mon travail ?',
@@ -261,4 +269,271 @@ describe('T15 : question produit, réponse d\'attente', () => {
     assert.equal(decider(null, QP).motif, 'intention_autre_sav_sans_flux');
     assert.equal(decider(null, { ...QP, entree: formulaire('Autre demande') }).motif, 'intention_autre_sav_sans_flux');
   });
+});
+
+// Revue finale (2026-11-17, sonde p3) : T13 partait sur une annulation qui évoque un lieu ou un contact, et sur une modification mêlée à une
+// correction d'adresse ou de contact, ou qui ne change pas le contenu du colis. Chaque cas : le lieu ou le contact est écrit À CÔTÉ d'un vrai
+// changement de contenu (verbe et objet produit), pour que seule la liste visée puisse fermer.
+describe('T13, revue finale : lieu, adresse, contact ou hors contenu, quelle que soit l\'intention : jamais T13', () => {
+  const sortie = (texte: string, intention: 'annulation' | 'modification', langue = 'fr'): Sortie =>
+    decider(EN_ROUTE, { texte, passage: texte.slice(9, 35), intention, a: { langue }, b: { langue } });
+  const annulations = [
+    'Bonjour, annulez ma commande #15432 ou sinon faites-la livrer chez ma mère.',
+    'Bonjour, annulez ma commande #15432, j\'ai déménagé la semaine dernière.',
+    'Bonjour, annulez ma commande #15432, j\'ai donné un mauvais numéro de téléphone.',
+    'Bonjour, annulez ma commande #15432, je serai absente, ou envoyez-la au bureau.',
+    'Bonjour, annulez ma commande #15432, la rue est fausse.',
+    'Bonjour, annulez ma commande #15432, je me suis trompée de ville.',
+    'Bonjour, annulez ma commande #15432, le code postal est faux.',
+    'Bonjour, annulez ma commande #15432, mon tel a changé.',
+    'Bonjour, annulez ma commande #15432, mauvais mail.',
+    'Hello, please cancel order #15432, I moved to another city.',
+    'Hello, please cancel order #15432, wrong phone number.',
+    'Hello, please cancel order #15432, the zip is wrong.',
+  ];
+  for (const texte of annulations) {
+    it(`annulation « ${texte} » : changement_adresse_ou_relais`, () => {
+      const langue = texte.startsWith('Hello') ? 'en' : 'fr';
+      const s = sortie(texte, 'annulation', langue);
+      assert.notEqual(s.codeMessage, 'T13');
+      assert.equal(s.route, 'exception', s.motif);
+    });
+  }
+  it('annulation et remboursement demandés ensemble : jamais T13 (intention_annulation_sans_flux)', () => {
+    assert.equal(motifDe(sortie('Bonjour, annulez ma commande #15432 et remboursez-moi s\'il vous plaît.', 'annulation')), 'exception/-/intention_annulation_sans_flux');
+    assert.equal(motifDe(sortie('Bonjour, annulez ma commande #15432 et rendez-moi mon argent.', 'annulation')), 'exception/-/intention_annulation_sans_flux');
+  });
+  // Contenu ET lieu : le verbe et l'objet produit sont là, seul le lieu ou le contact ferme.
+  const mixtes: [string, string][] = [
+    ['fr', 'Bonjour, pouvez-vous ajouter un flacon et corriger mon code postal 75012 en 75011 sur ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un article et corriger la ville sur ma commande #15432, c\'est Lyon ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un article à ma commande #15432 et corriger ma rue, c\'est 12 rue des Lilas ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un flacon et le code de la porte à ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un tube et le numéro de mon appart à ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un flacon et bât. B esc. 2 à ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un flacon et mon tel à ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un flacon et mon nouvel e-mail à ma commande #15432 ?'],
+    ['en', 'Hello, can you add an item and my flat number to order #15432?'],
+    ['en', 'Hello, can you add an item and the door code to order #15432?'],
+    ['en', 'Hello, can you add an item and fix my postcode on order #15432?'],
+    ['en', 'Hello, can you add an item and correct the zip code on order #15432?'],
+    ['en', 'Hello, can you add one item, und die Lieferadresse ändern, order #15432?'],
+  ];
+  for (const [langue, texte] of mixtes) {
+    it(`modification « ${texte} » : jamais T13`, () => {
+      const s = sortie(texte, 'modification', langue);
+      assert.notEqual(s.codeMessage, 'T13');
+      assert.equal(s.route, 'exception', s.motif);
+    });
+  }
+  // Pas un changement de contenu : verbe sans objet produit, verbe nié, ou objet hors contenu (paiement, facture, remise, cadeau, échantillon).
+  const horsContenu: [string, string][] = [
+    ['fr', 'Bonjour, je ne veux rien ajouter, je veux changer le moyen de paiement de ma commande #15432.'],
+    ['fr', 'Bonjour, pouvez-vous ajouter mon numéro de TVA sur la facture de ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter le nom de ma société sur la facture de ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous passer ma commande #15432 en express et ajouter un article ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un mot cadeau dans ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un emballage cadeau avec le flacon de ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter mon code promo à ma commande #15432 ?'],
+    ['fr', 'Bonjour, pouvez-vous ajouter un échantillon à ma commande #15432 ?'],
+    ['fr', 'Bonjour, je ne souhaite pas ajouter de flacon, je voulais juste savoir si ma commande #15432 est modifiable.'],
+    ['fr', 'Bonjour, pouvez-vous ajoutter un flacon a ma comande #15432 avec une remise ?'],
+    ['en', 'Hello, can you add my discount code to order #15432?'],
+    ['en', 'Hello, I do not want to add any item, just change the payment card on order #15432.'],
+  ];
+  for (const [langue, texte] of horsContenu) {
+    it(`modification hors contenu « ${texte} » : intention_modification_sans_flux`, () =>
+      assert.equal(motifDe(sortie(texte, 'modification', langue)), 'exception/-/intention_modification_sans_flux'));
+  }
+  it('témoins : un vrai changement de contenu, sans lieu ni contact, reste T13 (fr, en, objet avant le verbe)', () => {
+    for (const [langue, texte] of [
+      ['fr', 'Bonjour, pouvez-vous rajouter une teinte à ma commande #15432 ?'],
+      ['fr', 'Bonjour, pouvez-vous ajouter un flacon de colle à ma commande #15432 ?'],
+      ['fr', 'Bonjour, ma commande #15432 : la teinte, pouvez-vous la changer ?'],
+      ['en', 'Hello, can you add one more item to order #15432?'],
+    ] as const) {
+      assert.equal(motifDe(sortie(texte, 'modification', langue)), T13, texte);
+    }
+    assert.equal(motifDe(sortie('Bonjour, merci d\'annuler ma commande #15432, elle est déjà expédiée je crois.', 'annulation')), T13);
+  });
+});
+
+// Revue adverse (2026-11-17) : la branche annulation n'avait aucune condition positive, la modification une paire verbe-objet ; seules des listes
+// de lieux et de contacts les arrêtaient. Condition positive : chaque mot dans le vocabulaire fermé de T13 (français, ou anglais). Toute autre
+// demande (lieu, personne, contact, fraude, « retirer » au sens d'aller chercher) reste à l'équipe. Sans signal, mixed faux, en route (40).
+describe('revue adverse : T13 seulement sur un message réduit à la demande d\'annuler ou de changer le contenu', () => {
+  const ADVERSE = (texte: string, intention: 'annulation' | 'modification', langue = 'fr'): Sortie =>
+    decider(EN_ROUTE, { texte, passage: texte.slice(9, 35), intention, a: { langue }, b: { langue } });
+  const cas: [string, 'annulation' | 'modification', string][] = [
+    ['fr', 'annulation', 'Bonjour, annulez ma commande #15432, ou faites-la suivre à mon institut.'],
+    ['fr', 'annulation', 'Bonjour, annulez ma commande #15432 ou envoyez-la plutôt à mon salon.'],
+    ['fr', 'annulation', 'Bonjour, annulez ma commande #15432 ou faites-la porter à mon boulot.'],
+    ['fr', 'annulation', 'Bonjour, annulez ma commande #15432, je ne serai pas à la maison.'],
+    ['fr', 'annulation', 'Bonjour, annulez ma commande #15432, au fait mon numéro a changé : 06 11 22 33 44.'],
+    ['fr', 'annulation', 'Bonjour, annulez ma commande #15432, mon gsm est faux.'],
+    ['fr', 'annulation', 'Bonjour, annulez ma commande #15432 ou mettez-la à l\'attention de ma collègue Julie.'],
+    ['fr', 'annulation', 'Bonjour, annulez ma commande #15432, sinon ma sœur la récupérera pour moi.'],
+    ['en', 'annulation', 'Hello, please cancel order #15432, or redirect it to my office.'],
+    ['en', 'annulation', 'Hi, cancel order #15432 please, nobody will be home to receive it.'],
+    ['en', 'annulation', 'Hi, cancel order #15432 please, or have it dropped at my work.'],
+    ['en', 'annulation', 'Hi, cancel order #15432 please, or have it left with my mum.'],
+    ['es', 'annulation', 'Hola, cancelen el pedido #15432 o envíenlo a mi oficina.'],
+    ['es', 'annulation', 'Hola, cancelen el pedido #15432 o mándenlo a casa de mi madre.'],
+    ['de', 'annulation', 'Hallo, bitte stornieren Sie Bestellung #15432 oder schicken Sie sie ins Büro.'],
+    ['de', 'annulation', 'Hallo, bitte stornieren Sie Bestellung #15432, ich bin umgezogen.'],
+    // Fraude : « trop tard » y est faux, la commande contestée est une décision de l'équipe.
+    ['fr', 'annulation', 'Bonjour, annulez la commande #15432, ce n\'est pas moi qui l\'ai passée, ma carte a été volée.'],
+    ['fr', 'annulation', 'Bonjour, annulez la commande #15432 tout de suite, ma carte bancaire a été piratée.'],
+    ['en', 'annulation', 'Hi, cancel order #15432 please, my card was stolen, I did not place it.'],
+    ['fr', 'modification', 'Bonjour, pouvez-vous ajouter une teinte à ma commande #15432 et la faire arriver à mon institut ?'],
+    ['fr', 'modification', 'Bonjour, pouvez-vous ajouter un flacon à ma commande #15432 et la mettre à l\'attention de Julie ?'],
+    ['fr', 'modification', 'Bonjour, pouvez-vous ajouter un tube à ma commande #15432 ? Mon numéro a changé : 06 11 22 33 44.'],
+    ['fr', 'modification', 'Bonjour, pouvez-vous ajouter un tube à ma commande #15432 et corriger mon gsm ?'],
+    ['fr', 'modification', 'Bonjour, ajoutez un tube à ma commande #15432 et corrigez le c.p. 75012.'],
+    ['en', 'modification', 'Hello, can you add a brush to order #15432 and redirect it to my office?'],
+    ['en', 'modification', 'Hello, can you add one more bottle to order #15432 and forward it to my work?'],
+    ['en', 'modification', 'Hello, please add a glue to order #15432, and leave it with my mum.'],
+    ['en', 'modification', 'Hello, please add a glue to order #15432 and drop it at my salon.'],
+    ['en', 'modification', 'Hello, please add a glue to order #15432 and add my house number 12.'],
+    ['en', 'modification', 'Hello, please add a glue to order #15432 and fix the post code.'],
+    // Régression du lot 5 : « retirer le kit » au sens d'aller le chercher (exception à HEAD, T13 avant ce correctif).
+    ['fr', 'modification', 'Bonjour, commande #15432 : je souhaite retirer le kit à la poste plutôt que de le recevoir.'],
+    ['fr', 'modification', 'Bonjour, pour ma commande #15432 je préfère retirer le kit moi-même à l\'agence Chronopost.'],
+    ['fr', 'modification', 'Bonjour, commande #15432 : je viendrai retirer le kit au dépôt.'],
+    ['fr', 'modification', 'Bonjour, commande #15432 : je passerai retirer le kit à votre entrepôt demain.'],
+    ['fr', 'modification', 'Bonjour, commande #15432 : je souhaite changer le kit de la commande pour le kit complet.'],
+    ['fr', 'modification', 'Bonjour, commande #15432 : vous avez remplacé la colle par une autre, je veux changer la colle.'],
+  ];
+  for (const [langue, intention, texte] of cas) {
+    it(`${intention} ${langue} « ${texte} » : exception, jamais T13`, () => {
+      const s = ADVERSE(texte, intention, langue);
+      assert.equal(s.route, 'exception', `${motifDe(s)} ${s.regle}`);
+      assert.notEqual(s.codeMessage, 'T13');
+    });
+  }
+  it('témoins : la demande seule reste T13 (fr, en)', () => {
+    for (const [langue, intention, texte] of [
+      ['fr', 'annulation', 'Bonjour, merci d\'annuler ma commande #15432, je n\'en ai plus besoin.'],
+      ['en', 'annulation', 'Hello, please cancel order #15432, I no longer need it.'],
+      ['fr', 'modification', 'Bonjour, pouvez-vous rajouter une teinte à ma commande #15432 ?'],
+    ] as const) assert.equal(motifDe(ADVERSE(texte, intention, langue)), T13, texte);
+  });
+});
+
+// Revue adverse, tour 3 (2026-11-17), point 3 : (1) une fin capitalisée (« Fraude. », « Carte Volée », « Commandée Deux Fois. ») était retirée
+// comme signature avant le vocabulaire fermé de T13, seule garde fermée contre la fraude ; (2) la négation n'était lue nulle part en annulation
+// (« ne », « n' », « plus », « no longer » au vocabulaire) et sur quatre mots seulement en modification.
+describe('revue adverse, tour 3 : T13, fin capitalisée et négation', () => {
+  const jamaisT13 = (s: Sortie, texte: string): void => {
+    assert.equal(s.route, 'exception', `${texte} : ${motifDe(s)} ${s.regle}`);
+    assert.notEqual(s.codeMessage, 'T13', texte);
+  };
+  const FINS = ['Fraude.', 'Piratage.', 'Usurpation.', 'Commandée Deux Fois.', 'Décès.', 'Arnaque.', 'Doublon.', 'Erreur.', 'Carte Volée.'];
+  for (const [nom, c] of [['en route (40)', EN_ROUTE], ['colisée (30)', COLISE]] as const) {
+    for (const fin of FINS) {
+      it(`annulation, ${nom}, « … #15432. ${fin} » : exception`, () => {
+        const texte = `Bonjour, je souhaite annuler ma commande #15432. ${fin}`;
+        jamaisT13(decider(c, { texte, passage: texte.slice(9, 35) }), texte);
+      });
+    }
+  }
+  for (const texte of [
+    'Bonjour, annulez ma commande #15432 !! Fraude !!',
+    'Bonjour, je souhaite annuler ma commande #15432.\nCarte Volée',
+    'Bonjour, je souhaite annuler ma commande #15432.\n--\nFraude',
+  ]) it(`« ${texte.replace(/\n/g, ' / ')} » : exception`, () => jamaisT13(decider(EN_ROUTE, { texte, passage: texte.slice(9, 35) }), texte));
+  for (const [intention, langue, texte] of [
+    ['annulation', 'fr', 'Bonjour, je ne souhaite plus annuler ma commande #15432, merci.'],
+    ['annulation', 'en', 'Hi, I no longer need to cancel my order #15432, thanks.'],
+    ['modification', 'fr', 'Bonjour, je ne voudrais plus, s\'il vous plaît, changer la teinte de ma commande #15432, merci.'],
+    ['annulation', 'fr', 'Bonjour, je n\'en ai plus besoin d\'annuler ma commande #15432.'],
+  ] as const) {
+    it(`${intention} « ${texte} » : la demande est retirée, exception`, () =>
+      jamaisT13(decider(EN_ROUTE, { texte, passage: texte.slice(9, 35), intention, a: { langue }, b: { langue } }), texte));
+  }
+  it('témoins : la raison « je n\'en ai plus besoin » (« I no longer need it ») et une signature connue restent T13', () => {
+    assert.equal(motifDe(decider(EN_ROUTE)), T13);
+    const en = 'Hello, please cancel order #15432, I no longer need it.';
+    assert.equal(motifDe(decider(EN_ROUTE, { texte: en, passage: en.slice(7, 30), a: { langue: 'en' }, b: { langue: 'en' } })), T13);
+    const signe = 'Bonjour, je souhaite annuler ma commande #15432. Léa Fictive';
+    jamaisT13(decider(EN_ROUTE, { texte: signe, passage: signe.slice(9, 35) }), signe);
+    const s = decider(EN_ROUTE, { texte: signe, passage: signe.slice(9, 35), entree: (e) => { e.expediteur.nomAffichage = 'Léa Fictive'; } });
+    assert.equal(motifDe(s), T13);
+  });
+});
+
+// Revue adverse, tour 4 (2026-11-17) : le vocabulaire fermé de T13 admettait tout nombre ; un second n° écrit nu (« ma commande 15432, 15433 »),
+// un téléphone ou une adresse en chiffres partait en T13. Seul le n° retenu est un nombre admis.
+describe('revue adverse, tour 4 : T13, seul le n° retenu est un nombre admis', () => {
+  const autre = (p: Partial<AutreCommande>): AutreCommande => ({
+    numero: '#15433', etat: 90, colise: false, creeeIlYaJours: 9, expedieeIlYaJours: 7, livreeIlYaJours: 5, ...p,
+  });
+  const contextes: [string, (e: Entree) => void][] = [
+    ['aucune autre commande', () => {}],
+    ['15433 livrée il y a 5 jours', (e) => { e.autresCommandes = [autre({})]; }],
+    ['15433 annulée', (e) => { e.autresCommandes = [autre({ etat: 6, expedieeIlYaJours: null, livreeIlYaJours: null })]; }],
+    ['15433 absente, connue en base', (e) => { e.numerosConnusBase = ['#15433']; }],
+  ];
+  const cas: [SortieClassifieur['intention'], 'fr' | 'en', string][] = [
+    ['annulation', 'fr', 'Bonjour, je voudrais annuler ma commande 15432, 15433, merci.'],
+    ['annulation', 'fr', 'Bonjour, je voudrais annuler la commande 15432 15433'],
+    ['annulation', 'fr', 'Bonjour, pouvez-vous annuler commande 15432 / 15433 svp'],
+    ['annulation', 'fr', 'Bonjour, pouvez-vous annuler commande 15432 + 15433 svp'],
+    ['annulation', 'fr', 'Bonjour, je souhaite annuler la commande 15432 - 15433'],
+    ['modification', 'fr', 'Bonjour, pouvez-vous ajouter un flacon à ma commande 15432, 15433'],
+    ['annulation', 'en', 'Hi, please cancel my order 15432, 15433, thanks'],
+    ['annulation', 'en', 'Hi, can you cancel order 15432 15433 please'],
+    ['annulation', 'fr', 'Bonjour, je voudrais annuler ma commande 15432, 06 12 34 56 78, merci.'],
+    ['annulation', 'fr', 'Bonjour, je voudrais annuler ma commande 15432 : 0612345678'],
+    ['annulation', 'fr', 'Bonjour, je voudrais annuler ma commande 15432, +33 6 12 34 56 78'],
+    ['modification', 'fr', 'Bonjour, pouvez-vous ajouter un article à ma commande 15432 : 0612345678'],
+    ['annulation', 'en', 'Hi, please cancel my order 15432, 07700 900123, thanks'],
+    ['modification', 'en', 'Hi, can you add one more item to my order 15432, 07700900123'],
+  ];
+  for (const [nom, f] of contextes) {
+    for (const [intention, langue, texte] of cas) {
+      it(`${nom}, ${intention} « ${texte} » : exception, jamais T13`, () => {
+        const s = decider(EN_ROUTE, { texte, passage: texte.slice(9, 35), intention, a: { langue }, b: { langue }, entree: f });
+        assert.equal(s.route, 'exception', `${texte} : ${motifDe(s)}`);
+        assert.notEqual(s.codeMessage, 'T13');
+      });
+    }
+  }
+  it('témoins : le n° retenu seul, écrit nu ou avec « # », reste T13 (fr, en)', () => {
+    for (const [intention, langue, texte] of [
+      ['annulation', 'fr', 'Bonjour, je voudrais annuler ma commande 15432, merci.'],
+      ['annulation', 'fr', 'Bonjour, je voudrais annuler ma commande #15432, merci.'],
+      ['annulation', 'en', 'Hi, please cancel my order 15432, thanks'],
+    ] as const) assert.equal(motifDe(decider(EN_ROUTE, { texte, passage: texte.slice(9, 35), intention, a: { langue }, b: { langue } })), T13, texte);
+  });
+});
+
+// Arbitrage du 2026-11-17 : un pictogramme est ignoré à la lecture et ne ferme rien (les clientes en écrivent sans cesse).
+describe('arbitrage du 2026-11-17 : un pictogramme ne ferme pas le vocabulaire de T13', () => {
+  for (const texte of ['Bonjour, je voudrais annuler ma commande 15432 🙏', 'Bonjour, je voudrais annuler ma commande 15432 😊', 'Bonjour, je voudrais annuler ma commande 15432 😡']) {
+    it(`« ${texte} » : T13`, () => assert.equal(motifDe(decider(EN_ROUTE, { texte, passage: texte.slice(9, 35) })), T13));
+  }
+});
+
+// Arbitrage du 2026-11-17 : une signature après une formule de politesse (une ou deux lignes courtes sans verbe) ne ferme rien, même inconnue ;
+// un mot de demande dans ces lignes reste lu.
+describe('arbitrage du 2026-11-17 : T13, signature après une formule de politesse', () => {
+  for (const texte of [
+    'Bonjour, je voudrais annuler ma commande 15432.\nCordialement,\nLéa Inconnue',
+    'Bonjour, je voudrais annuler ma commande 15432. Merci, Nadia',
+    'Bonjour, je voudrais annuler ma commande 15432.\nBonne journée\nMarie Dupont\nInstitut Lune',
+  ]) it(`« ${texte.replace(/\n/g, ' / ')} » : T13`, () => assert.equal(motifDe(decider(EN_ROUTE, { texte, passage: texte.slice(9, 35) })), T13));
+  for (const texte of [
+    'Bonjour, je voudrais annuler ma commande 15432.\nCordialement,\nFraude',
+    'Bonjour, je voudrais annuler ma commande 15432.\nCordialement,\nCarte Volée',
+    'Bonjour, je voudrais annuler ma commande 15432.\nMerci,\nje veux être remboursée',
+    'Bonjour, je voudrais annuler ma commande 15432.\nMerci,\nCommandée Deux Fois',
+    'Bonjour, je voudrais annuler ma commande 15432. Merci, Arnaque',
+  ]) {
+    it(`« ${texte.replace(/\n/g, ' / ')} » : exception, jamais T13`, () => {
+      const s = decider(EN_ROUTE, { texte, passage: texte.slice(9, 35) });
+      assert.equal(s.route, 'exception', motifDe(s));
+      assert.notEqual(s.codeMessage, 'T13');
+    });
+  }
 });

@@ -203,6 +203,6 @@ export const LEXIQUE_EN: LexiqueBloquant = {
   ],
   autreIntention: ['return*', 'send back', 'refund*', 'cancel*', 'exchang*', 'swap*'],
   bloquantsReprise: ['but', 'however', 'also', 'otherwise', 'by the way', 'btw'], // « PS » : lexique français
-  remboursement: ['refund*', 'money back'],
+  remboursement: ['reimburs*', 'money', 'repay*', 'pay me back', 'refund*', 'money back'],
   retour: ['return*', 'send back', 'send it back', 'exchang*'],
 };

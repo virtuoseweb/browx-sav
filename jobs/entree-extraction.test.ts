@@ -367,7 +367,8 @@ describe('revue P4 : nom dans une autre écriture seulement', () => {
 
 describe('revue : garde de lecture élargie, aucune route automatique pour un fil que la base laissait à l\'équipe', () => {
   it('P1 bien borné, A et B valides : exception « moins de 3 mots » comme la base ; la route du texte lu est gardée pour l\'ombre', () => {
-    const cliente = `Bonjour, ${RECU}, pouvez-vous vérifier ?\nCamille`;
+    // Revue adverse, tour 3 : la signature n'est admise que faite de noms connus ; ici le nom d'affichage du From (« Cliente Fictive »).
+    const cliente = `Bonjour, ${RECU}, pouvez-vous vérifier ?\nCliente Fictive`;
     const f = retenu(filDe({ plain: `${ENTETE_BOUTIQUE}\n\n${cliente}\n\n${ORIGINAL_PLAIN}` }, OBJET));
     assert.equal(f.lecture.sousEnteteBoutique, 1);
     const s = router(entreeAB(f, RECU));
@@ -639,5 +640,49 @@ describe('revue : un bloc masqué dans la signature lue sous la citation garde l
     const dansCitation = lireTexteMessage({ texte: t, texteMasque: 'x', masques: [{ texte: 'bloc caché', rang: rang('Mondial') }] }, BOITE);
     assert.equal(dansCitation.texteMasque, '');
     assert.equal(dansCitation.masquesDansOriginal, 1);
+  });
+});
+
+// Revue adverse, tour 4 (2026-11-17) : le champ « Numéro de commande » du formulaire (ligne « Commande : … » du texte lu) est un texte libre ;
+// il était retiré en entier avant les gardes de T18. Chemin réel : notification Shopify authentifiée, analyserFil, construireEntree, router.
+describe('revue adverse, tour 4 : T18, une demande écrite dans le champ « Commande » du formulaire est lue', () => {
+  const AR_SHOPIFY = 'mx.google.com;\r\n       dkim=pass header.i=@shopify.com header.s=s1 header.b=AbCdEf12;\r\n       spf=pass (google.com: domain of x@shopify.com designates 192.0.2.10 as permitted sender) smtp.mailfrom=x@shopify.com;\r\n       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=shopify.com';
+  const PROPOSITION = 'Bonjour, je suis créatrice de contenu et vous propose une collaboration autour de vos produits.';
+  const hors = () => ({ intention: 'hors_perimetre', sousType: null, numero: null, langue: 'fr', mixed: false, precisionRequise: null,
+    instructionDetectee: false, signaux: [], articlesCites: [], passages: ['je suis créatrice de contenu'], raisonSociale: null });
+  let n = 0;
+  const decider18 = (champ: string, message = PROPOSITION) => {
+    const texte = ['Nom: Prénom Fictif', 'E-mail: cliente@exemple.test', `Numéro de commande: ${champ}`,
+      'Quel est le sujet de votre demande ?: Partenariat / Collaboration', `Message: ${message}`].join('\n');
+    const m = { id: `t18-${++n}`, labelIds: [], date: Date.parse('2026-11-16T09:00:00Z'), entetes: { 'authentication-results': AR_SHOPIFY },
+      de: { nom: '', adresse: 'mailer@shopify.com' }, repondreA: { nom: '', adresse: 'cliente@exemple.test' }, a: [],
+      objet: 'Nouveau message de client le 16/11/2026', texte, piecesJointes: false };
+    const a = analyserFil({ id: `f-t18-${n}`, messages: [m] } as never, BOITE);
+    assert.equal(a.type, 'retenu');
+    if (a.type !== 'retenu') throw new Error('écarté');
+    return router(construireEntree({ fil: a.fil, maintenant: new Date('2026-11-16T10:00:00Z'), passage: '11h', rang: 1, A: hors() as never, B: hors() as never,
+      commandes: {}, autresCommandes: [], doublons: { autresFils: 0, elu: true }, numerosConnusBase: [], stocke: SANS_ETAT_STOCKE }));
+  };
+  for (const champ of [
+    'collab de septembre jamais payée', 'facture impayée', 'arnaque, vous ne payez pas vos créatrices', 'je mets fin à notre contrat',
+    'plainte déposée contre vous', 'achat en gros pour mon institut', 'tarifs professionnels svp', 'inscription formation rehaussement',
+    'candidature poste conseillère', 'unpaid collab invoice', 'fin de la collaboration, ne plus me contacter', 'vous m\'avez bloquée sur Instagram ?',
+    'j\'ai 14 ans, accord des parents ?', 'partenariat impayé', 'aucune',
+  ]) {
+    it(`champ « ${champ} » : exception, jamais T18`, () => {
+      const s = decider18(champ);
+      assert.equal(s.route, 'exception', `${s.route}/${s.codeMessage}/${s.motif}`);
+      assert.notEqual(s.codeMessage, 'T18');
+    });
+  }
+  it('ligne « Commande : » écrite dans le message (impayé, arnaque) : exception, jamais T18', () => {
+    for (const fin of ['\nCommande : la collab de septembre est toujours impayée.', '\nCommande : vous êtes des arnaqueurs, plainte déposée.']) {
+      const s = decider18('partenariat', PROPOSITION + fin);
+      assert.notEqual(s.codeMessage, 'T18', fin);
+    }
+  });
+  it('témoins : champ « partenariat », « Partenariat / Collaboration », « UGC », « collaboration » : la ligne est ignorée, T18', () => {
+    for (const champ of ['partenariat', 'Partenariat / Collaboration', 'UGC', 'collaboration'])
+      assert.equal(`${decider18(champ).route}/${decider18(champ).codeMessage}`, 'modele_brow_x/T18', champ);
   });
 });

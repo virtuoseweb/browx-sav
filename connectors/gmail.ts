@@ -49,8 +49,11 @@ export interface MessageGmail {
   pieces?: PieceJointe[];
   // Noms de fichier des pièces du message (bruts et assainis), en mémoire seulement : retirés du texte transmis aux modèles (retirerNomsDePieces).
   nomsPieces?: string[];
-  // Invitation d'agenda (docs/routage.md R11 g) : l'arbre MIME contient une partie text/calendar en corps (sans nom de fichier, hors attachment)
-  // et toutes ses pièces sont des .ics ou du text/calendar (estPieceAgenda). Critère structurel, le texte n'est jamais lu. Présent seulement à true ; exclusionDuMessage en fait une notification.
+  // Invitation d'agenda PURE (docs/routage.md R11 g ; revue finale du 2026-11-17, condition positive) : une partie text/calendar en corps (sans
+  // nom de fichier, hors attachment) ENFANT DIRECT d'un multipart/alternative (formes Google et Outlook), toutes les pièces en .ics ou
+  // text/calendar (estPieceAgenda), un objet sans préfixe de réponse ni de transfert, et un texte sans « ? » (hors liens) ni marque de transfert
+  // (sans question propre). Le texte ne sert qu'à refuser l'exclusion, jamais à la donner. Présent seulement à true ; exclusionDuMessage en fait
+  // une notification. Tout le reste suit le chemin normal (la partie calendrier y est une pièce : piece_jointe_inattendue).
   invitationAgenda?: true;
 }
 
@@ -884,7 +887,129 @@ interface Collecte {
   pieces: boolean;
   liste: PieceJointe[];
   noms: string[]; // noms de fichier bruts de toutes les parties (jamais transmis : sert à les retirer du texte lu par les modèles)
-  calendrier: boolean; // une partie text/calendar en corps (sans nom, hors attachment), à n'importe quel niveau (R11 g)
+  calendrier: boolean; // une partie text/calendar en corps (sans nom, hors attachment), enfant direct d'un multipart/alternative (R11 g)
+  ics: string[]; // contenu décodé de ces parties calendrier (lu seulement pour prouver une invitation pure)
+}
+
+// Invitation pure, côté texte (revue finale, 2026-11-17) : l'objet n'a ni préfixe de réponse ni de transfert (« Re: », « TR: », « Fwd: »,
+// « AW: », « WG: », « R: », « I: », « RV: », « SV: »), et le texte n'a ni « ? » (liens retirés : un lien d'agenda en porte) ni marque de
+// transfert (« Original Appointment », « Message d'origine », « Forwarded message »…). Ne sert qu'à REFUSER l'exclusion (échec fermé).
+const PREFIXE_REPONSE_OU_TRANSFERT = /^\s*(?:re|tr|fw|fwd|aw|wg|rv|r|i|sv|vs|ref|réf|antw|enc)\s*(?:\[\d+\])?\s*:/i;
+const MARQUE_TRANSFERT = /original appointment|original message|forwarded message|message d.origine|message transf[ée]r[ée]|rendez-vous d.origine|mensaje (?:original|reenviado)|messaggio (?:originale|inoltrato)|urspr[üu]ngliche|weitergeleitete/i;
+function sansQuestionPropre(objet: string, texte: string): boolean {
+  const sansLiens = texte.replace(/(?:https?:\/\/|www\.)\S+/gi, ' ');
+  // Revue adverse, tour 3 : le « ? » est aussi cherché dans l'objet (sous Outlook, l'objet est le SUMMARY écrit par l'expéditrice).
+  // Tour 4 : « ？ » pleine chasse et autres formes de compatibilité repliées (NFKC) avant la recherche.
+  return !PREFIXE_REPONSE_OU_TRANSFERT.test(objet) && !/[?¿]/.test(`${objet}\n${sansLiens}`.normalize('NFKC')) && !MARQUE_TRANSFERT.test(texte);
+}
+
+// Revue adverse (2026-11-17) : « sans question propre » était approché par l'absence de « ? » (liste de refus, échec ouvert : « merci de me rappeler
+// à ce créneau au sujet de ma commande », « ? » avalé par un lien). Condition POSITIVE, exigée EN PLUS : la partie calendrier est lue, son SUMMARY
+// est écrit et sa DESCRIPTION vide (aucun texte libre de l'organisatrice), et chaque mot de l'objet et du texte visible (liens et adresses retirés)
+// appartient au gabarit fermé d'une invitation (jours, mois, heures, « Invitation », « Rejoindre », « Participants »…) ou au SUMMARY. Un seul autre
+// mot : la demande va à l'équipe (piece_jointe_inattendue), jamais ignorée en silence.
+const GABARIT_AGENDA = new Set(`invitation invitations mise a jour updated invite invited nouvel nouvelle evenement event rejoindre join la le les de du
+  au visioconference reunion meeting video google meet microsoft teams zoom participants participant organisateur organisatrice organizer invites guests
+  quand when ou where lieu location calendrier calendar agenda annule annulee canceled cancelled utc gmt heure heures h am pm paris europe
+  lundi mardi mercredi jeudi vendredi samedi dimanche lun mar mer jeu ven sam dim monday tuesday wednesday thursday friday saturday sunday mon tue wed
+  thu fri sat sun janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre janv fevr avr juil sept oct nov dec january
+  february march april may june july august september october november december jan feb apr jun jul aug sep`.split(/\s+/).filter(Boolean));
+const motsPlies = (t: string): string[] =>
+  t.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// Revue adverse, tour 3 (2026-11-17) : les mots du SUMMARY élargissaient le gabarit admis ; or le SUMMARY est un texte libre de l'expéditrice
+// (sous Outlook l'objet lui est égal, sous Google le corps le reprend) : « Colis 15432 jamais reçu, merci de me rappeler » était exclu en silence.
+// Le gabarit reste FERMÉ : SUMMARY, LOCATION et COMMENT de chaque VEVENT, l'objet et le texte n'admettent que ses mots et des nombres de quatre
+// chiffres au plus (heures, jours, années ; jamais un n° de commande) ; chaque DESCRIPTION est vide. Une invitation titrée « Appel SAV » va donc à
+// l'équipe (piece_jointe_inattendue), jamais ignorée.
+const motAgenda = (m: string): boolean => /^\d{1,4}$/.test(m) || GABARIT_AGENDA.has(m);
+// Revue adverse, tour 4 (2026-11-17) : seuls SUMMARY, LOCATION, COMMENT et DESCRIPTION étaient lus ; une demande écrite dans une autre propriété
+// (X-ALT-DESC, CONTACT, X-MICROSOFT-LOCATIONDISPLAYNAME, paramètre CN d'un participant) laissait l'invitation « pure », la demande ignorée en
+// silence. Condition POSITIVE : chaque ligne de chaque partie calendrier est lue ; seules les propriétés ADMISES ci-dessous laissent l'invitation
+// pure, chacune sous une forme fermée. Une ligne illisible, un composant autre que VCALENDAR, VEVENT, VTIMEZONE, STANDARD, DAYLIGHT ou VALARM
+// (VTODO, VJOURNAL…), une propriété ou un paramètre inconnus : l'invitation n'est pas pure, la demande va à l'équipe.
+const COMPOSANTS_ADMIS = new Set(['VCALENDAR', 'VEVENT', 'VTIMEZONE', 'STANDARD', 'DAYLIGHT', 'VALARM']);
+// Propriétés techniques : valeur d'un seul jeton (date, durée, règle, identifiant, statut, URL), sans espace.
+const TECHNIQUES = new Set(`VERSION CALSCALE METHOD UID DTSTART DTEND DTSTAMP DURATION CREATED LAST-MODIFIED SEQUENCE STATUS TRANSP CLASS PRIORITY
+  RRULE EXDATE RDATE RECURRENCE-ID TZOFFSETFROM TZOFFSETTO TZURL TRIGGER ACTION REPEAT URL X-WR-TIMEZONE X-GOOGLE-CONFERENCE
+  X-MICROSOFT-CDO-BUSYSTATUS X-MICROSOFT-CDO-IMPORTANCE X-MICROSOFT-CDO-INTENDEDSTATUS X-MICROSOFT-CDO-ALLDAYEVENT X-MICROSOFT-CDO-OWNERAPPTID
+  X-MICROSOFT-CDO-APPT-SEQUENCE X-MICROSOFT-CDO-INSTTYPE X-MICROSOFT-CDO-ATTENDEE-CRITICAL-CHANGE X-MICROSOFT-CDO-OWNER-CRITICAL-CHANGE
+  X-MICROSOFT-DISALLOW-COUNTER X-MICROSOFT-DONOTFORWARDMEETING X-MICROSOFT-REQUESTEDATTENDANCEMODE X-MICROSOFT-ISRESPONSEREQUESTED`.split(/\s+/).filter(Boolean));
+// Identifiants de produit et de fuseau (jamais saisis par l'expéditrice) : quelques mots, sans « ? » ni nombre de plus de quatre chiffres
+// hors version (« Google Calendar 70.9054 », « Romance Standard Time »).
+const IDENTIFIANTS = new Set(['PRODID', 'TZID', 'TZNAME', 'X-LIC-LOCATION']);
+// Texte libre lu par le gabarit fermé (SUMMARY, LOCATION, COMMENT) ; DESCRIPTION et X-ALT-DESC doivent être vides (balises et liens retirés).
+const LIBRES = new Set(['SUMMARY', 'LOCATION', 'COMMENT']);
+const VIDES = new Set(['DESCRIPTION', 'X-ALT-DESC']);
+// Personnes : valeur « mailto: » d'une adresse ; paramètre CN fait d'une adresse, des mots du gabarit ou du nom d'affichage de l'expéditrice.
+const PERSONNES = new Set(['ORGANIZER', 'ATTENDEE']);
+// Paramètres admis (valeur d'un seul jeton, TZID excepté) ; CN est lu à part. Tout autre (X-RESPONSE-COMMENT, ALTREP…) : pas pure.
+const PARAMETRES_ADMIS = new Set(['TZID', 'VALUE', 'LANGUAGE', 'CUTYPE', 'ROLE', 'PARTSTAT', 'RSVP', 'X-NUM-GUESTS', 'SENT-BY', 'FMTTYPE', 'RELATED', 'EMAIL']);
+interface LigneIcs { nom: string; parametres: [string, string][]; valeur: string }
+// Une ligne de contenu (RFC 5545 §3.1) : nom, paramètres (valeur entre guillemets possible, « : » compris), « : », valeur. null : illisible.
+function lireLigneIcs(ligne: string): LigneIcs | null {
+  const nom = /^[A-Za-z0-9-]+/.exec(ligne)?.[0];
+  if (nom === undefined) return null;
+  let i = nom.length;
+  const parametres: [string, string][] = [];
+  while (ligne[i] === ';') {
+    const p = /^;([A-Za-z0-9-]+)=((?:"[^"]*"|[^";:,]*)(?:,(?:"[^"]*"|[^";:,]*))*)/.exec(ligne.slice(i));
+    if (p === null) return null;
+    parametres.push([p[1]!.toUpperCase(), p[2]!.replace(/"/g, '')]);
+    i += p[0].length;
+  }
+  if (ligne[i] !== ':') return null;
+  return { nom: nom.toUpperCase(), parametres, valeur: ligne.slice(i + 1) };
+}
+const sansLiensNiAdresses = (t: string): string => t.replace(/(?:https?:\/\/|www\.)\S+/gi, ' ').replace(/(?:mailto:)?[^\s<>()"]+@[^\s<>()"]+/gi, ' ');
+const SYMBOLE = /[\p{Extended_Pictographic}\p{So}]/u;
+// « ? » refusé partout (HTML lu à côté du text/plain, SUMMARY, LOCATION, COMMENT) : sansQuestionPropre ne lit que le texte retenu.
+const texteAgenda = (t: string): boolean => {
+  const net = sansLiensNiAdresses(t.normalize('NFKC'));
+  return !SYMBOLE.test(net) && !/[?¿]/.test(net) && motsPlies(net).every(motAgenda);
+};
+const echapperIcs = (v: string): string => v.replace(/\\[nN]/g, '\n').replace(/\\([,;\\])/g, '$1').trim();
+function partieIcsPure(ics: string, nomExpediteur: string): boolean {
+  const nomAdmis = new Set(motsPlies(nomExpediteur));
+  const cnAdmis = (cn: string): boolean =>
+    !SYMBOLE.test(cn) && (/^[^\s@]+@[^\s@]+$/.test(cn.trim()) || motsPlies(cn).every((m) => motAgenda(m) || nomAdmis.has(m)));
+  let resumes = 0;
+  for (const brute of ics.replace(/\r?\n[ \t]/g, '').split(/\r?\n/)) {
+    if (brute.trim() === '') continue;
+    const l = lireLigneIcs(brute);
+    if (l === null) return false;
+    for (const [p, v] of l.parametres) {
+      if (p === 'CN') {
+        if (!PERSONNES.has(l.nom) || !cnAdmis(v)) return false;
+      } else if (!PARAMETRES_ADMIS.has(p) || (p !== 'TZID' && /\s/.test(v.trim()))) return false;
+    }
+    const v = l.valeur;
+    if (l.nom === 'BEGIN' || l.nom === 'END') {
+      if (!COMPOSANTS_ADMIS.has(v.trim().toUpperCase())) return false;
+    } else if (TECHNIQUES.has(l.nom)) {
+      if (/\s/.test(v.trim())) return false;
+    } else if (IDENTIFIANTS.has(l.nom)) {
+      if (/[?¿]/.test(v.normalize('NFKC')) || /\d{5,}/.test(v.replace(/\d+\.\d+/g, ''))) return false;
+    } else if (PERSONNES.has(l.nom)) {
+      if (!/^mailto:[^\s@]+@[^\s@]+$/i.test(v.trim())) return false;
+    } else if (VIDES.has(l.nom)) {
+      const texte = echapperIcs(v).replace(/<[^>]*>/g, ' ').replace(/&(?:nbsp|#160|#xa0);/gi, ' ');
+      if (sansLiensNiAdresses(texte).trim() !== '') return false;
+    } else if (LIBRES.has(l.nom)) {
+      const texte = echapperIcs(v);
+      if (l.nom === 'SUMMARY') {
+        if (texte === '') return false;
+        resumes++;
+      }
+      if (!texteAgenda(texte.normalize('NFKC'))) return false;
+    } else return false;
+  }
+  return resumes > 0;
+}
+// `textes` : texte visible retenu ET, s'il y a un text/plain, texte visible de toute partie HTML (sinon jamais lue : revue adverse, tour 4).
+function invitationPure(objet: string, textes: readonly string[], ics: readonly string[], nomExpediteur: string): boolean {
+  if (ics.length === 0) return false;
+  if (!ics.every((c) => partieIcsPure(c, nomExpediteur))) return false;
+  return [objet, ...textes].every((t) => texteAgenda(t.normalize('NFKC')));
 }
 
 // Pièce d'une invitation d'agenda (R11 g) : type text/calendar ou application/ics, ou nom en .ics. Une autre pièce (photo, PDF) garde le chemin normal.
@@ -920,12 +1045,16 @@ function decrire(p: BrutPartie, mime: string, enLigne: boolean): PieceJointe {
   };
 }
 
-function parcourir(p: BrutPartie, c: Collecte): void {
+function parcourir(p: BrutPartie, c: Collecte, parent = ''): void {
   const mime = (p.mimeType ?? '').toLowerCase();
   if (p.filename) c.noms.push(p.filename);
-  // Avant tout retour : seule une partie text/calendar sans nom de fichier ni disposition attachment (corps d'une alternative, formes Google et
-  // Outlook) marque une invitation ; un .ics joint par une cliente (text/calendar en pièce, nommé en ligne ou sans disposition) n'en est pas une.
-  if (mime === 'text/calendar' && !p.filename && !/^\s*attachment/i.test(enteteDePartie(p, 'content-disposition'))) c.calendrier = true;
+  // Avant tout retour : seule une partie text/calendar sans nom de fichier ni disposition attachment, ENFANT DIRECT d'un multipart/alternative
+  // (corps d'une invitation Google ou Outlook) marque une invitation ; un .ics joint par une cliente (text/calendar en pièce, nommé en ligne ou
+  // sans disposition) ou une partie calendrier posée dans un multipart/mixed à côté de sa question n'en est pas une (revue finale, 2026-11-17).
+  if (mime === 'text/calendar' && !p.filename && !/^\s*attachment/i.test(enteteDePartie(p, 'content-disposition')) && parent === 'multipart/alternative') {
+    c.calendrier = true;
+    if (p.body?.data) c.ics.push(decoderOctets(p.body.data, enteteDePartie(p, 'content-type') || mime));
+  }
   // E-mail joint ou pièce déclarée en attachment : jamais lu, même sans nom de fichier ; décrit sans descendre dans ses parties.
   if (mime === 'message/rfc822' || /^\s*attachment/i.test(enteteDePartie(p, 'content-disposition'))) {
     c.pieces = true;
@@ -939,13 +1068,18 @@ function parcourir(p: BrutPartie, c: Collecte): void {
     return;
   }
   if (p.parts?.length) {
-    for (const sous of p.parts) parcourir(sous, c);
+    for (const sous of p.parts) parcourir(sous, c, mime);
     return;
   }
   const type = enteteDePartie(p, 'content-type') || mime;
   if (mime === 'text/plain' && p.body?.data) c.plain.push(decoderOctets(p.body.data, type));
   else if (mime === 'text/html' && p.body?.data) c.html.push(decoderOctets(p.body.data, type));
   else if (p.body?.attachmentId && !mime.startsWith('text/')) {
+    c.pieces = true;
+    c.liste.push(decrire(p, mime, false));
+  } else if (mime === 'text/calendar') {
+    // Revue finale (2026-11-17) : une partie calendrier sans nom n'est jamais ignorée en silence ; hors invitation pure, elle est une pièce et la
+    // demande reste à l'équipe (piece_jointe_inattendue). Dans une invitation pure, estPieceAgenda la compte comme pièce d'agenda.
     c.pieces = true;
     c.liste.push(decrire(p, mime, false));
   }
@@ -1047,6 +1181,15 @@ function retirerInvisibles(texte: string): { texte: string; invisibles: boolean;
   return { texte: sansEtiquettes.replace(FORMAT, ''), invisibles, place: invisibles ? placeDesInvisibles(texte) : { rang: 0, enTeteDeLigne: false, rangDernier: 0 } };
 }
 
+// Textes lus pour une invitation pure : le texte retenu et, quand un text/plain a écarté le HTML, le texte visible de ce HTML (une partie
+// HTML hors de l'alternative n'était jamais lue). Un HTML trop long ou qui masque du texte : refus (échec fermé, liste vide impossible).
+function textesAgenda(plain: string, brutHtml: string, retenu: string): string[] {
+  if (!plain || brutHtml.trim() === '') return [retenu];
+  if (brutHtml.length > HTML_MAX) return [retenu, '?'];
+  const h = separerMasque(brutHtml);
+  return [retenu, retirerInvisibles(h.visible).texte, ...(h.masque.trim() === '' ? [] : ['?'])];
+}
+
 export function decoderMessage(brut: BrutMessage): MessageGmail {
   const payload = brut.payload ?? {};
   const entetes: Record<string, string> = {};
@@ -1054,7 +1197,7 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     const cle = h.name.toLowerCase();
     if (ENTETES_UTILES.has(cle) && !(cle in entetes)) entetes[cle] = h.value;
   }
-  const c: Collecte = { plain: [], html: [], pieces: false, liste: [], noms: [], calendrier: false };
+  const c: Collecte = { plain: [], html: [], pieces: false, liste: [], noms: [], calendrier: false, ics: [] };
   parcourir(payload, c);
   const { texte: plain, invisibles: invisiblesPlain, place: placePlain } = retirerInvisibles(c.plain.join('\n').trim());
   const brutHtml = c.html.join('\n');
@@ -1083,7 +1226,10 @@ export function decoderMessage(brut: BrutMessage): MessageGmail {
     piecesJointes: c.pieces,
     pieces: c.liste,
     nomsPieces: [...new Set(c.noms.flatMap((n) => [n, assainirNomPiece(n)]).filter((n) => n !== ''))],
-    ...(c.calendrier && c.liste.every(estPieceAgenda) ? { invitationAgenda: true as const } : {}),
+    ...(c.calendrier && c.liste.every(estPieceAgenda) && sansQuestionPropre(decoderMotsEncodes(entetes.subject ?? ''), visibleHtml === null ? plain : visibleHtml.texte) &&
+      invitationPure(decoderMotsEncodes(entetes.subject ?? ''), textesAgenda(plain, brutHtml, visibleHtml === null ? plain : visibleHtml.texte), c.ics, analyserAdresse(entetes.from ?? '').nom)
+      ? { invitationAgenda: true as const }
+      : {}),
   };
 }
 
