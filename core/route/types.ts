@@ -276,6 +276,30 @@ export interface Entree {
   historiqueEnvois: { modele: string; ilYaJours: number; planifie?: boolean; intention?: string | null; commande?: string | null; filId?: string }[]; // nos envois automatiques récents (R4) ; planifie : pas encore parti, avec l'intention A de sa décision
   doublons: { autresFils: number; elu: boolean };
   corroboration: boolean; // R13 c : corroboration indépendante de l'identité
+  // Moteur de conversation (lot 3, tranche 2, interrupteur `moteur_actif`, coupé par défaut) : posé par le seul passage d'ombre, au routage final. Absent
+  // ou faux : le routeur rend EXACTEMENT les sorties d'avant (fixtures/routage/sorties-reference.json). Vrai : une sortie `intention_*_sans_flux` d'un
+  // premier message passe toutes les gardes, puis rend la même exception avec `diagnostic.reprise` (core/moteur.ts choisit ensuite, ou non).
+  moteurActif?: boolean;
+}
+
+// Faits d'une reprise (lot 3, tranche 2) : des codes seulement, jamais un texte de la cliente. Lus par core/route/conditions.ts.
+export interface FaitsReprise {
+  exceptionOrigine: string; // exception d'origine (intention_<intention>_sans_flux), rendue telle quelle par le routeur
+  intention: Intention;
+  numeroRetenu: string | null;
+  numeroFaible: boolean;
+  numerosStricts: number; // n° forts et faibles lus
+  numerosNonAncres: number;
+  familles: string[]; // familles actives du §2.1 (hors « livre » et « demande »), plus `livreNonRecu`
+  signaux: string[];
+  sousType: string | null;
+  citationPresente: boolean; // citation d'un historique dans la partie lue
+  objetDeReponse: boolean; // « Re: » hors notification de la boutique
+  commandeAvantMessage: boolean; // commande lue ou historique non lu (échec fermé)
+  remboursement: boolean; // mot de remboursement lu (veto commun, prolonge celui de T1, T10, T11, T12)
+  identiteConfirmee: boolean | null; // R13 ; null : aucune commande retenue
+  vetosTexte: string[]; // refus des branches T20 à T22 lus dans la partie écrite (core/route/lexiques.ts vetosFaq), en codes
+  paysTiersListe: boolean; // un pays de la liste fermée de T20 (PAYS_TIERS_DOUANE) est écrit
 }
 
 export interface Diagnostic {
@@ -298,6 +322,8 @@ export interface Diagnostic {
   // `lu` : faux quand le texte n'a rien donné de fiable (A et B arrêtés à une porte de classification, ou classifieurs non appelés) : leurs lectures ne sont pas écrites.
   // `codeMessage` : le modèle que le texte aurait envoyé (G4 : le passage ne lit la pièce que pour un code de CODES_OUVRABLES_PIECE ; mesure).
   texteInattendu?: { route: Route; motif: string; lu: boolean; codeMessage: CodeMessage | null };
+  // Reprise par le moteur de conversation (Entree.moteurActif vrai seulement) : toutes les gardes sont passées, la sortie reste l'exception d'origine.
+  reprise?: FaitsReprise;
 }
 
 export interface Sortie {

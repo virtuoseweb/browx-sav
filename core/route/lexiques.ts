@@ -759,9 +759,13 @@ export function lieuFinalApresPays(texteBrut: string): string {
 }
 export function questionDouane(texteBrut: string, noms: readonly (string | null)[] = []): boolean {
   const r = replieDe(texteBrut);
-  return motifsDans(MOTS_DOUANE, r) && motifsDans(PAYS_TIERS_DOUANE, r) && !motifsDans(PAIEMENT_OU_PLAINTE, r, 0) && !motifsDans(POSSESSIF_COLIS, r, 0) &&
-    !/[€$£]/.test(texteBrut) && nbInterrogations(texteBrut) <= 1 && vocabulaireFerme(lieuFinalApresPays(texteBrut), VOCABULAIRE_T20, noms, new Set());
+  return motifsDans(MOTS_DOUANE, r) && paysTiersDouane(r) && !paiementOuPlainte(r) && !possessifColis(r) &&
+    !deviseEcrite(texteBrut) && nbInterrogations(texteBrut) <= 1 && vocabulaireFerme(lieuFinalApresPays(texteBrut), VOCABULAIRE_T20, noms, new Set());
 }
+const paysTiersDouane = (r: string): boolean => motifsDans(PAYS_TIERS_DOUANE, r);
+const paiementOuPlainte = (r: string): boolean => motifsDans(PAIEMENT_OU_PLAINTE, r, 0);
+const possessifColis = (r: string): boolean => motifsDans(POSSESSIF_COLIS, r, 0);
+const deviseEcrite = (texteBrut: string): boolean => /[€$£]/.test(texteBrut);
 
 // T21 : boutique physique ou retrait sur place ; vocabulaire fermé ; aucun possessif de commande ou de colis, ni suivi, relais, locker ; au plus un « ? ».
 const BOUTIQUE_PHYSIQUE = [
@@ -774,8 +778,9 @@ export const VOCABULAIRE_T21 = vocabulaire(`${POLITESSE} je j' j'ai ai souhaiter
   boutiques physique physiques magasin magasins showroom point points vente ventes venir chercher brow x browx marque gamme gammes kits kit cils nous vos votre que`);
 export function questionBoutique(texteBrut: string, noms: readonly (string | null)[] = []): boolean {
   const r = replieDe(texteBrut);
-  return motifsDans(BOUTIQUE_PHYSIQUE, r) && !motifsDans(POSSESSIF_COMMANDE, r, 0) && nbInterrogations(texteBrut) <= 1 && vocabulaireFerme(texteBrut, VOCABULAIRE_T21, noms);
+  return motifsDans(BOUTIQUE_PHYSIQUE, r) && !possessifCommande(r) && nbInterrogations(texteBrut) <= 1 && vocabulaireFerme(texteBrut, VOCABULAIRE_T21, noms);
 }
+const possessifCommande = (r: string): boolean => motifsDans(POSSESSIF_COMMANDE, r, 0);
 
 // T22 : une créatrice demande comment OBTENIR les produits (verbe d'obtention et objet produit) ; vocabulaire fermé ; aucun mot de formation, de
 // partenariat, d'argent ou de revente ; au plus un « ? ». La phrase « nous ne distribuons pas de produits gratuits » est celle de l'équipe (dossier 55).
@@ -794,9 +799,35 @@ const ACHAT_FAIT_A = [motif('ai|jai|avons|ont', 0)];
 const ACHAT_FAIT_B = [motif('acheter|achete|achetee|achetes|achetees|commander|commande|commandee|commandes|commandees', 0)];
 export function questionObtention(texteBrut: string, noms: readonly (string | null)[] = []): boolean {
   const r = replieDe(texteBrut);
-  return motifsDans(VERBES_OBTENTION, r) && motifsDans(OBJETS_PRODUIT, r) && !motifsDans(HORS_ORIENTATION, r, 0) && !suivi(r, ACHAT_FAIT_A, ACHAT_FAIT_B, 3) && nbInterrogations(texteBrut) <= 1 &&
+  return motifsDans(VERBES_OBTENTION, r) && motifsDans(OBJETS_PRODUIT, r) && !horsOrientation(r) && !achatFait(r) && nbInterrogations(texteBrut) <= 1 &&
     vocabulaireFerme(texteBrut, VOCABULAIRE_T22, noms);
 }
+const horsOrientation = (r: string): boolean => motifsDans(HORS_ORIENTATION, r, 0);
+const achatFait = (r: string): boolean => suivi(r, ACHAT_FAIT_A, ACHAT_FAIT_B, 3);
+
+// Moteur de conversation (lot 3, tranche 2, revue adverse) : les REFUS des branches T20 à T22, séparés de leurs déclencheurs. L'IA remplace le déclencheur
+// (et le vocabulaire fermé) ; ces refus restent au code, pour TOUTES les fiches de FAQ (union : un refus d'une branche vaut pour les trois). En plus des
+// listes ci-dessus : plainte ou litige écrits (le vocabulaire fermé les refusait) et tout chiffre (aucun vocabulaire fermé n'admettait de nombre).
+const PLAINTE_OU_LITIGE = ['plainte*', 'plaindre', 'arnaque*', 'arnaqu*', 'escroc*', 'escroquerie*', 'avocat*', 'litige*', 'tribunal', 'justice', 'scam*', 'fraud*', 'lawyer*'];
+// Possessif à distance (« mes prochaines commandes », « mon tout dernier colis ») : le vocabulaire fermé refusait l'adjectif intercalé.
+const POSSESSIF_A = [motif('ma|mon|mes|ta|ton|tes|sa|son|ses', 0)];
+const POSSESSIF_B = [motif('commande|commandes|colis|achat|achats|livraison|livraisons', 0)];
+export const VETOS_FAQ = ['paiement_ou_plainte', 'devise', 'possessif', 'achat_fait', 'hors_orientation', 'plusieurs_questions', 'chiffre'] as const;
+export type VetoFaq = (typeof VETOS_FAQ)[number];
+export function vetosFaq(texteBrut: string): VetoFaq[] {
+  const r = replieDe(texteBrut);
+  const lus: VetoFaq[] = [];
+  if (paiementOuPlainte(r) || motifsDans(PLAINTE_OU_LITIGE, r, 0)) lus.push('paiement_ou_plainte');
+  if (deviseEcrite(texteBrut)) lus.push('devise');
+  if (possessifColis(r) || possessifCommande(r) || suivi(r, POSSESSIF_A, POSSESSIF_B, 3)) lus.push('possessif');
+  if (achatFait(r)) lus.push('achat_fait');
+  if (horsOrientation(r)) lus.push('hors_orientation');
+  if (nbInterrogations(texteBrut) > 1) lus.push('plusieurs_questions');
+  if (/\p{Nd}/u.test(texteBrut.normalize('NFKC'))) lus.push('chiffre');
+  return lus;
+}
+// T20 : la réponse dit « en dehors de l'Union européenne » ; seul un pays de la liste fermée validée par Brow.X la rend juste (jamais les Canaries ni l'outre-mer).
+export const paysTiersDouaneEcrit = (texteBrut: string): boolean => paysTiersDouane(replieDe(texteBrut));
 
 // T13, négation (revue adverse, tour 3) : « ne », « n' », « plus » (et « no longer ») ne sont plus dans le vocabulaire ; « je ne souhaite plus
 // annuler » ou « je ne voudrais plus, s'il vous plaît, changer » restent à l'équipe. Seule la raison courante, écrite telle quelle et close par

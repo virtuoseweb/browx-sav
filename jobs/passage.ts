@@ -36,7 +36,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { inArray, sql as sqlBrut } from 'drizzle-orm';
 import { classifieurA, classifieurB } from '../core/classifieurs.ts';
-import type { EntreeA, EntreeB, ResultatClassifieur, UsageClassifieur } from '../core/classifieurs.ts';
+import type { EntreeA, EntreeB, ResultatClassifieur, ResultatStructure, UsageClassifieur } from '../core/classifieurs.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { REGLE_DOUBLON_PLANIFIE, categorieCanonique, router, sousRaisons } from '../core/route.ts';
 import { memeJourParis, partiesParis } from '../core/route/calendrier.ts';
@@ -51,6 +51,8 @@ import type { CommandeShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
 import { budgetNeuf, lirePiecesDuFil } from '../core/lecture-pieces.ts';
+import { choisirModele, deciderMoteur, moteurActif } from '../core/moteur.ts';
+import type { BudgetMoteur, ChoisirModele, ChoixMoteur } from '../core/moteur.ts';
 import type { AppelPiece, BudgetPieces, ClientPieces, DescriptionPiece } from '../core/lecture-pieces.ts';
 import { contexteDesPieces, contexteLecture } from '../core/route/pieces.ts';
 import type { CodesPiece, LecturePieces } from '../core/route/pieces.ts';
@@ -296,6 +298,9 @@ export interface Sources extends SourcesIdentite {
   // Lot IA-2 : statut d'expédition et suivis d'une commande pour l'enquête (connectors/shopify.ts, suiviDeCommande). Optionnel : absent, le
   // fait Shopify de l'enquête vaut « indisponible ». Une seule requête, sans réessai, coupée par `signal` (délai de l'enquête).
   suiviDeCommande?(numero: string, signal: AbortSignal): Promise<SuiviShopify | null>;
+  // Moteur de conversation (lot 3, tranche 2, core/moteur.ts) : choix d'un modèle parmi les admissibles, appelé seulement si ParametresPassage.moteur
+  // est passé (jamais par main : seule l'ombre le passe). Absent : aucune reprise possible.
+  choisirModele?: ChoisirModele;
   // Lecture des pièces par l'IA (core/lecture-pieces.ts) : contenu d'une pièce (Gmail, GET seul, borné à `max` octets) et client Claude. Optionnels :
   // absents, une pièce à lire devient pieces_non_lues (raison `arret`), jamais une décision sans lecture.
   lirePiece?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>;
@@ -390,6 +395,10 @@ export interface ParametresPassage {
   // fil lu comme avant) ; `faitsLus` reçoit, pour chaque décision, si elle a lu un fait modifiable (faitsModifiablesLus). Un passage réel les ignore.
   etatSimule?: EtatSimule | null;
   faitsLus?: (filId: string, lus: boolean) => void;
+  // Moteur de conversation (lot 3, tranche 2) : posé par l'ombre seule (jobs/ombre-humain.ts), JAMAIS par main (test de source, jobs/passage-moteur.test.ts).
+  // Absent : le routeur rend les sorties d'avant la tranche (Entree.moteurActif absent), aucun appel ; sa présence vaut interrupteur moteur_actif ouvert (lu par l'ombre). `valides` : codes
+  // validés (porte H8) ; `ombre` : un code non validé reste admissible (route du jour : exception) ; `budget` : partagé par l'exécution (plafond, arrêt).
+  moteur?: { valides: ReadonlySet<string>; ombre: boolean; budget: BudgetMoteur; ecrireAppel?: (r: ResultatStructure<ChoixMoteur>) => Promise<unknown> };
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
@@ -992,6 +1001,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
       }));
       if (x.pieces !== undefined) entree = { ...entree, pieces: x.pieces }; // G4 : codes lus à la préparation, jamais relus
+      // Moteur (lot 3, tranche 2) : interrupteur et budget lus au routage final seulement ; absent, l'entrée d'avant (aucune clé posée).
+      // Budget épuisé ici : l'ombre s'arrête avant (jobs/ombre-humain.ts) ; si cela arrivait, compté, jamais silencieux.
+      if (p.moteur !== undefined && sources.choisirModele !== undefined) {
+        if (moteurActif(true, p.moteur.budget)) entree = { ...entree, moteurActif: true };
+        else compter('moteur_plafond_routage');
+      }
       sortie = router(entree);
     } catch (e) {
       journal(`fil ${hacherId(x.f.filId)} : routage en échec (${cleErreurLecture(e)})`);
@@ -1008,6 +1023,15 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       }
       ({ entree, sortie } = lu);
     } else if (sortie.motif === 'pieces_a_lire') sortie = repliPiecesALire(entree);
+    // Reprise (diagnostic.reprise, toutes les gardes passées) : le moteur choisit un modèle admissible ou rend la main. Jamais pour un doublon non
+    // authentifié (sa sortie est remplacée plus bas).
+    if (!nonAuthentifie && p.moteur !== undefined && sources.choisirModele !== undefined && sortie.diagnostic.reprise !== undefined) {
+      const m = p.moteur;
+      sortie = await deciderMoteur({
+        sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: m.valides, ombre: m.ombre, budget: m.budget,
+        choisir: sources.choisirModele, compter, ...(m.ecrireAppel ? { ecrireAppel: m.ecrireAppel } : {}),
+      });
+    }
     if (nonAuthentifie) {
       compter('doublon_non_authentifie');
       const exception = { ...exceptionHorsRouteur('doublon_non_authentifie', 'R11 e'), urgente: sortie.urgente };
@@ -1432,6 +1456,7 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     clientParNom: (nom) => clientParNomExact(shopify, jeton, nom),
     classifierA: (e) => classifieurA(claude, e),
     classifierB: (e) => classifieurB(claude, e),
+    choisirModele: (message, liste) => choisirModele(claude, message, liste),
     suiviDeCommande: (numero, signal) => suiviDeCommande(shopify, jeton, numero, { essais: 1, signal }),
     lirePiece: (messageId, attachmentId, max) => getAttachment(gmail, messageId, attachmentId, max),
     clientPieces: claude,

@@ -70,9 +70,13 @@ export const CLE_SOUS_CATEGORIE = 'sous_categorie_active';
 export { CLE_LECTURE_PIECES };
 // Conversations rejouées par passage de la mesure d'ombre (store/ombre-fils.ts : valeur de départ et bornes) : fait travailler l'IA, réservé à l'administration dans les deux sens.
 export { CLE_FILS_REJOUES };
+// Moteur de conversation (lot 3, tranche 2, core/route/catalogue.ts CLE_MOTEUR) : seul `oui` ouvre, réservé à l'administration dans les deux sens (il
+// fait travailler l'IA). Ouvert, il ne joue qu'en ombre (jobs/ombre-humain.ts) : aucun passage réel ne l'appelle. Recopiée ici pour ne pas charger le
+// routeur dans l'application ; store/reglages.test.ts vérifie l'égalité.
+export const CLE_MOTEUR = 'moteur_actif';
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
-  CLE_LECTURE_PIECES, CLE_FILS_REJOUES,
+  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR,
 ];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
@@ -99,7 +103,7 @@ const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
 // Valeur effective par la fonction du moteur qui lit cette clé (absent = position sûre) ; lève sur une valeur inconnue.
 export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE) return brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_LECTURE_PIECES) return lectureOuverte(brute) ? 'oui' : 'non';
   if (cle === CLE_FILS_REJOUES) return String(ombreFilsDeValeur(brute));
   if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
@@ -132,7 +136,7 @@ export function validerReglage(cle: string, valeur: string): string {
 // Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
@@ -211,7 +215,7 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     const illisible = avantEffectif === null && !(d.cle === 'interrupteur_arret' && apres === 'oui');
     if ((illisible || sensDuChangement(d.cle, avant, apres) === 'depart') && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // L'enquête par dossier (lot IA-2) appelle Claude : réservée à l'administration dans les deux sens (brief U7), couper compris.
-    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     const fermeture = d.cle.startsWith('disjoncteur_') && apres === 'ferme';
     if (fermeture && !d.verifie) throw new RefusReglage('verification_requise');
     await requeteEcrireParametre(tx, d.cle, apres);

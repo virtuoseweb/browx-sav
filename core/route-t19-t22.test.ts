@@ -362,12 +362,12 @@ describe('revue lot 12 : T22 et T20 exigent l\'historique du demandeur lu', () =
 
 describe('revue lot 12 : T19 et remboursement', () => {
   const suivi = (texte: string) => decider(texte, { intention: 'suivi_colis', canal: 'email', categorie: null, commande: {}, a: { numero: '15432' }, b: { numero: '15432' } });
-  it('un mot de remboursement : jamais T19 (T11 reste, comme avant le lot)', () => {
+  it('un mot de remboursement : jamais T19 ni T11 (exception d avant T11)', () => {
     for (const t of [
       'Bonjour, quand serai-je remboursée de ma commande #15432 ?', 'Bonjour, quand arrive ma commande #15432 ? Sinon je veux être remboursée.',
       'Bonjour, quand arrive ma commande #15432 ? Je demande le remboursement.', 'Bonjour, quand arrive ma commande #15432 ? Remboursez-moi.',
     ]) assert.notEqual(suivi(t).codeMessage, 'T19', t);
-    assert.equal(suivi('Bonjour, quand arrive ma commande #15432 ? Sinon remboursez-moi.').codeMessage, 'T11');
+    assert.equal(suivi('Bonjour, quand arrive ma commande #15432 ? Sinon remboursez-moi.').codeMessage, null); // veto remboursement de T11 (2026-11-17)
   });
 });
 

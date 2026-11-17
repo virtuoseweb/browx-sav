@@ -326,6 +326,24 @@ const corpsDe = (code: CodeMessage, v: Parameters<typeof rendreMessage>[1] = {})
 
 // --- 1. Planification ---
 
+describe('lot 3, tranche 2 : un choix du moteur (étape moteur_*) n\'est jamais planifié', () => {
+  it('route du jour égale à la route, date d\'envoi posée, code hors des modèles fermés, mode envoi : refusé, aucune ligne, compté', async () => {
+    const w = monde();
+    w.fils.fm = filClient('fm');
+    // Les trois autres barrières levées à dessein : seule la garde d'étape refuse.
+    const s = sortie('T6', { diagnostic: { ...diagnostic(null), etape: 'moteur_choix' } });
+    assert.equal(s.routeAujourdhui, s.route);
+    assert.notEqual(s.envoiAuPlusTot, null);
+    await w.planifier(contexte('fm', s));
+    assert.deepEqual(w.envois.filter((e) => e.filId === 'fm'), []);
+    assert.equal(w.ecriture.comptes.envoi_refuse_moteur, 1);
+    // Témoin : la même sortie hors étape moteur est planifiée.
+    w.fils.ft = filClient('ft');
+    await w.planifier(contexte('ft', sortie('T6')));
+    assert.equal(w.envois.filter((e) => e.filId === 'ft').length, 1);
+  });
+});
+
 describe('planification à la décision : une ligne planifie, rien d\'écrit dehors', () => {
   it('mode effectif envoi, message non bloqué : ligne planifie (au_plus_tot, Message-ID du domaine de la boîte, demandeur haché), aucun appel dehors', async () => {
     const w = monde();

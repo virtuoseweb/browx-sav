@@ -48,9 +48,11 @@ export interface ErreurClassifieur {
   fatale: boolean;
 }
 
-export type ResultatClassifieur =
-  | { ok: true; modele: string; sortie: SortieClassifieur; usage: UsageClassifieur }
+// Résultat d'un appel à sortie structurée (classifieurs A et B ; moteur de conversation, core/moteur.ts).
+export type ResultatStructure<T> =
+  | { ok: true; modele: string; sortie: T; usage: UsageClassifieur }
   | { ok: false; modele: string; erreur: ErreurClassifieur; usage: UsageClassifieur };
+export type ResultatClassifieur = ResultatStructure<SortieClassifieur>;
 
 // Schéma snake_case de fixtures/routage/classifications.json, plus raison_sociale (R5, C7).
 // Le SDK range enum et bornes dans la description du schéma sans les imposer au serveur :
@@ -269,7 +271,7 @@ const usageDe = (usage: any): UsageClassifieur => ({
   cacheReadTokens: usage?.cache_read_input_tokens ?? 0,
 });
 
-const echec = (modele: string, motif: MotifErreur, detail: string, usage: UsageClassifieur, drapeaux: { transitoire?: boolean; fatale?: boolean; champ?: string } = {}): ResultatClassifieur => ({
+const echec = (modele: string, motif: MotifErreur, detail: string, usage: UsageClassifieur, drapeaux: { transitoire?: boolean; fatale?: boolean; champ?: string } = {}): ResultatStructure<never> => ({
   ok: false,
   modele,
   erreur: { motif, detail, ...(drapeaux.champ ? { champ: drapeaux.champ } : {}), transitoire: drapeaux.transitoire ?? false, fatale: drapeaux.fatale ?? false },
@@ -291,7 +293,7 @@ const champFautif = (erreur: { issues: ReadonlyArray<{ path: ReadonlyArray<Prope
 
 const dormirParDefaut = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function executer(
+function executer(
   client: ClassifierClient,
   modele: string,
   systeme: string,
@@ -299,6 +301,24 @@ async function executer(
   contenu: string,
   options: ClassifyOptions,
 ): Promise<ResultatClassifieur> {
+  return executerStructure(client, { modele, systeme, schema, contenu, versSortie }, options);
+}
+
+// Appel commun à sortie structurée : un seul modèle, aucun outil, effort bas, validation zod locale, un nouvel essai sur une sortie malformée,
+// réessais sur panne passagère. Partagé par A, B et le moteur de conversation (core/moteur.ts) : mêmes garanties, mêmes erreurs typées.
+export interface ParametresStructure<S extends z.ZodTypeAny, T> {
+  modele: string;
+  systeme: string;
+  schema: S;
+  contenu: string;
+  versSortie: (brut: z.infer<S>) => T;
+}
+export async function executerStructure<S extends z.ZodTypeAny, T>(
+  client: ClassifierClient,
+  p: ParametresStructure<S, T>,
+  options: ClassifyOptions = {},
+): Promise<ResultatStructure<T>> {
+  const { modele, systeme, schema, contenu } = p;
   const maxEssais = options.maxAttempts ?? 4;
   const delaiDeBaseMs = options.baseDelayMs ?? 2000;
   const dormir = options.sleep ?? dormirParDefaut;
@@ -317,7 +337,7 @@ async function executer(
   // Un seul nouvel essai (même appel) sur une sortie vide, illisible ou hors schéma ; l'usage des deux appels est cumulé.
   let nouvelEssaiFait = false;
   let usageCumule = USAGE_NUL;
-  const malformee = (motif: MotifErreur, detail: string, usage: UsageClassifieur, champ?: string): ResultatClassifieur | null => {
+  const malformee = (motif: MotifErreur, detail: string, usage: UsageClassifieur, champ?: string): ResultatStructure<T> | null => {
     usageCumule = sommeUsage(usageCumule, usage);
     if (!nouvelEssaiFait) {
       nouvelEssaiFait = true;
@@ -368,7 +388,7 @@ async function executer(
       if (fin) return fin;
       continue;
     }
-    return { ok: true, modele, sortie: versSortie(verifie.data), usage: sommeUsage(usageCumule, usage) };
+    return { ok: true, modele, sortie: p.versSortie(verifie.data), usage: sommeUsage(usageCumule, usage) };
   }
 }
 

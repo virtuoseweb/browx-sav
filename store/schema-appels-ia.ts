@@ -11,7 +11,8 @@ const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'
 // tri_A / tri_B : classifieurs du passage (Haiku, Sonnet) ; sous_categorie : détail de « Autre » ; enquete : enquête et proposition de réponse
 // (même modèle, même passage) ; agent : questions de l'équipe ; juge : script de concordance ; evaluation : eval/classify-run.ts ; pieces : lecture
 // des pièces jointes par l'IA (core/lecture-pieces.ts, migration 0032), une ligne par appel.
-export const USAGES_IA = ['tri_A', 'tri_B', 'sous_categorie', 'enquete', 'agent', 'juge', 'evaluation', 'autre', 'pieces'] as const;
+// moteur : choix d'un modèle par le moteur de conversation en ombre (core/moteur.ts, lot 3 tranche 2, migration 0041), une ligne par appel.
+export const USAGES_IA = ['tri_A', 'tri_B', 'sous_categorie', 'enquete', 'agent', 'juge', 'evaluation', 'autre', 'pieces', 'moteur'] as const;
 export type UsageIA = (typeof USAGES_IA)[number];
 
 export const appelsIa = pgTable('appels_ia', {

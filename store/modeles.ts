@@ -15,6 +15,7 @@ import {
   CODES_MODELE, DOSSIER_MODELES, ErreurModele, empreinteModele, estCodeModele, fichierDuModele, lireMd, validerModele,
 } from '../core/modeles.ts';
 import type { CodeModele } from '../core/modeles.ts';
+import { CLE_MOTEUR, moteurOuvertDeValeur } from '../core/route/catalogue.ts';
 import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 import { FLUX } from './db.ts';
 import type { Db } from './db.ts';
@@ -25,7 +26,7 @@ export const MOTIF_ENREGISTREMENT = 'enregistrement';
 export const motifRetour = (id: number): string => `retour_version_${id}`;
 export const MOTIF_RETOUR_FICHIER = 'retour_fichier';
 
-export type CodeRefusModele = 'code_inconnu' | 'auteur_invalide' | 'version_inconnue' | 'modele_invalide' | 'version_changee';
+export type CodeRefusModele = 'code_inconnu' | 'auteur_invalide' | 'version_inconnue' | 'modele_invalide' | 'version_changee' | 'version_inactive';
 
 // Code court seulement, plus le détail du parseur (code et noms de variables, jamais une valeur) pour une erreur lisible.
 export class RefusModele extends Error {
@@ -120,6 +121,49 @@ export async function lecturePiecesOuverte(db: Pick<Db, 'select'>): Promise<bool
   return lectureOuverte(l?.valeur ?? null);
 }
 export const reglageLecturePieces = (ouverte: boolean): [string, string] => [CLE_LECTURE_PIECES, ouverte ? 'ouverte' : 'coupee'];
+
+// --- Moteur de conversation (lot 3, tranche 2) ---
+
+// Interrupteur `moteur_actif` : seul `oui` ouvre (absent ou toute autre valeur : coupé). Lu une fois par exécution de l'ombre ; jamais par un passage réel.
+export async function moteurOuvert(db: Pick<Db, 'select'>): Promise<boolean> {
+  const [l] = await db.select({ valeur: parametres.valeur }).from(parametres).where(eq(parametres.cle, CLE_MOTEUR));
+  return moteurOuvertDeValeur(l?.valeur ?? null);
+}
+
+// Porte H8 : codes dont la version ACTIVE est validée par une personne. Le fichier de templates/ n'est jamais « validé » : un code sans version en base
+// n'est pas envoyable par le moteur, quel que soit son texte.
+export function requeteCodesValides(db: Pick<Db, 'select'>) {
+  return db.select({ code: modelesVersions.code }).from(modelesVersions)
+    .where(and(eq(modelesVersions.active, true), sql`${modelesVersions.valideePar} is not null`)).orderBy(asc(modelesVersions.code));
+}
+export async function codesValides(db: Pick<Db, 'select'>): Promise<Set<string>> {
+  return new Set((await requeteCodesValides(db)).map((l) => l.code));
+}
+
+// Réglage du moteur dans l'empreinte de l'ombre : rien quand il est coupé (version d'avant inchangée), sinon `ouvert` et les codes validés (ils changent la
+// route du jour d'un choix du moteur). Le passage réel n'appelle jamais le moteur : son empreinte (empreinteConfiguration) ne le lit pas.
+export const reglagesMoteur = (ouvert: boolean, valides: ReadonlySet<string>): [string, string][] =>
+  ouvert ? [[CLE_MOTEUR, `ouvert ${[...valides].sort().join(',')}`]] : [];
+
+export const motifValidation = (id: number): string => `validation_version_${id}`;
+
+// Validation d'une version par une personne (porte H8) : la version ACTIVE du code seulement, sous le verrou du code ; une version déjà validée ne change
+// pas (inchange) ; journalisée (clé modele_<code>, avant = après = empreinte de la version, motif validation_version_<id>). Aucun écran ne l'appelle encore.
+export async function validerVersion(db: Db, d: { auteur: string; code: string; id: number }): Promise<{ issue: 'validee' | 'inchange' }> {
+  const auteur = exigerAuteur(d.auteur);
+  const code = exigerCode(d.code);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:modele:${code}`}))`);
+    const [v] = await tx.select({ id: modelesVersions.id, empreinte: modelesVersions.empreinte, active: modelesVersions.active, valideePar: modelesVersions.valideePar })
+      .from(modelesVersions).where(and(eq(modelesVersions.id, d.id), eq(modelesVersions.code, code))).limit(1);
+    if (v === undefined) throw new RefusModele('version_inconnue');
+    if (!v.active) throw new RefusModele('version_inactive');
+    if (v.valideePar !== null) return { issue: 'inchange' } as const;
+    await tx.update(modelesVersions).set({ valideePar: auteur, valideeLe: sql`now()` }).where(eq(modelesVersions.id, v.id));
+    await tx.insert(journalReglages).values({ auteur, cle: cleJournalModele(code), avant: v.empreinte, apres: v.empreinte, motif: motifValidation(v.id) });
+    return { issue: 'validee' } as const;
+  });
+}
 
 export function configurationEnTexte(modeles: [string, string][], modes: [string, string][]): string {
   const h = createHash('sha256');

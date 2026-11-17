@@ -550,6 +550,7 @@ export const REFUS_MODELE = {
   version_inconnue: `Cette réponse type a changé. ${RECHARGER}`,
   modele_invalide: 'Le texte de cette réponse type n’est pas valable. Corrigez-le.',
   version_changee: 'Cette réponse type a été modifiée depuis l’ouverture de la page. Rechargez, puis reprenez votre modification.',
+  version_inactive: `Seule la version en service d’une réponse type peut être validée. ${RECHARGER}`,
 } as const satisfies Record<CodeRefusModele, string>;
 
 // Issue d'un geste (code court de l'URL, lib/libelles.ts ISSUE_TRAITEMENT). Les alertes sont à l'administration.

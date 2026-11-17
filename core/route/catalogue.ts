@@ -1,0 +1,80 @@
+// Catalogue fermé du moteur de conversation (lot 3, tranche 2, docs/agent-ia.md « Moteur de conversation ») : les seuls modèles qu'une reprise
+// (core/route.ts, diagnostic.reprise) peut proposer à l'IA, chacun avec ses conditions (core/route/conditions.ts). L'IA choisit un code parmi les
+// fiches dont TOUTES les conditions sont vraies, ou rend la main ; elle ne remplit aucune variable (aucune fiche n'en a), ne déclenche aucune
+// opération (aucune fiche n'en a) et ne clôt rien. Ajouter une fiche : un .md dans templates/, son code dans le CHECK de modeles_versions, une
+// version validée par Brow.X (porte H8, store/modeles.ts codesValides) ; rien dans core/route.ts.
+// Les clés de sortie (route, motif, règle) sont celles des branches lexicales de core/route.ts : aucune clé nouvelle au graphe (core/route/graphe.ts).
+// Le champ s'appelle `code` (jamais celui des sorties du routeur) : core/route/graphe.test.ts lit les émissions du routeur dans tout core/route/.
+import type { CodeMessage, Intention, Route } from './types.ts';
+
+// Interrupteur du moteur (Réglages, admin seul dans les deux sens) : seul `oui` ouvre ; absent ou toute autre valeur : coupé.
+export const CLE_MOTEUR = 'moteur_actif';
+export const moteurOuvertDeValeur = (brute: string | null): boolean => brute === 'oui';
+
+// Étapes d'une conversation. Tranche 2 : le rang 1 seulement (`initiale`) ; les autres arrivent avec la tranche 3.
+export const ETAPES_CONVERSATION = ['initiale'] as const;
+export type EtapeConversation = (typeof ETAPES_CONVERSATION)[number];
+
+export const CONDITIONS = [
+  'aucun_numero', 'aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation',
+  'premier_message', 'aucune_commande_avant_message', 'historique_lu', 'aucun_remboursement', 'identite_confirmee', 'commande_ancree',
+  'aucun_veto_texte', 'pays_tiers_liste',
+] as const;
+export type CodeCondition = (typeof CONDITIONS)[number];
+
+// Sources de variables : aucune en tranche 2 (le prénom reste absent, « Bonjour, », comme les branches lexicales). Une variable sans source refuse la fiche.
+export const SOURCES_VARIABLES: readonly string[] = [];
+
+export interface FicheModele {
+  code: CodeMessage;
+  role: 'reponse' | 'question' | 'relance' | 'accuse';
+  description: string; // ce que dit le modèle, montré à l'IA avec le code (jamais le texte du modèle)
+  etapesEntree: readonly EtapeConversation[];
+  intentions: readonly Intention[];
+  conditions: readonly CodeCondition[];
+  variables: Readonly<Record<string, string>>; // nom → source (SOURCES_VARIABLES)
+  operations: readonly string[]; // aucune en tranche 2
+  processusAttendu: readonly string[]; // processus de l'équipe (core/juge-concordance.ts PROCESSUS_EQUIPE) qui concordent
+  // Clé de sortie quand le moteur choisit la fiche : celle de la branche lexicale du même code (nœud existant du graphe).
+  routeChoisie: Route;
+  motifChoisi: string;
+  regleChoisie: string;
+  // Fiche déclarée mais inatteignable par une reprise (T19 exige suivi_colis, qui ne sort jamais en « sans flux »).
+  atteignable: boolean;
+  porteNumeroLienOuPrenom: boolean;
+}
+
+// Conditions communes des réponses de FAQ, recopiées des branches T20 à T22 de core/route.ts SANS leur déclencheur lexical ni leur vocabulaire fermé
+// (l'IA les remplace) ; leurs REFUS restent au code, unis pour les trois fiches (aucun_veto_texte : paiement, plainte, devise, possessif, achat fait,
+// hors orientation, plusieurs « ? », chiffre ; core/route/lexiques.ts vetosFaq).
+const FAQ: readonly CodeCondition[] = [
+  'aucun_numero', 'aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_citation', 'premier_message', 'aucun_remboursement',
+  'aucun_veto_texte',
+];
+
+export const CATALOGUE: readonly FicheModele[] = [
+  {
+    code: 'T19', role: 'reponse', description: 'délai de livraison d\'un colis en transit', etapesEntree: ['initiale'], intentions: ['suivi_colis'],
+    conditions: ['identite_confirmee', 'commande_ancree', 'aucune_famille', 'aucun_signal', 'sans_sous_type', 'premier_message', 'aucun_remboursement'],
+    variables: {}, operations: [], processusAttendu: ['suivi_info'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'delai_livraison', regleChoisie: '§3.1 B, T19 (lot 12, 2026-11-17)', atteignable: false, porteNumeroLienOuPrenom: false,
+  },
+  {
+    code: 'T20', role: 'reponse', description: 'frais de douane et taxes pour une livraison hors de l\'Union européenne', etapesEntree: ['initiale'], intentions: ['autre_sav'],
+    conditions: [...FAQ, 'sans_reply_to_different', 'aucune_commande_avant_message', 'historique_lu', 'pays_tiers_liste'],
+    variables: {}, operations: [], processusAttendu: ['information_produit', 'autre'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'info_douane', regleChoisie: '§3.1 autre_sav, T20 (lot 12, 2026-11-17)', atteignable: true, porteNumeroLienOuPrenom: false,
+  },
+  {
+    code: 'T21', role: 'reponse', description: 'pas de boutique physique ni de retrait sur place : vente en ligne seulement', etapesEntree: ['initiale'], intentions: ['autre_sav'],
+    conditions: [...FAQ],
+    variables: {}, operations: [], processusAttendu: ['information_produit', 'redirection', 'autre'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'boutique_physique', regleChoisie: '§3.1 autre_sav, T21 (lot 12, 2026-11-17)', atteignable: true, porteNumeroLienOuPrenom: false,
+  },
+  {
+    code: 'T22', role: 'reponse', description: 'comment obtenir les produits : commande sur le site internet', etapesEntree: ['initiale'], intentions: ['autre_sav'],
+    conditions: [...FAQ, 'aucune_commande_avant_message', 'historique_lu'],
+    variables: {}, operations: [], processusAttendu: ['information_produit', 'redirection', 'autre'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'orientation_commande_site', regleChoisie: '§3.1 autre_sav, T22 (lot 12, 2026-11-17)', atteignable: true, porteNumeroLienOuPrenom: false,
+  },
+];

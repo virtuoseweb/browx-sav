@@ -427,8 +427,13 @@ export const modelesVersions = pgTable('modeles_versions', {
   auteur: text('auteur').notNull(),
   creeLe: instant('cree_le').notNull().defaultNow(),
   active: boolean('active').notNull().default(false),
+  // Porte H8 (lot 3, tranche 2, migration 0042) : personne qui a validé cette version, et quand ; les deux ou aucune. Une version validée n'est jamais
+  // réécrite (on en crée une nouvelle, non validée). Lue par store/modeles.ts codesValides (moteur de conversation).
+  valideePar: text('validee_par'),
+  valideeLe: instant('validee_le'),
 }, (t) => [
   check('modeles_versions_code', sql`${t.code} in (${liste(CODES_MODELE_BASE)})`),
+  check('modeles_versions_validation', sql`(${t.valideePar} is null) = (${t.valideeLe} is null) and (${t.valideePar} is null or char_length(${t.valideePar}) <= 200)`),
   check('modeles_versions_auteur_court', sql`char_length(${t.auteur}) <= 200`),
   check('modeles_versions_contenu_borne', sql`char_length(${t.contenu}) between 1 and 20000`),
   check('modeles_versions_empreinte', sql`${t.empreinte} ~ '^[0-9a-f]{64}$'`),

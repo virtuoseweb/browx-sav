@@ -8,8 +8,11 @@
 // Aucune influence sur la décision réelle, les envois, l'écran, le disjoncteur ni le curseur. Interrupteur ombre_humain_active absent ou ≠ 'oui' :
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
-import { enregistrerAppel, journaliserCoutsDuPassage } from '../store/appels-ia.ts';
-import { lecturePiecesOuverte } from '../store/modeles.ts';
+import { enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
+import { codesValides, lecturePiecesOuverte, moteurOuvert } from '../store/modeles.ts';
+import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
+import type { ChoixMoteur } from '../core/moteur.ts';
+import type { ResultatStructure } from '../core/classifieurs.ts';
 import { budgetNeuf } from '../core/lecture-pieces.ts';
 import type { AppelPiece } from '../core/lecture-pieces.ts';
 import type { CodesPiece } from '../core/route/pieces.ts';
@@ -207,6 +210,10 @@ export interface DepsOmbre extends EcrivainOmbre {
   // appels_ia (usage `pieces`) par cet écrivain injecté, rattachée au passage de l'ombre.
   lecturePieces?(): Promise<boolean>;
   ecrireAppelPieces?(a: AppelPiece, passageId: number): Promise<boolean>;
+  // Moteur de conversation (lot 3, tranche 2) : interrupteur moteur_actif, codes validés (porte H8) et plafond mensuel lus une fois par exécution.
+  // Absent ou coupé : aucun moteur passé à executerPassage (sorties d'avant la tranche). Chaque appel écrit sa ligne appels_ia (usage `moteur`).
+  moteur?(): Promise<{ ouvert: boolean; valides: ReadonlySet<string>; plafondMensuelAtteint: boolean }>;
+  ecrireAppelMoteur?(r: ResultatStructure<ChoixMoteur>, passageId: number): Promise<boolean>;
   arretActif(): Promise<boolean>;
   tablePresente(): Promise<boolean>;
   ombreOuverte(): Promise<boolean>;
@@ -218,7 +225,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   rangsOuverts?(filId: string, version: string): Promise<Map<number, Date>>; // lignes ouvertes (rang > 1 sans réponse) : rang -> instant du calcul
   fermerRangOuvert?(filId: string, version: string, rang: number, reponse: ReponseEquipe & { le: Date }): Promise<boolean>;
   compterCibles?(o: { jours: number; version: string }): Promise<number>; // cibles éligibles sans plafond
-  version(piecesOuvertes?: boolean): Promise<string>; // version de l'ombre ; la valeur de l'interrupteur des pièces lue une fois y entre
+  // Version de l'ombre : la valeur de l'interrupteur des pièces et, moteur ouvert, les codes validés y entrent (lus une fois par exécution).
+  version(piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string> }): Promise<string>;
   noterEssais(decisionIds: number[]): Promise<void>;
   verrouillerOmbre(): Promise<boolean>;
   deverrouillerOmbre(): Promise<boolean>;
@@ -268,7 +276,12 @@ export async function executerOmbre(d: DepsOmbre, o: OptionsOmbre): Promise<Issu
 async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie: (issue: IssueOmbre['issue'], journal: string) => IssueOmbre): Promise<IssueOmbre> {
   // Interrupteur des pièces lu une seule fois par exécution : il entre dans la version et règle chaque appel d'executerPassage.
   const piecesActives = (await d.lecturePieces?.()) === true;
-  const versionOmbre = await d.version(piecesActives);
+  const lecteurMoteur = await d.moteur?.();
+  // Plafond mensuel atteint au départ : l'exécution tourne moteur coupé, sous la version du moteur coupé (ses simulations sont justes pour cette
+  // version). Jamais une version « ouvert » remplie de sorties sans moteur : (fil, rang, version) est unique, elles ne seraient jamais refaites.
+  const plafondAuDepart = lecteurMoteur?.ouvert === true && lecteurMoteur.plafondMensuelAtteint === true;
+  const moteurLu = lecteurMoteur?.ouvert === true && !plafondAuDepart ? lecteurMoteur : undefined;
+  const versionOmbre = moteurLu === undefined ? await d.version(piecesActives) : await d.version(piecesActives, { ouvert: true, valides: moteurLu.valides });
   const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Le plafond (o.max) laisse de côté les cibles éligibles en plus : comptées, jamais passées sous silence (reprises à une exécution suivante).
@@ -284,7 +297,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   }
   const reponses = new Map<string, ReponseEquipe>();
   const ecrites = { n: 0, simulations: 0 };
-  const comptes: Record<string, number> = {};
+  const comptes: Record<string, number> = plafondAuDepart ? { moteur_plafond_mensuel: 1 } : {};
   const decomptes = { fils_lus: 0, rangs_neufs: 0, rangs_hors_rang: 0, fils_illisibles: 0, rangs_ouverts_fermes: 0, elargies_sans_reponse: 0, rangs_sans_etat_precedent: 0 };
   const bilanDe = (statut: BilanPassage['statut'], erreur?: unknown): BilanPassage => ({
     statut, comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n, simulations: ecrites.simulations, ...decomptes, ...decompteCibles },
@@ -299,10 +312,19 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
     const cachePieces = new Map<string, CodesPiece>();
     const budgetPieces = budgetNeuf();
     const ecrirePiece = d.ecrireAppelPieces;
+    // Moteur : un budget pour toute l'exécution (plafond d'appels, arrêt sur erreur fatale, plafond mensuel lu au départ).
+    const budgetMoteur = budgetMoteurNeuf(false);
+    const ecrireMoteur = d.ecrireAppelMoteur;
     let reussi = true;
     let restantes = o.maxSimulations;
     simulations: for (const cible of cibles) {
       if (restantes <= 0) break; // budget de simulations épuisé : les fils suivants gardent leurs tentatives ; un fil coupé redevient cible (asimuler)
+      // Budget du moteur épuisé : arrêt avant de compter une tentative (même règle dans la boucle des rangs ci-dessous).
+      if (moteurLu !== undefined && !moteurActif(true, budgetMoteur)) {
+        comptes.moteur_budget_epuise = 1;
+        d.journal('ombre fil_humain : budget du moteur épuisé, simulations suivantes reportées');
+        break;
+      }
       // Une seule lecture du fil par cible : tous ses rangs sont tirés de ce fil (Gmail n'est jamais relu par rang).
       let lu: FilGmail | null = null;
       await d.noterEssais([cible.decisionId]); // juste avant son calcul : un plantage la compte, une cible jamais atteinte ne compte rien
@@ -339,6 +361,13 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         // attend une exécution suivante : aucun appel d'IA, compté.
         const precedent = rang.rang === 1 ? null : etats.get(rang.rang - 1) ?? null;
         if (rang.rang > 1 && precedent === null) { decomptes.rangs_sans_etat_precedent += 1; continue; }
+        // Budget du moteur épuisé (plafond d'appels, erreur fatale) : arrêt de l'exécution. Les rangs suivants restent à simuler sous la version
+        // « ouvert » à une exécution suivante, jamais écrits ici sans moteur.
+        if (moteurLu !== undefined && !moteurActif(true, budgetMoteur)) {
+          comptes.moteur_budget_epuise = 1;
+          d.journal('ombre fil_humain : budget du moteur épuisé, simulations suivantes reportées');
+          break simulations;
+        }
         restantes -= 1;
         decomptes.rangs_neufs += 1;
         const faitsLus = new Map<string, boolean>();
@@ -349,11 +378,19 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
           lecturePieces: {
             active: piecesActives, cache: cachePieces, budget: budgetPieces, ...(ecrirePiece ? { ecrireAppel: (a: AppelPiece) => ecrirePiece(a, passageId) } : {}),
           },
+          ...(moteurLu === undefined ? {} : {
+            moteur: {
+              valides: moteurLu.valides, ombre: true, budget: budgetMoteur,
+              ...(ecrireMoteur ? { ecrireAppel: (x: ResultatStructure<ChoixMoteur>) => ecrireMoteur(x, passageId) } : {}),
+            },
+          }),
         });
         reussi &&= r.reussi;
         // Comptes cumulés, sauf les valeurs d'état de la lecture Futurlog unique (même lecture à chaque appel) : gardées une fois.
         for (const [cle, n] of Object.entries(r.comptes)) comptes[cle] = ETATS_UNIQUES.has(cle) ? Math.max(comptes[cle] ?? 0, n) : (comptes[cle] ?? 0) + n;
         // Erreur fatale de lecture (clé, droit, modèle) : l'exécution échoue et aucune simulation suivante ne rappelle l'API.
+        // Erreur fatale du moteur (clé, droit, modèle) : l'exécution échoue, comme pour les pièces ; l'arrêt de la boucle se fait au tour suivant.
+        if (budgetMoteur.arrete) reussi = false;
         if (budgetPieces.arrete) {
           reussi = false;
           d.journal('ombre fil_humain : lecture des pièces arrêtée (erreur fatale), simulations suivantes abandonnées');
@@ -391,7 +428,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     rangsOuverts: (filId, version) => rangsOuverts(db, filId, version),
     fermerRangOuvert: (filId, version, rang, reponse) => fermerRangOuvert(db, filId, version, rang, reponse),
     compterCibles: (o) => compterCiblesOmbre(db, o),
-    version: async (piecesOuvertes) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes)),
+    version: async (piecesOuvertes, moteur) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes, moteur)),
     noterEssais: (ids) => noterEssais(db, ids),
     verrouillerOmbre: () => verrouillerOmbre(db),
     deverrouillerOmbre: () => deverrouillerOmbre(db),
@@ -413,6 +450,13 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     },
     lecturePieces: () => lecturePiecesOuverte(db),
     ecrireAppelPieces: (a, passageId) => enregistrerAppel(db, { usage: 'pieces', modele: a.modele, jetons: a.jetons, passageId }),
+    // Plafond mensuel illisible : tenu pour atteint (aucun appel du moteur).
+    moteur: async () => {
+      if (!(await moteurOuvert(db))) return { ouvert: false, valides: new Set<string>(), plafondMensuelAtteint: true };
+      const atteint = await lireCouts(db, new Date()).then((c) => c.etat === 'atteint', () => true);
+      return { ouvert: true, valides: await codesValides(db), plafondMensuelAtteint: atteint };
+    },
+    ecrireAppelMoteur: (r, passageId) => enregistrerAppel(db, { usage: 'moteur', modele: r.modele, jetons: r.usage, passageId }),
     maintenant: () => new Date(),
     journal,
   };

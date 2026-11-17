@@ -3,6 +3,7 @@
 //    seuls les systèmes externes (Gmail, Shopify, Futurlog, Claude) et la base sont doublés ;
 // 2. sur une vraie base Postgres jetable (SAV_TEST_DATABASE_URL locale, migrée par node store/migrer.ts) : depsReelles de bout en bout, état de
 //    toutes les tables avant et après, verrou rendu pendant le calcul, script réel en sous-processus (interrupteur coupé : rien).
+import Anthropic from '@anthropic-ai/sdk';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,6 +12,7 @@ import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
+import { choisirModele, MODELE_MOTEUR } from '../core/moteur.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
@@ -22,6 +24,7 @@ import type { LigneOmbre } from '../store/ombre-humain.ts';
 import type { LigneSimulation } from '../store/simulations.ts';
 import * as s from '../store/schema.ts';
 import { routesOmbre } from '../store/schema-ombre.ts';
+import { CLE_PLAFOND_COUT, enregistrerAppel } from '../store/appels-ia.ts';
 import {
   MARQUEUR_OMBRE, depsReelles, executerOmbre, lireOptionsOmbre, stockageOmbre,
 } from './ombre-humain.ts';
@@ -650,6 +653,75 @@ describe('ombre : lecture des pièces', () => {
   });
 });
 
+// Moteur de conversation (lot 3, tranche 2) : interrupteur, codes validés et plafond mensuel lus une fois ; moteur passé à executerPassage seulement
+// interrupteur ouvert ; la simulation porte le choix (aucun envoi : l'ombre n'en fait jamais) ; chaque appel écrit sa ligne rattachée au passage d'ombre.
+describe('ombre : moteur de conversation', () => {
+  const BOUTIQUE = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+  const autre: SortieClassifieur = { ...nonRecu, intention: 'autre_sav', passages: ['avez-vous un magasin'] };
+  const filBoutique = (id: string): FilGmail => ({ id, messages: [{
+    ...msg({ id: `${id}-c1`, texte: BOUTIQUE, objet: 'Question' }),
+    entetes: { 'message-id': `<${id}-c1@exemple.test>`, 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' },
+  }, equipe(`${id}-e1`)] });
+  function monter(moteur: { ouvert: boolean; atteint?: boolean } | undefined, brut: unknown = { modele: 'T21', citations: ['avez-vous un magasin'], confiance: 'haute' }, ids: string[] = ['m'], erreur?: unknown) {
+    const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, filBoutique(id)])), { classifier: () => ok(autre) });
+    const appels: unknown[] = [];
+    const lignes: [string, number][] = [];
+    const versions: unknown[][] = [];
+    f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create(params: unknown) {
+      appels.push(params);
+      if (erreur !== undefined) throw erreur;
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } };
+    } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+    f.deps.version = async (...a: unknown[]) => { versions.push(a); return 'routeur-ombre'; };
+    if (moteur !== undefined) {
+      f.deps.moteur = async () => ({ ouvert: moteur.ouvert, valides: new Set<string>(), plafondMensuelAtteint: moteur.atteint ?? false });
+      f.deps.ecrireAppelMoteur = async (r, passageId) => { lignes.push([r.modele, passageId]); return true; };
+    }
+    return { f, appels, lignes, versions };
+  }
+  it('absent ou coupé : aucune reprise, aucun appel, version sans le moteur (même empreinte qu\'avant la tranche)', async () => {
+    for (const moteur of [undefined, { ouvert: false }]) {
+      const m = monter(moteur);
+      const r = await executerOmbre(m.f.deps, CHAINE);
+      assert.equal(r.issue, 'fait');
+      assert.equal(m.appels.length + m.lignes.length, 0);
+      assert.deepEqual(m.versions, [[false]]);
+      assert.deepEqual(m.f.simulations.map((x) => [x.route, x.motif, x.codeMessage]), [['exception', 'intention_autre_sav_sans_flux', null]]);
+      assert.equal(r.comptes.appels_moteur, undefined);
+    }
+  });
+  it('ouvert : un appel, une ligne d\'appel rattachée au passage d\'ombre, simulation T21 ; la version reçoit les codes validés', async () => {
+    const m = monter({ ouvert: true });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.equal(m.appels.length, 1);
+    assert.deepEqual(m.lignes, [[MODELE_MOTEUR, 41]]);
+    assert.equal(m.versions.length, 1);
+    assert.deepEqual([m.versions[0]![0], (m.versions[0]![1] as { ouvert: boolean }).ouvert], [false, true]);
+    assert.deepEqual(m.f.simulations.map((x) => [x.route, x.motif, x.codeMessage]), [['modele_brow_x', 'boutique_physique', 'T21']]);
+    assert.equal(r.comptes.appels_moteur, 1);
+  });
+  it('ouvert, plafond mensuel atteint au départ : aucun appel, version du moteur coupé (jamais une version « ouvert » remplie sans moteur), compté', async () => {
+    const m = monter({ ouvert: true, atteint: true });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(m.appels.length, 0);
+    assert.deepEqual(m.versions, [[false]]);
+    assert.equal(r.comptes.moteur_plafond_mensuel, 1);
+    assert.deepEqual(m.f.simulations.map((x) => [x.route, x.motif]), [['exception', 'intention_autre_sav_sans_flux']]);
+  });
+  it('budget épuisé en cours d\'exécution (erreur fatale) : les fils suivants ne sont pas simulés sous la version « ouvert », ils restent à simuler', async () => {
+    const m = monter({ ouvert: true }, undefined, ['m1', 'm2', 'm3'], new Anthropic.AuthenticationError(401, { type: 'error' }, 'clé', new Headers()));
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(m.appels.length, 1);
+    // Le premier fil : moteur appelé, refusé (moteur_passe) ; les deux autres : aucune simulation écrite.
+    assert.equal(m.f.simulations.length, 1);
+    assert.equal(r.comptes.moteur_budget_epuise, 1);
+    assert.equal(r.issue, 'echec', 'erreur fatale du moteur : exécution en échec');
+    // Aucune tentative comptée pour les fils non atteints : ils gardent leurs essais.
+    assert.deepEqual(m.f.essais.flat().length, 1);
+  });
+});
+
 // --- Sur Postgres jetable ---
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -746,6 +818,31 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
 
   // Revue logique, constat 1 : un fil coupé par le budget de simulations redevient cible (vraie requête requeteCiblesOmbre, vrai stockage), et la
   // seconde exécution calcule les rangs manquants ; tous écrits, le fil n'est plus cible.
+  // Revue adverse de la tranche 2 : le plafond mensuel du moteur (G16) par la VRAIE lecture (depsReelles, lireCouts), jamais une doublure.
+  it('moteur : interrupteur ouvert ; plafond absent = non atteint ; dépense du mois au-dessus du plafond = atteint ; lecture des coûts en échec = atteint', async () => {
+    await base.sql`truncate appels_ia restart identity`;
+    try {
+      await base.sql`insert into parametres (cle, valeur) values ('moteur_actif', 'oui')`;
+      const lire = (b: Base) => depsReelles(b, BOITE, async () => { throw new Error('jamais lu'); }, () => {}).moteur!();
+      const absent = await lire(base);
+      assert.deepEqual([absent.ouvert, absent.plafondMensuelAtteint], [true, false], 'plafond absent');
+      await base.sql`insert into parametres (cle, valeur) values (${CLE_PLAFOND_COUT}, '1')`;
+      assert.equal((await lire(base)).plafondMensuelAtteint, false, 'aucune dépense : sous le plafond');
+      assert.ok(await enregistrerAppel(base.db, { usage: 'moteur', modele: MODELE_MOTEUR, jetons: { inputTokens: 2_000_000, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0 } }));
+      assert.equal((await lire(base)).plafondMensuelAtteint, true, 'dépense du mois au-dessus du plafond');
+      await base.sql`truncate appels_ia restart identity`;
+      // Lecture des coûts en échec (db.execute rejette ; l'interrupteur se lit par db.select) : tenu pour atteint, aucun appel.
+      const enPanne = new Proxy(base.db, { get(t, k) {
+        if (k === 'execute') return async () => { throw new Error('panne'); };
+        const v = Reflect.get(t, k, t) as unknown;
+        return typeof v === 'function' ? (v as (...x: unknown[]) => unknown).bind(t) : v;
+      } });
+      const panne = await lire({ ...base, db: enPanne } as Base);
+      assert.deepEqual([panne.ouvert, panne.plafondMensuelAtteint], [true, true], 'lecture en échec');
+    } finally {
+      await base.sql`truncate appels_ia restart identity`;
+    }
+  });
   it('s5. budget coupé à 1 : rang 1 seul, puis (espacement passé) la vraie requête rend le fil et les rangs 2 et 3 sont écrits ; complet, plus cible', async () => {
     const trois: FilGmail = { id: 'a', messages: [
       client('a-c1', '2026-11-10T07:00:00Z'), equipe('a-e1', '2026-11-10T08:00:00Z'), client('a-c2', '2026-11-10T09:00:00Z'),

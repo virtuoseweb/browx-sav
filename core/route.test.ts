@@ -426,6 +426,10 @@ describe('routeur : 178 scénarios, chemin réel (fixtures -> entrée typée -> 
       const sortie = router(entree);
       assert.deepEqual(ecartsDuScenario(sc, sortie), [], `${sc.id} : motif=${sortie.motif} regle=${sortie.regle} etape=${sortie.diagnostic.etape}`);
       for (const v of verifications) v.verifier(sortie);
+      // Lot 3, tranche 2 (G1) : interrupteur du moteur explicitement coupé, même attendu et même sortie entière.
+      const coupe = router({ ...entree, moteurActif: false });
+      assert.deepEqual(ecartsDuScenario(sc, coupe), [], `${sc.id} moteur coupé : motif=${coupe.motif}`);
+      assert.deepStrictEqual(coupe, sortie, `${sc.id} moteur coupé`);
     });
   }
 

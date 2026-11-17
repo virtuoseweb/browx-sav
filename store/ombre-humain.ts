@@ -6,7 +6,7 @@
 import { and, asc, eq, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import type { Db, Observation } from './db.ts';
 import { requeteParametre } from './db.ts';
-import { configurationEnTexte, lecturePiecesOuverte, modelesEffectifs, reglageLecturePieces } from './modeles.ts';
+import { configurationEnTexte, lecturePiecesOuverte, modelesEffectifs, reglageLecturePieces, reglagesMoteur } from './modeles.ts';
 import { brouillons, decisions, envois, fils, observationsColis, passages, tickets } from './schema.ts';
 import { essaisOmbre, routesOmbre } from './schema-ombre.ts';
 import { simulations } from './schema-simulations.ts';
@@ -60,8 +60,11 @@ export const OMBRE_JOURS_CHAINE = 3;
 // Version de l'ombre : fichiers décisifs et modèles effectifs, SANS les réglages mode_<flux> (l'ombre calcule sans mode : ouvrir un flux ne change
 // pas la route simulée et ne doit pas remettre la mesure à zéro). Le passage réel garde empreinteConfiguration (modèles et modes).
 // Lecture des pièces par l'IA : sa valeur effective y entre (elle change la route simulée d'un fil qui porte une pièce).
-export async function empreinteOmbre(db: Pick<Db, 'select'>, piecesOuvertes?: boolean): Promise<string> {
-  return configurationEnTexte((await modelesEffectifs(db)).map((m) => [m.code, m.empreinte]), [reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db))]);
+// Moteur de conversation (lot 3, tranche 2) : interrupteur ouvert, sa valeur et les codes validés y entrent ; coupé, rien (empreinte d'avant).
+export async function empreinteOmbre(db: Pick<Db, 'select'>, piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string> }): Promise<string> {
+  return configurationEnTexte((await modelesEffectifs(db)).map((m) => [m.code, m.empreinte]), [
+    reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db)), ...reglagesMoteur(moteur?.ouvert ?? false, moteur?.valides ?? new Set()),
+  ]);
 }
 
 // Verrou propre à l'ombre (clé distincte de celle du passage, jamais pris par un passage) : deux exécutions de l'ombre (chaîne et rattrapage

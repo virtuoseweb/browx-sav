@@ -600,6 +600,12 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   async function planifierDecision(c: ContexteDecision): Promise<void> {
     const s = c.sortie;
     const code = s.codeMessage;
+    // Moteur de conversation (lot 3, tranche 2) : un choix de l'IA (étape moteur_*) n'est jamais planifié, quels que soient la route du jour, la date d'envoi
+    // et la liste des modèles fermés ; il ne vit qu'en ombre tant que la mesure n'est pas faite (100 cas, 0 erreur grave, 90 %).
+    if (s.diagnostic.etape.startsWith('moteur_')) {
+      compter('envoi_refuse_moteur');
+      return;
+    }
     // Une décision bloquée aujourd'hui (routeAujourdhui différente de la route : T2, T4, T9, liste fermée du routeur) n'est jamais envoyée ; le routeur reste seule source.
     if (code === null || s.routeAujourdhui !== s.route || s.envoiAuPlusTot === null) return;
     const flux = fluxDeDecision(s);

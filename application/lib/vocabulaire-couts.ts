@@ -38,6 +38,7 @@ export const LIBELLE_USAGE: Record<string, string> = {
   tri_estime: 'Tri A et B (estimé)',
   sous_categorie: 'Détail de « Autre »',
   pieces: 'Lecture des pièces jointes',
+  moteur: 'Choix d’un modèle par l’IA (mesure)',
   enquete: 'Enquête et proposition de réponse',
   agent: 'Agent SAV',
   juge: 'Juge de concordance',

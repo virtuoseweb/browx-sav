@@ -81,6 +81,16 @@ la baisse réelle attendue est nulle ; ce qui peut changer est la répartition d
 du routeur pour les faits lus (remplace l'approximation par excès de `faitsModifiablesLus`), horloge par rang (tranche 4), juge de concordance dans le job d'ombre,
 état chaîné entre fils d'un même dossier.
 
+Tranche 2 PARTIELLE (2026-11-17, remise au moteur, `docs/routage.md` §3.3) : codée et prouvée sur doublures, branchée dans l'ombre seule, interrupteur
+`moteur_actif` coupé par défaut et sans carte dans l'application. Coupé, sorties identiques (178 scénarios, 7 entrées « sans flux » et 6 demandes de
+remboursement en suivi) contre une référence de l'arbre de travail d'avant la tranche, qui n'est pas le commit 8e46d0d : elle comprend le veto
+remboursement de T1, T10, T11 et T12 du lot voisin. Écart au plan : le mutant « garde de `fin()` retirée » ne rougit pas (garde inatteignable,
+défense en profondeur, `MOTEUR-GARDE-FIN`). Ouvert, une demande « sans flux » d'un premier message peut recevoir, en ombre, T20, T21 ou T22 choisi par l'IA
+dans une liste calculée par le code ; aucun envoi possible (porte H8 sans écran de validation, codes encore dans `MESSAGES_BLOQUES`, étape `moteur_*`
+refusée par l'exécuteur). Gain mesuré : aucun (aucune exécution sur données réelles). Coût : la version du routeur change (`core/route/` entre dans
+l'empreinte), l'ombre resimule depuis le rang 1. Hors tranche : messages suivants (tranche 3), suivi des réclamations (tranche 4), écran de
+validation H8, affichage dans l'onglet Simulé d'un choix de l'IA. Suites nommées dans `tasks/todo.md` (`MOTEUR-*`).
+
 ## Gain recalculé après le lot 12 (2026-11-17, T19 à T22 branchés en ombre, textes à valider par Brow.X)
 
 Sur le corpus des 81 dossiers : 2 dossiers entiers (60 et 84), 3 avec le témoin conditionnel 55 (commande postérieure au message). L'estimation de 4 faisait

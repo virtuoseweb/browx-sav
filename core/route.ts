@@ -16,7 +16,7 @@ import {
 import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, voixEntreprise,
-  delaiDemande, motExpress, questionBoutique, questionDouane, questionObtention,
+  delaiDemande, motExpress, paysTiersDouaneEcrit, questionBoutique, questionDouane, questionObtention, vetosFaq,
 } from './route/lexiques.ts';
 import type { Familles } from './route/lexiques.ts';
 import {
@@ -560,6 +560,9 @@ export function router(e: Entree): Sortie {
   let pieceInattendue = false;
   let urgencePiece = false;
   let diagPiece: Diagnostic | null = null;
+  // Reprise du moteur (lot 3, tranche 2) : vraie tant que la reprise court ; toujours fausse interrupteur coupé. L'exception d'origine se relit sur
+  // l'intention concordante (même gabarit que la sortie d'aujourd'hui, une seule clé au graphe).
+  let enReprise = false;
   let lectureValidee = false; // A et B ont passé les portes de classification (intention connue, preuves, consigne, mixte, langue)
   function fin(p: Fin): Sortie {
     // Garde de TOUTES les sorties du chemin texte (exception, clos, aucuneAction, envois, T9…) : le test porte sur la route du texte, jamais sur
@@ -605,6 +608,12 @@ export function router(e: Entree): Sortie {
       if (motifDeLaBase === 'texte_masque') return exception('texte_masque', 'R2.1');
       if (motifDeLaBase === 'ecriture_non_latine') return exception('ecriture_non_latine', '§2 étape 1');
       return exception('moins_de_3_mots', 'R2.5');
+    }
+    // G3 : en reprise, aucune sortie autre qu'une exception (ni modèle, ni T9, ni clôture) ; elle redevient l'exception d'origine, sans marqueur.
+    if (enReprise && p.route !== 'exception') {
+      enReprise = false;
+      diag.etape = 'table';
+      return exception(`intention_${intention}_sans_flux`, '§3.1');
     }
     diag.signaux = [...signauxEffectifs()];
     return {
@@ -1087,9 +1096,30 @@ export function router(e: Entree): Sortie {
   // identité, puis la ligne du §3.1) ; sans n° ou à un autre état (1, 25, 70, 90), l'exception d'avant, urgence R9 comprise.
   const candidatT13 = (intention === 'annulation' || intention === 'modification') && etatDuNumero !== undefined && ETATS_COLIS_TROP_TARD.includes(etatDuNumero);
   if (aucuneIntentionAction.includes(intention) && !(intention === 'point_relais' && candidatT12) && !candidatT13 && !candidatT18) {
-    diag.etape = 'table';
-    return exception(`intention_${intention}_sans_flux`, '§3.1');
+    // Moteur de conversation (lot 3, tranche 2, G1 à G3) : interrupteur ouvert et premier message seulement, la sortie n'est plus rendue ici. Toutes les
+    // gardes qui suivent sont jouées (vetos, signaux, sous-type, R5, R6, identité) ; si aucune ne refuse, la même exception sort avec diagnostic.reprise
+    // (points de remise plus bas). Interrupteur coupé ou absent : la ligne d'aujourd'hui, à l'identique.
+    const premierMessage = e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification);
+    // Sous la garde de lecture de la base (texte masqué, en-tête de la boutique, écriture non latine) : jamais de reprise, aucune route automatique (R2).
+    if (e.moteurActif === true && premierMessage && !(gardeDeLecture && motifDeLaBase !== null)) {
+      enReprise = true;
+    } else {
+      diag.etape = 'table';
+      return exception(`intention_${intention}_sans_flux`, '§3.1');
+    }
   }
+  // Point de remise de la reprise : l'exception d'origine, sa règle et son étape, avec les faits en codes. Jamais un modèle ici.
+  const remise = (identiteConfirmee: boolean | null): Sortie => {
+    diag.etape = 'table';
+    diag.reprise = {
+      exceptionOrigine: `intention_${intention}_sans_flux`, intention, numeroRetenu, numeroFaible, numerosStricts: forts.size + faibles.size, numerosNonAncres: nonAncres.length,
+      familles: [...famillesActives, ...(livreNonRecu ? ['livreNonRecu'] : [])], signaux: [...signauxEffectifs()].sort(), sousType, citationPresente,
+      objetDeReponse: PREFIXES_REPONSE.test(e.objet) && !objetNotification, commandeAvantMessage: clienteACommandeAvantLeMessage(),
+      remboursement: L.remboursement, identiteConfirmee, vetosTexte: vetosFaq(texteFaq), paysTiersListe: paysTiersDouaneEcrit(texteFaq),
+    };
+    enReprise = false;
+    return exception(`intention_${intention}_sans_flux`, '§3.1');
+  };
   if (intention === 'sans_demande') {
     diag.etape = 'table';
     // Les marqueurs courts et les formules de clôture ne sont lus qu'en français : jamais de CLOS pour un message étranger.
@@ -1160,6 +1190,7 @@ export function router(e: Entree): Sortie {
     if (e.fil.etat === 'EN_ATTENTE_NUMERO_COMMANDE') return exception('t6_deja_envoye', '§5.3 T6');
     return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T6', motif: 'e_mail_a_numero_absent', regle: '§4 e-mail A, T6' });
   }
+  if (enReprise && numeroRetenu === null) return remise(null); // reprise sans n° : gardes passées
   if (numeroRetenu === null) {
     // Point 9 : le n° manque et la route en a besoin ; T9 le demande si la reprise peut aboutir (T4 est interdit après T9).
     if (!JOIGNABLES_APRES_T9.includes(intention)) return exception('numero_absent', '§4 ligne n° absent, C11');
@@ -1277,6 +1308,7 @@ export function router(e: Entree): Sortie {
 
   // =============== Table intention × état réel (§3.1) ===============
   diag.etape = 'table';
+  if (enReprise) return remise(confirmee); // reprise avec un n° : R5, R6 et l'identité passés
   // R7, §3.1 dernier paragraphe : un écart ParcelLines / OrderLines avec toute autre intention concordante que l'erreur de
   // préparation (suivi, livré non reçu ; la rétractation le teste plus bas) va en exception, l'écart est mentionné dans la fiche.
   if ((intention === 'suivi_colis' || intention === 'point_relais' || intention === 'livre_non_recu') && cmd.ecartParcelOrderLines === true)
@@ -1300,6 +1332,8 @@ export function router(e: Entree): Sortie {
           return exception('commande_en_preparation_en_retard', '§3.1 A (au plus 1 jour ouvré, 2026-11-16)');
         if (cmd.commandeIncomplete) return exception('commande_en_preparation_incomplete', '§3.1 A, R10');
         if (!(voie1 || voie2 || voie3)) return exception('identite_non_confirmee', 'R13 c, C7 (T10 divulgue le n°)');
+        // Veto remboursement (revue du 2026-11-17) : une demande de remboursement ne reçoit jamais T10 ; la sortie est celle d'avant le modèle.
+        if (L.remboursement) return exception(etat === 30 ? 'trente_non_colise_sans_ligne' : 'etat_sans_ligne', '§3.1 règle générale');
         return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T10', motif: 'commande_en_preparation', regle: '§3.1 A, T10 (2026-11-15)', prenom });
       }
       // T12 (état 70) : tous les colis à 70 ; identité comme T10 ; le lien doit être conforme (core/route/lien-suivi.ts).
@@ -1312,6 +1346,8 @@ export function router(e: Entree): Sortie {
         const lien = lienSuiviConforme(cmd.colisSuivi);
         if (!lien.ok && lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
         if (!lien.ok) return exception('lien_suivi_non_conforme', '§3.1 suivi 70, T12 (lien de suivi, 2026-11-15)');
+        // Veto remboursement (revue du 2026-11-17) : sortie d'avant T12.
+        if (L.remboursement) return intention === 'point_relais' ? exception('intention_point_relais_sans_flux', '§3.1') : exception('etat_sans_ligne', '§3.1 règle générale');
         return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T12', motif: 'colis_au_point_relais', regle: '§3.1 suivi 70, T12 (2026-11-15)', prenom });
       }
       if (intention === 'point_relais') return exception('intention_point_relais_sans_flux', '§3.1');
@@ -1323,6 +1359,8 @@ export function router(e: Entree): Sortie {
         if (cmd.ageColisageMaxJO !== null && cmd.ageColisageMaxJO <= 1) {
           // R6 levé pour T10 à T12 seulement : T1 garde le veto plein (docs/routage.md R6, liste des actions ; décision du 2026-11-16).
           if (r6PourF1EtT1) return exception('commande_concurrente_plausible', 'R6 (F1, T1 : veto plein)', { lecture: false });
+          // Veto remboursement (revue du 2026-11-17) : une demande de remboursement ne reçoit jamais T1 ; la sortie est celle d'une ligne sans modèle.
+          if (L.remboursement) return exception('etat_sans_ligne', '§3.1 règle générale');
           return avecEnvoi({
             route: 'flux_1_A2',
             codeMessage: 'T1',
@@ -1344,9 +1382,11 @@ export function router(e: Entree): Sortie {
           const lien = lienSuiviConforme(cmd.colisSuivi);
           if (!lien.ok && lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
           if (!lien.ok) return exception('lien_suivi_non_conforme', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
-          // T19 (lot 12) : mêmes conditions que T11, plus un mot de délai ; un mot d'express (24 h, chrono, livraison rapide…) ou de remboursement garde T11.
+          // Veto remboursement (revue du 2026-11-17) : ni T11 ni T19 ; la sortie est celle d'avant T11 (« ni T11 ni la ligne C »).
+          if (L.remboursement) return exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent');
+          // T19 (lot 12) : mêmes conditions que T11, plus un mot de délai ; un mot d'express (24 h, chrono, livraison rapide…) garde T11.
           // Limite : « payé » ou « prioritaire » ne sont pas dans EXPRESS (liste fermée de la spécification), à élargir sur décision.
-          if (delaiDemande(texteLu) && !motExpress(texteLu) && !L.remboursement)
+          if (delaiDemande(texteLu) && !motExpress(texteLu))
             return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T19', motif: 'delai_livraison', regle: '§3.1 B, T19 (lot 12, 2026-11-17)', prenom });
           return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T11', motif: 'colis_en_acheminement', regle: '§3.1 B, T11 (2026-11-15)', prenom });
         }

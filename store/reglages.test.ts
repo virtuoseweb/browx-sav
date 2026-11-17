@@ -7,13 +7,14 @@ import { FLUX, ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import { CLE_INTERRUPTEUR } from '../core/enquete.ts';
 import { CLE_PROPOSITION as CLE_PROPOSITION_CORE } from '../core/proposition.ts';
+import { CLE_MOTEUR as CLE_MOTEUR_ROUTEUR, moteurOuvertDeValeur } from '../core/route/catalogue.ts';
 import { CLE_INTERRUPTEUR as CLE_SOUS_CATEGORIE_CODES } from '../core/sous-categorie-codes.ts';
 import { enqueteActive } from './enquetes.ts';
 import { lecturePiecesOuverte } from './modeles.ts';
 import { CLE_LECTURE_PIECES as CLE_LECTURE_PIECES_ROUTEUR } from '../core/route/pieces.ts';
 import type { Db } from './db.ts';
 import {
-  CLES_REGLABLES, CLE_LEVEE_MANUEL, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
+  CLES_REGLABLES, CLE_LEVEE_MANUEL, CLE_MOTEUR, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
   journaliserRelanceFil, leverBlocageManuel, noterIssueLancement, requeteJournal, requeteReglagesReglables,
   roleDe, sensDuChangement, validerReglage, valeurEffective, CLE_FILS_REJOUES,
 } from './reglages.ts';
@@ -31,7 +32,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'alertes_destinataires', 'plafond_envois_passage', 'mode_cron',
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
       'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active', 'sous_categorie_active',
-      'lecture_pieces_active', CLE_FILS_REJOUES,
+      'lecture_pieces_active', CLE_FILS_REJOUES, 'moteur_actif',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -124,6 +125,8 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['lecture_pieces_active', null, 'non', 'arret'], ['lecture_pieces_active', 'non', 'oui', 'depart'],
       // Conversations rejouées par l'ombre : l'IA travaille, jamais un arrêt (baisse comprise).
       [CLE_FILS_REJOUES, null, '70', 'depart'], [CLE_FILS_REJOUES, '70', '5', 'depart'],
+      // Moteur de conversation (lot 3, tranche 2) : ouvrir = départ, couper = arrêt (admin dans les deux sens, changerReglage).
+      ['moteur_actif', null, 'oui', 'depart'], ['moteur_actif', 'oui', 'non', 'arret'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -509,5 +512,31 @@ describe('lecture_pieces_active relu par la lecture du passage (base réelle)', 
     assert.deepEqual(journal.map((l) => [l.auteur, l.avant, l.apres]), [['equipe@exemple.test', null, 'non'], ['admin@exemple.test', 'non', 'oui']]);
     await b.sql`update parametres set valeur = 'peut-etre' where cle = 'lecture_pieces_active'`;
     assert.equal(await lecturePiecesOuverte(b.db), false);
+  });
+});
+
+// Lot 3, tranche 2 : moteur de conversation (core/moteur.ts), coupé par défaut ; ouvrir et couper réservés à l'administration.
+describe('lot 3, tranche 2 : moteur_actif réglable par l\'administration seule, absent = coupé', () => {
+  it('même clé que le catalogue du routeur ; absent, vide ou toute valeur autre que oui : coupé ; même lecture que le moteur', () => {
+    assert.equal(CLE_MOTEUR, CLE_MOTEUR_ROUTEUR);
+    assert.ok(CLES_REGLABLES.includes(CLE_MOTEUR_ROUTEUR));
+    for (const brute of [null, '', 'non', 'Oui', 'oui ', 'true']) {
+      assert.equal(valeurEffective(CLE_MOTEUR, brute), 'non', String(brute));
+      assert.equal(moteurOuvertDeValeur(brute), false, String(brute));
+    }
+    assert.equal(valeurEffective(CLE_MOTEUR, 'oui'), 'oui');
+    assert.equal(moteurOuvertDeValeur('oui'), true);
+    for (const v of ['Oui', '', 'true', ' oui']) assert.throws(() => validerReglage(CLE_MOTEUR, v), refus('valeur_invalide'), v);
+  });
+  it('équipe : ouvrir et couper refusés sans écriture ; admin : ouvrir et couper écrivent', async () => {
+    const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false, cle: CLE_MOTEUR };
+    const refuse = baseFactice(null);
+    await assert.rejects(changerReglage(refuse.base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.deepEqual(refuse.insertions, []);
+    const coupeRefuse = baseFactice('oui');
+    await assert.rejects(changerReglage(coupeRefuse.base, { ...d, role: 'equipe', valeur: 'non' }), refus('reserve_admin'));
+    assert.deepEqual(coupeRefuse.insertions, []);
+    assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
+    assert.equal((await changerReglage(baseFactice('oui').base, { ...d, role: 'admin', valeur: 'non' })).issue, 'change');
   });
 });
