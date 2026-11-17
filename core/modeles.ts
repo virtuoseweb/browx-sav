@@ -289,6 +289,7 @@ export const VARIABLES_PERMISES: Record<CodeModele, readonly string[]> = {
   T7: ['numero_commande', 'lien_portail'], T8: ['numero_commande', 'lien_portail'], T9: ['prenom', 'lien_portail'],
   T10: ['prenom', 'numero_commande'], T11: ['prenom', 'numero_commande', 'lien_suivi'], T12: ['prenom', 'numero_commande', 'lien_suivi'],
   T13: ['prenom', 'numero_commande'], T15: ['prenom'], T16: ['prenom', 'numero_commande'], T18: ['prenom'],
+  T19: ['prenom', 'numero_commande', 'lien_suivi'], T20: ['prenom'], T21: ['prenom'], T22: ['prenom'],
   F1: ['order_number', 'tracking_number'],
   F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],
   F3: ['numero_commande', 'numero_suivi', 'transporteur', 'date_livraison', 'signature_livraison'],

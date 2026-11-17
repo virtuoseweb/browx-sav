@@ -412,10 +412,10 @@ ECARTS_CONNUS_BASE.push(
 export const ECARTS_CONNUS = ECARTS_CONNUS_BASE;
 const idsEcarts = new Set(ECARTS_CONNUS.map((x) => x.id));
 
-describe('routeur : 171 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
+describe('routeur : 178 scénarios, chemin réel (fixtures -> entrée typée -> router)', () => {
   it('chaque scénario a une annotation A/B et inversement', () => {
-    assert.equal(scenarios.length, 171);
-    assert.equal(annotations.length, 171);
+    assert.equal(scenarios.length, 178);
+    assert.equal(annotations.length, 178);
     assert.deepEqual(scenarios.map((s) => s.id), annotations.map((a) => a.id));
   });
 
@@ -438,13 +438,13 @@ describe('routeur : 171 scénarios, chemin réel (fixtures -> entrée typée -> 
   }
 });
 
-describe('routeur : invariants sur les 171 scénarios', () => {
+describe('routeur : invariants sur les 178 scénarios', () => {
   const sorties = scenarios.map((sc) => {
     const { entree } = construireEntree(sc, annotationParId.get(sc.id)!);
     return { sc, entree, sortie: router(entree) };
   });
 
-  it('pièce jointe non demandée sur les 171 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
+  it('pièce jointe non demandée sur les 178 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
     for (const { sc, entree, sortie } of sorties) {
@@ -1200,7 +1200,8 @@ describe('routeur : règles jouées seules à partir de r054 (T3 nominal)', () =
 
   // Décision G1 de Simon (2026-11-16) : T2, T4, T9 ouverts au routeur, la route du jour est la route ; l'envoi reste retenu par les réglages.
   it('T2, T4, T9 ouverts (MESSAGES_BLOQUES vide) : la route du jour égale la route', () => {
-    assert.deepEqual(MESSAGES_BLOQUES, []);
+    // Lot 12 : seuls T19 à T22 (brouillons non validés) sont fermés ; T2, T4, T9 restent ouverts.
+    assert.deepEqual(MESSAGES_BLOQUES, ['T19', 'T20', 'T21', 'T22']);
     for (const [id, code] of [['r156', 'T9'], ['r139', 'T4'], ['r140', 'T4'], ['r013', 'T2'], ['r102', 'T2']] as const) {
       const s = router(entreeConnue(id));
       assert.equal(s.codeMessage, code, id);
@@ -2603,7 +2604,7 @@ describe('revue : veto « article hors commande » (R8) et OrderLines non lues',
     });
     assert.equal(s.codeMessage, 'T3');
   });
-  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 171 scénarios)', () => {
+  it('le décor des scénarios porte des lignes quand un article est cité (le veto est exercé par les 178 scénarios)', () => {
     const cites = scenarios.filter((sc) => (annotationParId.get(sc.id)!.A.articles_cites as string[]).length > 0);
     assert.ok(cites.length >= 20);
     const sansLignes = cites.filter((sc) => Object.values(construireEntree(sc, annotationParId.get(sc.id)!).entree.commandes).some((c) => c.lignes === null));

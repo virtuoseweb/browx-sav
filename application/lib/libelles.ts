@@ -175,6 +175,10 @@ const MOTIFS: Record<string, string> = {
   // Suivi de colis
   commande_en_preparation: 'Commande en préparation : réponse type',
   colis_en_acheminement: 'Colis en acheminement : réponse type',
+  delai_livraison: 'Délai de livraison demandé : réponse type',
+  info_douane: 'Frais de douane : réponse type',
+  boutique_physique: 'Boutique physique ou retrait : réponse type',
+  orientation_commande_site: 'Obtenir les produits : commande sur le site',
   colis_au_point_relais: 'Colis au point relais : réponse type',
   commande_en_preparation_en_retard: 'Commande encore en préparation après plus d\'un jour ouvré',
   commande_en_preparation_incomplete: 'Commande en préparation : complétude ou stock non vérifiés',

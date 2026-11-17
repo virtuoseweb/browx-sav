@@ -178,6 +178,10 @@ export const ROLES_MODELES: Record<CodeMessage, string> = {
   T15: 'question produit : réponse d’attente',
   T16: 'produit défectueux : demande de photos',
   T18: 'partenariat : réponse d’attente',
+  T19: 'colis en acheminement : délai de livraison, aucune date promise',
+  T20: 'frais de douane hors Union européenne (Suisse)',
+  T21: 'pas de boutique physique ni de retrait sur place',
+  T22: 'obtenir les produits : commander sur le site',
 };
 
 // Exemples de ton : textes Brow.X (templates/) qui passent eux-mêmes le filtre, formule de fin retirée, {numero_commande} devenu {commande}.

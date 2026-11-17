@@ -9,23 +9,33 @@ Le détail (catalogue des 42 modèles, constats, scripts) est hors dépôt : `~/
 Une demande est « traitée seule » quand toute sa suite d'étapes s'est déroulée sans personne : recherches, actions (Futurlog, Shopify),
 réponses par modèle, attentes, relances, clôture (H6). Une seule étape laissée à l'équipe suffit à ne pas la compter.
 
-## Chiffres après critique (dossiers sur 81)
+## Chiffres (dossiers sur 81), état du 2026-11-17 au soir
 
-| Palier | Sans décision nouvelle | Part |
+Trois estimations se sont succédé le même jour ; chaque vérification contre le code a fait baisser la précédente. Seule la dernière vaut.
+
+| Palier | Dossiers traités seuls | Condition |
 | --- | --- | --- |
-| Aujourd'hui | 0 | 0 % |
-| Lot 1, règles trop prudentes | 6 | 7,4 % |
-| Lot 2, modèles à créer | 25 | 30,9 % |
-| Lot 3, suivi de conversation et réclamations | 36 | 44,4 % |
-| Lot 4, données et outils manquants | 52 | 64,2 % |
-| Lot 5, 21 dossiers conditionnés à une décision | 73 | 90,1 % |
+| Aujourd'hui, en production | 0 | |
+| T19 à T22 (codés, bloqués tant que Brow.X n'a pas validé les textes) | 2, 3 avec le témoin 55 | validation des quatre textes |
+| + moteur de conversation (lot 3) | aucun gain seul | prérequis des paliers suivants |
+| + tables de référence de l'équipe (lot 4) | +3 | tables fournies et datées |
+| + décisions de Brow.X (lot 5) | +2 vérifiés | règles chiffrées |
+| + tous les modèles manquants écrits et validés | borne de 9 dossiers à plusieurs étapes | non vérifié |
 
-- 52 sur 81 est le plafond sous les règles écrites aujourd'hui. Les 21 dossiers suivants dépendent de décisions (remboursement par le service,
-  écritures Shopify, douane, gestes, partenariat).
-- 73 sur 81 laisse une marge nulle. À 95 % de réussite par étape, l'espérance est de 67 dossiers (82,8 %).
-- 8 dossiers restent à l'équipe par nature (négociation, contrat, risque santé, expertise).
-- Ces chiffres sont des bornes hautes : l'étiquette « automatisable » est un jugement de lecture, 32 dossiers ne sont pas terminés dans le corpus,
-  21 modèles sur 42 ne reposent que sur un dossier. La seule mesure qui vaut est l'ombre, sur des demandes postérieures au gel des modèles.
+Estimations abandonnées, gardées pour mémoire : lecture initiale 74 sur 81, critique 52 sur 81 sous les règles écrites (36 après le lot 3),
+spécification des lots 1 et 2 : 4. Elles comptaient comme faisables des étapes que le code arrête avant : gardes de prudence au premier message
+(pièce jointe inattendue, désaccord des deux lectures, message mêlant deux sujets, texte masqué), fil déjà repris par l'équipe, variable sans source.
+
+Ce qui retient réellement les demandes, par ordre de poids :
+
+1. Ce que Brow.X doit fournir : textes de modèles à valider, tables (zones et tarifs de livraison, formations, compositions, réassort), règles
+   d'argent (remboursement, geste, renvoi, douane).
+2. Les gardes de prudence du premier message. Chacune ne se lève qu'avec une mesure d'accord contre les réponses réelles de l'équipe.
+3. Le rejeu du passé : une conversation où l'équipe a déjà répondu à sa manière ne se rejoue pas honnêtement. La mesure qui vaut porte sur les
+   demandes arrivées après la mise en place.
+
+Conséquence : les 90 % ne se lisent pas sur ce corpus. Ils se construisent par allers-retours avec Brow.X, modèle par modèle et garde par garde,
+et se mesurent sur une fenêtre postérieure.
 
 ## Arbitrages (Claude, 2026-11-17, sur délégation de Simon ; à infirmer si besoin)
 
@@ -37,11 +47,14 @@ réponses par modèle, attentes, relances, clôture (H6). Une seule étape laiss
 5. Les règles écrites tiennent : pas de réponse automatique à une offre de distribution, pas de décision automatique sur photo.
 6. Les 90 % se lisent sur une fenêtre postérieure au gel des modèles, avec l'intervalle de confiance, pas sur le corpus qui a servi à les écrire.
 
+7. Une réclamation ouverte dont l'issue n'est pas observée ne compte pas dans les 90 % ; elle s'affiche à part. Raison : le dossier n'est pas clos.
+8. Une étape décidée sur un fait modifiable non daté, divergente de l'équipe ou non comparable n'est jamais « seule » ; la chaîne s'arrête là.
+9. La section H remplace la décision ancienne « états d'attente non alimentés » (`jobs/entree.ts`).
+
 ## Décisions qui ne sont pas les miennes
 
 - Brow.X : le service peut-il rembourser seul, dans une limite chiffrée ? (7 dossiers)
 - Brow.X et Simon : ouvrir la création de facture de complément, de code promo, la duplication de commande ? (5 dossiers)
-- Simon : une question ouverte portée par un modèle écrit par Brow.X (demande de pièce, choix entre deux options) est-elle permise au-delà de T9 ?
 - Brow.X : seuils et règles de gestes, douane, renvoi, annulation (lot 5).
 - Brow.X : valider chaque texte de modèle (les brouillons sont tirés de leurs réponses mais réécrits).
 
@@ -49,11 +62,19 @@ réponses par modèle, attentes, relances, clôture (H6). Une seule étape laiss
 
 | Lot | Contenu | Critère de mesure en ombre |
 | --- | --- | --- |
-| 0 | Mesure : dénominateur complet (non simulées comptées), une décision par dossier et par rang, agrégat par dossier, « réclamation en cours » tant que l'issue n'est pas vue | L'onglet Simulé reproduit le point de départ et donne le compte « traité seul de bout en bout ». État 2026-11-17 : codé ; prouvé sur les fonctions pures et le rendu (46 tests) et sur base jetable (`lib/simule-base.spec.ts`, 18 tests sur 18, CI base 1114 tests) ; le parcours dans l'interface réelle et le chiffre de production (attendu : 0 sur 81) ne sont pas mesurés, la portée du dénominateur (`simuleeEnBase`) reste à trancher par Simon |
+| 0 | Mesure : dénominateur complet (non simulées comptées), une décision par dossier et par rang, agrégat par dossier, « réclamation en cours » tant que l'issue n'est pas vue | L'onglet Simulé reproduit le point de départ et donne le compte « traité seul de bout en bout ». État 2026-11-17 : codé ; prouvé sur les fonctions pures et le rendu (46 tests) et sur base jetable (`lib/simule-base.spec.ts`, 18 tests sur 18, CI base 1114 tests) ; parcours vérifié dans l'application locale sur les données réelles en lecture (0 demande sur 85, 79 arrêtées à l'étape 1, 6 non simulées) ; la portée du dénominateur (`simuleeEnBase`) reste à trancher par Simon |
 | 1 | Règles trop prudentes, modèles existants lus à la bonne étape (T3, T10, T11), classement sans réponse | Accord avec la réponse réelle de l'équipe, zéro « répond » là où l'équipe a fait autre chose |
 | 2 | Modèles sans engagement financier, chacun avec la source de ses variables | Texte validé par Brow.X, accord sur au moins une demande postérieure |
 | 3 | États d'attente alimentés, échéances, lecture des réponses Futurlog, `GetReturns`, F4 et F5, puis parcours par ordre de risque | Suite complète simulée, zéro second envoi imprévu, zéro doublon avec un envoi humain |
 | 4 | Tables datées de l'équipe, source des factures, outillage Shopify et Futurlog, lecture d'image | Valeur lue égale à celle de l'équipe |
 | 5 | Règles chiffrées de Brow.X, un interrupteur par règle | Zéro erreur financière en ombre avant tout envoi |
 
-Les lots 2 et 3 se livrent ensemble pour produire un gain : la plupart des conversations ont besoin des deux.
+Le lot 3 ne produit aucun gain seul ; il rend les modèles des lots 4 et 5 ajoutables sans branche de routeur. Sa conception, critiquée, est hors dépôt :
+`~/.claude/handoffs/browx-sav-20261117/lot3/conception-moteur-conversation.md` (quatre tranches : rejeu chaîné, remise au moteur, conversation aux messages
+suivants, suivi des réclamations).
+
+## Gain recalculé après le lot 12 (2026-11-17, T19 à T22 branchés en ombre, textes à valider par Brow.X)
+
+Sur le corpus des 81 dossiers : 2 dossiers entiers (60 et 84), 3 avec le témoin conditionnel 55 (commande postérieure au message). L'estimation de 4 faisait
+compter 13 et 69 par l'agenda Google (L1-1) : l'hypothèse est fausse (`docs/routage.md` R11 g, limite `AGENDA-GOOGLE-REEL`), ces deux dossiers restent à l'équipe.
+Bornes hautes (un seul dossier chacun) ; T19 ne rapporte rien sur le corpus (35 reste bloqué par `texte_masque`) mais couvre une situation fréquente ; la seule mesure qui vaut est l'ombre.

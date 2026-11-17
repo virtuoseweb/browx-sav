@@ -372,3 +372,46 @@ describe('revue adverse, tour 4 : invitation pure = propriétés admises seuleme
   it('CN : un nom inconnu (ni adresse, ni gabarit, ni nom de l\'expéditrice) : piece_jointe_inattendue', () =>
     equipe(avecLignes('ORGANIZER;CN=Camille Autre:mailto:organisatrice@exemple.test\r\n'), 'CN inconnu'));
 });
+
+// Lot 12, tranche A (2026-11-17), L1-1 : rejeu de la structure des dossiers 69 et 13 (invitation Google de l'administration de la boutique, motif
+// piece_jointe_inattendue). L'hypothèse de la spécification (seuls le « ? » de « Need to make changes to this event? » et le pied de transfert
+// bloquent) est FAUSSE : partant du cas pur (texte et ICS réduits au gabarit), chaque élément réel ci-dessous suffit seul à refuser la pureté.
+// Admettre les phrases fixes du gabarit Google ne lèverait donc ni le titre libre (SUMMARY), ni la salle (LOCATION), ni le nom d'un invité (CN),
+// ni la description de conférence : lever 69 et 13 exige d'ouvrir le gabarit au texte libre (décision de Simon, limite AGENDA-GOOGLE-REEL,
+// tasks/todo.md). Aucun code de connectors/gmail.ts n'est changé ; ce test fige le constat et casse si le gabarit change (alors le relire).
+describe('lot 12, L1-1 : structure réelle de 69 et 13 (limite AGENDA-GOOGLE-REEL)', () => {
+  const BASE = { heure: '10:30', question: '', pied: '', summary: 'Réunion', location: '', cn: 'sav@browx.example', desc: '' };
+  const PIED = 'Participer par téléphone\nPlus de numéros de téléphone\nAfficher les informations sur tous les invités\nVotre participation est facultative.\n' +
+    'Vous avez reçu cet e-mail, car vous vous êtes abonné aux notifications d\'agenda.\nEn transférant cette invitation, vous risquez d’autoriser tous les destinataires à envoyer une réponse.';
+  const invitation = (o: Partial<typeof BASE>) => {
+    const c = { ...BASE, ...o };
+    const plain = `Invitation\nmercredi 18 nov. 2026 ${c.heure}\n${c.question}\n${c.pied}`.trim();
+    const cal = `BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nSUMMARY:${c.summary}\r\nLOCATION:${c.location}\r\nDESCRIPTION:${c.desc}\r\n` +
+      `ATTENDEE;CN=${c.cn}:mailto:sav@browx.example\r\nDTSTART:20261118T093000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
+    const html = `<div><p>${plain.replace(/\n/g, '</p><p>')}</p></div>`;
+    return fil([texte('text/plain', plain), texte('text/html', html), texte('text/calendar', cal, '; method=REQUEST')], 'multipart/alternative', 'Invitation');
+  };
+  it('témoin de contrôle : texte et ICS réduits au gabarit : invitation pure, aucune action', () => {
+    const f = invitation({});
+    assert.equal(f.messages[0]!.invitationAgenda, true);
+    assert.equal(routerFil(f).route, 'aucune_action');
+  });
+  const facteurs: [string, Partial<typeof BASE>][] = [
+    ['« Need to make changes to this event? » (« ? » du gabarit Google)', { question: 'Need to make changes to this event?' }],
+    ['heure au format Google « 1:30am – 2am » (jeton « 30am »)', { heure: '1:30am – 2am' }],
+    ['pied Google fixe (téléphone, participation facultative, notifications, transfert)', { pied: PIED }],
+    ['SUMMARY = titre libre (noms des participants)', { summary: 'Admin Brow.X Professionnel Camille Durand and Alex Martin' }],
+    ['LOCATION = salle libre', { location: 'Salle d’audience centrale - Paris' }],
+    ['ATTENDEE CN = nom d\'un invité', { cn: 'Alex Martin' }],
+    ['DESCRIPTION de conférence Meet', { desc: 'Camille Durand is a Google Meet web conference.' }],
+  ];
+  for (const [nom, o] of facteurs) {
+    it(`un seul élément réel suffit à refuser la pureté : ${nom}`, () => {
+      const f = invitation(o);
+      assert.notEqual(f.messages[0]!.invitationAgenda, true, nom);
+      const s = routerFil(f);
+      assert.notEqual(s.route, 'aucune_action', nom);
+      assert.equal(s.motif, 'piece_jointe_inattendue', nom);
+    });
+  }
+});

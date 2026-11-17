@@ -296,8 +296,9 @@ export function suiviDe(expeditions: ExpeditionFuturlog[] | undefined): SuiviRel
 // T13 (revue du lot 5) : mêmes ensembles que le routeur (ETATS_COLIS_TROP_TARD, importée) : au moins un colis, tous les états dans {30, 40, 55, 60},
 // et 30 seulement colisée (30 non colisée : un ticket Futurlog annule encore, T13 serait faux). Aucun lien : T13 n'en a pas. Un état 6 (annulée) sort.
 // T16 (revue du lot 6) : comme le routeur, la commande et au moins un colis, tous à 90 (livrés) ; aucun lien.
-const ETATS_SUIVI: Record<'T10' | 'T11' | 'T12' | 'T13' | 'T16', readonly number[]> = { T10: [1, 25, 30], T11: [40, 55, 60], T12: [70], T13: ETATS_COLIS_TROP_TARD, T16: [90] };
-export function suiviPermis(code: 'T10' | 'T11' | 'T12' | 'T13' | 'T16', s: SuiviRelu | null): { ok: true; lien: string | null } | { ok: false; motif: 'etat_change' | 'lien_suivi_change' } {
+// T19 (lot 12, délai de livraison) relit les mêmes faits que T11.
+const ETATS_SUIVI: Record<'T10' | 'T11' | 'T12' | 'T13' | 'T16' | 'T19', readonly number[]> = { T10: [1, 25, 30], T11: [40, 55, 60], T19: [40, 55, 60], T12: [70], T13: ETATS_COLIS_TROP_TARD, T16: [90] };
+export function suiviPermis(code: 'T10' | 'T11' | 'T12' | 'T13' | 'T16' | 'T19', s: SuiviRelu | null): { ok: true; lien: string | null } | { ok: false; motif: 'etat_change' | 'lien_suivi_change' } {
   if (s === null || s.etats.length === 0 || !s.etats.every((e) => ETATS_SUIVI[code].includes(e))) return { ok: false, motif: 'etat_change' };
   if (code === 'T13') return s.etats.length >= 2 && (s.etats[0] !== 30 || s.colise) ? { ok: true, lien: null } : { ok: false, motif: 'etat_change' };
   if (code === 'T16') return s.etats.length >= 2 ? { ok: true, lien: null } : { ok: false, motif: 'etat_change' }; // au moins un colis, tous à 90
@@ -338,7 +339,7 @@ export function gardeTemporelle(
     const age = joursOuvresDepuisDate(creeeLe, maintenant);
     return age === null || age > COMMANDE_EN_PREPARATION_MAX_JO ? 'commande_en_preparation_en_retard' : null;
   }
-  if (code === 'T11') {
+  if (code === 'T11' || code === 'T19') {
     if (suivi === null || suivi.etats.length === 0) return 'mouvement_plus_recent';
     const age = suivi.etats[0] === 40
       ? joursOuvresDepuisDate(derniereDate(suivi.colis.map((c) => c.dateExpedition)), maintenant)
@@ -791,7 +792,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       // T10, T11, T12 : suivi relu dans Futurlog (suiviPermis). Lecture en échec : la ligne reste planifie (relue au passage suivant), un refus
       // d'accès est relancé ; état ou lien changés : annulation avec exception, jamais un texte faux.
       let lienSuivi: string | null = null;
-      if (code === 'T10' || code === 'T11' || code === 'T12' || code === 'T13' || code === 'T16') {
+      if (code === 'T10' || code === 'T11' || code === 'T12' || code === 'T13' || code === 'T16' || code === 'T19') {
         if (l.commande === null) return annuler('etat_change');
         try {
           suivi = await o.outils.suivi(l.commande);

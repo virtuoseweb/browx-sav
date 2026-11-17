@@ -206,7 +206,7 @@ test('aucun marqueur espagnol ne se déclenche sur les messages français des sc
       if (reste.length > 0) collisions.push(`${s.id} : ${reste.join(', ')}`);
     }
   }
-  assert.ok(compte >= 171, `scénarios lus : ${compte}`);
+  assert.ok(compte >= 178, `scénarios lus : ${compte}`);
   assert.deepEqual(collisions, []);
 });
 

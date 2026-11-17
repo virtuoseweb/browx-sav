@@ -70,7 +70,7 @@ Historique client (limite « une fois par client », récidive) : étiquettes et
    automatiquement sur un remboursement Shopify.
 4. **Changement d'adresse après transmission à Futurlog** : aucune méthode ; file d'exceptions.
 5. **Enquête transporteur** : uniquement par ticket Futurlog, réponse par e-mail dans la boîte SAV.
-6. **`{lien_suivi}`** (T11, T12) : nouvelle variable, source à identifier. `TrackingUrl` de `GetShipments` est un candidat à vérifier (page
+6. **`{lien_suivi}`** (T11, T12, T19) : nouvelle variable, source à identifier. `TrackingUrl` de `GetShipments` est un candidat à vérifier (page
    publique du transporteur ; lien de retrait pour un point relais), pas une source arrêtée ; regex à figer.
 7. **Facture PDF** (T14) : aucune source de facture à joindre n'est connue. Simple Invoice (§1) est à sonder ; l'envoi d'une pièce jointe
    par Gmail est une capacité à ajouter. Sans elle, T14 reste bloqué.
@@ -171,7 +171,7 @@ Le code transporteur d'un colis (`MRE_24R`, `CPR_72A`…) combine ce code et un 
 Lien de suivi (`Parcels[].TrackingUrl`, sonde du 2026-11-15 sur 60 jours, 3 460 expéditions, 3 366 colis) : présent pour 3 364 colis,
 absent pour 2 (transporteur `ENL`) ; le n° de suivi (`TrackingNumber`) figure dans le lien pour les 3 364. Sept domaines seulement :
 `www.mondialrelay.com` (2 144, en http), `colisprive.com` (350), `wwwapps.ups.com` (329, en http), `www.chronopost.fr` (251, en http),
-`www.laposte.fr` (192), `gls-group.eu` (53), `www.dhl.com` (45). Source de `{lien_suivi}` (T11, T12) : ce lien, accepté seulement si son
+`www.laposte.fr` (192), `gls-group.eu` (53), `www.dhl.com` (45). Source de `{lien_suivi}` (T11, T12, T19) : ce lien, accepté seulement si son
 domaine est dans cette liste fermée et s'il contient le n° de suivi du colis (question 37, tranchée le 2026-11-15, à confirmer par Brow.X).
 Bordereau : aucune source (Lot A, 2026-11-15). Aucune méthode Futurlog ni aucun champ Shopify lu par le service ne donne une étiquette ou un bordereau d'expédition en document ; dans les documents de Brow.X, « le bordereau » désigne le n° de suivi du colis (`flux-ou-est-mon-colis.md`), affiché sur la fiche commande avec le lien de suivi Shopify (`trackingInfo.url`, accepté par la liste fermée de domaines de `core/route/lien-suivi.ts`). Le lien `Parcels[].TrackingUrl` de Futurlog existe mais n'est pas gardé en base.
 Fiche commande (Lot A) : adresse de livraison, point relais (reconnu au titre ou au code du mode de livraison, ou à un attribut de commande ; la société de l'adresse seule ne décide jamais, ni une consigne de livraison), facturation si elle diffère, e-mail, téléphone et suivi des expéditions sont lus en direct dans Shopify (`livraisonDeCommande`, champs de la documentation 2026-01, pas encore vérifiés par un appel réel) et jamais gardés. Futurlog : transporteur en clair pour tous les codes de `GetCarriers` ci-dessus, `ENL` = enlèvement à l'entrepôt, sans suivi.

@@ -208,6 +208,8 @@ export const FLUX_DU_CODE: Readonly<Record<string, string>> = {
   // T15, T16, T18 : politiques que Brow.X peut ouvrir séparément (le flux 3 est l'erreur de produit, pas le produit défectueux). Clés absentes en
   // base (mode_question_produit, mode_produit_defectueux, mode_partenariat) : ombre (modeDeValeur).
   T13: 'flux_1', T15: 'question_produit', T16: 'produit_defectueux', T18: 'partenariat',
+  // Lot 12 (2026-11-17) : T19 lit les mêmes faits que T11 (flux 1) ; T20 à T22 sont des réponses de FAQ sans commande lue : question_produit, ombre si absent.
+  T19: 'flux_1', T20: 'question_produit', T21: 'question_produit', T22: 'question_produit',
 };
 
 // Route d'abord, sinon le code du message, mais seulement pour une route modele_brow_x : exception et aucune_action restent sans flux.

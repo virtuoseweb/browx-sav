@@ -6,9 +6,9 @@ import { LEXIQUE_DE } from './lexique-de.ts';
 import { LEXIQUE_EN } from './lexique-en.ts';
 import { LEXIQUE_ES } from './lexique-es.ts';
 import { LEXIQUE_IT } from './lexique-it.ts';
-import { corrigerFautes, jetons, motif, nie, plier, positions } from './texte.ts';
+import { contient, corrigerFautes, jetons, motif, nie, plier, positions } from './texte.ts';
 
-export const VERSION_LEXIQUES = '2026-11-17.6'; // .6 du 17 : revue adverse de l'annonce, tour 2 (autre commande évoquée par un ordinal ou un adjectif d'altérité : autreCommandeEvoqueeAnnonce) ; .5 du 17 : arbitrage (porte du suivi retirée, pictogramme ignoré, signature après formule de politesse) ; .4 du 17 : revue adverse, tour 4 (nombres admis de T13 et T16, champ « Commande » de T18, pictogramme hors vocabulaire) ; .3 du 17 : revue adverse, tour 3 (vocabulaire fermé du suivi, signature par noms connus, T13 sans négation, T16 par proposition, T9 retour sans négation et à objet unique) ; .2 du 17 : revue adverse (vocabulaires fermés de T9, T13, T16 et T18, retour construit, proposition de partenariat, plusieurs commandes évoquées) ; .1 du 17 : revue finale (argent rendu élargi et retour nié, T16 et T18 par condition positive, symptômes de santé) ; .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
+export const VERSION_LEXIQUES = '2026-11-17.8'; // .8 du 17 : revue adverse du lot 12 (T20 vocabulaire fermé, T22 achat déjà fait) ; .7 du 17 : lot 12 (T19 DELAI_DEMANDE et EXPRESS, T20 douane, T21 boutique physique, T22 obtention des produits) ; .6 du 17 : revue adverse de l'annonce, tour 2 (autre commande évoquée par un ordinal ou un adjectif d'altérité : autreCommandeEvoqueeAnnonce) ; .5 du 17 : arbitrage (porte du suivi retirée, pictogramme ignoré, signature après formule de politesse) ; .4 du 17 : revue adverse, tour 4 (nombres admis de T13 et T16, champ « Commande » de T18, pictogramme hors vocabulaire) ; .3 du 17 : revue adverse, tour 3 (vocabulaire fermé du suivi, signature par noms connus, T13 sans négation, T16 par proposition, T9 retour sans négation et à objet unique) ; .2 du 17 : revue adverse (vocabulaires fermés de T9, T13, T16 et T18, retour construit, proposition de partenariat, plusieurs commandes évoquées) ; .1 du 17 : revue finale (argent rendu élargi et retour nié, T16 et T18 par condition positive, symptômes de santé) ; .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
 
 // Langues comprises (Simon, 2026-11-10) : la réponse part toujours en français avec les modèles de Brow.X.
 export const LANGUES_COMPRISES = ['fr', 'en', 'es', 'it', 'de'] as const;
@@ -706,6 +706,96 @@ export function champCommandeNeutre(contenu: string): boolean {
   const sansNo = js.length === 2 && js[0] === 'no' ? js.slice(1) : js;
   if (sansNo.length === 1 && NOMBRE.test(sansNo[0]!)) return true;
   return js.every((j) => PARTENARIAT_CHAMP.has(j) && VOCABULAIRE_T18.has(j));
+}
+
+// =============== Lot 12 (2026-11-17) : T19 à T22 (docs/routage.md §3.1) ===============
+// Lexiques de déclenchement et vétos des quatre réponses. Condition POSITIVE (déclencheur + vétos de la spécification) ; tout autre texte garde la
+// sortie d'avant. Aucune entrée étrangère n'est un mot français une fois repliée (leçon active : « zoll », « dogana », « aduana » sont sûrs).
+// `elision` : 0 pour les vetos (« j'exige » se replie en « jexige » : l'élision collée devant un lemme court reste un veto), 6 sinon (motif).
+const motifsDans = (sources: string[], replie: string, elision?: number): boolean => sources.some((src) => contient(replie, motif(src, elision)));
+const replieDe = (texteBrut: string): string => plier(texteBrut.normalize('NFKC'));
+// Au plus un « ? » (T21, T22) : le texte lu, « ¿ » et « ？ » compris (NFKC).
+const nbInterrogations = (texteBrut: string): number => (texteBrut.normalize('NFKC').match(/[?¿]/g) ?? []).length;
+
+// T19 : un mot de délai (quand, date, heure, délai, combien de temps, « pourquoi … si long ») et AUCUN mot d'express. Avec un mot d'express, T11 reste.
+const DELAI_DEMANDE = ['quand', 'date|dates', 'heure|heures', 'delai|delais', 'combien de temps'];
+const EXPRESS = [
+  'express', '24h', '48h', '24 h', '48 h', '24 48', 'chrono*', 'livraison rapide', 'supplement*',
+  'envio urgente', 'expressversand', 'spedizione espressa',
+];
+export function delaiDemande(texteBrut: string): boolean {
+  const r = replieDe(texteBrut);
+  return motifsDans(DELAI_DEMANDE, r) || (motifsDans(['pourquoi'], r) && motifsDans(['long|longue|longs|longues|longtemps|longuement'], r));
+}
+export const motExpress = (texteBrut: string): boolean => motifsDans(EXPRESS, replieDe(texteBrut));
+
+// T20 : douane vers un pays tiers de la liste fermée validée par Brow.X (au départ : la Suisse). Un territoire de l'UE hors douane (Canaries,
+// outre-mer) n'y est jamais : la réponse dit « en dehors de l'Union européenne ».
+const MOTS_DOUANE = ['douane*', 'dedouan*', 'customs', 'aduana', 'dogana', 'zoll'];
+export const PAYS_TIERS_DOUANE = ['suisse', 'schweiz', 'svizzera', 'switzerland', 'suiza'];
+// Paiement fait, montant, plainte : frais déjà payés ou litige (dossiers 78 et 87), l'équipe lit. Ceinture en plus du vocabulaire fermé : les formes
+// verbales (payer, taxée, prélevé…), les montants (symbole, « francs », « Fr. », « euros »), les possessifs de colis ou de commande, les verbes de
+// blocage et le remboursement dans les langues du lot (revue adverse, 2026-11-17).
+const PAIEMENT_OU_PLAINTE = [
+  'paye|payee|payes|payees', 'payer', 'paie|paient|paiement*', 'regle|reglee|regles|reglees', 'facture*', 'rembours*', 'montant*', 'chf', 'avis', 'exige*',
+  'reclamation*', 'taxe|taxee|taxes|taxees', 'preleve*', 'debit*', 'franc|francs', 'fr', 'euro|euros', 'eur', 'paid|pay', 'bezahl*', 'pagat*', 'pagad*', 'refund*', 'money',
+];
+const POSSESSIF_COLIS = ['ma|mon|mes|ta|ton|tes|sa|son|ses command*|colis', 'bloque*', 'retenu*'];
+// Mots admis : la question seule (« y a-t-il des frais de douane si je fais livrer en Suisse ? »). Aucun nombre n'est admis. Un lieu écrit après le
+// pays (« en suisse à Lausanne ») est retiré avant le contrôle (lieuFinalApresPays) ; un second pays, une négation, un verbe de paiement ou de litige
+// sortent du vocabulaire : l'équipe lit.
+export const VOCABULAIRE_T20 = vocabulaire(`${POLITESSE} je j' j'ai ai il y a y a-t-il a-t-il des de d' du les le la l' frais douane douanes dedouanement dédouanement
+  si faire fais fait livrer livraison livre en à au vers pour une un est-ce que qu' possible peut peuvent faut vous nous vos votre commander
+  suisse customs aduana dogana zoll schweiz svizzera switzerland suiza`);
+// Un seul lieu final, capitalisé, introduit par « à », « a », « in », « nach » ou « en » (« à Lausanne », « en Suisse à Lausanne ») : retiré avant le
+// vocabulaire fermé ; le pays est lu avant.
+const LIEU_FINAL = /\s+(?:à|a|in|nach)\s+\p{Lu}[\p{L}'’-]*(?:[\s-]\p{Lu}[\p{L}'’-]*)?\s*[.!?]*\s*$/u;
+export function lieuFinalApresPays(texteBrut: string): string {
+  const t = texteBrut.normalize('NFKC');
+  const m = LIEU_FINAL.exec(t);
+  if (m === null) return texteBrut;
+  const avant = t.slice(0, m.index);
+  return motifsDans(PAYS_TIERS_DOUANE, replieDe(avant)) ? avant : texteBrut;
+}
+export function questionDouane(texteBrut: string, noms: readonly (string | null)[] = []): boolean {
+  const r = replieDe(texteBrut);
+  return motifsDans(MOTS_DOUANE, r) && motifsDans(PAYS_TIERS_DOUANE, r) && !motifsDans(PAIEMENT_OU_PLAINTE, r, 0) && !motifsDans(POSSESSIF_COLIS, r, 0) &&
+    !/[€$£]/.test(texteBrut) && nbInterrogations(texteBrut) <= 1 && vocabulaireFerme(lieuFinalApresPays(texteBrut), VOCABULAIRE_T20, noms, new Set());
+}
+
+// T21 : boutique physique ou retrait sur place ; vocabulaire fermé ; aucun possessif de commande ou de colis, ni suivi, relais, locker ; au plus un « ? ».
+const BOUTIQUE_PHYSIQUE = [
+  'boutique|boutiques physique|physiques', 'magasin*', 'point|points de vente|ventes', 'showroom', 'retrait sur place', 'venir chercher',
+  'physical store', 'pick up in store',
+];
+const POSSESSIF_COMMANDE = ['ma|mon|mes|ta|ton|tes|sa|son|ses command*|colis', 'suivi*', 'relais', 'locker*'];
+export const VOCABULAIRE_T21 = vocabulaire(`${POLITESSE} je j' j'ai ai souhaiterais souhaite voudrais aimerais savoir puis si vous avez avez-vous une un la le l' les de d' du des
+  en france où ou et il y a est possible d'acheter acheter achète sur place directement proposez proposer retrait commandes produit produits boutique
+  boutiques physique physiques magasin magasins showroom point points vente ventes venir chercher brow x browx marque gamme gammes kits kit cils nous vos votre que`);
+export function questionBoutique(texteBrut: string, noms: readonly (string | null)[] = []): boolean {
+  const r = replieDe(texteBrut);
+  return motifsDans(BOUTIQUE_PHYSIQUE, r) && !motifsDans(POSSESSIF_COMMANDE, r, 0) && nbInterrogations(texteBrut) <= 1 && vocabulaireFerme(texteBrut, VOCABULAIRE_T21, noms);
+}
+
+// T22 : une créatrice demande comment OBTENIR les produits (verbe d'obtention et objet produit) ; vocabulaire fermé ; aucun mot de formation, de
+// partenariat, d'argent ou de revente ; au plus un « ? ». La phrase « nous ne distribuons pas de produits gratuits » est celle de l'équipe (dossier 55).
+const VERBES_OBTENTION = ['obtenir', 'recevoir', 'avoir', 'commander', 'acheter'];
+const OBJETS_PRODUIT = ['kit|kits', 'produit|produits', 'gamme|gammes'];
+const HORS_ORIENTATION = [
+  'formation*', 'cours', 'partenariat*', 'collabor*', 'ambassad*', 'contrat*', 'remuner*', 'tarif*', 'remise*', 'gros', 'revente|revendre', 'distribu*',
+];
+export const VOCABULAIRE_T22 = vocabulaire(`${POLITESSE} je j' j'ai ai voulais voudrais souhaiterais aimerais savoir comment peut peux pouvons pouvez nous on obtenir
+  recevoir avoir commander acheter ces ses ce cet cette le la l' les un une des de d' du au à en et ou pour faut il kit kits produit produits gamme gammes
+  brow x browx k pure marque niveau intéresse intéressé intéressée m'intéresse m'intéressent énormément j'aimerais j'aimerai cela beaucoup très commence commencer débuter débute démarre tout
+  maintenant depuis quelque quelques mois partager partage bien votre retour j'attends j'attend attends`);
+// Achat ou commande déjà faits, écrits avec ou sans l'accord (« j'ai acheter », « j'ai commandé ») : la cliente a déjà un compte ou une commande que
+// la lecture Shopify (60 jours, même adresse) peut ne pas voir. Revue adverse, 2026-11-17 : elle reste à l'équipe.
+const ACHAT_FAIT_A = [motif('ai|jai|avons|ont', 0)];
+const ACHAT_FAIT_B = [motif('acheter|achete|achetee|achetes|achetees|commander|commande|commandee|commandes|commandees', 0)];
+export function questionObtention(texteBrut: string, noms: readonly (string | null)[] = []): boolean {
+  const r = replieDe(texteBrut);
+  return motifsDans(VERBES_OBTENTION, r) && motifsDans(OBJETS_PRODUIT, r) && !motifsDans(HORS_ORIENTATION, r, 0) && !suivi(r, ACHAT_FAIT_A, ACHAT_FAIT_B, 3) && nbInterrogations(texteBrut) <= 1 &&
+    vocabulaireFerme(texteBrut, VOCABULAIRE_T22, noms);
 }
 
 // T13, négation (revue adverse, tour 3) : « ne », « n' », « plus » (et « no longer ») ne sont plus dans le vocabulaire ; « je ne souhaite plus

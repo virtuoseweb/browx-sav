@@ -77,7 +77,7 @@ describe('modèles versionnés : codes et migration 0013', () => {
     assert.doesNotMatch(sql, /\b(DROP|DELETE|UPDATE|RENAME)\b/);
     assert.deepEqual([...sql.matchAll(/^\t"([a-z_]+)" /gm)].map((m) => m[1]), ['id', 'code', 'contenu', 'empreinte', 'auteur', 'cree_le', 'active']);
     // 0013 garde ses 14 codes d'origine (jamais réécrite) ; 0037 élargit la contrainte aux sept messages de T10 à T18.
-    for (const c of CODES_MODELE.filter((x) => !['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18'].includes(x))) assert.ok(sql.includes(`'${c}'`), c);
+    for (const c of CODES_MODELE.filter((x) => !['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22'].includes(x))) assert.ok(sql.includes(`'${c}'`), c);
   });
 
   it('0037 : retire puis repose la seule contrainte modeles_versions_code, avec tous les codes du parseur ; journal à la suite', () => {
@@ -85,7 +85,9 @@ describe('modèles versionnés : codes et migration 0013', () => {
     const ordres = sql.split('--> statement-breakpoint').map((o) => o.trim());
     assert.equal(ordres.length, 2);
     assert.equal(ordres[0], 'ALTER TABLE "modeles_versions" DROP CONSTRAINT "modeles_versions_code";');
-    assert.equal(ordres[1], `ALTER TABLE "modeles_versions" ADD CONSTRAINT "modeles_versions_code" CHECK ("modeles_versions"."code" in (${CODES_MODELE.map((c) => `'${c}'`).join(', ')}));`);
+    // Liste figée de 0037 (T1 à T13, T15, T16, T18, F1 à F5) ; 0039 la réécrit avec T19 à T22 (test suivant).
+    const DE_0037 = CODES_MODELE.filter((c) => !['T19', 'T20', 'T21', 'T22'].includes(c));
+    assert.equal(ordres[1], `ALTER TABLE "modeles_versions" ADD CONSTRAINT "modeles_versions_code" CHECK ("modeles_versions"."code" in (${DE_0037.map((c) => `'${c}'`).join(', ')}));`);
     assert.doesNotMatch(sql, /\b(DELETE|UPDATE|RENAME|TRUNCATE)\b/);
     const { entries } = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; tag: string; when: number }[] };
     // 0037 et celle qui la précède (une migration plus récente peut la suivre : 0038, validations_dossier).
@@ -94,6 +96,21 @@ describe('modèles versionnés : codes et migration 0013', () => {
     assert.equal(e!.tag, '0037_modeles_versions_codes_t10_t18');
     assert.equal(e!.idx, avant!.idx + 1);
     assert.ok(e!.when > avant!.when);
+  });
+
+  it('0039 : retire puis repose la contrainte modeles_versions_code avec T19 à T22 (liste du parseur) ; journal à la suite de 0038, idx et when croissants', () => {
+    const sql = readFileSync(new URL('./migrations/0039_modeles_versions_codes_t19_t22.sql', import.meta.url), 'utf8');
+    const ordres = sql.split('--> statement-breakpoint').map((o) => o.trim());
+    assert.equal(ordres[0], 'ALTER TABLE "modeles_versions" DROP CONSTRAINT "modeles_versions_code";');
+    assert.equal(ordres[1]!.split('\n')[0], `ALTER TABLE "modeles_versions" ADD CONSTRAINT "modeles_versions_code" CHECK ("modeles_versions"."code" in (${CODES_MODELE.map((c) => `'${c}'`).join(', ')}));`);
+    for (const c of ['T19', 'T20', 'T21', 'T22']) assert.ok(CODES_MODELE.includes(c as never) && ordres[1]!.includes(`'${c}'`), c);
+    assert.doesNotMatch(sql, /\b(DELETE|UPDATE|RENAME|TRUNCATE)\b/);
+    const { entries } = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; tag: string; when: number }[] };
+    const i = entries.findIndex((x) => x.tag === '0039_modeles_versions_codes_t19_t22');
+    assert.ok(i > 0);
+    assert.equal(entries[i]!.idx, entries[i - 1]!.idx + 1);
+    assert.equal(entries[i - 1]!.tag, '0038_validations_dossier');
+    assert.ok(entries[i]!.when > entries[i - 1]!.when);
   });
 
   it('lectures : version active par code exact, historique le plus récent d\'abord', () => {

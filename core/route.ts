@@ -16,6 +16,7 @@ import {
 import {
   FORMULES_CLOTURE, langueDetectee, langueHorsListe, lire, MOTS_COMMERCIAUX, partenariatEcrit, partenariatPositif, plusieursCommandesEvoquees, preuveDemandeRetour,
   champCommandeNeutre, propositionPartenariat, sansRaisonT13, vocabulaireFerme, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, VOCABULAIRE_T16, VOCABULAIRE_T18, VOCABULAIRE_T9, voixEntreprise,
+  delaiDemande, motExpress, questionBoutique, questionDouane, questionObtention,
 } from './route/lexiques.ts';
 import type { Familles } from './route/lexiques.ts';
 import {
@@ -1026,6 +1027,45 @@ export function router(e: Entree): Sortie {
   const candidatT18 =
     intention === 'hors_perimetre' && e.canal === 'formulaire' && e.categorie !== null && plier(e.categorie) === plier(CATEGORIE_PARTENARIAT) &&
     partenariatEcrit(texteT18);
+  // T20, T21, T22 (lot 12, 2026-11-17, docs/routage.md §3.1) : réponses de FAQ à une demande lue autre_sav par A et B, SANS commande lue ni n° (fort,
+  // faible ou non ancré), sans famille du §2.1 (santé comprise), signal ni sous-type, premier message du fil (ni « Re: » hors notification). Placées
+  // AVANT T15 (une question produit déclarée peut être une demande d'obtention : T22 prime, l'ordre change la sortie de T15, à mesurer en ombre) et
+  // avant la sortie intention_autre_sav_sans_flux, donc avant le bloc des vetos : d'où le test de santé et des signaux ici. Texte lu : sans la ligne
+  // « Commande : » neutre du formulaire (texteT18). Tout autre cas : la sortie d'avant. La réponse part avec le prénom absent (« Bonjour, »).
+  // Chacune est une réponse qui clôt la demande (hors MESSAGES_ATTENTE) : AUTO après envoi.
+  // Veto aveugle au-delà de 60 jours ou sous une autre adresse (limite connue, docs/routage.md §3.1) ; historique non lu : échec fermé.
+  // Déclencheurs lus sur la partie écrite : la citation d'un historique (« Le … a écrit : », lignes « > ») n'est pas lue, et un texte qui en garde une
+  // reste à l'équipe.
+  const texteFaq = stripQuoted(texteT18);
+  const citationPresente = texteFaq !== texteT18;
+  const clienteACommandeAvantLeMessage = (): boolean => {
+    if (e.historiqueLu === false) return true;
+    const dates = e.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite);
+    const dernier = dates.length === 0 ? null : Math.max(...dates);
+    // Même filtre que R6 (avantLeMessage) : date de création absente ou illisible, commande comptée (échec fermé).
+    return Object.keys(e.commandes).length > 0 || e.autresCommandes.some((a) => {
+      const creee = a.creeeLe == null ? NaN : Date.parse(a.creeeLe);
+      return dernier === null || !Number.isFinite(creee) || creee <= dernier;
+    });
+  };
+  if (
+    intention === 'autre_sav' && numeroRetenu === null && !numeroFaible && forts.size + faibles.size === 0 && nonAncres.length === 0 &&
+    famillesActives.length === 0 && !livreNonRecu && signauxEffectifs().size === 0 && sousType === null && e.expediteur.authentifie && !citationPresente &&
+    e.fil.etat === 'NOUVEAU' && e.fil.messagesSortants === 0 && !(PREFIXES_REPONSE.test(e.objet) && !objetNotification)
+  ) {
+    if (!e.expediteur.replyToDifferent && !clienteACommandeAvantLeMessage() && questionDouane(texteFaq, nomsAdmis())) {
+      diag.etape = 'table';
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T20', motif: 'info_douane', regle: '§3.1 autre_sav, T20 (lot 12, 2026-11-17)' });
+    }
+    if (questionBoutique(texteFaq, nomsAdmis())) {
+      diag.etape = 'table';
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T21', motif: 'boutique_physique', regle: '§3.1 autre_sav, T21 (lot 12, 2026-11-17)' });
+    }
+    if (!clienteACommandeAvantLeMessage() && questionObtention(texteFaq, nomsAdmis())) {
+      diag.etape = 'table';
+      return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T22', motif: 'orientation_commande_site', regle: '§3.1 autre_sav, T22 (lot 12, 2026-11-17)' });
+    }
+  }
   // T15 (2026-11-16, docs/routage.md §3.1 question produit) : réponse d'attente à une question produit DÉCLARÉE par la cliente (catégorie du
   // formulaire), lue autre_sav par A et B, sans aucun n° (fort, faible ou non ancré), sans famille du §2.1, signal ni sous-type, d'un expéditeur
   // authentifié (jamais une réponse à une adresse usurpée), premier message du fil. Le modèle dit « notre équipe reviendra vers vous » : la demande
@@ -1304,6 +1344,10 @@ export function router(e: Entree): Sortie {
           const lien = lienSuiviConforme(cmd.colisSuivi);
           if (!lien.ok && lien.refus === 'lien_suivi_absent') return exception('lien_suivi_absent', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
           if (!lien.ok) return exception('lien_suivi_non_conforme', '§3.1 B, T11 (lien de suivi, 2026-11-15)');
+          // T19 (lot 12) : mêmes conditions que T11, plus un mot de délai ; un mot d'express (24 h, chrono, livraison rapide…) ou de remboursement garde T11.
+          // Limite : « payé » ou « prioritaire » ne sont pas dans EXPRESS (liste fermée de la spécification), à élargir sur décision.
+          if (delaiDemande(texteLu) && !motExpress(texteLu) && !L.remboursement)
+            return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T19', motif: 'delai_livraison', regle: '§3.1 B, T19 (lot 12, 2026-11-17)', prenom });
           return avecEnvoi({ route: 'modele_brow_x', codeMessage: 'T11', motif: 'colis_en_acheminement', regle: '§3.1 B, T11 (2026-11-15)', prenom });
         }
         if (cmd.immobileJO <= IMMOBILE_N_JO) return exception('mouvement_recent_cas_b', '§3.1 suivi 40/55/60 récent');

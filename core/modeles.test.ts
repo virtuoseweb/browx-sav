@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  CODES_MODELE, CODES_TICKET, DOSSIER_MODELES, EXEMPLE_MESSAGE, ErreurModele, FICHIERS_TICKETS, LIEN_PORTAIL, SIGNATURE_MODELE, VARIABLES_PERMISES, attestationLivreNonRecu, donneesPersonnelles,
+  CODES_MESSAGE, CODES_MODELE, CODES_TICKET, DOSSIER_MODELES, EXEMPLE_MESSAGE, ErreurModele, FICHIERS_TICKETS, LIEN_PORTAIL, SIGNATURE_MODELE, VARIABLES_PERMISES, attestationLivreNonRecu, donneesPersonnelles,
   empreinteModele, exemplesDuCode, fichierDuModele, fichierMessage, lireMd, lirePiece, rendreExemple, rendreMessage, rendreMessageDe, rendreTicket, rendreTicketDe,
   validerModele,
 } from './modeles.ts';
@@ -221,8 +221,8 @@ describe('contenu fourni (versions en base, lot L5a) : même parseur que le fich
     assert.deepEqual(donneesPersonnelles('Belle journée, 14 jours, 5,99 € et 2026'), []);
   });
 
-  it('validerModele : les 21 fichiers actuels passent (signature ✨ comprise) ; un contenu invalide, vide ou trop long est refusé ; T3 dans ses deux variantes', () => {
-    assert.equal(CODES_MODELE.length, 21);
+  it('validerModele : les 25 fichiers actuels passent (signature ✨ comprise) ; un contenu invalide, vide ou trop long est refusé ; T3 dans ses deux variantes', () => {
+    assert.equal(CODES_MODELE.length, 25);
     assert.deepEqual([...CODES_MODELE], [...Object.keys(MODELES), ...CODES_TICKET]);
     for (const code of CODES_MODELE) assert.equal(validerModele(code, lireMd(fichierDuModele(code))), lireMd(fichierDuModele(code)), code);
     assert.throws(() => validerModele('T1', ''), erreur('texte_trop_long', ['contenu']));
@@ -372,5 +372,39 @@ describe('lot 1 : T13, T15, T16, T18 déclarés (jamais émis par le routeur dan
     const r = rendreMessage('T18' as CodeMessage, { prenom: null });
     assert.equal(r.corps, 'Bonjour,\n\nNous vous remercions pour votre message et pour l’intérêt que vous portez à Brow.X Professionnel.\n\n'
       + 'Nous étudions chaque proposition de partenariat et revenons vers vous si elle correspond à nos projets.\n\nBien cordialement,\n\nL’équipe Brow.X Professionnel ✨');
+  });
+});
+
+// Lot 12 (2026-11-17) : T19 à T22, brouillons à valider par Brow.X (docs/propositions-brow-x.md, section H).
+describe('lot 12 : T19 à T22 déclarés', () => {
+  const CODES = ['T19', 'T20', 'T21', 'T22'] as CodeMessage[];
+  it('fichiers, variables permises (la signature G2 est contrôlée pour tous les fichiers par le test du lot 1) ; aucun n\'est proposé à l\'IA', () => {
+    assert.deepEqual(
+      CODES.map((c) => [c, MODELES[c], VARIABLES_PERMISES[c]]),
+      [
+        ['T19', 'client-delai-livraison', ['prenom', 'numero_commande', 'lien_suivi']],
+        ['T20', 'client-info-douane', ['prenom']],
+        ['T21', 'client-boutique-physique', ['prenom']],
+        ['T22', 'client-commande-sur-le-site', ['prenom']],
+      ],
+    );
+    for (const c of CODES) {
+      assert.ok(!CODES_MESSAGE.includes(c), c);
+      assert.doesNotThrow(() => validerModele(c, lireMd(fichierMessage(c))), c);
+    }
+  });
+  it('T19 : rendu avec prénom, n° et lien ; sans lien de suivi, variable manquante', () => {
+    const r = rendreMessage('T19' as CodeMessage, { prenom: 'Camille', numero_commande: '#10001', lien_suivi: 'https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=EXEMPLE0001' });
+    assert.match(r.corps, /^Bonjour Camille,\n/);
+    assert.ok(r.corps.includes('#10001') && r.corps.includes('listeNumerosLT=EXEMPLE0001'));
+    assert.ok(!/\d{1,2} (?:janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)|demain|sous \d/i.test(r.corps), 'aucune date promise');
+    assert.throws(() => rendreMessage('T19' as CodeMessage, { prenom: 'Camille', numero_commande: '#10001' }), erreur('variable_manquante', ['lien_suivi']));
+  });
+  it('T20, T21, T22 : sans prénom, « Bonjour, » ; texte égal au bloc du fichier', () => {
+    for (const c of ['T20', 'T21', 'T22'] as CodeMessage[]) {
+      const r = rendreMessage(c, { prenom: null });
+      assert.equal(r.corps, bloc(`${MODELES[c]}.fr.md`).replaceAll('Bonjour {prenom},', 'Bonjour,'), c);
+      assert.ok(r.corps.startsWith('Bonjour,\n'), c);
+    }
   });
 });

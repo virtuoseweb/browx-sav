@@ -64,8 +64,8 @@ describe('migration 0031 et listes fermées', () => {
     assert.deepEqual(checks.avis_verdict, [...VERDICTS_AVIS]);
   });
 
-  it('attendus : T1 à T12, puis T13, T15, T16, T18 (lot 1, 2026-11-16), F1 à F5, laisser, rien ; jamais T14 ni T17', () => {
-    assert.deepEqual([...ATTENDUS], [...Array.from({ length: 12 }, (_, i) => `T${i + 1}`), 'T13', 'T15', 'T16', 'T18', ...Array.from({ length: 5 }, (_, i) => `F${i + 1}`), 'laisser', 'rien']);
+  it('attendus : T1 à T12, puis T13, T15, T16, T18 (lot 1, 2026-11-16), T19 à T22 (lot 12, 2026-11-17), F1 à F5, laisser, rien ; jamais T14 ni T17', () => {
+    assert.deepEqual([...ATTENDUS], [...Array.from({ length: 12 }, (_, i) => `T${i + 1}`), 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22', ...Array.from({ length: 5 }, (_, i) => `F${i + 1}`), 'laisser', 'rien']);
     assert.equal(RANG_MAX, 8);
   });
 
@@ -77,11 +77,29 @@ describe('migration 0031 et listes fermées', () => {
     assert.equal(ordres[0], 'ALTER TABLE "avis_simulations" DROP CONSTRAINT "avis_attendu";');
     assert.match(ordres[1]!, /^ALTER TABLE "avis_simulations" ADD CONSTRAINT "avis_attendu" CHECK \(/);
     const liste = /"attendu" in \(([^)]*)\)/.exec(ordres[1]!)![1]!.split(', ').map((v) => v.slice(1, -1));
-    assert.deepEqual(liste, [...ATTENDUS]);
+    // Liste figée de 0036 (ATTENDUS d'alors) ; 0039 la réécrit avec T19 à T22 (test suivant).
+    assert.deepEqual(liste, ATTENDUS.filter((a) => !['T19', 'T20', 'T21', 'T22'].includes(a)));
     // Même texte que 0031 hors de la liste.
     const de0031 = /CONSTRAINT "avis_attendu" CHECK \((.*)\),?$/m.exec(MIGRATION)![1]!.replace(/in \([^)]*\)\)$/, '');
     assert.ok(de0031.length > 100 && !de0031.includes("'T1'"), 'texte de 0031 sans sa liste');
     assert.ok(ordres[1]!.includes(de0031), 'texte de la contrainte de 0031');
+  });
+});
+
+describe('migration 0039 (lot 12, 2026-11-17) : avis_attendu à la liste ATTENDUS, T19 à T22 compris', () => {
+  it('0039 : seule la contrainte avis_attendu est réécrite, à la liste ATTENDUS du schéma ; texte identique à 0036 hors de la liste', () => {
+    const m = readFileSync(new URL('./migrations/0039_modeles_versions_codes_t19_t22.sql', import.meta.url), 'utf8');
+    const ordres = m.split('--> statement-breakpoint').map((x) => x.trim()).filter((x) => x !== '');
+    assert.equal(ordres.length, 4);
+    assert.equal(ordres[2], 'ALTER TABLE "avis_simulations" DROP CONSTRAINT "avis_attendu";');
+    const ajout = ordres[3]!;
+    assert.match(ajout, /^ALTER TABLE "avis_simulations" ADD CONSTRAINT "avis_attendu" CHECK \(/);
+    const liste = /"attendu" in \(([^)]*)\)/.exec(ajout)![1]!.split(', ').map((v) => v.slice(1, -1));
+    assert.deepEqual(liste, [...ATTENDUS]);
+    const de0036 = readFileSync(new URL('./migrations/0036_avis_attendu_modeles_lot1.sql', import.meta.url), 'utf8').split('--> statement-breakpoint')[1]!.trim();
+    const sansListe = (t: string): string => t.replace(/"attendu" in \([^)]*\)/, '"attendu" in ()');
+    assert.equal(sansListe(ajout), sansListe(de0036));
+    assert.doesNotMatch(m, /\b(DELETE|UPDATE|RENAME|TRUNCATE)\b/);
   });
 });
 
@@ -122,6 +140,14 @@ describe('ecartDe : nature de l\'écart calculée en code', () => {
     assert.equal(ecart(modele('T18'), 'non_comparable_route', lu('autre', 'hors_perimetre')), 'concordant');
     assert.equal(ecart(modele('T18'), 'non_comparable_route', lu('suivi_info', 'hors_perimetre')), 'concordant');
     assert.equal(ecart(modele('T18'), 'non_comparable_route', lu('autre', 'question_produit')), 'autre_reponse');
+  });
+  it('T19 (lot 12) : comme T11 ; T20 à T22 : concordant si l\'équipe a traité une demande autre_sav, sinon autre réponse', () => {
+    assert.equal(ecart(modele('T19'), 'non_comparable_route', lu('suivi_info')), 'concordant');
+    assert.equal(ecart(modele('T19'), 'non_comparable_route', lu('enquete_transporteur')), 'ticket_manquant');
+    for (const c of ['T20', 'T21', 'T22']) {
+      assert.equal(ecart(modele(c), 'non_comparable_route', lu('autre', 'autre_sav')), 'concordant', c);
+      assert.equal(ecart(modele(c), 'non_comparable_route', lu('autre', 'suivi_colis')), 'autre_reponse', c);
+    }
   });
   it('« il vous l\'aurait laissée » : automatisable si l\'équipe a exécuté un processus d\'un flux existant de la même intention ; sinon concordant', () => {
     const exc: ActionSimulee = { route: 'exception', codeMessage: null, actions: [] };

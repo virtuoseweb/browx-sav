@@ -474,6 +474,7 @@ export const MOTIFS_RESERVES_ADMIN: readonly string[] = [
   'intention_autre_sav_sans_flux', 'intention_hors_perimetre_sans_flux', 'intention_point_relais_sans_flux', 'intention_suivi_retour_sans_flux',
   'intention_annulation_sans_flux', 'intention_modification_sans_flux', 'commande_trop_avancee', 'question_produit_attente',
   'produit_defectueux_photos', 'partenariat_reponse_attente',
+  'delai_livraison', 'info_douane', 'boutique_physique', 'orientation_commande_site',
 ];
 
 // Mot d'équipe d'un motif : son équivalent, ou le repli générique pour un motif réservé ; `null` pour un code inconnu (jamais deviné).
@@ -715,6 +716,7 @@ export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   T5: 'Erreur de produit : prise en charge', T6: 'Livré non reçu : n° de commande', T7: 'Livré non reçu : vérifications', T8: 'Livré non reçu : litige accepté',
   T9: 'Demande de précision', T10: 'Commande en préparation', T11: 'Colis en acheminement', T12: 'Colis au point relais',
   T13: 'Commande trop avancée', T15: 'Question produit : réponse d’attente', T16: 'Produit défectueux : photos', T18: 'Partenariat : réponse d’attente',
+  T19: 'Colis en acheminement : délai de livraison', T20: 'Frais de douane hors Union européenne', T21: 'Boutique physique et retrait sur place', T22: 'Obtenir les produits : commander sur le site',
 };
 export const RECLAMATION_EQUIPE: Readonly<Record<string, string>> = {
   F1: 'colis immobile', F2: 'erreur de préparation', F3: 'livré non reçu', F4: 'erreur de préparation', F5: 'livré non reçu',

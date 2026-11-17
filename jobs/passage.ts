@@ -733,7 +733,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
           validation: validation === null ? null : { dossier: FLUX_DU_TICKET[validation.codeAction], numero: validation.commande, dejaTicket: validation.dejaTicket },
         };
       const base = {
-        fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, numerosConnusBase: connus,
+        fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, historiqueLu: lectures.autresLues, numerosConnusBase: connus,
       };
       // Premier routage sans classifieur : exclusion, fil humain, texte trop court… décident avant A et B, sans coût.
       const entreeSans = avecLecture(construireEntree({ ...base, A: null, B: null, doublons: { autresFils: 0, elu: true }, stocke: avant }));
@@ -979,7 +979,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         [n, autres.some((o) => o.numeros.includes(n)) ? { ...c, casEnregistre: true } : c]));
       const duDemandeur = x.f.demandeur === '' ? [] : autres.filter((o) => o.f.demandeur === x.f.demandeur).flatMap((o) => o.numeros);
       entree = avecLecture(construireEntree({
-        fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres,
+        fil: x.f, maintenant, passage: p.passage, rang: x.rang, A: x.A, B: x.B, commandes, autresCommandes: x.lectures.autres, historiqueLu: x.lectures.autresLues,
         doublons: nonAuthentifie ? { autresFils: 0, elu: true } : doublons.get(x.f.filId)!,
         numerosConnusBase: [...new Set([...x.connus, ...duDemandeur])].sort(), stocke: x.stocke,
       }));

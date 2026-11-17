@@ -4408,5 +4408,128 @@
   "urgente": true,
   "regle": "§4 point 4, R9, §5.3 T9",
   "motif": "L'urgence prime sur la précision : indice temporel et commande à l'état 1"
+ },
+ {
+  "id": "r172",
+  "titre": "Boutique physique ou retrait sur place (forme du dossier 60) : T21",
+  "origine": "lot12",
+  "canal": "formulaire",
+  "categorie_formulaire": "Autre demande",
+  "message": "Bonjour ! Je souhaiterais savoir si vous avez une boutique physique en France où il est possible d'acheter les produits Brow.X directement sur place, ou si vous proposez le retrait des commandes.",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-boutique-physique",
+  "prenom": null,
+  "regle": "§3.1 autre_sav, T21 (lot 12, 2026-11-17)",
+  "motif": "Question de FAQ sans commande : réponse qui clôt"
+ },
+ {
+  "id": "r173",
+  "titre": "Frais de douane vers la Suisse (forme du dossier 84) : T20",
+  "origine": "lot12",
+  "canal": "formulaire",
+  "categorie_formulaire": "Autre demande",
+  "message": "Bonjour il y a des frais de douane si je fais livrer en suisse à Lausanne",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-info-douane",
+  "prenom": null,
+  "regle": "§3.1 autre_sav, T20 (lot 12, 2026-11-17)",
+  "motif": "Douane et pays de la liste fermée, sans commande"
+ },
+ {
+  "id": "r174",
+  "titre": "Comment obtenir les kits (forme du dossier 55, sans commande antérieure) : T22 et non T15",
+  "origine": "lot12",
+  "canal": "formulaire",
+  "categorie_formulaire": "Question sur un produit",
+  "message": "Bonjour,\n\nJe voulais savoir au niveau des kit de Brow X k pure.\nComment nous pouvons recevoir ces produit ou faut-il commander\npour les avoir ?\nCela m’intéresse énormément, je commence tout maintenant à\ndébuter et à partager depuis quelque mois.\nJ’aimerais bien savoir.\n\nJ’attend votre retour !!",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "route_attendue_aujourdhui": "exception",
+  "modele": "client-commande-sur-le-site",
+  "prenom": null,
+  "regle": "§3.1 autre_sav, T22 (lot 12, 2026-11-17)",
+  "motif": "L'ordre T22 avant T15 change la sortie de la question produit déclarée (à mesurer en ombre) ; témoin conditionnel : sa commande doit être postérieure au message"
+ },
+ {
+  "id": "r175",
+  "titre": "Frais de douane déjà payés en Suisse, plainte (forme des dossiers 78 et 87) : exception, jamais T20",
+  "origine": "lot12",
+  "canal": "formulaire",
+  "categorie_formulaire": "Autre demande",
+  "message": "Bonjour, j'ai dû payer 40 CHF de frais de douane en suisse pour ma commande et je ne suis pas d'accord, je trouve cela inadmissible.",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "intention_autre_sav_sans_flux"
+ },
+ {
+  "id": "r176",
+  "titre": "Obtenir les produits pour un partenariat (forme des dossiers 31 et 36) : T15 comme avant le lot 12, jamais T22",
+  "origine": "lot12",
+  "canal": "formulaire",
+  "categorie_formulaire": "Question sur un produit",
+  "message": "Bonjour, je suis créatrice de contenu et j'aimerais un partenariat avec vous pour recevoir vos produits.",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "modele_brow_x",
+  "regle": "§3.1 question produit, T15 (2026-11-16)",
+  "motif": "Le mot de partenariat écarte T22 ; la question produit déclarée garde T15 (sortie d'avant)",
+  "modele": "client-question-produit",
+  "prenom": null
+ },
+ {
+  "id": "r177",
+  "titre": "Commander et suivre une formation (forme du dossier 71) : exception, jamais T22",
+  "origine": "lot12",
+  "canal": "formulaire",
+  "categorie_formulaire": "Autre demande",
+  "message": "Comment commander et comment faire la formation browlift",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "intention_autre_sav_sans_flux"
+ },
+ {
+  "id": "r178",
+  "titre": "Boutique physique et ma commande (message mêlé) : exception, jamais T21",
+  "origine": "lot12",
+  "canal": "formulaire",
+  "categorie_formulaire": "Autre demande",
+  "message": "Bonjour, avez-vous une boutique physique ? Et où est ma commande ?",
+  "donnees": {
+   "commandeTrouvee": false,
+   "autresCommandes": [],
+   "numeroPresent": false
+  },
+  "route_attendue": "exception",
+  "regle": "§3.1",
+  "motif": "intention_autre_sav_sans_flux"
  }
 ]

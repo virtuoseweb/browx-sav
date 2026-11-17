@@ -50,13 +50,14 @@ export type Signal = (typeof SIGNAUX)[number];
 export const MANQUES = ['objet_de_la_demande', 'produit_concerne', 'numero_commande'] as const;
 export type Manque = (typeof MANQUES)[number];
 
-// Liste fermée d'actions (spec §5.1). Les messages sont T1 à T18 (sans T14 ni T17), les tickets F1..F5, X l'exception.
+// T19 à T22 (lot 12, 2026-11-17) : délai de livraison, douane, boutique physique, orientation ; textes à valider par Brow.X, en ombre d'abord.
+// Liste fermée d'actions (spec §5.1). Les messages sont T1 à T22 (sans T14 ni T17), les tickets F1..F5, X l'exception.
 // T13, T15, T16, T18 (lot 1, 2026-11-16, décision G1 de Simon) : déclarés (fichier, variables, libellés, avis « à corriger ») ; T13 et T15 branchés
 // au lot 5, T16 et T18 au lot 6 (docs/routage.md §3.1), en ombre d'abord. Jamais 'T14' (facture : aucune source du PDF, le texte annonce une
 // pièce que le rendu ne joindrait pas ; sans le code, son émission est impossible à la compilation) ni 'T17' (colis non retiré : aucun état Futurlog
 // connu ne prouve le retour à l'expéditeur ; templates/client-colis-non-retire.fr.md n'a aucun code). docs/routage.md §5.1.
 export type CodeMessage =
-  | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9' | 'T10' | 'T11' | 'T12' | 'T13' | 'T15' | 'T16' | 'T18';
+  | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9' | 'T10' | 'T11' | 'T12' | 'T13' | 'T15' | 'T16' | 'T18' | 'T19' | 'T20' | 'T21' | 'T22';
 export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'rattachement_pieces' | 'fiche_validation_humaine';
 
 // Modèles fermés au routeur (route du jour : exception ; core/route.ts avecEnvoi, store/db.ts modeEffectif, jobs/actions.ts planifierDecision).
@@ -64,7 +65,9 @@ export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'rattachement_pieces
 // n'est retenu en attente de confirmation. Ce qui retient un envoi, ce sont les réglages : `envoi_actif`, `mode_cron` et `mode_<flux>` (ombre si
 // absents), puis l'interrupteur d'arrêt et le disjoncteur. T10, T11, T12 relisent l'état et le lien de suivi à l'exécution (jobs/actions.ts,
 // suiviPermis). Le mécanisme reste : refermer un modèle tient en une ligne ici.
-export const MESSAGES_BLOQUES: readonly CodeMessage[] = [];
+// Revue adverse du lot 12 (2026-11-17) : T19 à T22 sont des brouillons non validés par Brow.X, et leurs flux (flux_1, question_produit) portent des modèles
+// validés : ouvrir un réglage pour T11 ou T15 les enverrait aussi. Fermés ici jusqu'à la validation (retirer le code d'ici alors).
+export const MESSAGES_BLOQUES: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T22'];
 
 // Réponses d'attente (lot 5, 2026-11-16) : le modèle dit lui-même « notre équipe reviendra vers vous ». Après son envoi, la demande reste à l'équipe :
 // l'exécuteur écrit l'exception `reponse_attente_suite_equipe` dans la même transaction que l'issue (jobs/actions.ts), l'envoi manuel de l'équipe
@@ -94,6 +97,10 @@ export const MODELES: Record<CodeMessage, string> = {
   T15: 'client-question-produit',
   T16: 'client-produit-defectueux-photos',
   T18: 'client-partenariat-attente',
+  T19: 'client-delai-livraison',
+  T20: 'client-info-douane',
+  T21: 'client-boutique-physique',
+  T22: 'client-commande-sur-le-site',
 };
 
 // Nature de chaque message après une demande de précision (C11, §5.3 T9, docs/routage.md) : source unique de la garde seconde_demande de
@@ -103,6 +110,7 @@ export const MODELES: Record<CodeMessage, string> = {
 export const NATURE_APRES_T9: Readonly<Record<CodeMessage, 'demande' | 'reponse'>> = {
   T1: 'reponse', T2: 'reponse', T3: 'reponse', T4: 'demande', T5: 'reponse', T6: 'demande', T7: 'demande', T8: 'reponse', T9: 'demande',
   T10: 'reponse', T11: 'reponse', T12: 'reponse', T13: 'reponse', T15: 'reponse', T16: 'demande', T18: 'reponse',
+  T19: 'reponse', T20: 'reponse', T21: 'reponse', T22: 'reponse',
 };
 
 // Sortie d'un classifieur (A ou B), après validation de forme par l'appelant.
@@ -261,6 +269,9 @@ export interface Entree {
   B: SortieClassifieur | null;
   commandes: Record<string, CommandeLue>; // lecture Shopify / Futurlog par n° ('#15400')
   autresCommandes: AutreCommande[]; // autres commandes du même client sur 60 jours (R6, R9)
+  // Historique Shopify du demandeur lu (jobs/passage.ts, autresLues). `false` : lecture partielle ou refusée, T20 et T22 n'envoient pas (échec fermé).
+  // Absent : décor de test ou rejeu sans lecture, traité comme lu.
+  historiqueLu?: boolean;
   numerosConnusBase: string[]; // n° déjà donnés par ce demandeur (R4)
   historiqueEnvois: { modele: string; ilYaJours: number; planifie?: boolean; intention?: string | null; commande?: string | null; filId?: string }[]; // nos envois automatiques récents (R4) ; planifie : pas encore parti, avec l'intention A de sa décision
   doublons: { autresFils: number; elu: boolean };

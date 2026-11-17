@@ -304,6 +304,9 @@ export const GRAPHE: readonly Etape[] = [
     titre: 'Intention sans flux',
     diag: ['table'],
     noeuds: [
+      { id: 'faq-douane', condition: 'autre_sav : douane vers la Suisse, sans commande ni n° : T20', sorties: [envoi('modele_brow_x', 'T20', 'info_douane', '§3.1 autre_sav, T20 (lot 12, 2026-11-17)')] },
+      { id: 'faq-boutique', condition: 'autre_sav : boutique physique ou retrait sur place, sans n° : T21', sorties: [envoi('modele_brow_x', 'T21', 'boutique_physique', '§3.1 autre_sav, T21 (lot 12, 2026-11-17)')] },
+      { id: 'faq-obtention', condition: 'autre_sav : comment obtenir les produits, sans commande ni n° : T22', sorties: [envoi('modele_brow_x', 'T22', 'orientation_commande_site', '§3.1 autre_sav, T22 (lot 12, 2026-11-17)')] },
       { id: 'question-produit', condition: 'Question produit du formulaire, sans n° ni signal : T15 (attente)', sorties: [envoi('modele_brow_x', 'T15', 'question_produit_attente', '§3.1 question produit, T15 (2026-11-16)')] },
       { id: 'intention-sans-flux', condition: 'Intention sans flux automatique', sorties: INTENTIONS_SANS_FLUX.map((i) => x(`intention_${i}_sans_flux`, '§3.1')) },
       { id: 'sans-demande-etranger', condition: 'Sans demande, message étranger', sorties: [x('sans_demande_non_close', '§3.1, R12 b, §2 étape 1')] },
@@ -424,6 +427,7 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'suivi-t11-identite', condition: 'En transit, mouvement récent : identité par le n° exclu (T11 le divulgue)', sorties: [x('identite_non_confirmee', 'R13 c, C7 (T11 divulgue le n°)')], gardeFou: 'preuve', branche: 'suivi_colis' },
       { id: 'suivi-t11-lien-absent', condition: 'En transit, mouvement récent : lien de suivi absent', sorties: [x('lien_suivi_absent', '§3.1 B, T11 (lien de suivi, 2026-11-15)')], gardeFou: 'liste_fermee', branche: 'suivi_colis' },
       { id: 'suivi-t11-lien', condition: 'En transit, mouvement récent : lien de suivi non conforme', sorties: [x('lien_suivi_non_conforme', '§3.1 B, T11 (lien de suivi, 2026-11-15)')], gardeFou: 'liste_fermee', branche: 'suivi_colis' },
+      { id: 'suivi-t19', condition: 'En transit, mouvement récent, mot de délai sans express : T19', sorties: [envoi('modele_brow_x', 'T19', 'delai_livraison', '§3.1 B, T19 (lot 12, 2026-11-17)')], branche: 'suivi_colis' },
       { id: 'suivi-t11', condition: 'En transit, mouvement récent : T11', sorties: [envoi('modele_brow_x', 'T11', 'colis_en_acheminement', '§3.1 B, T11 (2026-11-15)')], branche: 'suivi_colis' },
       { id: 'suivi-preuve', condition: 'Immobile, sans preuve du transporteur', sorties: [x('preuve_transporteur_absente', 'R14 b')], gardeFou: 'preuve', branche: 'suivi_colis' },
       { id: 'suivi-f1-ambigu', condition: 'Ticket F1 déjà tenté, issue ambiguë', sorties: [x('ecriture_futurlog_ambigue', '§6')], gardeFou: 'idempotence', branche: 'suivi_colis' },

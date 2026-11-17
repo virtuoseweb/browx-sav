@@ -274,6 +274,13 @@
       "when": 1795800000000,
       "tag": "0038_validations_dossier",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1795900000000,
+      "tag": "0039_modeles_versions_codes_t19_t22",
+      "breakpoints": true
     }
   ]
 }

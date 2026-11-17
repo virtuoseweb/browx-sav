@@ -1307,6 +1307,7 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     assert.deepEqual(FLUX_DU_CODE, {
       T1: 'flux_1', T2: 'flux_1', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'flux_4', T7: 'flux_4', T8: 'flux_4', T9: 'precision', T10: 'flux_1', T11: 'flux_1', T12: 'flux_1',
       T13: 'flux_1', T15: 'question_produit', T16: 'produit_defectueux', T18: 'partenariat',
+      T19: 'flux_1', T20: 'question_produit', T21: 'question_produit', T22: 'question_produit',
     });
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: 'T6' }), 'flux_4');
     assert.equal(fluxDeDecision({ route: 'modele_brow_x', codeMessage: 'T9' }), 'precision');

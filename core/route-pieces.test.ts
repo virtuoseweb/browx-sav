@@ -403,6 +403,18 @@ const resteInattendue = (e: Entree, s: Sortie, veto: string, nom = ''): void => 
   assert.equal(s.regle, 'R2.2, §4 ligne X');
 };
 
+describe('revue lot 12 : T19 avec une capture neutre', () => {
+  it('une demande de délai avec une capture neutre lue : T19 comme sans pièce (avant le lot : T11), jamais piece_jointe_inattendue', () => {
+    const o: Options = { ...CAS.T11, texte: 'Bonjour, quand ma commande #15432 va-t-elle arriver ? Voici une capture de mon compte.', passage: 'quand ma commande' };
+    const ref = router(entree({ ...o, piecesJointes: 0 }));
+    assert.equal(ref.codeMessage, 'T19');
+    const e = entree({ ...o, lecture: true, pieces: lues(capture()) });
+    const s = router(e);
+    assert.equal(s.codeMessage, 'T19', s.motif);
+    assert.equal(s.diagnostic.sousRaisonPieces, 'inattendues_neutres');
+  });
+});
+
 describe('pièce non demandée lue (G4) : répond juste', () => {
   it('décor : sans pièce, chaque texte mène à son code', () => {
     for (const c of Object.keys(CAS) as Cas[]) assert.equal(sansPiece(c).codeMessage, c, `${c} ${sansPiece(c).motif}`);
@@ -558,7 +570,7 @@ describe('pièce non demandée lue (G4) : reste à l\'équipe', () => {
 
 describe('règles pures de la pièce non demandée (core/route/pieces.ts)', () => {
   it('liste fermée des codes ouvrables : jamais T4, T9, T13, T15, T16, T18', () => {
-    assert.deepEqual([...CODES_OUVRABLES_PIECE], ['T1', 'T2', 'T3', 'T6', 'T7', 'T10', 'T11', 'T12']);
+    assert.deepEqual([...CODES_OUVRABLES_PIECE], ['T1', 'T2', 'T3', 'T6', 'T7', 'T10', 'T11', 'T12', 'T19']);
     for (const c of ['T4', 'T5', 'T8', 'T9', 'T13', 'T15', 'T16', 'T18', null]) assert.equal(estCodeOuvrablePiece(c), false, String(c));
   });
   it('vetoPieceNonDemandee : ordre des vetos', () => {

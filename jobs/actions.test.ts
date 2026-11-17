@@ -303,7 +303,7 @@ const filClient = (filId: string, plus: MessageGmail[] = [], client: Partial<Par
 const diagnostic = (numeroRetenu: string | null): Sortie['diagnostic'] => ({
   etape: 'x', sansClassifieur: false, numerosStricts: [], numeroRetenu, numeroFaible: false, familles: [], signaux: [], identiteConfirmee: null,
 });
-const ROUTES: Record<string, string> = { T1: 'flux_1_A2', T2: 'flux_1_C', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'modele_brow_x', T7: 'flux_4', T8: 'flux_4', T9: 'modele_brow_x', T10: 'modele_brow_x', T11: 'modele_brow_x', T12: 'modele_brow_x', T13: 'modele_brow_x', T15: 'modele_brow_x', T16: 'modele_brow_x', T18: 'modele_brow_x' };
+const ROUTES: Record<string, string> = { T1: 'flux_1_A2', T2: 'flux_1_C', T3: 'flux_2', T4: 'flux_3', T5: 'flux_3', T6: 'modele_brow_x', T7: 'flux_4', T8: 'flux_4', T9: 'modele_brow_x', T10: 'modele_brow_x', T11: 'modele_brow_x', T12: 'modele_brow_x', T13: 'modele_brow_x', T15: 'modele_brow_x', T16: 'modele_brow_x', T18: 'modele_brow_x', T19: 'modele_brow_x', T20: 'modele_brow_x', T21: 'modele_brow_x', T22: 'modele_brow_x' };
 const sortie = (code: CodeMessage, p: Partial<Sortie> = {}): Sortie => ({
   route: ROUTES[code]! as Sortie['route'], routeAujourdhui: ROUTES[code]! as Sortie['route'], modele: 'x', codeMessage: code, actions: [], urgente: false,
   motif: 'm', regle: 'r', prenom: null, variante: null, envoiAuPlusTot: AU_PLUS_TOT, diagnostic: diagnostic(code === 'T3' || code === 'T2' ? '#15400' : null), ...p,
@@ -2021,7 +2021,7 @@ const suiviT11 = (etat: number, dateExpedition: string | null): SuiviRelu => ({ 
 
 // Décision au passage `decision` (planification par le vrai planificateur, creeLe = instant de décision), message reçu à `recu`, échéance calculée par
 // le vrai calendrier (prochainEnvoi). Relectures posées : suivi Futurlog, création Shopify.
-async function planifieLe(w: Monde, code: 'T10' | 'T11', p: { decision: Date; recu: Date; suivi: SuiviRelu; creeeLe?: string }): Promise<LigneTest> {
+async function planifieLe(w: Monde, code: 'T10' | 'T11' | 'T19', p: { decision: Date; recu: Date; suivi: SuiviRelu; creeeLe?: string }): Promise<LigneTest> {
   w.horloge.now = p.decision;
   w.fils.f = filClient('f', [], { date: p.recu.toISOString() });
   w.suivis.set(COMMANDE, p.suivi);
@@ -2122,7 +2122,40 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
     }
   });
 
+  // Lot 12 (2026-11-17) : T19 (délai de livraison) relit les mêmes faits que T11 : mêmes états, même lien, mêmes gardes d'âge.
+  it('T19 : flux_1 comme T11 ; suiviPermis relit les états 40, 55, 60 et le lien ; un autre état ou un lien absent : annulation', () => {
+    assert.equal(FLUX_DU_CODE.T19, 'flux_1');
+    for (const etat of [40, 55, 60]) assert.deepEqual(suiviPermis('T19', suiviT11(etat, '2026-11-13')), { ok: true, lien: LIEN_SUIVI }, `état ${etat}`);
+    for (const etat of [30, 70, 90]) assert.deepEqual(suiviPermis('T19', suiviT11(etat, '2026-11-13')), { ok: false, motif: 'etat_change' }, `état ${etat}`);
+    assert.deepEqual(suiviPermis('T19', { ...suiviT11(40, '2026-11-13'), colis: [] }), { ok: false, motif: 'etat_change' });
+    assert.deepEqual(suiviPermis('T19', null), { ok: false, motif: 'etat_change' });
+  });
+
+  it('T19 à 40 expédiée jeudi, exécutée lundi : annulée (mutant : T19 retiré de gardeTemporelle) ; témoin vendredi : envoyée avec le lien relu', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T19', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-12') });
+    w.horloge.now = LUNDI_11H;
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
+    const w2 = monde();
+    const l2 = await planifieLe(w2, 'T19', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-13') });
+    w2.horloge.now = LUNDI_11H;
+    await w2.ecriture.executerDus();
+    assert.deepEqual([l2.statut, w2.envoyes.length], ['envoye', 1]);
+    assert.ok(w2.envoyes[0]!.texte.includes(LIEN_SUIVI));
+    assert.deepEqual(w2.suivisLus, [COMMANDE], 'le suivi est relu pour T19 (mutant : T19 hors de la liste des codes relus)');
+  });
+
+  it('T19 : l\'état relu a changé (livrée) entre la décision et l\'envoi : annulée etat_change, rien ne part', async () => {
+    const w = monde();
+    const l = await planifieLe(w, 'T19', { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: suiviT11(55, '2026-11-05') });
+    w.suivis.set(COMMANDE, suiviT11(90, '2026-11-05'));
+    await w.ecriture.executerDus();
+    assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'etat_change', 0]);
+  });
+
   it('gardeTemporelle seule : T12 et les autres codes ne sont pas concernés ; suivi absent pour T11 : annulation', () => {
+    assert.equal(gardeTemporelle('T19', null, null, LUNDI_11H, LUNDI_11H), 'mouvement_plus_recent');
     assert.equal(gardeTemporelle('T12', null, null, VENDREDI_16H07, LUNDI_11H), null);
     assert.equal(gardeTemporelle('T6', null, null, VENDREDI_16H07, LUNDI_11H), null);
     assert.equal(gardeTemporelle('T11', null, null, LUNDI_11H, LUNDI_11H), 'mouvement_plus_recent');
@@ -2292,6 +2325,28 @@ describe('lecteurSuivi : relecture réelle de GetShipments, transport simulé', 
     const s = await suivi('#15400');
     assert.ok(etat.appels > apresEchec, 'relu après l\'échec');
     assert.deepEqual(s?.etats, [25]);
+  });
+});
+
+// --- Lot 12 (2026-11-17) : T20, T21, T22 sont des réponses qui clôturent (hors MESSAGES_ATTENTE), flux question_produit, sans prénom ---
+describe('T20, T21, T22 (lot 12) : planifiées dans le flux question_produit, parties sans exception d\'attente', () => {
+  const OUVERTS: [string, string][] = [...REGLAGES_OUVERTS, ['mode_question_produit', 'envoi']];
+  it('mode question_produit absent : ombre, rien planifié (mutant : FLUX_DU_CODE vers flux_1) ; ouvert : envoyée, « Bonjour, », aucune exception d\'attente', async () => {
+    for (const code of ['T20', 'T21', 'T22'] as const) {
+      assert.equal(FLUX_DU_CODE[code], 'question_produit', code);
+      const ferme = monde();
+      const s = sortie(code, { motif: 'm' });
+      assert.equal(modeEffectif(modeDeValeur('mode_cron', 'envoi'), s, modesFluxDeLignes(REGLAGES_OUVERTS.map(([cle, valeur]) => ({ cle, valeur })))), 'ombre', code);
+      ferme.fils.f = filClient('f');
+      await ferme.planifier(contexte('f', s, { mode: 'ombre' }));
+      assert.deepEqual([ferme.envois.length, ferme.appels], [0, []], code);
+      const w = monde({ params: OUVERTS });
+      const l = await planifie(w, `d-${code}`, code);
+      await w.ecriture.executerDus();
+      assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1], code);
+      assert.ok(w.envoyes[0]!.texte.startsWith('Bonjour,\n'), code);
+      assert.deepEqual(w.exceptions, [], `${code} : une réponse qui clôt ne laisse aucune exception d'attente`);
+    }
   });
 });
 

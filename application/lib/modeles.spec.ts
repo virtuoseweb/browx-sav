@@ -11,7 +11,7 @@ describe('page /modeles : refus lisibles', () => {
     assert.equal(messageRefus('modele_invalide', 'modele_illisible:residu'), `${messageRefus('modele_invalide', 'modele_illisible').slice(0, -1)} : crochet ou accolade.`);
     assert.equal(messageRefus('version_inconnue', null), 'Version introuvable pour ce modèle.');
     assert.match(messageRefus('version_changee', null), /^Refusé : ce modèle a changé depuis l’ouverture de la page.*Rien n’a été écrit/);
-    assert.equal(Object.keys(NOM_MODELE).length, 21);
+    assert.equal(Object.keys(NOM_MODELE).length, 25);
     for (const c of CODES_EQUIPE) assert.ok(NOM_MODELE[c] !== undefined && NOM_MODELE[c] !== '', c);
     assert.equal(messageRefus('confirmation_requise', null), 'Refusé : la case de confirmation n\u2019était pas cochée.');
   });
@@ -44,11 +44,11 @@ const refusDe = (code: CodeMessage, md: string): string => {
 };
 
 describe('lot U7 : texte des réponses types pour l\'équipe', () => {
-  it('tous les messages du routeur (T1 à T13, T15, T16, T18) : découpe, segments et recollage rendent le fichier à l\'identique ; le corps est celui que rend le moteur', () => {
+  it('tous les messages du routeur (T1 à T13, T15, T16, T18 à T22) : découpe, segments et recollage rendent le fichier à l\'identique ; le corps est celui que rend le moteur', () => {
     // Source unique : tout code que le routeur peut émettre est un code d'équipe (lisible et corrigeable), et rien d'autre.
     assert.deepEqual([...CODES_EQUIPE], Object.keys(MODELES));
-    assert.equal(CODES_EQUIPE.length, 16);
-    for (const c of ['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18']) assert.ok(estCodeEquipe(c) && estCodeModele(c), c);
+    assert.equal(CODES_EQUIPE.length, 20);
+    for (const c of ['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22']) assert.ok(estCodeEquipe(c) && estCodeModele(c), c);
     // Chaque variable proposée à l'équipe a son libellé en mots (jamais le nom brut).
     for (const c of CODES_EQUIPE) for (const v of VARIABLES_PERMISES[c]) assert.notEqual(libelleVariable(v), v.replace(/_/g, ' '), `${c} ${v}`);
     for (const c of ['T14', 'T17', 'F1']) assert.ok(!estCodeEquipe(c), c);

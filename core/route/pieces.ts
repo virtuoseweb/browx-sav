@@ -96,7 +96,7 @@ export function contexteLecture(e: Entree): ContextePieces | null {
 // ne contredit pas celui que le TEXTE a choisi. Liste fermée des codes qu'une pièce neutre laisse passer. Jamais : T4 (avec photos, la demande va
 // à la validation humaine), T9 (demanderait une précision que la pièce donne peut-être), T16 (redemanderait la photo jointe), T13 (hors des flux
 // lus), T15 et T18 (réponses d'attente, la suite est à l'équipe) ; ni T5 ou T8 (après validation humaine, jamais au premier message).
-export const CODES_OUVRABLES_PIECE = ['T1', 'T2', 'T3', 'T6', 'T7', 'T10', 'T11', 'T12'] as const;
+export const CODES_OUVRABLES_PIECE = ['T1', 'T2', 'T3', 'T6', 'T7', 'T10', 'T11', 'T12', 'T19'] as const;
 export const estCodeOuvrablePiece = (code: string | null | undefined): boolean =>
   code !== null && code !== undefined && (CODES_OUVRABLES_PIECE as readonly string[]).includes(code);
 

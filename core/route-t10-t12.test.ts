@@ -86,9 +86,10 @@ const T10 = {
   commandeIncomplete: false, creeeIlYaJO: 1,
 };
 
-describe('liste fermée : MESSAGES_BLOQUES vidée (décision G1 de Simon, 2026-11-16)', () => {
-  it('MESSAGES_BLOQUES est vide ; MODELES porte les trois codes', () => {
-    assert.deepEqual(MESSAGES_BLOQUES, []);
+describe('liste fermée : MESSAGES_BLOQUES vidée sauf T19 à T22 (décision G1 de Simon, 2026-11-16 ; lot 12)', () => {
+  it('MESSAGES_BLOQUES ne ferme que T19 à T22 ; MODELES porte les trois codes', () => {
+    // Lot 12 : T19 à T22, brouillons non validés, sont fermés ; T10 à T12 restent ouverts.
+    assert.deepEqual(MESSAGES_BLOQUES, ['T19', 'T20', 'T21', 'T22']);
     assert.equal(MODELES.T10, 'client-commande-en-preparation');
     assert.equal(MODELES.T11, 'client-colis-en-acheminement');
     assert.equal(MODELES.T12, 'client-colis-point-relais');

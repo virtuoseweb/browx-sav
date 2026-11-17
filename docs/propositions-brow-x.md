@@ -539,3 +539,14 @@ par le code avant tout envoi (états Shopify et Futurlog, identité), toute règ
 Conséquences à construire (suivi : `tasks/todo.md`) : un déroulé d'étapes par type de dossier (recherche, action, réponse, attente, relance, clôture), états de conversation suivis entre deux messages, catalogue de modèles complété à partir des
 réponses réelles, choix du modèle par l'IA à chaque étape avec vérification des faits par le code, validation humaine avant F2 et F3 levée en ombre,
 simulation de la suite d'un dossier (réponse de Futurlog, relance, solution finale). Tout reste en ombre jusqu'à mesure.
+
+## Lot 12 (2026-11-17, brouillons à valider par Brow.X, aucune décision H modifiée)
+
+Quatre modèles ajoutés en ombre, textes de brouillon : `client-delai-livraison` (T19), `client-info-douane` (T20), `client-boutique-physique` (T21), `client-commande-sur-le-site` (T22). À confirmer par Brow.X :
+
+- T20 : la formulation sur les frais de douane hors Union européenne, contre les conditions générales de vente et la liste des pays concernés.
+- T21 : qu'il n'existe aucun point de vente ni retrait sur place.
+- T22 : la phrase « nous ne distribuons pas de produits gratuits » et l'orientation vers la commande sur le site.
+- T19 : qu'aucune date ne soit annoncée (le texte renvoie au lien de suivi).
+
+Tant que Brow.X n'a pas validé, les modèles restent en ombre ; aucun réglage d'envoi n'est ouvert. Ils sont en plus fermés au routeur (`MESSAGES_BLOQUES`) : ouvrir « Suivi de colis » ou « Question produit » pour T11 ou T15 n'envoie pas T19 à T22. Le texte de T20 dit « hors Union européenne » (et non « en dehors de l'Union européenne ») pour passer le filet d'anonymisation : à trancher. Trou antérieur au lot, à décider : T11 répond encore à une demande de remboursement.

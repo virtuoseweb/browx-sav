@@ -27,7 +27,7 @@ const ticketOuRelance = (a: ActionSimulee): boolean => a.actions.some((x) => /^F
 
 // Messages d'information de suivi (T10 commande en préparation, T11 colis en acheminement, T12 colis au point relais) : l'équipe qui donne le suivi
 // fait la même chose ; l'équipe qui ouvre une enquête auprès du transporteur fait plus.
-const INFORMATION_DE_SUIVI = new Set(['T10', 'T11', 'T12']);
+const INFORMATION_DE_SUIVI = new Set(['T10', 'T11', 'T12', 'T19']); // T19 (lot 12) : délai de livraison, mêmes faits que T11
 
 export function ecartDe(sim: ActionSimulee, verdict: Verdict, juge: ProcessusLu | null): Ecart {
   if (verdict === 'non_comparable_sans_classifieur' || verdict === 'non_comparable_intention' || verdict === 'non_comparable_juge' || juge === null) return 'non_comparable';
@@ -48,6 +48,8 @@ export function ecartDe(sim: ActionSimulee, verdict: Verdict, juge: ProcessusLu 
   if (sim.codeMessage === 'T16') return juge.processus === 'justificatifs_produit' ? 'concordant' : 'autre_reponse';
   // T18 (réponse d'attente d'un partenariat, puis l'équipe répond) : concordant quand l'équipe a traité une demande hors du SAV, quel que soit le processus.
   if (sim.codeMessage === 'T18') return juge.intentionTraitee === 'hors_perimetre' ? 'concordant' : 'autre_reponse';
+  // T20 à T22 (lot 12 : douane, boutique physique, orientation) : réponses de FAQ sans commande ; concordant quand l'équipe a traité une demande autre_sav.
+  if (sim.codeMessage === 'T20' || sim.codeMessage === 'T21' || sim.codeMessage === 'T22') return juge.intentionTraitee === 'autre_sav' ? 'concordant' : 'autre_reponse';
   if (sim.codeMessage !== null && INFORMATION_DE_SUIVI.has(sim.codeMessage)) {
     if (juge.processus === 'suivi_info') return 'concordant';
     return equipeEnquete ? 'ticket_manquant' : 'autre_reponse';

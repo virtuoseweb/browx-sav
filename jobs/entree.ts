@@ -957,6 +957,7 @@ export interface ParametresEntree {
   B: SortieClassifieur | null;
   commandes: Record<string, CommandeLue>;
   autresCommandes: AutreCommande[];
+  historiqueLu?: boolean;
   doublons: Entree['doublons'];
   numerosConnusBase: string[];
   stocke: EtatStocke;
@@ -1047,6 +1048,7 @@ export function construireEntree(p: ParametresEntree): Entree {
     B: p.B,
     commandes: p.commandes,
     autresCommandes: p.autresCommandes,
+    ...(p.historiqueLu === undefined ? {} : { historiqueLu: p.historiqueLu }),
     numerosConnusBase: p.numerosConnusBase,
     historiqueEnvois: p.stocke.historiqueEnvois,
     doublons: p.doublons,
