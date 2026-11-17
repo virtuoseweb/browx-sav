@@ -1,14 +1,15 @@
-// Onglet « Simulé » de Demandes (lot L3, docs/ux-equipe.md « Simulé ») : fonctions pures, sans base ni réseau, testées par lib/simule.spec.ts. La lecture est dans
-// lib/simule-base.ts (la décision simulée de chaque demande) ; les mots viennent de lib/vocabulaire-equipe.ts (SIMULE) et lib/vocabulaire-categories.ts
+// Onglet « Simulé » de Demandes (lot L3, puis lot 0 du plan d'autonomie) : fonctions pures, sans base ni réseau, testées par lib/simule.spec.ts. La lecture est dans
+// lib/simule-base.ts (le parcours de chaque demande : TOUS ses rangs simulés, repli par conversation) ; les mots viennent de lib/vocabulaire-equipe.ts (SIMULE) et lib/vocabulaire-categories.ts
 // (RAISONS_SIMULEES). Le service n'agit pas : tout est au conditionnel, et ce qu'on ne peut pas simuler honnêtement n'est jamais inventé.
 import { phraseAurait } from './traitement-service.ts';
 import { ORDRE_RAISONS_SIMULEES, RAISONS_SIMULEES, raisonSimulee } from './vocabulaire-categories.ts';
 import type { RaisonSimulee } from './vocabulaire-categories.ts';
 import { MESSAGES_ATTENTE } from '../../core/route/types.ts';
 import { SIMULE } from './vocabulaire-equipe.ts';
+import { RANG_MAX } from '../../store/schema-simulations.ts';
 
-// La décision simulée d'une demande : la simulation du rang le plus récent (table `simulations`) ; à défaut, la dernière décision du routeur qui a vraiment lu
-// le message (ni `fil_humain`, ni `lecture_impossible`). Codes seulement. `null` : ni l'une ni l'autre, « pas encore simulée ».
+// Une étape simulée : la simulation d'un rang (table `simulations`) ; à défaut, pour une conversation sans simulation visible, la dernière décision du routeur
+// qui a vraiment lu le message (ni `fil_humain`, ni `lecture_impossible`), prise comme étape 1. Codes seulement. `null` : « pas encore simulée ».
 export interface DecisionSimulee {
   source: 'simulation' | 'decision';
   route: string; // route prévue par le routage
@@ -21,8 +22,9 @@ export interface DecisionSimulee {
 // `attente` (lot 5, 2026-11-16) : réponse d'attente (MESSAGES_ATTENTE, T15, T18 depuis le lot 6) : le service aurait fait patienter la cliente, puis laissé la demande à
 // l'équipe. Jamais comptée « aurait répondu seul » ni parmi les demandes que le service aurait traitées seul.
 export type GenreSimule = 'repond' | 'attente' | 'reclamation' | 'laisse' | 'rien' | 'pasSimulee';
-export const GENRES_SIMULES: readonly GenreSimule[] = ['repond', 'attente', 'reclamation', 'laisse', 'rien', 'pasSimulee'];
 const RECLAMATIONS = ['F1', 'F2', 'F3', 'F4', 'F5'];
+const FICHE_VALIDATION = 'fiche_validation_humaine';
+const MOTIF_T1_REPORTE = 't1_report_jour_non_ouvre';
 
 // Ce que le service aurait fait AUJOURD'HUI : la route permise (`aujourdhui`) décide ; une réponse prévue mais pas encore ouverte est « laissée ».
 export function genreSimule(d: DecisionSimulee | null): GenreSimule {
@@ -48,23 +50,129 @@ export function phraseSimulee(d: DecisionSimulee | null): string {
   return phraseAurait(d.aujourdhui, d.code, d.actions) ?? SIMULE.ligne.rien;
 }
 
-export interface BilanSimule {
-  total: number;
-  comptes: Record<GenreSimule, number>;
-  raisons: Record<RaisonSimulee, number>; // répartition des demandes laissées
+// --- Lot 0 : « traité seul de bout en bout » ---
+// Une demande se lit sur TOUS ses rangs simulés. `fil` est un ordre (1..n, ordre de la première décision), jamais un identifiant. Aucune décision du service ne
+// change : seul ce que l'onglet compte et montre change. Le nombre d'étapes qu'une demande aura n'est pas connu d'avance : l'indicateur porte sur les rangs observés.
+export interface EtapeSimulee { fil: number; rang: number; decision: DecisionSimulee }
+export interface FilSimule { fil: number; rangs: number; suite: boolean } // rangs : rangs vus au calcul (plafonnés à RANG_MAX) ; suite : le fil a repris après la dernière simulation
+export interface ParcoursSimule { etapes: readonly EtapeSimulee[]; fils: readonly FilSimule[] }
+export const ISSUES_PARCOURS = ['seul', 'arrete', 'nonMesurable', 'pasSimulee'] as const;
+export type IssueParcours = (typeof ISSUES_PARCOURS)[number];
+// `validation` : l'étape ouvre une fiche de validation humaine (le clic de l'équipe manque) ; `plafond` : RANG_MAX atteint, rien n'est simulé au-delà.
+export type CauseArret = RaisonSimulee | 'attente' | 'validation' | 'nonSimulee' | 'plafond';
+export const CAUSES_ARRET: readonly CauseArret[] = [...ORDRE_RAISONS_SIMULEES, 'attente', 'validation', 'nonSimulee', 'plafond'];
+export interface LectureParcours {
+  issue: IssueParcours;
+  etapes: number; // étapes lues avant l'arrêt ou le défaut
+  etape: number | null; // étape d'arrêt (arrete) ou première étape non simulée (nonMesurable)
+  cause: CauseArret | null;
+  sansReponse: boolean; // seul, et toutes les étapes sont « rien » : aucune réponse à envoyer
+  reclamationEnCours: boolean; // seul, avec une réclamation dont l'issue n'est pas observée : compte pour l'instant comme étape faite
+  derniere: DecisionSimulee | null;
 }
-const vide = <K extends string>(cles: readonly K[]): Record<K, number> => Object.fromEntries(cles.map((c) => [c, 0])) as Record<K, number>;
 
-// Comptes d'un ensemble de décisions simulées, groupées (la même décision pour `n` demandes).
-export function bilanSimule(groupes: readonly { d: DecisionSimulee | null; n: number }[]): BilanSimule {
-  const bilan: BilanSimule = { total: 0, comptes: vide(GENRES_SIMULES), raisons: vide(ORDRE_RAISONS_SIMULEES) };
-  for (const { d, n } of groupes) {
-    bilan.total += n;
-    bilan.comptes[genreSimule(d)] += n;
-    const r = raisonDeLaDecision(d);
-    if (r !== null) bilan.raisons[r] += n;
+// Marche « premier défaut » : étapes dans l'ordre (conversation par conversation, rang par rang) ; la première qui n'est pas lisible ou qui laisse la main
+// décide. Un rang manquant AVANT une étape laissée rend le parcours non mesurable : l'arrêt n'est jamais affiché si les données ne le prouvent pas.
+export function lireParcours(p: ParcoursSimule): LectureParcours {
+  if (p.etapes.length === 0) return { issue: 'pasSimulee', etapes: 0, etape: null, cause: null, sansReponse: false, reclamationEnCours: false, derniere: null };
+  let n = 0;
+  let derniere: DecisionSimulee | null = null;
+  let reclamation = false;
+  let toutRien = true;
+  const nonMesurable = (cause: CauseArret = 'nonSimulee'): LectureParcours => ({ issue: 'nonMesurable', etapes: n, etape: n + 1, cause, sansReponse: false, reclamationEnCours: false, derniere });
+  // Une étape sur une conversation non listée, ou une conversation listée deux fois : les données ne se recoupent pas, jamais « seul ».
+  const listes = new Set(p.fils.map((f) => f.fil));
+  if (listes.size !== p.fils.length || p.etapes.some((e) => !listes.has(e.fil))) return nonMesurable();
+  for (const f of p.fils) {
+    const etapes = p.etapes.filter((e) => e.fil === f.fil).sort((a, b) => a.rang - b.rang);
+    let attendu = 1;
+    for (const e of etapes) {
+      if (e.rang !== attendu) return nonMesurable();
+      n += 1;
+      derniere = e.decision;
+      const g = genreSimule(e.decision);
+      if (g === 'laisse' || g === 'attente') {
+        return { issue: 'arrete', etapes: n, etape: n, cause: g === 'attente' ? 'attente' : raisonDeLaDecision(e.decision)!, sansReponse: false, reclamationEnCours: false, derniere };
+      }
+      // Une fiche de validation humaine attend le clic de l'équipe : l'étape n'est pas faite seule.
+      if (e.decision.actions.includes(FICHE_VALIDATION)) {
+        return { issue: 'arrete', etapes: n, etape: n, cause: 'validation', sansReponse: false, reclamationEnCours: false, derniere };
+      }
+      if (g === 'reclamation') reclamation = true;
+      // Un T1 reporté (jour non ouvré) ne dit pas « aucune réponse » : il partirait au jour ouvré suivant.
+      if (g !== 'rien' || e.decision.motif === MOTIF_T1_REPORTE) toutRien = false;
+      attendu += 1;
+    }
+    // Rang non simulé (rangs vus au calcul), fil repris depuis, ou plafond RANG_MAX (un fil de 8 rangs ne se distingue pas d'un fil qui en a davantage).
+    if (attendu <= f.rangs || f.suite) return nonMesurable();
+    if (f.rangs >= RANG_MAX) return nonMesurable('plafond');
   }
+  return { issue: 'seul', etapes: n, etape: null, cause: null, sansReponse: toutRien, reclamationEnCours: reclamation, derniere };
+}
+
+export interface BilanParcours {
+  total: number;
+  issues: Record<IssueParcours, number>;
+  sansReponse: number; // parmi « seul »
+  reclamationEnCours: number; // parmi « seul »
+  arrets: { etape: number; cause: CauseArret; n: number }[]; // arrêtés et non mesurables, par étape puis cause
+}
+
+// Comptes d'un ensemble de parcours, groupés (le même parcours pour `n` demandes) : le dénominateur est TOUJOURS le total, non simulées comprises.
+export function bilanParcours(groupes: readonly { p: LectureParcours; n: number }[]): BilanParcours {
+  const bilan: BilanParcours = { total: 0, issues: { seul: 0, arrete: 0, nonMesurable: 0, pasSimulee: 0 }, sansReponse: 0, reclamationEnCours: 0, arrets: [] };
+  for (const { p, n } of groupes) {
+    bilan.total += n;
+    bilan.issues[p.issue] += n;
+    if (p.issue === 'seul') {
+      if (p.sansReponse) bilan.sansReponse += n;
+      if (p.reclamationEnCours) bilan.reclamationEnCours += n;
+    }
+    if ((p.issue === 'arrete' || p.issue === 'nonMesurable') && p.etape !== null && p.cause !== null) {
+      const { etape, cause } = p;
+      const deja = bilan.arrets.find((a) => a.etape === etape && a.cause === cause);
+      if (deja) deja.n += n; else bilan.arrets.push({ etape, cause, n });
+    }
+  }
+  bilan.arrets.sort((a, b) => a.etape - b.etape || CAUSES_ARRET.indexOf(a.cause) - CAUSES_ARRET.indexOf(b.cause));
   return bilan;
+}
+
+export const libelleCause = (c: CauseArret): string =>
+  c === 'attente' ? SIMULE.causes.attente : c === 'validation' ? SIMULE.causes.validation : c === 'nonSimulee' ? SIMULE.causes.nonSimulee : c === 'plafond' ? SIMULE.causes.plafond(RANG_MAX) : RAISONS_SIMULEES[c];
+
+export function phraseParcours(l: LectureParcours): string {
+  if (l.issue === 'pasSimulee') return SIMULE.ligne.pasSimulee;
+  if (l.issue === 'seul') return l.sansReponse ? SIMULE.ligne.seulRien : SIMULE.ligne.seul(l.etapes);
+  if (l.issue === 'arrete') return SIMULE.ligne.arrete(l.etape ?? l.etapes, libelleCause(l.cause ?? 'nonSimulee'));
+  return l.cause === 'plafond' ? SIMULE.ligne.plafond(l.etapes) : SIMULE.ligne.nonMesurable(l.etapes);
+}
+
+// Lu en base (jsonb) : tolère une chaîne JSON ; une forme inattendue vaut « pas encore simulée ». Une décision illisible retire l'étape (un trou : non mesurable).
+export function parcoursLu(brut: unknown): ParcoursSimule {
+  const vide: ParcoursSimule = { etapes: [], fils: [] };
+  let v = brut;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return vide; } }
+  if (typeof v !== 'object' || v === null) return vide;
+  const o = v as Record<string, unknown>;
+  if (!Array.isArray(o.etapes) || !Array.isArray(o.fils)) return vide;
+  const fils: FilSimule[] = [];
+  for (const x of o.fils) {
+    if (typeof x !== 'object' || x === null) return vide;
+    const f = x as Record<string, unknown>;
+    if (typeof f.fil !== 'number' || !Number.isInteger(f.fil)) return vide;
+    fils.push({ fil: f.fil, rangs: typeof f.rangs === 'number' && Number.isInteger(f.rangs) && f.rangs >= 1 ? f.rangs : 1, suite: f.suite === true });
+  }
+  const etapes: EtapeSimulee[] = [];
+  for (const x of o.etapes) {
+    if (typeof x !== 'object' || x === null) return vide;
+    const e = x as Record<string, unknown>;
+    if (typeof e.fil !== 'number' || !fils.some((f) => f.fil === e.fil)) return vide;
+    const decision = decisionSimuleeLue(e.decision);
+    if (decision === null || typeof e.rang !== 'number' || !Number.isInteger(e.rang) || e.rang < 1) continue;
+    etapes.push({ fil: e.fil, rang: e.rang, decision });
+  }
+  return { etapes, fils };
 }
 
 // Lue en base (jsonb) : tolère une chaîne JSON ; une forme inattendue vaut « pas encore simulée », jamais une décision devinée.

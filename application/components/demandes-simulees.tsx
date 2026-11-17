@@ -1,48 +1,47 @@
-// Onglet « Simulé » de Demandes (lot L3, docs/ux-equipe.md « Simulé ») : trois comptes en mots simples, la répartition des demandes laissées à l'équipe,
-// puis une ligne par demande : nom de la cliente, sujet, ce que le service aurait fait (réponse type, réclamation Futurlog ou « il vous l'aurait laissée : raison »), lien vers la
+// Onglet « Simulé » de Demandes (lot L3, puis lot 0) : en haut, « traité seul de bout en bout » sur le total des demandes, les comptes par issue, les notes d'honnêteté et
+// l'endroit où le service se serait arrêté ; puis une ligne par demande : nom de la cliente, sujet, ce que le service aurait fait à chaque étape, lien vers la
 // demande (les noms : LignesSimuleesNommees, components/dossiers-nommes.tsx). Composant serveur, lecture seule : aucun bouton, rien n'est envoyé. Le service n'agit pas, et le dit : les comptes ne maquillent rien.
+import { Fragment } from 'react';
 import Link from 'next/link';
 import { Marqueur } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
 import { dateAffichee, nomCourt, sujetAffiche, titreDate } from '../lib/demandes.ts';
 import { nomAffiche } from '../lib/nom-affiche.ts';
-import { GENRES_SIMULES, genreSimule, phraseSimulee } from '../lib/simule.ts';
-import type { BilanSimule, GenreSimule } from '../lib/simule.ts';
+import { ISSUES_PARCOURS, libelleCause, phraseParcours, phraseSimulee } from '../lib/simule.ts';
+import type { BilanParcours } from '../lib/simule.ts';
 import type { LigneSimulee } from '../lib/simule-base.ts';
 import type { NomsClients } from '../lib/nom-affiche.ts';
-import { ORDRE_RAISONS_SIMULEES, RAISONS_SIMULEES } from '../lib/vocabulaire-categories.ts';
+import { RANG_MAX } from '../../store/schema-simulations.ts';
 import { DEMANDES, SIMULE } from '../lib/vocabulaire-equipe.ts';
 
-// Réponse d'attente : la demande revient à l'équipe, même marque qu'une demande laissée.
-const FAMILLE: Record<GenreSimule, Famille> = { repond: 'etat-envoi', attente: 'etat-attention', reclamation: 'etat-envoi', laisse: 'etat-attention', rien: 'etat-clos', pasSimulee: 'etat-clos' };
-// Les demandes « pas encore simulées » et « rien à faire » se lisent dans les comptes, jamais cachées.
-const ORDRE_COMPTES: readonly GenreSimule[] = GENRES_SIMULES;
+type Marque = keyof typeof SIMULE.marqueur;
+const FAMILLE: Record<Marque, Famille> = { seul: 'etat-envoi', seulRien: 'etat-clos', arrete: 'etat-attention', nonMesurable: 'etat-clos', pasSimulee: 'etat-clos' };
 
-export function BilanSimuleVue({ bilan }: { bilan: BilanSimule }) {
-  const agit = bilan.comptes.repond + bilan.comptes.reclamation;
-  const lues = bilan.total - bilan.comptes.pasSimulee;
-  const sansModele = bilan.raisons.sans_modele;
+export function BilanSimuleVue({ bilan }: { bilan: BilanParcours }) {
+  const { issues } = bilan;
+  const notes = [SIMULE.noteEtapes, bilan.reclamationEnCours > 0 ? SIMULE.noteReclamation : '', issues.nonMesurable > 0 ? SIMULE.noteNonMesurable(RANG_MAX) : '', issues.pasSimulee > 0 ? SIMULE.pasSimuleeNote(issues.pasSimulee) : ''].filter((x) => x !== '');
   return (
     <section className="dm-simule-bilan" aria-labelledby="titre-simule-comptes" data-bilan-simule>
       <h2 id="titre-simule-comptes" className="dm-etiquette">{SIMULE.titreComptes}</h2>
+      {bilan.total > 0 && <p className="marge-nulle" data-tete-simule>{SIMULE.tete(issues.seul, bilan.total)}</p>}
       <dl className="dm-simule-comptes">
-        {ORDRE_COMPTES.map((g) => (
-          <div key={g} data-compte-simule={g}>
-            <dt>{SIMULE.comptes[g]}</dt>
-            <dd>{bilan.comptes[g]}</dd>
-          </div>
+        {ISSUES_PARCOURS.map((i) => (
+          <Fragment key={i}>
+            <div data-compte-simule={i}>
+              <dt>{SIMULE.comptes[i]}</dt>
+              <dd>{issues[i]}</dd>
+            </div>
+            {i === 'seul' && bilan.sansReponse > 0 && <div data-compte-simule="sansReponse"><dt>{SIMULE.comptes.sansReponse}</dt><dd>{bilan.sansReponse}</dd></div>}
+            {i === 'seul' && bilan.reclamationEnCours > 0 && <div data-compte-simule="reclamationEnCours"><dt>{SIMULE.comptes.reclamationEnCours}</dt><dd>{bilan.reclamationEnCours}</dd></div>}
+          </Fragment>
         ))}
       </dl>
-      {bilan.total > 0 && (
-        <p className="marge-nulle" data-honnete-simule>
-          {[SIMULE.honnete(agit, lues), sansModele > 0 ? SIMULE.sansModele(sansModele) : '', bilan.comptes.pasSimulee > 0 ? SIMULE.pasSimuleeNote(bilan.comptes.pasSimulee) : ''].filter((x) => x !== '').join(' ')}
-        </p>
-      )}
-      {bilan.comptes.laisse > 0 && (
-        <div data-raisons-simule>
-          <h3 className="dm-etiquette">{SIMULE.titreRaisons}</h3>
+      <p className="caption secondaire marge-nulle" data-notes-simule>{notes.join(' ')}</p>
+      {bilan.arrets.length > 0 && (
+        <div data-arrets-simule>
+          <h3 className="dm-etiquette">{SIMULE.titreArrets}</h3>
           <ul className="dm-service-liste">
-            {ORDRE_RAISONS_SIMULEES.filter((r) => bilan.raisons[r] > 0).map((r) => <li key={r} data-raison-simule={r}>{RAISONS_SIMULEES[r]} : {bilan.raisons[r]}</li>)}
+            {bilan.arrets.map((a) => <li key={`${a.etape}-${a.cause}`} data-arret-simule={`${a.etape}-${a.cause}`}>{SIMULE.arret(a.etape, libelleCause(a.cause), a.n)}</li>)}
           </ul>
         </div>
       )}
@@ -57,19 +56,21 @@ export function LignesSimulees({ lignes, maintenant, noms }: { lignes: LigneSimu
   return (
     <ul className="dm-lignes" aria-label={SIMULE.legende} data-lignes-simulees>
       {lignes.map((l) => {
-        const g = genreSimule(l.decision);
+        const p = l.parcours;
+        const secondaire = p.reclamationEnCours ? SIMULE.ligne.reclamation : p.issue !== 'arrete' && !p.sansReponse && p.derniere !== null ? SIMULE.ligne.derniere(phraseSimulee(p.derniere)) : null;
+        const marque: Marque = p.issue === 'seul' && p.sansReponse ? 'seulRien' : p.issue;
         // Même règle que les autres onglets (components/dossiers-nommes.tsx) : jamais l'empreinte, « Nom indisponible » sans nom vérifié.
         const nom = noms === undefined ? null : nomCourt(l.client === null || noms === null ? undefined : noms[l.client]?.nom) ?? nomAffiche(noms, l.client, 'equipe');
         return (
-          <li key={l.id} className="dm-ligne" data-demande={l.id} data-genre-simule={g}>
+          <li key={l.id} className="dm-ligne" data-demande={l.id} data-issue-simule={p.issue}>
             <Link href={`/dossiers/${l.id}`}>
               <span className="dm-ligne-nom">{nom ?? <span className="squelette dm-squelette-nom" aria-label={DEMANDES.nomEnCours} />}</span>
               <span className="dm-ligne-sujet">{sujetAffiche(l.sujet)}</span>
               <time className="dm-ligne-quand" dateTime={l.recuLe.toISOString()} title={titreDate(l.recuSource, null)}>{dateAffichee(l.recuLe, l.recuSource, maintenant, null)}</time>
-              <span className="dm-ligne-etat"><Marqueur famille={FAMILLE[g]}>{SIMULE.comptes[g].charAt(0).toLocaleUpperCase('fr-FR') + SIMULE.comptes[g].slice(1)}</Marqueur></span>
+              <span className="dm-ligne-etat"><Marqueur famille={FAMILLE[marque]}>{SIMULE.marqueur[marque]}</Marqueur></span>
               <span className="dm-ligne-traitement" data-traitement>
-                <span className="dm-traitement-service">{phraseSimulee(l.decision)}</span>
-                {l.decision !== null && <span className="dm-traitement-equipe secondaire">{l.decision.source === 'simulation' ? SIMULE.ligne.simulation : SIMULE.ligne.lecture}</span>}
+                <span className="dm-traitement-service">{phraseParcours(p)}</span>
+                {secondaire !== null && <span className="dm-traitement-equipe secondaire">{secondaire}</span>}
               </span>
             </Link>
           </li>

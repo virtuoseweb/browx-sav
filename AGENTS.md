@@ -44,6 +44,7 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
 - Expérience humaine (Simon, 2026-11-06) : aucun chatbot, aucune question fermée ni menu envoyé au client, aucun texte généré par l'IA
   envoyé sans le clic d'un membre de l'équipe (amendé le 2026-11-13, voir « Rôle de l'IA »). Seuls les modèles écrits par Brow.X partent seuls ; chaque échange doit donner l'impression qu'un membre de l'équipe traite la demande.
   Hors des modèles de demande existants (e-mail A, photos du flux 3, pièces du flux 4), seule question permise : la demande de précision ouverte T9, quand le message n'est pas clair (`docs/routage.md` §4, Simon, 2026-11-06).
+  Amendé le 2026-11-17 (Simon, `docs/propositions-brow-x.md` H7) : d'autres questions ouvertes sont permises si elles sont des modèles (une à la fois, une seule relance, aucun menu), en ombre d'abord.
 
 ## Secrets
 

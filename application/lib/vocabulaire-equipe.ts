@@ -1408,40 +1408,59 @@ export const ECHANGES = {
 // Ce que le service aurait fait seul de chaque demande, de bout en bout, sans rien envoyer. Le conditionnel est partout : le service n'agit pas. Les
 // étapes qu'on ne peut pas simuler honnêtement sont dites « non simulé », jamais inventées. Les raisons du passage de main (RAISONS_SIMULEES) sont dans
 // lib/vocabulaire-categories.ts.
+const minuscule = (t: string): string => `${t.charAt(0).toLocaleLowerCase('fr-FR')}${t.slice(1)}`;
 export const SIMULE = {
   libelle: 'Simulé',
-  explication: 'Pour chaque demande, ce que le service aurait fait seul, de bout en bout, comme s’il agissait. Il n’agit pas : rien n’est envoyé et aucune réclamation n’est ouverte. Une demande peut figurer ici et dans un autre onglet.',
+  explication: 'Pour chaque demande, ce que le service aurait fait seul à chaque étape, comme s’il agissait. Une étape, ce sont les messages de la cliente jusqu’à une de vos réponses. Chaque étape est simulée sur les vrais messages de la cliente, qui répondait à votre équipe et non au service. Il n’agit pas : rien n’est envoyé et aucune réclamation n’est ouverte. Une demande peut figurer ici et dans un autre onglet.',
   nonSimule: 'Non simulé : la réponse de Futurlog, la relance après quelques jours, la solution finale d’un remboursement.',
-  titreComptes: 'Ce que le service aurait fait',
+  titreComptes: 'Ce que le service aurait fait, de bout en bout',
+  // Phrase de tête : le dénominateur est le total des demandes de l'onglet, non simulées comprises, jamais un sous-ensemble choisi.
+  tete: (seul: number, total: number): string => (total === 0 ? '' : `Si le service avait agi seul, il aurait traité de bout en bout ${seul} demande${seul > 1 ? 's' : ''} sur ${total}. Rien n’a été envoyé.`),
   comptes: {
-    repond: 'aurait répondu seul',
-    attente: 'aurait fait patienter, puis vous l’aurait laissée',
-    reclamation: 'aurait ouvert une réclamation Futurlog',
-    laisse: 'vous l’aurait laissée',
-    rien: 'n’aurait rien fait',
-    pasSimulee: 'pas encore simulée',
+    seul: 'qu’il aurait traitées seul, de bout en bout',
+    sansReponse: 'dont sans aucune réponse à envoyer',
+    reclamationEnCours: 'dont une réclamation Futurlog qu’il aurait ouverte, sans réponse de Futurlog connue',
+    arrete: 'qu’il vous aurait laissées avant la fin',
+    nonMesurable: 'non mesurables jusqu’au bout',
+    pasSimulee: 'pas encore simulées',
   },
-  // Phrase honnête sous les comptes : dite d'après les comptes, jamais une promesse. `lues` : les demandes que le service a lues ou simulées ; celles qu'il n'a
-  // pas encore simulées ne comptent pas comme des refus (on ne sait pas ce qu'il en aurait fait), elles sont dites à part (pasSimuleeNote).
-  honnete: (agit: number, lues: number): string => (lues === 0 ? '' : agit === 0
-    ? `Pour l’instant, le service n’aurait agi seul sur aucune des ${lues} demandes qu’il a lues ou simulées.`
-    : agit === lues ? `Le service aurait agi seul sur les ${lues} demandes qu’il a lues ou simulées.`
-      : `Pour l’instant, le service n’aurait agi seul que sur ${agit} des ${lues} demandes qu’il a lues ou simulées.`),
+  marqueur: {
+    seul: 'Aurait traité seul',
+    seulRien: 'Aurait traité seul, rien à envoyer',
+    arrete: 'Se serait arrêté',
+    nonMesurable: 'Non mesurable',
+    pasSimulee: 'Pas encore simulée',
+  },
+  noteEtapes: 'Le compte porte sur les étapes déjà vues : on ne sait pas d’avance combien d’étapes une demande aura.',
+  noteReclamation: 'Quand le service aurait ouvert une réclamation Futurlog, la réponse de Futurlog n’est pas simulée : l’étape compte pour l’instant comme faite.',
+  noteNonMesurable: (max: number): string => `Non mesurable : une étape n’est pas simulée, on ne sait donc pas ce que le service aurait fait ensuite. Au-delà de ${max} étapes, rien n’est simulé.`,
+  // Celles qu'il n'a pas encore simulées ne sont pas des refus (on ne sait pas ce qu'il en aurait fait) : elles sont dites à part.
   pasSimuleeNote: (n: number): string => `${n} demande${n > 1 ? 's ne sont' : ' n’est'} pas encore simulée${n > 1 ? 's' : ''} : on ne sait pas encore ce que le service en aurait fait.`,
-  sansModele: (n: number): string => `Dans ${n} cas, aucun modèle Brow.X ne correspond à la demande.`,
-  titreRaisons: 'Pourquoi il vous les aurait laissées',
+  titreArrets: 'Où le service se serait arrêté, et ce qui n’est pas simulé',
+  arret: (etape: number, cause: string, n: number): string => `Étape ${etape}, ${minuscule(cause)} : ${n}`,
+  causes: {
+    attente: 'il aurait fait patienter la cliente, puis vous l’aurait laissée',
+    validation: 'une fiche à valider par une personne de l’équipe',
+    nonSimulee: 'pas simulée, la suite est inconnue',
+    plafond: (max: number): string => `au-delà de ${max} étapes, rien n’est simulé`,
+  },
   vide: 'Aucune demande lue ou simulée pour l’instant.',
   region: 'Demandes simulées',
   legende: 'Demandes simulées, les plus récentes d’abord',
-  // Une ligne : ce que le service aurait fait.
+  // Une ligne : ce que le service aurait fait. « de bout en bout » partout : ne pas confondre avec « l'aurait traitée seule » de Mes chiffres.
   ligne: {
-    laisse: (raison: string | null): string => `Il vous l’aurait laissée${raison === null ? '' : ` : ${raison.charAt(0).toLocaleLowerCase('fr-FR')}${raison.slice(1)}`}.`,
+    laisse: (raison: string | null): string => `Il vous l’aurait laissée${raison === null ? '' : ` : ${minuscule(raison)}`}.`,
     rien: 'Il n’aurait rien fait.',
     // Réponse d'attente (T15, lot 5) : un message part, mais la demande revient à l'équipe.
     attente: 'Le service aurait fait patienter la cliente, puis vous l’aurait laissée.',
     pasSimulee: 'Pas encore simulée : le service n’a pas encore lu ni simulé cette demande.',
-    simulation: 'Simulation faite juste avant votre réponse.',
-    lecture: 'D’après la lecture du service.',
+    seul: (n: number): string => `Le service l’aurait traitée seul de bout en bout, en ${n} étape${n > 1 ? 's' : ''}.`,
+    seulRien: 'Le service l’aurait traitée seul : aucune réponse à envoyer.',
+    arrete: (k: number, cause: string): string => `Le service se serait arrêté à l’étape ${k} : ${minuscule(cause)}.`,
+    nonMesurable: (n: number): string => (n === 0 ? 'Non mesurable : la première étape n’est pas simulée.' : `Non mesurable au-delà de l’étape ${n} : la suite n’est pas simulée.`),
+    plafond: (n: number): string => `Non mesurable au-delà de l’étape ${n} : rien n’est simulé après ${n} étapes.`,
+    reclamation: 'Le service aurait ouvert une réclamation Futurlog. La réponse de Futurlog n’est pas simulée : l’étape compte pour l’instant comme faite.',
+    derniere: (phrase: string): string => `Dernière étape connue : ${minuscule(phrase)}`,
   },
   voirDemande: 'Voir la demande',
 } as const;

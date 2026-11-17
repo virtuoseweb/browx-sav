@@ -49,7 +49,7 @@ réponses par modèle, attentes, relances, clôture (H6). Une seule étape laiss
 
 | Lot | Contenu | Critère de mesure en ombre |
 | --- | --- | --- |
-| 0 | Mesure : dénominateur complet (non simulées comptées), une décision par dossier et par rang, agrégat par dossier, « réclamation en cours » tant que l'issue n'est pas vue | L'onglet Simulé reproduit le point de départ et donne le compte « traité seul de bout en bout » |
+| 0 | Mesure : dénominateur complet (non simulées comptées), une décision par dossier et par rang, agrégat par dossier, « réclamation en cours » tant que l'issue n'est pas vue | L'onglet Simulé reproduit le point de départ et donne le compte « traité seul de bout en bout ». État 2026-11-17 : codé ; prouvé sur les fonctions pures et le rendu (46 tests) et sur base jetable (`lib/simule-base.spec.ts`, 18 tests sur 18, CI base 1114 tests) ; le parcours dans l'interface réelle et le chiffre de production (attendu : 0 sur 81) ne sont pas mesurés, la portée du dénominateur (`simuleeEnBase`) reste à trancher par Simon |
 | 1 | Règles trop prudentes, modèles existants lus à la bonne étape (T3, T10, T11), classement sans réponse | Accord avec la réponse réelle de l'équipe, zéro « répond » là où l'équipe a fait autre chose |
 | 2 | Modèles sans engagement financier, chacun avec la source de ses variables | Texte validé par Brow.X, accord sur au moins une demande postérieure |
 | 3 | États d'attente alimentés, échéances, lecture des réponses Futurlog, `GetReturns`, F4 et F5, puis parcours par ordre de risque | Suite complète simulée, zéro second envoi imprévu, zéro doublon avec un envoi humain |

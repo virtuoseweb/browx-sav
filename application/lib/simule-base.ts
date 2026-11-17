@@ -1,12 +1,15 @@
-// Lecture de l'onglet « Simulé » de Demandes (lot L3, docs/ux-equipe.md « Simulé ») : base seule, aucun appel externe, aucune écriture. Vue NON exclusive : une
+// Lecture de l'onglet « Simulé » de Demandes (lot L3, puis lot 0 du plan d'autonomie) : base seule, aucun appel externe, aucune écriture. Vue NON exclusive : une
 // demande y figure en plus de son onglet (groupeEnBase, GroupeDemandes et les comptes des quatre onglets n'en savent rien). Concordance sur base :
 // lib/simule-base.spec.ts (le compte de l'onglet est une requête SQL indépendante).
 //
 // Portée : toutes les demandes qui ne sont pas des e-mails ignorés (exclueEnBase) et qui ont au moins une décision du routeur (lue ou simulée).
-// Décision simulée d'une demande (decisionSimuleeEnBase) : la simulation du rang le plus récent (table `simulations`, lue ici comme store/revue-simulations.ts
-// lireCartes : par la décision de départ de la simulation, sans le rang 1 sans réponse d'une décision élargie, que lireCartes et la mesure écartent aussi). « Le plus récent » : la réponse de l'équipe la plus récente (à défaut le message simulé, puis le calcul), puis le
-// rang le plus haut : un rang n'est comparable qu'au sein d'une conversation, et une demande peut en avoir plusieurs ; à défaut la dernière décision du routeur qui a vraiment lu le message (motif ni `fil_humain`,
-// ni `lecture_impossible`) ; sinon null (« pas encore simulée »). Codes et dates seulement, aucun texte de cliente.
+// Parcours d'une demande (parcoursEnBase) : TOUS ses rangs simulés (table `simulations`), conversation par conversation (ordre de leur première décision), un rang
+// par (conversation, rang) : la ligne la plus récente, ENSUITE le masque du rang 1 sans réponse (comme store/revue-simulations.ts lireCartes, sauf la décision
+// élargie `fil_humain` + `exception`). Une conversation sans simulation visible prend sa dernière décision qui a vraiment lu le message (motif ni `fil_humain`,
+// ni `lecture_impossible`) comme étape 1 (repli PAR conversation, jamais par demande) ; une conversation qui n'a que `fil_humain` n'a aucune étape : un trou.
+// `rangs` : rangs vus au calcul (plafonnés à RANG_MAX) ; `suite` : une reprise (décision `fil_humain` sans simulation, ou message de la cliente) postérieure à la
+// dernière simulation, mêmes conditions que `asimuler` (store/ombre-humain.ts). Le JSON ne porte ni identifiant ni date : le `group by 1` reste valide.
+// Lecture lue ensuite par lireParcours (lib/simule.ts, premier défaut). Codes seulement, aucun texte de cliente.
 import { and, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
@@ -14,8 +17,8 @@ import { dossiers } from '../../store/schema.ts';
 import { MOTIFS_SANS_LECTURE } from '../../store/dernier-auteur.ts';
 import { PAR_PAGE, conditionSujet, dateDemandeEnBase, exclueEnBase, routeurSql, sourceDateEnBase, sujetEnBase } from './demandes-base.ts';
 import type { SourceDate } from './demandes-base.ts';
-import { bilanSimule, decisionSimuleeLue } from './simule.ts';
-import type { BilanSimule, DecisionSimulee } from './simule.ts';
+import { bilanParcours, lireParcours, parcoursLu } from './simule.ts';
+import type { BilanParcours, LectureParcours } from './simule.ts';
 
 const enDate = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
 // Une décision appartient à la demande par son dossier, ou, si elle n'en a pas (passages du 10/11 d'avant la création des dossiers : 51 décisions orphelines,
@@ -25,24 +28,42 @@ const deLaDemande = (x: string): string =>
   `("${x}"."dossier_id" = "dossiers"."id" or ("${x}"."dossier_id" is null and "${x}"."fil_id" in (select "dfx"."fil_id" from "dossiers_fils" "dfx" where "dfx"."dossier_id" = "dossiers"."id")))`;
 const motifsSansLecture = ['fil_humain', ...MOTIFS_SANS_LECTURE].map((m) => `'${m}'`).join(', ');
 
-const simulation = `(select jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif",
-    'code', "sm"."code_message", 'actions', "sm"."actions")
-  from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id" where ${deLaDemande('dsm')}
-    and not ("sm"."rang" = 1 and "sm"."reponse_equipe_le" is null and not ("dsm"."motif" = 'fil_humain' and "dsm"."route" = 'exception'))
-  order by coalesce("sm"."reponse_equipe_le", "sm"."message_le", "sm"."calcule_le") desc, "sm"."rang" desc, "sm"."calcule_le" desc, "sm"."id" desc limit 1)`;
-const lecture = `(select jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif",
-    'code', "dl"."code_message", 'actions', "dl"."actions")
-  from "decisions" "dl" where ${deLaDemande('dl')} and ${routeurSql('dl')} and "dl"."motif" not in (${motifsSansLecture})
-  order by "dl"."decide_le" desc, "dl"."id" desc limit 1)`;
-export const decisionSimuleeEnBase = sql.raw(`coalesce(${simulation}, ${lecture})`) as SQL<unknown>;
+const PARCOURS = `(with
+ "fl" as (select "dr"."fil_id", row_number() over (order by min("dr"."decide_le"), "dr"."fil_id") as "f"
+   from "decisions" "dr" where ${deLaDemande('dr')} and ${routeurSql('dr')} group by "dr"."fil_id"),
+ "sk" as (select distinct on ("sm"."fil_id", "sm"."rang") "sm"."fil_id", "sm"."rang", "sm"."rangs_du_fil", "sm"."calcule_le", "sm"."message_le", "sm"."reponse_equipe_le",
+     ("sm"."rang" = 1 and "sm"."reponse_equipe_le" is null and not ("dsm"."motif" = 'fil_humain' and "dsm"."route" = 'exception')) as "masquee",
+     jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif", 'code', "sm"."code_message", 'actions', "sm"."actions") as "d"
+   from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id" where ${deLaDemande('dsm')}
+   order by "sm"."fil_id", "sm"."rang", "sm"."calcule_le" desc, "sm"."id" desc),
+ "sv" as (select * from "sk" where not "sk"."masquee"),
+ "lu" as (select distinct on ("dl"."fil_id") "dl"."fil_id", "dl"."decide_le",
+     jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif", 'code', "dl"."code_message", 'actions', "dl"."actions") as "d"
+   from "decisions" "dl" where ${deLaDemande('dl')} and ${routeurSql('dl')} and "dl"."motif" not in (${motifsSansLecture})
+     and "dl"."fil_id" not in (select "sv"."fil_id" from "sv")
+   order by "dl"."fil_id", "dl"."decide_le" desc, "dl"."id" desc),
+ "et" as (select "fil_id", "rang", "d" from "sv" union all select "fil_id", 1, "d" from "lu"),
+ "vu" as (select "fil_id", max("calcule_le") as "le" from "sv" group by "fil_id" union all select "fil_id", "decide_le" from "lu")
+select jsonb_build_object(
+ 'etapes', coalesce((select jsonb_agg(jsonb_build_object('fil', "fl"."f", 'rang', "et"."rang", 'decision', "et"."d") order by "fl"."f", "et"."rang")
+   from "et" join "fl" on "fl"."fil_id" = "et"."fil_id"), '[]'::jsonb),
+ 'fils', coalesce((select jsonb_agg(jsonb_build_object('fil', "fl"."f",
+   'rangs', coalesce((select max("sv"."rangs_du_fil") from "sv" where "sv"."fil_id" = "fl"."fil_id"), 1),
+   'suite', exists (select 1 from "decisions" "dh" where "dh"."fil_id" = "fl"."fil_id" and ${deLaDemande('dh')} and ${routeurSql('dh')} and "dh"."motif" = 'fil_humain'
+       and not exists (select 1 from "simulations" "sx" where "sx"."decision_id" = "dh"."id")
+       and "dh"."decide_le" > coalesce((select max("vu"."le") from "vu" where "vu"."fil_id" = "fl"."fil_id"), '-infinity'::timestamptz))
+     or exists (select 1 from "sv" join "fils" "fo" on "fo"."id" = "sv"."fil_id" where "sv"."fil_id" = "fl"."fil_id" and "sv"."rang" > 1
+       and "sv"."reponse_equipe_le" is null and "fo"."dernier_message_le" > coalesce("sv"."message_le", "sv"."calcule_le"))
+ ) order by "fl"."f") from "fl"), '[]'::jsonb)))`;
+export const parcoursEnBase = sql.raw(PARCOURS) as SQL<unknown>;
 
 export const simuleeEnBase = sql<boolean>`(not ${exclueEnBase} and exists (select 1 from "decisions" "dpo" where ${sql.raw(deLaDemande('dpo'))} and ${sql.raw(routeurSql('dpo'))}))`;
 
-// Comptes de l'onglet : une requête groupée (jamais une ligne par demande), la classification se fait ensuite sur les quelques décisions distinctes.
-export async function lireBilanSimule(db: Pick<Db, 'select'>, sujet: string | null): Promise<BilanSimule> {
-  const l = await db.select({ d: decisionSimuleeEnBase, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers)
+// Comptes de l'onglet : une requête groupée (jamais une ligne par demande), la lecture se fait ensuite sur les quelques parcours distincts.
+export async function lireBilanSimule(db: Pick<Db, 'select'>, sujet: string | null): Promise<BilanParcours> {
+  const l = await db.select({ p: parcoursEnBase, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers)
     .where(and(simuleeEnBase, conditionSujet(sujet))).groupBy(sql`1`);
-  return bilanSimule(l.map((x) => ({ d: decisionSimuleeLue(x.d), n: x.n })));
+  return bilanParcours(l.map((x) => ({ p: lireParcours(parcoursLu(x.p)), n: x.n })));
 }
 
 export interface LigneSimulee {
@@ -52,16 +73,16 @@ export interface LigneSimulee {
   sujet: string | null;
   recuLe: Date;
   recuSource: SourceDate;
-  decision: DecisionSimulee | null;
+  parcours: LectureParcours;
 }
 
 // Une page de l'onglet, les plus récentes d'abord (la date de la demande, comme les autres onglets).
 export async function lireLignesSimulees(db: Pick<Db, 'select'>, sujet: string | null, page: number): Promise<{ lignes: LigneSimulee[]; suivante: boolean }> {
-  const l = await db.select({ id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, sujet: sujetEnBase, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, d: decisionSimuleeEnBase })
+  const l = await db.select({ id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande, sujet: sujetEnBase, recuLe: dateDemandeEnBase.mapWith(enDate), recuSource: sourceDateEnBase, p: parcoursEnBase })
     .from(dossiers).where(and(simuleeEnBase, conditionSujet(sujet)))
     .orderBy(sql`${dateDemandeEnBase} desc`, sql`${dossiers.id} desc`).limit(PAR_PAGE + 1).offset((page - 1) * PAR_PAGE);
   return {
-    lignes: l.slice(0, PAR_PAGE).map((x) => ({ id: x.id, client: x.client, commande: x.commande, sujet: x.sujet, recuLe: x.recuLe, recuSource: x.recuSource, decision: decisionSimuleeLue(x.d) })),
+    lignes: l.slice(0, PAR_PAGE).map((x) => ({ id: x.id, client: x.client, commande: x.commande, sujet: x.sujet, recuLe: x.recuLe, recuSource: x.recuSource, parcours: lireParcours(parcoursLu(x.p)) })),
     suivante: l.length > PAR_PAGE,
   };
 }

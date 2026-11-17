@@ -526,6 +526,15 @@ par le code avant tout envoi (états Shopify et Futurlog, identité), toute règ
    appels aux connecteurs et à l'API Futurlog (ouvrir, compléter, relancer une réclamation), puis réponse par modèle à chaque étape. Une demande
    compte comme traitée seule quand toute cette suite d'étapes s'est déroulée sans personne. Les opérations restent une liste fermée exécutée par
    le code, avec ses contrôles ; l'IA choisit l'étape et le modèle, elle n'écrit pas le texte envoyé.
+7. **Questions ouvertes par modèle** (Simon, 2026-11-17) : le service peut poser d'autres questions ouvertes que la demande de précision T9. L'IA
+   dresse la liste des questions utiles à partir des conversations réelles, en fait des modèles, et ils entrent dans les flux à l'étape où ils
+   servent (demande de pièce, d'adresse, de vidéo, choix entre deux issues, relance). Limites gardées : une seule question à la fois, une seule
+   relance, aucun menu ni liste numérotée, jamais deux demandes de suite sans réponse, texte de modèle validé avant d'être actif, ombre d'abord.
+8. **Modèles écrits à l'avance, jamais au moment de l'envoi** (Simon, 2026-11-17) : l'IA peut rédiger le brouillon d'un modèle, une personne le
+   valide, puis il sert tel quel. Au moment de répondre, l'IA trie et choisit parmi les modèles validés ; elle n'écrit rien. Raison donnée par
+   Simon : rester une automatisation de réponses validées par un humain, et non un agent qui rédige (obligations d'information du règlement
+   européen sur l'IA et RGPD). Point juridique à faire confirmer avant l'ouverture des envois : l'article 50 du règlement sur l'IA (information
+   de la personne qui interagit avec un système d'IA) et l'article 22 du RGPD (décision entièrement automatisée) ; non tranché ici.
 
 Conséquences à construire (suivi : `tasks/todo.md`) : un déroulé d'étapes par type de dossier (recherche, action, réponse, attente, relance, clôture), états de conversation suivis entre deux messages, catalogue de modèles complété à partir des
 réponses réelles, choix du modèle par l'IA à chaque étape avec vérification des faits par le code, validation humaine avant F2 et F3 levée en ombre,

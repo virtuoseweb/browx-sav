@@ -1,16 +1,19 @@
-// Onglet « Simulé » sur une vraie base (lot L3) : le compte de l'onglet est une requête SQL indépendante, la décision simulée de chaque demande suit la règle
-// (simulation du rang le plus récent, sinon dernière décision qui a vraiment lu le message, sinon « pas encore simulée »), les e-mails ignorés, les rejeux
-// et les décisions de l'exécuteur n'y comptent pas, et les comptes des quatre onglets existants ne bougent pas. Données synthétiques.
+// Onglet « Simulé » sur une vraie base (lot L3, puis lot 0) : le compte de l'onglet est une requête SQL indépendante, le parcours de chaque demande suit la règle
+// (tous les rangs simulés, repli par conversation sur la dernière décision qui a vraiment lu le message, premier défaut, sinon « pas encore simulée »), les e-mails
+// ignorés, les rejeux et les décisions de l'exécuteur n'y comptent pas, et les comptes des quatre onglets existants ne bougent pas. Données synthétiques.
 // SAV_TEST_DATABASE_URL pointe une base locale jetable déjà migrée (node store/migrer.ts) ; sans elle, ce fichier ne fait rien. Tables vidées au début.
 import assert from 'node:assert/strict';
+import { eq } from 'drizzle-orm';
 import { after, before, describe, it } from 'node:test';
 import { ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
 import * as s from '../../store/schema.ts';
 import { simulations } from '../../store/schema-simulations.ts';
+import { lireCartes } from '../../store/revue-simulations.ts';
 import { compterDemandes } from './demandes-base.ts';
-import { lireBilanSimule, lireLignesSimulees } from './simule-base.ts';
-import { genreSimule } from './simule.ts';
+import { lireBilanSimule, lireLignesSimulees, parcoursEnBase } from './simule-base.ts';
+import { lireParcours, parcoursLu } from './simule.ts';
+import type { LectureParcours } from './simule.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
@@ -127,32 +130,38 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
     for (const absente of ['ignoree', 'sansDecision', 'rejeu', 'executeur']) assert.ok(!lues.lignes.some((x) => x.id === ids[absente]), absente);
   });
 
-  it('chaque demande a la décision simulée de la règle : simulation du rang le plus récent, sinon décision qui a lu, sinon pas encore simulée', async () => {
+  it('chaque demande a le parcours de la règle : tous les rangs, premier défaut, repli par conversation, sinon pas encore simulée', async () => {
     const { lignes } = await lireLignesSimulees(base.db, null, 1);
-    const de = (nom: string) => lignes.find((x) => x.id === ids[nom])!.decision;
-    assert.deepEqual([de('repond')?.source, genreSimule(de('repond'))], ['decision', 'repond']);
-    assert.equal(genreSimule(de('reclamation')), 'reclamation');
-    // Lot 5 : la décision lue est T15 (l'exception `attente:` de l'exécuteur n'en est pas une), rangée « attente », jamais « répond ».
-    assert.deepEqual([de('attente')?.source, de('attente')?.code, genreSimule(de('attente'))], ['decision', 'T15', 'attente']);
-    assert.equal(de('sansModele')?.motif, 'intention_facture_sans_flux');
-    assert.deepEqual([de('simulationSeule')?.source, de('simulationSeule')?.code, genreSimule(de('simulationSeule'))], ['simulation', 'T1', 'repond']);
-    // Rang 2 (menace, calcul le plus récent) : ni le rang 1, ni l'ancien calcul du rang 2.
-    assert.deepEqual([de('rangRecent')?.source, de('rangRecent')?.motif], ['simulation', 'menace']);
-    assert.deepEqual([de('deuxFils')?.source, de('deuxFils')?.code, genreSimule(de('deuxFils'))], ['simulation', 'T1', 'repond']);
-    assert.equal(de('pasSimulee'), null);
-    assert.equal(genreSimule(de('rien')), 'rien');
-    assert.equal(de('lectureAvantFilHumain')?.motif, 'intention_autre_sav_sans_flux');
-    assert.deepEqual([de('fermee')?.route, de('fermee')?.aujourdhui], ['modele_brow_x', 'exception']);
+    const de = (nom: string): LectureParcours => lignes.find((x) => x.id === ids[nom])!.parcours;
+    const resume = (nom: string) => { const p = de(nom); return [p.issue, p.etapes, p.etape, p.cause, p.derniere?.source ?? null]; };
+    assert.deepEqual(resume('repond'), ['seul', 1, null, null, 'decision']);
+    assert.deepEqual([de('reclamation').issue, de('reclamation').reclamationEnCours], ['seul', true]);
+    // Lot 5 : la décision lue est T15 (l'exception `attente:` de l'exécuteur n'en est pas une) : arrêt « attente », jamais « seul ».
+    assert.deepEqual(resume('attente'), ['arrete', 1, 1, 'attente', 'decision']);
+    assert.deepEqual(resume('sansModele'), ['arrete', 1, 1, 'sans_modele', 'decision']);
+    assert.deepEqual(resume('simulationSeule'), ['seul', 1, null, null, 'simulation']);
+    // Rang 1 répondu, rang 2 (menace, calcul le plus récent) : les DEUX rangs sont lus ; l'arrêt est à l'étape 2, pour la raison du calcul v2 (pas de v1).
+    assert.deepEqual(resume('rangRecent'), ['arrete', 2, 2, 'sensible', 'simulation']);
+    // veto_defaut (v1) et menace (v2) donnent la même raison : seul le motif prouve que le calcul le plus récent du rang est retenu (mutant : calcul le plus ancien).
+    assert.equal(de('rangRecent').derniere?.motif, 'menace');
+    // Deux conversations : la première n'a que le rang 2 (rang 1 manquant), donc non mesurable dès l'étape 1, même si la seconde est simulée.
+    assert.deepEqual(resume('deuxFils'), ['nonMesurable', 0, 1, 'nonSimulee', null]);
+    assert.deepEqual(resume('pasSimulee'), ['pasSimulee', 0, null, null, null]);
+    assert.deepEqual([de('rien').issue, de('rien').sansReponse], ['seul', true]);
+    assert.deepEqual(resume('lectureAvantFilHumain'), ['arrete', 1, 1, 'sans_modele', 'decision']);
+    assert.deepEqual(resume('fermee'), ['arrete', 1, 1, 'fermee', 'decision']);
   });
 
-  it('les trois comptes et la répartition par raison correspondent aux demandes ; une demande laissée n\'est comptée que dans une raison', async () => {
+  it('le bilan : dénominateur = total, issues, sous-comptes et arrêts correspondent aux demandes ; la somme des issues est le total', async () => {
     const b = await lireBilanSimule(base.db, null);
-    assert.deepEqual(b.comptes, { repond: 3, attente: 1, reclamation: 1, laisse: 4, rien: 1, pasSimulee: 1 });
-    assert.equal(Object.values(b.comptes).reduce((x, y) => x + y, 0), b.total);
-    assert.equal(Object.values(b.raisons).reduce((x, y) => x + y, 0), b.comptes.laisse);
-    assert.equal(b.raisons.sans_modele, 2);
-    assert.equal(b.raisons.sensible, 1);
-    assert.equal(b.raisons.fermee, 1);
+    assert.deepEqual(b.issues, { seul: 4, arrete: 5, nonMesurable: 1, pasSimulee: 1 });
+    assert.equal(Object.values(b.issues).reduce((x, y) => x + y, 0), b.total);
+    assert.deepEqual([b.sansReponse, b.reclamationEnCours], [1, 1]);
+    // Dans l'ordre de CAUSES_ARRET (raisons dans l'ordre de RAISONS_SIMULEES : « fermee » avant « sans_modele », puis attente, puis étape non simulée), étape par étape.
+    assert.deepEqual(b.arrets, [
+      { etape: 1, cause: 'fermee', n: 1 }, { etape: 1, cause: 'sans_modele', n: 2 }, { etape: 1, cause: 'attente', n: 1 }, { etape: 1, cause: 'nonSimulee', n: 1 }, { etape: 2, cause: 'sensible', n: 1 },
+    ]);
+    assert.equal(b.arrets.reduce((x, a) => x + a.n, 0), b.issues.arrete + b.issues.nonMesurable);
   });
 
   it('cible élargie : un rang 1 sans réponse de l\'équipe (que les cartes et la mesure écartent) ne fait jamais la décision de l\'onglet ; la décision qui a lu la remplace', async () => {
@@ -171,18 +180,18 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
       etape: 'fin', sansClassifieur: false, source: 'chaine', calculeLe: h(4), reponseEquipeLe: null,
     });
     const ligne = (await lireLignesSimulees(db, null, 1)).lignes.find((l) => l.id === d!.id)!;
-    assert.deepEqual([ligne.decision?.source, ligne.decision?.motif, genreSimule(ligne.decision)], ['decision', 'intention_autre_sav_sans_flux', 'laisse']);
+    assert.deepEqual([ligne.parcours.issue, ligne.parcours.etape, ligne.parcours.cause, ligne.parcours.derniere?.source], ['arrete', 1, 'sans_modele', 'decision']);
     // Avec la réponse de l'équipe en face, la simulation redevient la décision de l'onglet (elle remplace alors la décision sur la page).
     await base.sql`update simulations set reponse_equipe_le = ${h(3).toISOString()} where message_gmail = 'sim-elargi'`;
     const apres = (await lireLignesSimulees(db, null, 1)).lignes.find((l) => l.id === d!.id)!;
-    assert.deepEqual([apres.decision?.source, genreSimule(apres.decision)], ['simulation', 'repond']);
+    assert.deepEqual([apres.parcours.issue, apres.parcours.derniere?.source], ['seul', 'simulation']);
     await base.sql`delete from simulations where message_gmail = 'sim-elargi'`;
     await base.sql`delete from dossiers_fils where dossier_id = ${d!.id}`;
     await base.sql`delete from decisions where dossier_id = ${d!.id}`;
     await base.sql`delete from dossiers where id = ${d!.id}`;
   });
 
-  it('décision orpheline (sans dossier) sur un fil de la demande : sa simulation est lue, comme sur la page du dossier (mutant : lire par dossier seul)', async () => {
+  it('décision orpheline (sans dossier) sur un fil de la demande : sa simulation répondue est lue (seul, 1 étape), comme sur la page du dossier (mutant : lire par dossier seul)', async () => {
     const db = base.db;
     const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', comptes: {} }).returning();
     await db.insert(s.fils).values({ id: 'fil-orphelin', etat: 'HUMAIN' });
@@ -194,17 +203,16 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
     await db.insert(s.decisions).values({ ...base1, messageGmail: 'm-orph-2', motif: 'fil_humain', dossierId: d!.id, decideLe: h(5) });
     await db.insert(simulations).values({
       decisionId: orph!.id, filId: 'fil-orphelin', rang: 1, rangsDuFil: 1, messageGmail: 'sim-orph', contexteEquipeRetire: false, versionOmbre: 'v-ombre', passageId: p!.id,
-      route: 'exception', routeAujourdhui: 'exception', codeMessage: null, actions: [], urgente: false, motif: 'intention_autre_sav_sans_flux', regle: '§test', prenomPresent: false,
+      route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T1', actions: [], urgente: false, motif: 'modele', regle: '§test', prenomPresent: false,
       etape: 'fin', sansClassifieur: false, source: 'chaine', calculeLe: h(4), reponseEquipeLe: h(20),
     });
     const ligne = (await lireLignesSimulees(db, null, 1)).lignes.find((l) => l.id === d!.id)!;
-    assert.deepEqual([ligne.decision?.source, ligne.decision?.motif, genreSimule(ligne.decision)], ['simulation', 'intention_autre_sav_sans_flux', 'laisse']);
-    // Une décision orpheline d'un autre fil (non rattaché à la demande) n'y entre jamais.
+    assert.deepEqual([ligne.parcours.issue, ligne.parcours.etapes, ligne.parcours.derniere?.source, ligne.parcours.derniere?.motif], ['seul', 1, 'simulation', 'modele']);
+    // Une décision orpheline d'un autre fil (non rattaché à la demande) n'y entre jamais : elle ajouterait une étape (la première conversation est « seul », rien ne l'arrête).
     await db.insert(s.fils).values({ id: 'fil-etranger', etat: 'AUTO' });
     await db.insert(s.decisions).values({ ...base1, filId: 'fil-etranger', messageGmail: 'm-etr', motif: 'modele', route: 'modele_brow_x', routeAujourdhui: 'modele_brow_x', codeMessage: 'T6', dossierId: null, decideLe: h(1) });
     const encore = (await lireLignesSimulees(db, null, 1)).lignes.find((l) => l.id === d!.id)!;
-    assert.equal(encore.decision?.motif, 'intention_autre_sav_sans_flux');
-    assert.ok(!(await lireLignesSimulees(db, null, 1)).lignes.some((l) => l.decision?.motif === 'modele' && l.id === d!.id));
+    assert.deepEqual([encore.parcours.issue, encore.parcours.etapes, encore.parcours.derniere?.motif], ['seul', 1, 'modele']);
     await base.sql`delete from simulations where message_gmail = 'sim-orph'`;
     await base.sql`delete from decisions where fil_id in ('fil-orphelin', 'fil-etranger')`;
     await base.sql`delete from dossiers_fils where dossier_id = ${d!.id}`;
@@ -214,7 +222,7 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
   it('le filtre Sujet s\'applique aux comptes et aux lignes, comme aux autres onglets', async () => {
     const b = await lireBilanSimule(base.db, 'facture');
     assert.equal(b.total, 1);
-    assert.equal(b.comptes.laisse, 1);
+    assert.equal(b.issues.arrete, 1);
     const { lignes } = await lireLignesSimulees(base.db, 'facture', 1);
     assert.deepEqual(lignes.map((x) => x.id), [ids.sansModele]);
   });
@@ -233,5 +241,175 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
         and not exists (select 1 from decisions y where y.dossier_id = dd.id and y.version_routeur not like '%-rejeu' and y.motif not like 'exclusion\\_%'))` as { n: number }[];
     assert.equal(n, 14);
     assert.equal(Object.values(avec).reduce((x, y) => x + y, 0), n);
+  });
+});
+
+// Lot 0 : tous les rangs, repli par conversation, premier défaut. Second bloc, ses propres tables vidées au début (le test des quatre onglets du premier bloc reste intact).
+describe('onglet « Simulé » en base : parcours sur tous les rangs (lot 0)', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  let b2: Base;
+  let passageId = 0;
+  let compteur = 0;
+  type Route = typeof s.decisions.$inferInsert['route'];
+  type Code = typeof s.decisions.$inferInsert['codeMessage'];
+  interface Demande { id: number; fils: string[] }
+  before(async () => {
+    b2 = ouvrir(URL_BASE!);
+    await b2.sql`truncate passages, fils, decisions, simulations, envois, envois_manuels, tickets, brouillons, alertes, dossiers, dossiers_fils, exceptions_traitees, journal_reglages restart identity cascade`;
+    const [p] = await b2.db.insert(s.passages).values({ statut: 'reussi', mode: 'ombre', debut: h(50), fin: h(50), comptes: {} }).returning();
+    passageId = p!.id;
+  });
+  after(async () => { await b2?.fermer(); });
+
+  const demande = async (nbFils = 1): Promise<Demande> => {
+    const [d] = await b2.db.insert(s.dossiers).values({ etat: 'AUTO', flux: null, ouvertLe: h(48), majLe: h(1) }).returning();
+    const fils: string[] = [];
+    for (let k = 0; k < nbFils; k += 1) {
+      compteur += 1;
+      const id = `lot0-fil-${compteur}`;
+      await b2.db.insert(s.fils).values({ id, etat: 'AUTO' });
+      await b2.db.insert(s.dossiersFils).values({ dossierId: d!.id, filId: id });
+      fils.push(id);
+    }
+    return { id: d!.id, fils };
+  };
+  const decide = async (dem: Demande, fil: number, o: { motif: string; le: Date; route?: Route; aujourdhui?: Route; code?: Code }): Promise<number> => {
+    compteur += 1;
+    const [x] = await b2.db.insert(s.decisions).values({
+      passageId, filId: dem.fils[fil]!, messageGmail: `m-lot0-${compteur}`, versionRouteur: 'v-test', route: o.route ?? 'exception', routeAujourdhui: o.aujourdhui ?? o.route ?? 'exception',
+      codeMessage: o.code ?? null, actions: [], motif: o.motif, regle: '§test', urgente: false, dossierId: dem.id, decideLe: o.le,
+    }).returning();
+    return x!.id;
+  };
+  const humaine = (dem: Demande, fil: number, le: Date) => decide(dem, fil, { motif: 'fil_humain', le });
+  // Une simulation répondue par défaut (le rang 1 d'une décision non `fil_humain` n'est lu que répondu) ; `rangs` : rangs vus au calcul.
+  const simule = async (dem: Demande, fil: number, decisionId: number, o: { rang: number; motif?: string; route?: Route; code?: Code; version?: string; le?: Date; reponseLe?: Date | null; rangs?: number }) => {
+    await b2.db.insert(simulations).values({
+      decisionId, filId: dem.fils[fil]!, rang: o.rang, rangsDuFil: o.rangs ?? o.rang, messageGmail: `sim-${dem.fils[fil]}-${o.rang}-${o.version ?? 'v1'}`, contexteEquipeRetire: o.rang > 1, versionOmbre: o.version ?? 'v1', passageId,
+      route: o.route ?? 'modele_brow_x', routeAujourdhui: o.route ?? 'modele_brow_x', codeMessage: o.route === 'exception' ? null : (o.code ?? 'T1'), actions: [], urgente: false, motif: o.motif ?? (o.route === 'exception' ? 'intention_facture_sans_flux' : 'modele'),
+      regle: '§test', prenomPresent: false, etape: 'fin', sansClassifieur: false, source: 'chaine', calculeLe: o.le ?? h(10), reponseEquipeLe: o.reponseLe === undefined ? h(20) : o.reponseLe,
+    });
+  };
+  const parcoursBrut = async (dem: Demande) => (await b2.db.select({ p: parcoursEnBase }).from(s.dossiers).where(eq(s.dossiers.id, dem.id)))[0]!.p;
+  const parcoursDe = async (dem: Demande): Promise<LectureParcours> => lireParcours(parcoursLu(await parcoursBrut(dem)));
+  const resume = (p: LectureParcours) => [p.issue, p.etapes, p.etape, p.cause];
+
+  it('B8 deux conversations, la seconde n\'a que fil_humain : non mesurable au-delà de l\'étape 1 (le repli par demande est tué par B9)', async () => {
+    const d = await demande(2);
+    const d1 = await humaine(d, 0, h(30));
+    await simule(d, 0, d1, { rang: 1 });
+    await humaine(d, 1, h(25));
+    assert.deepEqual(resume(await parcoursDe(d)), ['nonMesurable', 1, 2, 'nonSimulee']);
+  });
+
+  it('B9 deux conversations, la seconde est lue « menace » sans simulation : arrêt à l\'étape 2, sensible', async () => {
+    const d = await demande(2);
+    const d1 = await humaine(d, 0, h(30));
+    await simule(d, 0, d1, { rang: 1 });
+    await decide(d, 1, { motif: 'menace', le: h(25) });
+    assert.deepEqual(resume(await parcoursDe(d)), ['arrete', 2, 2, 'sensible']);
+  });
+
+  it('B10 rangs_du_fil 3 avec les rangs 1 et 2 seulement : non mesurable au-delà de l\'étape 2', async () => {
+    const d = await demande();
+    const d1 = await humaine(d, 0, h(30));
+    await simule(d, 0, d1, { rang: 1, rangs: 3 });
+    await simule(d, 0, d1, { rang: 2, rangs: 3 });
+    assert.deepEqual(resume(await parcoursDe(d)), ['nonMesurable', 2, 3, 'nonSimulee']);
+  });
+
+  it('B11 rang 2 manquant avant un « laissé » au rang 3 : non mesurable au-delà de l\'étape 1, jamais un arrêt', async () => {
+    const d = await demande();
+    const d1 = await humaine(d, 0, h(30));
+    await simule(d, 0, d1, { rang: 1, rangs: 3 });
+    await simule(d, 0, d1, { rang: 3, rangs: 3, route: 'exception' });
+    assert.deepEqual(resume(await parcoursDe(d)), ['nonMesurable', 1, 2, 'nonSimulee']);
+  });
+
+  it('B12 un fil_humain postérieur au dernier calcul : non mesurable ; antérieur : seul (mutant : condition retirée)', async () => {
+    const apres = await demande();
+    const a1 = await humaine(apres, 0, h(30));
+    await simule(apres, 0, a1, { rang: 1, le: h(10) });
+    await humaine(apres, 0, h(5));
+    assert.deepEqual(resume(await parcoursDe(apres)), ['nonMesurable', 1, 2, 'nonSimulee']);
+    const avant = await demande();
+    const b1 = await humaine(avant, 0, h(30));
+    await simule(avant, 0, b1, { rang: 1, le: h(10) });
+    await humaine(avant, 0, h(15));
+    assert.deepEqual(resume(await parcoursDe(avant)), ['seul', 1, null, null]);
+  });
+
+  it('B13 lecture T6 puis fil_humain postérieur : non mesurable au-delà de l\'étape 1 ; sans reprise : seul', async () => {
+    const reprise = await demande();
+    await decide(reprise, 0, { motif: 'modele', le: h(20), route: 'modele_brow_x', code: 'T6' });
+    await humaine(reprise, 0, h(5));
+    assert.deepEqual(resume(await parcoursDe(reprise)), ['nonMesurable', 1, 2, 'nonSimulee']);
+    const seule = await demande();
+    await decide(seule, 0, { motif: 'modele', le: h(20), route: 'modele_brow_x', code: 'T6' });
+    assert.deepEqual(resume(await parcoursDe(seule)), ['seul', 1, null, null]);
+  });
+
+  it('B14 rangs_du_fil = 8 avec 8 rangs répondus : non mesurable au-delà de l\'étape 8 (RANG_MAX)', async () => {
+    const d = await demande();
+    const d1 = await humaine(d, 0, h(30));
+    for (let rang = 1; rang <= 8; rang += 1) await simule(d, 0, d1, { rang, rangs: 8 });
+    assert.deepEqual(resume(await parcoursDe(d)), ['nonMesurable', 8, 9, 'plafond']);
+  });
+
+  it('B15 concordance : les étapes simulées d\'une demande sont exactement les cartes de simulation de lireCartes sur ses conversations (versions, masque du rang 1 sans réponse)', async () => {
+    const d = await demande(3);
+    const d1 = await humaine(d, 0, h(30));
+    await simule(d, 0, d1, { rang: 1, version: 'v1' });
+    await simule(d, 0, d1, { rang: 1, version: 'v2', motif: 'modele', le: h(9) });
+    await simule(d, 0, d1, { rang: 2, version: 'v1', route: 'exception', motif: 'menace', rangs: 2 });
+    // Décision élargie (première décision autre que fil_humain) : son rang 1 sans réponse est masqué par les cartes comme par la lecture.
+    const d2 = await decide(d, 1, { motif: 'intention_autre_sav_sans_flux', le: h(25) });
+    await simule(d, 1, d2, { rang: 1, reponseLe: null });
+    // Troisième conversation : le calcul le plus ancien du rang 1 est répondu, le plus récent ne l'est pas. Dédoublonner PUIS masquer : le rang n'existe pas (mutant : masque avant le choix).
+    const d3 = await decide(d, 2, { motif: 'intention_autre_sav_sans_flux', le: h(24) });
+    await simule(d, 2, d3, { rang: 1, version: 'v1', le: h(12) });
+    await simule(d, 2, d3, { rang: 1, version: 'v2', le: h(5), reponseLe: null });
+    const cartes = (await lireCartes(b2.db, d.fils)).filter((c) => c.cible.genre === 'simulation').map((c) => `${c.rang}|${c.motif}`).sort();
+    const etapes = parcoursLu(await parcoursBrut(d)).etapes.filter((e) => e.decision.source === 'simulation').map((e) => `${e.rang}|${e.decision.motif}`).sort();
+    assert.deepEqual(etapes, cartes);
+    assert.deepEqual(etapes, ['1|modele', '2|menace']);
+  });
+
+  it('B17 un message de la cliente après un rang supérieur à 1 sans réponse de l\'équipe : non mesurable ; message antérieur : seul (mutant : seconde condition de suite retirée)', async () => {
+    const apres = await demande();
+    const a1 = await humaine(apres, 0, h(30));
+    await simule(apres, 0, a1, { rang: 1 });
+    await simule(apres, 0, a1, { rang: 2, le: h(10), reponseLe: null });
+    await b2.db.update(s.fils).set({ dernierMessageLe: h(5) }).where(eq(s.fils.id, apres.fils[0]!));
+    assert.deepEqual(resume(await parcoursDe(apres)), ['nonMesurable', 2, 3, 'nonSimulee']);
+    const avant = await demande();
+    const b1 = await humaine(avant, 0, h(30));
+    await simule(avant, 0, b1, { rang: 1 });
+    await simule(avant, 0, b1, { rang: 2, le: h(10), reponseLe: null });
+    await b2.db.update(s.fils).set({ dernierMessageLe: h(15) }).where(eq(s.fils.id, avant.fils[0]!));
+    assert.deepEqual(resume(await parcoursDe(avant)), ['seul', 2, null, null]);
+  });
+
+  it('B18 une étape qui ouvre une fiche de validation humaine arrête le parcours (cause validation), lue en base comme en pur', async () => {
+    const d = await demande();
+    await b2.db.insert(s.decisions).values({
+      passageId, filId: d.fils[0]!, messageGmail: 'm-lot0-validation', versionRouteur: 'v-test', route: 'flux_3', routeAujourdhui: 'flux_3', codeMessage: null,
+      actions: ['rattachement_pieces', 'fiche_validation_humaine'], motif: 'pieces_rattachees', regle: '§test', urgente: false, dossierId: d.id, decideLe: h(20),
+    });
+    assert.deepEqual(resume(await parcoursDe(d)), ['arrete', 1, 1, 'validation']);
+  });
+
+  it('B16 lireBilanSimule égale la somme des issues de lireLignesSimulees sur toutes les pages', async () => {
+    const bilan = await lireBilanSimule(b2.db, null);
+    const issues = { seul: 0, arrete: 0, nonMesurable: 0, pasSimulee: 0 };
+    let page = 1;
+    for (;;) {
+      const { lignes, suivante } = await lireLignesSimulees(b2.db, null, page);
+      for (const l of lignes) issues[l.parcours.issue] += 1;
+      if (!suivante) break;
+      page += 1;
+    }
+    assert.deepEqual(bilan.issues, issues);
+    assert.equal(bilan.total, Object.values(issues).reduce((x, y) => x + y, 0));
+    assert.ok(bilan.total >= 8);
   });
 });
