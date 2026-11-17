@@ -9,6 +9,7 @@ Capacités du SAV autonome (lectures, actions, portées, manques) : `docs/capaci
 Application de pilotage (conception, phases) : `docs/application.md`. Agent IA SAV (enquête, juge de modèles, proposition de réponse, agent interrogeable) : `docs/agent-ia.md`. Design de l'application (jetons, composants) : `docs/design.md`. Expérience de l'équipe Brow.X (Myriam, Cindy : navigation par rôle, vocabulaire, écrans, lots U0 à U8) : `docs/ux-equipe.md`.
 Mode d'emploi de l'équipe Brow.X (livrable L3) : `docs/mode-emploi.md`.
 Flux 2, rétractation avec retour produits : `docs/flux-retractation.md`. Flux 3, erreur de produit : `docs/flux-erreur-produit.md`. Flux 4, livré non reçu : `docs/flux-livre-non-recu.md`.
+Plan vers 90 % de demandes traitées seules (chiffres, arbitrages, lots 0 à 5) : `docs/plan-autonomie-90.md`.
 
 ## Périmètre actuel
 
