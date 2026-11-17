@@ -1459,6 +1459,8 @@ export const SIMULE = {
     nonJugee: 'pas encore comparée à votre réponse',
   },
   vide: 'Aucune demande lue ou simulée pour l’instant.',
+  // Lecture en échec : jamais « aucune demande », qui ferait croire qu'il n'y a rien.
+  illisible: 'Cette liste n’a pas pu être lue. Réessayez dans un instant, ou prévenez Simon si cela dure.',
   region: 'Demandes simulées',
   legende: 'Demandes simulées, les plus récentes d’abord',
   // Une ligne : ce que le service aurait fait. « de bout en bout » partout : ne pas confondre avec « l'aurait traitée seule » de Mes chiffres.

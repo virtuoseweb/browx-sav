@@ -207,7 +207,9 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
       {simule ? (
         <section className="section" aria-label={SIMULE.region}>
           {bilanSimule !== null && <BilanSimuleVue bilan={bilanSimule} />}
-          {simulees === null || simulees.lignes.length === 0
+          {simulees === null
+            ? <EtatVide variante="ligne" data-simule-illisible>{SIMULE.illisible}</EtatVide>
+            : simulees.lignes.length === 0
             ? <EtatVide variante="ligne">{sujet !== null ? DEMANDES.videSujet : SIMULE.vide}</EtatVide>
             : <LignesSimuleesNommees lignes={simulees.lignes} cites={cites} maintenant={maintenant} />}
           {(page > 1 || simulees?.suivante) && (
