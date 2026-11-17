@@ -61,7 +61,7 @@ function baseFactice(active: { id: number; contenu: string } | null, versions: {
 }
 
 describe('modèles versionnés : codes et migration 0013', () => {
-  it('les codes de la table sont ceux du parseur (T1 à T9, F1 à F5)', () => {
+  it('les codes de la table sont ceux du parseur (T1 à T13, T15, T16, T18, F1 à F5)', () => {
     assert.deepEqual([...CODES_MODELE_BASE], [...CODES_MODELE]);
   });
 
@@ -76,7 +76,22 @@ describe('modèles versionnés : codes et migration 0013', () => {
     assert.match(sql, /CREATE UNIQUE INDEX "modeles_versions_une_active" ON "modeles_versions" USING btree \("code"\) WHERE "modeles_versions"\."active";/);
     assert.doesNotMatch(sql, /\b(DROP|DELETE|UPDATE|RENAME)\b/);
     assert.deepEqual([...sql.matchAll(/^\t"([a-z_]+)" /gm)].map((m) => m[1]), ['id', 'code', 'contenu', 'empreinte', 'auteur', 'cree_le', 'active']);
-    for (const c of CODES_MODELE) assert.ok(sql.includes(`'${c}'`), c);
+    // 0013 garde ses 14 codes d'origine (jamais réécrite) ; 0037 élargit la contrainte aux sept messages de T10 à T18.
+    for (const c of CODES_MODELE.filter((x) => !['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18'].includes(x))) assert.ok(sql.includes(`'${c}'`), c);
+  });
+
+  it('0037 : retire puis repose la seule contrainte modeles_versions_code, avec tous les codes du parseur ; journal à la suite', () => {
+    const sql = readFileSync(new URL('./migrations/0037_modeles_versions_codes_t10_t18.sql', import.meta.url), 'utf8');
+    const ordres = sql.split('--> statement-breakpoint').map((o) => o.trim());
+    assert.equal(ordres.length, 2);
+    assert.equal(ordres[0], 'ALTER TABLE "modeles_versions" DROP CONSTRAINT "modeles_versions_code";');
+    assert.equal(ordres[1], `ALTER TABLE "modeles_versions" ADD CONSTRAINT "modeles_versions_code" CHECK ("modeles_versions"."code" in (${CODES_MODELE.map((c) => `'${c}'`).join(', ')}));`);
+    assert.doesNotMatch(sql, /\b(DELETE|UPDATE|RENAME|TRUNCATE)\b/);
+    const { entries } = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; tag: string; when: number }[] };
+    const [avant, e] = entries.slice(-2);
+    assert.equal(e!.tag, '0037_modeles_versions_codes_t10_t18');
+    assert.equal(e!.idx, avant!.idx + 1);
+    assert.ok(e!.when > avant!.when);
   });
 
   it('lectures : version active par code exact, historique le plus récent d\'abord', () => {
@@ -91,7 +106,7 @@ describe('modèles versionnés : codes et migration 0013', () => {
 describe('enregistrer une version : validée par le parseur avant la base, puis transaction et journal', () => {
   it('refus avant toute base : code inconnu, auteur illisible, contenu que le parseur refuse (détail lisible : code et noms)', async () => {
     const d = { auteur: 'equipe@exemple.test', code: 'T1', contenu: T1_MODIFIE, attendue: empreinteModele(T1) };
-    await assert.rejects(enregistrerModele(sansBase, { ...d, code: 'T10' }), refus('code_inconnu'));
+    await assert.rejects(enregistrerModele(sansBase, { ...d, code: 'T14' }), refus('code_inconnu'));
     await assert.rejects(enregistrerModele(sansBase, { ...d, code: 'modele_T1' }), refus('code_inconnu'));
     await assert.rejects(enregistrerModele(sansBase, { ...d, auteur: 'pas une adresse' }), refus('auteur_invalide'));
     await assert.rejects(enregistrerModele(sansBase, { ...d, contenu: T1.replace('Merci', '{remise} Merci') }), refus('modele_invalide', 'variable_manquante:remise'));

@@ -11,7 +11,8 @@ describe('page /modeles : refus lisibles', () => {
     assert.equal(messageRefus('modele_invalide', 'modele_illisible:residu'), `${messageRefus('modele_invalide', 'modele_illisible').slice(0, -1)} : crochet ou accolade.`);
     assert.equal(messageRefus('version_inconnue', null), 'Version introuvable pour ce modèle.');
     assert.match(messageRefus('version_changee', null), /^Refusé : ce modèle a changé depuis l’ouverture de la page.*Rien n’a été écrit/);
-    assert.equal(Object.keys(NOM_MODELE).length, 14);
+    assert.equal(Object.keys(NOM_MODELE).length, 21);
+    for (const c of CODES_EQUIPE) assert.ok(NOM_MODELE[c] !== undefined && NOM_MODELE[c] !== '', c);
     assert.equal(messageRefus('confirmation_requise', null), 'Refusé : la case de confirmation n\u2019était pas cochée.');
   });
 
@@ -26,9 +27,9 @@ describe('page /modeles : refus lisibles', () => {
 // le découpage s'accorde avec le parseur du moteur ; les refus se disent en mots, sans code ni détail brut.
 import { readFileSync } from 'node:fs';
 import { MODELES } from '../../core/route/types.ts';
-import { DOSSIER_MODELES, ErreurModele, VARIABLES_PERMISES, rendreExemple, validerModele } from '../../core/modeles.ts';
+import { DOSSIER_MODELES, ErreurModele, EXEMPLE_MESSAGE, LIEN_PORTAIL, VARIABLES_PERMISES, estCodeModele, rendreExemple, validerModele } from '../../core/modeles.ts';
 import type { CodeMessage } from '../../core/route/types.ts';
-import { CODES_EQUIPE, decouperBloc, libelleVariable, objetDe, refusTexteEquipe, remplacerBloc, segmentsDe, signesTapes, texteDe } from './modeles.ts';
+import { CODES_EQUIPE, decouperBloc, estCodeEquipe, libelleVariable, objetDe, refusTexteEquipe, remplacerBloc, segmentsDe, signesTapes, texteDe } from './modeles.ts';
 import { estSurPourEquipe } from './mots-equipe.ts';
 
 const fichier = (c: string) => readFileSync(new URL(`${MODELES[c as CodeMessage]}.fr.md`, DOSSIER_MODELES), 'utf8');
@@ -43,8 +44,14 @@ const refusDe = (code: CodeMessage, md: string): string => {
 };
 
 describe('lot U7 : texte des réponses types pour l\'équipe', () => {
-  it('les neuf messages : découpe, segments et recollage rendent le fichier à l\'identique ; le corps est celui que rend le moteur', () => {
-    assert.deepEqual([...CODES_EQUIPE], Object.keys(MODELES).filter((c) => /^T\d$/.test(c)));
+  it('tous les messages du routeur (T1 à T13, T15, T16, T18) : découpe, segments et recollage rendent le fichier à l\'identique ; le corps est celui que rend le moteur', () => {
+    // Source unique : tout code que le routeur peut émettre est un code d'équipe (lisible et corrigeable), et rien d'autre.
+    assert.deepEqual([...CODES_EQUIPE], Object.keys(MODELES));
+    assert.equal(CODES_EQUIPE.length, 16);
+    for (const c of ['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18']) assert.ok(estCodeEquipe(c) && estCodeModele(c), c);
+    // Chaque variable proposée à l'équipe a son libellé en mots (jamais le nom brut).
+    for (const c of CODES_EQUIPE) for (const v of VARIABLES_PERMISES[c]) assert.notEqual(libelleVariable(v), v.replace(/_/g, ' '), `${c} ${v}`);
+    for (const c of ['T14', 'T17', 'F1']) assert.ok(!estCodeEquipe(c), c);
     for (const c of CODES_EQUIPE) {
       const md = fichier(c);
       const d = decouperBloc(md);
@@ -53,7 +60,7 @@ describe('lot U7 : texte des réponses types pour l\'équipe', () => {
       assert.equal(signesTapes(segmentsDe(d.corps)), false, c);
       // Le corps découpé est le gabarit du moteur : le remplir à la main donne le rendu d'exemple.
       const rendu = rendreExemple(c, md).corps;
-      const vars: Record<string, string> = { prenom: 'Camille', numero_commande: '#10001', lien_portail: 'https://browxprofessionnel.com/pages/portail-de-retour' };
+      const vars: Record<string, string> = { prenom: EXEMPLE_MESSAGE.prenom!, numero_commande: EXEMPLE_MESSAGE.numero_commande!, lien_portail: LIEN_PORTAIL, lien_suivi: EXEMPLE_MESSAGE.lien_suivi! };
       assert.equal(d.corps.replace(/\{([a-z_]+)\}/g, (_m, n: string) => vars[n]!), rendu, c);
     }
   });

@@ -86,7 +86,7 @@ export interface ModeleEffectif {
   version: { id: number; auteur: string; creeLe: Date; rang: number } | null; // rang : n° de la version pour ce code (1 = première)
 }
 
-// Les 14 modèles, chacun avec sa source effective (base ou fichier) et son empreinte. Rang : position de la version active parmi celles
+// Les 21 modèles (messages du routeur, tickets Futurlog), chacun avec sa source effective (base ou fichier) et son empreinte. Rang : position de la version active parmi celles
 // du code, par id croissant.
 export async function modelesEffectifs(db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES): Promise<ModeleEffectif[]> {
   const actives = new Map((await requeteVersionsActives(db)).map((v) => [v.code, v]));

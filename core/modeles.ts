@@ -33,11 +33,13 @@ export const FICHIERS_TICKETS: Record<CodeTicket, string> = {
 
 export const fichierMessage = (code: CodeMessage): string => `${MODELES[code]}.fr.md`;
 
-// Codes des modèles versionnables : messages clients T1 à T9, tickets Futurlog F1 à F5. T10 à T18 restent hors de CODES_MESSAGE : ni version en
-// base, ni proposition par l'IA (contraintes SQL de modeles_versions et propositions inchangées) ; leur texte est le fichier de templates/.
+// Codes des modèles versionnables : tous les messages que le routeur peut émettre (clés de MODELES : T1 à T13, T15, T16, T18) et les tickets
+// Futurlog F1 à F5 ; migration 0037 pour la contrainte SQL de modeles_versions. CODES_MESSAGE reste T1 à T9 : les propositions de l'IA, l'enquête et
+// le dossier de réponses ne s'appuient que sur eux (contraintes SQL de propositions.choix inchangées) ; T10 à T18 ne sont jamais proposés à l'IA.
 export type CodeModele = CodeMessage | CodeTicket;
 export const CODES_MESSAGE: readonly CodeMessage[] = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9'];
-export const CODES_MODELE: readonly CodeModele[] = [...CODES_MESSAGE, ...CODES_TICKET];
+export const CODES_MESSAGE_ROUTEUR = Object.keys(MODELES) as CodeMessage[];
+export const CODES_MODELE: readonly CodeModele[] = [...CODES_MESSAGE_ROUTEUR, ...CODES_TICKET];
 export const estCodeModele = (c: string): c is CodeModele => (CODES_MODELE as readonly string[]).includes(c);
 export const estCodeTicket = (c: string): c is CodeTicket => (CODES_TICKET as readonly string[]).includes(c);
 export const fichierDuModele = (code: CodeModele): string => (estCodeTicket(code) ? FICHIERS_TICKETS[code] : fichierMessage(code));

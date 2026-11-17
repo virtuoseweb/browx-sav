@@ -361,7 +361,7 @@ describe('rapport : modèles effectifs (version active en base, sinon fichier)',
 
   it('lireModelesRapport : version active (n° et empreinte), sinon fichier ; panne de la base : erreur', async () => {
     const lus = await lireModelesRapport(baseFactice([{ code: 'F1', id: 9, contenu: F1_BASE }]));
-    assert.equal(lus.length, 14);
+    assert.equal(lus.length, CODES_MODELE.length);
     const f1 = lus.find((m) => m.code === 'F1')!;
     assert.deepEqual([f1.contenu, f1.rang, f1.empreinte], [F1_BASE, 3, empreinteModele(F1_BASE)]);
     const t2 = lus.find((m) => m.code === 'T2')!;

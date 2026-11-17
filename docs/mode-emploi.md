@@ -333,7 +333,7 @@ En cas de doute, « Mettre en pause » est le bon réflexe.
 
 ### Réponses types
 
-Les textes que le service utilise pour répondre, rangés par sujet. Chaque texte a un nom : « Colis en attente chez le transporteur », « Réclamation en cours »…
+Les textes que le service utilise pour répondre, rangés par sujet. Chaque texte a un nom : « Colis en attente chez le transporteur », « Réclamation en cours »… Tous les textes que le service peut envoyer à une cliente y sont, suivis de colis, réponses d’attente, question produit, produit défectueux et partenariat compris.
 
 Pour corriger un texte :
 1. Ouvrez-le.

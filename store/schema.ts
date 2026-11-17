@@ -410,8 +410,10 @@ export const etatsFuturlog = pgTable('etats_futurlog', {
 });
 
 // --- Modèles versionnés (docs/application.md §2, phase 7, lot L5a) ---
-// Copie de CODES_MODELE de core/modeles.ts (messages T1 à T9, tickets F1 à F5) ; un test vérifie la concordance.
-export const CODES_MODELE_BASE = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'F1', 'F2', 'F3', 'F4', 'F5'] as const;
+// Copie de CODES_MODELE de core/modeles.ts (messages du routeur T1 à T13, T15, T16, T18, tickets F1 à F5) ; un test vérifie la concordance.
+export const CODES_MODELE_BASE = [
+  'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'F1', 'F2', 'F3', 'F4', 'F5',
+] as const;
 
 // Une version d'un modèle écrit par Brow.X : le .md entier (même format que le fichier de templates/), validé par le parseur de
 // core/modeles.ts avant toute écriture (store/modeles.ts). `contenu` : texte d'un modèle, jamais un texte de client ni une donnée

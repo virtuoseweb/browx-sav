@@ -1165,6 +1165,7 @@ export const VARIABLES_EQUIPE: Record<string, string> = {
   prenom: 'prénom de la cliente',
   numero_commande: 'n° de commande',
   lien_portail: 'lien du portail de retour',
+  lien_suivi: 'lien de suivi du colis',
 };
 // Refus du texte d'une réponse type, en mots : ce qui ne va pas et quoi faire (erreurs du parseur, core/modeles.ts ErreurModele).
 export const REFUS_TEXTE_EQUIPE = {

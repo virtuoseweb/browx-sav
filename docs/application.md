@@ -92,7 +92,7 @@ pour un arrêt (design §7, bouton destructif).
 
 Phase 7, état (lot L5a, 2026-11-12) : modèles versionnés en base, page `/modeles`, version du routeur incluant modèles et modes (migration
 0013, additive : table `modeles_versions`, colonne `modele_empreinte` sur `envois`, `brouillons`, `tickets` et `tickets_simules`).
-- **Table** `modeles_versions` : code (T1 à T9, F1 à F5, contrainte en base), contenu (le `.md` entier, au format du fichier de `templates/`),
+- **Table** `modeles_versions` : code (messages du routeur T1 à T13, T15, T16, T18 et tickets F1 à F5, contrainte en base ; T10 à T18 ajoutés par la migration 0037), contenu (le `.md` entier, au format du fichier de `templates/`),
   empreinte (sha256 du contenu), auteur, créé le, active ; une seule active par code (index unique partiel). Aucune version active pour un
   code : le fichier de `templates/` fait foi (position sûre, comportement d'avant inchangé).
 - **Parseur** (`core/modeles.ts`) : `rendreMessageDe` et `rendreTicketDe` rendent un contenu fourni par les mêmes règles que le fichier ;

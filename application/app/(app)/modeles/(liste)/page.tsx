@@ -1,7 +1,7 @@
-// Réponses types (docs/ux-equipe.md §3.8 bis, lot U7). Équipe : les neuf textes envoyés aux clientes, rangés par sujet (FLUX_DU_CODE, libellés
+// Réponses types (docs/ux-equipe.md §3.8 bis, lot U7). Équipe : tous les textes que le service peut envoyer aux clientes (T1 à T13, T15, T16, T18, dérivés de MODELES), rangés par sujet (FLUX_DU_CODE, libellés
 // FLUX_EQUIPE), chacun par son nom, jamais son code, avec l'état du sujet en mots tiré de la phrase de la barre (reglages/etat-lu.ts : en pause
 // ou illisible, aucun état de sujet, la phrase est dite une fois en tête) et la date de sa dernière modification, sans adresse (« vous »,
-// « Simon », « l'équipe »). Administration : la même liste, puis le tableau d'avant (lot L5a : les 14 modèles, tickets Futurlog
+// « Simon », « l'équipe »). Administration : la même liste, puis le tableau d'avant (lot L5a : les 21 modèles, tickets Futurlog
 // compris, version active, empreinte, flux et mode), inchangé, sous « Détails techniques ». Groupe (liste) : son loading.tsx n'enveloppe pas
 // /modeles/[code].
 import Link from 'next/link';

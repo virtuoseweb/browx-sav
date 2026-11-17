@@ -2,6 +2,9 @@
 // chaque modèle. Fonctions pures, testées par lib/modeles.spec.ts ; aucune valeur saisie n'est reprise (seulement codes et noms).
 import { MODELE_EQUIPE, RECLAMATION_EQUIPE, REFUS_INCONNU, REFUS_MODELE, REFUS_TEXTE_EQUIPE, REPONSES_TYPES, VARIABLES_EQUIPE } from './vocabulaire-equipe.ts';
 import { texteSurPourEquipe } from './mots-equipe.ts';
+// Module sans fichier ni crypto (seul import de type en tête) : sûr pour le composant client qui importe ce module.
+import { MODELES } from '../../core/route/types.ts';
+import type { CodeMessage } from '../../core/route/types.ts';
 
 const ERREURS: Record<string, string> = {
   variable_manquante: 'Variable non permise pour ce modèle (ou {prenom} hors de la ligne « Bonjour {prenom}, »)',
@@ -35,10 +38,11 @@ export function messageRefus(code: string, detail: string | null): string {
   return `${base}${liste.length > 0 ? ` : ${liste.join(', ')}` : ''}.`;
 }
 
-// Noms des réponses types (T1 à T9) et des réclamations Futurlog (F1 à F5) : une seule source, lib/vocabulaire-equipe.ts (MODELE_EQUIPE, RECLAMATION_EQUIPE).
+// Noms des réponses types (tous les messages du routeur) et des réclamations Futurlog (F1 à F5) : une seule source, lib/vocabulaire-equipe.ts
+// (MODELE_EQUIPE, RECLAMATION_EQUIPE). Un code de MODELES sans nom ferait échouer lib/modeles.spec.ts.
 export const NOM_MODELE: Record<string, string> = {
-  T1: MODELE_EQUIPE.T1!, T2: MODELE_EQUIPE.T2!, T3: MODELE_EQUIPE.T3!, T4: MODELE_EQUIPE.T4!, T5: MODELE_EQUIPE.T5!, T6: MODELE_EQUIPE.T6!, T7: MODELE_EQUIPE.T7!,
-  T8: MODELE_EQUIPE.T8!, T9: MODELE_EQUIPE.T9!, F1: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F1}`, F2: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F2}`,
+  ...Object.fromEntries(Object.keys(MODELES).map((c) => [c, MODELE_EQUIPE[c] ?? c])),
+  F1: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F1}`, F2: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F2}`,
   F3: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F3}`, F4: `Relance Futurlog : ${RECLAMATION_EQUIPE.F4}`, F5: `Relance Futurlog : ${RECLAMATION_EQUIPE.F5}`,
 };
 
@@ -47,11 +51,13 @@ export const NOM_MODELE: Record<string, string> = {
 // marqueurs. Le serveur recolle ce texte dans le .md actif relu (titres, objet, variante sans n° et notes gardés), puis le parseur du moteur
 // le valide comme avant. Module pur et sans import de core/ (fichiers, crypto) : l'éditeur, composant client, l'importe.
 
-// Messages aux clientes, les seuls textes de l'équipe (les tickets Futurlog F1 à F5 restent à l'administration). Ordre de core/modeles.ts.
-export const CODES_EQUIPE = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9'] as const;
+// Messages aux clientes, les seuls textes de l'équipe (les tickets Futurlog F1 à F5 restent à l'administration) : tous ceux que le routeur peut
+// émettre, T1 à T13, T15, T16 et T18, dérivés de MODELES (core/route/types.ts), l'ordre de ses clés. Un code ajouté au routeur est donc ouvert
+// ici sans autre ligne ; lib/modeles.spec.ts prouve l'égalité.
+export const CODES_EQUIPE: readonly CodeMessage[] = Object.keys(MODELES) as CodeMessage[];
 export const estCodeEquipe = (c: string): boolean => (CODES_EQUIPE as readonly string[]).includes(c);
 
-// Même règle que blocUnique (core/modeles.ts) : exactement un bloc ; lib/modeles.spec.ts vérifie l'accord sur les neuf fichiers.
+// Même règle que blocUnique (core/modeles.ts) : exactement un bloc ; lib/modeles.spec.ts vérifie l'accord sur chaque fichier.
 const BLOC = /^```[^\n]*\n([\s\S]*?)\n```$/gm;
 export interface Decoupe { avant: string; corps: string; apres: string }
 export function decouperBloc(md: string): Decoupe | null {

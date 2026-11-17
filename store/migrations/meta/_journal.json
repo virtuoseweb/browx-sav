@@ -260,6 +260,13 @@
       "when": 1795600000000,
       "tag": "0036_avis_attendu_modeles_lot1",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1795700000000,
+      "tag": "0037_modeles_versions_codes_t10_t18",
+      "breakpoints": true
     }
   ]
 }

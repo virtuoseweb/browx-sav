@@ -1,7 +1,7 @@
 // Textes des modèles cités par les cartes « Le service aurait… » (page d'une demande) : un seul chargeur, appelé par la page et par son spec. Sans
 // 'server-only' (le spec l'importe) : la page lui passe le dossier templates/ vu par le serveur (lib/dossier-modeles.ts).
-// T1 à T9 et F1 à F5 : la version active en base, sinon le fichier (store/modeles.ts contenuActif). T10 à T12 (réponses de suivi émises par le routeur,
-// hors des modèles versionnables) : le fichier seul. Un texte illisible vaut null : la carte dit qu'il l'est, jamais un texte supposé.
+// Tous les modèles versionnés (messages du routeur et tickets Futurlog) : la version active en base, sinon le fichier (store/modeles.ts contenuActif).
+// Un texte illisible vaut null : la carte dit qu'il l'est, jamais un texte supposé.
 import { estCodeModele, fichierMessage, lireMd } from '../../core/modeles.ts';
 import { MODELES } from '../../core/route/types.ts';
 import type { CodeMessage } from '../../core/route/types.ts';
