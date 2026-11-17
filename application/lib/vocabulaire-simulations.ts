@@ -79,6 +79,7 @@ export const CARTE = {
   avantVotreReponse: (le: string) => `Avant votre réponse du ${le}`,
   voirReponse: 'Voir votre réponse',
   voirCarte: 'Ce que le service aurait fait',
+  enregistrerReponse: 'Enregistrer la réponse de votre équipe',
   avisEtat: { juste: 'Choisi : c’est juste.', a_corriger: 'Choisi : à corriger.' },
   aucuneCarte: 'Aucune simulation pour cette demande.',
   gestesSiAutorise: 'Une fois ce type de réponse ouvert, il aurait préparé :',

@@ -13,6 +13,7 @@ import 'server-only';
 import { BoutonAction, ChampReponse, CiteRepliee, Notification, OrigineFil, PanneauRepliable, TexteMessage } from '../../../../components/conversation-client.tsx';
 import { GesteRegle } from '../../../../components/geste-regle.tsx';
 import { PiecesJointes } from '../../../../components/pieces-jointes.tsx';
+import { EnregistrerDepuisMessage } from '../../../../components/enregistrer-reponse.tsx';
 import { ReponsesTypes } from '../../../../components/reponses-types.tsx';
 import { ReponseSimulee } from '../../../../components/reponse-simulee.tsx';
 import { base } from '../../../../lib/base.ts';
@@ -20,12 +21,12 @@ import { choixReponses } from '../../../../lib/dossier-reponses.ts';
 import { filAvecOrigine } from '../../../../lib/fil-citations.ts';
 import type { ElementFil } from '../../../../lib/fil-citations.ts';
 import { etatProposition } from '../../../../lib/proposer-reponse.ts';
-import { valeursDeLaDemande } from '../../../../lib/reponses-equipe.ts';
+import { texteAEnregistrer, valeursDeLaDemande } from '../../../../lib/reponses-equipe.ts';
 import type { Valeurs } from '../../../../lib/variables-reponse.ts';
 import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
 import { Marqueur, SourceIndisponible, Squelette } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
-import { messagesEquipe } from '../../../../lib/conversation.ts';
+import { messagesEquipe, reponseDeLEquipe } from '../../../../lib/conversation.ts';
 import type { MessageDeLaConversation } from '../../../../lib/conversation.ts';
 import {
   actionsDuService, enBref, etatEnMots, faitsVerifies, nomCourt, notificationDemande, quand, quandCourt, filDejaLu, ligneGmail, raisonLaissee, sujetAffiche, sujetDansTitre,
@@ -185,9 +186,9 @@ function Origine({ e, rang }: { e: Extract<ElementFil<MessageFil>, { genre: 'ori
   return <OrigineFil resume={FIL.origine(e.nature, dateCitee(e.entete), e.par === 'nous')} detail={detail === '' ? null : detail} texte={e.texte} id={`texte-origine-${rang}`} />;
 }
 
-function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId, carte }: {
+export function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId, carte, enregistrer = null }: {
   m: MessageDeLaConversation<MessageFil>; propre: string; cite: string | null; nom: string; demandeur: string | null; maintenant: Date; rang: number; dossierId: number;
-  carte: string | null;
+  carte: string | null; enregistrer?: ReactNode; // le bouton « Enregistrer comme réponse type », posé seulement sur un message de l'équipe
 }) {
   const nous = m.auteur.de === 'nous';
   const par = m.auteur.de === 'nous' ? { service: DEMANDE.parService, equipe: DEMANDE.parVous, gmail: DEMANDE.dansGmail }[m.auteur.par] : null;
@@ -211,6 +212,7 @@ function Message({ m, propre, cite, nom, demandeur, maintenant, rang, dossierId,
         ? <PiecesJointes dossierId={dossierId} filId={m.message.filId} messageId={m.message.id} pieces={m.message.pieces} />
         : m.message.piecesJointes && <span className="caption secondaire" data-piece-jointe>{DEMANDE.pieceJointe}</span>}
       {/* Réponse de l'équipe simulée par le service : lien court vers sa carte « Le service aurait… ». */}
+      {reponseDeLEquipe(m.auteur) && enregistrer}
       {carte !== null && <a className="caption dm-lien-carte" href={`#${carte}`} data-lien-carte>{CARTE.voirCarte}</a>}
     </li>
   );
@@ -237,7 +239,8 @@ function MessagesSansCorps({ chronologie }: { chronologie: ElementChronologie[] 
   );
 }
 
-async function ConversationLue({ lecture, chronologie, boite, demandeur, maintenant, dossierId, cartesParReponse }: {
+async function ConversationLue({ demande, lecture, chronologie, boite, demandeur, maintenant, dossierId, cartesParReponse }: {
+  demande: DonneesDemande;
   lecture: Promise<Lecture<FilsAffiches>>; chronologie: ElementChronologie[]; boite: string | null; demandeur: string | null; maintenant: Date; dossierId: number;
   cartesParReponse: ReadonlyMap<string, string>;
 }) {
@@ -260,6 +263,7 @@ async function ConversationLue({ lecture, chronologie, boite, demandeur, mainten
         {filAvecOrigine(messages, (a) => deNous(a, boite) || estLaDemandeuse(a, demandeur)).map((x, i) => x.genre === 'origine'
           ? <Origine key={i} e={x} rang={i + 1} />
           : <Message key={i} m={x.m} propre={x.propre} cite={x.cite} nom={nom} demandeur={demandeur} maintenant={maintenant} rang={i + 1} dossierId={dossierId}
+            enregistrer={<Suspense fallback={null}><EnregistrerLu x={demande} texte={texteAEnregistrer(x.m.message.texte)} /></Suspense>}
             carte={x.m.auteur.de === 'nous' ? cartesParReponse.get(x.m.message.id) ?? null : null} />)}
       </ol>
       {l.valeur.nonLus > 0 && <p className="caption secondaire marge-nulle">{DEMANDE.conversationsNonLues(l.valeur.nonLus)}</p>}
@@ -295,6 +299,15 @@ function valeursLues(x: DonneesDemande, lecture: LectureGmailPage, shopify: Lect
     nomGmail: derniere?.de ?? null, emailGmail: derniere?.adresse ?? null, commandes: x.verifiees.numeros,
     suivis: x.verifiees.futurlog.flatMap((l) => l.expeditions.flatMap((e) => e.colis.map((c) => c.numeroSuivi))),
   });
+}
+
+// Bouton « Enregistrer comme réponse type » d'un message de l'équipe : mêmes valeurs de la demande que les réponses types, attendues sous leur propre attente.
+async function EnregistrerLu({ x, texte }: { x: DonneesDemande; texte: string }) {
+  const [lecture, shopify] = await Promise.all([
+    x.lecture === null ? null : x.lecture.catch(() => null),
+    x.shopify === null ? null : x.shopify.catch(() => null),
+  ]);
+  return <EnregistrerDepuisMessage texte={texte} valeurs={valeursLues(x, lecture, shopify)} />;
 }
 
 async function ReponsesTypesLues({ x }: { x: DonneesDemande }) {
@@ -558,7 +571,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
             <h2 id="titre-conversation" className="display-sm">{DEMANDE.conversation}</h2>
             {x.lecture === null ? <MessagesSansCorps chronologie={chronologie} /> : (
               <Suspense fallback={<ConversationAttente />}>
-                <ConversationLue lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} dossierId={d.id} cartesParReponse={x.cartesParReponse ?? new Map()} />
+                <ConversationLue demande={x} lecture={x.lecture} chronologie={chronologie} boite={x.boite} demandeur={x.d.client} maintenant={maintenant} dossierId={d.id} cartesParReponse={x.cartesParReponse ?? new Map()} />
               </Suspense>
             )}
           </section>

@@ -125,6 +125,8 @@ function Carte({ c, dossierId, maintenant, retour, reponse }: { c: CarteVue; dos
             <dt>{CARTE.comparaisonService}</dt><dd>{c.comparaison.service}</dd>
             <dt>{CARTE.comparaisonEcart}</dt><dd>{c.comparaison.ecart}</dd>
           </dl>
+          {/* Lien vers le message de l'équipe dans la conversation (ancre posée par la page), seulement quand cette réponse existe. */}
+          {c.reponseLe !== null && <a className="caption dm-lien-carte" href={`#reponse-${c.cle}`} data-lien-enregistrer-reponse>{CARTE.enregistrerReponse}</a>}
         </div>
       )}
       <Avis c={c} dossierId={dossierId} retour={retour} />

@@ -6,6 +6,7 @@
 //    promesse de date, remboursement, geste commercial) interdit l'enregistrement.
 // Ces textes sont d'usage MANUEL : ni le routeur ni un envoi automatique ne les lisent (store/reponses-equipe.ts).
 import { LIEN_PORTAIL, donneesPersonnelles } from '../../core/modeles.ts';
+import { stripQuoted } from '../../core/anonymize.ts';
 import { filtrerGabarit } from '../../core/proposition.ts';
 import type { RegleFiltre } from '../../core/proposition.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
@@ -61,7 +62,11 @@ export function anonymiser(texte: string, valeurs: Valeurs): string {
   return t;
 }
 
-export type RefusReponse = 'vide' | 'trop_long' | 'email' | 'telephone' | 'numero_commande' | 'prenom' | 'mots' | 'promesse' | 'accolades';
+// Texte d'une réponse déjà envoyée, proposé à l'enregistrement : tout ce qui suit le début de l'historique cité (« a écrit : », « wrote: », Outlook,
+// séparateur) est écarté, ainsi que les lignes « > » (même règle que le routeur, core/anonymize.ts). Rien n'est ajouté ni deviné : `controler` reste le filet.
+export const texteAEnregistrer = (texteBrut: string): string => stripQuoted(texteBrut);
+
+export type RefusReponse = 'vide' | 'trop_long' | 'email' | 'telephone' | 'numero_commande' | 'prenom' | 'mots' | 'promesse' | 'accolades' | 'lien';
 
 // Règles du filtre de la proposition (core/proposition.ts) qui visent une promesse : date ou délai, remboursement, avoir, offert, geste, commercial.
 const REGLES_PROMESSE: readonly RegleFiltre[] = ['date_delai', 'remboursement', 'avoir', 'offert', 'geste', 'commercial'];
@@ -70,6 +75,13 @@ export const TEXTE_REPONSE_MAX = 5000;
 // Téléphone écrit en groupes inégaux (« 0612 345 678 », « +32 470 123 456 ») que la regex de core/modeles.ts, faite pour les paires de chiffres,
 // ne lit pas : une suite de 9 à 15 chiffres, séparés ou non par un espace, un point ou un tiret, qui ne prolonge aucun autre nombre.
 const TELEPHONE_LIBRE = /(?<![\d+])(?:\+|00)?\d(?:[\s.-]?\d){8,14}(?!\d)/;
+
+// Un lien écrit : adresse avec http(s) ou www, ou nom de site suivi d'une extension courante. Le lien du portail (core/modeles.ts) est le seul admis ;
+// un lien de suivi porte souvent le code postal de la cliente. Les adresses e-mail sont retirées avant (déjà refusées comme e-mail).
+const EXTENSIONS_LIEN = 'com|fr|net|org|io|eu|be|ch|co|app|me|shop|info|biz|test|dev|tech|uk|de|es|it|nl|lu|ca|us';
+const LIEN_ECRIT = new RegExp(`https?://|\\bwww\\.|(?<![\\p{L}\\p{N}@.-])[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*\\.(?:${EXTENSIONS_LIEN})(?![\\p{L}\\p{N}-])`, 'iu');
+const PORTAIL_SEUL = new RegExp(`${echapper(LIEN_PORTAIL)}(?![\\p{L}\\p{N}/?#=&%_-]|\\.[\\p{L}\\p{N}])`, 'giu');
+const lienEcrit = (t: string): boolean => LIEN_ECRIT.test(t.replace(PORTAIL_SEUL, ' ').replace(/\S+@\S+/g, ' '));
 
 const sansVariables = (t: string): string => t.replace(VARIABLE, ' ');
 
@@ -89,6 +101,7 @@ export function controler(texteAnonymise: string): RefusReponse[] {
   if (perso.includes('adresse_email')) refus.add('email');
   if (perso.includes('telephone') || TELEPHONE_LIBRE.test(nu)) refus.add('telephone');
   if (perso.includes('numero_commande')) refus.add('numero_commande');
+  if (lienEcrit(nu)) refus.add('lien');
   if (trouverMotsInterdits(nu).length > 0) refus.add('mots');
   // Chiffres d'un téléphone ou d'un n° de commande restés lisibles : déjà refusés ci-dessus, le filtre les lirait comme une date.
   if (perso.length === 0 && !refus.has('telephone') && filtrerGabarit(nu).some((r) => REGLES_PROMESSE.includes(r))) refus.add('promesse');

@@ -20,13 +20,20 @@ describe('vocabulaire du lot « Répondre »', () => {
   const tous = [...textes(REPONDRE), ...textes(REPONSES_EQUIPE), ...textes(LIBELLE_VARIABLE), REPONDRE.restantes(['numero_commande', 'lien_suivi'])];
   it('aucun mot interdit pour l\'équipe', () => {
     assert.ok(tous.length > 40);
-    for (const t of tous) assert.deepEqual(trouverMotsInterdits(t).map((m) => m.mot), [], t);
+    // Une case à compléter écrite telle quelle dans le texte (« {prenom} », « {lien_suivi} ») n'est pas un code interne (comme lib/reponses-equipe.ts, controler).
+    for (const t of tous) assert.deepEqual(trouverMotsInterdits(t.replace(/\{[a-z_]+\}/g, ' ')).map((m) => m.mot), [], t);
   });
   it('aucun tiret cadratin ; espace insécable (jamais une espace ordinaire) avant : ? ! ; et dans les guillemets français', () => {
     for (const t of tous) {
       assert.doesNotMatch(t, /—/, t);
       assert.doesNotMatch(t, / [:?!;»]|« /u, t);
     }
+  });
+  it('le refus d\'un lien, le rappel sous l\'aperçu et le bouton gardent leur libellé', () => {
+    assert.equal(REPONDRE.refus.lien, 'Un lien est encore écrit dans le texte. Remplacez-le par {lien_suivi} ou retirez-le.');
+    assert.equal(REPONDRE.apercuRappel, 'Vérifiez qu’il ne reste aucun nom ni détail propre à cette cliente.');
+    assert.equal(REPONDRE.enregistrer, 'Enregistrer comme réponse type');
+    for (const t of tous) assert.doesNotMatch(t, /modèle/i, t);
   });
   it('les variables restantes se disent en mots, jamais avec leur nom technique', () => {
     assert.equal(REPONDRE.restantes(['numero_commande', 'lien_suivi']), 'À compléter avant d’envoyer (entre accolades dans le texte)\u00a0: n° de commande, lien de suivi.');

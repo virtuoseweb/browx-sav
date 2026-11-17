@@ -171,6 +171,10 @@ export interface MessageDeLaConversation<M> { message: M; auteur: AuteurMessage 
 
 // `estNous` : qui écrit pour Brow.X (la page passe estAdresseBrowX, jobs/entree.ts : la boîte SAV et son domaine ; ce module, lu aussi côté client,
 // n'importe pas le moteur) ; à défaut, la boîte seule.
+// Message de l'équipe qu'on peut garder comme réponse type : écrit par l'équipe depuis l'application ou depuis Gmail, jamais la cliente, un tiers
+// ni une réponse automatique du service.
+export const reponseDeLEquipe = (a: AuteurMessage): boolean => a.de === 'nous' && (a.par === 'equipe' || a.par === 'gmail');
+
 export function messagesEquipe<M extends MessageLu>(chronologie: ElementChronologie[], messages: M[], boite: string | null, estNous?: (adresse: string) => boolean): MessageDeLaConversation<M>[] {
   const envoyes = chronologie.filter((e): e is Extract<HorsTour, { genre: 'envoi' | 'envoi_manuel' }> =>
     (e.genre === 'envoi' || e.genre === 'envoi_manuel') && e.statut === 'envoye');

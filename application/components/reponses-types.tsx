@@ -5,8 +5,9 @@
 // Envoyer ; le serveur la refuse aussi (lib/envoi-manuel.ts, validerTexte).
 import { startTransition, useActionState, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { apercuReponse, enregistrerReponse, proposer } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
-import type { EtatEnregistrement, EtatProposer } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
+import { proposer } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
+import type { EtatProposer } from '../app/(app)/dossiers/[id]/commandes-reponses.ts';
+import { PanneauEnregistrement } from './enregistrer-reponse.tsx';
 import { remplir, variablesRestantes } from '../lib/variables-reponse.ts';
 import type { Valeurs } from '../lib/variables-reponse.ts';
 import { REPONDRE } from '../lib/vocabulaire-repondre.ts';
@@ -15,7 +16,6 @@ export interface ChoixReponseClient { cle: string; groupe: 'browx' | 'equipe'; t
 export type EtatPropositionClient = 'ouverte' | 'coupee' | 'plafond';
 
 const PROPOSER_VIDE: EtatProposer = { statut: 'repos', texte: '', message: '', restantes: [], version: 0 };
-const ENREGISTREMENT_VIDE: EtatEnregistrement = { statut: 'repos', apercu: '', messages: [], version: 0 };
 
 const zone = (): HTMLTextAreaElement | null => document.getElementById('reponse-texte') as HTMLTextAreaElement | null;
 const filCourant = (): string => (document.querySelector('form[data-envoi-manuel] [name="fil"]') as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
@@ -36,11 +36,8 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
   const [restantes, setRestantes] = useState<string[]>([]);
   const [dit, setDit] = useState<string | null>(null);
   const [ouvert, setOuvert] = useState(false);
-  const [brutApercu, setBrutApercu] = useState<string | null>(null);
+  const [enregistree, setEnregistree] = useState<string | null>(null);
   const [etatProp, lancerProposition, propEnCours] = useActionState(proposer, PROPOSER_VIDE);
-  const [etatApercu, lancerApercu, apercuEnCours] = useActionState(apercuReponse, ENREGISTREMENT_VIDE);
-  const [etatEnreg, lancerEnreg, enregEnCours] = useActionState(enregistrerReponse, ENREGISTREMENT_VIDE);
-  const titre = useRef<HTMLInputElement>(null);
   const jsonValeurs = JSON.stringify(valeurs);
 
   // Variables restantes : relues à chaque frappe ; le bouton Envoyer est coupé tant qu'il en reste (le serveur refuse aussi).
@@ -87,32 +84,7 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
     if (etatProp.statut === 'ok') poser(etatProp.texte);
   }, [etatProp]);
 
-  const formulaire = (): FormData => {
-    const f = new FormData();
-    f.set('texte', zone()?.value ?? '');
-    f.set('titre', titre.current?.value ?? '');
-    f.set('valeurs', jsonValeurs);
-    return f;
-  };
-  const voirApercu = () => {
-    const f = formulaire();
-    setBrutApercu(String(f.get('texte')));
-    startTransition(() => lancerApercu(f));
-  };
-  const confirmer = () => {
-    const f = formulaire();
-    // Le texte a changé depuis l'aperçu : on remontre l'aperçu, rien n'est enregistré sur un texte que l'équipe n'a pas vu.
-    if (String(f.get('texte')) !== brutApercu) return voirApercu();
-    startTransition(() => lancerEnreg(f));
-  };
-  useEffect(() => {
-    if (etatEnreg.statut === 'enregistree') { setOuvert(false); setBrutApercu(null); }
-  }, [etatEnreg]);
-
   const raisonProposition = proposition === 'coupee' ? REPONDRE.coupee : proposition === 'plafond' ? REPONDRE.plafond : null;
-  // Dernière réponse du serveur entre l'aperçu et l'enregistrement (chaque action compte ses propres versions : à égalité, l'enregistrement est le plus récent).
-  const dernier = etatEnreg.version > 0 && etatEnreg.version >= etatApercu.version ? etatEnreg : etatApercu;
-  const apercu = dernier.statut === 'apercu' || dernier.statut === 'refus' ? dernier : null;
   const groupes: { groupe: 'browx' | 'equipe'; libelle: string }[] = [{ groupe: 'browx', libelle: REPONDRE.groupeBrowX }, { groupe: 'equipe', libelle: REPONDRE.groupeEquipe }];
 
   return (
@@ -139,7 +111,7 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
           aria-describedby={raisonProposition === null ? undefined : `${id}-raison`} data-proposer>
           {propEnCours ? REPONDRE.proposerEnCours : REPONDRE.proposer}
         </button>
-        <button type="button" className="bouton bouton-secondaire" onClick={() => setOuvert((o) => !o)} aria-expanded={ouvert} data-enregistrer-type>
+        <button type="button" className="bouton bouton-secondaire" onClick={() => { setEnregistree(null); setOuvert((o) => !o); }} aria-expanded={ouvert} data-enregistrer-type>
           {REPONDRE.enregistrer}
         </button>
       </div>
@@ -150,36 +122,9 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
         {etatProp.statut === 'refus' && <p className="dm-raison marge-nulle" data-refus-proposition>{etatProp.message}</p>}
         {dit !== null && etatProp.statut !== 'ok' && <p className="secondaire marge-nulle">{dit}</p>}
         {restantes.length > 0 && <p className="dm-raison marge-nulle" data-variables-restantes>{REPONDRE.restantes(restantes)}</p>}
-        {etatEnreg.statut === 'enregistree' && <p className="marge-nulle" data-enregistree>{etatEnreg.messages[0]}</p>}
+        {enregistree !== null && <p className="marge-nulle" data-enregistree>{enregistree}</p>}
       </div>
-      {ouvert && (
-        <div className="dm-enregistrer" data-panneau-enregistrer>
-          <label className="champ-etiquete" htmlFor={`${id}-titre`}>
-            <span className="dm-etiquette">{REPONDRE.nomReponse}</span>
-            <input id={`${id}-titre`} ref={titre} className="champ" type="text" maxLength={80} autoComplete="off" aria-describedby={`${id}-titre-aide`} />
-          </label>
-          <p id={`${id}-titre-aide`} className="caption secondaire marge-nulle">{REPONDRE.nomAide}</p>
-          <div className="form-ligne">
-            <button type="button" className="bouton bouton-secondaire" onClick={voirApercu} disabled={apercuEnCours}>
-              {apercuEnCours ? REPONDRE.apercuEnCours : REPONDRE.apercuBouton}
-            </button>
-            <button type="button" className="bouton bouton-secondaire" onClick={() => setOuvert(false)}>{REPONDRE.annuler}</button>
-          </div>
-          {apercu !== null && (
-            <div className="dm-apercu" data-apercu-reponse>
-              <p className="dm-etiquette marge-nulle">{REPONDRE.apercuTitre}</p>
-              <p className="caption secondaire marge-nulle">{REPONDRE.apercuAide}</p>
-              <pre className="dm-rendu">{apercu.apercu}</pre>
-              {apercu.statut === 'refus' && <ul className="dm-refus-liste" role="alert">{apercu.messages.map((m) => <li key={m}>{m}</li>)}</ul>}
-              {apercu.statut === 'apercu' && (
-                <button type="button" className="bouton bouton-principal" onClick={confirmer} disabled={enregEnCours} data-confirmer-enregistrement>
-                  {enregEnCours ? REPONDRE.enregistrement : REPONDRE.confirmer}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {ouvert && <PanneauEnregistrement valeurs={valeurs} onAnnuler={() => setOuvert(false)} onEnregistree={(m) => { setOuvert(false); setEnregistree(m); }} />}
     </div>
   );
 }

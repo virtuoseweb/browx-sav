@@ -2,8 +2,9 @@
 // Données synthétiques (example.test, numéros fictifs) : aucune cliente réelle.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { anonymiser, controler, decouperNom, preparerEnregistrement, remplir, valeursDeLaDemande, variablesRestantes } from './reponses-equipe.ts';
+import { anonymiser, controler, texteAEnregistrer, decouperNom, preparerEnregistrement, remplir, valeursDeLaDemande, variablesRestantes } from './reponses-equipe.ts';
 import type { Valeurs } from './reponses-equipe.ts';
+import { LIEN_PORTAIL } from '../../core/modeles.ts';
 
 const V: Valeurs = {
   prenom: 'Camille', nom: 'Martin-Durand', numero_commande: '#10001', email: 'camille.martin@example.test', telephone: '06 12 34 56 78',
@@ -105,6 +106,28 @@ describe('controler : donnée personnelle ou mot refusé', () => {
   });
 });
 
+describe('controler : tout lien est refusé, sauf celui du portail', () => {
+  it('une adresse de suivi écrite, avec ou sans http, ou un nom de site : refus « lien », rien d\'autre', () => {
+    for (const t of [
+      'Bonjour {prenom}, suivez le colis ici : https://suivi.example.test/colis/AB123',
+      'Bonjour {prenom}, suivez le colis ici : http://suivi.example.test/colis?cp=75001',
+      'Bonjour {prenom}, suivez le colis sur www.suivi-exemple.fr',
+      'Bonjour {prenom}, suivez le colis sur suivi.example.test/colis',
+    ]) assert.ok(controler(t).includes('lien'), t);
+    assert.deepEqual(controler('Bonjour {prenom}, suivez le colis ici : https://suivi.example.test/colis/AB123'), ['lien']);
+  });
+  it('le lien du portail (écrit en entier ou en variable) et la variable de suivi passent ; un lien qui prolonge celui du portail non', () => {
+    assert.deepEqual(controler(`Bonjour {prenom}, le portail : ${LIEN_PORTAIL}.`), []);
+    assert.deepEqual(controler('Bonjour {prenom}, le portail : {lien_portail} et le suivi : {lien_suivi}.'), []);
+    assert.deepEqual(controler(`Bonjour {prenom}, ${LIEN_PORTAIL}/../autre?x=1`), ['lien']);
+    assert.deepEqual(controler(`Bonjour {prenom}, ${LIEN_PORTAIL} puis https://suivi.example.test/c`), ['lien']);
+  });
+  it('une adresse e-mail reste refusée comme e-mail seulement ; « Brow.X » et une phrase pointée ne sont pas des liens', () => {
+    assert.deepEqual(controler('Bonjour {prenom}, écrivez à camille.martin@example.test'), ['email']);
+    assert.deepEqual(controler('Bonjour {prenom}, merci.Belle journée. L’équipe Brow.X Professionnel'), []);
+  });
+});
+
 describe('preparerEnregistrement : anonymise puis contrôle (parcours complet)', () => {
   it('une réponse écrite pour Camille devient une réponse à variables, sans aucune de ses données', () => {
     const r = preparerEnregistrement('Bonjour Camille,\n\nVotre commande #10001 est chez le transporteur (suivi AB123456789).\n\nBelle journée à vous,\nL’équipe Brow.X Professionnel', V);
@@ -117,5 +140,44 @@ describe('preparerEnregistrement : anonymise puis contrôle (parcours complet)',
     assert.ok(!r.ok);
     assert.deepEqual(r.refus, ['telephone']);
     assert.match(r.texte, /01 23 45 67 89/);
+  });
+  it('de bout en bout : une réponse fictive déjà envoyée devient une réponse type sans donnée de la cliente, le lien de suivi inconnu est refusé', () => {
+    const valeurs = valeursDeLaDemande({
+      nomShopify: 'Camille Martin-Durand', nomGmail: null, emailGmail: 'camille.martin@example.test', commandes: ['#10001'], suivis: ['AB123456789'],
+    });
+    const envoyee = 'Bonjour Camille,\n\nVotre commande #10001 est chez le transporteur (suivi AB123456789). Écrivez-nous depuis camille.martin@example.test si besoin.\n\nBelle journée à vous,\nL’équipe Brow.X Professionnel';
+    const ok = preparerEnregistrement(envoyee, valeurs);
+    assert.ok(ok.ok);
+    assert.equal(ok.texte, 'Bonjour {prenom},\n\nVotre commande {numero_commande} est chez le transporteur (suivi {numero_suivi}). Écrivez-nous depuis {email} si besoin.\n\nBelle journée à vous,\nL’équipe Brow.X Professionnel');
+    for (const interdit of ['Camille', 'Martin', '10001', 'AB123456789', 'example.test']) assert.ok(!ok.texte.includes(interdit), interdit);
+    // La page ne garde aucun lien de suivi (valeursDeLaDemande) : une réponse qui en contient un reste refusée, et l'aperçu le montre pour qu'on le retire.
+    const avecLien = preparerEnregistrement(`${envoyee}\nSuivi : https://suivi.example.test/colis/AB123456789`, valeurs);
+    assert.ok(!avecLien.ok);
+    assert.deepEqual(avecLien.refus, ['lien']);
+    assert.match(avecLien.texte, /https:\/\/suivi\.example\.test/);
+  });
+});
+
+describe('texteAEnregistrer : le texte propre d\'une réponse, jamais l\'historique cité', () => {
+  const REPONSE = 'Bonjour Camille,\n\nVotre colis est chez le transporteur.\n\nBelle journée à vous,\nL’équipe Brow.X Professionnel';
+  const CITE = '> Bonjour, où est mon colis ? Je suis au 12 rue des Lilas, 75001.\n> https://suivi.example.test/colis/AB123?cp=75001\n> Camille';
+  it('s\'arrête avant l\'en-tête « a écrit : » et les lignes « > » (français, anglais, Outlook, séparateur)', () => {
+    for (const entete of [
+      'Le lun. 16 nov. 2026 à 10:00, Camille Martin <camille.martin@example.test> a écrit :',
+      'On Mon, Nov 16, 2026 at 10:00 AM Camille Martin <camille.martin@example.test> wrote:',
+      '-----Original Message-----',
+      'De : Camille Martin\nEnvoyé : lundi 16 novembre 2026 10:00\nÀ : equipe@example.test\nObjet : Mon colis',
+    ]) {
+      const t = texteAEnregistrer(`${REPONSE}\n\n${entete}\n${CITE}`);
+      assert.equal(t, REPONSE, entete);
+      for (const interdit of ['a écrit', 'wrote', 'Original', 'Envoyé', '>', 'Lilas', 'suivi.example', 'camille.martin']) assert.ok(!t.includes(interdit), `${entete} : ${interdit}`);
+    }
+  });
+  it('un texte non cité écrit après la citation ne ramène pas la citation (séparerCitation, lui, la garderait)', () => {
+    const t = texteAEnregistrer(`${REPONSE}\n\nLe lun. 16 nov. 2026 à 10:00, Camille <camille@example.test> a écrit :\n${CITE}\n\nPS : merci.`);
+    assert.ok(!t.includes('Lilas') && !t.includes('a écrit'));
+  });
+  it('un message sans citation reste entier', () => {
+    assert.equal(texteAEnregistrer(REPONSE), REPONSE);
   });
 });

@@ -506,3 +506,27 @@ points encore « à confirmer par Brow.X » des sections A à F et de `docs/rout
 
 Ce qui ne change pas : jamais deux réponses dans un fil, aucune date de livraison promise, aucun texte libre de l'IA envoyé sans clic, faits vérifiés
 par le code avant tout envoi (états Shopify et Futurlog, identité), toute règle nouvelle mesurée d'abord en ombre.
+
+## H. Décisions de Simon du 2026-11-17 (cible d'autonomie)
+
+1. **Objectif chiffré** : au moins 90 % de « aurait répondu seul », mesuré sur TOUTES les demandes de l'onglet Simulé, sans retirer du compte les
+   demandes laissées à raison.
+2. **Autonomie de bout en bout** : le service traite le dossier seul jusqu'à sa clôture, y compris une conversation en plusieurs messages à plusieurs
+   jours d'intervalle. Il répond, ouvre et suit les réclamations Futurlog, et fait les bonnes actions pour le traitement du dossier.
+3. **Des modèles pour chaque situation, pas de texte généré** : chaque cas a un modèle de réponse. L'IA n'écrit pas la réponse envoyée ; elle peut
+   seulement aider à rédiger le brouillon d'un modèle. Dans un flux, l'IA choisit le modèle adapté à chaque étape de la conversation, jusqu'à la
+   résolution. Le code vérifie les faits avant tout envoi (inchangé).
+4. **Réponses réelles de l'équipe comme source de modèles** : une réponse déjà envoyée par l'équipe peut être enregistrée comme réponse type depuis le
+   dossier.
+5. **Mesure d'ombre** : le nombre de conversations rejouées par passage est un réglage (`ombre_fils_par_passage`), sans valeur figée dans le code ;
+   posé à 70 le 2026-11-17 pour la phase de test.
+
+6. **L'autonomie n'est pas limitée au texte** (précision de Simon, 2026-11-17) : quand une demande ne se règle pas par une réponse seule, l'agent
+   fait les opérations nécessaires, dans l'ordre : recherches (commande Shopify, expédition et suivi Futurlog, historique de la conversation),
+   appels aux connecteurs et à l'API Futurlog (ouvrir, compléter, relancer une réclamation), puis réponse par modèle à chaque étape. Une demande
+   compte comme traitée seule quand toute cette suite d'étapes s'est déroulée sans personne. Les opérations restent une liste fermée exécutée par
+   le code, avec ses contrôles ; l'IA choisit l'étape et le modèle, elle n'écrit pas le texte envoyé.
+
+Conséquences à construire (suivi : `tasks/todo.md`) : un déroulé d'étapes par type de dossier (recherche, action, réponse, attente, relance, clôture), états de conversation suivis entre deux messages, catalogue de modèles complété à partir des
+réponses réelles, choix du modèle par l'IA à chaque étape avec vérification des faits par le code, validation humaine avant F2 et F3 levée en ombre,
+simulation de la suite d'un dossier (réponse de Futurlog, relance, solution finale). Tout reste en ombre jusqu'à mesure.
