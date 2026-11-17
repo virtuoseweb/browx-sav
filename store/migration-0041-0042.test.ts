@@ -39,7 +39,7 @@ describe('migrations 0041 et 0042 : fichiers et journal', () => {
       [40, '0040_simulations_etat_chaine'], [41, '0041_appels_ia_usage_moteur'], [42, '0042_modeles_versions_validation'],
     ]);
     assert.ok(JOURNAL[i]!.when > JOURNAL[i - 1]!.when && JOURNAL[i + 1]!.when > JOURNAL[i]!.when);
-    assert.equal(JOURNAL.at(-1)!.idx, 42);
+    assert.ok(JOURNAL.at(-1)!.idx >= 42); // 0043 (tranche 3a) suit
   });
 });
 

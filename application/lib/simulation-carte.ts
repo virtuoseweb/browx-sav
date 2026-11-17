@@ -69,9 +69,11 @@ function valeurDe(nom: string, c: CarteLue): string | null {
 function segmentsRendus(texte: string, c: CarteLue): SegmentRendu[] {
   const segs = segmentsDe(texte);
   return segs.map((s, i) => {
+    // Valeur à renseigner (H10) : jamais dans un texte du routeur (marqueur non déclaré, refusé à l'enregistrement) ; gardée en texte si elle y était.
+    if ('marqueur' in s) return { texte: `{A_RENSEIGNER:${s.marqueur}}` };
     if (!('variable' in s)) return s;
     const libelle = libelleVariableCarte(s.variable) ?? CARTE.variableInconnue;
-    const avant = i > 0 && !('variable' in segs[i - 1]!) ? (segs[i - 1] as { texte: string }).texte.toLocaleLowerCase('fr-FR').trimEnd() : '';
+    const avant = i > 0 && 'texte' in segs[i - 1]! ? (segs[i - 1] as { texte: string }).texte.toLocaleLowerCase('fr-FR').trimEnd() : '';
     return { variable: s.variable, libelle: avant.endsWith(`${libelle.toLocaleLowerCase('fr-FR')} :`) ? '' : libelle, valeur: valeurDe(s.variable, c) };
   });
 }

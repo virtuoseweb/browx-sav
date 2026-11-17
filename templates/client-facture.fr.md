@@ -11,7 +11,7 @@ Merci pour votre message ! 💗
 
 Vous trouverez en pièce jointe la facture correspondant à votre commande n° {numero_commande}.
 
-Nous restons à votre disposition si vous avez besoin d'informations complémentaires.
+Nous restons à votre disposition si vous avez besoin d’informations complémentaires.
 
 Belle journée à vous !
 

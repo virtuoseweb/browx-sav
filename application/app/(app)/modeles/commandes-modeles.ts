@@ -6,29 +6,21 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
-import { controleTexte, estCodeEquipe, messageRefus, recollerTexte, refusTexteEquipe, texteReserveAdmin } from '../../../lib/modeles.ts';
+import { controleTexte, estCodeEquipe, marqueursDuTexte, messageRefus, recollerTexte, refusTexteEquipe, remplirMarqueurs, valeurLienRefusee } from '../../../lib/modeles.ts';
 import { ErreurModele, VARIABLES_PERMISES, empreinteModele, estCodeModele, rendreExemple, validerModele } from '../../../../core/modeles.ts';
-import { RefusModele, contenuActif, enregistrerModele, revenirAuFichier, revenirAVersion } from '../../../../store/modeles.ts';
+import { RefusModele, contenuActif, enregistrerModele, revenirAuFichier, revenirAVersion, validationUtile, validerTexteEnVigueur } from '../../../../store/modeles.ts';
 import type { IssueModele } from '../../../../store/modeles.ts';
-import { FLUX_DU_CODE } from '../../../../store/db.ts';
-import { reglagesAffiches, roleDe } from '../../../../store/reglages.ts';
+import { roleDe } from '../../../../store/reglages.ts';
 import type { Role } from '../../../../store/reglages.ts';
 
-// Édition permise à toute adresse autorisée (Brow.X écrit ses modèles), sauf quand le sujet du texte est réglé pour répondre seul : un texte
-// modifié partirait sans relecture, l'enregistrement est alors réservé à l'administration (arbitrage de la contre-revue U7, garde ci-dessous).
+// Édition permise à toute adresse autorisée, même quand le sujet du texte répond seul (décision H11 de Simon, 2026-11-17, qui lève l'arbitrage U7) :
+// l'enregistrement vaut validation (store/modeles.ts : validee_par, validee_le), journalisé, avec retour à la version précédente.
 async function membre(): Promise<{ adresse: string; role: Role }> {
   const session = await auth();
   const adresse = session?.user?.email ?? '';
   const role = roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN);
   if (role === null) redirect('/connexion');
   return { adresse, role };
-}
-
-// Réservé à l'administration pour ce code ? null : permis. Codes F (tickets) : pas de sujet, la règle ne s'applique pas.
-async function reserve(code: string, role: Role): Promise<'envoi' | 'illisible' | null> {
-  if (role === 'admin' || !estCodeEquipe(code)) return null;
-  const r = await reglagesAffiches(base().db).catch(() => ({}));
-  return texteReserveAdmin(r, FLUX_DU_CODE[code] ?? null);
 }
 
 const champ = (f: FormData, nom: string): string => {
@@ -67,10 +59,13 @@ function suite(code: string, e: unknown): string {
   return `/modeles/${encodeURIComponent(code)}?refus=${e.code}${e.detail === null ? '' : `&detail=${encodeURIComponent(e.detail)}`}`;
 }
 
+// Tickets Futurlog (F1 à F7) : administration seulement, pour toute action d'écriture (revue de la tranche 3a : une action serveur se poste sans la page).
+const permis = (role: Role, code: string): boolean => role === 'admin' || estCodeEquipe(code);
+
 export async function enregistrer(f: FormData): Promise<void> {
   const { adresse: auteur, role } = await membre();
   const code = champ(f, 'code');
-  if (await reserve(code, role) !== null) redirect(`/modeles/${encodeURIComponent(code)}?refus=reserve_admin`);
+  if (!permis(role, code)) redirect('/modeles');
   if (champ(f, 'confirme') !== 'oui') redirect(`/modeles/${encodeURIComponent(code)}?refus=confirmation_requise`);
   let cible: string;
   try {
@@ -85,7 +80,7 @@ export async function enregistrer(f: FormData): Promise<void> {
 export async function revenir(f: FormData): Promise<void> {
   const { adresse: auteur, role } = await membre();
   const code = champ(f, 'code');
-  if (await reserve(code, role) !== null) redirect(`/modeles/${encodeURIComponent(code)}?refus=reserve_admin`);
+  if (!permis(role, code)) redirect('/modeles');
   const version = champ(f, 'version');
   let cible: string;
   try {
@@ -93,7 +88,7 @@ export async function revenir(f: FormData): Promise<void> {
     const r = version === 'fichier'
       ? await revenirAuFichier(base().db, { auteur, code, attendue }, DOSSIER_MODELES_APP)
       : await revenirAVersion(base().db, { auteur, code, id: /^\d{1,9}$/.test(version) ? Number(version) : -1, attendue }, DOSSIER_MODELES_APP);
-    cible = `/modeles/${code}?${issueEnRecherche(r)}`;
+    cible = `/modeles/${code}?${issueEnRecherche(r)}${r.issue === 'change' ? '&revenu=1' : ''}`;
   } catch (e) {
     cible = suite(code, e);
   }
@@ -108,14 +103,17 @@ export async function revenir(f: FormData): Promise<void> {
 export interface EtatTexte { refus: string | null }
 
 export async function enregistrerTexte(_avant: EtatTexte, f: FormData): Promise<EtatTexte> {
-  const { adresse: auteur, role } = await membre();
+  const { adresse: auteur } = await membre();
   const code = champ(f, 'code');
   if (!estCodeModele(code) || !estCodeEquipe(code)) return { refus: refusTexteEquipe('code_inconnu', null, []) };
   const permises = VARIABLES_PERMISES[code];
-  const reserveAdmin = await reserve(code, role);
-  if (reserveAdmin !== null) return { refus: refusTexteEquipe('reserve_admin', reserveAdmin, permises) };
   if (champ(f, 'confirme') !== 'oui') return { refus: refusTexteEquipe('confirmation_requise', null, permises) };
-  const corps = champ(f, 'corps').replace(/\r\n?/g, '\n');
+  // Valeurs à renseigner (H10) : chaque champ `valeur_<nom>` saisi remplace son marqueur ; vide, le marqueur reste (le modèle reste à compléter).
+  const brut = champ(f, 'corps').replace(/\r\n?/g, '\n');
+  const saisies = Object.fromEntries(marqueursDuTexte(brut).map((n) => [n, champ(f, `valeur_${n}`)]));
+  // Lien saisi pour une valeur à renseigner : https seulement (revue de la tranche 3a). Une valeur retirée sans valeur : refusée par le magasin (valeur_effacee).
+  if (valeurLienRefusee(saisies) !== null) return { refus: refusTexteEquipe('valeur_lien', null, permises) };
+  const corps = remplirMarqueurs(brut, saisies);
   // Le parseur accepte un gabarit vide : un texte vide n'est jamais une réponse.
   if (corps.trim() === '') return { refus: refusTexteEquipe('modele_invalide', 'texte_trop_long:contenu', permises) };
   const controle = controleTexte(code, corps);
@@ -135,4 +133,22 @@ export async function enregistrerTexte(_avant: EtatTexte, f: FormData): Promise<
     return { refus: refusTexteEquipe(e.code, e.detail, permises) };
   }
   redirect(cible); // hors du try : redirect lève NEXT_REDIRECT
+}
+
+// --- Tranche 3a : valider le texte en vigueur (H11, écran « Valider ») ---
+// Toute personne de l'équipe ; texte des réponses aux clientes (les tickets restent à l'administration, comme leur édition : garde `permis`).
+export async function validerTexte(f: FormData): Promise<void> {
+  const { adresse: auteur, role } = await membre();
+  const code = champ(f, 'code');
+  if (!permis(role, code)) redirect('/modeles');
+  // Validation utile seulement pour la porte H8 (fiches du moteur, catalogue H10) : ailleurs elle figerait une copie du fichier (store/modeles.ts).
+  if (!validationUtile(code)) redirect(`/modeles/${encodeURIComponent(code)}`);
+  let cible: string;
+  try {
+    const r = await validerTexteEnVigueur(base().db, { auteur, code, attendue: champ(f, 'attendue') }, DOSSIER_MODELES_APP);
+    cible = `/modeles/${code}?valide=${r.issue}`;
+  } catch (e) {
+    cible = suite(code, e);
+  }
+  redirect(cible);
 }

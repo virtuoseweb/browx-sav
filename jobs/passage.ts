@@ -398,7 +398,7 @@ export interface ParametresPassage {
   // Moteur de conversation (lot 3, tranche 2) : posé par l'ombre seule (jobs/ombre-humain.ts), JAMAIS par main (test de source, jobs/passage-moteur.test.ts).
   // Absent : le routeur rend les sorties d'avant la tranche (Entree.moteurActif absent), aucun appel ; sa présence vaut interrupteur moteur_actif ouvert (lu par l'ombre). `valides` : codes
   // validés (porte H8) ; `ombre` : un code non validé reste admissible (route du jour : exception) ; `budget` : partagé par l'exécution (plafond, arrêt).
-  moteur?: { valides: ReadonlySet<string>; ombre: boolean; budget: BudgetMoteur; ecrireAppel?: (r: ResultatStructure<ChoixMoteur>) => Promise<unknown> };
+  moteur?: { valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; ombre: boolean; budget: BudgetMoteur; ecrireAppel?: (r: ResultatStructure<ChoixMoteur>) => Promise<unknown> };
   apresDecision?: (c: ContexteDecision) => Promise<void>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
@@ -1028,7 +1028,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     if (!nonAuthentifie && p.moteur !== undefined && sources.choisirModele !== undefined && sortie.diagnostic.reprise !== undefined) {
       const m = p.moteur;
       sortie = await deciderMoteur({
-        sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: m.valides, ombre: m.ombre, budget: m.budget,
+        sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: m.valides, ombre: m.ombre, budget: m.budget, ...(m.incomplets ? { incomplets: m.incomplets } : {}),
         choisir: sources.choisirModele, compter, ...(m.ecrireAppel ? { ecrireAppel: m.ecrireAppel } : {}),
       });
     }

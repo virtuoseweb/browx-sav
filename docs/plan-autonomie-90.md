@@ -2,25 +2,28 @@
 
 Source canonique du chantier ouvert le 2026-11-17 (décisions : `docs/propositions-brow-x.md` section H). Suivi : `tasks/todo.md`.
 Base : lecture étape par étape de 81 demandes anonymisées (143 étapes), puis critique adverse en cinq angles et arbitrage.
-Le détail (catalogue des 42 modèles, constats, scripts) est hors dépôt : `~/.claude/handoffs/browx-sav-20261117/` (`plan-90.md`, `critique-plan-90.md`, `lectures.json`).
+Le détail (catalogue de travail, constats, scripts) est hors dépôt ; le catalogue tranché compte 71 modèles (`docs/decisions-delegation.md`, H9) : `~/.claude/handoffs/browx-sav-20261117/` (`plan-90.md`, `critique-plan-90.md`, `lectures.json`).
 
 ## Définition
 
 Une demande est « traitée seule » quand toute sa suite d'étapes s'est déroulée sans personne : recherches, actions (Futurlog, Shopify),
 réponses par modèle, attentes, relances, clôture (H6). Une seule étape laissée à l'équipe suffit à ne pas la compter.
 
-## Chiffres (dossiers sur 81), état du 2026-11-17 au soir
+## Chiffres (dossiers sur 81), couverture H10 du 2026-11-17
 
-Trois estimations se sont succédé le même jour ; chaque vérification contre le code a fait baisser la précédente. Seule la dernière vaut.
+Source : `docs/decisions-delegation.md`, « Couverture attendue », calcul étape par étape sur 143 étapes. Une étape ne bascule que quand tous ses
+manques sont levés (valeur, lecture, écriture, garde). Ce tableau remplace les estimations précédentes du même jour.
 
 | Palier | Dossiers traités seuls | Condition |
 | --- | --- | --- |
-| Aujourd'hui, en production | 0 | |
-| T19 à T22 (codés, bloqués tant que Brow.X n'a pas validé les textes) | 2, 3 avec le témoin 55 | validation des quatre textes |
-| + moteur de conversation (lot 3) | aucun gain seul | prérequis des paliers suivants |
-| + tables de référence de l'équipe (lot 4) | +3 | tables fournies et datées |
-| + décisions de Brow.X (lot 5) | +2 vérifiés | règles chiffrées |
-| + tous les modèles manquants écrits et validés | borne de 9 dossiers à plusieurs étapes | non vérifié |
+| Aujourd'hui, avec le code du dépôt | 0 | aucune version de modèle n'est validée en base et le moteur est coupé (`moteur_actif`) : rien ne part |
+| Moteur construit, valeurs vides | 19 (23 %), dont 4 sauf le clic de remboursement | moteur de conversation (tranches 3a à 3c du plan de construction, hors dépôt), validation F2 et F3 levée après mesure, lexique « colis reçu par erreur » ; les 4 « sauf le clic » supposent en plus la fiche de feu vert du remboursement (tranche 5) |
+| Toutes les valeurs renseignées | 27 (33 %), dont 4 sauf le clic | les 36 valeurs à renseigner remplies (8 dossiers de plus : 19, 21, 23, 33, 44, 53, 57, 71). Seules les 17 valeurs du texte se saisissent aujourd'hui dans l'application ; les 19 autres (conditions, pièces jointes, réglages partiels) attendent leur saisie (tranche 6, suite `VALEURS-CONDITION`), et 6 des 8 dossiers en dépendent |
+| Lectures ajoutées, écritures construites | 42 (52 %), dont 10 sauf le clic | lectures et écritures de `docs/decisions-delegation.md`, chaque premier appel d'écriture autorisé par Simon |
+| Toutes les gardes levées | 55 (68 %), dont 10 sauf le clic | chaque garde levée par une mesure d'accord contre les réponses de l'équipe |
+
+« Presque toutes les situations » n'est pas atteint : 25 dossiers gardent une étape à l'équipe dans tous les cas, dont 10 par nature (santé,
+litige, négociation). 78 et 87 sont la même cliente comptée deux fois ; 72 n'est compté dans aucun scénario.
 
 Estimations abandonnées, gardées pour mémoire : lecture initiale 74 sur 81, critique 52 sur 81 sous les règles écrites (36 après le lot 3),
 spécification des lots 1 et 2 : 4. Elles comptaient comme faisables des étapes que le code arrête avant : gardes de prudence au premier message
@@ -28,8 +31,8 @@ spécification des lots 1 et 2 : 4. Elles comptaient comme faisables des étapes
 
 Ce qui retient réellement les demandes, par ordre de poids :
 
-1. Ce que Brow.X doit fournir : textes de modèles à valider, tables (zones et tarifs de livraison, formations, compositions, réassort), règles
-   d'argent (remboursement, geste, renvoi, douane).
+1. Ce qui manquait de Brow.X est tranché par délégation (H9) : textes des modèles, règles d'argent (`docs/decisions-delegation.md`). Restent les
+   valeurs à renseigner (H10 : zones, liens de formation, compositions…), que l'équipe saisit dans l'application, et les plafonds d'argent, réglages vides.
 2. Les gardes de prudence du premier message. Chacune ne se lève qu'avec une mesure d'accord contre les réponses réelles de l'équipe.
 3. Le rejeu du passé : une conversation où l'équipe a déjà répondu à sa manière ne se rejoue pas honnêtement. La mesure qui vaut porte sur les
    demandes arrivées après la mise en place.
@@ -53,10 +56,10 @@ et se mesurent sur une fenêtre postérieure.
 
 ## Décisions qui ne sont pas les miennes
 
-- Brow.X : le service peut-il rembourser seul, dans une limite chiffrée ? (7 dossiers)
+- Réglé (H9) : le remboursement n'est jamais seul ; il attend toujours le clic d'une personne dans Shopify (7 dossiers).
 - Brow.X et Simon : ouvrir la création de facture de complément, de code promo, la duplication de commande ? (5 dossiers)
 - Brow.X : seuils et règles de gestes, douane, renvoi, annulation (lot 5).
-- Brow.X : valider chaque texte de modèle (les brouillons sont tirés de leurs réponses mais réécrits).
+- Réglé (H9, H11) : les textes sont tranchés par délégation, et l'équipe les corrige dans l'application ; l'enregistrement vaut validation.
 
 ## Lots, dans l'ordre
 
@@ -64,7 +67,7 @@ et se mesurent sur une fenêtre postérieure.
 | --- | --- | --- |
 | 0 | Mesure : dénominateur complet (non simulées comptées), une décision par dossier et par rang, agrégat par dossier, « réclamation en cours » tant que l'issue n'est pas vue | L'onglet Simulé reproduit le point de départ et donne le compte « traité seul de bout en bout ». État 2026-11-17 : codé ; prouvé sur les fonctions pures et le rendu (46 tests) et sur base jetable (`lib/simule-base.spec.ts`, 18 tests sur 18, CI base 1114 tests) ; parcours vérifié dans l'application locale sur les données réelles en lecture (0 demande sur 85, 79 arrêtées à l'étape 1, 6 non simulées) ; la portée du dénominateur (`simuleeEnBase`) reste à trancher par Simon |
 | 1 | Règles trop prudentes, modèles existants lus à la bonne étape (T3, T10, T11), classement sans réponse | Accord avec la réponse réelle de l'équipe, zéro « répond » là où l'équipe a fait autre chose |
-| 2 | Modèles sans engagement financier, chacun avec la source de ses variables | Texte validé par Brow.X, accord sur au moins une demande postérieure |
+| 2 | Modèles sans engagement financier, chacun avec la source de ses variables | Texte tranché par délégation (H9) et validé dans l'application (H11), accord sur au moins une demande postérieure |
 | 3 | États d'attente alimentés, échéances, lecture des réponses Futurlog, `GetReturns`, F4 et F5, puis parcours par ordre de risque | Suite complète simulée, zéro second envoi imprévu, zéro doublon avec un envoi humain |
 | 4 | Tables datées de l'équipe, source des factures, outillage Shopify et Futurlog, lecture d'image | Valeur lue égale à celle de l'équipe |
 | 5 | Règles chiffrées de Brow.X, un interrupteur par règle | Zéro erreur financière en ombre avant tout envoi |

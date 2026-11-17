@@ -3,6 +3,7 @@
 // et non « ticket », « conversation » et non « fil », « sujet » et non « flux », jamais un code de modèle (T6) ni de réclamation (F2). Jamais de tiret
 // cadratin. Aucun mot n'est tiré d'une table ou d'un texte de cliente : une valeur inconnue n'affiche rien (jamais le code brut) pour l'équipe.
 import type { Attendu, Ecart } from '../../store/schema-simulations.ts';
+import { VARIABLES_EQUIPE } from './vocabulaire-equipe.ts';
 
 export const CARTE = {
   titre: 'Le service aurait…',
@@ -98,6 +99,9 @@ export const VARIABLES_CARTE: Record<string, string> = {
   produit_et_quantite: 'produit et quantité', produit_et_quantite_commandes: 'produits et quantités commandés', produit_et_quantite_recus: 'produits et quantités reçus',
   quantite: 'quantité', sku: 'référence du produit', attendu: 'produit attendu', probleme_constate: 'problème constaté', detail_solution: 'solution proposée',
   solution_appliquee: 'solution appliquée', message_client: 'message de la cliente', numero_ticket: 'n° de réclamation',
+  // Catalogue H10 (tranche 3a) : mêmes libellés que l'éditeur des réponses types (lib/vocabulaire-equipe.ts VARIABLES_EQUIPE).
+  ...Object.fromEntries(Object.entries(VARIABLES_EQUIPE).filter(([n]) => !['prenom', 'numero_commande', 'lien_portail', 'lien_suivi', 'transporteur'].includes(n))),
+  adresse_livraison: 'adresse de livraison',
 };
 export const libelleVariableCarte = (nom: string): string | null => (Object.hasOwn(VARIABLES_CARTE, nom) ? VARIABLES_CARTE[nom]! : null);
 

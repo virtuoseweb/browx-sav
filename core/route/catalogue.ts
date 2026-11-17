@@ -1,10 +1,13 @@
 // Catalogue fermé du moteur de conversation (lot 3, tranche 2, docs/agent-ia.md « Moteur de conversation ») : les seuls modèles qu'une reprise
 // (core/route.ts, diagnostic.reprise) peut proposer à l'IA, chacun avec ses conditions (core/route/conditions.ts). L'IA choisit un code parmi les
 // fiches dont TOUTES les conditions sont vraies, ou rend la main ; elle ne remplit aucune variable (aucune fiche n'en a), ne déclenche aucune
-// opération (aucune fiche n'en a) et ne clôt rien. Ajouter une fiche : un .md dans templates/, son code dans le CHECK de modeles_versions, une
-// version validée par Brow.X (porte H8, store/modeles.ts codesValides) ; rien dans core/route.ts.
+// opération (aucune fiche n'en a) et ne clôt rien. Ajouter une fiche : un .md dans templates/ et son entrée dans core/catalogue-modeles.ts (la base
+// ne contrôle que la forme du code, migration 0043), une version validée par l'équipe (porte H8, H11 : enregistrer vaut validation, store/modeles.ts
+// codesValides) ; rien dans core/route.ts.
 // Les clés de sortie (route, motif, règle) sont celles des branches lexicales de core/route.ts : aucune clé nouvelle au graphe (core/route/graphe.ts).
 // Le champ s'appelle `code` (jamais celui des sorties du routeur) : core/route/graphe.test.ts lit les émissions du routeur dans tout core/route/.
+import { MODELES_CATALOGUE } from '../catalogue-modeles.ts';
+import type { ModeleCatalogue } from '../catalogue-modeles.ts';
 import type { CodeMessage, Intention, Route } from './types.ts';
 
 // Interrupteur du moteur (Réglages, admin seul dans les deux sens) : seul `oui` ouvre ; absent ou toute autre valeur : coupé.
@@ -78,3 +81,34 @@ export const CATALOGUE: readonly FicheModele[] = [
     routeChoisie: 'modele_brow_x', motifChoisi: 'orientation_commande_site', regleChoisie: '§3.1 autre_sav, T22 (lot 12, 2026-11-17)', atteignable: true, porteNumeroLienOuPrenom: false,
   },
 ];
+
+// --- Catalogue H10 (tranche 3a) : les autres modèles, présents mais non admissibles ---
+// Chaque modèle du registre H9 (core/catalogue-modeles.ts) qui n'a pas de fiche ci-dessus est déclaré ici avec ce qui lui manque pour en avoir une : aucune
+// de ses conditions de fait (prose du registre) n'est traduite en prédicat de conditions.ts (aucune n'y correspond mot pour mot ; pas de condition
+// inventée), ses variables autres que le prénom n'ont pas de source (SOURCES_VARIABLES vide, tranche 3b), et ses manques propres (lectures, écritures,
+// étapes de conversation) viennent du registre. admissibles() (core/moteur.ts) ne lit que CATALOGUE : une fiche non admissible n'est jamais proposée.
+// Le prénom n'est pas un manque : absent, la ligne devient « Bonjour, » (core/modeles.ts), comme pour T20 à T22.
+export interface FicheNonAdmissible {
+  code: string;
+  manques: readonly string[];
+}
+
+export const MANQUE_CONDITIONS = 'conditions de fait du registre non traduites en prédicats (core/route/conditions.ts)';
+const ROLES_RANG_2 = new Set(['relance', 'confirmation', 'attente']);
+
+export function manquesDe(m: ModeleCatalogue): string[] {
+  const variables = m.variables.filter((v) => v !== 'prenom' && !SOURCES_VARIABLES.includes(v));
+  const valeursSansStockage = m.valeurs.filter((v) => v.emplacement !== 'texte').map((v) => v.nom);
+  return [
+    MANQUE_CONDITIONS,
+    ...(variables.length > 0 ? [`variables sans source : ${variables.join(', ')} (tranche 3b)`] : []),
+    ...(valeursSansStockage.length > 0 ? [`valeurs de condition sans stockage : ${valeursSansStockage.join(', ')} (tranche 6)`] : []),
+    ...(ROLES_RANG_2.has(m.role) || m.etapeApres === 'inchangee' ? ['étape de conversation de rang 2 ou plus (tranche 3c)'] : []),
+    ...(m.role === 'ticket' ? ['opération Futurlog hors du moteur (aucune fiche ne déclenche d\'opération)'] : []),
+    ...m.manques,
+  ];
+}
+
+export const FICHES_NON_ADMISSIBLES: readonly FicheNonAdmissible[] = MODELES_CATALOGUE
+  .filter((m) => !CATALOGUE.some((f) => f.code === m.code))
+  .map((m) => ({ code: m.code, manques: manquesDe(m) }));

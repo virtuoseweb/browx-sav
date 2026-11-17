@@ -61,9 +61,9 @@ export const OMBRE_JOURS_CHAINE = 3;
 // pas la route simulée et ne doit pas remettre la mesure à zéro). Le passage réel garde empreinteConfiguration (modèles et modes).
 // Lecture des pièces par l'IA : sa valeur effective y entre (elle change la route simulée d'un fil qui porte une pièce).
 // Moteur de conversation (lot 3, tranche 2) : interrupteur ouvert, sa valeur et les codes validés y entrent ; coupé, rien (empreinte d'avant).
-export async function empreinteOmbre(db: Pick<Db, 'select'>, piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string> }): Promise<string> {
+export async function empreinteOmbre(db: Pick<Db, 'select'>, piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }): Promise<string> {
   return configurationEnTexte((await modelesEffectifs(db)).map((m) => [m.code, m.empreinte]), [
-    reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db)), ...reglagesMoteur(moteur?.ouvert ?? false, moteur?.valides ?? new Set()),
+    reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db)), ...reglagesMoteur(moteur?.ouvert ?? false, moteur?.valides ?? new Set(), moteur?.incomplets),
   ]);
 }
 

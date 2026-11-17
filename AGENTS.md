@@ -10,6 +10,7 @@ Application de pilotage (conception, phases) : `docs/application.md`. Agent IA S
 Mode d'emploi de l'équipe Brow.X (livrable L3) : `docs/mode-emploi.md`.
 Flux 2, rétractation avec retour produits : `docs/flux-retractation.md`. Flux 3, erreur de produit : `docs/flux-erreur-produit.md`. Flux 4, livré non reçu : `docs/flux-livre-non-recu.md`.
 Plan vers 90 % de demandes traitées seules (chiffres, arbitrages, lots 0 à 5) : `docs/plan-autonomie-90.md`.
+Décisions prises par délégation (H9, H10 : registre des 71 modèles, valeurs à renseigner, règles d'argent) : `docs/decisions-delegation.md`.
 
 ## Périmètre actuel
 

@@ -543,7 +543,13 @@ Votre signature                     Belle journée à vous, L'équipe Brow.X Pro
   commande ») que l'on ne tape pas. Pas de Markdown, de ``` ni de renvoi `docs/…`.
 - À l'enregistrement, le même parseur qu'aujourd'hui (`components/editeur-modele.tsx`, `store/modeles.ts`) refuse un texte invalide,
   avec un message en mots.
-- Activation : réservée à l'administration quand le sujet est en réponse automatique [existe].
+- Activation : ouverte à toute l'équipe, l'enregistrement vaut validation (H11, 2026-11-17 ; avant : réservée à l'administration quand le
+  sujet était en réponse automatique). « Texte validé par … le … », « Valider ce texte tel quel » pour un texte jamais enregistré
+  (seulement là où la porte H8 s'en sert ; « Texte d'origine, validé » ensuite), « Revenir au texte précédent » et, dès deux versions,
+  « Revenir au texte d'origine » [existe, `modeles/[code]/page.tsx`, `validerTexte`].
+- Catalogue H10 (« Autres réponses types ») : par famille, filtre « À compléter » et compteur (valeurs du texte seules), valeurs à renseigner décrites en mots
+  (`CATALOGUE_EQUIPE`, `VALEURS_EQUIPE` de `lib/vocabulaire-equipe.ts`) ; une valeur « dans le texte » se saisit dans l'éditeur, une valeur
+  de condition ou une pièce jointe est seulement nommée (« À préciser plus tard, par Simon », tranche 6), sans compter [existe].
 
 **Actions.** Principale : « Enregistrer » dans l'éditeur. **Données.** `modelesEffectifs` (`store/modeles.ts`), `NOM_MODELE`
 (`lib/modeles.ts`), `modeles/commandes-modeles.ts` [existe].
@@ -880,6 +886,12 @@ Côté UX, seuls l'emplacement, la forme et ces états sont à construire. Le mo
 - **Dépendances** : U0, U1, U2.
 
 ### U7 · Réglages et Réponses types de l'équipe
+
+**Levé le 2026-11-17 (H11, tranche 3a).** L'équipe enregistre tout texte, y compris d'un sujet réglé pour répondre seul (garde « réservé à
+l'administration » retirée de `commandes-modeles.ts`) ; l'enregistrement vaut validation (`modeles_versions.validee_par`, `validee_le`),
+avec journal et retour arrière. Les tickets Futurlog (F1 à F7) restent hors de la page de l'équipe. La page liste aussi le catalogue H10 par
+famille, avec le filtre « À compléter », son compteur, les valeurs à renseigner en mots simples et le bouton « Valider ce texte tel quel ».
+Les actions d'écriture refusent les tickets à un rôle autre qu'admin (revue de la tranche 3a).
 
 - **Fichiers possédés** : `reglages/page.tsx`, `reglages/reglages.css`, `reglages/commandes-reglages.ts`, `modeles/(liste)/page.tsx`,
   `modeles/[code]/page.tsx`, `modeles/commandes-modeles.ts`, `components/editeur-modele.tsx`, `modeles/modeles.css`,

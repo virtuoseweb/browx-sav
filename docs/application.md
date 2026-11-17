@@ -92,7 +92,7 @@ pour un arrêt (design §7, bouton destructif).
 
 Phase 7, état (lot L5a, 2026-11-12) : modèles versionnés en base, page `/modeles`, version du routeur incluant modèles et modes (migration
 0013, additive : table `modeles_versions`, colonne `modele_empreinte` sur `envois`, `brouillons`, `tickets` et `tickets_simules`).
-- **Table** `modeles_versions` : code (messages du routeur T1 à T13, T15, T16, T18 et tickets F1 à F5, contrainte en base ; T10 à T18 ajoutés par la migration 0037), contenu (le `.md` entier, au format du fichier de `templates/`),
+- **Table** `modeles_versions` : code (messages du routeur T1 à T13, T15, T16, T18 et tickets F1 à F5, contrainte en base ; T10 à T18 ajoutés par la migration 0037 ; depuis 0043, la base ne contrôle que la forme `T<n>` ou `F<n>` et la liste fermée vit dans `core/modeles.ts`), contenu (le `.md` entier, au format du fichier de `templates/`),
   empreinte (sha256 du contenu), auteur, créé le, active ; une seule active par code (index unique partiel). Aucune version active pour un
   code : le fichier de `templates/` fait foi (position sûre, comportement d'avant inchangé).
 - **Parseur** (`core/modeles.ts`) : `rendreMessageDe` et `rendreTicketDe` rendent un contenu fourni par les mêmes règles que le fichier ;
@@ -105,7 +105,7 @@ Phase 7, état (lot L5a, 2026-11-12) : modèles versionnés en base, page `/mode
   `{lien_portail}` pour un message ; l'aperçu et la validation ne fournissent qu'elles (T6 et T9 sans `{numero_commande}`, F2 sans la date
   de F3 ; F1 ne remplit que `order_number` et `tracking_number`). Un message est aussi validé sans prénom (R13 d : `{prenom}` hors de la ligne
   « Bonjour {prenom}, » refusé), T3 dans ses deux variantes. **À trancher par Simon : élargir une liste de variables.** Les 14 fichiers
-  actuels passent. Sont refusés aussi : bloc absent ou double, résidu, taille (20 000 caractères).
+  de l'époque passaient ; depuis la tranche 3a, les 91 codes (94 fichiers, dont 3 sans code) passent (`core/catalogue-modeles.test.ts`). Sont refusés aussi : bloc absent ou double, résidu, taille (20 000 caractères).
 - **Moteur** : `jobs/brouillons.ts` (brouillon et ticket simulé) et `jobs/actions.ts` (rendu de la planification, du ticket F1 et de l'envoi)
   relisent le contenu actif au moment du rendu (`store/modeles.ts`, `sourceModelesReelle` : version active, sinon fichier). Une version en
   base que le parseur refuse lève `ErreurModele` comme un fichier invalide (brouillon `erreur`, `envoi_non_planifie_rendu`, annulation
@@ -126,14 +126,31 @@ Phase 7, état (lot L5a, 2026-11-12) : modèles versionnés en base, page `/mode
   version au même contenu, revalidée et journalisée. Retour au texte du fichier : la version active est désactivée (aucune copie en base,
   même identique au fichier), journalisée (avant = empreinte de l'active, après = celle du fichier) ; le fichier refait foi, corrections
   futures par Git comprises.
-- **Page** `/modeles` : les 14 modèles, version active (n°, auteur, date) ou fichier, empreinte, flux et mode (lien `/reglages`).
+- **Catalogue H10 (tranche 3a, 2026-11-17, `docs/decisions-delegation.md`)** : 66 modèles nouveaux (T14 facture, T23 à T85, tickets F6 et F7),
+  un gabarit par code dans `templates/` et une entrée par modèle dans `core/catalogue-modeles.ts` (nom, famille, variables, valeurs à
+  renseigner, conditions de fait, statut), généré hors dépôt depuis le registre. Code `T<n>` ou `F<n>` ; la liste fermée est dans le code
+  (`estCodeModele`), la base ne vérifie que la forme (migration 0043, `FORMAT_CODE_MODELE_BASE` de `store/schema.ts`) : ajouter un modèle
+  ne demande plus de migration. Les nouveaux codes n'entrent pas dans l'empreinte de configuration ni dans le corpus du rapport
+  (`CODES_ENVOYABLES`). Valeur à renseigner (H10) : marqueur `{A_RENSEIGNER:nom}` ; `remplir` lève `valeur_a_renseigner` à l'envoi (jamais
+  parti), l'aperçu le montre « à renseigner : nom », l'enregistrement l'accepte si le nom est déclaré pour ce code (sinon `marqueur_inconnu`).
+  Validation H11 : `enregistrerModele` pose `validee_par` (auteur) et `validee_le` ; `validerTexteEnVigueur` valide d'un clic le texte en
+  vigueur (version active non validée, ou copie du fichier en version validée), journal `validation_version_<id>` ou `validation_fichier`,
+  seulement pour les codes où la porte H8 s'en sert (`validationUtile` : fiches du moteur T19 à T22, catalogue H10) ; ailleurs la copie
+  figerait le fichier (limite de la copie : suite `VALIDATION-FICHIER-FIGE`). Revue de la tranche 3a : `validerModele` refuse un lien hors
+  https (`lien_non_https`), une balise HTML (`balise_html`), une date de livraison promise (`date_promise`, garde lexicale bornée) et un
+  fragment de marqueur (`valeur_a_renseigner:fragment`) ; `enregistrerModele` refuse une valeur à renseigner effacée sans valeur
+  (`valeur_effacee`, `valeursEffacees`, sous le verrou) ; `enregistrerTexte` refuse un lien saisi hors https (`valeurLienRefusee`).
+  Les tickets F1 à F7 restent hors de la page de l'équipe ; `enregistrer`, `revenir`, `validerTexte` et `enregistrerTexte` les refusent à
+  un rôle autre qu'admin (prouvé par appel des actions, `lib/droits-modeles.spec.ts`).
+- **Page** `/modeles` (catalogue H10 en plus, section « Autres réponses types » : par famille, filtre « À compléter » et compteur sur les seules valeurs du texte,
+  valeurs de condition listées à part, valeurs manquantes en mots simples) : les modèles du routeur et les tickets (14 au lot L5a, 25 depuis 0037 et 0039), version active (n°, auteur, date) ou fichier, empreinte, flux et mode (lien `/reglages`).
   `/modeles/<code>` : éditeur du `.md`, aperçu rendu par le serveur sur des variables fictives (rien n'est écrit), refus lisible, case de
   confirmation revérifiée côté serveur, historique (auteur, date, empreinte, diff ligne à ligne avec la précédente ou le fichier), retours.
   Server Actions de `app/(app)/modeles/commandes-modeles.ts`, session relue. Aucun appel à un LLM, aucune aide à la rédaction.
 - **Canvas** : chaque nœud de sortie qui porte un code de message affiche son modèle (n° de version ou fichier) et le mode de son flux
   (`fluxDeDecision`), avec un lien vers `/modeles/<code>` et `/reglages` ; rien ne s'édite dans le canvas.
-- **Droits** : toute adresse autorisée enregistre une version (Brow.X écrit ses modèles). **À trancher par Simon : activation réservée à
-  l'admin quand le flux du modèle est en envoi.** À trancher aussi : la règle de donnée personnelle (5 chiffres de suite refusés, même un
+- **Droits** : toute adresse autorisée enregistre une version (Brow.X écrit ses modèles). Activation : tranché par H11 (2026-11-17),
+  toute l'équipe, l'enregistrement vaut validation (voir « Catalogue H10 » ci-dessous). À trancher encore : la règle de donnée personnelle (5 chiffres de suite refusés, même un
   montant ; n° de commande dans la prose) ; une version enregistrée entre la décision et l'envoi part sans nouvelle décision.
 - **Preuves** : suite racine (`core/modeles.test.ts`, `store/modeles.test.ts`, mutants : envoi ou brouillon qui ignore la base, repli
   silencieux, donnée personnelle non jugée dans le bloc ou dans la prose, variables non restreintes par code, validation sans prénom

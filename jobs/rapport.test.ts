@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { collecterRapport, comparerEquipe, construireRapport, coutBornes, ecrireRapport, lireModelesRapport, lirePassage, repliquesEquipe } from './rapport.ts';
 import type { DepotRapport, DonneesRapport, ModeleLu } from './rapport.ts';
-import { CODES_MODELE, empreinteModele, fichierDuModele, lireMd, rendreMessage } from '../core/modeles.ts';
+import { CODES_ENVOYABLES, CODES_MODELE, empreinteModele, fichierDuModele, lireMd, rendreMessage } from '../core/modeles.ts';
 import type { CodeModele } from '../core/modeles.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurGmail } from '../connectors/gmail.ts';
@@ -361,7 +361,7 @@ describe('rapport : modèles effectifs (version active en base, sinon fichier)',
 
   it('lireModelesRapport : version active (n° et empreinte), sinon fichier ; panne de la base : erreur', async () => {
     const lus = await lireModelesRapport(baseFactice([{ code: 'F1', id: 9, contenu: F1_BASE }]));
-    assert.equal(lus.length, CODES_MODELE.length);
+    assert.equal(lus.length, CODES_ENVOYABLES.length); // corpus du rapport : routeur et tickets F1 à F5, jamais le catalogue H10
     const f1 = lus.find((m) => m.code === 'F1')!;
     assert.deepEqual([f1.contenu, f1.rang, f1.empreinte], [F1_BASE, 3, empreinteModele(F1_BASE)]);
     const t2 = lus.find((m) => m.code === 'T2')!;

@@ -410,10 +410,9 @@ export const etatsFuturlog = pgTable('etats_futurlog', {
 });
 
 // --- Modèles versionnés (docs/application.md §2, phase 7, lot L5a) ---
-// Copie de CODES_MODELE de core/modeles.ts (messages du routeur T1 à T13, T15, T16, T18 à T22, tickets F1 à F5) ; un test vérifie la concordance.
-export const CODES_MODELE_BASE = [
-  'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22', 'F1', 'F2', 'F3', 'F4', 'F5',
-] as const;
+// Forme des codes acceptée par la base (migration 0043, tranche 3a) : T<n> ou F<n>, n de 1 à 999. Copie de FORMAT_CODE_MODELE de core/modeles.ts (un test
+// vérifie l'égalité et que chaque code du catalogue y entre) ; la liste fermée des codes vit dans le code (estCodeModele), jamais dans une migration.
+export const FORMAT_CODE_MODELE_BASE = '^[TF][1-9][0-9]{0,2}$';
 
 // Une version d'un modèle écrit par Brow.X : le .md entier (même format que le fichier de templates/), validé par le parseur de
 // core/modeles.ts avant toute écriture (store/modeles.ts). `contenu` : texte d'un modèle, jamais un texte de client ni une donnée
@@ -432,7 +431,7 @@ export const modelesVersions = pgTable('modeles_versions', {
   valideePar: text('validee_par'),
   valideeLe: instant('validee_le'),
 }, (t) => [
-  check('modeles_versions_code', sql`${t.code} in (${liste(CODES_MODELE_BASE)})`),
+  check('modeles_versions_code', sql`${t.code} ~ ${sql.raw(`'${FORMAT_CODE_MODELE_BASE}'`)}`),
   check('modeles_versions_validation', sql`(${t.valideePar} is null) = (${t.valideeLe} is null) and (${t.valideePar} is null or char_length(${t.valideePar}) <= 200)`),
   check('modeles_versions_auteur_court', sql`char_length(${t.auteur}) <= 200`),
   check('modeles_versions_contenu_borne', sql`char_length(${t.contenu}) between 1 and 20000`),

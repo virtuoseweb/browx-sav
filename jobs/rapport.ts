@@ -13,7 +13,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { asc, eq } from 'drizzle-orm';
 import { MODELE_A, MODELE_B } from '../core/classifieurs.ts';
-import { CODES_MODELE, DOSSIER_MODELES, empreinteModele, fichierDuModele, fichierMessage, lireMd } from '../core/modeles.ts';
+import { CODES_ENVOYABLES, DOSSIER_MODELES, empreinteModele, fichierDuModele, fichierMessage, lireMd } from '../core/modeles.ts';
 import type { CodeModele, CodeTicket } from '../core/modeles.ts';
 import type { CodeMessage } from '../core/route/types.ts';
 import { accessToken, getThread } from '../connectors/gmail.ts';
@@ -84,7 +84,7 @@ export const corpusDesModeles = (lus: Pick<ModeleLu, 'fichier' | 'contenu'>[]): 
 // Famille de la réponse de l'équipe (recouvrement de n-grammes avec les modèles : un indice, pas une vérité) contre celle du
 // modèle choisi par le service. `corpus` : les modèles effectifs ; absent, les fichiers du dépôt.
 export function comparerEquipe(repliques: string[], fichierModele: string | null, corpus?: TemplateBody[]): { label: TeamLabel; comparaison: string } {
-  modeles ??= corpusDesModeles(CODES_MODELE.map((c) => {
+  modeles ??= corpusDesModeles(CODES_ENVOYABLES.map((c) => {
     const fichier = fichierDuModele(c);
     return { fichier, contenu: lireMd(fichier) };
   }));

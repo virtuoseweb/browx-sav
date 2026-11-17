@@ -15,7 +15,7 @@
 // rendues juste dessous (lib/demandes.ts, faitsVerifies : commande, expédition, annulation, remise au transporteur, réclamations, Futurlog).
 import type { ActionEnquete, EtatEnquete } from '../../core/enquete.ts';
 import { heure } from './demandes.ts';
-import { NOM_MODELE, estCodeEquipe } from './modeles.ts';
+import { CODES_EQUIPE, NOM_MODELE } from './modeles.ts';
 import { ENQUETE_EQUIPE, ENQUETE_FAITS_EQUIPE, STATUT_TICKET_EQUIPE } from './vocabulaire-equipe.ts';
 
 // Seuil : la seule échelle de confiance écrite du projet est celle du classifieur (core/classify.ts : « 0,9 et plus : sans ambiguïté »). Le
@@ -98,7 +98,8 @@ export function enqueteEnMots(e: EnqueteLue, c: ContexteEnquete): EnqueteEquipe 
     if (faits.length === FAITS_MAX) break;
   }
   // « aucun » n'est pas un code d'équipe : aucune ligne.
-  const modele = c.traitee ? null : estCodeEquipe(e.modeleConseille) && possede(NOM_MODELE, e.modeleConseille)
+  // Codes du routeur seulement (l'enquête conseille T1 à T9) : un code du catalogue H10 n'est jamais une réponse conseillée.
+  const modele = c.traitee ? null : (CODES_EQUIPE as readonly string[]).includes(e.modeleConseille) && possede(NOM_MODELE, e.modeleConseille)
     ? ENQUETE_EQUIPE.modele(NOM_MODELE[e.modeleConseille]!) : null;
   return {
     etat,

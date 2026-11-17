@@ -9,7 +9,8 @@
 // ni verrou, ni écriture, ni appel externe. Verrou du passage tenu seulement le temps d'ouvrir la ligne `passages` (marqueur `rejeu` posé à
 // l'ouverture) : le calcul tourne sans lui, pour ne jamais retarder un passage `manuels`, `fil` ou `campagne` de l'équipe.
 import { enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
-import { codesValides, lecturePiecesOuverte, moteurOuvert } from '../store/modeles.ts';
+import { codesIncomplets, codesValides, lecturePiecesOuverte, moteurOuvert } from '../store/modeles.ts';
+import { CATALOGUE } from '../core/route/catalogue.ts';
 import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
 import type { ChoixMoteur } from '../core/moteur.ts';
 import type { ResultatStructure } from '../core/classifieurs.ts';
@@ -212,7 +213,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   ecrireAppelPieces?(a: AppelPiece, passageId: number): Promise<boolean>;
   // Moteur de conversation (lot 3, tranche 2) : interrupteur moteur_actif, codes validés (porte H8) et plafond mensuel lus une fois par exécution.
   // Absent ou coupé : aucun moteur passé à executerPassage (sorties d'avant la tranche). Chaque appel écrit sa ligne appels_ia (usage `moteur`).
-  moteur?(): Promise<{ ouvert: boolean; valides: ReadonlySet<string>; plafondMensuelAtteint: boolean }>;
+  moteur?(): Promise<{ ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; plafondMensuelAtteint: boolean }>;
   ecrireAppelMoteur?(r: ResultatStructure<ChoixMoteur>, passageId: number): Promise<boolean>;
   arretActif(): Promise<boolean>;
   tablePresente(): Promise<boolean>;
@@ -226,7 +227,7 @@ export interface DepsOmbre extends EcrivainOmbre {
   fermerRangOuvert?(filId: string, version: string, rang: number, reponse: ReponseEquipe & { le: Date }): Promise<boolean>;
   compterCibles?(o: { jours: number; version: string }): Promise<number>; // cibles éligibles sans plafond
   // Version de l'ombre : la valeur de l'interrupteur des pièces et, moteur ouvert, les codes validés y entrent (lus une fois par exécution).
-  version(piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string> }): Promise<string>;
+  version(piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }): Promise<string>;
   noterEssais(decisionIds: number[]): Promise<void>;
   verrouillerOmbre(): Promise<boolean>;
   deverrouillerOmbre(): Promise<boolean>;
@@ -281,7 +282,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // version). Jamais une version « ouvert » remplie de sorties sans moteur : (fil, rang, version) est unique, elles ne seraient jamais refaites.
   const plafondAuDepart = lecteurMoteur?.ouvert === true && lecteurMoteur.plafondMensuelAtteint === true;
   const moteurLu = lecteurMoteur?.ouvert === true && !plafondAuDepart ? lecteurMoteur : undefined;
-  const versionOmbre = moteurLu === undefined ? await d.version(piecesActives) : await d.version(piecesActives, { ouvert: true, valides: moteurLu.valides });
+  const versionOmbre = moteurLu === undefined ? await d.version(piecesActives) : await d.version(piecesActives, { ouvert: true, valides: moteurLu.valides, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}) });
   const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Le plafond (o.max) laisse de côté les cibles éligibles en plus : comptées, jamais passées sous silence (reprises à une exécution suivante).
@@ -380,7 +381,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
           },
           ...(moteurLu === undefined ? {} : {
             moteur: {
-              valides: moteurLu.valides, ombre: true, budget: budgetMoteur,
+              valides: moteurLu.valides, ombre: true, budget: budgetMoteur, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}),
               ...(ecrireMoteur ? { ecrireAppel: (x: ResultatStructure<ChoixMoteur>) => ecrireMoteur(x, passageId) } : {}),
             },
           }),
@@ -454,7 +455,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     moteur: async () => {
       if (!(await moteurOuvert(db))) return { ouvert: false, valides: new Set<string>(), plafondMensuelAtteint: true };
       const atteint = await lireCouts(db, new Date()).then((c) => c.etat === 'atteint', () => true);
-      return { ouvert: true, valides: await codesValides(db), plafondMensuelAtteint: atteint };
+      return { ouvert: true, valides: await codesValides(db), incomplets: await codesIncomplets(db, CATALOGUE.map((f) => f.code)), plafondMensuelAtteint: atteint };
     },
     ecrireAppelMoteur: (r, passageId) => enregistrerAppel(db, { usage: 'moteur', modele: r.modele, jetons: r.usage, passageId }),
     maintenant: () => new Date(),

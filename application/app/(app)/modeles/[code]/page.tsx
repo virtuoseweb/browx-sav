@@ -7,22 +7,22 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { EnTeteEquipe } from '../../../../components/crm.tsx';
-import { EditeurModele, EditeurTexte, LectureSeule } from '../../../../components/editeur-modele.tsx';
+import { EditeurModele, EditeurTexte } from '../../../../components/editeur-modele.tsx';
 import { base } from '../../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
 import { diffLignes, diffResume } from '../../../../lib/diff.ts';
-import { NOM_MODELE, decouperBloc, detailLisible, estCodeEquipe, libelleVariable, messageRefus, objetDe, segmentsDe, texteReserveAdmin } from '../../../../lib/modeles.ts';
+import { NOM_MODELE, aCompleter, decouperBloc, descriptionValeur, ficheDuCatalogue, detailLisible, estCodeEquipe, libelleVariable, marqueursDuTexte, messageRefus, objetDe, refusTexteEquipe, segmentsDe } from '../../../../lib/modeles.ts';
 import type { Recherche } from '../../../../lib/filtres.ts';
 import { roleCourant } from '../../../../lib/role.ts';
-import { FLUX_EQUIPE, NAVIGATION, REFUS_TEXTE_EQUIPE, REPONSES_TYPES } from '../../../../lib/vocabulaire-equipe.ts';
+import { CATALOGUE_EQUIPE, FLUX_EQUIPE, NAVIGATION, REPONSES_TYPES, VALEURS_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
 import { auth } from '../../../../auth.ts';
 import { quiPourEquipe } from '../../reglages/etat-lu.ts';
-import { VARIABLES_PERMISES, empreinteModele, estCodeModele, estCodeTicket, exemplesDuCode, fichierDuModele, lireMd } from '../../../../../core/modeles.ts';
+import { VARIABLES_PERMISES, empreinteModele, estCodeModele, estCodeNouveau, estCodeTicket, exemplesDuCode, fichierDuModele, lireMd } from '../../../../../core/modeles.ts';
 import { FLUX_DU_CODE } from '../../../../../store/db.ts';
-import { contenuActif, requeteHistorique, requeteVersionsActives } from '../../../../../store/modeles.ts';
+import { contenuActif, requeteHistorique, requeteValidationsActives, requeteVersionsActives, validationUtile } from '../../../../../store/modeles.ts';
 import { reglagesAffiches } from '../../../../../store/reglages.ts';
-import { revenir } from '../commandes-modeles.ts';
+import { revenir, validerTexte } from '../commandes-modeles.ts';
 import '../modeles.css';
 import '../../reglages/reglages.css';
 
@@ -52,7 +52,46 @@ function Diff({ avant, apres }: { avant: string; apres: string }) {
 
 // Texte de Brow.X (objet) avec ses informations remplies en marqueurs, en lecture seule.
 function TexteAvecMarqueurs({ texte }: { texte: string }) {
-  return <>{segmentsDe(texte).map((x, i) => ('variable' in x ? <span key={i} className="rt-variable">{libelleVariable(x.variable)}</span> : <span key={i}>{x.texte}</span>))}</>;
+  return <>{segmentsDe(texte).map((x, i) => ('variable' in x ? <span key={i} className="rt-variable">{libelleVariable(x.variable)}</span> : 'marqueur' in x ? <span key={i} className="rt-a-renseigner">{VALEURS_EQUIPE.marqueur(x.marqueur.replace(/_/g, ' '))}</span> : <span key={i}>{x.texte}</span>))}</>;
+}
+
+// Validation du texte en vigueur (H11) : qui l'a validé et quand ; sinon le bouton « Valider ce texte tel quel », seulement là où la porte H8 s'en sert
+// (validationUtile : ailleurs il figerait une copie du fichier). Retour au texte précédent, et au texte d'origine dès qu'il y a deux versions. Équipe et administration.
+async function Validation({ code, attendue, courante }: { code: string; attendue: string; courante: string }) {
+  const { db } = base();
+  const [actives, versions] = await Promise.all([requeteValidationsActives(db), requeteHistorique(db, code as never, 2)]);
+  const v = actives.find((a) => a.code === code) ?? null;
+  const active = versions.find((x) => x.active) ?? null;
+  const precedente = active === null ? null : (versions.find((x) => !x.active && x.id < active.id)?.id ?? 'fichier');
+  return (
+    <section className="ct-validation" aria-label={VALEURS_EQUIPE.valider} data-validation={v?.valideePar ? 'validee' : 'non'}>
+      <p className="secondaire marge-nulle">{v?.valideePar && v.valideeLe ? VALEURS_EQUIPE.validePar(quiPourEquipe(v.valideePar, courante), jour.format(v.valideeLe)) : VALEURS_EQUIPE.nonValide}</p>
+      {!v?.valideePar && validationUtile(code) && (
+        <form action={validerTexte}>
+          <input type="hidden" name="code" value={code} />
+          <input type="hidden" name="attendue" value={attendue} />
+          <button type="submit" className="bouton bouton-secondaire">{VALEURS_EQUIPE.valider}</button>
+        </form>
+      )}
+      {precedente !== null && (
+        <form action={revenir}>
+          <input type="hidden" name="code" value={code} />
+          <input type="hidden" name="attendue" value={attendue} />
+          <input type="hidden" name="version" value={precedente} />
+          <button type="submit" className="bouton bouton-secondaire">{precedente === 'fichier' ? VALEURS_EQUIPE.revenirOrigine : VALEURS_EQUIPE.revenirPrecedent}</button>
+        </form>
+      )}
+      {/* Deux retours de suite alternent entre les deux dernières versions : le texte d'origine reste toujours accessible (revue de la tranche 3a). */}
+      {precedente !== null && precedente !== 'fichier' && (
+        <form action={revenir}>
+          <input type="hidden" name="code" value={code} />
+          <input type="hidden" name="attendue" value={attendue} />
+          <input type="hidden" name="version" value="fichier" />
+          <button type="submit" className="bouton bouton-secondaire">{VALEURS_EQUIPE.revenirOrigine}</button>
+        </form>
+      )}
+    </section>
+  );
 }
 
 export default async function Page({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<Recherche> }) {
@@ -70,8 +109,17 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const bloc = decouperBloc(actif);
   const flux = estCodeTicket(code) ? null : FLUX_DU_CODE[code] ?? null;
   const objet = objetDe(actif);
-  const reserve = role === 'admin' || !estCodeEquipe(code) ? null : texteReserveAdmin(await reglagesAffiches(db).catch(() => ({})), flux);
-  const retour = fait !== undefined ? (fait === 'fichier' ? REPONSES_TYPES.revenu : REPONSES_TYPES.enregistre) : seule(r.inchange) !== undefined ? REPONSES_TYPES.identique : null;
+  const valide = seule(r.valide);
+  // Retour : au fichier, à une version (revenu=1), enregistrement ; un texte du catalogue ne part pas encore (jamais « les prochaines réponses »).
+  const retour = fait !== undefined ? (fait === 'fichier' ? REPONSES_TYPES.revenu : seule(r.revenu) !== undefined ? VALEURS_EQUIPE.revenu
+    : estCodeNouveau(code) ? CATALOGUE_EQUIPE.enregistre : REPONSES_TYPES.enregistre) : seule(r.inchange) !== undefined ? REPONSES_TYPES.identique
+    : valide !== undefined ? VALEURS_EQUIPE.valide : null;
+  // Texte d'origine validé tel quel (copie identique au fichier) : jamais « Modifié ».
+  const origine = active !== null && actif === lireMd(fichierDuModele(code), DOSSIER_MODELES_APP);
+  const refusEquipe = role !== 'admin' && seule(r.refus) !== undefined ? refusTexteEquipe(seule(r.refus)!, detailLisible(seule(r.detail)), VARIABLES_PERMISES[code]) : null;
+  // Valeurs à renseigner (H10) : celles du texte, avec leur description ; celles des conditions, listées seulement (aucune saisie : tranche 6).
+  const manque = aCompleter(code, bloc?.corps ?? '');
+  const valeurs = marqueursDuTexte(bloc?.corps ?? '').map((nom) => ({ nom, description: descriptionValeur(code, nom) }));
   const editeur = estCodeEquipe(code) && bloc !== null;
   // Informations proposées par « Ajouter » : jamais un refus prévisible. Le lien du portail seulement si le texte en a déjà un ; T3 garde un seul
   // n° de commande (sa variante sans n° remplace cette ligne) ; le prénom, l'éditeur ne le propose que s'il manque, dans « Bonjour …, ».
@@ -83,11 +131,14 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         ariane={[{ href: '/reglages', libelle: NAVIGATION.reglages }, { href: '/modeles', libelle: REPONSES_TYPES.titre }]}
         titre={NOM_MODELE[code]}
         courant={NOM_MODELE[code]}
-        marqueurs={flux !== null && Object.hasOwn(FLUX_EQUIPE, flux) ? <Marqueur famille="etat-clos">{FLUX_EQUIPE[flux]}</Marqueur> : undefined}
-        phrase={<p className="secondaire marge-nulle">{active === null ? REPONSES_TYPES.texteOrigine : REPONSES_TYPES.modifiee(jour.format(active.creeLe), quiPourEquipe(active.auteur, session?.user?.email ?? ''))}</p>}
+        marqueurs={flux !== null && Object.hasOwn(FLUX_EQUIPE, flux) ? <Marqueur famille="etat-clos">{FLUX_EQUIPE[flux]}</Marqueur>
+          : ficheDuCatalogue(code) !== null ? <Marqueur famille="etat-clos">{CATALOGUE_EQUIPE.familles[ficheDuCatalogue(code)!.famille]}</Marqueur> : undefined}
+        phrase={<p className="secondaire marge-nulle">{active === null ? REPONSES_TYPES.texteOrigine : origine ? VALEURS_EQUIPE.origineValidee : REPONSES_TYPES.modifiee(jour.format(active.creeLe), quiPourEquipe(active.auteur, session?.user?.email ?? ''))}</p>}
       />
       {/* Le retour d'un enregistrement vit dans l'éditeur (masqué dès une frappe ou un refus) ; ici seulement s'il n'y a pas d'éditeur. */}
-      {retour !== null && (!editeur || reserve !== null) && <p className="rg-message md-fait rt-message marge-nulle" role="status">{retour}</p>}
+      {retour !== null && (!editeur || valide !== undefined) && <p className="rg-message md-fait rt-message marge-nulle" role="status">{retour}</p>}
+      {refusEquipe !== null && <p className="rg-message md-refus rt-message marge-nulle" role="alert">{refusEquipe}</p>}
+      {editeur && <Validation code={code} attendue={attendue} courante={session?.user?.email ?? ''} />}
 
       {editeur && (
         <section className="carte rt-carte" aria-label={REPONSES_TYPES.champ}>
@@ -95,9 +146,15 @@ export default async function Page({ params, searchParams }: { params: Promise<{
             <span className="rt-etiquette">{REPONSES_TYPES.objet}</span>
             <p className="marge-nulle">{objet === null ? <span className="secondaire">{REPONSES_TYPES.objetConversation}</span> : <TexteAvecMarqueurs texte={objet} />}</p>
           </div>
-          {reserve === null
-            ? <EditeurTexte key={attendue} code={code} corps={bloc.corps} attendue={attendue} variables={variables} retour={retour} />
-            : <LectureSeule corps={bloc.corps} raison={reserve === 'envoi' ? REFUS_TEXTE_EQUIPE.reserveAdmin : REFUS_TEXTE_EQUIPE.reserveIllisible} />}
+          {manque.texte.length > 0 && <p className="rg-message etat-attention marge-nulle" data-a-completer="">{CATALOGUE_EQUIPE.pretSaufValeur}</p>}
+          <EditeurTexte key={attendue} code={code} corps={bloc.corps} attendue={attendue} variables={variables} retour={valide !== undefined ? null : retour} valeurs={valeurs} />
+          {manque.condition.length > 0 && (
+            <div className="rt-valeurs" data-valeurs-plus-tard="">
+              <span className="rt-etiquette">{VALEURS_EQUIPE.plusTardTitre}</span>
+              <p className="caption secondaire marge-nulle">{VALEURS_EQUIPE.plusTardIntro}</p>
+              <ul className="ct-manques">{manque.condition.map((v) => <li key={v.nom}>{v.description}</li>)}</ul>
+            </div>
+          )}
         </section>
       )}
 

@@ -40,13 +40,14 @@ function client(brut: unknown, opts: { stop?: string; erreur?: unknown } = {}) {
   };
 }
 
-async function decider(texte: string, brut: unknown, o: { valides?: Set<string>; ombre?: boolean; entree?: OptionsReprise; budget?: ReturnType<typeof budgetMoteurNeuf> } = {}) {
+async function decider(texte: string, brut: unknown, o: { valides?: Set<string>; incomplets?: Set<string>; ombre?: boolean; entree?: OptionsReprise; budget?: ReturnType<typeof budgetMoteurNeuf> } = {}) {
   const { entree, sortie } = repris(texte, o.entree);
   const c = client(brut);
   const comptes: Record<string, number> = {};
   const budget = o.budget ?? budgetMoteurNeuf();
   const p: ParametresDecision = {
     sortie, entree, message: { objet: entree.objet, texte }, valides: o.valides ?? OMBRE_TOUS, ombre: o.ombre ?? true, budget,
+    ...(o.incomplets ? { incomplets: o.incomplets } : {}),
     choisir: (m, liste) => choisirModele(c, m, liste, { maxAttempts: 1, sleep: async () => {} }),
     compter: (k, n = 1) => { comptes[k] = (comptes[k] ?? 0) + n; },
   };
@@ -101,6 +102,16 @@ describe('décision : un code de la liste, ou l\'équipe', () => {
     const v = await decider(BOUTIQUE, choix('T21'), { valides: new Set(['T21']), ombre: false });
     assert.equal(v.s.codeMessage, 'T21');
     assert.equal(v.s.routeAujourdhui, 'exception');
+  });
+  it('H10 : choix d\'un modèle dont le texte actif garde une valeur à renseigner : étape moteur_valeur_a_renseigner, exception aujourd\'hui même validé', async () => {
+    const r = await decider(BOUTIQUE, choix('T21'), { incomplets: new Set(['T21']), valides: new Set(['T21']) });
+    assert.deepEqual([r.s.route, r.s.routeAujourdhui, r.s.codeMessage, r.s.diagnostic.etape, r.s.envoiAuPlusTot, r.s.actions.length],
+      ['modele_brow_x', 'exception', 'T21', 'moteur_valeur_a_renseigner', null, 0]);
+    assert.equal(r.comptes.moteur_valeur_a_renseigner, 1);
+    assert.equal(r.comptes.moteur_choix, undefined);
+    // Un autre code incomplet ne change rien au choix de T21.
+    const autre = await decider(BOUTIQUE, choix('T21'), { incomplets: new Set(['T22']) });
+    assert.equal(autre.s.diagnostic.etape, 'moteur_choix');
   });
   it('sans reprise : sortie inchangée, aucun appel', async () => {
     const r = await decider(BOUTIQUE, choix('T21'), { entree: { moteur: false } });

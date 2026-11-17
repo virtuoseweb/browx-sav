@@ -1191,6 +1191,12 @@ export const VARIABLES_EQUIPE: Record<string, string> = {
   numero_commande: 'n° de commande',
   lien_portail: 'lien du portail de retour',
   lien_suivi: 'lien de suivi du colis',
+  // Catalogue H10 (tranche 3a) : informations des autres réponses types, remplies pour chaque cliente le jour où elles auront une source.
+  nom_formation: 'nom de la formation', nom_produit: 'nom du produit', objet_remboursement: 'ce qui est remboursé', montant_rembourse: 'montant remboursé',
+  date_remboursement: 'date du remboursement', montant_geste: 'montant du bon d’achat', code_promo: 'code promo', numero_commande_renvoi: 'n° de la commande de renvoi',
+  articles_renvoyes: 'articles renvoyés', pays_livraison: 'pays de livraison', articles_manquants: 'articles manquants', tarif_reexpedition: 'prix de la réexpédition',
+  montant_complement: 'montant du complément', transporteur: 'transporteur', commandes_concernees: 'commandes concernées', retour_colis: 'moment du remboursement',
+  lien_bordereau: 'lien du bordereau de retour', interlocuteurs: 'interlocuteurs de la réclamation', nom_kit: 'nom du kit', nom_lot: 'nom du lot',
 };
 // Refus du texte d'une réponse type, en mots : ce qui ne va pas et quoi faire (erreurs du parseur, core/modeles.ts ErreurModele).
 export const REFUS_TEXTE_EQUIPE = {
@@ -1206,8 +1212,58 @@ export const REFUS_TEXTE_EQUIPE = {
   confirmation: 'Cochez la case de confirmation pour enregistrer.',
   cloture: 'Le texte contient trois accents graves de suite, qui ne peuvent pas être tapés. Retirez-les.',
   numeroUneFois: 'Le n° de commande doit figurer une seule fois dans ce texte, sur sa ligne d’origine : sans n° connu, cette ligne est remplacée. Retirez le n° ajouté, ou remettez celui d’origine.',
-  reserveAdmin: 'Ce sujet est réglé pour répondre seul aux clientes : un texte modifié partirait sans relecture. Seul Simon peut le changer.',
-  reserveIllisible: 'Je n’arrive pas à lire le réglage de ce sujet. Par prudence, seul Simon peut changer ce texte pour l’instant.',
+  // H11 (2026-11-17) : l'équipe enregistre tous les textes, même quand le sujet répond seul ; l'enregistrement vaut validation.
+  marqueurInconnu: 'Une case « à renseigner » de ce texte n’est pas prévue pour cette réponse. Retirez-la, puis réessayez.',
+  // Revue de la tranche 3a : une case « à renseigner » retirée sans valeur laisserait un trou dans la phrase.
+  valeurEffacee: 'Une case « à renseigner » a été retirée sans valeur : la phrase aurait un trou. Annulez, puis écrivez la valeur dans son champ sous le texte.',
+  fragment: 'Le texte contient « à renseigner » écrit à la main. Écrivez la valeur à la place, ou annulez.',
+  lien: 'Un lien doit commencer par « https:// ». Corrigez-le.',
+  balise: 'Le texte contient des signes « < … > », qui partiraient tels quels. Retirez-les.',
+  datePromise: 'Le texte promet un jour de livraison (« demain », « garanti »…). Nous ne promettons jamais de date : retirez cette promesse.',
+} as const;
+
+// --- Tranche 3a (décisions H9, H10, H11) : catalogue des modèles et valeurs à renseigner, page /modeles ---
+export const CATALOGUE_EQUIPE = {
+  titre: 'Autres réponses types',
+  intro: 'Les réponses écrites pour les autres situations, rangées par famille. Elles ne servent pas encore : aucune ne part ni n’est essayée aujourd’hui.',
+  familles: {
+    livraison: 'Livraison et suivi', commande: 'Commande : changement et annulation', reclamation: 'Erreur, article manquant, produit abîmé',
+    remboursement: 'Remboursement', formation: 'Formations', produits: 'Produits et conseils', partenariat: 'Partenariat et distribution',
+    relances: 'Rappels à la cliente',
+  } as Record<string, string>,
+  filtreTous: 'Toutes',
+  filtreACompleter: 'À compléter',
+  filtreNom: 'Afficher',
+  compteur: (n: number) => (n === 0 ? 'Aucune réponse à compléter.' : `${n} réponse${n > 1 ? 's' : ''} à compléter.`),
+  aCompleter: 'À compléter',
+  // Valeurs à renseigner (H10) : ce qui manque, en mots simples.
+  manque: 'Ce qu’il manque :',
+  dansLeTexte: 'à écrire dans le texte',
+  plusTard: 'à préciser plus tard, par Simon',
+  // Revue de la tranche 3a : seules les valeurs du texte se saisissent ici ; les autres ne comptent pas dans « À compléter ».
+  plusTardListe: 'À préciser plus tard, par Simon :',
+  pretSaufValeur: 'Tant qu’une case « à renseigner » reste dans le texte, cette réponse ne part jamais.',
+  // Ces réponses ne partent pas encore : jamais « les prochaines réponses utilisent ce texte ».
+  enregistre: 'Enregistré et validé. Cette réponse ne part pas encore.',
+} as const;
+
+export const VALEURS_EQUIPE = {
+  titre: 'Valeurs à renseigner',
+  intro: 'Écrivez chaque valeur demandée : elle remplace sa case « À renseigner » dans le texte à l’enregistrement. Une valeur laissée vide reste à compléter.',
+  marqueur: (description: string) => `À renseigner : ${description}`,
+  champ: (description: string) => description,
+  plusTardTitre: 'À préciser plus tard',
+  plusTardIntro: 'Ces informations serviront à reconnaître les demandes concernées. Elles ne se saisissent pas encore ici.',
+  // Validation (H11) : l'enregistrement vaut validation ; un texte jamais enregistré se valide d'un clic.
+  validePar: (qui: string, date: string) => `Texte validé par ${qui} le ${date}.`,
+  nonValide: 'Ce texte n’a pas encore été validé par l’équipe.',
+  valider: 'Valider ce texte tel quel',
+  valide: 'Texte validé.',
+  revenirPrecedent: 'Revenir au texte précédent',
+  revenirOrigine: 'Revenir au texte d’origine',
+  revenu: 'Le texte précédent est revenu.',
+  // Texte d'origine validé tel quel (copie du fichier en base) : jamais « Modifié ».
+  origineValidee: 'Texte d’origine, validé',
 } as const;
 
 // --- Lot L0 : « C'est réglé » alors que la cliente a écrit en dernier : une confirmation avant de marquer ---

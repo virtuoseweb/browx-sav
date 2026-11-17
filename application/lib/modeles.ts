@@ -4,6 +4,8 @@ import { MODELE_EQUIPE, RECLAMATION_EQUIPE, REFUS_INCONNU, REFUS_MODELE, REFUS_T
 import { texteSurPourEquipe } from './mots-equipe.ts';
 // Module sans fichier ni crypto (seul import de type en tête) : sûr pour le composant client qui importe ce module.
 import { MODELES } from '../../core/route/types.ts';
+import { CODES_NOUVEAUX, MODELES_CATALOGUE } from '../../core/catalogue-modeles.ts';
+import type { ModeleCatalogue, ValeurARenseigner } from '../../core/catalogue-modeles.ts';
 import type { CodeMessage } from '../../core/route/types.ts';
 
 const ERREURS: Record<string, string> = {
@@ -15,6 +17,12 @@ const ERREURS: Record<string, string> = {
   texte_trop_long: 'Texte trop long ou vide',
   donnee_personnelle: 'Donnée personnelle écrite en dur (un modèle sert à toutes les clientes)',
   signature_absente: 'La dernière ligne du texte doit être « L’équipe Brow.X Professionnel ✨ »',
+  valeur_a_renseigner: 'Valeur à renseigner encore présente : le modèle ne part pas tant qu’elle est là',
+  marqueur_inconnu: 'Valeur à renseigner non déclarée pour ce modèle',
+  valeur_effacee: 'Valeur à renseigner retirée sans valeur (la phrase aurait un trou)',
+  lien_non_https: 'Lien hors https',
+  balise_html: 'Balise HTML dans le texte envoyé',
+  date_promise: 'Date de livraison promise',
 };
 const NOMS: Record<string, string> = {
   adresse_email: 'adresse e-mail', telephone: 'n° de téléphone', numero_commande: 'n° de commande', residu: 'crochet ou accolade',
@@ -44,6 +52,8 @@ export const NOM_MODELE: Record<string, string> = {
   ...Object.fromEntries(Object.keys(MODELES).map((c) => [c, MODELE_EQUIPE[c] ?? c])),
   F1: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F1}`, F2: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F2}`,
   F3: `Ticket Futurlog : ${RECLAMATION_EQUIPE.F3}`, F4: `Relance Futurlog : ${RECLAMATION_EQUIPE.F4}`, F5: `Relance Futurlog : ${RECLAMATION_EQUIPE.F5}`,
+  // Catalogue H10 (tranche 3a) : le nom pour l'équipe vient du catalogue (core/catalogue-modeles.ts) ; tickets F6 et F7 préfixés comme F1 à F3.
+  ...Object.fromEntries(MODELES_CATALOGUE.filter((m) => !Object.hasOwn(MODELES, m.code)).map((m) => [m.code, m.role === 'ticket' ? `Ticket Futurlog : ${m.nom}` : m.nom])),
 };
 
 // --- Lot U7 : vue de l'équipe (docs/ux-equipe.md §3.8 bis) ---
@@ -51,11 +61,51 @@ export const NOM_MODELE: Record<string, string> = {
 // marqueurs. Le serveur recolle ce texte dans le .md actif relu (titres, objet, variante sans n° et notes gardés), puis le parseur du moteur
 // le valide comme avant. Module pur et sans import de core/ (fichiers, crypto) : l'éditeur, composant client, l'importe.
 
-// Messages aux clientes, les seuls textes de l'équipe (les tickets Futurlog F1 à F5 restent à l'administration) : tous ceux que le routeur peut
+// Messages aux clientes, les seuls textes de l'équipe (les tickets Futurlog F1 à F7 restent à l'administration ; garde serveur dans commandes-modeles.ts) : tous ceux que le routeur peut
 // émettre, T1 à T13, T15, T16 et T18, dérivés de MODELES (core/route/types.ts), l'ordre de ses clés. Un code ajouté au routeur est donc ouvert
 // ici sans autre ligne ; lib/modeles.spec.ts prouve l'égalité.
 export const CODES_EQUIPE: readonly CodeMessage[] = Object.keys(MODELES) as CodeMessage[];
-export const estCodeEquipe = (c: string): boolean => (CODES_EQUIPE as readonly string[]).includes(c);
+// Catalogue H10 (tranche 3a) : les messages aux clientes du catalogue hors routeur (T14, T23 à T85), édités par l'équipe de la même façon. Les tickets F6 et
+// F7, comme F1 à F5, restent à l'administration (texte au prestataire, pas à une cliente : décision à confirmer, suite H11-TICKETS).
+const PAR_CODE = new Map(MODELES_CATALOGUE.map((m) => [m.code, m]));
+export const CODES_CATALOGUE_EQUIPE: readonly string[] = CODES_NOUVEAUX.filter((c) => PAR_CODE.get(c)!.role !== 'ticket');
+export const estCodeEquipe = (c: string): boolean => (CODES_EQUIPE as readonly string[]).includes(c) || CODES_CATALOGUE_EQUIPE.includes(c);
+export const ficheDuCatalogue = (code: string): ModeleCatalogue | null => PAR_CODE.get(code) ?? null;
+
+// --- Valeurs à renseigner (H10, tranche 3a) ---
+// Marqueur {A_RENSEIGNER:nom} : même motif que core/modeles.ts (MARQUEUR_VALEUR), recopié ici pour le composant client (aucun import de core/modeles.ts).
+const MARQUEUR = /\{A_RENSEIGNER:([a-z_]+)\}/g;
+export const marqueursDuTexte = (texte: string): string[] => [...new Set([...texte.matchAll(MARQUEUR)].map((m) => m[1]!))];
+export const descriptionValeur = (code: string, nom: string): string =>
+  PAR_CODE.get(code)?.valeurs.find((v) => v.nom === nom)?.description ?? nom.replace(/_/g, ' ');
+// Remplace chaque marqueur dont une valeur est saisie (espaces retirés aux bords) ; un marqueur sans valeur reste. La valeur passe ensuite par le parseur.
+export function remplirMarqueurs(texte: string, valeurs: Readonly<Record<string, string>>): string {
+  return texte.replace(MARQUEUR, (m, nom: string) => {
+    const v = (valeurs[nom] ?? '').replace(/\s+/g, ' ').trim();
+    return v === '' ? m : v;
+  });
+}
+// Valeur saisie pour un marqueur de lien (lien_formation, lien_video_protocole…) : une adresse https, comme lien_bordereau (core/modeles.ts FORMATS) ;
+// sinon le nom du premier marqueur refusé (refus valeur_lien, avant tout enregistrement). Une valeur vide laisse le marqueur : jamais refusée ici.
+const LIEN_HTTPS = /^https:\/\/[^\s<>"{}[\]]+$/;
+export function valeurLienRefusee(valeurs: Readonly<Record<string, string>>): string | null {
+  return Object.entries(valeurs).find(([nom, v]) => nom.startsWith('lien_') && v.trim() !== '' && !LIEN_HTTPS.test(v.trim()))?.[0] ?? null;
+}
+
+// À compléter (page /modeles, compteur et filtre) : valeurs « texte » encore en marqueur dans le texte actif, les seules que l'équipe peut saisir (revue de
+// la tranche 3a). Valeurs de condition et pièces jointes (sans saisie aujourd'hui : tranche 6) : listées à part, « à préciser plus tard, par Simon »,
+// jamais comptées. Une valeur partielle (réglage_partiel, condition_partielle) ne bloque pas le modèle : non listée.
+export interface AComplete { texte: ValeurARenseigner[]; condition: ValeurARenseigner[] }
+export function aCompleter(code: string, texteActif: string): AComplete {
+  const f = PAR_CODE.get(code);
+  if (f === undefined) return { texte: [], condition: [] };
+  const restants = new Set(marqueursDuTexte(texteActif));
+  return {
+    texte: f.valeurs.filter((v) => v.emplacement === 'texte' && restants.has(v.nom)),
+    condition: f.valeurs.filter((v) => v.emplacement === 'condition' || v.emplacement === 'piece_jointe'),
+  };
+}
+export const estACompleter = (a: AComplete): boolean => a.texte.length > 0;
 
 // Même règle que blocUnique (core/modeles.ts) : exactement un bloc ; lib/modeles.spec.ts vérifie l'accord sur chaque fichier.
 const BLOC = /^```[^\n]*\n([\s\S]*?)\n```$/gm;
@@ -103,29 +153,21 @@ export function auteurPourEquipe(auteur: string, courante: string, auteurAdmin: 
   return auteurAdmin ? REPONSES_TYPES.parSimon : REPONSES_TYPES.parEquipe;
 }
 
-// Un sujet réglé pour répondre seul (passages planifiés et sujet en `envoi`, store/db.ts modeEffectif) : un texte modifié partirait sans relecture,
-// l'enregistrement est réservé à l'administration (arbitrage de la contre-revue U7). Réglage illisible : réservé aussi, par prudence.
-export function texteReserveAdmin(r: Record<string, { effective: string | null } | undefined>, flux: string | null): 'envoi' | 'illisible' | null {
-  if (flux === null) return 'illisible';
-  const [cron, mode] = [r.mode_cron?.effective ?? null, r[`mode_${flux}`]?.effective ?? null];
-  if (cron === null || mode === null) return 'illisible';
-  return cron === 'envoi' && mode === 'envoi' ? 'envoi' : null;
-}
-
-export type Segment = { texte: string } | { variable: string };
-// Texte en morceaux : le texte tapé, et les variables `{nom}` du gabarit.
+export type Segment = { texte: string } | { variable: string } | { marqueur: string };
+// Texte en morceaux : le texte tapé, les variables `{nom}` du gabarit et les valeurs à renseigner `{A_RENSEIGNER:nom}` (H10).
 export function segmentsDe(texte: string): Segment[] {
   const out: Segment[] = [];
   let i = 0;
-  for (const m of texte.matchAll(/\{([a-z_]+)\}/g)) {
+  for (const m of texte.matchAll(/\{([a-z_]+)\}|\{A_RENSEIGNER:([a-z_]+)\}/g)) {
     if (m.index > i) out.push({ texte: texte.slice(i, m.index) });
-    out.push({ variable: m[1]! });
+    out.push(m[1] !== undefined ? { variable: m[1] } : { marqueur: m[2]! });
     i = m.index + m[0].length;
   }
   if (i < texte.length) out.push({ texte: texte.slice(i) });
   return out;
 }
-export const texteDe = (s: readonly Segment[]): string => s.map((x) => ('variable' in x ? `{${x.variable}}` : x.texte)).join('');
+export const texteDe = (s: readonly Segment[]): string =>
+  s.map((x) => ('variable' in x ? `{${x.variable}}` : 'marqueur' in x ? `{A_RENSEIGNER:${x.marqueur}}` : x.texte)).join('');
 // Accolade ou crochet tapé dans le texte : refusé avant l'envoi (une variable ne se tape pas, §3.8 bis).
 export const signesTapes = (s: readonly Segment[]): boolean => s.some((x) => 'texte' in x && /[{}[\]]|```/.test(x.texte));
 export const libelleVariable = (nom: string): string => (Object.hasOwn(VARIABLES_EQUIPE, nom) ? VARIABLES_EQUIPE[nom]! : nom.replace(/_/g, ' '));
@@ -143,7 +185,7 @@ export function refusTexteEquipe(code: string, detail: string | null, permises: 
     if (code === 'confirmation_requise') return REFUS_TEXTE_EQUIPE.confirmation;
     if (code === 'texte_cloture') return REFUS_TEXTE_EQUIPE.cloture;
     if (code === 'numero_une_fois') return REFUS_TEXTE_EQUIPE.numeroUneFois;
-    if (code === 'reserve_admin') return detail === 'illisible' ? REFUS_TEXTE_EQUIPE.reserveIllisible : REFUS_TEXTE_EQUIPE.reserveAdmin;
+    if (code === 'valeur_lien') return REFUS_TEXTE_EQUIPE.lien;
     if (code !== 'modele_invalide') return Object.hasOwn(REFUS_MODELE, code) ? REFUS_MODELE[code as keyof typeof REFUS_MODELE] : REFUS_INCONNU;
     const [cle = '', liste = ''] = (detail ?? '').split(':');
     const noms = liste.split(',').filter((n) => n !== '' && !n.endsWith('.md'));
@@ -154,6 +196,12 @@ export function refusTexteEquipe(code: string, detail: string | null, permises: 
     }
     if (cle === 'modele_illisible') return noms.includes('residu') ? REFUS_TEXTE_EQUIPE.signes : REFUS_TEXTE_EQUIPE.forme;
     if (cle === 'signature_absente') return REFUS_TEXTE_EQUIPE.signature;
+    if (cle === 'marqueur_inconnu') return REFUS_TEXTE_EQUIPE.marqueurInconnu;
+    if (cle === 'valeur_effacee') return REFUS_TEXTE_EQUIPE.valeurEffacee;
+    if (cle === 'valeur_a_renseigner') return REFUS_TEXTE_EQUIPE.fragment;
+    if (cle === 'lien_non_https') return REFUS_TEXTE_EQUIPE.lien;
+    if (cle === 'balise_html') return REFUS_TEXTE_EQUIPE.balise;
+    if (cle === 'date_promise') return REFUS_TEXTE_EQUIPE.datePromise;
     if (cle === 'variable_manquante') {
       const absentes = noms.filter((n) => !permises.includes(n));
       if (absentes.length === 0) return noms.includes('prenom') ? REFUS_TEXTE_EQUIPE.prenomHorsBonjour : REFUS_TEXTE_EQUIPE.forme;

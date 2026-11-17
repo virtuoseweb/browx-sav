@@ -7,15 +7,15 @@
 // désactiver la version active (aucune copie en base : une correction du fichier par Git atteint de nouveau les clientes), journalisé.
 // Conflit : chaque écriture porte l'empreinte de la version effective vue à l'ouverture de la page ; si elle a changé depuis (une autre
 // personne a enregistré), refus version_changee sans rien écrire : jamais d'écrasement silencieux.
-// Droits : toute adresse autorisée édite (Brow.X écrit ses modèles) ; « activation réservée à l'admin quand le flux du modèle est en
-// envoi » est à trancher par Simon (docs/application.md).
+// Droits (décision H11 de Simon, 2026-11-17) : toute adresse autorisée enregistre, même quand le sujet du texte répond seul ; l'enregistrement vaut
+// validation (validee_par, validee_le), journalisé, avec retour à la version précédente ou au fichier.
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
-  CODES_MODELE, DOSSIER_MODELES, ErreurModele, empreinteModele, estCodeModele, fichierDuModele, lireMd, validerModele,
+  CODES_ENVOYABLES, DOSSIER_MODELES, estCodeNouveau, marqueursDe, ErreurModele, empreinteModele, estCodeModele, fichierDuModele, lireMd, texteEnvoye, validerModele, valeursEffacees,
 } from '../core/modeles.ts';
 import type { CodeModele } from '../core/modeles.ts';
-import { CLE_MOTEUR, moteurOuvertDeValeur } from '../core/route/catalogue.ts';
+import { CATALOGUE, CLE_MOTEUR, moteurOuvertDeValeur } from '../core/route/catalogue.ts';
 import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 import { FLUX } from './db.ts';
 import type { Db } from './db.ts';
@@ -87,14 +87,16 @@ export interface ModeleEffectif {
   version: { id: number; auteur: string; creeLe: Date; rang: number } | null; // rang : n° de la version pour ce code (1 = première)
 }
 
-// Les 21 modèles (messages du routeur, tickets Futurlog), chacun avec sa source effective (base ou fichier) et son empreinte. Rang : position de la version active parmi celles
-// du code, par id croissant.
-export async function modelesEffectifs(db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES): Promise<ModeleEffectif[]> {
+// Les modèles demandés (par défaut ceux que le passage rend : messages du routeur, tickets F1 à F5 ; la page /modeles passe CODES_MODELE, catalogue H10
+// compris), chacun avec sa source effective (base ou fichier) et son empreinte. Rang : position de la version active parmi celles du code, par id croissant.
+// Les codes nouveaux du catalogue H10 (T14, F6, F7, T23 à T85) n'entrent pas dans l'empreinte de configuration (empreinteConfiguration, ombre-humain) :
+// aucun n'est rendu par le passage ni admissible au moteur ; ils y entreront avec la première fiche admissible (suite MOTEUR-NOUVEAUX-EMPREINTE).
+export async function modelesEffectifs(db: Pick<Db, 'select'>, dossier: URL = DOSSIER_MODELES, codes: readonly CodeModele[] = CODES_ENVOYABLES): Promise<ModeleEffectif[]> {
   const actives = new Map((await requeteVersionsActives(db)).map((v) => [v.code, v]));
   const rangs = new Map((await db.select({ code: modelesVersions.code, n: sql<number>`count(*)::int` }).from(modelesVersions)
     .where(sql`${modelesVersions.id} <= (select a.id from ${modelesVersions} a where a.code = ${modelesVersions.code} and a.active)`)
     .groupBy(modelesVersions.code)).map((r) => [r.code, Number(r.n)]));
-  return CODES_MODELE.map((code) => {
+  return codes.map((code) => {
     const v = actives.get(code);
     const fichier = fichierDuModele(code);
     if (v === undefined) return { code, fichier, source: 'fichier', empreinte: empreinteModele(lireMd(fichier, dossier)), version: null };
@@ -142,10 +144,20 @@ export async function codesValides(db: Pick<Db, 'select'>): Promise<Set<string>>
 
 // Réglage du moteur dans l'empreinte de l'ombre : rien quand il est coupé (version d'avant inchangée), sinon `ouvert` et les codes validés (ils changent la
 // route du jour d'un choix du moteur). Le passage réel n'appelle jamais le moteur : son empreinte (empreinteConfiguration) ne le lit pas.
-export const reglagesMoteur = (ouvert: boolean, valides: ReadonlySet<string>): [string, string][] =>
-  ouvert ? [[CLE_MOTEUR, `ouvert ${[...valides].sort().join(',')}`]] : [];
+// Codes incomplets (H10) : seulement s'il y en a (aucun aujourd'hui : l'empreinte d'avant la tranche 3a est inchangée).
+export const reglagesMoteur = (ouvert: boolean, valides: ReadonlySet<string>, incomplets: ReadonlySet<string> = new Set()): [string, string][] =>
+  ouvert ? [[CLE_MOTEUR, `ouvert ${[...valides].sort().join(',')}${incomplets.size > 0 ? ` incomplets ${[...incomplets].sort().join(',')}` : ''}`]] : [];
+
+// Codes des fiches du moteur (core/route/catalogue.ts CATALOGUE) dont le texte actif (base, sinon fichier) garde une valeur à renseigner (H10, marqueur
+// {A_RENSEIGNER:nom} dans le bloc envoyé ou l'objet). Lu une fois par exécution de l'ombre, comme les codes validés.
+export async function codesIncomplets(db: Pick<Db, 'select'>, codes: readonly CodeModele[], dossier: URL = DOSSIER_MODELES): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const code of codes) if (marqueursDe(texteEnvoye(code, await contenuActif(db, code, dossier))).length > 0) out.add(code);
+  return out;
+}
 
 export const motifValidation = (id: number): string => `validation_version_${id}`;
+export const MOTIF_VALIDATION_FICHIER = 'validation_fichier';
 
 // Validation d'une version par une personne (porte H8) : la version ACTIVE du code seulement, sous le verrou du code ; une version déjà validée ne change
 // pas (inchange) ; journalisée (clé modele_<code>, avant = après = empreinte de la version, motif validation_version_<id>). Aucun écran ne l'appelle encore.
@@ -163,6 +175,48 @@ export async function validerVersion(db: Db, d: { auteur: string; code: string; 
     await tx.insert(journalReglages).values({ auteur, cle: cleJournalModele(code), avant: v.empreinte, apres: v.empreinte, motif: motifValidation(v.id) });
     return { issue: 'validee' } as const;
   });
+}
+
+// Codes pour lesquels une validation sert (porte H8) : fiches du moteur (core/route/catalogue.ts) et codes nouveaux du catalogue H10. Les autres (T1 à T18,
+// tickets F1 à F5) partent par le routeur sans porte H8 : les valider figerait une copie du fichier en base, qui ne recevrait plus les corrections faites
+// par Git (revue de la tranche 3a). L'écran « Valider » ne s'y montre pas, et l'action le refuse.
+export const validationUtile = (code: string): boolean => CATALOGUE.some((f) => f.code === code) || estCodeNouveau(code);
+
+// Écran « Valider » (tranche 3a, suite MOTEUR-ECRAN-VALIDATION) : valide le texte en vigueur, tel quel. Version active non validée (enregistrée avant H11) :
+// validerVersion. Aucune version active (le fichier fait foi) : le fichier, revalidé par le parseur, devient une version active validée, journalisée
+// (motif validation_fichier). Conflit contrôlé comme un enregistrement (`attendue`). Limite connue (suite VALIDATION-FICHIER-FIGE) : cette copie ne suit plus
+// le fichier ; une correction par Git de ce texte demande un retour au fichier puis une nouvelle validation.
+export async function validerTexteEnVigueur(db: Db, d: { auteur: string; code: string; attendue: string }, dossier: URL = DOSSIER_MODELES): Promise<{ issue: 'validee' | 'inchange' }> {
+  const auteur = exigerAuteur(d.auteur);
+  const code = exigerCode(d.code);
+  const attendue = exigerAttendue(d.attendue);
+  const fichier = lireMd(fichierDuModele(code), dossier);
+  return db.transaction(async (tx) => {
+    const { active } = await relireSousVerrou(tx, code, attendue, dossier);
+    if (active !== undefined) {
+      const [v] = await tx.select({ valideePar: modelesVersions.valideePar }).from(modelesVersions).where(eq(modelesVersions.id, active.id));
+      if (v!.valideePar !== null) return { issue: 'inchange' } as const;
+      await tx.update(modelesVersions).set({ valideePar: auteur, valideeLe: sql`now()` }).where(eq(modelesVersions.id, active.id));
+      await tx.insert(journalReglages).values({ auteur, cle: cleJournalModele(code), avant: active.empreinte, apres: active.empreinte, motif: motifValidation(active.id) });
+      return { issue: 'validee' } as const;
+    }
+    try {
+      validerModele(code, fichier, dossier);
+    } catch (e) {
+      if (e instanceof ErreurModele) throw new RefusModele('modele_invalide', e.detail);
+      throw e;
+    }
+    const empreinte = empreinteModele(fichier);
+    await tx.insert(modelesVersions).values({ code, contenu: fichier, empreinte, auteur, active: true, valideePar: auteur, valideeLe: sql`now()` });
+    await tx.insert(journalReglages).values({ auteur, cle: cleJournalModele(code), avant: empreinte, apres: empreinte, motif: MOTIF_VALIDATION_FICHIER });
+    return { issue: 'validee' } as const;
+  });
+}
+
+// État de validation de la version active de chaque code (null : aucune version active, le fichier fait foi, jamais validé).
+export function requeteValidationsActives(db: Pick<Db, 'select'>) {
+  return db.select({ code: modelesVersions.code, valideePar: modelesVersions.valideePar, valideeLe: modelesVersions.valideeLe, contenu: modelesVersions.contenu })
+    .from(modelesVersions).where(eq(modelesVersions.active, true));
 }
 
 export function configurationEnTexte(modeles: [string, string][], modes: [string, string][]): string {
@@ -205,15 +259,24 @@ async function relireSousVerrou(tx: Parameters<Parameters<Db['transaction']>[0]>
 }
 
 // Contenu validé par le parseur avant la base ; dans la transaction, sous un verrou par code : conflit contrôlé ; contenu identique à
-// l'effectif : rien n'est écrit ; sinon l'ancienne active est désactivée, la nouvelle insérée active, et la ligne de journal écrite.
+// l'effectif : rien n'est écrit ; sinon l'ancienne active est désactivée, la nouvelle insérée active ET validée (H11 : validee_par = auteur), et la ligne
+// de journal écrite. Retour au fichier : aucune version active, donc aucune version validée (le fichier n'est jamais validé, porte H8).
 // L'index unique partiel garantit une seule active même si le verrou manquait.
-async function ecrireVersion(db: Db, code: CodeModele, contenu: string, auteur: string, motif: string, attendue: string, dossier: URL): Promise<IssueModele> {
+// `garderValeurs` (enregistrement) : une valeur à renseigner du texte actif, relu sous le verrou, effacée sans valeur est refusée (valeur_effacee,
+// core/modeles.ts valeursEffacees). Un retour à une version antérieure ne la contrôle pas : il remet un texte déjà enregistré.
+async function ecrireVersion(db: Db, code: CodeModele, contenu: string, auteur: string, motif: string, attendue: string, dossier: URL, garderValeurs = false): Promise<IssueModele> {
   return db.transaction(async (tx) => {
     const { active, avant } = await relireSousVerrou(tx, code, attendue, dossier);
     const apres = empreinteModele(contenu);
     if (avant === apres) return { issue: 'inchange' } as const;
+    if (garderValeurs) {
+      const effacees = valeursEffacees(code, active?.contenu ?? lireMd(fichierDuModele(code), dossier), contenu);
+      if (effacees.length > 0) throw new RefusModele('modele_invalide', new ErreurModele('valeur_effacee', effacees).detail);
+    }
     if (active !== undefined) await tx.update(modelesVersions).set({ active: false }).where(eq(modelesVersions.id, active.id));
-    const [l] = await tx.insert(modelesVersions).values({ code, contenu, empreinte: apres, auteur, active: true }).returning({ id: modelesVersions.id });
+    // H11 (Simon, 2026-11-17) : l'enregistrement vaut validation du texte, par la personne qui enregistre, au même instant (une seule transaction).
+    const [l] = await tx.insert(modelesVersions).values({ code, contenu, empreinte: apres, auteur, active: true, valideePar: auteur, valideeLe: sql`now()` })
+      .returning({ id: modelesVersions.id });
     await tx.insert(journalReglages).values({ auteur, cle: cleJournalModele(code), avant, apres, motif });
     return { issue: 'change', id: l!.id, avant, apres } as const;
   });
@@ -231,7 +294,7 @@ export async function enregistrerModele(db: Db, d: { auteur: string; code: strin
     if (e instanceof ErreurModele) throw new RefusModele('modele_invalide', e.detail);
     throw e;
   }
-  return ecrireVersion(db, code, contenu, auteur, MOTIF_ENREGISTREMENT, attendue, dossier);
+  return ecrireVersion(db, code, contenu, auteur, MOTIF_ENREGISTREMENT, attendue, dossier, true);
 }
 
 // Retour à une version antérieure : nouvelle version au même contenu (revalidé : le parseur a pu se durcir depuis), journalisée.

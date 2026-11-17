@@ -376,7 +376,13 @@ Pour corriger un texte :
 L’application refuse un texte qui contient en clair une adresse e-mail, un téléphone ou un numéro de commande, et explique pourquoi.
 Chaque réponse type finit par « L’équipe Brow.X Professionnel ✨ » : si cette dernière ligne est modifiée ou retirée, l’application refuse le texte et demande de la remettre.
 
-Pour certains sujets, seul Simon peut changer le texte : la page le dit. Prévenez Simon.
+Tout membre de l’équipe peut corriger tout texte de réponse aux clientes (les tickets Futurlog restent à Simon). Enregistrer vaut validation : la page affiche « Texte validé par … le … », et le changement est noté dans le journal. Pour les réponses qui en ont besoin (les autres réponses types et les quatre questions du jour : délai, douane, boutique, commande sur le site), un texte jamais touché se valide tel quel avec « Valider ce texte tel quel » ; la page dit alors « Texte d’origine, validé ». Pour défaire, « Revenir au texte précédent » ; dès qu’il y a deux versions, « Revenir au texte d’origine » remet le texte de départ.
+
+L’application refuse aussi un lien qui ne commence pas par « https:// », des signes « < … > », une promesse de jour de livraison (« demain », « garanti »…) et une case « À renseigner » retirée sans valeur (la phrase aurait un trou : écrivez la valeur dans son champ).
+
+**Autres réponses types.** Sous la liste, les réponses écrites pour les autres situations (livraison, commande, réclamation, remboursement, formations, produits, partenariat, rappels), rangées par famille. Elles ne servent pas encore : aucune ne part ni n’est essayée aujourd’hui. Le choix « À compléter » n’affiche que celles qui attendent une valeur que vous pouvez écrire, avec leur nombre. Les informations « À préciser plus tard, par Simon » sont listées à part et ne comptent pas.
+
+**Valeurs à renseigner.** Certaines réponses gardent une case « À renseigner », par exemple le pays desservi ou le lien d’une formation. Tant qu’une case reste dans le texte, la réponse ne part jamais. Pour la remplir : ouvrez la réponse, écrivez la valeur dans « Valeurs à renseigner » (un lien commence par « https:// »), cochez la confirmation et enregistrez. Ne retirez pas la case du texte : c’est la valeur écrite qui la remplace. Les informations « À préciser plus tard » (noms reconnus, produit du catalogue, pièce jointe) ne se saisissent pas encore ici.
 
 ## 13. En cas de problème
 
@@ -394,6 +400,6 @@ Pour certains sujets, seul Simon peut changer le texte : la page le dit. Préven
 - Changer le nombre de questions par jour pour l’agent.
 - Décider quels sujets le service traite seul, en essai ou en envoi, et relancer un sujet en pause.
 - Lever un « envoi non confirmé », après avoir vérifié dans Gmail.
-- Modifier la signature, et le texte d’une réponse type quand son sujet est réglé pour répondre seul.
+- Modifier la signature.
 - Ajouter ou retirer une adresse autorisée.
 - Créer dans Shopify le groupe de clientes utilisé par Shopify Email, et dire quelle étiquette marque les clientes professionnelles.

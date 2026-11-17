@@ -7,7 +7,7 @@ import { apercu, enregistrer, enregistrerTexte } from '../app/(app)/modeles/comm
 import type { EtatApercu, EtatTexte } from '../app/(app)/modeles/commandes-modeles.ts';
 import { controleTexte, libelleVariable, segmentsDe, signesTapes, texteDe } from '../lib/modeles.ts';
 import type { Segment } from '../lib/modeles.ts';
-import { REFUS_TEXTE_EQUIPE, REPONSES_TYPES } from '../lib/vocabulaire-equipe.ts';
+import { REFUS_TEXTE_EQUIPE, REPONSES_TYPES, VALEURS_EQUIPE } from '../lib/vocabulaire-equipe.ts';
 
 const VIDE: EtatApercu = { erreur: null, objet: null, corps: null, pieces: [], sansNumero: null };
 
@@ -74,7 +74,11 @@ export function EditeurModele({ code, contenu, attendue, principal = true }: { c
 const echapper = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const marqueur = (nom: string): string =>
   `<span class="rt-variable" contenteditable="false" data-variable="${echapper(nom)}">${echapper(libelleVariable(nom))}</span>`;
-export const htmlDuTexte = (segments: readonly Segment[]): string => segments.map((x) => ('variable' in x ? marqueur(x.variable) : echapper(x.texte))).join('');
+// Valeur à renseigner (H10) : case non éditable, nommée par sa description ; elle se remplace par le champ de la même valeur, sous le texte.
+const aRenseigner = (nom: string, description: string): string =>
+  `<span class="rt-a-renseigner" contenteditable="false" data-marqueur="${echapper(nom)}">${echapper(VALEURS_EQUIPE.marqueur(description))}</span>`;
+export const htmlDuTexte = (segments: readonly Segment[], descriptions: Readonly<Record<string, string>> = {}): string =>
+  segments.map((x) => ('variable' in x ? marqueur(x.variable) : 'marqueur' in x ? aRenseigner(x.marqueur, descriptions[x.marqueur] ?? x.marqueur) : echapper(x.texte))).join('');
 
 // Lecture de la zone en segments : texte, marqueurs, retours à la ligne (« \n » du texte brut, ou <br> et blocs qu'un navigateur peut insérer).
 export function lireZone(racine: HTMLElement): Segment[] {
@@ -89,6 +93,7 @@ export function lireZone(racine: HTMLElement): Segment[] {
     if (n.nodeType !== Node.ELEMENT_NODE) return;
     const e = n as HTMLElement;
     if (e.dataset.variable !== undefined) { out.push({ variable: e.dataset.variable }); return; }
+    if (e.dataset.marqueur !== undefined) { out.push({ marqueur: e.dataset.marqueur }); return; }
     if (e.tagName === 'BR') {
       // Le <br> final qu'un navigateur ajoute pour montrer une dernière ligne vide n'est pas un retour à la ligne de plus.
       if (e.nextSibling === null && e.parentNode === racine && finit() && out.length > 0) return;
@@ -110,10 +115,13 @@ const SANS_REFUS: EtatTexte = { refus: null };
 const BONJOUR_SANS_PRENOM = /^Bonjour[ \t\u00a0]*(,?)[ \t\u00a0]*$/m;
 const aPrenom = (texte: string) => texte.includes('{prenom}');
 
-export function EditeurTexte({ code, corps, attendue, variables, retour = null }: {
+// `valeurs` : valeurs à renseigner du texte (H10), avec leur description en mots simples ; chacune a son champ sous le texte (nom `valeur_<nom>`).
+export function EditeurTexte({ code, corps, attendue, variables, retour = null, valeurs = [] }: {
   code: string; corps: string; attendue: string; variables: readonly string[]; retour?: string | null;
+  valeurs?: readonly { nom: string; description: string }[];
 }) {
-  const initial = useRef(htmlDuTexte(segmentsDe(corps)));
+  const descriptions = Object.fromEntries(valeurs.map((v) => [v.nom, v.description]));
+  const initial = useRef(htmlDuTexte(segmentsDe(corps), descriptions));
   const zone = useRef<HTMLDivElement>(null);
   const plage = useRef<Range | null>(null);
   const id = useId();
@@ -146,7 +154,7 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null }
     if (nom === 'prenom') {
       // « Bonjour, » devient « Bonjour {prenom}, » : le seul endroit où le moteur l'accepte.
       const t = texteDe(lireZone(z)).replace(BONJOUR_SANS_PRENOM, 'Bonjour {prenom}$1');
-      z.innerHTML = htmlDuTexte(segmentsDe(t));
+      z.innerHTML = htmlDuTexte(segmentsDe(t), descriptions);
       z.focus();
       changement();
       return;
@@ -170,7 +178,11 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null }
   };
 
   const annuler = () => {
-    if (zone.current) zone.current.innerHTML = initial.current;
+    if (zone.current) {
+      zone.current.innerHTML = initial.current;
+      // Les champs des valeurs à renseigner reviennent vides, comme le texte (revue de la tranche 3a).
+      zone.current.closest('form')?.querySelectorAll<HTMLInputElement>('input[data-valeur]').forEach((c) => { c.value = ''; });
+    }
     setModifie(false);
     setRefusLocal(null);
     setTexteCourant(corps);
@@ -225,6 +237,18 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null }
           ))}
         </div>
       )}
+      {valeurs.length > 0 && (
+        <fieldset className="rt-valeurs" data-valeurs-a-renseigner="">
+          <legend className="rt-etiquette">{VALEURS_EQUIPE.titre}</legend>
+          <p className="caption secondaire marge-nulle">{VALEURS_EQUIPE.intro}</p>
+          {valeurs.map((v) => (
+            <label key={v.nom} className="champ-etiquete">
+              <span className="caption">{VALEURS_EQUIPE.champ(v.description)}</span>
+              <input name={`valeur_${v.nom}`} className="champ" type="text" maxLength={300} autoComplete="off" onInput={() => { setModifie(true); setRefusLocal(null); }} data-valeur={v.nom} />
+            </label>
+          ))}
+        </fieldset>
+      )}
       {refus !== null && <p className="rg-message md-refus marge-nulle" role="alert" data-refus-equipe="">{refus}</p>}
       <label className="case rt-case">
         <input type="checkbox" name="confirme" value="oui" required />
@@ -235,19 +259,5 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null }
         <button type="button" className="bouton bouton-secondaire" onClick={annuler} disabled={!modifie || enCours}>{REPONSES_TYPES.annuler}</button>
       </div>
     </form>
-  );
-}
-
-// Texte réservé à l'administration (sujet réglé pour répondre seul, ou réglage illisible) : lu dans le champ, en lecture seule (le seul porteur du
-// texte de Brow.X), informations remplies entre crochets, avec la raison. Aucun bouton d'enregistrement.
-export function LectureSeule({ corps, raison }: { corps: string; raison: string }) {
-  const id = useId();
-  const texte = segmentsDe(corps).map((x) => ('variable' in x ? `[${libelleVariable(x.variable)}]` : x.texte)).join('');
-  return (
-    <div className="rt-editeur" data-lecture-seule="">
-      <span className="rt-etiquette" id={`${id}-etiquette`}>{REPONSES_TYPES.champ}</span>
-      <textarea className="rt-texte rt-lecture" readOnly aria-labelledby={`${id}-etiquette`} rows={Math.min(30, corps.split('\n').length + 1)} data-texte-brow-x="" defaultValue={texte} />
-      <p className="rg-message md-fait marge-nulle" role="status">{raison}</p>
-    </div>
   );
 }

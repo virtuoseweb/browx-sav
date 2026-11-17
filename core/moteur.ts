@@ -124,6 +124,9 @@ export interface ParametresDecision {
   entree: Entree;
   message: { objet: string; texte: string };
   valides: ReadonlySet<string>;
+  // Codes dont le texte actif garde une valeur à renseigner (H10, store/modeles.ts codesIncomplets) : un choix de l'IA sur l'un d'eux est compté « modèle prêt,
+  // valeur à renseigner » (étape moteur_valeur_a_renseigner), jamais une route du jour. Absent : aucun.
+  incomplets?: ReadonlySet<string>;
   ombre: boolean;
   budget: BudgetMoteur;
   choisir: ChoisirModele;
@@ -174,6 +177,15 @@ export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
   if (raison !== null || fiche === undefined) {
     p.compter(`moteur_passe_${raison ?? 'hors_liste'}`);
     return avecEtape(sortie, 'moteur_passe');
+  }
+  // Modèle prêt, valeur à renseigner (H10) : le choix est gardé (code, motif) pour la mesure, la route du jour reste l'exception, aucune planification.
+  if (p.incomplets?.has(fiche.code) === true) {
+    p.compter('moteur_valeur_a_renseigner');
+    return {
+      ...sortie, route: fiche.routeChoisie, routeAujourdhui: 'exception', modele: MODELES[fiche.code], codeMessage: fiche.code, actions: [], urgente: false,
+      motif: fiche.motifChoisi, regle: fiche.regleChoisie, prenom: null, variante: null, envoiAuPlusTot: null,
+      diagnostic: { ...sortie.diagnostic, etape: 'moteur_valeur_a_renseigner' },
+    };
   }
   p.compter('moteur_choix');
   // Porte H8 et liste fermée : un code non validé (ombre seulement) ou encore dans MESSAGES_BLOQUES n'est jamais une route du jour.

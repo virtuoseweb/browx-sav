@@ -11,20 +11,23 @@ import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
 import type { Famille } from '../../../../lib/affichage.tsx';
 import type { EtatSujet, PhraseEtat } from '../../../../lib/etat-service.ts';
-import { CODES_EQUIPE, NOM_MODELE, segmentsDe } from '../../../../lib/modeles.ts';
+import { CODES_CATALOGUE_EQUIPE, CODES_EQUIPE, NOM_MODELE, aCompleter, decouperBloc, segmentsDe } from '../../../../lib/modeles.ts';
 import { auth } from '../../../../auth.ts';
 import { lireEtatService, quiPourEquipe } from '../../reglages/etat-lu.ts';
 import { roleCourant } from '../../../../lib/role.ts';
-import { ETAT_SUJET_EQUIPE, FLUX_EQUIPE, NAVIGATION, REPONSES_TYPES } from '../../../../lib/vocabulaire-equipe.ts';
+import { ETAT_SUJET_EQUIPE, FLUX_EQUIPE, NAVIGATION, REPONSES_TYPES, VALEURS_EQUIPE } from '../../../../lib/vocabulaire-equipe.ts';
 import { REPONDRE, REPONSES_EQUIPE, libelleVariable } from '../../../../lib/vocabulaire-repondre.ts';
 import { listerReponses } from '../../../../../store/reponses-equipe.ts';
 import type { ReponseEquipe } from '../../../../../store/reponses-equipe.ts';
 import { renommer, supprimer } from '../commandes-reponses-equipe.ts';
-import { estCodeTicket } from '../../../../../core/modeles.ts';
+import { CODES_MODELE, empreinteModele, estCodeTicket, fichierDuModele, lireMd } from '../../../../../core/modeles.ts';
+import type { CodeModele } from '../../../../../core/modeles.ts';
 import { FLUX_DU_CODE } from '../../../../../store/db.ts';
-import { modelesEffectifs } from '../../../../../store/modeles.ts';
+import { modelesEffectifs, requeteValidationsActives } from '../../../../../store/modeles.ts';
 import type { ModeleEffectif } from '../../../../../store/modeles.ts';
 import { reglagesAffiches } from '../../../../../store/reglages.ts';
+import { Catalogue } from '../../../../components/catalogue-modeles.tsx';
+import type { LigneCatalogue } from '../../../../components/catalogue-modeles.tsx';
 import '../modeles.css';
 import '../../reglages/reglages.css';
 
@@ -53,12 +56,15 @@ function ListeEquipe({ modeles, p, courante }: { modeles: ModeleEffectif[]; p: P
             </div>
             <ul className="rt-liste">
               {codes.map((c) => {
-                const v = par.get(c)?.version ?? null;
+                const m = par.get(c);
+                const v = m?.version ?? null;
+                // Texte d'origine validé tel quel (copie identique au fichier) : « Texte d'origine, validé », jamais « Modifié ».
+                const origine = v !== null && m!.empreinte === empreinteModele(lireMd(fichierDuModele(c), DOSSIER_MODELES_APP));
                 return (
                   <li key={c} data-reponse={c}>
                     <Link className="rt-ligne" href={`/modeles/${c}`}>
                       <span className="rt-nom">{NOM_MODELE[c]}</span>
-                      <span className="caption secondaire">{v === null ? REPONSES_TYPES.texteOrigine : REPONSES_TYPES.modifiee(jour.format(v.creeLe), quiPourEquipe(v.auteur, courante))}</span>
+                      <span className="caption secondaire">{v === null ? REPONSES_TYPES.texteOrigine : origine ? VALEURS_EQUIPE.origineValidee : REPONSES_TYPES.modifiee(jour.format(v.creeLe), quiPourEquipe(v.auteur, courante))}</span>
                     </Link>
                   </li>
                 );
@@ -94,7 +100,7 @@ function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquip
                 <span className="rt-nom">{r.titre}</span>
                 <span className="caption secondaire">{REPONSES_EQUIPE.par(quiPourEquipe(r.creePar, courante), jour.format(r.creeLe))}</span>
               </div>
-              <pre className="rt-equipe-texte">{segmentsDe(r.texte).map((x, i) => ('variable' in x ? <span key={i} className="rt-variable">{libelleVariable(x.variable)}</span> : x.texte))}</pre>
+              <pre className="rt-equipe-texte">{segmentsDe(r.texte).map((x, i) => ('variable' in x ? <span key={i} className="rt-variable">{libelleVariable(x.variable)}</span> : 'marqueur' in x ? `{A_RENSEIGNER:${x.marqueur}}` : x.texte))}</pre>
               <div className="rt-equipe-actions">
                 <form action={renommer} className="form-ligne">
                   <input type="hidden" name="id" value={r.id} />
@@ -123,9 +129,19 @@ function ReponsesEquipe({ reponses, courante, retour }: { reponses: ReponseEquip
 
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { db } = base();
-  const [role, session, p, modeles, reponses, recherche] = await Promise.all([
-    roleCourant(), auth(), lireEtatService(), modelesEffectifs(db, DOSSIER_MODELES_APP), listerReponses(db).catch(() => []), searchParams,
+  const [role, session, p, modeles, reponses, recherche, actives] = await Promise.all([
+    roleCourant(), auth(), lireEtatService(), modelesEffectifs(db, DOSSIER_MODELES_APP, CODES_MODELE), listerReponses(db).catch(() => []), searchParams,
+    requeteValidationsActives(db),
   ]);
+  const contenuDe = new Map(actives.map((a) => [a.code, a.contenu]));
+  const versionDe = new Map(modeles.map((m) => [m.code as string, m.version]));
+  const lignes: LigneCatalogue[] = CODES_CATALOGUE_EQUIPE.map((code) => {
+    const corps = decouperBloc(contenuDe.get(code) ?? lireMd(fichierDuModele(code as CodeModele), DOSSIER_MODELES_APP))?.corps ?? '';
+    const v = versionDe.get(code) ?? null;
+    const fichier = lireMd(fichierDuModele(code as CodeModele), DOSSIER_MODELES_APP);
+    return { code, manque: aCompleter(code, corps), quand: v === null ? REPONSES_TYPES.texteOrigine : contenuDe.get(code) === fichier ? VALEURS_EQUIPE.origineValidee : REPONSES_TYPES.modifiee(jour.format(v.creeLe), quiPourEquipe(v.auteur, session?.user?.email ?? '')) };
+  });
+  const filtre = recherche.voir === 'a-completer' ? 'a_completer' : 'tous';
   // Pause ou illisible : la phrase du service, une fois ; tout en observation : « J'observe », rien ne part seul.
   const etatDit = p.cas !== 'marche' ? p.longue[0] : p.sujets.every((x) => x.etat === 'observe') ? REPONSES_TYPES.introObserve : null;
   return (
@@ -134,6 +150,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
         phrase={<p className="secondaire marge-nulle">{REPONSES_TYPES.intro}</p>} />
       {etatDit !== null && etatDit !== undefined && <p className={`rg-message rt-message rt-etat marge-nulle ${p.cas === 'marche' ? 'etat-ombre' : 'etat-echec'}`} data-cas={p.cas}>{etatDit}</p>}
       <ListeEquipe modeles={modeles} p={p} courante={session?.user?.email ?? ''} />
+      <Catalogue lignes={lignes} filtre={filtre} />
       <ReponsesEquipe reponses={reponses} courante={session?.user?.email ?? ''} retour={typeof recherche.reponse === 'string' ? recherche.reponse : null} />
       {role === 'admin' && <DetailsTechniques modeles={modeles} />}
     </>
@@ -148,7 +165,7 @@ async function DetailsTechniques({ modeles }: { modeles: ModeleEffectif[] }) {
       <section className="section rt-technique" aria-labelledby="details-techniques">
       <div className="entete-section">
         <h2 className="display-sm" id="details-techniques">Détails techniques</h2>
-        <span className="caption secondaire">Les 14 modèles, tickets Futurlog compris. Chaque enregistrement crée une version, journalisée ; sans version en base, le fichier du dépôt fait foi.</span>
+        <span className="caption secondaire">Les {modeles.length} modèles, tickets Futurlog et catalogue H10 compris. Chaque enregistrement crée une version, journalisée ; sans version en base, le fichier du dépôt fait foi.</span>
       </div>
       <div className="tableau-cadre">
         <table className="empilable md-liste">
@@ -171,7 +188,7 @@ async function DetailsTechniques({ modeles }: { modeles: ModeleEffectif[] }) {
                   <td className="code" data-libelle="Empreinte">{m.empreinte.slice(0, 12)}</td>
                   <td data-libelle="Flux et mode">
                     {flux === null
-                      ? <span className="caption secondaire">ticket Futurlog</span>
+                      ? <span className="caption secondaire">{m.code.startsWith('F') ? 'ticket Futurlog' : 'catalogue H10, hors routeur'}</span>
                       : <Link className="md-lien rangee" href="/reglages"><span className="code">{flux}</span><Marqueur famille={familleMode(mode)}>{mode ?? 'illisible'}</Marqueur></Link>}
                   </td>
                 </tr>

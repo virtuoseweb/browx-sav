@@ -11,7 +11,7 @@ describe('page /modeles : refus lisibles', () => {
     assert.equal(messageRefus('modele_invalide', 'modele_illisible:residu'), `${messageRefus('modele_invalide', 'modele_illisible').slice(0, -1)} : crochet ou accolade.`);
     assert.equal(messageRefus('version_inconnue', null), 'Version introuvable pour ce modèle.');
     assert.match(messageRefus('version_changee', null), /^Refusé : ce modèle a changé depuis l’ouverture de la page.*Rien n’a été écrit/);
-    assert.equal(Object.keys(NOM_MODELE).length, 25);
+    assert.equal(Object.keys(NOM_MODELE).length, 91);
     for (const c of CODES_EQUIPE) assert.ok(NOM_MODELE[c] !== undefined && NOM_MODELE[c] !== '', c);
     assert.equal(messageRefus('confirmation_requise', null), 'Refusé : la case de confirmation n\u2019était pas cochée.');
   });
@@ -51,7 +51,9 @@ describe('lot U7 : texte des réponses types pour l\'équipe', () => {
     for (const c of ['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22']) assert.ok(estCodeEquipe(c) && estCodeModele(c), c);
     // Chaque variable proposée à l'équipe a son libellé en mots (jamais le nom brut).
     for (const c of CODES_EQUIPE) for (const v of VARIABLES_PERMISES[c]) assert.notEqual(libelleVariable(v), v.replace(/_/g, ' '), `${c} ${v}`);
-    for (const c of ['T14', 'T17', 'F1']) assert.ok(!estCodeEquipe(c), c);
+    // T17 n'a aucun code, F1 reste à l'administration ; T14 (facture) est un message du catalogue H10, édité par l'équipe (hors routeur).
+    for (const c of ['T17', 'F1', 'F6', 'F7']) assert.ok(!estCodeEquipe(c), c);
+    assert.ok(estCodeEquipe('T14') && estCodeEquipe('T23') && estCodeEquipe('T85'));
     for (const c of CODES_EQUIPE) {
       const md = fichier(c);
       const d = decouperBloc(md);
@@ -125,9 +127,11 @@ describe('lot U7 : texte des réponses types pour l\'équipe', () => {
   });
 });
 
-// Contre-revue U7 : le texte de l'équipe ne sort jamais de son bloc ; T3 garde un seul n° ; l'auteur se dit sans adresse ; un sujet réglé
-// pour répondre seul réserve l'enregistrement à l'administration.
-import { auteurPourEquipe, controleTexte, recollerTexte, texteReserveAdmin } from './modeles.ts';
+// Contre-revue U7 : le texte de l'équipe ne sort jamais de son bloc ; T3 garde un seul n° ; l'auteur se dit sans adresse. H11 (2026-11-17) : la réserve à
+// l'administration d'un sujet qui répond seul est levée (aucune garde dans les actions).
+import { CODES_CATALOGUE_EQUIPE, aCompleter, auteurPourEquipe, controleTexte, estACompleter, marqueursDuTexte, recollerTexte, remplirMarqueurs } from './modeles.ts';
+import { CODES_NOUVEAUX, MODELES_CATALOGUE } from '../../core/catalogue-modeles.ts';
+import { fichierDuModele, lireMd, rendreNouveauDe } from '../../core/modeles.ts';
 
 describe('lot U7 (contre-revue) : garde du texte de l\'équipe', () => {
   it('corps forgé avec ``` : refusé (cloture), jamais recollé ; le .md hors du texte reste celui de l\'actif', () => {
@@ -166,15 +170,68 @@ describe('lot U7 (contre-revue) : garde du texte de l\'équipe', () => {
     assert.equal(auteurPourEquipe('CINDY@x.test ', 'cindy@x.test', false), 'vous');
   });
 
-  it('sujet réglé pour répondre seul (passages et sujet en envoi) ou réglage illisible : réservé à l\'administration', () => {
-    const r = (cron: string | null, mode: string | null) => ({ mode_cron: { effective: cron }, mode_flux_1: { effective: mode } });
-    assert.equal(texteReserveAdmin(r('envoi', 'envoi'), 'flux_1'), 'envoi');
-    assert.equal(texteReserveAdmin(r('ombre', 'envoi'), 'flux_1'), null);
-    assert.equal(texteReserveAdmin(r('envoi', 'brouillon'), 'flux_1'), null);
-    assert.equal(texteReserveAdmin(r(null, 'ombre'), 'flux_1'), 'illisible');
-    assert.equal(texteReserveAdmin(r('ombre', null), 'flux_1'), 'illisible');
-    assert.equal(texteReserveAdmin(r('envoi', 'envoi'), null), 'illisible');
-    assert.match(refusTexteEquipe('reserve_admin', null, []), /répondre seul/);
-    assert.match(refusTexteEquipe('reserve_admin', 'illisible', []), /lire/);
+  it('H11 : aucune réserve à l\'administration dans les actions des réponses types ; l\'enregistrement passe par le magasin (qui valide)', () => {
+    const src = readFileSync(new URL('../app/(app)/modeles/commandes-modeles.ts', import.meta.url), 'utf8');
+    assert.doesNotMatch(src, /reserve_admin|texteReserveAdmin|reglagesAffiches/);
+    assert.match(src, /enregistrerModele\(db, \{ auteur, code, contenu: recolle\.contenu, attendue \}/);
+  });
+});
+
+// Tranche 3a (H10) : valeurs à renseigner dans l'éditeur de l'équipe.
+describe('valeurs à renseigner (H10) : éditeur, saisie, compteur', () => {
+  const zone = MODELES_CATALOGUE.find((m) => m.nomRegistre === 'LIVRAISON_ZONE_OUI')!;
+  const md = lireMd(zone.fichier);
+  const corps = decouperBloc(md)!.corps;
+
+  it('le marqueur est un segment à part : découpé puis recollé à l\'identique, jamais pris pour une accolade tapée', () => {
+    const segs = segmentsDe(corps);
+    assert.ok(segs.some((x) => 'marqueur' in x && x.marqueur === 'zone_livree'));
+    assert.equal(texteDe(segs), corps);
+    assert.equal(signesTapes(segs), false);
+    assert.deepEqual(marqueursDuTexte(corps), ['zone_livree']);
+  });
+
+  it('chaque texte du catalogue de l\'équipe se découpe et se recolle à l\'identique', () => {
+    assert.equal(CODES_CATALOGUE_EQUIPE.length, CODES_NOUVEAUX.length - 2);
+    for (const c of CODES_CATALOGUE_EQUIPE) {
+      const m = lireMd(fichierDuModele(c as never));
+      const d = decouperBloc(m)!;
+      assert.equal(remplacerBloc(m, texteDe(segmentsDe(d.corps))), m, c);
+      assert.equal(signesTapes(segmentsDe(d.corps)), false, c);
+    }
+  });
+
+  it('saisie : la valeur remplace son marqueur (espaces réduits) ; vide, il reste ; rempli, le modèle se rend à l\'envoi', () => {
+    assert.equal(remplirMarqueurs(corps, { zone_livree: '  en   Belgique ' }).includes('Oui, nous livrons en Belgique.'), true);
+    assert.equal(remplirMarqueurs(corps, { zone_livree: '   ' }), corps);
+    const rempli = recollerTexte(md, remplirMarqueurs(corps, { zone_livree: 'en Belgique' }));
+    assert.ok('contenu' in rempli);
+    assert.match(rendreNouveauDe(zone.code as never, rempli.contenu, { prenom: 'Camille' }).corps, /en Belgique\./);
+    assert.throws(() => rendreNouveauDe(zone.code as never, md, { prenom: 'Camille' }), (e: unknown) => e instanceof ErreurModele && e.code === 'valeur_a_renseigner');
+  });
+
+  // Revue de la tranche 3a : seules les valeurs du texte, que l'équipe peut saisir, font une réponse « à compléter » ; les conditions sont listées à part.
+  it('à compléter : valeurs du texte seules ; complété dans le texte, il ne l\'est plus (les conditions restent listées) ; refus nommé en mots', () => {
+    const a = aCompleter(zone.code, corps);
+    assert.deepEqual(a.texte.map((v) => v.nom), ['zone_livree']);
+    assert.deepEqual(a.condition.map((v) => v.nom), ['noms_reconnus_zone_livree']);
+    assert.ok(estACompleter(a));
+    const apres = aCompleter(zone.code, remplirMarqueurs(corps, { zone_livree: 'en Belgique' }));
+    assert.deepEqual([apres.texte.length, apres.condition.length], [0, 1]);
+    assert.equal(estACompleter(apres), false);
+    const t21 = MODELES_CATALOGUE.find((m) => m.code === 'T21')!;
+    assert.equal(estACompleter(aCompleter(t21.code, '')), false);
+    const total = CODES_CATALOGUE_EQUIPE.filter((c) => estACompleter(aCompleter(c, decouperBloc(lireMd(fichierDuModele(c as never)))!.corps))).length;
+    assert.equal(total, 12);
+    // Toutes les valeurs du texte remplies : plus aucune réponse à compléter (14 gardent des valeurs de condition, listées à part).
+    const remplies = CODES_CATALOGUE_EQUIPE.map((c) => {
+      const corpsC = decouperBloc(lireMd(fichierDuModele(c as never)))!.corps;
+      return aCompleter(c, remplirMarqueurs(corpsC, Object.fromEntries(marqueursDuTexte(corpsC).map((n) => [n, 'valeur']))));
+    });
+    assert.equal(remplies.filter(estACompleter).length, 0);
+    assert.equal(remplies.filter((x) => x.condition.length > 0).length, 14);
+    const r = refusTexteEquipe('modele_invalide', 'marqueur_inconnu:autre', []);
+    assert.match(r, /à renseigner/);
+    assert.ok(estSurPourEquipe(r));
   });
 });

@@ -662,7 +662,7 @@ describe('ombre : moteur de conversation', () => {
     ...msg({ id: `${id}-c1`, texte: BOUTIQUE, objet: 'Question' }),
     entetes: { 'message-id': `<${id}-c1@exemple.test>`, 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' },
   }, equipe(`${id}-e1`)] });
-  function monter(moteur: { ouvert: boolean; atteint?: boolean } | undefined, brut: unknown = { modele: 'T21', citations: ['avez-vous un magasin'], confiance: 'haute' }, ids: string[] = ['m'], erreur?: unknown) {
+  function monter(moteur: { ouvert: boolean; atteint?: boolean; incomplets?: ReadonlySet<string> } | undefined, brut: unknown = { modele: 'T21', citations: ['avez-vous un magasin'], confiance: 'haute' }, ids: string[] = ['m'], erreur?: unknown) {
     const f = faux(ids.map((id) => cible(id)), Object.fromEntries(ids.map((id) => [id, filBoutique(id)])), { classifier: () => ok(autre) });
     const appels: unknown[] = [];
     const lignes: [string, number][] = [];
@@ -674,7 +674,7 @@ describe('ombre : moteur de conversation', () => {
     } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
     f.deps.version = async (...a: unknown[]) => { versions.push(a); return 'routeur-ombre'; };
     if (moteur !== undefined) {
-      f.deps.moteur = async () => ({ ouvert: moteur.ouvert, valides: new Set<string>(), plafondMensuelAtteint: moteur.atteint ?? false });
+      f.deps.moteur = async () => ({ ouvert: moteur.ouvert, valides: new Set<string>(), plafondMensuelAtteint: moteur.atteint ?? false, ...(moteur.incomplets ? { incomplets: moteur.incomplets } : {}) });
       f.deps.ecrireAppelMoteur = async (r, passageId) => { lignes.push([r.modele, passageId]); return true; };
     }
     return { f, appels, lignes, versions };
@@ -700,6 +700,16 @@ describe('ombre : moteur de conversation', () => {
     assert.deepEqual([m.versions[0]![0], (m.versions[0]![1] as { ouvert: boolean }).ouvert], [false, true]);
     assert.deepEqual(m.f.simulations.map((x) => [x.route, x.motif, x.codeMessage]), [['modele_brow_x', 'boutique_physique', 'T21']]);
     assert.equal(r.comptes.appels_moteur, 1);
+  });
+  // Revue de la tranche 3a (H10) : l'étape « modèle prêt, valeur à renseigner » par le chemin réel executerOmbre, executerPassage, deciderMoteur (doublures
+  // des sources seulement). Les codes incomplets lus par l'ombre atteignent la décision : la simulation garde le choix, jamais une route du jour.
+  it('ouvert, T21 incomplet : simulation à l\'étape moteur_valeur_a_renseigner, route du jour exception, compté ; la version reçoit les incomplets', async () => {
+    const m = monter({ ouvert: true, incomplets: new Set(['T21']) });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.deepEqual(m.f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.etape]), [['modele_brow_x', 'exception', 'T21', 'moteur_valeur_a_renseigner']]);
+    assert.equal(r.comptes.moteur_valeur_a_renseigner, 1);
+    assert.deepEqual([...((m.versions[0]![1] as { incomplets?: Set<string> }).incomplets ?? [])], ['T21']);
   });
   it('ouvert, plafond mensuel atteint au départ : aucun appel, version du moteur coupé (jamais une version « ouvert » remplie sans moteur), compté', async () => {
     const m = monter({ ouvert: true, atteint: true });
@@ -841,6 +851,22 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
       assert.deepEqual([panne.ouvert, panne.plafondMensuelAtteint], [true, true], 'lecture en échec');
     } finally {
       await base.sql`truncate appels_ia restart identity`;
+    }
+  });
+  // Revue de la tranche 3a (H10) : les codes incomplets par la VRAIE lecture (depsReelles, codesIncomplets, texte actif en base) ; marqueur posé en SQL
+  // (le magasin refuse un marqueur non déclaré pour T21), retiré ensuite.
+  it('moteur : un marqueur dans le texte actif de T21 (base) le rend incomplet ; sans version, aucun incomplet', async () => {
+    try {
+      await base.sql`insert into parametres (cle, valeur) values ('moteur_actif', 'oui')`;
+      const lire = () => depsReelles(base, BOITE, async () => { throw new Error('jamais lu'); }, () => {}).moteur!();
+      assert.deepEqual([...((await lire()).incomplets ?? ['absent'])], [], 'fichiers seuls : aucun incomplet');
+      const md = readFileSync(join(RACINE, 'templates', 'client-boutique-physique.fr.md'), 'utf8').replace('L’équipe Brow.X Professionnel ✨', '{A_RENSEIGNER:essai}\nL’équipe Brow.X Professionnel ✨');
+      assert.ok(md.includes('{A_RENSEIGNER:essai}'));
+      await base.sql`delete from modeles_versions where code = 'T21'`;
+      await base.sql`insert into modeles_versions (code, contenu, empreinte, auteur, active) values ('T21', ${md}, ${'0'.repeat(64)}, 'essai@exemple.test', true)`;
+      assert.deepEqual([...((await lire()).incomplets ?? [])], ['T21']);
+    } finally {
+      await base.sql`delete from modeles_versions where code = 'T21'`;
     }
   });
   it('s5. budget coupé à 1 : rang 1 seul, puis (espacement passé) la vraie requête rend le fil et les rangs 2 et 3 sont écrits ; complet, plus cible', async () => {

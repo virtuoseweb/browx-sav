@@ -9,10 +9,10 @@
 # Les bases se créent et se suppriment par scripts/base-jetable.mjs (paquet « postgres » de la racine) : aucun client psql ni createdb requis.
 # Échoue si un fichier échoue, si application/lib/contrats-chiffres.spec.ts est absent de la liste, si un fichier de la liste n'a pas de plancher dans plancher_de
 # ou passe moins que lui, ou si le total des tests passés tombe sous MIN_TOTAL. Un describe sauté n'entre pas dans « skipped » : seul le nombre de pass protège.
-# Planchers mesurés le 2026-11-17 sur Postgres.app 18 : 57 fichiers, 1156 tests passés (revue adverse de la tranche 4 : journal-jour +6 ; tranche 4, rapport quotidien : journal-jour +4 ; revue adverse de la tranche 2 : ombre-humain +2, plafond mensuel du moteur par la vraie lecture ; lot 3 tranche 2 : migration-0041-0042 +6, ombre-humain +3, reglages +2 ; revue de la tranche 1 : simule-base +1, passage rehaussé à 190 ; simule-base +6, ombre-humain +9, migration-0040 +2, lot 3 tranche 1, rejeu chaîné ; validations +1, revue adverse du 2026-11-17, tour 2, commande relue dans Shopify avant le ticket F2 ou F3 ; validations +8, revue adverse du 2026-11-17, ticket F2 sous garde par le vrai module d'écriture ; validations +10, migration 0038, validation humaine F2 et F3 et fiche de l'application ; passage +10, lot 8, pièce non demandée lue, G4 ; revue-simulations +2, lot 6, écarts de T16 et T18 ; chiffres-sav-lecture +1, revue du lot 5, réponse d'attente hors des faits du service ; aujourdhui +27 et demandes-base +1, lot 5, « répondu seule » et demande d'une réponse d'attente sur base ; revue-simulations +2, lot 1 du 2026-11-16, migration 0036 et avis T13 à T18 ; demandes-base +2, lot L0 ; simule-base +7, lot L3 et décisions orphelines ; simule-base +11, lot 0 et sa revue adverse ; revue-simulations +4, ombre-humain +10, lots L0 et L2 et leur revue ; passage +1, lot L1), 0 sauté (MIN_TOTAL = total mesuré, 1156 ; la somme des planchers est inférieure tant que certains fichiers gardent un plancher plus bas que leur mesure). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
+# Planchers mesurés le 2026-11-18 sur Postgres.app 18 : 58 fichiers, 1165 tests passés (revue adverse de la tranche 3a : migration-0043 +1, valeur effacée refusée par le magasin ; ombre-humain +2, étape « valeur à renseigner » par executerOmbre et codes incomplets par la vraie lecture ; tranche 3a, catalogue H10 et H11 : migration-0043 +6 ; revue adverse de la tranche 4 : journal-jour +6 ; tranche 4, rapport quotidien : journal-jour +4 ; revue adverse de la tranche 2 : ombre-humain +2, plafond mensuel du moteur par la vraie lecture ; lot 3 tranche 2 : migration-0041-0042 +6, ombre-humain +3, reglages +2 ; revue de la tranche 1 : simule-base +1, passage rehaussé à 190 ; simule-base +6, ombre-humain +9, migration-0040 +2, lot 3 tranche 1, rejeu chaîné ; validations +1, revue adverse du 2026-11-17, tour 2, commande relue dans Shopify avant le ticket F2 ou F3 ; validations +8, revue adverse du 2026-11-17, ticket F2 sous garde par le vrai module d'écriture ; validations +10, migration 0038, validation humaine F2 et F3 et fiche de l'application ; passage +10, lot 8, pièce non demandée lue, G4 ; revue-simulations +2, lot 6, écarts de T16 et T18 ; chiffres-sav-lecture +1, revue du lot 5, réponse d'attente hors des faits du service ; aujourdhui +27 et demandes-base +1, lot 5, « répondu seule » et demande d'une réponse d'attente sur base ; revue-simulations +2, lot 1 du 2026-11-16, migration 0036 et avis T13 à T18 ; demandes-base +2, lot L0 ; simule-base +7, lot L3 et décisions orphelines ; simule-base +11, lot 0 et sa revue adverse ; revue-simulations +4, ombre-humain +10, lots L0 et L2 et leur revue ; passage +1, lot L1), 0 sauté (MIN_TOTAL = total mesuré, 1165 ; la somme des planchers est inférieure tant que certains fichiers gardent un plancher plus bas que leur mesure). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
 set -u
 
-MIN_TOTAL=1156
+MIN_TOTAL=1165
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -40,7 +40,7 @@ plancher_de() {
     jobs/jamais-deux-reponses-freres.test.ts) echo 34 ;;
     jobs/jamais-deux-reponses.test.ts) echo 19 ;;
     jobs/main-fil.test.ts) echo 12 ;;
-    jobs/ombre-humain.test.ts) echo 48 ;;
+    jobs/ombre-humain.test.ts) echo 50 ;;
     jobs/passage.test.ts) echo 190 ;;
     jobs/rattacher-clients.test.ts) echo 3 ;;
     jobs/rattraper-categories.test.ts) echo 9 ;;
@@ -61,6 +61,7 @@ plancher_de() {
     store/envois-manuels.test.ts) echo 14 ;;
     store/migration-0040.test.ts) echo 2 ;;
     store/migration-0041-0042.test.ts) echo 6 ;;
+    store/migration-0043.test.ts) echo 7 ;;
     store/ombre-humain.test.ts) echo 30 ;;
     store/propositions.test.ts) echo 12 ;;
     store/reglages.test.ts) echo 34 ;;
