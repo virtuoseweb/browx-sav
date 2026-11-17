@@ -337,6 +337,12 @@ export function nonLatineSelonLaBase(texte: string): boolean {
   return partNonLatine(texte).nonLatines >= 3;
 }
 
+// Dossier validé (F2, F3 ; revue adverse du 2026-11-17, tour 2) : commande que l'équipe a déjà traitée, ou annulée. Mêmes faits que l'exécuteur
+// relit dans Shopify avant le ticket (jobs/actions.ts, preparerTicketValide).
+function commandeDejaTraitee(c: CommandeLue): boolean {
+  return c.annulee || c.etat === 6 || c.remboursement || c.retourExistant || c.articleRembourse;
+}
+
 function plausible(
   c: { etat: number; creeeIlYaJours: number | null; expedieeIlYaJours: number | null; livreeIlYaJours: number | null },
   intention: Intention,
@@ -683,6 +689,9 @@ export function router(e: Entree): Sortie {
     if (dossier === 'flux_3') {
       if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F2');
       const cmdDossier = e.commandes[e.fil.numeroDossier ?? ''];
+      // Revue adverse du 2026-11-17, tour 2 : une commande annulée, remboursée, avec un retour ou un article remboursé a déjà été traitée par
+      // l'équipe ; aucun ticket. Commande non lue ici : l'exécuteur la relit dans Shopify juste avant le ticket (jobs/actions.ts) et refuse aussi.
+      if (cmdDossier !== undefined && commandeDejaTraitee(cmdDossier)) return exception('commande_deja_traitee', '§5.3 F2 (déjà traitée)');
       return avecEnvoi({
         route: 'flux_3',
         codeMessage: 'T5',
@@ -695,6 +704,7 @@ export function router(e: Entree): Sortie {
     if (e.fil.dossierDejaTicket) return exception('dossier_deja_ticket', '§5.3 F3');
     const cmd = e.commandes[e.fil.numeroDossier ?? ''];
     if (!cmd || !cmd.etatRelu) return exception('etat_non_relu', 'R14 a, §5.3 F3');
+    if (commandeDejaTraitee(cmd)) return exception('commande_deja_traitee', '§5.3 F3 (déjà traitée)');
     if (cmd.etat !== 90) return exception('f3_exige_statut_livre', '§5.3 F3');
     return avecEnvoi({
       route: 'flux_4',
@@ -710,7 +720,7 @@ export function router(e: Entree): Sortie {
   if (aPiece) {
     diag.etape = 'piece_jointe';
     if (e.fil.etat === 'JUSTIFICATIFS_DEMANDES' || e.fil.etat === 'ATTESTATION_ATTENDUE') {
-      const autresNumeros = numerosStricts(uniteBrute).filter((n) => formaterNumero(n) !== e.fil.numeroDossier);
+      const autresNumeros = numerosStricts(parties.join('\n\n')).filter((n) => formaterNumero(n) !== e.fil.numeroDossier);
       const texteALire =
         L.resolution ||
         famillesActives.length > 0 ||
@@ -912,10 +922,15 @@ export function router(e: Entree): Sortie {
   // --- N° de commande (étape 3, R5) ---
   diag.etape = 'numero';
   const brutNumeros = [e.objet, ...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), texteReponse].join('\n');
+  // Textes distincts séparés par une ligne vide (revue adverse du 2026-11-17, tour 2) : un retour à la ligne simple ne borne plus une phrase de
+  // l'extracteur, la ligne vide si. `contexteNumeros` : le message entier, lu par la garde d'autre commande du n° annoncé (numerosAnnonces).
+  const messagesSepares = e.messages.map((m) => m.texte);
+  const contexteNumeros = [e.objet, ...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), ...messagesSepares].join('\n\n');
   const strictCorps = numerosStricts(
-    [...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), texteReponse].join('\n'),
+    [...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), ...messagesSepares].join('\n\n'),
+    contexteNumeros,
   );
-  const strictObjet = numerosStricts(e.objet);
+  const strictObjet = numerosStricts(e.objet, contexteNumeros);
   const forts = new Set<string>([...strictCorps, ...(objetNotification ? [] : strictObjet)]);
   const faibles = new Set<string>(objetNotification ? strictObjet.filter((n) => !forts.has(n)) : []);
   if (numeroForce !== null) forts.add(chiffres(numeroForce));
@@ -947,7 +962,8 @@ export function router(e: Entree): Sortie {
   // « > » et tout ce qui suit un en-tête de citation reconnu (« Le … a écrit : », « De : … Envoyé : », séparateurs). Un n° écrit sous la citation
   // n'est donc pas écrit. strictCorps reste inchangé pour les autres contrôles (deux n°, n° faible, non ancrés).
   const strictEcrit = numerosStricts(
-    [...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), ...e.messages.map((m) => m.texte)].map((t) => stripQuoted(t)).join('\n'),
+    [...(enPrecision && e.fil.messageOrigine ? [e.fil.messageOrigine] : []), ...e.messages.map((m) => m.texte)].map((t) => stripQuoted(t)).join('\n\n'),
+    contexteNumeros,
   );
   const nRetenu = numeroRetenu === null ? null : chiffres(numeroRetenu);
   const numeroEcrit =

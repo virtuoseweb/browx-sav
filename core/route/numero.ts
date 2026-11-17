@@ -1,4 +1,6 @@
 // Extraction des n° de commande (spec R5) : extracteur strict (qui agit) et extracteur large (qui bloque T6).
+import { stripQuoted } from '../anonymize.ts';
+import { autreCommandeEvoqueeAnnonce } from './lexiques.ts';
 import { corrigerFautes, distanceEdition1, jetons, plier } from './texte.ts';
 
 // Ancres repliées (lettres doublées réduites) ; en, es, it, de depuis le 2026-11-10 (« order », « pedido », « ordine »,
@@ -35,7 +37,9 @@ function reparerAncres(replie: string): string {
 }
 
 // N° fort ou faible porté après une ancre ou un « # » : « 15 873 » se lit 15873 (espace ordinaire, insécable, fine).
-export function numerosStricts(texte: string): string[] {
+// S'y ajoute le n° annoncé par une formule (numerosAnnonces) ; `contexte` : le message entier (objet et corps), lu par la garde d'autre commande
+// de l'annonce (par défaut, le texte lui-même).
+export function numerosStricts(texte: string, contexte: string = texte): string[] {
   const replie = reparerAncres(plier(texte));
   const trouves: string[] = [];
   const ancre = `(?:${ANCRES.join('|')})`;
@@ -43,7 +47,145 @@ export function numerosStricts(texte: string): string[] {
   const reDiese = /(?:^| )#(\d{5})(?!\d)/g;
   for (const m of replie.matchAll(re)) trouves.push(chiffres(m[1]!));
   for (const m of replie.matchAll(reDiese)) trouves.push(chiffres(m[1]!));
+  trouves.push(...numerosAnnonces(texte, contexte));
   return [...new Set(trouves)];
+}
+
+// --- Formule d'annonce (2026-11-17) ---
+// « mon numéro de commande est 15432 », « order number: 15432 », « mi número de pedido es 15432 », « il numero d'ordine è 15432 »,
+// « meine Bestellnummer ist 15432 ». Liste fermée, lue sur le texte brut (deux-points et ponctuation conservés) : un nom de la commande
+// au singulier, au plus deux mots de liaison (« numéro », « number », « Nr. », « ID »…), puis un verbe d'état au présent ou un deux-points,
+// puis le n° à la forme de la boutique (règle de l'ancre : 5 chiffres ou « 12 345 », « # » ou « n° » permis devant). Rien d'autre entre le
+// nom et le n° : ni ponctuation de phrase, ni article, ni négation, ni retour à la ligne. Hors citation (stripQuoted). Au doute, rien :
+// le n° reste au seul extracteur large, qui interdit d'agir (exception « n° probable non ancré »).
+const ESPACE = '[ \\t\\u00a0\\u202f]';
+const NOM_ANNONCE = '(?:commande|cde|cmd|order|pedido|ordine|bestellung|bestellnummer)';
+const LIAISON_ANNONCE = '(?:number|nummer|num[eé]ro|n[°º]\\.?|no\\.|nr\\.?|id)';
+// « è » seul pour l'italien : « e » sans accent est la conjonction « et ».
+const VERBE_ANNONCE = '(?:est|is|es|è|ist|lautet)';
+const ANNONCE_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}-])${NOM_ANNONCE}(?:${ESPACE}+${LIAISON_ANNONCE}){0,2}` +
+    `(?:${ESPACE}*:|${ESPACE}+${VERBE_ANNONCE}(?:${ESPACE}*:)?)${ESPACE}*` +
+    `(?:(?:#|n[°º]\\.?|no\\.|nr\\.?)${ESPACE}*)?(\\d{2}${ESPACE}\\d{3}|\\d{5})(?![\\p{L}\\p{N}])`,
+  'giu',
+);
+// Ce qui suit le n° et en fait un autre nombre : suite de chiffres (téléphone, décimale, date, fraction), montant ou unité,
+// ville sur la même ligne (code postal). Deux expressions : sous le drapeau « i », \p{Lu} prendrait aussi les minuscules.
+const SUITE_NOMBRE = new RegExp(
+  `^(?:${ESPACE}*[.,/\\-]?\\d|${ESPACE}*(?:[€$£%]|(?:eur|euros?|usd|chf|dollars?|ttc|ht)(?![\\p{L}\\p{N}])))`,
+  'iu',
+);
+const SUITE_VILLE = /^[ \t  ,]*\p{Lu}[\p{L}'’-]+/u;
+// Liste ADMISE des mots entre le début de la phrase et le nom (revue adverse du 2026-11-17) : salutation, politesse, déterminant,
+// préposition, liaison, conjonction. Tout autre mot (ordinal « 1ère », « primo », « earlier », élision « l'autre », « CP », « PLZ »,
+// « zip », composé « Rechnungsnummer », « d'expédition », nom propre…) refuse : au doute, le n° reste au seul extracteur large.
+// Repliés comme le texte (« Hallo » devient « halo », « dell' » devient « del »).
+export const AVANT_ADMIS = new Set(
+  [
+    'bonjour', 'bonsoir', 'salut', 'madame', 'monsieur', 'mesdames', 'messieurs', 'hello', 'hi', 'hey', 'hola', 'buenos', 'buenas', 'dias',
+    'tardes', 'buongiorno', 'buonasera', 'salve', 'hallo', 'guten', 'tag', 'morgen', 'abend', 'merci', 'thanks', 'thank', 'you', 'gracias',
+    'grazie', 'danke', 'voici', 'here', 'is', 'ecco', 'hier', 'ist', 're', 'oui', 'yes', 'alors', 'pour', 'info', 'team', 'sorry', 'desole',
+    'desolee',
+    'mon', 'ma', 'le', 'la', 'l', 'my', 'the', 'mi', 'el', 'il', 'mio', 'mia', 'mein', 'meine', 'meiner', 'die', 'der',
+    'de', 'd', 'du', 'of', 'del', 'dell', 'di',
+    'numero', 'number', 'nummer', 'no', 'nr', 'num', 'id',
+    'et', 'and', 'y', 'e', 'und',
+  ].map(plier),
+);
+// Liste ADMISE des mots entre le n° et la fin de sa phrase : politesse seule. Aucune conjonction, aucun pronom, aucun « si » ni « mais » :
+// sinon « 15644 et c'est l'ancienne », « 15644, je parle de la première » rouvriraient la classe « autre commande » après le n°.
+// Ville en minuscule (« la rochelle », « saint-andré »), parenthèse, tiret, deux-points refusent. Une capitale juste après reste
+// refusée (SUITE_VILLE) ; « 15432. Je n'ai rien reçu » est admis (le point devant une capitale finit la phrase).
+export const SUITE_ADMISE = new Set(
+  [
+    'merci', 'beaucoup', 'thanks', 'thank', 'you', 'thx', 'svp', 'sil', 'vous', 'plait', 'please', 'cordialement', 'regards', 'kind', 'best',
+    'gracias', 'por', 'favor', 'saludos', 'grazie', 'mille', 'per', 'favore', 'cordiali', 'saluti', 'danke', 'bitte', 'schon', 'mit',
+    'freundlichen', 'grussen', 'bonne', 'journee', 'soiree', 'have', 'a', 'nice', 'day',
+  ].map(plier),
+);
+// Abréviations après lesquelles un point ne finit pas la phrase (« tracking no. of my order », « Sendungs-Nr. meiner Bestellung »).
+const ABREVIATIONS = new Set(
+  ['no', 'nr', 'nro', 'n', 'num', 'nb', 'tel', 'ref', 'art', 'st', 'ste', 'mme', 'mr', 'm', 'dr', 'cf', 'ex', 'env', 'etc', 'nos', 'nrs'].map(plier),
+);
+
+// Fin de phrase à la position i de lu (« . » « ! » « ? » « ; » ou ligne vide). Un retour à la ligne simple (« \n », « \r\n ») vaut une espace :
+// le texte brut d'un e-mail est souvent coupé à 72-78 colonnes au milieu d'une phrase (revue adverse du 2026-11-17, « Il mio primo\nordine è
+// 15644 ») ; seule une ligne vide (paragraphe) ou la fin du texte borne la lecture. Un point ne finit la phrase que suivi de la fin du texte, d'une
+// ligne vide ou d'un blanc (retour à la ligne simple compris) puis d'une capitale, et s'il ne suit pas une abréviation : au doute, la phrase
+// continue (plus de mots à admettre, donc plus de refus).
+const BLANC_OU_LIGNE = '(?:[ \\t\\u00a0\\u202f\\r]|\\n)';
+const APRES_POINT_FINAL = new RegExp(`^(?:${BLANC_OU_LIGNE}*$|${ESPACE}*\\r?\\n${ESPACE}*\\r?\\n|${BLANC_OU_LIGNE}+\\p{Lu})`, 'u');
+// Le « \n » en i ouvre-t-il une ligne vide ? Seuls des blancs horizontaux (et « \r ») le séparent du « \n » suivant. Lu à rebours
+// (debutDePhrase), le premier « \n » d'une ligne vide la borne aussi : la phrase y commence, le second « \n » n'est qu'un blanc.
+function ouvreLigneVide(lu: string, i: number): boolean {
+  for (let k = i + 1; k < lu.length; k++) {
+    if (lu[k] === '\n') return true;
+    if (!/[ \t\u00a0\u202f\r]/.test(lu[k]!)) return false;
+  }
+  return false;
+}
+function finDePhrase(lu: string, i: number): boolean {
+  const c = lu[i]!;
+  if (c === '\n') return ouvreLigneVide(lu, i);
+  if (c === '!' || c === '?' || c === ';') return true;
+  if (c !== '.') return false;
+  if (!APRES_POINT_FINAL.test(lu.slice(i + 1))) return false;
+  const mot = /[\p{L}°º]+$/u.exec(lu.slice(0, i));
+  return !(mot && ABREVIATIONS.has(plier(mot[0])));
+}
+
+function debutDePhrase(lu: string, debutNom: number): string {
+  for (let i = debutNom - 1; i >= 0; i--) if (finDePhrase(lu, i)) return lu.slice(i + 1, debutNom);
+  return lu.slice(0, debutNom);
+}
+
+// Suite du n° jusqu'à la fin de sa phrase (finDePhrase) : vide, ou une virgule ou un point facultatifs puis des mots tous dans SUITE_ADMISE.
+const BLANC_DEBUT = new RegExp(`^${BLANC_OU_LIGNE}+`, 'u');
+function suiteAdmise(suite: string): boolean {
+  let fin = suite.length;
+  for (let i = 0; i < suite.length; i++) {
+    if (finDePhrase(suite, i)) {
+      fin = i;
+      break;
+    }
+  }
+  const phrase = suite.slice(0, fin);
+  const r = phrase.replace(BLANC_DEBUT, '').replace(/^[,.]/, '').replace(BLANC_DEBUT, '');
+  if (r !== '' && !/^\p{L}/u.test(r)) return false;
+  return jetons(plier(phrase)).every((j) => SUITE_ADMISE.has(j));
+}
+
+// Mots qui en font un autre n° (suivi, client, facture, téléphone…), une autre commande (ancienne, précédente, autre…) ou une
+// négation. Aucun n'est dans AVANT_ADMIS (test) ; garde de surcroît. Repliés comme le texte.
+export const AVANT_REFUSE = new Set(
+  [
+    'suivi', 'tracking', 'seguimiento', 'spedizione', 'tracciamento', 'sendung', 'sendungsnummer', 'colis', 'parcel', 'paquete', 'pacco', 'paket',
+    'facture', 'invoice', 'factura', 'fattura', 'rechnung', 'client', 'cliente', 'customer', 'kunde', 'kunden', 'kundennummer',
+    'telephone', 'phone', 'tel', 'telefono', 'telefon', 'postal', 'siret', 'retour', 'return', 'devolucion', 'reso', 'rucksendung',
+    'ancienne', 'ancien', 'autre', 'precedente', 'premiere', 'derniere', 'deuxieme', 'seconde', 'nouvelle', 'other', 'another', 'previous',
+    'old', 'first', 'last', 'new', 'second', 'otra', 'otro', 'anterior', 'primera', 'ultima', 'nueva', 'altro', 'altra', 'vecchio', 'vecchia',
+    'prima', 'ultimo', 'nuovo', 'nuova', 'andere', 'anderen', 'alte', 'alten', 'vorherige', 'erste', 'letzte', 'neue',
+    'pas', 'non', 'jamais', 'ni', 'not', 'nicht', 'kein', 'keine', 'nest', 'isnt',
+  ].map(plier),
+);
+
+// Revue adverse du 2026-11-17, tour 2 : le n° annoncé n'est strict que si le message entier (`contexte`, citation comprise : au doute, plus de
+// refus) n'évoque pas une autre commande (autreCommandeEvoqueeAnnonce) ; « Ma commande est 15644. C'était ma première, la nouvelle n'est jamais
+// arrivée » n'en donne aucun. Un nom de commande composé par un trait d'union (« re-commande », « re-order ») n'est pas une annonce.
+export function numerosAnnonces(texte: string, contexte: string = texte): string[] {
+  const lu = stripQuoted(texte);
+  const out: string[] = [];
+  if (autreCommandeEvoqueeAnnonce(contexte) || autreCommandeEvoqueeAnnonce(lu)) return out;
+  for (const m of lu.matchAll(ANNONCE_RE)) {
+    const fin = m.index! + m[0].length;
+    const suite = lu.slice(fin);
+    if (SUITE_NOMBRE.test(suite) || SUITE_VILLE.test(suite) || !suiteAdmise(suite)) continue;
+    // Tous les mots entre le début de la phrase (ligne comprise) et le nom : liste admise, jamais un mot refusé.
+    const avant = jetons(plier(debutDePhrase(lu, m.index!)));
+    if (!avant.every((j) => AVANT_ADMIS.has(j) && !AVANT_REFUSE.has(j))) continue;
+    out.push(chiffres(m[1]!));
+  }
+  return out;
 }
 
 // Code postal : cinq chiffres suivis d'un nom de ville (majuscule) ou précédés de « code postal » / « CP ».

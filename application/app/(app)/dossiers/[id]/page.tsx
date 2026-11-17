@@ -42,6 +42,15 @@ import { DemanderSurLaDemande, EnqueteBrute, EnqueteVerifiee } from './enquete-v
 import { ReponseSimuleeLue, VueEquipe } from './vue-equipe.tsx';
 import type { Bloquant, DonneesDemande } from './vue-equipe.tsx';
 import { valeurFil } from '../../../../lib/demandes-base.ts';
+import { FicheValidation } from '../../../../components/fiche-validation.tsx';
+import type { OffreValidation, PropsFiche } from '../../../../components/fiche-validation.tsx';
+import { quand } from '../../../../lib/demandes.ts';
+import { valeurEmpreinte } from '../../../../lib/pieces-jointes.ts';
+import { piecesProposees } from '../../../../lib/validation-dossier.ts';
+import type { FilsAffiches, Lecture } from '../../../../lib/lecture-directe.ts';
+import { reglagesAvantEcriture, reglagesOuverts } from '../../../../../store/db.ts';
+import { FLUX_DU_TICKET, derniereDecisionDuFil, ficheDeDecision, validationsDuDossier } from '../../../../../store/validations.ts';
+import { annulerValidation, relancerValidation, valider } from './commandes-validation.ts';
 import { lireSousCategoriesDeDossiers } from '../../../../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 
@@ -91,6 +100,14 @@ function Relancer({ dossierId, fils, retour }: { dossierId: number; fils: string
       </form>
     </Section>
   );
+}
+
+// Fiche de validation (migration 0038) : les pièces viennent de la lecture de Gmail déjà lancée par la page, attendue ici sous Suspense.
+async function FicheValidationLue({ p, lecture, filId, boite }: { p: PropsFiche; lecture: Promise<Lecture<FilsAffiches>> | null; filId: string | null; boite: string | null }) {
+  if (p.offre === null || filId === null || lecture === null) return <FicheValidation {...p} />;
+  const l = await lecture.catch(() => null);
+  const fil = l?.etat === 'ok' ? l.valeur.fils.find((f) => f.id === filId) ?? null : null;
+  return <FicheValidation {...p} proposees={fil === null ? null : piecesProposees(fil.messages, boite)} />;
 }
 
 const COMMANDES_RETROUVEES_AFFICHEES = 2; // commandes retrouvées lues pour « Ce que j'ai vérifié » (les plus récentes)
@@ -174,6 +191,24 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const laisseeParLaCarte = cartes.length > 0 && cartes[cartes.length - 1]!.manque !== null;
   const avisRetour = retourAvis(recherche);
   const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
+  // Fiche de validation : ouverte par la dernière décision du routeur d'un fil (pièces rattachées, flux_3 ou flux_4) ; lectures en échec : pas de fiche.
+  const [validations, offres, envoiF2, envoiF3] = await Promise.all([
+    validationsDuDossier(db, d.id).catch(() => []),
+    Promise.all(filsReponse.map(async (f) => ({ f, o: ficheDeDecision(await derniereDecisionDuFil(db, d.id, f).catch(() => null)) }))),
+    reglagesAvantEcriture(db, FLUX_DU_TICKET.F2).then(reglagesOuverts, () => false),
+    reglagesAvantEcriture(db, FLUX_DU_TICKET.F3).then(reglagesOuverts, () => false),
+  ]);
+  const offre = offres.find((x) => x.o !== null) ?? null;
+  const enAttente = validations.find((v) => v.statut === 'validee' && v.ticket === null) ?? null;
+  const ficheProps: PropsFiche = {
+    dossierId: d.id,
+    offre: offre === null || offre.o === null ? null : { fil: valeurFil(offre.f), code: offre.o.code, vu: valeurEmpreinte(offre.o.messageVu), commande: offre.o.commande } satisfies OffreValidation,
+    proposees: null, validations, filValidation: enAttente === null ? null : valeurFil(enAttente.filId),
+    envoiOuvert: { F2: envoiF2, F3: envoiF3 }, priseEnMain: offre !== null && mains.some((m) => m.filId === offre.f && m.etat === 'HUMAIN'),
+    lancement: jetonDeclencheur(process.env) !== null,
+    retour: typeof recherche.validation === 'string' ? recherche.validation : null, champ: typeof recherche.champ === 'string' ? recherche.champ : null,
+    quand: (le) => quand(le, maintenant), valider, relancer: relancerValidation, annuler: annulerValidation,
+  };
   const x: DonneesDemande = {
     d, cartesParReponse, fils: filsReponse, chronologie, groupe: faits.groupe, recuLe: faits.recuLe, recuSource: faits.recuSource, actionsDesDecisions, ombre: traitement?.ombre ?? null, reponseGmailLe: faits.reponseGmailLe, clienteAttend: faits.clienteAttend, clienteApresHumain: faits.clienteApresHumain, sujet: faits.sujet, sousCategorie, reglages, jeton: jetonDeclencheur(process.env) !== null, mains, aTraiter,
     bloques, autresFils, lecture,
@@ -192,6 +227,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         autres={autres.length === 0 ? null : <AutresDemandes demandes={autres} maintenant={maintenant} />}
+        validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
           reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}
       />

@@ -44,12 +44,13 @@ describe('seul déclencheur de passage du dépôt', () => {
     assert.doesNotMatch(source, /console\.|NEXT_PUBLIC_/);
   });
 
-  it('quatre appelants seulement, chacun avec son mode littéral : réglages (courant), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), campagnes (campagne, manuels)', () => {
+  it('cinq appelants seulement, chacun avec son mode littéral : réglages (courant), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels)', () => {
     const racine = new URL('../../', import.meta.url);
     const appelants = sources().filter((f) => f !== MODULE && /\blancerPassage\(/.test(readFileSync(new URL(f, racine), 'utf8'))).sort();
     assert.deepEqual(appelants, [
       'application/app/(app)/campagnes/commandes-campagne.ts',
-      'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts', 'application/app/(app)/reglages/commandes-reglages.ts',
+      'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts',
+      'application/app/(app)/dossiers/[id]/commandes-validation.ts', 'application/app/(app)/reglages/commandes-reglages.ts',
     ]);
     // Lot L9 : `campagne` à la création d'une relance (intention journalisée par creerCampagne, issue notée ensuite), `manuels` UNE fois à la
     // fin d'une campagne message (terminerCampagne ne rend `lancer` qu'une fois), journalisé comme l'envoi manuel.
@@ -70,7 +71,17 @@ describe('seul déclencheur de passage du dépôt', () => {
     const ordre = ['controlerRelance(', 'journaliserRelanceFil(', 'lancerPassage(', 'noterIssueLancement('].map((x) => relance.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((a, b) => a - b), ordre);
-    const reglages = readFileSync(new URL(appelants[3]!, racine), 'utf8');
+    // Migration 0038 : la validation d'une réclamation lance le même passage `fil`, une seule fois, après ses contrôles et l'écriture de la ligne ;
+    // l'intention est journalisée avant l'appel et l'issue notée sur la même ligne (fonction `lancer`).
+    const validation = readFileSync(new URL(appelants[3]!, racine), 'utf8');
+    assert.deepEqual([...validation.matchAll(/lancerPassage\(([^;]*)\);/g)].map((m) => m[1]), ["jeton, { mode: 'fil', fil: filId }"]);
+    const ordreL = ['async function lancer(', 'jetonDeclencheur(', 'journaliserRelanceFil(', 'lancerPassage(', 'noterIssueLancement('].map((x) => validation.indexOf(x));
+    assert.ok(ordreL.every((i) => i > 0), String(ordreL));
+    assert.deepEqual([...ordreL].sort((a, b) => a - b), ordreL);
+    const ordreV = ['export async function valider(', 'jetonDeclencheur(process.env) === null', 'preparerValidation(', 'reserverValidation(db', 'await lancer(db'].map((x) => validation.indexOf(x, validation.indexOf('export async function valider(')));
+    assert.ok(ordreV.every((i) => i > 0), String(ordreV));
+    assert.deepEqual([...ordreV].sort((a, b) => a - b), ordreV);
+    const reglages = readFileSync(new URL(appelants[4]!, racine), 'utf8');
     assert.deepEqual([...reglages.matchAll(/lancerPassage\(jeton, [^;]*;/g)].map((m) => m[0]), ["lancerPassage(jeton, 'courant');"]);
     assert.match(reglages, /journaliserLancement\(db, \{ auteur: adresse, role, mode: 'courant' \}\)/);
     assert.doesNotMatch(reglages, /manuels|champ\(f, 'mode'\)/);

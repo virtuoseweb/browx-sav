@@ -475,6 +475,69 @@ export const reponsesEquipe = pgTable('reponses_equipe', {
   check('reponses_equipe_cree_par', sql`char_length(${t.creePar}) between 1 and 200`),
 ]);
 
+// --- Validation humaine d'un dossier avant F2 ou F3 (migration 0038, docs/flux-erreur-produit.md étape 3 bis, docs/flux-livre-non-recu.md) ---
+// Un membre de l'équipe valide les preuves dans la fiche de la demande ; la ligne est son geste : qui (`auteur`), quand, quel ticket (F2 ou F3),
+// pour quelle commande, avec quelles pièces et quelles valeurs saisies. Le passage `fil` lancé ensuite lit la ligne (jobs/entree.ts : état
+// VALIDE_HUMAIN), et le module d'écriture (jobs/actions.ts) ouvre le ticket après avoir tout relu. Ni octet ni nom de fichier de la cliente, ni son
+// texte : `pieces` garde l'identifiant Gmail du message, le rang MIME de la pièce, un nom généré, le format constaté et la taille ; `message_cite`
+// (F2) : l'identifiant Gmail du message de la cliente cité dans le ticket, dont le texte est relu en mémoire au moment du ticket. `message_vu` :
+// dernier message de la cliente montré à la validation ; un message plus récent périme la validation. `variables` : champs fermés
+// (CHAMPS_VALIDATION, store/validations.ts), saisis par l'équipe, contrôlés avant l'écriture et par les contraintes ci-dessous.
+export const CODES_VALIDATION = ['F2', 'F3'] as const satisfies readonly CodeAction[];
+export type CodeValidation = (typeof CODES_VALIDATION)[number];
+export const STATUTS_VALIDATION = ['validee', 'annulee'] as const;
+export type StatutValidation = (typeof STATUTS_VALIDATION)[number];
+export const CHAMPS_VALIDATION = {
+  F2: ['sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus'],
+  F3: ['date_livraison', 'signature_livraison'],
+} as const satisfies Record<CodeValidation, readonly string[]>;
+export const PIECES_VALIDATION_MAX = 3; // plafond de CreateSupportRequest (connecteur du support Futurlog)
+export interface PieceValidee {
+  message: string; // identifiant Gmail du message qui porte la pièce
+  partie: string; // rang MIME (partId de Gmail, 'r' pour la racine), stable d'une lecture à l'autre
+  rang: number; // ordre dans le ticket, de 1 à 3
+  fichier: string; // nom généré (piece-1.jpg), jamais celui de la cliente
+  format: 'jpeg' | 'png' | 'pdf'; // format constaté par la signature du contenu à la validation
+  taille: number; // octets constatés à la validation
+}
+const champsSql = (champs: readonly string[]) => sql.raw(`array[${champs.map((c) => `'${c}'`).join(', ')}]`);
+const champsPresents = (v: unknown, champs: readonly string[]) =>
+  sql.join(champs.map((c) => sql`char_length(${v} ->> ${sql.raw(`'${c}'`)}) between 1 and 200 and jsonb_typeof(${v} -> ${sql.raw(`'${c}'`)}) = 'string'`), sql` and `);
+
+export const validationsDossier = pgTable('validations_dossier', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  filId: text('fil_id').notNull().references(() => fils.id),
+  codeAction: text('code_action').$type<CodeValidation>().notNull(),
+  commande: text('commande').notNull(), // '#15400'
+  auteur: text('auteur').notNull(), // adresse du membre connecté (jamais une cliente)
+  messageVu: text('message_vu').notNull(),
+  messageCite: text('message_cite'),
+  variables: jsonb('variables').$type<Record<string, string>>().notNull(),
+  pieces: jsonb('pieces').$type<PieceValidee[]>().notNull(),
+  statut: text('statut').$type<StatutValidation>().notNull().default('validee'),
+  annulePar: text('annule_par'),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  annuleLe: instant('annule_le'),
+}, (t) => [
+  unique('validations_dossier_code').on(t.dossierId, t.codeAction),
+  index('validations_dossier_fil').on(t.filId),
+  check('validations_dossier_code_action', sql`${t.codeAction} in (${liste(CODES_VALIDATION)})`),
+  check('validations_dossier_statut', sql`${t.statut} in (${liste(STATUTS_VALIDATION)})`),
+  check('validations_dossier_commande', sql`${t.commande} ~ '^#[0-9]{5}$'`),
+  check('validations_dossier_auteur_court', sql`char_length(${t.auteur}) between 1 and 200`),
+  check('validations_dossier_annule_par_court', sql`char_length(${t.annulePar}) <= 200`),
+  // F2 cite un message de la cliente ; F3 n'en cite aucun.
+  check('validations_dossier_message_cite', sql`(${t.codeAction} = 'F2') = (${t.messageCite} is not null)`),
+  // Champs fermés : chaque champ du code présent, texte de 1 à 200 caractères, aucun autre champ. Une clé absente rend NULL : coalesce la refuse.
+  check('validations_dossier_variables', sql`coalesce(jsonb_typeof(${t.variables}) = 'object' and case ${t.codeAction}
+    when 'F2' then ${champsPresents(t.variables, CHAMPS_VALIDATION.F2)} and (${t.variables} - ${champsSql(CHAMPS_VALIDATION.F2)}) = '{}'::jsonb
+    when 'F3' then ${champsPresents(t.variables, CHAMPS_VALIDATION.F3)} and (${t.variables} - ${champsSql(CHAMPS_VALIDATION.F3)}) = '{}'::jsonb
+    else false end, false)`),
+  // Les deux modèles disent que les justificatifs sont joints : au moins une pièce, au plus trois.
+  check('validations_dossier_pieces', sql`coalesce(jsonb_typeof(${t.pieces}) = 'array' and jsonb_array_length(${t.pieces}) between 1 and ${sql.raw(String(PIECES_VALIDATION_MAX))}, false)`),
+]);
+
 export const envoisManuels = pgTable('envois_manuels', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   filId: text('fil_id').notNull().references(() => fils.id),

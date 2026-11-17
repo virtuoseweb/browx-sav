@@ -8,7 +8,7 @@ import { LEXIQUE_ES } from './lexique-es.ts';
 import { LEXIQUE_IT } from './lexique-it.ts';
 import { corrigerFautes, jetons, motif, nie, plier, positions } from './texte.ts';
 
-export const VERSION_LEXIQUES = '2026-11-17.5'; // .5 du 17 : arbitrage (porte du suivi retirée, pictogramme ignoré, signature après formule de politesse) ; .4 du 17 : revue adverse, tour 4 (nombres admis de T13 et T16, champ « Commande » de T18, pictogramme hors vocabulaire) ; .3 du 17 : revue adverse, tour 3 (vocabulaire fermé du suivi, signature par noms connus, T13 sans négation, T16 par proposition, T9 retour sans négation et à objet unique) ; .2 du 17 : revue adverse (vocabulaires fermés de T9, T13, T16 et T18, retour construit, proposition de partenariat, plusieurs commandes évoquées) ; .1 du 17 : revue finale (argent rendu élargi et retour nié, T16 et T18 par condition positive, symptômes de santé) ; .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
+export const VERSION_LEXIQUES = '2026-11-17.6'; // .6 du 17 : revue adverse de l'annonce, tour 2 (autre commande évoquée par un ordinal ou un adjectif d'altérité : autreCommandeEvoqueeAnnonce) ; .5 du 17 : arbitrage (porte du suivi retirée, pictogramme ignoré, signature après formule de politesse) ; .4 du 17 : revue adverse, tour 4 (nombres admis de T13 et T16, champ « Commande » de T18, pictogramme hors vocabulaire) ; .3 du 17 : revue adverse, tour 3 (vocabulaire fermé du suivi, signature par noms connus, T13 sans négation, T16 par proposition, T9 retour sans négation et à objet unique) ; .2 du 17 : revue adverse (vocabulaires fermés de T9, T13, T16 et T18, retour construit, proposition de partenariat, plusieurs commandes évoquées) ; .1 du 17 : revue finale (argent rendu élargi et retour nié, T16 et T18 par condition positive, symptômes de santé) ; .2 : lot 4 (« mes deux commandes », « mes 2 commandes », « les 2 commandes ») ; .3 : revue du lot 4 (autre commande, plusieurs envois, fr en es it) ; .4 : lot 6 (DEFAUT découpé en dommage visible et défaut fonctionnel, DEMARCHAGE) ; .5 : revue du lot 6 (T16 : « ouvert » hors dommage visible, rien et aucun, emballage, T16_BLOQUANTS ; T18 : PARTENARIAT_ECRIT, PAS_UN_PARTENARIAT, agence)
 
 // Langues comprises (Simon, 2026-11-10) : la réponse part toujours en français avec les modèles de Brow.X.
 export const LANGUES_COMPRISES = ['fr', 'en', 'es', 'it', 'de'] as const;
@@ -749,6 +749,44 @@ const PLUSIEURS_COMMANDES = compiler([
 ]);
 export function plusieursCommandesEvoquees(texteBrut: string): boolean {
   return aUnMotif(plier(texteBrut), PLUSIEURS_COMMANDES);
+}
+
+// N° lu par la formule d'annonce (core/route/numero.ts, numerosAnnonces ; revue adverse du 2026-11-17, tour 2) : il n'est strict que si le MESSAGE
+// ENTIER n'évoque pas une autre commande. Au filet R6 (plusieursCommandesEvoquees) s'ajoutent, pour ce seul contrôle, les ordinaux et adjectifs
+// d'altérité employés seuls (« C'était ma première, la nouvelle n'est jamais arrivée », « It was my first, the new one never came ») : un mot
+// d'ALTERITE_ANNONCE à trois mots au plus d'un nom de commande ou d'un verbe (VERBES_ANNONCE, être, avoir, arriver, recevoir, commander…). Le filet
+// R6 n'en reçoit rien : « ma première commande » y reste la fidélité. Au doute, aucun n° strict : la demande reste à l'équipe.
+const ALTERITE_ANNONCE = compilerSansElisionMin([
+  'premier|premiere|premieres|1er|1ere|1re|nouvel|nouvele|nouveles|nouveau|nouveaux|ancien*|dernier|derniere|dernieres|precedent*',
+  'first|1st|new|newer|old|older|last|latest|previous|primer|primera|primero|nueva|nuevo|vieja|viejo|ultima|ultimo|prima|primo|nuova|nuovo',
+  'vecchia|vecchio|erste*|neue|neuen|neuer|alte|alten|alter|letzte*|vorherige*',
+]);
+const NOMS_ANNONCE = compilerSansElisionMin([
+  'comande*|cde|cmd|colis|paquet*|envoi*|one|order*|parcel*|package*|pedido*|paquete*|ordine|ordini|paco|pachi|bestelung*|paket*|sendung*|lieferung*',
+]);
+const VERBES_ANNONCE = compilerSansElisionMin([
+  'est|etait|etaient|cest|cetait|nest|netait|a|ai|as|ont|avait|sont|arive*|recu|recue|recus|recues|pase|pasee|livre|livree|livres|livrees|envoye*|expedie*|venu|venue|parti|partie',
+  'is|was|were|are|has|have|had|came|arived|received|got|ordered|placed|delivered|shiped|sent|isnt|wasnt',
+  'es|era|fue|ha|he|lego|legado|legada|recibi*|pedi|hice|enviad*|entregad*',
+  'e|ho|arivat*|ricevut*|ordinat*|spedit*|consegnat*',
+  'ist|war|hat|habe|kam|angekomen|erhalten|bestelt|geliefert|verschickt|versendet',
+]);
+function compilerSansElisionMin(sources: string[]): RegExp[] {
+  return sources.map((src) => motif(src, 0));
+}
+const FENETRE_ALTERITE = 3;
+export function autreCommandeEvoqueeAnnonce(texteBrut: string): boolean {
+  const replie = plier(texteBrut);
+  if (aUnMotif(replie, PLUSIEURS_COMMANDES)) return true;
+  const js = jetons(replie);
+  const est = (j: string, re: RegExp[]): boolean => re.some((r) => new RegExp(r.source).test(j));
+  for (let i = 0; i < js.length; i++) {
+    if (!est(js[i]!, ALTERITE_ANNONCE)) continue;
+    for (let k = Math.max(0, i - FENETRE_ALTERITE); k <= Math.min(js.length - 1, i + FENETRE_ALTERITE); k++) {
+      if (k !== i && (est(js[k]!, NOMS_ANNONCE) || est(js[k]!, VERBES_ANNONCE))) return true;
+    }
+  }
+  return false;
 }
 
 // Proposition de partenariat construite (revue adverse, 2026-11-17, T18) : un verbe de proposition ou de souhait affirmé (propose, aimerais,

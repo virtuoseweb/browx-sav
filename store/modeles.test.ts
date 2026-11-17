@@ -88,7 +88,9 @@ describe('modèles versionnés : codes et migration 0013', () => {
     assert.equal(ordres[1], `ALTER TABLE "modeles_versions" ADD CONSTRAINT "modeles_versions_code" CHECK ("modeles_versions"."code" in (${CODES_MODELE.map((c) => `'${c}'`).join(', ')}));`);
     assert.doesNotMatch(sql, /\b(DELETE|UPDATE|RENAME|TRUNCATE)\b/);
     const { entries } = JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; tag: string; when: number }[] };
-    const [avant, e] = entries.slice(-2);
+    // 0037 et celle qui la précède (une migration plus récente peut la suivre : 0038, validations_dossier).
+    const i = entries.findIndex((x) => x.tag === '0037_modeles_versions_codes_t10_t18');
+    const [avant, e] = [entries[i - 1], entries[i]];
     assert.equal(e!.tag, '0037_modeles_versions_codes_t10_t18');
     assert.equal(e!.idx, avant!.idx + 1);
     assert.ok(e!.when > avant!.when);

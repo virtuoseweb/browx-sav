@@ -272,6 +272,10 @@ export interface ReglagesEcriture {
   disjoncteurOuvert: boolean; // disjoncteur_<flux> : 'ouvert' coupe le flux
 }
 
+// Mode envoi de bout en bout : arrêt coupé, envoi actif, flux en envoi, disjoncteur fermé. Lu par jobs/actions.ts avant toute écriture externe
+// et par la fiche de validation de l'application (le ticket ne part pas tant que c'est faux).
+export const reglagesOuverts = (r: ReglagesEcriture): boolean => !r.arret && r.envoiActif && r.modeFlux === 'envoi' && !r.disjoncteurOuvert;
+
 function cleDeFlux(flux: string): string {
   if (!FLUX.includes(flux)) throw new Error('flux inconnu');
   return flux;
@@ -353,6 +357,13 @@ export interface EtatDuFil {
 export async function etatDuFil(db: Db, filId: string): Promise<EtatDuFil | null> {
   const [ligne] = await db.select({ etat: fils.etat, dernierMessage: fils.dernierMessage, historyId: fils.historyId }).from(fils).where(eq(fils.id, filId));
   return ligne ?? null;
+}
+
+// État du fil relu sous verrou partagé dans la transaction de réservation d'un ticket (jobs/actions.ts, depotReel) : « Je m'en occupe »
+// (store/reglages.ts, prendreLaMain) verrouille la même ligne en premier, donc l'un attend l'autre et un HUMAIN validé avant est vu. null : fil inconnu.
+export async function etatFilVerrouille(db: Pick<Db, 'select'>, filId: string): Promise<string | null> {
+  const [ligne] = await db.select({ etat: fils.etat }).from(fils).where(eq(fils.id, filId)).for('share');
+  return ligne?.etat ?? null;
 }
 
 // Une décision ou un état écrit remet le compteur d'échecs à 0 : il ne compte que les passages en échec de suite.
@@ -761,7 +772,7 @@ export function requeteEnvoisAReconcilier(db: Pick<Db, 'select'>, depuis: Date) 
     .where(and(inArray(envois.statut, ['prevu', 'ambigu']), gt(envois.creeLe, depuis)));
 }
 
-// Décisions d'envoi effectif d'un passage antérieur mort ou dont une exception n'a pu s'écrire (hors rejeu, route non bloquée, sans F1 : le ticket a ses
+// Décisions d'envoi effectif d'un passage antérieur mort ou dont une exception n'a pu s'écrire (hors rejeu, route non bloquée, sans F1, F2 ni F3 : le ticket a ses
 // propres requêtes) qui n'ont ni ligne `envois` posée depuis leur écriture (même fil, même modèle : une ligne reprise par une décision plus
 // récente a un cree_le neuf, donc ne compte pas pour l'ancienne) ni exception à la clé `decision:<id>` : le processus est mort entre
 // l'enregistrement de la décision et `planifier` (passage `interrompu`), ou l'écriture de l'exception de `planifier` a échoué elle aussi
@@ -775,7 +786,7 @@ export function requeteDecisionsSansLigne(db: Pick<Db, 'select'>, passageId: num
     .from(decisions).innerJoin(passages, eq(passages.id, decisions.passageId))
     .where(and(
       eq(passages.mode, 'envoi'), eq(passages.statut, 'echec'), inArray(passages.erreur, [...ERREURS_PASSAGE_SANS_LIGNE]), ne(decisions.passageId, passageId), gt(decisions.decideLe, depuis), not(like(decisions.versionRouteur, REJEU)),
-      eq(decisions.routeAujourdhui, decisions.route), sqlBrut`${decisions.codeMessage} is not null`, sqlBrut`not (${decisions.actions} @> '["F1"]'::jsonb)`,
+      eq(decisions.routeAujourdhui, decisions.route), sqlBrut`${decisions.codeMessage} is not null`, sqlBrut`not (${decisions.actions} @> '["F1"]'::jsonb or ${decisions.actions} @> '["F2"]'::jsonb or ${decisions.actions} @> '["F3"]'::jsonb)`,
       sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = ${decisions.codeMessage} and e."cree_le" >= ${decisions.decideLe})`,
       sqlBrut`not exists (select 1 from "decisions" x where x."message_gmail" = 'decision:' || ${decisions.id})`,
     ));
@@ -813,7 +824,7 @@ export function requeteTicketsAReconcilier(db: Pick<Db, 'select'>) {
     .from(tickets).innerJoin(decisions, eq(decisions.id, tickets.decisionId)).where(eq(tickets.statut, 'prevu'));
 }
 
-// Tickets `cree` d'un passage antérieur dont le fil n'a aucune ligne envois T2 posée depuis la création du ticket (processus coupé avant la
+// Tickets `cree` d'un passage antérieur dont le fil n'a aucune ligne envois de son e-mail (T2, T5 ou T8) posée depuis la création du ticket (processus coupé avant la
 // planification de l'e-mail, ou planification en échec ; une ligne reprise par une autre décision a un cree_le neuf, donc ne compte pas) et aucune exception à la clé `ticket:<id>:<décision>` (jobs/actions.ts, ticketOuvertSansEmail) : un ticket réel
 // que rien ne suit. L'exception écrite, le ticket sort de la requête.
 export function requeteTicketsCreesSansEmail(db: Pick<Db, 'select'>, passageId: number) {
@@ -821,7 +832,8 @@ export function requeteTicketsCreesSansEmail(db: Pick<Db, 'select'>, passageId: 
     .from(tickets).innerJoin(decisions, eq(decisions.id, tickets.decisionId))
     .where(and(
       eq(tickets.statut, 'cree'), ne(tickets.passageId, passageId),
-      sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = 'T2' and e."cree_le" >= ${tickets.creeLe})`,
+      // E-mail qui suit chaque ticket : T2 après F1, T5 après F2, T8 après F3 (core/route.ts) ; écrit en littéraux (aucun paramètre dans le CASE).
+      sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = (case "tickets"."code_action" when 'F1' then 'T2' when 'F2' then 'T5' when 'F3' then 'T8' end) and e."cree_le" >= ${tickets.creeLe})`,
       sqlBrut`not exists (select 1 from "decisions" x where x."message_gmail" = 'ticket:' || ${tickets.id} || ':' || ${tickets.decisionId})`,
     ));
 }

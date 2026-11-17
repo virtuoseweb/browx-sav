@@ -22,6 +22,9 @@ function Icone({ genre }: { genre: GenreIcone }) {
   return <svg className="pj-icone" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" data-icone={genre}>{TRAITS[genre]}</svg>;
 }
 
+// Nom d'une pièce écrit par la cliente, porté par `data-texte-cliente` : repris par la fiche de validation (components/fiche-validation.tsx).
+export const NomPiece = ({ nom }: { nom: string }) => <span className="pj-nom" data-texte-cliente="">{nom}</span>;
+
 export function PiecesJointes({ dossierId, filId, messageId, pieces }: { dossierId: number; filId: string; messageId: string; pieces: PieceAffichee[] | undefined }) {
   if (pieces === undefined || pieces.length === 0) return null;
   return (

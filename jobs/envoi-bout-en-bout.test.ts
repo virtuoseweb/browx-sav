@@ -13,6 +13,8 @@ import { creerEcriture } from './actions.ts';
 import type { DepotEcriture, ExceptionEnvoi, LigneDue } from './actions.ts';
 import type { PaireObservation } from './entree.ts';
 import { executerPassage } from './passage.ts';
+import type { DemandeTicket } from '../connectors/futurlog-support.ts';
+import type { ValidationLue } from '../store/validations.ts';
 import type { Sources, Stockage } from './passage.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
@@ -76,6 +78,12 @@ function monde(classif: () => SortieClassifieur) {
   const comptes: Record<string, number> = {};
   let horloge = PASSAGE_1;
   let tickets = 0;
+  // Migration 0038 : validations du fil (comme store/validations.ts : dejaTicket recalculé sur les tickets créés), pièces relues, tickets créés.
+  const validations = new Map<string, Omit<ValidationLue, 'dejaTicket'>>();
+  const octets = new Map<string, Uint8Array>();
+  const ticketsCrees: DemandeTicket[] = [];
+  const ticketsOuverts: { commande: string; code: string }[] = [];
+  let appelsClassifieur = 0;
 
   const ok = (s: SortieClassifieur): ResultatClassifieur => ({ ok: true, modele: 'faux', sortie: s, usage });
   const sources: Sources = {
@@ -84,8 +92,14 @@ function monde(classif: () => SortieClassifieur) {
     lireExpeditions: async () => [expedition, expedition2],
     commandeParNom: async (nom) => (nom === '#15400' ? commande : nom === '#15401' ? commande2 : null),
     commandesDuClient: async () => [commande],
-    classifierA: async () => ok(classif()),
-    classifierB: async () => ok(classif()),
+    classifierA: async () => {
+      appelsClassifieur++;
+      return ok(classif());
+    },
+    classifierB: async () => {
+      appelsClassifieur++;
+      return ok(classif());
+    },
   };
   const stockage: Stockage = {
     etatDuFil: async (filId) => etats.get(filId) ?? null,
@@ -106,6 +120,11 @@ function monde(classif: () => SortieClassifieur) {
           && (citees.length === 0 || e.commande === null || e.commande === undefined || citees.includes(e.commande)))
       .map((e) => ({ codeMessage: e.codeMessage, statut: e.statut, le: horloge, commande: e.commande ?? null, filId: e.filId, intention: decisions.find((d) => d.id === e.decisionId)?.A?.intention ?? null })),
     ticketF1: async () => ({ etat: null, ouvert: false }),
+    validationDuFil: async (filId) => {
+      const v = validations.get(filId);
+      return v === undefined ? null : { ...v, dejaTicket: ticketsOuverts.some((t) => t.commande === v.commande && t.code === v.codeAction) };
+    },
+    blocagesRelance: async () => ({ autos: [], manuels: [], ticketsF1: [] }),
     enregistrer: async (d, etat, rattachement) => {
       rattachements.push([d.filId, rattachement.eluFilId]);
       decisions.push({ ...d, id: decisions.length + 1 });
@@ -150,7 +169,11 @@ function monde(classif: () => SortieClassifieur) {
       Object.assign(envois.find((x) => x.id === id)!, { statut: issue.statut, detail: issue.detail ?? null });
     },
     aReconcilier: async () => [],
-    reserverTicket: async () => ++tickets,
+    reserverTicket: async (l) => {
+      ticketsOuverts.push({ commande: l.commande, code: l.codeAction });
+      return ++tickets;
+    },
+    validation: async (filId) => (await stockage.validationDuFil!(filId)),
     issueTicket: async () => {},
     ticketsAReconcilier: async () => [],
     ticketsCreesSansEmail: async () => [],
@@ -165,27 +188,38 @@ function monde(classif: () => SortieClassifieur) {
         envoyes.push(d);
         return { id: `g${envoyes.length}`, threadId: null };
       },
-      commandeShopify: async () => null,
+      // Commande #15400 présente et saine dans Shopify : relue juste avant le ticket F2 (revue adverse du 2026-11-17, tour 2) ; toute autre : absente.
+      commandeShopify: async (n) => (n === '#15400'
+        ? { prenom: null, creeeLe: null, annulee: false, remboursement: false, retourExistant: false, articleRembourse: false, statutExpedition: 'FULFILLED' }
+        : null),
       suivi: async () => null, // suivi Futurlog relu à l'exécution (T10 à T12) : commande absente, toute ligne T10 à T12 serait annulée (etat_change)
-      creerTicket: async () => ({ ticket: '1', logId: 1 }),
+      creerTicket: async (d) => {
+        ticketsCrees.push(d);
+        return { ticket: '1', logId: 1 };
+      },
+      lirePiece: async (messageId, attachmentId) => octets.get(`${messageId}/${attachmentId}`)!,
       horloge: () => horloge,
       attendre: async () => {},
     },
   });
   const tous = modesFluxDeLignes([1, 2, 3, 4].map((n) => ({ cle: `mode_flux_${n}`, valeur: 'envoi' })).concat([{ cle: 'mode_precision', valeur: 'envoi' }]));
   let passageId = 0;
-  async function passer(quand: Date, filsDuPassage: string[]) {
+  // `fil` : passage `fil` (relance d'un seul fil, celle que lance la validation dans l'application), décidé de nouveau.
+  async function passer(quand: Date, filsDuPassage: string[], fil: string | null = null) {
     liste = filsDuPassage;
     horloge = quand;
     passageId++;
     const bilan = await executerPassage(sources, stockage, {
       boite: BOITE, maintenant: quand, curseur: '2026-11-09T15:00:00.000Z', passageId, passage: '11h', versionRouteur: 'routeur-test', mode: 'envoi', modesFlux: tous,
-      apresDecision: ecriture.apresDecision, journal: () => {},
+      apresDecision: ecriture.apresDecision, journal: () => {}, ...(fil === null ? {} : { fil }),
     });
     Object.assign(comptes, bilan.comptes);
     return bilan;
   }
-  return { rattachements, fils, decisions, etats, envois, exceptions, envoyes, ecriture, passer, comptes, planifie: () => envois.filter((e) => e.statut === 'planifie') };
+  return {
+    rattachements, fils, decisions, etats, envois, exceptions, envoyes, ecriture, passer, comptes, planifie: () => envois.filter((e) => e.statut === 'planifie'),
+    validations, octets, ticketsCrees, appelsClassifieur: () => appelsClassifieur,
+  };
 }
 
 describe('doublon avant le premier envoi : un envoi planifie compte comme un envoi (R4, doublon 7 jours), de bout en bout', () => {
@@ -357,5 +391,52 @@ describe('fil qui bouge entre la décision et l\'envoi : le passage suivant repr
     w.fils.a = { id: 'a', messages: [msg({ id: 'a1' }), msg({ id: 'a2', date: '2026-11-10T11:00:00Z', entetes: { 'auto-submitted': 'auto-replied' } })] };
     await w.ecriture.executerDus();
     assert.deepEqual([w.envois[0]!.statut, w.envoyes.length, w.exceptions.length], ['envoye', 1, 0]);
+  });
+});
+
+// Migration 0038 : la validation de l'équipe, puis le passage `fil` qu'elle lance, par le vrai passage, le vrai routeur et le vrai module d'écriture.
+// Limite (revue adverse du 2026-11-17, tasks/todo.md VALIDATION-FICHE-INATTEIGNABLE) : la validation est POSÉE PAR LE DÉCOR (w.validations.set). En
+// production, la fiche qui l'écrit ne s'ouvre jamais (aucun fil n'atteint `pieces_rattachees` : états d'attente non alimentés) ; ce test prouve la
+// suite à partir d'une validation, pas le chemin depuis la décision du routeur.
+describe('validation posée par le décor puis passage `fil` : F2 et T5 (pas depuis une décision du routeur)', () => {
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const valider = (w: ReturnType<typeof monde>, vu: string) => w.validations.set('a', {
+    id: 1, dossierId: 1, filId: 'a', codeAction: 'F2', commande: '#15400', auteur: 'membre@exemple.test', messageVu: vu, messageCite: 'a1', creeLe: PASSAGE_1,
+    variables: { sku: 'LL1274980', quantite: '1', produit_et_quantite_commandes: '1 × Teinte brune', produit_et_quantite_recus: '1 × Teinte blonde' },
+    pieces: [{ message: 'a1', partie: '2', rang: 1, fichier: 'piece-1.jpg', format: 'jpeg', taille: JPEG.byteLength }],
+  });
+  const filAvecPhoto = (w: ReturnType<typeof monde>) => {
+    w.fils.a = { id: 'a', messages: [{
+      ...msg({ id: 'a1', entetes: AUTHENTIFIE, texte: 'Bonjour, j\'ai reçu la mauvaise teinte, voici la photo.' }), piecesJointes: true,
+      pieces: [{ cle: '2', nom: 'IMG_0001.jpeg', type: 'image/jpeg', taille: JPEG.byteLength, attachmentId: 'x1', enLigne: false, emailJoint: false }],
+    }] };
+    w.octets.set('a1/x1', JPEG);
+  };
+
+  it('le passage `fil` décide VALIDE_HUMAIN sans classifieur, ouvre F2 avec la pièce relue, planifie T5 ; relancé, il ne rouvre rien', async () => {
+    const w = monde(() => nonRecu);
+    filAvecPhoto(w);
+    valider(w, 'a1');
+    await w.passer(PASSAGE_1, [], 'a');
+    const d = w.decisions.at(-1)!;
+    assert.deepEqual([d.sortie.route, d.sortie.motif, d.sortie.codeMessage, d.sortie.actions], ['flux_3', 'dossier_valide_f2_t5', 'T5', ['F2']]);
+    assert.equal(w.appelsClassifieur(), 0, 'aucun appel de A ni de B');
+    assert.deepEqual(w.ticketsCrees.map((t) => [t.commande, t.pieces.map((p) => p.nom)]), [['#15400', ['piece-1.jpg']]]);
+    assert.match(w.ticketsCrees[0]!.message, /Message de la cliente :\n\nBonjour, j'ai reçu la mauvaise teinte, voici la photo\./);
+    assert.deepEqual(w.envois.map((e) => [e.codeMessage, e.commande, e.statut]), [['T5', '#15400', 'planifie']]);
+    await w.passer(PASSAGE_2, [], 'a');
+    const second = w.decisions.at(-1)!;
+    assert.deepEqual([second.sortie.route, second.sortie.motif, w.ticketsCrees.length], ['exception', 'dossier_deja_ticket', 1]);
+  });
+
+  it('un message de la cliente arrivé après la validation la périme : décidé comme tout fil, aucun ticket', async () => {
+    const w = monde(() => nonRecu);
+    filAvecPhoto(w);
+    valider(w, 'a1');
+    w.fils.a!.messages.push(msg({ id: 'a2', entetes: AUTHENTIFIE, date: '2026-11-10T08:00:00Z', texte: 'Finalement je garde le produit, merci.' }));
+    await w.passer(PASSAGE_1, [], 'a');
+    const d = w.decisions.at(-1)!;
+    assert.notEqual(d.sortie.motif, 'dossier_valide_f2_t5');
+    assert.deepEqual([w.ticketsCrees.length, d.sortie.actions.includes('F2')], [0, false]);
   });
 });

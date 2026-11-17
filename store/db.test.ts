@@ -420,11 +420,11 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     for (const c of ['"decisions"."fil_id"', '"decisions"."demandeur_hache"', '"tickets"."decision_id"']) assert.ok(q.sql.includes(c), c);
   });
 
-  it('tickets cree sans e-mail : cree, d\'un autre passage, sans ligne T2 du fil depuis le ticket, sans exception à la clé du ticket', () => {
+  it('tickets cree sans e-mail : cree, d\'un autre passage, sans ligne de son e-mail (T2 après F1, T5 après F2, T8 après F3) du fil depuis le ticket, sans exception à la clé du ticket', () => {
     const q = requeteTicketsCreesSansEmail(db, 12).toSQL();
     assert.match(q.sql, /inner join "decisions" on "decisions"\."id" = "tickets"\."decision_id" where \("tickets"\."statut" = \$1 and "tickets"\."passage_id" <> \$2 and /);
     assert.deepEqual(q.params, ['cree', 12]);
-    assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = 'T2' and e\."cree_le" >= "tickets"\."cree_le"\)/);
+    assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = \(case "tickets"\."code_action" when 'F1' then 'T2' when 'F2' then 'T5' when 'F3' then 'T8' end\) and e\."cree_le" >= "tickets"\."cree_le"\)/);
     assert.match(q.sql, /not exists \(select 1 from "decisions" x where x\."message_gmail" = 'ticket:' \|\| "tickets"\."id" \|\| ':' \|\| "tickets"\."decision_id"\)/);
   });
 
@@ -434,12 +434,12 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     assert.deepEqual(q.params, ['planifie', null, 5, 'prevu']);
   });
 
-  it('décisions sans ligne : passage antérieur interrompu ou à exception non écrite, en mode envoi, hors rejeu, route non bloquée, sans F1, sans ligne posée depuis la décision ni exception à decision:<id>', () => {
+  it('décisions sans ligne : passage antérieur interrompu ou à exception non écrite, en mode envoi, hors rejeu, route non bloquée, sans F1, F2 ni F3, sans ligne posée depuis la décision ni exception à decision:<id>', () => {
     const depuis = new Date('2026-09-11T00:00:00Z');
     const q = requeteDecisionsSansLigne(db, 12, depuis).toSQL();
     assert.match(q.sql, /inner join "passages" on "passages"\."id" = "decisions"\."passage_id" where \("passages"\."mode" = \$1 and "passages"\."statut" = \$2 and "passages"\."erreur" in \(\$3, \$4\) and "decisions"\."passage_id" <> \$5 and "decisions"\."decide_le" > \$6 and not "decisions"\."version_routeur" like \$7 and "decisions"\."route_aujourdhui" = "decisions"\."route" and /);
     assert.deepEqual(q.params.slice(0, 6), ['envoi', 'echec', 'interrompu', 'exception_non_ecrite', 12, depuis.toISOString()], 'seulement un passage mort ou à exception non écrite : jamais une lecture partielle ordinaire');
-    assert.match(q.sql, /"decisions"\."code_message" is not null and not \("decisions"\."actions" @> '\["F1"\]'::jsonb\)/);
+    assert.match(q.sql, /"decisions"\."code_message" is not null and not \("decisions"\."actions" @> '\["F1"\]'::jsonb or "decisions"\."actions" @> '\["F2"\]'::jsonb or "decisions"\."actions" @> '\["F3"\]'::jsonb\)/);
     assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = "decisions"\."code_message" and e\."cree_le" >= "decisions"\."decide_le"\)/);
     assert.match(q.sql, /not exists \(select 1 from "decisions" x where x\."message_gmail" = 'decision:' \|\| "decisions"\."id"\)/);
   });

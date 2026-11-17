@@ -635,7 +635,7 @@ export function objetClassifieur(f: FilAnalyse): string {
 
 // N° à lire : extracteur strict du routeur sur l'objet et l'unité, plus les n° cités par A et B ('#15400').
 export function numerosCites(f: FilAnalyse, A: SortieClassifieur | null, B: SortieClassifieur | null): string[] {
-  const n = new Set(numerosStricts([f.objet, texteUnite(f)].join('\n')));
+  const n = new Set(numerosStricts([f.objet, texteUnite(f)].join('\n\n'))); // ligne vide : deux paragraphes, comme dans le routeur
   for (const s of [A, B]) {
     const c = s?.numero ? chiffres(s.numero) : '';
     if (/^\d{5}$/.test(c)) n.add(c);
@@ -970,10 +970,19 @@ export interface EtatStocke {
   envoiTente: boolean;
   ticketF1: Contexte['ticketF1'];
   ticketF1Ouvert: boolean;
+  // Validation humaine du dossier (migration 0038, store/validations.ts), lue par jobs/passage.ts seulement si elle porte sur le message décidé
+  // (message_vu) : le fil passe VALIDE_HUMAIN et le routeur décide F2 puis T5, ou F3 puis T8 (core/route.ts, R11 c). Absente : null.
+  validation?: ValidationEntree | null;
+}
+
+export interface ValidationEntree {
+  dossier: 'flux_3' | 'flux_4'; // F2 : flux 3 ; F3 : flux 4
+  numero: string; // '#15400', la commande validée
+  dejaTicket: boolean; // un ticket (commande, code) existe hors `echec`
 }
 
 export const SANS_ETAT_STOCKE: EtatStocke = {
-  plafondParPassage: null, historiqueEnvois: [], modeleDejaEnvoye: null, envoiTente: false, ticketF1: null, ticketF1Ouvert: false,
+  plafondParPassage: null, historiqueEnvois: [], modeleDejaEnvoye: null, envoiTente: false, ticketF1: null, ticketF1Ouvert: false, validation: null,
 };
 
 export function historiqueDesEnvois(lus: EnvoiLu[], maintenant: Date): Entree['historiqueEnvois'] {
@@ -987,13 +996,16 @@ export function historiqueDesEnvois(lus: EnvoiLu[], maintenant: Date): Entree['h
 // est une exception (R3, reponse_apres_modele) et non un nouveau cas, sinon un second modèle part ou la décision reste muette. T9 garde
 // ses gardes propres au routeur (reprise de la route, seconde T9 et seconde demande interdites, C11). Les états d'attente
 // (EN_ATTENTE_NUMERO_COMMANDE, JUSTIFICATIFS_DEMANDES, ATTESTATION_ATTENDUE) ne sont pas alimentés : leurs reprises mènent à des
-// actions (rattachement_pieces, fiche_validation_humaine) que jobs/actions.ts n'exécute pas ; décision de Simon.
+// actions (rattachement_pieces, fiche_validation_humaine) que jobs/actions.ts n'exécute pas ; décision de Simon. VALIDE_HUMAIN l'est (migration
+// 0038) : seulement par une validation de l'équipe dans l'application (EtatStocke.validation), jamais déduit d'un e-mail.
 export function etatApresEnvoi(dernierEnvoye: string | null): EtatFil {
   return dernierEnvoye === null || dernierEnvoye === 'T9' ? 'NOUVEAU' : 'AUTO';
 }
 
 export function construireEntree(p: ParametresEntree): Entree {
   const f = p.fil;
+  // Un fil humain le reste : une validation ne l'emporte jamais sur une reprise par l'équipe (R11 a avant R11 c).
+  const v = f.humain ? null : p.stocke.validation ?? null;
   return {
     contexte: {
       maintenant: p.maintenant.toISOString(),
@@ -1017,16 +1029,16 @@ export function construireEntree(p: ParametresEntree): Entree {
     exclusion: f.exclusion,
     expediteur: f.expediteur,
     fil: {
-      etat: f.humain ? 'HUMAIN' : etatApresEnvoi(p.stocke.modeleDejaEnvoye),
+      etat: f.humain ? 'HUMAIN' : v !== null ? 'VALIDE_HUMAIN' : etatApresEnvoi(p.stocke.modeleDejaEnvoye),
       messagesSortants: f.messagesSortants,
       modeleDejaEnvoye: p.stocke.modeleDejaEnvoye,
       messageOrigine: null,
       precisionVariante: null,
-      numeroDossier: null,
-      dossier: null,
-      validationHumaine: false,
-      messageHumainPosterieurAValidation: false,
-      dossierDejaTicket: false,
+      numeroDossier: v?.numero ?? null,
+      dossier: v?.dossier ?? null,
+      validationHumaine: v !== null,
+      messageHumainPosterieurAValidation: false, // un message après la validation la périme : jobs/passage.ts ne la lit pas (message_vu)
+      dossierDejaTicket: v?.dejaTicket ?? false,
       t6Envoye: p.stocke.modeleDejaEnvoye === 'T6',
       reponduParBrouillon: false,
       envoiAmbigu: p.stocke.envoiTente ? { messageSortantDansFil: false } : null,

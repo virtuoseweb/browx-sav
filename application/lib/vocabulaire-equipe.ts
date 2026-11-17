@@ -426,6 +426,9 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   envoi_annule_mouvement_plus_recent: 'Colis sans mouvement récent au moment de l\'envoi : à vérifier',
   envoi_annule_trop_tard_a_revoir: 'Annulation ou modification trop tard, à revoir au moment de l\'envoi : à vous de répondre',
   envoi_annule_commande_deja_traitee: 'Commande annulée, remboursée, retournée ou introuvable au moment de l\'envoi : à vérifier',
+  // Revue adverse du 2026-11-17, tour 2 : réclamation Futurlog (F2, F3) retenue, la commande relue dans Shopify n'est plus à réclamer ou pas lue.
+  ticket_commande_deja_traitee: 'Réclamation non envoyée : commande annulée, remboursée, retournée ou introuvable, à vérifier',
+  ticket_commande_illisible: 'Réclamation non envoyée : commande pas lue dans Shopify, à vérifier',
   manuel_brouillon_equipe_autre_fil: BROUILLON_EQUIPE,
   // Lot 5 (2026-11-16) : annulation ou modification trop tard que le service ne traite pas seul, et suite d'une réponse d'attente (T15, T18 depuis le lot 6).
   changement_adresse_ou_relais: 'Adresse, lieu ou contact évoqué, colis déjà parti : à regarder',

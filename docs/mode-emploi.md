@@ -192,6 +192,23 @@ Un message vide, ou réduit à la signature, est refusé.
 
 Si l’écran dit « Je ne sais pas si votre réponse est partie : vérifiez dans Gmail, puis prévenez Simon avant de répondre de nouveau », regardez les messages envoyés dans Gmail. Ne réécrivez pas avant d’avoir vérifié.
 
+### Réclamation Futurlog à valider
+
+Ce bloc doit apparaître sous la conversation quand la cliente a envoyé les photos ou les pièces demandées pour une erreur de préparation ou un colis livré non reçu. **Pour l’instant, il n’apparaît pas** : le service ne note pas encore qu’il attend ces pièces, donc il ne les reconnaît pas quand elles arrivent. Traitez ces demandes comme avant, à la main ; Simon vous dira quand le bloc sera ouvert.
+
+1. Ouvrez chaque pièce (« Ouvrir »). Une pièce que Futurlog refuserait ne se coche pas : la raison est écrite à côté (format autre que jpg, png ou pdf, plus de 5 Mo, pièce illisible).
+2. Cochez 3 pièces au plus.
+3. Remplissez les champs. Erreur de préparation : référence du produit, quantité, produit commandé, produit reçu, et le message de la cliente repris dans la réclamation. Livré non reçu : date de livraison indiquée et « avec » ou « sans signature ».
+4. Cochez « Je confirme » puis « Valider la réclamation ».
+
+Le service relit tout, puis envoie la réclamation à Futurlog et la réponse type à la cliente. Le bloc dit ensuite où en est la réclamation : en attente, en cours d’envoi, envoyée (avec son numéro), à vérifier chez Futurlog, refusée.
+Tant que l’envoi automatique est coupé pour ce type de demande, la validation est gardée et rien ne part : le bloc dit « Gardée ».
+« Annuler la validation » reste possible tant que le bloc dit « En attente du service » ou « Gardée ». Si le service a commencé à envoyer la réclamation au même moment, l’annulation est refusée (« Annulation impossible ») et le bloc dit où en est la réclamation. De même, « Je m’en occupe » arrête la réclamation tant que son envoi n’a pas commencé. « Relancer » sert si le bloc dit que le lancement n’a pas répondu.
+
+Le bouton est grisé, avec la raison, si vous vous occupez de la demande (rendez-la au service d’abord), si la cliente n’a envoyé aucune pièce lisible ou si la validation est indisponible pour le moment.
+Si la cliente a écrit entre-temps, l’écran dit : « La cliente a écrit entre-temps : relisez son message avant de valider. »
+Ne pas valider ne fait rien partir : la demande reste à vous.
+
 ## 7. Quand vous répondez directement dans Gmail
 
 Vous pouvez toujours répondre dans Gmail, comme avant.

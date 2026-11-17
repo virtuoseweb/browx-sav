@@ -14,7 +14,7 @@ import {
   prochainEnvoi,
 } from './route/calendrier.ts';
 import { langueDetectee, langueHorsListe, lire, MOTS_DETECTEUR, preuveDemandeRetour } from './route/lexiques.ts';
-import { codesPostaux, numeroSeul, numerosLarges, numerosStricts, referencesTemporelles } from './route/numero.ts';
+import { AVANT_ADMIS, AVANT_REFUSE, codesPostaux, numeroSeul, numerosLarges, numerosStricts, referencesTemporelles, SUITE_ADMISE } from './route/numero.ts';
 import { corrigerFautes, MOTS_REELS, plier } from './route/texte.ts';
 import { estObjetNotification, INTENTIONS, MANQUES, MESSAGES_BLOQUES, router, SIGNAUX, sousRaisons } from './route.ts';
 import { commandeLue } from '../jobs/entree.ts';
@@ -315,7 +315,8 @@ export function construireEntree(sc: Scenario, ann: Annotation): Construit {
   const precisionRequise = prendre<{ A: string | null; B: string | null }>('precisionRequise');
   const messagesNonRepondus = prendre<number>('messagesNonRepondus');
   // Extraction indépendante de l'étape où le routeur s'arrête (un message mixte sort avant l'étape des n°).
-  const extraits = numerosStricts([objet, ...textes].join('\n'));
+  // Ligne vide entre textes distincts, comme le routeur (revue adverse du 2026-11-17, tour 2 : un retour à la ligne simple ne borne plus la phrase).
+  const extraits = numerosStricts([objet, ...textes].join('\n\n'));
   if (numeroPresent !== undefined)
     verifications.push({
       nom: 'numeroPresent',
@@ -659,6 +660,243 @@ describe('n° de commande : extracteurs strict et large, code postal, référenc
     assert.deepEqual(numerosStricts('ma comande 15400'), ['15400']);
     assert.deepEqual(numerosStricts('voir #20052'), ['20052']);
     assert.deepEqual(numerosStricts('il y a 18412 raisons'), []);
+  });
+
+  // Formule d'annonce (2026-11-17, cause première des « information manquante ») : nom de la commande, au plus deux mots de liaison
+  // fermés, verbe d'état au présent ou deux-points, puis le n° à la forme de la boutique. Hors citation, même phrase, jamais un autre nombre.
+  it('strict, formule d\'annonce : « mon numéro de commande est 15432 » en fr, en, es, it, de', () => {
+    for (const t of [
+      'Bonjour, mon numéro de commande est 15432, merci',
+      'Ma commande est 15432.',
+      'numéro de commande : 15432',
+      'Ma commande est : #15432',
+      'Mon numéro de commande est 15 432.',
+      'Hello, my order number is 15432. Thanks',
+      'Order number: 15432',
+      'My order ID is #15432',
+      'Hola, mi número de pedido es 15432. Gracias',
+      'Il mio numero d\'ordine è 15432, grazie',
+      'Meine Bestellnummer ist 15432, danke',
+      'Meine Bestellnummer lautet 15432.',
+      'Die Bestellung Nr. ist 15432.',
+    ]) {
+      assert.deepEqual(numerosStricts(t), ['15432'], t);
+    }
+  });
+
+  it('strict, formule d\'annonce fermée : téléphone, code postal, suivi, montant, date, citation, négation, autre commande, autre phrase', () => {
+    for (const t of [
+      'Mon numéro de commande est 06 12 34 56 78',
+      'Ma commande est 15432 67890',
+      'Ma commande est 154321',
+      'Ma commande est 15432,50 €',
+      'Ma commande est 15432 € en tout',
+      'My order is 15432 EUR',
+      'Ma commande est 15432/11',
+      'Ma commande est 33000 Bordeaux',
+      'Le numéro de suivi de ma commande est 15432',
+      'My order tracking number is 15432',
+      'Mi número de cliente del pedido es 15432',
+      'Mon ancienne commande est 15432',
+      'My previous order is 15432',
+      'Ma commande n\'est pas 15432',
+      'Ma commande. Est 15432 le bon ?',
+      'Ma commande est arrivée, 15432 merci',
+      'Ma commande précédente est 15432',
+      'Mes commandes sont 15432',
+      'Il ordine e 15432',
+      '> Mon numéro de commande est 15432',
+      'Bonjour\nLe 12/11/2026 à 10:00, Brow.X <sav@exemple.fr> a écrit :\nVotre numéro de commande est 15432',
+    ]) {
+      assert.deepEqual(numerosStricts(t), [], t);
+    }
+  });
+
+  // Revue adverse du 2026-11-17 : trois classes fermées par des listes admises (mots avant le nom, suite du n°) et une fin de phrase
+  // qui ne coupe pas après une abréviation (« no. », « Nr. »). Au doute, rien : le n° reste au large, la demande à l'équipe.
+  it('strict, formule d\'annonce, classe « autre commande » : tout mot hors liste admise avant le nom refuse (ordinal, élision, autre langue)', () => {
+    for (const t of [
+      'Ma 1ère commande est 15644.',
+      'Ma 2e commande est 15432',
+      'Ma 2ème commande est 15432',
+      'Il mio primo ordine è 15644.',
+      'Il mio secondo ordine è 15644.',
+      'My earlier order is 15432',
+      'My 1st order is 15432',
+      'My older order is 15432',
+      'Mi segundo pedido es 15432',
+      'L\'autre commande est 15433',
+      'L\'ancienne commande est 15432',
+      'Il numero dell\'ultimo ordine è 15432',
+      'Meine frühere Bestellung ist 15432',
+      'La commande d\'avant est 15432',
+      'Ma toute première commande est 15432',
+    ]) {
+      assert.deepEqual(numerosStricts(t), [], t);
+    }
+  });
+
+  it('strict, formule d\'annonce, classe « code postal » : CP, CAP, PLZ, zip, postcode, code postal hors fenêtre, ville en minuscule ou entre parenthèses', () => {
+    for (const t of [
+      'Le CP de ma commande est 17000',
+      'Il CAP del mio ordine è 20121',
+      'Die PLZ meiner Bestellung ist 10115',
+      'The zip code for my order is 90210',
+      'The postcode of my order is 17000',
+      'El CP del pedido es 28013',
+      'Le code postal de livraison de ma commande est 17000',
+      'Le code postal de l\'adresse de ma commande est 17000',
+      'Ma commande est 33000 bordeaux',
+      'Ma commande est 33000 (Bordeaux)',
+      'Ma commande est 33000 - Bordeaux',
+      'Ma commande est 33000 -bordeaux',
+      'Ma commande est 17000 la rochelle',
+      'Ma commande est 33000, bordeaux',
+      'Ma commande est 33000 saint-andré',
+      'My order is 90210 beverly hills',
+    ]) {
+      assert.deepEqual(numerosStricts(t), [], t);
+    }
+  });
+
+  it('strict, formule d\'annonce, classe « autre n° » : suivi, facture, expédition en composé, élision, abréviation à point, hors fenêtre', () => {
+    for (const t of [
+      'The tracking no. of my order is 15644',
+      'Tracking No. Of My Order is 15644',
+      'Die Sendungs-Nr. meiner Bestellung ist 15432',
+      'Die Rechnungsnummer meiner Bestellung ist 15644',
+      'Le numéro d\'expédition de ma commande est 15644',
+      'The invoice number shown on my order is 15432',
+      'Le numéro de facture que j\'ai reçu pour ma commande est 15432',
+      'Le n° de suivi. de ma commande est 15432',
+      'Le n°. de suivi de ma commande est 15432',
+      'Ref. de ma commande est 15432',
+      'Tél. de ma commande est 15432',
+      'Numéro de suivi : ma commande est 15432',
+      'Numéro de suivi, ma commande est 15432',
+      'Je l\'ai reçu. ma commande est 15432',
+    ]) {
+      assert.deepEqual(numerosStricts(t), [], t);
+    }
+  });
+
+  // Revue de clôture du 2026-11-17 : la classe « autre commande » se rouvrait APRÈS le n° par une conjonction ou un pronom admis en premier
+  // mot. Tous les mots jusqu'à la fin de la phrase sont désormais politesse seule ; les six tournures « … 15432 et je n'ai rien reçu »
+  // écrites positives plus tôt dans ce lot passent ici (règle resserrée, aucun test retiré).
+  it('strict, formule d\'annonce, classe « autre commande » après le n° : toute suite de phrase hors politesse refuse', () => {
+    for (const t of [
+      'Ma commande est 15644 et c\'est l\'ancienne',
+      'My order is 15644 and it was my first one',
+      'Mi pedido es 15644 y es el anterior',
+      'Il mio ordine è 15644 e non è quello nuovo',
+      'Ma commande est 15644, je parle de la première',
+      'Ma commande est 15644 mais c\'est l\'autre',
+      'Mon numéro de commande est 15644 si je ne me trompe pas',
+      'Ma commande est 15644 je crois',
+      'Ma commande est 15644 merci, c\'est la précédente',
+      'Ma commande est 15644. c\'est l\'ancienne',
+      'Ma commande est 15644 - merci',
+      'Mon numéro de commande est 15432, je n\'ai toujours rien reçu.',
+      'Mon numéro de commande est 15432 et je n\'ai rien reçu',
+      'My order number is 15432 and nothing arrived',
+      'Mi número de pedido es 15432 y no ha llegado',
+      'Il numero dell\'ordine è 15432 e non è arrivato',
+      'Meine Bestellnummer ist 15432 und nichts kam an',
+    ]) {
+      assert.deepEqual(numerosStricts(t), [], t);
+    }
+  });
+
+  it('strict, formule d\'annonce, liste admise : salutation, déterminant, liaison avant le nom ; politesse ou suite de phrase après le n°', () => {
+    for (const t of [
+      'Hallo, meine Bestellnummer ist 15432',
+      'Bonjour Madame, mon numéro de commande est 15432',
+      'Bonne journée. Ma commande est 15432',
+      'Merci. Mon numéro de commande est 15432 merci',
+      'Ma commande est 15432 !',
+      'Mon numéro de commande est 15432. Je n\'ai toujours rien reçu.',
+      'Mon numéro de commande est 15432, merci beaucoup',
+      'My order number is 15432, thank you. Nothing arrived',
+      'Mi número de pedido es 15432, gracias',
+      'Ma commande est 15432\nMerci',
+    ]) {
+      assert.deepEqual(numerosStricts(t), ['15432'], t);
+    }
+  });
+
+  // Revue adverse du 2026-11-17, tour 2, défaut A : un retour à la ligne simple (texte coupé à 72-78 colonnes) vidait les listes admises.
+  it('strict, formule d\'annonce : un retour à la ligne simple vaut une espace, seule une ligne vide ou la fin du texte borne la phrase', () => {
+    for (const t of [
+      'Ma 1ère\ncommande est 15644',
+      'Ma 1ère\r\ncommande est 15644',
+      'Le code postal de ma\ncommande est 17000',
+      'Le numéro de suivi de ma\ncommande est 15432',
+      'Mon numéro client pour\nma commande est 15432',
+      'Il mio primo\nordine è 15644',
+      'My 1st\norder is 15644',
+      'Ma commande est 17000\nla rochelle',
+      'Ma commande est 17000\r\nla rochelle',
+      'Ma commande est 15644\net c\'est ma première',
+      'Ma commande est 15432\nje crois',
+    ]) {
+      assert.deepEqual(numerosStricts(t), [], JSON.stringify(t));
+    }
+    for (const t of [
+      'Bonjour,\n\nMa commande est 15432',
+      'Bonjour,\r\n\r\nMa commande est 15432',
+      'Bonjour,\n  \nMa commande est 15432',
+      'Bonjour Madame,\nma commande est 15432',
+      'Ma commande est 15432\n\nJe n\'ai toujours rien reçu',
+      'Ma commande est 15432\r\n\r\nJe n\'ai toujours rien reçu',
+      'Ma commande est 15432.\nJe n\'ai toujours rien reçu',
+      'Ma commande est 15432\r\nMerci',
+      'Ma commande est 15432\nmerci beaucoup\n',
+      'Je ne sais plus quoi faire.\n\nMa commande est 15432',
+    ]) {
+      assert.deepEqual(numerosStricts(t), ['15432'], JSON.stringify(t));
+    }
+  });
+
+  // Défaut B : « première », « nouvelle », « first », « new one » employés seuls hors de la phrase de l'annonce.
+  it('strict, formule d\'annonce : le message entier n\'évoque aucune autre commande (ordinal ou adjectif d\'altérité près d\'un verbe ou d\'un nom)', () => {
+    for (const t of [
+      'Ma commande est 15644. C\'était ma première, la nouvelle n\'est jamais arrivée.',
+      'Ma commande est 15644 ; c\'était ma première, la nouvelle n\'est jamais arrivée.',
+      'Ma commande est 15644 ! C\'était ma première, la nouvelle n\'est jamais arrivée.',
+      'Ma commande est 15644.\n\nLa nouvelle n\'est jamais arrivée.',
+      'My order is 15644. It was my first, the new one never came.',
+      'Mi pedido es 15644. Era el primero, el nuevo no ha llegado.',
+      'Il mio ordine è 15644. Era la prima, la nuova non è arrivata.',
+      'Meine Bestellnummer ist 15644. Das war die erste, die neue kam nie an.',
+      'Ma commande est 15644. Merci. L\'ancienne est arrivée.',
+      'Ma commande est 15644. Merci. J\'en ai une autre.',
+      'Ma re-commande est 15644. Merci',
+      'My re-order number is 15644. Thank you',
+    ]) {
+      assert.deepEqual(numerosStricts(t), [], t);
+    }
+    // Le message entier : l'annonce dans l'objet, l'autre commande dans le corps (contexte passé par le routeur).
+    assert.deepEqual(numerosStricts('Ma commande est 15644', 'Ma commande est 15644\n\nC\'était ma première, la nouvelle n\'est jamais arrivée.'), []);
+    assert.deepEqual(numerosStricts('Ma commande est 15644', 'Ma commande est 15644\n\nJe n\'ai toujours rien reçu.'), ['15644']);
+    // Témoins : un mot d'altérité loin de tout verbe et de tout nom, ou absent, laisse le n° annoncé ; l'ancre n'est pas concernée.
+    for (const t of ['Ma commande est 15644 merci beaucoup.\n\nBonne nouvelle pour moi si vous trouvez', 'Ma commande est 15644. Je n\'ai toujours rien reçu.', 'Commande 15644']) {
+      assert.deepEqual(numerosStricts(t), ['15644'], t);
+    }
+  });
+
+  it('strict, formule d\'annonce : listes admises disjointes des mots refusés, aucun article ni mot de lieu après le n°', () => {
+    assert.deepEqual([...AVANT_ADMIS].filter((j) => AVANT_REFUSE.has(j)), []);
+    assert.deepEqual([...SUITE_ADMISE].filter((j) => AVANT_REFUSE.has(j)), []);
+    for (const j of ['le', 'la', 'les', 'l', 'saint', 'sainte', 'st', 'cedex', 'el', 'il', 'the', 'die', 'der']) assert.ok(!SUITE_ADMISE.has(j), j);
+    // Politesse seule après le n° : ni conjonction, ni pronom, ni « si », « mais », « depuis » (classe « autre commande » après le n°).
+    for (const j of ['et', 'and', 'y', 'e', 'und', 'o', 'or', 'ou', 'je', 'j', 'jai', 'i', 'ich', 'yo', 'io', 'mais', 'but', 'pero', 'si', 'if', 'depuis', 'cest', 'it', 'es', 'est', 'is', 'ist']) {
+      assert.ok(!SUITE_ADMISE.has(plier(j)), j);
+    }
+  });
+
+  it('strict, formule d\'annonce : deux n° annoncés gardent la règle des deux n°, le même n° deux fois n\'en fait qu\'un', () => {
+    assert.deepEqual(numerosStricts('Ma commande est 15432. Order number: 15433').sort(), ['15432', '15433']);
+    assert.deepEqual(numerosStricts('Ma commande est 15432, commande 15432'), ['15432']);
   });
 
   it('large : tout groupe de 5 chiffres hors code postal, SIRET et téléphone', () => {
@@ -2516,6 +2754,53 @@ describe('langues comprises fr, en, es, it, de : preuve positive et concordance 
       assert.deepEqual(numerosStricts(t), ['15644'], t);
     }
   });
+  // Chemin réel du routeur : un n° annoncé par une formule (« est », « is », « es », « è », « ist ») est lu comme le n° ancré ; témoins nus.
+  it('n° annoncé par une formule, router() : même route que le n° ancré (flux_1_A2, T1) ; nu ou sous la citation : exception', () => {
+    const cas: [string, string, string][] = [
+      ['fr', 'Bonjour, ma commande est-elle bien partie ? Mon numéro de commande est 15644. Merci, Nadia', 'ma commande est-elle bien partie'],
+      ['en', 'Hello, is my order on its way please? My order number is 15644. Thank you', 'is my order on its way please'],
+      ['es', 'Hola, ¿dónde está mi pedido? Mi número de pedido es 15644. Gracias por su ayuda.', 'dónde está mi pedido'],
+      ['it', 'Buongiorno, dove si trova il mio ordine per favore? Il numero d\'ordine è 15644. Grazie mille', 'dove si trova il mio ordine per favore'],
+      ['de', 'Guten Tag, wo ist meine Bestellung bitte? Meine Bestellnummer ist 15644. Danke schön', 'wo ist meine Bestellung bitte'],
+    ];
+    for (const [langue, t, passage] of cas) {
+      const s = avec('r064', (e) => { texte(e, t, [passage]); for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, langue }; });
+      assert.equal(s.route, 'flux_1_A2', `${langue} : ${s.motif}`);
+      assert.equal(s.codeMessage, 'T1', langue);
+      assert.deepEqual(s.diagnostic.numerosStricts, ['15644'], langue);
+      // Témoin : le même n° sans formule n'est pas lu, la demande reste à l'équipe.
+      const nu = t.replace(/(numéro de commande est|order number is|número de pedido es|numero d'ordine è|Bestellnummer ist) /, '');
+      const sNu = avec('r064', (e) => { texte(e, nu, [passage]); for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, langue }; });
+      assert.equal(sNu.route, 'exception', `${langue} témoin : ${nu}`);
+    }
+    // Sous la citation de la boutique : jamais lu, exception.
+    const cite = 'Bonjour, ma commande est-elle bien partie ? Merci, Nadia\n\nLe 12/11/2026 à 10:00, Brow.X <sav@exemple.fr> a écrit :\n> Votre numéro de commande est 15644.';
+    const sCite = avec('r064', (e) => texte(e, cite, ['ma commande est-elle bien partie']));
+    assert.equal(sCite.route, 'exception', sCite.motif);
+    assert.deepEqual(sCite.diagnostic.numerosStricts, []);
+  });
+  // Revue adverse du 2026-11-17 : autre commande, code postal, autre n°. Le n° de la commande de la cliente (#15644) n'est jamais lu
+  // par le strict dans ces phrases ; la demande reste à l'équipe (exception), comme avant le lot.
+  it('n° annoncé par une formule, router() : autre commande, code postal, autre n° : exception, aucun n° strict', () => {
+    const cas: [string, string, string][] = [
+      ['fr', 'Bonjour, où en est ma livraison svp ? Ma 1ère commande est 15644, je n\'ai pas le numéro de la nouvelle. Merci', 'où en est ma livraison svp'],
+      ['it', 'Buongiorno, dove si trova il mio pacco per favore? Il mio primo ordine è 15644. Grazie mille', 'dove si trova il mio pacco per favore'],
+      ['fr', 'Bonjour, où en est ma livraison svp ? Le CP de ma commande est 15644. Merci', 'où en est ma livraison svp'],
+      ['fr', 'Bonjour, où en est ma livraison svp ? Le code postal de livraison de ma commande est 15644. Merci', 'où en est ma livraison svp'],
+      ['fr', 'Bonjour, où en est ma livraison svp ? Ma commande est 15644 bordeaux', 'où en est ma livraison svp'],
+      ['en', 'Hello, where is my parcel please? The tracking no. of my order is 15644. Thank you', 'where is my parcel please'],
+      ['de', 'Guten Tag, wo ist mein Paket bitte? Die Rechnungsnummer meiner Bestellung ist 15644. Danke schön', 'wo ist mein Paket bitte'],
+      ['fr', 'Bonjour, où en est ma livraison svp ? Le numéro d\'expédition de ma commande est 15644. Merci', 'où en est ma livraison svp'],
+      ['fr', 'Bonjour, où en est ma livraison svp ? Ma commande est 15644 et c\'est l\'ancienne. Merci', 'où en est ma livraison svp'],
+      ['en', 'Hello, where is my parcel please? My order is 15644 and it was my first one. Thank you', 'where is my parcel please'],
+      ['es', 'Hola, ¿dónde está mi paquete por favor? Mi pedido es 15644 y es el anterior. Gracias', 'dónde está mi paquete por favor'],
+    ];
+    for (const [langue, t, passage] of cas) {
+      const s = avec('r064', (e) => { texte(e, t, [passage]); for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, langue }; });
+      assert.equal(s.route, 'exception', `${t} : ${s.route} ${s.motif}`);
+      assert.deepEqual(s.diagnostic.numerosStricts, [], t);
+    }
+  });
   it('préfixe de réponse étranger devant une notification : l\'objet reste une notification (n° faible)', () => {
     for (const objet of [
       'AW: Votre commande #15644 a été expédiée', 'RV: Votre commande #15644 a été expédiée', 'R: Votre commande #15644 a été expédiée',
@@ -2882,5 +3167,47 @@ describe('IA-1 B : de bout en bout, commandeLue borne l\'âge du colisage par la
     const { s, lue } = sortieA('2026-10-20T11:00:00Z', '11h', '2026-11-12T11:00:00+01:00');
     assert.ok(lue.ageColisageMaxJO! > 1);
     assert.equal(s.motif, 'historique_colisage_insuffisant');
+  });
+});
+
+// Revue adverse du 2026-11-17, tour 2 (défauts A et B de l'extracteur) : chemin réel du routeur, scénario nominal r064 (T1 sur #15644).
+describe('n° annoncé au routeur : retour à la ligne simple et autre commande évoquée, jamais un T1 sur la mauvaise commande', () => {
+  const P = ['où en est ma livraison svp'];
+  const pre = 'Bonjour, où en est ma livraison svp ? ';
+  it('témoin : le scénario nominal et l\'annonce seule donnent T1 sur #15644', () => {
+    assert.equal(router(entreeConnue('r064')).codeMessage, 'T1');
+    const s = avec('r064', (e) => texte(e, `${pre}Ma commande est 15644. Merci`, P));
+    assert.deepEqual([s.codeMessage, s.diagnostic.numerosStricts], ['T1', ['15644']]);
+  });
+  for (const [nom, corps, langue, passages] of [
+    ['A : « Il mio primo\\nordine è 15644 »', 'Buongiorno, dove si trova il mio pacco per favore? Il mio primo\nordine è 15644. Grazie mille', 'it', ['dove si trova il mio pacco per favore']],
+    ['A : code postal coupé par un retour à la ligne', `${pre}Le code postal de ma\ncommande est 15644. Merci`, 'fr', P],
+    ['A : suite après un retour à la ligne simple', `${pre}Ma commande est 15644\net c'est ma première, je n'ai pas le numéro de la nouvelle. Merci`, 'fr', P],
+    ['B : « . C\'était ma première, la nouvelle… »', `${pre}Ma commande est 15644. C'était ma première, la nouvelle n'est jamais arrivée. Merci`, 'fr', P],
+    ['B : « ; »', `${pre}Ma commande est 15644 ; c'était ma première, la nouvelle n'est jamais arrivée. Merci`, 'fr', P],
+    ['B : « ! »', `${pre}Ma commande est 15644 ! C'était ma première, la nouvelle n'est jamais arrivée. Merci`, 'fr', P],
+    ['B : « It was my first, the new one never came »', 'Hello, where is my parcel please? My order is 15644. It was my first, the new one never came. Thank you', 'en', ['where is my parcel please']],
+  ] as const) {
+    it(`${nom} : aucun n° strict, la demande reste à l'équipe`, () => {
+      const s = avec('r064', (e) => {
+        texte(e, corps, [...passages]);
+        for (const k of ['A', 'B'] as const) e[k] = { ...e[k]!, langue };
+      });
+      assert.deepEqual([s.route, s.codeMessage, s.diagnostic.numerosStricts], ['exception', null, []]);
+    });
+  }
+  it('deux messages de la cliente restent deux paragraphes : la signature du premier ne refuse pas l\'annonce du second (comme avant le tour 2)', () => {
+    const s = avec('r064', (e) => {
+      texte(e, `${pre}Merci, Nadia`, P);
+      e.messages.push({ texte: 'Ma commande est 15644', recuLe: e.messages[0]!.recuLe });
+    });
+    assert.deepEqual([s.codeMessage, s.diagnostic.numerosStricts], ['T1', ['15644']]);
+  });
+  it('B : annonce dans l\'objet, autre commande dans le corps : le routeur lit le message entier', () => {
+    const s = avec('r064', (e) => {
+      e.objet = 'Ma commande est 15644';
+      texte(e, `${pre}C'était ma première, la nouvelle n'est jamais arrivée. Merci`, P);
+    });
+    assert.deepEqual([s.route, s.codeMessage, s.diagnostic.numerosStricts], ['exception', null, []]);
   });
 });

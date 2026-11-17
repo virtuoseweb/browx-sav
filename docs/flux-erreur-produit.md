@@ -53,6 +53,23 @@ aucune commande ; il fournit dans le dossier ce qu'il faut pour la saisir : réf
 d'origine (unité Futurlog = le lot, §2), n° de commande d'origine (l'adresse s'y lit, le service ne la recopie pas).
 Le ticket Futurlog et l'e-mail n° 4 partent dès la validation humaine (3 bis), sans seconde action (décision de Simon, 2026-10-29).
 
+**Limite (revue adverse du 2026-11-17, `VALIDATION-FICHE-INATTEIGNABLE`, `tasks/todo.md`)** : en production la fiche ne s'ouvre pas. Le routeur ne rend `pieces_rattachees` que pour une conversation à l'état `JUSTIFICATIFS_DEMANDES` ou `ATTESTATION_ATTENDUE`, et le passage ne pose jamais ces états (`jobs/entree.ts`, `etatApresEnvoi` : `NOUVEAU` ou `AUTO` seulement) ; F2 et F3 ne partent donc pas, et le parcours décrit ici n'est prouvé qu'à partir d'une validation posée par le test.
+
+La validation se fait dans l'application, bloc « Réclamation Futurlog à valider » de la page de la demande (`components/fiche-validation.tsx`,
+`lib/validation-dossier.ts`, migration 0038 `validations_dossier`, 2026-11-17). Elle s'ouvre seulement quand la dernière décision du routeur
+d'une conversation a rattaché les pièces demandées (motif `pieces_rattachees`, action `fiche_validation_humaine`) avec un n° de commande retenu :
+le code (F2) et la commande viennent de cette décision, jamais d'un choix de l'équipe. L'équipe ouvre chaque pièce, en retient 3 au plus
+(jpg, png ou pdf de 5 Mo au plus, vérifiés sur le contenu téléchargé ; une pièce HEIC, webp, trop lourde ou illisible reste listée avec sa
+raison, sans conversion ni fusion), saisit la référence (SKU), la quantité, le produit et la quantité commandés puis reçus, choisit le message de la cliente repris dans la réclamation (`{message_client}`, relu dans Gmail au moment de la réclamation, jamais gardé en base), confirme et valide. Le clic écrit la ligne (une par demande et par réclamation), puis
+lance un passage de la conversation ; refusé si la demande est prise en main, si la cliente a écrit après la décision, si une réponse est en
+cours ou déjà partie. Le passage décide `VALIDE_HUMAIN` (`dossier_valide_f2_t5`) ; avant la réclamation, le module d'écriture relit les réglages, la
+conversation (aucun message après le message vu, relue encore après le téléchargement des pièces) et, dans la réservation même de la réclamation, l'état de la conversation (pas reprise par l'équipe) et la validation (toujours en cours, même saisie), retélécharge chaque pièce (taille et signature
+inchangées), relit en dernier la commande dans Shopify (absente, annulée, remboursée, avec un retour ou un article remboursé :
+`ticket_commande_deja_traitee` ; lecture en échec : `ticket_commande_illisible` ; aucune ligne de réclamation, la validation n'est pas consommée ;
+revue adverse du 2026-11-17, tour 2 ; le routeur refuse déjà ces faits quand il les lit, `commande_deja_traitee`), puis crée la réclamation (T5 ensuite) ; tout écart est une exception nommée, jamais une réclamation. Une réclamation par
+(commande, motif) ; une réclamation d'issue inconnue n'est jamais rejouée. Tant que l'envoi du flux est coupé (ombre), la validation est gardée
+et rien ne part : la fiche le dit (« Gardée : l'envoi est coupé »). Ne pas valider est le refus humain : rien ne part.
+
 ## 4. États du dossier
 
 `justificatifs_demandes` → `justificatifs_recus` → `a_valider` (humain) → `ticket_ouvert` → `relance` → `solution_recue` (humain :

@@ -263,6 +263,9 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   // Revue du lot 5 : faits de T13 (« trop tard ») relus à l'instant de l'envoi (jobs/actions.ts, suiviPermis, gardeTemporelle).
   envoi_annule_trop_tard_a_revoir: 'Réponse annulée : « trop tard » n\'est plus sûr à l\'envoi (colis immobile ou décision d\'un autre jour)',
   envoi_annule_commande_deja_traitee: 'Réponse annulée : commande annulée, remboursée, retournée ou introuvable dans Shopify à l\'envoi',
+  // Revue adverse du 2026-11-17, tour 2 : commande relue dans Shopify juste avant le ticket F2 ou F3 d'un dossier validé (jobs/actions.ts).
+  ticket_commande_deja_traitee: 'Réclamation non envoyée : commande annulée, remboursée, retournée ou introuvable dans Shopify',
+  ticket_commande_illisible: 'Réclamation non envoyée : commande illisible dans Shopify',
   manuel_brouillon_equipe_autre_fil: 'Message annulé : brouillon de l\'équipe sur un autre fil',
   // Lot 5 (2026-11-16) : réponse d'attente partie (MESSAGES_ATTENTE, T15, T18 depuis le lot 6), la demande revient à l'équipe (jobs/actions.ts, exceptionAttente).
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée, suite à l\'équipe',

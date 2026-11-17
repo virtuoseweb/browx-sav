@@ -42,7 +42,7 @@
 // Modèles (lot L5a) : le contenu est relu à chaque rendu par la source `modeles` (version active en base, sinon fichier : store/modeles.ts),
 // à la planification comme juste avant l'envoi ; une version en base invalide lève ErreurModele (rendu impossible, comme un fichier
 // invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
-import { fichierMessage, lirePiece, rendreMessageDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
+import { fichierMessage, lirePiece, rendreMessageDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import { MESSAGES_ATTENTE } from '../core/route/types.ts';
@@ -53,10 +53,13 @@ import { empreinteTexte, lireBrouillon, sansNosBrouillons, supprimerBrouillonMan
 import type { BrouillonLu } from '../connectors/gmail-brouillons.ts';
 import { envoyerCourrier, envoyerMessage, nouveauMessageId, trouverEnvoi } from '../connectors/gmail-envoi.ts';
 import type { Courrier, DemandeEnvoi } from '../connectors/gmail-envoi.ts';
-import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getThread, reessais } from '../connectors/gmail.ts';
+import { ErreurGmail, accessToken, estLimiteDeDebitEnvoi, estQuotaJournalier, getAttachment, getThread, reessais } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { creerTicket } from '../connectors/futurlog-support.ts';
-import type { DemandeTicket } from '../connectors/futurlog-support.ts';
+import type { DemandeTicket, PieceTicket } from '../connectors/futurlog-support.ts';
+import { TAILLE_MAX_OCTETS, formatDe } from '../core/lecture-pieces.ts';
+import { validationDuFil, validationIntacteVerrouillee } from '../store/validations.ts';
+import type { ValidationLue } from '../store/validations.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ConfigFuturlog, ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { ErreurAuthShopify, FENETRE_JOURS, commandeParNom, obtenirJeton } from '../connectors/shopify.ts';
@@ -66,7 +69,7 @@ import { destinataireDe } from '../connectors/gmail-adresses.ts';
 import {
   erreurCourte, fluxDeDecision, hacherDemandeur, lirePlafondEnvois, reglagesAvantEcriture, requeteAnnulerEnvoi, requeteEnvoisAReconcilier,
   requeteEnvoisDus, requeteDecisionsSansLigne, requeteIssueEnvoi, requeteIssueTicket, requeteMarquerPrevu, requetePlanifierEnvoi, requeteRendrePlanifie, requeteReporterEnvoi, requeteReserverTicket, requeteTicketsAReconcilier, requeteTicketsCreesSansEmail,
-  enregistrerDecision, ecrireDecision, envoisDuFil, etatDuFil, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
+  enregistrerDecision, ecrireDecision, envoisDuFil, etatDuFil, etatFilVerrouille, lireReglagesAlertes, requeteAlertesAEnvoyer, requeteReclamerAlertes, requeteRendreAlertes,
 } from '../store/db.ts';
 import type { AlerteLue, DecisionEntree, Db, IssueEnvoi, IssueTicket, LigneEnvoi, ReglagesAlertes, ReglagesEcriture } from '../store/db.ts';
 import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAttenteDuFil, requeteCloreOrpheline, requeteIssueManuel, requeteManuelsAReconcilier, requeteManuelsOrphelins, requeteManuelsPlanifies, requeteMarquerManuelPrevu, requeteRendrePlanifieManuel } from '../store/envois-manuels.ts';
@@ -74,7 +77,7 @@ import type { IssueManuel } from '../store/envois-manuels.ts';
 import { faitsFreresDeLEnvoi, faitsFreresDuManuel, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
 import type { StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
-import { reglagesEnvoiManuel } from '../store/db.ts';
+import { reglagesEnvoiManuel, reglagesOuverts } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel } from './envoi-manuel.ts';
 import { relireFreres } from './freres-gmail.ts';
@@ -86,6 +89,12 @@ import type { ContexteDecision } from './passage.ts';
 import { sourceModelesReelle } from '../store/modeles.ts';
 
 const JOUR_MS = 86_400_000;
+
+// Tickets que ce module ouvre (CreateSupportRequest) : F1 (colis immobile, puis T2), F2 (erreur de préparation, puis T5) et F3 (livré non reçu, puis
+// T8), ces deux derniers seulement après une validation humaine du dossier (migration 0038). Au plus un par décision (le routeur n'en pose qu'un).
+export type CodeTicketExecute = 'F1' | 'F2' | 'F3';
+export const TICKETS_EXECUTES: readonly CodeTicketExecute[] = ['F1', 'F2', 'F3'];
+export const ticketDe = (actions: readonly CodeAction[]): CodeTicketExecute | null => TICKETS_EXECUTES.find((t) => actions.includes(t)) ?? null;
 // Lot L14 (constat CR2) : une ligne réconciliée est datée de l'heure RÉELLE du message retrouvé dans Gmail (internalDate), jamais de l'instant de la
 // réconciliation (sinon une réponse partie à 8 h 05, réconciliée à 14 h, bloquerait à tort une cliente qui a récrit à 8 h 20). Date absente
 // (internalDate manquant : 0 au décodage) : undefined, la base prend now() (comme avant).
@@ -168,7 +177,15 @@ export interface DepotEcriture {
   issue(id: number, issue: IssueEnvoi, depuis?: readonly StatutEnvoi[]): Promise<void>;
   issueEtException(id: number, issue: IssueEnvoi, e: ExceptionEnvoi, depuis?: readonly StatutEnvoi[]): Promise<void>; // une seule transaction
   aReconcilier(depuis: Date): Promise<LigneAReconcilier[]>;
-  reserverTicket(l: { passageId: number; decisionId: number; commande: string; codeAction: 'F1'; modeleEmpreinte: string }): Promise<number | null>; // modeleEmpreinte : contenu du F1 rendu
+  // modeleEmpreinte : contenu du ticket rendu. Revue adverse du 2026-11-17 : une seule transaction refuse la réservation si le fil est HUMAIN en base
+  // ('fil_repris', tout code) ou si la validation relue (F2, F3) n'est plus `validee` avec le même contenu ('validation_retiree') ; null : ligne
+  // (commande, code) déjà là hors `echec`.
+  reserverTicket(l: {
+    passageId: number; decisionId: number; commande: string; codeAction: CodeTicketExecute; modeleEmpreinte: string; filId: string; validation: ValidationLue | null;
+  }): Promise<number | null | 'fil_repris' | 'validation_retiree'>;
+  // F2, F3 (migration 0038) : validation humaine en cours du fil (store/validations.ts, validationDuFil), relue juste avant le ticket. Toujours posé
+  // par depotReel ; absent : aucune validation, donc aucun ticket F2 ni F3.
+  validation?(filId: string): Promise<ValidationLue | null>;
   issueTicket(id: number, issue: IssueTicket): Promise<void>;
   ticketsAReconcilier(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `prevu`
   ticketsCreesSansEmail(): Promise<{ id: number; filId: string; decisionId: number; demandeurHache: string | null }[]>; // tickets `cree` sans ligne envois ni exception
@@ -185,6 +202,9 @@ export interface OutilsEcriture {
   commandeShopify(commande: string): Promise<CommandeRelue | null>;
   suivi(commande: string): Promise<SuiviRelu | null>; // suivi Futurlog relu à l'exécution (T10 à T13, T16) ; null : commande absente (suiviDe)
   creerTicket(d: DemandeTicket): Promise<{ ticket: string; logId: number | null }>;
+  // F2, F3 : contenu d'une pièce validée, relu dans Gmail juste avant le ticket (attachments.get, GET seul, borné à `max` octets). Absent : la
+  // pièce est illisible, aucun ticket.
+  lirePiece?(messageId: string, attachmentId: string, max: number): Promise<Uint8Array>;
   horloge(): Date; // l'instant même, jamais celui du début du passage
   attendre(ms: number): Promise<void>; // attente d'un quota Gmail avant un nouvel essai d'envoi
 }
@@ -328,8 +348,8 @@ export function gardeTemporelle(
   return null;
 }
 
-// Mode envoi de bout en bout : arrêt coupé, envoi actif, flux en envoi, disjoncteur fermé (store/db.ts, reglagesAvantEcriture).
-export const reglagesOuverts = (r: ReglagesEcriture): boolean => !r.arret && r.envoiActif && r.modeFlux === 'envoi' && !r.disjoncteurOuvert;
+// Mode envoi de bout en bout (store/db.ts, reglagesOuverts) : défini à côté de reglagesAvantEcriture, lu aussi par la fiche de validation.
+export { reglagesOuverts };
 
 // C14 : T1 d'abord (l'enlèvement ne attend pas), puis par échéance, puis par id.
 export function ordreEnvois(lignes: LigneDue[]): LigneDue[] {
@@ -373,9 +393,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
   const exceptionLigne = (
     l: Pick<LigneDue, 'id' | 'filId' | 'actions' | 'messageId'> & { demandeurHache?: string | null }, motif: string, regle?: string, parti = false,
   ): ExceptionEnvoi => {
-    const f1 = l.actions.includes('F1');
+    const ticket = ticketDe(l.actions) !== null; // F1, F2 ou F3 : le ticket est déjà ouvert quand l'e-mail ne part pas
     const base = { cle: `envoi:${l.messageId}`, filId: l.filId, demandeurHache: l.demandeurHache ?? null, regle: regle ?? '§6' };
-    return f1 && !parti ? { ...base, motif: 'ticket_ouvert_email_a_faire', urgente: true } : { ...base, motif, urgente: f1 };
+    return ticket && !parti ? { ...base, motif: 'ticket_ouvert_email_a_faire', urgente: true } : { ...base, motif, urgente: ticket };
   };
 
   // Réponse d'attente partie (MESSAGES_ATTENTE, lot 5, 2026-11-16) : le modèle dit « notre équipe reviendra vers vous », la demande reste à l'équipe.
@@ -408,23 +428,130 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return ecrire.catch(() => compter('exception_non_ecrite'));
   };
 
-  async function ouvrirTicketF1(c: ContexteDecision, flux: string): Promise<number | null> {
-    const commande = numeroDuCas(c);
-    if (commande === null) return ticketSansEmail(c, 'ticket_sans_commande');
-    let r: ReturnType<typeof rendreTicketSimule>;
+  // F2, F3 (migration 0038) : ticket d'un dossier validé par l'équipe. Tout est relu ici, juste avant l'appel, jamais pris de la décision seule :
+  //  - la validation du fil (store/validations.ts) : présente, du même code, sans ticket hors `echec` ; sa commande est celle du ticket (un n° retenu
+  //    par le routeur qui en diffère : exception, jamais le ticket sur une autre commande) ;
+  //  - le fil, relu dans Gmail : le message décidé est celui que l'équipe a vu à la validation, et rien n'est arrivé après lui (un message de la
+  //    cliente, de l'équipe ou de nous périme la validation) ;
+  //  - F3 : la commande et chacun de ses colis à l'état 90 (livré), relus dans Futurlog (suiviPermis, mêmes ensembles que T16) ;
+  //  - F2 et F3 : la commande relue dans Shopify en dernier (ni absente, ni annulée, ni remboursée, ni retour, ni article remboursé) ;
+  //  - le rendu : valeurs saisies par l'équipe, texte du message cité (F2) relu dans le fil, transporteur et n° de suivi du colis unique (F3) ;
+  //  - chaque pièce : retrouvée dans son message par son rang MIME, relue dans Gmail, de la même taille et du même format (signature du contenu)
+  //    qu'à la validation, 5 Mo au plus. Absente, illisible ou changée : aucun ticket.
+  // Rend le contenu du ticket, ou le motif de l'exception (rien n'est écrit chez Futurlog).
+  async function preparerTicketValide(c: ContexteDecision, code: 'F2' | 'F3'): Promise<{ commande: string; rendu: Rendu; pieces: PieceTicket[]; validation: ValidationLue } | { motif: string }> {
+    const v = o.depot.validation === undefined ? null : await o.depot.validation(c.filId);
+    if (v === null || v.codeAction !== code) return { motif: 'ticket_sans_validation' };
+    if (v.dejaTicket) return { motif: 'ticket_deja_ligne' };
+    const retenu = c.sortie.diagnostic.numeroRetenu;
+    if (retenu !== null && retenu !== v.commande) return { motif: 'ticket_commande_differente' };
+    if (c.messageGmail !== v.messageVu) return { motif: 'validation_perimee' };
+    let fil: FilGmail;
     try {
-      r = rendreTicketSimule('F1', commande, c.expeditions, await modeles('F1')); // lecture en base en échec : relancée (planification_en_echec)
+      fil = await o.outils.lireFil(c.filId);
+    } catch (e) {
+      if (arretGmail(e)) throw e;
+      return { motif: 'ticket_fil_illisible' };
+    }
+    const i = fil.messages.findIndex((m) => m.id === v.messageVu);
+    if (i < 0 || i < fil.messages.length - 1) return { motif: 'validation_perimee' };
+    const colis = c.expeditions.at(-1)?.colis ?? [];
+    if (code === 'F3') {
+      let suivi: SuiviRelu | null;
+      try {
+        suivi = await o.outils.suivi(v.commande);
+      } catch (e) {
+        if (arretFuturlog(e)) throw e;
+        return { motif: 'ticket_suivi_illisible' };
+      }
+      if (!suiviPermis('T16', suivi).ok) return { motif: 'ticket_etat_change' };
+    }
+    let rendu: Rendu;
+    try {
+      const md = await modeles(code); // lecture en base en échec : relancée (planification_en_echec)
+      const cite = code === 'F2' ? fil.messages.find((m) => m.id === v.messageCite)?.texte : undefined;
+      if (code === 'F2' && (cite === undefined || cite.trim() === '')) return { motif: 'ticket_message_cite_absent' };
+      const seul = colis.length === 1 ? colis[0]! : null;
+      rendu = rendreTicketDe(code, md, code === 'F2'
+        ? { ...v.variables, numero_commande: v.commande, message_client: cite!.trim() }
+        : { ...v.variables, numero_commande: v.commande, transporteur: seul?.transporteur, numero_suivi: seul?.numeroSuivi });
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
-      r = { erreur: e.detail };
+      return { motif: 'ticket_rendu_impossible' };
+    }
+    const pieces: PieceTicket[] = [];
+    for (const p of v.pieces) {
+      const m = fil.messages.find((x) => x.id === p.message);
+      const pj = m?.pieces?.find((x) => x.cle === p.partie);
+      if (m === undefined || pj === undefined || pj.attachmentId === null || pj.emailJoint) return { motif: 'piece_absente' };
+      if (o.outils.lirePiece === undefined) return { motif: 'piece_illisible' };
+      let octets: Uint8Array;
+      try {
+        octets = await o.outils.lirePiece(m.id, pj.attachmentId, TAILLE_MAX_OCTETS);
+      } catch (e) {
+        if (arretGmail(e)) throw e;
+        return { motif: 'piece_illisible' };
+      }
+      if (octets.byteLength !== p.taille || octets.byteLength > TAILLE_MAX_OCTETS || formatDe(octets) !== p.format) return { motif: 'piece_changee' };
+      pieces.push({ nom: p.fichier, contenu: octets });
+    }
+    // Revue adverse du 2026-11-17 : le fil est relu APRÈS le téléchargement (jusqu'à 3 × 5 Mo) ; un message arrivé pendant (cliente, ou équipe dans
+    // Gmail) périme la validation. La validation et l'état HUMAIN posé depuis l'application sont relus dans la réservation même (depotReel).
+    try {
+      fil = await o.outils.lireFil(c.filId);
+    } catch (e) {
+      if (arretGmail(e)) throw e;
+      return { motif: 'ticket_fil_illisible' };
+    }
+    if (fil.messages.at(-1)?.id !== v.messageVu) return { motif: 'validation_perimee' };
+    // Revue adverse du 2026-11-17, tour 2 : la commande est relue dans Shopify juste avant l'écriture, comme pour T13 et T16. Absente, annulée,
+    // remboursée, avec un retour (quel que soit son statut) ou un article remboursé : l'équipe a déjà traité la commande, aucun ticket
+    // (`ticket_commande_deja_traitee`). Lecture en échec : aucun ticket (`ticket_commande_illisible`) ; un refus d'accès est relancé. Rien n'est
+    // réservé : aucune ligne ticket, la validation n'est pas consommée (store/validations.test.ts).
+    let lue: CommandeRelue | null;
+    try {
+      lue = await o.outils.commandeShopify(v.commande);
+    } catch (e) {
+      if (e instanceof ErreurAuthShopify) throw e;
+      return { motif: 'ticket_commande_illisible' };
+    }
+    if (lue === null || lue.annulee || lue.remboursement || lue.retourExistant || lue.articleRembourse) return { motif: 'ticket_commande_deja_traitee' };
+    return { commande: v.commande, rendu, pieces, validation: v };
+  }
+
+  async function ouvrirTicket(code: CodeTicketExecute, c: ContexteDecision, flux: string): Promise<number | null> {
+    let commande: string;
+    let r: { rendu: Rendu } | { erreur: string };
+    let pieces: PieceTicket[] = [];
+    let validation: ValidationLue | null = null;
+    if (code === 'F1') {
+      const n = numeroDuCas(c);
+      if (n === null) return ticketSansEmail(c, 'ticket_sans_commande');
+      commande = n;
+      try {
+        r = rendreTicketSimule('F1', commande, c.expeditions, await modeles('F1')); // lecture en base en échec : relancée (planification_en_echec)
+      } catch (e) {
+        if (!(e instanceof ErreurModele)) throw e;
+        r = { erreur: e.detail };
+      }
+    } else {
+      const p = await preparerTicketValide(c, code);
+      if ('motif' in p) return ticketSansEmail(c, p.motif);
+      ({ commande, pieces, validation } = p);
+      r = { rendu: p.rendu };
     }
     if ('erreur' in r) return ticketSansEmail(c, 'ticket_rendu_impossible');
     if (!reglagesOuverts(await o.depot.reglages(flux))) return ticketSansEmail(c, 'ticket_reglages_fermes');
-    const id = await o.depot.reserverTicket({ passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: 'F1', modeleEmpreinte: r.rendu.empreinteModele });
+    const id = await o.depot.reserverTicket({
+      passageId: c.passageId, decisionId: c.decisionId, commande, codeAction: code, modeleEmpreinte: r.rendu.empreinteModele, filId: c.filId, validation,
+    });
+    // Mêmes motifs que les gardes d'avant la relecture : l'équipe a pris la main, ou annulé (ou refait) la validation, pendant la relecture.
+    if (id === 'fil_repris') return ticketSansEmail(c, 'envoi_annule_fil_repris');
+    if (id === 'validation_retiree') return ticketSansEmail(c, 'ticket_sans_validation');
     if (id === null) return ticketSansEmail(c, 'ticket_deja_ligne');
     let cree: { ticket: string; logId: number | null };
     try {
-      cree = await o.outils.creerTicket({ sujet: r.rendu.objet ?? '', message: r.rendu.corps, commande, pieces: [] });
+      cree = await o.outils.creerTicket({ sujet: r.rendu.objet ?? '', message: r.rendu.corps, commande, pieces });
     } catch (e) {
       // Refus sûr : rien n'est créé. Tout le reste (coupure, 5xx, réponse sans n°, erreur inconnue) : issue inconnue, jamais rejouée.
       const sur = e instanceof ErreurFuturlog && e.code !== 'ticket_ambigu';
@@ -437,7 +564,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       compter(sur ? 'ticket_echec' : 'ticket_ambigu');
       compter('exception_envoi');
       levees++;
-      journal(`fil ${hacherId(c.filId)} : ticket F1 sans e-mail (${detail})`);
+      journal(`fil ${hacherId(c.filId)} : ticket ${code} sans e-mail (${detail})`);
       if (arretFuturlog(e)) throw e;
       return null;
     }
@@ -487,7 +614,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       return;
     }
     // Fermé par défaut, avant d'écrire chez Futurlog : sans demandeur haché, l'envoi serait annulé à l'exécution (destinataire_non_verifie).
-    if (s.actions.includes('F1') && c.demandeurHache === null) {
+    const codeTicket = ticketDe(s.actions);
+    if (codeTicket !== null && c.demandeurHache === null) {
       await ticketSansEmail(c, 'envoi_non_planifie_demandeur', { motif: 'demandeur_non_verifie' });
       return;
     }
@@ -497,8 +625,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       await lever({ cle: `decision:${c.decisionId}`, filId: c.filId, motif: 'envoi_annule_fil_repris', demandeurHache: c.demandeurHache });
       return;
     }
-    const ticket = s.actions.includes('F1') ? await ouvrirTicketF1(c, flux) : null;
-    if (s.actions.includes('F1') && ticket === null) return;
+    const ticket = codeTicket === null ? null : await ouvrirTicket(codeTicket, c, flux);
+    if (codeTicket !== null && ticket === null) return;
     let id: number | null;
     try {
       id = await o.depot.planifier({
@@ -568,7 +696,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     // Annulation sans envoi : exception du fil, sauf `nouveau_message` (le message arrivé fait revoir le fil au passage suivant).
     // L'annulation et son exception s'écrivent dans une seule transaction : une annulation sans exception ne serait jamais reprise.
     const annuler = async (detail: string): Promise<void> => {
-      if (detail === 'nouveau_message' && !l.actions.includes('F1')) await o.depot.annuler(l.id, detail);
+      if (detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
       else {
         await o.depot.annulerEtException(l.id, detail, exceptionLigne(l, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
         compter('exception_envoi');
@@ -1077,10 +1205,18 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
         await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
       });
     },
-    async reserverTicket(l) {
-      const [r] = await requeteReserverTicket(db, l);
-      return r?.id ?? null;
+    // Une transaction, verrous dans un ordre fixe : le fil (comme prendreLaMain), puis la validation (comme annulerValidation), puis la ligne ticket.
+    // Un geste de l'équipe validé avant est vu ; un geste qui arrive pendant attend la fin de la réservation, puis voit le ticket `prevu`. Reste
+    // la fenêtre entre cette réservation et l'appel Futurlog (tasks/todo.md, VALIDATION-FENETRE-APPEL).
+    async reserverTicket({ filId, validation, ...ligne }) {
+      return db.transaction(async (tx) => {
+        if ((await etatFilVerrouille(tx, filId)) === 'HUMAIN') return 'fil_repris' as const;
+        if (ligne.codeAction !== 'F1' && (validation === null || !(await validationIntacteVerrouillee(tx, validation)))) return 'validation_retiree' as const;
+        const [r] = await requeteReserverTicket(tx, ligne);
+        return r?.id ?? null;
+      });
     },
+    validation: (filId) => validationDuFil(db, filId),
     async issueTicket(id, issue) {
       await requeteIssueTicket(db, id, issue);
     },
@@ -1177,6 +1313,7 @@ export async function ecritureReelle(
       },
       suivi: lecteurSuivi(() => lireExpeditions(a.futurlog, new Date(Date.now() - FENETRE_JOURS * JOUR_MS))),
       creerTicket: (d) => creerTicket(a.futurlog, d),
+      lirePiece: (messageId, attachmentId, max) => getAttachment(token, messageId, attachmentId, max),
       horloge: () => new Date(),
       attendre: (ms) => new Promise((r) => setTimeout(r, ms)),
     },

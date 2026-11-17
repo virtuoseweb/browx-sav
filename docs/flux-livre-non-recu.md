@@ -56,6 +56,23 @@ d'e-mail B (point 10 de Brow.X, 2026-11-10, §3 étape 4), donc ce flux n'automa
 La validation humaine de l'étape 6 découle des données, pas d'un choix : le ticket exige la date de livraison et la signature, que l'API
 ne donne pas (date dans Shopify pour UPS seulement, signature jamais, §2) ; la procédure demande des validations humaines et interdisait de
 passer les pièces d'identité à une IA (règle remplacée le 2026-11-15, §7). La lecture par l'IA n'enlève pas la validation humaine. Comme au flux 3, le ticket part dès la validation, sans seconde action.
+
+**Limite (revue adverse du 2026-11-17, `VALIDATION-FICHE-INATTEIGNABLE`, `tasks/todo.md`)** : en production la fiche ne s'ouvre pas. Le routeur ne rend `pieces_rattachees` que pour une conversation à l'état `JUSTIFICATIFS_DEMANDES` ou `ATTESTATION_ATTENDUE`, et le passage ne pose jamais ces états (`jobs/entree.ts`, `etatApresEnvoi` : `NOUVEAU` ou `AUTO` seulement) ; F2 et F3 ne partent donc pas, et le parcours décrit ici n'est prouvé qu'à partir d'une validation posée par le test.
+
+La validation se fait dans l'application, bloc « Réclamation Futurlog à valider » de la page de la demande (`components/fiche-validation.tsx`,
+`lib/validation-dossier.ts`, migration 0038 `validations_dossier`, 2026-11-17). Elle s'ouvre seulement quand la dernière décision du routeur
+d'une conversation a rattaché les pièces demandées (motif `pieces_rattachees`, action `fiche_validation_humaine`) avec un n° de commande retenu :
+le code (F3) et la commande viennent de cette décision, jamais d'un choix de l'équipe. L'équipe ouvre chaque pièce, en retient 3 au plus
+(jpg, png ou pdf de 5 Mo au plus, vérifiés sur le contenu téléchargé ; une pièce HEIC, webp, trop lourde ou illisible reste listée avec sa
+raison, sans conversion ni fusion), saisit la date de livraison indiquée (jamais future, écrite JJ/MM/AAAA) et « avec signature » ou « sans signature » ; transporteur et n° de suivi viennent du colis unique de l'expédition lue (plusieurs colis : exception), confirme et valide. Le clic écrit la ligne (une par demande et par réclamation), puis
+lance un passage de la conversation ; refusé si la demande est prise en main, si la cliente a écrit après la décision, si une réponse est en
+cours ou déjà partie. Le passage décide `VALIDE_HUMAIN` (`dossier_valide_f3_t8`) ; avant la réclamation, le module d'écriture relit les réglages, la
+conversation (aucun message après le message vu, relue encore après le téléchargement des pièces) et, dans la réservation même de la réclamation, l'état de la conversation (pas reprise par l'équipe) et la validation (toujours en cours, même saisie), l'état Futurlog 90 relu, retélécharge chaque pièce (taille et signature
+inchangées), relit en dernier la commande dans Shopify (absente, annulée, remboursée, avec un retour ou un article remboursé :
+`ticket_commande_deja_traitee` ; lecture en échec : `ticket_commande_illisible` ; aucune ligne de réclamation, la validation n'est pas consommée ;
+revue adverse du 2026-11-17, tour 2 ; le routeur refuse déjà ces faits quand il les lit, `commande_deja_traitee`), puis crée la réclamation (T8 ensuite) ; tout écart est une exception nommée, jamais une réclamation. Une réclamation par
+(commande, motif) ; une réclamation d'issue inconnue n'est jamais rejouée. Tant que l'envoi du flux est coupé (ombre), la validation est gardée
+et rien ne part : la fiche le dit (« Gardée : l'envoi est coupé »). Ne pas valider est le refus humain : rien ne part.
 Pièce d'identité (point 4, Brow.X, 2026-11-10) : demandée seulement en cas de colis perdu ou de contestation de livraison.
 La procédure ne prévoit aucun e-mail au client à l'ouverture du ticket : le service n'en envoie pas. La demande de pièces manquantes
 n'a pas de modèle : elle reste humaine.

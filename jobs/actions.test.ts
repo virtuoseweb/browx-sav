@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { ErreurGmail } from '../connectors/gmail.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import { ErreurAuthFuturlog, ErreurFuturlog, lireExpeditions, reessaisFuturlog } from '../connectors/futurlog.ts';
+import { ErreurAuthShopify } from '../connectors/shopify.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import { envoyerMessage } from '../connectors/gmail-envoi.ts';
 import type { DemandeEnvoi } from '../connectors/gmail-envoi.ts';
@@ -19,6 +20,7 @@ import { joursOuvresDepuisDate } from './entree.ts';
 import { decisions as decisionsTable, fils as filsTable } from '../store/schema.ts';
 import type { DepotEcriture, Ecriture, ExceptionEnvoi, LigneDue, OutilsEcriture, SuiviRelu } from './actions.ts';
 import type { ContexteDecision } from './passage.ts';
+import type { ValidationLue } from '../store/validations.ts';
 
 process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 
@@ -47,7 +49,7 @@ interface LigneTest extends LigneEnvoi {
 interface TicketTest {
   id: number;
   commande: string;
-  codeAction: 'F1';
+  codeAction: 'F1' | 'F2' | 'F3';
   statut: StatutTicket;
   detail: string | null;
   ticketFuturlog: string | null;
@@ -79,7 +81,9 @@ interface Monde {
   creations: Map<string, string | null>; // createdAt Shopify relu à l'exécution (garde d'âge de T10) ; commande absente des deux tables : null
   // Revue du lot 5 : faits Shopify relus à l'exécution de T13 (annulée, remboursée, retour, statut d'expédition) ; absents : commande ni annulée ni
   // remboursée, sans retour, FULFILLED.
-  faitsShopify: Map<string, Partial<{ annulee: boolean; remboursement: boolean; retourExistant: boolean; articleRembourse: boolean; statutExpedition: string }>>;
+  // Une Error est levée (relecture Shopify des tickets F2 et F3, revue adverse du 2026-11-17, tour 2) ; `shopifyLus` : commandes relues, dans l'ordre.
+  faitsShopify: Map<string, Partial<{ annulee: boolean; remboursement: boolean; retourExistant: boolean; articleRembourse: boolean; statutExpedition: string }> | Error>;
+  shopifyLus: string[];
   // Suivi Futurlog relu à l'exécution (T10, T11, T12) : absent de la table = commande absente (null) ; une Error est levée.
   suivis: Map<string, Awaited<ReturnType<OutilsEcriture['suivi']>> | Error>;
   suivisLus: string[];
@@ -88,6 +92,12 @@ interface Monde {
   horloge: { now: Date; suite: Date[] }; // `suite` : instants rendus d'abord, un par appel (le temps passe pendant le passage)
   surEnvoi: { f: (d: DemandeEnvoi, n: number) => Promise<{ id: string; threadId: string | null }> };
   surTicket: { f: (d: DemandeTicket) => Promise<{ ticket: string; logId: number | null }> };
+  surPiece?: () => void; // geste joué pendant le téléchargement d'une pièce (fenêtre de la revue adverse du 2026-11-17)
+  // Migration 0038 : validations du fil (store/validations.ts ; dejaTicket recalculé sur `tickets`, comme la requête réelle) et contenus des pièces
+  // relus dans Gmail (clé `<message>/<attachmentId>` ; une Error est levée) ; piecesLues : clés lues, dans l'ordre.
+  validations: Map<string, Omit<ValidationLue, 'dejaTicket'>>;
+  octets: Map<string, Uint8Array | Error>;
+  piecesLues: string[];
   planifier(c: ContexteDecision): Promise<void>;
   suivant(): Ecriture;
 }
@@ -107,7 +117,7 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
   const ticketsCrees: DemandeTicket[] = [];
   const horloge = { now: o.maintenant ?? PARIS_11H, suite: [] as Date[] };
   const m: Monde = {
-    envois, tickets, exceptions, params, appels, envoyes, ticketsCrees, fils: {}, prenoms: new Map(), creations: new Map(), faitsShopify: new Map(), suivis: new Map(), suivisLus: [], horloge, ecriture: null as never, sansLigne: [], attentes: [],
+    envois, tickets, exceptions, params, appels, envoyes, ticketsCrees, fils: {}, prenoms: new Map(), validations: new Map(), octets: new Map(), piecesLues: [], creations: new Map(), faitsShopify: new Map(), shopifyLus: [], suivis: new Map(), suivisLus: [], horloge, ecriture: null as never, sansLigne: [], attentes: [],
     suivant: () => creerEcriture({ depot: m.depot, outils: m.outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {} }),
     depot: null as never, outils: null as never,
     surEnvoi: { f: async (_d, n) => ({ id: `g${n}`, threadId: null }) },
@@ -185,7 +195,8 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
     },
     // Tickets `cree` dont la décision n'a aucune ligne envois ni exception à la clé du ticket (comme requeteTicketsCreesSansEmail).
     async ticketsCreesSansEmail() {
-      return tickets.filter((t) => t.statut === 'cree' && t.decisionId !== undefined && !envois.some((e) => e.filId === t.filId && e.codeMessage === 'T2')
+      const email = { F1: 'T2', F2: 'T5', F3: 'T8' } as const;
+      return tickets.filter((t) => t.statut === 'cree' && t.decisionId !== undefined && !envois.some((e) => e.filId === t.filId && e.codeMessage === email[t.codeAction])
         && !exceptions.some((x) => x.cle === `ticket:${t.id}:${t.decisionId}`)).map((t) => ({ id: t.id, filId: t.filId ?? 'f', decisionId: t.decisionId!, demandeurHache: null }));
     },
     async ticketsAReconcilier() {
@@ -198,16 +209,24 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
     async aReconcilier() {
       return envois.filter((e) => e.statut === 'prevu' || e.statut === 'ambigu').map((e) => ({ id: e.id, filId: e.filId, statut: e.statut, messageId: e.messageId, actions: e.actions, codeMessage: e.codeMessage, demandeurHache: e.demandeurHache ?? null }));
     },
+    // Les refus de la transaction de depotReel (prouvés sur base dans store/validations.test.ts) : fil HUMAIN, validation retirée ou changée.
     async reserverTicket(l) {
+      if ((await depot.etatFil?.(l.filId)) === 'HUMAIN') return 'fil_repris';
+      const v = m.validations.get(l.filId);
+      if (l.codeAction !== 'F1' && (v === undefined || l.validation === null || JSON.stringify({ ...v, dejaTicket: false }) !== JSON.stringify({ ...l.validation, dejaTicket: false }))) return 'validation_retiree';
       const t = tickets.find((x) => x.commande === l.commande && x.codeAction === l.codeAction);
       if (t && t.statut !== 'echec') return null;
       if (t) return Object.assign(t, { statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, decisionId: l.decisionId, filId: decisions.get(l.decisionId)?.filId }).id;
-      tickets.push({ id: tickets.length + 1, commande: l.commande, codeAction: 'F1', statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, decisionId: l.decisionId, filId: decisions.get(l.decisionId)?.filId });
+      tickets.push({ id: tickets.length + 1, commande: l.commande, codeAction: l.codeAction, statut: 'prevu', detail: null, ticketFuturlog: null, logId: null, decisionId: l.decisionId, filId: decisions.get(l.decisionId)?.filId });
       return tickets.length;
     },
     async issueTicket(id, issue: IssueTicket) {
       const t = tickets.find((x) => x.id === id);
       if (t?.statut === 'prevu') Object.assign(t, { statut: issue.statut, detail: issue.detail ?? null, ticketFuturlog: issue.ticketFuturlog ?? null, logId: issue.logId ?? null });
+    },
+    async validation(filId) {
+      const v = m.validations.get(filId);
+      return v === undefined ? null : { ...v, dejaTicket: tickets.some((t) => t.commande === v.commande && t.codeAction === v.codeAction && t.statut !== 'echec') };
     },
   };
   const outils: OutilsEcriture = {
@@ -227,14 +246,18 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
       appels.push(`envoyer:${ligne.codeMessage}`);
       return m.surEnvoi.f(d, envoyes.length);
     },
-    commandeShopify: async (commande) =>
-      m.prenoms.has(commande) || m.creations.has(commande) || m.faitsShopify.has(commande)
+    async commandeShopify(commande) {
+      m.shopifyLus.push(commande);
+      const faits = m.faitsShopify.get(commande);
+      if (faits instanceof Error) throw faits;
+      return m.prenoms.has(commande) || m.creations.has(commande) || m.faitsShopify.has(commande)
         ? {
           prenom: m.prenoms.get(commande) ?? null, creeeLe: m.creations.get(commande) ?? null, annulee: false, remboursement: false, retourExistant: false,
           articleRembourse: false,
-          statutExpedition: 'FULFILLED', ...m.faitsShopify.get(commande),
+          statutExpedition: 'FULFILLED', ...faits,
         }
-        : null,
+        : null;
+    },
     async suivi(commande) {
       m.suivisLus.push(commande);
       const v = m.suivis.get(commande);
@@ -246,6 +269,17 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
       ticketsCrees.push(d);
       appels.push('creerTicket');
       return m.surTicket.f(d);
+    },
+    async lirePiece(messageId, attachmentId, max) {
+      const cle = `${messageId}/${attachmentId}`;
+      m.piecesLues.push(cle);
+      appels.push('lirePiece');
+      m.surPiece?.();
+      const v = m.octets.get(cle);
+      if (v instanceof Error) throw v;
+      if (v === undefined) throw new ErreurGmail(404, 'absente', 'notFound');
+      assert.ok(max >= 5 * 1024 * 1024);
+      return v;
     },
     horloge: () => horloge.suite.shift() ?? horloge.now,
     attendre: async (ms) => {
@@ -2438,5 +2472,239 @@ describe('T16 et T18 à l\'exécution : T18 rend la demande à l\'équipe, T16 a
       assert.deepEqual([w.envoyes.length, l.statut, w.ecriture.comptes.envoi_report_mode_flux], [0, 'planifie', 1], code);
       assert.deepEqual(w.exceptions, [], code);
     }
+  });
+});
+
+// --- F2 et F3 après validation humaine (migration 0038) ---
+// Le vrai module d'écriture, une validation posée comme la lirait store/validations.ts, des pièces relues dans un Gmail factice. Données fictives.
+describe('F2 et F3 après validation humaine : relecture complète, un seul ticket, pièces vérifiées', () => {
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6]);
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9]);
+  const expedition = { numero: '#15400', etat: 'Livrée', codeEtat: 90, lignesCommande: null, colis: [{ transporteur: 'CPR_STD', numeroSuivi: 'S1', urlSuivi: null, dateExpedition: '2026-11-03', etat: null, codeEtat: 90, lignes: null }] } as ExpeditionFuturlog;
+  const LIVRE: SuiviRelu = { etats: [90, 90], colise: true, colis: [{ numeroSuivi: 'S1', url: null, dateExpedition: '2026-11-03' }] };
+  const F2_SAISIE = { sku: 'LL1274980', quantite: '1', produit_et_quantite_commandes: '1 × Teinte brune', produit_et_quantite_recus: '1 × Teinte blonde' };
+
+  // Fil : le message cité (c1, texte de la cliente), puis le message des pièces (c2, le dernier, celui que l'équipe a vu et que le passage décide).
+  function dossier(w: Monde, code: 'F2' | 'F3', filId = 'v1'): ContexteDecision {
+    const c1 = { ...message({ id: `${filId}-c1`, date: '2026-11-09T08:00:00Z' }), texte: 'J\'ai reçu la mauvaise teinte.' };
+    const c2 = {
+      ...message({ id: `${filId}-c2`, date: '2026-11-09T09:00:00Z' }), texte: 'Voici les photos', piecesJointes: true,
+      pieces: [{ cle: '2', nom: 'IMG_0001.jpeg', type: 'image/jpeg', taille: JPEG.byteLength, attachmentId: 'a1', enLigne: false, emailJoint: false }],
+    };
+    w.fils[filId] = { id: filId, messages: [c1, c2] };
+    w.octets.set(`${filId}-c2/a1`, JPEG);
+    w.suivis.set('#15400', LIVRE);
+    w.faitsShopify.set('#15400', {}); // commande présente dans Shopify, ni annulée, ni remboursée, sans retour (relue avant le ticket)
+    w.validations.set(filId, {
+      id: 1, dossierId: 1, filId, codeAction: code, commande: '#15400', auteur: 'membre@exemple.test', messageVu: `${filId}-c2`,
+      messageCite: code === 'F2' ? `${filId}-c1` : null, creeLe: PARIS_11H,
+      variables: code === 'F2' ? F2_SAISIE : { date_livraison: '05/11/2026', signature_livraison: 'sans signature' },
+      pieces: [{ message: `${filId}-c2`, partie: '2', rang: 1, fichier: 'piece-1.jpg', format: 'jpeg', taille: JPEG.byteLength }],
+    });
+    const s = code === 'F2' ? sortie('T5', { actions: ['F2'], motif: 'dossier_valide_f2_t5' }) : sortie('T8', { actions: ['F3'], motif: 'dossier_valide_f3_t8' });
+    // Entrée du routeur réduite au dossier : le n° du cas (numeroDuCas) est celui du dossier validé, le routeur n'en retient aucun.
+    return contexte(filId, s, { messageGmail: `${filId}-c2`, expeditions: [expedition], entree: { fil: { numeroDossier: '#15400' } } as ContexteDecision['entree'] });
+  }
+  const motifs = (w: Monde): string[] => w.exceptions.map((e) => e.motif);
+
+  it('F2 : ticket créé avec le texte du modèle n° 2 (valeurs saisies, message cité relu), la pièce relue sous un nom généré ; puis T5 planifié ; un second clic ne crée rien', async () => {
+    const w = monde();
+    await w.planifier(dossier(w, 'F2'));
+    assert.deepEqual(w.appels, ['lireFil', 'lirePiece', 'lireFil', 'creerTicket', 'planifier'], 'tout est relu avant l\'appel (le fil encore après les pièces), l\'e-mail suit le ticket');
+    assert.deepEqual(w.tickets.map((t) => [t.commande, t.codeAction, t.statut, t.ticketFuturlog]), [['#15400', 'F2', 'cree', '106700']]);
+    const t = w.ticketsCrees[0]!;
+    assert.equal(t.sujet, 'Réclamation – Erreur de préparation – Commande n°#15400 – SKU LL1274980');
+    assert.match(t.message, /La cliente avait commandé 1 × Teinte brune, mais a reçu 1 × Teinte blonde\./);
+    assert.match(t.message, /une commande de réexpédition de 1 pièce\(s\)/);
+    assert.match(t.message, /Message de la cliente :\n\nJ'ai reçu la mauvaise teinte\.\n/);
+    assert.deepEqual(t.pieces.map((p) => [p.nom, p.contenu]), [['piece-1.jpg', JPEG]]);
+    assert.doesNotMatch(`${t.sujet}${t.message}${t.pieces.map((p) => p.nom).join()}`, /IMG_0001|TEST/);
+    assert.deepEqual(w.envois.map((e) => [e.codeMessage, e.statut, e.actions]), [['T5', 'planifie', ['F2']]]);
+    // Second clic, passage relancé : la validation est lue « déjà ticket », aucune lecture de pièce, aucun appel.
+    await w.planifier(dossier(w, 'F2'));
+    assert.deepEqual([w.ticketsCrees.length, w.piecesLues.length, w.ecriture.comptes.ticket_deja_ligne, motifs(w)], [1, 1, 1, ['ticket_deja_ligne']]);
+  });
+
+  it('F3 : livré (90) relu, transporteur et n° de suivi du colis, date et signature saisies ; puis T8 planifié', async () => {
+    const w = monde();
+    await w.planifier(dossier(w, 'F3'));
+    assert.deepEqual(w.suivisLus, ['#15400']);
+    const t = w.ticketsCrees[0]!;
+    assert.equal(t.sujet, 'Réclamation livraison – Colis livré non reçu – Commande n° #15400');
+    assert.match(t.message, /Transporteur : CPR_STD\nNuméro de suivi : S1\nDate de livraison indiquée : 05\/11\/2026\nLivraison avec ou sans signature : sans signature/);
+    assert.deepEqual([w.tickets[0]!.codeAction, w.envois[0]!.codeMessage], ['F3', 'T8']);
+  });
+
+  it('F3 hors état 90 relu (le colis n\'est plus livré, ou suivi absent) : aucun ticket, exception nommée ; Futurlog illisible : idem ; accès refusé : arrêt', async () => {
+    for (const [nom, suivi, motif] of [
+      ['en transit', { ...LIVRE, etats: [40, 40] as number[] }, 'ticket_etat_change'],
+      ['absent', null, 'ticket_etat_change'],
+      ['illisible', new Error('coupure'), 'ticket_suivi_illisible'],
+    ] as const) {
+      const w = monde();
+      const c = dossier(w, 'F3');
+      if (suivi === null) w.suivis.delete('#15400');
+      else w.suivis.set('#15400', suivi);
+      await w.planifier(c);
+      assert.deepEqual([w.ticketsCrees.length, w.tickets.length, w.envois.length, motifs(w)], [0, 0, 0, [motif]], nom);
+    }
+    const v = monde();
+    const c = dossier(v, 'F3');
+    v.suivis.set('#15400', new ErreurAuthFuturlog(401, 'clé refusée', 'HTTP_401'));
+    await assert.rejects(v.planifier(c), ErreurAuthFuturlog);
+    assert.equal(v.ticketsCrees.length, 0);
+  });
+
+  // Revue adverse du 2026-11-17, tour 2 (défaut C) : la commande est relue dans Shopify juste avant le ticket, comme pour T13 et T16.
+  it('F2 et F3 : commande annulée, remboursée, avec un retour, un article remboursé ou absente de Shopify à l\'exécution : aucun ticket, aucune ligne, exception nommée ; illisible : idem ; accès refusé : arrêt', async () => {
+    for (const code of ['F2', 'F3'] as const) {
+      for (const [nom, faits, motif] of [
+        ['annulée', { annulee: true }, 'ticket_commande_deja_traitee'],
+        ['remboursée', { remboursement: true }, 'ticket_commande_deja_traitee'],
+        ['retour', { retourExistant: true }, 'ticket_commande_deja_traitee'],
+        ['article remboursé', { articleRembourse: true }, 'ticket_commande_deja_traitee'],
+        ['absente de Shopify', null, 'ticket_commande_deja_traitee'],
+        ['illisible', new Error('coupure'), 'ticket_commande_illisible'],
+      ] as const) {
+        const w = monde();
+        const c = dossier(w, code);
+        if (faits === null) w.faitsShopify.delete('#15400');
+        else w.faitsShopify.set('#15400', faits);
+        await w.planifier(c);
+        assert.deepEqual([w.shopifyLus, w.ticketsCrees.length, w.tickets.length, w.envois.length, motifs(w)], [['#15400'], 0, 0, 0, [motif]], `${code} ${nom}`);
+        assert.ok(!w.appels.includes('creerTicket'), `${code} ${nom}`);
+      }
+      // Témoin : la même commande saine relue donne le ticket (la relecture ne bloque pas le cas nominal).
+      const t = monde();
+      await t.planifier(dossier(t, code));
+      assert.deepEqual([t.shopifyLus, t.tickets.map((x) => x.codeAction), motifs(t)], [['#15400'], [code], []], code);
+      const v = monde();
+      const c = dossier(v, code);
+      v.faitsShopify.set('#15400', new ErreurAuthShopify(401, 'jeton refusé'));
+      await assert.rejects(v.planifier(c), ErreurAuthShopify);
+      assert.equal(v.ticketsCrees.length, 0);
+    }
+  });
+
+  it('réglages fermés (envoi coupé, flux en ombre, interrupteur, disjoncteur) : aucune ligne ticket, aucun appel, exception ticket_reglages_fermes', async () => {
+    for (const [nom, params] of [
+      ['envoi coupé', REGLAGES_OUVERTS.filter(([c]) => c !== 'envoi_actif')],
+      ['flux 3 en ombre', REGLAGES_OUVERTS.filter(([c]) => c !== 'mode_flux_3')],
+      ['interrupteur', [...REGLAGES_OUVERTS, ['interrupteur_arret', 'oui']]],
+      ['disjoncteur', [...REGLAGES_OUVERTS, ['disjoncteur_flux_3', 'ouvert']]],
+    ] as [string, [string, string][]][]) {
+      const w = monde({ params });
+      await w.planifier(dossier(w, 'F2'));
+      assert.deepEqual([w.ticketsCrees.length, w.tickets.length, w.envois.length, w.ecriture.comptes.ticket_reglages_fermes, motifs(w)], [0, 0, 0, 1, ['ticket_reglages_fermes']], nom);
+    }
+  });
+
+  it('pièce changée, absente ou illisible : aucun ticket ni ligne, exception nommée ; Gmail refuse l\'accès : arrêt', async () => {
+    const pannes: [string, (w: Monde) => void, string][] = [
+      ['taille changée', (w) => w.octets.set('v1-c2/a1', new Uint8Array([...JPEG, 0])), 'piece_changee'],
+      ['format changé (même taille)', (w) => w.octets.set('v1-c2/a1', PNG), 'piece_changee'],
+      ['contenu inconnu', (w) => w.octets.set('v1-c2/a1', new Uint8Array(JPEG.byteLength)), 'piece_changee'],
+      ['partie retirée du message', (w) => { (w.fils.v1!.messages[1]!.pieces = []); }, 'piece_absente'],
+      ['courriel joint à sa place', (w) => { w.fils.v1!.messages[1]!.pieces![0]!.emailJoint = true; }, 'piece_absente'],
+      ['lecture en échec', (w) => w.octets.set('v1-c2/a1', new ErreurGmail(500, 'panne', 'backendError')), 'piece_illisible'],
+    ];
+    for (const [nom, panne, motif] of pannes) {
+      const w = monde();
+      const c = dossier(w, 'F2');
+      panne(w);
+      await w.planifier(c);
+      assert.deepEqual([w.ticketsCrees.length, w.tickets.length, w.envois.length, motifs(w)], [0, 0, 0, [motif]], nom);
+    }
+    const v = monde();
+    const c = dossier(v, 'F2');
+    v.octets.set('v1-c2/a1', new ErreurGmail(401, 'jeton', 'authError'));
+    await assert.rejects(v.planifier(c), ErreurGmail);
+    assert.equal(v.ticketsCrees.length, 0);
+  });
+
+  it('fil repris ou périmé : message après la validation, décision sur un autre message, fil HUMAIN en base, fil illisible ; aucun ticket', async () => {
+    const cas: [string, (w: Monde, c: ContexteDecision) => ContexteDecision, string][] = [
+      ['nouveau message de la cliente', (w, c) => { w.fils.v1!.messages.push(message({ id: 'v1-c3', date: '2026-11-09T10:00:00Z' })); return c; }, 'validation_perimee'],
+      ['réponse de l\'équipe dans Gmail', (w, c) => { w.fils.v1!.messages.push(message({ id: 'v1-e1', de: BOITE, labelIds: ['SENT'], date: '2026-11-09T10:00:00Z' })); return c; }, 'validation_perimee'],
+      ['message vu absent du fil', (w, c) => { w.fils.v1!.messages.splice(1, 1); return c; }, 'validation_perimee'],
+      ['décision sur un autre message', (_w, c) => ({ ...c, messageGmail: 'v1-c1' }), 'validation_perimee'],
+      ['fil illisible', (w, c) => { delete w.fils.v1; return c; }, 'ticket_fil_illisible'],
+    ];
+    for (const [nom, panne, motif] of cas) {
+      const w = monde();
+      const c = panne(w, dossier(w, 'F2'));
+      await w.planifier(c);
+      assert.deepEqual([w.ticketsCrees.length, w.tickets.length, w.envois.length, motifs(w)], [0, 0, 0, [motif]], nom);
+    }
+    // Revue adverse du 2026-11-17 : un message arrivé PENDANT le téléchargement des pièces (fil relu après elles) ; l'équipe annule la validation ou
+    // prend la main pendant ce téléchargement (refus de la réservation, mêmes motifs que les gardes d'avant la relecture).
+    const pendant: [string, (w: Monde) => void, string][] = [
+      ['message de la cliente pendant le téléchargement', (w) => w.fils.v1!.messages.push(message({ id: 'v1-c3', date: '2026-11-09T10:00:00Z' })), 'validation_perimee'],
+      ['validation annulée pendant le téléchargement', (w) => w.validations.clear(), 'ticket_sans_validation'],
+      ['« Je m\'en occupe » pendant le téléchargement', (w) => { w.depot.etatFil = async () => 'HUMAIN'; }, 'envoi_annule_fil_repris'],
+    ];
+    for (const [nom, geste, motif] of pendant) {
+      const w = monde();
+      const c = dossier(w, 'F2');
+      w.surPiece = () => geste(w);
+      await w.planifier(c);
+      assert.deepEqual([w.ticketsCrees.length, w.tickets.length, w.envois.length, motifs(w)], [0, 0, 0, [motif]], nom);
+    }
+    // L'équipe a pris la main depuis l'application (état HUMAIN en base) : la garde existante, avant tout ticket.
+    const h = monde();
+    const c = dossier(h, 'F2');
+    h.depot.etatFil = async () => 'HUMAIN';
+    await h.planifier(c);
+    assert.deepEqual([h.ticketsCrees.length, h.appels.includes('lireFil'), motifs(h)], [0, false, ['envoi_annule_fil_repris']]);
+  });
+
+  it('validation absente, d\'un autre code, commande retenue différente, message cité introuvable : aucun ticket', async () => {
+    const cas: [string, (w: Monde, c: ContexteDecision) => ContexteDecision, string][] = [
+      ['aucune validation', (w, c) => { w.validations.clear(); return c; }, 'ticket_sans_validation'],
+      ['validation F3, décision F2', (w, c) => { w.validations.set('v1', { ...w.validations.get('v1')!, codeAction: 'F3' }); return c; }, 'ticket_sans_validation'],
+      ['autre n° retenu par le routeur', (_w, c) => ({ ...c, sortie: { ...c.sortie, diagnostic: diagnostic('#15401') } }), 'ticket_commande_differente'],
+      ['message cité absent', (w, c) => { w.validations.set('v1', { ...w.validations.get('v1')!, messageCite: 'v1-zz' }); return c; }, 'ticket_message_cite_absent'],
+      // Historique cité par la cliente : le Message dépasserait les 10 000 caractères du connecteur ; le rendu le refuse (core/modeles.ts) AVANT la
+      // réservation : aucune ligne `prevu` qui finirait en échec, la validation reste reprenable.
+      ['message cité trop long', (w, c) => { w.fils.v1!.messages[0]!.texte = 'Mauvaise teinte. '.repeat(600); return c; }, 'ticket_rendu_impossible'],
+    ];
+    for (const [nom, panne, motif] of cas) {
+      const w = monde();
+      const c = panne(w, dossier(w, 'F2'));
+      await w.planifier(c);
+      assert.deepEqual([w.ticketsCrees.length, w.tickets.length, w.envois.length, motifs(w)], [0, 0, 0, [motif]], nom);
+    }
+  });
+
+  it('issue ambiguë : ticket `ambigu`, exception urgente, aucun e-mail ; jamais rejoué par un second passage', async () => {
+    const w = monde();
+    w.surTicket.f = async () => {
+      throw new ErreurFuturlog(0, 'coupé', 'ticket_ambigu');
+    };
+    await w.planifier(dossier(w, 'F2'));
+    assert.deepEqual([w.tickets[0]!.statut, w.envois.length], ['ambigu', 0]);
+    assert.deepEqual(w.exceptions.map((e) => [e.motif, e.urgente]), [['ecriture_futurlog_ambigue', true]]);
+    await w.planifier(dossier(w, 'F2'));
+    assert.deepEqual([w.ticketsCrees.length, w.envois.length], [1, 0]);
+  });
+
+  it('ticket F2 créé puis T5 annulé (nouveau message) : jamais une annulation muette, exception urgente « ticket ouvert, e-mail à faire »', async () => {
+    const w = monde();
+    await w.planifier(dossier(w, 'F2'));
+    w.fils.v1!.messages.push(message({ id: 'v1-c3', date: '2026-11-10T09:00:00Z' }));
+    await w.ecriture.executerDus();
+    assert.notEqual(w.envois[0]!.statut, 'envoye');
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif, e.urgente]), [[`envoi:${w.envois[0]!.messageId}`, 'ticket_ouvert_email_a_faire', true]]);
+  });
+
+  it('réconciliation : un ticket F2 créé sans ligne T5 devient « ticket ouvert, e-mail à faire » ; avec sa ligne T5, rien', async () => {
+    const w = monde();
+    w.tickets.push({ id: 1, commande: '#15400', codeAction: 'F2', statut: 'cree', detail: null, ticketFuturlog: '1', logId: null, filId: 'v1', decisionId: 3 });
+    await w.ecriture.reconcilier();
+    assert.deepEqual(w.exceptions.map((e) => [e.cle, e.motif]), [['ticket:1:3', 'ticket_ouvert_email_a_faire']]);
+    const v = monde();
+    await v.planifier(dossier(v, 'F2'));
+    await v.ecriture.reconcilier();
+    assert.deepEqual(v.exceptions, [], 'la ligne T5 suit le ticket F2');
   });
 });

@@ -94,6 +94,8 @@ import { diffuserAlertes, diffusionReelle, ecritureReelle } from './actions.ts';
 import { requeteFilsManuelsEnAttente } from '../store/envois-manuels.ts';
 import { ID_CAMPAGNE, ecrireIssuesPassage, requeteCiblesARelancer, requeteTypeCampagne } from '../store/campagnes.ts';
 import { lireBlocagesRelance } from '../store/relance-fil.ts';
+import { FLUX_DU_TICKET, validationDuFil } from '../store/validations.ts';
+import type { ValidationLue } from '../store/validations.ts';
 import { RELECTURE_JOURS, RELECTURE_MAX, ecrireDernierAuteur, filsARelire, nosEnvoisDuFil } from '../store/dernier-auteur.ts';
 import type { BlocagesRelance } from '../store/relance-fil.ts';
 import { FIL_GMAIL, motifRefusRelance, reponseApresDernierMessage } from './relance-fil.ts';
@@ -319,6 +321,8 @@ export interface Stockage {
   ecarter?(e: { passageId: number; filId: string; messageGmail: string; raison: Ecart }): Promise<void>;
   // Blocages « jamais deux réponses » du fil (store/relance-fil.ts), lus par le passage `fil` seulement ; absent en mode `fil` : refus (fermé par défaut).
   blocagesRelance?(filId: string): Promise<BlocagesRelance>;
+  // Migration 0038 : validation humaine en cours du fil (store/validations.ts), jamais en rejeu. Optionnel : un faux stockage sans elle n'en lit aucune.
+  validationDuFil?(filId: string): Promise<ValidationLue | null>;
   // id de la décision ; écrit l'état du fil, remet ses échecs à 0 et rattache la décision à un dossier (store/dossiers.ts), le tout dans une
   // transaction ; sauf etat null (rejeu : ni état du fil ni dossier)
   enregistrer(d: DecisionEntree, etat: EtatFil | null, rattachement: ContexteRattachement): Promise<number>;
@@ -704,9 +708,14 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       if (f.formulaireNonConforme) return { type: 'decide', f, sortie: exceptionHorsRouteur('formulaire_non_conforme', '§2 étape 1, V1'), entree: null };
       const hache = hacherDemandeur(f.demandeur);
       const connus = hache === null || rejeu !== null ? [] : await stockage.numerosDuDemandeur(hache, fenetre, f.dernierMessage);
+      // Migration 0038 : validation de l'équipe, retenue seulement si elle porte sur le message décidé (message_vu) ; un message plus récent la périme
+      // et le fil est décidé comme tout autre. Sa commande est lue (le routeur relit son état, F3 exige 90, et le prénom de T5 ou T8).
+      const lueValidation = rejeu === null && stockage.validationDuFil ? await stockage.validationDuFil(f.filId) : null;
+      const validation = lueValidation !== null && lueValidation.messageVu === f.dernierMessage ? lueValidation : null;
       // R4 : un seul n° connu devient le n° retenu d'un fil qui n'en cite pas (core/route.ts) ; il est lu. Plusieurs : exception.
       const cites = numerosCites(f, null, null);
-      let lectures = await lire(f, connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites, null);
+      const aLire = connus.length === 1 && !cites.includes(connus[0]!) ? [...cites, connus[0]!] : cites;
+      let lectures = await lire(f, validation === null || aLire.includes(validation.commande) ? aLire : [...aLire, validation.commande], null);
       // Lot L16 : client connu (commandes du demandeur trouvées), nouveau (aucune), ou null (Shopify indisponible, demandeur illisible).
       clientsConnus.set(f.filId, lectures.autresLues ? lectures.historique.length > 0 : null);
       // Identité de la cliente (client Shopify, commandes retrouvées) : écrite avec la décision, jamais lue par le routeur ni par les étapes suivantes.
@@ -719,7 +728,10 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
       // un T1 reporté au-delà du plafond deviendrait une exception sans brouillon. Le plafond (store/db.ts, lirePlafondEnvois) vit dans
       // jobs/actions.ts, sur les envois réels du passage, T1 d'abord, brouillons exclus (docs/routage.md R15 c).
       const avant: EtatStocke = duFil === null ? SANS_ETAT_STOCKE
-        : { ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente };
+        : {
+          ...SANS_ETAT_STOCKE, modeleDejaEnvoye: duFil.dernierEnvoye, envoiTente: duFil.tente,
+          validation: validation === null ? null : { dossier: FLUX_DU_TICKET[validation.codeAction], numero: validation.commande, dejaTicket: validation.dejaTicket },
+        };
       const base = {
         fil: f, maintenant, passage: p.passage, rang, commandes: lectures.commandes, autresCommandes: lectures.autres, numerosConnusBase: connus,
       };
@@ -901,7 +913,8 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     }
     journal(`fil ${hacherId(id)} : ${sortie.route} (${sortie.motif})`);
     if (!p.apresDecision) return;
-    const numero = sortie.diagnostic.numeroRetenu;
+    // N° du cas : celui retenu par le routeur, sinon celui du dossier validé (F2, F3 : jobs/brouillons.ts, numeroDuCas) ; commande et suivi de ce n°.
+    const numero = sortie.diagnostic.numeroRetenu ?? entree?.fil.numeroDossier ?? null;
     try {
       await p.apresDecision({
         passageId: p.passageId, mode: modeEffectif(p.mode ?? 'ombre', sortie, p.modesFlux ?? {}), filId: id, messageGmail, decisionId, entree, sortie,
@@ -1379,6 +1392,7 @@ export function stockageReel(db: Db): Stockage {
     garderEtatsFuturlog: (lignes) => garderEtatsFuturlog(db, lignes),
     rattacherMailFuturlog: (m) => rattacherMailFuturlog(db, m),
     blocagesRelance: (filId) => lireBlocagesRelance(db, filId),
+    validationDuFil: (filId) => validationDuFil(db, filId),
     nosEnvoisDuFil: (filId) => nosEnvoisDuFil(db, filId),
     ecrireDernierAuteur: (filId, auteur, le) => ecrireDernierAuteur(db, filId, auteur, le),
     filsARelire: (candidats, limite, maintenant) => filsARelire(db, candidats, limite, maintenant),

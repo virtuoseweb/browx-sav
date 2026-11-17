@@ -84,7 +84,7 @@ standard) ; la règle ne vaut sans réserve qu'avec des clientes professionnelle
 
 - Réponse dans le fil d'origine (en-têtes `In-Reply-To` et `References`), avec l'objet imposé par Brow.X. Le rattachement du cas se fait
   par la base, pas par l'objet.
-- Aucune écriture externe autre que l'e-mail : pas de ticket, pas d'écriture Shopify, pas de remboursement, jamais (traité à la main par
+- Aucune écriture externe autre que l'e-mail : pas de ticket (la fiche de validation des flux 3 et 4, migration 0038, ne s'ouvre jamais ici), pas d'écriture Shopify, pas de remboursement, jamais (traité à la main par
   l'équipe de Brow.X après réception et contrôle ; aucun remboursement automatique via Shopify, Brow.X, 2026-11-10). Ce flux est donc moins risqué que le cas C et peut passer en autonomie tôt, après rejeu et mode ombre.
 
 ## 7. Texte du modèle
