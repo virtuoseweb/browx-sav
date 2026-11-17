@@ -45,6 +45,9 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   envoyé sans le clic d'un membre de l'équipe (amendé le 2026-11-13, voir « Rôle de l'IA »). Seuls les modèles écrits par Brow.X partent seuls ; chaque échange doit donner l'impression qu'un membre de l'équipe traite la demande.
   Hors des modèles de demande existants (e-mail A, photos du flux 3, pièces du flux 4), seule question permise : la demande de précision ouverte T9, quand le message n'est pas clair (`docs/routage.md` §4, Simon, 2026-11-06).
   Amendé le 2026-11-17 (Simon, `docs/propositions-brow-x.md` H7) : d'autres questions ouvertes sont permises si elles sont des modèles (une à la fois, une seule relance, aucun menu), en ombre d'abord.
+  Amendé le 2026-11-17 au soir (H9) : les textes et règles du dossier Brow.X sont tranchés par délégation et modifiables par l'équipe dans l'application ;
+  seule l'action de rembourser dans Shopify attend le feu vert d'une personne ; rapport quotidien de tout ce que le service a fait.
+  H10 : une information manquante devient une valeur à renseigner dans le modèle (jamais envoyé tant qu'elle est vide) ; aucune relance à échéance vers Futurlog, on attend et on suit.
 
 ## Secrets
 

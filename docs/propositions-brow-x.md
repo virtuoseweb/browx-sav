@@ -535,6 +535,23 @@ par le code avant tout envoi (états Shopify et Futurlog, identité), toute règ
    Simon : rester une automatisation de réponses validées par un humain, et non un agent qui rédige (obligations d'information du règlement
    européen sur l'IA et RGPD). Point juridique à faire confirmer avant l'ouverture des envois : l'article 50 du règlement sur l'IA (information
    de la personne qui interagit avec un système d'IA) et l'article 22 du RGPD (décision entièrement automatisée) ; non tranché ici.
+9. **Le dossier pour Brow.X est tranché par délégation** (Simon, 2026-11-17 au soir) : Claude tranche lui-même les questions de la section I
+   (textes des modèles, questions à la cliente, délais de relance, règles de traitement), en s'appuyant sur ce que l'équipe a réellement fait dans
+   les conversations, et en justifiant chaque choix. Les modèles sont des e-mails types que l'équipe pourra modifier dans l'application comme elle
+   le préfère. But : un service complet et autonome, capable de gérer presque toutes les situations le jour où l'ombre sera levée.
+   **Seule exception : le remboursement.** L'action de rembourser dans Shopify attend le feu vert d'une personne de l'équipe. Tout le reste peut
+   être automatisé. Une fois l'ombre levée et l'écriture permise, un rapport quotidien dit tout ce que le service a fait dans la journée.
+   Ce point remplace, pour les textes, l'exigence « validé par Brow.X avant d'être actif » de H7 et H8 : un texte tranché par délégation est actif
+   en ombre, et reste modifiable par l'équipe. Les envois restent coupés tant que Simon ne les ouvre pas.
+10. **Valeurs à renseigner et attente Futurlog** (Simon, 2026-11-17, 20 h 50). (a) Les décisions se prennent sur ce que la boîte e-mail montre :
+    réponses de l'équipe, brouillons, modèles, pièces jointes et documents types déjà utilisés. (b) Quand une information manque (un prix, une
+    zone, un délai, une adresse), le modèle est écrit quand même, avec une valeur à renseigner à l'endroit voulu ; l'équipe ouvre le modèle dans
+    l'application et remplace cette valeur. Dès que c'est fait, le modèle fonctionne, sans autre intervention. (c) Aucun délai de relance vers
+    Futurlog : Futurlog répond toujours ; le service attend et suit les dossiers en attente, c'est tout.
+    Lecture de Claude, à infirmer si besoin : tant qu'une valeur n'est pas renseignée, le modèle n'est jamais envoyé à une cliente (un e-mail
+    avec un trou ne part pas) ; la demande est comptée en ombre comme « modèle prêt, valeur à renseigner » et l'application liste les modèles
+    incomplets. Le point (c) remplace les relances F3 à échéance pour les réclamations Futurlog ; les dossiers en attente restent visibles avec
+    leur ancienneté, sans relance automatique.
 
 Conséquences à construire (suivi : `tasks/todo.md`) : un déroulé d'étapes par type de dossier (recherche, action, réponse, attente, relance, clôture), états de conversation suivis entre deux messages, catalogue de modèles complété à partir des
 réponses réelles, choix du modèle par l'IA à chaque étape avec vérification des faits par le code, validation humaine avant F2 et F3 levée en ombre,
