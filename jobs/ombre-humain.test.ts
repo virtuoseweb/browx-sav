@@ -318,7 +318,9 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     assert.deepEqual([r1!.route, r1!.codeMessage], ['modele_brow_x', 'T6']);
     assert.deepEqual([r2!.route, r2!.motif, r2!.etape], ['exception', 'reponse_apres_modele', 'reponse_apres_modele']);
     assert.equal(r2!.sansClassifieur, true, 'le routeur sort avant A et B à cette étape (core/route.ts) : les vetos ne sont rejoués qu\'en tranche 2 (mode reprise)');
-    assert.deepEqual(r1!.etatSimule, { modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: '2026-11-10T07:00:00.000Z' }], ticketF1: null });
+    // Tranche 3c : la conversation simulée (T6 est une réponse : conversation close, sans attente) suit l'état d'un rang à l'autre.
+    const close = { etape: 'close', attenteDe: 'aucune', modeleAttendu: null, demandeLe: null, echeanceLe: null, relances: 0, gelee: false, reclamationDepuis: null };
+    assert.deepEqual(r1!.etatSimule, { conversation: close, modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: '2026-11-10T07:00:00.000Z' }], ticketF1: null });
     assert.deepEqual(r2!.etatSimule, r1!.etatSimule, 'rien envoyé au rang 2 : l\'état reste celui du rang 1');
     assert.deepEqual(r3!.etatSimule, r1!.etatSimule);
   });
@@ -700,6 +702,9 @@ describe('ombre : moteur de conversation', () => {
     assert.deepEqual([m.versions[0]![0], (m.versions[0]![1] as { ouvert: boolean }).ouvert], [false, true]);
     assert.deepEqual(m.f.simulations.map((x) => [x.route, x.motif, x.codeMessage]), [['modele_brow_x', 'boutique_physique', 'T21']]);
     assert.equal(r.comptes.appels_moteur, 1);
+    // MOTEUR-ROUTES-OMBRE : le rang 1 de routes_ombre (première lecture, mesure « traitée par le service ») ne porte jamais un choix de l'IA ; il garde
+    // la sortie du routeur seul (l'exception d'origine), le choix ne vit que dans la simulation (étape moteur_choix).
+    assert.deepEqual(m.f.lignes.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.motif, x.regle]), [['exception', 'exception', null, 'intention_autre_sav_sans_flux', '§3.1']]);
   });
   // Revue de la tranche 3a (H10) : l'étape « modèle prêt, valeur à renseigner » par le chemin réel executerOmbre, executerPassage, deciderMoteur (doublures
   // des sources seulement). Les codes incomplets lus par l'ombre atteignent la décision : la simulation garde le choix, jamais une route du jour.
@@ -709,6 +714,7 @@ describe('ombre : moteur de conversation', () => {
     assert.equal(r.issue, 'fait');
     assert.deepEqual(m.f.simulations.map((x) => [x.route, x.routeAujourdhui, x.codeMessage, x.etape]), [['modele_brow_x', 'exception', 'T21', 'moteur_valeur_a_renseigner']]);
     assert.equal(r.comptes.moteur_valeur_a_renseigner, 1);
+    assert.deepEqual(m.f.lignes.map((x) => [x.route, x.codeMessage, x.motif]), [['exception', null, 'intention_autre_sav_sans_flux']]);
     assert.deepEqual([...((m.versions[0]![1] as { incomplets?: Set<string> }).incomplets ?? [])], ['T21']);
   });
   it('ouvert, plafond mensuel atteint au départ : aucun appel, version du moteur coupé (jamais une version « ouvert » remplie sans moteur), compté', async () => {

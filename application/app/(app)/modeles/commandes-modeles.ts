@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../lib/dossier-modeles.ts';
-import { controleTexte, estCodeEquipe, marqueursDuTexte, messageRefus, recollerTexte, refusTexteEquipe, remplirMarqueurs, valeurLienRefusee } from '../../../lib/modeles.ts';
+import { controleTexte, estCodeEquipe, marqueursDuTexte, messageRefus, recollerTexte, refusTexteEquipe, remplirMarqueurs, valeurRefusee } from '../../../lib/modeles.ts';
 import { ErreurModele, VARIABLES_PERMISES, empreinteModele, estCodeModele, rendreExemple, validerModele } from '../../../../core/modeles.ts';
 import { RefusModele, contenuActif, enregistrerModele, revenirAuFichier, revenirAVersion, validationUtile, validerTexteEnVigueur } from '../../../../store/modeles.ts';
 import type { IssueModele } from '../../../../store/modeles.ts';
@@ -112,7 +112,9 @@ export async function enregistrerTexte(_avant: EtatTexte, f: FormData): Promise<
   const brut = champ(f, 'corps').replace(/\r\n?/g, '\n');
   const saisies = Object.fromEntries(marqueursDuTexte(brut).map((n) => [n, champ(f, `valeur_${n}`)]));
   // Lien saisi pour une valeur à renseigner : https seulement (revue de la tranche 3a). Une valeur retirée sans valeur : refusée par le magasin (valeur_effacee).
-  if (valeurLienRefusee(saisies) !== null) return { refus: refusTexteEquipe('valeur_lien', null, permises) };
+  // Parcours réel (2026-11-18) : longueur bornée et aucune adresse hors d'un champ de lien (valeurRefusee, lib/modeles.ts).
+  const refusValeur = valeurRefusee(saisies);
+  if (refusValeur !== null) return { refus: refusTexteEquipe(refusValeur, null, permises) };
   const corps = remplirMarqueurs(brut, saisies);
   // Le parseur accepte un gabarit vide : un texte vide n'est jamais une réponse.
   if (corps.trim() === '') return { refus: refusTexteEquipe('modele_invalide', 'texte_trop_long:contenu', permises) };
@@ -127,6 +129,8 @@ export async function enregistrerTexte(_avant: EtatTexte, f: FormData): Promise<
     const recolle = recollerTexte(actif, corps);
     if ('refus' in recolle) return { refus: refusTexteEquipe(recolle.refus === 'texte_cloture' ? 'texte_cloture' : 'modele_invalide', recolle.refus === 'texte_cloture' ? null : 'modele_illisible', permises) };
     const r = await enregistrerModele(db, { auteur, code, contenu: recolle.contenu, attendue }, DOSSIER_MODELES_APP);
+    // Parcours réel (2026-11-18, défaut 6) : des cases « À renseigner » toutes laissées vides et rien d'autre de changé disaient seulement « Rien n'a changé ».
+    if (r.issue === 'inchange' && Object.keys(saisies).length > 0 && Object.values(saisies).every((v) => v.trim() === '')) return { refus: refusTexteEquipe('valeur_vide', null, permises) };
     cible = `/modeles/${code}?${issueEnRecherche(r)}`;
   } catch (e) {
     if (!(e instanceof RefusModele)) throw e;

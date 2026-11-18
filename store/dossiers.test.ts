@@ -34,6 +34,9 @@ describe('clôture : N jours sans message, ou un état CLOS', () => {
 
   it('clos_le posé : clos, quelle que soit la date', () => {
     assert.equal(estClos(dossierLu({ majLe: t(5), closLe: t(5) }), t(6)), true);
+    // G13 (H10 c) : une attente de Futurlog n'est jamais close par l'inactivité, même à J+31 ; clos_le seul la ferme.
+    assert.equal(estClos(dossierLu({ majLe: t(0), attenteFuturlog: true }), t(31)), false);
+    assert.equal(estClos(dossierLu({ majLe: t(0), attenteFuturlog: true, closLe: t(40) }), t(41)), true);
   });
 
   it('flux inconnu (null) d\'un côté ou de l\'autre : compatible ; sinon identiques', () => {
@@ -372,9 +375,9 @@ describe('enregistrerEtRattacher : une transaction, décision puis état du fil 
 describe('requêtes du dépôt réel', () => {
   const db = drizzle({ client: { options: { parsers: {}, serializers: {} } } as never });
 
-  it('clôture des inactifs : seulement les dossiers ouverts, comparés par la colonne à la limite de N jours, datée de l\'échéance', () => {
+  it('clôture des inactifs : seulement les dossiers ouverts sans attente de Futurlog (G13), comparés par la colonne à la limite de N jours, datée de l\'échéance', () => {
     const q = requeteCloreInactifs(db, t(40)).toSQL();
-    assert.match(q.sql, /^update "dossiers" set "clos_le" = "dossiers"\."maj_le" \+ make_interval\(days => \$1\) where \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" <= \$2\)$/);
+    assert.match(q.sql, /^update "dossiers" set "clos_le" = "dossiers"\."maj_le" \+ make_interval\(days => \$1\) where \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" <= \$2 and not exists \(select 1 from "conversations" where "conversations"\."dossier_id" = "dossiers"\."id" and "conversations"\."reclamation_depuis" is not null\)\)$/);
     assert.deepEqual(q.params, [30, t(10).toISOString()]);
   });
 

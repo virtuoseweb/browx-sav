@@ -20,6 +20,8 @@ import { and, desc, eq, gte, inArray, isNull, lt, not, like, or, sql } from 'dri
 import { FLUX, decisionLaPlusRecente, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur } from './db.ts';
 import type { Db } from './db.ts';
 import { alertes, brouillons, decisions, dossiers, ecartes, envois, parametres, passages, tickets, ticketsSimules, validationsDossier } from './schema.ts';
+import { simulations } from './schema-simulations.ts';
+import { attentesParType, dossiersEnAttente } from './conversations.ts';
 import { derniereDecisionDuFil, ficheDeDecision } from './validations.ts';
 import { JOURS_CLOTURE_DOSSIER, estClos } from './dossiers.ts';
 
@@ -51,6 +53,11 @@ export interface JournalLu {
   ignores: number; // e-mails écartés avant le tri (robots, réponses automatiques, rebonds, notre adresse)
   attenteFuturlog: { dossierId: number | null; code: string; depuis: Date }[]; // une entrée par demande (sa plus ancienne réclamation ouverte), état présent
   attenteCliente: { dossierId: number; depuis: Date }[]; // état présent
+  // Tranche 3c (RAPPORT-MODELES-INCOMPLETS) : simulations de la fenêtre où le moteur aurait choisi un modèle prêt dont une valeur reste à renseigner
+  // (étape moteur_valeur_a_renseigner). Absent : aucune.
+  modelesIncomplets?: { dossierId: number | null; code: string }[];
+  // Tranche 3c (RAPPORT-ATTENTE-3C) : conversations du moteur en attente, par type, avec l'ancienneté du plus ancien (état présent). Absent : aucune.
+  attentesConversation?: { attenteDe: string; nombre: number; plusAncienJours: number }[];
   anomalies: {
     alertes: string[]; envoisEchec: number; envoisIncertains: number; ticketsEchec: number; ticketsIncertains: number; passagesEchec: number;
     sujetsCoupes: string[];
@@ -149,6 +156,15 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     lireObservation(db),
     lireFiches(db),
   ]);
+  const [incomplets, attentesConv] = await Promise.all([
+    // Une ligne par demande et par modèle, sur la version d'ombre la plus récente de chaque fil (comme l'onglet Simulé) : ni chaque version rejouée, ni
+    // chaque rang d'un même fil ne s'additionnent.
+    db.select({ dossierId: decisions.dossierId, code: simulations.codeMessage }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId))
+      .where(and(eq(simulations.etape, 'moteur_valeur_a_renseigner'), gte(simulations.calculeLe, debut), lt(simulations.calculeLe, fin),
+        sql`${simulations.versionOmbre} = (select "s2"."version_ombre" from "simulations" "s2" where "s2"."fil_id" = ${simulations.filId} order by "s2"."calcule_le" desc, "s2"."id" desc limit 1)`))
+      .orderBy(decisions.dossierId, simulations.codeMessage),
+    dossiersEnAttente(db),
+  ]);
   const [annulees, brouillonsPoses, simules] = await Promise.all([
     db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(envois).where(and(eq(envois.statut, 'annule'), gte(envois.creeLe, debut), lt(envois.creeLe, fin))),
     db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(brouillons).where(and(eq(brouillons.statut, 'cree'), gte(brouillons.creeLe, debut), lt(brouillons.creeLe, fin))),
@@ -187,6 +203,8 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     // Un dossier sans message depuis JOURS_CLOTURE_DOSSIER jours est clos (estClos, store/dossiers.ts, même règle que la page des demandes).
     attenteFuturlog: attenteParDemande.filter((t) => t.majLe === null || !inactif(t.majLe, maintenant)).map((t) => ({ dossierId: t.dossierId, code: t.code as string, depuis: t.depuis })),
     attenteCliente: attenteC.filter((d) => !inactif(d.depuis, maintenant)),
+    modelesIncomplets: [...new Map(incomplets.filter((x) => x.code !== null).map((x) => [`${x.dossierId}:${x.code}`, { dossierId: x.dossierId, code: x.code as string }])).values()],
+    attentesConversation: attentesParType(attentesConv.filter((x) => x.source === 'conversation'), maintenant),
     anomalies: {
       alertes: alertesLues.map((a) => a.type),
       envoisEchec: envoisAnormaux.filter((e) => e.statut === 'echec').length,
@@ -269,6 +287,10 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
       j.laissees.map((l) => l.dossierId),
     )),
   ];
+  // Tranche 3c : un modèle choisi en simulation garde une valeur à renseigner (H10) ; l'équipe la renseigne dans Modèles.
+  for (const [code, l] of parCode(j.modelesIncomplets ?? [])) {
+    aFaire.push(...ligne(`Modèle prêt, valeur à renseigner, « ${o.nommer(code)} » : ${l.length} (simulation). À compléter dans Réponses types.`, l.map((x) => x.dossierId)));
+  }
 
   const service: LigneJournal[] = [];
   for (const [code, l] of parCode(j.reponses.filter((r) => r.fait))) service.push(...ligne(`A envoyé « ${o.nommer(code)} » : ${l.length}.`, l.map((x) => x.dossierId)));
@@ -295,6 +317,9 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
       `En attente de la cliente : ${j.attenteCliente.length}, la plus ancienne depuis ${plusAncien(j.attenteCliente.map((x) => x.depuis))}.`,
       j.attenteCliente.map((x) => x.dossierId),
     )),
+    // Tranche 3c : conversations du moteur (en ombre), par type, ancienneté du plus ancien. Une attente de Futurlog n'est jamais relancée (H10 c).
+    ...((j.attentesConversation ?? []).length === 0 ? [] : ligne(`Suivi des conversations (en essai, rien n’est envoyé), en attente : ${(j.attentesConversation ?? [])
+      .map((a) => `${LIBELLE_ATTENTE[a.attenteDe] ?? 'autre'} ${a.nombre}, la plus ancienne depuis ${a.plusAncienJours} jour${s(a.plusAncienJours)}`).join(' ; ')}.`)),
   ];
 
   const a = j.anomalies;
@@ -339,6 +364,9 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
   ];
   return { entete, sections, omises: omisesAvant };
 }
+
+// Types d'attente d'une conversation (core/conversation.ts ATTENTES), pour l'équipe.
+const LIBELLE_ATTENTE: Readonly<Record<string, string>> = { cliente: 'de la cliente', futurlog: 'de Futurlog', equipe: 'de l’équipe', evenement: 'd’un événement' };
 
 // Noms des alertes pour l'équipe (types fermés de TYPES_ALERTE, store/schema.ts).
 const LIBELLE_ALERTE: Readonly<Record<string, string>> = {

@@ -362,3 +362,60 @@ describe('budget : requêtes par décision', () => {
     assert.deepEqual([m.n, m.s.diagnostic.etape], [2, 'moteur_passe']);
   });
 });
+
+// Tranche 3b : sources de variables. Le code tire chaque valeur de sa source (core/route/sources.ts), sur les faits d'une reprise réelle du routeur ;
+// l'IA n'en fournit aucune (schéma strict) ; une variable sans source rend la fiche non admissible ; une source vide refuse le choix.
+describe('tranche 3b : variables remplies par le code', async () => {
+  const { CATALOGUE, fichesSourcees, SOURCE_DE_VARIABLE, SOURCES_VARIABLES } = await import('./route/catalogue.ts');
+  const { variablesDe } = await import('./moteur.ts');
+  const { NUMERO } = await import('./banc-reprise.ts');
+  const T19 = CATALOGUE.find((f) => f.code === 'T19')!;
+  const AVEC = 'Bonjour, ici Camille : je voudrais savoir si la commande 15432 contient bien un catalogue papier.';
+  const colis = [{ numeroSuivi: 'XY123', url: 'https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=XY123' }];
+  it('registre : prénom, n° de commande, n° sans « # », lien de suivi ; chaque variable de fiche nomme une source du registre', () => {
+    assert.deepEqual([...SOURCES_VARIABLES].sort(), ['lien_suivi_conforme', 'numero_commande_ancre', 'order_number_ancre', 'prenom_voie1']);
+    for (const s of Object.values(SOURCE_DE_VARIABLE)) assert.ok(SOURCES_VARIABLES.includes(s));
+    for (const f of CATALOGUE) assert.ok(fichesSourcees(f), f.code);
+    assert.equal(fichesSourcees({ variables: { pays_livraison: 'pays_shopify' } }), false, 'source hors registre : fiche non admissible');
+  });
+  it('admissibles : la vraie fiche T21 avec une variable sans source n\'est plus admissible ; telle quelle, elle l\'est', () => {
+    const { entree, sortie } = repris(BOUTIQUE);
+    const t21 = CATALOGUE.find((f) => f.code === 'T21')!;
+    assert.deepEqual(admissibles(entree, sortie.diagnostic.reprise, OMBRE_TOUS, true, [t21]).map((f) => f.code), ['T21']);
+    assert.deepEqual(admissibles(entree, sortie.diagnostic.reprise, OMBRE_TOUS, true, [{ ...t21, variables: { pays_livraison: 'pays_shopify' } }]), []);
+  });
+  it('source qui révèle la commande : jamais sans identité confirmée, même avec un n° fort (défense en profondeur)', async () => {
+    const { valeurDe } = await import('./route/sources.ts');
+    const { entree, sortie } = repris(AVEC, { a: { numero: '15432' }, b: { numero: '15432' }, commande: { prenom: 'Camille', colisSuivi: colis } });
+    const f = sortie.diagnostic.reprise!;
+    assert.equal(valeurDe('numero_commande_ancre', entree, f), NUMERO);
+    for (const x of [{ identiteConfirmee: false }, { identiteConfirmee: null }, { numeroFaible: true }]) {
+      for (const src of ['numero_commande_ancre', 'order_number_ancre', 'lien_suivi_conforme']) assert.equal(valeurDe(src, entree, { ...f, ...x }), null, `${src} ${JSON.stringify(x)}`);
+    }
+    assert.equal(valeurDe('inconnue', entree, f), null);
+  });
+  it('voie 1, commande ancrée, colis suivi : prénom, n° et lien tirés des faits du routeur', () => {
+    const { entree, sortie } = repris(AVEC, { a: { numero: '15432' }, b: { numero: '15432' }, commande: { prenom: 'Camille', colisSuivi: colis } });
+    const r = variablesDe(T19, entree, sortie.diagnostic.reprise);
+    assert.deepEqual(r, { valeurs: { prenom: 'Camille', numero_commande: NUMERO, lien_suivi: colis[0]!.url }, absente: null });
+  });
+  it('voie 2 : n° et lien, jamais de prénom (« Bonjour, ») ; sans lien conforme : variable absente, choix refusé', () => {
+    const v2 = repris(`${AVEC} Code postal 75011.`, { a: { numero: '15432' }, b: { numero: '15432' }, commande: { prenom: 'Camille', emailIdentique: false, codePostal: '75011', colisSuivi: colis } });
+    assert.deepEqual(variablesDe(T19, v2.entree, v2.sortie.diagnostic.reprise), { valeurs: { numero_commande: NUMERO, lien_suivi: colis[0]!.url }, absente: null });
+    const sansLien = repris(AVEC, { a: { numero: '15432' }, b: { numero: '15432' }, commande: { prenom: 'Camille', colisSuivi: [{ numeroSuivi: 'XY', url: 'http://exemple.invalid/x' }] } });
+    assert.equal(variablesDe(T19, sansLien.entree, sansLien.sortie.diagnostic.reprise).absente, 'lien_suivi');
+  });
+  it('sans commande ancrée (aucun n°) : n° absent ; jamais une valeur devinée', () => {
+    const { entree, sortie } = repris(NEUTRE_3B);
+    assert.equal(variablesDe(T19, entree, sortie.diagnostic.reprise).absente, 'numero_commande');
+    assert.equal(variablesDe(T19, entree, undefined).absente, 'numero_commande');
+  });
+  it('choix de T21 (aucune variable) : prénom nul, aucune valeur de l\'IA ne passe (clé en plus : hors schéma, équipe)', async () => {
+    const { s } = await decider(BOUTIQUE, choix('T21'));
+    assert.equal(s.diagnostic.etape, 'moteur_choix');
+    assert.equal(s.prenom, null);
+    const { s: x } = await decider(BOUTIQUE, choix('T21', { variables: { prenom: 'Camille' } }));
+    assert.notEqual(x.diagnostic.etape, 'moteur_choix');
+  });
+});
+const NEUTRE_3B = 'Bonjour, je voudrais savoir si vous avez un catalogue papier de vos produits à envoyer.';

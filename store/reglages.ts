@@ -19,6 +19,7 @@ import { exceptionHorsRouteur } from '../jobs/entree.ts';
 import { ecrireDecision } from './db.ts';
 import type { EtatFil } from '../core/route/types.ts';
 import { lireBlocagesRelance } from './relance-fil.ts';
+import { gelerDossier, rendreDossier } from './conversations.ts';
 import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
 import { CLES_AGENT, sensAgent, valeurAgent } from './agent.ts';
 import { CLE_PLAFOND_COUT } from './appels-ia.ts';
@@ -359,6 +360,7 @@ export async function prendreLaMain(db: Db, d: { auteur: string; filId: string; 
     await tx.update(fils).set({ etat: 'HUMAIN', majLe: sql`now()` }).where(eq(fils.id, d.filId));
     await tx.insert(journalReglages).values({ auteur, cle: CLE_MAIN_PRISE, avant: l.etat, apres: 'HUMAIN', motif: motifFil(d.filId) });
     await annulerEnvoisDuFil(tx, d.filId);
+    await gelerDossier(tx, d.dossierId); // tranche 3c : aucune relance ni échéance du service tant que l'équipe tient le dossier
     return 'pris';
   });
 }
@@ -406,6 +408,7 @@ export async function rendreAuService(db: Db, d: { auteur: string; filId: string
     const avant: EtatFil = g.avant === null || g.avant === 'HUMAIN' ? 'NOUVEAU' : (g.avant as EtatFil);
     await tx.update(fils).set({ etat: avant, majLe: sql`now()` }).where(and(eq(fils.id, d.filId), eq(fils.etat, 'HUMAIN')));
     await tx.insert(journalReglages).values({ auteur, cle: CLE_MAIN_RENDUE, avant: 'HUMAIN', apres: avant, motif: motifFil(d.filId) });
+    await rendreDossier(tx, d.dossierId); // tranche 3c : la conversation repart sans attente (aucune question d'avant la prise n'est relancée)
     return 'rendu';
   });
 }

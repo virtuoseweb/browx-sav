@@ -146,3 +146,23 @@ describe('garde de lecture de la base : jamais de reprise', () => {
     assert.notEqual(sortie(BOUTIQUE).diagnostic.reprise, undefined);
   });
 });
+
+// Tranche 3b (sources de variables) : le prénom n'entre dans les faits de reprise qu'en voie 1 de R13 (même e-mail, expéditeur authentifié, sans Reply-To
+// différent), et seulement s'il figure dans le message ou le nom affiché (prenomPour) ; voie 2 (code postal) ou sans commande : jamais de prénom.
+describe('tranche 3b : prénom des faits de reprise, voie 1 seulement', () => {
+  const AVEC_PRENOM = 'Bonjour, ici Camille : je voudrais savoir si la commande 15432 contient bien un catalogue papier.';
+  it('voie 1 : le prénom de la commande, cité dans le message, entre dans les faits', () => {
+    const s = sortie(AVEC_PRENOM, { a: { numero: '15432' }, b: { numero: '15432' }, commande: { prenom: 'Camille' } });
+    assert.equal(s.diagnostic.reprise?.identiteConfirmee, true);
+    assert.equal(s.diagnostic.reprise?.prenom, 'Camille');
+  });
+  it('voie 2 (code postal, autre e-mail) : identité confirmée, mais aucun prénom', () => {
+    const s = sortie(`${AVEC_PRENOM} Code postal 75011.`, { a: { numero: '15432' }, b: { numero: '15432' }, commande: { prenom: 'Camille', emailIdentique: false, codePostal: '75011' } });
+    assert.equal(s.diagnostic.reprise?.identiteConfirmee, true);
+    assert.equal(s.diagnostic.reprise?.prenom, null);
+  });
+  it('voie 1 mais prénom absent du message et du nom affiché : aucun prénom ; sans commande : aucun prénom', () => {
+    assert.equal(sortie(AVEC_NUMERO, { a: { numero: '15432' }, b: { numero: '15432' }, commande: { prenom: 'Camille' } }).diagnostic.reprise?.prenom, null);
+    assert.equal(sortie(NEUTRE).diagnostic.reprise?.prenom, null);
+  });
+});

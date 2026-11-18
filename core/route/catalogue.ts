@@ -8,6 +8,8 @@
 // Le champ s'appelle `code` (jamais celui des sorties du routeur) : core/route/graphe.test.ts lit les émissions du routeur dans tout core/route/.
 import { MODELES_CATALOGUE } from '../catalogue-modeles.ts';
 import type { ModeleCatalogue } from '../catalogue-modeles.ts';
+import { DESCRIPTION_SOURCE, estSource, SOURCES } from './sources.ts';
+import type { SourceVariable } from './sources.ts';
 import type { CodeMessage, Intention, Route } from './types.ts';
 
 // Interrupteur du moteur (Réglages, admin seul dans les deux sens) : seul `oui` ouvre ; absent ou toute autre valeur : coupé.
@@ -25,8 +27,15 @@ export const CONDITIONS = [
 ] as const;
 export type CodeCondition = (typeof CONDITIONS)[number];
 
-// Sources de variables : aucune en tranche 2 (le prénom reste absent, « Bonjour, », comme les branches lexicales). Une variable sans source refuse la fiche.
-export const SOURCES_VARIABLES: readonly string[] = [];
+// Sources de variables (tranche 3b, core/route/sources.ts) : le code tire chaque valeur de l'entrée et des faits de reprise ; l'IA n'en fournit aucune.
+// Une variable dont la source n'est pas dans ce registre rend la fiche non admissible (core/moteur.ts admissibles).
+export const SOURCES_VARIABLES: readonly string[] = SOURCES;
+export { DESCRIPTION_SOURCE };
+// Variable des gabarits → sa source. Une variable absente d'ici n'a pas de source (manquesDe la nomme ; suites SOURCE-* de tasks/todo.md).
+export const SOURCE_DE_VARIABLE: Readonly<Record<string, SourceVariable>> = {
+  prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', order_number: 'order_number_ancre', lien_suivi: 'lien_suivi_conforme',
+};
+export const fichesSourcees = (f: Pick<FicheModele, 'variables'>): boolean => Object.values(f.variables).every((source) => estSource(source));
 
 export interface FicheModele {
   code: CodeMessage;
@@ -59,8 +68,9 @@ export const CATALOGUE: readonly FicheModele[] = [
   {
     code: 'T19', role: 'reponse', description: 'délai de livraison d\'un colis en transit', etapesEntree: ['initiale'], intentions: ['suivi_colis'],
     conditions: ['identite_confirmee', 'commande_ancree', 'aucune_famille', 'aucun_signal', 'sans_sous_type', 'premier_message', 'aucun_remboursement'],
-    variables: {}, operations: [], processusAttendu: ['suivi_info'],
-    routeChoisie: 'modele_brow_x', motifChoisi: 'delai_livraison', regleChoisie: '§3.1 B, T19 (lot 12, 2026-11-17)', atteignable: false, porteNumeroLienOuPrenom: false,
+    // Tranche 3b : variables du gabarit, chacune avec sa source (la fiche reste inatteignable : suivi_colis ne sort jamais « sans flux »).
+    variables: { prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', lien_suivi: 'lien_suivi_conforme' }, operations: [], processusAttendu: ['suivi_info'],
+    routeChoisie: 'modele_brow_x', motifChoisi: 'delai_livraison', regleChoisie: '§3.1 B, T19 (lot 12, 2026-11-17)', atteignable: false, porteNumeroLienOuPrenom: true,
   },
   {
     code: 'T20', role: 'reponse', description: 'frais de douane et taxes pour une livraison hors de l\'Union européenne', etapesEntree: ['initiale'], intentions: ['autre_sav'],
@@ -85,7 +95,7 @@ export const CATALOGUE: readonly FicheModele[] = [
 // --- Catalogue H10 (tranche 3a) : les autres modèles, présents mais non admissibles ---
 // Chaque modèle du registre H9 (core/catalogue-modeles.ts) qui n'a pas de fiche ci-dessus est déclaré ici avec ce qui lui manque pour en avoir une : aucune
 // de ses conditions de fait (prose du registre) n'est traduite en prédicat de conditions.ts (aucune n'y correspond mot pour mot ; pas de condition
-// inventée), ses variables autres que le prénom n'ont pas de source (SOURCES_VARIABLES vide, tranche 3b), et ses manques propres (lectures, écritures,
+// inventée), ses variables sans source (SOURCE_DE_VARIABLE, tranche 3b) sont nommées, et ses manques propres (lectures, écritures,
 // étapes de conversation) viennent du registre. admissibles() (core/moteur.ts) ne lit que CATALOGUE : une fiche non admissible n'est jamais proposée.
 // Le prénom n'est pas un manque : absent, la ligne devient « Bonjour, » (core/modeles.ts), comme pour T20 à T22.
 export interface FicheNonAdmissible {
@@ -97,11 +107,11 @@ export const MANQUE_CONDITIONS = 'conditions de fait du registre non traduites e
 const ROLES_RANG_2 = new Set(['relance', 'confirmation', 'attente']);
 
 export function manquesDe(m: ModeleCatalogue): string[] {
-  const variables = m.variables.filter((v) => v !== 'prenom' && !SOURCES_VARIABLES.includes(v));
+  const variables = m.variables.filter((v) => !Object.hasOwn(SOURCE_DE_VARIABLE, v));
   const valeursSansStockage = m.valeurs.filter((v) => v.emplacement !== 'texte').map((v) => v.nom);
   return [
     MANQUE_CONDITIONS,
-    ...(variables.length > 0 ? [`variables sans source : ${variables.join(', ')} (tranche 3b)`] : []),
+    ...(variables.length > 0 ? [`variables sans source : ${variables.join(', ')}`] : []),
     ...(valeursSansStockage.length > 0 ? [`valeurs de condition sans stockage : ${valeursSansStockage.join(', ')} (tranche 6)`] : []),
     ...(ROLES_RANG_2.has(m.role) || m.etapeApres === 'inchangee' ? ['étape de conversation de rang 2 ou plus (tranche 3c)'] : []),
     ...(m.role === 'ticket' ? ['opération Futurlog hors du moteur (aucune fiche ne déclenche d\'opération)'] : []),

@@ -20,7 +20,7 @@ L’équipe Brow.X Professionnel ✨
 
 ## Valeurs à renseigner (H10)
 
-- `{A_RENSEIGNER:zone_livree}` (texte) : Le pays desservi avec sa préposition (« en … », « au … »)
+- `{A_RENSEIGNER:zone_livree}` (texte) : Le pays desservi, précédé de « en » ou « au », comme « en Belgique »
 - `{A_RENSEIGNER:noms_reconnus_zone_livree}` (condition) : Les noms du pays à reconnaître dans le message d’une cliente
 
 ## Conditions de fait

@@ -17,6 +17,7 @@ import type { ResultatStructure } from '../core/classifieurs.ts';
 import { budgetNeuf } from '../core/lecture-pieces.ts';
 import type { AppelPiece } from '../core/lecture-pieces.ts';
 import type { CodesPiece } from '../core/route/pieces.ts';
+import type { Sortie } from '../core/route/types.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { hacherId } from '../eval/extract.ts';
 import {
@@ -186,13 +187,15 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       });
       if (simulee) c.ecrites.simulations += 1;
       c.etatsSimules?.set(c.rang.rang, etatApres);
-      // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant.
+      // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant. MOTEUR-ROUTES-OMBRE : un choix du moteur (étape
+      // moteur_*) n'y entre jamais ; la ligne garde la sortie du routeur seul (l'exception d'origine de la reprise), le choix ne vit que dans la simulation.
       if (c.rang.rang === 1 && cible.etendue !== true) {
+        const r1 = sortieDuRouteurSeul(d.sortie);
         const neuve = await e.ecrire({
           decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, memeMessage: d.messageGmail === cible.messageGmail,
-          versionDecision: cible.versionRouteur, versionOmbre: c.versionOmbre, passageId: d.passageId, route: d.sortie.route,
-          routeAujourdhui: d.sortie.routeAujourdhui, codeMessage: d.sortie.codeMessage, motif: d.sortie.motif, regle: d.sortie.regle,
-          flux: fluxDeDecision(d.sortie), intentionA: d.A?.intention ?? null, intentionB: d.B?.intention ?? null,
+          versionDecision: cible.versionRouteur, versionOmbre: c.versionOmbre, passageId: d.passageId, route: r1.route,
+          routeAujourdhui: r1.routeAujourdhui, codeMessage: r1.codeMessage, motif: r1.motif, regle: r1.regle,
+          flux: fluxDeDecision(r1), intentionA: d.A?.intention ?? null, intentionB: d.B?.intention ?? null,
           tokensEntree: d.tokens?.entree ?? null, tokensSortie: d.tokens?.sortie ?? null, sansClassifieur: d.tokens === null,
           reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, source: c.source,
         });
@@ -201,6 +204,14 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       return cible.decisionId;
     },
   };
+}
+
+// MOTEUR-ROUTES-OMBRE : sortie d'un rang sans le choix du moteur. Une étape moteur_* dont la route n'est plus l'exception (choix, valeur à renseigner)
+// redevient l'exception d'origine de la reprise (motif, règle §3.1, aucun code) : celle que le routeur rendait seul.
+export function sortieDuRouteurSeul(s: Sortie): Sortie {
+  const r = s.diagnostic.reprise;
+  if (!s.diagnostic.etape.startsWith('moteur_') || s.route === 'exception' || r === undefined) return s;
+  return { ...s, route: 'exception', routeAujourdhui: 'exception', codeMessage: null, modele: null, motif: r.exceptionOrigine, regle: '§3.1', prenom: null, actions: [] };
 }
 
 // --- Exécution ---

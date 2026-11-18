@@ -127,7 +127,7 @@ export async function produireRapport(
 }
 
 export const TABLES_DU_RAPPORT = [
-  'alertes', 'decisions', 'envois', 'tickets', 'dossiers', 'ecartes', 'passages', 'parametres', 'brouillons', 'tickets_simules', 'mails_futurlog', 'validations_dossier',
+  'alertes', 'decisions', 'envois', 'tickets', 'dossiers', 'ecartes', 'passages', 'parametres', 'brouillons', 'tickets_simules', 'mails_futurlog', 'validations_dossier', 'simulations', 'conversations',
 ];
 
 async function main(argv: string[]): Promise<number> {

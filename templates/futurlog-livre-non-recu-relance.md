@@ -25,5 +25,4 @@ L’équipe Brow.X Professionnel
 ## Notes
 
 Canal : `ReplySupportRequest` sur le ticket ouvert (pas de champ objet : l'objet ci-dessus est repris en tête du message).
-Délai : 4e jour ouvré après l'ouverture, jours fériés français exclus, sans réponse de fond de Futurlog. Une seule relance.
-Envoi automatique seulement quand les réponses de Futurlog arrivent dans la boîte SAV (`docs/flux-livre-non-recu.md` §6).
+Aucun délai ni échéance (décision H10 c de Simon, 2026-11-17 : Futurlog répond toujours, le service attend et suit la réclamation avec son ancienneté) : la relance part seulement à la demande d’une personne de l’équipe (aucun bouton ne l’envoie aujourd’hui). Une seule relance par ticket.

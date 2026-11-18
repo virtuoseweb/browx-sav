@@ -11,7 +11,7 @@
 // `rangs` : rangs vus au calcul (plafonnés à RANG_MAX) ; `suite` : une reprise (décision `fil_humain` sans simulation, ou message de la cliente) postérieure à la
 // dernière simulation, mêmes conditions que `asimuler` (store/ombre-humain.ts). Le JSON ne porte ni identifiant ni date : le `group by 1` reste valide.
 // Chaque étape porte trois faits de mesure (lot 3, tranche 1) : rang calculé dans l'état du précédent (`etat_simule` posé), fait modifiable non daté (`faits_non_dates`, null =
-// non daté) et dernier écart de jugement (`concordances`, null = non jugé). Lecture lue ensuite par lireParcours (lib/simule.ts, premier défaut). Codes seulement, aucun texte de cliente.
+// non daté) et dernier écart de jugement (`concordances`, null = non jugé). Tranche 3c : l'étape du routeur (`etape`), lue seulement pour un choix du moteur (simule.ts moteurLu). Lecture lue ensuite par lireParcours (lib/simule.ts, premier défaut). Codes seulement, aucun texte de cliente.
 import { and, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
@@ -38,7 +38,7 @@ const PARCOURS = `(with
  "sk" as (select distinct on ("sm"."fil_id", "sm"."rang") "sm"."fil_id", "sm"."rang", "sm"."rangs_du_fil", "sm"."calcule_le", "sm"."message_le", "sm"."reponse_equipe_le",
      ("sm"."rang" = 1 and "sm"."reponse_equipe_le" is null and not ("dsm"."motif" = 'fil_humain' and "dsm"."route" = 'exception')) as "masquee",
      jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif", 'code', "sm"."code_message", 'actions', "sm"."actions",
-       'chaine', ("sm"."etat_simule" is not null), 'faitsNonDates', coalesce("sm"."faits_non_dates", true),
+       'chaine', ("sm"."etat_simule" is not null), 'faitsNonDates', coalesce("sm"."faits_non_dates", true), 'etape', "sm"."etape",
        'ecart', (select "cs"."ecart" from "concordances" "cs" where "cs"."simulation_id" = "sm"."id" order by "cs"."juge_le" desc, "cs"."id" desc limit 1)) as "d"
    from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id"
    where ${deLaDemande('dsm')} and "sm"."version_ombre" = (select "v" from "vd")

@@ -121,10 +121,9 @@ function rendre(code: string, md: string | null, c: CarteLue): { texte: TexteRen
   return { texte: { objet: g.objet === null ? null : segmentsRendus(g.objet, c), corps: segmentsRendus(g.corps, c), pieces }, illisible: false, titreTexte };
 }
 
-// --- Relance J+4/5 ---
+// --- Jours ouvrés (H10 c : plus aucune relance de Futurlog à échéance, la carte ne date plus de relance) ---
 
 const JOUR_MS = 86_400_000;
-const RELANCE_JOURS_OUVRES = 4; // FOLLOWUP_AFTER_BUSINESS_DAYS proposé (docs/flux-ou-est-mon-colis.md §7)
 // Le n-ième jour ouvré après `depuis` (jour civil de Paris), d'après le calendrier de Brow.X.
 export function ajouterJoursOuvres(depuis: Date, n: number): Date {
   const [a, m, j] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(depuis).split('-').map(Number);
@@ -137,7 +136,6 @@ export function ajouterJoursOuvres(depuis: Date, n: number): Date {
   }
   return new Date(jour + 12 * 3_600_000); // midi UTC : le même jour à Paris, quel que soit l'heure d'été
 }
-const dateLongue = (d: Date): string => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' }).format(d);
 
 // --- Faits et raisons ---
 
@@ -234,7 +232,7 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     laissee, rien: rien || (!laissee && aucunGeste), headline, gestes: bloque || !laissee ? gestes : [], gestesSiAutorise: bloque,
     pourquoi, faits: faitsDe(c), arret: laissee ? etape : null,
     manque: raisonCle === null ? null : RAISONS_SIMULEES[raisonCle], nonSimule,
-    relance: tickets && !laissee && !reel ? CARTE.relance(dateLongue(ajouterJoursOuvres(c.le, RELANCE_JOURS_OUVRES))) : null,
+    relance: tickets && !laissee && !reel ? CARTE.relance : null,
     sortie, comparaison, reponseLe: reel ? null : c.reponseEquipeLe, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },
   };
 }

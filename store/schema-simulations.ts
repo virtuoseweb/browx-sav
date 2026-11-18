@@ -46,7 +46,8 @@ export const MOTIF_NOTE_INTERDIT = '(@|https?:|www\\.|[0-9]([ .-]?[0-9]){4,}|\\(
 
 export interface TexteInattendu { route: Route; motif: string; lu: boolean }
 // Forme de `etat_simule` (copie de EtatSimule, jobs/entree.ts : ce fichier n'importe pas les fichiers décisifs) ; contrainte `simulations_etat_simule`.
-export interface EtatSimuleBase { modeleDejaEnvoye: string | null; messagesSortants: number; envois: { code: string; le: string }[]; ticketF1: 'confirme' | null }
+// Tranche 3c (migration 0044) : `conversation`, l'état de conversation simulé (core/conversation.ts EtatConversation), objet facultatif.
+export interface EtatSimuleBase { modeleDejaEnvoye: string | null; messagesSortants: number; envois: { code: string; le: string }[]; ticketF1: 'confirme' | null; conversation?: object }
 
 export const simulations = pgTable('simulations', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
@@ -97,7 +98,7 @@ export const simulations = pgTable('simulations', {
   calculeLe: instant('calcule_le').notNull().defaultNow(),
 }, (t) => [
   check('simulations_texte_inattendu', sql`${t.texteInattendu} is null or coalesce(${t.motif} = 'piece_jointe_inattendue' and jsonb_typeof(${t.texteInattendu}) = 'object' and jsonb_typeof(${t.texteInattendu}->'lu') = 'boolean' and (${t.texteInattendu} - array['route', 'motif', 'lu']) = '{}'::jsonb and ${t.texteInattendu}->>'route' in (${liste(ROUTES)}) and ${t.texteInattendu}->>'motif' ~ '^[A-Za-z0-9_.:-]{1,200}$', false)`),
-  check('simulations_etat_simule', sql`${t.etatSimule} is null or coalesce(jsonb_typeof(${t.etatSimule}) = 'object' and (${t.etatSimule} - array['modeleDejaEnvoye', 'messagesSortants', 'envois', 'ticketF1']) = '{}'::jsonb and jsonb_typeof(${t.etatSimule}->'envois') = 'array' and jsonb_array_length(${t.etatSimule}->'envois') <= 20 and jsonb_typeof(${t.etatSimule}->'messagesSortants') = 'number' and (${t.etatSimule}->>'modeleDejaEnvoye' is null or ${t.etatSimule}->>'modeleDejaEnvoye' ~ '^T[0-9]{1,2}$') and (${t.etatSimule}->>'ticketF1' is null or ${t.etatSimule}->>'ticketF1' = 'confirme'), false)`),
+  check('simulations_etat_simule', sql`${t.etatSimule} is null or coalesce(jsonb_typeof(${t.etatSimule}) = 'object' and (${t.etatSimule} - array['modeleDejaEnvoye', 'messagesSortants', 'envois', 'ticketF1', 'conversation']) = '{}'::jsonb and jsonb_typeof(${t.etatSimule}->'envois') = 'array' and jsonb_array_length(${t.etatSimule}->'envois') <= 20 and jsonb_typeof(${t.etatSimule}->'messagesSortants') = 'number' and (${t.etatSimule}->>'modeleDejaEnvoye' is null or ${t.etatSimule}->>'modeleDejaEnvoye' ~ '^T[0-9]{1,2}$') and (${t.etatSimule}->>'ticketF1' is null or ${t.etatSimule}->>'ticketF1' = 'confirme') and (${t.etatSimule}->'conversation' is null or jsonb_typeof(${t.etatSimule}->'conversation') = 'object'), false)`),
   check('simulations_route', sql`${t.route} in (${liste(ROUTES)})`),
   check('simulations_route_aujourdhui', sql`${t.routeAujourdhui} in (${liste(ROUTES)})`),
   check('simulations_source', sql`${t.source} in (${liste(SOURCES_SIMULATION)})`),

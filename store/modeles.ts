@@ -26,7 +26,7 @@ export const MOTIF_ENREGISTREMENT = 'enregistrement';
 export const motifRetour = (id: number): string => `retour_version_${id}`;
 export const MOTIF_RETOUR_FICHIER = 'retour_fichier';
 
-export type CodeRefusModele = 'code_inconnu' | 'auteur_invalide' | 'version_inconnue' | 'modele_invalide' | 'version_changee' | 'version_inactive';
+export type CodeRefusModele = 'code_inconnu' | 'auteur_invalide' | 'version_inconnue' | 'modele_invalide' | 'version_changee' | 'version_inactive' | 'a_completer';
 
 // Code court seulement, plus le détail du parseur (code et noms de variables, jamais une valeur) pour une erreur lisible.
 export class RefusModele extends Error {
@@ -193,6 +193,9 @@ export async function validerTexteEnVigueur(db: Db, d: { auteur: string; code: s
   const fichier = lireMd(fichierDuModele(code), dossier);
   return db.transaction(async (tx) => {
     const { active } = await relireSousVerrou(tx, code, attendue, dossier);
+    // Parcours réel de /modeles (2026-11-18, défaut 3) : un texte qui garde une valeur à renseigner (H10) ne se valide pas tel quel ; « validé » au-dessus
+    // de « À compléter » trompait. La valeur se saisit et s'enregistre (enregistrer vaut validation, H11).
+    if (marqueursDe(texteEnvoye(code, active?.contenu ?? fichier)).length > 0) throw new RefusModele('a_completer');
     if (active !== undefined) {
       const [v] = await tx.select({ valideePar: modelesVersions.valideePar }).from(modelesVersions).where(eq(modelesVersions.id, active.id));
       if (v!.valideePar !== null) return { issue: 'inchange' } as const;

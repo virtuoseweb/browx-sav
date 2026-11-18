@@ -540,7 +540,7 @@ describe('« Voir la réponse que le service aurait écrite » : lecture seule',
   });
   it('les phrases du bouton passent la garde des mots interdits', () => {
     for (const t of [CARTE.manque, CARTE.voirReponseSimulee, CARTE.reponseEnCours, CARTE.reponseTitre, CARTE.simulationRienPart, CARTE.reponseAccolades, CARTE.reponseCoupee, CARTE.reponsePlafond,
-      CARTE.reponseIndisponible, CARTE.reponseSansMessage, CARTE.reponseRefusee, CARTE.nonSimuleFuturlog, CARTE.nonSimuleSolution, CARTE.relance('19 novembre')]) {
+      CARTE.reponseIndisponible, CARTE.reponseSansMessage, CARTE.reponseRefusee, CARTE.nonSimuleFuturlog, CARTE.nonSimuleSolution, CARTE.relance]) {
       assert.deepEqual(trouverMotsInterdits(t).map((m) => m.mot), [], t);
     }
   });
@@ -598,5 +598,28 @@ describe('« Voir la réponse que le service aurait écrite » : mêmes gardes q
     const { client } = fauxClient({ choix: 'texte_ia', gabarit: 'Bonjour {prenom},\n\nVotre colis arrivera demain sans faute.' });
     const r = await simulerReponseDuService(fauxDepot('ouverte').d, client as never, q);
     assert.deepEqual(r, { ok: false, message: CARTE.reponseRefusee });
+  });
+});
+
+describe('tranche 3c, MOTEUR-SIMULE : un choix du moteur qui laisse la main se lit pour ce qu\'il est', () => {
+  const choix = (etape: string, aujourdhui = 'exception') => decisionSimuleeLue({ source: 'simulation', route: 'modele_brow_x', aujourdhui, motif: 'reprise_t21', code: 'T21', actions: [], chaine: true, faitsNonDates: false, ecart: 'concordant', etape });
+  it('étape lue : valeur à renseigner, réponse non validée ; toute autre étape, ou un choix ouvert aujourd\'hui, ne pose rien', () => {
+    assert.equal(choix('moteur_valeur_a_renseigner')!.moteur, 'valeur');
+    assert.equal(choix('moteur_choix')!.moteur, 'nonValide');
+    assert.equal(choix('moteur_choix', 'modele_brow_x')!.moteur, undefined);
+    assert.equal(choix('moteur_passe')!.moteur, undefined);
+    assert.equal(choix('reponse_apres_modele')!.moteur, undefined);
+  });
+  it('« modèle prêt, valeur à renseigner » : cause d\'arrêt propre, phrase de la ligne, jamais une raison du routeur', () => {
+    const p: ParcoursSimule = { etapes: [{ fil: 1, rang: 1, decision: choix('moteur_valeur_a_renseigner')! }], fils: [{ fil: 1, rangs: 1, suite: false }] };
+    const l = lireParcours(p);
+    assert.deepEqual([l.issue, l.cause], ['arrete', 'valeurARenseigner']);
+    assert.match(phraseParcours(l), /valeur à renseigner/);
+    assert.match(phraseSimulee(choix('moteur_valeur_a_renseigner')), /valeur à renseigner/);
+    assert.equal(lireParcours({ ...p, etapes: [{ fil: 1, rang: 1, decision: choix('moteur_choix')! }] }).cause, 'moteurNonValide');
+    assert.equal(libelleCause('moteurNonValide'), SIMULE.causes.moteurNonValide);
+    // T19 à T22 restent bloquées même validées : la cause ne dit jamais « pas validée » (la simulation ne garde pas les codes validés).
+    assert.doesNotMatch(SIMULE.causes.moteurNonValide, /valid/);
+    for (const c of [SIMULE.causes.valeurARenseigner, SIMULE.causes.moteurNonValide]) assert.deepEqual(trouverMotsInterdits(c), [], c);
   });
 });

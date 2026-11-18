@@ -5,7 +5,7 @@ import { startTransition, useActionState, useCallback, useEffect, useId, useRef,
 import type { FormEvent } from 'react';
 import { apercu, enregistrer, enregistrerTexte } from '../app/(app)/modeles/commandes-modeles.ts';
 import type { EtatApercu, EtatTexte } from '../app/(app)/modeles/commandes-modeles.ts';
-import { controleTexte, libelleVariable, segmentsDe, signesTapes, texteDe } from '../lib/modeles.ts';
+import { LIEN_MAX, VALEUR_MAX, controleTexte, libelleVariable, segmentsDe, signesTapes, texteDe } from '../lib/modeles.ts';
 import type { Segment } from '../lib/modeles.ts';
 import { REFUS_TEXTE_EQUIPE, REPONSES_TYPES, VALEURS_EQUIPE } from '../lib/vocabulaire-equipe.ts';
 
@@ -206,9 +206,12 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
   const refus = refusLocal ?? etat.refus;
   // Retour du dernier enregistrement : seulement tant que rien n'a changé et qu'aucun refus n'est dit (jamais « Enregistré » au-dessus d'un refus).
   const montrerRetour = retour !== null && !modifie && refus === null;
+  // Parcours réel (2026-11-18, défaut 6) : après l'envoi, le focus restait sur le corps de la page. Il va au message (refus ou retour), lu tout de suite.
+  const message = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (refus !== null || montrerRetour) message.current?.focus(); }, [refus, montrerRetour]);
   return (
     <form className="rt-editeur" data-editeur-equipe={code} onSubmit={soumettre} noValidate={false}>
-      {montrerRetour && <p className="rg-message md-fait marge-nulle" role="status" data-retour="">{retour}</p>}
+      {montrerRetour && <p ref={message} tabIndex={-1} className="rg-message md-fait marge-nulle" role="status" data-retour="">{retour}</p>}
       <input type="hidden" name="code" value={code} />
       <input type="hidden" name="attendue" value={attendue} />
       <span className="rt-etiquette" id={`${id}-etiquette`}>{REPONSES_TYPES.champ}</span>
@@ -226,7 +229,7 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
         onInput={changement}
         dangerouslySetInnerHTML={{ __html: initial.current }}
       />
-      <p className="rt-aide caption" id={`${id}-aide`}>{REPONSES_TYPES.aide}</p>
+      <p className="rt-aide caption" id={`${id}-aide`}>{REPONSES_TYPES.aide}{valeurs.length > 0 ? ` ${REPONSES_TYPES.aideValeurs}` : ''}</p>
       {proposees.length > 0 && (
         <div className="rt-ajouts" role="group" aria-label={REPONSES_TYPES.ajouter}>
           <span className="caption secondaire" aria-hidden="true">{REPONSES_TYPES.ajouter}</span>
@@ -244,12 +247,12 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
           {valeurs.map((v) => (
             <label key={v.nom} className="champ-etiquete">
               <span className="caption">{VALEURS_EQUIPE.champ(v.description)}</span>
-              <input name={`valeur_${v.nom}`} className="champ" type="text" maxLength={300} autoComplete="off" onInput={() => { setModifie(true); setRefusLocal(null); }} data-valeur={v.nom} />
+              <input name={`valeur_${v.nom}`} className="champ" type="text" maxLength={v.nom.startsWith('lien_') ? LIEN_MAX : VALEUR_MAX} autoComplete="off" onInput={() => { setModifie(true); setRefusLocal(null); }} data-valeur={v.nom} />
             </label>
           ))}
         </fieldset>
       )}
-      {refus !== null && <p className="rg-message md-refus marge-nulle" role="alert" data-refus-equipe="">{refus}</p>}
+      {refus !== null && <p ref={message} tabIndex={-1} className="rg-message md-refus marge-nulle" role="alert" data-refus-equipe="">{refus}</p>}
       <label className="case rt-case">
         <input type="checkbox" name="confirme" value="oui" required />
         <span>{REPONSES_TYPES.confirmer}</span>

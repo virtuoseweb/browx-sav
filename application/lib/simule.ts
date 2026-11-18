@@ -25,6 +25,9 @@ export interface DecisionSimulee {
   chaine?: boolean;
   faitsNonDates?: boolean;
   jugement?: JugementEtape;
+  // Tranche 3c, MOTEUR-SIMULE : étape du moteur de conversation (simulations.etape `moteur_*`), posée seulement pour un choix du moteur qui laisse la main
+  // aujourd'hui. `valeur` : modèle prêt, valeur à renseigner (H10) ; `nonValide` : réponse type choisie qui ne part pas encore seule (non validée, porte H8, ou encore dans MESSAGES_BLOQUES : la simulation ne garde pas les codes validés).
+  moteur?: 'valeur' | 'nonValide';
 }
 
 // `attente` (lot 5, 2026-11-16) : réponse d'attente (MESSAGES_ATTENTE, T15, T18 depuis le lot 6) : le service aurait fait patienter la cliente, puis laissé la demande à
@@ -54,6 +57,7 @@ export function phraseSimulee(d: DecisionSimulee | null): string {
   if (d === null || g === 'pasSimulee') return SIMULE.ligne.pasSimulee;
   if (g === 'rien') return SIMULE.ligne.rien;
   if (g === 'attente') return SIMULE.ligne.attente;
+  if (g === 'laisse' && d.moteur !== undefined) return SIMULE.ligne.laisse(SIMULE.causes[d.moteur === 'valeur' ? 'valeurARenseigner' : 'moteurNonValide']);
   if (g === 'laisse') return SIMULE.ligne.laisse(RAISONS_SIMULEES[raisonDeLaDecision(d)!]);
   return phraseAurait(d.aujourdhui, d.code, d.actions) ?? SIMULE.ligne.rien;
 }
@@ -71,8 +75,9 @@ export type IssueParcours = (typeof ISSUES_PARCOURS)[number];
 // `validation` : l'étape ouvre une fiche de validation humaine (le clic de l'équipe manque) ; `plafond` : RANG_MAX atteint, rien n'est simulé au-delà.
 // Tranche 1 : `sansEtat` (rang calculé sans l'état du précédent), `divergence` (le service aurait fait autre chose que l'équipe : la chaîne s'arrête là),
 // `faitsNonDates` (décidé sur un fait modifiable non daté), `nonComparable` (jugement sans comparaison possible), `nonJugee` (pas encore comparée à la réponse de l'équipe).
-export type CauseArret = RaisonSimulee | 'attente' | 'validation' | 'nonSimulee' | 'plafond' | 'sansEtat' | 'divergence' | 'faitsNonDates' | 'nonComparable' | 'nonJugee';
-export const CAUSES_ARRET: readonly CauseArret[] = [...ORDRE_RAISONS_SIMULEES, 'attente', 'validation', 'nonSimulee', 'plafond', 'divergence', 'sansEtat', 'faitsNonDates', 'nonComparable', 'nonJugee'];
+// Tranche 3c : `valeurARenseigner` (le moteur aurait choisi un modèle prêt dont une valeur reste à renseigner), `moteurNonValide` (réponse type choisie, pas encore validée).
+export type CauseArret = RaisonSimulee | 'attente' | 'validation' | 'valeurARenseigner' | 'moteurNonValide' | 'nonSimulee' | 'plafond' | 'sansEtat' | 'divergence' | 'faitsNonDates' | 'nonComparable' | 'nonJugee';
+export const CAUSES_ARRET: readonly CauseArret[] = [...ORDRE_RAISONS_SIMULEES, 'attente', 'validation', 'valeurARenseigner', 'moteurNonValide', 'nonSimulee', 'plafond', 'divergence', 'sansEtat', 'faitsNonDates', 'nonComparable', 'nonJugee'];
 export interface LectureParcours {
   issue: IssueParcours;
   etapes: number; // étapes lues avant l'arrêt ou le défaut
@@ -110,7 +115,8 @@ export function lireParcours(p: ParcoursSimule): LectureParcours {
       // en production elle les lirait, R4 relance_apres_envoi). Dans les deux cas, calculée comme une demande neuve : non mesurable.
       if ((e.rang > 1 && e.decision.chaine !== true) || (indexFil > 0 && e.rang === 1)) return nonMesurable('sansEtat', true);
       if (g === 'laisse' || g === 'attente') {
-        return { issue: 'arrete', etapes: n, etape: n, cause: g === 'attente' ? 'attente' : raisonDeLaDecision(e.decision)!, sansReponse: false, derniere };
+        const cause: CauseArret = g === 'attente' ? 'attente' : e.decision.moteur === 'valeur' ? 'valeurARenseigner' : e.decision.moteur === 'nonValide' ? 'moteurNonValide' : raisonDeLaDecision(e.decision)!;
+        return { issue: 'arrete', etapes: n, etape: n, cause, sansReponse: false, derniere };
       }
       // Une fiche de validation humaine attend le clic de l'équipe : l'étape n'est pas faite seule.
       if (e.decision.actions.includes(FICHE_VALIDATION)) {
@@ -162,7 +168,7 @@ export function bilanParcours(groupes: readonly { p: LectureParcours; n: number 
 }
 
 export const libelleCause = (c: CauseArret): string =>
-  c === 'attente' ? SIMULE.causes.attente : c === 'validation' ? SIMULE.causes.validation : c === 'nonSimulee' ? SIMULE.causes.nonSimulee : c === 'plafond' ? SIMULE.causes.plafond(RANG_MAX)
+  c === 'attente' ? SIMULE.causes.attente : c === 'validation' ? SIMULE.causes.validation : c === 'valeurARenseigner' || c === 'moteurNonValide' ? SIMULE.causes[c] : c === 'nonSimulee' ? SIMULE.causes.nonSimulee : c === 'plafond' ? SIMULE.causes.plafond(RANG_MAX)
     : c === 'sansEtat' || c === 'divergence' || c === 'faitsNonDates' || c === 'nonComparable' || c === 'nonJugee' ? SIMULE.causes[c] : RAISONS_SIMULEES[c];
 
 export function phraseParcours(l: LectureParcours): string {
@@ -216,7 +222,16 @@ export function decisionSimuleeLue(brut: unknown): DecisionSimulee | null {
     actions: Array.isArray(o.actions) ? o.actions.filter((a): a is string => typeof a === 'string') : [],
     // Champs de mesure : posés seulement s'ils sont de la bonne forme ; absents, ils se lisent du côté prudent (lireParcours).
     ...(typeof o.chaine === 'boolean' ? { chaine: o.chaine } : {}), ...(typeof o.faitsNonDates === 'boolean' ? { faitsNonDates: o.faitsNonDates } : {}), jugement,
+    ...moteurLu(o.etape, o.aujourdhui),
   };
+}
+
+// Étape du moteur (simulations.etape) : seulement quand le choix laisse la main aujourd'hui ; toute autre étape, ou une étape absente, ne pose rien.
+function moteurLu(etape: unknown, aujourdhui: string): { moteur?: 'valeur' | 'nonValide' } {
+  if (aujourdhui !== 'exception') return {};
+  if (etape === 'moteur_valeur_a_renseigner') return { moteur: 'valeur' };
+  if (etape === 'moteur_choix') return { moteur: 'nonValide' };
+  return {};
 }
 
 // Écart du dernier jugement (`concordances.ecart`, store/ecarts.ts) lu en jugement d'étape : aucun jugement ou valeur inconnue = non jugé ; `concordant` seul rend l'étape

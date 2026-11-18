@@ -129,17 +129,34 @@ describe('migration 0043 et catalogue H10 sur base jetable', { skip: URL_BASE ? 
 
   it('écran « Valider » : le fichier en vigueur devient une version active validée, journalisée (validation_fichier) ; une version active non validée est validée', async () => {
     await base.sql`truncate modeles_versions, journal_reglages restart identity cascade`;
-    const md = lireMd(zone.fichier);
-    assert.deepEqual(await validerTexteEnVigueur(base.db, { auteur: EQUIPE, code: ZONE, attendue: empreinteModele(md) }), { issue: 'validee' });
-    const [v] = await base.sql`select contenu, validee_par, active, id from modeles_versions where code = ${ZONE}`;
+    // Code du catalogue sans valeur à renseigner (commande introuvable) : le fichier se valide tel quel.
+    const sans = MODELES_CATALOGUE.find((m) => m.nomRegistre === 'COMMANDE_INTROUVABLE')!;
+    assert.equal(sans.valeurs.length, 0);
+    const SANS = sans.code as CodeModele;
+    const md = lireMd(sans.fichier);
+    assert.deepEqual(await validerTexteEnVigueur(base.db, { auteur: EQUIPE, code: SANS, attendue: empreinteModele(md) }), { issue: 'validee' });
+    const [v] = await base.sql`select contenu, validee_par, active, id from modeles_versions where code = ${SANS}`;
     assert.deepEqual([v?.contenu, v?.validee_par, v?.active], [md, EQUIPE, true]);
-    assert.deepEqual(await validerTexteEnVigueur(base.db, { auteur: EQUIPE, code: ZONE, attendue: empreinteModele(md) }), { issue: 'inchange' });
+    assert.deepEqual(await validerTexteEnVigueur(base.db, { auteur: EQUIPE, code: SANS, attendue: empreinteModele(md) }), { issue: 'inchange' });
     // Version active non validée (enregistrée avant H11) : validée en place.
     await base.sql`update modeles_versions set validee_par = null, validee_le = null where id = ${v!.id}`;
-    assert.deepEqual(await validerTexteEnVigueur(base.db, { auteur: 'myriam@exemple.test', code: ZONE, attendue: empreinteModele(md) }), { issue: 'validee' });
+    assert.deepEqual(await validerTexteEnVigueur(base.db, { auteur: 'myriam@exemple.test', code: SANS, attendue: empreinteModele(md) }), { issue: 'validee' });
     const journal = await base.sql`select motif from journal_reglages order by id`;
     assert.deepEqual(journal.map((x) => x.motif), [MOTIF_VALIDATION_FICHIER, motifValidation(Number(v!.id))]);
     // Page périmée : refus, rien n'est écrit.
-    await assert.rejects(validerTexteEnVigueur(base.db, { auteur: EQUIPE, code: ZONE, attendue: 'b'.repeat(64) }), (e) => e instanceof RefusModele && e.code === 'version_changee');
+    await assert.rejects(validerTexteEnVigueur(base.db, { auteur: EQUIPE, code: SANS, attendue: 'b'.repeat(64) }), (e) => e instanceof RefusModele && e.code === 'version_changee');
+  });
+
+  it('parcours réel (défaut 3) : un texte qui garde une case « À renseigner » ne se valide pas tel quel (a_completer), du fichier comme d\'une version en base ; rien n\'est écrit', async () => {
+    await base.sql`truncate modeles_versions, journal_reglages restart identity cascade`;
+    const md = lireMd(zone.fichier);
+    await assert.rejects(validerTexteEnVigueur(base.db, { auteur: EQUIPE, code: ZONE, attendue: empreinteModele(md) }), (e) => e instanceof RefusModele && e.code === 'a_completer');
+    assert.equal((await base.sql`select count(*)::int as n from modeles_versions`)[0]!.n, 0);
+    // Version en base encore incomplète et non validée : refusée aussi.
+    await base.sql`insert into modeles_versions (code, contenu, empreinte, auteur, active) values (${ZONE}, ${md}, ${empreinteModele(md)}, ${EQUIPE}, true)`;
+    await assert.rejects(validerTexteEnVigueur(base.db, { auteur: EQUIPE, code: ZONE, attendue: empreinteModele(md) }), (e) => e instanceof RefusModele && e.code === 'a_completer');
+    const [v] = await base.sql`select validee_par from modeles_versions where code = ${ZONE}`;
+    assert.equal(v?.validee_par, null);
+    assert.equal((await base.sql`select count(*)::int as n from journal_reglages`)[0]!.n, 0);
   });
 });

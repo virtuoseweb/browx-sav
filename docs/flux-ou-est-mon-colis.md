@@ -134,16 +134,20 @@ Source : documentation technique Futurlog (`futurlog.com/en/documentation-api-te
 Dédoublonnage : un seul ticket par (n° de commande, motif), clé unique dans la base locale, vérifiée avant l'appel. Le motif distingue ce
 ticket d'une réclamation « erreur de préparation » sur la même commande (`flux-erreur-produit.md`).
 
-## 7. Relance J+4/5 et clôture
+## 7. Suivi après la réclamation et clôture
 
-À la création du ticket, un cas est planifié (`FOLLOWUP_AFTER_BUSINESS_DAYS`, proposé : 4).
-Signaux : réponse de Futurlog lue dans Gmail (ou, à défaut, uniquement l'état du suivi) et nouvelle lecture de `GetShipments`.
+**Décision H10 c (2026-11-17)** : aucune relance ni échéance vers Futurlog ; rien n'est planifié à la création du ticket. Le service attend et suit :
+la demande reste « En attente de Futurlog » (Journal du jour, rapport quotidien, avec son ancienneté) et n'est jamais close par l'inactivité tant
+qu'une conversation porte la réclamation ouverte (G13 ; limite : aucun envoi réel n'écrit encore de conversation, suite
+`ATTENTE-FUTURLOG-TICKET-CLOTURE`). Une relance `ReplySupportRequest` part seulement à la demande d'une personne de l'équipe (aucun bouton aujourd'hui, suite `RELANCE-FUTURLOG-EQUIPE`).
+Signaux : réponse de Futurlog lue dans Gmail (ou, à défaut, uniquement l'état du suivi) et nouvelle lecture de `GetShipments`. Le tableau ci-dessous
+est la cible d'origine ; sa ligne « relancer Futurlog » est remplacée par H10 c.
 
 | Résultat | Action automatique |
 | --- | --- |
 | Livré | e-mail client avec la date de livraison ; demande de confirmation de réception |
 | En transit | e-mail de statut factuel ; nouvelle relance planifiée |
-| Pas de mouvement ni de réponse | `ReplySupportRequest` pour relancer Futurlog ; au-delà d'un délai max, humain (une perte n'existe que confirmée officiellement par Futurlog) |
+| Pas de mouvement ni de réponse | attente suivie, aucune relance à échéance (H10 c) ; relance seulement par une personne de l'équipe ; humain (une perte n'existe que confirmée officiellement par Futurlog) |
 | Perdu | Futurlog confirme officiellement la perte : cas humain (file d'exceptions), aucun modèle fourni ; voir la politique ci-dessous |
 
 **Politique « perdu » (Brow.X, 2026-11-10)** : quand Futurlog confirme officiellement la perte, l'équipe contacte la cliente et lui propose
@@ -181,7 +185,7 @@ L'autonomie se gagne par une mesure, pas par une relecture humaine de chaque act
 | 0. Rejeu et ombre | rejeu sur des e-mails passés anonymisés, puis analyse en direct sans rien envoyer, comparée aux décisions humaines réelles | aucune |
 | 1. Seuil de mise en service | critères chiffrés fixés avant (précision par cas, zéro erreur grave sur les cas A à H) | aucune |
 | 2. Autonomie sur le cas C | tickets Futurlog et modèle « réclamation en cours », limites de débit basses au début | ticket, e-mail client |
-| 3. Autres cas et relance | B, G, H, puis A, D, E et relance J+4/5 | idem |
+| 3. Autres cas et relance | B, G, H, puis A, D, E ; relance unique de la cliente (H7), aucune vers Futurlog (H10 c) | idem |
 | 4. Formulaire structuré | catégories, n° de commande validé, webhook | thème Shopify (après accord) |
 | 5. Politique « perdu » | aucune action du service : cas humain (choix de la cliente, réexpédition créée par l'équipe, remboursement traité par l'équipe) | aucune |
 

@@ -41,7 +41,7 @@ Conséquences :
 | **3 bis. Valider les preuves** | **humain** (Brow.X, 2026-10-29) : vérifie photos, code-barres et autres pièces, puis valide ou refuse | refus : réponse humaine au client (exceptions) ; le service ne juge jamais une photo seul |
 | 4. Contacter Futurlog | ticket `CreateSupportRequest` avec le texte du modèle n° 2, pièces jointes, commande liée | dossier validé par l'humain ; une seule fois par (commande, motif) |
 | 4 bis. Informer le client | e-mail n° 4 | juste après la création du ticket |
-| 5. Suivre et relancer Futurlog | relance `ReplySupportRequest` avec le modèle n° 3 | délai « convenu » non chiffré par Brow.X : J+4/5 ouvrés par défaut, **à confirmer** |
+| 5. Suivre Futurlog | attente suivie (Journal du jour, rapport) ; relance `ReplySupportRequest` avec le modèle n° 3 seulement à la demande d'une personne de l'équipe (aucun bouton aujourd'hui) | H10 c (2026-11-17) : aucune relance ni échéance vers Futurlog, la demande n'est jamais close par l'inactivité tant qu'elle attend Futurlog |
 | 6 à 8. Solution, e-mails n° 5 et 6, clôture | exceptions | les modèles contiennent `[DÉTAIL DE LA SOLUTION]` en texte libre et engagent Brow.X (renvoi, remboursement) : interdit sans liste fermée de solutions (§8 du flux 1) |
 
 Le service prépare le dossier pour les étapes 6 à 8 (lignes commandées et expédiées, preuves, réponse de Futurlog) afin que l'humain

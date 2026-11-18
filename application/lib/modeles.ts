@@ -91,6 +91,24 @@ const LIEN_HTTPS = /^https:\/\/[^\s<>"{}[\]]+$/;
 export function valeurLienRefusee(valeurs: Readonly<Record<string, string>>): string | null {
   return Object.entries(valeurs).find(([nom, v]) => nom.startsWith('lien_') && v.trim() !== '' && !LIEN_HTTPS.test(v.trim()))?.[0] ?? null;
 }
+// Parcours réel de /modeles (2026-11-18, défauts 1 et 2) : une valeur n'a pas de longueur bornée, et une valeur qui n'est pas un lien acceptait une adresse
+// (« Oui, nous livrons https://… »). Le type d'une valeur ne se lit que par son nom (préfixe lien_, seul type déclaré au catalogue) : un lien est borné à
+// LIEN_MAX signes et doit être https (valeurLienRefusee) ; toute autre valeur à VALEUR_MAX signes, sans adresse ni schéma (https://, www., javascript:…).
+export const VALEUR_MAX = 120;
+export const LIEN_MAX = 300;
+// Adresse internet hors d'un champ de lien : tout « schéma:// », « www. », un schéma connu même sans « // » (« https:x.fr », « tel: »), ou un domaine nu
+// (« brow-x.fr/promo » : une messagerie le rend souvent cliquable). Domaine nu : étiquettes puis une extension courante, jamais un nombre (« 1.5 »).
+const ADRESSE = /[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\b(?:https?|ftp|javascript|data|mailto|file|vbscript|tel|sms):/i;
+// Domaine nu en minuscules seulement : « commande.De plus » (point sans espace avant une majuscule) n'est pas une adresse.
+const DOMAINE_NU = /\b[a-z0-9-]*[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:fr|com|net|org|eu|be|ch|lu|de|es|it|nl|uk|io|co|shop|store|info|biz|app|dev|test)\b/;
+export type RefusValeur = 'valeur_lien' | 'valeur_longue' | 'valeur_adresse';
+export function valeurRefusee(valeurs: Readonly<Record<string, string>>): RefusValeur | null {
+  const remplies = Object.entries(valeurs).map(([nom, v]) => [nom, v.replace(/\s+/g, ' ').trim()] as const).filter(([, v]) => v !== '');
+  if (remplies.some(([nom, v]) => v.length > (nom.startsWith('lien_') ? LIEN_MAX : VALEUR_MAX))) return 'valeur_longue';
+  if (valeurLienRefusee(valeurs) !== null) return 'valeur_lien';
+  if (remplies.some(([nom, v]) => !nom.startsWith('lien_') && (ADRESSE.test(v) || DOMAINE_NU.test(v)))) return 'valeur_adresse';
+  return null;
+}
 
 // À compléter (page /modeles, compteur et filtre) : valeurs « texte » encore en marqueur dans le texte actif, les seules que l'équipe peut saisir (revue de
 // la tranche 3a). Valeurs de condition et pièces jointes (sans saisie aujourd'hui : tranche 6) : listées à part, « à préciser plus tard, par Simon »,
@@ -186,6 +204,10 @@ export function refusTexteEquipe(code: string, detail: string | null, permises: 
     if (code === 'texte_cloture') return REFUS_TEXTE_EQUIPE.cloture;
     if (code === 'numero_une_fois') return REFUS_TEXTE_EQUIPE.numeroUneFois;
     if (code === 'valeur_lien') return REFUS_TEXTE_EQUIPE.lien;
+    if (code === 'valeur_longue') return REFUS_TEXTE_EQUIPE.valeurLongue(VALEUR_MAX, LIEN_MAX);
+    if (code === 'valeur_adresse') return REFUS_TEXTE_EQUIPE.valeurAdresse;
+    if (code === 'valeur_vide') return REFUS_TEXTE_EQUIPE.valeurVide;
+    if (code === 'a_completer') return REFUS_TEXTE_EQUIPE.aCompleterValidation;
     if (code !== 'modele_invalide') return Object.hasOwn(REFUS_MODELE, code) ? REFUS_MODELE[code as keyof typeof REFUS_MODELE] : REFUS_INCONNU;
     const [cle = '', liste = ''] = (detail ?? '').split(':');
     const noms = liste.split(',').filter((n) => n !== '' && !n.endsWith('.md'));

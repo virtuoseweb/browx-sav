@@ -49,7 +49,7 @@ export function Catalogue({ lignes, filtre }: { lignes: LigneCatalogue[]; filtre
                       <div className="caption">
                         <span className="secondaire">{CATALOGUE_EQUIPE.manque}</span>
                         <ul className="ct-manques" data-manques={l.code}>
-                          {l.manque.texte.map((v) => <li key={v.nom}>{`${v.description} (${CATALOGUE_EQUIPE.dansLeTexte})`}</li>)}
+                          {l.manque.texte.map((v) => <li key={v.nom}>{`${v.description}, ${CATALOGUE_EQUIPE.dansLeTexte}`}</li>)}
                         </ul>
                       </div>
                     )}

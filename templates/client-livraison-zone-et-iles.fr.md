@@ -24,7 +24,7 @@ L’équipe Brow.X Professionnel ✨
 
 ## Valeurs à renseigner (H10)
 
-- `{A_RENSEIGNER:zone_principale}` (texte) : Le pays ou la région desservie, avec sa préposition, tel qu’il se lit dans la phrase (forme attendue : « en Espagne »)
+- `{A_RENSEIGNER:zone_principale}` (texte) : Le pays ou la région desservie, précédé de « en » ou « au », comme « en Espagne »
 - `{A_RENSEIGNER:nom_des_iles}` (texte) : Le nom de l’archipel, tel qu’il se lit après « les îles »
 - `{A_RENSEIGNER:noms_reconnus_zone_principale}` (condition) : Les noms de la zone, en français et dans la langue du pays, à reconnaître dans le message d’une cliente
 - `{A_RENSEIGNER:noms_reconnus_iles}` (condition) : Les noms des îles et de leur région, à reconnaître dans le message d’une cliente

@@ -29,7 +29,7 @@ un filet de sécurité (exceptions, interrupteur, journal) et une mesure du temp
 | M2. Cœur et rejeu | `core`, connecteurs en lecture, rejeu sur l'historique | précision chiffrée par cas | aucune |
 | M3. Mode ombre | analyse en direct sans rien envoyer, comparée à l'action de l'équipe | écart mesuré, seuil de mise en service atteint | aucune |
 | M4. Autonomie, cas C | ticket Futurlog + modèle « réclamation en cours », débit limité ; un ticket de test avec ton accord | ticket réel créé, e-mail dans le bon fil, un seul ticket par commande | ticket, e-mail |
-| M5. Autres cas et relance | B, G, H, A, D, E ; relance J+4/5 ; récapitulatif quotidien | relances exécutées, exceptions notifiées | idem |
+| M5. Autres cas et relance | B, G, H, A, D, E ; une relance unique de la cliente à échéance (H7), aucune vers Futurlog (H10 c) ; récapitulatif quotidien | relances exécutées, exceptions notifiées | idem |
 | M6. Mesure | rapport J+30, sélection d'un extrait anonymisé pour l'étude de cas | L5 | aucune |
 
 Piste parallèle (formulaire) : ne bloque aucun jalon.
@@ -52,8 +52,8 @@ Ordre fixé par Brow.X (décision transmise par Simon le 2026-10-29) : 1. « Où
 | Flux | Particularité |
 | --- | --- |
 | Rétractation avec retour produits | réponse par modèle et portail de retour, aucune écriture externe hors e-mail ; spec `flux-retractation.md` |
-| Erreur de produit (mauvais produit, quantité, manquant, conditionnement) | demande de justificatifs, ticket Futurlog et relance automatiques ; validation des preuves et solution par Brow.X (renvoi par commande Shopify, remboursement) ; spec `flux-erreur-produit.md` |
-| Commande non reçue déclarée livrée | e-mails A et B (attestation selon le transporteur) automatiques ; validation des justificatifs par Brow.X, puis ticket Futurlog ; relance au 4e jour ouvré ; décision et solution par Brow.X ; spec `flux-livre-non-recu.md` |
+| Erreur de produit (mauvais produit, quantité, manquant, conditionnement) | demande de justificatifs et ticket Futurlog automatiques, attente de Futurlog suivie sans relance à échéance (H10 c) ; validation des preuves et solution par Brow.X (renvoi par commande Shopify, remboursement) ; spec `flux-erreur-produit.md` |
+| Commande non reçue déclarée livrée | e-mails A et B (attestation selon le transporteur) automatiques ; validation des justificatifs par Brow.X, puis ticket Futurlog ; attente suivie sans relance à échéance (H10 c) ; décision et solution par Brow.X ; spec `flux-livre-non-recu.md` |
 | Produit défectueux ou abîmé | à venir ; photo du client (vision), politique de renvoi |
 | Remboursement | forte part de politique commerciale ; le service ne rembourse jamais (Brow.X, 2026-11-10) : la demande va à l'équipe, traitement manuel |
 | Question sur un produit | réponse uniquement à partir du catalogue et de la FAQ, sinon exceptions ; risque de texte libre |

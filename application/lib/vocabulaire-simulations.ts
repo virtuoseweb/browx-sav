@@ -37,7 +37,8 @@ export const CARTE = {
   variableInconnue: 'information du message',
   modeleIllisible: 'Le texte de ce modèle n’a pas pu être lu.',
   // Étapes qu'on ne simule pas : dites, jamais inventées (lot L3).
-  relance: (date: string) => `Non simulé : la relance vers le ${date} (4 jours ouvrés après le message, délai proposé). Le service ne relance pas encore Futurlog seul.`,
+  // H10 c : aucune relance de Futurlog à échéance ; la réclamation reste en attente, suivie avec son ancienneté ; aucun bouton ne relance Futurlog aujourd'hui (suite RELANCE-FUTURLOG-EQUIPE).
+  relance: 'Aucune relance planifiée : Futurlog répond toujours. La réclamation reste en attente, suivie avec son ancienneté ; si besoin, une personne de l’équipe relance Futurlog elle-même.',
   nonSimuleFuturlog: 'Non simulé : la réponse de Futurlog.',
   nonSimuleSolution: 'Non simulé : la solution finale (remboursement, échange ou renvoi). Elle est décidée par votre équipe.',
   // Ce qui manque pour que le service réponde seul (carte d'une demande qu'il vous aurait laissée) et sa réponse écrite à la demande.

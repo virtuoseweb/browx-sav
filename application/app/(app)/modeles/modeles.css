@@ -97,6 +97,8 @@
   .rt-carte { padding: var(--e-4); }
   .rt-texte { min-height: 260px; }
   .rt-ajout { min-height: 44px; }
+  /* Parcours réel (2026-11-18, défaut 6) : champs des valeurs à renseigner à 44 px au téléphone (docs/design.md §8), comme les boutons. */
+  .rt-valeurs .champ { height: 44px; }
   .rt-actions .bouton { flex: 1 1 100%; min-height: 44px; }
   .rt-case { min-height: 44px; align-items: center; }
 }

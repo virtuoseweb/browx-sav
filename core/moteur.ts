@@ -10,9 +10,10 @@ import { z } from 'zod';
 import { contenuUtilisateur, executerStructure, MODELE_B } from './classifieurs.ts';
 import type { ResultatStructure } from './classifieurs.ts';
 import type { ClassifierClient, ClassifyOptions } from './classify.ts';
-import { CATALOGUE, SOURCES_VARIABLES } from './route/catalogue.ts';
+import { CATALOGUE, fichesSourcees } from './route/catalogue.ts';
 import type { FicheModele } from './route/catalogue.ts';
 import { conditionVraie } from './route/conditions.ts';
+import { valeurDe } from './route/sources.ts';
 import { plier } from './route/texte.ts';
 import { MESSAGES_BLOQUES, MODELES } from './route/types.ts';
 import type { Entree, FaitsReprise, Sortie } from './route/types.ts';
@@ -47,14 +48,15 @@ export function moteurActif(ouvert: boolean, b: BudgetMoteur): boolean {
 // Liste admissible : calculée sur l'entrée et les faits en codes, JAMAIS sur le texte de la cliente (une consigne écrite dans le message ne peut pas
 // l'élargir). `valides` : codes dont la version active est validée par une personne (porte H8, store/modeles.ts codesValides). Hors ombre, un code
 // non validé n'est pas admissible ; en ombre, il l'est (la sortie dit alors « exception » pour aujourd'hui).
-export function admissibles(entree: Entree, faits: FaitsReprise | undefined, valides: ReadonlySet<string>, ombre: boolean): FicheModele[] {
+// `catalogue` : CATALOGUE en production ; un autre seulement pour éprouver une garde qu'aucune fiche réelle n'exerce (variable sans source).
+export function admissibles(entree: Entree, faits: FaitsReprise | undefined, valides: ReadonlySet<string>, ombre: boolean, catalogue: readonly FicheModele[] = CATALOGUE): FicheModele[] {
   if (faits === undefined) return [];
-  return CATALOGUE.filter((f) =>
+  return catalogue.filter((f) =>
     f.atteignable &&
     f.etapesEntree.includes('initiale') &&
     f.intentions.includes(faits.intention) &&
     f.operations.length === 0 &&
-    Object.values(f.variables).every((source) => SOURCES_VARIABLES.includes(source)) &&
+    fichesSourcees(f) &&
     (ombre || valides.has(f.code)) &&
     f.conditions.every((c) => conditionVraie(c, entree, faits)));
 }
@@ -136,6 +138,18 @@ export interface ParametresDecision {
 
 const avecEtape = (s: Sortie, etape: string): Sortie => ({ ...s, diagnostic: { ...s.diagnostic, etape } });
 
+// Tranche 3b : valeurs des variables d'une fiche, tirées par le code de leur source (core/route/sources.ts), jamais de l'IA. `absente` : la première
+// variable, autre que le prénom, dont la source ne rend rien (le choix est alors refusé : moteur_variable_absente). Le prénom absent donne « Bonjour, ».
+export function variablesDe(f: Pick<FicheModele, 'variables'>, entree: Entree, faits: FaitsReprise | undefined): { valeurs: Record<string, string>; absente: string | null } {
+  const valeurs: Record<string, string> = {};
+  for (const [nom, source] of Object.entries(f.variables)) {
+    const v = valeurDe(source, entree, faits);
+    if (v !== null) valeurs[nom] = v;
+    else if (nom !== 'prenom') return { valeurs: {}, absente: nom };
+  }
+  return { valeurs, absente: null };
+}
+
 // Décision du moteur après une reprise. Sans reprise : la sortie passe, inchangée, sans appel.
 export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
   const { sortie, entree, budget } = p;
@@ -187,6 +201,11 @@ export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
       diagnostic: { ...sortie.diagnostic, etape: 'moteur_valeur_a_renseigner' },
     };
   }
+  const vars = variablesDe(fiche, entree, faits);
+  if (vars.absente !== null) {
+    p.compter('moteur_variable_absente');
+    return avecEtape(sortie, 'moteur_variable_absente');
+  }
   p.compter('moteur_choix');
   // Porte H8 et liste fermée : un code non validé (ombre seulement) ou encore dans MESSAGES_BLOQUES n'est jamais une route du jour.
   const ouvertAujourdhui = p.valides.has(fiche.code) && !MESSAGES_BLOQUES.includes(fiche.code);
@@ -200,7 +219,7 @@ export async function deciderMoteur(p: ParametresDecision): Promise<Sortie> {
     urgente: false,
     motif: fiche.motifChoisi,
     regle: fiche.regleChoisie,
-    prenom: null,
+    prenom: vars.valeurs.prenom ?? null,
     variante: null,
     envoiAuPlusTot: null, // jamais planifiée (jobs/actions.ts refuse aussi toute étape moteur_*)
     diagnostic: { ...sortie.diagnostic, etape: 'moteur_choix' },

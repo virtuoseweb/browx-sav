@@ -295,3 +295,22 @@ describe('isolement', () => {
     assert.doesNotMatch(source, /\.(insert|update|delete)\(/);
   });
 });
+
+describe('tranche 3c : modèles prêts à compléter et attentes du moteur de conversation', () => {
+  it('« modèle prêt, valeur à renseigner » va dans « À faire », par modèle ; les attentes du moteur sont dites par type avec leur ancienneté', () => {
+    const j: JournalLu = { ...VIDE, modelesIncomplets: [{ dossierId: 4, code: 'T21' }, { dossierId: 5, code: 'T21' }], attentesConversation: [{ attenteDe: 'futurlog', nombre: 2, plusAncienJours: 31 }, { attenteDe: 'equipe', nombre: 1, plusAncienJours: 1 }] };
+    const { texte } = construireRapportQuotidien(j);
+    assert.match(texte, /^À faire par l’équipe\n(- .*\n)*- Modèle prêt, valeur à renseigner, « [^»]+ » : 2 \(simulation\)\. À compléter dans Réponses types\.$/m);
+    assert.match(texte, /Suivi des conversations \(en essai, rien n’est envoyé\), en attente : de Futurlog 2, la plus ancienne depuis 31 jours ; de l’équipe 1, la plus ancienne depuis 1 jour\./);
+    assert.doesNotMatch(construireRapportQuotidien(VIDE).texte, /Modèle prêt|Suivi des conversations/);
+  });
+});
+
+it('tranche 3c : les lignes nouvelles passent la garde des mots de l\'équipe', async () => {
+  const { trouverMotsInterdits } = await import('../application/lib/mots-equipe.ts');
+  const j: JournalLu = { ...VIDE, modelesIncomplets: [{ dossierId: 4, code: 'T21' }], attentesConversation: [{ attenteDe: 'futurlog', nombre: 1, plusAncienJours: 3 }] };
+  const c = composerJournal(j, { nommer, filtrer: verifierSansDonneeClient, present: true, fenetre: 'Depuis hier.' });
+  const lignes = c.sections.flatMap((x) => x.lignes.map((l) => l.texte)).filter((t) => /Modèle prêt|Suivi des conversations/.test(t));
+  assert.equal(lignes.length, 2);
+  for (const t of lignes) assert.deepEqual(trouverMotsInterdits(t), [], t);
+});

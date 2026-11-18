@@ -299,8 +299,8 @@ Léa M.          Suivi de colis        aujourd'hui, 8 h   Traitées par le servi
 - **Demander sur cette demande** [accord, lot IA 7] : sous la zone Répondre, pas sous « Relancer », qui passe chez Simon (§5).
 - **Le service aurait…** (2026-11-15), sous la conversation, avant « Répondre » : une carte par réponse de l'équipe, qui rejoue ce que le service aurait fait juste avant elle.
   Rien n'est envoyé et aucun brouillon n'est créé. La carte dit l'action complète en une phrase : « Le service aurait répondu : … » avec le texte du modèle actif tel
-  qu'il partirait, « Le service aurait ouvert une réclamation chez Futurlog : … » avec son sujet et sa description, la relance prévue vers le jour ouvré J+4
-  (délai proposé), ou « Le service vous l'aurait laissée. » avec la raison (« Je vous la laisse : photos à regarder. ») et ce qui l'a arrêté. Viennent ensuite « Pourquoi »,
+  qu'il partirait, « Le service aurait ouvert une réclamation chez Futurlog : … » avec son sujet et sa description, suivie de « Aucune relance planifiée : Futurlog répond toujours. La réclamation reste en attente, suivie avec son ancienneté ; si besoin,
+  une personne de l’équipe relance Futurlog elle-même. » (H10 c), ou « Le service vous l'aurait laissée. » avec la raison (« Je vous la laisse : photos à regarder. ») et ce qui l'a arrêté. Viennent ensuite « Pourquoi »,
   « Ce que le service a vérifié » et, quand le juge a lu la vraie réponse de l'équipe, « Ce qu'a fait votre équipe » en mots. Les variables que la base ne garde pas
   (prénom, lien de suivi, transporteur) restent visibles comme « lu à l'envoi » : jamais inventées. À partir de la deuxième réponse de l'équipe : « Simulé sans vos
   réponses précédentes ». Quand un sujet n'est pas encore ouvert à la réponse seule, la carte dit « laissée » puis ce qu'il aurait préparé une fois ouvert. Une décision

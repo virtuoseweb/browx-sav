@@ -1109,13 +1109,14 @@ export function router(e: Entree): Sortie {
     }
   }
   // Point de remise de la reprise : l'exception d'origine, sa règle et son étape, avec les faits en codes. Jamais un modèle ici.
-  const remise = (identiteConfirmee: boolean | null): Sortie => {
+  // Tranche 3b : `prenom` est celui de prenomPour (voie 1 de R13, cité dans le message ou le nom affiché), seule source du prénom d'un modèle du moteur.
+  const remise = (identiteConfirmee: boolean | null, prenom: string | null = null): Sortie => {
     diag.etape = 'table';
     diag.reprise = {
       exceptionOrigine: `intention_${intention}_sans_flux`, intention, numeroRetenu, numeroFaible, numerosStricts: forts.size + faibles.size, numerosNonAncres: nonAncres.length,
       familles: [...famillesActives, ...(livreNonRecu ? ['livreNonRecu'] : [])], signaux: [...signauxEffectifs()].sort(), sousType, citationPresente,
       objetDeReponse: PREFIXES_REPONSE.test(e.objet) && !objetNotification, commandeAvantMessage: clienteACommandeAvantLeMessage(),
-      remboursement: L.remboursement, identiteConfirmee, vetosTexte: vetosFaq(texteFaq), paysTiersListe: paysTiersDouaneEcrit(texteFaq),
+      remboursement: L.remboursement, identiteConfirmee, vetosTexte: vetosFaq(texteFaq), paysTiersListe: paysTiersDouaneEcrit(texteFaq), prenom,
     };
     enReprise = false;
     return exception(`intention_${intention}_sans_flux`, '§3.1');
@@ -1308,7 +1309,7 @@ export function router(e: Entree): Sortie {
 
   // =============== Table intention × état réel (§3.1) ===============
   diag.etape = 'table';
-  if (enReprise) return remise(confirmee); // reprise avec un n° : R5, R6 et l'identité passés
+  if (enReprise) return remise(confirmee, prenomPour(cmd, voie1)); // reprise avec un n° : R5, R6 et l'identité passés
   // R7, §3.1 dernier paragraphe : un écart ParcelLines / OrderLines avec toute autre intention concordante que l'erreur de
   // préparation (suivi, livré non reçu ; la rétractation le teste plus bas) va en exception, l'écart est mentionné dans la fiche.
   if ((intention === 'suivi_colis' || intention === 'point_relais' || intention === 'livre_non_recu') && cmd.ecartParcelOrderLines === true)

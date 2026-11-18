@@ -751,7 +751,26 @@ comprend le veto remboursement de T1, T10, T11 et T12 (lot voisin, non commité)
   T19 à T22, liste inchangée. Une fiche admissible dont le texte actif garde un marqueur `{A_RENSEIGNER:nom}` (`codesIncomplets`, `store/modeles.ts`)
   sort avec l'étape `moteur_valeur_a_renseigner`, route du jour `exception`, comptée à part (« modèle prêt, valeur à renseigner ») et jamais planifiée.
   Aujourd'hui inatteignable : aucune des fiches T19 à T22 ne déclare de valeur à renseigner. T19 à T22 restent dans `MESSAGES_BLOQUES` (rien ne
-  devient envoyable ; suite `MOTEUR-ROUTES-OMBRE`). Moteur coupé, les 178 scénarios sont inchangés.
+  devient envoyable). Moteur coupé, les 178 scénarios sont inchangés. `MOTEUR-ROUTES-OMBRE` réglé (tranche 3b) : la ligne `routes_ombre` du rang 1
+  garde la sortie du routeur seul (`sortieDuRouteurSeul`, `jobs/ombre-humain.ts` : une étape `moteur_*` qui n'est pas l'exception redevient l'exception
+  d'origine de la reprise) ; le choix du moteur ne vit que dans la simulation (`simulations.etape`), lue par l'onglet Simulé et le Journal du jour.
+- **Sources des variables (tranche 3b, 2026-11-18)** : chaque variable d'une fiche nomme une source du registre fermé `core/route/sources.ts`
+  (`SOURCES_VARIABLES`) et c'est le code qui en tire la valeur, jamais l'IA (son schéma n'a aucun champ de valeur) : `prenom_voie1` (prénom de la
+  commande retenue, voie 1 de R13 seulement, posé dans `diagnostic.reprise.prenom`), `numero_commande_ancre` et `order_number_ancre` (n° ancré par
+  l'extracteur strict, identité confirmée, forme `#12345`), `lien_suivi_conforme` (lien validé par `core/route/lien-suivi.ts`). Une variable dont la
+  source n'est pas au registre rend la fiche non admissible (`fichesSourcees`) ; une source qui ne rend rien refuse le choix (étape
+  `moteur_variable_absente`), sauf le prénom (« Bonjour, »). T19 déclare n°, lien et prénom ; T20 à T22 n'ont aucune variable. Sources non
+  construites (pays de livraison, titre d'un produit, phrases fixes) : suites de `tasks/todo.md`.
+- **Conversation aux rangs 2 et suivants (tranche 3c, 2026-11-18, en ombre)** : règles pures dans `core/conversation.ts` (états d'attente de la
+  cliente, de Futurlog, de l'équipe, d'un événement ; une question à la fois, une seule relance, jamais deux demandes de suite ; lecture d'une
+  réponse en cinq langues ; échéance ; gel ; clés d'événement ; rattachement d'un message tardif ; réclamation Futurlog tenue à part de l'attente,
+  `reclamationDepuis`), état et journal en base (migration 0044,
+  `store/conversations.ts`), job d'échéance `jobs/echeances.ts` (n'écrit jamais dans `envois`, ignore toute attente de Futurlog : H10 c). La prise
+  de main gèle la conversation (tant qu'un fil du dossier est tenu par l'équipe), « Rendre au service » la relance sans attente de la cliente et
+  garde une réclamation ouverte (`store/reglages.ts`). Le routeur ne lit pas encore cet état : la réponse d'une cliente reste routée par R3 et §4.
+  La lecture d'une réponse (`lireReponse`) et G14 (une formule lue dans une autre langue ne clôt jamais) sont pures, prouvées en test, et appelées
+  par aucun chemin réel ni par la chaîne d'ombre (suite `LECTURE-REPONSE-BRANCHEMENT`). Aucun producteur n'écrit encore une conversation
+  depuis un envoi réel (suite `CONVERSATION-PRODUCTEUR-ENVOI`), et le job n'est pas branché au passage (suite `ECHEANCE-BRANCHEMENT`).
 - **Budget** (G16) : au plus 20 décisions par exécution d'ombre (`PLAFOND_APPELS_PASSAGE`, au plus 100 requêtes), aucun appel au plafond mensuel ou
   après une erreur fatale. Plafond mensuel atteint au départ : l'exécution tourne moteur coupé, sous la version du moteur coupé (compte
   `moteur_plafond_mensuel`) ; budget épuisé en cours : l'exécution s'arrête (compte `moteur_budget_epuise`), les fils restants seront simulés plus

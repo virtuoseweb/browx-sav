@@ -57,7 +57,8 @@ function TexteAvecMarqueurs({ texte }: { texte: string }) {
 
 // Validation du texte en vigueur (H11) : qui l'a validé et quand ; sinon le bouton « Valider ce texte tel quel », seulement là où la porte H8 s'en sert
 // (validationUtile : ailleurs il figerait une copie du fichier). Retour au texte précédent, et au texte d'origine dès qu'il y a deux versions. Équipe et administration.
-async function Validation({ code, attendue, courante }: { code: string; attendue: string; courante: string }) {
+// Parcours réel (2026-11-18, défaut 3) : jamais proposé tant qu'une case « À renseigner » reste (`incomplet`) ; le magasin le refuse aussi (a_completer).
+async function Validation({ code, attendue, courante, incomplet }: { code: string; attendue: string; courante: string; incomplet: boolean }) {
   const { db } = base();
   const [actives, versions] = await Promise.all([requeteValidationsActives(db), requeteHistorique(db, code as never, 2)]);
   const v = actives.find((a) => a.code === code) ?? null;
@@ -65,8 +66,8 @@ async function Validation({ code, attendue, courante }: { code: string; attendue
   const precedente = active === null ? null : (versions.find((x) => !x.active && x.id < active.id)?.id ?? 'fichier');
   return (
     <section className="ct-validation" aria-label={VALEURS_EQUIPE.valider} data-validation={v?.valideePar ? 'validee' : 'non'}>
-      <p className="secondaire marge-nulle">{v?.valideePar && v.valideeLe ? VALEURS_EQUIPE.validePar(quiPourEquipe(v.valideePar, courante), jour.format(v.valideeLe)) : VALEURS_EQUIPE.nonValide}</p>
-      {!v?.valideePar && validationUtile(code) && (
+      <p className="secondaire marge-nulle">{v?.valideePar && v.valideeLe ? VALEURS_EQUIPE.validePar(quiPourEquipe(v.valideePar, courante), jour.format(v.valideeLe)) : VALEURS_EQUIPE.nonValide}{v?.valideePar && incomplet ? ` ${VALEURS_EQUIPE.valideMaisACompleter}` : ''}</p>
+      {!v?.valideePar && validationUtile(code) && !incomplet && (
         <form action={validerTexte}>
           <input type="hidden" name="code" value={code} />
           <input type="hidden" name="attendue" value={attendue} />
@@ -133,12 +134,12 @@ export default async function Page({ params, searchParams }: { params: Promise<{
         courant={NOM_MODELE[code]}
         marqueurs={flux !== null && Object.hasOwn(FLUX_EQUIPE, flux) ? <Marqueur famille="etat-clos">{FLUX_EQUIPE[flux]}</Marqueur>
           : ficheDuCatalogue(code) !== null ? <Marqueur famille="etat-clos">{CATALOGUE_EQUIPE.familles[ficheDuCatalogue(code)!.famille]}</Marqueur> : undefined}
-        phrase={<p className="secondaire marge-nulle">{active === null ? REPONSES_TYPES.texteOrigine : origine ? VALEURS_EQUIPE.origineValidee : REPONSES_TYPES.modifiee(jour.format(active.creeLe), quiPourEquipe(active.auteur, session?.user?.email ?? ''))}</p>}
+        phrase={<p className="secondaire marge-nulle">{active === null ? REPONSES_TYPES.texteOrigine : origine ? (manque.texte.length > 0 ? VALEURS_EQUIPE.origineACompleter : VALEURS_EQUIPE.origineValidee) : REPONSES_TYPES.modifiee(jour.format(active.creeLe), quiPourEquipe(active.auteur, session?.user?.email ?? ''))}</p>}
       />
       {/* Le retour d'un enregistrement vit dans l'éditeur (masqué dès une frappe ou un refus) ; ici seulement s'il n'y a pas d'éditeur. */}
       {retour !== null && (!editeur || valide !== undefined) && <p className="rg-message md-fait rt-message marge-nulle" role="status">{retour}</p>}
       {refusEquipe !== null && <p className="rg-message md-refus rt-message marge-nulle" role="alert">{refusEquipe}</p>}
-      {editeur && <Validation code={code} attendue={attendue} courante={session?.user?.email ?? ''} />}
+      {editeur && <Validation code={code} attendue={attendue} courante={session?.user?.email ?? ''} incomplet={manque.texte.length > 0} />}
 
       {editeur && (
         <section className="carte rt-carte" aria-label={REPONSES_TYPES.champ}>

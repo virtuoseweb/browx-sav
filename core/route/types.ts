@@ -300,6 +300,8 @@ export interface FaitsReprise {
   identiteConfirmee: boolean | null; // R13 ; null : aucune commande retenue
   vetosTexte: string[]; // refus des branches T20 à T22 lus dans la partie écrite (core/route/lexiques.ts vetosFaq), en codes
   paysTiersListe: boolean; // un pays de la liste fermée de T20 (PAYS_TIERS_DOUANE) est écrit
+  // Tranche 3b : prénom de la commande retenue, voie 1 de R13 seulement (core/route.ts prenomPour) ; null sinon. Absent : faits d'avant la tranche 3b.
+  prenom?: string | null;
 }
 
 export interface Diagnostic {

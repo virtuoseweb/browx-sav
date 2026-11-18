@@ -25,4 +25,4 @@ L’équipe Brow.X Professionnel
 
 ## Notes
 
-Canal : `ReplySupportRequest` sur le ticket ouvert (pas de champ objet ni de pièce jointe : l'objet ci-dessus est repris en tête du message). Délai : J+4/5 ouvrés par défaut, à confirmer.
+Canal : `ReplySupportRequest` sur le ticket ouvert (pas de champ objet ni de pièce jointe : l'objet ci-dessus est repris en tête du message). Aucun délai ni échéance (décision H10 c de Simon, 2026-11-17 : Futurlog répond toujours, le service attend et suit la réclamation avec son ancienneté) : la relance part seulement à la demande d’une personne de l’équipe (aucun bouton ne l’envoie aujourd’hui).

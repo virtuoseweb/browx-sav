@@ -488,6 +488,8 @@ export function motifEquipe(motif: string): string | null {
 
 const RECONNEXION = PHRASES.reconnexion;
 const RECHARGER = 'Rechargez la page.';
+// Parcours réel de /modeles (2026-11-18, défaut 3) : un texte qui garde une valeur à renseigner ne se valide pas tel quel (store/modeles.ts, a_completer).
+const REFUS_TEXTE_EQUIPE_A_COMPLETER = 'Ce texte a encore une case « À renseigner » : il ne peut pas être validé tel quel. Écrivez la valeur dans son champ, puis enregistrez.';
 const EN_PAUSE = 'Le service est en pause : rien ne part. Simon peut le relancer.';
 
 // Message de l'équipe (lib/envoi-manuel.ts, CodeRefusManuel). `satisfies` : un code ajouté à l'union sans mot ne compile pas.
@@ -552,6 +554,7 @@ export const REFUS_MODELE = {
   modele_invalide: 'Le texte de cette réponse type n’est pas valable. Corrigez-le.',
   version_changee: 'Cette réponse type a été modifiée depuis l’ouverture de la page. Rechargez, puis reprenez votre modification.',
   version_inactive: `Seule la version en service d’une réponse type peut être validée. ${RECHARGER}`,
+  a_completer: REFUS_TEXTE_EQUIPE_A_COMPLETER,
 } as const satisfies Record<CodeRefusModele, string>;
 
 // Issue d'un geste (code court de l'URL, lib/libelles.ts ISSUE_TRAITEMENT). Les alertes sont à l'administration.
@@ -1172,7 +1175,9 @@ export const REPONSES_TYPES = {
   objet: 'Objet de l’e-mail',
   objetConversation: 'Réponse dans la même conversation que la cliente',
   champ: 'Texte de la réponse',
-  aide: 'Les cases grises sont remplies pour chaque cliente. Elles ne se tapent pas : écrivez autour, ou ajoutez-en une ci-dessous.',
+  aide: 'Les cases grises sont remplies pour chaque cliente. Elles ne se tapent pas : écrivez autour. « Ajouter » en pose une là où se trouve le curseur.',
+  // Parcours réel (2026-11-18, défaut 6) : les cases « À renseigner » sont orange, et se remplissent par leur champ, pas dans le texte.
+  aideValeurs: 'Les cases orange « À renseigner » ne se tapent pas non plus : écrivez leur valeur dans son champ, sous le texte.',
   ajouter: 'Ajouter',
   confirmer: 'Je confirme : ce texte remplace l’ancien pour les prochaines réponses.',
   enregistrer: 'Enregistrer',
@@ -1218,6 +1223,11 @@ export const REFUS_TEXTE_EQUIPE = {
   valeurEffacee: 'Une case « à renseigner » a été retirée sans valeur : la phrase aurait un trou. Annulez, puis écrivez la valeur dans son champ sous le texte.',
   fragment: 'Le texte contient « à renseigner » écrit à la main. Écrivez la valeur à la place, ou annulez.',
   lien: 'Un lien doit commencer par « https:// ». Corrigez-le.',
+  // Parcours réel de /modeles (2026-11-18) : valeur sans borne, adresse dans une valeur qui n'est pas un lien, saisie vide, validation d'un texte incomplet.
+  valeurLongue: (max: number, lien: number) => `Une valeur est trop longue : ${max} signes au plus, ${lien} pour un lien. Raccourcissez-la.`,
+  valeurAdresse: 'Une adresse internet ne peut aller que dans un champ de lien. Retirez-la de cette valeur.',
+  valeurVide: 'Aucune valeur n’a été écrite. Écrivez-la dans son champ sous le texte, puis enregistrez.',
+  aCompleterValidation: REFUS_TEXTE_EQUIPE_A_COMPLETER,
   balise: 'Le texte contient des signes « < … > », qui partiraient tels quels. Retirez-les.',
   datePromise: 'Le texte promet un jour de livraison (« demain », « garanti »…). Nous ne promettons jamais de date : retirez cette promesse.',
 } as const;
@@ -1264,6 +1274,9 @@ export const VALEURS_EQUIPE = {
   revenu: 'Le texte précédent est revenu.',
   // Texte d'origine validé tel quel (copie du fichier en base) : jamais « Modifié ».
   origineValidee: 'Texte d’origine, validé',
+  // Parcours réel (2026-11-18, défaut 3) : un texte validé qui garde une case « À renseigner » ne part pas ; jamais « validé » seul au-dessus de « À compléter ».
+  origineACompleter: 'Texte d’origine, à compléter',
+  valideMaisACompleter: 'Il reste une valeur à écrire : ce texte ne part pas tant qu’elle manque.',
 } as const;
 
 // --- Lot L0 : « C'est réglé » alors que la cliente a écrit en dernier : une confirmation avant de marquer ---
@@ -1525,6 +1538,9 @@ export const SIMULE = {
   causes: {
     attente: 'il aurait fait patienter la cliente, puis vous l’aurait laissée',
     validation: 'une fiche à valider par une personne de l’équipe',
+    // Tranche 3c (moteur de conversation, en ombre) : le choix est fait, il manque une valeur ou la validation du texte par l'équipe.
+    valeurARenseigner: 'modèle prêt, valeur à renseigner dans Réponses types',
+    moteurNonValide: 'il aurait choisi une réponse type qui ne part pas encore seule',
     nonSimulee: 'pas simulée, la suite est inconnue',
     plafond: (max: number): string => `au-delà de ${max} étapes, rien n’est simulé`,
     // Mesure honnête (tranche 1) : pourquoi une étape n'est pas comptée.

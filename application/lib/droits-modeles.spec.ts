@@ -82,6 +82,36 @@ registerHooks({
       assert.deepEqual(lectures, [], 'refusé avant la base');
     });
   });
+  // Parcours réel de /modeles (2026-11-18), défauts 1 et 2 : 3000 signes dans une valeur « pays » enregistrés (T76), et une adresse https acceptée comme
+  // pays (T33). Refus par le vrai appel de l'action, avant toute lecture de la base.
+  describe('valeurs à renseigner : longueur et forme (rôle equipe)', () => {
+    const corps = (marqueur: string) => `Bonjour {prenom},\n\nNous livrons {A_RENSEIGNER:${marqueur}}.\n\nL’équipe Brow.X Professionnel ✨`;
+    it('T76 : une valeur de 3000 signes est refusée avant la base, en mots', async () => {
+      courante = EQUIPE;
+      lectures.length = 0;
+      const r = await actions.enregistrerTexte({ refus: null }, formulaire({ code: 'T76', confirme: 'oui', attendue: ATTENDUE, corps: corps('zone_principale'), valeur_zone_principale: 'x'.repeat(3000) }));
+      assert.match(r.refus ?? '', /trop longue/);
+      assert.deepEqual(lectures, [], 'refusé avant la base');
+    });
+    it('T33 : une adresse internet dans une valeur qui n\'est pas un lien est refusée avant la base (https, www, javascript:, schéma sans « // », domaine nu)', async () => {
+      courante = EQUIPE;
+      for (const v of ['https://exemple.test/x', 'www.exemple.test', 'javascript:alert(1)', 'en ftp://x', 'https:exemple.fr', 'brow-x.fr/promo', 'voir exemple.com', 'tel:0600000000']) {
+        lectures.length = 0;
+        const r = await actions.enregistrerTexte({ refus: null }, formulaire({ code: 'T33', confirme: 'oui', attendue: ATTENDUE, corps: corps('zone_livree'), valeur_zone_livree: v }));
+        assert.match(r.refus ?? '', /adresse internet/, v);
+        assert.deepEqual(lectures, [], v);
+      }
+    });
+    it('T33 : une valeur ordinaire de longueur raisonnable va jusqu\'à la base', async () => {
+      courante = EQUIPE;
+      lectures.length = 0;
+      assert.equal(await issue(actions.enregistrerTexte({ refus: null }, formulaire({ code: 'T33', confirme: 'oui', attendue: ATTENDUE, corps: corps('zone_livree'), valeur_zone_livree: 'en Belgique' }))), 'erreur base lue');
+      assert.deepEqual(lectures, ['base']);
+      lectures.length = 0;
+      assert.equal(await issue(actions.enregistrerTexte({ refus: null }, formulaire({ code: 'T33', confirme: 'oui', attendue: ATTENDUE, corps: corps('zone_livree'), valeur_zone_livree: 'en Belgique.De plus, en Suisse' }))), 'erreur base lue', 'faute de frappe, pas une adresse');
+      assert.deepEqual(lectures, ['base']);
+    });
+  });
   // « Valider ce texte tel quel » seulement là où la porte H8 s'en sert (validationUtile) : ailleurs, la copie du fichier figerait le texte.
   describe('validation du texte en vigueur (rôle equipe)', () => {
     it('T1 (routeur, sans porte H8) : renvoyé vers sa page, base jamais lue ; T21 (fiche du moteur) et T33 (catalogue) : jusqu\'à la base', async () => {

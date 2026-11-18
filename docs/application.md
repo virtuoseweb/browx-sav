@@ -351,7 +351,9 @@ montré que le jour même (`present` de `composerJournal`) ; un jour passé renv
 pas d'entrée de menu en plus (le menu de l'équipe garde six entrées, `docs/ux-equipe.md` §2) : « Aujourd'hui » est active sur `/journal` (`lib/role.ts`,
 `aussi`), et l'écran Aujourd'hui porte le lien « Voir le journal du jour ». Route ajoutée à la garde des mots (`scripts/verifier-mots-equipe.ts`).
 Lecture en échec : « Le journal n'a pas pu être lu », jamais une page vide. Pas encore construits : fiches de feu vert de remboursement (tranche 5),
-actions d'argent, modèles incomplets (tranche 6) ; aucune section ne les simule (`tasks/todo.md`).
+actions d'argent ; aucune section ne les simule (`tasks/todo.md`). Tranche 3c : « Modèle prêt, valeur à renseigner, « … » : n (simulation). À compléter dans Réponses types. » dans À faire
+(simulations d'étape `moteur_valeur_a_renseigner` de la fenêtre) et, le jour même, « Suivi des conversations (en essai, rien n’est envoyé), en attente » par type et
+ancienneté (`store/conversations.ts`, `attentesParType`), absente tant qu'aucune conversation n'attend.
 L'ordre des sections suit le brief de la tranche 4 (ce qui attend un clic, ce que le service a fait, l'attente, les anomalies) ; `decisions.md` de H9
 prévoyait aussi « actions d'argent » et « modèles incomplets », absents tant que leurs mécanismes n'existent pas.
 

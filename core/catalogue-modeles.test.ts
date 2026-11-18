@@ -198,4 +198,12 @@ describe('catalogue H10 : statuts et attentes (garanties du registre)', () => {
     assert.ok(futurlog.length > 0);
     for (const m of futurlog) assert.doesNotMatch(lireMd(m.fichier), /J\+\d|relance au \d|\de jour ouvré/i, m.code);
   });
+  // Suite H10C-RELANCES-F4-F5 : les relances F4 et F5 (hors catalogue) ne partent qu'à la demande d'une personne (aucun bouton) ; leur note ne fixe plus d'échéance.
+  it('H10 c : les relances F4 et F5 ne portent aucune échéance (ni J+n, ni jour ouvré compté) et disent « à la demande d’une personne »', () => {
+    for (const f of ['futurlog-erreur-preparation-relance.md', 'futurlog-livre-non-recu-relance.md']) {
+      const md = lireMd(f);
+      assert.doesNotMatch(md, /J\+\d|relance au \d|\de jour ouvré|\d+ jours? ouvrés?/i, f);
+      assert.match(md, /seulement à la demande d’une personne de l’équipe/, f);
+    }
+  });
 });

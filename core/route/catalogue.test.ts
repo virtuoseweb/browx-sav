@@ -111,5 +111,11 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     assert.ok(non.get('F6')!.some((x) => x.startsWith('opération Futurlog')));
     assert.ok(t('RELANCE_PIECES').some((x) => x.includes('rang 2')));
     assert.ok(t('LIVRAISON_ZONE_OUI').some((x) => x.includes('noms_reconnus_zone_livree')));
+    // Tranche 3b : prénom, n° de commande, n° sans « # » et lien de suivi ont une source ; pays de livraison et titre de produit n'en ont pas (suites).
+    const sansSource = (code: string) => (non.get(code) ?? []).find((x) => x.startsWith('variables sans source')) ?? '';
+    for (const [code] of non) assert.doesNotMatch(sansSource(code), /\b(prenom|numero_commande|order_number|lien_suivi)\b/, code);
+    assert.match(sansSource(MODELES_CATALOGUE.find((m) => m.nomRegistre === 'DOUANE_A_CHARGE_DESTINATAIRE')!.code), /pays_livraison/);
+    assert.match(sansSource(MODELES_CATALOGUE.find((m) => m.nomRegistre === 'PRODUIT_INDISPONIBLE')!.code), /nom_produit/);
+    assert.match(sansSource('F7'), /adresse_livraison/);
   });
 });

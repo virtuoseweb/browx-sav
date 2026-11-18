@@ -42,7 +42,7 @@ Les conditions de licence de n8n pour un hébergement au service d'un client : n
 ```
 core/          logique commune : types de cas, table de décision, identité, dédoublonnage, modèles de messages, mesures
 connectors/    propres à Brow.X : shopify, futurlog, gmail
-jobs/          un seul passage (deux fois par jour) : Gmail, Futurlog, colis immobiles, relances J+4/5, récapitulatif
+jobs/          un seul passage (deux fois par jour) : Gmail, Futurlog, colis immobiles, récapitulatif ; échéances des conversations (jobs/echeances.ts, en ombre, non branché)
 store/         Postgres : cases, messages traités, actions, relances, paramètres (dont interrupteur d'arrêt)
 eval/          rejeu sur e-mails anonymisés, critères de mise en service, export pour l'étude de cas
 ```
@@ -61,7 +61,7 @@ Conséquences d'une exécution par passages :
 - **Curseur persistant** : `GetShipments` et Gmail repartent de la dernière exécution réussie enregistrée en base, jamais de « maintenant moins 12 h ». Un passage retardé ou manqué ne perd rien.
 - **Verrou en base** : un passage refuse de démarrer si un autre tourne (relance manuelle et passage planifié). La clé d'intention d'écriture reste obligatoire.
 - **Précision du dernier mouvement** : environ une demi-journée, puisque le changement d'état Futurlog est daté au passage qui le voit. Compatible avec le seuil de 2 jours ouvrés.
-- **Un seul passage pour tout** : e-mails, colis immobiles, relances J+4/5 et récapitulatif dans la même exécution, sans autre tâche planifiée.
+- **Un seul passage pour tout** : e-mails, colis immobiles et récapitulatif dans la même exécution, sans autre tâche planifiée. Relance : une seule, vers la cliente, à échéance (H7, `jobs/echeances.ts`, en ombre et pas encore branché au passage) ; aucune vers Futurlog (H10 c).
 - **Passage manquant** : plus aucun processus ne tourne pour le remarquer. Un récapitulatif absent vaut alerte (mode d'emploi), et l'échec d'une exécution déclenche la notification d'échec de la plateforme.
 - **Fermetures et jours fériés** (Brow.X, 2026-11-10) : Brow.X accepte les envois pendant ses congés, ses ponts et les jours fériés ; ni la fermeture déclarée ni un jour férié ne bloquent plus un envoi. T1 reste interdit un jour non ouvré de Futurlog (aucun enlèvement, « aujourd'hui » serait faux), et tous les délais restent comptés en jours ouvrés. Le calendrier du service est aligné (`routage.md` R15 b, C2).
 - **Cas urgents** (annulation, changement d'adresse) : règle de Brow.X (2026-10-29) selon l'état Futurlog, dans `capacites-sav.md` (ligne « Annulation ») : « transmise logistique » → annulation directe par Brow.X ; « en préparation » ou « préparée » → ticket Futurlog ; « Colisé » → trop tard. Futurlog prépare de 21 h la veille à 15 h : une commande passée après 15 h reste « transmise logistique » jusqu'à 21 h, et le passage de 16 h est le dernier à pouvoir l'annuler directement. Aucun passage du matin ne précède la préparation.
@@ -126,7 +126,7 @@ Client ─ e-mail ─▶ Gmail (boîte SAV dédiée)
         Postgres (Neon)               hors périmètre ou doute
         (cas, actions, relances,      → étiquette Gmail + alerte
          journal, interrupteur)
- relances J+4/5 et récapitulatif : dans le même passage ─▶ e-mail à Brow.X
+ récapitulatif : dans le même passage ─▶ e-mail à Brow.X (aucune relance Futurlog à échéance, H10 c)
 ```
 
 ## 10. Réutilisation
@@ -387,8 +387,8 @@ réellement fait, puis itérée. Rien n'est envoyé, aucun brouillon, aucun tick
   les rangs non atteints sont repris à l'exécution suivante, sans nouvel appel pour un rang déjà simulé. Rattrapage de plusieurs réponses, jamais lancé sans accord de Simon :
   `node --env-file=.env jobs/ombre-humain.ts --rattrapage <jours ≤ 30> --max <fils ≤ 50> [--max-simulations <n ≤ 100>]`.
 - **Carte « Le service aurait… »** sur la page d'une demande (`components/carte-service.tsx`, `lib/simulation-carte.ts`) : une par réponse de l'équipe, sous la conversation et avant
-  « Répondre » (un seul point d'insertion dans `vue-equipe.tsx`). L'action complète est énoncée : réponse rendue avec le modèle actif, réclamation rendue (sujet et description), relance
-  vers J+4 jours ouvrés après le message (délai proposé), ou « il vous l'aurait laissée » avec la raison et l'étape d'arrêt. Quand le sujet est bloqué aujourd'hui, la carte dit « laissée »
+  « Répondre » (un seul point d'insertion dans `vue-equipe.tsx`). L'action complète est énoncée : réponse rendue avec le modèle actif, réclamation rendue (sujet et description), suivie de la phrase
+  « Aucune relance planifiée : Futurlog répond toujours… » (H10 c, `CARTE.relance`), ou « il vous l'aurait laissée » avec la raison et l'étape d'arrêt. Quand le sujet est bloqué aujourd'hui, la carte dit « laissée »
   puis ce qu'il aurait préparé une fois ouvert. Les variables que la base ne garde pas (prénom, lien de suivi, transporteur, état Shopify et Futurlog) restent visibles comme « lu à l'envoi » : jamais
   inventées. Pour une décision réelle du routeur, la carte dit ce qui est vraiment parti ; la décision `fil_humain` d'une conversation qui a des simulations est remplacée par elles.
 - **Avis** : Server Action `donnerAvis` (`dossiers/[id]/commandes-avis.ts`) : session et rôle relus côté serveur, la carte doit appartenir à la demande affichée, l'auteur est la session

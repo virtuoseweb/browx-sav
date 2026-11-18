@@ -76,6 +76,8 @@ import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.t
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { partNonLatine } from '../core/route.ts';
+import { CONVERSATION_INITIALE, apresEnvoi, apresReponse, conversationLue } from '../core/conversation.ts';
+import type { EtatConversation } from '../core/conversation.ts';
 import { lireCorpsFuturlog } from '../core/futurlog-mail.ts';
 import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
@@ -996,6 +998,9 @@ export interface EtatSimule {
   messagesSortants: number; // nos envois simulés avant le rang suivant (le fil d'un rang > 1 est lu sans les messages de l'équipe : 0 sans cet état)
   envois: { code: string; le: string }[]; // envois simulés, instant ISO (le message auquel le service aurait répondu)
   ticketF1: 'confirme' | null; // une réclamation F1 simulée (jamais lue dans Futurlog)
+  // Tranche 3c : état de conversation simulé (core/conversation.ts), rejoué rang par rang ; absent = état initial. Il ne change pas la route du rang
+  // suivant (le routeur ne le lit pas encore) : il mesure ce que le moteur de conversation aurait attendu (cliente, Futurlog, équipe).
+  conversation?: EtatConversation;
 }
 export const ETAT_SIMULE_VIDE: EtatSimule = { modeleDejaEnvoye: null, messagesSortants: 0, envois: [], ticketF1: null };
 const ENVOIS_SIMULES_MAX = 20;
@@ -1005,10 +1010,24 @@ const ENVOIS_SIMULES_MAX = 20;
 export const envoiSimule = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'>): boolean =>
   s.routeAujourdhui !== 'exception' && s.routeAujourdhui !== 'aucune_action' && s.codeMessage !== null;
 
+// Conversation simulée d'un rang : un rang suivant est une réponse de la cliente (lue « autre » : le texte n'est pas relu ici, toute réponse annule
+// l'échéance et termine une attente de la cliente vers l'équipe), puis l'envoi simulé et la réclamation F1 produisent l'état (apresEnvoi ; un envoi
+// refusé, deux questions de suite par exemple, laisse l'état inchangé). Jamais d'échéance jouée ici (suite RELANCE-SIMULEE).
+function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date): EtatConversation {
+  let c = avant === null ? CONVERSATION_INITIALE : apresReponse(avant.conversation ?? CONVERSATION_INITIALE, 'autre', le);
+  const produire = (code: string): void => { const r = apresEnvoi(c, code, le); if (!('refus' in r)) c = r.etat; };
+  if (envoiSimule(sortie)) produire(sortie.codeMessage!);
+  if (sortie.actions.includes('F1')) produire('F1');
+  return c;
+}
+const estInitiale = (c: EtatConversation): boolean => JSON.stringify(c) === JSON.stringify(CONVERSATION_INITIALE);
+
 export function etatApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date): EtatSimule {
   const base = avant ?? ETAT_SIMULE_VIDE;
   const envoie = envoiSimule(sortie);
+  const conversation = conversationApresRang(avant, sortie, le);
   return {
+    ...(estInitiale(conversation) ? {} : { conversation }),
     modeleDejaEnvoye: envoie ? sortie.codeMessage : base.modeleDejaEnvoye,
     messagesSortants: base.messagesSortants + (envoie ? 1 : 0),
     envois: envoie ? [...base.envois, { code: sortie.codeMessage!, le: le.toISOString() }].slice(-ENVOIS_SIMULES_MAX) : base.envois,
@@ -1033,7 +1052,9 @@ export function etatSimuleLu(brut: unknown): EtatSimule | null {
   if (o.modeleDejaEnvoye !== null && (typeof o.modeleDejaEnvoye !== 'string' || !/^T\d{1,2}$/.test(o.modeleDejaEnvoye))) return null;
   if (typeof o.messagesSortants !== 'number' || !Number.isInteger(o.messagesSortants) || o.messagesSortants < 0 || o.messagesSortants > ENVOIS_SIMULES_MAX) return null;
   if (o.ticketF1 !== null && o.ticketF1 !== 'confirme') return null;
-  return { modeleDejaEnvoye: o.modeleDejaEnvoye as string | null, messagesSortants: o.messagesSortants, envois, ticketF1: o.ticketF1 };
+  const conversation = o.conversation === undefined ? undefined : conversationLue(o.conversation);
+  if (conversation === null) return null; // présente mais illisible : aucun état deviné
+  return { ...(conversation === undefined ? {} : { conversation }), modeleDejaEnvoye: o.modeleDejaEnvoye as string | null, messagesSortants: o.messagesSortants, envois, ticketF1: o.ticketF1 };
 }
 
 // Entrées stockées d'un rang > 1 : l'état simulé tient la place des envois et tickets lus en base par un passage réel. L'instant reste celui du calcul

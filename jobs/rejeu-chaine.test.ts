@@ -14,7 +14,24 @@ const envoie = { routeAujourdhui: 'modele_brow_x' as const, codeMessage: 'T6' as
 
 describe('etatApresRang : ce que le service aurait laissé après un rang', () => {
   it('un modèle envoyé aujourd\'hui : code, un message sortant de plus, instant du message', () => {
-    assert.deepEqual(etatApresRang(null, envoie, LE), { modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: LE.toISOString() }], ticketF1: null });
+    const close = { etape: 'close', attenteDe: 'aucune', modeleAttendu: null, demandeLe: null, echeanceLe: null, relances: 0, gelee: false, reclamationDepuis: null } as const;
+    assert.deepEqual(etatApresRang(null, envoie, LE), { conversation: close, modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: LE.toISOString() }], ticketF1: null });
+  });
+  it('tranche 3c : la conversation simulée suit les rangs (question T9 : attente de la cliente et échéance ; réponse au rang suivant : l\'équipe ; F1 : Futurlog sans échéance)', () => {
+    const r1 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T9', actions: [] }, LE);
+    assert.deepEqual([r1.conversation?.attenteDe, r1.conversation?.modeleAttendu, r1.conversation?.echeanceLe], ['cliente', 'T9', '2026-11-17T07:00:00.000Z'], '11 novembre férié');
+    const r2 = etatApresRang(r1, { routeAujourdhui: 'exception', codeMessage: null, actions: [] }, LE);
+    assert.deepEqual([r2.conversation?.attenteDe, r2.conversation?.echeanceLe], ['equipe', null]);
+    const r3 = etatApresRang(r2, { routeAujourdhui: 'flux_1_C', codeMessage: 'T11', actions: ['F1'] }, LE);
+    assert.deepEqual([r3.conversation?.attenteDe, r3.conversation?.echeanceLe], ['futurlog', null], 'H10 c : jamais d\'échéance vers Futurlog');
+    assert.deepEqual(etatSimuleLu(JSON.parse(JSON.stringify(r3))), r3, 'relue en base, identique');
+  });
+  it('revue adverse 3c : rang 1 T2 et F1, rang 2 T9 (question) : la réclamation ouverte reste dans l\'état simulé, et l\'état tient dans la table', () => {
+    const r1 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T2', actions: ['F1'] }, LE);
+    assert.deepEqual([r1.conversation?.attenteDe, r1.conversation?.reclamationDepuis], ['futurlog', LE.toISOString()]);
+    const r2 = etatApresRang(r1, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T9', actions: [] }, new Date(LE.getTime() + 86_400_000));
+    assert.equal(r2.conversation?.reclamationDepuis, LE.toISOString(), 'G13 : la réclamation ne disparaît pas sous la question');
+    assert.deepEqual(etatSimuleLu(JSON.parse(JSON.stringify(r2))), r2);
   });
   it('route prévue mais pas ouverte aujourd\'hui (routeAujourdhui = exception) : rien envoyé, état inchangé', () => {
     const avant: EtatSimule = { ...ETAT_SIMULE_VIDE, modeleDejaEnvoye: 'T9', messagesSortants: 1, envois: [{ code: 'T9', le: LE.toISOString() }] };
@@ -46,7 +63,8 @@ describe('etatSimuleLu : une forme inattendue n\'est jamais devinée', () => {
   });
   it('null, JSON illisible, champ manquant ou de mauvais type, code hors T1 à T99, instant illisible : null', () => {
     for (const mauvais of [null, undefined, 'x', 3, [], {}, { ...bon, messagesSortants: -1 }, { ...bon, messagesSortants: 1.5 }, { ...bon, modeleDejaEnvoye: 'F1' }, { ...bon, ticketF1: 'ouvert' },
-      { ...bon, envois: [{ code: 'T6', le: 'hier' }] }, { ...bon, envois: [{ code: 'x', le: LE.toISOString() }] }, { ...bon, envois: 'T6' }]) {
+      { ...bon, envois: [{ code: 'T6', le: 'hier' }] }, { ...bon, envois: [{ code: 'x', le: LE.toISOString() }] }, { ...bon, envois: 'T6' },
+      { ...bon, conversation: { etape: 'x' } }, { ...bon, conversation: { etape: 'reclamation_ouverte', attenteDe: 'futurlog', modeleAttendu: 'F1', demandeLe: LE.toISOString(), echeanceLe: LE.toISOString(), relances: 0, gelee: false } }]) {
       assert.equal(etatSimuleLu(mauvais), null, JSON.stringify(mauvais));
     }
   });

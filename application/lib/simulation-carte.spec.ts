@@ -86,9 +86,12 @@ describe('réclamation Futurlog et relance', () => {
     assert.match(corps(g), /FAIRE UNE RECLAMATION/);
     assert.match(corps(g), /Numéro de commande : 15400\nN° de suivi : \{tracking_number\}/);
   });
-  it('relance J+4/5 : dite « non simulée » (le service ne relance pas seul), 4 jours ouvrés après le message (vendredi 13 novembre 2026 : jeudi 19), seulement avec une réclamation', () => {
-    assert.match(vue(f1).relance ?? '', /^Non simulé : la relance vers le 19 novembre/);
-    assert.match(vue(f1).relance ?? '', /ne relance pas encore Futurlog seul/);
+  // H10 c (suite H10C-RELANCES-F4-F5) : aucune relance de Futurlog à échéance ; la carte ne promet plus de date de relance.
+  it('réclamation : aucune relance de Futurlog planifiée (H10 c), aucune date ; relance par une personne seulement, avec une réclamation', () => {
+    assert.match(vue(f1).relance ?? '', /^Aucune relance planifiée/);
+    assert.match(vue(f1).relance ?? '', /une personne de l’équipe relance Futurlog elle-même/);
+    assert.doesNotMatch(vue(f1).relance ?? '', /clic|bouton/, 'aucun bouton ne relance Futurlog : la carte ne le promet pas');
+    assert.doesNotMatch(vue(f1).relance ?? '', /novembre|jours ouvrés/);
     assert.equal(vue(carte()).relance, null);
   });
   it('ajouterJoursOuvres : week-end et jour férié sautés (10 novembre 2026, mardi + 1 = mercredi 11 férié, donc jeudi 12)', () => {

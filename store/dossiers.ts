@@ -34,6 +34,9 @@ export interface DossierLu {
   ouvertLe: Date;
   majLe: Date;
   closLe: Date | null;
+  // Tranche 3c, garde G13 (H10 c) : une conversation du dossier attend Futurlog. Un tel dossier n'est jamais clos par l'inactivité (ni écrit par
+  // requeteCloreInactifs, ni lu clos ici) ; seul clos_le le ferme. Absent : faux (lecteurs qui ne le lisent pas encore, suite G13-LECTURES).
+  attenteFuturlog?: boolean;
 }
 
 // Ce que le rattachement sait d'une décision : jamais un texte, seulement le haché, le n° retenu, le flux et l'état du fil.
@@ -48,7 +51,7 @@ export interface Evenement {
 }
 
 export function estClos(d: DossierLu, maintenant: Date): boolean {
-  return d.closLe !== null || d.majLe.getTime() <= maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS;
+  return d.closLe !== null || (d.attenteFuturlog !== true && d.majLe.getTime() <= maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
 }
 
 // Dossier courant d'un fil parmi tous ceux où il est lié : règle unique du rattachement ; requeteDecision (store/db.ts) la redit en SQL.
@@ -130,16 +133,21 @@ export async function rattacher(depot: DepotDossiers, e: Evenement, dossierDeLaD
 
 type Ex = Pick<Db, 'select' | 'insert' | 'update'>;
 
+// G13 : le dossier a une réclamation Futurlog ouverte dans sa conversation (table conversations, migration 0044 ; reclamation_depuis, tenue à part de
+// attente_de : une question posée ensuite à la cliente ne la fait pas disparaître). Une réclamation `cree` sans conversation n'est pas lue ici
+// (suite ATTENTE-FUTURLOG-TICKET-CLOTURE, décision de Simon).
+const attenteFuturlogSql = sqlBrut<boolean>`exists (select 1 from "conversations" where "conversations"."dossier_id" = ${dossiers.id} and "conversations"."reclamation_depuis" is not null)`;
+
 const colonnes = {
   id: dossiers.id, demandeurHache: dossiers.demandeurHache, commande: dossiers.commande, flux: dossiers.flux, etat: dossiers.etat,
-  ouvertLe: dossiers.ouvertLe, majLe: dossiers.majLe, closLe: dossiers.closLe,
+  ouvertLe: dossiers.ouvertLe, majLe: dossiers.majLe, closLe: dossiers.closLe, attenteFuturlog: attenteFuturlogSql,
 };
 
 export function requeteCloreInactifs(db: Pick<Db, 'update'>, maintenant: Date) {
   const limite = new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
   // Comparaison par les colonnes (jamais une Date interpolée dans du SQL brut) ; la clôture est datée de l'échéance, pas de la découverte.
   return db.update(dossiers).set({ closLe: sqlBrut`${dossiers.majLe} + make_interval(days => ${JOURS_CLOTURE_DOSSIER})` })
-    .where(and(isNull(dossiers.closLe), lte(dossiers.majLe, limite)));
+    .where(and(isNull(dossiers.closLe), lte(dossiers.majLe, limite), sqlBrut`not ${attenteFuturlogSql}`));
 }
 
 export function requeteDossiersDuFil(db: Pick<Db, 'select'>, filId: string) {

@@ -64,7 +64,10 @@ describe('section « Autres réponses types »', () => {
     assert.equal(nb(html, /data-manques="/g), n);
     const desc = zone.valeurs.find((v) => v.nom === 'zone_livree')!.description;
     const texte = html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-    assert.ok(texte.includes(`${desc} (${CATALOGUE_EQUIPE.dansLeTexte})`), desc);
+    assert.ok(texte.includes(`${desc}, ${CATALOGUE_EQUIPE.dansLeTexte}`), desc);
+    // Parcours réel (2026-11-18, défaut 6) : jamais deux parenthèses de suite (« (…) (à écrire…) ») ni le mot « préposition ».
+    assert.ok(!/\)\s*\(/.test(texte), 'parenthèses doublées');
+    for (const m of MODELES_CATALOGUE) for (const v of m.valeurs) assert.ok(!/préposition/i.test(v.description), `${m.code} ${v.nom}`);
     assert.ok(texte.includes(CATALOGUE_EQUIPE.plusTardListe));
     assert.ok(!/A_RENSEIGNER|\{[a-z_]+\}/.test(texte));
     assert.ok(!/\bT\d{1,3}\b/.test(texte), 'aucun code à l\'écran');
