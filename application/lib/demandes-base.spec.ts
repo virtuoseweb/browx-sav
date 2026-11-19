@@ -491,4 +491,26 @@ describe('liste des demandes en base (contre-revue U4)', { skip: URL_BASE ? fals
     });
     assert.equal((await db.select({ g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${o!.id}`))[0]!.g, 'aVous');
   });
+  it('revue adverse du lot 3 : une demande sans activité depuis 45 jours dont la réclamation Futurlog attend encore sa réponse n\'est jamais « Réglée » (G13 dans la liste) ; sans ticket : réglée', async () => {
+    const db = base.db;
+    const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'envoi', debut: h(1200), fin: h(1200), comptes: {} }).returning();
+    const lire = async (id: number) => (await db.select({ close: closeEnBase(MAINTENANT), g: groupeEnBase(MAINTENANT) }).from(s.dossiers).where(sql`"dossiers"."id" = ${id}`))[0]!;
+    const demande = async (fil: string, ticket: boolean) => {
+      await db.insert(s.fils).values({ id: fil, etat: 'AUTO' });
+      const [d] = await db.insert(s.dossiers).values({ etat: 'AUTO', flux: 'flux_1', ouvertLe: h(1100), majLe: h(45 * 24) }).returning();
+      await db.insert(s.dossiersFils).values({ dossierId: d!.id, filId: fil });
+      const [x] = await db.insert(s.decisions).values({
+        passageId: p!.id, filId: fil, messageGmail: `m-${fil}`, versionRouteur: 'v-test', route: 'aucune_action', routeAujourdhui: 'aucune_action',
+        codeMessage: null, actions: [], motif: 'x', regle: '§test', urgente: false, dossierId: d!.id, decideLe: h(45 * 24),
+      }).returning();
+      if (ticket) await db.insert(s.tickets).values({ passageId: p!.id, decisionId: x!.id, commande: `#${fil}`, codeAction: 'F1', statut: 'cree', dossierId: d!.id, ticketFuturlog: '55555', creeLe: h(45 * 24) });
+      return d!.id;
+    };
+    const avec = await demande('fil-g13-ticket', true);
+    const sans = await demande('fil-g13-sans', false);
+    assert.equal(Boolean((await lire(avec)).close), false);
+    assert.equal((await lire(avec)).g, 'traitees', 'une réclamation du service : « Traitées par le service », comme avant 30 jours');
+    assert.equal((await lire(sans)).g, 'reglees', 'témoin : sans réclamation, la règle des 30 jours');
+    assert.ok(!(await lireDemandes(db, 'reglees', null, MAINTENANT, 1)).lignes.some((l) => l.id === avec));
+  });
 });

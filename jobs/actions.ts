@@ -76,6 +76,8 @@ import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAtten
 import type { IssueManuel } from '../store/envois-manuels.ts';
 import { faitsFreresDeLEnvoi, faitsFreresDuManuel, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
+import { gelerSiConversation, libererEnvoi, produireEnvoi, produireTicket, reserverEnvoi } from '../store/conversations.ts';
+import type { RefusReservation } from '../store/conversations.ts';
 import type { StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
 import { reglagesEnvoiManuel, reglagesOuverts } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
@@ -168,7 +170,9 @@ export interface DepotEcriture {
   // Lot L15 : état du fil relu EN BASE juste avant un ticket ou un envoi automatique (l'équipe a pu prendre la main depuis l'application, sans écrire
   // dans Gmail) ; `HUMAIN` annule avec l'exception `envoi_annule_fil_repris`. null : fil inconnu. Toujours posé par depotReel ; absent : non lu.
   etatFil?(filId: string): Promise<string | null>;
-  marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string): Promise<boolean>; // modeleEmpreinte : contenu du modèle rendu
+  // modeleEmpreinte : contenu du modèle rendu. CONVERSATION-PRODUCTEUR-ENVOI : dans la même transaction, l'envoi est réservé dans la conversation de son
+  // dossier (store/conversations.ts reserverEnvoi) ; un refus (conversation gelée, deux questions de suite, sujet déjà pris) ne marque rien et est rendu.
+  marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string): Promise<boolean | RefusReservation>;
   rendrePlanifie(id: number): Promise<void>; // refus certain de Google avant tout envoi : `prevu` redevient `planifie`, sans report
   annuler(id: number, detail: string): Promise<void>;
   annulerEtException(id: number, detail: string, e: ExceptionEnvoi): Promise<void>; // une seule transaction
@@ -863,8 +867,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     const dansGmail = await freresDansGmail(faits?.fils ?? [], depuisClient, l.filId, 'envoi');
     if (dansGmail === 'attendre') return;
     if (dansGmail !== null) return annuler(dansGmail);
-    // C16 : l'intention est écrite AVANT l'appel.
-    if (!(await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele))) return void compter('envoi_deja_pris');
+    // C16 : l'intention est écrite AVANT l'appel, avec la réservation de la conversation ; un refus de la conversation annule avec exception
+    // (`envoi_annule_conversation_<refus>`), la ligne étant restée `planifie`.
+    const prevu = await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele);
+    if (prevu === false) return void compter('envoi_deja_pris');
+    if (prevu !== true) return annuler(`conversation_${prevu.replace(/^conversation_/, '')}`);
     let envoye: { id: string };
     try {
       envoye = await o.outils.envoyer({
@@ -1146,6 +1153,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
 
 // --- Branchement réel ---
 
+// Violation de l'index unique (dossier, sujet) de 0045, lue sur l'erreur du pilote ou sur sa cause (enveloppe de drizzle).
+function conflitDeSujet(e: unknown): boolean {
+  for (let x: unknown = e, i = 0; x !== null && typeof x === 'object' && i < 3; x = (x as { cause?: unknown }).cause, i++) {
+    const o = x as { code?: unknown; constraint_name?: unknown };
+    if (o.code === '23505' && o.constraint_name === 'etapes_conversation_sujet_unique') return true;
+  }
+  return false;
+}
+
 export function depotReel(db: Db, passageId: number, versionRouteur: string): DepotEcriture {
   return {
     async planifier(l) {
@@ -1167,11 +1183,28 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async etatFil(filId) {
       return (await etatDuFil(db, filId))?.etat ?? null;
     },
+    // Intention et réservation de la conversation dans une seule transaction : un refus annule aussi l'intention (la ligne reste `planifie`).
     async marquerPrevu(id, empreinte, modeleEmpreinte) {
-      return (await requeteMarquerPrevu(db, id, empreinte, modeleEmpreinte)).length > 0;
+      const REFUS = Symbol('refus');
+      let refus: RefusReservation | null = null;
+      try {
+        return await db.transaction(async (tx) => {
+          if ((await requeteMarquerPrevu(tx, id, empreinte, modeleEmpreinte)).length === 0) return false;
+          refus = await reserverEnvoi(tx, id, new Date());
+          if (refus !== null) throw REFUS;
+          return true;
+        });
+      } catch (e) {
+        if (e === REFUS && refus !== null) return refus;
+        // Deux écrivains d'envois sans conversation (FOR UPDATE ne verrouille rien) : l'index unique de 0045 refuse le second, c'est le même refus.
+        if (conflitDeSujet(e)) return 'sujet_pris';
+        throw e;
+      }
     },
     async rendrePlanifie(id) {
-      await requeteRendrePlanifie(db, id);
+      await db.transaction(async (tx) => {
+        if ((await requeteRendrePlanifie(tx, id)).length > 0) await libererEnvoi(tx, id);
+      });
     },
     async annuler(id, detail) {
       await requeteAnnulerEnvoi(db, id, detail);
@@ -1189,12 +1222,16 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
     async exception(e) {
       await enregistrerDecision(db, decisionException(e, passageId, versionRouteur));
     },
+    // CONVERSATION-PRODUCTEUR-ENVOI : l'issue et la conversation dans une seule transaction. `envoye` (envoi direct ou réconcilié) produit l'état ;
+    // `echec` (refus sûr) libère la réservation ; `ambigu` la garde. Une issue qui ne change pas la ligne ne produit rien.
     async issue(id, issue, depuis) {
-      await requeteIssueEnvoi(db, id, issue, depuis);
+      await db.transaction(async (tx) => {
+        if ((await requeteIssueEnvoi(tx, id, issue, depuis)).length > 0) await conversationApresIssue(tx, id, issue);
+      });
     },
     async issueEtException(id, issue, e, depuis) {
       await db.transaction(async (tx) => {
-        await requeteIssueEnvoi(tx, id, issue, depuis);
+        if ((await requeteIssueEnvoi(tx, id, issue, depuis)).length > 0) await conversationApresIssue(tx, id, issue);
         await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
       });
     },
@@ -1224,10 +1261,19 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       });
     },
     validation: (filId) => validationDuFil(db, filId),
+    // Ticket créé : la réclamation est notée dans la conversation du dossier, dans la même transaction (store/conversations.ts produireTicket).
     async issueTicket(id, issue) {
-      await requeteIssueTicket(db, id, issue);
+      await db.transaction(async (tx) => {
+        await requeteIssueTicket(tx, id, issue);
+        if (issue.statut === 'cree') await produireTicket(tx, id, new Date());
+      });
     },
   };
+}
+
+async function conversationApresIssue(tx: Parameters<Parameters<Db['transaction']>[0]>[0], id: number, issue: IssueEnvoi): Promise<void> {
+  if (issue.statut === 'envoye') await produireEnvoi(tx, id, issue.envoyeLe ?? new Date());
+  else if (issue.statut === 'echec') await libererEnvoi(tx, id);
 }
 
 // Envois manuels : requêtes de store/envois-manuels.ts ; issue et exception dans une seule transaction (comme depotReel).
@@ -1250,8 +1296,12 @@ export function depotManuelReel(db: Db, passageId: number, versionRouteur: strin
         if ((await requeteAnnulerParPassage(tx, id, detail)).length > 0) await ecrireDecision(tx, decisionException(e, passageId, versionRouteur));
       });
     },
+    // Message de l'équipe parti : la conversation existante du dossier est gelée dans la même transaction (aucune relance après une réponse humaine).
     async issue(id, issue, depuis) {
-      await requeteIssueManuel(db, id, issue, depuis);
+      await db.transaction(async (tx) => {
+        const [l] = await requeteIssueManuel(tx, id, issue, depuis);
+        if (l !== undefined && issue.statut === 'envoye') await gelerSiConversation(tx, l.filId);
+      });
     },
     async issueEtException(id, issue, e, depuis) {
       await db.transaction(async (tx) => {

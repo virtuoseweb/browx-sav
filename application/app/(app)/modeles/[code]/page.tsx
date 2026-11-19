@@ -1,6 +1,6 @@
 // Une réponse type (docs/ux-equipe.md §3.8 bis, lot U7 ; docs/application.md §2, phase 7, lot L5a pour les détails techniques).
 // Équipe : le nom du texte, son sujet, son objet, et l'éditeur du texte envoyé, informations remplies en marqueurs (components/editeur-modele.tsx,
-// EditeurTexte) ; aucun code, aucun fichier, aucun historique, aucune adresse. Sujet réglé pour répondre seul : le texte se lit, seul Simon le
+// EditeurTexte) et ses derniers changements (qui, quand : MODELES-JOURNAL-VISIBLE) ; aucun code, aucun fichier, aucune différence, aucune adresse. Sujet réglé pour répondre seul : le texte se lit, seul Simon le
 // change (garde serveur dans commandes-modeles.ts). Les tickets Futurlog (F1 à F5) ne sont pas des réponses aux clientes : l'équipe est
 // renvoyée vers la liste. Administration : la même vue, puis les détails techniques d'avant, inchangés (version active, éditeur du fichier entier
 // avec aperçu, variables d'exemple, historique, retour à une version).
@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { EnTeteEquipe } from '../../../../components/crm.tsx';
 import { EditeurModele, EditeurTexte } from '../../../../components/editeur-modele.tsx';
+import { HistoriqueModeleEquipe, VERSIONS_EQUIPE } from '../../../../components/historique-modele-equipe.tsx';
 import { base } from '../../../../lib/base.ts';
 import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { Marqueur, dateParis, familleMode } from '../../../../lib/affichage.tsx';
@@ -102,8 +103,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   if (role !== 'admin' && !estCodeEquipe(code)) redirect('/modeles');
   const r = await searchParams;
   const { db } = base();
-  // Équipe : la seule version active (qui, quand) ; l'historique n'est lu que pour les détails techniques de l'administration.
-  const [actif, actives, session] = await Promise.all([contenuActif(db, code, DOSSIER_MODELES_APP), requeteVersionsActives(db), auth()]);
+  // Équipe : la version active (qui, quand) et, MODELES-JOURNAL-VISIBLE, les derniers changements (qui, quand) ; les différences restent aux détails techniques.
+  const [actif, actives, session, historique] = await Promise.all([contenuActif(db, code, DOSSIER_MODELES_APP), requeteVersionsActives(db), auth(),
+    requeteHistorique(db, code, VERSIONS_EQUIPE + 1)]);
   const active = actives.find((v) => v.code === code) ?? null;
   const attendue = empreinteModele(actif); // version effective vue par cette page : conflit refusé si elle change avant l'écriture
   const fait = seule(r.fait);
@@ -158,6 +160,9 @@ export default async function Page({ params, searchParams }: { params: Promise<{
           )}
         </section>
       )}
+
+      {editeur && <HistoriqueModeleEquipe enPlus={historique.length > VERSIONS_EQUIPE}
+        versions={historique.slice(0, VERSIONS_EQUIPE).map((v) => ({ id: v.id, qui: quiPourEquipe(v.auteur, session?.user?.email ?? ''), le: v.creeLe, active: v.active }))} />}
 
       {role === 'admin' && <DetailsTechniques code={code} r={r} actif={actif} attendue={attendue} />}
     </>

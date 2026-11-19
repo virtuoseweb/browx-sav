@@ -375,9 +375,9 @@ describe('enregistrerEtRattacher : une transaction, décision puis état du fil 
 describe('requêtes du dépôt réel', () => {
   const db = drizzle({ client: { options: { parsers: {}, serializers: {} } } as never });
 
-  it('clôture des inactifs : seulement les dossiers ouverts sans attente de Futurlog (G13), comparés par la colonne à la limite de N jours, datée de l\'échéance', () => {
+  it('clôture des inactifs : seulement les dossiers ouverts sans réclamation Futurlog ouverte (G13, ATTENTE-FUTURLOG-TICKET-CLOTURE : conversation, ou ticket cree, prevu ou ambigu sans « resolue » de son numéro après lui), comparés par la colonne à la limite de N jours, datée de l\'échéance', () => {
     const q = requeteCloreInactifs(db, t(40)).toSQL();
-    assert.match(q.sql, /^update "dossiers" set "clos_le" = "dossiers"\."maj_le" \+ make_interval\(days => \$1\) where \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" <= \$2 and not exists \(select 1 from "conversations" where "conversations"\."dossier_id" = "dossiers"\."id" and "conversations"\."reclamation_depuis" is not null\)\)$/);
+    assert.match(q.sql, /^update "dossiers" set "clos_le" = "dossiers"\."maj_le" \+ make_interval\(days => \$1\) where \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" <= \$2 and not \(exists \(select 1 from "conversations" "cro" where "cro"\."dossier_id" = "dossiers"\."id" and "cro"\."reclamation_depuis" is not null\) or exists \(select 1 from "tickets" "tro" where "tro"\."dossier_id" = "dossiers"\."id" and \("tro"\."statut" in \('cree', 'prevu', 'ambigu'\) and not exists \(select 1 from \(select "mts"\."statut", "mts"\."recu_le" from "mails_futurlog" "mts" where "mts"\."dossier_id" = "tro"\."dossier_id" and "mts"\."ticket_futurlog" = "tro"\."ticket_futurlog" order by "mts"\."recu_le" desc, "mts"\."id" desc limit 1\) "dts" where "dts"\."statut" = 'resolue' and "dts"\."recu_le" > "tro"\."cree_le"\)\)\)\)\)$/);
     assert.deepEqual(q.params, [30, t(10).toISOString()]);
   });
 

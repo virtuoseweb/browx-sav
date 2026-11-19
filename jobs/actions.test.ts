@@ -443,6 +443,18 @@ describe('exécution d\'un envoi dû', () => {
     assert.equal(w.envoyes.length, 1);
   });
 
+  it('CONVERSATION-PRODUCTEUR-ENVOI : un refus de la conversation à l\'intention (deux questions, gelée, sujet pris) annule AVEC exception, rien n\'est envoyé', async () => {
+    for (const refus of ['deux_questions', 'conversation_gelee', 'sujet_pris', 'relance_hors_echeance'] as const) {
+      const w = monde();
+      const l = await planifie(w, 'f1');
+      w.depot.marquerPrevu = async () => refus;
+      await w.ecriture.executerDus();
+      assert.equal(w.envoyes.length, 0, refus);
+      const motif = `envoi_annule_conversation_${refus.replace(/^conversation_/, '')}`;
+      assert.deepEqual([l.statut, w.exceptions.map((e) => e.motif)], ['annule', [motif]], refus);
+    }
+  });
+
   it('une ligne d\'envoi manuel en attente sur le fil passe avant : rien n\'est envoyé, la ligne reste planifie ; réglée, l\'envoi repart (lot L6, jamais deux réponses)', async () => {
     const w = monde();
     const l = await planifie(w, 'f1');

@@ -399,7 +399,7 @@ describe('mode envoi : planification et envoi rendent le contenu actif à l\'ins
     assert.match(b, /return creerApresDecision\(\{\n\s+depot: depotReel\(db\), journal, modeles: sourceModelesReelle\(db\),/);
     const a = readFileSync(new URL('../jobs/actions.ts', import.meta.url), 'utf8');
     assert.match(a, /return creerEcriture\(\{\n\s+depot: depotReel\(db, passage\.passageId, passage\.versionRouteur\),[^\n]*\n\s+modeles: sourceModelesReelle\(db\),/);
-    assert.match(a, /requeteMarquerPrevu\(db, id, empreinte, modeleEmpreinte\)/);
+    assert.match(a, /requeteMarquerPrevu\(tx, id, empreinte, modeleEmpreinte\)/); // dans la transaction de la réservation (CONVERSATION-PRODUCTEUR-ENVOI)
   });
 });
 

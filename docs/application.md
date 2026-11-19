@@ -146,6 +146,7 @@ Phase 7, état (lot L5a, 2026-11-12) : modèles versionnés en base, page `/mode
   valeurs de condition listées à part, valeurs manquantes en mots simples) : les modèles du routeur et les tickets (14 au lot L5a, 25 depuis 0037 et 0039), version active (n°, auteur, date) ou fichier, empreinte, flux et mode (lien `/reglages`).
   `/modeles/<code>` : éditeur du `.md`, aperçu rendu par le serveur sur des variables fictives (rien n'est écrit), refus lisible, case de
   confirmation revérifiée côté serveur, historique (auteur, date, empreinte, diff ligne à ligne avec la précédente ou le fichier), retours.
+  Vue de l'équipe (2026-11-19) : « Les changements de ce texte », qui et quand seulement (`components/historique-modele-equipe.tsx`).
   Server Actions de `app/(app)/modeles/commandes-modeles.ts`, session relue. Aucun appel à un LLM, aucune aide à la rédaction.
 - **Canvas** : chaque nœud de sortie qui porte un code de message affiche son modèle (n° de version ou fichier) et le mode de son flux
   (`fluxDeDecision`), avec un lien vers `/modeles/<code>` et `/reglages` ; rien ne s'édite dans le canvas.
@@ -384,9 +385,10 @@ conditions, niveaux, options et sorties à chaque étape.
   test vérifie que chaque motif et chaque règle du routeur ont leur nœud : le canvas ne peut pas mentir sur le code.
 - **Compteurs en direct** : combien d'e-mails sont passés par chaque nœud sur la période ; un clic ouvre la liste des dossiers concernés.
 - **Réglages éditables** (périmètre tenu, 2026-11-12) : texte des modèles et leurs variables (page `/modeles`, aperçu rendu, versions),
-  mode de chaque flux et du passage planifié, plafond d'envois, disjoncteurs, interrupteur, alertes et leurs destinataires (page `/reglages`).
+  mode de chaque flux et du passage planifié, plafond d'envois, disjoncteurs, interrupteur, alertes et leurs destinataires (page `/reglages`) ;
+  depuis le 2026-11-19, délai de relance de la cliente (équipe) et interrupteur `echeances_actives` (administration).
   Chaque réglage est validé par le code et journalisé (qui, quand, avant, après). Ne sont PAS réglables dans l'application : les horaires
-  (fixes, §5), les délais et seuils (jours ouvrés, relance, seuils du disjoncteur) et l'activation d'une branche : ils restent dans le code,
+  (fixes, §5), les délais et seuils autres que le délai de relance ci-dessus (jours ouvrés, seuils du disjoncteur) et l'activation d'une branche : ils restent dans le code,
   avec leurs tests, car ce sont des garde-fous. Le canvas affiche ces réglages, il ne les édite pas.
 - **Non éditable** : les garde-fous (vetos, doublons, preuves, idempotence, fenêtre d'envoi, liste fermée d'actions). Une nouvelle
   branche ou un nouveau flux passe par le code, avec ses tests.

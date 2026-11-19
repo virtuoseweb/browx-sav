@@ -162,10 +162,10 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
       messageId: `<e${dec.id}@test>`, statut: o.statut as 'envoye', dossierId: o.dossierId, creeLe: o.le, envoyeLe: o.statut === 'envoye' ? o.le : null,
     });
   }
-  async function ticket(o: { dossierId: number; code?: string; statut?: string; le: Date; commande?: string }): Promise<void> {
+  async function ticket(o: { dossierId: number; code?: string; statut?: string; le: Date; commande?: string; numero?: string }): Promise<void> {
     const dec = await decision({ dossierId: o.dossierId, route: 'flux_1_C', code: 'T2', actions: [o.code ?? 'F1'], le: o.le });
     await base.db.insert(s.tickets).values({
-      passageId, decisionId: dec.id, commande: o.commande ?? `#2${dec.id}`, codeAction: (o.code ?? 'F1') as 'F1', statut: (o.statut ?? 'cree') as 'cree', dossierId: o.dossierId, creeLe: o.le,
+      passageId, decisionId: dec.id, commande: o.commande ?? `#2${dec.id}`, codeAction: (o.code ?? 'F1') as 'F1', statut: (o.statut ?? 'cree') as 'cree', dossierId: o.dossierId, creeLe: o.le, ticketFuturlog: o.numero ?? null,
     });
   }
 
@@ -184,17 +184,25 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     await ticket({ dossierId: dB, code: 'F1', le: ilYa(6), commande: '#30001' });
     await ticket({ dossierId: dB, code: 'F2', le: ilYa(3), commande: '#30001' });
     const dC = await dossier({ majLe: ilYa(1) });
-    await ticket({ dossierId: dC, le: ilYa(5) });
+    await ticket({ dossierId: dC, le: ilYa(5), numero: '40001' }); // le « resolue » de SON numéro le retire (ticket par ticket)
     await base.db.insert(s.mailsFuturlog).values({ ticketFuturlog: '40001', dossierId: dC, statut: 'resolue', recuLe: ilYa(2), messageGmail: 'mf-1' });
     const dD = await dossier({ majLe: ilYa(1) });
     await base.db.insert(s.mailsFuturlog).values({ ticketFuturlog: '40002', dossierId: dD, statut: 'resolue', recuLe: ilYa(4), messageGmail: 'mf-2' });
-    await ticket({ dossierId: dD, le: ilYa(2) });
+    await ticket({ dossierId: dD, le: ilYa(2), numero: '40002' });
     const dE = await dossier({ majLe: ilYa(1), closLe: ilYa(1) });
     await ticket({ dossierId: dE, le: ilYa(2) });
+    // Deux réclamations, Futurlog n'a réglé que la première : la demande attend toujours (revue adverse du lot 3, ticket par ticket).
+    const dF = await dossier({ majLe: ilYa(1) });
+    await ticket({ dossierId: dF, le: ilYa(5), numero: '40003', commande: '#30003' });
+    await ticket({ dossierId: dF, code: 'F2', le: ilYa(4), numero: '40004', commande: '#30003' });
+    await base.db.insert(s.mailsFuturlog).values({ ticketFuturlog: '40003', dossierId: dF, statut: 'resolue', recuLe: ilYa(2), messageGmail: 'mf-3' });
+    // Ticket d'issue inconnue (peut-être ouvert chez Futurlog) : la demande attend aussi Futurlog (même règle que G13).
+    const dG = await dossier({ majLe: ilYa(1) });
+    await ticket({ dossierId: dG, statut: 'ambigu', le: ilYa(7), commande: '#30007' });
 
     const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2);
-    const miens = new Set([dB, dC, dD, dE]);
-    assert.deepEqual(j.attenteFuturlog.filter((t) => t.dossierId !== null && miens.has(t.dossierId)).map((t) => t.dossierId), [dB, dD],
+    const miens = new Set([dB, dC, dD, dE, dF, dG]);
+    assert.deepEqual(j.attenteFuturlog.filter((t) => t.dossierId !== null && miens.has(t.dossierId)).map((t) => t.dossierId), [dG, dB, dF, dD],
       'une demande, deux réclamations : 1 ; réglée par Futurlog : retirée ; réglée avant une nouvelle réclamation : gardée ; close : retirée');
     assert.equal(j.attenteFuturlog.find((t) => t.dossierId === dB)?.depuis.getTime(), ilYa(6).getTime(), 'ancienneté de la plus ancienne réclamation');
     const { texte } = construireRapportQuotidien(j);

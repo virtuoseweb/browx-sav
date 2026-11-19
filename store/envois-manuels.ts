@@ -114,7 +114,7 @@ export function requeteIssueManuel(db: Pick<Db, 'update'>, id: number, issue: Is
   return db.update(envoisManuels).set({
     statut: issue.statut, detail: issue.detail?.slice(0, 200) ?? null, gmailMessageId: issue.gmailMessageId ?? null,
     ...(issue.statut === 'envoye' ? { envoyeLe: issue.envoyeLe ?? sqlBrut`now()` } : {}),
-  }).where(and(eq(envoisManuels.id, id), inArray(envoisManuels.statut, [...depuis]))).returning({ id: envoisManuels.id });
+  }).where(and(eq(envoisManuels.id, id), inArray(envoisManuels.statut, [...depuis]))).returning({ id: envoisManuels.id, filId: envoisManuels.filId });
 }
 
 // Réconciliation : `prevu` (processus coupé entre l'intention et le résultat) et `ambigu`, sur la fenêtre.

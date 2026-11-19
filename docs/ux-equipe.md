@@ -188,7 +188,11 @@ Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), «
      décision ; `meme_message` dit seulement que le message relu au calcul est celui de la décision, jamais que la cliente n'a pas récrit depuis : une ombre calculée sur un
      message plus ancien ne compte pas) dit une réponse type ou une réclamation ; une ombre qui laisserait la demande à l'équipe n'en fait pas une demande traitée ;
   4. En attente de la cliente : une réponse de l'équipe est partie, prévue ou tapée dans Gmail depuis son dernier message (application ou Gmail), sans traitement ci-dessus ; une
-     réponse du service (table `envois`) passe avant, dans « Traitées par le service » ;
+     réponse du service (table `envois`) passe avant, dans « Traitées par le service ». En tête de cet onglet, « Ce que le service attend »
+     (2026-11-19, `VUE-ATTENTES-CONVERSATION`) lit les conversations et les réclamations ouvertes (`dossiersEnAttente`) : comptes par attente
+     (cliente, Futurlog, geste de l'équipe, événement), une ligne par demande nommée par son sujet (« Demande, suivi de colis », jamais un
+     numéro ; le nom de la cliente est la suite `ATTENTES-NOMS`), avec son ancienneté et « votre équipe s'en occupe » si la
+     conversation est gelée, triée par `tri` (défaut de la page : les plus récentes d'abord) [existe, `components/attentes-conversation.tsx`] ;
   5. Autres demandes : le reste (notification, message sans demande). Une phrase sous le contrôle dit ce que contient l'onglet ouvert.
   Ancien paramètre `vue=service` : mène à `traitees`.
 - **Simulé, mesure honnête (lot 3, tranche 1)** : le parcours ne compte une étape « seule » que si elle suit l'état chaîné du rang précédent (`chaine`), si elle est décidée
@@ -511,6 +515,10 @@ E-mails clientes
   est ouvert à l'équipe et sa levée réservée à l'administration, `lib/droits-equipe.spec.ts`].
 - **Vos envois depuis l'application** : « Ouverts » ou « Coupés », avec le bouton « Couper » [existe : couper est ouvert à toute adresse
   autorisée, ouvrir est réservé à l'administration].
+- **Relance de la cliente** (2026-11-19, `REGLAGES-DELAIS-ECRAN`) : délai en jours ouvrés avant la relance unique (H7), défaut 4 du registre
+  marqué « par défaut », champ de 1 à 30, confirmation, « Changer le délai » ; ouvert à toute l'équipe (H9), journalisé ; la phrase dit que
+  aucune relance n'est envoyée ; une valeur invalide en base s'affiche comme le défaut, marquée « par défaut » [existe, `reglages/champ-delai-relance.tsx`, `relance_delai_jours_ouvres`]. L'interrupteur `echeances_actives`
+  est une carte des détails techniques, réservée à l'administration.
 - **Réponses types** : lien vers `/modeles` (§3.8 bis).
 - **Votre signature** : texte fixe affiché tel quel, « Belle journée à vous, L'équipe Brow.X Professionnel ». Aucune modification :
   `validerTexte` la compare au texte fixe (`lib/libelles.ts:481`). Pour la changer, il faut le demander à Simon.
@@ -547,6 +555,9 @@ Votre signature                     Belle journée à vous, L'équipe Brow.X Pro
   sujet était en réponse automatique). « Texte validé par … le … », « Valider ce texte tel quel » pour un texte jamais enregistré
   (seulement là où la porte H8 s'en sert ; « Texte d'origine, validé » ensuite), « Revenir au texte précédent » et, dès deux versions,
   « Revenir au texte d'origine » [existe, `modeles/[code]/page.tsx`, `validerTexte`].
+- « Les changements de ce texte » (2026-11-19, `MODELES-JOURNAL-VISIBLE`, H11) : qui (« vous », « Simon », « l'équipe ») et quand, 20 au plus,
+  texte en vigueur marqué, texte d'origine en dernier ; aucune différence ligne à ligne ni adresse (elles restent aux détails techniques)
+  [existe, `components/historique-modele-equipe.tsx`]. Aucun aperçu avant d'enregistrer pour l'équipe (suite `MODELES-APERCU-EQUIPE`).
 - Catalogue H10 (« Autres réponses types ») : par famille, filtre « À compléter » et compteur (valeurs du texte seules), valeurs à renseigner décrites en mots
   (`CATALOGUE_EQUIPE`, `VALEURS_EQUIPE` de `lib/vocabulaire-equipe.ts`) ; une valeur « dans le texte » se saisit dans l'éditeur, une valeur
   de condition ou une pièce jointe est seulement nommée (« À préciser plus tard, par Simon », tranche 6), sans compter [existe].

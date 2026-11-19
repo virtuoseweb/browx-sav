@@ -768,9 +768,16 @@ comprend le veto remboursement de T1, T10, T11 et T12 (lot voisin, non commité)
   `store/conversations.ts`), job d'échéance `jobs/echeances.ts` (n'écrit jamais dans `envois`, ignore toute attente de Futurlog : H10 c). La prise
   de main gèle la conversation (tant qu'un fil du dossier est tenu par l'équipe), « Rendre au service » la relance sans attente de la cliente et
   garde une réclamation ouverte (`store/reglages.ts`). Le routeur ne lit pas encore cet état : la réponse d'une cliente reste routée par R3 et §4.
-  La lecture d'une réponse (`lireReponse`) et G14 (une formule lue dans une autre langue ne clôt jamais) sont pures, prouvées en test, et appelées
-  par aucun chemin réel ni par la chaîne d'ombre (suite `LECTURE-REPONSE-BRANCHEMENT`). Aucun producteur n'écrit encore une conversation
-  depuis un envoi réel (suite `CONVERSATION-PRODUCTEUR-ENVOI`), et le job n'est pas branché au passage (suite `ECHEANCE-BRANCHEMENT`).
+  **Branchements du 2026-11-19 (suites de 3b et 3c)** : un envoi est réservé dans le journal avant l'appel, dans la transaction de « prevu »
+  (`jobs/actions.ts`, `store/conversations.ts` `reserverEnvoi`) ; les refus (conversation gelée, deux questions de suite, relance hors échéance,
+  sujet déjà pris) s'y décident et annulent l'envoi (`envoi_annule_conversation_<refus>`). L'état de la conversation s'écrit dans la transaction
+  qui passe l'envoi à « envoye » (`produireEnvoi`, idempotent) ; un échec ou un retour à « planifie » libère la réservation. Jamais deux e-mails
+  sur un même sujet : colonne `sujet` et index unique partiel (migration 0045). Un envoi manuel parti gèle la conversation, un ticket créé ouvre la
+  réclamation, un mail Futurlog « resolue » la lève (clé `mail_futurlog:<id>`). Au passage, le message suivant de la cliente est lu dans l'état
+  de sa conversation (`lireReponse` et G14, `lireReponseEnBase`, hors rejeu) ; un message tardif garde le lien vers le dossier clos (`rattache_a`).
+  Le job d'échéance tourne dans le passage sous l'interrupteur `echeances_actives`, coupé par défaut, réservé à l'administration ; la relance due
+  reste journalisée `prevu`, jamais envoyée (suite `ECHEANCE-RELANCE-ENVOI`). La chaîne d'ombre simule la relance et la fin d'attente entre deux
+  rangs (`echeancesSimulees`, `RELANCE-SIMULEE`).
 - **Budget** (G16) : au plus 20 décisions par exécution d'ombre (`PLAFOND_APPELS_PASSAGE`, au plus 100 requêtes), aucun appel au plafond mensuel ou
   après une erreur fatale. Plafond mensuel atteint au départ : l'exécution tourne moteur coupé, sous la version du moteur coupé (compte
   `moteur_plafond_mensuel`) ; budget épuisé en cours : l'exécution s'arrête (compte `moteur_budget_epuise`), les fils restants seront simulés plus

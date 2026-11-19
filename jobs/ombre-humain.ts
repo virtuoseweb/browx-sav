@@ -36,6 +36,7 @@ import { borne200, codesBornes, ecrireSimulation, etatsSimules, fermerRangOuvert
 import type { LigneSimulation } from '../store/simulations.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { etatApresRang, etatSimuleLu, faitsNonDates } from './entree.ts';
+import type { FaitsEcheanceSimulee } from './entree.ts';
 import type { EtatSimule, PaireObservation } from './entree.ts';
 import { rangsDuFil } from './ombre-rangs.ts';
 import type { RangFil } from './ombre-rangs.ts';
@@ -140,6 +141,9 @@ export interface ContexteOmbre {
   etatsSimules?: Map<number, EtatSimule | null>;
   faitsLus?: ReadonlyMap<string, boolean>;
   maintenant?: Date;
+  // RELANCE-SIMULEE : porte H8 des codes de relance (codes validés, lus seulement moteur ouvert : ils entrent alors dans la version de l'ombre) et garde
+  // de fin d'attente (toujours vraie : la commande de la cliente n'est pas relue ici, jamais une clôture supposée). Absent : aucune relance validée.
+  echeances?: FaitsEcheanceSimulee;
 }
 
 const interdit = (nom: string) => async (): Promise<never> => {
@@ -171,7 +175,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       const message = c.rang.fil.messages.find((m) => m.id === d.messageGmail);
       const messageLe = message === undefined ? null : new Date(message.date);
       // Ce que le service aurait laissé après ce rang (jamais lu dans les réponses de l'équipe) et fait modifiable non daté : voir jobs/entree.ts.
-      const etatApres = etatApresRang(c.etatPrecedent ?? null, d.sortie, messageLe ?? c.maintenant ?? new Date());
+      const etatApres = etatApresRang(c.etatPrecedent ?? null, d.sortie, messageLe ?? c.maintenant ?? new Date(), c.echeances);
       const simulee = await e.ecrireSimulation({
         decisionId: cible.decisionId, filId: d.filId, rang: c.rang.rang, rangsDuFil: c.rangsDuFil, messageGmail: d.messageGmail, messageLe,
         reponseEquipeGmailId: reponse.id, reponseEquipeLe: reponse.le, contexteEquipeRetire: c.rang.contexteEquipeRetire, versionOmbre: c.versionOmbre,
@@ -383,7 +387,8 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         restantes -= 1;
         decomptes.rangs_neufs += 1;
         const faitsLus = new Map<string, boolean>();
-        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant });
+        const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant,
+          echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true } });
         const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),

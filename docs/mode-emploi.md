@@ -90,9 +90,9 @@ Les boutons « Jour précédent » et « Jour suivant » changent de jour. Un jo
 
 Toutes les conversations avec les clientes. Les plus récentes sont en haut.
 
-Quatre onglets, un cinquième quand il n’est pas vide, et l’onglet « Simulé » à part. Chaque demande est dans un seul onglet, et une phrase sous les onglets dit ce que celui qui est ouvert contient :
+Quatre onglets, un cinquième quand il n’est pas vide, et l’onglet « Simulé » à part. Chaque demande est dans un seul onglet (la section « Ce que le service attend », plus bas, est un résumé à part), et une phrase sous les onglets dit ce que celui qui est ouvert contient :
 - **À vous de répondre** : une décision ou une réponse vous attend.
-- **En attente de la cliente** : vous avez répondu (depuis l’application ou depuis Gmail), la cliente n’a pas écrit depuis. Une réponse que le service envoie lui-même range la demande dans « Traitées par le service », pas ici.
+- **En attente de la cliente** : vous avez répondu (depuis l’application ou depuis Gmail), la cliente n’a pas écrit depuis. Une réponse que le service envoie lui-même range la demande dans « Traitées par le service », pas ici. En haut de cet onglet, « Ce que le service attend » compte les demandes qu’il suit (réponse de la cliente, réponse de Futurlog, un geste de votre équipe, un événement à venir), puis les liste avec leur sujet (« Demande, suivi de colis ») et leur ancienneté (« depuis 3 jours »), dans l’ordre du tri choisi (« Plus récentes d’abord » par défaut, ou « En attente depuis le plus longtemps »). Cette section montre aussi des demandes rangées dans un autre onglet (par exemple une réclamation Futurlog, rangée dans « Traitées par le service ») : elle dit ce que le service attend, ce n’est pas un onglet. Le service ne relance pas encore les clientes : c’est à vous de relancer une cliente sans réponse. Une demande dont une réclamation Futurlog attend sa réponse y reste, sans relance et sans être close, jusqu’à la réponse de Futurlog à cette réclamation (quand une demande a deux réclamations, la réponse à l’une ne suffit pas) ; elle n’est jamais rangée dans « Réglées » par la durée.
 - **Traitées par le service** : le service a traité la demande, ou l’aurait traitée seul : une réponse type ou une réclamation à Futurlog.
   Tant que le service ne fait que trier sans rien envoyer, la ligne le dit au conditionnel : « Le service aurait envoyé la réponse type « Rétractation et retour » »,
   puis ce que vous avez fait : « Vous avez répondu dans Gmail hier à 8 h 16. ». « Le service a envoyé » n’apparaît que lorsqu’une réponse est vraiment partie.
@@ -358,6 +358,7 @@ Cliquez la ligne voulue pour l’ouvrir.
   - **Couper** : vos prochaines réponses ne partent plus. Celles déjà en attente restent en attente. Seul Simon peut rouvrir.
 - **Demander à l’agent** : « Ouvert » ou « Coupé ». La page dit combien de questions vous avez posées aujourd’hui, et combien l’équipe en a posé.
   - **Couper** : l’agent ne répond plus. Seul Simon peut le rouvrir.
+- **Relance de la cliente** : le délai, en jours ouvrés (4 par défaut), après lequel le service relancera une seule fois une cliente qui n’a pas répondu à une question. Pour le changer : un nombre de 1 à 30, cochez la confirmation, puis « Changer le délai ». Pour l’instant, aucune relance n’est envoyée : rien ne part. Une valeur illisible en base est remplacée par le délai par défaut, marqué « (par défaut) ».
 - **Réponses types** : le nombre de textes. « Les voir » ouvre la liste.
 - **Votre signature** : « Belle journée à vous, L’équipe Brow.X Professionnel ✨ », écrite d’avance au bas de chaque réponse que vous préparez dans une demande. Pour la changer, demandez à Simon.
 
@@ -375,6 +376,8 @@ Pour corriger un texte :
 
 L’application refuse un texte qui contient en clair une adresse e-mail, un téléphone ou un numéro de commande, et explique pourquoi.
 Chaque réponse type finit par « L’équipe Brow.X Professionnel ✨ » : si cette dernière ligne est modifiée ou retirée, l’application refuse le texte et demande de la remettre.
+
+Sous le texte, « Les changements de ce texte » dit qui l’a changé et quand (« Changé le 18 novembre 2026 par vous »), marque le texte en vigueur et finit par le texte d’origine de Brow.X ; les 20 derniers changements sont affichés.
 
 Tout membre de l’équipe peut corriger tout texte de réponse aux clientes (les tickets Futurlog restent à Simon). Enregistrer vaut validation : la page affiche « Texte validé par … le … », et le changement est noté dans le journal. Pour les réponses qui en ont besoin (les autres réponses types et les quatre questions du jour : délai, douane, boutique, commande sur le site), un texte jamais touché se valide tel quel avec « Valider ce texte tel quel » ; la page dit alors « Texte d’origine, validé ». Ce bouton n’est pas proposé sur un texte qui garde une case « À renseigner » : la page dit « Texte d’origine, à compléter » et « Il reste une valeur à écrire : ce texte ne part pas tant qu’elle manque. » Pour défaire, « Revenir au texte précédent » ; dès qu’il y a deux versions, « Revenir au texte d’origine » remet le texte de départ.
 

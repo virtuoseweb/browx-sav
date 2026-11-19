@@ -17,10 +17,15 @@
 // transmet jamais CLOS) ; un dossier sans message depuis JOURS_CLOTURE_DOSSIER jours est clos au
 // rattachement suivant (cloreInactifs). Un fil qui reprend après la clôture de son dossier en ouvre un autre.
 import { and, eq, isNull, lte, sql as sqlBrut } from 'drizzle-orm';
+import type { AnyColumn, SQL } from 'drizzle-orm';
 import type { EtatFil } from '../core/route/types.ts';
 import { ecrireEtatFilRequete, fluxDeDecision, ligneDecision, requeteDecision } from './db.ts';
 import type { Db, DecisionEntree } from './db.ts';
 import { decisions, dossiers, dossiersFils, fils } from './schema.ts';
+import { conversations } from './schema-conversations.ts';
+import { ETAPES, rattacherTardif } from '../core/conversation.ts';
+import type { DossierClos, Etape, EtatConversation, LectureReponse } from '../core/conversation.ts';
+import { lireReponseEnBase, ticketSansReponseSql } from './conversations.ts';
 
 export const JOURS_CLOTURE_DOSSIER = 30; // à trancher par Simon
 const JOUR_MS = 86_400_000;
@@ -96,6 +101,10 @@ export interface DepotDossiers {
   mettreAJour(id: number, valeurs: { etat?: EtatFil; majLe?: Date; commande?: string | null; flux?: string | null; closLe?: Date | null }): Promise<void>;
   lier(dossierId: number, filId: string): Promise<void>;
   attribuer(decisionId: number, dossierId: number): Promise<void>;
+  // RATTACHEMENT-TARDIF-BRANCHEMENT (migration 0045) : dossiers clos du même demandeur et de la même commande, avec l'étape de leur conversation, et
+  // écriture du lien `rattache_a`. Absents : aucun rattachement (fausses bases des tests de règle).
+  closDuDemandeur?(hache: string, commande: string, maintenant: Date): Promise<DossierClos[]>;
+  rattacherA?(dossierId: number, closId: number): Promise<void>;
 }
 
 export async function rattacher(depot: DepotDossiers, e: Evenement, dossierDeLaDecision: number | null, maintenant: Date): Promise<{ dossierId: number; type: Choix['type'] }> {
@@ -109,7 +118,12 @@ export async function rattacher(depot: DepotDossiers, e: Evenement, dossierDeLaD
   const choix = choisirDossier(contexte, e, maintenant);
   let dossierId: number;
   if (choix.type === 'nouveau') {
+    // Message tardif : un nouveau dossier s'ouvre (règle 5, inchangée) ; il garde le lien vers le dossier clos du même demandeur et de la même commande
+    // (core/conversation.ts rattacherTardif : jamais l'un sans l'autre, le plus récent l'emporte). Lien de lecture seul : ni réouverture, ni route changée.
+    const clos = e.demandeurHache === null || e.commande === null || depot.closDuDemandeur === undefined ? [] : await depot.closDuDemandeur(e.demandeurHache, e.commande, maintenant);
     dossierId = await depot.creer(e, maintenant);
+    const tardif = rattacherTardif(clos, { demandeurHache: e.demandeurHache, commande: e.commande });
+    if (tardif !== null && depot.rattacherA !== undefined) await depot.rattacherA(dossierId, tardif.dossierId);
   } else {
     const d = choix.dossier;
     dossierId = d.id;
@@ -133,10 +147,24 @@ export async function rattacher(depot: DepotDossiers, e: Evenement, dossierDeLaD
 
 type Ex = Pick<Db, 'select' | 'insert' | 'update'>;
 
-// G13 : le dossier a une réclamation Futurlog ouverte dans sa conversation (table conversations, migration 0044 ; reclamation_depuis, tenue à part de
-// attente_de : une question posée ensuite à la cliente ne la fait pas disparaître). Une réclamation `cree` sans conversation n'est pas lue ici
-// (suite ATTENTE-FUTURLOG-TICKET-CLOTURE, décision de Simon).
-const attenteFuturlogSql = sqlBrut<boolean>`exists (select 1 from "conversations" where "conversations"."dossier_id" = ${dossiers.id} and "conversations"."reclamation_depuis" is not null)`;
+// G13 et décision déléguée ATTENTE-FUTURLOG-TICKET-CLOTURE (docs/decisions-delegation.md, H10 c : « Futurlog répond toujours, donc on attend et on
+// suit ») : le dossier a une réclamation Futurlog ouverte. Deux sources, une seule règle :
+//  - la conversation porte reclamation_depuis (tenue à part de attente_de : une question posée ensuite à la cliente ne la fait pas disparaître) ;
+//  - un ticket du dossier attend encore Futurlog (ticketSansReponseSql) : `cree`, ou d'issue inconnue (`prevu`, `ambigu` : il existe peut-être
+//    chez Futurlog ; aucun geste ne le lève aujourd'hui, suite LEVEE-TICKET-AMBIGU), et le dernier mail Futurlog DE SON NUMÉRO n'est pas « resolue » reçu après lui. Le « resolue »
+//    d'un ticket ne lève jamais un autre ticket du même dossier.
+// Un tel dossier n'est JAMAIS clos par l'inactivité, avec ou sans conversation, à J+31 comme à J+90 ; seul clos_le le ferme.
+export const reclamationOuverteDe = (dossierId: SQL | AnyColumn): SQL<boolean> => sqlBrut<boolean>`(exists (select 1 from "conversations" "cro" where "cro"."dossier_id" = ${dossierId} and "cro"."reclamation_depuis" is not null) or exists (select 1 from "tickets" "tro" where "tro"."dossier_id" = ${dossierId} and ${sqlBrut.raw(ticketSansReponseSql('tro'))}))`;
+const attenteFuturlogSql = reclamationOuverteDe(dossiers.id);
+
+// La règle d'estClos en SQL, pour un lecteur qui trie ou filtre les dossiers clos : aujourd'hui closDuDemandeur (ci-dessous) et la liste des
+// demandes de l'application (application/lib/demandes-base.ts closeEnBase). Les autres lecteurs (vue-client, dernier-auteur, campagnes) restent
+// sur la règle des 30 jours seule (suite G13-LECTURES). `id` et les colonnes du dossier lu (alias d'une requête brute compris).
+export function closEnSql(maintenant: Date, c: { id: SQL | AnyColumn; closLe: SQL | AnyColumn; majLe: SQL | AnyColumn } = dossiers): SQL<boolean> {
+  const borne = new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
+  return sqlBrut<boolean>`(${c.closLe} is not null or (${c.majLe} <= ${borne.toISOString()}::timestamptz and not ${reclamationOuverteDe(c.id)}))`;
+}
+export { attenteFuturlogSql };
 
 const colonnes = {
   id: dossiers.id, demandeurHache: dossiers.demandeurHache, commande: dossiers.commande, flux: dossiers.flux, etat: dossiers.etat,
@@ -184,6 +212,18 @@ export function depotDossiers(db: Ex): DepotDossiers {
     async attribuer(decisionId, dossierId) {
       await db.update(decisions).set({ dossierId }).where(eq(decisions.id, decisionId));
     },
+    async closDuDemandeur(hache, commande, maintenant) {
+      const l = await db.select({ id: dossiers.id, demandeurHache: dossiers.demandeurHache, commande: dossiers.commande, closLe: dossiers.closLe, majLe: dossiers.majLe, etape: conversations.etape })
+        .from(dossiers).leftJoin(conversations, eq(conversations.dossierId, dossiers.id))
+        .where(and(eq(dossiers.demandeurHache, hache), eq(dossiers.commande, commande), closEnSql(maintenant)));
+      return l.map((d) => ({
+        id: d.id, demandeurHache: d.demandeurHache, commande: d.commande, closLe: d.closLe ?? new Date(d.majLe.getTime() + JOURS_CLOTURE_DOSSIER * JOUR_MS),
+        etape: (ETAPES as readonly string[]).includes(d.etape ?? '') ? d.etape as Etape : 'close',
+      }));
+    },
+    async rattacherA(dossierId, closId) {
+      await db.update(dossiers).set({ rattacheA: closId }).where(eq(dossiers.id, dossierId));
+    },
   };
 }
 
@@ -199,6 +239,10 @@ export interface ContexteRattachement {
   // Écrits sur la décision comme clientConnu ; absents : null. Ne modifient jamais la décision du routeur (déjà calculée).
   identite?: { clientShopifyId: string | null; commandesRetrouvees: string[]; retrouvePar: 'adresse' | 'nom' | 'commande' } | null;
   categorieFormulaire?: string | null;
+  // LECTURE-REPONSE-BRANCHEMENT (G14) : le message de la cliente lu dans l'état de la conversation de son dossier (core/conversation.ts lireReponse),
+  // dans cette transaction (store/conversations.ts lireReponseEnBase). `lire` garde le texte en mémoire, jamais écrit ; `langue` : celle du
+  // classifieur ; `le` : réception du message. Absent (rejeu, fil illisible) : aucune lecture.
+  reponse?: { lire: (etat: EtatConversation) => LectureReponse; langue: string | null; le: Date };
 }
 
 export const evenementDeDecision = (d: DecisionEntree, decisionId: number, etat: EtatFil, eluFilId: string | null): Evenement => ({
@@ -220,7 +264,11 @@ export async function enregistrerEtRattacher(db: Db, d: DecisionEntree, etat: Et
       categorieFormulaire: r.categorieFormulaire ?? null,
     }).where(eq(decisions.id, ligne!.id));
     await ecrireEtatFilRequete(tx, d.filId, etat, d.messageGmail, r.historyId ?? null);
-    await rattacher(depotDossiers(tx), evenementDeDecision(d, ligne!.id, r.etatDossier ?? etat, r.eluFilId), ligne!.dossierId, r.maintenant);
+    const { dossierId } = await rattacher(depotDossiers(tx), evenementDeDecision(d, ligne!.id, r.etatDossier ?? etat, r.eluFilId), ligne!.dossierId, r.maintenant);
+    if (r.reponse !== undefined) {
+      const { lire, langue, le } = r.reponse;
+      await lireReponseEnBase(tx, dossierId, { messageGmail: d.messageGmail, langue, le, lire });
+    }
     return ligne!.id;
   });
 }

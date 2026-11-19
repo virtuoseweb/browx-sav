@@ -104,9 +104,8 @@ annexes A, B et C de la procédure, extraits tels quels (métadonnées vidées).
 
 **Décision H10 c (2026-11-17, `docs/decisions-delegation.md`)** : aucune relance ni échéance vers Futurlog. Le service attend et suit : la
 réclamation reste ouverte, la demande reste dans « En attente de Futurlog » (Journal du jour, rapport quotidien) avec son ancienneté, et elle
-n'est jamais close par l'inactivité tant qu'une conversation porte la réclamation ouverte (garde G13, `store/dossiers.ts`, colonne
-`reclamation_depuis` ; aucun envoi réel n'écrit encore de conversation, et une réclamation `cree` sans conversation reste close à 30 jours : suite
-`ATTENTE-FUTURLOG-TICKET-CLOTURE`, décision de Simon). Le modèle
+n'est jamais close par l'inactivité tant que la réclamation est ouverte (garde G13, `store/dossiers.ts` : colonne `reclamation_depuis` de la
+conversation, ou ticket `cree` (ou d'issue inconnue, `prevu` ou `ambigu`, qu'aucun geste ne lève aujourd'hui) dont le dernier mail Futurlog de SON numéro n'est pas un « resolue » reçu après lui ; `ATTENTE-FUTURLOG-TICKET-CLOTURE`, décidée le 2026-11-19). Le modèle
 `futurlog-livre-non-recu-relance.md` (F5) reste disponible : il part seulement à la demande d'une personne de l'équipe, jamais à échéance (aucun bouton ne l'envoie aujourd'hui, suite `RELANCE-FUTURLOG-EQUIPE`). Le job
 d'échéance des conversations (`jobs/echeances.ts`) ignore toute attente de Futurlog ; la base refuse une échéance sur une telle attente
 (contrainte `conversations_futurlog`, migration 0044).

@@ -2,10 +2,11 @@
 // Joue, pour chaque conversation dont l'échéance est passée (attente de la cliente, non gelée : store/conversations.ts echeancesDues), la règle pure
 // core/conversation.ts echeance : relance unique, puis fin d'attente selon le réglage (clore, ou l'équipe reprend), jamais de clôture quand Brow.X garde
 // un colis ou de l'argent. EN OMBRE : le job n'écrit JAMAIS dans `envois` ni dans `dossiers` ; une relance due est seulement journalisée (issue `prevu`)
-// dans etapes_conversation, à clé unique par échéance (rejouer le job ne double rien). Une attente de Futurlog n'est jamais lue ici. Le branchement de ce
-// job au passage planifié et l'envoi réel d'une relance sont des suites (tasks/todo.md ECHEANCE-BRANCHEMENT, CONVERSATION-PRODUCTEUR-ENVOI).
+// dans etapes_conversation, à clé unique par échéance (rejouer le job ne double rien). Une attente de Futurlog n'est jamais lue ici. Branché au passage
+// (jobs/passage.ts main, après les décisions et les envois dus, jamais en rejeu ni pour un fil ou une campagne) sous l'interrupteur `echeances_actives`,
+// coupé par défaut (store/conversations.ts echeancesOuvertes). L'envoi réel d'une relance reste une suite (tasks/todo.md ECHEANCE-RELANCE-ENVOI).
 import { and, eq, gt, inArray, notInArray, or, sql } from 'drizzle-orm';
-import { cleEvenement, echeance, VERSION_CONVERSATION } from '../core/conversation.ts';
+import { cleEvenement, echeance, sujetEnvoi, VERSION_CONVERSATION } from '../core/conversation.ts';
 import type { Delais, FaitsEcheance } from '../core/conversation.ts';
 import type { Db } from '../store/db.ts';
 import { journaliserEtape, lireConversation, lireDelais, echeancesDues, poserConversation } from '../store/conversations.ts';
@@ -65,8 +66,10 @@ export async function jouerEcheances(
       if (c === null) return;
       const r = echeance(c.etat, maintenant, await faitsDe(tx, c, valides), delais);
       if (r.issue === 'aucune') return;
+      const evenement = cleEvenement('echeance', c.etat.echeanceLe!);
       const neuve = await journaliserEtape(tx, {
-        dossierId: c.dossierId, evenement: cleEvenement('echeance', c.etat.echeanceLe!), source: 'echeance', etapeAvant: c.etat.etape, etapeApres: r.etat.etape,
+        // Une relance porte le sujet de son échéance (sujetEnvoi sans message de la cliente) : l'index de 0045 la compte comme un envoi prévu.
+        dossierId: c.dossierId, evenement, sujet: r.issue === 'relance' ? sujetEnvoi(null, evenement) : null, source: 'echeance', etapeAvant: c.etat.etape, etapeApres: r.etat.etape,
         codeModele: r.issue === 'relance' ? r.code : null, issue: r.issue === 'relance' ? 'prevu' : r.issue === 'clore' ? 'clos' : 'equipe', versionMoteur: VERSION_CONVERSATION,
       });
       if (!neuve) { bilan.deja++; return; }

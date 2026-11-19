@@ -272,9 +272,45 @@ export function cleEvenement(type: TypeEvenement, ref: string): string {
   if (r === '' || r.length > 120 || /\s/.test(r) || (type !== 'echeance' && r.includes(':'))) throw new Error('référence d\'événement invalide');
   return `${type}:${r}`;
 }
-// Sujet d'un événement : une réponse à un message exclut un envoi d'événement sur le même sujet depuis ce message, et inversement (regleEvenements).
-// Non appliquée aujourd'hui : aucun appelant hors des tests (suite EVENEMENT-SUJET-EXCLUSION, avec CONVERSATION-PRODUCTEUR-ENVOI).
-export const sujetDe = (cle: string): string => cle.split(':')[0]!;
+// Sujet d'un envoi (regleEvenements : « une réponse à un message exclut un envoi d'événement prévu ou parti sur le même sujet depuis ce message, et
+// inversement »). Le sujet est le dernier message de la cliente auquel l'envoi fait suite : la réponse au message X et un envoi d'événement décidé après X
+// partagent le sujet `message:X`, donc un seul des deux part (index unique partiel etapes_conversation_sujet_unique de la migration 0045, et refus avant
+// l'appel : store/conversations.ts reserverEnvoi). Sans message de la cliente (une relance d'échéance), le sujet est la clé de l'événement lui-même.
+// Aucun envoi d'événement n'existe encore (aucun modèle d'événement admissible) : aujourd'hui l'exclusion tient entre deux envois au même message.
+export function sujetEnvoi(dernierMessageCliente: string | null, evenement: string): string {
+  return dernierMessageCliente === null ? evenement : cleEvenement('message', dernierMessageCliente);
+}
+
+// --- Événement Futurlog (CONVERSATION-EVENEMENT-FUTURLOG) ---
+// Un mail Futurlog « résolu », reçu après l'ouverture de la réclamation, la lève. Si la conversation n'attendait que Futurlog, l'équipe reprend : le
+// contenu du mail n'est jamais lu comme une issue (core/futurlog-mail.ts, FORMULES vide), un membre de l'équipe le lit et répond. Reçu avant
+// l'ouverture (mail d'une réclamation plus ancienne) : sans effet.
+export function apresMailFuturlogResolu(etat: EtatConversation, recuLe: Date): EtatConversation {
+  if (etat.reclamationDepuis === null || Date.parse(etat.reclamationDepuis) >= recuLe.getTime()) return etat;
+  const leve = { ...etat, reclamationDepuis: null };
+  if (etat.attenteDe !== 'futurlog') return leve;
+  return { ...leve, etape: 'equipe', attenteDe: 'equipe', modeleAttendu: null, demandeLe: recuLe.toISOString(), echeanceLe: null, relances: 0 };
+}
+
+// --- Échéances simulées (RELANCE-SIMULEE) ---
+// L'ombre joue les échéances tombées avant le message suivant de la cliente (conception §7, « Échéances ») : relance unique, puis fin d'attente. Aucune
+// réponse n'est arrivée entre-temps (le message suivant est après), aucun fil n'est tenu par l'équipe (retirée du rejeu). `relanceValidee` : la porte
+// H8 lue par l'appelant ; `garde` : une commande rattachée (même règle que le job réel, suite GARDE-FAITS-COMMANDE). Au plus deux échéances (relance,
+// puis fin d'attente) : jamais une seconde relance.
+export function echeancesSimulees(etat: EtatConversation, jusqua: Date, f: { relanceValidee: boolean; garde: boolean }, delais: Delais = DELAIS_DEFAUT):
+  { etat: EtatConversation; relances: string[]; fin: 'clore' | 'equipe' | null } {
+  let e = etat;
+  const relances: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    if (e.echeanceLe === null || Date.parse(e.echeanceLe) > jusqua.getTime()) break;
+    const r = echeance(e, new Date(e.echeanceLe), { reponseDepuis: false, filHumain: false, relanceValidee: f.relanceValidee, garde: f.garde }, delais);
+    if (r.issue === 'aucune') break;
+    e = r.etat;
+    if (r.issue === 'relance') relances.push(r.code);
+    else return { etat: e, relances, fin: r.issue === 'clore' ? 'clore' : 'equipe' };
+  }
+  return { etat: e, relances, fin: null };
+}
 
 // --- Rattachement d'un message tardif à un dossier clos ---
 // Un message reçu après une clôture ouvre un nouveau dossier (store/dossiers.ts) ; on retrouve le dossier clos du même demandeur ET de la même commande

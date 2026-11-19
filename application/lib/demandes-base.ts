@@ -7,7 +7,7 @@
 //      Aujourd'hui et que /exceptions : conditionsFile avec exception, et exceptionNonTraitee de store/tableau.ts), sauf si l'équipe a répondu
 //      dans Gmail sur le fil de cette décision (lot E1, repondueDansGmailEnBase : la demande reste dans /exceptions jusqu'au geste, mais attend la
 //      cliente) ;
-//   2. Réglées : demande close (clos_le, ou sans message depuis JOURS_CLOTURE_DOSSIER jours, la règle d'estClos), ou dont la dernière décision
+//   2. Réglées : demande close (clos_le, ou sans message depuis 30 jours et sans réclamation Futurlog ouverte, la règle d'estClos), ou dont la dernière décision
 //      a été marquée « C'est réglé » sans rien de nouveau depuis ;
 //   3. À vous de répondre : un fil pris par « Je m'en occupe » (fils.etat HUMAIN et dernier geste du journal `main_prise`, comme etatsMain), OU
 //      une réponse prévue qui n'a pas de suite (lot R1, reponsePrevueEnAttente : la dernière décision du routeur a route_aujourdhui hors
@@ -29,10 +29,10 @@
 // « À vous de répondre » est la référence de tout l'outil (contre-revue U4) : aVousDeRepondreEnBase (SQL), groupeDemande (fonction, même ordre),
 // compterAVousDeRepondre (le compte « Voir les N » de l'accueil). Concordance sur base : lib/demandes-base.spec.ts.
 // Ces fonctions ne lisent que des identifiants, des codes et des dates ; aucun texte de cliente.
-import { and, asc, desc, eq, inArray, isNotNull, like, lte, not, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, not, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
-import { JOURS_CLOTURE_DOSSIER } from '../../store/dossiers.ts';
+import { closEnSql } from '../../store/dossiers.ts';
 import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE, empreinteFil } from '../../store/reglages.ts';
 import { MOTIFS_SANS_LECTURE, PREFIXE_MESSAGE_SANS_LECTURE } from '../../store/dernier-auteur.ts';
 import { lireOmbreDesDossiers, ombreDuDossierSql } from '../../store/ombre-humain.ts';
@@ -53,7 +53,6 @@ import type { Tri } from './demandes-clientes.ts';
 import { COMPTES_VIDES, GROUPES_NON_REGLES, SEUILS_NON_REGLEES, STATUT_DE_GROUPE } from './demandes-etat.ts';
 import type { ComptesEtat, FiltresDemandes, SeuilNonReglees } from './demandes-etat.ts';
 
-const JOUR_MS = 86_400_000;
 export const PAR_PAGE = 50;
 
 const horsRejeu = not(like(decisions.versionRouteur, MOTIF_VERSION_REJEU));
@@ -93,9 +92,9 @@ export const sourceDateEnBase = sql.raw(`(case when ${dateMessageClienteSql} is 
 // Une décision « à vous » en attente sur la demande.
 export const exceptionEnAttenteEnBase = sql<boolean>`exists (select 1 from ${decisions} where ${decisions.dossierId} = ${DOSSIER} and ${conditionsFile({ ...SANS_FILTRE, exception: true })} and ${exceptionNonTraitee})`;
 
-// Close : la règle d'estClos (store/dossiers.ts), la borne passant par l'encodage de la colonne.
-export const closeEnBase = (maintenant: Date): SQL =>
-  or(isNotNull(dossiers.closLe), lte(dossiers.majLe, new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS)))!;
+// Close : la règle d'estClos (store/dossiers.ts closEnSql) : clos_le posé, ou 30 jours sans activité SANS réclamation Futurlog ouverte (G13,
+// ATTENTE-FUTURLOG-TICKET-CLOTURE : une demande qui attend Futurlog n'est jamais « Réglée » par la durée).
+export const closeEnBase = (maintenant: Date): SQL => closEnSql(maintenant);
 
 // La dernière décision (hors rejeu) de la demande est marquée « C'est réglé » (store/tableau.ts, marqueEnBase : une marque postérieure à elle).
 export const derniereMarqueeEnBase = sql<boolean>`exists (select 1 from ${decisions} where ${decisions.dossierId} = ${DOSSIER} and ${horsRejeu} and ${marqueEnBase}

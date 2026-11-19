@@ -138,8 +138,8 @@ ticket d'une réclamation « erreur de préparation » sur la même commande (`f
 
 **Décision H10 c (2026-11-17)** : aucune relance ni échéance vers Futurlog ; rien n'est planifié à la création du ticket. Le service attend et suit :
 la demande reste « En attente de Futurlog » (Journal du jour, rapport quotidien, avec son ancienneté) et n'est jamais close par l'inactivité tant
-qu'une conversation porte la réclamation ouverte (G13 ; limite : aucun envoi réel n'écrit encore de conversation, suite
-`ATTENTE-FUTURLOG-TICKET-CLOTURE`). Une relance `ReplySupportRequest` part seulement à la demande d'une personne de l'équipe (aucun bouton aujourd'hui, suite `RELANCE-FUTURLOG-EQUIPE`).
+qu'une réclamation est ouverte (G13 : notée dans la conversation, ou ticket `cree` (ou d'issue inconnue, `prevu` ou `ambigu`, qu'aucun geste ne lève aujourd'hui) dont le dernier mail Futurlog de SON numéro n'est pas un « resolue » reçu après lui ;
+`ATTENTE-FUTURLOG-TICKET-CLOTURE`, décidée le 2026-11-19). Une relance `ReplySupportRequest` part seulement à la demande d'une personne de l'équipe (aucun bouton aujourd'hui, suite `RELANCE-FUTURLOG-EQUIPE`).
 Signaux : réponse de Futurlog lue dans Gmail (ou, à défaut, uniquement l'état du suivi) et nouvelle lecture de `GetShipments`. Le tableau ci-dessous
 est la cible d'origine ; sa ligne « relancer Futurlog » est remplacée par H10 c.
 

@@ -5,6 +5,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { CodeAction, CodeMessage, EtatFil, Route } from '../core/route/types.ts';
 
 const instant = (nom: string) => timestamp(nom, { withTimezone: true, mode: 'date' });
@@ -94,8 +95,11 @@ export const dossiers = pgTable('dossiers', {
   ouvertLe: instant('ouvert_le').notNull().defaultNow(),
   majLe: instant('maj_le').notNull().defaultNow(),
   closLe: instant('clos_le'),
+  // Migration 0045 : dossier clos du même demandeur et de la même commande auquel se rattache ce dossier, ouvert par un message tardif (lien de lecture).
+  rattacheA: integer('rattache_a').references((): AnyPgColumn => dossiers.id),
 }, (t) => [
   check('dossiers_etat', sql`${t.etat} in (${liste(ETATS_FIL)})`),
+  check('dossiers_rattache_a_soi', sql`${t.rattacheA} is null or ${t.rattacheA} <> ${t.id}`),
   index('dossiers_demandeur').on(t.demandeurHache),
   index('dossiers_commande').on(t.commande),
 ]);

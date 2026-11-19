@@ -7,14 +7,17 @@ import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
 import { LignesSimuleesNommees, ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EtatVide } from '../../../../lib/affichage.tsx';
-import { compterDemandes, lireDemandes, lireDemandesParCliente, requeteNumerosCites, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
+import { compterDemandes, lireDemandes, lireDemandesParCliente, requeteNumerosCites, sujetsDesDossiers, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
+import { nomDuLien } from '../../../../lib/journal.ts';
 import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, phraseVide, trisDe } from '../../../../lib/demandes-clientes.ts';
 import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
 import { SEUILS_NON_REGLEES } from '../../../../lib/demandes-etat.ts';
 import { DemandesParCliente } from '../../../../components/demandes-par-cliente.tsx';
-import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, VUE_SIMULE, estVueGroupe, libelleSujet, libelleVue, lireSujet, lireVue } from '../../../../lib/demandes.ts';
+import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, VUE_SIMULE, estVueGroupe, libelleSujet, libelleVue, lireSujet, lireVue, sujetAffiche } from '../../../../lib/demandes.ts';
 import { lireBilanSimule, lireLignesSimulees } from '../../../../lib/simule-base.ts';
 import { BilanSimuleVue } from '../../../../components/demandes-simulees.tsx';
+import { AttentesConversation } from '../../../../components/attentes-conversation.tsx';
+import { dossiersEnAttente } from '../../../../../store/conversations.ts';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDES, SIMULE } from '../../../../lib/vocabulaire-equipe.ts';
@@ -122,21 +125,28 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
   const groupe = estVueGroupe(vue) ? GROUPE_DE_VUE[vue] : GROUPE_DE_VUE['a-vous'];
   const maintenant = new Date();
   const { db } = base();
-  const [liste, parCliente, comptes, role, bilanSimule, simulees] = await Promise.all([
+  const [liste, parCliente, comptes, role, bilanSimule, simulees, attentes] = await Promise.all([
     !simule && affichage === 'demandes' ? lireDemandes(db, groupe, sujet, maintenant, page, tri, filtres) : null,
     !simule && affichage === 'clientes' ? lireDemandesParCliente(db, groupe, sujet, maintenant, tri, filtres) : null,
     compterDemandes(db, sujet, maintenant, filtres), roleCourant(),
     // Le compte de l'onglet « Simulé » : une lecture en échec ne fait jamais tomber les quatre autres onglets (pastille absente).
     lireBilanSimule(db, sujet).catch(() => null),
     simule ? lireLignesSimulees(db, sujet, page).catch(() => null) : null,
+    // VUE-ATTENTES-CONVERSATION : onglet « En attente » seulement ; une lecture en échec est dite, la liste reste.
+    vue === 'attente' ? dossiersEnAttente(db).catch(() => null) : Promise.resolve(undefined),
   ]);
   const lues = simule ? (simulees?.lignes ?? []) : (liste?.lignes ?? parCliente?.segment ?? []);
-  const [cites, traitements] = await Promise.all([
+  const [cites, traitements, libellesAttentes] = await Promise.all([
     numerosCites(db, lues.map((l) => l.id)),
     // « Traitées par le service » : ce que le service a fait ou aurait fait ; lecture en échec, la liste sans ces phrases.
     groupe === 'traitees' && !simule ? traitementsDesDemandes(db, lues.map((l) => l.id)).catch(() => undefined) : Promise.resolve(undefined),
+    // « Ce que le service attend » : chaque ligne nommée par le sujet de la demande, jamais par son numéro ; lecture en échec, « Demande ».
+    attentes ? sujetsDesDossiers(db, attentes.map((x) => x.dossierId))
+      .then((m) => new Map([...m].map(([id, cle]) => [id, nomDuLien(null, sujetAffiche(cle))])))
+      .catch(() => undefined) : Promise.resolve(undefined),
   ]);
   const vide = phraseVide(groupe, sujet, nonReglees);
+  const attentesSeules = lues.length === 0 && page === 1 && (attentes?.length ?? 0) > 0;
   const ordre = libelleTri(tri, vue);
   return (
     <>
@@ -220,7 +230,12 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
             </nav>
           )}
         </section>
-      ) : parCliente !== null ? (
+      ) : null}
+
+      {vue === 'attente' && attentes !== undefined && <AttentesConversation attentes={attentes} maintenant={maintenant} tri={tri} libelles={libellesAttentes} />}
+
+      {/* Onglet vide mais des attentes lues dans les conversations : pas de « Aucune demande » sous une liste (suite ATTENTES-ONGLET-COHERENCE). */}
+      {simule || attentesSeules ? null : parCliente !== null ? (
         <section className="section" aria-label={DEMANDES.parCliente.region(libelleVue(vue))}>
           {parCliente.segment.length === 0
             ? <EtatVide variante="ligne">{vide}</EtatVide>

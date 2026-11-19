@@ -21,7 +21,7 @@ import { FLUX, decisionLaPlusRecente, etatsDisjoncteurDeLignes, interrupteurDeVa
 import type { Db } from './db.ts';
 import { alertes, brouillons, decisions, dossiers, ecartes, envois, parametres, passages, tickets, ticketsSimules, validationsDossier } from './schema.ts';
 import { simulations } from './schema-simulations.ts';
-import { attentesParType, dossiersEnAttente } from './conversations.ts';
+import { attentesParType, dossiersEnAttente, ticketSansReponseSql } from './conversations.ts';
 import { derniereDecisionDuFil, ficheDeDecision } from './validations.ts';
 import { JOURS_CLOTURE_DOSSIER, estClos } from './dossiers.ts';
 
@@ -145,11 +145,11 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     db.select({ statut: envois.statut }).from(envois).where(and(inArray(envois.statut, ['echec', 'ambigu']), gte(envois.creeLe, debut), lt(envois.creeLe, fin))),
     db.select({ statut: tickets.statut }).from(tickets).where(and(inArray(tickets.statut, ['echec', 'ambigu']), gte(tickets.creeLe, debut), lt(tickets.creeLe, fin))),
     db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(passages).where(and(eq(passages.statut, 'echec'), gte(passages.debut, debut), lt(passages.debut, fin))),
-    // Réclamation ouverte, demande ouverte, et Futurlog ne l'a pas dite réglée : le dernier e-mail Futurlog de la demande (même lecture que
-    // store/enquetes.ts, par date de réception puis id) n'est pas « resolue » reçu après la réclamation.
+    // Réclamation créée ou d'issue inconnue (`prevu`, `ambigu`), demande ouverte, et Futurlog ne l'a pas dite réglée : le dernier e-mail Futurlog de CE ticket (son numéro, par date de
+    // réception puis id) n'est pas « resolue » reçu après lui (store/conversations.ts ticketSansReponseSql, la règle de G13).
     db.select({ dossierId: tickets.dossierId, code: tickets.codeAction, depuis: tickets.creeLe, majLe: dossiers.majLe }).from(tickets)
-      .leftJoin(dossiers, eq(dossiers.id, tickets.dossierId)).where(and(eq(tickets.statut, 'cree'), isNull(dossiers.closLe),
-        sql`not exists (select 1 from (select m.statut, m.recu_le from mails_futurlog m where m.dossier_id = ${tickets.dossierId} order by m.recu_le desc, m.id desc limit 1) as dernier where dernier.statut = 'resolue' and dernier.recu_le > ${tickets.creeLe})`))
+      .leftJoin(dossiers, eq(dossiers.id, tickets.dossierId)).where(and(isNull(dossiers.closLe),
+        sql.raw(ticketSansReponseSql('tickets'))))
       .orderBy(tickets.creeLe, tickets.id),
     db.select({ dossierId: dossiers.id, depuis: dossiers.majLe }).from(dossiers)
       .where(and(isNull(dossiers.closLe), inArray(dossiers.etat, [...ATTENTES_CLIENTE]))).orderBy(dossiers.majLe),

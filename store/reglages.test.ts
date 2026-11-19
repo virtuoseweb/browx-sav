@@ -32,7 +32,7 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'interrupteur_arret', 'envoi_actif', 'envoi_manuel_actif', 'alertes_actives', 'alertes_destinataires', 'plafond_envois_passage', 'mode_cron',
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
       'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active', 'sous_categorie_active',
-      'lecture_pieces_active', CLE_FILS_REJOUES, 'moteur_actif',
+      'lecture_pieces_active', CLE_FILS_REJOUES, 'moteur_actif', 'echeances_actives', 'relance_delai_jours_ouvres',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -99,6 +99,17 @@ describe('réglages de l\'application : clés et valeurs', () => {
   });
 });
 
+describe('REGLAGES-DELAIS-ECRAN et ECHEANCE-BRANCHEMENT : valeurs du délai de relance et de l\'interrupteur d\'échéance', () => {
+  it('délai : 1 à 30 jours ouvrés, défaut 4 ; toute autre saisie refusée ; interrupteur : seul « oui » ouvre', () => {
+    assert.equal(valeurEffective('relance_delai_jours_ouvres', null), '4');
+    for (const v of ['1', '4', '30']) assert.equal(validerReglage('relance_delai_jours_ouvres', v), v);
+    for (const v of ['0', '31', '', ' 4', '4.5', 'quatre', '04']) assert.throws(() => validerReglage('relance_delai_jours_ouvres', v), refus('valeur_invalide'), v);
+    assert.equal(valeurEffective('echeances_actives', null), 'non');
+    assert.equal(valeurEffective('echeances_actives', 'Oui'), 'non');
+    assert.equal(validerReglage('echeances_actives', 'oui'), 'oui');
+  });
+});
+
 describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut faire partir des envois est réservé', () => {
   it('table exhaustive des valeurs cibles', () => {
     const cas: [string, string | null, string, 'arret' | 'depart'][] = [
@@ -127,6 +138,9 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       [CLE_FILS_REJOUES, null, '70', 'depart'], [CLE_FILS_REJOUES, '70', '5', 'depart'],
       // Moteur de conversation (lot 3, tranche 2) : ouvrir = départ, couper = arrêt (admin dans les deux sens, changerReglage).
       ['moteur_actif', null, 'oui', 'depart'], ['moteur_actif', 'oui', 'non', 'arret'],
+      // Job d'échéance (lot 3) : ouvrir = départ, couper = arrêt (admin dans les deux sens) ; délai de relance : l'équipe dans les deux sens.
+      ['echeances_actives', null, 'oui', 'depart'], ['echeances_actives', 'oui', 'non', 'arret'],
+      ['relance_delai_jours_ouvres', null, '6', 'arret'], ['relance_delai_jours_ouvres', '6', '2', 'arret'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -538,5 +552,22 @@ describe('lot 3, tranche 2 : moteur_actif réglable par l\'administration seule,
     assert.deepEqual(coupeRefuse.insertions, []);
     assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
     assert.equal((await changerReglage(baseFactice('oui').base, { ...d, role: 'admin', valeur: 'non' })).issue, 'change');
+  });
+});
+
+describe('ECHEANCE-BRANCHEMENT : echeances_actives réservé à l\'administration dans les deux sens ; REGLAGES-DELAIS-ECRAN : délai réglable par l\'équipe', () => {
+  it('équipe : ouvrir et couper les échéances refusés sans écriture ; admin : les deux écrivent ; équipe : le délai s\'écrit dans les deux sens', async () => {
+    const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false, cle: 'echeances_actives' };
+    const ouvrir = baseFactice(null);
+    await assert.rejects(changerReglage(ouvrir.base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.deepEqual(ouvrir.insertions, []);
+    const couper = baseFactice('oui');
+    await assert.rejects(changerReglage(couper.base, { ...d, role: 'equipe', valeur: 'non' }), refus('reserve_admin'));
+    assert.deepEqual(couper.insertions, []);
+    assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
+    assert.equal((await changerReglage(baseFactice('oui').base, { ...d, role: 'admin', valeur: 'non' })).issue, 'change');
+    const delai = { ...d, cle: 'relance_delai_jours_ouvres', role: 'equipe' as const };
+    assert.equal((await changerReglage(baseFactice(null).base, { ...delai, valeur: '6' })).issue, 'change');
+    assert.equal((await changerReglage(baseFactice('6').base, { ...delai, valeur: '2' })).issue, 'change');
   });
 });

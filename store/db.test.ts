@@ -398,7 +398,7 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     const a = requeteAnnulerEnvoi(db, 5, 'nouveau_message').toSQL();
     assert.deepEqual(a.params, ['annule', 'nouveau_message', 5, 'planifie']);
     const i = requeteIssueEnvoi(db, 5, { statut: 'envoye', gmailMessageId: 'g1' }).toSQL();
-    assert.match(i.sql, /"statut" = \$1, "detail" = \$2, "gmail_message_id" = \$3, "envoye_le" = now\(\) where \("envois"\."id" = \$4 and "envois"\."statut" in \(\$5, \$6\)\)$/);
+    assert.match(i.sql, /"statut" = \$1, "detail" = \$2, "gmail_message_id" = \$3, "envoye_le" = now\(\) where \("envois"\."id" = \$4 and "envois"\."statut" in \(\$5, \$6\)\) returning "id"$/);
     assert.deepEqual(i.params, ['envoye', null, 'g1', 5, 'prevu', 'ambigu']);
     assert.doesNotMatch(requeteIssueEnvoi(db, 5, { statut: 'ambigu', detail: 'x' }).toSQL().sql, /envoye_le/);
   });

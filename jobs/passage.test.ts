@@ -1412,9 +1412,9 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     assert.match(main, /executerPassage\([^;]*\bapresDecision, rejeu, filsManuels,/);
     assert.match(main, /if \(rejeu !== null && choix === 'envoi'\) throw new Error\('rejeu : mode envoi refusé/);
     // Ordre : réconciliation, contrôle et envois dus (debutDePassage) avant les lectures du passage, planification dans apresDecision, puis le contrôle du disjoncteur
-    // et seulement après lui les envois dus (executerDusSousControle, jobs/disjoncteur.test.ts), avant la clôture.
+    // et seulement après lui les envois dus (executerDusSousControle, jobs/disjoncteur.test.ts), puis le job d'échéance (ECHEANCE-BRANCHEMENT), avant la clôture.
     const ordre = ['await debutDePassage(ecriture, () => controleAvantEnvoi(', 'await requeteFilsManuelsEnAttente(', 'await executerPassage(', 'await executerDusSousControle(ecriture, () => controleAvantEnvoi(',
-      'await enqueterApresEnvois(bilan);', 'bilan.comptes = {']
+      'await echeancesDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }', 'await enqueterApresEnvois(bilan);', 'bilan.comptes = { ...bilan.comptes, ...ecriture?.comptes };']
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);

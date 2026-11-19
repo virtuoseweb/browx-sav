@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { MODELES_CATALOGUE } from './catalogue-modeles.ts';
 import {
   ATTENTES, apresEnvoi, apresJoursOuvres, apresReponse, cleEvenement, CONVERSATION_INITIALE, conversationLue, DELAIS_DEFAUT, echeance, ETAPES, geler, lireReponse,
-  RELANCE_DE, rattacherTardif, rendreAuService, sujetDe,
+  RELANCE_DE, rattacherTardif, rendreAuService, sujetEnvoi, apresMailFuturlogResolu, echeancesSimulees,
 } from './conversation.ts';
 import type { EtatConversation, FaitsEcheance } from './conversation.ts';
 
@@ -175,7 +175,10 @@ describe('événements internes à clé unique', () => {
   it('clé « type:référence », liste fermée ; sujet lisible ; référence vide, trop longue ou à espace refusée', () => {
     assert.equal(cleEvenement('retour_stock', '#15432'), 'retour_stock:#15432');
     assert.equal(cleEvenement('echeance', '2026-11-20T09:00:00.000Z'), 'echeance:2026-11-20T09:00:00.000Z');
-    assert.equal(sujetDe(cleEvenement('feu_vert', '12')), 'feu_vert');
+    // Sujet d'un envoi : le message de la cliente auquel il fait suite ; sans message (relance d'échéance), sa propre clé.
+    assert.equal(sujetEnvoi('18c2', cleEvenement('message', '18c2.e7')), 'message:18c2');
+    assert.equal(sujetEnvoi('18c2', cleEvenement('feu_vert', '12')), sujetEnvoi('18c2', cleEvenement('message', '18c2.e7')), 'réponse et événement après le même message : même sujet');
+    assert.equal(sujetEnvoi(null, 'echeance:2026-11-20T09:00:00.000Z'), 'echeance:2026-11-20T09:00:00.000Z');
     for (const [t, r] of [['autre', 'x'], ['message', ''], ['message', 'a b'], ['message', 'x'.repeat(121)], ['feu_vert', 'a:b']] as const) {
       assert.throws(() => cleEvenement(t as never, r), `${t} ${r}`);
     }
@@ -251,5 +254,38 @@ describe('revue adverse 3c : réclamation Futurlog tenue à part, invariants des
     assert.equal(apresJoursOuvres(new Date('2026-10-22T14:30:00Z'), 4).toISOString(), '2026-10-28T15:30:00.000Z');
     // Jeudi 26 mars 2026, 16 h 30 (heure d'hiver) + 4 = mercredi 1er avril, 16 h 30 (heure d'été).
     assert.equal(apresJoursOuvres(new Date('2026-03-26T15:30:00Z'), 4).toISOString(), '2026-04-01T14:30:00.000Z');
+  });
+});
+
+describe('mail Futurlog « résolu » (CONVERSATION-EVENEMENT-FUTURLOG)', () => {
+  it('lève la réclamation reçue après son ouverture ; attente de Futurlog seule : l\'équipe reprend, datée du mail ; reçu avant l\'ouverture : sans effet', () => {
+    const r = etatDe(apresEnvoi(CONVERSATION_INITIALE, 'F2', LUNDI));
+    const apres = apresMailFuturlogResolu(r, new Date(LUNDI.getTime() + 86_400_000));
+    assert.deepEqual([apres.reclamationDepuis, apres.attenteDe, apres.etape, apres.demandeLe], [null, 'equipe', 'equipe', new Date(LUNDI.getTime() + 86_400_000).toISOString()]);
+    assert.equal(apresMailFuturlogResolu(r, new Date(LUNDI.getTime() - 1)), r, 'mail d\'une réclamation plus ancienne');
+    assert.equal(apresMailFuturlogResolu(CONVERSATION_INITIALE, LUNDI), CONVERSATION_INITIALE, 'aucune réclamation');
+    // Une question attend la cliente : la réclamation est levée, l'attente de la cliente reste la principale.
+    const q = etatDe(apresEnvoi(r, 'T23', LUNDI));
+    const qa = apresMailFuturlogResolu(q, new Date(LUNDI.getTime() + 1000));
+    assert.deepEqual([qa.reclamationDepuis, qa.attenteDe, qa.echeanceLe], [null, 'cliente', q.echeanceLe]);
+  });
+});
+
+describe('échéances simulées (RELANCE-SIMULEE)', () => {
+  it('une relance unique puis la fin d\'attente, jamais une seconde relance ; garde : l\'équipe reprend ; message suivant avant l\'échéance : rien', () => {
+    const q = etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T23', LUNDI));
+    const loin = new Date(LUNDI.getTime() + 60 * 86_400_000);
+    const s = echeancesSimulees(q, loin, { relanceValidee: true, garde: false });
+    assert.deepEqual([s.relances, s.fin, s.etat.etape], [['T27'], 'clore', 'close']);
+    const g = echeancesSimulees(q, loin, { relanceValidee: true, garde: true });
+    assert.deepEqual([g.relances, g.fin, g.etat.attenteDe], [['T27'], 'equipe', 'equipe']);
+    const nv = echeancesSimulees(q, loin, { relanceValidee: false, garde: false });
+    assert.deepEqual([nv.relances, nv.fin], [[], 'equipe'], 'relance non validée (H8) : aucune relance');
+    assert.deepEqual(echeancesSimulees(q, new Date(LUNDI.getTime() + 86_400_000), { relanceValidee: true, garde: false }), { etat: q, relances: [], fin: null });
+    const entre = echeancesSimulees(q, new Date(Date.parse(q.echeanceLe!) + 1000), { relanceValidee: true, garde: false });
+    assert.deepEqual([entre.relances, entre.fin, entre.etat.relances], [['T27'], null, 1], 'seule la relance est tombée');
+    // Attente de Futurlog : jamais d'échéance simulée (H10 c).
+    const f = etatDe(apresEnvoi(CONVERSATION_INITIALE, 'F1', LUNDI));
+    assert.deepEqual(echeancesSimulees(f, loin, { relanceValidee: true, garde: false }), { etat: f, relances: [], fin: null });
   });
 });

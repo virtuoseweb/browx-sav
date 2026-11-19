@@ -67,7 +67,7 @@ describe('migration 0014 et requêtes (hors ligne)', () => {
 
   it('annulation par le passage et issue rendent l\'id de la ligne changée (l\'exception ne s\'écrit que si une ligne a changé)', () => {
     assert.match(sqlDe(requeteAnnulerParPassage(db, 1, 'x')), /returning "id"$/);
-    assert.match(sqlDe(requeteIssueManuel(db, 1, { statut: 'envoye' })), /returning "id"$/);
+    assert.match(sqlDe(requeteIssueManuel(db, 1, { statut: 'envoye' })), /returning "id", "fil_id"$/); // le fil : gel de la conversation (gelerSiConversation)
   });
 
   it('envoi automatique en attente du fil : planifie, prevu, ambigu seulement (jamais envoye, echec ni annule)', () => {

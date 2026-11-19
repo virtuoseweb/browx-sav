@@ -750,7 +750,7 @@ export function requeteIssueEnvoi(db: Pick<Db, 'update'>, id: number, issue: Iss
   return db.update(envois).set({
     statut: issue.statut, detail: issue.detail?.slice(0, 200) ?? null, gmailMessageId: issue.gmailMessageId ?? null,
     ...(issue.statut === 'envoye' ? { envoyeLe: issue.envoyeLe ?? sqlBrut`now()` } : {}),
-  }).where(and(eq(envois.id, id), inArray(envois.statut, [...depuis])));
+  }).where(and(eq(envois.id, id), inArray(envois.statut, [...depuis]))).returning({ id: envois.id });
 }
 
 // Lot L14 (constat CR1) : levée d'un envoi automatique `ambigu` par l'administration. La réconciliation ne le sort jamais d'`ambigu` quand le

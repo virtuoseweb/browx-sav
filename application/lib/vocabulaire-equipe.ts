@@ -427,6 +427,11 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   envoi_annule_mouvement_plus_recent: 'Colis sans mouvement récent au moment de l\'envoi : à vérifier',
   envoi_annule_trop_tard_a_revoir: 'Annulation ou modification trop tard, à revoir au moment de l\'envoi : à vous de répondre',
   envoi_annule_commande_deja_traitee: 'Commande annulée, remboursée, retournée ou introuvable au moment de l\'envoi : à vérifier',
+  // Lot 3 : la conversation du dossier refuse l'envoi juste avant l'appel.
+  envoi_annule_conversation_gelee: 'L\'équipe a repris cette demande avant l\'envoi : à vous de répondre',
+  envoi_annule_conversation_deux_questions: 'Une question attend déjà la réponse de la cliente : à regarder',
+  envoi_annule_conversation_relance_hors_echeance: 'Relance prévue hors de son échéance : à regarder',
+  envoi_annule_conversation_sujet_pris: 'Un autre e-mail est déjà prévu ou parti sur ce message : à vérifier',
   // Revue adverse du 2026-11-17, tour 2 : réclamation Futurlog (F2, F3) retenue, la commande relue dans Shopify n'est plus à réclamer ou pas lue.
   ticket_commande_deja_traitee: 'Réclamation non envoyée : commande annulée, remboursée, retournée ou introuvable, à vérifier',
   ticket_commande_illisible: 'Réclamation non envoyée : commande pas lue dans Shopify, à vérifier',
@@ -625,6 +630,28 @@ export const NOM_INDISPONIBLE = 'Nom indisponible';
 // --- Lot U4 : Demandes et page d'une demande (docs/ux-equipe.md §3.2, §3.3), clés ajoutées en fin de fichier ---
 
 // Liste des demandes : contrôle segmenté (paramètre d'URL `vue`, défaut « a-vous » : ce qui attend une personne passe avant), filtre Sujet.
+// Lot 3, MODELES-JOURNAL-VISIBLE (H11) : qui a changé une réponse type et quand (components/historique-modele-equipe.tsx).
+export const HISTORIQUE_EQUIPE = {
+  titre: 'Les changements de ce texte',
+  modifie: (date: string, qui: string) => `Changé le ${date} par ${qui}`,
+  enVigueur: 'en vigueur',
+  origine: 'Texte d’origine de Brow.X',
+  enPlus: 'Les changements plus anciens ne sont pas affichés.',
+} as const;
+
+// Lot 3, VUE-ATTENTES-CONVERSATION : ce que le service attend, dans l'onglet « En attente » (components/attentes-conversation.tsx).
+export const ATTENTES_CONVERSATION = {
+  titre: 'Ce que le service attend',
+  legende: 'Demandes en attente, avec leur ancienneté',
+  aide: 'Futurlog répond toujours : ces demandes restent ici, sans relance, jusqu’à sa réponse. Le service ne relance pas encore les clientes : à vous de relancer une cliente sans réponse.',
+  illisible: 'Les attentes du service n’ont pas pu être lues.',
+  type: { cliente: 'Réponse de la cliente', futurlog: 'Réponse de Futurlog', equipe: 'Un geste de votre équipe', evenement: 'Un événement à venir' },
+  qui: { cliente: 'La cliente', futurlog: 'Futurlog', equipe: 'À vous', evenement: 'Le service' },
+  prise: 'votre équipe s’en occupe',
+  demande: 'Demande', // sujet inconnu : jamais un numéro de demande
+  depuis: (j: number) => (j === 0 ? 'depuis aujourd’hui' : `depuis ${j} jour${j > 1 ? 's' : ''}`),
+} as const;
+
 export const DEMANDES = {
   titre: 'Demandes',
   ongletNavigateur: 'Demandes · SAV Brow.X',
@@ -1116,6 +1143,15 @@ export const PERIODES_DERNIERE_LIBELLES: Record<PeriodeDerniere, string> = {
 // Chaque geste garde son nom du bouton au message de retour : « Mettre en pause » → « Le service est en pause », « Couper » → « coupés ».
 const plurielU7 = (n: number) => (n > 1 ? 's' : '');
 export const REGLAGES_EQUIPE = {
+  // Lot 3 : délai avant la relance unique de la cliente (une question restée sans réponse). Aujourd'hui, la relance n'est que simulée.
+  relance: 'Relance de la cliente',
+  relancePhrase: 'Quand une cliente ne répond pas à une question, le service la relancera une seule fois, après ce délai. Pour l’instant, aucune relance n’est envoyée : rien ne part.',
+  relanceJours: (n: number) => `${n} jour${n > 1 ? 's' : ''} ouvré${n > 1 ? 's' : ''}`,
+  parDefaut: '(par défaut)',
+  relanceIllisible: 'Délai illisible : le délai par défaut s’applique',
+  relanceChamp: 'Délai en jours ouvrés (1 à 30)',
+  relanceConfirmer: 'Je confirme le nouveau délai avant la relance.',
+  relanceBouton: 'Changer le délai',
   service: 'Le service',
   parSujet: 'Par sujet',
   confirmerPause: 'Plus rien ne part, ni mes réponses ni les vôtres. Seul Simon peut relancer.',
@@ -1160,6 +1196,7 @@ export const FAIT_REGLAGE_EQUIPE: Record<string, string> = {
   interrupteur_arret: 'C’est fait.',
   envoi_manuel_actif: 'Vos envois sont coupés. Seul Simon peut les rouvrir.',
   agent_actif: 'L’agent est coupé. Seul Simon peut le rouvrir.',
+  relance_delai_jours_ouvres: 'Le nouveau délai est enregistré.',
 };
 export const FAIT_REGLAGE_AUTRE = 'C’est enregistré.';
 export const INCHANGE_REGLAGE = 'Rien à changer : c’était déjà fait.';

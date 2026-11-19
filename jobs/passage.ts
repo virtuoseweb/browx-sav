@@ -32,6 +32,10 @@
 // Code de sortie : 0 passage réussi ou rien à faire (hors créneau, créneau déjà réussi, interrupteur, verrou tenu pour `manuels` et les lancements
 // manuels ombre, brouillon, envoi) ; 1 configuration, système ou lecture en échec, et verrou encore tenu au bout de l'attente pour le planifié,
 // `courant`, `fil` et `campagne` (lot L12 : un créneau perdu n'est jamais un succès muet ; prendreVerrouDuPassage).
+import { echeancesOuvertes } from '../store/conversations.ts';
+import { jouerEcheances } from './echeances.ts';
+import { lireReponse } from '../core/conversation.ts';
+import type { EtatConversation } from '../core/conversation.ts';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { inArray, sql as sqlBrut } from 'drizzle-orm';
@@ -900,6 +904,12 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         historyId: f === null || rejeu !== null ? null : lusHistoryIds.get(id) ?? null, clientConnu: clientsConnus.get(id) ?? null,
         identite: identites.get(id) ?? null,
         categorieFormulaire: f !== null && f.canal === 'formulaire' ? categorieCanonique(f.categorie) : null,
+        // LECTURE-REPONSE-BRANCHEMENT : le message lu dans l'état de la conversation de son dossier (store/conversations.ts lireReponseEnBase), jamais
+        // en rejeu (etat null : stockage.enregistrer n'écrit que la décision, ni dossier ni conversation) ; le texte reste en mémoire. Langue du
+        // classifieur A (sinon B) : G14, une formule hors du français ne clôt jamais.
+        ...(f === null ? {} : {
+          reponse: { lire: (c: EtatConversation) => lireReponse(c, { texte: texteUnite(f), pieces: f.piecesJointes }), langue: A?.langue ?? B?.langue ?? null, le: new Date(f.recuLe) },
+        }),
       },
     );
     compter('decisions');
@@ -1258,6 +1268,14 @@ export async function clorePuisControler(
   if (rejeu !== null) return;
   const lignes = await controles();
   if (lignes.length > 0) ecrire(`## Alertes\n\n${lignes.map((l) => `- ${l}`).join('\n')}\n`);
+}
+
+// ECHEANCE-BRANCHEMENT : le job d'échéance du passage (main), sous l'interrupteur `echeances_actives` (coupé par défaut : aucune lecture, aucun
+// compte), jamais en rejeu, pour un fil ou une campagne. Rend les comptes echeances_*.
+export async function echeancesDuPassage(db: Db, p: { rejeu: number | null; fil: string | null; campagne: number | null }, maintenant: Date): Promise<Record<string, number>> {
+  if (p.rejeu !== null || p.fil !== null || p.campagne !== null || !(await echeancesOuvertes(db))) return {};
+  const e = await jouerEcheances(db, maintenant);
+  return { echeances_lues: e.lues, echeances_relances: e.relances, echeances_equipe: e.equipe, echeances_closes: e.closes, echeances_deja: e.deja };
 }
 
 // Envois dus de fin de passage, APRÈS le contrôle du disjoncteur sur les décisions qui viennent d'être écrites (jobs/actions.ts relit l'état
@@ -1644,6 +1662,9 @@ async function main(argv: string[]): Promise<number> {
         if (campagneCible !== null && bilan.issues) bilan.comptes.cibles_ecrites = await ecrireIssuesPassage(base.db, campagneCible, bilan.issues);
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
         if (ecriture !== null && plan.dusApres) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
+        // ECHEANCE-BRANCHEMENT : job d'échéance des conversations, sous son interrupteur (coupé par défaut), jamais en rejeu, pour un fil ou une campagne.
+        // Il n'écrit jamais dans `envois` : une relance due est journalisée `prevu` (jobs/echeances.ts). Comptes : echeances_*.
+        bilan.comptes = { ...bilan.comptes, ...await echeancesDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, new Date()) };
         // Lot IA-2 (S7) : l'enquête préparée, APRÈS ces envois (et les manuels du début) : un appel lent à Claude ne retarde aucun envoi.
         await enqueterApresEnvois(bilan);
         await classerApresEnvois(bilan);

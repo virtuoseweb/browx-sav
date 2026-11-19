@@ -1,7 +1,7 @@
 // Conversation aux rangs 2 et suivants (lot 3, tranche 3c, migration 0044) : état d'une conversation par dossier et journal de ses étapes, en ajout seul.
 // Listes fermées : core/conversation.ts (ETAPES, ATTENTES, TYPES_EVENEMENT). Aucune colonne de texte de cliente : codes, dates et compteurs seulement.
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ATTENTES, ETAPES } from '../core/conversation.ts';
 import { dossiers } from './schema.ts';
 
@@ -50,8 +50,13 @@ export const etapesConversation = pgTable('etapes_conversation', {
   issue: text('issue').notNull(),
   versionMoteur: text('version_moteur').notNull(),
   creeLe: instant('cree_le').notNull().defaultNow(),
+  // Migration 0045 : sujet d'un envoi (core/conversation.ts sujetEnvoi) ; une seule ligne d'envoi prévue ou partie par dossier et sujet.
+  sujet: text('sujet'),
 }, (t) => [
   unique('etapes_conversation_evenement_unique').on(t.dossierId, t.evenement),
+  uniqueIndex('etapes_conversation_sujet_unique').on(t.dossierId, t.sujet)
+    .where(sql`${t.sujet} is not null and ${t.codeModele} is not null and ${t.issue} in ('prevu', 'envoye')`),
+  check('etapes_conversation_sujet', sql`${t.sujet} is null or ${t.sujet} ~ '^(message|echeance|mail_futurlog|feu_vert|retour_stock|renvoi_cree|renvoi_expedie|perte_marquee|modification_confirmee|paiement_recu):[^[:space:]]{1,120}$'`),
   check('etapes_conversation_evenement', sql`${t.evenement} ~ '^(message|echeance|mail_futurlog|feu_vert|retour_stock|renvoi_cree|renvoi_expedie|perte_marquee|modification_confirmee|paiement_recu):[^[:space:]]{1,120}$'`),
   check('etapes_conversation_source', sql`${t.source} in (${liste(SOURCES_ETAPE)})`),
   check('etapes_conversation_issue', sql`${t.issue} in (${liste(ISSUES_ETAPE)})`),

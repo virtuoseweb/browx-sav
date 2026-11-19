@@ -267,6 +267,11 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   // Revue du lot 5 : faits de T13 (« trop tard ») relus à l'instant de l'envoi (jobs/actions.ts, suiviPermis, gardeTemporelle).
   envoi_annule_trop_tard_a_revoir: 'Réponse annulée : « trop tard » n\'est plus sûr à l\'envoi (colis immobile ou décision d\'un autre jour)',
   envoi_annule_commande_deja_traitee: 'Réponse annulée : commande annulée, remboursée, retournée ou introuvable dans Shopify à l\'envoi',
+  // Lot 3, CONVERSATION-PRODUCTEUR-ENVOI : refus de la conversation du dossier juste avant l'envoi (store/conversations.ts reserverEnvoi).
+  envoi_annule_conversation_gelee: 'Réponse annulée : l\'équipe a repris la conversation de ce dossier',
+  envoi_annule_conversation_deux_questions: 'Réponse annulée : une question attend déjà la cliente (jamais deux de suite)',
+  envoi_annule_conversation_relance_hors_echeance: 'Réponse annulée : une relance ne part qu\'à son échéance',
+  envoi_annule_conversation_sujet_pris: 'Réponse annulée : un autre e-mail est déjà prévu ou parti sur ce message',
   // Revue adverse du 2026-11-17, tour 2 : commande relue dans Shopify juste avant le ticket F2 ou F3 d'un dossier validé (jobs/actions.ts).
   ticket_commande_deja_traitee: 'Réclamation non envoyée : commande annulée, remboursée, retournée ou introuvable dans Shopify',
   ticket_commande_illisible: 'Réclamation non envoyée : commande illisible dans Shopify',

@@ -76,7 +76,7 @@ import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.t
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { partNonLatine } from '../core/route.ts';
-import { CONVERSATION_INITIALE, apresEnvoi, apresReponse, conversationLue } from '../core/conversation.ts';
+import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, conversationLue, echeancesSimulees } from '../core/conversation.ts';
 import type { EtatConversation } from '../core/conversation.ts';
 import { lireCorpsFuturlog } from '../core/futurlog-mail.ts';
 import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
@@ -1010,11 +1010,21 @@ const ENVOIS_SIMULES_MAX = 20;
 export const envoiSimule = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'>): boolean =>
   s.routeAujourdhui !== 'exception' && s.routeAujourdhui !== 'aucune_action' && s.codeMessage !== null;
 
-// Conversation simulée d'un rang : un rang suivant est une réponse de la cliente (lue « autre » : le texte n'est pas relu ici, toute réponse annule
-// l'échéance et termine une attente de la cliente vers l'équipe), puis l'envoi simulé et la réclamation F1 produisent l'état (apresEnvoi ; un envoi
-// refusé, deux questions de suite par exemple, laisse l'état inchangé). Jamais d'échéance jouée ici (suite RELANCE-SIMULEE).
-function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date): EtatConversation {
-  let c = avant === null ? CONVERSATION_INITIALE : apresReponse(avant.conversation ?? CONVERSATION_INITIALE, 'autre', le);
+// Conversation simulée d'un rang : RELANCE-SIMULEE d'abord, les échéances tombées avant ce message de la cliente sont jouées (core/conversation.ts
+// echeancesSimulees : une relance unique si son code est validé, porte H8, puis la fin d'attente ; `garde` : l'équipe reprend au lieu de clore) ; puis
+// le rang est une réponse de la cliente (lue « autre » : le texte n'est pas relu ici, toute réponse annule l'échéance et termine une attente de la cliente
+// vers l'équipe), puis l'envoi simulé et la réclamation F1 produisent l'état (apresEnvoi ; un envoi refusé, deux questions de suite par exemple, laisse
+// l'état inchangé). Une relance simulée se lit dans la conversation laissée (relances = 1), jamais envoyée.
+export interface FaitsEcheanceSimulee { relanceValidee: (code: string) => boolean; garde: boolean }
+const ECHEANCES_FERMEES: FaitsEcheanceSimulee = { relanceValidee: () => false, garde: true };
+function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date, f: FaitsEcheanceSimulee): EtatConversation {
+  let c = CONVERSATION_INITIALE;
+  if (avant !== null) {
+    const depart = avant.conversation ?? CONVERSATION_INITIALE;
+    const code = depart.modeleAttendu === null ? undefined : RELANCE_DE[depart.modeleAttendu];
+    const ech = echeancesSimulees(depart, le, { relanceValidee: code !== undefined && f.relanceValidee(code), garde: f.garde });
+    c = apresReponse(ech.etat, 'autre', le);
+  }
   const produire = (code: string): void => { const r = apresEnvoi(c, code, le); if (!('refus' in r)) c = r.etat; };
   if (envoiSimule(sortie)) produire(sortie.codeMessage!);
   if (sortie.actions.includes('F1')) produire('F1');
@@ -1022,10 +1032,11 @@ function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'r
 }
 const estInitiale = (c: EtatConversation): boolean => JSON.stringify(c) === JSON.stringify(CONVERSATION_INITIALE);
 
-export function etatApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date): EtatSimule {
+// `f` : porte H8 des codes de relance et garde de fin d'attente ; absent : aucune relance validée et l'équipe reprend (jamais une clôture supposée).
+export function etatApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date, f: FaitsEcheanceSimulee = ECHEANCES_FERMEES): EtatSimule {
   const base = avant ?? ETAT_SIMULE_VIDE;
   const envoie = envoiSimule(sortie);
-  const conversation = conversationApresRang(avant, sortie, le);
+  const conversation = conversationApresRang(avant, sortie, le, f);
   return {
     ...(estInitiale(conversation) ? {} : { conversation }),
     modeleDejaEnvoye: envoie ? sortie.codeMessage : base.modeleDejaEnvoye,

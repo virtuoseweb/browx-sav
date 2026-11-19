@@ -7,6 +7,7 @@
 // disjoncteur ouvert, plafond baissé) est permis à toute adresse autorisée ; ce qui peut faire partir des envois (tout le reste) est réservé
 // au rôle admin (ADRESSES_ADMIN). Fermer un disjoncteur exige en plus la case « jeu d'or et 20 actions en ombre vérifiés » (docs/routage.md
 // §8.4), notée dans le journal comme --accord-simon de jobs/disjoncteur.ts. Toute modification exige une confirmation explicite.
+import { CLE_ECHEANCES, CLES_DELAIS, delaisDeValeurs, echeancesOuvertesDeValeur } from './conversations.ts';
 import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
@@ -19,7 +20,7 @@ import { exceptionHorsRouteur } from '../jobs/entree.ts';
 import { ecrireDecision } from './db.ts';
 import type { EtatFil } from '../core/route/types.ts';
 import { lireBlocagesRelance } from './relance-fil.ts';
-import { gelerDossier, rendreDossier } from './conversations.ts';
+import { gelerDossier, libererEnvoi, rendreDossier } from './conversations.ts';
 import { DETAIL_LEVEE, requeteLeverManuelAmbigu } from './envois-manuels.ts';
 import { CLES_AGENT, sensAgent, valeurAgent } from './agent.ts';
 import { CLE_PLAFOND_COUT } from './appels-ia.ts';
@@ -75,9 +76,15 @@ export { CLE_FILS_REJOUES };
 // fait travailler l'IA). Ouvert, il ne joue qu'en ombre (jobs/ombre-humain.ts) : aucun passage réel ne l'appelle. Recopiée ici pour ne pas charger le
 // routeur dans l'application ; store/reglages.test.ts vérifie l'égalité.
 export const CLE_MOTEUR = 'moteur_actif';
+// Job d'échéance des conversations (store/conversations.ts CLE_ECHEANCES) : seul `oui` ouvre, réservé à l'administration dans les deux sens. Ouvert,
+// aucun e-mail ne part (relance journalisée en ombre).
+export { CLE_ECHEANCES };
+// REGLAGES-DELAIS-ECRAN : délai de la relance unique à la cliente, en jours ouvrés (1 à 30, défaut 4 du registre ; store/conversations.ts lireDelais).
+// Réglable par toute l'équipe (H9 : les règles du dossier sont modifiables par l'équipe ; aucun envoi n'en dépend tant que la relance reste en ombre).
+export const CLE_DELAI_RELANCE = CLES_DELAIS.relance;
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
-  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR,
+  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE,
 ];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
@@ -105,6 +112,8 @@ const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
 export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR) return brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_DELAI_RELANCE) return String(delaisDeValeurs((c) => (c === cle ? brute : null)).relance);
   if (cle === CLE_LECTURE_PIECES) return lectureOuverte(brute) ? 'oui' : 'non';
   if (cle === CLE_FILS_REJOUES) return String(ombreFilsDeValeur(brute));
   if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
@@ -139,6 +148,8 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
+  if (cle === CLE_ECHEANCES) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_DELAI_RELANCE) return 'arret'; // permis à l'équipe dans les deux sens : un délai ne fait partir aucun e-mail (relance en ombre)
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
   if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart'; // mode_cron compris : le plafond du planifié se baisse à ombre seulement
@@ -216,7 +227,7 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     const illisible = avantEffectif === null && !(d.cle === 'interrupteur_arret' && apres === 'oui');
     if ((illisible || sensDuChangement(d.cle, avant, apres) === 'depart') && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // L'enquête par dossier (lot IA-2) appelle Claude : réservée à l'administration dans les deux sens (brief U7), couper compris.
-    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     const fermeture = d.cle.startsWith('disjoncteur_') && apres === 'ferme';
     if (fermeture && !d.verifie) throw new RefusReglage('verification_requise');
     await requeteEcrireParametre(tx, d.cle, apres);
@@ -330,6 +341,7 @@ export async function leverBlocageEnvoi(db: Db, d: { auteur: string; role: Role;
   return db.transaction(async (tx) => {
     const [l] = await requeteLeverEnvoiAmbigu(tx, d.id, d.dossierId, DETAIL_LEVEE);
     if (l === undefined) return 'plus_ambigu';
+    await libererEnvoi(tx, l.id); // revue adverse du lot 3 : la réservation du journal de conversation repasse `annule`, le sujet est libre
     await tx.insert(journalReglages).values({ auteur, cle: CLE_LEVEE_ENVOI, avant: 'ambigu', apres: 'annule', motif: `envoi ${l.id}` });
     return 'leve';
   });
@@ -374,8 +386,9 @@ export const VERSION_MAIN_PRISE = 'main-prise';
 async function annulerEnvoisDuFil(tx: Pick<Db, 'select' | 'update' | 'insert'>, filId: string): Promise<void> {
   const lignes = await tx.update(envois).set({ statut: 'annule', detail: 'fil_repris' })
     .where(and(eq(envois.filId, filId), inArray(envois.statut, ['planifie', 'prevu'])))
-    .returning({ passageId: envois.passageId, messageId: envois.messageId });
+    .returning({ id: envois.id, passageId: envois.passageId, messageId: envois.messageId });
   for (const e of lignes) {
+    await libererEnvoi(tx, e.id); // une ligne `prevu` réservée (store/conversations.ts reserverEnvoi) repasse `annule` : le sujet est libre
     await ecrireDecision(tx, {
       passageId: e.passageId, filId, messageGmail: `envoi:${e.messageId}`, versionRouteur: VERSION_MAIN_PRISE,
       sortie: exceptionHorsRouteur('envoi_annule_fil_repris', '§6'), A: null, B: null, tokens: null, demandeurHache: null, numerosExtraits: [],

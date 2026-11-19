@@ -27,12 +27,13 @@ import { FLUX, reglagesEnvoiManuel } from '../../../../store/db.ts';
 import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX, comptesDuJour, jourDeParis } from '../../../../store/agent.ts';
 import type { ComptesDuJour } from '../../../../store/agent.ts';
 import { modelesEffectifs } from '../../../../store/modeles.ts';
-import { CLE_CAMPAGNE_JOURNAL, CLE_ENQUETE, CLE_LANCEMENT, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, CLE_LECTURE_PIECES, CLE_LEVEE_MANUEL, CLE_FILS_REJOUES, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
-import { LIBELLES_AGENT, LIBELLE_ENQUETE, LIBELLE_PROPOSITION, LIBELLE_SOUS_CATEGORIE, LIBELLE_LECTURE_PIECES, LIBELLE_OMBRE_FILS, MODELES_AGENT, etatEnvois, libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
+import { CLE_CAMPAGNE_JOURNAL, CLE_ENQUETE, CLE_LANCEMENT, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, CLE_LECTURE_PIECES, CLE_LEVEE_MANUEL, CLE_FILS_REJOUES, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, CLE_DELAI_RELANCE, CLE_ECHEANCES, reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
+import { LIBELLES_AGENT, LIBELLE_ENQUETE, LIBELLE_PROPOSITION, LIBELLE_SOUS_CATEGORIE, LIBELLE_LECTURE_PIECES, LIBELLE_OMBRE_FILS, LIBELLE_ECHEANCES, LIBELLE_DELAI_RELANCE, MODELES_AGENT, etatEnvois, libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE, agentQuestions } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
 import { ChampOmbreFils } from './champ-ombre-fils.tsx';
+import { ChampDelaiRelance } from './champ-delai-relance.tsx';
 import { lireEtatService } from './etat-lu.ts';
 import './reglages.css';
 
@@ -45,7 +46,7 @@ const REFUS: Record<string, string> = {
   reserve_admin: 'Refusé : ce changement peut faire partir des envois, il est réservé aux adresses d\'administration.',
   confirmation_requise: 'Refusé : la case de confirmation n\'était pas cochée.',
   verification_requise: 'Refusé : fermer un disjoncteur demande de cocher la vérification du jeu d\'or et des 20 actions en ombre.',
-  valeur_invalide: 'Refusé : valeur invalide (destinataires des alertes : des adresses e-mail valides, 10 au plus ; conversations rejouées : un nombre entier de 1 à 100).',
+  valeur_invalide: 'Refusé : valeur invalide (destinataires des alertes : des adresses e-mail valides, 10 au plus ; conversations rejouées : un nombre entier de 1 à 100 ; relance de la cliente : un nombre entier de 1 à 30 jours).',
   cle_inconnue: 'Refusé : réglage inconnu.',
   auteur_invalide: 'Refusé : adresse de session illisible.',
   jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement.',
@@ -58,6 +59,7 @@ const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
 // Nom de chaque réglage en clair ; la clé technique (envoi_actif, mode_flux_1…) n'apparaît qu'en infobulle (docs/design.md §7).
 const LIBELLES: Record<string, string> = {
   ...LIBELLES_AGENT, [CLE_ENQUETE]: LIBELLE_ENQUETE, [CLE_PROPOSITION]: LIBELLE_PROPOSITION, [CLE_SOUS_CATEGORIE]: LIBELLE_SOUS_CATEGORIE, [CLE_LECTURE_PIECES]: LIBELLE_LECTURE_PIECES, [CLE_FILS_REJOUES]: LIBELLE_OMBRE_FILS,
+  [CLE_ECHEANCES]: LIBELLE_ECHEANCES, [CLE_DELAI_RELANCE]: LIBELLE_DELAI_RELANCE,
   interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
   alertes_actives: 'Alertes par e-mail', alertes_destinataires: 'Destinataires des alertes', mode_cron: 'Mode du passage planifié',
   plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé', [CLE_RELANCE_FIL]: 'Flux relancé pour un fil',
@@ -107,6 +109,24 @@ function Bascule({ cle, valeur, bouton, effet, arret, reserve, role, children }:
 
 const ouiNon = (actif: Famille, coupe: Famille, texteOui: string, texteNon: string) => (v: string) =>
   (v === 'oui' ? { texte: texteOui, famille: actif } : { texte: texteNon, famille: coupe });
+
+// Lot 3 : job d'échéance des conversations (interrupteur echeances_actives, administration seule dans les deux sens). Ouvert, aucun e-mail ne part.
+function Echeances({ r, role }: { r: ReglageAffiche; role: Role }) {
+  const ouvert = r.effective === 'oui';
+  return (
+    <div className="carte" data-reglage={CLE_ECHEANCES}>
+      <Titre cle={CLE_ECHEANCES} />
+      <Valeur r={r} rendu={ouiNon('etat-envoi', 'etat-ombre', 'ouvertes', 'coupées')} />
+      <p className="secondaire marge-nulle">
+        Ouvertes, les échéances des conversations sont jouées à chaque passage : relance unique de la cliente notée en ombre (aucun e-mail ne part),
+        puis fin d&apos;attente. Une attente de Futurlog n&apos;a jamais d&apos;échéance.
+      </p>
+      {ouvert
+        ? <Bascule cle={CLE_ECHEANCES} valeur="non" bouton="Couper les échéances" effet="les échéances ne sont plus jouées" arret reserve role={role} />
+        : <Bascule cle={CLE_ECHEANCES} valeur="oui" bouton="Ouvrir les échéances" effet="les échéances sont jouées à chaque passage, sans aucun envoi" arret={false} reserve role={role} />}
+    </div>
+  );
+}
 
 function Interrupteurs({ r, role }: { r: Record<string, ReglageAffiche>; role: Role }) {
   const arret = r.interrupteur_arret!;
@@ -613,6 +633,9 @@ async function VueEquipe({ r, role, usage }: { r: Record<string, ReglageAffiche>
               </p>
             )}
         </Rangee>
+        <Rangee id="relance" titre={REGLAGES_EQUIPE.relance}>
+          <ChampDelaiRelance r={r[CLE_DELAI_RELANCE]!} action={changer} />
+        </Rangee>
         <Rangee
           id="reponses" titre={REGLAGES_EQUIPE.reponsesTypes}
           geste={<Link className="bouton bouton-secondaire" href="/modeles" aria-describedby="rangee-reponses">{REGLAGES_EQUIPE.lesVoir}</Link>}
@@ -676,7 +699,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
         </div>
         <Section titre="Service" id="titre-service"><Interrupteurs r={r} role={role} /></Section>
         <Section titre="Agent IA" id="titre-agent"><AgentTechnique r={r} role={role} usage={usage} /></Section>
-        <Section titre="Mesure d'ombre" id="titre-ombre"><div className="cartes rg-cartes"><ChampOmbreFils r={r[CLE_FILS_REJOUES]!} action={changer} /></div></Section>
+        <Section titre="Mesure d'ombre" id="titre-ombre"><div className="cartes rg-cartes"><ChampOmbreFils r={r[CLE_FILS_REJOUES]!} action={changer} /><Echeances r={r[CLE_ECHEANCES]!} role={role} /></div></Section>
         <Section titre="Passage planifié" id="titre-planifie"><PassagePlanifie r={r.mode_cron!} role={role} /></Section>
         <Section titre="Flux" id="titre-flux"><Flux r={r} role={role} /></Section>
         <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement modeCron={modeCron} /></Section>

@@ -2,6 +2,7 @@
 // (jobs/entree.ts, lireMailFuturlog). Codes seulement : aucun texte client, aucune URL, aucun nom. L'interrupteur `enquete_active` est lu
 // ici dans `parametres` (absent ou toute valeur autre que `oui` = coupé) ; réglable depuis Réglages par l'administration seule, pour l'ouvrir
 // comme pour le couper (store/reglages.ts, changerReglage, lot U7).
+import { mailFuturlogResolu } from './conversations.ts';
 import { and, count, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { DepotEnquete, DossierAEnqueter, SortieEnquete } from '../core/enquete.ts';
 import { CLE_INTERRUPTEUR, MODELE_ENQUETE } from '../core/enquete.ts';
@@ -110,9 +111,15 @@ export async function rattacherMailFuturlog(
     .where(and(eq(tickets.ticketFuturlog, m.ticket), isNotNull(tickets.dossierId)));
   if (dossiers.length === 0) return 'ticket_inconnu';
   if (dossiers.length > 1) return 'ticket_ambigu';
-  const ecrits = await db.insert(mailsFuturlog)
-    .values({ ticketFuturlog: m.ticket, dossierId: dossiers[0]!.dossierId!, statut: m.statut, recuLe: new Date(m.recuLe), messageGmail: m.messageGmail })
-    .onConflictDoNothing({ target: mailsFuturlog.messageGmail })
-    .returning({ id: mailsFuturlog.id });
-  return ecrits.length === 0 ? 'deja_rattache' : 'rattache';
+  // CONVERSATION-EVENEMENT-FUTURLOG : un mail « resolue » neuf lève la réclamation ouverte de la conversation du dossier, dans la même transaction
+  // (store/conversations.ts mailFuturlogResolu, clé unique `mail_futurlog:<id>`). Le contenu du mail n'est jamais lu comme une issue : l'équipe reprend.
+  return db.transaction(async (tx) => {
+    const ecrits = await tx.insert(mailsFuturlog)
+      .values({ ticketFuturlog: m.ticket, dossierId: dossiers[0]!.dossierId!, statut: m.statut, recuLe: new Date(m.recuLe), messageGmail: m.messageGmail })
+      .onConflictDoNothing({ target: mailsFuturlog.messageGmail })
+      .returning({ id: mailsFuturlog.id });
+    if (ecrits.length === 0) return 'deja_rattache' as const;
+    if (m.statut === 'resolue') await mailFuturlogResolu(tx, dossiers[0]!.dossierId!, ecrits[0]!.id, new Date(m.recuLe));
+    return 'rattache' as const;
+  });
 }

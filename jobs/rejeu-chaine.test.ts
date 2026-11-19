@@ -26,6 +26,19 @@ describe('etatApresRang : ce que le service aurait laissé après un rang', () =
     assert.deepEqual([r3.conversation?.attenteDe, r3.conversation?.echeanceLe], ['futurlog', null], 'H10 c : jamais d\'échéance vers Futurlog');
     assert.deepEqual(etatSimuleLu(JSON.parse(JSON.stringify(r3))), r3, 'relue en base, identique');
   });
+  it('RELANCE-SIMULEE : une échéance tombée avant le rang suivant est jouée (relance unique si validée, puis l\'équipe reprend) ; avant l\'échéance : rien', () => {
+    const r1 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T4', actions: [] }, LE);
+    assert.equal(r1.conversation?.attenteDe, 'cliente');
+    const tard = new Date(LE.getTime() + 60 * 86_400_000);
+    const valide = { relanceValidee: () => true, garde: true };
+    const r2 = etatApresRang(r1, { routeAujourdhui: 'exception', codeMessage: null, actions: [] }, tard, valide);
+    assert.deepEqual([r2.conversation?.relances, r2.conversation?.attenteDe, r2.conversation?.echeanceLe], [1, 'equipe', null], 'une relance, jamais deux, puis l\'équipe');
+    const sansPorte = etatApresRang(r1, { routeAujourdhui: 'exception', codeMessage: null, actions: [] }, tard);
+    assert.deepEqual([sansPorte.conversation?.relances, sansPorte.conversation?.attenteDe], [0, 'equipe'], 'porte H8 fermée par défaut : aucune relance');
+    const tot = etatApresRang(r1, { routeAujourdhui: 'exception', codeMessage: null, actions: [] }, new Date(LE.getTime() + 86_400_000), valide);
+    assert.deepEqual([tot.conversation?.relances, tot.conversation?.attenteDe], [0, 'equipe'], 'réponse avant l\'échéance : aucune relance');
+    assert.deepEqual(etatSimuleLu(JSON.parse(JSON.stringify(r2))), r2);
+  });
   it('revue adverse 3c : rang 1 T2 et F1, rang 2 T9 (question) : la réclamation ouverte reste dans l\'état simulé, et l\'état tient dans la table', () => {
     const r1 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T2', actions: ['F1'] }, LE);
     assert.deepEqual([r1.conversation?.attenteDe, r1.conversation?.reclamationDepuis], ['futurlog', LE.toISOString()]);
