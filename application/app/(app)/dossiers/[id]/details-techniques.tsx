@@ -26,7 +26,7 @@ import type { EtatMain, Role } from '../../../../../store/reglages.ts';
 import type { DossierResume, ElementChronologie } from '../../../../../store/vue-client.ts';
 import { EtatFuturlog } from '../../commandes/etat-futurlog.tsx';
 import { annuler } from './commandes-envoi-manuel.ts';
-import { lever, leverEnvoi } from './commandes-relance.ts';
+import { lever, leverEnvoi, leverTicket } from './commandes-relance.ts';
 import { prendre, rendre } from './commandes-main.ts';
 import { rouvrir, traiter } from '../../exceptions/commandes-exceptions.ts';
 import type { DonneesDemande } from './vue-equipe.tsx';
@@ -139,6 +139,18 @@ function EtapeEffet({ e, enTour, origine = null, message = null, levee }: { e: E
           <Marqueur famille={s.famille} titre={e.detail ?? e.statut}>{s.libelle}</Marqueur>
           {suite}
         </span>
+        {/* LEVEE-TICKET-AMBIGU (lot C) : un ticket sans issue sûre compte comme réclamation ouverte tant qu'il n'est pas levé ; levée réservée à l'administration. */}
+        {(e.statut === 'ambigu' || e.statut === 'prevu') && (levee.role === 'admin' ? (
+          <form action={leverTicket} className="form-ligne formulaire" data-levee-ticket={e.id}>
+            <input type="hidden" name="dossier" value={levee.dossierId} />
+            <input type="hidden" name="id" value={e.id} />
+            <label className="rg-case">
+              <input type="checkbox" name="verifie" value="oui" required />
+              <span>J&apos;ai vérifié dans MyFuturLog qu&apos;aucun ticket n&apos;existe pour cette commande</span>
+            </label>
+            <button type="submit" className="bouton bouton-secondaire">Lever la réclamation</button>
+          </form>
+        ) : <span className="secondaire">réclamation à vérifier : levée réservée à l&apos;administration</span>)}
       </Etape>
     );
   }
@@ -345,6 +357,7 @@ const REFUS: Record<string, string> = {
   // Lot L7a : relance du flux et levée d'un blocage.
   reserve_admin: 'Refusé : réservé aux adresses d\'administration.', confirmation_requise: 'Refusé : la case de confirmation n\'était pas cochée.',
   verification_requise: 'Refusé : cocher la vérification dans Gmail.', plus_ambigu: 'Rien à lever : le message n\'est plus d\'issue incertaine.',
+  verification_futurlog: 'Refusé : cocher la vérification dans MyFuturLog.', ticket_plus_ambigu: 'Rien à lever : la réclamation n\'est plus incertaine (ou est en cours d\'envoi depuis moins d\'une heure).',
   fil_invalide: 'Refusé : identifiant de fil invalide.', jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement (GITHUB_JETON_DECLENCHEUR).',
   fil_ecarte: 'Refusé : ce fil n\'est pas une demande à décider (rebond, réponse automatique, notre adresse).',
   envoi_automatique_en_attente: 'Refusé : une réponse automatique est planifiée, prévue ou d\'issue inconnue sur ce fil.',
@@ -380,6 +393,7 @@ const MANUEL = (depart: string | null): Record<string, string> => {
     annule: 'Envoi annulé.',
     leve: 'Blocage levé : le message est noté non parti (journalisé). Le fil peut recevoir un nouveau message ou être relancé.',
     leve_envoi: 'Blocage levé : la réponse automatique est notée non partie (journalisé). Le dossier peut recevoir une réponse.',
+    leve_ticket: 'Réclamation levée : elle ne compte plus comme ouverte (journalisé). Rien n\'a été envoyé à Futurlog.',
   };
 };
 

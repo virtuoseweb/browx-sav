@@ -3,6 +3,7 @@
 // `historique_lu` : un historique absent vaut lu, comme dans le routeur (core/route.ts, clienteACommandeAvantLeMessage) ; le passage le pose toujours.
 import type { CodeCondition } from './catalogue.ts';
 import type { Entree, FaitsReprise } from './types.ts';
+import { STATUTS_PAYES } from './statuts-financiers.ts';
 
 type Predicat = (e: Entree, f: FaitsReprise) => boolean;
 
@@ -24,6 +25,12 @@ export const PREDICATS: Readonly<Record<CodeCondition, Predicat>> = {
   commande_ancree: (_e, f) => typeof f.numeroRetenu === 'string' && f.numeroFaible === false,
   aucun_veto_texte: (_e, f) => Array.isArray(f.vetosTexte) && f.vetosTexte.length === 0,
   pays_tiers_liste: (_e, f) => f.paysTiersListe === true,
+  // Lot D : la commande ancrée a un paiement encaissé (displayFinancialStatus PAID, PARTIALLY_REFUNDED ou REFUNDED ; core/route/statuts-financiers.ts).
+  // Non lu (absent, null) : faux.
+  commande_payee: (e, f) => {
+    const s = typeof f.numeroRetenu === 'string' && f.numeroFaible === false && f.identiteConfirmee === true ? e.commandes[f.numeroRetenu]?.statutFinancier : null;
+    return typeof s === 'string' && STATUTS_PAYES.includes(s);
+  },
 };
 
 // Faits de forme attendue (posés par le routeur) : sinon, aucune condition n'est évaluable.

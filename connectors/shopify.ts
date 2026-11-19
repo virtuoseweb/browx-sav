@@ -3,6 +3,7 @@
 // Noms de champs vérifiés dans la documentation Admin GraphQL (lue le 2026-11-10), pas encore par un appel réel.
 import { delaiRetryAfter } from './gmail.ts';
 import { normaliserNumero } from './futurlog.ts';
+import { enCentimes } from '../core/montant.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export const reessaisShopify = { max: 4, attenteBaseMs: 500 };
@@ -57,6 +58,13 @@ export interface CommandeShopify {
   raisonSociale: string | null; // company de l'adresse de livraison
   prenom: string | null; // prénom du client
   lignes: string[] | null; // libellés (produit puis variante) ; null = non lues (plus de 50 lignes)
+  // Lot D (tranche 7, lectures ajoutées, documentation Admin GraphQL 2026-01 lue le 2026-11-19). Optionnels : absents (décor de test, commande construite
+  // à la main), la valeur n'est pas lue ; null : lue et vide, ou illisible. Jamais une valeur devinée.
+  statutFinancier?: string | null; // Order.displayFinancialStatus (OrderDisplayFinancialStatus, nullable) : PAID, PARTIALLY_REFUNDED, REFUNDED, PENDING…
+  pays?: string | null; // shippingAddress.countryCodeV2 (CountryCode, nullable), deux lettres majuscules
+  titresLignes?: string[] | null; // LineItem.title (« titre du produit au moment de la commande ») ; null = plus de 50 lignes
+  titresLivraison?: string[] | null; // ShippingLine.title des lignes non retirées ; null = plus de 5 lignes
+  remboursementsLe?: string[] | null; // Refund.createdAt (nullable) ; null = 5 remboursements lus ou plus (liste peut-être tronquée) ou date illisible
 }
 
 const forme = (statut = 200): ErreurShopify => new ErreurShopify(statut, 'Shopify : réponse illisible (forme inattendue)', 'forme_inattendue');
@@ -238,11 +246,14 @@ fragment ChampsCommande on Order {
   createdAt
   cancelledAt
   displayFulfillmentStatus
+  displayFinancialStatus
   totalRefundedSet { shopMoney { amount } }
   customer { firstName }
-  shippingAddress { zip company }
+  shippingAddress { zip company countryCodeV2 }
   returns(first: 10) { nodes { status } }
-  lineItems(first: 50) { nodes { name quantity currentQuantity } pageInfo { hasNextPage } }
+  refunds(first: 5) { createdAt }
+  shippingLines(first: 5) { nodes { title } pageInfo { hasNextPage } }
+  lineItems(first: 50) { nodes { name title quantity currentQuantity } pageInfo { hasNextPage } }
 }`;
 
 // Trois commandes au plus par recherche de nom, cinq par page pour un client : le coût demandé reste sous les 1000 points d'une requête.
@@ -332,6 +343,35 @@ export function decoderCommande(brut: unknown): CommandeShopify {
     raisonSociale: texte(adresse?.company),
     prenom: texte(client?.firstName),
     lignes: tronquees ? null : lignes.map((l) => l.nom),
+    ...lecturesAjoutees(brut, adresse, tronquees),
+  };
+}
+
+// Lot D : champs ajoutés au fragment (scalaires, et deux petites listes bornées). Tolérants : un champ absent ou illisible vaut null (« non lu »), il ne
+// fait jamais échouer la lecture de la commande, que le routeur lit depuis toujours sans eux.
+const STATUTS_FINANCIERS = ['AUTHORIZED', 'EXPIRED', 'PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED', 'PENDING', 'REFUNDED', 'VOIDED'] as const;
+export const REMBOURSEMENTS_LUS_MAX = 5;
+function lecturesAjoutees(brut: Record<string, unknown>, adresse: Record<string, unknown> | null, lignesTronquees: boolean): Pick<CommandeShopify, 'statutFinancier' | 'pays' | 'titresLignes' | 'titresLivraison' | 'remboursementsLe'> {
+  const statut = texte(brut.displayFinancialStatus);
+  const pays = texte(adresse?.countryCodeV2);
+  const titres = (connexion: unknown, max: number): string[] | null => {
+    if (!estObjet(connexion) || !Array.isArray(connexion.nodes)) return null;
+    if (estObjet(connexion.pageInfo) && connexion.pageInfo.hasNextPage === true) return null;
+    if (connexion.nodes.length > max) return null;
+    const t = connexion.nodes.map((n) => (estObjet(n) ? texte(n.title) : null));
+    return t.every((x): x is string => x !== null) ? t : null;
+  };
+  let le: string[] | null = null;
+  if (Array.isArray(brut.refunds) && brut.refunds.length < REMBOURSEMENTS_LUS_MAX) {
+    const d = brut.refunds.map((r) => (estObjet(r) ? texte(r.createdAt) : null));
+    le = d.every((x): x is string => x !== null && !Number.isNaN(Date.parse(x))) ? d : null;
+  }
+  return {
+    statutFinancier: statut !== null && (STATUTS_FINANCIERS as readonly string[]).includes(statut) ? statut : null,
+    pays: pays !== null && /^[A-Z]{2}$/.test(pays) ? pays : null,
+    titresLignes: lignesTronquees ? null : titres(brut.lineItems, 50),
+    titresLivraison: titres(brut.shippingLines, 5),
+    remboursementsLe: le,
   };
 }
 
@@ -369,6 +409,112 @@ export async function commandesDuClient(config: ConfigShopify, jeton: string, em
     apres = info.endCursor;
   }
   return commandes.filter((c) => c.email === adresse);
+}
+
+// ---------- montants d'une commande (fiche de feu vert du remboursement, lot D) ----------
+
+// Montants d'UNE commande ancrée, pour la fiche de feu vert (core/remboursement.ts montantsPourFiche) et sa relecture (« Je valide », « Je l'ai fait dans
+// Shopify »). Requête dédiée, jamais dans le fragment ChampsCommande : ses MoneyBag et ses listes coûtent, et le fragment est lu pour chaque commande de
+// chaque demande. Appelée seulement quand une fiche naît ou se relit. Champs de la documentation Admin GraphQL 2026-01 (lue le 2026-11-19) :
+// Order.currencyCode, presentmentCurrencyCode (« devise utilisée par la cliente », non nul ; scalaire, coût 0), taxesIncluded, displayFinancialStatus, totalPriceSet (« avant retours »), subtotalPriceSet (« somme des lignes après remises,
+// avant retours »), totalDiscountsSet, totalTaxSet, totalRefundedSet, shippingLines (connexion ; ShippingLine.title, discountedPriceSet « après
+// remises »), refunds(first) (liste ; Refund.createdAt, totalRefundedSet), lineItems (LineItem.title, quantity, discountedTotalSet avec
+// withCodeDiscounts: true : remises de ligne et de code ; les remises de commande n'y sont pas). Portée : read_orders (comprise dans write_orders,
+// accordée) ; read_all_orders pour une commande de plus de 60 jours (accordée). Aucune portée nouvelle. Pas encore vérifiés par un appel réel.
+// Coût demandé (règle de Shopify : 1 par objet ; convention du dépôt : connexion = 2 + first × nœud) : 2 + 3 × (1 + 5 MoneyBag × 2 + shippingLines
+// 2 + 5 × 3 + refunds 5 × 3 + lineItems 2 + 50 × 3) = 587 points, sous les 1000 d'une requête (connectors/shopify-montants.test.ts le recalcule).
+export const REQUETE_MONTANTS = `query MontantsCommande($recherche: String!) {
+  orders(first: 3, query: $recherche) { nodes {
+    name currencyCode presentmentCurrencyCode taxesIncluded displayFinancialStatus
+    totalPriceSet { shopMoney { amount currencyCode } }
+    subtotalPriceSet { shopMoney { amount currencyCode } }
+    totalDiscountsSet { shopMoney { amount currencyCode } }
+    totalTaxSet { shopMoney { amount currencyCode } }
+    totalRefundedSet { shopMoney { amount currencyCode } }
+    shippingLines(first: 5) { nodes { title discountedPriceSet { shopMoney { amount currencyCode } } } pageInfo { hasNextPage } }
+    refunds(first: 5) { createdAt totalRefundedSet { shopMoney { amount currencyCode } } }
+    lineItems(first: 50) { nodes { title quantity discountedTotalSet(withCodeDiscounts: true) { shopMoney { amount currencyCode } } } pageInfo { hasNextPage } }
+  } }
+}`;
+
+// Montants lus, en centimes (core/montant.ts enCentimes, jamais un flottant) ; null : absent ou illisible. Listes à null : tronquées ou illisibles.
+// Forme attendue par core/remboursement.ts (LectureMontants), sans dépendance du cœur vers ce connecteur.
+export interface MontantsShopify {
+  numero: string;
+  devise: string | null; // Order.currencyCode (devise de la boutique à la commande)
+  devisePaiement: string | null; // Order.presentmentCurrencyCode (devise payée par la cliente ; shopMoney reste en devise de boutique)
+  devisesLues: string[]; // devise de chaque shopMoney lu : toutes doivent être celle de la commande
+  taxesIncluses: boolean | null;
+  statutFinancier: string | null;
+  totalPaye: number | null; // totalPriceSet
+  sousTotal: number | null; // subtotalPriceSet
+  remises: number | null; // totalDiscountsSet (nullable dans le schéma)
+  taxes: number | null; // totalTaxSet
+  dejaRembourse: number | null; // totalRefundedSet
+  port: number | null; // somme des discountedPriceSet des lignes d'expédition non retirées ; null si plus de 5 lignes ou une illisible
+  titresLivraison: string[] | null;
+  remboursements: { le: string | null; montant: number | null }[] | null; // null : 5 lus ou plus (peut-être tronquée)
+  lignes: { titre: string | null; quantite: number | null; total: number | null }[] | null; // null : plus de 50 lignes
+}
+
+function argent(sac: unknown, devises: string[]): number | null {
+  if (!estObjet(sac) || !estObjet(sac.shopMoney)) return null;
+  const devise = texte(sac.shopMoney.currencyCode);
+  if (devise !== null) devises.push(devise);
+  return typeof sac.shopMoney.amount === 'string' ? enCentimes(sac.shopMoney.amount) : null;
+}
+
+export function decoderMontants(brut: unknown): MontantsShopify {
+  if (!estObjet(brut)) throw forme();
+  const numero = normaliserNumero(typeof brut.name === 'string' ? brut.name : '');
+  if (numero === null) throw forme();
+  const devises: string[] = [];
+  const somme = (v: (number | null)[]): number | null => (v.every((x): x is number => x !== null) ? v.reduce((a, b) => a + b, 0) : null);
+  let port: number | null = null;
+  let titresLivraison: string[] | null = null;
+  const sl = brut.shippingLines;
+  if (estObjet(sl) && Array.isArray(sl.nodes) && !(estObjet(sl.pageInfo) && sl.pageInfo.hasNextPage === true)) {
+    port = somme(sl.nodes.map((n) => (estObjet(n) ? argent(n.discountedPriceSet, devises) : null)));
+    const t = sl.nodes.map((n) => (estObjet(n) ? texte(n.title) : null));
+    titresLivraison = t.every((x): x is string => x !== null) ? t : null;
+  }
+  let remboursements: MontantsShopify['remboursements'] = null;
+  if (Array.isArray(brut.refunds) && brut.refunds.length < REMBOURSEMENTS_LUS_MAX) {
+    remboursements = brut.refunds.map((r) => (estObjet(r) ? { le: texte(r.createdAt), montant: argent(r.totalRefundedSet, devises) } : { le: null, montant: null }));
+  }
+  let lignes: MontantsShopify['lignes'] = null;
+  const li = brut.lineItems;
+  if (estObjet(li) && Array.isArray(li.nodes) && !(estObjet(li.pageInfo) && li.pageInfo.hasNextPage === true)) {
+    lignes = li.nodes.map((n) => (estObjet(n)
+      ? { titre: texte(n.title), quantite: typeof n.quantity === 'number' && Number.isInteger(n.quantity) ? n.quantity : null, total: argent(n.discountedTotalSet, devises) }
+      : { titre: null, quantite: null, total: null }));
+  }
+  const statut = texte(brut.displayFinancialStatus);
+  return {
+    numero,
+    devise: texte(brut.currencyCode),
+    devisePaiement: texte(brut.presentmentCurrencyCode),
+    taxesIncluses: typeof brut.taxesIncluded === 'boolean' ? brut.taxesIncluded : null,
+    statutFinancier: statut !== null && (STATUTS_FINANCIERS as readonly string[]).includes(statut) ? statut : null,
+    totalPaye: argent(brut.totalPriceSet, devises),
+    sousTotal: argent(brut.subtotalPriceSet, devises),
+    remises: argent(brut.totalDiscountsSet, devises),
+    taxes: argent(brut.totalTaxSet, devises),
+    dejaRembourse: argent(brut.totalRefundedSet, devises),
+    port,
+    titresLivraison,
+    remboursements,
+    lignes,
+    devisesLues: devises,
+  };
+}
+
+// Une requête, même garde et même revérification du nom que commandeParNom ; null quand aucune commande ne porte exactement ce nom.
+export async function montantsDeCommande(config: ConfigShopify, jeton: string, nom: string, o: LectureBornee = {}): Promise<MontantsShopify | null> {
+  const numero = normaliserNumero(nom);
+  if (numero === null || !/^#[A-Z0-9-]{1,20}$/.test(numero)) throw new ErreurShopify(0, 'Shopify : numéro de commande invalide', 'argument_invalide');
+  const data = await graphql(config, jeton, REQUETE_MONTANTS, { recherche: `name:${numero}` }, o);
+  return noeuds(estObjet(data) ? data.orders : null).map(decoderMontants).find((m) => m.numero === numero) ?? null;
 }
 
 // ---------- fiche de l'application (lecture seule) ----------

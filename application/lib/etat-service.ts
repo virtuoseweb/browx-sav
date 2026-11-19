@@ -44,6 +44,13 @@ export function compteurAffiche(c: Compteurs, de: 'urgentes' | 'alertes'): { tex
     : { texte: String(n), libelle: `${n} alerte${s} non acquittée${s}`, famille: 'etat-attention' };
 }
 
+// REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : compteur de l'entrée « Remboursements » du menu, équipe et administration : fiches réelles à valider (la même
+// lecture que le lien d'Aujourd'hui, store/remboursements.ts nombreAValider). Lecture en échec (null) : aucune pastille, la page n'en souffre pas ; 0 : rien.
+export function compteurRemboursements(n: number | null): { texte: string; libelle: string; famille: Famille } | null {
+  if (n === null || !Number.isFinite(n) || n <= 0) return null;
+  return { texte: String(n), libelle: `${n} remboursement${n > 1 ? 's' : ''} à valider`, famille: 'etat-attention' };
+}
+
 // --- Phrase d'état (lot U1, table de vérité du §2) ---
 
 // Ordre des modes, du plus bas au plus haut (store/schema.ts, MODES_PASSAGE) : recopié ici, le module ne charge pas le schéma (drizzle).

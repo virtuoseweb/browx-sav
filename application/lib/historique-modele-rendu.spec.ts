@@ -26,7 +26,8 @@ registerHooks({
 
 type V = { id: number; qui: string; le: Date; active: boolean };
 const { HistoriqueModeleEquipe } = await import(new URL('../components/historique-modele-equipe.tsx', import.meta.url).href) as { HistoriqueModeleEquipe: ComponentType<{ versions: readonly V[]; enPlus: boolean }> };
-const rendre = (versions: readonly V[], enPlus = false): string => renderToStaticMarkup(createElement(HistoriqueModeleEquipe, { versions, enPlus }));
+type R = { id: number; qui: string; le: Date };
+const rendre = (versions: readonly V[], enPlus = false, retours: readonly R[] = []): string => renderToStaticMarkup(createElement(HistoriqueModeleEquipe as ComponentType<{ versions: readonly V[]; enPlus: boolean; retours: readonly R[] }>, { versions, enPlus, retours }));
 const actives = (html: string): string[] => [...html.matchAll(/data-version="(\w+)" data-active="oui"/g)].map((m) => m[1]!);
 
 describe('changements d’une réponse type vus par l’équipe (MODELES-JOURNAL-VISIBLE)', () => {
@@ -45,6 +46,16 @@ describe('changements d’une réponse type vus par l’équipe (MODELES-JOURNAL
     assert.equal(rendre([]), '');
     assert.match(rendre(v, true), /data-versions-en-plus[^>]*>Les changements plus anciens ne sont pas affichés/);
     assert.doesNotMatch(rendre(v), /data-versions-en-plus/);
+  });
+
+  it('MODELES-JOURNAL-RETOUR-FICHIER : un retour au texte d’origine est rangé à sa date parmi les versions ; seul, il suffit à montrer la section', () => {
+    const r = [{ id: 40, qui: 'Simon', le: new Date('2026-11-17T23:00:00Z') }];
+    const html = rendre(v.map((x) => ({ ...x, active: false })), false, r);
+    assert.match(html, /Changé le 18 novembre 2026 par vous[^]*Texte d’origine remis le 18 novembre 2026 par Simon[^]*Changé le 17 novembre 2026 par Simon[^]*Texte d’origine de Brow\.X/);
+    assert.match(rendre([], false, r), /data-retour-origine[^>]*><span>Texte d’origine remis le 18 novembre 2026 par Simon/);
+    const page = readFileSync(new URL('../app/(app)/modeles/[code]/page.tsx', import.meta.url), 'utf8');
+    assert.match(page, /requeteRetoursAuFichier\(db, code, VERSIONS_EQUIPE\)/);
+    assert.match(page, /retours=\{retours\.map\(\(x\) => \(\{ id: x\.id, qui: quiPourEquipe\(x\.auteur/);
   });
 
   it('branché dans la page du texte, pour l’équipe comme pour l’administration, borné à 20 et lu un de plus', () => {

@@ -30,7 +30,10 @@ import { intentionsDesDossiers } from '../../../../lib/intentions-dossiers.ts';
 import { numeroCommandeValide } from '../../../../../connectors/shopify.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { FICHE_CLIENTE, NAVIGATION, PHRASES } from '../../../../lib/vocabulaire-equipe.ts';
+import { SuiviCliente } from '../../../../components/suivi-cliente.tsx';
 import '../clientes.css';
+// Suivi de la cliente (components/suivi-cliente.tsx) : ses lignes ont leurs règles dans la feuille de Demandes, chargée aussi en accès direct.
+import '../../dossiers/demandes.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Cliente · SAV Brow.X' };
@@ -142,6 +145,17 @@ async function VueEquipe({ empreinte, dossiers, maintenant }: { empreinte: strin
           <ListeDemandes demandes={dossiers} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />
         </div>
       </Section>
+      <Suspense fallback={<Squelette lignes={2} hauteur={32} libelle={FICHE_CLIENTE.titreSuivi} />}><SuiviCliente ids={dossiers.map((d) => d.id)} maintenant={maintenant} /></Suspense>
+    </>
+  );
+}
+
+// VUE CLIENT (lot C) : une empreinte valide sans demande (lien gardé, demandes exclues ou retirées) : jamais une page introuvable, un état vide net.
+function SansDemande() {
+  return (
+    <>
+      <EnTeteEquipe ariane={[{ href: '/clients', libelle: NAVIGATION.clientes }]} titre={FICHE_CLIENTE.nonCherchee} courant={FICHE_CLIENTE.nonCherchee} />
+      <EtatVide action={<Link href="/clients">{NAVIGATION.clientes}</Link>}><span data-sans-demande="">{FICHE_CLIENTE.aucuneDemande}</span></EtatVide>
     </>
   );
 }
@@ -150,7 +164,7 @@ export default async function Client({ params }: { params: Promise<{ empreinte: 
   const empreinte = (await params).empreinte;
   if (!EMPREINTE.test(empreinte)) notFound();
   const dossiers = await clientParEmpreinte(lecteurSql(base().db), empreinte);
-  if (dossiers.length === 0) notFound();
+  if (dossiers.length === 0) return <SansDemande />;
   const maintenant = new Date();
   if (((await roleCourant()) ?? 'equipe') === 'equipe') return <VueEquipe empreinte={empreinte} dossiers={dossiers} maintenant={maintenant} />;
   const ouverts = dossiers.filter((d) => estOuvert(d, maintenant));
@@ -179,6 +193,7 @@ export default async function Client({ params }: { params: Promise<{ empreinte: 
       <Section titre="Dossiers ouverts" id="titre-ouverts">
         {ouverts.length === 0 ? <EtatVide variante="ligne">Aucun dossier ouvert.</EtatVide> : <TableDossiers dossiers={ouverts} maintenant={maintenant} sansClient legende="Dossiers ouverts du client" />}
       </Section>
+      <Suspense fallback={<Squelette lignes={2} hauteur={32} libelle={FICHE_CLIENTE.titreSuivi} />}><SuiviCliente ids={dossiers.map((d) => d.id)} maintenant={maintenant} /></Suspense>
       <Section titre="Dossiers clos" id="titre-clos">
         {clos.length === 0 ? <EtatVide variante="ligne">Aucun dossier clos.</EtatVide> : <TableDossiers dossiers={clos} maintenant={maintenant} sansClient legende="Dossiers clos du client" />}
       </Section>

@@ -18,8 +18,8 @@ import { budgetNeuf } from '../core/lecture-pieces.ts';
 import type { AppelPiece } from '../core/lecture-pieces.ts';
 import type { CodesPiece } from '../core/route/pieces.ts';
 import type { Entree, Sortie } from '../core/route/types.ts';
-import { conclureRemboursement } from '../core/remboursement.ts';
-import type { MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
+import { conclureRemboursement, montantsPourFiche } from '../core/remboursement.ts';
+import type { LectureMontants, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import { creerFicheSimulee } from '../store/remboursements.ts';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { hacherId } from '../eval/extract.ts';
@@ -135,9 +135,9 @@ export interface EcrivainOmbre {
   creerFicheSimulee?(f: { decisionId: number; commande: string; regle: RegleRemboursement; montants: MontantsLus }): Promise<'creee' | 'existe' | 'sans_dossier'>;
 }
 
-// Fiche de remboursement d'un rang d'ombre : conclusion sur l'entrée que le routeur a vue (core/remboursement.ts conclureRemboursement). Montants : seul
-// « déjà remboursé » est lu par le service aujourd'hui (connectors/shopify.ts lit totalRefundedSet ; la conclusion exige une commande sans remboursement,
-// donc 0) ; total payé, port et prix de ligne ne sont pas lus : chacun est un manque écrit (suite REMBOURSEMENT-MONTANTS-LUS).
+// Fiche de remboursement d'un rang d'ombre : conclusion sur l'entrée que le routeur a vue (core/remboursement.ts conclureRemboursement). Montants : le
+// « déjà remboursé » connu du routeur (la conclusion exige une commande sans remboursement, donc 0) ; les autres montants sont lus ensuite, sous budget,
+// par montantsDeFiche (lot D).
 export function ficheDeRang(entree: Entree | null | undefined, s: Sortie): { commande: string; regle: RegleRemboursement; montants: MontantsLus } | null {
   if (entree === null || entree === undefined) return null;
   const numero = s.diagnostic.numeroRetenu;
@@ -168,6 +168,31 @@ export interface ContexteOmbre {
   echeances?: FaitsEcheanceSimulee;
   // Fiche de remboursement simulée : issue de chaque création (creee, existe, sans_dossier, echec), comptée dans le bilan du passage.
   fiche?: (issue: string) => void;
+  // Lot D, REMBOURSEMENT-MONTANTS-LUS : lecture des montants de la commande d'une fiche (Sources.montantsDeCommande : une requête Shopify, au plus
+  // deux avec le réessai sur quota de jobs/passage.ts), sous un budget partagé par toute l'exécution (MONTANTS_PAR_EXECUTION) ; chaque issue (lue, introuvable, echec, hors_budget) est comptée. Absent : aucune lecture,
+  // la fiche garde le seul déjà remboursé connu du routeur.
+  montants?: { lire(numero: string): Promise<LectureMontants | null>; budget: { restants: number }; compter(issue: IssueMontants): void };
+}
+export type IssueMontants = 'lue' | 'introuvable' | 'echec' | 'hors_budget';
+// Lectures de montants au plus par exécution de l'ombre (au plus deux requêtes chacune) : une par fiche conclue, y compris une fiche déjà née (lecture
+// jetée, suite OMBRE-MONTANTS-FICHE-NEE), bornée pour qu'un passage ne vide pas le quota Shopify (requête de 587
+// points demandés au plus, connectors/shopify.ts REQUETE_MONTANTS). Au-delà, la fiche naît sans montant ferme (manques écrits).
+export const MONTANTS_PAR_EXECUTION = 10;
+
+// Montants d'une fiche : lecture sous budget, jamais une erreur qui empêche la fiche (une lecture en échec laisse les manques écrits).
+export async function montantsDeFiche(numero: string, dejaConnu: number | null, m: ContexteOmbre['montants']): Promise<MontantsLus> {
+  if (m === undefined) return { dejaRembourse: dejaConnu };
+  if (m.budget.restants <= 0) { m.compter('hors_budget'); return montantsPourFiche(null, dejaConnu); }
+  m.budget.restants -= 1;
+  let lue: LectureMontants | null;
+  try {
+    lue = await m.lire(numero);
+  } catch {
+    m.compter('echec'); // aucune cause gardée : elle pourrait citer la commande
+    return montantsPourFiche(null, dejaConnu);
+  }
+  m.compter(lue === null ? 'introuvable' : 'lue');
+  return montantsPourFiche(lue, dejaConnu);
 }
 
 const interdit = (nom: string) => async (): Promise<never> => {
@@ -218,7 +243,10 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
       // H9, tranche 5 : un remboursement que le service aurait conclu dû devient une fiche SIMULÉE (aucun geste possible, comptée à part). Un échec
       // d'écriture de la fiche ne change jamais la simulation : compté, sans cause (elle pourrait citer la commande).
       const fiche = e.creerFicheSimulee === undefined ? null : ficheDeRang(d.entree, d.sortie);
-      if (fiche !== null) c.fiche?.(await e.creerFicheSimulee!({ decisionId: cible.decisionId, ...fiche }).catch(() => 'echec' as const));
+      if (fiche !== null) {
+        const montants = await montantsDeFiche(fiche.commande, fiche.montants.dejaRembourse ?? null, c.montants);
+        c.fiche?.(await e.creerFicheSimulee!({ decisionId: cible.decisionId, ...fiche, montants }).catch(() => 'echec' as const));
+      }
       // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant. MOTEUR-ROUTES-OMBRE : un choix du moteur (étape
       // moteur_*) n'y entre jamais ; la ligne garde la sortie du routeur seul (l'exception d'origine de la reprise), le choix ne vit que dans la simulation.
       if (c.rang.rang === 1 && cible.etendue !== true) {
@@ -350,6 +378,9 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const refus = (motif: string): void => { comptes[`ombre_refus_reservation_${motif}`] = (comptes[`ombre_refus_reservation_${motif}`] ?? 0) + 1; };
   // H9, tranche 5 : fiches de remboursement simulées, comptées à part par issue (creee, existe, sans_dossier, echec).
   const fiche = (issue: string): void => { comptes[`ombre_fiche_remboursement_${issue}`] = (comptes[`ombre_fiche_remboursement_${issue}`] ?? 0) + 1; };
+  // Lot D : lectures des montants d'une fiche, un budget pour toute l'exécution, comptées par issue (coût mesuré dans le bilan du passage).
+  const budgetMontants = { restants: MONTANTS_PAR_EXECUTION };
+  const compterMontants = (issue: IssueMontants): void => { comptes[`ombre_montants_${issue}`] = (comptes[`ombre_montants_${issue}`] ?? 0) + 1; };
   const decomptes = { fils_lus: 0, rangs_neufs: 0, rangs_hors_rang: 0, fils_illisibles: 0, rangs_ouverts_fermes: 0, elargies_sans_reponse: 0, rangs_sans_etat_precedent: 0 };
   const bilanDe = (statut: BilanPassage['statut'], erreur?: unknown): BilanPassage => ({
     statut, comptes: { ...comptes, ...MARQUEUR_OMBRE, cibles: cibles.length, lignes_ombre: ecrites.n, simulations: ecrites.simulations, ...decomptes, ...decompteCibles },
@@ -425,7 +456,8 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         decomptes.rangs_neufs += 1;
         const faitsLus = new Map<string, boolean>();
         const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant,
-          echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche });
+          echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche,
+          ...(base.montantsDeCommande === undefined ? {} : { montants: { lire: base.montantsDeCommande, budget: budgetMontants, compter: compterMontants } }) });
         const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
           modesFlux: {}, rejeu: 1, plafond: 1, journal: d.journal, etatSimule: precedent, faitsLus: (filId, lus) => faitsLus.set(filId, lus),

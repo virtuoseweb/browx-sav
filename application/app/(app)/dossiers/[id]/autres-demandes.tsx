@@ -20,3 +20,5 @@ export async function AutresDemandes({ demandes, maintenant }: { demandes: Dossi
   ]);
   return <ListeDemandes demandes={demandes} maintenant={maintenant} intentions={intentions} groupes={groupes} categories={categories} />;
 }
+
+export { Rattachements } from '../../../../components/rattachements.tsx';

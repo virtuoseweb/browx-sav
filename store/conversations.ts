@@ -12,7 +12,6 @@ import type { AttenteDe, Delais, EtatConversation, FinAttente, LectureReponse, R
 import type { Db } from './db.ts';
 import { dossiers, dossiersFils, envois, fils, parametres, tickets } from './schema.ts';
 import { conversations, etapesConversation } from './schema-conversations.ts';
-import { dossiersAvecFicheOuverte } from './remboursements.ts';
 
 type Lecteur = Pick<Db, 'select'>;
 type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
@@ -152,47 +151,8 @@ export function ticketSansReponseSql(t: string): string {
     + `where "dts"."statut" = 'resolue' and "dts"."recu_le" > "${t}"."cree_le"))`;
 }
 
-// Dossiers en attente, par type, avec leur ancienneté (H10 c : une attente de Futurlog est suivie, jamais relancée ni close sur la durée). Sources, dossiers
-// ouverts seulement : conversations avec une attente (une réclamation ouverte compte en attente de Futurlog depuis son ouverture, même sous une question
-// à la cliente), et tickets Futurlog sans réponse (`cree`, ou `prevu` et `ambigu` d'issue inconnue), qui existent avant toute conversation.
-// `source` : la conversation (tranche 3c, en ombre aujourd'hui) ou un ticket Futurlog sans réponse.
-// `fiche` (H9, tranche 5) : fiche de remboursement réelle ouverte (store/remboursements.ts), « un geste de votre équipe », sauf si la conversation de la même
-// demande attend déjà l'équipe (comptée une fois).
-export interface DossierEnAttente { dossierId: number; attenteDe: Exclude<AttenteDe, 'aucune'>; depuis: Date; gelee: boolean; source: 'conversation' | 'ticket' | 'fiche' }
-export async function dossiersEnAttente(db: Lecteur): Promise<DossierEnAttente[]> {
-  const lues = await db.select({ dossierId: conversations.dossierId, attenteDe: conversations.attenteDe, depuis: conversations.demandeLe, gelee: conversations.gelee,
-    reclamationDepuis: conversations.reclamationDepuis })
-    .from(conversations).innerJoin(dossiers, eq(dossiers.id, conversations.dossierId))
-    .where(and(sql`${dossiers.closLe} is null`, sql`(${conversations.attenteDe} <> 'aucune' or ${conversations.reclamationDepuis} is not null)`));
-  const conv = lues.flatMap((c) => [
-    ...(c.attenteDe !== 'aucune' && c.attenteDe !== 'futurlog' ? [{ dossierId: c.dossierId, attenteDe: c.attenteDe, depuis: c.depuis!, gelee: c.gelee }] : []),
-    ...(c.reclamationDepuis !== null ? [{ dossierId: c.dossierId, attenteDe: 'futurlog', depuis: c.reclamationDepuis, gelee: c.gelee }] : []),
-  ]);
-  const tic = await db.select({ dossierId: tickets.dossierId, depuis: sql<Date>`min(${tickets.creeLe})`.mapWith((v: string | Date) => new Date(v)) })
-    .from(tickets).innerJoin(dossiers, eq(dossiers.id, tickets.dossierId))
-    // Même règle que la garde G13 (store/dossiers.ts ticketSansReponseSql) : ticket `cree` ou d'issue inconnue, sans « resolue » de SON numéro après lui.
-    .where(and(sql`${dossiers.closLe} is null`, sql.raw(ticketSansReponseSql('tickets'))))
-    .groupBy(tickets.dossierId);
-  const vus = new Set(conv.filter((c) => c.attenteDe === 'futurlog').map((c) => c.dossierId)); // une réclamation déjà vue par la conversation n'est pas comptée deux fois
-  const equipe = new Set(conv.filter((c) => c.attenteDe === 'equipe').map((c) => c.dossierId));
-  const fic = await dossiersAvecFicheOuverte(db);
-  return [
-    ...conv.map((c) => ({ dossierId: c.dossierId, attenteDe: c.attenteDe as DossierEnAttente['attenteDe'], depuis: c.depuis, gelee: c.gelee, source: 'conversation' as const })),
-    ...tic.filter((t) => t.dossierId !== null && !vus.has(t.dossierId)).map((t) => ({ dossierId: t.dossierId!, attenteDe: 'futurlog' as const, depuis: t.depuis, gelee: false, source: 'ticket' as const })),
-    ...fic.filter((f) => !equipe.has(f.dossierId)).map((f) => ({ dossierId: f.dossierId, attenteDe: 'equipe' as const, depuis: f.depuis, gelee: false, source: 'fiche' as const })),
-  ].sort((a, b) => a.depuis.getTime() - b.depuis.getTime() || a.dossierId - b.dossierId);
-}
-
-// Regroupement pour le rapport et la vue : nombre par type et ancienneté du plus ancien, en jours entiers.
-export function attentesParType(l: readonly DossierEnAttente[], maintenant: Date): { attenteDe: DossierEnAttente['attenteDe']; nombre: number; plusAncienJours: number }[] {
-  const par = new Map<DossierEnAttente['attenteDe'], { nombre: number; plusAncien: number }>();
-  for (const d of l) {
-    const x = par.get(d.attenteDe) ?? { nombre: 0, plusAncien: maintenant.getTime() };
-    par.set(d.attenteDe, { nombre: x.nombre + 1, plusAncien: Math.min(x.plusAncien, d.depuis.getTime()) });
-  }
-  return [...par].map(([attenteDe, x]) => ({ attenteDe, nombre: x.nombre, plusAncienJours: Math.floor((maintenant.getTime() - x.plusAncien) / 86_400_000) }))
-    .sort((a, b) => a.attenteDe.localeCompare(b.attenteDe));
-}
+// Dossiers en attente et leur regroupement : store/attentes.ts (ATTENTES-ONGLET-COHERENCE ; module à part, il lit closEnSql de store/dossiers.ts
+// qui importe ce module).
 
 // --- Producteur d'envoi (CONVERSATION-PRODUCTEUR-ENVOI, conception §3 « Transaction d'envoi ») ---
 // Une ligne de journal par envoi (`message:<message de la cliente>.e<id de l'envoi>`), sujet `message:<message de la cliente>` (sujetEnvoi). Seule

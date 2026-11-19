@@ -90,12 +90,15 @@ const noeud = (extra: Record<string, unknown> = {}) => ({
   displayFulfillmentStatus: 'UNFULFILLED',
   totalRefundedSet: { shopMoney: { amount: '0.0' } },
   customer: { firstName: 'Prenom-Test' },
-  shippingAddress: { zip: '99999', company: 'Societe Fictive' },
+  shippingAddress: { zip: '99999', company: 'Societe Fictive', countryCodeV2: 'FR' },
+  displayFinancialStatus: 'PAID',
+  refunds: [],
+  shippingLines: { nodes: [{ title: 'Livraison fictive en point relais' }], pageInfo: { hasNextPage: false } },
   returns: { nodes: [] },
   lineItems: {
     nodes: [
-      { name: 'Produit A - 50', quantity: 1, currentQuantity: 1 },
-      { name: 'Produit B', quantity: 2, currentQuantity: 2 },
+      { name: 'Produit A - 50', title: 'Produit A', quantity: 1, currentQuantity: 1 },
+      { name: 'Produit B', title: 'Produit B', quantity: 2, currentQuantity: 2 },
     ],
     pageInfo: { hasNextPage: false },
   },
@@ -178,6 +181,11 @@ describe('commande par nom', () => {
       raisonSociale: 'Societe Fictive',
       prenom: 'Prenom-Test',
       lignes: ['Produit A - 50', 'Produit B'],
+      statutFinancier: 'PAID',
+      pays: 'FR',
+      titresLignes: ['Produit A', 'Produit B'],
+      titresLivraison: ['Livraison fictive en point relais'],
+      remboursementsLe: [],
     });
     const { url, init } = appels[0]!;
     assert.equal(url, 'https://boutique-fictive.myshopify.com/admin/api/2026-07/graphql.json');
@@ -351,7 +359,7 @@ describe('lecture seule par construction', () => {
   });
   it('tout document GraphQL du source commence par « query »', () => {
     const documents = [...source.matchAll(/const REQUETE_\w+ = `([^`]*)`/g)].map((m) => m[1]!);
-    assert.equal(documents.length, 23); // Mes chiffres (§D.4) : compte des commandes d’une période, paniers abandonnés, catalogue des variantes ; Lot A : livraison et suivi de la fiche commande ; commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
+    assert.equal(documents.length, 24); // lot D : montants d'une commande (fiche de remboursement) ; Mes chiffres (§D.4) : compte des commandes d’une période, paniers abandonnés, catalogue des variantes ; Lot A : livraison et suivi de la fiche commande ; commande par nom, commandes du client, fiche de l'application, liste des clients, fiche client, clients des commandes ;
     // lot L17 : membres et compte d'un segment, clients par identifiant, historique léger, commandes depuis une date, nombre de commandes ;
     // lot IA-2 : suivi d'expédition de l'enquête ; lot U2 : lignes de commande d'une période (les commandes d'un groupe après une date sont
     // retirées au lot U6 : un groupe relu aujourd'hui n'est plus celui du jour de l'envoi, Shopify Email mesure lui-même ses commandes) ;

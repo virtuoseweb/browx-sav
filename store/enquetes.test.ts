@@ -10,7 +10,7 @@ process.env.SAV_CLE_HACHAGE = 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const { ouvrir } = await import('./db.ts');
 const { decoderFil } = await import('../connectors/gmail.ts');
 const { requeteReserverEnvoiManuel } = await import('./envois-manuels.ts');
-const { executerEnquetes, PLAFOND_APPELS_JOUR } = await import('../core/enquete.ts');
+const { construireFaits, executerEnquetes, PLAFOND_APPELS_JOUR } = await import('../core/enquete.ts');
 const { depotEnqueteReel, dossiersAEnqueter, rattacherMailFuturlog } = await import('./enquetes.ts');
 const { MARQUEUR_ZENDESK } = await import('../core/futurlog-mail.ts');
 const { executerPassage, stockageReel, enqueterApresEnvois } = await import('../jobs/passage.ts');
@@ -252,6 +252,20 @@ describe('lot IA-2 sur base réelle (Postgres jetable)', { skip: URL_BASE === un
     const b3 = await passage([C1, FA], claude);
     assert.equal(b3.comptes.mail_futurlog_deja_rattache, 1, JSON.stringify(b3.comptes));
     assert.equal((await base.sql`select count(*)::int as n from mails_futurlog`)[0]!.n, 2);
+  });
+
+  it('ENQUETE-MAIL-PAR-TICKET : deux tickets sur le dossier, chaque e-mail lu avec le code de son ticket (le dernier de chacun, pas du dossier)', async () => {
+    const { dossier0 } = await decor();
+    const sql = base.sql;
+    const [t] = await sql`select passage_id, decision_id from tickets where dossier_id = ${dossier0}`;
+    await sql`insert into tickets (passage_id, decision_id, commande, code_action, ticket_futurlog, statut, dossier_id) values (${t!.passage_id}, ${t!.decision_id}, '#14967', 'F2', '106700', 'cree', ${dossier0})`;
+    const recu = (h: number) => new Date(HORLOGE.getTime() - h * 3600_000).toISOString();
+    await sql`insert into mails_futurlog (ticket_futurlog, dossier_id, statut, recu_le, message_gmail) values
+      ('106613', ${dossier0}, 'recue', ${recu(5)}::timestamptz, 'pt1'), ('106613', ${dossier0}, 'resolue', ${recu(3)}::timestamptz, 'pt2'), ('106700', ${dossier0}, 'recue', ${recu(1)}::timestamptz, 'pt3')`;
+    const lus = await depotEnqueteReel(base.db).donnees({ dossierId: dossier0, commande: null } as never);
+    assert.deepEqual(lus.mails, [{ statut: 'recue', ticket: 'F2' }, { statut: 'resolue', ticket: 'F1' }, { statut: 'recue', ticket: 'F1' }]);
+    const ids = construireFaits({ ...lus, decision: { motif: 'x', intention: null }, shopify: null }).map((f) => f.id);
+    for (const id of ['mail_futurlog_dernier_f1:resolue', 'mail_futurlog_dernier_f2:recue']) assert.ok(ids.includes(id), id);
   });
 
   it('S7 : un Claude lent ne retarde aucun envoi ; délai par appel et budget de temps arrêtent proprement, le reste au passage suivant', async () => {

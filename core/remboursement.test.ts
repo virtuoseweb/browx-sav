@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { conclureRemboursement, euros, FORMULES, montantPropose, motifRefus, REGLES_REMBOURSEMENT } from './remboursement.ts';
-import type { FaitsRemboursement } from './remboursement.ts';
+import { conclureRemboursement, constatRelecture, euros, FORMULES, incoherenceDe, MANQUES, montantPropose, montantsPourFiche, motifRefus, REGLES_REMBOURSEMENT, STATUTS_PAYES } from './remboursement.ts';
+import type { FaitsRemboursement, LectureMontants } from './remboursement.ts';
 
 const commande = (p: Partial<NonNullable<FaitsRemboursement['commande']>> = {}): NonNullable<FaitsRemboursement['commande']> => ({
   annulee: false, remboursement: false, articleRembourse: false, etat: 40, colise: false, fulfillment: 'UNFULFILLED', ...p,
@@ -130,6 +130,91 @@ describe('isolement', () => {
   it('ni le routeur ni le moteur n’importent la fiche (hors de la version du routeur)', () => {
     for (const f of ['core/route.ts', 'core/moteur.ts', ...readdirSync(new URL('./route/', import.meta.url)).filter((x) => x.endsWith('.ts')).map((x) => `core/route/${x}`)]) {
       assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /remboursement\.ts'/, f);
+    }
+  });
+});
+
+// Lot D, REMBOURSEMENT-MONTANTS-LUS : une lecture des montants (connectors/shopify.ts montantsDeCommande) ne donne un montant ferme que si tout est lu et
+// tient ensemble. Commande fictive : lignes 30,00 + 15,00, remise de commande 5,00, sous-total 40,00, port 4,90, total 44,90, TVA comprise.
+const LUE: LectureMontants = {
+  devise: 'EUR', devisePaiement: 'EUR', devisesLues: ['EUR', 'EUR'], taxesIncluses: true, statutFinancier: 'PAID', totalPaye: 4490, sousTotal: 4000, remises: 700, taxes: 748,
+  dejaRembourse: 0, port: 490, remboursements: [], lignes: [{ total: 3000 }, { total: 1500 }],
+};
+describe('montants lus dans Shopify (lot D)', () => {
+  it('lecture cohérente : total payé, produits, port, déjà remboursé ; annulation avant expédition : montant ferme = total payé', () => {
+    assert.equal(incoherenceDe(LUE), null);
+    const m = montantsPourFiche(LUE, 0);
+    assert.deepEqual(m, { totalPaye: 4490, produits: 4000, portInitial: 490, dejaRembourse: 0 });
+    assert.deepEqual(montantPropose('annulation_avant_expedition', m), { centimes: 4490, manques: [] });
+    assert.deepEqual(montantPropose('non_retire_revenu', m), { centimes: 4000, manques: [] });
+    // TVA hors prix : elle entre dans la somme.
+    assert.equal(incoherenceDe({ ...LUE, taxesIncluses: false, taxes: 500, totalPaye: 4990 }), null);
+  });
+  const incoherentes: [string, Partial<LectureMontants>][] = [
+    ['devise de la commande', { devise: 'CHF' }], ['devise d\'un montant', { devisesLues: ['EUR', 'CHF'] }], ['total non lu', { totalPaye: null }],
+    ['sous-total non lu', { sousTotal: null }], ['remises non lues', { remises: null }], ['déjà remboursé non lu', { dejaRembourse: null }], ['port non lu (tronqué)', { port: null }],
+    ['taxes : inclusion non lue', { taxesIncluses: null }], ['taxes hors prix non lues', { taxesIncluses: false, taxes: null }],
+    ['somme au centime', { totalPaye: 4491 }], ['somme avec taxes hors prix', { taxesIncluses: false, taxes: 100 }], ['lignes tronquées', { lignes: null }],
+    ['ligne illisible', { lignes: [{ total: 3000 }, { total: null }] }], ['lignes sous le sous-total', { lignes: [{ total: 3000 }, { total: 900 }] }],
+    ['remise de commande au-delà des remises lues', { remises: 400 }], ['déjà remboursé au-delà du total', { dejaRembourse: 5000, remboursements: null }],
+    ['somme des remboursements', { dejaRembourse: 1000, remboursements: [{ montant: 900 }] }], ['remboursement illisible', { dejaRembourse: 1000, remboursements: [{ montant: null }] }],
+    ['montant négatif', { port: -10, totalPaye: 3990 }],
+  ];
+  for (const [nom, p] of incoherentes) {
+    it(`incohérente : ${nom} ; aucun montant ferme, manque nommé, déjà remboursé lu gardé`, () => {
+      assert.equal(incoherenceDe({ ...LUE, ...p }), 'montants_incoherents');
+      const m = montantsPourFiche({ ...LUE, ...p }, 0);
+      assert.equal(m.incoherence, 'montants_incoherents');
+      const r = montantPropose('annulation_avant_expedition', m);
+      assert.equal(r.centimes, null);
+      assert.ok(r.manques.includes('montants_incoherents'));
+    });
+  }
+  it('commande non payée (autorisée, en attente, annulée avant encaissement, non lu) : commande_non_payee ; remboursée en partie ou en totalité : payée', () => {
+    for (const s of ['AUTHORIZED', 'PENDING', 'VOIDED', 'EXPIRED', 'PARTIALLY_PAID', null]) {
+      assert.equal(incoherenceDe({ ...LUE, statutFinancier: s }), 'commande_non_payee', String(s));
+      assert.deepEqual(montantPropose('annulation_avant_expedition', montantsPourFiche({ ...LUE, statutFinancier: s }, 0)), { centimes: null, manques: ['commande_non_payee'] });
+    }
+    assert.deepEqual([...STATUTS_PAYES], ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED']);
+    assert.equal(incoherenceDe({ ...LUE, statutFinancier: 'PARTIALLY_REFUNDED', dejaRembourse: 1000, remboursements: [{ montant: 400 }, { montant: 600 }] }), null);
+  });
+  it('payée dans une autre devise que l\'euro, ou devise de paiement non lue : devise_paiement, aucun montant ferme (shopMoney reste en euros)', () => {
+    for (const d of ['CHF', 'GBP', null]) {
+      assert.equal(incoherenceDe({ ...LUE, devisePaiement: d }), 'devise_paiement', String(d));
+      assert.deepEqual(montantPropose('annulation_avant_expedition', montantsPourFiche({ ...LUE, devisePaiement: d }, 0)), { centimes: null, manques: ['devise_paiement'] });
+    }
+  });
+  it('déjà remboursé en partie, lecture cohérente : aucun montant ferme (deja_rembourse_partiel), la somme lue est gardée', () => {
+    const m = montantsPourFiche({ ...LUE, statutFinancier: 'PARTIALLY_REFUNDED', dejaRembourse: 1000, remboursements: [{ montant: 1000 }] }, 0);
+    assert.equal(m.dejaRembourse, 1000);
+    assert.deepEqual(montantPropose('annulation_avant_expedition', m), { centimes: null, manques: ['deja_rembourse_partiel'] });
+  });
+  it('lecture absente : seul le déjà remboursé du routeur, chaque montant est un manque ; « à fixer par vous »', () => {
+    assert.deepEqual(montantsPourFiche(null, 0), { dejaRembourse: 0 });
+    assert.deepEqual(montantPropose('annulation_avant_expedition', montantsPourFiche(null, 0)), { centimes: null, manques: ['total_paye'] });
+  });
+  it('les trois manques nouveaux sont dans la liste fermée, au plus 14 (CHECK de la migration 0049)', () => {
+    assert.ok(MANQUES.includes('montants_incoherents') && MANQUES.includes('commande_non_payee') && MANQUES.includes('devise_paiement'));
+    assert.ok(MANQUES.length <= 14);
+    const sql = readFileSync(new URL('../store/migrations/0049_fiches_remboursement_relecture.sql', import.meta.url), 'utf8');
+    const derniere = sql.split('\n').filter((l) => l.startsWith('ALTER TABLE') && l.includes('fiches_remboursement_manques') && l.includes('ADD')).at(-1)!;
+    assert.deepEqual([...derniere.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).filter((x) => x !== 'array'), [...MANQUES]);
+  });
+});
+
+describe('relecture du déjà remboursé (lot D, REMBOURSEMENT-RELECTURE)', () => {
+  it('« Je valide » : inchangé, ou fiche périmée si la somme relue diffère ; « Je l\'ai fait » : différence relue, ou rien remboursé', () => {
+    assert.deepEqual(constatRelecture('valider', 0, 0), { constat: 'inchange' });
+    assert.deepEqual(constatRelecture('valider', 0, 1250), { constat: 'perimee', relu: 1250 });
+    assert.deepEqual(constatRelecture('valider', 1250, 0), { constat: 'perimee', relu: 0 });
+    assert.deepEqual(constatRelecture('faite', 1000, 5490), { constat: 'difference', centimes: 4490 });
+    assert.deepEqual(constatRelecture('faite', 1000, 1000), { constat: 'rien_rembourse' });
+    assert.deepEqual(constatRelecture('faite', 1000, 900), { constat: 'rien_rembourse' });
+  });
+  it('lecture impossible ou somme gardée inconnue : non relu (le geste passe, l\'écran le dit)', () => {
+    for (const [g, r] of [[null, 0], [0, null], [-1, 0], [0, 1.5]] as const) {
+      assert.deepEqual(constatRelecture('valider', g, r), { constat: 'non_relu' });
+      assert.deepEqual(constatRelecture('faite', g, r), { constat: 'non_relu' });
     }
   });
 });

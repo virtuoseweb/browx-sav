@@ -16,6 +16,7 @@ import {
 import type { JournalCompose, JournalLu } from '../store/journal-jour.ts';
 import type { Base } from '../store/db.ts';
 import { FLUX_EQUIPE, MODELE_EQUIPE, RECLAMATION_EQUIPE } from '../application/lib/vocabulaire-equipe.ts';
+import { demandesEnAttenteCliente } from '../application/lib/demandes-base.ts';
 import { accesDiffusion, dateParis, diffuserRecapitulatif, diffusionReelle } from './actions.ts';
 import { ecrireResume } from './resume.ts';
 
@@ -119,7 +120,7 @@ export async function produireRapport(
   await exigerTables(base.sql, TABLES_DU_RAPPORT);
   const repere = await lireRepereEnBase(base.db);
   const fenetre = fenetreDuRapport(repere, maintenant);
-  const r = construireRapportQuotidien(await lireJournal(base.db, fenetre.debut, fenetre.fin, maintenant), repere);
+  const r = construireRapportQuotidien(await lireJournal(base.db, fenetre.debut, fenetre.fin, maintenant, { attenteCliente: demandesEnAttenteCliente }), repere);
   ecrireResume(`## ${r.objet}\n\n${r.texte}`);
   const issue = await diffuser(r);
   if (issue !== 'refuse') await requeteEcrireParametre(base.db, CLE_REPERE_RAPPORT, ecrireRepere(fenetre));

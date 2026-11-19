@@ -15,7 +15,7 @@ import {
   requeteEcrireParametre, requeteLeverEnvoiAmbigu, requeteParametre,
 } from './db.ts';
 import type { Db, NouvelleAlerte } from './db.ts';
-import { dossiersFils, envois, fils, journalReglages, parametres } from './schema.ts';
+import { dossiersFils, envois, fils, journalReglages, parametres, tickets } from './schema.ts';
 import { exceptionHorsRouteur } from '../jobs/entree.ts';
 import { ecrireDecision } from './db.ts';
 import type { EtatFil } from '../core/route/types.ts';
@@ -300,6 +300,7 @@ export async function journaliserLancementManuel(db: Db, d: { auteur: string }):
 export const CLE_RELANCE_FIL = 'relance_fil';
 export const CLE_LEVEE_MANUEL = 'envoi_manuel_leve';
 export const CLE_LEVEE_ENVOI = 'envoi_automatique_leve'; // lot L14 : levée d'un envoi automatique `ambigu`
+export const CLE_LEVEE_TICKET = 'ticket_futurlog_leve'; // lot C : levée d'un ticket Futurlog `prevu` ou `ambigu`
 // Lot L15 : prise de main et retour au service d'un fil (journal : avant = état avant, après = état après, motif = `fil <empreinte>`).
 export const CLE_MAIN_PRISE = 'main_prise';
 export const CLE_MAIN_RENDUE = 'main_rendue';
@@ -343,6 +344,31 @@ export async function leverBlocageEnvoi(db: Db, d: { auteur: string; role: Role;
     if (l === undefined) return 'plus_ambigu';
     await libererEnvoi(tx, l.id); // revue adverse du lot 3 : la réservation du journal de conversation repasse `annule`, le sujet est libre
     await tx.insert(journalReglages).values({ auteur, cle: CLE_LEVEE_ENVOI, avant: 'ambigu', apres: 'annule', motif: `envoi ${l.id}` });
+    return 'leve';
+  });
+}
+
+// LEVEE-TICKET-AMBIGU (lot C, 2026-11-19), sur le modèle de leverBlocageEnvoi : administration seule, case de vérification (dans MyFuturLog, aucun
+// ticket n'existe pour cette commande), ticket `leve` et journal dans la même transaction. Un ticket `ambigu`, ou `prevu` depuis plus d'une heure (un
+// passage n'en dure jamais autant : jamais un appel en cours). Levé, il n'est plus une réclamation ouverte (G13, attentes, Journal du jour) ni un
+// blocage de relance (TICKETS_F1_BLOQUANTS), et le passage ne le reprend jamais (requeteReserverTicket ne reprend que `echec`). Aucun appel à
+// Futurlog. La conversation n'a rien à lever : sa réclamation n'est notée qu'à `cree` (produireTicket). Le détail d'origine (cause de l'incertitude)
+// reste sur le ticket ; le journal garde, en JSON dans `avant`, le statut, le détail et la date d'issue d'avant la levée (revue adverse du lot C).
+export const PREVU_LEVABLE_APRES = '1 hour';
+export async function leverTicketAmbigu(db: Db, d: { auteur: string; role: Role; id: number; dossierId: number; verifie: boolean }): Promise<'leve' | 'plus_ambigu'> {
+  const auteur = exigerAuteur(d.auteur);
+  if (d.role !== 'admin') throw new RefusReglage('reserve_admin');
+  if (!d.verifie) throw new RefusReglage('verification_requise');
+  return db.transaction(async (tx) => {
+    const [avant] = await tx.select({ statut: tickets.statut, detail: tickets.detail, resultatLe: tickets.resultatLe }).from(tickets)
+      .where(and(eq(tickets.id, d.id), eq(tickets.dossierId, d.dossierId))).for('update');
+    const [l] = await tx.update(tickets).set({ statut: 'leve', resultatLe: sql`now()` })
+      .where(and(eq(tickets.id, d.id), eq(tickets.dossierId, d.dossierId),
+        sql`(${tickets.statut} = 'ambigu' or (${tickets.statut} = 'prevu' and ${tickets.creeLe} < now() - ${PREVU_LEVABLE_APRES}::interval))`))
+      .returning({ id: tickets.id });
+    if (l === undefined || avant === undefined) return 'plus_ambigu';
+    await tx.insert(journalReglages).values({ auteur, cle: CLE_LEVEE_TICKET, apres: 'leve', motif: `ticket ${l.id}`,
+      avant: JSON.stringify({ statut: avant.statut, detail: avant.detail, resultatLe: avant.resultatLe?.toISOString() ?? null }) });
     return 'leve';
   });
 }

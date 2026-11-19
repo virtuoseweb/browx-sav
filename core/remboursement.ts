@@ -6,6 +6,7 @@
 // fichiersDeVersion) ; il lit seulement le lexique (core/route/lexiques.ts lire) pour la demande de remboursement.
 import { lire } from './route/lexiques.ts';
 import { plier } from './route/texte.ts';
+import { STATUTS_PAYES } from './route/statuts-financiers.ts';
 
 // Règles de montant du registre (liste fermée, e-mail 19) ; `sans_regle` : demande lue, aucune règle applicable (« Un colis bloqué sans motif lu donne
 // une fiche sans règle », modèle REMBOURSEMENT_DEMANDE_TRANSMISE).
@@ -16,13 +17,15 @@ export const REGLES_REMBOURSEMENT = [
 export type RegleRemboursement = (typeof REGLES_REMBOURSEMENT)[number];
 
 // États d'une fiche. `a_valider` : attend le feu vert ; `a_faire_shopify` : feu vert donné, la personne rembourse elle-même dans Shopify ; `faite` : la
-// personne dit l'avoir fait ; `refusee` : refusée avec un motif. Une fiche simulée (ombre) reste `a_valider` (CHECK de la migration 0046) : aucun geste.
-export const ETATS_FICHE = ['a_valider', 'a_faire_shopify', 'faite', 'refusee'] as const;
+// personne dit l'avoir fait ; `refusee` : refusée avec un motif ; `sans_objet` (migration 0047, lot C) : close parce qu'elle n'a plus lieu d'être, rien
+// n'est remboursé. Une fiche simulée (ombre) reste `a_valider` (CHECK de la migration 0046) : aucun geste.
+export const ETATS_FICHE = ['a_valider', 'a_faire_shopify', 'faite', 'refusee', 'sans_objet'] as const;
 export type EtatFiche = (typeof ETATS_FICHE)[number];
 export const ETATS_OUVERTS: readonly EtatFiche[] = ['a_valider', 'a_faire_shopify'];
 
-// Montants lus (centimes). Absent ou null : non lu aujourd'hui (le fragment Shopify du service lit totalRefundedSet mais ni totalPriceSet, ni
-// shippingLines, ni les prix de ligne, suite REMBOURSEMENT-MONTANTS-LUS) ; le montant proposé est alors null et le manque est écrit sur la fiche.
+// Montants lus (centimes). Absent ou null : non lu ; le montant proposé est alors null et le manque est écrit sur la fiche. Lot D (REMBOURSEMENT-MONTANTS-LUS) :
+// total payé, produits, port et déjà remboursé viennent de la lecture dédiée d'une commande (connectors/shopify.ts montantsDeCommande, montantsPourFiche
+// ci-dessous) ; prix de ligne, différence de prix, ligne d'expédition et frais de retour du pays restent non lus (leurs règles ne sont jamais conclues).
 export interface MontantsLus {
   totalPaye?: number | null; // totalPriceSet
   portInitial?: number | null; // shippingLines, port payé à la commande
@@ -32,15 +35,21 @@ export interface MontantsLus {
   differencePrix?: number | null; // différence de prix entre le produit commandé et le produit gardé
   ligneExpedition?: number | null; // ligne d'expédition express
   dejaRembourse?: number | null; // totalRefundedSet au moment de la fiche
+  // Lot D : lecture faite mais montants qui ne tiennent pas ensemble (montants_incoherents) ou commande non payée (commande_non_payee) : aucun montant
+  // ferme, la personne le fixe elle-même dans Shopify, le manque dit pourquoi.
+  // devise_paiement : la cliente a payé dans une autre devise que l'euro (Order.presentmentCurrencyCode) ; shopMoney reste en euros et Shopify rembourse
+  // dans la devise payée : aucun montant ferme en euros.
+  incoherence?: 'montants_incoherents' | 'commande_non_payee' | 'devise_paiement' | null;
 }
 // `deja_rembourse_partiel` : une somme a déjà été remboursée sur la commande ; aucun montant ferme n'est proposé (registre, « Feu vert, version 1 » : on
 // garde le déjà remboursé et on confirme la différence, revue argent P5). `total_paye` sur une règle qui ne lit pas le total : le plafond « reste à
 // rembourser » n'a pas pu être vérifié (revue argent P4).
-export const MANQUES = ['total_paye', 'port_initial', 'produits', 'frais_retour_pays', 'prix_ligne', 'difference_prix', 'ligne_expedition', 'deja_rembourse', 'depasse_le_reste', 'montant_negatif', 'deja_rembourse_partiel'] as const;
+export const MANQUES = ['total_paye', 'port_initial', 'produits', 'frais_retour_pays', 'prix_ligne', 'difference_prix', 'ligne_expedition', 'deja_rembourse', 'depasse_le_reste', 'montant_negatif', 'deja_rembourse_partiel',
+  'montants_incoherents', 'commande_non_payee', 'devise_paiement'] as const;
 export type Manque = (typeof MANQUES)[number];
 
 // Formule de chaque règle (registre, tableau « Montant proposé ») : les montants qu'elle lit, et leur combinaison.
-export const FORMULES: Readonly<Record<RegleRemboursement, { lit: readonly Exclude<Manque, 'deja_rembourse' | 'depasse_le_reste' | 'montant_negatif' | 'deja_rembourse_partiel'>[]; calcul: (m: Required<MontantsLus>) => number | null }>> = {
+export const FORMULES: Readonly<Record<RegleRemboursement, { lit: readonly Exclude<Manque, 'deja_rembourse' | 'depasse_le_reste' | 'montant_negatif' | 'deja_rembourse_partiel' | 'montants_incoherents' | 'commande_non_payee' | 'devise_paiement'>[]; calcul: (m: Required<MontantsLus>) => number | null }>> = {
   annulation_avant_expedition: { lit: ['total_paye'], calcul: (m) => m.totalPaye },
   perte_choix: { lit: ['total_paye'], calcul: (m) => m.totalPaye },
   point_relais_trop_tard: { lit: ['total_paye'], calcul: (m) => m.totalPaye },
@@ -52,7 +61,7 @@ export const FORMULES: Readonly<Record<RegleRemboursement, { lit: readonly Exclu
   sans_regle: { lit: [], calcul: () => null },
 };
 
-const CHAMP: Readonly<Record<string, keyof MontantsLus>> = {
+const CHAMP: Readonly<Record<string, Exclude<keyof MontantsLus, 'incoherence'>>> = {
   total_paye: 'totalPaye', port_initial: 'portInitial', produits: 'produits', frais_retour_pays: 'fraisRetourPays', prix_ligne: 'prixLigne',
   difference_prix: 'differencePrix', ligne_expedition: 'ligneExpedition',
 };
@@ -65,9 +74,11 @@ export function montantPropose(regle: RegleRemboursement, m: MontantsLus): { cen
   const manques: Manque[] = f.lit.filter((k) => !lu(m[CHAMP[k]!]));
   if (!lu(m.dejaRembourse)) manques.push('deja_rembourse');
   if (regle !== 'sans_regle' && !f.lit.includes('total_paye') && !lu(m.totalPaye)) manques.push('total_paye');
+  // Lecture faite mais inutilisable : la raison seule (les montants ont été lus, ils ne sont pas « non lus »), plus le déjà remboursé s'il manque.
+  if (m.incoherence === 'montants_incoherents' || m.incoherence === 'commande_non_payee' || m.incoherence === 'devise_paiement') return { centimes: null, manques: [...(lu(m.dejaRembourse) ? [] : ['deja_rembourse' as const]), m.incoherence] };
   if (lu(m.dejaRembourse) && m.dejaRembourse > 0) return { centimes: null, manques: [...manques, 'deja_rembourse_partiel'] };
   if (f.lit.some((k) => !lu(m[CHAMP[k]!]))) return { centimes: null, manques };
-  const plein = { totalPaye: null, portInitial: null, produits: null, fraisRetourPays: null, prixLigne: null, differencePrix: null, ligneExpedition: null, dejaRembourse: null, ...m };
+  const plein = { totalPaye: null, portInitial: null, produits: null, fraisRetourPays: null, prixLigne: null, differencePrix: null, ligneExpedition: null, dejaRembourse: null, incoherence: null, ...m };
   const c = f.calcul(plein);
   if (c === null) return { centimes: null, manques };
   if (c < 0) return { centimes: null, manques: [...manques, 'montant_negatif'] };
@@ -132,4 +143,83 @@ export function motifRefus(brut: string): string | null {
 export function euros(centimes: number): string {
   const s = Math.abs(centimes);
   return `${centimes < 0 ? '-' : ''}${Math.floor(s / 100)},${String(s % 100).padStart(2, '0')} €`;
+}
+
+// --- Lot D : montants lus dans Shopify (REMBOURSEMENT-MONTANTS-LUS) et relecture (REMBOURSEMENT-RELECTURE) ---
+
+// Lecture des montants d'une commande, forme rendue par connectors/shopify.ts (MontantsShopify) ; aucune dépendance du cœur vers le connecteur.
+export interface LectureMontants {
+  devise: string | null; // Order.currencyCode : devise de la boutique, celle de chaque shopMoney
+  devisePaiement: string | null; // Order.presentmentCurrencyCode : devise payée par la cliente
+  devisesLues: readonly string[];
+  taxesIncluses: boolean | null;
+  statutFinancier: string | null;
+  totalPaye: number | null;
+  sousTotal: number | null;
+  remises: number | null;
+  taxes: number | null;
+  dejaRembourse: number | null;
+  port: number | null;
+  remboursements: readonly { montant: number | null }[] | null;
+  lignes: readonly { total: number | null }[] | null;
+}
+
+// Statuts financiers où un paiement a été encaissé (core/route/statuts-financiers.ts) ; les autres : aucun montant ferme.
+export { STATUTS_PAYES };
+export const DEVISE_BOUTIQUE = 'EUR'; // docs/capacites-sav.md §1 : boutique en euros
+
+const entierLu = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+// Pourquoi une lecture ne donne pas de montant ferme ; null : tout est lu et tient ensemble. Règles, toutes en centimes :
+//  0. devise payée par la cliente (presentmentCurrencyCode) = EUR, sinon devise_paiement (shopMoney est toujours en devise de boutique : contrôler la
+//     seule devise de shopMoney ne dirait rien d'un paiement en francs suisses) ;
+//  1. devise de la commande et de chaque montant lu = EUR ;
+//  2. total payé, produits (sous-total après remises), remises, déjà remboursé et port lus (port : lignes d'expédition toutes lues) ; taxes lues si
+//     elles ne sont pas comprises dans les prix ;
+//  3. produits + port (+ taxes hors prix) = total payé, au centime ;
+//  4. lignes toutes lues : leur somme (remises de ligne et de code comprises) est au moins le sous-total, et l'écart (remises de commande) ne dépasse
+//     pas les remises lues ;
+//  5. déjà remboursé au plus le total payé ; s'il y a moins de 5 remboursements, leur somme est le déjà remboursé ;
+//  6. statut financier payé (STATUTS_PAYES), sinon commande_non_payee.
+export function incoherenceDe(l: LectureMontants): 'montants_incoherents' | 'commande_non_payee' | 'devise_paiement' | null {
+  if (l.devisePaiement !== DEVISE_BOUTIQUE) return 'devise_paiement';
+  if (l.devise !== DEVISE_BOUTIQUE || l.devisesLues.some((d) => d !== DEVISE_BOUTIQUE)) return 'montants_incoherents';
+  const { totalPaye, sousTotal, remises, dejaRembourse, port } = l;
+  if (!entierLu(totalPaye) || !entierLu(sousTotal) || !entierLu(remises) || !entierLu(dejaRembourse) || !entierLu(port) || l.taxesIncluses === null) return 'montants_incoherents';
+  if (!l.taxesIncluses && !entierLu(l.taxes)) return 'montants_incoherents';
+  if (sousTotal + port + (l.taxesIncluses ? 0 : l.taxes!) !== totalPaye) return 'montants_incoherents';
+  if (l.lignes === null || !l.lignes.every((x) => entierLu(x.total))) return 'montants_incoherents';
+  const lignes = l.lignes.reduce((a, x) => a + x.total!, 0);
+  if (lignes < sousTotal || lignes - sousTotal > remises) return 'montants_incoherents';
+  if (dejaRembourse > totalPaye) return 'montants_incoherents';
+  if (l.remboursements !== null) {
+    if (!l.remboursements.every((r) => entierLu(r.montant))) return 'montants_incoherents';
+    if (l.remboursements.reduce((a, r) => a + r.montant!, 0) !== dejaRembourse) return 'montants_incoherents';
+  }
+  if (l.statutFinancier === null || !STATUTS_PAYES.includes(l.statutFinancier)) return 'commande_non_payee';
+  return null;
+}
+
+// Montants d'une fiche depuis une lecture. Lecture absente (indisponible, hors budget, commande introuvable) : seul le déjà remboursé connu du routeur
+// (`dejaConnu`, 0 quand la commande n'a aucun remboursement) est gardé, chaque autre montant est un manque. Lecture incohérente : aucun montant ferme,
+// le déjà remboursé lu reste gardé (référence de la relecture), l'incohérence est nommée.
+export function montantsPourFiche(l: LectureMontants | null, dejaConnu: number | null): MontantsLus {
+  if (l === null) return { dejaRembourse: dejaConnu };
+  const raison = incoherenceDe(l);
+  const deja = entierLu(l.dejaRembourse) ? l.dejaRembourse : dejaConnu;
+  if (raison !== null) return { dejaRembourse: deja, incoherence: raison };
+  return { totalPaye: l.totalPaye, produits: l.sousTotal, portInitial: l.port, dejaRembourse: deja };
+}
+
+// Relecture du déjà remboursé (registre, « Feu vert, version 1 » : « Le service relit la somme remboursée et confirme la différence, jamais le total »).
+//  - « Je valide » : une somme relue différente de celle gardée à la création veut dire que la fiche est périmée (quelqu'un a remboursé depuis) :
+//    validation refusée, la personne relit la commande dans Shopify.
+//  - « Je l'ai fait dans Shopify » : la différence relue moins gardée est ce qui vient d'être remboursé ; nulle ou négative, rien n'a été remboursé
+//    depuis la fiche : le geste est refusé.
+//  - Lecture indisponible (relu null) ou somme gardée inconnue : `non_relu`, le geste passe et l'écran le dit (aucune vérification faite).
+export type ConstatRelecture = { constat: 'non_relu' } | { constat: 'inchange' } | { constat: 'perimee'; relu: number } | { constat: 'difference'; centimes: number } | { constat: 'rien_rembourse' };
+export function constatRelecture(geste: 'valider' | 'faite', garde: number | null, relu: number | null): ConstatRelecture {
+  if (!entierLu(garde) || !entierLu(relu)) return { constat: 'non_relu' };
+  if (geste === 'valider') return relu === garde ? { constat: 'inchange' } : { constat: 'perimee', relu };
+  return relu > garde ? { constat: 'difference', centimes: relu - garde } : { constat: 'rien_rembourse' };
 }

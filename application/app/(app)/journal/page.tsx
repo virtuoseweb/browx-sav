@@ -12,7 +12,7 @@ import type { JournalCompose } from '../../../../store/journal-jour.ts';
 import { dossiers } from '../../../../store/schema.ts';
 import { JournalDuJour } from '../../../components/journal-jour.tsx';
 import { base } from '../../../lib/base.ts';
-import { sujetsDesDossiers } from '../../../lib/demandes-base.ts';
+import { demandesEnAttenteCliente, sujetsDesDossiers } from '../../../lib/demandes-base.ts';
 import { nomCourt, sujetAffiche } from '../../../lib/demandes.ts';
 import { composerPage, estAujourdhui, fenetreDuJour, hrefDuJour, jourDeParis, jourVoisin, lireJour, titreDuJour } from '../../../lib/journal.ts';
 import { nomsDesClientes } from '../../../lib/noms-clients.ts';
@@ -47,7 +47,7 @@ export default async function PageJournal({ searchParams }: { searchParams: Prom
   let sujets = new Map<number, string | null>();
   let ids: number[] = [];
   try {
-    journal = composerPage(await lireJournal(db, debut, fin, maintenant), jour, maintenant);
+    journal = composerPage(await lireJournal(db, debut, fin, maintenant, { attenteCliente: demandesEnAttenteCliente }), jour, maintenant);
     ids = [...new Set(journal.sections.flatMap((s) => s.lignes.flatMap((l) => l.dossiers)))];
     const cles = await sujetsDesDossiers(db, ids).catch(() => new Map<number, string | null>());
     sujets = new Map(ids.map((id) => [id, cles.has(id) ? sujetAffiche(cles.get(id) ?? null) : null]));

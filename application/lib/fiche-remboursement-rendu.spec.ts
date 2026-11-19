@@ -37,12 +37,12 @@ const rien = async () => {};
 const T = new Date('2026-11-18T09:30:00Z');
 const fiche = (p: Partial<FicheLue> = {}): FicheLue => ({
   id: 7, dossierId: 42, commande: '#15432', regle: 'non_retire_revenu', simulee: false, etat: 'a_valider', montantProposeCentimes: 4410, totalPayeCentimes: 5000,
-  dejaRembourseCentimes: 0, manques: [], creeLe: T, valideePar: null, valideeLe: null, refuseePar: null, refuseeLe: null, motifRefus: null, faitePar: null, faiteLe: null,
+  dejaRembourseCentimes: 0, manques: [], creeLe: T, valideePar: null, valideeLe: null, refuseePar: null, refuseeLe: null, motifRefus: null, faitePar: null, faiteLe: null, sansObjetPar: null, sansObjetLe: null, differenceRelueCentimes: null,
   ...p,
 });
 const props = (f: FicheLue, p: Partial<Props> = {}): Props => ({
   f, lienShopify: 'https://admin.shopify.com/store/boutique-fictive/orders?query=15432', retour: '/remboursements', quand: () => 'le 18/11 à 10 h 30',
-  actions: { valider: rien, refuser: rien, faite: rien }, ...p,
+  actions: { valider: rien, refuser: rien, faite: rien, annuler: rien, sansObjet: rien }, ...p,
 });
 const texte = (html: string): string => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;|&#39;/g, '\'').replace(/\s+/g, ' ');
 
@@ -123,7 +123,73 @@ describe('fiche de remboursement : gestes par état', () => {
   });
 });
 
+describe('fiche allégée (REMBOURSEMENTS-ECRAN-ALLEGE, lot C)', () => {
+  const principal = (h: string) => [...h.matchAll(/class="bouton bouton-principal"/g)].length;
+  it('d’un coup d’œil : la commande en titre display-sm, pourquoi, montant, une seule action principale ; le calcul replié', () => {
+    const h = rendre(props(fiche()));
+    assert.match(h, /<h3 id="titre-remboursement-7" class="display-sm marge-nulle">Commande #15432<\/h3>/);
+    assert.equal(principal(h), 1);
+    assert.match(h, /<details class="dm-details" data-detail-calcul="true"><summary class="dm-details-resume">Le détail du calcul<\/summary>[^]*Le total payé, moins les frais de port[^]*Déjà remboursé[^]*<\/details>/);
+    assert.doesNotMatch(h, /<details[^>]* open/, 'tout replié au chargement');
+    assert.equal(principal(rendre(props(fiche({ etat: 'a_faire_shopify', valideePar: 'a@exemple.test', valideeLe: T })))), 1);
+  });
+  it('le refus se déplie derrière « Je refuse » : motif et bouton dans le repli, jamais à plat', () => {
+    const h = rendre(props(fiche()));
+    assert.match(h, /<details class="dm-regle-confirmer" data-geste-replie="refuser"><summary class="bouton bouton-secondaire">Je refuse<\/summary><form[^>]*data-geste="refuser"[^]*?<textarea[^]*?data-refuser-remboursement="7"[^]*?<\/form><\/details>/);
+  });
+  it('validée, vue par la personne qui l’a validée : « Annuler ma validation » replié, case « rien remboursé » requise ; « Plus lieu d’être » replié, case qui parle de Shopify', () => {
+    const h = rendre({ ...props(fiche({ etat: 'a_faire_shopify', valideePar: 'a@exemple.test', valideeLe: T })), moi: 'A@exemple.test' });
+    assert.match(h, /data-geste-replie="annuler"><summary class="bouton bouton-secondaire">Annuler ma validation<\/summary><form[^>]*data-geste="annuler"[^>]*><input type="hidden" name="id" value="7"\/>[^]*?<input type="checkbox" required="" name="confirme" value="oui"\/><span>Je confirme : rien n’a été remboursé dans Shopify<\/span>[^]*?data-annuler-remboursement="7"/);
+    assert.match(h, /data-geste-replie="sans_objet"><summary class="bouton bouton-secondaire">Plus lieu d’être<\/summary><form[^>]*data-geste="sans_objet"[^>]*>[^]*?required=""[^]*?<span>Je confirme : rien n’a été remboursé dans Shopify et ce remboursement n’a plus lieu d’être<\/span>[^]*?data-sans-objet-remboursement="7"/);
+    assert.doesNotMatch(h, /data-reserve-validatrice/);
+    const admin = rendre({ ...props(fiche({ etat: 'a_faire_shopify', valideePar: 'a@exemple.test', valideeLe: T })), moi: 'simon@exemple.test', admin: true });
+    assert.match(admin, /data-annuler-remboursement="7"/, 'l’administration aussi');
+  });
+  it('validée par une autre personne : ni annuler ni clore, la phrase dit qui le peut ; « Je l’ai fait dans Shopify » reste', () => {
+    const h = rendre({ ...props(fiche({ etat: 'a_faire_shopify', valideePar: 'a@exemple.test', valideeLe: T })), moi: 'b@exemple.test' });
+    assert.doesNotMatch(h, /data-annuler-remboursement|data-sans-objet-remboursement/);
+    assert.match(h, /data-reserve-validatrice="true">Seule la personne qui l’a validé \(a@exemple\.test\) peut annuler sa validation ou le clore/);
+    assert.match(h, /data-remboursement-fait="7"/);
+    const a = rendre(props(fiche()));
+    assert.match(a, /data-sans-objet-remboursement="7"/, 'à valider : aussi « Plus lieu d’être »');
+    assert.doesNotMatch(a, /data-annuler-remboursement/, 'rien à annuler avant la validation');
+  });
+  it('sans objet : la trace (validation gardée s’il y en a une), aucun geste', () => {
+    const h = rendre(props(fiche({ etat: 'sans_objet', valideePar: 'a@exemple.test', valideeLe: T, sansObjetPar: 'b@exemple.test', sansObjetLe: T })));
+    assert.doesNotMatch(h, /<form/);
+    const t = texte(h);
+    assert.match(t, /Plus lieu d’être/);
+    assert.match(t, /Validé par a@exemple\.test, le 18\/11 à 10 h 30/);
+    assert.match(t, /Clos sans remboursement par b@exemple\.test, le 18\/11 à 10 h 30/);
+    assert.deepEqual(trouverMotsInterdits(t), []);
+  });
+  it('le message de retour reçoit le focus : tabIndex -1, rôle status ; les deux issues ont leur retour', () => {
+    const h = renderToStaticMarkup(createElement(M.MessageRetour, { code: 'validation_annulee' }));
+    assert.match(h, /<p class="message-etat etat-envoi" role="status" tabindex="-1" data-retour-remboursement="validation_annulee">Validation annulée/);
+    assert.match(renderToStaticMarkup(createElement(M.MessageRetour, { code: 'sans_objet' })), /Remboursement clos : il n’a plus lieu d’être/);
+    assert.match(renderToStaticMarkup(createElement(M.MessageRetour, { code: 'pas_vous' })), /data-retour-remboursement="pas_vous">Seule la personne qui a validé ce remboursement/);
+    const client = readFileSync(new URL('../components/conversation-client.tsx', import.meta.url), 'utf8');
+    assert.match(client, /export function MessageFocalise[^]*?useEffect\(\(\) => \{ ref\.current\?\.focus\(\); \}, \[\]\)/);
+  });
+});
+
 describe('retours d’un geste', () => {
+  it('lot D : les quatre retours de la relecture Shopify sont dans la liste fermée, avec leur texte et sans mot interdit', () => {
+    for (const code of ['validee_non_relue', 'faite_non_relue', 'perimee', 'rien_rembourse'] as const) {
+      const h = renderToStaticMarkup(createElement(M.MessageRetour, { code }));
+      assert.match(h, new RegExp(`data-retour-remboursement="${code}"`), code);
+      assert.ok(texte(h).includes(REMBOURSEMENT.retours[code].texte.slice(0, 40)), code);
+      assert.deepEqual(trouverMotsInterdits(texte(h)), [], code);
+    }
+    assert.match(renderToStaticMarkup(createElement(M.MessageRetour, { code: 'rien_rembourse' })), /etat-attention/);
+  });
+  it('lot D : fiche faite avec la différence relue dans Shopify (jamais le total) ; sans relecture, aucune ligne', () => {
+    const faite = { etat: 'faite' as const, valideePar: 'a@exemple.test', valideeLe: T, faitePar: 'b@exemple.test', faiteLe: T };
+    const h = rendre(props(fiche({ ...faite, dejaRembourseCentimes: 1000, differenceRelueCentimes: 2500 })));
+    assert.match(h, /data-difference-relue="2500"/);
+    assert.match(texte(h), /Remboursement relu dans Shopify : 25,00 €/);
+    assert.doesNotMatch(rendre(props(fiche({ ...faite, differenceRelueCentimes: null }))), /data-difference-relue/);
+  });
   it('liste fermée ; un code inconnu dit seulement que le geste n’a pas abouti', () => {
     assert.equal(M.retourRemboursement(null), null);
     assert.deepEqual(M.retourRemboursement('validee'), REMBOURSEMENT.retours.validee);

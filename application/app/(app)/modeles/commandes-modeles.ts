@@ -102,12 +102,9 @@ export async function revenir(f: FormData): Promise<void> {
 // un seul n° (controleTexte). Réussite : retour à la page (nouvelle version chargée). Refus : rendu en mots dans l'éditeur, le texte tapé reste.
 export interface EtatTexte { refus: string | null }
 
-export async function enregistrerTexte(_avant: EtatTexte, f: FormData): Promise<EtatTexte> {
-  const { adresse: auteur } = await membre();
-  const code = champ(f, 'code');
-  if (!estCodeModele(code) || !estCodeEquipe(code)) return { refus: refusTexteEquipe('code_inconnu', null, []) };
+// Contrôles communs à l'enregistrement et à l'aperçu de l'équipe (MODELES-APERCU-EQUIPE) : valeurs saisies, texte vide, contrôle du texte.
+function texteSaisi(code: keyof typeof VARIABLES_PERMISES, f: FormData): { refus: string } | { corps: string; saisies: Record<string, string> } {
   const permises = VARIABLES_PERMISES[code];
-  if (champ(f, 'confirme') !== 'oui') return { refus: refusTexteEquipe('confirmation_requise', null, permises) };
   // Valeurs à renseigner (H10) : chaque champ `valeur_<nom>` saisi remplace son marqueur ; vide, le marqueur reste (le modèle reste à compléter).
   const brut = champ(f, 'corps').replace(/\r\n?/g, '\n');
   const saisies = Object.fromEntries(marqueursDuTexte(brut).map((n) => [n, champ(f, `valeur_${n}`)]));
@@ -120,6 +117,18 @@ export async function enregistrerTexte(_avant: EtatTexte, f: FormData): Promise<
   if (corps.trim() === '') return { refus: refusTexteEquipe('modele_invalide', 'texte_trop_long:contenu', permises) };
   const controle = controleTexte(code, corps);
   if (controle !== null) return { refus: refusTexteEquipe(controle, null, permises) };
+  return { corps, saisies };
+}
+
+export async function enregistrerTexte(_avant: EtatTexte, f: FormData): Promise<EtatTexte> {
+  const { adresse: auteur } = await membre();
+  const code = champ(f, 'code');
+  if (!estCodeModele(code) || !estCodeEquipe(code)) return { refus: refusTexteEquipe('code_inconnu', null, []) };
+  const permises = VARIABLES_PERMISES[code];
+  if (champ(f, 'confirme') !== 'oui') return { refus: refusTexteEquipe('confirmation_requise', null, permises) };
+  const saisi = texteSaisi(code, f);
+  if ('refus' in saisi) return saisi;
+  const { corps, saisies } = saisi;
   const attendue = champ(f, 'attendue');
   let cible: string;
   try {
@@ -137,6 +146,30 @@ export async function enregistrerTexte(_avant: EtatTexte, f: FormData): Promise<
     return { refus: refusTexteEquipe(e.code, e.detail, permises) };
   }
   redirect(cible); // hors du try : redirect lève NEXT_REDIRECT
+}
+
+// --- MODELES-APERCU-EQUIPE (lot C, 2026-11-19) : « Voir comme la cliente », avant d'enregistrer ---
+// Même chemin que l'enregistrement (texte saisi, valeurs, recollage dans le .md actif, parseur du moteur), puis le rendu d'exemple de l'aperçu de
+// l'administration (variables fictives). Lit le texte en vigueur, n'écrit rien : ni version, ni journal. Aucune case à cocher demandée.
+export async function apercuTexte(_avant: EtatApercu, f: FormData): Promise<EtatApercu> {
+  await membre();
+  const code = champ(f, 'code');
+  const vide: EtatApercu = { erreur: null, objet: null, corps: null, pieces: [], sansNumero: null };
+  if (!estCodeModele(code) || !estCodeEquipe(code)) return { ...vide, erreur: refusTexteEquipe('code_inconnu', null, []) };
+  const permises = VARIABLES_PERMISES[code];
+  const saisi = texteSaisi(code, f);
+  if ('refus' in saisi) return { ...vide, erreur: saisi.refus };
+  const actif = await contenuActif(base().db, code, DOSSIER_MODELES_APP);
+  const recolle = recollerTexte(actif, saisi.corps);
+  if ('refus' in recolle) return { ...vide, erreur: refusTexteEquipe(recolle.refus === 'texte_cloture' ? 'texte_cloture' : 'modele_invalide', recolle.refus === 'texte_cloture' ? null : 'modele_illisible', permises) };
+  try {
+    validerModele(code, recolle.contenu, DOSSIER_MODELES_APP);
+    const r = rendreExemple(code, recolle.contenu, null, DOSSIER_MODELES_APP);
+    return { ...vide, objet: r.objet, corps: r.corps, pieces: r.pieces.map((p) => p.nom) };
+  } catch (e) {
+    if (!(e instanceof ErreurModele)) throw e;
+    return { ...vide, erreur: refusTexteEquipe('modele_invalide', e.detail, permises) };
+  }
 }
 
 // --- Tranche 3a : valider le texte en vigueur (H11, écran « Valider ») ---

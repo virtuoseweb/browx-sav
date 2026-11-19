@@ -133,6 +133,35 @@ d'expédition tiers) ; une commande de remplacement sera donc affectée à ce li
 | `read_fulfillments` | service d'expédition (Primiweb, Futurlog) d'une commande |
 | `read_merchant_managed_fulfillment_orders`, `read_third_party_fulfillment_orders` | état « en attente », « en cours » chez le prestataire ; marquées « validation requise » : vérifier qu'elles sont accordées |
 
+**Lectures du service SAV ajoutées le 2026-11-19 (lot D, aucune portée nouvelle : `read_orders` comprise dans `write_orders`, `read_all_orders` pour les commandes de plus de 60 jours, toutes deux accordées).**
+Version d'API : 2026-01, champs vérifiés sur la référence Admin GraphQL de shopify.dev (objet `Order` et ses types). Prouvés sur fixtures
+anonymes seulement ; la sonde sur la vraie boutique reste à faire (`tasks/todo.md`, `LOT-D-SONDE-REELLE`).
+
+| Champ | Lu où | Source documentaire (shopify.dev, 2026-01) |
+| --- | --- | --- |
+| `displayFinancialStatus` | fragment du passage (`CHAMPS`) et lecture des montants | `Order.displayFinancialStatus`, enum `OrderDisplayFinancialStatus` (nullable) |
+| `shippingAddress.countryCodeV2` | fragment du passage | `MailingAddress.countryCodeV2`, `CountryCode` (nullable) |
+| `shippingLines.title` | fragment du passage, 5 lignes au plus, troncature lue (`pageInfo.hasNextPage`) | `ShippingLine.title` |
+| `refunds.createdAt` | fragment du passage, 5 au plus (5 lus : illisible) | `Refund.createdAt` (nullable) |
+| `lineItems.title` | fragment du passage | `LineItem.title`, titre du produit à la création de la commande |
+| `totalPriceSet`, `subtotalPriceSet`, `totalDiscountsSet`, `totalTaxSet`, `totalRefundedSet`, `currencyCode`, `taxesIncluded` | lecture des montants (`REQUETE_MONTANTS`) | `Order` (`currentTotalPriceSet` n'est pas lu : il retire les retours, le total payé est `totalPriceSet`) |
+| `shippingLines.discountedPriceSet` | lecture des montants | `ShippingLine.discountedPriceSet`, après remises (remises de panier comprises depuis 2024-07) |
+| `refunds.totalRefundedSet` | lecture des montants | `Refund.totalRefundedSet` |
+| `lineItems.discountedTotalSet(withCodeDiscounts: true)` | lecture des montants | `LineItem.discountedTotalSet` (sans l'argument, les remises par code sont exclues ; l'argument est figé par un test) |
+| `presentmentCurrencyCode` | lecture des montants (revue adverse du lot D) | `Order.presentmentCurrencyCode`, `CurrencyCode!`, « devise utilisée par la cliente », peut différer de la devise de la boutique |
+
+Coût calculé (scalaire 0, objet 1, connexion 2 + `first` × nœud) : `REQUETE_MONTANTS` 587 points pour trois commandes, sous les 1000
+d'une requête ; le fragment du passage passe à 245 points (`REQUETE_PAR_NOM`) et 407 (`REQUETE_DU_CLIENT`), recalculés par
+`connectors/shopify-montants.test.ts`. Appels : aucun de plus au passage (mêmes requêtes, fragment étendu) ; l'ombre lit les montants
+d'au plus 10 commandes par exécution ; « Je valide » et « Je l'ai fait dans Shopify » en lisent une chacun. Un montant ferme n'est
+proposé que si la cliente a payé en euros (`presentmentCurrencyCode`, sinon `devise_paiement` : `shopMoney` reste toujours en devise de
+boutique, il ne dit rien d'un paiement en francs suisses), devise de boutique et de chaque `shopMoney` en euros, sous-total + port (+ taxe hors prix) = total au centime, lignes ≥ sous-total avec un écart
+au plus égal aux remises, remboursé ≤ total, somme des remboursements = remboursé, et commande payée ; sinon « à fixer par vous »
+avec l'écart nommé (`core/remboursement.ts` `incoherenceDe`).
+
+Futurlog : tous les champs documentés de `GetShipments` sont déjà décodés (`connectors/futurlog.ts`) ; aucun champ daté d'historique
+d'états n'y existe. L'historique viendra de nos passages (`FUTURLOG-HISTORIQUE-ETATS`) ; `GetReturns` reste à brancher (`GETRETURNS-CONNECTEUR`).
+
 Exclues tant qu'aucune politique ne les demande : `write_draft_orders`, `write_customers`, `write_discounts` (code de geste
 commercial), `write_gift_cards` et transactions de crédit en boutique (avoir en bon d'achat), `write_products`,
 `write_inventory`, `write_shipping`, portées « marketplace ». Ajouter une portée = publier une nouvelle version et réapprouver

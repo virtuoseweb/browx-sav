@@ -1,31 +1,37 @@
 // Fiche de feu vert du remboursement (H9, tranche 5 ; store/remboursements.ts, core/remboursement.ts). Composant pur, rendu par ses tests sans la page :
 // la page (liste /remboursements ou page d'une demande) lit les fiches et passe les actions (app/(app)/remboursements/commandes-remboursement.ts).
-// La fiche dit pourquoi, pour quelle commande, quel montant et d'après quelle règle. Deux gestes sur une fiche à valider : « Je valide ce remboursement »
-// (case de confirmation) et « Je refuse » (motif). Validée, elle donne la marche à suivre dans Shopify puis « Je l'ai fait dans Shopify ». Aucun bouton ne
+// La fiche dit pourquoi, pour quelle commande, quel montant et d'après quelle règle. Gestes sur une fiche à valider : « Je valide ce remboursement »
+// (case de confirmation), « Je refuse » (motif, replié) et « Plus lieu d'être » (replié). Validée, elle donne la marche à suivre dans Shopify puis
+// « Je l'ai fait dans Shopify », et, repliés, « Annuler ma validation » (rien remboursé) et « Plus lieu d'être ». Aucun bouton ne
 // rembourse : rien ne part vers Shopify depuis l'application. Une fiche d'essai se lit sans aucun geste.
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Marqueur } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
 import { REMBOURSEMENT } from '../lib/vocabulaire-equipe.ts';
-import { BoutonAction } from './conversation-client.tsx';
+import { BoutonAction, MessageFocalise } from './conversation-client.tsx';
 import { euros, MOTIF_REFUS_MAX, MOTIF_REFUS_MIN } from '../../core/remboursement.ts';
 import type { EtatFiche } from '../../core/remboursement.ts';
 import type { FicheLue } from '../../store/remboursements.ts';
 
 type Action = (donnees: FormData) => void | Promise<void>;
-export interface ActionsRemboursement { valider: Action; refuser: Action; faite: Action }
+// `annuler` et `sansObjet` (lot C) : annuler une validation faite par erreur, clore une fiche devenue sans objet.
+export interface ActionsRemboursement { valider: Action; refuser: Action; faite: Action; annuler: Action; sansObjet: Action }
 
-const FAMILLE: Record<EtatFiche, Famille> = { a_valider: 'etat-attention', a_faire_shopify: 'etat-attention', faite: 'etat-envoi', refusee: 'etat-ombre' };
+const FAMILLE: Record<EtatFiche, Famille> = { a_valider: 'etat-attention', a_faire_shopify: 'etat-attention', faite: 'etat-envoi', refusee: 'etat-ombre', sans_objet: 'etat-clos' };
 
 // Retours de `?remboursement=` : liste fermée ; un code inconnu dit seulement que le geste n'a pas abouti.
 export const retourRemboursement = (code: string | null): { texte: string; erreur: boolean } | null =>
   code === null || code === '' ? null : Object.hasOwn(REMBOURSEMENT.retours, code) ? REMBOURSEMENT.retours[code as keyof typeof REMBOURSEMENT.retours] : REMBOURSEMENT.retourInconnu;
 
+// Après un geste, le focus revient sur ce message (MessageFocalise, côté navigateur) : la personne au clavier ou au lecteur d'écran l'entend tout de suite.
 export function MessageRetour({ code }: { code: string | null }) {
   const r = retourRemboursement(code);
   if (r === null) return null;
-  return <p className={`message-etat ${r.erreur ? 'etat-attention' : 'etat-envoi'}`} role="status" data-retour-remboursement={code !== null && Object.hasOwn(REMBOURSEMENT.retours, code) ? code : 'inconnu'}>{r.texte}</p>;
+  return (
+    <MessageFocalise className={`message-etat ${r.erreur ? 'etat-attention' : 'etat-envoi'}`}
+      attributs={{ 'data-retour-remboursement': code !== null && Object.hasOwn(REMBOURSEMENT.retours, code) ? code : 'inconnu' }}>{r.texte}</MessageFocalise>
+  );
 }
 
 export interface PropsFicheRemboursement {
@@ -35,38 +41,72 @@ export interface PropsFicheRemboursement {
   quand: (d: Date) => string;
   actions: ActionsRemboursement;
   lienDemande?: boolean; // liste : lien vers la demande
+  // Revue adverse du lot C : la personne connectée (adresse de la session) et son rôle. Une fiche validée ne se défait que par la personne qui l'a
+  // validée ou par l'administration (garde côté serveur, store/remboursements.ts) ; les autres lisent qui peut le faire.
+  moi?: string;
+  admin?: boolean;
 }
 
-export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lienDemande = false }: PropsFicheRemboursement) {
+// REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : une fiche se lit d'un coup d'œil, la commande en titre (display-sm), son état, pourquoi en une phrase, le
+// montant, puis une seule action principale. Le calcul, ce qui est déjà remboursé, les manques et la source se déplient sous « Le détail du calcul » ;
+// le refus se déplie derrière « Je refuse » ; les gestes rares (annuler ma validation, plus lieu d'être) derrière leur propre bouton.
+export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lienDemande = false, moi = '', admin = false }: PropsFicheRemboursement) {
   const regle = REMBOURSEMENT.regles[f.regle];
   const montant = f.montantProposeCentimes === null ? null : euros(f.montantProposeCentimes);
   const idTitre = `titre-remboursement-${f.id}`;
   return (
-    <article className="carte" aria-labelledby={idTitre} data-fiche-remboursement={f.id} data-etat={f.etat} data-essai={f.simulee ? '' : undefined}>
-      <h3 id={idTitre} className="dm-etiquette">
-        {REMBOURSEMENT.titreFiche} · <span className="code">{REMBOURSEMENT.commande(f.commande)}</span>
-      </h3>
-      <Marqueur famille={f.simulee ? 'etat-ombre' : FAMILLE[f.etat]}>{f.simulee ? REMBOURSEMENT.essai : REMBOURSEMENT.etat[f.etat]}</Marqueur>
-      <p className="marge-nulle"><span className="dm-etiquette">{REMBOURSEMENT.pourquoi} : </span>{regle.pourquoi}</p>
-      <p className="marge-nulle"><span className="dm-etiquette">{REMBOURSEMENT.calcul} : </span>{regle.calcul}</p>
-      <p className="marge-nulle" data-montant={f.montantProposeCentimes ?? ''}><span className="dm-etiquette">{REMBOURSEMENT.montant} : </span>{montant ?? (f.simulee ? REMBOURSEMENT.montantEssai : REMBOURSEMENT.montantAFixer)}</p>
-      <p className="marge-nulle"><span className="dm-etiquette">{REMBOURSEMENT.dejaRembourse} : </span>{f.dejaRembourseCentimes === null ? REMBOURSEMENT.inconnu : euros(f.dejaRembourseCentimes)}</p>
-      {f.manques.length > 0 && (
-        <p className="caption secondaire marge-nulle" data-manques>{REMBOURSEMENT.manques} {f.manques.map((m) => REMBOURSEMENT.manque[m]).join(', ')}.</p>
-      )}
-      <p className="caption secondaire marge-nulle">{REMBOURSEMENT.source}</p>
+    <article className="carte dm-fiche" aria-labelledby={idTitre} data-fiche-remboursement={f.id} data-etat={f.etat} data-essai={f.simulee ? '' : undefined}>
+      <div className="dm-entete-gestes">
+        <h3 id={idTitre} className="display-sm marge-nulle">{REMBOURSEMENT.commande(f.commande)}</h3>
+        <Marqueur famille={f.simulee ? 'etat-ombre' : FAMILLE[f.etat]}>{f.simulee ? REMBOURSEMENT.essai : REMBOURSEMENT.etat[f.etat]}</Marqueur>
+      </div>
+      <p className="marge-nulle" data-pourquoi>{regle.pourquoi}</p>
+      <p className="marge-nulle" data-montant={f.montantProposeCentimes ?? ''}><span className="dm-etiquette">{REMBOURSEMENT.montant} : </span><span className="fort">{montant ?? (f.simulee ? REMBOURSEMENT.montantEssai : REMBOURSEMENT.montantAFixer)}</span></p>
       {lienDemande && <Link href={`/dossiers/${f.dossierId}`} className="caption">{REMBOURSEMENT.voirDemande}</Link>}
-      {f.simulee ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.aideEssais}</p> : <Gestes f={f} lienShopify={lienShopify} retour={retour} quand={quand} actions={actions} montant={montant} />}
+      {f.simulee ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.aideEssais}</p> : <Gestes f={f} lienShopify={lienShopify} retour={retour} quand={quand} actions={actions} montant={montant} moi={moi} admin={admin} />}
+      <details className="dm-details" data-detail-calcul>
+        <summary className="dm-details-resume">{REMBOURSEMENT.detail}</summary>
+        <div className="pile">
+          <p className="marge-nulle"><span className="dm-etiquette">{REMBOURSEMENT.calcul} : </span>{regle.calcul}</p>
+          <p className="marge-nulle"><span className="dm-etiquette">{REMBOURSEMENT.dejaRembourse} : </span>{f.dejaRembourseCentimes === null ? REMBOURSEMENT.inconnu : euros(f.dejaRembourseCentimes)}</p>
+          {f.manques.length > 0 && (
+            <p className="caption secondaire marge-nulle" data-manques>{REMBOURSEMENT.manques} {f.manques.map((m) => REMBOURSEMENT.manque[m]).join(', ')}.</p>
+          )}
+          <p className="caption secondaire marge-nulle">{REMBOURSEMENT.source}</p>
+        </div>
+      </details>
     </article>
   );
 }
 
-function Gestes({ f, lienShopify, retour, quand, actions, montant }: Omit<PropsFicheRemboursement, 'lienDemande'> & { montant: string | null }) {
+// Geste rare derrière son bouton (motif de « C'est réglé », demandes.css .dm-regle-confirmer) : le bouton déplie la question, seul le second bouton poste.
+function GesteReplie({ resume, cle, children }: { resume: string; cle: string; children: ReactNode }) {
+  return (
+    <details className="dm-regle-confirmer" data-geste-replie={cle}>
+      <summary className="bouton bouton-secondaire">{resume}</summary>
+      {children}
+    </details>
+  );
+}
+
+function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', admin = false }: Omit<PropsFicheRemboursement, 'lienDemande'> & { montant: string | null }) {
   const cache = (
     <>
       <input type="hidden" name="id" value={f.id} />
       <input type="hidden" name="retour" value={retour} />
     </>
+  );
+  const sansObjet = (
+    <GesteReplie resume={REMBOURSEMENT.sansObjet} cle="sans_objet">
+      <form action={actions.sansObjet} className="formulaire" data-geste="sans_objet">
+        {cache}
+        <label className="dm-fiche-case">
+          <input type="checkbox" name="confirme" value="oui" required />
+          <span>{f.etat === 'a_faire_shopify' ? REMBOURSEMENT.sansObjetConfirmeValidee : REMBOURSEMENT.sansObjetConfirme}</span>
+        </label>
+        <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-sans-objet-remboursement': String(f.id) }}>{REMBOURSEMENT.sansObjetBouton}</BoutonAction>
+      </form>
+    </GesteReplie>
   );
   if (f.etat === 'a_valider') {
     const idMotif = `motif-remboursement-${f.id}`;
@@ -81,15 +121,20 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant }: Omit<PropsF
           <BoutonAction className="bouton bouton-principal" attributs={{ 'data-valider-remboursement': String(f.id) }}>{REMBOURSEMENT.valider}</BoutonAction>
           <p className="caption secondaire marge-nulle">{REMBOURSEMENT.rienNePart}</p>
         </form>
-        <form action={actions.refuser} className="formulaire" data-geste="refuser">
-          {cache}
-          <label className="champ-etiquete" htmlFor={idMotif}>
-            <span className="dm-etiquette">{REMBOURSEMENT.motif}</span>
-          </label>
-          <textarea id={idMotif} name="motif" className="champ zone" rows={3} minLength={MOTIF_REFUS_MIN} maxLength={MOTIF_REFUS_MAX} required aria-describedby={`${idMotif}-aide`} />
-          <p id={`${idMotif}-aide`} className="caption secondaire marge-nulle">{REMBOURSEMENT.motifAide}</p>
-          <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-refuser-remboursement': String(f.id) }}>{REMBOURSEMENT.refuser}</BoutonAction>
-        </form>
+        <div className="dm-entete-gestes">
+          <GesteReplie resume={REMBOURSEMENT.refuser} cle="refuser">
+            <form action={actions.refuser} className="formulaire" data-geste="refuser">
+              {cache}
+              <label className="champ-etiquete" htmlFor={idMotif}>
+                <span className="dm-etiquette">{REMBOURSEMENT.motif}</span>
+              </label>
+              <textarea id={idMotif} name="motif" className="champ zone" rows={3} minLength={MOTIF_REFUS_MIN} maxLength={MOTIF_REFUS_MAX} required aria-describedby={`${idMotif}-aide`} />
+              <p id={`${idMotif}-aide`} className="caption secondaire marge-nulle">{REMBOURSEMENT.motifAide}</p>
+              <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-refuser-remboursement': String(f.id) }}>{REMBOURSEMENT.envoyerRefus}</BoutonAction>
+            </form>
+          </GesteReplie>
+          {sansObjet}
+        </div>
       </>
     );
   }
@@ -108,6 +153,21 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant }: Omit<PropsF
           {cache}
           <BoutonAction className="bouton bouton-principal" attributs={{ 'data-remboursement-fait': String(f.id) }}>{REMBOURSEMENT.fait}</BoutonAction>
         </form>
+        {admin || (f.valideePar ?? '').trim().toLowerCase() === moi.trim().toLowerCase() ? (
+          <div className="dm-entete-gestes">
+            <GesteReplie resume={REMBOURSEMENT.annuler} cle="annuler">
+              <form action={actions.annuler} className="formulaire" data-geste="annuler">
+                {cache}
+                <label className="dm-fiche-case">
+                  <input type="checkbox" name="confirme" value="oui" required />
+                  <span>{REMBOURSEMENT.annulerConfirme}</span>
+                </label>
+                <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-annuler-remboursement': String(f.id) }}>{REMBOURSEMENT.annulerBouton}</BoutonAction>
+              </form>
+            </GesteReplie>
+            {sansObjet}
+          </div>
+        ) : <p className="caption secondaire marge-nulle" data-reserve-validatrice>{REMBOURSEMENT.reserveValidatrice(f.valideePar ?? '')}</p>}
       </>
     );
   }
@@ -116,6 +176,15 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant }: Omit<PropsF
       <>
         <p className="marge-nulle">{REMBOURSEMENT.validee(f.valideePar ?? '', quand(f.valideeLe!))}</p>
         <p className="marge-nulle">{REMBOURSEMENT.faite(f.faitePar ?? '', quand(f.faiteLe!))}</p>
+        {f.differenceRelueCentimes !== null && <p className="marge-nulle" data-difference-relue={f.differenceRelueCentimes}>{REMBOURSEMENT.differenceRelue(euros(f.differenceRelueCentimes))}</p>}
+      </>
+    );
+  }
+  if (f.etat === 'sans_objet') {
+    return (
+      <>
+        {f.valideePar !== null && f.valideeLe !== null && <p className="marge-nulle">{REMBOURSEMENT.validee(f.valideePar, quand(f.valideeLe))}</p>}
+        <p className="marge-nulle">{REMBOURSEMENT.closeSansObjet(f.sansObjetPar ?? '', quand(f.sansObjetLe!))}</p>
       </>
     );
   }

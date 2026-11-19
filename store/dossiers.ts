@@ -187,6 +187,16 @@ export function requeteCloreInactifs(db: Pick<Db, 'update'>, maintenant: Date) {
     .where(and(isNull(dossiers.closLe), lte(dossiers.majLe, limite), sqlBrut`not ${attenteFuturlogSql}`, sqlBrut`not ${ficheOuverteSql}`));
 }
 
+// RATTACHEMENT-TARDIF-LECTURE (lot C, 2026-11-19) : le lien `rattache_a` dans les deux sens, lu par la page de la demande. `suiteDe` : la demande
+// close que celle-ci reprend ; `reprisesDans` : les demandes qui reprennent celle-ci (la plus récente d'abord).
+export async function lireRattachements(db: Pick<Db, 'select'>, id: number): Promise<{ suiteDe: number | null; reprisesDans: number[] }> {
+  const [[d], reprises] = await Promise.all([
+    db.select({ rattacheA: dossiers.rattacheA }).from(dossiers).where(eq(dossiers.id, id)),
+    db.select({ id: dossiers.id }).from(dossiers).where(eq(dossiers.rattacheA, id)).orderBy(sqlBrut`${dossiers.id} desc`),
+  ]);
+  return { suiteDe: d?.rattacheA ?? null, reprisesDans: reprises.map((r) => r.id) };
+}
+
 export function requeteDossiersDuFil(db: Pick<Db, 'select'>, filId: string) {
   return db.select(colonnes).from(dossiersFils).innerJoin(dossiers, eq(dossiers.id, dossiersFils.dossierId)).where(eq(dossiersFils.filId, filId));
 }

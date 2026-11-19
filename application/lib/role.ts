@@ -61,8 +61,8 @@ export async function exigerAdmin(): Promise<void> {
 export interface EntreeMenu {
   href: string;
   libelle: string;
-  // Compteur de la ligne (administration seulement : exceptions urgentes, alertes non acquittées).
-  compteur?: 'urgentes' | 'alertes';
+  // Compteur de la ligne : exceptions urgentes, alertes non acquittées (administration) ; remboursements à valider (équipe et administration, lot C).
+  compteur?: 'urgentes' | 'alertes' | 'remboursements';
   // Autres débuts de chemin où la ligne est active (Clientes sur une commande, Réglages sur les réponses types, Aujourd'hui sur le journal du jour).
   aussi?: readonly string[];
 }
@@ -74,7 +74,9 @@ export const EMAILS_PRETE = true;
 
 const EQUIPE: readonly EntreeMenu[] = [
   { href: '/', libelle: NAVIGATION.aujourdhui, aussi: ['/journal'] }, // le Journal du jour s'ouvre depuis Aujourd'hui (tranche 4)
-  { href: '/dossiers', libelle: NAVIGATION.demandes, aussi: ['/remboursements'] }, // Remboursements à valider (H9, tranche 5) s'ouvre depuis Aujourd'hui et une demande
+  { href: '/dossiers', libelle: NAVIGATION.demandes },
+  // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : entrée à part, avec le nombre à valider ; s'ouvre aussi depuis Aujourd'hui et une demande.
+  { href: '/remboursements', libelle: NAVIGATION.remboursements, compteur: 'remboursements' },
   { href: '/clients', libelle: NAVIGATION.clientes, aussi: ['/commandes'] },
   { href: '/business', libelle: NAVIGATION.chiffres },
   ...(EMAILS_PRETE ? [{ href: '/emails', libelle: NAVIGATION.emails }] : []),

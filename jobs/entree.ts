@@ -878,6 +878,9 @@ export function commandeLue(l: LecturesCommande): CommandeLue {
     codePostal: s.codePostal,
     raisonSociale: s.raisonSociale,
     prenom: s.prenom,
+    // Lot D : lectures ajoutées, recopiées seulement quand le connecteur les a lues (une commande construite sans elles reste identique).
+    ...(s.pays === undefined ? {} : { pays: s.pays }),
+    ...(s.statutFinancier === undefined ? {} : { statutFinancier: s.statutFinancier }),
   };
 }
 

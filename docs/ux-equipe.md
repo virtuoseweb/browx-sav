@@ -40,12 +40,13 @@ Le rôle vient de `roleDe(adresse, autorisee, ADRESSES_ADMIN)` (`store/reglages.
 `GROUPES` (`components/navigation.tsx`) est une constante sans filtre. Le layout calcule le rôle et le passe à la coquille. Hypothèse :
 Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à trancher par Simon.
 
-### Équipe : six entrées, un seul groupe sans intitulé
+### Équipe : sept entrées, un seul groupe sans intitulé
 
 | Entrée | Route | Contient | Remplace |
 |---|---|---|---|
 | Aujourd'hui | `/`, `/journal` | ce qui attend votre réponse, la journée du service, un chiffre utile ; le journal du jour (§3.1 bis), sans entrée à lui : « Aujourd'hui » reste active sur `/journal` | Tableau de bord, Exceptions |
 | Demandes | `/dossiers`, `/dossiers/[id]` | toutes les conversations, filtrées par état et par sujet | Dossiers, File (pour l'équipe) |
+| Remboursements | `/remboursements` | fiches de feu vert ; compteur des fiches à valider à côté du libellé (lot C, 2026-11-19, `compteurRemboursements`) | lien seul depuis Aujourd'hui |
 | Clientes | `/clients`, `/clients/shopify/[id]`, `/commandes/[numero]` | carnet, fiche, commande | Clients, fiche par empreinte |
 | Mes chiffres | `/business` | période au choix, comparaison dite, cartes par sujet, à regarder ; pages Ventes, Produits, Clientèle, SAV, Relances | Business |
 | E-mails clientes | `/emails` (nouvelle) | préparer un envoi groupé dans Shopify Email | rien (manque) |
@@ -55,7 +56,7 @@ Les routes existantes sont gardées : seuls les libellés, les titres et le cont
 s'ouvre depuis Réglages. Cindy garde l'édition de ses textes (`store/modeles.ts:10`, `modeles/commandes-modeles.ts:15`) : seule
 l'activation reste à l'administration quand le sujet est en réponse automatique.
 
-### Administration : les six entrées, plus « Espace Simon »
+### Administration : les sept entrées, plus « Espace Simon »
 
 Espace Simon : File `/file`, Exceptions `/exceptions`, Alertes `/alertes`, Passages `/passages`, Canvas `/canvas`, Relances SAV
 `/campagnes`, Coûts IA `/couts-ia`, Mise en service `/mise-en-service` (§3.9 bis). Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit en plus le bloc
@@ -162,7 +163,7 @@ Ventes des 30 derniers jours : 18 400 €                          Mes chiffres
 ### 3.1 bis Journal du jour (`/journal`, tranche 4 du plan H9)
 
 **Entrée.** Lien « Voir le journal du jour : tout ce que le service a fait » sous « Depuis 24 h » d'Aujourd'hui ; aucune entrée de menu (la
-coquille garde six entrées), « Aujourd'hui » est active sur `/journal` (`application/lib/role.ts`).
+coquille garde ses sept entrées), « Aujourd'hui » est active sur `/journal` (`application/lib/role.ts`).
 
 **Contenu.** Une journée de Paris, de minuit à minuit, les lignes du rapport du soir (`store/journal-jour.ts`) : à faire par l'équipe, ce que le
 service a fait ou aurait fait seul, demandes en attente, anomalies. Le jour même seulement : l'attente, les réclamations à valider, les sujets en pause
@@ -189,10 +190,14 @@ Navigation : « Jour précédent », « Jour suivant » (absent aujourd'hui), «
      message plus ancien ne compte pas) dit une réponse type ou une réclamation ; une ombre qui laisserait la demande à l'équipe n'en fait pas une demande traitée ;
   4. En attente de la cliente : une réponse de l'équipe est partie, prévue ou tapée dans Gmail depuis son dernier message (application ou Gmail), sans traitement ci-dessus ; une
      réponse du service (table `envois`) passe avant, dans « Traitées par le service ». En tête de cet onglet, « Ce que le service attend »
-     (2026-11-19, `VUE-ATTENTES-CONVERSATION`) lit les conversations et les réclamations ouvertes (`dossiersEnAttente`) : comptes par attente
-     (cliente, Futurlog, geste de l'équipe, événement), une ligne par demande nommée par son sujet (« Demande, suivi de colis », jamais un
-     numéro ; le nom de la cliente est la suite `ATTENTES-NOMS`), avec son ancienneté et « votre équipe s'en occupe » si la
-     conversation est gelée, triée par `tri` (défaut de la page : les plus récentes d'abord) [existe, `components/attentes-conversation.tsx`] ;
+     (2026-11-19, `VUE-ATTENTES-CONVERSATION`) lit les réclamations ouvertes, les gestes de l'équipe et les événements (`store/attentes.ts`
+     `dossiersEnAttente`, règle de clôture de la liste `closEnSql`) et, pour « Réponse de la cliente », la lecture même de cet onglet
+     (`demandesEnAttenteCliente`, lot C `ATTENTES-ONGLET-COHERENCE`, sous les mêmes filtres Sujet et « Demandes non réglées » : le compteur et le bloc
+     disent le même nombre, le Journal du jour aussi sans filtre, et la phrase de l'écran ne le cite que sans filtre) : comptes par attente ; sur
+     l'onglet, « Réponse de la cliente » est comptée sans être listée (la liste dessous la montre, une seule fois), les autres attentes en lignes
+     (cadre `onglet` ; la fiche d'une cliente, cadre `fiche`, liste tout sans la phrase de l'onglet), une ligne par demande avec le nom court de la cliente lu dans Shopify (lot C `ATTENTES-NOMS`, squelette pendant la lecture, sujet seul
+     si Shopify ne répond pas), son sujet, jamais un numéro, son ancienneté et, sur sa propre rangée qui passe à la ligne à 390 px
+     (`ATTENTES-LIGNE-390`), « votre équipe s'en occupe » si la conversation est gelée, triée par `tri` (défaut de la page : les plus récentes d'abord) [existe, `components/attentes-conversation.tsx`] ;
   5. Autres demandes : le reste (notification, message sans demande). Une phrase sous le contrôle dit ce que contient l'onglet ouvert.
   Ancien paramètre `vue=service` : mène à `traitees`.
 - **Simulé, mesure honnête (lot 3, tranche 1)** : le parcours ne compte une étape « seule » que si elle suit l'état chaîné du rang précédent (`chaine`), si elle est décidée
@@ -395,6 +400,10 @@ Sonia B.       3 commandes      420 €    dernière le 2 mai
   - Date future : « Prochaine commande attendue vers le 20 novembre. »
   - Moins de deux commandes : rien.
 - Ce qu'elle achète : produits et quantités [lecture, lignes de commande, lot U2].
+- Vue client (lot C, 2026-11-19), aussi sur `/clients/[empreinte]` : « Ce que le service attend » réduit à ses demandes (de qui, depuis quand, lien) et
+  « Ses remboursements » (commande, montant, état, ancienneté, lien), `components/suivi-cliente.tsx` ; « Rien n'attend pour elle », « Aucun remboursement
+  préparé pour elle », lecture en échec dite en mots. Une empreinte valide sans demande : page « Cliente » avec « Aucune demande depuis que je lis vos
+  e-mails. », jamais une 404 [existe].
 - Ses demandes : 3 demandes pour 8 commandes, avec leur état en mots [existe, remplace « Taux de SAV »]. Sous chaque demande, la date du
   dernier message et l'état de sa dernière réclamation Futurlog, tous statuts (`STATUT_TICKET_EQUIPE`, `lib/echanges-base.ts`) [existe, 2026-11-16].
 - Ses commandes : n°, date, état d'expédition en mots, transporteur en clair (« Colis Privé », jamais `COLISPRIVE`), « Futurlog vérifié
@@ -557,7 +566,9 @@ Votre signature                     Belle journée à vous, L'équipe Brow.X Pro
   « Revenir au texte d'origine » [existe, `modeles/[code]/page.tsx`, `validerTexte`].
 - « Les changements de ce texte » (2026-11-19, `MODELES-JOURNAL-VISIBLE`, H11) : qui (« vous », « Simon », « l'équipe ») et quand, 20 au plus,
   texte en vigueur marqué, texte d'origine en dernier ; aucune différence ligne à ligne ni adresse (elles restent aux détails techniques)
-  [existe, `components/historique-modele-equipe.tsx`]. Aucun aperçu avant d'enregistrer pour l'équipe (suite `MODELES-APERCU-EQUIPE`).
+  [existe, `components/historique-modele-equipe.tsx`] ; les retours au texte d'origine, écrits au journal seulement, y sont rangés à leur date (lot C,
+  `MODELES-JOURNAL-RETOUR-FICHIER`, `requeteRetoursAuFichier`). « Voir comme la cliente » (lot C, `MODELES-APERCU-EQUIPE`) : aperçu avant d'enregistrer,
+  par le même chemin que l'enregistrement (`apercuTexte`, valeurs saisies, recollage, parseur, variables d'exemple), sans rien écrire [existe].
 - Catalogue H10 (« Autres réponses types ») : par famille, filtre « À compléter » et compteur (valeurs du texte seules), valeurs à renseigner décrites en mots
   (`CATALOGUE_EQUIPE`, `VALEURS_EQUIPE` de `lib/vocabulaire-equipe.ts`) ; une valeur « dans le texte » se saisit dans l'éditeur, une valeur
   de condition ou une pièce jointe est seulement nommée (« À préciser plus tard, par Simon », tranche 6), sans compter [existe].
@@ -625,14 +636,18 @@ Les concordances viennent de `scripts/juge-concordance.ts --ecrire` (`docs/archi
 
 ### 3.9 ter Remboursements à valider (`/remboursements`, tranche 5 du plan H9)
 
-**But.** Donner le feu vert d'un remboursement préparé par le service, puis le faire soi-même dans Shopify. Pas d'entrée de menu en plus : « Demandes » est
-active sur la page, et Aujourd'hui porte le lien « N remboursements à valider » dans « À vous » quand une fiche attend.
+**But.** Donner le feu vert d'un remboursement préparé par le service, puis le faire soi-même dans Shopify. Entrée de menu « Remboursements » avec le
+nombre de fiches à valider (lot C, 2026-11-19) ; Aujourd'hui porte aussi le lien « N remboursements à valider » dans « À vous » quand une fiche attend.
 **Contenu.** Trois sections : « Remboursements à valider », « Validés, à faire dans Shopify », « Préparés en essai » (lecture seule, aucun bouton).
-Chaque fiche : commande, pourquoi, comment le montant est calculé, montant proposé ou « À fixer par vous dans Shopify » (« Non calculé (essai) » sur une
-fiche d'essai, qui ne donne aucune consigne), « Déjà remboursé quand la fiche a été préparée », ce qui n'a pas pu être lu, lien « Voir la demande ».
-« Préparés en essai » ne montre que les 30 fiches d'essai les plus récentes. Gestes : case « Je confirme » puis « Je valide ce remboursement » ; motif puis « Je refuse » ; une fois validée, la
+Chaque fiche (lot C, `REMBOURSEMENTS-ECRAN-ALLEGE`) : « Commande #… » en `display-sm` avec son état, pourquoi, montant proposé ou « À fixer par vous dans
+Shopify » (« Non calculé (essai) » sur une fiche d'essai, qui ne donne aucune consigne), un seul geste principal ; replié sous « Le détail du calcul » :
+comment le montant est calculé, « Déjà remboursé quand la fiche a été préparée », ce qui n'a pas pu être lu ; lien « Voir la demande ».
+« Préparés en essai » ne montre que les 30 fiches d'essai les plus récentes. Gestes : case « Je confirme » puis « Je valide ce remboursement » ; « Je refuse » déplie le motif, puis « Confirmer mon refus » ;
+« Annuler ma validation » (fiche validée : retour à « À valider », journalisé `remboursement_validation_annulee`) et « Plus lieu d'être » (fiche ouverte :
+état `sans_objet`, migration 0047, journalisé `remboursement_sans_objet`), chacun replié et confirmé par une case ; sur une fiche validée, les deux
+sont réservés à la personne qui l'a validée ou à l'administration (refus `pas_vous` côté serveur, les autres lisent qui peut le faire) ; une fois validée, la
 marche à suivre, le lien « Ouvrir la commande dans Shopify » et « Je l'ai fait dans Shopify ». Même fiche sur la page d'une demande (bloc
-« Remboursements »). Message de retour après chaque geste ; « Une autre personne s'en est déjà occupée » si la collègue a agi d'abord.
+« Remboursements »). Message de retour après chaque geste, qui reçoit le focus ; « Une autre personne s'en est déjà occupée » si la collègue a agi d'abord.
 **États.** Chargement : squelette (`loading.tsx`). Vide : « Aucun remboursement n'attend votre feu vert. » Erreur de lecture : « Les remboursements n'ont pas pu
 être lus. Rechargez la page. », aussi dans le bloc d'une demande ; sur Aujourd'hui : « Les remboursements à valider n'ont pas pu être lus. » avec le lien
 vers la page. Le bloc d'une demande renvoie à la liste (« Voir tous les remboursements à valider »).

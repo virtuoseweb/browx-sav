@@ -69,7 +69,10 @@ export function depotEnqueteReel(db: Db): DepotEnquete {
     async donnees(d) {
       const ts = await db.select({ code: tickets.codeAction, statut: tickets.statut }).from(tickets).where(eq(tickets.dossierId, d.dossierId));
       const [etat] = d.commande === null ? [] : await db.select({ expeditions: etatsFuturlog.expeditions }).from(etatsFuturlog).where(eq(etatsFuturlog.commande, d.commande));
-      const mails = await db.select({ statut: mailsFuturlog.statut }).from(mailsFuturlog).where(eq(mailsFuturlog.dossierId, d.dossierId))
+      // ENQUETE-MAIL-PAR-TICKET : chaque e-mail avec le code du ticket qui le porte (même n° Futurlog, même dossier).
+      const mails = await db.select({ statut: mailsFuturlog.statut, ticket: tickets.codeAction }).from(mailsFuturlog)
+        .leftJoin(tickets, and(eq(tickets.ticketFuturlog, mailsFuturlog.ticketFuturlog), eq(tickets.dossierId, mailsFuturlog.dossierId)))
+        .where(eq(mailsFuturlog.dossierId, d.dossierId))
         .orderBy(desc(mailsFuturlog.recuLe), desc(mailsFuturlog.id));
       return {
         tickets: ts,

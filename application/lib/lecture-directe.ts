@@ -15,10 +15,10 @@ import { ErreurGmail, echangerJeton, getAttachment, getThread } from '../../conn
 import type { FilGmail, MessageGmail } from '../../connectors/gmail.ts';
 import {
   ErreurAuthShopify, ErreurQuotaShopify, ErreurShopify, NUMEROS_MAX, porteeLecture, PLAFOND_COUT, TAILLE_SEGMENT_MAX, clientParId, clientsDesCommandes, clientsParIds, commandesDepuis, commandesDuClient, compterCommandes,
-  compterPaniersAbandonnes, compterSegment, ficheDeCommande, historiqueClient, livraisonDeCommande, lignesDePeriode, listerClients, membresDuSegment, numeroCommandeValide, obtenirJeton, rechercheClients,
+  compterPaniersAbandonnes, compterSegment, ficheDeCommande, historiqueClient, livraisonDeCommande, lignesDePeriode, listerClients, membresDuSegment, montantsDeCommande, numeroCommandeValide, obtenirJeton, rechercheClients,
 } from '../../connectors/shopify.ts';
 import type {
-  ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, LivraisonShopify, MembreSegment, Segment,
+  ClientShopify as ClientDuConnecteur, CommandeLegere, CommandeShopify, ConfigShopify, CoutRequete, DemandeSegment, FicheCommandeShopify, FiltresSegment, LivraisonShopify, MembreSegment, MontantsShopify, Segment,
 } from '../../connectors/shopify.ts';
 import { estFormulaire, parserFormulaire } from '../../eval/extract.ts';
 import { nomPlausible } from '../../jobs/entree.ts';
@@ -337,6 +337,14 @@ export async function lireCommandeShopify(env: Env, numero: string, o: Options =
     const f = await ficheDeCommande(config, jeton, numero);
     return f && { commande: sansEmail(f.commande), tags: f.tags, client: f.client };
   }), o.delaiMs ?? DELAI_LECTURE_MS);
+}
+
+// Lot D, REMBOURSEMENT-RELECTURE : montants d'une commande relus juste avant un geste sur une fiche de remboursement (connectors/shopify.ts
+// montantsDeCommande, une requête). Rien n'est gardé ici : l'appelant ne garde que la somme remboursée relue, en centimes.
+export async function lireMontantsShopify(env: Env, numero: string, o: Options = {}): Promise<Lecture<MontantsShopify | null>> {
+  const config = configShopify(env, o.fetch);
+  if (config === null) return nonConfigure;
+  return borner(() => avecJetonShopify(config, o, (jeton) => montantsDeCommande(config, jeton, numero)), o.delaiMs ?? DELAI_LECTURE_MS);
 }
 
 // Livraison et suivi d'une commande (adresses, mode, point relais, suivi des expéditions) : lus pour le rendu, jamais gardés ni écrits.

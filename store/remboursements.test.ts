@@ -9,15 +9,19 @@ import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import {
   bilanFiches, creerFiche, creerFicheSimulee, dossiersAvecFicheOuverte, ESSAIS_MAX, fichesDuDossier, fichesOuvertes, lireFiche, lireListeRemboursements, marquerFaite, nombreAValider, refuserFiche,
-  validerFiche,
+  validerFiche, annulerValidation, classerSansObjet, CLE_SANS_OBJET, CLE_VALIDATION_ANNULEE,
 } from './remboursements.ts';
-import { dossiersEnAttente } from './conversations.ts';
+import { dossiersEnAttente } from './attentes.ts';
 import { closEnSql, depotDossiers, estClos, requeteCloreInactifs } from './dossiers.ts';
 import { dossiers as tDossiers } from './schema.ts';
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
 const SQL_0046 = readFileSync(new URL('./migrations/0046_fiches_remboursement.sql', import.meta.url), 'utf8');
+const SQL_0047 = readFileSync(new URL('./migrations/0047_fiches_remboursement_sans_objet.sql', import.meta.url), 'utf8');
+const SQL_0049 = readFileSync(new URL('./migrations/0049_fiches_remboursement_relecture.sql', import.meta.url), 'utf8');
+const retourArriere0049 = SQL_0049.split('\n').filter((l) => /^--\s+(UPDATE|ALTER TABLE|DELETE FROM) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
+const retourArriere0047 = SQL_0047.split('\n').filter((l) => /^--\s+(UPDATE|ALTER TABLE|DELETE FROM) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
 const retourArriere = SQL_0046.split('\n').filter((l) => /^--\s+(DROP TABLE|DELETE FROM) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
 const MYRIAM = 'myriam@exemple.test';
 const CINDY = 'cindy@exemple.test';
@@ -32,7 +36,7 @@ describe('fiches de remboursement (tranche 5) sur base jetable', { skip: URL_BAS
   before(async () => { base = ouvrir(URL_BASE!); autre = ouvrir(URL_BASE!); });
   after(async () => { await base?.fermer(); await autre?.fermer(); });
   beforeEach(async () => {
-    await base.sql`truncate fiches_remboursement, conversations, etapes_conversation, tickets, dossiers_fils, dossiers, fils, decisions, passages restart identity cascade`;
+    await base.sql`truncate fiches_remboursement, journal_reglages, conversations, etapes_conversation, tickets, dossiers_fils, dossiers, fils, decisions, passages restart identity cascade`;
   });
 
   let n = 0;
@@ -281,5 +285,137 @@ describe('fiches de remboursement (tranche 5) sur base jetable', { skip: URL_BAS
     assert.equal(f!.montantProposeCentimes, null);
     assert.deepEqual(f!.manques, ['deja_rembourse_partiel']);
     assert.equal(f!.dejaRembourseCentimes, 300);
+  });
+  // Lot C, REMBOURSEMENTS-ECRAN-ALLEGE : annuler une validation faite par erreur, clore une fiche devenue sans objet (migration 0047).
+  const journalDe = async (cle: string) => base.sql`select auteur, avant, apres, motif from journal_reglages where cle = ${cle} order by id`;
+
+  it('annuler une validation : retour à « à valider », traces effacées, journal écrit dans la même transaction ; une seule fois', async () => {
+    const f = await reelle(await dossier());
+    assert.deepEqual(await annulerValidation(base.db, { id: f.id, auteur: CINDY, le: T0 }), { ok: false, code: 'deja', etat: 'a_valider', par: null, le: null }, 'rien à annuler');
+    await validerFiche(base.db, { id: f.id, auteur: MYRIAM, le: T0 });
+    const t1 = new Date(T0.getTime() + 60_000);
+    // Revue adverse : une autre personne ne défait jamais la validation de Myriam (c'est Myriam qui rembourse) ; rien d'écrit, aucun journal.
+    assert.deepEqual(await annulerValidation(base.db, { id: f.id, auteur: CINDY, le: t1 }), { ok: false, code: 'pas_vous', par: MYRIAM });
+    assert.deepEqual(await classerSansObjet(base.db, { id: f.id, auteur: CINDY, le: t1 }), { ok: false, code: 'pas_vous', par: MYRIAM });
+    assert.equal((await lireFiche(base.db, f.id))!.etat, 'a_faire_shopify');
+    assert.equal((await journalDe(CLE_VALIDATION_ANNULEE)).length + (await journalDe(CLE_SANS_OBJET)).length, 0);
+    const r = await annulerValidation(base.db, { id: f.id, auteur: MYRIAM.toUpperCase(), le: t1 });
+    assert.equal(r.ok, true, 'la personne qui a validé, casse ignorée');
+    const lue = (await lireFiche(base.db, f.id))!;
+    assert.deepEqual([lue.etat, lue.valideePar, lue.valideeLe], ['a_valider', null, null]);
+    const j = await journalDe(CLE_VALIDATION_ANNULEE);
+    assert.equal(j.length, 1);
+    assert.deepEqual([j[0]!.auteur, j[0]!.apres, j[0]!.motif], [MYRIAM.toUpperCase(), 'a_valider', `fiche ${f.id}`]);
+    assert.deepEqual(JSON.parse(j[0]!.avant as string), { etat: 'a_faire_shopify', valideePar: MYRIAM, valideeLe: T0.toISOString() }, 'qui avait validé est gardé');
+    assert.doesNotMatch(JSON.stringify(j), /15432/, 'jamais de n° de commande dans le journal');
+    assert.equal((await annulerValidation(base.db, { id: f.id, auteur: MYRIAM, le: t1 })).ok, false, 'double clic : rien de plus');
+    assert.equal((await journalDe(CLE_VALIDATION_ANNULEE)).length, 1);
+    assert.equal((await validerFiche(base.db, { id: f.id, auteur: MYRIAM, le: t1 })).ok, true, 'la fiche se valide de nouveau');
+    assert.equal((await annulerValidation(base.db, { id: f.id, auteur: CINDY, le: t1, admin: true })).ok, true, 'l’administration peut annuler');
+    assert.equal((await validerFiche(base.db, { id: f.id, auteur: MYRIAM, le: t1 })).ok, true);
+    await marquerFaite(base.db, { id: f.id, auteur: MYRIAM, le: t1 });
+    assert.deepEqual(await annulerValidation(base.db, { id: f.id, auteur: CINDY, le: t1 }), { ok: false, code: 'deja', etat: 'faite', par: MYRIAM, le: t1 }, 'faite dans Shopify : plus d’annulation');
+  });
+
+  it('sans objet : depuis « à valider » ou validée (validation gardée), journal écrit ; la commande peut avoir une nouvelle fiche ; jamais une fiche d’essai', async () => {
+    const d = await dossier();
+    const a = await reelle(d);
+    const t1 = new Date(T0.getTime() + 60_000);
+    assert.equal((await classerSansObjet(base.db, { id: a.id, auteur: MYRIAM, le: t1 })).ok, true);
+    const la = (await lireFiche(base.db, a.id))!;
+    assert.deepEqual([la.etat, la.sansObjetPar, la.sansObjetLe?.toISOString(), la.valideePar], ['sans_objet', MYRIAM, t1.toISOString(), null]);
+    assert.deepEqual(await classerSansObjet(base.db, { id: a.id, auteur: CINDY, le: t1 }), { ok: false, code: 'deja', etat: 'sans_objet', par: MYRIAM, le: t1 });
+    assert.deepEqual(await dossiersAvecFicheOuverte(base.db), [], 'plus ouverte : n’attend plus de geste');
+    const b = await reelle(d, 'annulation_avant_expedition');
+    assert.equal(b.issue, 'creee', 'l’index « une ouverte par commande » est libéré');
+    await validerFiche(base.db, { id: b.id, auteur: CINDY, le: T0 });
+    assert.deepEqual(await classerSansObjet(base.db, { id: b.id, auteur: MYRIAM, le: t1 }), { ok: false, code: 'pas_vous', par: CINDY }, 'validée par Cindy : Myriam ne la clôt pas');
+    assert.equal((await classerSansObjet(base.db, { id: b.id, auteur: CINDY, le: t1 })).ok, true);
+    const lb = (await lireFiche(base.db, b.id))!;
+    assert.deepEqual([lb.etat, lb.valideePar], ['sans_objet', CINDY], 'validée puis sans objet : la validation reste écrite');
+    assert.deepEqual((await journalDe(CLE_SANS_OBJET)).map((l) => [l.avant, l.apres, l.motif]), [['a_valider', 'sans_objet', `fiche ${a.id}`], ['a_faire_shopify', 'sans_objet', `fiche ${b.id}`]]);
+    const e = await creerFiche(base.db, { dossierId: d, commande: '#15432', regle: 'sans_regle', simulee: true, montants: {} });
+    assert.deepEqual(await classerSansObjet(base.db, { id: e.id, auteur: MYRIAM, le: t1 }), { ok: false, code: 'simulee' });
+    assert.deepEqual(await annulerValidation(base.db, { id: e.id, auteur: MYRIAM, le: t1 }), { ok: false, code: 'simulee' });
+    await assert.rejects(base.sql`update fiches_remboursement set etat = 'sans_objet' where id = ${a.id + 100}`.then(() => base.sql`update fiches_remboursement set sans_objet_par = null where id = ${a.id}`), /fiches_remboursement_traces/, 'sans objet sans auteur : refusé par la contrainte');
+  });
+
+  it('retour arrière de 0047 rejoué dans une transaction annulée : fiche sans objet repassée refusée, état retiré ; 0047 reste en place', async () => {
+    assert.equal(retourArriere0047.length, 10);
+    const f = await reelle(await dossier());
+    await classerSansObjet(base.db, { id: f.id, auteur: MYRIAM, le: T0 });
+    const ANNULER = new Error('annuler');
+    await assert.rejects(base.sql.begin(async (tx) => {
+      for (const q of retourArriere0047) await tx.unsafe(q);
+      assert.deepEqual((await tx`select etat, refusee_par from fiches_remboursement where id = ${f.id}`).map((l) => [l.etat, l.refusee_par]), [['refusee', MYRIAM]]);
+      await assert.rejects(tx`update fiches_remboursement set etat = 'sans_objet' where id = ${f.id}`.then(() => undefined), /fiches_remboursement_etat|column/);
+      throw ANNULER;
+    }), (e) => e === ANNULER);
+    assert.equal((await lireFiche(base.db, f.id))!.etat, 'sans_objet');
+    assert.equal((await base.sql`select count(*)::int as n from drizzle.__drizzle_migrations where created_at = 1796700000000`)[0]!.n, 1);
+  });
+
+  // Lot D, REMBOURSEMENT-RELECTURE : somme remboursée relue dans Shopify juste avant le geste (l'action serveur la lit ; ici, la valeur relue est passée).
+  it('« Je valide » relu : somme inchangée, validée ; somme changée, fiche périmée, rien écrit ; non relue (null), validée sans vérification', async () => {
+    const d = await dossier();
+    const f = await reelle(d);
+    assert.deepEqual(await validerFiche(base.db, { id: f.id, auteur: MYRIAM, le: T0, relu: 1250 }), { ok: false, code: 'perimee', relu: 1250 });
+    assert.equal((await lireFiche(base.db, f.id))!.etat, 'a_valider', 'périmée : rien écrit');
+    const v = await validerFiche(base.db, { id: f.id, auteur: MYRIAM, le: T0, relu: 0 });
+    assert.equal(v.ok, true);
+    const g = await reelle(d, 'annulation_avant_expedition', '#15433');
+    assert.equal((await validerFiche(base.db, { id: g.id, auteur: CINDY, le: T0, relu: null })).ok, true);
+    // Somme gardée inconnue (fiche d'avant le lot D) : non relue, validée.
+    const h = await creerFiche(base.db, { dossierId: d, commande: '#15434', regle: 'sans_regle', simulee: false, montants: {} });
+    assert.equal((await validerFiche(base.db, { id: h.id, auteur: CINDY, le: T0, relu: 900 })).ok, true);
+  });
+
+  it('« Je l\'ai fait » relu : la différence (relu − gardé) est écrite, jamais le total ; sans hausse : rien_rembourse, rien écrit ; non relue : faite sans différence', async () => {
+    const d = await dossier();
+    const f = await reelle(d);
+    await validerFiche(base.db, { id: f.id, auteur: MYRIAM, le: T0 });
+    assert.deepEqual(await marquerFaite(base.db, { id: f.id, auteur: MYRIAM, le: T0, relu: 0 }), { ok: false, code: 'rien_rembourse' });
+    assert.equal((await lireFiche(base.db, f.id))!.etat, 'a_faire_shopify');
+    const r = await marquerFaite(base.db, { id: f.id, auteur: MYRIAM, le: T0, relu: 4410 });
+    assert.equal(r.ok, true);
+    const lue = (await lireFiche(base.db, f.id))!;
+    assert.deepEqual([lue.etat, lue.differenceRelueCentimes, lue.dejaRembourseCentimes], ['faite', 4410, 0]);
+    // Somme gardée non nulle (déjà remboursé en partie à la création) : la différence, pas la somme relue.
+    const h = await reelle(d, 'annulation_avant_expedition', '#15434');
+    await base.sql`update fiches_remboursement set deja_rembourse_centimes = 1000 where id = ${h.id}`;
+    await validerFiche(base.db, { id: h.id, auteur: MYRIAM, le: T0, relu: 1000 });
+    assert.deepEqual(await marquerFaite(base.db, { id: h.id, auteur: MYRIAM, le: T0, relu: 1000 }), { ok: false, code: 'rien_rembourse' });
+    assert.equal((await marquerFaite(base.db, { id: h.id, auteur: MYRIAM, le: T0, relu: 3500 })).ok, true);
+    assert.equal((await lireFiche(base.db, h.id))!.differenceRelueCentimes, 2500);
+    const g = await reelle(d, 'annulation_avant_expedition', '#15433');
+    await validerFiche(base.db, { id: g.id, auteur: MYRIAM, le: T0 });
+    assert.equal((await marquerFaite(base.db, { id: g.id, auteur: MYRIAM, le: T0, relu: null })).ok, true);
+    assert.equal((await lireFiche(base.db, g.id))!.differenceRelueCentimes, null);
+    await assert.rejects(base.sql`update fiches_remboursement set difference_relue_centimes = 0 where id = ${g.id}`.then(() => undefined), /fiches_remboursement_difference_relue/);
+    await assert.rejects(base.sql`update fiches_remboursement set difference_relue_centimes = 10, etat = 'a_faire_shopify', faite_par = null, faite_le = null where id = ${g.id}`.then(() => undefined), /fiches_remboursement_difference_relue/);
+  });
+
+  it('migration 0049 : les deux manques nouveaux sont acceptés par la contrainte ; un code hors liste est refusé', async () => {
+    const d = await dossier();
+    const f = await creerFiche(base.db, { dossierId: d, commande: '#15432', regle: 'annulation_avant_expedition', simulee: false, montants: { dejaRembourse: 0, incoherence: 'montants_incoherents' } });
+    assert.deepEqual((await lireFiche(base.db, f.id))!.manques, ['montants_incoherents']);
+    await base.sql`update fiches_remboursement set manques = '["commande_non_payee"]'::jsonb where id = ${f.id}`;
+    await assert.rejects(base.sql`update fiches_remboursement set manques = '["autre_chose"]'::jsonb where id = ${f.id}`.then(() => undefined), /fiches_remboursement_manques/);
+  });
+
+  it('retour arrière de 0049 rejoué dans une transaction annulée : manques nouveaux retirés, colonne retirée ; 0049 reste en place', async () => {
+    assert.equal(retourArriere0049.length, 5);
+    const d = await dossier();
+    const f = await creerFiche(base.db, { dossierId: d, commande: '#15432', regle: 'annulation_avant_expedition', simulee: false, montants: { dejaRembourse: 0, incoherence: 'commande_non_payee' } });
+    const ANNULER = new Error('annuler');
+    await assert.rejects(base.sql.begin(async (tx) => {
+      for (const q of retourArriere0049) await tx.unsafe(q);
+      assert.deepEqual((await tx`select manques from fiches_remboursement where id = ${f.id}`)[0]!.manques, []);
+      assert.equal((await tx`select count(*)::int as n from information_schema.columns where table_name = 'fiches_remboursement' and column_name = 'difference_relue_centimes'`)[0]!.n, 0);
+      assert.equal((await tx`select count(*)::int as n from drizzle.__drizzle_migrations where created_at = 1796900000000`)[0]!.n, 0);
+      throw ANNULER;
+    }), (e) => e === ANNULER);
+    assert.deepEqual((await lireFiche(base.db, f.id))!.manques, ['commande_non_payee']);
+    assert.equal((await base.sql`select count(*)::int as n from drizzle.__drizzle_migrations where created_at = 1796900000000`)[0]!.n, 1);
   });
 });

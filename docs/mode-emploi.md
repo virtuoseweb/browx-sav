@@ -29,7 +29,7 @@ S’il dit « Connexion impossible : erreur de configuration ou de Google », r�
 
 ## 3. Les repères de l’écran
 
-**À gauche**, six entrées : Aujourd’hui, Demandes, Clientes, Mes chiffres, E-mails clientes, Réglages.
+**À gauche**, sept entrées : Aujourd’hui, Demandes, Remboursements, Clientes, Mes chiffres, E-mails clientes, Réglages. À côté de « Remboursements », un nombre dit combien de remboursements attendent votre feu vert (rien quand il n’y en a aucun).
 
 **En haut**, sur un grand écran : une zone pour chercher, une phrase qui dit ce que fait le service, et le bouton « Compte » (votre adresse, « Se déconnecter »).
 Sur un écran plus étroit, la phrase passe en haut du menu de gauche.
@@ -92,7 +92,7 @@ Toutes les conversations avec les clientes. Les plus récentes sont en haut.
 
 Quatre onglets, un cinquième quand il n’est pas vide, et l’onglet « Simulé » à part. Chaque demande est dans un seul onglet (la section « Ce que le service attend », plus bas, est un résumé à part), et une phrase sous les onglets dit ce que celui qui est ouvert contient :
 - **À vous de répondre** : une décision ou une réponse vous attend.
-- **En attente de la cliente** : vous avez répondu (depuis l’application ou depuis Gmail), la cliente n’a pas écrit depuis. Une réponse que le service envoie lui-même range la demande dans « Traitées par le service », pas ici. En haut de cet onglet, « Ce que le service attend » compte les demandes qu’il suit (réponse de la cliente, réponse de Futurlog, un geste de votre équipe, un événement à venir), puis les liste avec leur sujet (« Demande, suivi de colis ») et leur ancienneté (« depuis 3 jours »), dans l’ordre du tri choisi (« Plus récentes d’abord » par défaut, ou « En attente depuis le plus longtemps »). Cette section montre aussi des demandes rangées dans un autre onglet (par exemple une réclamation Futurlog, rangée dans « Traitées par le service ») : elle dit ce que le service attend, ce n’est pas un onglet. Le service ne relance pas encore les clientes : c’est à vous de relancer une cliente sans réponse. Une demande dont une réclamation Futurlog attend sa réponse y reste, sans relance et sans être close, jusqu’à la réponse de Futurlog à cette réclamation (quand une demande a deux réclamations, la réponse à l’une ne suffit pas) ; elle n’est jamais rangée dans « Réglées » par la durée.
+- **En attente de la cliente** : vous avez répondu (depuis l’application ou depuis Gmail), la cliente n’a pas écrit depuis. Une réponse que le service envoie lui-même range la demande dans « Traitées par le service », pas ici. En haut de cet onglet, « Ce que le service attend » compte les demandes qu’il suit (réponse de la cliente, réponse de Futurlog, un geste de votre équipe, un événement à venir), puis liste celles qui attendent Futurlog, un geste de votre équipe ou un événement, avec le nom de la cliente quand Shopify le donne, leur sujet (« Demande, suivi de colis ») et leur ancienneté (« depuis 3 jours »), dans l’ordre du tri choisi (« Plus récentes d’abord » par défaut, ou « En attente depuis le plus longtemps »). « Réponse de la cliente » y compte exactement les demandes listées dessous, celles de cet onglet, sous les mêmes filtres (Sujet, « Demandes non réglées ») : elles ne sont pas listées deux fois. Sans filtre, c’est aussi le nombre du Journal du jour, qui n’a pas de filtre. Sur la fiche d’une cliente, la même section liste toutes ses attentes, sa réponse comprise. Une demande close (aucune nouvelle depuis 30 jours, sans réclamation ouverte) n’y est plus. Cette section montre aussi des demandes rangées dans un autre onglet (par exemple une réclamation Futurlog, rangée dans « Traitées par le service ») : elle dit ce que le service attend, ce n’est pas un onglet. Le service ne relance pas encore les clientes : c’est à vous de relancer une cliente sans réponse. Une demande dont une réclamation Futurlog attend sa réponse y reste, sans relance et sans être close, jusqu’à la réponse de Futurlog à cette réclamation (quand une demande a deux réclamations, la réponse à l’une ne suffit pas) ; elle n’est jamais rangée dans « Réglées » par la durée.
 - **Traitées par le service** : le service a traité la demande, ou l’aurait traitée seul : une réponse type ou une réclamation à Futurlog.
   Tant que le service ne fait que trier sans rien envoyer, la ligne le dit au conditionnel : « Le service aurait envoyé la réponse type « Rétractation et retour » »,
   puis ce que vous avez fait : « Vous avez répondu dans Gmail hier à 8 h 16. ». « Le service a envoyé » n’apparaît que lorsqu’une réponse est vraiment partie.
@@ -160,6 +160,7 @@ Le titre donne le nom et le sujet : « Camille E., suivi de colis ». Dessous : 
   - « Futurlog vérifié il y a 2 h », ou « Pas encore de nouvelle de Futurlog ».
 
   Deux lignes demandent de la prudence : « Commande … introuvable dans Shopify » et « La commande … n’est pas à son adresse e-mail ». Vérifiez dans Shopify.
+  En bas du bloc, avec « Ses autres demandes » : « Elle a récrit après la clôture d’une demande précédente. Voir la demande précédente », ou, sur la demande close, « Elle a récrit après la clôture de cette demande : la suite est dans une nouvelle demande. Voir la nouvelle demande ».
 - **Le service aurait…** : sous la conversation, une carte par réponse de votre équipe. Elle montre ce que le service aurait fait juste avant elle : la réponse type telle qu’elle serait partie,
   une réclamation chez Futurlog, ou « Le service vous l’aurait laissée » avec la raison. Rien n’est envoyé et aucun brouillon n’est créé.
   Ce que le service ne lit pas à ce moment (prénom, lien de suivi, transporteur) est marqué « lu à l’envoi » : il n’est jamais inventé.
@@ -229,17 +230,26 @@ Ne pas valider ne fait rien partir : la demande reste à vous.
 Le service ne rembourse jamais. Quand il conclut qu’un remboursement est dû, il prépare une fiche ; c’est vous qui remboursez, dans Shopify.
 **Pour l’instant, aucune fiche ne vous est demandée** : le service prépare ses fiches en essai, pour vérifier ses calculs. Elles se lisent en bas de la page « Remboursements à valider », sous « Préparés en essai », sans aucun bouton. Simon vous dira quand les vraies fiches arriveront.
 
-Une fiche dit, en clair : la commande, pourquoi le remboursement est dû, comment le montant est calculé, le montant proposé et ce qui était déjà remboursé quand la fiche a été préparée.
+Une fiche se lit d’un coup d’œil : la commande en titre, pourquoi le remboursement est dû, le montant proposé, puis un seul bouton. « Le détail du calcul », replié, dit comment le montant est calculé et ce qui était déjà remboursé quand la fiche a été préparée.
 Quand le service n’a pas pu lire un montant, la fiche le dit (« Le service n’a pas pu lire : … ») et le montant est « À fixer par vous dans Shopify ». Si une partie de la commande a déjà été remboursée, la fiche ne propose aucun montant : vérifiez dans Shopify ce qui reste à rembourser. Sur une fiche d’essai, le montant est « Non calculé (essai) ».
 Le service ne prépare pas de fiche quand la cliente demande seulement où en est son remboursement, ni quand elle écrit qu’elle ne veut pas être remboursée.
 
-Les fiches à traiter se trouvent sur la page « Remboursements à valider » (lien « … remboursement(s) à valider » sur Aujourd’hui, dans « À vous ») et sur la page de la demande, qui porte aussi le lien « Voir tous les remboursements à valider ». Elles comptent aussi dans « Un geste de votre équipe », même si la demande a été close. Tant qu’une fiche n’est pas faite ou refusée, la demande n’est jamais close faute de nouvelles.
+Les fiches à traiter se trouvent sur la page « Remboursements à valider » (entrée « Remboursements » du menu, et lien « … remboursement(s) à valider » sur Aujourd’hui, dans « À vous ») et sur la page de la demande, qui porte aussi le lien « Voir tous les remboursements à valider ». Elles comptent aussi dans « Un geste de votre équipe », même si la demande a été close. Tant qu’une fiche n’est pas faite, refusée ou close « Plus lieu d’être », la demande n’est jamais close faute de nouvelles ; une fiche close « Plus lieu d’être » laisse la demande se clore après 30 jours sans nouvelles, et ne se rouvre pas.
 
 1. **Je valide ce remboursement** : cochez « Je confirme : j’ai vérifié la commande et le montant », puis cliquez. Valider ne rembourse rien.
 2. La fiche passe à « À faire dans Shopify » et donne la marche à suivre : ouvrir la commande (lien « Ouvrir la commande dans Shopify »), vérifier ce qui a déjà été remboursé, rembourser le montant.
-3. Revenez sur la fiche et cliquez sur **Je l’ai fait dans Shopify**. La fiche est close.
+3. Revenez sur la fiche et cliquez sur **Je l’ai fait dans Shopify**. La fiche est close, avec « Remboursement relu dans Shopify : » et le montant que vous venez de rembourser.
 
-Pour refuser : écrivez pourquoi (3 à 500 caractères), puis **Je refuse**. Rien n’est fait dans Shopify.
+À chaque clic sur **Je valide** ou **Je l’ai fait dans Shopify**, le service relit dans Shopify ce qui est déjà remboursé sur la commande :
+- si quelque chose a été remboursé depuis la préparation de la fiche, il refuse de valider et vous le dit : vérifiez la commande, puis refusez ou cliquez sur **Plus lieu d’être** ;
+- si Shopify ne montre aucun nouveau remboursement après **Je l’ai fait dans Shopify**, la fiche reste à faire : remboursez dans Shopify, puis revenez ;
+- si Shopify ne répond pas, le geste passe et l’écran dit que Shopify n’a pas pu être relu.
+
+Pour refuser : cliquez sur **Je refuse**, écrivez pourquoi (3 à 500 caractères), puis **Confirmer mon refus**. Rien n’est fait dans Shopify.
+
+Validé par erreur ? Sur une fiche « À faire dans Shopify », **Annuler ma validation** : cochez « Je confirme : rien n’a été remboursé dans Shopify », puis **Remettre à valider**. La fiche revient à « À valider » ; qui l’avait validée et qui annule sont gardés. Seule la personne qui a validé (c’est elle qui rembourse dans Shopify) ou l’administration peut le faire ; les autres lisent « Seule la personne qui l’a validé (…) peut annuler sa validation ou le clore ».
+Un remboursement qui n’a plus lieu d’être (la cliente a été remboursée autrement, la commande est réglée) : **Plus lieu d’être**, cochez la confirmation, puis **Clore ce remboursement**. La fiche est close, rien n’est fait dans Shopify. Une fiche déjà validée ne se clôt que par la personne qui l’a validée ou par l’administration, et sa case dit « rien n’a été remboursé dans Shopify ». Une fiche close ainsi ne se rouvre pas et le service n’en prépare pas de nouvelle pour la même commande et la même raison.
+Après chaque geste, le message de retour s’affiche en haut de la fiche et reçoit le focus (il est lu tout de suite au clavier et par un lecteur d’écran).
 Votre nom et l’heure sont gardés à chaque geste. Si votre collègue a déjà agi sur la fiche, l’écran dit « Une autre personne s’en est déjà occupée : la fiche est à jour. »
 
 ## 7. Quand vous répondez directement dans Gmail
@@ -286,6 +296,8 @@ Cliquez son nom.
 - **Rythme d’achat** : « Elle rachète environ tous les 40 jours », puis la date où elle devrait commander de nouveau.
   Si cette date est passée : « Elle aurait dû recommander vers le … ».
 - **Ce qu’elle achète**, **Ses demandes**, **Ses commandes**.
+- **Ce que le service attend** pour elle (sa réponse, Futurlog, un geste de votre équipe, un événement), avec l’ancienneté, puis **Ses remboursements** (commande, montant, état, depuis quand) ; chaque ligne ouvre sa demande. « Rien n’attend pour elle » ou « Aucun remboursement préparé pour elle » quand c’est le cas.
+- Une cliente dont aucune demande n’est gardée ouvre une page « Cliente » qui le dit (« Aucune demande depuis que je lis vos e-mails. »), jamais une page introuvable.
   « Ses demandes » commence par une phrase d’état, par exemple « 4 demandes pour 8 commandes : 1 à vous de répondre, 1 en cours, 2 réglées. » ; pour une seule demande : « 1 demande, réglée. ». Une « autre demande » n’est citée que s’il y en a, et n’est jamais comptée « en cours ».
   Chaque demande porte le même état que dans Demandes. Un e-mail ignoré (publicité, robot, invitation d’agenda) n’est pas une demande : absent de Demandes, il n’est ni listé ni compté ici. L’ordre : « À vous de répondre », puis « En cours », puis « Autre demande », puis « Réglée » ; les demandes qui attendent, la plus ancienne d’abord.
   Sous chaque demande : la date du dernier message, et l’état de sa réclamation Futurlog s’il y en a une (« Réclamation envoyée à Futurlog », « Réclamation à vérifier chez Futurlog », « Réclamation refusée par Futurlog »…).
@@ -392,10 +404,12 @@ Pour corriger un texte :
 3. Cochez « Je confirme : ce texte remplace l’ancien pour les prochaines réponses. »
 4. Cliquez « Enregistrer ». Pour tout défaire avant d’enregistrer, « Annuler ».
 
+Avant d’enregistrer, « Voir comme la cliente » montre le texte tel qu’elle le lira, les cases remplies avec un exemple, et l’objet de l’e-mail. Rien n’est enregistré ; un texte refusé l’est en mots, comme à l’enregistrement.
+
 L’application refuse un texte qui contient en clair une adresse e-mail, un téléphone ou un numéro de commande, et explique pourquoi.
 Chaque réponse type finit par « L’équipe Brow.X Professionnel ✨ » : si cette dernière ligne est modifiée ou retirée, l’application refuse le texte et demande de la remettre.
 
-Sous le texte, « Les changements de ce texte » dit qui l’a changé et quand (« Changé le 18 novembre 2026 par vous »), marque le texte en vigueur et finit par le texte d’origine de Brow.X ; les 20 derniers changements sont affichés.
+Sous le texte, « Les changements de ce texte » dit qui l’a changé et quand (« Changé le 18 novembre 2026 par vous »), marque le texte en vigueur et finit par le texte d’origine de Brow.X ; un retour au texte d’origine y est aussi (« Texte d’origine remis le 19 novembre 2026 par Simon ») ; les 20 derniers changements sont affichés.
 
 Tout membre de l’équipe peut corriger tout texte de réponse aux clientes (les tickets Futurlog restent à Simon). Enregistrer vaut validation : la page affiche « Texte validé par … le … », et le changement est noté dans le journal. Pour les réponses qui en ont besoin (les autres réponses types et les quatre questions du jour : délai, douane, boutique, commande sur le site), un texte jamais touché se valide tel quel avec « Valider ce texte tel quel » ; la page dit alors « Texte d’origine, validé ». Ce bouton n’est pas proposé sur un texte qui garde une case « À renseigner » : la page dit « Texte d’origine, à compléter » et « Il reste une valeur à écrire : ce texte ne part pas tant qu’elle manque. » Pour défaire, « Revenir au texte précédent » ; dès qu’il y a deux versions, « Revenir au texte d’origine » remet le texte de départ.
 
@@ -421,6 +435,7 @@ L’application refuse aussi un lien qui ne commence pas par « https:// », des
 - Changer le nombre de questions par jour pour l’agent.
 - Décider quels sujets le service traite seul, en essai ou en envoi, et relancer un sujet en pause.
 - Lever un « envoi non confirmé », après avoir vérifié dans Gmail.
+- Lever une réclamation Futurlog « issue incertaine » (ou restée « en cours de création » plus d’une heure), après avoir vérifié dans MyFuturLog qu’aucun ticket n’existe pour la commande : elle ne compte plus comme ouverte, rien n’est envoyé à Futurlog et le service ne la recrée pas.
 - Modifier la signature.
 - Ajouter ou retirer une adresse autorisée.
 - Créer dans Shopify le groupe de clientes utilisé par Shopify Email, et dire quelle étiquette marque les clientes professionnelles.

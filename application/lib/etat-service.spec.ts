@@ -7,7 +7,7 @@ import { FLUX, modeEffectif } from '../../store/db.ts';
 import type { EtatDisjoncteur, ReglagesEcriture } from '../../store/db.ts';
 import { MODES_PASSAGE } from '../../store/schema.ts';
 import type { ModePassage } from '../../store/schema.ts';
-import { compteurAffiche, etatDuSujet, listeSujets, marquesEtat, modeDuSujet, phraseEtat } from './etat-service.ts';
+import { compteurAffiche, compteurRemboursements, etatDuSujet, listeSujets, marquesEtat, modeDuSujet, phraseEtat } from './etat-service.ts';
 import type { EntreeEtat } from './etat-service.ts';
 import { PHRASES_ETAT } from './vocabulaire-equipe.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
@@ -255,5 +255,14 @@ describe('textes de l\'équipe écrits en fonctions (hors du balayage des chaîn
       assert.deepEqual(trouverMotsInterdits(t), [], t);
       assert.ok(!/[{}]/.test(t) && t.startsWith(source), t);
     }
+  });
+});
+
+describe('compteur « Remboursements » du menu (lot C)', () => {
+  it('n à valider : la pastille et son libellé ; 0 ou lecture en échec : aucune pastille', () => {
+    assert.deepEqual(compteurRemboursements(3), { texte: '3', libelle: '3 remboursements à valider', famille: 'etat-attention' });
+    assert.equal(compteurRemboursements(1)?.libelle, '1 remboursement à valider');
+    assert.equal(compteurRemboursements(0), null);
+    assert.equal(compteurRemboursements(null), null, 'lecture en échec : rien, jamais une page cassée');
   });
 });

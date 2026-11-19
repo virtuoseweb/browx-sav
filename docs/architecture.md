@@ -492,6 +492,19 @@ incrémentale en lecture seule. ShopifyQL et `read_reports` ne sont pas retenus.
   `store/schema-ventes.ts`, `store/ventes.ts`, `store/ventes-calcul.ts`, `jobs/ventes.ts`, `jobs/ventes-histo.ts`, `jobs/ventes-catalogue.ts` et
   `jobs/ventes-actualiser.ts` restent hors de cette empreinte (garde d'isolement).
 
+### Montants lus et relecture du remboursement (lot D, migration 0049, 2026-11-19)
+
+- Connecteur : `connectors/shopify.ts` étend le fragment du passage (statut financier, pays, intitulés d'expédition, dates des
+  remboursements, titres de ligne ; tout champ illisible vaut null sans faire échouer la commande) et ajoute `montantsDeCommande`
+  (`REQUETE_MONTANTS`, une requête, mêmes gardes de nom que `commandeParNom`). Champs, sources et coûts : `docs/capacites-sav.md` §5.
+- Calcul pur : `core/remboursement.ts` (`incoherenceDe`, `montantsPourFiche`, `constatRelecture`), jamais importé par le routeur ni
+  le moteur ; la condition `commande_payee` du moteur lit `core/route/statuts-financiers.ts`.
+- Ombre : `jobs/ombre-humain.ts` lit les montants de la fiche simulée, 10 commandes au plus par exécution (`MONTANTS_PAR_EXECUTION`).
+- Gestes : « Je valide » et « Je l'ai fait dans Shopify » (`application/app/(app)/remboursements/commandes-remboursement.ts`) relisent
+  la somme déjà remboursée par `lib/lecture-directe.ts` `lireMontantsShopify` ; `store/remboursements.ts` pose la condition dans la mise à
+  jour même (somme gardée égale à la validation, en hausse à « Je l'ai fait ») et écrit `difference_relue_centimes`.
+- Version : `connectors/shopify.ts` et `core/route/*.ts` font partie de la version du routeur ; ce lot la change (l'ombre repart du rang 1).
+
 ### CLI `jobs/ticket-essai.ts`
 
 Un ticket Futurlog de test par appel, avec l'accord de Simon ticket par ticket :

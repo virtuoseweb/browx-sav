@@ -232,6 +232,10 @@ export interface CommandeLue {
   codePostal: string | null;
   raisonSociale: string | null;
   prenom: string | null;
+  // Lot D (tranche 7, lectures Shopify ajoutées au fragment ChampsCommande ; connectors/shopify.ts) : sources du moteur (core/route/sources.ts) et
+  // condition `commande_payee`. Jamais lus par le routeur. Absents : non lus (décor de test, scénarios figés) ; null : lus et vides ou illisibles.
+  pays?: string | null; // shippingAddress.countryCodeV2, deux lettres
+  statutFinancier?: string | null; // displayFinancialStatus
 }
 
 export interface AutreCommande {

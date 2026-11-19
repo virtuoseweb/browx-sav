@@ -9,11 +9,14 @@ import { CONVERSATION_INITIALE, apresEnvoi, apresReponse, cleEvenement, echeance
 import { MODELES_CATALOGUE } from '../core/catalogue-modeles.ts';
 import type { EtatConversation } from '../core/conversation.ts';
 import { faitsEnBase, jouerEcheances } from '../jobs/echeances.ts';
-import { attentesParType, dossiersEnAttente, journaliserEtape, lireConversation, lireDelais, poserConversation } from './conversations.ts';
+import { attentesParType, dossiersEnAttente } from './attentes.ts';
+import { journaliserEtape, lireConversation, lireDelais, poserConversation } from './conversations.ts';
 import { ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import { estClos, requeteCloreInactifs, requeteDossiersDuFil } from './dossiers.ts';
 import { lireJournal } from './journal-jour.ts';
+import { demandesEnAttenteCliente } from '../application/lib/demandes-base.ts';
+const LECTURES = { attenteCliente: demandesEnAttenteCliente };
 import { lireLignesSimulees } from '../application/lib/simule-base.ts';
 import { prendreLaMain, rendreAuService } from './reglages.ts';
 
@@ -301,7 +304,7 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
       values (${p!.id}, ${t.fil}, 'm2', 'v', 'flux_1_C', 'flux_1_C', '["F1"]'::jsonb, 'colis_immobile', 'x', false, ${t.id}, ${plus(1).toISOString()}::timestamptz) returning id`;
     await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, statut, dossier_id, cree_le) values (${p!.id}, ${xt!.id}, '#15402', 'F1', 'cree', ${t.id}, ${plus(1).toISOString()}::timestamptz)`;
     assert.deepEqual((await dossiersEnAttente(base.db)).map((y) => [y.dossierId, y.attenteDe, y.source]).sort(), [[d.id, 'equipe', 'conversation'], [t.id, 'futurlog', 'ticket']].sort());
-    const j = await lireJournal(base.db, plus(0), plus(2), plus(3));
+    const j = await lireJournal(base.db, plus(0), plus(2), plus(3), LECTURES);
     assert.deepEqual(j.modelesIncomplets, [{ dossierId: d.id, code: 'T21' }]);
     assert.deepEqual(j.attentesConversation, [{ attenteDe: 'equipe', nombre: 1, plusAncienJours: 2 }]);
     const { lignes } = await lireLignesSimulees(base.db, null, 1);
@@ -450,8 +453,8 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
     await sim('vo1', 1, 'moteur_valeur_a_renseigner', 1);
     await sim('vo2', 1, 'moteur_valeur_a_renseigner', 2);
     await sim('vo2', 2, 'moteur_valeur_a_renseigner', 3);
-    assert.deepEqual((await lireJournal(base.db, plus(0), plus(2), plus(3))).modelesIncomplets, [{ dossierId: d.id, code: 'T21' }]);
+    assert.deepEqual((await lireJournal(base.db, plus(0), plus(2), plus(3), LECTURES)).modelesIncomplets, [{ dossierId: d.id, code: 'T21' }]);
     await sim('vo3', 1, 'moteur_passe', 4);
-    assert.deepEqual((await lireJournal(base.db, plus(0), plus(2), plus(3))).modelesIncomplets, [], 'version courante sans valeur à renseigner : rien');
+    assert.deepEqual((await lireJournal(base.db, plus(0), plus(2), plus(3), LECTURES)).modelesIncomplets, [], 'version courante sans valeur à renseigner : rien');
   });
 });

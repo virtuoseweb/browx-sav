@@ -33,6 +33,8 @@ import { and, asc, desc, eq, inArray, like, not, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../store/db.ts';
 import { closEnSql } from '../../store/dossiers.ts';
+import { dossiersEnAttente } from '../../store/attentes.ts';
+import type { DossierEnAttente } from '../../store/attentes.ts';
 import { CLE_MAIN_PRISE, CLE_MAIN_RENDUE, empreinteFil } from '../../store/reglages.ts';
 import { MOTIFS_SANS_LECTURE, PREFIXE_MESSAGE_SANS_LECTURE } from '../../store/dernier-auteur.ts';
 import { lireOmbreDesDossiers, ombreDuDossierSql } from '../../store/ombre-humain.ts';
@@ -392,6 +394,50 @@ export function requeteDemandes(db: Pick<Db, 'select'>, groupe: GroupeDemandes, 
   return db.select(colonnesDemande(maintenant, groupe === 'attente')).from(dossiers)
     .where(conditionSegment(groupe, sujet, maintenant))
     .orderBy(...ordreDemandes(tri)).limit(limite).offset(decalage);
+}
+
+// ATTENTES-ONGLET-COHERENCE : « En attente de la cliente », UNE définition et UNE lecture. Une demande attend la cliente quand elle est dans le groupe
+// `attente` de la liste (groupeEnBase : une réponse de l'équipe ou du service est partie, prévue ou tapée dans Gmail depuis son dernier message, sans
+// traitement du service, ni close ni réglée ; un e-mail ignoré n'en est jamais une). Lue par le compteur de l'onglet (même expression, compterDemandes),
+// les lignes « Réponse de la cliente » de « Ce que le service attend » (lireAttentesDuService) et le Journal du jour (store/journal-jour.ts, lecture
+// passée par l'appelant). `depuis` : notre dernière réponse partie (repondueLeEnBase), sinon la date de la demande. `sujet` : le filtre de la page.
+// `filtres` (revue adverse du lot C) : le filtre « Demandes non réglées » de la page, lu sur la même jointure que la liste (etatDesDemandes, segmentEtat) ;
+// sans lui, le bloc comptait des demandes que l'onglet filtré ne montrait pas.
+export async function demandesEnAttenteCliente(db: Pick<Db, 'select'>, maintenant: Date, sujet: string | null = null, filtres: FiltresDemandes = {}): Promise<{ dossierId: number; depuis: Date }[]> {
+  const colonnes = { dossierId: dossiers.id, depuis: sql<Date>`coalesce(${repondueLeEnBase}, ${dateDemandeEnBase})`.mapWith(enDate) };
+  const seuil = seuilDe(filtres);
+  if (seuil !== null) {
+    return db.select(colonnes).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat).where(segmentEtat('attente', sujet, seuil)).orderBy(asc(dossiers.id));
+  }
+  return db.select(colonnes).from(dossiers).where(conditionSegment('attente', sujet, maintenant)).orderBy(asc(dossiers.id));
+}
+
+// « Ce que le service attend » (onglet « En attente », components/attentes-conversation.tsx) : la cliente par la lecture ci-dessus ; Futurlog, un geste de
+// l'équipe et un événement par store/attentes.ts dossiersEnAttente. Les attentes « cliente » des conversations du moteur (en essai, rien n'est parti)
+// n'y entrent pas : elles restent comptées à part, « en essai », dans le Journal du jour. Les filtres de la page (Sujet, « Demandes non réglées »)
+// valent pour toutes les lignes.
+export async function lireAttentesDuService(db: Pick<Db, 'select'>, maintenant: Date, sujet: string | null = null, filtres: FiltresDemandes = {}): Promise<DossierEnAttente[]> {
+  const [lues, cliente] = await Promise.all([dossiersEnAttente(db, maintenant), demandesEnAttenteCliente(db, maintenant, sujet, filtres)]);
+  let autres = lues.filter((a) => a.attenteDe !== 'cliente');
+  const seuil = seuilDe(filtres);
+  if ((sujet !== null || seuil !== null) && autres.length > 0) {
+    const ids = [...new Set(autres.map((a) => a.dossierId))];
+    const gardes = new Set((seuil === null
+      ? await db.select({ id: dossiers.id }).from(dossiers).where(and(inArray(dossiers.id, ids), conditionSujet(sujet)))
+      : await db.select({ id: dossiers.id }).from(dossiers).innerJoin(etatDesDemandes(maintenant), joindreEtat).where(and(inArray(dossiers.id, ids), conditionSujet(sujet), conditionNonReglees(seuil)))
+    ).map((l) => l.id));
+    autres = autres.filter((a) => gardes.has(a.dossierId));
+  }
+  return [
+    ...autres,
+    ...cliente.map((c) => ({ dossierId: c.dossierId, attenteDe: 'cliente' as const, depuis: c.depuis, gelee: false, source: 'liste' as const })),
+  ].sort((a, b) => a.depuis.getTime() - b.depuis.getTime() || a.dossierId - b.dossierId);
+}
+
+// ATTENTES-NOMS : empreinte et commande de quelques demandes (pour lire le nom de la cliente dans Shopify) ; jamais l'adresse.
+export function clientesDesDossiers(db: Pick<Db, 'select'>, ids: readonly number[]): Promise<{ id: number; client: string | null; commande: string | null }[]> {
+  if (ids.length === 0) return Promise.resolve([]);
+  return db.select({ id: dossiers.id, client: dossiers.demandeurHache, commande: dossiers.commande }).from(dossiers).where(inArray(dossiers.id, [...ids]));
 }
 
 // Comptes des onglets : n'utilise pas conditionSegment (tous les groupes à la fois) ; les filtres y entrent explicitement, sinon les pastilles

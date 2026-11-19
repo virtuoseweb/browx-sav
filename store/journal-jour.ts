@@ -21,17 +21,17 @@ import { FLUX, decisionLaPlusRecente, etatsDisjoncteurDeLignes, interrupteurDeVa
 import type { Db } from './db.ts';
 import { alertes, brouillons, decisions, dossiers, ecartes, envois, parametres, passages, tickets, ticketsSimules, validationsDossier } from './schema.ts';
 import { simulations } from './schema-simulations.ts';
-import { attentesParType, dossiersEnAttente, ticketSansReponseSql } from './conversations.ts';
+import { ticketSansReponseSql } from './conversations.ts';
+import { attentesParType, dossiersEnAttente } from './attentes.ts';
 import { derniereDecisionDuFil, ficheDeDecision } from './validations.ts';
 import { lireFichesJournal } from './remboursements.ts';
 import type { FichesDuJournal } from './remboursements.ts';
-import { JOURS_CLOTURE_DOSSIER, estClos } from './dossiers.ts';
+import { JOURS_CLOTURE_DOSSIER } from './dossiers.ts';
 
 type Lecture = Pick<Db, 'select'>;
 const JOUR_MS = 86_400_000;
 
 // États d'un dossier qui attend la cliente (numéro, justificatifs, attestation, précision).
-export const ATTENTES_CLIENTE = ['EN_ATTENTE_NUMERO_COMMANDE', 'JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE', 'EN_ATTENTE_PRECISION'] as const;
 const CODES_TICKET = new Set(['F1', 'F2', 'F3', 'F4', 'F5']);
 const RELANCES = new Set(['F4', 'F5']);
 
@@ -70,7 +70,6 @@ export interface JournalLu {
 
 // --- Lecture ---
 
-const inactif = (majLe: Date, maintenant: Date): boolean => estClos({ id: 0, demandeurHache: null, commande: null, flux: null, etat: 'AUTO', ouvertLe: majLe, majLe, closLe: null }, maintenant);
 
 async function lireObservation(db: Lecture): Promise<{ observation: EtatObservation; sujetsCoupes: string[] }> {
   const cles = ['interrupteur_arret', 'envoi_actif', 'mode_cron', ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`)];
@@ -114,7 +113,11 @@ async function lireFiches(db: Lecture): Promise<JournalLu['fiches']> {
   return sortie;
 }
 
-export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenant: Date): Promise<JournalLu> {
+// ATTENTES-ONGLET-COHERENCE : « En attente de la cliente » a UNE définition, celle de l'onglet de la liste (application/lib/demandes-base.ts
+// demandesEnAttenteCliente) ; ce module ne la redit pas (store ne lit pas application) : l'appelant la passe (page Journal, jobs/recapitulatif.ts).
+export interface LecturesJournal { attenteCliente: (db: Lecture, maintenant: Date) => Promise<{ dossierId: number; depuis: Date }[]> }
+
+export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenant: Date, lectures: LecturesJournal): Promise<JournalLu> {
   const dansFenetre = and(gte(decisions.decideLe, debut), lt(decisions.decideLe, fin), not(like(decisions.versionRouteur, '%-rejeu')), decisionLaPlusRecente);
   const lues = await db.select({
     id: decisions.id, dossierId: decisions.dossierId, routeAujourdhui: decisions.routeAujourdhui, codeMessage: decisions.codeMessage,
@@ -155,8 +158,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
       .leftJoin(dossiers, eq(dossiers.id, tickets.dossierId)).where(and(isNull(dossiers.closLe),
         sql.raw(ticketSansReponseSql('tickets'))))
       .orderBy(tickets.creeLe, tickets.id),
-    db.select({ dossierId: dossiers.id, depuis: dossiers.majLe }).from(dossiers)
-      .where(and(isNull(dossiers.closLe), inArray(dossiers.etat, [...ATTENTES_CLIENTE]))).orderBy(dossiers.majLe),
+    lectures.attenteCliente(db, maintenant),
     lireObservation(db),
     lireFiches(db),
   ]);
@@ -167,7 +169,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
       .where(and(eq(simulations.etape, 'moteur_valeur_a_renseigner'), gte(simulations.calculeLe, debut), lt(simulations.calculeLe, fin),
         sql`${simulations.versionOmbre} = (select "s2"."version_ombre" from "simulations" "s2" where "s2"."fil_id" = ${simulations.filId} order by "s2"."calcule_le" desc, "s2"."id" desc limit 1)`))
       .orderBy(decisions.dossierId, simulations.codeMessage),
-    dossiersEnAttente(db),
+    dossiersEnAttente(db, maintenant),
     lireFichesJournal(db, debut, fin),
   ]);
   const [annulees, brouillonsPoses, simules] = await Promise.all([
@@ -205,9 +207,10 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     clotures: clos,
     classees: lues.filter((d) => d.routeAujourdhui === 'aucune_action').map((d) => ({ dossierId: d.dossierId })),
     ignores: ecartesLus[0]?.n ?? 0,
-    // Un dossier sans message depuis JOURS_CLOTURE_DOSSIER jours est clos (estClos, store/dossiers.ts, même règle que la page des demandes).
-    attenteFuturlog: attenteParDemande.filter((t) => t.majLe === null || !inactif(t.majLe, maintenant)).map((t) => ({ dossierId: t.dossierId, code: t.code as string, depuis: t.depuis })),
-    attenteCliente: attenteC.filter((d) => !inactif(d.depuis, maintenant)),
+    // Une réclamation sans réponse garde sa demande ouverte au-delà de 30 jours (closEnSql, ATTENTE-FUTURLOG-TICKET-CLOTURE) : jamais filtrée sur la durée.
+    attenteFuturlog: attenteParDemande.map((t) => ({ dossierId: t.dossierId, code: t.code as string, depuis: t.depuis })),
+    // La lecture de l'onglet « En attente de la cliente » (lectures.attenteCliente), sans autre filtre.
+    attenteCliente: [...attenteC].sort((a, b) => a.depuis.getTime() - b.depuis.getTime() || a.dossierId - b.dossierId),
     modelesIncomplets: [...new Map(incomplets.filter((x) => x.code !== null).map((x) => [`${x.dossierId}:${x.code}`, { dossierId: x.dossierId, code: x.code as string }])).values()],
     attentesConversation: attentesParType(attentesConv.filter((x) => x.source === 'conversation'), maintenant),
     remboursements,

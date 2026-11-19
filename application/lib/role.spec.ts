@@ -110,10 +110,11 @@ describe('menu par rôle', () => {
     assert.equal(m.length, 1);
     assert.equal(m[0]!.titre, null);
     assert.deepEqual(m[0]!.entrees.map((e) => [e.libelle, e.href]), [
-      ['Aujourd’hui', '/'], ['Demandes', '/dossiers'], ['Clientes', '/clients'], ['Mes chiffres', '/business'],
+      ['Aujourd’hui', '/'], ['Demandes', '/dossiers'], ['Remboursements', '/remboursements'], ['Clientes', '/clients'], ['Mes chiffres', '/business'],
       ...(EMAILS_PRETE ? [['E-mails clientes', '/emails']] : []), ['Réglages', '/reglages'],
     ]);
-    assert.ok(m[0]!.entrees.every((e) => e.compteur === undefined), 'aucun compteur pour l\'équipe');
+    assert.deepEqual(m[0]!.entrees.filter((e) => e.compteur !== undefined).map((e) => [e.href, e.compteur]), [['/remboursements', 'remboursements']],
+      'un seul compteur pour l\'équipe : les remboursements à valider (lot C)');
   });
   it('administration : les mêmes, puis « Espace Simon » (File, Exceptions, Alertes, Passages, Canvas, Relances SAV, Coûts IA, Mise en service)', () => {
     const [commun, espace] = menuDe('admin');

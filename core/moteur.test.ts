@@ -373,7 +373,7 @@ describe('tranche 3b : variables remplies par le code', async () => {
   const AVEC = 'Bonjour, ici Camille : je voudrais savoir si la commande 15432 contient bien un catalogue papier.';
   const colis = [{ numeroSuivi: 'XY123', url: 'https://colisprive.com/moncolis/pages/detailColis.aspx?numColis=XY123' }];
   it('registre : prénom, n° de commande, n° sans « # », lien de suivi ; chaque variable de fiche nomme une source du registre', () => {
-    assert.deepEqual([...SOURCES_VARIABLES].sort(), ['lien_suivi_conforme', 'numero_commande_ancre', 'order_number_ancre', 'prenom_voie1']);
+    assert.deepEqual([...SOURCES_VARIABLES].sort(), ['lien_suivi_conforme', 'numero_commande_ancre', 'order_number_ancre', 'pays_livraison_ancre', 'prenom_voie1']);
     for (const s of Object.values(SOURCE_DE_VARIABLE)) assert.ok(SOURCES_VARIABLES.includes(s));
     for (const f of CATALOGUE) assert.ok(fichesSourcees(f), f.code);
     assert.equal(fichesSourcees({ variables: { pays_livraison: 'pays_shopify' } }), false, 'source hors registre : fiche non admissible');
@@ -393,6 +393,18 @@ describe('tranche 3b : variables remplies par le code', async () => {
       for (const src of ['numero_commande_ancre', 'order_number_ancre', 'lien_suivi_conforme']) assert.equal(valeurDe(src, entree, { ...f, ...x }), null, `${src} ${JSON.stringify(x)}`);
     }
     assert.equal(valeurDe('inconnue', entree, f), null);
+  });
+  it('lot D, pays de livraison : nom avec article de la table fermée pour la commande ancrée ; code hors table, non lu, sans identité : aucune valeur', async () => {
+    const { valeurDe, PAYS_LIVRAISON } = await import('./route/sources.ts');
+    assert.deepEqual(PAYS_LIVRAISON, { CH: 'la Suisse' });
+    const avec = (pays: unknown) => repris(AVEC, { a: { numero: '15432' }, b: { numero: '15432' }, commande: { prenom: 'Camille', pays } as never });
+    const ch = avec('CH');
+    assert.equal(valeurDe('pays_livraison_ancre', ch.entree, ch.sortie.diagnostic.reprise), 'la Suisse');
+    for (const p of ['FR', 'GB', null, 'ch', 'toString', undefined]) {
+      const x = avec(p);
+      assert.equal(valeurDe('pays_livraison_ancre', x.entree, x.sortie.diagnostic.reprise), null, String(p));
+    }
+    for (const y of [{ identiteConfirmee: false }, { numeroFaible: true }]) assert.equal(valeurDe('pays_livraison_ancre', ch.entree, { ...ch.sortie.diagnostic.reprise!, ...y }), null);
   });
   it('voie 1, commande ancrée, colis suivi : prénom, n° et lien tirés des faits du routeur', () => {
     const { entree, sortie } = repris(AVEC, { a: { numero: '15432' }, b: { numero: '15432' }, commande: { prenom: 'Camille', colisSuivi: colis } });

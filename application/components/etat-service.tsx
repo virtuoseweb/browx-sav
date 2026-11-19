@@ -14,7 +14,8 @@ import { base } from '../lib/base.ts';
 import { Marqueur } from '../lib/affichage.tsx';
 import { jetonDeclencheur } from '../lib/declencheur.ts';
 import { DELAI_PASSAGE_MS, departPrevu } from '../lib/envoi-manuel.ts';
-import { compteurAffiche, marquesEtat, phraseEtat } from '../lib/etat-service.ts';
+import { compteurAffiche, compteurRemboursements, marquesEtat, phraseEtat } from '../lib/etat-service.ts';
+import { nombreAValider } from '../../store/remboursements.ts';
 import type { Compteurs, EtatSujet } from '../lib/etat-service.ts';
 import type { Famille } from '../lib/libelles.ts';
 import { BOUTONS, PANNEAU_ETAT } from '../lib/vocabulaire-equipe.ts';
@@ -82,6 +83,17 @@ export async function EtatService({ variante, role }: { variante: 'barre' | 'men
         </details>
       )}
     </PanneauEtat>
+  );
+}
+
+// Compteur de « Remboursements » (équipe et administration) : lecture en échec, aucune pastille (jamais une page cassée).
+export async function CompteurRemboursements() {
+  const c = compteurRemboursements(await nombreAValider(base().db).catch(() => null));
+  if (c === null) return null;
+  return (
+    <span className={`compteur ${c.famille}`} title={c.libelle} data-compteur="remboursements">
+      <span aria-hidden="true">{c.texte}</span><span className="masque">{c.libelle}</span>
+    </span>
   );
 }
 

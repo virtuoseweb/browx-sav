@@ -12,7 +12,7 @@ import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { auth, signOut } from '../../auth.ts';
-import { Compteur, EtatService } from '../../components/etat-service.tsx';
+import { Compteur, CompteurRemboursements, EtatService } from '../../components/etat-service.tsx';
 import { CoquilleNavigation } from '../../components/navigation.tsx';
 import { Recherche } from '../../components/recherche.tsx';
 import { agentBoutiqueOuvert } from '../../components/agent-boutique.ts';
@@ -38,10 +38,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       etat={<Suspense fallback={attente}><EtatService variante="barre" role={role} /></Suspense>}
       etatMenu={<Suspense fallback={attente}><EtatService variante="menu" role={role} /></Suspense>}
       compte={compte} email={session?.user?.email ?? ''} recherche={<Suspense fallback={<Recherche />}><ChampBarre /></Suspense>} menu={menuDe(role)}
-      compteurs={role === 'admin' ? {
-        urgentes: <Suspense fallback={null}><Compteur de="urgentes" /></Suspense>,
-        alertes: <Suspense fallback={null}><Compteur de="alertes" /></Suspense>,
-      } : {}}
+      compteurs={{
+        remboursements: <Suspense fallback={null}><CompteurRemboursements /></Suspense>,
+        ...(role === 'admin' ? {
+          urgentes: <Suspense fallback={null}><Compteur de="urgentes" /></Suspense>,
+          alertes: <Suspense fallback={null}><Compteur de="alertes" /></Suspense>,
+        } : {}),
+      }}
     >
       {children}
     </CoquilleNavigation>

@@ -3,13 +3,19 @@
 // reprise. L'IA ne fournit aucune valeur (son schéma, core/moteur.ts schemaChoix, n'a pas de champ pour cela). Une variable dont la source n'est pas ici
 // rend la fiche non admissible ; une source qui ne rend rien (null) refuse le choix (moteur_variable_absente), sauf le prénom, dont l'absence donne
 // « Bonjour, » (repli de core/modeles.ts).
-// Sources NON construites, nommées en suite dans tasks/todo.md (aucune valeur inventée) : pays de livraison (champ countryCodeV2 non lu, tranche 7),
-// titre d'un produit renseigné (produit à renseigner par l'équipe, tranche 6), phrases fixes qui dépendent d'un fait absent de l'entrée (nombre
-// d'articles manquants, type du ticket ouvert, commandes citées au pluriel, objet d'un remboursement).
+// Lot D (tranche 7) : pays de livraison (shippingAddress.countryCodeV2, table fixe des noms avec article, PAYS_LIVRAISON) est une source. Sources NON
+// construites, nommées en suite dans tasks/todo.md (aucune valeur inventée) : titre d'un produit reconnu dans le message (`nom_produit` : produit du
+// catalogue, tranche 6 ; LineItem.title est lu par le connecteur mais un titre de ligne n'est pas « le produit dont parle la cliente »), phrases fixes
+// qui dépendent d'un fait absent de l'entrée (nombre d'articles manquants, type du ticket ouvert, commandes citées au pluriel, objet d'un remboursement).
 import { lienSuiviConforme } from './lien-suivi.ts';
 import type { Entree, FaitsReprise } from './types.ts';
 
-export const SOURCES = ['prenom_voie1', 'numero_commande_ancre', 'order_number_ancre', 'lien_suivi_conforme'] as const;
+export const SOURCES = ['prenom_voie1', 'numero_commande_ancre', 'order_number_ancre', 'lien_suivi_conforme', 'pays_livraison_ancre'] as const;
+
+// Noms des pays de livraison avec leur article (gabarits T51, T52 : « à destination de {pays_livraison} »). Table fermée, celle du réglage
+// pays_tiers_douane du registre (docs/decisions-delegation.md : « contient la Suisse ; l'équipe ajoute d'autres pays ») : un code absent ne donne
+// aucune valeur, la demande va à l'équipe. Étendre la table suit l'écran du réglage (suite PAYS-TIERS-REGLAGE).
+export const PAYS_LIVRAISON: Readonly<Record<string, string>> = { CH: 'la Suisse' };
 export type SourceVariable = (typeof SOURCES)[number];
 
 // Ce que dit chaque source, en clair (documentation et rapport).
@@ -18,6 +24,7 @@ export const DESCRIPTION_SOURCE: Readonly<Record<SourceVariable, string>> = {
   numero_commande_ancre: 'n° de la commande ancrée par l\'extracteur strict (R5), identité confirmée, forme #12345',
   order_number_ancre: 'le même n°, sans « # » (tickets Futurlog)',
   lien_suivi_conforme: 'lien de suivi de la commande ancrée, validé par core/route/lien-suivi.ts (hôte de la liste fermée, un seul lien)',
+  pays_livraison_ancre: 'pays de l\'adresse de livraison de la commande ancrée (countryCodeV2), nom avec article de la table fermée PAYS_LIVRAISON',
 };
 
 // Commande ancrée et identité confirmée : condition commune à toute source qui révèle une donnée de la commande (règle 3 de la conception).
@@ -38,6 +45,12 @@ export function valeurDe(source: string, e: Entree, f: FaitsReprise | undefined)
         const l = lienSuiviConforme(e.commandes[n]?.colisSuivi);
         return l.ok ? l.lien : null;
       }
+      case 'pays_livraison_ancre': {
+        const n = ancree(f);
+        const code = n === null ? null : e.commandes[n]?.pays;
+        return typeof code === 'string' && Object.hasOwn(PAYS_LIVRAISON, code) ? PAYS_LIVRAISON[code]! : null;
+      }
+
       default: return null;
     }
   } catch {

@@ -149,3 +149,11 @@ export function BoutonAction({ children, className, disabled = false, decrit, at
     </button>
   );
 }
+
+// REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : message de retour d'un geste, focalisé à son arrivée (le geste recharge la page avec ?remboursement=…) ; le
+// lecteur d'écran le lit, la personne au clavier repart de lui. tabIndex -1 : focalisable par le code seulement, jamais une étape de tabulation.
+export function MessageFocalise({ children, className, attributs = {} }: { children: ReactNode; className: string; attributs?: Record<`data-${string}`, string> }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  return <p ref={ref} className={className} role="status" tabIndex={-1} {...attributs}>{children}</p>;
+}

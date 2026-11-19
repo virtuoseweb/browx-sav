@@ -593,7 +593,9 @@ describe('migrations', () => {
     for (const i of ['envois_demandeur', 'envois_commande']) assert.match(sql2, new RegExp(`CREATE INDEX "${i}"`));
     const valeurs = (nom: string) => (new RegExp(`CONSTRAINT "${nom}" CHECK \\([^)]*in \\(([^)]*)\\)\\)`).exec(sql2)?.[1] ?? '').split(', ').map((v) => v.slice(1, -1));
     assert.deepEqual(valeurs('envois_statut'), ['prevu', 'envoye', 'ambigu', 'echec']); // liste d'origine ; 0004 la remplace
-    assert.deepEqual(valeurs('tickets_statut'), [...STATUTS_TICKET]);
+    assert.deepEqual(valeurs('tickets_statut'), STATUTS_TICKET.filter((x) => x !== 'leve')); // liste d'origine ; 0048 ajoute `leve`
+    const sql48 = readFileSync(new URL('./migrations/0048_tickets_leves.sql', import.meta.url), 'utf8');
+    assert.match(sql48, new RegExp(`ADD CONSTRAINT "tickets_statut" CHECK \\("statut" in \\(${STATUTS_TICKET.map((x) => `'${x}'`).join(', ')}\\)\\)`));
     assert.deepEqual(valeurs('tickets_code_action'), [...CODES_TICKET]);
   });
 

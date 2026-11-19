@@ -28,7 +28,7 @@ L’équipe Brow.X Professionnel ✨
 ## Conditions de fait
 
 - Commande trouvée à l'adresse de l'expéditrice, non annulée, sans remboursement
-- Statut financier de la commande : payée (champ à lire ; non lu, la condition vaut faux)
+- Statut financier de la commande : payée (displayFinancialStatus lu depuis le lot D : PAID, PARTIALLY_REFUNDED ou REFUNDED ; illisible, la condition vaut faux)
 - Le message demande seulement le certificat (68/1 mêle un temps de pose : équipe)
 - Premier envoi du fil (aucune réponse déjà envoyée par l'équipe ou le service)
 - Un seul sujet dans le message ; aucun signal de santé, d'allergie, de défaut, de remboursement ni de réclamation
@@ -37,5 +37,5 @@ L’équipe Brow.X Professionnel ✨
 
 ## Statut
 
-`inactif_champ_non_lu` ; manques : displayFinancialStatus non lu (connectors/shopify.ts:235-246) : la condition « payée » vaut faux ; pièce jointe d’un modèle client autre que T4 et T7 à brancher.
+`inactif_connecteur` ; manques : pièce jointe d’un modèle client autre que T4 et T7 à brancher.
 État après envoi : étape `close`, attente de `aucune`. Idem.

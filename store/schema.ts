@@ -306,7 +306,8 @@ export const envois = pgTable('envois', {
   index('envois_dossier').on(t.dossierId),
 ]);
 
-export const STATUTS_TICKET = ['prevu', 'cree', 'ambigu', 'echec'] as const;
+// `leve` (migration 0048, LEVEE-TICKET-AMBIGU) : ticket `prevu` ou `ambigu` levé par l'administration ; ni ouvert, ni repris.
+export const STATUTS_TICKET = ['prevu', 'cree', 'ambigu', 'echec', 'leve'] as const;
 export type StatutTicket = (typeof STATUTS_TICKET)[number];
 export const CODES_TICKET = ['F1', 'F2', 'F3', 'F4', 'F5'] as const satisfies readonly CodeAction[];
 

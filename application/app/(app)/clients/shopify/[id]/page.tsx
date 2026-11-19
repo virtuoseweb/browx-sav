@@ -8,6 +8,7 @@
 //
 // Rôle equipe : aucun identifiant, aucune empreinte, aucun code. Rôle admin : la même vue, puis « Détails techniques » (identifiant, tags,
 // mesures, cadence exacte, segment RFM, chronologie, commandes avec retours et remboursement, dossiers avec décisions, envois et tickets).
+import { SuiviCliente } from '../../../../../components/suivi-cliente.tsx';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
@@ -39,6 +40,8 @@ import type { LigneEtatFuturlog } from '../../../../../../store/etats-futurlog.t
 import { clientParEmpreintes, estOuvert, lecteurSql } from '../../../../../../store/vue-client.ts';
 import { categoriesFormulaireDesDossiers, empreintesDuClientShopify } from '../../../../../../store/identite.ts';
 import '../../clientes.css';
+// Suivi de la cliente (components/suivi-cliente.tsx) : ses lignes ont leurs règles dans la feuille de Demandes, chargée aussi en accès direct.
+import '../../../dossiers/demandes.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Cliente · SAV Brow.X' };
@@ -322,6 +325,8 @@ async function Fiche({ id, role }: { id: string; role: Role }) {
           </div>
         </Section>
       </div>
+
+      <Suspense fallback={<Squelette lignes={2} hauteur={32} libelle={FICHE_CLIENTE.titreSuivi} />}><SuiviCliente ids={visibles.map((d) => d.id)} maintenant={maintenant} /></Suspense>
 
       <Section titre={FICHE_CLIENTE.titreCommandes} id="titre-commandes">
         {f.commandes.length === 0 ? <EtatVide variante="ligne">{FICHE_CLIENTE.aucunAchat}</EtatVide> : (

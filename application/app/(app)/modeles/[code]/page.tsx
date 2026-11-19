@@ -21,7 +21,7 @@ import { auth } from '../../../../auth.ts';
 import { quiPourEquipe } from '../../reglages/etat-lu.ts';
 import { VARIABLES_PERMISES, empreinteModele, estCodeModele, estCodeNouveau, estCodeTicket, exemplesDuCode, fichierDuModele, lireMd } from '../../../../../core/modeles.ts';
 import { FLUX_DU_CODE } from '../../../../../store/db.ts';
-import { contenuActif, requeteHistorique, requeteValidationsActives, requeteVersionsActives, validationUtile } from '../../../../../store/modeles.ts';
+import { contenuActif, requeteHistorique, requeteRetoursAuFichier, requeteValidationsActives, requeteVersionsActives, validationUtile } from '../../../../../store/modeles.ts';
 import { reglagesAffiches } from '../../../../../store/reglages.ts';
 import { revenir, validerTexte } from '../commandes-modeles.ts';
 import '../modeles.css';
@@ -104,8 +104,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const r = await searchParams;
   const { db } = base();
   // Équipe : la version active (qui, quand) et, MODELES-JOURNAL-VISIBLE, les derniers changements (qui, quand) ; les différences restent aux détails techniques.
-  const [actif, actives, session, historique] = await Promise.all([contenuActif(db, code, DOSSIER_MODELES_APP), requeteVersionsActives(db), auth(),
-    requeteHistorique(db, code, VERSIONS_EQUIPE + 1)]);
+  const [actif, actives, session, historique, retours] = await Promise.all([contenuActif(db, code, DOSSIER_MODELES_APP), requeteVersionsActives(db), auth(),
+    requeteHistorique(db, code, VERSIONS_EQUIPE + 1), requeteRetoursAuFichier(db, code, VERSIONS_EQUIPE)]);
   const active = actives.find((v) => v.code === code) ?? null;
   const attendue = empreinteModele(actif); // version effective vue par cette page : conflit refusé si elle change avant l'écriture
   const fait = seule(r.fait);
@@ -162,7 +162,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       )}
 
       {editeur && <HistoriqueModeleEquipe enPlus={historique.length > VERSIONS_EQUIPE}
-        versions={historique.slice(0, VERSIONS_EQUIPE).map((v) => ({ id: v.id, qui: quiPourEquipe(v.auteur, session?.user?.email ?? ''), le: v.creeLe, active: v.active }))} />}
+        versions={historique.slice(0, VERSIONS_EQUIPE).map((v) => ({ id: v.id, qui: quiPourEquipe(v.auteur, session?.user?.email ?? ''), le: v.creeLe, active: v.active }))}
+        retours={retours.map((x) => ({ id: x.id, qui: quiPourEquipe(x.auteur, session?.user?.email ?? ''), le: x.le }))} />}
 
       {role === 'admin' && <DetailsTechniques code={code} r={r} actif={actif} attendue={attendue} />}
     </>

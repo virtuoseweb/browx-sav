@@ -11,7 +11,7 @@ import { base } from '../../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts';
 import { outilsEnvoiManuelReels } from '../../../../lib/envoi-manuel.ts';
 import { controlerRelance, depotRelanceReel } from '../../../../lib/relance-fil.ts';
-import { RefusReglage, journaliserRelanceFil, leverBlocageEnvoi, leverBlocageManuel, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
+import { RefusReglage, journaliserRelanceFil, leverBlocageEnvoi, leverBlocageManuel, leverTicketAmbigu, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
 import type { Role } from '../../../../../store/reglages.ts';
 
 async function membre(): Promise<{ adresse: string; role: Role }> {
@@ -93,6 +93,27 @@ export async function leverEnvoi(f: FormData): Promise<void> {
   } catch (e) {
     if (!(e instanceof RefusReglage)) throw e;
     cible = `${retour}?refus=${e.code}`;
+  }
+  revalidatePath('/', 'layout');
+  redirect(cible);
+}
+
+// LEVEE-TICKET-AMBIGU (lot C) : levée d'un ticket Futurlog `prevu` ou `ambigu`, sur le modèle de `leverEnvoi` (admin, case de vérification, journal,
+// même transaction). Aucun appel à Futurlog.
+export async function leverTicket(f: FormData): Promise<void> {
+  const { adresse, role } = await membre();
+  const dossierId = entier(f, 'dossier');
+  const id = entier(f, 'id');
+  if (dossierId === null) redirect('/dossiers');
+  const retour = `/dossiers/${dossierId}`;
+  if (id === null) redirect(`${retour}?refus=ligne_inconnue`);
+  let cible: string;
+  try {
+    const issue = await leverTicketAmbigu(base().db, { auteur: adresse, role, id, dossierId, verifie: champ(f, 'verifie') === 'oui' });
+    cible = issue === 'leve' ? `${retour}?manuel=leve_ticket` : `${retour}?refus=ticket_plus_ambigu`;
+  } catch (e) {
+    if (!(e instanceof RefusReglage)) throw e;
+    cible = `${retour}?refus=${e.code === 'verification_requise' ? 'verification_futurlog' : e.code}`;
   }
   revalidatePath('/', 'layout');
   redirect(cible);

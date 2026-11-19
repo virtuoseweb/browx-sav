@@ -53,12 +53,17 @@ const FAITS: FaitsReprise = {
   identiteConfirmee: null, vetosTexte: [], paysTiersListe: false,
 };
 
+// Commande #15432 de l'entrée avec un statut financier lu (undefined : non lu).
+const payee = (statut: string | null | undefined) => (e: Entree): Entree =>
+  ({ ...e, commandes: { '#15432': statut === undefined ? {} : { statutFinancier: statut } } }) as unknown as Entree;
+
 describe('conditions : vrai, faux, non évaluable (faux)', () => {
   const vrais: Record<string, [Partial<FaitsReprise>, ((e: Entree) => Entree) | null]> = {
     aucun_numero: [{}, null], aucune_famille: [{}, null], aucun_signal: [{}, null], sans_sous_type: [{}, null], expediteur_authentifie: [{}, null],
     sans_reply_to_different: [{}, null], sans_citation: [{}, null], premier_message: [{}, null], aucune_commande_avant_message: [{}, null],
     historique_lu: [{}, null], aucun_remboursement: [{}, null], identite_confirmee: [{ identiteConfirmee: true }, null],
     commande_ancree: [{ numeroRetenu: '#15432' }, null], aucun_veto_texte: [{}, null], pays_tiers_liste: [{ paysTiersListe: true }, null],
+    commande_payee: [{ numeroRetenu: '#15432', identiteConfirmee: true }, payee('PAID')],
   };
   const faux: Record<string, [Partial<FaitsReprise>, ((e: Entree) => Entree) | null][]> = {
     aucun_numero: [[{ numeroRetenu: '#15432' }, null], [{ numeroFaible: true }, null], [{ numerosStricts: 1 }, null], [{ numerosNonAncres: 1 }, null]],
@@ -76,6 +81,13 @@ describe('conditions : vrai, faux, non évaluable (faux)', () => {
     commande_ancree: [[{ numeroRetenu: null }, null], [{ numeroRetenu: '#15432', numeroFaible: true }, null]],
     aucun_veto_texte: [[{ vetosTexte: ['chiffre'] }, null], [{ vetosTexte: undefined as unknown as string[] }, null]],
     pays_tiers_liste: [[{ paysTiersListe: false }, null], [{ paysTiersListe: undefined as unknown as boolean }, null]],
+    // Lot D : autorisée, en attente, annulée avant encaissement ou non lue : faux ; payée mais commande non ancrée ou identité non confirmée : faux.
+    commande_payee: [
+      [{ numeroRetenu: '#15432', identiteConfirmee: true }, payee('PENDING')], [{ numeroRetenu: '#15432', identiteConfirmee: true }, payee('VOIDED')],
+      [{ numeroRetenu: '#15432', identiteConfirmee: true }, payee(null)], [{ numeroRetenu: '#15432', identiteConfirmee: true }, payee(undefined)],
+      [{ numeroRetenu: '#15432', identiteConfirmee: false }, payee('PAID')], [{ numeroRetenu: '#15432', numeroFaible: true, identiteConfirmee: true }, payee('PAID')],
+      [{ numeroRetenu: '#15499', identiteConfirmee: true }, payee('PAID')],
+    ],
   };
   it('chaque condition du catalogue a un prédicat, un cas vrai et au moins un cas faux', () => {
     assert.deepEqual(Object.keys(PREDICATS).sort(), [...CONDITIONS].sort());
@@ -114,7 +126,8 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     // Tranche 3b : prénom, n° de commande, n° sans « # » et lien de suivi ont une source ; pays de livraison et titre de produit n'en ont pas (suites).
     const sansSource = (code: string) => (non.get(code) ?? []).find((x) => x.startsWith('variables sans source')) ?? '';
     for (const [code] of non) assert.doesNotMatch(sansSource(code), /\b(prenom|numero_commande|order_number|lien_suivi)\b/, code);
-    assert.match(sansSource(MODELES_CATALOGUE.find((m) => m.nomRegistre === 'DOUANE_A_CHARGE_DESTINATAIRE')!.code), /pays_livraison/);
+    // Lot D : le pays de livraison a une source (countryCodeV2 lu, table fermée) ; le titre d'un produit reconnu dans le message n'en a pas (tranche 6).
+    assert.doesNotMatch(sansSource(MODELES_CATALOGUE.find((m) => m.nomRegistre === 'DOUANE_A_CHARGE_DESTINATAIRE')!.code), /pays_livraison/);
     assert.match(sansSource(MODELES_CATALOGUE.find((m) => m.nomRegistre === 'PRODUIT_INDISPONIBLE')!.code), /nom_produit/);
     assert.match(sansSource('F7'), /adresse_livraison/);
   });

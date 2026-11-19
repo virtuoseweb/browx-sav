@@ -5,9 +5,9 @@
 // Administration : l'ancienne liste (filtres flux et état, tableau des dossiers) reste entière dans les Détails techniques, rendus pour elle seule.
 import Link from 'next/link';
 import { base } from '../../../../lib/base.ts';
-import { LignesSimuleesNommees, ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
+import { AttentesNommees, LignesSimuleesNommees, ListeDemandesNommees, TableDossiersNommes } from '../../../../components/dossiers-nommes.tsx';
 import { EtatVide } from '../../../../lib/affichage.tsx';
-import { compterDemandes, lireDemandes, lireDemandesParCliente, requeteNumerosCites, sujetsDesDossiers, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
+import { clientesDesDossiers, compterDemandes, lireAttentesDuService, lireDemandes, lireDemandesParCliente, requeteNumerosCites, sujetsDesDossiers, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
 import { nomDuLien } from '../../../../lib/journal.ts';
 import { AFFICHAGES, hrefDemandes, libelleTri, lireAffichage, lireNonReglees, lireTri, phraseVide, trisDe } from '../../../../lib/demandes-clientes.ts';
 import type { EtatListe } from '../../../../lib/demandes-clientes.ts';
@@ -16,8 +16,6 @@ import { DemandesParCliente } from '../../../../components/demandes-par-cliente.
 import { GROUPE_DE_VUE, SUJETS_FILTRE, VUES, VUE_PAR_DEFAUT, VUE_SIMULE, estVueGroupe, libelleSujet, libelleVue, lireSujet, lireVue, sujetAffiche } from '../../../../lib/demandes.ts';
 import { lireBilanSimule, lireLignesSimulees } from '../../../../lib/simule-base.ts';
 import { BilanSimuleVue } from '../../../../components/demandes-simulees.tsx';
-import { AttentesConversation } from '../../../../components/attentes-conversation.tsx';
-import { dossiersEnAttente } from '../../../../../store/conversations.ts';
 import { libelleFlux, statut } from '../../../../lib/libelles.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDES, SIMULE } from '../../../../lib/vocabulaire-equipe.ts';
@@ -132,21 +130,26 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
     // Le compte de l'onglet « Simulé » : une lecture en échec ne fait jamais tomber les quatre autres onglets (pastille absente).
     lireBilanSimule(db, sujet).catch(() => null),
     simule ? lireLignesSimulees(db, sujet, page).catch(() => null) : null,
-    // VUE-ATTENTES-CONVERSATION : onglet « En attente » seulement ; une lecture en échec est dite, la liste reste.
-    vue === 'attente' ? dossiersEnAttente(db).catch(() => null) : Promise.resolve(undefined),
+    // VUE-ATTENTES-CONVERSATION : onglet « En attente » seulement ; une lecture en échec est dite, la liste reste. ATTENTES-ONGLET-COHERENCE : la
+    // cliente par la lecture de l'onglet (lireAttentesDuService), sous les mêmes filtres (Sujet, « Demandes non réglées »).
+    vue === 'attente' ? lireAttentesDuService(db, maintenant, sujet, filtres).catch(() => null) : Promise.resolve(undefined),
   ]);
   const lues = simule ? (simulees?.lignes ?? []) : (liste?.lignes ?? parCliente?.segment ?? []);
-  const [cites, traitements, libellesAttentes] = await Promise.all([
+  // Lignes listées par le bloc : jamais « Réponse de la cliente », déjà listée dessous (components/attentes-conversation.tsx, cadre `onglet`).
+  const idsAttentes = [...new Set((attentes ?? []).filter((x) => x.attenteDe !== 'cliente').map((x) => x.dossierId))];
+  const [cites, traitements, libellesAttentes, clientesAttentes, citesAttentes] = await Promise.all([
     numerosCites(db, lues.map((l) => l.id)),
     // « Traitées par le service » : ce que le service a fait ou aurait fait ; lecture en échec, la liste sans ces phrases.
     groupe === 'traitees' && !simule ? traitementsDesDemandes(db, lues.map((l) => l.id)).catch(() => undefined) : Promise.resolve(undefined),
     // « Ce que le service attend » : chaque ligne nommée par le sujet de la demande, jamais par son numéro ; lecture en échec, « Demande ».
-    attentes ? sujetsDesDossiers(db, attentes.map((x) => x.dossierId))
+    idsAttentes.length > 0 ? sujetsDesDossiers(db, idsAttentes)
       .then((m) => new Map([...m].map(([id, cle]) => [id, nomDuLien(null, sujetAffiche(cle))])))
       .catch(() => undefined) : Promise.resolve(undefined),
+    // ATTENTES-NOMS : empreinte et commandes citées de ces demandes, pour lire le nom de la cliente ; lecture en échec, les sujets seuls.
+    clientesDesDossiers(db, idsAttentes).catch(() => []),
+    numerosCites(db, idsAttentes).catch(() => new Map<number, string[]>()),
   ]);
   const vide = phraseVide(groupe, sujet, nonReglees);
-  const attentesSeules = lues.length === 0 && page === 1 && (attentes?.length ?? 0) > 0;
   const ordre = libelleTri(tri, vue);
   return (
     <>
@@ -232,10 +235,10 @@ export default async function Demandes({ searchParams }: { searchParams: Promise
         </section>
       ) : null}
 
-      {vue === 'attente' && attentes !== undefined && <AttentesConversation attentes={attentes} maintenant={maintenant} tri={tri} libelles={libellesAttentes} />}
+      {vue === 'attente' && attentes !== undefined && <AttentesNommees attentes={attentes} clientes={clientesAttentes} cites={citesAttentes} maintenant={maintenant} tri={tri} libelles={libellesAttentes} filtre={sujet !== null || nonReglees !== null} banniere={lues.length === 0} />}
 
-      {/* Onglet vide mais des attentes lues dans les conversations : pas de « Aucune demande » sous une liste (suite ATTENTES-ONGLET-COHERENCE). */}
-      {simule || attentesSeules ? null : parCliente !== null ? (
+      {/* Revue adverse du lot C : le bloc compte « Réponse de la cliente » comme cet onglet (mêmes filtres) ; un onglet vide dit « Aucune demande… ». */}
+      {simule ? null : parCliente !== null ? (
         <section className="section" aria-label={DEMANDES.parCliente.region(libelleVue(vue))}>
           {parCliente.segment.length === 0
             ? <EtatVide variante="ligne">{vide}</EtatVide>

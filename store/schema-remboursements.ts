@@ -30,6 +30,11 @@ export const fichesRemboursement = pgTable('fiches_remboursement', {
   motifRefus: text('motif_refus'),
   faitePar: text('faite_par'),
   faiteLe: instant('faite_le'),
+  // Migration 0047 (lot C) : fiche close sans objet, par qui et quand ; une validation antérieure reste écrite.
+  sansObjetPar: text('sans_objet_par'),
+  sansObjetLe: instant('sans_objet_le'),
+  // Migration 0049 (lot D) : différence relue dans Shopify à « Je l'ai fait » (somme remboursée relue moins celle gardée) ; null : non relue.
+  differenceRelueCentimes: integer('difference_relue_centimes'),
 }, (t) => [
   // Aucune fiche en double pour une même commande et une même règle ; une seule fiche ouverte par commande (registre). Fiches simulées à part.
   unique('fiches_remboursement_commande_regle').on(t.commande, t.regle, t.simulee),
@@ -40,17 +45,19 @@ export const fichesRemboursement = pgTable('fiches_remboursement', {
   check('fiches_remboursement_etat', sql`${t.etat} in (${liste(ETATS_FICHE)})`),
   check('fiches_remboursement_montants', sql`coalesce(${t.montantProposeCentimes}, 0) >= 0 and coalesce(${t.totalPayeCentimes}, 0) >= 0 and coalesce(${t.dejaRembourseCentimes}, 0) >= 0`),
   check('fiches_remboursement_sans_regle', sql`${t.regle} <> 'sans_regle' or ${t.montantProposeCentimes} is null`),
-  check('fiches_remboursement_manques', sql`coalesce(jsonb_typeof(${t.manques}) = 'array' and jsonb_array_length(${t.manques}) <= 11
+  check('fiches_remboursement_manques', sql`coalesce(jsonb_typeof(${t.manques}) = 'array' and jsonb_array_length(${t.manques}) <= 14
     and ${t.manques} <@ jsonb_build_array(${liste(MANQUES)}), false)`),
+  check('fiches_remboursement_difference_relue', sql`${t.differenceRelueCentimes} is null or (${t.differenceRelueCentimes} > 0 and ${t.etat} = 'faite')`),
   check('fiches_remboursement_simulee', sql`not ${t.simulee} or ${t.etat} = 'a_valider'`),
   check('fiches_remboursement_auteurs', sql`coalesce(char_length(${t.valideePar}), 1) between 1 and 200 and coalesce(char_length(${t.refuseePar}), 1) between 1 and 200
-    and coalesce(char_length(${t.faitePar}), 1) between 1 and 200`),
+    and coalesce(char_length(${t.faitePar}), 1) between 1 and 200 and coalesce(char_length(${t.sansObjetPar}), 1) between 1 and 200`),
   check('fiches_remboursement_motif', sql`${t.motifRefus} is null or char_length(${t.motifRefus}) between 3 and 500`),
   // Chaque état porte exactement ses traces : valider, refuser et « fait » ne se mêlent jamais.
   check('fiches_remboursement_traces', sql`case ${t.etat}
-    when 'a_valider' then ${t.valideePar} is null and ${t.valideeLe} is null and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is null and ${t.faiteLe} is null
-    when 'a_faire_shopify' then ${t.valideePar} is not null and ${t.valideeLe} is not null and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is null and ${t.faiteLe} is null
-    when 'faite' then ${t.valideePar} is not null and ${t.valideeLe} is not null and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is not null and ${t.faiteLe} is not null
-    when 'refusee' then ${t.valideePar} is null and ${t.valideeLe} is null and ${t.refuseePar} is not null and ${t.refuseeLe} is not null and ${t.motifRefus} is not null and ${t.faitePar} is null and ${t.faiteLe} is null
+    when 'a_valider' then ${t.valideePar} is null and ${t.valideeLe} is null and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is null and ${t.faiteLe} is null and ${t.sansObjetPar} is null and ${t.sansObjetLe} is null
+    when 'a_faire_shopify' then ${t.valideePar} is not null and ${t.valideeLe} is not null and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is null and ${t.faiteLe} is null and ${t.sansObjetPar} is null and ${t.sansObjetLe} is null
+    when 'faite' then ${t.valideePar} is not null and ${t.valideeLe} is not null and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is not null and ${t.faiteLe} is not null and ${t.sansObjetPar} is null and ${t.sansObjetLe} is null
+    when 'refusee' then ${t.valideePar} is null and ${t.valideeLe} is null and ${t.refuseePar} is not null and ${t.refuseeLe} is not null and ${t.motifRefus} is not null and ${t.faitePar} is null and ${t.faiteLe} is null and ${t.sansObjetPar} is null and ${t.sansObjetLe} is null
+    when 'sans_objet' then (${t.valideePar} is null) = (${t.valideeLe} is null) and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is null and ${t.faiteLe} is null and ${t.sansObjetPar} is not null and ${t.sansObjetLe} is not null
     else false end`),
 ]);

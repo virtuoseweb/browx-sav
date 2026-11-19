@@ -16,6 +16,8 @@ import { avecIdentites, regrouper } from '../lib/noms-clients.ts';
 import type { NomsClients } from '../lib/noms-clients.ts';
 import { DEMANDES } from '../lib/vocabulaire-equipe.ts';
 import { LignesSimulees } from './demandes-simulees.tsx';
+import { AttentesConversation } from './attentes-conversation.tsx';
+import type { DossierEnAttente } from '../../store/attentes.ts';
 import type { LigneSimulee } from '../lib/simule-base.ts';
 
 type Props = Omit<ComponentProps<typeof TableDossiers>, 'noms'>;
@@ -125,4 +127,33 @@ export function LignesSimuleesNommees({ lignes, cites, maintenant }: PropsSimule
       <LignesSimuleesAvecNoms lignes={lignes} cites={cites} maintenant={maintenant} />
     </Suspense>
   );
+}
+
+// ATTENTES-NOMS : « Ce que le service attend » de l'onglet nomme chaque ligne listée (Futurlog, un geste de l'équipe, un événement : les demandes
+// « Réponse de la cliente » sont comptées, listées une seule fois, dessous) par le nom court de la cliente, par la même lecture que la liste
+// (lireNomsDesDemandes) ; rendu d'abord avec un squelette, puis avec les noms ; Shopify sans réponse : le sujet, et la phrase de la lecture
+// indisponible seulement si la liste dessous ne la dit pas déjà (`banniere`).
+type PropsAttentes = {
+  attentes: readonly DossierEnAttente[] | null; clientes: readonly Pick<LigneDemande, 'id' | 'client' | 'commande'>[]; cites: Map<number, string[]>;
+  maintenant: Date; tri: string; libelles?: ReadonlyMap<number, string>; filtre: boolean; banniere: boolean;
+};
+
+async function AttentesAvecNoms({ clientes, cites, banniere, ...p }: PropsAttentes) {
+  const { noms, panne } = await lireNomsDesDemandes(clientes, cites);
+  const parDemande = noms === null ? null : new Map(clientes.flatMap((c) => {
+    const lu = c.client === null ? undefined : noms[c.client];
+    const n = nomCourt(lu?.nom);
+    return n === null ? [] : [[c.id, n] as const];
+  }));
+  return (
+    <>
+      {panne !== null && banniere && <SourceIndisponible source="Shopify" lecture={panne} role="equipe" />}
+      <AttentesConversation {...p} cadre="onglet" noms={parDemande} />
+    </>
+  );
+}
+
+export function AttentesNommees({ clientes, cites, banniere, ...p }: PropsAttentes) {
+  if (p.attentes === null || clientes.length === 0) return <AttentesConversation {...p} cadre="onglet" />;
+  return <Suspense fallback={<AttentesConversation {...p} cadre="onglet" noms="chargement" />}><AttentesAvecNoms {...p} clientes={clientes} cites={cites} banniere={banniere} /></Suspense>;
 }

@@ -37,5 +37,5 @@ L’équipe Brow.X Professionnel ✨
 
 ## Statut
 
-`inactif_champ_non_lu` ; manques : shippingLines.title non lu par le passage.
+`inactif_champ_non_lu` ; manques : shippingLines.title lu par le connecteur depuis le lot D, pas encore porté jusqu’au moteur (SOURCE-TITRE-LIVRAISON) ; montant de la ligne d’expédition non lu par la fiche : la règle express_retard n’a jamais de montant (MONTANTS-PAR-LIGNE).
 État après envoi : étape `close`, attente de `evenement`. Le suivi du colis continue par les modèles du flux 1.

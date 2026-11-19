@@ -53,16 +53,26 @@ Conditions et limites :
   - Le service relit la somme remboursée et confirme **la différence**, jamais le total.
   - Une seule fiche ouverte par commande.
   - Aucune recette `refundCreate` (`docs/capacites-sav.md` §4).
-  - Construit le 2026-11-19 (tranche 5, `docs/application.md` §3 sexies) : fiche en ombre seulement, gestes « Je valide », « Je refuse » (motif), « Je l'ai fait dans Shopify », montant déjà remboursé gardé, une fiche ouverte par commande, aucune écriture Shopify. Règles lues aujourd'hui : annulation avant expédition (état 1, 25 ou 6, rien d'expédié, aucun colis), sinon fiche sans règle ; « colis non retiré, revenu » attend la preuve du retour et le choix de la cliente (jamais sur l'état 70, « Disponible au point de retrait »). Aucune fiche sur une question de suivi ni sur un refus explicite ; aucun montant ferme quand une partie est déjà remboursée ; une fiche réelle ouverte empêche la clôture de la demande par l'inactivité. Pas encore : relecture de la somme remboursée et confirmation de la différence, montants lus dans Shopify, fiche réelle à l'envoi, autres règles (`tasks/todo.md`, REMBOURSEMENT-*).
+  - Construit le 2026-11-19 (tranche 5, `docs/application.md` §3 sexies) : fiche en ombre seulement, gestes « Je valide », « Je refuse » (motif), « Je l'ai fait dans Shopify », montant déjà remboursé gardé, une fiche ouverte par commande, aucune écriture Shopify. Règles lues aujourd'hui : annulation avant expédition (état 1, 25 ou 6, rien d'expédié, aucun colis), sinon fiche sans règle ; « colis non retiré, revenu » attend la preuve du retour et le choix de la cliente (jamais sur l'état 70, « Disponible au point de retrait »). Aucune fiche sur une question de suivi ni sur un refus explicite ; aucun montant ferme quand une partie est déjà remboursée ; une fiche réelle ouverte empêche la clôture de la demande par l'inactivité. Pas encore : fiche réelle à l'envoi, autres règles (`tasks/todo.md`, REMBOURSEMENT-*).
+  - Lot D (2026-11-19) : la relecture est construite. « Je valide » et « Je l'ai fait dans Shopify » relisent la somme déjà remboursée (une requête bornée) ; somme changée depuis la fiche : refus « périmée » ; aucune hausse après « Je l'ai fait » : refus « rien remboursé » ; hausse : la différence est écrite sur la fiche (migration 0049), jamais le total. Lecture impossible, ou somme gardée inconnue sur la fiche : le geste passe et l'écran dit « non relu ». La fiche simulée reçoit les montants lus (total payé, produits, port, déjà remboursé) seulement s'ils sont cohérents au centime et la commande payée ; sinon « à fixer par vous » avec l'écart nommé (`montants_incoherents`, `commande_non_payee`, `devise_paiement` quand la cliente a payé dans une autre devise que l'euro).
 - **Événements.** Un e-mail envoyé sans message de la cliente (feu vert donné, retour en stock, renvoi expédié, perte marquée) porte une clé unique. Jamais deux e-mails sur le même sujet.
 - **Fin d'attente.** Une seule règle, `fin_attente_sans_reponse`, « clore » par défaut. Jamais de clôture quand Brow.X garde un colis ou de l'argent : la demande va alors à l'équipe. Le job d'échéance ignore toute attente de Futurlog (H10 c).
 - **Statut d'un modèle :**
-  - actif en ombre : 26 ;
-  - prêt, valeur à renseigner : 14 ;
+  - actif en ombre : 27 ;
+  - prêt, valeur à renseigner : 15 ;
   - coupé par un interrupteur : 1 ;
-  - inactif faute de lecture : 11 ;
-  - inactif faute d'écriture : 14 ;
+  - inactif faute de lecture : 8 ;
+  - inactif faute d'écriture ou de branchement : 15 ;
   - au feu vert : 5.
+
+  Lot D (2026-11-19, lectures manquantes) : de 11 modèles inactifs faute de lecture à 8. T34 (accès à une formation : statut financier lu
+  et porté jusqu'au moteur) passe à « prêt, valeur à renseigner » ; T65 reste inactif (intitulés des lignes d'expédition lus par le connecteur,
+  pas encore portés jusqu'au moteur ; montant de la ligne d'expédition non lu par la fiche) ; T51 (douane à la charge de la
+  cliente : pays lu, variable `pays_livraison` sourcée) passe « actif en ombre » au sens du registre (aucune branche du routeur ni fiche du
+  moteur ne le choisit encore) ; T35 n'attend plus que sa pièce jointe (branchement). T44, T52 et T61 restent inactifs, manques reformulés ;
+  T38, T42, T45 et T55 sont inchangés (inventoryPolicy, GetReturns, historique d'états). Recompte : `core/catalogue-modeles.ts`, champ `statut`.
+  Couverture du registre, pas couverture effective : sur les 178 scénarios, aucun modèle de plus n'est choisi (le catalogue du moteur reste T19 à
+  T22 ; ni le pays ni le statut financier ne sont encore lus par une fiche ou une branche du routeur).
 
   Un modèle qui attend aussi une lecture ou une écriture garde ce statut, plus contraint ; ses valeurs figurent quand même dans la liste finale.
 

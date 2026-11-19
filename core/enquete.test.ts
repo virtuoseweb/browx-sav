@@ -72,6 +72,27 @@ describe('faits construits par le code', () => {
     const f = construireFaits(donnees({ shopify: 'introuvable', futurlog: null, tickets: [], mails: [{ statut: 'resolue' }, { statut: 'recue' }] })).map((x) => x.id);
     for (const id of ['shopify_commande:introuvable', 'futurlog_etat:inconnu', 'ticket_futurlog:aucun', 'mail_futurlog_dernier:resolue', 'mail_futurlog_recus:2']) assert.ok(f.includes(id), id);
   });
+  it('ENQUETE-MAIL-PAR-TICKET : un ticket, fait `dernier` inchangé ; deux tickets, le dernier e-mail de chacun', () => {
+    const un = construireFaits(donnees({ mails: [{ statut: 'resolue', ticket: 'F1' }, { statut: 'recue', ticket: 'F1' }] }));
+    assert.deepEqual(un, construireFaits(donnees({ mails: [{ statut: 'resolue' }, { statut: 'recue' }] })), 'empreinte stable pour un seul ticket');
+    const deux = construireFaits(donnees({ tickets: [{ code: 'F1', statut: 'cree' }, { code: 'F2', statut: 'cree' }], mails: [{ statut: 'resolue', ticket: 'F1' }, { statut: 'recue', ticket: 'F2' }, { statut: 'recue', ticket: 'F1' }] })).map((x) => x.id);
+    for (const id of ['mail_futurlog_dernier_f1:resolue', 'mail_futurlog_dernier_f2:recue', 'mail_futurlog_recus:3']) assert.ok(deux.includes(id), id);
+    assert.ok(!deux.some((id) => id.startsWith('mail_futurlog_dernier:')), 'jamais le « resolue » de l’un pour tout le dossier');
+  });
+  it('ENQUETE-MAIL-PAR-TICKET : deux tickets, un seul e-mail ; le ticket sans e-mail dit `aucun`, jamais le « resolue » de l’autre', () => {
+    const deux = [{ code: 'F1', statut: 'cree' }, { code: 'F2', statut: 'cree' }];
+    const f = construireFaits(donnees({ tickets: deux, mails: [{ statut: 'resolue', ticket: 'F1' }] })).map((x) => x.id);
+    for (const id of ['mail_futurlog_dernier_f1:resolue', 'mail_futurlog_dernier_f2:aucun', 'mail_futurlog_recus:1']) assert.ok(f.includes(id), id);
+    assert.ok(!f.some((id) => id.startsWith('mail_futurlog_dernier:')), 'jamais le « resolue » d’un ticket pour tout le dossier');
+    const inconnu = construireFaits(donnees({ tickets: deux, mails: [{ statut: 'recue' }, { statut: 'resolue', ticket: 'F1' }] })).map((x) => x.id);
+    for (const id of ['mail_futurlog_dernier_f1:resolue', 'mail_futurlog_dernier_f2:aucun', 'mail_futurlog_dernier_sans_ticket:recue']) assert.ok(inconnu.includes(id), id);
+  });
+  it('ENQUETE-MAIL-PAR-TICKET : un ticket et un e-mail sans ticket connu ; le fait `dernier` reste, empreinte inchangée', () => {
+    const f = construireFaits(donnees({ mails: [{ statut: 'recue', ticket: null }, { statut: 'resolue', ticket: 'F1' }] }));
+    assert.deepEqual(f, construireFaits(donnees({ mails: [{ statut: 'recue' }, { statut: 'resolue' }] })));
+    assert.ok(f.some((x) => x.id === 'mail_futurlog_dernier:recue'));
+    assert.ok(!f.some((x) => /^mail_futurlog_dernier_/.test(x.id)));
+  });
   it('transporteur Shopify inconnu : `autre`, jamais son libellé', () => {
     const f = construireFaits(donnees({ shopify: { statutExpedition: 'FULFILLED', annulee: true, expeditions: [{ statut: null, suivis: [{ transporteur: 'Livraison Dupont Jean', numero: null }] }] } })).map((x) => x.id);
     assert.ok(f.includes('shopify_transporteur:autre') && f.includes('shopify_suivi:absent') && f.includes('shopify_annulee:oui'));

@@ -50,8 +50,8 @@ import { ErreurGmail, accessToken, getAttachment, getThread, listThreads } from 
 import type { FilGmail, FilListe } from '../connectors/gmail.ts';
 import { ErreurAuthFuturlog, indexerParNumero, lireExpeditions } from '../connectors/futurlog.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
-import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, clientParNomExact, clientsDesCommandes, commandeParNom, commandesDuClient, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
-import type { CommandeShopify, SuiviShopify } from '../connectors/shopify.ts';
+import { ErreurAuthShopify, ErreurShopify, FENETRE_JOURS, clientParNomExact, clientsDesCommandes, commandeParNom, commandesDuClient, montantsDeCommande, obtenirJeton, suiviDeCommande } from '../connectors/shopify.ts';
+import type { CommandeShopify, MontantsShopify, SuiviShopify } from '../connectors/shopify.ts';
 import { executerEnquetes } from '../core/enquete.ts';
 import { executerSousCategories } from '../core/sous-categorie.ts';
 import { budgetNeuf, lirePiecesDuFil } from '../core/lecture-pieces.ts';
@@ -302,6 +302,9 @@ export interface Sources extends SourcesIdentite {
   // Lot IA-2 : statut d'expédition et suivis d'une commande pour l'enquête (connectors/shopify.ts, suiviDeCommande). Optionnel : absent, le
   // fait Shopify de l'enquête vaut « indisponible ». Une seule requête, sans réessai, coupée par `signal` (délai de l'enquête).
   suiviDeCommande?(numero: string, signal: AbortSignal): Promise<SuiviShopify | null>;
+  // Lot D (REMBOURSEMENT-MONTANTS-LUS) : montants d'une commande pour une fiche de remboursement simulée (connectors/shopify.ts montantsDeCommande), lus
+  // par l'ombre seule (jobs/ombre-humain.ts montantsDeFiche, budget par exécution). Optionnel : absent, la fiche naît sans montant ferme.
+  montantsDeCommande?(numero: string): Promise<MontantsShopify | null>;
   // Moteur de conversation (lot 3, tranche 2, core/moteur.ts) : choix d'un modèle parmi les admissibles, appelé seulement si ParametresPassage.moteur
   // est passé (jamais par main : seule l'ombre le passe). Absent : aucune reprise possible.
   choisirModele?: ChoisirModele;
@@ -1476,6 +1479,7 @@ export async function sourcesReelles(c: Config): Promise<Sources> {
     classifierB: (e) => classifieurB(claude, e),
     choisirModele: (message, liste) => choisirModele(claude, message, liste),
     suiviDeCommande: (numero, signal) => suiviDeCommande(shopify, jeton, numero, { essais: 1, signal }),
+    montantsDeCommande: (numero) => montantsDeCommande(shopify, jeton, numero, { essais: 2 }),
     lirePiece: (messageId, attachmentId, max) => getAttachment(gmail, messageId, attachmentId, max),
     clientPieces: claude,
   };

@@ -276,6 +276,19 @@ historique.
     envoi automatique `ambigu`. Limites : tickets F1 sans lien symétrique entre fils frères ; relecture Gmail en 1 + N lectures, sans
     plafond ; un envoi `ambigu` sans `dossier_id` ne se lève pas (documenté) ; une réponse tapée dans Gmail sur un fil sans ligne en base
     n'apparaît pas dans le dossier de ce fil.
+    **Levée d'une réclamation Futurlog incertaine (lot C, 2026-11-19, `LEVEE-TICKET-AMBIGU`).** Un ticket `ambigu`, ou `prevu` depuis plus d'une heure,
+    se lève dans les détails techniques de la demande (bouton « Lever la réclamation », administration seulement, case « J'ai vérifié dans MyFuturLog
+    qu'aucun ticket n'existe pour cette commande ») : statut `leve` (migration 0048), journal `ticket_futurlog_leve` dans la même transaction
+    (`store/reglages.ts` `leverTicketAmbigu`). Levé, il n'est plus une réclamation ouverte (G13, attentes, Journal du jour) ni un blocage de relance, et
+    `requeteReserverTicket` ne le reprend jamais (seul `echec` est repris). Aucun appel à Futurlog. Le détail d'origine reste sur le ticket ; le journal
+    garde dans `avant`, en JSON, le statut, le détail et la date d'issue d'avant la levée. Un ticket réellement créé chez Futurlog mais resté sans
+    numéro chez nous ne se lève pas ainsi : suite `LEVEE-TICKET-EXISTANT`.
+    **Rattachement tardif lu (lot C, `RATTACHEMENT-TARDIF-LECTURE`).** `dossiers.rattache_a` est lu dans les deux sens (`store/dossiers.ts`
+    `lireRattachements`) et rendu en liens dans « Ce que j'ai vérifié » (`components/rattachements.tsx`), jamais un numéro de demande.
+    **Enquête, dernier e-mail par ticket (lot C, `ENQUETE-MAIL-PAR-TICKET`).** Chaque e-mail Futurlog est lu avec le code du ticket qui le porte ; un seul
+    ticket : fait `mail_futurlog_dernier` inchangé (empreinte stable) ; plusieurs : `mail_futurlog_dernier_<code>` par ticket (`core/enquete.ts`).
+    Le nombre de tickets est celui du dossier, pas celui des e-mails : un ticket sans e-mail vaut `aucun`, un e-mail sans ticket du dossier
+    `mail_futurlog_dernier_sans_ticket` (revue adverse du lot C).
     **Jamais deux réponses à la même cliente, sur un fil** (relecture du lot) : l'application refuse (`reponse_automatique_en_attente`) un message sur
     un fil qui a un envoi automatique planifié, prévu ou d'issue inconnue ; le contrôle du fil (application et passage) refuse aussi quand un
     de NOS envois, automatiques compris, est parti après le message de la cliente (`reponse_deja_partie`, annulé avec exception au passage) ;
@@ -361,7 +374,7 @@ prévoyait aussi « actions d'argent » et « modèles incomplets », absents ta
 
 Table `fiches_remboursement` (migration 0046, `store/schema-remboursements.ts`, magasin `store/remboursements.ts`, règles pures `core/remboursement.ts`).
 Une fiche dit pourquoi (règle de montant du registre, `docs/decisions-delegation.md`), pour quelle commande, le montant proposé en centimes et ce qui
-manque pour le calculer ; jamais un texte de la cliente. États : à valider, à faire dans Shopify, faite, refusée. Une fiche ouverte au plus par commande
+manque pour le calculer ; jamais un texte de la cliente. États : à valider, à faire dans Shopify, faite, refusée, sans objet (migration 0047, `sans_objet_par`, `sans_objet_le`). Une fiche ouverte au plus par commande
 (index unique partiel), une seule par commande et règle ; une fiche simulée (ombre) reste à valider et n'accepte aucun geste (CHECK).
 Création : aujourd'hui en ombre seulement (`jobs/ombre-humain.ts`, `ficheDeRang`, compte `ombre_fiche_remboursement_*` du bilan), quand la demande de
 remboursement est lue (ni question de suivi « où en est », « quand serai-je remboursée », ni refus explicite), la commande ancrée, la voie 1 tenue et rien
@@ -373,10 +386,13 @@ lit pas (plafond non vérifié). Une fiche réelle ouverte retient sa demande : 
 (`tasks/todo.md`, REMBOURSEMENT-FICHE-TRANSACTION-ENVOI).
 Écrans : page `/remboursements` (équipe et administration ; sections à valider, à faire dans Shopify, essais ; états vide et illisible), bloc
 « Remboursements » de la page d'une demande, lien sur Aujourd'hui (fiches réelles à valider), attente « Un geste de votre équipe »
-(`store/conversations.ts`, `dossiersEnAttente`). Composant pur `components/fiche-remboursement.tsx`. Actions serveur
+(`store/attentes.ts`, `dossiersEnAttente`), entrée de menu « Remboursements » avec le nombre de fiches à valider, fiches de la cliente sur sa fiche
+(`components/suivi-cliente.tsx`, `fichesDesDossiers`). Composant pur `components/fiche-remboursement.tsx`. Actions serveur
 `app/(app)/remboursements/commandes-remboursement.ts` : « Je valide ce remboursement » (case de confirmation), « Je refuse » (motif de 3 à 500
-caractères), « Je l'ai fait dans Shopify » ; mises à jour conditionnelles sur l'état attendu (double clic ou deux personnes : une seule écriture, la seconde
-lit « déjà »). Valider n'exécute rien : aucun appel d'écriture Shopify n'existe (exécution après le clic : suite REMBOURSEMENT-EXECUTION-APRES-CLIC,
+caractères), « Je l'ai fait dans Shopify », « Remettre à valider » (`annulerValidation` : fiche validée remise à valider, qui l'avait validée gardé au
+journal `remboursement_validation_annulee`), « Clore ce remboursement » (`classerSansObjet` : fiche ouverte close sans objet, journal
+`remboursement_sans_objet`), chacun avec sa case de confirmation ; mises à jour conditionnelles sur l'état attendu (double clic ou deux personnes : une seule écriture, la seconde
+lit « déjà »). Lot D (`docs/architecture.md`, montants lus et relecture) : « Je valide » et « Je l'ai fait dans Shopify » relisent la somme déjà remboursée (`perimee`, `rien_rembourse`, différence écrite, `validee_non_relue` et `faite_non_relue` quand Shopify ne répond pas). Valider n'exécute rien : aucun appel d'écriture Shopify n'existe (exécution après le clic : suite REMBOURSEMENT-EXECUTION-APRES-CLIC,
 accord de Simon). Rapport quotidien et Journal du jour : fiches créées, validées, refusées, faites, en essai ; à valider et à faire dans Shopify avec
 l'ancienneté de la plus ancienne (`lireFichesJournal`).
 

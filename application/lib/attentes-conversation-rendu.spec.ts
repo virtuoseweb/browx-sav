@@ -10,7 +10,7 @@ import { createElement } from 'react';
 import type { ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
-import type { DossierEnAttente } from '../../store/conversations.ts';
+import type { DossierEnAttente } from '../../store/attentes.ts';
 
 registerHooks({
   resolve: (specifier, context, nextResolve) => nextResolve(specifier === 'next/link' ? 'next/link.js' : specifier, context),
@@ -26,7 +26,7 @@ registerHooks({
   },
 });
 
-type Props = { attentes: readonly DossierEnAttente[] | null; maintenant: Date; tri: string; libelles?: ReadonlyMap<number, string> };
+type Props = { attentes: readonly DossierEnAttente[] | null; maintenant: Date; tri: string; libelles?: ReadonlyMap<number, string>; noms?: ReadonlyMap<number, string> | null | 'chargement'; cadre?: 'onglet' | 'fiche'; filtre?: boolean };
 const mod = await import(new URL('../components/attentes-conversation.tsx', import.meta.url).href) as {
   AttentesConversation: ComponentType<Props>; trierAttentes: (l: readonly DossierEnAttente[], tri: string) => DossierEnAttente[]; anciennete: (d: Date, m: Date) => number;
 };
@@ -44,7 +44,9 @@ describe('section « Ce que le service attend » (VUE-ATTENTES-CONVERSATION)', (
     assert.match(html, /<h2[^>]*>Ce que le service attend<\/h2>/);
     for (const id of [3, 5, 7, 9]) assert.match(html, new RegExp(`href="/dossiers/${id}"`));
     assert.match(html, /data-demande="3"[^]*?Réponse de Futurlog[^]*?depuis 90 jours[^]*?Futurlog/);
-    assert.match(html, /data-demande="9"[^]*?Un geste de votre équipe · votre équipe s’en occupe[^]*?depuis aujourd’hui/);
+    assert.match(html, /data-demande="9"[^]*?Un geste de votre équipe[^]*?depuis aujourd’hui[^]*?<span class="dm-ligne-traitement secondaire" data-attente-prise="true">votre équipe s’en occupe<\/span>/,
+      'ATTENTES-LIGNE-390 : « votre équipe s’en occupe » sur sa propre rangée, jamais coupé dans la cellule du sujet');
+    assert.doesNotMatch(html, /data-attentes-definition/, 'fiche d’une cliente : pas de phrase sur l’onglet ni le Journal du jour');
     assert.match(html, /data-demande="7"[^]*?depuis 2 jours/);
     assert.match(html, /Futurlog répond toujours : ces demandes restent ici, sans relance/);
     // Vrai ou rien (ux-equipe principe 3) : aucune relance de la cliente ne part aujourd'hui, la page ne dit jamais le contraire.
@@ -58,6 +60,22 @@ describe('section « Ce que le service attend » (VUE-ATTENTES-CONVERSATION)', (
     assert.match(html, /data-demande="5"[^]*?<span class="dm-ligne-nom">Demande<\/span>/, 'sujet inconnu ou lecture en échec : « Demande »');
     const texte = html.replace(/<[^>]*>/g, ' ');
     assert.doesNotMatch(texte, /\b(3|5|7|9)\b(?! jours?)/, 'aucun numéro de demande dans le texte rendu');
+  });
+
+  it('onglet : « Réponse de la cliente » comptée, jamais listée (la liste dessous la montre) ; la définition sur l’onglet seulement', () => {
+    const onglet = (filtre: boolean) => renderToStaticMarkup(createElement(mod.AttentesConversation, { attentes: [...l, a(11, 'cliente', 1)], maintenant: MAINTENANT, tri: 'recentes', cadre: 'onglet', filtre }));
+    const html = onglet(false);
+    assert.match(html, /data-attente-compte="cliente"><dt>Réponse de la cliente<\/dt><dd>2<\/dd>/);
+    assert.doesNotMatch(html, /data-attente="cliente"/, 'aucune ligne « Réponse de la cliente » répétée');
+    assert.deepEqual(ordre(html), ['9', '5', '3']);
+    assert.match(html, /<p class="caption secondaire marge-nulle" data-attentes-definition="true">« Réponse de la cliente » compte les demandes listées ci-dessous : vous lui avez répondu et elle n’a pas récrit\. Le même nombre que l’onglet et le Journal du jour\.<\/p>/,
+      'ATTENTES-ONGLET-COHERENCE : la définition dite en une phrase');
+    const filtree = onglet(true);
+    assert.match(filtree, /Le même nombre que l’onglet, sous le même filtre\./);
+    assert.doesNotMatch(filtree, /Journal du jour/, 'sous un filtre, le Journal du jour (sans filtre) n’est pas promis égal');
+    const seule = renderToStaticMarkup(createElement(mod.AttentesConversation, { attentes: [a(4, 'cliente', 1)], maintenant: MAINTENANT, tri: 'recentes', cadre: 'onglet' }));
+    assert.match(seule, /<dd>1<\/dd>/);
+    assert.doesNotMatch(seule, /<ul/, 'rien à lister : aucune liste vide');
   });
 
   it('comptes par attente, dans l’ordre équipe, cliente, Futurlog, événement', () => {
@@ -85,8 +103,20 @@ describe('section « Ce que le service attend » (VUE-ATTENTES-CONVERSATION)', (
 
   it('branchée dans Demandes : onglet « En attente » seulement, lecture en échec rattrapée', () => {
     const page = readFileSync(new URL('../app/(app)/dossiers/(liste)/page.tsx', import.meta.url), 'utf8');
-    assert.match(page, /vue === 'attente' \? dossiersEnAttente\(db\)\.catch\(\(\) => null\) : Promise\.resolve\(undefined\)/);
-    assert.match(page, /\{vue === 'attente' && attentes !== undefined && <AttentesConversation attentes=\{attentes\} maintenant=\{maintenant\} tri=\{tri\} libelles=\{libellesAttentes\} \/>\}/);
-    assert.match(page, /sujetsDesDossiers\(db, attentes\.map\(\(x\) => x\.dossierId\)\)[^]*?nomDuLien\(null, sujetAffiche\(cle\)\)/);
+    assert.match(page, /vue === 'attente' \? lireAttentesDuService\(db, maintenant, sujet, filtres\)\.catch\(\(\) => null\) : Promise\.resolve\(undefined\)/, 'les mêmes filtres que l’onglet');
+    assert.match(page, /\{vue === 'attente' && attentes !== undefined && <AttentesNommees attentes=\{attentes\} clientes=\{clientesAttentes\} cites=\{citesAttentes\} maintenant=\{maintenant\} tri=\{tri\} libelles=\{libellesAttentes\} filtre=\{sujet !== null \|\| nonReglees !== null\} banniere=\{lues\.length === 0\} \/>\}/);
+    assert.match(page, /const idsAttentes = \[\.\.\.new Set\(\(attentes \?\? \[\]\)\.filter\(\(x\) => x\.attenteDe !== 'cliente'\)/, 'noms lus pour les seules lignes listées');
+    assert.match(page, /sujetsDesDossiers\(db, idsAttentes\)[^]*?nomDuLien\(null, sujetAffiche\(cle\)\)/);
+    assert.doesNotMatch(page, /attentesSeules/, 'l’état vide de l’onglet n’est plus masqué par le bloc');
+  });
+  it('ATTENTES-NOMS : le nom court de la cliente en tête, le sujet ensuite ; squelette pendant la lecture ; sans nom, le sujet', () => {
+    const libelles = new Map([[3, 'Demande, suivi de colis'], [7, 'Demande, livré non reçu']]);
+    const avec = renderToStaticMarkup(createElement(mod.AttentesConversation, { attentes: l, maintenant: MAINTENANT, tri: 'recentes', libelles, noms: new Map([[7, 'Léa M.']]) }));
+    assert.match(avec, /data-demande="7"[^]*?<span class="dm-ligne-nom" data-nom-attente="">Léa M\.<\/span><span class="dm-ligne-sujet">Demande, livré non reçu · Réponse de la cliente<\/span>/);
+    assert.match(avec, /data-demande="3"[^]*?<span class="dm-ligne-nom">Demande, suivi de colis<\/span><span class="dm-ligne-sujet">Réponse de Futurlog<\/span>/, 'sans nom lu : le sujet');
+    const chargement = renderToStaticMarkup(createElement(mod.AttentesConversation, { attentes: l, maintenant: MAINTENANT, tri: 'recentes', libelles, noms: 'chargement' }));
+    assert.equal([...chargement.matchAll(/class="squelette dm-squelette-nom" aria-label="Recherche du nom"/g)].length, 4);
+    const panne = renderToStaticMarkup(createElement(mod.AttentesConversation, { attentes: l, maintenant: MAINTENANT, tri: 'recentes', libelles, noms: null }));
+    assert.match(panne, /data-demande="7"[^]*?<span class="dm-ligne-nom">Demande, livré non reçu<\/span>/, 'Shopify sans réponse : le sujet');
   });
 });

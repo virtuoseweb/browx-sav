@@ -1532,6 +1532,8 @@ describe('mode ombre par construction', () => {
     'suiviDeCommande', 'SuiviShopify',
     // Lot « identité de la cliente » : lectures du client Shopify (par les commandes de l'adresse, par le nom exact), query seule.
     'clientsDesCommandes', 'clientParNomExact',
+    // Lot D : lecture des montants d'une commande pour la fiche de remboursement d'ombre (query seule, REQUETE_MONTANTS).
+    'montantsDeCommande', 'MontantsShopify',
     // jobs/brouillons.ts : filtre de nos brouillons de test à la lecture, et extension du mode brouillon (manuel, sans envoi).
     'sansNosBrouillons', 'brouillonsReels',
     // Lecture des pièces par l'IA (R2.2) : lecture d'une pièce jointe Gmail, en mémoire seulement.

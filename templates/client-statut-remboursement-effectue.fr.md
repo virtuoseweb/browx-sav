@@ -34,5 +34,5 @@ Aucune.
 
 ## Statut
 
-`inactif_champ_non_lu` ; manques : refunds.createdAt non lu (CHAMPS : totalRefundedSet seul).
+`inactif_champ_non_lu` ; manques : date_remboursement sans source : refunds.createdAt lu par le connecteur depuis le lot D, pas encore porté jusqu’au moteur (SOURCE-DATE-REMBOURSEMENT) ; remboursement total : totalPriceSet lu par la lecture des montants seulement, pas par le passage.
 État après envoi : étape `close`, attente de `aucune`. Contestation : équipe.

@@ -8,6 +8,8 @@ import type { Base } from './db.ts';
 import * as s from './schema.ts';
 import { reglages } from './tableau.ts';
 import { CLE_REPERE_RAPPORT, ecrireRepere, lireJournal, lireRepereEnBase } from './journal-jour.ts';
+import { demandesEnAttenteCliente } from '../application/lib/demandes-base.ts';
+const LECTURES = { attenteCliente: demandesEnAttenteCliente };
 import { nomGenere } from './validations.ts';
 import { requeteCloreInactifs } from './dossiers.ts';
 import { construireRapportQuotidien, fenetreDuRapport, produireRapport } from '../jobs/recapitulatif.ts';
@@ -86,14 +88,23 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     await dossier({ closLe: DANS });
     await base.db.insert(s.ecartes).values({ passageId, filId: 'fil-robot', messageGmail: 'm-robot', raison: 'reponse_automatique', vuLe: DANS });
     await base.db.insert(s.alertes).values({ type: 'passage_manquant', detail: 'creneau 11h absent', creeLe: DANS });
-    // Attente de la cliente (ouverte), une trop ancienne (close par inactivité, 31 jours) ; attente Futurlog : un ticket créé, dossier ouvert.
+    // Attente de la cliente (ATTENTES-ONGLET-COHERENCE : la définition de l'onglet, l'équipe a répondu et la cliente n'a pas récrit), une trop ancienne
+    // (close par inactivité, 40 jours) ; un état « en attente d'une précision » sans réponse partie n'en est pas une ; attente Futurlog : un ticket créé, dossier ouvert.
+    const repondue = async (jours: number) => {
+      const le = new Date(MAINTENANT.getTime() - jours * JOUR_MS);
+      const d = await dossier({ majLe: le });
+      const dec = await decision({ dossierId: d, route: 'aucune_action', code: null, le: new Date(le.getTime() - 3_600_000), motif: 'sans_demande' });
+      await base.db.insert(s.envoisManuels).values({ filId: dec.fil, dossierId: d, auteur: 'equipe@example.test', messageGmail: `m-rep-${d}`, demandeurHache: 'h',
+        empreinte: `e-${d}`, messageId: `<rep${d}@example.test>`, statut: 'envoye', creeLe: le, envoyeLe: le });
+    };
+    await repondue(2);
+    await repondue(40);
     await dossier({ etat: 'EN_ATTENTE_PRECISION', majLe: new Date(MAINTENANT.getTime() - 2 * JOUR_MS) });
-    await dossier({ etat: 'EN_ATTENTE_NUMERO_COMMANDE', majLe: new Date(MAINTENANT.getTime() - 40 * JOUR_MS) });
     const d5 = await dossier({ majLe: new Date(MAINTENANT.getTime() - 9 * JOUR_MS) });
     const dec5 = await decision({ dossierId: d5, route: 'flux_1_C', code: 'T2', actions: ['F1'], le: new Date(MAINTENANT.getTime() - 9 * JOUR_MS) });
     await base.db.insert(s.tickets).values({ passageId, decisionId: dec5.id, commande: '#10001', codeAction: 'F1', statut: 'cree', dossierId: d5, creeLe: new Date(MAINTENANT.getTime() - 9 * JOUR_MS) });
 
-    const j = await lireJournal(base.db, DEBUT, FIN, MAINTENANT);
+    const j = await lireJournal(base.db, DEBUT, FIN, MAINTENANT, LECTURES);
     assert.equal(j.observation, 'observation', 'aucun réglage : observation');
     assert.deepEqual(j.reponses.map((r) => `${r.code}:${r.fait}:${r.dossierId}`).sort(), [`T11:true:${d2}`, `T1:false:${d1}`, `T2:false:${d3}`].sort());
     assert.deepEqual(j.tickets.map((t) => `${t.code}:${t.fait}`), ['F1:false']);
@@ -102,7 +113,7 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     assert.equal(j.clotures.length, 1);
     assert.equal(j.ignores, 1);
     assert.deepEqual(j.anomalies.alertes, ['passage_manquant']);
-    assert.equal(j.attenteCliente.length, 1, 'la demande inactive depuis 40 jours est close');
+    assert.equal(j.attenteCliente.length, 1, 'la demande inactive depuis 40 jours est close ; un état du fil sans réponse partie n’attend pas la cliente');
     assert.deepEqual(j.attenteFuturlog.map((t) => [t.dossierId, t.code]), [[d5, 'F1']]);
 
     const { texte, omises } = construireRapportQuotidien(j);
@@ -123,23 +134,23 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
   it('fiche de validation F2 ouverte par la dernière décision du fil : en tête ; une décision plus récente du fil la ferme', async () => {
     const d = await dossier();
     const dec = await decision({ dossierId: d, route: 'flux_3', code: null, actions: ['fiche_validation_humaine'], motif: 'pieces_rattachees', numero: '#10002' });
-    let j = await lireJournal(base.db, DEBUT, FIN, MAINTENANT);
+    let j = await lireJournal(base.db, DEBUT, FIN, MAINTENANT, LECTURES);
     assert.deepEqual(j.fiches.map((f) => [f.dossierId, f.code]), [[d, 'F2']]);
     assert.match(construireRapportQuotidien(j).texte, /^À faire par l’équipe\n- Réclamations Futurlog à valider : 1,/m);
     await decision({ dossierId: d, fil: dec.fil, route: 'exception', code: null, motif: 'numero_absent' });
-    j = await lireJournal(base.db, DEBUT, FIN, MAINTENANT);
+    j = await lireJournal(base.db, DEBUT, FIN, MAINTENANT, LECTURES);
     assert.deepEqual(j.fiches, []);
   });
 
   it('réglages : réel quand un sujet peut partir seul ; illisibles sur une valeur inconnue ; sujet coupé compté', async () => {
     for (const [cle, valeur] of [['envoi_actif', 'oui'], ['mode_cron', 'envoi'], ['mode_flux_1', 'envoi']] as const) await requeteEcrireParametre(base.db, cle, valeur);
-    assert.equal((await lireJournal(base.db, DEBUT, FIN, MAINTENANT)).observation, 'reel');
+    assert.equal((await lireJournal(base.db, DEBUT, FIN, MAINTENANT, LECTURES)).observation, 'reel');
     await requeteEcrireParametre(base.db, 'disjoncteur_flux_1', 'ouvert');
-    const coupe = await lireJournal(base.db, DEBUT, FIN, MAINTENANT);
+    const coupe = await lireJournal(base.db, DEBUT, FIN, MAINTENANT, LECTURES);
     assert.equal(coupe.observation, 'observation', 'le seul sujet en envoi est coupé');
     assert.deepEqual(coupe.anomalies.sujetsCoupes, ['flux_1']);
     await requeteEcrireParametre(base.db, 'mode_cron', 'n_importe');
-    assert.equal((await lireJournal(base.db, DEBUT, FIN, MAINTENANT)).observation, 'illisible');
+    assert.equal((await lireJournal(base.db, DEBUT, FIN, MAINTENANT, LECTURES)).observation, 'illisible');
     await base.sql`delete from parametres`;
   });
 
@@ -200,7 +211,7 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     const dG = await dossier({ majLe: ilYa(1) });
     await ticket({ dossierId: dG, statut: 'ambigu', le: ilYa(7), commande: '#30007' });
 
-    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2);
+    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
     const miens = new Set([dB, dC, dD, dE, dF, dG]);
     assert.deepEqual(j.attenteFuturlog.filter((t) => t.dossierId !== null && miens.has(t.dossierId)).map((t) => t.dossierId), [dG, dB, dF, dD],
       'une demande, deux réclamations : 1 ; réglée par Futurlog : retirée ; réglée avant une nouvelle réclamation : gardée ; close : retirée');
@@ -237,7 +248,7 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
       await base.db.insert(s.ticketsSimules).values({ passageId, decisionId: dec.id, codeAction: 'F1', commande: '#10006', creeLe: le });
     }
 
-    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2);
+    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
     assert.deepEqual(j.reponses.filter((r) => r.fait), [], 'l’envoi d’avant le début n’est pas compté');
     assert.equal(j.ignores, 0);
     assert.deepEqual(j.anomalies.alertes, []);
@@ -254,13 +265,13 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     // Témoin : échéance deux heures avant le début, clôture pas encore écrite : elle appartient à la fenêtre précédente. (L'échéance se calcule en
     // jours du calendrier de la base, comme requeteCloreInactifs : 30 jours après le 24 octobre traversent le changement d'heure, d'où la marge.)
     const vieux = await dossier({ majLe: new Date(DEBUT2.getTime() - 30 * JOUR_MS - 3 * 3_600_000) });
-    let j = await lireJournal(base.db, DEBUT2, FIN2, FIN2);
+    let j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
     assert.ok(j.clotures.some((c) => c.dossierId === d), 'échéance dans la fenêtre : comptée avant d’être écrite');
     assert.ok(!j.clotures.some((c) => c.dossierId === vieux), 'échéance avant le début : pas dans cette fenêtre');
     await requeteCloreInactifs(base.db, new Date(FIN2.getTime() + 18 * 3_600_000));
-    const suivante = await lireJournal(base.db, FIN2, new Date(FIN2.getTime() + JOUR_MS), new Date(FIN2.getTime() + JOUR_MS));
+    const suivante = await lireJournal(base.db, FIN2, new Date(FIN2.getTime() + JOUR_MS), new Date(FIN2.getTime() + JOUR_MS), LECTURES);
     assert.ok(!suivante.clotures.some((c) => c.dossierId === d), 'écrite le lendemain : pas comptée une seconde fois');
-    j = await lireJournal(base.db, DEBUT2, FIN2, FIN2);
+    j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
     assert.equal(j.clotures.filter((c) => c.dossierId === d).length, 1, 'écrite : toujours dans la fenêtre de son échéance, une fois');
   });
 
@@ -276,7 +287,7 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
       variables: { sku: 'AB1234', quantite: '1', produit_et_quantite_commandes: '1 × Teinte brune', produit_et_quantite_recus: '1 × Teinte blonde' },
       pieces: [{ message: 'm', partie: '1', rang: 1, fichier: nomGenere(1, 'jpeg'), format: 'jpeg', taille: 1000 }], statut: 'validee',
     });
-    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2);
+    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
     const ids = j.fiches.map((f) => f.dossierId);
     assert.ok(ids.includes(ouverte), 'témoin : la fiche ouverte est lue');
     assert.ok(!ids.includes(clos), 'demande close');
@@ -285,12 +296,12 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
 
   it('réglages : interrupteur d’arrêt posé = observation ; disjoncteur illisible = réglages illisibles', async () => {
     for (const [cle, valeur] of [['envoi_actif', 'oui'], ['mode_cron', 'envoi'], ['mode_flux_1', 'envoi']] as const) await requeteEcrireParametre(base.db, cle, valeur);
-    assert.equal((await lireJournal(base.db, DEBUT2, FIN2, FIN2)).observation, 'reel', 'témoin');
+    assert.equal((await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES)).observation, 'reel', 'témoin');
     await requeteEcrireParametre(base.db, 'interrupteur_arret', 'oui');
-    assert.equal((await lireJournal(base.db, DEBUT2, FIN2, FIN2)).observation, 'observation');
+    assert.equal((await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES)).observation, 'observation');
     await requeteEcrireParametre(base.db, 'interrupteur_arret', 'non');
     await requeteEcrireParametre(base.db, 'disjoncteur_flux_1', 'OUVERT');
-    assert.equal((await lireJournal(base.db, DEBUT2, FIN2, FIN2)).observation, 'illisible');
+    assert.equal((await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES)).observation, 'illisible');
     await base.sql`delete from parametres`;
   });
 
@@ -330,7 +341,7 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     await base.sql`update fiches_remboursement set cree_le = ${DANS2.toISOString()}::timestamptz where id <> ${a.id}`;
     await validerFiche(base.db, { id: b.id, auteur: 'myriam@exemple.test', le: DANS2 });
     await refuserFiche(base.db, { id: c.id, auteur: 'cindy@exemple.test', motif: 'motif interne 15434 à ne jamais montrer', le: DANS2 });
-    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2);
+    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
     assert.deepEqual(j.remboursements?.ouvertes.map((o) => [o.dossierId, o.etat]), [[d1, 'a_valider'], [d2, 'a_faire_shopify']]);
     const texte = construireRapportQuotidien(j).texte;
     assert.match(texte, /^À faire par l’équipe\n- Remboursements à valider : 1, le plus ancien depuis 3\sjours\.\n- Remboursements validés, à faire dans Shopify : 1, le plus ancien depuis moins d’un jour\./m);

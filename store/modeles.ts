@@ -245,6 +245,13 @@ export function requeteHistorique(db: Pick<Db, 'select'>, code: CodeModele, limi
   }).from(modelesVersions).where(eq(modelesVersions.code, code)).orderBy(desc(modelesVersions.id)).limit(limite);
 }
 
+// MODELES-JOURNAL-RETOUR-FICHIER (lot C, 2026-11-19) : les retours au texte d'origine ne sont écrits que dans le journal (revenirAuFichier) ;
+// « Les changements de ce texte » les lit ici (qui, quand), avec les versions.
+export function requeteRetoursAuFichier(db: Pick<Db, 'select'>, code: CodeModele, limite: number) {
+  return db.select({ id: journalReglages.id, auteur: journalReglages.auteur, le: journalReglages.le }).from(journalReglages)
+    .where(and(eq(journalReglages.cle, cleJournalModele(code)), eq(journalReglages.motif, MOTIF_RETOUR_FICHIER))).orderBy(desc(journalReglages.id)).limit(limite);
+}
+
 // --- Écritures ---
 
 export type IssueModele =

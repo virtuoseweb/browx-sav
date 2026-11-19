@@ -37,5 +37,5 @@ Aucune.
 
 ## Statut
 
-`inactif_champ_non_lu` ; manques : lineItems.discountedTotalSet non lu ; substitution calculée sur les lignes, pas sur le booléen ecartLignes.
+`inactif_champ_non_lu` ; manques : lineItems.discountedTotalSet lu en somme seulement (lot D) : différence de prix par ligne non calculée ; substitution calculée sur les lignes, pas sur le booléen ecartLignes.
 État après envoi : étape `attente_choix`, attente de `cliente`, relance `T72`. « Garder » : fiche de la différence, clic, REMBOURSEMENT_EFFECTUE ; « renvoyer » : ERREUR_PRODUIT_BORDEREAU (inactif : équipe).

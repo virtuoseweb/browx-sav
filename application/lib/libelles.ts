@@ -347,6 +347,7 @@ export const STATUT_TICKET: Record<StatutTicket, Statut> = {
   cree: { libelle: 'créé', famille: 'etat-envoi' },
   ambigu: { libelle: 'issue incertaine', famille: 'etat-attention' },
   echec: { libelle: 'refusé', famille: 'etat-echec' },
+  leve: { libelle: 'levé par l’administration', famille: 'etat-clos' },
 };
 
 export const STATUT_ENVOI_MANUEL: Record<StatutEnvoiManuel, Statut> = {

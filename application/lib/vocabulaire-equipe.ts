@@ -27,6 +27,7 @@ export type EtatDemande = (typeof ETATS_FIL)[number];
 export const NAVIGATION = {
   aujourdhui: 'Aujourd’hui',
   demandes: 'Demandes',
+  remboursements: 'Remboursements',
   clientes: 'Clientes',
   chiffres: 'Mes chiffres',
   emails: 'E-mails clientes',
@@ -269,6 +270,7 @@ export const STATUT_TICKET_EQUIPE: Record<StatutTicket, string> = {
   cree: 'Réclamation envoyée à Futurlog',
   ambigu: 'Réclamation à vérifier chez Futurlog',
   echec: 'Réclamation refusée par Futurlog',
+  leve: 'Réclamation levée par l’administration',
 };
 export const STATUT_ENVOI_MANUEL_EQUIPE: Record<StatutEnvoiManuel, string> = {
   brouillon_prevu: 'En préparation',
@@ -638,6 +640,7 @@ export const HISTORIQUE_EQUIPE = {
   modifie: (date: string, qui: string) => `Changé le ${date} par ${qui}`,
   enVigueur: 'en vigueur',
   origine: 'Texte d’origine de Brow.X',
+  retour: (date: string, qui: string) => `Texte d’origine remis le ${date} par ${qui}`,
   enPlus: 'Les changements plus anciens ne sont pas affichés.',
 } as const;
 
@@ -645,7 +648,13 @@ export const HISTORIQUE_EQUIPE = {
 export const ATTENTES_CONVERSATION = {
   titre: 'Ce que le service attend',
   legende: 'Demandes en attente, avec leur ancienneté',
+  // ATTENTES-ONGLET-COHERENCE : la définition, une phrase, sur l'onglet seulement. Le Journal du jour n'a pas de filtre : il n'est cité comme le même
+  // nombre que sans filtre (revue adverse du lot C).
+  definition: (filtre: boolean) => (filtre
+    ? '« Réponse de la cliente » compte les demandes listées ci-dessous : vous lui avez répondu et elle n’a pas récrit. Le même nombre que l’onglet, sous le même filtre.'
+    : '« Réponse de la cliente » compte les demandes listées ci-dessous : vous lui avez répondu et elle n’a pas récrit. Le même nombre que l’onglet et le Journal du jour.'),
   aide: 'Futurlog répond toujours : ces demandes restent ici, sans relance, jusqu’à sa réponse. Le service ne relance pas encore les clientes : à vous de relancer une cliente sans réponse.',
+  nomEnCours: 'Recherche du nom',
   illisible: 'Les attentes du service n’ont pas pu être lues.',
   type: { cliente: 'Réponse de la cliente', futurlog: 'Réponse de Futurlog', equipe: 'Un geste de votre équipe', evenement: 'Un événement à venir' },
   qui: { cliente: 'La cliente', futurlog: 'Futurlog', equipe: 'À vous', evenement: 'Le service' },
@@ -866,6 +875,11 @@ export const DEMANDE = {
   voirSaFiche: 'Voir sa fiche',
   voirCommande: (numero: string) => `Voir la commande ${numero}`,
   autresDemandes: 'Ses autres demandes',
+  // RATTACHEMENT-TARDIF-LECTURE (lot C) : une cliente qui récrit après la clôture d'une demande ouvre une demande liée à la précédente.
+  suiteDe: 'Elle a récrit après la clôture d’une demande précédente.',
+  voirPrecedente: 'Voir la demande précédente',
+  repriseDans: 'Elle a récrit après la clôture de cette demande : la suite est dans une nouvelle demande.',
+  voirSuite: 'Voir la nouvelle demande',
   // Ce que le service a fait.
   fait: PHRASES.decisionDuService,
   lu: 'Message lu et trié',
@@ -939,6 +953,15 @@ export const FICHE_CLIENTE = {
   titreRythme: 'Rythme d’achat',
   titreAchats: 'Ce qu’elle achète',
   titreDemandes: 'Ses demandes',
+  // VUE CLIENT (lot C, 2026-11-19) : ce qui attend, et ses remboursements, sur sa fiche (components/suivi-cliente.tsx).
+  titreSuivi: 'Ce qui attend, et ses remboursements',
+  rienEnAttente: 'Rien n’attend pour elle : ni réponse, ni Futurlog, ni geste de votre part.',
+  titreRemboursements: 'Ses remboursements',
+  aucunRemboursement: 'Aucun remboursement préparé pour elle.',
+  remboursement: (commande: string, montant: string | null) => `Commande ${commande}${montant === null ? '' : ` · ${montant}`}`,
+  ilYa: (j: number) => (j === 0 ? 'aujourd’hui' : j === 1 ? 'il y a 1 jour' : `il y a ${j} jours`),
+  voirDemande: 'Voir la demande',
+  suiviIllisible: 'Ce qui attend n’a pas pu être lu. Rechargez la page.',
   titreCommandes: 'Ses commandes',
   titreCommande: 'La commande',
   titreExpedition: 'Expédition',
@@ -1225,6 +1248,12 @@ export const REPONSES_TYPES = {
   enregistre: 'Enregistré. Les prochaines réponses utilisent ce texte.',
   identique: 'Rien n’a changé : le texte est le même qu’avant.',
   revenu: 'Le texte d’origine est revenu.',
+  // MODELES-APERCU-EQUIPE (lot C, 2026-11-19) : aperçu avant d'enregistrer, rien n'est écrit.
+  voir: 'Voir comme la cliente',
+  voirEnCours: 'Préparation de l’aperçu…',
+  apercuTitre: 'Ce que la cliente lira',
+  apercuAide: 'Les cases sont remplies avec un exemple. Rien n’est enregistré.',
+  apercuObjetFil: 'Réponse dans la même conversation que la cliente',
   parVous: 'vous',
   parSimon: 'Simon',
   parEquipe: 'l’équipe',
@@ -1657,13 +1686,31 @@ export const REMBOURSEMENT = {
     prix_ligne: 'le prix du produit', difference_prix: 'la différence de prix', ligne_expedition: 'les frais de livraison express',
     deja_rembourse: 'ce qui a déjà été remboursé', depasse_le_reste: 'un montant qui ne dépasse pas ce qui reste à rembourser', montant_negatif: 'un montant positif',
     deja_rembourse_partiel: 'ce qui reste à rembourser, une partie l’ayant déjà été',
+    // Lot D : montants lus dans Shopify qui ne tiennent pas ensemble, ou commande sans paiement encaissé.
+    montants_incoherents: 'des montants qui concordent dans Shopify (total, produits, port, déjà remboursé)',
+    commande_non_payee: 'un paiement encaissé (la commande n’est pas payée)',
+    devise_paiement: 'un paiement en euros (la cliente a payé dans une autre devise, ou la devise n’a pas pu être lue)',
   },
-  etat: { a_valider: 'À valider', a_faire_shopify: 'À faire dans Shopify', faite: 'Fait dans Shopify', refusee: 'Refusé' },
+  etat: { a_valider: 'À valider', a_faire_shopify: 'À faire dans Shopify', faite: 'Fait dans Shopify', refusee: 'Refusé', sans_objet: 'Plus lieu d’être' },
   essai: 'Essai',
   confirme: 'Je confirme : j’ai vérifié la commande et le montant',
   valider: 'Je valide ce remboursement',
   refuser: 'Je refuse',
   motif: 'Pourquoi vous refusez',
+  envoyerRefus: 'Confirmer mon refus',
+  detail: 'Le détail du calcul',
+  // Lot C : annuler une validation faite par erreur, clore une fiche sans objet.
+  annuler: 'Annuler ma validation',
+  annulerConfirme: 'Je confirme : rien n’a été remboursé dans Shopify',
+  annulerBouton: 'Remettre à valider',
+  sansObjet: 'Plus lieu d’être',
+  sansObjetConfirme: 'Je confirme : ce remboursement n’a plus lieu d’être, rien n’est à rembourser',
+  // Fiche validée : la personne qui l'a validée devait rembourser dans Shopify ; la case parle de Shopify.
+  sansObjetConfirmeValidee: 'Je confirme : rien n’a été remboursé dans Shopify et ce remboursement n’a plus lieu d’être',
+  // Revue adverse du lot C : seule la personne qui a validé (celle qui rembourse) ou l’administration défait une validation.
+  reserveValidatrice: (par: string) => `Seule la personne qui l’a validé (${par}) peut annuler sa validation ou le clore : c’est elle qui rembourse dans Shopify.`,
+  sansObjetBouton: 'Clore ce remboursement',
+  closeSansObjet: (par: string, le: string) => `Clos sans remboursement par ${par}, ${le}`,
   motifAide: 'Quelques mots pour votre collègue, 3 à 500 caractères.',
   marche: 'À faire dans Shopify',
   etapes: (montant: string | null) => [
@@ -1679,6 +1726,8 @@ export const REMBOURSEMENT = {
   validee: (par: string, le: string) => `Validé par ${par}, ${le}`,
   refusee: (par: string, le: string) => `Refusé par ${par}, ${le}`,
   faite: (par: string, le: string) => `Fait dans Shopify par ${par}, ${le}`,
+  // Lot D, REMBOURSEMENT-RELECTURE : la différence relue dans Shopify (somme remboursée relue moins celle de la fiche), jamais le total.
+  differenceRelue: (montant: string) => `Remboursement relu dans Shopify : ${montant}`,
   motifDit: (m: string) => `Motif : ${m}`,
   voirDemande: 'Voir la demande',
   depuis: (j: number) => (j === 0 ? 'depuis aujourd’hui' : `depuis ${j} jour${j > 1 ? 's' : ''}`),
@@ -1692,6 +1741,16 @@ export const REMBOURSEMENT = {
     introuvable: { texte: 'Ce remboursement n’existe plus.', erreur: true },
     confirmation_requise: { texte: 'Cochez la confirmation avant de valider.', erreur: true },
     motif_invalide: { texte: 'Écrivez pourquoi vous refusez, en 3 à 500 caractères.', erreur: true },
+    validation_annulee: { texte: 'Validation annulée : le remboursement est de nouveau à valider.', erreur: false },
+    sans_objet: { texte: 'Remboursement clos : il n’a plus lieu d’être. Rien n’est fait dans Shopify.', erreur: false },
+    confirmation_annulation: { texte: 'Cochez la confirmation avant d’annuler.', erreur: true },
+    confirmation_sans_objet: { texte: 'Cochez la confirmation avant de clore.', erreur: true },
+    // Lot D : relecture de ce qui est déjà remboursé dans Shopify, juste avant le geste.
+    validee_non_relue: { texte: 'Remboursement validé. Shopify n’a pas pu être relu : vérifiez ce qui est déjà remboursé avant de le faire.', erreur: false },
+    faite_non_relue: { texte: 'C’est noté. Shopify n’a pas pu être relu : le remboursement n’a pas été vérifié.', erreur: false },
+    perimee: { texte: 'Quelque chose a été remboursé depuis la préparation de ce remboursement. Vérifiez la commande dans Shopify : refusez ce remboursement, ou indiquez qu’il n’a plus lieu d’être.', erreur: true },
+    rien_rembourse: { texte: 'Shopify ne montre aucun nouveau remboursement sur cette commande. Faites-le dans Shopify, puis revenez.', erreur: true },
+    pas_vous: { texte: 'Seule la personne qui a validé ce remboursement peut annuler sa validation ou le clore : c’est elle qui rembourse dans Shopify.', erreur: true },
   },
   retourInconnu: { texte: 'Le geste n’a pas abouti. Rechargez la page.', erreur: true },
 } as const;

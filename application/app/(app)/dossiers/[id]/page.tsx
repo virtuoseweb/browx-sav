@@ -20,6 +20,7 @@ import { COMMANDES_MAX, FILS_MAX, boiteSav, lireClientShopify, lireFils } from '
 import { roleCourant } from '../../../../lib/role.ts';
 import { DEMANDE } from '../../../../lib/vocabulaire-equipe.ts';
 import { reglagesEnvoiManuel } from '../../../../../store/db.ts';
+import { lireRattachements } from '../../../../../store/dossiers.ts';
 import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { modelesDesCartes } from '../../../../lib/modeles-cartes.ts';
 import { retourAvis } from '../../../../lib/simulation-carte.ts';
@@ -35,7 +36,7 @@ import { agentBoutiqueOuvert } from '../../../../components/agent-boutique.ts';
 import { enqueteDeLaDemande } from '../../../../lib/enquete-equipe.ts';
 import { lireEnqueteDemande } from '../../../../lib/enquete-lue.ts';
 import { autresDemandes } from '../../../../lib/liaison-demande.ts';
-import { AutresDemandes } from './autres-demandes.tsx';
+import { AutresDemandes, Rattachements } from './autres-demandes.tsx';
 import { relancer } from './commandes-relance.ts';
 import { DetailsTechniques } from './details-techniques.tsx';
 import { DemanderSurLaDemande, EnqueteBrute, EnqueteVerifiee } from './enquete-verifiee.tsx';
@@ -57,7 +58,7 @@ import type { FicheLue } from '../../../../../store/remboursements.ts';
 import { adresseShopify } from '../../../../lib/business.ts';
 import { REMBOURSEMENT } from '../../../../lib/vocabulaire-equipe.ts';
 import { BlocRemboursementsDemande, FicheRemboursement } from '../../../../components/fiche-remboursement.tsx';
-import { refuserRemboursement, remboursementFait, validerRemboursement } from '../../remboursements/commandes-remboursement.ts';
+import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, validerRemboursement } from '../../remboursements/commandes-remboursement.ts';
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 
 export const dynamic = 'force-dynamic';
@@ -118,13 +119,13 @@ async function FicheValidationLue({ p, lecture, filId, boite }: { p: PropsFiche;
 
 // Fiches de feu vert du remboursement de la demande (H9, tranche 5) : réelles avec leurs gestes, d'essai sans geste. Lecture en échec : dite, jamais une 500
 // (components/fiche-remboursement.tsx BlocRemboursementsDemande).
-function Remboursements({ fiches, dossierId, retour, maintenant }: { fiches: FicheLue[] | null; dossierId: number; retour: string | null; maintenant: Date }) {
+function Remboursements({ fiches, dossierId, retour, maintenant, moi, admin }: { fiches: FicheLue[] | null; dossierId: number; retour: string | null; maintenant: Date; moi: string; admin: boolean }) {
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
   return (
     <BlocRemboursementsDemande fiches={fiches} retour={retour} fiche={(f) => (
       <li key={f.id}>
         <FicheRemboursement f={f} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: f.commande })} retour={`/dossiers/${dossierId}`}
-          quand={(d) => quand(d, maintenant)} actions={{ valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait }} />
+          quand={(d) => quand(d, maintenant)} actions={{ valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait, annuler: annulerValidationRemboursement, sansObjet: remboursementSansObjet }} moi={moi} admin={admin} />
       </li>
     )} />
   );
@@ -153,6 +154,9 @@ export default async function Demande({ params, searchParams }: { params: Promis
   // (store/identite.ts empreintesDuClientShopify). Lecture de la base seule ; en échec, la page se lit sans elles.
   const empreintes = d.client === null ? [] : [...new Set([d.client, ...(identite?.clientShopifyId ? await empreintesDuClientShopify(db, identite.clientShopifyId).catch(() => []) : [])])];
   const autres = empreintes.length === 0 ? [] : autresDemandes(await clientParEmpreintes(lecteurSql(db), empreintes).catch(() => []), d.id, (x) => estOuvert(x, maintenant));
+  // RATTACHEMENT-TARDIF-LECTURE : la demande close reprise, et celles qui reprennent celle-ci ; en échec, la page se lit sans eux.
+  const rattachements = await lireRattachements(db, d.id).catch(() => ({ suiteDe: null, reprisesDans: [] as number[] }));
+  const lies = rattachements.suiteDe !== null || rattachements.reprisesDans.length > 0;
   const retrouvees = d.commandes.length === 0 && identite !== null ? identite.commandes.slice(0, COMMANDES_RETROUVEES_AFFICHEES) : [];
   const numeros = retrouvees.length > 0 ? retrouvees : d.commandes.slice(0, COMMANDES_MAX);
   const shopify = d.client === null || numeros.length === 0 ? null : lireClientShopify(process.env, d.client, numeros, maintenant);
@@ -247,8 +251,8 @@ export default async function Demande({ params, searchParams }: { params: Promis
         x={x}
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
-        autres={autres.length === 0 ? null : <AutresDemandes demandes={autres} maintenant={maintenant} />}
-        remboursement={<Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} />}
+        autres={autres.length === 0 && !lies ? null : <><Rattachements {...rattachements} />{autres.length > 0 && <AutresDemandes demandes={autres} maintenant={maintenant} />}</>}
+        remboursement={<Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} />}
         validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
           reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}

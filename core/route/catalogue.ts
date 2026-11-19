@@ -23,7 +23,7 @@ export type EtapeConversation = (typeof ETAPES_CONVERSATION)[number];
 export const CONDITIONS = [
   'aucun_numero', 'aucune_famille', 'aucun_signal', 'sans_sous_type', 'expediteur_authentifie', 'sans_reply_to_different', 'sans_citation',
   'premier_message', 'aucune_commande_avant_message', 'historique_lu', 'aucun_remboursement', 'identite_confirmee', 'commande_ancree',
-  'aucun_veto_texte', 'pays_tiers_liste',
+  'aucun_veto_texte', 'pays_tiers_liste', 'commande_payee',
 ] as const;
 export type CodeCondition = (typeof CONDITIONS)[number];
 
@@ -34,6 +34,7 @@ export { DESCRIPTION_SOURCE };
 // Variable des gabarits → sa source. Une variable absente d'ici n'a pas de source (manquesDe la nomme ; suites SOURCE-* de tasks/todo.md).
 export const SOURCE_DE_VARIABLE: Readonly<Record<string, SourceVariable>> = {
   prenom: 'prenom_voie1', numero_commande: 'numero_commande_ancre', order_number: 'order_number_ancre', lien_suivi: 'lien_suivi_conforme',
+  pays_livraison: 'pays_livraison_ancre',
 };
 export const fichesSourcees = (f: Pick<FicheModele, 'variables'>): boolean => Object.values(f.variables).every((source) => estSource(source));
 

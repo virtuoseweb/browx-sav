@@ -17,6 +17,7 @@ import type { SortieClassifieur } from '../core/route/types.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
+import { decoderMontants } from '../connectors/shopify.ts';
 import { deverrouiller, ouvrir, verrouiller } from '../store/db.ts';
 import type { Base, BilanPassage, Observation } from '../store/db.ts';
 import { empreinteOmbre } from '../store/ombre-humain.ts';
@@ -849,6 +850,49 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
     assert.equal(r2.comptes.ombre_fiche_remboursement_existe, 1);
     assert.equal((await base.sql`select count(*)::int as n from fiches_remboursement`)[0]!.n, 1);
+  });
+
+  // Lot D, REMBOURSEMENT-MONTANTS-LUS : la fiche simulée lit les montants de sa commande (une requête Shopify, décodée par le vrai décodeur du connecteur
+  // sur une réponse fictive) ; le total payé lu est gardé sur la fiche, la lecture est comptée dans le bilan du passage. Une lecture en échec n'empêche pas
+  // la fiche (manques écrits), comptée à part.
+  it('lot D : fiche simulée avec les montants lus dans Shopify (vrai décodeur) ; lecture en échec : fiche sans montants, comptée', async () => {
+    await base.sql`truncate fiches_remboursement, dossiers_fils, dossiers restart identity cascade`;
+    const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    const fil: FilGmail = { id: 'm1', messages: [
+      { ...msg({ id: 'm1-c1', texte: 'Bonjour, pour ma commande #15400 je voudrais être remboursée, merci.' }), entetes: { 'message-id': '<m1-c1@exemple.test>', ...AUTH } },
+      equipe('m1-e1'),
+    ] };
+    const id = await decisionReelle('m1', 'm1-c1');
+    const [d] = await base.sql`insert into dossiers (commande, etat, maj_le) values ('#15400', 'HUMAIN', now()) returning id`;
+    await base.sql`update decisions set dossier_id = ${d!.id} where id = ${id}`;
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const rembourse: SortieClassifieur = { ...nonRecu, intention: 'autre_sav', numero: '15400', passages: ['je voudrais être remboursée'] };
+    const src = sourcesFaux({ m1: fil }, () => ok(rembourse));
+    const eur = (amount: string) => ({ shopMoney: { amount, currencyCode: 'EUR' } });
+    const lus: string[] = [];
+    src.sources.montantsDeCommande = async (n) => {
+      lus.push(n);
+      return decoderMontants({
+        name: n, currencyCode: 'EUR', presentmentCurrencyCode: 'EUR', taxesIncluded: true, displayFinancialStatus: 'PAID', totalPriceSet: eur('44.90'), subtotalPriceSet: eur('40.00'),
+        totalDiscountsSet: eur('0.00'), totalTaxSet: eur('7.48'), totalRefundedSet: eur('0.00'), refunds: [],
+        shippingLines: { nodes: [{ title: 'Livraison fictive', discountedPriceSet: eur('4.90') }], pageInfo: { hasNextPage: false } },
+        lineItems: { nodes: [{ title: 'Produit fictif', quantity: 1, discountedTotalSet: eur('40.00') }], pageInfo: { hasNextPage: false } },
+      });
+    };
+    const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.deepEqual(lus, ['#15400'], 'une lecture, pour la commande de la fiche');
+    const [f] = await base.sql`select regle, total_paye_centimes, deja_rembourse_centimes, montant_propose_centimes, manques from fiches_remboursement`;
+    assert.deepEqual([f!.regle, f!.total_paye_centimes, f!.deja_rembourse_centimes, f!.montant_propose_centimes, f!.manques], ['sans_regle', 4490, 0, null, []], 'total payé lu et gardé ; sans règle : jamais de montant');
+    assert.equal(r.comptes.ombre_montants_lue, 1);
+    // Lecture en échec : la fiche naît quand même, sans total, et l'échec est compté (aucune cause gardée).
+    await base.sql`truncate fiches_remboursement, simulations, routes_ombre, essais_ombre restart identity cascade`;
+    src.sources.montantsDeCommande = async () => { throw new Error('#15400 refusée'); };
+    const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    const [g] = await base.sql`select total_paye_centimes, deja_rembourse_centimes from fiches_remboursement`;
+    assert.deepEqual([g!.total_paye_centimes, g!.deja_rembourse_centimes], [null, 0]);
+    assert.equal(r2.comptes.ombre_montants_echec, 1);
+    assert.equal(r2.comptes.ombre_fiche_remboursement_creee, 1);
   });
 
   // Pièce jointe non demandée (R2.2, mesure) : le vrai stockage reçoit A et B lus sur le texte (comparable), mais la catégorie affichée (sous_categories,

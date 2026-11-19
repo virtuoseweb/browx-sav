@@ -3,7 +3,7 @@
 // (parseur du moteur, rien n'est écrit), enregistrement en nouvelle version active après confirmation. Aucune aide à la rédaction.
 import { startTransition, useActionState, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { apercu, enregistrer, enregistrerTexte } from '../app/(app)/modeles/commandes-modeles.ts';
+import { apercu, apercuTexte, enregistrer, enregistrerTexte } from '../app/(app)/modeles/commandes-modeles.ts';
 import type { EtatApercu, EtatTexte } from '../app/(app)/modeles/commandes-modeles.ts';
 import { LIEN_MAX, VALEUR_MAX, controleTexte, libelleVariable, segmentsDe, signesTapes, texteDe } from '../lib/modeles.ts';
 import type { Segment } from '../lib/modeles.ts';
@@ -129,6 +129,16 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
   const [etat, envoyer, enCours] = useActionState(async (avant: EtatTexte, f: FormData) => enregistrerTexte(avant, f), SANS_REFUS);
   const [modifie, setModifie] = useState(false);
   const [texteCourant, setTexteCourant] = useState(corps);
+  // MODELES-APERCU-EQUIPE : « Voir comme la cliente » rend le texte saisi par le même chemin que l'enregistrement, sans rien écrire ; un bouton hors
+  // soumission (comme l'aperçu de l'administration) : le formulaire n'est pas réinitialisé, la saisie reste.
+  const [vu, demanderApercu, apercuEnCours] = useActionState(apercuTexte, VIDE);
+  const voirApercu = (e: { currentTarget: HTMLButtonElement }) => {
+    const form = e.currentTarget.form;
+    if (form === null || zone.current === null) return;
+    const f = new FormData(form);
+    f.set('corps', texteDe(lireZone(zone.current)));
+    startTransition(() => demanderApercu(f));
+  };
 
   // Dernière position du curseur dans la zone : « Ajouter » y pose le marqueur, même après le clic sur le bouton.
   useEffect(() => {
@@ -252,6 +262,16 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
           ))}
         </fieldset>
       )}
+      <section className="md-apercu" aria-live="polite" aria-label={REPONSES_TYPES.apercuTitre} data-apercu-equipe={vu.erreur !== null ? 'erreur' : vu.corps !== null ? 'rendu' : 'vide'}>
+        {vu.erreur !== null && <p className="md-erreur marge-nulle" role="alert">{vu.erreur}</p>}
+        {vu.corps !== null && (
+          <>
+            <p className="caption secondaire marge-nulle">{REPONSES_TYPES.objet} : {vu.objet ?? REPONSES_TYPES.apercuObjetFil}</p>
+            <pre className="md-rendu" data-rendu-cliente="">{vu.corps}</pre>
+          </>
+        )}
+        <p className="caption secondaire marge-nulle">{REPONSES_TYPES.apercuAide}</p>
+      </section>
       {refus !== null && <p ref={message} tabIndex={-1} className="rg-message md-refus marge-nulle" role="alert" data-refus-equipe="">{refus}</p>}
       <label className="case rt-case">
         <input type="checkbox" name="confirme" value="oui" required />
@@ -259,6 +279,7 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
       </label>
       <div className="rt-actions">
         <button type="submit" className="bouton bouton-principal" disabled={enCours}>{enCours ? REPONSES_TYPES.enregistrement : REPONSES_TYPES.enregistrer}</button>
+        <button type="button" className="bouton bouton-secondaire" onClick={voirApercu} disabled={apercuEnCours} data-voir-cliente="">{apercuEnCours ? REPONSES_TYPES.voirEnCours : REPONSES_TYPES.voir}</button>
         <button type="button" className="bouton bouton-secondaire" onClick={annuler} disabled={!modifie || enCours}>{REPONSES_TYPES.annuler}</button>
       </div>
     </form>

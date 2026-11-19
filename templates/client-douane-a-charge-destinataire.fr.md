@@ -29,10 +29,10 @@ Aucune.
 - Commande livrée (état 90) hors UE
 - Le message parle de frais de douane payés, sans autre demande
 - Aucune réponse déjà envoyée sur la douane dans le fil
-- Pays de livraison (countryCodeV2, à lire) présent dans pays_tiers_douane ; pays non listé : équipe
+- Pays de livraison (countryCodeV2, lu depuis le lot D) présent dans pays_tiers_douane ; pays non listé : équipe
 - Mention des conditions générales de vente : reprise de l’équipe (78/2), non vérifiée (CGV absentes du dépôt)
 
 ## Statut
 
-`inactif_champ_non_lu` ; manques : shippingAddress.countryCodeV2 non lu.
+`actif_ombre` ; aucun manque (pays lu depuis le lot D, variable pays_livraison sourcée par une table fermée, `core/route/sources.ts`).
 État après envoi : étape `close`, attente de `aucune`. Contestation : équipe.

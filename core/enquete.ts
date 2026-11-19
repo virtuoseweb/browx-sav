@@ -79,7 +79,8 @@ export interface DonneesDossier {
   shopify: SuiviLu | 'indisponible' | 'introuvable' | { codes: readonly string[] } | null;
   futurlog: ExpeditionConnue[] | null; // null : aucun état gardé pour la commande
   tickets: { code: string; statut: string }[];
-  mails: { statut: string }[]; // e-mails Futurlog rattachés, du plus récent au plus ancien
+  // E-mails Futurlog rattachés, du plus récent au plus ancien ; `ticket` (ENQUETE-MAIL-PAR-TICKET) : code d'action du ticket qui le porte, s'il est connu.
+  mails: { statut: string; ticket?: string | null }[];
 }
 
 // Valeur réduite à un code : minuscules, [a-z0-9_], 40 caractères ; vide : `inconnu`.
@@ -135,8 +136,25 @@ export function construireFaits(d: DonneesDossier): Fait[] {
   }
   if (d.tickets.length === 0) poser('ticket', 'futurlog', 'aucun');
   for (const t of d.tickets) poser('ticket', code(t.code), t.statut);
-  if (d.mails.length > 0) {
+  // ENQUETE-MAIL-PAR-TICKET (lot C, 2026-11-19), décidé sur les tickets DU DOSSIER, jamais sur ceux que portent les e-mails : un ticket ou aucun
+  // (cas courant), le dernier e-mail du dossier, fait `dernier` inchangé (empreinte stable), même si un e-mail n'a pas de ticket connu ; plusieurs
+  // tickets, le dernier e-mail de CHACUN (`mail_futurlog_dernier_<code>`, `aucun` sans e-mail) : le « resolue » d'un ticket ne dit rien de l'autre.
+  // Un e-mail sans ticket du dossier : `mail_futurlog_dernier_sans_ticket`.
+  const codesTickets = [...new Set(d.tickets.map((t) => code(t.code)))];
+  if (codesTickets.length > 1) {
+    const parTicket = new Map<string, string>(codesTickets.map((t) => [t, 'aucun']));
+    let sansTicket: string | null = null;
+    for (const m of d.mails) {
+      const t = m.ticket === undefined || m.ticket === null ? null : code(m.ticket);
+      if (t !== null && parTicket.has(t)) { if (parTicket.get(t) === 'aucun') parTicket.set(t, m.statut); }
+      else if (sansTicket === null) sansTicket = m.statut;
+    }
+    for (const [t, statut] of parTicket) poser('mail_futurlog', `dernier_${t}`, statut);
+    if (sansTicket !== null) poser('mail_futurlog', 'dernier_sans_ticket', sansTicket);
+  } else if (d.mails.length > 0) {
     poser('mail_futurlog', 'dernier', d.mails[0]!.statut);
+  }
+  if (d.mails.length > 0) {
     poser('mail_futurlog', 'recus', Math.min(d.mails.length, 9));
   }
   return [...faits].map(([id, source]) => ({ id, source })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
