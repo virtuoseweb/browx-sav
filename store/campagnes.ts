@@ -13,7 +13,7 @@ import { ROUTES } from '../core/route/types.ts';
 import type { Route } from '../core/route/types.ts';
 import { ENVOIS_AUTO_EN_ATTENTE, FLUX } from './db.ts';
 import type { Db } from './db.ts';
-import { JOURS_CLOTURE_DOSSIER } from './dossiers.ts';
+import { closEnSql } from './dossiers.ts';
 import { TICKETS_F1_BLOQUANTS, faitsDe, motifFreres, sqlFaitsFreres } from './relance-fil.ts';
 import { MOTIF_VERSION_REJEU } from './tableau.ts';
 import { CIBLES_MAX, STATUTS_MANUEL_BLOQUANT, STATUTS_MANUEL_EN_ATTENTE, campagnes, campagnesCibles, envoisManuels, journalReglages } from './schema.ts';
@@ -112,14 +112,13 @@ export interface LigneApercu {
   autreFil?: boolean;
 }
 
-const JOUR_MS = 86_400_000;
 const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
 
 // Noms qualifiés écrits en clair (alias « d », « der », « cible ») : dans un sql`` drizzle rend une colonne sans sa table, et une sous-requête
 // corrélée comparerait alors une ligne à elle-même sans erreur. Les valeurs reçues passent en paramètres ; les listes sont des constantes.
 export function requeteApercu(c: Criteres, maintenant: Date, limite = APERCU_MAX + 1): SQL {
-  const borne = new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
-  const ouvert = sql`("d"."clos_le" is null and "d"."maj_le" > ${borne.toISOString()})`;
+  // Règle d'estClos (store/dossiers.ts closEnSql, G13-LECTURES) : une réclamation Futurlog ouverte garde le dossier ouvert au-delà de 30 jours.
+  const ouvert = sql`(not ${closEnSql(maintenant, { id: sql`"d"."id"`, closLe: sql`"d"."clos_le"`, majLe: sql`"d"."maj_le"` })})`;
   const conditions: SQL[] = [];
   if (c.flux !== null) conditions.push(sql`"d"."flux" = ${c.flux}`);
   if (c.etat === 'ouvert') conditions.push(ouvert);

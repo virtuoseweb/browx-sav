@@ -1,0 +1,56 @@
+// Fiches de feu vert du remboursement (H9, tranche 5, migration 0046 ; règles pures : core/remboursement.ts). Une fiche dit pourquoi un remboursement
+// est dû (règle du registre), pour quelle commande et quel montant proposé ; une personne de l'équipe la valide (case de confirmation, auteur et heure
+// gardés) ou la refuse (motif), puis rembourse ELLE-MÊME dans Shopify et dit « Je l'ai fait dans Shopify ». Aucune écriture vers Shopify n'en part.
+// Fiche simulée (ombre) : comptée à part, jamais un geste (CHECK fiches_remboursement_simulee). Aucune colonne de texte de cliente : codes, montants en
+// centimes, dates et adresses de l'équipe ; le motif de refus est écrit par l'équipe et n'entre dans aucun journal ni rapport.
+import { sql } from 'drizzle-orm';
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core';
+import { ETATS_FICHE, MANQUES, REGLES_REMBOURSEMENT } from '../core/remboursement.ts';
+import { dossiers } from './schema.ts';
+
+const instant = (nom: string) => timestamp(nom, { withTimezone: true, mode: 'date' });
+const liste = (valeurs: readonly string[]) => sql.raw(valeurs.map((v) => `'${v}'`).join(', '));
+
+export const fichesRemboursement = pgTable('fiches_remboursement', {
+  id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+  dossierId: integer('dossier_id').notNull().references(() => dossiers.id),
+  commande: text('commande').notNull(), // '#15400'
+  regle: text('regle').notNull(),
+  simulee: boolean('simulee').notNull(),
+  etat: text('etat').notNull().default('a_valider'),
+  montantProposeCentimes: integer('montant_propose_centimes'), // null : non calculable (manques) ou sans règle
+  totalPayeCentimes: integer('total_paye_centimes'),
+  dejaRembourseCentimes: integer('deja_rembourse_centimes'), // totalRefundedSet gardé à la création (registre, feu vert version 1)
+  manques: jsonb('manques').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  creeLe: instant('cree_le').notNull().defaultNow(),
+  valideePar: text('validee_par'),
+  valideeLe: instant('validee_le'),
+  refuseePar: text('refusee_par'),
+  refuseeLe: instant('refusee_le'),
+  motifRefus: text('motif_refus'),
+  faitePar: text('faite_par'),
+  faiteLe: instant('faite_le'),
+}, (t) => [
+  // Aucune fiche en double pour une même commande et une même règle ; une seule fiche ouverte par commande (registre). Fiches simulées à part.
+  unique('fiches_remboursement_commande_regle').on(t.commande, t.regle, t.simulee),
+  uniqueIndex('fiches_remboursement_ouverte').on(t.commande, t.simulee).where(sql`${t.etat} in ('a_valider', 'a_faire_shopify')`),
+  index('fiches_remboursement_dossier').on(t.dossierId),
+  check('fiches_remboursement_commande', sql`${t.commande} ~ '^#[0-9]{4,7}$'`),
+  check('fiches_remboursement_regle', sql`${t.regle} in (${liste(REGLES_REMBOURSEMENT)})`),
+  check('fiches_remboursement_etat', sql`${t.etat} in (${liste(ETATS_FICHE)})`),
+  check('fiches_remboursement_montants', sql`coalesce(${t.montantProposeCentimes}, 0) >= 0 and coalesce(${t.totalPayeCentimes}, 0) >= 0 and coalesce(${t.dejaRembourseCentimes}, 0) >= 0`),
+  check('fiches_remboursement_sans_regle', sql`${t.regle} <> 'sans_regle' or ${t.montantProposeCentimes} is null`),
+  check('fiches_remboursement_manques', sql`coalesce(jsonb_typeof(${t.manques}) = 'array' and jsonb_array_length(${t.manques}) <= 11
+    and ${t.manques} <@ jsonb_build_array(${liste(MANQUES)}), false)`),
+  check('fiches_remboursement_simulee', sql`not ${t.simulee} or ${t.etat} = 'a_valider'`),
+  check('fiches_remboursement_auteurs', sql`coalesce(char_length(${t.valideePar}), 1) between 1 and 200 and coalesce(char_length(${t.refuseePar}), 1) between 1 and 200
+    and coalesce(char_length(${t.faitePar}), 1) between 1 and 200`),
+  check('fiches_remboursement_motif', sql`${t.motifRefus} is null or char_length(${t.motifRefus}) between 3 and 500`),
+  // Chaque état porte exactement ses traces : valider, refuser et « fait » ne se mêlent jamais.
+  check('fiches_remboursement_traces', sql`case ${t.etat}
+    when 'a_valider' then ${t.valideePar} is null and ${t.valideeLe} is null and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is null and ${t.faiteLe} is null
+    when 'a_faire_shopify' then ${t.valideePar} is not null and ${t.valideeLe} is not null and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is null and ${t.faiteLe} is null
+    when 'faite' then ${t.valideePar} is not null and ${t.valideeLe} is not null and ${t.refuseePar} is null and ${t.refuseeLe} is null and ${t.motifRefus} is null and ${t.faitePar} is not null and ${t.faiteLe} is not null
+    when 'refusee' then ${t.valideePar} is null and ${t.valideeLe} is null and ${t.refuseePar} is not null and ${t.refuseeLe} is not null and ${t.motifRefus} is not null and ${t.faitePar} is null and ${t.faiteLe} is null
+    else false end`),
+]);

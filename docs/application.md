@@ -351,12 +351,34 @@ sans lien (suite `JOURNAL-ET-AUTRES-LIEN`). Ce qui est une photo du présent (at
 montré que le jour même (`present` de `composerJournal`) ; un jour passé renvoie au journal d'aujourd'hui. Page de l'équipe, sans garde d'administration ;
 pas d'entrée de menu en plus (le menu de l'équipe garde six entrées, `docs/ux-equipe.md` §2) : « Aujourd'hui » est active sur `/journal` (`lib/role.ts`,
 `aussi`), et l'écran Aujourd'hui porte le lien « Voir le journal du jour ». Route ajoutée à la garde des mots (`scripts/verifier-mots-equipe.ts`).
-Lecture en échec : « Le journal n'a pas pu être lu », jamais une page vide. Pas encore construits : fiches de feu vert de remboursement (tranche 5),
-actions d'argent ; aucune section ne les simule (`tasks/todo.md`). Tranche 3c : « Modèle prêt, valeur à renseigner, « … » : n (simulation). À compléter dans Réponses types. » dans À faire
+Lecture en échec : « Le journal n'a pas pu être lu », jamais une page vide. Fiches de feu vert de remboursement (tranche 5) : voir §3 sexies ; aucune action d'argent n'est exécutée par le service. Tranche 3c : « Modèle prêt, valeur à renseigner, « … » : n (simulation). À compléter dans Réponses types. » dans À faire
 (simulations d'étape `moteur_valeur_a_renseigner` de la fenêtre) et, le jour même, « Suivi des conversations (en essai, rien n’est envoyé), en attente » par type et
 ancienneté (`store/conversations.ts`, `attentesParType`), absente tant qu'aucune conversation n'attend.
 L'ordre des sections suit le brief de la tranche 4 (ce qui attend un clic, ce que le service a fait, l'attente, les anomalies) ; `decisions.md` de H9
 prévoyait aussi « actions d'argent » et « modèles incomplets », absents tant que leurs mécanismes n'existent pas.
+
+## 3 sexies. Fiche de feu vert du remboursement (tranche 5 du plan H9, 2026-11-19)
+
+Table `fiches_remboursement` (migration 0046, `store/schema-remboursements.ts`, magasin `store/remboursements.ts`, règles pures `core/remboursement.ts`).
+Une fiche dit pourquoi (règle de montant du registre, `docs/decisions-delegation.md`), pour quelle commande, le montant proposé en centimes et ce qui
+manque pour le calculer ; jamais un texte de la cliente. États : à valider, à faire dans Shopify, faite, refusée. Une fiche ouverte au plus par commande
+(index unique partiel), une seule par commande et règle ; une fiche simulée (ombre) reste à valider et n'accepte aucun geste (CHECK).
+Création : aujourd'hui en ombre seulement (`jobs/ombre-humain.ts`, `ficheDeRang`, compte `ombre_fiche_remboursement_*` du bilan), quand la demande de
+remboursement est lue (ni question de suivi « où en est », « quand serai-je remboursée », ni refus explicite), la commande ancrée, la voie 1 tenue et rien
+n'est déjà remboursé. Règles conclues : annulation avant expédition (commande annulée, UNFULFILLED, aucun colis, état Futurlog 1, 25 ou 6), sinon
+« sans règle » ; jamais « colis non retiré, revenu » sur l'état 70, qui veut dire « Disponible au point de retrait » (revue argent du 2026-11-19).
+Montant : aucun montant ferme quand une partie est déjà remboursée (manque `deja_rembourse_partiel`) ; le total payé est un manque quand la règle ne le
+lit pas (plafond non vérifié). Une fiche réelle ouverte retient sa demande : jamais close par l'inactivité (`store/dossiers.ts`,
+`ficheRemboursementOuverteDe`, dans `estClos`, `closEnSql` et `requeteCloreInactifs`). La fiche réelle, née dans la transaction d'envoi, est une suite
+(`tasks/todo.md`, REMBOURSEMENT-FICHE-TRANSACTION-ENVOI).
+Écrans : page `/remboursements` (équipe et administration ; sections à valider, à faire dans Shopify, essais ; états vide et illisible), bloc
+« Remboursements » de la page d'une demande, lien sur Aujourd'hui (fiches réelles à valider), attente « Un geste de votre équipe »
+(`store/conversations.ts`, `dossiersEnAttente`). Composant pur `components/fiche-remboursement.tsx`. Actions serveur
+`app/(app)/remboursements/commandes-remboursement.ts` : « Je valide ce remboursement » (case de confirmation), « Je refuse » (motif de 3 à 500
+caractères), « Je l'ai fait dans Shopify » ; mises à jour conditionnelles sur l'état attendu (double clic ou deux personnes : une seule écriture, la seconde
+lit « déjà »). Valider n'exécute rien : aucun appel d'écriture Shopify n'existe (exécution après le clic : suite REMBOURSEMENT-EXECUTION-APRES-CLIC,
+accord de Simon). Rapport quotidien et Journal du jour : fiches créées, validées, refusées, faites, en essai ; à valider et à faire dans Shopify avec
+l'ancienneté de la plus ancienne (`lireFichesJournal`).
 
 ## 3 quater. « Répondre » : réponses types, proposition, réponses de l'équipe (Simon, 2026-11-15)
 

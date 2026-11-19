@@ -4,9 +4,9 @@
 // `in:sent after:` et relit au plus RELECTURE_MAX fils connus, encore ouverts, dont le historyId a changé. Lectures seules ; aucun texte ni adresse.
 // Ce code sert au classement de l'équipe (application/lib/demandes-base.ts) et, depuis le lot IA-5, à réserver la proposition en ombre aux
 // fils dont le dernier message est celui de la cliente (store/propositions.ts) : aucune décision ni aucun envoi du service n'en dépend.
-import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { Db } from './db.ts';
-import { JOURS_CLOTURE_DOSSIER } from './dossiers.ts';
+import { closEnSql } from './dossiers.ts';
 import { dossiers, dossiersFils, envois, envoisManuels, fils } from './schema.ts';
 import type { AuteurMessage } from './schema.ts';
 
@@ -14,7 +14,6 @@ import type { AuteurMessage } from './schema.ts';
 export const RELECTURE_MAX = 10;
 // Fenêtre de la liste `in:sent`, indépendante du curseur : un fil laissé au-delà de RELECTURE_MAX est encore listé aux passages suivants.
 export const RELECTURE_JOURS = 7;
-const JOUR_MS = 86_400_000;
 
 // Envois connus du fil, du service (`envois`) et de l'application (`envois_manuels`), tous statuts : un message du fil qui porte l'un de ces
 // identifiants (id Gmail rendu, ou Message-ID choisi avant l'appel) est un envoi connu, jamais une réponse tapée dans Gmail.
@@ -42,14 +41,13 @@ export async function ecrireDernierAuteur(db: Db, filId: string, auteur: AuteurM
 }
 
 // Fils candidats à la relecture parmi ceux d'une liste `in:sent` : déjà décidés, rattachés à une demande ouverte (ni close, ni sans message depuis
-// JOURS_CLOTURE_DOSSIER jours) qui attend l'équipe (une exception du routeur, ou un fil HUMAIN). Lecture du moteur : aucun état de vue.
+// JOURS_CLOTURE_DOSSIER jours, sauf réclamation Futurlog ouverte) qui attend l'équipe (une exception du routeur, ou un fil HUMAIN). Lecture du moteur : aucun état de vue.
 export function requeteFilsARelire(db: Pick<Db, 'selectDistinct'>, ids: string[], maintenant: Date) {
   return db.selectDistinct({ id: fils.id, historyId: fils.historyId, releveLe: fils.dernierAuteurReleveLe }).from(fils)
     .innerJoin(dossiersFils, eq(dossiersFils.filId, fils.id))
     .innerJoin(dossiers, eq(dossiers.id, dossiersFils.dossierId))
     .where(and(
-      inArray(fils.id, ids), isNotNull(fils.dernierMessage), isNull(dossiers.closLe),
-      gt(dossiers.majLe, new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS)),
+      inArray(fils.id, ids), isNotNull(fils.dernierMessage), sql`not ${closEnSql(maintenant)}`, // règle d'estClos (G13-LECTURES)
       or(eq(fils.etat, 'HUMAIN'), sql`exists (select 1 from "decisions" "xr" where "xr"."dossier_id" = "dossiers"."id" and "xr"."route_aujourdhui" = 'exception')`),
     ));
 }

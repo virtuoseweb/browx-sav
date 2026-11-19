@@ -45,7 +45,7 @@
 import { fichierMessage, lirePiece, rendreMessageDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
 import type { Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
-import { MESSAGES_ATTENTE } from '../core/route/types.ts';
+import { MESSAGES_ATTENTE, MESSAGES_OMBRE_SEULE } from '../core/route/types.ts';
 import type { CodeAction, CodeMessage } from '../core/route/types.ts';
 import { lienSuiviConforme } from '../core/route/lien-suivi.ts';
 import { hmac } from '../core/hachage.ts';
@@ -265,6 +265,9 @@ export interface OptionsEcriture {
   journal?: (ligne: string) => void;
   modeles?: SourceModeles; // branchement réel : store/modeles.ts (base, sinon fichier) ; absent : fichiers seuls
   manuel?: { depot: DepotManuel; outils: OutilsManuel }; // envois manuels (lot L6) ; absent : `traiterManuels` ne fait rien (le branchement réel le pose toujours)
+  // Porte « ombre seule » : absente (branchement réel, ecritureReelle ne la pose jamais) = MESSAGES_OMBRE_SEULE. Une liste vide n'est passée que par les
+  // tests des gardes situées APRÈS cette porte (suivi relu de T19, flux question_produit de T20 à T22), pour les garder prouvées le jour où un code en sortira.
+  ombreSeule?: readonly CodeMessage[];
 }
 
 export interface CommandeRelue {
@@ -376,6 +379,7 @@ export interface Ecriture {
 export function creerEcriture(o: OptionsEcriture): Ecriture {
   const journal = o.journal ?? console.log;
   const modeles = o.modeles ?? sourceFichiers;
+  const ombreSeule: readonly string[] = o.ombreSeule ?? MESSAGES_OMBRE_SEULE;
   const comptes: Record<string, number> = {};
   const compter = (cle: string): void => {
     comptes[cle] = (comptes[cle] ?? 0) + 1;
@@ -610,6 +614,11 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       compter('envoi_refuse_moteur');
       return;
     }
+    // Porte « ombre seule » (core/route/types.ts MESSAGES_OMBRE_SEULE), avant la route du jour : jamais planifié, même si le code quittait MESSAGES_BLOQUES.
+    if (code !== null && ombreSeule.includes(code)) {
+      compter('envoi_refuse_ombre_seule');
+      return;
+    }
     // Une décision bloquée aujourd'hui (routeAujourdhui différente de la route : T2, T4, T9, liste fermée du routeur) n'est jamais envoyée ; le routeur reste seule source.
     if (code === null || s.routeAujourdhui !== s.route || s.envoiAuPlusTot === null) return;
     const flux = fluxDeDecision(s);
@@ -715,6 +724,8 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       compter('envoi_annule');
       journal(`fil ${hacherId(l.filId)} : envoi ${code} annulé (${detail})`);
     };
+    // Seconde garde « ombre seule » : une ligne due d'un code d'ombre seule (écrite par un autre chemin que planifierDecision) ne part jamais.
+    if (ombreSeule.includes(code)) return annuler('ombre_seule');
     const flux = fluxDeDecision({ route: l.route, codeMessage: code });
     if (flux === null) return annuler('flux_inconnu');
     // Une ligne trop ancienne ne part plus (arrêt prolongé, réglages rouverts des semaines plus tard) : l'échéance date de la décision.

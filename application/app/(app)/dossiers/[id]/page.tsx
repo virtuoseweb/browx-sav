@@ -52,6 +52,12 @@ import { reglagesAvantEcriture, reglagesOuverts } from '../../../../../store/db.
 import { FLUX_DU_TICKET, derniereDecisionDuFil, ficheDeDecision, validationsDuDossier } from '../../../../../store/validations.ts';
 import { annulerValidation, relancerValidation, valider } from './commandes-validation.ts';
 import { lireSousCategoriesDeDossiers } from '../../../../../store/sous-categories-lues.ts';
+import { fichesDuDossier } from '../../../../../store/remboursements.ts';
+import type { FicheLue } from '../../../../../store/remboursements.ts';
+import { adresseShopify } from '../../../../lib/business.ts';
+import { REMBOURSEMENT } from '../../../../lib/vocabulaire-equipe.ts';
+import { BlocRemboursementsDemande, FicheRemboursement } from '../../../../components/fiche-remboursement.tsx';
+import { refuserRemboursement, remboursementFait, validerRemboursement } from '../../remboursements/commandes-remboursement.ts';
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 
 export const dynamic = 'force-dynamic';
@@ -108,6 +114,20 @@ async function FicheValidationLue({ p, lecture, filId, boite }: { p: PropsFiche;
   const l = await lecture.catch(() => null);
   const fil = l?.etat === 'ok' ? l.valeur.fils.find((f) => f.id === filId) ?? null : null;
   return <FicheValidation {...p} proposees={fil === null ? null : piecesProposees(fil.messages, boite)} />;
+}
+
+// Fiches de feu vert du remboursement de la demande (H9, tranche 5) : réelles avec leurs gestes, d'essai sans geste. Lecture en échec : dite, jamais une 500
+// (components/fiche-remboursement.tsx BlocRemboursementsDemande).
+function Remboursements({ fiches, dossierId, retour, maintenant }: { fiches: FicheLue[] | null; dossierId: number; retour: string | null; maintenant: Date }) {
+  const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
+  return (
+    <BlocRemboursementsDemande fiches={fiches} retour={retour} fiche={(f) => (
+      <li key={f.id}>
+        <FicheRemboursement f={f} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: f.commande })} retour={`/dossiers/${dossierId}`}
+          quand={(d) => quand(d, maintenant)} actions={{ valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait }} />
+      </li>
+    )} />
+  );
 }
 
 const COMMANDES_RETROUVEES_AFFICHEES = 2; // commandes retrouvées lues pour « Ce que j'ai vérifié » (les plus récentes)
@@ -192,6 +212,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const avisRetour = retourAvis(recherche);
   const cartesParReponse = new Map(lues.flatMap((c) => (c.cible.genre === 'simulation' && c.reponseEquipeGmailId !== null ? [[c.reponseEquipeGmailId, `simulation-${c.cible.id}`] as const] : [])));
   // Fiche de validation : ouverte par la dernière décision du routeur d'un fil (pièces rattachées, flux_3 ou flux_4) ; lectures en échec : pas de fiche.
+  const fichesRemboursement = await fichesDuDossier(db, d.id).catch(() => null);
   const [validations, offres, envoiF2, envoiF3] = await Promise.all([
     validationsDuDossier(db, d.id).catch(() => []),
     Promise.all(filsReponse.map(async (f) => ({ f, o: ficheDeDecision(await derniereDecisionDuFil(db, d.id, f).catch(() => null)) }))),
@@ -227,6 +248,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         autres={autres.length === 0 ? null : <AutresDemandes demandes={autres} maintenant={maintenant} />}
+        remboursement={<Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} />}
         validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
           reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}

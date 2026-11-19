@@ -14,8 +14,8 @@
 // à l'équipe » compte les demandes (dossiers distincts) des décisions d'exception de la fenêtre, pas celles encore sans suite (la page Aujourd'hui les liste).
 // Attente : photo de l'instant de la lecture (dossiers ouverts aujourd'hui), jamais reconstituée pour un jour passé. H10 : aucune relance vers
 // Futurlog n'est proposée, le service attend et suit.
-// Pas encore construits (tasks/todo.md, RAPPORT-FICHES-REMBOURSEMENT et RAPPORT-MODELES-INCOMPLETS) : fiches de feu vert de remboursement
-// (tranche 5), actions d'argent, modèles incomplets (tranche 6). Aucune section ne les simule.
+// Fiches de feu vert du remboursement (tranche 5) : à valider et à faire dans Shopify (état présent), gestes de la fenêtre, fiches d'essai à part.
+// Pas encore construits (tasks/todo.md) : actions d'argent exécutées par le service, modèles incomplets (tranche 6). Aucune section ne les simule.
 import { and, desc, eq, gte, inArray, isNull, lt, not, like, or, sql } from 'drizzle-orm';
 import { FLUX, decisionLaPlusRecente, etatsDisjoncteurDeLignes, interrupteurDeValeur, modeDeValeur } from './db.ts';
 import type { Db } from './db.ts';
@@ -23,6 +23,8 @@ import { alertes, brouillons, decisions, dossiers, ecartes, envois, parametres, 
 import { simulations } from './schema-simulations.ts';
 import { attentesParType, dossiersEnAttente, ticketSansReponseSql } from './conversations.ts';
 import { derniereDecisionDuFil, ficheDeDecision } from './validations.ts';
+import { lireFichesJournal } from './remboursements.ts';
+import type { FichesDuJournal } from './remboursements.ts';
 import { JOURS_CLOTURE_DOSSIER, estClos } from './dossiers.ts';
 
 type Lecture = Pick<Db, 'select'>;
@@ -58,6 +60,8 @@ export interface JournalLu {
   modelesIncomplets?: { dossierId: number | null; code: string }[];
   // Tranche 3c (RAPPORT-ATTENTE-3C) : conversations du moteur en attente, par type, avec l'ancienneté du plus ancien (état présent). Absent : aucune.
   attentesConversation?: { attenteDe: string; nombre: number; plusAncienJours: number }[];
+  // H9, tranche 5 : fiches de feu vert du remboursement (store/remboursements.ts lireFichesJournal). Absent : aucune lecture (décor de test).
+  remboursements?: FichesDuJournal;
   anomalies: {
     alertes: string[]; envoisEchec: number; envoisIncertains: number; ticketsEchec: number; ticketsIncertains: number; passagesEchec: number;
     sujetsCoupes: string[];
@@ -156,7 +160,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     lireObservation(db),
     lireFiches(db),
   ]);
-  const [incomplets, attentesConv] = await Promise.all([
+  const [incomplets, attentesConv, remboursements] = await Promise.all([
     // Une ligne par demande et par modèle, sur la version d'ombre la plus récente de chaque fil (comme l'onglet Simulé) : ni chaque version rejouée, ni
     // chaque rang d'un même fil ne s'additionnent.
     db.select({ dossierId: decisions.dossierId, code: simulations.codeMessage }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId))
@@ -164,6 +168,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
         sql`${simulations.versionOmbre} = (select "s2"."version_ombre" from "simulations" "s2" where "s2"."fil_id" = ${simulations.filId} order by "s2"."calcule_le" desc, "s2"."id" desc limit 1)`))
       .orderBy(decisions.dossierId, simulations.codeMessage),
     dossiersEnAttente(db),
+    lireFichesJournal(db, debut, fin),
   ]);
   const [annulees, brouillonsPoses, simules] = await Promise.all([
     db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(envois).where(and(eq(envois.statut, 'annule'), gte(envois.creeLe, debut), lt(envois.creeLe, fin))),
@@ -205,6 +210,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     attenteCliente: attenteC.filter((d) => !inactif(d.depuis, maintenant)),
     modelesIncomplets: [...new Map(incomplets.filter((x) => x.code !== null).map((x) => [`${x.dossierId}:${x.code}`, { dossierId: x.dossierId, code: x.code as string }])).values()],
     attentesConversation: attentesParType(attentesConv.filter((x) => x.source === 'conversation'), maintenant),
+    remboursements,
     anomalies: {
       alertes: alertesLues.map((a) => a.type),
       envoisEchec: envoisAnormaux.filter((e) => e.statut === 'echec').length,
@@ -280,7 +286,17 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
   const nLaissees = nDemandes(j.laissees.map((l) => l.dossierId));
   const nUrgentes = nDemandes(j.laissees.filter((l) => l.urgente).map((l) => l.dossierId));
 
+  // H9, tranche 5 : remboursements qui attendent un geste de l'équipe (état présent), en tête du rapport. Rien ne part vers Shopify : la personne
+  // rembourse elle-même, puis le dit dans l'application.
+  const r = j.remboursements;
+  const ouvertes = o.present && r !== undefined ? r.ouvertes : [];
+  const aValider = ouvertes.filter((f) => f.etat === 'a_valider');
+  const aFaireShopify = ouvertes.filter((f) => f.etat === 'a_faire_shopify');
+  const tete: LigneJournal[] = [];
+  if (aValider.length > 0) tete.push(...ligne(`Remboursements à valider : ${aValider.length}, le plus ancien depuis ${plusAncien(aValider.map((f) => f.depuis))}.`, aValider.map((f) => f.dossierId)));
+  if (aFaireShopify.length > 0) tete.push(...ligne(`Remboursements validés, à faire dans Shopify : ${aFaireShopify.length}, le plus ancien depuis ${plusAncien(aFaireShopify.map((f) => f.depuis))}.`, aFaireShopify.map((f) => f.dossierId)));
   const aFaire: LigneJournal[] = [
+    ...tete,
     ...(nFiches === 0 ? [] : ligne(`Réclamations Futurlog à valider : ${nFiches}, la plus ancienne depuis ${plusAncien(fiches.map((f) => f.depuis))}.`, fiches.map((f) => f.dossierId))),
     ...(nLaissees === 0 ? ligne('Demandes laissées à l’équipe : aucune.') : ligne(
       `Demandes laissées à l’équipe : ${nLaissees}${nUrgentes > 0 ? `, dont ${nUrgentes} urgente${s(nUrgentes)}` : ''}.`,
@@ -306,6 +322,13 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
   if (j.clotures.length > 0) service.push(...ligne(`Demandes closes : ${j.clotures.length}.`, j.clotures.map((c) => c.dossierId)));
   if (j.classees.length > 0) service.push(...ligne(`Lues et classées sans réponse : ${j.classees.length}.`, j.classees.map((c) => c.dossierId)));
   if (j.ignores > 0) service.push(...ligne(`E-mails ignorés (robots, réponses automatiques) : ${j.ignores}.`));
+  if (r !== undefined) {
+    if (r.creees.length > 0) service.push(...ligne(`Fiches de remboursement préparées : ${r.creees.length}.`, r.creees));
+    if (r.validees.length > 0) service.push(...ligne(`Remboursements validés par l’équipe : ${r.validees.length}.`, r.validees));
+    if (r.refusees.length > 0) service.push(...ligne(`Remboursements refusés par l’équipe : ${r.refusees.length}.`, r.refusees));
+    if (r.faites.length > 0) service.push(...ligne(`Remboursements faits dans Shopify par l’équipe : ${r.faites.length}.`, r.faites));
+    if (r.simulees > 0) service.push(...ligne(`Fiches de remboursement en essai (rien n’est demandé à l’équipe) : ${r.simulees}.`));
+  }
   if (service.length === 0) service.push(...ligne('Rien sur cette période.'));
 
   const attente: LigneJournal[] = [

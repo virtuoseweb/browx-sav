@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { MODELES_CATALOGUE } from './catalogue-modeles.ts';
 import {
   ATTENTES, apresEnvoi, apresJoursOuvres, apresReponse, cleEvenement, CONVERSATION_INITIALE, conversationLue, DELAIS_DEFAUT, echeance, ETAPES, geler, lireReponse,
-  RELANCE_DE, rattacherTardif, rendreAuService, sujetEnvoi, apresMailFuturlogResolu, echeancesSimulees,
+  RELANCE_DE, rattacherTardif, rendreAuService, sujetEnvoi, apresMailFuturlogResolu, echeancesSimulees, finApresRelanceSimulee,
 } from './conversation.ts';
 import type { EtatConversation, FaitsEcheance } from './conversation.ts';
 
@@ -102,6 +102,29 @@ describe('fin d\'attente (regleFinAttente)', () => {
   it('jamais de clôture quand Brow.X garde un colis ou de l\'argent, une réclamation est ouverte ou une fiche attend un clic : l\'équipe', () => {
     const r = echeance(apresRelance(), SECONDE, { ...RIEN, garde: true });
     assert.deepEqual([r.issue, r.issue === 'equipe' ? r.motif : null], ['equipe', 'garde_fin_attente']);
+  });
+});
+
+describe('ECHEANCE-OMBRE-ETAT : suite d\'une relance journalisée sans être partie (finApresRelanceSimulee)', () => {
+  const q = (): EtatConversation => etatDe(apresEnvoi(CONVERSATION_INITIALE, COMMANDE_INTROUVABLE, LUNDI)); // première échéance : vendredi 20 novembre
+  const SECONDE = apresJoursOuvres(new Date('2026-11-20T09:00:00Z'), DELAIS_DEFAUT.cloture);
+  it('avant la seconde échéance : rien (la relance reste due) ; à la seconde : l\'équipe reprend, jamais une clôture même au réglage « clore »', () => {
+    assert.equal(finApresRelanceSimulee(q(), new Date(SECONDE.getTime() - 1), RIEN).issue, 'aucune');
+    const r = finApresRelanceSimulee(q(), SECONDE, RIEN);
+    assert.deepEqual([r.issue, r.issue === 'equipe' ? r.motif : null], ['equipe', 'attente_sans_reponse']);
+    assert.equal(finApresRelanceSimulee(q(), SECONDE, { ...RIEN, garde: true }).issue === 'equipe', true);
+  });
+  it('réponse ailleurs ou fil HUMAIN : l\'équipe reprend tout de suite ; l\'état écrit garde relances 0 (jamais « relance faite »)', () => {
+    for (const f of [{ ...RIEN, reponseDepuis: true }, { ...RIEN, filHumain: true }]) {
+      const r = finApresRelanceSimulee(q(), new Date('2026-11-20T10:00:00Z'), f);
+      assert.ok(r.issue === 'equipe');
+      assert.deepEqual([r.motif, r.etat.attenteDe, r.etat.echeanceLe, r.etat.relances], ['relance_annulee_reponse_ailleurs', 'equipe', null, 0]);
+    }
+  });
+  it('gelée, sans attente de la cliente, ou relance déjà comptée : rien', () => {
+    assert.equal(finApresRelanceSimulee(geler(q()), SECONDE, RIEN).issue, 'aucune');
+    assert.equal(finApresRelanceSimulee({ ...q(), relances: 1 }, SECONDE, RIEN).issue, 'aucune');
+    assert.equal(finApresRelanceSimulee(CONVERSATION_INITIALE, SECONDE, RIEN).issue, 'aucune');
   });
 });
 

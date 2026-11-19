@@ -523,17 +523,17 @@ describe('lecteur réel : requêtes de lecture seule', () => {
     assert.deepEqual(q.params, ['106700']);
   });
 
-  it('liste des dossiers : ouverts d\'abord par la règle d\'estClos (clos_le nul et message de moins de 30 jours), filtres, limite', () => {
+  it('liste des dossiers : ouverts d\'abord par la règle d\'estClos (closEnSql : clos_le nul et message de moins de 30 jours, ou réclamation Futurlog ouverte, G13-LECTURES), filtres, limite', () => {
     const maintenant = t(60);
     const borne = new Date(maintenant.getTime() - 30 * JOUR);
     const sans = requeteListeDossiers(db, { flux: null, etat: null }, maintenant, 201, 400).toSQL();
-    assert.match(sans.sql, /from "dossiers" order by \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" > \$1\) desc, "dossiers"\."maj_le" desc, "dossiers"\."id" desc limit \$2 offset \$3$/);
+    assert.match(sans.sql, /from "dossiers" order by not \("dossiers"\."clos_le" is not null or \("dossiers"\."maj_le" <= \$1::timestamptz and not \(exists \(select 1 from "conversations" "cro" where "cro"\."dossier_id" = "dossiers"\."id" .+?\)\)\)\) desc, "dossiers"\."maj_le" desc, "dossiers"\."id" desc limit \$2 offset \$3$/);
     assert.deepEqual(sans.params, [borne.toISOString(), 201, 400]);
     const ouverts = requeteListeDossiers(db, { flux: 'flux_1', etat: 'ouverts' }, maintenant, 200, 0).toSQL();
-    assert.match(ouverts.sql, /where \("dossiers"\."flux" = \$1 and \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" > \$2\)\) order by/);
+    assert.match(ouverts.sql, /where \("dossiers"\."flux" = \$1 and not \("dossiers"\."clos_le" is not null or \("dossiers"\."maj_le" <= \$2::timestamptz and not \(exists \(select 1 from "conversations" "cro" where "cro"\."dossier_id" = "dossiers"\."id" .+?\)\)\)\)\) order by/);
     assert.deepEqual(ouverts.params.slice(0, 2), ['flux_1', borne.toISOString()]);
     const clos = requeteListeDossiers(db, { flux: null, etat: 'clos' }, maintenant, 200, 0).toSQL();
-    assert.match(clos.sql, /where \("dossiers"\."clos_le" is not null or "dossiers"\."maj_le" <= \$1\) order by/);
+    assert.match(clos.sql, /where \("dossiers"\."clos_le" is not null or \("dossiers"\."maj_le" <= \$1::timestamptz and not \(exists .+?\)\)\)\) order by/);
     const etat = requeteListeDossiers(db, { flux: null, etat: 'HUMAIN' }, maintenant, 200, 0).toSQL();
     assert.match(etat.sql, /where "dossiers"\."etat" = \$1 order by/);
     assert.equal(etat.params[0], 'HUMAIN');
@@ -542,7 +542,7 @@ describe('lecteur réel : requêtes de lecture seule', () => {
   it('derniers clients : par empreinte non nulle, dossiers et ouverts comptés, dernier message d\'abord', () => {
     const maintenant = t(60);
     const q = requeteDerniersClients(db, maintenant, 20).toSQL();
-    assert.match(q.sql, /^select "demandeur_hache", count\(\*\), count\(\*\) filter \(where \("dossiers"\."clos_le" is null and "dossiers"\."maj_le" > \$1\)\), max\("maj_le"\) from "dossiers" where "dossiers"\."demandeur_hache" is not null group by "dossiers"\."demandeur_hache" order by max\("dossiers"\."maj_le"\) desc limit \$2$/);
+    assert.match(q.sql, /^select "demandeur_hache", count\(\*\), count\(\*\) filter \(where not \("dossiers"\."clos_le" is not null or \("dossiers"\."maj_le" <= \$1::timestamptz and not \(exists \(select 1 from "conversations" "cro" where "cro"\."dossier_id" = "dossiers"\."id" .+?\)\)\)\)\), max\("maj_le"\) from "dossiers" where "dossiers"\."demandeur_hache" is not null group by "dossiers"\."demandeur_hache" order by max\("dossiers"\."maj_le"\) desc limit \$2$/);
     assert.deepEqual(q.params, [new Date(maintenant.getTime() - 30 * JOUR).toISOString(), 20]);
     assert.match(requeteFluxConnus(db).toSQL().sql, /^select "flux" from "dossiers" where "dossiers"\."flux" is not null group by "dossiers"\."flux" order by "dossiers"\."flux" asc$/);
   });

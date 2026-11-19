@@ -6,7 +6,8 @@ import { after, before, describe, it } from 'node:test';
 import { hacherDemandeur, ouvrir } from './db.ts';
 import type { Base } from './db.ts';
 import * as s from './schema.ts';
-import { clientParEmpreintes, lecteurSql, resumeParEmpreintes } from './vue-client.ts';
+import { filsARelire } from './dernier-auteur.ts';
+import { clientParEmpreintes, lecteurSql, requeteDerniersClients, requeteListeDossiers, resumeParEmpreintes } from './vue-client.ts';
 
 process.env.SAV_CLE_HACHAGE ??= 'cle-de-test-fictive-de-32-caracteres-au-moins';
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -25,7 +26,7 @@ describe('lecteur réel sur Postgres : une page de clients en une lecture', { sk
 
   before(async () => {
     base = ouvrir(URL_BASE!);
-    await base.sql`truncate passages, fils, decisions, envois, tickets, brouillons, alertes, dossiers, dossiers_fils restart identity cascade`;
+    await base.sql`truncate passages, fils, decisions, envois, tickets, brouillons, alertes, dossiers, dossiers_fils, mails_futurlog restart identity cascade`;
     const db = base.db;
     const [p] = await db.insert(s.passages).values({ statut: 'reussi', mode: 'brouillon', debut: il(1), fin: il(1), comptes: {} }).returning();
     for (const f of ['f-a1', 'f-a2', 'f-a3', 'f-b1']) await db.insert(s.fils).values({ id: f, etat: 'AUTO' });
@@ -64,6 +65,28 @@ describe('lecteur réel sur Postgres : une page de clients en une lecture', { sk
     assert.deepEqual([a2.dossiers, a2.ouverts, a2.dernierDossierId, a2.flux, a2.commandes], [2, 1, ids.a3, ['flux_1', 'flux_4'], ['#15401', '#15402', '#15450']]);
     assert.deepEqual(r.get(B)!.commandes, ['#15400', '#15500']);
     assert.ok(!r.get(A1)!.commandes.includes('#19999'), 'une décision de rejeu ne cite rien');
+  });
+
+  it('G13-LECTURES : un dossier sans activité depuis 40 jours mais dont la réclamation Futurlog est ouverte reste « ouvert » (liste et derniers clients) ; levée par un « resolue », il est clos', async () => {
+    const C = hacherDemandeur('client3@example.test')!;
+    const [p] = await base.db.insert(s.passages).values({ statut: 'reussi', mode: 'brouillon', debut: il(41), fin: il(41), comptes: {} }).returning();
+    await base.db.insert(s.fils).values({ id: 'f-c1', etat: 'HUMAIN', dernierMessage: 'm-c1' });
+    const [d] = await base.db.insert(s.dossiers).values({ demandeurHache: C, commande: '#15600', flux: 'flux_1', etat: 'AUTO', ouvertLe: il(45), majLe: il(40) }).returning();
+    const [x] = await base.db.insert(s.decisions).values({
+      passageId: p!.id, filId: 'f-c1', messageGmail: 'm-c1', versionRouteur: 'v-test', route: 'flux_1_C', routeAujourdhui: 'flux_1_C', codeMessage: 'T2', actions: ['F1'],
+      motif: 'm', regle: '§4', urgente: false, numeroRetenu: null, numerosExtraits: [], demandeurHache: C, dossierId: d!.id, decideLe: il(41),
+    }).returning();
+    await base.db.insert(s.tickets).values({ passageId: p!.id, decisionId: x!.id, commande: '#15600', codeAction: 'F1', ticketFuturlog: '106800', statut: 'cree', dossierId: d!.id, creeLe: il(41) });
+    const maintenant = new Date();
+    const ouverts = async () => (await requeteListeDossiers(base.db, { flux: null, etat: 'ouverts' }, maintenant, 100, 0)).map((l) => l.id);
+    const clos = async () => (await requeteListeDossiers(base.db, { flux: null, etat: 'clos' }, maintenant, 100, 0)).map((l) => l.id);
+    const derniers = async () => (await requeteDerniersClients(base.db, maintenant, 100)).find((l) => l.empreinte === C)?.ouverts;
+    await base.db.insert(s.dossiersFils).values({ dossierId: d!.id, filId: 'f-c1' });
+    // Relecture des fils (store/dernier-auteur.ts) : le fil HUMAIN de ce dossier reste candidat tant que la réclamation est ouverte.
+    const relus = async () => filsARelire(base.db, [{ id: 'f-c1', historyId: '7' }], 10, maintenant);
+    assert.deepEqual([(await ouverts()).includes(d!.id), (await clos()).includes(d!.id), await derniers(), await relus()], [true, false, 1, ['f-c1']]);
+    await base.sql`insert into mails_futurlog (dossier_id, ticket_futurlog, statut, message_gmail, recu_le) values (${d!.id}, '106800', 'resolue', 'mf-c1', ${il(39).toISOString()}::timestamptz)`;
+    assert.deepEqual([(await ouverts()).includes(d!.id), (await clos()).includes(d!.id), await derniers(), await relus()], [false, true, 0, []]);
   });
 
   it('jointure par empreintes : deux adresses d\'un même client réunissent leurs dossiers', async () => {

@@ -106,7 +106,7 @@ const REGLAGES_OUVERTS: [string, string][] = [
   ['envoi_actif', 'oui'], ['mode_flux_1', 'envoi'], ['mode_flux_2', 'envoi'], ['mode_flux_3', 'envoi'], ['mode_flux_4', 'envoi'], ['mode_precision', 'envoi'],
 ];
 
-function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'envoi'; params?: [string, string][]; maintenant?: Date } = {}): Monde {
+function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'envoi'; params?: [string, string][]; maintenant?: Date; ombreSeule?: readonly CodeMessage[] } = {}): Monde {
   const envois: LigneTest[] = [];
   const tickets: TicketTest[] = [];
   const exceptions: ExceptionEnvoi[] = [];
@@ -118,7 +118,7 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
   const horloge = { now: o.maintenant ?? PARIS_11H, suite: [] as Date[] };
   const m: Monde = {
     envois, tickets, exceptions, params, appels, envoyes, ticketsCrees, fils: {}, prenoms: new Map(), validations: new Map(), octets: new Map(), piecesLues: [], creations: new Map(), faitsShopify: new Map(), shopifyLus: [], suivis: new Map(), suivisLus: [], horloge, ecriture: null as never, sansLigne: [], attentes: [],
-    suivant: () => creerEcriture({ depot: m.depot, outils: m.outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {} }),
+    suivant: () => creerEcriture({ depot: m.depot, outils: m.outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {}, ...(o.ombreSeule ? { ombreSeule: o.ombreSeule } : {}) }),
     depot: null as never, outils: null as never,
     surEnvoi: { f: async (_d, n) => ({ id: `g${n}`, threadId: null }) },
     surTicket: { f: async () => ({ ticket: '106700', logId: 9 }) },
@@ -288,7 +288,7 @@ function monde(o: { plafond?: number; passageMode?: 'ombre' | 'brouillon' | 'env
   };
   m.depot = depot;
   m.outils = outils;
-  m.ecriture = creerEcriture({ depot, outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {} });
+  m.ecriture = creerEcriture({ depot, outils, boite: BOITE, plafond: o.plafond ?? PLAFOND_ENVOIS_DEFAUT, passageMode: o.passageMode ?? 'envoi', journal: () => {}, ...(o.ombreSeule ? { ombreSeule: o.ombreSeule } : {}) });
   return m;
 }
 
@@ -341,6 +341,40 @@ describe('lot 3, tranche 2 : un choix du moteur (étape moteur_*) n\'est jamais 
     w.fils.ft = filClient('ft');
     await w.planifier(contexte('ft', sortie('T6')));
     assert.equal(w.envois.filter((e) => e.filId === 'ft').length, 1);
+  });
+});
+
+// Liste « ombre seule » vide : seulement pour atteindre les gardes situées après la porte (jamais le branchement réel).
+const SANS_OMBRE_SEULE = { ombreSeule: [] as const };
+
+describe('porte « ombre seule » (T19 à T22, MESSAGES_OMBRE_SEULE) : double garde, chacune prouvée seule', () => {
+  it('garde 1, planification : route du jour égale à la route (comme si le code quittait MESSAGES_BLOQUES), mode envoi : refusé, aucune ligne, compté', async () => {
+    for (const code of ['T19', 'T20', 'T21', 'T22'] as const) {
+      const w = monde();
+      w.fils.fo = filClient('fo');
+      const s = sortie(code);
+      assert.equal(s.routeAujourdhui, s.route, 'les autres barrières sont levées à dessein');
+      await w.planifier(contexte('fo', s));
+      assert.deepEqual([w.envois, w.tickets, w.appels], [[], [], []], code);
+      assert.equal(w.ecriture.comptes.envoi_refuse_ombre_seule, 1, code);
+    }
+  });
+  it('garde 2, exécution : une ligne due T20 écrite hors de la planification n\'est jamais envoyée (annulée, exception) ; témoin T6 envoyé', async () => {
+    const w = monde();
+    const l = await planifie(w, 'f1');
+    (l as { codeMessage: string }).codeMessage = 'T20'; // contourne la garde 1 : la ligne existe déjà, planifiée par un autre chemin
+    await w.ecriture.executerDus();
+    assert.deepEqual([w.envoyes.length, l.statut, l.detail, exceptionDe(w, l)?.motif], [0, 'annule', 'ombre_seule', 'envoi_annule_ombre_seule']);
+    const t = monde();
+    const lt = await planifie(t, 'f2');
+    await t.ecriture.executerDus();
+    assert.deepEqual([t.envoyes.length, lt.statut], [1, 'envoye']);
+  });
+  it('le branchement réel ne pose jamais la liste (ecritureReelle) : seule l\'interface de jobs/actions.ts la nomme, hors tests', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('./actions.ts', import.meta.url), 'utf8');
+    assert.deepEqual(src.match(/(?<!const )ombreSeule\??:/g), ['ombreSeule?:'], 'déclarée une fois, jamais passée');
+    assert.match(src, /o\.ombreSeule \?\? MESSAGES_OMBRE_SEULE/);
   });
 });
 
@@ -2162,12 +2196,13 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
   });
 
   it('T19 à 40 expédiée jeudi, exécutée lundi : annulée (mutant : T19 retiré de gardeTemporelle) ; témoin vendredi : envoyée avec le lien relu', async () => {
-    const w = monde();
+    // Porte « ombre seule » levée à dessein (liste vide) : les gardes du suivi relu restent prouvées pour le jour où T19 en sortira.
+    const w = monde(SANS_OMBRE_SEULE);
     const l = await planifieLe(w, 'T19', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-12') });
     w.horloge.now = LUNDI_11H;
     await w.ecriture.executerDus();
     assert.deepEqual([l.statut, l.detail, w.envoyes.length], ['annule', 'mouvement_plus_recent', 0]);
-    const w2 = monde();
+    const w2 = monde(SANS_OMBRE_SEULE);
     const l2 = await planifieLe(w2, 'T19', { decision: VENDREDI_16H07, recu: RECU_VENDREDI_15H45, suivi: suiviT11(40, '2026-11-13') });
     w2.horloge.now = LUNDI_11H;
     await w2.ecriture.executerDus();
@@ -2177,7 +2212,7 @@ describe('gardes d\'âge de T10 et T11 rejouées à l\'exécution (revue du lot 
   });
 
   it('T19 : l\'état relu a changé (livrée) entre la décision et l\'envoi : annulée etat_change, rien ne part', async () => {
-    const w = monde();
+    const w = monde(SANS_OMBRE_SEULE);
     const l = await planifieLe(w, 'T19', { decision: LUNDI_11H, recu: new Date('2026-11-16T07:00:00Z'), suivi: suiviT11(55, '2026-11-05') });
     w.suivis.set(COMMANDE, suiviT11(90, '2026-11-05'));
     await w.ecriture.executerDus();
@@ -2370,7 +2405,7 @@ describe('T20, T21, T22 (lot 12) : planifiées dans le flux question_produit, pa
       ferme.fils.f = filClient('f');
       await ferme.planifier(contexte('f', s, { mode: 'ombre' }));
       assert.deepEqual([ferme.envois.length, ferme.appels], [0, []], code);
-      const w = monde({ params: OUVERTS });
+      const w = monde({ params: OUVERTS, ...SANS_OMBRE_SEULE });
       const l = await planifie(w, `d-${code}`, code);
       await w.ecriture.executerDus();
       assert.deepEqual([l.statut, w.envoyes.length], ['envoye', 1], code);

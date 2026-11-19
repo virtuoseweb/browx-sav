@@ -254,6 +254,20 @@ export function echeance(etat: EtatConversation, maintenant: Date, f: FaitsEchea
   return { issue: 'clore', etat: auRepos(etat, 'close') };
 }
 
+// ECHEANCE-OMBRE-ETAT : suite d'une échéance dont la relance n'est que journalisée (`prevu`, jamais partie). L'état stocké garde `relances: 0` et sa
+// première échéance. Réponse ailleurs ou fil HUMAIN : l'équipe reprend tout de suite. Sinon, à la seconde échéance que la relance aurait ouverte (datée
+// de la première, comme echeancesSimulees ; délai `cloture`), l'équipe reprend. Jamais de clôture : la cliente n'a reçu aucune relance. L'état rendu est
+// bâti sur l'état réel (jamais « relance faite »). `aucune` : la relance reste due.
+export function finApresRelanceSimulee(etat: EtatConversation, maintenant: Date, f: FaitsEcheance, delais: Delais = DELAIS_DEFAUT): IssueEcheance {
+  if (etat.attenteDe !== 'cliente' || etat.gelee || etat.echeanceLe === null || etat.relances !== 0) return { issue: 'aucune' };
+  const versEquipe = (motif: Extract<IssueEcheance, { issue: 'equipe' }>['motif']): IssueEcheance =>
+    ({ issue: 'equipe', motif, etat: { ...etat, etape: 'equipe', attenteDe: 'equipe', modeleAttendu: null, demandeLe: maintenant.toISOString(), echeanceLe: null } });
+  if (f.reponseDepuis || f.filHumain) return versEquipe('relance_annulee_reponse_ailleurs');
+  const seconde = apresJoursOuvres(new Date(etat.echeanceLe), delais.cloture);
+  if (seconde.getTime() > maintenant.getTime()) return { issue: 'aucune' };
+  return versEquipe(f.garde || etat.reclamationDepuis !== null ? 'garde_fin_attente' : 'attente_sans_reponse');
+}
+
 // --- Gel et « Rendre au service » ---
 // Dès qu'une personne de l'équipe répond (fil HUMAIN), la conversation est gelée : aucune relance, aucune échéance jouée, aucun envoi du moteur.
 export const geler = (etat: EtatConversation): EtatConversation => ({ ...etat, gelee: true, echeanceLe: null });

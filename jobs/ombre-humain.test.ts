@@ -744,6 +744,16 @@ const BRUTE = process.env.SAV_TEST_DATABASE_URL;
 const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 
+describe('ombre : délais de relance illisibles (revue du lot A)', () => {
+  it('une lecture des délais en échec après l\'ouverture du passage le clôt en échec, jamais `en_cours` sans bilan', async () => {
+    const f = faux([cible('a')], { a: repondu('a') });
+    f.deps.delais = async () => { throw new Error('base indisponible'); };
+    const r = await executerOmbre(f.deps, CHAINE);
+    assert.equal(r.issue, 'echec');
+    assert.equal(f.clotures.length, 1, 'le passage démarré est clos');
+  });
+});
+
 describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
   let base: Base;
   let passageReel = 0;
@@ -802,6 +812,43 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     // Relance : déjà calculée, plus une cible ; la ligne n'est jamais réécrite.
     const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
     assert.equal(r2.issue, 'aucune_cible');
+  });
+
+  // H9, tranche 5 : une demande de remboursement en voie 1 sur une commande ancrée, jamais remboursée, devient une fiche SIMULÉE (aucun geste), rattachée
+  // au dossier de la décision rejouée, comptée à part dans le bilan ; rejouée, aucune seconde fiche ; hors voie 1 (non authentifiée), aucune fiche.
+  it('fiche de remboursement simulée : écrite par le vrai stockage, comptée à part, jamais en double ; hors voie 1, aucune', async () => {
+    await base.sql`truncate fiches_remboursement, dossiers_fils, dossiers restart identity cascade`;
+    const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    const demande = (id: string, entetes: Record<string, string>): FilGmail => ({ id, messages: [
+      { ...msg({ id: `${id}-c1`, texte: 'Bonjour, pour ma commande #15400 je voudrais être remboursée, merci.' }), entetes: { 'message-id': `<${id}-c1@exemple.test>`, ...entetes } },
+      equipe(`${id}-e1`),
+    ] });
+    const avecDossier = async (filId: string): Promise<number> => {
+      const id = await decisionReelle(filId, `${filId}-c1`);
+      const [d] = await base.sql`insert into dossiers (commande, etat, maj_le) values ('#15400', 'HUMAIN', now()) returning id`;
+      await base.sql`update decisions set dossier_id = ${d!.id} where id = ${id}`;
+      return d!.id as number;
+    };
+    const d1 = await avecDossier('r1');
+    await avecDossier('r2');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const rembourse: SortieClassifieur = { ...nonRecu, intention: 'autre_sav', numero: '15400', passages: ['je voudrais être remboursée'] };
+    const src = sourcesFaux({ r1: demande('r1', AUTH), r2: demande('r2', {}) }, () => ok(rembourse));
+    const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    assert.equal(r.issue, 'fait');
+    const fiches = await base.sql`select dossier_id, commande, regle, simulee, etat, montant_propose_centimes, deja_rembourse_centimes, manques from fiches_remboursement`;
+    assert.deepEqual(fiches.map((f) => [f.dossier_id, f.commande, f.regle, f.simulee, f.etat, f.montant_propose_centimes, f.deja_rembourse_centimes]), [[d1, '#15400', 'sans_regle', true, 'a_valider', null, 0]], 'une seule fiche, simulée, sans règle (commande expédiée : seule l’annulation avant tout colisage a une règle), déjà remboursé gardé à 0 ; le fil non authentifié n’en a aucune');
+    assert.equal(r.comptes.ombre_fiche_remboursement_creee, 1, 'comptée à part dans le bilan du passage d’ombre');
+    assert.deepEqual(Object.keys(r.comptes).filter((k) => k.startsWith('ombre_fiche_')), ['ombre_fiche_remboursement_creee'], 'le fil hors voie 1 n’a tenté aucune fiche');
+    const [p] = await base.sql`select comptes from passages where id = ${r.passageId}`;
+    assert.equal(p!.comptes.ombre_fiche_remboursement_creee, 1);
+    // Rejouée sous une autre version (nouveau calcul) : la même fiche, jamais une seconde.
+    await base.sql`delete from simulations`;
+    await base.sql`delete from routes_ombre`;
+    await base.sql`delete from essais_ombre`;
+    const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    assert.equal(r2.comptes.ombre_fiche_remboursement_existe, 1);
+    assert.equal((await base.sql`select count(*)::int as n from fiches_remboursement`)[0]!.n, 1);
   });
 
   // Pièce jointe non demandée (R2.2, mesure) : le vrai stockage reçoit A et B lus sur le texte (comparable), mais la catégorie affichée (sous_categories,

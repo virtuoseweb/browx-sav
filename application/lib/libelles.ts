@@ -272,6 +272,7 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   envoi_annule_conversation_deux_questions: 'Réponse annulée : une question attend déjà la cliente (jamais deux de suite)',
   envoi_annule_conversation_relance_hors_echeance: 'Réponse annulée : une relance ne part qu\'à son échéance',
   envoi_annule_conversation_sujet_pris: 'Réponse annulée : un autre e-mail est déjà prévu ou parti sur ce message',
+  envoi_annule_ombre_seule: 'Réponse annulée : réponse type en ombre seule (T19 à T22), jamais envoyée par le service',
   // Revue adverse du 2026-11-17, tour 2 : commande relue dans Shopify juste avant le ticket F2 ou F3 d'un dossier validé (jobs/actions.ts).
   ticket_commande_deja_traitee: 'Réclamation non envoyée : commande annulée, remboursée, retournée ou introuvable dans Shopify',
   ticket_commande_illisible: 'Réclamation non envoyée : commande illisible dans Shopify',

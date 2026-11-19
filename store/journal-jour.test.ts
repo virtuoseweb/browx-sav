@@ -303,7 +303,7 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     const coupe = await produireRapport(base, mercredi, async () => 'coupe');
     assert.equal(coupe.issue, 'coupe');
     assert.deepEqual(await lireRepereEnBase(base.db), fenetreDuRapport(null, mercredi), 'envoi coupé : le repère avance');
-    for (const table of ['validations_dossier', 'mails_futurlog']) {
+    for (const table of ['validations_dossier', 'mails_futurlog', 'fiches_remboursement']) {
       await base.sql.unsafe(`alter table ${table} rename to ${table}_cache`);
       try {
         await assert.rejects(produireRapport(base, mercredi, async () => 'coupe'), new RegExp(`tables absentes : ${table}`));
@@ -312,5 +312,33 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
       }
     }
     await base.sql`delete from parametres`;
+  });
+
+  // H9, tranche 5 : fiches de feu vert du remboursement, par le vrai chemin (vrai magasin, lireJournal, construireRapportQuotidien) : à valider et à faire
+  // dans Shopify en tête (état présent), gestes de la fenêtre, fiches d'essai à part ; aucun n° de commande, montant ni motif dans l'e-mail.
+  it('remboursements : à valider en tête avec l’ancienneté, gestes de la fenêtre, essais à part, aucune donnée de la fiche dans l’e-mail', async () => {
+    const { creerFiche, validerFiche, refuserFiche } = await import('./remboursements.ts');
+    await base.sql`truncate fiches_remboursement restart identity`;
+    const d1 = await dossier({ majLe: DEBUT2 });
+    const d2 = await dossier({ majLe: DEBUT2 });
+    const d3 = await dossier({ majLe: DEBUT2 });
+    const a = await creerFiche(base.db, { dossierId: d1, commande: '#15432', regle: 'non_retire_revenu', simulee: false, montants: { totalPaye: 5000, portInitial: 590, dejaRembourse: 0 } });
+    const b = await creerFiche(base.db, { dossierId: d2, commande: '#15433', regle: 'sans_regle', simulee: false, montants: {} });
+    const c = await creerFiche(base.db, { dossierId: d3, commande: '#15434', regle: 'sans_regle', simulee: false, montants: {} });
+    await creerFiche(base.db, { dossierId: d3, commande: '#15435', regle: 'sans_regle', simulee: true, montants: {} });
+    await base.sql`update fiches_remboursement set cree_le = ${new Date(DANS2.getTime() - 3 * JOUR_MS).toISOString()}::timestamptz where id = ${a.id}`;
+    await base.sql`update fiches_remboursement set cree_le = ${DANS2.toISOString()}::timestamptz where id <> ${a.id}`;
+    await validerFiche(base.db, { id: b.id, auteur: 'myriam@exemple.test', le: DANS2 });
+    await refuserFiche(base.db, { id: c.id, auteur: 'cindy@exemple.test', motif: 'motif interne 15434 à ne jamais montrer', le: DANS2 });
+    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2);
+    assert.deepEqual(j.remboursements?.ouvertes.map((o) => [o.dossierId, o.etat]), [[d1, 'a_valider'], [d2, 'a_faire_shopify']]);
+    const texte = construireRapportQuotidien(j).texte;
+    assert.match(texte, /^À faire par l’équipe\n- Remboursements à valider : 1, le plus ancien depuis 3\sjours\.\n- Remboursements validés, à faire dans Shopify : 1, le plus ancien depuis moins d’un jour\./m);
+    assert.match(texte, /- Fiches de remboursement préparées : 2\./, 'créées dans la fenêtre : la plus ancienne en est sortie');
+    assert.match(texte, /- Remboursements validés par l’équipe : 1\./);
+    assert.match(texte, /- Remboursements refusés par l’équipe : 1\./);
+    assert.match(texte, /- Fiches de remboursement en essai \(rien n’est demandé à l’équipe\) : 1\./);
+    assert.doesNotMatch(texte, /1543|motif interne|50,00|44,10|exemple\.test/);
+    await base.sql`truncate fiches_remboursement restart identity`;
   });
 });

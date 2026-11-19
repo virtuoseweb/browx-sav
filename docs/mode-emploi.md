@@ -77,8 +77,8 @@ Si rien ne vous attend : « Rien ne vous attend. Je vous préviens ici dès qu�
 Sous « Depuis 24 h », le lien « Voir le journal du jour : tout ce que le service a fait » ouvre le journal.
 Le journal reprend les lignes du rapport du soir, mais sur une journée, de minuit à minuit. Le rapport du soir, quand son envoi est ouvert, couvre de 17 h 45 la veille à 17 h 45 : pour retrouver ses lignes, ouvrez la veille et aujourd’hui.
 
-- **À faire par l’équipe** : aujourd’hui seulement, les réclamations Futurlog à valider ; puis les demandes laissées à l’équipe ce jour-là, comptées une fois par demande ; enfin « Modèle prêt, valeur à renseigner », par réponse type : en simulation, le service aurait choisi une réponse dont une valeur reste à écrire dans Réponses types.
-- **Ce que le service a fait seul** (ou « aurait fait ») : les réponses par réponse type, les réclamations Futurlog, les réponses prévues puis annulées, les brouillons posés dans Gmail, les demandes closes, les messages classés sans réponse et les e-mails ignorés.
+- **À faire par l’équipe** : aujourd’hui seulement, les remboursements à valider et ceux validés, à faire dans Shopify, avec l’ancienneté du plus ancien ; les réclamations Futurlog à valider ; puis les demandes laissées à l’équipe ce jour-là, comptées une fois par demande ; enfin « Modèle prêt, valeur à renseigner », par réponse type : en simulation, le service aurait choisi une réponse dont une valeur reste à écrire dans Réponses types.
+- **Ce que le service a fait seul** (ou « aurait fait ») : les fiches de remboursement préparées, validées, refusées et faites dans Shopify par l’équipe, et celles préparées en essai ; les réponses par réponse type, les réclamations Futurlog, les réponses prévues puis annulées, les brouillons posés dans Gmail, les demandes closes, les messages classés sans réponse et les e-mails ignorés.
 - **Demandes en attente, en ce moment** : aujourd’hui seulement, celles qui attendent Futurlog et celles qui attendent la cliente, comptées par demande, avec l’ancienneté de la plus ancienne. Une réclamation que Futurlog a dite réglée n’y est plus. Le service attend et suit, il ne relance pas Futurlog. Quand le suivi des conversations aura des demandes (aujourd’hui en essai, rien n’est envoyé), une ligne « Suivi des conversations (en essai, rien n’est envoyé), en attente » les compte par type (cliente, Futurlog, équipe), avec l’ancienneté de la plus ancienne.
 - **Anomalies** : alertes, tournées en échec, réponses ou réclamations refusées ou incertaines ; aujourd’hui, les sujets en pause automatique, par leur nom.
 
@@ -223,6 +223,24 @@ Tant que l’envoi automatique est coupé pour ce type de demande, la validation
 Le bouton est grisé, avec la raison, si vous vous occupez de la demande (rendez-la au service d’abord), si la cliente n’a envoyé aucune pièce lisible ou si la validation est indisponible pour le moment.
 Si la cliente a écrit entre-temps, l’écran dit : « La cliente a écrit entre-temps : relisez son message avant de valider. »
 Ne pas valider ne fait rien partir : la demande reste à vous.
+
+### Remboursement à valider
+
+Le service ne rembourse jamais. Quand il conclut qu’un remboursement est dû, il prépare une fiche ; c’est vous qui remboursez, dans Shopify.
+**Pour l’instant, aucune fiche ne vous est demandée** : le service prépare ses fiches en essai, pour vérifier ses calculs. Elles se lisent en bas de la page « Remboursements à valider », sous « Préparés en essai », sans aucun bouton. Simon vous dira quand les vraies fiches arriveront.
+
+Une fiche dit, en clair : la commande, pourquoi le remboursement est dû, comment le montant est calculé, le montant proposé et ce qui était déjà remboursé quand la fiche a été préparée.
+Quand le service n’a pas pu lire un montant, la fiche le dit (« Le service n’a pas pu lire : … ») et le montant est « À fixer par vous dans Shopify ». Si une partie de la commande a déjà été remboursée, la fiche ne propose aucun montant : vérifiez dans Shopify ce qui reste à rembourser. Sur une fiche d’essai, le montant est « Non calculé (essai) ».
+Le service ne prépare pas de fiche quand la cliente demande seulement où en est son remboursement, ni quand elle écrit qu’elle ne veut pas être remboursée.
+
+Les fiches à traiter se trouvent sur la page « Remboursements à valider » (lien « … remboursement(s) à valider » sur Aujourd’hui, dans « À vous ») et sur la page de la demande, qui porte aussi le lien « Voir tous les remboursements à valider ». Elles comptent aussi dans « Un geste de votre équipe », même si la demande a été close. Tant qu’une fiche n’est pas faite ou refusée, la demande n’est jamais close faute de nouvelles.
+
+1. **Je valide ce remboursement** : cochez « Je confirme : j’ai vérifié la commande et le montant », puis cliquez. Valider ne rembourse rien.
+2. La fiche passe à « À faire dans Shopify » et donne la marche à suivre : ouvrir la commande (lien « Ouvrir la commande dans Shopify »), vérifier ce qui a déjà été remboursé, rembourser le montant.
+3. Revenez sur la fiche et cliquez sur **Je l’ai fait dans Shopify**. La fiche est close.
+
+Pour refuser : écrivez pourquoi (3 à 500 caractères), puis **Je refuse**. Rien n’est fait dans Shopify.
+Votre nom et l’heure sont gardés à chaque geste. Si votre collègue a déjà agi sur la fiche, l’écran dit « Une autre personne s’en est déjà occupée : la fiche est à jour. »
 
 ## 7. Quand vous répondez directement dans Gmail
 

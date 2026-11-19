@@ -39,6 +39,29 @@ describe('etatApresRang : ce que le service aurait laissé après un rang', () =
     assert.deepEqual([tot.conversation?.relances, tot.conversation?.attenteDe], [0, 'equipe'], 'réponse avant l\'échéance : aucune relance');
     assert.deepEqual(etatSimuleLu(JSON.parse(JSON.stringify(r2))), r2);
   });
+  it('RELANCE-SIMULEE-DELAI : la chaîne lit les délais réglés (échéance de la question, puis délai de clôture après la relance) ; absents : défaut du registre', () => {
+    const regles = { relance: 2, cloture: 30, fin: 'clore' as const };
+    const r1 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T9', actions: [] }, LE, { relanceValidee: () => false, garde: true, delais: regles });
+    assert.equal(r1.conversation?.echeanceLe, '2026-11-13T07:00:00.000Z', 'deux jours ouvrés (11 novembre férié), pas quatre');
+    const q = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T4', actions: [] }, LE);
+    const tard = new Date(LE.getTime() + 35 * 86_400_000);
+    const valide = { relanceValidee: () => true, garde: true };
+    const defaut = etatApresRang(q, { routeAujourdhui: 'exception', codeMessage: null, actions: [] }, tard, valide);
+    assert.deepEqual([defaut.conversation?.attenteDe, defaut.conversation?.demandeLe], ['equipe', '2026-11-23T07:00:00.000Z'],
+      'défaut : relance au 17, fin d\'attente quatre jours ouvrés après, l\'équipe reprend avant le rang');
+    const long = etatApresRang(q, { routeAujourdhui: 'exception', codeMessage: null, actions: [] }, tard, { ...valide, delais: regles });
+    assert.deepEqual([long.conversation?.attenteDe, long.conversation?.demandeLe], ['equipe', tard.toISOString()],
+      'clôture réglée à 30 jours ouvrés : l\'attente court encore, c\'est la réponse du rang qui la termine');
+  });
+  it('RESERVATION-REFUS-OMBRE : un envoi simulé que reserverEnvoi refuserait (deux questions de suite) est rapporté, l\'état reste inchangé', () => {
+    const refus: string[] = [];
+    const f = { relanceValidee: () => false, garde: true, refus: (m: string, code: string) => refus.push(`${m}:${code}`) };
+    const r1 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T9', actions: [] }, LE, f);
+    assert.deepEqual(refus, []);
+    const r2 = etatApresRang(r1, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T9', actions: [] }, new Date(LE.getTime() + 3_600_000), f);
+    assert.deepEqual(refus, ['deux_questions:T9'], 'la réponse passe à l\'équipe ; une seconde question est refusée');
+    assert.equal(r2.conversation?.attenteDe, 'equipe');
+  });
   it('revue adverse 3c : rang 1 T2 et F1, rang 2 T9 (question) : la réclamation ouverte reste dans l\'état simulé, et l\'état tient dans la table', () => {
     const r1 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T2', actions: ['F1'] }, LE);
     assert.deepEqual([r1.conversation?.attenteDe, r1.conversation?.reclamationDepuis], ['futurlog', LE.toISOString()]);

@@ -32,7 +32,7 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
   before(async () => { base = ouvrir(URL_BASE!); });
   after(async () => { await base?.fermer(); });
   beforeEach(async () => {
-    await base.sql`truncate conversations, etapes_conversation, dossiers_fils, dossiers, fils, journal_reglages, modeles_versions, parametres, envois restart identity cascade`;
+    await base.sql`truncate conversations, etapes_conversation, dossiers_fils, dossiers, fils, journal_reglages, modeles_versions, parametres, envois, envois_manuels restart identity cascade`;
   });
 
   let n = 0;
@@ -107,24 +107,63 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
     assert.equal((await lireConversation(base.db, d.id))!.etat.gelee, true);
   });
 
-  it('échéance : une seule relance (en ombre, issue « prevu », aucune ligne dans envois), rejouer ne double rien, puis l\'équipe reprend (commande gardée)', async () => {
+  it('échéance : une seule relance (en ombre, issue « prevu », aucune ligne dans envois), rejouer ne double rien ; ECHEANCE-OMBRE-ETAT : l\'état d\'après relance n\'est jamais écrit, la relance reste due', async () => {
     await valider('T27');
     const d = await dossier({ commande: '#15400' });
     await poserConversation(base.db, d.id, question(T0), null);
+    const avant = (await lireConversation(base.db, d.id))!;
     const b1 = await jouerEcheances(base.db, plus(10));
     assert.deepEqual([b1.relances, b1.equipe, b1.closes], [1, 0, 0]);
     const c1 = (await lireConversation(base.db, d.id))!;
-    assert.equal(c1.etat.relances, 1);
-    assert.ok(Date.parse(c1.etat.echeanceLe!) > plus(10).getTime());
+    assert.deepEqual([c1.etat, c1.version], [avant.etat, avant.version], 'rien n\'est parti : la conversation garde son état et son échéance');
+    assert.equal(c1.etat.relances, 0);
     assert.deepEqual((await etapes(d.id)).map((e) => [e.source, e.issue, e.code_modele]), [['echeance', 'prevu', 'T27']]);
     const b2 = await jouerEcheances(base.db, plus(10));
-    assert.deepEqual([b2.lues, b2.relances], [0, 0], 'rejoué le même jour : rien d\'échu');
-    const b3 = await jouerEcheances(base.db, plus(30));
-    assert.deepEqual([b3.relances, b3.equipe, b3.closes], [0, 1, 0], 'seconde échéance : jamais une seconde relance ; commande connue = garde');
-    assert.equal((await lireConversation(base.db, d.id))!.etat.attenteDe, 'equipe');
+    assert.deepEqual([b2.lues, b2.relances, b2.deja], [1, 0, 1], 'rejoué : la même échéance est relue, jamais une seconde ligne');
+    // Seconde échéance que la relance aurait ouverte : 4 jours ouvrés après la première (vendredi 6 novembre), soit le vendredi 13 à 9 h, plus(11).
+    const b3 = await jouerEcheances(base.db, new Date(plus(11).getTime() - 60_000));
+    assert.deepEqual([b3.relances, b3.equipe, b3.closes, b3.deja], [0, 0, 0, 1], 'une minute avant la seconde échéance : la relance reste due');
+    const b4 = await jouerEcheances(base.db, plus(11));
+    assert.deepEqual([b4.relances, b4.equipe, b4.closes], [0, 1, 0], 'seconde échéance : jamais une seconde relance ; commande connue = garde, l\'équipe reprend');
+    const c4 = (await lireConversation(base.db, d.id))!.etat;
+    assert.deepEqual([c4.attenteDe, c4.echeanceLe, c4.relances], ['equipe', null, 0], 'l\'état écrit ne dit jamais « relance faite »');
+    assert.deepEqual((await etapes(d.id)).map((e) => [e.evenement, e.issue]), [[`echeance:${avant.etat.echeanceLe}`, 'prevu'], [`echeance:${avant.etat.echeanceLe}:fin`, 'equipe']]);
+    assert.deepEqual((await jouerEcheances(base.db, plus(31))).lues, 0, 'rendu à l\'équipe : plus jamais lu');
     assert.equal(await envois(), 0, 'le job n\'écrit jamais dans envois');
     assert.equal((await base.sql`select clos_le from dossiers where id = ${d.id}`)[0]!.clos_le, null, 'ni dans dossiers');
   });
+
+  it('ECHEANCE-OMBRE-ETAT : après une relance d\'ombre, sans commande ni réclamation, jamais de clôture (la cliente n\'a rien reçu) : l\'équipe reprend', async () => {
+    await valider('T27');
+    const d = await dossier();
+    await poserConversation(base.db, d.id, question(T0), null);
+    assert.equal((await jouerEcheances(base.db, plus(10))).relances, 1);
+    const b = await jouerEcheances(base.db, plus(30));
+    assert.deepEqual([b.equipe, b.closes], [1, 0]);
+    assert.equal((await lireConversation(base.db, d.id))!.etat.etape, 'equipe');
+  });
+
+  for (const cas of ['reponse_autre_fil', 'fil_humain', 'message_equipe'] as const) {
+    it(`ECHEANCE-OMBRE-ETAT : après une relance d'ombre (ligne « prevu »), ${cas} rend le dossier à l'équipe au passage suivant`, async () => {
+      await valider('T27');
+      const d = await dossier({ hache: 'h1', commande: '#15400' });
+      await poserConversation(base.db, d.id, question(T0), null);
+      assert.equal((await jouerEcheances(base.db, plus(10))).relances, 1);
+      const apres = (h: number): Date => new Date(plus(10).getTime() + h * 3_600_000);
+      if (cas === 'message_equipe') {
+        await base.sql`insert into envois_manuels (fil_id, dossier_id, auteur, message_gmail, demandeur_hache, empreinte, message_id, statut, cree_le, envoye_le)
+          values (${d.fil}, ${d.id}, ${EQUIPE}, 'mm', 'h', ${'b'.repeat(64)}, '<mm@exemple.test>', 'envoye', ${apres(1).toISOString()}::timestamptz, ${apres(1).toISOString()}::timestamptz)`;
+      } else {
+        const autre = await dossier({ hache: 'h1', dernierAuteur: 'cliente', dernierLe: apres(1) });
+        if (cas === 'fil_humain') await base.sql`update fils set etat = 'HUMAIN' where id = ${autre.fil}`;
+      }
+      const b = await jouerEcheances(base.db, apres(2));
+      assert.deepEqual([b.lues, b.relances, b.equipe, b.deja], [1, 0, 1, 0], 'avant la seconde échéance (plus(11)) : la réponse rend la main tout de suite');
+      const c = (await lireConversation(base.db, d.id))!.etat;
+      assert.deepEqual([c.attenteDe, c.echeanceLe, c.relances], ['equipe', null, 0]);
+      assert.deepEqual((await etapes(d.id)).map((e) => e.issue), ['prevu', 'equipe']);
+    });
+  }
 
   it('fin d\'attente sans commande ni réclamation : clôture de la conversation selon le réglage (défaut « clore ») ; réglage « equipe » lu dans parametres', async () => {
     await valider('T27');
@@ -192,6 +231,38 @@ describe('conversations (tranche 3c) sur base jetable', { skip: URL_BASE ? false
     await dossier({ hache: 'h1', dernierAuteur: 'cliente', dernierLe: plus(2) });
     const b = await jouerEcheances(base.db, plus(10));
     assert.deepEqual([b.relances, b.equipe], [0, 2]);
+  });
+
+  it('G6-ENVOIS-LUS : un envoi d\'une autre réponse type ou un message de l\'équipe (même en brouillon) après la demande annule la relance, fil non relu ; l\'envoi de la question elle-même ne l\'annule pas', async () => {
+    await valider('T27');
+    const [p] = await base.sql`insert into passages (statut, mode) values ('reussi', 'envoi') returning id`;
+    const envoi = async (d: { id: number; fil: string }, code: string, statut: string, le: Date, dossierId: number | null = d.id): Promise<void> => {
+      const [x] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, decide_le)
+        values (${p!.id}, ${d.fil}, ${`m${++n}`}, 'v', 'modele_brow_x', 'modele_brow_x', '[]'::jsonb, 'x', 'x', false, ${dossierId}, now()) returning id`;
+      await base.sql`insert into envois (passage_id, decision_id, fil_id, message_gmail, code_message, modele, message_id, statut, dossier_id, cree_le, envoye_le)
+        values (${p!.id}, ${x!.id}, ${d.fil}, ${`m${n}`}, ${code}, 'x', ${`<e${n}@exemple.test>`}, ${statut}, ${dossierId}, ${le.toISOString()}::timestamptz, ${statut === 'envoye' ? le.toISOString() : null}::timestamptz)`;
+    };
+    const question23 = await dossier();
+    await poserConversation(base.db, question23.id, question(T0), null);
+    await envoi(question23, 'T23', 'envoye', new Date(T0.getTime() + 60_000)); // horodatage de l'envoi un peu après la demande (réconciliation) : jamais une réponse
+    const autre = await dossier();
+    await poserConversation(base.db, autre.id, question(T0), null);
+    await envoi(autre, 'T6', 'envoye', plus(1));
+    const enVol = await dossier();
+    await poserConversation(base.db, enVol.id, question(T0), null);
+    await envoi(enVol, 'T6', 'planifie', plus(1));
+    const manuel = await dossier();
+    await poserConversation(base.db, manuel.id, question(T0), null);
+    await base.sql`insert into envois_manuels (fil_id, dossier_id, auteur, message_gmail, demandeur_hache, empreinte, message_id, statut, cree_le)
+      values (${manuel.fil}, ${manuel.id}, ${EQUIPE}, 'mm', 'h', ${'b'.repeat(64)}, '<mm@exemple.test>', 'brouillon_prevu', ${plus(1).toISOString()}::timestamptz)`;
+    const annule = await dossier();
+    await poserConversation(base.db, annule.id, question(T0), null);
+    await envoi(annule, 'T6', 'annule', plus(1));
+    const b = await jouerEcheances(base.db, plus(10));
+    assert.deepEqual([b.lues, b.relances, b.equipe], [5, 2, 3], 'la question elle-même et un envoi annulé laissent la relance ; les trois autres l\'annulent');
+    const relances = (await base.sql`select dossier_id from etapes_conversation where issue = 'prevu' order by dossier_id`).map((l) => l.dossier_id);
+    assert.deepEqual(relances, [question23.id, annule.id]);
+    assert.equal(await envois(), 4, 'le job n\'écrit jamais dans envois (seulement les lignes posées par le test)');
   });
 
   it('G13 (H10 c) : une attente de Futurlog est encore ouverte à J+31, jamais relancée ; un dossier sans attente est clos ; la vue des attentes la compte', async () => {

@@ -68,6 +68,12 @@ export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'rattachement_pieces
 // Revue adverse du lot 12 (2026-11-17) : T19 à T22 sont des brouillons non validés par Brow.X, et leurs flux (flux_1, question_produit) portent des modèles
 // validés : ouvrir un réglage pour T11 ou T15 les enverrait aussi. Fermés ici jusqu'à la validation (retirer le code d'ici alors).
 export const MESSAGES_BLOQUES: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T22'];
+// Porte « ombre seule » (lot A, 2026-11-19), défense en profondeur : T19 à T22 restent choisis en ombre (route d'ombre du routeur, choix du moteur), et
+// mesurés comme une exception (route du jour) tant qu'ils restent aussi dans MESSAGES_BLOQUES ; quoi qu'il en soit, AUCUN
+// chemin d'envoi réel ne les accepte, indépendamment de MESSAGES_BLOQUES et de la route du jour : double garde de jobs/actions.ts, à la planification
+// (planifierDecision, compte `envoi_refuse_ombre_seule`) et à l'exécution d'une ligne due (executerUn, annulation `ombre_seule` avec exception), chacune
+// prouvée seule (jobs/actions.test.ts). Sortir un code d'ici exige la validation de son texte par Brow.X (question 9.8) ET la mesure en ombre.
+export const MESSAGES_OMBRE_SEULE: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T22'];
 
 // Réponses d'attente (lot 5, 2026-11-16) : le modèle dit lui-même « notre équipe reviendra vers vous ». Après son envoi, la demande reste à l'équipe :
 // l'exécuteur écrit l'exception `reponse_attente_suite_equipe` dans la même transaction que l'issue (jobs/actions.ts), l'envoi manuel de l'équipe

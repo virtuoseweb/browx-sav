@@ -77,7 +77,7 @@ import type { CommandeShopify } from '../connectors/shopify.ts';
 import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
 import { partNonLatine } from '../core/route.ts';
 import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, conversationLue, echeancesSimulees } from '../core/conversation.ts';
-import type { EtatConversation } from '../core/conversation.ts';
+import type { Delais, EtatConversation, RefusEnvoi } from '../core/conversation.ts';
 import { lireCorpsFuturlog } from '../core/futurlog-mail.ts';
 import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
 import { estJourOuvre, partiesParis } from '../core/route/calendrier.ts';
@@ -1015,17 +1015,24 @@ export const envoiSimule = (s: Pick<Sortie, 'routeAujourdhui' | 'codeMessage'>):
 // le rang est une réponse de la cliente (lue « autre » : le texte n'est pas relu ici, toute réponse annule l'échéance et termine une attente de la cliente
 // vers l'équipe), puis l'envoi simulé et la réclamation F1 produisent l'état (apresEnvoi ; un envoi refusé, deux questions de suite par exemple, laisse
 // l'état inchangé). Une relance simulée se lit dans la conversation laissée (relances = 1), jamais envoyée.
-export interface FaitsEcheanceSimulee { relanceValidee: (code: string) => boolean; garde: boolean }
+// RELANCE-SIMULEE-DELAI : `delais`, les délais réglés par l'équipe (store/conversations.ts lireDelais, lus une fois par exécution d'ombre) ; absents :
+// délais par défaut du registre. RESERVATION-REFUS-OMBRE : `refus` reçoit chaque refus du producteur d'état (deux questions de suite, conversation
+// gelée, relance hors échéance), les mêmes que reserverEnvoi oppose à un envoi réel ; le refus `sujet_pris` (une autre ligne prévue sur le même sujet,
+// lu en base) n'a pas d'équivalent simulé.
+export interface FaitsEcheanceSimulee { relanceValidee: (code: string) => boolean; garde: boolean; delais?: Delais; refus?: (motif: RefusEnvoi, code: string) => void }
 const ECHEANCES_FERMEES: FaitsEcheanceSimulee = { relanceValidee: () => false, garde: true };
 function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'routeAujourdhui' | 'codeMessage' | 'actions'>, le: Date, f: FaitsEcheanceSimulee): EtatConversation {
   let c = CONVERSATION_INITIALE;
   if (avant !== null) {
     const depart = avant.conversation ?? CONVERSATION_INITIALE;
     const code = depart.modeleAttendu === null ? undefined : RELANCE_DE[depart.modeleAttendu];
-    const ech = echeancesSimulees(depart, le, { relanceValidee: code !== undefined && f.relanceValidee(code), garde: f.garde });
+    const ech = echeancesSimulees(depart, le, { relanceValidee: code !== undefined && f.relanceValidee(code), garde: f.garde }, f.delais);
     c = apresReponse(ech.etat, 'autre', le);
   }
-  const produire = (code: string): void => { const r = apresEnvoi(c, code, le); if (!('refus' in r)) c = r.etat; };
+  const produire = (code: string): void => {
+    const r = apresEnvoi(c, code, le, f.delais);
+    if ('refus' in r) f.refus?.(r.refus, code); else c = r.etat;
+  };
   if (envoiSimule(sortie)) produire(sortie.codeMessage!);
   if (sortie.actions.includes('F1')) produire('F1');
   return c;

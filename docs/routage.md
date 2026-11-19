@@ -776,8 +776,16 @@ comprend le veto remboursement de T1, T10, T11 et T12 (lot voisin, non commité)
   réclamation, un mail Futurlog « resolue » la lève (clé `mail_futurlog:<id>`). Au passage, le message suivant de la cliente est lu dans l'état
   de sa conversation (`lireReponse` et G14, `lireReponseEnBase`, hors rejeu) ; un message tardif garde le lien vers le dossier clos (`rattache_a`).
   Le job d'échéance tourne dans le passage sous l'interrupteur `echeances_actives`, coupé par défaut, réservé à l'administration ; la relance due
-  reste journalisée `prevu`, jamais envoyée (suite `ECHEANCE-RELANCE-ENVOI`). La chaîne d'ombre simule la relance et la fin d'attente entre deux
-  rangs (`echeancesSimulees`, `RELANCE-SIMULEE`).
+  reste journalisée `prevu`, jamais envoyée (suite `ECHEANCE-RELANCE-ENVOI`), et l'état de la conversation n'est pas changé : la relance reste due
+  (`ECHEANCE-OMBRE-ETAT`, lot A du 2026-11-19) ; ensuite une réponse ailleurs, un fil HUMAIN ou la seconde échéance qu'elle aurait ouverte rendent la
+  main à l'équipe, jamais une clôture (`finApresRelanceSimulee`, ligne `echeance:<date>:fin`). Un envoi d'une autre réponse type ou un message de l'équipe (`envois`, `envois_manuels`, en vol
+  compris) vers le même demandeur après la question annule la relance (`G6-ENVOIS-LUS`). La chaîne d'ombre simule la relance et la fin d'attente
+  entre deux rangs (`echeancesSimulees`, `RELANCE-SIMULEE`), aux délais réglés par l'équipe (`RELANCE-SIMULEE-DELAI`), et compte chaque envoi
+  simulé que `reserverEnvoi` refuserait (`ombre_refus_reservation_<refus>`, compteur agrégé du passage seulement, lu par aucun écran ; `sujet_pris` n'a
+  pas d'équivalent simulé ; suite `RESERVATION-REFUS-OMBRE`).
+  T19 à T22 sont « ombre seule » (`MESSAGES_OMBRE_SEULE`, `core/route/types.ts`) : jamais planifiés ni exécutés par
+  `jobs/actions.ts` (deux gardes, chacune prouvée seule), indépendamment de `MESSAGES_BLOQUES`. Défense en profondeur : tant que T19 à T22 restent aussi dans `MESSAGES_BLOQUES`, l'ombre les
+  mesure comme une exception (route du jour `exception`), pas comme un « aurait répondu » ; ces deux gardes ne jouent que le jour où ils en sortiront.
 - **Budget** (G16) : au plus 20 décisions par exécution d'ombre (`PLAFOND_APPELS_PASSAGE`, au plus 100 requêtes), aucun appel au plafond mensuel ou
   après une erreur fatale. Plafond mensuel atteint au départ : l'exécution tourne moteur coupé, sous la version du moteur coupé (compte
   `moteur_plafond_mensuel`) ; budget épuisé en cours : l'exécution s'arrête (compte `moteur_budget_epuise`), les fils restants seront simulés plus

@@ -9,10 +9,10 @@
 # Les bases se créent et se suppriment par scripts/base-jetable.mjs (paquet « postgres » de la racine) : aucun client psql ni createdb requis.
 # Échoue si un fichier échoue, si application/lib/contrats-chiffres.spec.ts est absent de la liste, si un fichier de la liste n'a pas de plancher dans plancher_de
 # ou passe moins que lui, ou si le total des tests passés tombe sous MIN_TOTAL. Un describe sauté n'entre pas dans « skipped » : seul le nombre de pass protège.
-# Planchers mesurés le 2026-11-19 sur Postgres.app 18 : 60 fichiers, 1213 tests passés (revue adverse du branchement 3b et 3c : conversations-branchement +5, réclamation ticket par ticket, ticket ambigu ou prevu, réservation libérée, réservations concurrentes ; demandes-base +1, G13 dans la liste ; journal-jour : deux réclamations ticket par ticket, même nombre ; suites des tranches 3b et 3c : conversations-branchement +16, fichier neuf, migration 0045, producteur d'envoi en transaction, sujet unique, lecture d'une réponse, mail Futurlog résolu, ATTENTE-FUTURLOG-TICKET-CLOTURE à J+31 et J+90, échéances sous interrupteur ; reglages +2, délai de relance et interrupteur des échéances réservé dans les deux sens ; revue adverse des tranches 3b et 3c : conversations +10, réclamation tenue à part, G6 et G7 sur tout le demandeur, gel à deux connexions, retour arrière après une simulation chaînée, journal par demande ; tranches 3b et 3c : conversations +13, fichier neuf, migration 0044, job d'échéance, gel, G13 ; migration-0043 +1, « Valider » refusé sur un modèle à compléter ; revue adverse de la tranche 3a : migration-0043 +1, valeur effacée refusée par le magasin ; ombre-humain +2, étape « valeur à renseigner » par executerOmbre et codes incomplets par la vraie lecture ; tranche 3a, catalogue H10 et H11 : migration-0043 +6 ; revue adverse de la tranche 4 : journal-jour +6 ; tranche 4, rapport quotidien : journal-jour +4 ; revue adverse de la tranche 2 : ombre-humain +2, plafond mensuel du moteur par la vraie lecture ; lot 3 tranche 2 : migration-0041-0042 +6, ombre-humain +3, reglages +2 ; revue de la tranche 1 : simule-base +1, passage rehaussé à 190 ; simule-base +6, ombre-humain +9, migration-0040 +2, lot 3 tranche 1, rejeu chaîné ; validations +1, revue adverse du 2026-11-17, tour 2, commande relue dans Shopify avant le ticket F2 ou F3 ; validations +8, revue adverse du 2026-11-17, ticket F2 sous garde par le vrai module d'écriture ; validations +10, migration 0038, validation humaine F2 et F3 et fiche de l'application ; passage +10, lot 8, pièce non demandée lue, G4 ; revue-simulations +2, lot 6, écarts de T16 et T18 ; chiffres-sav-lecture +1, revue du lot 5, réponse d'attente hors des faits du service ; aujourdhui +27 et demandes-base +1, lot 5, « répondu seule » et demande d'une réponse d'attente sur base ; revue-simulations +2, lot 1 du 2026-11-16, migration 0036 et avis T13 à T18 ; demandes-base +2, lot L0 ; simule-base +7, lot L3 et décisions orphelines ; simule-base +11, lot 0 et sa revue adverse ; revue-simulations +4, ombre-humain +10, lots L0 et L2 et leur revue ; passage +1, lot L1), 0 sauté (MIN_TOTAL = total mesuré, 1213 ; la somme des planchers est inférieure tant que certains fichiers gardent un plancher plus bas que leur mesure). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
+# Planchers mesurés le 2026-11-19 sur Postgres.app 18 : 63 fichiers, 1247 tests passés (revue adverse du lot B : remboursements +4, fiche ouverte à J+31, lien d'Aujourd'hui, borne des essais, déjà remboursé en partie ; lot B, tranche 5, fiche de feu vert du remboursement : remboursements +13, fichier neuf, migration 0046 ; droits-remboursement +7, fichier neuf, gestes par les actions serveur ; ombre-humain +1, fiche simulée par le vrai stockage ; journal-jour +1, fiches dans le rapport ; revue adverse du lot A : conversations +4, fin d'attente après une relance d'ombre ; ombre-humain +1, délais illisibles ; lot A : conversations +1, G6-ENVOIS-LUS ; vue-client-base +1, G13-LECTURES ; valeur-vide-base, fichier neuf, VALEUR-VIDE-BASE ; revue adverse du branchement 3b et 3c : conversations-branchement +5, réclamation ticket par ticket, ticket ambigu ou prevu, réservation libérée, réservations concurrentes ; demandes-base +1, G13 dans la liste ; journal-jour : deux réclamations ticket par ticket, même nombre ; suites des tranches 3b et 3c : conversations-branchement +16, fichier neuf, migration 0045, producteur d'envoi en transaction, sujet unique, lecture d'une réponse, mail Futurlog résolu, ATTENTE-FUTURLOG-TICKET-CLOTURE à J+31 et J+90, échéances sous interrupteur ; reglages +2, délai de relance et interrupteur des échéances réservé dans les deux sens ; revue adverse des tranches 3b et 3c : conversations +10, réclamation tenue à part, G6 et G7 sur tout le demandeur, gel à deux connexions, retour arrière après une simulation chaînée, journal par demande ; tranches 3b et 3c : conversations +13, fichier neuf, migration 0044, job d'échéance, gel, G13 ; migration-0043 +1, « Valider » refusé sur un modèle à compléter ; revue adverse de la tranche 3a : migration-0043 +1, valeur effacée refusée par le magasin ; ombre-humain +2, étape « valeur à renseigner » par executerOmbre et codes incomplets par la vraie lecture ; tranche 3a, catalogue H10 et H11 : migration-0043 +6 ; revue adverse de la tranche 4 : journal-jour +6 ; tranche 4, rapport quotidien : journal-jour +4 ; revue adverse de la tranche 2 : ombre-humain +2, plafond mensuel du moteur par la vraie lecture ; lot 3 tranche 2 : migration-0041-0042 +6, ombre-humain +3, reglages +2 ; revue de la tranche 1 : simule-base +1, passage rehaussé à 190 ; simule-base +6, ombre-humain +9, migration-0040 +2, lot 3 tranche 1, rejeu chaîné ; validations +1, revue adverse du 2026-11-17, tour 2, commande relue dans Shopify avant le ticket F2 ou F3 ; validations +8, revue adverse du 2026-11-17, ticket F2 sous garde par le vrai module d'écriture ; validations +10, migration 0038, validation humaine F2 et F3 et fiche de l'application ; passage +10, lot 8, pièce non demandée lue, G4 ; revue-simulations +2, lot 6, écarts de T16 et T18 ; chiffres-sav-lecture +1, revue du lot 5, réponse d'attente hors des faits du service ; aujourdhui +27 et demandes-base +1, lot 5, « répondu seule » et demande d'une réponse d'attente sur base ; revue-simulations +2, lot 1 du 2026-11-16, migration 0036 et avis T13 à T18 ; demandes-base +2, lot L0 ; simule-base +7, lot L3 et décisions orphelines ; simule-base +11, lot 0 et sa revue adverse ; revue-simulations +4, ombre-humain +10, lots L0 et L2 et leur revue ; passage +1, lot L1), 0 sauté (MIN_TOTAL = total mesuré, 1247 ; la somme des planchers est inférieure tant que certains fichiers gardent un plancher plus bas que leur mesure). Les remonter à chaque ajout de tests, jamais les baisser sans raison.
 set -u
 
-MIN_TOTAL=1213
+MIN_TOTAL=1247
 # Plancher de tests passés PAR FICHIER, un pour chaque fichier trouvé (mesure du 2026-11-16, Postgres.app 18) ; un fichier sans plancher fait échouer le script.
 # Ajouter un fichier sur base = ajouter sa ligne ici (le message d'échec donne le nombre mesuré) et remonter MIN_TOTAL.
 plancher_de() {
@@ -25,6 +25,7 @@ plancher_de() {
     application/lib/avis-action.spec.ts) echo 5 ;;
     application/lib/categorie-jamais-perdue.spec.ts) echo 4 ;;
     application/lib/demandes-base.spec.ts) echo 13 ;;
+    application/lib/droits-remboursement.spec.ts) echo 7 ;;
     application/lib/demandes-clientes-base.spec.ts) echo 15 ;;
     application/lib/demandes-date-reponse.spec.ts) echo 5 ;;
     application/lib/enquete-lue.spec.ts) echo 5 ;;
@@ -34,13 +35,14 @@ plancher_de() {
     application/lib/simule-base.spec.ts) echo 25 ;;
     application/lib/suite-exception.spec.ts) echo 3 ;;
     application/lib/ventes-agregees.spec.ts) echo 15 ;;
+    application/lib/valeur-vide-base.spec.ts) echo 1 ;;
     jobs/dernier-auteur.test.ts) echo 6 ;;
     jobs/ecartes.test.ts) echo 2 ;;
     jobs/identite-passage.test.ts) echo 4 ;;
     jobs/jamais-deux-reponses-freres.test.ts) echo 34 ;;
     jobs/jamais-deux-reponses.test.ts) echo 19 ;;
     jobs/main-fil.test.ts) echo 12 ;;
-    jobs/ombre-humain.test.ts) echo 50 ;;
+    jobs/ombre-humain.test.ts) echo 52 ;;
     jobs/passage.test.ts) echo 190 ;;
     jobs/rattacher-clients.test.ts) echo 3 ;;
     jobs/rattraper-categories.test.ts) echo 9 ;;
@@ -56,10 +58,10 @@ plancher_de() {
     store/campagnes.test.ts) echo 17 ;;
     store/categories.test.ts) echo 22 ;;
     store/chiffres-reglages.test.ts) echo 30 ;;
-    store/conversations.test.ts) echo 23 ;;
+    store/conversations.test.ts) echo 28 ;;
     store/conversations-branchement.test.ts) echo 21 ;;
     store/enquetes.test.ts) echo 10 ;;
-    store/journal-jour.test.ts) echo 10 ;;
+    store/journal-jour.test.ts) echo 11 ;;
     store/envois-manuels.test.ts) echo 14 ;;
     store/migration-0040.test.ts) echo 2 ;;
     store/migration-0041-0042.test.ts) echo 6 ;;
@@ -68,6 +70,7 @@ plancher_de() {
     store/propositions.test.ts) echo 12 ;;
     store/reglages.test.ts) echo 36 ;;
     store/relance-fil.test.ts) echo 7 ;;
+    store/remboursements.test.ts) echo 17 ;;
     store/reponses-equipe.test.ts) echo 8 ;;
     store/revue-simulations.test.ts) echo 36 ;;
     store/simulations-texte.test.ts) echo 10 ;;
@@ -76,7 +79,7 @@ plancher_de() {
     store/validations.test.ts) echo 19 ;;
     store/ventes-lectures.test.ts) echo 13 ;;
     store/ventes.test.ts) echo 33 ;;
-    store/vue-client-base.test.ts) echo 2 ;;
+    store/vue-client-base.test.ts) echo 3 ;;
     *) echo "" ;;
   esac
 }

@@ -74,7 +74,7 @@ export const EMAILS_PRETE = true;
 
 const EQUIPE: readonly EntreeMenu[] = [
   { href: '/', libelle: NAVIGATION.aujourdhui, aussi: ['/journal'] }, // le Journal du jour s'ouvre depuis Aujourd'hui (tranche 4)
-  { href: '/dossiers', libelle: NAVIGATION.demandes },
+  { href: '/dossiers', libelle: NAVIGATION.demandes, aussi: ['/remboursements'] }, // Remboursements à valider (H9, tranche 5) s'ouvre depuis Aujourd'hui et une demande
   { href: '/clients', libelle: NAVIGATION.clientes, aussi: ['/commandes'] },
   { href: '/business', libelle: NAVIGATION.chiffres },
   ...(EMAILS_PRETE ? [{ href: '/emails', libelle: NAVIGATION.emails }] : []),

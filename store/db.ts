@@ -6,7 +6,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { hmac } from '../core/hachage.ts';
 import { MESSAGES_ATTENTE, ROUTES } from '../core/route/types.ts';
-import type { Contexte, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
+import type { Contexte, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import {
   MODES_PASSAGE, alertes, brouillons, curseurs, decisions, envois, fils, observationsColis, parametres, passages, tickets, ticketsSimules,
 } from './schema.ts';
@@ -419,6 +419,8 @@ export interface DecisionEntree {
   tokens: { entree: number; sortie: number } | null;
   demandeurHache: string | null;
   numerosExtraits: string[]; // '#15400', déjà normalisés par l'appelant
+  // Entrée vue par le routeur (null : fil illisible). Lue par la seule ombre (jobs/ombre-humain.ts, fiche de remboursement simulée) ; jamais écrite.
+  entree?: Entree | null;
 }
 
 export function ligneDecision(d: DecisionEntree): typeof decisions.$inferInsert {

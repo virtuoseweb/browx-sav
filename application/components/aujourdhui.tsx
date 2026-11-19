@@ -38,11 +38,13 @@ import type { NomsClients } from '../lib/noms-clients.ts';
 import { nomLuDuFil } from '../lib/nom-affiche.ts';
 import { estAdresseBrowX } from '../../jobs/entree.ts';
 import { DemanderAgentGrand } from './demander-agent.tsx';
+import { nombreAValider } from '../../store/remboursements.ts';
+import { LienRemboursements } from './fiche-remboursement.tsx';
 import { decisionsLuesDesDossiers, requeteAVousAccueil, sujetsDesDossiers } from '../lib/demandes-base.ts';
 import type { DecisionLueDuFil } from '../lib/demandes-base.ts';
 import { filDejaLu, sujetAffiche, titreDate } from '../lib/demandes.ts';
 import { agentBoutiqueOuvert } from './agent-boutique.ts';
-import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, SUJET_AUTRE } from '../lib/vocabulaire-equipe.ts';
+import { AGENT_BOUTIQUE, AUJOURDHUI, BOUTONS, NAVIGATION, PHRASES, REMBOURSEMENT, SUJET_AUTRE } from '../lib/vocabulaire-equipe.ts';
 import { raisonExacte, sujetAffine } from '../lib/vocabulaire-categories.ts';
 import { lireSousCategoriesDeDossiers } from '../../store/sous-categories-lues.ts';
 import type { SousCategorieLue } from '../../store/sous-categories-lues.ts';
@@ -412,6 +414,14 @@ async function BlocAgent() {
   );
 }
 
+// --- Remboursements à valider (H9, tranche 5) ---
+// Une ligne seulement quand une fiche réelle attend le feu vert de l'équipe (les fiches d'essai n'attendent personne, store/remboursements.ts
+// nombreAValider) ; lecture en échec : dite (components/fiche-remboursement.tsx LienRemboursements).
+async function LienRemboursementsAujourdhui() {
+  const n = await nombreAValider(base().db).catch(() => null);
+  return <LienRemboursements n={n} />;
+}
+
 // --- Écran ---
 
 function SqueletteListe() {
@@ -431,6 +441,9 @@ export function Aujourdhui({ role, prenom, maintenant }: { role: Role; prenom: s
 
       <section className="section aj-a-vous" aria-labelledby="titre-a-vous">
         <h2 id="titre-a-vous" className="display-sm">{AUJOURDHUI.titreAVous}</h2>
+        <Suspense fallback={null}>
+          <LienRemboursementsAujourdhui />
+        </Suspense>
         <Suspense fallback={<SqueletteListe />}>
           <AVousDeRepondre role={role} />
         </Suspense>

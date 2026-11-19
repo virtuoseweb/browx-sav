@@ -8,12 +8,12 @@
 // (R4, R11 f), ou dont un envoi ou un ticket le porte.
 // rechercher(saisie) : adresse (hachée ici, jamais rendue ni journalisée), n° de commande ou n° de ticket Futurlog. listeDossiers et
 // derniersClients : la liste des dossiers (ouverts d'abord, règle d'estClos) et les clients actifs, par empreinte.
-import { and, asc, count, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, max, not, or, sql as sqlBrut } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, like, lte, max, not, or, sql as sqlBrut } from 'drizzle-orm';
 import type { CodeAction, CodeMessage, EtatFil } from '../core/route/types.ts';
 import { formaterNumero } from '../core/route/numero.ts';
 import { hacherDemandeur } from './db.ts';
 import type { Db } from './db.ts';
-import { JOURS_CLOTURE_DOSSIER, estClos } from './dossiers.ts';
+import { closEnSql, estClos } from './dossiers.ts';
 import type { DossierLu } from './dossiers.ts';
 import { requeteCampagnesDesDossiers } from './campagnes.ts';
 import { requeteEnvoisManuelsDes } from './envois-manuels.ts';
@@ -406,19 +406,15 @@ export function requeteDossiersDuTicket(db: Pick<Db, 'select'>, ticket: string) 
   return db.select(colonnesDossier).from(dossiers).where(inArray(dossiers.id, parTicket)).orderBy(desc(dossiers.majLe), desc(dossiers.id));
 }
 
-const JOUR_MS = 86_400_000;
-// Borne d'inactivité d'estClos : un dossier sans message depuis JOURS_CLOTURE_DOSSIER jours est clos, même sans clos_le écrit.
-const limiteOuverture = (maintenant: Date): Date => new Date(maintenant.getTime() - JOURS_CLOTURE_DOSSIER * JOUR_MS);
-
-// Ouvert en SQL : la règle d'estClos, la date passant par l'encodage de la colonne.
-const ouvertSql = (borne: Date) => and(isNull(dossiers.closLe), gt(dossiers.majLe, borne))!;
+// Ouvert en SQL : la règle d'estClos (store/dossiers.ts closEnSql, G13-LECTURES) : ni clos_le, ni JOURS_CLOTURE_DOSSIER jours sans activité, sauf réclamation
+// Futurlog ouverte (jamais close par l'inactivité).
+const ouvertSql = (maintenant: Date) => sqlBrut<boolean>`not ${closEnSql(maintenant)}`;
 
 export function requeteListeDossiers(db: Pick<Db, 'select'>, f: FiltreDossiers, maintenant: Date, limite: number, decalage: number) {
-  const borne = limiteOuverture(maintenant);
-  const ouvert = ouvertSql(borne);
+  const ouvert = ouvertSql(maintenant);
   const etat = f.etat === null ? undefined
     : f.etat === 'ouverts' ? ouvert
-    : f.etat === 'clos' ? or(isNotNull(dossiers.closLe), lte(dossiers.majLe, borne))
+    : f.etat === 'clos' ? closEnSql(maintenant)
     : eq(dossiers.etat, f.etat);
   return db.select(colonnesDossier).from(dossiers).where(and(f.flux === null ? undefined : eq(dossiers.flux, f.flux), etat))
     .orderBy(sqlBrut`${ouvert} desc`, desc(dossiers.majLe), desc(dossiers.id)).limit(limite).offset(decalage);
@@ -427,7 +423,7 @@ export function requeteListeDossiers(db: Pick<Db, 'select'>, f: FiltreDossiers, 
 export function requeteDerniersClients(db: Pick<Db, 'select'>, maintenant: Date, limite: number) {
   const dernier = max(dossiers.majLe);
   return db.select({
-    empreinte: dossiers.demandeurHache, dossiers: count(), ouverts: sqlBrut<number>`count(*) filter (where ${ouvertSql(limiteOuverture(maintenant))})`.mapWith(Number),
+    empreinte: dossiers.demandeurHache, dossiers: count(), ouverts: sqlBrut<number>`count(*) filter (where ${ouvertSql(maintenant)})`.mapWith(Number),
     dernier,
   }).from(dossiers).where(isNotNull(dossiers.demandeurHache)).groupBy(dossiers.demandeurHache).orderBy(desc(dernier)).limit(limite);
 }

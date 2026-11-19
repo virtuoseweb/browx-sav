@@ -490,8 +490,9 @@ function FaitParLeService({ x }: { x: DonneesDemande }) {
 
 // `enquete` et `demander` : blocs du lot D1 (enquete-verifiee.tsx), construits par la page ; null : rien de rendu. `autres` : ses autres demandes (autres-demandes.tsx).
 // `validation` : fiche de validation d'une réclamation Futurlog (components/fiche-validation.tsx, construite par la page), sous la conversation.
-export function VueEquipe({ x, enquete = null, demander = null, autres = null, service = null, validation = null }: {
-  x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode;
+// `remboursement` : fiches de feu vert du remboursement de la demande (components/fiche-remboursement.tsx, construites par la page), sous la fiche de validation.
+export function VueEquipe({ x, enquete = null, demander = null, autres = null, service = null, validation = null, remboursement = null }: {
+  x: DonneesDemande; enquete?: ReactNode; demander?: ReactNode; autres?: ReactNode; service?: ReactNode; validation?: ReactNode; remboursement?: ReactNode;
 }) {
   const { d, groupe, sujet, chronologie, maintenant } = x;
   const libelleSujet = sujetAffine(sujetAffiche(sujet), x.sousCategorie);
@@ -576,6 +577,7 @@ export function VueEquipe({ x, enquete = null, demander = null, autres = null, s
             )}
           </section>
           {validation}
+          {remboursement}
           {/* Cartes « Le service aurait… » : ce que le service aurait fait avant chaque réponse de l'équipe ; indépendantes de la lecture de Gmail. */}
           {service}
           <Repondre x={x} />

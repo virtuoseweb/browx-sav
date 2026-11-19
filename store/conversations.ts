@@ -12,6 +12,7 @@ import type { AttenteDe, Delais, EtatConversation, FinAttente, LectureReponse, R
 import type { Db } from './db.ts';
 import { dossiers, dossiersFils, envois, fils, parametres, tickets } from './schema.ts';
 import { conversations, etapesConversation } from './schema-conversations.ts';
+import { dossiersAvecFicheOuverte } from './remboursements.ts';
 
 type Lecteur = Pick<Db, 'select'>;
 type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
@@ -155,7 +156,9 @@ export function ticketSansReponseSql(t: string): string {
 // ouverts seulement : conversations avec une attente (une réclamation ouverte compte en attente de Futurlog depuis son ouverture, même sous une question
 // à la cliente), et tickets Futurlog sans réponse (`cree`, ou `prevu` et `ambigu` d'issue inconnue), qui existent avant toute conversation.
 // `source` : la conversation (tranche 3c, en ombre aujourd'hui) ou un ticket Futurlog sans réponse.
-export interface DossierEnAttente { dossierId: number; attenteDe: Exclude<AttenteDe, 'aucune'>; depuis: Date; gelee: boolean; source: 'conversation' | 'ticket' }
+// `fiche` (H9, tranche 5) : fiche de remboursement réelle ouverte (store/remboursements.ts), « un geste de votre équipe », sauf si la conversation de la même
+// demande attend déjà l'équipe (comptée une fois).
+export interface DossierEnAttente { dossierId: number; attenteDe: Exclude<AttenteDe, 'aucune'>; depuis: Date; gelee: boolean; source: 'conversation' | 'ticket' | 'fiche' }
 export async function dossiersEnAttente(db: Lecteur): Promise<DossierEnAttente[]> {
   const lues = await db.select({ dossierId: conversations.dossierId, attenteDe: conversations.attenteDe, depuis: conversations.demandeLe, gelee: conversations.gelee,
     reclamationDepuis: conversations.reclamationDepuis })
@@ -171,9 +174,12 @@ export async function dossiersEnAttente(db: Lecteur): Promise<DossierEnAttente[]
     .where(and(sql`${dossiers.closLe} is null`, sql.raw(ticketSansReponseSql('tickets'))))
     .groupBy(tickets.dossierId);
   const vus = new Set(conv.filter((c) => c.attenteDe === 'futurlog').map((c) => c.dossierId)); // une réclamation déjà vue par la conversation n'est pas comptée deux fois
+  const equipe = new Set(conv.filter((c) => c.attenteDe === 'equipe').map((c) => c.dossierId));
+  const fic = await dossiersAvecFicheOuverte(db);
   return [
     ...conv.map((c) => ({ dossierId: c.dossierId, attenteDe: c.attenteDe as DossierEnAttente['attenteDe'], depuis: c.depuis, gelee: c.gelee, source: 'conversation' as const })),
     ...tic.filter((t) => t.dossierId !== null && !vus.has(t.dossierId)).map((t) => ({ dossierId: t.dossierId!, attenteDe: 'futurlog' as const, depuis: t.depuis, gelee: false, source: 'ticket' as const })),
+    ...fic.filter((f) => !equipe.has(f.dossierId)).map((f) => ({ dossierId: f.dossierId, attenteDe: 'equipe' as const, depuis: f.depuis, gelee: false, source: 'fiche' as const })),
   ].sort((a, b) => a.depuis.getTime() - b.depuis.getTime() || a.dossierId - b.dossierId);
 }
 

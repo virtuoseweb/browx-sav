@@ -895,7 +895,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
     const decisionId = await stockage.enregistrer(
       {
         passageId: p.passageId, filId: id, messageGmail, versionRouteur, sortie, A, B, tokens,
-        demandeurHache: f === null ? null : hacherDemandeur(f.demandeur), numerosExtraits,
+        demandeurHache: f === null ? null : hacherDemandeur(f.demandeur), numerosExtraits, entree,
       },
       etat,
       // État du dossier : celui que le routeur a vu (AUTO après un envoi du fil), pas celui, plus pauvre, écrit pour le fil.

@@ -623,6 +623,21 @@ le contrôle des mots interdits ne porte pas sur cette page.
 **Données.** `lireLignesMesure` (`store/revue-simulations.ts`), `miseEnService`, `comparaison`, `rapportComparatif` (`store/mesure-simulations.ts`). Lecture seule.
 Les concordances viennent de `scripts/juge-concordance.ts --ecrire` (`docs/architecture.md`, « Simulations, avis et concordance »). Sans concordance écrite, la page le dit.
 
+### 3.9 ter Remboursements à valider (`/remboursements`, tranche 5 du plan H9)
+
+**But.** Donner le feu vert d'un remboursement préparé par le service, puis le faire soi-même dans Shopify. Pas d'entrée de menu en plus : « Demandes » est
+active sur la page, et Aujourd'hui porte le lien « N remboursements à valider » dans « À vous » quand une fiche attend.
+**Contenu.** Trois sections : « Remboursements à valider », « Validés, à faire dans Shopify », « Préparés en essai » (lecture seule, aucun bouton).
+Chaque fiche : commande, pourquoi, comment le montant est calculé, montant proposé ou « À fixer par vous dans Shopify » (« Non calculé (essai) » sur une
+fiche d'essai, qui ne donne aucune consigne), « Déjà remboursé quand la fiche a été préparée », ce qui n'a pas pu être lu, lien « Voir la demande ».
+« Préparés en essai » ne montre que les 30 fiches d'essai les plus récentes. Gestes : case « Je confirme » puis « Je valide ce remboursement » ; motif puis « Je refuse » ; une fois validée, la
+marche à suivre, le lien « Ouvrir la commande dans Shopify » et « Je l'ai fait dans Shopify ». Même fiche sur la page d'une demande (bloc
+« Remboursements »). Message de retour après chaque geste ; « Une autre personne s'en est déjà occupée » si la collègue a agi d'abord.
+**États.** Chargement : squelette (`loading.tsx`). Vide : « Aucun remboursement n'attend votre feu vert. » Erreur de lecture : « Les remboursements n'ont pas pu
+être lus. Rechargez la page. », aussi dans le bloc d'une demande ; sur Aujourd'hui : « Les remboursements à valider n'ont pas pu être lus. » avec le lien
+vers la page. Le bloc d'une demande renvoie à la liste (« Voir tous les remboursements à valider »).
+Vocabulaire dans `application/lib/vocabulaire-equipe.ts` (`REMBOURSEMENT`), contrôlé par la garde des mots.
+
 ## 4. Dictionnaire
 
 **Règles.**
