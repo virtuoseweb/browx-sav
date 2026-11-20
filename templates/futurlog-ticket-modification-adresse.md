@@ -31,5 +31,5 @@ Aucune.
 
 ## Statut
 
-`inactif_connecteur` ; manques : orderUpdate non codé (write_orders accordée).
+`inactif_connecteur` ; manques : orderUpdate non codé : l’équipe change l’adresse dans Shopify puis confirme dans « À confirmer » ; premier ticket réel réservé à Simon.
 État après envoi : étape `reclamation_ouverte`, attente de `futurlog`. Aucune relance à échéance (H10 c). Confirmation : PR_MODIF_SUIVI.

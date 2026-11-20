@@ -37,6 +37,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'connaissance_fiches_actives', 'connaissance_recherche_active', 'connaissance_ombre_active', 'connaissance_recherches_par_execution', 'geste_reponse_base',
       // Relecture des sources des valeurs proposées (lot V, H12 a).
       'valeurs_relecture_active',
+      // Écritures de H12 b (lot A) : une position par geste, absente = coupé.
+      'geste_annulation', 'geste_adresse', 'geste_renvoi',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -154,6 +156,10 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['geste_reponse_base', null, 'confirme', 'depart'], ['geste_reponse_base', 'confirme', 'coupe', 'arret'],
       // Relecture des valeurs proposées (lot V) : ouvrir = départ (requêtes vers le site), couper = arrêt ; administration dans les deux sens.
       ['valeurs_relecture_active', null, 'oui', 'depart'], ['valeurs_relecture_active', 'oui', 'non', 'arret'],
+      // Écritures de H12 b (lot A) : coupé = arrêt (l'équipe) ; préparé puis confirmé = départ (administration).
+      ['geste_annulation', null, 'confirme', 'depart'], ['geste_annulation', 'confirme', 'coupe', 'arret'],
+      ['geste_adresse', null, 'confirme', 'depart'], ['geste_adresse', 'confirme', 'coupe', 'arret'],
+      ['geste_renvoi', null, 'confirme', 'depart'], ['geste_renvoi', 'confirme', 'coupe', 'arret'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);
@@ -298,6 +304,39 @@ describe('lot L13 : journal des destinataires d\'alertes (jamais une adresse)', 
     assert.equal(destinatairesDeLEquipe('a@equipe.test,b@equipe.test', new Set(['a@equipe.test', 'b@equipe.test'])), 'a@equipe.test,b@equipe.test');
     assert.equal(destinatairesDeLEquipe('', new Set()), '');
     assert.throws(() => destinatairesDeLEquipe('a@equipe.test,x@autre.test', new Set(['a@equipe.test'])), refus('valeur_invalide'));
+  });
+});
+
+describe('écritures de H12 b (lot A) : geste_annulation, geste_adresse, geste_renvoi', () => {
+  const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false };
+  const GESTES = ['geste_annulation', 'geste_adresse', 'geste_renvoi'];
+  it('absentes = coupé ; coupé et préparé puis confirmé acceptés ; automatique refusé par le code tant qu\'aucune mesure n\'est levée ; valeur inconnue refusée', () => {
+    for (const cle of GESTES) {
+      assert.equal(valeurEffective(cle, null), 'coupe', cle);
+      assert.equal(validerReglage(cle, 'coupe'), 'coupe', cle);
+      assert.equal(validerReglage(cle, 'confirme'), 'confirme', cle);
+      assert.throws(() => validerReglage(cle, 'auto'), refus('auto_non_construit'), cle);
+      for (const v of ['', 'confirmation', 'Auto', 'oui']) assert.throws(() => validerReglage(cle, v), refus('valeur_invalide'), `${cle} ${v}`);
+      assert.throws(() => valeurEffective(cle, 'n_importe'), /position inconnue/, cle);
+    }
+  });
+  it('aucune clé de remboursement réglable (le remboursement n\'a jamais de position automatique, H9)', () => {
+    assert.ok(!CLES_REGLABLES.some((c) => /rembours/.test(c)));
+    assert.throws(() => validerReglage('geste_remboursement', 'auto'), refus('cle_inconnue'));
+  });
+  it('l\'équipe coupe ; l\'administration seule passe à « préparé puis confirmé » ; automatique refusé même à l\'administration, sans écriture', async () => {
+    for (const cle of GESTES) {
+      const coupe = baseFactice('confirme');
+      assert.deepEqual(await changerReglage(coupe.base, { ...d, role: 'equipe', cle, valeur: 'coupe' }), { issue: 'change', avant: 'confirme', apres: 'coupe' }, cle);
+      const equipe = baseFactice(null);
+      await assert.rejects(changerReglage(equipe.base, { ...d, role: 'equipe', cle, valeur: 'confirme' }), refus('reserve_admin'), cle);
+      assert.deepEqual(equipe.insertions, [], cle);
+      const admin = baseFactice(null);
+      assert.deepEqual(await changerReglage(admin.base, { ...d, role: 'admin', cle, valeur: 'confirme' }), { issue: 'change', avant: null, apres: 'confirme' }, cle);
+      const auto = baseFactice('confirme');
+      await assert.rejects(changerReglage(auto.base, { ...d, role: 'admin', cle, valeur: 'auto' }), refus('auto_non_construit'), cle);
+      assert.deepEqual(auto.insertions, [], cle);
+    }
   });
 });
 

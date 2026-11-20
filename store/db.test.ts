@@ -426,6 +426,7 @@ describe('écriture : requêtes de planification, d\'exécution et de réconcili
     assert.deepEqual(q.params, ['cree', 12]);
     assert.match(q.sql, /not exists \(select 1 from "envois" e where e\."fil_id" = "decisions"\."fil_id" and e\."code_message" = \(case "tickets"\."code_action" when 'F1' then 'T2' when 'F2' then 'T5' when 'F3' then 'T8' end\) and e\."cree_le" >= "tickets"\."cree_le"\)/);
     assert.match(q.sql, /not exists \(select 1 from "decisions" x where x\."message_gmail" = 'ticket:' \|\| "tickets"\."id" \|\| ':' \|\| "tickets"\."decision_id"\)/);
+    assert.match(q.sql, /"tickets"\."code_action" in \('F1', 'F2', 'F3'\)/, 'un ticket de geste (F6, F7) n\'attend aucun e-mail de ticket');
   });
 
   it('refus de débit de Google : prevu redevient planifie (empreinte effacée), seulement depuis prevu', () => {
@@ -596,7 +597,9 @@ describe('migrations', () => {
     assert.deepEqual(valeurs('tickets_statut'), STATUTS_TICKET.filter((x) => x !== 'leve')); // liste d'origine ; 0048 ajoute `leve`
     const sql48 = readFileSync(new URL('./migrations/0048_tickets_leves.sql', import.meta.url), 'utf8');
     assert.match(sql48, new RegExp(`ADD CONSTRAINT "tickets_statut" CHECK \\("statut" in \\(${STATUTS_TICKET.map((x) => `'${x}'`).join(', ')}\\)\\)`));
-    assert.deepEqual(valeurs('tickets_code_action'), [...CODES_TICKET]);
+    assert.deepEqual(valeurs('tickets_code_action'), CODES_TICKET.filter((x) => x !== 'F6' && x !== 'F7')); // liste d'origine ; 0052 ajoute F6 et F7
+    const sql52 = readFileSync(new URL('./migrations/0052_gestes.sql', import.meta.url), 'utf8');
+    assert.match(sql52, new RegExp(`ADD CONSTRAINT "tickets_code_action" CHECK \\("code_action" in \\(${CODES_TICKET.map((x) => `'${x}'`).join(', ')}\\)\\)`));
   });
 
   const sql4 = readFileSync(`${DOSSIER_MIGRATIONS}0004_envois_planifies.sql`, 'utf8');

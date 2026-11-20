@@ -3,10 +3,10 @@
 // production de l'état dans la transaction qui passe l'envoi à `envoye`, gel sur un envoi manuel, réclamation à la création d'un ticket), le passage
 // (lecture d'une réponse de la cliente dans la transaction de sa décision, mail Futurlog « résolu »), le job d'échéance (jobs/echeances.ts, sous son
 // interrupteur), le gel et le retour au service (store/reglages.ts prendreLaMain, rendreAuService) et les tests. Jamais un texte de cliente.
-import { and, eq, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import {
   CONVERSATION_INITIALE, VERSION_CONVERSATION, apresEnvoi, apresMailFuturlogResolu, apresReponse, cleEvenement, conversationLue, DELAIS_DEFAUT, geler,
-  rendreAuService as rendreEtat, sujetEnvoi,
+  rendreAuService as rendreEtat, sujetDeSuite, sujetEnvoi,
 } from '../core/conversation.ts';
 import type { AttenteDe, Delais, EtatConversation, FinAttente, LectureReponse, RefusEnvoi } from '../core/conversation.ts';
 import type { Db } from './db.ts';
@@ -165,7 +165,10 @@ export type RefusReservation = RefusEnvoi | 'sujet_pris';
 // Avant l'appel (C16), dans la transaction de `marquerPrevu` : tous les refus se décident ici, car au passage à `envoye` le message est parti.
 // Rend null (réservé, ou envoi hors dossier : aucune conversation) ou le refus : conversation gelée, deux questions de suite (G11, H7), relance hors
 // échéance, sujet déjà pris par un autre envoi prévu ou parti.
-export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date): Promise<RefusReservation | null> {
+// `suite` (D10, H12 b) : e-mail de suite d'un geste (jobs/actions.ts traiterGestes), avec la clé de son événement. Si le sujet du message est déjà pris,
+// le sujet devient la clé de l'événement SEULEMENT quand le dernier e-mail parti du dossier l'annonçait (core/conversation.ts sujetDeSuite) ; sinon
+// `sujet_pris`, comme sans suite. Absent : la règle d'avant, inchangée.
+export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date, suite?: { evenement: string }): Promise<RefusReservation | null> {
   const [e] = await tx.select({ dossierId: envois.dossierId, code: envois.codeMessage, messageGmail: envois.messageGmail }).from(envois).where(eq(envois.id, envoiId));
   if (e === undefined || e.dossierId === null) return null;
   const c = await lireConversationVerrouillee(tx, e.dossierId);
@@ -173,10 +176,21 @@ export async function reserverEnvoi(tx: Ecrivain, envoiId: number, le: Date): Pr
   const r = apresEnvoi(etat, e.code, le); // refuse aussi une conversation gelée (conversation_gelee)
   if ('refus' in r) return r.refus;
   const evenement = cleEnvoi(e.messageGmail, envoiId);
-  const sujet = sujetEnvoi(e.messageGmail, evenement);
-  const [pris] = await tx.select({ id: etapesConversation.id }).from(etapesConversation)
-    .where(and(eq(etapesConversation.dossierId, e.dossierId), eq(etapesConversation.sujet, sujet), ne(etapesConversation.evenement, evenement),
-      isNotNull(etapesConversation.codeModele), inArray(etapesConversation.issue, ['prevu', 'envoye']))).limit(1);
+  const prisSur = async (sujet: string) => (await tx.select({ id: etapesConversation.id }).from(etapesConversation)
+    .where(and(eq(etapesConversation.dossierId, e.dossierId!), eq(etapesConversation.sujet, sujet), ne(etapesConversation.evenement, evenement),
+      isNotNull(etapesConversation.codeModele), inArray(etapesConversation.issue, ['prevu', 'envoye']))).limit(1))[0];
+  let sujet = sujetEnvoi(e.messageGmail, evenement);
+  let pris = await prisSur(sujet);
+  if (pris !== undefined && suite !== undefined) {
+    const [precedent] = await tx.select({ code: etapesConversation.codeModele }).from(etapesConversation)
+      .where(and(eq(etapesConversation.dossierId, e.dossierId), ne(etapesConversation.evenement, evenement), isNotNull(etapesConversation.codeModele),
+        eq(etapesConversation.issue, 'envoye'))).orderBy(desc(etapesConversation.id)).limit(1);
+    const annonce = sujetDeSuite(precedent?.code ?? null, suite.evenement);
+    if (annonce !== null) {
+      sujet = annonce;
+      pris = await prisSur(sujet);
+    }
+  }
   if (pris !== undefined) return 'sujet_pris';
   // Réservation : neuve, ou reprise d'une ligne annulée du même envoi (une ligne `prevu` ou `envoye` existante reste telle quelle).
   await tx.insert(etapesConversation).values({

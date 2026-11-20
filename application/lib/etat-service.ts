@@ -46,9 +46,18 @@ export function compteurAffiche(c: Compteurs, de: 'urgentes' | 'alertes'): { tex
 
 // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : compteur de l'entrée « Remboursements » du menu, équipe et administration : fiches réelles à valider (la même
 // lecture que le lien d'Aujourd'hui, store/remboursements.ts nombreAValider). Lecture en échec (null) : aucune pastille, la page n'en souffre pas ; 0 : rien.
-export function compteurRemboursements(n: number | null): { texte: string; libelle: string; famille: Famille } | null {
-  if (n === null || !Number.isFinite(n) || n <= 0) return null;
-  return { texte: String(n), libelle: `${n} remboursement${n > 1 ? 's' : ''} à valider`, famille: 'etat-attention' };
+// D7 (H12 b, lot F) : l'entrée devient « À confirmer » et compte aussi les actions réelles à confirmer (store/gestes.ts nombreAConfirmer) ; `gestes`
+// absent : remboursements seuls ; une des deux lectures en échec : aucune pastille (jamais un compte faux par défaut).
+export function compteurRemboursements(n: number | null, gestes: number | null = 0): { texte: string; libelle: string; famille: Famille } | null {
+  if (n === null || gestes === null || !Number.isFinite(n) || !Number.isFinite(gestes)) return null;
+  const r = Math.max(0, n);
+  const g = Math.max(0, gestes);
+  if (r + g <= 0) return null;
+  const parties = [
+    ...(r > 0 ? [`${r} remboursement${r > 1 ? 's' : ''} à valider`] : []),
+    ...(g > 0 ? [`${g} action${g > 1 ? 's' : ''} à confirmer`] : []),
+  ];
+  return { texte: String(r + g), libelle: parties.join(' et '), famille: 'etat-attention' };
 }
 
 // Ce que le service sait (lot K5) : informations À vérifier ; absent à zéro, « ? » si la lecture échoue (docs/design.md §7, Menu latéral).

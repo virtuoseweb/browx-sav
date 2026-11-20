@@ -1,0 +1,245 @@
+// Actions préparées par le service (H12 b, lot F) : droits et règle du clic des actions serveur de « À confirmer » (confirmerAction, refuserAction,
+// sansObjetAction, constaterAction) et lancement du passage `manuels` par remboursementFait, par un APPEL des actions, jamais par une lecture de la
+// source. Seules la session (auth.ts), la redirection (next/navigation), le rafraîchissement (next/cache) et l'accès à la base (lib/base.ts) sont
+// remplacés ; la garde de rôle (roleDe), la règle du clic (lib/gestes-ecran.ts), les réglages (store/reglages.ts) et le magasin (store/gestes.ts)
+// sont les vrais. GitHub est FICTIF derrière le fetch global (toute autre adresse est refusée) : aucun appel réel, ni Shopify ni Futurlog.
+// Sur base jetable locale (SAV_TEST_DATABASE_URL, migrations appliquées).
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { after, before, beforeEach, describe, it } from 'node:test';
+import { ouvrir } from '../../store/db.ts';
+import type { Base } from '../../store/db.ts';
+import { confirmerGeste, creerGeste, lireGeste } from '../../store/gestes.ts';
+import type { NouveauGeste } from '../../store/gestes.ts';
+import { changerReglage } from '../../store/reglages.ts';
+import { creerFiche, lireFiche, validerFiche } from '../../store/remboursements.ts';
+import { URL_DISPATCH } from './declencheur.ts';
+
+const MYRIAM = 'myriam@exemple.test';
+const CINDY = 'cindy@exemple.test';
+const INCONNUE = 'quelquun@exemple.test';
+const SIMON = 'simon@exemple.test';
+const EMPREINTE = 'a'.repeat(64);
+let courante = MYRIAM;
+const lectures: string[] = [];
+class Redirection extends Error {
+  cible: string;
+  constructor(cible: string) { super(cible); this.cible = cible; }
+}
+const BRUTE = process.env.SAV_TEST_DATABASE_URL;
+const URL_BASE = BRUTE && /^postgres(ql)?:\/\/[^/]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(BRUTE) ? BRUTE : undefined;
+let reelle: Base | null = null;
+process.env.ADRESSES_ADMIN = SIMON;
+delete process.env.GITHUB_JETON_DECLENCHEUR;
+const doublures = globalThis as unknown as Record<string, unknown>;
+doublures.__droitsGeste = {
+  auth: async () => ({ user: { email: courante } }),
+  autorisee: (a: string) => a === MYRIAM || a === CINDY || a === SIMON,
+  redirect: (cible: string) => { throw new Redirection(cible); },
+  revalidatePath: () => {},
+  base: () => {
+    lectures.push('base');
+    if (reelle === null) throw new Error('base lue');
+    return reelle;
+  },
+};
+const module_ = (noms: string[]): string => `data:text/javascript,${encodeURIComponent(noms.map((n) => `export const ${n} = (...a) => globalThis.__droitsGeste.${n}(...a);`).join('\n'))}`;
+registerHooks({
+  resolve(specifier, context, suite) {
+    if (specifier === 'server-only') return { url: 'data:text/javascript,export {}', shortCircuit: true };
+    if (context.parentURL?.includes('/remboursements/commandes-geste.ts') || context.parentURL?.includes('/remboursements/commandes-remboursement.ts')) {
+      if (specifier === 'next/navigation') return { url: module_(['redirect']), shortCircuit: true };
+      if (specifier === 'next/cache') return { url: module_(['revalidatePath']), shortCircuit: true };
+      if (specifier.endsWith('/auth.ts')) return { url: module_(['auth', 'autorisee']), shortCircuit: true };
+      if (specifier.endsWith('/lib/base.ts')) return { url: module_(['base']), shortCircuit: true };
+    }
+    return suite(specifier, context);
+  },
+});
+
+const actions = await import('../app/(app)/remboursements/commandes-geste.ts');
+const remboursement = await import('../app/(app)/remboursements/commandes-remboursement.ts');
+const formulaire = (champs: Record<string, string>): FormData => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(champs)) f.set(k, v);
+  return f;
+};
+const issue = async (p: Promise<unknown>): Promise<string> => {
+  try {
+    await p;
+    return 'aucune';
+  } catch (e) {
+    return e instanceof Redirection ? `redirection ${e.cible}` : `erreur ${(e as Error).message}`;
+  }
+};
+
+// GitHub fictif : seule l'adresse de lancement du passage répond (204), tout autre appel fait échouer le test.
+const appels: { url: string; corps: string }[] = [];
+const fetchReel = globalThis.fetch;
+const fauxGithub = (async (url: string | URL | Request, init?: RequestInit) => {
+  const u = String(url);
+  if (u !== URL_DISPATCH) throw new Error(`adresse interdite au test : ${u}`);
+  appels.push({ url: u, corps: String(init?.body) });
+  return new Response(null, { status: 204 });
+}) as typeof fetch;
+
+describe('hors liste et contrôles avant la base', () => {
+  it('hors liste : les quatre clics renvoient vers /connexion, base jamais lue', async () => {
+    courante = INCONNUE;
+    lectures.length = 0;
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: '1', confirme: 'oui' }))), 'redirection /connexion');
+    assert.equal(await issue(actions.refuserAction(formulaire({ id: '1', motif: 'pas voulu' }))), 'redirection /connexion');
+    assert.equal(await issue(actions.sansObjetAction(formulaire({ id: '1', confirme: 'oui' }))), 'redirection /connexion');
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: '1', constat: 'futurlog_fait' }))), 'redirection /connexion');
+    assert.deepEqual(lectures, []);
+  });
+  it('sans case cochée, id illisible, constat inconnu : refusés sans lire la base ; un retour libre revient à la liste', async () => {
+    courante = MYRIAM;
+    lectures.length = 0;
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: '1', retour: '/dossiers/4' }))), 'redirection /dossiers/4?action=confirmation_requise');
+    assert.equal(await issue(actions.sansObjetAction(formulaire({ id: '1' }))), 'redirection /remboursements?action=confirmation_requise');
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: 'x', confirme: 'oui', retour: 'https://ailleurs.invalid/' }))), 'redirection /remboursements?action=introuvable');
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: '1', constat: 'tout_va_bien' }))), 'redirection /remboursements?action=constat_inconnu');
+    assert.deepEqual(lectures, []);
+  });
+});
+
+describe('clics sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE_URL absente ou non locale' }, () => {
+  before(() => {
+    reelle = ouvrir(URL_BASE!);
+    globalThis.fetch = fauxGithub;
+  });
+  after(async () => {
+    await reelle?.fermer(); reelle = null;
+    globalThis.fetch = fetchReel;
+    delete process.env.GITHUB_JETON_DECLENCHEUR;
+  });
+  beforeEach(async () => {
+    await reelle!.sql`truncate gestes, tickets, fiches_remboursement, journal_reglages, parametres, dossiers_fils, dossiers, decisions, fils, passages restart identity cascade`;
+    appels.length = 0;
+    delete process.env.GITHUB_JETON_DECLENCHEUR;
+    courante = MYRIAM;
+  });
+
+  let n = 0;
+  async function dossier(commande = '#15432'): Promise<{ dossierId: number; decisionId: number; filId: string; passageId: number }> {
+    const filId = (++n).toString(16).padStart(16, 'd');
+    await reelle!.sql`insert into fils (id, etat) values (${filId}, 'AUTO')`;
+    const [d] = await reelle!.sql`insert into dossiers (commande, etat, maj_le) values (${commande}, 'AUTO', now()) returning id`;
+    await reelle!.sql`insert into dossiers_fils (dossier_id, fil_id) values (${d!.id}, ${filId})`;
+    const [p] = await reelle!.sql`insert into passages (statut, mode) values ('reussi', 'ombre') returning id`;
+    const [x] = await reelle!.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, decide_le)
+      values (${p!.id}, ${filId}, ${`m${n}`}, 'v', 'exception', 'exception', '[]'::jsonb, 'intention_adresse_sans_flux', '§3.1', false, ${d!.id}, now()) returning id`;
+    return { dossierId: d!.id as number, decisionId: x!.id as number, filId, passageId: p!.id as number };
+  }
+  const adresse = (d: Awaited<ReturnType<typeof dossier>>, p: Partial<NouveauGeste> = {}): NouveauGeste => ({
+    dossierId: d.dossierId, decisionId: d.decisionId, filId: d.filId, messageGmail: 'm1', commande: '#15432', type: 'adresse', voie: 'ticket_f7', position: 'confirme',
+    empreinteAdresse: EMPREINTE, paysGarde: 'FR', ...p,
+  });
+  // Position posée par le vrai verbe des réglages (administration pour ouvrir, l'équipe pour couper).
+  const position = async (cle: string, valeur: string, role: 'admin' | 'equipe' = 'admin') =>
+    changerReglage(reelle!.db, { auteur: role === 'admin' ? SIMON : CINDY, role, cle, valeur, confirme: true, verifie: false });
+  const envoiManuel = async (v: 'oui' | 'non') => {
+    await reelle!.sql`insert into parametres (cle, valeur) values ('envoi_manuel_actif', ${v}) on conflict (cle) do update set valeur = excluded.valeur`;
+  };
+  const etat = async (id: number) => (await lireGeste(reelle!.db, id))?.etat;
+
+  it('position absente (coupé) puis coupée par l’équipe : « Changement d’adresse » refusé, rien n’est écrit, aucun passage lancé', async () => {
+    const { id } = await creerGeste(reelle!.db, adresse(await dossier()));
+    await envoiManuel('oui');
+    process.env.GITHUB_JETON_DECLENCHEUR = 'jeton-fictif';
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=position_coupee');
+    await position('geste_adresse', 'confirme');
+    await position('geste_adresse', 'coupe', 'equipe');
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=position_coupee');
+    const g = await lireGeste(reelle!.db, id);
+    assert.deepEqual([g?.etat, g?.confirmePar], ['a_confirmer', null]);
+    assert.equal(appels.length, 0);
+  });
+  it('envois depuis l’application coupés : refusé (envoi_manuel_coupe) ; ouverts : confirmé, auteur gardé, double clic « déjà », sans jeton le créneau suivant', async () => {
+    const { id } = await creerGeste(reelle!.db, adresse(await dossier()));
+    await position('geste_adresse', 'confirme');
+    await envoiManuel('non');
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=envoi_manuel_coupe');
+    assert.equal(await etat(id), 'a_confirmer');
+    await envoiManuel('oui');
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui', retour: '/dossiers/7' }))), 'redirection /dossiers/7?action=confirme_attente');
+    const g = await lireGeste(reelle!.db, id);
+    assert.deepEqual([g?.etat, g?.confirmePar], ['confirme', MYRIAM]);
+    courante = CINDY;
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=deja');
+    assert.equal((await lireGeste(reelle!.db, id))?.confirmePar, MYRIAM);
+    assert.equal(appels.length, 0, 'sans jeton : aucun appel');
+  });
+  it('avec jeton : le clic lance un passage `manuels` (GitHub fictif), intention journalisée puis issue notée', async () => {
+    const { id } = await creerGeste(reelle!.db, adresse(await dossier()));
+    await position('geste_adresse', 'confirme');
+    await envoiManuel('oui');
+    process.env.GITHUB_JETON_DECLENCHEUR = 'jeton-fictif';
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=confirme');
+    assert.equal(appels.length, 1);
+    assert.match(appels[0]!.corps, /"mode":"manuels"/);
+    const j = await reelle!.sql`select auteur, motif from journal_reglages where cle = 'passage_lance' order by id`;
+    assert.deepEqual(j.map((l) => [l.auteur, l.motif]), [[MYRIAM, 'accepte']]);
+  });
+  it('annulation : sa preuve du lot 0 manque, le clic est refusé (preuve_manquante) même position ouverte ; rien n’est écrit', async () => {
+    const d = await dossier();
+    const { id } = await creerGeste(reelle!.db, adresse(d, { type: 'annulation', voie: 'cancelorder', empreinteAdresse: null, paysGarde: null }));
+    await position('geste_annulation', 'confirme');
+    await envoiManuel('oui');
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=preuve_manquante');
+    assert.equal(await etat(id), 'a_confirmer');
+  });
+  it('essai : aucun clic ; fiche inconnue : introuvable ; « Je refuse » et « Plus lieu d’être » toujours permis', async () => {
+    const d = await dossier();
+    const essai = await creerGeste(reelle!.db, adresse(d, { position: 'ombre' }));
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(essai.id), confirme: 'oui' }))), 'redirection /remboursements?action=essai');
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: '999999', confirme: 'oui' }))), 'redirection /remboursements?action=introuvable');
+    const { id } = await creerGeste(reelle!.db, adresse(d));
+    assert.equal(await issue(actions.refuserAction(formulaire({ id: String(id), motif: 'la cliente a changé d’avis' }))), 'redirection /remboursements?action=refuse');
+    const g = await lireGeste(reelle!.db, id);
+    assert.deepEqual([g?.etat, g?.refusePar], ['refuse', MYRIAM]);
+  });
+  it('constat : « Futurlog a fait » d’une adresse fermé (coupée : position_coupee ; ouverte : reponse_non_montree) ; « Je reprends la main » permis', async () => {
+    const d = await dossier();
+    const { id } = await creerGeste(reelle!.db, adresse(d));
+    assert.equal((await confirmerGeste(reelle!.db, id, MYRIAM)).ok, true);
+    const [t] = await reelle!.sql`insert into tickets (passage_id, decision_id, commande, code_action, dossier_id, statut) values (${d.passageId}, ${d.decisionId}, '#15432', 'F7', ${d.dossierId}, 'cree') returning id`;
+    await reelle!.sql`update gestes set etat = 'attente_futurlog', etape = 'attente_constat_f7', ticket_id = ${t!.id} where id = ${id}`;
+    await envoiManuel('oui');
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'futurlog_fait' }))), 'redirection /remboursements?action=position_coupee');
+    assert.equal((await lireGeste(reelle!.db, id))?.constat, null);
+    await position('geste_adresse', 'confirme');
+    courante = CINDY;
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'futurlog_fait' }))), 'redirection /remboursements?action=reponse_non_montree');
+    assert.equal((await lireGeste(reelle!.db, id))?.constat, null, 'rien n’est écrit');
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'repris' }))), 'redirection /remboursements?action=constat_attente');
+    const g = await lireGeste(reelle!.db, id);
+    assert.deepEqual([g?.constat, g?.constatPar], ['repris', CINDY]);
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'futurlog_trop_tard' }))), 'redirection /remboursements?action=deja');
+  });
+
+  it('« Je l’ai fait » : lance un passage `manuels` seulement pour une fiche née d’une annulation faite par le service', async () => {
+    process.env.GITHUB_JETON_DECLENCHEUR = 'jeton-fictif';
+    const fiche = async (commande: string, dossierId: number) => {
+      const { id } = await creerFiche(reelle!.db, { dossierId, commande, regle: 'annulation_avant_expedition', simulee: false, montants: { totalPaye: 5000, portInitial: 590, dejaRembourse: 0 } });
+      assert.equal((await validerFiche(reelle!.db, { id, auteur: MYRIAM, le: new Date() })).ok, true);
+      return id;
+    };
+    const libre = await dossier('#15500');
+    const sansGeste = await fiche('#15500', libre.dossierId);
+    assert.equal(await issue(remboursement.remboursementFait(formulaire({ id: String(sansGeste) }))), 'redirection /remboursements?remboursement=faite_non_relue');
+    assert.equal((await lireFiche(reelle!.db, sansGeste))?.etat, 'faite');
+    assert.equal(appels.length, 0, 'fiche sans annulation du service : aucun passage');
+
+    const d = await dossier('#15432');
+    const g = await creerGeste(reelle!.db, adresse(d, { type: 'annulation', voie: 'cancelorder', empreinteAdresse: null, paysGarde: null }));
+    assert.equal((await confirmerGeste(reelle!.db, g.id, MYRIAM)).ok, true);
+    await reelle!.sql`update gestes set etat = 'fait', etape = null, fait_le = now() where id = ${g.id}`;
+    const nee = await fiche('#15432', d.dossierId);
+    assert.equal(await issue(remboursement.remboursementFait(formulaire({ id: String(nee) }))), 'redirection /remboursements?remboursement=faite_non_relue');
+    assert.equal((await lireFiche(reelle!.db, nee))?.etat, 'faite');
+    assert.equal(appels.length, 1);
+    assert.match(appels[0]!.corps, /"mode":"manuels"/);
+  });
+});

@@ -295,6 +295,24 @@ export function sujetEnvoi(dernierMessageCliente: string | null, evenement: stri
   return dernierMessageCliente === null ? evenement : cleEvenement('message', dernierMessageCliente);
 }
 
+// D10 (H12 b, décision par délégation du 2026-11-20, docs/decisions-delegation.md) : un e-mail de SUITE annoncé prend comme sujet la clé de son
+// événement (`feu_vert:<fiche>`, `mail_futurlog:<ticket>`, `renvoi_cree:<geste>`, `renvoi_expedie:<n° du renvoi>`, `modification_confirmee:<geste>`),
+// et non le dernier message de la cliente, SEULEMENT si l'e-mail précédent du dossier l'annonçait : rôle `attente` ou `confirmation` au catalogue, attente
+// de Futurlog ou d'un événement. Sinon (aucun e-mail précédent, rôle `reponse`, attente de la cliente), null : la règle de sujetEnvoi s'applique et le
+// second e-mail rend `sujet_pris`. Une fois par événement : l'index unique (dossier, sujet) de 0045 refuse le second envoi du même événement.
+// Amende la règle « une réponse à un message exclut un envoi d'événement sur le même sujet » pour la seule suite annoncée.
+export const TYPES_SUITE: readonly TypeEvenement[] = ['mail_futurlog', 'feu_vert', 'renvoi_cree', 'renvoi_expedie', 'modification_confirmee'];
+export function sujetDeSuite(precedentCode: string | null, evenement: string): string | null {
+  if (precedentCode === null) return null;
+  const i = evenement.indexOf(':');
+  const type = evenement.slice(0, i) as TypeEvenement;
+  if (i <= 0 || !TYPES_SUITE.includes(type)) return null;
+  const cle = cleEvenement(type, evenement.slice(i + 1)); // lève sur une référence invalide
+  const precedent = MODELES_CATALOGUE.find((m) => m.code === precedentCode);
+  if (precedent === undefined || (precedent.role !== 'attente' && precedent.role !== 'confirmation')) return null;
+  return precedent.attenteDe === 'futurlog' || precedent.attenteDe === 'evenement' ? cle : null;
+}
+
 // --- Événement Futurlog (CONVERSATION-EVENEMENT-FUTURLOG) ---
 // Un mail Futurlog « résolu », reçu après l'ouverture de la réclamation, la lève. Si la conversation n'attendait que Futurlog, l'équipe reprend : le
 // contenu du mail n'est jamais lu comme une issue (core/futurlog-mail.ts, FORMULES vide), un membre de l'équipe le lit et répond. Reçu avant

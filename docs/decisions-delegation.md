@@ -370,6 +370,99 @@ la relecture tourne dans `veille.yml` (job du récapitulatif), pas dans un workf
 
 Restent à Simon : ouvrir la relecture (premier appel réel vers le site, `valeurs_relecture_active`), le tarif des îles de T76, la réécriture de T85.
 
+## H12 b : écritures, annulation, modification d'adresse, renvoi (lots A, B, C, 2026-11-20)
+
+Conception : `ecritures.md` (handoff H12), §14. Décisions D1 à D10 tranchées par délégation selon sa colonne « Recommandation ». Sûreté non négociable,
+tenue par le code : chaque geste a un réglage à trois positions (`geste_annulation`, `geste_adresse`, `geste_renvoi` : coupé, préparé puis confirmé,
+automatique), absent = coupé ; le remboursement n'a pas de réglage, donc jamais d'automatique (H9) ; l'automatique est refusé par le magasin des
+réglages et fermé à l'exécution (`auto_non_mesure`) tant que la mesure du geste n'est pas levée (`MESURES_LEVEES`, aucune aujourd'hui) ; aucun geste
+n'est permis si la porte de sa réponse est fermée (`gestePermis`, `porte_fermee`) ; tout chemin qui dépend d'une inconnue du lot 0 est refusé
+(`preuve_manquante` : forme de CancelOrder, orderCancel sans refundMethod, jeton d'orderCreate). Aucun appel réel n'est fait par ce lot ; le premier
+appel de chaque mutation reste à Simon.
+
+| N° | Décision prise | Raison |
+| --- | --- | --- |
+| D1 | L'annulation ne rembourse pas : orderCancel sans `refundMethod`, puis fiche de remboursement existante (`annulation_avant_expedition`) validée par une personne | H9 v1, aucune recette `refundCreate` ; l'effet réel d'un appel sans `refundMethod` reste à prouver (lot 0 c), d'ici là toute étape d'annulation est refusée par le code |
+| D2 | Modification d'adresse : la personne saisit la nouvelle adresse dans Shopify ; le service ne garde que l'empreinte HMAC de l'adresse (`gestes.empreinte_adresse`), aucune adresse en base | aucune donnée personnelle en base (`docs/agent-ia.md`) ; CHECK de la migration 0052 et test de colonnes |
+| D3 | Premier appel réel de chaque mutation (orderCancel, orderCreate) et de CancelOrder : accord de Simon action par action, sur une commande choisie avec Brow.X | `AGENTS.md`, garde-fous ; aucun test ni script n'appelle ces mutations (faux fetch seulement) |
+| D4 | orderCreate avec le jeton `client_credentials` : tranché après le lot 0 (c) ; d'ici là le renvoi est fermé (`ordercreate_jeton`) | la page orderCreate 2026-10 exige un jeton hors ligne ; celle du `client_credentials` ne dit pas s'il l'est |
+| D5 | Plafonds de renvoi vides : la position « À confirmer » reste permise ; l'automatique exige les trois plafonds (règle pure `plafondsPermis`, `plafond_vide`). **Non construit** au 2026-11-20 : `plafondsPermis` n'a aucun appelant hors des tests et la fiche ne dit pas encore « Aucun plafond fixé » (le renvoi est fermé par `ordercreate_jeton`) ; suite `H12-RENVOI-PLAFONDS` | une personne décide à chaque clic ; un plafond vide n'est jamais l'infini |
+| D6 | Seuil de l'automatique : 300 fiches d'ombre jugées sans divergence grave pour l'annulation (irréversible), sans compter les confirmations (comptées à part) ; pour le renvoi, seuil fixé après une première mesure | `docs/routage.md`, seuil des écritures externes ; un clic sur un travail préparé mesure l'accord de la personne, pas un jugement indépendant |
+| D7 | L'entrée « Remboursements » devient « À confirmer » (même route, compteur = remboursements à valider + actions à confirmer) | aucune huitième entrée de menu (`docs/ux-equipe.md` §2) ; faite au lot F |
+| D8 | `renvoi_apres_perte` reste vide : le constat « perte confirmée » ne prépare aucun renvoi (`conclureGeste` : `renvoi_apres_perte_vide`). **Non construit** : aucun écran ne propose ce constat ni ne dit « à vous » ; suite `H12-RENVOI-CONSTATS` | valeur de Brow.X, inchangée |
+| D9 | Après une annulation à l'état 1, aucune réponse avant le remboursement : T53 après la relecture du remboursement ; le modèle intermédiaire ne s'écrit que si la mesure montre plus d'un jour ouvré d'attente. **Non construit** : T53 n'est jamais planifiée (`H12-T53-PLANIFICATION`), la fiche de remboursement la montre comme modèle et dit « elle ne part pas seule : répondez depuis la demande » ; elle ne s'affiche pas « juste sous Fait » (page « À confirmer », section des remboursements) | jamais deux e-mails ; risque nommé : un nouveau message de la cliente annule T53 (C4) |
+| D10 | Un e-mail de suite annoncé (T53 après T54 ou le remboursement, T13 après F6, T48 après T47, T58 après F7) peut partir sur le même message de la cliente, avec la clé de son événement comme sujet, une fois par événement, seulement si l'e-mail précédent l'annonçait (rôle `attente` ou `confirmation`) | sans elle, chaque geste s'arrête à sa première réponse (`sujet_pris`) ; à construire au lot D (`core/conversation.ts`, `store/conversations.ts`) |
+
+Écarts à la conception, assumés : position « préparé puis confirmé » écrite `confirme` (contrat de `geste_reponse_base` et de la refonte des
+Réglages), et non `confirmation` ; l'automatique refusé porte le code existant `auto_non_construit` dans le magasin des réglages (un code neuf aurait
+demandé une phrase dans l'application, hors de ces lots) ; aucun connecteur `CancelOrder` (`connectors/futurlog-commande.ts` non écrit) : sa forme
+n'est pas dans le dépôt, le chemin est fermé dans `core/gestes.ts` ; toute étape d'annulation, la demande F6 comprise, attend la preuve
+`ordercancel_sans_remboursement` (on ne commence pas un geste qu'on ne sait pas finir sans rembourser) ; le lexique d'adresse du routeur n'est pas
+recopié, son constat entre dans `conclureGeste` par un booléen calculé au lot D.
+
+Restent à Simon : le lot 0 (preuves sur la boutique de développement, forme de CancelOrder, question à Futurlog et Primiweb), le premier appel réel
+de chaque mutation, puis chaque levée de mesure (une ligne ici avec ses chiffres, et `MESURES_LEVEES` dans le même commit).
+
+### Lots D, E, G (2026-11-20)
+
+D10 est construit : `core/conversation.ts` `sujetDeSuite` (types de suite fermés ; e-mail précédent du dossier de rôle `attente` ou `confirmation` qui
+attend Futurlog ou un événement) et `store/conversations.ts` `reserverEnvoi(…, suite)` (sujet du message pris : la clé de l'événement, sinon
+`sujet_pris` comme avant ; une fois par événement, index unique de 0045). Exécuteur `jobs/actions.ts` `traiterGestes`, au début de tout passage non
+rejeu (après les envois manuels) et après les envois dus d'un passage `envoi` ou `manuels` : réglages relus à l'instant (arrêt : rien ; coupé : une
+fiche confirmée non commencée revient à confirmer), porte de la réponse d'abord (fermée : aucune lecture, aucun appel), faits relus juste avant
+l'appel (fil Gmail, état du fil, conversation gelée, suivi Futurlog, commande Shopify), règle pure `gestePermis`, ticket réservé avant l'appel (ligne
+`prevu` et n° sur le geste dans une transaction), un seul appel, issue inconnue `ambigu` jamais rejouée. Réponses T54 et T58 envoyées par
+`executerUn` sous la porte du geste, jamais par `executerDus`. Ombre : fiches de geste simulées (`gesteDeRang`), juge pur `scripts/mesure-gestes.ts`.
+Journal du jour : gestes à confirmer, réponse de Futurlog à noter, gestes de la fenêtre, essais à part.
+
+Écarts à la conception, assumés : seuls les tickets F6 et F7 sont exécutables ; CancelOrder, orderCancel et orderCreate se closent `sans_objet`
+(`executeur_non_construit`) après `preuve_manquante`, et le chemin F6 entier reste fermé par `ordercancel_sans_remboursement` : en pratique seul F7
+(modification d'adresse) peut partir, sur clic, porte ouverte. La position automatique reste fermée pour les gestes même mesurée (aucun flux ne les
+porte : disjoncteur tenu ouvert, suite `H12-AUTO-FLUX-GESTE`). Colonne `pays_garde` ajoutée à la migration 0052 (pays de livraison lu à la
+préparation, exigé par `gestePermis` : 0052 n'était pas encore appliquée). Les tickets F6 et F7 ne sont jamais pris pour un ticket F1 à F3 sans
+e-mail (`requeteTicketsCreesSansEmail`). Préfixe `geste:` ajouté aux exceptions de l'exécuteur (`PREFIXES_EXECUTEUR`). La préparation réelle des
+fiches depuis les décisions du routeur n'est pas branchée (suite `H12-PREPARATION-REELLE`) : aucune fiche réelle ne naît encore. `traiterGestes`
+ne tourne pas dans un passage `fil` ni `campagne`. Tests de l'exécuteur dans `jobs/gestes-executeur.test.ts` (base jetable) plutôt que
+`jobs/actions.test.ts`.
+
+### Lots F et H (2026-11-20)
+
+D7 appliquée : l'entrée « Remboursements » s'appelle « À confirmer » (même route `/remboursements`) ; son compteur et celui de l'état du service
+additionnent les remboursements à valider et les actions à confirmer ; Aujourd'hui a un lien « N action(s) à confirmer ». La page montre d'abord les
+actions préparées (fiche `components/fiche-geste.tsx` : titre « Commande #…, changement d'adresse », état, pourquoi, ce que le service va faire, la
+réponse qui partira, repliée, puis un seul bouton principal avec sa case), puis les remboursements, puis les essais (aucun clic). Une demande montre
+ses actions au-dessus de ses remboursements. Règle du clic `lib/gestes-ecran.ts` `clicPermis`, la même pour l'écran et l'action serveur
+(`app/(app)/remboursements/commandes-geste.ts`), relue juste avant d'écrire : position du réglage (« À confirmer »), pas de pause, envois depuis
+l'application ouverts (`envoi_manuel_actif`), preuves du lot 0. Fermée : rien n'est écrit, aucun bouton, une phrase dit pourquoi. Un clic accepté
+écrit l'état puis lance un passage `manuels` (intention journalisée avant l'appel, comme l'envoi manuel) ; sans jeton de déclenchement, le créneau
+suivant (11 h 07 ou 16 h 07, jours ouvrés). Constat après une demande à Futurlog : « Futurlog a fait le changement » (même règle ; fermé pour une adresse depuis la revue ci-dessous), « Futurlog dit
+que c'est trop tard », « Je reprends la main » (`store/gestes.ts` `constaterGeste`, un seul constat). « Je l'ai fait dans Shopify » sur une fiche de
+remboursement née d'une annulation faite par le service lance aussi un passage `manuels` et la fiche montre la réponse T53 rendue avec le montant
+proposé. Réglages : trois positions par action dans `/reglages` (l'équipe coupe ; « À confirmer » : administration ; « Automatique » jamais proposé,
+refusé par le magasin), libellés dans le journal des réglages. Lot H : manques du catalogue mis à jour pour F6, T47, T53, T54, T58 et F7 (T32 et T48 relus, inchangés ; statuts
+inchangés, aucun modèle rendu admissible), avec leur section « Statut » dans `templates/`.
+
+Écarts à la conception, assumés : `store/gestes.ts` complété au lot F (`constaterGeste`, `nombreAConfirmer`, `annulationFaiteDeFiche`, `constatPar`
+et `constatLe` lus) : importé par `jobs/actions.ts`, il change la version du routeur, comme la part catalogue du lot H (pousser avec A, C, D) ;
+titre de fiche séparé par une virgule, pas par « · » (`docs/design.md`) ; aucun bouton « Créer le renvoi » sur une fiche F2 (le renvoi est fermé
+par `ordercreate_jeton`, suite `H12-RENVOI-BOUTON-F2`) ; le clic d'annulation est fermé par `preuve_manquante` tant que le lot 0 manque, donc en
+pratique seul le changement d'adresse se confirme ; T53 est montrée mais jamais planifiée par l'exécuteur (`H12-T53-PLANIFICATION`) ; la fiche de
+remboursement née d'une annulation est reconnue par lecture (même dossier et même commande qu'une annulation faite), sans colonne nouvelle ;
+réglages de la page lus puis écrits sans verrou commun (course nommée `H12-CLIC-REGLAGE-COURSE`, l'exécuteur relit tout avant d'agir).
+
+### Revue adverse des lots D et F (2026-11-20)
+
+Décisions prises seul, par sûreté. (1) La réponse d'un geste fait n'est reprise par aucune décision du fil : annulée par un message arrivé après (de la
+cliente ou de l'équipe), elle l'est toujours avec une exception (`executerUn`). (2) T58 : le constat « Futurlog a fait le changement » d'une adresse est
+**fermé** (`core/gestes.ts` `constatFerme`, motif `reponse_non_montree`, relu par l'écran, l'action serveur et le magasin), plutôt que d'envoyer T58
+sans transporteur ou d'attendre la remise du colis : l'écran ne peut pas montrer T58 en entier (transporteur inconnu à l'état 1, lot 0 (a bis)), et le
+clic vaut « texte vu ». La personne reprend la main et répond depuis la demande. Le CarrierCode est traduit par une table fixe (`nomTransporteur` :
+codes attestés dans le dépôt et admis par `CARRIER_CONNU`, `MRE_24R` → Mondial Relay, `CPR_72A` → Colis Privé…) ; inconnu ou absent : envoi bloqué,
+exception. (3) Relecture F7 : remboursée, montant remboursé illisible ou retour ouvert → `deja_fait`, comme l'annulation (§5 l'emporte sur la lettre du
+§8.2). (4) Fiche « À vérifier » : « Clore : c'est vérifié » par une personne (état `sans_objet`, `detail` `ambigu_verifie`, auteur et heure gardés).
+(5) Le compteur « À confirmer » ne compte pas une fiche dont personne ne peut confirmer le clic (preuve du lot 0 manquante). (6) T53 sur la fiche de
+remboursement : « elle ne part pas seule » tant qu'elle n'est pas planifiée.
+
 ## Liste exacte des valeurs à renseigner (générée depuis `catalogue.json`, hors dépôt)
 
 Une ligne par valeur, texte du registre tel quel. Huit descriptions montrées à l'équipe ont été réécrites sans vocabulaire de construction (corpus, nom masqué, « le code », modèle dupliqué, date interne) dans `core/catalogue-modeles.ts` et `templates/` (revue de la tranche 3a, divergence voulue). Un modèle qui en a une vide ne part jamais ; il compte « modèle prêt, valeur à renseigner ». Une valeur partagée par deux modèles se saisit une fois.

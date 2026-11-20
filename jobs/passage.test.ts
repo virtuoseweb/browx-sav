@@ -1406,7 +1406,8 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     // Lot L7a : les étapes viennent de planDuPassage (testé à part) : debut 'envoi' en mode envoi, 'manuels' sinon, 'rien' pour le passage fil.
     assert.match(main, /const plan = planDuPassage\(choix, mode, rejeu\);/);
     assert.match(main, /if \(ecriture !== null && plan\.debut === 'envoi'\) ouverturesAvantEnvoi = await debutDePassage\(/);
-    assert.match(main, /else if \(ecriture !== null && plan\.debut === 'manuels'\) await ecriture\.traiterManuels\(\);/);
+    assert.match(main, /else if \(ecriture !== null && plan\.debut === 'manuels'\) \{\s*await ecriture\.traiterManuels\(\);\s*await ecriture\.traiterGestes\(\);/);
+    assert.match(main, /if \(ecriture !== null && \(plan\.debut === 'envoi' \|\| plan\.debut === 'manuels'\)\) await ecriture\.traiterGestes\(\);/, 'gestes repris après les envois dus, jamais en passage fil ni campagne');
     assert.match(main, /if \(ecriture !== null && plan\.dusApres\) ouverturesAvantEnvoi = \[\.\.\.ouverturesAvantEnvoi, \.\.\.await executerDusSousControle\(/);
     assert.match(main, /const filsManuels = rejeu === null \? filsBloques\(await requeteFilsManuelsEnAttente\(/);
     assert.match(main, /executerPassage\([^;]*\bapresDecision, rejeu, filsManuels,/);
@@ -1438,14 +1439,14 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
 
   it('executerManuelsSeuls : réconciliation puis envois manuels, et rien d\'autre (un accès à apresDecision ou executerDus lève)', async () => {
     const ordre: string[] = [];
-    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), traiterManuels: async () => void ordre.push('traiterManuels') }, {
+    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), traiterManuels: async () => void ordre.push('traiterManuels'), traiterGestes: async () => void ordre.push('traiterGestes') }, {
       get(cible, nom) {
         if (!(nom in cible)) throw new Error(`appel interdit : ${String(nom)}`);
         return cible[nom as keyof typeof cible];
       },
     });
     const comptes = await executerManuelsSeuls(ecriture);
-    assert.deepEqual(ordre, ['reconcilier', 'traiterManuels']);
+    assert.deepEqual(ordre, ['reconcilier', 'traiterManuels', 'traiterGestes']);
     assert.deepEqual(comptes, { manuels_seulement: 1, manuel_envoye: 1 });
     assert.throws(() => (ecriture as unknown as { executerDus: unknown }).executerDus, /appel interdit : executerDus/, 'la doublure refuse bien un envoi automatique');
   });
@@ -1470,7 +1471,7 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
     const ordre: string[] = [];
     const bilans: BilanPassage[] = [];
     const ouverts: Record<string, number>[] = [];
-    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), traiterManuels: async () => void ordre.push('traiterManuels') }, {
+    const ecriture = new Proxy({ comptes: { manuel_envoye: 1 }, reconcilier: async () => void ordre.push('reconcilier'), traiterManuels: async () => void ordre.push('traiterManuels'), traiterGestes: async () => void ordre.push('traiterGestes') }, {
       get(cible, nom) {
         if (nom === 'then') return undefined; // la doublure traverse un await
         if (!(nom in cible)) throw new Error(`appel interdit : ${String(nom)}`);
@@ -1486,7 +1487,7 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
     });
     assert.equal(rc, 0);
     assert.deepEqual(ouverts, [{ manuels_seulement: 1 }], 'le marqueur est posé à l\'ouverture, avant toute lecture');
-    assert.deepEqual(ordre, ['demarrer', 'ecriture:7', 'reconcilier', 'traiterManuels', 'clore:7']);
+    assert.deepEqual(ordre, ['demarrer', 'ecriture:7', 'reconcilier', 'traiterManuels', 'traiterGestes', 'clore:7']);
     assert.deepEqual(bilans, [{ statut: 'reussi', comptes: { manuels_seulement: 1, manuel_envoye: 1 } }]);
     assert.equal('curseurs' in bilans[0]!, false);
   });
@@ -1495,7 +1496,7 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
     const bilans: BilanPassage[] = [];
     const rc = await executerPassageManuels({
       demarrer: async () => 3,
-      ouvrirEcriture: async () => ({ comptes: { manuel_planifie: 2 }, reconcilier: async () => { throw new Error('reseau'); }, traiterManuels: async () => {} }),
+      ouvrirEcriture: async () => ({ comptes: { manuel_planifie: 2 }, reconcilier: async () => { throw new Error('reseau'); }, traiterManuels: async () => {}, traiterGestes: async () => {} }),
       clore: async (_id, b) => void bilans.push(b),
       controles: async () => [],
       resume: () => {},
@@ -1610,6 +1611,12 @@ describe('mode ombre par construction', () => {
     for (const f of Object.keys(IMPORTS_ACTIONS)) {
       assert.doesNotMatch(lu(f), /gmail-envoi|futurlog-support|envoyerMessage|envoyerCourrier|creerTicket\(|messages\/send|\bfetch\(/, f);
     }
+  });
+
+  it('gestes de H12 b (lot D) : les fichiers qui décident d\'un geste sont dans la version du routeur ; l\'ombre et le juge n\'y sont pas', () => {
+    const v = fichiersDeVersion();
+    for (const f of ['store/reglages.ts', 'core/conversation.ts', 'core/gestes.ts', 'core/gestes-positions.ts', 'store/gestes.ts', 'connectors/shopify-ecriture.ts', 'store/conversations.ts']) assert.ok(v.includes(f), f);
+    for (const f of ['jobs/ombre-humain.ts', 'scripts/mesure-gestes.ts', 'store/journal-jour.ts']) assert.ok(!v.includes(f), f);
   });
 
   it('la garde voit les connecteurs à trait d\'union et l\'extension du mode brouillon', () => {

@@ -1,0 +1,297 @@
+// Écritures Shopify de H12 b (conception `h12/ecritures.md` §3.2, §6.3) et lectures propres aux gestes. Formes vérifiées dans la documentation Admin
+// GraphQL 2026-10 (pages .md de shopify.dev, lues le 2026-11-19 par la conception et relues le 2026-11-20 : orderCancel, OrderCancelUserErrorCode,
+// OrderCancelJobResult, OrderCancelStatus, orderCreate, OrderCreateOptionsInput, OrderCreateInputsInventoryBehavior, OrderCreateOrderInput,
+// OrderCreateLineItemInput, OrderCreateShippingLineInput, OrderCreateCustomerInput, OrderCreateAssociateCustomerAttributesInput,
+// OrderCreateCustomAttributeInput, OrderCreateUserError, MoneyBagInput, MoneyInput, MailingAddressInput, queries/orders, objects/Order). Jamais appelé
+// sur la boutique : aucun test ni script ne l'appelle, le premier appel réel de chaque mutation est réservé à Simon (D3).
+//
+// Garde-fous :
+// - Une mutation = UN POST, sans réessai (ni `envoyer` ni `graphql` de connectors/shopify.ts, qui réessaient sur 5xx et réseau) : aucune de ces
+//   mutations n'annonce la directive @idempotent. Coupure, 5xx, réponse illisible, erreur GraphQL inconnue : issue `ambigu`, à trancher par relecture
+//   (cancelledAt, source_identifier), jamais par un second appel.
+// - Arguments d'argent et d'avis posés ICI, jamais par l'appelant : orderCancel sans refundMethod (rien n'est remboursé par l'API ; effet à prouver au
+//   lot 0, core/gestes.ts PREUVES_LOT_0), notifyCustomer false, restock true, reason CUSTOMER ; orderCreate avec chaque option explicite
+//   (DECREMENT_OBEYING_POLICY, sendReceipt false, sendFulfillmentReceipt false), lignes et port à 0 €, aucune transaction.
+// - Codes sûrs seulement (/^[A-Za-z0-9_]{1,60}$/), jamais un message de Shopify. Les adresses lues restent en mémoire : ce module n'écrit rien en base.
+// - Aucun tagsAdd, aucun orderUpdate (critique de la conception) ; jamais `tags` ni `note` sur une commande existante.
+// Importé par jobs/actions.ts seul (lot D) ; connectors/shopify-ecriture.test.ts garde la liste des importeurs.
+import { graphql, noeuds } from './shopify.ts';
+import type { ConfigShopify } from './shopify.ts';
+import { normaliserNumero } from './futurlog.ts';
+
+const DELAI_MAX_APPEL_MS = 30_000;
+const CODE_SUR = /^[A-Za-z0-9_]{1,60}$/;
+const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const texte = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+const codeSur = (v: unknown, repli: string): string => (typeof v === 'string' && CODE_SUR.test(v) ? v : repli);
+const GID_COMMANDE = /^gid:\/\/shopify\/Order\/\d{1,20}$/;
+const GID_VARIANTE = /^gid:\/\/shopify\/ProductVariant\/\d{1,20}$/;
+const GID_CLIENT = /^gid:\/\/shopify\/Customer\/\d{1,20}$/;
+const GID_RESULTAT = /^gid:\/\/shopify\/OrderCancelJobResult\/[A-Za-z0-9-]{1,80}$/;
+
+// Issue d'une écriture : `ok` (réponse lue, aucune erreur), `refuse` (Shopify dit sûrement non : rien n'a été fait), `ambigu` (on ne sait pas).
+export type IssueEcriture<T> = { issue: 'ok'; valeur: T } | { issue: 'refuse'; code: string } | { issue: 'ambigu'; code: string };
+
+// Refus avant tout appel (argument invalide) : levé, jamais une issue (rien n'est parti).
+export class ErreurArgumentEcriture extends Error {
+  code: string;
+  constructor(code: string) {
+    super(`Shopify écriture : argument refusé avant l'appel (${code})`);
+    this.name = 'ErreurArgumentEcriture';
+    this.code = code;
+  }
+}
+
+function urlGraphql(config: ConfigShopify): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,60}$/i.test(config.handle)) throw new ErreurArgumentEcriture('config_invalide');
+  if (!/^\d{4}-\d{2}$/.test(config.version)) throw new ErreurArgumentEcriture('config_invalide');
+  return `https://${config.handle}.myshopify.com/admin/api/${config.version}/graphql.json`;
+}
+
+// POST unique d'une mutation ; rend la charge utile du champ de la mutation, ou une issue refuse/ambigu.
+async function muter(config: ConfigShopify, jeton: string, document: string, variables: Record<string, unknown>, champ: string): Promise<IssueEcriture<Record<string, unknown>>> {
+  const url = urlGraphql(config);
+  const appeler = config.fetch ?? globalThis.fetch;
+  let res: Response;
+  try {
+    res = await appeler(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', 'x-shopify-access-token': jeton },
+      body: JSON.stringify({ query: document, variables }),
+      signal: AbortSignal.timeout(DELAI_MAX_APPEL_MS),
+    });
+  } catch {
+    return { issue: 'ambigu', code: 'reseau' };
+  }
+  // Refusée avant exécution : jeton ou portée (401, 403), quota HTTP (429), requête mal formée (4xx). 5xx : peut-être exécutée.
+  if (res.status >= 500) return { issue: 'ambigu', code: `HTTP_${res.status}` };
+  if (res.status < 200 || res.status >= 300) return { issue: 'refuse', code: `HTTP_${res.status}` };
+  const corps: unknown = await res.json().catch(() => undefined);
+  if (!estObjet(corps)) return { issue: 'ambigu', code: 'reponse_illisible' };
+  if (corps.errors !== undefined && corps.errors !== null) {
+    const codes = (Array.isArray(corps.errors) ? corps.errors : []).map((e) => (estObjet(e) && estObjet(e.extensions) ? codeSur(e.extensions.code, '') : ''));
+    // Quota GraphQL ou portée refusée : la mutation n'a pas tourné. Toute autre erreur de haut niveau : issue inconnue (données partielles possibles).
+    const sur = codes.find((c) => c === 'THROTTLED' || c === 'ACCESS_DENIED');
+    return sur !== undefined ? { issue: 'refuse', code: sur } : { issue: 'ambigu', code: codes.find((c) => c !== '') ?? 'erreur_graphql' };
+  }
+  const charge = estObjet(corps.data) ? corps.data[champ] : undefined;
+  if (!estObjet(charge)) return { issue: 'ambigu', code: 'reponse_illisible' };
+  return { issue: 'ok', valeur: charge };
+}
+
+function erreursUtilisateur(liste: unknown): IssueEcriture<never> | null {
+  if (!Array.isArray(liste)) return { issue: 'ambigu', code: 'reponse_illisible' };
+  if (liste.length === 0) return null;
+  return { issue: 'refuse', code: codeSur(estObjet(liste[0]) ? liste[0].code : undefined, 'erreur_utilisateur') };
+}
+
+// ---------- orderCancel ----------
+export const DOCUMENT_ANNULATION = `mutation AnnulerCommande($orderId: ID!, $reason: OrderCancelReason!, $restock: Boolean!, $notifyCustomer: Boolean, $staffNote: String) {
+  orderCancel(orderId: $orderId, reason: $reason, restock: $restock, notifyCustomer: $notifyCustomer, staffNote: $staffNote) {
+    job { id done }
+    jobResult { id done status }
+    orderCancelUserErrors { code field }
+  }
+}`;
+export interface AnnulationLancee { job: string | null; resultat: string; fini: boolean; statut: string | null }
+
+// `geste` : id de la fiche (store/gestes.ts) ; seul texte envoyé : « SAV, geste <id> » (staffNote, invisible à la cliente).
+export async function annulerCommande(config: ConfigShopify, jeton: string, a: { orderId: string; geste: number }): Promise<IssueEcriture<AnnulationLancee>> {
+  if (!GID_COMMANDE.test(a.orderId)) throw new ErreurArgumentEcriture('commande_invalide');
+  if (!Number.isSafeInteger(a.geste) || a.geste <= 0) throw new ErreurArgumentEcriture('geste_invalide');
+  const r = await muter(config, jeton, DOCUMENT_ANNULATION, {
+    orderId: a.orderId, reason: 'CUSTOMER', restock: true, notifyCustomer: false, staffNote: `SAV, geste ${a.geste}`,
+  }, 'orderCancel');
+  if (r.issue !== 'ok') return r;
+  const erreurs = erreursUtilisateur(r.valeur.orderCancelUserErrors);
+  if (erreurs !== null) return erreurs;
+  const jr = r.valeur.jobResult;
+  const resultat = estObjet(jr) && typeof jr.id === 'string' && GID_RESULTAT.test(jr.id) ? jr.id : null;
+  if (resultat === null || !estObjet(jr)) return { issue: 'ambigu', code: 'resultat_illisible' }; // aucun moyen de relire : une personne vérifie
+  const job = estObjet(r.valeur.job) && typeof r.valeur.job.id === 'string' ? r.valeur.job.id : null;
+  return { issue: 'ok', valeur: { job, resultat, fini: jr.done === true, statut: codeSur(jr.status, '') || null } };
+}
+
+// Relecture du résultat d'annulation par la requête `node` (lecture : réessais de connectors/shopify.ts permis). `annulee` : cancelledAt lu non nul.
+export const REQUETE_RESULTAT_ANNULATION = `query ResultatAnnulation($id: ID!) {
+  node(id: $id) { ... on OrderCancelJobResult { id done status errors { code } order { cancelledAt totalRefundedSet { shopMoney { amount currencyCode } } } } }
+}`;
+export interface ResultatAnnulation { fini: boolean; statut: 'STARTED' | 'SUCCEEDED' | 'FAILED' | null; codeErreur: string | null; annulee: boolean | null; rembourse: string | null }
+export async function lireResultatAnnulation(config: ConfigShopify, jeton: string, resultat: string): Promise<ResultatAnnulation | null> {
+  if (!GID_RESULTAT.test(resultat)) throw new ErreurArgumentEcriture('resultat_invalide');
+  const data = await graphql(config, jeton, REQUETE_RESULTAT_ANNULATION, { id: resultat });
+  const n = estObjet(data) ? data.node : null;
+  if (!estObjet(n) || n.id !== resultat) return null;
+  const statut = n.status === 'STARTED' || n.status === 'SUCCEEDED' || n.status === 'FAILED' ? n.status : null;
+  const erreurs = Array.isArray(n.errors) ? n.errors : [];
+  const o = estObjet(n.order) ? n.order : null;
+  const montant = o !== null && estObjet(o.totalRefundedSet) && estObjet(o.totalRefundedSet.shopMoney) ? texte(o.totalRefundedSet.shopMoney.amount) : null;
+  return {
+    fini: n.done === true, statut,
+    codeErreur: erreurs.length === 0 ? null : codeSur(estObjet(erreurs[0]) ? erreurs[0].code : undefined, 'inconnue'),
+    annulee: o === null ? null : o.cancelledAt !== null && o.cancelledAt !== undefined,
+    rembourse: montant !== null && /^\d{1,9}(?:\.\d{1,2})?$/.test(montant) ? montant : null, // décimal Shopify, converti par l'appelant (core/montant.ts)
+  };
+}
+
+// ---------- lectures de geste ----------
+// Commande relue avant chaque appel (core/gestes.ts gestePermis) et avant un renvoi. Adresse et modes de livraison en mémoire seulement.
+export const REQUETE_COMMANDE_GESTE = `query CommandeGeste($recherche: String!) {
+  orders(first: 3, query: $recherche) { nodes {
+    id name cancelledAt displayFinancialStatus displayFulfillmentStatus sourceIdentifier
+    totalPriceSet { shopMoney { amount currencyCode } }
+    totalRefundedSet { shopMoney { amount currencyCode } }
+    customer { id }
+    shippingAddress { address1 address2 city company countryCodeV2 firstName lastName phone provinceCode zip }
+    shippingLines(first: 5) { nodes { title code source } pageInfo { hasNextPage } }
+    customAttributes { key value }
+    returns(first: 10) { nodes { status } }
+    lineItems(first: 50) { nodes { quantity currentQuantity sku variant { id inventoryQuantity } } pageInfo { hasNextPage } }
+  } }
+}`;
+export interface AdresseLue {
+  address1: string | null; address2: string | null; city: string | null; company: string | null; countryCode: string | null;
+  firstName: string | null; lastName: string | null; phone: string | null; provinceCode: string | null; zip: string | null;
+}
+export interface CommandeGeste {
+  id: string;
+  numero: string;
+  annulee: boolean;
+  financier: string | null;
+  expedition: string | null;
+  sourceIdentifier: string | null;
+  totalPaye: string | null; // décimal Shopify (shopMoney), devise ci-dessous
+  dejaRembourse: string | null;
+  devise: string | null;
+  client: string | null; // gid du client
+  adresse: AdresseLue | null; // EN MÉMOIRE : jamais en base, dans un journal ni dans `detail`
+  modesLivraison: { title: string; code: string | null; source: string | null }[] | null; // null : plus de 5 lignes ou illisibles
+  attributs: { key: string; value: string }[];
+  retours: string[];
+  lignes: { quantite: number; restante: number; sku: string | null; variante: string | null; stock: number | null }[] | null; // null : plus de 50
+}
+const decimal = (sac: unknown): string | null => {
+  const m = estObjet(sac) && estObjet(sac.shopMoney) ? texte(sac.shopMoney.amount) : null;
+  return m !== null && /^-?\d{1,9}(?:\.\d{1,2})?$/.test(m) ? m : null;
+};
+const entier = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) ? v : null);
+
+export function decoderCommandeGeste(brut: unknown): CommandeGeste | null {
+  if (!estObjet(brut) || typeof brut.id !== 'string' || !GID_COMMANDE.test(brut.id)) return null;
+  const numero = normaliserNumero(typeof brut.name === 'string' ? brut.name : '');
+  if (numero === null) return null;
+  const a = estObjet(brut.shippingAddress) ? brut.shippingAddress : null;
+  const sl = brut.shippingLines;
+  let modes: CommandeGeste['modesLivraison'] = null;
+  if (estObjet(sl) && Array.isArray(sl.nodes) && !(estObjet(sl.pageInfo) && sl.pageInfo.hasNextPage === true)) {
+    const m = sl.nodes.map((n) => (estObjet(n) && texte(n.title) !== null ? { title: texte(n.title)!, code: texte(n.code), source: texte(n.source) } : null));
+    modes = m.every((x) => x !== null) ? m as NonNullable<CommandeGeste['modesLivraison']> : null;
+  }
+  const li = brut.lineItems;
+  let lignes: CommandeGeste['lignes'] = null;
+  if (estObjet(li) && Array.isArray(li.nodes) && !(estObjet(li.pageInfo) && li.pageInfo.hasNextPage === true)) {
+    lignes = li.nodes.map((n) => {
+      const o = estObjet(n) ? n : {};
+      const v = estObjet(o.variant) ? o.variant : null;
+      return {
+        quantite: entier(o.quantity) ?? 0, restante: entier(o.currentQuantity) ?? 0, sku: texte(o.sku),
+        variante: v !== null && typeof v.id === 'string' && GID_VARIANTE.test(v.id) ? v.id : null, stock: v === null ? null : entier(v.inventoryQuantity),
+      };
+    });
+  }
+  const sac = estObjet(brut.totalPriceSet) && estObjet(brut.totalPriceSet.shopMoney) ? brut.totalPriceSet.shopMoney : null;
+  const client = estObjet(brut.customer) && typeof brut.customer.id === 'string' && GID_CLIENT.test(brut.customer.id) ? brut.customer.id : null;
+  return {
+    id: brut.id, numero, annulee: brut.cancelledAt !== null && brut.cancelledAt !== undefined,
+    financier: texte(brut.displayFinancialStatus), expedition: texte(brut.displayFulfillmentStatus), sourceIdentifier: texte(brut.sourceIdentifier),
+    totalPaye: decimal(brut.totalPriceSet), dejaRembourse: decimal(brut.totalRefundedSet), devise: sac === null ? null : texte(sac.currencyCode), client,
+    adresse: a === null ? null : {
+      address1: texte(a.address1), address2: texte(a.address2), city: texte(a.city), company: texte(a.company), countryCode: texte(a.countryCodeV2),
+      firstName: texte(a.firstName), lastName: texte(a.lastName), phone: texte(a.phone), provinceCode: texte(a.provinceCode), zip: texte(a.zip),
+    },
+    modesLivraison: modes,
+    attributs: Array.isArray(brut.customAttributes)
+      ? brut.customAttributes.flatMap((x) => (estObjet(x) && texte(x.key) !== null && typeof x.value === 'string' ? [{ key: texte(x.key)!, value: x.value }] : []))
+      : [],
+    retours: estObjet(brut.returns) && Array.isArray(brut.returns.nodes) ? brut.returns.nodes.map((r) => (estObjet(r) ? codeSur(r.status, 'inconnu') : 'inconnu')) : [],
+    lignes,
+  };
+}
+
+export async function lireCommandeGeste(config: ConfigShopify, jeton: string, nom: string): Promise<CommandeGeste | null> {
+  const numero = normaliserNumero(nom);
+  if (numero === null || !/^#\d{4,7}$/.test(numero)) throw new ErreurArgumentEcriture('commande_invalide');
+  const data = await graphql(config, jeton, REQUETE_COMMANDE_GESTE, { recherche: `name:${numero}` });
+  return noeuds(estObjet(data) ? data.orders : null).map(decoderCommandeGeste).find((c) => c !== null && c.numero === numero) ?? null;
+}
+
+// Renvoi déjà créé pour ce geste ? Recherche par source_identifier puis par étiquette (documentées dans `orders`). L'index de recherche peut avoir du
+// retard : une recherche vide n'est sûre qu'au-delà de 24 h après l'intention (`sure`), sinon l'équipe vérifie (§8.1).
+export const REQUETE_RENVOI = `query RenvoiDuGeste($recherche: String!) {
+  orders(first: 3, query: $recherche) { nodes { name sourceIdentifier tags } }
+}`;
+export const sourceDuGeste = (geste: number): string => `sav-geste-${geste}`;
+export async function chercherRenvoi(config: ConfigShopify, jeton: string, geste: number): Promise<string | null> {
+  if (!Number.isSafeInteger(geste) || geste <= 0) throw new ErreurArgumentEcriture('geste_invalide');
+  const source = sourceDuGeste(geste);
+  for (const recherche of [`source_identifier:${source}`, `tag:${source}`]) {
+    const data = await graphql(config, jeton, REQUETE_RENVOI, { recherche });
+    for (const n of noeuds(estObjet(data) ? data.orders : null)) {
+      if (!estObjet(n)) continue;
+      const tags = Array.isArray(n.tags) ? n.tags : [];
+      if (n.sourceIdentifier === source || tags.includes(source)) return normaliserNumero(typeof n.name === 'string' ? n.name : '');
+    }
+  }
+  return null;
+}
+
+// ---------- orderCreate (renvoi gratuit) ----------
+export const DOCUMENT_RENVOI = `mutation CreerRenvoi($order: OrderCreateOrderInput!, $options: OrderCreateOptionsInput) {
+  orderCreate(order: $order, options: $options) {
+    order { id name }
+    userErrors { code field }
+  }
+}`;
+export const OPTIONS_RENVOI = Object.freeze({ inventoryBehaviour: 'DECREMENT_OBEYING_POLICY', sendReceipt: false, sendFulfillmentReceipt: false });
+export interface DemandeRenvoi {
+  geste: number;
+  origine: string; // n° de la commande d'origine, '#15432'
+  client: string | null; // gid du client de l'origine
+  lignes: { variante: string; quantite: number }[];
+  adresse: AdresseLue; // relue dans l'origine, en mémoire
+  modesLivraison: { title: string; code: string | null; source: string | null }[]; // recopiés pour garder transporteur et point relais
+  attributs: { key: string; value: string }[];
+}
+const ZERO = { shopMoney: { amount: '0.00', currencyCode: 'EUR' } };
+
+export async function creerRenvoi(config: ConfigShopify, jeton: string, d: DemandeRenvoi): Promise<IssueEcriture<{ id: string; numero: string }>> {
+  if (!Number.isSafeInteger(d.geste) || d.geste <= 0) throw new ErreurArgumentEcriture('geste_invalide');
+  if (!/^#\d{4,7}$/.test(d.origine)) throw new ErreurArgumentEcriture('commande_invalide');
+  if (d.client !== null && !GID_CLIENT.test(d.client)) throw new ErreurArgumentEcriture('client_invalide');
+  if (d.lignes.length === 0 || d.lignes.length > 50 || !d.lignes.every((l) => GID_VARIANTE.test(l.variante) && Number.isSafeInteger(l.quantite) && l.quantite > 0 && l.quantite <= 20)) {
+    throw new ErreurArgumentEcriture('lignes_invalides');
+  }
+  if (d.modesLivraison.length === 0 || d.modesLivraison.length > 5) throw new ErreurArgumentEcriture('livraison_invalide');
+  if (d.adresse.countryCode === null) throw new ErreurArgumentEcriture('adresse_invalide');
+  const source = sourceDuGeste(d.geste);
+  const order: Record<string, unknown> = {
+    lineItems: d.lignes.map((l) => ({ variantId: l.variante, quantity: l.quantite, priceSet: ZERO })),
+    shippingAddress: d.adresse,
+    shippingLines: d.modesLivraison.map((m) => ({ title: m.title, code: m.code, source: m.source, priceSet: ZERO })),
+    customAttributes: d.attributs.map((a) => ({ key: a.key, value: a.value })),
+    financialStatus: 'PAID',
+    currency: 'EUR',
+    tags: ['sav-renvoi', source],
+    note: `Renvoi SAV de ${d.origine}`,
+    sourceIdentifier: source,
+  };
+  if (d.client !== null) order.customer = { toAssociate: { id: d.client } };
+  const r = await muter(config, jeton, DOCUMENT_RENVOI, { order, options: { ...OPTIONS_RENVOI } }, 'orderCreate');
+  if (r.issue !== 'ok') return r;
+  const erreurs = erreursUtilisateur(r.valeur.userErrors);
+  if (erreurs !== null) return erreurs;
+  const o = r.valeur.order;
+  const numero = estObjet(o) ? normaliserNumero(typeof o.name === 'string' ? o.name : '') : null;
+  if (!estObjet(o) || typeof o.id !== 'string' || !GID_COMMANDE.test(o.id) || numero === null) return { issue: 'ambigu', code: 'commande_illisible' };
+  return { issue: 'ok', valeur: { id: o.id, numero } };
+}

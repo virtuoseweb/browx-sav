@@ -20,7 +20,9 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { motifRefus } from '../../../../core/remboursement.ts';
-import { roleDe } from '../../../../store/reglages.ts';
+import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
+import { annulationFaiteDeFiche } from '../../../../store/gestes.ts';
+import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
 import { annulerValidation, classerSansObjet, lireFiche, marquerFaite, refuserFiche, validerFiche } from '../../../../store/remboursements.ts';
 import { lireMontantsShopify } from '../../../lib/lecture-directe.ts';
 import type { IssueGeste } from '../../../../store/remboursements.ts';
@@ -86,12 +88,26 @@ export async function refuserRemboursement(f: FormData): Promise<void> {
   }, 'refusee');
 }
 
+// H12 b, lot F : une fiche née d'une annulation faite par le service (store/gestes.ts annulationFaiteDeFiche) lance un passage `manuels` une fois
+// marquée faite (intention journalisée avant l'appel, comme l'envoi manuel). La réponse T53 que la fiche montre est un modèle : elle ne part pas
+// seule, l'exécuteur ne la planifie pas encore (H12-T53-PLANIFICATION), le passage lancé ne fait donc rien pour elle aujourd'hui. Une fiche
+// ordinaire ne lance rien (inchangé). Sans jeton de déclenchement : le créneau suivant.
 export async function remboursementFait(f: FormData): Promise<void> {
   await geste(f, async (id, auteur) => {
     const relu = await sommeRelue(id);
     const r = await marquerFaite(base().db, { id, auteur, le: new Date(), relu });
+    if (r.ok && await annulationFaiteDeFiche(base().db, r.fiche) !== null) await lancerManuels(auteur);
     return r.ok && (relu === null || r.fiche.dejaRembourseCentimes === null) ? 'faite_non_relue' : r;
   }, 'faite');
+}
+
+async function lancerManuels(auteur: string): Promise<void> {
+  const jeton = jetonDeclencheur(process.env);
+  if (jeton === null) return;
+  const { db } = base();
+  const id = await journaliserLancementManuel(db, { auteur });
+  const issue = await lancerPassage(jeton, 'manuels');
+  await noterIssueLancement(db, id, issue);
 }
 
 export async function annulerValidationRemboursement(f: FormData): Promise<void> {

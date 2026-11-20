@@ -21,7 +21,15 @@ const GESTE_VALEUR: Record<(typeof MOTIFS_JOURNAL_VALEUR)[number], string> = {
 };
 // Relecture des sources publiques des valeurs proposées (interrupteur `valeurs_relecture_active`, administration seule dans les deux sens).
 export const LIBELLE_RELECTURE_VALEURS = 'Relecture des sources des valeurs proposées';
+// H12 b, lot F : position de chaque action préparée (store/reglages.ts CLES_GESTES), en clair dans le journal et sur les cartes de la page.
+export const LIBELLES_GESTES: Record<string, string> = {
+  geste_annulation: 'Annulations préparées par le service',
+  geste_adresse: 'Changements d’adresse préparés par le service',
+  geste_renvoi: 'Renvois préparés par le service',
+};
+const POSITION_ACTION: Record<string, string> = { coupe: 'coupé', confirme: 'à confirmer', auto: 'automatique' };
 export function libelleCleJournal(cle: string): string | null {
+  if (Object.hasOwn(LIBELLES_GESTES, cle)) return LIBELLES_GESTES[cle]!;
   if (cle === CLE_EXCEPTION_TRAITEE) return 'Exception';
   if (cle === CLE_ALERTE_ACQUITTEE) return 'Alerte';
   const code = MODELE.exec(cle)?.[1];
@@ -82,6 +90,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'connaissance_fiches_actives' || cle === 'connaissance_recherche_active' || cle === 'connaissance_ombre_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'connaissance_recherches_par_execution') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
   if (cle === 'geste_reponse_base') return Object.hasOwn(POSITION_GESTE, v) ? POSITION_GESTE[v]! : v;
+  if (Object.hasOwn(LIBELLES_GESTES, cle)) return Object.hasOwn(POSITION_ACTION, v) ? POSITION_ACTION[v]! : v;
   if (cle === 'relance_delai_jours_ouvres') return /^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'} ouvré${v === '1' ? '' : 's'}` : v;
   if (cle === 'ombre_fils_par_passage') return /^\d+$/.test(v) ? `${v} conversation${v === '1' ? '' : 's'}` : v;
   if (cle === 'alertes_destinataires') return destinataires(v); // le journal ne porte que le nombre, jamais une adresse

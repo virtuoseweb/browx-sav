@@ -32,5 +32,5 @@ Aucune.
 
 ## Statut
 
-`inactif_connecteur` ; manques : confirmation Futurlog illisible (FORMULES vide) ou mise à jour Shopify non codée.
+`inactif_connecteur` ; manques : confirmation Futurlog lue par une personne (« Futurlog a fait le changement ») ; transporteur inconnu avant l’expédition : texte non rendable (suite H12-T58-TRANSPORTEUR).
 État après envoi : étape `attente_expedition`, attente de `evenement`. Clôture à l’envoi du suivi.

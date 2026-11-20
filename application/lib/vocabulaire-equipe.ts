@@ -18,6 +18,8 @@ import type { CodeRefusModele } from '../../store/modeles.ts';
 import type { PeriodeDerniere } from '../../connectors/shopify.ts';
 import type { CodeRefusTraitement } from '../../store/traitement.ts';
 import type { CodeRefusManuel } from './envoi-manuel.ts';
+import type { MotifClic } from './gestes-ecran.ts';
+import type { DetailClos, DetailEchec, VoieGeste } from '../../core/gestes.ts';
 
 export type Mot = string | null;
 export type EtatDemande = (typeof ETATS_FIL)[number];
@@ -27,7 +29,7 @@ export type EtatDemande = (typeof ETATS_FIL)[number];
 export const NAVIGATION = {
   aujourdhui: 'Aujourd’hui',
   demandes: 'Demandes',
-  remboursements: 'Remboursements',
+  remboursements: 'À confirmer', // D7 (H12 b) : l'entrée « Remboursements » devient « À confirmer », remboursements et actions
   clientes: 'Clientes',
   chiffres: 'Mes chiffres',
   emails: 'E-mails clientes',
@@ -1234,6 +1236,9 @@ export const FAIT_REGLAGE_EQUIPE: Record<string, string> = {
   envoi_manuel_actif: 'Vos envois sont coupés. Seul Simon peut les rouvrir.',
   agent_actif: 'L’agent est coupé. Seul Simon peut le rouvrir.',
   relance_delai_jours_ouvres: 'Le nouveau délai est enregistré.',
+  geste_annulation: 'Les annulations sont coupées. Seul Simon peut les rouvrir.',
+  geste_adresse: 'Les changements d’adresse sont coupés. Seul Simon peut les rouvrir.',
+  geste_renvoi: 'Les renvois sont coupés. Seul Simon peut les rouvrir.',
 };
 export const FAIT_REGLAGE_AUTRE = 'C’est enregistré.';
 export const INCHANGE_REGLAGE = 'Rien à changer : c’était déjà fait.';
@@ -1828,4 +1833,209 @@ export const REMBOURSEMENT = {
     pas_vous: { texte: 'Seule la personne qui a validé ce remboursement peut annuler sa validation ou le clore : c’est elle qui rembourse dans Shopify.', erreur: true },
   },
   retourInconnu: { texte: 'Le geste n’a pas abouti. Rechargez la page.', erreur: true },
+} as const;
+
+// H12 b, lot F : actions préparées par le service, confirmées par une personne (annulation, changement d'adresse, renvoi ;
+// components/fiche-geste.tsx, page « À confirmer », page d'une demande). Jamais « geste », « ticket », « orderCancel » ni un code : on dit
+// « annulation », « demande à Futurlog », « renvoi ». Le clic n'appelle rien depuis l'application : le service s'en occupe dans les minutes qui suivent.
+// Fiches d'action closes par le service (revue du lot D) : une phrase par cause (core/gestes.ts DetailClos, vérifié par tsc), jamais « la commande a
+// changé » pour tout. La suite « La demande vous revient. » est ajoutée par la fiche.
+const PLUS_POSSIBLE_DE: Readonly<Record<DetailClos, string>> = {
+  etape_hors_geste: 'Cette action ne correspond plus à la demande : rien n’est fait.',
+  preuve_manquante: 'Le service ne sait pas encore faire cette action jusqu’au bout sans risque : rien n’est fait.',
+  nouveau_message: 'La cliente a écrit depuis votre clic : rien n’est fait. Lisez son dernier message.',
+  reponse_equipe: 'Une personne de l’équipe lui a répondu depuis votre clic : rien n’est fait.',
+  fil_humain: 'Cette conversation a été reprise par l’équipe : rien n’est fait.',
+  conversation_gelee: 'Cette conversation est arrêtée : rien n’est fait.',
+  etat_change: 'La commande a avancé chez Futurlog ou dans Shopify depuis votre clic : rien n’est fait.',
+  deja_fait: 'La commande est déjà annulée, remboursée ou en retour : rien n’est fait.',
+  absente_du_releve: 'Je ne retrouve pas la commande chez Futurlog : rien n’est fait.',
+  adresse_inchangee: 'L’adresse n’a pas changé dans Shopify : rien n’est demandé à Futurlog.',
+  adresse_illisible: 'Je n’arrive pas à lire l’adresse dans Shopify : rien n’est demandé à Futurlog.',
+  pays_change: 'Le pays de livraison a changé dans Shopify, donc les frais et les taxes aussi : rien n’est demandé à Futurlog.',
+  renvoi_non_relu: 'Je n’ai pas pu relire la commande d’origine : rien n’est créé.',
+  recherche_incertaine: 'Je ne peux pas vérifier qu’aucun renvoi n’existe déjà : rien n’est créé.',
+  stock: 'Le stock ne suffit pas : rien n’est créé.',
+  commande_introuvable: 'Je ne trouve plus la commande dans Shopify : rien n’est fait.',
+  ticket_rendu_impossible: 'Je n’ai pas pu préparer la demande à Futurlog : rien n’est demandé.',
+  ticket_deja_ligne: 'Une demande à Futurlog existe déjà pour cette commande : rien n’est demandé une seconde fois.',
+  executeur_non_construit: 'Le service ne sait pas encore faire cette action : rien n’est fait.',
+};
+const ECHEC_DE: Readonly<Record<DetailEchec, string>> = {
+  annulee_futurlog_pas_shopify: 'Annulée chez Futurlog, mais pas dans Shopify. Annulez-la dans Shopify à la main, sans rembourser.',
+  ordercancel_refuse: 'Futurlog a annulé, mais Shopify a refusé l’annulation. Annulez-la dans Shopify à la main, sans rembourser.',
+  ordercancel_echec: 'L’annulation dans Shopify n’a pas abouti. Annulez-la dans Shopify à la main, sans rembourser.',
+  ticket_f6_refuse: 'Futurlog a refusé la demande d’annulation : rien n’est fait.',
+  ticket_f7_refuse: 'Futurlog a refusé la demande de changement d’adresse : rien n’est changé chez Futurlog.',
+  ordercreate_refuse: 'Shopify a refusé le renvoi : rien n’est créé.',
+};
+// Issue inconnue : où vérifier, selon la voie (la demande à Futurlog se vérifie dans MyFuturLog et la boîte, pas dans Shopify).
+const AMBIGU_DE: Readonly<Record<VoieGeste, string>> = {
+  cancelorder: 'Je n’ai pas pu vérifier si l’annulation a été faite. Regardez la commande dans MyFuturLog et dans Shopify avant toute autre action.',
+  ticket_f6: 'Je ne sais pas si la demande d’annulation est bien partie chez Futurlog. Regardez dans MyFuturLog et dans la boîte avant toute autre action.',
+  ticket_f7: 'Je ne sais pas si la demande de changement d’adresse est bien partie chez Futurlog. Regardez dans MyFuturLog et dans la boîte avant toute autre action.',
+  ordercreate: 'Je n’ai pas pu vérifier si le renvoi a été créé. Cherchez-le dans Shopify avant toute autre action.',
+};
+// Fiche confirmée (ou constat posé) dont la porte est fermée À L'AFFICHAGE : ce qui se passe vraiment, à la place de « Je m'en occupe ».
+const EN_COURS: Readonly<Record<MotifClic, string>> = {
+  arret: 'Le service est en pause : rien n’est fait tant qu’il l’est.',
+  envoi_manuel_coupe: 'Envois depuis l’application coupés : rien n’est fait tant qu’ils le sont.',
+  position_coupee: 'Cette action est coupée dans Réglages : rien n’est fait. Si rien n’a commencé, elle revient à confirmer ; sinon elle attend.',
+  position_illisible: 'Je n’arrive pas à lire le réglage de cette action : par prudence, rien n’est fait pour l’instant.',
+  reglages_illisibles: 'Je n’arrive pas à lire les réglages : par prudence, rien n’est fait pour l’instant.',
+  auto_non_mesure: 'La position automatique n’existe pas encore : rien n’est fait.',
+  preuve_manquante: 'Rien n’est fait pour l’instant.', reponse_non_montree: 'Rien n’est fait pour l’instant.', texte_non_vu: 'Rien n’est fait pour l’instant.',
+  ombre: 'Rien n’est fait pour l’instant.', envoi_coupe: 'Rien n’est fait pour l’instant.', disjoncteur_ouvert: 'Rien n’est fait pour l’instant.', mode_passage: 'Rien n’est fait pour l’instant.',
+};
+
+export const GESTE = {
+  titrePage: 'À confirmer',
+  ongletNavigateur: 'À confirmer · SAV Brow.X',
+  intro: 'Le service prépare chaque action et chaque remboursement. Rien n’est fait sans votre clic.',
+  titreListe: 'Actions à confirmer',
+  vide: 'Rien n’attend votre clic.',
+  illisible: 'Les actions à confirmer n’ont pas pu être lues. Rechargez la page.',
+  illisibleAujourdhui: 'Les actions à confirmer n’ont pas pu être lues.',
+  illisibleEssais: 'Les actions préparées en essai n’ont pas pu être lues. Rechargez la page.',
+  titreEssais: 'Actions préparées en essai',
+  aideEssais: 'Le service a préparé ces actions pour vérifier son jugement. Rien n’a été fait et la cliente n’a rien reçu.',
+  titreDemande: 'Actions',
+  voirListe: 'Voir tout ce qui est à confirmer',
+  voirDemande: 'Voir la demande',
+  essai: 'Essai',
+  type: { annulation: 'Annulation', adresse: 'Changement d’adresse', renvoi: 'Renvoi' },
+  titre: (commande: string, type: string) => `Commande ${commande}, ${type.toLocaleLowerCase('fr-FR')}`,
+  etat: {
+    a_confirmer: 'À confirmer', confirme: 'Confirmé', attente_futurlog: 'Demandé à Futurlog', fait: 'Fait', trop_tard: 'Trop tard', refuse: 'Refusé',
+    sans_objet: 'Plus lieu d’être', echec: 'Pas abouti', ambigu: 'À vérifier',
+  },
+  pourquoi: {
+    annulation: 'La cliente demande l’annulation de sa commande.',
+    adresse: 'La cliente demande à changer l’adresse de livraison.',
+    renvoi: 'Futurlog reconnaît une erreur : le service prépare un renvoi gratuit.',
+  },
+  // État Futurlog lu à la préparation (la voie en vient), avec son heure : jamais présenté comme lu à l'instant.
+  situation: {
+    cancelorder: (le: string) => `À la préparation, ${le}, la commande n’était pas encore en préparation chez Futurlog.`,
+    ticket_f6: (le: string) => `À la préparation, ${le}, la commande était en préparation chez Futurlog : seule Futurlog pouvait encore l’arrêter.`,
+    ticket_f7: (le: string) => `À la préparation, ${le}, la commande n’était pas encore en préparation chez Futurlog.`,
+    ordercreate: (_le: string) => 'Le renvoi part à la même adresse que la commande d’origine.',
+  },
+  ceQueJeVaisFaire: 'Ce que je vais faire',
+  etapes: {
+    cancelorder: ['Annuler la commande chez Futurlog.', 'Annuler la commande dans Shopify, sans rembourser.', 'Préparer le remboursement : vous le validerez ensuite.'],
+    ticket_f6: ['Demander à Futurlog d’arrêter la commande.', 'Envoyer à la cliente la réponse prête ci-dessous.', 'Quand Futurlog répond, vous me dites ce qu’il a fait.'],
+    ticket_f7: ['Vous changez l’adresse dans Shopify.', 'Je relis l’adresse dans Shopify, puis je demande le changement à Futurlog.', 'Quand Futurlog répond, vous me dites ce qu’il a fait.'],
+    ordercreate: ['Créer dans Shopify une commande de renvoi à 0 €, avec les mêmes articles.', 'Envoyer à la cliente la réponse prête ci-dessous.'],
+  },
+  bouton: { cancelorder: 'Annuler la commande', ticket_f6: 'Demander l’annulation à Futurlog', ticket_f7: 'C’est fait dans Shopify', ordercreate: 'Créer le renvoi' },
+  confirme: {
+    annulation: 'Je confirme l’annulation de cette commande',
+    adresse: 'Je confirme : la nouvelle adresse est enregistrée dans Shopify',
+    renvoi: 'Je confirme ce renvoi gratuit',
+  },
+  consigneAdresse: 'Faites le changement dans Shopify, puis dites-le moi.',
+  ouvrirShopify: 'Ouvrir la commande dans Shopify',
+  sansLien: 'Cherchez la commande par son numéro dans Shopify.',
+  apresClic: 'Je m’en occupe dans les minutes qui suivent votre clic.',
+  reponsePrete: 'Réponse prête',
+  partira: {
+    clic: 'Elle partira juste après votre clic.',
+    constat: 'Elle ne part pas seule pour l’instant : quand Futurlog a fait le changement, répondez à la cliente depuis la demande.',
+    remboursement: 'Elle ne part pas seule : après le remboursement, répondez à la cliente depuis la demande.',
+  },
+  voirReponse: 'Voir la réponse',
+  prenomNote: 'Le prénom de la cliente est ajouté à l’envoi quand il est sûr.',
+  reponseIllisible: 'Je n’arrive pas à préparer la réponse : elle ne partira pas et la demande vous reviendra.',
+  transporteurInconnu: 'Le nom du transporteur n’est pas encore connu avant la remise du colis : je ne peux pas vous montrer cette réponse en entier, elle ne partira pas d’ici.',
+  // Clic impossible : la phrase dit pourquoi, le bouton n'est pas dessiné (motifs de lib/gestes-ecran.ts clicPermis).
+  bloque: {
+    position_coupee: 'Cette action est coupée dans Réglages : rien n’est fait. Faites-la vous-même, comme d’habitude.',
+    position_illisible: 'Je n’arrive pas à lire le réglage de cette action : par prudence, rien n’est fait.',
+    reglages_illisibles: 'Je n’arrive pas à lire les réglages : par prudence, rien n’est fait.',
+    arret: 'Le service est en pause : rien n’est fait.',
+    envoi_manuel_coupe: 'Envois depuis l’application coupés : rien n’est fait.',
+    auto_non_mesure: 'La position automatique n’existe pas encore : rien n’est fait.',
+    texte_non_vu: 'Rien n’est fait.',
+    preuve_manquante: 'Le service ne sait pas encore faire cette action jusqu’au bout sans risque. À vous de la faire, comme d’habitude.',
+    reponse_non_montree: 'Quand Futurlog a fait le changement, cliquez « Je reprends la main » et répondez à la cliente depuis la demande : je ne peux pas encore préparer cette réponse.',
+    ombre: 'Rien n’est fait.', envoi_coupe: 'Rien n’est fait.', disjoncteur_ouvert: 'Rien n’est fait.', mode_passage: 'Rien n’est fait.',
+  },
+  refuser: 'Je refuse',
+  motif: 'Pourquoi vous refusez',
+  motifAide: 'Quelques mots pour votre collègue, 3 à 500 caractères.',
+  envoyerRefus: 'Confirmer mon refus',
+  sansObjet: 'Plus lieu d’être',
+  sansObjetConfirme: 'Je confirme : cette action n’a plus lieu d’être, rien n’est fait',
+  sansObjetBouton: 'Clore cette action',
+  confirmePar: (par: string, le: string) => `Confirmé par ${par}, ${le}.`,
+  confirmeAuto: 'Lancé par le service.',
+  jeMEnOccupe: 'Je m’en occupe.',
+  enCours: EN_COURS,
+  attente: (le: string) => `Demande envoyée à Futurlog, ${le}. Quand Futurlog répond dans la boîte, dites-moi ce qu’il a fait :`,
+  constat: { annulation: 'Futurlog a annulé', adresse: 'Futurlog a fait le changement', renvoi: 'Futurlog a fait le changement', trop_tard: 'Futurlog dit que c’est trop tard', repris: 'Je reprends la main' },
+  constatDit: (par: string, le: string) => `${par} me l’a dit, ${le}.`,
+  constatRepris: (par: string, le: string) => `Vous avez repris la main (${par}, ${le}) : rien d’autre n’est fait.`,
+  fait: {
+    annulation: (le: string) => `Fait, ${le} : annulée chez Futurlog et dans Shopify. Le remboursement est à valider.`,
+    adresse: (le: string) => `Fait, ${le} : Futurlog a changé l’adresse.`,
+    renvoi: (le: string) => `Fait, ${le} : le renvoi est créé dans Shopify.`,
+  },
+  tropTard: {
+    annulation: 'Futurlog dit que c’est trop tard : la commande part. La demande vous revient.',
+    adresse: 'Futurlog dit que c’est trop tard : le colis part à l’adresse d’origine. Remettez-la dans Shopify. La demande vous revient.',
+    renvoi: 'Trop tard. La demande vous revient.',
+  },
+  refusePar: (par: string, le: string) => `Refusé par ${par}, ${le}`,
+  motifDit: (m: string) => `Motif : ${m}`,
+  closePar: (par: string, le: string) => `Clos par ${par}, ${le}. Rien n’est fait.`,
+  reprise: 'Vous avez repris la main : rien d’autre n’est fait.',
+  plusPossible: 'Plus possible : rien n’est fait.',
+  plusPossibleDe: PLUS_POSSIBLE_DE,
+  demandeRevient: 'La demande vous revient.',
+  adresseARemettre: 'L’adresse a peut-être déjà été changée dans Shopify : remettez-la ou prévenez Futurlog.',
+  echec: 'Cela n’a pas abouti, rien n’est fait. La demande vous revient.',
+  echecDe: ECHEC_DE,
+  ambiguDe: AMBIGU_DE,
+  verifieConfirme: 'J’ai vérifié : je m’occupe moi-même de la suite',
+  verifieBouton: 'Clore : c’est vérifié',
+  verifiePar: (par: string, le: string) => `Vérifié et clos par ${par}, ${le}. La suite est à vous.`,
+  ceQueJaiVerifie: 'Ce que je vérifie',
+  verifie: (le: string) => `Préparé par le service, ${le}. À la préparation, la cliente écrivait avec la même adresse que la commande. Juste avant d’agir, je relis la commande dans Shopify, son état chez Futurlog et la conversation : au moindre changement, je ne fais rien et la demande vous revient.`,
+  lienAujourdhui: (n: number) => `${n} action${n > 1 ? 's' : ''} à confirmer`,
+  retours: {
+    confirme: { texte: 'C’est confirmé. Je m’en occupe dans les minutes qui suivent.', erreur: false },
+    confirme_attente: { texte: 'C’est confirmé. Je m’en occupe au prochain créneau, à 11 h 07 ou à 16 h 07 les jours ouvrés.', erreur: false },
+    refuse: { texte: 'Action refusée : rien n’est fait.', erreur: false },
+    sans_objet: { texte: 'Action close : rien n’est fait.', erreur: false },
+    verifie: { texte: 'C’est noté : la fiche est close, la suite est à vous.', erreur: false },
+    constat: { texte: 'C’est noté. Je m’en occupe dans les minutes qui suivent.', erreur: false },
+    constat_attente: { texte: 'C’est noté. Je m’en occupe au prochain créneau, à 11 h 07 ou à 16 h 07 les jours ouvrés.', erreur: false },
+    deja: { texte: 'Une autre personne s’en est déjà occupée : la fiche est à jour.', erreur: true },
+    essai: { texte: 'Cette action est un essai : aucun clic n’est possible.', erreur: true },
+    introuvable: { texte: 'Cette action n’existe plus.', erreur: true },
+    confirmation_requise: { texte: 'Cochez la confirmation avant de cliquer.', erreur: true },
+    motif_invalide: { texte: 'Écrivez pourquoi vous refusez, en 3 à 500 caractères.', erreur: true },
+    constat_inconnu: { texte: 'Je n’ai pas compris ce que Futurlog a fait. Rechargez la page.', erreur: true },
+    position_coupee: { texte: 'Cette action est coupée dans Réglages : rien n’est fait.', erreur: true },
+    position_illisible: { texte: 'Je n’arrive pas à lire le réglage de cette action : rien n’est fait.', erreur: true },
+    reglages_illisibles: { texte: 'Je n’arrive pas à lire les réglages : rien n’est fait.', erreur: true },
+    arret: { texte: 'Le service est en pause : rien n’est fait.', erreur: true },
+    envoi_manuel_coupe: { texte: 'Envois depuis l’application coupés : rien n’est fait.', erreur: true },
+    auto_non_mesure: { texte: 'La position automatique n’existe pas encore : rien n’est fait.', erreur: true },
+    preuve_manquante: { texte: 'Le service ne sait pas encore faire cette action jusqu’au bout sans risque : rien n’est fait.', erreur: true },
+    reponse_non_montree: { texte: 'Je ne peux pas encore préparer cette réponse : reprenez la main et répondez depuis la demande.', erreur: true },
+  },
+  retourInconnu: { texte: 'Le clic n’a pas abouti. Rechargez la page.', erreur: true },
+  // Réglages (page /reglages, sans refonte) : une rangée de l'équipe pour les trois actions, une carte par action dans les réglages techniques.
+  reglages: {
+    titre: 'Annulations, changements d’adresse et renvois',
+    phrase: 'Préparés par le service, faits seulement après votre clic dans « À confirmer ». Coupés, rien n’est préparé pour vous.',
+    position: { coupe: 'Coupé', confirme: 'À confirmer', auto: 'Automatique' },
+    illisible: 'illisible',
+    couper: (type: string) => `Couper : ${type.toLocaleLowerCase('fr-FR')}`,
+    confirmerCouper: (type: string) => `${type} : plus rien n’est fait, même une action déjà confirmée qui n’a pas commencé. Seul Simon peut rouvrir.`,
+    autoAbsente: 'La position automatique n’existe pas encore : il faut d’abord mesurer, en essai, que le service ferait comme votre équipe.',
+    autoAbsenteAdresse: 'La position automatique n’existe pas : le service ne lit pas lui-même une nouvelle adresse.',
+  },
 } as const;

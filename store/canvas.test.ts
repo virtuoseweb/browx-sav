@@ -18,9 +18,9 @@ const noeud = (id: string) => NOEUDS.find((n) => n.id === id)!;
 describe('compteurs par sortie', () => {
   it('requête : hors rejeu, depuis le début de la période, groupée par la clé de sortie', () => {
     const q = requeteComptesParSortie(db, new Date('2026-11-05T10:00:00Z')).toSQL();
-    assert.match(q.sql, /^select "route", "code_message", "motif", "regle", (?:"decisions"\.)?"message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\|attente\):', count\(\*\) from "decisions"/);
+    assert.match(q.sql, /^select "route", "code_message", "motif", "regle", (?:"decisions"\.)?"message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\|attente\|geste\):', count\(\*\) from "decisions"/);
     assert.match(q.sql, /where \(not "decisions"\."version_routeur" like \$1 and not exists \(select 1 from "decisions" as "d_plus_recente" where "d_plus_recente"\."message_gmail" = "decisions"\."message_gmail" and "d_plus_recente"\."id" > "decisions"\."id" and "d_plus_recente"\."version_routeur" not like \$2\) and "decisions"\."decide_le" >= \$3\)/);
-    assert.match(q.sql, /group by "decisions"\."route", "decisions"\."code_message", "decisions"\."motif", "decisions"\."regle", "decisions"\."message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\|attente\):'$/);
+    assert.match(q.sql, /group by "decisions"\."route", "decisions"\."code_message", "decisions"\."motif", "decisions"\."regle", "decisions"\."message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\|attente\|geste\):'$/);
     assert.deepEqual(q.params, ['%-rejeu', '%\\-rejeu', '2026-11-05T10:00:00.000Z']); // lot L7a : une re-décision remplace l'origine du même message
     assert.doesNotMatch(requeteComptesParSortie(db, null).toSQL().sql, /decide_le/, 'depuis toujours : pas de borne');
   });
@@ -76,7 +76,7 @@ describe('exceptions de l\'exécuteur des envois', () => {
 
   it('filtre de la file : décisions du routeur seulement, sans paramètre', () => {
     const q = requeteFile(db, { ...SANS_FILTRE, routeur: true }, null, 50).toSQL();
-    assert.match(q.sql, /and not "decisions"\."message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\|attente\):'\)/);
+    assert.match(q.sql, /and not "decisions"\."message_gmail" ~ '\^\(envoi\|ticket\|decision\|manuel\|attente\|geste\):'\)/);
     assert.doesNotMatch(requeteFile(db, SANS_FILTRE, null, 50).toSQL().sql, /message_gmail" ~/);
   });
 });

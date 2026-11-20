@@ -31,5 +31,5 @@ Aucune.
 
 ## Statut
 
-`actif_ombre`.
+`actif_ombre` ; manques : ouvert seulement par une fiche « À confirmer », fermé tant que la preuve « annulation sans remboursement » du lot 0 manque.
 État après envoi : étape `reclamation_ouverte`, attente de `futurlog`. Aucune relance à échéance (H10 c) ; ancienneté affichée ; réponse de Futurlog lue par une personne tant que FORMULES est vide.

@@ -175,6 +175,12 @@ const LIEU_ADRESSE_CONTACT: readonly RegExp[] = [
   ].map((m) => motif(m)),
   /(?:^| )[a-z]*(?:adres|strase|hausnum|telefon)[a-z]*(?= |$)/g,
 ];
+// H12 b (lot D) : lexique d'adresse du routeur, exporté pour l'entrée « modification d'adresse » d'un geste (core/gestes.ts conclureGeste,
+// `lexiqueAdresse`) : mêmes listes et même pliage que la sortie `changement_adresse_ou_relais` ci-dessous, jamais recopiées. Ne change aucune sortie.
+export function lexiqueAdresse(texte: string): boolean {
+  const replie = plier(texte);
+  return ADRESSE_OU_RELAIS.some((m) => contient(replie, m)) || LIEU_ADRESSE_CONTACT.some((m) => contient(replie, m));
+}
 // T15 (2026-11-16) : seule la catégorie déclarée par la cliente dans le formulaire désigne une question produit. autre_sav couvre aussi le paiement,
 // le remboursement et les réclamations, pour lesquels « merci pour l'intérêt » serait faux ; la sous-catégorie de l'IA est une étiquette de vue,
 // jamais lue par le routeur. Libellé français seul : T15 est écrit en français (politique du 2026-11-10).

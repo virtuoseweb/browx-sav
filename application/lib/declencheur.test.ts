@@ -44,14 +44,24 @@ describe('seul déclencheur de passage du dépôt', () => {
     assert.doesNotMatch(source, /console\.|NEXT_PUBLIC_/);
   });
 
-  it('cinq appelants seulement, chacun avec son mode littéral : réglages (courant), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels)', () => {
+  it('sept appelants seulement, chacun avec son mode littéral : réglages (courant), envoi manuel de l\'équipe (manuels), relance d\'un fil (fil), validation d\'une réclamation (fil), campagnes (campagne, manuels), actions à confirmer et remboursement fait (manuels, H12 b lot F)', () => {
     const racine = new URL('../../', import.meta.url);
     const appelants = sources().filter((f) => f !== MODULE && /\blancerPassage\(/.test(readFileSync(new URL(f, racine), 'utf8'))).sort();
     assert.deepEqual(appelants, [
       'application/app/(app)/campagnes/commandes-campagne.ts',
       'application/app/(app)/dossiers/[id]/commandes-envoi-manuel.ts', 'application/app/(app)/dossiers/[id]/commandes-relance.ts',
       'application/app/(app)/dossiers/[id]/commandes-validation.ts', 'application/app/(app)/reglages/commandes-reglages.ts',
+      'application/app/(app)/remboursements/commandes-geste.ts', 'application/app/(app)/remboursements/commandes-remboursement.ts',
     ]);
+    // H12 b, lot F : un clic sur une action préparée, et « Je l'ai fait dans Shopify » d'une fiche née d'une annulation, lancent `manuels` seulement,
+    // une fois, intention journalisée avant l'appel et issue notée ensuite (comme l'envoi manuel).
+    for (const f of appelants.slice(5)) {
+      const src = readFileSync(new URL(f, racine), 'utf8');
+      assert.deepEqual([...src.matchAll(/lancerPassage\(([^)]*)\)/g)].map((m) => m[1]), ["jeton, 'manuels'"], f);
+      const o = ['jetonDeclencheur(process.env)', 'journaliserLancementManuel(db', "lancerPassage(jeton, 'manuels')", 'noterIssueLancement(db'].map((x) => src.indexOf(x));
+      assert.ok(o.every((i) => i > 0), `${f} ${o}`);
+      assert.deepEqual([...o].sort((a, b) => a - b), o, f);
+    }
     // Lot L9 : `campagne` à la création d'une relance (intention journalisée par creerCampagne, issue notée ensuite), `manuels` UNE fois à la
     // fin d'une campagne message (terminerCampagne ne rend `lancer` qu'une fois), journalisé comme l'envoi manuel.
     const campagne = readFileSync(new URL(appelants[0]!, racine), 'utf8');

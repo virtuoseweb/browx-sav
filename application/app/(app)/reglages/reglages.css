@@ -55,6 +55,9 @@
 .rg-sujets { list-style: none; margin: 0; padding: 0; display: grid; }
 .rg-sujets li { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); min-height: 40px; border-top: 1px solid var(--hairline); }
 .rg-sujets li:last-child { border-bottom: 1px solid var(--hairline); }
+/* H12 b, lot F : actions préparées, nom puis état puis « Couper » ; l'état ne se coupe jamais en deux lignes. */
+.rg-actions li > span:first-child { flex: 1; }
+.rg-actions .marqueur { white-space: nowrap; }
 .rg-pied { display: grid; justify-items: start; gap: var(--e-3); padding-top: var(--e-4); border-top: 1px solid var(--hairline); }
 .rg-sujets + .rg-pied { border-top: 0; padding-top: var(--e-2); }
 

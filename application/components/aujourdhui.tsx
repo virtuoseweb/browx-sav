@@ -39,6 +39,8 @@ import { nomLuDuFil } from '../lib/nom-affiche.ts';
 import { estAdresseBrowX } from '../../jobs/entree.ts';
 import { DemanderAgentGrand } from './demander-agent.tsx';
 import { nombreAValider } from '../../store/remboursements.ts';
+import { nombreAConfirmer } from '../../store/gestes.ts';
+import { LienGestes } from './fiche-geste.tsx';
 import { LienRemboursements } from './fiche-remboursement.tsx';
 import { decisionsLuesDesDossiers, requeteAVousAccueil, sujetsDesDossiers } from '../lib/demandes-base.ts';
 import type { DecisionLueDuFil } from '../lib/demandes-base.ts';
@@ -422,6 +424,13 @@ async function LienRemboursementsAujourdhui() {
   return <LienRemboursements n={n} />;
 }
 
+// --- Actions à confirmer (H12 b, lot F) : « 2 actions à confirmer » dans « À vous », seulement quand une fiche réelle attend un clic ; lecture en
+// échec : dite (components/fiche-geste.tsx LienGestes).
+async function LienGestesAujourdhui() {
+  const n = await nombreAConfirmer(base().db).catch(() => null);
+  return <LienGestes n={n} />;
+}
+
 // --- Écran ---
 
 function SqueletteListe() {
@@ -441,6 +450,9 @@ export function Aujourdhui({ role, prenom, maintenant }: { role: Role; prenom: s
 
       <section className="section aj-a-vous" aria-labelledby="titre-a-vous">
         <h2 id="titre-a-vous" className="display-sm">{AUJOURDHUI.titreAVous}</h2>
+        <Suspense fallback={null}>
+          <LienGestesAujourdhui />
+        </Suspense>
         <Suspense fallback={null}>
           <LienRemboursementsAujourdhui />
         </Suspense>

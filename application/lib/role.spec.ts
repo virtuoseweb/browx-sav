@@ -110,11 +110,11 @@ describe('menu par rôle', () => {
     assert.equal(m.length, 1);
     assert.equal(m[0]!.titre, null);
     assert.deepEqual(m[0]!.entrees.map((e) => [e.libelle, e.href]), [
-      ['Aujourd’hui', '/'], ['Demandes', '/dossiers'], ['Remboursements', '/remboursements'], ['Clientes', '/clients'], ['Mes chiffres', '/business'],
+      ['Aujourd’hui', '/'], ['Demandes', '/dossiers'], ['À confirmer', '/remboursements'], ['Clientes', '/clients'], ['Mes chiffres', '/business'],
       ...(EMAILS_PRETE ? [['E-mails clientes', '/emails']] : []), ['Ce que le service sait', '/connaissance'], ['Réglages', '/reglages'],
     ]);
     assert.deepEqual(m[0]!.entrees.filter((e) => e.compteur !== undefined).map((e) => [e.href, e.compteur]), [['/remboursements', 'remboursements'], ['/connaissance', 'connaissance']],
-      'deux compteurs pour l\'équipe : les remboursements à valider (lot C), les informations à vérifier (lot K5)');
+      'deux compteurs pour l\'équipe : « À confirmer », remboursements à valider et actions à confirmer (lot C, D7), les informations à vérifier (lot K5)');
   });
   it('administration : les mêmes, puis « Espace Simon » (File, Exceptions, Alertes, Passages, Canvas, Relances SAV, Coûts IA, Mise en service)', () => {
     const [commun, espace] = menuDe('admin');

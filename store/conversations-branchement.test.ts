@@ -185,6 +185,25 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
     assert.equal(await depot().marquerPrevu(await envoi(d, 'T12', 'm2'), 'e'), true);
   });
 
+  it('D10 (H12 b) : e-mail de suite d\'un geste annoncé par le précédent (T54) : sujet de l\'événement accepté, une fois ; sans D10 ou après une réponse : sujet_pris', async () => {
+    const d = await dossier();
+    const a = await envoi(d, 'T54', 'm1');
+    assert.equal(await depot().marquerPrevu(a, 'e'), true);
+    await depot().issue(a, { statut: 'envoye', gmailMessageId: 'g1' });
+    const b = await envoi(d, 'T58', 'm1');
+    assert.equal(await depot().marquerPrevu(b, 'e'), 'sujet_pris', 'sans D10 : la règle d\'avant');
+    assert.equal(await depot().marquerPrevu(b, 'e', undefined, { evenement: 'modification_confirmee:7' }), true);
+    assert.deepEqual((await lignes(d.id)).map((l) => `${l.code_modele}:${l.issue}:${l.sujet}`), ['T54:envoye:message:m1', 'T58:prevu:modification_confirmee:7']);
+    const c = await envoi(d, 'T56', 'm1'); // un autre e-mail sur le même événement (envois_fil_code refuse déjà un second T58)
+    assert.equal(await depot().marquerPrevu(c, 'e', undefined, { evenement: 'modification_confirmee:7' }), 'sujet_pris', 'un événement, un e-mail');
+    // Précédent de rôle « réponse » (T57) : rien n'est annoncé, la suite reste refusée.
+    const r = await dossier();
+    const x = await envoi(r, 'T57', 'm2');
+    assert.equal(await depot().marquerPrevu(x, 'e'), true);
+    await depot().issue(x, { statut: 'envoye', gmailMessageId: 'g2' });
+    assert.equal(await depot().marquerPrevu(await envoi(r, 'T58', 'm2'), 'e', undefined, { evenement: 'modification_confirmee:8' }), 'sujet_pris');
+  });
+
   it('jamais deux questions de suite (G11, H7), jamais d\'envoi sur une conversation gelée : refus avant l\'appel', async () => {
     const d = await dossier();
     const q = await envoi(d, 'T9', 'm1');

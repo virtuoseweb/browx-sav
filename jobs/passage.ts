@@ -1308,13 +1308,15 @@ export async function executerDusSousControle(
 }
 
 // Début de passage d'un mode envoi : réconciliation, envois manuels (lot L6 : avant les automatiques, même plafond C14, sans le contrôle du
-// disjoncteur : ils n'en dépendent pas), puis envois dus SOUS le contrôle du disjoncteur, comme ceux de la fin. Le contrôle ne lit que la base ;
+// disjoncteur : ils n'en dépendent pas), gestes de H12 b confirmés par une personne (sous leur propre porte, jobs/actions.ts traiterGestes), puis
+// envois dus SOUS le contrôle du disjoncteur, comme ceux de la fin. Le contrôle ne lit que la base ;
 // en échec, rien ne part (les lignes restent dues) : sans lui, un contrôle durablement aveugle ne retarderait les envois que d'un passage.
 export async function debutDePassage(
-  ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'executerDus'>, controle: () => Promise<{ lignes: string[]; ok: boolean }>, journal: (l: string) => void = console.log,
+  ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'executerDus'>, controle: () => Promise<{ lignes: string[]; ok: boolean }>, journal: (l: string) => void = console.log,
 ): Promise<string[]> {
   await ecriture.reconcilier();
   await ecriture.traiterManuels();
+  await ecriture.traiterGestes();
   return executerDusSousControle(ecriture, controle, journal);
 }
 
@@ -1384,12 +1386,15 @@ export async function creneauDejaReussi(db: Pick<Db, 'select'>, instant: Date): 
 
 // --- Passage `manuels` ---
 
-// Le passage lancé par l'application : réconciliation des envois tentés, puis envois manuels. L'objet reçu ne porte que ces deux appels
-// (et les comptes) : ni apresDecision ni executerDus, donc aucun envoi automatique. Le contrôle du disjoncteur ne s'y ajoute pas : il protège
-// les envois automatiques, un message manuel est une décision humaine (docs/application.md §3).
-export async function executerManuelsSeuls(ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'comptes'>): Promise<Record<string, number>> {
+// Le passage lancé par l'application : réconciliation des envois tentés, puis envois manuels, puis gestes de H12 b confirmés dans l'application
+// (lot D). L'objet reçu ne porte que ces trois appels (et les comptes) : ni apresDecision ni executerDus, donc aucun envoi AUTOMATIQUE. Invariant
+// amendé par H12 b (conception `h12/ecritures.md` §6.1) : seules partent ici, en plus des messages de l'équipe, les réponses d'un geste sous la porte
+// de ce geste (core/gestes.ts porteReponseGeste : position « à confirmer », envoi manuel ouvert et clic d'une personne qui a vu le texte). Le contrôle
+// du disjoncteur ne s'y ajoute pas : il protège les envois automatiques, un message manuel ou un geste confirmé est une décision humaine.
+export async function executerManuelsSeuls(ecriture: Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes'>): Promise<Record<string, number>> {
   await ecriture.reconcilier();
   await ecriture.traiterManuels();
+  await ecriture.traiterGestes();
   return { manuels_seulement: 1, ...ecriture.comptes };
 }
 
@@ -1512,7 +1517,7 @@ function ecrireResume(texte: string): void {
 // Dépendances du passage `manuels` : tout ce qui touche la base ou Gmail passe par elles, pour que le test exerce le vrai enchaînement sur des doublures.
 export interface DepsManuels {
   demarrer(comptes: Record<string, number>): Promise<number>;
-  ouvrirEcriture(passageId: number): Promise<Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'comptes'>>;
+  ouvrirEcriture(passageId: number): Promise<Pick<Ecriture, 'reconcilier' | 'traiterManuels' | 'traiterGestes' | 'comptes'>>;
   clore(passageId: number, bilan: BilanPassage, controles: () => Promise<string[]>): Promise<void>;
   controles(): Promise<string[]>;
   resume(texte: string): void;
@@ -1656,7 +1661,10 @@ async function main(argv: string[]): Promise<number> {
         // Au début, sous le contrôle du disjoncteur pour les envois automatiques (comme à la fin) ; lignes du contrôle reprises au résumé.
         // Passage `fil` (plan.debut = controle en envoi, rien sinon) : ni réconciliation, ni envois manuels, ni envois dus d'autres fils.
         if (ecriture !== null && plan.debut === 'envoi') ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
-        else if (ecriture !== null && plan.debut === 'manuels') await ecriture.traiterManuels();
+        else if (ecriture !== null && plan.debut === 'manuels') {
+          await ecriture.traiterManuels();
+          await ecriture.traiterGestes(); // gestes de H12 b confirmés : sous leur porte, quel que soit le mode du passage
+        }
         else if (ecriture !== null && plan.debut === 'controle') ouverturesAvantEnvoi = await controleAvantDecisionFil(() => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
         // Après les envois manuels : les fils qui en ont encore un en attente, ou d'issue inconnue, ne sont pas décidés dans ce passage.
         const filsManuels = rejeu === null ? filsBloques(await requeteFilsManuelsEnAttente(base.db)) : undefined;
@@ -1680,6 +1688,9 @@ async function main(argv: string[]): Promise<number> {
         if (campagneCible !== null && bilan.issues) bilan.comptes.cibles_ecrites = await ecrireIssuesPassage(base.db, campagneCible, bilan.issues);
         // Disjoncteur (critères de classification) sur les décisions du passage AVANT les envois dus : ils relisent l'état avant chaque envoi.
         if (ecriture !== null && plan.dusApres) ouverturesAvantEnvoi = [...ouverturesAvantEnvoi, ...await executerDusSousControle(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()))];
+        // Gestes de H12 b, second appel après les décisions (conception §6.1) : un clic donné pendant ce passage (le passage `manuels` qu'il lance trouve
+        // le verrou pris et s'arrête) n'attend pas le créneau suivant. Passages `fil` et `campagne` exclus : ils ne touchent aucun autre fil.
+        if (ecriture !== null && (plan.debut === 'envoi' || plan.debut === 'manuels')) await ecriture.traiterGestes();
         // ECHEANCE-BRANCHEMENT : job d'échéance des conversations, sous son interrupteur (coupé par défaut), jamais en rejeu, pour un fil ou une campagne.
         // Il n'écrit jamais dans `envois` : une relance due est journalisée `prevu` (jobs/echeances.ts). Comptes : echeances_*.
         bilan.comptes = { ...bilan.comptes, ...await echeancesDuPassage(base.db, { rejeu, fil: filCible, campagne: campagneCible }, new Date()) };

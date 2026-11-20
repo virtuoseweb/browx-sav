@@ -25,6 +25,12 @@ action de la liste fermée l'exige ; une action n'est activée dans le code que 
 
 ## 2. Matrice par catégorie du formulaire
 
+H12 b (2026-11-20, lots A à H, `docs/decisions-delegation.md`) : annulation, changement d'adresse et renvoi sont construits comme des actions
+**préparées par le service puis confirmées par une personne** dans « À confirmer » (réglage à trois positions par action dans `/reglages`, absent = coupé,
+automatique refusé tant que sa mesure n'est pas levée). Aujourd'hui seul le changement d'adresse (ticket Futurlog F7, après la saisie de la
+nouvelle adresse dans Shopify par l'équipe) peut partir sur clic ; l'annulation et le renvoi restent fermés par les preuves du lot 0 (`preuve_manquante`),
+et aucune fiche réelle n'est encore préparée depuis les décisions du routeur (`H12-PREPARATION-REELLE`). Les lignes ci-dessous décrivent la politique.
+
 | Catégorie | Lecture nécessaire | Actions de la liste fermée | Système · portée ou méthode | Politique Brow.X préalable |
 | --- | --- | --- | --- | --- |
 | Livraison / suivi | commande, expédition, suivi, état Futurlog, état transporteur | réponse modèle ; ticket Futurlog (enquête) ; attente suivie, relance seulement par une personne de l'équipe (H10 c, aucun bouton aujourd'hui) | Shopify `read_orders`, `read_all_orders` ; Futurlog `GetShipments`, `CreateSupportRequest`, `ReplySupportRequest` ; source transporteur (§3) ; Gmail | seuil « immobile » validé (2 jours ouvrés en route, 1 jour ouvré colisé non enlevé, Brow.X, 2026-11-10) ; « perdu » : cas humain ; « livré non reçu » : procédure reçue, `flux-livre-non-recu.md` (réclamation F3 après la fiche de validation de l'application, migration 0038, en ombre tant que `mode_flux_4` n'est pas `envoi` ; fiche inatteignable aujourd'hui, `VALIDATION-FICHE-INATTEIGNABLE` dans `tasks/todo.md`) |
@@ -111,6 +117,11 @@ une question de santé, un âge ou un litige va toujours à l'équipe, même qua
 - **Réexpédition** : réponse de Brow.X (2026-10-29, erreur de produit) : Brow.X crée la commande de remplacement dans Shopify,
   transmise à Futurlog par Primiweb ; le service ne crée aucune commande. Jamais en plus une commande `BIS` chez Futurlog
   (double envoi). Même règle pour le litige « livré non reçu » accepté (Simon, 2026-10-29). Les commandes `BIS` observées (§1) sont l'ancienne pratique.
+- **Actions préparées (H12 b)** : `orderCancel` sans `refundMethod` et `orderCreate` à 0 € sont codés (`connectors/shopify-ecriture.ts`), jamais
+  appelés par un test ni un script ; ils restent fermés par le code tant que leur preuve du lot 0 manque, et leur premier appel réel est réservé à Simon.
+  Chaque action passe par une fiche « À confirmer » : le clic n'est permis que si la réponse qu'il fera partir peut partir à cet instant (position
+  « À confirmer », pas de pause, envois depuis l'application ouverts) ; sinon rien n'est écrit. L'application n'appelle ni Shopify ni Futurlog :
+  elle écrit le clic, puis le passage relit tout et agit.
 - **Remboursement** : **le service ne rembourse jamais** (Brow.X, 2026-11-10 : aucun remboursement automatique via Shopify, validation et
   traitement manuels par l'équipe). Aucune recette `refundCreate` n'est prévue.
 - Les mutations s'essaient d'abord sur une boutique de développement de l'organisation Brow.X (Dev Dashboard, « Create a

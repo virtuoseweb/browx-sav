@@ -836,6 +836,8 @@ export function requeteTicketsCreesSansEmail(db: Pick<Db, 'select'>, passageId: 
     .from(tickets).innerJoin(decisions, eq(decisions.id, tickets.decisionId))
     .where(and(
       eq(tickets.statut, 'cree'), ne(tickets.passageId, passageId),
+      // F6 et F7 (gestes de H12 b) : leur suite est portée par le geste (jobs/actions.ts traiterGestes), jamais par un e-mail de ticket ; littéraux.
+      sqlBrut`"tickets"."code_action" in ('F1', 'F2', 'F3')`,
       // E-mail qui suit chaque ticket : T2 après F1, T5 après F2, T8 après F3 (core/route.ts) ; écrit en littéraux (aucun paramètre dans le CASE).
       sqlBrut`not exists (select 1 from "envois" e where e."fil_id" = ${decisions.filId} and e."code_message" = (case "tickets"."code_action" when 'F1' then 'T2' when 'F2' then 'T5' when 'F3' then 'T8' end) and e."cree_le" >= ${tickets.creeLe})`,
       sqlBrut`not exists (select 1 from "decisions" x where x."message_gmail" = 'ticket:' || ${tickets.id} || ':' || ${tickets.decisionId})`,

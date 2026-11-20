@@ -35,5 +35,5 @@ Aucune.
 
 ## Statut
 
-`inactif_connecteur` ; manques : orderCancel non codé.
+`inactif_connecteur` ; manques : ticket F6 et orderCancel codés, clic fermé tant que la preuve « annulation sans remboursement » du lot 0 manque.
 État après envoi : étape `reclamation_ouverte`, attente de `futurlog`. Sans relance (H10 c). Réponse Futurlog lue par une personne (FORMULES vide) : annulée → orderCancel, fiche, clic, ANNULATION_REMBOURSEE ; trop tard → T13.

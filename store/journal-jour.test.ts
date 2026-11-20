@@ -314,7 +314,7 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     const coupe = await produireRapport(base, mercredi, async () => 'coupe');
     assert.equal(coupe.issue, 'coupe');
     assert.deepEqual(await lireRepereEnBase(base.db), fenetreDuRapport(null, mercredi), 'envoi coupé : le repère avance');
-    for (const table of ['validations_dossier', 'mails_futurlog', 'fiches_remboursement']) {
+    for (const table of ['validations_dossier', 'mails_futurlog', 'fiches_remboursement', 'gestes']) {
       await base.sql.unsafe(`alter table ${table} rename to ${table}_cache`);
       try {
         await assert.rejects(produireRapport(base, mercredi, async () => 'coupe'), new RegExp(`tables absentes : ${table}`));
@@ -351,6 +351,50 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     assert.match(texte, /- Fiches de remboursement en essai \(rien n’est demandé à l’équipe\) : 1\./);
     assert.doesNotMatch(texte, /1543|motif interne|50,00|44,10|exemple\.test/);
     await base.sql`truncate fiches_remboursement restart identity`;
+  });
+
+  // H12 b, lot G : gestes par le vrai chemin (vrai magasin, lireJournal, construireRapportQuotidien) : à confirmer par type en tête avec l'ancienneté,
+  // réponse de Futurlog à noter, confirmés en cours ; confirmés, faits, refusés et classés dans la fenêtre ; essais à part ; incertains en anomalie ;
+  // aucun n°, aucun motif de refus, aucune adresse dans l'e-mail.
+  it('gestes (H12 b) : à confirmer en tête par type, réponse de Futurlog à noter, gestes de la fenêtre, essais à part, aucune donnée de la fiche', async () => {
+    const { creerGeste, confirmerGeste, refuserGeste } = await import('./gestes.ts');
+    await base.sql`truncate gestes restart identity cascade`;
+    const fiche = async (commande: string, type: 'annulation' | 'adresse', o: { position?: 'confirme' | 'ombre' } = {}) => {
+      const d = await dossier({ majLe: DEBUT2 });
+      const x = await decision({ dossierId: d, le: DANS2, route: 'exception', motif: 'intention_annulation_sans_flux' });
+      const c = await creerGeste(base.db, { dossierId: d, decisionId: x.id, filId: x.fil, messageGmail: `m-${x.id}`, commande, type, voie: type === 'adresse' ? 'ticket_f7' : 'ticket_f6', position: o.position ?? 'confirme', ...(type === 'adresse' ? { empreinteAdresse: 'b'.repeat(64), paysGarde: 'FR' } : {}) });
+      return { id: c.id, d };
+    };
+    const a = await fiche('#15440', 'annulation');
+    const b = await fiche('#15441', 'adresse');
+    const c = await fiche('#15442', 'annulation');
+    const e = await fiche('#15443', 'adresse');
+    const f = await fiche('#15444', 'annulation');
+    await fiche('#15445', 'annulation', { position: 'ombre' });
+    await base.sql`update gestes set cree_le = ${new Date(DANS2.getTime() - 3 * JOUR_MS).toISOString()}::timestamptz where id = ${a.id}`;
+    await base.sql`update gestes set cree_le = ${DANS2.toISOString()}::timestamptz where id <> ${a.id}`;
+    await confirmerGeste(base.db, c.id, 'myriam@exemple.test', DANS2);
+    await refuserGeste(base.db, e.id, 'cindy@exemple.test', 'motif interne 15443 à ne jamais montrer', DANS2);
+    await confirmerGeste(base.db, f.id, 'myriam@exemple.test', DANS2);
+    await base.sql`insert into tickets (passage_id, decision_id, commande, code_action, modele_empreinte, statut, dossier_id) values (${passageId}, (select decision_id from gestes where id = ${f.id}), '#15444', 'F6', 'x', 'cree', ${f.d}) returning id`;
+    await base.sql`update gestes set etat = 'attente_futurlog', etape = 'attente_constat_f6', ticket_id = (select max(id) from tickets) where id = ${f.id}`;
+    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
+    assert.deepEqual(j.gestes?.aConfirmer.map((x) => [x.dossierId, x.type]), [[a.d, 'annulation'], [b.d, 'adresse']]);
+    assert.deepEqual([j.gestes?.confirmesEnCours, j.gestes?.attenteFuturlog.map((x) => x.dossierId), j.gestes?.simules], [[c.d], [f.d], 1]);
+    const texte = construireRapportQuotidien(j).texte;
+    assert.match(texte, /- Annulations préparées, à confirmer : 1, la plus ancienne depuis 3\sjours\./);
+    assert.match(texte, /- Changements d’adresse préparés, à confirmer : 1, le plus ancien depuis moins d’un jour\./);
+    assert.match(texte, /- Demandes faites à Futurlog, réponse à noter : 1, la plus ancienne depuis moins d’un jour\./);
+    assert.match(texte, /- Actions confirmées, pas encore faites : 1\./);
+    assert.match(texte, /- Actions confirmées par l’équipe : 2\./);
+    assert.match(texte, /- Actions refusées par l’équipe : 1\./);
+    assert.match(texte, /- Actions préparées en essai \(rien n’est fait\) : 1\./);
+    assert.doesNotMatch(texte, /1544|motif interne|exemple\.test|bbbb/);
+    // Issue incertaine : en anomalie, en ce moment.
+    await base.sql`update gestes set etat = 'ambigu', detail = 'ticket_ambigu' where id = ${c.id}`;
+    assert.match(construireRapportQuotidien(await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES)).texte, /- Actions à l’issue incertaine, à vérifier : 1\./);
+    await base.sql`truncate gestes restart identity cascade`;
+    await base.sql`delete from tickets where code_action = 'F6'`;
   });
 
   it('valeurs proposées (lot V) : à vérifier, à revoir, relecture, « utilisables par le service » à 0 ; rien quand aucune valeur ; aucune valeur dans l’e-mail', async () => {

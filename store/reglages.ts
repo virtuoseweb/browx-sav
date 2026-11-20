@@ -30,6 +30,7 @@ import {
   CLES_CONNAISSANCE, CLES_CONNAISSANCE_ADMIN, CLE_GESTE_REPONSE_BASE as CLE_GESTE_BASE, CLE_RECHERCHES_PAR_EXECUTION as CLE_RECHERCHES_EXEC,
   ouvertDeValeur, positionGesteDeValeur, recherchesParExecutionDeValeur,
 } from './connaissance-reglages.ts';
+import { CLES_GESTES, CLES_GESTES_LISTE, MESURES_LEVEES, TYPES_GESTE, positionDeValeur } from '../core/gestes-positions.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -96,9 +97,19 @@ export {
 // Relecture des sources publiques des valeurs proposées (H12 a, lot V, jobs/valeurs-relecture.ts) : seul `oui` ouvre, réservé à l'administration dans
 // les deux sens. Coupée, aucune valeur du service n'est relue, donc aucune n'est utilisable (core/valeurs.ts valeurUtilisable : 7 jours de fraîcheur).
 export const CLE_VALEURS_RELECTURE = 'valeurs_relecture_active';
+// Écritures de H12 b (lot A, conception `h12/ecritures.md` §10 ; core/gestes-positions.ts) : une position par geste (annulation, modification
+// d'adresse, renvoi), absente = coupé. L'équipe coupe ; « préparé puis confirmé » est réservé à l'administration ; « automatique » est refusé tant que la
+// mesure du geste n'est pas levée (MESURES_LEVEES, aucune au 2026-11-20) et toujours pour l'adresse (aucune extraction mesurée). Le remboursement n'a
+// pas de clé : jamais d'automatique (H9). La position de livraison « préparé puis confirmé » est posée par un geste d'administration, journalisé.
+export { CLES_GESTES, CLES_GESTES_LISTE };
+const estCleGeste = (cle: string): boolean => CLES_GESTES_LISTE.includes(cle);
+const autoPermis = (cle: string): boolean => {
+  const type = TYPES_GESTE.find((t) => CLES_GESTES[t] === cle);
+  return type !== undefined && type !== 'adresse' && MESURES_LEVEES[type];
+};
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
-  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE,
+  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, ...CLES_GESTES_LISTE,
 ];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
@@ -128,6 +139,7 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_GESTE_BASE) return positionGesteDeValeur(brute);
+  if (estCleGeste(cle)) return positionDeValeur(brute);
   if (cle === CLE_RECHERCHES_EXEC) return String(recherchesParExecutionDeValeur(brute));
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return ouvertDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DELAI_RELANCE) return String(delaisDeValeurs((c) => (c === cle ? brute : null)).relance);
@@ -158,6 +170,8 @@ export function validerReglage(cle: string, valeur: string): string {
   if (effective !== valeur) throw new RefusReglage('valeur_invalide');
   // Position automatique de la réponse tirée de la base : non construite (lot K8, mesure et accord de Simon requis).
   if (cle === CLE_GESTE_BASE && valeur === 'auto') throw new RefusReglage('auto_non_construit');
+  // Écritures de H12 b : automatique refusé tant que la mesure du geste n'est pas levée (motif affiché : la position automatique n'existe pas encore).
+  if (estCleGeste(cle) && valeur === 'auto' && !autoPermis(cle)) throw new RefusReglage('auto_non_construit');
   if (cle === CLE_ALERTES_DESTINATAIRES && nbDestinataires(valeur) > MAX_DESTINATAIRES) throw new RefusReglage('valeur_invalide');
   return valeur;
 }
@@ -171,6 +185,7 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_RECHERCHES_EXEC) return 'depart'; // réservé à l'administration dans les deux sens (fait travailler l'IA)
   if (cle === CLE_GESTE_BASE) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; « à confirmer » et « automatique » : administration
+  if (estCleGeste(cle)) return apres === 'coupe' ? 'arret' : 'depart'; // même règle pour l'annulation, l'adresse et le renvoi
   if (cle === CLE_DELAI_RELANCE) return 'arret'; // permis à l'équipe dans les deux sens : un délai ne fait partir aucun e-mail (relance en ombre)
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';

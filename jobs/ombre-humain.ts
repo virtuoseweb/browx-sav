@@ -25,6 +25,12 @@ import type { Entree, Sortie } from '../core/route/types.ts';
 import { conclureRemboursement, montantsPourFiche } from '../core/remboursement.ts';
 import type { LectureMontants, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import { creerFicheSimulee } from '../store/remboursements.ts';
+import { conclureGeste } from '../core/gestes.ts';
+import type { TypeGeste, VoieGeste } from '../core/gestes.ts';
+import { lexiqueAdresse } from '../core/route.ts';
+import { creerGeste } from '../store/gestes.ts';
+import { decisions } from '../store/schema.ts';
+import { eq } from 'drizzle-orm';
 import { exigerCleHachage } from '../core/hachage.ts';
 import { hacherId } from '../eval/extract.ts';
 import {
@@ -137,6 +143,33 @@ export interface EcrivainOmbre {
   ecrireSimulation(ligne: LigneSimulation): Promise<boolean>;
   // Fiche de remboursement SIMULÉE (H9, tranche 5, store/remboursements.ts creerFicheSimulee) : jamais un geste, comptée à part. Absent : aucune fiche.
   creerFicheSimulee?(f: { decisionId: number; commande: string; regle: RegleRemboursement; montants: MontantsLus }): Promise<'creee' | 'existe' | 'sans_dossier'>;
+  // Fiche de geste SIMULÉE (H12 b, lot E, store/gestes.ts creerGeste en position `ombre`) : aucun effet dehors, jamais confirmable (CHECK gestes_simule),
+  // jamais lue par l'exécuteur (store/gestes.ts gestesAExecuter). Absent : aucune fiche. Aucun outil d'écriture n'est connu de l'ombre.
+  creerGesteSimule?(f: { decisionId: number; filId: string; messageGmail: string; commande: string; type: TypeGeste; voie: VoieGeste }): Promise<'creee' | 'existe' | 'sans_dossier'>;
+}
+
+// Fiche de geste d'un rang d'ombre (H12 b, §5, §10) : conclusion pure (core/gestes.ts conclureGeste) sur l'entrée que le routeur a vue et sa sortie
+// SEULE (sortieDuRouteurSeul : un choix du moteur ne fait jamais naître un geste). Annulation et modification d'adresse seulement : le renvoi naît d'un
+// constat d'une personne, jamais d'un message. Identité : voie 1 seule (même règle que ficheDeRang) ; commande lue par le routeur (état Futurlog,
+// statut d'expédition et financier). Une adresse n'est jamais gardée : la fiche simulée d'adresse n'a pas d'empreinte (aucun geste possible).
+export function gesteDeRang(
+  entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
+): { commande: string; type: TypeGeste; voie: VoieGeste } | null {
+  if (entree === null || entree === undefined) return null;
+  const r = sortieDuRouteurSeul(s);
+  const demande = r.route !== 'exception' ? null : r.motif === 'intention_annulation_sans_flux' ? 'annulation' : r.motif === 'intention_modification_sans_flux' ? 'modification' : null;
+  const numero = s.diagnostic.numeroRetenu;
+  const c = numero === null ? undefined : entree.commandes[numero];
+  if (demande === null || numero === null || c === undefined) return null;
+  const texte = entree.messages.map((m) => m.texte).join('\n');
+  const voie1 = c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent && !s.diagnostic.numeroFaible;
+  const conclusion = conclureGeste({
+    demande, motifRouteur: r.motif, voieIdentite: voie1 ? 1 : null, intentionA, intentionB, texte, numero,
+    noms: [entree.expediteur.nomAffichage, c.prenom], commandesAncrees: new Set(s.diagnostic.numerosStricts).size, lexiqueAdresse: lexiqueAdresse(texte),
+    futurlog: { etat: c.etatRelu ? c.etat : null, colis: c.colise || c.etatsColis.length > 0 },
+    shopify: { annulee: c.annulee, expedition: c.fulfillment, financier: c.statutFinancier ?? null, rembourse: c.remboursement || c.articleRembourse, retour: c.retourExistant },
+  });
+  return 'aucun' in conclusion ? null : { commande: numero, type: conclusion.type, voie: conclusion.voie };
 }
 
 // Fiche de remboursement d'un rang d'ombre : conclusion sur l'entrée que le routeur a vue (core/remboursement.ts conclureRemboursement). Montants : le
@@ -172,6 +205,7 @@ export interface ContexteOmbre {
   echeances?: FaitsEcheanceSimulee;
   // Fiche de remboursement simulée : issue de chaque création (creee, existe, sans_dossier, echec), comptée dans le bilan du passage.
   fiche?: (issue: string) => void;
+  geste?: (issue: string) => void; // fiche de geste simulée (H12 b, lot E) : issue de chaque création (creee, existe, sans_dossier, echec)
   // Lot D, REMBOURSEMENT-MONTANTS-LUS : lecture des montants de la commande d'une fiche (Sources.montantsDeCommande : une requête Shopify, au plus
   // deux avec le réessai sur quota de jobs/passage.ts), sous un budget partagé par toute l'exécution (MONTANTS_PAR_EXECUTION) ; chaque issue (lue, introuvable, echec, hors_budget) est comptée. Absent : aucune lecture,
   // la fiche garde le seul déjà remboursé connu du routeur.
@@ -251,6 +285,10 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
         const montants = await montantsDeFiche(fiche.commande, fiche.montants.dejaRembourse ?? null, c.montants);
         c.fiche?.(await e.creerFicheSimulee!({ decisionId: cible.decisionId, ...fiche, montants }).catch(() => 'echec' as const));
       }
+      // H12 b, lot E : un geste que le service aurait préparé devient une fiche SIMULÉE (aucun effet dehors), comptée à part ; un échec d'écriture ne
+      // change jamais la simulation (compté, sans cause).
+      const g = e.creerGesteSimule === undefined ? null : gesteDeRang(d.entree, d.sortie, d.A?.intention ?? null, d.B?.intention ?? null);
+      if (g !== null) c.geste?.(await e.creerGesteSimule!({ decisionId: cible.decisionId, filId: d.filId, messageGmail: d.messageGmail, ...g }).catch(() => 'echec' as const));
       // Rang 1 : la ligne de la première lecture (routes_ombre) comme avant, premier calcul gagnant. MOTEUR-ROUTES-OMBRE : un choix du moteur (étape
       // moteur_*) n'y entre jamais ; la ligne garde la sortie du routeur seul (l'exception d'origine de la reprise), le choix ne vit que dans la simulation.
       if (c.rang.rang === 1 && cible.etendue !== true) {
@@ -398,6 +436,8 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const refus = (motif: string): void => { comptes[`ombre_refus_reservation_${motif}`] = (comptes[`ombre_refus_reservation_${motif}`] ?? 0) + 1; };
   // H9, tranche 5 : fiches de remboursement simulées, comptées à part par issue (creee, existe, sans_dossier, echec).
   const fiche = (issue: string): void => { comptes[`ombre_fiche_remboursement_${issue}`] = (comptes[`ombre_fiche_remboursement_${issue}`] ?? 0) + 1; };
+  // H12 b, lot E : fiches de geste simulées, comptées à part par issue.
+  const geste = (issue: string): void => { comptes[`ombre_fiche_geste_${issue}`] = (comptes[`ombre_fiche_geste_${issue}`] ?? 0) + 1; };
   // Lot D : lectures des montants d'une fiche, un budget pour toute l'exécution, comptées par issue (coût mesuré dans le bilan du passage).
   const budgetMontants = { restants: MONTANTS_PAR_EXECUTION };
   const compterMontants = (issue: IssueMontants): void => { comptes[`ombre_montants_${issue}`] = (comptes[`ombre_montants_${issue}`] ?? 0) + 1; };
@@ -478,7 +518,7 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
         decomptes.rangs_neufs += 1;
         const faitsLus = new Map<string, boolean>();
         const stockage = stockageOmbre(d, { cibles: [cible], versionOmbre, source: o.source, reponses, rang, rangsDuFil: rangs.length, ecrites, etatPrecedent: precedent, etatsSimules: etats, faitsLus, maintenant,
-          echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche,
+          echeances: { relanceValidee: (code) => moteurLu?.valides.has(code) === true, garde: true, ...(delais === undefined ? {} : { delais }), refus }, fiche, geste,
           ...(base.montantsDeCommande === undefined ? {} : { montants: { lire: base.montantsDeCommande, budget: budgetMontants, compter: compterMontants } }) });
         const r = await executerPassage(sourcesOmbre(base, [cible], reponses, rang), stockage, {
           boite: d.boite, maintenant, curseur: null, passageId, passage: creneauParis(maintenant), versionRouteur: versionOmbre, mode: 'ombre',
@@ -561,6 +601,11 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     lireObservations: (commandes) => lireObservations(db, commandes),
     ecrireSimulation: (ligne) => ecrireSimulation(db, ligne),
     creerFicheSimulee: (f) => creerFicheSimulee(db, f),
+    async creerGesteSimule(f) {
+      const [d] = await db.select({ dossierId: decisions.dossierId }).from(decisions).where(eq(decisions.id, f.decisionId)).limit(1);
+      if (d?.dossierId == null) return 'sans_dossier';
+      return (await creerGeste(db, { ...f, dossierId: d.dossierId, position: 'ombre' })).issue;
+    },
     ecrire: async (ligne) => {
       const neuve = await ecrireOmbre(db, ligne);
       // Sous-catégorie de « Autre » (migration 0024) : l'application ne lit jamais routes_ombre, l'intention de la route d'ombre lui est recopiée en

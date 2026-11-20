@@ -58,7 +58,9 @@ export type Manque = (typeof MANQUES)[number];
 // connu ne prouve le retour à l'expéditeur ; templates/client-colis-non-retire.fr.md n'a aucun code). docs/routage.md §5.1.
 export type CodeMessage =
   | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9' | 'T10' | 'T11' | 'T12' | 'T13' | 'T15' | 'T16' | 'T18' | 'T19' | 'T20' | 'T21' | 'T22';
-export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'rattachement_pieces' | 'fiche_validation_humaine';
+// F6 (annulation) et F7 (modification d'adresse) : tickets des écritures de H12 b, ouverts par jobs/actions.ts (traiterGestes) seul, jamais émis par le
+// routeur (CodeMessage n'est pas élargi : c'est l'ensemble des codes que le routeur peut émettre).
+export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'rattachement_pieces' | 'fiche_validation_humaine';
 
 // Modèles fermés au routeur (route du jour : exception ; core/route.ts avecEnvoi, store/db.ts modeEffectif, jobs/actions.ts planifierDecision).
 // Vide depuis la décision G1 de Simon (2026-11-16, docs/propositions-brow-x.md section G) : toutes les réponses types sont validées, aucun modèle

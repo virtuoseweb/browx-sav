@@ -34,5 +34,5 @@ Aucune.
 
 ## Statut
 
-`inactif_connecteur` ; manques : CancelOrder et orderCancel non codés.
+`inactif_connecteur` ; manques : orderCancel codé, fermé tant que la preuve « annulation sans remboursement » du lot 0 manque ; jamais planifiée par l’exécuteur : montrée sur la fiche de remboursement née de l’annulation (suite H12-T53-PLANIFICATION).
 État après envoi : étape `close`, attente de `evenement`. 

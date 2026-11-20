@@ -1,26 +1,34 @@
-// Remboursements à valider (H9, tranche 5 ; docs/ux-equipe.md, docs/application.md) : la liste des fiches de feu vert, les plus anciennes d'abord, puis
-// celles validées qui restent à faire dans Shopify, puis les fiches d'essai (préparées par le service en essai, sans aucun geste). Page de l'équipe
-// (aucune garde d'administration) ; entrée « Remboursements » du menu avec le nombre à valider (lot C, lib/role.ts), et le lien d'Aujourd'hui. Lecture seule ici ;
-// les gestes passent par commandes-remboursement.ts. Aucune donnée de la cliente au-delà du n° de commande ; une lecture en échec se dit.
+// « À confirmer » (D7, H12 b lot F ; avant : Remboursements à valider, H9 tranche 5) : ce qui attend le clic d'une personne. D'abord les actions
+// préparées par le service (annulation, changement d'adresse, renvoi), puis les remboursements à valider, ceux validés qui restent à faire dans Shopify,
+// puis ce que le service a préparé en essai (sans aucun clic). Page de l'équipe (aucune garde d'administration) ; entrée « À confirmer » du menu avec le
+// nombre qui attend (lib/role.ts), et le lien d'Aujourd'hui. Lecture seule ici ; les clics passent par commandes-geste.ts et commandes-remboursement.ts.
+// Aucune donnée de la cliente au-delà du n° de commande ; une lecture en échec se dit.
 import { EnTete } from '../../../lib/affichage.tsx';
 import { auth } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { roleCourant } from '../../../lib/role.ts';
 import { adresseShopify } from '../../../lib/business.ts';
 import { quand } from '../../../lib/demandes.ts';
-import { REMBOURSEMENT } from '../../../lib/vocabulaire-equipe.ts';
+import { GESTE } from '../../../lib/vocabulaire-equipe.ts';
 import { FicheRemboursement, ListeRemboursements, MessageRetour } from '../../../components/fiche-remboursement.tsx';
+import { EssaisGestes, FicheGeste, ListeGestes, MessageRetourGeste } from '../../../components/fiche-geste.tsx';
 import { lireListeRemboursements } from '../../../../store/remboursements.ts';
 import type { FicheLue } from '../../../../store/remboursements.ts';
+import { gestesOuverts } from '../../../../store/gestes.ts';
+import type { GesteLu } from '../../../../store/gestes.ts';
+import { lireGestesAffiches, reponsesT53 } from '../../../lib/gestes-page.ts';
+import type { GesteAffiche } from '../../../lib/gestes-page.ts';
 import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, validerRemboursement } from './commandes-remboursement.ts';
+import { confirmerAction, constaterAction, refuserAction, sansObjetAction } from './commandes-geste.ts';
 import '../dossiers/demandes.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: REMBOURSEMENT.ongletNavigateur };
+export const metadata = { title: GESTE.ongletNavigateur };
 
 const ACTIONS = { valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait, annuler: annulerValidationRemboursement, sansObjet: remboursementSansObjet };
+const ACTIONS_GESTE = { confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction };
 
-export default async function PageRemboursements({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function PageAConfirmer({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [r, session, role] = await Promise.all([searchParams, auth(), roleCourant()]);
   const moi = session?.user?.email?.trim().toLowerCase() ?? '';
   const maintenant = new Date();
@@ -32,18 +40,36 @@ export default async function PageRemboursements({ searchParams }: { searchParam
   } catch {
     reelles = null;
   }
+  const [gestes, gestesEssai] = await Promise.all([
+    gestesOuverts(db, false).then((l) => lireGestesAffiches(db, l), () => null),
+    gestesOuverts(db, true).catch((): GesteLu[] | null => null),
+  ]);
+  const t53 = reelles === null ? new Map<number, never>() : await reponsesT53(db, reelles).catch(() => new Map());
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
+  const lien = (commande: string) => adresseShopify(handle, { type: 'commande_numero', numero: commande });
   const fiche = (f: FicheLue) => (
-    <li key={f.id}>
-      <FicheRemboursement f={f} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: f.commande })} retour="/remboursements"
-        quand={(d) => quand(d, maintenant)} actions={ACTIONS} lienDemande moi={moi} admin={role === 'admin'} />
+    <li key={`r${f.id}`}>
+      <FicheRemboursement f={f} lienShopify={lien(f.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS} lienDemande moi={moi}
+        admin={role === 'admin'} reponseApres={t53.get(f.id) ?? null} />
     </li>
   );
+  const parId = new Map((gestes ?? []).map((x) => [x.g.id, x]));
+  const ficheGeste = (g: GesteLu) => {
+    const a: GesteAffiche = parId.get(g.id) ?? { g, clic: null, reponse: null };
+    return (
+      <li key={`g${g.id}`}>
+        <FicheGeste g={a.g} clic={a.clic} reponse={a.reponse} lienShopify={lien(g.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS_GESTE} lienDemande />
+      </li>
+    );
+  };
   return (
     <>
-      <EnTete titre={REMBOURSEMENT.titreListe} phrase={REMBOURSEMENT.intro} />
+      <EnTete titre={GESTE.titrePage} phrase={GESTE.intro} />
+      <MessageRetourGeste code={typeof r.action === 'string' ? r.action : null} />
       <MessageRetour code={typeof r.remboursement === 'string' ? r.remboursement : null} />
+      <ListeGestes reels={gestes === null ? null : gestes.map((x) => x.g)} fiche={ficheGeste} />
       <ListeRemboursements reelles={reelles} essais={essais} fiche={fiche} />
+      <EssaisGestes essais={gestesEssai} fiche={ficheGeste} />
     </>
   );
 }

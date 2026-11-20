@@ -963,6 +963,47 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     assert.equal((await base.sql`select count(*)::int as n from fiches_remboursement`)[0]!.n, 1);
   });
 
+  // H12 b, lot E : une demande de modification d'adresse en voie 1, commande à l'état 1 sans colis et non expédiée dans Shopify, devient une fiche de
+  // geste SIMULÉE (position `ombre`, aucune empreinte d'adresse), comptée à part ; jamais confirmable, jamais lue par l'exécuteur ; aucune source
+  // d'écriture n'existe dans l'ombre (seules des lectures sont appelées) ; rejouée, la même fiche ; hors voie 1, aucune.
+  it('lot E : fiche de geste simulée par le vrai stockage, comptée à part, jamais exécutable ; seules des lectures appelées ; hors voie 1, aucune', async () => {
+    await base.sql`truncate gestes, dossiers_fils, dossiers restart identity cascade`;
+    const AUTH = { 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' };
+    const demande = (id: string, entetes: Record<string, string>): FilGmail => ({ id, messages: [
+      { ...msg({ id: `${id}-c1`, texte: 'Bonjour, je me suis trompée d\'adresse de livraison pour ma commande #15400, pouvez-vous la modifier ? Merci.' }), entetes: { 'message-id': `<${id}-c1@exemple.test>`, ...entetes } },
+      equipe(`${id}-e1`),
+    ] });
+    const avecDossier = async (filId: string): Promise<number> => {
+      const id = await decisionReelle(filId, `${filId}-c1`);
+      const [d] = await base.sql`insert into dossiers (commande, etat, maj_le) values ('#15400', 'HUMAIN', now()) returning id`;
+      await base.sql`update decisions set dossier_id = ${d!.id} where id = ${id}`;
+      return d!.id as number;
+    };
+    const d1 = await avecDossier('g1');
+    await avecDossier('g2');
+    await base.db.insert(s.parametres).values({ cle: 'ombre_humain_active', valeur: 'oui' });
+    const modification: SortieClassifieur = { ...nonRecu, intention: 'modification', numero: '15400', passages: ['trompée d\'adresse de livraison'] };
+    const src = sourcesFaux({ g1: demande('g1', AUTH), g2: demande('g2', {}) }, () => ok(modification));
+    src.sources.lireExpeditions = async () => [{ numero: '#15400', etat: 'Reçue', codeEtat: 1, lignesCommande: null, colis: [] }];
+    src.sources.commandeParNom = async (nom) => (nom === '#15400' ? { ...commande, statutExpedition: 'UNFULFILLED' } : null);
+    const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    assert.equal(r.issue, 'fait');
+    const g = await base.sql`select dossier_id, commande, type, voie, etape, simule, position, etat, empreinte_adresse, pays_garde, ticket_id from gestes`;
+    assert.deepEqual(g.map((x) => [x.dossier_id, x.commande, x.type, x.voie, x.etape, x.simule, x.position, x.etat, x.empreinte_adresse, x.pays_garde, x.ticket_id]),
+      [[d1, '#15400', 'adresse', 'ticket_f7', 'ticket_f7', true, 'ombre', 'a_confirmer', null, null, null]], 'une fiche simulée, sans adresse ; le fil non authentifié n\'en a aucune');
+    assert.deepEqual(Object.keys(r.comptes).filter((k) => k.startsWith('ombre_fiche_')), ['ombre_fiche_geste_creee']);
+    assert.deepEqual(Object.keys(src.appels).filter((m) => !['listerFils', 'lireFil', 'lireExpeditions', 'commandeParNom', 'commandesDuClient', 'classifier', 'suiviDeCommande'].includes(m)), [], 'lectures seules');
+    const { gestesAExecuter, confirmerGeste } = await import('../store/gestes.ts');
+    assert.deepEqual(await gestesAExecuter(base.db), [], 'jamais lue par l\'exécuteur');
+    assert.equal((await confirmerGeste(base.db, g[0]!.id ?? 1, 'myriam@exemple.test')).ok, false, 'jamais confirmable');
+    await base.sql`delete from simulations`;
+    await base.sql`delete from routes_ombre`;
+    await base.sql`delete from essais_ombre`;
+    const r2 = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+    assert.equal(r2.comptes.ombre_fiche_geste_existe, 1);
+    assert.equal((await base.sql`select count(*)::int as n from gestes`)[0]!.n, 1);
+  });
+
   // Lot D, REMBOURSEMENT-MONTANTS-LUS : la fiche simulée lit les montants de sa commande (une requête Shopify, décodée par le vrai décodeur du connecteur
   // sur une réponse fictive) ; le total payé lu est gardé sur la fiche, la lecture est comptée dans le bilan du passage. Une lecture en échec n'empêche pas
   // la fiche (manques écrits), comptée à part.

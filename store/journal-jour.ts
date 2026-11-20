@@ -25,6 +25,7 @@ import { ticketSansReponseSql } from './conversations.ts';
 import { attentesParType, dossiersEnAttente } from './attentes.ts';
 import { derniereDecisionDuFil, ficheDeDecision } from './validations.ts';
 import { lireFichesJournal } from './remboursements.ts';
+import { gestes } from './schema-gestes.ts';
 import type { FichesDuJournal } from './remboursements.ts';
 import { JOURS_CLOTURE_DOSSIER } from './dossiers.ts';
 import { marqueursDe, texteEnvoye } from '../core/modeles.ts';
@@ -37,7 +38,7 @@ type Lecture = Pick<Db, 'select'>;
 const JOUR_MS = 86_400_000;
 
 // États d'un dossier qui attend la cliente (numéro, justificatifs, attestation, précision).
-const CODES_TICKET = new Set(['F1', 'F2', 'F3', 'F4', 'F5']);
+const CODES_TICKET = new Set(['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7']); // F6, F7 : tickets d'un geste (H12 b), ouverts par l'exécuteur seul
 const RELANCES = new Set(['F4', 'F5']);
 
 export type EtatObservation = 'observation' | 'reel' | 'illisible';
@@ -70,6 +71,10 @@ export interface JournalLu {
   // H12 a (lot V) : valeurs proposées, état présent (comptes seuls). `prets` : statut strict « prêt avec valeur proposée » (core/valeurs.ts), jamais
   // « réponses prêtes » au sens large. Absent : aucune lecture (décor de test).
   valeurs?: { total: number; aVerifier: number; aRevoir: number; prets: number; derniereRelecture: Date | null };
+  // H12 b, lot G : gestes (annulation, adresse, renvoi). Réels : à confirmer, confirmés pas encore faits, réponse de Futurlog à noter, issue incertaine
+  // ou en échec (état présent) ; confirmés, faits, refusés, classés sans suite (fenêtre). Simulés (essai) : créés dans la fenêtre, comptés à part.
+  // Absent : aucune lecture (décor de test).
+  gestes?: GestesDuJournal;
   anomalies: {
     alertes: string[]; envoisEchec: number; envoisIncertains: number; ticketsEchec: number; ticketsIncertains: number; passagesEchec: number;
     sujetsCoupes: string[];
@@ -77,6 +82,49 @@ export interface JournalLu {
 }
 
 // --- Lecture ---
+
+export interface GestesDuJournal {
+  aConfirmer: { dossierId: number; type: string; depuis: Date }[];
+  confirmesEnCours: number[];
+  attenteFuturlog: { dossierId: number; depuis: Date }[];
+  incertains: number[];
+  echecs: number[];
+  confirmes: number[];
+  faits: number[];
+  refuses: number[];
+  sansSuite: number[];
+  simules: number;
+}
+// Une lecture de `gestes` : fiches ouvertes (état présent) et fiches touchées dans la fenêtre. Ni commande, ni adresse, ni motif de refus lus.
+export async function lireGestesJournal(db: Lecture, debut: Date, fin: Date): Promise<GestesDuJournal> {
+  const t = gestes;
+  const dans = (c: typeof t.creeLe | typeof t.confirmeLe) => sql`coalesce(${c} >= ${debut.toISOString()}::timestamptz and ${c} < ${fin.toISOString()}::timestamptz, false)`;
+  const lignes = await db.select({
+    dossierId: t.dossierId, type: t.type, etat: t.etat, simule: t.simule, creeLe: t.creeLe, confirmeLe: t.confirmeLe,
+    cree: sql<boolean>`${dans(t.creeLe)}`, confirme: sql<boolean>`${dans(t.confirmeLe)}`, fait: sql<boolean>`${dans(t.faitLe)}`,
+    refuse: sql<boolean>`${dans(t.refuseLe)}`, sansSuite: sql<boolean>`${dans(t.sansObjetLe)}`,
+  }).from(gestes).where(sql`${t.etat} in ('a_confirmer', 'confirme', 'attente_futurlog', 'ambigu', 'echec') or ${dans(t.creeLe)} or ${dans(t.confirmeLe)}
+    or ${dans(t.faitLe)} or ${dans(t.refuseLe)} or ${dans(t.sansObjetLe)}`).orderBy(t.creeLe, t.id);
+  const reels = lignes.filter((l) => !l.simule);
+  const dossiersOu = (f: (l: (typeof reels)[number]) => boolean) => reels.filter(f).map((l) => l.dossierId);
+  return {
+    aConfirmer: reels.filter((l) => l.etat === 'a_confirmer').map((l) => ({ dossierId: l.dossierId, type: l.type, depuis: l.creeLe })),
+    confirmesEnCours: dossiersOu((l) => l.etat === 'confirme'),
+    attenteFuturlog: reels.filter((l) => l.etat === 'attente_futurlog').map((l) => ({ dossierId: l.dossierId, depuis: l.confirmeLe ?? l.creeLe })),
+    incertains: dossiersOu((l) => l.etat === 'ambigu'),
+    echecs: dossiersOu((l) => l.etat === 'echec'),
+    confirmes: dossiersOu((l) => l.confirme),
+    faits: dossiersOu((l) => l.fait),
+    refuses: dossiersOu((l) => l.refuse),
+    sansSuite: dossiersOu((l) => l.sansSuite),
+    simules: lignes.filter((l) => l.simule && l.cree).length,
+  };
+}
+// Nom d'un type de geste pour l'équipe (fiches à confirmer).
+const A_CONFIRMER: Readonly<Record<string, [string, string]>> = {
+  annulation: ['Annulations préparées, à confirmer', 'la plus ancienne'], adresse: ['Changements d’adresse préparés, à confirmer', 'le plus ancien'],
+  renvoi: ['Renvois préparés, à confirmer', 'le plus ancien'],
+};
 
 
 async function lireObservation(db: Lecture): Promise<{ observation: EtatObservation; sujetsCoupes: string[] }> {
@@ -189,7 +237,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     lireObservation(db),
     lireFiches(db),
   ]);
-  const [incomplets, attentesConv, remboursements, valeurs] = await Promise.all([
+  const [incomplets, attentesConv, remboursements, valeurs, gestesLus] = await Promise.all([
     // Une ligne par demande et par modèle, sur la version d'ombre la plus récente de chaque fil (comme l'onglet Simulé) : ni chaque version rejouée, ni
     // chaque rang d'un même fil ne s'additionnent.
     db.select({ dossierId: decisions.dossierId, code: simulations.codeMessage }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId))
@@ -199,6 +247,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     dossiersEnAttente(db, maintenant),
     lireFichesJournal(db, debut, fin),
     lireValeursJournal(db, maintenant),
+    lireGestesJournal(db, debut, fin),
   ]);
   const [annulees, brouillonsPoses, simules] = await Promise.all([
     db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(envois).where(and(eq(envois.statut, 'annule'), gte(envois.creeLe, debut), lt(envois.creeLe, fin))),
@@ -243,6 +292,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     attentesConversation: attentesParType(attentesConv.filter((x) => x.source === 'conversation'), maintenant),
     remboursements,
     valeurs,
+    gestes: gestesLus,
     anomalies: {
       alertes: alertesLues.map((a) => a.type),
       envoisEchec: envoisAnormaux.filter((e) => e.statut === 'echec').length,
@@ -335,6 +385,16 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
       j.laissees.map((l) => l.dossierId),
     )),
   ];
+  // H12 b, lot G : gestes préparés qui attendent le clic d'une personne, confirmés pas encore faits, réponse de Futurlog à noter (état présent).
+  const g = j.gestes;
+  if (o.present && g !== undefined) {
+    for (const type of ['annulation', 'adresse', 'renvoi']) {
+      const l = g.aConfirmer.filter((x) => x.type === type);
+      if (l.length > 0) aFaire.push(...ligne(`${A_CONFIRMER[type]![0]} : ${l.length}, ${A_CONFIRMER[type]![1]} depuis ${plusAncien(l.map((x) => x.depuis))}.`, l.map((x) => x.dossierId)));
+    }
+    if (g.attenteFuturlog.length > 0) aFaire.push(...ligne(`Demandes faites à Futurlog, réponse à noter : ${g.attenteFuturlog.length}, la plus ancienne depuis ${plusAncien(g.attenteFuturlog.map((x) => x.depuis))}.`, g.attenteFuturlog.map((x) => x.dossierId)));
+    if (g.confirmesEnCours.length > 0) aFaire.push(...ligne(`Actions confirmées, pas encore faites : ${g.confirmesEnCours.length}.`, g.confirmesEnCours));
+  }
   // Tranche 3c : un modèle choisi en simulation garde une valeur à renseigner (H10) ; l'équipe la renseigne dans Modèles.
   for (const [code, l] of parCode(j.modelesIncomplets ?? [])) {
     aFaire.push(...ligne(`Modèle prêt, valeur à renseigner, « ${o.nommer(code)} » : ${l.length} (simulation). À compléter dans Réponses types.`, l.map((x) => x.dossierId)));
@@ -371,6 +431,13 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
     if (r.faites.length > 0) service.push(...ligne(`Remboursements faits dans Shopify par l’équipe : ${r.faites.length}.`, r.faites));
     if (r.simulees > 0) service.push(...ligne(`Fiches de remboursement en essai (rien n’est demandé à l’équipe) : ${r.simulees}.`));
   }
+  if (g !== undefined) {
+    if (g.confirmes.length > 0) service.push(...ligne(`Actions confirmées par l’équipe : ${g.confirmes.length}.`, g.confirmes));
+    if (g.faits.length > 0) service.push(...ligne(`Actions faites : ${g.faits.length}.`, g.faits));
+    if (g.refuses.length > 0) service.push(...ligne(`Actions refusées par l’équipe : ${g.refuses.length}.`, g.refuses));
+    if (g.sansSuite.length > 0) service.push(...ligne(`Actions closes sans rien faire : ${g.sansSuite.length}.`, g.sansSuite));
+    if (g.simules > 0) service.push(...ligne(`Actions préparées en essai (rien n’est fait) : ${g.simules}.`));
+  }
   if (service.length === 0) service.push(...ligne('Rien sur cette période.'));
 
   const attente: LigneJournal[] = [
@@ -398,6 +465,8 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
     ...(a.ticketsEchec === 0 ? [] : ligne(`Réclamations Futurlog refusées : ${a.ticketsEchec}.`)),
     ...(a.ticketsIncertains === 0 ? [] : ligne(`Réclamations Futurlog incertaines, à vérifier : ${a.ticketsIncertains}.`)),
     ...(!o.present || a.sujetsCoupes.length === 0 ? [] : ligne(`Sujets en pause automatique, en ce moment : ${a.sujetsCoupes.map(o.nommer).join(', ')}.`)),
+    ...(!o.present || g === undefined || g.incertains.length === 0 ? [] : ligne(`Actions à l’issue incertaine, à vérifier : ${g.incertains.length}.`, g.incertains)),
+    ...(!o.present || g === undefined || g.echecs.length === 0 ? [] : ligne(`Actions en échec : ${g.echecs.length}.`, g.echecs)),
     ...(o.anomaliesEnPlus ?? []).flatMap((t) => ligne(t)),
   ];
   // Compté après toutes les autres lignes : une ligne omise ne disparaît jamais en silence.

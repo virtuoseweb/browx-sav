@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { MODELES_CATALOGUE } from './catalogue-modeles.ts';
 import {
   ATTENTES, apresEnvoi, apresJoursOuvres, apresReponse, cleEvenement, CONVERSATION_INITIALE, conversationLue, DELAIS_DEFAUT, echeance, ETAPES, geler, lireReponse,
-  RELANCE_DE, rattacherTardif, rendreAuService, sujetEnvoi, apresMailFuturlogResolu, echeancesSimulees, finApresRelanceSimulee,
+  RELANCE_DE, rattacherTardif, rendreAuService, sujetDeSuite, sujetEnvoi, TYPES_SUITE, apresMailFuturlogResolu, echeancesSimulees, finApresRelanceSimulee,
 } from './conversation.ts';
 import type { EtatConversation, FaitsEcheance } from './conversation.ts';
 
@@ -310,5 +310,34 @@ describe('échéances simulées (RELANCE-SIMULEE)', () => {
     // Attente de Futurlog : jamais d'échéance simulée (H10 c).
     const f = etatDe(apresEnvoi(CONVERSATION_INITIALE, 'F1', LUNDI));
     assert.deepEqual(echeancesSimulees(f, loin, { relanceValidee: true, garde: false }), { etat: f, relances: [], fin: null });
+  });
+});
+
+// D10 (H12 b) : sujet d'un e-mail de suite d'un geste. La clé de l'événement seulement si l'e-mail précédent l'annonçait.
+describe('D10 : sujet d\'un e-mail de suite annoncé (sujetDeSuite)', () => {
+  it('précédent « attente » de Futurlog (T54) ou « confirmation » d\'un événement (T53) : la clé de l\'événement', () => {
+    assert.equal(sujetDeSuite('T54', 'modification_confirmee:7'), 'modification_confirmee:7');
+    assert.equal(sujetDeSuite('T53', 'feu_vert:12'), 'feu_vert:12');
+    assert.equal(sujetDeSuite('T66', 'mail_futurlog:3'), null, 'accusé de réception : rien n\'est annoncé');
+  });
+  it('aucun précédent, précédent « réponse » ou « question », code inconnu : null (la règle du sujet du message s\'applique, sujet_pris)', () => {
+    assert.equal(sujetDeSuite(null, 'modification_confirmee:7'), null);
+    assert.equal(sujetDeSuite('T57', 'modification_confirmee:7'), null);
+    assert.equal(sujetDeSuite('T50', 'feu_vert:7'), null);
+    assert.equal(sujetDeSuite('T999', 'feu_vert:7'), null);
+  });
+  it('types de suite fermés : un message, une échéance, un événement inconnu ou sans référence ne deviennent jamais un sujet de suite', () => {
+    assert.deepEqual([...TYPES_SUITE], ['mail_futurlog', 'feu_vert', 'renvoi_cree', 'renvoi_expedie', 'modification_confirmee']);
+    assert.equal(sujetDeSuite('T54', 'message:m1'), null);
+    assert.equal(sujetDeSuite('T54', 'echeance:x'), null);
+    assert.equal(sujetDeSuite('T54', 'inconnu:1'), null);
+    assert.equal(sujetDeSuite('T54', 'feu_vert'), null);
+    assert.throws(() => sujetDeSuite('T54', 'feu_vert:a b'), /référence d'événement invalide/);
+  });
+  it('chaque code de rôle attente ou confirmation qui attend Futurlog ou un événement annonce une suite ; aucun autre', () => {
+    for (const m of MODELES_CATALOGUE) {
+      const annonce = (m.role === 'attente' || m.role === 'confirmation') && (m.attenteDe === 'futurlog' || m.attenteDe === 'evenement');
+      assert.equal(sujetDeSuite(m.code, 'feu_vert:1') !== null, annonce, m.code);
+    }
   });
 });

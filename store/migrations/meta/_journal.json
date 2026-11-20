@@ -365,6 +365,13 @@
       "when": 1797100000000,
       "tag": "0051_valeurs_proposees",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0052_gestes",
+      "breakpoints": true
     }
   ]
 }

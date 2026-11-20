@@ -126,7 +126,7 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
   it('le compte de l\'onglet est celui d\'une requête SQL indépendante (e-mails ignorés, rejeux et exécuteur exclus)', async () => {
     const [{ n }] = await base.sql`
       select count(*)::int as n from dossiers dd
-      where exists (select 1 from decisions x where x.dossier_id = dd.id and x.version_routeur not like '%-rejeu' and x.message_gmail !~ '^(envoi|ticket|decision|manuel|attente):')
+      where exists (select 1 from decisions x where x.dossier_id = dd.id and x.version_routeur not like '%-rejeu' and x.message_gmail !~ '^(envoi|ticket|decision|manuel|attente|geste):')
         and exists (select 1 from decisions y where y.dossier_id = dd.id and y.version_routeur not like '%-rejeu' and y.motif not like 'exclusion\\_%')` as { n: number }[];
     const bilan = await lireBilanSimule(base.db, null);
     assert.equal(bilan.total, n);

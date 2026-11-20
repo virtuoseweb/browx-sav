@@ -4,6 +4,13 @@ import { describe, it } from 'node:test';
 import { libelleCleJournal, libelleErreurPassage, phraseJournal } from './journal-reglages.ts';
 
 describe('journal des réglages', () => {
+  it('H12 b, lot F : positions des annulations, changements d’adresse et renvois en clair, jamais la clé', () => {
+    assert.equal(libelleCleJournal('geste_annulation'), 'Annulations préparées par le service');
+    assert.equal(libelleCleJournal('geste_adresse'), 'Changements d’adresse préparés par le service');
+    assert.equal(libelleCleJournal('geste_renvoi'), 'Renvois préparés par le service');
+    assert.equal(phraseJournal({ cle: 'geste_annulation', avant: null, apres: 'confirme', motif: null }).changement, 'par défaut → à confirmer');
+    assert.equal(phraseJournal({ cle: 'geste_renvoi', avant: 'confirme', apres: 'coupe', motif: null }).changement, 'à confirmer → coupé');
+  });
   it('chaque clé connue se lit en phrase, les codes restent en infobulle', () => {
     assert.deepEqual(phraseJournal({ cle: 'envoi_manuel_leve', avant: 'ambigu', apres: 'annule', motif: 'ligne 1' }).changement, 'Message de l\'équipe n° 1 : issue incertaine → annulé');
     assert.equal(phraseJournal({ cle: 'relance_fil', avant: '0e0cd974735046c2', apres: 'fil', motif: 'accepte' }).changement, 'Fil 0e0cd974 redécidé');

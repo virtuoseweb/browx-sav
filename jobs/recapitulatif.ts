@@ -131,6 +131,8 @@ export const TABLES_DU_RAPPORT = [
   'alertes', 'decisions', 'envois', 'tickets', 'dossiers', 'ecartes', 'passages', 'parametres', 'brouillons', 'tickets_simules', 'mails_futurlog', 'validations_dossier', 'simulations', 'conversations', 'fiches_remboursement',
   // Lot V (H12 a) : valeurs proposées, lues par le journal du jour (migration 0051 ; revue adverse du lot V, V8).
   'valeurs_proposees',
+  // H12 b, lot G : gestes (migration 0052), lus par le journal du jour.
+  'gestes',
 ];
 
 async function main(argv: string[]): Promise<number> {

@@ -8,7 +8,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Marqueur } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
-import { REMBOURSEMENT } from '../lib/vocabulaire-equipe.ts';
+import { GESTE, REMBOURSEMENT } from '../lib/vocabulaire-equipe.ts';
+import type { ReponseRendue } from '../lib/gestes-ecran.ts';
 import { BoutonAction, MessageFocalise } from './conversation-client.tsx';
 import { euros, MOTIF_REFUS_MAX, MOTIF_REFUS_MIN } from '../../core/remboursement.ts';
 import type { EtatFiche } from '../../core/remboursement.ts';
@@ -45,12 +46,15 @@ export interface PropsFicheRemboursement {
   // validée ou par l'administration (garde côté serveur, store/remboursements.ts) ; les autres lisent qui peut le faire.
   moi?: string;
   admin?: boolean;
+  // H12 b, lot F : fiche née d'une annulation faite par le service (store/gestes.ts annulationFaiteDeFiche) : la réponse à la cliente (T53), montrée
+  // AVANT « Je l'ai fait dans Shopify » comme modèle : elle ne part pas seule (H12-T53-PLANIFICATION, commandes-remboursement.ts).
+  reponseApres?: ReponseRendue | null;
 }
 
 // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : une fiche se lit d'un coup d'œil, la commande en titre (display-sm), son état, pourquoi en une phrase, le
 // montant, puis une seule action principale. Le calcul, ce qui est déjà remboursé, les manques et la source se déplient sous « Le détail du calcul » ;
 // le refus se déplie derrière « Je refuse » ; les gestes rares (annuler ma validation, plus lieu d'être) derrière leur propre bouton.
-export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lienDemande = false, moi = '', admin = false }: PropsFicheRemboursement) {
+export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lienDemande = false, moi = '', admin = false, reponseApres = null }: PropsFicheRemboursement) {
   const regle = REMBOURSEMENT.regles[f.regle];
   const montant = f.montantProposeCentimes === null ? null : euros(f.montantProposeCentimes);
   const idTitre = `titre-remboursement-${f.id}`;
@@ -63,7 +67,7 @@ export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lie
       <p className="marge-nulle" data-pourquoi>{regle.pourquoi}</p>
       <p className="marge-nulle" data-montant={f.montantProposeCentimes ?? ''}><span className="dm-etiquette">{REMBOURSEMENT.montant} : </span><span className="fort">{montant ?? (f.simulee ? REMBOURSEMENT.montantEssai : REMBOURSEMENT.montantAFixer)}</span></p>
       {lienDemande && <Link href={`/dossiers/${f.dossierId}`} className="caption">{REMBOURSEMENT.voirDemande}</Link>}
-      {f.simulee ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.aideEssais}</p> : <Gestes f={f} lienShopify={lienShopify} retour={retour} quand={quand} actions={actions} montant={montant} moi={moi} admin={admin} />}
+      {f.simulee ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.aideEssais}</p> : <Gestes f={f} lienShopify={lienShopify} retour={retour} quand={quand} actions={actions} montant={montant} moi={moi} admin={admin} reponseApres={reponseApres} />}
       <details className="dm-details" data-detail-calcul>
         <summary className="dm-details-resume">{REMBOURSEMENT.detail}</summary>
         <div className="pile">
@@ -80,7 +84,7 @@ export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lie
 }
 
 // Geste rare derrière son bouton (motif de « C'est réglé », demandes.css .dm-regle-confirmer) : le bouton déplie la question, seul le second bouton poste.
-function GesteReplie({ resume, cle, children }: { resume: string; cle: string; children: ReactNode }) {
+export function GesteReplie({ resume, cle, children }: { resume: string; cle: string; children: ReactNode }) {
   return (
     <details className="dm-regle-confirmer" data-geste-replie={cle}>
       <summary className="bouton bouton-secondaire">{resume}</summary>
@@ -89,7 +93,7 @@ function GesteReplie({ resume, cle, children }: { resume: string; cle: string; c
   );
 }
 
-function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', admin = false }: Omit<PropsFicheRemboursement, 'lienDemande'> & { montant: string | null }) {
+function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', admin = false, reponseApres = null }: Omit<PropsFicheRemboursement, 'lienDemande'> & { montant: string | null }) {
   const cache = (
     <>
       <input type="hidden" name="id" value={f.id} />
@@ -149,6 +153,17 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', adm
             ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.sansLien}</p>
             : <a href={lienShopify} target="_blank" rel="noopener noreferrer" data-lien-shopify>{REMBOURSEMENT.ouvrirShopify}</a>}
         </section>
+        {reponseApres !== null && (
+          <details className="dm-details" data-reponse-apres={reponseApres.etat}>
+            <summary className="dm-details-resume">{GESTE.reponsePrete} : {GESTE.voirReponse.toLocaleLowerCase('fr-FR')}</summary>
+            <div className="pile">
+              <p className="caption secondaire marge-nulle">{GESTE.partira.remboursement}</p>
+              {reponseApres.etat === 'ok'
+                ? <pre className="dm-rendu">{reponseApres.texte}</pre>
+                : <p className="marge-nulle">{GESTE.reponseIllisible}</p>}
+            </div>
+          </details>
+        )}
         <form action={actions.faite} className="formulaire" data-geste="faite">
           {cache}
           <BoutonAction className="bouton bouton-principal" attributs={{ 'data-remboursement-fait': String(f.id) }}>{REMBOURSEMENT.fait}</BoutonAction>

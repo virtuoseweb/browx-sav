@@ -265,4 +265,11 @@ describe('compteur « Remboursements » du menu (lot C)', () => {
     assert.equal(compteurRemboursements(0), null);
     assert.equal(compteurRemboursements(null), null, 'lecture en échec : rien, jamais une page cassée');
   });
+  it('D7 (H12 b, lot F) : « À confirmer » compte les remboursements à valider ET les actions à confirmer ; une lecture en échec : aucune pastille', () => {
+    assert.deepEqual(compteurRemboursements(2, 1), { texte: '3', libelle: '2 remboursements à valider et 1 action à confirmer', famille: 'etat-attention' });
+    assert.equal(compteurRemboursements(0, 2)?.libelle, '2 actions à confirmer');
+    assert.equal(compteurRemboursements(0, 0), null);
+    assert.equal(compteurRemboursements(1, null), null);
+    assert.equal(compteurRemboursements(null, 4), null);
+  });
 });

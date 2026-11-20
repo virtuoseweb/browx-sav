@@ -235,7 +235,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     variables: ["prenom", "numero_commande_renvoi", "articles_renvoyes"],
     valeurs: [],
     conditionsDeFait: ["Commande de renvoi créée et relue, liée à la commande d’origine", "Un des quatre faits de preuve vrai", "Stock disponible pour chaque ligne", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe", "Fait de preuve parmi : manque pur (lignes) ; qualification « erreur reconnue par Futurlog » ou « perte confirmée » posée par une personne (un clic) ; retour du produit erroné relu en stock", "Plafonds globaux renseignés et non atteints"],
-    statut: "inactif_connecteur", manques: ["orderCreate à 0 € (write_orders accordée, aucune mutation codée, jeton à vérifier sur boutique de dev)", "plafonds globaux vides"], feuVertEquipe: false, etapeApres: "attente_expedition", attenteDe: "evenement",
+    statut: "inactif_connecteur", manques: ["orderCreate à 0 € codé, fermé tant que la preuve du jeton (boutique de dev, lot 0) manque ; aucun bouton sur la fiche (suite H12-RENVOI-BOUTON-F2)", "plafonds globaux vides"], feuVertEquipe: false, etapeApres: "attente_expedition", attenteDe: "evenement",
   },
   {
     code: "T48", nomRegistre: "RENVOI_EXPEDIE", nom: "Renvoi gratuit expédié", famille: "reclamation", role: "reponse", fichier: "client-renvoi-expedie.fr.md",
@@ -277,14 +277,14 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     variables: ["prenom", "numero_commande", "montant_rembourse"],
     valeurs: [],
     conditionsDeFait: ["Commande annulée dans Shopify et chez Futurlog (relu)", "Remboursement créé au clic et relu", "Aucune confirmation déjà envoyée", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe", "totalRefundedSet relu supérieur à la valeur gardée à la création de la fiche", "Une seule fiche de remboursement ouverte par commande ; une seconde demande sur la même commande va à l’équipe", "Gardes de T13 rejouées (vocabulaire fermé, aucune négation ni condition, A = B)"],
-    statut: "inactif_connecteur", manques: ["CancelOrder et orderCancel non codés"], feuVertEquipe: true, etapeApres: "close", attenteDe: "evenement",
+    statut: "inactif_connecteur", manques: ["orderCancel codé, fermé tant que la preuve « annulation sans remboursement » du lot 0 manque", "jamais planifiée par l’exécuteur : montrée sur la fiche de remboursement née de l’annulation (suite H12-T53-PLANIFICATION)"], feuVertEquipe: true, etapeApres: "close", attenteDe: "evenement",
   },
   {
     code: "T54", nomRegistre: "ANNULATION_EN_COURS", nom: "Annulation demandée au logisticien", famille: "commande", role: "attente", fichier: "client-annulation-en-cours.fr.md",
     variables: ["prenom", "numero_commande"],
     valeurs: [],
     conditionsDeFait: ["État Futurlog 25 ou 30, aucun colis « Colisé », Shopify non expédiée", "Ticket d’annulation Futurlog créé dans la même décision", "Demande d’annulation de toute la commande, identité confirmée", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe", "Gardes de T13 rejouées : vocabulaire fermé, aucune négation ni tournure conditionnelle, A = B, aucune autre demande", "Aussi à l’état 1 quand CancelOrder est refusé (entrepôt MPO/MPM, capacites-sav.md:181)"],
-    statut: "inactif_connecteur", manques: ["orderCancel non codé"], feuVertEquipe: true, etapeApres: "reclamation_ouverte", attenteDe: "futurlog",
+    statut: "inactif_connecteur", manques: ["ticket F6 et orderCancel codés, clic fermé tant que la preuve « annulation sans remboursement » du lot 0 manque"], feuVertEquipe: true, etapeApres: "reclamation_ouverte", attenteDe: "futurlog",
   },
   {
     code: "T55", nomRegistre: "COLIS_RETOURNE_DEUX_ISSUES", nom: "Colis revenu : réexpédition ou remboursement", famille: "livraison", role: "question", fichier: "client-colis-retourne-deux-issues.fr.md",
@@ -312,7 +312,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     variables: ["prenom", "transporteur"],
     valeurs: [],
     conditionsDeFait: ["Modification confirmée par Futurlog (réponse au ticket) ou faite dans Shopify et relue", "Commande toujours avant remise au transporteur", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
-    statut: "inactif_connecteur", manques: ["confirmation Futurlog illisible (FORMULES vide) ou mise à jour Shopify non codée"], feuVertEquipe: false, etapeApres: "attente_expedition", attenteDe: "evenement",
+    statut: "inactif_connecteur", manques: ["confirmation Futurlog lue par une personne (« Futurlog a fait le changement ») ; transporteur inconnu avant l’expédition : texte non rendable (suite H12-T58-TRANSPORTEUR)"], feuVertEquipe: false, etapeApres: "attente_expedition", attenteDe: "evenement",
   },
   {
     code: "T59", nomRegistre: "PR_INFO_NON_MODIFIABLE", nom: "Point relais non modifiable", famille: "commande", role: "reponse", fichier: "client-pr-info-non-modifiable.fr.md",
@@ -522,14 +522,14 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
     variables: ["order_number"],
     valeurs: [],
     conditionsDeFait: ["État Futurlog 25 ou 30 sans colis, ou 1 quand CancelOrder est refusé (entrepôt MPO/MPM, capacites-sav.md:181)", "Gardes de T13 rejouées (vocabulaire fermé, aucune négation ni condition, A = B)", "Ticket ouvert par CreateSupportRequest, un seul par commande, LinkedEntities = la commande", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
-    statut: "actif_ombre", manques: [], feuVertEquipe: false, etapeApres: "reclamation_ouverte", attenteDe: "futurlog",
+    statut: "actif_ombre", manques: ["ouvert seulement par une fiche « À confirmer », fermé tant que la preuve « annulation sans remboursement » du lot 0 manque"], feuVertEquipe: false, etapeApres: "reclamation_ouverte", attenteDe: "futurlog",
   },
   {
     code: "F7", nomRegistre: "TICKET_MODIFICATION_ADRESSE", nom: "Changement d’adresse de livraison", famille: "commande", role: "ticket", fichier: "futurlog-ticket-modification-adresse.md",
     variables: ["order_number", "adresse_livraison"],
     valeurs: [],
     conditionsDeFait: ["État Futurlog 1 relu juste avant le ticket", "Adresse mise à jour dans Shopify et relue (orderUpdate)", "Ticket ouvert par CreateSupportRequest, un seul par commande, LinkedEntities = la commande", "Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe"],
-    statut: "inactif_connecteur", manques: ["orderUpdate non codé (write_orders accordée)"], feuVertEquipe: false, etapeApres: "reclamation_ouverte", attenteDe: "futurlog",
+    statut: "inactif_connecteur", manques: ["orderUpdate non codé : l’équipe change l’adresse dans Shopify puis confirme dans « À confirmer » ; premier ticket réel réservé à Simon"], feuVertEquipe: false, etapeApres: "reclamation_ouverte", attenteDe: "futurlog",
   },
 ];
 

@@ -30,6 +30,15 @@
 // s'écrivent dans une seule transaction. Seules exceptions à la règle : `nouveau_message`, que le message arrivé fait revoir au passage suivant, et
 // le refus de limite de Gmail, qui laisse la ligne `planifie` (rien n'est parti, elle repart au passage suivant ; jobs/veille.ts alerte si elle attend).
 // Journal : id de fil haché, codes courts.
+// Gestes de H12 b (lot D, conception `h12/ecritures.md` §6, §8) : `traiterGestes`, au début de tout passage non rejeu (après les envois manuels) et
+// après les décisions, fait avancer les gestes RÉELS confirmés par une personne (store/gestes.ts) : réglages relus (arrêt, position du geste ; repassé
+// à « Coupé », un geste non commencé redevient à confirmer), porte de sa réponse (core/gestes.ts porteReponseGeste : fermée, AUCUN geste), faits relus
+// juste avant l'appel (fil dans Gmail et en base, suivi Futurlog, commande Shopify ; core/gestes.ts gestePermis), intention écrite avant l'appel (ticket
+// `prevu` et n° sur le geste, une transaction), UN appel, issue, exception et réponse planifiée dans une transaction ; une issue inconnue rend le geste
+// `ambigu`, jamais rejoué. Seuls appels construits : les tickets F6 et F7 (CreateSupportRequest) ; CancelOrder, orderCancel et orderCreate restent
+// fermés (preuves du lot 0, core/gestes.ts PREUVES_LOT_0, puis `executeur_non_construit`). Les réponses d'un geste (codes nouveaux : T54, T58) ne
+// passent jamais par executerDus (dus() les exclut) : traiterGestes les envoie par executerUn sous la porte du geste, avec le sujet de leur événement
+// quand l'e-mail précédent l'annonçait (D10, core/conversation.ts sujetDeSuite).
 // Envois manuels (lot L6, docs/application.md §3) : un message écrit dans l'application par un membre de l'équipe n'est pas envoyé par
 // l'application ; il est gardé dans un brouillon Gmail marqué (connectors/gmail-brouillons.ts, LIGNE_MANUEL) et enregistré comme intention
 // (table envois_manuels, jamais le texte). `traiterManuels`, au début de tout passage non rejeu QUEL QUE SOIT son mode, après la
@@ -42,7 +51,14 @@
 // Modèles (lot L5a) : le contenu est relu à chaque rendu par la source `modeles` (version active en base, sinon fichier : store/modeles.ts),
 // à la planification comme juste avant l'envoi ; une version en base invalide lève ErreurModele (rendu impossible, comme un fichier
 // invalide), jamais un repli vers le fichier. L'empreinte du contenu rendu est posée avec l'intention `prevu` (envois.modele_empreinte).
-import { fichierMessage, lirePiece, rendreMessageDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
+import { estCodeNouveau, fichierDuModele, fichierMessage, lirePiece, rendreMessageDe, rendreNouveauDe, rendreTicketDe, sourceFichiers, ErreurModele } from '../core/modeles.ts';
+import type { CodeNouveau } from '../core/catalogue-modeles.ts';
+import { CLES_GESTES, etapeInitiale, etapeSuivante, gestePermis, nomTransporteur, porteReponseGeste, positionDeValeur } from '../core/gestes.ts';
+import type { DetailClos, EtapeGeste, EtatGeste, FaitsFuturlogGeste, FaitsShopifyGeste, FilRelu, IssueEtape, PorteReponse, PositionGeste, PreuveLot0, Suite, TypeGeste } from '../core/gestes.ts';
+import { lireCommandeGeste } from '../connectors/shopify-ecriture.ts';
+import type { AdresseLue, CommandeGeste } from '../connectors/shopify-ecriture.ts';
+import { avancerGeste, gestesAExecuter, gestesDesFils, rendreGesteAConfirmer, reserverTicketGeste, ticketDuGeste } from '../store/gestes.ts';
+import type { GesteAExecuter, ReservationTicketGeste } from '../store/gestes.ts';
 import type { Rendu, SourceModeles } from '../core/modeles.ts';
 import { ENLEVEMENT_AU_PLUS_TARD_MIN, envoiPermis, prochainEnvoiManuel, memeJourParis, minutesDansLaJournee, partiesParis } from '../core/route/calendrier.ts';
 import { MESSAGES_ATTENTE, MESSAGES_OMBRE_SEULE } from '../core/route/types.ts';
@@ -76,10 +92,10 @@ import { MANUEL_ORPHELIN_MINUTES, requeteAnnulerParPassage, requeteManuelEnAtten
 import type { IssueManuel } from '../store/envois-manuels.ts';
 import { faitsFreresDeLEnvoi, faitsFreresDuManuel, motifFreres } from '../store/relance-fil.ts';
 import type { FaitsFreres } from '../store/relance-fil.ts';
-import { gelerSiConversation, libererEnvoi, produireEnvoi, produireTicket, reserverEnvoi } from '../store/conversations.ts';
+import { gelerSiConversation, libererEnvoi, lireConversation, produireEnvoi, produireTicket, reserverEnvoi } from '../store/conversations.ts';
 import type { RefusReservation } from '../store/conversations.ts';
 import type { StatutEnvoi, StatutEnvoiManuel } from '../store/schema.ts';
-import { reglagesEnvoiManuel, reglagesOuverts } from '../store/db.ts';
+import { reglagesEnvoiManuel, reglagesOuverts, requeteParametre } from '../store/db.ts';
 import type { ReglagesEnvoiManuel } from '../store/db.ts';
 import { controlerFilManuel } from './envoi-manuel.ts';
 import { relireFreres } from './freres-gmail.ts';
@@ -94,6 +110,7 @@ const JOUR_MS = 86_400_000;
 
 // Tickets que ce module ouvre (CreateSupportRequest) : F1 (colis immobile, puis T2), F2 (erreur de préparation, puis T5) et F3 (livré non reçu, puis
 // T8), ces deux derniers seulement après une validation humaine du dossier (migration 0038). Au plus un par décision (le routeur n'en pose qu'un).
+// F6 et F7 (H12 b) : tickets d'un geste confirmé, ouverts par traiterGestes seul (DepotGestes.reserverTicket), jamais tirés des actions d'une décision.
 export type CodeTicketExecute = 'F1' | 'F2' | 'F3';
 export const TICKETS_EXECUTES: readonly CodeTicketExecute[] = ['F1', 'F2', 'F3'];
 export const ticketDe = (actions: readonly CodeAction[]): CodeTicketExecute | null => TICKETS_EXECUTES.find((t) => actions.includes(t)) ?? null;
@@ -172,7 +189,8 @@ export interface DepotEcriture {
   etatFil?(filId: string): Promise<string | null>;
   // modeleEmpreinte : contenu du modèle rendu. CONVERSATION-PRODUCTEUR-ENVOI : dans la même transaction, l'envoi est réservé dans la conversation de son
   // dossier (store/conversations.ts reserverEnvoi) ; un refus (conversation gelée, deux questions de suite, sujet déjà pris) ne marque rien et est rendu.
-  marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string): Promise<boolean | RefusReservation>;
+  // suite (D10) : réponse d'un geste, clé de son événement (store/conversations.ts reserverEnvoi) ; absente : sujet du message, comme avant.
+  marquerPrevu(id: number, empreinte: string, modeleEmpreinte?: string, suite?: { evenement: string }): Promise<boolean | RefusReservation>;
   rendrePlanifie(id: number): Promise<void>; // refus certain de Google avant tout envoi : `prevu` redevient `planifie`, sans report
   annuler(id: number, detail: string): Promise<void>;
   annulerEtException(id: number, detail: string, e: ExceptionEnvoi): Promise<void>; // une seule transaction
@@ -268,6 +286,65 @@ export interface OptionsEcriture {
   // Porte « ombre seule » : absente (branchement réel, ecritureReelle ne la pose jamais) = MESSAGES_OMBRE_SEULE. Une liste vide n'est passée que par les
   // tests des gardes situées APRÈS cette porte (suivi relu de T19, flux question_produit de T20 à T22), pour les garder prouvées le jour où un code en sortira.
   ombreSeule?: readonly CodeMessage[];
+  // Gestes de H12 b (lot D) ; absent : traiterGestes ne fait rien (le branchement réel le pose toujours). `preuves` : preuves du lot 0 tenues pour
+  // acquises, posées par les TESTS seuls pour atteindre les gardes situées après elles ; absent (branchement réel) : core/gestes.ts PREUVES_ACQUISES.
+  gestes?: { depot: DepotGestes; outils: OutilsGestes; passageId: number; preuves?: readonly PreuveLot0[] };
+}
+
+// --- Gestes de H12 b (lot D) ---
+export interface ReglagesGeste {
+  position: PositionGeste | null; // null : valeur illisible en base (traitée comme coupée, compte à part)
+  arret: boolean; // interrupteur_arret
+  envoiManuelActif: boolean; // envoi_manuel_actif
+  envoiActif: boolean; // envoi_actif
+}
+// Issue d'une étape, écrite en UNE transaction : ligne ticket, état du geste, exception du fil, réponse planifiée. Rend vrai si le geste a changé
+// (faux : il n'était plus à l'état relu ; le ticket et l'exception sont écrits quand même, la réponse non).
+export interface IssueGeste {
+  geste: { id: number; etat: EtatGeste; etape: EtapeGeste | null };
+  apres: Suite;
+  ticket?: { id: number; issue: IssueTicket };
+  exception?: ExceptionEnvoi;
+  reponse?: LigneEnvoi;
+}
+export interface ReponseGesteDue {
+  ligne: LigneDue; // codeMessage : un code nouveau (T54, T58), hors de CodeMessage ; rendu par rendreNouveauDe
+  geste: { id: number; type: TypeGeste; confirmePar: string | null; constatPar: string | null } | null; // null : aucun geste réel du fil
+}
+export interface DepotGestes {
+  aExecuter(): Promise<GesteAExecuter[]>;
+  reglages(type: TypeGeste): Promise<ReglagesGeste>; // relus juste avant chaque geste, jamais gardés
+  conversationGelee(dossierId: number): Promise<boolean>;
+  rendreAConfirmer(id: number, etapeInitiale: EtapeGeste): Promise<boolean>;
+  reserverTicket(g: { id: number; etape: EtapeGeste; filId: string }, ligne: { decisionId: number; commande: string; codeAction: 'F6' | 'F7'; modeleEmpreinte: string }): Promise<ReservationTicketGeste>;
+  ticket(id: number): Promise<{ statut: string; ticketFuturlog: string | null } | null>;
+  issue(i: IssueGeste): Promise<boolean>;
+  reponsesDues(maintenant: Date): Promise<ReponseGesteDue[]>;
+}
+export interface OutilsGestes {
+  commande(numero: string): Promise<CommandeGeste | null>; // lecture Shopify du geste (connectors/shopify-ecriture.ts lireCommandeGeste)
+}
+
+// Réponses d'un geste : modèle, clic qui vaut « texte vu » (§8.8 : le clic du geste pour T54, le constat pour T58) et événement de suite (D10).
+interface ReponseDeGeste { code: CodeNouveau; vu: 'confirme' | 'constat'; evenement: (geste: number) => string | null }
+const REPONSES_GESTE: Readonly<Record<string, ReponseDeGeste>> = {
+  'ticket_f6:accepte': { code: 'T54', vu: 'confirme', evenement: () => null },
+  'attente_constat_f7:futurlog_fait': { code: 'T58', vu: 'constat', evenement: (id) => `modification_confirmee:${id}` },
+};
+const REPONSE_PAR_CODE: ReadonlyMap<string, ReponseDeGeste & { type: TypeGeste }> = new Map([
+  ['T54', { ...REPONSES_GESTE['ticket_f6:accepte']!, type: 'annulation' as const }],
+  ['T58', { ...REPONSES_GESTE['attente_constat_f7:futurlog_fait']!, type: 'adresse' as const }],
+]);
+
+// Adresse relue dans Shopify : empreinte HMAC à clé (jamais l'adresse en base) et ligne du ticket F7 (en mémoire seulement).
+const CHAMPS_ADRESSE = ['address1', 'address2', 'zip', 'city', 'provinceCode', 'countryCode', 'company', 'firstName', 'lastName', 'phone'] as const;
+export function empreinteAdresse(a: AdresseLue): string {
+  return hmac(JSON.stringify(CHAMPS_ADRESSE.map((c) => (a[c] ?? '').trim().replace(/\s+/g, ' ').toLowerCase())));
+}
+export function ligneAdresse(a: AdresseLue): string {
+  const nom = [a.firstName, a.lastName].filter((x) => x !== null && x.trim() !== '').join(' ');
+  return [nom, a.company, a.address1, a.address2, [a.zip, a.city].filter((x) => x !== null && x.trim() !== '').join(' '), a.provinceCode, a.countryCode]
+    .map((x) => (x ?? '').replace(/[\s{}[\]]+/g, ' ').trim()).filter((x) => x !== '').join(', ');
 }
 
 export interface CommandeRelue {
@@ -287,14 +364,14 @@ export interface CommandeRelue {
 export interface SuiviRelu {
   etats: number[]; // état de la commande puis de chaque colis, à l'échelle de etatFuturlog (35 lu 30, 50 lu 55), comme le routeur
   colise: boolean;
-  colis: { numeroSuivi: string | null; url: string | null; dateExpedition: string | null }[]; // dateExpedition : ShippingDate (garde de T11 à l'état 40)
+  colis: { numeroSuivi: string | null; url: string | null; dateExpedition: string | null; transporteur?: string | null }[]; // dateExpedition : ShippingDate (garde de T11 à l'état 40) ; transporteur : CarrierCode (T58)
 }
 
 // Entrées Futurlog d'un n° : null si la commande est absente, a plusieurs entrées ou un code illisible (etatFuturlog, règle du routeur, R14 a).
 export function suiviDe(expeditions: ExpeditionFuturlog[] | undefined): SuiviRelu | null {
   const f = etatFuturlog(expeditions);
   if (f === null) return null;
-  return { etats: [f.etat, ...f.etatsColis], colise: f.colise, colis: expeditions![0]!.colis.map((c) => ({ numeroSuivi: c.numeroSuivi, url: c.urlSuivi, dateExpedition: c.dateExpedition })) };
+  return { etats: [f.etat, ...f.etatsColis], colise: f.colise, colis: expeditions![0]!.colis.map((c) => ({ numeroSuivi: c.numeroSuivi, url: c.urlSuivi, dateExpedition: c.dateExpedition, transporteur: c.transporteur })) };
 }
 
 // Le suivi relu permet-il encore le modèle décidé ? Mêmes ensembles que le routeur (§3.1 lignes A, B, point relais) : T10 commande 1 ou 25,
@@ -373,6 +450,7 @@ export interface Ecriture {
   apresDecision(c: ContexteDecision): Promise<void>;
   reconcilier(): Promise<void>;
   traiterManuels(): Promise<void>; // envois manuels : tout passage non rejeu, quel que soit son mode (lot L6)
+  traiterGestes(): Promise<void>; // gestes de H12 b et leurs réponses : tout passage non rejeu, au début et après les décisions (lot D)
   executerDus(): Promise<void>;
 }
 
@@ -711,12 +789,16 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     return r.signe;
   }
 
-  async function executerUn(l: LigneDue, instant: Date): Promise<void> {
+  // `geste` (H12 b, lot D) : réponse d'un geste (code nouveau, rendu par rendreNouveauDe), sous la porte du geste (core/gestes.ts porteReponseGeste) à
+  // la place des réglages d'un flux, avec la clé de son événement (D10). Tous les autres contrôles restent : fenêtre, fil relu, destinataire, prénom,
+  // frères, réservation de la conversation, intention avant l'appel.
+  async function executerUn(l: LigneDue, instant: Date, geste?: { code: CodeNouveau; evenement: string | null; porte: () => Promise<PorteReponse> }): Promise<void> {
     const code = l.codeMessage;
-    // Annulation sans envoi : exception du fil, sauf `nouveau_message` (le message arrivé fait revoir le fil au passage suivant).
+    // Annulation sans envoi : exception du fil, sauf `nouveau_message` d'une ligne du routeur (le message arrivé fait revoir le fil au passage suivant).
+    // La réponse d'un geste n'est reprise par aucune décision (le geste est déjà fait dehors) : toujours avec exception (revue du lot D, S2 et S3).
     // L'annulation et son exception s'écrivent dans une seule transaction : une annulation sans exception ne serait jamais reprise.
     const annuler = async (detail: string): Promise<void> => {
-      if (detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
+      if (geste === undefined && detail === 'nouveau_message' && ticketDe(l.actions) === null) await o.depot.annuler(l.id, detail);
       else {
         await o.depot.annulerEtException(l.id, detail, exceptionLigne(l, detail === 't1_apres_enlevement' ? detail : `envoi_annule_${detail}`));
         compter('exception_envoi');
@@ -725,9 +807,9 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       journal(`fil ${hacherId(l.filId)} : envoi ${code} annulé (${detail})`);
     };
     // Seconde garde « ombre seule » : une ligne due d'un code d'ombre seule (écrite par un autre chemin que planifierDecision) ne part jamais.
-    if (ombreSeule.includes(code)) return annuler('ombre_seule');
-    const flux = fluxDeDecision({ route: l.route, codeMessage: code });
-    if (flux === null) return annuler('flux_inconnu');
+    if (geste === undefined && ombreSeule.includes(code)) return annuler('ombre_seule');
+    const flux = geste === undefined ? fluxDeDecision({ route: l.route, codeMessage: code }) : null;
+    if (geste === undefined && flux === null) return annuler('flux_inconnu');
     // Une ligne trop ancienne ne part plus (arrêt prolongé, réglages rouverts des semaines plus tard) : l'échéance date de la décision.
     if (instant.getTime() - l.auPlusTot.getTime() > ENVOI_PERIME_JOURS * JOUR_MS) return annuler('envoi_perime');
     // Report dû à C1 (repli A) : REPORTS_MAX au plus, puis annulation et exception ; la ligne reste planifie entre-temps.
@@ -830,9 +912,15 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
         lienSuivi = permis.lien;
       }
       // Contenu actif relu à l'instant (une version enregistrée depuis la décision part) ; base en échec : relancée, la ligne reste planifie.
-      rendu = rendreMessageDe(code, await modeles(code), {
-        prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
-      });
+      // Réponse d'un geste : le CarrierCode gardé sur la ligne est traduit par la table fixe (core/gestes.ts nomTransporteur) ; T58 sans nom connu
+      // (aucun colis à l'état 1, code inconnu) n'est jamais rendue : annulation avec exception, jamais le code brut à la cliente.
+      const transporteurNomme = geste === undefined ? null : nomTransporteur(l.transporteur);
+      if (geste !== undefined && geste.code === 'T58' && transporteurNomme === null) return annuler('rendu:transporteur_inconnu');
+      rendu = geste !== undefined
+        ? rendreNouveauDe(geste.code, await modeles(geste.code), { prenom, numero_commande: l.commande, transporteur: transporteurNomme })
+        : rendreMessageDe(code, await modeles(code), {
+          prenom, numero_commande: l.commande, variante: l.variante, transporteur: l.transporteur, colis: l.colis ?? 0, lien_suivi: lienSuivi,
+        });
       pieces = rendu.pieces.map((p) => ({ nom: p.nom, type: p.type, contenu: lirePiece(p) }));
     } catch (e) {
       if (!(e instanceof ErreurModele)) throw e;
@@ -840,14 +928,24 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
     // Juste avant l'appel : réglages relus, puis l'instant même (C1, C2). Rien d'autre ne sépare ces contrôles de l'intention. Un refus de
     // débit de Google (rien n'est parti) reprend la ligne entière après l'attente : fil, destinataire, réglages et fenêtre relus à chaque essai.
-    const r = await o.depot.reglages(flux);
-    if (r.arret) {
-      coupe = true;
-      return reporter('interrupteur');
+    if (geste !== undefined) {
+      // Réponse d'un geste : sa porte seule (arrêt, position, envoi manuel et clic qui a vu le texte, ou automatique mesuré) ; fermée, la ligne attend
+      // (péremption : ENVOI_PERIME_JOURS, puis annulation et exception).
+      const p = await geste.porte();
+      if (!p.ouverte) {
+        if (p.motif === 'arret') coupe = true;
+        return void compter(`reponse_geste_porte_${p.motif}`);
+      }
+    } else {
+      const r = await o.depot.reglages(flux!);
+      if (r.arret) {
+        coupe = true;
+        return reporter('interrupteur');
+      }
+      if (!r.envoiActif) return reporter('envoi_inactif');
+      if (r.modeFlux !== 'envoi') return reporter('mode_flux');
+      if (r.disjoncteurOuvert) return reporter('disjoncteur');
     }
-    if (!r.envoiActif) return reporter('envoi_inactif');
-    if (r.modeFlux !== 'envoi') return reporter('mode_flux');
-    if (r.disjoncteurOuvert) return reporter('disjoncteur');
     // Lot L15 : état du fil relu en base, avant la fenêtre : l'équipe a pu prendre la main depuis l'application (rien dans Gmail), la ligne hors
     // fenêtre ne doit pas attendre. Annulation avec exception `envoi_annule_fil_repris`, jamais en silence (sur une ligne F1, exceptionLigne la dit
     // « ticket ouvert, e-mail à faire », urgente).
@@ -880,7 +978,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     if (dansGmail !== null) return annuler(dansGmail);
     // C16 : l'intention est écrite AVANT l'appel, avec la réservation de la conversation ; un refus de la conversation annule avec exception
     // (`envoi_annule_conversation_<refus>`), la ligne étant restée `planifie`.
-    const prevu = await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele);
+    const prevu = await o.depot.marquerPrevu(l.id, empreinteTexte(rendu.corps), rendu.empreinteModele, geste?.evenement ? { evenement: geste.evenement } : undefined);
     if (prevu === false) return void compter('envoi_deja_pris');
     if (prevu !== true) return annuler(`conversation_${prevu.replace(/^conversation_/, '')}`);
     let envoye: { id: string };
@@ -894,7 +992,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
       // le passage coupe ses envois, la ligne et les suivantes repartent au passage suivant, les plus anciennes d'abord.
       if (estQuotaJournalier(e) || estLimiteDeDebitEnvoi(e)) {
         if (await limiteGmail(e, l.filId, code, () => o.depot.rendrePlanifie(l.id)) === 'coupe') return;
-        return executerUn(l, instant); // tout est relu : fil, destinataire, réglages, fenêtre
+        return executerUn(l, instant, geste); // tout est relu : fil, destinataire, réglages, fenêtre
       }
       const sur = e instanceof ErreurGmail && e.code !== 'envoi_ambigu'; // refus de Google (4xx) ou refus avant l'appel : rien n'est parti
       const detail = `${sur ? 'refus' : 'ambigu'}:${e instanceof ErreurGmail ? e.code : erreurCourte(e)}`.slice(0, 200);
@@ -1106,6 +1204,243 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
+  // --- 3 ter. Gestes de H12 b (lot D) ---
+
+  type Gestes = NonNullable<OptionsEcriture['gestes']>;
+  const exceptionGeste = (g: Pick<GesteAExecuter, 'id' | 'filId' | 'demandeurHache'>, motif: string, urgente = false): ExceptionEnvoi => ({
+    cle: `geste:${g.id}:${motif}`, filId: g.filId, motif: `geste_${motif}`, regle: '§8 H12 b', urgente, demandeurHache: g.demandeurHache,
+  });
+  const porteDe = (type: TypeGeste, r: ReglagesGeste, vu: boolean): PorteReponse => porteReponseGeste(type, r.position ?? 'coupe', {
+    // Aucun flux ne porte les gestes : le disjoncteur est tenu ouvert, la position automatique reste fermée même mesurée (suite H12-AUTO-FLUX-GESTE).
+    arret: r.arret, envoiManuelActif: r.envoiManuelActif, envoiActif: r.envoiActif, modePassage: o.passageMode, disjoncteurOuvert: true,
+  }, vu);
+
+  // Ligne `envois` d'une réponse de geste : même forme qu'une ligne du routeur ; le code (nouveau) est hors de CodeMessage, la colonne n'a pas de CHECK.
+  const ligneReponse = (g: GesteAExecuter, code: CodeNouveau, transporteur: string | null, passageId: number): LigneEnvoi => ({
+    passageId, decisionId: g.decisionId, filId: g.filId, messageGmail: g.messageGmail, codeMessage: code as unknown as CodeMessage, modele: fichierDuModele(code),
+    messageId: nouveauMessageId(o.boite), demandeurHache: g.demandeurHache, commande: g.commande, auPlusTot: o.outils.horloge(), transporteur, colis: null, prenomHache: null,
+  });
+
+  // Faits relus juste avant l'appel (§8.2) : fil (Gmail, état en base, conversation), suivi Futurlog, commande Shopify. null : une lecture a échoué, le
+  // geste attend le passage suivant ; un refus d'accès est relancé. 'introuvable' : commande absente de Shopify.
+  async function relireGeste(g: Gestes, geste: GesteAExecuter): Promise<{ fil: FilRelu; futurlog: FaitsFuturlogGeste; shopify: FaitsShopifyGeste; commande: CommandeGeste } | null | 'introuvable'> {
+    let fil: FilGmail;
+    try {
+      fil = await o.outils.lireFil(geste.filId);
+    } catch (e) {
+      if (arretGmail(e)) throw e;
+      compter('geste_lecture_fil_en_echec');
+      return null;
+    }
+    const i = fil.messages.findIndex((m) => m.id === geste.messageGmail);
+    const nos = nosEnvois(await o.depot.nosDuFil(geste.filId));
+    const apres = i < 0 ? null : fil.messages.slice(i + 1).filter((m) => !estNotreEnvoi(m, nos));
+    const deLEquipe = (m: FilGmail['messages'][number]): boolean => estAdresseBrowX(m.de.adresse, o.boite) || m.labelIds.includes('SENT');
+    const filRelu: FilRelu = {
+      // Message introuvable : fermé, comme un message arrivé après.
+      messageClienteApres: apres === null || apres.some((m) => !deLEquipe(m)),
+      reponseEquipeApres: apres !== null && apres.some(deLEquipe),
+      humain: (await o.depot.etatFil?.(geste.filId)) === 'HUMAIN',
+      gele: await g.depot.conversationGelee(geste.dossierId),
+    };
+    let suivi: SuiviRelu | null;
+    try {
+      suivi = await o.outils.suivi(geste.commande);
+    } catch (e) {
+      if (e instanceof ErreurAuthFuturlog) throw e;
+      compter('geste_lecture_suivi_en_echec');
+      return null;
+    }
+    let commande: CommandeGeste | null;
+    try {
+      commande = await g.outils.commande(geste.commande);
+    } catch (e) {
+      if (e instanceof ErreurAuthShopify) throw e;
+      compter('geste_lecture_commande_en_echec');
+      return null;
+    }
+    if (commande === null) return 'introuvable';
+    const deja = commande.dejaRembourse !== null && Number(commande.dejaRembourse) > 0;
+    return {
+      fil: filRelu,
+      futurlog: suivi === null ? { etat: null, colis: false } : { etat: suivi.etats[0] ?? null, colis: suivi.colise || suivi.colis.length > 0 },
+      shopify: {
+        annulee: commande.annulee, expedition: commande.expedition, financier: commande.financier, rembourse: deja || commande.dejaRembourse === null,
+        retour: commande.retours.some((r) => r !== 'CANCELED' && r !== 'DECLINED'),
+      },
+      commande,
+    };
+  }
+
+  async function issueGeste(g: Gestes, geste: GesteAExecuter, i: Omit<IssueGeste, 'geste'>): Promise<void> {
+    const change = await g.depot.issue({ ...i, geste: { id: geste.id, etat: geste.etat, etape: geste.etape } });
+    if (i.exception !== undefined) {
+      levees++;
+      compter('exception_envoi');
+    }
+    compter(change ? `geste_${i.apres.etat}` : 'geste_deja_avance');
+  }
+  // Écart relu ou chemin fermé : le geste se clôt `sans_objet` (code court), l'équipe est prévenue par une exception du fil ; rien n'est appelé.
+  const clore = (g: Gestes, geste: GesteAExecuter, motif: DetailClos, urgente = false): Promise<void> => {
+    journal(`geste ${geste.id} (fil ${hacherId(geste.filId)}) : rien n'est fait (${motif})`);
+    return issueGeste(g, geste, { apres: { etat: 'sans_objet', etape: null, detail: motif }, exception: exceptionGeste(geste, motif, urgente) });
+  };
+
+  // Ticket F6 ou F7 : rendu, réservation (ticket `prevu` et n° sur le geste, une transaction) AVANT l'appel, UN appel, issue dans une transaction.
+  async function ticketDuGesteAppel(g: Gestes, geste: GesteAExecuter, etape: 'ticket_f6' | 'ticket_f7', adresse: AdresseLue | null): Promise<void> {
+    const code = etape === 'ticket_f6' ? 'F6' : 'F7';
+    let rendu: Rendu;
+    try {
+      const n = geste.commande.replace(/^#/, '');
+      // L'adresse relue dans Shopify n'existe qu'ici, en mémoire : elle part dans le ticket, jamais en base ni au journal.
+      rendu = rendreNouveauDe(code, await modeles(code), code === 'F7' ? { order_number: n, adresse_livraison: adresse === null ? null : ligneAdresse(adresse) } : { order_number: n });
+    } catch (e) {
+      if (!(e instanceof ErreurModele)) throw e;
+      return clore(g, geste, 'ticket_rendu_impossible');
+    }
+    const id = await g.depot.reserverTicket({ id: geste.id, etape, filId: geste.filId }, { decisionId: geste.decisionId, commande: geste.commande, codeAction: code, modeleEmpreinte: rendu.empreinteModele });
+    if (id === 'pris') return void compter('geste_deja_pris');
+    if (id === 'fil_repris') return clore(g, geste, 'fil_humain');
+    if (id === 'deja_ligne') return clore(g, geste, 'ticket_deja_ligne');
+    let cree: { ticket: string; logId: number | null };
+    try {
+      cree = await o.outils.creerTicket({ sujet: rendu.objet ?? '', message: rendu.corps, commande: geste.commande, pieces: [] });
+    } catch (e) {
+      // Refus sûr : rien n'est créé. Tout le reste : issue inconnue, le geste devient `ambigu`, jamais rejoué (une personne vérifie).
+      const sur = e instanceof ErreurFuturlog && e.code !== 'ticket_ambigu';
+      const detail = `${sur ? 'refus' : 'ambigu'}:${e instanceof ErreurFuturlog ? e.code : erreurCourte(e)}`.slice(0, 200);
+      await issueGeste(g, geste, {
+        apres: etapeSuivante(etape, sur ? 'refuse_sur' : 'ambigu'),
+        ticket: { id, issue: { statut: sur ? 'echec' : 'ambigu', detail, logId: e instanceof ErreurFuturlog && e.logId !== null ? String(e.logId) : null } },
+        exception: exceptionGeste(geste, sur ? 'ticket_refuse' : 'ticket_ambigu', !sur),
+      });
+      compter(sur ? 'geste_ticket_echec' : 'geste_ticket_ambigu');
+      journal(`geste ${geste.id} (fil ${hacherId(geste.filId)}) : ticket ${code} ${sur ? 'refusé' : 'ambigu, jamais rejoué'} (${detail})`);
+      if (arretFuturlog(e)) throw e;
+      return;
+    }
+    const suite = etapeSuivante(etape, 'accepte');
+    const reponse = REPONSES_GESTE[`${etape}:accepte`];
+    try {
+      await issueGeste(g, geste, {
+        apres: suite, ticket: { id, issue: { statut: 'cree', ticketFuturlog: cree.ticket, logId: cree.logId === null ? null : String(cree.logId) } },
+        ...(reponse === undefined ? {} : { reponse: ligneReponse(geste, reponse.code, null, g.passageId) }),
+      });
+    } catch (e) {
+      // Le ticket existe chez Futurlog mais rien ne l'écrit : l'équipe le sait tout de suite (jamais un silence), puis l'erreur est relancée.
+      await auMieux(lever({ cle: `geste:${geste.id}:ticket_ouvert`, filId: geste.filId, motif: 'geste_ticket_ouvert_suite_a_faire', urgente: true, demandeurHache: geste.demandeurHache }));
+      throw e;
+    }
+    compter(`geste_ticket_${code}_cree`);
+  }
+
+  async function avancerUnGeste(g: Gestes, geste: GesteAExecuter): Promise<void> {
+    // 1. Réglages relus à l'instant (§8.8) : arrêt (aucun geste, les fiches attendent), puis position du geste.
+    const r = await g.depot.reglages(geste.type);
+    if (r.arret) {
+      coupe = true;
+      return void compter('geste_arret');
+    }
+    if (r.position === null || r.position === 'coupe') {
+      // Repassé à « Coupé » : un geste confirmé qui n'a rien commencé redevient à confirmer ; commencé, il attend (jamais défait à moitié).
+      const initiale = etapeInitiale(geste.type, geste.voie);
+      if (geste.etat === 'confirme' && geste.etape === initiale && await g.depot.rendreAConfirmer(geste.id, initiale)) return void compter('geste_rendu_a_confirmer');
+      return void compter(r.position === null ? 'geste_position_illisible' : 'geste_position_coupee');
+    }
+    const etape = geste.etape;
+    if (etape === null) return void compter('geste_sans_etape');
+    // 2. Constat d'une personne sur la réponse de Futurlog (FORMULES vide) : aucune écriture dehors, la suite et sa réponse planifiée.
+    if (geste.etat === 'attente_futurlog') {
+      const issue = geste.constat as IssueEtape;
+      let suite: Suite;
+      try {
+        suite = etapeSuivante(etape, issue);
+      } catch {
+        return void compter('geste_constat_sans_sens');
+      }
+      const reponse = REPONSES_GESTE[`${etape}:${issue}`];
+      let transporteur: string | null = null;
+      if (reponse !== undefined) {
+        // T58 : `{transporteur}` est le CarrierCode du colis relu, traduit à l'envoi (nomTransporteur) ; aucun colis (état 1) ou code inconnu : la réponse
+        // est annulée à l'envoi avec exception (l'écran ferme d'ailleurs ce constat : core/gestes.ts constatFerme).
+        try {
+          const s = await o.outils.suivi(geste.commande);
+          const codes = [...new Set((s?.colis ?? []).map((c) => c.transporteur ?? null).filter((c): c is string => c !== null))];
+          transporteur = codes.length === 1 ? codes[0]! : null;
+        } catch (e) {
+          if (e instanceof ErreurAuthFuturlog) throw e;
+          return void compter('geste_lecture_suivi_en_echec');
+        }
+      }
+      return issueGeste(g, geste, {
+        apres: suite,
+        ...(suite.etat === 'trop_tard' ? { exception: exceptionGeste(geste, 'trop_tard') } : {}),
+        ...(reponse === undefined ? {} : { reponse: ligneReponse(geste, reponse.code, transporteur, g.passageId) }),
+      });
+    }
+    // 3. Ticket déjà réservé par un passage précédent (coupé pendant l'appel) : sa ligne tranche, jamais un second appel.
+    if ((etape === 'ticket_f6' || etape === 'ticket_f7') && geste.ticketId !== null) {
+      const t = await g.depot.ticket(geste.ticketId);
+      const issue: IssueEtape = t?.statut === 'cree' ? 'accepte' : t?.statut === 'echec' ? 'refuse_sur' : 'ambigu';
+      const reponse = issue === 'accepte' ? REPONSES_GESTE[`${etape}:accepte`] : undefined;
+      return issueGeste(g, geste, {
+        apres: etapeSuivante(etape, issue),
+        ...(issue === 'accepte' ? {} : { exception: exceptionGeste(geste, issue === 'ambigu' ? 'ticket_ambigu' : 'ticket_refuse', issue === 'ambigu') }),
+        ...(reponse === undefined ? {} : { reponse: ligneReponse(geste, reponse.code, null, g.passageId) }),
+      });
+    }
+    // 4. Porte de la réponse (§8.8) : fermée, AUCUN geste (jamais une commande touchée sans que la cliente puisse être prévenue) ; la fiche attend.
+    const porte = porteDe(geste.type, r, geste.confirmePar !== null);
+    if (!porte.ouverte) return void compter(`geste_porte_${porte.motif}`);
+    // 5. Faits relus juste avant l'appel (§8.2), puis la règle pure.
+    const faits = await relireGeste(g, geste);
+    if (faits === null) return;
+    if (faits === 'introuvable') return clore(g, geste, 'commande_introuvable');
+    const a = faits.commande.adresse;
+    const permis = gestePermis({
+      type: geste.type, etape, porte, fil: faits.fil, futurlog: faits.futurlog, shopify: faits.shopify,
+      ...(geste.type === 'adresse' ? {
+        adresse: { empreinteGardee: geste.empreinteAdresse, empreinteRelue: a === null ? null : empreinteAdresse(a), paysGarde: geste.paysGarde, paysRelu: a?.countryCode ?? null },
+      } : {}),
+      ...(g.preuves === undefined ? {} : { preuves: g.preuves }),
+    });
+    if (!permis.permis) return permis.motif === 'porte_fermee' ? void compter('geste_porte_fermee') : clore(g, geste, permis.motif);
+    // 6. Un appel. Seuls les tickets F6 et F7 sont construits ; CancelOrder (aucun connecteur), orderCancel et orderCreate restent fermés.
+    if (etape === 'ticket_f6' || etape === 'ticket_f7') return ticketDuGesteAppel(g, geste, etape, a);
+    return clore(g, geste, 'executeur_non_construit');
+  }
+
+  // Réponse planifiée d'un geste : envoyée par executerUn sous la porte du geste, relue à l'instant (position, arrêt, envoi manuel, clic vu).
+  async function envoyerReponsesGestes(g: Gestes): Promise<void> {
+    const instant = o.outils.horloge();
+    for (const { ligne, geste } of await g.depot.reponsesDues(instant)) {
+      if (coupe) break;
+      if (reels >= o.plafond) {
+        compter('reponse_geste_plafond_atteint');
+        break;
+      }
+      const d = REPONSE_PAR_CODE.get(ligne.codeMessage);
+      if (d === undefined || geste === null || geste.type !== d.type) {
+        await o.depot.annulerEtException(ligne.id, 'reponse_sans_geste', exceptionLigne(ligne, 'envoi_annule_reponse_sans_geste'));
+        compter('exception_envoi');
+        compter('reponse_geste_sans_geste');
+        continue;
+      }
+      const vu = d.vu === 'confirme' ? geste.confirmePar !== null : geste.constatPar !== null;
+      await executerUn(ligne, instant, { code: d.code, evenement: d.evenement(geste.id), porte: async () => porteDe(geste.type, await g.depot.reglages(geste.type), vu) });
+    }
+  }
+
+  async function traiterGestes(): Promise<void> {
+    const g = o.gestes;
+    if (g === undefined) return;
+    for (const geste of await g.depot.aExecuter()) {
+      if (coupe) break;
+      await avancerUnGeste(g, geste);
+    }
+    if (!coupe) await envoyerReponsesGestes(g);
+  }
+
   // --- 3. Réconciliation ---
 
   async function reconcilier(): Promise<void> {
@@ -1159,7 +1494,7 @@ export function creerEcriture(o: OptionsEcriture): Ecriture {
     }
   }
 
-  return { comptes, apresDecision: planifier, reconcilier, traiterManuels, executerDus };
+  return { comptes, apresDecision: planifier, reconcilier, traiterManuels, traiterGestes, executerDus };
 }
 
 // --- Branchement réel ---
@@ -1179,8 +1514,9 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       const [r] = await requetePlanifierEnvoi(db, l);
       return r?.id ?? null;
     },
+    // Réponses d'un geste (codes nouveaux, H12 b) exclues : traiterGestes seul les envoie, sous la porte du geste (executerUn les annulerait, flux_inconnu).
     async dus(maintenant) {
-      return (await requeteEnvoisDus(db, maintenant)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      return (await requeteEnvoisDus(db, maintenant)).filter((l) => !estCodeNouveau(l.codeMessage)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
     },
     reglages: (flux) => reglagesAvantEcriture(db, flux),
     async nosDuFil(filId) {
@@ -1195,13 +1531,13 @@ export function depotReel(db: Db, passageId: number, versionRouteur: string): De
       return (await etatDuFil(db, filId))?.etat ?? null;
     },
     // Intention et réservation de la conversation dans une seule transaction : un refus annule aussi l'intention (la ligne reste `planifie`).
-    async marquerPrevu(id, empreinte, modeleEmpreinte) {
+    async marquerPrevu(id, empreinte, modeleEmpreinte, suite) {
       const REFUS = Symbol('refus');
       let refus: RefusReservation | null = null;
       try {
         return await db.transaction(async (tx) => {
           if ((await requeteMarquerPrevu(tx, id, empreinte, modeleEmpreinte)).length === 0) return false;
-          refus = await reserverEnvoi(tx, id, new Date());
+          refus = await reserverEnvoi(tx, id, new Date(), suite);
           if (refus !== null) throw REFUS;
           return true;
         });
@@ -1330,6 +1666,52 @@ export function depotManuelReel(db: Db, passageId: number, versionRouteur: strin
   };
 }
 
+// Gestes de H12 b (lot D) : store/gestes.ts seul touche la table ; l'issue d'une étape (ticket, geste, exception, réponse) s'écrit dans UNE transaction.
+export function depotGestesReel(db: Db, passageId: number, versionRouteur: string): DepotGestes {
+  return {
+    aExecuter: () => gestesAExecuter(db),
+    async reglages(type) {
+      const [p] = await requeteParametre(db, CLES_GESTES[type]);
+      let position: PositionGeste | null;
+      try {
+        position = positionDeValeur(p?.valeur ?? null);
+      } catch {
+        position = null; // valeur illisible : aucun geste (jamais une valeur devinée)
+      }
+      const m = await reglagesEnvoiManuel(db);
+      const [e] = await requeteParametre(db, 'envoi_actif');
+      return { position, arret: m.arret, envoiManuelActif: m.actif, envoiActif: e?.valeur === 'oui' };
+    },
+    async conversationGelee(dossierId) {
+      return (await lireConversation(db, dossierId))?.etat.gelee ?? false;
+    },
+    rendreAConfirmer: (id, initiale) => rendreGesteAConfirmer(db, id, initiale),
+    reserverTicket: (g, ligne) => reserverTicketGeste(db, g, { ...ligne, passageId }),
+    ticket: (id) => ticketDuGeste(db, id),
+    async issue(i) {
+      return db.transaction(async (tx) => {
+        if (i.ticket !== undefined) {
+          await requeteIssueTicket(tx, i.ticket.id, i.ticket.issue);
+          if (i.ticket.issue.statut === 'cree') await produireTicket(tx, i.ticket.id, new Date());
+        }
+        const change = await avancerGeste(tx, i.geste.id, i.geste, i.apres, new Date());
+        if (i.exception !== undefined) await ecrireDecision(tx, decisionException(i.exception, passageId, versionRouteur));
+        if (change && i.reponse !== undefined) await requetePlanifierEnvoi(tx, i.reponse);
+        return change;
+      });
+    },
+    async reponsesDues(maintenant) {
+      const lignes = (await requeteEnvoisDus(db, maintenant)).filter((l) => estCodeNouveau(l.codeMessage)).map((l) => ({ ...l, auPlusTot: l.auPlusTot! })) as LigneDue[];
+      const gestes = await gestesDesFils(db, [...new Set(lignes.map((l) => l.filId))]);
+      return lignes.map((ligne) => {
+        const type = REPONSE_PAR_CODE.get(ligne.codeMessage)?.type;
+        const g = gestes.find((x) => x.filId === ligne.filId && x.type === type);
+        return { ligne, geste: g === undefined ? null : { id: g.id, type: g.type, confirmePar: g.confirmePar, constatPar: g.constatPar } };
+      });
+    },
+  };
+}
+
 export interface AccesEcriture {
   boite: string;
   refreshToken: string;
@@ -1361,6 +1743,16 @@ export async function ecritureReelle(
   return creerEcriture({
     depot: depotReel(db, passage.passageId, passage.versionRouteur), boite: a.boite, plafond: await lirePlafondEnvois(db), passageMode, journal,
     modeles: sourceModelesReelle(db),
+    // Gestes de H12 b : jamais de preuves posées ici (core/gestes.ts PREUVES_ACQUISES fait foi) ; Shopify relu par connectors/shopify-ecriture.ts.
+    gestes: {
+      depot: depotGestesReel(db, passage.passageId, passage.versionRouteur), passageId: passage.passageId,
+      outils: {
+        async commande(numero) {
+          jeton ??= (await obtenirJeton(a.shopify)).jeton;
+          return lireCommandeGeste(a.shopify, jeton, numero);
+        },
+      },
+    },
     manuel: {
       depot: depotManuelReel(db, passage.passageId, passage.versionRouteur),
       outils: {

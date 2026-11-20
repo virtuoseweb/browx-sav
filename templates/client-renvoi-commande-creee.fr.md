@@ -37,5 +37,5 @@ Aucune.
 
 ## Statut
 
-`inactif_connecteur` ; manques : orderCreate à 0 € (write_orders accordée, aucune mutation codée, jeton à vérifier sur boutique de dev) ; plafonds globaux vides.
+`inactif_connecteur` ; manques : orderCreate à 0 € codé, fermé tant que la preuve du jeton (boutique de dev, lot 0) manque ; aucun bouton sur la fiche (suite H12-RENVOI-BOUTON-F2) ; plafonds globaux vides.
 État après envoi : étape `attente_expedition`, attente de `evenement`. RENVOI_EXPEDIE quand le suivi apparaît.

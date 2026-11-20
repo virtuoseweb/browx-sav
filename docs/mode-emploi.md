@@ -29,7 +29,7 @@ S’il dit « Connexion impossible : erreur de configuration ou de Google », r�
 
 ## 3. Les repères de l’écran
 
-**À gauche**, sept entrées : Aujourd’hui, Demandes, Remboursements, Clientes, Mes chiffres, E-mails clientes, Réglages. À côté de « Remboursements », un nombre dit combien de remboursements attendent votre feu vert (rien quand il n’y en a aucun).
+**À gauche**, les entrées : Aujourd’hui, Demandes, À confirmer, Clientes, Mes chiffres, E-mails clientes, Ce que le service sait, Réglages. À côté de « À confirmer », un nombre dit combien de remboursements et d’actions attendent votre clic (rien quand il n’y en a aucun).
 
 **En haut**, sur un grand écran : une zone pour chercher, une phrase qui dit ce que fait le service, et le bouton « Compte » (votre adresse, « Se déconnecter »).
 Sur un écran plus étroit, la phrase passe en haut du menu de gauche.
@@ -226,16 +226,29 @@ Le bouton est grisé, avec la raison, si vous vous occupez de la demande (rendez
 Si la cliente a écrit entre-temps, l’écran dit : « La cliente a écrit entre-temps : relisez son message avant de valider. »
 Ne pas valider ne fait rien partir : la demande reste à vous.
 
+### Action à confirmer (annulation, changement d’adresse, renvoi)
+
+Le service peut préparer trois actions : annuler une commande, faire changer l’adresse de livraison par Futurlog, créer un renvoi gratuit. Il ne fait rien sans votre clic, sur la page « À confirmer » (entrée du menu, lien « … action(s) à confirmer » sur Aujourd’hui, bloc « Actions » de la page d’une demande).
+**Pour l’instant, aucune action ne vous est demandée** : le service n’en prépare qu’en essai, sous « Actions préparées en essai », sans aucun bouton. Simon vous dira quand les vraies arriveront.
+
+Une fiche dit la commande et l’action en titre, pourquoi, « Ce que je vais faire » étape par étape, puis la réponse qui partira à la cliente (repliée : « Réponse prête : voir la réponse »). Pour un changement d’adresse : changez d’abord l’adresse dans Shopify (« Ouvrir la commande dans Shopify »), cochez « Je confirme : la nouvelle adresse est enregistrée dans Shopify », puis **C’est fait dans Shopify**. Le service relit l’adresse, demande le changement à Futurlog dans les minutes qui suivent (ou au prochain créneau, à 11 h 07 ou à 16 h 07 les jours ouvrés), puis attend sa réponse.
+Quand Futurlog répond, dites-le sur la fiche. Pour un changement d’adresse, le bouton **Futurlog a fait le changement** n’existe pas encore : la réponse à la cliente cite le transporteur, que le service ne connaît pas avant la remise du colis, et il ne peut donc pas vous la montrer en entier. Cliquez **Je reprends la main**, puis répondez à la cliente depuis la demande. Si Futurlog dit que c’est trop tard : **Futurlog dit que c’est trop tard** (la fiche vous dit de remettre l’ancienne adresse dans Shopify).
+Une fiche « À vérifier » veut dire que le service ne sait pas si la demande est partie : regardez dans MyFuturLog et dans la boîte (pour un renvoi, dans Shopify), puis cochez « J’ai vérifié » et cliquez **Clore : c’est vérifié** ; la suite est à vous.
+Une fiche confirmée dit « Je m’en occupe » seulement si le service peut le faire maintenant ; en pause, ou envois depuis l’application coupés, elle le dit et rien n’est fait tant que c’est le cas. Si l’action n’a plus lieu d’être, la fiche dit pourquoi (la cliente a écrit, la commande a avancé, l’adresse n’a pas changé dans Shopify…) ; pour un changement d’adresse déjà saisi dans Shopify, elle vous dit de remettre l’adresse ou de prévenir Futurlog.
+
+Quand le bouton manque, une phrase dit pourquoi : action coupée dans Réglages, service en pause, vos envois depuis l’application coupés, ou action pas encore sûre (l’annulation et le renvoi, tant que Simon n’a pas fait ses essais : à vous de les faire, comme d’habitude ; elles ne comptent pas dans « … action(s) à confirmer »). **Je refuse** (avec un motif) et **Plus lieu d’être** restent toujours possibles : rien ne part.
+Une annulation faite par le service se termine par un remboursement à valider (ci-dessous) ; la fiche montre la réponse prévue pour la cliente, avec le montant proposé, et dit qu’elle ne part pas seule : après **Je l’ai fait dans Shopify**, répondez-lui depuis la demande.
+
 ### Remboursement à valider
 
 Le service ne rembourse jamais. Quand il conclut qu’un remboursement est dû, il prépare une fiche ; c’est vous qui remboursez, dans Shopify.
-**Pour l’instant, aucune fiche ne vous est demandée** : le service prépare ses fiches en essai, pour vérifier ses calculs. Elles se lisent en bas de la page « Remboursements à valider », sous « Préparés en essai », sans aucun bouton. Simon vous dira quand les vraies fiches arriveront.
+**Pour l’instant, aucune fiche ne vous est demandée** : le service prépare ses fiches en essai, pour vérifier ses calculs. Elles se lisent en bas des remboursements de la page « À confirmer », sous « Préparés en essai », sans aucun bouton. Simon vous dira quand les vraies fiches arriveront.
 
 Une fiche se lit d’un coup d’œil : la commande en titre, pourquoi le remboursement est dû, le montant proposé, puis un seul bouton. « Le détail du calcul », replié, dit comment le montant est calculé et ce qui était déjà remboursé quand la fiche a été préparée.
 Quand le service n’a pas pu lire un montant, la fiche le dit (« Le service n’a pas pu lire : … ») et le montant est « À fixer par vous dans Shopify ». Si une partie de la commande a déjà été remboursée, la fiche ne propose aucun montant : vérifiez dans Shopify ce qui reste à rembourser. Sur une fiche d’essai, le montant est « Non calculé (essai) ».
 Le service ne prépare pas de fiche quand la cliente demande seulement où en est son remboursement, ni quand elle écrit qu’elle ne veut pas être remboursée.
 
-Les fiches à traiter se trouvent sur la page « Remboursements à valider » (entrée « Remboursements » du menu, et lien « … remboursement(s) à valider » sur Aujourd’hui, dans « À vous ») et sur la page de la demande, qui porte aussi le lien « Voir tous les remboursements à valider ». Elles comptent aussi dans « Un geste de votre équipe », même si la demande a été close. Tant qu’une fiche n’est pas faite, refusée ou close « Plus lieu d’être », la demande n’est jamais close faute de nouvelles ; une fiche close « Plus lieu d’être » laisse la demande se clore après 30 jours sans nouvelles, et ne se rouvre pas.
+Les fiches à traiter se trouvent sur la page « À confirmer » (entrée du menu, et lien « … remboursement(s) à valider » sur Aujourd’hui, dans « À vous ») et sur la page de la demande, qui porte aussi le lien « Voir tous les remboursements à valider ». Elles comptent aussi dans « Un geste de votre équipe », même si la demande a été close. Tant qu’une fiche n’est pas faite, refusée ou close « Plus lieu d’être », la demande n’est jamais close faute de nouvelles ; une fiche close « Plus lieu d’être » laisse la demande se clore après 30 jours sans nouvelles, et ne se rouvre pas.
 
 1. **Je valide ce remboursement** : cochez « Je confirme : j’ai vérifié la commande et le montant », puis cliquez. Valider ne rembourse rien.
 2. La fiche passe à « À faire dans Shopify » et donne la marche à suivre : ouvrir la commande (lien « Ouvrir la commande dans Shopify »), vérifier ce qui a déjà été remboursé, rembourser le montant.
@@ -389,6 +402,7 @@ Cliquez la ligne voulue pour l’ouvrir.
   - **Couper** : vos prochaines réponses ne partent plus. Celles déjà en attente restent en attente. Seul Simon peut rouvrir.
 - **Demander à l’agent** : « Ouvert » ou « Coupé ». La page dit combien de questions vous avez posées aujourd’hui, et combien l’équipe en a posé.
   - **Couper** : l’agent ne répond plus. Seul Simon peut le rouvrir.
+- **Annulations, changements d’adresse et renvois** : chaque action est « Coupé », « À confirmer » ou « Automatique » (ce dernier n’existe pas encore). **Couper** : plus rien n’est fait pour elle, même une action déjà confirmée qui n’a pas commencé. Seul Simon peut rouvrir.
 - **Relance de la cliente** : le délai, en jours ouvrés (4 par défaut), après lequel le service relancera une seule fois une cliente qui n’a pas répondu à une question. Pour le changer : un nombre de 1 à 30, cochez la confirmation, puis « Changer le délai ». Pour l’instant, aucune relance n’est envoyée : rien ne part. Une valeur illisible en base est remplacée par le délai par défaut, marqué « (par défaut) ».
 - **Réponses types** : le nombre de textes. « Les voir » ouvre la liste.
 - **Votre signature** : « Belle journée à vous, L’équipe Brow.X Professionnel ✨ », écrite d’avance au bas de chaque réponse que vous préparez dans une demande. Pour la changer, demandez à Simon.

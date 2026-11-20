@@ -46,7 +46,7 @@ Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à tran
 |---|---|---|---|
 | Aujourd'hui | `/`, `/journal` | ce qui attend votre réponse, la journée du service, un chiffre utile ; le journal du jour (§3.1 bis), sans entrée à lui : « Aujourd'hui » reste active sur `/journal` | Tableau de bord, Exceptions |
 | Demandes | `/dossiers`, `/dossiers/[id]` | toutes les conversations, filtrées par état et par sujet | Dossiers, File (pour l'équipe) |
-| Remboursements | `/remboursements` | fiches de feu vert ; compteur des fiches à valider à côté du libellé (lot C, 2026-11-19, `compteurRemboursements`) | lien seul depuis Aujourd'hui |
+| À confirmer | `/remboursements` | ce qui attend un clic : actions préparées par le service (annulation, changement d'adresse, renvoi ; H12 b, lot F, D7), puis fiches de feu vert des remboursements ; compteur = remboursements à valider + actions à confirmer (`compteurRemboursements`) | « Remboursements » (D7, 2026-11-20) ; lien seul depuis Aujourd'hui |
 | Clientes | `/clients`, `/clients/shopify/[id]`, `/commandes/[numero]` | carnet, fiche, commande | Clients, fiche par empreinte |
 | Mes chiffres | `/business` | période au choix, comparaison dite, cartes par sujet, à regarder ; pages Ventes, Produits, Clientèle, SAV, Relances | Business |
 | E-mails clientes | `/emails` (nouvelle) | préparer un envoi groupé dans Shopify Email | rien (manque) |
@@ -641,9 +641,24 @@ le contrôle des mots interdits ne porte pas sur cette page.
 **Données.** `lireLignesMesure` (`store/revue-simulations.ts`), `miseEnService`, `comparaison`, `rapportComparatif` (`store/mesure-simulations.ts`). Lecture seule.
 Les concordances viennent de `scripts/juge-concordance.ts --ecrire` (`docs/architecture.md`, « Simulations, avis et concordance »). Sans concordance écrite, la page le dit.
 
-### 3.9 ter Remboursements à valider (`/remboursements`, tranche 5 du plan H9)
+### 3.9 ter À confirmer (`/remboursements`, H12 b lot F ; avant : Remboursements à valider, tranche 5 du plan H9)
 
-**But.** Donner le feu vert d'un remboursement préparé par le service, puis le faire soi-même dans Shopify. Entrée de menu « Remboursements » avec le
+**Actions préparées (lot F, 2026-11-20).** En tête de page, « Actions à confirmer » : une fiche par annulation, changement d'adresse ou renvoi
+préparé par le service (`components/fiche-geste.tsx`). Titre « Commande #…, changement d'adresse » en `display-sm` avec son état, pourquoi en une
+phrase, « Ce que je vais faire » (étapes numérotées), pour l'adresse la consigne et « Ouvrir la commande dans Shopify », la réponse qui partira à
+la cliente (repliée, avec quand elle part), puis UN bouton principal précédé de sa case « Je confirme » (« C'est fait dans Shopify », « Demander
+l'annulation à Futurlog », « Annuler la commande », « Créer le renvoi »). Clic impossible à cet instant (réglage coupé, pause, envois depuis
+l'application coupés, action pas encore sûre) : aucun bouton, une phrase dit pourquoi. « Je refuse » (motif) et « Plus lieu d'être » (case) sont
+repliés. En attente de Futurlog : « Futurlog a fait le changement », « Futurlog dit que c'est trop tard », « Je reprends la main » ; pour un changement d'adresse, « Futurlog a fait le changement » est fermé (`reponse_non_montree`, `H12-T58-TRANSPORTEUR`) : la fiche dit de reprendre la main et aucune réponse ne part seule. Puis les
+remboursements (ci-dessous), puis « Actions préparées en essai » sans aucun bouton (lecture en échec : dite, jamais une liste vide). Sur la page d'une demande, bloc « Actions » au-dessus des remboursements.
+Aujourd'hui : « N action(s) à confirmer » dans « À vous ». Réglages : une rangée « Annulations, changements d'adresse et renvois » (l'équipe coupe ;
+l'administration met « À confirmer » ; « Automatique » n'est jamais proposé). Vocabulaire `GESTE` de `application/lib/vocabulaire-equipe.ts` :
+jamais « geste », « ticket » ni un code à l'écran (garde des mots et `lib/fiche-geste-rendu.spec.ts`).
+
+**Remboursements (tranche 5 du plan H9).**
+
+
+**But.** Donner le feu vert d'un remboursement préparé par le service, puis le faire soi-même dans Shopify. Entrée de menu « À confirmer » (avant : « Remboursements ») avec le
 nombre de fiches à valider (lot C, 2026-11-19) ; Aujourd'hui porte aussi le lien « N remboursements à valider » dans « À vous » quand une fiche attend.
 **Contenu.** Trois sections : « Remboursements à valider », « Validés, à faire dans Shopify », « Préparés en essai » (lecture seule, aucun bouton).
 Chaque fiche (lot C, `REMBOURSEMENTS-ECRAN-ALLEGE`) : « Commande #… » en `display-sm` avec son état, pourquoi, montant proposé ou « À fixer par vous dans

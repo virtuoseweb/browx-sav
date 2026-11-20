@@ -32,6 +32,10 @@ import { LIBELLES_AGENT, LIBELLE_ENQUETE, LIBELLE_PROPOSITION, LIBELLE_SOUS_CATE
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE, agentQuestions } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
+import { CLES_GESTES } from '../../../../store/reglages.ts';
+import { TYPES_GESTE } from '../../../../core/gestes-positions.ts';
+import type { TypeGeste } from '../../../../core/gestes-positions.ts';
+import { GESTE } from '../../../lib/vocabulaire-equipe.ts';
 import { ChampOmbreFils } from './champ-ombre-fils.tsx';
 import { ChampDelaiRelance } from './champ-delai-relance.tsx';
 import { lireEtatService } from './etat-lu.ts';
@@ -162,6 +166,30 @@ function GesteReponseBase({ r, role }: { r: ReglageAffiche; role: Role }) {
       {r.effective === 'confirme'
         ? <Bascule cle={CLE_GESTE_REPONSE_BASE} valeur="coupe" bouton="Couper" effet="« Proposer une réponse » n'utilise plus ce que le service sait" arret reserve={false} role={role} />
         : <Bascule cle={CLE_GESTE_REPONSE_BASE} valeur="confirme" bouton="Préparer puis confirmer" effet="une réponse tirée de ce que le service sait peut être insérée, jamais envoyée sans clic" arret={false} reserve role={role} />}
+    </div>
+  );
+}
+
+// H12 b, lot F : position de chaque action préparée (annulation, changement d'adresse, renvoi ; store/reglages.ts CLES_GESTES), trois positions
+// dites : coupé (l'équipe coupe), à confirmer (administration), automatique (jamais proposé : le magasin le refuse tant que la mesure n'est pas levée,
+// et toujours pour l'adresse). Absent = coupé. Refonte de la page : lot suivant.
+const FAMILLE_POSITION: Record<string, Famille> = { coupe: 'etat-ombre', confirme: 'etat-envoi', auto: 'etat-echec' };
+function PositionAction({ type, r, role }: { type: TypeGeste; r: ReglageAffiche; role: Role }) {
+  const cle = CLES_GESTES[type];
+  const nom = GESTE.type[type];
+  return (
+    <div className="carte" data-reglage={cle}>
+      <Titre cle={cle} />
+      <Valeur r={r} rendu={(v) => ({ texte: Object.hasOwn(GESTE.reglages.position, v) ? GESTE.reglages.position[v as keyof typeof GESTE.reglages.position] : v, famille: FAMILLE_POSITION[v] ?? 'etat-echec' })} />
+      <p className="secondaire marge-nulle">{GESTE.reglages.phrase}</p>
+      <p className="secondaire marge-nulle" data-auto-absente>{type === 'adresse' ? GESTE.reglages.autoAbsenteAdresse : GESTE.reglages.autoAbsente}</p>
+      {r.effective !== 'coupe' && (
+        <Bascule cle={cle} valeur="coupe" bouton={GESTE.reglages.couper(nom)} arret reserve={false} role={role} effet={GESTE.reglages.confirmerCouper(nom)} />
+      )}
+      {r.effective !== 'confirme' && (
+        <Bascule cle={cle} valeur="confirme" bouton="Préparer puis confirmer" arret={false} reserve role={role}
+          effet={`${nom.toLocaleLowerCase('fr-FR')} : le service prépare, une personne confirme, puis le service agit dans Shopify ou chez Futurlog`} />
+      )}
     </div>
   );
 }
@@ -682,6 +710,22 @@ async function VueEquipe({ r, role, usage }: { r: Record<string, ReglageAffiche>
         >
           <p className="marge-nulle secondaire" data-geste-reponse-base={geste ?? 'illisible'}>{geste === null ? REGLAGES_EQUIPE.reponseBaseIllisible : geste === 'confirme' ? REGLAGES_EQUIPE.reponseBaseConfirmeePhrase : REGLAGES_EQUIPE.reponseBaseCoupeePhrase}</p>
         </Rangee>
+        {/* H12 b, lot F : l'équipe coupe une action préparée ; « à confirmer » et « automatique » : administration (store/reglages.ts). */}
+        <Rangee id="actions" titre={GESTE.reglages.titre}>
+          <p className="marge-nulle secondaire">{GESTE.reglages.phrase}</p>
+          <ul className="rg-sujets rg-actions" aria-label={GESTE.reglages.titre}>
+            {TYPES_GESTE.map((t) => {
+              const v = r[CLES_GESTES[t]]?.effective ?? null;
+              return (
+                <li key={t} data-action={t} data-position={v ?? 'illisible'}>
+                  <span>{GESTE.type[t]}</span>
+                  <Marqueur famille={v === null ? 'etat-echec' : FAMILLE_POSITION[v] ?? 'etat-echec'}>{v === null ? GESTE.reglages.illisible : GESTE.reglages.position[v as keyof typeof GESTE.reglages.position] ?? v}</Marqueur>
+                  {v !== null && v !== 'coupe' && <GesteConfirme cle={CLES_GESTES[t]} valeur="coupe" bouton={REGLAGES_EQUIPE.couper} oui={REGLAGES_EQUIPE.ouiCouper} effet={GESTE.reglages.confirmerCouper(GESTE.type[t])} destructif={false} />}
+                </li>
+              );
+            })}
+          </ul>
+        </Rangee>
         <Rangee id="relance" titre={REGLAGES_EQUIPE.relance}>
           <ChampDelaiRelance r={r[CLE_DELAI_RELANCE]!} action={changer} />
         </Rangee>
@@ -750,6 +794,7 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
         <Section titre="Agent IA" id="titre-agent"><AgentTechnique r={r} role={role} usage={usage} /></Section>
         <Section titre="Mesure d'ombre" id="titre-ombre"><div className="cartes rg-cartes"><ChampOmbreFils r={r[CLE_FILS_REJOUES]!} action={changer} /><Echeances r={r[CLE_ECHEANCES]!} role={role} />{r[CLE_VALEURS_RELECTURE] !== undefined && <RelectureValeurs r={r[CLE_VALEURS_RELECTURE]} role={role} />}</div></Section>
         {r[CLE_GESTE_REPONSE_BASE] !== undefined && <Section titre="Ce que le service sait" id="titre-connaissance"><div className="cartes rg-cartes"><GesteReponseBase r={r[CLE_GESTE_REPONSE_BASE]} role={role} /></div></Section>}
+        <Section titre={GESTE.reglages.titre} id="titre-actions"><div className="cartes rg-cartes">{TYPES_GESTE.map((t) => <PositionAction key={t} type={t} r={r[CLES_GESTES[t]]!} role={role} />)}</div></Section>
         <Section titre="Passage planifié" id="titre-planifie"><PassagePlanifie r={r.mode_cron!} role={role} /></Section>
         <Section titre="Flux" id="titre-flux"><Flux r={r} role={role} /></Section>
         <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement modeCron={modeCron} /></Section>
