@@ -11,6 +11,10 @@
 import { enregistrerAppel, journaliserCoutsDuPassage, lireCouts } from '../store/appels-ia.ts';
 import { codesIncomplets, codesValides, lecturePiecesOuverte, moteurOuvert } from '../store/modeles.ts';
 import { CATALOGUE } from '../core/route/catalogue.ts';
+import { stripQuoted } from '../core/anonymize.ts';
+import { compteurBase, MODELE_REPONSE_BASE, PLAFOND_BASE_OMBRE, traiterParLaBase } from '../core/connaissance-reponse.ts';
+import type { DepotBase } from '../core/connaissance-reponse.ts';
+import { appelsReponseBaseDuJour, depotBase, lireReglagesConnaissance } from '../store/connaissance.ts';
 import { budgetMoteurNeuf, moteurActif } from '../core/moteur.ts';
 import type { ChoixMoteur } from '../core/moteur.ts';
 import type { ResultatStructure } from '../core/classifieurs.ts';
@@ -286,6 +290,10 @@ export interface DepsOmbre extends EcrivainOmbre {
   // Absent ou coupé : aucun moteur passé à executerPassage (sorties d'avant la tranche). Chaque appel écrit sa ligne appels_ia (usage `moteur`).
   moteur?(): Promise<{ ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; plafondMensuelAtteint: boolean }>;
   ecrireAppelMoteur?(r: ResultatStructure<ChoixMoteur>, passageId: number): Promise<boolean>;
+  // Réponse tirée de la base de connaissance, en ombre (H12 d, lot K4) : interrupteur connaissance_ombre_active, plafond mensuel et appels du jour lus
+  // une fois par exécution. Absente ou coupée : aucun appel, version inchangée. Le dépôt écrit reponses_base, la file de questions et appels_ia.
+  connaissance?(): Promise<{ ouvert: boolean; plafondMensuelAtteint: boolean; appelsJour: number }>;
+  depotBase?(passageId: number): DepotBase;
   // RELANCE-SIMULEE-DELAI : délais de relance et de fin d'attente réglés par l'équipe (store/conversations.ts lireDelais), lus une fois par exécution ;
   // absents : délais par défaut du registre.
   delais?(): Promise<Delais>;
@@ -301,7 +309,8 @@ export interface DepsOmbre extends EcrivainOmbre {
   fermerRangOuvert?(filId: string, version: string, rang: number, reponse: ReponseEquipe & { le: Date }): Promise<boolean>;
   compterCibles?(o: { jours: number; version: string }): Promise<number>; // cibles éligibles sans plafond
   // Version de l'ombre : la valeur de l'interrupteur des pièces et, moteur ouvert, les codes validés y entrent (lus une fois par exécution).
-  version(piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }): Promise<string>;
+  // Base ouverte (lot K4) : l'interrupteur et la version de la réponse tirée de la base y entrent.
+  version(piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }, base?: boolean): Promise<string>;
   noterEssais(decisionIds: number[]): Promise<void>;
   verrouillerOmbre(): Promise<boolean>;
   deverrouillerOmbre(): Promise<boolean>;
@@ -356,7 +365,13 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   // version). Jamais une version « ouvert » remplie de sorties sans moteur : (fil, rang, version) est unique, elles ne seraient jamais refaites.
   const plafondAuDepart = lecteurMoteur?.ouvert === true && lecteurMoteur.plafondMensuelAtteint === true;
   const moteurLu = lecteurMoteur?.ouvert === true && !plafondAuDepart ? lecteurMoteur : undefined;
-  const versionOmbre = moteurLu === undefined ? await d.version(piecesActives) : await d.version(piecesActives, { ouvert: true, valides: moteurLu.valides, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}) });
+  // Base de connaissance : comme le moteur, plafond mensuel atteint au départ = exécution sous la version « base coupée », sans appel.
+  const lecteurBase = await d.connaissance?.();
+  const baseLue = lecteurBase?.ouvert === true && !lecteurBase.plafondMensuelAtteint && d.depotBase !== undefined ? lecteurBase : undefined;
+  const moteurVersion = moteurLu === undefined ? undefined : { ouvert: true, valides: moteurLu.valides, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}) };
+  const versionOmbre = baseLue === undefined
+    ? (moteurVersion === undefined ? await d.version(piecesActives) : await d.version(piecesActives, moteurVersion))
+    : await d.version(piecesActives, moteurVersion, true);
   const cibles = (await d.cibles({ jours: o.jours, limite: o.max, version: versionOmbre })).slice(0, o.max);
   if (cibles.length === 0) return sortie('aucune_cible', 'aucune cible');
   // Le plafond (o.max) laisse de côté les cibles éligibles en plus : comptées, jamais passées sous silence (reprises à une exécution suivante).
@@ -373,6 +388,11 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
   const reponses = new Map<string, ReponseEquipe>();
   const ecrites = { n: 0, simulations: 0 };
   const comptes: Record<string, number> = plafondAuDepart ? { moteur_plafond_mensuel: 1 } : {};
+  if (lecteurBase?.ouvert === true && baseLue === undefined) comptes.base_plafond_mensuel = 1;
+  // Base sans moteur : la reprise (diagnostic.reprise) n'est jamais tranchée, peu de demandes admissibles ; compté, jamais caché.
+  if (baseLue !== undefined && moteurLu === undefined) comptes.base_sans_moteur = 1;
+  const compterBase = (cle: string): void => { comptes[cle] = (comptes[cle] ?? 0) + 1; };
+  const compteurDeBase = baseLue === undefined ? null : compteurBase(PLAFOND_BASE_OMBRE, baseLue.appelsJour);
   let delais: Delais | undefined; // lu dans le try ci-dessous : une lecture en échec clôt le passage en échec, jamais `en_cours` sans bilan
   // RESERVATION-REFUS-OMBRE : chaque envoi simulé que reserverEnvoi refuserait (deux_questions, conversation_gelee, relance_hors_echeance) est compté.
   const refus = (motif: string): void => { comptes[`ombre_refus_reservation_${motif}`] = (comptes[`ombre_refus_reservation_${motif}`] ?? 0) + 1; };
@@ -399,6 +419,8 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
     // Moteur : un budget pour toute l'exécution (plafond d'appels, arrêt sur erreur fatale, plafond mensuel lu au départ).
     const budgetMoteur = budgetMoteurNeuf(false);
     const ecrireMoteur = d.ecrireAppelMoteur;
+    const clientBase = base.clientPieces; // même client Claude que les pièces (clé du service) ; absent : aucun appel, compté
+    if (compteurDeBase !== null && clientBase === undefined) comptes.base_sans_client = 1;
     let reussi = true;
     let restantes = o.maxSimulations;
     simulations: for (const cible of cibles) {
@@ -464,6 +486,18 @@ async function executerOmbreVerrouillee(d: DepsOmbre, o: OptionsResolues, sortie
           lecturePieces: {
             active: piecesActives, cache: cachePieces, budget: budgetPieces, ...(ecrirePiece ? { ecrireAppel: (a: AppelPiece) => ecrirePiece(a, passageId) } : {}),
           },
+          ...(compteurDeBase === null || clientBase === undefined ? {} : {
+            connaissance: async (c: { filId: string; sortie: Readonly<Sortie>; message: { objet: string; texte: string }; noms: string[] }) => {
+              await traiterParLaBase(d.depotBase!(passageId), clientBase, {
+                chemin: 'ombre', jeu: 'confirme', message: c.message, noms: c.noms,
+                admissibilite: {
+                  chemin: 'ombre', codeMessage: c.sortie.codeMessage ?? null, motif: c.sortie.motif, urgente: c.sortie.urgente,
+                  etape: c.sortie.diagnostic.etape ?? null, reprise: c.sortie.diagnostic.reprise !== undefined, texte: stripQuoted(c.message.texte),
+                },
+                simulation: { filId: c.filId, rang: rang.rang, versionOmbre },
+              }, compteurDeBase, compterBase);
+            },
+          }),
           ...(moteurLu === undefined ? {} : {
             moteur: {
               valides: moteurLu.valides, ombre: true, budget: budgetMoteur, ...(moteurLu.incomplets ? { incomplets: moteurLu.incomplets } : {}),
@@ -514,7 +548,7 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
     rangsOuverts: (filId, version) => rangsOuverts(db, filId, version),
     fermerRangOuvert: (filId, version, rang, reponse) => fermerRangOuvert(db, filId, version, rang, reponse),
     compterCibles: (o) => compterCiblesOmbre(db, o),
-    version: async (piecesOuvertes, moteur) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes, moteur)),
+    version: async (piecesOuvertes, moteur, baseOuverte) => versionDuRouteur(undefined, await empreinteOmbre(db, piecesOuvertes, moteur, baseOuverte === true)),
     noterEssais: (ids) => noterEssais(db, ids),
     verrouillerOmbre: () => verrouillerOmbre(db),
     deverrouillerOmbre: () => deverrouillerOmbre(db),
@@ -545,6 +579,13 @@ export function depsReelles(base: Base, boite: string, sources: () => Promise<So
       return { ouvert: true, valides: await codesValides(db), incomplets: await codesIncomplets(db, CATALOGUE.map((f) => f.code)), plafondMensuelAtteint: atteint };
     },
     ecrireAppelMoteur: (r, passageId) => enregistrerAppel(db, { usage: 'moteur', modele: r.modele, jetons: r.usage, passageId }),
+    // Base de connaissance : plafond mensuel illisible tenu pour atteint, comme le moteur ; appels du jour relus en base (plafond de 30 par jour).
+    connaissance: async () => {
+      if (!(await lireReglagesConnaissance(db)).ombre) return { ouvert: false, plafondMensuelAtteint: true, appelsJour: 0 };
+      const atteint = await lireCouts(db, new Date()).then((c) => c.etat === 'atteint', () => true);
+      return { ouvert: true, plafondMensuelAtteint: atteint, appelsJour: atteint ? 0 : await appelsReponseBaseDuJour(db, new Date()) };
+    },
+    depotBase: (passageId) => depotBase(db, (jetons) => enregistrerAppel(db, { usage: 'reponse_base', modele: MODELE_REPONSE_BASE, jetons, passageId })),
     maintenant: () => new Date(),
     journal,
   };

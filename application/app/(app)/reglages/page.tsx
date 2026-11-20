@@ -27,8 +27,8 @@ import { FLUX, reglagesEnvoiManuel } from '../../../../store/db.ts';
 import { JETONS_JOUR_MAX, QUESTIONS_JOUR_MAX, comptesDuJour, jourDeParis } from '../../../../store/agent.ts';
 import type { ComptesDuJour } from '../../../../store/agent.ts';
 import { modelesEffectifs } from '../../../../store/modeles.ts';
-import { CLE_CAMPAGNE_JOURNAL, CLE_ENQUETE, CLE_LANCEMENT, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, CLE_LECTURE_PIECES, CLE_LEVEE_MANUEL, CLE_FILS_REJOUES, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, CLE_DELAI_RELANCE, CLE_ECHEANCES, reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
-import { LIBELLES_AGENT, LIBELLE_ENQUETE, LIBELLE_PROPOSITION, LIBELLE_SOUS_CATEGORIE, LIBELLE_LECTURE_PIECES, LIBELLE_OMBRE_FILS, LIBELLE_ECHEANCES, LIBELLE_DELAI_RELANCE, MODELES_AGENT, etatEnvois, libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
+import { CLE_CAMPAGNE_JOURNAL, CLE_ENQUETE, CLE_LANCEMENT, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, CLE_LECTURE_PIECES, CLE_LEVEE_MANUEL, CLE_FILS_REJOUES, CLE_MAIN_PRISE, CLE_MAIN_RENDUE, CLE_RELANCE_FIL, CLE_DELAI_RELANCE, CLE_ECHEANCES, CLE_VALEURS_RELECTURE, CLE_GESTE_REPONSE_BASE, reglagesAffiches, requeteJournal } from '../../../../store/reglages.ts';
+import { LIBELLES_AGENT, LIBELLE_ENQUETE, LIBELLE_PROPOSITION, LIBELLE_SOUS_CATEGORIE, LIBELLE_LECTURE_PIECES, LIBELLE_OMBRE_FILS, LIBELLE_ECHEANCES, LIBELLE_DELAI_RELANCE, LIBELLE_RELECTURE_VALEURS, MODELES_AGENT, etatEnvois, libelleCleJournal, phraseJournal } from '../../../lib/journal-reglages.ts';
 import type { ReglageAffiche, Role } from '../../../../store/reglages.ts';
 import { MODELES_AGENT_BASE, MODES_PASSAGE, agentQuestions } from '../../../../store/schema.ts';
 import { changer, lancer } from './commandes-reglages.ts';
@@ -48,6 +48,7 @@ const REFUS: Record<string, string> = {
   verification_requise: 'Refusé : fermer un disjoncteur demande de cocher la vérification du jeu d\'or et des 20 actions en ombre.',
   valeur_invalide: 'Refusé : valeur invalide (destinataires des alertes : des adresses e-mail valides, 10 au plus ; conversations rejouées : un nombre entier de 1 à 100 ; relance de la cliente : un nombre entier de 1 à 30 jours).',
   cle_inconnue: 'Refusé : réglage inconnu.',
+  auto_non_construit: 'Refusé : la position automatique n\'existe pas encore.',
   auteur_invalide: 'Refusé : adresse de session illisible.',
   jeton_absent: 'Refusé : le serveur n\'a pas de jeton de déclenchement.',
 };
@@ -59,7 +60,7 @@ const LANCEMENT: Record<string, { texte: string; famille: Famille }> = {
 // Nom de chaque réglage en clair ; la clé technique (envoi_actif, mode_flux_1…) n'apparaît qu'en infobulle (docs/design.md §7).
 const LIBELLES: Record<string, string> = {
   ...LIBELLES_AGENT, [CLE_ENQUETE]: LIBELLE_ENQUETE, [CLE_PROPOSITION]: LIBELLE_PROPOSITION, [CLE_SOUS_CATEGORIE]: LIBELLE_SOUS_CATEGORIE, [CLE_LECTURE_PIECES]: LIBELLE_LECTURE_PIECES, [CLE_FILS_REJOUES]: LIBELLE_OMBRE_FILS,
-  [CLE_ECHEANCES]: LIBELLE_ECHEANCES, [CLE_DELAI_RELANCE]: LIBELLE_DELAI_RELANCE,
+  [CLE_ECHEANCES]: LIBELLE_ECHEANCES, [CLE_DELAI_RELANCE]: LIBELLE_DELAI_RELANCE, [CLE_VALEURS_RELECTURE]: LIBELLE_RELECTURE_VALEURS,
   interrupteur_arret: 'Interrupteur d\'arrêt', envoi_actif: 'Envoi réel', envoi_manuel_actif: 'Envoi manuel depuis les dossiers',
   alertes_actives: 'Alertes par e-mail', alertes_destinataires: 'Destinataires des alertes', mode_cron: 'Mode du passage planifié',
   plafond_envois_passage: 'Plafond d\'envois par passage', [CLE_LANCEMENT]: 'Passage lancé', [CLE_RELANCE_FIL]: 'Flux relancé pour un fil',
@@ -124,6 +125,43 @@ function Echeances({ r, role }: { r: ReglageAffiche; role: Role }) {
       {ouvert
         ? <Bascule cle={CLE_ECHEANCES} valeur="non" bouton="Couper les échéances" effet="les échéances ne sont plus jouées" arret reserve role={role} />
         : <Bascule cle={CLE_ECHEANCES} valeur="oui" bouton="Ouvrir les échéances" effet="les échéances sont jouées à chaque passage, sans aucun envoi" arret={false} reserve role={role} />}
+    </div>
+  );
+}
+
+// Lot V (H12 a) : relecture des pages publiques des valeurs proposées (job jobs/valeurs-relecture.ts, étape de veille.yml), administration seule dans
+// les deux sens. Coupée par défaut : aucune requête. Ouverte, elle lit les fiches produit et la politique de livraison du site, rien d'autre.
+function RelectureValeurs({ r, role }: { r: ReglageAffiche; role: Role }) {
+  const ouvert = r.effective === 'oui';
+  return (
+    <div className="carte" data-reglage={CLE_VALEURS_RELECTURE}>
+      <Titre cle={CLE_VALEURS_RELECTURE} />
+      <Valeur r={r} rendu={ouiNon('etat-envoi', 'etat-ombre', 'ouverte', 'coupée')} />
+      <p className="secondaire marge-nulle">
+        Ouverte, le service relit chaque jour ouvré les pages du site d&apos;où viennent les valeurs proposées (fiches produit, politique de livraison).
+        Une page changée suspend sa valeur et crée une alerte ; aucun e-mail ne part.
+      </p>
+      {ouvert
+        ? <Bascule cle={CLE_VALEURS_RELECTURE} valeur="non" bouton="Couper la relecture" effet="les sources ne sont plus relues" arret reserve role={role} />
+        : <Bascule cle={CLE_VALEURS_RELECTURE} valeur="oui" bouton="Ouvrir la relecture" effet="les pages du site sont relues chaque jour ouvré" arret={false} reserve role={role} />}
+    </div>
+  );
+}
+
+// Parcours réel du lot K/V (défaut 3) : position du geste « réponse tirée de ce que le service sait » (geste_reponse_base). Deux positions offertes,
+// coupée et préparée puis confirmée ; « automatique » n'est jamais proposé (le magasin le refuse : auto_non_construit). Ouvrir : administration seule.
+function GesteReponseBase({ r, role }: { r: ReglageAffiche; role: Role }) {
+  return (
+    <div className="carte" data-reglage={CLE_GESTE_REPONSE_BASE}>
+      <Titre cle={CLE_GESTE_REPONSE_BASE} />
+      <Valeur r={r} rendu={(v) => (v === 'confirme' ? { texte: 'préparée puis confirmée', famille: 'etat-envoi' } : v === 'coupe' ? { texte: 'coupée', famille: 'etat-ombre' } : { texte: v, famille: 'etat-echec' })} />
+      <p className="secondaire marge-nulle">
+        Préparée puis confirmée, « Proposer une réponse » peut insérer une réponse tirée de ce que le service sait ; elle ne part qu&apos;au clic Envoyer
+        d&apos;un membre de l&apos;équipe. Santé, allergie et litige restent à l&apos;équipe. La position automatique n&apos;existe pas.
+      </p>
+      {r.effective === 'confirme'
+        ? <Bascule cle={CLE_GESTE_REPONSE_BASE} valeur="coupe" bouton="Couper" effet="« Proposer une réponse » n'utilise plus ce que le service sait" arret reserve={false} role={role} />
+        : <Bascule cle={CLE_GESTE_REPONSE_BASE} valeur="confirme" bouton="Préparer puis confirmer" effet="une réponse tirée de ce que le service sait peut être insérée, jamais envoyée sans clic" arret={false} reserve role={role} />}
     </div>
   );
 }
@@ -525,7 +563,7 @@ const FAMILLE_SUJET: Record<EtatSujet, Famille> = { observe: 'etat-ombre', prepa
 
 // Confirmation d'un geste qui arrête : le bouton ouvre la phrase qui nomme l'effet, puis « Oui, … » envoie (confirme=oui, revérifié par le
 // serveur). Sans JavaScript : <details>. Ouvert, le bouton devient « Annuler » et referme.
-function GesteConfirme({ cle, bouton, oui, effet, destructif }: { cle: string; bouton: string; oui: string; effet: string; destructif: boolean }) {
+function GesteConfirme({ cle, bouton, oui, effet, destructif, valeur }: { cle: string; bouton: string; oui: string; effet: string; destructif: boolean; valeur?: string }) {
   return (
     <details className="rg-geste" data-geste={cle}>
       <summary className={`bouton ${destructif ? 'bouton-destructif' : 'bouton-secondaire'}`}>
@@ -534,7 +572,7 @@ function GesteConfirme({ cle, bouton, oui, effet, destructif }: { cle: string; b
       </summary>
       <form action={changer} className={`rg-confirmation${destructif ? ' rg-confirmation-arret' : ''}`}>
         <input type="hidden" name="cle" value={cle} />
-        <input type="hidden" name="valeur" value={cle === 'interrupteur_arret' ? 'oui' : 'non'} />
+        <input type="hidden" name="valeur" value={valeur ?? (cle === 'interrupteur_arret' ? 'oui' : 'non')} />
         <input type="hidden" name="confirme" value="oui" />
         <p className="marge-nulle">{effet}</p>
         <button type="submit" className={`bouton ${destructif ? 'bouton-destructif' : 'bouton-secondaire'}`}>{oui}</button>
@@ -597,6 +635,7 @@ async function VueEquipe({ r, role, usage }: { r: Record<string, ReglageAffiche>
   const manuel = r.envoi_manuel_actif!.effective;
   const agent = r.agent_actif!.effective;
   const plafondQuestions = r.agent_questions_jour!.effective;
+  const geste = r[CLE_GESTE_REPONSE_BASE]?.effective ?? null; // null : illisible en base
   const [p, modeles] = await Promise.all([lireEtatService(), modelesEffectifs(base().db, DOSSIER_MODELES_APP).catch(() => null)]);
   // Une seule source : la rangée des envois suit la phrase du service (en pause, rien ne part, même envois ouverts).
   const envois = etatEnvois(p, manuel);
@@ -632,6 +671,16 @@ async function VueEquipe({ r, role, usage }: { r: Record<string, ReglageAffiche>
                 {REGLAGES_EQUIPE.usageEquipe(usage.questionsEquipe)}
               </p>
             )}
+        </Rangee>
+        {/* Parcours réel du lot K/V (défaut 3) : l'équipe coupe, seule l'administration ouvre (store/reglages.ts) ; aucune position automatique. */}
+        <Rangee
+          id="reponse-base" titre={REGLAGES_EQUIPE.reponseBase}
+          etat={geste === null ? undefined : <Marqueur famille={geste === 'confirme' ? 'etat-envoi' : 'etat-ombre'}>{geste === 'confirme' ? REGLAGES_EQUIPE.reponseBaseConfirmee : REGLAGES_EQUIPE.reponseBaseCoupee}</Marqueur>}
+          geste={geste === 'confirme'
+            ? <GesteConfirme cle={CLE_GESTE_REPONSE_BASE} valeur="coupe" bouton={REGLAGES_EQUIPE.couper} oui={REGLAGES_EQUIPE.ouiCouper} effet={REGLAGES_EQUIPE.confirmerCouperReponseBase} destructif={false} />
+            : <VersTechnique role={role} ancre="titre-connaissance" />}
+        >
+          <p className="marge-nulle secondaire" data-geste-reponse-base={geste ?? 'illisible'}>{geste === null ? REGLAGES_EQUIPE.reponseBaseIllisible : geste === 'confirme' ? REGLAGES_EQUIPE.reponseBaseConfirmeePhrase : REGLAGES_EQUIPE.reponseBaseCoupeePhrase}</p>
         </Rangee>
         <Rangee id="relance" titre={REGLAGES_EQUIPE.relance}>
           <ChampDelaiRelance r={r[CLE_DELAI_RELANCE]!} action={changer} />
@@ -699,7 +748,8 @@ export default async function Reglages({ searchParams }: { searchParams: Promise
         </div>
         <Section titre="Service" id="titre-service"><Interrupteurs r={r} role={role} /></Section>
         <Section titre="Agent IA" id="titre-agent"><AgentTechnique r={r} role={role} usage={usage} /></Section>
-        <Section titre="Mesure d'ombre" id="titre-ombre"><div className="cartes rg-cartes"><ChampOmbreFils r={r[CLE_FILS_REJOUES]!} action={changer} /><Echeances r={r[CLE_ECHEANCES]!} role={role} /></div></Section>
+        <Section titre="Mesure d'ombre" id="titre-ombre"><div className="cartes rg-cartes"><ChampOmbreFils r={r[CLE_FILS_REJOUES]!} action={changer} /><Echeances r={r[CLE_ECHEANCES]!} role={role} />{r[CLE_VALEURS_RELECTURE] !== undefined && <RelectureValeurs r={r[CLE_VALEURS_RELECTURE]} role={role} />}</div></Section>
+        {r[CLE_GESTE_REPONSE_BASE] !== undefined && <Section titre="Ce que le service sait" id="titre-connaissance"><div className="cartes rg-cartes"><GesteReponseBase r={r[CLE_GESTE_REPONSE_BASE]} role={role} /></div></Section>}
         <Section titre="Passage planifié" id="titre-planifie"><PassagePlanifie r={r.mode_cron!} role={role} /></Section>
         <Section titre="Flux" id="titre-flux"><Flux r={r} role={role} /></Section>
         <Section titre="Lancer le passage maintenant" id="titre-lancement"><Lancement modeCron={modeCron} /></Section>

@@ -108,8 +108,9 @@ Pas de 64, 100 ni 9999 px dans l'application. Seul cercle permis : la pastille d
     pleine largeur, et son panneau s'ouvre en place sous elle, au niveau 1 (menu visible d'emblée de 601 à 900 px, derrière « Menu » au téléphone).
   - L'état, le champ et les compteurs sont lus par le layout : ils datent du dernier chargement complet de la page, pas de la navigation interne.
 - **Menu latéral** : 240 px, collant sous la barre, défile seul ; lignes de 32 px en `body-sm`, rayon 6 px ; ligne active en `ink`, graisse
-  500, avec un indicateur d'encre de 2 px à gauche (sans rayon), inactive en `body`. **Équipe** : six entrées (Aujourd'hui, Demandes,
-  Clientes, Mes chiffres, E-mails clientes, Réglages) en un seul groupe **sans intitulé**. **Administration** : les mêmes, puis un groupe
+  500, avec un indicateur d'encre de 2 px à gauche (sans rayon), inactive en `body`. **Équipe** : huit entrées (Aujourd'hui, Demandes,
+  Remboursements, Clientes, Mes chiffres, E-mails clientes, Ce que le service sait, Réglages) en un seul groupe **sans intitulé** ;
+  Remboursements et Ce que le service sait portent leur compteur (à valider, à vérifier). **Administration** : les mêmes, puis un groupe
   intitulé « Espace Simon » (`caption` en `body`), seul groupe titré, dont les lignes portent les compteurs : à droite de la ligne
   (exceptions urgentes sur 7 jours, alertes non acquittées), `caption`, chiffres tabulaires, famille `etat-echec` ou `etat-attention`,
   absent à zéro, « ? » en échec si la lecture échoue.

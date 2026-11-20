@@ -97,7 +97,7 @@ describe('section « Autres réponses types »', () => {
   });
 
   it('aucune réponse à compléter : le compteur le dit, la liste filtrée est vide', () => {
-    const vides = toutes.map((l) => ({ ...l, manque: { texte: [], condition: [] } }));
+    const vides = toutes.map((l) => ({ ...l, manque: { texte: [], condition: [], aVerifier: [], revoir: [] } }));
     const html = rendre({ lignes: vides, filtre: 'a_completer' });
     assert.ok(html.includes(CATALOGUE_EQUIPE.compteur(0)));
     assert.equal(nb(html, /data-reponse="/g), 0);

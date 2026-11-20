@@ -31,6 +31,7 @@ export const NAVIGATION = {
   clientes: 'Clientes',
   chiffres: 'Mes chiffres',
   emails: 'E-mails clientes',
+  connaissance: 'Ce que le service sait',
   reglages: 'Réglages',
   reponsesTypes: 'Réponses types',
   journal: 'Journal du jour',
@@ -293,6 +294,7 @@ export const TYPE_ALERTE_EQUIPE: Record<TypeAlerte, Mot> = {
   passage_manquant: null,
   controle_en_echec: null,
   envoi_en_attente: null,
+  valeur_perimee: null, // lot V : visible dans « Réponses types » (« À revoir »), pas dans les alertes de l'équipe
 };
 // État d'expédition Shopify (displayFulfillmentStatus).
 export const EXPEDITION_EQUIPE: Record<string, string> = {
@@ -535,6 +537,7 @@ export const REFUS_REGLAGE = {
   confirmation_requise: 'Cochez la case de confirmation pour continuer.',
   verification_requise: 'Cochez la vérification pour continuer.',
   auteur_invalide: RECONNEXION,
+  auto_non_construit: 'La position « automatique » n’existe pas encore pour ce geste.',
 } as const satisfies Record<CodeRefusReglage, string>;
 
 // Prendre la main, rendre au service (store/reglages.ts, CodeRefusMain).
@@ -1199,6 +1202,15 @@ export const REGLAGES_EQUIPE = {
   agentOuvertPhrase: 'Il répond à vos questions dans la barre du haut, sur Aujourd’hui et sur la page d’une demande, sans rien faire à votre place.',
   agentCoupePhrase: 'Il ne répondra pas aux questions. Seul Simon peut l’ouvrir.',
   confirmerCouperAgent: 'L’agent ne répondra pas à vos questions. Seul Simon peut le rouvrir.',
+  // Parcours réel du lot K/V (défaut 3) : « Proposer une réponse » tirée de ce que le service sait (geste_reponse_base). Deux positions seulement :
+  // coupée, ou préparée puis confirmée (la réponse est insérée, elle ne part qu'au clic Envoyer). La position automatique n'existe pas.
+  reponseBase: 'Réponses tirées de ce que le service sait',
+  reponseBaseCoupee: 'Coupées',
+  reponseBaseConfirmee: 'Préparées, à confirmer',
+  reponseBaseCoupeePhrase: '« Proposer une réponse » n’utilise pas ce que le service sait. Seul Simon peut l’ouvrir.',
+  reponseBaseConfirmeePhrase: '« Proposer une réponse » peut insérer une réponse tirée de ce que le service sait. Elle ne part que si vous cliquez sur Envoyer.',
+  confirmerCouperReponseBase: '« Proposer une réponse » n’utilisera plus ce que le service sait. Seul Simon peut le rouvrir.',
+  reponseBaseIllisible: 'Je n’arrive pas à lire ce réglage. Par prudence, considérez qu’il est coupé.',
   usageTitre: 'Aujourd’hui',
   // Usage du jour, lu dans le journal des questions (codes seulement) : jamais « jeton », la part du volume se dit en pourcentage.
   usagePersonne: (posees: number, plafond: number) => `Vous avez posé ${posees} question${plurielU7(posees)} sur ${plafond} permise${plurielU7(plafond)} par personne et par jour.`,
@@ -1258,6 +1270,16 @@ export const REPONSES_TYPES = {
   parSimon: 'Simon',
   parEquipe: 'l’équipe',
 } as const;
+// « Partir d'une réponse enregistrée » (/modeles/[code], H12 c) : le texte d'une réponse de l'équipe remplit l'éditeur ; une information qu'une
+// réponse type ne peut pas recevoir est refusée en mots.
+export const DEPART_REPONSE = {
+  titre: 'Partir d’une réponse enregistrée',
+  choisir: 'Choisir une réponse',
+  reprendre: 'Reprendre ce texte',
+  aide: 'Le texte remplace celui ci-dessous. Relisez-le, puis enregistrez.',
+  sans: (noms: readonly string[]) => `Cette réponse contient ${noms.length > 1 ? 'des informations' : 'une information'} que ce texte ne peut pas recevoir : ${noms.join(', ')}. Retirez-les de la réponse enregistrée ou écrivez le texte ici.`,
+  variables: { nom: 'nom de la cliente', email: 'adresse e-mail', telephone: 'n° de téléphone', adresse: 'adresse postale', numero_suivi: 'n° de suivi' } as Record<string, string>,
+} as const;
 // Libellé de chaque information remplie à l'envoi (variables des messages, core/modeles.ts VARIABLES_PERMISES).
 export const VARIABLES_EQUIPE: Record<string, string> = {
   prenom: 'prénom de la cliente',
@@ -1289,6 +1311,7 @@ export const REFUS_TEXTE_EQUIPE = {
   marqueurInconnu: 'Une case « à renseigner » de ce texte n’est pas prévue pour cette réponse. Retirez-la, puis réessayez.',
   // Revue de la tranche 3a : une case « à renseigner » retirée sans valeur laisserait un trou dans la phrase.
   valeurEffacee: 'Une case « à renseigner » a été retirée sans valeur : la phrase aurait un trou. Annulez, puis écrivez la valeur dans son champ sous le texte.',
+  valeurHorsCase: 'Une case « à renseigner » a disparu du texte. Annulez, puis écrivez la valeur dans son champ sous le texte : elle y est vérifiée.',
   fragment: 'Le texte contient « à renseigner » écrit à la main. Écrivez la valeur à la place, ou annulez.',
   lien: 'Un lien doit commencer par « https:// ». Corrigez-le.',
   // Parcours réel de /modeles (2026-11-18) : valeur sans borne, adresse dans une valeur qui n'est pas un lien, saisie vide, validation d'un texte incomplet.
@@ -1313,6 +1336,10 @@ export const CATALOGUE_EQUIPE = {
   filtreACompleter: 'À compléter',
   filtreNom: 'Afficher',
   compteur: (n: number) => (n === 0 ? 'Aucune réponse à compléter.' : `${n} réponse${n > 1 ? 's' : ''} à compléter.`),
+  filtreAVerifier: 'À vérifier',
+  compteurAVerifier: (n: number) => (n === 0 ? '' : ` ${n} réponse${n > 1 ? 's' : ''} avec une valeur proposée à vérifier.`),
+  aRevoir: 'À revoir',
+  valeurProposee: 'Valeur proposée',
   aCompleter: 'À compléter',
   // Valeurs à renseigner (H10) : ce qui manque, en mots simples.
   manque: 'Ce qu’il manque :',
@@ -1345,6 +1372,54 @@ export const VALEURS_EQUIPE = {
   // Parcours réel (2026-11-18, défaut 3) : un texte validé qui garde une case « À renseigner » ne part pas ; jamais « validé » seul au-dessus de « À compléter ».
   origineACompleter: 'Texte d’origine, à compléter',
   valideMaisACompleter: 'Il reste une valeur à écrire : ce texte ne part pas tant qu’elle manque.',
+  // Lot V (H12 a) : valeurs proposées par le service, à vérifier par l'équipe. Jamais « peut partir » tant que la réponse ne sert pas.
+  proposeesTitre: 'Valeurs proposées par le service',
+  proposeesIntro: 'Le service a cherché ces valeurs sur le site de la boutique. Vérifiez chacune : confirmez-la, corrigez-la ou retirez-la.',
+  proposee: 'Proposée par le service, à vérifier',
+  verifieePar: (qui: string, date: string) => `Vérifiée par ${qui} le ${date}`,
+  ecritePar: (qui: string, date: string) => `Écrite par ${qui} le ${date}`,
+  aRevoir: (date: string) => `La source a changé le ${date} : à revoir`,
+  // Revue adverse du lot V : « C'est juste » sert 7 jours (décision V12) ; au-delà, sans relecture récente, la valeur ne sert plus et le dit.
+  aReconfirmer: (date: string) => `Confirmée le ${date}, il y a plus de 7 jours : à confirmer de nouveau`,
+  marqueProposee: 'Valeur proposée',
+  marqueARevoir: 'À revoir',
+  source: 'D’où elle vient :',
+  sourceFiche: 'la fiche du produit sur le site',
+  sourcePolitique: 'la page « Livraison » du site',
+  sourceEquipe: 'écrite par l’équipe',
+  luLe: (date: string) => `lue le ${date}`,
+  confiance: { sur: 'sûre', probable: 'probable' } as Record<string, string>,
+  produits: 'Produits concernés :',
+  uneParLigne: 'Une par ligne.',
+  lienParLigne: 'Un lien de produit du site par ligne.',
+  verificationObligatoire: 'À confirmer avant tout usage : c’est un montant ou une consigne d’application.',
+  cEstJuste: 'C’est juste',
+  enregistrerValeur: 'Enregistrer',
+  corriger: 'Pour la corriger, écrivez la bonne valeur.',
+  nePlusUtiliser: 'Ne plus utiliser',
+  confirmerRetrait: 'Je confirme : la case « À renseigner » revient dans le texte.',
+  pasEncore: 'Une valeur a été proposée par le service. Vérifiez-la quand vous pouvez. Cette réponse ne part pas encore.',
+  phraseARevoir: 'Une valeur est à revoir : la source a changé. Confirmez-la ou corrigez-la.',
+  retour: {
+    verifiee: 'Valeur confirmée. Merci.', corrigee: 'Valeur enregistrée.', inchange: 'Rien n’a changé.', retiree: 'Valeur retirée : la case revient dans le texte.',
+    version_changee: 'Cette valeur a changé depuis l’ouverture de la page. Rien n’a été écrit : rechargez la page.',
+    valeur_invalide: 'Cette valeur n’est pas acceptée : écrivez un texte court, sans adresse internet ni numéro de commande. Un montant s’écrit comme « 14,99 € ».',
+    modele_invalide: 'Avec cette valeur, la phrase de la réponse serait refusée (date promise, lien ou donnée personnelle). Rien n’a été écrit.',
+    absente: 'Cette valeur n’existe plus. Rechargez la page.', deja_presente: 'Cette valeur vient d’être écrite par quelqu’un d’autre. Rechargez la page.',
+    confirmation_requise: 'Cochez la case pour retirer la valeur.', refus: 'Refusé.',
+  } as Record<string, string>,
+  // « Ce qu'il me manque pour répondre seule » (liste des valeurs vides, page /modeles).
+  manquesTitre: 'Ce qu’il me manque pour répondre seule',
+  manquesIntro: 'Ces informations ne se trouvent pas sur le site. Écrivez celles que vous connaissez : elles sont gardées comme écrites par vous. Ces réponses ne partent pas encore.',
+  manquesDemandes: (n: number) => (n === 0 ? 'Aucune demande passée ne l’a demandée' : `${n} demande${n > 1 ? 's' : ''} passée${n > 1 ? 's' : ''} l’aurai${n > 1 ? 'ent' : 't'} utilisée`),
+  manquesPour: 'Pour :',
+  manquesFichier: 'C’est un document à joindre : il ne s’ajoute pas encore ici.',
+  manquesRetiree: 'Cette réponse ne sert plus telle quelle : elle sera réécrite.',
+  // Réponse retirée (V-T85) : page sans éditeur ni validation, refus de l'action si elle est postée quand même.
+  // Lecture des valeurs proposées en panne (parcours réel du lot V, défaut 4) : dit, jamais « 0 à vérifier » ni une liste vide en silence.
+  lectureEnPanne: 'Les valeurs proposées ne peuvent pas être lues pour l’instant. Ce qui reste à vérifier n’est pas compté ici. Réessayez dans quelques minutes.',
+  reponseRetiree: 'Cette réponse ne sert plus telle quelle : elle sera réécrite. Rien ne peut y être écrit ici pour l’instant.',
+  manquesCondition: 'Elle servira à reconnaître les demandes concernées, quand cette réponse sera mise en service.',
 } as const;
 
 // --- Lot L0 : « C'est réglé » alors que la cliente a écrit en dernier : une confirmation avant de marquer ---

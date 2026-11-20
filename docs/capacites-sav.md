@@ -96,6 +96,16 @@ Historique client (limite « une fois par client », récidive) : étiquettes et
      d'abord) ; (2) sonde en lecture seule sur ≈ 20 colis réels (Mondial Relay, Colis Privé, Chronopost, UPS, Colissimo) : date et
      libellé lisibles et stables, par transporteur ? Les pages peuvent montrer la ville ou le nom : script local, sortie anonymisée.
 
+### 3 bis. Réponses d'information (H12 c et d, lot K, 2026-11-19)
+
+Les questions sur un produit ou sur la boutique (contenu d'un kit, mode d'emploi, boutique physique) n'ont pas de modèle Brow.X. Lectures nouvelles :
+fiches produit Shopify (`products`, lecture seule, portée `read_products` déjà accordée, `connectors/shopify-fiches.ts`) et recherche web faite à
+l'avance sur les seuls domaines permis (`CONNAISSANCE_DOMAINES`, décision 3, non fixée). Aucune écriture externe. Le texte rédigé à partir de
+ces informations n'est montré qu'à l'équipe et ne part qu'après son clic (position « à confirmer » de `geste_reponse_base`) ; la position
+automatique n'est pas construite (`K8-REPONSE-BASE-AUTO`). Détails : `docs/agent-ia.md`, brique 5.
+Après la revue adverse : ce texte ne promet ni durée d'envoi ou de disponibilité, ni garantie, échange, renvoi ou gratuité, ni affirmation de santé ;
+une question de santé, un âge ou un litige va toujours à l'équipe, même quand une réponse était déjà prête.
+
 ## 4. Règles d'écriture
 
 - **Réexpédition** : réponse de Brow.X (2026-10-29, erreur de produit) : Brow.X crée la commande de remplacement dans Shopify,

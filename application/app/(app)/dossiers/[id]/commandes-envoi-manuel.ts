@@ -10,6 +10,8 @@ import { jetonDeclencheur, lancerPassage } from '../../../../lib/declencheur.ts'
 import { causeRefusEnvoi } from '../../../../lib/demandes.ts';
 import { annulerEnvoiManuel, depotEnvoiManuelReel, outilsEnvoiManuelReels, preparerEnvoiManuel } from '../../../../lib/envoi-manuel.ts';
 import { journaliserLancementManuel, noterIssueLancement, roleDe } from '../../../../../store/reglages.ts';
+import { origineEnvoi } from '../../../../lib/proposer-base.ts';
+import { lireReponseBase } from '../../../../../store/connaissance.ts';
 
 async function membre(): Promise<string> {
   const session = await auth();
@@ -38,8 +40,10 @@ export async function repondre(f: FormData): Promise<void> {
   if (dossierId === null) redirect('/dossiers');
   const retour = `/dossiers/${dossierId}`;
   const { db } = base();
+  // Lot K6 : origine recalculée ici contre le gabarit gardé de la ligne proposée (même dossier, non simulée) ; le formulaire ne poste qu'un id.
+  const origine = await origineEnvoi((id) => lireReponseBase(db, id), champ(f, 'proposition_base'), dossierId, champ(f, 'texte')).catch(() => 'humain' as const);
   const issue = await preparerEnvoiManuel(depotEnvoiManuelReel(db), outilsEnvoiManuelReels(process.env), {
-    auteur, dossierId, filId: champ(f, 'fil'), texte: champ(f, 'texte'),
+    auteur, dossierId, filId: champ(f, 'fil'), texte: champ(f, 'texte'), origine,
     // Date du dernier message de la cliente que la page montrait (contre-revue U4) : un message d'elle plus récent refuse l'envoi.
     ...(/^\d{1,15}$/.test(champ(f, 'vu')) ? { vu: Number(champ(f, 'vu')) } : {}),
   });

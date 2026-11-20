@@ -13,6 +13,8 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { ResultatClassifieur } from '../core/classifieurs.ts';
 import { choisirModele, MODELE_MOTEUR } from '../core/moteur.ts';
+import { PLAFOND_BASE_JOUR } from '../core/connaissance-reponse.ts';
+import type { CandidateBase, LigneBase } from '../core/connaissance-reponse.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog } from '../connectors/futurlog.ts';
@@ -26,6 +28,7 @@ import type { LigneSimulation } from '../store/simulations.ts';
 import * as s from '../store/schema.ts';
 import { routesOmbre } from '../store/schema-ombre.ts';
 import { CLE_PLAFOND_COUT, enregistrerAppel } from '../store/appels-ia.ts';
+import { creerInformation } from '../store/connaissance.ts';
 import {
   MARQUEUR_OMBRE, depsReelles, executerOmbre, lireOptionsOmbre, stockageOmbre,
 } from './ombre-humain.ts';
@@ -739,6 +742,114 @@ describe('ombre : moteur de conversation', () => {
   });
 });
 
+// Lot K4 (H12 d) : réponse tirée de la base de connaissance, en ombre. Vrai executerOmbre, vrai executerPassage, vrai moteur et vrai traiterParLaBase ;
+// seuls le client Claude et le dépôt sont doublés. La simulation n'est jamais réécrite : le résultat vit dans reponses_base.
+describe('ombre : réponse tirée de la base de connaissance', () => {
+  const BOUTIQUE = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+  const autre: SortieClassifieur = { ...nonRecu, intention: 'autre_sav', passages: ['avez-vous un magasin'] };
+  const filBoutique = (id: string): FilGmail => ({ id, messages: [{
+    ...msg({ id: `${id}-c1`, texte: BOUTIQUE, objet: 'Question' }),
+    entetes: { 'message-id': `<${id}-c1@exemple.test>`, 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' },
+  }, equipe(`${id}-e1`)] });
+  const INFO: CandidateBase = {
+    id: 7, question: 'Avez-vous une boutique physique ?', reponse: 'Brow.X Professionnel vend ses produits en ligne seulement.', sujet: 'Boutique',
+    produitTitre: null, sources: [], empreinte: 'e7',
+  };
+  const REDIGE = { couverte: true, phrases: [{ contenu: 'Brow.X Professionnel vend ses produits en ligne seulement.', informations: [7] }],
+    question_reformulee: 'Existe-t-il une boutique physique ?', citations: ['avez-vous un magasin où je peux'], confiance: 'haute' };
+  const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
+  function monter(o: { moteur?: boolean; base?: { ouvert: boolean; atteint?: boolean; appelsJour?: number }; sansClient?: boolean } = {}) {
+    const f = faux([cible('k')], { k: filBoutique('k') }, { classifier: () => ok(autre) });
+    const versions: unknown[][] = [];
+    const appelsBase: unknown[] = [];
+    const ecrites: LigneBase[] = [];
+    const couts: [number, number][] = [];
+    f.deps.version = async (...a: unknown[]) => { versions.push(a); return 'routeur-ombre'; };
+    if (o.moteur !== false) {
+      // Moteur ouvert, confiance basse : moteur_passe, la reprise reste à l'équipe ; c'est là que la base peut répondre.
+      f.src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() {
+        return repondre({ modele: 'T21', citations: ['avez-vous un magasin'], confiance: 'basse' });
+      } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      f.deps.moteur = async () => ({ ouvert: true, valides: new Set<string>(), plafondMensuelAtteint: false });
+      f.deps.ecrireAppelMoteur = async () => true;
+    }
+    if (!o.sansClient) f.src.sources.clientPieces = { messages: { async create(params: unknown) { appelsBase.push(params); return repondre(REDIGE); }, async countTokens() { return { input_tokens: 0 }; } } };
+    if (o.base !== undefined) {
+      const b = o.base;
+      f.deps.connaissance = async () => ({ ouvert: b.ouvert, plafondMensuelAtteint: b.atteint ?? false, appelsJour: b.appelsJour ?? 0 });
+      f.deps.depotBase = (passageId) => ({
+        titres: async () => [],
+        candidates: async () => [INFO],
+        noterQuestion: async () => 1,
+        ecrire: async (l) => { ecrites.push(l); return 99; },
+        enregistrerAppel: async (u) => { couts.push([passageId, u.inputTokens]); return true; },
+      });
+    }
+    return { f, versions, appelsBase, ecrites, couts };
+  }
+  const resume = (x: LigneSimulation) => [x.route, x.routeAujourdhui, x.motif, x.codeMessage, x.etape];
+
+  it('absente ou coupée : aucun appel, version d\'avant (deux arguments), aucune ligne', async () => {
+    for (const base of [undefined, { ouvert: false }]) {
+      const m = monter(base === undefined ? {} : { base });
+      const r = await executerOmbre(m.f.deps, CHAINE);
+      assert.equal(r.issue, 'fait');
+      assert.equal(m.appelsBase.length + m.ecrites.length, 0);
+      assert.equal(m.versions[0]!.length, 2);
+      assert.equal(Object.keys(r.comptes).some((k) => k.startsWith('base_')), false);
+    }
+  });
+
+  it('ouverte : un appel, une ligne reponses_base liée à la simulation (fil, rang, version), coût rattaché au passage d\'ombre ; la simulation est identique à base coupée', async () => {
+    const coupee = monter();
+    await executerOmbre(coupee.f.deps, CHAINE);
+    const m = monter({ base: { ouvert: true } });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.issue, 'fait');
+    assert.equal(m.versions[0]![2], true, 'la base ouverte entre dans la version');
+    assert.equal(m.appelsBase.length, 1);
+    assert.deepEqual(m.couts, [[41, 10]]);
+    assert.equal(m.ecrites.length, 1);
+    const l = m.ecrites[0]!;
+    assert.deepEqual([l.chemin, l.jeu, l.issue, l.simulation, l.entrees], ['ombre', 'confirme', 'ok', { filId: 'k', rang: 1, versionOmbre: 'routeur-ombre' }, [7]]);
+    assert.match(l.gabarit ?? '', /^Bonjour \{prenom\},\n\nBrow\.X Professionnel vend ses produits en ligne seulement\.$/);
+    assert.equal(r.comptes.base_issue_ok, 1);
+    assert.deepEqual(m.f.simulations.map(resume), coupee.f.simulations.map(resume));
+    assert.deepEqual(m.f.simulations.map(resume), [['exception', 'exception', 'intention_autre_sav_sans_flux', null, 'moteur_passe']]);
+    assert.deepEqual(m.f.lignes.map((x) => [x.route, x.motif]), coupee.f.lignes.map((x) => [x.route, x.motif]));
+  });
+
+  it('plafond mensuel atteint au départ : aucun appel, version sans la base, compté', async () => {
+    const m = monter({ base: { ouvert: true, atteint: true } });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(m.appelsBase.length, 0);
+    assert.equal(m.versions[0]!.length, 2);
+    assert.equal(r.comptes.base_plafond_mensuel, 1);
+  });
+
+  it('plafond du jour atteint (30 appels déjà faits) : aucun appel, compté base_plafond_jour', async () => {
+    const m = monter({ base: { ouvert: true, appelsJour: PLAFOND_BASE_JOUR } });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(m.appelsBase.length, 0);
+    assert.equal(r.comptes.base_plafond_jour, 1);
+  });
+
+  it('moteur coupé : base_sans_moteur compté, la reprise n\'est pas tranchée, inadmissible, aucun appel', async () => {
+    const m = monter({ moteur: false, base: { ouvert: true } });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.comptes.base_sans_moteur, 1);
+    assert.equal(r.comptes.base_inadmissible_motif, 1);
+    assert.equal(m.appelsBase.length, 0);
+  });
+
+  it('sans client Claude : aucun appel, compté base_sans_client', async () => {
+    const m = monter({ base: { ouvert: true }, sansClient: true });
+    const r = await executerOmbre(m.f.deps, CHAINE);
+    assert.equal(r.comptes.base_sans_client, 1);
+    assert.equal(m.ecrites.length, 0);
+  });
+});
+
 // --- Sur Postgres jetable ---
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -952,6 +1063,42 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
   });
   // Revue de la tranche 3a (H10) : les codes incomplets par la VRAIE lecture (depsReelles, codesIncomplets, texte actif en base) ; marqueur posé en SQL
   // (le magasin refuse un marqueur non déclaré pour T21), retiré ensuite.
+  // Lot K4 : réponse tirée de la base, de bout en bout sur le vrai stockage (depsReelles, vraies lectures des réglages, vraies candidates en SQL,
+  // vrai traiterParLaBase). Seuls Gmail, les classifieurs et le client de Claude sont doublés. Écrit reponses_base et appels_ia, rien d'autre.
+  it('base de connaissance ouverte : une ligne reponses_base (ombre, simulée, fil et rang), coût reponse_base du passage d\'ombre ; toute autre table inchangée', async () => {
+    await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    try {
+      await decisionReelle('k', 'k-c1');
+      await base.sql`insert into parametres (cle, valeur) values ('ombre_humain_active', 'oui'), ('moteur_actif', 'oui'), ('connaissance_ombre_active', 'oui')`;
+      const info = await creerInformation(base.db, { origine: 'equipe', sujet: 'Boutique', question: 'Avez-vous un magasin physique ?', reponse: 'Brow.X Professionnel vend ses produits en ligne seulement.', sources: [], auteur: 'myriam@exemple.test', etat: 'verifiee' });
+      const TABLES = ['routes_ombre', 'essais_ombre', 'passages', 'sous_categories', 'simulations', 'appels_ia', 'reponses_base'];
+      const avant = await etat(TABLES);
+      const QUESTION = 'Bonjour, avez-vous un magasin où je peux venir acheter vos produits directement, sans passer par internet ?';
+      const fil: FilGmail = { id: 'k', messages: [{ ...msg({ id: 'k-c1', texte: QUESTION, objet: 'Question' }), entetes: { 'message-id': '<k-c1@exemple.test>', 'authentication-results': 'mx.google.com; dmarc=pass (p=NONE) header.from=exemple.test' } }, equipe('k-e1')] };
+      const src = sourcesFaux({ k: fil }, () => ok({ ...nonRecu, intention: 'autre_sav', passages: ['avez-vous un magasin'] }));
+      const repondre = (brut: unknown) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(brut) }], usage: { input_tokens: 10, output_tokens: 5 } });
+      src.sources.choisirModele = (message, liste) => choisirModele({ messages: { async create() { return repondre({ modele: 'passer_equipe', citations: ['avez-vous un magasin'], confiance: 'haute' }); } } }, message, liste, { maxAttempts: 1, sleep: async () => {} });
+      const appelsBase: unknown[] = [];
+      src.sources.clientPieces = { messages: { async create(p: unknown) {
+        appelsBase.push(p);
+        return repondre({ couverte: true, phrases: [{ contenu: 'Brow.X Professionnel vend ses produits en ligne seulement.', informations: [info.id] }], question_reformulee: 'Boutique physique ?', citations: ['avez-vous un magasin où je peux'], confiance: 'haute' });
+      }, async countTokens() { return { input_tokens: 0 }; } } };
+      const r = await executerOmbre({ ...depsReelles(base, BOITE, async () => src.sources, () => {}), maintenant: () => MAINTENANT }, CHAINE);
+      assert.equal(r.issue, 'fait');
+      assert.equal(appelsBase.length, 1);
+      assert.equal(r.comptes.base_issue_ok, 1);
+      assert.deepEqual(await etat(TABLES), avant, 'aucune autre table écrite (connaissance_entrees, connaissance_questions, decisions…)');
+      const [po] = await base.sql`select passage_id, version_ombre from simulations`;
+      const lignes = await base.sql`select chemin, jeu, issue, simulee, fil_id, rang, version_ombre, entrees, gabarit from reponses_base`;
+      assert.deepEqual(lignes.map((l) => [l.chemin, l.jeu, l.issue, l.simulee, l.fil_id, l.rang, l.version_ombre, l.entrees]), [['ombre', 'confirme', 'ok', true, 'k', 1, po!.version_ombre, [info.id]]]);
+      assert.match(lignes[0]!.gabarit as string, /^Bonjour \{prenom\},\n\nBrow\.X Professionnel vend/);
+      assert.deepEqual((await base.sql`select passage_id from appels_ia where usage = 'reponse_base'`).map((x) => x.passage_id), [po!.passage_id]);
+      // La version de l'ombre porte la base ouverte : une autre empreinte que base coupée.
+      assert.notEqual(await empreinteOmbre(base.db, false, { ouvert: true, valides: new Set() }, true), await empreinteOmbre(base.db, false, { ouvert: true, valides: new Set() }));
+    } finally {
+      await base.sql`truncate appels_ia, reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions restart identity cascade`;
+    }
+  });
   it('moteur : un marqueur dans le texte actif de T21 (base) le rend incomplet ; sans version, aucun incomplet', async () => {
     try {
       await base.sql`insert into parametres (cle, valeur) values ('moteur_actif', 'oui')`;

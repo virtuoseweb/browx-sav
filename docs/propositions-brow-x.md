@@ -587,6 +587,7 @@ Ce que cela change :
 Précisions de Simon du 2026-11-19 au soir : « pas nécessairement besoin de confirmation, ça dépend de l'option et configuration souhaitée » ; « il faudra améliorer d'un point de vue UI/UX le panneau qui permet de gérer tous les réglages pour que ce soit lisible, clair, facile à comprendre, bien organisé et structuré ».
 
 - f. **Mode par geste** (remplace ma lecture du point b) : chaque geste (annulation, renvoi, modification d'adresse, réponse tirée de la base) a un réglage à trois positions : coupé, préparé puis confirmé par une personne, automatique. La position est choisie dans l'application. Le remboursement n'a pas de position automatique (H9).
+- h. **Boîte Gmail comme source de la base** (Simon, même nuit : « analyse aussi les réponses gmail aux questions produits / ingère l'information dans la boîte mail en plus des fiches shopify ») : les réponses passées de l'équipe aux questions produit alimentent la base de connaissance, origine « réponse de l'équipe », état « à vérifier ». Seul le fait produit est gardé, jamais une donnée personnelle ni le texte de la cliente.
 - g. **Panneau des réglages** : refonte de la page Réglages (organisation par thème, une phrase claire par réglage, état lisible d'un coup d'œil, ce qui part réellement mis en évidence).
 
 ## I. Dossier pour Brow.X : ce qu'il faut pour que le service traite seul (2026-11-17)

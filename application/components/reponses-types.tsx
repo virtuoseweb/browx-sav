@@ -20,6 +20,13 @@ const PROPOSER_VIDE: EtatProposer = { statut: 'repos', texte: '', message: '', r
 const zone = (): HTMLTextAreaElement | null => document.getElementById('reponse-texte') as HTMLTextAreaElement | null;
 const filCourant = (): string => (document.querySelector('form[data-envoi-manuel] [name="fil"]') as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
 
+// Lot K6 : id de la réponse tirée de ce que le service sait, posté avec le formulaire d'envoi ; le serveur en recalcule l'origine. Vidé dès qu'un
+// autre texte est posé (réponse type, proposition d'avant).
+function marquerBase(id: number | null): void {
+  const c = document.querySelector<HTMLInputElement>('form[data-envoi-manuel] input[name="proposition_base"]');
+  if (c !== null) c.value = id === null ? '' : String(id);
+}
+
 // Pose un texte dans le champ (modifiable) et prévient les écouteurs (compte des variables restantes).
 function poser(texte: string): void {
   const z = zone();
@@ -65,6 +72,7 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
     e.target.value = '';
     if (c === undefined) return;
     poser(remplir(c.texte, valeurs).texte);
+    marquerBase(null);
     setDit(REPONDRE.insere);
   };
 
@@ -81,7 +89,7 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
   useEffect(() => {
     if (etatProp.version === derniere.current) return;
     derniere.current = etatProp.version;
-    if (etatProp.statut === 'ok') poser(etatProp.texte);
+    if (etatProp.statut === 'ok') { poser(etatProp.texte); marquerBase(etatProp.base?.ligneId ?? null); }
   }, [etatProp]);
 
   const raisonProposition = proposition === 'coupee' ? REPONDRE.coupee : proposition === 'plafond' ? REPONDRE.plafond : null;
@@ -118,7 +126,17 @@ export function ReponsesTypes({ dossierId, choix, valeurs, proposition }: {
       <p id={`${id}-aide`} className="caption secondaire marge-nulle">{REPONDRE.aideInserer}</p>
       {raisonProposition !== null && <p id={`${id}-raison`} className="dm-raison marge-nulle" data-raison-proposition>{raisonProposition}</p>}
       <div role="status" className="dm-statut">
-        {etatProp.statut === 'ok' && <p className="marge-nulle" data-proposee><span className="dm-badge">{REPONDRE.badgeProposee}</span> {etatProp.message}</p>}
+        {etatProp.statut === 'ok' && <p className="marge-nulle" data-proposee={etatProp.base ? 'base' : 'ia'}><span className="dm-badge">{etatProp.base ? REPONDRE.badgeBase : REPONDRE.badgeProposee}</span> {etatProp.message}</p>}
+        {etatProp.statut === 'ok' && etatProp.base && etatProp.base.informations.length > 0 && (
+          <div className="dm-informations" data-informations-utilisees>
+            <span className="dm-etiquette">{REPONDRE.informationsUtilisees}</span>
+            <ul className="marge-nulle">
+              {etatProp.base.informations.map((i) => (
+                <li key={i.id}><a href={`/connaissance/${i.id}`}>{i.question}</a>{i.aVerifier && <> <span className="marqueur etat-attention">{REPONDRE.informationAVerifier}</span></>}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         {etatProp.statut === 'refus' && <p className="dm-raison marge-nulle" data-refus-proposition>{etatProp.message}</p>}
         {dit !== null && etatProp.statut !== 'ok' && <p className="secondaire marge-nulle">{dit}</p>}
         {restantes.length > 0 && <p className="dm-raison marge-nulle" data-variables-restantes>{REPONDRE.restantes(restantes)}</p>}

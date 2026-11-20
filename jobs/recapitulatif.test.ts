@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import {
   LIGNE_DETAIL, construireRapportQuotidien, fenetreDuRapport, heureDeRecapitulatif, jourDeParis, nommer, phraseDeFenetre, quandEnMots, veilleOuvree, verifierSansDonneeClient,
 } from './recapitulatif.ts';
@@ -313,4 +313,22 @@ it('tranche 3c : les lignes nouvelles passent la garde des mots de l\'équipe', 
   const lignes = c.sections.flatMap((x) => x.lignes.map((l) => l.texte)).filter((t) => /Modèle prêt|Suivi des conversations/.test(t));
   assert.equal(lignes.length, 2);
   for (const t of lignes) assert.deepEqual(trouverMotsInterdits(t), [], t);
+});
+
+// Revue adverse du lot V (V8) : le rapport lit valeurs_proposees (store/journal-jour.ts lireValeursJournal) ; sans la migration 0051, il échoue par le
+// message « tables absentes », jamais par une erreur SQL brute.
+describe('tables exigées par le rapport', () => {
+  it('chaque table lue par le journal du jour est exigée, dont valeurs_proposees', async () => {
+    const { TABLES_DU_RAPPORT } = await import('./recapitulatif.ts');
+    const lire = (f: string) => readFileSync(new URL(`../store/${f}`, import.meta.url), 'utf8');
+    const source = lire('journal-jour.ts') + lire('valeurs-lecture.ts');
+    const schema = readdirSync(new URL('../store/', import.meta.url)).filter((f) => /^schema.*\.ts$/.test(f) && !f.includes('.test.')).map(lire).join('\n');
+    const lues = [...new Set([...source.matchAll(/\.from\((\w+)\)/g)].map((m) => m[1]!))];
+    for (const v of lues) {
+      const nom = new RegExp(`export const ${v} = pgTable\\('([a-z_]+)'`).exec(schema)?.[1];
+      assert.ok(nom !== undefined, v);
+      assert.ok(TABLES_DU_RAPPORT.includes(nom), nom);
+    }
+    assert.ok(TABLES_DU_RAPPORT.includes('valeurs_proposees'));
+  });
 });

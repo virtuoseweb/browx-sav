@@ -14,8 +14,9 @@ import { base } from '../lib/base.ts';
 import { Marqueur } from '../lib/affichage.tsx';
 import { jetonDeclencheur } from '../lib/declencheur.ts';
 import { DELAI_PASSAGE_MS, departPrevu } from '../lib/envoi-manuel.ts';
-import { compteurAffiche, compteurRemboursements, marquesEtat, phraseEtat } from '../lib/etat-service.ts';
+import { compteurAffiche, compteurConnaissance, compteurRemboursements, marquesEtat, phraseEtat } from '../lib/etat-service.ts';
 import { nombreAValider } from '../../store/remboursements.ts';
+import { compterAVerifier } from '../../store/connaissance.ts';
 import type { Compteurs, EtatSujet } from '../lib/etat-service.ts';
 import type { Famille } from '../lib/libelles.ts';
 import { BOUTONS, PANNEAU_ETAT } from '../lib/vocabulaire-equipe.ts';
@@ -92,6 +93,16 @@ export async function CompteurRemboursements() {
   if (c === null) return null;
   return (
     <span className={`compteur ${c.famille}`} title={c.libelle} data-compteur="remboursements">
+      <span aria-hidden="true">{c.texte}</span><span className="masque">{c.libelle}</span>
+    </span>
+  );
+}
+
+export async function CompteurConnaissance() {
+  const c = compteurConnaissance(await compterAVerifier(base().db).catch(() => null));
+  if (c === null) return null;
+  return (
+    <span className={`compteur ${c.famille}`} title={c.libelle} data-compteur="connaissance">
       <span aria-hidden="true">{c.texte}</span><span className="masque">{c.libelle}</span>
     </span>
   );

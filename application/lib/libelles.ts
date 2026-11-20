@@ -380,6 +380,7 @@ export const TYPE_ALERTE: Record<TypeAlerte, Statut> = {
   passage_manquant: { libelle: 'Passage manquant', famille: 'etat-attention' },
   controle_en_echec: { libelle: 'Contrôle en échec', famille: 'etat-echec' },
   envoi_en_attente: { libelle: 'Envoi en attente', famille: 'etat-attention' },
+  valeur_perimee: { libelle: 'Valeur proposée suspendue', famille: 'etat-attention' },
 };
 
 // État d'expédition d'une commande Shopify (displayFulfillmentStatus, connectors/shopify.ts) : le code reste en infobulle ; un code inconnu

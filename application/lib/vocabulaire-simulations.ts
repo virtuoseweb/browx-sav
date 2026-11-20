@@ -53,6 +53,7 @@ export const CARTE = {
   reponseIndisponible: 'Je n’ai pas pu écrire de réponse pour l’instant.',
   reponseSansMessage: 'Je ne retrouve pas le dernier message de la cliente.',
   reponseRefusee: 'La réponse écrite n’a pas passé les contrôles : elle promettait ou citait ce que le service ne peut pas confirmer.',
+  reponseReserveEquipe: 'Cette demande parle de santé ou d’un litige : le service ne propose pas de réponse, elle revient à l’équipe.',
   // Pourquoi.
   pourquoi: 'Pourquoi',
   faits: 'Ce que le service a vérifié',

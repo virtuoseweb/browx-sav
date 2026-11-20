@@ -268,7 +268,7 @@ const REQUETE_DU_CLIENT = `query CommandesDuClient($recherche: String!, $apres: 
   }
 }${CHAMPS}`;
 
-async function graphql(config: ConfigShopify, jeton: string, requete: string, variables: Record<string, unknown>, o0: LectureBornee = {}): Promise<Record<string, unknown>> {
+export async function graphql(config: ConfigShopify, jeton: string, requete: string, variables: Record<string, unknown>, o0: LectureBornee = {}): Promise<Record<string, unknown>> {
   const portee = porteeLecture.getStore();
   const o: LectureBornee = portee === undefined ? o0 : { ...o0, signal: o0.signal ? AbortSignal.any([o0.signal, portee.signal]) : portee.signal };
   if (!/^\d{4}-\d{2}$/.test(config.version)) throw new ErreurShopify(0, 'Shopify : version d\'API invalide', 'config_invalide');
@@ -306,7 +306,7 @@ async function graphql(config: ConfigShopify, jeton: string, requete: string, va
 
 // ---------- décodage ----------
 
-function noeuds(connexion: unknown): unknown[] {
+export function noeuds(connexion: unknown): unknown[] {
   if (!estObjet(connexion) || !Array.isArray(connexion.nodes)) throw forme();
   return connexion.nodes;
 }
@@ -826,7 +826,7 @@ export function decoderClient(brut: unknown): ClientShopify {
   };
 }
 
-const infoPage = (connexion: unknown): { suite: boolean; curseur: string | null } => {
+export const infoPage = (connexion: unknown): { suite: boolean; curseur: string | null } => {
   const info: Record<string, unknown> = estObjet(connexion) && estObjet(connexion.pageInfo) ? connexion.pageInfo : {};
   return { suite: info.hasNextPage === true, curseur: typeof info.endCursor === 'string' && info.endCursor !== '' ? info.endCursor : null };
 };
@@ -1580,7 +1580,7 @@ const REQUETE_PANIERS_ABANDONNES = `query PaniersAbandonnes($recherche: String) 
   abandonedCheckoutsCount(query: $recherche, limit: 10000) { count precision }
 }`;
 
-const decoderCompte = (v: unknown): { nombre: number; exact: boolean } => {
+export const decoderCompte = (v: unknown): { nombre: number; exact: boolean } => {
   if (!estObjet(v)) throw forme();
   return { nombre: decoderTotal(v.count), exact: v.precision === 'EXACT' };
 };

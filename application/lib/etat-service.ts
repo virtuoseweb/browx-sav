@@ -51,6 +51,13 @@ export function compteurRemboursements(n: number | null): { texte: string; libel
   return { texte: String(n), libelle: `${n} remboursement${n > 1 ? 's' : ''} à valider`, famille: 'etat-attention' };
 }
 
+// Ce que le service sait (lot K5) : informations À vérifier ; absent à zéro, « ? » si la lecture échoue (docs/design.md §7, Menu latéral).
+export function compteurConnaissance(n: number | null): { texte: string; libelle: string; famille: Famille } | null {
+  if (n === null) return { texte: '?', libelle: 'Nombre d’informations à vérifier illisible', famille: 'etat-echec' };
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return { texte: String(n), libelle: `${n} information${n > 1 ? 's' : ''} à vérifier`, famille: 'etat-attention' };
+}
+
 // --- Phrase d'état (lot U1, table de vérité du §2) ---
 
 // Ordre des modes, du plus bas au plus haut (store/schema.ts, MODES_PASSAGE) : recopié ici, le module ne charge pas le schéma (drizzle).

@@ -1417,6 +1417,7 @@ const LIBELLE_ALERTE: Readonly<Record<AlerteLue['type'], string>> = {
   passage_manquant: 'Passage manquant',
   controle_en_echec: 'Contrôle du disjoncteur en échec',
   envoi_en_attente: 'Envoi en attente depuis plus d\'un jour ouvré',
+  valeur_perimee: 'Valeur proposée suspendue : source publique changée ou illisible',
 };
 
 const deuxChiffres = (n: number): string => String(n).padStart(2, '0');

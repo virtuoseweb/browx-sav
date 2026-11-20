@@ -12,6 +12,8 @@ import { essaisOmbre, routesOmbre } from './schema-ombre.ts';
 import { simulations } from './schema-simulations.ts';
 import { MOTIF_VERSION_REJEU, PREFIXES_EXECUTEUR, decisionDeLExecuteur } from './tableau.ts';
 import { MESSAGES_ATTENTE } from '../core/route/types.ts';
+import { VERSION_REPONSE_BASE } from '../core/connaissance-controle.ts';
+import { CLE_CONNAISSANCE_EN_OMBRE } from './connaissance-reglages.ts';
 
 type Lecture = Pick<Db, 'select'>;
 
@@ -61,9 +63,12 @@ export const OMBRE_JOURS_CHAINE = 3;
 // pas la route simulée et ne doit pas remettre la mesure à zéro). Le passage réel garde empreinteConfiguration (modèles et modes).
 // Lecture des pièces par l'IA : sa valeur effective y entre (elle change la route simulée d'un fil qui porte une pièce).
 // Moteur de conversation (lot 3, tranche 2) : interrupteur ouvert, sa valeur et les codes validés y entrent ; coupé, rien (empreinte d'avant).
-export async function empreinteOmbre(db: Pick<Db, 'select'>, piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }): Promise<string> {
+// Réponse tirée de la base (H12 d) : interrupteur ouvert, sa valeur et VERSION_REPONSE_BASE y entrent ; coupé, rien (empreinte d'avant). Le contenu
+// de la base n'y entre pas : chaque ligne reponses_base porte l'empreinte de ses informations.
+export async function empreinteOmbre(db: Pick<Db, 'select'>, piecesOuvertes?: boolean, moteur?: { ouvert: boolean; valides: ReadonlySet<string>; incomplets?: ReadonlySet<string> }, base = false): Promise<string> {
   return configurationEnTexte((await modelesEffectifs(db)).map((m) => [m.code, m.empreinte]), [
     reglageLecturePieces(piecesOuvertes ?? await lecturePiecesOuverte(db)), ...reglagesMoteur(moteur?.ouvert ?? false, moteur?.valides ?? new Set(), moteur?.incomplets),
+    ...(base ? [[CLE_CONNAISSANCE_EN_OMBRE, `ouverte ${VERSION_REPONSE_BASE}`] as [string, string]] : []),
   ]);
 }
 

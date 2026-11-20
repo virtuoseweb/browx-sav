@@ -2,9 +2,10 @@
 // les lignes calculées (valeurs restantes, date et auteur en mots). Rendue seule par lib/catalogue-modeles.spec.ts.
 import Link from 'next/link';
 import { Marqueur } from '../lib/affichage.tsx';
-import { NOM_MODELE, estACompleter, ficheDuCatalogue } from '../lib/modeles.ts';
-import type { AComplete } from '../lib/modeles.ts';
-import { CATALOGUE_EQUIPE } from '../lib/vocabulaire-equipe.ts';
+import { NOM_MODELE, estACompleter, estARevoir, estAVerifier, ficheDuCatalogue, marqueDe } from '../lib/modeles.ts';
+import type { AComplete, MarqueCatalogue } from '../lib/modeles.ts';
+import type { Famille } from '../lib/affichage.tsx';
+import { CATALOGUE_EQUIPE, VALEURS_EQUIPE } from '../lib/vocabulaire-equipe.ts';
 import { FAMILLES_MODELES } from '../../core/catalogue-modeles.ts';
 
 // Catalogue H10 (tranche 3a) : les autres réponses aux clientes (T14, T23 à T85), par famille, avec un filtre « À compléter » et son compteur. Une
@@ -12,9 +13,21 @@ import { FAMILLES_MODELES } from '../../core/catalogue-modeles.ts';
 // jointes listées à part (« à préciser plus tard, par Simon », tranche 6).
 export type LigneCatalogue = { code: string; manque: AComplete; quand: string }; // quand : date et auteur de la dernière modification, en mots
 
-export function Catalogue({ lignes, filtre }: { lignes: LigneCatalogue[]; filtre: 'tous' | 'a_completer' }) {
+// Lot V (H12 a) : une seule marque par ligne, la plus urgente (marqueDe) ; filtre « À vérifier » (valeur proposée sans « C'est juste ») et son compte,
+// dit dans la même phrase que « À compléter ». Une réponse à vérifier ne part pas encore : aucune marque ne dit qu'elle peut partir.
+const MARQUE: Record<Exclude<MarqueCatalogue, null>, { famille: Famille; mot: string }> = {
+  a_revoir: { famille: 'etat-echec', mot: CATALOGUE_EQUIPE.aRevoir },
+  a_completer: { famille: 'etat-attention', mot: CATALOGUE_EQUIPE.aCompleter },
+  proposee: { famille: 'etat-brouillon', mot: CATALOGUE_EQUIPE.valeurProposee },
+};
+export type FiltreCatalogue = 'tous' | 'a_completer' | 'a_verifier';
+// `valeursIllisibles` : lecture des valeurs proposées en panne ; le compteur « à vérifier » n'est pas dit (jamais « 0 » faute de lecture).
+export function Catalogue({ lignes, filtre, valeursIllisibles = false }: { lignes: LigneCatalogue[]; filtre: FiltreCatalogue; valeursIllisibles?: boolean }) {
   const n = lignes.filter((l) => estACompleter(l.manque)).length;
-  const vues = filtre === 'a_completer' ? lignes.filter((l) => estACompleter(l.manque)) : lignes;
+  // « À vérifier » : valeur proposée sans « C'est juste », ou valeur à revoir (source changée) : les deux attendent un geste de l'équipe.
+  const aVoir = (l: LigneCatalogue): boolean => estAVerifier(l.manque) || estARevoir(l.manque);
+  const nv = lignes.filter(aVoir).length;
+  const vues = filtre === 'a_completer' ? lignes.filter((l) => estACompleter(l.manque)) : filtre === 'a_verifier' ? lignes.filter(aVoir) : lignes;
   return (
     <section className="section rt-catalogue" aria-labelledby="titre-catalogue" data-catalogue="" data-filtre={filtre}>
       <div className="entete-section">
@@ -25,8 +38,9 @@ export function Catalogue({ lignes, filtre }: { lignes: LigneCatalogue[]; filtre
         <nav className="segmente" aria-label={CATALOGUE_EQUIPE.filtreNom}>
           <Link href="/modeles#titre-catalogue" aria-current={filtre === 'tous' ? 'page' : undefined}>{CATALOGUE_EQUIPE.filtreTous}</Link>
           <Link href="/modeles?voir=a-completer#titre-catalogue" aria-current={filtre === 'a_completer' ? 'page' : undefined}>{CATALOGUE_EQUIPE.filtreACompleter}</Link>
+          <Link href="/modeles?voir=a-verifier#titre-catalogue" aria-current={filtre === 'a_verifier' ? 'page' : undefined}>{CATALOGUE_EQUIPE.filtreAVerifier}</Link>
         </nav>
-        <p className="caption secondaire marge-nulle" role="status" data-a-completer-total={n}>{CATALOGUE_EQUIPE.compteur(n)}</p>
+        <p className="caption secondaire marge-nulle" role="status" data-a-completer-total={n} data-a-verifier-total={valeursIllisibles ? 'illisible' : nv}>{valeursIllisibles ? `${CATALOGUE_EQUIPE.compteur(n)} ${VALEURS_EQUIPE.lectureEnPanne}` : `${CATALOGUE_EQUIPE.compteur(n)}${CATALOGUE_EQUIPE.compteurAVerifier(nv)}`}</p>
       </div>
       <div className="rt-groupes">
         {FAMILLES_MODELES.map((famille) => {
@@ -36,12 +50,14 @@ export function Catalogue({ lignes, filtre }: { lignes: LigneCatalogue[]; filtre
             <section key={famille} className="rt-groupe" aria-labelledby={`famille-${famille}`} data-famille={famille}>
               <div className="rt-groupe-tete"><h3 className="display-sm" id={`famille-${famille}`}>{CATALOGUE_EQUIPE.familles[famille]}</h3></div>
               <ul className="rt-liste">
-                {dans.map((l) => (
-                  <li key={l.code} data-reponse={l.code} data-a-completer={estACompleter(l.manque) ? 'oui' : 'non'}>
+                {dans.map((l) => {
+                  const marque = marqueDe(l.manque);
+                  return (
+                  <li key={l.code} data-reponse={l.code} data-a-completer={estACompleter(l.manque) ? 'oui' : 'non'} data-marque={marque ?? 'aucune'}>
                     <Link className="rt-ligne ct-ligne" href={`/modeles/${l.code}`}>
                       <span className="rangee">
                         <span className="rt-nom">{NOM_MODELE[l.code]}</span>
-                        {estACompleter(l.manque) && <Marqueur famille="etat-attention">{CATALOGUE_EQUIPE.aCompleter}</Marqueur>}
+                        {marque !== null && <Marqueur famille={MARQUE[marque].famille}>{MARQUE[marque].mot}</Marqueur>}
                       </span>
                       <span className="caption secondaire">{l.quand}</span>
                     </Link>
@@ -63,7 +79,8 @@ export function Catalogue({ lignes, filtre }: { lignes: LigneCatalogue[]; filtre
                       </div>
                     )}
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </section>
           );

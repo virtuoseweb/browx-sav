@@ -33,6 +33,10 @@ describe('réglages de l\'application : clés et valeurs', () => {
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
       'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active', 'sous_categorie_active',
       'lecture_pieces_active', CLE_FILS_REJOUES, 'moteur_actif', 'echeances_actives', 'relance_delai_jours_ouvres',
+      // Base de connaissance (lot K0, H12 c, d et f).
+      'connaissance_fiches_actives', 'connaissance_recherche_active', 'connaissance_ombre_active', 'connaissance_recherches_par_execution', 'geste_reponse_base',
+      // Relecture des sources des valeurs proposées (lot V, H12 a).
+      'valeurs_relecture_active',
     ]);
     assert.ok(FLUX.includes('precision') && FLUX.includes('flux_4'));
   });
@@ -141,6 +145,15 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       // Job d'échéance (lot 3) : ouvrir = départ, couper = arrêt (admin dans les deux sens) ; délai de relance : l'équipe dans les deux sens.
       ['echeances_actives', null, 'oui', 'depart'], ['echeances_actives', 'oui', 'non', 'arret'],
       ['relance_delai_jours_ouvres', null, '6', 'arret'], ['relance_delai_jours_ouvres', '6', '2', 'arret'],
+      // Base de connaissance (lot K0) : ouvrir = départ, couper = arrêt (admin dans les deux sens) ; recherches par exécution : toujours départ (dépense) ;
+      // geste « réponse tirée de la base » : coupé = arrêt, préparé puis confirmé = départ.
+      ['connaissance_fiches_actives', null, 'oui', 'depart'], ['connaissance_fiches_actives', 'oui', 'non', 'arret'],
+      ['connaissance_recherche_active', null, 'oui', 'depart'], ['connaissance_recherche_active', 'oui', 'non', 'arret'],
+      ['connaissance_ombre_active', null, 'oui', 'depart'], ['connaissance_ombre_active', 'oui', 'non', 'arret'],
+      ['connaissance_recherches_par_execution', null, '5', 'depart'], ['connaissance_recherches_par_execution', '20', '50', 'depart'],
+      ['geste_reponse_base', null, 'confirme', 'depart'], ['geste_reponse_base', 'confirme', 'coupe', 'arret'],
+      // Relecture des valeurs proposées (lot V) : ouvrir = départ (requêtes vers le site), couper = arrêt ; administration dans les deux sens.
+      ['valeurs_relecture_active', null, 'oui', 'depart'], ['valeurs_relecture_active', 'oui', 'non', 'arret'],
     ];
     for (const f of FLUX) {
       cas.push([`mode_${f}`, 'envoi', 'ombre', 'arret'], [`mode_${f}`, null, 'brouillon', 'depart'], [`mode_${f}`, null, 'envoi', 'depart']);

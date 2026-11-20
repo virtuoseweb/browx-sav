@@ -20,3 +20,18 @@ export function remplir(texte: string, valeurs: Valeurs): { texte: string; resta
   return { texte: rempli, restantes: variablesRestantes(rempli) };
 }
 
+
+// « Partir d'une réponse enregistrée » (/modeles/[code], H12 c, conception `connaissance.md` §6.4) : table FERMÉE des variables d'une réponse
+// enregistrée vers celles d'une réponse type. Nom, e-mail, téléphone et adresse n'ont pas d'équivalent (une réponse type n'en reçoit jamais).
+export const CORRESPONDANCE_VARIABLES: Readonly<Record<string, string | null>> = {
+  prenom: 'prenom', numero_commande: 'numero_commande', lien_suivi: 'lien_suivi', numero_suivi: 'numero_suivi', lien_portail: 'lien_portail',
+  nom: null, email: null, telephone: null, adresse: null,
+};
+
+// Texte d'une réponse enregistrée traduit pour une réponse type dont `permises` sont les variables. Refus si une variable n'a pas d'équivalent
+// dans la table ou n'est pas permise par ce texte : `sans` en donne les noms (libellés en mots par l'appelant). Rien d'autre n'est changé.
+export function versReponseType(texte: string, permises: readonly string[]): { ok: true; texte: string } | { ok: false; sans: string[] } {
+  const sans = variablesRestantes(texte).filter((n) => { const c = CORRESPONDANCE_VARIABLES[n]; return c === undefined || c === null || !permises.includes(c); });
+  if (sans.length > 0) return { ok: false, sans };
+  return { ok: true, texte: texte.replace(VARIABLE, (_, n: string) => `{${CORRESPONDANCE_VARIABLES[n]}}`).replace(/\r\n?/g, '\n').trim() };
+}

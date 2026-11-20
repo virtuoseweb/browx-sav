@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 // Menu par rôle : calculé côté serveur (lib/role.ts, menuDe) et reçu en données ; ce module client n'importe pas lib/role.ts (store, base).
-export interface EntreeMenu { href: string; libelle: string; compteur?: 'urgentes' | 'alertes' | 'remboursements'; aussi?: readonly string[] }
+export interface EntreeMenu { href: string; libelle: string; compteur?: 'urgentes' | 'alertes' | 'remboursements' | 'connaissance'; aussi?: readonly string[] }
 export interface GroupeMenu { titre: string | null; entrees: readonly EntreeMenu[] }
 
 const TELEPHONE = '(max-width: 600px)';

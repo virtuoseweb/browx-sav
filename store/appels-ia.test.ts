@@ -284,6 +284,7 @@ describe('coûts IA sur base réelle', { skip: URL_BASE ? false : 'SAV_TEST_DATA
 
   it('table sans donnée client : colonnes de coût seulement', async () => {
     const cols = (await base.sql`select column_name from information_schema.columns where table_name = 'appels_ia' order by ordinal_position`).map((c) => c.column_name);
-    assert.deepEqual(cols, ['id', 'le', 'usage', 'modele', 'jetons_entree', 'jetons_cache_ecriture', 'jetons_cache_lecture', 'jetons_sortie', 'cout_usd', 'version_tarif', 'passage_id']);
+    assert.deepEqual(cols, ['id', 'le', 'usage', 'modele', 'jetons_entree', 'jetons_cache_ecriture', 'jetons_cache_lecture', 'jetons_sortie', 'cout_usd', 'version_tarif', 'passage_id',
+      'recherches_web']); // 0050 (lot K) : un nombre de recherches web facturées, aucun texte
   });
 });

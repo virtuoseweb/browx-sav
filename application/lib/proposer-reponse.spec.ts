@@ -67,6 +67,52 @@ describe('proposerPourLaDemande : interrupteur et plafond', () => {
   });
 });
 
+// Parcours réel du lot K/V (défaut 2) : avec la proposition ouverte, une demande de santé recevait un texte du proposeur d'avant (aucun filtre de santé).
+describe('proposerPourLaDemande : santé, allergie et litige restent à l\'équipe', () => {
+  const cas: [string, { objet: string; texte: string }][] = [
+    ['allergie', { objet: 'Réaction', texte: 'Bonjour, j\'ai fait une allergie après la teinture, mes paupières sont gonflées. Que faire ?' }],
+    ['brûlure dans l\'objet', { objet: 'Brûlure après la pose', texte: 'Bonjour, que me conseillez-vous ?' }],
+    ['grossesse', { objet: 'Question', texte: 'Bonjour, je suis enceinte, puis-je faire un rehaussement ?' }],
+    ['litige', { objet: 'Commande #10001', texte: 'Bonjour, je vais porter plainte, c\'est une arnaque.' }],
+    ['menace', { objet: 'Commande #10001', texte: 'Bonjour, ceci est une mise en demeure : je vais faire opposition.' }],
+  ];
+  for (const [nom, message] of cas) {
+    it(`${nom} : aucun appel, rien de journalisé, refus « réservé à l'équipe »`, async () => {
+      const { appels, client } = fauxClient({ choix: 'texte_ia', gabarit: BON });
+      const { d, journal } = fauxDepot({ message });
+      assert.deepEqual(await proposerPourLaDemande(d, client, q), { ok: false, refus: 'reserve_equipe' });
+      assert.deepEqual([appels.length, journal.length], [0, 0]);
+    });
+  }
+  it('message ordinaire, réponse proposée qui parle de santé : refusée (comme le chemin de la base), rien n\'est posé, l\'appel est compté', async () => {
+    const ordinaire = { objet: 'Question kit', texte: 'Bonjour, le kit découverte convient-il pour débuter ? Merci' };
+    for (const gabarit of [
+      'Bonjour {prenom},\n\nOui, ce kit convient à toutes les peaux, il est hypoallergénique et sans danger, même pendant la grossesse.',
+      'Bonjour {prenom},\n\nEn cas de rougeur ou de brûlure après la pose, appliquez une crème apaisante et continuez le soin.',
+      'Bonjour {prenom},\n\nCe kit est utilisable par les mineures dès 15 ans sans test préalable.',
+    ]) {
+      const { appels, client } = fauxClient({ choix: 'texte_ia', gabarit });
+      const { d, journal } = fauxDepot({ message: ordinaire });
+      assert.deepEqual(await proposerPourLaDemande(d, client, q), { ok: false, refus: 'refusee' }, gabarit);
+      assert.deepEqual([appels.length, journal.length], [1, 1]);
+    }
+    // Témoin : la même question, une réponse ordinaire, est proposée.
+    const { client } = fauxClient({ choix: 'texte_ia', gabarit: 'Bonjour {prenom},\n\nOui, le kit découverte convient pour débuter : il contient tout le nécessaire.' });
+    assert.equal((await proposerPourLaDemande(fauxDepot({ message: ordinaire }).d, client, q)).ok, true);
+    // Un modèle Brow.X choisi passe le même contrôle.
+    const md = 'Titre\n\n```\nBonjour {prenom},\n\nCe soin est sans danger pour toutes les peaux.\n\nL’équipe Brow.X Professionnel\n```\n';
+    const t = fauxClient({ choix: 'T2', gabarit: null });
+    assert.deepEqual(await proposerPourLaDemande(fauxDepot({ message: ordinaire, modele: md }).d, t.client, q), { ok: false, refus: 'refusee' });
+  });
+  it('la santé dans l\'historique cité seulement ne bloque pas une nouvelle question ordinaire ; une demande de remboursement n\'est pas un litige', async () => {
+    const { appels, client } = fauxClient({ choix: 'texte_ia', gabarit: BON });
+    const cite = { objet: 'Re: commande', texte: 'Où en est ma commande #10001 ?\n\nLe lun. 9 nov. 2026, SAV Brow.X a écrit :\n> Une allergie ? Consultez un médecin.' };
+    assert.equal((await proposerPourLaDemande(fauxDepot({ message: cite }).d, client, q)).ok, true);
+    assert.equal((await proposerPourLaDemande(fauxDepot({ message: { objet: 'Remboursement', texte: 'Bonjour, je souhaite être remboursée de ma commande #10001.' } }).d, client, q)).ok, true);
+    assert.equal(appels.length, 2);
+  });
+});
+
 describe('proposerPourLaDemande : texte proposé', () => {
   it('texte libre : variables remplies depuis la demande, formule de fin ajoutée par le code, journal en codes seulement', async () => {
     const { appels, client } = fauxClient({ choix: 'texte_ia', gabarit: BON });

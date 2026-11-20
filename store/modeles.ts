@@ -20,6 +20,8 @@ import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 import { FLUX } from './db.ts';
 import type { Db } from './db.ts';
 import { journalReglages, modelesVersions, parametres } from './schema.ts';
+import { appliquerValeurs } from '../core/valeurs.ts';
+import { lireValeursUtilisables } from './valeurs-lecture.ts';
 
 export const cleJournalModele = (code: CodeModele): string => `modele_${code}`;
 export const MOTIF_ENREGISTREMENT = 'enregistrement';
@@ -186,7 +188,7 @@ export const validationUtile = (code: string): boolean => CATALOGUE.some((f) => 
 // validerVersion. Aucune version active (le fichier fait foi) : le fichier, revalidé par le parseur, devient une version active validée, journalisée
 // (motif validation_fichier). Conflit contrôlé comme un enregistrement (`attendue`). Limite connue (suite VALIDATION-FICHIER-FIGE) : cette copie ne suit plus
 // le fichier ; une correction par Git de ce texte demande un retour au fichier puis une nouvelle validation.
-export async function validerTexteEnVigueur(db: Db, d: { auteur: string; code: string; attendue: string }, dossier: URL = DOSSIER_MODELES): Promise<{ issue: 'validee' | 'inchange' }> {
+export async function validerTexteEnVigueur(db: Db, d: { auteur: string; code: string; attendue: string }, dossier: URL = DOSSIER_MODELES, maintenant: Date = new Date()): Promise<{ issue: 'validee' | 'inchange' }> {
   const auteur = exigerAuteur(d.auteur);
   const code = exigerCode(d.code);
   const attendue = exigerAttendue(d.attendue);
@@ -195,7 +197,10 @@ export async function validerTexteEnVigueur(db: Db, d: { auteur: string; code: s
     const { active } = await relireSousVerrou(tx, code, attendue, dossier);
     // Parcours réel de /modeles (2026-11-18, défaut 3) : un texte qui garde une valeur à renseigner (H10) ne se valide pas tel quel ; « validé » au-dessus
     // de « À compléter » trompait. La valeur se saisit et s'enregistre (enregistrer vaut validation, H11).
-    if (marqueursDe(texteEnvoye(code, active?.contenu ?? fichier)).length > 0) throw new RefusModele('a_completer');
+    // Lot V (H12 a) : une case couverte par une valeur proposée utilisable (core/valeurs.ts valeurUtilisable, lue sous la transaction) ne bloque pas ; la
+    // version validée garde le marqueur, et valider le texte ne vérifie pas les valeurs.
+    const valeurs = await lireValeursUtilisables(tx, maintenant);
+    if (marqueursDe(texteEnvoye(code, appliquerValeurs(code, active?.contenu ?? fichier, valeurs))).length > 0) throw new RefusModele('a_completer');
     if (active !== undefined) {
       const [v] = await tx.select({ valideePar: modelesVersions.valideePar }).from(modelesVersions).where(eq(modelesVersions.id, active.id));
       if (v!.valideePar !== null) return { issue: 'inchange' } as const;

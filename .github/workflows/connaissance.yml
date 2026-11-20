@@ -1,0 +1,47 @@
+# Base de connaissance (H12 c et d, docs/agent-ia.md) : relevé des fiches produit Shopify (jobs/connaissance-fiches.ts, aucune IA, coût 0 $), puis
+# recherche web de la file des questions sans réponse (jobs/connaissance-recherche.ts, API Claude). Lancement À LA MAIN seulement
+# (workflow_dispatch) : aucun cron tant que Simon n'a pas accordé une première exécution réelle (premier appel payant). Hors du passage : aucune
+# recherche pendant une réponse à une cliente. Chaque job est coupé par son réglage en base (connaissance_fiches_actives,
+# connaissance_recherche_active ; absents = coupés) ; la recherche ne cherche rien sans domaines permis (variable CONNAISSANCE_DOMAINES du dépôt,
+# décision 3), sans plafond mensuel saisi ou à 80 % de ce plafond.
+name: Base de connaissance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Jamais deux relevés à la fois (la file des questions se prend aussi sous SKIP LOCKED).
+concurrency:
+  group: connaissance
+  cancel-in-progress: false
+
+jobs:
+  connaissance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '25.9.0'
+          cache: npm
+      - run: npm ci
+      - name: Fiches produit Shopify
+        timeout-minutes: 10
+        run: node jobs/connaissance-fiches.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SHOPIFY_STORE_HANDLE: ${{ secrets.SHOPIFY_STORE_HANDLE }}
+          SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
+          SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+          SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
+      - name: Recherche web
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: node jobs/connaissance-recherche.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CONNAISSANCE_DOMAINES: ${{ vars.CONNAISSANCE_DOMAINES }}

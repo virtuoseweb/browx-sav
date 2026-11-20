@@ -407,6 +407,10 @@ export interface ParametresPassage {
   // validés (porte H8) ; `ombre` : un code non validé reste admissible (route du jour : exception) ; `budget` : partagé par l'exécution (plafond, arrêt).
   moteur?: { valides: ReadonlySet<string>; incomplets?: ReadonlySet<string>; ombre: boolean; budget: BudgetMoteur; ecrireAppel?: (r: ResultatStructure<ChoixMoteur>) => Promise<unknown> };
   apresDecision?: (c: ContexteDecision) => Promise<void>;
+  // Réponse tirée de la base de connaissance, EN OMBRE (H12 d, conception `connaissance.md` §5.4) : posée par l'ombre seule (jobs/ombre-humain.ts,
+  // interrupteur connaissance_ombre_active), JAMAIS par main (test de source, jobs/passage-connaissance.test.ts). Appelée après le moteur avec la
+  // sortie finale, qu'elle ne modifie jamais (ni route, ni étape) ; son résultat va dans sa propre table. Une panne est comptée, jamais levée.
+  connaissance?: (c: { filId: string; sortie: Readonly<Sortie>; message: { objet: string; texte: string }; noms: string[] }) => Promise<void>;
   // Fils qui ont un envoi manuel en attente (lot L6, store/envois-manuels.ts), lus APRÈS le traitement des envois manuels du passage : le routeur
   // ne les décide pas dans ce passage (jamais deux réponses), et le curseur ne dépasse pas leur dernier message (un fil dont la ligne est ensuite
   // annulée est relu au passage suivant, jamais perdu). Absent ou vide : aucun fil sauté (toujours absent en rejeu). Lot L7a : la valeur est le statut
@@ -1044,6 +1048,16 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         sortie, entree, message: { objet: objetClassifieur(x.f), texte: texteClassifieur(x.f) }, valides: m.valides, ombre: m.ombre, budget: m.budget, ...(m.incomplets ? { incomplets: m.incomplets } : {}),
         choisir: sources.choisirModele, compter, ...(m.ecrireAppel ? { ecrireAppel: m.ecrireAppel } : {}),
       });
+    }
+    if (!nonAuthentifie && p.connaissance !== undefined) {
+      const texte = texteClassifieur(x.f);
+      const shopify = [...Object.values(x.lectures.commandes), ...x.lectures.historique].map((c) => c.prenom);
+      const noms = [x.f.expediteur.nomAffichage, ...shopify, ...nomsDesFormules(texte)].filter((n): n is string => typeof n === 'string' && n !== '');
+      try {
+        await p.connaissance({ filId: x.f.filId, sortie: structuredClone(sortie), message: { objet: objetClassifieur(x.f), texte }, noms });
+      } catch {
+        compter('base_en_echec');
+      }
     }
     if (nonAuthentifie) {
       compter('doublon_non_authentifie');

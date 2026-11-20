@@ -8,7 +8,10 @@ export interface PrixModele {
   cacheRead: number;
 }
 
-export const VERSION_TARIF = '2026-11-15';
+export const VERSION_TARIF = '2026-11-19';
+// Recherche web (outil `web_search`, page officielle relue le 2026-11-19) : 10 $ par 1 000 recherches, en plus des jetons ; une recherche en erreur
+// n'est pas facturée (le compte `usage.server_tool_use.web_search_requests` ne la compte pas).
+export const PRIX_RECHERCHE_WEB_USD = 0.01;
 
 export const PRICES: Record<string, PrixModele> = {
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },

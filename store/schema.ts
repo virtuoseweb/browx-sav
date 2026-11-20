@@ -342,6 +342,7 @@ export const tickets = pgTable('tickets', {
 // sûr, jamais sur une issue ambiguë (jamais renvoyé). `acquitteeLe` : acquittement par l'équipe (application, phase 5).
 export const TYPES_ALERTE = [
   'disjoncteur_ouvert', 'disjoncteur_ouvert_manuel', 'disjoncteur_ferme', 'passage_manquant', 'controle_en_echec', 'envoi_en_attente',
+  'valeur_perimee', // lot V (H12 a, migration 0051) : valeur proposée suspendue par la relecture, ou relecture jugée illisible (garde de masse)
 ] as const;
 export type TypeAlerte = (typeof TYPES_ALERTE)[number];
 
@@ -465,7 +466,8 @@ export const STATUTS_MANUEL_EN_ATTENTE = ['brouillon_prevu', 'planifie', 'prevu'
 export const STATUTS_MANUEL_BLOQUANT = [...STATUTS_MANUEL_EN_ATTENTE, 'ambigu'] as const satisfies readonly StatutEnvoiManuel[];
 
 // Lot IA-2 : origine du texte d'un envoi manuel ; `ia_telle_quelle` et `ia_modifiee` réservées au lot 5.
-export const ORIGINES_ENVOI_MANUEL = ['humain', 'ia_telle_quelle', 'ia_modifiee'] as const; // ia_* réservées au lot 5
+// ia_* réservées au lot 5 ; base_* (migration 0050) : réponse tirée de la base envoyée telle quelle ou modifiée, calculée par le serveur contre le gabarit gardé.
+export const ORIGINES_ENVOI_MANUEL = ['humain', 'ia_telle_quelle', 'ia_modifiee', 'base_telle_quelle', 'base_modifiee'] as const;
 export type OrigineEnvoiManuel = (typeof ORIGINES_ENVOI_MANUEL)[number];
 
 // Lot « Répondre » (migration 0025) : réponses enregistrées par l'équipe pour une réutilisation À LA MAIN dans la page d'une demande.

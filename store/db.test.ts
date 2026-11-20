@@ -655,9 +655,9 @@ describe('migrations', () => {
     const instructions = sql10.split('--> statement-breakpoint').map((i) => i.trim()).filter(Boolean);
     assert.deepEqual(instructions, [
       'ALTER TABLE "alertes" DROP CONSTRAINT "alertes_type";',
-      `ALTER TABLE "alertes" ADD CONSTRAINT "alertes_type" CHECK ("alertes"."type" in (${TYPES_ALERTE.map((m) => `'${m}'`).join(', ')}));`,
+      `ALTER TABLE "alertes" ADD CONSTRAINT "alertes_type" CHECK ("alertes"."type" in ('disjoncteur_ouvert', 'disjoncteur_ouvert_manuel', 'disjoncteur_ferme', 'passage_manquant', 'controle_en_echec', 'envoi_en_attente'));`,
     ]);
-    // Dernière définition de alertes_type, migrations lues dans l'ordre des noms : celle de 0010.
+    // Dernière définition de alertes_type, migrations lues dans l'ordre des noms : celle de 0051 (lot V, valeur_perimee), qui couvre TYPES_ALERTE.
     const defs = [...toutes.matchAll(/CONSTRAINT "alertes_type" CHECK \([^)]*in \(([^)]*)\)\)/g)];
     assert.deepEqual(defs.at(-1)![1]!.split(', ').map((v) => v.slice(1, -1)), [...TYPES_ALERTE]);
     assert.ok(TYPES_ALERTE.includes('envoi_en_attente'));

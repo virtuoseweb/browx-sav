@@ -5,6 +5,7 @@ import { CLE_ALERTE_ACQUITTEE, CLE_EXCEPTION_TRAITEE } from '../../store/traitem
 import { MOTIF_RETOUR_FICHIER } from '../../store/modeles.ts';
 import { MODE_PASSAGE, STATUT_ENVOI_MANUEL, TYPE_CAMPAGNE } from './libelles.ts';
 import { NOM_MODELE } from './modeles.ts';
+import { MOTIFS_JOURNAL_VALEUR, estNomValeur } from '../../core/valeurs.ts';
 
 export interface LigneJournal { cle: string; avant: string | null; apres: string; motif: string | null }
 
@@ -13,10 +14,19 @@ const manuel = (s: string): string => (Object.hasOwn(STATUT_ENVOI_MANUEL, s) ? S
 
 // Lot L13 : clés de journal d'autres écrans (exception traitée, alerte acquittée, version d'un modèle), jamais affichées en code. Une clé inconnue : null.
 const MODELE = /^modele_([A-Z]\d)$/;
+// Lot V (H12 a) : historique d'une valeur proposée (store/valeurs.ts), clé `valeur_<nom>` ; la phrase dit le geste, jamais la valeur (infobulle seule).
+const VALEUR = /^valeur_([a-z_]{1,60})$/;
+const GESTE_VALEUR: Record<(typeof MOTIFS_JOURNAL_VALEUR)[number], string> = {
+  proposition: 'proposée par le service', verification: 'confirmée', correction: 'enregistrée', peremption: 'suspendue : la source a changé', retrait: 'retirée',
+};
+// Relecture des sources publiques des valeurs proposées (interrupteur `valeurs_relecture_active`, administration seule dans les deux sens).
+export const LIBELLE_RELECTURE_VALEURS = 'Relecture des sources des valeurs proposées';
 export function libelleCleJournal(cle: string): string | null {
   if (cle === CLE_EXCEPTION_TRAITEE) return 'Exception';
   if (cle === CLE_ALERTE_ACQUITTEE) return 'Alerte';
   const code = MODELE.exec(cle)?.[1];
+  const v = VALEUR.exec(cle)?.[1];
+  if (v !== undefined && estNomValeur(v)) return `Valeur d’une réponse type · ${v.replace(/_/g, ' ')}`;
   return code === undefined ? null : `Modèle ${code}${Object.hasOwn(NOM_MODELE, code) ? ` · ${NOM_MODELE[code]}` : ''}`;
 }
 
@@ -45,6 +55,15 @@ export const LIBELLE_OMBRE_FILS = 'Conversations rejouées par passage (mesure d
 // Lot 3 : job d'échéance des conversations (interrupteur `echeances_actives`, administration seule) et délai de la relance à la cliente (équipe).
 export const LIBELLE_ECHEANCES = 'Échéances des conversations (relance unique, en ombre)';
 export const LIBELLE_DELAI_RELANCE = 'Délai avant la relance de la cliente';
+// Base de connaissance (H12 c, d et f, lot K0) : réglés par l'administration, sauf la position du geste que l'équipe peut couper.
+export const LIBELLES_CONNAISSANCE: Record<string, string> = {
+  connaissance_fiches_actives: 'Ce que le service sait : lecture des fiches produit Shopify',
+  connaissance_recherche_active: 'Ce que le service sait : recherche sur internet',
+  connaissance_recherches_par_execution: 'Questions cherchées sur internet par exécution',
+  connaissance_ombre_active: 'Ce que le service sait : mesure en ombre des réponses',
+  geste_reponse_base: 'Réponse tirée de ce que le service sait',
+};
+const POSITION_GESTE: Record<string, string> = { coupe: 'coupée', confirme: 'préparée puis confirmée', auto: 'automatique' };
 export const MODELES_AGENT: Record<string, string> = { 'claude-sonnet-5-5': 'Sonnet 5.5', 'claude-haiku-5-5': 'Haiku 5.5' };
 const nombre = (v: string): string => new Intl.NumberFormat('fr-FR').format(Number(v));
 
@@ -58,7 +77,11 @@ function valeur(cle: string, v: string): string {
   if (cle === 'interrupteur_arret') return v === 'oui' ? 'arrêt actif' : v === 'non' ? 'service en marche' : v;
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return v === 'oui' ? 'actif' : v === 'non' ? 'coupé' : v;
   if (cle === 'plafond_envois_passage') return /^\d+$/.test(v) ? `${v} envois` : v;
+  if (cle === 'valeurs_relecture_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'echeances_actives') return v === 'oui' ? 'ouvertes' : v === 'non' ? 'coupées' : v;
+  if (cle === 'connaissance_fiches_actives' || cle === 'connaissance_recherche_active' || cle === 'connaissance_ombre_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
+  if (cle === 'connaissance_recherches_par_execution') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
+  if (cle === 'geste_reponse_base') return Object.hasOwn(POSITION_GESTE, v) ? POSITION_GESTE[v]! : v;
   if (cle === 'relance_delai_jours_ouvres') return /^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'} ouvré${v === '1' ? '' : 's'}` : v;
   if (cle === 'ombre_fils_par_passage') return /^\d+$/.test(v) ? `${v} conversation${v === '1' ? '' : 's'}` : v;
   if (cle === 'alertes_destinataires') return destinataires(v); // le journal ne porte que le nombre, jamais une adresse
@@ -113,6 +136,9 @@ export function phraseJournal(l: LigneJournal): { changement: string; motif: str
   }
   if (l.cle === CLE_ALERTE_ACQUITTEE) {
     return { changement: l.apres === 'acquittee' ? 'acquittée' : `${l.avant ?? ''} → ${l.apres}`, motif: issue(l.motif), codes };
+  }
+  if (VALEUR.test(l.cle) && l.motif !== null && Object.hasOwn(GESTE_VALEUR, l.motif)) {
+    return { changement: GESTE_VALEUR[l.motif as keyof typeof GESTE_VALEUR], motif: null, codes };
   }
   if (MODELE.test(l.cle)) {
     return { changement: `version ${l.avant === null ? 'du fichier' : empreinte(l.avant)} → ${empreinte(l.apres)}`, motif: issue(l.motif), codes };

@@ -21,6 +21,9 @@ import { choixReponses } from '../../../../lib/dossier-reponses.ts';
 import { filAvecOrigine } from '../../../../lib/fil-citations.ts';
 import type { ElementFil } from '../../../../lib/fil-citations.ts';
 import { etatProposition } from '../../../../lib/proposer-reponse.ts';
+import { etatBoutonProposer } from '../../../../lib/proposer-base.ts';
+import { lirePositionGeste } from '../../../../../store/connaissance.ts';
+import type { PositionGeste } from '../../../../../store/connaissance-reglages.ts';
 import { texteAEnregistrer, valeursDeLaDemande } from '../../../../lib/reponses-equipe.ts';
 import type { Valeurs } from '../../../../lib/variables-reponse.ts';
 import { FIL, dateCitee } from '../../../../lib/vocabulaire-fil.ts';
@@ -312,12 +315,15 @@ async function EnregistrerLu({ x, texte }: { x: DonneesDemande; texte: string })
 
 async function ReponsesTypesLues({ x }: { x: DonneesDemande }) {
   const { db } = base();
-  const [lecture, shopify, choix, proposition] = await Promise.all([
+  const [lecture, shopify, choix, avant, geste] = await Promise.all([
     x.lecture === null ? null : x.lecture.catch(() => null),
     x.shopify === null ? null : x.shopify.catch(() => null),
     choixReponses(db).catch(() => []),
     etatProposition(db, x.maintenant),
+    lirePositionGeste(db).catch((): PositionGeste => 'coupe'),
   ]);
+  // Lot K6 : avec le geste « à confirmer », la réponse tirée de ce que le service sait reste possible quand le proposeur d'avant est coupé.
+  const proposition = etatBoutonProposer(avant, geste);
   return <ReponsesTypes dossierId={x.d.id} choix={choix} valeurs={valeursLues(x, lecture, shopify)} proposition={proposition} />;
 }
 
@@ -374,6 +380,8 @@ function Repondre({ x }: { x: DonneesDemande }) {
       {fils.length > 0 && <Suspense fallback={null}><ReponsesTypesLues x={x} /></Suspense>}
       <form action={repondre} className="formulaire dm-formulaire" data-envoi-manuel={ouvert ? 'actif' : 'coupe'}>
         <input type="hidden" name="dossier" value={d.id} />
+        {/* Lot K6 : posé par « Proposer une réponse » quand la réponse vient de ce que le service sait ; l'origine est recalculée par le serveur. */}
+        <input type="hidden" name="proposition_base" defaultValue="" />
         <Suspense fallback={null}><VuLe lecture={x.lecture} boite={x.boite} demandeur={d.client} /></Suspense>
         {ordre.length === 1 ? <input type="hidden" name="fil" value={valeurFil(ordre[0]!)} /> : (
           <label className="champ-etiquete">

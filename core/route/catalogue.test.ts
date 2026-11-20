@@ -123,6 +123,13 @@ describe('catalogue H10 : chaque modèle du registre est une fiche admissible ou
     assert.ok(non.get('F6')!.some((x) => x.startsWith('opération Futurlog')));
     assert.ok(t('RELANCE_PIECES').some((x) => x.includes('rang 2')));
     assert.ok(t('LIVRAISON_ZONE_OUI').some((x) => x.includes('noms_reconnus_zone_livree')));
+    // Décision V-T85 (lot V, 2026-11-19) : une réponse retirée n'entre jamais au CATALOGUE du moteur, et son retrait est nommé dans ses manques.
+    const { REPONSES_RETIREES } = await import('../valeurs.ts');
+    assert.deepEqual(Object.keys(REPONSES_RETIREES), ['T85']);
+    for (const c of Object.keys(REPONSES_RETIREES)) {
+      assert.ok(!admis.has(c), c);
+      assert.ok(non.get(c)!.some((x) => x.startsWith('retirée du choix du moteur')), c);
+    }
     // Tranche 3b : prénom, n° de commande, n° sans « # » et lien de suivi ont une source ; pays de livraison et titre de produit n'en ont pas (suites).
     const sansSource = (code: string) => (non.get(code) ?? []).find((x) => x.startsWith('variables sans source')) ?? '';
     for (const [code] of non) assert.doesNotMatch(sansSource(code), /\b(prenom|numero_commande|order_number|lien_suivi)\b/, code);

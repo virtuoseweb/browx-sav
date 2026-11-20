@@ -14,6 +14,9 @@ import type { RegleFiltre } from '../../core/proposition.ts';
 import { appelsPropositionDuJour, journaliserAppelManuel, propositionActive } from '../../store/propositions.ts';
 import type { Db } from '../../store/db.ts';
 import { decouperBloc } from './modeles.ts';
+import { sujetReserveEquipe } from '../../core/connaissance-reponse.ts';
+import { santeLue, sensibleBase } from '../../core/connaissance-controle.ts';
+import { stripQuoted } from '../../core/anonymize.ts';
 import { CARTE } from './vocabulaire-simulations.ts';
 import { remplir } from './reponses-equipe.ts';
 import type { Valeurs } from './reponses-equipe.ts';
@@ -21,7 +24,7 @@ import type { Valeurs } from './reponses-equipe.ts';
 export const DELAI_PROPOSITION_MANUELLE_MS = 30_000;
 
 export type EtatProposition = 'ouverte' | 'coupee' | 'plafond';
-export type RefusProposition = 'coupee' | 'plafond' | 'indisponible' | 'sans_message' | 'refusee';
+export type RefusProposition = 'coupee' | 'plafond' | 'indisponible' | 'sans_message' | 'refusee' | 'reserve_equipe';
 export type IssueProposer = { ok: true; texte: string; restantes: string[] } | { ok: false; refus: RefusProposition };
 
 // Ce que la page lit pour griser le bouton avec sa raison ; lecture en échec : coupé (fermé par défaut).
@@ -56,6 +59,9 @@ export async function proposerPourLaDemande(d: DepotProposer, client: ClientEnqu
   if (client === null) return { ok: false, refus: 'indisponible' };
   const message = await d.message(q.dossierId, q.fil).catch(() => null);
   if (message === null) return { ok: false, refus: 'sans_message' };
+  // Parcours réel du lot K/V (défaut 2) : santé, allergie, grossesse ou litige restent à l'équipe, comme sur le chemin de la base (mêmes lectures,
+  // core/connaissance-reponse.ts sujetReserveEquipe), sur la partie écrite du message et son objet. Aucun appel, rien de compté.
+  if (sujetReserveEquipe(`${message.objet ?? ''}\n${stripQuoted(message.texte)}`) !== null) return { ok: false, refus: 'reserve_equipe' };
   const enquete = (await d.enquete(q.dossierId).catch(() => null)) ?? ENQUETE_VIDE;
   const noms = [q.valeurs.prenom, q.valeurs.nom].filter((n): n is string => typeof n === 'string' && n.trim() !== '');
   const r = await proposerReponse(client, enquete, message, noms, DELAI_PROPOSITION_MANUELLE_MS);
@@ -68,6 +74,10 @@ export async function proposerPourLaDemande(d: DepotProposer, client: ClientEnqu
   if (r.sortie === null) return { ok: false, refus: 'indisponible' };
   const brut = await texteDe(d, r.sortie.choix, r.sortie.gabarit);
   if (brut === null) return { ok: false, refus: 'indisponible' };
+  // Vérification du lot K/V (B2) : un message ordinaire ne rend pas sûre la réponse. Comme le chemin de la base (core/connaissance-reponse.ts, garde 5),
+  // une réponse qui parle de santé (lexique santé, SENSIBLE_BASE : « hypoallergénique », « sans danger », grossesse, âge) n'est jamais posée ; lu sur
+  // le texte avant les variables (un prénom ne fait pas refuser). Aucun modèle Brow.X ne la déclenche (mesure du 2026-11-20 sur templates/).
+  if (santeLue(brut) || sensibleBase(brut)) return { ok: false, refus: 'refusee' };
   const { texte, restantes } = remplir(brut, q.valeurs);
   return { ok: true, texte, restantes };
 }
@@ -84,7 +94,7 @@ async function texteDe(d: DepotProposer, choix: ChoixProposition, gabarit: strin
 // MÊMES gardes que ci-dessus (interrupteur `proposition_active`, plafond du jour, filtre de code, appel compté dans le journal en codes) ; seule la
 // sortie change : un texte en lecture seule, jamais posé dans le champ Répondre, jamais gardé (docs/agent-ia.md), et un refus dit en mots simples.
 export const MESSAGE_REFUS_SIMULE: Record<RefusProposition, string> = {
-  coupee: CARTE.reponseCoupee, plafond: CARTE.reponsePlafond, indisponible: CARTE.reponseIndisponible, sans_message: CARTE.reponseSansMessage, refusee: CARTE.reponseRefusee,
+  coupee: CARTE.reponseCoupee, plafond: CARTE.reponsePlafond, indisponible: CARTE.reponseIndisponible, sans_message: CARTE.reponseSansMessage, refusee: CARTE.reponseRefusee, reserve_equipe: CARTE.reponseReserveEquipe,
 };
 export type IssueSimulee = { ok: true; texte: string; restantes: string[] } | { ok: false; message: string };
 export async function simulerReponseDuService(d: DepotProposer, client: ClientEnquete | null, q: DemandeProposer): Promise<IssueSimulee> {

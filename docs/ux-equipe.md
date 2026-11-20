@@ -40,7 +40,7 @@ Le rôle vient de `roleDe(adresse, autorisee, ADRESSES_ADMIN)` (`store/reglages.
 `GROUPES` (`components/navigation.tsx`) est une constante sans filtre. Le layout calcule le rôle et le passe à la coquille. Hypothèse :
 Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à trancher par Simon.
 
-### Équipe : sept entrées, un seul groupe sans intitulé
+### Équipe : huit entrées, un seul groupe sans intitulé
 
 | Entrée | Route | Contient | Remplace |
 |---|---|---|---|
@@ -50,13 +50,14 @@ Myriam et Cindy ont le rôle `equipe`. La liste des adresses admin reste à tran
 | Clientes | `/clients`, `/clients/shopify/[id]`, `/commandes/[numero]` | carnet, fiche, commande | Clients, fiche par empreinte |
 | Mes chiffres | `/business` | période au choix, comparaison dite, cartes par sujet, à regarder ; pages Ventes, Produits, Clientèle, SAV, Relances | Business |
 | E-mails clientes | `/emails` (nouvelle) | préparer un envoi groupé dans Shopify Email | rien (manque) |
+| Ce que le service sait | `/connaissance`, `/connaissance/[id]`, `/connaissance/nouvelle` | les informations dont le service se sert pour répondre (fiches produits, recherches, ajouts de l'équipe), à vérifier, préciser ou écarter ; questions de clientes sans réponse ; compteur des informations À vérifier (lot K5, 2026-11-19, `compteurConnaissance`) ; questions sans réponse sous le tableau, pour que la recherche reste en haut à 390 px | rien (manque) |
 | Réglages | `/reglages` (rendue selon le rôle) | pause, envoi depuis l'application, réponses types, signature | part de l'équipe des Réglages |
 
 Les routes existantes sont gardées : seuls les libellés, les titres et le contenu changent. « Réponses types » (`/modeles`, vue équipe)
 s'ouvre depuis Réglages. Cindy garde l'édition de ses textes (`store/modeles.ts:10`, `modeles/commandes-modeles.ts:15`) : seule
 l'activation reste à l'administration quand le sujet est en réponse automatique.
 
-### Administration : les sept entrées, plus « Espace Simon »
+### Administration : les huit entrées, plus « Espace Simon »
 
 Espace Simon : File `/file`, Exceptions `/exceptions`, Alertes `/alertes`, Passages `/passages`, Canvas `/canvas`, Relances SAV
 `/campagnes`, Coûts IA `/couts-ia`, Mise en service `/mise-en-service` (§3.9 bis). Ces pages gardent leur vocabulaire technique. Dans les pages de l'équipe, l'administration voit en plus le bloc
@@ -163,7 +164,7 @@ Ventes des 30 derniers jours : 18 400 €                          Mes chiffres
 ### 3.1 bis Journal du jour (`/journal`, tranche 4 du plan H9)
 
 **Entrée.** Lien « Voir le journal du jour : tout ce que le service a fait » sous « Depuis 24 h » d'Aujourd'hui ; aucune entrée de menu (la
-coquille garde ses sept entrées), « Aujourd'hui » est active sur `/journal` (`application/lib/role.ts`).
+coquille garde ses huit entrées), « Aujourd'hui » est active sur `/journal` (`application/lib/role.ts`).
 
 **Contenu.** Une journée de Paris, de minuit à minuit, les lignes du rapport du soir (`store/journal-jour.ts`) : à faire par l'équipe, ce que le
 service a fait ou aurait fait seul, demandes en attente, anomalies. Le jour même seulement : l'attente, les réclamations à valider, les sujets en pause
@@ -572,6 +573,12 @@ Votre signature                     Belle journée à vous, L'équipe Brow.X Pro
 - Catalogue H10 (« Autres réponses types ») : par famille, filtre « À compléter » et compteur (valeurs du texte seules), valeurs à renseigner décrites en mots
   (`CATALOGUE_EQUIPE`, `VALEURS_EQUIPE` de `lib/vocabulaire-equipe.ts`) ; une valeur « dans le texte » se saisit dans l'éditeur, une valeur
   de condition ou une pièce jointe est seulement nommée (« À préciser plus tard, par Simon », tranche 6), sans compter [existe].
+- Valeurs proposées (lot V, H12 a, 2026-11-20) : sur une réponse, « Valeurs proposées par le service », une rangée par valeur : état en mots
+  (« Proposée par le service, à vérifier », « Vérifiée par … le … », « La source a changé le … : à revoir »), source avec son lien et sa date, « C'est juste »
+  (bouton principal), correction, « Ne plus utiliser » avec case ; un montant ou une consigne d'application dit « À confirmer avant tout usage ». Phrase
+  sous le titre : jamais « peut partir » (« Cette réponse ne part pas encore »). Liste : une marque par réponse (À revoir, À compléter, Valeur proposée),
+  filtre « À vérifier » et son compte dans la phrase du compteur ; « Ce qu'il me manque pour répondre seule », les valeurs vides triées par demandes
+  passées, un champ chacune (sauf pièces jointes et T85) [existe, `components/valeurs-modele.tsx`, `commandes-valeurs.ts`].
 
 **Actions.** Principale : « Enregistrer » dans l'éditeur. **Données.** `modelesEffectifs` (`store/modeles.ts`), `NOM_MODELE`
 (`lib/modeles.ts`), `modeles/commandes-modeles.ts` [existe].

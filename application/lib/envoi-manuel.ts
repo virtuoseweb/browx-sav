@@ -97,6 +97,8 @@ export interface DemandeEnvoiManuel {
   // Contre-revue U4 : date (ms) du dernier message de la cliente que la page montrait. Un message d'elle plus récent dans Gmail refuse
   // (`nouveau_message_cliente`) : elle a écrit entre-temps, l'équipe ne l'a pas lu. Absente (Gmail non lu par la page, campagne) : aucun contrôle de plus.
   vu?: number;
+  // Lot K6 : origine du texte, CALCULÉE par le serveur (lib/proposer-base.ts origineEnvoi), jamais lue du formulaire ; absente : `humain`.
+  origine?: 'humain' | 'base_telle_quelle' | 'base_modifiee';
 }
 
 // Délai du passage lancé par l'application : le déclencheur met environ deux minutes à démarrer (docs/application.md §6). Lot L15 (Simon,
@@ -157,7 +159,7 @@ export async function preparerEnvoiManuel(d: DepotEnvoiManuel, o: OutilsEnvoiMan
   const empreinte = empreinteTexte(t.texte);
   const id = await d.reserver({
     filId: q.filId, dossierId: q.dossierId, auteur: q.auteur, messageGmail: c.messageGmail, demandeurHache: dossier.demandeurHache, empreinte,
-    messageId: nouveauMessageId(o.boite), campagneId: q.campagneId ?? null,
+    messageId: nouveauMessageId(o.boite), campagneId: q.campagneId ?? null, origine: q.origine ?? 'humain',
   });
   if (id === null) return refus('deja_en_attente');
   let brouillonId: string;

@@ -24,11 +24,20 @@ export const REPONDRE = {
   proposerEnCours: 'Je prépare une proposition…',
   proposee: 'Proposition insérée. Relisez-la et modifiez-la : elle ne part que si vous cliquez sur Envoyer.',
   badgeProposee: 'Proposée, à relire',
+  // Lot K6 : réponse tirée de ce que le service sait.
+  badgeBase: 'Tirée de ce que le service sait, à relire',
+  baseProposee: 'Réponse insérée. Relisez-la : elle ne part que si vous cliquez sur Envoyer.',
+  informationsUtilisees: 'Informations utilisées',
+  informationAVerifier: 'à vérifier',
+  baseNonCouverte: 'Le service ne sait pas encore répondre. La question est notée : elle sera cherchée.',
+  baseNonCouverteSansNote: 'Le service ne sait pas répondre à cette demande.',
   coupee: 'La proposition de réponse n’est pas ouverte pour l’instant. Simon peut l’ouvrir dans les réglages.',
   plafond: 'Le maximum de réponses proposées pour aujourd’hui est atteint. Réessayez demain.',
   indisponible: 'Je n’ai pas pu préparer de proposition. Écrivez la réponse vous-même ou choisissez une réponse type.',
   sansMessage: 'Je ne retrouve pas le dernier message de la cliente. Écrivez la réponse vous-même.',
   refusee: 'Ma proposition n’a pas passé les contrôles : elle promettait ou citait ce que je ne peux pas confirmer. Écrivez la réponse vous-même.',
+  // Parcours réel du lot K/V (défaut 2) : santé, allergie ou litige, aucune proposition, quel que soit le proposeur.
+  reserveEquipe: 'Cette demande parle de santé ou d’un litige : je ne propose pas de réponse. Répondez vous-même, avec soin.',
   // Enregistrement
   enregistrer: 'Enregistrer comme réponse type',
   nomReponse: 'Nom de la réponse',

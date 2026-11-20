@@ -1,12 +1,14 @@
 // Libellés de la page /modeles (docs/application.md §2, phase 7) : erreurs du parseur de core/modeles.ts rendues lisibles, nom court de
 // chaque modèle. Fonctions pures, testées par lib/modeles.spec.ts ; aucune valeur saisie n'est reprise (seulement codes et noms).
-import { MODELE_EQUIPE, RECLAMATION_EQUIPE, REFUS_INCONNU, REFUS_MODELE, REFUS_TEXTE_EQUIPE, REPONSES_TYPES, VARIABLES_EQUIPE } from './vocabulaire-equipe.ts';
+import { MODELE_EQUIPE, RECLAMATION_EQUIPE, REFUS_INCONNU, REFUS_MODELE, REFUS_TEXTE_EQUIPE, REPONSES_TYPES, VALEURS_EQUIPE, VARIABLES_EQUIPE } from './vocabulaire-equipe.ts';
 import { texteSurPourEquipe } from './mots-equipe.ts';
 // Module sans fichier ni crypto (seul import de type en tête) : sûr pour le composant client qui importe ce module.
 import { MODELES } from '../../core/route/types.ts';
 import { CODES_NOUVEAUX, MODELES_CATALOGUE } from '../../core/catalogue-modeles.ts';
 import type { ModeleCatalogue, ValeurARenseigner } from '../../core/catalogue-modeles.ts';
 import type { CodeMessage } from '../../core/route/types.ts';
+import { LIEN_MAX, VALEUR_MAX, aConfirmer, valeurUtilisable } from '../../core/valeurs.ts';
+import type { LigneValeur } from '../../core/valeurs.ts';
 
 const ERREURS: Record<string, string> = {
   variable_manquante: 'Variable non permise pour ce modèle (ou {prenom} hors de la ligne « Bonjour {prenom}, »)',
@@ -85,45 +87,40 @@ export function remplirMarqueurs(texte: string, valeurs: Readonly<Record<string,
     return v === '' ? m : v;
   });
 }
-// Valeur saisie pour un marqueur de lien (lien_formation, lien_video_protocole…) : une adresse https, comme lien_bordereau (core/modeles.ts FORMATS) ;
-// sinon le nom du premier marqueur refusé (refus valeur_lien, avant tout enregistrement). Une valeur vide laisse le marqueur : jamais refusée ici.
-const LIEN_HTTPS = /^https:\/\/[^\s<>"{}[\]]+$/;
-export function valeurLienRefusee(valeurs: Readonly<Record<string, string>>): string | null {
-  return Object.entries(valeurs).find(([nom, v]) => nom.startsWith('lien_') && v.trim() !== '' && !LIEN_HTTPS.test(v.trim()))?.[0] ?? null;
-}
-// Parcours réel de /modeles (2026-11-18, défauts 1 et 2) : une valeur n'a pas de longueur bornée, et une valeur qui n'est pas un lien acceptait une adresse
-// (« Oui, nous livrons https://… »). Le type d'une valeur ne se lit que par son nom (préfixe lien_, seul type déclaré au catalogue) : un lien est borné à
-// LIEN_MAX signes et doit être https (valeurLienRefusee) ; toute autre valeur à VALEUR_MAX signes, sans adresse ni schéma (https://, www., javascript:…).
-export const VALEUR_MAX = 120;
-export const LIEN_MAX = 300;
-// Adresse internet hors d'un champ de lien : tout « schéma:// », « www. », un schéma connu même sans « // » (« https:x.fr », « tel: »), ou un domaine nu
-// (« brow-x.fr/promo » : une messagerie le rend souvent cliquable). Domaine nu : étiquettes puis une extension courante, jamais un nombre (« 1.5 »).
-const ADRESSE = /[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\b(?:https?|ftp|javascript|data|mailto|file|vbscript|tel|sms):/i;
-// Domaine nu en minuscules seulement : « commande.De plus » (point sans espace avant une majuscule) n'est pas une adresse.
-const DOMAINE_NU = /\b[a-z0-9-]*[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:fr|com|net|org|eu|be|ch|lu|de|es|it|nl|uk|io|co|shop|store|info|biz|app|dev|test)\b/;
-export type RefusValeur = 'valeur_lien' | 'valeur_longue' | 'valeur_adresse';
-export function valeurRefusee(valeurs: Readonly<Record<string, string>>): RefusValeur | null {
-  const remplies = Object.entries(valeurs).map(([nom, v]) => [nom, v.replace(/\s+/g, ' ').trim()] as const).filter(([, v]) => v !== '');
-  if (remplies.some(([nom, v]) => v.length > (nom.startsWith('lien_') ? LIEN_MAX : VALEUR_MAX))) return 'valeur_longue';
-  if (valeurLienRefusee(valeurs) !== null) return 'valeur_lien';
-  if (remplies.some(([nom, v]) => !nom.startsWith('lien_') && (ADRESSE.test(v) || DOMAINE_NU.test(v)))) return 'valeur_adresse';
-  return null;
-}
+// Bornes d'une valeur saisie (lien https borné à LIEN_MAX, autre valeur à VALEUR_MAX, sans adresse) : déménagées dans core/valeurs.ts (lot V, H12 a),
+// module pur partagé avec le magasin des valeurs proposées ; réexportées ici, comportement inchangé.
+export { LIEN_MAX, VALEUR_MAX, valeurLienRefusee, valeurRefusee } from '../../core/valeurs.ts';
+export type { RefusValeur } from '../../core/valeurs.ts';
 
 // À compléter (page /modeles, compteur et filtre) : valeurs « texte » encore en marqueur dans le texte actif, les seules que l'équipe peut saisir (revue de
 // la tranche 3a). Valeurs de condition et pièces jointes (sans saisie aujourd'hui : tranche 6) : listées à part, « à préciser plus tard, par Simon »,
 // jamais comptées. Une valeur partielle (réglage_partiel, condition_partielle) ne bloque pas le modèle : non listée.
-export interface AComplete { texte: ValeurARenseigner[]; condition: ValeurARenseigner[] }
-export function aCompleter(code: string, texteActif: string): AComplete {
+// Lot V (H12 a) : une case couverte par une valeur proposée UTILISABLE (core/valeurs.ts valeurUtilisable) n'est plus comptée ; `aVerifier` : clés de ce code
+// dont la ligne vient du service et n'a pas reçu « C'est juste » ; `revoir` : clés dont la source a changé (valeur suspendue). Une condition avec ligne
+// sort de « À préciser plus tard » : sa valeur se montre avec les autres.
+export interface AComplete { texte: ValeurARenseigner[]; condition: ValeurARenseigner[]; aVerifier: string[]; revoir: string[] }
+type LigneEtat = Pick<LigneValeur, 'cle' | 'origine' | 'verifieePar' | 'verifieeLe' | 'perimeeLe' | 'relueLe' | 'valeur'>;
+export function aCompleter(code: string, texteActif: string, lignes: readonly LigneEtat[] = [], maintenant: Date = new Date()): AComplete {
   const f = PAR_CODE.get(code);
-  if (f === undefined) return { texte: [], condition: [] };
+  if (f === undefined) return { texte: [], condition: [], aVerifier: [], revoir: [] };
   const restants = new Set(marqueursDuTexte(texteActif));
+  const noms = new Set(f.valeurs.map((v) => v.nom));
+  const dessus = lignes.filter((l) => noms.has(l.cle));
+  const couvertes = new Set(dessus.filter((l) => typeof l.valeur === 'string' && valeurUtilisable(l, maintenant)).map((l) => l.cle));
+  const avecLigne = new Set(dessus.map((l) => l.cle));
   return {
-    texte: f.valeurs.filter((v) => v.emplacement === 'texte' && restants.has(v.nom)),
-    condition: f.valeurs.filter((v) => v.emplacement === 'condition' || v.emplacement === 'piece_jointe'),
+    texte: f.valeurs.filter((v) => v.emplacement === 'texte' && restants.has(v.nom) && !couvertes.has(v.nom)),
+    condition: f.valeurs.filter((v) => (v.emplacement === 'condition' || v.emplacement === 'piece_jointe') && !avecLigne.has(v.nom)),
+    aVerifier: dessus.filter((l) => aConfirmer(l, maintenant)).map((l) => l.cle),
+    revoir: dessus.filter((l) => l.perimeeLe !== null).map((l) => l.cle),
   };
 }
 export const estACompleter = (a: AComplete): boolean => a.texte.length > 0;
+export const estAVerifier = (a: AComplete): boolean => a.aVerifier.length > 0;
+export const estARevoir = (a: AComplete): boolean => a.revoir.length > 0;
+// Marque d'une ligne du catalogue, la plus urgente d'abord : à revoir, à compléter, valeur proposée.
+export type MarqueCatalogue = 'a_revoir' | 'a_completer' | 'proposee' | null;
+export const marqueDe = (a: AComplete): MarqueCatalogue => (estARevoir(a) ? 'a_revoir' : estACompleter(a) ? 'a_completer' : estAVerifier(a) ? 'proposee' : null);
 
 // Même règle que blocUnique (core/modeles.ts) : exactement un bloc ; lib/modeles.spec.ts vérifie l'accord sur chaque fichier.
 const BLOC = /^```[^\n]*\n([\s\S]*?)\n```$/gm;
@@ -208,6 +205,10 @@ export function refusTexteEquipe(code: string, detail: string | null, permises: 
     if (code === 'valeur_adresse') return REFUS_TEXTE_EQUIPE.valeurAdresse;
     if (code === 'valeur_vide') return REFUS_TEXTE_EQUIPE.valeurVide;
     if (code === 'a_completer') return REFUS_TEXTE_EQUIPE.aCompleterValidation;
+    // Revue adverse du lot V : mêmes phrases que la liste « Ce qu'il me manque » (VALEURS_EQUIPE), jamais une seconde formulation.
+    if (code === 'valeur_forme') return VALEURS_EQUIPE.retour.valeur_invalide!;
+    if (code === 'reponse_retiree') return VALEURS_EQUIPE.reponseRetiree;
+    if (code === 'valeur_hors_case') return REFUS_TEXTE_EQUIPE.valeurHorsCase;
     if (code !== 'modele_invalide') return Object.hasOwn(REFUS_MODELE, code) ? REFUS_MODELE[code as keyof typeof REFUS_MODELE] : REFUS_INCONNU;
     const [cle = '', liste = ''] = (detail ?? '').split(':');
     const noms = liste.split(',').filter((n) => n !== '' && !n.endsWith('.md'));

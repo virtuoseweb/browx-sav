@@ -24,7 +24,8 @@ describe('migrations 0041 et 0042 : fichiers et journal', () => {
   it('0041 : la liste du CHECK est exactement USAGES_IA (moteur compris)', () => {
     const [, ajout] = instructions(lire('0041_appels_ia_usage_moteur'));
     const liste = [...ajout!.matchAll(/'(\w+)'/g)].map((m) => m[1]);
-    assert.deepEqual(liste, [...USAGES_IA]);
+    // 0050 (base de connaissance) a ajouté « connaissance » et « reponse_base » ; la liste complète est vérifiée par store/migration-0050.test.ts.
+    assert.deepEqual(liste, USAGES_IA.filter((u) => u !== 'connaissance' && u !== 'reponse_base'));
     assert.ok(liste.includes('moteur'));
   });
   it('0042 : additive (colonnes nulles, sans défaut), une contrainte « les deux ou aucune », retour arrière écrit', () => {

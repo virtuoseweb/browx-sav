@@ -1,0 +1,144 @@
+'use server';
+// Server Actions de « Ce que le service sait » (H12 c et d, lot K5). Session relue côté serveur, ouvertes à toute personne autorisée (équipe ou
+// administration) ; hors liste : renvoi vers /connexion avant toute lecture de la base. Chaque écriture refait côté serveur les contrôles du magasin
+// (store/connaissance.ts : controlerInformation, auteur, état attendu) et le contrôle d'empreinte : l'empreinte postée est celle vue à l'ouverture de la
+// page ; changée entre-temps, rien n'est écrit (« Quelqu'un vient de modifier cette information »). Aucun autre champ caché n'est cru : le produit est
+// relu dans la liste des produits connus, la question d'une cliente est relue en base. Retour par `?info=<code>` (liste fermée, lib/connaissance.ts).
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { auth, autorisee } from '../../../auth.ts';
+import { base } from '../../../lib/base.ts';
+import { saisieDeFormulaire } from '../../../lib/connaissance.ts';
+import type { CodeRetour } from '../../../lib/connaissance.ts';
+import { roleDe } from '../../../../store/reglages.ts';
+import {
+  RefusConnaissance, creerInformation, ecarterInformation, lireInformation, lireQuestion, modifierInformation, retablirInformation, revenirAVersion,
+  titresProduits, verifierInformation,
+} from '../../../../store/connaissance.ts';
+import type { Source } from '../../../../core/connaissance-controle.ts';
+
+async function membre(): Promise<string> {
+  const session = await auth();
+  const adresse = (session?.user?.email ?? '').trim().toLowerCase();
+  if (roleDe(adresse, autorisee(adresse), process.env.ADRESSES_ADMIN) === null) redirect('/connexion');
+  return adresse;
+}
+
+const champ = (f: FormData, nom: string): string => {
+  const v = f.get(nom);
+  return typeof v === 'string' ? v : '';
+};
+const entier = (f: FormData, nom: string): number | null => {
+  const v = champ(f, nom);
+  return /^\d{1,9}$/.test(v) ? Number(v) : null;
+};
+const empreinteVue = (f: FormData): string | null => {
+  const v = champ(f, 'empreinte');
+  return /^[0-9a-f]{64}$/.test(v) ? v : null;
+};
+// Version vue à l'ouverture (revue adverse du lot K) : exigée ; chaque geste l'incrémente, un écart fait entre-temps refuse donc aussi la modification.
+const versionVue = (f: FormData): number | null => entier(f, 'version_vue');
+
+function codeDe(e: unknown): CodeRetour {
+  if (!(e instanceof RefusConnaissance)) return 'echec';
+  if (e.code === 'controle' || e.code === 'auteur_invalide') return 'controle';
+  if (e.code === 'version_changee') return 'version_changee';
+  if (e.code === 'introuvable') return 'introuvable';
+  if (e.code === 'etat_invalide' || e.code === 'version_inconnue') return 'etat_invalide';
+  return 'echec';
+}
+
+// Le geste, puis la redirection hors de tout try (redirect lève NEXT_REDIRECT).
+async function finir(cible: string, code: CodeRetour): Promise<never> {
+  revalidatePath('/', 'layout');
+  redirect(`${cible}${cible.includes('?') ? '&' : '?'}info=${code}`);
+}
+
+export async function ajouterInformation(f: FormData): Promise<void> {
+  const auteur = await membre();
+  const questionId = entier(f, 'question_id');
+  const retourErreur = questionId === null ? '/connaissance/nouvelle' : `/connaissance/nouvelle?question=${questionId}`;
+  const { db } = base();
+  const s = saisieDeFormulaire(f, await titresProduits(db), new Date());
+  if (!s.ok) return finir(retourErreur, s.code);
+  if (questionId !== null) {
+    const q = await lireQuestion(db, questionId);
+    if (q === null || !['a_chercher', 'en_cours', 'sans_resultat'].includes(q.etat)) return finir('/connaissance', 'question_introuvable');
+  }
+  let id: number | null = null;
+  let code: CodeRetour = 'creee';
+  try {
+    // Écrite par une personne de l'équipe : elle en répond, l'information naît vérifiée (décision 12 de docs/decisions-delegation.md).
+    const e = await creerInformation(db, {
+      origine: 'equipe', sujet: s.valeurs.sujet, produitId: s.valeurs.produit?.id ?? null, produitTitre: s.valeurs.produit?.titre ?? null,
+      question: s.valeurs.question, reponse: s.valeurs.reponse, sources: s.valeurs.sources, auteur, etat: 'verifiee', questionId,
+    });
+    id = e.id;
+  } catch (e) {
+    code = codeDe(e);
+  }
+  return finir(id === null ? retourErreur : `/connaissance/${id}`, code);
+}
+
+export async function enregistrerInformation(f: FormData): Promise<void> {
+  const auteur = await membre();
+  const id = entier(f, 'id');
+  if (id === null) return finir('/connaissance', 'introuvable');
+  const vue = empreinteVue(f);
+  const vv = versionVue(f);
+  if (vue === null || vv === null) return finir(`/connaissance/${id}`, 'version_changee');
+  const { db } = base();
+  const actuelle = await lireInformation(db, id);
+  if (actuelle === null) return finir('/connaissance', 'introuvable');
+  const s = saisieDeFormulaire(f, await titresProduits(db), new Date(), actuelle.sources as Source[]);
+  if (!s.ok) return finir(`/connaissance/${id}`, s.code);
+  let code: CodeRetour = 'modifiee';
+  try {
+    await modifierInformation(db, {
+      id, empreinteVue: vue, versionVue: vv, sujet: s.valeurs.sujet, question: s.valeurs.question, reponse: s.valeurs.reponse, sources: s.valeurs.sources, auteur,
+      // Une fiche Shopify garde son produit : il ne se choisit que pour une information de l'équipe ou d'une recherche.
+      ...(actuelle.origine === 'fiche_shopify' ? {} : { produitId: s.valeurs.produit?.id ?? null, produitTitre: s.valeurs.produit?.titre ?? null }),
+    });
+  } catch (e) {
+    code = codeDe(e);
+  }
+  return finir(`/connaissance/${id}`, code);
+}
+
+async function changer(f: FormData, faire: typeof verifierInformation, ok: CodeRetour, confirmation = false): Promise<never> {
+  const auteur = await membre();
+  const id = entier(f, 'id');
+  if (id === null) return finir('/connaissance', 'introuvable');
+  if (confirmation && champ(f, 'confirme') !== 'oui') return finir(`/connaissance/${id}`, 'confirmation');
+  const vue = empreinteVue(f);
+  const vv = versionVue(f);
+  if (vue === null || vv === null) return finir(`/connaissance/${id}`, 'version_changee');
+  let code: CodeRetour = ok;
+  try {
+    await faire(base().db, { id, empreinteVue: vue, versionVue: vv, auteur });
+  } catch (e) {
+    code = codeDe(e);
+  }
+  return finir(`/connaissance/${id}`, code);
+}
+
+export async function verifierUneInformation(f: FormData): Promise<void> { await changer(f, verifierInformation, 'verifiee'); }
+export async function ecarterUneInformation(f: FormData): Promise<void> { await changer(f, ecarterInformation, 'ecartee', true); }
+export async function retablirUneInformation(f: FormData): Promise<void> { await changer(f, retablirInformation, 'retablie'); }
+
+export async function revenirAUneVersion(f: FormData): Promise<void> {
+  const auteur = await membre();
+  const id = entier(f, 'id');
+  const version = entier(f, 'version');
+  if (id === null || version === null) return finir('/connaissance', 'introuvable');
+  const vue = empreinteVue(f);
+  const vv = versionVue(f);
+  if (vue === null || vv === null) return finir(`/connaissance/${id}`, 'version_changee');
+  let code: CodeRetour = 'version';
+  try {
+    await revenirAVersion(base().db, { id, version, empreinteVue: vue, versionVue: vv, auteur });
+  } catch (e) {
+    code = codeDe(e);
+  }
+  return finir(`/connaissance/${id}`, code);
+}

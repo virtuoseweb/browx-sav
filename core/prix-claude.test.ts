@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MODELE_A, MODELE_B } from './classifieurs.ts';
 import { MODELE_ENQUETE } from './enquete.ts';
-import { PRICES, VERSION_TARIF, coutUsd, modeleConnu } from './prix-claude.ts';
+import { PRICES, PRIX_RECHERCHE_WEB_USD, VERSION_TARIF, coutUsd, modeleConnu } from './prix-claude.ts';
 import { PRICES as PRICES_EVAL, costUsd, journaliserEvaluation } from '../eval/classify-run.ts';
 
 const U = { inputTokens: 1_000_000, cacheCreationTokens: 1_000_000, cacheReadTokens: 1_000_000, outputTokens: 1_000_000 };
@@ -13,7 +13,8 @@ describe('prix Claude', () => {
     assert.deepEqual(PRICES['claude-haiku-5-5'], { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 });
     assert.deepEqual(PRICES['claude-sonnet-5-5'], { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 });
     assert.deepEqual(Object.keys(PRICES).sort(), ['claude-haiku-5-5', 'claude-sonnet-5-5']);
-    assert.equal(VERSION_TARIF, '2026-11-15');
+    assert.equal(VERSION_TARIF, '2026-11-19');
+    assert.equal(PRIX_RECHERCHE_WEB_USD, 0.01); // 10 $ par 1 000 recherches (page officielle de l'outil web_search, relue le 2026-11-19)
   });
 
   it('le coût compte chacun des quatre compteurs à son prix', () => {

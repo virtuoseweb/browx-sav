@@ -1,0 +1,52 @@
+/* « Ce que le service sait » (lot K5) : composants de docs/design.md §7 ; seules les mises en page propres à ces pages sont ici. */
+.kc-recents, .kc-questions, .kc-versions, .kc-sources { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--e-2); }
+.kc-recents { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--e-3); }
+.kc-recent, .kc-question-attente, .kc-version { gap: var(--e-1); }
+.kc-ligne-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); }
+.kc-question-attente { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--e-4); }
+.kc-question-attente > .fort, .kc-question-attente > .kc-ligne-meta { grid-column: 1; }
+.kc-question-attente > .bouton { grid-column: 2; grid-row: 1 / span 2; }
+.kc-tableau td { white-space: normal; vertical-align: top; padding-top: var(--e-3); padding-bottom: var(--e-3); }
+.kc-tableau .kc-question { min-width: 220px; max-width: 320px; }
+.kc-tableau .kc-extrait { min-width: 260px; color: var(--body); }
+.kc-tableau .kc-source { display: block; margin-top: var(--e-1); }
+.kc-tableau .kc-date { white-space: nowrap; color: var(--body); }
+.kc-tableau .intentions { flex-wrap: wrap; }
+.kc-fiche { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--e-6); align-items: start; }
+.kc-principal { max-width: 760px; }
+.kc-cote { display: grid; gap: var(--e-4); }
+.kc-gestes { gap: var(--e-3); }
+.kc-geste { display: grid; gap: var(--e-1); justify-items: start; }
+.kc-ecarter > summary { list-style: none; display: inline-flex; align-items: center; cursor: pointer; }
+.kc-ecarter > summary::-webkit-details-marker { display: none; }
+.kc-ecarter[open] > summary { margin-bottom: var(--e-3); }
+.kc-case { display: flex; gap: var(--e-2); align-items: flex-start; }
+.kc-deux { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--e-3); }
+.kc-formulaire .champ { height: 40px; width: 100%; }
+.kc-formulaire textarea.champ { height: auto; padding-top: var(--e-2); padding-bottom: var(--e-2); line-height: 20px; resize: vertical; }
+.kc-version-texte > summary { cursor: pointer; color: var(--body); }
+.kc-version-texte[open] { display: grid; gap: var(--e-2); }
+.kc-version-texte p { white-space: pre-line; }
+.kc-sources li { overflow-wrap: anywhere; }
+.kc-details > summary { cursor: pointer; }
+@media (max-width: 1100px) {
+  .kc-fiche { grid-template-columns: minmax(0, 1fr); }
+}
+/* Téléphone : une carte par information (docs/design.md §7, Tableau) ; question, produit, extrait, marqueurs, date. */
+@media (max-width: 600px) {
+  .tableau-cadre:has(> .kc-tableau) { background: transparent; box-shadow: none; overflow-x: visible; }
+  table.kc-tableau, .kc-tableau tbody { display: grid; gap: var(--e-3); }
+  .kc-tableau thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .kc-tableau tr { display: grid; gap: var(--e-1); padding: var(--e-3) var(--e-4); background: var(--canvas); border-radius: var(--r-md); box-shadow: var(--o-1); }
+  .kc-tableau tbody tr:hover { background: var(--canvas); }
+  .kc-tableau td { display: block; height: auto; padding: 0; border: 0; min-width: 0; max-width: none; }
+  .kc-tableau .kc-question, .kc-tableau .kc-extrait { min-width: 0; max-width: none; }
+  .kc-question-attente { grid-template-columns: minmax(0, 1fr); }
+  .kc-question-attente > .bouton { grid-column: 1; grid-row: auto; justify-self: stretch; min-height: 44px; }
+  .kc-formulaire .champ { min-height: 44px; }
+  .kc-formulaire .bouton, .kc-geste .bouton, .kc-ecarter > summary { min-height: 44px; }
+  .kc-mesures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Parcours réel du lot K/V (défaut 6) : liens de question et de source à 44 px de haut au doigt (docs/design.md), jamais 18 px. */
+  .kc-recent > a, .kc-tableau .kc-question a { display: flex; align-items: center; min-height: 44px; }
+  .kc-sources a { display: inline-flex; align-items: center; min-height: 44px; }
+}

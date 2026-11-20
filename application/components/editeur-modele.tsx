@@ -7,7 +7,8 @@ import { apercu, apercuTexte, enregistrer, enregistrerTexte } from '../app/(app)
 import type { EtatApercu, EtatTexte } from '../app/(app)/modeles/commandes-modeles.ts';
 import { LIEN_MAX, VALEUR_MAX, controleTexte, libelleVariable, segmentsDe, signesTapes, texteDe } from '../lib/modeles.ts';
 import type { Segment } from '../lib/modeles.ts';
-import { REFUS_TEXTE_EQUIPE, REPONSES_TYPES, VALEURS_EQUIPE } from '../lib/vocabulaire-equipe.ts';
+import { versReponseType } from '../lib/variables-reponse.ts';
+import { DEPART_REPONSE, REFUS_TEXTE_EQUIPE, REPONSES_TYPES, VALEURS_EQUIPE } from '../lib/vocabulaire-equipe.ts';
 
 const VIDE: EtatApercu = { erreur: null, objet: null, corps: null, pieces: [], sansNumero: null };
 
@@ -116,9 +117,13 @@ const BONJOUR_SANS_PRENOM = /^Bonjour[ \t\u00a0]*(,?)[ \t\u00a0]*$/m;
 const aPrenom = (texte: string) => texte.includes('{prenom}');
 
 // `valeurs` : valeurs à renseigner du texte (H10), avec leur description en mots simples ; chacune a son champ sous le texte (nom `valeur_<nom>`).
-export function EditeurTexte({ code, corps, attendue, variables, retour = null, valeurs = [] }: {
+// `depart` : réponses enregistrées par l'équipe (« Partir d'une réponse enregistrée », H12 c) ; `permises` : variables que ce texte peut recevoir.
+// Le texte choisi remplace celui de la zone, côté navigateur seulement, après traduction de ses variables par la table fermée ; rien n'est
+// enregistré tant que la personne ne clique pas sur « Enregistrer » (même contrôle serveur que toute saisie).
+export function EditeurTexte({ code, corps, attendue, variables, retour = null, valeurs = [], depart = [], permises = variables }: {
   code: string; corps: string; attendue: string; variables: readonly string[]; retour?: string | null;
   valeurs?: readonly { nom: string; description: string }[];
+  depart?: readonly { id: number; titre: string; texte: string }[]; permises?: readonly string[];
 }) {
   const descriptions = Object.fromEntries(valeurs.map((v) => [v.nom, v.description]));
   const initial = useRef(htmlDuTexte(segmentsDe(corps), descriptions));
@@ -187,6 +192,18 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
     changement();
   };
 
+  const [choisie, setChoisie] = useState('');
+  const partirDe = () => {
+    const z = zone.current;
+    const r = depart.find((d) => String(d.id) === choisie);
+    if (z === null || r === undefined) return;
+    const t = versReponseType(r.texte, permises);
+    if (!t.ok) { setRefusLocal(DEPART_REPONSE.sans(t.sans.map((n) => DEPART_REPONSE.variables[n] ?? libelleVariable(n)))); return; }
+    z.innerHTML = htmlDuTexte(segmentsDe(t.texte), descriptions);
+    z.focus();
+    changement();
+  };
+
   const annuler = () => {
     if (zone.current) {
       zone.current.innerHTML = initial.current;
@@ -224,6 +241,19 @@ export function EditeurTexte({ code, corps, attendue, variables, retour = null, 
       {montrerRetour && <p ref={message} tabIndex={-1} className="rg-message md-fait marge-nulle" role="status" data-retour="">{retour}</p>}
       <input type="hidden" name="code" value={code} />
       <input type="hidden" name="attendue" value={attendue} />
+      {depart.length > 0 && (
+        <div className="rt-depart" role="group" aria-labelledby={`${id}-depart`} data-depart-reponse="">
+          <label className="rt-etiquette" id={`${id}-depart`} htmlFor={`${id}-choix`}>{DEPART_REPONSE.titre}</label>
+          <div className="rt-depart-ligne">
+            <select id={`${id}-choix`} className="champ" value={choisie} onChange={(e) => setChoisie(e.target.value)} data-depart-choix="">
+              <option value="">{DEPART_REPONSE.choisir}</option>
+              {depart.map((d) => <option key={d.id} value={d.id}>{d.titre}</option>)}
+            </select>
+            <button type="button" className="bouton bouton-secondaire" onClick={partirDe} disabled={choisie === ''} data-depart-reprendre="">{DEPART_REPONSE.reprendre}</button>
+          </div>
+          <p className="caption secondaire marge-nulle">{DEPART_REPONSE.aide}</p>
+        </div>
+      )}
       <span className="rt-etiquette" id={`${id}-etiquette`}>{REPONSES_TYPES.champ}</span>
       <div
         ref={zone}

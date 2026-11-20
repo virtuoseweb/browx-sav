@@ -812,6 +812,9 @@ const PLAINTE_OU_LITIGE = ['plainte*', 'plaindre', 'arnaque*', 'arnaqu*', 'escro
 // Possessif à distance (« mes prochaines commandes », « mon tout dernier colis ») : le vocabulaire fermé refusait l'adjectif intercalé.
 const POSSESSIF_A = [motif('ma|mon|mes|ta|ton|tes|sa|son|ses', 0)];
 const POSSESSIF_B = [motif('commande|commandes|colis|achat|achats|livraison|livraisons', 0)];
+// Litige seul (plainte, arnaque, avocat, tribunal…), sans la demande de paiement ou de remboursement du veto `paiement_ou_plainte` : sujets laissés à
+// l'équipe par tout proposeur de réponse (core/connaissance-reponse.ts sujetReserveEquipe ; parcours réel du lot K/V, défaut 2).
+export const litigeLu = (texteBrut: string): boolean => motifsDans(PLAINTE_OU_LITIGE, replieDe(texteBrut), 0);
 export const VETOS_FAQ = ['paiement_ou_plainte', 'devise', 'possessif', 'achat_fait', 'hors_orientation', 'plusieurs_questions', 'chiffre'] as const;
 export type VetoFaq = (typeof VETOS_FAQ)[number];
 export function vetosFaq(texteBrut: string): VetoFaq[] {

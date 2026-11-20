@@ -719,6 +719,8 @@ La catégorie est un a priori, jamais une vérité. Effectifs : `formulaire-cont
 
 ### 3.3 Remise au moteur de conversation (lot 3, tranche 2, 2026-11-17, ombre seulement)
 
+Réponse tirée de « Ce que le service sait » (H12 d, lot K4, 2026-11-19) : APRÈS le moteur, sans étape ni changement de sortie. En ombre seule (`jobs/ombre-humain.ts`, interrupteur `connaissance_ombre_active`), le passage d'ombre transmet une copie de la sortie finale à `traiterParLaBase` (`core/connaissance-reponse.ts`) ; une erreur ou une mutation de cette copie ne change rien (compte `base_en_echec`). `main` ne transmet jamais ce crochet (test de source, `jobs/passage-connaissance.test.ts`) ; les 178 sorties de référence restent identiques (`core/route-parite-connaissance.test.ts`). Admissibilité et gardes : `docs/agent-ia.md`, brique 5.
+
 Interrupteur `moteur_actif` (Réglages, administration seule dans les deux sens, coupé par défaut ; seule la valeur `oui` l'ouvre ; aucune carte dans
 l'application). Coupé, le routeur rend exactement les sorties d'avant : les 178 scénarios de `fixtures/routage/scenarios.json` et une entrée par
 intention sans flux, plus six demandes de remboursement en suivi, sont rejoués contre `fixtures/routage/sorties-reference.json`
@@ -747,9 +749,14 @@ comprend le veto remboursement de T1, T10, T11 et T12 (lot voisin, non commité)
   migration 0042) ET hors `MESSAGES_BLOQUES` ; une décision d'étape `moteur_*` n'est jamais planifiée (`jobs/actions.ts`, compte `envoi_refuse_moteur`).
 - **Catalogue H10 et valeurs à renseigner (tranche 3a, 2026-11-17)** : les 67 autres modèles du registre (`docs/decisions-delegation.md`) sont
   déclarés non admissibles, chacun avec ce qui lui manque (`FICHES_NON_ADMISSIBLES`, `core/route/catalogue.ts` : conditions de fait non traduites en
-  prédicats, variables sans source, valeurs de condition sans stockage, étape de rang 2 ou plus, opération Futurlog) ; `admissibles()` ne lit que
+  prédicats, variables sans source, valeurs de condition sans prédicat (stockées depuis le lot V, `valeurs_proposees`, sans effet sur le choix), étape de rang 2 ou plus, opération Futurlog ;
+  T85 est retiré du choix, décision V-T85) ; `admissibles()` ne lit que
   T19 à T22, liste inchangée. Une fiche admissible dont le texte actif garde un marqueur `{A_RENSEIGNER:nom}` (`codesIncomplets`, `store/modeles.ts`)
   sort avec l'étape `moteur_valeur_a_renseigner`, route du jour `exception`, comptée à part (« modèle prêt, valeur à renseigner ») et jamais planifiée.
+  Lot V (H12 a, 2026-11-20) : une valeur proposée utilisable (`core/valeurs.ts` `valeurUtilisable`) remplace son marqueur en un seul point (`appliquerValeurs`),
+  appelé par la porte H8 et l'aperçu de l'équipe seulement ; le texte enregistré garde le marqueur et le rendu d'un envoi ne substitue pas encore
+  (`VALEURS-BRANCHEMENT-RENDU`). Garde : aucun code envoyable ni fiche du catalogue de routage ne déclare de valeur du texte, et aucun module d'envoi
+  n'importe les valeurs (`core/valeurs.test.ts`) ; une fiche qui en déclarerait une fait échouer le test tant que son chemin d'envoi n'applique pas la règle d'usage.
   Aujourd'hui inatteignable : aucune des fiches T19 à T22 ne déclare de valeur à renseigner. T19 à T22 restent dans `MESSAGES_BLOQUES` (rien ne
   devient envoyable). Moteur coupé, les 178 scénarios sont inchangés. `MOTEUR-ROUTES-OMBRE` réglé (tranche 3b) : la ligne `routes_ombre` du rang 1
   garde la sortie du routeur seul (`sortieDuRouteurSeul`, `jobs/ombre-humain.ts` : une étape `moteur_*` qui n'est pas l'exception redevient l'exception

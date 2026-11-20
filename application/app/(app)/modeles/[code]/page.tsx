@@ -23,7 +23,11 @@ import { VARIABLES_PERMISES, empreinteModele, estCodeModele, estCodeNouveau, est
 import { FLUX_DU_CODE } from '../../../../../store/db.ts';
 import { contenuActif, requeteHistorique, requeteRetoursAuFichier, requeteValidationsActives, requeteVersionsActives, validationUtile } from '../../../../../store/modeles.ts';
 import { reglagesAffiches } from '../../../../../store/reglages.ts';
+import { listerReponses } from '../../../../../store/reponses-equipe.ts';
 import { revenir, validerTexte } from '../commandes-modeles.ts';
+import { RangeesValeurs } from '../../../../components/valeurs-modele.tsx';
+import { lireLignesValeurs } from '../../../../../store/valeurs-lecture.ts';
+import { codesDeValeur, REPONSES_RETIREES } from '../../../../../core/valeurs.ts';
 import '../modeles.css';
 import '../../reglages/reglages.css';
 
@@ -121,9 +125,25 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const origine = active !== null && actif === lireMd(fichierDuModele(code), DOSSIER_MODELES_APP);
   const refusEquipe = role !== 'admin' && seule(r.refus) !== undefined ? refusTexteEquipe(seule(r.refus)!, detailLisible(seule(r.detail)), VARIABLES_PERMISES[code]) : null;
   // Valeurs à renseigner (H10) : celles du texte, avec leur description ; celles des conditions, listées seulement (aucune saisie : tranche 6).
-  const manque = aCompleter(code, bloc?.corps ?? '');
-  const valeurs = marqueursDuTexte(bloc?.corps ?? '').map((nom) => ({ nom, description: descriptionValeur(code, nom) }));
-  const editeur = estCodeEquipe(code) && bloc !== null;
+  // Lot V (H12 a) : les valeurs proposées de ce code, dans l'ordre du catalogue ; base sans la table 0051 : aucune ligne, la page d'avant.
+  const ordre = (ficheDuCatalogue(code)?.valeurs ?? []).map((v) => v.nom);
+  // Parcours réel du lot V (défaut 4) : lecture en panne dite sous le titre ; la page reste lisible, sans rangée de valeur.
+  const luesValeurs = await lireLignesValeurs(db).catch(() => null);
+  const lignesValeurs = (luesValeurs ?? []).filter((l) => codesDeValeur(l.cle).includes(code)).sort((a, b) => ordre.indexOf(a.cle) - ordre.indexOf(b.cle));
+  const avecLigne = new Set(lignesValeurs.map((l) => l.cle));
+  // Un seul instant pour la page : l'état d'une valeur (rangée) et ce qui manque au texte se jugent ensemble (parcours réel : 500 après « C'est juste »).
+  const maintenant = new Date();
+  const manque = aCompleter(code, bloc?.corps ?? '', lignesValeurs, maintenant);
+  // Une valeur qui a une ligne se corrige dans sa rangée (historique, vérification), jamais par le champ de l'éditeur.
+  const valeurs = marqueursDuTexte(bloc?.corps ?? '').filter((nom) => !avecLigne.has(nom)).map((nom) => ({ nom, description: descriptionValeur(code, nom) }));
+  const retourValeur = seule(r.valeur) !== undefined && seule(r.cle) !== undefined ? { cle: seule(r.cle)!, issue: seule(r.valeur)! } : null;
+  // Phrase sous le titre : jamais « peut partir » ; à revoir d'abord, puis valeur proposée à vérifier.
+  const phraseValeurs = manque.revoir.length > 0 ? VALEURS_EQUIPE.phraseARevoir : manque.aVerifier.length > 0 ? VALEURS_EQUIPE.pasEncore : null;
+  // Réponse retirée (V-T85, revue adverse du lot V) : ni éditeur, ni validation, ni champ de valeur ; le texte se lit seulement. L'action le refuse aussi.
+  const retiree = Object.hasOwn(REPONSES_RETIREES, code);
+  const editeur = estCodeEquipe(code) && bloc !== null && !retiree;
+  // « Partir d'une réponse enregistrée » (H12 c) : les réponses de l'équipe, lues seulement quand l'éditeur est là.
+  const reponsesEnregistrees = editeur ? await listerReponses(db) : [];
   // Informations proposées par « Ajouter » : jamais un refus prévisible. Le lien du portail seulement si le texte en a déjà un ; T3 garde un seul
   // n° de commande (sa variante sans n° remplace cette ligne) ; le prénom, l'éditeur ne le propose que s'il manque, dans « Bonjour …, ».
   const variables = VARIABLES_PERMISES[code].filter((v) => (v !== 'lien_portail' || (bloc?.corps ?? '').includes('{lien_portail}')) && !(code === 'T3' && v === 'numero_commande'));
@@ -141,6 +161,10 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       {/* Le retour d'un enregistrement vit dans l'éditeur (masqué dès une frappe ou un refus) ; ici seulement s'il n'y a pas d'éditeur. */}
       {retour !== null && (!editeur || valide !== undefined) && <p className="rg-message md-fait rt-message marge-nulle" role="status">{retour}</p>}
       {refusEquipe !== null && <p className="rg-message md-refus rt-message marge-nulle" role="alert">{refusEquipe}</p>}
+      {phraseValeurs !== null && <p className={`rg-message rt-message marge-nulle ${manque.revoir.length > 0 ? 'etat-echec' : 'etat-brouillon'}`} data-phrase-valeurs={manque.revoir.length > 0 ? 'a_revoir' : 'a_verifier'}>{phraseValeurs}</p>}
+      {luesValeurs === null && <p className="rg-message rt-message etat-echec marge-nulle" role="status" data-valeurs-illisibles="">{VALEURS_EQUIPE.lectureEnPanne}</p>}
+      {retiree && <p className="rg-message etat-attention rt-message marge-nulle" data-reponse-retiree="">{VALEURS_EQUIPE.reponseRetiree}</p>}
+      {retiree && bloc !== null && <section className="carte rt-carte" aria-label={REPONSES_TYPES.champ}><p className="md-rendu"><TexteAvecMarqueurs texte={bloc.corps} /></p></section>}
       {editeur && <Validation code={code} attendue={attendue} courante={session?.user?.email ?? ''} incomplet={manque.texte.length > 0} />}
 
       {editeur && (
@@ -150,7 +174,8 @@ export default async function Page({ params, searchParams }: { params: Promise<{
             <p className="marge-nulle">{objet === null ? <span className="secondaire">{REPONSES_TYPES.objetConversation}</span> : <TexteAvecMarqueurs texte={objet} />}</p>
           </div>
           {manque.texte.length > 0 && <p className="rg-message etat-attention marge-nulle" data-a-completer="">{CATALOGUE_EQUIPE.pretSaufValeur}</p>}
-          <EditeurTexte key={attendue} code={code} corps={bloc.corps} attendue={attendue} variables={variables} retour={valide !== undefined ? null : retour} valeurs={valeurs} />
+          <EditeurTexte key={attendue} code={code} corps={bloc.corps} attendue={attendue} variables={variables} retour={valide !== undefined ? null : retour} valeurs={valeurs}
+            depart={reponsesEnregistrees.map((x) => ({ id: x.id, titre: x.titre, texte: x.texte }))} permises={VARIABLES_PERMISES[code]} />
           {manque.condition.length > 0 && (
             <div className="rt-valeurs" data-valeurs-plus-tard="">
               <span className="rt-etiquette">{VALEURS_EQUIPE.plusTardTitre}</span>
@@ -158,6 +183,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
               <ul className="ct-manques">{manque.condition.map((v) => <li key={v.nom}>{v.description}</li>)}</ul>
             </div>
           )}
+          <RangeesValeurs code={code} lignes={lignesValeurs} qui={(a) => quiPourEquipe(a, session?.user?.email ?? '')} retour={retourValeur} maintenant={maintenant} />
         </section>
       )}
 

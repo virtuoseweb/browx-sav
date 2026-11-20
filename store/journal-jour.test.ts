@@ -352,4 +352,48 @@ describe('journal du service : lectures sur Postgres', { skip: URL_BASE ? false 
     assert.doesNotMatch(texte, /1543|motif interne|50,00|44,10|exemple\.test/);
     await base.sql`truncate fiches_remboursement restart identity`;
   });
+
+  it('valeurs proposées (lot V) : à vérifier, à revoir, relecture, « utilisables par le service » à 0 ; rien quand aucune valeur ; aucune valeur dans l’e-mail', async () => {
+    const { poserValeurProposee, suspendreValeur, marquerRelue } = await import('./valeurs.ts');
+    await base.sql`truncate valeurs_proposees, journal_reglages, alertes restart identity`;
+    assert.doesNotMatch(construireRapportQuotidien(await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES)).texte, /[Vv]aleur/);
+    const src = (h: string) => [{ type: 'shopify', url: `https://browxprofessionnel.com/products/${h}`, extrait: 'Deux tubes', lu_le: '2026-11-19' }];
+    await poserValeurProposee(base.db, { cle: 'contenu_lot', valeur: 'Deux tubes de solution', confiance: 'sur', sources: src('duo') });
+    await poserValeurProposee(base.db, { cle: 'organisme_formation', valeur: 'Academie Test', confiance: 'probable', sources: src('formation') });
+    await poserValeurProposee(base.db, { cle: 'gamme_pads_coquillage', valeur: 'Perlina', confiance: 'probable', sources: src('perlina') });
+    await marquerRelue(base.db, 'contenu_lot', new Date(FIN2.getTime() - 2 * JOUR_MS));
+    await suspendreValeur(base.db, 'organisme_formation', 'source_changee', FIN2);
+    // Une valeur confirmée par l'équipe n'est plus « à vérifier ».
+    await poserValeurProposee(base.db, { cle: 'zone_principale', valeur: 'en Espagne', confiance: 'probable', sources: src('zone') });
+    const { verifierValeur } = await import('./valeurs.ts');
+    // Instant explicite (revue adverse du lot V, V1) : jamais l'heure de la machine, sinon le test dépend du jour où il tourne.
+    await verifierValeur(base.db, { cle: 'zone_principale', version: 1, auteur: 'myriam@example.test' }, DANS2);
+    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
+    assert.deepEqual(j.valeurs, { total: 4, aVerifier: 2, aRevoir: 1, prets: 0, derniereRelecture: new Date(FIN2.getTime() - 2 * JOUR_MS) });
+    const texte = construireRapportQuotidien(j).texte;
+    assert.match(texte, /- Réponses avec une valeur proposée, utilisables par le service : 0\.\n- Valeurs proposées, à vérifier : 2\. À voir dans Réponses types\.\n- Valeurs à revoir \(source changée\) : 1\.\n- Relecture des valeurs : pas faite depuis 2 jours\./);
+    assert.doesNotMatch(texte, /Deux tubes|Academie|Perlina|[Rr]éponses prêtes/);
+    await base.sql`truncate valeurs_proposees, journal_reglages, alertes restart identity`;
+  });
+
+  // Revue adverse du lot V (V1) : « C'est juste » n'est pas une relecture. Posée puis confirmée, sans relecture : « jamais faite », jamais « aujourd'hui ».
+  it('valeurs proposées : une confirmation de l’équipe ne compte pas comme relecture', async () => {
+    const { poserValeurProposee, verifierValeur } = await import('./valeurs.ts');
+    await base.sql`truncate valeurs_proposees, journal_reglages, alertes restart identity`;
+    const src = [{ type: 'shopify', url: 'https://browxprofessionnel.com/products/zone', extrait: 'Espagne', lu_le: '2026-11-19' }];
+    await poserValeurProposee(base.db, { cle: 'zone_principale', valeur: 'en Espagne', confiance: 'probable', sources: src });
+    assert.equal(await verifierValeur(base.db, { cle: 'zone_principale', version: 1, auteur: 'myriam@example.test' }, DANS2), 'verifiee');
+    const [l] = await base.sql`select relue_le, verifiee_le from valeurs_proposees where cle = 'zone_principale'`;
+    assert.equal(l!.relue_le, null);
+    assert.notEqual(l!.verifiee_le, null);
+    const j = await lireJournal(base.db, DEBUT2, FIN2, FIN2, LECTURES);
+    assert.equal(j.valeurs?.derniereRelecture, null);
+    assert.equal(j.valeurs?.aVerifier, 0);
+    assert.match(construireRapportQuotidien(j).texte, /- Relecture des valeurs : jamais faite\./);
+    // Huit jours après la confirmation, sans relecture : de nouveau « à vérifier », dit dans le rapport.
+    const plusTard = new Date(DANS2.getTime() + 8 * JOUR_MS);
+    const j2 = await lireJournal(base.db, new Date(plusTard.getTime() - JOUR_MS), plusTard, plusTard, LECTURES);
+    assert.equal(j2.valeurs?.aVerifier, 1);
+    await base.sql`truncate valeurs_proposees, journal_reglages, alertes restart identity`;
+  });
 });

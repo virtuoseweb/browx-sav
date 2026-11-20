@@ -26,6 +26,10 @@ import { CLES_AGENT, sensAgent, valeurAgent } from './agent.ts';
 import { CLE_PLAFOND_COUT } from './appels-ia.ts';
 import { CLE_LECTURE_PIECES, lectureOuverte } from '../core/route/pieces.ts';
 import { CLE_FILS_REJOUES, ombreFilsDeValeur } from './ombre-fils.ts';
+import {
+  CLES_CONNAISSANCE, CLES_CONNAISSANCE_ADMIN, CLE_GESTE_REPONSE_BASE as CLE_GESTE_BASE, CLE_RECHERCHES_PAR_EXECUTION as CLE_RECHERCHES_EXEC,
+  ouvertDeValeur, positionGesteDeValeur, recherchesParExecutionDeValeur,
+} from './connaissance-reglages.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -82,9 +86,19 @@ export { CLE_ECHEANCES };
 // REGLAGES-DELAIS-ECRAN : délai de la relance unique à la cliente, en jours ouvrés (1 à 30, défaut 4 du registre ; store/conversations.ts lireDelais).
 // Réglable par toute l'équipe (H9 : les règles du dossier sont modifiables par l'équipe ; aucun envoi n'en dépend tant que la relance reste en ombre).
 export const CLE_DELAI_RELANCE = CLES_DELAIS.relance;
+// Base de connaissance (H12 c et d, lot K0, store/connaissance.ts) : jobs des fiches Shopify et de la recherche web, mesure en ombre, et position du
+// geste « réponse tirée de la base » (H12 f : coupé, préparé puis confirmé, automatique). Tous absents = coupés. Les quatre `connaissance_*` font
+// travailler l'IA ou lire Shopify : réservés à l'administration dans les deux sens. `geste_reponse_base` : l'équipe baisse (coupe), l'administration
+// monte (confirme) ; `auto` est refusé tant que le lot K8 n'existe pas (auto_non_construit).
+export {
+  CLE_FICHES_CONNAISSANCE, CLE_RECHERCHE_CONNAISSANCE, CLE_RECHERCHES_PAR_EXECUTION, CLE_CONNAISSANCE_EN_OMBRE, CLE_GESTE_REPONSE_BASE,
+} from './connaissance-reglages.ts';
+// Relecture des sources publiques des valeurs proposées (H12 a, lot V, jobs/valeurs-relecture.ts) : seul `oui` ouvre, réservé à l'administration dans
+// les deux sens. Coupée, aucune valeur du service n'est relue, donc aucune n'est utilisable (core/valeurs.ts valeurUtilisable : 7 jours de fraîcheur).
+export const CLE_VALEURS_RELECTURE = 'valeurs_relecture_active';
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
-  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE,
+  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE,
 ];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
@@ -94,7 +108,7 @@ export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage l
 export const MODES_LANCEMENT = ['courant'] as const;
 
 export type CodeRefus =
-  | 'cle_inconnue' | 'valeur_invalide' | 'reserve_admin' | 'confirmation_requise' | 'verification_requise' | 'auteur_invalide';
+  | 'cle_inconnue' | 'valeur_invalide' | 'reserve_admin' | 'confirmation_requise' | 'verification_requise' | 'auteur_invalide' | 'auto_non_construit';
 
 // Code court seulement : l'application l'affiche tel quel, jamais un message du moteur ni une valeur de la base.
 export class RefusReglage extends Error {
@@ -111,8 +125,11 @@ const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
 // Valeur effective par la fonction du moteur qui lit cette clé (absent = position sûre) ; lève sur une valeur inconnue.
 export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR) return brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_GESTE_BASE) return positionGesteDeValeur(brute);
+  if (cle === CLE_RECHERCHES_EXEC) return String(recherchesParExecutionDeValeur(brute));
+  if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return ouvertDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DELAI_RELANCE) return String(delaisDeValeurs((c) => (c === cle ? brute : null)).relance);
   if (cle === CLE_LECTURE_PIECES) return lectureOuverte(brute) ? 'oui' : 'non';
   if (cle === CLE_FILS_REJOUES) return String(ombreFilsDeValeur(brute));
@@ -139,6 +156,8 @@ export function validerReglage(cle: string, valeur: string): string {
     throw new RefusReglage('valeur_invalide');
   }
   if (effective !== valeur) throw new RefusReglage('valeur_invalide');
+  // Position automatique de la réponse tirée de la base : non construite (lot K8, mesure et accord de Simon requis).
+  if (cle === CLE_GESTE_BASE && valeur === 'auto') throw new RefusReglage('auto_non_construit');
   if (cle === CLE_ALERTES_DESTINATAIRES && nbDestinataires(valeur) > MAX_DESTINATAIRES) throw new RefusReglage('valeur_invalide');
   return valeur;
 }
@@ -146,9 +165,12 @@ export function validerReglage(cle: string, valeur: string): string {
 // Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
   if (cle === CLE_ECHEANCES) return apres === 'oui' ? 'depart' : 'arret';
+  if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_RECHERCHES_EXEC) return 'depart'; // réservé à l'administration dans les deux sens (fait travailler l'IA)
+  if (cle === CLE_GESTE_BASE) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; « à confirmer » et « automatique » : administration
   if (cle === CLE_DELAI_RELANCE) return 'arret'; // permis à l'équipe dans les deux sens : un délai ne fait partir aucun e-mail (relance en ombre)
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
@@ -227,7 +249,8 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     const illisible = avantEffectif === null && !(d.cle === 'interrupteur_arret' && apres === 'oui');
     if ((illisible || sensDuChangement(d.cle, avant, apres) === 'depart') && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // L'enquête par dossier (lot IA-2) appelle Claude : réservée à l'administration dans les deux sens (brief U7), couper compris.
-    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES || d.cle === CLE_VALEURS_RELECTURE) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    if (((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(d.cle) || d.cle === CLE_RECHERCHES_EXEC) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     const fermeture = d.cle.startsWith('disjoncteur_') && apres === 'ferme';
     if (fermeture && !d.verifie) throw new RefusReglage('verification_requise');
     await requeteEcrireParametre(tx, d.cle, apres);

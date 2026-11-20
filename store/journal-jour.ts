@@ -27,6 +27,11 @@ import { derniereDecisionDuFil, ficheDeDecision } from './validations.ts';
 import { lireFichesJournal } from './remboursements.ts';
 import type { FichesDuJournal } from './remboursements.ts';
 import { JOURS_CLOTURE_DOSSIER } from './dossiers.ts';
+import { marqueursDe, texteEnvoye } from '../core/modeles.ts';
+import { CATALOGUE } from '../core/route/catalogue.ts';
+import { aConfirmer, pretsAvecValeurProposee, valeursDuTexte } from '../core/valeurs.ts';
+import { codesValides, contenuActif } from './modeles.ts';
+import { lireLignesValeurs } from './valeurs-lecture.ts';
 
 type Lecture = Pick<Db, 'select'>;
 const JOUR_MS = 86_400_000;
@@ -62,6 +67,9 @@ export interface JournalLu {
   attentesConversation?: { attenteDe: string; nombre: number; plusAncienJours: number }[];
   // H9, tranche 5 : fiches de feu vert du remboursement (store/remboursements.ts lireFichesJournal). Absent : aucune lecture (décor de test).
   remboursements?: FichesDuJournal;
+  // H12 a (lot V) : valeurs proposées, état présent (comptes seuls). `prets` : statut strict « prêt avec valeur proposée » (core/valeurs.ts), jamais
+  // « réponses prêtes » au sens large. Absent : aucune lecture (décor de test).
+  valeurs?: { total: number; aVerifier: number; aRevoir: number; prets: number; derniereRelecture: Date | null };
   anomalies: {
     alertes: string[]; envoisEchec: number; envoisIncertains: number; ticketsEchec: number; ticketsIncertains: number; passagesEchec: number;
     sujetsCoupes: string[];
@@ -117,6 +125,25 @@ async function lireFiches(db: Lecture): Promise<JournalLu['fiches']> {
 // demandesEnAttenteCliente) ; ce module ne la redit pas (store ne lit pas application) : l'appelant la passe (page Journal, jobs/recapitulatif.ts).
 export interface LecturesJournal { attenteCliente: (db: Lecture, maintenant: Date) => Promise<{ dossierId: number; depuis: Date }[]> }
 
+// Valeurs proposées (lot V) : une lecture de valeurs_proposees ; le texte actif n'est lu que pour les fiches admissibles qui déclarent une valeur du texte
+// (aucune aujourd'hui).
+export async function lireValeursJournal(db: Lecture, maintenant: Date): Promise<NonNullable<JournalLu['valeurs']>> {
+  const lignes = await lireLignesValeurs(db);
+  const codes = CATALOGUE.map((f) => f.code).filter((c) => valeursDuTexte(c).length > 0);
+  const valides = codes.length === 0 ? new Set<string>() : await codesValides(db);
+  const entrees = await Promise.all(codes.map(async (code) => ({
+    code, admissible: true, valide: valides.has(code), marqueurs: marqueursDe(texteEnvoye(code as never, await contenuActif(db, code as never))),
+  })));
+  const relues = lignes.map((l) => l.relueLe?.getTime() ?? 0).filter((t) => t > 0);
+  return {
+    total: lignes.length,
+    aVerifier: lignes.filter((l) => aConfirmer(l, maintenant)).length,
+    aRevoir: lignes.filter((l) => l.perimeeLe !== null).length,
+    prets: pretsAvecValeurProposee(entrees, lignes, maintenant).length,
+    derniereRelecture: relues.length === 0 ? null : new Date(Math.max(...relues)),
+  };
+}
+
 export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenant: Date, lectures: LecturesJournal): Promise<JournalLu> {
   const dansFenetre = and(gte(decisions.decideLe, debut), lt(decisions.decideLe, fin), not(like(decisions.versionRouteur, '%-rejeu')), decisionLaPlusRecente);
   const lues = await db.select({
@@ -162,7 +189,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     lireObservation(db),
     lireFiches(db),
   ]);
-  const [incomplets, attentesConv, remboursements] = await Promise.all([
+  const [incomplets, attentesConv, remboursements, valeurs] = await Promise.all([
     // Une ligne par demande et par modèle, sur la version d'ombre la plus récente de chaque fil (comme l'onglet Simulé) : ni chaque version rejouée, ni
     // chaque rang d'un même fil ne s'additionnent.
     db.select({ dossierId: decisions.dossierId, code: simulations.codeMessage }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId))
@@ -171,6 +198,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
       .orderBy(decisions.dossierId, simulations.codeMessage),
     dossiersEnAttente(db, maintenant),
     lireFichesJournal(db, debut, fin),
+    lireValeursJournal(db, maintenant),
   ]);
   const [annulees, brouillonsPoses, simules] = await Promise.all([
     db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(envois).where(and(eq(envois.statut, 'annule'), gte(envois.creeLe, debut), lt(envois.creeLe, fin))),
@@ -214,6 +242,7 @@ export async function lireJournal(db: Lecture, debut: Date, fin: Date, maintenan
     modelesIncomplets: [...new Map(incomplets.filter((x) => x.code !== null).map((x) => [`${x.dossierId}:${x.code}`, { dossierId: x.dossierId, code: x.code as string }])).values()],
     attentesConversation: attentesParType(attentesConv.filter((x) => x.source === 'conversation'), maintenant),
     remboursements,
+    valeurs,
     anomalies: {
       alertes: alertesLues.map((a) => a.type),
       envoisEchec: envoisAnormaux.filter((e) => e.statut === 'echec').length,
@@ -309,6 +338,16 @@ export function composerJournal(j: JournalLu, o: OptionsComposition): JournalCom
   // Tranche 3c : un modèle choisi en simulation garde une valeur à renseigner (H10) ; l'équipe la renseigne dans Modèles.
   for (const [code, l] of parCode(j.modelesIncomplets ?? [])) {
     aFaire.push(...ligne(`Modèle prêt, valeur à renseigner, « ${o.nommer(code)} » : ${l.length} (simulation). À compléter dans Réponses types.`, l.map((x) => x.dossierId)));
+  }
+
+  // H12 a (lot V) : valeurs proposées, état présent, dites seulement quand il y en a. « Utilisables par le service » : statut strict (0 aujourd'hui).
+  const v = o.present ? j.valeurs : undefined;
+  if (v !== undefined && v.total > 0) {
+    aFaire.push(...ligne(`Réponses avec une valeur proposée, utilisables par le service : ${v.prets}.`));
+    if (v.aVerifier > 0) aFaire.push(...ligne(`Valeurs proposées, à vérifier : ${v.aVerifier}. À voir dans Réponses types.`));
+    if (v.aRevoir > 0) aFaire.push(...ligne(`Valeurs à revoir (source changée) : ${v.aRevoir}.`));
+    const jours = v.derniereRelecture === null ? null : Math.floor((j.maintenant.getTime() - v.derniereRelecture.getTime()) / JOUR_MS);
+    aFaire.push(...ligne(jours === null ? 'Relecture des valeurs : jamais faite.' : jours === 0 ? 'Relecture des valeurs : faite aujourd’hui.' : `Relecture des valeurs : pas faite depuis ${jours} jour${s(jours)}.`));
   }
 
   const service: LigneJournal[] = [];

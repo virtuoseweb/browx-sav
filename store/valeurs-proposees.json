@@ -1,0 +1,257 @@
+{
+ "version": "h12a-valeurs-2026-11-19-critique+lot-V",
+ "note": "Copie réduite de h12/valeurs.json (hors dépôt) : clé, valeur, confiance et sources relisibles (fiche Shopify publique, page du site) seulement ; aucune référence aux demandes passées. tarif_livraison_zone n'est pas proposée (revue adverse du lot V, V9) : 14,99 € n'est le tarif que de l'Union européenne et rien ne le lie à la zone choisie ; l'équipe l'écrit avec la zone.",
+ "valeurs": [
+  {
+   "cle": "titres_livraison_express",
+   "valeur": [
+    "Livraison Express à Domicile en 24h à 48h (HORS WEEKEND)"
+   ],
+   "confiance": "probable",
+   "sources": [
+    {
+     "type": "web",
+     "url": "https://browxprofessionnel.com/policies/shipping-policy",
+     "extrait": "Livraison Express à Domicile en 24h à 48h (HORS WEEKEND)",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "produit_formation",
+   "valeur": [
+    {
+     "handle": "formation-lash-lift-coreen-en-ligne-la-meilleure-technique",
+     "titre": "Formation Lash Lift Coréen en ligne – Pour les artistes qui veulent sortir du lot",
+     "url": "https://browxprofessionnel.com/products/formation-lash-lift-coreen-en-ligne-la-meilleure-technique"
+    }
+   ],
+   "confiance": "sur",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/formation-lash-lift-coreen-en-ligne-la-meilleure-technique",
+     "extrait": "Formation Lash Lift Coréen en ligne",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "produit_kit_certificat",
+   "valeur": [
+    {
+     "handle": "brow-x-pro-kit-expert-pure-k",
+     "titre": "Brow.X Pro - Kit Experte PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-expert-pure-k"
+    }
+   ],
+   "confiance": "sur",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-expert-pure-k",
+     "extrait": "BONUS UN CERTIFICAT DIGITAL À TÉLÉCHARGER",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "organisme_formation",
+   "valeur": "BrowRenaissance Academy",
+   "confiance": "probable",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/formation-lash-lift-coreen-en-ligne-la-meilleure-technique",
+     "extrait": "avec la BrowRenaissance Academy",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "gamme_video",
+   "valeur": [
+    {
+     "handle": "pure-k-lash-brow-powder-free",
+     "titre": "Brow.X Pro - PURE K Step 1 & 2 Lash & Brow Powder Free",
+     "url": "https://browxprofessionnel.com/products/pure-k-lash-brow-powder-free"
+    },
+    {
+     "handle": "brow-x-pro-kit-decouverte-pure-k",
+     "titre": "Brow.X Pro - Kit Découverte PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-decouverte-pure-k"
+    },
+    {
+     "handle": "brow-x-pro-kit-intermediaire-pure-k",
+     "titre": "Brow.X Pro - Kit Intermédiaire PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-intermediaire-pure-k"
+    },
+    {
+     "handle": "brow-x-pro-kit-expert-pure-k",
+     "titre": "Brow.X Pro - Kit Experte PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-expert-pure-k"
+    }
+   ],
+   "confiance": "probable",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/pure-k-lash-brow-powder-free",
+     "extrait": "Brow.X Pro - PURE K Step 1 & 2 Lash & Brow Powder Free",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "produit_kit_decouverte",
+   "valeur": [
+    {
+     "handle": "brow-x-pro-kit-decouverte-pure-k",
+     "titre": "Brow.X Pro - Kit Découverte PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-decouverte-pure-k"
+    }
+   ],
+   "confiance": "sur",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-decouverte-pure-k",
+     "extrait": "Le Kit Découverte PURE K vous permet de tester le système complet avec les essentiels du protocole : PURE K Step 1 & 2 – Lift & Fix PURE K Balm 1.5",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "contenu_lot",
+   "valeur": "2 tubes de 10 ml de la solution Step 1",
+   "confiance": "sur",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/noemi-innovate-cysteamine-lash-lift-coreen-brow-lift-step-1x2-duo-pack",
+     "extrait": "Le Pack Duo comprend exclusivement : 2 tubes de 10 ml de la solution Step 1",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "produit_lot",
+   "valeur": [
+    {
+     "handle": "noemi-innovate-cysteamine-lash-lift-coreen-brow-lift-step-1x2-duo-pack",
+     "titre": "Noemi - Innovate Cysteamine Lash Lift Coréen & Brow Lift - Step 1x2 - Duo Pack",
+     "url": "https://browxprofessionnel.com/products/noemi-innovate-cysteamine-lash-lift-coreen-brow-lift-step-1x2-duo-pack"
+    }
+   ],
+   "confiance": "sur",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/noemi-innovate-cysteamine-lash-lift-coreen-brow-lift-step-1x2-duo-pack",
+     "extrait": "Le Pack Duo comprend exclusivement : 2 tubes de 10 ml de la solution Step 1",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "gamme_pads_coquillage",
+   "valeur": "Perlina Curvy",
+   "confiance": "probable",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-perlina-curvy-pads-silicone-lash-lift",
+     "extrait": "Pads en Silicone Lash Lift Coquillage",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "produit_pads_coquillage",
+   "valeur": [
+    {
+     "handle": "brow-x-pro-perlina-curvy-pads-silicone-lash-lift",
+     "titre": "Brow.X Pro - Perlina Curvy Pads Lash Lift (10 pièces)",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-perlina-curvy-pads-silicone-lash-lift"
+    }
+   ],
+   "confiance": "probable",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-perlina-curvy-pads-silicone-lash-lift",
+     "extrait": "Pads en Silicone Lash Lift Coquillage",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "produit_rehaussement_coreen",
+   "valeur": [
+    {
+     "handle": "pure-k-lash-brow-powder-free",
+     "titre": "Brow.X Pro - PURE K Step 1 & 2 Lash & Brow Powder Free",
+     "url": "https://browxprofessionnel.com/products/pure-k-lash-brow-powder-free"
+    },
+    {
+     "handle": "brow-x-pro-kit-decouverte-pure-k",
+     "titre": "Brow.X Pro - Kit Découverte PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-decouverte-pure-k"
+    },
+    {
+     "handle": "brow-x-pro-kit-intermediaire-pure-k",
+     "titre": "Brow.X Pro - Kit Intermédiaire PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-intermediaire-pure-k"
+    },
+    {
+     "handle": "brow-x-pro-kit-expert-pure-k",
+     "titre": "Brow.X Pro - Kit Experte PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-expert-pure-k"
+    }
+   ],
+   "confiance": "probable",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/pure-k-lash-brow-powder-free",
+     "extrait": "Système Professionnel Korean Lash Lift & Brow Lamination à la Cystéamine",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  },
+  {
+   "cle": "produit_brow_lift",
+   "valeur": [
+    {
+     "handle": "pure-k-lash-brow-powder-free",
+     "titre": "Brow.X Pro - PURE K Step 1 & 2 Lash & Brow Powder Free",
+     "url": "https://browxprofessionnel.com/products/pure-k-lash-brow-powder-free"
+    },
+    {
+     "handle": "brow-x-pro-kit-decouverte-pure-k",
+     "titre": "Brow.X Pro - Kit Découverte PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-decouverte-pure-k"
+    },
+    {
+     "handle": "brow-x-pro-kit-intermediaire-pure-k",
+     "titre": "Brow.X Pro - Kit Intermédiaire PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-intermediaire-pure-k"
+    },
+    {
+     "handle": "brow-x-pro-kit-expert-pure-k",
+     "titre": "Brow.X Pro - Kit Experte PURE K",
+     "url": "https://browxprofessionnel.com/products/brow-x-pro-kit-expert-pure-k"
+    }
+   ],
+   "confiance": "probable",
+   "sources": [
+    {
+     "type": "shopify",
+     "url": "https://browxprofessionnel.com/products/pure-k-lash-brow-powder-free",
+     "extrait": "Korean Lash Lift & Brow Lamination",
+     "lu_le": "2026-11-19"
+    }
+   ]
+  }
+ ]
+}

@@ -8,6 +8,7 @@
 // Le champ s'appelle `code` (jamais celui des sorties du routeur) : core/route/graphe.test.ts lit les émissions du routeur dans tout core/route/.
 import { MODELES_CATALOGUE } from '../catalogue-modeles.ts';
 import type { ModeleCatalogue } from '../catalogue-modeles.ts';
+import { REPONSES_RETIREES } from '../valeurs.ts';
 import { DESCRIPTION_SOURCE, estSource, SOURCES } from './sources.ts';
 import type { SourceVariable } from './sources.ts';
 import type { CodeMessage, Intention, Route } from './types.ts';
@@ -113,10 +114,13 @@ export function manquesDe(m: ModeleCatalogue): string[] {
   return [
     MANQUE_CONDITIONS,
     ...(variables.length > 0 ? [`variables sans source : ${variables.join(', ')}`] : []),
-    ...(valeursSansStockage.length > 0 ? [`valeurs de condition sans stockage : ${valeursSansStockage.join(', ')} (tranche 6)`] : []),
+    // H12 a (lot V) : ces valeurs ont désormais un stockage (table valeurs_proposees), mais aucun prédicat ne les lit (suite VALEURS-CONDITION).
+    ...(valeursSansStockage.length > 0 ? [`valeurs de condition sans prédicat : ${valeursSansStockage.join(', ')} (tranche 6)`] : []),
     ...(ROLES_RANG_2.has(m.role) || m.etapeApres === 'inchangee' ? ['étape de conversation de rang 2 ou plus (tranche 3c)'] : []),
     ...(m.role === 'ticket' ? ['opération Futurlog hors du moteur (aucune fiche ne déclenche d\'opération)'] : []),
     ...m.manques,
+    // Réponse retirée du choix du moteur (registre, décision V-T85) : son texte n'est pas vrai pour toute valeur saisie.
+    ...(Object.hasOwn(REPONSES_RETIREES, m.code) ? [`retirée du choix du moteur : ${REPONSES_RETIREES[m.code]}`] : []),
   ];
 }
 

@@ -204,7 +204,7 @@ describe('refus : chaque code des unions du code a son mot', () => {
 
 describe('dictionnaire du §4 : mots clés', () => {
   it('navigation, états, boutons et sujets', () => {
-    assert.deepEqual(Object.values(V.NAVIGATION).slice(0, 7), ['Aujourd’hui', 'Demandes', 'Remboursements', 'Clientes', 'Mes chiffres', 'E-mails clientes', 'Réglages']); // lot C : entrée Remboursements
+    assert.deepEqual(Object.values(V.NAVIGATION).slice(0, 8), ['Aujourd’hui', 'Demandes', 'Remboursements', 'Clientes', 'Mes chiffres', 'E-mails clientes', 'Ce que le service sait', 'Réglages']); // lot C : entrée Remboursements ; lot K5 : Ce que le service sait
     assert.equal(V.RECHERCHE_INDICATIF, 'Nom, e-mail ou n° de commande');
     assert.equal(V.MODES_EQUIPE.ombre, 'J’observe');
     assert.equal(V.MODES_EQUIPE.brouillon, 'Je prépare pour essai, rien ne part');

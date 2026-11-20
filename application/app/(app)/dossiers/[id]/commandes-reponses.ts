@@ -18,6 +18,18 @@ import type { RefusReponse, Valeurs } from '../../../../lib/reponses-equipe.ts';
 import { REPONDRE } from '../../../../lib/vocabulaire-repondre.ts';
 import type { ClientEnquete } from '../../../../../core/enquete.ts';
 import { creerReponse } from '../../../../../store/reponses-equipe.ts';
+import { nonCouverteDe, proposerDepuisLaBase } from '../../../../lib/proposer-base.ts';
+import type { DepotProposerBase, InformationUtilisee } from '../../../../lib/proposer-base.ts';
+import {
+  appelsReponseBaseDuJour, depotBase, derniereSortieDuDossier, informationsParIds, informationsRelues, lirePositionGeste, lireReponseBase, reponsePreteDuDossier,
+  candidateDe,
+} from '../../../../../store/connaissance.ts';
+import { empreinteEntrees, MODELE_REPONSE_BASE } from '../../../../../core/connaissance-reponse.ts';
+import { enregistrerAppel } from '../../../../../store/appels-ia.ts';
+import { envoisDuFil } from '../../../../../store/db.ts';
+import { dossier as vueDossier, lecteurSql } from '../../../../../store/vue-client.ts';
+import { resoudreFil } from '../../../../lib/demandes-base.ts';
+import type { Db } from '../../../../../store/db.ts';
 import { roleDe } from '../../../../../store/reglages.ts';
 
 async function membre(): Promise<string> {
@@ -53,7 +65,11 @@ const clientAnthropic = (): ClientEnquete | null => {
 
 const entier = (f: FormData, nom: string): number | null => (/^\d{1,9}$/.test(champ(f, nom)) ? Number(champ(f, nom)) : null);
 
-export interface EtatProposer { statut: 'repos' | 'ok' | 'refus'; texte: string; message: string; restantes: string[]; version: number }
+// `base` (lot K6) : la réponse vient de ce que le service sait ; son id part avec le formulaire d'envoi (origine recalculée par le serveur).
+export interface EtatProposer {
+  statut: 'repos' | 'ok' | 'refus'; texte: string; message: string; restantes: string[]; version: number;
+  base?: { ligneId: number; informations: InformationUtilisee[] } | null; nonCouverte?: boolean;
+}
 
 export async function proposer(avant: EtatProposer, f: FormData): Promise<EtatProposer> {
   await membre();
@@ -62,12 +78,49 @@ export async function proposer(avant: EtatProposer, f: FormData): Promise<EtatPr
   if (dossierId === null) return { statut: 'refus', texte: '', message: REPONDRE.indisponible, restantes: [], version };
   const { db } = base();
   const maintenant = new Date();
+  // Lot K6 : ce que le service sait d'abord (geste « à confirmer » seulement) ; hors sujet ou coupé, le proposeur d'avant.
+  const parBase = await proposerDepuisLaBase(depotProposerBaseReel(db), clientAnthropic(), { dossierId, fil: champ(f, 'fil'), valeurs: valeursPostees(f) })
+    .catch(() => ({ genre: 'refus' as const }));
+  if (parBase.genre === 'ok') return { statut: 'ok', texte: parBase.texte, message: REPONDRE.baseProposee, restantes: parBase.restantes, version, base: { ligneId: parBase.ligneId, informations: parBase.informations } };
+  // « La question est notée » seulement si elle l'a vraiment été (nonCouverteDe) ; sinon « ne sait pas répondre » seul.
+  const etatNonCouverte = nonCouverteDe(parBase);
+  const nonCouverte = etatNonCouverte !== null;
+  const phraseNonCouverte = etatNonCouverte === 'notee' ? REPONDRE.baseNonCouverte : REPONDRE.baseNonCouverteSansNote;
   const issue = await proposerPourLaDemande(
     depotProposerReel(db, { enquete: (id) => enqueteCodeeDuDossier(id, maintenant), message: dernierMessageDeLaCliente, modele: modeleActif(db) }),
     clientAnthropic(), { dossierId, fil: champ(f, 'fil'), maintenant, valeurs: valeursPostees(f) },
   ).catch(() => ({ ok: false as const, refus: 'indisponible' as const }));
-  if (!issue.ok) return { statut: 'refus', texte: '', message: REPONDRE[issue.refus === 'sans_message' ? 'sansMessage' : issue.refus], restantes: [], version };
-  return { statut: 'ok', texte: issue.texte, message: REPONDRE.proposee, restantes: issue.restantes, version };
+  if (!issue.ok) return { statut: 'refus', texte: '', message: nonCouverte ? phraseNonCouverte : REPONDRE[issue.refus === 'sans_message' ? 'sansMessage' : issue.refus === 'reserve_equipe' ? 'reserveEquipe' : issue.refus], restantes: [], version, nonCouverte };
+  return { statut: 'ok', texte: issue.texte, message: nonCouverte ? `${phraseNonCouverte} ${REPONDRE.proposee}` : REPONDRE.proposee, restantes: issue.restantes, version, nonCouverte };
+}
+
+// Dépôt réel de la réponse tirée de la base (lot K6) : lectures du magasin, coût `reponse_base` dans appels_ia (sans passage).
+function depotProposerBaseReel(db: Db): DepotProposerBase {
+  const lireLigne = async (id: number) => {
+    const l = await lireReponseBase(db, id);
+    return l === null ? null : { id: l.id, gabarit: l.gabarit, entrees: l.entrees, empreinteEntrees: l.empreinteEntrees };
+  };
+  const filDe = async (dossierId: number, fil: string): Promise<string | null> => {
+    const v = await vueDossier(lecteurSql(db), dossierId);
+    return v === null ? null : resoudreFil(v.fils, fil);
+  };
+  return {
+    geste: () => lirePositionGeste(db),
+    sortie: (id) => derniereSortieDuDossier(db, id),
+    message: dernierMessageDeLaCliente,
+    // Premier message : aucune réponse de notre part sur le fil (sinon la cliente répond à une conversation, la base ne s'en mêle pas).
+    premierMessage: async (id, fil) => {
+      const filId = await filDe(id, fil);
+      return filId !== null && (await envoisDuFil(db, filId)).nos.messageIds.length === 0;
+    },
+    reponsePrete: async (id) => { const l = await reponsePreteDuDossier(db, id); return l === null ? null : lireLigne(l.id); },
+    ligne: lireLigne,
+    // Encore candidates : même règle SQL que la recherche (store/connaissance.ts candidatesParIds) ; une information web À vérifier ne l'est jamais.
+    informations: (ids) => informationsRelues(db, ids, 'confirme'),
+    empreinte: async (ids) => { const lues = await informationsParIds(db, ids); return lues.length === 0 ? null : empreinteEntrees(lues.map(candidateDe)); },
+    appelsJour: () => appelsReponseBaseDuJour(db, new Date()),
+    base: depotBase(db, (jetons) => enregistrerAppel(db, { usage: 'reponse_base', modele: MODELE_REPONSE_BASE, jetons })),
+  };
 }
 
 // Lot L3 : « Voir la réponse que le service aurait écrite ». Même relecture de la session, mêmes lectures et mêmes gardes que `proposer` (lib/proposer-reponse.ts) ;

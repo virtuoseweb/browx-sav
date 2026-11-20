@@ -71,6 +71,14 @@ jobs:
           node-version: '25.9.0'
           cache: npm
       - run: npm ci
+      # Lot V (H12 a) : relecture des sources publiques des valeurs proposées, coupée tant que valeurs_relecture_active n'est pas à « oui ». Délai propre
+      # de 2 minutes (le job entier en a 5, que continue-on-error ne protège pas) ; un échec n'empêche jamais le rapport.
+      - name: Relecture des valeurs proposées
+        run: node jobs/valeurs-relecture.ts
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: Rapport quotidien (depuis le dernier rapport)
         run: node jobs/recapitulatif.ts
         env:

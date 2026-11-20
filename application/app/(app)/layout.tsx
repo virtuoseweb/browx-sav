@@ -12,7 +12,7 @@ import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { auth, signOut } from '../../auth.ts';
-import { Compteur, CompteurRemboursements, EtatService } from '../../components/etat-service.tsx';
+import { Compteur, CompteurConnaissance, CompteurRemboursements, EtatService } from '../../components/etat-service.tsx';
 import { CoquilleNavigation } from '../../components/navigation.tsx';
 import { Recherche } from '../../components/recherche.tsx';
 import { agentBoutiqueOuvert } from '../../components/agent-boutique.ts';
@@ -40,6 +40,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       compte={compte} email={session?.user?.email ?? ''} recherche={<Suspense fallback={<Recherche />}><ChampBarre /></Suspense>} menu={menuDe(role)}
       compteurs={{
         remboursements: <Suspense fallback={null}><CompteurRemboursements /></Suspense>,
+        connaissance: <Suspense fallback={null}><CompteurConnaissance /></Suspense>,
         ...(role === 'admin' ? {
           urgentes: <Suspense fallback={null}><Compteur de="urgentes" /></Suspense>,
           alertes: <Suspense fallback={null}><Compteur de="alertes" /></Suspense>,

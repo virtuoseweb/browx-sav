@@ -185,8 +185,7 @@ Le bloc « Ce que j’ai vérifié » s’enrichit :
 Si la cliente écrit de nouveau, ou si le service ne peut pas envoyer une réponse, la conclusion et « À faire » disparaissent jusqu’à la prochaine enquête. Les autres lignes restent.
 Quand la demande est réglée, « À faire » et « Réponse type conseillée » disparaissent.
 
-Aucun texte n’est écrit à votre place dans « Votre réponse ». Le service conseille, vous décidez.
-Une proposition de réponse est en préparation chez Simon. Même quand il l’aura ouverte, elle ne s’affichera pas encore sur cette page.
+Rien n’est écrit à votre place dans « Votre réponse » tant que vous ne cliquez pas « Proposer une réponse » (voir « Répondre »). Le service conseille, vous décidez.
 
 ### Répondre
 
@@ -197,6 +196,8 @@ Une proposition de réponse est en préparation chez Simon. Même quand il l’a
 Une notification dit : « Envoi en cours, il part dans quelques minutes. » Ou : « Envoi en cours. Il partira avec la tournée de 11 h ou de 16 h. »
 **Annuler** est possible tant que la réponse n’a pas commencé à partir, dans le bloc « Répondre » ou dans la notification.
 Si la page est restée ouverte longtemps, rechargez-la : un « Annuler » encore affiché peut répondre « Trop tard ».
+
+**Proposer une réponse.** Dans « Répondre », ce bouton écrit un texte dans « Votre réponse ». Rien ne part : relisez-le, corrigez-le, puis cliquez « Envoyer » si vous le gardez. Quand Simon a ouvert les réponses tirées de « Ce que le service sait » (voir la partie 12 bis), une question simple sur un produit ou sur la boutique reçoit d’abord un texte écrit à partir de ces informations : l’étiquette « Tirée de ce que le service sait, à relire » le dit, et « Informations utilisées » donne le lien de chaque information, avec « à vérifier » si personne ne l’a encore vérifiée. Si le service ne sait pas répondre, l’écran dit « Le service ne sait pas encore répondre. La question est notée : elle sera cherchée. », et la question arrive dans « Questions sans réponse ». Quand la question ne peut pas être notée (elle parle de santé, cite un nom ou recopie le message), l’écran dit seulement « Le service ne sait pas répondre à cette demande. » Quand le bouton est grisé, la raison s’écrit dessous. Pour une demande qui parle de santé (allergie, brûlure, grossesse) ou d’un litige (plainte, avocat), aucun texte n’est proposé : l’écran dit « Cette demande parle de santé ou d’un litige : je ne propose pas de réponse. Répondez vous-même, avec soin. » Dans Réglages, la rangée « Réponses tirées de ce que le service sait » dit si elles sont ouvertes ; « Couper » les arrête, seul Simon peut les rouvrir.
 
 Juste avant l’envoi, le service relit la conversation. Si la cliente a écrit entre-temps, rien ne part.
 - Si son message est déjà arrivé quand vous cliquez, l’écran dit : « La cliente a écrit entre-temps. Relisez son message avant d’envoyer. »
@@ -417,7 +418,27 @@ L’application refuse aussi un lien qui ne commence pas par « https:// », des
 
 **Autres réponses types.** Sous la liste, les réponses écrites pour les autres situations (livraison, commande, réclamation, remboursement, formations, produits, partenariat, rappels), rangées par famille. Elles ne servent pas encore : aucune ne part ni n’est essayée aujourd’hui. Le choix « À compléter » n’affiche que celles qui attendent une valeur que vous pouvez écrire, avec leur nombre. Les informations « À préciser plus tard, par Simon » sont listées à part et ne comptent pas.
 
+**Valeurs proposées par le service.** Pour certaines cases « À renseigner », le service a cherché la valeur sur le site de la boutique (fiche d’un produit, page « Livraison »). Sur la réponse, « Valeurs proposées par le service » les montre une à une : la valeur, d’où elle vient (avec le lien et le jour de lecture) et son état : « Proposée par le service, à vérifier », « Vérifiée par … le … » ou, pour une valeur que vous avez écrite, « Écrite par … le … ». « C’est juste » la confirme ; pour la corriger, écrivez la bonne valeur et cliquez « Enregistrer » ; « Ne plus utiliser » (avec la case cochée) la retire et la case revient dans le texte. Un montant, comme les frais de livraison, ou une consigne d’application n’est jamais utilisé sans votre « C’est juste ». Votre « C’est juste » vaut pour 7 jours : ensuite, tant que le site n’a pas été relu, la valeur affiche « à confirmer de nouveau » et le bouton « C’est juste » revient. Si la page du site change, la valeur est suspendue et marquée « à revoir » ; confirmez-la ou corrigez-la. Ces réponses ne partent pas encore : la page le dit. Dans la liste, « À vérifier » n’affiche que les réponses dont une valeur attend votre geste, avec leur nombre ; le Journal du jour les compte aussi.
+
+**Ce qu’il me manque pour répondre seule.** En bas de la page « Réponses types », les informations qui ne se trouvent pas sur le site, de la plus demandée à la moins demandée, chacune avec son champ. Écrivez celles que vous connaissez et cliquez « Enregistrer » : elles sont gardées comme écrites par vous. Une information déjà écrite dans le texte de la réponse n’y figure plus. Un montant s’écrit comme « 14,99 € », ici comme dans le texte d’une réponse ; les frais de livraison de « Livraison dans un pays et ses îles » s’écrivent avec le pays, le service n’en propose aucun. Un document à joindre (PDF) ne s’ajoute pas encore ici. La réponse « Marque non distribuée » ne sert plus telle quelle : sa page ne se modifie pas, Simon la réécrira. Si la page dit « Les valeurs proposées ne peuvent pas être lues pour l’instant », réessayez dans quelques minutes : les comptes « à vérifier » ne sont pas faits.
+
 **Valeurs à renseigner.** Certaines réponses gardent une case « À renseigner », par exemple le pays desservi ou le lien d’une formation. Tant qu’une case reste dans le texte, la réponse ne part jamais. Pour la remplir : ouvrez la réponse, écrivez la valeur dans « Valeurs à renseigner » (un lien commence par « https:// »), cochez la confirmation et enregistrez. Une valeur fait au plus 120 signes (300 pour un lien) ; une adresse internet n’est acceptée que dans un champ de lien ; enregistrer sans aucune valeur écrite est refusé avec un message qui le dit. Ne retirez pas la case du texte : c’est la valeur écrite qui la remplace. Les informations « À préciser plus tard » (noms reconnus, produit du catalogue, pièce jointe) ne se saisissent pas encore ici.
+
+## 12 bis. Ce que le service sait
+
+Le menu « Ce que le service sait » montre les informations dont le service se sert pour répondre aux questions simples : ce que contient un kit, comment utiliser un produit, si Brow.X a une boutique. Le chiffre à côté du menu compte les informations « À vérifier ».
+
+En haut, quatre chiffres : ajoutées cette semaine, à vérifier, vérifiées, questions sans réponse. Puis « Ajouté cette semaine », « Questions sans réponse » et « Toutes les informations ». Chaque information dit d’où elle vient : « Fiche produit Shopify », « Recherche sur internet » ou « Votre équipe ».
+
+- **Ajouter.** « Ajouter une information », écrivez la question type (telle qu’une cliente la poserait) et la réponse, choisissez un produit si elle en concerne un, ajoutez si besoin une source (une adresse https par ligne, cinq au plus), puis « Ajouter cette information ». Une information écrite par l’équipe est vérifiée tout de suite. Une source qui ne commence pas par « https:// » est refusée avant l’envoi : ce que vous avez écrit reste dans la page.
+- **Répondre à une question de cliente.** Dans « Questions sans réponse », « Répondre moi-même » ouvre le formulaire avec la question déjà écrite. Une fois l’information ajoutée, la question sort de la liste.
+- **Préciser.** Ouvrez une information, corrigez le texte, puis « Enregistrer ». Si quelqu’un l’a modifiée, vérifiée ou écartée entre-temps, rien n’est enregistré et l’écran dit « Quelqu’un vient de modifier cette information. Rechargez la page. »
+- **Vérifier.** Sur une information « À vérifier », relisez-la puis cliquez « Vérifier » : le texte est juste, le service pourra s’en servir.
+- **Écarter.** « Écarter », cochez « Je confirme : le service ne s’en servira plus », puis « Écarter ». « Rétablir » la fait revenir, à vérifier.
+- **Revenir en arrière.** « Les changements de cette information » liste chaque geste, avec qui et quand. Ouvrez une version plus ancienne puis « Revenir à cette version » : son texte revient, à vérifier.
+- **Chercher.** Sous « Toutes les informations », tapez un mot, choisissez un produit, un état ou une origine, puis « Filtrer ».
+
+L’application refuse un texte qui contient une adresse e-mail, un téléphone, un numéro de commande, un prénom après « Bonjour » ou des accolades : écrivez une réponse valable pour toutes les clientes. Une information qui parle de santé porte « Santé : l’équipe répond toujours » : le service ne s’en sert jamais pour répondre.
 
 ## 13. En cas de problème
 

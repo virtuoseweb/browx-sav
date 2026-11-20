@@ -4,7 +4,7 @@
 // Règle de sûreté : une écriture qui échoue ne lève JAMAIS (elle rend faux, avec un code court) : le journal des coûts ne change aucune décision
 // et n'arrête aucun passage.
 import { sql } from 'drizzle-orm';
-import { VERSION_TARIF, coutUsd, modeleConnu, PRICES } from '../core/prix-claude.ts';
+import { PRIX_RECHERCHE_WEB_USD, VERSION_TARIF, coutUsd, modeleConnu, PRICES } from '../core/prix-claude.ts';
 import type { UsageFacture } from '../core/prix-claude.ts';
 import { appelsIa } from './schema-appels-ia.ts';
 import type { UsageIA } from './schema-appels-ia.ts';
@@ -32,6 +32,8 @@ export interface AppelIA {
   jetons: UsageFacture;
   passageId?: number | null;
   le?: Date;
+  // Recherches web facturées par la requête (usage `connaissance`, `usage.server_tool_use.web_search_requests`) : 0,01 $ chacune, en plus des jetons.
+  recherchesWeb?: number;
 }
 
 const NATURES = [['entree', 'inputTokens'], ['cache_ecriture', 'cacheCreationTokens'], ['cache_lecture', 'cacheReadTokens'], ['sortie', 'outputTokens']] as const;
@@ -40,11 +42,14 @@ const total = (u: UsageFacture): number => u.inputTokens + u.outputTokens + u.ca
 // Une ligne par appel ou lot. Ne lève jamais : faux si rien n'a pu être écrit (modèle sans prix, base indisponible).
 export async function enregistrerAppel(db: Pick<Db, 'insert'>, a: AppelIA, journal: (ligne: string) => void = console.error): Promise<boolean> {
   try {
-    if (total(a.jetons) === 0) return true; // aucun jeton facturé : rien à écrire, rien d'échoué
+    const recherches = a.recherchesWeb ?? 0;
+    if (!Number.isInteger(recherches) || recherches < 0) throw new Error('recherches_invalides');
+    if (total(a.jetons) === 0 && recherches === 0) return true; // rien de facturé : rien à écrire, rien d'échoué
     if (!modeleConnu(a.modele)) throw new Error('modele_sans_prix');
     await db.insert(appelsIa).values({
       usage: a.usage, modele: a.modele, jetonsEntree: a.jetons.inputTokens, jetonsCacheEcriture: a.jetons.cacheCreationTokens,
-      jetonsCacheLecture: a.jetons.cacheReadTokens, jetonsSortie: a.jetons.outputTokens, coutUsd: coutUsd(a.modele, a.jetons).toFixed(6),
+      jetonsCacheLecture: a.jetons.cacheReadTokens, jetonsSortie: a.jetons.outputTokens,
+      coutUsd: (coutUsd(a.modele, a.jetons) + recherches * PRIX_RECHERCHE_WEB_USD).toFixed(6), recherchesWeb: recherches,
       versionTarif: VERSION_TARIF, passageId: a.passageId ?? null, ...(a.le === undefined ? {} : { le: a.le }),
     });
     return true;

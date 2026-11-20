@@ -39,6 +39,8 @@ export const LIBELLE_USAGE: Record<string, string> = {
   sous_categorie: 'Détail de « Autre »',
   pieces: 'Lecture des pièces jointes',
   moteur: 'Choix d’un modèle par l’IA (mesure)',
+  connaissance: 'Recherche sur internet (ce que le service sait)',
+  reponse_base: 'Réponse tirée de ce que le service sait',
   enquete: 'Enquête et proposition de réponse',
   agent: 'Agent SAV',
   juge: 'Juge de concordance',
