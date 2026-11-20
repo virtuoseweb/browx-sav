@@ -3,7 +3,7 @@
 // n'est gardée que par son empreinte HMAC, `detail` est un code court, `motif_refus` est écrit par l'équipe et n'entre dans aucun journal.
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex } from 'drizzle-orm/pg-core';
-import { CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, MESURES_GESTE, POSITIONS_FICHE, TYPES_GESTE, VOIES_GESTE } from '../core/gestes.ts';
+import { CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, MESURES_GESTE, MOTIFS_ATTENTE, POSITIONS_FICHE, REPONSES_VUES, TYPES_GESTE, VOIES_GESTE } from '../core/gestes.ts';
 import type { LigneRenvoi } from '../core/gestes.ts';
 import { decisions, dossiers, fils, tickets } from './schema.ts';
 
@@ -43,6 +43,12 @@ export const gestes = pgTable('gestes', {
   commandeRenvoi: text('commande_renvoi'),
   detail: text('detail'), // code court (^[a-z0-9_]{1,60}$), jamais un texte de Shopify ou de Futurlog
   mesure: text('mesure'),
+  // Migration 0053 (H13, C6) : réponse montrée en entier sur la fiche puis cliquée (« texte vu ») : code, heure et auteur, ensemble ou nuls ; jamais
+  // déduite d'un constat. `motif_attente` : pourquoi une fiche automatique attend un clic (code court).
+  reponseVueCode: text('reponse_vue_code'),
+  reponseVueLe: instant('reponse_vue_le'),
+  reponseVuePar: text('reponse_vue_par'),
+  motifAttente: text('motif_attente'),
   mesureLe: instant('mesure_le'),
   creeLe: instant('cree_le').notNull().defaultNow(),
   faitLe: instant('fait_le'),
@@ -56,7 +62,7 @@ export const gestes = pgTable('gestes', {
   check('gestes_message_gmail', sql`char_length(${t.messageGmail}) between 1 and 200`),
   check('gestes_type', sql`${t.type} in (${liste(TYPES_GESTE)})`),
   check('gestes_voie', sql`${t.voie} in (${liste(VOIES_GESTE)})`),
-  check('gestes_type_voie', sql`case ${t.type} when 'annulation' then ${t.voie} in ('cancelorder', 'ticket_f6') when 'adresse' then ${t.voie} = 'ticket_f7' when 'renvoi' then ${t.voie} = 'ordercreate' else false end`),
+  check('gestes_type_voie', sql`case ${t.type} when 'annulation' then ${t.voie} = 'ticket_f6' when 'adresse' then ${t.voie} = 'ticket_f7' when 'renvoi' then ${t.voie} = 'ordercreate' else false end`),
   check('gestes_etat', sql`${t.etat} in (${liste(ETATS_GESTE)})`),
   check('gestes_etape', sql`${t.etape} is null or ${t.etape} in (${liste(ETAPES_GESTE)})`),
   check('gestes_position', sql`${t.position} in (${liste(POSITIONS_FICHE)})`),
@@ -71,6 +77,9 @@ export const gestes = pgTable('gestes', {
   check('gestes_auteurs', sql`coalesce(char_length(${t.confirmePar}), 1) between 1 and 200 and coalesce(char_length(${t.refusePar}), 1) between 1 and 200
     and coalesce(char_length(${t.sansObjetPar}), 1) between 1 and 200 and coalesce(char_length(${t.constatPar}), 1) between 1 and 200`),
   check('gestes_motif', sql`${t.motifRefus} is null or char_length(${t.motifRefus}) between 3 and 500`),
+  check('gestes_reponse_vue', sql`(${t.reponseVueCode} is null) = (${t.reponseVueLe} is null) and (${t.reponseVueLe} is null) = (${t.reponseVuePar} is null)
+    and (${t.reponseVueCode} is null or ${t.reponseVueCode} in (${liste(REPONSES_VUES)})) and coalesce(char_length(${t.reponseVuePar}), 1) between 1 and 200`),
+  check('gestes_motif_attente', sql`${t.motifAttente} is null or ${t.motifAttente} in (${liste(MOTIFS_ATTENTE)})`),
   check('gestes_constat_traces', sql`(${t.constat} is null) = (${t.constatPar} is null) and (${t.constatPar} is null) = (${t.constatLe} is null)`),
   // Chaque état porte exactement ses traces (même texte que la migration 0052).
   check('gestes_traces', sql`case ${t.etat}

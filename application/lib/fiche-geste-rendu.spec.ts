@@ -69,7 +69,7 @@ describe('fiche à confirmer', () => {
     assert.match(html, /data-geste="confirmer"[^]*?<input type="checkbox" required="" name="confirme" value="oui"\/>/);
     assert.match(html, /data-lien-shopify/);
   });
-  for (const motif of ['position_coupee', 'preuve_manquante', 'reglages_illisibles', 'envoi_manuel_coupe', 'arret'] as const) {
+  for (const motif of ['position_coupee', 'sans_suite', 'reglages_illisibles', 'envoi_manuel_coupe', 'arret'] as const) {
     it(`clic fermé (${motif}) : aucun bouton principal ni formulaire de confirmation, la raison est dite`, () => {
       const html = rendre(props(geste(), { clic: { permis: false, motif } }));
       assert.equal(compte(html, /bouton-principal/g), 0);
@@ -183,11 +183,125 @@ describe('revue du lot D : la fiche dit ce qui se passe vraiment', () => {
   });
 });
 
+describe('H13 : fiche née en automatique et étapes faites par une personne', () => {
+  const annul = { type: 'annulation' as const, voie: 'ticket_f6' as const, empreinteAdresse: null, paysGarde: null };
+  it('automatique sans clic, porte automatique fermée : UN bouton de confirmation sous la porte « à confirmer » ; ouverte : « Lancé par le service »', () => {
+    const g = geste({ ...annul, etat: 'confirme', etape: 'ticket_f6', position: 'auto' });
+    const html = rendre(props(g, { clic: { permis: true, confirmer: true } }));
+    assert.equal(compte(html, /data-confirmer-geste=/g), 1);
+    assert.match(html, /data-geste="confirmer"[^]*?<input type="checkbox" required="" name="confirme" value="oui"/);
+    assert.ok(texte(html).includes(GESTE.autoEnAttente));
+    // La réponse que ce clic fera partir est montrée avant lui (le clic vaut « texte vu »).
+    const avec = rendre(props(g, { clic: { permis: true, confirmer: true }, reponse: { etat: 'ok', texte: 'Votre annulation est prise en compte.', quand: 'clic' } }));
+    assert.match(avec, /data-reponse-geste="ok"[^]*data-geste="confirmer"/);
+    const ouverte = texte(rendre(props(g, { clic: { permis: true } })));
+    assert.ok(ouverte.includes(GESTE.confirmeAuto));
+    assert.ok(ouverte.includes(GESTE.jeMEnOccupe));
+    assert.ok(!ouverte.includes(GESTE.autoEnAttente));
+    assert.equal(compte(rendre(props(g, { clic: { permis: true } })), /data-confirmer-geste=/g), 0);
+  });
+  it('annulation dans Shopify par une personne : la consigne, le lien, et je relis seul ; jamais « Je m’en occupe » seul', () => {
+    const html = rendre(props(geste({ ...annul, etat: 'confirme', etape: 'annulation_shopify_main', confirmePar: 'myriam@exemple.test', confirmeLe: T })));
+    assert.ok(texte(html).includes(GESTE.etapeEnCours.annulation_shopify_main));
+    assert.match(GESTE.etapeEnCours.annulation_shopify_main, /sans rembourser/);
+    assert.match(html, /data-lien-shopify/);
+    assert.match(html, /data-etape-en-cours="annulation_shopify_main"/);
+  });
+  it('attente du transporteur et annulation lancée dans Shopify : dit, sans bouton', () => {
+    const adr = rendre(props(geste({ etat: 'confirme', etape: 'attente_transporteur', ticketId: 4, constat: 'futurlog_fait', confirmePar: 'myriam@exemple.test', confirmeLe: T })));
+    assert.ok(texte(adr).includes(GESTE.etapeEnCours.attente_transporteur));
+    const job = rendre(props(geste({ ...annul, etat: 'confirme', etape: 'ordercancel_job', confirmePar: 'myriam@exemple.test', confirmeLe: T })));
+    assert.ok(texte(job).includes(GESTE.etapeEnCours.ordercancel_job));
+    for (const h of [adr, job]) assert.equal(compte(h, /data-confirmer-geste=/g), 0);
+    for (const e of Object.values(GESTE.etapeEnCours)) assert.deepEqual(trouverMotsInterdits(e).map((m) => m.mot), [], e);
+  });
+});
+
+describe('revue H13 (M10) : « Je reprends la main » sur les étapes qui attendent', () => {
+  const c = { confirmePar: 'myriam@exemple.test', confirmeLe: T };
+  it('annulation à faire dans Shopify, attente du transporteur, renvoi à créer ou à expédier : le bouton est là, même porte fermée', () => {
+    for (const [type, voie, etape] of [['annulation', 'ticket_f6', 'annulation_shopify_main'], ['adresse', 'ticket_f7', 'attente_transporteur'],
+      ['renvoi', 'ordercreate', 'renvoi_shopify_main'], ['renvoi', 'ordercreate', 'attente_expedition_renvoi']] as const) {
+      const g = geste({ type, voie, etape, etat: 'confirme', ticketId: voie === 'ordercreate' ? null : 4, ...c });
+      for (const clic of [PERMIS, { permis: false, motif: 'position_coupee' } as const]) {
+        const html = rendre(props(g, { clic }));
+        assert.match(html, /data-geste="constat_repris"[^]*?name="constat" value="repris"/, etape);
+        assert.equal(compte(html, /data-constat-geste="repris"/g), 1, etape);
+      }
+    }
+  });
+  it('jamais pendant un appel ni orderCancel lancé', () => {
+    for (const etape of ['ordercancel_apres_f6', 'ordercancel_job', 'ticket_f6'] as const) {
+      const html = rendre(props(geste({ type: 'annulation', voie: 'ticket_f6', etape, etat: 'confirme', empreinteAdresse: null, paysGarde: null, ...c })));
+      assert.doesNotMatch(html, /data-constat-geste="repris"/, etape);
+    }
+  });
+  it('repris : qui et quand', () => {
+    const t = texte(rendre(props(geste({ etat: 'sans_objet', etape: null, detail: 'repris', sansObjetLe: T, constat: 'repris', constatPar: 'cindy@exemple.test', constatLe: T, ...c }))));
+    assert.ok(t.includes(GESTE.constatRepris('cindy@exemple.test', 'le 18/11 à 10 h 30')));
+  });
+});
+
+describe('revue H13 (M12) : « Ce que je vais faire » d’une annulation suit les réglages', () => {
+  const annul = geste({ type: 'annulation', voie: 'ticket_f6', etape: 'ticket_f6', empreinteAdresse: null, paysGarde: null });
+  it('chaque combinaison est dite ; sans réglages lus, rien n’est promis sur qui annule ni qui rembourse', () => {
+    for (const annulation of ['service', 'personne'] as const) {
+      for (const remboursement of ['coupe', 'personne', 'service_au_clic', 'service_seul'] as const) {
+        const t = texte(rendre(props(annul, { suiteAnnulation: { annulation, remboursement } })));
+        assert.ok(t.includes(GESTE.etapesAnnulation.annulation[annulation]), annulation);
+        assert.ok(t.includes(GESTE.etapesAnnulation.remboursement[remboursement]), remboursement);
+        assert.deepEqual(trouverMotsInterdits(t), []);
+      }
+    }
+    const t = texte(rendre(props(annul)));
+    for (const e of GESTE.etapes.ticket_f6) assert.ok(t.includes(e), e);
+    for (const e of [...Object.values(GESTE.etapesAnnulation.annulation), ...Object.values(GESTE.etapesAnnulation.remboursement)]) assert.ok(!t.includes(e), e);
+  });
+  it('une adresse ignore la suite d’annulation', () => {
+    const t = texte(rendre(props(geste(), { suiteAnnulation: { annulation: 'service', remboursement: 'service_seul' } })));
+    assert.ok(!t.includes(GESTE.etapesAnnulation.remboursement.service_seul));
+  });
+});
+
+describe('revue H13 (M11) : issue inconnue de l’annulation dans Shopify', () => {
+  const c = { confirmePar: 'myriam@exemple.test', confirmeLe: T, type: 'annulation' as const, voie: 'ticket_f6' as const, empreinteAdresse: null, paysGarde: null, etat: 'ambigu' as const, etape: null };
+  it('après « Futurlog a annulé » : regarder dans Shopify, remboursement à la main ; demande F6 ambiguë : MyFuturLog', () => {
+    const t = texte(rendre(props(geste({ ...c, detail: 'ordercancel_apres_f6_ambigu' }))));
+    assert.ok(t.includes(GESTE.ambiguOrderCancel));
+    assert.ok(!t.includes('MyFuturLog'));
+    assert.match(t, /remboursement vous-même/);
+    assert.deepEqual(trouverMotsInterdits(t), []);
+    const f6 = texte(rendre(props(geste({ ...c, detail: 'ticket_f6_ambigu' }))));
+    assert.ok(f6.includes(GESTE.ambiguDe.ticket_f6));
+  });
+});
+
+describe('revue H13 (M8) : « Fait » d’une annulation dit ce qui suit', () => {
+  const annul = { type: 'annulation' as const, voie: 'ticket_f6' as const, empreinteAdresse: null, paysGarde: null, etat: 'fait' as const, etape: null, faitLe: T, confirmePar: 'myriam@exemple.test', confirmeLe: T };
+  it('remboursé par effet de bord, paiement libéré, remboursement coupé : jamais « le remboursement suit sur sa propre fiche »', () => {
+    const attendu: Record<string, RegExp> = { rembourse_par_annulation: /indique un remboursement/, paiement_libere: /rien à rembourser/, remboursement_a_faire: /faites-le vous-même dans Shopify/, statut_financier_inattendu: /regardez le remboursement/ };
+    for (const [detail, motif] of Object.entries(attendu)) {
+      const html = rendre(props(geste({ ...annul, detail })));
+      const t = texte(html);
+      assert.match(t, motif, detail);
+      assert.ok(!t.includes('sur sa propre fiche'), detail);
+      assert.match(html, new RegExp(`data-fait="${detail}"`));
+      assert.deepEqual(trouverMotsInterdits(t), [], detail);
+    }
+  });
+  it('sans détail : la fiche de remboursement suit ; un détail inconnu ou hérité ne casse rien', () => {
+    for (const detail of [null, 'toString', 'autre_chose']) {
+      const t = texte(rendre(props(geste({ ...annul, detail }))));
+      assert.ok(t.includes('sur sa propre fiche'), String(detail));
+    }
+  });
+});
+
 describe('chaque état et vocabulaire', () => {
   const variantes = (): GesteLu[] => {
     const c = { confirmePar: 'myriam@exemple.test', confirmeLe: T };
     return [
-      geste(), geste({ type: 'annulation', voie: 'cancelorder', etape: 'cancelorder' }), geste({ type: 'renvoi', voie: 'ordercreate', etape: 'ordercreate', empreinteAdresse: null, paysGarde: null }),
+      geste(), geste({ type: 'annulation', voie: 'ticket_f6', etape: 'ticket_f6', empreinteAdresse: null, paysGarde: null }), geste({ type: 'renvoi', voie: 'ordercreate', etape: 'ordercreate', empreinteAdresse: null, paysGarde: null }),
       geste({ etat: 'confirme', ...c }), geste({ etat: 'attente_futurlog', etape: 'attente_constat_f7', ticketId: 4, ...c }), geste({ etat: 'fait', etape: null, faitLe: T, ...c }),
       geste({ etat: 'trop_tard', constat: 'futurlog_trop_tard', ...c }), geste({ etat: 'refuse', refusePar: 'cindy@exemple.test', refuseLe: T, motifRefus: 'la cliente a changé d’avis' }),
       geste({ etat: 'sans_objet', sansObjetPar: 'cindy@exemple.test', sansObjetLe: T }), geste({ etat: 'sans_objet', detail: 'repris', ...c }),
@@ -224,14 +338,14 @@ describe('fiche de remboursement née d’une annulation', () => {
   const p = (reponseApres: ReponseRendue | null): PropsR => ({
     f: fiche, lienShopify: null, retour: '/remboursements', quand: () => 'le 18/11', actions: { valider: rien, refuser: rien, faite: rien, annuler: rien, sansObjet: rien }, reponseApres,
   });
-  it('« À faire dans Shopify » : la réponse T53 est montrée comme modèle, et l’écran dit qu’elle ne part pas seule (aucune planification, H12-T53-PLANIFICATION)', () => {
+  it('« À faire dans Shopify » : la réponse T53 est montrée, et l’écran dit qu’elle partira seule après le remboursement (H13 : planifiée par l’exécuteur, montant relu)', () => {
     const html = renderToStaticMarkup(createElement(R.FicheRemboursement as ComponentType<PropsR>, p({ etat: 'ok', texte: 'Votre remboursement de 44,10 € est fait.', quand: 'remboursement' })));
     assert.match(html, /data-reponse-apres/);
     const t = texte(html);
     assert.ok(t.includes('Votre remboursement de 44,10 € est fait.'));
     assert.ok(t.includes(GESTE.partira.remboursement));
-    assert.match(GESTE.partira.remboursement, /ne part pas seule/);
-    assert.doesNotMatch(t, /partira après le remboursement|relirai/);
+    assert.match(GESTE.partira.remboursement, /partira seule une fois le remboursement fait/);
+    assert.doesNotMatch(t, /ne part pas seule/);
   });
   it('fiche sans annulation du service : aucune réponse ajoutée', () => {
     assert.doesNotMatch(renderToStaticMarkup(createElement(R.FicheRemboursement as ComponentType<PropsR>, p(null))), /data-reponse-apres/);

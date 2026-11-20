@@ -2,14 +2,30 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { libelleCleJournal, libelleErreurPassage, phraseJournal } from './journal-reglages.ts';
+import { CLES_PLAFONDS, CLES_POSITION, CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES } from '../../core/gestes-positions.ts';
 
 describe('journal des réglages', () => {
   it('H12 b, lot F : positions des annulations, changements d’adresse et renvois en clair, jamais la clé', () => {
-    assert.equal(libelleCleJournal('geste_annulation'), 'Annulations préparées par le service');
-    assert.equal(libelleCleJournal('geste_adresse'), 'Changements d’adresse préparés par le service');
-    assert.equal(libelleCleJournal('geste_renvoi'), 'Renvois préparés par le service');
+    assert.equal(libelleCleJournal('geste_annulation'), 'Annulations par le service');
+    assert.equal(libelleCleJournal('geste_adresse'), 'Changements d’adresse par le service');
+    assert.equal(libelleCleJournal('geste_renvoi'), 'Renvois par le service');
     assert.equal(phraseJournal({ cle: 'geste_annulation', avant: null, apres: 'confirme', motif: null }).changement, 'par défaut → à confirmer');
     assert.equal(phraseJournal({ cle: 'geste_renvoi', avant: 'confirme', apres: 'coupe', motif: null }).changement, 'à confirmer → coupé');
+  });
+  it('H13 : chaque clé des actions (positions, plafonds, preuves, disjoncteur) a un libellé et une valeur en clair, « automatique » compris', () => {
+    for (const cle of [...CLES_POSITION, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES]) {
+      const l = libelleCleJournal(cle);
+      assert.ok(l !== null && !/_/.test(l), `${cle} : ${l}`);
+    }
+    for (const cle of CLES_POSITION) assert.match(phraseJournal({ cle, avant: 'confirme', apres: 'auto', motif: 'panneau;aucune_mesure' }).changement, /→ automatique$/, cle);
+    assert.equal(phraseJournal({ cle: 'geste_remboursement', avant: null, apres: 'coupe', motif: null }).changement, 'par défaut → coupé');
+    assert.equal(phraseJournal({ cle: 'remboursement_auto_max_centimes', avant: null, apres: '5000', motif: 'panneau' }).changement, 'par défaut → 50,00 €');
+    assert.equal(phraseJournal({ cle: 'gestes_max_par_jour', avant: '3', apres: 'aucun', motif: 'panneau' }).changement, '3 par jour → aucun plafond');
+    assert.equal(phraseJournal({ cle: 'preuve_refundcreate', avant: null, apres: 'oui', motif: 'panneau' }).changement, 'par défaut → prouvé');
+    assert.equal(phraseJournal({ cle: 'disjoncteur_gestes', avant: 'ferme', apres: 'ouvert', motif: null }).changement, 'fermé → ouvert');
+    assert.equal(phraseJournal({ cle: 'geste_annulation', avant: 'confirme', apres: 'auto', motif: 'panneau;mesure:40/38/0' }).motif, 'panneau confirmé, mesure : 40 jugées, 38 accords, 0 désaccord grave');
+    assert.equal(phraseJournal({ cle: 'geste_annulation', avant: 'confirme', apres: 'auto', motif: 'panneau;aucune_mesure' }).motif, 'panneau confirmé, aucune mesure affichée');
+    assert.equal(phraseJournal({ cle: 'preuve_refundcreate', avant: null, apres: 'oui', motif: 'panneau' }).motif, 'panneau confirmé');
   });
   it('chaque clé connue se lit en phrase, les codes restent en infobulle', () => {
     assert.deepEqual(phraseJournal({ cle: 'envoi_manuel_leve', avant: 'ambigu', apres: 'annule', motif: 'ligne 1' }).changement, 'Message de l\'équipe n° 1 : issue incertaine → annulé');

@@ -589,6 +589,11 @@ Précisions de Simon du 2026-11-19 au soir : « pas nécessairement besoin de co
 - f. **Mode par geste** (remplace ma lecture du point b) : chaque geste (annulation, renvoi, modification d'adresse, réponse tirée de la base) a un réglage à trois positions : coupé, préparé puis confirmé par une personne, automatique. La position est choisie dans l'application. Le remboursement n'a pas de position automatique (H9).
 - h. **Boîte Gmail comme source de la base** (Simon, même nuit : « analyse aussi les réponses gmail aux questions produits / ingère l'information dans la boîte mail en plus des fiches shopify ») : les réponses passées de l'équipe aux questions produit alimentent la base de connaissance, origine « réponse de l'équipe », état « à vérifier ». Seul le fait produit est gardé, jamais une donnée personnelle ni le texte de la cliente.
 - g. **Panneau des réglages** : refonte de la page Réglages (organisation par thème, une phrase claire par réglage, état lisible d'un coup d'œil, ce qui part réellement mis en évidence).
+- i. **H13 (Simon, 2026-11-20) : plus aucune fermeture en dur.** Remboursement validé par une personne par défaut, annulation préparée puis confirmée,
+  le reste coupé ; l'automatique fonctionne sans verrou caché. Les preuves du premier appel sont des réglages d'administration posés par Simon seul ;
+  la position automatique et les plafonds d'argent sont réservés à l'administration, journalisés, avec un panneau qui nomme l'effet. Fait (lots R, X
+  et A) : chaque carte de Réglages dit ce qui part réellement ; « Automatique » est proposé pour l'annulation et le remboursement, pas encore pour
+  l'adresse, le renvoi ni la réponse tirée de la base (`docs/decisions-delegation.md`, H13).
 
 ## I. Dossier pour Brow.X : ce qu'il faut pour que le service traite seul (2026-11-17)
 

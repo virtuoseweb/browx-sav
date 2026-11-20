@@ -22,12 +22,11 @@ import { budgetNeuf } from '../core/lecture-pieces.ts';
 import type { AppelPiece } from '../core/lecture-pieces.ts';
 import type { CodesPiece } from '../core/route/pieces.ts';
 import type { Entree, Sortie } from '../core/route/types.ts';
-import { conclureRemboursement, montantsPourFiche } from '../core/remboursement.ts';
+import { montantsPourFiche } from '../core/remboursement.ts';
+import { ficheDeDecision, gesteDeDecision, sortieDuRouteurSeul } from '../core/preparation.ts';
 import type { LectureMontants, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import { creerFicheSimulee } from '../store/remboursements.ts';
-import { conclureGeste } from '../core/gestes.ts';
 import type { TypeGeste, VoieGeste } from '../core/gestes.ts';
-import { lexiqueAdresse } from '../core/route.ts';
 import { creerGeste } from '../store/gestes.ts';
 import { decisions } from '../store/schema.ts';
 import { eq } from 'drizzle-orm';
@@ -148,44 +147,10 @@ export interface EcrivainOmbre {
   creerGesteSimule?(f: { decisionId: number; filId: string; messageGmail: string; commande: string; type: TypeGeste; voie: VoieGeste }): Promise<'creee' | 'existe' | 'sans_dossier'>;
 }
 
-// Fiche de geste d'un rang d'ombre (H12 b, §5, §10) : conclusion pure (core/gestes.ts conclureGeste) sur l'entrée que le routeur a vue et sa sortie
-// SEULE (sortieDuRouteurSeul : un choix du moteur ne fait jamais naître un geste). Annulation et modification d'adresse seulement : le renvoi naît d'un
-// constat d'une personne, jamais d'un message. Identité : voie 1 seule (même règle que ficheDeRang) ; commande lue par le routeur (état Futurlog,
-// statut d'expédition et financier). Une adresse n'est jamais gardée : la fiche simulée d'adresse n'a pas d'empreinte (aucun geste possible).
-export function gesteDeRang(
-  entree: Entree | null | undefined, s: Sortie, intentionA: string | null, intentionB: string | null,
-): { commande: string; type: TypeGeste; voie: VoieGeste } | null {
-  if (entree === null || entree === undefined) return null;
-  const r = sortieDuRouteurSeul(s);
-  const demande = r.route !== 'exception' ? null : r.motif === 'intention_annulation_sans_flux' ? 'annulation' : r.motif === 'intention_modification_sans_flux' ? 'modification' : null;
-  const numero = s.diagnostic.numeroRetenu;
-  const c = numero === null ? undefined : entree.commandes[numero];
-  if (demande === null || numero === null || c === undefined) return null;
-  const texte = entree.messages.map((m) => m.texte).join('\n');
-  const voie1 = c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent && !s.diagnostic.numeroFaible;
-  const conclusion = conclureGeste({
-    demande, motifRouteur: r.motif, voieIdentite: voie1 ? 1 : null, intentionA, intentionB, texte, numero,
-    noms: [entree.expediteur.nomAffichage, c.prenom], commandesAncrees: new Set(s.diagnostic.numerosStricts).size, lexiqueAdresse: lexiqueAdresse(texte),
-    futurlog: { etat: c.etatRelu ? c.etat : null, colis: c.colise || c.etatsColis.length > 0 },
-    shopify: { annulee: c.annulee, expedition: c.fulfillment, financier: c.statutFinancier ?? null, rembourse: c.remboursement || c.articleRembourse, retour: c.retourExistant },
-  });
-  return 'aucun' in conclusion ? null : { commande: numero, type: conclusion.type, voie: conclusion.voie };
-}
-
-// Fiche de remboursement d'un rang d'ombre : conclusion sur l'entrée que le routeur a vue (core/remboursement.ts conclureRemboursement). Montants : le
-// « déjà remboursé » connu du routeur (la conclusion exige une commande sans remboursement, donc 0) ; les autres montants sont lus ensuite, sous budget,
-// par montantsDeFiche (lot D).
-export function ficheDeRang(entree: Entree | null | undefined, s: Sortie): { commande: string; regle: RegleRemboursement; montants: MontantsLus } | null {
-  if (entree === null || entree === undefined) return null;
-  const numero = s.diagnostic.numeroRetenu;
-  const c = numero === null ? undefined : entree.commandes[numero];
-  const conclusion = conclureRemboursement({
-    texte: entree.messages.map((m) => m.texte).join('\n'), numero,
-    voie1: c !== undefined && c.emailIdentique && entree.expediteur.authentifie && !entree.expediteur.replyToDifferent,
-    commande: c === undefined ? null : { annulee: c.annulee, remboursement: c.remboursement, articleRembourse: c.articleRembourse, etat: c.etat, colise: c.colise, fulfillment: c.fulfillment },
-  });
-  return conclusion === null ? null : { ...conclusion, montants: { dejaRembourse: 0 } };
-}
+// Fiche de geste et fiche de remboursement d'un rang d'ombre (H12 b, H9) : conclusion pure partagée avec la préparation réelle (H13, lot X :
+// core/preparation.ts, appelée aussi par jobs/actions.ts apresDecision), pour que l'ombre et le réel ne divergent jamais.
+export const gesteDeRang = gesteDeDecision;
+export const ficheDeRang = ficheDeDecision;
 export interface ContexteOmbre {
   cibles: readonly CibleOmbre[];
   versionOmbre: string;
@@ -308,13 +273,7 @@ export function stockageOmbre(e: EcrivainOmbre, c: ContexteOmbre): Stockage {
   };
 }
 
-// MOTEUR-ROUTES-OMBRE : sortie d'un rang sans le choix du moteur. Une étape moteur_* dont la route n'est plus l'exception (choix, valeur à renseigner)
-// redevient l'exception d'origine de la reprise (motif, règle §3.1, aucun code) : celle que le routeur rendait seul.
-export function sortieDuRouteurSeul(s: Sortie): Sortie {
-  const r = s.diagnostic.reprise;
-  if (!s.diagnostic.etape.startsWith('moteur_') || s.route === 'exception' || r === undefined) return s;
-  return { ...s, route: 'exception', routeAujourdhui: 'exception', codeMessage: null, modele: null, motif: r.exceptionOrigine, regle: '§3.1', prenom: null, actions: [] };
-}
+export { sortieDuRouteurSeul };
 
 // --- Exécution ---
 

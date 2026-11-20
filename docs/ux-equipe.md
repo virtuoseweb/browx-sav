@@ -649,16 +649,21 @@ phrase, « Ce que je vais faire » (étapes numérotées), pour l'adresse la con
 la cliente (repliée, avec quand elle part), puis UN bouton principal précédé de sa case « Je confirme » (« C'est fait dans Shopify », « Demander
 l'annulation à Futurlog », « Annuler la commande », « Créer le renvoi »). Clic impossible à cet instant (réglage coupé, pause, envois depuis
 l'application coupés, action pas encore sûre) : aucun bouton, une phrase dit pourquoi. « Je refuse » (motif) et « Plus lieu d'être » (case) sont
-repliés. En attente de Futurlog : « Futurlog a fait le changement », « Futurlog dit que c'est trop tard », « Je reprends la main » ; pour un changement d'adresse, « Futurlog a fait le changement » est fermé (`reponse_non_montree`, `H12-T58-TRANSPORTEUR`) : la fiche dit de reprendre la main et aucune réponse ne part seule. Puis les
+repliés. En attente de Futurlog : « Futurlog a fait le changement », « Futurlog dit que c'est trop tard », « Je reprends la main » ; pour un changement d'adresse, « Futurlog a fait le changement » mène à l'attente d'un transporteur connu, puis la réponse part seule (H13 ; avant : constat fermé `reponse_non_montree`). Puis les
 remboursements (ci-dessous), puis « Actions préparées en essai » sans aucun bouton (lecture en échec : dite, jamais une liste vide). Sur la page d'une demande, bloc « Actions » au-dessus des remboursements.
-Aujourd'hui : « N action(s) à confirmer » dans « À vous ». Réglages : une rangée « Annulations, changements d'adresse et renvois » (l'équipe coupe ;
-l'administration met « À confirmer » ; « Automatique » n'est jamais proposé). Vocabulaire `GESTE` de `application/lib/vocabulaire-equipe.ts` :
+Aujourd'hui : « N action(s) à confirmer » dans « À vous ». Réglages (H13, lot A) : une rangée « Actions sur les commandes » (annulation, changement
+d'adresse, renvoi, remboursement), chacune avec sa position et une phrase de l'effet réel (`lib/actions-reglages.ts`, porte de l'exécuteur) ; l'équipe
+coupe, l'administration ouvre et passe en automatique depuis « Détails techniques ». Fiche née en automatique : « Lancé par le service » ; si
+l'automatique ne joue plus, la fiche le dit et attend un clic. Étapes dites : « Annulez la commande dans Shopify, sans rembourser » (avec le lien),
+annulation lancée dans Shopify, attente d'un transporteur connu avant la réponse à la cliente. Vocabulaire `GESTE` de `application/lib/vocabulaire-equipe.ts` :
 jamais « geste », « ticket » ni un code à l'écran (garde des mots et `lib/fiche-geste-rendu.spec.ts`).
 
 **Remboursements (tranche 5 du plan H9).**
 
 
-**But.** Donner le feu vert d'un remboursement préparé par le service, puis le faire soi-même dans Shopify. Entrée de menu « À confirmer » (avant : « Remboursements ») avec le
+**But.** Donner le feu vert d'un remboursement préparé par le service, puis le faire soi-même dans Shopify ; H13 : pour une fiche née d'une annulation
+du service, quand Simon l'a permis, le service rembourse après « Je valide » (ou seul) et la fiche le dit avec le montant, sans marche à suivre ni
+« Je l'ai fait dans Shopify ». « Remboursement en cours » et « À vérifier dans Shopify » se lisent sans geste (suite H13-REMBOURSEMENT-AMBIGU-CLORE). Entrée de menu « À confirmer » (avant : « Remboursements ») avec le
 nombre de fiches à valider (lot C, 2026-11-19) ; Aujourd'hui porte aussi le lien « N remboursements à valider » dans « À vous » quand une fiche attend.
 **Contenu.** Trois sections : « Remboursements à valider », « Validés, à faire dans Shopify », « Préparés en essai » (lecture seule, aucun bouton).
 Chaque fiche (lot C, `REMBOURSEMENTS-ECRAN-ALLEGE`) : « Commande #… » en `display-sm` avec son état, pourquoi, montant proposé ou « À fixer par vous dans

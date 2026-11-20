@@ -26,6 +26,8 @@ import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
 import { annulerValidation, classerSansObjet, lireFiche, marquerFaite, refuserFiche, validerFiche } from '../../../../store/remboursements.ts';
 import { lireMontantsShopify } from '../../../lib/lecture-directe.ts';
 import type { IssueGeste } from '../../../../store/remboursements.ts';
+import { parLeService } from '../../../lib/gestes-ecran.ts';
+import { modesDesFiches } from '../../../lib/gestes-page.ts';
 
 async function membre(): Promise<{ adresse: string; admin: boolean }> {
   const session = await auth();
@@ -77,6 +79,9 @@ export async function validerRemboursement(f: FormData): Promise<void> {
     if (champ(f, 'confirme') !== 'oui') return 'confirmation_requise';
     const relu = await sommeRelue(id);
     const r = await validerFiche(base().db, { id, auteur, le: new Date(), relu });
+    // Revue H13 : fiche que le service rembourse (lib/gestes-ecran.ts modeRemboursement, mêmes réglages que la fiche) : jamais « faites-le dans
+    // Shopify », qui ferait rembourser deux fois.
+    if (r.ok && parLeService((await modesDesFiches(base().db, [r.fiche])).get(id)?.mode ?? 'personne')) return 'validee_service';
     return r.ok && (relu === null || r.fiche.dejaRembourseCentimes === null) ? 'validee_non_relue' : r;
   }, 'validee');
 }
@@ -89,8 +94,8 @@ export async function refuserRemboursement(f: FormData): Promise<void> {
 }
 
 // H12 b, lot F : une fiche née d'une annulation faite par le service (store/gestes.ts annulationFaiteDeFiche) lance un passage `manuels` une fois
-// marquée faite (intention journalisée avant l'appel, comme l'envoi manuel). La réponse T53 que la fiche montre est un modèle : elle ne part pas
-// seule, l'exécuteur ne la planifie pas encore (H12-T53-PLANIFICATION), le passage lancé ne fait donc rien pour elle aujourd'hui. Une fiche
+// marquée faite (intention journalisée avant l'appel, comme l'envoi manuel). Le passage lancé relit le remboursement dans Shopify et planifie T53
+// avec le montant relu (lot X, jobs/actions.ts), si les envois depuis l'application sont ouverts ; sinon la demande revient à l'équipe. Une fiche
 // ordinaire ne lance rien (inchangé). Sans jeton de déclenchement : le créneau suivant.
 export async function remboursementFait(f: FormData): Promise<void> {
   await geste(f, async (id, auteur) => {

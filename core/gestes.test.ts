@@ -4,12 +4,18 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
-  CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, PREUVES_ACQUISES, PREUVES_LOT_0, conclureGeste, etapeInitiale, etapeSuivante, gestePermis,
-  plafondsPermis, porteReponseGeste, preuvesManquantes, nomTransporteur, constatFerme,
+  CONSTATS_GESTE, ETAPES_GESTE, ETATS_GESTE, ETATS_OUVERTS_GESTE, VOIES_GESTE, conclureGeste, constatDuSuivi, effetReel, etapeInitiale, etapeParUnePersonne,
+  etapeSuivante, gestePermis, plafondsPermis, porteReponseGeste, preparationReelle, nomTransporteur,
 } from './gestes.ts';
-import type { EntreeConclusion, FaitsShopifyGeste, PorteReponse, ReglagesPorte, RelectureGeste } from './gestes.ts';
-import { CLES_GESTES, MESURES_LEVEES, POSITIONS_GESTE, TYPES_GESTE, positionDeValeur } from './gestes-positions.ts';
-import { POSITIONS_GESTE as POSITIONS_BASE } from '../store/connaissance-reglages.ts';
+import type { EntreeConclusion, EtatReglages, FaitsShopifyGeste, PorteReponse, ReglagesPorte, RelectureGeste } from './gestes.ts';
+import * as positions from './gestes-positions.ts';
+import {
+  AUCUNE_PREUVE, CLES_GESTES, CLES_POSITION, CLES_PREUVES_LISTE, CLES_PLAFONDS, CLE_GESTE_REPONSE_BASE, DEFAUTS_POSITION, PLAFOND_BASE_JOUR, PLAFOND_BASE_PASSAGE,
+  POSITIONS_GESTE, TYPES_GESTE, disjoncteurGestesOuvert, ecritureProtegee, plafondActionDeValeur, positionDeValeur, preuveDeValeur,
+} from './gestes-positions.ts';
+import { CLE_GESTE_REPONSE_BASE as CLE_BASE_CONNAISSANCE, POSITIONS_GESTE as POSITIONS_BASE } from '../store/connaissance-reglages.ts';
+import { rendreNouveauDe } from './modeles.ts';
+import { PLAFOND_BASE_JOUR as JOUR_REPONSE, PLAFOND_BASE_PASSAGE as PASSAGE_REPONSE } from './connaissance-reponse.ts';
 
 const SHOPIFY: FaitsShopifyGeste = { annulee: false, expedition: 'UNFULFILLED', financier: 'PAID', rembourse: false, retour: false };
 const annulation = (p: Partial<Extract<EntreeConclusion, { demande: 'annulation' }>> = {}): EntreeConclusion => ({
@@ -28,19 +34,63 @@ const renvoi = (p: Partial<Extract<EntreeConclusion, { demande: 'renvoi' }>> = {
 });
 const aucun = (e: EntreeConclusion) => { const c = conclureGeste(e); return 'aucun' in c ? c.aucun : `geste:${c.type}:${c.voie}`; };
 
-describe('positions et clés des gestes (H12 f)', () => {
-  it('trois gestes, trois positions identiques au contrat de la base de connaissance ; absent = coupé ; valeur inconnue lève', () => {
+describe('positions et clés des actions (H12 f, H13)', () => {
+  it('trois gestes, trois positions identiques au contrat de la base de connaissance ; valeur inconnue lève', () => {
     assert.deepEqual([...TYPES_GESTE], ['annulation', 'adresse', 'renvoi']);
     assert.deepEqual([...POSITIONS_GESTE], [...POSITIONS_BASE]);
+    assert.equal(CLE_GESTE_REPONSE_BASE, CLE_BASE_CONNAISSANCE);
     assert.deepEqual(Object.values(CLES_GESTES), ['geste_annulation', 'geste_adresse', 'geste_renvoi']);
-    assert.equal(positionDeValeur(null), 'coupe');
-    for (const p of POSITIONS_GESTE) assert.equal(positionDeValeur(p), p);
-    for (const v of ['', 'Auto', 'confirmation', 'oui']) assert.throws(() => positionDeValeur(v), /position inconnue/, v);
+    assert.deepEqual([...CLES_POSITION], ['geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_remboursement', 'geste_reponse_base']);
+    for (const c of CLES_POSITION) for (const p of POSITIONS_GESTE) assert.equal(positionDeValeur(c, p), p, c);
+    for (const v of ['', 'Auto', 'confirmation', 'oui']) assert.throws(() => positionDeValeur('geste_annulation', v), /position inconnue/, v);
+    assert.throws(() => positionDeValeur('geste_inconnu', null), /clé de position inconnue/);
   });
-  it('le remboursement n\'est pas un geste (jamais d\'automatique, H9) ; aucune mesure levée au 2026-11-20', () => {
-    assert.ok(!(TYPES_GESTE as readonly string[]).includes('remboursement'));
-    assert.ok(!Object.values(CLES_GESTES).some((c) => /rembours/.test(c)));
-    assert.deepEqual(MESURES_LEVEES, { annulation: false, adresse: false, renvoi: false });
+  it('H13 : absent = annulation préparée puis confirmée, remboursement validé par une personne, tout le reste coupé', () => {
+    assert.deepEqual(Object.fromEntries(CLES_POSITION.map((c) => [c, positionDeValeur(c, null)])), {
+      geste_annulation: 'confirme', geste_adresse: 'coupe', geste_renvoi: 'coupe', geste_remboursement: 'confirme', geste_reponse_base: 'coupe',
+    });
+    assert.deepEqual(Object.keys(DEFAUTS_POSITION).sort(), [...CLES_POSITION].sort());
+  });
+  it('H13 : plus aucune constante de fermeture (MESURES_LEVEES retirée) ; preuves absentes = non acquises ; seule « oui » les pose', () => {
+    assert.equal('MESURES_LEVEES' in positions, false);
+    assert.deepEqual(AUCUNE_PREUVE, { ordercancel: false, ordercreate: false, refundcreate: false });
+    assert.deepEqual([...CLES_PREUVES_LISTE], ['preuve_ordercancel_sans_remboursement', 'preuve_ordercreate_jeton', 'preuve_refundcreate']);
+    assert.equal(preuveDeValeur(null), false);
+    assert.equal(preuveDeValeur('oui'), true);
+    assert.equal(preuveDeValeur('non'), false, 'retirée par l\'administration');
+    for (const v of ['Non', 'Oui', '1', '']) assert.throws(() => preuveDeValeur(v), /preuve/, v);
+  });
+  it('plafonds : absents = null (jamais l\'infini) ; bornes ; valeur illisible lève', () => {
+    for (const c of CLES_PLAFONDS) {
+      assert.equal(plafondActionDeValeur(c, null), null, c);
+      assert.equal(plafondActionDeValeur(c, 'aucun'), null, `${c} retiré`);
+    }
+    assert.equal(plafondActionDeValeur('gestes_max_par_jour', '50'), 50);
+    assert.throws(() => plafondActionDeValeur('gestes_max_par_jour', '51'), /hors bornes/);
+    assert.equal(plafondActionDeValeur('remboursement_auto_max_centimes', '100000'), 100000);
+    assert.throws(() => plafondActionDeValeur('remboursement_auto_max_centimes', '100001'), /hors bornes/);
+    assert.throws(() => plafondActionDeValeur('reponse_base_auto_max_jour', '31'), /hors bornes/);
+    for (const v of ['0', '-1', '1.5', ' 5', '05', 'Aucun', '']) assert.throws(() => plafondActionDeValeur('gestes_max_par_jour', v), /plafond/, v);
+    assert.throws(() => plafondActionDeValeur('plafond_inconnu', '5'), /clé inconnue/);
+  });
+  it('disjoncteur des actions : absent ou fermé = fermé ; ouvert ; illisible lève', () => {
+    assert.equal(disjoncteurGestesOuvert(null), false);
+    assert.equal(disjoncteurGestesOuvert('ferme'), false);
+    assert.equal(disjoncteurGestesOuvert('ouvert'), true);
+    assert.throws(() => disjoncteurGestesOuvert('Ouvert'), /inconnue/);
+  });
+  it('écriture protégée : preuves, plafonds, et `auto` de toute clé de position ; le reste non', () => {
+    for (const c of CLES_PREUVES_LISTE) assert.equal(ecritureProtegee(c, 'oui'), true, c);
+    for (const c of CLES_PLAFONDS) assert.equal(ecritureProtegee(c, '5'), true, c);
+    for (const c of CLES_POSITION) {
+      assert.equal(ecritureProtegee(c, 'auto'), true, c);
+      assert.equal(ecritureProtegee(c, 'confirme'), false, c);
+    }
+    for (const [c, v] of [['envoi_actif', 'oui'], ['mode_cron', 'envoi'], ['disjoncteur_gestes', 'ferme']]) assert.equal(ecritureProtegee(c!, v!), false, c);
+  });
+  it('plafonds de la réponse tirée de la base : une seule source (core/connaissance-reponse.ts les réexporte)', () => {
+    assert.deepEqual([PLAFOND_BASE_PASSAGE, PLAFOND_BASE_JOUR], [5, 30]);
+    assert.deepEqual([PASSAGE_REPONSE, JOUR_REPONSE], [PLAFOND_BASE_PASSAGE, PLAFOND_BASE_JOUR]);
   });
   it('module des positions sans import (lu par l\'application à travers store/reglages.ts)', () => {
     assert.doesNotMatch(readFileSync(new URL('./gestes-positions.ts', import.meta.url), 'utf8'), /^import /m);
@@ -48,8 +98,9 @@ describe('positions et clés des gestes (H12 f)', () => {
 });
 
 describe('conclureGeste : annulation (§5.1)', () => {
-  it('état 1 sans colis, Shopify non expédiée et payée : CancelOrder ; 25 et 30 sans colis : demande F6', () => {
-    assert.equal(aucun(annulation()), 'geste:annulation:cancelorder');
+  it('H13 : états 1, 25 et 30 sans colis, Shopify non expédiée et payée : demande F6 (voie CancelOrder retirée, forme non documentée)', () => {
+    assert.equal(aucun(annulation()), 'geste:annulation:ticket_f6');
+    assert.deepEqual([...VOIES_GESTE], ['ticket_f6', 'ticket_f7', 'ordercreate']);
     assert.equal(aucun(annulation({ futurlog: { etat: 25, colis: false } })), 'geste:annulation:ticket_f6');
     assert.equal(aucun(annulation({ futurlog: { etat: 30, colis: false } })), 'geste:annulation:ticket_f6');
   });
@@ -75,9 +126,9 @@ describe('conclureGeste : annulation (§5.1)', () => {
     assert.equal(aucun(annulation({ texte: 'Bonjour, si possible annuler ma commande 15432 sinon tant pis.' })), 'hors_vocabulaire');
     assert.equal(aucun(annulation({ texte: 'Bonjour, je souhaite annuler ma commande 15432 et être remboursée.' })), 'remboursement_mele');
     assert.equal(aucun(annulation({ texte: 'Hola, quiero cancelar mi pedido 15432 por favor, gracias.' })), 'hors_vocabulaire');
-    assert.equal(aucun(annulation({ texte: 'Hello, please cancel my order 15432, thank you' })), 'geste:annulation:cancelorder');
+    assert.equal(aucun(annulation({ texte: 'Hello, please cancel my order 15432, thank you' })), 'geste:annulation:ticket_f6');
     assert.equal(aucun(annulation({ texte: 'Bonjour, je souhaite annuler ma commande 15432 et 15433.' })), 'hors_vocabulaire', 'seul le n° retenu est un nombre admis');
-    assert.equal(aucun(annulation({ texte: 'Bonjour, je souhaite annuler ma commande 15432, je n\'en ai plus besoin.' })), 'geste:annulation:cancelorder');
+    assert.equal(aucun(annulation({ texte: 'Bonjour, je souhaite annuler ma commande 15432, je n\'en ai plus besoin.' })), 'geste:annulation:ticket_f6');
     assert.equal(aucun(annulation({ lexiqueAdresse: true })), 'adresse_ou_relais');
   });
   it('Shopify : déjà annulée, remboursée ou retour, expédiée, paiement seulement autorisé ou en attente : aucun geste', () => {
@@ -130,41 +181,50 @@ describe('conclureGeste : renvoi (§5.3, constats d\'une personne)', () => {
 const REGLAGES: ReglagesPorte = { arret: false, envoiManuelActif: true, envoiActif: true, modePassage: 'envoi', disjoncteurOuvert: false };
 const ouverte = (p: PorteReponse): string => (p.ouverte ? 'ouverte' : p.motif);
 
-describe('porteReponseGeste : une seule porte pour la réponse d\'un geste (§8.8)', () => {
+describe('porteReponseGeste : porte unique, sans paramètre caché (H13 §3.2, P2)', () => {
+  it('signature : position, réglages, texte vu ; aucun paramètre de mesure', () => {
+    assert.equal(porteReponseGeste.length, 3);
+  });
   it('coupé : fermée ; ombre : fermée ; arrêt : fermée dans toute position', () => {
-    assert.equal(ouverte(porteReponseGeste('annulation', 'coupe', REGLAGES, true)), 'position_coupee');
-    assert.equal(ouverte(porteReponseGeste('annulation', 'ombre', REGLAGES, true)), 'ombre');
-    for (const p of ['confirme', 'auto'] as const) assert.equal(ouverte(porteReponseGeste('renvoi', p, { ...REGLAGES, arret: true }, true)), 'arret', p);
+    assert.equal(ouverte(porteReponseGeste('coupe', REGLAGES, true)), 'position_coupee');
+    assert.equal(ouverte(porteReponseGeste('ombre', REGLAGES, true)), 'ombre');
+    for (const p of ['confirme', 'auto'] as const) assert.equal(ouverte(porteReponseGeste(p, { ...REGLAGES, arret: true }, true)), 'arret', p);
   });
-  it('à confirmer : envoi manuel ouvert et texte vu par une personne ; envoi automatique coupé sans effet', () => {
-    assert.equal(ouverte(porteReponseGeste('annulation', 'confirme', { ...REGLAGES, envoiActif: false, modePassage: 'ombre' }, true)), 'ouverte');
-    assert.equal(ouverte(porteReponseGeste('annulation', 'confirme', { ...REGLAGES, envoiManuelActif: false }, true)), 'envoi_manuel_coupe');
-    assert.equal(ouverte(porteReponseGeste('annulation', 'confirme', REGLAGES, false)), 'texte_non_vu');
+  it('à confirmer : envoi manuel ouvert et texte vu par une personne ; envoi automatique, mode et disjoncteur sans effet', () => {
+    assert.equal(ouverte(porteReponseGeste('confirme', { ...REGLAGES, envoiActif: false, modePassage: 'ombre', disjoncteurOuvert: true }, true)), 'ouverte');
+    assert.equal(ouverte(porteReponseGeste('confirme', { ...REGLAGES, envoiManuelActif: false }, true)), 'envoi_manuel_coupe');
+    assert.equal(ouverte(porteReponseGeste('confirme', REGLAGES, false)), 'texte_non_vu');
   });
-  it('automatique : fermée tant que la mesure du geste n\'est pas levée (aucune au 2026-11-20), quels que soient les réglages', () => {
-    for (const t of TYPES_GESTE) assert.equal(ouverte(porteReponseGeste(t, 'auto', REGLAGES, true)), 'auto_non_mesure', t);
+  it('automatique : ouverte avec l\'envoi réel ouvert, le passage en mode envoi et le disjoncteur des actions fermé, rien d\'autre (aucune mesure)', () => {
+    assert.equal(ouverte(porteReponseGeste('auto', REGLAGES, false)), 'ouverte');
+    assert.equal(ouverte(porteReponseGeste('auto', { ...REGLAGES, envoiManuelActif: false }, false)), 'ouverte', 'l\'envoi depuis l\'application ne compte pas pour l\'automatique');
+    assert.equal(ouverte(porteReponseGeste('auto', { ...REGLAGES, envoiActif: false }, false)), 'envoi_coupe');
+    assert.equal(ouverte(porteReponseGeste('auto', { ...REGLAGES, disjoncteurOuvert: true }, false)), 'disjoncteur_ouvert');
+    for (const m of ['ombre', 'brouillon', 'manuels'] as const) assert.equal(ouverte(porteReponseGeste('auto', { ...REGLAGES, modePassage: m }, false)), 'mode_passage', m);
   });
-  it('automatique avec une mesure levée (cas du test) : envoi actif, disjoncteur fermé, passage en mode envoi', () => {
-    const leve = { annulation: true, adresse: true, renvoi: true };
-    assert.equal(ouverte(porteReponseGeste('renvoi', 'auto', REGLAGES, false, leve)), 'ouverte');
-    assert.equal(ouverte(porteReponseGeste('renvoi', 'auto', { ...REGLAGES, envoiActif: false }, false, leve)), 'envoi_coupe');
-    assert.equal(ouverte(porteReponseGeste('renvoi', 'auto', { ...REGLAGES, disjoncteurOuvert: true }, false, leve)), 'disjoncteur_ouvert');
-    for (const m of ['ombre', 'brouillon', 'manuels'] as const) assert.equal(ouverte(porteReponseGeste('renvoi', 'auto', { ...REGLAGES, modePassage: m }, false, leve)), 'mode_passage', m);
+  it('production actuelle (rien posé, envoi coupé, envoi depuis l\'application coupé, planifié en ombre) : fermée dans toute position et tout passage', () => {
+    const prod: ReglagesPorte = { arret: false, envoiManuelActif: false, envoiActif: false, modePassage: 'ombre', disjoncteurOuvert: false };
+    for (const p of [...POSITIONS_GESTE, 'ombre'] as const) {
+      for (const m of ['ombre', 'brouillon', 'envoi', 'manuels'] as const) {
+        for (const vu of [true, false]) assert.equal(porteReponseGeste(p, { ...prod, modePassage: m }, vu).ouverte, false, `${p} ${m} ${vu}`);
+      }
+    }
   });
 });
 
 // ---------- relecture juste avant l'appel (§8.2) ----------
 const PORTE_OUVERTE: PorteReponse = { ouverte: true };
 const FIL = { messageClienteApres: false, reponseEquipeApres: false, humain: false, gele: false };
-const TOUTES = [...PREUVES_LOT_0];
+const TOUTES = { ordercancel: true, ordercreate: true, refundcreate: true };
 const relecture = (p: Partial<RelectureGeste> = {}): RelectureGeste => ({
-  type: 'annulation', etape: 'cancelorder', porte: PORTE_OUVERTE, fil: FIL, futurlog: { etat: 1, colis: false }, shopify: SHOPIFY, preuves: TOUTES, ...p,
+  type: 'annulation', etape: 'ticket_f6', porte: PORTE_OUVERTE, fil: FIL, futurlog: { etat: 1, colis: false }, shopify: SHOPIFY, preuves: TOUTES, ...p,
 });
 const permis = (r: RelectureGeste): string => { const p = gestePermis(r); return p.permis ? 'permis' : p.motif; };
 
 describe('gestePermis : relecture juste avant chaque appel (§8.2)', () => {
-  it('annulation à l\'état 1 relu toujours 1 sans colis, Shopify inchangée : permis (preuves du lot 0 supposées acquises)', () => {
+  it('demande F6 à l\'état 1 relu toujours 1 sans colis, Shopify inchangée : permis, même sans aucune preuve (H13 : F6 ne dépend d\'aucune)', () => {
     assert.equal(permis(relecture()), 'permis');
+    assert.equal(permis(relecture({ preuves: AUCUNE_PREUVE })), 'permis');
   });
   it('porte de la réponse fermée : aucun geste, dans toutes les étapes', () => {
     for (const etape of ETAPES_GESTE) assert.equal(permis(relecture({ etape, porte: { ouverte: false, motif: 'envoi_manuel_coupe' } })), 'porte_fermee', etape);
@@ -179,8 +239,8 @@ describe('gestePermis : relecture juste avant chaque appel (§8.2)', () => {
       assert.equal(permis(relecture({ type, etape, fil: { ...FIL, humain: true } })), 'fil_humain', etape);
     }
   });
-  it('annulation état 1 : Futurlog passé en préparation, colisé, illisible ; Shopify annulée, expédiée, remboursée, non payée : arrêt', () => {
-    for (const etat of [25, 30, 6, null]) assert.equal(permis(relecture({ futurlog: { etat, colis: false } })), 'etat_change', String(etat));
+  it('demande F6 : Futurlog passé en expédition, déjà annulé, colisé, illisible ; Shopify annulée, expédiée, remboursée, non payée : arrêt', () => {
+    for (const etat of [35, 40, 6, null]) assert.equal(permis(relecture({ futurlog: { etat, colis: false } })), 'etat_change', String(etat));
     assert.equal(permis(relecture({ futurlog: { etat: 1, colis: true } })), 'etat_change');
     assert.equal(permis(relecture({ shopify: { ...SHOPIFY, annulee: true } })), 'deja_fait');
     assert.equal(permis(relecture({ shopify: { ...SHOPIFY, expedition: 'FULFILLED' } })), 'etat_change');
@@ -193,11 +253,7 @@ describe('gestePermis : relecture juste avant chaque appel (§8.2)', () => {
     assert.equal(permis(relecture({ etape: 'ordercancel_apres_f6', futurlog: { etat: null, colis: false } })), 'absente_du_releve');
     for (const etat of [1, 25, 30, 40]) assert.equal(permis(relecture({ etape: 'ordercancel_apres_f6', futurlog: { etat, colis: false } })), 'etat_change', String(etat));
   });
-  it('orderCancel après CancelOrder accepté : 1 ou 6 sans colis ; colisée entre-temps : arrêt', () => {
-    for (const etat of [1, 6]) assert.equal(permis(relecture({ etape: 'ordercancel_apres_cancelorder', futurlog: { etat, colis: false } })), 'permis', String(etat));
-    assert.equal(permis(relecture({ etape: 'ordercancel_apres_cancelorder', futurlog: { etat: 30, colis: true } })), 'etat_change');
-  });
-  it('demande F6 : 25 ou 30 sans colis, ou 1 après un CancelOrder refusé', () => {
+  it('demande F6 : 1, 25 ou 30 sans colis', () => {
     for (const etat of [1, 25, 30]) assert.equal(permis(relecture({ etape: 'ticket_f6', futurlog: { etat, colis: false } })), 'permis', String(etat));
     assert.equal(permis(relecture({ etape: 'ticket_f6', futurlog: { etat: 30, colis: true } })), 'etat_change');
   });
@@ -227,12 +283,13 @@ describe('gestePermis : relecture juste avant chaque appel (§8.2)', () => {
     assert.equal(permis(relecture({ type: 'renvoi', etape: 'ordercreate', renvoi: undefined })), 'renvoi_non_relu');
   });
   it('étape qui n\'appartient pas au geste : refusée', () => {
-    assert.equal(permis(relecture({ type: 'adresse', etape: 'cancelorder' })), 'etape_hors_geste');
+    assert.equal(permis(relecture({ type: 'adresse', etape: 'ticket_f6' })), 'etape_hors_geste');
+    assert.equal(permis(relecture({ type: 'annulation', etape: 'attente_transporteur' })), 'etape_hors_geste');
     assert.equal(permis(relecture({ type: 'renvoi', etape: 'ticket_f6' })), 'etape_hors_geste');
   });
 });
 
-describe('T58 : transporteur traduit par une table fixe, constat fermé tant que le texte ne peut être montré (revue du lot D)', () => {
+describe('T58 : transporteur traduit par une table fixe (revue du lot D) ; H13 : plus de constat fermé, attente du transporteur', () => {
   it('codes attestés traduits ; code inconnu, collé ou absent : null (envoi bloqué)', () => {
     assert.equal(nomTransporteur('MRE_24R'), 'Mondial Relay');
     assert.equal(nomTransporteur('CPR_72A'), 'Colis Privé');
@@ -241,45 +298,61 @@ describe('T58 : transporteur traduit par une table fixe, constat fermé tant que
     assert.equal(nomTransporteur('UPS_STD'), 'UPS');
     for (const c of ['COLISPRIVE', 'ENL_COL', 'XYZ_1', '', null]) assert.equal(nomTransporteur(c), null, String(c));
   });
-  it('« Futurlog a fait le changement » d’une adresse : fermé, motif nommé ; les autres constats restent ouverts', () => {
-    assert.equal(constatFerme('attente_constat_f7', 'futurlog_fait'), 'reponse_non_montree');
-    assert.equal(constatFerme('attente_constat_f7', 'repris'), null);
-    assert.equal(constatFerme('attente_constat_f7', 'futurlog_trop_tard'), null);
-    assert.equal(constatFerme('attente_constat_f6', 'futurlog_fait'), null);
+  it('« Futurlog a fait le changement » d’une adresse : attente du transporteur (T58 rendue en entier quand il est connu), jamais fermé', () => {
+    assert.deepEqual(etapeSuivante('attente_constat_f7', 'futurlog_fait'), { etape: 'attente_transporteur', etat: 'confirme' });
+    assert.deepEqual(etapeSuivante('attente_transporteur', 'transporteur_connu'), { etape: null, etat: 'fait' });
+    assert.deepEqual(etapeSuivante('attente_transporteur', 'colis_parti'), { etape: null, etat: 'sans_objet', detail: 'colis_parti' });
   });
 });
 
-describe('inconnues du lot 0 : chemins fermés par le code, motif nommé', () => {
-  it('aucune preuve acquise au 2026-11-20', () => {
-    assert.deepEqual([...PREUVES_ACQUISES], []);
-    assert.deepEqual([...PREUVES_LOT_0], ['cancelorder_forme', 'ordercancel_sans_remboursement', 'ordercreate_jeton']);
+describe('preuves du premier appel (H13 V3) : réglages, jamais une fermeture', () => {
+  it('sans preuve : orderCancel et orderCreate passent à une personne (`sans_preuve`) ; avec : permis ; F6 et F7 ne dépendent d\'aucune', () => {
+    const r6 = { etape: 'ordercancel_apres_f6' as const, futurlog: { etat: 6, colis: false } };
+    assert.equal(permis(relecture({ ...r6, preuves: AUCUNE_PREUVE })), 'sans_preuve');
+    assert.equal(permis(relecture({ ...r6, preuves: { ...AUCUNE_PREUVE, ordercancel: true } })), 'permis');
+    const rc = { type: 'renvoi' as const, etape: 'ordercreate' as const, renvoi: { stockSuffisant: true, renvoiTrouve: false, rechercheSure: true, lignesRemboursees: false } };
+    assert.equal(permis(relecture({ ...rc, preuves: AUCUNE_PREUVE })), 'sans_preuve');
+    assert.equal(permis(relecture({ ...rc, preuves: { ...AUCUNE_PREUVE, ordercreate: true } })), 'permis');
+    assert.equal(permis(relecture({ ...rc, preuves: { ...AUCUNE_PREUVE, ordercancel: true } })), 'sans_preuve', 'chaque étape lit SA preuve');
+    for (const e of ETAPES_GESTE) assert.equal(etapeParUnePersonne(e, TOUTES), false, e);
+    assert.deepEqual(ETAPES_GESTE.filter((e) => etapeParUnePersonne(e, AUCUNE_PREUVE)), ['ordercancel_apres_f6', 'ordercreate']);
   });
-  it('par défaut (preuves réelles) : CancelOrder, orderCancel, orderCreate et la demande F6 (l\'annulation finit par orderCancel) refusés ; la demande F7 ne dépend d\'aucune', () => {
-    const sans = (p: Partial<RelectureGeste>) => { const r = relecture(p); delete (r as { preuves?: unknown }).preuves; return gestePermis(r); };
-    assert.deepEqual(sans({}), { permis: false, motif: 'preuve_manquante', preuves: ['cancelorder_forme', 'ordercancel_sans_remboursement'] });
-    assert.deepEqual(sans({ etape: 'ordercancel_apres_f6', futurlog: { etat: 6, colis: false } }), { permis: false, motif: 'preuve_manquante', preuves: ['ordercancel_sans_remboursement'] });
-    assert.deepEqual(sans({ type: 'renvoi', etape: 'ordercreate', renvoi: { stockSuffisant: true, renvoiTrouve: false, rechercheSure: true, lignesRemboursees: false } }), { permis: false, motif: 'preuve_manquante', preuves: ['ordercreate_jeton'] });
-    assert.deepEqual(preuvesManquantes('ticket_f6'), ['ordercancel_sans_remboursement']);
-    assert.deepEqual(preuvesManquantes('ticket_f7'), []);
-    assert.deepEqual(preuvesManquantes('ordercancel_job'), ['ordercancel_sans_remboursement']);
+  it('étape faite par une personne : orderCancel → annulation dans Shopify à la main ; orderCreate → renvoi créé à la main, puis expédition', () => {
+    assert.deepEqual(etapeSuivante('ordercancel_apres_f6', 'sans_preuve'), { etape: 'annulation_shopify_main', etat: 'confirme' });
+    assert.deepEqual(etapeSuivante('annulation_shopify_main', 'shopify_annule'), { etape: null, etat: 'fait' });
+    assert.deepEqual(etapeSuivante('ordercreate', 'sans_preuve'), { etape: 'renvoi_shopify_main', etat: 'confirme' });
+    assert.deepEqual(etapeSuivante('renvoi_shopify_main', 'renvoi_cree'), { etape: 'attente_expedition_renvoi', etat: 'confirme' });
+    assert.deepEqual(etapeSuivante('attente_expedition_renvoi', 'renvoi_expedie'), { etape: null, etat: 'fait' });
+    for (const e of ['annulation_shopify_main', 'renvoi_shopify_main', 'attente_expedition_renvoi', 'attente_transporteur'] as const) {
+      assert.deepEqual(etapeSuivante(e, 'repris'), { etape: null, etat: 'sans_objet', detail: 'repris' }, e);
+      assert.throws(() => etapeSuivante(e, 'ambigu'), /issue sans sens/, `${e} : aucune étape d'attente n'appelle, jamais « ambigu »`);
+    }
+  });
+});
+
+describe('constatDuSuivi (H13, correction 6) : la réponse de Futurlog à une demande F6 se lit dans le suivi', () => {
+  it('état 6 sans colis : Futurlog a annulé ; colis ou état 35 et plus : trop tard ; sinon on attend', () => {
+    assert.equal(constatDuSuivi({ etat: 6, colis: false }), 'futurlog_fait');
+    assert.equal(constatDuSuivi({ etat: 6, colis: true }), 'futurlog_trop_tard');
+    for (const etat of [35, 40, 70, 90]) assert.equal(constatDuSuivi({ etat, colis: false }), 'futurlog_trop_tard', String(etat));
+    assert.equal(constatDuSuivi({ etat: 30, colis: true }), 'futurlog_trop_tard');
+    for (const etat of [1, 25, 30, null]) assert.equal(constatDuSuivi({ etat, colis: false }), null, String(etat));
   });
 });
 
 describe('etapeSuivante (§5, §8.1, §8.4)', () => {
-  it('annulation à l\'état 1 : CancelOrder accepté, orderCancel, job relu jusqu\'à la fin, fait', () => {
-    assert.equal(etapeInitiale('annulation', 'cancelorder'), 'cancelorder');
-    assert.deepEqual(etapeSuivante('cancelorder', 'accepte'), { etape: 'ordercancel_apres_cancelorder', etat: 'confirme' });
-    assert.deepEqual(etapeSuivante('ordercancel_apres_cancelorder', 'accepte'), { etape: 'ordercancel_job', etat: 'confirme' });
+  it('annulation : orderCancel accepté (preuve posée), job relu jusqu\'à la fin, fait', () => {
+    assert.deepEqual(etapeSuivante('ordercancel_apres_f6', 'accepte'), { etape: 'ordercancel_job', etat: 'confirme' });
     assert.deepEqual(etapeSuivante('ordercancel_job', 'job_en_cours'), { etape: 'ordercancel_job', etat: 'confirme' });
     assert.deepEqual(etapeSuivante('ordercancel_job', 'job_fini'), { etape: null, etat: 'fait' });
     assert.deepEqual(etapeSuivante('ordercancel_job', 'job_echec'), { etape: null, etat: 'echec', detail: 'ordercancel_echec' });
   });
-  it('CancelOrder refusé par un code sûr (MPO/MPM) : demande F6 ; orderCancel refusé après CancelOrder : échec nommé', () => {
-    assert.deepEqual(etapeSuivante('cancelorder', 'refuse_sur'), { etape: 'ticket_f6', etat: 'confirme' });
-    assert.deepEqual(etapeSuivante('ordercancel_apres_cancelorder', 'refuse_sur'), { etape: null, etat: 'echec', detail: 'annulee_futurlog_pas_shopify' });
+  it('orderCancel refusé : échec nommé ; voie CancelOrder retirée', () => {
+    assert.deepEqual(etapeSuivante('ordercancel_apres_f6', 'refuse_sur'), { etape: null, etat: 'echec', detail: 'ordercancel_refuse' });
+    assert.ok(!(ETAPES_GESTE as readonly string[]).some((e) => /cancelorder/.test(e)));
   });
   it('issue inconnue à toute étape d\'appel : ambigu, jamais rejoué (aucune étape suivante)', () => {
-    for (const e of ['cancelorder', 'ordercancel_apres_cancelorder', 'ordercancel_apres_f6', 'ticket_f6', 'ticket_f7', 'ordercreate'] as const) {
+    for (const e of ['ordercancel_apres_f6', 'ticket_f6', 'ticket_f7', 'ordercreate'] as const) {
       assert.deepEqual(etapeSuivante(e, 'ambigu'), { etape: null, etat: 'ambigu', detail: `${e}_ambigu` }, e);
     }
   });
@@ -289,15 +362,15 @@ describe('etapeSuivante (§5, §8.1, §8.4)', () => {
     assert.deepEqual(etapeSuivante('ticket_f6', 'accepte'), { etape: 'attente_constat_f6', etat: 'attente_futurlog' });
     assert.deepEqual(etapeSuivante('ticket_f7', 'accepte'), { etape: 'attente_constat_f7', etat: 'attente_futurlog' });
     assert.deepEqual(etapeSuivante('attente_constat_f6', 'futurlog_fait'), { etape: 'ordercancel_apres_f6', etat: 'confirme' });
-    assert.deepEqual(etapeSuivante('attente_constat_f7', 'futurlog_fait'), { etape: null, etat: 'fait' });
+    assert.deepEqual(etapeSuivante('attente_constat_f7', 'futurlog_fait'), { etape: 'attente_transporteur', etat: 'confirme' });
     for (const e of ['attente_constat_f6', 'attente_constat_f7'] as const) {
       assert.deepEqual(etapeSuivante(e, 'futurlog_trop_tard'), { etape: null, etat: 'trop_tard' }, e);
       assert.deepEqual(etapeSuivante(e, 'repris'), { etape: null, etat: 'sans_objet', detail: 'repris' }, e);
     }
   });
-  it('renvoi : orderCreate accepté = fait ; issue sans sens pour l\'étape : erreur', () => {
+  it('renvoi : orderCreate accepté = attente de l\'expédition (T47 puis T48) ; issue sans sens pour l\'étape : erreur', () => {
     assert.equal(etapeInitiale('renvoi', 'ordercreate'), 'ordercreate');
-    assert.deepEqual(etapeSuivante('ordercreate', 'accepte'), { etape: null, etat: 'fait' });
+    assert.deepEqual(etapeSuivante('ordercreate', 'accepte'), { etape: 'attente_expedition_renvoi', etat: 'confirme' });
     assert.throws(() => etapeSuivante('ordercreate', 'futurlog_fait'), /issue sans sens/);
     assert.throws(() => etapeSuivante('attente_constat_f6', 'accepte'), /issue sans sens/);
     assert.throws(() => etapeInitiale('renvoi', 'ticket_f6'), /voie hors geste/);
@@ -333,5 +406,87 @@ describe('plafondsPermis (§8.5, D5)', () => {
     assert.equal(p(plafondsPermis('adresse', 'auto', { ...VIDES, parJour: 5 }, { ...COMPTES, aujourdhui: 5 }, null)), 'plafond_atteint');
     assert.equal(p(plafondsPermis('annulation', 'confirme', VIDES, COMPTES, null)), 'permis:aucun_plafond');
     assert.equal(p(plafondsPermis('annulation', 'coupe', POSES, COMPTES, null)), 'position_coupee');
+  });
+});
+
+describe('effetReel (H13 §3.3) : la phrase de la page dit ce qui se passe vraiment, calculée par la même porte', () => {
+  const PROD: EtatReglages = {
+    position: 'confirme', arret: false, envoiActif: false, envoiManuelActif: false, modeCron: 'ombre', disjoncteurOuvert: false, plafondJour: null,
+    plafondUnite: null, preuve: false, aujourdhui: 0,
+  };
+  const OUVERT: EtatReglages = { ...PROD, envoiActif: true, envoiManuelActif: true, modeCron: 'envoi', plafondJour: 10, plafondUnite: 5000, preuve: true, versionApiPermise: true };
+  const code = (a: Parameters<typeof effetReel>[0], e: Partial<EtatReglages>) => effetReel(a, { ...OUVERT, ...e }).code;
+  it('production actuelle : aucune action, dans aucune position, ne part seule ni après un clic', () => {
+    for (const a of ['annulation', 'adresse', 'renvoi', 'remboursement', 'reponse_base'] as const) {
+      for (const p of POSITIONS_GESTE) {
+        const c = effetReel(a, { ...PROD, position: p }).code;
+        assert.ok(!['auto', 'apres_clic'].includes(c), `${a} ${p} : ${c}`);
+      }
+    }
+  });
+  it('arrêt avant tout ; coupé ; ombre (sauf la réponse tirée de la base, proposée dans la demande)', () => {
+    assert.equal(code('annulation', { arret: true, position: 'auto' }), 'arret');
+    assert.equal(code('annulation', { position: 'coupe' }), 'coupe');
+    assert.equal(code('annulation', { position: 'confirme', modeCron: 'ombre' }), 'ombre');
+    assert.equal(code('reponse_base', { position: 'confirme', modeCron: 'ombre' }), 'apres_clic');
+  });
+  it('à confirmer : clic impossible sans envoi depuis l’application ; remboursement sans preuve = à vous dans Shopify', () => {
+    assert.equal(code('renvoi', { position: 'confirme' }), 'apres_clic');
+    assert.equal(code('renvoi', { position: 'confirme', envoiManuelActif: false }), 'clic_impossible');
+    assert.equal(code('remboursement', { position: 'confirme', preuve: false }), 'a_vous_dans_shopify');
+    assert.equal(code('remboursement', { position: 'confirme' }), 'apres_clic');
+    // Revue de H13 : remboursement, envois depuis l'application coupés : « Je valide » reste possible, la personne rembourse (rembourserUne : porte fermée) ;
+    // version d'API non permise : jamais le service ; « au prochain créneau », jamais « dans les minutes ».
+    assert.equal(code('remboursement', { position: 'confirme', envoiManuelActif: false }), 'a_vous_dans_shopify');
+    assert.equal(code('remboursement', { position: 'confirme', versionApiPermise: false }), 'a_vous_dans_shopify');
+    assert.match(effetReel('remboursement', { ...OUVERT, position: 'confirme' }).phrase, /prochain créneau/);
+    assert.doesNotMatch(effetReel('remboursement', { ...OUVERT, position: 'confirme' }).phrase, /minutes/);
+  });
+  it('revue H13 : planifié en ombre, « à confirmer » : la phrase dit qu’une fiche déjà préparée agit encore au clic (le clic lance un passage « manuels », porte confirmée)', () => {
+    const p = effetReel('annulation', { ...OUVERT, position: 'confirme', modeCron: 'ombre' });
+    assert.equal(p.code, 'ombre');
+    assert.match(p.phrase, /déjà préparée agit encore au clic/);
+    assert.equal(porteReponseGeste('confirme', { arret: false, envoiManuelActif: true, envoiActif: false, modePassage: 'manuels', disjoncteurOuvert: false }, true).ouverte, true,
+      'la même porte, au clic : ouverte en ombre');
+    assert.match(effetReel('annulation', { ...OUVERT, position: 'confirme', modeCron: 'ombre', envoiManuelActif: false }).phrase, /n’agit pas tant que les envois depuis l’application sont coupés/);
+  });
+  it('automatique : chaque fermeture de la porte nommée, puis preuve, plafond absent, plafond atteint', () => {
+    assert.equal(code('annulation', { position: 'auto', envoiActif: false }), 'auto_envoi_coupe');
+    assert.equal(code('annulation', { position: 'auto', modeCron: 'brouillon' }), 'auto_mode');
+    assert.equal(code('annulation', { position: 'auto', disjoncteurOuvert: true }), 'auto_disjoncteur');
+    assert.equal(code('remboursement', { position: 'auto', preuve: false }), 'auto_sans_preuve');
+    assert.equal(code('remboursement', { position: 'auto', versionApiPermise: false }), 'auto_version_api');
+    assert.equal(code('remboursement', { position: 'auto', versionApiPermise: undefined }), 'auto_version_api', 'version inconnue : jamais « auto »');
+    assert.equal(code('annulation', { position: 'auto', plafondJour: null }), 'auto_sans_plafond');
+    assert.equal(code('remboursement', { position: 'auto', plafondUnite: null }), 'auto_sans_plafond');
+    assert.equal(code('annulation', { position: 'auto', aujourdhui: 10 }), 'auto_plafond_atteint');
+    assert.equal(code('annulation', { position: 'auto', aujourdhui: 9 }), 'auto');
+  });
+  it('égalité avec la porte : `auto` seulement quand porteReponseGeste est ouverte', () => {
+    for (const envoiActif of [true, false]) for (const modeCron of ['ombre', 'brouillon', 'envoi'] as const) for (const disjoncteurOuvert of [true, false]) {
+      const e = { ...OUVERT, position: 'auto' as const, envoiActif, modeCron, disjoncteurOuvert };
+      const porte = porteReponseGeste('auto', { arret: false, envoiManuelActif: true, envoiActif, modePassage: modeCron, disjoncteurOuvert }, true).ouverte;
+      assert.equal(effetReel('renvoi', e).code === 'auto', porte, `${envoiActif} ${modeCron} ${disjoncteurOuvert}`);
+    }
+  });
+  it('phrases : euros pour le remboursement ; base bornée par 30 par jour et 5 par passage', () => {
+    assert.match(effetReel('remboursement', { ...OUVERT, position: 'auto', plafondJour: 10000, aujourdhui: 1250 }).phrase, /50,00 € par remboursement et 100,00 € par jour.*12,50 €/);
+    assert.match(effetReel('reponse_base', { ...OUVERT, position: 'auto', plafondJour: 30 }).phrase, /30 par jour au plus et 5 par passage au plus/);
+  });
+  it('préparation réelle : jamais en ombre', () => {
+    assert.equal(preparationReelle('ombre'), false);
+    assert.equal(preparationReelle('brouillon'), true);
+    assert.equal(preparationReelle('envoi'), true);
+  });
+});
+
+describe('revue H13 : T54 à l’état 1 (l’annulation passe par la demande F6 aux états 1, 25 et 30)', () => {
+  it('le texte rendu ne dit jamais « en cours de préparation » ; le catalogue admet l’état 1', async () => {
+    const md = readFileSync(new URL('../templates/client-annulation-en-cours.fr.md', import.meta.url), 'utf8');
+    const corps = rendreNouveauDe('T54', md, { prenom: null, numero_commande: '#15432', transporteur: null, montant_rembourse: null }).corps;
+    assert.match(corps, /#15432/);
+    assert.doesNotMatch(corps, /pr[ée]paration/i, corps);
+    const { MODELES_CATALOGUE } = await import('./catalogue-modeles.ts');
+    assert.match(MODELES_CATALOGUE.find((m) => m.code === 'T54')!.conditionsDeFait[0]!, /^État Futurlog 1, 25 ou 30/);
   });
 });

@@ -9,7 +9,8 @@ import type { ReactNode } from 'react';
 import { Marqueur } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
 import { GESTE, REMBOURSEMENT } from '../lib/vocabulaire-equipe.ts';
-import type { ReponseRendue } from '../lib/gestes-ecran.ts';
+import { parLeService } from '../lib/gestes-ecran.ts';
+import type { ModeRemboursement, ReponseRendue } from '../lib/gestes-ecran.ts';
 import { BoutonAction, MessageFocalise } from './conversation-client.tsx';
 import { euros, MOTIF_REFUS_MAX, MOTIF_REFUS_MIN } from '../../core/remboursement.ts';
 import type { EtatFiche } from '../../core/remboursement.ts';
@@ -19,7 +20,7 @@ type Action = (donnees: FormData) => void | Promise<void>;
 // `annuler` et `sansObjet` (lot C) : annuler une validation faite par erreur, clore une fiche devenue sans objet.
 export interface ActionsRemboursement { valider: Action; refuser: Action; faite: Action; annuler: Action; sansObjet: Action }
 
-const FAMILLE: Record<EtatFiche, Famille> = { a_valider: 'etat-attention', a_faire_shopify: 'etat-attention', faite: 'etat-envoi', refusee: 'etat-ombre', sans_objet: 'etat-clos' };
+const FAMILLE: Record<EtatFiche, Famille> = { a_valider: 'etat-attention', a_faire_shopify: 'etat-attention', faite: 'etat-envoi', refusee: 'etat-ombre', sans_objet: 'etat-clos', rembourse_en_cours: 'etat-attention', ambigu: 'etat-attention' };
 
 // Retours de `?remboursement=` : liste fermée ; un code inconnu dit seulement que le geste n'a pas abouti.
 export const retourRemboursement = (code: string | null): { texte: string; erreur: boolean } | null =>
@@ -49,12 +50,16 @@ export interface PropsFicheRemboursement {
   // H12 b, lot F : fiche née d'une annulation faite par le service (store/gestes.ts annulationFaiteDeFiche) : la réponse à la cliente (T53), montrée
   // AVANT « Je l'ai fait dans Shopify » comme modèle : elle ne part pas seule (H12-T53-PLANIFICATION, commandes-remboursement.ts).
   reponseApres?: ReponseRendue | null;
+  // H13 : qui rembourse cette fiche (lib/gestes-ecran.ts modeRemboursement) : une personne dans Shopify (défaut), le service après « Je valide », ou
+  // le service seul. Quand le service rembourse, aucune marche à suivre ni « Je l'ai fait dans Shopify » : jamais deux remboursements.
+  mode?: ModeRemboursement;
+  rendue?: string | null; // code laissé par le service quand il rend la fiche à une personne (mode `rendue`)
 }
 
 // REMBOURSEMENTS-ECRAN-ALLEGE (lot C) : une fiche se lit d'un coup d'œil, la commande en titre (display-sm), son état, pourquoi en une phrase, le
 // montant, puis une seule action principale. Le calcul, ce qui est déjà remboursé, les manques et la source se déplient sous « Le détail du calcul » ;
 // le refus se déplie derrière « Je refuse » ; les gestes rares (annuler ma validation, plus lieu d'être) derrière leur propre bouton.
-export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lienDemande = false, moi = '', admin = false, reponseApres = null }: PropsFicheRemboursement) {
+export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lienDemande = false, moi = '', admin = false, reponseApres = null, mode = 'personne', rendue = null }: PropsFicheRemboursement) {
   const regle = REMBOURSEMENT.regles[f.regle];
   const montant = f.montantProposeCentimes === null ? null : euros(f.montantProposeCentimes);
   const idTitre = `titre-remboursement-${f.id}`;
@@ -62,12 +67,12 @@ export function FicheRemboursement({ f, lienShopify, retour, quand, actions, lie
     <article className="carte dm-fiche" aria-labelledby={idTitre} data-fiche-remboursement={f.id} data-etat={f.etat} data-essai={f.simulee ? '' : undefined}>
       <div className="dm-entete-gestes">
         <h3 id={idTitre} className="display-sm marge-nulle">{REMBOURSEMENT.commande(f.commande)}</h3>
-        <Marqueur famille={f.simulee ? 'etat-ombre' : FAMILLE[f.etat]}>{f.simulee ? REMBOURSEMENT.essai : REMBOURSEMENT.etat[f.etat]}</Marqueur>
+        <Marqueur famille={f.simulee ? 'etat-ombre' : FAMILLE[f.etat]}>{f.simulee ? REMBOURSEMENT.essai : f.etat === 'a_faire_shopify' && parLeService(mode) && f.montantProposeCentimes !== null ? REMBOURSEMENT.etatParLeService : REMBOURSEMENT.etat[f.etat]}</Marqueur>
       </div>
       <p className="marge-nulle" data-pourquoi>{regle.pourquoi}</p>
       <p className="marge-nulle" data-montant={f.montantProposeCentimes ?? ''}><span className="dm-etiquette">{REMBOURSEMENT.montant} : </span><span className="fort">{montant ?? (f.simulee ? REMBOURSEMENT.montantEssai : REMBOURSEMENT.montantAFixer)}</span></p>
       {lienDemande && <Link href={`/dossiers/${f.dossierId}`} className="caption">{REMBOURSEMENT.voirDemande}</Link>}
-      {f.simulee ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.aideEssais}</p> : <Gestes f={f} lienShopify={lienShopify} retour={retour} quand={quand} actions={actions} montant={montant} moi={moi} admin={admin} reponseApres={reponseApres} />}
+      {f.simulee ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.aideEssais}</p> : <Gestes f={f} lienShopify={lienShopify} retour={retour} quand={quand} actions={actions} montant={montant} moi={moi} admin={admin} reponseApres={reponseApres} mode={mode} rendue={rendue} />}
       <details className="dm-details" data-detail-calcul>
         <summary className="dm-details-resume">{REMBOURSEMENT.detail}</summary>
         <div className="pile">
@@ -93,7 +98,11 @@ export function GesteReplie({ resume, cle, children }: { resume: string; cle: st
   );
 }
 
-function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', admin = false, reponseApres = null }: Omit<PropsFicheRemboursement, 'lienDemande'> & { montant: string | null }) {
+function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', admin = false, reponseApres = null, mode = 'personne', rendue = null }: Omit<PropsFicheRemboursement, 'lienDemande'> & { montant: string | null }) {
+  const parService = parLeService(mode) && montant !== null;
+  const avisRendue = mode === 'rendue'
+    ? <p className="message-etat etat-attention marge-nulle" role="status" data-rendue={rendue ?? ''}>{REMBOURSEMENT.rendue((rendue === null ? undefined : REMBOURSEMENT.rendueDe[rendue]) ?? REMBOURSEMENT.rendueAutre)}</p>
+    : null;
   const cache = (
     <>
       <input type="hidden" name="id" value={f.id} />
@@ -116,6 +125,7 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', adm
     const idMotif = `motif-remboursement-${f.id}`;
     return (
       <>
+        {avisRendue}
         <form action={actions.valider} className="formulaire" data-geste="valider">
           {cache}
           <label className="dm-fiche-case">
@@ -123,7 +133,9 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', adm
             <span>{REMBOURSEMENT.confirme}</span>
           </label>
           <BoutonAction className="bouton bouton-principal" attributs={{ 'data-valider-remboursement': String(f.id) }}>{REMBOURSEMENT.valider}</BoutonAction>
-          <p className="caption secondaire marge-nulle">{REMBOURSEMENT.rienNePart}</p>
+          <p className="caption secondaire marge-nulle" data-qui-rembourse={parService ? mode : 'personne'}>
+            {parService ? (mode === 'service_seul' ? REMBOURSEMENT.serviceSeul(montant) : REMBOURSEMENT.serviceAuClic(montant)) : REMBOURSEMENT.rienNePart}
+          </p>
         </form>
         <div className="dm-entete-gestes">
           <GesteReplie resume={REMBOURSEMENT.refuser} cle="refuser">
@@ -146,13 +158,14 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', adm
     return (
       <>
         <p className="marge-nulle">{REMBOURSEMENT.validee(f.valideePar ?? '', quand(f.valideeLe!))}</p>
-        <section aria-label={REMBOURSEMENT.marche}>
+        {avisRendue}
+        {parService ? <p className="marge-nulle" data-qui-rembourse={mode}>{REMBOURSEMENT.serviceVaRembourser(montant)}</p> : <section aria-label={REMBOURSEMENT.marche}>
           <p className="dm-etiquette marge-nulle">{REMBOURSEMENT.marche}</p>
           <ol data-marche-a-suivre>{REMBOURSEMENT.etapes(montant).map((e) => <li key={e}>{e}</li>)}</ol>
           {lienShopify === null
             ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.sansLien}</p>
             : <a href={lienShopify} target="_blank" rel="noopener noreferrer" data-lien-shopify>{REMBOURSEMENT.ouvrirShopify}</a>}
-        </section>
+        </section>}
         {reponseApres !== null && (
           <details className="dm-details" data-reponse-apres={reponseApres.etat}>
             <summary className="dm-details-resume">{GESTE.reponsePrete} : {GESTE.voirReponse.toLocaleLowerCase('fr-FR')}</summary>
@@ -164,10 +177,12 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', adm
             </div>
           </details>
         )}
-        <form action={actions.faite} className="formulaire" data-geste="faite">
-          {cache}
-          <BoutonAction className="bouton bouton-principal" attributs={{ 'data-remboursement-fait': String(f.id) }}>{REMBOURSEMENT.fait}</BoutonAction>
-        </form>
+        {!parService && (
+          <form action={actions.faite} className="formulaire" data-geste="faite">
+            {cache}
+            <BoutonAction className="bouton bouton-principal" attributs={{ 'data-remboursement-fait': String(f.id) }}>{REMBOURSEMENT.fait}</BoutonAction>
+          </form>
+        )}
         {admin || (f.valideePar ?? '').trim().toLowerCase() === moi.trim().toLowerCase() ? (
           <div className="dm-entete-gestes">
             <GesteReplie resume={REMBOURSEMENT.annuler} cle="annuler">
@@ -182,7 +197,7 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', adm
             </GesteReplie>
             {sansObjet}
           </div>
-        ) : <p className="caption secondaire marge-nulle" data-reserve-validatrice>{REMBOURSEMENT.reserveValidatrice(f.valideePar ?? '')}</p>}
+        ) : <p className="caption secondaire marge-nulle" data-reserve-validatrice>{parService ? REMBOURSEMENT.reserveValidatriceService(f.valideePar ?? '') : REMBOURSEMENT.reserveValidatrice(f.valideePar ?? '')}</p>}
       </>
     );
   }
@@ -190,8 +205,22 @@ function Gestes({ f, lienShopify, retour, quand, actions, montant, moi = '', adm
     return (
       <>
         <p className="marge-nulle">{REMBOURSEMENT.validee(f.valideePar ?? '', quand(f.valideeLe!))}</p>
-        <p className="marge-nulle">{REMBOURSEMENT.faite(f.faitePar ?? '', quand(f.faiteLe!))}</p>
+        <p className="marge-nulle">{f.faitePar === null ? REMBOURSEMENT.faiteService(quand(f.faiteLe ?? f.creeLe)) : REMBOURSEMENT.faite(f.faitePar, quand(f.faiteLe!))}</p>
         {f.differenceRelueCentimes !== null && <p className="marge-nulle" data-difference-relue={f.differenceRelueCentimes}>{REMBOURSEMENT.differenceRelue(euros(f.differenceRelueCentimes))}</p>}
+      </>
+    );
+  }
+  // H13 : remboursement demandé par le service (issue relue au créneau suivant) ou issue inconnue (jamais redemandé) : dits, sans geste.
+  if (f.etat === 'rembourse_en_cours' || f.etat === 'ambigu') {
+    return (
+      <>
+        {f.valideePar !== null && f.valideeLe !== null && <p className="marge-nulle">{REMBOURSEMENT.validee(f.valideePar, quand(f.valideeLe))}</p>}
+        <p className={`marge-nulle${f.etat === 'ambigu' ? ' message-etat etat-attention' : ''}`} data-etat-service={f.etat}>
+          {f.etat === 'ambigu' ? REMBOURSEMENT.ambiguService : REMBOURSEMENT.enCoursService}
+        </p>
+        {f.etat === 'ambigu' && (lienShopify === null
+          ? <p className="caption secondaire marge-nulle">{REMBOURSEMENT.sansLien}</p>
+          : <a href={lienShopify} target="_blank" rel="noopener noreferrer" data-lien-shopify>{REMBOURSEMENT.ouvrirShopify}</a>)}
       </>
     );
   }

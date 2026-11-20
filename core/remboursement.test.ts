@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { conclureRemboursement, constatRelecture, euros, FORMULES, incoherenceDe, MANQUES, montantPropose, montantsPourFiche, motifRefus, REGLES_REMBOURSEMENT, STATUTS_PAYES } from './remboursement.ts';
-import type { FaitsRemboursement, LectureMontants } from './remboursement.ts';
+import type { EntreeRemboursement, FaitsRemboursement, LectureMontants } from './remboursement.ts';
+import { ETATS_FICHE, ETATS_TENANT_LA_COMMANDE, REFUS_PLAFOND_DURABLES, REGLES_EXECUTABLES, apresAnnulation, cheminRemboursement, montantShopify, plafondRemboursement, remboursementPermis, versionApiPermise } from './remboursement.ts';
 
 const commande = (p: Partial<NonNullable<FaitsRemboursement['commande']>> = {}): NonNullable<FaitsRemboursement['commande']> => ({
   annulee: false, remboursement: false, articleRembourse: false, etat: 40, colise: false, fulfillment: 'UNFULFILLED', ...p,
@@ -216,5 +217,109 @@ describe('relecture du déjà remboursé (lot D, REMBOURSEMENT-RELECTURE)', () =
       assert.deepEqual(constatRelecture('valider', g, r), { constat: 'non_relu' });
       assert.deepEqual(constatRelecture('faite', g, r), { constat: 'non_relu' });
     }
+  });
+});
+
+describe('H13 : remboursement par le service (refundCreate), règles pures', () => {
+  it('montant envoyé : chaîne décimale sans devise ; centimes nuls, négatifs ou non entiers : lève', () => {
+    assert.equal(montantShopify(1250), '12.50');
+    assert.equal(montantShopify(5), '0.05');
+    assert.equal(montantShopify(100000), '1000.00');
+    for (const c of [0, -1, 1.5, Number.NaN]) assert.throws(() => montantShopify(c), /centimes/, String(c));
+  });
+  it('version d\'API : 2026-01 et après ; antérieure ou illisible : aucun appel', () => {
+    for (const v of ['2026-01', '2026-04', '2027-01']) assert.equal(versionApiPermise(v), true, v);
+    for (const v of ['2025-10', '2026-13', '2026-1', 'unstable', '', null]) assert.equal(versionApiPermise(v), false, String(v));
+  });
+  it('après l\'annulation : paiement libéré (VOIDED) = aucune fiche ; payé = fiche ; le reste à l\'équipe', () => {
+    assert.equal(apresAnnulation('VOIDED'), 'paiement_libere');
+    assert.equal(apresAnnulation('PAID'), 'fiche');
+    for (const s of ['AUTHORIZED', 'PARTIALLY_REFUNDED', 'PENDING', null]) assert.equal(apresAnnulation(s), 'equipe', String(s));
+  });
+  it('états : en cours et ambigu tiennent la commande ; seule l\'annulation avant expédition est exécutable', () => {
+    assert.ok(ETATS_FICHE.includes('rembourse_en_cours') && ETATS_FICHE.includes('ambigu'));
+    assert.deepEqual([...ETATS_TENANT_LA_COMMANDE], ['a_valider', 'a_faire_shopify', 'rembourse_en_cours', 'ambigu']);
+    assert.deepEqual([...REGLES_EXECUTABLES], ['annulation_avant_expedition']);
+  });
+
+  const OK: EntreeRemboursement = {
+    position: 'auto', preuve: true, versionApi: '2026-01', clicDonne: false,
+    fiche: { regle: 'annulation_avant_expedition', etat: 'a_valider', montantProposeCentimes: 2990, manques: [], dejaRembourseCentimes: 0, gesteId: 7, gesteFait: true },
+    relu: { annulee: true, statutFinancier: 'PAID', remboursable: true, devisePaiement: 'EUR', dejaRembourseCentimes: 0, suggereCentimes: 2990,
+      transactions: [{ gateway: 'shopify_payments', parentId: 'gid://shopify/OrderTransaction/1', maxCentimes: 2990 }] },
+    plafonds: { parRemboursementCentimes: 5000, parJourCentimes: 10000 }, sommeDuJourCentimes: 0,
+  };
+  const code = (p: { [K in keyof EntreeRemboursement]?: EntreeRemboursement[K] extends object ? Partial<EntreeRemboursement[K]> : EntreeRemboursement[K] }) => {
+    const r = remboursementPermis({ ...OK, ...p, fiche: { ...OK.fiche, ...p.fiche }, relu: { ...OK.relu, ...p.relu }, plafonds: { ...OK.plafonds, ...p.plafonds } } as EntreeRemboursement);
+    return r.permis ? 'permis' : r.code;
+  };
+  it('cas nominal automatique : permis, montant, passerelle et transaction parente rendus', () => {
+    assert.deepEqual(remboursementPermis(OK), { permis: true, centimes: 2990, gateway: 'shopify_payments', parentId: 'gid://shopify/OrderTransaction/1' });
+  });
+  it('production actuelle (position par défaut à confirmer, aucune preuve, aucun plafond) : jamais permis', () => {
+    assert.equal(code({ position: 'confirme', preuve: false, clicDonne: true, plafonds: { parRemboursementCentimes: null, parJourCentimes: null } }), 'sans_preuve');
+    assert.equal(code({ position: 'auto', preuve: false, plafonds: { parRemboursementCentimes: null, parJourCentimes: null } }), 'sans_preuve');
+    assert.equal(code({ position: 'coupe' }), 'position_coupee');
+  });
+  it('réglages et fiche : chaque refus nommé', () => {
+    assert.equal(code({ versionApi: '2025-10' }), 'version_api');
+    assert.equal(code({ versionApi: null }), 'version_api');
+    for (const etat of ['faite', 'refusee', 'sans_objet', 'rembourse_en_cours', 'ambigu'] as const) assert.equal(code({ fiche: { etat } }), 'etat_fiche', etat);
+    assert.equal(code({ fiche: { regle: 'perte_choix' } }), 'regle_non_executable');
+    assert.equal(code({ fiche: { montantProposeCentimes: null } }), 'montant_absent');
+    assert.equal(code({ fiche: { montantProposeCentimes: 0 } }), 'montant_absent');
+    assert.equal(code({ fiche: { manques: ['produits'] } }), 'montant_absent');
+    assert.equal(code({ fiche: { gesteId: null } }), 'hors_annulation_du_service');
+    assert.equal(code({ fiche: { gesteFait: false } }), 'hors_annulation_du_service');
+    assert.equal(code({ position: 'confirme', fiche: { gesteId: null } }), 'clic_manquant', 'à confirmer : toute fiche, mais seulement après le clic');
+    assert.equal(code({ position: 'confirme', clicDonne: true, fiche: { gesteId: null } }), 'permis');
+  });
+  it('faits relus juste avant l\'appel : chaque écart arrête', () => {
+    assert.equal(code({ relu: { annulee: false } }), 'non_annulee');
+    assert.equal(code({ relu: { statutFinancier: 'PARTIALLY_REFUNDED' } }), 'non_payee');
+    assert.equal(code({ relu: { remboursable: false } }), 'non_remboursable');
+    assert.equal(code({ relu: { devisePaiement: 'USD' } }), 'devise');
+    assert.equal(code({ relu: { dejaRembourseCentimes: 100 } }), 'deja_rembourse');
+    assert.equal(code({ fiche: { dejaRembourseCentimes: null } }), 'deja_rembourse');
+    assert.equal(code({ relu: { suggereCentimes: 2989 } }), 'montant_change');
+    assert.equal(code({ relu: { transactions: [] } }), 'plusieurs_paiements');
+    const t = OK.relu.transactions[0]!;
+    assert.equal(code({ relu: { transactions: [t, t] } }), 'plusieurs_paiements');
+    assert.equal(code({ relu: { transactions: [{ ...t, gateway: null }] } }), 'plusieurs_paiements');
+    assert.equal(code({ relu: { transactions: [{ ...t, maxCentimes: 2989 }] } }), 'plusieurs_paiements');
+  });
+  it('plafonds (automatique seulement) : vide = jamais l\'infini ; unité et jour, la somme du jour comptant le montant', () => {
+    assert.equal(code({ plafonds: { parRemboursementCentimes: null } }), 'plafond_vide');
+    assert.equal(code({ plafonds: { parJourCentimes: null } }), 'plafond_vide');
+    // Vérification de H13 (constat 1) : un montant au-dessus du plafond par remboursement, ou du plafond du jour à lui seul, ne passera jamais seul
+    // (durable) ; seule la somme du jour qui déborde est passagère (demain, elle repart de zéro).
+    assert.equal(code({ plafonds: { parRemboursementCentimes: 2989 } }), 'plafond_depasse');
+    assert.equal(code({ plafonds: { parJourCentimes: 2989 } }), 'plafond_depasse');
+    assert.equal(code({ plafonds: { parRemboursementCentimes: 2990 } }), 'permis');
+    assert.equal(code({ sommeDuJourCentimes: 7011 }), 'plafond_atteint');
+    assert.deepEqual([...REFUS_PLAFOND_DURABLES].sort(), ['plafond_depasse', 'plafond_vide']);
+    assert.equal(plafondRemboursement(2990, { parRemboursementCentimes: 5000, parJourCentimes: 2990 }, 0), null);
+    assert.equal(plafondRemboursement(2990, { parRemboursementCentimes: 5000, parJourCentimes: 2990 }, 1), 'plafond_atteint');
+    assert.equal(plafondRemboursement(2990, { parRemboursementCentimes: null, parJourCentimes: 2990 }, 0), 'plafond_vide');
+    assert.equal(code({ sommeDuJourCentimes: 7010 }), 'permis');
+    assert.equal(code({ position: 'confirme', clicDonne: true, plafonds: { parRemboursementCentimes: null, parJourCentimes: null } }), 'permis', 'à confirmer : la personne décide, pas de plafond');
+  });
+});
+
+describe('vérification de H13 (constat 2) : chemin du remboursement, partagé par l’exécuteur et la fiche', () => {
+  const P = { arret: false, envoiManuelActif: true, envoiActif: true, modePassage: 'envoi' as const, disjoncteurOuvert: false };
+  it('automatique : une fiche cliquée passe par « à confirmer » si cette porte est ouverte, sinon garde la porte automatique (le clic ne referme rien)', () => {
+    assert.deepEqual(cheminRemboursement('auto', true, P), { ouverte: true, position: 'confirme' });
+    assert.deepEqual(cheminRemboursement('auto', true, { ...P, envoiManuelActif: false }), { ouverte: true, position: 'auto' });
+    assert.deepEqual(cheminRemboursement('auto', false, P), { ouverte: true, position: 'auto' });
+    assert.deepEqual(cheminRemboursement('auto', true, { ...P, envoiManuelActif: false, modePassage: 'ombre' }), { ouverte: false, motif: 'mode_passage' });
+  });
+  it('confirmé, coupé, arrêt : comme avant', () => {
+    assert.deepEqual(cheminRemboursement('confirme', true, P), { ouverte: true, position: 'confirme' });
+    assert.deepEqual(cheminRemboursement('confirme', false, P), { ouverte: false, motif: 'texte_non_vu' });
+    assert.deepEqual(cheminRemboursement('confirme', true, { ...P, envoiManuelActif: false }), { ouverte: false, motif: 'envoi_manuel_coupe' });
+    assert.deepEqual(cheminRemboursement('coupe', true, P), { ouverte: false, motif: 'position_coupee' });
+    assert.deepEqual(cheminRemboursement(null, true, P), { ouverte: false, motif: 'position_coupee' });
+    assert.deepEqual(cheminRemboursement('auto', true, { ...P, arret: true }), { ouverte: false, motif: 'arret' });
   });
 });

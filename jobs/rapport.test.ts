@@ -193,7 +193,7 @@ function scenario(modeles: () => Promise<ModeleLu[]> = async () => modelesFichie
     { id: 1, ticketFuturlog: '555', codeAction: 'F1', commande: '#15401', creeLe: T0, reponseEnvoyeeLe: T0, statutConstate: 'fermeture_demandee' },
   ];
   const passage: typeof passages.$inferSelect = {
-    id: 7, debut: T0, fin: new Date('2026-11-10T10:06:00Z'), statut: 'reussi', mode: 'brouillon', planifie: false, comptes: { fils_lus: 6, decisions: 7 }, erreur: null,
+    id: 7, debut: T0, fin: new Date('2026-11-10T10:06:00Z'), statut: 'reussi', mode: 'brouillon', planifie: false, comptes: { fils_lus: 6, decisions: 7 }, erreur: null, versionApiShopify: null,
   };
   const demandes: string[] = [];
   const depot: DepotRapport = {

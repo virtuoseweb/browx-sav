@@ -1214,7 +1214,7 @@ Le repli ne produit jamais de message au client. Une exception se règle par une
 | Ticket réussi, e-mail en échec | réessai de l'e-mail seul au passage suivant, sous sa propre clé, **seulement après un échec franc** (refus explicite de l'API avant acceptation). Délai dépassé ou erreur serveur : traité comme l'écriture Gmail ambiguë |
 | Processus coupé entre intention et résultat | intention sans résultat : exception, pas de rejeu |
 | Écriture composée | ordre fixe (ticket, puis e-mail), chaque étape porte sa clé ; aucune écriture partielle |
-| `refundCreate` | exclu : aucun remboursement automatique via Shopify, jamais (Brow.X, 2026-11-10, points 8 et 13). Toute demande de remboursement va à l'équipe, validation et traitement manuels |
+| `refundCreate` | H13 (Simon, 2026-11-20, remplace l'exclusion du 2026-11-10) : seulement pour une fiche née d'une annulation faite par le service, sous la position `geste_remboursement` (« à confirmer » par défaut : après « Je valide »), la preuve `preuve_refundcreate` et, en automatique, un plafond par remboursement et par jour ; jamais deux fois, issue inconnue jamais rejouée. Toute autre demande de remboursement va à l'équipe |
 | Commande absente de la relecture de `GetShipments`, ou état différent de la base sans transition observée | exception « état non relu », aucune action (R14 a) |
 | Rapport de non-remise d'un de nos envois | exception « adresse du client invalide », urgente si F1 est ouvert, aucun renvoi (R15 a) |
 | Passage de 11 h ou 16 h absent ou non terminé | alerte à Simon et à Brow.X à l'heure de contrôle, durée maximale du passage, lectures urgentes en premier (R15 d) |

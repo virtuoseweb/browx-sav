@@ -5,12 +5,14 @@
 // Idempotence (modèle store/remboursements.ts) : création par `on conflict do nothing` (un geste par commande et type, un ouvert par commande et un par
 // dossier, simulés à part) ; chaque clic est une mise à jour conditionnelle sur l'état attendu : un double clic ou deux personnes n'écrivent qu'une fois,
 // la seconde lit qui l'a fait.
-import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
-import { CONSTATS_GESTE, ETAPES_CONSTAT_FERME, ETAPES_GESTE, ETATS_OUVERTS_GESTE, constatFerme, etapeInitiale, preuvesManquantes } from '../core/gestes.ts';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { CONSTATS_GESTE, ETAPES_REPRENABLES, ETATS_OUVERTS_GESTE, etapeInitiale } from '../core/gestes.ts';
 import type { ConstatGeste, EtapeGeste, EtatGeste, LigneRenvoi, PositionFiche, TypeGeste, VoieGeste } from '../core/gestes.ts';
+import type { MOTIFS_ATTENTE } from '../core/gestes.ts';
+type MotifAttente = (typeof MOTIFS_ATTENTE)[number];
 import type { Db } from './db.ts';
 import { gestes } from './schema-gestes.ts';
-import { decisions, tickets } from './schema.ts';
+import { decisions, intentionsAction, tickets } from './schema.ts';
 import { etatFilVerrouille, requeteReserverTicket } from './db.ts';
 
 type Lecteur = Pick<Db, 'select'>;
@@ -28,6 +30,7 @@ export interface NouveauGeste {
   lignes?: readonly LigneRenvoi[]; // renvoi seulement
   empreinteAdresse?: string | null; // adresse seulement : HMAC de l'adresse Shopify lue à la préparation
   paysGarde?: string | null; // adresse seulement : pays de livraison lu à la préparation (ISO, deux lettres)
+  motifAttente?: MotifAttente | null; // H13 : pourquoi une fiche demandée en automatique attend un clic (plafond vide ou atteint)
 }
 export type IssueCreation = { issue: 'creee' | 'existe'; id: number };
 
@@ -39,7 +42,9 @@ export async function creerGeste(db: Ecrivain, g: NouveauGeste): Promise<IssueCr
   const neuf = await db.insert(gestes).values({
     dossierId: g.dossierId, decisionId: g.decisionId, filId: g.filId, messageGmail: g.messageGmail, commande: g.commande, type: g.type, voie: g.voie,
     simule, position: g.position, etape: etapeInitiale(g.type, g.voie), lignes: g.lignes === undefined ? null : g.lignes.map((l) => ({ sku: l.sku, quantite: l.quantite })),
-    empreinteAdresse: g.empreinteAdresse ?? null, paysGarde: g.paysGarde ?? null,
+    empreinteAdresse: g.empreinteAdresse ?? null, paysGarde: g.paysGarde ?? null, motifAttente: g.motifAttente ?? null,
+    // H13 : une fiche automatique naît confirmée sans clic (CHECK gestes_traces : position `auto`) ; jamais une fiche simulée.
+    ...(g.position === 'auto' ? { etat: 'confirme' } : {}),
   }).onConflictDoNothing().returning({ id: gestes.id });
   if (neuf[0] !== undefined) return { issue: 'creee', id: neuf[0].id };
   const tenu = await db.select({ id: gestes.id }).from(gestes)
@@ -114,7 +119,6 @@ export type RefusClic =
   | { code: 'auteur' }
   | { code: 'motif' }
   | { code: 'constat' }
-  | { code: 'reponse_non_montree' }
   | { code: 'deja'; etat: EtatGeste; par: string | null; le: Date | null };
 export type IssueClic = { ok: true; geste: GesteLu } | ({ ok: false } & RefusClic);
 
@@ -133,10 +137,14 @@ async function refusDe(db: Lecteur, id: number): Promise<IssueClic> {
 }
 
 // « Annuler la commande » / « C'est fait dans Shopify » / « Créer le renvoi » : a_confirmer → confirme. Rien n'est appelé ici ; l'exécuteur relit tout.
+// H13 (correction 16) : une fiche née en automatique (`confirme`, sans clic) que la position ramène à « confirmé » reçoit aussi le clic : il pose
+// l'auteur et l'heure, rien d'autre ; un geste déjà commencé (étape avancée, ticket, constat) ne se confirme plus.
 export async function confirmerGeste(db: Ecrivain, id: number, auteur: string, maintenant: Date = new Date()): Promise<IssueClic> {
   if (!auteurValide(auteur)) return { ok: false, code: 'auteur' };
+  const sansClic = and(eq(gestes.etat, 'confirme'), isNull(gestes.confirmePar), isNull(gestes.ticketId), isNull(gestes.constat),
+    sql`${gestes.etape} in ('ticket_f6', 'ticket_f7', 'ordercreate')`);
   const r = await db.update(gestes).set({ etat: 'confirme', confirmePar: auteur, confirmeLe: maintenant })
-    .where(and(eq(gestes.id, id), eq(gestes.etat, 'a_confirmer'), eq(gestes.simule, false))).returning({ id: gestes.id });
+    .where(and(eq(gestes.id, id), or(eq(gestes.etat, 'a_confirmer'), sansClic), eq(gestes.simule, false))).returning({ id: gestes.id });
   if (r[0] === undefined) return refusDe(db, id);
   return { ok: true, geste: (await lireGeste(db, id))! };
 }
@@ -167,29 +175,31 @@ export async function classerGesteSansObjet(db: Ecrivain, id: number, auteur: st
 // Constat d'une personne qui a lu la réponse de Futurlog dans la boîte (FORMULES vide, core/futurlog-mail.ts) : « Futurlog a fait le changement »
 // (`futurlog_fait`), « Futurlog dit que c'est trop tard », « Je reprends la main » (`repris`). Lot F. Seulement sur une demande envoyée à Futurlog
 // (`attente_futurlog`) sans constat ; les trois traces ensemble (CHECK gestes_constat_traces). L'exécuteur en tire la suite au passage suivant.
-// Constat fermé par le code (core/gestes.ts constatFerme : « Futurlog a fait le changement » d'une adresse, T58 jamais montrée en entier) : rien n'est écrit.
+// H13 : plus aucun constat fermé par le code (« Futurlog a fait le changement » d'une adresse mène à l'attente du transporteur, puis T58 rendue en entier).
 export async function constaterGeste(db: Ecrivain, id: number, auteur: string, constat: ConstatGeste, maintenant: Date = new Date()): Promise<IssueClic> {
   if (!auteurValide(auteur)) return { ok: false, code: 'auteur' };
   if (!(CONSTATS_GESTE as readonly string[]).includes(constat)) return { ok: false, code: 'constat' };
-  const fermees = ETAPES_CONSTAT_FERME(constat);
   const r = await db.update(gestes).set({ constat, constatPar: auteur, constatLe: maintenant })
-    .where(and(eq(gestes.id, id), eq(gestes.etat, 'attente_futurlog'), isNull(gestes.constat), eq(gestes.simule, false),
-      ...(fermees.length === 0 ? [] : [notInArray(gestes.etape, fermees)]))).returning({ id: gestes.id });
+    .where(and(eq(gestes.id, id), eq(gestes.etat, 'attente_futurlog'), isNull(gestes.constat), eq(gestes.simule, false))).returning({ id: gestes.id });
   if (r[0] !== undefined) return { ok: true, geste: (await lireGeste(db, id))! };
+  // Revue H13 (M10) : « Je reprends la main » aussi sur une étape qui attend autre chose qu'un clic (core/gestes.ts ETAPES_REPRENABLES) : la fiche se
+  // clôt tout de suite (sans_objet, `repris`, auteur et heure gardés). Conditionnelle sur l'étape relue : si le passage a avancé entre-temps, rien.
+  if (constat === 'repris') {
+    const p = await db.update(gestes).set({ etat: 'sans_objet', etape: null, detail: 'repris', sansObjetLe: maintenant, constat, constatPar: auteur, constatLe: maintenant })
+      .where(and(eq(gestes.id, id), eq(gestes.etat, 'confirme'), inArray(gestes.etape, [...ETAPES_REPRENABLES]), isNull(gestes.constat), eq(gestes.simule, false)))
+      .returning({ id: gestes.id });
+    if (p[0] !== undefined) return { ok: true, geste: (await lireGeste(db, id))! };
+  }
   const [g] = await db.select({ simule: gestes.simule, etat: gestes.etat, etape: gestes.etape, constat: gestes.constat, constatPar: gestes.constatPar, constatLe: gestes.constatLe }).from(gestes).where(eq(gestes.id, id));
   if (g === undefined) return { ok: false, code: 'introuvable' };
   if (g.simule) return { ok: false, code: 'simule' };
-  if (g.etat === 'attente_futurlog' && g.constat === null && constatFerme(g.etape as EtapeGeste | null, constat) !== null) return { ok: false, code: 'reponse_non_montree' };
   return { ok: false, code: 'deja', etat: g.etat as EtatGeste, par: g.constatPar, le: g.constatLe };
 }
 
-// Menu « À confirmer » et Aujourd'hui (lot F) : fiches RÉELLES qui attendent un clic (jamais une fiche d'essai, qui n'attend personne), sauf celles
-// dont le clic est fermé par une preuve du lot 0 (core/gestes.ts preuvesManquantes, liste calculée, jamais recopiée) : personne ne peut les confirmer,
-// la fiche dit « À vous de la faire » (revue du lot D).
+// Menu « À confirmer » et Aujourd'hui (lot F) : fiches RÉELLES qui attendent un clic (jamais une fiche d'essai, qui n'attend personne). H13 : aucune
+// preuve ne ferme plus un clic (une étape Shopify sans preuve est faite par une personne plus loin), toutes comptent.
 export async function nombreAConfirmer(db: Lecteur): Promise<number> {
-  const fermees = ETAPES_GESTE.filter((e) => preuvesManquantes(e).length > 0);
-  const r = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(gestes).where(and(eq(gestes.simule, false), eq(gestes.etat, 'a_confirmer'),
-    ...(fermees.length === 0 ? [] : [sql`(${gestes.etape} is null or ${notInArray(gestes.etape, fermees)})`])));
+  const r = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(gestes).where(and(eq(gestes.simule, false), eq(gestes.etat, 'a_confirmer')));
   return r[0]?.n ?? 0;
 }
 
@@ -203,7 +213,8 @@ export async function annulationFaiteDeFiche(db: Lecteur, f: { dossierId: number
 }
 
 // --- Exécuteur (jobs/actions.ts traiterGestes, lot D) : seules écritures du service sur la table, toutes conditionnelles sur l'état relu ---
-// Gestes RÉELS à faire avancer : `confirme` (clic donné, ou position automatique), ou `attente_futurlog` dont une personne a posé le constat. Jamais
+// Gestes RÉELS à faire avancer : `confirme` (clic donné, ou position automatique), ou `attente_futurlog` dont une personne a posé le constat, ou
+// (H13, correction 6) l'attente d'une annulation chez Futurlog, que le passage relit dans le suivi (état 6 : annulée ; colis : trop tard). Jamais
 // un geste simulé (`simule`), jamais un geste à confirmer : sans clic, rien ne part. Le demandeur haché vient de la décision qui a préparé.
 export interface GesteAExecuter extends GesteLu {
   demandeurHache: string | null;
@@ -211,7 +222,7 @@ export interface GesteAExecuter extends GesteLu {
 export async function gestesAExecuter(db: Lecteur): Promise<GesteAExecuter[]> {
   const r = await db.select({ ...colonnes, demandeurHache: decisions.demandeurHache }).from(gestes)
     .innerJoin(decisions, eq(decisions.id, gestes.decisionId))
-    .where(and(eq(gestes.simule, false), sql`(${gestes.etat} = 'confirme' or (${gestes.etat} = 'attente_futurlog' and ${gestes.constat} is not null))`))
+    .where(and(eq(gestes.simule, false), sql`(${gestes.etat} = 'confirme' or (${gestes.etat} = 'attente_futurlog' and (${gestes.constat} is not null or ${gestes.etape} = 'attente_constat_f6')))`))
     .orderBy(asc(gestes.id));
   return r as unknown as GesteAExecuter[];
 }
@@ -250,16 +261,21 @@ export async function reserverTicketGeste(
 // Issue d'une étape : état, étape suivante et code court, seulement si le geste est encore à l'état et à l'étape relus (jamais deux issues).
 // `fait` pose fait_le ; `sans_objet` (écart relu par le service) pose sans_objet_le, le code dit pourquoi. Rend vrai si la ligne a changé.
 export async function avancerGeste(
-  db: Pick<Db, 'update'>, id: number, avant: { etat: EtatGeste; etape: EtapeGeste | null }, apres: { etat: EtatGeste; etape: EtapeGeste | null; detail?: string | null },
+  db: Pick<Db, 'update'>, id: number, avant: { etat: EtatGeste; etape: EtapeGeste | null },
+  apres: { etat: EtatGeste; etape: EtapeGeste | null; detail?: string | null; constatService?: ConstatGeste },
   maintenant: Date,
 ): Promise<boolean> {
   const r = await db.update(gestes).set({
     etat: apres.etat, etape: apres.etape, ...(apres.detail === undefined ? {} : { detail: apres.detail }),
+    // H13, correction 6 : constat lu par le service dans le suivi Futurlog (auteur `service`), jamais sur un constat déjà posé.
+    ...(apres.constatService === undefined ? {} : { constat: apres.constatService, constatPar: AUTEUR_SERVICE, constatLe: maintenant }),
     ...(apres.etat === 'fait' ? { faitLe: maintenant } : {}), ...(apres.etat === 'sans_objet' ? { sansObjetLe: maintenant } : {}),
   }).where(and(eq(gestes.id, id), eq(gestes.etat, avant.etat), eq(gestes.simule, false),
-    avant.etape === null ? isNull(gestes.etape) : eq(gestes.etape, avant.etape))).returning({ id: gestes.id });
+    avant.etape === null ? isNull(gestes.etape) : eq(gestes.etape, avant.etape), ...(apres.constatService === undefined ? [] : [isNull(gestes.constat)])))
+    .returning({ id: gestes.id });
   return r.length > 0;
 }
+export const AUTEUR_SERVICE = 'service';
 
 // Ticket du geste relu (reprise après un passage coupé pendant l'appel : la réconciliation des tickets l'a passé `ambigu`).
 export async function ticketDuGeste(db: Lecteur, ticketId: number): Promise<{ statut: string; ticketFuturlog: string | null } | null> {
@@ -274,4 +290,75 @@ export async function gestesDesFils(db: Lecteur, filIds: readonly string[]): Pro
   if (filIds.length === 0) return [];
   return await db.select({ id: gestes.id, filId: gestes.filId, type: gestes.type, confirmePar: gestes.confirmePar, constatPar: gestes.constatPar })
     .from(gestes).where(and(eq(gestes.simule, false), inArray(gestes.filId, [...filIds]))).orderBy(desc(gestes.id)) as GesteDeReponse[];
+}
+
+// --- H13, lot X : préparation réelle bornée par le plafond du jour, intention avant un appel Shopify ---
+
+// Début du jour à Paris (plafonds du jour) : minuit heure de Paris, en instant.
+export function debutJourParis(maintenant: Date): Date {
+  const parties = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d).reduce<Record<string, number>>((a, x) => (x.type === 'literal' ? a : { ...a, [x.type]: Number(x.value) }), {});
+  const decalage = (d: Date): number => { // heure de Paris moins UTC, à l'instant d
+    const p = parties(d);
+    return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!) - Math.floor(d.getTime() / 1000) * 1000;
+  };
+  const p = parties(maintenant);
+  const minuitUtc = Date.UTC(p.year!, p.month! - 1, p.day!);
+  return new Date(minuitUtc - decalage(new Date(minuitUtc - decalage(maintenant)))); // décalage relu à minuit (jour de changement d'heure)
+}
+
+// Types qui partagent un plafond du jour (gestes_max_par_jour : annulation et adresse ; renvois_max_par_jour : renvoi).
+const TYPES_DU_PLAFOND: Readonly<Record<TypeGeste, readonly TypeGeste[]>> = { annulation: ['annulation', 'adresse'], adresse: ['annulation', 'adresse'], renvoi: ['renvoi'] };
+
+// Fiche RÉELLE préparée par le service (H13 §4.1, H13-PLAFOND-COMPTE). Position `confirme` : fiche à confirmer. Position `auto` : dans UNE transaction,
+// sous verrou consultatif du plafond, les fiches automatiques du jour (créées depuis minuit à Paris, quel que soit leur état : engagées, faites ou
+// ambiguës) sont comptées ; sous le plafond, la fiche naît confirmée sans clic ; plafond absent ou atteint, elle naît à confirmer avec son motif.
+export async function preparerGesteReel(
+  db: Pick<Db, 'transaction'>, g: Omit<NouveauGeste, 'position' | 'motifAttente'>, position: 'confirme' | 'auto', plafond: number | null, maintenant: Date,
+): Promise<IssueCreation & { position: 'confirme' | 'auto'; motifAttente: MotifAttente | null }> {
+  return db.transaction(async (tx) => {
+    let motif: MotifAttente | null = null;
+    if (position === 'auto') {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:gestes-jour:${TYPES_DU_PLAFOND[g.type].join('+')}`}))`);
+      if (plafond === null) motif = 'plafond_vide';
+      else {
+        const [n] = await tx.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(gestes)
+          .where(and(eq(gestes.simule, false), eq(gestes.position, 'auto'), inArray(gestes.type, [...TYPES_DU_PLAFOND[g.type]]),
+            sql`${gestes.creeLe} >= ${debutJourParis(maintenant).toISOString()}::timestamptz`));
+        if ((n?.n ?? 0) >= plafond) motif = 'plafond_atteint';
+      }
+    }
+    const effective = motif === null ? position : 'confirme';
+    const c = await creerGeste(tx, { ...g, position: effective, motifAttente: motif });
+    return { ...c, position: effective, motifAttente: motif };
+  });
+}
+
+// Intention d'un appel Shopify d'un geste (orderCancel, orderCreate), écrite AVANT l'appel dans UNE transaction : le geste est verrouillé à l'état
+// et à l'étape relus, puis la ligne intentions_action `geste:<id>:<appel>` est insérée (unique par commande et type : un second passage ne la reprend
+// jamais, et rendreGesteAConfirmer la lit déjà). Rend faux si le geste a bougé ou si l'intention existe.
+export async function reserverIntentionGeste(
+  db: Pick<Db, 'transaction'>, g: { id: number; etape: EtapeGeste; commande: string }, appel: 'ordercancel' | 'ordercreate', passageId: number,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [tenu] = await tx.select({ id: gestes.id }).from(gestes)
+      .where(and(eq(gestes.id, g.id), eq(gestes.etat, 'confirme'), eq(gestes.simule, false), eq(gestes.etape, g.etape))).for('update');
+    if (tenu === undefined) return false;
+    const r = await tx.insert(intentionsAction).values({ commande: g.commande, type: `geste:${g.id}:${appel}`, passageId }).onConflictDoNothing()
+      .returning({ id: intentionsAction.id });
+    return r.length > 0;
+  });
+}
+// Résultat d'un appel gardé sur son intention (gid du résultat d'annulation, n° du renvoi) : jamais un texte de Shopify.
+export async function noterResultatIntention(db: Pick<Db, 'update'>, gesteId: number, appel: 'ordercancel' | 'ordercreate', resultat: string, maintenant: Date): Promise<void> {
+  await db.update(intentionsAction).set({ resultat, resultatLe: maintenant }).where(eq(intentionsAction.type, `geste:${gesteId}:${appel}`));
+}
+// Intention d'un appel, existante ou non (réconciliation : une intention sans issue écrite sur le geste vient d'un processus coupé).
+export async function intentionGeste(db: Lecteur, gesteId: number, appel: 'ordercancel' | 'ordercreate'): Promise<{ resultat: string | null } | null> {
+  const [r] = await db.select({ resultat: intentionsAction.resultat }).from(intentionsAction).where(eq(intentionsAction.type, `geste:${gesteId}:${appel}`)).limit(1);
+  return r ?? null;
+}
+export async function resultatIntention(db: Lecteur, gesteId: number, appel: 'ordercancel' | 'ordercreate'): Promise<string | null> {
+  const [r] = await db.select({ resultat: intentionsAction.resultat }).from(intentionsAction).where(eq(intentionsAction.type, `geste:${gesteId}:${appel}`)).limit(1);
+  return r?.resultat ?? null;
 }

@@ -2,12 +2,13 @@
 // Server Actions des actions préparées par le service (H12 b, lot F ; store/gestes.ts, règle du clic lib/gestes-ecran.ts). Session relue côté serveur,
 // ouvertes à toute personne autorisée (équipe ou administration) ; hors liste : renvoi vers /connexion avant toute lecture de la base.
 // - Confirmer (« Annuler la commande », « C'est fait dans Shopify », « Créer le renvoi ») : case de confirmation exigée, puis la règle du clic relue
-//   (position du réglage, pause, envois depuis l'application, preuves du lot 0) ; fermée : rien n'est écrit, le motif revient à l'écran.
+//   (position du réglage, pause, envois depuis l'application ; H13 : aucune preuve ne ferme un clic) ; fermée : rien n'est écrit, le motif revient à
+//   l'écran. Une fiche née en automatique et restée sans clic (porte automatique fermée) se confirme par la même action (correction 16).
 // - « Je refuse » (motif, 3 à 500 signes) et « Plus lieu d'être » (case) : toujours permis, rien ne part. « Clore : c'est vérifié » (case) sur une fiche
 //   « À vérifier » passe par la même action (store/gestes.ts classerGesteSansObjet), retour `verifie`.
 // - Constat (« Futurlog a fait le changement », « Futurlog dit que c'est trop tard », « Je reprends la main ») : « Futurlog a fait » passe par la même
-//   règle (il fait partir la réponse à la cliente ; fermé pour une adresse, `reponse_non_montree`, et relu par le magasin) ; les deux autres ne font
-//   rien partir.
+//   règle (pour une adresse, il mène à l'attente du transporteur, puis à la réponse) ; les deux autres ne font rien partir. « Je reprends la main »
+//   vaut aussi sur une étape qui attend (annulation à faire dans Shopify, transporteur, renvoi) : toujours permis, la fiche se clôt sans passage.
 // L'application n'appelle ni Shopify ni Futurlog : un clic écrit l'état en base puis lance un passage `manuels` (lib/declencheur.ts, intention
 // journalisée avant l'appel, comme l'envoi manuel) ; c'est jobs/actions.ts qui relit tout puis agit. Sans jeton de déclenchement : le créneau suivant.
 // Retour par `?action=<code>` (liste fermée, components/fiche-geste.tsx).
@@ -16,14 +17,14 @@ import { redirect } from 'next/navigation';
 import { auth, autorisee } from '../../../auth.ts';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
-import { clicPermis } from '../../../lib/gestes-ecran.ts';
+import { clicDeFiche, clicPermis, reglagesClicDe } from '../../../lib/gestes-ecran.ts';
 import type { ReglagesClic } from '../../../lib/gestes-ecran.ts';
 import { CONSTATS_GESTE } from '../../../../core/gestes.ts';
-import type { ConstatGeste, PositionGeste, TypeGeste } from '../../../../core/gestes.ts';
+import type { ConstatGeste, TypeGeste } from '../../../../core/gestes.ts';
 import { reglagesEnvoiManuel } from '../../../../store/db.ts';
 import { classerGesteSansObjet, confirmerGeste, constaterGeste, lireGeste, refuserGeste } from '../../../../store/gestes.ts';
 import type { IssueClic } from '../../../../store/gestes.ts';
-import { CLES_GESTES, journaliserLancementManuel, noterIssueLancement, reglagesAffiches, roleDe } from '../../../../store/reglages.ts';
+import { journaliserLancementManuel, noterIssueLancement, reglagesAffiches, roleDe } from '../../../../store/reglages.ts';
 
 async function membre(): Promise<string> {
   const session = await auth();
@@ -52,7 +53,7 @@ async function reglagesClic(type: TypeGeste): Promise<ReglagesClic | null> {
   try {
     const { db } = base();
     const [r, m] = await Promise.all([reglagesAffiches(db), reglagesEnvoiManuel(db)]);
-    return { position: (r[CLES_GESTES[type]]?.effective ?? null) as PositionGeste | null, arret: m.arret, envoiManuelActif: m.actif };
+    return reglagesClicDe(type, r, m); // les mêmes réglages que la fiche (lib/gestes-ecran.ts)
   } catch {
     return null;
   }
@@ -86,9 +87,13 @@ export async function confirmerAction(f: FormData): Promise<void> {
     const g = await lireGeste(db, id);
     if (g === null) return 'introuvable';
     if (g.simule) return 'essai';
-    if (g.etat !== 'a_confirmer') return 'deja';
-    const permis = clicPermis(g.type, g.etape, 'confirmer', await reglagesClic(g.type));
+    // H13 (correction 16) : une fiche née en automatique sans clic se confirme seulement quand la porte automatique est fermée à l'instant
+    // (lib/gestes-ecran.ts clicDeFiche) ; porte ouverte, le service s'en charge seul : aucun clic n'est pris.
+    if (g.etat !== 'a_confirmer' && !(g.etat === 'confirme' && g.confirmePar === null)) return 'deja';
+    const permis = clicDeFiche(g, await reglagesClic(g.type));
+    if (permis === null) return 'deja';
     if (!permis.permis) return permis.motif;
+    if (g.etat === 'confirme' && permis.confirmer !== true) return 'deja';
     const r = await confirmerGeste(db, id, auteur);
     if (!r.ok) return codeDe(r, 'confirme');
     return (await lancerManuels(auteur)) ? 'confirme' : 'confirme_attente';
@@ -121,6 +126,8 @@ export async function constaterAction(f: FormData): Promise<void> {
     }
     const r = await constaterGeste(db, id, auteur, constat as ConstatGeste);
     if (!r.ok) return codeDe(r, 'constat');
+    // Revue H13 (M10) : reprise sur une étape qui attendait (fiche close tout de suite) : rien à faire avancer, aucun passage lancé.
+    if (r.geste.etat === 'sans_objet') return 'constat';
     return (await lancerManuels(auteur)) ? 'constat' : 'constat_attente';
   });
 }

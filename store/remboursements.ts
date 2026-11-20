@@ -3,8 +3,9 @@
 // valider, refuser, « Je l'ai fait dans Shopify ») et les tests. Aucun de ces écrivains n'appelle Shopify : la personne rembourse elle-même.
 // Idempotence : création par `on conflict do nothing` (une fiche par commande et règle, une ouverte par commande, simulées à part) ; chaque geste est
 // une mise à jour conditionnelle sur l'état attendu : un double clic ou deux personnes en même temps n'écrivent qu'une fois, la seconde lit qui l'a fait.
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import { constatRelecture, ETATS_OUVERTS, montantPropose, motifRefus } from '../core/remboursement.ts';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { constatRelecture, ETATS_OUVERTS, ETATS_TENANT_LA_COMMANDE, montantPropose, motifRefus } from '../core/remboursement.ts';
 import type { EtatFiche, Manque, MontantsLus, RegleRemboursement } from '../core/remboursement.ts';
 import type { Db } from './db.ts';
 import { decisions, journalReglages } from './schema.ts';
@@ -34,7 +35,7 @@ export async function creerFiche(db: Ecrivain, f: NouvelleFiche): Promise<IssueC
   if (neuve[0] !== undefined) return { issue: 'creee', id: neuve[0].id };
   const tenue = await db.select({ id: fichesRemboursement.id }).from(fichesRemboursement)
     .where(and(eq(fichesRemboursement.commande, f.commande), eq(fichesRemboursement.simulee, f.simulee),
-      sql`(${fichesRemboursement.regle} = ${f.regle} or ${fichesRemboursement.etat} in ('a_valider', 'a_faire_shopify'))`))
+      or(eq(fichesRemboursement.regle, f.regle), inArray(fichesRemboursement.etat, [...ETATS_TENANT_LA_COMMANDE])))) // H13 : en cours et ambigu tiennent aussi la commande
     .orderBy(asc(fichesRemboursement.id)).limit(1);
   if (tenue[0] === undefined) throw new Error('fiche de remboursement : conflit sans fiche relue');
   return { issue: 'existe', id: tenue[0].id };
@@ -313,4 +314,176 @@ export async function lireFichesJournal(db: Lecteur, debut: Date, fin: Date): Pr
     ouvertes: reelles.filter((l) => l.etat === 'a_valider' || l.etat === 'a_faire_shopify')
       .map((l) => ({ dossierId: l.dossierId, etat: l.etat as 'a_valider' | 'a_faire_shopify', depuis: l.etat === 'a_valider' ? l.creeLe : l.valideeLe ?? l.creeLe })),
   };
+}
+
+// --- H13 : fiche née d'une annulation du service, remboursement par le service (h13-fonctionnel.md §5 et corrections 2, 4, 13, 14) ---
+// Les montants sont toujours calculés ici (montantPropose), jamais fournis par l'appelant. Aucun appel à Shopify : l'exécuteur (jobs/actions.ts, lot X)
+// relit, juge par core/remboursement.ts remboursementPermis, réserve ici, appelle refundCreate une fois, puis écrit l'issue ici.
+
+// Traces du service sur une fiche (lues à part pour ne pas changer FicheLue, construite telle quelle par les écrans).
+export interface ServiceFiche {
+  gesteId: number | null;
+  faiteParService: boolean;
+  refundId: string | null;
+  cleIdempotence: string | null;
+  detail: string | null;
+  rembourseLe: Date | null;
+}
+export async function lireServiceFiche(db: Lecteur, id: number): Promise<ServiceFiche | null> {
+  const t = fichesRemboursement;
+  const [r] = await db.select({ gesteId: t.gesteId, faiteParService: t.faiteParService, refundId: t.refundId, cleIdempotence: t.cleIdempotence, detail: t.detail, rembourseLe: t.rembourseLe })
+    .from(t).where(eq(t.id, id)).limit(1);
+  return r ?? null;
+}
+
+// Rattachement d'une fiche réelle à l'annulation que le service vient de faire (correction 2), APPELÉ DANS SA PROPRE TRANSACTION, après celle qui a
+// écrit l'issue « fait » d'orderCancel : un conflit ne défait jamais l'issue, il rend un code (l'exécuteur lève une exception d'équipe).
+//  - fiche réelle ouverte `sans_regle` à valider (née d'un « annulez et remboursez-moi ») : requalifiée en annulation avant expédition, montants
+//    relus, lien posé ;
+//  - fiche réelle ouverte déjà `annulation_avant_expedition` sans lien : lien posé ;
+//  - aucune fiche ouverte : fiche créée avec le lien ;
+//  - fiche de même règle déjà close (`regle_close`), ou fiche ouverte qui n'est pas requalifiable (`fiche_tenue`) : rien n'est écrit.
+export type IssueRattachement = { issue: 'requalifiee' | 'liee' | 'creee'; id: number } | { conflit: 'regle_close' | 'fiche_tenue'; id: number };
+export async function rattacherFicheAnnulation(
+  db: Pick<Db, 'transaction'>, f: { dossierId: number; commande: string; gesteId: number; montants: MontantsLus },
+): Promise<IssueRattachement> {
+  const regle: RegleRemboursement = 'annulation_avant_expedition';
+  const t = fichesRemboursement;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:fiche:${f.commande}`}))`);
+    const [ouverte] = await tx.select({ id: t.id, regle: t.regle, etat: t.etat, gesteId: t.gesteId }).from(t)
+      .where(and(eq(t.commande, f.commande), eq(t.simulee, false), inArray(t.etat, [...ETATS_TENANT_LA_COMMANDE]))).for('update');
+    const [close] = await tx.select({ id: t.id }).from(t)
+      .where(and(eq(t.commande, f.commande), eq(t.simulee, false), eq(t.regle, regle), sql`${t.etat} not in ('a_valider', 'a_faire_shopify', 'rembourse_en_cours', 'ambigu')`));
+    if (ouverte !== undefined) {
+      if (ouverte.regle === regle && ouverte.gesteId === null) {
+        await tx.update(t).set({ gesteId: f.gesteId }).where(eq(t.id, ouverte.id));
+        return { issue: 'liee', id: ouverte.id } as const;
+      }
+      if (ouverte.regle === 'sans_regle' && ouverte.etat === 'a_valider' && close === undefined) {
+        const { centimes, manques } = montantPropose(regle, f.montants);
+        const lu = (v: number | null | undefined): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+        await tx.update(t).set({
+          regle, gesteId: f.gesteId, montantProposeCentimes: centimes, totalPayeCentimes: lu(f.montants.totalPaye), dejaRembourseCentimes: lu(f.montants.dejaRembourse), manques,
+        }).where(and(eq(t.id, ouverte.id), eq(t.etat, 'a_valider')));
+        return { issue: 'requalifiee', id: ouverte.id } as const;
+      }
+      return { conflit: 'fiche_tenue', id: ouverte.id } as const;
+    }
+    if (close !== undefined) return { conflit: 'regle_close', id: close.id } as const;
+    const { centimes, manques } = montantPropose(regle, f.montants);
+    const lu = (v: number | null | undefined): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+    const [n] = await tx.insert(t).values({
+      dossierId: f.dossierId, commande: f.commande, regle, simulee: false, montantProposeCentimes: centimes, totalPayeCentimes: lu(f.montants.totalPaye),
+      dejaRembourseCentimes: lu(f.montants.dejaRembourse), manques, gesteId: f.gesteId,
+    }).returning({ id: t.id });
+    return { issue: 'creee', id: n!.id } as const;
+  });
+}
+
+// Somme du jour engagée par le service (correction 13) : remboursements faits par le service, en cours et d'issue inconnue, depuis `debutJour`.
+export async function sommeServiceDuJour(db: Lecteur, debutJour: Date): Promise<number> {
+  const t = fichesRemboursement;
+  const [r] = await db.select({ s: sql<number>`coalesce(sum(${t.montantProposeCentimes}), 0)`.mapWith(Number) }).from(t)
+    .where(and(eq(t.faiteParService, true), inArray(t.etat, ['faite', 'rembourse_en_cours', 'ambigu']), sql`${t.rembourseLe} >= ${debutJour.toISOString()}::timestamptz`));
+  return r?.s ?? 0;
+}
+
+// Intention avant refundCreate (§5.3 étape 5) : dans UNE transaction, sous verrou consultatif du jour, la somme engagée est relue (faites + en cours +
+// ambiguës) ; si le plafond du jour le permet (null : position confirmée, aucun plafond jugé ici), la fiche passe `rembourse_en_cours` avec une clé
+// d'idempotence neuve (UUID, correction 14), envoyée telle quelle à refundCreate. Un second passage ne la reprend jamais (`pris`).
+export type IssueReservation = { ok: true; cle: string } | { ok: false; code: 'pris' | 'plafond_atteint' };
+export async function reserverRemboursement(
+  db: Pick<Db, 'transaction'>, r: { id: number; plafondJourCentimes: number | null; debutJour: Date; maintenant: Date },
+): Promise<IssueReservation> {
+  const t = fichesRemboursement;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('browx-sav:remboursement:jour'))`);
+    const [f] = await tx.select({ montant: t.montantProposeCentimes }).from(t)
+      .where(and(eq(t.id, r.id), eq(t.simulee, false), inArray(t.etat, ['a_valider', 'a_faire_shopify']))).for('update');
+    if (f === undefined || f.montant === null) return { ok: false, code: 'pris' } as const;
+    if (r.plafondJourCentimes !== null && (await sommeServiceDuJour(tx, r.debutJour)) + f.montant > r.plafondJourCentimes) return { ok: false, code: 'plafond_atteint' } as const;
+    const cle = randomUUID();
+    await tx.update(t).set({ etat: 'rembourse_en_cours', faiteParService: true, cleIdempotence: cle, rembourseLe: r.maintenant, detail: null }).where(eq(t.id, r.id));
+    return { ok: true, cle } as const;
+  });
+}
+
+// Issue de refundCreate, seulement sur une fiche `rembourse_en_cours` (jamais deux issues). `fait` : différence relue de totalRefundedSet (> 0) et gid
+// du remboursement ; `refuse` (refus sûr, rien n'est remboursé) : la fiche revient à l'état d'avant (validée ou non), clé effacée, code gardé ;
+// `ambigu` : jamais rejouée, une personne vérifie (ou la relecture du passage suivant conclut `fait`).
+export type IssueService = { statut: 'fait'; refundId: string | null; differenceCentimes: number } | { statut: 'refuse' | 'ambigu'; detail: string };
+export async function issueRemboursementService(db: Pick<Db, 'update'>, id: number, i: IssueService, maintenant: Date, depuis: 'rembourse_en_cours' | 'ambigu' = 'rembourse_en_cours'): Promise<boolean> {
+  const t = fichesRemboursement;
+  const set = i.statut === 'fait'
+    ? { etat: 'faite', faiteLe: maintenant, refundId: i.refundId, differenceRelueCentimes: i.differenceCentimes, detail: null }
+    : i.statut === 'ambigu'
+      ? { etat: 'ambigu', detail: i.detail }
+      : { etat: sql`case when ${t.valideePar} is null then 'a_valider' else 'a_faire_shopify' end`, faiteParService: false, cleIdempotence: null, rembourseLe: null, detail: i.detail };
+  const r = await db.update(t).set(set).where(and(eq(t.id, id), eq(t.etat, depuis), eq(t.faiteParService, true))).returning({ id: t.id });
+  return r.length > 0;
+}
+
+// --- H13, lot X : lectures de l'exécuteur (jobs/actions.ts traiterRemboursements) ---
+// Fiche que le service peut rembourser ou relire, avec le geste d'annulation lié (son fil porte la réponse T53) : réelle, règle exécutable, et à
+// valider, validée ou d'issue inconnue (`ambigu`, relue jamais rejouée). Une fiche sans geste lié n'est rendue que pour être comptée (jamais
+// remboursée par le service : rien ne dirait à la cliente que l'argent est rendu).
+export interface FicheAExecuter {
+  id: number;
+  dossierId: number;
+  commande: string;
+  regle: RegleRemboursement;
+  etat: EtatFiche;
+  montantProposeCentimes: number | null;
+  manques: string[];
+  dejaRembourseCentimes: number | null;
+  valideePar: string | null;
+  faiteParService: boolean;
+  differenceRelueCentimes: number | null;
+  gesteId: number | null;
+  gesteFait: boolean;
+  filId: string | null;
+  messageGmail: string | null;
+  decisionId: number | null;
+  demandeurHache: string | null;
+}
+type LecteurSql = Pick<Db, 'execute'>;
+async function fichesAvecGeste(db: LecteurSql, condition: ReturnType<typeof sql>): Promise<FicheAExecuter[]> {
+  const r = await db.execute(sql`select f.id, f.dossier_id as "dossierId", f.commande, f.regle, f.etat, f.montant_propose_centimes as "montantProposeCentimes",
+      f.manques, f.deja_rembourse_centimes as "dejaRembourseCentimes", f.validee_par as "valideePar", f.faite_par_service as "faiteParService",
+      f.difference_relue_centimes as "differenceRelueCentimes", f.geste_id as "gesteId", coalesce(g.etat = 'fait', false) as "gesteFait",
+      g.fil_id as "filId", g.message_gmail as "messageGmail", g.decision_id as "decisionId", d.demandeur_hache as "demandeurHache"
+    from fiches_remboursement f
+    left join gestes g on g.id = f.geste_id and not g.simule
+    left join decisions d on d.id = g.decision_id
+    where not f.simulee and ${condition}
+    order by f.id`);
+  return (r as unknown as Record<string, unknown>[]).map((x) => ({ ...x, manques: (x.manques ?? []) as string[] }) as unknown as FicheAExecuter);
+}
+// Une fiche ouverte qui porte un `detail` a été rendue à une personne (rendreFicheAUnePersonne, ou refus sûr de refundCreate) : le service ne la
+// reprend plus jamais, une personne la rembourse dans Shopify (« Je l'ai fait » rendu par l'écran, lib/gestes-ecran.ts modeRemboursement).
+export function fichesARembourser(db: LecteurSql): Promise<FicheAExecuter[]> {
+  return fichesAvecGeste(db, sql`(f.etat = 'ambigu' or (f.etat in ('a_valider', 'a_faire_shopify') and f.detail is null)) and f.regle in ('annulation_avant_expedition')`);
+}
+// Revue de H13 : la relecture juste avant refundCreate refuse pour une raison qui ne passera pas seule (montant changé, plusieurs paiements, déjà
+// remboursé, devise…) : la fiche est rendue à une personne, marquée par son code (`a_la_main_<code>`), jamais retentée par le service.
+export async function rendreFicheAUnePersonne(db: Pick<Db, 'update'>, id: number, detail: string): Promise<boolean> {
+  const t = fichesRemboursement;
+  const r = await db.update(t).set({ detail }).where(and(eq(t.id, id), eq(t.simulee, false), inArray(t.etat, ['a_valider', 'a_faire_shopify']), sql`${t.detail} is null`))
+    .returning({ id: t.id });
+  return r.length > 0;
+}
+// Fiches `rembourse_en_cours` : lues par la réconciliation au début d'un passage, sous le verrou (aucun autre passage ne tourne), donc laissées par un
+// processus coupé entre la réservation et l'issue de refundCreate.
+export function fichesRembourseEnCours(db: LecteurSql): Promise<FicheAExecuter[]> {
+  return fichesAvecGeste(db, sql`f.etat = 'rembourse_en_cours'`);
+}
+// Fiches faites (par une personne après « Je l'ai fait dans Shopify », ou par le service) nées d'une annulation du service, avec une hausse relue,
+// dont le fil n'a encore aucune ligne T53 : la réponse est à planifier (H12-T53-PLANIFICATION). Une seule T53 par fil (index envois fil et code).
+export function fichesFaitesSansReponse(db: LecteurSql): Promise<FicheAExecuter[]> {
+  return fichesAvecGeste(db, sql`f.etat = 'faite' and f.geste_id is not null and f.difference_relue_centimes > 0
+    and not exists (select 1 from envois e where e.fil_id = g.fil_id and e.code_message = 'T53')`);
+}
+export async function ficheDuGeste(db: LecteurSql, gesteId: number): Promise<FicheAExecuter | null> {
+  return (await fichesAvecGeste(db, sql`f.geste_id = ${gesteId}`))[0] ?? null;
 }

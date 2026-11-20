@@ -463,6 +463,41 @@ exception. (3) Relecture F7 : remboursée, montant remboursé illisible ou retou
 (5) Le compteur « À confirmer » ne compte pas une fiche dont personne ne peut confirmer le clic (preuve du lot 0 manquante). (6) T53 sur la fiche de
 remboursement : « elle ne part pas seule » tant qu'elle n'est pas planifiée.
 
+## H13 : plus aucune fermeture en dur (lots R, X et A, 2026-11-20)
+
+Décision de Simon : aucune action n'est fermée par le code ; chacune a trois positions (coupé, à confirmer, automatique) réglées dans `/reglages`.
+Défauts : annulation et remboursement « à confirmer », adresse, renvoi et réponse tirée de la base coupés (`core/gestes-positions.ts`
+`DEFAUTS_POSITION`). La position automatique, les plafonds et les preuves du premier appel sont réservés à l'administration, passent par le panneau
+« Ce qui partira seul » (case `panneau`, sinon `panneau_requis`) et sont journalisés (`panneau;aucune_mesure` : aucune mesure n'est affichée, une
+mesure postée par le formulaire n'est jamais crue, suite H13-PANNEAU-MESURE). Invariants gardés : relecture des faits avant chaque appel, un seul
+appel réservé avant, issue ambiguë jamais rejouée, jamais deux réponses, aucune date promise, aucune adresse en base, interrupteur, journal, une
+annulation ne rembourse jamais par effet de bord, remboursement automatique borné par un plafond par remboursement et par jour, jamais deux fois.
+Configuration de production (aucun réglage d'action posé, envois coupés, passage en ombre) : aucune écriture externe, prouvé par test
+(`jobs/gestes-executeur.test.ts`, `application/lib/actions-reglages.spec.ts`).
+
+Lot A (écrans) : chaque carte de `/reglages` dit l'effet réel calculé par la porte de l'exécuteur (`core/gestes.ts` `effetReel`), jamais une phrase
+recopiée. « Automatique » n'est proposé que pour l'annulation et le remboursement : l'exécuteur ne sait pas encore attendre seul une adresse saisie
+(H13-ADRESSE-AUTO-ATTENTE : en automatique, une adresse se clôt `adresse_inchangee`), ni préparer un renvoi (H13-RENVOI-BOUTONS-CONSTAT), ni envoyer
+seul une réponse tirée de la base. Une fiche née en automatique dont la porte automatique est fermée à l'instant (position redescendue, plafond
+absent ou atteint, envois automatiques coupés) reçoit le clic sous la porte « à confirmer » (correction 16). La fiche de remboursement dit qui
+rembourse (`lib/gestes-ecran.ts` `modeRemboursement`) ; quand c'est le service, ni marche à suivre ni « Je l'ai fait dans Shopify » (jamais deux
+remboursements). T53 part seule après le remboursement (planifiée par l'exécuteur, montant relu). Un plafond d'argent se saisit en euros.
+
+Vérification de H13 (2026-11-20). Constat 1 : quand le montant dépasse le plafond par remboursement, ou à lui seul le plafond du jour, le refus est
+durable (`plafond_depasse`, comme `plafond_vide`). Fiche non validée et « Je valide » permis (envois depuis l'application ouverts) : elle attend ce
+clic et dit « au clic ». Sinon elle revient à une personne, avec une exception urgente (`a_la_main_plafond_depasse`). Seule une somme du jour qui
+déborde reste passagère. Constat 2 : en automatique, une fiche validée passe par « à confirmer » si cette porte est ouverte, sinon elle garde la
+porte automatique. Une seule règle sert à l'exécuteur et à la fiche (`core/remboursement.ts` `cheminRemboursement`, `plafondRemboursement`).
+
+**Écart nommé à H13, en attente de validation de Simon (non validé à ce jour).** La position automatique du renvoi (`geste_renvoi`) et celle de la
+réponse tirée de la base (`geste_reponse_base`) restent refusées par une constante du code (`core/gestes-positions.ts`
+`AUTOMATIQUE_NON_DISPONIBLE`, refus `non_disponible` du magasin, phrase sur la carte). Les plafonds `PLAFOND_BASE_PASSAGE` (5) et
+`PLAFOND_BASE_JOUR` (30) sont eux aussi fixés en dur. H13 interdit ces deux fermetures. Elles restent parce que l'exécuteur manque : aucun renvoi
+n'est préparé, `ordercreate` ne fait que compter, et la position « à confirmer » du renvoi est elle aussi sans effet (`renvoi_non_prepare`). La
+réponse automatique tirée de la base dépend de la préparation au passage (K4), qui n'est pas construite. Ouvrir ces positions donnerait une action
+acceptée qui ne fait rien. Suites : `H13-RENVOI-EXECUTEUR`, `H13-K8-AUTONOME`, `H13-PLAFONDS-BASE-REGLAGES` (`tasks/todo.md`). Il revient à Simon de
+valider cet écart ou de demander ces exécuteurs.
+
 ## Liste exacte des valeurs à renseigner (générée depuis `catalogue.json`, hors dépôt)
 
 Une ligne par valeur, texte du registre tel quel. Huit descriptions montrées à l'équipe ont été réécrites sans vocabulaire de construction (corpus, nom masqué, « le code », modèle dupliqué, date interne) dans `core/catalogue-modeles.ts` et `templates/` (revue de la tranche 3a, divergence voulue). Un modèle qui en a une vide ne part jamais ; il compte « modèle prêt, valeur à renseigner ». Une valeur partagée par deux modèles se saisit une fois.

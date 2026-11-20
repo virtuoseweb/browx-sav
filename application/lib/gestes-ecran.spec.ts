@@ -1,9 +1,9 @@
 // Règle pure du clic d'une action préparée (lib/gestes-ecran.ts clicPermis, H12 b lot F) et réponse montrée sur la fiche, rendue depuis les vrais
 // fichiers de modèles (templates/, core/modeles.ts sourceFichiers). Le clic vaut « texte vu » : permis seulement si la porte de la réponse est ouverte
-// (position « à confirmer », pas de pause, envois depuis l'application ouverts) et si le service sait faire l'étape (preuves du lot 0).
+// (position « à confirmer », pas de pause, envois depuis l'application ouverts) et si l'étape a une suite (H13 : aucune preuve ne ferme plus un clic).
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { clicDeFiche, clicPermis, porteEnCours, rendreReponseGeste, reponseDeFiche } from './gestes-ecran.ts';
+import { clicDeFiche, clicPermis, modeRemboursement, porteEnCours, reglagesClicDe, rendreReponseGeste, reponseDeFiche, suiteAnnulation } from './gestes-ecran.ts';
 import type { ReglagesClic } from './gestes-ecran.ts';
 import { sourceFichiers } from '../../core/modeles.ts';
 
@@ -18,17 +18,19 @@ describe('clicPermis', () => {
     assert.deepEqual(clicPermis('adresse', 'ticket_f7', 'confirmer', null), { permis: false, motif: 'reglages_illisibles' });
     assert.deepEqual(clicPermis('adresse', 'ticket_f7', 'confirmer', { ...OUVERT, position: null }), { permis: false, motif: 'position_illisible' });
   });
-  it('position automatique : jamais un clic tant que la mesure n’est pas levée', () => {
-    assert.deepEqual(clicPermis('adresse', 'ticket_f7', 'confirmer', { ...OUVERT, position: 'auto' }), { permis: false, motif: 'auto_non_mesure' });
+  it('H13 : position automatique : le clic d’une personne vaut « à confirmer » (envois depuis l’application ouverts, sans pause)', () => {
+    assert.deepEqual(clicPermis('adresse', 'ticket_f7', 'confirmer', { ...OUVERT, position: 'auto' }), { permis: true });
+    assert.deepEqual(clicPermis('adresse', 'ticket_f7', 'confirmer', { ...OUVERT, position: 'auto', envoiManuelActif: false }), { permis: false, motif: 'envoi_manuel_coupe' });
   });
-  it('annulation et renvoi : preuves du lot 0 manquantes, clic refusé même position ouverte', () => {
-    assert.deepEqual(clicPermis('annulation', 'cancelorder', 'confirmer', OUVERT), { permis: false, motif: 'preuve_manquante' });
-    assert.deepEqual(clicPermis('renvoi', 'ordercreate', 'confirmer', OUVERT), { permis: false, motif: 'preuve_manquante' });
-    assert.deepEqual(clicPermis('adresse', null, 'confirmer', OUVERT), { permis: false, motif: 'preuve_manquante' });
+  it('H13 : annulation et renvoi se confirment sans aucune preuve (l’étape Shopify sans preuve passe à une personne) ; fiche sans étape : sans suite', () => {
+    assert.deepEqual(clicPermis('annulation', 'ticket_f6', 'confirmer', OUVERT), { permis: true });
+    assert.deepEqual(clicPermis('renvoi', 'ordercreate', 'confirmer', OUVERT), { permis: true });
+    assert.deepEqual(clicPermis('adresse', null, 'confirmer', OUVERT), { permis: false, motif: 'sans_suite' });
   });
-  it('« Futurlog a fait » sur un changement d’adresse en attente : fermé (la réponse T58 ne peut pas être montrée en entier, transporteur inconnu)', () => {
-    assert.deepEqual(clicPermis('adresse', 'attente_constat_f7', 'futurlog_fait', OUVERT), { permis: false, motif: 'reponse_non_montree' });
+  it('H13 : « Futurlog a fait » sur un changement d’adresse en attente : permis (attente du transporteur) ; coupée : refusé ; étape sans constat : sans suite', () => {
+    assert.deepEqual(clicPermis('adresse', 'attente_constat_f7', 'futurlog_fait', OUVERT), { permis: true });
     assert.deepEqual(clicPermis('adresse', 'attente_constat_f7', 'futurlog_fait', { ...OUVERT, position: 'coupe' }), { permis: false, motif: 'position_coupee' });
+    assert.deepEqual(clicPermis('adresse', 'ticket_f7', 'futurlog_fait', OUVERT), { permis: false, motif: 'sans_suite' });
   });
 });
 
@@ -38,7 +40,7 @@ describe('porteEnCours (fiche confirmée ou constat posé, à l’affichage)', (
     assert.deepEqual(porteEnCours('adresse', { ...OUVERT, envoiManuelActif: false }, true), { permis: false, motif: 'envoi_manuel_coupe' });
     assert.deepEqual(porteEnCours('adresse', { ...OUVERT, arret: true }, true), { permis: false, motif: 'arret' });
     assert.deepEqual(porteEnCours('adresse', { ...OUVERT, position: 'coupe' }, true), { permis: false, motif: 'position_coupee' });
-    assert.deepEqual(porteEnCours('adresse', { ...OUVERT, position: 'auto' }, true), { permis: false, motif: 'auto_non_mesure' });
+    assert.deepEqual(porteEnCours('adresse', { ...OUVERT, position: 'auto' }, true), { permis: true }, 'H13 : fiche cliquée, jugée « à confirmer »');
     assert.deepEqual(porteEnCours('adresse', { ...OUVERT, position: null }, true), { permis: false, motif: 'position_illisible' });
     assert.deepEqual(porteEnCours('adresse', null, true), { permis: false, motif: 'reglages_illisibles' });
   });
@@ -69,9 +71,109 @@ describe('clicDeFiche (branchement de la page sur l’état de la fiche)', () =>
   it('à confirmer et en attente sans constat : règle du clic ; simulée ou close : rien', () => {
     assert.deepEqual(clicDeFiche(f, COUPES), { permis: false, motif: 'envoi_manuel_coupe' });
     assert.deepEqual(clicDeFiche(f, OUVERT), { permis: true });
-    assert.deepEqual(clicDeFiche({ ...f, etat: 'attente_futurlog', etape: 'attente_constat_f7' }, OUVERT), { permis: false, motif: 'reponse_non_montree' });
+    assert.deepEqual(clicDeFiche({ ...f, etat: 'attente_futurlog', etape: 'attente_constat_f7' }, OUVERT), { permis: true });
     assert.equal(clicDeFiche({ ...f, simule: true }, OUVERT), null);
     assert.equal(clicDeFiche({ ...f, etat: 'fait' }, OUVERT), null);
+  });
+});
+
+describe('H13, correction 16 : fiche née en automatique (confirmée sans clic)', () => {
+  const auto = { type: 'annulation' as const, etape: 'ticket_f6' as const, etat: 'confirme', constat: null as string | null, simule: false, confirmePar: null as string | null, ticketId: null as number | null };
+  const PORTE_AUTO: ReglagesClic = { position: 'auto', arret: false, envoiManuelActif: true, envoiActif: true, modeCron: 'envoi', disjoncteurGestes: false, plafondJour: 3 };
+  it('porte automatique ouverte et plafond posé : le service s’en occupe seul, aucun bouton', () => {
+    assert.deepEqual(clicDeFiche(auto, PORTE_AUTO), { permis: true });
+    assert.deepEqual(clicDeFiche(auto, { ...PORTE_AUTO, envoiManuelActif: false }), { permis: true }, 'les envois depuis l’application ne comptent pas pour l’automatique');
+  });
+  it('porte automatique fermée (envoi réel coupé, passage planifié hors envoi, arrêt de sûreté ouvert, plafond absent) : bouton sous la porte « à confirmer »', () => {
+    for (const r of [{ envoiActif: false }, { modeCron: 'ombre' as const }, { disjoncteurGestes: true }, { plafondJour: null }]) {
+      assert.deepEqual(clicDeFiche(auto, { ...PORTE_AUTO, ...r }), { permis: true, confirmer: true }, JSON.stringify(r));
+    }
+    // Réglages anciens sans les faits de l'automatique : jamais supposée ouverte.
+    assert.deepEqual(clicDeFiche(auto, { position: 'auto', arret: false, envoiManuelActif: true }), { permis: true, confirmer: true });
+  });
+  it('position ramenée à « à confirmer » : bouton ; envois depuis l’application coupés : aucun bouton, la phrase dit pourquoi', () => {
+    assert.deepEqual(clicDeFiche(auto, { ...PORTE_AUTO, position: 'confirme' }), { permis: true, confirmer: true });
+    assert.deepEqual(clicDeFiche(auto, { ...PORTE_AUTO, envoiActif: false, envoiManuelActif: false }), { permis: false, motif: 'envoi_manuel_coupe' });
+  });
+  it('fiche déjà cliquée ou déjà commencée (demande à Futurlog réservée) : jamais un second bouton', () => {
+    assert.deepEqual(clicDeFiche({ ...auto, confirmePar: 'myriam@exemple.test' }, { ...PORTE_AUTO, envoiActif: false }), { permis: true });
+    assert.deepEqual(clicDeFiche({ ...auto, ticketId: 4 }, { ...PORTE_AUTO, envoiActif: false }), { permis: true });
+    assert.deepEqual(clicDeFiche({ ...auto, etape: 'annulation_shopify_main' as never }, { ...PORTE_AUTO, envoiActif: false }), { permis: true });
+  });
+});
+
+describe('qui rembourse une fiche (H13 §5 : la fiche dit si son clic fait partir de l’argent)', () => {
+  const lu = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { effective: v }]));
+  const LIEE = { gesteId: 7, regle: 'annulation_avant_expedition' };
+  const PROD = lu({ geste_remboursement: 'confirme', envoi_actif: 'non', mode_cron: 'ombre', disjoncteur_gestes: 'ferme', preuve_refundcreate: 'non', remboursement_auto_max_centimes: 'aucun', remboursement_auto_max_jour_centimes: 'aucun' });
+  const M = { arret: false, actif: true };
+  it('production actuelle (aucune preuve) : une personne rembourse dans Shopify, jamais le service', () => {
+    assert.equal(modeRemboursement(LIEE, PROD, M, '2026-04'), 'personne');
+  });
+  it('preuve posée, envois depuis l’application ouverts, fiche liée à une annulation du service : le clic « Je valide » fait rembourser le service', () => {
+    const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui' }) };
+    assert.equal(modeRemboursement(LIEE, r, M, '2026-04'), 'service_au_clic');
+    assert.equal(modeRemboursement(LIEE, r, { ...M, actif: false }, '2026-04'), 'personne', 'envois coupés : le clic ne fait rien partir');
+    assert.equal(modeRemboursement({ ...LIEE, gesteId: null }, r, M, '2026-04'), 'personne', 'fiche sans annulation du service');
+    assert.equal(modeRemboursement({ ...LIEE, regle: 'sans_regle' }, r, M, '2026-04'), 'personne');
+    assert.equal(modeRemboursement(LIEE, r, M, '2025-10'), 'personne', 'version d’API trop ancienne');
+    assert.equal(modeRemboursement(LIEE, r, M, null), 'personne', 'version jamais écrite');
+    assert.equal(modeRemboursement(LIEE, { ...r, ...lu({ geste_remboursement: 'coupe' }) }, M, '2026-04'), 'personne');
+    assert.equal(modeRemboursement(LIEE, r, { ...M, arret: true }, '2026-04'), 'personne');
+    // Revue de H13 : fiche rendue à une personne par le service (code relu) : jamais plus « le service rembourse », même tout ouvert.
+    assert.equal(modeRemboursement({ ...LIEE, detail: 'a_la_main_montant_change' }, r, M, '2026-04'), 'rendue');
+    assert.equal(modeRemboursement({ ...LIEE, detail: null }, r, M, '2026-04'), 'service_au_clic');
+  });
+  it('automatique, porte ouverte et deux plafonds posés : le service rembourse seul', () => {
+    const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui', geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '9000' }) };
+    assert.equal(modeRemboursement(LIEE, r, { ...M, actif: false }, '2026-04'), 'service_seul');
+    assert.equal(modeRemboursement(LIEE, { ...r, ...lu({ remboursement_auto_max_jour_centimes: 'aucun' }) }, { ...M, actif: false }, '2026-04'), 'personne');
+    assert.equal(modeRemboursement(LIEE, { ...r, ...lu({ disjoncteur_gestes: 'ouvert' }) }, M, '2026-04'), 'service_au_clic');
+  });
+  it('vérification de H13 (constat 1) : montant au-dessus d’un plafond (par remboursement ou du jour à lui seul) : jamais « le service rembourse seul »', () => {
+    const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui', geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '2999', remboursement_auto_max_jour_centimes: '9000' }) };
+    const f = { ...LIEE, montantProposeCentimes: 3000 };
+    assert.equal(modeRemboursement(f, r, { ...M, actif: false }, '2026-04'), 'personne', 'par remboursement, envois depuis l’application coupés : une personne');
+    assert.equal(modeRemboursement(f, r, M, '2026-04'), 'service_au_clic', 'envois ouverts : le service attend « Je valide »');
+    const jour = { ...r, ...lu({ remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '2999' }) };
+    assert.equal(modeRemboursement(f, jour, { ...M, actif: false }, '2026-04'), 'personne', 'plafond du jour plus bas que le montant');
+    assert.equal(modeRemboursement({ ...f, montantProposeCentimes: 2999 }, r, { ...M, actif: false }, '2026-04'), 'service_seul', 'à la limite : passe');
+    assert.equal(modeRemboursement({ ...f, montantProposeCentimes: null }, r, M, '2026-04'), 'personne', 'montant absent');
+  });
+  it('vérification de H13 (constat 2) : fiche validée en automatique, envois depuis l’application coupés : le service la rembourse seul, sinon une personne', () => {
+    const r = { ...PROD, ...lu({ preuve_refundcreate: 'oui', geste_remboursement: 'auto', envoi_actif: 'oui', mode_cron: 'envoi', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '9000' }) };
+    const v = { ...LIEE, montantProposeCentimes: 3000, valideePar: 'myriam@exemple.test' };
+    assert.equal(modeRemboursement(v, r, { ...M, actif: false }, '2026-04'), 'service_seul');
+    assert.equal(modeRemboursement(v, r, M, '2026-04'), 'service_au_clic', 'envois ouverts : le clic donné suffit');
+    assert.equal(modeRemboursement(v, { ...r, ...lu({ mode_cron: 'ombre' }) }, { ...M, actif: false }, '2026-04'), 'personne', 'aucune porte ouverte : « Je l’ai fait » revient');
+    assert.equal(modeRemboursement({ ...v, montantProposeCentimes: 6000 }, r, { ...M, actif: false }, '2026-04'), 'personne', 'validée mais au-dessus du plafond');
+  });
+  it('reglagesClicDe : une valeur illisible n’ouvre jamais la porte automatique', () => {
+    const c = reglagesClicDe('annulation', { geste_annulation: { effective: 'auto' }, envoi_actif: { effective: 'oui' }, mode_cron: { effective: null }, disjoncteur_gestes: { effective: null }, gestes_max_par_jour: { effective: '3' } }, M);
+    assert.equal(c.modeCron, null);
+    assert.equal(c.disjoncteurGestes, true);
+  });
+});
+
+describe('revue H13 (M12) : la suite d’une annulation suit les réglages', () => {
+  const lu = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { effective: v }]));
+  const M = { arret: false, actif: true };
+  it('production actuelle (aucun réglage posé : valeurs effectives par défaut, aucune preuve) : une personne annule et rembourse dans Shopify', () => {
+    // Forme de store/reglages.ts reglagesAffiches : clé absente = valeur effective du moteur (positionDeValeur : remboursement « confirmé »).
+    const defauts = lu({ geste_annulation: 'confirme', geste_remboursement: 'confirme', preuve_ordercancel_sans_remboursement: 'non', preuve_refundcreate: 'non', envoi_actif: 'non', mode_cron: 'ombre' });
+    assert.deepEqual(suiteAnnulation(defauts, M, null), { annulation: 'personne', remboursement: 'personne' });
+    // Réglage illisible (effective null) : comme l'exécuteur (position null = coupé), le remboursement est dit coupé.
+    assert.deepEqual(suiteAnnulation({ geste_remboursement: { effective: null } }, M, '2026-04'), { annulation: 'personne', remboursement: 'coupe' });
+    assert.deepEqual(suiteAnnulation(lu({ geste_remboursement: 'coupe', preuve_ordercancel_sans_remboursement: 'oui' }), M, '2026-04'), { annulation: 'service', remboursement: 'coupe' });
+  });
+  it('remboursement à confirmer : par une personne sans preuve ; au clic avec la preuve ; seul en automatique ouvert', () => {
+    const base = lu({ geste_remboursement: 'confirme', mode_cron: 'envoi', envoi_actif: 'oui', disjoncteur_gestes: 'ferme' });
+    assert.equal(suiteAnnulation(base, M, '2026-04').remboursement, 'personne');
+    assert.equal(suiteAnnulation({ ...base, ...lu({ preuve_refundcreate: 'oui' }) }, M, '2026-04').remboursement, 'service_au_clic');
+    assert.equal(suiteAnnulation({ ...base, ...lu({ preuve_refundcreate: 'oui' }) }, M, '2025-10').remboursement, 'personne', 'version d’API');
+    const auto = { ...base, ...lu({ preuve_refundcreate: 'oui', geste_remboursement: 'auto', remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '9000' }) };
+    assert.equal(suiteAnnulation(auto, M, '2026-04').remboursement, 'service_seul');
+    assert.equal(suiteAnnulation(lu({ preuve_ordercancel_sans_remboursement: 'non' }), M, '2026-04').annulation, 'personne');
   });
 });
 
@@ -82,6 +184,11 @@ describe('réponse montrée sur la fiche', () => {
     assert.deepEqual(reponseDeFiche({ ...g, etat: 'attente_futurlog' }), { code: 'T58', quand: 'constat' });
     assert.deepEqual(reponseDeFiche({ ...g, type: 'annulation', voie: 'ticket_f6' }), { code: 'T54', quand: 'clic' });
     assert.equal(reponseDeFiche({ ...g, etat: 'attente_futurlog', simule: true }), null);
+    // H13 : fiche née en automatique, sans clic, à l'étape initiale : son clic fera partir la même réponse, elle est montrée avant (clic = texte vu).
+    const auto = { ...g, type: 'annulation' as const, voie: 'ticket_f6', etat: 'confirme', etape: 'ticket_f6' as const, confirmePar: null };
+    assert.deepEqual(reponseDeFiche(auto), { code: 'T54', quand: 'clic' });
+    assert.equal(reponseDeFiche({ ...auto, confirmePar: 'myriam@exemple.test' }), null);
+    assert.equal(reponseDeFiche({ ...auto, etape: 'attente_constat_f6' as const }), null);
   });
   it('rendue depuis le vrai modèle : T54 et T53 avec la commande et le montant ; T58 sans transporteur : dit, jamais inventé', async () => {
     const t54 = await rendreReponseGeste({ code: 'T54', quand: 'clic' }, '#15432', sourceFichiers);

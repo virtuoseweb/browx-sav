@@ -9,7 +9,7 @@ Bonjour {prenom},
 
 Merci pour votre message.
 
-Votre demande d’annulation de la commande n° {numero_commande} a bien été prise en compte. Votre commande étant en cours de préparation, nous la transmettons à notre service logistique afin de l’arrêter. Nous revenons vers vous dès que nous avons du nouveau.
+Votre demande d’annulation de la commande n° {numero_commande} a bien été prise en compte. Nous la transmettons à notre service logistique afin d’arrêter son envoi. Nous revenons vers vous dès que nous avons du nouveau.
 
 Merci pour votre compréhension et votre confiance.
 
@@ -26,12 +26,11 @@ Aucune.
 
 ## Conditions de fait
 
-- État Futurlog 25 ou 30, aucun colis « Colisé », Shopify non expédiée
+- État Futurlog 1, 25 ou 30, aucun colis « Colisé », Shopify non expédiée (revue de H13 : l’état 1 passe aussi par la demande F6, le texte ne dit plus « en cours de préparation »)
 - Ticket d’annulation Futurlog créé dans la même décision
 - Demande d’annulation de toute la commande, identité confirmée
 - Identité par la voie 1 seule : même adresse que la commande, expéditeur authentifié, sans Reply-To différent (core/route.ts:1616-1618) ; en voie 2 ou 3, la demande va à l’équipe
 - Gardes de T13 rejouées : vocabulaire fermé, aucune négation ni tournure conditionnelle, A = B, aucune autre demande
-- Aussi à l’état 1 quand CancelOrder est refusé (entrepôt MPO/MPM, capacites-sav.md:181)
 
 ## Statut
 

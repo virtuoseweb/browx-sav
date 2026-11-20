@@ -1,12 +1,17 @@
 // Fiche de feu vert du remboursement (H9, tranche 5 du plan de construction ; registre docs/decisions-delegation.md, « Principes communs, feu vert,
 // version 1 » et « Série 4 · Règles d'argent, e-mail 19 »). Fonctions PURES : liste fermée des règles de montant, calcul du montant proposé en
-// centimes, conclusion « un remboursement est dû » sur des faits en codes, contrôle du motif de refus. Le service ne rembourse jamais : il prépare la
-// fiche, une personne rembourse dans Shopify. Aucun appel d'écriture vers Shopify n'existe dans ce module ni ailleurs pour la fiche.
+// centimes, conclusion « un remboursement est dû » sur des faits en codes, contrôle du motif de refus. H13 (2026-11-20) : le remboursement a sa propre
+// position (`geste_remboursement`, core/gestes-positions.ts ; absente = validation par une personne, comportement d'avant) ; le service ne rembourse
+// lui-même que si `remboursementPermis` (ci-dessous) l'accepte : preuve du premier appel posée, version d'API, relecture juste avant, plafonds, et en
+// automatique seulement une fiche née d'une annulation faite par le service. Aucun appel d'écriture dans ce module.
 // Isolement : ce module n'est importé ni par core/route.ts ni par core/moteur.ts (il n'entre pas dans la version du routeur, jobs/passage.ts
 // fichiersDeVersion) ; il lit seulement le lexique (core/route/lexiques.ts lire) pour la demande de remboursement.
 import { lire } from './route/lexiques.ts';
 import { plier } from './route/texte.ts';
 import { STATUTS_PAYES } from './route/statuts-financiers.ts';
+import { porteReponseGeste } from './gestes.ts';
+import type { MotifPorte, ReglagesPorte } from './gestes.ts';
+import type { PositionGeste } from './gestes-positions.ts';
 
 // Règles de montant du registre (liste fermée, e-mail 19) ; `sans_regle` : demande lue, aucune règle applicable (« Un colis bloqué sans motif lu donne
 // une fiche sans règle », modèle REMBOURSEMENT_DEMANDE_TRANSMISE).
@@ -19,9 +24,15 @@ export type RegleRemboursement = (typeof REGLES_REMBOURSEMENT)[number];
 // États d'une fiche. `a_valider` : attend le feu vert ; `a_faire_shopify` : feu vert donné, la personne rembourse elle-même dans Shopify ; `faite` : la
 // personne dit l'avoir fait ; `refusee` : refusée avec un motif ; `sans_objet` (migration 0047, lot C) : close parce qu'elle n'a plus lieu d'être, rien
 // n'est remboursé. Une fiche simulée (ombre) reste `a_valider` (CHECK de la migration 0046) : aucun geste.
-export const ETATS_FICHE = ['a_valider', 'a_faire_shopify', 'faite', 'refusee', 'sans_objet'] as const;
+// H13 : `rembourse_en_cours` (intention écrite, un seul appel refundCreate réservé ; jamais repris par un second passage) et `ambigu` (issue inconnue,
+// jamais rejouée, close par une personne ou par la relecture de totalRefundedSet).
+export const ETATS_FICHE = ['a_valider', 'a_faire_shopify', 'faite', 'refusee', 'sans_objet', 'rembourse_en_cours', 'ambigu'] as const;
 export type EtatFiche = (typeof ETATS_FICHE)[number];
 export const ETATS_OUVERTS: readonly EtatFiche[] = ['a_valider', 'a_faire_shopify'];
+// États qui tiennent la place de la commande (index unique fiches_remboursement_ouverte, migration 0053) : ouverts, plus les deux états du service.
+export const ETATS_TENANT_LA_COMMANDE: readonly EtatFiche[] = ['a_valider', 'a_faire_shopify', 'rembourse_en_cours', 'ambigu'];
+// Seule règle que le service peut rembourser lui-même : son montant vient en entier des faits relus (total payé d'une commande annulée non expédiée).
+export const REGLES_EXECUTABLES: readonly RegleRemboursement[] = ['annulation_avant_expedition'];
 
 // Montants lus (centimes). Absent ou null : non lu ; le montant proposé est alors null et le manque est écrit sur la fiche. Lot D (REMBOURSEMENT-MONTANTS-LUS) :
 // total payé, produits, port et déjà remboursé viennent de la lecture dédiée d'une commande (connectors/shopify.ts montantsDeCommande, montantsPourFiche
@@ -222,4 +233,115 @@ export function constatRelecture(geste: 'valider' | 'faite', garde: number | nul
   if (!entierLu(garde) || !entierLu(relu)) return { constat: 'non_relu' };
   if (geste === 'valider') return relu === garde ? { constat: 'inchange' } : { constat: 'perimee', relu };
   return relu > garde ? { constat: 'difference', centimes: relu - garde } : { constat: 'rien_rembourse' };
+}
+
+// --- H13 : remboursement par le service (h13-fonctionnel.md §5 et corrections 1, 3, 4, 7, 13) ---
+
+// Montant envoyé à refundCreate : `OrderTransactionInput.amount` est un `Money!`, chaîne décimale sans devise (« 12.50 »), jamais un objet (correction 1).
+export function montantShopify(centimes: number): string {
+  if (!Number.isSafeInteger(centimes) || centimes <= 0) throw new Error('montant : centimes invalides');
+  return `${Math.floor(centimes / 100)}.${String(centimes % 100).padStart(2, '0')}`;
+}
+
+// Version de l'API Shopify écrite par le passage (correction 7) : `@idempotent` existe à partir de 2026-01 ; inférieure ou illisible : aucun appel.
+export function versionApiPermise(version: string | null): boolean {
+  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(version ?? '');
+  return m !== null && Number(m[1]) * 100 + Number(m[2]) >= 202601;
+}
+
+// Statut financier relu après orderCancel (correction 3) : un paiement seulement autorisé est LIBÉRÉ par l'annulation (VOIDED), il n'y a rien à
+// rembourser et aucune fiche ne naît ; payé : fiche de remboursement ; tout autre statut : l'équipe.
+export function apresAnnulation(statutFinancier: string | null): 'fiche' | 'paiement_libere' | 'equipe' {
+  if (statutFinancier === 'VOIDED') return 'paiement_libere';
+  if (statutFinancier === 'PAID') return 'fiche';
+  return 'equipe';
+}
+
+export interface EntreeRemboursement {
+  position: 'coupe' | 'confirme' | 'auto';
+  preuve: boolean; // preuve_refundcreate posée
+  versionApi: string | null; // version utilisée par le passage
+  clicDonne: boolean; // confirmé : « Rembourser maintenant » cliqué sur une fiche qui montrait T53
+  fiche: {
+    regle: RegleRemboursement;
+    etat: EtatFiche;
+    montantProposeCentimes: number | null;
+    manques: readonly string[];
+    dejaRembourseCentimes: number | null; // totalRefundedSet gardé
+    gesteId: number | null; // lien vers l'annulation du service (correction 4)
+    gesteFait: boolean; // ce geste est à l'état `fait` (orderCancel relu)
+  };
+  relu: {
+    annulee: boolean;
+    statutFinancier: string | null;
+    remboursable: boolean; // Order.refundable
+    devisePaiement: string | null; // presentmentCurrencyCode
+    dejaRembourseCentimes: number | null; // totalRefundedSet relu
+    suggereCentimes: number | null; // suggestedRefund.amountSet
+    transactions: readonly { gateway: string | null; parentId: string | null; maxCentimes: number | null }[]; // suggestedTransactions remboursables
+  };
+  plafonds: { parRemboursementCentimes: number | null; parJourCentimes: number | null };
+  sommeDuJourCentimes: number; // faites par le service + en cours + ambiguës (correction 13)
+}
+export type RefusRemboursement =
+  | 'position_coupee' | 'sans_preuve' | 'version_api' | 'etat_fiche' | 'regle_non_executable' | 'montant_absent' | 'hors_annulation_du_service'
+  | 'clic_manquant' | 'non_annulee' | 'non_payee' | 'non_remboursable' | 'devise' | 'deja_rembourse' | 'montant_change' | 'plusieurs_paiements'
+  | 'plafond_vide' | 'plafond_depasse' | 'plafond_atteint';
+export type PermissionRemboursement = { permis: true; centimes: number; gateway: string; parentId: string } | { permis: false; code: RefusRemboursement };
+
+// Relecture juste avant refundCreate (§5.3) : tout écart arrête, la fiche reste à une personne avec le code. Ordre : réglages, fiche, faits relus,
+// plafonds (automatique seulement). La position « confirmé » sans preuve n'appelle jamais : la personne rembourse dans Shopify (comportement d'avant).
+export function remboursementPermis(e: EntreeRemboursement): PermissionRemboursement {
+  const non = (code: RefusRemboursement): PermissionRemboursement => ({ permis: false, code });
+  if (e.position === 'coupe') return non('position_coupee');
+  if (!e.preuve) return non('sans_preuve');
+  if (!versionApiPermise(e.versionApi)) return non('version_api');
+  const f = e.fiche;
+  if (f.etat !== 'a_valider' && f.etat !== 'a_faire_shopify') return non('etat_fiche');
+  if (!REGLES_EXECUTABLES.includes(f.regle)) return non('regle_non_executable');
+  const montant = f.montantProposeCentimes;
+  if (montant === null || !Number.isSafeInteger(montant) || montant <= 0 || f.manques.length > 0) return non('montant_absent');
+  // Automatique : seulement une fiche née d'une annulation faite par le service et relue `fait` (correction 4) ; les autres attendent une personne.
+  if (e.position === 'auto' && (f.gesteId === null || !f.gesteFait)) return non('hors_annulation_du_service');
+  if (e.position === 'confirme' && !e.clicDonne) return non('clic_manquant');
+  const r = e.relu;
+  if (!r.annulee) return non('non_annulee');
+  if (r.statutFinancier !== 'PAID') return non('non_payee');
+  if (!r.remboursable) return non('non_remboursable');
+  if (r.devisePaiement !== DEVISE_BOUTIQUE) return non('devise');
+  if (f.dejaRembourseCentimes === null || r.dejaRembourseCentimes !== f.dejaRembourseCentimes) return non('deja_rembourse');
+  if (r.suggereCentimes !== montant) return non('montant_change');
+  if (r.transactions.length !== 1) return non('plusieurs_paiements');
+  const t = r.transactions[0]!;
+  if (t.gateway === null || t.parentId === null || t.maxCentimes === null || montant > t.maxCentimes) return non('plusieurs_paiements');
+  if (e.position === 'auto') {
+    const refus = plafondRemboursement(montant, e.plafonds, e.sommeDuJourCentimes);
+    if (refus !== null) return non(refus);
+  }
+  return { permis: true, centimes: montant, gateway: t.gateway, parentId: t.parentId };
+}
+
+// Plafonds du remboursement automatique (vérification de H13, constat 1). `plafond_vide` : un plafond absent n'est jamais l'infini ; `plafond_depasse` :
+// le montant seul dépasse le plafond par remboursement ou celui du jour, la fiche ne passera JAMAIS seule ; `plafond_atteint` : seule la somme du jour
+// déborde, passager (demain, elle repart de zéro). Lu par l'exécuteur (jobs/actions.ts rembourserUne) et par la fiche (lib/gestes-ecran.ts).
+export type RefusPlafond = 'plafond_vide' | 'plafond_depasse' | 'plafond_atteint';
+export const REFUS_PLAFOND_DURABLES: ReadonlySet<RefusRemboursement> = new Set<RefusRemboursement>(['plafond_vide', 'plafond_depasse']);
+export function plafondRemboursement(
+  montant: number, p: { parRemboursementCentimes: number | null; parJourCentimes: number | null }, sommeDuJourCentimes: number,
+): RefusPlafond | null {
+  if (p.parRemboursementCentimes === null || p.parJourCentimes === null) return 'plafond_vide';
+  if (montant > p.parRemboursementCentimes || montant > p.parJourCentimes) return 'plafond_depasse';
+  if (sommeDuJourCentimes + montant > p.parJourCentimes) return 'plafond_atteint';
+  return null;
+}
+
+// Chemin d'un remboursement (vérification de H13, constat 2), UNE règle pour l'exécuteur et la fiche. `confirme` : après « Je valide » (porte « à
+// confirmer » : envois depuis l'application ouverts, sans plafond, la personne a décidé). `auto` : le service seul, sous ses plafonds. En automatique,
+// une fiche cliquée prend « à confirmer » si cette porte est ouverte, sinon garde la porte automatique : le clic ne referme jamais une porte ouverte.
+export type CheminRemboursement = { ouverte: true; position: 'confirme' | 'auto' } | { ouverte: false; motif: MotifPorte };
+export function cheminRemboursement(position: PositionGeste | null, vu: boolean, r: ReglagesPorte): CheminRemboursement {
+  if (position === null || position === 'coupe') return { ouverte: false, motif: 'position_coupee' };
+  if (position === 'auto' && vu && porteReponseGeste('confirme', r, true).ouverte) return { ouverte: true, position: 'confirme' };
+  const p = porteReponseGeste(position, r, vu);
+  return p.ouverte ? { ouverte: true, position } : p;
 }

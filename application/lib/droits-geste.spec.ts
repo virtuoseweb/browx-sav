@@ -182,13 +182,33 @@ describe('clics sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     const j = await reelle!.sql`select auteur, motif from journal_reglages where cle = 'passage_lance' order by id`;
     assert.deepEqual(j.map((l) => [l.auteur, l.motif]), [[MYRIAM, 'accepte']]);
   });
-  it('annulation : sa preuve du lot 0 manque, le clic est refusé (preuve_manquante) même position ouverte ; rien n’est écrit', async () => {
+  it('H13 : annulation (demande F6) sans aucune preuve posée : le clic est accepté (l’étape Shopify sans preuve passera à une personne), auteur gardé', async () => {
     const d = await dossier();
-    const { id } = await creerGeste(reelle!.db, adresse(d, { type: 'annulation', voie: 'cancelorder', empreinteAdresse: null, paysGarde: null }));
-    await position('geste_annulation', 'confirme');
+    const { id } = await creerGeste(reelle!.db, adresse(d, { type: 'annulation', voie: 'ticket_f6', empreinteAdresse: null, paysGarde: null }));
     await envoiManuel('oui');
-    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=preuve_manquante');
-    assert.equal(await etat(id), 'a_confirmer');
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=confirme_attente', 'position absente = à confirmer (défaut H13)');
+    const g = await lireGeste(reelle!.db, id);
+    assert.deepEqual([g?.etat, g?.confirmePar], ['confirme', MYRIAM]);
+  });
+  it('H13 (correction 16) : fiche née en automatique, porte automatique fermée (aucun plafond) : le clic la confirme sous la porte « à confirmer » ; ouverte : « déjà »', async () => {
+    const d = await dossier();
+    const { id } = await creerGeste(reelle!.db, adresse(d, { type: 'annulation', voie: 'ticket_f6', empreinteAdresse: null, paysGarde: null, position: 'auto' }));
+    assert.deepEqual([(await lireGeste(reelle!.db, id))?.etat, (await lireGeste(reelle!.db, id))?.confirmePar], ['confirme', null]);
+    await envoiManuel('non');
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=envoi_manuel_coupe');
+    assert.equal((await lireGeste(reelle!.db, id))?.confirmePar, null);
+    await envoiManuel('oui');
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?action=confirme_attente');
+    assert.deepEqual([(await lireGeste(reelle!.db, id))?.etat, (await lireGeste(reelle!.db, id))?.confirmePar], ['confirme', MYRIAM]);
+    // Porte automatique ouverte (envois automatiques, mode envoi, plafond, position auto) : le service s'en charge seul, aucun clic n'est pris.
+    const d2 = await dossier('#15433');
+    const seul = await creerGeste(reelle!.db, adresse(d2, { commande: '#15433', type: 'annulation', voie: 'ticket_f6', empreinteAdresse: null, paysGarde: null, position: 'auto' }));
+    assert.equal(seul.issue, 'creee');
+    for (const [cle, v] of [['envoi_actif', 'oui'], ['mode_cron', 'envoi'], ['gestes_max_par_jour', '3'], ['geste_annulation', 'auto']]) {
+      await reelle!.sql`insert into parametres (cle, valeur) values (${cle}, ${v}) on conflict (cle) do update set valeur = excluded.valeur`;
+    }
+    assert.equal(await issue(actions.confirmerAction(formulaire({ id: String(seul.id), confirme: 'oui' }))), 'redirection /remboursements?action=deja');
+    assert.equal((await lireGeste(reelle!.db, seul.id))?.confirmePar, null);
   });
   it('essai : aucun clic ; fiche inconnue : introuvable ; « Je refuse » et « Plus lieu d’être » toujours permis', async () => {
     const d = await dossier();
@@ -200,7 +220,7 @@ describe('clics sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     const g = await lireGeste(reelle!.db, id);
     assert.deepEqual([g?.etat, g?.refusePar], ['refuse', MYRIAM]);
   });
-  it('constat : « Futurlog a fait » d’une adresse fermé (coupée : position_coupee ; ouverte : reponse_non_montree) ; « Je reprends la main » permis', async () => {
+  it('constat : coupée, refusé (position_coupee) ; H13 : ouverte, « Futurlog a fait » d’une adresse accepté (plus de constat fermé) ; double constat « déjà »', async () => {
     const d = await dossier();
     const { id } = await creerGeste(reelle!.db, adresse(d));
     assert.equal((await confirmerGeste(reelle!.db, id, MYRIAM)).ok, true);
@@ -211,12 +231,32 @@ describe('clics sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     assert.equal((await lireGeste(reelle!.db, id))?.constat, null);
     await position('geste_adresse', 'confirme');
     courante = CINDY;
-    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'futurlog_fait' }))), 'redirection /remboursements?action=reponse_non_montree');
-    assert.equal((await lireGeste(reelle!.db, id))?.constat, null, 'rien n’est écrit');
-    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'repris' }))), 'redirection /remboursements?action=constat_attente');
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'futurlog_fait' }))), 'redirection /remboursements?action=constat_attente');
     const g = await lireGeste(reelle!.db, id);
-    assert.deepEqual([g?.constat, g?.constatPar], ['repris', CINDY]);
+    assert.deepEqual([g?.constat, g?.constatPar], ['futurlog_fait', CINDY]);
     assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'futurlog_trop_tard' }))), 'redirection /remboursements?action=deja');
+  });
+
+  it('revue H13 (M10) : « Je reprends la main » sur une étape qui attend, même action coupée : fiche close, qui et quand gardés, aucun passage ; jamais sur orderCancel lancé', async () => {
+    process.env.GITHUB_JETON_DECLENCHEUR = 'jeton-fictif';
+    const d = await dossier();
+    const { id } = await creerGeste(reelle!.db, adresse(d, { type: 'annulation', voie: 'ticket_f6', empreinteAdresse: null, paysGarde: null }));
+    assert.equal((await confirmerGeste(reelle!.db, id, MYRIAM)).ok, true);
+    await reelle!.sql`update gestes set etape = 'annulation_shopify_main' where id = ${id}`; // état d'arrivée de l'exécuteur (étape Shopify sans preuve)
+    await position('geste_annulation', 'coupe', 'equipe');
+    courante = CINDY;
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'repris', retour: '/dossiers/3' }))), 'redirection /dossiers/3?action=constat');
+    const g = await lireGeste(reelle!.db, id);
+    assert.deepEqual([g?.etat, g?.etape, g?.detail, g?.constat, g?.constatPar, g?.sansObjetPar], ['sans_objet', null, 'repris', 'repris', CINDY, null]);
+    assert.ok(g?.sansObjetLe instanceof Date);
+    assert.equal(appels.length, 0, 'rien à faire avancer : aucun passage');
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(id), constat: 'repris' }))), 'redirection /remboursements?action=deja');
+    const d2 = await dossier('#15433');
+    const job = await creerGeste(reelle!.db, adresse(d2, { commande: '#15433', type: 'annulation', voie: 'ticket_f6', empreinteAdresse: null, paysGarde: null }));
+    assert.equal((await confirmerGeste(reelle!.db, job.id, MYRIAM)).ok, true);
+    await reelle!.sql`update gestes set etape = 'ordercancel_job' where id = ${job.id}`;
+    assert.equal(await issue(actions.constaterAction(formulaire({ id: String(job.id), constat: 'repris' }))), 'redirection /remboursements?action=deja');
+    assert.deepEqual([(await lireGeste(reelle!.db, job.id))?.etat, (await lireGeste(reelle!.db, job.id))?.etape], ['confirme', 'ordercancel_job']);
   });
 
   it('« Je l’ai fait » : lance un passage `manuels` seulement pour une fiche née d’une annulation faite par le service', async () => {
@@ -233,7 +273,7 @@ describe('clics sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABASE
     assert.equal(appels.length, 0, 'fiche sans annulation du service : aucun passage');
 
     const d = await dossier('#15432');
-    const g = await creerGeste(reelle!.db, adresse(d, { type: 'annulation', voie: 'cancelorder', empreinteAdresse: null, paysGarde: null }));
+    const g = await creerGeste(reelle!.db, adresse(d, { type: 'annulation', voie: 'ticket_f6', empreinteAdresse: null, paysGarde: null }));
     assert.equal((await confirmerGeste(reelle!.db, g.id, MYRIAM)).ok, true);
     await reelle!.sql`update gestes set etat = 'fait', etape = null, fait_le = now() where id = ${g.id}`;
     const nee = await fiche('#15432', d.dossierId);

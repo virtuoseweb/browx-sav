@@ -10,7 +10,7 @@ const QUESTION = 'Bonjour, avez-vous un magasin où je peux venir acheter vos pr
 const INFO = { id: 7, question: 'Avez-vous une boutique physique ?', reponse: 'Brow.X Professionnel vend ses produits en ligne seulement.', sujet: 'Boutique', produitTitre: null, sources: [], empreinte: 'e7' };
 const REDIGE = { couverte: true, phrases: [{ contenu: 'Brow.X Professionnel vend ses produits en ligne seulement.', informations: [7] }], question_reformulee: 'Boutique physique ?', citations: ['avez-vous un magasin où je peux'], confiance: 'haute' };
 
-function monter(o: { geste?: 'coupe' | 'confirme'; motif?: string; codeMessage?: string | null; prete?: LigneBaseLue | null; empreinte?: string; premier?: boolean; brut?: unknown; urgente?: boolean; texte?: string } = {}) {
+function monter(o: { geste?: 'coupe' | 'confirme' | 'auto'; motif?: string; codeMessage?: string | null; prete?: LigneBaseLue | null; empreinte?: string; premier?: boolean; brut?: unknown; urgente?: boolean; texte?: string } = {}) {
   const appels: unknown[] = [];
   const ecrites: LigneBase[] = [];
   const d: DepotProposerBase = {
@@ -41,6 +41,13 @@ describe('proposer depuis ce que le service sait', () => {
     const m = monter({ geste: 'coupe' });
     assert.deepEqual(await proposerDepuisLaBase(m.d, m.client, Q), { genre: 'hors' });
     assert.equal(m.appels.length, 0);
+  });
+  it('revue H13 : position « auto » déjà en base (le magasin la refuse désormais) : la proposition à confirmer reste jouée, admissibilité comprise', async () => {
+    const m = monter({ geste: 'auto' });
+    assert.equal((await proposerDepuisLaBase(m.d, m.client, Q)).genre, 'ok');
+    assert.equal(m.appels.length, 1);
+    const h = monter({ geste: 'auto', premier: false });
+    assert.deepEqual(await proposerDepuisLaBase(h.d, h.client, Q), { genre: 'hors' }, 'admissibilité jouée en « auto » aussi');
   });
   it('à confirmer : appel au chemin application, gabarit rempli, ligne du dossier, informations citées (à vérifier marquées)', async () => {
     const m = monter();
@@ -96,6 +103,7 @@ describe('bouton « Proposer une réponse »', () => {
     assert.equal(etatBoutonProposer('coupee', 'coupe'), 'coupee');
     assert.equal(etatBoutonProposer('plafond', 'coupe'), 'plafond');
     assert.equal(etatBoutonProposer('ouverte', 'coupe'), 'ouverte');
+    assert.equal(etatBoutonProposer('coupee', 'auto'), 'ouverte', 'revue H13 : « auto » vaut au moins « à confirmer »');
   });
 });
 

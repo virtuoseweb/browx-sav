@@ -97,3 +97,17 @@
   .rg-confirmation { max-width: none; }
   .rg-lien { display: inline-flex; align-items: center; min-height: 44px; }
 }
+
+/* H13, lot A : cartes des actions du service. L'effet réel est la ligne qui compte : encre pleine, filet à gauche, jamais tronqué. */
+.rg-actions-reglees { display: grid; gap: var(--e-4); }
+.rg-effet { color: var(--ink); border-left: 2px solid var(--ink); padding-left: var(--e-3); overflow-wrap: anywhere; }
+.rg-complements { margin: 0; padding-left: var(--e-4); display: grid; gap: var(--e-1); color: var(--body); font-size: 13px; line-height: 18px; }
+.rg-panneau { display: grid; gap: var(--e-3); justify-items: start; }
+.rg-panneau > summary { list-style: none; cursor: pointer; user-select: none; }
+.rg-panneau > summary::-webkit-details-marker { display: none; }
+.rg-panneau[open] > summary.bouton { background: var(--canvas); color: var(--ink); border-color: var(--hairline); }
+.rg-panneau > .rg-form { justify-self: stretch; }
+.rg-panneau-effet { display: grid; gap: var(--e-1); padding: var(--e-3) var(--e-4); border-radius: var(--r-sm); background: var(--warning-soft); color: var(--ink); }
+.rg-actions li { flex-wrap: wrap; padding-block: var(--e-2); }
+.rg-action-texte { display: grid; gap: 2px; flex: 1 1 16rem; min-width: 0; }
+.rg-action-texte .secondaire { font-size: 13px; line-height: 18px; }

@@ -256,6 +256,43 @@ export const MOTIFS_LIBELLES: readonly string[] = Object.keys(MOTIFS);
 
 // Motifs de l'exécuteur des envois (jobs/actions.ts : `envoi_annule_<détail>`, `manuel_<raison>`), hors du graphe du routeur : table à part, écrite
 // motif par motif (jamais deviné). Lot L14 : un brouillon de l'équipe dans Gmail sur un autre fil du dossier (réponse en préparation).
+function MOTIFS_ACTIONS(): Record<string, string> {
+  const rien = 'Action close';
+  return {
+    geste_etape_hors_geste: `${rien} : étape inattendue`, geste_nouveau_message: `${rien} : la cliente a écrit depuis`,
+    geste_reponse_equipe: `${rien} : l'équipe a répondu depuis`, geste_fil_humain: `${rien} : conversation reprise par une personne`,
+    geste_conversation_gelee: `${rien} : conversation en pause`, geste_etat_change: `${rien} : la commande a changé d'étape`,
+    geste_deja_fait: `${rien} : déjà annulée, remboursée ou en retour`, geste_absente_du_releve: `${rien} : commande absente du relevé Futurlog`,
+    geste_adresse_inchangee: `${rien} : nouvelle adresse pas saisie dans Shopify`, geste_adresse_illisible: `${rien} : adresse illisible dans Shopify`,
+    geste_pays_change: `${rien} : le pays de livraison a changé`, geste_renvoi_non_relu: `${rien} : renvoi introuvable dans Shopify`,
+    geste_recherche_incertaine: `${rien} : recherche incertaine dans Shopify`, geste_stock: `${rien} : stock insuffisant`,
+    geste_commande_introuvable: `${rien} : commande introuvable dans Shopify`, geste_ticket_rendu_impossible: `${rien} : demande à Futurlog impossible à préparer`,
+    geste_ticket_deja_ligne: `${rien} : une demande à Futurlog existe déjà`, geste_executeur_non_construit: `${rien} : action pas encore construite`,
+    geste_colis_parti: 'Le colis est parti avant la réponse : à vous',
+    geste_ticket_refuse: 'Futurlog a refusé la demande : à vous', geste_ticket_ambigu: 'Futurlog sans réponse sûre : vérifiez dans MyFuturLog',
+    geste_ticket_ouvert_suite_a_faire: 'Demande à Futurlog envoyée, la suite est à faire',
+    geste_trop_tard: 'Trop tard chez Futurlog : à vous',
+    geste_ordercancel_refuse: 'Shopify a refusé l\'annulation : à vous', geste_ordercancel_ambigu: 'Annulation sans réponse sûre : vérifiez dans Shopify',
+    geste_ordercancel_echec: 'L\'annulation dans Shopify n\'a pas abouti : à vous',
+    geste_rembourse_par_annulation: 'Annulée, mais Shopify indique un remboursement : vérifiez',
+    geste_paiement_libere: 'Annulée, paiement non encaissé : rien à rembourser',
+    geste_statut_financier_inattendu: 'Annulée, paiement illisible : regardez le remboursement',
+    geste_remboursement_a_faire: 'Annulée, remboursement coupé : à faire dans Shopify',
+    geste_fiche_regle_close: 'Annulée, fiche de remboursement déjà close : à vous',
+    geste_fiche_fiche_tenue: 'Annulée, fiche de remboursement déjà en cours : à vous',
+    remboursement_refuse: 'Shopify a refusé le remboursement : à vous', remboursement_ambigu: 'Remboursement sans réponse sûre : vérifiez dans Shopify',
+    remboursement_relecture_absente: 'Remboursement non relu : vérifiez dans Shopify',
+    remboursement_montant_different: 'Montant remboursé différent : vérifiez dans Shopify',
+    remboursement_regle_non_executable: 'Remboursement à faire à la main : règle non prise en charge', remboursement_montant_absent: 'Remboursement à faire à la main : montant pas fixé',
+    remboursement_non_annulee: 'Remboursement à faire à la main : commande pas annulée', remboursement_non_payee: 'Remboursement à faire à la main : commande pas payée',
+    remboursement_non_remboursable: 'Remboursement à faire à la main : paiement non remboursable', remboursement_devise: 'Remboursement à faire à la main : devise inattendue',
+    remboursement_deja_rembourse: 'Remboursement à faire à la main : déjà en partie remboursée', remboursement_montant_change: 'Remboursement à faire à la main : le montant a changé',
+    remboursement_plusieurs_paiements: 'Remboursement à faire à la main : plusieurs paiements',
+    remboursement_plafond_vide: 'Remboursement à faire à la main : aucune limite posée pour le service',
+    remboursement_plafond_depasse: 'Remboursement à faire à la main : montant au-dessus de la limite du service',
+  };
+}
+
 const MOTIFS_ECRITURE: Record<string, string> = {
   envoi_annule_brouillon_equipe_autre_fil: 'Réponse annulée : brouillon de l\'équipe sur un autre fil',
   // Lot 3 (2026-11-16) : suivi Futurlog relu juste avant l'envoi de T10, T11, T12 (jobs/actions.ts, suiviPermis).
@@ -279,6 +316,8 @@ const MOTIFS_ECRITURE: Record<string, string> = {
   manuel_brouillon_equipe_autre_fil: 'Message annulé : brouillon de l\'équipe sur un autre fil',
   // Lot 5 (2026-11-16) : réponse d'attente partie (MESSAGES_ATTENTE, T15, T18 depuis le lot 6), la demande revient à l'équipe (jobs/actions.ts, exceptionAttente).
   reponse_attente_suite_equipe: 'Réponse d\'attente envoyée, suite à l\'équipe',
+  // Revue H13 (M8) : exceptions levées par l'exécuteur (« Action close » : rien n'est fait) des actions et du remboursement (jobs/actions.ts exceptionGeste, exceptionFiche), en mots d'équipe.
+  ...MOTIFS_ACTIONS(),
 };
 
 // Motifs que le routeur n'émet plus, gardés pour les décisions déjà en base (hors du graphe, donc hors de MOTIFS). Lot 3 (2026-11-16) : la garde

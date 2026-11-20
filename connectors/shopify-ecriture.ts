@@ -9,8 +9,10 @@
 // - Une mutation = UN POST, sans réessai (ni `envoyer` ni `graphql` de connectors/shopify.ts, qui réessaient sur 5xx et réseau) : aucune de ces
 //   mutations n'annonce la directive @idempotent. Coupure, 5xx, réponse illisible, erreur GraphQL inconnue : issue `ambigu`, à trancher par relecture
 //   (cancelledAt, source_identifier), jamais par un second appel.
-// - Arguments d'argent et d'avis posés ICI, jamais par l'appelant : orderCancel sans refundMethod (rien n'est remboursé par l'API ; effet à prouver au
-//   lot 0, core/gestes.ts PREUVES_LOT_0), notifyCustomer false, restock true, reason CUSTOMER ; orderCreate avec chaque option explicite
+// - Arguments d'argent et d'avis posés ICI, jamais par l'appelant : orderCancel sans refundMethod (aucun remboursement demandé ; MAIS un paiement
+//   seulement autorisé est libéré par l'annulation quel que soit ce réglage, documentation orderCancel « Authorized payments will be voided
+//   regardless of this setting » : l'exécuteur relit le statut financier avant et après, H13 correction 3 ; effet prouvé par Simon au premier appel,
+//   réglage `preuve_ordercancel_sans_remboursement`), notifyCustomer false, restock true, reason CUSTOMER ; orderCreate avec chaque option explicite
 //   (DECREMENT_OBEYING_POLICY, sendReceipt false, sendFulfillmentReceipt false), lignes et port à 0 €, aucune transaction.
 // - Codes sûrs seulement (/^[A-Za-z0-9_]{1,60}$/), jamais un message de Shopify. Les adresses lues restent en mémoire : ce module n'écrit rien en base.
 // - Aucun tagsAdd, aucun orderUpdate (critique de la conception) ; jamais `tags` ni `note` sur une commande existante.
@@ -294,4 +296,105 @@ export async function creerRenvoi(config: ConfigShopify, jeton: string, d: Deman
   const numero = estObjet(o) ? normaliserNumero(typeof o.name === 'string' ? o.name : '') : null;
   if (!estObjet(o) || typeof o.id !== 'string' || !GID_COMMANDE.test(o.id) || numero === null) return { issue: 'ambigu', code: 'commande_illisible' };
   return { issue: 'ok', valeur: { id: o.id, numero } };
+}
+
+// ---------- refundCreate (H13, lot X, `h12/h13-fonctionnel.md` §5 et corrections 1, 14) ----------
+// Documentation Admin GraphQL 2026-10, relue le 2026-11-20 : mutations/refundCreate (« As of 2026-01 … optional idempotency key using the @idempotent
+// directive », « As of 2026-04, the idempotency key is required » ; RefundCreatePayload : refund, order, userErrors [UserError : field, message]),
+// input-objects/RefundInput, input-objects/OrderTransactionInput (orderId!, gateway!, kind!, amount: Money!, parentId), scalars/Money (chaîne décimale
+// sans devise, « 100.57 »), objects/Order (suggestedRefund(suggestFullRefund, refundShipping), refundable, presentmentCurrencyCode, totalRefundedSet,
+// displayFinancialStatus), objects/SuggestedOrderTransaction (amountSet, gateway, kind SUGGESTED_REFUND, parentTransaction, maximumRefundableSet).
+// Un seul POST (muter), jamais repris : la clé d'idempotence (UUID tiré à l'intention, store/remboursements.ts reserverRemboursement) est un second filet,
+// pas la garantie (durée de conservation non documentée). notify false : seule T53 parle à la cliente. Aucune ligne d'article : la commande est déjà
+// annulée et remise en stock par orderCancel. `currency` jamais envoyé : la relecture exige une devise de paiement EUR (core/remboursement.ts).
+export const REQUETE_REMBOURSEMENT = `query RemboursementRelu($recherche: String!) {
+  orders(first: 3, query: $recherche) { nodes {
+    id name cancelledAt displayFinancialStatus refundable presentmentCurrencyCode
+    totalRefundedSet { shopMoney { amount currencyCode } }
+    suggestedRefund(suggestFullRefund: true, refundShipping: true) {
+      amountSet { shopMoney { amount currencyCode } }
+      suggestedTransactions { gateway kind parentTransaction { id } amountSet { shopMoney { amount currencyCode } } maximumRefundableSet { shopMoney { amount currencyCode } } }
+    }
+  } }
+}`;
+const GID_TRANSACTION = /^gid:\/\/shopify\/OrderTransaction\/\d{1,20}$/;
+const GID_REMBOURSEMENT = /^gid:\/\/shopify\/Refund\/\d{1,20}$/;
+const CLE_IDEMPOTENCE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Décimal Shopify (« 12.5 », « 12.50 ») en centimes ; illisible : null.
+export function centimesDe(decimal: string | null): number | null {
+  const m = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(decimal ?? '');
+  return m === null ? null : Number(m[1]) * 100 + Number((m[2] ?? '0').padEnd(2, '0'));
+}
+export interface RemboursementRelu {
+  id: string;
+  numero: string;
+  annulee: boolean;
+  statutFinancier: string | null;
+  remboursable: boolean;
+  devisePaiement: string | null;
+  dejaRembourseCentimes: number | null;
+  suggereCentimes: number | null;
+  transactions: { gateway: string | null; parentId: string | null; maxCentimes: number | null }[]; // suggestedTransactions de type SUGGESTED_REFUND
+}
+export function decoderRemboursement(brut: unknown): RemboursementRelu | null {
+  if (!estObjet(brut) || typeof brut.id !== 'string' || !GID_COMMANDE.test(brut.id)) return null;
+  const numero = normaliserNumero(typeof brut.name === 'string' ? brut.name : '');
+  if (numero === null) return null;
+  const sr = estObjet(brut.suggestedRefund) ? brut.suggestedRefund : null;
+  const liste = sr !== null && Array.isArray(sr.suggestedTransactions) ? sr.suggestedTransactions : [];
+  return {
+    id: brut.id, numero, annulee: brut.cancelledAt !== null && brut.cancelledAt !== undefined, statutFinancier: texte(brut.displayFinancialStatus),
+    remboursable: brut.refundable === true, devisePaiement: texte(brut.presentmentCurrencyCode),
+    dejaRembourseCentimes: centimesDe(decimal(brut.totalRefundedSet)), suggereCentimes: sr === null ? null : centimesDe(decimal(sr.amountSet)),
+    transactions: liste.filter((t) => estObjet(t) && t.kind === 'SUGGESTED_REFUND').map((t) => {
+      const o = t as Record<string, unknown>;
+      const parent = estObjet(o.parentTransaction) && typeof o.parentTransaction.id === 'string' && GID_TRANSACTION.test(o.parentTransaction.id) ? o.parentTransaction.id : null;
+      return { gateway: texte(o.gateway), parentId: parent, maxCentimes: centimesDe(decimal(o.maximumRefundableSet)) };
+    }),
+  };
+}
+export async function lireRemboursement(config: ConfigShopify, jeton: string, nom: string): Promise<RemboursementRelu | null> {
+  const numero = normaliserNumero(nom);
+  if (numero === null || !/^#\d{4,7}$/.test(numero)) throw new ErreurArgumentEcriture('commande_invalide');
+  const data = await graphql(config, jeton, REQUETE_REMBOURSEMENT, { recherche: `name:${numero}` });
+  return noeuds(estObjet(data) ? data.orders : null).map(decoderRemboursement).find((c) => c !== null && c.numero === numero) ?? null;
+}
+
+// Document envoyé : la clé d'idempotence (UUID vérifié) est écrite dans la directive, comme l'exemple de la documentation.
+export const documentRemboursement = (cle: string): string => {
+  if (!CLE_IDEMPOTENCE.test(cle)) throw new ErreurArgumentEcriture('cle_invalide');
+  return `mutation Rembourser($input: RefundInput!) {
+  refundCreate(input: $input) @idempotent(key: "${cle}") {
+    refund { id totalRefundedSet { shopMoney { amount currencyCode } } }
+    userErrors { field message }
+  }
+}`;
+};
+export interface DemandeRemboursement {
+  orderId: string;
+  fiche: number; // id de la fiche (store/remboursements.ts) ; seul texte envoyé : « SAV, fiche <id> » (note, invisible à la cliente)
+  cle: string; // UUID tiré à l'intention
+  montant: string; // Money : chaîne décimale sans devise (core/remboursement.ts montantShopify)
+  gateway: string;
+  parentId: string;
+}
+export async function rembourser(config: ConfigShopify, jeton: string, d: DemandeRemboursement): Promise<IssueEcriture<{ refundId: string | null }>> {
+  if (!GID_COMMANDE.test(d.orderId)) throw new ErreurArgumentEcriture('commande_invalide');
+  if (!Number.isSafeInteger(d.fiche) || d.fiche <= 0) throw new ErreurArgumentEcriture('fiche_invalide');
+  if (!/^\d{1,9}\.\d{2}$/.test(d.montant) || d.montant === '0.00') throw new ErreurArgumentEcriture('montant_invalide');
+  if (!GID_TRANSACTION.test(d.parentId)) throw new ErreurArgumentEcriture('transaction_invalide');
+  if (!/^[A-Za-z0-9_ .-]{1,80}$/.test(d.gateway)) throw new ErreurArgumentEcriture('passerelle_invalide');
+  const r = await muter(config, jeton, documentRemboursement(d.cle), {
+    input: {
+      orderId: d.orderId, notify: false, note: `SAV, fiche ${d.fiche}`,
+      transactions: [{ orderId: d.orderId, parentId: d.parentId, gateway: d.gateway, kind: 'REFUND', amount: d.montant }],
+    },
+  }, 'refundCreate');
+  if (r.issue !== 'ok') return r;
+  const erreurs = erreursUtilisateur(r.valeur.userErrors);
+  if (erreurs !== null) return erreurs;
+  const rf = r.valeur.refund;
+  // Aucun remboursement lu sans erreur : issue inconnue (jamais rejouée ; la relecture de totalRefundedSet tranche).
+  if (!estObjet(rf) || typeof rf.id !== 'string' || !GID_REMBOURSEMENT.test(rf.id)) return { issue: 'ambigu', code: 'remboursement_illisible' };
+  return { issue: 'ok', valeur: { refundId: rf.id } };
 }

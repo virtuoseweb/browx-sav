@@ -30,7 +30,10 @@ import {
   CLES_CONNAISSANCE, CLES_CONNAISSANCE_ADMIN, CLE_GESTE_REPONSE_BASE as CLE_GESTE_BASE, CLE_RECHERCHES_PAR_EXECUTION as CLE_RECHERCHES_EXEC,
   ouvertDeValeur, positionGesteDeValeur, recherchesParExecutionDeValeur,
 } from './connaissance-reglages.ts';
-import { CLES_GESTES, CLES_GESTES_LISTE, MESURES_LEVEES, TYPES_GESTE, positionDeValeur } from '../core/gestes-positions.ts';
+import {
+  AUTOMATIQUE_NON_DISPONIBLE, CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, disjoncteurGestesOuvert, ecritureProtegee,
+  plafondActionDeValeur, positionDeValeur, preuveDeValeur,
+} from '../core/gestes-positions.ts';
 
 export type Role = 'equipe' | 'admin';
 export type Sens = 'arret' | 'depart';
@@ -90,26 +93,28 @@ export const CLE_DELAI_RELANCE = CLES_DELAIS.relance;
 // Base de connaissance (H12 c et d, lot K0, store/connaissance.ts) : jobs des fiches Shopify et de la recherche web, mesure en ombre, et position du
 // geste « réponse tirée de la base » (H12 f : coupé, préparé puis confirmé, automatique). Tous absents = coupés. Les quatre `connaissance_*` font
 // travailler l'IA ou lire Shopify : réservés à l'administration dans les deux sens. `geste_reponse_base` : l'équipe baisse (coupe), l'administration
-// monte (confirme) ; `auto` est refusé tant que le lot K8 n'existe pas (auto_non_construit).
+// monte (confirme ; `auto` refusé tant que la réponse seule n'est pas construite : AUTOMATIQUE_NON_DISPONIBLE, revue de H13).
 export {
   CLE_FICHES_CONNAISSANCE, CLE_RECHERCHE_CONNAISSANCE, CLE_RECHERCHES_PAR_EXECUTION, CLE_CONNAISSANCE_EN_OMBRE, CLE_GESTE_REPONSE_BASE,
 } from './connaissance-reglages.ts';
 // Relecture des sources publiques des valeurs proposées (H12 a, lot V, jobs/valeurs-relecture.ts) : seul `oui` ouvre, réservé à l'administration dans
 // les deux sens. Coupée, aucune valeur du service n'est relue, donc aucune n'est utilisable (core/valeurs.ts valeurUtilisable : 7 jours de fraîcheur).
 export const CLE_VALEURS_RELECTURE = 'valeurs_relecture_active';
-// Écritures de H12 b (lot A, conception `h12/ecritures.md` §10 ; core/gestes-positions.ts) : une position par geste (annulation, modification
-// d'adresse, renvoi), absente = coupé. L'équipe coupe ; « préparé puis confirmé » est réservé à l'administration ; « automatique » est refusé tant que la
-// mesure du geste n'est pas levée (MESURES_LEVEES, aucune au 2026-11-20) et toujours pour l'adresse (aucune extraction mesurée). Le remboursement n'a
-// pas de clé : jamais d'automatique (H9). La position de livraison « préparé puis confirmé » est posée par un geste d'administration, journalisé.
-export { CLES_GESTES, CLES_GESTES_LISTE };
-const estCleGeste = (cle: string): boolean => CLES_GESTES_LISTE.includes(cle);
-const autoPermis = (cle: string): boolean => {
-  const type = TYPES_GESTE.find((t) => CLES_GESTES[t] === cle);
-  return type !== undefined && type !== 'adresse' && MESURES_LEVEES[type];
-};
+// Actions du service (H12 b, H13 ; core/gestes-positions.ts) : une position par action (annulation, modification d'adresse, renvoi, remboursement),
+// absente = défaut de la clé (annulation et remboursement : `confirme` ; le reste : coupé). L'équipe coupe ; « préparé puis confirmé » est réservé à
+// l'administration ; « automatique » aussi, avec le panneau renforcé qui nomme l'effet (`panneau`), sauf pour une action que l'exécuteur ne sait pas finir seul
+// (core/gestes-positions.ts AUTOMATIQUE_NON_DISPONIBLE : `non_disponible`, dit sur la page).
+// Plafonds d'argent et de nombre, preuves du premier appel : administration seule dans les deux sens, panneau exigé, journalisés ; absents = rien
+// d'automatique. Disjoncteur des actions automatiques : réglé comme les disjoncteurs des flux. Écriture de ces valeurs protégées : ecrireReglage
+// ci-dessous, seul écrivain (store/db.ts requeteEcrireParametre les refuse).
+export { CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT };
+const estCleGeste = (cle: string): boolean => CLES_GESTES_LISTE.includes(cle) || cle === CLE_GESTE_REMBOURSEMENT;
+const estClePlafond = (cle: string): boolean => CLES_PLAFONDS.includes(cle);
+const estClePreuve = (cle: string): boolean => CLES_PREUVES_LISTE.includes(cle);
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
   CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, ...CLES_GESTES_LISTE,
+  CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES,
 ];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
 export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage lancé (jamais un réglage)
@@ -119,7 +124,7 @@ export const CLE_LANCEMENT = 'passage_lance'; // ligne de journal d'un passage l
 export const MODES_LANCEMENT = ['courant'] as const;
 
 export type CodeRefus =
-  | 'cle_inconnue' | 'valeur_invalide' | 'reserve_admin' | 'confirmation_requise' | 'verification_requise' | 'auteur_invalide' | 'auto_non_construit';
+  | 'cle_inconnue' | 'valeur_invalide' | 'reserve_admin' | 'confirmation_requise' | 'verification_requise' | 'auteur_invalide' | 'panneau_requis' | 'non_disponible';
 
 // Code court seulement : l'application l'affiche tel quel, jamais un message du moteur ni une valeur de la base.
 export class RefusReglage extends Error {
@@ -139,7 +144,11 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_GESTE_BASE) return positionGesteDeValeur(brute);
-  if (estCleGeste(cle)) return positionDeValeur(brute);
+  if (estCleGeste(cle)) return positionDeValeur(cle, brute);
+  // Plafond absent ou retiré : « aucun » (rien d'automatique) ; preuve absente ou retirée : « non ».
+  if (estClePlafond(cle)) return String(plafondActionDeValeur(cle, brute) ?? 'aucun');
+  if (estClePreuve(cle)) return preuveDeValeur(brute) ? 'oui' : 'non';
+  if (cle === CLE_DISJONCTEUR_GESTES) return disjoncteurGestesOuvert(brute) ? 'ouvert' : 'ferme';
   if (cle === CLE_RECHERCHES_EXEC) return String(recherchesParExecutionDeValeur(brute));
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return ouvertDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_DELAI_RELANCE) return String(delaisDeValeurs((c) => (c === cle ? brute : null)).relance);
@@ -168,10 +177,6 @@ export function validerReglage(cle: string, valeur: string): string {
     throw new RefusReglage('valeur_invalide');
   }
   if (effective !== valeur) throw new RefusReglage('valeur_invalide');
-  // Position automatique de la réponse tirée de la base : non construite (lot K8, mesure et accord de Simon requis).
-  if (cle === CLE_GESTE_BASE && valeur === 'auto') throw new RefusReglage('auto_non_construit');
-  // Écritures de H12 b : automatique refusé tant que la mesure du geste n'est pas levée (motif affiché : la position automatique n'existe pas encore).
-  if (estCleGeste(cle) && valeur === 'auto' && !autoPermis(cle)) throw new RefusReglage('auto_non_construit');
   if (cle === CLE_ALERTES_DESTINATAIRES && nbDestinataires(valeur) > MAX_DESTINATAIRES) throw new RefusReglage('valeur_invalide');
   return valeur;
 }
@@ -185,7 +190,8 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_RECHERCHES_EXEC) return 'depart'; // réservé à l'administration dans les deux sens (fait travailler l'IA)
   if (cle === CLE_GESTE_BASE) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; « à confirmer » et « automatique » : administration
-  if (estCleGeste(cle)) return apres === 'coupe' ? 'arret' : 'depart'; // même règle pour l'annulation, l'adresse et le renvoi
+  if (estCleGeste(cle)) return apres === 'coupe' ? 'arret' : 'depart'; // même règle pour l'annulation, l'adresse, le renvoi et le remboursement
+  if (estClePlafond(cle) || estClePreuve(cle)) return 'depart'; // argent et preuves : administration dans les deux sens (changerReglage)
   if (cle === CLE_DELAI_RELANCE) return 'arret'; // permis à l'équipe dans les deux sens : un délai ne fait partir aucun e-mail (relance en ombre)
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
@@ -209,6 +215,10 @@ export interface DemandeReglage {
   valeur: string;
   confirme: boolean; // case de confirmation qui nomme l'effet
   verifie: boolean; // fermeture d'un disjoncteur : jeu d'or et 20 actions en ombre vérifiés (§8.4)
+  // H13 : panneau renforcé « Ce qui partira seul » coché (position automatique, plafond, preuve du premier appel) ; absent = non coché.
+  panneau?: boolean;
+  // Chiffres de la mesure affichés sur le panneau d'une position automatique (scripts/mesure-gestes.ts), gardés au journal ; null : aucune mesure.
+  mesure?: { juges: number; accords: number; graves: number } | null;
   equipe?: ReadonlySet<string>; // adresses autorisées (minuscules) : exigée pour alertes_destinataires (absente : toute adresse refusée), ignorée ailleurs
 }
 
@@ -216,6 +226,20 @@ export type IssueReglage = { issue: 'change'; avant: string | null; apres: strin
 
 const AUTEUR = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
 export const MOTIF_VERIFICATIONS = 'verifications_8_4_declarees'; // jeu d'or à 0 erreur et 20 actions en ombre (docs/routage.md §8.4)
+// Journal d'un changement protégé (H13) : panneau coché, et pour une position automatique les chiffres de mesure affichés (« aucune_mesure » sinon).
+export function motifPanneau(apres: string, mesure: DemandeReglage['mesure']): string {
+  if (apres !== 'auto') return 'panneau';
+  if (mesure === undefined || mesure === null) return 'panneau;aucune_mesure';
+  const n = (x: number): number => (Number.isSafeInteger(x) && x >= 0 && x < 1e6 ? x : -1);
+  if ([mesure.juges, mesure.accords, mesure.graves].some((x) => n(x) < 0)) throw new RefusReglage('valeur_invalide');
+  return `panneau;mesure:${mesure.juges}/${mesure.accords}/${mesure.graves}`;
+}
+
+// Seul écrivain des valeurs protégées (preuves, plafonds, position automatique) : store/db.ts requeteEcrireParametre les refuse ; appelé par
+// changerReglage seul, dans sa transaction, après le rôle, la case et le panneau.
+function ecrireReglage(tx: Pick<Db, 'insert'>, cle: string, valeur: string) {
+  return tx.insert(parametres).values({ cle, valeur }).onConflictDoUpdate({ target: parametres.cle, set: { valeur, majLe: sql`now()` } });
+}
 
 export function exigerAuteur(auteur: string): string {
   const a = auteur.trim().toLowerCase();
@@ -247,6 +271,8 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
   const apres = validerReglage(d.cle, d.valeur);
   if (d.cle === CLE_ALERTES_DESTINATAIRES) destinatairesDeLEquipe(apres, d.equipe ?? new Set());
   if (!d.confirme) throw new RefusReglage('confirmation_requise');
+  // Revue de H13 : « automatique » d'une action que l'exécuteur ne sait pas finir seul : refusé ici, pas seulement par l'écran.
+  if (apres === 'auto' && AUTOMATIQUE_NON_DISPONIBLE[d.cle] !== undefined) throw new RefusReglage('non_disponible');
   return db.transaction(async (tx) => {
     // Un changement à la fois par clé, ligne absente comprise : l'avant journalisé est bien celui que le changement remplace.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`browx-sav:reglage:${d.cle}`}))`);
@@ -266,13 +292,18 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     // L'enquête par dossier (lot IA-2) appelle Claude : réservée à l'administration dans les deux sens (brief U7), couper compris.
     if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES || d.cle === CLE_VALEURS_RELECTURE) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     if (((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(d.cle) || d.cle === CLE_RECHERCHES_EXEC) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    // H13 : argent, preuves et position automatique (ecritureProtegee, aussi pour retirer) : administration et panneau renforcé.
+    const protege = ecritureProtegee(d.cle, apres) || estClePlafond(d.cle) || estClePreuve(d.cle);
+    if (protege && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    if (protege && d.panneau !== true) throw new RefusReglage('panneau_requis');
     const fermeture = d.cle.startsWith('disjoncteur_') && apres === 'ferme';
     if (fermeture && !d.verifie) throw new RefusReglage('verification_requise');
-    await requeteEcrireParametre(tx, d.cle, apres);
+    const motif = fermeture ? MOTIF_VERIFICATIONS : protege ? motifPanneau(apres, d.mesure) : null;
+    await ecrireReglage(tx, d.cle, apres);
     if (d.cle.startsWith('disjoncteur_')) await requeteEcrireAlerte(tx, alerteDisjoncteur(d.cle.slice('disjoncteur_'.length), apres));
     // Les adresses de l'équipe ne vont pas au journal : le nombre seulement (la valeur vit dans `parametres`, lue sur la page Réglages).
     const enJournal = (v: string | null): string | null => (d.cle === CLE_ALERTES_DESTINATAIRES && v !== null ? destinatairesEnJournal(v) : v);
-    await tx.insert(journalReglages).values({ auteur, cle: d.cle, avant: enJournal(avant), apres: enJournal(apres)!, motif: fermeture ? MOTIF_VERIFICATIONS : null });
+    await tx.insert(journalReglages).values({ auteur, cle: d.cle, avant: enJournal(avant), apres: enJournal(apres)!, motif });
     return { issue: 'change', avant, apres } as const;
   });
 }

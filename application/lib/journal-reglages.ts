@@ -22,14 +22,38 @@ const GESTE_VALEUR: Record<(typeof MOTIFS_JOURNAL_VALEUR)[number], string> = {
 // Relecture des sources publiques des valeurs proposées (interrupteur `valeurs_relecture_active`, administration seule dans les deux sens).
 export const LIBELLE_RELECTURE_VALEURS = 'Relecture des sources des valeurs proposées';
 // H12 b, lot F : position de chaque action préparée (store/reglages.ts CLES_GESTES), en clair dans le journal et sur les cartes de la page.
+// H13 : libellés neutres (la position peut être « automatique ») ; remboursement, plafonds, preuves du premier appel et disjoncteur des actions.
 export const LIBELLES_GESTES: Record<string, string> = {
-  geste_annulation: 'Annulations préparées par le service',
-  geste_adresse: 'Changements d’adresse préparés par le service',
-  geste_renvoi: 'Renvois préparés par le service',
+  geste_annulation: 'Annulations par le service',
+  geste_adresse: 'Changements d’adresse par le service',
+  geste_renvoi: 'Renvois par le service',
+  geste_remboursement: 'Remboursements par le service',
 };
+export const LIBELLES_PLAFONDS: Record<string, string> = {
+  gestes_max_par_jour: 'Annulations et changements d’adresse automatiques par jour',
+  renvois_max_par_jour: 'Renvois automatiques par jour',
+  renvois_valeur_max_jour_centimes: 'Valeur des renvois automatiques par jour',
+  renvois_max_par_demandeur_90_jours: 'Renvois automatiques par cliente sur 90 jours',
+  remboursement_auto_max_centimes: 'Montant maximal d’un remboursement automatique',
+  remboursement_auto_max_jour_centimes: 'Montant des remboursements automatiques par jour',
+  reponse_base_auto_max_jour: 'Réponses automatiques tirées de ce que le service sait, par jour',
+};
+export const LIBELLES_PREUVES: Record<string, string> = {
+  preuve_ordercancel_sans_remboursement: 'Preuve : annulation dans Shopify par le service, sans remboursement',
+  preuve_ordercreate_jeton: 'Preuve : commande de renvoi créée par le service',
+  preuve_refundcreate: 'Preuve : remboursement fait par le service',
+};
+export const LIBELLE_DISJONCTEUR_GESTES = 'Arrêt de sûreté des actions automatiques';
+const PLAFONDS_ARGENT = new Set(['renvois_valeur_max_jour_centimes', 'remboursement_auto_max_centimes', 'remboursement_auto_max_jour_centimes']);
+const SUFFIXE_PLAFOND: Record<string, string> = { renvois_max_par_demandeur_90_jours: ' par cliente', reponse_base_auto_max_jour: ' par jour', gestes_max_par_jour: ' par jour', renvois_max_par_jour: ' par jour' };
+const centimes = (v: string): string => `${new Intl.NumberFormat('fr-FR').format(Math.floor(Number(v) / 100))},${String(Number(v) % 100).padStart(2, '0')} €`;
 const POSITION_ACTION: Record<string, string> = { coupe: 'coupé', confirme: 'à confirmer', auto: 'automatique' };
 export function libelleCleJournal(cle: string): string | null {
   if (Object.hasOwn(LIBELLES_GESTES, cle)) return LIBELLES_GESTES[cle]!;
+  if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return LIBELLES_PLAFONDS[cle]!;
+  if (Object.hasOwn(LIBELLES_PREUVES, cle)) return LIBELLES_PREUVES[cle]!;
+  if (cle === 'disjoncteur_gestes') return LIBELLE_DISJONCTEUR_GESTES;
+  if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
   if (cle === CLE_EXCEPTION_TRAITEE) return 'Exception';
   if (cle === CLE_ALERTE_ACQUITTEE) return 'Alerte';
   const code = MODELE.exec(cle)?.[1];
@@ -91,6 +115,8 @@ function valeur(cle: string, v: string): string {
   if (cle === 'connaissance_recherches_par_execution') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;
   if (cle === 'geste_reponse_base') return Object.hasOwn(POSITION_GESTE, v) ? POSITION_GESTE[v]! : v;
   if (Object.hasOwn(LIBELLES_GESTES, cle)) return Object.hasOwn(POSITION_ACTION, v) ? POSITION_ACTION[v]! : v;
+  if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return v === 'aucun' ? 'aucun plafond' : !/^\d+$/.test(v) ? v : PLAFONDS_ARGENT.has(cle) ? centimes(v) : `${v}${SUFFIXE_PLAFOND[cle] ?? ''}`;
+  if (Object.hasOwn(LIBELLES_PREUVES, cle)) return v === 'oui' ? 'prouvé' : v === 'non' ? 'non prouvé' : v;
   if (cle === 'relance_delai_jours_ouvres') return /^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'} ouvré${v === '1' ? '' : 's'}` : v;
   if (cle === 'ombre_fils_par_passage') return /^\d+$/.test(v) ? `${v} conversation${v === '1' ? '' : 's'}` : v;
   if (cle === 'alertes_destinataires') return destinataires(v); // le journal ne porte que le nombre, jamais une adresse
@@ -103,6 +129,11 @@ function valeur(cle: string, v: string): string {
 function issue(motif: string | null): string | null {
   if (motif === null || motif === '') return null;
   if (motif === MOTIF_VERIFICATIONS) return 'vérifications §8.4 déclarées';
+  // H13 : panneau « Ce qui partira seul » coché (store/reglages.ts motifPanneau), avec les chiffres de mesure affichés s'il y en avait.
+  if (motif === 'panneau') return 'panneau confirmé';
+  if (motif === 'panneau;aucune_mesure') return 'panneau confirmé, aucune mesure affichée';
+  const mesure = /^panneau;mesure:(\d+)\/(\d+)\/(\d+)$/.exec(motif);
+  if (mesure !== null) return `panneau confirmé, mesure : ${mesure[1]} jugées, ${mesure[2]} accords, ${mesure[3]} désaccord${mesure[3] === '0' || mesure[3] === '1' ? '' : 's'} grave${mesure[3] === '0' || mesure[3] === '1' ? '' : 's'}`;
   if (motif === 'demande') return 'issue non notée';
   if (motif === MOTIF_RETOUR_FICHIER) return 'retour au fichier du dépôt';
   const version = /^retour_version_(\d+)$/.exec(motif)?.[1];

@@ -18,7 +18,7 @@ import type { DossierEnAttente } from '../../store/attentes.ts';
 import { fichesDesDossiers } from '../../store/remboursements.ts';
 import type { FicheLue } from '../../store/remboursements.ts';
 
-const FAMILLE_FICHE: Record<EtatFiche, Famille> = { a_valider: 'etat-attention', a_faire_shopify: 'etat-attention', faite: 'etat-envoi', refusee: 'etat-clos', sans_objet: 'etat-clos' };
+const FAMILLE_FICHE: Record<EtatFiche, Famille> = { a_valider: 'etat-attention', a_faire_shopify: 'etat-attention', faite: 'etat-envoi', refusee: 'etat-clos', sans_objet: 'etat-clos', rembourse_en_cours: 'etat-attention', ambigu: 'etat-attention' };
 
 export function SuiviClienteVue({ attentes, libelles, fiches, maintenant }: {
   attentes: readonly DossierEnAttente[] | null; libelles?: ReadonlyMap<number, string>; fiches: readonly FicheLue[] | null; maintenant: Date;

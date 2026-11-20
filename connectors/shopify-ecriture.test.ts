@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { beforeEach, describe, it } from 'node:test';
 import {
-  annulerCommande, chercherRenvoi, creerRenvoi, decoderCommandeGeste, DOCUMENT_ANNULATION, DOCUMENT_RENVOI, ErreurArgumentEcriture, lireCommandeGeste,
-  lireResultatAnnulation, OPTIONS_RENVOI,
+  annulerCommande, centimesDe, chercherRenvoi, creerRenvoi, decoderCommandeGeste, DOCUMENT_ANNULATION, DOCUMENT_RENVOI, documentRemboursement, ErreurArgumentEcriture,
+  lireCommandeGeste, lireRemboursement, lireResultatAnnulation, OPTIONS_RENVOI, rembourser,
 } from './shopify-ecriture.ts';
 import type { DemandeRenvoi } from './shopify-ecriture.ts';
 import { reessaisShopify } from './shopify.ts';
@@ -158,13 +158,61 @@ describe('lectures de geste', () => {
   });
 });
 
+// H13, lot X : refundCreate (documentation Admin GraphQL 2026-10 : RefundInput, OrderTransactionInput, Money en chaîne décimale, @idempotent).
+describe('refundCreate : un seul POST, montant en chaîne, aucun avis, clé d\'idempotence', () => {
+  const CLE = '3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+  const TRANSACTION = 'gid://shopify/OrderTransaction/9001';
+  const demande = { orderId: ORDER, fiche: 12, cle: CLE, montant: '30.00', gateway: 'shopify_payments', parentId: TRANSACTION };
+  const ok = json({ data: { refundCreate: { refund: { id: 'gid://shopify/Refund/77', totalRefundedSet: { shopMoney: { amount: '30.0', currencyCode: 'EUR' } } }, userErrors: [] } } });
+  it('variables posées par le module : notify faux, note interne, une transaction REFUND au montant décimal ; directive @idempotent avec la clé', async () => {
+    const { fetch, appels } = fauxFetch([ok]);
+    assert.deepEqual(await rembourser(config(fetch), JETON, demande), { issue: 'ok', valeur: { refundId: 'gid://shopify/Refund/77' } });
+    assert.equal(appels.length, 1);
+    assert.deepEqual(appels[0]!.variables, { input: { orderId: ORDER, notify: false, note: 'SAV, fiche 12', transactions: [{ orderId: ORDER, parentId: TRANSACTION, gateway: 'shopify_payments', kind: 'REFUND', amount: '30.00' }] } });
+    assert.match(appels[0]!.query, new RegExp(`refundCreate\\(input: \\$input\\) @idempotent\\(key: "${CLE}"\\)`));
+    assert.doesNotMatch(appels[0]!.query, /refundLineItems|shipping/);
+  });
+  it('5xx ou coupure : `ambigu`, un seul POST ; erreur utilisateur : refus ; remboursement illisible : `ambigu`', async () => {
+    for (const [r, issue] of [[json({}, 502), 'ambigu'], [new Error('ECONNRESET'), 'ambigu'], [json({ data: { refundCreate: { refund: null, userErrors: [{ field: ['amount'], message: 'trop, client Jeanne' }] } } }), 'refuse'],
+      [json({ data: { refundCreate: { refund: null, userErrors: [] } } }), 'ambigu']] as const) {
+      const { fetch, appels } = fauxFetch([r, ok]);
+      const x = await rembourser(config(fetch), JETON, demande);
+      assert.equal(x.issue, issue, String(r));
+      assert.equal(appels.length, 1);
+      if ('code' in x) assert.doesNotMatch(String(x.code), /Jeanne/);
+    }
+  });
+  it('arguments refusés avant tout appel : montant non décimal ou nul, clé non UUID, transaction non gid, commande non gid', async () => {
+    const { fetch, appels } = fauxFetch([ok]);
+    for (const d of [{ montant: '30' }, { montant: '0.00' }, { montant: '30,00' }, { cle: 'cle-fixe' }, { parentId: '9001' }, { orderId: '5550001' }]) {
+      await assert.rejects(rembourser(config(fetch), JETON, { ...demande, ...d }), ErreurArgumentEcriture, JSON.stringify(d));
+    }
+    assert.equal(appels.length, 0);
+    assert.throws(() => documentRemboursement('x'), ErreurArgumentEcriture);
+  });
+  it('relecture avant l\'appel : annulée, payée, remboursable, devise de paiement, déjà remboursé, suggestion et transaction en centimes', async () => {
+    const { fetch, appels } = fauxFetch([json({ data: { orders: { nodes: [{
+      id: ORDER, name: '#15432', cancelledAt: '2026-11-19T10:00:00Z', displayFinancialStatus: 'PAID', refundable: true, presentmentCurrencyCode: 'EUR',
+      totalRefundedSet: { shopMoney: { amount: '0.0', currencyCode: 'EUR' } },
+      suggestedRefund: { amountSet: { shopMoney: { amount: '30.0', currencyCode: 'EUR' } }, suggestedTransactions: [
+        { gateway: 'shopify_payments', kind: 'SUGGESTED_REFUND', parentTransaction: { id: TRANSACTION }, amountSet: { shopMoney: { amount: '30.0' } }, maximumRefundableSet: { shopMoney: { amount: '30.0' } } },
+      ] },
+    }] } } })]);
+    const r = await lireRemboursement(config(fetch), JETON, '#15432');
+    assert.deepEqual(r, { id: ORDER, numero: '#15432', annulee: true, statutFinancier: 'PAID', remboursable: true, devisePaiement: 'EUR', dejaRembourseCentimes: 0, suggereCentimes: 3000,
+      transactions: [{ gateway: 'shopify_payments', parentId: TRANSACTION, maxCentimes: 3000 }] });
+    assert.deepEqual(appels[0]!.variables, { recherche: 'name:#15432' });
+    assert.deepEqual([centimesDe('12.5'), centimesDe('12.05'), centimesDe('12'), centimesDe('-1'), centimesDe(null)], [1250, 1205, 1200, null, null]);
+  });
+});
+
 describe('isolement des écritures Shopify', () => {
   const SOURCE = readFileSync(new URL('./shopify-ecriture.ts', import.meta.url), 'utf8');
-  it('deux mutations seulement (orderCancel, orderCreate) ; jamais tagsAdd, orderUpdate, refundCreate, returnCreate, draftOrder ; aucun réessai importé', () => {
+  it('trois mutations seulement (orderCancel, orderCreate, refundCreate de H13) ; jamais tagsAdd, orderUpdate, returnCreate, draftOrder ; aucun réessai importé', () => {
     const code = SOURCE.replace(/^\s*\/\/.*$/gm, '');
-    assert.deepEqual([...code.matchAll(/mutation (\w+)\(/g)].map((m) => m[1]), ['AnnulerCommande', 'CreerRenvoi']);
-    assert.deepEqual([...code.matchAll(/^\s+(order[A-Z]\w*)\(/gm)].map((m) => m[1]), ['orderCancel', 'orderCreate']);
-    assert.doesNotMatch(code, /tagsAdd|orderUpdate|refundCreate|returnCreate|draftOrder|orderEdit|refundMethod/);
+    assert.deepEqual([...code.matchAll(/mutation (\w+)\(/g)].map((m) => m[1]), ['AnnulerCommande', 'CreerRenvoi', 'Rembourser']);
+    assert.deepEqual([...code.matchAll(/^\s+((?:order|refund)[A-Z]\w*)\(/gm)].map((m) => m[1]), ['orderCancel', 'orderCreate', 'refundCreate']);
+    assert.doesNotMatch(code, /tagsAdd|orderUpdate|returnCreate|draftOrder|orderEdit|refundMethod/);
     assert.doesNotMatch(code, /import \{[^}]*\benvoyer\b/);
     assert.match(DOCUMENT_ANNULATION, /orderCancelUserErrors/);
     assert.match(DOCUMENT_RENVOI, /userErrors/);

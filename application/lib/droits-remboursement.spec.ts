@@ -9,6 +9,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import { ouvrir } from '../../store/db.ts';
 import type { Base } from '../../store/db.ts';
 import { creerFiche, lireFiche } from '../../store/remboursements.ts';
+import { creerGeste } from '../../store/gestes.ts';
 
 const MYRIAM = 'myriam@exemple.test';
 const CINDY = 'cindy@exemple.test';
@@ -174,6 +175,37 @@ describe('gestes sur base jetable', { skip: URL_BASE ? false : 'SAV_TEST_DATABAS
     assert.equal(await issue(actions.validerRemboursement(formulaire({ id: String(id), confirme: 'oui' }))), 'redirection /remboursements?remboursement=validee');
     assert.equal(await issue(actions.remboursementFait(formulaire({ id: String(id) }))), 'redirection /remboursements?remboursement=rien_rembourse');
     assert.equal((await lireFiche(reelle!.db, id))?.etat, 'a_faire_shopify');
+  });
+  it('revue H13 : fiche que le service rembourse (preuve posée, envois ouverts) : « Je valide » ne dit jamais « faites-le dans Shopify »', async () => {
+    const [p] = await reelle!.sql`insert into passages (statut, mode, version_api_shopify) values ('reussi', 'ombre', '2026-04') returning id`;
+    const [x] = await reelle!.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, decide_le)
+      values (${p!.id}, 'cccccccccccccccc', 'm1', 'v', 'exception', 'exception', '[]'::jsonb, 'intention_annulation_sans_flux', '§3.1', false, ${dossierId}, now()) returning id`;
+    const g = await creerGeste(reelle!.db, { dossierId, decisionId: x!.id as number, filId: 'cccccccccccccccc', messageGmail: 'm1', commande: '#15432', type: 'annulation', voie: 'ticket_f6', position: 'confirme', empreinteAdresse: null, paysGarde: null });
+    const liee = async () => {
+      const { id } = await creerFiche(reelle!.db, { dossierId, commande: '#15432', regle: 'annulation_avant_expedition', simulee: false, montants: { totalPaye: 5000, portInitial: 590, dejaRembourse: 0 } });
+      await reelle!.sql`update fiches_remboursement set geste_id = ${g.id} where id = ${id}`;
+      return id;
+    };
+    const cles = ['geste_remboursement', 'preuve_refundcreate', 'envoi_manuel_actif'];
+    try {
+      courante = MYRIAM;
+      // Production actuelle (aucun réglage) : une personne rembourse, le retour le lui dit.
+      const a = await liee();
+      assert.equal(await issue(actions.validerRemboursement(formulaire({ id: String(a), confirme: 'oui' }))), 'redirection /remboursements?remboursement=validee');
+      await reelle!.sql`delete from fiches_remboursement where id = ${a}`; // une seule fiche par commande et règle
+      for (const [cle, v] of [['geste_remboursement', 'confirme'], ['preuve_refundcreate', 'oui'], ['envoi_manuel_actif', 'oui']]) {
+        await reelle!.sql`insert into parametres (cle, valeur) values (${cle}, ${v}) on conflict (cle) do update set valeur = excluded.valeur`;
+      }
+      const b = await liee();
+      assert.equal(await issue(actions.validerRemboursement(formulaire({ id: String(b), confirme: 'oui' }))), 'redirection /remboursements?remboursement=validee_service');
+      assert.equal((await lireFiche(reelle!.db, b))?.etat, 'a_faire_shopify');
+    } finally {
+      await reelle!.sql`delete from parametres where cle in ${reelle!.sql(cles)}`;
+      await reelle!.sql`delete from fiches_remboursement where geste_id = ${g.id}`;
+      await reelle!.sql`delete from gestes where id = ${g.id}`;
+      await reelle!.sql`delete from decisions where passage_id = ${p!.id}`;
+      await reelle!.sql`delete from passages where id = ${p!.id}`;
+    }
   });
   it('lot D, Shopify indisponible (HTTP 500) ou non configuré : le geste passe, et le retour dit « non relu »', async () => {
     const id = await fiche();

@@ -16,7 +16,7 @@ import { lireListeRemboursements } from '../../../../store/remboursements.ts';
 import type { FicheLue } from '../../../../store/remboursements.ts';
 import { gestesOuverts } from '../../../../store/gestes.ts';
 import type { GesteLu } from '../../../../store/gestes.ts';
-import { lireGestesAffiches, reponsesT53 } from '../../../lib/gestes-page.ts';
+import { lireGestesAffiches, modesDesFiches, reponsesT53 } from '../../../lib/gestes-page.ts';
 import type { GesteAffiche } from '../../../lib/gestes-page.ts';
 import { annulerValidationRemboursement, refuserRemboursement, remboursementFait, remboursementSansObjet, validerRemboursement } from './commandes-remboursement.ts';
 import { confirmerAction, constaterAction, refuserAction, sansObjetAction } from './commandes-geste.ts';
@@ -45,20 +45,21 @@ export default async function PageAConfirmer({ searchParams }: { searchParams: P
     gestesOuverts(db, true).catch((): GesteLu[] | null => null),
   ]);
   const t53 = reelles === null ? new Map<number, never>() : await reponsesT53(db, reelles).catch(() => new Map());
+  const modes = reelles === null ? new Map<number, never>() : await modesDesFiches(db, reelles);
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
   const lien = (commande: string) => adresseShopify(handle, { type: 'commande_numero', numero: commande });
   const fiche = (f: FicheLue) => (
     <li key={`r${f.id}`}>
       <FicheRemboursement f={f} lienShopify={lien(f.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS} lienDemande moi={moi}
-        admin={role === 'admin'} reponseApres={t53.get(f.id) ?? null} />
+        admin={role === 'admin'} reponseApres={t53.get(f.id) ?? null} mode={modes.get(f.id)?.mode ?? 'personne'} rendue={modes.get(f.id)?.detail ?? null} />
     </li>
   );
   const parId = new Map((gestes ?? []).map((x) => [x.g.id, x]));
   const ficheGeste = (g: GesteLu) => {
-    const a: GesteAffiche = parId.get(g.id) ?? { g, clic: null, reponse: null };
+    const a: GesteAffiche = parId.get(g.id) ?? { g, clic: null, reponse: null, suiteAnnulation: null };
     return (
       <li key={`g${g.id}`}>
-        <FicheGeste g={a.g} clic={a.clic} reponse={a.reponse} lienShopify={lien(g.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS_GESTE} lienDemande />
+        <FicheGeste g={a.g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={lien(g.commande)} retour="/remboursements" quand={(d) => quand(d, maintenant)} actions={ACTIONS_GESTE} lienDemande />
       </li>
     );
   };

@@ -2,7 +2,8 @@
 // Données synthétiques.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { MESURES_LEVEES } from '../core/gestes-positions.ts';
+import * as positions from '../core/gestes-positions.ts';
+import { readFileSync } from 'node:fs';
 import { ETATS_REELS_EXCLUS, SEUIL_FICHES, jugerGestes } from './mesure-gestes.ts';
 import type { FaitsCommande, FicheSimulee } from './mesure-gestes.ts';
 
@@ -56,7 +57,8 @@ describe('juge des gestes simulés (scripts/mesure-gestes.ts)', () => {
     assert.equal(jugerGestes(n, [], tous).seuilAtteint, false, 'une divergence grave');
   });
 
-  it('aucune mesure levée par ce juge : MESURES_LEVEES reste fermé', () => {
-    assert.deepEqual(MESURES_LEVEES, { annulation: false, adresse: false, renvoi: false });
+  it('H13 : plus aucune constante de mesure levée ; ce juge ne pose aucun réglage (aucune écriture, aucun import du magasin)', () => {
+    assert.equal('MESURES_LEVEES' in positions, false);
+    assert.doesNotMatch(readFileSync(new URL('./mesure-gestes.ts', import.meta.url), 'utf8'), /changerReglage|requeteEcrireParametre|insert\s+into\s+parametres/i);
   });
 });

@@ -1,6 +1,9 @@
 // Couverture des libellés (node --test, lancés par `npm test` dans application/) : chaque motif, intention et route du routeur a sa phrase
 // en clair, aucune phrase n'est orpheline, aucune ne laisse passer un code. Même principe que core/route/graphe.test.ts.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { trouverMotsInterdits } from './mots-equipe.ts';
+import { GESTE, REMBOURSEMENT } from './vocabulaire-equipe.ts';
 import { describe, it } from 'node:test';
 import { MOTIFS_DU_GRAPHE, NOEUDS } from '../../core/route/graphe.ts';
 import type { Branche } from '../../core/route/graphe.ts';
@@ -79,6 +82,45 @@ describe('libellés du routeur', () => {
     assert.equal(libelleReponse('exception', null), 'Exception');
     assert.equal(libelleReponse('aucune_action', null), 'Aucune action');
     assert.equal(libelleReponse('route_ancienne', null), 'route_ancienne');
+  });
+});
+
+// Revue H13 (M8) : chaque exception levée par l'exécuteur des actions et du remboursement a un libellé d'équipe ; la liste est lue dans le code
+// (appels exceptionGeste/exceptionFiche/clore, refus rendus à une personne, types DetailClos et DetailFait), jamais recopiée à la main.
+describe('libellés des exceptions des actions (revue H13)', () => {
+  const lire = (chemin: string): string => readFileSync(new URL(chemin, import.meta.url), 'utf8');
+  const actions = lire('../../jobs/actions.ts');
+  const gestes = lire('../../core/gestes.ts');
+  const litteraux = (t: string): string[] => [...t.matchAll(/(?<![!=]== )'([a-z0-9_]+)'/g)].map((m) => m[1]!); // hors comparaisons (`issue === 'ambigu' ? …`)
+  const type = (nom: string): string[] => litteraux(new RegExp(`export type ${nom} =([^;]*);`).exec(gestes)![1]!);
+  const motifs = (): string[] => {
+    const g = new Set<string>();
+    const f = new Set<string>();
+    for (const m of actions.matchAll(/exceptionGeste\([a-z]+, ([^)]*)\)/g)) for (const l of litteraux(m[1]!)) g.add(l);
+    for (const m of actions.matchAll(/clore\(g, geste, ([^)]*)\)/g)) for (const l of litteraux(m[1]!)) g.add(l);
+    for (const m of actions.matchAll(/motif: 'geste_([a-z0-9_]+)'/g)) g.add(m[1]!);
+    for (const l of type('MotifRelecture')) if (l !== 'porte_fermee' && l !== 'sans_preuve') g.add(l);
+    for (const l of [...type('DetailFait'), 'executeur_non_construit', 'colis_parti']) g.add(l);
+    for (const l of ['fiche_regle_close', 'fiche_fiche_tenue']) g.add(l); // exceptionGeste(geste, `fiche_${conflit}`) : store/remboursements.ts IssueRattachement
+    for (const m of actions.matchAll(/exceptionFiche\(f, ([^)]*)\)/g)) for (const l of litteraux(m[1]!)) f.add(l);
+    for (const l of litteraux(/REFUS_RENDUS_A_UNE_PERSONNE[^=]*= new Set<RefusRemboursement>\(\[([^\]]*)\]/.exec(actions)![1]!)) f.add(l);
+    return [...[...g].map((m) => `geste_${m}`), ...[...f].map((m) => `remboursement_${m}`)];
+  };
+  it('chaque motif a son libellé lisible, sans mot interne', () => {
+    const tous = motifs();
+    assert.ok(tous.length >= 40, String(tous.length));
+    assert.deepEqual(tous.filter((m) => libelleMotif(m) === null), []);
+    for (const m of tous) {
+      const l = libelleMotif(m)!;
+      assert.ok(lisible(l), `${m} : « ${l} »`);
+      assert.doesNotMatch(l, /geste|ordercancel|refundcreate|ticket|F6|F7/i, m);
+      assert.deepEqual(trouverMotsInterdits(l), [], m);
+    }
+  });
+  it('textes neufs de la revue sans mot interdit (intro, retours, transporteur inconnu, suites d’annulation)', () => {
+    const textes = [REMBOURSEMENT.intro, GESTE.transporteurInconnu, GESTE.ambiguOrderCancel, ...Object.values(REMBOURSEMENT.retours).map((r) => r.texte),
+      ...Object.values(GESTE.faitAnnulationDe).map((f) => f('le 18/11')), ...Object.values(GESTE.etapesAnnulation.annulation), ...Object.values(GESTE.etapesAnnulation.remboursement)];
+    for (const t of textes) assert.deepEqual(trouverMotsInterdits(t), [], t);
   });
 });
 

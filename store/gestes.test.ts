@@ -14,15 +14,24 @@ import type { NouveauGeste } from './gestes.ts';
 import { gestes } from './schema-gestes.ts';
 
 const SQL = readFileSync(new URL('./migrations/0052_gestes.sql', import.meta.url), 'utf8');
+// H13 (0053) redéfinit gestes_voie, gestes_type_voie et gestes_etape et ajoute quatre colonnes : chaque liste se lit dans la DERNIÈRE migration qui la définit.
+const SQL53 = readFileSync(new URL('./migrations/0053_h13_actions.sql', import.meta.url), 'utf8');
+const montee53 = SQL53.split('--> statement-breakpoint').map((x) => x.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim()).filter((x) => x !== '').join('\n');
 const JOURNAL = (JSON.parse(readFileSync(new URL('./migrations/meta/_journal.json', import.meta.url), 'utf8')) as { entries: { idx: number; when: number; tag: string }[] }).entries;
 const instructions = SQL.split('--> statement-breakpoint').map((x) => x.split('\n').filter((l) => !l.startsWith('--')).join('\n').trim()).filter((x) => x !== '');
 const montee = instructions.join('\n');
 const listeDe = (contrainte: string): string[] => {
-  const m = new RegExp(`"${contrainte}" CHECK \\((?:"\\w+" is null or )?"\\w+" in \\(([^)]*)\\)`).exec(montee);
+  const re = new RegExp(`"${contrainte}" CHECK \\((?:"\\w+" is null or )?"\\w+" in \\(([^)]*)\\)`);
+  const m = re.exec(montee53) ?? re.exec(montee);
   return [...(m?.[1] ?? '').matchAll(/'(\w+)'/g)].map((x) => x[1]!);
 };
+const retourDe = (texte: string): string[] => texte.split('\n').filter((l) => /^--\s+(DELETE FROM|ALTER TABLE|DROP TABLE|DROP INDEX|CREATE UNIQUE INDEX) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
+const retourArriere53 = retourDe(SQL53);
 const retourArriere = SQL.split('\n').filter((l) => /^--\s+(DELETE FROM|ALTER TABLE|DROP TABLE) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
-const colonnesTable = (/CREATE TABLE IF NOT EXISTS "gestes" \(([\s\S]*?)\n\);/.exec(montee)?.[1] ?? '').split('\n').map((l) => /^\t"(\w+)" /.exec(l)?.[1]).filter((c): c is string => c !== undefined);
+const colonnesTable = [
+  ...(/CREATE TABLE IF NOT EXISTS "gestes" \(([\s\S]*?)\n\);/.exec(montee)?.[1] ?? '').split('\n').map((l) => /^\t"(\w+)" /.exec(l)?.[1]).filter((c): c is string => c !== undefined),
+  ...[...montee53.matchAll(/ALTER TABLE "gestes" ADD COLUMN IF NOT EXISTS "(\w+)"/g)].map((m) => m[1]!),
+];
 
 // Colonne interdite : tout nom qui contient « adresse », ou un nom de donnée personnelle ou de texte libre (nom exact).
 const interdite = (c: string): boolean => /adresse/.test(c) || /^(nom|prenom|email|telephone|phone|texte|corps|body|objet|note|ville|rue|code_postal|message_texte)$/.test(c);
@@ -63,7 +72,7 @@ describe('migration 0052 : fichier, journal et schéma', () => {
   it('schéma drizzle : mêmes colonnes et mêmes contraintes nommées que la migration', () => {
     const t = getTableConfig(gestes);
     assert.deepEqual(t.columns.map((c) => c.name).sort(), [...colonnesTable].sort());
-    const checksSql = [...montee.matchAll(/CONSTRAINT "(gestes_\w+)" CHECK/g)].map((m) => m[1]).sort();
+    const checksSql = [...new Set([...`${montee}\n${montee53}`.matchAll(/CONSTRAINT "(gestes_\w+)" CHECK/g)].map((m) => m[1]))].sort();
     assert.deepEqual(t.checks.map((c) => c.name).sort(), checksSql);
     assert.deepEqual(t.indexes.map((x) => x.config.name).sort(), ['gestes_dossier', 'gestes_ouvert_commande', 'gestes_ouvert_dossier']);
   });
@@ -90,17 +99,17 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     return { dossierId: d!.id as number, decisionId: x!.id as number, filId, passageId: p!.id as number };
   }
   const geste = (d: Awaited<ReturnType<typeof dossier>>, p: Partial<NouveauGeste> = {}): NouveauGeste => ({
-    dossierId: d.dossierId, decisionId: d.decisionId, filId: d.filId, messageGmail: 'm1', commande: '#15432', type: 'annulation', voie: 'cancelorder', position: 'confirme', ...p,
+    dossierId: d.dossierId, decisionId: d.decisionId, filId: d.filId, messageGmail: 'm1', commande: '#15432', type: 'annulation', voie: 'ticket_f6', position: 'confirme', ...p,
   });
   const viole = (contrainte: string) => (e: unknown) => (e as { constraint_name?: string; cause?: { constraint_name?: string } }).constraint_name === contrainte
     || (e as { cause?: { constraint_name?: string } }).cause?.constraint_name === contrainte;
 
-  it('retour arrière rejoué dans une transaction annulée : table retirée, CHECK des tickets rendu à F1-F5, journal drizzle retiré ; 0052 reste en place', async () => {
+  it('retour arrière rejoué dans une transaction annulée (0053 d\'abord, 0052 ensuite) : table retirée, CHECK des tickets rendu à F1-F5, journal drizzle retiré ; 0052 reste en place', async () => {
     await creerGeste(base.db, geste(await dossier()));
     assert.equal((await base.sql`select count(*)::int as n from drizzle.__drizzle_migrations where created_at = 1797200000000`)[0]!.n, 1);
     const ANNULER = new Error('annuler');
     await assert.rejects(base.sql.begin(async (tx) => {
-      for (const q of retourArriere) await tx.unsafe(q);
+      for (const q of [...retourArriere53, ...retourArriere]) await tx.unsafe(q);
       assert.equal((await tx`select to_regclass('gestes') as r`)[0]!.r, null);
       const def = (await tx`select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'tickets_code_action'`)[0]!.d as string;
       assert.doesNotMatch(def, /F6|F7/);
@@ -124,7 +133,7 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     const b = await creerGeste(base.db, geste(d));
     assert.deepEqual([a.issue, b.issue, b.id], ['creee', 'existe', a.id]);
     const g = (await lireGeste(base.db, a.id))!;
-    assert.deepEqual([g.type, g.voie, g.etape, g.etat, g.position, g.simule, g.lignes, g.empreinteAdresse], ['annulation', 'cancelorder', 'cancelorder', 'a_confirmer', 'confirme', false, null, null]);
+    assert.deepEqual([g.type, g.voie, g.etape, g.etat, g.position, g.simule, g.lignes, g.empreinteAdresse], ['annulation', 'ticket_f6', 'ticket_f6', 'a_confirmer', 'confirme', false, null, null]);
     assert.equal((await base.sql`select count(*)::int as n from gestes`)[0]!.n, 1);
   });
 
@@ -221,6 +230,12 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     assert.equal((await lireGeste(base.db, p.id))!.paysGarde, 'FR');
     await assert.rejects(base.sql`update gestes set lignes = '[{"sku":"BX-1","quantite":1}]'::jsonb where id = ${id}`, viole('gestes_lignes'));
     await assert.rejects(base.sql`update gestes set voie = 'ordercreate' where id = ${id}`, viole('gestes_type_voie'));
+    await assert.rejects(base.sql`update gestes set voie = 'cancelorder' where id = ${id}`, (e) => viole('gestes_voie')(e) || viole('gestes_type_voie')(e), 'H13 : voie CancelOrder retirée');
+    await assert.rejects(base.sql`update gestes set reponse_vue_code = 'T58' where id = ${id}`, viole('gestes_reponse_vue'), 'code sans heure ni auteur');
+    await assert.rejects(base.sql`update gestes set reponse_vue_code = 'T99', reponse_vue_le = now(), reponse_vue_par = ${MYRIAM} where id = ${id}`, viole('gestes_reponse_vue'));
+    await base.sql`update gestes set reponse_vue_code = 'T58', reponse_vue_le = now(), reponse_vue_par = ${MYRIAM} where id = ${id}`;
+    await assert.rejects(base.sql`update gestes set motif_attente = 'autre' where id = ${id}`, viole('gestes_motif_attente'));
+    await base.sql`update gestes set motif_attente = 'plafond_vide' where id = ${id}`;
     await assert.rejects(creerGeste(base.db, geste(await dossier('#15460'), { commande: '#15460', type: 'adresse', voie: 'ticket_f7', empreinteAdresse: '12 rue des Lilas' })), viole('gestes_adresse'));
     await assert.rejects(creerGeste(base.db, geste(await dossier('#15461'), { commande: '#15461', type: 'renvoi', voie: 'ordercreate' })), viole('gestes_lignes'));
     const r = await creerGeste(base.db, geste(await dossier('#15462'), { commande: '#15462', type: 'renvoi', voie: 'ordercreate', lignes: [{ sku: 'BX-KIT-01', quantite: 2 }] }));
@@ -260,11 +275,25 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     assert.equal(encore.par, g.constat_par);
   });
 
-  it('« Futurlog a fait le changement » d’une adresse : refusé par le magasin (T58 jamais montrée en entier, suite H12-T58-TRANSPORTEUR), rien n’est écrit', async () => {
+  it('H13 : « Futurlog a fait le changement » d’une adresse est accepté par le magasin (plus de constat fermé ; la suite attend le transporteur)', async () => {
     const id = await enAttente(await dossier());
-    assert.deepEqual(await constaterGeste(base.db, id, MYRIAM, 'futurlog_fait'), { ok: false, code: 'reponse_non_montree' });
-    assert.equal((await lireGeste(base.db, id))!.constat, null);
-    assert.equal((await constaterGeste(base.db, id, MYRIAM, 'repris')).ok, true, 'reprendre la main reste permis');
+    const r = await constaterGeste(base.db, id, MYRIAM, 'futurlog_fait');
+    assert.equal(r.ok, true);
+    assert.deepEqual([(await lireGeste(base.db, id))!.constat, (await lireGeste(base.db, id))!.constatPar], ['futurlog_fait', MYRIAM]);
+  });
+
+  it('H13 : position automatique (`confirme` sans personne, rien commencé) : une personne peut quand même cliquer « Je confirme » ; commencé : refusé', async () => {
+    const d = await dossier();
+    const { id } = await creerGeste(base.db, geste(d, { position: 'auto' }));
+    await base.sql`update gestes set etat = 'confirme' where id = ${id}`;
+    const r = await confirmerGeste(base.db, id, CINDY);
+    assert.ok(r.ok);
+    assert.equal(r.geste.confirmePar, CINDY);
+    assert.equal((await confirmerGeste(base.db, id, MYRIAM)).ok, false, 'un seul clic écrit');
+    const c = await creerGeste(base.db, geste(await dossier('#15480'), { commande: '#15480', position: 'auto' }));
+    await base.sql`update gestes set etat = 'confirme', etape = 'attente_constat_f6' where id = ${c.id}`;
+    assert.equal((await confirmerGeste(base.db, c.id, CINDY)).ok, false, 'étape commencée : refusé');
+    assert.equal((await lireGeste(base.db, c.id))!.confirmePar, null);
   });
 
   it('constat refusé hors attente de Futurlog, sur une fiche simulée, avec un auteur vide ou un constat inconnu', async () => {
@@ -279,7 +308,7 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     assert.equal((await lireGeste(base.db, e))!.constat, null);
   });
 
-  it('nombre à confirmer : fiches réelles à confirmer seulement (ni simulées, ni confirmées, ni closes, ni fermées par une preuve du lot 0)', async () => {
+  it('nombre à confirmer : fiches réelles à confirmer seulement (ni simulées, ni confirmées, ni closes) ; H13 : aucune preuve ne retire une fiche du compte', async () => {
     assert.equal(await nombreAConfirmer(base.db), 0);
     const adresse = { type: 'adresse', voie: 'ticket_f7', empreinteAdresse: EMPREINTE, paysGarde: 'FR' } as const;
     const d1 = await dossier();
@@ -287,12 +316,12 @@ describe('fiches de geste (lot A) sur base jetable', { skip: URL_BASE ? false : 
     await creerGeste(base.db, geste(d1, { ...adresse, position: 'ombre' }));
     const d2 = await dossier('#15450');
     const b = await creerGeste(base.db, geste(d2, { ...adresse, commande: '#15450' }));
-    // Revue du lot D : une annulation (CancelOrder, orderCancel) ou un renvoi (orderCreate) dont personne ne peut confirmer le clic n'est pas comptée.
+    // H13 : une annulation (demande F6) ou un renvoi (orderCreate) se confirme toujours ; sans preuve, l'étape Shopify est faite par une personne plus loin.
     await creerGeste(base.db, geste(await dossier('#15460'), { commande: '#15460' }));
     await creerGeste(base.db, geste(await dossier('#15470'), { commande: '#15470', type: 'renvoi', voie: 'ordercreate', lignes: [{ sku: 'SKU-1', quantite: 1 }] }));
-    assert.equal(await nombreAConfirmer(base.db), 2);
+    assert.equal(await nombreAConfirmer(base.db), 4);
     await confirmerGeste(base.db, b.id, MYRIAM);
-    assert.equal(await nombreAConfirmer(base.db), 1);
+    assert.equal(await nombreAConfirmer(base.db), 3);
   });
 
   it('« À vérifier » (issue inconnue) : une personne qui a vérifié clôt la fiche, auteur et heure gardés ; la place se libère', async () => {

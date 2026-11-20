@@ -35,7 +35,7 @@ describe('job de recherche web sur Postgres', { skip: URL_BASE ? false : 'SAV_TE
   const questions = async (n: number) => { for (let k = 0; k < n; k++) await noterQuestion(base.db, { question: `Combien de poses avec le produit ${k} ?`, produitId: null, origine: 'equipe' }); };
   before(() => { base = ouvrir(URL_BASE!); });
   beforeEach(async () => {
-    await base.sql`truncate reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions`;
+    await base.sql`truncate reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions cascade`;
     await base.sql`delete from appels_ia`;
     await base.sql`delete from parametres where cle in ('connaissance_recherche_active', 'connaissance_recherches_par_execution', 'plafond_cout_mensuel_usd')`;
   });

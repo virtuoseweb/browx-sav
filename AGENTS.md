@@ -47,16 +47,21 @@ Mise en service par mesure (rejeu puis ombre, critères chiffrés fixés avant),
   Hors des modèles de demande existants (e-mail A, photos du flux 3, pièces du flux 4), seule question permise : la demande de précision ouverte T9, quand le message n'est pas clair (`docs/routage.md` §4, Simon, 2026-11-06).
   Amendé le 2026-11-17 (Simon, `docs/propositions-brow-x.md` H7) : d'autres questions ouvertes sont permises si elles sont des modèles (une à la fois, une seule relance, aucun menu), en ombre d'abord.
   Amendé le 2026-11-17 au soir (H9) : les textes et règles du dossier Brow.X sont tranchés par délégation et modifiables par l'équipe dans l'application ;
-  seule l'action de rembourser dans Shopify attend le feu vert d'une personne ; rapport quotidien de tout ce que le service a fait.
+  le remboursement attend le feu vert d'une personne par défaut (H13 ci-dessous) ; rapport quotidien de tout ce que le service a fait.
   H10 : une information manquante devient une valeur à renseigner dans le modèle (jamais envoyé tant qu'elle est vide) ; aucune relance à échéance vers Futurlog, on attend et on suit.
   Amendé le 2026-11-19 (H12) : valeurs remplies par délégation et marquées « à vérifier » ; annulation, renvoi et modification d'adresse construits, préparés puis confirmés dans l'application tant qu'ils ne sont pas mesurés ;
   base de connaissance (fiches Shopify, recherche web faite à l'avance) modifiable par l'équipe ; une réponse d'information tirée de cette base peut être rédigée par l'IA, en ombre puis sur confirmation, seule après mesure.
+  Amendé le 2026-11-20 (H13, remplace « seule l'action de rembourser dans Shopify attend le feu vert d'une personne » et « chaque action reste coupée dans le code ») : plus aucune fermeture en dur ;
+  chaque action a une position réglée dans l'application (coupé, à confirmer, automatique). Défauts : remboursement validé par une personne, annulation préparée puis confirmée, le reste coupé.
+  Position automatique, plafonds d'argent et preuves du premier appel : administration seule (Simon), journalisés, derrière un panneau qui nomme l'effet. Invariants : relecture avant chaque appel,
+  un seul appel réservé avant, issue ambiguë jamais rejouée, jamais deux réponses, aucune date promise, aucune adresse en base, interrupteur, journal, une annulation ne rembourse jamais,
+  remboursement automatique plafonné et jamais deux fois. Configuration de production : aucune écriture externe (prouvé par test).
 
 ## Secrets
 
 Dans `.env` (ignoré par git), jamais dans le chat ni dans un fichier suivi. `.env.example` liste
 les noms. Privilégier un accès restreint : app Shopify « Brow.X SAV » limitée aux portées de `docs/capacites-sav.md` §5 (écriture
-accordée, mais chaque action reste coupée dans le code tant que sa politique Brow.X n'est pas écrite), clé Claude
+accordée ; chaque action dépend de sa position dans l'application et de sa preuve du premier appel, H13), clé Claude
 dédiée avec plafond de dépense, boîte Workspace dédiée (lecture, étiquettes, envoi : l'autonomie exige l'envoi).
 Futurlog : clé API + identifiant, en-têtes `X-FuturLog-Login` / `X-FuturLog-Key` (jamais le mode où la clé est dans l'URL) ;
 l'utilisateur doit avoir accès au support dans MyFuturLog. La « session » (cookie) n'est plus nécessaire.

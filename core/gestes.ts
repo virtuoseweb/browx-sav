@@ -1,23 +1,29 @@
 // Écritures de H12 b (annulation, modification d'adresse, renvoi) : règles PURES. Conception `h12/ecritures.md` §5, §8, §10 ; décisions D1 à D10
 // tranchées par délégation (docs/decisions-delegation.md, « H12 b »).
 // - conclureGeste : une demande donne-t-elle un geste, lequel et par quelle voie (sinon un motif court : la demande reste à l'équipe) ;
-// - gestePermis : relecture juste avant CHAQUE appel (faits Futurlog et Shopify, fil, porte de la réponse, preuves du lot 0) ; tout écart arrête ;
+// - gestePermis : relecture juste avant CHAQUE appel (faits Futurlog et Shopify, fil, porte de la réponse) ; tout écart arrête ; une étape Shopify
+//   dont la preuve du premier appel manque est faite par une personne (`sans_preuve`, H13), jamais fermée ;
 // - etapeSuivante : déroulé d'un geste, issue par issue ; une issue inconnue rend `ambigu` et n'a jamais d'étape suivante (jamais rejouée) ;
 // - plafondsPermis : plafonds de la position automatique (vides = automatique refusé ; à confirmer permis, D5) ;
-// - porteReponseGeste : une seule porte pour la réponse d'un geste ; fermée, le geste lui-même n'est pas exécuté (gestePermis, `porte_fermee`).
+// - porteReponseGeste : une seule porte pour la réponse d'un geste ; fermée, le geste lui-même n'est pas exécuté (gestePermis, `porte_fermee`) ;
+// - effetReel : phrase de l'effet réel d'un réglage, calculée par la MÊME porte que l'exécuteur (H13 §3.3), lue par la page Réglages.
+// H13 (2026-11-20) : plus aucun verrou en dur (MESURES_LEVEES, PREUVES_ACQUISES, voie CancelOrder, constat fermé `reponse_non_montree` retirés) ; ce
+// que le service ne sait pas faire seul devient un réglage visible (core/gestes-positions.ts) ou une étape faite par une personne.
 // Aucun appel, aucune base, aucune écriture : l'exécuteur (jobs/actions.ts, lot D) les appelle. Isolé du routeur comme core/remboursement.ts : il lit
 // seulement les lexiques (core/route/lexiques.ts), jamais core/route.ts. Le lexique d'adresse du routeur (ADRESSE_OU_RELAIS, LIEU_ADRESSE_CONTACT, non
 // exportés) n'est PAS recopié : son constat arrive en entrée (`lexiqueAdresse`), calculé par l'exécuteur sur la liste exportée du routeur (lot D).
 import { langueDetectee, lire, plusieursCommandesEvoquees, sansRaisonT13, VOCABULAIRE_T13, VOCABULAIRE_T13_EN, vocabulaireFerme } from './route/lexiques.ts';
 import { chiffres } from './route/numero.ts';
-import { MESURES_LEVEES } from './gestes-positions.ts';
-import type { PositionGeste, TypeGeste } from './gestes-positions.ts';
+import { PLAFOND_BASE_JOUR, PLAFOND_BASE_PASSAGE } from './gestes-positions.ts';
+import type { PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './gestes-positions.ts';
 
-export { CLES_GESTES, MESURES_LEVEES, POSITIONS_GESTE, TYPES_GESTE, positionDeValeur } from './gestes-positions.ts';
-export type { PositionGeste, TypeGeste } from './gestes-positions.ts';
+export { AUCUNE_PREUVE, CLES_GESTES, CLES_PREUVES, POSITIONS_GESTE, TYPES_GESTE, positionDeValeur } from './gestes-positions.ts';
+export type { PositionGeste, PreuvePremierAppel, Preuves, TypeGeste } from './gestes-positions.ts';
 
 // ---------- listes fermées (relues par store/schema-gestes.ts pour les CHECK de la migration 0052) ----------
-export const VOIES_GESTE = ['cancelorder', 'ticket_f6', 'ticket_f7', 'ordercreate'] as const;
+// Voie `cancelorder` retirée (H13, §7) : la forme de CancelOrder chez Futurlog n'est pas documentée (suite H13-CANCELORDER-DIRECT) ; l'état 1 passe par
+// la demande F6, comme 25 et 30.
+export const VOIES_GESTE = ['ticket_f6', 'ticket_f7', 'ordercreate'] as const;
 export type VoieGeste = (typeof VOIES_GESTE)[number];
 // `a_confirmer` : préparé, attend le clic ; `confirme` : clic donné (ou position automatique), en cours ; `attente_futurlog` : demande envoyée à
 // Futurlog, la suite est un constat d'une personne ; `fait`, `trop_tard`, `refuse` (par une personne, motif), `sans_objet` (écart relu, ou « Je reprends
@@ -31,41 +37,35 @@ export type PositionFiche = (typeof POSITIONS_FICHE)[number];
 export const CONSTATS_GESTE = ['futurlog_fait', 'futurlog_trop_tard', 'repris'] as const;
 export type ConstatGeste = (typeof CONSTATS_GESTE)[number];
 export const MESURES_GESTE = ['accord', 'desaccord', 'inconnu'] as const;
+// Migration 0053 (H13) : réponses qu'une fiche montre en entier avant un clic (C6), et motifs d'attente d'une fiche automatique.
+export const REPONSES_VUES = ['T32', 'T47', 'T48', 'T53', 'T54', 'T58'] as const;
+export const MOTIFS_ATTENTE = ['plafond_vide', 'plafond_atteint', 'envoi_coupe'] as const;
+// Étapes faites par une personne (H13, V3) quand la preuve du premier appel manque : `annulation_shopify_main` (« Annulez dans Shopify, sans
+// rembourser », le passage relit cancelledAt), `renvoi_shopify_main` (la personne crée la commande de renvoi et donne son n°) ; attentes relues par le
+// passage : `attente_transporteur` (T58 dès qu'un colis porte un transporteur connu), `attente_expedition_renvoi` (T48 dès que le renvoi est expédié).
 export const ETAPES_GESTE = [
-  'cancelorder', 'ordercancel_apres_cancelorder', 'ticket_f6', 'attente_constat_f6', 'ordercancel_apres_f6', 'ordercancel_job',
-  'ticket_f7', 'attente_constat_f7', 'ordercreate',
+  'ticket_f6', 'attente_constat_f6', 'ordercancel_apres_f6', 'ordercancel_job', 'annulation_shopify_main',
+  'ticket_f7', 'attente_constat_f7', 'attente_transporteur',
+  'ordercreate', 'renvoi_shopify_main', 'attente_expedition_renvoi',
 ] as const;
 export type EtapeGeste = (typeof ETAPES_GESTE)[number];
 const ETAPES_DU_TYPE: Readonly<Record<TypeGeste, readonly EtapeGeste[]>> = {
-  annulation: ['cancelorder', 'ordercancel_apres_cancelorder', 'ticket_f6', 'attente_constat_f6', 'ordercancel_apres_f6', 'ordercancel_job'],
-  adresse: ['ticket_f7', 'attente_constat_f7'],
-  renvoi: ['ordercreate'],
+  annulation: ['ticket_f6', 'attente_constat_f6', 'ordercancel_apres_f6', 'ordercancel_job', 'annulation_shopify_main'],
+  adresse: ['ticket_f7', 'attente_constat_f7', 'attente_transporteur'],
+  renvoi: ['ordercreate', 'renvoi_shopify_main', 'attente_expedition_renvoi'],
 };
-// Étapes qui font le premier appel externe d'un geste : le fil y est relu (§8.2), car CancelOrder et orderCancel sont irréversibles.
-const PREMIERS_APPELS: readonly EtapeGeste[] = ['cancelorder', 'ticket_f6', 'ticket_f7', 'ordercreate'];
+// Étapes qui font le premier appel externe d'un geste : le fil y est relu (§8.2).
+const PREMIERS_APPELS: readonly EtapeGeste[] = ['ticket_f6', 'ticket_f7', 'ordercreate'];
 
-// ---------- inconnues du lot 0 (§12) : chemins fermés par le code ----------
-// `cancelorder_forme` : route, corps et réponses de CancelOrder absents du dépôt (aucune doc Futurlog lue ici) ; `ordercancel_sans_remboursement` :
-// la page orderCancel 2026-10 ne dit pas ce que fait un appel sans refundMethod ; `ordercreate_jeton` : orderCreate exige un jeton hors ligne, le
-// dépôt utilise client_credentials. Une preuve entre dans PREUVES_ACQUISES seulement avec sa mesure écrite (docs/capacites-sav.md) et l'accord de
-// Simon pour le premier appel réel (D3) ; d'ici là, toute étape qui en dépend est refusée (`preuve_manquante`). Suites : tasks/todo.md H12-LOT0-*.
-export const PREUVES_LOT_0 = ['cancelorder_forme', 'ordercancel_sans_remboursement', 'ordercreate_jeton'] as const;
-export type PreuveLot0 = (typeof PREUVES_LOT_0)[number];
-export const PREUVES_ACQUISES: readonly PreuveLot0[] = [];
-// Toute étape d'une annulation dépend de orderCancel : une demande F6 ne part pas tant qu'on ne sait pas finir le geste sans rembourser.
-const PREUVES_DE: Readonly<Record<EtapeGeste, readonly PreuveLot0[]>> = {
-  cancelorder: ['cancelorder_forme', 'ordercancel_sans_remboursement'],
-  ordercancel_apres_cancelorder: ['ordercancel_sans_remboursement'],
-  ticket_f6: ['ordercancel_sans_remboursement'],
-  attente_constat_f6: ['ordercancel_sans_remboursement'],
-  ordercancel_apres_f6: ['ordercancel_sans_remboursement'],
-  ordercancel_job: ['ordercancel_sans_remboursement'],
-  ticket_f7: [],
-  attente_constat_f7: [],
-  ordercreate: ['ordercreate_jeton'],
+// ---------- preuves du premier appel (H13 V3 : réglages, plus jamais une liste en dur) ----------
+// Étape Shopify et la preuve qui permet au SERVICE de la faire ; sans elle, `sans_preuve` : l'étape passe à une personne (etapeSuivante).
+export const PREUVE_DE_L_ETAPE: Readonly<Partial<Record<EtapeGeste, PreuvePremierAppel>>> = {
+  ordercancel_apres_f6: 'ordercancel',
+  ordercreate: 'ordercreate',
 };
-export function preuvesManquantes(etape: EtapeGeste, acquises: readonly PreuveLot0[] = PREUVES_ACQUISES): PreuveLot0[] {
-  return PREUVES_DE[etape].filter((p) => !acquises.includes(p));
+export function etapeParUnePersonne(etape: EtapeGeste, preuves: Preuves): boolean {
+  const p = PREUVE_DE_L_ETAPE[etape];
+  return p !== undefined && !preuves[p];
 }
 
 // ---------- conclusion (§5) ----------
@@ -157,8 +157,7 @@ export function conclureGeste(e: EntreeConclusion): Conclusion {
   if (e.shopify.expedition !== 'UNFULFILLED') return { aucun: 'shopify_expediee' };
   if (e.shopify.financier !== 'PAID') return { aucun: 'paiement_non_encaisse' };
   if (e.futurlog.colis) return { aucun: 'etat_futurlog' };
-  if (e.futurlog.etat === 1) return { type: 'annulation', voie: 'cancelorder' };
-  if (e.futurlog.etat === 25 || e.futurlog.etat === 30) return { type: 'annulation', voie: 'ticket_f6' };
+  if (e.futurlog.etat === 1 || e.futurlog.etat === 25 || e.futurlog.etat === 30) return { type: 'annulation', voie: 'ticket_f6' };
   return { aucun: 'etat_futurlog' };
 }
 
@@ -168,18 +167,16 @@ export interface ReglagesPorte {
   arret: boolean; // interrupteur_arret
   envoiManuelActif: boolean; // envoi_manuel_actif
   envoiActif: boolean; // envoi_actif
-  modePassage: ModePassageGeste; // mode du passage en cours
-  disjoncteurOuvert: boolean; // disjoncteur du flux de la réponse
+  modePassage: ModePassageGeste; // mode du passage en cours (`mode_cron` pour le planifié et le passage lancé depuis l'application ; `manuels` au clic)
+  disjoncteurOuvert: boolean; // disjoncteur_gestes (core/gestes-positions.ts), réglage visible ; jamais tenu ouvert en dur
 }
 export type MotifPorte =
-  | 'ombre' | 'position_coupee' | 'arret' | 'envoi_manuel_coupe' | 'texte_non_vu' | 'auto_non_mesure' | 'envoi_coupe' | 'disjoncteur_ouvert' | 'mode_passage';
+  | 'ombre' | 'position_coupee' | 'arret' | 'envoi_manuel_coupe' | 'texte_non_vu' | 'envoi_coupe' | 'disjoncteur_ouvert' | 'mode_passage';
 export type PorteReponse = { ouverte: true } | { ouverte: false; motif: MotifPorte };
 
-// `vu` : une personne a cliqué après avoir vu le texte rendu sur la fiche (clic du geste, « Je l'ai fait dans Shopify », constat, « Envoyer le suivi »).
-// `mesures` : levées par la mesure (MESURES_LEVEES) ; un paramètre pour le test, jamais pour l'exécuteur.
-export function porteReponseGeste(
-  type: TypeGeste, position: PositionGeste | 'ombre', r: ReglagesPorte, vu: boolean, mesures: Readonly<Record<TypeGeste, boolean>> = MESURES_LEVEES,
-): PorteReponse {
+// Porte unique (H13 §3.2, correction 10). `vu` : une personne a cliqué après avoir vu le texte rendu sur la fiche. Aucun paramètre caché : la position
+// automatique s'ouvre avec l'arrêt levé, l'envoi réel ouvert, le passage en mode envoi et le disjoncteur des actions fermé, rien d'autre.
+export function porteReponseGeste(position: PositionGeste | 'ombre', r: ReglagesPorte, vu: boolean): PorteReponse {
   if (position === 'ombre') return { ouverte: false, motif: 'ombre' };
   if (position === 'coupe') return { ouverte: false, motif: 'position_coupee' };
   if (r.arret) return { ouverte: false, motif: 'arret' };
@@ -188,10 +185,9 @@ export function porteReponseGeste(
     if (!vu) return { ouverte: false, motif: 'texte_non_vu' };
     return { ouverte: true };
   }
-  if (!mesures[type]) return { ouverte: false, motif: 'auto_non_mesure' };
   if (!r.envoiActif) return { ouverte: false, motif: 'envoi_coupe' };
-  if (r.disjoncteurOuvert) return { ouverte: false, motif: 'disjoncteur_ouvert' };
   if (r.modePassage !== 'envoi') return { ouverte: false, motif: 'mode_passage' };
+  if (r.disjoncteurOuvert) return { ouverte: false, motif: 'disjoncteur_ouvert' };
   return { ouverte: true };
 }
 
@@ -211,16 +207,18 @@ export interface RelectureGeste {
   shopify: FaitsShopifyGeste;
   adresse?: { empreinteGardee: string | null; empreinteRelue: string | null; paysGarde: string | null; paysRelu: string | null };
   renvoi?: { stockSuffisant: boolean; renvoiTrouve: boolean; rechercheSure: boolean; lignesRemboursees: boolean };
-  preuves?: readonly PreuveLot0[]; // absent : PREUVES_ACQUISES (seul l'exécuteur réel l'omet ; les tests le posent)
+  preuves: Preuves; // réglages `preuve_*` relus à l'instant (core/gestes-positions.ts), jamais une constante
 }
 export type MotifRelecture =
-  | 'porte_fermee' | 'etape_hors_geste' | 'preuve_manquante' | 'nouveau_message' | 'reponse_equipe' | 'fil_humain' | 'conversation_gelee'
+  | 'porte_fermee' | 'etape_hors_geste' | 'sans_preuve' | 'nouveau_message' | 'reponse_equipe' | 'fil_humain' | 'conversation_gelee'
   | 'etat_change' | 'deja_fait' | 'absente_du_releve' | 'adresse_inchangee' | 'adresse_illisible' | 'pays_change' | 'renvoi_non_relu'
   | 'recherche_incertaine' | 'stock';
-export type Permission = { permis: true } | { permis: false; motif: MotifRelecture; preuves?: PreuveLot0[] };
+export type Permission = { permis: true } | { permis: false; motif: MotifRelecture };
 // Codes `detail` qu'écrit le service quand il clôt un geste `sans_objet` (relecture, ou chemin fermé de l'exécuteur) ; `repris` : « Je reprends la main » ;
 // `ambigu_verifie` : une personne a vérifié une issue inconnue puis clos la fiche. L'écran a une phrase pour chacun (vocabulaire GESTE.plusPossibleDe).
-export type DetailClos = Exclude<MotifRelecture, 'porte_fermee'> | 'commande_introuvable' | 'ticket_rendu_impossible' | 'ticket_deja_ligne' | 'executeur_non_construit';
+// `executeur_non_construit` : code d'avant H13, gardé pour relire une ancienne ligne ; le lot X ne l'écrit plus. `colis_parti` : T58 n'a plus lieu d'être.
+export type DetailClos = Exclude<MotifRelecture, 'porte_fermee' | 'sans_preuve'> | 'commande_introuvable' | 'ticket_rendu_impossible' | 'ticket_deja_ligne'
+  | 'executeur_non_construit' | 'colis_parti';
 // Codes `detail` d'un geste `echec` (TABLE ci-dessous : refus sûr d'un appel, job en échec).
 export type DetailEchec = 'annulee_futurlog_pas_shopify' | 'ordercancel_refuse' | 'ordercancel_echec' | 'ticket_f6_refuse' | 'ticket_f7_refuse' | 'ordercreate_refuse';
 const non = (motif: MotifRelecture): Permission => ({ permis: false, motif });
@@ -234,8 +232,8 @@ function shopifyAnnulable(s: FaitsShopifyGeste): Permission | null {
 export function gestePermis(r: RelectureGeste): Permission {
   if (!r.porte.ouverte) return non('porte_fermee');
   if (!ETAPES_DU_TYPE[r.type].includes(r.etape)) return non('etape_hors_geste');
-  const manquantes = preuvesManquantes(r.etape, r.preuves ?? PREUVES_ACQUISES);
-  if (manquantes.length > 0) return { permis: false, motif: 'preuve_manquante', preuves: manquantes };
+  // Preuve absente : le service ne fait pas l'appel, l'étape passe à une personne (etapeSuivante, issue `sans_preuve`).
+  if (etapeParUnePersonne(r.etape, r.preuves)) return non('sans_preuve');
   if (PREMIERS_APPELS.includes(r.etape)) {
     if (r.fil.messageClienteApres) return non('nouveau_message');
     if (r.fil.reponseEquipeApres) return non('reponse_equipe');
@@ -244,12 +242,6 @@ export function gestePermis(r: RelectureGeste): Permission {
   }
   const f = r.futurlog;
   switch (r.etape) {
-    case 'cancelorder':
-      if (f.etat !== 1 || f.colis) return non('etat_change');
-      return shopifyAnnulable(r.shopify) ?? { permis: true };
-    case 'ordercancel_apres_cancelorder':
-      if ((f.etat !== 1 && f.etat !== 6) || f.colis) return non('etat_change');
-      return shopifyAnnulable(r.shopify) ?? { permis: true };
     case 'ticket_f6':
       if ((f.etat !== 1 && f.etat !== 25 && f.etat !== 30) || f.colis) return non('etat_change');
       return shopifyAnnulable(r.shopify) ?? { permis: true };
@@ -280,7 +272,11 @@ export function gestePermis(r: RelectureGeste): Permission {
     case 'attente_constat_f6':
     case 'attente_constat_f7':
     case 'ordercancel_job':
-      return { permis: true }; // aucun appel neuf : relecture du job ou attente d'un constat
+    case 'annulation_shopify_main':
+    case 'attente_transporteur':
+    case 'renvoi_shopify_main':
+    case 'attente_expedition_renvoi':
+      return { permis: true }; // aucun appel neuf : relecture (job, suivi, Shopify) ou attente d'une personne
   }
 }
 
@@ -297,43 +293,46 @@ export function nomTransporteur(code: string | null): string | null {
   return m === null ? null : (NOMS_TRANSPORTEUR[m[1]!] ?? null);
 }
 
-// Constats fermés par le code (motif nommé). « Futurlog a fait le changement » d'une adresse vaut « texte de T58 vu » : or l'écran ne peut pas montrer T58
-// en entier (le transporteur n'est connu qu'à la remise du colis, lot 0 (a bis)). Fermé tant que H12-T58-TRANSPORTEUR n'est pas tranchée : la personne
-// reprend la main et répond depuis la demande. Relu par le magasin (store/gestes.ts constaterGeste) et par l'écran (application/lib/gestes-ecran.ts).
-export type MotifConstatFerme = 'reponse_non_montree';
-const CONSTATS_FERMES: Partial<Record<EtapeGeste, Partial<Record<ConstatGeste, MotifConstatFerme>>>> = {
-  attente_constat_f7: { futurlog_fait: 'reponse_non_montree' },
-};
-export function constatFerme(etape: EtapeGeste | null, constat: ConstatGeste): MotifConstatFerme | null {
-  return etape === null ? null : (CONSTATS_FERMES[etape]?.[constat] ?? null);
+// Constat lu dans le suivi (correction 6 de H13) : en attente de Futurlog après une demande F6, le passage relit GetShipments ; l'état 6 (« Annulée »,
+// docs/capacites-sav.md) vaut « Futurlog a annulé », un colis ou un état de colisage (35 ou plus) vaut « trop tard ». Sinon null : on attend ; un refus
+// écrit en texte libre reste un constat d'une personne (« Futurlog dit que c'est trop tard », « Je reprends la main »).
+export function constatDuSuivi(f: FaitsFuturlogGeste): 'futurlog_fait' | 'futurlog_trop_tard' | null {
+  if (f.etat === 6 && !f.colis) return 'futurlog_fait';
+  if (f.colis || (f.etat !== null && f.etat >= 35)) return 'futurlog_trop_tard';
+  return null;
 }
-export const ETAPES_CONSTAT_FERME = (constat: ConstatGeste): EtapeGeste[] => ETAPES_GESTE.filter((e) => constatFerme(e, constat) !== null);
 
 // ---------- déroulé (§5, §8.1, §8.4) ----------
+// `sans_preuve` : preuve du premier appel absente, l'étape Shopify passe à une personne ; `shopify_annule` : cancelledAt relu après l'annulation faite
+// par une personne ; `renvoi_cree` : n° de la commande de renvoi donné par une personne puis relu ; `transporteur_connu`, `colis_parti`,
+// `renvoi_expedie` : faits relus par le passage.
 export type IssueEtape =
-  | 'accepte' | 'refuse_sur' | 'ambigu' | 'job_en_cours' | 'job_fini' | 'job_echec' | 'futurlog_fait' | 'futurlog_trop_tard' | 'repris';
-export interface Suite { etape: EtapeGeste | null; etat: EtatGeste; detail?: DetailEchec | DetailClos | 'repris' | `${EtapeGeste}_ambigu` }
+  | 'accepte' | 'refuse_sur' | 'ambigu' | 'job_en_cours' | 'job_fini' | 'job_echec' | 'futurlog_fait' | 'futurlog_trop_tard' | 'repris'
+  | 'sans_preuve' | 'shopify_annule' | 'renvoi_cree' | 'transporteur_connu' | 'colis_parti' | 'renvoi_expedie';
+// Revue H13 (M8) : ce qui suit une annulation faite ; absent = fiche de remboursement ouverte par le service.
+export type DetailFait = 'rembourse_par_annulation' | 'paiement_libere' | 'statut_financier_inattendu' | 'remboursement_a_faire';
+export interface Suite { etape: EtapeGeste | null; etat: EtatGeste; detail?: DetailEchec | DetailClos | DetailFait | 'repris' | `${EtapeGeste}_ambigu` }
 
 export function etapeInitiale(type: TypeGeste, voie: VoieGeste): EtapeGeste {
-  if (type === 'annulation' && (voie === 'cancelorder' || voie === 'ticket_f6')) return voie;
+  if (type === 'annulation' && voie === 'ticket_f6') return 'ticket_f6';
   if (type === 'adresse' && voie === 'ticket_f7') return 'ticket_f7';
   if (type === 'renvoi' && voie === 'ordercreate') return 'ordercreate';
   throw new Error('geste : voie hors geste');
 }
 
-const APPELS: readonly EtapeGeste[] = ['cancelorder', 'ordercancel_apres_cancelorder', 'ordercancel_apres_f6', 'ticket_f6', 'ticket_f7', 'ordercreate'];
+const APPELS: readonly EtapeGeste[] = ['ordercancel_apres_f6', 'ticket_f6', 'ticket_f7', 'ordercreate'];
+// Revue H13 (M10) : étapes `confirme` où une personne peut dire « Je reprends la main » (TABLE `repris`). Jamais une étape d'appel ni orderCancel
+// lancé (`ordercancel_job`) : une annulation demandée à Shopify ne se reprend pas, son issue est relue.
+export const ETAPES_REPRENABLES = ['annulation_shopify_main', 'attente_transporteur', 'renvoi_shopify_main', 'attente_expedition_renvoi'] as const satisfies readonly EtapeGeste[];
 const TABLE: Partial<Record<EtapeGeste, Partial<Record<IssueEtape, Suite>>>> = {
-  cancelorder: {
-    accepte: { etape: 'ordercancel_apres_cancelorder', etat: 'confirme' },
-    refuse_sur: { etape: 'ticket_f6', etat: 'confirme' }, // entrepôt MPO/MPM : seule Futurlog annule une commande transmise
-  },
-  ordercancel_apres_cancelorder: {
-    accepte: { etape: 'ordercancel_job', etat: 'confirme' },
-    refuse_sur: { etape: null, etat: 'echec', detail: 'annulee_futurlog_pas_shopify' }, // annuler dans Shopify à la main, sans rembourser
-  },
   ordercancel_apres_f6: {
     accepte: { etape: 'ordercancel_job', etat: 'confirme' },
     refuse_sur: { etape: null, etat: 'echec', detail: 'ordercancel_refuse' },
+    sans_preuve: { etape: 'annulation_shopify_main', etat: 'confirme' }, // une personne annule dans Shopify, sans rembourser
+  },
+  annulation_shopify_main: {
+    shopify_annule: { etape: null, etat: 'fait' }, // cancelledAt relu par le passage
+    repris: { etape: null, etat: 'sans_objet', detail: 'repris' },
   },
   ordercancel_job: {
     job_en_cours: { etape: 'ordercancel_job', etat: 'confirme' }, // relu au passage suivant, jamais un second orderCancel
@@ -354,13 +353,27 @@ const TABLE: Partial<Record<EtapeGeste, Partial<Record<IssueEtape, Suite>>>> = {
     refuse_sur: { etape: null, etat: 'echec', detail: 'ticket_f7_refuse' },
   },
   attente_constat_f7: {
-    futurlog_fait: { etape: null, etat: 'fait' },
+    futurlog_fait: { etape: 'attente_transporteur', etat: 'confirme' }, // T58 attend un transporteur connu (V8)
     futurlog_trop_tard: { etape: null, etat: 'trop_tard' },
     repris: { etape: null, etat: 'sans_objet', detail: 'repris' },
   },
+  attente_transporteur: {
+    transporteur_connu: { etape: null, etat: 'fait' }, // T58 planifiée avec le transporteur relu
+    colis_parti: { etape: null, etat: 'sans_objet', detail: 'colis_parti' }, // colis remis (40 ou plus) avant T58 : l'équipe, le suivi répondra
+    repris: { etape: null, etat: 'sans_objet', detail: 'repris' },
+  },
   ordercreate: {
-    accepte: { etape: null, etat: 'fait' },
+    accepte: { etape: 'attente_expedition_renvoi', etat: 'confirme' }, // T47 planifiée ; T48 à l'expédition
     refuse_sur: { etape: null, etat: 'echec', detail: 'ordercreate_refuse' },
+    sans_preuve: { etape: 'renvoi_shopify_main', etat: 'confirme' }, // une personne crée la commande de renvoi à 0 € et donne son n°
+  },
+  renvoi_shopify_main: {
+    renvoi_cree: { etape: 'attente_expedition_renvoi', etat: 'confirme' },
+    repris: { etape: null, etat: 'sans_objet', detail: 'repris' },
+  },
+  attente_expedition_renvoi: {
+    renvoi_expedie: { etape: null, etat: 'fait' }, // T48 planifiée
+    repris: { etape: null, etat: 'sans_objet', detail: 'repris' },
   },
 };
 
@@ -401,3 +414,93 @@ export function plafondsPermis(
   // À confirmer (D5) : une personne décide ; la fiche dit « Aucun plafond fixé » ou « plafond atteint ».
   return { permis: true, avertissement: atteint ? 'plafond_atteint' : vide ? 'aucun_plafond' : null };
 }
+
+// ---------- effet réel d'un réglage (H13 §3.3, corrections 5, 10, 15) ----------
+// Phrase affichée par la page Réglages pour une action, calculée par la MÊME porte que l'exécuteur (porteReponseGeste), jamais recopiée. Les conditions
+// qu'elle cite sont toutes des réglages visibles : arrêt, envoi réel, envoi depuis l'application, mode du passage planifié, disjoncteur des actions,
+// position, plafond, preuve du premier appel.
+// Réponse tirée de la base : `modeCron` reçoit le mode EFFECTIF du flux « Question produit » et `disjoncteurOuvert` son disjoncteur (sa porte est celle
+// d'un envoi automatique du flux).
+export type ActionReglee = TypeGeste | 'remboursement' | 'reponse_base';
+export interface EtatReglages {
+  position: PositionGeste;
+  arret: boolean;
+  envoiActif: boolean;
+  envoiManuelActif: boolean;
+  modeCron: 'ombre' | 'brouillon' | 'envoi';
+  disjoncteurOuvert: boolean;
+  plafondJour: number | null; // gestes_max_par_jour, renvois_max_par_jour, remboursement_auto_max_jour_centimes ou reponse_base_auto_max_jour
+  plafondUnite?: number | null; // remboursement_auto_max_centimes (remboursement seulement)
+  preuve?: boolean; // preuve du premier appel de l'action (remboursement : refundcreate)
+  versionApiPermise?: boolean; // remboursement : version de l'API écrite par le dernier passage permise (core/remboursement.ts versionApiPermise)
+  aujourdhui: number; // déjà fait aujourd'hui (nombre, ou centimes pour le remboursement)
+}
+export type CodeEffet =
+  | 'arret' | 'coupe' | 'ombre' | 'clic_impossible' | 'apres_clic' | 'a_vous_dans_shopify' | 'auto_envoi_coupe' | 'auto_mode' | 'auto_disjoncteur'
+  | 'auto_sans_preuve' | 'auto_version_api' | 'auto_sans_plafond' | 'auto_plafond_atteint' | 'auto';
+const centimesEnEuros = (c: number): string => `${Math.floor(c / 100)},${String(c % 100).padStart(2, '0')} €`;
+
+export function effetReel(action: ActionReglee, e: EtatReglages): { code: CodeEffet; phrase: string } {
+  const r = (code: CodeEffet, phrase: string) => ({ code, phrase });
+  const remb = action === 'remboursement';
+  const base = action === 'reponse_base';
+  if (e.arret) return r('arret', 'Arrêt demandé : rien ne part, les fiches attendent.');
+  if (e.position === 'coupe') return r('coupe', 'Coupé : le service ne prépare rien.');
+  const porte = porteReponseGeste(e.position, {
+    arret: e.arret, envoiManuelActif: e.envoiManuelActif, envoiActif: e.envoiActif, modePassage: e.modeCron, disjoncteurOuvert: e.disjoncteurOuvert,
+  }, true);
+  if (e.position === 'confirme') {
+    // Correction 5 : en ombre, aucune fiche réelle n'est préparée (la réponse tirée de la base est proposée dans la demande, flux à part). Revue de H13 :
+    // une fiche réelle déjà préparée (née quand le planifié était en brouillon ou en envoi) part encore au clic : le passage lancé par le clic est
+    // `manuels`, la porte « à confirmer » ne lit pas le mode du planifié (même porte que l'exécuteur ; testé des deux côtés).
+    if (e.modeCron === 'ombre' && !base) {
+      return r('ombre', porte.ouverte || remb
+        ? 'En ombre, le service ne prépare plus de nouvelle fiche ; une fiche déjà préparée agit encore au clic d’une personne.'
+        : 'En ombre, le service ne prépare plus de nouvelle fiche ; une fiche déjà préparée n’agit pas tant que les envois depuis l’application sont coupés.');
+    }
+    // Remboursement : sans la preuve du premier appel ou avec une version d'API non permise, le service ne rembourse jamais (remboursementPermis) ;
+    // porte « à confirmer » fermée (envois depuis l'application coupés) : « Je valide » reste possible, la personne rembourse elle-même (revue de H13).
+    if (remb && (e.preuve !== true || e.versionApiPermise !== true || !porte.ouverte)) {
+      return r('a_vous_dans_shopify', 'Préparé ; après votre validation, vous remboursez vous-même dans Shopify.');
+    }
+    if (!porte.ouverte) return r('clic_impossible', 'Préparé ; le clic est impossible tant que les envois depuis l’application sont coupés.');
+    if (remb) return r('apres_clic', 'Préparé ; après votre validation, le service rembourse au prochain créneau, une seule fois.');
+    return r('apres_clic', 'Préparé ; le service agit dans les minutes qui suivent votre clic.');
+  }
+  if (!porte.ouverte) {
+    if (porte.motif === 'envoi_coupe') return r('auto_envoi_coupe', 'Automatique demandé, mais l’envoi réel est coupé : rien ne part seul. Les fiches attendent un clic.');
+    if (porte.motif === 'mode_passage') {
+      return r('auto_mode', e.modeCron === 'ombre'
+        ? 'Automatique demandé, mais le passage planifié est en ombre : rien ne part seul.'
+        : 'Automatique demandé, mais le passage planifié n’est pas en envoi : rien ne part seul.');
+    }
+    return r('auto_disjoncteur', base
+      ? 'Automatique demandé, mais le disjoncteur « Question produit » est ouvert : rien ne part seul.'
+      : 'Automatique demandé, mais le disjoncteur des actions est ouvert : rien ne part seul.');
+  }
+  if (remb && e.preuve !== true) {
+    return r('auto_sans_preuve', 'Automatique demandé, mais le premier remboursement par le service n’est pas prouvé : les fiches attendent votre validation, puis vous remboursez dans Shopify.');
+  }
+  if (remb && e.versionApiPermise !== true) {
+    return r('auto_version_api', 'Automatique demandé, mais la version de l’API Shopify du dernier passage ne permet pas au service de rembourser : les fiches attendent votre validation, puis vous remboursez dans Shopify.');
+  }
+  if (e.plafondJour === null || (remb && (e.plafondUnite ?? null) === null)) {
+    return r('auto_sans_plafond', remb
+      ? 'Aucun remboursement ne part seul : plafond non fixé. Les fiches attendent votre validation.'
+      : 'Automatique demandé, mais aucun plafond n’est fixé : les fiches attendent un clic.');
+  }
+  if (e.aujourdhui >= e.plafondJour) return r('auto_plafond_atteint', 'Plafond du jour atteint : les suivantes attendent un clic jusqu’à demain.');
+  if (remb) {
+    return r('auto', `Le service rembourse seul les annulations qu’il a faites, ${centimesEnEuros(e.plafondUnite!)} par remboursement et ${centimesEnEuros(e.plafondJour)} par jour au plus (aujourd’hui : ${centimesEnEuros(e.aujourdhui)}) ; les autres fiches attendent votre validation.`);
+  }
+  if (base) {
+    return r('auto', `Le service répond seul, ${Math.min(e.plafondJour, PLAFOND_BASE_JOUR)} par jour au plus et ${PLAFOND_BASE_PASSAGE} par passage au plus (aujourd’hui : ${e.aujourdhui}).`);
+  }
+  if (action === 'adresse') {
+    return r('auto', `Dès que la nouvelle adresse est saisie dans Shopify, le service demande seul le changement à Futurlog, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}) ; tant qu’elle n’est pas saisie, la fiche attend.`);
+  }
+  return r('auto', `Le service agit seul, ${e.plafondJour} par jour au plus (aujourd’hui : ${e.aujourdhui}).`);
+}
+
+// Préparation réelle (correction 5) : jamais en ombre ; le passage planifié en ombre ne prépare que des fiches simulées.
+export const preparationReelle = (modeCron: 'ombre' | 'brouillon' | 'envoi'): boolean => modeCron !== 'ombre';

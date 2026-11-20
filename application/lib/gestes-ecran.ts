@@ -1,79 +1,176 @@
 // Actions préparées par le service (H12 b, lot F) : règle PURE du clic, partagée par la fiche (components/fiche-geste.tsx : le bouton n'est dessiné que
 // si le clic est permis, sinon la phrase dit pourquoi) et par les actions serveur (app/(app)/remboursements/commandes-geste.ts : même règle relue juste
 // avant d'écrire). Un clic compte comme « texte vu » (core/gestes.ts porteReponseGeste) : il n'est permis que si la porte de la réponse qu'il fera partir
-// est ouverte À CET INSTANT et si le service sait faire l'étape jusqu'au bout (preuves du lot 0, core/gestes.ts preuvesManquantes). Sinon rien n'est
-// écrit. Une fiche DÉJÀ confirmée dont la porte se ferme ensuite (pause, envois depuis l'application coupés) attend sa réouverture, puis l'exécuteur
+// est ouverte À CET INSTANT et si l'étape a une suite (`sans_suite` sinon). H13 : aucune preuve ne ferme plus un clic (une étape Shopify sans sa preuve
+// du premier appel est faite par une personne plus loin), aucun constat n'est fermé par le code. Sinon rien n'est écrit. Une fiche DÉJÀ confirmée dont la porte se ferme ensuite (pause, envois depuis l'application coupés) attend sa réouverture, puis l'exécuteur
 // relit tout avant d'agir ; coupée, elle revient à confirmer si rien n'a commencé (jobs/actions.ts avancerUnGeste). La fiche le dit (porteEnCours), jamais
 // « Je m'en occupe » porte fermée. Refuser, « Plus lieu d'être », « trop tard » et « Je reprends la main » ne font rien partir : toujours permis.
-import { constatFerme, etapeSuivante, porteReponseGeste, preuvesManquantes } from '../../core/gestes.ts';
-import type { EtapeGeste, MotifPorte, PositionGeste, TypeGeste } from '../../core/gestes.ts';
+import { etapeSuivante, porteReponseGeste } from '../../core/gestes.ts';
+import type { EtapeGeste, MotifPorte, PositionGeste, ReglagesPorte, TypeGeste } from '../../core/gestes.ts';
 import { ErreurModele, rendreNouveauDe } from '../../core/modeles.ts';
+import { cheminRemboursement, plafondRemboursement, versionApiPermise } from '../../core/remboursement.ts';
+import { CLES_PREUVES } from '../../core/gestes-positions.ts';
 
 export interface ReglagesClic {
   position: PositionGeste | null; // null : réglage illisible en base
   arret: boolean;
   envoiManuelActif: boolean;
+  // H13 : faits de la porte automatique (envoi_actif, mode_cron, disjoncteur_gestes, plafond du jour). Absents ou illisibles : jamais supposée ouverte.
+  envoiActif?: boolean;
+  modeCron?: 'ombre' | 'brouillon' | 'envoi' | null;
+  disjoncteurGestes?: boolean;
+  plafondJour?: number | null;
 }
-export type MotifClic = MotifPorte | 'position_illisible' | 'reglages_illisibles' | 'preuve_manquante' | 'reponse_non_montree';
-export type ClicPermis = { permis: true } | { permis: false; motif: MotifClic };
+export type MotifClic = MotifPorte | 'position_illisible' | 'reglages_illisibles' | 'sans_suite';
+// `confirmer` : la fiche est déjà à l'état « confirmé » sans clic (née en automatique) et attend un clic (correction 16) : bouton « confirmer ».
+export type ClicPermis = { permis: true; confirmer?: true } | { permis: false; motif: MotifClic };
+// Réglages d'une fiche lus par la page et par l'action serveur (store/reglages.ts reglagesAffiches, store/db.ts reglagesEnvoiManuel) : une valeur
+// illisible ne devient jamais une ouverture (position null, mode null, arrêt de sûreté ouvert, plafond null).
+export function reglagesClicDe(
+  type: TypeGeste, r: Readonly<Record<string, { effective: string | null } | undefined>>, m: { arret: boolean; actif: boolean },
+): ReglagesClic {
+  const v = (k: string): string | null => r[k]?.effective ?? null;
+  const plafond = v(type === 'renvoi' ? 'renvois_max_par_jour' : 'gestes_max_par_jour');
+  const mode = v('mode_cron');
+  return {
+    position: v(`geste_${type}`) as PositionGeste | null, arret: m.arret, envoiManuelActif: m.actif, envoiActif: v('envoi_actif') === 'oui',
+    modeCron: mode === 'ombre' || mode === 'brouillon' || mode === 'envoi' ? mode : null, disjoncteurGestes: v('disjoncteur_gestes') !== 'ferme',
+    plafondJour: plafond === null || plafond === 'aucun' ? null : Number(plafond),
+  };
+}
+// Qui rembourse une fiche (H13 §5.2, jobs/actions.ts rembourserUne) : le service seulement pour une fiche née d'une annulation qu'il a faite
+// (`gesteId`), règle exécutable, preuve du premier remboursement posée et version d'API permise ; « au clic » quand « Je valide » ouvre la porte
+// « à confirmer » (envois depuis l'application ouverts, sans pause) ; « seul » en automatique, porte automatique ouverte et deux plafonds posés.
+// Sinon une personne rembourse dans Shopify. La fiche le dit AVANT le clic : « Je valide » ne doit jamais faire partir de l'argent sans le nommer.
+// `rendue` (revue de H13) : le service a relu la commande juste avant de rembourser et refusé (montant changé, plusieurs paiements, déjà remboursé…) ;
+// la fiche porte ce code (`detail`, store/remboursements.ts rendreFicheAUnePersonne) et revient à une personne pour toujours : « Je l'ai fait » rendu.
+export type ModeRemboursement = 'personne' | 'rendue' | 'service_au_clic' | 'service_seul';
+export const parLeService = (m: ModeRemboursement): boolean => m === 'service_au_clic' || m === 'service_seul';
+// Vérification de H13 (constats 1 et 2) : même règle que l'exécuteur (core/remboursement.ts cheminRemboursement et plafondRemboursement). `seul`
+// seulement si le service passera : porte automatique ouverte et montant dans les deux plafonds (seule la somme du jour peut le faire attendre
+// demain) ; une fiche validée garde la porte automatique quand « à confirmer » est fermée ; sinon « Je l'ai fait » reste à une personne.
+// `montantProposeCentimes` absent (undefined) : suite d'une annulation, montant pas encore connu, seuls les plafonds posés comptent.
+export function modeRemboursement(
+  f: { gesteId: number | null; regle: string; detail?: string | null; montantProposeCentimes?: number | null; valideePar?: string | null },
+  r: Readonly<Record<string, { effective: string | null } | undefined>>, m: { arret: boolean; actif: boolean }, versionApi: string | null,
+): ModeRemboursement {
+  const v = (k: string): string | null => r[k]?.effective ?? null;
+  if ((f.detail ?? null) !== null) return 'rendue';
+  if (f.gesteId === null || f.regle !== 'annulation_avant_expedition' || v('preuve_refundcreate') !== 'oui' || !versionApiPermise(versionApi)) return 'personne';
+  if (f.montantProposeCentimes === null) return 'personne'; // montant absent : l'exécuteur la rend à une personne
+  const position = v('geste_remboursement');
+  if (position !== 'coupe' && position !== 'confirme' && position !== 'auto') return 'personne';
+  const mode = v('mode_cron');
+  const porte: ReglagesPorte = {
+    arret: m.arret, envoiManuelActif: m.actif, envoiActif: v('envoi_actif') === 'oui', modePassage: mode === 'envoi' || mode === 'brouillon' || mode === 'ombre' ? mode : 'ombre',
+    disjoncteurOuvert: v('disjoncteur_gestes') !== 'ferme',
+  };
+  const plafond = (k: string): number | null => { const x = v(k); return x === null || x === 'aucun' || !/^\d+$/.test(x) ? null : Number(x); };
+  const plafonds = { parRemboursementCentimes: plafond('remboursement_auto_max_centimes'), parJourCentimes: plafond('remboursement_auto_max_jour_centimes') };
+  const dansLesPlafonds = f.montantProposeCentimes === undefined
+    ? plafonds.parRemboursementCentimes !== null && plafonds.parJourCentimes !== null
+    : plafondRemboursement(f.montantProposeCentimes, plafonds, 0) === null;
+  const vu = (f.valideePar ?? null) !== null;
+  const seul = cheminRemboursement(position, false, porte);
+  if (!vu && seul.ouverte && seul.position === 'auto' && dansLesPlafonds) return 'service_seul';
+  const clic = cheminRemboursement(position, true, porte);
+  if (clic.ouverte && clic.position === 'confirme') return 'service_au_clic';
+  if (clic.ouverte && clic.position === 'auto' && dansLesPlafonds) return 'service_seul';
+  return 'personne';
+}
+// Revue H13 (M12) : « Ce que je vais faire » d'une annulation suit les réglages lus à l'affichage : qui annule dans Shopify (preuve du premier
+// orderCancel posée : le service ; absente : une personne), et qui rembourse (position du remboursement, même règle que la fiche de remboursement).
+export interface SuiteAnnulation { annulation: 'service' | 'personne'; remboursement: 'coupe' | Exclude<ModeRemboursement, 'rendue'> }
+export function suiteAnnulation(
+  r: Readonly<Record<string, { effective: string | null } | undefined>>, m: { arret: boolean; actif: boolean }, versionApi: string | null,
+): SuiteAnnulation {
+  const position = r.geste_remboursement?.effective ?? null;
+  const mode = modeRemboursement({ gesteId: 0, regle: 'annulation_avant_expedition' }, r, m, versionApi);
+  return {
+    annulation: r[CLES_PREUVES.ordercancel]?.effective === 'oui' ? 'service' : 'personne',
+    remboursement: position === null || position === 'coupe' ? 'coupe' : mode === 'rendue' ? 'personne' : mode,
+  };
+}
+
+// Premières étapes d'une action : rien n'a encore été demandé ni appelé (store/gestes.ts confirmerGeste n'accepte que celles-là sans clic).
+const ETAPES_INITIALES: readonly (EtapeGeste | null)[] = ['ticket_f6', 'ticket_f7', 'ordercreate'];
+// Porte automatique à l'affichage, avec les mêmes réglages que l'exécuteur (core/gestes.ts porteReponseGeste, jobs/actions.ts : plafond absent = la fiche
+// attend un clic). Un fait absent ferme.
+export function porteAutoOuverte(r: ReglagesClic): boolean {
+  if (r.position !== 'auto' || r.plafondJour === undefined || r.plafondJour === null || r.modeCron === undefined || r.modeCron === null) return false;
+  return porteReponseGeste('auto', { arret: r.arret, envoiManuelActif: r.envoiManuelActif, envoiActif: r.envoiActif === true, modePassage: r.modeCron, disjoncteurOuvert: r.disjoncteurGestes !== false }, true).ouverte;
+}
 
 // `confirmer` : clic sur une fiche à confirmer (étape = première étape du geste) ; `futurlog_fait` : constat qui fait partir la suite (T58, ou
 // l'annulation dans Shopify après F6). `etape` : étape lue sur la fiche.
-export function clicPermis(type: TypeGeste, etape: EtapeGeste | null, clic: 'confirmer' | 'futurlog_fait', r: ReglagesClic | null): ClicPermis {
+// Clic d'une personne : position « confirmé » relue (le passage lancé par le clic est `manuels`, la porte automatique n'y joue pas : l'écran passe
+// `envoiActif: false` et le disjoncteur fermé, qui ne comptent que pour l'automatique).
+export function clicPermis(_type: TypeGeste, etape: EtapeGeste | null, clic: 'confirmer' | 'futurlog_fait', r: ReglagesClic | null): ClicPermis {
   if (r === null) return { permis: false, motif: 'reglages_illisibles' };
   if (r.position === null) return { permis: false, motif: 'position_illisible' };
-  const porte = porteReponseGeste(type, r.position, { arret: r.arret, envoiManuelActif: r.envoiManuelActif, envoiActif: false, modePassage: 'manuels', disjoncteurOuvert: true }, true);
+  // H13 : le clic d'une personne vaut « à confirmer », même en position automatique (jobs/actions.ts porteDe juge pareil une fiche cliquée).
+  const porte = porteReponseGeste(r.position === 'auto' ? 'confirme' : r.position, { arret: r.arret, envoiManuelActif: r.envoiManuelActif, envoiActif: false, modePassage: 'manuels', disjoncteurOuvert: false }, true);
   if (!porte.ouverte) return { permis: false, motif: porte.motif };
-  if (etape === null) return { permis: false, motif: 'preuve_manquante' };
-  const etapes: EtapeGeste[] = [etape];
+  if (etape === null) return { permis: false, motif: 'sans_suite' };
   if (clic === 'futurlog_fait') {
-    // Constat qui vaudrait « texte vu » d'une réponse que la fiche ne peut pas montrer en entier (T58 sans transporteur) : fermé, motif nommé.
-    const ferme = constatFerme(etape, 'futurlog_fait');
-    if (ferme !== null) return { permis: false, motif: ferme };
-    let suite: EtapeGeste | null;
     try {
-      suite = etapeSuivante(etape, 'futurlog_fait').etape;
+      etapeSuivante(etape, 'futurlog_fait');
     } catch {
-      return { permis: false, motif: 'preuve_manquante' }; // étape sans constat : rien à faire partir
+      return { permis: false, motif: 'sans_suite' }; // étape sans constat : rien à faire partir
     }
-    if (suite !== null) etapes.push(suite);
   }
-  return etapes.some((e) => preuvesManquantes(e).length > 0) ? { permis: false, motif: 'preuve_manquante' } : { permis: true };
+  return { permis: true };
 }
 
 // Porte d'une fiche déjà confirmée (`confirme`) ou d'un constat posé et pas encore traité, À L'AFFICHAGE, sans les preuves (le clic est déjà donné) :
 // ce que l'exécuteur relira au passage. `envoiManuel` : faux pour un constat (jobs/actions.ts avancerUnGeste le traite avant la porte de la réponse,
 // seuls la pause et la position l'arrêtent).
-export function porteEnCours(type: TypeGeste, r: ReglagesClic | null, envoiManuel: boolean): ClicPermis {
+export function porteEnCours(_type: TypeGeste, r: ReglagesClic | null, envoiManuel: boolean): ClicPermis {
   if (r === null) return { permis: false, motif: 'reglages_illisibles' };
   if (r.position === null) return { permis: false, motif: 'position_illisible' };
   if (r.position === 'coupe') return { permis: false, motif: 'position_coupee' };
   if (r.arret) return { permis: false, motif: 'arret' };
   if (!envoiManuel) return { permis: true };
-  const porte = porteReponseGeste(type, r.position, { arret: r.arret, envoiManuelActif: r.envoiManuelActif, envoiActif: false, modePassage: 'manuels', disjoncteurOuvert: true }, true);
+  const porte = porteReponseGeste(r.position === 'auto' ? 'confirme' : r.position, { arret: r.arret, envoiManuelActif: r.envoiManuelActif, envoiActif: false, modePassage: 'manuels', disjoncteurOuvert: false }, true);
   return porte.ouverte ? { permis: true } : { permis: false, motif: porte.motif };
 }
 
 // Ce que la fiche dit selon son état (lib/gestes-page.ts) : à confirmer → règle du clic ; en attente sans constat → constat « Futurlog a fait » ;
 // confirmée → porte de la réponse à l'affichage ; constat posé pas encore traité → pause et position seulement ; simulée ou close → rien.
 export function clicDeFiche(
-  g: { type: TypeGeste; etape: EtapeGeste | null; etat: string; constat: string | null; simule: boolean }, r: ReglagesClic | null,
+  g: { type: TypeGeste; etape: EtapeGeste | null; etat: string; constat: string | null; simule: boolean; confirmePar?: string | null; ticketId?: number | null },
+  r: ReglagesClic | null,
 ): ClicPermis | null {
   if (g.simule) return null;
   if (g.etat === 'a_confirmer') return clicPermis(g.type, g.etape, 'confirmer', r);
   if (g.etat === 'attente_futurlog' && g.constat === null) return clicPermis(g.type, g.etape, 'futurlog_fait', r);
+  // Correction 16 : fiche née en automatique, rien commencé, porte automatique fermée à l'instant (ou position redescendue) : le bouton dépend de la
+  // porte relue, pas de l'état ; il passe par la porte « à confirmer » (S-3).
+  if (g.etat === 'confirme' && g.confirmePar === null && (g.ticketId ?? null) === null && g.constat === null && ETAPES_INITIALES.includes(g.etape)
+    && r !== null && !porteAutoOuverte(r)) {
+    const c = clicPermis(g.type, g.etape, 'confirmer', r);
+    return c.permis ? { permis: true, confirmer: true } : c;
+  }
+  // Fiche automatique sans clic, porte automatique ouverte : le service s'en occupe seul, quels que soient les envois depuis l'application.
+  if (g.etat === 'confirme' && g.confirmePar === null && r !== null && porteAutoOuverte(r)) return { permis: true };
   if (g.etat === 'confirme') return porteEnCours(g.type, r, true);
   if (g.etat === 'attente_futurlog') return porteEnCours(g.type, r, false);
   return null;
 }
 
-// Réponse à la cliente que la fiche montre AVANT le clic qui la fait partir (le clic vaut « texte vu »). Annulation à l'état 1 : aucune (T53 n'est pas
-// encore planifiée, H12-T53-PLANIFICATION : la fiche de remboursement la montre comme modèle) ; changement d'adresse : T58, jamais rendable sur l'écran
-// (transporteur inconnu), donc le constat qui la ferait partir est fermé (core/gestes.ts constatFerme).
+// Réponse à la cliente que la fiche montre AVANT le clic qui la fait partir (le clic vaut « texte vu »). Annulation : T54 au clic ; T53 est montrée
+// sur la fiche de remboursement et part seule quand le remboursement est relu dans Shopify (lot X, lib/gestes-page.ts reponsesT53) ; renvoi : T47 au
+// clic ; changement d'adresse : T58, montrée pendant l'attente de Futurlog, rendue quand le transporteur est connu (jobs/actions.ts relireTransporteur).
 export type QuandPart = 'clic' | 'constat' | 'remboursement';
 export interface ReponseAttendue { code: 'T54' | 'T58' | 'T47' | 'T53'; quand: QuandPart }
-export function reponseDeFiche(g: { type: TypeGeste; voie: string; etat: string; constat: string | null; simule: boolean }): ReponseAttendue | null {
+export function reponseDeFiche(
+  g: { type: TypeGeste; voie: string; etat: string; constat: string | null; simule: boolean; etape?: EtapeGeste | null; confirmePar?: string | null },
+): ReponseAttendue | null {
   if (g.simule) return null;
+  // H13 : fiche née en automatique, sans clic, à l'étape initiale : son clic (correction 16) fera partir la même réponse ; montrée avant lui.
+  const autoSansClic = g.etat === 'confirme' && g.confirmePar === null && g.etape !== undefined && ETAPES_INITIALES.includes(g.etape);
+  if (autoSansClic && g.voie === 'ticket_f6') return { code: 'T54', quand: 'clic' };
+  if (autoSansClic && g.voie === 'ordercreate') return { code: 'T47', quand: 'clic' };
   if (g.etat === 'a_confirmer' && g.voie === 'ticket_f6') return { code: 'T54', quand: 'clic' };
   if (g.etat === 'a_confirmer' && g.voie === 'ordercreate') return { code: 'T47', quand: 'clic' };
   if (g.etat === 'attente_futurlog' && g.constat === null && g.type === 'adresse') return { code: 'T58', quand: 'constat' };

@@ -28,6 +28,9 @@ const listeDe = (contrainte: string): string[] => {
   const m = new RegExp(`"${contrainte}" CHECK \\([^)]*?in \\(([^)]*)\\)`).exec(instructions.join('\n'));
   return [...(m?.[1] ?? '').matchAll(/'(\w+)'/g)].map((x) => x[1]!);
 };
+// H13 : 0053 pose une clé étrangère envois.reponse_base_id vers reponses_base ; son retour arrière passe d'abord (ordre inverse des migrations).
+const retourArriere53 = readFileSync(new URL('./migrations/0053_h13_actions.sql', import.meta.url), 'utf8').split('\n')
+  .filter((l) => /^--\s+(DELETE FROM|ALTER TABLE|DROP TABLE|DROP INDEX|CREATE UNIQUE INDEX) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
 const retourArriere = SQL.split('\n').filter((l) => /^--\s+(DELETE FROM|ALTER TABLE|UPDATE|DROP TABLE) /.test(l)).map((l) => l.replace(/^--\s+/, ''));
 
 const BRUTE = process.env.SAV_TEST_DATABASE_URL;
@@ -66,12 +69,12 @@ describe('migration 0050 : fichier et journal', () => {
 });
 
 describe('réglages de la base de connaissance (sans base)', () => {
-  it('absents = coupés ; geste_reponse_base : coupe, confirme ; auto refusé (non construit) ; valeur inconnue refusée', () => {
+  it('absents = coupés ; geste_reponse_base : coupe, confirme, auto (H13 : plus de refus « non construit ») ; valeur inconnue refusée', () => {
     assert.equal(valeurEffective('geste_reponse_base', null), 'coupe');
     assert.equal(valeurEffective('connaissance_recherche_active', null), 'non');
     assert.equal(valeurEffective('connaissance_recherches_par_execution', null), '20');
     assert.equal(validerReglage('geste_reponse_base', 'confirme'), 'confirme');
-    assert.throws(() => validerReglage('geste_reponse_base', 'auto'), (e) => e instanceof RefusReglage && e.code === 'auto_non_construit');
+    assert.equal(validerReglage('geste_reponse_base', 'auto'), 'auto');
     assert.throws(() => validerReglage('geste_reponse_base', 'Confirme'), (e) => e instanceof RefusReglage && e.code === 'valeur_invalide');
     assert.throws(() => validerReglage('connaissance_recherches_par_execution', '0'), (e) => e instanceof RefusReglage && e.code === 'valeur_invalide');
     assert.equal(validerReglage('connaissance_recherches_par_execution', '100'), '100');
@@ -103,7 +106,7 @@ describe('base de connaissance sur base jetable', { skip: URL_BASE ? false : 'SA
     await creerInformation(base.db, { origine: 'equipe', sujet: 'Kits', question: 'Combien de pads ?', reponse: 'Dix pads.', sources: [], auteur: MYRIAM });
     const ANNULER = new Error('annuler');
     await assert.rejects(base.sql.begin(async (tx) => {
-      for (const q of retourArriere) await tx.unsafe(q);
+      for (const q of [...retourArriere53, ...retourArriere]) await tx.unsafe(q);
       for (const t of ['connaissance_entrees', 'connaissance_versions', 'connaissance_questions', 'reponses_base']) {
         assert.equal((await tx`select to_regclass(${t}) as r`)[0]!.r, null, t);
       }
@@ -337,7 +340,8 @@ describe('base de connaissance sur base jetable', { skip: URL_BASE ? false : 'SA
     await assert.rejects(changerReglage(base.db, { ...d, role: 'equipe', cle: 'geste_reponse_base', valeur: 'confirme' }), (e) => e instanceof RefusReglage && e.code === 'reserve_admin');
     await changerReglage(base.db, { ...d, role: 'admin', cle: 'connaissance_ombre_active', valeur: 'oui' });
     await assert.rejects(changerReglage(base.db, { ...d, role: 'equipe', cle: 'connaissance_ombre_active', valeur: 'non' }), (e) => e instanceof RefusReglage && e.code === 'reserve_admin');
-    await assert.rejects(changerReglage(base.db, { ...d, role: 'admin', cle: 'geste_reponse_base', valeur: 'auto' }), (e) => e instanceof RefusReglage && e.code === 'auto_non_construit');
+    // Revue de H13 : automatique non disponible (core/gestes-positions.ts AUTOMATIQUE_NON_DISPONIBLE), refusé même avec le panneau ; le geste reste coupé.
+    await assert.rejects(changerReglage(base.db, { ...d, role: 'admin', cle: 'geste_reponse_base', valeur: 'auto', panneau: true }), (e) => e instanceof RefusReglage && e.code === 'non_disponible');
     const r = await lireReglagesConnaissance(base.db);
     assert.deepEqual(r, { fiches: false, recherche: false, recherchesParExecution: 20, ombre: true, geste: 'coupe' });
     await base.sql`insert into parametres (cle, valeur) values ('connaissance_fiches_actives', 'Oui') on conflict (cle) do update set valeur = excluded.valeur`;

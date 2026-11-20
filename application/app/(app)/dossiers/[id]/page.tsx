@@ -62,7 +62,8 @@ import { annulerValidationRemboursement, refuserRemboursement, remboursementFait
 import type { SousCategorieLue } from '../../../../../store/sous-categories-lues.ts';
 import { gestesDuDossier } from '../../../../../store/gestes.ts';
 import type { GesteLu } from '../../../../../store/gestes.ts';
-import { lireGestesAffiches, reponsesT53 } from '../../../../lib/gestes-page.ts';
+import { lireGestesAffiches, modesDesFiches, reponsesT53 } from '../../../../lib/gestes-page.ts';
+import type { ModeDeFiche } from '../../../../lib/gestes-page.ts';
 import type { ReponseRendue } from '../../../../lib/gestes-ecran.ts';
 import type { GesteAffiche } from '../../../../lib/gestes-page.ts';
 import { BlocGestesDemande, FicheGeste } from '../../../../components/fiche-geste.tsx';
@@ -126,13 +127,13 @@ async function FicheValidationLue({ p, lecture, filId, boite }: { p: PropsFiche;
 
 // Fiches de feu vert du remboursement de la demande (H9, tranche 5) : réelles avec leurs gestes, d'essai sans geste. Lecture en échec : dite, jamais une 500
 // (components/fiche-remboursement.tsx BlocRemboursementsDemande).
-function Remboursements({ fiches, dossierId, retour, maintenant, moi, admin, t53 }: { fiches: FicheLue[] | null; dossierId: number; retour: string | null; maintenant: Date; moi: string; admin: boolean; t53: Map<number, ReponseRendue> }) {
+function Remboursements({ fiches, dossierId, retour, maintenant, moi, admin, t53, modes }: { fiches: FicheLue[] | null; dossierId: number; retour: string | null; maintenant: Date; moi: string; admin: boolean; t53: Map<number, ReponseRendue>; modes: Map<number, ModeDeFiche> }) {
   const handle = process.env.SHOPIFY_STORE_HANDLE ?? '';
   return (
     <BlocRemboursementsDemande fiches={fiches} retour={retour} fiche={(f) => (
       <li key={f.id}>
         <FicheRemboursement f={f} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: f.commande })} retour={`/dossiers/${dossierId}`}
-          quand={(d) => quand(d, maintenant)} actions={{ valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait, annuler: annulerValidationRemboursement, sansObjet: remboursementSansObjet }} moi={moi} admin={admin} reponseApres={t53.get(f.id) ?? null} />
+          quand={(d) => quand(d, maintenant)} actions={{ valider: validerRemboursement, refuser: refuserRemboursement, faite: remboursementFait, annuler: annulerValidationRemboursement, sansObjet: remboursementSansObjet }} moi={moi} admin={admin} reponseApres={t53.get(f.id) ?? null} mode={modes.get(f.id)?.mode ?? 'personne'} rendue={modes.get(f.id)?.detail ?? null} />
       </li>
     )} />
   );
@@ -148,7 +149,7 @@ function Actions({ gestes, dossierId, retour, maintenant }: { gestes: GesteAffic
       const a = parId.get(g.id)!;
       return (
         <li key={g.id}>
-          <FicheGeste g={g} clic={a.clic} reponse={a.reponse} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: g.commande })} retour={`/dossiers/${dossierId}`}
+          <FicheGeste g={g} clic={a.clic} reponse={a.reponse} suiteAnnulation={a.suiteAnnulation} lienShopify={adresseShopify(handle, { type: 'commande_numero', numero: g.commande })} retour={`/dossiers/${dossierId}`}
             quand={(d) => quand(d, maintenant)} actions={{ confirmer: confirmerAction, refuser: refuserAction, sansObjet: sansObjetAction, constater: constaterAction }} />
         </li>
       );
@@ -244,6 +245,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const fichesRemboursement = await fichesDuDossier(db, d.id).catch(() => null);
   const gestesDemande = await gestesDuDossier(db, d.id).then((l) => lireGestesAffiches(db, l)).catch(() => null);
   const t53 = fichesRemboursement === null ? new Map<number, ReponseRendue>() : await reponsesT53(db, fichesRemboursement).catch(() => new Map<number, ReponseRendue>());
+  const modes = fichesRemboursement === null ? new Map<number, ModeDeFiche>() : await modesDesFiches(db, fichesRemboursement);
   const [validations, offres, envoiF2, envoiF3] = await Promise.all([
     validationsDuDossier(db, d.id).catch(() => []),
     Promise.all(filsReponse.map(async (f) => ({ f, o: ficheDeDecision(await derniereDecisionDuFil(db, d.id, f).catch(() => null)) }))),
@@ -279,7 +281,7 @@ export default async function Demande({ params, searchParams }: { params: Promis
         enquete={enquete === null ? null : <EnqueteVerifiee e={enquete} />}
         demander={agentActif ? <DemanderSurLaDemande dossierId={d.id} /> : null}
         autres={autres.length === 0 && !lies ? null : <><Rattachements {...rattachements} />{autres.length > 0 && <AutresDemandes demandes={autres} maintenant={maintenant} />}</>}
-        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} /></>}
+        remboursement={<><Actions gestes={gestesDemande} dossierId={d.id} retour={typeof recherche.action === 'string' ? recherche.action : null} maintenant={maintenant} /><Remboursements fiches={fichesRemboursement} dossierId={d.id} retour={typeof recherche.remboursement === 'string' ? recherche.remboursement : null} maintenant={maintenant} moi={adresse} admin={role === 'admin'} t53={t53} modes={modes} /></>}
         validation={<Suspense fallback={<FicheValidation {...ficheProps} offre={null} />}><FicheValidationLue p={ficheProps} lecture={lecture} filId={offre?.f ?? null} boite={boiteSav(process.env)?.toLowerCase() ?? null} /></Suspense>}
         service={<CartesService cartes={cartes} dossierId={d.id} maintenant={maintenant} retour={avisRetour}
           reponseSimulee={laisseeParLaCarte && lues.length > 0 && fils.length > 0 ? <Suspense fallback={null}><ReponseSimuleeLue x={x} fil={valeurFil(lues[lues.length - 1]!.filId)} /></Suspense> : null} />}

@@ -39,8 +39,12 @@ export const passages = pgTable('passages', {
   planifie: boolean('planifie').notNull().default(false), // lancé par le cron ou le déclencheur externe (jamais un lancement manuel) : un seul passage planifié réussi par créneau
   comptes: jsonb('comptes').$type<Record<string, number>>(),
   erreur: text('erreur'),
+  // Migration 0053 (H13, correction 7) : version de l'API Shopify utilisée par ce passage (écrite par le passage, jamais un réglage) ; la page Réglages
+  // affiche la dernière relue, jamais sa propre variable d'environnement.
+  versionApiShopify: text('version_api_shopify'),
 }, (t) => [
   check('passages_statut', sql`${t.statut} in (${liste(STATUTS_PASSAGE)})`),
+  check('passages_version_api_shopify', sql`${t.versionApiShopify} is null or ${t.versionApiShopify} ~ '^[0-9]{4}-[0-9]{2}$'`),
   check('passages_erreur_courte', sql`char_length(${t.erreur}) <= 200`),
   check('passages_mode', sql`${t.mode} in (${liste(MODES_PASSAGE)})`),
 ]);
@@ -297,8 +301,12 @@ export const envois = pgTable('envois', {
   // Empreinte du contenu du modèle rendu pour l'envoi (sha256 du .md, fichier ou version en base, core/modeles.ts), posée avec `prevu`
   // (lot L5a). null : ligne d'avant 0013, ou jamais tentée.
   modeleEmpreinte: text('modele_empreinte'),
+  // Migration 0053 (H13, K8) : réponse tirée de la base planifiée (code `BASE`) : la ligne reponses_base relue par son id à l'envoi (clé étrangère
+  // écrite dans la migration ; pas de .references ici : store/schema-connaissance.ts importe ce fichier).
+  reponseBaseId: integer('reponse_base_id'),
 }, (t) => [
   unique('envois_fil_code').on(t.filId, t.codeMessage),
+  check('envois_reponse_base', sql`${t.codeMessage} <> 'BASE' or ${t.reponseBaseId} is not null`),
   check('envois_statut', sql`${t.statut} in (${liste(STATUTS_ENVOI)})`),
   check('envois_detail_court', sql`char_length(${t.detail}) <= 200`),
   index('envois_demandeur').on(t.demandeurHache),

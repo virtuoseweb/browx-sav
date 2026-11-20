@@ -8,6 +8,7 @@ import { auth, autorisee } from '../../../auth.ts';
 import { adressesAutorisees } from '../../../lib/acces.ts';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur, lancerPassage } from '../../../lib/declencheur.ts';
+import { eurosEnCentimes } from '../../../lib/actions-reglages.ts';
 import { RefusReglage, changerReglage, destinatairesCanoniques, journaliserLancement, noterIssueLancement, roleDe } from '../../../../store/reglages.ts';
 import type { IssueLancement, Role } from '../../../../store/reglages.ts';
 
@@ -30,9 +31,14 @@ export async function changer(f: FormData): Promise<void> {
   let cible: string;
   try {
     // Destinataires des alertes : la saisie (une adresse par ligne) est mise sous la forme canonique que lit le moteur avant la validation du magasin.
-    const valeur = cle === 'alertes_destinataires' ? destinatairesCanoniques(champ(f, 'valeur')) : champ(f, 'valeur');
+    // H13 : un plafond d'argent se saisit en euros (champ `euros`), converti ici en centimes ; le magasin juge la valeur (lib/actions-reglages.ts).
+    const valeur = cle === 'alertes_destinataires' ? destinatairesCanoniques(champ(f, 'valeur'))
+      : cle.endsWith('_centimes') && f.get('euros') !== null ? eurosEnCentimes(champ(f, 'euros')) : champ(f, 'valeur');
     const issue = await changerReglage(base().db, {
       auteur: adresse, role, cle, valeur, confirme: champ(f, 'confirme') === 'oui', verifie: champ(f, 'verifie') === 'oui',
+      // H13 : panneau « Ce qui partira seul » coché (position automatique, plafond, preuve du premier appel). Aucun chiffre de mesure n'est lu dans le
+      // formulaire (falsifiable) : la page n'en affiche pas, le journal dit « aucune mesure affichée » (suite H13-PANNEAU-MESURE).
+      panneau: champ(f, 'panneau') === 'oui', mesure: null,
       equipe: adressesAutorisees(process.env.ADRESSES_AUTORISEES), // alertes_destinataires : adresses de l'équipe seulement (store/reglages.ts)
     });
     cible = `/reglages?${issue.issue === 'change' ? 'fait' : 'inchange'}=${encodeURIComponent(cle)}`;

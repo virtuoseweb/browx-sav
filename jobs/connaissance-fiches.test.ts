@@ -62,7 +62,7 @@ describe('relevé des fiches Shopify sur Postgres', { skip: URL_BASE ? false : '
   beforeEach(async () => {
     reessaisShopify.max = 0;
     reessaisShopify.attenteBaseMs = 0;
-    await base.sql`truncate reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions`;
+    await base.sql`truncate reponses_base, connaissance_versions, connaissance_entrees, connaissance_questions cascade`;
     await base.sql`delete from curseurs where cle = ${CLE_CURSEUR_FICHES}`;
     await base.sql`delete from parametres where cle = 'connaissance_fiches_actives'`;
   });

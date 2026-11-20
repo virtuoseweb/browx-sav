@@ -10,8 +10,10 @@ import type { Base } from './db.ts';
 import {
   bilanFiches, creerFiche, creerFicheSimulee, dossiersAvecFicheOuverte, ESSAIS_MAX, fichesDuDossier, fichesOuvertes, lireFiche, lireListeRemboursements, marquerFaite, nombreAValider, refuserFiche,
   validerFiche, annulerValidation, classerSansObjet, CLE_SANS_OBJET, CLE_VALIDATION_ANNULEE,
+  issueRemboursementService, rattacherFicheAnnulation, reserverRemboursement, sommeServiceDuJour,
 } from './remboursements.ts';
 import { dossiersEnAttente } from './attentes.ts';
+import { creerGeste } from './gestes.ts';
 import { closEnSql, depotDossiers, estClos, requeteCloreInactifs } from './dossiers.ts';
 import { dossiers as tDossiers } from './schema.ts';
 
@@ -417,5 +419,93 @@ describe('fiches de remboursement (tranche 5) sur base jetable', { skip: URL_BAS
     }), (e) => e === ANNULER);
     assert.deepEqual((await lireFiche(base.db, f.id))!.manques, ['commande_non_payee']);
     assert.equal((await base.sql`select count(*)::int as n from drizzle.__drizzle_migrations where created_at = 1796900000000`)[0]!.n, 1);
+  });
+
+  // H13 : remboursement par le service. Un geste d'annulation RÉEL (clé étrangère geste_id) ; écritures par le vrai module, deux connexions pour la course.
+  async function annulationDuService(dossierId: number, commande = '#15432'): Promise<number> {
+    const [p] = await base.sql`insert into passages (statut, mode) values ('reussi', 'ombre') returning id`;
+    const fil = (++n).toString(16).padStart(16, 'e');
+    await base.sql`insert into fils (id, etat) values (${fil}, 'AUTO')`;
+    const [x] = await base.sql`insert into decisions (passage_id, fil_id, message_gmail, version_routeur, route, route_aujourdhui, actions, motif, regle, urgente, dossier_id, decide_le)
+      values (${p!.id}, ${fil}, ${`m${n}`}, 'v', 'exception', 'exception', '[]'::jsonb, 'intention_annulation_sans_flux', '§3.1', false, ${dossierId}, now()) returning id`;
+    const g = await creerGeste(base.db, { dossierId, decisionId: x!.id as number, filId: fil, messageGmail: `m${n}`, commande, type: 'annulation', voie: 'ticket_f6', position: 'auto' });
+    return g.id;
+  }
+  const H13_MONTANTS = { totalPaye: 2990, portInitial: 0, dejaRembourse: 0 };
+  const DEBUT = new Date('2026-11-20T00:00:00Z');
+  const MAINTENANT = new Date('2026-11-20T10:00:00Z');
+
+  it('H13 : rattacher crée la fiche liée au geste ; second appel : liée ; fiche « sans règle » à valider : requalifiée ; autre règle ouverte : conflit nommé', async () => {
+    const d = await dossier();
+    const g = await annulationDuService(d);
+    const a = await rattacherFicheAnnulation(base.db, { dossierId: d, commande: '#15432', gesteId: g, montants: H13_MONTANTS });
+    assert.equal('issue' in a && a.issue, 'creee');
+    const f = (await base.sql`select regle, geste_id, montant_propose_centimes, etat from fiches_remboursement`)[0]!;
+    assert.deepEqual([f.regle, f.geste_id, f.etat], ['annulation_avant_expedition', g, 'a_valider']);
+    assert.deepEqual(await rattacherFicheAnnulation(base.db, { dossierId: d, commande: '#15432', gesteId: g, montants: H13_MONTANTS }), { conflit: 'fiche_tenue', id: (a as { id: number }).id }, 'déjà liée : tenue');
+    const e = await dossier();
+    const s = await creerFiche(base.db, { dossierId: e, commande: '#15433', regle: 'sans_regle', simulee: false, montants: {} });
+    const g2 = await annulationDuService(e, '#15433');
+    assert.deepEqual(await rattacherFicheAnnulation(base.db, { dossierId: e, commande: '#15433', gesteId: g2, montants: H13_MONTANTS }), { issue: 'requalifiee', id: s.id });
+    assert.deepEqual((await base.sql`select regle, geste_id from fiches_remboursement where id = ${s.id}`)[0], { regle: 'annulation_avant_expedition', geste_id: g2 });
+    const h = await dossier();
+    const autreRegle = await creerFiche(base.db, { dossierId: h, commande: '#15434', regle: 'non_retire_revenu', simulee: false, montants: TOUT });
+    const g3 = await annulationDuService(h, '#15434');
+    assert.deepEqual(await rattacherFicheAnnulation(base.db, { dossierId: h, commande: '#15434', gesteId: g3, montants: H13_MONTANTS }), { conflit: 'fiche_tenue', id: autreRegle.id });
+  });
+
+  it('H13 : réserver puis issue « fait » ; jamais deux réservations ; une fiche en cours tient la commande (index ouverte)', async () => {
+    const d = await dossier();
+    const g = await annulationDuService(d);
+    const { id } = (await rattacherFicheAnnulation(base.db, { dossierId: d, commande: '#15432', gesteId: g, montants: H13_MONTANTS })) as { id: number };
+    const [a, b] = await Promise.all([
+      reserverRemboursement(base.db, { id, plafondJourCentimes: 10000, debutJour: DEBUT, maintenant: MAINTENANT }),
+      reserverRemboursement(autre.db, { id, plafondJourCentimes: 10000, debutJour: DEBUT, maintenant: MAINTENANT }),
+    ]);
+    assert.deepEqual([a.ok, b.ok].sort(), [false, true], 'une seule réservation');
+    const pris = (a.ok ? a : b) as { ok: true; cle: string };
+    assert.match(pris.cle, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    assert.deepEqual(a.ok ? b : a, { ok: false, code: 'pris' });
+    const r = (await base.sql`select etat, cle_idempotence, faite_par_service from fiches_remboursement where id = ${id}`)[0]!;
+    assert.deepEqual([r.etat, r.cle_idempotence, r.faite_par_service], ['rembourse_en_cours', pris.cle, true]);
+    assert.deepEqual(await creerFiche(base.db, { dossierId: d, commande: '#15432', regle: 'non_retire_revenu', simulee: false, montants: TOUT }), { issue: 'existe', id }, 'en cours : la commande est tenue');
+    assert.equal(await issueRemboursementService(base.db, id, { statut: 'fait', refundId: 'gid://shopify/Refund/42', differenceCentimes: 2990 }, MAINTENANT), true);
+    assert.equal(await issueRemboursementService(base.db, id, { statut: 'ambigu', detail: 'refund_ambigu' }, MAINTENANT), false, 'jamais deux issues');
+    const f = (await base.sql`select etat, refund_id, faite_par, faite_le, difference_relue_centimes from fiches_remboursement where id = ${id}`)[0]!;
+    assert.deepEqual([f.etat, f.refund_id, f.faite_par, f.difference_relue_centimes], ['faite', 'gid://shopify/Refund/42', null, 2990]);
+    assert.notEqual(f.faite_le, null);
+    assert.equal(await sommeServiceDuJour(base.db, DEBUT), 2990);
+  });
+
+  it('H13 : plafond du jour : en cours et ambigu comptent ; refus sûr : retour à l\'état d\'avant, clé effacée, place gardée', async () => {
+    const ids: number[] = [];
+    for (const c of ['#15440', '#15441', '#15442']) {
+      const d = await dossier();
+      ids.push(((await rattacherFicheAnnulation(base.db, { dossierId: d, commande: c, gesteId: await annulationDuService(d, c), montants: H13_MONTANTS })) as { id: number }).id);
+    }
+    const reserver = (id: number) => reserverRemboursement(base.db, { id, plafondJourCentimes: 6000, debutJour: DEBUT, maintenant: MAINTENANT });
+    assert.equal((await reserver(ids[0]!)).ok, true);
+    assert.equal(await issueRemboursementService(base.db, ids[0]!, { statut: 'ambigu', detail: 'refund_ambigu' }, MAINTENANT), true);
+    assert.equal((await reserver(ids[1]!)).ok, true);
+    assert.equal(await sommeServiceDuJour(base.db, DEBUT), 5980, 'ambigu + en cours');
+    assert.deepEqual(await reserver(ids[2]!), { ok: false, code: 'plafond_atteint' });
+    assert.equal(await issueRemboursementService(base.db, ids[1]!, { statut: 'refuse', detail: 'refund_refuse' }, MAINTENANT), true);
+    const r = (await base.sql`select etat, cle_idempotence, faite_par_service, detail from fiches_remboursement where id = ${ids[1]!}`)[0]!;
+    assert.deepEqual([r.etat, r.cle_idempotence, r.faite_par_service, r.detail], ['a_valider', null, false, 'refund_refuse']);
+    assert.equal((await reserver(ids[2]!)).ok, true, 'la place libérée par le refus sert à la suivante');
+    assert.equal(await issueRemboursementService(base.db, ids[0]!, { statut: 'fait', refundId: 'gid://shopify/Refund/7', differenceCentimes: 2990 }, MAINTENANT, 'ambigu'), true, 'ambigu conclu par la relecture');
+  });
+
+  it('H13 : contraintes : refund_id gid seul, clé UUID, faite par le service sans clé refusée, geste lié jamais sur une fiche simulée', async () => {
+    const d = await dossier();
+    const g = await annulationDuService(d);
+    const { id } = (await rattacherFicheAnnulation(base.db, { dossierId: d, commande: '#15432', gesteId: g, montants: H13_MONTANTS })) as { id: number };
+    await assert.rejects(base.sql`update fiches_remboursement set refund_id = 'gid://shopify/Refund/1' where id = ${id}`.then(() => undefined), /fiches_remboursement_service/);
+    await assert.rejects(base.sql`update fiches_remboursement set faite_par_service = true, refund_id = '42', cle_idempotence = '3f2a9c1e-0b7d-4e5f-9a1b-2c3d4e5f6a7b', rembourse_le = now() where id = ${id}`.then(() => undefined), /fiches_remboursement_refund_id/);
+    await assert.rejects(base.sql`update fiches_remboursement set cle_idempotence = 'abc' where id = ${id}`.then(() => undefined), /fiches_remboursement_cle_idempotence/);
+    await assert.rejects(base.sql`update fiches_remboursement set faite_par_service = true where id = ${id}`.then(() => undefined), /fiches_remboursement_service/);
+    await assert.rejects(base.sql`update fiches_remboursement set detail = 'Refund failed: card' where id = ${id}`.then(() => undefined), /fiches_remboursement_detail/);
+    const s = await creerFiche(base.db, { dossierId: d, commande: '#15499', regle: 'sans_regle', simulee: true, montants: {} });
+    await assert.rejects(base.sql`update fiches_remboursement set geste_id = ${g} where id = ${s.id}`.then(() => undefined), /fiches_remboursement_geste/);
   });
 });

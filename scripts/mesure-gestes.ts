@@ -10,7 +10,8 @@
 // l'« accord » de son ombre. Un geste réel `refuse` ou `sans_objet` (la personne a dit non) et un `a_confirmer` (rien n'est parti) RESTENT jugés.
 // Les fiches réelles confirmées, refusées et « sans objet » sont comptées à part : elles ne comptent jamais dans le seuil (D6, un clic sur un travail
 // préparé mesure l'accord de la personne, pas un jugement indépendant). Seuil (docs/routage.md) : 0 divergence grave sur 300 fiches jugées.
-// La levée d'une mesure reste une décision écrite (docs/decisions-delegation.md, H12 e) : ce juge ne change jamais MESURES_LEVEES.
+// Ses chiffres ne sont pas encore montrés sur le panneau de la position automatique (reglages/cartes-actions.tsx AUCUNE_MESURE : le passage en
+// automatique se fait sur la seule décision de Simon) ; ce juge ne pose jamais un réglage.
 import type { EtatGeste, TypeGeste } from '../core/gestes.ts';
 
 export type Mesure = 'accord' | 'desaccord' | 'inconnu';

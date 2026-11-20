@@ -118,17 +118,21 @@ une question de santé, un âge ou un litige va toujours à l'équipe, même qua
   transmise à Futurlog par Primiweb ; le service ne crée aucune commande. Jamais en plus une commande `BIS` chez Futurlog
   (double envoi). Même règle pour le litige « livré non reçu » accepté (Simon, 2026-10-29). Les commandes `BIS` observées (§1) sont l'ancienne pratique.
 - **Actions préparées (H12 b)** : `orderCancel` sans `refundMethod` et `orderCreate` à 0 € sont codés (`connectors/shopify-ecriture.ts`), jamais
-  appelés par un test ni un script ; ils restent fermés par le code tant que leur preuve du lot 0 manque, et leur premier appel réel est réservé à Simon.
+  appelés par un test ni un script ; H13 (2026-11-20) : plus aucune fermeture en dur, chaque appel dépend de la position réglée dans `/reglages` et de sa
+  preuve du premier appel (réglage d'administration posé par Simon seul après avoir relu le premier appel réel ; sans elle, une personne fait l'étape
+  dans Shopify). Le premier appel réel de chaque mutation reste une décision de Simon.
   Chaque action passe par une fiche « À confirmer » : le clic n'est permis que si la réponse qu'il fera partir peut partir à cet instant (position
   « À confirmer », pas de pause, envois depuis l'application ouverts) ; sinon rien n'est écrit. L'application n'appelle ni Shopify ni Futurlog :
   elle écrit le clic, puis le passage relit tout et agit.
-- **Remboursement** : **le service ne rembourse jamais** (Brow.X, 2026-11-10 : aucun remboursement automatique via Shopify, validation et
-  traitement manuels par l'équipe). Aucune recette `refundCreate` n'est prévue.
+- **Remboursement** (H13, Simon, 2026-11-20, remplace « le service ne rembourse jamais » du 2026-11-10) : par défaut, validé par une personne
+  qui rembourse dans Shopify. `refundCreate` est codé pour les seules fiches nées d'une annulation faite par le service, sous la porte de la position
+  `geste_remboursement` (« à confirmer » : après « Je valide » ; « automatique » : borné par un plafond par remboursement et par jour, jamais deux fois),
+  avec la preuve `preuve_refundcreate` et une version d'API Shopify d'au moins 2026-01 ; la fiche dit qui rembourse.
 - Les mutations s'essaient d'abord sur une boutique de développement de l'organisation Brow.X (Dev Dashboard, « Create a
   store »), jamais sur la boutique réelle. Vérifier au même endroit que `orderCreate` accepte le jeton `client_credentials`
   (la doc parle de jetons « offline »).
-- Droits accordés ≠ actions actives : chaque action est coupée dans le code tant que sa politique (§2, dernière colonne)
-  n'est pas écrite.
+- Droits accordés ≠ actions actives : chaque action a une position réglée dans `/reglages` (coupé, à confirmer, automatique ; H13), coupée par
+  défaut sauf l'annulation et le remboursement (« à confirmer »).
 
 ## 5. Portées Shopify de l'app « Brow.X SAV »
 

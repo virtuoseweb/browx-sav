@@ -363,6 +363,9 @@ export interface ContexteDecision {
   sortie: Sortie;
   commande: CommandeLue | null; // commande du n° retenu, telle que lue dans le passage
   expeditions: ExpeditionFuturlog[]; // entrées Futurlog du n° retenu dans la relecture du passage
+  // Intentions lues par les classifieurs A et B (H13, lot X : préparation réelle d'une fiche d'action, A = B exigé par core/gestes.ts conclureGeste) ;
+  // absentes : aucune fiche (jamais une intention supposée).
+  intentions?: { A: string | null; B: string | null };
 }
 
 // Arrêt du passage : authentification ou droit refusés par un système, ou erreur fatale d'un classifieur (clé, modèle).
@@ -954,6 +957,7 @@ export async function executerPassage(sources: Sources, stockage: Stockage, p: P
         passageId: p.passageId, mode: modeEffectif(p.mode ?? 'ombre', sortie, p.modesFlux ?? {}), filId: id, messageGmail, decisionId, entree, sortie,
         rejeu: rejeu !== null, demandeurHache: f === null ? null : hacherDemandeur(f.demandeur),
         commande: numero === null ? null : entree?.commandes[numero] ?? null, expeditions: numero === null ? [] : index.get(numero) ?? [],
+        intentions: { A: A?.intention ?? null, B: B?.intention ?? null },
       });
     } catch (e) {
       if (estArret(e)) throw e;
@@ -1662,6 +1666,8 @@ async function main(argv: string[]): Promise<number> {
         // Passage `fil` (plan.debut = controle en envoi, rien sinon) : ni réconciliation, ni envois manuels, ni envois dus d'autres fils.
         if (ecriture !== null && plan.debut === 'envoi') ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
         else if (ecriture !== null && plan.debut === 'manuels') {
+          // Revue de H13 : actions laissées en cours par un passage mort, reprises sous le verrou avant tout geste (sans la réconciliation des e-mails).
+          await ecriture.reconcilierGestes?.();
           await ecriture.traiterManuels();
           await ecriture.traiterGestes(); // gestes de H12 b confirmés : sous leur porte, quel que soit le mode du passage
         }

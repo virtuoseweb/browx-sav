@@ -20,10 +20,12 @@ import { citationAncree } from './moteur.ts';
 import { filtrerGabarit, normaliserPourFiltre, SALUTATION } from './filtre-texte-ia.ts';
 import type { RegleFiltre } from './filtre-texte-ia.ts';
 import { lire, litigeLu, vetosFaq } from './route/lexiques.ts';
+import { PLAFOND_BASE_JOUR, PLAFOND_BASE_PASSAGE } from './gestes-positions.ts';
 
 export const MODELE_REPONSE_BASE = MODELE_B;
-export const PLAFOND_BASE_PASSAGE = 5;
-export const PLAFOND_BASE_JOUR = 30;
+// Plafonds de la réponse tirée de la base : écrits dans core/gestes-positions.ts (sans import), pour que la phrase d'effet réel de la page Réglages
+// (core/gestes.ts effetReel) lise les mêmes nombres que le service (correction 15 de H13).
+export { PLAFOND_BASE_JOUR, PLAFOND_BASE_PASSAGE };
 export const PLAFOND_BASE_OMBRE = 20; // par exécution d'ombre
 export const ECHECS_BASE_MAX = 3;
 export const DELAI_REPONSE_BASE_MS = 45_000;

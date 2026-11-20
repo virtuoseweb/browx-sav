@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { hmac } from '../core/hachage.ts';
+import { ecritureProtegee } from '../core/gestes-positions.ts';
 import { MESSAGES_ATTENTE, ROUTES } from '../core/route/types.ts';
 import type { Contexte, Entree, EtatFil, Sortie, SortieClassifieur } from '../core/route/types.ts';
 import {
@@ -916,7 +917,11 @@ export function requeteRendreAlertes(db: Pick<Db, 'update'>, ids: number[]) {
   return db.update(alertes).set({ envoyeeLe: null }).where(inArray(alertes.id, ids));
 }
 
+// Garde à l'exécution (H13, correction 9) : preuves du premier appel, plafonds d'argent et de nombre, position automatique d'une action ne s'écrivent
+// jamais ici (script, job, migration, test) : seul changerReglage (store/reglages.ts) les écrit, rôle admin, panneau coché et journal dans la même
+// transaction. Lève avant toute requête.
 export function requeteEcrireParametre(db: Pick<Db, 'insert'>, cle: string, valeur: string) {
+  if (ecritureProtegee(cle, valeur)) throw new Error(`parametre protégé : ${cle} s'écrit seulement par la page Réglages (administration)`);
   return db.insert(parametres).values({ cle, valeur }).onConflictDoUpdate({ target: parametres.cle, set: { valeur, majLe: sqlBrut`now()` } });
 }
 

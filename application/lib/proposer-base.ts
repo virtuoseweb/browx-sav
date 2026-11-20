@@ -1,5 +1,7 @@
-// « Proposer une réponse » tirée de ce que le service sait (H12 d, lot K6 ; conception connaissance.md §6.3). Seulement quand `geste_reponse_base`
-// vaut `confirme` (coupé : le proposeur d'avant, inchangé ; `auto` n'existe pas, store/connaissance-reglages.ts le refuse). Ordre :
+// « Proposer une réponse » tirée de ce que le service sait (H12 d, lot K6 ; conception connaissance.md §6.3). Quand `geste_reponse_base` vaut
+// `confirme` (coupé : le proposeur d'avant, inchangé). `auto` : le magasin le refuse aujourd'hui (core/gestes-positions.ts AUTOMATIQUE_NON_DISPONIBLE,
+// suite H13-K8-AUTONOME) ; une valeur `auto` déjà en base vaut au moins « à confirmer » ici (revue de H13 : jamais une position plus haute qui coupe la
+// proposition). Ordre :
 // 0. l'admissibilité (dernière sortie, dernier message sans l'historique cité, premier message) est jouée d'abord, même pour une réponse prête ;
 // 1. une réponse déjà prête pour ce dossier (ligne reponses_base `ok`, non simulée : un clic précédent, aucun producteur du chemin `passage`) encore valable (informations citées inchangées, toujours
 //    candidates) est posée telle quelle, sans appel ;
@@ -45,7 +47,7 @@ const utilisees = async (d: DepotProposerBase, ids: readonly number[]): Promise<
 export async function proposerDepuisLaBase(
   d: DepotProposerBase, client: ClientEnquete | null, q: { dossierId: number; fil: string; valeurs: Valeurs },
 ): Promise<IssueProposerBase> {
-  if ((await d.geste().catch((): PositionGeste => 'coupe')) !== 'confirme') return { genre: 'hors' };
+  if ((await d.geste().catch((): PositionGeste => 'coupe')) === 'coupe') return { genre: 'hors' };
   // 1. Admissibilité d'abord, sur la dernière sortie du routeur et le dernier message de la cliente (partie écrite seule), AVANT toute réponse
   // prête (revue adverse du lot K) : urgence, santé, litige, autre sujet, ou plus le premier message (une réponse partie, la cliente a réécrit) :
   // jamais de réponse tirée de la base, même déjà rédigée.
@@ -83,7 +85,7 @@ export async function proposerDepuisLaBase(
 
 // État du bouton « Proposer une réponse » : avec le geste « à confirmer », la réponse tirée de la base est possible même quand le proposeur
 // d'avant est coupé ou à son plafond (la base a son propre plafond, PLAFOND_BASE_JOUR) ; hors sujet, l'action rend alors le refus d'avant.
-export const etatBoutonProposer = <E extends string>(avant: E, geste: PositionGeste): E | 'ouverte' => (geste === 'confirme' ? 'ouverte' : avant);
+export const etatBoutonProposer = <E extends string>(avant: E, geste: PositionGeste): E | 'ouverte' => (geste !== 'coupe' ? 'ouverte' : avant);
 
 // Ce que l'écran dit quand la base ne couvre pas la demande : « notée » seulement si une question a vraiment été écrite dans la file (une question
 // qui recopie le message, porte un nom ou parle de santé n'est pas notée).

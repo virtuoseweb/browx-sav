@@ -173,6 +173,70 @@ describe('fiche allégée (REMBOURSEMENTS-ECRAN-ALLEGE, lot C)', () => {
   });
 });
 
+describe('H13 : qui rembourse (lib/gestes-ecran.ts modeRemboursement)', () => {
+  const v = { valideePar: 'myriam@exemple.test', valideeLe: T };
+  it('à valider : par défaut, « valider ne rembourse rien » ; le service au clic : la phrase nomme le montant et l’effet du clic', () => {
+    assert.ok(texte(rendre(props(fiche()))).includes(REMBOURSEMENT.rienNePart));
+    const t = texte(rendre(props(fiche(), { mode: 'service_au_clic' })));
+    assert.ok(t.includes(REMBOURSEMENT.serviceAuClic('44,10 €')), t);
+    assert.ok(!t.includes(REMBOURSEMENT.rienNePart));
+    assert.ok(texte(rendre(props(fiche(), { mode: 'service_seul' }))).includes(REMBOURSEMENT.serviceSeul('44,10 €')));
+  });
+  it('à faire dans Shopify, le service rembourse : aucune marche à suivre ni « Je l’ai fait dans Shopify » (jamais deux remboursements) ; une personne : la marche', () => {
+    const html = rendre(props(fiche({ etat: 'a_faire_shopify', ...v }), { mode: 'service_au_clic', moi: 'myriam@exemple.test' }));
+    assert.doesNotMatch(html, /data-marche-a-suivre|data-remboursement-fait/);
+    assert.ok(texte(html).includes(REMBOURSEMENT.serviceVaRembourser('44,10 €')));
+    assert.match(html, /data-geste="annuler"/);
+    // Jamais une phrase qui attribue le remboursement à une personne quand le service rembourse (risque de deux remboursements).
+    const autre = texte(rendre(props(fiche({ etat: 'a_faire_shopify', ...v }), { mode: 'service_au_clic', moi: 'cindy@exemple.test' })));
+    assert.doesNotMatch(autre, /c’est elle qui rembourse|vous remboursez/, autre);
+    assert.ok(autre.includes(REMBOURSEMENT.reserveValidatriceService('myriam@exemple.test')));
+    const main = rendre(props(fiche({ etat: 'a_faire_shopify', ...v })));
+    assert.match(main, /data-marche-a-suivre/);
+    assert.match(main, /data-remboursement-fait/);
+  });
+  it('en cours et à vérifier : dits, sans bouton ; jamais « Refusé » ; fait par le service : dit', () => {
+    const enCours = rendre(props(fiche({ etat: 'rembourse_en_cours', ...v })));
+    assert.ok(texte(enCours).includes(REMBOURSEMENT.enCoursService));
+    const ambigu = rendre(props(fiche({ etat: 'ambigu', ...v })));
+    assert.ok(texte(ambigu).includes(REMBOURSEMENT.ambiguService));
+    assert.match(ambigu, /data-lien-shopify/);
+    for (const h of [enCours, ambigu]) {
+      assert.doesNotMatch(h, /<form/);
+      assert.ok(!texte(h).includes('Refusé par'));
+    }
+    const fait = texte(rendre(props(fiche({ etat: 'faite', ...v, faitePar: null, faiteLe: T }))));
+    assert.ok(fait.includes(REMBOURSEMENT.faiteService('le 18/11 à 10 h 30')), fait);
+  });
+  it('revue H13 : fiche rendue par le service après un refus relu : la raison dite, « Je l’ai fait dans Shopify » et la marche rendus, jamais « Ne le faites pas vous-même »', () => {
+    const h = rendre(props(fiche({ etat: 'a_faire_shopify', ...v }), { mode: 'rendue', rendue: 'a_la_main_montant_change', moi: 'myriam@exemple.test' }));
+    assert.match(h, /data-rendue="a_la_main_montant_change"/);
+    assert.ok(texte(h).includes(REMBOURSEMENT.rendue(REMBOURSEMENT.rendueDe.a_la_main_montant_change!)), texte(h));
+    assert.match(h, /data-remboursement-fait/);
+    assert.match(h, /data-marche-a-suivre/);
+    assert.ok(!texte(h).includes('Ne le faites pas vous-même'));
+    assert.ok(texte(h).includes(REMBOURSEMENT.etat.a_faire_shopify));
+    // Code inconnu (refus de Shopify) : une raison générique, jamais le code brut.
+    const autre = texte(rendre(props(fiche({ etat: 'a_faire_shopify', ...v }), { mode: 'rendue', rendue: 'refus_userError', moi: 'myriam@exemple.test' })));
+    assert.ok(autre.includes(REMBOURSEMENT.rendue(REMBOURSEMENT.rendueAutre)) && !autre.includes('refus_userError'), autre);
+    // À valider, rendue : « valider ne rembourse rien ».
+    const av = texte(rendre(props(fiche(), { mode: 'rendue', rendue: 'a_la_main_devise' })));
+    assert.ok(av.includes(REMBOURSEMENT.rienNePart) && av.includes(REMBOURSEMENT.rendueDe.a_la_main_devise!), av);
+  });
+  it('revue H13 : validée et remboursée par le service : l’état dit « le service rembourse », jamais « À faire dans Shopify »', () => {
+    const t = texte(rendre(props(fiche({ etat: 'a_faire_shopify', ...v }), { mode: 'service_au_clic', moi: 'myriam@exemple.test' })));
+    assert.ok(t.includes(REMBOURSEMENT.etatParLeService) && !t.includes(REMBOURSEMENT.etat.a_faire_shopify), t);
+  });
+  it('aucune des phrases nouvelles ne porte un mot interdit', () => {
+    for (const t of [REMBOURSEMENT.etatParLeService, REMBOURSEMENT.rendue(REMBOURSEMENT.rendueAutre), ...Object.values(REMBOURSEMENT.rendueDe), REMBOURSEMENT.titreAFaire, REMBOURSEMENT.videAFaire]) {
+      assert.deepEqual(trouverMotsInterdits(t).map((m) => m.mot), [], t);
+    }
+    for (const t of [REMBOURSEMENT.serviceAuClic('1,00 €'), REMBOURSEMENT.serviceSeul('1,00 €'), REMBOURSEMENT.serviceVaRembourser('1,00 €'), REMBOURSEMENT.enCoursService, REMBOURSEMENT.ambiguService, REMBOURSEMENT.faiteService('x')]) {
+      assert.deepEqual(trouverMotsInterdits(t).map((m) => m.mot), [], t);
+    }
+  });
+});
+
 describe('retours d’un geste', () => {
   it('lot D : les quatre retours de la relecture Shopify sont dans la liste fermée, avec leur texte et sans mot interdit', () => {
     for (const code of ['validee_non_relue', 'faite_non_relue', 'perimee', 'rien_rembourse'] as const) {

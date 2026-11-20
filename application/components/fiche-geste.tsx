@@ -10,11 +10,12 @@ import type { ReactNode } from 'react';
 import { Marqueur } from '../lib/affichage.tsx';
 import type { Famille } from '../lib/affichage.tsx';
 import { GESTE } from '../lib/vocabulaire-equipe.ts';
-import type { ClicPermis, ReponseRendue } from '../lib/gestes-ecran.ts';
+import type { ClicPermis, ReponseRendue, SuiteAnnulation } from '../lib/gestes-ecran.ts';
 import { BoutonAction, MessageFocalise } from './conversation-client.tsx';
 import { GesteReplie } from './fiche-remboursement.tsx';
 import { MOTIF_REFUS_MAX, MOTIF_REFUS_MIN } from '../../core/remboursement.ts';
-import type { EtatGeste } from '../../core/gestes.ts';
+import { ETAPES_REPRENABLES } from '../../core/gestes.ts';
+import type { EtatGeste, VoieGeste } from '../../core/gestes.ts';
 import type { GesteLu } from '../../store/gestes.ts';
 
 type Action = (donnees: FormData) => void | Promise<void>;
@@ -49,6 +50,14 @@ export interface PropsFicheGeste {
   quand: (d: Date) => string;
   actions: ActionsGeste;
   lienDemande?: boolean;
+  // Revue H13 (M12) : suite d'une annulation selon les réglages lus par la page (lib/gestes-ecran.ts suiteAnnulation) ; absente : texte prudent.
+  suiteAnnulation?: SuiteAnnulation | null;
+}
+
+// « Ce que je vais faire » : une annulation suit les réglages (qui annule dans Shopify, qui rembourse) ; sans réglages lus, le texte ne promet rien.
+export function etapesDe(voie: VoieGeste, suite: SuiteAnnulation | null | undefined): readonly string[] {
+  if (voie !== 'ticket_f6' || suite === null || suite === undefined) return GESTE.etapes[voie];
+  return [...GESTE.etapes.ticket_f6.slice(0, 3), GESTE.etapesAnnulation.annulation[suite.annulation], GESTE.etapesAnnulation.remboursement[suite.remboursement]];
 }
 
 function Reponse({ r, id }: { r: ReponseRendue; id: number }) {
@@ -65,7 +74,7 @@ function Reponse({ r, id }: { r: ReponseRendue; id: number }) {
   );
 }
 
-export function FicheGeste({ g, clic, reponse, lienShopify, retour, quand, actions, lienDemande = false }: PropsFicheGeste) {
+export function FicheGeste({ g, clic, reponse, lienShopify, retour, quand, actions, lienDemande = false, suiteAnnulation }: PropsFicheGeste) {
   const idTitre = `titre-geste-${g.id}`;
   const type = GESTE.type[g.type];
   return (
@@ -78,7 +87,7 @@ export function FicheGeste({ g, clic, reponse, lienShopify, retour, quand, actio
       {lienDemande && <Link href={`/dossiers/${g.dossierId}`} className="caption">{GESTE.voirDemande}</Link>}
       {g.simule
         ? <p className="caption secondaire marge-nulle">{GESTE.aideEssais}</p>
-        : <Suite g={g} clic={clic} reponse={reponse} lienShopify={lienShopify} retour={retour} quand={quand} actions={actions} />}
+        : <Suite g={g} clic={clic} reponse={reponse} lienShopify={lienShopify} retour={retour} quand={quand} actions={actions} suiteAnnulation={suiteAnnulation} />}
       <details className="dm-details" data-verifie>
         <summary className="dm-details-resume">{GESTE.ceQueJaiVerifie}</summary>
         <p className="marge-nulle">{GESTE.verifie(quand(g.creeLe))}</p>
@@ -93,7 +102,7 @@ function LienShopify({ lien }: { lien: string | null }) {
     : <a href={lien} target="_blank" rel="noopener noreferrer" data-lien-shopify>{GESTE.ouvrirShopify}</a>;
 }
 
-function Suite({ g, clic, reponse, lienShopify, retour, quand, actions }: Omit<PropsFicheGeste, 'lienDemande'>) {
+function Suite({ g, clic, reponse, lienShopify, retour, quand, actions, suiteAnnulation }: Omit<PropsFicheGeste, 'lienDemande'>) {
   const cache = (
     <>
       <input type="hidden" name="id" value={g.id} />
@@ -106,7 +115,7 @@ function Suite({ g, clic, reponse, lienShopify, retour, quand, actions }: Omit<P
       <>
         <section aria-label={GESTE.ceQueJeVaisFaire}>
           <p className="dm-etiquette marge-nulle">{GESTE.ceQueJeVaisFaire}</p>
-          <ol className="marge-nulle" data-etapes>{GESTE.etapes[g.voie].map((e) => <li key={e}>{e}</li>)}</ol>
+          <ol className="marge-nulle" data-etapes>{etapesDe(g.voie, suiteAnnulation).map((e) => <li key={e}>{e}</li>)}</ol>
         </section>
         {g.type === 'adresse' && <><p className="marge-nulle">{GESTE.consigneAdresse}</p><LienShopify lien={lienShopify} /></>}
         {reponse !== null && <Reponse r={reponse} id={g.id} />}
@@ -157,7 +166,53 @@ function Suite({ g, clic, reponse, lienShopify, retour, quand, actions }: Omit<P
     ? <p className="marge-nulle" data-en-cours>{GESTE.jeMEnOccupe}</p>
     : <p className="message-etat etat-attention" data-porte-fermee={clic === null || clic.permis ? 'reglages_illisibles' : clic.motif}>
       {GESTE.enCours[clic === null || clic.permis ? 'reglages_illisibles' : clic.motif]}</p>;
-  if (g.etat === 'confirme') return <>{confirme}{enCours}</>;
+  // H13 (correction 16) : fiche née en automatique, rien commencé, porte automatique fermée à l'instant : elle passe par le clic « à confirmer ».
+  if (g.etat === 'confirme' && clic !== null && clic.permis && clic.confirmer === true) {
+    return (
+      <>
+        <p className="message-etat etat-attention" data-auto-en-attente>{GESTE.autoEnAttente}</p>
+        <section aria-label={GESTE.ceQueJeVaisFaire}>
+          <p className="dm-etiquette marge-nulle">{GESTE.ceQueJeVaisFaire}</p>
+          <ol className="marge-nulle" data-etapes>{etapesDe(g.voie, suiteAnnulation).map((e) => <li key={e}>{e}</li>)}</ol>
+        </section>
+        {g.type === 'adresse' && <><p className="marge-nulle">{GESTE.consigneAdresse}</p><LienShopify lien={lienShopify} /></>}
+        {reponse !== null && <Reponse r={reponse} id={g.id} />}
+        <form action={actions.confirmer} className="formulaire" data-geste="confirmer">
+          {cache}
+          <label className="dm-fiche-case">
+            <input type="checkbox" name="confirme" value="oui" required />
+            <span>{GESTE.confirme[g.type]}</span>
+          </label>
+          <BoutonAction className="bouton bouton-principal" attributs={{ 'data-confirmer-geste': String(g.id) }}>{GESTE.bouton[g.voie]}</BoutonAction>
+          <p className="caption secondaire marge-nulle">{GESTE.apresClic}</p>
+        </form>
+      </>
+    );
+  }
+  // Revue H13 (M10) : « Je reprends la main » sur une étape qui attend autre chose qu'un clic (core/gestes.ts ETAPES_REPRENABLES), toujours permis,
+  // jamais pendant un appel à Shopify ou Futurlog. Rien ne part : la fiche se clôt (store/gestes.ts constaterGeste).
+  const reprendre = g.etat === 'confirme' && g.etape !== null && (ETAPES_REPRENABLES as readonly string[]).includes(g.etape)
+    ? (
+      <form action={actions.constater} className="formulaire" data-geste="constat_repris">
+        {cache}
+        <input type="hidden" name="constat" value="repris" />
+        <BoutonAction className="bouton bouton-secondaire" attributs={{ 'data-constat-geste': 'repris' }}>{GESTE.constat.repris}</BoutonAction>
+      </form>
+    ) : null;
+  // H13 : étapes qui attendent autre chose qu'un clic (annulation faite par une personne dans Shopify, annulation lancée, transporteur) : dites.
+  const etape = g.etape !== null && Object.hasOwn(GESTE.etapeEnCours, g.etape) ? g.etape as keyof typeof GESTE.etapeEnCours : null;
+  if (g.etat === 'confirme' && etape !== null) {
+    return (
+      <>
+        {confirme}
+        <p className="marge-nulle" data-etape-en-cours={etape}>{GESTE.etapeEnCours[etape]}</p>
+        {etape === 'annulation_shopify_main' && <LienShopify lien={lienShopify} />}
+        {(clic === null || !clic.permis) && enCours}
+        {reprendre}
+      </>
+    );
+  }
+  if (g.etat === 'confirme') return <>{confirme}{enCours}{reprendre}</>;
   if (g.etat === 'attente_futurlog') {
     if (g.constat !== null) {
       const par = g.constatPar ?? '';
@@ -193,7 +248,11 @@ function Suite({ g, clic, reponse, lienShopify, retour, quand, actions }: Omit<P
       </>
     );
   }
-  if (g.etat === 'fait') return <>{confirme}<p className="marge-nulle">{GESTE.fait[g.type](quand(g.faitLe ?? g.creeLe))}</p></>;
+  if (g.etat === 'fait') {
+    const suite = g.type === 'annulation' && g.detail !== null && Object.hasOwn(GESTE.faitAnnulationDe, g.detail) ? g.detail : null;
+    const fait = suite === null ? GESTE.fait[g.type] : GESTE.faitAnnulationDe[suite];
+    return <>{confirme}<p className={suite === null ? 'marge-nulle' : 'message-etat etat-attention marge-nulle'} data-fait={suite ?? 'ordinaire'}>{fait(quand(g.faitLe ?? g.creeLe))}</p></>;
+  }
   if (g.etat === 'trop_tard') return <>{confirme}<p className="message-etat etat-attention">{GESTE.tropTard[g.type]}</p>{g.type === 'adresse' && <LienShopify lien={lienShopify} />}</>;
   if (g.etat === 'refuse') {
     return (
@@ -209,7 +268,7 @@ function Suite({ g, clic, reponse, lienShopify, retour, quand, actions }: Omit<P
   if (g.etat === 'sans_objet') {
     if (g.detail === 'ambigu_verifie') return <>{confirme}<p className="marge-nulle">{GESTE.verifiePar(g.sansObjetPar ?? '', g.sansObjetLe ? quand(g.sansObjetLe) : '')}</p></>;
     if (g.sansObjetPar !== null) return <p className="marge-nulle">{GESTE.closePar(g.sansObjetPar, g.sansObjetLe ? quand(g.sansObjetLe) : '')}</p>;
-    if (g.detail === 'repris') return <>{confirme}<p className="marge-nulle">{GESTE.reprise}</p></>;
+    if (g.detail === 'repris') return <>{confirme}<p className="marge-nulle">{g.constatPar !== null && g.constatLe !== null ? GESTE.constatRepris(g.constatPar, quand(g.constatLe)) : GESTE.reprise}</p></>;
     const phrase = g.detail !== null && Object.hasOwn(GESTE.plusPossibleDe, g.detail) ? GESTE.plusPossibleDe[g.detail as keyof typeof GESTE.plusPossibleDe] : GESTE.plusPossible;
     return <>{confirme}<p className="marge-nulle" data-detail={g.detail ?? 'inconnu'}>{phrase} {GESTE.demandeRevient}</p>{remettre}</>;
   }
@@ -221,7 +280,7 @@ function Suite({ g, clic, reponse, lienShopify, retour, quand, actions }: Omit<P
   return (
     <>
       {confirme}
-      <p className="message-etat etat-echec">{GESTE.ambiguDe[g.voie]}</p>
+      <p className="message-etat etat-echec" data-ambigu={g.detail ?? 'inconnu'}>{g.detail === 'ordercancel_apres_f6_ambigu' ? GESTE.ambiguOrderCancel : GESTE.ambiguDe[g.voie]}</p>
       <LienShopify lien={lienShopify} />
       <form action={actions.sansObjet} className="formulaire" data-geste="verifie">
         {cache}
