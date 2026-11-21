@@ -133,3 +133,32 @@ export function labelThread(
   const gmailHints = GMAIL_HINTS.filter((hint) => normalizedLabels.some((l) => l.includes(hint)));
   return { label, replyLabels, gmailHints: [...gmailHints] };
 }
+
+// --- Code de la réponse de l'équipe (H12 e, lot J1b) ---
+// Le code du modèle que la réponse de l'équipe reprend, calculé EN CODE (jamais par le juge) sur les textes en vigueur (version active en base,
+// sinon fichier : store/modeles.ts contenuActif) : meilleur recouvrement de n-grammes d'un bloc de modèle, au seuil. Un gabarit par bloc non vide
+// (un code peut en avoir plusieurs). Seuil non calibré au-delà des cinq familles de labelReply (calibrage : réponses réelles, script local seulement).
+export const SEUIL_CODE = DEFAULT_THRESHOLD;
+export interface GabaritCode { code: string; grams: Set<string> }
+
+export function gabaritsDeCodes(modeles: readonly { code: string; contenu: string }[]): GabaritCode[] {
+  return modeles.flatMap((m) => codeBlocks(m.contenu).map((b) => ({ code: m.code, grams: ngrams(b) })).filter((g) => g.grams.size > 0));
+}
+
+const numeroDe = (code: string): number => Number(code.replace(/^\D+/, '')) || Number.MAX_SAFE_INTEGER;
+
+export function codeDeReponse(reponse: string, gabarits: readonly GabaritCode[], seuil = SEUIL_CODE): string | 'aucun' {
+  const grams = ngrams(reponse);
+  let meilleur: string | null = null;
+  let score = 0;
+  for (const g of gabarits) {
+    let hit = 0;
+    for (const x of g.grams) if (grams.has(x)) hit++;
+    const s = hit / g.grams.size;
+    if (s > score || (s === score && meilleur !== null && numeroDe(g.code) < numeroDe(meilleur))) {
+      score = s;
+      meilleur = g.code;
+    }
+  }
+  return meilleur !== null && score >= seuil ? meilleur : 'aucun';
+}

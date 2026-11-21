@@ -28,6 +28,7 @@ export interface DecisionSimulee {
   // Tranche 3c, MOTEUR-SIMULE : étape du moteur de conversation (simulations.etape `moteur_*`), posée seulement pour un choix du moteur qui laisse la main
   // aujourd'hui. `valeur` : modèle prêt, valeur à renseigner (H10) ; `nonValide` : réponse type choisie qui ne part pas encore seule (non validée, porte H8, ou encore dans MESSAGES_BLOQUES : la simulation ne garde pas les codes validés).
   moteur?: 'valeur' | 'nonValide';
+  regle?: string; // règle du routeur (H12 e, lot J3 : site d'une sortie d'exception, clé [motif, règle])
 }
 
 // `attente` (lot 5, 2026-11-16) : réponse d'attente (MESSAGES_ATTENTE, T15, T18 depuis le lot 6) : le service aurait fait patienter la cliente, puis laissé la demande à
@@ -222,7 +223,7 @@ export function decisionSimuleeLue(brut: unknown): DecisionSimulee | null {
     actions: Array.isArray(o.actions) ? o.actions.filter((a): a is string => typeof a === 'string') : [],
     // Champs de mesure : posés seulement s'ils sont de la bonne forme ; absents, ils se lisent du côté prudent (lireParcours).
     ...(typeof o.chaine === 'boolean' ? { chaine: o.chaine } : {}), ...(typeof o.faitsNonDates === 'boolean' ? { faitsNonDates: o.faitsNonDates } : {}), jugement,
-    ...moteurLu(o.etape, o.aujourdhui),
+    ...moteurLu(o.etape, o.aujourdhui), ...(typeof o.regle === 'string' ? { regle: o.regle } : {}),
   };
 }
 

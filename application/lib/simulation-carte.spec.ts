@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import type { CarteLue } from '../../store/revue-simulations.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
 import { ajouterJoursOuvres, carteVue } from './simulation-carte.ts';
-import { libelleVariableCarte } from './vocabulaire-simulations.ts';
+import { CARTE, ECARTS_EQUIPE, libelleVariableCarte } from './vocabulaire-simulations.ts';
 import type { CarteVue, Geste, SegmentRendu } from './simulation-carte.ts';
 
 const md = (f: string): string => readFileSync(new URL(`../../templates/${f}`, import.meta.url), 'utf8');
@@ -177,16 +177,47 @@ describe('faits, comparaison, avis', () => {
     assert.ok(vue(carte({ intentionA: 'suivi_colis', intentionB: 'facture' })).faits.some((f) => /deux sujets/.test(f)));
   });
   const conc = (ecart: 'concordant' | 'ticket_en_trop', processusEquipe: string | null = 'suivi_info') =>
-    ({ processusEquipe, intentionTraitee: 'suivi_colis', confiance: 'haute', verdictJuge: 'meme_processus', ecart, reponseEquipeLe: null, jugeLe: new Date() });
+    ({ processusEquipe, intentionTraitee: 'suivi_colis', confiance: 'haute', verdictJuge: 'meme_processus', ecart, reponseEquipeLe: null, jugeLe: new Date(), gravite: null, causeGravite: null, courante: true });
   // Revue UX : « vous avez fait X / le service aurait fait Y / écart », jamais l'écart seul.
   it('comparaison : ce qu\'a fait l\'équipe (processus du juge, en mots), ce que le service aurait fait, l\'écart ; rien sans concordance écrite', () => {
     assert.equal(vue(carte()).comparaison, null);
     const v = vue(carte({ codeMessage: 'T1', actions: ['F1'], concordance: conc('ticket_en_trop') }));
     assert.deepEqual(v.comparaison, {
       equipe: 'Votre équipe a donné des nouvelles du colis.', service: 'Le service aurait répondu : colis en attente chez le transporteur.',
-      ecart: 'Le service aurait ouvert une réclamation que votre équipe ne semble pas avoir ouverte (déduit : Futurlog ne se lit pas).',
+      ecart: 'Le service aurait ouvert une réclamation que votre équipe ne semble pas avoir ouverte (déduit : Futurlog ne se lit pas).', controle: null,
     });
     assert.equal(vue(carte({ concordance: conc('concordant', null) })).comparaison!.equipe, 'Ce que votre équipe a fait n’a pas pu être lu.');
+  });
+  // Juge v2 (H12 e, lot J5 partiel) : phrase de contrôle sous l'écart, selon la gravité et l'avis.
+  it('contrôle : grave sans avis demande un avis ; grave avec avis, rien ; bénigne le dit ; rien pour même issue, laissé, non comparable', () => {
+    const g = (gravite: string, avis: unknown[] = [], cause = gravite === 'divergence_benigne' ? 'question_de_plus' : 'reponse_a_cote') =>
+      vue(carte({ codeMessage: 'T1', concordance: { ...conc('concordant'), gravite: gravite as never, causeGravite: cause as never }, avis: avis as never })).comparaison!.controle;
+    assert.equal(g('divergence_grave'), CARTE.controleGrave);
+    assert.equal(g('divergence_grave', [{ auteur: 'autre@b.test', verdict: 'juste', attendu: null, note: null, modifieLe: new Date() }]), null);
+    assert.equal(g('divergence_benigne'), CARTE.controleBenigne);
+    for (const c of ['accuse_de_plus', 'etape_de_plus', 'autre_question', 'question_de_plus']) assert.equal(g('divergence_benigne', [], c), CARTE.controleBenigne, c);
+    // Couple non classé ou à revoir : la mesure n'établit pas qu'il est sans gravité.
+    for (const c of ['non_classee', 'equipe_a_demande']) assert.equal(g('divergence_benigne', [], c), null, c);
+    for (const x of ['meme_issue', 'issue_compatible', 'laisse', 'non_comparable']) assert.equal(g(x), null, x);
+    for (const p of [CARTE.controleGrave, CARTE.controleBenigne]) assert.deepEqual(trouverMotsInterdits(p).map((m) => m.mot), [], p);
+  });
+  // Juge v2 : la ligne « Écart » découle de la gravité ; jamais « la même chose » au-dessus de « aurait sans doute fait autrement » ou d'une petite différence.
+  it('contrôle : grave ou bénigne, la ligne « Écart » ne dit jamais « la même chose » ; une carte jugée par une ancienne version du juge n\'a pas de phrase de contrôle', () => {
+    const avec = (gravite: string, cause: string, p: Partial<CarteLue> = {}, courante = true) =>
+      vue(carte({ codeMessage: 'T1', ...p, concordance: { ...conc('concordant'), gravite: gravite as never, causeGravite: cause as never, courante } })).comparaison!;
+    for (const [gravite, cause, controle] of [['divergence_grave', 'reponse_a_cote', CARTE.controleGrave], ['divergence_benigne', 'question_de_plus', CARTE.controleBenigne]] as const) {
+      const c = avec(gravite, cause);
+      assert.equal(c.ecart, ECARTS_EQUIPE.autre_reponse, gravite);
+      assert.notEqual(c.ecart, ECARTS_EQUIPE.concordant);
+      assert.equal(c.controle, controle);
+      const bloquee = avec(gravite, cause, { route: 'modele_brow_x', routeAujourdhui: 'exception' });
+      assert.equal(bloquee.ecart, ECARTS_EQUIPE.autre_reponse, `${gravite}, type pas encore ouvert`);
+    }
+    for (const g of ['meme_issue', 'issue_compatible']) assert.equal(avec(g, 'meme_code').ecart, ECARTS_EQUIPE.concordant, g);
+    assert.equal(vue(carte({ codeMessage: 'T1', concordance: conc('concordant') })).comparaison!.ecart, ECARTS_EQUIPE.concordant, 'jugement v1 : écart inchangé');
+    const ancienne = avec('divergence_grave', 'reponse_a_cote', {}, false);
+    assert.equal(ancienne.controle, null, 'ancienne version du juge : hors de la mesure, aucun avis demandé');
+    assert.equal(avec('divergence_benigne', 'question_de_plus', {}, false).controle, null);
   });
   // Revue UX : le juge compare la route prévue ; un type pas encore ouvert ne dit jamais « votre équipe a fait la même chose » sous « laissée ».
   it('type pas encore ouvert jugé concordant : l\'écart parle du geste préparé, jamais de « la même chose »', () => {
@@ -235,12 +266,12 @@ describe('mots d\'équipe de la carte', () => {
       carte(), carte({ route: 'exception', routeAujourdhui: 'exception', codeMessage: null, motif: 'texte_a_lire_pieces', etape: 'table', signaux: ['sante'], familles: ['envoiErrone'] }),
       carte({ route: 'flux_1_A2', routeAujourdhui: 'flux_1_A2', codeMessage: null, actions: ['F1', 'rattachement_pieces'] }), carte({ route: 'aucune_action', routeAujourdhui: 'aucune_action', codeMessage: null }),
       carte({ route: 'flux_2', routeAujourdhui: 'exception', codeMessage: 'T4' }), carte({ cible: { genre: 'decision', id: 3 }, agi: { envoye: true, ticket: true, brouillon: true } }),
-      carte({ motif: 'colis_immobile_reclamation', regle: '§3.1 ligne C, F1 puis T2', actions: ['F1'], concordance: { processusEquipe: 'enquete_transporteur', intentionTraitee: null, confiance: null, verdictJuge: 'processus_different', ecart: 'autre_reponse', reponseEquipeLe: null, jugeLe: new Date() } }),
-      carte({ rang: 2, contexteEquipeRetire: true, concordance: { processusEquipe: null, intentionTraitee: null, confiance: null, verdictJuge: 'processus_different', ecart: 'ticket_manquant', reponseEquipeLe: null, jugeLe: new Date() } }),
+      carte({ motif: 'colis_immobile_reclamation', regle: '§3.1 ligne C, F1 puis T2', actions: ['F1'], concordance: { processusEquipe: 'enquete_transporteur', intentionTraitee: null, confiance: null, verdictJuge: 'processus_different', ecart: 'autre_reponse', reponseEquipeLe: null, jugeLe: new Date(), gravite: null, causeGravite: null, courante: true } }),
+      carte({ rang: 2, contexteEquipeRetire: true, concordance: { processusEquipe: null, intentionTraitee: null, confiance: null, verdictJuge: 'processus_different', ecart: 'ticket_manquant', reponseEquipeLe: null, jugeLe: new Date(), gravite: null, causeGravite: null, courante: true } }),
     ];
     for (const c of cas) {
       const v = vue(c);
-      const phrases = [v.titre, v.rangPhrase ?? '', v.headline, v.relance ?? '', v.sortie, ...Object.values(v.comparaison ?? {}), v.arret ?? '', ...v.pourquoi, ...v.faits, ...v.gestes.flatMap((g) => [g.phrase, g.titreTexte])];
+      const phrases = [v.titre, v.rangPhrase ?? '', v.headline, v.relance ?? '', v.sortie, ...Object.values(v.comparaison ?? {}).map((x) => x ?? ''), v.arret ?? '', ...v.pourquoi, ...v.faits, ...v.gestes.flatMap((g) => [g.phrase, g.titreTexte])];
       for (const p of phrases) assert.deepEqual(trouverMotsInterdits(p).map((m) => m.mot), [], p);
     }
   });

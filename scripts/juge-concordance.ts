@@ -9,21 +9,30 @@
 // n'est écrit en base. Avec `--ecrire` : une ligne `concordances` par ligne jugée (code du processus de l'équipe, verdict du juge, écart calculé en
 // code, store/ecarts.ts), remplacée à chaque nouveau jugement de la même version du juge ; les lignes déjà jugées par cette version ne sont pas
 // rejugées (coût) ; un appel du juge en échec n'écrit rien (il sera retenté).
-// Ne mesure pas : ni la justesse du juge (un seul tirage d'un modèle), ni la gravité d'une divergence (jugement de Brow.X).
-import { writeFileSync } from 'node:fs';
+// Juge v2 (H12 e, lot J1e) : code de la réponse de l'équipe calculé en code sur les textes en vigueur (eval/team-label.ts codeDeReponse), gravité tirée
+// de la table fermée (store/gravite.ts), version du juge calculée sur le prompt, le schéma, la table, le seuil et les textes (versionJugeDe).
+// Ne mesure pas la justesse du juge (fiabilité : page Mise en service) ; une grave reste un soupçon tant que Brow.X ne l'a pas revue.
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { accessToken, getThread } from '../connectors/gmail.ts';
 import type { FilGmail } from '../connectors/gmail.ts';
 import { sansNosBrouillons } from '../connectors/gmail-brouillons.ts';
 import { normaliserEspaces } from '../core/anonymize.ts';
-import { comparer, juger, MODELE_JUGE } from '../core/juge-concordance.ts';
+import { comparer, juger, MODELE_JUGE, parametresJuge, SCHEMA_JUGE, SYSTEME_JUGE, versionJugeDe } from '../core/juge-concordance.ts';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { CODES_MODELE, empreinteModele, estCodeTicket, ficheCatalogue } from '../core/modeles.ts';
+import type { CodeModele } from '../core/modeles.ts';
 import type { ClassifyOptions } from '../core/classify.ts';
 import type { EntreeJuge, ResultatJuge, SortieJuge, Verdict } from '../core/juge-concordance.ts';
 import { analyserFil, lireMailFuturlog, objetClassifieur, retirerCitationFinale, texteClassifieur } from '../jobs/entree.ts';
 import { deNotreCote, rangsDuFil } from '../jobs/ombre-rangs.ts';
 import { costUsd, createClient, emptyUsage } from '../eval/classify-run.ts';
-import { FAMILY_INTENT, labelReply, loadTemplates } from '../eval/team-label.ts';
-import type { Family, TemplateBody } from '../eval/team-label.ts';
+import { FAMILY_INTENT, SEUIL_CODE, codeDeReponse, gabaritsDeCodes, labelReply, loadTemplates } from '../eval/team-label.ts';
+import type { Family, GabaritCode, TemplateBody } from '../eval/team-label.ts';
+import { VERSION_GRAVITE, gravite, issueEquipe, issueService } from '../store/gravite.ts';
+import type { ClasseIssue, Gravite } from '../store/gravite.ts';
+import { contenuActif } from '../store/modeles.ts';
 import { enregistrerAppel } from '../store/appels-ia.ts';
 import { erreurCourte, ouvrir } from '../store/db.ts';
 import { ecartDe, ecartTexteDe } from '../store/ecarts.ts';
@@ -44,6 +53,9 @@ export const EN_TETE = 'Concordance selon le juge, à confirmer par Brow.X ; ce 
 
 export type LigneConcordance = LigneAJuger;
 
+// Codes des réponses à la cliente que l'équipe peut avoir envoyées : messages du catalogue, jamais un ticket Futurlog (F1 à F7).
+export const CODES_EQUIPE: readonly CodeModele[] = CODES_MODELE.filter((c) => !estCodeTicket(c) && ficheCatalogue(c)?.role !== 'ticket');
+
 // `demande_decalee` : la demande lue ne se termine pas au message décidé (celui-ci n'est pas un message de la cliente qui compte comme demande) ; le
 // juge comparerait deux demandes différentes.
 export type Exclusion = 'fil_ouvert_par_equipe' | 'deja_jugee' | 'sans_reponse_equipe' | 'fil_illisible' | 'demande_introuvable' | 'demande_decalee' | 'reponse_vide' | 'hors_max' | 'arret_erreur_fatale';
@@ -62,8 +74,10 @@ export interface DepsJuge {
   journaliserCouts?(usage: ReturnType<typeof emptyUsage>): Promise<void>;
   // Écriture d'une concordance (`--ecrire` seulement) ; absente, rien n'est écrit.
   ecrireConcordance?(c: NouvelleConcordance): Promise<void>;
-  // Version du juge enregistrée avec la concordance (MODELE_JUGE du réel).
-  versionJuge?: string;
+  // Version du juge enregistrée avec la concordance (versionJugeDe du réel) : obligatoire, jamais le seul identifiant du modèle.
+  versionJuge: string;
+  // Gabarits des textes en vigueur (un par bloc), pour le code de la réponse de l'équipe.
+  gabarits: readonly GabaritCode[];
   // Lignes de mesure de toute la base (store/revue-simulations.ts lireLignesMesure), relues après les écritures de --ecrire : le comparatif du rapport
   // couvre alors toutes les lignes jugées, pas seulement celles de l'exécution.
   lignesMesure?(): Promise<LigneMesureSimulation[]>;
@@ -78,6 +92,10 @@ export interface LigneJugee {
   indiceEquipe: Family | 'reponse_libre';
   indiceFuturlog: boolean;
   ecart: Ecart; // calculé en code (store/ecarts.ts) : ce que l'équipe a fait contre ce que le service aurait fait
+  codeEquipe: string; // code du texte en vigueur reconnu dans la réponse de l'équipe, ou `aucun`
+  issueEquipe: ClasseIssue | null; // null : appel du juge en échec
+  issueService: string;
+  gravite: Gravite;
   // Fil à pièce non demandée seulement : la route que le TEXTE aurait donnée contre ce que l'équipe a fait (ecartTexteDe) ; null pour tout autre fil. Jamais écrit en base : relu des simulations.
   texte: ComparaisonTexte | null;
   reponseEquipeLe: Date | null;
@@ -149,8 +167,12 @@ export async function evaluer(d: DepsJuge, o: { max: number; ecrire?: boolean })
     const reponseLe = ligne.reponseEquipeLe ?? new Date(reponse.date);
     const texte = (ligne.texteInattendu ?? null) === null ? null
       : ecartTexteDe(ligne.texteInattendu!, ligne.intentionA, ligne.intentionB, juge === null ? null : { processus: juge.processus, intentionTraitee: juge.intentionTraitee });
+    const codeEquipe = codeDeReponse(texteReponse, d.gabarits);
+    const g = gravite(ligne, juge, codeEquipe);
+    const issueEq = juge === null ? null : issueEquipe(juge);
+    const issueSv = issueService(ligne).classe;
     bilan.jugees.push({
-      ligne, juge, verdict: c.verdict, texte, fluxExistant: c.fluxExistant, processusConcorde: c.processusConcorde,
+      ligne, juge, verdict: c.verdict, texte, fluxExistant: c.fluxExistant, processusConcorde: c.processusConcorde, codeEquipe, issueEquipe: issueEq, issueService: issueSv, gravite: g,
       indiceEquipe: labelReply(texteReponse, [...d.modeles]),
       indiceFuturlog: fil.messages.some((m) => m.date > analyse.fil.recuLe && lireMailFuturlog(m) !== null),
       ecart, reponseEquipeLe: reponseLe,
@@ -159,8 +181,12 @@ export async function evaluer(d: DepsJuge, o: { max: number; ecrire?: boolean })
     if (o.ecrire === true && d.ecrireConcordance !== undefined && juge !== null) {
       try {
         await d.ecrireConcordance({
-          cible: ligne.cible, versionJuge: d.versionJuge ?? MODELE_JUGE, processusEquipe: juge.processus, intentionTraitee: juge.intentionTraitee, confiance: juge.confiance,
+          cible: ligne.cible, versionJuge: d.versionJuge, processusEquipe: juge.processus, intentionTraitee: juge.intentionTraitee, confiance: juge.confiance,
           verdictJuge: c.verdict, ecart, reponseEquipeLe: reponseLe,
+          v2: {
+            codeEquipe, gestesEquipe: juge.gestes, substantielle: juge.substantielle, theme: juge.theme, issueEquipe: issueEq!, issueService: issueSv,
+            gravite: g.gravite, causeGravite: g.cause,
+          },
         });
         bilan.ecrites++;
       } catch {
@@ -272,13 +298,19 @@ export function rapportJuge(b: Bilan): string {
   lignes.push('', '| Entrée | Écriture de cache | Lecture de cache | Sortie | Coût ($) |', '| --- | --- | --- | --- | --- |');
   lignes.push(`| ${u.inputTokens} | ${u.cacheCreationTokens} | ${u.cacheReadTokens} | ${u.outputTokens} | ${costUsd(MODELE_JUGE, u).toFixed(4)} |`);
 
+  lignes.push('', '## Gravité selon le code', '', `Table ${VERSION_GRAVITE} ; une grave reste un soupçon tant que personne ne l'a revue.`, '');
+  for (const [k, n] of compter(j, (x) => `${x.gravite.gravite} / ${x.gravite.cause}`)) lignes.push(`- ${k} : ${n}`);
+  if (j.length === 0) lignes.push('- aucune');
+  lignes.push('', 'Par type de réponse du service :', '');
+  for (const [k, n] of compter(j, (x) => `${x.issueService} : ${x.gravite.gravite}`)) lignes.push(`- ${k} : ${n}`);
+
   lignes.push('', '## Par ligne', '');
-  lignes.push('| Source | Fil | meme_message | Route | Code | Motif | Intention ombre | Processus juge | Intention juge | Confiance | Verdict | Indice team-label | Indice Futurlog | Cible | Rang | Écart |');
-  lignes.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+  lignes.push('| Source | Fil | meme_message | Route | Code | Motif | Intention ombre | Processus juge | Intention juge | Confiance | Verdict | Indice team-label | Indice Futurlog | Cible | Rang | Écart | Code équipe | Gravité | Cause |');
+  lignes.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const x of j) {
     const l = x.ligne;
     lignes.push(`| ${code(l.source)} | ${code(l.filId)} | ${l.memeMessage ? 'oui' : 'non'} | ${code(l.route)} | ${code(l.codeMessage)} | ${code(l.motif)} | ${code(l.intentionA)} | `
-      + `${x.juge?.processus ?? 'échec'} | ${x.juge?.intentionTraitee ?? ''} | ${x.juge?.confiance ?? ''} | ${x.verdict} | ${x.indiceEquipe} | ${x.indiceFuturlog ? 'oui' : 'non'} | ${l.cible.genre} ${l.cible.id} | ${l.rang ?? ''} | ${x.ecart} |`);
+      + `${x.juge?.processus ?? 'échec'} | ${x.juge?.intentionTraitee ?? ''} | ${x.juge?.confiance ?? ''} | ${x.verdict} | ${x.indiceEquipe} | ${x.indiceFuturlog ? 'oui' : 'non'} | ${l.cible.genre} ${l.cible.id} | ${l.rang ?? ''} | ${x.ecart} | ${code(x.codeEquipe)} | ${x.gravite.gravite} | ${x.gravite.cause} |`);
   }
   return `${lignes.join('\n')}\n`;
 }
@@ -290,12 +322,16 @@ export function compteurs(b: Bilan): string {
 }
 
 // Une ligne de la mesure (store/mesure-simulations.ts) par ligne jugée : l'avis de l'équipe n'est pas lu ici (la page « Mise en service » le joint).
-function versMesure(x: LigneJugee): LigneMesureSimulation {
+function versMesure(x: LigneJugee, versionJuge: string): LigneMesureSimulation {
   const l = x.ligne;
   return {
     cible: l.cible, filId: l.filId, dossierId: l.dossierId, flux: l.flux, route: l.route, codeMessage: l.codeMessage, actions: l.actions, regle: l.regle, motif: l.motif,
     version: l.versionOmbre, rang: l.rang, le: x.reponseEquipeLe ?? new Date(0), avis: [],
-    concordance: x.juge === null ? null : { ecart: x.ecart, processusEquipe: x.juge.processus, verdictJuge: x.verdict, versionJuge: MODELE_JUGE },
+    issueBase: l.issueBase,
+    concordance: x.juge === null ? null : {
+      ecart: x.ecart, processusEquipe: x.juge.processus, verdictJuge: x.verdict, versionJuge, codeEquipe: x.codeEquipe, gestesEquipe: x.juge.gestes,
+      substantielle: x.juge.substantielle, theme: x.juge.theme, issueEquipe: x.issueEquipe, issueService: x.issueService, gravite: x.gravite.gravite, causeGravite: x.gravite.cause,
+    },
   };
 }
 
@@ -305,8 +341,8 @@ export const PORTEE_EXECUTION = 'Comparatif limité : il ne couvre que les ligne
 
 // Rapport complet : le détail du juge, puis la comparaison complète (écarts par flux, type de réponse et règle, écarts fréquents, évolution par version).
 // `base` : les lignes de toute la base, relues après --ecrire ; null : les seules lignes jugées par cette exécution, et le rapport le dit.
-export function rapportComplet(b: Bilan, maintenant: Date, base: readonly LigneMesureSimulation[] | null = null): string {
-  return `${rapportJuge(b)}\n${base === null ? PORTEE_EXECUTION : PORTEE_BASE}\n\n${rapportComparatif(base ?? b.jugees.map(versMesure), maintenant)}`;
+export function rapportComplet(b: Bilan, maintenant: Date, base: readonly LigneMesureSimulation[] | null = null, versionJuge = ''): string {
+  return `${rapportJuge(b)}\n${base === null ? PORTEE_EXECUTION : PORTEE_BASE}\n\n${rapportComparatif(base ?? b.jugees.map((x) => versMesure(x, versionJuge)), maintenant)}`;
 }
 
 // --- Options et lancement ---
@@ -352,7 +388,7 @@ export async function lancerJuge(
       // coût non journalisé : rien d'autre ne change
     }
     const base = ecrire && deps.lignesMesure !== undefined ? await deps.lignesMesure() : null;
-    sorties.ecrire(chemin, rapportComplet(bilan, new Date(), base));
+    sorties.ecrire(chemin, rapportComplet(bilan, new Date(), base, deps.versionJuge));
     sorties.journal(compteurs(bilan));
     return bilan.fatale || bilan.ecrituresEchouees > 0 ? 1 : 0;
   } finally {
@@ -360,16 +396,53 @@ export async function lancerJuge(
   }
 }
 
-async function depsReelles(v: ReturnType<typeof lireVariables>): Promise<{ deps: DepsJuge; fermer(): Promise<void> }> {
+// Sources qui calculent ce que le juge écrit en dehors du prompt : la table de gravité, le code de la réponse de l'équipe, les lignes à juger (issue du
+// service lue en base). Vérification finale du juge : s'y ajoutent le flux attendu de chaque processus et la comparaison (core/juge-concordance.ts), l'écart
+// (store/ecarts.ts) et l'évaluation elle-même (ce fichier). Leur contenu entre dans la version du juge (comme versionDuRouteur pour le routeur) : un fichier changé, même un commentaire,
+// change la version et rejuge tout le stock (environ un centime par ligne, 20 lignes par exécution).
+export const SOURCES_VERSION_JUGE = ['store/gravite.ts', 'eval/team-label.ts', 'store/simulations.ts', 'core/juge-concordance.ts', 'store/ecarts.ts', 'scripts/juge-concordance.ts'] as const;
+export function empreinteSourcesJuge(racine: string = RACINE_DEPOT): string {
+  const h = createHash('sha256');
+  for (const f of SOURCES_VERSION_JUGE) h.update(f).update(readFileSync(join(racine, f)));
+  return h.digest('hex');
+}
+const PARAMETRES_SANS_ENTREE = parametresJuge({ reponseEquipe: '', demandeCliente: '' });
+
+// Gabarits et version du juge, lus sur les textes en vigueur (version active en base, sinon le fichier) : un texte modifié par l'équipe change la version.
+export async function gabaritsEtVersion(lire: (code: CodeModele) => Promise<string>, racine: string = RACINE_DEPOT): Promise<{ gabarits: GabaritCode[]; versionJuge: string }> {
+  const modeles = await Promise.all(CODES_EQUIPE.map(async (code) => ({ code, contenu: await lire(code) })));
+  return {
+    gabarits: gabaritsDeCodes(modeles),
+    versionJuge: versionJugeDe({
+      systeme: SYSTEME_JUGE, schema: zodOutputFormat(SCHEMA_JUGE).schema, gravite: VERSION_GRAVITE, seuil: SEUIL_CODE,
+      parametres: PARAMETRES_SANS_ENTREE, sources: empreinteSourcesJuge(racine),
+      gabarits: modeles.map((m) => ({ code: m.code, empreinte: empreinteModele(m.contenu) })),
+    }),
+  };
+}
+
+export async function depsReelles(v: ReturnType<typeof lireVariables>): Promise<{ deps: DepsJuge; fermer(): Promise<void> }> {
   const base = ouvrir(v.DATABASE_URL);
-  const gmail = await accessToken(v.GOOGLE_REFRESH_TOKEN, v.GOOGLE_CLIENT_ID, v.GOOGLE_CLIENT_SECRET);
-  const claude = createClient(v.ANTHROPIC_API_KEY);
+  try {
+    const { gabarits, versionJuge } = await gabaritsEtVersion((code) => contenuActif(base.db, code));
+    const gmail = await accessToken(v.GOOGLE_REFRESH_TOKEN, v.GOOGLE_CLIENT_ID, v.GOOGLE_CLIENT_SECRET);
+    const claude = createClient(v.ANTHROPIC_API_KEY);
+    return depsDe(base, v, gabarits, versionJuge, gmail, claude);
+  } catch (e) {
+    await base.fermer();
+    throw e;
+  }
+}
+
+function depsDe(base: ReturnType<typeof ouvrir>, v: ReturnType<typeof lireVariables>, gabarits: GabaritCode[], versionJuge: string,
+  gmail: Awaited<ReturnType<typeof accessToken>>, claude: ReturnType<typeof createClient>): { deps: DepsJuge; fermer(): Promise<void> } {
   return {
     fermer: () => base.fermer(),
     deps: {
       boite: v.SAV_MAILBOX,
-      lignes: () => requeteLignesJuge(base.db, MODELE_JUGE),
-      versionJuge: MODELE_JUGE,
+      lignes: () => requeteLignesJuge(base.db, versionJuge),
+      versionJuge,
+      gabarits,
       ecrireConcordance: (c) => ecrireConcordance(base.db, c),
       lignesMesure: () => lireLignesMesure(base.db),
       lireFil: (id) => getThread(gmail, id).then(sansNosBrouillons),

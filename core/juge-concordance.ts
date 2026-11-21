@@ -4,6 +4,7 @@
 // ni son code de modèle, ni les intentions A et B, ni le flux n'atteignent le prompt : le type ne les porte pas et l'entrée est recopiée champ à champ.
 // Le texte de la cliente et de l'équipe est une donnée non fiable ; le juge n'a aucun outil et ne produit aucun texte libre (enums seulement).
 
+import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
@@ -44,16 +45,31 @@ export type IntentionTraitee = (typeof INTENTIONS_TRAITEES)[number];
 export const CONFIANCES = ['haute', 'moyenne', 'basse'] as const;
 export type Confiance = (typeof CONFIANCES)[number];
 
+// Juge v2 (H12 e, lot J1a) : gestes faits ou annoncés par l'équipe (zéro, un ou plusieurs), thème de l'information donnée. Copies dans
+// store/schema-simulations.ts (GESTES_EQUIPE_BASE, THEMES_BASE), testées égales.
+export const GESTES_EQUIPE = ['ticket_transporteur', 'remboursement_fait', 'remboursement_annonce', 'annulation', 'modification_adresse', 'renvoi', 'geste_commercial', 'facture'] as const;
+export type GesteEquipe = (typeof GESTES_EQUIPE)[number];
+export const THEMES = ['livraison_zone', 'delai', 'douane', 'formation', 'usage_produit', 'composition', 'stock', 'prix', 'boutique', 'autre', 'sans_objet'] as const;
+export type Theme = (typeof THEMES)[number];
+
+// Sorties structurées : ni `.max()`, ni `.min()`, ni unicité sur `gestes` (contraintes de tableau non prises en charge par le format) ; le
+// dédoublonnage se fait en code (juger).
 export const SCHEMA_JUGE = z.object({
   processus: z.enum(PROCESSUS_EQUIPE),
   intention_traitee: z.enum(INTENTIONS_TRAITEES),
   confiance: z.enum(CONFIANCES),
+  gestes: z.array(z.enum(GESTES_EQUIPE)),
+  substantielle: z.boolean(),
+  theme: z.enum(THEMES),
 });
 
 export interface SortieJuge {
   processus: ProcessusEquipe;
   intentionTraitee: IntentionTraitee;
   confiance: Confiance;
+  gestes: readonly GesteEquipe[]; // uniques, dans l'ordre de GESTES_EQUIPE
+  substantielle: boolean;
+  theme: Theme;
 }
 
 export interface EntreeJuge {
@@ -84,6 +100,31 @@ const DEFINITIONS_PROCESSUS: Record<ProcessusEquipe, string> = {
   indeterminable: "la réponse ne permet pas de savoir ce que l'équipe a fait",
 };
 
+const DEFINITIONS_GESTES: Record<GesteEquipe, string> = {
+  ticket_transporteur: 'réclamation ou enquête ouverte auprès du transporteur ou de la logistique (Futurlog)',
+  remboursement_fait: "l'équipe dit avoir remboursé",
+  remboursement_annonce: 'remboursement promis, pas encore fait',
+  annulation: 'commande annulée ou annulation annoncée',
+  modification_adresse: "adresse de livraison modifiée ou modification annoncée",
+  renvoi: "renvoi ou remplacement d'un produit",
+  geste_commercial: 'avoir, code ou remise',
+  facture: 'facture envoyée ou corrigée',
+};
+
+const DEFINITIONS_THEMES: Record<Theme, string> = {
+  livraison_zone: 'pays, zone ou mode de livraison',
+  delai: 'délai de préparation ou de livraison',
+  douane: 'droits de douane ou taxes',
+  formation: 'formation, certification ou accès à un cours',
+  usage_produit: "utilisation ou application d'un produit",
+  composition: "composition, ingrédients ou tolérance d'un produit",
+  stock: "disponibilité ou réassort d'un produit",
+  prix: 'prix, tarif ou conditions professionnelles',
+  boutique: 'boutique physique, horaires ou contact',
+  autre: 'autre information',
+  sans_objet: 'la réponse ne renseigne pas (suivi, démarche, geste)',
+};
+
 export const SYSTEME_JUGE = [
   "Tu relis une réponse réellement envoyée par l'équipe du service après-vente de Brow.X Professionnel (boutique en ligne de produits pour les professionnels de la beauté) à une cliente.",
   "Ton seul travail est d'établir ce que l'équipe a FAIT dans cette réponse et quel besoin de la cliente elle a traité. Tu n'écris rien à la cliente et tu n'as aucun outil.",
@@ -98,6 +139,15 @@ export const SYSTEME_JUGE = [
   "- indeterminable : la réponse ne permet pas de savoir quel besoin l'équipe a traité",
   '',
   "Confiance : haute, moyenne ou basse, selon la netteté de la réponse de l'équipe.",
+  '',
+  "Gestes faits ou annoncés par l'équipe dans sa réponse (zéro, un ou plusieurs ; liste vide si aucun) :",
+  ...GESTES_EQUIPE.map((g) => `- ${g} : ${DEFINITIONS_GESTES[g]}`),
+  '',
+  "Réponse substantielle : vrai si la réponse traite la demande ; faux pour un accusé de réception, une politesse ou « nous revenons vers vous ».",
+  '',
+  "Thème de l'information donnée, si la réponse renseigne (choisis-en un seul) :",
+  ...THEMES.map((t) => `- ${t} : ${DEFINITIONS_THEMES[t]}`),
+  '',
   'Réponds uniquement par la fiche structurée demandée.',
 ].join('\n');
 
@@ -124,6 +174,19 @@ export function parametresJuge(entree: EntreeJuge): Record<string, unknown> {
     messages: [{ role: 'user', content: contenuJuge(entree) }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: zodOutputFormat(SCHEMA_JUGE).schema } },
   };
+}
+
+// Version du juge (H12 e) : le modèle, puis une empreinte du prompt, du schéma envoyé, de la table de gravité (nom et empreinte de sa source), du seuil du
+// code de l'équipe, des paramètres d'appel (effort, plafond de jetons), de l'empreinte des sources qui calculent ce qui est écrit (`sources`,
+// scripts/juge-concordance.ts SOURCES_VERSION_JUGE) et des gabarits en vigueur (empreinte de chaque texte actif, base ou fichier), triés par code. Deux
+// jugements de versions différentes ne se mélangent jamais. Pure, sans base ; moins de 200 caractères (CHECK concordances_version).
+export interface PiecesVersionJuge {
+  systeme: string; schema: unknown; gravite: string; seuil: number; parametres: unknown; sources: string; gabarits: readonly { code: string; empreinte: string }[];
+}
+export function versionJugeDe(p: PiecesVersionJuge): string {
+  const gabarits = [...p.gabarits].sort((a, b) => a.code.localeCompare(b.code)).map((g) => [g.code, g.empreinte]);
+  const h = createHash('sha256').update(JSON.stringify([p.systeme, p.schema, p.gravite, p.seuil, p.parametres, p.sources, gabarits])).digest('hex').slice(0, 12);
+  return `${MODELE_JUGE}+v2-${h}`;
 }
 
 // --- Appel (même conduite que core/classifieurs.ts : copie minimale, ses fonctions internes n'y sont pas exportées) ---
@@ -158,7 +221,8 @@ export async function juger(client: ClassifierClient, entree: EntreeJuge, option
   const maxEssais = options.maxAttempts ?? 4;
   const delaiDeBaseMs = options.baseDelayMs ?? 2000;
   const dormir = options.sleep ?? dormirParDefaut;
-  // Ni temperature, ni thinking, ni outils, ni repli de modèle.
+  // Ni temperature, ni thinking, ni outils, ni repli de modèle (`fallbacks` exclu exprès : une sortie d'un autre modèle serait rangée sous la même
+  // version du juge ; un refus reste un échec `refus`, rien n'est écrit, la ligne est rejugée plus tard).
   const params = parametresJuge(entree);
 
   for (let essai = 1; ; essai++) {
@@ -186,8 +250,9 @@ export async function juger(client: ClassifierClient, entree: EntreeJuge, option
     }
     const verifie = SCHEMA_JUGE.safeParse(json);
     if (!verifie.success) return echec('hors_schema', 'sortie hors schéma', usage, essai);
-    const { processus, intention_traitee: intentionTraitee, confiance } = verifie.data;
-    return { ok: true, modele: MODELE_JUGE, sortie: { processus, intentionTraitee, confiance }, usage, requetes: essai };
+    const { processus, intention_traitee: intentionTraitee, confiance, substantielle, theme } = verifie.data;
+    const gestes = GESTES_EQUIPE.filter((g) => verifie.data.gestes.includes(g));
+    return { ok: true, modele: MODELE_JUGE, sortie: { processus, intentionTraitee, confiance, gestes, substantielle, theme }, usage, requetes: essai };
   }
 }
 

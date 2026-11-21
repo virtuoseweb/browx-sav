@@ -66,3 +66,30 @@ test('fil : première famille reconnue, réponse libre, aucune réponse, libell�
 test('modèle sans bloc de code : ignoré', () => {
   assert.deepEqual(parseTemplate('client-retractation-retour.fr.md', '# Titre\nrien'), []);
 });
+
+// --- Code de la réponse de l'équipe (H12 e, lot J1b), gabarits synthétiques ---
+import { SEUIL_CODE, codeDeReponse, gabaritsDeCodes } from './team-label.ts';
+
+const md = (texte: string) => `# Modèle\n\n\`\`\`\n${texte}\n\`\`\`\n`;
+const A = 'Votre colis est bien parti de notre entrepôt ce matin et il arrivera chez vous dans les prochains jours ouvrés selon le transporteur choisi';
+const B = 'Nous avons bien noté votre demande d annulation et votre commande ne sera pas expédiée vous recevrez la confirmation par email';
+
+test('codeDeReponse : chaque gabarit rend son code ; sous le seuil « aucun » ; seuil 0,5', () => {
+  const g = gabaritsDeCodes([{ code: 'T7', contenu: md(A) }, { code: 'T31', contenu: md(B) }, { code: 'T40', contenu: '# sans bloc' }]);
+  assert.deepEqual(g.map((x) => x.code), ['T7', 'T31']); // bloc absent ou vide ignoré
+  assert.equal(SEUIL_CODE, 0.5);
+  assert.equal(codeDeReponse(`Bonjour Exemple, ${A}. Belle journée`, g), 'T7');
+  assert.equal(codeDeReponse(B, g), 'T31');
+  assert.equal(codeDeReponse('Merci pour votre message, nous revenons vers vous rapidement.', g), 'aucun');
+  // Moitié du gabarit A : couverture juste au-dessus ou au-dessous du seuil.
+  const mots = A.split(' ');
+  assert.equal(codeDeReponse(mots.slice(0, 15).join(' '), g), 'T7');
+  assert.equal(codeDeReponse(mots.slice(0, 9).join(' '), g), 'aucun');
+  assert.equal(codeDeReponse(mots.slice(0, 9).join(' '), g, 0.3), 'T7');
+});
+
+test('codeDeReponse : égalité départagée par le plus petit code numérique (T9 avant T10), quel que soit l\'ordre des gabarits', () => {
+  const g = gabaritsDeCodes([{ code: 'T10', contenu: md(A) }, { code: 'T9', contenu: md(A) }]);
+  assert.equal(codeDeReponse(A, g), 'T9');
+  assert.equal(codeDeReponse(A, [...g].reverse()), 'T9');
+});

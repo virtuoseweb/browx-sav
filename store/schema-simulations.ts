@@ -155,12 +155,33 @@ export const ECARTS = [
 ] as const;
 export type Ecart = (typeof ECARTS)[number];
 
+// Juge v2 (H12 e, lot J0, migration 0057) : copies des listes de core/juge-concordance.ts (gestes, thèmes) et de store/gravite.ts (classes, gravités,
+// causes) ; l'application lit ce schéma et n'embarque pas le SDK, un test vérifie l'égalité (store/revue-simulations.test.ts).
+export const GESTES_EQUIPE_BASE = ['ticket_transporteur', 'remboursement_fait', 'remboursement_annonce', 'annulation', 'modification_adresse', 'renvoi', 'geste_commercial', 'facture'] as const;
+export const THEMES_BASE = ['livraison_zone', 'delai', 'douane', 'formation', 'usage_produit', 'composition', 'stock', 'prix', 'boutique', 'autre', 'sans_objet'] as const;
+export const CLASSES_ISSUE = ['rien', 'laisser', 'attente', 'question', 'information', 'reclamation', 'operation', 'argent'] as const;
+export const ISSUES_SERVICE_BASE = [...CLASSES_ISSUE, 'inconnue'] as const;
+export const GRAVITES = ['meme_issue', 'issue_compatible', 'divergence_benigne', 'divergence_grave', 'laisse', 'non_comparable'] as const;
+export type GraviteJuge = (typeof GRAVITES)[number];
+export const CAUSES_GRAVITE = [
+  'juge', 'classifieur', 'geste_non_rattache', 'automatisation_manquee', 'laisser_justifie', 'silence_sur_demande', 'accuse_de_plus', 'meme_geste', 'ecriture_en_trop',
+  'ecriture_manquante', 'etape_de_plus', 'meme_code', 'reponse_a_cote', 'meme_processus', 'autre_ecriture', 'autre_question', 'equipe_a_demande', 'question_de_plus', 'non_classee',
+] as const;
+export type CauseGravite = (typeof CAUSES_GRAVITE)[number];
+// « Marquée à revoir » se déduit de la cause : aucune colonne.
+export const CAUSES_A_REVOIR: readonly CauseGravite[] = ['equipe_a_demande', 'non_classee'];
+// Code de la réponse de l'équipe calculé en code (eval/team-label.ts codeDeReponse) : une forme, pas la liste exacte (un modèle ajouté n'exige aucune
+// migration, précédent FORMAT_CODE_MODELE_BASE) ; jamais un ticket (F*). L'appartenance au catalogue est testée en code.
+export const FORMAT_CODE_EQUIPE = '^(aucun|T[1-9][0-9]{0,2})$';
+export const COLONNES_JUGE_V2 = ['code_equipe', 'gestes_equipe', 'substantielle', 'theme', 'issue_equipe', 'issue_service', 'gravite', 'cause_gravite'] as const;
+
 // Un nouveau jugement de la même cible avec la même version du juge remplace la ligne. Processus et intention null : appel du juge en échec.
+// Colonnes v2 (0057) : toutes nulles (ligne v1, écrite avant le juge v2) ou toutes posées (contrainte `concordances_v2`).
 export const concordances = pgTable('concordances', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
   decisionId: integer('decision_id').references(() => decisions.id),
   simulationId: integer('simulation_id').references(() => simulations.id),
-  versionJuge: text('version_juge').notNull(), // modèle du juge (core/juge-concordance.ts, MODELE_JUGE)
+  versionJuge: text('version_juge').notNull(), // version du juge (core/juge-concordance.ts versionJugeDe ; lignes v1 : MODELE_JUGE seul)
   processusEquipe: text('processus_equipe'),
   intentionTraitee: text('intention_traitee'),
   confiance: text('confiance'),
@@ -168,7 +189,21 @@ export const concordances = pgTable('concordances', {
   ecart: text('ecart').$type<Ecart>().notNull(),
   reponseEquipeLe: instant('reponse_equipe_le'),
   jugeLe: instant('juge_le').notNull().defaultNow(),
+  codeEquipe: text('code_equipe'),
+  gestesEquipe: text('gestes_equipe').array(),
+  substantielle: boolean('substantielle'),
+  theme: text('theme'),
+  issueEquipe: text('issue_equipe'),
+  issueService: text('issue_service'),
+  gravite: text('gravite').$type<GraviteJuge>(),
+  causeGravite: text('cause_gravite').$type<CauseGravite>(),
 }, (t) => [
+  check('concordances_code_equipe', sql`${t.codeEquipe} is null or ${t.codeEquipe} ~ ${sql.raw(`'${FORMAT_CODE_EQUIPE}'`)}`),
+  check('concordances_gestes', sql`${t.gestesEquipe} is null or (cardinality(${t.gestesEquipe}) <= 8 and ${t.gestesEquipe} <@ array[${liste(GESTES_EQUIPE_BASE)}]::text[])`),
+  check('concordances_theme', sql`${t.theme} is null or ${t.theme} in (${liste(THEMES_BASE)})`),
+  check('concordances_issues', sql`(${t.issueEquipe} is null or ${t.issueEquipe} in (${liste(CLASSES_ISSUE)})) and (${t.issueService} is null or ${t.issueService} in (${liste(ISSUES_SERVICE_BASE)}))`),
+  check('concordances_gravite', sql`(${t.gravite} is null or ${t.gravite} in (${liste(GRAVITES)})) and (${t.causeGravite} is null or ${t.causeGravite} in (${liste(CAUSES_GRAVITE)}))`),
+  check('concordances_v2', sql`(${t.codeEquipe} is null) = (${t.gravite} is null) and (${t.gestesEquipe} is null) = (${t.gravite} is null) and (${t.substantielle} is null) = (${t.gravite} is null) and (${t.theme} is null) = (${t.gravite} is null) and (${t.issueEquipe} is null) = (${t.gravite} is null) and (${t.issueService} is null) = (${t.gravite} is null) and (${t.causeGravite} is null) = (${t.gravite} is null)`),
   check('concordances_cible', sql`(${t.decisionId} is null) <> (${t.simulationId} is null)`),
   check('concordances_processus', sql`${t.processusEquipe} is null or ${t.processusEquipe} in (${liste(PROCESSUS_EQUIPE_BASE)})`),
   check('concordances_intention', sql`${t.intentionTraitee} is null or ${t.intentionTraitee} in (${liste(INTENTIONS_TRAITEES_BASE)})`),

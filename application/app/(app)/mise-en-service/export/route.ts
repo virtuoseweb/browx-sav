@@ -5,6 +5,8 @@ import { base } from '../../../../lib/base.ts';
 import { roleCourant } from '../../../../lib/role.ts';
 import { rapportComparatif } from '../../../../../store/mesure-simulations.ts';
 import { lireLignesMesure } from '../../../../../store/revue-simulations.ts';
+import { rapportMesureJuge } from '../../../../../store/mesure-juge.ts';
+import { lirePremiersArrets } from '../../../../lib/simule-base.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +15,8 @@ export async function GET(): Promise<Response> {
   if (role !== 'admin') return new Response(null, { status: role === null ? 401 : 403 });
   try {
     const maintenant = new Date();
-    const texte = rapportComparatif(await lireLignesMesure(base().db), maintenant);
+    const lignes = await lireLignesMesure(base().db);
+    const texte = `${rapportComparatif(lignes, maintenant)}\n${rapportMesureJuge(lignes, await lirePremiersArrets(base().db), maintenant)}`;
     return new Response(texte, { headers: { 'content-type': 'text/markdown; charset=utf-8', 'content-disposition': `attachment; filename="mise-en-service-${maintenant.toISOString().slice(0, 10)}.md"`, 'cache-control': 'no-store' } });
   } catch {
     return new Response('mesures illisibles', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });

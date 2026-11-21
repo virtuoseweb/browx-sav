@@ -11,7 +11,7 @@ import * as s from '../../store/schema.ts';
 import { concordances, simulations } from '../../store/schema-simulations.ts';
 import { lireCartes } from '../../store/revue-simulations.ts';
 import { compterDemandes } from './demandes-base.ts';
-import { lireBilanSimule, lireLignesSimulees, parcoursEnBase } from './simule-base.ts';
+import { lireBilanSimule, lireLignesSimulees, lirePremiersArrets, parcoursEnBase } from './simule-base.ts';
 import { lireParcours, parcoursLu } from './simule.ts';
 import type { LectureParcours } from './simule.ts';
 
@@ -173,6 +173,31 @@ describe('onglet « Simulé » en base (lot L3)', { skip: URL_BASE ? false : 'SA
       { etape: 1, cause: 'fermee', n: 1 }, { etape: 1, cause: 'sans_modele', n: 2 }, { etape: 1, cause: 'attente', n: 1 }, { etape: 1, cause: 'nonSimulee', n: 1 }, { etape: 2, cause: 'sensible', n: 1 },
     ]);
     assert.equal(b.arrets.reduce((x, a) => x + a.n, 0), b.issues.arrete + b.issues.nonMesurable);
+  });
+
+  it('règle du routeur lue sur l\'étape d\'arrêt, qu\'elle vienne d\'une décision ou d\'une simulation (clé d\'un site de sortie)', async () => {
+    const { lignes } = await lireLignesSimulees(base.db, null, 1);
+    const de = (nom: string): LectureParcours => lignes.find((x) => x.id === ids[nom])!.parcours;
+    assert.deepEqual([de('sansModele').derniere?.source, de('sansModele').derniere?.regle], ['decision', '§test']);
+    assert.deepEqual([de('rangRecent').derniere?.source, de('rangRecent').derniere?.regle], ['simulation', '§test']);
+  });
+
+  it('lirePremiersArrets : une clé [motif, règle] par demande arrêtée ; égal à la lecture demande par demande, aux arrêts du bilan et au compte SQL des arrêts lus sur une décision', async () => {
+    const m = await lirePremiersArrets(base.db);
+    const k = (motif: string) => JSON.stringify([motif, '§test']);
+    assert.deepEqual(new Map([...m].sort((a, b) => a[0] - b[0])), new Map([
+      [ids.attente!, k('question_produit_attente')], [ids.sansModele!, k('intention_facture_sans_flux')], [ids.rangRecent!, k('menace')],
+      [ids.lectureAvantFilHumain!, k('intention_autre_sav_sans_flux')], [ids.fermee!, k('t9_precision')],
+    ].sort((a, b) => (a[0] as number) - (b[0] as number)) as [number, string][]));
+    const { lignes } = await lireLignesSimulees(base.db, null, 1);
+    const parLigne = new Map(lignes.filter((x) => x.parcours.issue === 'arrete').map((x) => [x.id, JSON.stringify([x.parcours.derniere!.motif, x.parcours.derniere!.regle])]));
+    assert.deepEqual(new Map([...m].sort((a, b) => a[0] - b[0])), new Map([...parLigne].sort((a, b) => a[0] - b[0])));
+    assert.equal(m.size, (await lireBilanSimule(base.db, null)).issues.arrete);
+    // Compte SQL indépendant : demandes dont l'arrêt est lu sur une décision (aucune simulation), par leurs motifs d'arrêt.
+    const [{ n }] = await base.sql`select count(distinct d.dossier_id)::int as n from decisions d where d.regle = '§test'
+      and d.motif in ('question_produit_attente', 'intention_facture_sans_flux', 'intention_autre_sav_sans_flux', 't9_precision')
+      and not exists (select 1 from simulations x join decisions y on y.id = x.decision_id where y.dossier_id = d.dossier_id)` as { n: number }[];
+    assert.equal([...m.values()].filter((v) => v !== k('menace')).length, n);
   });
 
   it('cible élargie : un rang 1 sans réponse de l\'équipe (que les cartes et la mesure écartent) ne fait jamais la décision de l\'onglet ; la décision qui a lu la remplace', async () => {

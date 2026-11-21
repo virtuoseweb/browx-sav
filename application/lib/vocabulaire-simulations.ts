@@ -7,6 +7,9 @@ import { VARIABLES_EQUIPE } from './vocabulaire-equipe.ts';
 
 export const CARTE = {
   titre: 'Le service aurait…',
+  // Juge v2 (H12 e, lot J5 partiel) : sous la ligne « Écart ».
+  controleGrave: 'À vérifier : le service aurait sans doute fait autrement que vous. Votre avis nous aide.',
+  controleBenigne: 'Petite différence avec votre réponse, sans gravité.',
   // Une phrase sur ce que c'est, une sur ce que ça n'est pas.
   introduction: 'Juste avant chaque réponse de votre équipe, le service rejoue sa décision. Rien n’est envoyé et aucun brouillon n’est créé. Vos avis servent à mesurer le service avant qu’il réponde seul.',
   titreSimulation: 'Ce que le service aurait fait',
@@ -306,7 +309,24 @@ export const MISE_EN_SERVICE = {
   versionsAnterieures: 'Versions antérieures (historique, hors compte)',
   ecartsTitre: 'Écarts avec ce que l’équipe a fait',
   ecartsNote: 'Concordance selon le juge, à confirmer par Brow.X ; ce n’est pas un critère de mise en service. « Ticket manquant » et « ticket en trop » sont des déductions (l’API Futurlog ne lit pas les tickets). Une simulation de rang 2 ou plus est faite sans les réponses précédentes de l’équipe.',
-  ecartsVide: 'Aucune concordance écrite : lancer scripts/juge-concordance.ts avec --ecrire.',
+  ecartsVide: 'Aucune concordance écrite : ouvrir juge_actif dans Réglages, ou lancer scripts/juge-concordance.ts avec --ecrire.',
+  // Juge v2 (H12 e, lot J3) : vue d'administration (vocabulaire technique permis). Un chiffre absent se lit « pas encore mesuré », jamais zéro.
+  pasEncoreMesure: 'pas encore mesuré',
+  sansObjet: 'sans objet',
+  graviteTitre: 'Gravité selon le juge',
+  graviteNote: (v: string | null) => `Version du juge : ${v ?? 'pas encore mesuré'}. Une grave reste un soupçon tant que personne ne l’a revue. Les versions du juge ne se mélangent jamais.`,
+  graviteVide: 'Pas encore mesuré : aucune concordance du juge v2 écrite.',
+  graviteColonnes: ['Type', 'Jugées', 'Même issue', 'Compatible', 'Bénignes', 'À revoir', 'Graves soupçonnées', 'Graves confirmées', 'Graves infirmées', 'Automatisables', 'Justifiées', 'Non comparables', 'Part juste'],
+  fiabiliteTitre: 'Fiabilité du juge',
+  fiabiliteRegle: 'Règle proposée, à valider par Simon : 50 couples, 90 % d’accord, aucun faux juste.',
+  fiabiliteLignes: { couples: 'Couples', accords: 'Accords', accord: 'Accord', fauxJustes: 'Faux justes', fauxGraves: 'Faux graves', utilisable: 'Utilisable comme critère' },
+  fiabiliteOui: 'oui',
+  fiabiliteNon: (manque: string) => `non : ${manque === 'couples' ? 'moins de 50 couples' : manque === 'accord' ? 'accord sous 90 %' : 'au moins un faux juste'}`,
+  sortiesTitre: 'Sorties d’exception',
+  sortiesVide: 'Aucune sortie d’exception à la version courante du routeur.',
+  sortiesColonnes: ['Site', 'Nœud', 'Raison', 'Demandes retenues', 'Étapes retenues', 'Premier arrêt (demandes)', 'Avis justes', 'Avis à corriger', 'Jugées', 'Automatisables', 'Justifiées', 'Non comparables', 'Codes de l’équipe'],
+  horsGraphe: 'hors graphe',
+  nePermetPas: 'Ce que la mesure ne permet pas encore : lever une garde ou changer une route. Il faut d’abord un juge jugé fiable, puis les critères de levée écrits dans docs/decisions-delegation.md, validés par Simon.',
   frequents: 'Écarts fréquents',
   evolution: 'Évolution par version du routeur',
   exporter: 'Exporter en Markdown (codes seulement)',

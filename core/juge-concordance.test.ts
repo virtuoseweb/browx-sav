@@ -4,12 +4,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { describe, it } from 'node:test';
 import { MAX_TOKENS_CLASSIFIEUR, MODELE_B } from './classifieurs.ts';
 import { INTENTIONS } from './route/types.ts';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import {
-  CONFIANCES, INTENTIONS_TRAITEES, PROCESSUS_EQUIPE, SCHEMA_JUGE, SYSTEME_JUGE, comparer, contenuJuge, juger, parametresJuge, processusAttendu,
+  CONFIANCES, GESTES_EQUIPE, INTENTIONS_TRAITEES, MODELE_JUGE, PROCESSUS_EQUIPE, SCHEMA_JUGE, SYSTEME_JUGE, THEMES, comparer, contenuJuge, juger, parametresJuge, processusAttendu,
+  versionJugeDe,
 } from './juge-concordance.ts';
 import type { IntentionTraitee, LigneComparee, ProcessusEquipe, SortieJuge } from './juge-concordance.ts';
 
-const FICHE = { processus: 'suivi_info', intention_traitee: 'suivi_colis', confiance: 'haute' };
+const FICHE = { processus: 'suivi_info', intention_traitee: 'suivi_colis', confiance: 'haute', gestes: [], substantielle: true, theme: 'sans_objet' };
 const USAGE = { input_tokens: 10, output_tokens: 2, cache_creation_input_tokens: 3, cache_read_input_tokens: 4 };
 const reponse = (corps: unknown, extra: Record<string, unknown> = {}) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(corps) }], usage: USAGE, ...extra });
 const faux = (reponses: (() => unknown)[]) => {
@@ -49,7 +51,7 @@ describe('juge de concordance : appel', () => {
   it('succès : sortie camelCase et usage ; échec hors schéma, tronqué, refus : usage rendu quand même', async () => {
     const bon = await juger(faux([() => reponse(FICHE)]), { reponseEquipe: 'r', demandeCliente: 'd' });
     assert.ok(bon.ok);
-    assert.deepEqual(bon.ok && bon.sortie, { processus: 'suivi_info', intentionTraitee: 'suivi_colis', confiance: 'haute' });
+    assert.deepEqual(bon.ok && bon.sortie, { processus: 'suivi_info', intentionTraitee: 'suivi_colis', confiance: 'haute', gestes: [], substantielle: true, theme: 'sans_objet' });
     assert.deepEqual(bon.usage, { inputTokens: 10, outputTokens: 2, cacheCreationTokens: 3, cacheReadTokens: 4 });
     for (const [rep, motif] of [
       [reponse({ ...FICHE, processus: 'inconnu' }), 'hors_schema'], [reponse(FICHE, { stop_reason: 'max_tokens' }), 'tronque'],
@@ -84,17 +86,17 @@ describe('juge de concordance : schéma', () => {
     assert.deepEqual([...CONFIANCES], ['haute', 'moyenne', 'basse']);
     assert.ok(SCHEMA_JUGE.safeParse({ ...FICHE, processus: 'indeterminable', intention_traitee: 'indeterminable' }).success);
   });
-  it('refuse une valeur hors liste, un champ manquant et tout texte libre (le schéma n\'a que trois champs)', () => {
+  it('refuse une valeur hors liste, un champ manquant et tout texte libre (listes fermées et un booléen, aucun texte)', () => {
     for (const mauvais of [{ ...FICHE, processus: 'autre_chose' }, { ...FICHE, intention_traitee: 'inventee' }, { ...FICHE, confiance: 'certaine' }, { processus: 'suivi_info', confiance: 'haute' }]) {
       assert.equal(SCHEMA_JUGE.safeParse(mauvais).success, false, JSON.stringify(mauvais));
     }
-    assert.deepEqual(Object.keys(SCHEMA_JUGE.shape), ['processus', 'intention_traitee', 'confiance']);
+    assert.deepEqual(Object.keys(SCHEMA_JUGE.shape), ['processus', 'intention_traitee', 'confiance', 'gestes', 'substantielle', 'theme']);
   });
 });
 
 describe('comparer : en code', () => {
   const ligne = (p: Partial<LigneComparee> = {}): LigneComparee => ({ route: 'exception', codeMessage: null, intentionA: 'suivi_colis', intentionB: 'suivi_colis', sansClassifieur: false, ...p });
-  const juge = (p: Partial<SortieJuge> = {}): SortieJuge => ({ processus: 'autre', intentionTraitee: 'suivi_colis', confiance: 'haute', ...p });
+  const juge = (p: Partial<SortieJuge> = {}): SortieJuge => ({ processus: 'autre', intentionTraitee: 'suivi_colis', confiance: 'haute', gestes: [], substantielle: true, theme: 'sans_objet', ...p });
 
   it('non comparable : sans classifieur (même si le juge a répondu), A différent de B ou nulle, juge indéterminable ou en échec', () => {
     assert.equal(comparer(ligne({ sansClassifieur: true }), juge()).verdict, 'non_comparable_sans_classifieur');
@@ -164,5 +166,54 @@ describe('comparer : en code', () => {
   it('route sans code ni exception, ou code inconnu : non comparable (jamais devinée)', () => {
     assert.equal(comparer(ligne({ route: 'aucune_action', codeMessage: null }), juge()).verdict, 'non_comparable_route');
     assert.equal(comparer(ligne({ route: 'modele_brow_x', codeMessage: 'T99' }), juge()).verdict, 'non_comparable_route');
+  });
+});
+
+describe('juge v2 (H12 e, lot J1a) : gestes, réponse substantielle, thème, version', () => {
+  // Parcourt le schéma JSON envoyé et rend toutes les clés posées (aucune contrainte de tableau complexe : elles ne sont pas prises en charge).
+  const cles = (v: unknown, acc = new Set<string>()): Set<string> => {
+    if (Array.isArray(v)) for (const x of v) cles(x, acc);
+    else if (typeof v === 'object' && v !== null) for (const [k, x] of Object.entries(v)) { acc.add(k); cles(x, acc); }
+    return acc;
+  };
+  it('schéma envoyé : gestes, substantielle et thème requis ; ni maxItems, ni minItems, ni uniqueItems', () => {
+    const schema = zodOutputFormat(SCHEMA_JUGE).schema as any;
+    for (const k of ['gestes', 'substantielle', 'theme', 'processus', 'intention_traitee', 'confiance']) assert.ok(schema.required.includes(k), k);
+    // Le SDK porte la liste fermée en description (validée ensuite côté client par SCHEMA_JUGE.safeParse, testé plus bas).
+    assert.equal(schema.properties.gestes.type, 'array');
+    assert.equal(schema.properties.substantielle.type, 'boolean');
+    for (const g of GESTES_EQUIPE) assert.ok(schema.properties.gestes.items.description.includes(`"${g}"`), g);
+    for (const t of THEMES) assert.ok(schema.properties.theme.description.includes(`"${t}"`), t);
+    assert.equal(schema.additionalProperties, false);
+    for (const interdit of ['maxItems', 'minItems', 'uniqueItems']) assert.ok(!cles(schema).has(interdit), interdit);
+    const p = parametresJuge({ reponseEquipe: 'r', demandeCliente: 'd' }) as any;
+    assert.deepEqual(p.output_config.format.schema, schema);
+  });
+  it('gestes en double ou dans le désordre rendus uniques et dans l\'ordre de la liste ; geste hors liste refusé (hors_schema)', async () => {
+    const r = await juger(faux([() => reponse({ ...FICHE, gestes: ['renvoi', 'ticket_transporteur', 'renvoi', 'annulation'] })]), { reponseEquipe: 'r', demandeCliente: 'd' });
+    assert.ok(r.ok);
+    assert.deepEqual(r.ok && r.sortie.gestes, ['ticket_transporteur', 'annulation', 'renvoi']);
+    const h = await juger(faux([() => reponse({ ...FICHE, gestes: ['appel_telephone'] })]), { reponseEquipe: 'r', demandeCliente: 'd' });
+    assert.ok(!h.ok && h.erreur.motif === 'hors_schema');
+    const t = await juger(faux([() => reponse({ ...FICHE, theme: 'sante' })]), { reponseEquipe: 'r', demandeCliente: 'd' });
+    assert.ok(!t.ok && t.erreur.motif === 'hors_schema');
+    const s = await juger(faux([() => reponse({ ...FICHE, substantielle: 'oui' })]), { reponseEquipe: 'r', demandeCliente: 'd' });
+    assert.ok(!s.ok && s.erreur.motif === 'hors_schema');
+  });
+  it('prompt : chaque geste et chaque thème définis, aucun exemple tiré d\'un message', () => {
+    for (const g of GESTES_EQUIPE) assert.match(SYSTEME_JUGE, new RegExp(`^- ${g} : `, 'm'), g);
+    for (const t of THEMES) assert.match(SYSTEME_JUGE, new RegExp(`^- ${t} : `, 'm'), t);
+    assert.match(SYSTEME_JUGE, /Réponse substantielle/);
+  });
+  const BASE = { systeme: 'S', schema: { a: 1 }, gravite: 'gravite-1', seuil: 0.5, parametres: { effort: 'low' }, sources: 'h1', gabarits: [{ code: 'T1', empreinte: 'e1' }, { code: 'T2', empreinte: 'e2' }] };
+  it('versionJugeDe : modèle en tête, moins de 200 caractères ; change avec le prompt, le schéma, la table, le seuil, les paramètres d\'appel, l\'empreinte des sources, une empreinte ; pas avec l\'ordre des gabarits', () => {
+    const v = versionJugeDe(BASE);
+    assert.ok(v.startsWith(`${MODELE_JUGE}+v2-`));
+    assert.ok(v.length <= 200);
+    assert.notEqual(v, MODELE_JUGE);
+    for (const autre of [{ systeme: 'S2' }, { schema: { a: 2 } }, { gravite: 'gravite-2' }, { seuil: 0.6 }, { parametres: { effort: 'high' } }, { sources: 'h2' }, { gabarits: [{ code: 'T1', empreinte: 'e1' }, { code: 'T2', empreinte: 'e3' }] }]) {
+      assert.notEqual(versionJugeDe({ ...BASE, ...autre }), v, JSON.stringify(autre));
+    }
+    assert.equal(versionJugeDe({ ...BASE, gabarits: [...BASE.gabarits].reverse() }), v);
   });
 });

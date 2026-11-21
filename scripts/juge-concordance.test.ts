@@ -2,18 +2,19 @@
 // Claude sont des doublures (le client capture les paramètres envoyés). Aucun réseau, aucune base.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import Anthropic from '@anthropic-ai/sdk';
 import { juger } from '../core/juge-concordance.ts';
 import { costUsd } from '../eval/classify-run.ts';
-import { parseTemplate } from '../eval/team-label.ts';
+import { codeBlocks, codeDeReponse, gabaritsDeCodes, parseTemplate } from '../eval/team-label.ts';
+import { CODES_MODELE, fichierDuModele, lireMd } from '../core/modeles.ts';
 import { RACINE_DEPOT } from './mesure-ombre.ts';
-import { EN_TETE, MAX_DEFAUT, evaluer, lancerJuge, lireMax, rapportJuge } from './juge-concordance.ts';
+import { CODES_EQUIPE, EN_TETE, MAX_DEFAUT, SOURCES_VERSION_JUGE, evaluer, gabaritsEtVersion, lancerJuge, lireMax, rapportComplet, rapportJuge } from './juge-concordance.ts';
 import type { DepsJuge, LigneConcordance } from './juge-concordance.ts';
 
 const BOITE = 'sav@browx.example';
@@ -31,7 +32,8 @@ const fil = (id: string, reponse = `Bonjour, ${PHRASE_EQUIPE}. Cordialement.`): 
 const ligne = (id: number, p: Partial<LigneConcordance> = {}): LigneConcordance => ({
   cible: { genre: 'simulation', id }, decisionId: id, dossierId: id, filId: `fil${id}`, rang: 1, messageGmail: `fil${id}-c`, memeMessage: true, route: 'exception', codeMessage: null, actions: [],
   motif: 'intention_autre_sav_sans_flux', regle: 'R9', flux: 'flux_3', intentionA: 'livre_non_recu', intentionB: 'livre_non_recu', sansClassifieur: false, reponseEquipeGmailId: `fil${id}-e`,
-  reponseEquipeLe: null, source: 'chaine', versionOmbre: 'v-ombre', texteInattendu: null, jugeeParCetteVersion: false, ...p,
+  reponseEquipeLe: null, source: 'chaine', versionOmbre: 'v-ombre', texteInattendu: null, jugeeParCetteVersion: false,
+  numeroRetenu: null, geste: null, issueBase: null, ...p,
 });
 
 const USAGE = { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000 };
@@ -42,12 +44,14 @@ function clientFaux(fiches: object[]) {
     return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(fiches[Math.min(params.length - 1, fiches.length - 1)]) }], usage: USAGE };
   } } };
 }
-const fiche = (processus: string, intention_traitee: string, confiance = 'haute') => ({ processus, intention_traitee, confiance });
+const fiche = (processus: string, intention_traitee: string, confiance = 'haute', v2: object = {}) => ({ processus, intention_traitee, confiance, gestes: [], substantielle: true, theme: 'sans_objet', ...v2 });
+// Gabarit synthétique : la phrase de l'équipe des fils de test est reconnue comme le texte T13.
+const GABARITS = gabaritsDeCodes([{ code: 'T13', contenu: '```\nBonjour, narval cryogénique orange. Cordialement.\n```' }]);
 const MODELES = parseTemplate('client-colisee-en-attente.fr.md', '```\nVotre colis est actuellement en cours acheminement chez le transporteur nous revenons vers vous\n```');
 
 function deps(lignes: LigneConcordance[], fils: Record<string, FilGmail>, claude: ReturnType<typeof clientFaux>, lus: string[] = []): DepsJuge {
   return {
-    boite: BOITE, modeles: MODELES, lignes: async () => lignes,
+    boite: BOITE, modeles: MODELES, lignes: async () => lignes, versionJuge: 'juge-v2-test', gabarits: GABARITS,
     lireFil: async (id) => { lus.push(id); const f = fils[id]; if (!f) throw new Error(`secret ${PHRASE_EQUIPE}`); return f; },
     juger: (entree) => juger(claude, entree),
   };
@@ -429,6 +433,7 @@ describe('juge de concordance : simulations par rang, décisions réelles, écri
     assert.deepEqual(ecrites, [{
       cible: { genre: 'simulation', id: 1 }, versionJuge: 'juge-test', processusEquipe: 'suivi_info', intentionTraitee: 'suivi_colis', confiance: 'moyenne', verdictJuge: 'meme_intention',
       ecart: 'laisse_mais_automatisable', reponseEquipeLe: new Date('2026-11-10T08:00:00Z'),
+      v2: { codeEquipe: 'T13', gestesEquipe: [], substantielle: true, theme: 'sans_objet', issueEquipe: 'information', issueService: 'laisser', gravite: 'laisse', causeGravite: 'automatisation_manquee' },
     }]);
     assert.equal(b.ecrites, 1);
   });
@@ -514,3 +519,63 @@ describe('juge de concordance : simulations par rang, décisions réelles, écri
     }
   });
 });
+
+describe('juge v2 : code de l\'équipe, gravité, version (H12 e, lot J1e)', () => {
+  it('CODES_EQUIPE : 84 réponses à la cliente ; T14 et T18 présents ; T17 et les tickets F1 à F7 absents', () => {
+    assert.equal(CODES_EQUIPE.length, 84);
+    for (const c of ['T14', 'T18', 'T1', 'T22']) assert.ok((CODES_EQUIPE as readonly string[]).includes(c), c);
+    for (const c of ['T17', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7']) assert.ok(!(CODES_EQUIPE as readonly string[]).includes(c), c);
+    assert.ok(CODES_EQUIPE.every((c) => CODES_MODELE.includes(c)));
+  });
+  it('textes réels du dépôt : le premier bloc de chaque code rend un code (le sien ou un texte au bloc identique) ; version portée par le modèle et stable', async () => {
+    const lire = async (code: (typeof CODES_EQUIPE)[number]) => lireMd(fichierDuModele(code));
+    const { gabarits, versionJuge } = await gabaritsEtVersion(lire);
+    assert.match(versionJuge, /^claude-[a-z0-9-]+\+v2-[0-9a-f]{12}$/);
+    assert.equal((await gabaritsEtVersion(lire)).versionJuge, versionJuge);
+    let siens = 0;
+    for (const code of CODES_EQUIPE) {
+      const bloc = codeBlocks(await lire(code))[0];
+      if (bloc === undefined) continue;
+      const rendu = codeDeReponse(bloc, gabarits);
+      assert.notEqual(rendu, 'aucun', code);
+      if (rendu === code) siens++;
+    }
+    assert.ok(siens >= 70, `codes reconnus comme eux-mêmes : ${siens}`);
+    // Un texte modifié change la version (rejuge le stock).
+    const autre = await gabaritsEtVersion(async (c) => (c === 'T1' ? `${await lire(c)}\n` : lire(c)));
+    assert.notEqual(autre.versionJuge, versionJuge);
+  });
+  it('version : la source de la table de gravité, du code de l\'équipe et des lignes à juger entre dans la version (un fichier changé rejuge le stock)', async () => {
+    const lire = async (code: (typeof CODES_EQUIPE)[number]) => lireMd(fichierDuModele(code));
+    assert.deepEqual([...SOURCES_VERSION_JUGE], ['store/gravite.ts', 'eval/team-label.ts', 'store/simulations.ts', 'core/juge-concordance.ts', 'store/ecarts.ts', 'scripts/juge-concordance.ts']);
+    const copie = mkdtempSync(join(tmpdir(), 'juge-version-'));
+    try {
+      for (const f of SOURCES_VERSION_JUGE) {
+        mkdirSync(join(copie, dirname(f)), { recursive: true });
+        writeFileSync(join(copie, f), readFileSync(join(RACINE_DEPOT, f)));
+      }
+      const v = (await gabaritsEtVersion(lire, copie)).versionJuge;
+      assert.equal((await gabaritsEtVersion(lire)).versionJuge, v, 'même contenu, même version');
+      for (const f of SOURCES_VERSION_JUGE) {
+        const avant = readFileSync(join(copie, f), 'utf8');
+        writeFileSync(join(copie, f), `${avant}\n// changé\n`);
+        assert.notEqual((await gabaritsEtVersion(lire, copie)).versionJuge, v, f);
+        writeFileSync(join(copie, f), avant);
+      }
+      assert.equal((await gabaritsEtVersion(lire, copie)).versionJuge, v);
+    } finally {
+      rmSync(copie, { recursive: true, force: true });
+    }
+  });
+  it('évaluer : code de l\'équipe, issues et gravité calculés en code ; rapport par gravité et cause, sans texte', async () => {
+    const claude = clientFaux([fiche('suivi_info', 'suivi_colis')]);
+    const d = deps([ligne(1, { intentionA: 'suivi_colis', intentionB: 'suivi_colis' })], { fil1: fil('fil1') }, claude);
+    const b = await evaluer(d, { max: 5 });
+    assert.deepEqual([b.jugees[0]!.codeEquipe, b.jugees[0]!.issueService, b.jugees[0]!.issueEquipe, b.jugees[0]!.gravite], ['T13', 'laisser', 'information', { gravite: 'laisse', cause: 'automatisation_manquee' }]);
+    const r = rapportComplet(b, new Date('2026-11-21T10:00:00Z'), null, d.versionJuge);
+    assert.match(r, /## Gravité selon le code/);
+    assert.match(r, /- laisse \/ automatisation_manquee : 1/);
+    assert.ok(!r.includes(PHRASE_EQUIPE) && !r.includes(PHRASE_CLIENTE));
+  });
+});
+

@@ -101,6 +101,8 @@ export {
 // Relecture des sources publiques des valeurs proposées (H12 a, lot V, jobs/valeurs-relecture.ts) : seul `oui` ouvre, réservé à l'administration dans
 // les deux sens. Coupée, aucune valeur du service n'est relue, donc aucune n'est utilisable (core/valeurs.ts valeurUtilisable : 7 jours de fraîcheur).
 export const CLE_VALEURS_RELECTURE = 'valeurs_relecture_active';
+// Juge de l'ombre (H12 e, lot J1, jobs/juge-ombre.ts) : seul `oui` ouvre, réservé à l'administration dans les deux sens, il fait travailler l'IA.
+export const CLE_JUGE = 'juge_actif';
 // Actions du service (H12 b, H13 ; core/gestes-positions.ts) : une position par action (annulation, modification d'adresse, renvoi, remboursement),
 // absente = défaut de la clé (annulation et remboursement : `confirme` ; le reste : coupé). L'équipe coupe ; « préparé puis confirmé » est réservé à
 // l'administration ; « automatique » aussi, avec le panneau renforcé qui nomme l'effet (`panneau`). H13, fin : aucune position n'est plus refusée par le
@@ -119,7 +121,7 @@ const estClePreuve = (cle: string): boolean => CLES_PREUVES_LISTE.includes(cle);
 const estClePlafondBase = (cle: string): boolean => CLES_PLAFONDS_BASE.includes(cle);
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
-  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, ...CLES_GESTES_LISTE,
+  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
 ];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
@@ -147,7 +149,7 @@ const lignes = (cle: string, valeur: string) => [{ cle, valeur }];
 // Valeur effective par la fonction du moteur qui lit cette clé (absent = position sûre) ; lève sur une valeur inconnue.
 export function valeurEffective(cle: string, brute: string | null): string {
   if (estCleAgent(cle)) return valeurAgent(cle, brute);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE) return brute === 'oui' ? 'oui' : 'non';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return brute === 'oui' ? 'oui' : 'non';
   if (cle === CLE_ECHEANCES) return echeancesOuvertesDeValeur(brute) ? 'oui' : 'non';
   if (cle === CLE_GESTE_BASE) return positionGesteDeValeur(brute);
   if (estCleGeste(cle)) return positionDeValeur(cle, brute);
@@ -193,7 +195,7 @@ export function validerReglage(cle: string, valeur: string): string {
 // Jugé sur la valeur cible ; le plafond se compare à l'avant (absent : 60 ; illisible : départ, réservé).
 export function sensDuChangement(cle: string, avant: string | null, apres: string): Sens {
   if (estCleAgent(cle)) return sensAgent(cle, avant, apres);
-  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE) return apres === 'oui' ? 'depart' : 'arret';
+  if (cle === CLE_ENQUETE || cle === CLE_PROPOSITION || cle === CLE_SOUS_CATEGORIE || cle === CLE_LECTURE_PIECES || cle === CLE_MOTEUR || cle === CLE_VALEURS_RELECTURE || cle === CLE_JUGE) return apres === 'oui' ? 'depart' : 'arret';
   if (cle === CLE_FILS_REJOUES) return 'depart'; // jamais un arrêt : réservé à l'administration dans les deux sens (changerReglage)
   if (cle === CLE_ECHEANCES) return apres === 'oui' ? 'depart' : 'arret';
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return apres === 'oui' ? 'depart' : 'arret';
@@ -304,7 +306,7 @@ export async function changerReglage(db: Db, d: DemandeReglage): Promise<IssueRe
     const illisible = avantEffectif === null && !(d.cle === 'interrupteur_arret' && apres === 'oui');
     if ((illisible || sensDuChangement(d.cle, avant, apres) === 'depart') && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // L'enquête par dossier (lot IA-2) appelle Claude : réservée à l'administration dans les deux sens (brief U7), couper compris.
-    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES || d.cle === CLE_VALEURS_RELECTURE) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
+    if ((d.cle === CLE_ENQUETE || d.cle === CLE_PROPOSITION || d.cle === CLE_SOUS_CATEGORIE || d.cle === CLE_FILS_REJOUES || d.cle === CLE_MOTEUR || d.cle === CLE_ECHEANCES || d.cle === CLE_VALEURS_RELECTURE || d.cle === CLE_JUGE) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     if (((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(d.cle) || d.cle === CLE_RECHERCHES_EXEC) && d.role !== 'admin') throw new RefusReglage('reserve_admin');
     // H13 : argent, preuves et position automatique (ecritureProtegee, aussi pour retirer) : administration et panneau renforcé.
     const protege = ecritureProtegee(d.cle, apres) || estClePlafond(d.cle) || estClePreuve(d.cle);

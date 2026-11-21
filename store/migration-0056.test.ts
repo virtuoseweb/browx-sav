@@ -25,9 +25,10 @@ describe('migration 0056 : fichier, journal et schéma', () => {
     assert.doesNotMatch(montee, /NOT NULL/i);
     assert.match(retourArriere.at(-1)!, new RegExp(`^DELETE FROM "drizzle"\\."__drizzle_migrations" WHERE "created_at" = ${QUAND};$`));
   });
-  it('journal : idx 56 à la suite de 0055, date croissante, dernière', () => {
+  it('journal : idx 56 à la suite de 0055, date croissante, suivie de 0057 (juge v2)', () => {
     const i = JOURNAL.findIndex((x) => x.tag === '0056_h13_conversation_figee');
-    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0055_h13_base_auto', 56, QUAND, JOURNAL.length - 1]);
+    assert.deepEqual([JOURNAL[i - 1]!.tag, JOURNAL[i]!.idx, JOURNAL[i]!.when, i], ['0055_h13_base_auto', 56, QUAND, JOURNAL.length - 2]);
+    assert.equal(JOURNAL[i + 1]!.tag, '0057_juge_v2');
     assert.ok(JOURNAL[i]!.when > JOURNAL[i - 1]!.when);
   });
   it('schéma drizzle : la colonne et son CHECK décrits sur `fiches_remboursement`', () => {

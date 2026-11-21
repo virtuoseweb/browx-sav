@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { FLUX } from './db.ts';
 import {
   ECARTS_FREQUENTS_MAX, GROUPES_ATTENDUS, GROUPE_ECRITURE_EXTERNE, SEUIL_ECRITURE_EXTERNE, SEUIL_FLUX, borne3n, comparaison, groupeDe, miseEnService, rapportComparatif,
-  typeDeReponse, verdictDeCible, versionDe, versionsCourantes,
+  typeDeReponse, verdictDeCible, versionDe, versionsCourantes, FIABILITE_ACCORD_MIN, FIABILITE_COUPLES_MIN, fiabiliteJuge, versionJugeCourante,
 } from './mesure-simulations.ts';
 import type { LigneMesureSimulation } from './revue-simulations.ts';
 
@@ -149,3 +149,32 @@ describe('comparaison et rapport', () => {
     assert.doesNotMatch(r, /NOTE SECRETE/);
   });
 });
+
+describe('fiabilité du juge v2 (H12 e, lot J1f)', () => {
+  const v2 = (gravite: string, versionJuge = 'jv2', le = '2026-11-20T10:00:00Z') => ({ ...conc('concordant'), versionJuge, gravite: gravite as never, causeGravite: 'meme_code' as never, jugeLe: new Date(le) });
+  const couples = (k: number, gravite: string, avis: 'juste' | 'corriger') => Array.from({ length: k }, () => ligne({ concordance: v2(gravite), avis: [avis === 'juste' ? juste() : corriger('T1')] }));
+
+  it('versionJugeCourante : la v2 au jugement le plus récent ; les lignes v1 ignorées ; null sans v2', () => {
+    assert.equal(versionJugeCourante([ligne({ concordance: conc('concordant') })]), null);
+    assert.equal(versionJugeCourante([ligne({ concordance: v2('meme_issue', 'a', '2026-11-19T10:00:00Z') }), ligne({ concordance: v2('meme_issue', 'b', '2026-11-20T10:00:00Z') }),
+      ligne({ concordance: { ...conc('concordant'), versionJuge: 'v1-plus-recente', jugeLe: new Date('2026-11-21T10:00:00Z') } })]), 'b');
+  });
+  it('couples : laisse, non comparable, bénigne, sans avis et autre version exclus ; accord, faux juste, faux grave comptés', () => {
+    const lignes = [
+      ...couples(1, 'meme_issue', 'juste'), ...couples(1, 'issue_compatible', 'corriger'), ...couples(1, 'divergence_grave', 'corriger'), ...couples(1, 'divergence_grave', 'juste'),
+      ...couples(1, 'laisse', 'juste'), ...couples(1, 'non_comparable', 'juste'), ...couples(1, 'divergence_benigne', 'juste'),
+      ligne({ concordance: v2('meme_issue') }), ligne({ concordance: v2('meme_issue', 'autre', '2026-11-01T10:00:00Z'), avis: [corriger('T1')] }),
+    ];
+    assert.deepEqual(fiabiliteJuge(lignes), { version: 'jv2', couples: 4, accords: 2, accord: 0.5, fauxJustes: 1, fauxGraves: 1, utilisable: false, manque: 'couples' });
+  });
+  it('seuils : 50 couples, 90 % d\'accord, aucun faux juste', () => {
+    assert.deepEqual([FIABILITE_COUPLES_MIN, FIABILITE_ACCORD_MIN], [50, 0.9]);
+    assert.equal(fiabiliteJuge(couples(49, 'meme_issue', 'juste')).manque, 'couples');
+    assert.deepEqual(fiabiliteJuge(couples(50, 'meme_issue', 'juste')).utilisable, true);
+    assert.equal(fiabiliteJuge([...couples(45, 'meme_issue', 'juste'), ...couples(5, 'divergence_grave', 'corriger')]).utilisable, true, 'graves confirmées : accord');
+    assert.equal(fiabiliteJuge([...couples(44, 'meme_issue', 'juste'), ...couples(6, 'divergence_grave', 'juste')]).manque, 'accord');
+    assert.equal(fiabiliteJuge([...couples(55, 'meme_issue', 'juste'), ...couples(1, 'meme_issue', 'corriger')]).manque, 'faux_juste');
+    assert.deepEqual(fiabiliteJuge([]), { version: null, couples: 0, accords: 0, accord: null, fauxJustes: 0, fauxGraves: 0, utilisable: false, manque: 'couples' });
+  });
+});
+

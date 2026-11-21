@@ -4,7 +4,7 @@ import { and, asc, eq, getTableColumns, gt, isNull, like, not, sql } from 'drizz
 import type { Db } from './db.ts';
 import { decisions, dossiers } from './schema.ts';
 import { avisSimulations, concordances, simulations } from './schema-simulations.ts';
-import type { Ecart, TexteInattendu } from './schema-simulations.ts';
+import type { CauseGravite, Ecart, GraviteJuge, TexteInattendu } from './schema-simulations.ts';
 import { PREFIXES_EXECUTEUR } from './tableau.ts';
 
 export type LigneSimulation = typeof simulations.$inferInsert;
@@ -93,7 +93,17 @@ export interface LigneAJuger {
   versionOmbre: string; // version du routeur de la ligne (simulation : version de l'ombre ; décision : version de la décision)
   texteInattendu: TexteInattendu | null; // simulation d'un fil à pièce non demandée : route et motif que le texte aurait donnés ; null sinon
   jugeeParCetteVersion: boolean; // une concordance existe déjà pour la version du juge demandée
+  numeroRetenu: string | null;
+  // Geste ou fiche de remboursement que le service a préparé pour ce moment (H12 e, lot J1c) : simulation, geste ou fiche simulés écrits juste après ce calcul
+  // (même décision et même message pour un geste, même dossier et même commande pour une fiche), sans autre calcul entre les deux ; `inconnu` quand un
+  // geste ou une fiche simulés de la même commande existaient déjà (la contrainte unique par commande empêche ce calcul d'écrire le sien : jamais deviné).
+  // Décision réelle : geste ou fiche réels, jamais `inconnu`.
+  geste: GesteService | null;
+  issueBase: string | null; // simulation : issue de la réponse tirée de la base de connaissance (reponses_base), sinon null
 }
+export type GesteService = 'annulation' | 'adresse' | 'renvoi' | 'remboursement' | 'inconnu';
+// Motifs sous lesquels une simulation peut préparer un geste (core/preparation.ts, gesteDeDecision).
+const MOTIFS_GESTE = ['intention_annulation_sans_flux', 'intention_modification_sans_flux'] as const;
 
 const RE_EXECUTEUR = `^(${PREFIXES_EXECUTEUR.join('|')}):`;
 
@@ -106,12 +116,33 @@ export async function requeteLignesJuge(db: Pick<Db, 'select'>, versionJuge: str
     intentionA: simulations.intentionA, intentionB: simulations.intentionB, sansClassifieur: simulations.sansClassifieur, reponseEquipeGmailId: simulations.reponseEquipeGmailId,
     reponseEquipeLe: simulations.reponseEquipeLe, source: simulations.source, version: simulations.versionOmbre, texteInattendu: simulations.texteInattendu,
     deja: sql<boolean>`exists (select 1 from ${concordances} where ${concordances.simulationId} = ${simulations.id} and ${concordances.versionJuge} = ${versionJuge})`,
+    numeroRetenu: simulations.numeroRetenu,
+    issueBase: sql<string | null>`(select rb.issue from reponses_base rb where rb.simulee and rb.fil_id = ${simulations.filId} and rb.rang = ${simulations.rang} and rb.version_ombre = ${simulations.versionOmbre} limit 1)`,
+    // Rattachement par instant : écrit après ce calcul, aucun autre calcul du même message (geste) ou de la même commande (fiche) entre les deux.
+    gesteRattache: sql<string | null>`(select g.type from gestes g where g.simule and g.decision_id = ${simulations.decisionId} and g.message_gmail = ${simulations.messageGmail}
+      and g.cree_le >= ${simulations.calculeLe} and not exists (select 1 from simulations s2 where s2.decision_id = ${simulations.decisionId}
+      and s2.message_gmail = ${simulations.messageGmail} and s2.calcule_le > ${simulations.calculeLe} and s2.calcule_le <= g.cree_le) order by g.cree_le, g.id limit 1)`,
+    // Fiche : la clé est (dossier, commande) ; le calcul intercalé se cherche donc dans tout le dossier, jamais dans le seul fil (deux fils, une fiche).
+    ficheRattachee: sql<boolean>`exists (select 1 from fiches_remboursement f where f.simulee and f.dossier_id = ${decisions.dossierId} and f.commande = ${simulations.numeroRetenu}
+      and f.cree_le >= ${simulations.calculeLe} and not exists (select 1 from simulations s2 join decisions d2 on d2.id = s2.decision_id
+      where d2.dossier_id = ${decisions.dossierId} and s2.numero_retenu = ${simulations.numeroRetenu} and s2.calcule_le > ${simulations.calculeLe} and s2.calcule_le <= f.cree_le))`,
+    // Antériorité par commande (clé des contraintes uniques gestes et fiches) ; un geste seulement sous les motifs qui en préparent un.
+    anterieur: sql<boolean>`((${simulations.route} = 'exception' and ${simulations.motif} in (${sql.join(MOTIFS_GESTE.map((m) => sql`${m}`), sql`, `)})
+      and exists (select 1 from gestes g where g.simule and g.commande = ${simulations.numeroRetenu} and g.cree_le < ${simulations.calculeLe}))
+      or (${simulations.numeroRetenu} is not null and exists (select 1 from fiches_remboursement f where f.simulee and f.commande = ${simulations.numeroRetenu}
+      and f.cree_le < ${simulations.calculeLe})))`,
   }).from(simulations).innerJoin(decisions, eq(decisions.id, simulations.decisionId)).orderBy(asc(simulations.calculeLe), asc(simulations.id));
   const decs = await db.select({
     id: decisions.id, dossierId: decisions.dossierId, filId: decisions.filId, messageGmail: decisions.messageGmail, route: decisions.route, codeMessage: decisions.codeMessage,
     actions: decisions.actions, motif: decisions.motif, regle: decisions.regle, flux: dossiers.flux, intentionA: decisions.intentionA, intentionB: decisions.intentionB,
     version: decisions.versionRouteur,
     deja: sql<boolean>`exists (select 1 from ${concordances} where ${concordances.decisionId} = ${decisions.id} and ${concordances.versionJuge} = ${versionJuge})`,
+    numeroRetenu: decisions.numeroRetenu,
+    gesteReel: sql<string | null>`(select g.type from gestes g where not g.simule and g.decision_id = ${decisions.id} order by g.cree_le, g.id limit 1)`,
+    // La fiche réelle suit la décision la plus proche avant elle sur la même commande (ni exécuteur ni rejeu) : jamais une décision plus ancienne.
+    ficheReelle: sql<boolean>`exists (select 1 from fiches_remboursement f where not f.simulee and f.dossier_id = ${decisions.dossierId} and f.commande = ${decisions.numeroRetenu}
+      and f.cree_le >= ${decisions.decideLe} and not exists (select 1 from decisions d2 where d2.dossier_id = ${decisions.dossierId} and d2.numero_retenu = ${decisions.numeroRetenu}
+      and d2.decide_le > ${decisions.decideLe} and d2.decide_le <= f.cree_le and d2.message_gmail !~ ${RE_EXECUTEUR} and d2.version_routeur not like '%-rejeu'))`,
   }).from(decisions).leftJoin(dossiers, eq(dossiers.id, decisions.dossierId)).where(and(
     eq(decisions.route, 'exception'), not(eq(decisions.motif, 'fil_humain')), not(sql`${decisions.messageGmail} ~ ${RE_EXECUTEUR}`), not(like(decisions.versionRouteur, '%-rejeu')),
     sql`not exists (select 1 from ${simulations} where ${simulations.decisionId} = ${decisions.id} and ${simulations.reponseEquipeLe} is not null)`, // sa simulation de rang 1 avec réponse la remplace (jamais deux lignes pour le même moment)
@@ -121,11 +152,14 @@ export async function requeteLignesJuge(db: Pick<Db, 'select'>, versionJuge: str
       cible: { genre: 'simulation', id: s.id }, decisionId: s.decisionId, dossierId: s.dossierId, filId: s.filId, rang: s.rang, messageGmail: s.messageGmail, memeMessage: true,
       route: s.route, codeMessage: s.codeMessage, actions: s.actions, motif: s.motif, regle: s.regle, flux: s.flux, intentionA: s.intentionA, intentionB: s.intentionB,
       sansClassifieur: s.sansClassifieur, reponseEquipeGmailId: s.reponseEquipeGmailId, reponseEquipeLe: s.reponseEquipeLe, source: s.source, versionOmbre: s.version, texteInattendu: s.texteInattendu, jugeeParCetteVersion: s.deja,
+      numeroRetenu: s.numeroRetenu, issueBase: s.issueBase,
+      geste: (s.gesteRattache as GesteService | null) ?? (s.ficheRattachee ? 'remboursement' : s.anterieur ? 'inconnu' : null),
     })),
     ...decs.map((d): LigneAJuger => ({
       cible: { genre: 'decision', id: d.id }, decisionId: d.id, dossierId: d.dossierId, filId: d.filId, rang: null, messageGmail: d.messageGmail, memeMessage: true, route: d.route,
       codeMessage: d.codeMessage, actions: d.actions, motif: d.motif, regle: d.regle, flux: d.flux, intentionA: d.intentionA, intentionB: d.intentionB, sansClassifieur: false,
       reponseEquipeGmailId: null, reponseEquipeLe: null, source: 'chaine', versionOmbre: d.version, texteInattendu: null, jugeeParCetteVersion: d.deja,
+      numeroRetenu: d.numeroRetenu, issueBase: null, geste: (d.gesteReel as GesteService | null) ?? (d.ficheReelle ? 'remboursement' : null),
     })),
   ];
 }
@@ -139,6 +173,18 @@ export interface NouvelleConcordance {
   verdictJuge: string;
   ecart: Ecart;
   reponseEquipeLe: Date | null;
+  // Juge v2 (H12 e, lot J1) : les huit champs ensemble (CHECK concordances_v2), ou aucun (ligne v1).
+  v2?: ChampsJugeV2;
+}
+export interface ChampsJugeV2 {
+  codeEquipe: string;
+  gestesEquipe: readonly string[];
+  substantielle: boolean;
+  theme: string;
+  issueEquipe: string;
+  issueService: string;
+  gravite: GraviteJuge;
+  causeGravite: CauseGravite;
 }
 
 // Un jugement par cible et par version du juge : un nouveau remplace l'ancien (transaction, jamais deux lignes).
@@ -149,6 +195,10 @@ export async function ecrireConcordance(db: Pick<Db, 'transaction'>, c: Nouvelle
     await tx.insert(concordances).values({
       decisionId: c.cible.genre === 'decision' ? c.cible.id : null, simulationId: c.cible.genre === 'simulation' ? c.cible.id : null, versionJuge: c.versionJuge,
       processusEquipe: c.processusEquipe, intentionTraitee: c.intentionTraitee, confiance: c.confiance, verdictJuge: c.verdictJuge, ecart: c.ecart, reponseEquipeLe: c.reponseEquipeLe,
+      ...(c.v2 === undefined ? {} : {
+        codeEquipe: c.v2.codeEquipe, gestesEquipe: [...c.v2.gestesEquipe], substantielle: c.v2.substantielle, theme: c.v2.theme, issueEquipe: c.v2.issueEquipe,
+        issueService: c.v2.issueService, gravite: c.v2.gravite, causeGravite: c.v2.causeGravite,
+      }),
     });
   });
 }

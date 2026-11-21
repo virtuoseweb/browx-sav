@@ -53,7 +53,7 @@ export interface CarteVue {
   nonSimule: string[]; // étapes qu'on ne simule pas honnêtement : la réponse de Futurlog, la solution finale d'un remboursement
   sortie: string; // ce qui est vraiment parti (décision réelle) ou « rien n'est parti » (simulation)
   // Ce qu'a fait l'équipe selon le juge, ce que le service aurait fait, et l'écart : trois lignes alignées.
-  comparaison: { equipe: string; service: string; ecart: string } | null;
+  comparaison: { equipe: string; service: string; ecart: string; controle: string | null } | null;
   reponseLe: Date | null; // simulation : date de la réponse de l'équipe en face (la carte se place avant elle)
   avis: { mon: AvisVue | null; autres: number };
 }
@@ -158,6 +158,9 @@ function faitsDe(c: CarteLue): string[] {
   return f;
 }
 
+// Causes d'une divergence bénigne établie par la table (store/gravite.ts, règles 4, 8, 13, 15) ; les autres (CAUSES_A_REVOIR) restent à revoir.
+const CAUSES_BENIGNES_CLASSEES = ['accuse_de_plus', 'etape_de_plus', 'autre_question', 'question_de_plus'] as const;
+
 const GESTES_TICKET = ['F1', 'F2', 'F3'] as const;
 const GESTES_RELANCE = ['F4', 'F5'] as const;
 
@@ -215,10 +218,20 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
   const aucunGeste = gestes.length === 0;
   const headline = laissee ? CARTE.laissee(reel) : rien || aucunGeste ? CARTE.rien(reel) : gestes[0]!.phrase;
   // Comparaison : un geste préparé mais pas encore ouvert est jugé sur la route prévue ; la phrase d'écart le dit (jamais « la même chose » que « laissée »).
-  const comparaison = c.concordance === null ? null : {
+  // Juge v2 (H12 e) : la ligne « Écart » découle de la gravité posée ; un écart v1 « concordant » sous une grave ou une bénigne devient « répondu autrement »
+  // (jamais « la même chose » au-dessus de « aurait sans doute fait autrement »).
+  const g = c.concordance?.gravite ?? null;
+  const differe = g === 'divergence_grave' || g === 'divergence_benigne';
+  const ecart = c.concordance === null ? null : differe && c.concordance.ecart === 'concordant' ? 'autre_reponse' as const : c.concordance.ecart;
+  const comparaison = c.concordance === null || ecart === null ? null : {
     equipe: c.concordance.processusEquipe !== null && Object.hasOwn(PROCESSUS_EQUIPE, c.concordance.processusEquipe) ? PROCESSUS_EQUIPE[c.concordance.processusEquipe]! : CARTE.equipeInconnue,
     service: bloque && gestes.length > 0 ? `${headline} ${CARTE.siOuvert(gestes[0]!.phrase)}` : headline,
-    ecart: bloque && c.concordance.ecart === 'concordant' ? CARTE.concordantSiOuvert : ECARTS_EQUIPE[c.concordance.ecart],
+    ecart: bloque && ecart === 'concordant' ? CARTE.concordantSiOuvert : ECARTS_EQUIPE[ecart],
+    // Juge v2 (H12 e, lot J5 partiel) : seulement pour la version courante du juge (celle que la mesure compte : sinon l'avis demandé ne compterait nulle part).
+    // Une grave sans avis demande un avis ; une bénigne classée le dit ; rien pour une cause à revoir (non classée, équipe qui demande), ni pour les autres.
+    controle: !c.concordance.courante ? null
+      : g === 'divergence_grave' && c.avis.length === 0 ? CARTE.controleGrave
+        : g === 'divergence_benigne' && c.concordance.causeGravite !== null && (CAUSES_BENIGNES_CLASSEES as readonly string[]).includes(c.concordance.causeGravite) ? CARTE.controleBenigne : null,
   };
   const rang = c.cible.genre === 'simulation' ? c.rang : null;
   const mon = c.avis.find((a) => a.auteur === moi);

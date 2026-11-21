@@ -21,7 +21,7 @@ export const ECARTS_FREQUENTS_MAX = 10;
 const TOUS = 'tous';
 
 // Codes et règles du routeur (« §3.1 ligne C, F1 puis T2 », « §4 (point 4) ») : lettres, chiffres et ponctuation des règles ; tout autre caractère devient « ? ».
-const code = (v: string | null | undefined): string => (v == null ? '' : v.replace(/[^A-Za-z0-9_.:+ ,()§-]/g, '?').slice(0, 100));
+export const code = (v: string | null | undefined): string => (v == null ? '' : v.replace(/[^A-Za-z0-9_.:+ ,()§-]/g, '?').slice(0, 100));
 
 const codeGroupe = (g: string): string => (g === GROUPE_ECRITURE_EXTERNE ? g : code(g));
 
@@ -50,6 +50,71 @@ export function verdictDeCible(l: Pick<LigneMesureSimulation, 'avis'>): { verdic
 export function borne3n(jugees: number, aCorriger: number): number | null {
   if (jugees === 0 || aCorriger > 0) return null;
   return Math.min(1, 3 / jugees);
+}
+
+// --- Fiabilité du juge v2 (H12 e, lot J1f ; docs/decisions-delegation.md « Levées de gardes », point 4) ---
+// Règle proposée, à valider par Simon : le juge sert de critère quand 50 couples au moins, 90 % d'accord et aucun faux juste.
+export const FIABILITE_COUPLES_MIN = 50;
+export const FIABILITE_ACCORD_MIN = 0.9;
+
+type AvecConcordances = Pick<LigneMesureSimulation, 'concordance' | 'concordances'>;
+// Toutes les concordances d'une cible, une par version du juge (lireLignesMesure) ; à défaut, la dernière écrite seule.
+const concordancesDe = (l: AvecConcordances): readonly NonNullable<LigneMesureSimulation['concordance']>[] => l.concordances ?? (l.concordance === null ? [] : [l.concordance]);
+// Concordance d'une version du juge pour une cible : jamais celle d'une autre version, même plus récente (une version peut revenir : un texte modifié puis
+// rétabli rend la version précédente). null : aucune.
+export function concordanceDeVersion(l: AvecConcordances, version: string | null): LigneMesureSimulation['concordance'] {
+  if (version === null) return null;
+  return concordancesDe(l).findLast((c) => c.versionJuge === version) ?? null;
+}
+
+// Version du juge v2 (gravité écrite) au jugement le plus récent, toutes concordances confondues ; null tant qu'aucune ligne v2 n'existe (jamais une version v1).
+export function versionJugeCourante(lignes: readonly AvecConcordances[]): string | null {
+  let v: { version: string; le: number } | null = null;
+  for (const l of lignes) {
+    for (const c of concordancesDe(l)) {
+      if ((c.gravite ?? null) === null) continue;
+      const le = c.jugeLe?.getTime() ?? 0;
+      if (v === null || le >= v.le) v = { version: c.versionJuge, le };
+    }
+  }
+  return v?.version ?? null;
+}
+
+export interface Fiabilite {
+  version: string | null;
+  couples: number;
+  accords: number;
+  accord: number | null;
+  fauxJustes: number;
+  fauxGraves: number;
+  utilisable: boolean;
+  manque: 'couples' | 'accord' | 'faux_juste' | null;
+}
+
+// Couple : une concordance de la version courante du juge, de gravité même issue, issue compatible ou divergence grave, et au moins un avis de l'équipe.
+// Accord : même ou compatible et la carte est juste, ou grave et la carte est à corriger. Faux juste : même ou compatible, carte à corriger. Faux grave :
+// grave, carte juste. `laisse`, `non_comparable` et les divergences bénignes ne font jamais un couple.
+export function fiabiliteJuge(lignes: readonly Pick<LigneMesureSimulation, 'concordance' | 'concordances' | 'avis'>[], version: string | null = versionJugeCourante(lignes)): Fiabilite {
+  let couples = 0;
+  let accords = 0;
+  let fauxJustes = 0;
+  let fauxGraves = 0;
+  for (const l of lignes) {
+    const c = concordanceDeVersion(l, version);
+    if (c === null) continue;
+    const g = c.gravite ?? null;
+    if (g !== 'meme_issue' && g !== 'issue_compatible' && g !== 'divergence_grave') continue;
+    const v = verdictDeCible(l).verdict;
+    if (v === 'non_juge') continue;
+    couples++;
+    const grave = g === 'divergence_grave';
+    if (grave === (v === 'a_corriger')) accords++;
+    if (!grave && v === 'a_corriger') fauxJustes++;
+    if (grave && v === 'juste') fauxGraves++;
+  }
+  const accord = couples === 0 ? null : accords / couples;
+  const manque = couples < FIABILITE_COUPLES_MIN ? 'couples' : accord! < FIABILITE_ACCORD_MIN ? 'accord' : fauxJustes > 0 ? 'faux_juste' : null;
+  return { version, couples, accords, accord, fauxJustes, fauxGraves, utilisable: manque === null, manque };
 }
 
 export type GenreCible = LigneMesureSimulation['cible']['genre'];

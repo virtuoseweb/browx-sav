@@ -5,11 +5,15 @@
 import 'server-only';
 import Link from 'next/link';
 import { Fragment } from 'react';
+import type { ReactNode } from 'react';
 import { EnTete, EtatVide, Section, Vide } from '../../../lib/affichage.tsx';
 import { base } from '../../../lib/base.ts';
 import { exigerAdmin } from '../../../lib/role.ts';
 import { MISE_EN_SERVICE as M } from '../../../lib/vocabulaire-simulations.ts';
-import { comparaison, miseEnService } from '../../../../store/mesure-simulations.ts';
+import { comparaison, fiabiliteJuge, miseEnService, versionJugeCourante } from '../../../../store/mesure-simulations.ts';
+import { etatPartJuste, graviteParType, mesureDuSite, sortiesException } from '../../../../store/mesure-juge.ts';
+import { lirePremiersArrets } from '../../../lib/simule-base.ts';
+import { RAISONS_SIMULEES, raisonSimulee } from '../../../lib/vocabulaire-categories.ts';
 import type { Comparaison, Comptes, MesureEcarts, MiseEnService } from '../../../../store/mesure-simulations.ts';
 import { lireLignesMesure } from '../../../../store/revue-simulations.ts';
 import { ECARTS } from '../../../../store/schema-simulations.ts';
@@ -126,6 +130,73 @@ function Ecarts({ c }: { c: Comparaison }) {
   );
 }
 
+type Lues = Awaited<ReturnType<typeof lireLignesMesure>>;
+const nb = (v: number, mesure: boolean): string => (mesure ? String(v) : M.pasEncoreMesure);
+// Part juste : « sans objet » quand des lignes sont jugées mais aucune n'entre au compte (toutes laissées ou non comparables), « pas encore mesuré » sans ligne jugée.
+const partJuste = (t: Parameters<typeof etatPartJuste>[0]): string => { const e = etatPartJuste(t); return e === 'sans_objet' ? M.sansObjet : e === 'pas_encore_mesure' ? M.pasEncoreMesure : pc(e); };
+
+// Cellules d'une ligne de tableau empilable : chacune porte le libellé de sa colonne (data-libelle), lu en vue étroite ; la colonne 0 est l'en-tête de ligne.
+function cellules(colonnes: readonly string[], valeurs: readonly ReactNode[], texte: readonly number[] = []) {
+  return valeurs.map((v, i) => <td key={colonnes[i + 1]} data-libelle={colonnes[i + 1]} className={texte.includes(i) ? undefined : 'code'}>{v}</td>);
+}
+
+// Juge v2 (H12 e, lot J3) : gravité par type, fiabilité, sorties d'exception ; sans concordance v2, chaque chiffre dit « pas encore mesuré ».
+function Juge({ lues, versions, arrets }: { lues: Lues; versions: MiseEnService['versions']; arrets: ReadonlyMap<number, string> | null }) {
+  const vj = versionJugeCourante(lues);
+  const f = fiabiliteJuge(lues, vj);
+  const mesure = vj !== null;
+  const sites = sortiesException(lues, versions, vj, arrets ?? new Map());
+  return (
+    <>
+      <Section titre={M.graviteTitre} id="mes-gravite">
+        <p className="caption secondaire" data-juge="version">{M.graviteNote(vj)}</p>
+        {!mesure ? <EtatVide variante="ligne">{M.graviteVide}</EtatVide> : (
+          <div className="tableau-cadre" data-juge="gravite">
+            <table className="empilable">
+              <thead><tr>{M.graviteColonnes.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+              <tbody>{graviteParType(lues, versions, vj).map((t) => (
+                <tr key={t.type}><th scope="row" className="cle-code">{t.type}</th>{cellules(M.graviteColonnes, [t.jugees, t.meme, t.compatible, t.benignes, t.aRevoir, t.gravesSoupconnees,
+                  t.gravesConfirmees, t.gravesInfirmees, t.automatisables, t.justifiees, t.nonComparables, partJuste(t)])}</tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+      <Section titre={M.fiabiliteTitre} id="mes-fiabilite">
+        <p className="caption secondaire">{M.fiabiliteRegle}</p>
+        <dl className="comptes" data-juge="fiabilite">
+          <dt>{M.fiabiliteLignes.couples}</dt><dd className="code">{nb(f.couples, mesure)}</dd>
+          <dt>{M.fiabiliteLignes.accords}</dt><dd className="code">{nb(f.accords, mesure)}</dd>
+          <dt>{M.fiabiliteLignes.accord}</dt><dd className="code">{f.accord === null ? M.pasEncoreMesure : pc(f.accord)}</dd>
+          <dt>{M.fiabiliteLignes.fauxJustes}</dt><dd className="code">{nb(f.fauxJustes, mesure)}</dd>
+          <dt>{M.fiabiliteLignes.fauxGraves}</dt><dd className="code">{nb(f.fauxGraves, mesure)}</dd>
+          <dt>{M.fiabiliteLignes.utilisable}</dt><dd>{!mesure ? M.pasEncoreMesure : f.utilisable ? M.fiabiliteOui : M.fiabiliteNon(f.manque ?? 'couples')}</dd>
+        </dl>
+      </Section>
+      <Section titre={M.sortiesTitre} id="mes-sorties">
+        <p className="caption secondaire" data-juge="ne-permet-pas">{M.nePermetPas}</p>
+        {sites.length === 0 ? <EtatVide variante="ligne">{M.sortiesVide}</EtatVide> : (
+          <div className="tableau-cadre" data-juge="sorties">
+            <table className="empilable">
+              <thead><tr>{M.sortiesColonnes.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
+              <tbody>{sites.map((x) => {
+                // Un site sans ligne jugée par la version courante : « pas encore mesuré », jamais un zéro (Jugées seule dit 0).
+                const site = mesureDuSite(x, vj);
+                return (
+                  <tr key={`${x.motif}|${x.regle}`}><th scope="row" className="cle-code">{x.motif} · {x.regle}</th>{cellules(M.sortiesColonnes, [x.noeud?.id ?? M.horsGraphe,
+                    RAISONS_SIMULEES[raisonSimulee(x.motif, 'exception', 'exception')], x.demandes, x.etapes, arrets === null ? M.pasEncoreMesure : x.premierArret, x.justes, x.aCorriger,
+                    nb(x.jugees, mesure), nb(x.automatisables, site), nb(x.justifiees, site), nb(x.nonComparables, site),
+                    site ? x.codesEquipe.map((c) => `${c.code} ${c.n}`).join(', ') : M.pasEncoreMesure], [1])}</tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+    </>
+  );
+}
+
 export default async function MiseEnService() {
   await exigerAdmin(); // Espace Simon : l'équipe est renvoyée vers / (lib/role.ts)
   let lues: Awaited<ReturnType<typeof lireLignesMesure>> | null;
@@ -137,6 +208,7 @@ export default async function MiseEnService() {
   if (lues === null) return (<><EnTete titre={M.titre} phrase={M.phrase} /><EtatVide>{M.indisponible}</EtatVide></>);
   const m = miseEnService(lues);
   const c = comparaison(lues, m.versions);
+  const arrets = await lirePremiersArrets(base().db).catch(() => null);
   return (
     <>
       <EnTete titre={M.titre} phrase={M.phrase} actions={<a href="/mise-en-service/export" className="bouton bouton-secondaire" data-export="markdown">{M.exporter}</a>} />
@@ -167,6 +239,7 @@ export default async function MiseEnService() {
         <p className="caption secondaire">{M.ecartsNote}</p>
         <Ecarts c={c} />
       </Section>
+      <Juge lues={lues} versions={m.versions} arrets={arrets} />
     </>
   );
 }

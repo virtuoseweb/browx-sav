@@ -37,7 +37,7 @@ const PARCOURS = `(with
    order by "sv0"."calcule_le" desc, "sv0"."id" desc limit 1),
  "sk" as (select distinct on ("sm"."fil_id", "sm"."rang") "sm"."fil_id", "sm"."rang", "sm"."rangs_du_fil", "sm"."calcule_le", "sm"."message_le", "sm"."reponse_equipe_le",
      ("sm"."rang" = 1 and "sm"."reponse_equipe_le" is null and not ("dsm"."motif" = 'fil_humain' and "dsm"."route" = 'exception')) as "masquee",
-     jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif", 'code', "sm"."code_message", 'actions', "sm"."actions",
+     jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif", 'regle', "sm"."regle", 'code', "sm"."code_message", 'actions', "sm"."actions",
        'chaine', ("sm"."etat_simule" is not null), 'faitsNonDates', coalesce("sm"."faits_non_dates", true), 'etape', "sm"."etape",
        'ecart', (select "cs"."ecart" from "concordances" "cs" where "cs"."simulation_id" = "sm"."id" order by "cs"."juge_le" desc, "cs"."id" desc limit 1)) as "d"
    from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id"
@@ -45,7 +45,7 @@ const PARCOURS = `(with
    order by "sm"."fil_id", "sm"."rang", "sm"."calcule_le" desc, "sm"."id" desc),
  "sv" as (select * from "sk" where not "sk"."masquee"),
  "lu" as (select distinct on ("dl"."fil_id") "dl"."fil_id", "dl"."decide_le",
-     jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif", 'code', "dl"."code_message", 'actions', "dl"."actions",
+     jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif", 'regle', "dl"."regle", 'code', "dl"."code_message", 'actions', "dl"."actions",
        'chaine', true, 'faitsNonDates', false,
        'ecart', (select "cd"."ecart" from "concordances" "cd" where "cd"."decision_id" = "dl"."id" order by "cd"."juge_le" desc, "cd"."id" desc limit 1)) as "d"
    from "decisions" "dl" where ${deLaDemande('dl')} and ${routeurSql('dl')} and "dl"."motif" not in (${motifsSansLecture})
@@ -75,6 +75,21 @@ export async function lireBilanSimule(db: Pick<Db, 'select'>, sujet: string | nu
   const l = await db.select({ p: parcoursEnBase, n: sql<number>`count(*)`.mapWith(Number) }).from(dossiers)
     .where(and(simuleeEnBase, conditionSujet(sujet))).groupBy(sql`1`);
   return bilanParcours(l.map((x) => ({ p: lireParcours(parcoursLu(x.p)), n: x.n })));
+}
+
+// Premiers arrêts (H12 e, lot J3) : pour chaque demande dont le parcours s'arrête, la clé [motif, règle] de l'étape d'arrêt ; même requête groupée que
+// lireBilanSimule (les identifiants des demandes de chaque parcours), toutes les demandes. Rendu par demande : la page Mise en service ne compte ensuite
+// que les demandes retenues par le site, à la version courante (store/mesure-juge.ts sortiesException), jamais plus que « Demandes retenues ».
+export async function lirePremiersArrets(db: Pick<Db, 'select'>): Promise<Map<number, string>> {
+  const l = await db.select({ p: parcoursEnBase, ids: sql<number[]>`array_agg(${dossiers.id} order by ${dossiers.id})` }).from(dossiers).where(simuleeEnBase).groupBy(sql`1`);
+  const m = new Map<number, string>();
+  for (const x of l) {
+    const p = lireParcours(parcoursLu(x.p));
+    if (p.issue !== 'arrete' || p.derniere === null || p.derniere.regle === undefined) continue;
+    const k = JSON.stringify([p.derniere.motif, p.derniere.regle]);
+    for (const id of x.ids) m.set(Number(id), k);
+  }
+  return m;
 }
 
 export interface LigneSimulee {

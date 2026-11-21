@@ -14,7 +14,7 @@ import { lecturePiecesOuverte } from './modeles.ts';
 import { CLE_LECTURE_PIECES as CLE_LECTURE_PIECES_ROUTEUR } from '../core/route/pieces.ts';
 import type { Db } from './db.ts';
 import {
-  CLES_REGLABLES, CLE_LEVEE_MANUEL, CLE_MOTEUR, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
+  CLES_REGLABLES, CLE_JUGE, CLE_LEVEE_MANUEL, CLE_MOTEUR, CLE_PROPOSITION, CLE_SOUS_CATEGORIE, MAX_DESTINATAIRES, destinatairesCanoniques, destinatairesDeLEquipe, CLE_RELANCE_FIL, MODES_LANCEMENT, MOTIF_VERIFICATIONS, RefusReglage, changerReglage, empreinteFil, journaliserLancement, journaliserLancementManuel,
   journaliserRelanceFil, leverBlocageManuel, noterIssueLancement, requeteJournal, requeteReglagesReglables,
   roleDe, sensDuChangement, validerReglage, valeurEffective, CLE_FILS_REJOUES,
 } from './reglages.ts';
@@ -37,6 +37,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       'connaissance_fiches_actives', 'connaissance_recherche_active', 'connaissance_ombre_active', 'connaissance_recherches_par_execution', 'geste_reponse_base',
       // Relecture des sources des valeurs proposées (lot V, H12 a).
       'valeurs_relecture_active',
+      // Juge de l'ombre (H12 e, lot J1).
+      'juge_actif',
       // Écritures de H12 b (lot A) : une position par geste ; H13 : remboursement, plafonds, preuves du premier appel, disjoncteur des actions.
       'geste_annulation', 'geste_adresse', 'geste_renvoi', 'geste_remboursement',
       'gestes_max_par_jour', 'renvois_max_par_jour', 'renvois_valeur_max_jour_centimes', 'renvois_max_par_demandeur_90_jours', 'remboursement_auto_max_centimes',
@@ -163,6 +165,8 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       ['geste_reponse_base', null, 'confirme', 'depart'], ['geste_reponse_base', 'confirme', 'coupe', 'arret'],
       // Relecture des valeurs proposées (lot V) : ouvrir = départ (requêtes vers le site), couper = arrêt ; administration dans les deux sens.
       ['valeurs_relecture_active', null, 'oui', 'depart'], ['valeurs_relecture_active', 'oui', 'non', 'arret'],
+      // Juge de l'ombre (lot J1) : ouvrir = départ (appels d'IA), couper = arrêt ; administration dans les deux sens.
+      ['juge_actif', null, 'oui', 'depart'], ['juge_actif', 'oui', 'non', 'arret'],
       // Écritures de H12 b (lot A) : coupé = arrêt (l'équipe) ; préparé puis confirmé = départ (administration).
       ['geste_annulation', null, 'confirme', 'depart'], ['geste_annulation', 'confirme', 'coupe', 'arret'],
       ['geste_adresse', null, 'confirme', 'depart'], ['geste_adresse', 'confirme', 'coupe', 'arret'],
@@ -618,6 +622,28 @@ describe('sous_categorie_active réglable par l\'administration seule (ouvrir et
     const coupeRefuse = baseFactice('oui');
     await assert.rejects(changerReglage(coupeRefuse.base, { ...d, role: 'equipe', valeur: 'non' }), refus('reserve_admin'));
     assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
+  });
+});
+
+// Juge de l'ombre (H12 e, lot J1, jobs/juge-ombre.ts) : fait travailler l'IA ; administration dans les deux sens, absent = coupé.
+describe('juge_actif réglable par l\'administration seule (ouvrir et couper)', () => {
+  it('seul oui ouvre ; absent = non ; Oui refusé', () => {
+    assert.equal(CLE_JUGE, 'juge_actif');
+    assert.equal(valeurEffective(CLE_JUGE, null), 'non');
+    assert.equal(valeurEffective(CLE_JUGE, 'oui'), 'oui');
+    assert.equal(valeurEffective(CLE_JUGE, 'Oui'), 'non');
+    for (const v of ['Oui', '', 'true', ' oui']) assert.throws(() => validerReglage(CLE_JUGE, v), refus('valeur_invalide'), v);
+  });
+  it('équipe : ouvrir et couper refusés sans écriture ; admin : écrit', async () => {
+    const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false, cle: CLE_JUGE };
+    const refuse = baseFactice(null);
+    await assert.rejects(changerReglage(refuse.base, { ...d, role: 'equipe', valeur: 'oui' }), refus('reserve_admin'));
+    assert.deepEqual(refuse.insertions, []);
+    const coupeRefuse = baseFactice('oui');
+    await assert.rejects(changerReglage(coupeRefuse.base, { ...d, role: 'equipe', valeur: 'non' }), refus('reserve_admin'));
+    assert.deepEqual(coupeRefuse.insertions, []);
+    assert.equal((await changerReglage(baseFactice(null).base, { ...d, role: 'admin', valeur: 'oui' })).issue, 'change');
+    assert.equal((await changerReglage(baseFactice('oui').base, { ...d, role: 'admin', valeur: 'non' })).issue, 'change');
   });
 });
 

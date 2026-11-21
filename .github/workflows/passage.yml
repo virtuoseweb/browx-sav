@@ -100,13 +100,13 @@ jobs:
           SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
   # Route d'ombre fil_humain (jobs/ombre-humain.ts, docs/architecture.md) : job à part, après le passage (même run, donc même groupe de concurrence),
   # avec son propre délai : les 20 minutes du passage restent les siennes. Le nombre de conversations rejouées vient du réglage ombre_fils_par_passage
-  # (page Réglages, 1 à 100) : ≈ 6 s par conversation mesurées (6 en 35 s), soit ≈ 10 min à 100 ; étape 20 min, job 25 min (marge de moitié plus checkout et npm ci). Coupée tant que ombre_humain_active ≠ oui en base (absent = coupé) :
+  # (page Réglages, 1 à 100) : ≈ 6 s par conversation mesurées (6 en 35 s), soit ≈ 10 min à 100 ; étape 20 min, juge 10 min, job 35 min (marge plus checkout et npm ci). Coupée tant que ombre_humain_active ≠ oui en base (absent = coupé) :
   # ni verrou, ni écriture, ni appel externe. Ne tourne pas après une annulation ; son échec ne fait jamais échouer le run.
   ombre:
     needs: passage
     if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.mode == 'planifie' || inputs.mode == 'courant') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
@@ -134,6 +134,18 @@ jobs:
           SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
           SHOPIFY_API_VERSION: ${{ secrets.SHOPIFY_API_VERSION }}
           SAV_CLE_HACHAGE: ${{ secrets.SAV_CLE_HACHAGE }}
+      # Juge de l'ombre (jobs/juge-ombre.ts, H12 e, lot J1) : 20 lignes au plus par exécution ; coupé tant que juge_actif ≠ oui en base, et tant que le
+      # plafond mensuel de dépense d'IA n'est pas fixé ou est atteint (rien n'est lu dehors). Sans `if: always()` : un échec de l'ombre saute le juge.
+      - name: Juge de l'ombre
+        timeout-minutes: 10
+        run: node jobs/juge-ombre.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          SAV_MAILBOX: ${{ secrets.SAV_MAILBOX }}
   # Agrégat quotidien des ventes (jobs/ventes.ts, lot ventes-produits) : job à part, après le passage (même run, donc même groupe de concurrence), comme `ombre` :
   # son échec, sa durée et son verrou (`browx-sav:ventes`) restent hors du passage et de la veille ; aucune ligne dans `passages`. Lecture Shopify incrémentale
   # en lecture seule, bornée (4 minutes, 200 pages) ; borne atteinte : sortie 0, le reste repart au lancement suivant. Les secrets sont ceux de la lecture Shopify

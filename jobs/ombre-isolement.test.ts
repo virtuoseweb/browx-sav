@@ -13,7 +13,9 @@ import { fichiersDeVersion } from './passage.ts';
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const IDENTIFIANTS = /routes_ombre|routesOmbre|essais_ombre|essaisOmbre|noterEssais|requeteCiblesOmbre|ecrireOmbre|lireInterrupteurOmbre|ombre_humain_active/;
 export const MODULES_OMBRE = new Set(['store/schema-ombre.ts', 'store/ombre-humain.ts', 'jobs/ombre-humain.ts', 'scripts/mesure-ombre.ts']);
-export const MODULES_SIMULATION = ['store/schema-simulations.ts', 'store/simulations.ts', 'store/revue-simulations.ts', 'store/mesure-simulations.ts', 'store/ecarts.ts', 'jobs/ombre-rangs.ts'];
+export const MODULES_SIMULATION = ['store/schema-simulations.ts', 'store/simulations.ts', 'store/revue-simulations.ts', 'store/mesure-simulations.ts', 'store/ecarts.ts', 'jobs/ombre-rangs.ts',
+  // Juge v2 (H12 e, lots J1 et J3) : table de gravité et mesure du juge, lues par le script, le job du juge et la page de mesure seulement.
+  'store/gravite.ts', 'store/mesure-juge.ts'];
 const IGNORES = new Set(['node_modules', 'migrations', '.next', 'coverage', '.claude']);
 
 function fichiersScannes(racine: string): string[] {
@@ -75,19 +77,20 @@ describe('route d\'ombre : isolement', () => {
     }
     for (const f of version) {
       const specs = [...readFileSync(`${RACINE}/${f}`, 'utf8').matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
-      assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs)(\.ts)?$/.test(x)), [], f);
+      assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs|\/gravite|mesure-juge|juge-ombre)(\.ts)?$/.test(x)), [], f);
     }
   });
 
   it('la garde des simulations voit un import glissé dans un fichier décisif (elle ne lit pas à vide)', () => {
     const f = 'jobs/passage.ts';
     const specs = [...`import { x } from '../store/simulations.ts';`.matchAll(SPECIFICATEUR)].map((m) => (m[1] ?? m[2] ?? m[3])!);
-    assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs)(\.ts)?$/.test(x)), ['../store/simulations.ts'], f);
+    assert.deepEqual(specs.filter((x) => /(schema-simulations|\/simulations|revue-simulations|mesure-simulations|\/ecarts|ombre-rangs|\/gravite|mesure-juge|juge-ombre)(\.ts)?$/.test(x)), ['../store/simulations.ts'], f);
   });
 
   it('ni le moteur ni l\'envoi ne portent le graphe des simulations : seuls l\'ombre, le juge, l\'avis et la page de mesure y mènent', () => {
     const decisifs = new Set(fichiersDeVersion());
     for (const m of MODULES_SIMULATION) assert.ok(!decisifs.has(m), m);
+    assert.ok(!decisifs.has('jobs/juge-ombre.ts'), 'le job du juge hors de la version du routeur');
     for (const racine of ['jobs/actions.ts', 'jobs/disjoncteur.ts', 'jobs/passage.ts']) {
       const g = grapheSansPassage([racine]);
       for (const m of MODULES_SIMULATION) assert.ok(!g.has(m), `${racine} atteint ${m} : ${g.get(m)?.join(' → ')}`);
@@ -97,7 +100,7 @@ describe('route d\'ombre : isolement', () => {
   // Compensation de la garde IA-5 (core/proposition-isolement.test.ts) : l'ombre appelle le passage en bibliothèque, sans `enquetes` (test g de
   // jobs/ombre-humain.test.ts). Hors de jobs/passage.ts, son graphe d'imports d'exécution n'atteint ni le proposeur ni sa table.
   it('graphe d\'imports de l\'ombre, arrêté à jobs/passage.ts : jamais core/proposition.ts ni store/propositions.ts', () => {
-    const graphe = grapheSansPassage(['jobs/ombre-humain.ts', 'store/ombre-humain.ts', 'store/schema-ombre.ts', 'scripts/mesure-ombre.ts', 'scripts/juge-concordance.ts']);
+    const graphe = grapheSansPassage(['jobs/ombre-humain.ts', 'store/ombre-humain.ts', 'store/schema-ombre.ts', 'scripts/mesure-ombre.ts', 'scripts/juge-concordance.ts', 'jobs/juge-ombre.ts']);
     assert.ok(graphe.has('jobs/passage.ts') && graphe.has('store/db.ts'), 'graphe réel');
     for (const c of ['core/proposition.ts', 'store/propositions.ts']) assert.ok(!graphe.has(c), `${c} atteint : ${graphe.get(c)?.join(' → ')}`);
   });

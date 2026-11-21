@@ -13,7 +13,7 @@ import type { Famille } from '../../../lib/affichage.tsx';
 import { perimetreVuParLEquipe } from '../../../lib/actions-reglages.ts';
 import type { CarteAction, CodeCarte } from '../../../lib/actions-reglages.ts';
 import {
-  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
+  LIBELLES_CONNAISSANCE, LIBELLES_PLAFONDS, LIBELLES_PLAFONDS_BASE, LIBELLES_PREUVES, LIBELLE_ECHEANCES, LIBELLE_JUGE, LIBELLE_OMBRE_FILS, LIBELLE_RELECTURE_VALEURS,
   LIBELLE_SOUS_CATEGORIE,
 } from '../../../lib/journal-reglages.ts';
 import { FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vocabulaire-equipe.ts';
@@ -253,6 +253,8 @@ const ADMINISTRATION: Entree[] = [
     ouiNon('Les réponses tirées de la base sont rédigées en ombre pour mesure, jamais envoyées.', 'Plus aucune réponse tirée de la base n’est rédigée en ombre.')),
   interrupteurAdmin('valeurs_relecture_active', 'relecture-des-valeurs', 'Base et valeurs', LIBELLE_RELECTURE_VALEURS,
     ouiNon('Les pages du site d’où viennent les valeurs proposées sont relues chaque jour ouvré.', 'Les sources ne sont plus relues.')),
+  interrupteurAdmin('juge_actif', 'juge-de-l-ombre', 'Mesure', LIBELLE_JUGE,
+    ouiNon('Le juge compare chaque simulation à la réponse de l’équipe, à chaque passage planifié (appels d’IA avec la clé du projet, sous le plafond du mois).', 'Le juge ne tourne plus.')),
   ...CLES_PREUVES_LISTE.map((cle): Entree => ({
     cle, ancre: ANCRES_PREUVES[cle]!, section: 'administration', groupe: 'Premiers appels prouvés', libelle: LIBELLES_PREUVES[cle] ?? cle, genre: 'preuve', equipeVoit: false,
     mots: ouiNon('Prouvé', 'Non prouvé'),

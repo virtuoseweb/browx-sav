@@ -544,6 +544,53 @@ Décisions de H13, fin (conception `h12/h13-fin.md` §10) :
 | S-K1 | Identité de la réponse tirée de la base sur une question sans n° de commande | Demandeur haché non nul et contrôles de destinataire de l'envoi ; la réponse ne cite aucune donnée de commande. |
 | S-K2 | Mesure avant d'ouvrir l'automatique de la réponse tirée de la base | Le panneau montre la mesure d'ombre s'il y en a une ; Simon juge, aucun verrou. |
 
+## Levées de gardes : juge de l'ombre (H12 e, lot J0, critères écrits avant mesure, 2026-11-21)
+
+Écrits avant le premier jugement v2 ; toute révision ultérieure porte sa date ici. Conception : `h12/juge-h13.md` (hors dépôt), qui remplace
+`h12/juge.md` pour les lots J0, J1, J3 et J5 partiel. Aucune garde n'est levée par ce lot : J2 (contrefactuel, colonne « sans elle ») et J4 (levée,
+remise) restent derrière la porte, décision de Simon.
+
+1. Le juge v2 ne pose jamais un réglage et n'ouvre aucun envoi ; ses chiffres sont une mesure, lue par Simon sur la page Mise en service.
+2. Gravité : table fermée calculée par le code (`store/gravite.ts`, version `gravite-2`, révisée le 2026-11-21 : même code de modèle sans geste
+   = même issue, avant toute règle de classe ; deux écritures différentes = divergence grave avant « même classe »), première règle qui s'applique,
+   depuis les codes rendus par le juge (gestes, réponse substantielle, thème, processus, intention), le code de la réponse de l'équipe calculé en
+   code (`eval/team-label.ts`) et l'issue du service lue en base. Toute modification de la table, du prompt, du schéma, du seuil du code de
+   l'équipe, d'un texte de modèle, des paramètres d'appel du juge ou d'un des fichiers sources `store/gravite.ts`, `eval/team-label.ts`,
+   `store/simulations.ts` (un commentaire suffit) change la version du juge et fait rejuger le stock ; les versions ne se mélangent jamais.
+3. Une divergence grave est un **soupçon** tant qu'aucune personne n'a revu la carte. Confirmée : au moins un « À corriger ». Infirmée : au moins
+   un « C'est juste » et aucun « À corriger » (règle de `verdictDeCible`).
+4. « Part juste » = (même issue + issue compatible) / jugées v2 hors « laissé » et « non comparable ». Une divergence bénigne compte au
+   dénominateur, jamais au numérateur.
+5. Fiabilité du juge, **règle nouvelle proposée** : utilisable comme critère quand, sur une même version du juge, au moins 50 couples (jugement v2
+   hors « laissé », « non comparable » et bénigne, avec avis), accord ≥ 90 %, 0 faux juste. Limite écrite : 0 faux juste sur 50 borne à environ
+   6 % les cartes dites justes à tort, pas les graves manquées.
+6. Échantillon de contrôle : chaque semaine ISO (heure de Paris), 5 cartes jugées « même issue » ou « issue compatible » sans avis, tirées par
+   hachage de (cible, semaine), plus toutes les graves soupçonnées sans avis. Le tirage est écrit et testé (`cartesAVerifier`) ; le filtre
+   « À vérifier » de l'onglet Simulé qui les montrerait à l'équipe n'est pas encore construit (`JUGE-A-VERIFIER`, `tasks/todo.md`).
+7. Critères de levée d'un site de garde (`h12/juge.md` §5.1, points 1 à 7), **proposés, non appliqués : porte J2 et J4, décision de Simon**. Un site
+   se lève quand, sur une même version du routeur : (1) le juge v2 de cette version passe le seuil du point 5 ; (2) au moins 100 étapes mesurables
+   sans la garde (300 si la suite peut écrire chez Futurlog ou Shopify), sur des demandes hors du corpus qui a servi à écrire les modèles ;
+   (3) 0 divergence grave non infirmée ; (4) part juste ≥ 90 % ; (5) au moins 30 contrefactuels de ce site revus par une personne, 0 « À corriger » ;
+   (6) le site est dans le registre ; (7) le contrefactuel mène à un code envoyable (porte H8, hors `MESSAGES_BLOQUES`).
+8. Seuils existants inchangés : `docs/routage.md` §8.2 (0 divergence grave sur 100 par flux, 300 pour l'écriture externe, chaque divergence revue),
+   `docs/agent-ia.md` (0 grave sur 100, accord ≥ 90 %), `validation_f2_f3` (série 1 ci-dessus).
+
+Ce que la mesure ne permet pas encore : lever une garde ou changer une route, faute d'un juge jugé fiable (point 5), puis de contrefactuel et de
+colonne « sans elle » ; c'est la seule limite que disent la page Mise en service et son export. Limites écrites ici seulement : juger un geste fait
+sans être écrit dans la réponse de l'équipe ; rattacher un geste ou une fiche simulés au-delà du premier calcul sur une commande (ligne « non
+comparable »).
+
+Exploitation : le juge est une étape du job `ombre` (`.github/workflows/passage.yml`, `node jobs/juge-ombre.ts`), coupée par défaut
+(`juge_actif` absent = coupé, page Réglages, groupe « Mesure », administration seule dans les deux sens). Il ne tourne qu'avec un plafond mensuel
+des coûts IA fixé et non atteint (« aucun plafond » = arrêt, à la différence du moteur, `jobs/ombre-humain.ts`), hors arrêt d'urgence (lu en premier), au plus 20 lignes par exécution.
+Le job `ombre` suit chaque passage : 4 crons GitHub et 2 déclenchements `planifie` par jour ouvré (un cron hors créneau sort en 0 et l'ombre tourne
+quand même), plus chaque passage `courant` lancé de l'application (`cancel-in-progress: false`) ; soit au moins 6 exécutions et 120 lignes par
+jour ouvré, 20 de plus par passage `courant`. Seul le plafond mensuel borne la dépense ; coût estimé à environ 1 centime par ligne aux prix de `core/prix-claude.ts`, à remplacer par la mesure `appels_ia`
+(usage `juge`). Ouvrir `juge_actif` est une dépense d'IA : accord de Simon. Migration 0057 (colonnes du juge v2 sur `concordances`, nullables) à
+appliquer avant de déployer (`MIGRER-0057-AVANT`, `tasks/todo.md`).
+
+Levées et remises : aucune à ce jour. Chaque levée ou remise future ajoute ici une ligne datée avec ses chiffres.
+
 ## Liste exacte des valeurs à renseigner (générée depuis `catalogue.json`, hors dépôt)
 
 Une ligne par valeur, texte du registre tel quel. Huit descriptions montrées à l'équipe ont été réécrites sans vocabulaire de construction (corpus, nom masqué, « le code », modèle dupliqué, date interne) dans `core/catalogue-modeles.ts` et `templates/` (revue de la tranche 3a, divergence voulue). Un modèle qui en a une vide ne part jamais ; il compte « modèle prêt, valeur à renseigner ». Une valeur partagée par deux modèles se saisit une fois.

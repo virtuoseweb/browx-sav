@@ -21,6 +21,8 @@ const GESTE_VALEUR: Record<(typeof MOTIFS_JOURNAL_VALEUR)[number], string> = {
 };
 // Relecture des sources publiques des valeurs proposées (interrupteur `valeurs_relecture_active`, administration seule dans les deux sens).
 export const LIBELLE_RELECTURE_VALEURS = 'Relecture des sources des valeurs proposées';
+// Juge de l'ombre (H12 e, lot J1 : interrupteur `juge_actif`, administration seule dans les deux sens ; vue d'administration seule).
+export const LIBELLE_JUGE = 'Juge de l’ombre';
 // H12 b, lot F : position de chaque action préparée (store/reglages.ts CLES_GESTES), en clair dans le journal et sur les cartes de la page.
 // H13 : libellés neutres (la position peut être « automatique ») ; remboursement, plafonds, preuves du premier appel et disjoncteur des actions.
 export const LIBELLES_GESTES: Record<string, string> = {
@@ -122,6 +124,7 @@ function valeur(cle: string, v: string): string {
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return v === 'oui' ? 'actif' : v === 'non' ? 'coupé' : v;
   if (cle === 'plafond_envois_passage') return /^\d+$/.test(v) ? `${v} envois` : v;
   if (cle === 'valeurs_relecture_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
+  if (cle === 'juge_actif') return v === 'oui' ? 'ouvert' : v === 'non' ? 'coupé' : v;
   if (cle === 'echeances_actives') return v === 'oui' ? 'ouvertes' : v === 'non' ? 'coupées' : v;
   if (cle === 'connaissance_fiches_actives' || cle === 'connaissance_recherche_active' || cle === 'connaissance_ombre_active') return v === 'oui' ? 'ouverte' : v === 'non' ? 'coupée' : v;
   if (cle === 'connaissance_recherches_par_execution') return /^\d+$/.test(v) ? `${v} question${v === '1' ? '' : 's'}` : v;

@@ -40,8 +40,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
   it('INVENTAIRE = CLES_REGLABLES ∪ les clés lues hors liste ; ancres et clés uniques ; disjoint des clés hors page et du journal', () => {
     const cles = INVENTAIRE.map((e) => e.cle);
     assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES, ...CLES_HORS_LISTE])].sort());
-    assert.equal(cles.length, CLES_REGLABLES.length + 3, '60 réglables (dont le périmètre du remboursement) + 3 hors liste = 63');
-    assert.equal(cles.length, 63);
+    assert.equal(cles.length, CLES_REGLABLES.length + 3, '61 réglables (dont le périmètre du remboursement et le juge de l’ombre) + 3 hors liste = 64');
+    assert.equal(cles.length, 64);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {
