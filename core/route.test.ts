@@ -451,10 +451,18 @@ describe('routeur : invariants sur les 178 scénarios', () => {
   it('pièce jointe non demandée sur les 178 scénarios : motif final unique, sous-raison dans la liste fermée du graphe, sorties d\'avant inchangées', () => {
     const apresPiece = new Set(GRAPHE.slice(GRAPHE.findIndex((e) => e.id === 'piece_jointe') + 1).flatMap((e) => e.noeuds.flatMap((n) => n.sorties.map((x) => x.motif))));
     let lues = 0;
+    let rattachees = 0;
     for (const { sc, entree, sortie } of sorties) {
       const attente = ['JUSTIFICATIFS_DEMANDES', 'ATTESTATION_ATTENDUE'].includes(entree.fil.etat);
       if (attente || entree.piecesJointes > 0 || entree.fil.etat === 'VALIDE_HUMAIN') continue;
       const avecPiece = router({ ...entree, piecesJointes: 1 });
+      if (avecPiece.motif === 'pieces_rattachees' && sortie.motif !== 'pieces_rattachees') {
+        // P3b (lot conversation L2, D-C10) : premier message erreur_preparation avec une vraie pièce jointe, au lieu de T4 (ou de son exception de préparation).
+        assert.ok(sortie.codeMessage === 'T4' || sortie.motif === 'erreur_preparation_justificatifs', `${sc.id} : P3b hors de T4 (${sortie.codeMessage}/${sortie.motif})`);
+        assert.deepEqual([avecPiece.route, avecPiece.regle, avecPiece.actions], ['flux_3', 'flux 3 §3 étape 2', ['rattachement_pieces', 'fiche_validation_humaine']], sc.id);
+        rattachees++;
+        continue;
+      }
       if (avecPiece.motif !== 'piece_jointe_inattendue') {
         assert.deepEqual([avecPiece.route, avecPiece.motif], [sortie.route, sortie.motif], `${sc.id} : sortie d'avant la branche`);
         continue;
@@ -470,6 +478,7 @@ describe('routeur : invariants sur les 178 scénarios', () => {
       assert.deepEqual(sousRaisons({ ...entree, piecesJointes: 1 }, avecPiece).filter((c) => c.startsWith('texte_')), [`texte_${t.motif}`], sc.id);
     }
     assert.ok(lues >= 100, `trop peu de scénarios lus avec une pièce (${lues}) : vert creux`);
+    assert.ok(rattachees >= 1, 'P3b jamais atteinte : vert creux');
   });
 
   it('sonde de vide : le routeur n\'est pas constant et couvre toutes les routes attendues', () => {

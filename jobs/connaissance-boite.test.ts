@@ -299,6 +299,32 @@ describe('réponses passées de l’équipe vers la base, sur Postgres', { skip:
     assert.match(await curseur() ?? '', /\|f4$/);
   });
 
+  it('S3 : refus permanent propre à un fil (400) : sauté et compté, le curseur le dépasse ; 401, 403, 429 et 500 restent passagers (illisibles, curseur arrêté avant le fil)', async () => {
+    await ouvrirBoite();
+    for (const [i, id] of ['f1', 'f2', 'f3'].entries()) await filEnBase(id, { vu: `2026-11-20T10:00:0${i}Z` });
+    fils.set('f1', new ErreurGmail(400, 'Gmail HTTP 400 (invalidArgument)', 'invalidArgument'));
+    fils.set('f2', filFictif('f2'));
+    fils.set('f3', new ErreurGmail(400, 'Gmail HTTP 400 (failedPrecondition)', 'failedPrecondition'));
+    const b = await ingerer({ max: 5 });
+    assert.deepEqual(lus, ['f1', 'f2', 'f3']);
+    assert.deepEqual([b.sautes, b.illisibles, b.introuvables, b.ecrites], [2, 0, 0, 1]);
+    assert.match(await curseur() ?? '', /\|f3$/, 'le curseur dépasse les deux fils sautés, dont le dernier');
+    assert.match(journal.join('\n'), /"sautes":2,/, 'dit dans le bilan');
+    // Le même fil n'est pas relu à la tournée suivante.
+    lus = [];
+    await ingerer({ max: 5 });
+    assert.deepEqual(lus, []);
+    // Erreurs qui ne disent rien du fil : jamais sautées.
+    for (const [statut, code] of [[401, 'authError'], [403, 'forbidden'], [429, 'rateLimitExceeded'], [500, 'backendError'], [408, 'timeout']] as const) {
+      await base.sql`delete from curseurs where cle = ${CLE_CURSEUR_BOITE}`;
+      lus = [];
+      fils.set('f1', new ErreurGmail(statut, `Gmail HTTP ${statut} (${code})`, code));
+      const r = await ingerer({ max: 1 });
+      assert.deepEqual([r.sautes, r.illisibles], [0, 1], `${statut}`);
+      assert.equal(await curseur(), null, `${statut} : curseur non avancé`);
+    }
+  });
+
   it('S3 : la cliente a parlé de santé dans un message plus ancien du fil : la réponse n’est jamais écrite', async () => {
     await ouvrirBoite();
     await filEnBase('f1');

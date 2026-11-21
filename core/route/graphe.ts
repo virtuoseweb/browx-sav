@@ -175,7 +175,12 @@ export const GRAPHE: readonly Etape[] = [
     noeuds: [
       { id: 'formule-en-attente', condition: '« Merci » seul alors qu\'on attend une réponse', sorties: [x('formule_seule_en_attente', 'R3, R2.3')] },
       { id: 'formule-marqueur', condition: '« Merci » avec un point d\'interrogation', sorties: [x('formule_avec_marqueur', 'R12 c')] },
-      { id: 'formule-clos', condition: '« Merci » après un de nos envois : clos', sorties: [rien('cloture_formule', 'R2.3')] },
+      {
+        id: 'formule-clos',
+        condition: '« Merci » après un de nos envois : clos',
+        sorties: [rien('cloture_formule', 'R2.3')],
+        aussi: 'route du jour réglée : cloture_sur_remerciement à auto et conversation au repos',
+      },
       { id: 'formule-premier', condition: '« Merci » en premier message', sorties: [x('premier_message_non_clos', 'R12 b')] },
     ],
   },
@@ -196,7 +201,12 @@ export const GRAPHE: readonly Etape[] = [
         aussi: 'précision attendue : réponse de moins de 3 mots',
       },
       { id: 'r3-pieces', condition: 'Pièces attendues, réponse sans pièce', sorties: [x('reponse_attendue_sans_piece', 'R3, C11, §4 ligne réponse après un autre modèle')] },
-      { id: 'reponse-apres-modele', condition: 'Réponse après un de nos modèles', sorties: [x('reponse_apres_modele', '§4 ligne réponse après un autre modèle')] },
+      {
+        id: 'reponse-apres-modele',
+        condition: 'Réponse après un de nos modèles',
+        sorties: [x('reponse_apres_modele', '§4 ligne réponse après un autre modèle')],
+        aussi: 'après T2, T5, T8 ou T66 : seulement après l\'identité, sans réclamation pour ce n°',
+      },
     ],
   },
   {
@@ -396,6 +406,26 @@ export const GRAPHE: readonly Etape[] = [
     titre: 'Intention × état réel',
     diag: ['table'],
     noeuds: [
+      // Série 5, T66 (lot conversation, D-C4) : réclamation F1, F2 ou F3 ouverte pour la commande, identité confirmée.
+      { id: 'reclamation-deja', condition: 'Réclamation ouverte : T66 déjà envoyée', sorties: [x('reclamation_deja_repondue', 'série 5, T66')], gardeFou: 'idempotence' },
+      { id: 'reclamation-mail', condition: 'Réclamation ouverte : mail de Futurlog reçu depuis', sorties: [x('reclamation_mail_futurlog_recu', 'série 5, T66')] },
+      { id: 'reclamation-faible', condition: 'Réclamation ouverte, n° non ancré', sorties: [x('reclamation_commande_non_ancree', 'série 5, T66')], gardeFou: 'preuve' },
+      {
+        id: 'reclamation-autre',
+        condition: 'Réclamation ouverte, autre demande ou signal',
+        sorties: [x('reclamation_ouverte_autre_demande', 'série 5, T66')],
+        gardeFou: 'veto',
+        aussi: 'toute autre sortie hors exception avec une réclamation lue (doublon, T9, autre modèle)',
+      },
+      {
+        id: 'reclamation-t66',
+        condition: 'Réclamation ouverte, demande d\'avancement : T66',
+        sorties: [
+          envoi('flux_1_C', 'T66', 'reclamation_en_cours', 'série 5, T66'),
+          envoi('flux_3', 'T66', 'reclamation_en_cours', 'série 5, T66'),
+          envoi('flux_4', 'T66', 'reclamation_en_cours', 'série 5, T66'),
+        ],
+      },
       {
         id: 'ecart-lignes',
         condition: 'Écart colis / lignes de commande',
@@ -490,6 +520,12 @@ export const GRAPHE: readonly Etape[] = [
       { id: 'erreur-hors-90', condition: 'Erreur de produit, pas livrée', sorties: [x('erreur_preparation_hors_90', '§3.1 erreur de préparation')], branche: 'erreur_preparation' },
       { id: 'erreur-colis', condition: 'Erreur de produit, plusieurs colis', sorties: [x('colis_multiples_c8', '§3.1 plusieurs colis, C8')], branche: 'erreur_preparation' },
       { id: 'erreur-lignes', condition: 'Lignes des colis inconnues', sorties: [x('parcel_lines_inconnues', '§3.1')], branche: 'erreur_preparation' },
+      {
+        id: 'erreur-photos-premier',
+        condition: 'Erreur de produit, photos dès le premier message : fiche',
+        sorties: [envoi('flux_3', null, 'pieces_rattachees', 'flux 3 §3 étape 2')],
+        branche: 'erreur_preparation',
+      },
       {
         id: 'erreur-t4',
         condition: 'Erreur de produit : demande de justificatifs T4',

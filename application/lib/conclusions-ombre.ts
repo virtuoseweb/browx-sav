@@ -8,6 +8,7 @@ import type { VersionsCourantes } from '../../store/mesure-simulations.ts';
 import type { LigneMesureSimulation } from '../../store/revue-simulations.ts';
 import type { BilanParcours } from './simule.ts';
 import { raisonSimulee } from './vocabulaire-categories.ts';
+import { MISE_EN_SERVICE } from './vocabulaire-simulations.ts';
 
 export const ACTIONS_TRAVAIL = ['brancher_modele', 'ecrire_modele', 'ajouter_entree_base', 'renseigner_valeur', 'revoir_lecture', 'revoir_divergence'] as const;
 export type ActionTravail = (typeof ACTIONS_TRAVAIL)[number];
@@ -95,18 +96,19 @@ export function rapportConclusions(c: Conclusions): string {
   const out: string[] = ['# Conclusions : ce qu\'il reste à faire', ''];
   if (!c.mesure) out.push(`Listes du juge : ${PAS_ENCORE} (aucune concordance v2 écrite).`, '');
   // `mesure` : liste tirée du juge ; vide sans version du juge, elle dit « pas encore mesuré » comme la page (ListeConclusion), jamais « aucun ».
-  const liste = (titre: string, gs: readonly GroupeConclusion[], mesure: boolean): void => {
+  // `id` : celui de la page (data-conclusions-vide), qui donne le genre de la liste : « aucun » ou « aucune » (MISE_EN_SERVICE.conclusionsAucunDe).
+  const liste = (id: string, titre: string, gs: readonly GroupeConclusion[], mesure: boolean): void => {
     out.push(`## ${titre}`, '');
-    if (gs.length === 0) out.push(mesure ? '- aucun' : `- ${PAS_ENCORE}`);
+    if (gs.length === 0) out.push(mesure ? `- ${MISE_EN_SERVICE.conclusionsAucunDe(id)}` : `- ${PAS_ENCORE}`);
     else for (const g of gs) out.push(`- ${cleLue(g.cle, code)} : ${g.demandes} demande${g.demandes > 1 ? 's' : ''}, ${g.etapes} étape${g.etapes > 1 ? 's' : ''}`);
     out.push('');
   };
-  liste('Modèles manquants', c.modelesManquants, c.mesure);
-  liste('Modèles existants non choisis par le service', c.modelesNonChoisis, c.mesure);
-  liste('Entrées de base manquantes', c.entreesManquantes, c.mesure);
-  liste('Valeurs à renseigner', c.valeursARenseigner, true);
-  liste('Lectures incertaines', c.lecturesIncertaines, true);
-  liste('Divergences à vérifier', c.divergences, c.mesure);
+  liste('modeles-manquants', 'Modèles manquants', c.modelesManquants, c.mesure);
+  liste('modeles-non-choisis', 'Modèles existants non choisis par le service', c.modelesNonChoisis, c.mesure);
+  liste('entrees-manquantes', 'Entrées de base manquantes', c.entreesManquantes, c.mesure);
+  liste('valeurs', 'Valeurs à renseigner', c.valeursARenseigner, true);
+  liste('lectures-incertaines', 'Lectures incertaines', c.lecturesIncertaines, true);
+  liste('divergences', 'Divergences à vérifier', c.divergences, c.mesure);
   out.push('## Liste de travail', '');
   if (c.travail.length === 0) out.push(c.mesure ? '- aucune' : `- ${PAS_ENCORE}`);
   else {

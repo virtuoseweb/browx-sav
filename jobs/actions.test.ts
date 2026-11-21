@@ -347,9 +347,9 @@ describe('lot 3, tranche 2 : un choix du moteur (étape moteur_*) n\'est jamais 
 // Liste « ombre seule » vide : seulement pour atteindre les gardes situées après la porte (jamais le branchement réel).
 const SANS_OMBRE_SEULE = { ombreSeule: [] as const };
 
-describe('porte « ombre seule » (T19 à T22, MESSAGES_OMBRE_SEULE) : double garde, chacune prouvée seule', () => {
+describe('porte « ombre seule » (T19 à T22 et T66, MESSAGES_OMBRE_SEULE) : double garde, chacune prouvée seule', () => {
   it('garde 1, planification : route du jour égale à la route (comme si le code quittait MESSAGES_BLOQUES), mode envoi : refusé, aucune ligne, compté', async () => {
-    for (const code of ['T19', 'T20', 'T21', 'T22'] as const) {
+    for (const code of ['T19', 'T20', 'T21', 'T22', 'T66'] as const) {
       const w = monde();
       w.fils.fo = filClient('fo');
       const s = sortie(code);

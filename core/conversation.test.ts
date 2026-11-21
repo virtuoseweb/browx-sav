@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MODELES_CATALOGUE } from './catalogue-modeles.ts';
 import {
-  ATTENTES, apresEnvoi, apresJoursOuvres, apresReponse, cleEvenement, CONVERSATION_INITIALE, conversationLue, DELAIS_DEFAUT, echeance, ETAPES, geler, lireReponse,
-  RELANCE_DE, rattacherTardif, rendreAuService, sujetDeSuite, sujetEnvoi, TYPES_SUITE, apresMailFuturlogResolu, echeancesSimulees, finApresRelanceSimulee,
+  ATTENTES, apresEnvoi, apresJoursOuvres, apresReponse, auReposPourFormule, cleEvenement, CODES_RELANCE, CONVERSATION_INITIALE, conversationLue, DELAIS_DEFAUT,
+  echeance, estCodeRelance, ETAPES, geler, lireReponse, RELANCE_DE, repriseDuNumero, rattacherTardif, rendreAuService, sujetDeSuite, sujetEnvoi, TYPES_SUITE, apresMailFuturlogResolu, echeancesSimulees, finApresRelanceSimulee,
 } from './conversation.ts';
 import type { EtatConversation, FaitsEcheance } from './conversation.ts';
 
@@ -339,5 +339,71 @@ describe('D10 : sujet d\'un e-mail de suite annoncé (sujetDeSuite)', () => {
       const annonce = (m.role === 'attente' || m.role === 'confirmation') && (m.attenteDe === 'futurlog' || m.attenteDe === 'evenement');
       assert.equal(sujetDeSuite(m.code, 'feu_vert:1') !== null, annonce, m.code);
     }
+  });
+});
+
+// Lot L1 de h12/auto-conversation.md (D-C2, D-C3, D-C8 ; défaut 13) : T6 pose l'attente du n° et sa relance T27 ; reprise après la réponse ; codes de
+// relance ; conversation au repos pour un remerciement.
+describe('L1 : T6 attend le n°, reprise de la conversation, codes de relance, repos', () => {
+  const MARDI = new Date('2026-11-17T09:00:00Z');
+  const t6 = (): EtatConversation => etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T6', LUNDI));
+  it('T6 (e-mail A) : attente du n° par la cliente, échéance au 4e jour ouvré, relance unique T27 (registre, core/catalogue-modeles.ts T27)', () => {
+    const e = t6();
+    assert.deepEqual([e.etape, e.attenteDe, e.modeleAttendu, e.relances, e.echeanceLe?.slice(0, 10)], ['attente_numero', 'cliente', 'T6', 0, '2026-11-20']);
+    assert.equal(RELANCE_DE.T6, 'T27');
+    const r = echeance(e, new Date('2026-11-20T10:00:00Z'), RIEN);
+    assert.deepEqual([r.issue, r.issue === 'relance' ? r.code : null], ['relance', 'T27']);
+  });
+  it('D-C2 : la route du jour envoie après une attente du n° (T6, T23) : la conversation repart sans attente et T7 peut être posée', () => {
+    for (const q of ['T6', COMMANDE_INTROUVABLE]) {
+      const e = etatDe(apresEnvoi(CONVERSATION_INITIALE, q, LUNDI));
+      assert.equal(repriseDuNumero(e, true), true, q);
+      const r = apresReponse(e, 'autre', MARDI, null, repriseDuNumero(e, true));
+      assert.deepEqual([r.etape, r.attenteDe, r.modeleAttendu, r.demandeLe, r.echeanceLe, r.relances], ['initiale', 'aucune', null, null, null, 0], q);
+      assert.notEqual(conversationLue(r), null, 'état que la table accepte');
+      const t7 = etatDe(apresEnvoi(r, 'T7', MARDI));
+      assert.deepEqual([t7.etape, t7.attenteDe, t7.modeleAttendu], ['attente_pieces', 'cliente', 'T7'], q);
+    }
+  });
+  it('D-C2 : sans envoi du jour, ou hors attente du n°, ou gelée : pas de reprise ; la réponse passe à l\'équipe et T7 est refusée', () => {
+    const e = t6();
+    assert.equal(repriseDuNumero(e, false), false);
+    const r = apresReponse(e, 'autre', MARDI, null, repriseDuNumero(e, false));
+    assert.deepEqual([r.etape, r.attenteDe], ['equipe', 'equipe']);
+    assert.deepEqual(apresEnvoi(r, 'T7', MARDI), { refus: 'deux_questions' });
+    const pieces = etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T4', LUNDI));
+    assert.equal(repriseDuNumero(pieces, true), false, 'attente des pièces : jamais une reprise par le n°');
+    assert.equal(repriseDuNumero(geler(e), true), false, 'conversation gelée : l\'équipe tient la main');
+    assert.equal(repriseDuNumero(CONVERSATION_INITIALE, true), false, 'aucune attente');
+    assert.equal(repriseDuNumero(apresReponse(e, 'autre', MARDI), true), false, 'déjà à l\'équipe');
+    // Sans attente de la cliente, `reprise` ne change rien (une réclamation Futurlog ouverte reste ouverte).
+    const f = etatDe(apresEnvoi(CONVERSATION_INITIALE, 'F1', LUNDI));
+    assert.deepEqual(apresReponse(f, 'autre', MARDI, null, true), apresReponse(f, 'autre', MARDI));
+  });
+  it('D-C3, défaut 13 : une T6 décidée alors que la conversation est à l\'équipe ou attend déjà la cliente est refusée deux_questions (H7)', () => {
+    const equipe = apresReponse(etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T9', LUNDI)), 'autre', MARDI);
+    assert.equal(equipe.attenteDe, 'equipe');
+    assert.deepEqual(apresEnvoi(equipe, 'T6', MARDI), { refus: 'deux_questions' });
+    assert.deepEqual(apresEnvoi(t6(), 'T6', MARDI), { refus: 'deux_questions' });
+  });
+  it('codes de relance : valeurs uniques de RELANCE_DE, chacune de rôle « relance » ; une question ou une réponse n\'en est pas une', () => {
+    assert.deepEqual([...CODES_RELANCE].sort(), [...new Set(Object.values(RELANCE_DE))].sort());
+    assert.equal(new Set(CODES_RELANCE).size, CODES_RELANCE.length);
+    for (const c of ['T24', 'T25', 'T26', 'T27', 'T72']) assert.equal(estCodeRelance(c), true, c);
+    for (const c of ['T6', 'T4', 'T7', 'T9', 'T2', 'F1', 'BASE', '']) assert.equal(estCodeRelance(c), false, c);
+  });
+  it('D-C8 : au repos pour un remerciement seulement après une réponse simple (T1), jamais en attente, à l\'équipe, réclamation ouverte ou gelée', () => {
+    assert.equal(auReposPourFormule(CONVERSATION_INITIALE), true);
+    assert.equal(auReposPourFormule(etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T1', LUNDI))), true, 'après T1 : close');
+    assert.equal(auReposPourFormule(t6()), false, 'attente de la cliente');
+    assert.equal(auReposPourFormule(apresReponse(t6(), 'autre', MARDI)), false, 'à l\'équipe');
+    assert.equal(auReposPourFormule(etatDe(apresEnvoi(CONVERSATION_INITIALE, 'F1', LUNDI))), false, 'attente de Futurlog');
+    assert.equal(auReposPourFormule(etatDe(apresEnvoi(CONVERSATION_INITIALE, 'T18', LUNDI))), false, 'T18 : l\'équipe');
+    assert.equal(auReposPourFormule(geler(CONVERSATION_INITIALE)), false, 'gelée');
+    // Réclamation posée sans attente principale de Futurlog (forme lisible par conversationLue) : jamais au repos.
+    const avecReclamation = { ...CONVERSATION_INITIALE, etape: 'close' as const, reclamationDepuis: LUNDI.toISOString() };
+    assert.notEqual(conversationLue(avecReclamation), null);
+    assert.equal(auReposPourFormule(avecReclamation), false, 'réclamation ouverte');
+    assert.equal(auReposPourFormule({ ...CONVERSATION_INITIALE, etape: 'attente_retour_colis' }), false, 'étape hors close et initiale');
   });
 });

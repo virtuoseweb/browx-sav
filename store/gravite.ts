@@ -55,6 +55,9 @@ export const ISSUE_DU_CODE: Readonly<Record<CodeMessage, Issue>> = {
   T20: { classe: 'information', theme: 'douane', processus: ['information_produit', 'autre'] },
   T21: { classe: 'information', theme: 'boutique', processus: ['information_produit', 'redirection', 'autre'] },
   T22: { classe: 'information', theme: 'boutique', processus: ['information_produit', 'redirection', 'autre'] },
+  // T66 (lot conversation L2) : point d'avancement d'une réclamation ouverte, aucun geste. Code jamais émis par le routeur avant ce lot : aucune ligne
+  // déjà jugée ne change d'issue, VERSION_GRAVITE reste gravite-2.
+  T66: { classe: 'information', theme: 'sans_objet', processus: ['enquete_transporteur', 'suivi_info'] },
 };
 
 // Processus attendus d'un ticket Futurlog du service (F1 à F5).

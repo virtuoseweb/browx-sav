@@ -457,6 +457,12 @@ export const MOTIFS_EQUIPE: Record<string, string> = {
   partenariat_expediteur_non_verifie: 'Demande de partenariat, expéditeur à vérifier',
   demarchage_commercial: 'Démarchage commercial : à trier',
   partenariat_avec_commande: 'Partenariat avec un n° de commande : à lire',
+  // Série 5, T66 (lot conversation L2) : la cliente dont la réclamation est ouverte demande où elle en est.
+  reclamation_en_cours: 'Réclamation en cours : point d’avancement',
+  reclamation_deja_repondue: 'Réclamation déjà répondue une fois : à vous de répondre',
+  reclamation_mail_futurlog_recu: 'Futurlog a répondu à la réclamation : à regarder',
+  reclamation_commande_non_ancree: 'Réclamation : commande pas sûre, à vérifier',
+  reclamation_ouverte_autre_demande: 'Réclamation ouverte, autre demande : à lire',
 };
 
 // Motifs sans équivalent d'équipe dans le §4 : réservés à l'administration, l'équipe voit `PHRASES.motifALire`. Liste explicite (le test de
@@ -767,6 +773,8 @@ export const MODELE_EQUIPE: Readonly<Record<string, string>> = {
   T9: 'Demande de précision', T10: 'Commande en préparation', T11: 'Colis en acheminement', T12: 'Colis au point relais',
   T13: 'Commande trop avancée', T15: 'Question produit : réponse d’attente', T16: 'Produit défectueux : photos', T18: 'Partenariat : réponse d’attente',
   T19: 'Colis en acheminement : délai de livraison', T20: 'Frais de douane hors Union européenne', T21: 'Boutique physique et retrait sur place', T22: 'Obtenir les produits : commander sur le site',
+  // Lot conversation L2 : point d'avancement d'une réclamation ouverte (nom du catalogue, core/catalogue-modeles.ts).
+  T66: 'Où en est ma réclamation',
 };
 export const RECLAMATION_EQUIPE: Readonly<Record<string, string>> = {
   F1: 'colis immobile', F2: 'erreur de préparation', F3: 'livré non reçu', F4: 'erreur de préparation', F5: 'livré non reçu',
@@ -1241,6 +1249,11 @@ export const FAIT_REGLAGE_EQUIPE: Record<string, string> = {
   envoi_manuel_actif: 'Vos envois sont coupés. Seul Simon peut les rouvrir.',
   agent_actif: 'L’agent est coupé. Seul Simon peut le rouvrir.',
   relance_delai_jours_ouvres: 'Le nouveau délai est enregistré.',
+  cloture_apres_relance_jours_ouvres: 'Le nouveau délai est enregistré.',
+  relance_cliente: 'La relance de la cliente est coupée. Seul Simon peut la rouvrir.',
+  reponse_reclamation_en_cours: 'Les réponses sur une réclamation sont coupées. Seul Simon peut les rouvrir.',
+  cloture_sur_remerciement: 'Un « Merci » seul revient chez vous. Seul Simon peut rouvrir cette règle.',
+  fin_attente_sans_reponse: 'Une demande restée sans réponse vous reviendra. Seul Simon peut remettre « La demande se termine ».',
   geste_annulation: 'Les annulations sont coupées. Seul Simon peut les rouvrir.',
   geste_adresse: 'Les changements d’adresse sont coupés. Seul Simon peut les rouvrir.',
   geste_renvoi: 'Les renvois sont coupés. Seul Simon peut les rouvrir.',

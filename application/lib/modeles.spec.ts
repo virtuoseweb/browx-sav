@@ -27,7 +27,7 @@ describe('page /modeles : refus lisibles', () => {
 // le découpage s'accorde avec le parseur du moteur ; les refus se disent en mots, sans code ni détail brut.
 import { readFileSync } from 'node:fs';
 import { MODELES } from '../../core/route/types.ts';
-import { DOSSIER_MODELES, ErreurModele, EXEMPLE_MESSAGE, LIEN_PORTAIL, VARIABLES_PERMISES, estCodeModele, rendreExemple, validerModele } from '../../core/modeles.ts';
+import { DOSSIER_MODELES, ErreurModele, EXEMPLE_MESSAGE, INTERLOCUTEURS_T66, LIEN_PORTAIL, VARIABLES_PERMISES, estCodeModele, rendreExemple, validerModele } from '../../core/modeles.ts';
 import type { CodeMessage } from '../../core/route/types.ts';
 import { CODES_EQUIPE, decouperBloc, estCodeEquipe, libelleVariable, objetDe, refusTexteEquipe, remplacerBloc, segmentsDe, signesTapes, texteDe } from './modeles.ts';
 import { estSurPourEquipe } from './mots-equipe.ts';
@@ -44,11 +44,11 @@ const refusDe = (code: CodeMessage, md: string): string => {
 };
 
 describe('lot U7 : texte des réponses types pour l\'équipe', () => {
-  it('tous les messages du routeur (T1 à T13, T15, T16, T18 à T22) : découpe, segments et recollage rendent le fichier à l\'identique ; le corps est celui que rend le moteur', () => {
+  it('tous les messages du routeur (T1 à T13, T15, T16, T18 à T22, T66) : découpe, segments et recollage rendent le fichier à l\'identique ; le corps est celui que rend le moteur', () => {
     // Source unique : tout code que le routeur peut émettre est un code d'équipe (lisible et corrigeable), et rien d'autre.
     assert.deepEqual([...CODES_EQUIPE], Object.keys(MODELES));
-    assert.equal(CODES_EQUIPE.length, 20);
-    for (const c of ['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22']) assert.ok(estCodeEquipe(c) && estCodeModele(c), c);
+    assert.equal(CODES_EQUIPE.length, 21);
+    for (const c of ['T10', 'T11', 'T12', 'T13', 'T15', 'T16', 'T18', 'T19', 'T20', 'T21', 'T22', 'T66']) assert.ok(estCodeEquipe(c) && estCodeModele(c), c);
     // Chaque variable proposée à l'équipe a son libellé en mots (jamais le nom brut).
     for (const c of CODES_EQUIPE) for (const v of VARIABLES_PERMISES[c]) assert.notEqual(libelleVariable(v), v.replace(/_/g, ' '), `${c} ${v}`);
     // T17 n'a aucun code, F1 reste à l'administration ; T14 (facture) est un message du catalogue H10, édité par l'équipe (hors routeur).
@@ -62,7 +62,7 @@ describe('lot U7 : texte des réponses types pour l\'équipe', () => {
       assert.equal(signesTapes(segmentsDe(d.corps)), false, c);
       // Le corps découpé est le gabarit du moteur : le remplir à la main donne le rendu d'exemple.
       const rendu = rendreExemple(c, md).corps;
-      const vars: Record<string, string> = { prenom: EXEMPLE_MESSAGE.prenom!, numero_commande: EXEMPLE_MESSAGE.numero_commande!, lien_portail: LIEN_PORTAIL, lien_suivi: EXEMPLE_MESSAGE.lien_suivi! };
+      const vars: Record<string, string> = { prenom: EXEMPLE_MESSAGE.prenom!, numero_commande: EXEMPLE_MESSAGE.numero_commande!, lien_portail: LIEN_PORTAIL, lien_suivi: EXEMPLE_MESSAGE.lien_suivi!, interlocuteurs: INTERLOCUTEURS_T66.F1! };
       assert.equal(d.corps.replace(/\{([a-z_]+)\}/g, (_m, n: string) => vars[n]!), rendu, c);
     }
   });

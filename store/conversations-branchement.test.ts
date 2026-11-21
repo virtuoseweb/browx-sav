@@ -124,8 +124,8 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
     await depot().issue(id, { statut: 'echec', detail: 'refus:x' });
     assert.deepEqual((await lignes(d.id)).map((l) => l.issue), ['annule']);
     assert.equal(await lireConversation(base.db, d.id), null);
-    // Ambigu : la réservation est gardée (compté comme parti).
-    const id2 = await envoi(d, 'T6', 'm2');
+    // Ambigu : la réservation est gardée (compté comme parti). T3 tient lieu de réponse quelconque dans ce fichier (T6 est une question depuis le lot L1).
+    const id2 = await envoi(d, 'T3', 'm2');
     assert.equal(await depot().marquerPrevu(id2, 'e'), true);
     await depot().issue(id2, { statut: 'ambigu', detail: 'ambigu:x' });
     assert.equal((await lignes(d.id)).at(-1)!.issue, 'prevu');
@@ -155,7 +155,7 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
   it('annulation après réservation (revue adverse du lot 3) : la levée d\'un envoi ambigu par l\'administration et la prise de main libèrent le sujet', async () => {
     const { leverBlocageEnvoi, prendreLaMain } = await import('./reglages.ts');
     const d = await dossier();
-    const a = await envoi(d, 'T6', 'm1');
+    const a = await envoi(d, 'T3', 'm1');
     assert.equal(await depot().marquerPrevu(a, 'e'), true);
     await depot().issue(a, { statut: 'ambigu', detail: 'ambigu:test' });
     assert.equal(await leverBlocageEnvoi(base.db, { auteur: 'admin@exemple.test', role: 'admin', id: a, dossierId: d.id, verifie: true }), 'leve');
@@ -170,7 +170,7 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
 
   it('jamais deux e-mails sur le même sujet : un second envoi au même message est refusé avant l\'appel (reste « planifie ») ; l\'index de 0045 refuse une seconde ligne', async () => {
     const d = await dossier();
-    const a = await envoi(d, 'T6', 'm1');
+    const a = await envoi(d, 'T3', 'm1');
     const b = await envoi(d, 'T11', 'm1');
     assert.equal(await depot().marquerPrevu(a, 'e'), true);
     assert.equal(await depot().marquerPrevu(b, 'e'), 'sujet_pris');
@@ -181,7 +181,7 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
       values (${d.id}, 'message:m1.x', 'moteur', 'initiale', 'initiale', 'T11', 'prevu', 'v', 'message:m1')`, /etapes_conversation_sujet_unique/);
     // Un autre dossier, ou un autre message : libre.
     const d2 = await dossier();
-    assert.equal(await depot().marquerPrevu(await envoi(d2, 'T6', 'm1'), 'e'), true);
+    assert.equal(await depot().marquerPrevu(await envoi(d2, 'T3', 'm1'), 'e'), true);
     assert.equal(await depot().marquerPrevu(await envoi(d, 'T12', 'm2'), 'e'), true);
   });
 
@@ -214,7 +214,7 @@ describe('conversations branchées (lot 3, suites de 3b et 3c) sur base jetable'
     assert.equal(await statut(q2), 'planifie');
     const g = await dossier();
     await poserConversation(base.db, g.id, { ...CONVERSATION_INITIALE, gelee: true }, null);
-    assert.equal(await depot().marquerPrevu(await envoi(g, 'T6', 'm3'), 'e'), 'conversation_gelee');
+    assert.equal(await depot().marquerPrevu(await envoi(g, 'T3', 'm3'), 'e'), 'conversation_gelee');
   });
 
   it('envoi manuel parti : la conversation existante du dossier est gelée dans la même transaction (aucune relance après une réponse humaine)', async () => {

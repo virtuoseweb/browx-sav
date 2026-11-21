@@ -35,6 +35,24 @@ export function positionDeValeur(cle: string, brute: string | null): PositionGes
   throw new Error('geste : position inconnue');
 }
 
+// Réponses de la conversation (lot L3 de h12/auto-conversation.md, H13) : trois réglages à DEUX positions, `coupe` ou `auto`, jamais « à confirmer » (la
+// sortie est une fiche qu'une personne juge, ou une réponse dont le texte est un modèle de Brow.X). Absent = `coupe`, valeur inconnue : lève (arrêt).
+// `auto` est réservé à l'administration, avec le panneau renforcé et le journal (ecritureProtegee) ; `coupe` est permis à toute l'équipe.
+// `relance_cliente` : relance unique T24 ou T27 de la cliente ; `reponse_reclamation_en_cours` : T66 au lieu de l'exception ;
+// `cloture_sur_remerciement` : « merci » seul, conversation au repos, aucune action.
+export const CLE_RELANCE_CLIENTE = 'relance_cliente';
+export const CLE_REPONSE_RECLAMATION = 'reponse_reclamation_en_cours';
+export const CLE_CLOTURE_FORMULE = 'cloture_sur_remerciement';
+export const CLES_DEUX_POSITIONS: readonly string[] = [CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION, CLE_CLOTURE_FORMULE];
+export const POSITIONS_DEUX = ['coupe', 'auto'] as const;
+export type PositionDeux = (typeof POSITIONS_DEUX)[number];
+export function deuxPositionsDeValeur(cle: string, brute: string | null): PositionDeux {
+  if (!CLES_DEUX_POSITIONS.includes(cle)) throw new Error('deux positions : clé inconnue');
+  if (brute === null) return 'coupe';
+  if ((POSITIONS_DEUX as readonly string[]).includes(brute)) return brute as PositionDeux;
+  throw new Error('deux positions : valeur inconnue');
+}
+
 // H13, fin : plus aucune position automatique refusée par le code. Chaque action que l'administration met en automatique a son exécuteur
 // (jobs/actions.ts : annulation, adresse, renvoi, remboursement, réponse tirée de la base) ; ce qui la retient encore est un réglage visible.
 
@@ -135,5 +153,5 @@ export function perimetreRemboursementDeValeur(brute: string | null): PerimetreR
 // écrit : administration, panneau renforcé coché, journal dans la même transaction. store/db.ts requeteEcrireParametre les refuse.
 export function ecritureProtegee(cle: string, valeur: string): boolean {
   return CLES_PREUVES_LISTE.includes(cle) || CLES_PLAFONDS.includes(cle) || cle === CLE_RENVOI_APRES_PERTE || cle === CLE_REMBOURSEMENT_PERIMETRE
-    || (CLES_POSITION.includes(cle) && valeur === 'auto');
+    || ((CLES_POSITION.includes(cle) || CLES_DEUX_POSITIONS.includes(cle)) && valeur === 'auto');
 }

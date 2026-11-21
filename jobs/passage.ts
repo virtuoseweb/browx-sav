@@ -1551,65 +1551,88 @@ export async function executerPassageManuels(d: DepsManuels): Promise<number> {
   }
 }
 
-function passageManuelsSeuls(base: ReturnType<typeof ouvrir>, config: Config): Promise<number> {
-  const gmail = { boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET };
+// Dépendances de main (H0.1) : tout ce qui sort du service ou touche la base passe par elles. DEPS_PASSAGE_REELLES compose les vrais connecteurs ;
+// les parcours de bout en bout (jobs/parcours) passent des faux qui gardent les dépôts réels, avec la même composition de production.
+export interface DepsPassage {
+  ouvrirBase(c: Config): ReturnType<typeof ouvrir>;
+  sources(c: Config): Promise<Sources>;
+  brouillons(db: Db, c: Config): Promise<(c: ContexteDecision) => Promise<void>>;
+  ecriture(db: Db, c: Config, mode: Parameters<typeof ecritureReelle>[2], passage: { passageId: number; versionRouteur: string }, reponseBase?: ClientEnquete | null): Promise<Ecriture>;
+  diffusion(db: Db, c: Config): ReturnType<typeof diffusionReelle>;
+  claude(c: Config): ClientEnquete;
+  resume(texte: string): void;
+}
+
+const gmailDe = (c: Config) => ({ boite: c.SAV_MAILBOX, refreshToken: c.GOOGLE_REFRESH_TOKEN, clientId: c.GOOGLE_CLIENT_ID, clientSecret: c.GOOGLE_CLIENT_SECRET });
+
+export const DEPS_PASSAGE_REELLES: DepsPassage = {
+  ouvrirBase: (c) => ouvrir(c.DATABASE_URL),
+  sources: (c) => sourcesReelles(c),
+  brouillons: (db, c) => brouillonsReels(db, gmailDe(c)),
+  ecriture: (db, c, mode, passage, reponseBase) => ecritureReelle(db, {
+    ...gmailDe(c),
+    futurlog: { baseUrl: c.FUTURLOG_API_BASE_URL, merchantCode: c.FUTURLOG_MERCHANT_CODE, login: c.FUTURLOG_LOGIN, apiKey: c.FUTURLOG_API_KEY },
+    shopify: { handle: c.SHOPIFY_STORE_HANDLE, clientId: c.SHOPIFY_CLIENT_ID, clientSecret: c.SHOPIFY_CLIENT_SECRET, version: c.SHOPIFY_API_VERSION },
+  }, mode, passage, undefined, reponseBase),
+  diffusion: (db, c) => diffusionReelle(db, gmailDe(c)),
+  claude: (c) => createClient(c.ANTHROPIC_API_KEY),
+  resume: ecrireResume,
+};
+
+function passageManuelsSeuls(base: ReturnType<typeof ouvrir>, config: Config, d: DepsPassage): Promise<number> {
   return executerPassageManuels({
     demarrer: (comptes) => demarrerPassage(base.db, 'ombre', false, comptes),
-    ouvrirEcriture: async (passageId) => ecritureReelle(base.db, {
-      ...gmail,
-      futurlog: { baseUrl: config.FUTURLOG_API_BASE_URL, merchantCode: config.FUTURLOG_MERCHANT_CODE, login: config.FUTURLOG_LOGIN, apiKey: config.FUTURLOG_API_KEY },
-      shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
-    }, 'ombre', { passageId, versionRouteur: versionDuRouteur(undefined, await empreinteConfiguration(base.db)) }),
-    clore: (passageId, bilan, controles) => clorePuisControler(() => clorePassage(base.db, passageId, bilan), null, controles, ecrireResume),
+    ouvrirEcriture: async (passageId) => d.ecriture(base.db, config, 'ombre', { passageId, versionRouteur: versionDuRouteur(undefined, await empreinteConfiguration(base.db)) }),
+    clore: (passageId, bilan, controles) => clorePuisControler(() => clorePassage(base.db, passageId, bilan), null, controles, d.resume),
     controles: async () => {
-      const d = diffusionReelle(base.db, gmail);
-      return controlesDeFin(depotDisjoncteurReel(base.db), () => diffuserAlertes(d.depot, d.outils), new Date());
+      const diffusion = d.diffusion(base.db, config);
+      return controlesDeFin(depotDisjoncteurReel(base.db), () => diffuserAlertes(diffusion.depot, diffusion.outils), new Date());
     },
-    resume: ecrireResume,
+    resume: d.resume,
   });
 }
 
-async function main(argv: string[]): Promise<number> {
+export async function main(argv: string[], env: Record<string, string | undefined> = process.env, d: DepsPassage = DEPS_PASSAGE_REELLES): Promise<number> {
   const maintenant = new Date();
-  const config = lireConfig(process.env);
+  const config = lireConfig(env);
   exigerCleHachage(); // clé trop courte ou au modèle : arrêt avant tout appel, plutôt qu'un échec par fil
-  const choix = lireMode(argv, process.env);
-  const rejeu = lireRejeu(argv, process.env);
-  const filCible = lireFilCible(argv, process.env, choix);
-  const campagneCible = lireCampagneCible(argv, process.env, choix);
+  const choix = lireMode(argv, env);
+  const rejeu = lireRejeu(argv, env);
+  const filCible = lireFilCible(argv, env, choix);
+  const campagneCible = lireCampagneCible(argv, env, choix);
   if (rejeu !== null && choix === 'envoi') throw new Error('rejeu : mode envoi refusé (un rejeu n\'écrit jamais dehors)');
   // manuels, courant, fil : lancés par l'application, hors filtre horaire, jamais planifiés.
-  const { force, planifie } = cadrageDuLancement(choix, argv, process.env);
+  const { force, planifie } = cadrageDuLancement(choix, argv, env);
   const passage = creneauParis(maintenant);
   if (passage === null && !force) {
     console.log('hors créneau (11 h et 16 h, heure de Paris, du lundi au vendredi) : aucun passage');
     return 0;
   }
-  const base = ouvrir(config.DATABASE_URL);
+  const base = d.ouvrirBase(config);
   let apresVerrou: (() => Promise<unknown>) | null = null;
   try {
     const sansVerrou = await prendreVerrouDuPassage(choix, () => verrouiller(base.sql));
     if (sansVerrou !== null) {
       (sansVerrou.code === 0 ? console.log : console.error)(sansVerrou.journal);
-      if (sansVerrou.resume !== null) ecrireResume(sansVerrou.resume);
+      if (sansVerrou.resume !== null) d.resume(sansVerrou.resume);
       return sansVerrou.code;
     }
     try {
       const horsCreneau = creneauApresVerrou(planifie, passage, new Date());
       if (horsCreneau !== null) {
         console.error(horsCreneau.journal);
-        ecrireResume(horsCreneau.resume!);
+        d.resume(horsCreneau.resume!);
         return horsCreneau.code;
       }
       if (await lireInterrupteur(base.db)) {
         console.log("interrupteur d'arrêt actif : aucun passage");
-        ecrireResume(`## Passage ${choix === 'cron' ? 'planifié' : (LANCES_PAR_APPLICATION as readonly string[]).includes(choix) ? choix : `en ${choix}`} : interrupteur d'arrêt actif\n`);
+        d.resume(`## Passage ${choix === 'cron' ? 'planifié' : (LANCES_PAR_APPLICATION as readonly string[]).includes(choix) ? choix : `en ${choix}`} : interrupteur d'arrêt actif\n`);
         return 0;
       }
       // Migrations seulement quand le passage tourne, sur la connexion qui tient le verrou. Base neuve : l'interrupteur se lit
       // dans une table de la première migration, appliquée à l'installation par store/migrer.ts.
       await appliquerMigrations(base.db);
-      if (choix === 'manuels') return await passageManuelsSeuls(base, config);
+      if (choix === 'manuels') return await passageManuelsSeuls(base, config, d);
       // Campagne : seules ses cibles encore sans issue (store/campagnes.ts). Inconnue ou d'un autre type : échec, aucune lecture ; rien à relancer : 0.
       let ciblesCampagne: string[] | null = null;
       if (campagneCible !== null) {
@@ -1618,7 +1641,7 @@ async function main(argv: string[]): Promise<number> {
         ciblesCampagne = (await requeteCiblesARelancer(base.db, campagneCible)).map((r) => r.filId);
         if (ciblesCampagne.length === 0) {
           console.log(`campagne ${campagneCible} : aucune cible à relancer`);
-          ecrireResume(`## Passage campagne : aucune cible à relancer\n`);
+          d.resume(`## Passage campagne : aucune cible à relancer\n`);
           return 0;
         }
       }
@@ -1626,7 +1649,7 @@ async function main(argv: string[]): Promise<number> {
       // Planifié (cron, déclencheur externe) et non forcé : un seul passage réussi par créneau (le lancement manuel ne bloque rien).
       if (planifie && await creneauDejaReussi(base.db, new Date())) {
         console.log('un passage planifié a déjà réussi dans ce créneau : aucun passage');
-        ecrireResume('## Passage planifié : déjà réussi dans ce créneau\n');
+        d.resume('## Passage planifié : déjà réussi dans ce créneau\n');
         return 0;
       }
       const mode = await modeDuPassage(choix, () => lireModeCron(base.db));
@@ -1642,26 +1665,18 @@ async function main(argv: string[]): Promise<number> {
       let ecriture: Ecriture | null = null;
       let ouverturesAvantEnvoi: string[] = []; // lignes du contrôle d'avant les envois dus, reprises dans le résumé de fin
       const controles = async (): Promise<string[]> => {
-        const d = diffusionReelle(base.db, {
-          boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
-        });
-        return [...ouverturesAvantEnvoi, ...await controlesDeFin(depotDisjoncteurReel(base.db), () => diffuserAlertes(d.depot, d.outils), new Date())];
+        const diffusion = d.diffusion(base.db, config);
+        return [...ouverturesAvantEnvoi, ...await controlesDeFin(depotDisjoncteurReel(base.db), () => diffuserAlertes(diffusion.depot, diffusion.outils), new Date())];
       };
       try {
         const curseur = plan.curseur ? await lireCurseur(base.db, CLE_CURSEUR) : null;
-        const sources = await sourcesReelles(config);
+        const sources = await d.sources(config);
         // Brouillon ou envoi : un flux réglé en brouillon y reçoit ses brouillons (mode effectif, executerPassage).
-        const brouillons = mode !== 'ombre' ? await brouillonsReels(base.db, {
-          boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
-        }) : undefined;
+        const brouillons = mode !== 'ombre' ? await d.brouillons(base.db, config) : undefined;
         // Jobs/actions.ts, seul module d'écriture, jamais en rejeu. Les envois MANUELS de l'application (lot L6) partent au début de tout passage non
         // rejeu, quel que soit son mode (une décision humaine, hors flux) ; les envois automatiques seulement en mode envoi : au début, envois
         // tentés réconciliés puis envois manuels puis envois dus ; planification à chaque décision ; envois dus de nouveau après les décisions.
-        ecriture = rejeu === null ? await ecritureReelle(base.db, {
-          boite: config.SAV_MAILBOX, refreshToken: config.GOOGLE_REFRESH_TOKEN, clientId: config.GOOGLE_CLIENT_ID, clientSecret: config.GOOGLE_CLIENT_SECRET,
-          futurlog: { baseUrl: config.FUTURLOG_API_BASE_URL, merchantCode: config.FUTURLOG_MERCHANT_CODE, login: config.FUTURLOG_LOGIN, apiKey: config.FUTURLOG_API_KEY },
-          shopify: { handle: config.SHOPIFY_STORE_HANDLE, clientId: config.SHOPIFY_CLIENT_ID, clientSecret: config.SHOPIFY_CLIENT_SECRET, version: config.SHOPIFY_API_VERSION },
-        }, mode, { passageId, versionRouteur }, undefined, createClient(config.ANTHROPIC_API_KEY)) : null; // K8 : client de la réponse tirée de la base (position automatique)
+        ecriture = rejeu === null ? await d.ecriture(base.db, config, mode, { passageId, versionRouteur }, d.claude(config)) : null; // K8 : client de la réponse tirée de la base (position automatique)
         // Au début, sous le contrôle du disjoncteur pour les envois automatiques (comme à la fin) ; lignes du contrôle reprises au résumé.
         // Passage `fil` (plan.debut = controle en envoi, rien sinon) : ni réconciliation, ni envois manuels, ni envois dus d'autres fils.
         if (ecriture !== null && plan.debut === 'envoi') ouverturesAvantEnvoi = await debutDePassage(ecriture, () => controleAvantEnvoi(depotDisjoncteurReel(base.db), new Date()));
@@ -1679,7 +1694,7 @@ async function main(argv: string[]): Promise<number> {
           await ecriture?.apresDecision(c);
         };
         // Lot IA-2 : enquête des exceptions (interrupteur enquete_active, absent = coupé : aucun appel), conseil en codes seulement.
-        const claudeEnquete = createClient(config.ANTHROPIC_API_KEY);
+        const claudeEnquete = d.claude(config);
         const suite = enquetesDuPassage(base.db, claudeEnquete, { passageId, maintenant });
         const enquetes = suite.enquetes;
         // Lot IA-5 : propositions en ombre préparées par l'enquête, lancées après deverrouiller (finally ci-dessous).
@@ -1707,17 +1722,17 @@ async function main(argv: string[]): Promise<number> {
         comptes = bilan.comptes;
         const cloture = clotureDuPassage(bilan, rejeu, !plan.curseur);
         const reussi = cloture.statut === 'reussi';
-        await clorePuisControler(() => clorePassage(base.db, passageId, cloture), rejeu, controles, ecrireResume);
+        await clorePuisControler(() => clorePassage(base.db, passageId, cloture), rejeu, controles, d.resume);
         console.log(`passage ${passageId}${rejeu !== null ? ` (rejeu sur ${rejeu} jours, curseur inchangé)` : filCible !== null ? ' (un fil, curseur inchangé)' : campagneCible !== null ? ` (campagne ${campagneCible}, curseur inchangé)` : ''} : ` +
           `${reussi ? 'réussi' : 'en échec (lecture partielle ou exception non écrite, curseur inchangé)'}`);
         console.log(`comptes : ${JSON.stringify(comptes)}`);
-        ecrireResume(resumeMarkdown(comptes, reussi ? 'réussi' : 'en échec, lecture partielle ou exception non écrite', filCible !== null ? 'fil' : campagneCible !== null ? 'campagne' : mode));
+        d.resume(resumeMarkdown(comptes, reussi ? 'réussi' : 'en échec, lecture partielle ou exception non écrite', filCible !== null ? 'fil' : campagneCible !== null ? 'campagne' : mode));
         return reussi ? 0 : 1;
       } catch (e) {
         comptes = { ...comptes, ...ecriture?.comptes };
-        await clorePuisControler(() => clorePassage(base.db, passageId, { statut: 'echec', comptes, erreur: e }), rejeu, controles, ecrireResume);
+        await clorePuisControler(() => clorePassage(base.db, passageId, { statut: 'echec', comptes, erreur: e }), rejeu, controles, d.resume);
         console.error(`passage ${passageId} en échec : ${erreurCourte(e)}`);
-        ecrireResume(resumeMarkdown(comptes, `en échec (${erreurCourte(e)})`, mode));
+        d.resume(resumeMarkdown(comptes, `en échec (${erreurCourte(e)})`, mode));
         return 1;
       }
     } finally {

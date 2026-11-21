@@ -33,7 +33,7 @@ import {
 import { lienSuiviConforme } from './route/lien-suivi.ts';
 import { contexteDesPieces, estCodeOuvrablePiece, issueDesPieces, vetoPieceNonDemandee } from './route/pieces.ts';
 import { compterMots, jetons, motif, plier, contient, positions } from './route/texte.ts';
-import { INTENTIONS, MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
+import { INTENTIONS, MESSAGES_ATTENTE, MESSAGES_BLOQUES, MODELES, NATURE_APRES_T9, SIGNAUX, SOUS_TYPES_LUS } from './route/types.ts';
 import type {
   AutreCommande,
   CodeAction,
@@ -46,6 +46,7 @@ import type {
   Signal,
   Sortie,
   Manque,
+  ReclamationLue,
   SortieClassifieur,
 } from './route/types.ts';
 
@@ -53,6 +54,9 @@ export * from './route/types.ts';
 
 // --- Constantes de la spec ---
 const FENETRE_R6_JOURS = 15; // N : valeur de départ, à recaler avec M1 (R6)
+// T66 depuis un autre fil (revue du 2026-11-21) : un de nos envois parti moins de ce délai avant le premier message de l'unité (ou après lui) ne vaut
+// pas une réclamation « en cours » dont la cliente demande l'avancement : la relance R4 garde l'exception. Valeur prudente, à confirmer (T66-DELAI-MIN).
+export const DELAI_MIN_T66_JOURS = 1;
 export const IMMOBILE_N_JO = 2; // N = 2 jours ouvrés (§3.1, ligne C, Brow.X, 2026-11-10, point 7)
 export const RECENT_N_JO = 2; // N = 2 jours ouvrés : « mouvement récent » de la ligne B, T11 (Simon, 2026-11-15, à confirmer par Brow.X) ; strictement moins de N
 // T10 : garde d'âge de la ligne A du §3.1 (« créée il y a 15 jours au plus »), la fenêtre R6 en JOURS CALENDAIRES (date de création Shopify, comme
@@ -62,7 +66,7 @@ export const RECENT_N_JO = 2; // N = 2 jours ouvrés : « mouvement récent » d
 // d'un jour ouvré est une anomalie que l'équipe doit voir, et « en cours de préparation, très prochainement » y serait faux (seul dossier fermé de
 // l'export : commande du lundi encore en préparation le samedi, 3 jours ouvrés avec un férié). Resserrement : un cas sort de T10, aucun n'y entre.
 export const COMMANDE_EN_PREPARATION_MAX_JO = 1;
-const PIECE_MIN_KO = 30; // R12 d
+export const PIECE_MIN_KO = 30; // R12 d (jobs/entree.ts le lit pour la taille d'une image en ligne inconnue)
 const MOTS_MAX_REPRISE = 25; // R3
 const MOTS_COURT = 20; // « message court » du veto de sans_demande (§2.1) : seuil nommé
 const CARRIER_CONNU = /^(?:GLS_|GLD_|DPD_|DPC_|MRE|CPR|UPS|CHR|COL|DHL)/; // flux-livre-non-recu.md §5
@@ -192,9 +196,12 @@ const CATEGORIE_PARTENARIAT = 'Partenariat / Collaboration';
 // T16 : une cliente qui choisit « Retour / Remboursement » demande une décision (rembourser, reprendre, échanger) : l'équipe la prend.
 const CATEGORIE_RETOUR = 'Retour / Remboursement';
 
-// R12 d : tant que connectors/gmail.ts ne lit pas la taille des images en ligne, CLOS est désactivé (tout « Merci »
-// va en exception aujourd'hui) ; la route cible reste aucune_action.
-const CLOS_ACTIF = false;
+// CLOS (R12 d, D-C8 du lot conversation) : plus de fermeture en dur. La taille des images en ligne est lue (connectors/gmail.ts, jobs/entree.ts) ;
+// la route du jour d'une clôture est aucune_action seulement si le réglage `cloture_sur_remerciement` est `auto` et la conversation du dossier au repos
+// (Contexte.clotureFormuleActive), et si le dernier modèle envoyé n'est pas une réponse d'attente (MESSAGES_ATTENTE) ; sinon l'exception d'avant.
+
+// Série 5, T66 (D-C4) : modèles après lesquels une réponse de la cliente dans le même fil peut être une question sur la réclamation ouverte.
+const MODELES_RECLAMATION: readonly string[] = ['T2', 'T5', 'T8', 'T66'];
 
 const COMPATIBLES: Record<string, readonly Intention[] | 'toutes'> = {
   'Livraison / Suivi de colis': ['suivi_colis', 'livre_non_recu', 'point_relais', 'annulation', 'modification'],
@@ -570,7 +577,17 @@ export function router(e: Entree): Sortie {
   // l'intention concordante (même gabarit que la sortie d'aujourd'hui, une seule clé au graphe).
   let enReprise = false;
   let lectureValidee = false; // A et B ont passé les portes de classification (intention connue, preuves, consigne, mixte, langue)
+  // Série 5, T66 : `suiteReclamation`, réponse dans le fil d'un modèle de réclamation avec une réclamation lue ; `reclamationLue`, garde de fin().
+  let suiteReclamation = false;
+  let reclamationLue = false;
+  const reclamationDe = (n: string | null): ReclamationLue | undefined => (n === null ? undefined : e.contexte.reclamations?.[n]);
   function fin(p: Fin): Sortie {
+    // Série 5, T66 (D-C4, défaut 5 de la revue) : une réclamation ouverte lue pour ce n° (ou la suite d'un modèle de réclamation dans le même fil),
+    // toute sortie autre qu'une exception ou T66 (doublon rattaché, T9, autre modèle) devient une exception : l'équipe lit.
+    if (reclamationLue && p.route !== 'exception' && p.codeMessage !== 'T66') {
+      reclamationLue = false;
+      return exception('reclamation_ouverte_autre_demande', 'série 5, T66');
+    }
     // Garde de TOUTES les sorties du chemin texte (exception, clos, aucuneAction, envois, T9…) : le test porte sur la route du texte, jamais sur
     // routeAujourdhui (sinon une clôture « Merci » + photo passerait). Placée avant la garde de lecture : un seul motif final.
     if (pieceInattendue && diagPiece !== null) {
@@ -653,7 +670,8 @@ export function router(e: Entree): Sortie {
   }
   // Clôture silencieuse : route cible aucune_action ; aujourd'hui exception tant que R12 d n'est pas levé.
   function clos(motifCode: string, regle: string): Sortie {
-    return fin({ route: 'aucune_action', routeAujourdhui: CLOS_ACTIF ? 'aucune_action' : 'exception', motif: motifCode, regle });
+    const permis = e.contexte.clotureFormuleActive === true && !(MESSAGES_ATTENTE as readonly (string | null)[]).includes(e.fil.modeleDejaEnvoye);
+    return fin({ route: 'aucune_action', routeAujourdhui: permis ? 'aucune_action' : 'exception', motif: motifCode, regle });
   }
   // T12 : la mention « point relais » de la cliente ne déclenche pas evenement_transporteur (lecture lexicale seulement ; un signal de A ou B
   // reste bloquant). Posé quand la commande lue est à l'état 70 et l'intention un suivi ou un point relais.
@@ -761,6 +779,7 @@ export function router(e: Entree): Sortie {
         if (issue.issue === 'pieces_non_conformes') return exception('pieces_non_conformes', 'R2.2 pièces lues non conformes');
         diag.sousRaisonPieces = 'lues_conformes';
       }
+      diag.numeroRetenu = e.fil.numeroDossier; // la fiche de validation exige la commande du dossier (store/validations.ts)
       return fin({
         route: e.fil.etat === 'JUSTIFICATIFS_DEMANDES' ? 'flux_3' : 'flux_4',
         motif: 'pieces_rattachees',
@@ -833,7 +852,10 @@ export function router(e: Entree): Sortie {
     return exception('reponse_attendue_sans_piece', 'R3, C11, §4 ligne réponse après un autre modèle');
   } else if (e.fil.etat === 'AUTO' && e.fil.modeleDejaEnvoye !== null) {
     diag.etape = 'reponse_apres_modele';
-    return exception('reponse_apres_modele', '§4 ligne réponse après un autre modèle');
+    // Série 5, T66 : après un modèle de réclamation, avec une réclamation lue, la lecture continue jusqu'à l'identité (reponseReclamation).
+    if (!MODELES_RECLAMATION.includes(e.fil.modeleDejaEnvoye) || Object.keys(e.contexte.reclamations ?? {}).length === 0)
+      return exception('reponse_apres_modele', '§4 ligne réponse après un autre modèle');
+    suiteReclamation = true;
   } else if (compterMots(uniteBrute) < 3) {
     diag.etape = 'moins_de_3_mots';
     return exception('moins_de_3_mots', 'R2.5');
@@ -1004,11 +1026,20 @@ export function router(e: Entree): Sortie {
 
   // =============== Doublon, relance, rattachement (étape 6 bis, R4, R11 e) : avant toute décision, T9 comprise ===============
   diag.etape = 'doublon';
+  reclamationLue = suiteReclamation || reclamationDe(numeroRetenu) !== undefined;
   if (e.doublons.autresFils > 0 && (!e.doublons.elu || !e.expediteur.authentifie))
     return aucuneAction('doublon_rattache', 'R4, R11 e, R13 b');
   // R4 : relance moins de 7 jours après un envoi de notre part, avec ou sans n° ; exemptées : les réponses attendues.
   const recents = e.historiqueEnvois.filter((h) => h.ilYaJours < 7);
-  if (recents.length > 0 && e.fil.modeleDejaEnvoye === null && !attente.includes(e.fil.etat)) {
+  // Une réclamation lue ne contourne R4 que si tous nos envois récents sont partis, au moins DELAI_MIN_T66_JOURS avant le premier message de l'unité
+  // (revue du 2026-11-21, sondes S7 et S7b) : une ligne encore planifiée garde la règle du doublon rattaché, un envoi trop proche la relance.
+  const ageUniteJours = (() => {
+    const d = e.messages.map((m) => Date.parse(m.recuLe)).filter(Number.isFinite);
+    return d.length === 0 ? 0 : (maintenant.getTime() - Math.min(...d)) / 86_400_000;
+  })();
+  const r4ContourneParReclamation = reclamationDe(numeroRetenu) !== undefined &&
+    recents.every((h) => h.planifie !== true && h.ilYaJours >= ageUniteJours + DELAI_MIN_T66_JOURS);
+  if (recents.length > 0 && e.fil.modeleDejaEnvoye === null && !attente.includes(e.fil.etat) && !r4ContourneParReclamation) {
     // Simon, 2026-11-11 : un envoi encore `planifie` d'un autre fil, même intention (un fil T9 n'en a pas), est un doublon rattaché, sans
     // réponse ni exception ; un envoi déjà parti, ou une autre intention, reste une relance (exception).
     // Garde-fous : un signal (santé comprise), une famille étrangère du §2.1 ou une urgence R9 dans CE fil gardent l'exception (personne d'autre ne lit
@@ -1315,6 +1346,15 @@ export function router(e: Entree): Sortie {
 
   // =============== Table intention × état réel (§3.1) ===============
   diag.etape = 'table';
+  // Série 5, T66 (D-C4) : réclamation ouverte lue pour la commande, identité confirmée ; sans réclamation pour ce n°, la suite d'un modèle de
+  // réclamation reste l'exception d'avant.
+  reclamationLue = suiteReclamation || reclamationDe(numeroRetenu) !== undefined;
+  const rec = reclamationDe(numeroRetenu);
+  if (rec !== undefined) return reponseReclamation(rec, prenomPour(cmd, voie1));
+  if (suiteReclamation) {
+    reclamationLue = false;
+    return exception('reponse_apres_modele', '§4 ligne réponse après un autre modèle');
+  }
   if (enReprise) return remise(confirmee, prenomPour(cmd, voie1)); // reprise avec un n° : R5, R6 et l'identité passés
   // R7, §3.1 dernier paragraphe : un écart ParcelLines / OrderLines avec toute autre intention concordante que l'erreur de
   // préparation (suivi, livré non reçu ; la rétractation le teste plus bas) va en exception, l'écart est mentionné dans la fiche.
@@ -1454,6 +1494,15 @@ export function router(e: Entree): Sortie {
       if (etat !== 90) return exception('erreur_preparation_hors_90', '§3.1 erreur de préparation');
       if (cmd.etatsColis.length !== 1) return exception('colis_multiples_c8', '§3.1 plusieurs colis, C8');
       if (cmd.ecartParcelOrderLines === null) return exception('parcel_lines_inconnues', '§3.1');
+      // P3b (D-C10) : premier message avec de vraies pièces jointes (une image en ligne n'y suffit pas) ; T4 les redemanderait : la fiche s'ouvre et
+      // une personne juge (G4 : la pièce ne décide jamais seule). Prudence de la branche des pièces attendues : jamais sous la garde de lecture de la
+      // base, ni sur une résolution annoncée ou une commande déjà traitée ; sinon la pièce reste inattendue.
+      const p3b = pieceInattendue && e.piecesJointes > 0 && e.fil.messagesSortants === 0 && e.fil.modeleDejaEnvoye === null &&
+        !(gardeDeLecture && motifDeLaBase !== null) && !L.resolution && !commandeDejaTraitee(cmd);
+      if (p3b) {
+        pieceInattendue = false;
+        return fin({ route: 'flux_3', motif: 'pieces_rattachees', regle: 'flux 3 §3 étape 2', actions: ['rattachement_pieces', 'fiche_validation_humaine'] });
+      }
       return avecEnvoi({
         route: 'flux_3',
         codeMessage: 'T4',
@@ -1597,6 +1646,23 @@ export function router(e: Entree): Sortie {
     });
   }
 
+  // --- Série 5, T66 : réponse unique à une cliente dont la réclamation est ouverte (D-C4, D-C5) ---
+  function reponseReclamation(r: ReclamationLue, prenomT66: string | null): Sortie {
+    // T66 déjà partie, lue par la réclamation (L4), dans ce fil, ou dans un autre fil (nos envois récents) : jamais une seconde (revue du 2026-11-21).
+    if (r.t66Envoye || e.fil.modeleDejaEnvoye === 'T66' || e.historiqueEnvois.some((h) => h.modele === 'T66'))
+      return exception('reclamation_deja_repondue', 'série 5, T66');
+    if (r.mailDepuis) return exception('reclamation_mail_futurlog_recu', 'série 5, T66');
+    if (numeroFaible && !suiteReclamation) return exception('reclamation_commande_non_ancree', 'série 5, T66');
+    const autreDemande = !['suivi_colis', 'livre_non_recu', 'erreur_preparation'].includes(intention) || sousType !== null || familles.annulMod ||
+      L.resolution || familleEtrangere(familles, propres[intention] ?? [], livreNonRecu).length > 0 || signauxEffectifs().size > 0;
+    if (autreDemande) return exception('reclamation_ouverte_autre_demande', 'série 5, T66');
+    if (r.code === 'F1')
+      return avecEnvoi({ route: 'flux_1_C', codeMessage: 'T66', motif: 'reclamation_en_cours', regle: 'série 5, T66', variante: 'F1', prenom: prenomT66 });
+    if (r.code === 'F2')
+      return avecEnvoi({ route: 'flux_3', codeMessage: 'T66', motif: 'reclamation_en_cours', regle: 'série 5, T66', variante: 'F2', prenom: prenomT66 });
+    return avecEnvoi({ route: 'flux_4', codeMessage: 'T66', motif: 'reclamation_en_cours', regle: 'série 5, T66', variante: 'F3', prenom: prenomT66 });
+  }
+
   // --- Ligne C : ticket Futurlog puis modèle de réclamation ---
   function ligneC(): Sortie {
     // F1 ouvre un ticket Futurlog : une erreur de commande y coûte davantage, R6 garde le veto plein (docs/routage.md R6, 2026-11-16).
@@ -1649,7 +1715,8 @@ export function router(e: Entree): Sortie {
     // d'un suivi dont le n° manquait aboutit à la ligne A, B ou point relais). T9 a sa garde propre (seconde_t9_interdite).
     if ((e.fil.etat === 'EN_ATTENTE_PRECISION' || e.fil.modeleDejaEnvoye === 'T9') && code !== 'T9' && NATURE_APRES_T9[code] === 'demande')
       return exception('seconde_demande', 'C11, §5.3 T9');
-    const bloqueAujourdhui = MESSAGES_BLOQUES.includes(code);
+    // T66 : route du jour ouverte seulement par le réglage `reponse_reclamation_en_cours` à `auto` (D-C4), coupé par défaut.
+    const bloqueAujourdhui = MESSAGES_BLOQUES.includes(code) || (code === 'T66' && e.contexte.reponseReclamationActive !== true);
     const recuLe =
       e.messages.length > 0
         ? new Date(Math.max(...e.messages.map((m) => new Date(m.recuLe).getTime())))

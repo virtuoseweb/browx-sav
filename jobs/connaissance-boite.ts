@@ -34,6 +34,7 @@ export interface BilanBoite {
   lus: number;
   illisibles: number; // erreur passagère : le curseur s'arrête avant le fil, relu à la tournée suivante
   introuvables: number; // fil supprimé ou disparu (404, 410) : compté à part, le curseur le dépasse
+  sautes: number; // fil refusé pour de bon par Gmail (autre 4xx propre au fil, 400 surtout) : sauté, compté, le curseur le dépasse ; jamais 401, 403, 408, 429 ni 5xx
   reponses: number; // réponses de l'équipe trouvées (ni envoi connu, ni brouillon, ni réponse automatique, adressées à une cliente du fil)
   sansDemande: number; // réponse sans message de la cliente avant elle
   retenues: number; // informations prêtes après le filtre (doublons compris)
@@ -46,7 +47,7 @@ export interface BilanBoite {
 export interface SourcesBoite { lireFil(id: string): Promise<FilGmail> }
 
 const bilanVide = (ecrire: boolean): BilanBoite => ({
-  etat: 'fait', mode: ecrire ? 'ecrire' : 'a_blanc', fils: 0, lus: 0, illisibles: 0, introuvables: 0, reponses: 0, sansDemande: 0, retenues: 0, doublons: 0, ecrites: 0,
+  etat: 'fait', mode: ecrire ? 'ecrire' : 'a_blanc', fils: 0, lus: 0, illisibles: 0, introuvables: 0, sautes: 0, reponses: 0, sansDemande: 0, retenues: 0, doublons: 0, ecrites: 0,
   refus: Object.fromEntries([...REFUS_BOITE, 'controle_base'].map((r) => [r, 0])) as BilanBoite['refus'],
   ecarts: Object.fromEntries(ECARTS_PHRASE.map((e) => [e, 0])) as Record<EcartPhrase, number>,
 });
@@ -121,6 +122,12 @@ export async function ingererBoite(o: {
         if (o.ecrire && !curseurBloque) await ecrireCurseurBoite(o.db, cible);
         continue;
       }
+      // Refus permanent de ce fil seul (400…) : le relire à chaque tournée bloquerait le curseur à vie, comme un fil supprimé ; sauté, compté, dit dans le bilan.
+      if (estRefusDuFil(e)) {
+        bilan.sautes++;
+        if (o.ecrire && !curseurBloque) await ecrireCurseurBoite(o.db, cible);
+        continue;
+      }
       bilan.illisibles++;
       curseurBloque = true; // le fil sera relu à la prochaine tournée, les suivants aussi (leurs entrées sont des doublons)
       continue;
@@ -152,6 +159,10 @@ export async function ingererBoite(o: {
   journal(`boîte : ${JSON.stringify(bilan)}`);
   return bilan;
 }
+
+// Refus permanent propre à UN fil : 4xx qui ne dit rien de la session ni du débit. 401 et 403 (jeton, droits, quota) touchent tous les fils : les sauter ferait avancer
+// le curseur sur toute la boîte ; 408 et 429 passent d'eux-mêmes. 404 et 410 ont leur compte (introuvables).
+const estRefusDuFil = (e: unknown): boolean => e instanceof ErreurGmail && e.statut >= 400 && e.statut < 500 && ![401, 403, 404, 408, 410, 429].includes(e.statut);
 
 export function lireArguments(argv: string[]): { ecrire: boolean; max: number } | string {
   let ecrire = false;

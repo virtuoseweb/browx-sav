@@ -68,6 +68,7 @@ export function libelleCleJournal(cle: string): string | null {
   if (cle === 'renvoi_apres_perte') return LIBELLE_RENVOI_APRES_PERTE;
   if (cle === 'remboursement_perimetre') return LIBELLE_REMBOURSEMENT_PERIMETRE;
   if (Object.hasOwn(LIBELLES_CONNAISSANCE, cle)) return LIBELLES_CONNAISSANCE[cle]!;
+  if (Object.hasOwn(LIBELLES_CONVERSATION, cle)) return LIBELLES_CONVERSATION[cle]!;
   if (cle === CLE_EXCEPTION_TRAITEE) return 'Exception';
   if (cle === CLE_ALERTE_ACQUITTEE) return 'Alerte';
   const code = MODELE.exec(cle)?.[1];
@@ -101,6 +102,18 @@ export const LIBELLE_OMBRE_FILS = 'Conversations rejouées par passage (mesure d
 // Lot 3 : job d'échéance des conversations (interrupteur `echeances_actives`, administration seule) et délai de la relance à la cliente (équipe).
 export const LIBELLE_ECHEANCES = 'Échéances des conversations (relance unique, en ombre)';
 export const LIBELLE_DELAI_RELANCE = 'Délai avant la relance de la cliente';
+// Lot conversation L3 : trois réponses de la conversation à deux positions (coupé par défaut ; automatique : Simon seul, panneau renforcé) et la fin d'une
+// attente sans réponse (délai réglable par l'équipe, issue : `equipe` par l'équipe, `clore` par Simon).
+export const LIBELLES_CONVERSATION: Record<string, string> = {
+  relance_cliente: 'Relance unique de la cliente',
+  reponse_reclamation_en_cours: 'Réponse sur une réclamation en cours',
+  cloture_sur_remerciement: 'Un « Merci » seul termine la demande',
+  cloture_apres_relance_jours_ouvres: 'Fin de l’attente après la relance',
+  fin_attente_sans_reponse: 'Quand la cliente ne répond pas',
+};
+const DEUX_POSITIONS_JOURNAL: Record<string, string> = { coupe: 'coupé', auto: 'automatique' };
+const FIN_ATTENTE_JOURNAL: Record<string, string> = { equipe: 'la demande revient à l’équipe', clore: 'la demande se termine' };
+const jours = (v: string): string => (/^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'} ouvré${v === '1' ? '' : 's'}` : v);
 // Base de connaissance (H12 c, d, f et h, lots K0 et K9) : réglés par l'administration, sauf la position du geste que l'équipe peut couper.
 export const LIBELLES_CONNAISSANCE: Record<string, string> = {
   connaissance_fiches_actives: 'Ce que le service sait : lecture des fiches produit Shopify',
@@ -135,7 +148,9 @@ function valeur(cle: string, v: string): string {
   if (Object.hasOwn(LIBELLES_PLAFONDS, cle)) return v === 'aucun' ? 'aucun plafond' : !/^\d+$/.test(v) ? v : PLAFONDS_ARGENT.has(cle) ? centimes(v) : `${v}${SUFFIXE_PLAFOND[cle] ?? ''}`;
   if (Object.hasOwn(LIBELLES_PREUVES, cle)) return v === 'oui' ? 'prouvé' : v === 'non' ? 'non prouvé' : v;
   if (cle === 'remboursement_perimetre') return PERIMETRE_JOURNAL[v] ?? v;
-  if (cle === 'relance_delai_jours_ouvres') return /^\d+$/.test(v) ? `${v} jour${v === '1' ? '' : 's'} ouvré${v === '1' ? '' : 's'}` : v;
+  if (cle === 'relance_delai_jours_ouvres' || cle === 'cloture_apres_relance_jours_ouvres') return jours(v);
+  if (cle === 'relance_cliente' || cle === 'reponse_reclamation_en_cours' || cle === 'cloture_sur_remerciement') return DEUX_POSITIONS_JOURNAL[v] ?? v;
+  if (cle === 'fin_attente_sans_reponse') return FIN_ATTENTE_JOURNAL[v] ?? v;
   if (cle === 'ombre_fils_par_passage') return /^\d+$/.test(v) ? `${v} conversation${v === '1' ? '' : 's'}` : v;
   if (cle === 'alertes_destinataires') return destinataires(v); // le journal ne porte que le nombre, jamais une adresse
   if (cle.startsWith('mode_')) return `mode ${mode(v)}`;

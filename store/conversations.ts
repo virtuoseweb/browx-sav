@@ -18,7 +18,7 @@ type Ecrivain = Pick<Db, 'select' | 'insert' | 'update'>;
 
 // Réglages du registre (h9/catalogue.json : relance_delai_jours_ouvres, cloture_apres_relance_jours_ouvres, fin_attente_sans_reponse), lus dans
 // `parametres` ; absents ou illisibles : valeurs par défaut du registre (4, 4, « clore »). Le délai de relance se règle dans l'application par l'équipe
-// (page Réglages, store/reglages.ts) ; les deux autres réglages restent sans écran (suite REGLAGES-FIN-ATTENTE-ECRAN).
+// (page Réglages, store/reglages.ts) ; les deux autres se règlent aussi sur la page Réglages (délai de clôture par l'équipe, fin d'attente `clore` par l'administration).
 // ECHEANCE-BRANCHEMENT : interrupteur du job d'échéance dans le passage (jobs/passage.ts main) ; seul `oui` ouvre, absent ou toute autre valeur : coupé.
 // Ouvert, le job ne fait partir AUCUN e-mail : une relance due est journalisée `prevu` (ombre) ; l'envoi réel d'une relance est une suite
 // (ECHEANCE-RELANCE-ENVOI : les codes de relance ne sont pas des modèles du routeur, CodeMessage).

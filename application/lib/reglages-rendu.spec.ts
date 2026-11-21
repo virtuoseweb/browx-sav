@@ -26,6 +26,7 @@ const POSE: Record<string, string> = {
   remboursement_auto_max_centimes: '5000', remboursement_auto_max_jour_centimes: '10000', reponse_base_auto_max_jour: '5',
   preuve_ordercancel_sans_remboursement: 'oui', preuve_ordercreate_jeton: 'oui', preuve_refundcreate: 'oui', renvoi_apres_perte: 'oui',
   plafond_cout_mensuel_usd: '50',
+  echeances_actives: 'oui', relance_cliente: 'auto', reponse_reclamation_en_cours: 'auto', cloture_sur_remerciement: 'auto', fin_attente_sans_reponse: 'clore',
 };
 const ILLISIBLE: Record<string, string> = Object.fromEntries([...CLES_REGLABLES, ...CLES_HORS_LISTE].map((k) => [k, 'zzz']));
 const JEUX = { absent: {}, pose: POSE, illisible: ILLISIBLE } as const;
@@ -40,8 +41,8 @@ describe('inventaire des réglages : une place par clé, aucune orpheline', () =
   it('INVENTAIRE = CLES_REGLABLES ∪ les clés lues hors liste ; ancres et clés uniques ; disjoint des clés hors page et du journal', () => {
     const cles = INVENTAIRE.map((e) => e.cle);
     assert.deepEqual([...cles].sort(), [...new Set([...CLES_REGLABLES, ...CLES_HORS_LISTE])].sort());
-    assert.equal(cles.length, CLES_REGLABLES.length + 3, '62 réglables (dont le périmètre du remboursement, le juge de l’ombre et les réponses passées de l’équipe) + 3 hors liste = 65');
-    assert.equal(cles.length, 65);
+    assert.equal(cles.length, CLES_REGLABLES.length + 1, '67 réglables (dont le périmètre du remboursement, le juge de l’ombre, les réponses passées de l’équipe et les cinq réglages de la conversation) + 1 hors liste (le plafond de dépense) = 68');
+    assert.equal(cles.length, 68);
     assert.equal(new Set(INVENTAIRE.map((e) => e.ancre)).size, INVENTAIRE.length, 'ancres uniques');
     for (const k of [...HORS_PAGE, ...CLES_JOURNAL]) assert.ok(!cles.includes(k), k);
     for (const e of INVENTAIRE) {
@@ -159,11 +160,11 @@ describe('rendu par rôle sur trois jeux de lectures', () => {
       if (nom === 'absent') assert.ok(n >= 3, `${n} arrêts : annulation et remboursement à confirmer, pièces jointes…`);
     });
 
-    it(`${nom} : chaque formulaire de l’équipe est un arrêt pour le magasin (ou la relance, permise dans les deux sens)`, async () => {
+    it(`${nom} : chaque formulaire de l’équipe est un arrêt pour le magasin (ou un des deux délais, permis dans les deux sens)`, async () => {
       const l = await lectures(jeu);
       for (const f of formulaires(await rendre('equipe', jeu))) {
         const cle = cleDeAncre(champ(f, 'a')!)!;
-        if (cle === 'relance_delai_jours_ouvres') continue;
+        if (cle === 'relance_delai_jours_ouvres' || cle === 'cloture_apres_relance_jours_ouvres') continue;
         assert.equal(sensDuChangement(cle, l.r[cle]?.brute ?? null, champ(f, 'valeur')!), 'arret', cle);
       }
     });
@@ -179,7 +180,8 @@ describe('rendu par rôle sur trois jeux de lectures', () => {
     }
     // La relance illisible est lue par le code comme son défaut (4 jours) : l'équipe garde son champ, permis dans les deux sens.
     assert.equal(r.relance_delai_jours_ouvres!.effective, '4');
-    assert.deepEqual(formulaires(equipe).map((f) => champ(f, 'a')), ['pause', 'relance']);
+    // Fin de l'attente (délai, lu 4 jours) et « Quand la cliente ne répond pas » (lu « se termine ») : un arrêt pour le magasin, permis à l'équipe.
+    assert.deepEqual(formulaires(equipe).map((f) => champ(f, 'a')), ['pause', 'relance', 'fin-de-l-attente', 'sans-reponse']);
   });
 
   it('pause : la tête le dit, aucun trait d’encre, listes repliées, « Reprendre » pour Simon seul', async () => {
@@ -229,10 +231,10 @@ describe('revue de la page Réglages : rendu', () => {
     assert.match(/<header[\s\S]*?<\/header>/.exec(pause)![0], /data-retour="fait"/);
   });
 
-  it('équipe : « (par défaut) » seulement pour la relance ; jamais le volume de texte ni la dépense de l’IA', async () => {
+  it('équipe : « (par défaut) » seulement pour les deux délais qu’elle règle (relance et fin de l’attente) ; jamais le volume de texte ni la dépense de l’IA', async () => {
     const equipe = await rendre('equipe', {});
     const autour = [...equipe.matchAll(/\(par défaut\)/g)].map((m) => equipe.lastIndexOf('data-r="', m.index));
-    assert.deepEqual([...new Set(autour.map((i) => /data-r="([^"]+)"/.exec(equipe.slice(i))![1]))], ['relance']);
+    assert.deepEqual([...new Set(autour.map((i) => /data-r="([^"]+)"/.exec(equipe.slice(i))![1]))], ['relance', 'fin-de-l-attente']);
     for (const a of ['volume-de-l-agent', 'depense-ia']) assert.doesNotMatch(equipe, new RegExp(`data-r="${a}"`), a);
   });
 
@@ -304,6 +306,50 @@ describe('revue de la page Réglages : rendu', () => {
     const { partSeul } = I;
     const p = partSeul([], [{ action: 'reponse_base', libelle: 'Réponse tirée de ce que le service sait', ancre: 'reponse-base', code: 'auto' }]);
     assert.equal(p[0]?.groupe, 'Réponses aux clientes');
+  });
+
+  it('lot L3 : relance, réponse sur une réclamation et « Merci » seul, à deux positions ; automatique sous le panneau renforcé ; la tête ne compte que ce qui écrit vraiment', async () => {
+    const TROIS = [['relance_cliente', 'relance-de-la-cliente'], ['reponse_reclamation_en_cours', 'reponse-sur-la-reclamation'], ['cloture_sur_remerciement', 'merci-seul']] as const;
+    // Rangées parmi les réponses aux clientes, coupées par défaut, sans « (par défaut) » chez l'équipe ; chez Simon, le panneau d'« auto » exige sa case.
+    const [absent, admin] = [await rendre('equipe', {}), await rendre('admin', {})];
+    for (const [cle, ancre] of TROIS) {
+      assert.match(absent, new RegExp(`Réponses aux clientes</p>(?:(?!rg-groupe-titre)[\\s\\S])*data-r="${ancre}"`), ancre);
+      assert.doesNotMatch(rangee(absent, ancre), /<form|par défaut/, `${cle} coupée : rien à couper pour l'équipe`);
+      const fAuto = formulaires(rangee(admin, ancre)).find((f) => champ(f, 'valeur') === 'auto')!;
+      assert.match(fAuto, /<input type="checkbox" required="" name="panneau" value="oui"\/>/, cle);
+      assert.ok(protege(cle, 'auto') && !protege(cle, 'coupe'), cle);
+      assert.equal(sensDuChangement(cle, null, 'auto'), 'depart');
+      assert.equal(sensDuChangement(cle, 'auto', 'coupe'), 'arret');
+    }
+    // Tout posé : l'équipe a son bouton « Couper » sur chacune des trois, jamais celui d'« auto ».
+    const equipe = await rendre('equipe', POSE);
+    for (const [, ancre] of TROIS) assert.deepEqual(formulaires(rangee(equipe, ancre)).map((f) => champ(f, 'valeur')), ['coupe'], ancre);
+    // La tête compte la relance et la réponse sur une réclamation quand leurs portes sont ouvertes, jamais le « Merci » seul (il n'écrit à personne).
+    // Conditions de la tête lues sans la liste « sans effet » (`[]`) ; avec elle (défaut), rien ne compte tant que le moteur ne lit pas ces réglages.
+    const lus = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { effective: v }]));
+    const part = (r: Record<string, string>) => I.reponsesSeules(lus(r), []).map((x) => x.ancre);
+    const OUVERT = { mode_cron: 'envoi', envoi_actif: 'oui', echeances_actives: 'oui', relance_cliente: 'auto', reponse_reclamation_en_cours: 'auto', cloture_sur_remerciement: 'auto' };
+    assert.deepEqual(part(OUVERT), ['relance-de-la-cliente', 'reponse-sur-la-reclamation']);
+    assert.deepEqual(part({ ...OUVERT, echeances_actives: 'non' }), ['reponse-sur-la-reclamation'], 'la relance exige les échéances');
+    assert.deepEqual(part({ ...OUVERT, envoi_actif: 'non' }), []);
+    assert.deepEqual(part({ ...OUVERT, mode_cron: 'ombre' }), []);
+    assert.deepEqual(part({ ...OUVERT, interrupteur_arret: 'oui' }), [], 'service en pause : rien ne part');
+    assert.deepEqual(part({ ...OUVERT, relance_cliente: 'coupe', reponse_reclamation_en_cours: 'coupe' }), []);
+    // Revue du 2026-11-21 : le moteur ne lit pas encore ces trois réglages (REGLAGES_SANS_EFFET) : la tête ne les compte pas, aucune rangée ne porte le
+    // trait d'encre, chacune dit qu'elle est sans effet, et le panneau d'« auto » de Simon aussi.
+    assert.deepEqual(I.reponsesSeules(lus(OUVERT)).map((x) => x.ancre), []);
+    const tete = /<header[\s\S]*?<\/header>/.exec(equipe)![0];
+    assert.doesNotMatch(tete, /relance-de-la-cliente|reponse-sur-la-reclamation/);
+    for (const [, ancre] of TROIS) {
+      assert.ok(!equipe.includes(`class="rg-rangee rg-filet" id="r-${ancre}" data-r="${ancre}"`), ancre);
+      assert.match(decoder(rangee(equipe, ancre)), /Sans effet pour l’instant\s:\sle service ne lit pas encore ce réglage\./, ancre);
+      const fAuto = formulaires(rangee(admin, ancre)).find((f) => champ(f, 'valeur') === 'auto')!;
+      assert.match(decoder(fAuto), /Sans effet pour l’instant/, ancre);
+    }
+    // Fin de l'attente : l'équipe rend la demande à l'équipe (arrêt), Simon seul la laisse se terminer seule.
+    assert.deepEqual(formulaires(rangee(await rendre('equipe', {}), 'sans-reponse')).map((f) => champ(f, 'valeur')), ['equipe']);
+    assert.deepEqual(formulaires(rangee(await rendre('equipe', { fin_attente_sans_reponse: 'equipe' }), 'sans-reponse')), []);
+    assert.equal(sensDuChangement('fin_attente_sans_reponse', null, 'clore'), 'depart');
   });
 
   it('tête : légende du trait seulement s’il y a un trait ; aucune phrase « vos réponses » en tête, elle vit dans « Vos envois »', async () => {

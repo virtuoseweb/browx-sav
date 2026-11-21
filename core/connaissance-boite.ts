@@ -93,17 +93,49 @@ function personnelle(phrase: string, noms: string[], motsProduits: ReadonlySet<s
   if (espaces(anonymize(s, noms)) !== espaces(s)) return true;
   if (donneesPersonnelles(phrase).length > 0 || /@/.test(phrase)) return true;
   const p = plier(phrase.normalize('NFKC'));
-  if (PERSONNEL_BOITE.some((r) => r.test(p))) return true;
+  if (PERSONNEL_BOITE.some((r) => r.test(p)) || telephoneEnLettres(phrase)) return true;
   return Object.values(scan(s, noms, 'court')).some((n) => n > 0);
 }
 // Santé propre à la boîte (revue K9) : pathologies, traitements, chirurgie que le lexique partagé du routeur ne lit pas. Local : le lexique partagé fait partie
-// de la version du routeur, et ce lot n'y touche pas. Texte plié, début de mot ; jamais « traitement » ni « chute » seuls (« traitement des cils »,
-// « freine la chute » sont des mots de produit).
-const SANTE_BOITE = /\b(?:diabet|pelade|alopeci|cancer|chimio|radiother|tumeur|leucemi|anticoagul|psoriasis|eczema|dermatite|rosacee|(?:hypo|hyper)?thyroid|depressi|trichotillomani|seroposit|vih\b|sida\b|hepatite|lupus|epilep|rhinoplast|chirurgie\b|isotretinoin|roaccutane|cortico|antibiot|medicament|maladie|pathologi|sous traitement|traitement medical|traitement contre)/;
-const sante = (t: string): boolean => santeLue(t) || sensibleBase(t) || SANTE_BOITE.test(plier(t.normalize('NFKC')));
-// Données personnelles que les autres contrôles ne lisent pas : téléphone écrit en lettres (« zéro six… »), date de naissance (« née le », date complète d'avant 2016).
+// de la version du routeur, et ce lot n'y touche pas. Texte plié, début de mot ; jamais « traitement » ni « chute » seuls dans une réponse (« traitement des cils »,
+// « freine la chute », « traitement contre la chute » sont des mots de produit : plus de « traitement contre » ici). Pas de radical court qui coïnciderait avec un mot
+// de produit (« insuffisant », « tension » seuls).
+const SANTE_BOITE = new RegExp(`\\b(?:${[
+  'diabet', 'pelade', 'alopeci', 'cancer', 'chimio', 'radiother', 'tumeur', 'leucemi', 'anticoagul', 'psoriasis', 'eczema', 'dermatite', 'rosacee', '(?:hypo|hyper)?thyroid',
+  'depressi', 'trichotillomani', 'seroposit', 'vih\\b', 'sida\\b', 'hepatite', 'lupus', 'epilep', 'rhinoplast', 'chirurgie\\b', 'isotretinoin', 'roaccutane', 'cortico',
+  'antibiot', 'medicament', 'maladie', 'pathologi', 'sous traitement', 'traitement medical',
+  // Complétés (revue du 2026-11-21) : respiratoire, neurologique, gynécologique, vue, articulaire, cardiaque, handicap.
+  'asthm', 'migrain', 'endometrio', 'ovaires? polykysti', 'menopaus', 'fibromyalgi', 'arthrit', 'arthrose', 'sclerose', 'parkinson', 'alzheimer', 'autis', 'handicap',
+  'mal ?voyan', 'non ?voyan', 'malvoyan', 'aveugle', 'cecite', 'glaucom', 'cataract', 'keratocon', 'conjonctivit', 'blephar', 'ophtalm',
+  'hypertension', 'insuffisance (?:renale|cardiaque|hepatique|respiratoire)', 'infarctus', 'avc\\b', 'anemie', 'mucoviscidose', 'crohn', 'vitiligo', 'immunodepress',
+].join('|')})`);
+// Prudence côté cliente (revue du 2026-11-21) : la réponse de l'équipe répond au fil ENTIER, qui peut parler de pathologie, de traitement médical ou de grossesse sans
+// que le lexique ci-dessus le sache. Le fil est refusé dès qu'il contient un de ces mots, SAUF les tournures de produit reconnues (« traitement des cils »,
+// « traitement contre la chute », « traitement capillaire »). Texte plié, apostrophes normalisées.
+const COSMETIQUE = /\btraitements? (?:(?:des|du|de la|de l'|d') ?(?:cils|sourcils|cheveux|ongles|poils|peau|visage|barbe|levres)|contre la chute|capillaires?|cosmetiques?|anti ?chute|de beaute|de lissage|keratine|fortifiants?|reparateurs?)/g;
+const PRUDENCE_CLIENTE = /\btraitements?\b|\bmedic\w*|\bordonnance|\bmedecin|\bdocteur|\bhopital|\bclinique\b|\boper(?:ation|ee?\b)|\bgreffe|\bdiagnosti|\binfection|\bsymptom|\bsoigne|\bgrossesse|\benceinte|\ballait|\bpathologi/;
+const normalise = (t: string): string => plier(t.normalize('NFKC')).replace(/[’‘ʼ]/g, "'");
+const sante = (t: string): boolean => santeLue(t) || sensibleBase(t) || SANTE_BOITE.test(normalise(t));
+const santeCliente = (t: string): boolean => sante(t) || PRUDENCE_CLIENTE.test(normalise(t).replace(COSMETIQUE, ' '));
+// Données personnelles que les autres contrôles ne lisent pas : téléphone écrit en lettres (« zéro six… », ou sans « zéro » en tête : « six douze trente-quatre… »),
+// date ou année de naissance (« née le », « né en mille neuf cent… », date complète d'avant 2016).
 const CHIFFRE_LETTRES = '(?:un|deux|trois|quatre|cinq|six|sept|huit|neuf)';
-const PERSONNEL_BOITE = [new RegExp(`\\bzero ${CHIFFRE_LETTRES}\\b`), /\bnee (?:le|en)\b|\bne (?:le \d|en (?:19|20)\d\d)/, /\b\d{1,2}[/.-]\d{1,2}[/.-](?:19\d\d|200\d|201[0-5])\b/];
+const ANNEE_LETTRES = '(?:mille|mil|deux mille|dix[- ]neuf cent|dix[- ]huit cent)';
+const PERSONNEL_BOITE = [
+  new RegExp(`\\bzero ${CHIFFRE_LETTRES}\\b`), /\bnee (?:le|en)\b|\bne (?:le \d|en (?:19|20)\d\d)/, /\b\d{1,2}[/.-]\d{1,2}[/.-](?:19\d\d|200\d|201[0-5])\b/,
+  new RegExp(`\\bne en ${ANNEE_LETTRES}\\b|\\b(?:mille|mil) (?:neuf|huit) cent\\b|\\bdix[- ]neuf cent\\b|\\b(?:annee|date) de naissance\\b`),
+];
+const NOMBRES = new Set(['zero', 'un', 'une', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize', 'vingt', 'vingts', 'trente', 'quarante', 'cinquante', 'soixante', 'cent', 'cents']);
+export const NOMBRES_DE_SUITE_MIN = 5;
+// Cinq nombres écrits en lettres à la suite (un « et » entre deux ne casse pas la suite) : un numéro de téléphone dicté, avec ou sans « zéro » en tête.
+// Une phrase de produit en a rarement plus de trois (« quatre-vingt-dix secondes »).
+function telephoneEnLettres(phrase: string): boolean {
+  let suite = 0;
+  for (const m of mots(phrase)) {
+    if (NOMBRES.has(m)) { suite++; if (suite >= NOMBRES_DE_SUITE_MIN) return true; } else if (m !== 'et') suite = 0;
+  }
+  return false;
+}
 
 function ecartDe(phrase: string, cliente: readonly string[], noms: string[], motsProduits: ReadonlySet<string>): EcartPhrase | null {
   const p = plier(phrase.normalize('NFKC').replace(/[’‘ʼ]/g, "'"));
@@ -127,7 +159,7 @@ export function lireReponseEquipe(r: ReponseLue, produits: readonly ProduitConnu
   const phrases = toutes;
   if (phrases.length === 0) return non('vide');
   // La réponse répond implicitement à une question de santé : refusée, même si ses phrases n'en parlent pas.
-  if (cliente.some(sante)) return non('sante');
+  if (cliente.some(santeCliente)) return non('sante');
   const noms = [...new Set(r.noms.map((n) => n.trim()).filter((n) => n !== ''))];
   const motsProduits = motsDeTitres(produits.map((p) => p.titre));
   for (const p of phrases) {

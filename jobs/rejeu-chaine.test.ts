@@ -14,8 +14,9 @@ const envoie = { routeAujourdhui: 'modele_brow_x' as const, codeMessage: 'T6' as
 
 describe('etatApresRang : ce que le service aurait laissé après un rang', () => {
   it('un modèle envoyé aujourd\'hui : code, un message sortant de plus, instant du message', () => {
-    const close = { etape: 'close', attenteDe: 'aucune', modeleAttendu: null, demandeLe: null, echeanceLe: null, relances: 0, gelee: false, reclamationDepuis: null } as const;
-    assert.deepEqual(etatApresRang(null, envoie, LE), { conversation: close, modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: LE.toISOString() }], ticketF1: null });
+    // Lot L1 (D-C3) : T6 demande le n° de commande, la conversation attend la cliente (échéance au 4e jour ouvré, 11 novembre férié).
+    const attente = { etape: 'attente_numero', attenteDe: 'cliente', modeleAttendu: 'T6', demandeLe: LE.toISOString(), echeanceLe: '2026-11-17T07:00:00.000Z', relances: 0, gelee: false, reclamationDepuis: null } as const;
+    assert.deepEqual(etatApresRang(null, envoie, LE), { conversation: attente, modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: LE.toISOString() }], ticketF1: null });
   });
   it('tranche 3c : la conversation simulée suit les rangs (question T9 : attente de la cliente et échéance ; réponse au rang suivant : l\'équipe ; F1 : Futurlog sans échéance)', () => {
     const r1 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T9', actions: [] }, LE);

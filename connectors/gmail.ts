@@ -1067,6 +1067,14 @@ function parcourir(p: BrutPartie, c: Collecte, parent = ''): void {
     c.liste.push(decrire(p, mime, enLigne));
     return;
   }
+  // Image du corps sans nom de fichier (logo, capture collée), contenu à part (attachmentId), citée par le corps (Content-ID) ou déclarée en ligne :
+  // listée en ligne pour sa taille (R12 d, lot conversation L2). Sans Content-ID ni disposition inline, elle reste une pièce jointe (dernière
+  // branche), comme avant L2 : une photo envoyée sans nom par un téléphone n'est jamais lue comme une image du corps.
+  if (mime.startsWith('image/') && typeof p.body?.attachmentId === 'string' && p.body.attachmentId !== '' &&
+    (enteteDePartie(p, 'content-id').trim() !== '' || /^\s*inline/i.test(enteteDePartie(p, 'content-disposition')))) {
+    c.liste.push(decrire(p, mime, true));
+    return;
+  }
   if (p.parts?.length) {
     for (const sous of p.parts) parcourir(sous, c, mime);
     return;

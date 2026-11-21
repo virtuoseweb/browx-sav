@@ -7,7 +7,7 @@ import { router } from '../core/route.ts';
 import type { SortieClassifieur } from '../core/route/types.ts';
 import { fusionnerObservation } from '../store/db.ts';
 import {
-  SANS_ETAT_STOCKE, analyserFil, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, etatApresEnvoi,
+  SANS_ETAT_STOCKE, analyserFil, etatApresRang, etatStockeDeSimule, historiqueDesEnvois, autreCommande, calculerDoublons, elusDesDoublons, commandeLue, construireEntree, couperAvantReponse, deuxJoursOuvresAvant, ecartLignes, etatApresEnvoi,
   authentifieParGoogle, estAdresseBrowX, etatFuturlog, vueDeExpeditions, formulaireNonConforme, causeFormulaireNonConforme, joursOuvresEntre, numerosCites, objetClassifieur, retirerCitationFinale, retirerNomsDePieces, texteClassifieur, texteUnite,
 } from './entree.ts';
 import type { FilAnalyse, LecturesCommande } from './entree.ts';
@@ -667,6 +667,7 @@ describe('construireEntree : Entree prudente', () => {
     assert.equal(construireEntree({ ...base(retenu(fil(msg({})))), stocke: { ...stocke, envoiTente: false } }).fil.envoiAmbigu, null);
     assert.deepEqual(SANS_ETAT_STOCKE, {
       plafondParPassage: null, historiqueEnvois: [], modeleDejaEnvoye: null, envoiTente: false, ticketF1: null, ticketF1Ouvert: false, validation: null,
+      conversation: null,
     });
   });
 
@@ -887,5 +888,33 @@ describe('retirerNomsDePieces et entrée de A et B', () => {
     assert.equal(f.piecesJointes, 0, 'l\'unité classée ne porte pas de pièce');
     assert.ok(!/CNI_Dupont/.test(texteClassifieur(f)), texteClassifieur(f));
     assert.ok(!/CNI_Dupont/.test(objetClassifieur(f)), objetClassifieur(f));
+  });
+});
+
+// Lot conversation L2, test 15 (défaut 3 de la revue) : l'ombre chaînée lit la même règle de reprise que la production (repriseDuNumero).
+describe('conversationApresRang : reprise après T6', () => {
+  const LUNDI = new Date('2026-11-09T10:00:00Z');
+  const MARDI = new Date('2026-11-10T10:00:00Z');
+  const t6 = etatApresRang(null, { routeAujourdhui: 'modele_brow_x', codeMessage: 'T6', actions: [] }, LUNDI);
+
+  it('attente T6, puis un rang qui envoie T7 : aucun refus deux_questions, T7 produite et attendue', () => {
+    assert.equal(t6.conversation?.etape, 'attente_numero');
+    const refus: string[] = [];
+    const apres = etatApresRang(t6, { routeAujourdhui: 'flux_4', codeMessage: 'T7', actions: [] }, MARDI, {
+      relanceValidee: () => false, garde: true, refus: (m, c) => refus.push(`${m}:${c}`),
+    });
+    assert.deepEqual(refus, []);
+    assert.deepEqual([apres.modeleDejaEnvoye, apres.conversation?.etape, apres.conversation?.modeleAttendu], ['T7', 'attente_pieces', 'T7']);
+    // Un rang qui n'envoie rien : la réponse passe à l'équipe (aucune reprise).
+    const exc = etatApresRang(t6, { routeAujourdhui: 'exception', codeMessage: null, actions: [] }, MARDI);
+    assert.equal(exc.conversation?.attenteDe, 'equipe');
+  });
+
+  it('l\'état simulé après T6 donne l\'attente du n° au rang suivant (EN_ATTENTE_NUMERO_COMMANDE), sans commande', () => {
+    const stocke = etatStockeDeSimule(t6, MARDI);
+    assert.deepEqual(stocke.conversation, { attente: { modele: 'T6', commande: null }, auRepos: false });
+    const f = retenu(fil(msg({ texte: 'Ma commande est la 15400.' })));
+    assert.equal(construireEntree({ ...base(f), stocke }).fil.etat, 'EN_ATTENTE_NUMERO_COMMANDE');
+    assert.equal(etatStockeDeSimule({ ...t6, conversation: undefined }, MARDI).conversation, null);
   });
 });

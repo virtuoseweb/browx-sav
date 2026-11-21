@@ -57,7 +57,10 @@ export type Manque = (typeof MANQUES)[number];
 // pièce que le rendu ne joindrait pas ; sans le code, son émission est impossible à la compilation) ni 'T17' (colis non retiré : aucun état Futurlog
 // connu ne prouve le retour à l'expéditeur ; templates/client-colis-non-retire.fr.md n'a aucun code). docs/routage.md §5.1.
 export type CodeMessage =
-  | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9' | 'T10' | 'T11' | 'T12' | 'T13' | 'T15' | 'T16' | 'T18' | 'T19' | 'T20' | 'T21' | 'T22';
+  | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'T6' | 'T7' | 'T8' | 'T9' | 'T10' | 'T11' | 'T12' | 'T13' | 'T15' | 'T16' | 'T18' | 'T19' | 'T20' | 'T21' | 'T22'
+  // T66 (« Où en est ma réclamation », lot conversation L2, D-C4, série 5) : réponse unique à une cliente dont la réclamation F1, F2 ou F3 est ouverte ;
+  // route du jour en exception tant que `reponse_reclamation_en_cours` n'est pas `auto` (core/route.ts avecEnvoi, Contexte.reponseReclamationActive).
+  | 'T66';
 // F6 (annulation) et F7 (modification d'adresse) : tickets des écritures de H12 b, ouverts par jobs/actions.ts (traiterGestes) seul, jamais émis par le
 // routeur (CodeMessage n'est pas élargi : c'est l'ensemble des codes que le routeur peut émettre).
 export type CodeAction = 'F1' | 'F2' | 'F3' | 'F4' | 'F5' | 'F6' | 'F7' | 'rattachement_pieces' | 'fiche_validation_humaine';
@@ -75,7 +78,9 @@ export const MESSAGES_BLOQUES: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T
 // chemin d'envoi réel ne les accepte, indépendamment de MESSAGES_BLOQUES et de la route du jour : double garde de jobs/actions.ts, à la planification
 // (planifierDecision, compte `envoi_refuse_ombre_seule`) et à l'exécution d'une ligne due (executerUn, annulation `ombre_seule` avec exception), chacune
 // prouvée seule (jobs/actions.test.ts). Sortir un code d'ici exige la validation de son texte par Brow.X (question 9.8) ET la mesure en ombre.
-export const MESSAGES_OMBRE_SEULE: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T22'];
+// T66 (revue du 2026-11-21) : même porte tant que son texte n'est pas validé par Brow.X (L2-T66-TEXTE, H8) et que la porte relue à l'appel (porteT66, L5)
+// n'existe pas ; le réglage `reponse_reclamation_en_cours` n'ouvre que la route du jour, jamais un envoi réel.
+export const MESSAGES_OMBRE_SEULE: readonly CodeMessage[] = ['T19', 'T20', 'T21', 'T22', 'T66'];
 
 // Réponses d'attente (lot 5, 2026-11-16) : le modèle dit lui-même « notre équipe reviendra vers vous ». Après son envoi, la demande reste à l'équipe :
 // l'exécuteur écrit l'exception `reponse_attente_suite_equipe` dans la même transaction que l'issue (jobs/actions.ts), l'envoi manuel de l'équipe
@@ -109,6 +114,7 @@ export const MODELES: Record<CodeMessage, string> = {
   T20: 'client-info-douane',
   T21: 'client-boutique-physique',
   T22: 'client-commande-sur-le-site',
+  T66: 'client-delai-reclamation',
 };
 
 // Nature de chaque message après une demande de précision (C11, §5.3 T9, docs/routage.md) : source unique de la garde seconde_demande de
@@ -118,7 +124,7 @@ export const MODELES: Record<CodeMessage, string> = {
 export const NATURE_APRES_T9: Readonly<Record<CodeMessage, 'demande' | 'reponse'>> = {
   T1: 'reponse', T2: 'reponse', T3: 'reponse', T4: 'demande', T5: 'reponse', T6: 'demande', T7: 'demande', T8: 'reponse', T9: 'demande',
   T10: 'reponse', T11: 'reponse', T12: 'reponse', T13: 'reponse', T15: 'reponse', T16: 'demande', T18: 'reponse',
-  T19: 'reponse', T20: 'reponse', T21: 'reponse', T22: 'reponse',
+  T19: 'reponse', T20: 'reponse', T21: 'reponse', T22: 'reponse', T66: 'reponse',
 };
 
 // Sortie d'un classifieur (A ou B), après validation de forme par l'appelant.
@@ -195,6 +201,20 @@ export interface Contexte {
   ticketF1: null | 'confirme' | 'ambigu'; // issue de l'écriture Futurlog déjà tentée (§6)
   rebondNotreEnvoi: boolean; // R15 a : rapport de non-remise d'un de nos envois
   ticketF1Ouvert: boolean; // un ticket F1 est ouvert pour la commande concernée
+  // Lot conversation L2 (champs optionnels : absents, comportement d'avant). Réclamations F1, F2 ou F3 ouvertes en base, par n° de commande cité ou
+  // connu (store/db.ts reclamationsOuvertes, lot L4) : T66 (D-C4).
+  reclamations?: Readonly<Record<string, ReclamationLue>>;
+  reponseReclamationActive?: boolean; // réglage `reponse_reclamation_en_cours` à `auto` : la route du jour T66 passe
+  // Réglage `cloture_sur_remerciement` à `auto` ET conversation du dossier du fil au repos (D-C8) : un « Merci » seul n'a ni réponse ni exception.
+  clotureFormuleActive?: boolean;
+}
+
+// Réclamation Futurlog ouverte (ticket au statut créé, sans réponse) d'une commande : `mailDepuis`, un mail de fond de Futurlog rattaché au ticket
+// après sa création (D-C5) ; `t66Envoye`, une T66 déjà planifiée, prévue, envoyée ou ambiguë pour cette commande.
+export interface ReclamationLue {
+  code: 'F1' | 'F2' | 'F3';
+  mailDepuis: boolean;
+  t66Envoye: boolean;
 }
 
 export interface CommandeLue {

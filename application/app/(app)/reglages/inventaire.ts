@@ -1,7 +1,7 @@
 // Inventaire des réglages de /reglages (conception `h12/reglages-h13.md` §2 et §3) : source UNIQUE. Une entrée par clé, un domicile fixe (section,
 // ordre, ancre), le nom et les phrases fixes, ce que l'équipe voit et la seule valeur qu'elle peut poser. Aucune règle recopiée : le sens d'un
 // changement vient de store/reglages.ts (sensDuChangement), la protection de core/gestes-positions.ts (ecritureProtegee), les bornes des modules
-// qui les lisent. Toute clé de CLES_REGLABLES a une place, plus trois clés lues hors de la liste (lecture seule tant que le lot R2 ne les ajoute pas).
+// qui les lisent. Toute clé de CLES_REGLABLES a une place, plus une clé lue hors de la liste (le plafond de dépense, lecture seule, réglé sur Coûts IA).
 // Les phrases d'effet qui dépendent de l'état (actions, sujets, plafonds, preuves) ne sont pas ici : elles viennent du code (lib/actions-reglages.ts,
 // lib/etat-service.ts). Les textes des entrées que l'équipe voit sont en mots d'équipe (lib/mots-equipe.ts, vérifié par reglages-rendu.spec.ts).
 import { CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, PLAFONDS, PLAFONDS_BASE, ecritureProtegee } from '../../../../core/gestes-positions.ts';
@@ -21,7 +21,7 @@ import { FLUX_EQUIPE, REGLAGES_EQUIPE, SUJETS_COMPLEMENT } from '../../../lib/vo
 export type SectionReglages = 'seul' | 'prepare' | 'limites' | 'textes' | 'administration';
 export type Genre =
   | 'pause' | 'interrupteur' | 'sujet' | 'pause_sujet' | 'action' | 'perte' | 'perimetre' | 'arret_actions' | 'plafond' | 'nombre' | 'liste'
-  | 'choix' | 'preuve' | 'lecture';
+  | 'choix' | 'preuve' | 'lecture' | 'deux_positions';
 
 export interface Entree {
   cle: string;
@@ -33,6 +33,7 @@ export interface Entree {
   genre: Genre;
   equipeVoit: boolean;
   hors?: true; // clé lue hors de CLES_REGLABLES : lecture seule ici
+  valeurs?: readonly [string, string]; // genre `deux_positions` : les deux valeurs, dans l'ordre de la rangée (la clé de `mots` et d'`effets`)
   mots?: Readonly<Record<string, string>>; // valeur effective → mot de l'état
   phrases?: Readonly<Record<string, string>>; // valeur effective → phrase sous l'état
   effets?: Readonly<Record<string, string>>; // valeur cible → phrase du panneau de confirmation (Simon)
@@ -102,6 +103,51 @@ const SEUL: Entree[] = [
   { cle: 'remboursement_perimetre', ancre: 'fiches-remboursees', section: 'seul', parent: 'remboursement', libelle: 'Fiches remboursées par le service', genre: 'perimetre', equipeVoit: true },
   // Une réponse à la cliente, sous la porte du sujet Question produit (pas l'arrêt des actions) : rangée parmi les réponses.
   { cle: 'geste_reponse_base', ancre: 'reponse-base', section: 'seul', groupe: GROUPE_SUJETS, libelle: 'Réponse tirée de ce que le service sait', genre: 'action', equipeVoit: true, equipeVers: 'coupe', ...couperAction },
+  // Lot conversation L3 : trois réponses de la conversation, à deux positions (coupé par défaut ; automatique : Simon seul, panneau renforcé, journal).
+  // Lues par le magasin (core/gestes-positions.ts deuxPositionsDeValeur), pas encore par le moteur (REGLAGES_SANS_EFFET, plus bas) ; aucune ne fait partir
+  // quoi que ce soit sans les envois du service ouverts.
+  {
+    cle: 'relance_cliente', ancre: 'relance-de-la-cliente', section: 'seul', groupe: GROUPE_SUJETS, libelle: 'Relance unique de la cliente', genre: 'deux_positions', equipeVoit: true,
+    valeurs: ['coupe', 'auto'], mots: { coupe: 'Coupée', auto: 'Automatique' },
+    phrases: {
+      coupe: 'Le service ne relance jamais une cliente seul : une question restée sans réponse reste à vous.',
+      auto: 'Une cliente qui ne répond pas à une question reçoit un seul rappel, après le délai de relance ci-dessous. La relance part seulement si les envois du service, la tournée et le sujet sont ouverts.',
+    },
+    effets: {
+      coupe: 'Plus aucune relance ne part seule ; une demande en attente d’une réponse de la cliente attend votre décision.',
+      auto: 'Le service enverra seul le rappel unique à la cliente, le nombre de jours ouvrés réglé plus bas après une question restée sans réponse. Sans réponse ensuite, la demande se termine ou vous revient, selon « Quand la cliente ne répond pas ». Rien ne part tant que les envois du service, la tournée, le sujet et les échéances ne sont pas ouverts et que le texte n’est pas validé.',
+    },
+    equipeVers: 'coupe', equipeBouton: REGLAGES_EQUIPE.couper,
+    equipeEffet: 'Plus aucune relance de la cliente ne partira seule. Seul Simon peut la rouvrir.',
+  },
+  {
+    cle: 'reponse_reclamation_en_cours', ancre: 'reponse-sur-la-reclamation', section: 'seul', groupe: GROUPE_SUJETS, libelle: 'Réponse sur une réclamation en cours', genre: 'deux_positions',
+    equipeVoit: true, valeurs: ['coupe', 'auto'], mots: { coupe: 'Coupée', auto: 'Automatique' },
+    phrases: {
+      coupe: 'Une cliente qui demande où en est sa réclamation reste à vous : le service ne lui répond pas seul.',
+      auto: 'Une cliente qui demande où en est sa réclamation reçoit une seule réponse, sans date, tant que Futurlog n’a pas répondu. Elle part seulement si les envois du service sont ouverts.',
+    },
+    effets: {
+      coupe: 'Plus aucune réponse sur une réclamation ne part seule : ces messages restent à vous.',
+      auto: 'Le service répondra seul, une fois par réclamation, à une cliente qui demande où en est sa réclamation Futurlog. Rien ne part tant que les envois du service ne sont pas ouverts et que le texte n’est pas validé.',
+    },
+    equipeVers: 'coupe', equipeBouton: REGLAGES_EQUIPE.couper,
+    equipeEffet: 'Le service ne répondra plus seul sur une réclamation en cours : ces messages resteront à vous. Seul Simon peut la rouvrir.',
+  },
+  {
+    cle: 'cloture_sur_remerciement', ancre: 'merci-seul', section: 'seul', groupe: GROUPE_SUJETS, libelle: 'Un « Merci » seul termine la demande', genre: 'deux_positions', equipeVoit: true,
+    valeurs: ['coupe', 'auto'], mots: { coupe: 'Coupé', auto: 'Automatique' },
+    phrases: {
+      coupe: 'Un remerciement seul arrive chez vous, comme n’importe quel message.',
+      auto: 'Un remerciement seul, quand rien n’est en cours, ne reçoit ni réponse ni alerte : la demande se termine.',
+    },
+    effets: {
+      coupe: 'Un remerciement seul revient chez vous, comme avant.',
+      auto: 'Un remerciement seul, quand rien n’est en cours, ne recevra pas de réponse ni d’alerte. Rien n’est envoyé à la cliente.',
+    },
+    equipeVers: 'coupe', equipeBouton: REGLAGES_EQUIPE.couper,
+    equipeEffet: 'Un remerciement seul reviendra chez vous. Seul Simon peut rouvrir cette règle.',
+  },
   {
     cle: 'disjoncteur_gestes', ancre: 'arret-des-actions', section: 'seul', groupe: GROUPE_ACTIONS, libelle: 'Arrêt des actions automatiques', genre: 'arret_actions', equipeVoit: true,
     mots: { ouvert: 'Arrêt posé', ferme: 'Pas d’arrêt' },
@@ -209,13 +255,22 @@ const LIMITES: Entree[] = [
 const TEXTES: Entree[] = [
   { cle: 'relance_delai_jours_ouvres', ancre: 'relance', section: 'textes', libelle: REGLAGES_EQUIPE.relance, genre: 'nombre', equipeVoit: true, bornes: JOURS },
   {
-    cle: 'cloture_apres_relance_jours_ouvres', ancre: 'fin-de-l-attente', section: 'textes', libelle: 'Fin de l’attente après la relance', genre: 'lecture', equipeVoit: true, hors: true,
-    phrases: { '*': 'Après la relance, la demande attend encore ce délai ; ensuite, la règle juste dessous s’applique. Ce délai ne se change pas encore ici.' },
+    cle: 'cloture_apres_relance_jours_ouvres', ancre: 'fin-de-l-attente', section: 'textes', libelle: 'Fin de l’attente après la relance', genre: 'nombre', equipeVoit: true, bornes: JOURS,
+    phrases: { '*': 'Après la relance, la demande attend encore ce délai ; ensuite, la règle juste dessous s’applique. Aucun message ne part à cause de ce délai.' },
   },
   {
-    cle: 'fin_attente_sans_reponse', ancre: 'sans-reponse', section: 'textes', libelle: 'Quand la cliente ne répond pas', genre: 'lecture', equipeVoit: true, hors: true,
-    mots: { clore: 'La demande se termine', equipe: 'La demande vous revient' },
-    phrases: { '*': 'Ce choix ne se change pas encore ici.' },
+    cle: 'fin_attente_sans_reponse', ancre: 'sans-reponse', section: 'textes', libelle: 'Quand la cliente ne répond pas', genre: 'deux_positions', equipeVoit: true,
+    valeurs: ['equipe', 'clore'], mots: { clore: 'La demande se termine', equipe: 'La demande vous revient' },
+    phrases: {
+      clore: 'Après la relance et le délai ci-dessus sans réponse, la demande se termine seule, sans autre message.',
+      equipe: 'Après la relance et le délai ci-dessus sans réponse, la demande vous revient.',
+    },
+    effets: {
+      clore: 'Une demande dont la cliente n’a pas répondu à la relance se terminera seule, sans que vous la regardiez. Rien n’est envoyé à la cliente.',
+      equipe: 'Une demande dont la cliente n’a pas répondu à la relance vous reviendra pour décision.',
+    },
+    equipeVers: 'equipe', equipeBouton: 'La demande me revient',
+    equipeEffet: 'Une demande restée sans réponse après la relance vous reviendra au lieu de se terminer seule. Seul Simon peut remettre « La demande se termine ».',
   },
 ];
 
@@ -380,11 +435,29 @@ const QUOI_ACTION: Readonly<Record<string, string>> = {
   reponse_base: 'les réponses tirées de ce que le service sait',
 };
 export interface PartSeul { ancre: string; nom: string; quoi: string; groupe: string }
-export function partSeul(sujets: readonly { flux: string; sujet: string; etat: string }[], actions: readonly { action: string; libelle: string; ancre: string; code: CodeCarte }[]): PartSeul[] {
+// Réponses de la conversation en position automatique (lot L3) : seulement celles qui peuvent réellement écrire à la cliente (envois du service ouverts,
+// tournée en envoi ; la relance demande aussi les échéances). Le remerciement seul n'écrit rien : il n'entre pas dans « ce qui part ».
+// Revue du 2026-11-21 : le moteur ne lit pas encore ces trois réglages (jobs/passage.ts ne les transmet pas au routeur ni aux échéances, suite
+// L5-PASSAGE-STOCKE) ; l'écran le dit, et la tête ne les compte pas parmi ce qui part seul. Retirer une clé d'ici dans le commit qui la branche.
+export const REGLAGES_SANS_EFFET: readonly string[] = ['relance_cliente', 'reponse_reclamation_en_cours', 'cloture_sur_remerciement'];
+export const PHRASE_SANS_EFFET = 'Sans effet pour l’instant : le service ne lit pas encore ce réglage. Une fois branché :';
+const QUOI_REPONSE: Readonly<Record<string, { quoi: string; exige: readonly string[] }>> = {
+  relance_cliente: { quoi: 'la relance unique de la cliente', exige: ['envoi_actif', 'echeances_actives'] },
+  reponse_reclamation_en_cours: { quoi: 'les réponses sur une réclamation en cours', exige: ['envoi_actif'] },
+};
+export function reponsesSeules(r: Readonly<Record<string, { effective: string | null }>>, sansEffet: readonly string[] = REGLAGES_SANS_EFFET): PartSeul[] {
+  if (r.mode_cron?.effective !== 'envoi' || r.interrupteur_arret?.effective === 'oui') return [];
+  return Object.entries(QUOI_REPONSE)
+    .filter(([cle, q]) => !sansEffet.includes(cle) && r[cle]?.effective === 'auto' && q.exige.every((k) => r[k]?.effective === 'oui'))
+    .map(([cle, q]) => ({ ancre: PAR_CLE.get(cle)!.ancre, nom: PAR_CLE.get(cle)!.libelle, quoi: q.quoi, groupe: GROUPE_SUJETS }));
+}
+export function partSeul(sujets: readonly { flux: string; sujet: string; etat: string }[], actions: readonly { action: string; libelle: string; ancre: string; code: CodeCarte }[],
+  reponses: readonly PartSeul[] = []): PartSeul[] {
   return [
     ...sujets.filter((s) => s.etat === 'repond').map((s) => ({ ancre: ancreSujet(s.flux), nom: s.sujet, quoi: `les réponses ${SUJETS_COMPLEMENT[s.flux] ?? 'aux autres demandes'}`, groupe: GROUPE_SUJETS })),
     ...actions.filter((a) => a.code === 'auto').map((a) => ({ ancre: a.ancre, nom: a.libelle, quoi: QUOI_ACTION[a.action] ?? a.libelle,
       groupe: INVENTAIRE.find((e) => e.ancre === a.ancre)?.groupe ?? GROUPE_ACTIONS })),
+    ...reponses,
   ];
 }
 export function phraseDeTete(p: readonly PartSeul[]): string {

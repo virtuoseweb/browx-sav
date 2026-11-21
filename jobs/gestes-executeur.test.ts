@@ -47,9 +47,10 @@ const ANCIENNE = { address1: '1 rue Imaginaire', address2: null, city: 'Villefic
 const NOUVELLE = { ...ANCIENNE, address1: '7 avenue Inventée', city: 'Bourgfictif', zip: '99002' };
 
 describe('branchement réel des gestes (source)', () => {
-  it('ecritureReelle ne pose jamais de preuves (H13 : réglages relus par depotGestesReel.reglages, jamais une option du branchement)', () => {
+  it('ecritureReelle (par ecritureSurConnecteurs) ne pose jamais de preuves (H13 : réglages relus par depotGestesReel.reglages, jamais une option du branchement)', () => {
     const source = readFileSync(new URL('./actions.ts', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
-    const reelle = /export async function ecritureReelle\([\s\S]*?\n}\n/.exec(source)?.[0] ?? '';
+    const reelle = /export async function ecritureSurConnecteurs\([\s\S]*?\n}\n/.exec(source)?.[0] ?? '';
+    assert.match(/export async function ecritureReelle\([\s\S]*?\n}\n/.exec(source)?.[0] ?? '', /ecritureSurConnecteurs\(db, await connecteursReels\(a\)/);
     assert.match(reelle, /gestes: \{\s*depot: depotGestesReel\(/);
     assert.doesNotMatch(reelle, /preuves/);
   });

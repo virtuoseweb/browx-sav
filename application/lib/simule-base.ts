@@ -20,6 +20,7 @@ import { MOTIFS_SANS_LECTURE } from '../../store/dernier-auteur.ts';
 import { PAR_PAGE, conditionSujet, dateDemandeEnBase, exclueEnBase, routeurSql, sourceDateEnBase, sujetEnBase } from './demandes-base.ts';
 import type { SourceDate } from './demandes-base.ts';
 import { cartesAVerifier, semaineIso } from '../../store/mesure-juge.ts';
+import type { CarteAVerifier } from '../../store/mesure-juge.ts';
 import { versionJugeCourante, versionsCourantes } from '../../store/mesure-simulations.ts';
 import { lireLignesMesure } from '../../store/revue-simulations.ts';
 import type { Cible } from '../../store/revue-simulations.ts';
@@ -34,6 +35,10 @@ const deLaDemande = (x: string): string =>
   `("${x}"."dossier_id" = "dossiers"."id" or ("${x}"."dossier_id" is null and "${x}"."fil_id" in (select "dfx"."fil_id" from "dossiers_fils" "dfx" where "dfx"."dossier_id" = "dossiers"."id")))`;
 const motifsSansLecture = ['fil_humain', ...MOTIFS_SANS_LECTURE].map((m) => `'${m}'`).join(', ');
 
+// Écart du dernier jugement de l'étape. Une étape que le juge v2 dit GRAVE n'est jamais « concordante » : même règle que la carte (lib/simulation-carte.ts,
+// « répondu autrement »), sinon la ligne de l'onglet dirait « traitée seule de bout en bout » sur une étape que la page de la demande donne à vérifier.
+const ECART_JUGE = (x: string): string => `case when "${x}"."gravite" = 'divergence_grave' and "${x}"."ecart" = 'concordant' then 'autre_reponse' else "${x}"."ecart" end`;
+
 const PARCOURS = `(with
  "fl" as (select "dr"."fil_id", row_number() over (order by min("dr"."decide_le"), "dr"."fil_id") as "f"
    from "decisions" "dr" where ${deLaDemande('dr')} and ${routeurSql('dr')} group by "dr"."fil_id"),
@@ -43,7 +48,7 @@ const PARCOURS = `(with
      ("sm"."rang" = 1 and "sm"."reponse_equipe_le" is null and not ("dsm"."motif" = 'fil_humain' and "dsm"."route" = 'exception')) as "masquee",
      jsonb_build_object('source', 'simulation', 'route', "sm"."route", 'aujourdhui', "sm"."route_aujourdhui", 'motif', "sm"."motif", 'regle', "sm"."regle", 'code', "sm"."code_message", 'actions', "sm"."actions",
        'chaine', ("sm"."etat_simule" is not null), 'faitsNonDates', coalesce("sm"."faits_non_dates", true), 'etape', "sm"."etape",
-       'ecart', (select "cs"."ecart" from "concordances" "cs" where "cs"."simulation_id" = "sm"."id" order by "cs"."juge_le" desc, "cs"."id" desc limit 1)) as "d"
+       'ecart', (select ${ECART_JUGE('cs')} from "concordances" "cs" where "cs"."simulation_id" = "sm"."id" order by "cs"."juge_le" desc, "cs"."id" desc limit 1)) as "d"
    from "simulations" "sm" join "decisions" "dsm" on "dsm"."id" = "sm"."decision_id"
    where ${deLaDemande('dsm')} and "sm"."version_ombre" = (select "v" from "vd")
    order by "sm"."fil_id", "sm"."rang", "sm"."calcule_le" desc, "sm"."id" desc),
@@ -51,7 +56,7 @@ const PARCOURS = `(with
  "lu" as (select distinct on ("dl"."fil_id") "dl"."fil_id", "dl"."decide_le",
      jsonb_build_object('source', 'decision', 'route', "dl"."route", 'aujourdhui', "dl"."route_aujourdhui", 'motif', "dl"."motif", 'regle', "dl"."regle", 'code', "dl"."code_message", 'actions', "dl"."actions",
        'chaine', true, 'faitsNonDates', false,
-       'ecart', (select "cd"."ecart" from "concordances" "cd" where "cd"."decision_id" = "dl"."id" order by "cd"."juge_le" desc, "cd"."id" desc limit 1)) as "d"
+       'ecart', (select ${ECART_JUGE('cd')} from "concordances" "cd" where "cd"."decision_id" = "dl"."id" order by "cd"."juge_le" desc, "cd"."id" desc limit 1)) as "d"
    from "decisions" "dl" where ${deLaDemande('dl')} and ${routeurSql('dl')} and "dl"."motif" not in (${motifsSansLecture})
      and "dl"."fil_id" not in (select "sv"."fil_id" from "sv")
      and not (exists (select 1 from "simulations" "sz" where "sz"."fil_id" = "dl"."fil_id" and "sz"."version_ombre" <> (select "v" from "vd"))
@@ -108,9 +113,12 @@ export interface LigneSimulee {
 
 // Filtre « À vérifier » (JUGE-A-VERIFIER) : les cibles des cartes à vérifier de la semaine (store/mesure-juge.ts cartesAVerifier : graves soupçonnées sans avis et cinq
 // cartes tirées par empreinte de la clé et de la semaine), lues sur les mêmes lignes que la page Mise en service. Une seule source : ni hachage ni semaine en SQL.
-export async function lireCiblesAVerifier(db: Pick<Db, 'select'>, maintenant: Date): Promise<Cible[]> {
+export async function lireCartesAVerifier(db: Pick<Db, 'select'>, maintenant: Date): Promise<CarteAVerifier[]> {
   const lignes = await lireLignesMesure(db);
-  return cartesAVerifier(lignes, versionsCourantes(lignes), versionJugeCourante(lignes), semaineIso(maintenant)).map((c) => c.cible);
+  return cartesAVerifier(lignes, versionsCourantes(lignes), versionJugeCourante(lignes), semaineIso(maintenant));
+}
+export async function lireCiblesAVerifier(db: Pick<Db, 'select'>, maintenant: Date): Promise<Cible[]> {
+  return (await lireCartesAVerifier(db, maintenant)).map((c) => c.cible);
 }
 
 // Une demande est listée quand l'une de ses étapes (simulation ou décision, rattachée comme partout par deLaDemande) est une des cibles. Liste vide : aucune demande

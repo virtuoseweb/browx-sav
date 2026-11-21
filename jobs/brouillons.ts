@@ -198,13 +198,18 @@ export function depotReel(db: Db): DepotBrouillons {
   };
 }
 
+// Outils du mode brouillon sur une base réelle (H0.1) : un faux les remplace dans les parcours de bout en bout.
+export function brouillonsSurOutils(db: Db, o: OutilsBrouillons, journal?: (ligne: string) => void): (c: ContexteDecision) => Promise<void> {
+  return creerApresDecision({
+    depot: depotReel(db), journal, modeles: sourceModelesReelle(db),
+    outils: o,
+  });
+}
+
 export async function brouillonsReels(
   db: Db, c: { boite: string; refreshToken: string; clientId: string; clientSecret: string }, journal?: (ligne: string) => void,
 ): Promise<(c: ContexteDecision) => Promise<void>> {
   const token = await accessToken(c.refreshToken, c.clientId, c.clientSecret);
   const config = { token, boite: c.boite };
-  return creerApresDecision({
-    depot: depotReel(db), journal, modeles: sourceModelesReelle(db),
-    outils: { lireFil: (id) => getThread(token, id), creer: (d) => creerBrouillon(config, d) },
-  });
+  return brouillonsSurOutils(db, { lireFil: (id) => getThread(token, id), creer: (d) => creerBrouillon(config, d) }, journal);
 }

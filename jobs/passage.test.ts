@@ -135,7 +135,7 @@ describe('lireConfig', () => {
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((a, b) => a - b), ordre);
     // Le passage forcé à la main n'est ni refusé ni marqué planifié (il ne bloque pas le passage planifié du créneau) : cadrageDuLancement, testé à part.
-    assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, process\.env\);/);
+    assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, env\);/);
     assert.match(main, /if \(planifie && await creneauDejaReussi\(/);
   });
 
@@ -1158,7 +1158,7 @@ describe('rejeu : chaque fil décidé comme au message de la cliente', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     assert.match(source, /const notre = [^\n]*rejeu/, 'message d\'erreur du rejeu affiché tel quel');
     const main = source.slice(source.indexOf('async function main('));
-    assert.ok(main.indexOf('lireRejeu(') > 0 && main.indexOf('lireRejeu(') < main.indexOf('ouvrir('), 'option lue avant la base');
+    assert.ok(main.indexOf('lireRejeu(') > 0 && main.indexOf('lireRejeu(') < main.indexOf('d.ouvrirBase('), 'option lue avant la base');
     assert.match(main, /let comptes[^\n]*= rejeu === null \? \{ \.\.\.plan\.marqueur \} : \{ rejeu: 1, jours: rejeu \}/, 'comptes marqués même si le passage lève');
     assert.match(main, /const cloture = clotureDuPassage\(bilan, rejeu, !plan\.curseur\);/);
     assert.match(main, /clorePassage\(base\.db, passageId, cloture\)/);
@@ -1398,11 +1398,11 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
   it('main : brouillons branchés hors ombre seulement, modes des flux passés au passage, écriture seulement en mode envoi et jamais en rejeu', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    assert.match(main, /const brouillons = mode !== 'ombre' \? await brouillonsReels\(/);
+    assert.match(main, /const brouillons = mode !== 'ombre' \? await d\.brouillons\(base\.db, config\)/);
     assert.match(main, /executerPassage\([^;]*\bmode, modesFlux, apresDecision,/);
     // Lot L6 : l'objet d'écriture existe dans tout mode non rejeu (les envois manuels partent quel que soit le mode), jamais en rejeu ; les envois
     // automatiques (debutDePassage, executerDusSousControle) restent réservés au mode envoi ; hors envoi, seuls les envois manuels sont traités.
-    assert.match(main, /ecriture = rejeu === null \? await ecritureReelle\(/);
+    assert.match(main, /ecriture = rejeu === null \? await d\.ecriture\(base\.db, config, mode, \{ passageId, versionRouteur \}, d\.claude\(config\)\) : null;/);
     // Lot L7a : les étapes viennent de planDuPassage (testé à part) : debut 'envoi' en mode envoi, 'manuels' sinon, 'rien' pour le passage fil.
     assert.match(main, /const plan = planDuPassage\(choix, mode, rejeu\);/);
     assert.match(main, /if \(ecriture !== null && plan\.debut === 'envoi'\) ouverturesAvantEnvoi = await debutDePassage\(/);
@@ -1421,6 +1421,28 @@ describe('mode effectif par flux (phase 2) : plafond du passage, mode_<flux> en 
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
     assert.match(main, /await ecriture\?\.apresDecision\(c\)/);
+  });
+});
+
+describe('H0.1 : main injectable, branchements réels inchangés', () => {
+  const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
+  const reelles = source.slice(source.indexOf('export const DEPS_PASSAGE_REELLES'), source.indexOf('function passageManuelsSeuls('));
+  const main = source.slice(source.indexOf('export async function main('), source.indexOf('if (import.meta.main)'));
+  it('DEPS_PASSAGE_REELLES compose les vrais connecteurs, un pour un, comme main le faisait', () => {
+    assert.ok(reelles.length > 0);
+    assert.match(reelles, /ouvrirBase: \(c\) => ouvrir\(c\.DATABASE_URL\),/);
+    assert.match(reelles, /sources: \(c\) => sourcesReelles\(c\),/);
+    assert.match(reelles, /brouillons: \(db, c\) => brouillonsReels\(db, gmailDe\(c\)\),/);
+    assert.match(reelles, /ecriture: \(db, c, mode, passage, reponseBase\) => ecritureReelle\(db, \{\s*\.\.\.gmailDe\(c\),\s*futurlog: \{ baseUrl: c\.FUTURLOG_API_BASE_URL, merchantCode: c\.FUTURLOG_MERCHANT_CODE, login: c\.FUTURLOG_LOGIN, apiKey: c\.FUTURLOG_API_KEY \},\s*shopify: \{ handle: c\.SHOPIFY_STORE_HANDLE, clientId: c\.SHOPIFY_CLIENT_ID, clientSecret: c\.SHOPIFY_CLIENT_SECRET, version: c\.SHOPIFY_API_VERSION \},\s*\}, mode, passage, undefined, reponseBase\),/);
+    assert.match(reelles, /diffusion: \(db, c\) => diffusionReelle\(db, gmailDe\(c\)\),/);
+    assert.match(reelles, /claude: \(c\) => createClient\(c\.ANTHROPIC_API_KEY\),/);
+    assert.match(reelles, /resume: ecrireResume,/);
+    assert.match(source, /const gmailDe = \(c: Config\) => \(\{ boite: c\.SAV_MAILBOX, refreshToken: c\.GOOGLE_REFRESH_TOKEN, clientId: c\.GOOGLE_CLIENT_ID, clientSecret: c\.GOOGLE_CLIENT_SECRET \}\);/);
+  });
+  it('main ne lit plus process.env ni un connecteur réel en direct : tout passe par env et d ; le lancement garde les défauts réels', () => {
+    assert.match(main, /^export async function main\(argv: string\[\], env: Record<string, string \| undefined> = process\.env, d: DepsPassage = DEPS_PASSAGE_REELLES\)/);
+    assert.doesNotMatch(main.slice(main.indexOf('{')), /process\.env|sourcesReelles\(|brouillonsReels\(|ecritureReelle\(|diffusionReelle\(|createClient\(|ouvrir\(|ecrireResume/);
+    assert.match(source, /if \(import\.meta\.main\) \{\s*main\(process\.argv\.slice\(2\)\)\.then\(/);
   });
 });
 
@@ -1462,8 +1484,8 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
   it('le passage réel : ligne `passages` en ombre non planifiée, aucune liste de fils, aucun classifieur, aucun curseur, aucun état Futurlog, aucun envoi automatique', () => {
     assert.ok(runner.length > 0);
     assert.match(runner, /demarrerPassage\(base\.db, 'ombre', false, comptes\)/);
-    assert.match(runner, /ecritureReelle\(base\.db, \{[\s\S]*?\}, 'ombre', \{ passageId, versionRouteur: /);
-    assert.match(runner, /clorePuisControler\(\(\) => clorePassage\(base\.db, passageId, bilan\), null, controles, ecrireResume\)/);
+    assert.match(runner, /d\.ecriture\(base\.db, config, 'ombre', \{ passageId, versionRouteur: /);
+    assert.match(runner, /clorePuisControler\(\(\) => clorePassage\(base\.db, passageId, bilan\), null, controles, d\.resume\)/);
     assert.match(source, /export async function executerPassageManuels\([\s\S]*?const passageId = await d\.demarrer\(comptes\);[\s\S]*?comptes = await executerManuelsSeuls\(ecriture\)/);
     assert.doesNotMatch(runner, /executerPassage\(|stockageReel\(|sourcesReelles\(|lireCurseur\(|lireModesFlux\(|lireModeCron\(|brouillonsReels\(|apresDecision|executerDus|executerDusSousControle|debutDePassage|controleAvantEnvoi|listThreads|getThread|classifieur|ecrireEtatFil|garderEtatsFuturlog|requeteFilsManuelsEnAttente|clotureDuPassage|curseurs/i);
   });
@@ -1509,12 +1531,12 @@ describe('passage manuels seulement (lancé par l\'application, lot L6)', () => 
   });
 
   it('main : le passage manuels sort après le verrou, l\'interrupteur et les migrations, avant tout réglage de mode, tout curseur et toute source ; hors filtre horaire, jamais planifié', () => {
-    assert.match(main, /if \(choix === 'manuels'\) return await passageManuelsSeuls\(base, config\);/);
-    const ordre = ['verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', "if (choix === 'manuels') return await passageManuelsSeuls(", 'creneauDejaReussi(', 'modeDuPassage(choix', 'lireModesFlux(', 'lireCurseur(', 'sourcesReelles(', 'executerPassage(']
+    assert.match(main, /if \(choix === 'manuels'\) return await passageManuelsSeuls\(base, config, d\);/);
+    const ordre = ['verrouiller(', 'lireInterrupteur(', 'appliquerMigrations(', "if (choix === 'manuels') return await passageManuelsSeuls(", 'creneauDejaReussi(', 'modeDuPassage(choix', 'lireModesFlux(', 'lireCurseur(', 'd.sources(', 'executerPassage(']
       .map((x) => main.indexOf(x));
     assert.ok(ordre.every((i) => i > 0), String(ordre));
     assert.deepEqual([...ordre].sort((x, y) => x - y), ordre);
-    assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, process\.env\);/);
+    assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, env\);/);
     assert.deepEqual(passageModule.cadrageDuLancement('manuels', [], {}), { force: true, planifie: false });
     assert.match(main, /if \(await lireInterrupteur\(base\.db\)\)/);
   });
@@ -1818,7 +1840,7 @@ describe('lot L7a : passage `courant` (le mode en vigueur, lancé par l\'applica
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
     assert.match(main, /const mode = await modeDuPassage\(choix, \(\) => lireModeCron\(base\.db\)\);/);
-    assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, process\.env\);/);
+    assert.match(main, /const \{ force, planifie \} = cadrageDuLancement\(choix, argv, env\);/);
     assert.match(main, /const passageId = await demarrerPassage\(base\.db, mode, planifie, plan\.marqueur\);/);
     assert.match(main, /if \(passage === null && !force\)/);
   });
@@ -1996,10 +2018,10 @@ describe('lot L7a : passage `fil` (relance du flux pour un fil)', () => {
   it('main : la cible validée (lireFilCible) passe à executerPassage ; les étapes suivent planDuPassage ; le stockage réel lit les blocages', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    assert.match(main, /const filCible = lireFilCible\(argv, process\.env, choix\);/);
+    assert.match(main, /const filCible = lireFilCible\(argv, env, choix\);/);
     assert.match(main, /executerPassage\([^;]*\bfilsManuels, fil: filCible,/);
     assert.match(source, /blocagesRelance: \(filId\) => lireBlocagesRelance\(db, filId\),/);
-    assert.ok(main.indexOf('lireFilCible(') < main.indexOf('ouvrir('), 'identifiant validé avant la base');
+    assert.ok(main.indexOf('lireFilCible(') < main.indexOf('d.ouvrirBase('), 'identifiant validé avant la base');
   });
 });
 
@@ -2145,8 +2167,8 @@ describe('lot L9 : passage `campagne` (campagne SAV `relance` : les cibles, chac
   it('main : campagne validée avant la base, type relance vérifié avant toute ligne `passages`, cibles passées à executerPassage, issues écrites avant la clôture', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    assert.match(main, /const campagneCible = lireCampagneCible\(argv, process\.env, choix\);/);
-    assert.ok(main.indexOf('lireCampagneCible(') < main.indexOf('ouvrir('), 'identifiant validé avant la base');
+    assert.match(main, /const campagneCible = lireCampagneCible\(argv, env, choix\);/);
+    assert.ok(main.indexOf('lireCampagneCible(') < main.indexOf('d.ouvrirBase('), 'identifiant validé avant la base');
     assert.match(main, /if \(c === undefined \|\| c\.type !== 'relance'\) throw new Error\('campagne : inconnue ou pas une relance'\);/);
     assert.ok(main.indexOf("c.type !== 'relance'") < main.indexOf('demarrerPassage('), 'campagne vérifiée avant la ligne passages');
     assert.ok(main.indexOf('lireInterrupteur(') < main.indexOf('requeteCiblesARelancer('), 'interrupteur avant toute lecture des cibles');
@@ -2938,6 +2960,8 @@ describe('pièce non demandée : A et B lisent le texte ; la pièce, seulement p
 
   it('image en ligne nommée sans pièce jointe : A et B reçoivent exactement le texte et l\'objet que lit le routeur (entrée inchangée hors du chemin pièce)', async () => {
     const { decoderFil } = await import('../connectors/gmail.ts');
+    // Lot L2 (D-C10) : une image en ligne nommée de 30 Ko ou plus compte comme pièce (le texte lu reste le même) ; en dessous (logo, pastille), non.
+    for (const [taille, piece] of [[90000, true], [20000, false]] as const) {
     const brutEnLigne = {
       id: 'fli', historyId: '7', messages: [{
         id: 'mli1', labelIds: ['INBOX'], internalDate: String(Date.parse('2026-11-10T07:00:00Z')),
@@ -2946,7 +2970,7 @@ describe('pièce non demandée : A et B lisent le texte ; la pièce, seulement p
           headers: [{ name: 'From', value: `Cliente Test <${CLIENTE}>` }, { name: 'To', value: BOITE }, { name: 'Subject', value: 'Re:  Ma commande  15400  ' }, { name: 'Message-ID', value: '<mli1@exemple.test>' }],
           parts: [
             { partId: '0', mimeType: 'text/plain', headers: [], body: { data: b64('Bonjour, ma commande 15400 est arrivée cassée, voir [image: colis.jpg] ci-dessous, merci de me répondre rapidement.') } },
-            { partId: '1', mimeType: 'image/jpeg', filename: 'colis.jpg', headers: [{ name: 'Content-Disposition', value: 'inline; filename="colis.jpg"' }], body: { attachmentId: 'ANGli', size: 90000 } },
+            { partId: '1', mimeType: 'image/jpeg', filename: 'colis.jpg', headers: [{ name: 'Content-Disposition', value: 'inline; filename="colis.jpg"' }], body: { attachmentId: 'ANGli', size: taille } },
           ],
         },
       }],
@@ -2958,6 +2982,7 @@ describe('pièce non demandée : A et B lisent le texte ; la pièce, seulement p
       assert.match(r.texte, /voir \[image: colis\.jpg\] ci-dessous/, `texte ${r.qui} tel que lu par le routeur`);
       assert.equal(r.objet, 'Re:  Ma commande  15400', `objet ${r.qui} non replié`);
     }
-    assert.notEqual(m.f.enregistres[0]!.d.sortie.motif, 'piece_jointe_inattendue');
+    assert.equal(m.f.enregistres[0]!.d.sortie.motif === 'piece_jointe_inattendue', piece, `image en ligne de ${taille} octets`);
+    }
   });
 });

@@ -511,6 +511,29 @@ describe('onglet « Simulé » en base : parcours sur tous les rangs (lot 0)', {
     assert.deepEqual(resume(await rangsChaines([{ rang: 1, ecart: 'concordant' }])), ['seul', 1, null, null]);
   });
 
+  it('B23b une étape dite GRAVE par le juge v2 n\'est jamais « traitée seule » : concordante d\'après l\'écart v1, elle diverge (simulation et décision) ; le jugement suivant, moins grave, la rend au compte', async () => {
+    const grave = { versionJuge: 'juge-v2', verdictJuge: 'meme_processus', ecart: 'concordant' as const, codeEquipe: 'T19', gestesEquipe: [] as string[], substantielle: true, theme: 'sans_objet', issueEquipe: 'information', issueService: 'information', gravite: 'divergence_grave' as const, causeGravite: 'reponse_a_cote' as const };
+    // Simulation : concordante (v1), puis jugée grave par le juge v2.
+    const d = await demande();
+    const d1 = await humaine(d, 0, h(30));
+    await simule(d, 0, d1, { rang: 1 });
+    assert.deepEqual(resume(await parcoursDe(d)), ['seul', 1, null, null], 'avant le juge v2');
+    const [sim] = await b2.db.select({ id: simulations.id }).from(simulations).where(eq(simulations.filId, d.fils[0]!));
+    await b2.db.insert(concordances).values({ simulationId: sim!.id, ...grave, jugeLe: new Date(Date.now() + 60_000) });
+    assert.deepEqual(resume(await parcoursDe(d)), ['diverge', 1, 1, 'divergence'], 'grave : jamais « seul »');
+    // Une gravité plus légère au jugement suivant (le dernier jugement fait foi) : l'étape est de nouveau comptée.
+    await b2.db.insert(concordances).values({ simulationId: sim!.id, ...grave, versionJuge: 'juge-v3', gravite: 'meme_issue', causeGravite: 'meme_code', jugeLe: new Date(Date.now() + 120_000) });
+    assert.deepEqual(resume(await parcoursDe(d)), ['seul', 1, null, null], 'le dernier jugement n\'est plus grave');
+    // Décision lue (sans simulation) : même règle.
+    const r = await demande();
+    const r1 = await decide(r, 0, { motif: 'modele', le: h(30), route: 'modele_brow_x', code: 'T1' });
+    assert.equal((await parcoursDe(r)).issue, 'seul');
+    await b2.db.insert(concordances).values({ decisionId: r1, ...grave, jugeLe: new Date(Date.now() + 60_000) });
+    assert.equal((await parcoursDe(r)).issue, 'diverge', 'décision grave : jamais « seul »');
+    const parLigne = lireParcours(parcoursLu(await parcoursBrut(r)));
+    assert.equal(parLigne.etape, 1);
+  });
+
   it('B24 le dernier jugement fait foi (un jugement plus récent remplace l\'ancien) ; une réclamation lue en base reste à part', async () => {
     const d = await demande();
     const d1 = await humaine(d, 0, h(30));

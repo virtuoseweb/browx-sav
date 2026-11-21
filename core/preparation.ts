@@ -2,7 +2,7 @@
 // fiche SIMULÉE) et le réel (jobs/actions.ts apresDecision, fiche RÉELLE), pour que les deux ne divergent jamais. Aucun appel, aucune base.
 //  - gesteDeDecision : sur l'entrée que le routeur a vue et sa sortie SEULE (sortieDuRouteurSeul : un choix du moteur ne fait jamais naître un geste),
 //    une annulation ou une modification d'adresse (core/gestes.ts conclureGeste). Le renvoi naît d'un constat d'une personne, jamais d'un message.
-//  - ficheDeDecision : un remboursement conclu dû (core/remboursement.ts conclureRemboursement), voie 1 seule.
+//  - ficheDeDecision : un remboursement conclu dû (core/remboursement.ts conclureRemboursement), voie 1 seule, jamais sur le flux 2.
 // Identité : voie 1 seule (même adresse que la commande, expéditeur authentifié, sans Reply-To différent, n° fort). Commande lue par le routeur.
 import { conclureGeste } from './gestes.ts';
 import type { TypeGeste, VoieGeste } from './gestes.ts';
@@ -41,7 +41,10 @@ export function gesteDeDecision(
 
 // Montants : le « déjà remboursé » connu du routeur (la conclusion exige une commande sans remboursement, donc 0) ; les autres montants sont lus ensuite
 // par l'appelant (lecture Shopify des montants, sous budget en ombre).
+// Flux 2 (rétractation avec retour, D-F7 de h12/auto-futurlog.md) : aucune fiche. Le remboursement ne vient qu'après réception et contrôle du colis,
+// à la main (docs/flux-retractation.md §4 bis), et une fiche ouverte bloquerait la clôture du dossier (store/dossiers.ts).
 export function ficheDeDecision(entree: Entree | null | undefined, s: Sortie): { commande: string; regle: RegleRemboursement; montants: MontantsLus } | null {
+  if (s.route === 'flux_2') return null;
   if (entree === null || entree === undefined) return null;
   const numero = s.diagnostic.numeroRetenu;
   const c = numero === null ? undefined : entree.commandes[numero];

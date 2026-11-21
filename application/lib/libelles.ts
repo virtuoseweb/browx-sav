@@ -117,6 +117,12 @@ const MOTIFS: Record<string, string> = {
   moins_de_3_mots: 'Message trop court',
   reponse_attendue_sans_piece: 'Pièces attendues, réponse sans pièce',
   reponse_apres_modele: 'Réponse à un de nos messages',
+  // Réclamation ouverte (série 5, T66) : point d'avancement envoyé une fois, ou la demande revient à l'équipe.
+  reclamation_en_cours: 'Réclamation en cours : point d’avancement',
+  reclamation_deja_repondue: 'Réclamation déjà répondue une fois',
+  reclamation_mail_futurlog_recu: 'Futurlog a répondu à la réclamation',
+  reclamation_commande_non_ancree: 'Réclamation : n° de commande pas sûr',
+  reclamation_ouverte_autre_demande: 'Réclamation ouverte, autre demande',
   // Classification
   classification_absente: 'Classification manquante',
   intention_inconnue: 'Demande hors de la liste connue',

@@ -7,6 +7,7 @@ import { ACTIONS_TRAVAIL, cleLue, conclusions, conclusionsDesLignes, rapportConc
 import { versionsCourantes } from '../../store/mesure-simulations.ts';
 import type { LigneMesureSimulation } from '../../store/revue-simulations.ts';
 import type { BilanParcours } from './simule.ts';
+import { MISE_EN_SERVICE } from './vocabulaire-simulations.ts';
 
 let n = 0;
 interface Opt { gravite?: string; cause?: string; code?: string; subst?: boolean; theme?: string; issueEquipe?: string; issueService?: string; processus?: string; intention?: string; version?: string }
@@ -108,12 +109,23 @@ describe('conclusions de la mesure du juge', () => {
     assert.doesNotMatch(r, /pas encore mesuré/, 'une version du juge existe : pas de mention');
   });
 
-  it('rapport sans version du juge : chacune des quatre listes du juge dit « pas encore mesuré » comme la page, jamais « aucun » ; les deux autres disent « aucun »', () => {
+  it('rapport sans version du juge : chacune des quatre listes du juge dit « pas encore mesuré » comme la page, jamais « aucun » ; les deux autres disent « aucune » (listes féminines)', () => {
     const r = rapportConclusions(calculer([], BILAN, null));
     const sous = (titre: string) => r.split(`## ${titre}\n\n`)[1]!.split('\n')[0];
     for (const titre of ['Modèles manquants', 'Modèles existants non choisis par le service', 'Entrées de base manquantes', 'Divergences à vérifier']) assert.equal(sous(titre), '- pas encore mesuré', titre);
-    for (const titre of ['Valeurs à renseigner', 'Lectures incertaines']) assert.equal(sous(titre), '- aucun', titre);
+    for (const titre of ['Valeurs à renseigner', 'Lectures incertaines']) assert.equal(sous(titre), '- aucune', titre);
     assert.equal(sous('Liste de travail'), '- pas encore mesuré');
+  });
+
+  it('« aucun » s\'accorde avec la liste, page et export : masculin pour les modèles, féminin pour les entrées, valeurs, lectures et divergences', () => {
+    const r = rapportConclusions(calculer([ligne({ route: 'modele_brow_x', c: { gravite: 'meme_issue', cause: 'meme_code' } })], BILAN, 'jv2'));
+    const sous = (titre: string) => r.split(`## ${titre}\n\n`)[1]!.split('\n')[0];
+    for (const titre of ['Modèles manquants', 'Modèles existants non choisis par le service']) assert.equal(sous(titre), '- aucun', titre);
+    for (const titre of ['Entrées de base manquantes', 'Valeurs à renseigner', 'Lectures incertaines', 'Divergences à vérifier']) assert.equal(sous(titre), '- aucune', titre);
+    assert.equal(sous('Liste de travail'), '- aucune');
+    // La page lit le même accord par les mêmes identifiants (data-conclusions-vide) : un seul genre par liste.
+    for (const id of ['modeles-manquants', 'modeles-non-choisis']) assert.equal(MISE_EN_SERVICE.conclusionsAucunDe(id), 'aucun', id);
+    for (const id of ['entrees-manquantes', 'valeurs', 'lectures-incertaines', 'divergences']) assert.equal(MISE_EN_SERVICE.conclusionsAucunDe(id), 'aucune', id);
   });
 
   it('rapport : une clé composée se lit « · » comme sur la page, jamais « ? » (réservé au champ inconnu)', () => {

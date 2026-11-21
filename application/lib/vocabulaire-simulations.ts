@@ -10,6 +10,8 @@ export const CARTE = {
   // Juge v2 (H12 e, lot J5 partiel) : sous la ligne « Écart ».
   controleGrave: 'À vérifier : le service aurait sans doute fait autrement que vous. Votre avis nous aide.',
   controleBenigne: 'Petite différence avec votre réponse, sans gravité.',
+  // Étape tirée par l'échantillon de la semaine (store/mesure-juge.ts cartesAVerifier) : le service et votre équipe ont fait la même chose, mais c'est cette étape-ci, et pas une autre de la demande, qu'on vous demande de juger.
+  controleEchantillon: 'À vérifier cette semaine : c’est cette étape qu’il faut juger, le service semble avoir fait comme vous. Dites si c’est juste ou à corriger.',
   // Une phrase sur ce que c'est, une sur ce que ça n'est pas.
   introduction: 'Juste avant chaque réponse de votre équipe, le service rejoue sa décision. Rien n’est envoyé et aucun brouillon n’est créé. Vos avis servent à mesurer le service avant qu’il réponde seul.',
   titreSimulation: 'Ce que le service aurait fait',
@@ -141,6 +143,10 @@ export const TYPES_EQUIPE: Record<Attendu, string> = {
   rien: 'Ne rien faire',
 };
 export const libelleType = (code: string): string | null => (Object.hasOwn(TYPES_EQUIPE, code) ? TYPES_EQUIPE[code as Attendu] : null);
+// Réponse que le routeur peut envoyer sans que l'équipe puisse l'attendre dans un avis (hors de ATTENDUS, donc de la contrainte avis_attendu) : T66, point
+// d'avancement d'une réclamation ouverte (lot conversation L2). Elle n'apparaît que sur une carte simulée ou décidée.
+export const TYPES_SANS_ATTENDU: Readonly<Record<string, string>> = { T66: 'Réclamation en cours : point d’avancement' };
+export const libelleReponse = (code: string): string | null => libelleType(code) ?? (Object.hasOwn(TYPES_SANS_ATTENDU, code) ? TYPES_SANS_ATTENDU[code]! : null);
 
 // Où la chaîne de lecture s'est arrêtée (diag.etape du routeur, core/route.ts) : un mot par étape, jamais le code.
 export const ETAPES_EQUIPE: Record<string, string> = {
@@ -342,7 +348,10 @@ export const MISE_EN_SERVICE = {
   travailTitre: 'Liste de travail',
   travailColonnes: ['Action', 'Clé', 'Demandes', 'Étapes', 'Exemples', 'Preuve'],
   travailVide: 'Rien à faire d’après la mesure actuelle.',
+  // « aucun » s'accorde avec la liste : les listes dites au féminin (entrées, valeurs, lectures, divergences) disent « aucune », page et export.
   conclusionsAucun: 'aucun',
+  conclusionsAucune: 'aucune',
+  conclusionsAucunDe: (id: string): string => (['entrees-manquantes', 'valeurs', 'lectures-incertaines', 'divergences'].includes(id) ? 'aucune' : 'aucun'),
   nePermetPas: 'Ce que la mesure ne permet pas encore : lever une garde ou changer une route. Il faut d’abord un juge jugé fiable, puis les critères de levée écrits dans docs/decisions-delegation.md, validés par Simon.',
   frequents: 'Écarts fréquents',
   evolution: 'Évolution par version du routeur',

@@ -10,7 +10,7 @@ import 'server-only';
 import { auth } from '../../../../auth.ts';
 import { base } from '../../../../lib/base.ts';
 import { CartesService } from '../../../../components/carte-service.tsx';
-import { carteVue } from '../../../../lib/simulation-carte.ts';
+import { carteVue, echantillonDe } from '../../../../lib/simulation-carte.ts';
 import { exceptionsATraiter } from '../../../../lib/conversation.ts';
 import { jetonDeclencheur } from '../../../../lib/declencheur.ts';
 import { faitsDeLaDemande, marquesDesDecisions, traitementsDesDemandes } from '../../../../lib/demandes-base.ts';
@@ -25,6 +25,7 @@ import { DOSSIER_MODELES_APP } from '../../../../lib/dossier-modeles.ts';
 import { modelesDesCartes } from '../../../../lib/modeles-cartes.ts';
 import { retourAvis } from '../../../../lib/simulation-carte.ts';
 import { lireCartes } from '../../../../../store/revue-simulations.ts';
+import { lireCartesAVerifier } from '../../../../lib/simule-base.ts';
 import { etatsFuturlogDe } from '../../../../../store/etats-futurlog.ts';
 import { etatsMain } from '../../../../../store/reglages.ts';
 import { lireFaitsFreres, motifFreres } from '../../../../../store/relance-fil.ts';
@@ -236,9 +237,11 @@ export default async function Demande({ params, searchParams }: { params: Promis
   const decisionsLues = lues.flatMap((x) => (x.cible.genre === 'decision' ? [{ id: x.cible.id, le: x.le, filId: x.filId, motif: x.motif, messageGmail: x.messageGmail }] : []));
   // Lot L3 : « Ce qui manque pour qu'il réponde seul » et « Voir la réponse que le service aurait écrite » ne s'affichent que sur la carte la plus récente,
   // et seulement si CETTE carte est une demande laissée : la raison est la sienne (son motif, son fil), jamais celle d'une autre conversation de la demande.
+  // Étapes de l'échantillon de la semaine (même source que le filtre « À vérifier ») : marquées tant qu'aucun avis n'est donné ; lecture en échec : aucune marque.
+  const echantillon = echantillonDe(await lireCartesAVerifier(db, new Date()).catch(() => []));
   const cartes = lues.map((c, i) => {
     const dejaLu = filDejaLu({ id: c.cible.genre === 'decision' ? c.cible.id : -1, le: c.le, filId: c.filId }, decisionsLues);
-    const v = carteVue(c, modeles, adresse, dejaLu);
+    const v = carteVue(c, modeles, adresse, dejaLu, echantillon);
     return i === lues.length - 1 ? v : { ...v, manque: null };
   });
   const laisseeParLaCarte = cartes.length > 0 && cartes[cartes.length - 1]!.manque !== null;

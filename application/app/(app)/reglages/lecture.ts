@@ -1,7 +1,6 @@
 // Toutes les lectures de /reglages en une fois (conception `h12/reglages-h13.md` §6, §7). Aucune ne lève : chaque lecture en échec rend null et la
-// page le dit à sa place (jamais un zéro inventé, jamais la page d'erreur parce que la base ne répond pas). Les trois clés lues hors de
-// CLES_REGLABLES le sont par la fonction de leur lecteur (store/conversations.ts delaisDeValeurs, store/appels-ia.ts plafondDeValeur, l'interrupteur
-// de store/ombre-humain.ts) : en lecture seule ici.
+// page le dit à sa place (jamais un zéro inventé, jamais la page d'erreur parce que la base ne répond pas). La clé lue hors de
+// CLES_REGLABLES (le plafond de dépense) l'est par la fonction de son lecteur (store/appels-ia.ts plafondDeValeur) : en lecture seule ici.
 import { count, eq, inArray, sql } from 'drizzle-orm';
 import { base } from '../../../lib/base.ts';
 import { jetonDeclencheur } from '../../../lib/declencheur.ts';
@@ -13,7 +12,6 @@ import type { PhraseEtat } from '../../../lib/etat-service.ts';
 import { comptesDuJour, jourDeParis } from '../../../../store/agent.ts';
 import { lireCouts, plafondDeValeur as plafondCoutDeValeur } from '../../../../store/appels-ia.ts';
 import { compterAVerifier } from '../../../../store/connaissance.ts';
-import { CLES_DELAIS, delaisDeValeurs } from '../../../../store/conversations.ts';
 import { nombreAConfirmer } from '../../../../store/gestes.ts';
 import { modelesEffectifs } from '../../../../store/modeles.ts';
 import { nombreAValider } from '../../../../store/remboursements.ts';
@@ -44,12 +42,9 @@ const ou = <T>(p: Promise<T>): Promise<T | null> => p.then((v) => v, () => null)
 async function horsListe(): Promise<Record<string, ReglageAffiche>> {
   const lignes = await base().db.select({ cle: parametres.cle, valeur: parametres.valeur }).from(parametres).where(inArray(parametres.cle, [...CLES_HORS_LISTE]));
   const v = (k: string): string | null => lignes.find((l) => l.cle === k)?.valeur ?? null;
-  const delais = delaisDeValeurs(v);
   const cout = v('plafond_cout_mensuel_usd');
   const effective: Record<string, string | null> = {
     plafond_cout_mensuel_usd: cout === null || cout === '0' ? 'aucun' : (() => { const n = plafondCoutDeValeur(cout); return n === null ? null : String(n); })(),
-    [CLES_DELAIS.cloture]: String(delais.cloture),
-    [CLES_DELAIS.fin]: delais.fin,
   };
   return Object.fromEntries(CLES_HORS_LISTE.map((cle) => [cle, { cle, brute: v(cle), effective: effective[cle] ?? null }]));
 }

@@ -31,8 +31,8 @@ import {
   ouvertDeValeur, positionGesteDeValeur, recherchesParExecutionDeValeur,
 } from './connaissance-reglages.ts';
 import {
-  CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT, CLE_REMBOURSEMENT_PERIMETRE,
-  CLE_RENVOI_APRES_PERTE, disjoncteurGestesOuvert, ecritureProtegee, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur,
+  CLES_DEUX_POSITIONS, CLES_GESTES, CLES_GESTES_LISTE, CLES_PLAFONDS, CLES_PLAFONDS_BASE, CLES_PREUVES_LISTE, CLE_CLOTURE_FORMULE, CLE_DISJONCTEUR_GESTES, CLE_GESTE_REMBOURSEMENT,
+  CLE_RELANCE_CLIENTE, CLE_REMBOURSEMENT_PERIMETRE, CLE_RENVOI_APRES_PERTE, CLE_REPONSE_RECLAMATION, deuxPositionsDeValeur, disjoncteurGestesOuvert, ecritureProtegee, perimetreRemboursementDeValeur, plafondActionDeValeur, plafondBaseDeValeur, positionDeValeur,
   preuveDeValeur, renvoiApresPerteDeValeur,
 } from '../core/gestes-positions.ts';
 
@@ -91,6 +91,14 @@ export { CLE_ECHEANCES };
 // REGLAGES-DELAIS-ECRAN : délai de la relance unique à la cliente, en jours ouvrés (1 à 30, défaut 4 du registre ; store/conversations.ts lireDelais).
 // Réglable par toute l'équipe (H9 : les règles du dossier sont modifiables par l'équipe ; aucun envoi n'en dépend tant que la relance reste en ombre).
 export const CLE_DELAI_RELANCE = CLES_DELAIS.relance;
+// Seconde échéance (`cloture_apres_relance_jours_ouvres`, 1 à 30, défaut 4) : réglable par toute l'équipe, comme le délai de relance, car un délai ne fait
+// partir aucun e-mail seul (la relance dépend de `relance_cliente`). `fin_attente_sans_reponse` (issue de la seconde échéance, après une relance réelle) :
+// `equipe` rend la conversation à l'équipe (arrêt), `clore` la ferme seule (défaut de docs/decisions-delegation.md, départ : administration).
+export const CLE_DELAI_CLOTURE = CLES_DELAIS.cloture;
+export const CLE_FIN_ATTENTE = CLES_DELAIS.fin;
+// Réponses de la conversation (lot L3, core/gestes-positions.ts) : `relance_cliente`, `reponse_reclamation_en_cours`, `cloture_sur_remerciement`, à deux
+// positions (`coupe` par défaut ; `auto` : administration, panneau renforcé, journal ; couper : équipe).
+export { CLES_DEUX_POSITIONS, CLE_CLOTURE_FORMULE, CLE_RELANCE_CLIENTE, CLE_REPONSE_RECLAMATION };
 // Base de connaissance (H12 c et d, lot K0, store/connaissance.ts) : jobs des fiches Shopify et de la recherche web, mesure en ombre, et position du
 // geste « réponse tirée de la base » (H12 f : coupé, préparé puis confirmé, automatique). Tous absents = coupés. Les cinq `connaissance_*` font
 // travailler l'IA, lire Shopify ou lire la boîte Gmail (`connaissance_boite_active`, H12 h) : réservés à l'administration dans les deux sens. `geste_reponse_base` : l'équipe baisse (coupe), l'administration
@@ -121,7 +129,7 @@ const estClePreuve = (cle: string): boolean => CLES_PREUVES_LISTE.includes(cle);
 const estClePlafondBase = (cle: string): boolean => CLES_PLAFONDS_BASE.includes(cle);
 export const CLES_REGLABLES: readonly string[] = [
   ...CLES_SIMPLES, ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`), ...CLES_AGENT, CLE_ENQUETE, CLE_PROPOSITION, CLE_SOUS_CATEGORIE,
-  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
+  CLE_LECTURE_PIECES, CLE_FILS_REJOUES, CLE_MOTEUR, CLE_ECHEANCES, CLE_DELAI_RELANCE, CLE_DELAI_CLOTURE, CLE_FIN_ATTENTE, ...CLES_DEUX_POSITIONS, ...CLES_CONNAISSANCE, CLE_VALEURS_RELECTURE, CLE_JUGE, ...CLES_GESTES_LISTE,
   CLE_GESTE_REMBOURSEMENT, ...CLES_PLAFONDS, ...CLES_PREUVES_LISTE, CLE_DISJONCTEUR_GESTES, CLE_RENVOI_APRES_PERTE, ...CLES_PLAFONDS_BASE, CLE_REMBOURSEMENT_PERIMETRE,
 ];
 const estCleAgent = (cle: string): boolean => (CLES_AGENT as readonly string[]).includes(cle);
@@ -162,7 +170,10 @@ export function valeurEffective(cle: string, brute: string | null): string {
   if (cle === CLE_REMBOURSEMENT_PERIMETRE) return perimetreRemboursementDeValeur(brute);
   if (cle === CLE_RECHERCHES_EXEC) return String(recherchesParExecutionDeValeur(brute));
   if ((CLES_CONNAISSANCE_ADMIN as readonly string[]).includes(cle)) return ouvertDeValeur(brute) ? 'oui' : 'non';
+  if (CLES_DEUX_POSITIONS.includes(cle)) return deuxPositionsDeValeur(cle, brute);
   if (cle === CLE_DELAI_RELANCE) return String(delaisDeValeurs((c) => (c === cle ? brute : null)).relance);
+  if (cle === CLE_DELAI_CLOTURE) return String(delaisDeValeurs((c) => (c === cle ? brute : null)).cloture);
+  if (cle === CLE_FIN_ATTENTE) return delaisDeValeurs((c) => (c === cle ? brute : null)).fin;
   if (cle === CLE_LECTURE_PIECES) return lectureOuverte(brute) ? 'oui' : 'non';
   if (cle === CLE_FILS_REJOUES) return String(ombreFilsDeValeur(brute));
   if (cle === 'interrupteur_arret') return interrupteurDeValeur(brute) ? 'oui' : 'non';
@@ -210,7 +221,10 @@ export function sensDuChangement(cle: string, avant: string | null, apres: strin
       return 'depart'; // avant illisible : réservé
     }
   }
-  if (cle === CLE_DELAI_RELANCE) return 'arret'; // permis à l'équipe dans les deux sens : un délai ne fait partir aucun e-mail (relance en ombre)
+  if (CLES_DEUX_POSITIONS.includes(cle)) return apres === 'coupe' ? 'arret' : 'depart'; // l'équipe coupe ; `auto` : administration, panneau renforcé
+  if (cle === CLE_FIN_ATTENTE) return apres === 'equipe' ? 'arret' : 'depart'; // rendre à l'équipe : arrêt ; `clore` (la conversation se ferme seule) : administration
+  // Permis à l'équipe dans les deux sens : un délai ne fait partir aucun e-mail seul (la relance dépend de `relance_cliente`).
+  if (cle === CLE_DELAI_RELANCE || cle === CLE_DELAI_CLOTURE) return 'arret';
   if (cle === 'interrupteur_arret') return apres === 'oui' ? 'arret' : 'depart';
   if (cle === 'envoi_actif' || cle === 'envoi_manuel_actif' || cle === 'alertes_actives') return apres === 'non' ? 'arret' : 'depart';
   if (cle.startsWith('mode_')) return apres === 'ombre' ? 'arret' : 'depart'; // mode_cron compris : le plafond du planifié se baisse à ombre seulement

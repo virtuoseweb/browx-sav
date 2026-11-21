@@ -296,7 +296,7 @@ describe('lot 1 : signature ✨ des modèles clients (G2)', () => {
   it('rendu de chaque code de MODELES : corps terminé par « Professionnel ✨ »', () => {
     const codes = Object.keys(MODELES) as CodeMessage[];
     assert.ok(codes.length >= 16, `codes : ${codes.join(',')}`);
-    for (const code of codes) assert.ok(rendreMessage(code, EXEMPLE_MESSAGE).corps.endsWith('Professionnel ✨'), code);
+    for (const code of codes) assert.ok(rendreMessage(code, code === 'T66' ? { ...EXEMPLE_MESSAGE, variante: 'F1' } : EXEMPLE_MESSAGE).corps.endsWith('Professionnel ✨'), code);
   });
 
   it('validerModele : un message sans la signature ✨ est refusé (signature_absente) ; un ticket Futurlog n\'exige rien', () => {

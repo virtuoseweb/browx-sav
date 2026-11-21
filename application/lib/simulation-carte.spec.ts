@@ -4,16 +4,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import type { CarteLue } from '../../store/revue-simulations.ts';
+import { cartesAVerifier } from '../../store/mesure-juge.ts';
+import { versionsCourantes } from '../../store/mesure-simulations.ts';
+import type { CarteLue, LigneMesureSimulation } from '../../store/revue-simulations.ts';
 import { trouverMotsInterdits } from './mots-equipe.ts';
-import { ajouterJoursOuvres, carteVue } from './simulation-carte.ts';
+import { ajouterJoursOuvres, carteVue, echantillonDe } from './simulation-carte.ts';
 import { CARTE, ECARTS_EQUIPE, libelleVariableCarte } from './vocabulaire-simulations.ts';
 import type { CarteVue, Geste, SegmentRendu } from './simulation-carte.ts';
 
 const md = (f: string): string => readFileSync(new URL(`../../templates/${f}`, import.meta.url), 'utf8');
 const MODELES: Record<string, string | null> = {
   T1: md('client-colisee-en-attente.fr.md'), T3: md('client-retractation-retour.fr.md'), T6: md('client-livre-non-recu-numero.fr.md'), T11: md('client-colis-en-acheminement.fr.md'),
-  F1: md('futurlog-ticket-reclamation.md'), F5: md('futurlog-livre-non-recu-relance.md'), T4: md('client-erreur-produit-justificatifs.fr.md'), T7: md('client-livre-non-recu-verifications.fr.md'),
+  F1: md('futurlog-ticket-reclamation.md'), F5: md('futurlog-livre-non-recu-relance.md'), T4: md('client-erreur-produit-justificatifs.fr.md'), T7: md('client-livre-non-recu-verifications.fr.md'), T66: md('client-delai-reclamation.fr.md'),
 };
 const texte = (segs: SegmentRendu[] | null): string => (segs ?? []).map((s) => ('texte' in s ? s.texte : s.valeur ?? `{${s.variable}}`)).join('');
 const corps = (g: Geste): string => texte(g.texte?.corps ?? null);
@@ -25,6 +27,10 @@ const carte = (p: Partial<CarteLue> = {}): CarteLue => ({
   numeroRetenu: '#15400', prenomPresent: true, variante: null, etape: 'table', signaux: [], familles: [], identiteConfirmee: true, clientConnu: null, retrouvePar: null,
   categorieFormulaire: null, sansClassifieur: false, agi: { envoye: false, ticket: false, brouillon: false }, reponseEquipeLe: new Date('2026-11-13T10:00:00Z'), reponseEquipe: true, reponseEquipeGmailId: 'f-e1',
   concordance: null, avis: [], ...p,
+});
+const ligneMesure = (id: number): LigneMesureSimulation => ({
+  cible: { genre: 'simulation', id: 1000 + id }, filId: `f${id}`, dossierId: id, flux: 'flux_1', route: 'modele_brow_x', codeMessage: 'T1', actions: [], regle: 'R4', motif: 'm', version: 'v2', rang: 1,
+  le: new Date('2026-11-14T10:00:00Z'), avis: [], concordance: null,
 });
 const vue = (c: CarteLue, moi = 'moi@exemple.test'): CarteVue => carteVue(c, MODELES, moi);
 
@@ -41,6 +47,14 @@ describe('réponse rendue', () => {
     assert.equal(g.texte!.objet, null, 'réponse dans le fil : pas d\'objet propre');
     assert.equal(v.sortie, 'Rien n’est parti : c’est une simulation.');
     assert.equal(v.titre, 'Ce que le service aurait fait');
+  });
+  it('T66 (point d\'avancement d\'une réclamation, hors des réponses attendues d\'un avis) : une réponse rendue, en mots d\'équipe, sans code', () => {
+    const v = vue(carte({ codeMessage: 'T66', flux: 'flux_1', variante: 'F1' }));
+    assert.equal(v.headline, 'Le service aurait répondu : réclamation en cours : point d’avancement.');
+    assert.equal(v.gestes.length, 1);
+    assert.equal(v.gestes[0]!.genre, 'reponse');
+    assert.match(corps(v.gestes[0]!), /^Bonjour \{prenom\},/);
+    assert.deepEqual(trouverMotsInterdits(v.headline).map((m) => m.mot), []);
   });
   it('sans prénom utilisable : « Bonjour, » (même règle que l\'envoi)', () => {
     const g = vue(carte({ prenomPresent: false })).gestes[0]!;
@@ -200,6 +214,25 @@ describe('faits, comparaison, avis', () => {
     for (const c of ['non_classee', 'equipe_a_demande']) assert.equal(g('divergence_benigne', [], c), null, c);
     for (const x of ['meme_issue', 'issue_compatible', 'laisse', 'non_comparable']) assert.equal(g(x), null, x);
     for (const p of [CARTE.controleGrave, CARTE.controleBenigne]) assert.deepEqual(trouverMotsInterdits(p).map((m) => m.mot), [], p);
+  });
+  // Une demande ouverte depuis « À vérifier » dit quelle étape juger : l'étape de l'échantillon de la semaine (même source que cartesAVerifier).
+  it('échantillon de la semaine : seule l\'étape tirée est marquée, tant qu\'elle n\'a pas d\'avis ; jamais une grave, une autre étape ni une version ancienne du juge', () => {
+    const lignes = Array.from({ length: 8 }, (_, i) => ({ ...ligneMesure(i + 1), concordance: { ...conc('concordant'), versionJuge: 'jv2', gravite: 'meme_issue' as const, causeGravite: 'meme_code' as const, jugeLe: new Date('2026-11-10T10:00:00Z') } }));
+    const cartes = cartesAVerifier(lignes, versionsCourantes(lignes), 'jv2', '2026-S47');
+    assert.equal(cartes.length, 5);
+    const marquees = echantillonDe(cartes);
+    assert.deepEqual([...marquees].sort(), cartes.map((x) => `${x.cible.genre}-${x.cible.id}`).sort(), 'exactement les cartes de l\'échantillon');
+    assert.equal(echantillonDe([{ cible: { genre: 'simulation', id: 9 }, raison: 'grave' }]).size, 0, 'une grave n\'est pas de l\'échantillon');
+    const v = (id: number, o: Partial<CarteLue> = {}, courante = true, ech: ReadonlySet<string> = marquees) =>
+      carteVue(carte({ cible: { genre: 'simulation', id }, codeMessage: 'T1', concordance: { ...conc('concordant'), gravite: 'meme_issue' as never, causeGravite: 'meme_code' as never, courante }, ...o }), MODELES, 'moi@exemple.test', false, ech).comparaison!.controle;
+    const tiree = cartes[0]!.cible.id;
+    const autre = lignes.map((l) => l.cible.id).find((id) => !cartes.some((x) => x.cible.id === id))!;
+    assert.equal(v(tiree), CARTE.controleEchantillon, 'l\'étape tirée est marquée');
+    assert.equal(v(autre), null, 'une autre étape de la même demande ne l\'est pas');
+    assert.equal(v(tiree, { avis: [{ auteur: 'autre@b.test', verdict: 'juste', attendu: null, note: null, modifieLe: new Date() }] as never }), null, 'un avis donné : plus marquée');
+    assert.equal(v(tiree, {}, false), null, 'ancienne version du juge : hors de la mesure');
+    assert.equal(v(tiree, {}, true, new Set()), null, 'sans échantillon passé : aucune marque');
+    assert.deepEqual(trouverMotsInterdits(CARTE.controleEchantillon).map((m) => m.mot), []);
   });
   // Juge v2 : la ligne « Écart » découle de la gravité ; jamais « la même chose » au-dessus de « aurait sans doute fait autrement » ou d'une petite différence.
   it('contrôle : grave ou bénigne, la ligne « Écart » ne dit jamais « la même chose » ; une carte jugée par une ancienne version du juge n\'a pas de phrase de contrôle', () => {

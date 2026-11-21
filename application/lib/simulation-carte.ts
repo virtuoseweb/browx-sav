@@ -14,7 +14,7 @@ import { raisonLaissee } from './demandes.ts';
 import { RAISONS_SIMULEES, estRaisonGenerique, raisonExacte, raisonSimulee } from './vocabulaire-categories.ts';
 import { IDENTITE } from './vocabulaire-identite.ts';
 import {
-  CARTE, ECARTS_EQUIPE, ETAPES_EQUIPE, MOTIFS_REPONSE, PROCESSUS_EQUIPE, TYPES_EQUIPE, libelleType, libelleVariableCarte, reglesEquipe,
+  CARTE, ECARTS_EQUIPE, ETAPES_EQUIPE, MOTIFS_REPONSE, PROCESSUS_EQUIPE, TYPES_EQUIPE, libelleReponse, libelleType, libelleVariableCarte, reglesEquipe,
 } from './vocabulaire-simulations.ts';
 
 // `libelle` vide : le texte du modèle nomme déjà la variable juste avant (« N° de suivi : {tracking_number} ») ; seul « lu à l'envoi » s'affiche.
@@ -169,8 +169,9 @@ const sujetFuturlog = (code: keyof typeof TYPES_EQUIPE): string => TYPES_EQUIPE[
 
 function gestesDe(c: CarteLue, reel: boolean, md: (code: string) => string | null): Geste[] {
   const g: Geste[] = [];
-  if (c.codeMessage !== null && Object.hasOwn(TYPES_EQUIPE, c.codeMessage)) {
-    g.push({ genre: 'reponse', phrase: CARTE.repondu(TYPES_EQUIPE[c.codeMessage].toLocaleLowerCase('fr-FR'), reel), ...rendre(c.codeMessage, md(c.codeMessage), c) });
+  const reponse = c.codeMessage === null ? null : libelleReponse(c.codeMessage);
+  if (c.codeMessage !== null && reponse !== null) {
+    g.push({ genre: 'reponse', phrase: CARTE.repondu(reponse.toLocaleLowerCase('fr-FR'), reel), ...rendre(c.codeMessage, md(c.codeMessage), c) });
   }
   for (const a of c.actions) {
     if ((GESTES_TICKET as readonly string[]).includes(a) && Object.hasOwn(TYPES_EQUIPE, a)) {
@@ -187,7 +188,8 @@ const avisVue = (a: AvisLu): AvisVue => ({ auteur: a.auteur, verdict: a.verdict,
 
 // `modeles` : texte (.md) actif de chaque code, tel que la page l'a lu (null : illisible). `moi` : adresse de la personne connectée, en minuscules.
 // `dejaLu` : une décision antérieure du même fil a déjà lu le message (lib/demandes.ts, filDejaLu) ; le motif `fil_humain` ne dit alors plus « avant ma lecture ».
-export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | null>>, moi: string, dejaLu = false): CarteVue {
+// `echantillon` : clés (`simulation-12`) des étapes tirées par l'échantillon de la semaine (echantillonDe, même source que le filtre « À vérifier »). Sans lui, aucune carte n'est marquée.
+export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | null>>, moi: string, dejaLu = false, echantillon: ReadonlySet<string> = new Set()): CarteVue {
   const reel = c.cible.genre === 'decision';
   const md = (code: string): string | null => (Object.hasOwn(modeles, code) ? modeles[code]! : null);
   const aujourdhui = c.routeAujourdhui;
@@ -231,7 +233,9 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     // Une grave sans avis demande un avis ; une bénigne classée le dit ; rien pour une cause à revoir (non classée, équipe qui demande), ni pour les autres.
     controle: !c.concordance.courante ? null
       : g === 'divergence_grave' && c.avis.length === 0 ? CARTE.controleGrave
-        : g === 'divergence_benigne' && c.concordance.causeGravite !== null && (CAUSES_BENIGNES_CLASSEES as readonly string[]).includes(c.concordance.causeGravite) ? CARTE.controleBenigne : null,
+        : g === 'divergence_benigne' && c.concordance.causeGravite !== null && (CAUSES_BENIGNES_CLASSEES as readonly string[]).includes(c.concordance.causeGravite) ? CARTE.controleBenigne
+          // Étape de l'échantillon : une demande ouverte depuis « À vérifier » dit quelle étape juger ; marquée tant qu'aucun avis n'est donné.
+          : (g === 'meme_issue' || g === 'issue_compatible') && c.avis.length === 0 && echantillon.has(`${c.cible.genre}-${c.cible.id}`) ? CARTE.controleEchantillon : null,
   };
   const rang = c.cible.genre === 'simulation' ? c.rang : null;
   const mon = c.avis.find((a) => a.auteur === moi);
@@ -249,6 +253,10 @@ export function carteVue(c: CarteLue, modeles: Readonly<Record<string, string | 
     sortie, comparaison, reponseLe: reel ? null : c.reponseEquipeLe, avis: { mon: mon === undefined ? null : avisVue(mon), autres: c.avis.filter((a) => a.auteur !== moi).length },
   };
 }
+
+// Clés des étapes de l'échantillon de la semaine, d'après les cartes à vérifier de la mesure (store/mesure-juge.ts cartesAVerifier) : une seule source.
+export const echantillonDe = (cartes: readonly { cible: { genre: string; id: number }; raison: string }[]): ReadonlySet<string> =>
+  new Set(cartes.filter((x) => x.raison === 'echantillon').map((x) => `${x.cible.genre}-${x.cible.id}`));
 
 // --- Retour de l'avis (adresse de la page après la server action) ---
 

@@ -544,6 +544,8 @@ td.td-court .rangee { flex-wrap: nowrap; }
   .segmente a { height: 44px; min-width: 44px; justify-content: center; }
   /* Liens des lignes empilées, des cartes, des en-têtes de section et du fil d'Ariane : cible de 44 × 44 px au moins. */
   .empilable td a, .carte a, .entete-section a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  /* Liens d'une liste dans une cellule (« n° 1, n° 2 ») : la largeur de la cible suit le texte, sinon la virgule s'écarte de 20 px ; la hauteur reste de 44 px. */
+  .empilable td a.code { min-width: 0; }
   /* Fil d'Ariane : cible de 44 px par le padding, sans hauteur de mise en page (la marge négative la rend) ; le h1 remonte de 24 px. */
   .ariane a { display: inline-flex; align-items: center; min-width: 44px; padding-block: var(--e-3); margin-block: calc(-1 * var(--e-3)); }
   .champ-filtre { min-height: 44px; width: 100%; }

@@ -230,7 +230,8 @@ describe('isolement', () => {
   it('passage.ts ne branche les brouillons qu\'hors ombre, et relit les fils sans nos brouillons de test', () => {
     const source = readFileSync(new URL('./passage.ts', import.meta.url), 'utf8');
     const main = source.slice(source.indexOf('async function main('));
-    assert.match(main, /mode !== 'ombre' \? await brouillonsReels\(/);
+    assert.match(main, /mode !== 'ombre' \? await d\.brouillons\(base\.db, config\)/);
+    assert.match(source, /brouillons: \(db, c\) => brouillonsReels\(db, gmailDe\(c\)\)/);
     assert.match(source, /mode: modeEffectif\(p\.mode \?\? 'ombre', sortie, p\.modesFlux \?\? \{\}\)/);
     assert.match(source, /lireFil: \(id\) => getThread\(gmail, id\)\.then\(sansNosBrouillons\)/);
   });

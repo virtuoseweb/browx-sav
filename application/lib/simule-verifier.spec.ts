@@ -23,7 +23,7 @@ describe('filtre « À vérifier » en base', { skip: URL_BASE ? false : 'SAV_TE
   let base: Base;
   const ids: Record<string, number> = {};
   let n = 0;
-  async function demande(nom: string, o: { juge?: 'grave' | 'meme' | null; version?: string; avis?: boolean; orpheline?: boolean }) {
+  async function demande(nom: string, o: { juge?: 'grave' | 'meme' | null; version?: string; avis?: boolean; orpheline?: boolean; jugeLe?: Date }) {
     n += 1;
     const filId = `fil-v-${n}`;
     await base.db.insert(s.fils).values({ id: filId, etat: 'AUTO' });
@@ -48,6 +48,8 @@ describe('filtre « À vérifier » en base', { skip: URL_BASE ? false : 'SAV_TE
     if (o.juge !== null && o.juge !== undefined) {
       await base.db.insert(concordances).values({
         ...cible, versionJuge: o.version ?? 'juge-v2', verdictJuge: 'meme_processus', ecart: 'concordant', processusEquipe: 'suivi_info', intentionTraitee: 'suivi_colis', confiance: 'haute',
+        // Jugée avant le lundi 16/11 de MAINTENANT (le tirage de la semaine est figé à ce lundi, store/mesure-juge.ts) ; l'ancienne version, plus tôt encore.
+        jugeLe: o.jugeLe ?? h(o.version === undefined ? 24 * 10 : 24 * 11),
         ...(o.juge === 'grave' ? V2('divergence_grave', 'ecriture_manquante') : V2('meme_issue', 'meme_code')),
       });
     }
@@ -64,6 +66,8 @@ describe('filtre « À vérifier » en base', { skip: URL_BASE ? false : 'SAV_TE
     await demande('graveAutreVersion', { juge: 'grave', version: 'juge-ancien' });
     await demande('nonJugee', { juge: null });
     for (let i = 0; i < 7; i += 1) await demande(`meme${i}`, { juge: 'meme' });
+    // Jugée mercredi, après le lundi de la semaine : le tirage de la semaine est figé, elle n'y entre pas, quelle que soit son empreinte.
+    for (let i = 0; i < 12; i += 1) await demande(`tardive${i}`, { juge: 'meme', jugeLe: h(1) });
   });
   after(async () => { await base?.fermer(); });
 
@@ -77,7 +81,7 @@ describe('filtre « À vérifier » en base', { skip: URL_BASE ? false : 'SAV_TE
   };
 
   it('sans filtre : toutes les demandes simulées ou lues', async () => {
-    assert.equal((await listees()).length, 12);
+    assert.equal((await listees()).length, 24);
   });
 
   it('les cibles passées sont les seules demandes listées : grave sans avis (simulation et décision orpheline), cinq étapes de la semaine ; ni grave avec avis, ni autre version, ni non jugée', async () => {
@@ -91,7 +95,7 @@ describe('filtre « À vérifier » en base', { skip: URL_BASE ? false : 'SAV_TE
     const l = await listees(cibles);
     assert.equal(l.length, 2 + ECHANTILLON_SEMAINE, 'deux graves sans avis plus cinq de l’échantillon');
     assert.ok(l.includes(ids.grave!) && l.includes(ids.graveOrpheline!), 'les graves soupçonnées sont toujours là');
-    for (const absente of ['graveAvis', 'graveAutreVersion', 'nonJugee']) assert.ok(!l.includes(ids[absente]!), `${absente} ne se vérifie pas`);
+    for (const absente of ['graveAvis', 'graveAutreVersion', 'nonJugee', ...Array.from({ length: 12 }, (_, i) => `tardive${i}`)]) assert.ok(!l.includes(ids[absente]!), `${absente} ne se vérifie pas`);
     assert.equal(l.filter((id) => Object.entries(ids).some(([k, v]) => v === id && k.startsWith('meme'))).length, ECHANTILLON_SEMAINE);
   });
 
@@ -100,8 +104,8 @@ describe('filtre « À vérifier » en base', { skip: URL_BASE ? false : 'SAV_TE
     const filtre = await lues(true);
     assert.deepEqual(filtre, await listees(await lireCiblesAVerifier(base.db, MAINTENANT)));
     assert.equal(filtre.length, 2 + ECHANTILLON_SEMAINE);
-    for (const absente of ['graveAvis', 'graveAutreVersion', 'nonJugee']) assert.ok(!filtre.includes(ids[absente]!), absente);
-    assert.equal((await lues(false)).length, 12);
+    for (const absente of ['graveAvis', 'graveAutreVersion', 'nonJugee', ...Array.from({ length: 12 }, (_, i) => `tardive${i}`)]) assert.ok(!filtre.includes(ids[absente]!), absente);
+    assert.equal((await lues(false)).length, 24);
   });
 
   it('une liste de cibles vide ne liste rien (jamais toute la liste)', async () => {

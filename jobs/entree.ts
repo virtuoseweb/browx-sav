@@ -34,7 +34,8 @@
 // texteMasque                   blocs masqués du HTML des messages de l'unité sans text/plain (connectors/gmail.ts) ; un message
 //                               avec text/plain n'en a pas : le connecteur ne garde pas son HTML (limite, R2.1)
 // piecesJointes                 messages de l'unité qui portent une pièce (connectors/gmail.ts)
-// imagesEnLigneKo               [] : taille non lue ; le routeur désactive CLOS pour cette raison (R12 d, CLOS_ACTIF)
+// imagesEnLigneKo               images en ligne (image/*) des messages de l'unité, en Ko arrondis au-dessus ; taille inconnue ou nulle : PIECE_MIN_KO + 1
+//                               (prudent : une pièce). R12 d : au-dessus de 30 Ko, une pièce, pour tous les flux (lot conversation L2, D-C8)
 // exclusion                     [SPAM] dans l'objet, puis eval/extract.ts (futurlog, notification, liste de diffusion) quand le fil
 //                               n'a aucun autre message client
 // expediteur.adresseBrowX       false : un message d'une adresse Brow.X, ou au libellé SENT, compte comme message de l'équipe,
@@ -50,6 +51,13 @@
 // fil.messagesSortants          messages sortants avant l'unité, les nôtres compris (T9 premier envoi, R2.3)
 // fil.etat (suite)              AUTO dès qu'un envoi du fil, autre que T9, est constaté (etatApresEnvoi) : la réponse de la cliente est une
 //                               exception (reponse_apres_modele), jamais un nouveau cas ; t6Envoye : ce code est T6
+// fil.etat (attente)            lot conversation L2 (D-C1) : l'attente de la conversation du dossier du fil (EtatStocke.conversation, lue par
+//                               store/dossiers.ts), dans le même fil, quand le dernier envoi est le modèle attendu : T6 donne
+//                               EN_ATTENTE_NUMERO_COMMANDE, T4 avec la commande du dossier JUSTIFICATIFS_DEMANDES (flux_3), T7 avec la commande
+//                               ATTESTATION_ATTENDUE (flux_4) ; numeroDossier et dossier suivent. HUMAIN et VALIDE_HUMAIN priment (etatDAttente)
+// contexte.reclamations         lot L2 (D-C4) : réclamations ouvertes des n° cités ou connus (EtatStocke.reclamations) ; absentes : aucune
+// contexte.reponseReclamationActive, contexte.clotureFormuleActive : réglages `reponse_reclamation_en_cours` et `cloture_sur_remerciement`
+//                               (ParametresEntree.reglages) ; la clôture exige aussi la conversation au repos. Absents : coupés
 // fil.modeleDejaEnvoye          code du dernier envoi constaté (statut envoye) du fil, table envois (store/db.ts, envoisDuFil). Rejeu : null, sauf rejeu chaîné (EtatSimule).
 //                               Nos envois reconnus dans le fil, C11 et la seconde T9 lisent cette valeur sur le chemin réel
 // fil.envoiAmbigu               un envoi du fil à l'issue inconnue (prevu, ambigu) : { messageSortantDansFil: false } (exception, jamais un
@@ -75,8 +83,8 @@ import type { FilGmail, MessageGmail } from '../connectors/gmail.ts';
 import type { ExpeditionFuturlog, LigneFuturlog } from '../connectors/futurlog.ts';
 import type { CommandeShopify } from '../connectors/shopify.ts';
 import { citationDeLaBoutique, enteteDeCitationA, estPiedDeMessagerie, normaliserEspaces, stripQuoted } from '../core/anonymize.ts';
-import { partNonLatine } from '../core/route.ts';
-import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, conversationLue, echeancesSimulees } from '../core/conversation.ts';
+import { PIECE_MIN_KO, partNonLatine } from '../core/route.ts';
+import { CONVERSATION_INITIALE, RELANCE_DE, apresEnvoi, apresReponse, auReposPourFormule, conversationLue, echeancesSimulees, repriseDuNumero } from '../core/conversation.ts';
 import type { Delais, EtatConversation, RefusEnvoi } from '../core/conversation.ts';
 import { lireCorpsFuturlog } from '../core/futurlog-mail.ts';
 import type { StatutMailFuturlog } from '../core/futurlog-mail.ts';
@@ -198,6 +206,8 @@ export interface FilAnalyse {
   masqueSansPlace: boolean;
   lecture: LectureTexte;
   piecesJointes: number;
+  // Tailles des images en ligne de l'unité, en Ko (R12 d, lot conversation L2) ; absent : aucune lue (fils construits hors analyserFil).
+  imagesEnLigneKo?: number[];
   // Noms de fichier des pièces de l'unité, en mémoire seulement : retirés du texte et de l'objet transmis aux modèles (texteClassifieur).
   nomsPieces?: string[];
   // Un message du fil (pas seulement de l'unité) porte une pièce jointe : le nom des pièces est alors retiré du texte transmis aux modèles, même
@@ -508,10 +518,11 @@ export function analyserFil(fil: FilGmail, boite: string, nos: NosEnvois = SANS_
         nonLatineRetiree: textes.reduce((n, x) => n + x.nonLatineRetiree, 0),
       },
       piecesJointes: unite.filter((m) => m.piecesJointes).length,
+      imagesEnLigneKo: unite.flatMap((m) => (m.pieces ?? []).filter((p) => p.enLigne && p.type.startsWith('image/')).map(tailleEnLigneKo)),
       nomsPieces: [...new Set(ms.flatMap((m) => m.nomsPieces ?? []))], // tout le fil : une citation reprend le nom d'une pièce d'un message précédent
       pieceDansLeFil: ms.some((m) => m.piecesJointes),
       // Pièces de l'unité décrites pour leur lecture par l'IA (core/lecture-pieces.ts), en mémoire seulement : jamais le nom du fichier.
-      // Les images intégrées au corps (en ligne) ne sont pas des pièces (R12 d, imagesEnLigneKo non alimenté).
+      // Les images intégrées au corps (en ligne) ne sont pas décrites pour la lecture par l'IA : leur taille va à imagesEnLigneKo (R12 d).
       piecesDecrites: unite.flatMap((m) => (m.pieces ?? []).filter((p) => !p.enLigne).map((p) => ({
         messageId: m.id, cle: p.cle, type: p.type, taille: p.taille, attachmentId: p.attachmentId, emailJoint: p.emailJoint,
       }))),
@@ -966,6 +977,8 @@ export interface ParametresEntree {
   doublons: Entree['doublons'];
   numerosConnusBase: string[];
   stocke: EtatStocke;
+  // Lot conversation L2 : positions `auto` lues par jobs/passage.ts (core/gestes-positions.ts, lot L3) ; absent : toutes coupées.
+  reglages?: { reponseReclamation: boolean; clotureFormule: boolean };
 }
 
 // Entrées lues dans l'état stocké du service (envois et tickets réels, plafond) par jobs/passage.ts ; le rejeu ne lit pas l'état.
@@ -979,6 +992,11 @@ export interface EtatStocke {
   // Validation humaine du dossier (migration 0038, store/validations.ts), lue par jobs/passage.ts seulement si elle porte sur le message décidé
   // (message_vu) : le fil passe VALIDE_HUMAIN et le routeur décide F2 puis T5, ou F3 puis T8 (core/route.ts, R11 c). Absente : null.
   validation?: ValidationEntree | null;
+  // Lot conversation L2 (D-C1, D-C8) : conversation du dossier courant du fil (store/dossiers.ts conversationDuFil, lot L4). `attente` : modèle que la
+  // cliente doit recevoir en réponse et commande du dossier, si la conversation n'est pas gelée et attend la cliente ; `auRepos` : rien en cours
+  // (core/conversation.ts auReposPourFormule, réclamation et fiche de remboursement ouvertes comprises). Absente ou null : aucune.
+  conversation?: { attente: { modele: string; commande: string | null } | null; auRepos: boolean } | null;
+  reclamations?: Contexte['reclamations']; // D-C4 : réclamations ouvertes par n° (store/db.ts reclamationsOuvertes, lot L4)
 }
 
 export interface ValidationEntree {
@@ -989,6 +1007,7 @@ export interface ValidationEntree {
 
 export const SANS_ETAT_STOCKE: EtatStocke = {
   plafondParPassage: null, historiqueEnvois: [], modeleDejaEnvoye: null, envoiTente: false, ticketF1: null, ticketF1Ouvert: false, validation: null,
+  conversation: null,
 };
 
 // --- Rejeu chaîné (lot 3, tranche 1) ---
@@ -1030,7 +1049,7 @@ function conversationApresRang(avant: EtatSimule | null, sortie: Pick<Sortie, 'r
     const depart = avant.conversation ?? CONVERSATION_INITIALE;
     const code = depart.modeleAttendu === null ? undefined : RELANCE_DE[depart.modeleAttendu];
     const ech = echeancesSimulees(depart, le, { relanceValidee: code !== undefined && f.relanceValidee(code), garde: f.garde }, f.delais);
-    c = apresReponse(ech.etat, 'autre', le);
+    c = apresReponse(ech.etat, 'autre', le, null, repriseDuNumero(ech.etat, envoiSimule(sortie)));
   }
   const produire = (code: string): void => {
     const r = apresEnvoi(c, code, le, f.delais);
@@ -1080,9 +1099,15 @@ export function etatSimuleLu(brut: unknown): EtatSimule | null {
 
 // Entrées stockées d'un rang > 1 : l'état simulé tient la place des envois et tickets lus en base par un passage réel. L'instant reste celui du calcul
 // (`maintenant`) : le temps écoulé depuis un envoi simulé est donc surestimé, jamais sous-estimé (tranche 4 : horloge par rang).
+// Lot L2 : la conversation simulée donne l'attente du rang suivant, sans commande (EtatSimule n'en garde pas : seule l'attente de T6 se rejoue).
 export function etatStockeDeSimule(e: EtatSimule, maintenant: Date): EtatStocke {
+  const c = e.conversation;
   return {
     ...SANS_ETAT_STOCKE, modeleDejaEnvoye: e.modeleDejaEnvoye, ticketF1: e.ticketF1, ticketF1Ouvert: e.ticketF1 !== null,
+    conversation: c === undefined ? null : {
+      attente: !c.gelee && c.attenteDe === 'cliente' && c.modeleAttendu !== null ? { modele: c.modeleAttendu, commande: null } : null,
+      auRepos: auReposPourFormule(c),
+    },
     historiqueEnvois: e.envois.map((x) => ({ modele: x.code, ilYaJours: (maintenant.getTime() - Date.parse(x.le)) / JOUR_MS })),
   };
 }
@@ -1119,10 +1144,28 @@ export function etatApresEnvoi(dernierEnvoye: string | null): EtatFil {
   return dernierEnvoye === null || dernierEnvoye === 'T9' ? 'NOUVEAU' : 'AUTO';
 }
 
+// D-C1 (lot conversation L2) : état d'attente du fil lu dans la conversation, seulement si le dernier envoi du fil (relances exclues, store/db.ts)
+// est le modèle attendu ; une réponse écrite dans un autre fil reste une exception (relance_apres_envoi). T4 et T7 exigent la commande du dossier
+// (la fiche de validation la porte). Sinon : null, l'état d'avant.
+export function etatDAttente(
+  a: { modele: string; commande: string | null } | null | undefined, dernierEnvoye: string | null,
+): { etat: EtatFil; numero: string | null; dossier: 'flux_3' | 'flux_4' | null } | null {
+  if (a === null || a === undefined || a.modele !== dernierEnvoye) return null;
+  if (a.modele === 'T6') return { etat: 'EN_ATTENTE_NUMERO_COMMANDE', numero: null, dossier: null };
+  if (a.commande === null) return null;
+  if (a.modele === 'T4') return { etat: 'JUSTIFICATIFS_DEMANDES', numero: a.commande, dossier: 'flux_3' };
+  if (a.modele === 'T7') return { etat: 'ATTESTATION_ATTENDUE', numero: a.commande, dossier: 'flux_4' };
+  return null;
+}
+
+// Taille d'une image en ligne en Ko (R12 d) ; inconnue ou nulle : juste au-dessus du seuil (prudent, une pièce), jamais Infinity.
+const tailleEnLigneKo = (p: { taille: number | null }): number => (p.taille === null || p.taille <= 0 ? PIECE_MIN_KO + 1 : Math.ceil(p.taille / 1024));
+
 export function construireEntree(p: ParametresEntree): Entree {
   const f = p.fil;
   // Un fil humain le reste : une validation ne l'emporte jamais sur une reprise par l'équipe (R11 a avant R11 c).
   const v = f.humain ? null : p.stocke.validation ?? null;
+  const att = f.humain || v !== null ? null : etatDAttente(p.stocke.conversation?.attente, p.stocke.modeleDejaEnvoye);
   return {
     contexte: {
       maintenant: p.maintenant.toISOString(),
@@ -1134,6 +1177,11 @@ export function construireEntree(p: ParametresEntree): Entree {
       ticketF1: p.stocke.ticketF1,
       rebondNotreEnvoi: false,
       ticketF1Ouvert: p.stocke.ticketF1Ouvert,
+      ...(p.stocke.reclamations === undefined ? {} : { reclamations: p.stocke.reclamations }),
+      ...(p.reglages === undefined ? {} : {
+        reponseReclamationActive: p.reglages.reponseReclamation,
+        clotureFormuleActive: p.reglages.clotureFormule && p.stocke.conversation?.auRepos === true,
+      }),
     },
     canal: f.canal,
     categorie: f.categorie,
@@ -1142,17 +1190,17 @@ export function construireEntree(p: ParametresEntree): Entree {
     texteMasque: f.texteMasque,
     lecture: f.lecture,
     piecesJointes: f.piecesJointes,
-    imagesEnLigneKo: [],
+    imagesEnLigneKo: f.imagesEnLigneKo ?? [],
     exclusion: f.exclusion,
     expediteur: f.expediteur,
     fil: {
-      etat: f.humain ? 'HUMAIN' : v !== null ? 'VALIDE_HUMAIN' : etatApresEnvoi(p.stocke.modeleDejaEnvoye),
+      etat: f.humain ? 'HUMAIN' : v !== null ? 'VALIDE_HUMAIN' : att?.etat ?? etatApresEnvoi(p.stocke.modeleDejaEnvoye),
       messagesSortants: f.messagesSortants,
       modeleDejaEnvoye: p.stocke.modeleDejaEnvoye,
       messageOrigine: null,
       precisionVariante: null,
-      numeroDossier: v?.numero ?? null,
-      dossier: v?.dossier ?? null,
+      numeroDossier: v?.numero ?? att?.numero ?? null,
+      dossier: v?.dossier ?? att?.dossier ?? null,
       validationHumaine: v !== null,
       messageHumainPosterieurAValidation: false, // un message après la validation la périme : jobs/passage.ts ne la lit pas (message_vu)
       dossierDejaTicket: v?.dejaTicket ?? false,

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { NOEUDS } from '../core/route/graphe.ts';
-import { ECHANTILLON_SEMAINE, cartesAVerifier, etatPartJuste, graviteParType, mesureDuSite, rapportMesureJuge, semaineIso, sortiesException } from './mesure-juge.ts';
+import { ECHANTILLON_SEMAINE, cartesAVerifier, debutSemaineIso, etatPartJuste, graviteParType, mesureDuSite, rapportMesureJuge, semaineIso, sortiesException } from './mesure-juge.ts';
 import { fiabiliteJuge, versionJugeCourante, versionsCourantes } from './mesure-simulations.ts';
 import type { LigneMesureSimulation } from './revue-simulations.ts';
 
@@ -16,6 +16,9 @@ const ligne = (p: Partial<LigneMesureSimulation> = {}): LigneMesureSimulation =>
   cible: { genre: 'simulation', id: ++n }, filId: `f${n}`, dossierId: n, flux: 'flux_4', route: 'modele_brow_x', codeMessage: 'T6', actions: [], regle: 'R4', motif: 'm', version: 'v2', rang: 1,
   le: new Date('2026-11-14T10:00:00Z'), avis: [], concordance: null, ...p,
 });
+// Jugée avant le lundi 16/11 (début de la semaine 2026-S47) : l'échantillon de la semaine la tire ; après, elle attend la semaine suivante.
+const AVANT_LUNDI = new Date('2026-11-10T10:00:00Z');
+const meme = (cause = 'meme_code', gravite = 'meme_issue') => ({ ...conc(gravite, cause), jugeLe: AVANT_LUNDI });
 const juste = { auteur: 'a@b.test', verdict: 'juste' as const, attendu: null, note: 'NOTE SECRETE' };
 const corriger = { auteur: 'c@b.test', verdict: 'a_corriger' as const, attendu: 'T1' as never, note: 'NOTE SECRETE' };
 
@@ -87,7 +90,7 @@ describe('mesure du juge v2', () => {
   it('cartesAVerifier : graves sans avis toujours ; 5 au plus de l\'échantillon, stable pour une semaine, changé la suivante ; jamais une carte déjà vue', () => {
     const lignes = [
       ligne({ concordance: conc('divergence_grave', 'ecriture_manquante') }), ligne({ concordance: conc('divergence_grave', 'ecriture_manquante'), avis: [juste] }),
-      ...Array.from({ length: 30 }, () => ligne({ concordance: conc('meme_issue', 'meme_code') })), ligne({ concordance: conc('issue_compatible', 'meme_processus'), avis: [juste] }),
+      ...Array.from({ length: 30 }, () => ligne({ concordance: meme() })), ligne({ concordance: meme('meme_processus', 'issue_compatible'), avis: [juste] }),
     ];
     const v = versionsCourantes(lignes);
     const a = cartesAVerifier(lignes, v, 'jv2', '2026-S47');
@@ -99,7 +102,7 @@ describe('mesure du juge v2', () => {
     assert.doesNotMatch(readFileSync(new URL('./mesure-juge.ts', import.meta.url), 'utf8'), /Math\.random/);
   });
   it('cartesAVerifier : un avis donné sur une carte de l\'échantillon n\'en fait entrer aucune autre la même semaine (la file se vide)', () => {
-    const lignes = Array.from({ length: 12 }, () => ligne({ concordance: conc('meme_issue', 'meme_code') }));
+    const lignes = Array.from({ length: 12 }, () => ligne({ concordance: meme() }));
     const v = versionsCourantes(lignes);
     const avant = cartesAVerifier(lignes, v, 'jv2', '2026-S47').map((c) => c.cible.id);
     assert.equal(avant.length, ECHANTILLON_SEMAINE);
@@ -108,6 +111,32 @@ describe('mesure du juge v2', () => {
     assert.deepEqual(apres, avant.slice(2), 'les trois restantes, aucune nouvelle');
     const toutes = cartesAVerifier(lignes.map((l) => (avant.includes(l.cible.id) ? { ...l, avis: [juste] } : l)), v, 'jv2', '2026-S47');
     assert.deepEqual(toutes, [], 'les cinq vues : rien à vérifier cette semaine');
+  });
+  it('cartesAVerifier : tirage figé au lundi : une étape jugée en cours de semaine n\'entre pas dans l\'échantillon, une grave entre dès qu\'elle est jugée', () => {
+    const anciennes = Array.from({ length: 8 }, () => ligne({ concordance: meme() }));
+    const v0 = versionsCourantes(anciennes);
+    const avant = cartesAVerifier(anciennes, v0, 'jv2', '2026-S47').map((c) => c.cible.id);
+    assert.equal(avant.length, ECHANTILLON_SEMAINE);
+    // Trente étapes jugées le mercredi de la semaine : elles ne peuvent pas passer devant, quelle que soit leur empreinte.
+    const tardives = Array.from({ length: 30 }, () => ligne({ concordance: { ...conc('meme_issue', 'meme_code'), jugeLe: new Date('2026-11-18T10:00:00Z') } }));
+    const grave = ligne({ concordance: { ...conc('divergence_grave', 'ecriture_manquante'), jugeLe: new Date('2026-11-18T10:00:00Z') } });
+    const tout = [...anciennes, ...tardives, grave];
+    const apres = cartesAVerifier(tout, versionsCourantes(tout), 'jv2', '2026-S47');
+    assert.deepEqual(apres.filter((c) => c.raison === 'echantillon').map((c) => c.cible.id), avant, 'le même échantillon toute la semaine');
+    assert.deepEqual(apres.filter((c) => c.raison === 'grave').map((c) => c.cible.id), [grave.cible.id], 'la grave jugée mercredi est à vérifier tout de suite');
+    // Le lundi suivant, les étapes de la semaine passée peuvent entrer.
+    assert.ok(cartesAVerifier(tout, versionsCourantes(tout), 'jv2', '2026-S48').some((c) => c.raison === 'echantillon' && tardives.some((t) => t.cible.id === c.cible.id)));
+    // Jugée à la minute du lundi ou après : hors tirage ; une minute avant : dedans.
+    const pile = [ligne({ concordance: { ...conc('meme_issue', 'meme_code'), jugeLe: new Date('2026-11-15T23:00:00Z') } }), ligne({ concordance: { ...conc('meme_issue', 'meme_code'), jugeLe: new Date('2026-11-15T22:59:00Z') } })];
+    assert.deepEqual(cartesAVerifier(pile, versionsCourantes(pile), 'jv2', '2026-S47').map((c) => c.cible.id), [pile[1]!.cible.id]);
+  });
+  it('debutSemaineIso : lundi 00:00 à Paris, heure d\'hiver et d\'été ; graine sans semaine : null', () => {
+    assert.equal(debutSemaineIso('2026-S47')!.toISOString(), '2026-11-15T23:00:00.000Z');
+    assert.equal(debutSemaineIso('2026-S27')!.toISOString(), '2026-06-28T22:00:00.000Z');
+    assert.equal(debutSemaineIso('2026-S53')!.toISOString(), '2026-12-27T23:00:00.000Z');
+    assert.equal(debutSemaineIso(''), null);
+    const sans = [ligne({ concordance: { ...conc('meme_issue', 'meme_code'), jugeLe: new Date('2030-01-01T00:00:00Z') } })];
+    assert.equal(cartesAVerifier(sans, versionsCourantes(sans), 'jv2', '').length, 1, 'graine vide : aucun bord, jamais d\'exception');
   });
   it('semaineIso : semaine de Paris (dimanche soir UTC = lundi à Paris)', () => {
     assert.equal(semaineIso(new Date('2026-11-21T10:00:00Z')), '2026-S47');

@@ -23,7 +23,7 @@ function chaines(valeur: unknown, chemin: string, sortie: Array<[string, string]
 }
 
 describe('mots d\'équipe des cartes', () => {
-  const EQUIPE = { CARTE: V.CARTE, TYPES_EQUIPE: V.TYPES_EQUIPE, ETAPES_EQUIPE: V.ETAPES_EQUIPE, REGLES_EQUIPE: V.REGLES_EQUIPE, ECARTS_EQUIPE: V.ECARTS_EQUIPE, AVIS_ISSUES: V.AVIS_ISSUES, REFUS_AVIS: V.REFUS_AVIS, REFUS_AVIS_INCONNU: V.REFUS_AVIS_INCONNU, VARIABLES_CARTE: V.VARIABLES_CARTE };
+  const EQUIPE = { CARTE: V.CARTE, TYPES_EQUIPE: V.TYPES_EQUIPE, TYPES_SANS_ATTENDU: V.TYPES_SANS_ATTENDU, ETAPES_EQUIPE: V.ETAPES_EQUIPE, REGLES_EQUIPE: V.REGLES_EQUIPE, ECARTS_EQUIPE: V.ECARTS_EQUIPE, AVIS_ISSUES: V.AVIS_ISSUES, REFUS_AVIS: V.REFUS_AVIS, REFUS_AVIS_INCONNU: V.REFUS_AVIS_INCONNU, VARIABLES_CARTE: V.VARIABLES_CARTE };
   it('aucun mot interdit (réclamation et non ticket, conversation et non fil, aucun code de modèle) ; le contrôle trouve ce qu\'il cherche', () => {
     const toutes = chaines(EQUIPE, 'V');
     assert.ok(toutes.length > 60, `${toutes.length} chaînes lues`);
@@ -41,6 +41,11 @@ describe('couverture des listes fermées', () => {
     assert.equal(V.libelleType('T6'), 'Livré non reçu : n° de commande');
     assert.equal(V.libelleType('inconnu'), null);
     assert.equal(V.libelleType('toString'), null, 'jamais une propriété héritée');
+    // T66 (L2) : un mot d'équipe pour la carte, mais jamais une réponse attendue d'un avis (la contrainte avis_attendu ne l'admet pas).
+    assert.equal(V.libelleType('T66'), null);
+    assert.equal(V.libelleReponse('T66'), 'Réclamation en cours : point d’avancement');
+    assert.equal(V.libelleReponse('T6'), V.libelleType('T6'));
+    assert.equal(V.libelleReponse('toString'), null);
   });
   it('chaque étape de la chaîne de lecture a son mot', () => {
     const etapes = ['entree', ...GRAPHE.flatMap((e) => e.diag)];

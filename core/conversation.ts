@@ -1,8 +1,10 @@
 // Conversation aux rangs 2 et suivants (lot 3, tranche 3c ; conception « moteur de conversation » §3 et §4, registre docs/decisions-delegation.md, principes
 // communs : événements à clé unique, fin d'attente). Fonctions PURES : états d'attente, producteurs d'états, lecture d'une réponse de la cliente dans son
 // état, échéance (relance unique puis fin d'attente), gel et « Rendre au service », clé d'événement, rattachement d'un message tardif. Aucun texte n'est
-// rédigé ici, aucune valeur n'est fournie par l'IA, aucun envoi n'est décidé hors d'un modèle du catalogue. Tout est en ombre : seule la simulation
-// chaînée (jobs/entree.ts, etat_simule) et le job d'échéance (jobs/echeances.ts, sans écriture dans envois) lisent ces fonctions.
+// rédigé ici, aucune valeur n'est fournie par l'IA, aucun envoi n'est décidé hors d'un modèle du catalogue. Lues par la simulation chaînée (jobs/entree.ts,
+// etat_simule), le job d'échéance (jobs/echeances.ts) et le producteur d'envoi (store/conversations.ts). Lot L1 (h12/auto-conversation.md, D-C2, D-C3,
+// D-C8) : T6 pose l'attente du n° et sa relance T27 ; `repriseDuNumero` dit quand une réponse à cette attente laisse repartir la conversation ;
+// `estCodeRelance` et `auReposPourFormule` servent au routeur et au store (lots L2 et L4), qui ne les lisent pas encore.
 //
 // Décisions qui priment (Simon, 2026-11-17, docs/propositions-brow-x.md H7 et H10) :
 //  - H7 : une question ouverte à la fois ; une seule relance, à la cliente ; jamais deux demandes de suite ; aucun menu.
@@ -91,12 +93,18 @@ const PAR_CODE = new Map(MODELES_CATALOGUE.map((m) => [m.code, m]));
 const RELANCE_PIECES = MODELES_CATALOGUE.find((m) => m.nomRegistre === 'RELANCE_PIECES')!.code;
 // Question → relance unique (registre, etatApres.relance), en codes du dépôt ; test de concordance dans core/conversation.test.ts.
 export const RELANCE_DE: Readonly<Record<string, string>> = {
-  T23: 'T27', T29: 'T25', T30: 'T25', T31: 'T26', T36: 'T27', T49: 'T24', T50: 'T25', T52: 'T72', T55: 'T72', T61: 'T72', T67: 'T72', T73: 'T24',
+  T6: 'T27', T23: 'T27', T29: 'T25', T30: 'T25', T31: 'T26', T36: 'T27', T49: 'T24', T50: 'T25', T52: 'T72', T55: 'T72', T61: 'T72', T67: 'T72', T73: 'T24',
   T4: RELANCE_PIECES, T7: RELANCE_PIECES, T16: RELANCE_PIECES,
 };
+// Codes de relance (valeurs uniques de RELANCE_DE) : une relance n'est jamais la « dernière réponse » d'un fil ni une réponse de la cliente (lot L4).
+export const CODES_RELANCE: readonly string[] = [...new Set(Object.values(RELANCE_DE))];
+export const estCodeRelance = (code: string): boolean => CODES_RELANCE.includes(code);
 interface ApresEnvoi { role: 'question' | 'relance' | 'reponse' | 'ticket' | 'attente' | 'autre'; etape: Etape | 'inchangee'; attenteDe: AttenteDe }
 const ROUTEUR: Readonly<Record<string, ApresEnvoi>> = {
   T4: { role: 'question', etape: 'attente_pieces', attenteDe: 'cliente' },
+  // T6 (e-mail A, n° de commande demandé) : D-C3, une question qui attend la cliente ; une T6 décidée quand la conversation est à l'équipe est refusée
+  // `deux_questions` (H7), refus voulu et visible (exception de l'exécuteur).
+  T6: { role: 'question', etape: 'attente_numero', attenteDe: 'cliente' },
   T7: { role: 'question', etape: 'attente_pieces', attenteDe: 'cliente' },
   T16: { role: 'question', etape: 'attente_pieces', attenteDe: 'cliente' },
   T9: { role: 'question', etape: 'attente_information', attenteDe: 'cliente' },
@@ -211,14 +219,30 @@ export function lireReponse(etat: EtatConversation, m: { texte: string; pieces: 
 // G14 : un remerciement ou une clôture referme une conversation sans attente seulement en français (`langue` 'fr', détectée par le passage) ; lue dans
 // une autre langue, la formule est gardée au journal pour la mesure et ne clôt jamais (la réponse éventuelle part en français, modèles de Brow.X).
 // `le` : instant de la réponse ; une attente passée à l'équipe est datée de cet instant (CHECK conversations_demande : une attente a toujours sa date).
-export function apresReponse(etat: EtatConversation, lecture: LectureReponse, le: Date, langue: string | null = null): EtatConversation {
+// `reprise` (D-C2) : vrai seulement si repriseDuNumero l'a dit ; l'attente de la cliente se termine alors sans attente (étape initiale), pour que la
+// question suivante du routeur (T7) puisse partir. H7 tient : la réponse est arrivée avant la question suivante.
+export function apresReponse(etat: EtatConversation, lecture: LectureReponse, le: Date, langue: string | null = null, reprise = false): EtatConversation {
   const sansEcheance = { ...etat, echeanceLe: null };
   if (etat.attenteDe === 'futurlog') return sansEcheance; // la réclamation reste ouverte ; la réponse de la cliente va à l'équipe par le routeur
+  if (etat.attenteDe === 'cliente' && reprise) return auRepos(sansEcheance, 'initiale');
   // Attente de la cliente : pièce reçue, précision stricte ou toute autre réponse, l'attente se termine vers l'équipe (aucun modèle de rang suivant n'est
   // admissible aujourd'hui : core/route/catalogue.ts FICHES_NON_ADMISSIBLES) ; la lecture est gardée au journal pour la mesure.
   if (etat.attenteDe === 'cliente') return { ...sansEcheance, etape: 'equipe', attenteDe: 'equipe', modeleAttendu: null, demandeLe: le.toISOString(), relances: 0 };
   if ((lecture === 'remerciement' || lecture === 'cloture') && langue === 'fr' && (etat.etape === 'close' || etat.etape === 'initiale')) return { ...sansEcheance, etape: 'close' };
   return { ...sansEcheance, etape: etat.etape === 'close' ? 'close' : etat.etape };
+}
+
+// D-C2 : reprise après une attente du n° (T6, T23). Vraie si la conversation, non gelée, attend la cliente à l'étape attente_numero et que la route
+// du jour envoie (au sens de envoiSimule, jobs/entree.ts) : le routeur a lu la réponse et décidé la suite. Tout autre cas : l'équipe reprend.
+// La production (passage) et l'ombre (conversationApresRang) lisent la même règle.
+export function repriseDuNumero(etat: EtatConversation, envoie: boolean): boolean {
+  return envoie && !etat.gelee && etat.attenteDe === 'cliente' && etat.etape === 'attente_numero';
+}
+
+// D-C8 : conversation au repos pour un remerciement seul (cloture_sur_remerciement) : non gelée, sans attente, sans réclamation Futurlog, étape close
+// ou initiale. Les réclamations et fiches de remboursement ouvertes du dossier sont lues à part (store/dossiers.ts).
+export function auReposPourFormule(etat: EtatConversation): boolean {
+  return !etat.gelee && etat.attenteDe === 'aucune' && etat.reclamationDepuis === null && (etat.etape === 'close' || etat.etape === 'initiale');
 }
 
 // --- Échéance (job sans IA) ---

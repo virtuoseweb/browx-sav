@@ -265,6 +265,13 @@ function rendreMessageInterne(code: CodeMessage, md: string, v: VariablesMessage
   const fichier = fichierMessage(code);
   let gabarit = blocUnique(md, fichier);
   const vars: Variables = { prenom: v.prenom, numero_commande: v.numero_commande, lien_portail: LIEN_PORTAIL, lien_suivi: v.lien_suivi };
+  if (code === 'T66') {
+    // {interlocuteurs} : type du ticket ouvert, porté par la variante du routeur (F1, F2 ou F3), liste fermée du gabarit. Toute autre variante lève
+    // à l'envoi ; l'aperçu sans variante montre celle de F1.
+    const t = v.variante ?? (apercu ? 'F1' : null);
+    if (t === null || !Object.hasOwn(INTERLOCUTEURS_T66, t)) throw new ErreurModele('variable_invalide', ['interlocuteurs']);
+    vars.interlocuteurs = INTERLOCUTEURS_T66[t];
+  }
   if (code === 'T3' && v.variante === 'sans_numero') {
     // « Variante sans n° de commande » : la ligne qui porte le n° est remplacée par la phrase donnée dans le fichier.
     const phrase = /^Identique, sauf la deuxième phrase : `([^`]+)`/m.exec(md)?.[1];
@@ -282,6 +289,10 @@ function rendreMessageInterne(code: CodeMessage, md: string, v: VariablesMessage
     : code === 'T4' ? [piece(ATTESTATION_T4, dossier)] : [];
   return { code, fichier, empreinteModele: empreinteModele(md), objet, corps, pieces, ...aRenseignerDe(apercu, [gabarit, brut ?? '']) };
 }
+// T66 : interlocuteurs selon le ticket de la réclamation (templates/client-delai-reclamation.fr.md, section Variables).
+export const INTERLOCUTEURS_T66: Readonly<Record<string, string>> = {
+  F1: 'notre logisticien et le transporteur', F2: 'notre logisticien', F3: 'notre logisticien et le transporteur',
+};
 const aRenseignerDe = (apercu: boolean, textes: string[]): { aRenseigner?: string[] } =>
   (apercu ? { aRenseigner: [...new Set(textes.flatMap(marqueursDe))] } : {});
 
@@ -356,6 +367,7 @@ const VARIABLES_PERMISES_ENVOYABLES: Record<CodeMessage | CodeTicket, readonly s
   T10: ['prenom', 'numero_commande'], T11: ['prenom', 'numero_commande', 'lien_suivi'], T12: ['prenom', 'numero_commande', 'lien_suivi'],
   T13: ['prenom', 'numero_commande'], T15: ['prenom'], T16: ['prenom', 'numero_commande'], T18: ['prenom'],
   T19: ['prenom', 'numero_commande', 'lien_suivi'], T20: ['prenom'], T21: ['prenom'], T22: ['prenom'],
+  T66: ['prenom', 'numero_commande', 'interlocuteurs'],
   F1: ['order_number', 'tracking_number'],
   F2: ['numero_commande', 'sku', 'quantite', 'produit_et_quantite_commandes', 'produit_et_quantite_recus', 'message_client'],
   F3: ['numero_commande', 'numero_suivi', 'transporteur', 'date_livraison', 'signature_livraison'],
@@ -395,7 +407,7 @@ export function exemplesDuCode(code: CodeModele): [string, string][] {
   if (estCodeNouveau(code)) return VARIABLES_PERMISES[code].map((n) => [n, EXEMPLE_NOUVEAU[n]!]);
   if (code === 'F1') return [['numero_commande', EXEMPLE_TICKET.numero_commande!], ['numero_suivi', EXEMPLE_TICKET.numero_suivi!]];
   const tout: Variables = estCodeTicket(code) ? EXEMPLE_TICKET
-    : { prenom: EXEMPLE_MESSAGE.prenom, numero_commande: EXEMPLE_MESSAGE.numero_commande, lien_portail: LIEN_PORTAIL, lien_suivi: EXEMPLE_MESSAGE.lien_suivi };
+    : { prenom: EXEMPLE_MESSAGE.prenom, numero_commande: EXEMPLE_MESSAGE.numero_commande, lien_portail: LIEN_PORTAIL, lien_suivi: EXEMPLE_MESSAGE.lien_suivi, interlocuteurs: INTERLOCUTEURS_T66.F1 };
   return VARIABLES_PERMISES[code].map((n) => [n, tout[n]!]);
 }
 

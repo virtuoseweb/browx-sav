@@ -299,10 +299,11 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
     ]);
     assert.deepEqual(f.simulations.map((x) => x.reponseEquipeLe?.toISOString()), ['2026-11-10T08:00:00.000Z', '2026-11-10T09:30:00.000Z', '2026-11-10T09:50:00.000Z']);
     assert.deepEqual(f.simulations.map((x) => x.messageLe?.toISOString()), ['2026-11-10T07:00:00.000Z', '2026-11-10T09:00:00.000Z', '2026-11-10T09:40:00.000Z']);
-    // Rejeu chaîné (lot 3, tranche 1) : le rang 1 envoie T6 (simulé) ; les rangs 2 et 3 sont rejoués DANS CET ÉTAT (modèle déjà envoyé : une réponse de la cliente
-    // n'est plus une demande neuve), donc exception `reponse_apres_modele`, jamais un second envoi. Avant la tranche 1, les trois rangs sortaient en T6.
+    // Rejeu chaîné (lot 3, tranche 1) : le rang 1 envoie T6 (simulé) ; les rangs 2 et 3 sont rejoués DANS CET ÉTAT, jamais un second envoi. Avant la tranche 1,
+    // les trois rangs sortaient en T6. Lot L1 (D-C3) : T6 met la conversation en attente du n° ; la réponse du rang 2 est lue comme la réponse à T6
+    // (reprise, sans n° ni pièce : exception `sans_numero_ni_piece`), le rang 3 suit une conversation déjà passée à l'équipe : `reponse_apres_modele`.
     assert.deepEqual(f.simulations.map((x) => [x.route, x.codeMessage]), [['modele_brow_x', 'T6'], ['exception', null], ['exception', null]]);
-    assert.deepEqual(f.simulations.slice(1).map((x) => x.motif), ['reponse_apres_modele', 'reponse_apres_modele']);
+    assert.deepEqual(f.simulations.slice(1).map((x) => x.motif), ['sans_numero_ni_piece', 'reponse_apres_modele']);
     for (const x of f.simulations) {
       assert.deepEqual([x.versionOmbre, x.source, x.decisionId], ['routeur-ombre', 'chaine', 1 + (nCible - 1)]);
       assert.equal(typeof x.etape, 'string');
@@ -315,18 +316,24 @@ describe('executerOmbre sur doublures (vrai executerPassage en rejeu)', () => {
   });
 
   // --- Lot 3, tranche 1 : rejeu chaîné et mesure honnête ---
-  it('s1a. un rang 2 qui suit un modèle simulé n\'est plus routé comme une demande neuve : reponse_apres_modele, état du rang 1 gardé (T6 envoyé, un message sortant)', async () => {
+  it('s1a. un rang 2 qui suit un modèle simulé n\'est plus routé comme une demande neuve : réponse à T6 (sans_numero_ni_piece), puis reponse_apres_modele une fois à l\'équipe ; état du rang 1 gardé (T6 envoyé, un message sortant)', async () => {
     const f = faux([cible('a')], { a: echanges('a') });
     await executerOmbre(f.deps, CHAINE);
     const [r1, r2, r3] = f.simulations;
     assert.deepEqual([r1!.route, r1!.codeMessage], ['modele_brow_x', 'T6']);
-    assert.deepEqual([r2!.route, r2!.motif, r2!.etape], ['exception', 'reponse_apres_modele', 'reponse_apres_modele']);
-    assert.equal(r2!.sansClassifieur, true, 'le routeur sort avant A et B à cette étape (core/route.ts) : les vetos ne sont rejoués qu\'en tranche 2 (mode reprise)');
-    // Tranche 3c : la conversation simulée (T6 est une réponse : conversation close, sans attente) suit l'état d'un rang à l'autre.
-    const close = { etape: 'close', attenteDe: 'aucune', modeleAttendu: null, demandeLe: null, echeanceLe: null, relances: 0, gelee: false, reclamationDepuis: null };
-    assert.deepEqual(r1!.etatSimule, { conversation: close, modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: '2026-11-10T07:00:00.000Z' }], ticketF1: null });
-    assert.deepEqual(r2!.etatSimule, r1!.etatSimule, 'rien envoyé au rang 2 : l\'état reste celui du rang 1');
-    assert.deepEqual(r3!.etatSimule, r1!.etatSimule);
+    // Rang 2 : réponse à T6 sans n° ni pièce (reprise, L1), exception `sans_numero_ni_piece` ; rang 3 : conversation déjà à l'équipe, `reponse_apres_modele`
+    // (le routeur sort avant A et B à cette étape, core/route.ts : les vetos ne sont rejoués qu'en tranche 2).
+    assert.deepEqual([r2!.route, r2!.motif, r2!.etape], ['exception', 'sans_numero_ni_piece', 'r3_numero']);
+    assert.deepEqual([r3!.route, r3!.motif, r3!.etape, r3!.sansClassifieur], ['exception', 'reponse_apres_modele', 'reponse_apres_modele', true]);
+    // Tranche 3c : la conversation simulée suit l'état d'un rang à l'autre. Lot L1 (D-C3) : T6 demande le n°, la conversation attend la cliente.
+    const envois = { modeleDejaEnvoye: 'T6', messagesSortants: 1, envois: [{ code: 'T6', le: '2026-11-10T07:00:00.000Z' }], ticketF1: null };
+    const attente = { etape: 'attente_numero', attenteDe: 'cliente', modeleAttendu: 'T6', demandeLe: '2026-11-10T07:00:00.000Z', echeanceLe: '2026-11-17T07:00:00.000Z', relances: 0, gelee: false, reclamationDepuis: null };
+    assert.deepEqual(r1!.etatSimule, { conversation: attente, ...envois });
+    // Rang 2 (exception, rien envoyé) : la réponse à T6 passe à l'équipe, datée du message du rang 2 ; la reprise (D-C2) ne vaut que si la route du jour
+    // envoie. Rang 3 : déjà à l'équipe, inchangé. Les envois restent ceux du rang 1 (un seul message sortant).
+    const equipe = { ...attente, etape: 'equipe', attenteDe: 'equipe', modeleAttendu: null, demandeLe: '2026-11-10T09:00:00.000Z', echeanceLe: null };
+    assert.deepEqual(r2!.etatSimule, { conversation: equipe, ...envois }, 'rien envoyé au rang 2 : seuls la conversation change, jamais les envois');
+    assert.deepEqual(r3!.etatSimule, r2!.etatSimule);
   });
 
   it('s1b. aucun second envoi simulé dans un même fil : un seul rang envoie, quel que soit le nombre de rangs', async () => {
@@ -1178,8 +1185,8 @@ describe('route d\'ombre sur Postgres (depsReelles, vrai stockage)', { skip: URL
     const r2 = await executerOmbre(deps, CHAINE);
     assert.equal(r2.issue, 'fait', 'le fil incomplet est redevenu cible');
     assert.deepEqual(await rangs(), [1, 2, 3]);
-    // Rejeu chaîné sur le vrai stockage, entre deux exécutions : les rangs 2 et 3 ont été rejoués dans l'état du rang 1 LU EN BASE (T6 déjà envoyé), jamais comme demandes neuves.
-    assert.deepEqual((await base.sql`select rang, route, motif from simulations order by rang`).map((x) => [x.rang, x.route, x.rang === 1 ? 'modele' : x.motif]), [[1, 'modele_brow_x', 'modele'], [2, 'exception', 'reponse_apres_modele'], [3, 'exception', 'reponse_apres_modele']]);
+    // Rejeu chaîné sur le vrai stockage, entre deux exécutions : les rangs 2 et 3 ont été rejoués dans l'état du rang 1 LU EN BASE (T6 déjà envoyé), jamais comme demandes neuves : le rang 2 est la réponse à T6 sans n° (lot L1, reprise), le rang 3 suit une conversation déjà à l'équipe.
+    assert.deepEqual((await base.sql`select rang, route, motif from simulations order by rang`).map((x) => [x.rang, x.route, x.rang === 1 ? 'modele' : x.motif]), [[1, 'modele_brow_x', 'modele'], [2, 'exception', 'sans_numero_ni_piece'], [3, 'exception', 'reponse_apres_modele']]);
     assert.deepEqual((await base.sql`select rang, etat_simule->>'modeleDejaEnvoye' as m, (etat_simule->>'messagesSortants')::int as n, faits_non_dates as f from simulations order by rang`).map((x) => [x.rang, x.m, x.n, x.f]), [[1, 'T6', 1, false], [2, 'T6', 1, false], [3, 'T6', 1, false]]);
     await base.sql`update essais_ombre set derniere_tentative = now() - interval '13 hours'`;
     assert.equal((await executerOmbre(deps, CHAINE)).issue, 'aucune_cible', 'complet : plus cible');

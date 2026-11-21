@@ -112,6 +112,77 @@ describe('réponses passées de l’équipe : filtre pur', () => {
     assert.ok(pince.ok && pince.information.reponse.includes('acier chirurgical'), JSON.stringify(pince));
   });
 
+  it('M2 ter : lexique complété (asthme, migraine, endométriose, malvoyance et mots voisins) refusé côté demande comme côté réponse ; « traitement contre la chute » est un mot de produit', () => {
+    for (const demande of [
+      'J’ai de l’asthme, puis-je utiliser la teinture sourcils brun ?',
+      'Mes migraines sont fortes, la teinture sourcils brun est-elle possible ?',
+      'Je souffre d’endométriose, teinture sourcils brun sans risque ?',
+      'Je suis malvoyante, comment utiliser la teinture sourcils brun ?',
+      'Ma mère est mal voyante, comment poser la teinture sourcils brun ?',
+      'J’ai un glaucome, la teinture sourcils brun près des yeux, c’est possible ?',
+      'Je suis atteinte de sclérose en plaques, teinture sourcils brun possible ?',
+      'Mon fils est autiste, la teinture sourcils brun est-elle adaptée ?',
+    ]) {
+      const r = lire(reponse(P1, P2), demande);
+      assert.deepEqual(r.ok ? 'ok' : r.refus, 'sante', demande);
+    }
+    for (const phrase of [
+      'Avec de l’asthme la teinture sourcils brun reste utilisable normalement en salon.',
+      'Contre une migraine ophtalmique évitez la teinture sourcils brun en salon.',
+      'Après une endométriose la teinture sourcils brun se pose comme d’habitude.',
+    ]) {
+      const r = lire(reponse(P1, phrase, P2));
+      assert.deepEqual(r.ok ? 'ok' : r.refus, 'sante', phrase);
+    }
+    const chute = lire(reponse(P1, 'Le sérum est un traitement contre la chute des cils fragiles à appliquer chaque soir.', P2));
+    assert.ok(chute.ok && chute.information.reponse.includes('traitement contre la chute'), JSON.stringify(chute));
+  });
+
+  it('M2 quater : prudence côté cliente : un mot de traitement médical, d’hôpital ou d’ordonnance dans le fil refuse la réponse, sauf une tournure de produit reconnue', () => {
+    for (const demande of [
+      'Je suis en cours de traitement, puis-je utiliser la teinture sourcils brun ?',
+      'Je sors de l’hôpital, la teinture sourcils brun est-elle possible ?',
+      'J’ai une ordonnance en cours, la teinture sourcils brun pose-t-elle problème ?',
+      'Je viens d’être opérée, teinture sourcils brun possible ?',
+      'On m’a posé un diagnostic, la teinture sourcils brun est-elle possible ?',
+    ]) {
+      const r = lire(reponse(P1, P2), demande);
+      assert.deepEqual(r.ok ? 'ok' : r.refus, 'sante', demande);
+      const avant = lire(reponse(P1, P2), DEMANDE, NOMS, [demande]);
+      assert.deepEqual(avant.ok ? 'ok' : avant.refus, 'sante', `message plus ancien : ${demande}`);
+    }
+    for (const demande of [
+      'Mon traitement des cils est fini, comment utiliser la teinture sourcils brun ?',
+      'Existe-t-il un traitement contre la chute des cils avec la teinture sourcils brun ?',
+      'Après un traitement capillaire au salon, comment utiliser la teinture sourcils brun ?',
+    ]) {
+      const r = lire(reponse(P1, P2), demande);
+      assert.equal(r.ok, true, `${demande} ${JSON.stringify(r)}`);
+    }
+  });
+
+  it('téléphone en lettres sans « zéro » en tête et année de naissance en lettres : refus de la réponse entière ; une durée en lettres reste permise', () => {
+    for (const piege of [
+      'Notre ligne six douze trente-quatre cinquante-six soixante-dix-huit répond aux questions.',
+      'Joignez notre ligne six douze trente quatre cinquante au salon pour un conseil.',
+      'Ce client né en deux mille utilise la teinture depuis des années sans aucun souci.',
+      'Appelez le sept un deux trois quatre cinq six sept huit pour un conseil sur la teinture.',
+      'Ce client né en mille neuf cent quatre-vingt-dix utilise la teinture depuis des années.',
+      'Cette cliente née en deux mille utilise la teinture depuis des années sans souci.',
+      'Utilisateur né en dix-neuf cent quatre-vingt qui pose la teinture chaque mois sans souci.',
+      'Indiquez votre année de naissance pour obtenir un conseil sur la teinture sourcils brun.',
+    ]) {
+      const r = lire(reponse(P1, piege, P2));
+      assert.deepEqual(r.ok ? 'ok' : r.refus, 'donnee_personnelle', piege);
+    }
+    // Quatre nombres en lettres de suite (« quatre-vingt-dix-sept ») ne font pas un numéro : la seuil est cinq.
+    const quatre = lire(reponse(P1, 'Les quatre-vingt-dix-sept pour cent des sourcils teints gardent leur couleur plusieurs semaines après la pose.', P2));
+    assert.ok(quatre.ok, JSON.stringify(quatre)); // pas refusée comme donnée personnelle (la phrase peut être écartée pour un autre motif)
+    const duree = lire(reponse(P1, 'Laissez poser la teinture deux ou trois minutes puis rincez à l’eau tiède, quatre-vingt-dix secondes au plus.', P2));
+    // La phrase est écartée comme un délai (date_delai), jamais refusée comme donnée personnelle : la réponse reste lue.
+    assert.ok(duree.ok && !duree.information.reponse.includes('quatre-vingt-dix'), JSON.stringify(duree));
+  });
+
   it('politesse personnelle ou de santé en milieu de réponse : refus de la réponse entière, jamais écartée seule', () => {
     const nom = lire(reponse(P1, 'Merci Jeanne pour votre confiance, la pose reste simple.', P2));
     assert.deepEqual(nom.ok ? 'ok' : nom.refus, 'donnee_personnelle');

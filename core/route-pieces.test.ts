@@ -124,6 +124,7 @@ describe('pièce non demandée (premier message), texte hors codes ouvrables : j
     ['résolution annoncée (routage.md:1080)', { texte: 'J\'ai reçu un mauvais produit dans ma commande #15432, voici la photo… Finalement j\'ai retrouvé le bon produit dans le carton.' }],
     ['suivi de colis avec capture', { intention: 'suivi_colis', commande: { etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED', livreeIlYaJours: null } }],
   ];
+  const P3B = new Set(['erreur de produit, livrée', 'écart ParcelLines']);
   for (const [nom, o] of premierMessage) {
     it(nom, () => {
       for (const etat of ['NOUVEAU', 'AUTO'] as const) {
@@ -137,7 +138,11 @@ describe('pièce non demandée (premier message), texte hors codes ouvrables : j
           assert.notEqual(s.motif, 'pieces_a_lire');
           assert.deepEqual(sousRaisons(entree(o), s).filter((c) => c.startsWith('avant_')), []);
         }
-        if (etat === 'NOUVEAU') exception(coupee, 'piece_jointe_inattendue');
+        if (P3B.has(nom)) {
+          // P3b (lot conversation L2, D-C10) : première demande d'erreur de produit avec une vraie pièce jointe, rattachée pour l'équipe, jamais T4.
+          assert.deepEqual([coupee.route, coupee.motif, coupee.regle, coupee.codeMessage, coupee.actions], ['flux_3', 'pieces_rattachees', 'flux 3 §3 étape 2', null, ['rattachement_pieces', 'fiche_validation_humaine']], nom);
+        } else if (etat === 'NOUVEAU') exception(coupee, 'piece_jointe_inattendue');
+        else assert.notEqual(coupee.motif, 'pieces_rattachees', nom);
       }
     });
   }
@@ -282,7 +287,6 @@ describe('règles pures (core/route/pieces.ts)', () => {
 describe('pièce non demandée : le texte est lu, la décision reste piece_jointe_inattendue', () => {
   const sansAB = (e: Entree): void => { e.A = null; e.B = null; };
   const cas: { nom: string; o: Options; route: string; motif: string; urgente?: boolean; sans?: boolean; code?: string }[] = [
-    { nom: 'erreur de produit : T4 (avecEnvoi)', o: {}, route: 'flux_3', motif: 'erreur_preparation_justificatifs', code: 'T4' },
     { nom: 'livré non reçu : vérifications (avecEnvoi)', o: { intention: 'livre_non_recu' }, route: 'flux_4', motif: 'livre_non_recu_verifications', code: 'T7' },
     { nom: '« Merci » après un de nos envois : CLOS (clos)', o: { texte: 'Merci', passage: 'Merci', entree: (e) => { e.fil.messagesSortants = 1; sansAB(e); } }, route: 'aucune_action', motif: 'cloture_formule', sans: true },
     { nom: '« voir photo » : moins de 3 mots (exception)', o: { texte: 'voir photo', passage: 'voir photo', entree: sansAB }, route: 'exception', motif: 'moins_de_3_mots', sans: true },
@@ -500,7 +504,6 @@ describe('pièce non demandée lue (G4) : reste à l\'équipe', () => {
     const sansAB = (e: Entree): void => { e.A = null; e.B = null; };
     const cas: [string, Options, string | null][] = [
       ['commande en préparation en retard (exception)', { intention: 'suivi_colis', commande: { etat: 25, etatsColis: [], fulfillment: 'UNFULFILLED', livreeIlYaJours: null } }, null],
-      ['erreur de produit : T4', {}, 'T4'],
       ['message pas clair : T9', {
         intention: 'sans_demande', texte: 'Bonjour, j\'ai un souci avec ma commande #15432, voici une capture. Merci de revenir vers moi.', passage: 'j\'ai un souci avec ma commande',
         a: { precisionRequise: { manque: 'objet_de_la_demande' } }, b: { precisionRequise: { manque: 'objet_de_la_demande' } },
@@ -520,6 +523,12 @@ describe('pièce non demandée lue (G4) : reste à l\'équipe', () => {
         assert.equal(s.diagnostic.texteInattendu?.motif, coupee.diagnostic.texteInattendu?.motif, nom);
       }
     }
+  });
+  it('erreur de produit au premier message (P3b) : avec une vraie pièce jointe, pieces_rattachees ; sans pièce, T4 ; jamais l\'envoi de T4 avec la pièce', () => {
+    assert.equal(router(entree({ piecesJointes: 0 })).codeMessage, 'T4', 'décor : sans pièce, T4');
+    const s = router(entree({}));
+    assert.deepEqual([s.route, s.motif, s.regle, s.codeMessage, s.actions, s.envoiAuPlusTot], ['flux_3', 'pieces_rattachees', 'flux 3 §3 étape 2', null, ['rattachement_pieces', 'fiche_validation_humaine'], null]);
+    assert.equal(s.modele, null);
   });
   it('codes posés (routage avec doublons) : la garde porte sur la route du texte, jamais sur routeAujourdhui ; texte en exception, aucune lecture comptée', () => {
     const sansAB = (e: Entree): void => { e.A = null; e.B = null; };

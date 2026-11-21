@@ -147,9 +147,27 @@ export function semaineIso(d: Date, fuseau = 'Europe/Paris'): string {
   return `${an}-S${String(semaine).padStart(2, '0')}`;
 }
 
+// Lundi 00:00 (heure de Paris) de la semaine ISO « AAAA-Sss » ; null pour une graine d'une autre forme (la graine vide des conclusions : pas de bord).
+export function debutSemaineIso(semaine: string, fuseau = 'Europe/Paris'): Date | null {
+  const m = /^(\d{4})-S(\d{2})$/.exec(semaine);
+  if (m === null) return null;
+  const quatre = new Date(Date.UTC(Number(m[1]), 0, 4)); // le 4 janvier est toujours dans la semaine 1
+  const civil = Date.UTC(Number(m[1]), 0, 4 - ((quatre.getUTCDay() || 7) - 1) + (Number(m[2]) - 1) * 7);
+  const local = (t: number): number => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: fuseau, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      .formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+  };
+  const premier = civil - (local(civil) - civil);
+  return new Date(civil - (local(premier) - premier));
+}
+
 // Cartes à vérifier : toutes les graves soupçonnées (sans avis), puis, parmi les cinq cartes « même issue » ou « compatible » tirées par empreinte de la
-// clé et de la semaine, celles qui n'ont pas encore d'avis. Le tirage se fait AVANT de retirer les cartes vues : un avis ne fait entrer aucune autre carte,
-// la file se vide dans la semaine (revue du juge). Une étape jugée en cours de semaine peut entrer dans le tirage si son empreinte passe devant.
+// clé et de la semaine, celles qui n'ont pas encore d'avis. Le tirage se fait AVANT de retirer les cartes vues : un avis ne fait entrer aucune autre carte.
+// Tirage FIGÉ (revue du 2026-11-21) : seules les étapes jugées (version courante du juge) avant le lundi 00:00 de la semaine y entrent ; une étape jugée en
+// cours de semaine attend la suivante, donc les cinq cartes ne changent pas de la semaine, et un changement de version du juge en cours de semaine vide
+// l'échantillon jusqu'au lundi. Les graves, elles, entrent dès qu'elles sont jugées : la file se remplit quand le juge tourne. Une graine sans lundi
+// lisible (« ») ne fige rien ; une concordance sans date de jugement (données synthétiques) compte comme antérieure.
 export function cartesAVerifier(lignes: readonly LigneMesureSimulation[], versions: VersionsCourantes, versionJuge: string | null, semaine: string): CarteAVerifier[] {
   const jugees = lignes.filter((l) => estCourante(l, versions) && jugeePar(l, versionJuge));
   const sansAvis = jugees.filter((l) => l.avis.length === 0);
@@ -158,7 +176,9 @@ export function cartesAVerifier(lignes: readonly LigneMesureSimulation[], versio
   const g = (l: LigneMesureSimulation) => v2De(l, versionJuge)!.gravite;
   const graves = sansAvis.filter((l) => g(l) === 'divergence_grave').map((l) => carte(l, 'grave'));
   const empreinte = (l: LigneMesureSimulation) => createHash('sha256').update(`${l.cible.genre}:${l.cible.id}|${semaine}`).digest('hex');
-  const echantillon = jugees.filter((l) => g(l) === 'meme_issue' || g(l) === 'issue_compatible')
+  const lundi = debutSemaineIso(semaine);
+  const avantLundi = (l: LigneMesureSimulation): boolean => { const le = v2De(l, versionJuge)!.jugeLe; return lundi === null || le === undefined || le.getTime() < lundi.getTime(); };
+  const echantillon = jugees.filter((l) => (g(l) === 'meme_issue' || g(l) === 'issue_compatible') && avantLundi(l))
     .map((l) => ({ l, h: empreinte(l) })).sort((a, b) => a.h.localeCompare(b.h)).slice(0, ECHANTILLON_SEMAINE)
     .filter((x) => x.l.avis.length === 0).map((x) => carte(x.l, 'echantillon'));
   return [...graves, ...echantillon];

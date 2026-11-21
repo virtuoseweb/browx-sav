@@ -211,7 +211,7 @@ function ListeConclusion({ id, titre, groupes: gs, mesure }: { id: string; titre
   return (
     <>
       <h3 className="dm-etiquette">{titre}</h3>
-      {gs.length === 0 ? <p className="caption secondaire" data-conclusions-vide={id}>{mesure ? M.conclusionsAucun : M.pasEncoreMesure}</p> : (
+      {gs.length === 0 ? <p className="caption secondaire" data-conclusions-vide={id}>{mesure ? M.conclusionsAucunDe(id) : M.pasEncoreMesure}</p> : (
         <div className="tableau-cadre" data-conclusions={id}>
           <table className="empilable">
             <thead><tr>{M.conclusionsColonnes.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>

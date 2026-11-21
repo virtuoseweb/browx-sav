@@ -33,6 +33,8 @@ describe('réglages de l\'application : clés et valeurs', () => {
       ...FLUX.map((f) => `mode_${f}`), ...FLUX.map((f) => `disjoncteur_${f}`),
       'agent_actif', 'agent_modele', 'agent_questions_jour', 'agent_jetons_jour', 'enquete_active', 'proposition_active', 'sous_categorie_active',
       'lecture_pieces_active', CLE_FILS_REJOUES, 'moteur_actif', 'echeances_actives', 'relance_delai_jours_ouvres',
+      // Lot L3 (conversation) : seconde échéance, issue sans réponse, puis les trois réglages à deux positions.
+      'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse', 'relance_cliente', 'reponse_reclamation_en_cours', 'cloture_sur_remerciement',
       // Base de connaissance (lot K0, H12 c, d et f).
       'connaissance_fiches_actives', 'connaissance_recherche_active', 'connaissance_ombre_active', 'connaissance_boite_active', 'connaissance_recherches_par_execution', 'geste_reponse_base',
       // Relecture des sources des valeurs proposées (lot V, H12 a).
@@ -125,6 +127,49 @@ describe('REGLAGES-DELAIS-ECRAN et ECHEANCE-BRANCHEMENT : valeurs du délai de r
   });
 });
 
+describe('lot L3 (conversation) : trois réglages à deux positions et deux délais', () => {
+  const d = { auteur: 'equipe@exemple.test', confirme: true, verifie: false };
+  const TROIS = ['relance_cliente', 'reponse_reclamation_en_cours', 'cloture_sur_remerciement'];
+  const ligneJournal = (insertions: string[]) => insertions.map((i) => JSON.parse(i) as Record<string, unknown>).find((v) => 'auteur' in v);
+  it('absent = coupé ; coupe et auto acceptés ; « confirme », casse et vide refusés ; une valeur illisible en base lève', () => {
+    for (const cle of TROIS) {
+      assert.equal(valeurEffective(cle, null), 'coupe', cle);
+      for (const v of ['coupe', 'auto']) assert.equal(validerReglage(cle, v), v, `${cle} ${v}`);
+      for (const v of ['confirme', 'Auto', '', 'oui']) assert.throws(() => validerReglage(cle, v), refus('valeur_invalide'), `${cle} ${v}`);
+      assert.throws(() => valeurEffective(cle, 'n_importe'), /valeur inconnue/, cle);
+    }
+  });
+  it('auto : équipe refusée, administration sans panneau refusée, rien d\'écrit ; avec le panneau : écrit et journalisé ; l\'équipe coupe', async () => {
+    for (const cle of TROIS) {
+      const eq = baseFactice(null);
+      await assert.rejects(changerReglage(eq.base, { ...d, role: 'equipe', cle, valeur: 'auto', panneau: true }), refus('reserve_admin'), `${cle} équipe`);
+      const sans = baseFactice(null);
+      await assert.rejects(changerReglage(sans.base, { ...d, role: 'admin', cle, valeur: 'auto' }), refus('panneau_requis'), `${cle} sans panneau`);
+      assert.deepEqual([...eq.insertions, ...sans.insertions], [], cle);
+      const avec = baseFactice(null);
+      assert.equal((await changerReglage(avec.base, { ...d, role: 'admin', cle, valeur: 'auto', panneau: true, mesure: null })).issue, 'change', cle);
+      const l = ligneJournal(avec.insertions)!;
+      assert.deepEqual([l.cle, l.avant, l.apres, l.motif], [cle, null, 'auto', 'panneau;aucune_mesure'], cle);
+      assert.ok(avec.insertions.some((i) => i.includes('"valeur":"auto"')), `${cle} écrit dans parametres`);
+      const coupe = baseFactice('auto');
+      assert.equal((await changerReglage(coupe.base, { ...d, role: 'equipe', cle, valeur: 'coupe' })).issue, 'change', `${cle} : l'équipe coupe`);
+    }
+  });
+  it('seconde échéance : 1 à 30, défaut 4, l\'équipe dans les deux sens ; issue sans réponse : clore (défaut) ou equipe, clore réservé à l\'administration', async () => {
+    assert.equal(valeurEffective('cloture_apres_relance_jours_ouvres', null), '4');
+    for (const v of ['1', '30']) assert.equal(validerReglage('cloture_apres_relance_jours_ouvres', v), v);
+    for (const v of ['0', '31', '', '04', 'x']) assert.throws(() => validerReglage('cloture_apres_relance_jours_ouvres', v), refus('valeur_invalide'), v);
+    assert.equal((await changerReglage(baseFactice('4').base, { ...d, role: 'equipe', cle: 'cloture_apres_relance_jours_ouvres', valeur: '20' })).issue, 'change');
+    assert.equal(valeurEffective('fin_attente_sans_reponse', null), 'clore');
+    for (const v of ['Clore', '', 'oui']) assert.throws(() => validerReglage('fin_attente_sans_reponse', v), refus('valeur_invalide'), v);
+    assert.equal((await changerReglage(baseFactice('clore').base, { ...d, role: 'equipe', cle: 'fin_attente_sans_reponse', valeur: 'equipe' })).issue, 'change');
+    const eq = baseFactice('equipe');
+    await assert.rejects(changerReglage(eq.base, { ...d, role: 'equipe', cle: 'fin_attente_sans_reponse', valeur: 'clore' }), refus('reserve_admin'));
+    assert.deepEqual(eq.insertions, []);
+    assert.equal((await changerReglage(baseFactice('equipe').base, { ...d, role: 'admin', cle: 'fin_attente_sans_reponse', valeur: 'clore' })).issue, 'change');
+  });
+});
+
 describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut faire partir des envois est réservé', () => {
   it('table exhaustive des valeurs cibles', () => {
     const cas: [string, string | null, string, 'arret' | 'depart'][] = [
@@ -156,6 +201,12 @@ describe('sens de sûreté : ce qui arrête est permis à tous, ce qui peut fair
       // Job d'échéance (lot 3) : ouvrir = départ, couper = arrêt (admin dans les deux sens) ; délai de relance : l'équipe dans les deux sens.
       ['echeances_actives', null, 'oui', 'depart'], ['echeances_actives', 'oui', 'non', 'arret'],
       ['relance_delai_jours_ouvres', null, '6', 'arret'], ['relance_delai_jours_ouvres', '6', '2', 'arret'],
+      // Lot L3 : seconde échéance (équipe, deux sens) ; issue sans réponse : `equipe` = arrêt, `clore` = départ ; trois réglages à deux positions.
+      ['cloture_apres_relance_jours_ouvres', null, '9', 'arret'], ['cloture_apres_relance_jours_ouvres', '9', '2', 'arret'],
+      ['fin_attente_sans_reponse', null, 'equipe', 'arret'], ['fin_attente_sans_reponse', 'equipe', 'clore', 'depart'],
+      ['relance_cliente', null, 'auto', 'depart'], ['relance_cliente', 'auto', 'coupe', 'arret'],
+      ['reponse_reclamation_en_cours', null, 'auto', 'depart'], ['reponse_reclamation_en_cours', 'auto', 'coupe', 'arret'],
+      ['cloture_sur_remerciement', null, 'auto', 'depart'], ['cloture_sur_remerciement', 'auto', 'coupe', 'arret'],
       // Base de connaissance (lot K0) : ouvrir = départ, couper = arrêt (admin dans les deux sens) ; recherches par exécution : toujours départ (dépense) ;
       // geste « réponse tirée de la base » : coupé = arrêt, préparé puis confirmé = départ.
       ['connaissance_fiches_actives', null, 'oui', 'depart'], ['connaissance_fiches_actives', 'oui', 'non', 'arret'],

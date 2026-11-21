@@ -23,14 +23,14 @@ const remplacer = (md: string, valeurs: Record<string, string>): string =>
   md.replace(/\{A_RENSEIGNER:([a-z_]+)\}/g, (m, n: string) => valeurs[n] ?? m);
 
 describe('catalogue H10 : codes, fichiers, données', () => {
-  it('71 modèles, codes uniques à la forme T<n> ou F<n> ; T18 à T22 du routeur, les 66 autres nouveaux (T14, F6, F7, T23 à T85) ; aucun nouveau dans MODELES', () => {
+  it('71 modèles, codes uniques à la forme T<n> ou F<n> ; T18 à T22 et T66 du routeur, les 65 autres nouveaux (T14, F6, F7, T23 à T85 sauf T66) ; aucun nouveau dans MODELES', () => {
     assert.equal(MODELES_CATALOGUE.length, 71);
     const codes = MODELES_CATALOGUE.map((m) => m.code);
     assert.equal(new Set(codes).size, 71);
     for (const c of codes) assert.match(c, FORMAT_CODE_MODELE, c);
     for (const c of CODES_MODELE) assert.match(c, FORMAT_CODE_MODELE, c);
-    assert.deepEqual(codes.filter((c) => Object.hasOwn(MODELES, c)).sort(), ['T18', 'T19', 'T20', 'T21', 'T22']);
-    assert.equal(CODES_NOUVEAUX.length, 66);
+    assert.deepEqual(codes.filter((c) => Object.hasOwn(MODELES, c)).sort(), ['T18', 'T19', 'T20', 'T21', 'T22', 'T66']);
+    assert.equal(CODES_NOUVEAUX.length, 65);
     for (const c of CODES_NOUVEAUX) assert.ok(!Object.hasOwn(MODELES, c) && estCodeModele(c) && estCodeNouveau(c), c);
     assert.ok(!estCodeModele('T86') && !estCodeModele('T17') && !estCodeModele('F8'));
   });

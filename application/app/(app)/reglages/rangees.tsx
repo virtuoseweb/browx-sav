@@ -23,7 +23,7 @@ import { MODELES_AGENT_BASE, MODES_PASSAGE } from '../../../../store/schema.ts';
 import { ChampValeur, Etat, GesteConfirme, ILLISIBLE_REGLAGE, MessageReglage, Panneau, Positions, Rangee, SousRangee, idPanneau, typo } from './gabarits.tsx';
 import type { Action } from './gabarits.tsx';
 import {
-  baisseEquipe, cleDeAncre, entree, equipeVoitRangee, familleEffet, gesteEquipeVu, phraseArretActions, protege, sousRangees,
+  baisseEquipe, cleDeAncre, entree, equipeVoitRangee, familleEffet, gesteEquipeVu, phraseArretActions, protege, reponsesSeules, sousRangees, REGLAGES_SANS_EFFET, PHRASE_SANS_EFFET,
 } from './inventaire.ts';
 import type { Entree } from './inventaire.ts';
 import type { UsageAgent } from './lecture.ts';
@@ -47,6 +47,8 @@ const POSITIONS_ACTION = [{ valeur: 'coupe', mot: 'Coupé' }, { valeur: 'confirm
 const EFFET_COUPE = 'Plus rien n’est préparé ni fait pour cette action, même une fiche déjà confirmée qui n’a pas commencé.';
 // « (par défaut) » : pour Simon seulement (l'équipe n'en fait rien), sauf la relance, que l'équipe règle (docs/ux-equipe.md §3.8).
 const parDefautVu = (c: Contexte, absent: boolean): boolean => c.role === 'admin' && absent;
+// Délais que l'équipe règle dans les deux sens (un délai ne fait partir aucun message seul : store/reglages.ts sensDuChangement).
+const DELAIS_JOURS = ['relance_delai_jours_ouvres', 'cloture_apres_relance_jours_ouvres'];
 const un = (q: Retour, k: string): string | null => (typeof q[k] === 'string' ? q[k] : null);
 
 // Retour d'un changement, dans la rangée (ou sous-rangée) qu'il touche, sous son état : la redirection mène à `#r-<ancre>` (commandes-reglages.ts).
@@ -240,7 +242,7 @@ const PAS_FIXEE = 'Pas encore fixée';
 function valeurLue(e: Entree, v: string): string {
   if (v === 'aucun') return PAS_FIXEE;
   if (argent(e.cle)) return euros(Number(v));
-  if (e.cle === 'relance_delai_jours_ouvres') return REGLAGES_EQUIPE.relanceJours(Number(v));
+  if (DELAIS_JOURS.includes(e.cle)) return REGLAGES_EQUIPE.relanceJours(Number(v));
   const u = typeof e.unite === 'string' ? e.unite : e.unite?.[Number(v) > 1 ? 1 : 0];
   return `${nombre(Number(v))}${u === undefined ? '' : ` ${u}`}`;
 }
@@ -257,7 +259,7 @@ function Nombre({ e, c }: { e: Entree; c: Contexte }) {
   const duCode = v === null ? undefined : v === 'aucun' ? ph?.sans : ph?.avec;
   const phrase = (duCode !== undefined && duCode !== '' ? duCode : undefined) ?? (e.cle === 'relance_delai_jours_ouvres' ? REGLAGES_EQUIPE.relancePhrase
     : v === null ? undefined : e.phrases?.[v] ?? e.phrases?.['*']);
-  const relance = e.cle === 'relance_delai_jours_ouvres';
+  const relance = DELAIS_JOURS.includes(e.cle);
   // Équipe : la relance dans les deux sens (illisible : seul Simon la remplace, magasin) ; une limite qu'elle peut baisser, jusqu'à la valeur moins un.
   const baisse = c.role === 'admin' ? null : baisseEquipe(e, lu.brute, v);
   const peutChanger = c.role === 'admin' || (relance && v !== null) || baisse !== null;
@@ -282,6 +284,28 @@ function Nombre({ e, c }: { e: Entree; c: Contexte }) {
         ? <Panneau ancre={e.ancre} valeur="aucun" effet={ph!.retirer} oui="Oui, retirer la limite" action={c.action} protege /> : null}>
       {phrase !== undefined && <p className="marge-nulle secondaire">{typo(phrase)}</p>}
       {volume !== null && <p className="marge-nulle rg-usage">{volume}</p>}
+    </Rangee>
+  );
+}
+
+// Deux valeurs fixes (`valeurs`) : la position d'une réponse de la conversation (coupé ou automatique) ou l'issue d'une attente sans réponse. L'équipe ne
+// peut poser que l'arrêt (`equipeVers`, jugé par le magasin) ; l'autre valeur est à Simon, avec le panneau qui nomme l'effet (`automatique` : panneau renforcé).
+function DeuxPositions({ e, c }: { e: Entree; c: Contexte }) {
+  const lu = c.r[e.cle]!;
+  const v = lu.effective;
+  const valeurs = e.valeurs!.map((x) => ({ valeur: x, mot: e.mots![x]! }));
+  // Le trait d'encre et l'état d'envoi, seulement pour ce qui part réellement seul (la même condition que la tête, reponsesSeules) ; une position
+  // automatique que ses portes retiennent, ou qui n'écrit à personne (« Merci » seul), reste « à regarder ».
+  const part = reponsesSeules(c.r).some((x) => x.ancre === e.ancre);
+  const sansEffet = REGLAGES_SANS_EFFET.includes(e.cle);
+  const famille = v === null ? 'etat-echec' : part ? 'etat-envoi' : v === 'auto' || v === 'clore' ? 'etat-attention' : 'etat-clos';
+  return (
+    <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={infobulle(e, c)} filet={part} retour={retourDe(e, c)}
+      etat={v === null ? <Etat famille="etat-echec" mot={ILLISIBLE_REGLAGE} /> : <Etat famille={famille} mot={e.mots![v] ?? v} parDefaut={parDefautVu(c, lu.brute === null)} />}
+      controle={controleSimon(e, c, valeurs) ?? gesteDeLEquipe(e, c)}
+      panneaux={panneaux(e, c, valeurs, (x) => (sansEffet ? `${PHRASE_SANS_EFFET} ${e.effets?.[x] ?? ''}` : e.effets?.[x] ?? ''))}>
+      {sansEffet && <p className="marge-nulle secondaire" data-sans-effet="">{typo(PHRASE_SANS_EFFET.replace(/ Une fois branché :$/, ''))}</p>}
+      {v !== null && e.phrases?.[v] !== undefined && <p className="marge-nulle secondaire">{typo(sansEffet ? `Une fois branché : ${e.phrases[v]!.replace(/^./, (x) => x.toLocaleLowerCase('fr-FR'))}` : e.phrases[v]!)}</p>}
     </Rangee>
   );
 }
@@ -316,7 +340,7 @@ function Lecture({ e, c }: { e: Entree; c: Contexte }) {
   const lu = c.r[e.cle];
   const v = lu?.effective ?? null;
   const texte = v === null ? null : e.cle === 'plafond_cout_mensuel_usd' ? (v === 'aucun' ? PAS_FIXEE : `${dollars(Number(v))} par mois`)
-    : e.cle === 'cloture_apres_relance_jours_ouvres' ? REGLAGES_EQUIPE.relanceJours(Number(v)) : e.mots?.[v] ?? v;
+    : e.mots?.[v] ?? v;
   const phraseLue = v === null ? undefined : e.phrases?.[v] ?? e.phrases?.['*'];
   return (
     <Rangee ancre={e.ancre} titre={e.libelle} titreInfobulle={infobulle(e, c)}
@@ -341,6 +365,7 @@ export function RangeeDe({ e, c }: { e: Entree; c: Contexte }): ReactNode {
     case 'arret_actions': return <ArretActions e={e} c={c} />;
     case 'plafond': case 'nombre': return <Nombre e={e} c={c} />;
     case 'choix': return <Choix e={e} c={c} />;
+    case 'deux_positions': return <DeuxPositions e={e} c={c} />;
     case 'preuve': return <Preuve e={e} c={c} />;
     case 'lecture': return <Lecture e={e} c={c} />;
     default: return null;

@@ -1,6 +1,6 @@
 // Généré depuis le catalogue H10 (h9/catalogue.json, version h9-h10-arbitrage-2026-11-17, hors dépôt) par un script hors dépôt, puis relu : NE PAS
 // éditer à la main sans garder la concordance avec templates/ (core/catalogue-modeles.test.ts). Décisions H9, H10, H11 de Simon (docs/decisions-delegation.md).
-// 71 modèles : T18 à T22 (déjà au routeur), T14 (facture : présent, jamais émis par le routeur), F6 et F7 (tickets Futurlog) et T23 à T85 (nouveaux, dans
+// 71 modèles : T18 à T22 et T66 (au routeur), T14 (facture : présent, jamais émis par le routeur), F6 et F7 (tickets Futurlog) et T23 à T85 (nouveaux, dans
 // l'ordre du registre). Chacun : nom pour l'équipe, famille, fichier de templates/, variables, valeurs à renseigner (H10, décrites en mots simples),
 // conditions de fait (prose du registre, aucune traduite en prédicat ici : core/route/catalogue.ts les rattache), statut et manques du registre.
 // Données seulement : aucun import, aucun fichier lu (le composant client de /modeles peut l'importer).
@@ -533,6 +533,7 @@ export const MODELES_CATALOGUE: readonly ModeleCatalogue[] = [
   },
 ];
 
-// Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85. T18 à T22 sont des codes du routeur (core/route/types.ts MODELES).
-export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T66", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7"] as const;
+// Codes nouveaux (hors routeur) : T14, F6, F7, T23 à T85 sauf T66. T18 à T22 et T66 (lot conversation L2, D-C4) sont des codes du routeur
+// (core/route/types.ts MODELES) ; le registre hors dépôt h9/catalogue.json garde T66 parmi les nouveaux (écart à reporter par son propriétaire).
+export const CODES_NOUVEAUX = ["T23", "T24", "T25", "T26", "T27", "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40", "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53", "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63", "T64", "T65", "T67", "T68", "T69", "T70", "T71", "T14", "T72", "T73", "T74", "T75", "T76", "T77", "T78", "T79", "T80", "T81", "T82", "T83", "T84", "T85", "F6", "F7"] as const;
 export type CodeNouveau = (typeof CODES_NOUVEAUX)[number];

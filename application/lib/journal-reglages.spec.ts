@@ -27,6 +27,18 @@ describe('journal des réglages', () => {
     assert.equal(phraseJournal({ cle: 'geste_annulation', avant: 'confirme', apres: 'auto', motif: 'panneau;aucune_mesure' }).motif, 'panneau confirmé, aucune mesure affichée');
     assert.equal(phraseJournal({ cle: 'preuve_refundcreate', avant: null, apres: 'oui', motif: 'panneau' }).motif, 'panneau confirmé');
   });
+  it('lot L3 : réponses de la conversation, fin d\u2019attente et son délai en clair, « automatique » et « la demande se termine » compris', () => {
+    for (const cle of ['relance_cliente', 'reponse_reclamation_en_cours', 'cloture_sur_remerciement', 'cloture_apres_relance_jours_ouvres', 'fin_attente_sans_reponse']) {
+      const l = libelleCleJournal(cle);
+      assert.ok(l !== null && !/_/.test(l), `${cle} : ${l}`);
+    }
+    for (const cle of ['relance_cliente', 'reponse_reclamation_en_cours', 'cloture_sur_remerciement']) {
+      assert.equal(phraseJournal({ cle, avant: null, apres: 'auto', motif: 'panneau;aucune_mesure' }).changement, 'par défaut → automatique', cle);
+      assert.equal(phraseJournal({ cle, avant: 'auto', apres: 'coupe', motif: null }).changement, 'automatique → coupé', cle);
+    }
+    assert.equal(phraseJournal({ cle: 'fin_attente_sans_reponse', avant: 'equipe', apres: 'clore', motif: null }).changement, 'la demande revient à l’équipe → la demande se termine');
+    assert.equal(phraseJournal({ cle: 'cloture_apres_relance_jours_ouvres', avant: '4', apres: '1', motif: null }).changement, '4 jours ouvrés → 1 jour ouvré');
+  });
   it('chaque clé connue se lit en phrase, les codes restent en infobulle', () => {
     assert.deepEqual(phraseJournal({ cle: 'envoi_manuel_leve', avant: 'ambigu', apres: 'annule', motif: 'ligne 1' }).changement, 'Message de l\'équipe n° 1 : issue incertaine → annulé');
     assert.equal(phraseJournal({ cle: 'relance_fil', avant: '0e0cd974735046c2', apres: 'fil', motif: 'accepte' }).changement, 'Fil 0e0cd974 redécidé');

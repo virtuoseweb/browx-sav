@@ -2689,67 +2689,69 @@ export function depotBaseAutoReel(db: Db, passageId: number): DepotBase & DepotB
 }
 const CLE_BASE_AUTO_MAX_JOUR = 'reponse_base_auto_max_jour';
 
-// `reponseBase` (K8) : client Claude du service pour la réponse tirée de la base ; absent ou null : rien n'est tenté (T15 comme avant).
-export async function ecritureReelle(
-  db: Db, a: AccesEcriture, passageMode: OptionsEcriture['passageMode'], passage: { passageId: number; versionRouteur: string }, journal?: (ligne: string) => void,
-  reponseBase?: ClientEnquete | null,
-): Promise<Ecriture> {
+// Connecteurs d'écriture du passage (H0.1) : tout ce qui sort du service, composé une fois par connecteursReels ; un faux les remplace dans les
+// parcours de bout en bout (jobs/parcours), les dépôts restent ceux de la base.
+export interface ConnecteursEcriture {
+  ecriture: OutilsEcriture;
+  gestes: OutilsGestes;
+  manuel: OutilsManuel;
+  boite: string; // adresse de la boîte SAV, expéditrice des envois
+  versionApiShopify: string;
+}
+
+// Commande Shopify relue avant un envoi (OutilsEcriture.commandeShopify) : conversion de la commande lue, exportée pour les faux des parcours.
+export function commandeRelueDe(c: NonNullable<Awaited<ReturnType<typeof commandeParNom>>>): CommandeRelue {
+  return {
+    prenom: c.prenom, creeeLe: c.creeeLe, annulee: c.annuleeLe !== null, remboursement: c.remboursement, retourExistant: c.statutsRetours.length > 0,
+    articleRembourse: c.articleRembourse, statutExpedition: c.statutExpedition,
+  };
+}
+
+export async function connecteursReels(a: AccesEcriture): Promise<ConnecteursEcriture> {
   const token = await accessToken(a.refreshToken, a.clientId, a.clientSecret);
   let jeton: string | null = null;
   const jetonShopify = async (): Promise<string> => (jeton ??= (await obtenirJeton(a.shopify)).jeton);
-  // Version d'API Shopify du passage (correction 7) : écrite sur la ligne du passage, relue par la règle du remboursement (versionApiPermise).
-  if (/^\d{4}-\d{2}$/.test(a.shopify.version)) await db.update(passages).set({ versionApiShopify: a.shopify.version }).where(eq(passages.id, passage.passageId));
-  return creerEcriture({
-    depot: depotReel(db, passage.passageId, passage.versionRouteur), boite: a.boite, plafond: await lirePlafondEnvois(db), passageMode, journal,
-    modeles: sourceModelesReelle(db),
-    reponseBase: { depot: depotBaseAutoReel(db, passage.passageId), client: reponseBase ?? null },
-    // Gestes de H12 b : preuves du premier appel relues avec la position (réglages, H13) ; Shopify relu par connectors/shopify-ecriture.ts.
+  return {
+    boite: a.boite,
+    versionApiShopify: a.shopify.version,
+    // Gestes de H12 b : Shopify relu par connectors/shopify-ecriture.ts.
     gestes: {
-      depot: depotGestesReel(db, passage.passageId, passage.versionRouteur), passageId: passage.passageId,
-      outils: {
-        async commande(numero) {
-          return lireCommandeGeste(a.shopify, await jetonShopify(), numero);
-        },
-        async montants(numero) {
-          return montantsDeCommande(a.shopify, await jetonShopify(), numero, { essais: 2 });
-        },
-        async resultatAnnulation(resultat) {
-          return lireResultatAnnulation(a.shopify, await jetonShopify(), resultat);
-        },
-        async remboursementRelu(numero) {
-          return lireRemboursement(a.shopify, await jetonShopify(), numero);
-        },
-        async annuler(x) {
-          return annulerCommande(a.shopify, await jetonShopify(), x);
-        },
-        async rembourser(d) {
-          return rembourser(a.shopify, await jetonShopify(), d);
-        },
-        async chercherRenvoi(geste) {
-          return chercherRenvoi(a.shopify, await jetonShopify(), geste);
-        },
-        async creerRenvoi(d) {
-          return creerRenvoi(a.shopify, await jetonShopify(), d);
-        },
+      async commande(numero) {
+        return lireCommandeGeste(a.shopify, await jetonShopify(), numero);
+      },
+      async montants(numero) {
+        return montantsDeCommande(a.shopify, await jetonShopify(), numero, { essais: 2 });
+      },
+      async resultatAnnulation(resultat) {
+        return lireResultatAnnulation(a.shopify, await jetonShopify(), resultat);
+      },
+      async remboursementRelu(numero) {
+        return lireRemboursement(a.shopify, await jetonShopify(), numero);
+      },
+      async annuler(x) {
+        return annulerCommande(a.shopify, await jetonShopify(), x);
+      },
+      async rembourser(d) {
+        return rembourser(a.shopify, await jetonShopify(), d);
+      },
+      async chercherRenvoi(geste) {
+        return chercherRenvoi(a.shopify, await jetonShopify(), geste);
+      },
+      async creerRenvoi(d) {
+        return creerRenvoi(a.shopify, await jetonShopify(), d);
       },
     },
     manuel: {
-      depot: depotManuelReel(db, passage.passageId, passage.versionRouteur),
-      outils: {
-        lireBrouillon: (id) => lireBrouillon({ token, boite: a.boite }, id),
-        supprimerBrouillon: (id, empreinte) => supprimerBrouillonManuel({ token, boite: a.boite }, id, empreinte),
-      },
+      lireBrouillon: (id) => lireBrouillon({ token, boite: a.boite }, id),
+      supprimerBrouillon: (id, empreinte) => supprimerBrouillonManuel({ token, boite: a.boite }, id, empreinte),
     },
-    outils: {
+    ecriture: {
       lireFil: (id) => getThread(token, id).then(sansNosBrouillons),
       envoyer: (d) => envoyerMessage({ token, boite: a.boite }, d),
       async commandeShopify(commande) {
         jeton ??= (await obtenirJeton(a.shopify)).jeton;
         const c = await commandeParNom(a.shopify, jeton, commande);
-        return c === null ? null : {
-          prenom: c.prenom, creeeLe: c.creeeLe, annulee: c.annuleeLe !== null, remboursement: c.remboursement, retourExistant: c.statutsRetours.length > 0,
-          articleRembourse: c.articleRembourse, statutExpedition: c.statutExpedition,
-        };
+        return c === null ? null : commandeRelueDe(c);
       },
       suivi: lecteurSuivi(() => lireExpeditions(a.futurlog, new Date(Date.now() - FENETRE_JOURS * JOUR_MS))),
       creerTicket: (d) => creerTicket(a.futurlog, d),
@@ -2757,7 +2759,33 @@ export async function ecritureReelle(
       horloge: () => new Date(),
       attendre: (ms) => new Promise((r) => setTimeout(r, ms)),
     },
+  };
+}
+
+// Écriture du passage sur des connecteurs donnés, avec les dépôts réels de la base (H0.1).
+export async function ecritureSurConnecteurs(
+  db: Db, c: ConnecteursEcriture, passageMode: OptionsEcriture['passageMode'], passage: { passageId: number; versionRouteur: string }, journal?: (ligne: string) => void,
+  reponseBase?: ClientEnquete | null,
+): Promise<Ecriture> {
+  // Version d'API Shopify du passage (correction 7) : écrite sur la ligne du passage, relue par la règle du remboursement (versionApiPermise).
+  if (/^\d{4}-\d{2}$/.test(c.versionApiShopify)) await db.update(passages).set({ versionApiShopify: c.versionApiShopify }).where(eq(passages.id, passage.passageId));
+  return creerEcriture({
+    depot: depotReel(db, passage.passageId, passage.versionRouteur), boite: c.boite, plafond: await lirePlafondEnvois(db), passageMode, journal,
+    modeles: sourceModelesReelle(db),
+    reponseBase: { depot: depotBaseAutoReel(db, passage.passageId), client: reponseBase ?? null },
+    // Gestes de H12 b : preuves du premier appel relues avec la position (réglages, H13).
+    gestes: { depot: depotGestesReel(db, passage.passageId, passage.versionRouteur), passageId: passage.passageId, outils: c.gestes },
+    manuel: { depot: depotManuelReel(db, passage.passageId, passage.versionRouteur), outils: c.manuel },
+    outils: c.ecriture,
   });
+}
+
+// `reponseBase` (K8) : client Claude du service pour la réponse tirée de la base ; absent ou null : rien n'est tenté (T15 comme avant).
+export async function ecritureReelle(
+  db: Db, a: AccesEcriture, passageMode: OptionsEcriture['passageMode'], passage: { passageId: number; versionRouteur: string }, journal?: (ligne: string) => void,
+  reponseBase?: ClientEnquete | null,
+): Promise<Ecriture> {
+  return ecritureSurConnecteurs(db, await connecteursReels(a), passageMode, passage, journal, reponseBase);
 }
 
 // --- 4. Diffusion : alertes et récapitulatif (docs/application.md phase 4) ---
@@ -2860,8 +2888,8 @@ export function accesDiffusion(env: Record<string, string | undefined>): AccesDi
   return Object.values(a).some((x) => x === '' || x.startsWith('REMPLACER_')) ? null : a;
 }
 
-export function diffusionReelle(db: Db, acces: AccesDiffusion | null): { depot: DepotDiffusion; outils: OutilsDiffusion } {
-  let token: string | null = null;
+// Diffusion sur un envoi donné, avec le dépôt réel de la base (H0.1) ; diffusionReelle la compose avec le vrai envoi Gmail.
+export function diffusionSur(db: Db, envoyer: OutilsDiffusion['envoyer']): { depot: DepotDiffusion; outils: OutilsDiffusion } {
   return {
     depot: {
       reglages: () => lireReglagesAlertes(db),
@@ -2873,18 +2901,20 @@ export function diffusionReelle(db: Db, acces: AccesDiffusion | null): { depot: 
         await requeteRendreAlertes(db, ids);
       },
     },
-    outils: {
-      async envoyer(c) {
-        // Avant l'appel : rien n'est parti, donc refus sûr (ErreurGmail non ambiguë), les alertes restent à envoyer.
-        if (acces === null) throw new ErreurGmail(0, 'accès Gmail absents', 'acces_absents');
-        try {
-          token ??= await accessToken(acces.refreshToken, acces.clientId, acces.clientSecret);
-        } catch (e) {
-          throw e instanceof ErreurGmail ? e : new ErreurGmail(0, 'jeton Gmail illisible', 'jeton_en_echec');
-        }
-        await envoyerCourrier({ token, boite: acces.boite }, c);
-      },
-      horloge: () => new Date(),
-    },
+    outils: { envoyer, horloge: () => new Date() },
   };
+}
+
+export function diffusionReelle(db: Db, acces: AccesDiffusion | null): { depot: DepotDiffusion; outils: OutilsDiffusion } {
+  let token: string | null = null;
+  return diffusionSur(db, async (c) => {
+    // Avant l'appel : rien n'est parti, donc refus sûr (ErreurGmail non ambiguë), les alertes restent à envoyer.
+    if (acces === null) throw new ErreurGmail(0, 'accès Gmail absents', 'acces_absents');
+    try {
+      token ??= await accessToken(acces.refreshToken, acces.clientId, acces.clientSecret);
+    } catch (e) {
+      throw e instanceof ErreurGmail ? e : new ErreurGmail(0, 'jeton Gmail illisible', 'jeton_en_echec');
+    }
+    await envoyerCourrier({ token, boite: acces.boite }, c);
+  });
 }
